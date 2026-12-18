@@ -2540,6 +2540,9 @@ async function behandeln(req, context, ctx) {
         /* 1B: Ablage und Ansicht historischer Pläne (nur Leitung; Vorgabe aus, lib/planhistorie.mjs). */
         ...(s.rolle === "leitung" && s.demo !== true && s.person !== null && s.person !== undefined && PLANHISTORIE_FREIGEGEBEN
           ? { planhistorieArchiv: true } : {}),
+        /* F23: Löschlauf je Kategorie (nur mit CENTRIC_LOESCHWEG_KONTROLLIERT; der Löschlauf-Weg prüft selbst) — Angebot der Oberfläche. */
+        ...(s.rolle === "leitung" && s.demo !== true && s.person !== null && s.person !== undefined && loeschwegKontrolliertAn()
+          ? { loeschlaufKategorien: true } : {}),
         /* W9-Lohn: eingeschaltete Lohnschalter (Vorgabe aus); fehlt die Angabe, bleibt die Oberfläche wie bisher. */
         /* W52: der Standard gilt je Betrieb — die Angabe sieht nur den eigenen Betrieb der Sitzung. */
         ...(lohnSchalterFuer(s.rolle, eigenerMandant(angeglichenG, s)) ? { lohn: lohnSchalterFuer(s.rolle, eigenerMandant(angeglichenG, s)) } : {}),
@@ -2633,7 +2636,7 @@ async function behandeln(req, context, ctx) {
       let { bestand, etag } = teilweg || loeschweg ? { bestand: null, etag: null } : rumpf;
       const { durch } = loeschweg ? {} : rumpf;
       /* Löschweg: Bericht der Vorschau, die die Leitung bestätigt hat (für Protokoll und Antwort). */
-      let loeschBericht = null, loeschMandant = null, loeschGesperrt = null, loeschSperrmenge = null, loeschStandortTag = null, loeschStandortZurueck = 0;
+      let loeschBericht = null, loeschMandant = null, loeschGesperrt = null, loeschGewaehlt = null, loeschSperrmenge = null, loeschStandortTag = null, loeschStandortZurueck = 0;
       /* W248: nur aus der Rechnung des Servers (Löschlauf; W248b: Speicherweg, unten), nie aus der Übermittlung. */
       let serverAnonym = null;
       /* Teilweg: was der virtuelle Rumpf berührt (Kernfelder, Monate), der eigene Betrieb und die Epoche. */
@@ -2649,7 +2652,10 @@ async function behandeln(req, context, ctx) {
             code: ff.code, text: `${ff.grund} Es wurde nichts geändert.` }, ff.status);
         }
       } else if (loeschweg) {
-        const lf = loeschlaufFormFehler(rumpf);
+        /* F23: Die Wahl einzelner Kategorien gibt es nur mit der Teilausführung; ohne Schalter eine klare Absage, nichts gelöscht. */
+        const lf = loeschlaufFormFehler(rumpf)
+          || (rumpf && typeof rumpf === "object" && rumpf.kategorien !== undefined && !loeschwegKontrolliertAn()
+            ? { grund: "Die Auswahl einzelner Kategorien ist nicht eingeschaltet." } : null);
         if (lf) {
           await protokoll("loeschlauf", ks, "abgewiesen", `Form: ${lf.grund}`, wer);
           return antwort({ fehler: "Der Auftrag ist ungültig.", code: "LOESCHLAUF_UNGUELTIG",
@@ -2804,6 +2810,8 @@ async function behandeln(req, context, ctx) {
           const l = sichtL ? loeschlaufVorbereiten(sichtL, rohL.id, heuteL, rumpf, ketteL, { teilweise: teilweiseL }) : { fehlt: true };
           /* F23 (c): zurückgehaltene Kategorien (nur mit Teilausführung): Kategorie, Code, Anzahl, Monate, Grund — keine Schlüssel. */
           const gesperrtL = l && "gesperrt" in l && Array.isArray(l.gesperrt) ? { gesperrt: l.gesperrt } : {};
+          /* F23: die von der Leitung gewählten Kategorien (nur Codes) — in Vorschau, Ergebnis und Protokoll. */
+          const gewaehltL = l && "gewaehlt" in l && Array.isArray(l.gewaehlt) ? { gewaehlt: l.gewaehlt } : {};
           if ("fehlt" in l) return antwort({ fehler: "Keine Daten." }, 404);
           if ("ungueltig" in l) {
             await protokoll("loeschlauf", ks, "abgewiesen", `Fristen ungültig: ${l.ungueltig}`.slice(0, 300), wer);
@@ -2818,13 +2826,13 @@ async function behandeln(req, context, ctx) {
           if ("nichts" in l) {
             await protokoll("loeschlauf", ks, "nichts-faellig", l.bericht.slice(0, 300), wer);
             return antwort({ ok: true, ausgefuehrt: false, faellig: false, bericht: l.bericht + nwSatz,
-              zahlen: { ...l.zahlen, ...nwZahlen }, ...gesperrtL,
+              zahlen: { ...l.zahlen, ...nwZahlen }, ...gesperrtL, ...gewaehltL,
               ...(gesperrtL.gesperrt ? { warnung: l.warnung } : {}) });
           }
           if ("vorschau" in l) {
             await protokoll("loeschlauf", ks, "vorschau", l.bericht.slice(0, 300), wer);
             return antwort({ ok: true, ausgefuehrt: false, faellig: true, bericht: l.bericht + nwSatz, zahlen: { ...l.zahlen, ...nwZahlen },
-              kennung: l.kennung, warnung: l.warnung, heute: heuteL, ...gesperrtL,
+              kennung: l.kennung, warnung: l.warnung, heute: heuteL, ...gesperrtL, ...gewaehltL,
               /* W250: Namen mit Austritt für die Rückfrage — nur in der Antwort (Weg nur für die Leitung), nie im Protokoll. */
               ...(l.personen && l.personen.length ? { personen: l.personen } : {}) });
           }
@@ -2839,6 +2847,7 @@ async function behandeln(req, context, ctx) {
           loeschBericht = l.bericht;
           loeschMandant = rohL.id;
           loeschGesperrt = gesperrtL.gesperrt || null;
+          loeschGewaehlt = gewaehltL.gewaehlt || null;
           loeschSperrmenge = l && Array.isArray(l.sperrmenge) && l.sperrmenge.length ? l.sperrmenge : null;
           /* F23 (a), W183: Standort-Ergebnisse löscht nach der Kette der eigene Schritt des Servers (nur mit Teilausführung). */
           loeschStandortTag = l && l.standortSchritt === true ? heuteL : null;
@@ -3653,7 +3662,7 @@ async function behandeln(req, context, ctx) {
         }
         /* WP-48.4: Pflichtprotokoll des Löschlaufs der Leitung (zusätzlich zu den Zeilen der Kette, die der heutige
            Weg auch schreibt) — nur Zahlen, keine Person, kein Tag. */
-        if (loeschweg) await protokoll("loeschlauf", ks, "erfolg", `Leitung: ${loeschBericht}${loeschGesperrt
+        if (loeschweg) await protokoll("loeschlauf", ks, "erfolg", `Leitung: ${loeschBericht}${loeschGewaehlt ? ` Nur gewählt: ${loeschGewaehlt.join(", ")}.` : ""}${loeschGesperrt
           ? ` Zurückgehalten: ${loeschGesperrt.map((g) => `${g.kategorie} (${g.code}, ${g.anzahl})`).join(", ")}.` : ""}${loeschStandortZurueck
           ? ` Standort-Ergebnisse an ${loeschStandortZurueck} Stempeln nicht gelöscht (Prüfsumme oder Korrektur des Monats).` : ""}`.slice(0, 400), wer);
         /* Teilweg, 2.3 Schritt 7: Stand, Epoche und die Versionen nur der berührten Segmente — über die Sicht des eben
@@ -3791,6 +3800,7 @@ async function behandeln(req, context, ctx) {
       if (loeschweg) ctx.loeschlaufAusgefuehrt = true;
       if (loeschweg) return antwort({ ok: true, ausgefuehrt: true, etag: erg.stand, bericht: loeschBericht,
         ...(loeschGesperrt ? { gesperrt: loeschGesperrt } : {}),
+        ...(loeschGewaehlt ? { gewaehlt: loeschGewaehlt } : {}),
         ...(loeschStandortZurueck ? { standortZurueckgehalten: loeschStandortZurueck } : {}),
         ...(stempelVerworfen ? { fristVerworfen: stempelVerworfen, hinweis: `${stempelVerworfen} Einträge jenseits der Aufbewahrungsfrist waren schon gelöscht.` } : {}) });
       return antwort({ ok: true, etag: erg.stand,

@@ -41,7 +41,11 @@ function nichtAusfuehrbar(zeige, melde, bericht, warnung) {
   melde("Löschlauf nicht ausführbar — es wurde nichts gelöscht. Den Grund zeigt das Fenster.");
   return { ergebnis: "gesperrt" };
 }
-async function loeschlaufSchritte({ melde, serverstandNachladen, zeige, bestaetigen = (t) => window.confirm(t) }) {
+/** F23: Namen der wählbaren Kategorien (Rückfrage, Meldungen); die Codes kennt der Server (loeschlauf.mjs, WAHL_KATEGORIEN). */
+const KATEGORIE_TEXT = { plan: "Plan-, Zeit- und Stempeldaten", stamm: "Anonymisierung ausgeschiedener Personen", grund: "Abwesenheitsgründe und Standort-Ergebnisse" };
+async function loeschlaufSchritte({ melde, serverstandNachladen, zeige, bestaetigen = (t) => window.confirm(t), kategorien = null }) {
+  const wahl = kategorien ? { kategorien } : {};
+  const nurText = kategorien ? ` Nur gewählt: ${kategorien.map((k) => KATEGORIE_TEXT[k] || k).join("; ")}.` : "";
   /* Erst alles Ausstehende speichern: Der Server rechnet auf dem gespeicherten Stand. */
   await SP.schreibenAbschliessen();
   if (SP.schreibenAusstehend()) {
@@ -55,13 +59,13 @@ async function loeschlaufSchritte({ melde, serverstandNachladen, zeige, bestaeti
     return { ergebnis: "ausstehend" };
   }
   let v;
-  try { v = await SP.loeschlaufServer({ vorschau: true }); }
+  try { v = await SP.loeschlaufServer({ vorschau: true, ...wahl }); }
   catch (e) { melde(String((e && e.message) || "Keine Verbindung.")); return { ergebnis: "fehler" }; }
   if (v.status !== 200) { melde(String(v.daten.text || v.daten.fehler || "Der Löschlauf ist gerade nicht möglich.")); return { ergebnis: "fehler", status: v.status }; }
-  if (!v.daten.faellig) { melde("Nichts fällig — alle Fristen eingehalten."); return { ergebnis: "nichts" }; }
+  if (!v.daten.faellig) { melde(kategorien ? "In der gewählten Auswahl ist nichts fällig." : "Nichts fällig — alle Fristen eingehalten."); return { ergebnis: "nichts" }; }
   if (v.daten.zahlen && v.daten.zahlen.gesperrt > 0) return nichtAusfuehrbar(zeige, melde, v.daten.bericht, v.daten.warnung);
   const namen = faelligeText(v.daten.personen);
-  if (!bestaetigen(`Noch ist nichts gelöscht. Nach der Bestätigung: ${v.daten.bericht}\n\n${namen ? `${namen}\n\n` : ""}${v.daten.warnung ? `${v.daten.warnung}\n\n` : ""}Das lässt sich nicht rückgängig machen. `
+  if (!bestaetigen(`Noch ist nichts gelöscht. Nach der Bestätigung: ${v.daten.bericht}${nurText}\n\n${namen ? `${namen}\n\n` : ""}${v.daten.warnung ? `${v.daten.warnung}\n\n` : ""}Das lässt sich nicht rückgängig machen. `
     + "Bei Zweifel vorher eine Sicherung anlegen.")) return { ergebnis: "abgebrochen" };
   /* Review #350: Ab hier ist die Bestätigung hinausgegangen. Hat der Server gelöscht — oder ist das unklar (Netz,
      Zeitgrenze, 5xx) —, geht aus dieser Seite nichts mehr hinaus, bis sie neu geladen ist (SP.neuLadenPflichtSetzen):
@@ -72,7 +76,7 @@ async function loeschlaufSchritte({ melde, serverstandNachladen, zeige, bestaeti
     return { ergebnis: "unklar" };
   };
   let a;
-  try { a = await SP.loeschlaufServer({ bestaetigt: v.daten.kennung }); }
+  try { a = await SP.loeschlaufServer({ bestaetigt: v.daten.kennung, ...wahl }); }
   catch (e) {
     /* Abgemeldet: abgewiesen, bevor etwas geschah. Sonst (Netz) ist der Ausgang unklar. */
     if (e && e.message === "nicht-angemeldet") { melde("Die Sitzung ist abgelaufen — es wurde nichts gelöscht."); return { ergebnis: "fehler" }; }
@@ -83,7 +87,7 @@ async function loeschlaufSchritte({ melde, serverstandNachladen, zeige, bestaeti
     SP.neuLadenPflichtSetzen();
     /* Gespeicherten Stand nachladen, damit die Ansicht stimmt; gesendet wird bis zum Neuladen nichts mehr. */
     await serverstandNachladen((s) => s);
-    melde(`${String(a.daten.bericht || "Löschlauf ausgeführt.")} Bitte die Seite neu laden, bevor du weiterarbeitest.`);
+    melde(`${String(a.daten.bericht || "Löschlauf ausgeführt.")}${nurText} Das Protokoll steht unter Verwaltung > Datenschutz. Bitte die Seite neu laden, bevor du weiterarbeitest.`);
     return { ergebnis: "ausgefuehrt" };
   }
   melde(String(a.daten.text || a.daten.fehler || "Es wurde nichts gelöscht."));
@@ -105,11 +109,15 @@ export function aktionenAusgaben(k) {
       /* Der Löschlauf über alle drei Fristen. Bis hierher standen die
          Fristen im Bestand und taten nichts — Artikel 17 DSGVO verlangt
          die Löschung, nicht die Absicht dazu. */
-      loeschlauf: () => {
+      loeschlauf: (kategorien) => {
+        /* F23: Eine Auswahl einzelner Kategorien (nur Array; der Klick reicht sonst ein Ereignis herein) gilt nur auf dem Weg über
+           den Server. Auf dem alten Weg (Speichern) nie stillschweigend alles löschen. */
+        const wahl = Array.isArray(kategorien) && kategorien.length && kategorien.length < 3 ? kategorien : null;
         /* WP-48.5 (3): Mit aktivem Teilweg löst die Leitung den Löschlauf über den eigenen Weg aus. Ohne Teilweg
            (Schalter aus) und für alle anderen Rollen (Kundenrolle) bleibt es beim heutigen Weg unten. */
         if (SP.teilwegAktiv() && (SP.zugangsdaten() || {}).rolle === "leitung")
-          return loeschlaufUeberServer({ melde, serverstandNachladen: k.serverstandNachladen, zeige: setAusgabe });
+          return loeschlaufUeberServer({ melde, serverstandNachladen: k.serverstandNachladen, zeige: setAusgabe, ...(wahl ? { kategorien: wahl } : {}) });
+        if (wahl) { melde("Die Auswahl einzelner Kategorien ist hier nicht möglich. Es wurde nichts gelöscht."); return; }
         const s2 = ref.current;
         const m0 = s2.mandanten.find((x) => x.id === s2.session.mandantId);
         const vor = loeschVorschau(m0, heute());

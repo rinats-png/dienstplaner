@@ -89,14 +89,43 @@ afterAll(async () => {
 afterEach(() => { frei.an = true; V._zuruecksetzen(); });
 
 describe("1B: historische Dienstpläne", () => {
-  it("Vorgabe aus: nichts wird gespeichert, kein Angebot an die Oberfläche", async () => {
+  it("Konstante aus (Notfall-Rückbau): nichts wird gespeichert, kein Angebot an die Oberfläche", async () => {
     const echt = await vi.importActual("../server/lib/planhistorie.mjs");
-    expect(echt.PLANHISTORIE_FREIGEGEBEN).toBe(false);
+    /* Betreiberauftrag 18.12.2026: Freigabe EIN (Produktion nur Demobetriebe); gespeichert wird zusätzlich nur mit den beiden
+       Importschaltern (nächster Fall). Der Fall hier hält den Rückbau fest: Konstante false ⇒ alles wie vorher. */
+    expect(echt.PLANHISTORIE_FREIGEGEBEN).toBe(true);
     frei.an = false;
     const { raum, t } = await neuerRaum();
     expect((await speichern(t.LT)).status).toBe(404);
     expect(await H.planhistorieLesen(laden(), raum, "m1")).toEqual([]);
     expect((await bestandWeg(t.LT, "bestand")).planhistorieArchiv).toBeUndefined();
+  });
+
+  it("freigegeben, aber ohne die Importschalter: Speichern bleibt 404, Lesen und Löschen gehen", async () => {
+    const { t } = await neuerRaum();
+    const { id } = await speichern(t.LT);
+    const vg = await vorgang(t.LT);
+    delete process.env.CENTRIC_IMPORT_PLANMUSTER;
+    try {
+      expect((await api(t.LT, { aktion: "speichern", vorgang: vg, ...ZEITRAUM })).status).toBe(404);
+      expect((await api(t.LT)).eintraege).toHaveLength(1);
+      expect(await api(t.LT, { aktion: "loeschen", id })).toMatchObject({ status: 200, entfernt: 4 });
+    } finally { process.env.CENTRIC_IMPORT_PLANMUSTER = "true"; }
+  });
+
+  it("Prüffrist je Betrieb einstellbar (aufbewahrung.planhistorieMonate); ohne Angabe die vorläufige Annahme, nichts wird gelöscht", async () => {
+    const { raum, t } = await neuerRaum();
+    await speichern(t.LT);
+    expect((await api(t.LT)).aufbewahrung).toMatchObject({ monate: 24, automatischeLoeschung: false });
+    const g = (await B.bestandLesenStreng(laden(), raum));
+    const b = g.bestand;
+    b.mandanten[0].aufbewahrung = { planhistorieMonate: 6 };
+    await B.bestandSchreiben(laden(), raum, b, { durch: "Prüfung", erwarteterStand: g.stand });
+    const l = await api(t.LT);
+    expect(l.aufbewahrung.monate).toBe(6);
+    expect(l.eintraege[0]).toMatchObject({ pruefTermin: "2025-09-30", pruefFaellig: true });
+    expect(l.eintraege).toHaveLength(1);                                   // fällig heißt gekennzeichnet, nicht gelöscht
+    expect((await bestandWeg(t.MA, "auskunft")).historischeDienstplaene[0].pruefterminAufbewahrung).toBe("2025-09-30");
   });
 
   it("speichert nur zugeordnete vergangene Tage, ohne Zelltexte, und lässt den Bestand byte-gleich", async () => {

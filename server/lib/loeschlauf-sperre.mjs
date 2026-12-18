@@ -166,12 +166,13 @@ const monatVonSchluessel = (k) => String(k || "").split("|")[1]?.slice(0, 7) || 
  * F23 (c): Sperrmenge für eine Teilausführung.
  * @param {any} m eigener Betrieb (Sicht der Leitung) @param {string} heute
  * @param {{ roh?: any, eigen?: (pid: string) => boolean, entscheidend?: ((pid: string) => boolean) | null, entscheidetAlt?: boolean }} [kette]
+ * @param {Set<string>} [vorab]  von der Leitung abgewählte Kategorien: von Anfang an gesperrt (keine Meldung „zurückgehalten“)
  * @returns {{ gesperrt: Set<string>, liste: { kategorie: string, code: string, anzahl: number, monate: string[], grund: string }[] }
  *   | { nichtZuordenbar: true }}
  */
-export function loeschlaufTeilplan(m, heute, kette = {}) {
+export function loeschlaufTeilplan(m, heute, kette = {}, vorab = new Set()) {
   /** @type {Set<string>} */
-  const gesperrt = new Set();
+  const gesperrt = new Set(vorab);
   const liste = [];
   for (let runde = 0; runde <= TEIL_KATEGORIEN.length; runde++) {
     const geraeumt = raeumen(m, heute, { gesperrt }).mandant;

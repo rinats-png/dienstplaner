@@ -5,20 +5,26 @@
    Betrieb, keine Rechnung liest ihn — damit ändert er weder Soll noch Ist, Konten, Urlaub oder Abschlüsse. Einträge werden
    nur angelegt (server/funktionen/planhistorie.mjs, aus einem geprüften Importvorgang), gelesen und gelöscht, nie geändert.
 
-   Vorgabe AUS als Code-Konstante, nicht als Schalter: Die Freigaben (Aufbewahrung) stehen aus, und eine Umgebungsvariable
-   bräuchte die Härtungsliste unter deploy/; eine Betriebseinstellung könnte jede Leitung selbst einschalten. Aus: nichts
-   wird gespeichert und die Oberfläche zeigt nichts; Lesen, Auskunft und Löschen eines vorhandenen Bestands bleiben möglich.
+   Freigabe als Code-Konstante, nicht als Schalter (eine Umgebungsvariable bräuchte die Härtungsliste unter deploy/). Seit dem
+   Betreiberauftrag vom 18.12.2026 EIN (Produktion hat nur Demobetriebe): Gespeichert wird weiterhin nur, wenn zusätzlich
+   CENTRIC_IMPORT_AKTIV und CENTRIC_IMPORT_PLANMUSTER an sind (server/funktionen/planhistorie.mjs); Ansicht, Export, Auskunft
+   und Löschen gibt es immer. Aus (Konstante false): nichts wird gespeichert und die Oberfläche zeigt nichts; Lesen, Auskunft
+   und Löschen eines vorhandenen Bestands bleiben möglich.
 
-   Aufbewahrung 24 Monate ab dem letzten Plantag: VORLÄUFIG, nur gekennzeichnet (Prüftermin), nichts wird deshalb gelöscht.
+   Aufbewahrung ab dem letzten Plantag: VORLÄUFIG, nur gekennzeichnet (Prüftermin), nichts wird deshalb gelöscht. Die Annahme
+   sind 24 Monate; der Betrieb kann sie ändern (Betriebseinstellung aufbewahrung.planhistorieMonate, Verwaltung > Datenschutz).
    Gelöscht wird durch die Leitung, mit dem Raum (raumloeschung.mjs) und mit der Anonymisierung einer Person
    (planhistorieNachfuehren; beim Lesen zusätzlich ausgeblendet). Die Betriebssicherung der Anwendung enthält den Schlüssel
    nicht und eine Wiederherstellung daraus ändert ihn nicht; die Vollausgabe und die Serversicherung enthalten ihn.
    ========================================================================== */
 import { anonymeKennungen } from "./plan-nachtrag-daten.mjs";
 import { unterRaumsperre } from "./raumsperre.mjs";
+import { fristen } from "./aufbewahrung.mjs";
 
-export const PLANHISTORIE_FREIGEGEBEN = false;
+export const PLANHISTORIE_FREIGEGEBEN = true;
 export const PLANHISTORIE_AUFBEWAHRUNG = Object.freeze({ monate: 24, pruefstatus: "vorlaeufig", automatischeLoeschung: false });
+/** Die Prüffrist dieses Betriebs in Monaten: seine Einstellung, sonst die vorläufige Annahme. */
+export const planhistorieMonate = (/** @type {any} */ m) => fristen(m).planhistorieMonate ?? PLANHISTORIE_AUFBEWAHRUNG.monate;
 /** Technische Grenzen je Betrieb (Ressourcen, keine Geschäftsregeln). */
 export const PLANHISTORIE_GRENZEN = Object.freeze({ eintraege: 50, tage: 200000 });
 
@@ -28,7 +34,7 @@ const liste = (w) => (Array.isArray(w) ? w : []);
 export const tageZahl = (eintraege) => liste(eintraege).reduce((a, e) => a + liste(e.personen).reduce((b, p) => b + liste(p.tage).length, 0), 0);
 
 /** Prüftermin: letzter Plantag plus die vorläufige Frist (Monatsende wird nicht überlaufen). */
-export function pruefTermin(bis, monate = PLANHISTORIE_AUFBEWAHRUNG.monate) {
+export function pruefTermin(bis, /** @type {number} */ monate = PLANHISTORIE_AUFBEWAHRUNG.monate) {
   const [j, m, t] = String(bis).split("-").map(Number);
   const letzter = new Date(Date.UTC(j, m - 1 + monate + 1, 0)).getUTCDate();
   return new Date(Date.UTC(j, m - 1 + monate, Math.min(t, letzter))).toISOString().slice(0, 10);
@@ -55,10 +61,10 @@ export function planhistorieOhne(eintraege, { id = null, personId = null }) {
 }
 
 /** Art. 15: die eigenen Tage je Eintrag. */
-export function planhistorieFuerPerson(eintraege, personId) {
+export function planhistorieFuerPerson(eintraege, personId, /** @type {number} */ monate = PLANHISTORIE_AUFBEWAHRUNG.monate) {
   return nurPersonen(eintraege, (id) => id === String(personId)).map((e) => {
     const namen = new Map(liste(e.dienste));
-    return { von: e.von, bis: e.bis, importiertAm: e.angelegtAm, pruefterminAufbewahrung: pruefTermin(e.bis),
+    return { von: e.von, bis: e.bis, importiertAm: e.angelegtAm, pruefterminAufbewahrung: pruefTermin(e.bis, monate),
       tage: e.personen.flatMap((p) => p.tage).map(([datum, dienst]) => ({ datum, dienst, ...(namen.has(dienst) ? { dienstName: namen.get(dienst) } : {}) })) };
   });
 }

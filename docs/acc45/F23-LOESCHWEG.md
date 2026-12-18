@@ -462,6 +462,10 @@ Umgesetzt hinter `CENTRIC_LOESCHWEG_KONTROLLIERT=true`. (b) ist nicht begonnen; 
 - `it.fails` (d): Das Nachspielen entfernt eingefrorenes Ist, das die Kette behielt.
 - Der Bericht der Vorschau zählt fail-closed gehaltene Ortsangaben mit.
 
+## 8f. Nachtrag 18.12.2026: Löschlauf je Kategorie, Freischaltung für die Demobetriebe
+
+Auf Betreiberauftrag (Produktion nur Demobetriebe, vorläufige einstellbare Fristen) ist der Löschweg bedienbar gemacht: `POST /api/loeschlauf` nimmt `kategorien` (`plan`, `stamm`, `grund`), nur mit `CENTRIC_LOESCHWEG_KONTROLLIERT=true`; nicht gewählte Kategorien sind gesperrt und gehen als `ohne` ins Löschbuch. Die Einschaltreihenfolge aus §8e bleibt (Stufe 0, dann Löschweg, dann Löschbuch, dann Datenschutzlauf `an` nur auf Anweisung); der Datenschutzlauf bleibt `vorschau`. Schritte, Vorprüfungen, Rückweg, betroffene Räume und die Probe mit Wegwerfserver: `LOESCHWEG-FREISCHALTUNG-1218.md`.
+
 ## 9. Abgrenzung
 
 - `CENTRIC_DATENSCHUTZLAUF` bleibt `vorschau`. Eine Umstellung auf `an` braucht eine eigene ausdrückliche Freigabe (Beschluss F23).

@@ -13,7 +13,7 @@ import { besitzAus, vorgangHolen } from "../lib/import/vorgaenge.mjs";
 import { planhistorieTage } from "../lib/import/planmuster.mjs";
 import { zeitraumGueltig } from "../lib/import/schichtuebernahme.mjs";
 import { PLANHISTORIE_FREIGEGEBEN, PLANHISTORIE_AUFBEWAHRUNG, PLANHISTORIE_GRENZEN, planhistorieLesen, planhistorieAendern,
-  planhistorieSicht, planhistorieOhne, pruefTermin, tageZahl } from "../lib/planhistorie.mjs";
+  planhistorieSicht, planhistorieOhne, planhistorieMonate, pruefTermin, tageZahl } from "../lib/planhistorie.mjs";
 
 /* ==========================================================================
    HISTORISCHE DIENSTPLÄNE (IMP-7, Betreiberentscheidung 13.12.2026, 1B) — Ablage: lib/planhistorie.mjs
@@ -57,10 +57,11 @@ export default async function planhistorieBehandeln(req) {
 
     if (req.method === "GET") {
       const heute = heuteBerlin();
+      const monate = planhistorieMonate(m);
       const eintraege = planhistorieSicht(await planhistorieLesen(store(), s.bestand, m.id), m.personen).map((e) => ({
         id: e.id, von: e.von, bis: e.bis, angelegtAm: e.angelegtAm, dienste: e.dienste, personen: e.personen,
-        pruefTermin: pruefTermin(e.bis), pruefFaellig: pruefTermin(e.bis) <= heute }));
-      return antwort({ aufbewahrung: PLANHISTORIE_AUFBEWAHRUNG, eintraege });
+        pruefTermin: pruefTermin(e.bis, monate), pruefFaellig: pruefTermin(e.bis, monate) <= heute }));
+      return antwort({ aufbewahrung: { ...PLANHISTORIE_AUFBEWAHRUNG, monate }, eintraege });
     }
 
     const b = await bremse("schreiben", kennungPerson(s));

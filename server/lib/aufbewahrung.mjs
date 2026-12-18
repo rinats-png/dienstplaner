@@ -224,7 +224,9 @@ export const tagVon = (schluessel) => {
    aufbewahrungFehler) und vom Datenschutzlauf übersprungen. */
 export const FRIST_GRENZEN = Object.freeze({ min: 1, max: 600 });
 /* lohnunterlagenMonate (W9-Lohn 1): dieselben Grenzen, aber ohne Vorgabe — leer heißt „nicht festgelegt“. */
-const FRIST_FELDER = ["plandatenMonate", "stammdatenMonate", "gruendeMonate", "lohnunterlagenMonate"];
+/* planhistorieMonate (Betreiberauftrag 18.12.2026): Prüffrist der abgelegten historischen Pläne (planhistorie.mjs), ohne Vorgabe in
+   der Betriebseinstellung — fehlt sie, gilt die vorläufige Annahme der Ablage (24 Monate). Die Frist löscht nichts selbst. */
+const FRIST_FELDER = ["plandatenMonate", "stammdatenMonate", "gruendeMonate", "lohnunterlagenMonate", "planhistorieMonate"];
 
 /**
  * Ist m.aufbewahrung wohlgeformt? Ohne Angabe, null oder 0 heißt „Vorgabe".
@@ -269,6 +271,7 @@ export function fristen(m) {
     gruendeMonate: gueltig(a.gruendeMonate) ?? VORGABE.gruendeMonate,
     /* Lohnunterlagen: nur, wenn der Betrieb eine gültige Frist gesetzt hat — keine Vorgabe (Rechtsprüfung offen). */
     ...(gueltig(a.lohnunterlagenMonate) !== null ? { lohnunterlagenMonate: gueltig(a.lohnunterlagenMonate) } : {}),
+    ...(gueltig(a.planhistorieMonate) !== null ? { planhistorieMonate: gueltig(a.planhistorieMonate) } : {}),
     zuletztGeraeumt: a.zuletztGeraeumt || null,
   };
 }
@@ -279,8 +282,10 @@ export function fristen(m) {
  */
 export function aufbewahrungSetzen(m, k, v) {
   const f = fristen(m);
-  if (k === "lohnunterlagenMonate" && (v === null || v === undefined || v === "")) {
-    const { lohnunterlagenMonate: _l, ...rest } = f; void _l;
+  if ((k === "lohnunterlagenMonate" || k === "planhistorieMonate") && (v === null || v === undefined || v === "")) {
+    /** @type {Record<string, any>} */
+    const rest = { ...f };
+    delete rest[String(k)];
     return { ...m, aufbewahrung: rest };
   }
   return { ...m, aufbewahrung: { ...f, [k]: fristWert(v) } };
