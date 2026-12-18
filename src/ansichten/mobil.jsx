@@ -478,15 +478,15 @@ export function MPlan({ sitz, akt, oeffnen, startTag, startGenutzt }) {
               <div style={{ display: "grid", gap: 10 }}>
                 <Btn kind={w && w.art === "moechte" ? "primary" : "plain"}
                   style={{ height: 50, borderRadius: "var(--v4-r-gross)", fontSize: 15.5 }}
-                  onClick={() => { akt.setzeWunsch(ich.id, gewaehlt.datum); setGewaehlt(null); }}>
-                  Würde an diesem Tag gern arbeiten</Btn>
+                  onClick={() => { akt.setzeWunsch(ich.id, gewaehlt.datum, "moechte"); setGewaehlt(null); }}>
+                  {w && w.art === "moechte" ? "Wunsch zurücknehmen" : "Würde an diesem Tag gern arbeiten"}</Btn>
               </div>)}
             {da && gewaehlt.datum >= heute() && (
               <div style={{ marginTop: 10 }}>
                 <Btn kind={w && w.art === "lieber_nicht" ? "danger" : "quiet"}
                   style={{ width: "100%", height: 46, borderRadius: "var(--v4-r-gross)", fontSize: 14.5 }}
-                  onClick={() => { akt.setzeWunsch(ich.id, gewaehlt.datum); setGewaehlt(null); }}>
-                  {w ? (w.art === "moechte" ? "Doch lieber nicht" : "Wunsch zurücknehmen") : "Lieber nicht arbeiten"}</Btn>
+                  onClick={() => { akt.setzeWunsch(ich.id, gewaehlt.datum, "lieber_nicht"); setGewaehlt(null); }}>
+                  {w && w.art === "lieber_nicht" ? "Wunsch zurücknehmen" : "Lieber nicht arbeiten"}</Btn>
               </div>)}
           </>);
         })()}
@@ -612,8 +612,8 @@ export function MAnliegen({ sitz, akt, oeffnen, zumKonto, kontoGezeigt }) {
                   || gegenseiteStand(a, (m.personen.find((x) => x.id === a.partnerId) || {}).nachname || "der Partner")].filter(Boolean).join(" · ") || null}
               rechts={<span className="th-zeilenende"><Pill size="sm" tone={a.status === "offen" ? "warn" : a.status === "genehmigt" ? "ok" : "danger"}>
                 {a.status}</Pill>
-                {a.typ === "tausch" && a.status === "offen" && (
-                  <Btn size="sm" kind="quiet" className="th-zurueck" aria-label={`Zurücknehmen: Tauschgesuch ${fKurz(a.von)}`}
+                {(a.typ === "tausch" || a.typ === "abwesenheit") && a.status === "offen" && (
+                  <Btn size="sm" kind="quiet" className="th-zurueck" aria-label={`Zurücknehmen: ${a.typ === "tausch" ? "Tauschgesuch" : abwArt(a.art).label} ${fKurz(a.von)}`}
                     onClick={() => akt.zieheAntragZurueck(a.id)}>Zurücknehmen</Btn>)}</span>} />))}
         </MKarte>
       </>)}
