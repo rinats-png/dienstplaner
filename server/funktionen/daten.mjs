@@ -5216,7 +5216,10 @@ async function behandeln(req, context, ctx) {
             : aktionM === "korrektur-beginnen" ? `Monatsabschluss ${monatM} Korrektur begonnen ${r.ereignis.id} · Revision ${r.ereignis.revision} · Grund im Verlauf`
               : aktionM === "korrektur-freigeben" ? `Monatsabschluss ${monatM} Korrektur freigegeben ${r.ereignis.id} · ${r.ereignis.n} Zeilen`
                 : aktionM === "korrektur-verwerfen" ? `Monatsabschluss ${monatM} Korrektur verworfen ${r.ereignis.id} · Grund im Verlauf`
-                : `Monatsabschluss ${monatM} wiedergeöffnet ${r.ereignis.id} · Grund im Verlauf`, wer);
+                  : aktionM === "klaerung-oeffnen" ? `Monatsabschluss ${monatM} Klärung eröffnet ${r.ereignis.id} · Grund im Verlauf`
+                    : aktionM === "klaerung-vermerken" ? `Monatsabschluss ${monatM} Klärung vermerkt ${r.ereignis.id} · Text im Verlauf`
+                      : aktionM === "klaerung-schliessen" ? `Monatsabschluss ${monatM} Klärung geschlossen ${r.ereignis.id} · ${r.ereignis.ergebnis} · Grund im Verlauf`
+                        : `Monatsabschluss ${monatM} wiedergeöffnet ${r.ereignis.id} · Grund im Verlauf`, wer);
         return antwort({ ok: true, monat: monatM, eintrag: r.eintrag, ereignis: r.ereignis, etag: ergM.stand || null,
           ...(r.differenz ? { differenz: r.differenz } : {}), ...(Array.isArray(r.hinweise) && r.hinweise.length ? { hinweise: r.hinweise } : {}) });
       };

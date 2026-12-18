@@ -28,6 +28,7 @@ export function MonatsKlaerung({ sitz, ym, akt }) {
   const [offen, setOffen] = useState(false);
   const [text, setText] = useState("");
   const [ergebnis, setErgebnis] = useState("");
+  const [laeuft, setLaeuft] = useState(false);
   if (!ym || !akt || !akt.monatKorrektur || !lohnSchalter("klaerung") || !darf(sitz, "org.edit")) return null;
   const e = sitz.mandant.monatsabschluss && typeof sitz.mandant.monatsabschluss[ym] === "object" ? sitz.mandant.monatsabschluss[ym] : null;
   if (!e || e.abgeschlossen !== true) return null;
@@ -38,8 +39,12 @@ export function MonatsKlaerung({ sitz, ym, akt }) {
   const laenge = text.trim().length;
   const textOk = laenge >= KLAERUNG_TEXT.min && laenge <= KLAERUNG_TEXT.max;
   const senden = async (aktion) => {
-    const r = await akt.monatKorrektur(aktion, ym, { grund: text.trim(), ...(aktion === "klaerung-schliessen" ? { ergebnis } : {}) });
-    if (r && r.ok) { setOffen(false); setText(""); setErgebnis(""); }
+    if (laeuft) return;
+    setLaeuft(true);
+    try {
+      const r = await akt.monatKorrektur(aktion, ym, { grund: text.trim(), ...(aktion === "klaerung-schliessen" ? { ergebnis } : {}) });
+      if (r && r.ok) { setOffen(false); setText(""); setErgebnis(""); }
+    } finally { setLaeuft(false); }
   };
   return (
     <div data-vermerk="klaerung" style={{ padding: "10px 18px", borderBottom: `1px solid ${C.lineSoft}` }}>
@@ -59,16 +64,16 @@ export function MonatsKlaerung({ sitz, ym, akt }) {
         <div style={{ display: "flex", gap: 10, alignItems: "center", marginTop: 8, flexWrap: "wrap" }}>
           <Field label="Beschreibung des Klärungsvorgangs (Begründung)"
             hint={`Pflicht, ${KLAERUNG_TEXT.min}–${KLAERUNG_TEXT.max} Zeichen (jetzt ${laenge}). Der Text steht mit Datum im Verlauf des Monats.`}>
-            <Inp value={text} onChange={(x) => setText(x.target.value)} maxLength={KLAERUNG_TEXT.max} style={{ flex: 1, minWidth: 260 }} />
+            <Inp value={text} disabled={laeuft} onChange={(x) => setText(x.target.value)} maxLength={KLAERUNG_TEXT.max} style={{ flex: 1, minWidth: 260 }} />
           </Field>
-          {!vorgangOffen && <Btn size="sm" kind="primary" disabled={!textOk} onClick={() => senden("klaerung-oeffnen")}>Eröffnen</Btn>}
-          {vorgangOffen && <Btn size="sm" disabled={!textOk} onClick={() => senden("klaerung-vermerken")}>Vermerk speichern</Btn>}
-          {vorgangOffen && <Sel value={ergebnis} aria-label="Ergebnis des Klärungsvorgangs" onChange={(x) => setErgebnis(x.target.value)}>
+          {!vorgangOffen && <Btn size="sm" kind="primary" disabled={laeuft || !textOk} onClick={() => senden("klaerung-oeffnen")}>Eröffnen</Btn>}
+          {vorgangOffen && <Btn size="sm" disabled={laeuft || !textOk} onClick={() => senden("klaerung-vermerken")}>Vermerk speichern</Btn>}
+          {vorgangOffen && <Sel value={ergebnis} disabled={laeuft} aria-label="Ergebnis des Klärungsvorgangs" onChange={(x) => setErgebnis(x.target.value)}>
             <option value="">— Ergebnis wählen —</option>
             {Object.entries(KLAERUNG_ERGEBNISSE).map(([key, t]) => <option key={key} value={key}>{t}</option>)}
           </Sel>}
-          {vorgangOffen && <Btn size="sm" kind="primary" disabled={!textOk || !ergebnis} onClick={() => senden("klaerung-schliessen")}>Schließen</Btn>}
-          <Btn size="sm" onClick={() => { setOffen(false); setText(""); setErgebnis(""); }}>Abbrechen</Btn>
+          {vorgangOffen && <Btn size="sm" kind="primary" disabled={laeuft || !textOk || !ergebnis} onClick={() => senden("klaerung-schliessen")}>Schließen</Btn>}
+          <Btn size="sm" disabled={laeuft} onClick={() => { setOffen(false); setText(""); setErgebnis(""); }}>Abbrechen</Btn>
         </div>)}
     </div>);
 }

@@ -10,7 +10,7 @@ const kundenZugang = (sitz) => !!sitz && sitz.zugangRolle === "kunde";
 
 /* ------------------------------ Berechtigung ------------------------------ */
 export function darf(sitz, recht, einheitId) {
-  if (!sitz || sitz.rolle === "betreiber") return false;
+  if (!sitz || !sitz.person || sitz.rolle === "betreiber") return false;
   /* RB-1: feste Rechte (plan.publish) nur aus MATRIX_STD, nie aus der betriebseigenen Tabelle. */
   const rechte = rechteDerRolle(sitz.mandant.matrix, sitz.person.rolle);
   if (!rechte.includes(recht)) return false;

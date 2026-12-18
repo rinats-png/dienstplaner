@@ -45,7 +45,7 @@ export function Krankmeldung({ sitz, akt, onClose, vorauswahl }) {
   };
 
   const kandidaten = m.personen.filter((p) => imDienst(p, heute()) &&
-    (darf(sitz, "staff.edit") || darfEinheit(sitz, einheitAm(p, heute())) || p.id === sitz.person.id));
+    (darf(sitz, "staff.edit") || darfEinheit(sitz, einheitAm(p, heute())) || (!!sitz.person && p.id === sitz.person.id)));
 
   return (
     <Sheet open onClose={onClose} titel="Krankmeldung" width={720} erledigt={schritt > 2}>
