@@ -35,8 +35,9 @@ export function rendern(element) {
   };
   return gehe(element);
 }
-export const text = (n) => (typeof n === "string" ? n : n && n.kids ? n.kids.map(text).join("") : "");
+export const text = (n) => (typeof n === "string" ? n : Array.isArray(n) ? n.map(text).join("") : n && n.kids ? n.kids.map(text).join("") : "");
 export function alle(n, test, aus = []) {
+  if (Array.isArray(n)) { n.forEach((k) => alle(k, test, aus)); return aus; }   // Wurzel mit Fragment (18.12.: Einladungen + Stapelkarte)
   if (n && typeof n === "object") { if (n.tag && test(n)) aus.push(n); (n.kids || []).forEach((k) => alle(k, test, aus)); }
   return aus;
 }

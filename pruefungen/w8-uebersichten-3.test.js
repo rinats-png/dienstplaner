@@ -75,9 +75,10 @@ describe("03 Hilfe", () => {
   it("Rückrechnung: die W8-Liste für hilfe.jsx und handbuch.jsx greift genau einmal je Stelle", async () => {
     const { ohneW8Nachtrag, NACHTRAG_W8_HILFE } = await import("./w8-nachtrag.mjs");
     const { ohneRueckmeldungen } = await import("./rueckmeldung-106-nachtrag.mjs");   // 13.12.: später eingehängte Rückmeldungen zuerst
+    const { ohneHilfeRegel } = await import("./hilfe-regel-nachtrag.mjs");   // 18.12. (B3): regelbasierte Hilfe, davor zurückgenommen
     expect(NACHTRAG_W8_HILFE.length).toBeGreaterThan(0);
     for (const d of ["src/ansichten/hilfe.jsx", "src/ansichten/handbuch.jsx"]) {
-      const zurueck = ohneW8Nachtrag(d, ohneRueckmeldungen(d, lies(d)));
+      const zurueck = ohneW8Nachtrag(d, ohneRueckmeldungen(d, ohneHilfeRegel(d, lies(d))));
       expect(zurueck).not.toContain("uebersichten-3.jsx");
     }
   });
