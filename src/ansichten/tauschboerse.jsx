@@ -216,7 +216,7 @@ export function Tauschboerse({ sitz, akt }) {
                 <div style={{ minWidth: 0 }}>
                   {a.text && <div style={{ fontSize: 13.5 }}>„{a.text}"</div>}
                   <div style={{ fontSize: 11.5, color: C.dimmer, marginTop: 4 }}>eingestellt {a.erstellt}</div>
-                  {(a.interessenten || []).length > 0 && darfEntscheiden(sitz, einheitAm(p, a.von)) && (
+                  {(a.interessenten || []).length > 0 && p && darfEntscheiden(sitz, einheitAm(p, a.von)) && (
                     <div style={{ display: "flex", gap: 7, flexWrap: "wrap", marginTop: 9 }}>
                       {a.interessenten.map((iid) => {
                         const ip = m.personen.find((x) => x.id === iid);
@@ -301,7 +301,7 @@ export function Tauschboerse({ sitz, akt }) {
           <Field label="Tauschpartner" hint="Ohne Auswahl wird das Gesuch für alle sichtbar eingestellt.">
             <Sel value={f.partnerId} onChange={(e) => setF({ ...f, partnerId: e.target.value })}>
               <option value="">— offenes Gesuch für alle —</option>
-              {m.personen.filter((p) => p.id !== ich.id && imDienst(p, heute()) && p.imSchichtdienst !== false)
+              {m.personen.filter((p) => p.id !== ich.id && imDienst(p, f.datum || heute()) && p.imSchichtdienst !== false)
                 .map((p) => <option key={p.id} value={p.id}>{p.nachname}, {p.vorname}</option>)}
             </Sel></Field>
           <Field label="Anmerkung"><Inp value={f.text} onChange={(e) => setF({ ...f, text: e.target.value })}

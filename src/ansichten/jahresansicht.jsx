@@ -29,7 +29,7 @@ export function Jahresansicht({ sitz, ym, oeffnePerson }) {
   const geltung = m.sichtGeltung && typeof m.sichtGeltung === "object" ? m.sichtGeltung : null;
   /* W197: „ALLE“ (ausdrücklich betriebsweit eingeräumt): alle Einheiten wählbar, Start bei der ersten. */
   const [eid, setEid] = useState(geltung && geltung.einheit !== "ALLE" ? geltung.einheit
-    : !geltung && sitz.person.bereich !== "ALLE" ? sitz.person.bereich : m.einheiten[0].id);
+    : !geltung && sitz.person && sitz.person.bereich !== "ALLE" ? sitz.person.bereich : (m.einheiten[0] && m.einheiten[0].id) || "");
   const map = Object.fromEntries(m.dienstarten.map((d) => [d.id, d]));
   /* Wer an irgendeinem Tag des Jahres beschäftigt ist und dabei der Einheit angehört (W1-Livelauf 2026-12-03: vorher
      Stichtag 15.06., ein Eintritt danach fehlte im ganzen laufenden Jahr). */
@@ -64,7 +64,8 @@ export function Jahresansicht({ sitz, ym, oeffnePerson }) {
           gridTemplateColumns: "repeat(auto-fill,minmax(min(100%,540px),1fr))" }}>
           {leute.map((p) => {
             const ohneIst = !istVerfuegbar(m, p, zeitraumJahr(jahr));
-            const jahresIst = ohneIst ? null : monate.reduce((a, i) => a + istStunden(m, p, `${jahr}-${pad(i + 1)}`).gesamt, 0);
+            const istJe = ohneIst ? null : monate.map((i) => istStunden(m, p, `${jahr}-${pad(i + 1)}`).gesamt);
+            const jahresIst = !istJe || istJe.some((x) => x === null || x === undefined) ? null : istJe.reduce((a, x) => a + x, 0);
             /* Ein Monat ohne verfügbares Soll (abgeschlossen, Eintrag nicht sichtbar — Nachtrag dritter Review N-e):
                keine Jahressumme statt einer zu kleinen. */
             const sollJe = monate.map((i) => sollStunden(m, p, `${jahr}-${pad(i + 1)}`));
@@ -80,7 +81,7 @@ export function Jahresansicht({ sitz, ym, oeffnePerson }) {
                   {p.teilzeit && p.teilzeit.aktiv && <Pill size="sm">Teilzeit {Math.round(teilzeitProfil(m, p).quote * 100)} %</Pill>}
                   {p.springer && <Pill size="sm" tone="violet">Springer</Pill>}
                   <span style={{ fontSize: 12, color: C.dimmer, ...NUM }}>
-                    {ohneIst ? `Ist nicht verfügbar · Soll ${jahresSoll === null ? "nicht verfügbar" : `${n1(jahresSoll)} h`}`
+                    {jahresIst === null ? `Ist nicht verfügbar · Soll ${jahresSoll === null ? "nicht verfügbar" : `${n1(jahresSoll)} h`}`
                       : jahresSoll === null ? `${n1(jahresIst)} h · Soll nicht verfügbar` : `${n1(jahresIst)} von ${n1(jahresSoll)} h · ${sgn(jahresIst - jahresSoll)} h`}{url.anspruch === null ? "" : ` · Urlaub ${url.genommen}/${url.anspruch}`}</span>
                 </div>
                 {/* Zwölf Blöcke statt 365 Härchen.
@@ -96,11 +97,11 @@ export function Jahresansicht({ sitz, ym, oeffnePerson }) {
                     Tagesdetail steht weiterhin im Titel jedes Blocks. */}
                 <div style={{ display: "flex", gap: 4, flexWrap: "wrap", alignItems: "flex-end" }}>
                   {monate.map((mo) => {
-                    const ymm = `${jahr}-${pad(mo + 1)}`;
-                    const ist = istStunden(m, p, ymm).gesamt;
-                    const soll = sollStunden(m, p, ymm);
-                    /* Ohne Ist-Daten kein Ausschlag — weder Mehrarbeit noch Unterdeckung. */
-                    const quote = ist === null ? 1 : soll > 0 ? ist / soll : 0;
+                    const ist = istJe ? istJe[mo] : null;
+                    const soll = sollJe[mo];
+                    const ohneSoll = soll === null || soll === undefined;
+                    /* Ohne Ist- oder Soll-Daten kein Ausschlag — weder Mehrarbeit noch Unterdeckung. */
+                    const quote = ist === null || ohneSoll ? 1 : soll > 0 ? ist / soll : 0;
                     const tage = dim_(jahr, mo);
                     let abwTage = 0, urlaubTage = 0;
                     for (let i = 1; i <= tage; i++) {
@@ -126,9 +127,8 @@ export function Jahresansicht({ sitz, ym, oeffnePerson }) {
                       : abw < -0.15 ? C.violet : C.accent;
                     const prozent = soll > 0 ? Math.round(quote * 100) : 0;
                     return (
-                      <div key={mo} title={(ist === null ? `${MON[mo]} ${jahr} · Soll ${n1(soll)} h · ${ISTDATEN_TEXT}`
-                        : `${MON[mo]} ${jahr} · ${n1(ist)} von ${n1(soll)} h`
-                        + (soll > 0 ? ` (${prozent} %, ${sgn(Math.round(ist - soll))} h)` : " (kein Soll)"))
+                      <div key={mo} title={(ist === null ? `${MON[mo]} ${jahr} · Soll ${ohneSoll ? "nicht verfügbar" : `${n1(soll)} h`} · ${ISTDATEN_TEXT}`
+                        : `${MON[mo]} ${jahr} · ${ohneSoll ? `${n1(ist)} h · Soll nicht verfügbar` : `${n1(ist)} von ${n1(soll)} h` + (soll > 0 ? ` (${prozent} %, ${sgn(Math.round(ist - soll))} h)` : " (kein Soll)")}`)
                         + (abwTage ? ` · ${abwTage} Tage abwesend${urlaubTage ? `, davon ${urlaubTage} Urlaub` : ""}` : "")}
                         style={{ display: "flex", flexDirection: "column", alignItems: "center", gap: 3, cursor: "default" }}>
                         <div style={{ width: 40, height: 36, background: C.flaecheStill, borderRadius: "var(--v4-r-klein)",

@@ -25,7 +25,7 @@ export function Schichtfolge({ sitz, akt }) {
   /* WP-I2: dieselbe Planprüfung wie überall (pruefen), laufend auf dem gerade bearbeiteten Raster. */
   const live = useMemo(() => rasterBefunde(m), [m]);
   const map = Object.fromEntries(m.dienstarten.map((d) => [d.id, d]));
-  const [pinsel, setPinsel] = useState(m.dienstarten[0].id);
+  const [pinsel, setPinsel] = useState(((m.dienstarten || []).find((d) => !d.posten && !d.archiviert) || {}).id || "-");
   const editierbar = darf(sitz, "pattern.edit");
   const soll = m.einstellungen.sollWochenstunden;
   const abw = sim.wochenstunden - soll;
@@ -73,7 +73,7 @@ export function Schichtfolge({ sitz, akt }) {
         <Card style={{ minWidth: 0 }}>
           <CardHead right={<Lab>{m.zyklus.tage.length % 7 ? `${m.zyklus.tage.length} Tage` : m.zyklus.wochen === 1 ? "1 Woche" : `${m.zyklus.wochen} Wochen`}</Lab>}>Zyklusraster</CardHead>
           {editierbar && <div style={{ display: "flex", gap: 8, flexWrap: "wrap", padding: "16px 22px 0" }}>
-            {m.dienstarten.filter((d) => !d.posten).map((d) => (
+            {m.dienstarten.filter((d) => !d.posten && !d.archiviert).map((d) => (
               <button key={d.id} type="button" onClick={() => setPinsel(d.id)} className="chip" aria-pressed={pinsel === d.id}
                 style={{ background: pinsel === d.id ? `${d.farbe}22` : C.flaeche, color: pinsel === d.id ? d.farbe : C.dim,
                   borderColor: pinsel === d.id ? d.farbe : undefined, fontWeight: 600 }}>{d.kurz}</button>))}

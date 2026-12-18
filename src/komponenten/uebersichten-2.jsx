@@ -81,7 +81,7 @@ export function JahresKarten({ m, leute, jahr, ymHeute, oeffnePerson }) {
       <div className="uv uv-4">
         {leute.map((p) => {
           const monate = jahresSaeulen(m, p, jahr, ymHeute);
-          const ohneIst = monate.every((x) => x.stunden === null);
+          const ohneIst = monate.some((x) => x.stunden === null);
           const ist = monate.reduce((a, x) => a + (x.stunden || 0), 0);
           const sollJe = monate.map((x) => sollStunden(m, p, x.ym));
           const soll = sollJe.some((x) => x === null || x === undefined) ? null : sollJe.reduce((a, x) => a + x, 0);

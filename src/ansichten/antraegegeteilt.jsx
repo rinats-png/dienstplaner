@@ -64,15 +64,17 @@ export function AntraegeGeteilt({ sitz, akt }) {
       const k = e.key.toLowerCase();
       if (k === "j" || e.key === "ArrowDown") { e.preventDefault(); setZeiger((z) => Math.min(alle.length - 1, z + 1)); }
       else if (k === "k" || e.key === "ArrowUp") { e.preventDefault(); setZeiger((z) => Math.max(0, z - 1)); }
-      else if (k === "g" && aktueller && aktueller.status === "offen" && aktueller.typ !== "einsatz") { e.preventDefault();
+      else if (k === "g" && aktueller && aktueller.status === "offen" && aktueller.typ !== "einsatz"
+        && darfStufe(sitz, aktueller, genehmigungsStand(m, aktueller))) { e.preventDefault();
         if (notizRef.current[aktueller.id]) entscheideRef.current(aktueller.id, true); else akt.entscheideAntrag(aktueller.id, true); }
-      else if (k === "a" && aktueller && aktueller.status === "offen" && aktueller.typ !== "einsatz") { e.preventDefault(); entscheideRef.current(aktueller.id, false); }
+      else if (k === "a" && aktueller && aktueller.status === "offen" && aktueller.typ !== "einsatz"
+        && darfStufe(sitz, aktueller, genehmigungsStand(m, aktueller))) { e.preventDefault(); entscheideRef.current(aktueller.id, false); }
       else if (e.key === " " && aktueller && !(e.target && e.target.closest && e.target.closest("button, a[href]"))) { e.preventDefault();
         setGewaehlt((g) => g.includes(aktueller.id) ? g.filter((x) => x !== aktueller.id) : [...g, aktueller.id]); }
     };
     window.addEventListener("keydown", taste);
     return () => window.removeEventListener("keydown", taste);
-  }, [alle, zeiger, aktueller, akt]);
+  }, [alle, zeiger, aktueller, akt, m, sitz]);
 
   useEffect(() => { setZeiger(0); setGewaehlt([]); }, [filter]);
 
@@ -146,7 +148,7 @@ export function AntraegeGeteilt({ sitz, akt }) {
                   const gegenseite = gegenseiteStand(a, partner ? partner.nachname : "der Gegenseite");
                   const dienst = a.typ === "einsatz" ? m.dienstarten.find((x) => x.id === a.dienstId) : null;
                   /* Ein Tausch mit benannter Gegenseite wird erst nach deren Zustimmung entschieden (Server und akt.entscheideAntrag sperren sonst). */
-                  const wartetAufGegenseite = a.typ === "tausch" && !!a.partnerId && (a.partnerAntwort === "offen" || a.partnerAntwort === "abgelehnt");
+                  const wartetAufGegenseite = a.typ === "tausch" && !!a.partnerId && a.partnerAntwort !== undefined && a.partnerAntwort !== "zugestimmt";
                   const ohnePartner = a.typ === "tausch" && !a.partnerId;
                   return (
                     <div key={a.id} onClick={() => setZeiger(i)}

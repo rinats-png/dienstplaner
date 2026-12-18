@@ -151,7 +151,11 @@ export function AusfallFormular({ rolle, personen, personId, von, bis, busy, mel
       <p>{AUSFALL_TEXTE.einfuehrung}</p>
       <div style={{ display: "grid", gap: 10, gridTemplateColumns: "repeat(auto-fit, minmax(180px, 1fr))", marginBottom: 10 }}>
         <Field label={AUSFALL_TEXTE.person}>
-          <Sel value={personId} onChange={(ev) => onPerson(ev.target.value)}>
+          <Sel value={personId} onChange={(ev) => {
+            const id = ev.target.value;
+            onPerson(id);
+            if (id && typeof onWeitere === "function" && weitere.includes(id)) onWeitere(weitere.filter((x) => x !== id));
+          }}>
             <option value="">{AUSFALL_TEXTE.personWahl}</option>
             {wahl.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
           </Sel>
@@ -167,9 +171,9 @@ export function AusfallFormular({ rolle, personen, personId, von, bis, busy, mel
               {wahl.filter((p) => p.id !== personId && !weitere.includes(p.id)).map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
             </Sel>
           </Field>
-          {weitere.length ? (
+          {weitere.filter((id) => id !== personId).length ? (
             <ul style={{ margin: "6px 0 0", paddingLeft: 18 }}>
-              {weitere.map((id) => (
+              {weitere.filter((id) => id !== personId).map((id) => (
                 <li key={id} style={{ marginBottom: 4, overflowWrap: "anywhere" }}>{(wahl.find((p) => p.id === id) || { name: id }).name}{" "}
                   <Btn onClick={() => onWeitere(weitere.filter((x) => x !== id))}>{AUSFALL_TEXTE.entfernen}</Btn></li>))}
             </ul>) : null}
@@ -200,6 +204,10 @@ export function AusfallKarte({ rolle, personen, status = ausfallStatus, laden = 
     if (AUSFALL_ROLLEN.includes(rolle)) status().then((s) => { if (aktiv.current && ausfallFrei(s)) setFrei(true); }).catch(() => {});
     return () => { aktiv.current = false; };
   }, [status, rolle]);
+  const waehlePerson = useCallback((id) => {
+    setPersonId(id);
+    setWeitere((prev) => (prev.includes(id) ? prev.filter((x) => x !== id) : prev));
+  }, []);
   const los = useCallback(async () => {
     const a = ausfallAnfrage(personId, von, bis, weitere);
     setBusy(true); setMeldung(""); setAntwort(null);
@@ -210,6 +218,6 @@ export function AusfallKarte({ rolle, personen, status = ausfallStatus, laden = 
   return (
     <div className="abschnitt">
       <AusfallFormular rolle={rolle} personen={personen} personId={personId} von={von} bis={bis} busy={busy} meldung={meldung} ergebnis={antwort}
-        onPerson={setPersonId} onVon={setVon} onBis={setBis} onLos={los} weitere={weitere} onWeitere={setWeitere} />
+        onPerson={waehlePerson} onVon={setVon} onBis={setBis} onLos={los} weitere={weitere} onWeitere={setWeitere} />
     </div>);
 }

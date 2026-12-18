@@ -102,15 +102,22 @@ export function tauschZustimmungFehler(altM, neuM, ich) {
         return "Die Zustimmung der Gegenseite gibt nur die Gegenseite selbst.";
       continue;
     }
+    const partnerAnders = !gleichId(vorher.partnerId, x.partnerId) && hatPartner(x);
+    if (partnerAnders) {
+      if (gleichId(x.partnerId, x.personId)) return "Ein Tausch braucht eine andere Person als Gegenseite.";
+      if (personen.size && !personen.has(String(x.partnerId))) return "Die Gegenseite des Tauschs gehört nicht zu diesem Betrieb.";
+      if (vorher.partnerAntwort !== undefined && x.partnerAntwort !== undefined && x.partnerAntwort !== "offen")
+        return "Die Zustimmung der Gegenseite gibt nur die Gegenseite selbst — und nur einmal.";
+    }
     /* Eine andere Gegenseite beginnt neu („offen“) — das setzt der Server mit dem Wechsel. */
-    const partnerGewechselt = !gleichId(vorher.partnerId, x.partnerId) && hatPartner(x) && x.partnerAntwort === "offen";
+    const partnerGewechselt = partnerAnders && x.partnerAntwort === "offen";
     if (vorher.partnerAntwort !== x.partnerAntwort && !partnerGewechselt) {
       const ok = istPartner(vorher, ich) && (vorher.partnerAntwort === "offen" || vorher.partnerAntwort === undefined)
         && (x.partnerAntwort === "zugestimmt" || x.partnerAntwort === "abgelehnt");
       if (!ok) return "Die Zustimmung der Gegenseite gibt nur die Gegenseite selbst — und nur einmal.";
     }
-    if (x.status === "genehmigt" && vorher.status !== "genehmigt" && hatPartner(vorher)
-      && vorher.partnerAntwort !== undefined && vorher.partnerAntwort !== "zugestimmt")
+    if (x.status === "genehmigt" && vorher.status !== "genehmigt" && (partnerGewechselt
+      || (hatPartner(vorher) && vorher.partnerAntwort !== undefined && vorher.partnerAntwort !== "zugestimmt")))
       return "Der Tausch ist erst nach der Zustimmung der Gegenseite möglich.";
   }
   return null;

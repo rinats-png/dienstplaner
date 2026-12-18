@@ -74,6 +74,8 @@ export function genehmigungVeraltet(m, a) {
     return `${wer(person(m, a.partnerId))} hat dem Tausch noch nicht zugestimmt. Nichts geändert.`;
   if (a.typ === "tausch" && a.partnerId && a.partnerAntwort === "abgelehnt")
     return `${wer(person(m, a.partnerId))} hat den Tausch abgelehnt. Nichts geändert.`;
+  if (a.typ === "tausch" && a.partnerId && a.partnerAntwort !== undefined && a.partnerAntwort !== "zugestimmt")
+    return `${wer(person(m, a.partnerId))} hat dem Tausch noch nicht zugestimmt. Nichts geändert.`;
   if (a.typ === "tausch") return a.partnerId ? tauschVeraltet(m, a, a.partnerId, null)
     : "Für dieses Gesuch steht noch kein Tauschpartner fest — bitte in der Tauschbörse zuteilen.";
   const p = person(m, a.personId);

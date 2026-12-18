@@ -295,7 +295,7 @@
     "pruefung:w4b-ux-teilweg": "vitest run pruefungen/w4b-ux-teilweg.test.js",
     "pruefung:fachablaeufe-c1": "vitest run pruefungen/fachablaeufe-c1.test.js pruefungen/w10a-planung-zeit-c.test.js pruefungen/w11a-zeit-strom-hilfe.test.js",
     "pruefung:w7a-lohn-zeit-klaerung": "vitest run pruefungen/w7a-lohn-zeit-klaerung.test.js",
-    "pruefung:fachablaeufe-b2": "vitest run pruefungen/fachablaeufe-b2.test.js pruefungen/w12a-loesch-abloese-vertrag-c.test.js",
+    "pruefung:fachablaeufe-b2": "vitest run pruefungen/fachablaeufe-b2.test.js pruefungen/w12a-loesch-abloese-vertrag-c.test.js pruefungen/w14b-planung-kern.test.js",
     "pruefung:w8b-betreiber-notwege": "vitest run pruefungen/w8b-betreiber-notwege.test.js"
   },
   "dependencies": {

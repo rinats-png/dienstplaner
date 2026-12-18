@@ -119,8 +119,8 @@ export function Urlaubsrunde({ sitz, akt }) {
                   {strittig && <Pill size="sm" tone="warn">strittig</Pill>}
                   {x.status === "offen" ? (
                     <div style={{ display: "flex", gap: 8 }}>
-                      <Btn size="sm" kind="ok" onClick={() => akt.wunschEntscheiden(x.id, true)}>Zusagen</Btn>
-                      <Btn size="sm" kind="danger" onClick={() => akt.wunschEntscheiden(x.id, false)}>Absagen</Btn>
+                      <Btn size="sm" kind="ok" onClick={(ev) => { if (!(ev && ev.detail > 1)) akt.wunschEntscheiden(x.id, true); }}>Zusagen</Btn>
+                      <Btn size="sm" kind="danger" onClick={(ev) => { if (!(ev && ev.detail > 1)) akt.wunschEntscheiden(x.id, false); }}>Absagen</Btn>
                     </div>
                   ) : <Pill tone={x.status === "genehmigt" ? "ok" : "danger"}>{x.status}</Pill>}
                 </div>);

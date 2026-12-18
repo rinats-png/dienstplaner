@@ -41,7 +41,8 @@ export function aktionenAssistenz(k) {
 
       /* --- Tauschbörse --- */
       tauschMelden: (id) => mUpd((m) => {
-        const a = m.anfragen.find((x) => x.id === id); if (!a) return m;
+        const a = m.anfragen.find((x) => x.id === id);
+        if (!a || a.typ !== "tausch" || a.status !== "offen" || a.partnerId) return m;
         const jetzt = new Date().toLocaleString("de-DE", { timeZone: "Europe/Berlin" });
         /* „eingegangen“ erst, wenn der Server den Stand mit der Meldung angenommen hat. */
         const mid = m.id, ich = sitz.person.id;
@@ -52,8 +53,12 @@ export function aktionenAssistenz(k) {
           anfragen: m.anfragen.map((x) => x.id === id
             ? { ...x, interessenten: [...new Set([...(x.interessenten || []), sitz.person.id])] } : x) };
       }, "Meldung auf Tauschgesuch"),
-      tauschAbmelden: (id) => mUpd((m) => ({ ...m, anfragen: m.anfragen.map((x) => x.id === id
-        ? { ...x, interessenten: (x.interessenten || []).filter((p) => p !== sitz.person.id) } : x) }), null),
+      tauschAbmelden: (id) => mUpd((m) => {
+        const a = m.anfragen.find((x) => x.id === id);
+        if (!a || a.typ !== "tausch" || a.status !== "offen" || a.partnerId) return m;
+        return { ...m, anfragen: m.anfragen.map((x) => x.id === id
+          ? { ...x, interessenten: (x.interessenten || []).filter((p) => p !== sitz.person.id) } : x) };
+      }, null),
       /* P18-9a: im aktivierten Betrieb über den Sofortweg (src/lib/sofortweg.js); sonst unverändert. */
       tauschZuteilen: (id, interessentId, best) => sofortOderKlassisch(k, "tausch", { id, interessentId, best }, () => mUpd((m0) => {
         const veraltet = zuteilungVeraltet(m0, id, interessentId, best);
@@ -218,16 +223,24 @@ export function aktionenAssistenz(k) {
         frist: heute() <= `${jahr - 1}-10-31` ? `${jahr - 1}-10-31` : null, kontingent: {}, wuensche: [], vorjahrZurueck: [] } }), "Urlaubsrunde eröffnet"),
       schliesseRunde: () => mUpd((m) => ({ ...m, urlaubsrunde: { ...m.urlaubsrunde, phase: "geschlossen" } }), "Wunschphase geschlossen"),
       oeffneRunde: () => mUpd((m) => ({ ...m, urlaubsrunde: { ...m.urlaubsrunde, phase: "offen" } }), "Wunschphase geöffnet"),
-      wunschEintragen: (w) => mUpd((m) => ({ ...m, urlaubsrunde: { ...m.urlaubsrunde,
-        wuensche: [...m.urlaubsrunde.wuensche, { id: uid("w"), personId: sitz.person.id, von: w.von, bis: w.bis,
-          prio: w.prio, status: "offen", erstellt: new Date().toISOString() }] } }), "Urlaubswunsch eingetragen"),
-      wunschLoeschen: (id) => mUpd((m) => ({ ...m, urlaubsrunde: { ...m.urlaubsrunde,
-        wuensche: m.urlaubsrunde.wuensche.filter((x) => x.id !== id) } }), null),
+      wunschEintragen: (w) => mUpd((m) => {
+        if (!m.urlaubsrunde || m.urlaubsrunde.phase !== "offen") return m;
+        return { ...m, urlaubsrunde: { ...m.urlaubsrunde,
+          wuensche: [...(m.urlaubsrunde.wuensche || []), { id: uid("w"), personId: sitz.person.id, von: w.von, bis: w.bis,
+            prio: w.prio, status: "offen", erstellt: new Date().toISOString() }] } };
+      }, "Urlaubswunsch eingetragen"),
+      wunschLoeschen: (id) => mUpd((m) => {
+        if (!m.urlaubsrunde || m.urlaubsrunde.phase !== "offen") return m;
+        return { ...m, urlaubsrunde: { ...m.urlaubsrunde,
+          wuensche: (m.urlaubsrunde.wuensche || []).filter((x) => !(x.id === id && x.status === "offen" && (!sitz.person || x.personId === sitz.person.id))) } };
+      }, null),
       wunschEntscheiden: (id, ja) => wunschBestaetigt(k, id, ja) && mUpd((m) => {
+        if (!m.urlaubsrunde || !Array.isArray(m.urlaubsrunde.wuensche)) return m;
         const w = m.urlaubsrunde.wuensche.find((x) => x.id === id);
         if (!w || w.status !== "offen") { melde("Der Wunsch ist inzwischen entschieden oder zurückgezogen. Nichts geändert."); return m; }
         const p = m.personen.find((x) => x.id === w.personId);
         if (ja && !(p && imDienstZeitraum(p, w.von, w.bis))) { melde("Die Person ist in diesem Zeitraum nicht beschäftigt. Nichts geändert."); return m; }
+        const wer = p ? p.nachname : "Unbekannt";
         const jetzt = new Date().toLocaleString("de-DE", { timeZone: "Europe/Berlin" });
         let next = { ...m, urlaubsrunde: { ...m.urlaubsrunde,
           wuensche: m.urlaubsrunde.wuensche.map((x) => x.id === id ? { ...x, status: ja ? "genehmigt" : "abgelehnt" } : x),
@@ -238,7 +251,7 @@ export function aktionenAssistenz(k) {
             ...(m.nachrichten || [])].filter(behalten) };
         if (ja) next = { ...next, abwesenheiten: [...next.abwesenheiten,
           { id: uid("a"), personId: w.personId, art: "urlaub", von: w.von, bis: w.bis, notiz: "aus der Jahresrunde" }] };
-        melde(ja ? `Zugesagt und eingetragen: ${p.nachname}.` : `Abgesagt — ${p.nachname} erhält Vorrang bei der nächsten Runde.`);
+        melde(ja ? `Zugesagt und eingetragen: ${wer}.` : `Abgesagt — ${wer} erhält Vorrang bei der nächsten Runde.`);
         return next;
       }, "Urlaubswunsch entschieden"),
 

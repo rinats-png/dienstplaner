@@ -797,14 +797,19 @@ export function aktionenPlan(k) {
          selbst; eine Absage beendet den Antrag, die Zusage geht zur Entscheidung an die Planung. Die Mitteilung erzeugt der Server. */
       tauschAntworten: (id, ja) => {
         const a0 = (stand().anfragen || []).find((x) => x.id === id);
-        if (!a0 || a0.typ !== "tausch" || a0.status !== "offen" || String(a0.partnerId) !== String(sitz.person.id)
-          || (a0.partnerAntwort && a0.partnerAntwort !== "offen")) {
+        if (!a0 || a0.typ !== "tausch" || a0.status !== "offen" || a0.partnerId === null || a0.partnerId === undefined || a0.partnerId === ""
+          || String(a0.partnerId) !== String(sitz.person.id) || (a0.partnerAntwort && a0.partnerAntwort !== "offen")) {
           melde("Diese Tauschanfrage ist nicht mehr offen. Nichts geändert."); return;
         }
         const mid = sitz.mandant.id, wunsch = ja ? "zugestimmt" : "abgelehnt";
         SP.bestaetigungErwarten((b) => (b.mandanten || []).some((x) => x.id === mid && (x.anfragen || []).some((y) => y.id === id && y.partnerAntwort === wunsch)),
           () => melde(ja ? "Zustimmung gespeichert. Die Planung entscheidet." : "Absage gespeichert. Der Tausch findet nicht statt."), () => {});
-        mUpd((m) => ({ ...m, anfragen: m.anfragen.map((x) => (x.id === id ? { ...x, partnerAntwort: wunsch } : x)) }), ja ? "Tausch zugestimmt" : "Tausch abgelehnt");
+        mUpd((m) => {
+          const cur = (m.anfragen || []).find((x) => x.id === id);
+          if (!cur || cur.typ !== "tausch" || cur.status !== "offen" || cur.partnerId === null || cur.partnerId === undefined || cur.partnerId === ""
+            || String(cur.partnerId) !== String(sitz.person.id) || (cur.partnerAntwort && cur.partnerAntwort !== "offen")) return m;
+          return { ...m, anfragen: m.anfragen.map((x) => (x.id === id ? { ...x, partnerAntwort: wunsch } : x)) };
+        }, ja ? "Tausch zugestimmt" : "Tausch abgelehnt");
       },
       /* Die Planung nimmt eine offene Einsatzanfrage („Wer kann einspringen?“) zurück. Zusage und Absage gibt nur die angefragte
          Person (beantworteEinsatz); „Genehmigen“ und „Ablehnen“ der Anträge passen hier nicht (falscher Text an die Person). */

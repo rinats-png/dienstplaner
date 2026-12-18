@@ -497,8 +497,26 @@ function ausschreibungenZusammen(alt, neu, ich) {
 
 function urlaubsrundeZusammen(alt, neu, ich) {
   if (!alt || typeof alt !== "object") return alt;
+  /* Geschlossene oder entschiedene Runde: Selbstservice ändert keine Wünsche mehr. */
+  if (alt.phase !== undefined && alt.phase !== "offen") return alt;
+  const altW = Array.isArray(alt.wuensche) ? alt.wuensche : [];
   const w = neu && typeof neu === "object" ? neu.wuensche : undefined;
-  return { ...alt, wuensche: eigeneEintraege(alt.wuensche, w, ich) };
+  const merged = eigeneEintraege(altW, w, ich);
+  const altEigen = new Map(altW.filter((e) => eigenerEintrag(e, ich)).map((e) => [String(e.id), e]));
+  const gesehen = new Set();
+  const sicher = merged.map((e) => {
+    if (!eigenerEintrag(e, ich)) return e;
+    const id = String(e.id);
+    gesehen.add(id);
+    const vorher = altEigen.get(id);
+    if (vorher && vorher.status !== undefined && vorher.status !== "offen") return vorher;
+    if (e.status !== undefined && e.status !== "offen") return { ...e, status: "offen" };
+    return e;
+  });
+  for (const [id, vorher] of altEigen) {
+    if (!gesehen.has(id) && vorher.status !== undefined && vorher.status !== "offen") sicher.push(vorher);
+  }
+  return { ...alt, wuensche: sicher };
 }
 
 /* --------------------------------------------------------------------------

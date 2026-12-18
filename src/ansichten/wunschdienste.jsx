@@ -10,11 +10,12 @@ import { NUM, lesbar } from "../ui/thema.js";
 import { Sheet } from "../ui/leisten.jsx";
 import { Leitraster, Seitenkarte } from "../gestalt/ansichten.jsx";
 import { UebersichtStil, Ring } from "../komponenten/uebersichten.jsx";
+import { nurPruefzugang } from "../lib/berechtigung.js";
 
 /* ============================== WUNSCHDIENSTE ========================= */
 export function Wunschdienste({ sitz, akt, personId, onClose }) {
   const m = sitz.mandant;
-  const p = m.personen.find((x) => x.id === (personId || sitz.person.id));
+  const p = m.personen.find((x) => x.id === (personId || (sitz.person && sitz.person.id)));
   const [monat, setMonat] = useState(heute().slice(0, 7));
   if (!p) return null;
   const [y, mo] = monat.split("-").map(Number);
@@ -22,7 +23,7 @@ export function Wunschdienste({ sitz, akt, personId, onClose }) {
   const erster = dow(`${monat}-01`);
   const map = Object.fromEntries(m.dienstarten.map((d) => [d.id, d]));
   const zellen = [...Array(erster).fill(null), ...Array.from({ length: n }, (_, i) => `${monat}-${pad(i + 1)}`)];
-  const meine = (m.wuensche || []).filter((w) => w.personId === p.id && w.datum.startsWith(monat));
+  const meine = (m.wuensche || []).filter((w) => w && w.personId === p.id && typeof w.datum === "string" && w.datum.startsWith(monat));
   const shift = (d) => { const x = new Date(y, mo - 1 + d, 1); setMonat(`${x.getFullYear()}-${pad(x.getMonth() + 1)}`); };
 
   /* Zweimal im Einsatz: als Blatt über einer anderen Ansicht — mit
@@ -67,7 +68,7 @@ export function Wunschdienste({ sitz, akt, personId, onClose }) {
             /* Referenz 19: Tageskachel links oben mit Tag, darunter der Wunsch in Worten (Fläche und Rand im Ton der Art).
                W105 (axe label-content-name-mismatch): kein aria-label; der Name kommt aus dem sichtbaren Text, ergänzt
                um Monat und Plandienst nur für Bildschirmleser (.nurLeser). Das Dienstkürzel ist dafür verborgen. */
-            <button key={d} type="button" disabled={vergangen} onClick={() => akt.setzeWunsch(p.id, d)}
+            <button key={d} type="button" disabled={vergangen || nurPruefzugang(sitz)} onClick={() => akt.setzeWunsch(p.id, d)}
               className="wunschtag" style={{ opacity: vergangen ? .45 : 1, borderRadius: "var(--v4-r-mittel)",
                 background: art ? `${art.farbe}1C` : undefined,
                 boxShadow: art ? `inset 0 0 0 1.5px ${lesbar(art.farbe)}` : undefined }}>
@@ -106,7 +107,7 @@ export function Wunschdienste({ sitz, akt, personId, onClose }) {
     const t = personTag(m, p, w.datum);
     const da = t.dienstId ? map[t.dienstId] : null;
     const art = WUNSCH_ARTEN.find((a) => a.id === w.art);
-    const getroffen = w.art === "moechte" ? !!da : !da;
+    const getroffen = w.art === "moechte" ? !!da : w.art === "lieber_nicht" ? !da : false;
     return { w, da, art, getroffen };
   });
   const treffer = bilanz.filter((x) => x.getroffen).length;
@@ -139,13 +140,13 @@ export function Wunschdienste({ sitz, akt, personId, onClose }) {
           <Seitenkarte titel="Wünsche und Plan" sub={bilanz.length ? `${treffer} von ${bilanz.length} Wünschen trifft der Plan` : "Noch keine Wünsche in diesem Monat"}>
             <div style={{ display: "grid", gap: 8 }}>
               {bilanz.map(({ w, da, art, getroffen }) => (
-                <div key={w.datum} className="zeilenkachel" style={{ flexWrap: "nowrap" }}>
+                <div key={w.id || w.datum} className="zeilenkachel" style={{ flexWrap: "nowrap" }}>
                   <span className={`symbolfeld klein ${w.art === "moechte" ? "a5" : "a3"}`} aria-hidden="true"
                     style={{ borderRadius: "var(--v4-r-klein)" }}>
                     <Icon n={w.art === "moechte" ? "plus" : "x"} size={15} /></span>
                   <div style={{ flex: 1, minWidth: 0 }}>
                     <div style={{ fontSize: 13.5, fontWeight: 620 }}>{fKurz(w.datum)}</div>
-                    <div style={{ fontSize: 12, color: C.dim }}>{art.label} · im Plan {da ? da.name : "frei"}</div>
+                    <div style={{ fontSize: 12, color: C.dim }}>{art ? art.label : w.art} · im Plan {da ? da.name : "frei"}</div>
                   </div>
                   <Pill size="sm" tone={getroffen ? "ok" : "warn"}>{getroffen ? "erfüllt" : "nicht erfüllt"}</Pill>
                 </div>))}
