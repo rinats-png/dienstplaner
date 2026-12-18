@@ -264,7 +264,7 @@ export function StempelBefunde({ sitz, ym, akt }) {
       <MonatsKorrektur key={`korrektur-${m.id}|${ym}`} sitz={sitz} ym={ym} akt={akt} />
       <MonatsKlaerung key={`klaerung-${m.id}|${ym}`} sitz={sitz} ym={ym} akt={akt} />
       {akt && darf(sitz, "staff.edit") && <SelbstauskunftFreigabe m={m} ichId={sitz.person && sitz.person.id}
-        onErgebnis={akt.uebernehmeSelbstauskunft} melde={akt.melde} />}
+        sitz={sitz} onDatenrettung={akt.datenrettungBeauftragen} onErgebnis={akt.uebernehmeSelbstauskunft} melde={akt.melde} />}
       <KorrekturAntraege sitz={sitz} akt={akt} />
       <RuheHinweise sitz={sitz} ym={ym} />
       <KorrekturOffene sitz={sitz} ym={ym} akt={akt} />

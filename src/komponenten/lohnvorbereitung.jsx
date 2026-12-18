@@ -8,7 +8,8 @@ import { useState } from "react";
 import { lohnartenWirksam, LOHNART_SCHLUESSEL, STARTWERT_TEXT } from "../../server/lib/lohnarten.mjs";
 import { lohnSchalter } from "../lib/lohn-schalter.js";
 import { zuschlagsbasisWirksam, ZUSCHLAGSARTEN, PAUSE_ANNAHME } from "../../server/lib/zuschlagsbasis.mjs";
-import { Card, CardHead, Inp, Btn, Sel } from "../ui/bausteine.jsx";
+import { Card, CardHead, Inp, Btn, Sel, Pill } from "../ui/bausteine.jsx";
+import { heute } from "../lib/datum.js";
 import { C } from "../farben.js";
 import { NUM } from "../ui/thema.js";
 import { Scrollbereich } from "../ui/scrollbereich.jsx";
@@ -192,4 +193,102 @@ export function ZuschlagsregelnEditor({ m, akt, darf }) {
             {v.von && v.von.name ? ` · ${v.von.name}` : ""}</div>))}
       </div>
     </Card>);
+}
+
+/* W8-A: Einzelrecht „Lohnfreigabe“ vergeben und entziehen (nur mit CENTRIC_LOHN_FREIGABE_PERSON und org.edit).
+   Ohne Inline-Stile, Form-/Farbliterale oder Übergänge; alle Prüfungen trifft allein der Server. */
+const LF_KARENZ_TAGE = 14;
+const LF_WARTEN_TAGE = 30;
+const LF_TAG_MS = 86400000;
+const lfTagPlus = (iso, n) => {
+  const ms = Date.parse(`${String(iso || "").slice(0, 10)}T00:00:00Z`);
+  return Number.isFinite(ms) ? new Date(ms + n * LF_TAG_MS).toISOString().slice(0, 10) : "";
+};
+const lfAktiv = (p, heuteTag) => !!p && typeof p === "object" && !p.anonym
+  && !(typeof p.austritt === "string" && p.austritt && p.austritt.slice(0, 10) < heuteTag);
+const lfHatRecht = (p) => !!p && typeof p === "object" && !!p.lohnfreigabe && typeof p.lohnfreigabe === "object";
+function lfStand(p, verlauf, heuteTag) {
+  if (lfHatRecht(p)) {
+    const r = p.lohnfreigabe;
+    const bf = r.betreiberFreigabe && typeof r.betreiberFreigabe === "object" ? r.betreiberFreigabe : null;
+    if (bf && bf.status === "ausstehend") {
+      const frist = lfTagPlus(bf.seit, LF_WARTEN_TAGE);
+      if (frist && frist > heuteTag) return { art: "wartet", ton: "warn", text: "wartet auf Betreiberfreigabe", kennung: r.kennung || "" };
+      return { art: "verfallen", ton: "danger", text: "verfallen", kennung: r.kennung || "" };
+    }
+    if (bf && bf.status === "abgelehnt") return { art: "abgelehnt", ton: "danger", text: "abgelehnt", kennung: "" };
+    if (bf && bf.status !== "freigegeben") return { art: "unwirksam", ton: "danger", text: "abgelehnt", kennung: "" };
+    const start = bf ? bf.am : r.am;
+    const wirksamAb = lfTagPlus(start, LF_KARENZ_TAGE);
+    if (wirksamAb && wirksamAb > heuteTag) return { art: "karenz", ton: "warn", text: `Karenz (wirksam ab ${zeit(wirksamAb)})`, kennung: "" };
+    return { art: "wirksam", ton: "ok", text: "wirksam", kennung: "" };
+  }
+  const letztes = (Array.isArray(verlauf) ? verlauf : []).filter((v) => v && String(v.person) === String(p.id)).slice(-1)[0];
+  if (letztes && letztes.aktion === "betreiberablehnung") return { art: "abgelehnt", ton: "danger", text: "abgelehnt", kennung: "" };
+  if (letztes && letztes.aktion === "entzogen") return { art: "entzogen", ton: "neutral", text: "entzogen", kennung: "" };
+  if (letztes && letztes.aktion === "entfallen") return { art: "entfallen", ton: "neutral", text: "entfallen", kennung: "" };
+  return { art: "keins", ton: "neutral", text: "nicht erteilt", kennung: "" };
+}
+
+export function LohnfreigabeRechtEditor({ m, sitz, akt, darf }) {
+  const [laeuft, setLaeuft] = useState("");
+  const [fehler, setFehler] = useState("");
+  if (!darf || !lohnSchalter("freigabePerson")) return null;
+  const heuteTag = heute();
+  const verlauf = Array.isArray(m && m.lohnfreigabeVerlauf) ? m.lohnfreigabeVerlauf : [];
+  const personen = (Array.isArray(m && m.personen) ? m.personen : [])
+    .filter((p) => (p && p.rolle === "planer" && lfAktiv(p, heuteTag)) || lfHatRecht(p));
+  const setzen = async (personId, erteilen) => {
+    if (!akt || !akt.lohnfreigabeRechtSetzen) return;
+    setLaeuft(String(personId));
+    setFehler("");
+    const r = await akt.lohnfreigabeRechtSetzen(String(personId), erteilen);
+    setLaeuft("");
+    if (!r || !r.ok) setFehler((r && r.fehler) || "Das Lohnfreigaberecht ließ sich nicht ändern.");
+  };
+  return (
+    <Card data-lohnfreigabe-recht-editor="">
+      <CardHead>Einzelrecht Lohnfreigabe</CardHead>
+      <p className="leise">
+        Nur für aktive Personen der Planung mit persönlichem Zugang und eingerichtetem zweitem Faktor, beides seit mindestens 30 Tagen
+        an diesen Betrieb gebunden. Nach der Vergabe gilt eine Karenz von 14 Tagen; in Betrieben mit genau einer aktiven Leitung wartet
+        das Recht zusätzlich auf die Betreiberfreigabe. Entziehen wirkt sofort.
+      </p>
+      {fehler && <p className="leise" role="alert">{fehler}</p>}
+      {personen.length === 0 ? (
+        <p className="leise">Keine aktive Person der Planung vorhanden.</p>
+      ) : (
+        <Scrollbereich label="Einzelrecht Lohnfreigabe, Tabelle">
+          <table className="raster" aria-label="Einzelrecht Lohnfreigabe">
+            <thead><tr><th scope="col">Person</th><th scope="col">Stand</th><th scope="col">Kennung</th><th scope="col">Aktion</th></tr></thead>
+            <tbody>
+              {personen.map((p) => {
+                const st = lfStand(p, verlauf, heuteTag);
+                const pid = String(p.id);
+                const name = `${p.vorname || ""} ${p.nachname || ""}`.trim() || pid;
+                const hatRecht = lfHatRecht(p);
+                const darfErteilen = (!hatRecht || st.art === "verfallen") && p.rolle === "planer" && lfAktiv(p, heuteTag)
+                  && !(sitz && sitz.person && String(sitz.person.id) === pid);
+                return (
+                  <tr key={pid}>
+                    <td>{name}</td>
+                    <td><Pill size="sm" tone={st.ton}>{st.text}</Pill></td>
+                    <td>{st.kennung || "—"}</td>
+                    <td>
+                      {darfErteilen && (
+                        <Btn size="sm" disabled={laeuft === pid} onClick={() => setzen(pid, true)}>Recht erteilen</Btn>
+                      )}
+                      {hatRecht && (
+                        <Btn size="sm" kind="danger" disabled={laeuft === pid} onClick={() => setzen(pid, false)}>Recht entziehen</Btn>
+                      )}
+                    </td>
+                  </tr>
+                );
+              })}
+            </tbody>
+          </table>
+        </Scrollbereich>
+      )}
+    </Card>
+  );
 }

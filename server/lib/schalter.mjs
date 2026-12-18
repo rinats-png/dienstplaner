@@ -642,6 +642,7 @@ export function lohnSchalterFuer(rolle, m = null) {
   if (zweiteFreigabeAn() || lohnStandardJetzt(m)) aus.zweiteFreigabe = true;
   if (stornoAn() || lohnStandardJetzt(m)) aus.storno = true;
   if (klaerungAn()) aus.klaerung = true;
+  if (lohnfreigabePersonAn()) aus.freigabePerson = true;
   return Object.keys(aus).length ? aus : null;
 }
 

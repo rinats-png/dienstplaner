@@ -2970,6 +2970,24 @@ export async function lohnfreigabeEntscheiden(rumpf) {
   return lohnfreigabeAntwort(await fetch("/api/lohnfreigabe-betreiberfreigabe", { method: "POST", headers: kopf(),
     body: JSON.stringify(rumpf) }));
 }
+/** Einzelrecht „Lohnfreigabe“ erteilen oder entziehen (nur Leitung persönlich mit 2FA und frischer Anmeldung; ohne Schalter 404). */
+export async function lohnfreigabeRecht({ personId, erteilen }) {
+  return lohnfreigabeAntwort(await fetch("/api/lohnfreigabe-recht", { method: "POST", headers: kopf(),
+    body: JSON.stringify({ personId, erteilen }) }));
+}
+/** Dokumentierter Datenrettungsauftrag der Leitung an einem offenen Klärungsfall (ohne Schalter 404). */
+export async function korrekturDatenrettungsauftrag({ art = "antrag", personId, datum, antragId, grund }) {
+  const a = await fetch("/api/korrektur-datenrettungsauftrag", { method: "POST", headers: kopf(),
+    body: JSON.stringify({ art, personId, datum, antragId, grund }) });
+  const d = await a.json().catch(() => ({}));
+  if (!a.ok) {
+    const e = new Error(satzBei503(a.status, d) || d.text || d.fehler || "Der Datenrettungsauftrag ließ sich nicht speichern.");
+    /** @type {any} */ (e).status = a.status;
+    if (d.code) /** @type {any} */ (e).code = d.code;
+    throw e;
+  }
+  return d;
+}
 
 /* Identitätsklärung der Leitungspersonen (Entscheidung 12.12.2026 19:00 Nr. 6, Nachtrag: Variante A): Liste je Betrieb und
    Bestätigen/Zurücknehmen mit frischem Code. Nur der Betreiber mit zweitem Faktor; der Server prüft alles. */

@@ -35,7 +35,7 @@ import { moduleinstellungenSicht } from "./branchenmodule.mjs";
 import { vorgabenBetriebsratSicht, VORGABEN_BETRIEBSRAT_LESEN } from "./vorgaben.mjs";
 import { kiSteuerungSicht, kiSteuerungSichtVoll } from "./ki-steuerung.mjs";
 /* A-6, Koordinator 03.12.: nur der Wahrheitswert „wirkt die Pause des Betriebsrats“ geht in dessen Sicht (kiSteuerungSicht). */
-import { kiBetriebsratPauseAn, tarifwechselAn, brGeltungServerAn, vertretungAggregiertAn } from "./schalter.mjs";
+import { kiBetriebsratPauseAn, tarifwechselAn, brGeltungServerAn, vertretungAggregiertAn, lohnfreigabePersonAn } from "./schalter.mjs";
 import { abschlussStatus } from "./monatsabschluss.mjs";
 import { urlaubskontoEigenes, urlaubskontenSichtVoll } from "./urlaubskonto.mjs";
 import { abschlussEintrag } from "./monatsabschluss-stand.mjs";
@@ -1714,6 +1714,22 @@ export function vollPersonSicht(p, ich, rolle) {
   const aus = nimm(p, siehtLeitungsfelder(rolle) ? [...felder, ...NUR_LEITUNG_FELDER] : felder);
   /* Den Grund einer Buchung lesen nur Leitung und die Person selbst. */
   if (aus.kontobuchungen !== undefined && !siehtLeitungsfelder(rolle) && !gleich(p.id, ich)) aus.kontobuchungen = buchungenOhneGrund(aus.kontobuchungen);
+  /* W8-A: Einzelrecht „Lohnfreigabe“ (ohne Widerrufbuch-Generation `buch` und ohne Betreiber-Nachweis) — Leitung/Kunde für alle, Planung nur für sich selbst. */
+  if (lohnfreigabePersonAn() && (siehtLeitungsfelder(rolle) || gleich(p.id, ich)) && istObj(p.lohnfreigabe)) {
+    const r = p.lohnfreigabe;
+    const bf = istObj(r.betreiberFreigabe)
+      ? { status: r.betreiberFreigabe.status,
+          ...(typeof r.betreiberFreigabe.seit === "string" ? { seit: r.betreiberFreigabe.seit } : {}),
+          ...(typeof r.betreiberFreigabe.am === "string" ? { am: r.betreiberFreigabe.am } : {}) }
+      : null;
+    aus.lohnfreigabe = {
+      ...(typeof r.am === "string" ? { am: r.am } : {}),
+      ...(r.von !== undefined ? { von: r.von } : {}),
+      ...(typeof r.rolle === "string" ? { rolle: r.rolle } : {}),
+      ...(typeof r.kennung === "string" ? { kennung: r.kennung } : {}),
+      ...(bf ? { betreiberFreigabe: bf } : {}),
+    };
+  }
   return aus;
 }
 const buchungenOhneGrund = (l) => liste(l).filter((b) => b && typeof b === "object").map((b) => nimm(b, ["id", "datum", "art", "stunden"]));
@@ -1723,6 +1739,8 @@ export function betriebSichtVoll(m, sitzung) {
   if (!m || typeof m !== "object") return m;
   const aus = nimm(m, VOLL_BETRIEB);
   if (Array.isArray(m.personen)) aus.personen = m.personen.map((p) => vollPersonSicht(p, sitzung.person, sitzung.rolle));
+  if (lohnfreigabePersonAn() && siehtLeitungsfelder(sitzung.rolle) && Array.isArray(m.lohnfreigabeVerlauf))
+    aus.lohnfreigabeVerlauf = m.lohnfreigabeVerlauf;
   if (aus.einstellungen) aus.einstellungen = kiSteuerungSichtVoll(aus.einstellungen);
   return urlaubskontenSichtVoll(aus, sitzung.rolle, sitzung.person);
 }

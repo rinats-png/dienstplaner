@@ -14,7 +14,7 @@ import { NUM } from "../ui/thema.js";
 import { mehrarbeitNr, zuschlagsbasisFuer, zuschlagGrundlageHinweis } from "../lib/fachlogik.js";
 import { ZUSCHLAGSBASIS_HINWEIS } from "../../server/lib/monatsabschluss.mjs";
 import { zuschlagsbasisZeilen } from "../../server/lib/zuschlagsbasis.mjs";
-import { LohnartenEditor, ZuschlagsbasisEditor } from "../komponenten/lohnvorbereitung.jsx";
+import { LohnartenEditor, ZuschlagsbasisEditor, LohnfreigabeRechtEditor } from "../komponenten/lohnvorbereitung.jsx";
 import { LohnDateiformat } from "../komponenten/lohn-dateiformat.jsx";
 import { darf } from "../lib/berechtigung.js";
 import { lohnSchalter } from "../lib/lohn-schalter.js";
@@ -219,5 +219,6 @@ export function Lohnausgabe({ sitz, ym, akt }) {
       {/* W9-Lohn 2: nur mit Schalter und für die Leitung (org.edit), sonst nichts. */}
       <LohnartenEditor key={m.id} m={m} akt={akt} darf={darf(sitz, "org.edit")} />
       <ZuschlagsbasisEditor key={`zb-${m.id}`} m={m} akt={akt} darf={darf(sitz, "org.edit")} />
+      <LohnfreigabeRechtEditor key={`lfr-${m.id}`} m={m} sitz={sitz} akt={akt} darf={darf(sitz, "org.edit")} />
     </div>);
 }

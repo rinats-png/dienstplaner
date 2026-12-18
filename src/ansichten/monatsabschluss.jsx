@@ -8,7 +8,7 @@ import { C } from "../farben.js";
 import { monatText, SELBSTFREIGABE_HINWEIS, SELBSTFREIGABE_VERMERK, selbstfreigabenLetzterAbschluss, KLAERUNG_ERGEBNISSE } from "../../server/lib/monatsabschluss.mjs";
 import { NUM } from "../ui/thema.js";
 import { Btn, Sel, Inp } from "../ui/bausteine.jsx";
-import { lohnSchalter } from "../lib/lohn-schalter.js";
+import { lohnSchalter, hatLohnfreigabeEinzelrecht } from "../lib/lohn-schalter.js";
 import { berichtigungenNachAbschluss, nachAbschlussHinweis } from "../../server/lib/modul-berichtigung.mjs";
 import { werName } from "../lib/wer-name.js";
 import { VeralteteFolgemonate } from "../komponenten/veraltete-folgemonate.jsx";
@@ -77,7 +77,7 @@ export function Monatsabschluss({ sitz, ym, akt }) {
         {zu && akt && akt.lohnexportBestaetigen && darf(sitz, "org.edit") && !exportiert && !oeffnen && !trotz
           && <Btn size="sm" onClick={bestaetigen}>Lohnexport bestätigen</Btn>}
         {/* W9-Lohn 5: zweite Freigabe beim ersten Lohnexport (nur mit Schalter; prüfen tut der Server). */}
-        {zu && akt && akt.lohnexportFreigeben && lohnSchalter("zweiteFreigabe") && darf(sitz, "org.edit") && !exportiert && !oeffnen && !trotz
+        {zu && akt && akt.lohnexportFreigeben && lohnSchalter("zweiteFreigabe") && (darf(sitz, "org.edit") || hatLohnfreigabeEinzelrecht(sitz)) && !exportiert && !oeffnen && !trotz
           && !(e.exportFreigabe && e.exportFreigabe.abdruck === e.abdruck)
           && <Btn size="sm" onClick={() => akt.lohnexportFreigeben(ym)}>Lohnexport freigeben</Btn>}
         {/* Nr. 8 (04.12.2026): beim ersten Export kein Ausnahmeweg „ohne zweite Freigabe“ — nur bei gesetzlicher Berichtigung. */}

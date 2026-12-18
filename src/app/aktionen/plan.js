@@ -455,6 +455,41 @@ export function aktionenPlan(k) {
           return e && e.code === "KLAERUNGSFRIST_ABGELAUFEN" ? { nachklaerung: true } : false;
         }
       },
+      /* W8-A: Einzelrecht „Lohnfreigabe“ erteilen/entziehen (POST /api/lohnfreigabe-recht); danach Bestand samt ETag, Verlauf und Nachrichten neu laden. */
+      lohnfreigabeRechtSetzen: async (personId, erteilen) => {
+        try {
+          const erg = await SP.lohnfreigabeRecht({ personId, erteilen });
+          if (typeof serverstandNachladen === "function") await serverstandNachladen((s2) => s2);
+          melde(erteilen
+            ? (erg && erg.hinweis ? `Lohnfreigaberecht erteilt — ${erg.hinweis}` : "Lohnfreigaberecht erteilt.")
+            : "Lohnfreigaberecht entzogen.");
+          return { ok: true, ...erg };
+        } catch (e) {
+          const fehler = (e && e.message) || "Das Lohnfreigaberecht ließ sich nicht ändern.";
+          melde(fehler);
+          return { ok: false, fehler, code: e && e.code, status: e && e.status };
+        }
+      },
+      /* W8-A: Datenrettungsauftrag an einem offenen Klärungsfall (POST /api/korrektur-datenrettungsauftrag); danach Bestand neu laden. */
+      datenrettungBeauftragen: async ({ art = "antrag", personId, datum, antragId, grund }) => {
+        try {
+          const erg = await SP.korrekturDatenrettungsauftrag({ art, personId, datum, antragId, grund });
+          const schluessel = `${personId}|${datum}`;
+          const spiegeln = (s2) => ({ ...s2, mandanten: s2.mandanten.map((m) => {
+            if (m.id !== (s2.session || {}).mandantId || !erg || !erg.eintrag) return m;
+            return art === "selbstauskunft"
+              ? { ...m, erfassung: { ...(m.erfassung || {}), [schluessel]: erg.eintrag } }
+              : { ...m, einstempeln: { ...(m.einstempeln || {}), [schluessel]: erg.eintrag } };
+          }) });
+          if (typeof serverstandNachladen === "function") await serverstandNachladen(spiegeln);
+          melde("Datenrettungsauftrag vermerkt — der Fall bleibt offen.");
+          return { ok: true, ...erg };
+        } catch (e) {
+          const fehler = (e && e.message) || "Der Datenrettungsauftrag ließ sich nicht speichern.";
+          melde(fehler);
+          return { ok: false, fehler, code: e && e.code, status: e && e.status };
+        }
+      },
       /* Lange Dienste zur Prüfung (WP-17, W1): Die Leitung bestätigt die
          gestempelte Zeit — seit WP-06 als Korrekturereignis mit Grund. */
       langerDienstBestaetigen: (pid, d) => {

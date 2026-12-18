@@ -20,7 +20,7 @@ const akt = { monatKorrektur: async () => ({ ok: true }) };
 const OFFEN = { abgeschlossen: true, klaerung: { status: "offen", anlaesse: ["EXPORT_ABWEICHEND"] } };
 
 const LOHN_UMGEBUNG = ["CENTRIC_LOHNARTEN_EDITOR", "CENTRIC_LOHN_MEHRARBEIT_WAHL", "CENTRIC_LOHN_ZUSCHLAGSBASIS", "CENTRIC_LOHN_ZWEITE_FREIGABE",
-  "CENTRIC_LOHN_STORNO", "CENTRIC_LOHN_KLAERUNG", "CENTRIC_LOHN_FREIGABE_STANDARD_AB"];
+  "CENTRIC_LOHN_STORNO", "CENTRIC_LOHN_KLAERUNG", "CENTRIC_LOHN_FREIGABE_STANDARD_AB", "CENTRIC_LOHN_FREIGABE_PERSON"];
 /* Unabhängig von der Umgebung des Laufs: jeder Test beginnt ohne Lohnschalter. */
 beforeEach(() => { for (const k of LOHN_UMGEBUNG) delete process.env[k]; });
 afterEach(() => { lohnSchalterSetzen(undefined); delete process.env.CENTRIC_LOHN_KLAERUNG; });
