@@ -181,8 +181,10 @@ wo **[sudo]** steht.
 4. Wiederherstellbarkeit: `restic restore latest --tag widerrufbuch` in ein leeres Verzeichnis, `widerrufbuch-pruefen` im Bild
    → Exit 0 (`BETRIEB-SICHERUNG.md` §7 Punkt 7), Verzeichnis löschen.
 5. Cron (Minute 17 stündlich, Probe am 5. um 04:45 UTC) einkommentieren (`crontab -e` als admin, ohne sudo).
-6. Erst danach, als Produktionsänderung mit Sicherung und Rückweg: in `compose.yml` den Mount `/sicherung-status` und
-   `CENTRIC_WIDERRUFBUCH_SICHERUNG_STATUS` setzen, Container neu erzeugen, `/gesund?detail=1` zeigt `widerrufbuchsicherung: ok`.
+6. Erst danach, als Produktionsänderung mit Sicherung und Rückweg: `CENTRIC_WIDERRUFBUCH_SICHERUNG_STATUS=/zustand/sicherung-status/widerrufbuch-status.json`
+   in der `.env` setzen (**ohne** Mount `/sicherung-status` — die Härtung erlaubt nur data und zustand; seit 18.12.2026 legt der Job eine gesiegelte
+   Projektion im Zustandsverzeichnis ab, siehe `ABLOESEBUCH-STATUSBEREITSTELLUNG-1218.md`), Container neu erzeugen,
+   `/gesund?detail=1` zeigt `widerrufbuchsicherung: ok`.
 7. **Z10 bleibt aus.** Es wird erst nach eigener Freigabe vorbereitet. Fehlt dann einer der beiden Statusnachweise oder
    widerspricht er sich (Status älter als 3 h, Probe älter als 35 Tage, ein Lauf gescheitert, Felder unstimmig, Trennung
    nicht `repo+passwort`, Probe ohne `check` `read-data`), ist der Verlustweg geschlossen (503) und `/einrichten` meldet

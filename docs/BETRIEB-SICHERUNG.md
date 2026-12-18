@@ -598,8 +598,16 @@ Freigabe des Betreibers; bis dahin bleibt es bei Platzhaltern und der Handkopie 
    **Vor der Aktivierung: Staging-Lauf mit echtem restic ≥ 0.16.0** (offener Punkt B3-8, Übungen in
    `docs/acc45/ABNAHME-V4-BE3-WIDERRUFBUCH-SICHERUNG.md` §6.1 Schritt 4).
 5. Crontab-Zeile aus `crontab.beispiel` einkommentieren (stündlich, Minute 17).
-6. In `deploy/compose.yml` `CENTRIC_WIDERRUFBUCH_SICHERUNG_STATUS` und den Mount `/sicherung-status` einkommentieren,
-   Dienst neu starten; `/gesund?detail=1` (lokal) zeigt `widerrufbuchsicherung: ok`.
+6. Statusbereitstellung (seit 18.12.2026, **kein weiterer Mount**): Job und Probe legen eine gesiegelte Projektion ihres Status samt
+   beglaubigter Kopien der Bücher unter `<zustand>/sicherung-status/` ab (Werkzeug im Produktionsbild, `ablage-sicherung.mjs
+   sicherungsstatus-veroeffentlichen`; `CENTRIC_PFEFFER` aus der `.env`). In der `.env` des Dienstes
+   `CENTRIC_WIDERRUFBUCH_SICHERUNG_STATUS=/zustand/sicherung-status/widerrufbuch-status.json`, Dienst neu starten;
+   `/gesund?detail=1` (lokal) zeigt `widerrufbuchsicherung: ok`. Voraussetzung: `CENTRIC_PROD_IMAGE` in `widerrufbuch.env` zeigt
+   auf ein Bild mit diesem Werkzeug (Auslieferung ab diesem Stand), die Skripte in `~/centric-sicherung/` sind aktuell, und
+   Job und Probe sind danach je einmal gelaufen. Kontrolle auf dem Host:
+   `docker run --rm --network none --env-file <nur CENTRIC_PFEFFER> -v <zustand>/sicherung-status:/ziel:ro --entrypoint node <Bild> werkzeug/ablage-sicherung.mjs sicherungsstatus-pruefen --ziel /ziel`
+   → Exit 0, `job=ok probe=ok kopien=ok bereit=ja`. Einzelheiten und Grenzen:
+   `docs/acc45/ABLOESEBUCH-STATUSBEREITSTELLUNG-1218.md`.
 7. Probe (W65: nicht unter `/tmp`, das andere Benutzer lesen und das ein Neustart leert):
    `P="$(mktemp -d ~/sicherung/wb-probe.XXXXXX)"` (Modus 700), dann
    `restic restore latest --tag widerrufbuch --target "$P"` und
