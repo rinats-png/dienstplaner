@@ -91,7 +91,7 @@ describe("Verknüpfung je Rolle (Navigation samt Rechten)", () => {
   it("die Mobilschale bekommt den Start-Reiter", async () => {
     const app = appQuelle();
     expect(app).toMatch(/<MobilSchale [^>]*startTab=\{mobilStart\}/);
-    expect(app).toMatch(/useState\(startTab \|\| "heute"\)/);
+    expect(app).toMatch(/useState\(\(\) => startTab \|\| mobilStartansichtFuer\(sitz\) \|\| "heute"\)/);
     /* die Mobilschale ist beim Eintreffen der Verknüpfung schon gezeichnet: der Reiter muss nachziehen */
     expect(app).toMatch(/useEffect\(\(\) => \{ if \(startTab\) setTab\(startTab\); \}, \[startTab\]\)/);
   });

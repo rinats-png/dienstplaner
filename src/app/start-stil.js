@@ -216,6 +216,8 @@ html[data-v4-app] .m-blatt{overscroll-behavior:contain;}
 .th-heldknopf > span{display:block;}
 /* Fokus auf der dunklen Karte: wie in der Seitenleiste; --v4-focus erreicht dort im hellen Thema nur 2,93:1 (WCAG 1.4.11). */
 html[data-v4-app] .th-heldknopf:focus-visible{outline-color:var(--v4-akzent-auf-dunkel);}
+/* Ebenso „Einstempeln“ allein in .th-stempel: ohne Kachelfläche liegt der Knopf direkt auf --st-hero. */
+html[data-v4-app] .th-stempel:has(> .btn-primary:only-child) > .btn:focus-visible{outline-color:var(--v4-akzent-auf-dunkel);}
 /* Ebenso auf der dunklen Heute-Karte (.st-held) und ihren Bedienelementen; .btn:focus-visible hat dieselbe Spezifität, daher eigene Zeile. */
 html[data-v4-app] .st-held:focus-visible, html[data-v4-app] .st-held :focus-visible, html[data-v4-app] .st-held .btn:focus-visible{outline-color:var(--v4-akzent-auf-dunkel);}
 .th-heldknopf .th-weiter{display:flex; align-items:center; gap:4px; margin-top:10px; font-size:13px; font-weight:600;}

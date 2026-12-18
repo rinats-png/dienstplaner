@@ -37,6 +37,7 @@ import { CHECK_ZEITPUNKTE, checkStand } from "../lib/checklisten.js";
 import { darfSelbstEintragen, laufendeRunde, selbstplanStand } from "../lib/selbstplanung.js";
 import { NOTRUF_ARTEN } from "../lib/notrufe.js";
 import { NAV_BETREIBER, NAV_KUNDE, ansichtErlaubt, modulArbeitBeschriftung } from "../app/navigation.js";
+import { mobilStartansichtFuer } from "../app/persoenliche-wirkung.js";
 import { ModulArbeitsplatz } from "../module/arbeitsplatz.js";
 import { EigenerBereich } from "../module/eigener-bereich.js";
 import { EigenerEinsatz } from "../module/eigener-einsatz.js";
@@ -712,7 +713,15 @@ export function verknuepfungFuer(sitz, ziel) {
 }
 
 export function MobilSchale({ sitz, akt: aktRoh, aufRechner, dialoge, startTab, hinweise }) {
-  const [tab, setTab] = useState(startTab || "heute");
+  const [tab, setTab] = useState(() => startTab || mobilStartansichtFuer(sitz) || "heute");
+  /* Startansicht einmal je Anmeldung (wie Desktop in persoenliche-wirkung.js); Verknüpfung (startTab) hat Vorrang. */
+  const startErledigtFuer = useRef(sitz && sitz.person ? sitz.person.id : null);
+  useEffect(() => {
+    const pid = sitz && sitz.person ? sitz.person.id : null;
+    if (pid === null || pid === undefined || startErledigtFuer.current === pid) return;
+    startErledigtFuer.current = pid;
+    if (!startTab) setTab(mobilStartansichtFuer(sitz) || "heute");
+  }, [sitz, startTab]);
   useEffect(() => { if (startTab) setTab(startTab); }, [startTab]);   // Verknüpfung (WP-37)
   useEffect(() => reiterHoeren(setTab), []);   // Klick auf eine Push-Mitteilung bei offenem Fenster (W5)
   const [blatt, setBlatt] = useState(null);

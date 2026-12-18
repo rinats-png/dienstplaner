@@ -35,6 +35,29 @@ export function startansichtFuer(sitz) {
   try { return ansichtErlaubt(sitz, eintrag[2]) ? eintrag[0] : null; } catch { return null; }
 }
 
+/* Telefon-Reiter für die Startansicht: nur Ansichten, die in der Telefonschale als Reiter oder unter „Mehr“ liegen.
+   Zusätzlich prüft startansichtFuer(sitz) Navigation und Recht (ansichtErlaubt). Verknüpfungen/Push nutzen weiter
+   MOBIL_REITER in src/verknuepfung.js. */
+const MOBIL_START_REITER = Object.freeze({
+  meine: "plan",
+  boerse: "anliegen",
+  antraege: "anliegen",
+  offene: "mehr",
+  wuensche: "mehr",
+  aushang: "mehr",
+  module: "mehr",
+  hilfe: "mehr",
+  einstellungen: "mehr",
+});
+const eigen = (o, k) => Object.prototype.hasOwnProperty.call(o, k);
+
+/** Der zu öffnende Reiter der Telefonschale für diese Sitzung oder null (dann bleibt „heute“). */
+export function mobilStartansichtFuer(sitz) {
+  const ziel = startansichtFuer(sitz);
+  if (!ziel || !eigen(MOBIL_START_REITER, ziel)) return null;
+  return MOBIL_START_REITER[ziel];
+}
+
 /** Wurzelklasse setzen oder entfernen (ohne Dokument: nichts). */
 export function wenigerBewegungSetzen(an, wurzel = typeof document !== "undefined" ? document.documentElement : null) {
   if (!wurzel || !wurzel.classList) return;
