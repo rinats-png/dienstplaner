@@ -421,10 +421,10 @@ export async function kontoSitzungUebernehmen(merkmal) {
   return "ok";
 }
 
-/** Wie `demos`, aber für die Betreiberansicht: ein Ladefehler ist keine leere Liste. */
+/** Wie `demos`, aber für die Betreiberansicht: ein Ladefehler ist keine leere Liste; nie aus dem Browser-Cache (nach Zurückziehen sofort aktuell). */
 export async function demosStreng() {
   let d = null;
-  try { const a = await fetch("/api/demos"); if (a.ok) d = await a.json(); else await rumpfVerwerfen(a); } catch { /* unten */ }
+  try { const a = await fetch("/api/demos", { cache: "no-store" }); if (a.ok) d = await a.json(); else await rumpfVerwerfen(a); } catch { /* unten */ }
   if (!Array.isArray(d?.demos)) throw new Error("Die Demozugänge ließen sich nicht laden.");
   return d.demos;
 }
@@ -1708,15 +1708,29 @@ async function teilwegSchreiben(auftrag, beimSchliessen, vollGewuenscht, abbruch
   /* `neu`: eine neue Frage bzw. „neu laden" (Fenster öffnen); sonst nur die Lage auffrischen (Frage schon offen). */
   const lage = () => { if (auftrag.onTeilLage && teil) { try { auftrag.onTeilLage(teil, { neu: r.ergebnis !== "gesperrt" }); } catch { /* Anzeige */ } } };
   switch (r.ergebnis) {
-    case "gespeichert":
+    case "gespeichert": {
       gescheitert = null;
       planNachtrag = null;   // W196: angenommen — der Nachtrag ist verbraucht
       /* Delta-Review #381 (9): gespeichert mit dem geprüften Merkmal — Merker erledigt. */
       if (vorSitzungsende && fuerTeil && token === fuerTeil && vorSitzungsende.fuer === fuerTeil) vorSitzungsende = null;
+      /* W14-A (Teilspeicherung + Wiederherstellen): Ging genau ein eigener Schritt ohne Zwischenschreibvorgang durch
+         (neuer Stand = alter Stand + 1, nicht zusammengeführt, keine verworfenen Hinweise, selbe Epoche), hat diese
+         Sitzung den neuen Stand vollständig gesehen — ETag nachziehen, sonst meldet „Zurückspielen“ danach einen
+         Scheinkonflikt (409). Bei fremdem Zwischenstand springt der Serverstand um >= 2; ETag bleibt dann unberührt. */
+      const td = r.antwort && r.antwort.daten;
+      const altN = /^\d+$/.test(String(etag ?? "")) ? Number(etag) : NaN;
+      const neuN = td && /^\d+$/.test(String(td.etag ?? "")) ? Number(td.etag) : NaN;
+      if (td && td.ok === true && td.zusammengefuehrt === false && !td.wiederholt && !td.fristVerworfen
+        && !(Array.isArray(r.hinweise) && r.hinweise.length)
+        && Number.isSafeInteger(altN) && Number.isSafeInteger(neuN) && neuN === altN + 1
+        && (!r.teil || !td.epoche || td.epoche === r.teil.epoche)) {
+        etag = typeof etag === "number" ? neuN : String(td.etag);
+      }
       if (auftrag.onGespeichert) { try { auftrag.onGespeichert(r.gesendet || auftrag.bestand); } catch { /* egal */ } }
       gespeichertMelden(r.gesendet || auftrag.bestand);
       speicherhinweisMelden(r.antwort && r.antwort.daten);
       return { weiter: false, status: 200 };
+    }
     case "nichts":
       if (typeof r.grund === "string" && r.grund.endsWith("-beim-schliessen")) { if (!offen) offen = auftrag; }
       else gescheitert = null;
