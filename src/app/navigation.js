@@ -79,11 +79,12 @@ export const BEREICHE = [
     ["brmodule", "Branchenmodule", "BR_MODULE"],
     ["untergrenzen", "Untergrenzen", "plan.view.unit"],
     ["lenkzeiten", "Lenkzeiten", "OHNE_BR:plan.view.unit"],
-    ["belastung", "Belastung", "plan.view.unit"],
+    /* R-03: Belastung wie Belastbarkeit erst ab plan.edit.unit — ohne Beschäftigte und Betriebsrat. */
+    ["belastung", "Belastung", "plan.edit.unit"],
     ["belastbarkeit", "Belastbarkeit", "plan.edit.unit"],
     ["planstand", "Planstand", "plan.view.unit"],
-    /* WP-27: Ohne Übergaben (die der Betriebsrat nicht bekommt) wäre der Nachweis falsch — gesperrt. */
-    ["nachweis", "Leistungsnachweis", "OHNE_BR:plan.view.unit"],
+    /* WP-27 / R-03: Ohne Übergaben (die Betriebsrat und Beschäftigte nicht bekommen) wäre der Nachweis falsch — gesperrt. */
+    ["nachweis", "Leistungsnachweis", "plan.edit.unit"],
     ["abrechnung", "Abrechnungsdaten", "account.view.all"],
   ]},
   { id: "verwaltung", label: "Verwaltung", views: [

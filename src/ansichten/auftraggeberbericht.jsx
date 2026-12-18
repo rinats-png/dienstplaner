@@ -9,7 +9,8 @@ import { Erklaerkasten } from "../gestalt/bausteine.jsx";
 import { Kennzahlen, Leitraster } from "../gestalt/ansichten.jsx";
 import { UebersichtStil } from "../komponenten/uebersichten.jsx";
 import { Icon } from "../gestalt/icons.jsx";
-import { uebergabenVon } from "../lib/fachlogik.js";
+import { darf } from "../lib/berechtigung.js";
+import { uebergabenVon, darfEinheit } from "../lib/fachlogik.js";
 import { anzahlWort } from "../lib/rollen.js";
 import { auftraggeberBericht } from "../lib/auftraggeber.js";
 
@@ -20,13 +21,19 @@ import { auftraggeberBericht } from "../lib/auftraggeber.js";
    ========================================================================== */
 export function Auftraggeberbericht({ sitz, akt }) {
   const m = sitz.mandant;
+  const alleEinheiten = darf(sitz, "plan.edit.all");
+  const einheiten = useMemo(
+    () => (alleEinheiten ? m.einheiten : m.einheiten.filter((x) => x && x.id && darfEinheit(sitz, x.id))),
+    [alleEinheiten, m.einheiten, sitz]
+  );
   const [von, setVon] = useState(addDays(heute(), -30));
   const [bis, setBis] = useState(heute());
-  const [einheit, setEinheit] = useState(m.einheiten[0] ? m.einheiten[0].id : "");
+  const [einheit, setEinheit] = useState(() => (einheiten[0] ? einheiten[0].id : ""));
   const [anmerkung, setAnmerkung] = useState("");
-  const b = useMemo(() => einheit ? auftraggeberBericht(m, von, bis, einheit) : null,
-    [m, von, bis, einheit]);
-  const e = m.einheiten.find((x) => x.id === einheit);
+  const aktiveEinheit = einheiten.some((x) => x.id === einheit) ? einheit : (einheiten[0] ? einheiten[0].id : "");
+  const b = useMemo(() => (aktiveEinheit ? auftraggeberBericht(m, von, bis, aktiveEinheit) : null),
+    [m, von, bis, aktiveEinheit]);
+  const e = einheiten.find((x) => x.id === aktiveEinheit);
   /* Wie viele Übergaben es im Zeitraum überhaupt gibt — die Antwort auf
      „warum steht hier nichts". */
   const uebergabenImZeitraum = uebergabenVon(m)
@@ -87,8 +94,8 @@ export function Auftraggeberbericht({ sitz, akt }) {
           <Field label="Bis" style={{ width: 150 }}><Inp type="date" value={bis}
             onChange={(ev) => setBis(ev.target.value)} /></Field>
           <Field label={m.einheitLabel || "Einheit"} style={{ width: 170 }}>
-            <Sel value={einheit} onChange={(ev) => setEinheit(ev.target.value)}>
-              {m.einheiten.map((x) => (
+            <Sel value={aktiveEinheit} onChange={(ev) => setEinheit(ev.target.value)}>
+              {einheiten.map((x) => (
                 <option key={x.id} value={x.id}>{x.name}</option>))}</Sel></Field>
           {b && <>
             <Btn onClick={kopieren}>Kopieren</Btn>

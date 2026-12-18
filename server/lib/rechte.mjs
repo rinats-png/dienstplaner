@@ -997,17 +997,19 @@ const istObjekt = (x) => !!x && typeof x === "object" && !Array.isArray(x);
 const hat = (o, k) => Object.prototype.hasOwnProperty.call(o, k);
 
 /* Reine Client-Sperren geschlossen (E-2 Nachtrag, 2026-12-03; pruefungen/client-sperren-server.test.js): Die Oberfläche gibt
-   Zuschlagsregeln (abrechnungsdaten.jsx) und die Einstufung der Einheiten für PpUG/PPP-RL (untergrenzen.jsx, therapieminuten.jsx)
-   nur mit org.edit frei. Ohne org.edit (W14 L-3): eine echte Änderung → 403 wie bei den Dienstarten (orgFelderGeaendert; die
-   Oberfläche folgt einer Betriebsmatrix, der Server der statischen — still zurückstellen hieße „gespeichert“ ohne Wirkung);
-   fehlt das Feld, bleibt der gespeicherte Stand (orgFelderAusGespeichert). */
+   Zuschlagsregeln (abrechnungsdaten.jsx), die Einstufung der Einheiten für PpUG/PPP-RL (untergrenzen.jsx, therapieminuten.jsx)
+   und den Qualifikationskatalog (R-02) nur mit org.edit frei. Ohne org.edit (W14 L-3): eine echte Änderung → 403 wie bei den
+   Dienstarten (orgFelderGeaendert; die Oberfläche folgt einer Betriebsmatrix, der Server der statischen — still zurückstellen
+   hieße „gespeichert“ ohne Wirkung); fehlt das Feld, bleibt der gespeicherte Stand (orgFelderAusGespeichert). */
 const EINHEIT_ORGFELDER = Object.freeze(["ppugvBereich", "pppBereich", "pppArt"]);
-/** Grund der Absage, wenn die Übermittlung Zuschlagsregeln oder die Einstufung einer Einheit ändert; sonst null.
+/** Grund der Absage, wenn die Übermittlung Zuschlagsregeln, Qualifikationskatalog oder die Einstufung einer Einheit ändert; sonst null.
  *  @param {any} altM @param {any} neuM @returns {string | null} */
 export function orgFelderGeaendert(altM, neuM) {
   if (!neuM || typeof neuM !== "object") return null;
   if (hat(neuM, "zuschlaege") && !gleichJson(neuM.zuschlaege, altM && hat(altM, "zuschlaege") ? altM.zuschlaege : undefined))
     return "Zuschlagsregeln ändert nur die Leitung (org.edit).";
+  if (hat(neuM, "qualifikationen") && !gleichJson(neuM.qualifikationen, altM && hat(altM, "qualifikationen") ? altM.qualifikationen : undefined))
+    return "Den Qualifikationskatalog ändert nur die Leitung (org.edit).";
   if (Array.isArray(neuM.einheiten)) {
     const alt = new Map((altM && Array.isArray(altM.einheiten) ? altM.einheiten : []).filter(istObjekt).map((e) => [String(e.id), e]));
     for (const e of neuM.einheiten) {
@@ -1043,6 +1045,7 @@ export function orgFelderAusGespeichert(altM, neuM) {
   if (!neuM || typeof neuM !== "object") return neuM;
   const aus = { ...neuM };
   if (altM && hat(altM, "zuschlaege")) aus.zuschlaege = altM.zuschlaege; else delete aus.zuschlaege;
+  if (altM && hat(altM, "qualifikationen")) aus.qualifikationen = altM.qualifikationen; else delete aus.qualifikationen;
   if (Array.isArray(neuM.einheiten)) {
     const alt = new Map((altM && Array.isArray(altM.einheiten) ? altM.einheiten : []).filter((e) => e && typeof e === "object").map((e) => [String(e.id), e]));
     aus.einheiten = neuM.einheiten.map((e) => {

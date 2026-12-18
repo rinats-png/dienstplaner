@@ -8,18 +8,18 @@ import { Sparkline, Fortschritt, Erklaerkasten } from "../gestalt/bausteine.jsx"
 import { Kennzahlen, Leitraster, Seitenkarte } from "../gestalt/ansichten.jsx";
 import { UebersichtStil } from "../komponenten/uebersichten.jsx";
 import { Icon } from "../gestalt/icons.jsx";
-import { ERMUEDUNG_STUFEN, ermuedungsBild } from "../lib/belastung.js";
+import { ERMUEDUNG_STUFEN, belastungNurBereich, belastungsBildFuerSitz } from "../lib/belastung.js";
 
 
 /* ==========================================================================
-   BELASTUNG — Ansicht für Planung und Leitung
+   BELASTUNG — Ansicht für Planung und Leitung (und Schichtverantwortung für den eigenen Bereich)
    Wer trägt gerade zu viel? Nicht als Sperre, sondern als Hinweis vor der
    nächsten Planungsrunde.
    ========================================================================== */
 export function Belastung({ sitz, akt, gehZu }) {
-  const m = sitz.mandant;
+  const nurBereich = belastungNurBereich(sitz);
   const [tage, setTage] = useState(28);
-  const bild = useMemo(() => ermuedungsBild(m, tage), [m, tage]);
+  const bild = useMemo(() => belastungsBildFuerSitz(sitz, tage), [sitz, tage]);
   const [offen, setOffen] = useState(null);
 
   const zaehl = {
@@ -51,8 +51,8 @@ export function Belastung({ sitz, akt, gehZu }) {
             text="Sobald Dienste geplant und gefahren wurden, entsteht hier das Bild." /></Card>
         ) : (
           /* Referenz 32: je Person eine Karte (Kürzel, Name, Dienste · Nachtanteil · Serie, Stufe, Punktebalken mit Zahl);
-             ein Klick klappt die Gründe in der Karte auf. Reihenfolge wie bisher: nach Belastung. */
-          <div className="kartenraster" role="list" aria-label="Personen, nach Belastung geordnet">
+             ein Klick klappt die Gründe in der Karte auf. Leitung/Planung nach Belastung; Schichtverantwortung nach Namen (R-03). */
+          <div className="kartenraster" role="list" aria-label={nurBereich ? "Personen deines Bereichs, nach Namen geordnet" : "Personen, nach Belastung geordnet"}>
             {bild.map(({ person: p, e }) => {
               const st = ERMUEDUNG_STUFEN[e.stufe];
               const auf = offen === p.id;
@@ -109,7 +109,7 @@ export function Belastung({ sitz, akt, gehZu }) {
           </div>)}
         seite={<>
           {bild.length > 0 && (
-            <Seitenkarte titel="Verteilung im Betrieb" sub="Personen je Punktebereich, von 0 bis 100.">
+            <Seitenkarte titel={nurBereich ? "Verteilung im Bereich" : "Verteilung im Betrieb"} sub="Personen je Punktebereich, von 0 bis 100.">
               <Sparkline art="saeulen" hoehe={70} hervor={10}
                 daten={Array.from({ length: 10 }, (_, k) => bild.filter((x) =>
                   Math.min(99, Math.floor(x.e.punkte)) >= k * 10 && Math.min(99, Math.floor(x.e.punkte)) < (k + 1) * 10).length)}

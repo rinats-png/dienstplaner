@@ -8,13 +8,17 @@
    ========================================================================== */
 import "./hilfen/ohne-produktschalter.mjs";   // Zustand „Schalter aus“ unabhängig von der Umgebung (Lohn, Tarifwechsel, Selbststart)
 import { describe, it, expect } from "vitest";
-import { branchenbestand, schreibeAls } from "./hilfen/branchenbetrieb.mjs";
+import { branchenbestand, schreibeAls, SITZUNGEN } from "./hilfen/branchenbetrieb.mjs";
+import { bestandFuerRolle, zusammenfuehren } from "../server/lib/rechte.mjs";
+import { teileAnwenden, version } from "../server/lib/teilweg.mjs";
 
 const ZUSCHLAG = { id: "z1", name: "Nacht", art: "nacht", prozent: 25, aktiv: true };
+const QUAL = { id: "q1", name: "Erste Hilfe", kurz: "EH" };
 function bestand() {
   const g = branchenbestand();
   const m = g.mandanten[0];
   m.zuschlaege = [{ ...ZUSCHLAG }];
+  m.qualifikationen = [{ ...QUAL }];
   m.einheiten = [{ id: "e1", versatzTage: 0, ppugvBereich: "intensiv", pppBereich: "erwachsene", pppArt: "vollstationaer" }];
   return g;
 }
@@ -73,5 +77,45 @@ describe("Reine Client-Sperren: Server hält org.edit", () => {
   it("K2: Leitung stuft um", () => {
     const r = betrieb(schreibeAls(bestand(), "LT", (m) => { m.einheiten[0].ppugvBereich = "geriatrie"; m.einheiten[0].pppArt = "teilstationaer"; }));
     expect(r.einheiten[0]).toMatchObject({ ppugvBereich: "geriatrie", pppArt: "teilstationaer" });
+  });
+
+  it("K5 (R-02): Planung ändert, ergänzt oder leert Qualifikationskatalog → 403; fehlt das Feld → gespeicherter Stand", () => {
+    for (const aendern of [
+      (m) => { m.qualifikationen[0].name = "Umbenannt"; },
+      (m) => { m.qualifikationen.push({ id: "q2", name: "Brandschutz", kurz: "BS" }); },
+      (m) => { m.qualifikationen = []; },
+    ]) expect(schreibeAls(bestand(), "PL", aendern).verweigert).toMatch(/Qualifikationskatalog/);
+    expect(betrieb(schreibeAls(bestand(), "PL", (m) => { delete m.qualifikationen; })).qualifikationen).toEqual([QUAL]);
+    expect(betrieb(schreibeAls(bestand(), "PL", () => {})).qualifikationen).toEqual([QUAL]);
+  });
+
+  it("K5 (R-02): Schichtverantwortung, Beschäftigte und Betriebsrat ändern Qualifikationskatalog nicht", () => {
+    expect(schreibeAls(bestand(), "SV", (m) => { m.qualifikationen.push({ id: "q2", name: "Brandschutz", kurz: "BS" }); }).verweigert)
+      .toMatch(/Qualifikationskatalog/);
+    for (const r of ["MA", "BR"]) {
+      const g = bestand();
+      const aus = schreibeAls(g, r, (m) => { m.qualifikationen = [{ id: "q2", name: "Fremd", kurz: "FR" }]; });
+      if (aus && !aus.verweigert) expect(aus.mandanten[0].qualifikationen, r).toEqual([QUAL]);
+    }
+  });
+
+  it("K5 (R-02): Leitung und Kundenrolle ändern Qualifikationskatalog", () => {
+    for (const r of ["LT", "KD"])
+      expect(betrieb(schreibeAls(bestand(), r, (m) => { m.qualifikationen[0].name = `Neu ${r}`; })).qualifikationen[0].name).toBe(`Neu ${r}`);
+  });
+
+  it("K5 (R-02): Teilweg (kern:qualifikationen) verweigert Planung und erlaubt Leitung", () => {
+    const g = bestand();
+    const id = g.mandanten[0].id;
+    const neuQ = [{ ...QUAL }, { id: "q2", name: "Brandschutz", kurz: "BS" }];
+    const versuch = (rolle) => {
+      const sitz = SITZUNGEN[rolle];
+      const sicht = bestandFuerRolle(g, sitz);
+      const t = teileAnwenden(sicht, id, { kern: { qualifikationen: { basis: version(sicht.mandanten[0].qualifikationen), wert: neuQ } } });
+      expect(t.konflikt).toBeUndefined();
+      return zusammenfuehren(g, t.virtuell, sitz);
+    };
+    expect(versuch("PL").verweigert).toMatch(/Qualifikationskatalog/);
+    expect(betrieb(versuch("LT")).qualifikationen).toEqual(neuQ);
   });
 });

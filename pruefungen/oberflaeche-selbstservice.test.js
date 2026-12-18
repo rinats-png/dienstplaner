@@ -175,7 +175,7 @@ describe("11. Navigation: nur die drei Ansichten mit vollständigem Datenbedarf 
     const erwartet = { start: null, lage: "plan.view.unit", plan: "plan.view.all", einsatz: "plan.view.unit",
       notrufe: "plan.view.unit", offene: null, antraege: "req.approve.unit", boerse: "req.create",
       personal: "staff.view", pruef: "plan.view.all", /* WP-27: für den Betriebsrat gesperrt, Recht sonst gleich */ lenkzeiten: "OHNE_BR:plan.view.unit",
-      belastung: "plan.view.unit", nachweis: "OHNE_BR:plan.view.unit", selbstplan: "plan.edit.unit" };
+      belastung: "plan.edit.unit", nachweis: "plan.edit.unit", selbstplan: "plan.edit.unit" };
     for (const [view, r] of Object.entries(erwartet)) expect(recht(view), view).toBe(r);
   });
 });

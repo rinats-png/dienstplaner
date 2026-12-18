@@ -70,22 +70,23 @@ describe("Obere Navigation: sechs Bereiche nach der Designreferenz", () => {
    Betriebsrat mit wirksamen Branchenmodulen (W7-Sicht, nur lesen; ohne Pakete unsichtbar) und „modulplan“ für Leitung und Planung
    mit wirksamen Branchenmodulen (17.12.2026; ohne wirkendes Modul unsichtbar). */
 /* Rollendurchgang 13.12.: Der Betriebsrat hat „wuensche“ nicht mehr (der Server speichert seine Wünsche nicht). */
+/* R-03: „belastung“ und „nachweis“ erst ab plan.edit.unit (ohne Beschäftigte und Betriebsrat). */
 const VORHER = {
   mit: {
     LT: "start ablauf handbuch hilfe uebergabe meine lage zeitachse plan einsatz jahr bereitschaft selbstplan sonder folge modulplan notrufe offene antraege boerse wuensche aushang buch personal quals nachweise kompetenzen einarbeitung verteilung mittel pruef untergrenzen lenkzeiten belastung belastbarkeit planstand nachweis abrechnung betrieb dienste einstellungen mitnahme datenschutz rechtliches",
     KD: "start ablauf handbuch hilfe meine offene wuensche aushang einstellungen rechtliches",
     PL: "start ablauf handbuch hilfe uebergabe meine lage zeitachse plan einsatz jahr bereitschaft selbstplan sonder folge modulplan notrufe offene antraege boerse wuensche aushang buch personal quals nachweise kompetenzen einarbeitung verteilung mittel pruef untergrenzen lenkzeiten belastung belastbarkeit planstand nachweis abrechnung betrieb einstellungen rechtliches",
     SV: "start ablauf handbuch hilfe uebergabe meine lage zeitachse module einsatz jahr bereitschaft selbstplan sonder notrufe offene antraege boerse wuensche aushang buch personal quals nachweise kompetenzen einarbeitung verteilung mittel untergrenzen lenkzeiten belastung belastbarkeit planstand nachweis abrechnung einstellungen rechtliches",
-    MA: "start ablauf handbuch hilfe meine lage zeitachse module einsatz jahr bereitschaft sonder notrufe offene boerse wuensche aushang mittel untergrenzen lenkzeiten belastung planstand nachweis einstellungen rechtliches",
-    BR: "start ablauf handbuch hilfe meine lage zeitachse plan einsatz jahr bereitschaft notrufe offene aushang personal quals nachweise kompetenzen einarbeitung pruef brauswertung brmodule untergrenzen belastung planstand einstellungen rechtliches",
+    MA: "start ablauf handbuch hilfe meine lage zeitachse module einsatz jahr bereitschaft sonder notrufe offene boerse wuensche aushang mittel untergrenzen lenkzeiten planstand einstellungen rechtliches",
+    BR: "start ablauf handbuch hilfe meine lage zeitachse plan einsatz jahr bereitschaft notrufe offene aushang personal quals nachweise kompetenzen einarbeitung pruef brauswertung brmodule untergrenzen planstand einstellungen rechtliches",
   },
   ohne: {
     LT: "start ablauf handbuch hilfe meine lage zeitachse plan einsatz jahr bereitschaft selbstplan sonder folge notrufe offene antraege boerse wuensche aushang buch personal quals nachweise kompetenzen einarbeitung verteilung mittel pruef untergrenzen lenkzeiten belastung belastbarkeit planstand nachweis abrechnung betrieb dienste einstellungen mitnahme datenschutz rechtliches",
     KD: "start ablauf handbuch hilfe meine offene wuensche aushang einstellungen rechtliches",
     PL: "start ablauf handbuch hilfe meine lage zeitachse plan einsatz jahr bereitschaft selbstplan sonder folge notrufe offene antraege boerse wuensche aushang buch personal quals nachweise kompetenzen einarbeitung verteilung mittel pruef untergrenzen lenkzeiten belastung belastbarkeit planstand nachweis abrechnung betrieb einstellungen rechtliches",
     SV: "start ablauf handbuch hilfe meine lage zeitachse einsatz jahr bereitschaft selbstplan sonder notrufe offene antraege boerse wuensche aushang buch personal quals nachweise kompetenzen einarbeitung verteilung mittel untergrenzen lenkzeiten belastung belastbarkeit planstand nachweis abrechnung einstellungen rechtliches",
-    MA: "start ablauf handbuch hilfe meine lage zeitachse einsatz jahr bereitschaft sonder notrufe offene boerse wuensche aushang mittel untergrenzen lenkzeiten belastung planstand nachweis einstellungen rechtliches",
-    BR: "start ablauf handbuch hilfe meine lage zeitachse plan einsatz jahr bereitschaft notrufe offene aushang personal quals nachweise kompetenzen einarbeitung pruef brauswertung untergrenzen belastung planstand einstellungen rechtliches",
+    MA: "start ablauf handbuch hilfe meine lage zeitachse einsatz jahr bereitschaft sonder notrufe offene boerse wuensche aushang mittel untergrenzen lenkzeiten planstand einstellungen rechtliches",
+    BR: "start ablauf handbuch hilfe meine lage zeitachse plan einsatz jahr bereitschaft notrufe offene aushang personal quals nachweise kompetenzen einarbeitung pruef brauswertung untergrenzen planstand einstellungen rechtliches",
   },
 };
 function erlaubt(fall) {
@@ -112,8 +113,8 @@ describe("Rechte je Rolle unverändert", () => {
       + " notrufe=plan.view.unit offene=null antraege=req.approve.unit boerse=req.create wuensche=SCHICHT_WUNSCH aushang=null"
       + " buch=plan.edit.unit personal=staff.view quals=staff.view nachweise=staff.view kompetenzen=staff.view"
       + " einarbeitung=staff.view verteilung=OHNE_BR_KUNDE:staff.view mittel=OHNE_BR:plan.view.unit pruef=plan.view.all"
-      + " brauswertung=BR:audit.view brmodule=BR_MODULE untergrenzen=plan.view.unit lenkzeiten=OHNE_BR:plan.view.unit belastung=plan.view.unit"
-      + " belastbarkeit=plan.edit.unit planstand=plan.view.unit nachweis=OHNE_BR:plan.view.unit abrechnung=account.view.all"
+      + " brauswertung=BR:audit.view brmodule=BR_MODULE untergrenzen=plan.view.unit lenkzeiten=OHNE_BR:plan.view.unit belastung=plan.edit.unit"
+      + " belastbarkeit=plan.edit.unit planstand=plan.view.unit nachweis=plan.edit.unit abrechnung=account.view.all"
       + " betrieb=BETRIEB dienste=org.edit einstellungen=null mitnahme=org.edit datenschutz=org.edit rechtliches=null");
   });
 });
