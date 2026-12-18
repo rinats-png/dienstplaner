@@ -30,12 +30,13 @@ import { describe, it, expect, beforeAll, afterAll } from "vitest";
 import { mkdtemp, rm, readFile, readdir } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { spawn, spawnSync } from "node:child_process";
-import { mkdirSync, copyFileSync, writeFileSync } from "node:fs";
+import { mkdirSync, writeFileSync } from "node:fs";
 import { createServer } from "node:net";
 import tls from "node:tls";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { hotp, base32Dekodieren, schrittZu } from "../server/lib/zweifaktor.mjs";
+import { veroeffentlichen } from "../server/lib/sicherungsstatus.mjs";
 import { mitEinw } from "./hilfen/einwilligung.mjs";
 
 const WURZEL = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
@@ -172,7 +173,7 @@ const person = (id, rolle, vorname, nachname, extra = {}) => ({ id, vorname, nac
   geburtstag: "1980-01-01", personalnummer: `PN-${id}`, zugehoerigkeit: [{ ab: "2020-01-01", einheitId: extra.einheit || "e1" }], ...extra });
 
 /** Datenbestand vor dem Serverstart: ein Betrieb, sechs Zugänge, ein Konto für die Trägerin, eine Mitteilung. */
-function bestandAnlegen(daten, zustand) {
+async function bestandAnlegen(daten, zustand) {
   const bestand = { version: 9, mandanten: [{ id: "m1", name: "Haus Nord", status: "aktiv",
     einheiten: [{ id: "e1", name: "Wohnbereich Geheim", versatzTage: 0 }, { id: "e2", name: "WB 2", versatzTage: 0 },
       { id: "e4", name: "WB 4", versatzTage: 0 }],
@@ -211,20 +212,25 @@ function bestandAnlegen(daten, zustand) {
   const r = spawnSync(process.execPath, ["--input-type=module", "-e", skript], { cwd: WURZEL, encoding: "utf8",
     env: { ...process.env, CENTRIC_DATEN: daten, CENTRIC_ZUSTAND: zustand, CENTRIC_ABLAGE: "dateien", CENTRIC_PFEFFER: PFEFFER, NODE_OPTIONS: "" } });
   if (r.status !== 0) throw new Error(r.stderr);
-  /* Z10 (W27): Kopie der letzten Buchsicherung neben dem Sicherungsstatus (wie der Sicherungsjob sie ablegt). */
-  const letzte = path.join(path.dirname(statusDatei(daten)), "widerrufbuch-letzte");
-  mkdirSync(letzte, { recursive: true });
-  copyFileSync(path.join(zustand, "konto-widerrufe.json"), path.join(letzte, "konto-widerrufe.json"));
-  /* W51: Z10 nur mit geprüfter Widerrufbuch-Sicherung — Status des Jobs und der Probe wie nach bestandenen Läufen. */
+  /* Z10 (W27) / W51 / Sicherungsstatus (18.12.2026): In NODE_ENV=production zählt nur eine gesiegelte Projektion
+     samt beglaubigter Kopie (server/lib/sicherungsstatus.mjs) — Status von Job und Probe wie nach bestandenen Läufen. */
+  const statusVerz = path.dirname(statusDatei(daten));
+  const rohVerz = path.join(statusVerz, "roh");
+  mkdirSync(rohVerz, { recursive: true });
   const jetzt = new Date().toISOString().replace(/\.\d{3}Z$/, "Z");
-  writeFileSync(statusDatei(daten), JSON.stringify({ art: "widerrufbuch", zeit: jetzt, ergebnis: "ok", schritt: "fertig", code: 0,
+  const jobRoh = path.join(rohVerz, "widerrufbuch-status.json");
+  const probeRoh = path.join(rohVerz, "widerrufbuch-probe-status.json");
+  writeFileSync(jobRoh, JSON.stringify({ art: "widerrufbuch", zeit: jetzt, ergebnis: "ok", schritt: "fertig", code: 0,
     host: "centric", letzte_erfolgreiche: jetzt, snapshot_id: "a".repeat(64), snapshots: 1, buecher: 2, eintraege_codes: 0,
     eintraege_konten: 0, fehlend: 0, nachweis: "check+liste+rueckholung+siegel", dauer_s: 1, bild: "sha256:pruefung", repo: "0123456789abcdef",
     getrennt: "repo+passwort" }));
-  writeFileSync(path.join(path.dirname(statusDatei(daten)), "widerrufbuch-probe-status.json"), JSON.stringify({
+  writeFileSync(probeRoh, JSON.stringify({
     art: "widerrufbuch-probe", zeit: jetzt, ergebnis: "ok", schritt: "fertig", code: 0, snapshots: 1, neuester: "a".repeat(64),
     vergleich: "", live_fehlend: 0, gegenprobe: "erkannt", gegenprobe_fehlend: 1, pruefsummen: "", dauer_s: 1, bild: "sha256:pruefung", repo: "0123456789abcdef",
     getrennt: "repo+passwort", check: "read-data" }));
+  await veroeffentlichen({ art: "widerrufbuch", eingabe: jobRoh, ziel: statusVerz, kopien: zustand,
+    buecher: ["konto-widerrufe.json"], pfeffer: PFEFFER });
+  await veroeffentlichen({ art: "widerrufbuch-probe", eingabe: probeRoh, ziel: statusVerz, pfeffer: PFEFFER });
 }
 /** Z10 (W27): Statusdatei der Buchsicherung (Ordner neben der Ablage). */
 const statusDatei = (daten) => path.join(path.dirname(daten), "buchsicherung", "widerrufbuch-status.json");
@@ -296,7 +302,7 @@ beforeAll(async () => {
     "-days", "1", "-subj", "/CN=localhost", "-addext", "subjectAltName=DNS:localhost"], { encoding: "utf8" });
   if (o.status !== 0) throw new Error(`openssl fehlt oder scheitert: ${o.stderr || o.error}`);
   const daten = path.join(basis, "daten"), zustand = path.join(basis, "zustand");
-  bestandAnlegen(daten, zustand);
+  await bestandAnlegen(daten, zustand);
   smtp = await empfaenger();
   s = await starten(daten, zustand, smtp.port);
 }, LIMIT);
