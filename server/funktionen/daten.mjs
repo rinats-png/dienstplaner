@@ -89,7 +89,7 @@ import { zuschlagsregelnSetzen, ohneZuschlagsverlauf } from "../lib/zuschlagsreg
 import { wirkungsbeginnServer, wirkungsRaumMerken } from "../lib/schichtmodell-sperre.mjs";
 /* IMP-6 Planwirkung: Quelle der Planrechnung = CENTRIC_SCHICHTMODELL_WIRKUNG (Vorgabe aus; auch ohne server.mjs). */
 import "../lib/schichtmodell-wirkung.mjs";
-import { vollsichtSchichtmodelle, schichtfolgeFuerSicht, abweichungenTeilrollen, aenderungAusserhalbFenster } from "../lib/schichtfolge-teilrollen.mjs";
+import { vollsichtSchichtmodelle, schichtfolgeFuerSicht, sollFuerEigenePerson, abweichungenTeilrollen, aenderungAusserhalbFenster } from "../lib/schichtfolge-teilrollen.mjs";
 import { brGeltungTagFuer } from "../lib/sicht.mjs";
 import { ABSCHLUSS_SEGMENT_AKTIONEN, ABSCHLUSS_VERSUCHE, abschlussAuswahl, abschlussTeile } from "../lib/abschluss-segmentweise.mjs";
 import { stempelMonate, stempelAuswahl, stempelTeile, stempelBetrieb } from "../lib/stempel-segmentweise.mjs";
@@ -2559,7 +2559,9 @@ async function behandeln(req, context, ctx) {
           const tagSichtbar = roh ? brGeltungTagFuer(roh, s) : null;
           const f = roh ? schichtfolgeFuerSicht(roh, sichtBetrieb(sichtG, roh.id), heuteBerlin(), undefined,
             { rolle: s.rolle, ...(tagSichtbar ? { tagSichtbar } : {}) }) : null;
-          return f ? { schichtfolgeServer: f } : {};
+          /* Das eigene Tagessoll nach dem Modell (Monatssoll und Konto der Teilrolle wie bei Leitung und Lohn). */
+          const soll = roh ? sollFuerEigenePerson(roh, s.person ?? null, heuteBerlin(), { rolle: s.rolle }) : null;
+          return { ...(f ? { schichtfolgeServer: f } : {}), ...(soll ? { sollServer: soll } : {}) };
         })(),
         geaendert: letzteSpeicherung(mit, s).zeit, durch: letzteSpeicherung(mit, s).durch });
     }

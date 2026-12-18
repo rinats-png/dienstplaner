@@ -30,6 +30,7 @@ import { jugendfreizeitSetzen } from "../server/lib/jarbschg13.mjs";
 import { lohnSchalterSetzen } from "./lib/lohn-schalter.js";
 import { RUHEZEIT_UNGUELTIG_CODE, REGEL_SPERRE_CODE, eintragFestFehler, MODUL_WIRKT_NICHT_CODE } from "./regelwerk.js";
 import { schichtmodellWirkungSetzen, schichtmodellStichtagSetzen, stichtagGueltig, schichtfolgeServerSetzen, schichtfolgeServerAktiv } from "../server/lib/fachpruefung.mjs";
+import { sollServerSetzen } from "../server/lib/monatssoll.mjs";
 import { teilSpeichern, teilEntscheiden, sicherungInhalt, sitzungsAbdruck, ruhig as teilRuhig } from "./app/teilweg-steuerung.js";
 import { vollUeberFenster } from "./app/lesefenster.js";
 import { istNachtragAbsage, nachtragLage, nachtragGruende, NACHTRAG_ZELLEN_MAX } from "./lib/plan-nachtrag.js";
@@ -648,6 +649,7 @@ export async function lies() {
     schichtmodellStichtagSetzen(ab);
     schichtmodellWirkungSetzen(daten.schichtmodellWirkung === true && ab !== null);
     schichtfolgeServerSetzen(daten.schichtfolgeServer);
+    sollServerSetzen(daten.sollServer);                 // Teilrolle: das eigene Soll nach dem Modell (fehlt die Angabe: wie bisher)
   }
   /* Delta-Review #381 (9): frisch gelesen mit dem geprüften Merkmal — der Merker des Sitzungsendes ist erledigt. */
   if (!ausSpeicher && vorSitzungsende && gelesenFuer && token === gelesenFuer && vorSitzungsende.fuer === gelesenFuer)

@@ -44,7 +44,10 @@
    Grenze: Rollen, deren Oberfläche die Folge nicht selbst rechnet (Teilrollen
    bei eingeschalteter Planwirkung der Schichtmodelle, schichtfolge-
    teilrollen.mjs), rechnen eigene Modelle anderer nicht nach; für sie gilt die
-   Betriebsfolge bzw. Regel 3.
+   Betriebsfolge bzw. Regel 3. Das EIGENE Soll bekommen Beschäftigte und
+   Schichtverantwortung vom Server (`sollServer`, sollServerSetzen): je Tag das
+   Soll nach dem eigenen Modell, damit Monatssoll und Stundenkonto in ihrer
+   Oberfläche dieselben Zahlen zeigen wie Leitung, Planung und Lohnexport.
 
    FEIERTAG NACH REGEL DES BETRIEBS (Betreiberentscheidung 15.12.2026: schicht- und
    tarifabhängig). `einstellungen.feiertagsregel` (fehlt: Standard) gilt nur für
@@ -82,6 +85,28 @@ import { modellTageAm, modellVerzeichnisGemerkt } from "./schichtmodell-kern.mjs
 import { verteilungStattFolge, azvAm } from "./arbeitszeitverteilung.mjs";
 import { feiertag } from "./feiertage.mjs";
 import { between, dow, addDays, dim_, pad } from "./regelwerk.mjs";
+
+/* Soll der eigenen Person vom Server (Teilrollen bei Planwirkung): { person, von, bis, h } mit h[i] = Tagessoll des Tags von + i
+   nach dem eigenen Schichtmodell (Zahl, an Feiertagsminderung negativ) oder null = die Oberfläche rechnet selbst wie bisher. Nur die
+   Oberfläche setzt es (src/speicher.js, aus einer frischen Antwort); der Server rechnet immer mit allen Daten und kennt es nicht. */
+/** @type {null | { person: string, von: string, bis: string, h: (number | null)[] }} */
+let serverSoll = null;
+const SOLL_TAG = /^\d{4}-(0[1-9]|1[0-2])-(0[1-9]|[12]\d|3[01])$/;
+/** Angabe des Servers prüfen und übernehmen; jede ungültige Form gilt als keine Angabe (fail-closed: die bisherige Rechnung). @param {any} x */
+export function sollServerSetzen(x) {
+  serverSoll = null;
+  if (!x || typeof x !== "object" || Array.isArray(x)) return;
+  const { person, von, bis, h } = x;
+  if (typeof person !== "string" || !person || typeof von !== "string" || typeof bis !== "string" || !SOLL_TAG.test(von) || !SOLL_TAG.test(bis) || von > bis) return;
+  if (!Array.isArray(h) || h.length !== between(von, bis) + 1 || !h.every((v) => v === null || (typeof v === "number" && Number.isFinite(v) && Math.abs(v) <= 24))) return;
+  serverSoll = { person, von, bis, h };
+}
+/** Das Soll des Servers für Person und Tag (Grundlage „folge“) in Stunden, sonst null. */
+function serverSollAm(p, d) {
+  if (serverSoll === null || !p || String(p.id) !== serverSoll.person || typeof d !== "string" || d < serverSoll.von || d > serverSoll.bis) return null;
+  const v = serverSoll.h[between(serverSoll.von, d)];
+  return typeof v === "number" ? v : null;
+}
 
 /** Grundlage des Solls an einem Tag. */
 export const SOLL_GRUNDLAGEN = Object.freeze(["folge", "verteilung", "werktage"]);
@@ -207,6 +232,10 @@ export function sollTag(m, p, d) {
   const frei = !!feiertag(d, landFuerEinheit(m, eid));
   const w = Number(p.wochenstunden);
   const wt = dow(d);
+  const vomServer = serverSollAm(p, d);                                         // Teilrolle: das eigene Soll nach dem Modell
+  if (vomServer !== null)
+    return vomServer < 0 ? { grundlage: "folge", arbeitstag: false, feiertag: frei, stunden: vomServer, minderung: true }
+      : { grundlage: "folge", arbeitstag: vomServer > 0, feiertag: frei, stunden: vomServer };
   if (Number.isFinite(w) && w > 0) {
     /* Feiertagsregel des Betriebs (Kopf): nur gelesen, wenn der Tag ein Feiertag ist. */
     const regel = frei ? feiertagsregelVon(m) : FEIERTAGSREGEL_STANDARD;

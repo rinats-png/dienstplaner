@@ -37,16 +37,23 @@
       Modelldienst fremder Zuordnungen (Q4). Andere Teilrollen schreiben keine
       Abweichungen; für sie und den Betreiber bleibt der Rumpf unverändert.
 
+   3. Eigenes Soll (sollFuerEigenePerson): Beschäftigte und Schichtverantwortung mit eigener Zuordnung bekommen das Tagessoll
+      NUR der eigenen Person nach ihrem Modell (`sollServer`). Sie rechnen Monatssoll und Stundenkonto sonst mit der Betriebsfolge
+      und zeigten andere Zahlen als Leitung, Planung und Lohnexport (Nachtmodell, Wochenendmodell). Nur Zahlen der eigenen Person;
+      kein Modell, keine Zuordnung, keine Angabe zu anderen. Der Betriebsrat bekommt es nicht (liest keine Modelle, auch nicht
+      das eigene).
+
    AUS (Vorgabe): beide Wege geben ihre Eingabe unverändert zurück bzw. null —
    keine Angabe in der Antwort, kein Unterschied beim Schreiben. Volle Rollen
    (Planung, Leitung, Kundenrolle) rechnen selbst und bleiben unberührt.
    docs/acc45/IMP-6-MEHRFACHMODELLE.md, „Teilrollen: vom Server gerechneter Dienst“.
    ========================================================================== */
-import { schichtmodellWirkungAktiv, schichtmodellGesperrt, schichtmodellWirkungAm, schichtmodellLageAm, planDienst, einheitAm, einheitDienst, teilzeitDienst, imSchichtdienstAm } from "./fachpruefung.mjs";
+import { schichtmodellWirkungAktiv, schichtmodellGesperrt, schichtmodellStichtag, folgtNurBetriebsmodell, schichtmodellWirkungAm, schichtmodellLageAm, planDienst, einheitAm, einheitDienst, teilzeitDienst, imSchichtdienstAm } from "./fachpruefung.mjs";
 import { schreibumfang, darf, SCHREIBEN_VOLL, eigeneEinheit, einheitAm as einheitAmRechte } from "./rechte.mjs";
 import { SICHTFENSTER } from "./sicht.mjs";
 import { addDays } from "./regelwerk.mjs";
 import { istEntwurfstag, entwurfVerbergenFuer } from "./planfreigabe.mjs";
+import { sollTag } from "./monatssoll.mjs";
 
 const liste = (w) => (Array.isArray(w) ? w : []).filter((x) => x && typeof x === "object");
 const TAG = /^\d{4}-\d{2}-\d{2}$/;
@@ -205,4 +212,35 @@ export function abweichungenTeilrollen(bestand, { roh, sicht, rolle, person, heu
   const mandanten = [...bestand.mandanten];
   mandanten[i] = { ...neuM, abweichungen: aus };
   return { ...bestand, mandanten };
+}
+
+/** Fenster des Soll-Verlaufs: der Konto-Übertrag braucht das Vorjahr, das Konto selbst höchstens den Monat nach heute. */
+export const SOLL_FENSTER = Object.freeze({ vorTage: 400, nachTage: 62 });
+/**
+ * Das Tagessoll der eigenen Person nach ihrem Schichtmodell für die Oberfläche einer Teilrolle (GET /api/bestand `sollServer`),
+ * oder null (Wirkung aus oder für den Betrieb gesperrt, volle Rolle, Betriebsrat, keine Person, Person folgt nur dem Betriebsmodell).
+ * Je Tag h[i]: Soll in Stunden, wo die Rechenstelle (monatssoll.mjs sollTag) nach der Schichtfolge rechnet — null, wo die Oberfläche
+ * dasselbe selbst richtig rechnet (Werktage, Arbeitszeitverteilung, Tage vor dem Wirkungsbeginn).
+ * @param {any} roh gespeicherter eigener Betrieb @param {any} personId Kennung der Person der Sitzung @param {string} heute JJJJ-MM-TT
+ * @param {{ rolle?: string }} [o]
+ * @returns {null | { person: string, von: string, bis: string, h: (number | null)[] }}
+ */
+export function sollFuerEigenePerson(roh, personId, heute, o = {}) {
+  if (!schichtmodellWirkungAktiv() || !roh || typeof heute !== "string" || !TAG.test(heute) || personId === null || personId === undefined) return null;
+  const rolle = o && typeof o === "object" ? o.rolle : undefined;
+  if (rolle === "betriebsrat" || rolle === "betreiber" || (rolle !== undefined && vollsichtSchichtmodelle(rolle))) return null;
+  if (schichtmodellGesperrt(roh)) return null;
+  const p = liste(roh.personen).find((x) => String(x.id) === String(personId));
+  if (!p || p.springer || p.imSchichtdienst === false || folgtNurBetriebsmodell(p)) return null;
+  const beginn = schichtmodellStichtag(roh);
+  if (!beginn) return null;
+  const heuteVor = addDays(heute, -SOLL_FENSTER.vorTage);
+  const von = beginn > heuteVor ? beginn : heuteVor, bis = addDays(heute, SOLL_FENSTER.nachTage);
+  if (von > bis) return null;
+  /** @type {(number | null)[]} */ const h = [];
+  for (let d = von; d <= bis; d = addDays(d, 1)) {
+    const t = schichtmodellWirkungAm(d, roh) ? sollTag(roh, p, d) : null;
+    h.push(t && t.grundlage === "folge" ? Math.round(t.stunden * 10000) / 10000 : null);
+  }
+  return h.some((v) => v !== null) ? { person: String(p.id), von, bis, h } : null;
 }

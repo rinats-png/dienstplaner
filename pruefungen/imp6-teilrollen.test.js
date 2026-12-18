@@ -262,6 +262,8 @@ describe("G. Sicht: GET /api/bestand liefert den Teilrollen den gerechneten Dien
       umgebung("true");
       const an = await anfrage("/api/bestand", { token: token[k] });
       delete an.schichtfolgeServer;
+      /* Neu: das eigene Soll der Person mit eigenem Modell (teilrolle-soll-eigen.test.js) — nur Zahlen der eigenen Person. */
+      if (an.sollServer) { expect(Object.keys(an.sollServer).sort(), k).toEqual(["bis", "h", "person", "von"]); delete an.sollServer; }
       expect(an, k).toEqual(aus);
     }
   });

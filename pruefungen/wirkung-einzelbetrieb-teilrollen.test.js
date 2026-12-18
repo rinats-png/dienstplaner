@@ -157,6 +157,21 @@ describe("Ein Betrieb freigegeben, ein anderer nicht (globaler Schalter an)", ()
     expect(sv.schichtfolgeServer).toBeTruthy();
   });
 
+  it("E2b eigenes Soll: nur die Beschäftigte mit eigenem Modell bekommt `sollServer` (nur ihre Person), volle Rollen und andere nicht", async () => {
+    const frei = await neuerRaum("e2b-frei", ["LT", "PL", "SV", "MA", "MA_EIGEN"]);
+    umgebung(true, `${frei.raum}/m1=2027-01-01`);
+    const eigen = await anfrage(frei.raum, "/api/bestand", { token: frei.token.MA_EIGEN });
+    expect(eigen.sollServer).toBeTruthy();
+    expect(eigen.sollServer.person).toBe("a1");
+    expect(eigen.sollServer.von >= "2027-01-01").toBe(true);                  // nie vor dem Wirkungsbeginn
+    expect(eigen.sollServer.h.some((v) => typeof v === "number" && v > 0)).toBe(true);
+    expect(Object.keys(eigen.sollServer).sort()).toEqual(["bis", "h", "person", "von"]);   // keine Modelle, keine Zuordnung
+    for (const k of ["LT", "PL", "SV", "MA"]) expect((await anfrage(frei.raum, "/api/bestand", { token: frei.token[k] })).sollServer, k).toBeUndefined();
+    const fremd = await neuerRaum("e2b-fremd", ["MA_EIGEN"]);
+    umgebung(true, `${frei.raum}/m1=2027-01-01`);
+    expect((await anfrage(fremd.raum, "/api/bestand", { token: fremd.token.MA_EIGEN })).sollServer).toBeUndefined();   // nicht freigegeben: wie AUS
+  });
+
   it("E3 Schichtverantwortung im nicht freigegebenen Raum: Änderung außerhalb des Sichtfensters wie bei AUS, nie 403 AUSSERHALB_SICHTFENSTER", async () => {
     const frei = await neuerRaum("e3-frei", ["SV"]);
     const fremd = await neuerRaum("e3-fremd", ["SV"]);
