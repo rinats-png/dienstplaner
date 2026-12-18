@@ -35,6 +35,7 @@
    ========================================================================== */
 
 import { describe, it, expect, beforeAll, afterAll } from "vitest";
+import { HILFE_ART } from "../server/lib/intelligence/hilfe/assistent.mjs";   // 18.12.: Kennzeichnung der regelbasierten Hilfe im Status
 import { spawn } from "node:child_process";
 import { mkdtemp, mkdir, rm, writeFile, readFile, readdir } from "node:fs/promises";
 import { tmpdir } from "node:os";
@@ -200,7 +201,7 @@ describe("A/B/C — Vorgabe gegen Verstümmelung, Gegenprobe mit genauen Werten"
     expect(vorgabe["bestand/teile LT"].status).toBe(404);
     expect(vorgabe["loeschlauf LT"].status).toBe(404);
     expect(vorgabe["bestand GET hat teile"]).toEqual({ status: 200, rumpf: false });
-    expect(vorgabe["hilfe/status MA"]).toEqual({ status: 200, rumpf: { modus: "aus", modell: false } });
+    expect(vorgabe["hilfe/status MA"]).toEqual({ status: 200, rumpf: { modus: "aus", modell: false, art: HILFE_ART } });
     expect(vorgabe["hilfe/frage MA"].status).toBe(404);
     expect(vorgabe["demos"]).toEqual({ status: 200, rumpf: { demos: [] } });
     expect(vorgabe["demo POST"].status).toBe(403);
@@ -236,7 +237,7 @@ describe("A/B/C — Vorgabe gegen Verstümmelung, Gegenprobe mit genauen Werten"
       expect(r["bestand/teile LT"].status, "Teilweg an: nicht mehr 404").not.toBe(404);
       expect(r["loeschlauf LT"].status, "Löschlauf-Weg an: nicht mehr 404").not.toBe(404);
       expect(r["bestand GET hat teile"].rumpf, "Teilweg an: GET trägt teile").toBe(true);
-      expect(r["hilfe/status MA"].rumpf).toEqual({ modus: "suche", modell: false });
+      expect(r["hilfe/status MA"].rumpf).toEqual({ modus: "suche", modell: false, art: HILFE_ART });
       expect(r["hilfe/frage MA"].status).toBe(200);
       expect(r["demo POST"]).not.toEqual(vorgabe["demo POST"]);
       /* Auch eingeschaltet: kein Modell, kein KI-Weg, kein Netz — CENTRIC_KI_MODUS=an ist nirgends verdrahtet. */
@@ -250,7 +251,7 @@ describe("A/B/C — Vorgabe gegen Verstümmelung, Gegenprobe mit genauen Werten"
     const s = await starten({ CENTRIC_HILFE_ASSISTENT: "an", CENTRIC_KI_MODUS: "an" });
     try {
       const r = await proben(s);
-      expect(r["hilfe/status MA"].rumpf).toEqual({ modus: "an", modell: false });
+      expect(r["hilfe/status MA"].rumpf).toEqual({ modus: "an", modell: false, art: HILFE_ART });
       expect(r["hilfe/frage MA"].status).toBe(200);
       /* Ohne eingehängtes Gateway meldet die Antwort das Modell als nicht verfügbar — es gibt nur die Hilfetexte. */
       expect(r["hilfe/frage MA"].rumpf.modell).toEqual({ status: "nicht_verfuegbar", text: "nicht verfügbar" });

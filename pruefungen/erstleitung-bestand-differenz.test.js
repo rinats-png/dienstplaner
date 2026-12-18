@@ -240,8 +240,22 @@ function hoechststand(szenario, x) {
   x.ablage = x.ablage.filter((a) => a.schluessel !== HOECHSTSTAND_SCHLUESSEL);
 }
 
+/** 18.12.2026 (Planhistorie freigegeben, server/lib/planhistorie.mjs): Die Sitzungsantwort der Leitung trägt das Angebotsfeld
+ *  planhistorieArchiv (nur mit Wert true, nur Leitung mit Person). Genau dieses Feld fällt aus dem Vergleich mit dem Altbestand;
+ *  jeder andere Unterschied bleibt Befund. */
+function planhistorieAngebot(x) {
+  const gehe = (o) => {
+    if (!o || typeof o !== "object") return;
+    if (Array.isArray(o)) { o.forEach(gehe); return; }
+    if ("planhistorieArchiv" in o) { expect(o.planhistorieArchiv, "Angebotsfeld nur mit true").toBe(true); delete o.planhistorieArchiv; }
+    Object.values(o).forEach(gehe);
+  };
+  gehe(x.schritte);
+}
+
 function bereinigt(szenario, ist) {
   const x = kopie(ist);
+  planhistorieAngebot(x);
   personenstempel(szenario, x);
   preisfelder(szenario, x);
   ohneStrengAngabe(szenario, x);
