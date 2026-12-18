@@ -128,12 +128,14 @@ test.describe.serial("Mehrbenutzer", () => {
       expect(await funktionAuf(tl, A), "die Änderung der Leitung blieb erhalten").toBe("Verkauf Früh");
       /* Umgekehrt: die Leitung (ihr Stand kennt die Zelle der Planung nicht) ändert eine zweite Person. */
       /* Die Leitung (alter Stand: die Zelle der Planung kennt sie nicht) ändert die Funktion einer anderen Person (Voll-PUT, Protokolltext). */
-      /* Befund M1-B: Der Server fragt für die FREMDE Zelle nach einer Bestätigung („Mindestbesetzung unterschritten“) und weist die Änderung
-         danach als „Stammdaten gleichzeitig geändert“ ab (kern:aenderungen, vom Server geführt, ist seit dem Lesen der Leitung gewachsen).
-         Kein Verlust auf beiden Seiten: die Änderung der Leitung steht in der Leiste „nicht gespeichert“, nach Neuladen trägt sie sie neu ein. */
+      /* M1-B (behoben): Nach dem Rückfall auf den Voll-PUT liest die Oberfläche vor dem nächsten Voll-PUT frisch und gleicht ab
+         (vollAbgleichen). Die Leitung bestätigt ggf. die Rückfrage des Servers, ihre Änderung steht danach auf dem Server — ohne
+         „Stammdaten gleichzeitig geändert“ und ohne Neuladen. */
       const r = { gefragt: false, abgewiesen: false };
       Object.assign(r, await leitungSpeichertAltenStand(l.s, C.BR, "Verkauf Spät", () => funktionAuf(tl, BR)));
-      testInfo.annotations.push({ type: "M1-B", description: `Rückfrage ${r.gefragt ? "ja" : "nein"}, als gleichzeitig geändert abgewiesen: ${r.abgewiesen ? "ja" : "nein"}` });
+      testInfo.annotations.push({ type: "M1-B", description: `Rückfrage ${r.gefragt ? "ja" : "nein"}` });
+      expect(r.abgewiesen, "keine Abweisung als „gleichzeitig geändert“").toBe(false);
+      await expect(l.s.getByRole("dialog").filter({ hasText: "gleichzeitig geändert" })).toHaveCount(0);
       expect(await zelleAuf(tl, B, "2026-11-20"), "die Zelle der Planung steht unverändert da").toBe("S");
       expect(await funktionAuf(tl, A), "die frühere Änderung der Leitung steht unverändert da").toBe("Verkauf Früh");
       await belegt(tl, () => funktionAuf(tl, BR), "Verkauf Spät", "Leitung: zweite Funktion gespeichert");

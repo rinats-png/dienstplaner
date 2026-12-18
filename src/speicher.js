@@ -31,7 +31,8 @@ import { lohnSchalterSetzen } from "./lib/lohn-schalter.js";
 import { RUHEZEIT_UNGUELTIG_CODE, REGEL_SPERRE_CODE, eintragFestFehler, MODUL_WIRKT_NICHT_CODE } from "./regelwerk.js";
 import { schichtmodellWirkungSetzen, schichtmodellStichtagSetzen, stichtagGueltig, schichtfolgeServerSetzen, schichtfolgeServerAktiv } from "../server/lib/fachpruefung.mjs";
 import { sollServerSetzen } from "../server/lib/monatssoll.mjs";
-import { teilSpeichern, teilEntscheiden, sicherungInhalt, sitzungsAbdruck, ruhig as teilRuhig } from "./app/teilweg-steuerung.js";
+import { teilSpeichern, teilEntscheiden, sicherungInhalt, sitzungsAbdruck, ruhig as teilRuhig, vollAbgleichen, bestandMitBetrieb } from "./app/teilweg-steuerung.js";
+import { mandantAus } from "./app/teilkonflikt.js";
 import { vollUeberFenster } from "./app/lesefenster.js";
 import { istNachtragAbsage, nachtragLage, nachtragGruende, NACHTRAG_ZELLEN_MAX } from "./lib/plan-nachtrag.js";
 import { satzBei503, satzDerZugangsabsage, LAST_CODES, MONAT_ABGESCHLOSSEN_CODE } from "./lib/fehlertext.js";
@@ -63,6 +64,9 @@ export const SCHREIBEN_ZEITGRENZE = 45000;
    bisher über den Voll-PUT. teilRoh ist die zuletzt übernommene GET-Antwort; der Zustand entsteht daraus beim ersten
    Speichern (dann ist der Betrieb der Sitzung bekannt). */
 let teil = null;
+/** Nach einem Rückfall auf den Voll-PUT: Basis (zuletzt gesendeter Betrieb), Epoche, Rolle und Anmeldung für den Abgleich vor dem nächsten Voll-PUT
+    (vollAbgleichen). null = nicht nach einem Rückfall; gilt nur für die Anmeldung, in der es entstand. */
+let nachRueckfall = null;
 let teilRoh = null;
 let teilLaeuft = false;
 /** Nach der Sicherung als Datei bis zum Neuladen: nichts mehr senden (teilwegVerwerfen). */
@@ -716,6 +720,7 @@ export function teilwegUebernehmen(teilAntwort) {
   if (gelesenerEtag !== undefined) { etag = gelesenerEtag; gelesenerEtag = undefined; gelesen = gelesenNeu; }
   if (teilOffen()) return false;
   teil = null;
+  nachRueckfall = null;   // ein gelesener Stand ersetzt die Basis des Abgleichs
   teilRoh = teilAntwort && teilAntwort.teile ? teilAntwort : null;
   vollSperre = false;   // frisch gelesener Stand: ETag und lokaler Stand gehören wieder zusammen
   return true;
@@ -1810,6 +1815,24 @@ async function schreibenAusfuehren(beimSchliessen) {
        entsteht sie ohnehin neu aus dem Zugangscode. */
     /* Eine Angabe, die schon in einem anderen Auftrag unterwegs ist, hängt nicht an einen zweiten.
        Serverfelder (Monatsabschluss, eingefrorenes Ist — WP-16) gehen nicht mit hinaus. */
+    /* Nach einem Rückfall auf den Voll-PUT: erst den Serverstand frisch lesen und abgleichen (vollAbgleichen). Nur wenn alles glatt geht,
+       gehen die zusammengeführten Stände und der frische ETag hinaus; bei jedem Zweifel (Fehler, Frage, Fenster, andere Epoche, Angabe
+       mit Ausnahme) bleibt es beim bisherigen Weg — der Server weist einen veralteten Stand mit 409 ab. */
+    if (nachRueckfall && nachRueckfall.token === token && !teil && !teilRoh && !beimSchliessen && !vollSperre && !auftrag.ausnahme
+        && !(einmalig && !angabenUnterwegs.has(einmalig))) {
+      try {
+        const g = await ruf("bestand", abbruch ? { signal: abbruch.signal } : {});
+        if (token === nachRueckfall.token && g.status === 200 && !g.ausSpeicher && g.daten) {
+          const lokalM = mandantAus(auftrag.bestand, nachRueckfall.mandantId);
+          const v = vollAbgleichen(nachRueckfall, lokalM, g.daten, etag);
+          if (v.ergebnis === "abgeglichen") {
+            const merged = bestandMitBetrieb(auftrag.bestand, nachRueckfall.mandantId, v.mandant);
+            auftrag.bestand = merged; letzterBestand = merged; etag = v.etag;
+            if (auftrag.onTeilLokal) { try { auftrag.onTeilLokal(merged); } catch { /* Anzeige */ } }
+          }
+        }
+      } catch { /* der bisherige Weg */ }
+    }
     const angabe = auftrag.ausnahme || (einmalig && !angabenUnterwegs.has(einmalig) ? einmalig : null);
     const mit = mitEinmaligerAngabe(ohneServerFelder({ ...auftrag.bestand, session: null }), angabe);
     if (mit.verbraucht) { auftrag.ausnahme = angabe; angabenUnterwegs.add(angabe); }
@@ -1927,7 +1950,14 @@ async function schreibenAusfuehren(beimSchliessen) {
     planNachtrag = null;   // W196: angenommen — der Nachtrag ist verbraucht
     /* WP-48.5: Rückfall vom Teilweg auf den Voll-PUT gelungen — dessen Basis und Versionen sind damit veraltet. Für den
        Rest der Sitzung bleibt es beim Voll-PUT, bis die Oberfläche wieder einen gelesenen Stand übernimmt. */
-    if (auftrag.teilRueckfall) { teil = null; teilRoh = null; }
+    if (auftrag.teilRueckfall) {
+      /* Basis für den Abgleich vor dem nächsten Voll-PUT (vollAbgleichen): was jetzt auf dem Server steht, ist das, was gesendet wurde. */
+      nachRueckfall = teil && teil.epoche ? { mandantId: teil.mandantId, epoche: teil.epoche, basis: mandantAus(auftrag.bestand, teil.mandantId),
+        rolle: zugang && zugang.rolle, token } : null;
+      teil = null; teilRoh = null;
+    } else if (nachRueckfall && nachRueckfall.token === token) {
+      nachRueckfall = { ...nachRueckfall, basis: mandantAus(auftrag.bestand, nachRueckfall.mandantId) };
+    }
     /* Angenommen: erst jetzt ist die Angabe verbraucht. */
     if (auftrag.ausnahme) angenommeneAngaben.add(auftrag.ausnahme);
     if (auftrag.ausnahme && einmalig === auftrag.ausnahme) einmalig = null;

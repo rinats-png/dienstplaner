@@ -624,7 +624,8 @@ describe("B echter Client (src/speicher.js) gegen den echten Handler", { timeout
     setze(o, `a1|${tag(20)}`, "N");
     aufrufe.length = 0;
     await speichern(o);
-    expect(aufrufe.map((x) => `${x.methode} ${x.url}`)).toEqual(["PUT /api/bestand"]);
+    /* Nach dem Rückfall: vor dem nächsten Voll-PUT frisch lesen und abgleichen (vollAbgleichen, pruefungen/voll-nach-rueckfall.test.js). */
+    expect(aufrufe.map((x) => `${x.methode} ${x.url}`)).toEqual(["GET /api/bestand", "PUT /api/bestand"]);
     expect((await gespeichertM(raum)).abweichungen[`a1|${tag(20)}`]).toBe("N");
   });
 
@@ -702,16 +703,36 @@ describe("B echter Client (src/speicher.js) gegen den echten Handler", { timeout
     const pl = await oberflaeche(token.PL, "p1");
     notizen(o, []); await speichern(o);                  // Rückfall gelungen → Rest der Sitzung Voll-PUT
     expect(o.SP.teilwegAktiv()).toBe(false);
-    setze(pl, Z("s1", 20), "-"); await speichern(pl);    // fremd, selber Monat
+    setze(pl, Z("a1", 20), "-"); await speichern(pl);    // fremd, dieselbe Zelle (andere Zellen im Monat gleicht der Abgleich vor dem Voll-PUT aus)
     setze(o, Z("a1", 20), "N"); await speichern(o);
-    expect(o.konflikt).toHaveLength(1);                   // echte Fremdänderung im selben Monat
+    expect(o.konflikt).toHaveLength(1);                   // echte Überschneidung: dieselbe Zelle
     /* „Später entscheiden“, dann noch eine Eingabe im selben Monat. */
     setze(o, Z("a1", 23), "N");
     aufrufe.length = 0;
     await speichern(o);
     expect(aufrufe.filter((x) => x.methode === "PUT")).toEqual([]);
     expect(o.fehler.at(-1).art).toBe("vollGesperrt");
-    expect((await gespeichertM(raum)).abweichungen[Z("s1", 20)]).toBe("-");   // nicht still auf „F“ zurückgesetzt
+    expect((await gespeichertM(raum)).abweichungen[Z("a1", 20)]).toBe("-");   // nicht still auf „F“ zurückgesetzt
+  });
+
+  it("Nach dem Rückfall: fremde andere Zelle im selben Monat wird vor dem Voll-PUT eingelesen und bleibt erhalten (kein 409, keine Sperre)", async () => {
+    process.env.CENTRIC_TEILSPEICHERUNG = "true";
+    fetchStub();
+    const { raum, token } = await raumMit(["LT", "PL"]);
+    const o = await oberflaeche(token.LT, "l1");
+    const pl = await oberflaeche(token.PL, "p1");
+    notizen(o, []); await speichern(o);                  // Rückfall gelungen
+    setze(pl, Z("s1", 20), "-"); await speichern(pl);    // fremd: andere Zelle, selber Monat
+    setze(o, Z("a1", 23), "N");
+    aufrufe.length = 0;
+    await speichern(o);
+    expect(aufrufe.map((x) => `${x.methode} ${x.url}`)).toEqual(["GET /api/bestand", "PUT /api/bestand"]);
+    expect(o.konflikt).toEqual([]);
+    expect(o.fehler).toEqual([]);
+    const g = await gespeichertM(raum);
+    expect([g.abweichungen[Z("s1", 20)], g.abweichungen[Z("a1", 23)]]).toEqual(["-", "N"]);
+    /* Die Oberfläche kennt die fremde Zelle jetzt auch: ihr nächster Voll-PUT löscht sie nicht. */
+    expect(o.db.mandanten[0].abweichungen[Z("s1", 20)]).toBe("-");
   });
 
   it("Ausnahmeweg (Art. 16/17) nach Teilspeicherung: erst frisch lesen, Voll-PUT ohne 409", async () => {
@@ -762,7 +783,7 @@ describe("B echter Client (src/speicher.js) gegen den echten Handler", { timeout
     const o = await oberflaeche(token.LT, "l1");
     const pl = await oberflaeche(token.PL, "p1");
     notizen(o, []); await speichern(o);                  // Rückfall gelungen → Teilweg aus
-    setze(pl, Z("s1", 20), "-"); await speichern(pl);
+    setze(pl, Z("a1", 20), "-"); await speichern(pl);   // dieselbe Zelle: echte Überschneidung
     setze(o, Z("a1", 20), "N"); await speichern(o);       // 409
     setze(o, Z("a1", 23), "N"); await speichern(o);       // gesperrt
     expect(o.fehler.at(-1).art).toBe("vollGesperrt");
@@ -779,7 +800,7 @@ describe("B echter Client (src/speicher.js) gegen den echten Handler", { timeout
     expect(aufrufe.map((x) => `${x.methode} ${x.url}`)).toEqual(["PUT /api/bestand"]);
     expect(o.fehler.slice(fehlerVorher)).toEqual([]);
     const g = await gespeichertM(raum);
-    expect([g.abweichungen[Z("s1", 20)], g.abweichungen[Z("a1", 23)]]).toEqual(["-", "N"]);
+    expect([g.abweichungen[Z("a1", 20)], g.abweichungen[Z("a1", 23)]]).toEqual(["-", "N"]);
   });
 
   it("413 des Teilwegs nach eigener Teilspeicherung: erst frisch lesen, dann Voll-PUT mit frischem ETag (kein 409)", async () => {

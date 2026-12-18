@@ -125,6 +125,32 @@ export function vollVorbereiten(z, lokal, antwort) {
     zustand: { ...frisch, konflikte: fragen, phase: fragen.length ? "konflikt" : "bereit" } };
 }
 
+/**
+ * Nach einem Rückfall auf den Voll-PUT (speicher.js) läuft der Rest der Sitzung ohne Teilweg-Zustand. Vor jedem weiteren Voll-PUT wird
+ * deshalb der Serverstand frisch gelesen und gegen den zuletzt gesendeten Stand (Basis) und den lokalen abgeglichen — dieselbe
+ * Dreiwege-Regel wie vor dem ersten Rückfall (`vollVorbereiten`). Konservativ: nur ein glatter Abgleich ohne Frage zählt; bei allem
+ * anderen (Frage, anderer Betrieb, andere Epoche, Fensterantwort, Antwort ohne Fähigkeit) geht es auf dem bisherigen Weg weiter
+ * (Voll-PUT mit dem eigenen ETag: der Server weist einen veralteten Stand mit 409 ab, nie ein stilles Überschreiben).
+ * @param {{ mandantId: string, epoche: string, basis: any, rolle?: string } | null} nach  Stand nach dem letzten gelungenen Voll-PUT
+ * @param {any} lokal   lokaler Betrieb (der Auftrag)
+ * @param {any} antwort frischer GET (`bestand`, `etag`, `teile`)
+ * @param {any} etagLokal ETag, mit dem der Voll-PUT hinausginge
+ * @returns {{ ergebnis: "unveraendert" } | { ergebnis: "abgeglichen", mandant: any, etag: any } | { ergebnis: "zurueck", grund: string }}
+ */
+export function vollAbgleichen(nach, lokal, antwort, etagLokal) {
+  const zurueck = (grund) => ({ ergebnis: /** @type {"zurueck"} */ ("zurueck"), grund });
+  if (!nach || !nach.basis || !lokal) return zurueck("ohne-basis");
+  if (!antwort || !antwort.bestand || antwort.fenster || String(antwort.etag).endsWith("-fenster")) return zurueck("antwort");
+  if (antwort.etag === undefined || antwort.etag === null || !antwort.teile) return zurueck("ohne-faehigkeit");
+  if (String(antwort.etag) === String(etagLokal)) return { ergebnis: "unveraendert" };
+  if (antwort.teile.epoche !== nach.epoche) return zurueck("epoche");
+  const z0 = T.teilwegStart({ bestand: { mandanten: [nach.basis] }, teile: antwort.teile }, nach.mandantId, nach.rolle);
+  if (!z0) return zurueck("basis");
+  const v = vollVorbereiten(z0, lokal, antwort);
+  if (v.ergebnis !== "voll") return zurueck(v.ergebnis);
+  return { ergebnis: "abgeglichen", mandant: v.lokal, etag: antwort.etag };
+}
+
 /** Ist der Zustand ruhig — nichts unklar, keine Frage offen, nichts unterwegs, nicht „neu laden"? */
 export const ruhig = (z) => !!z && z.phase === "bereit" && !z.unklar.length && !z.konflikte.length && !z.unterwegs;
 
