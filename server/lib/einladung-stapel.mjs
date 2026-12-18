@@ -19,8 +19,10 @@
    - Wo keine echte Mail hinausgehen darf (Demo- und Testräume ohne Freigabe CENTRIC_TESTRAUM_MAIL=ja, oder Versandweg
      nicht eingerichtet), arbeitet die Schlange als VORSCHAU: Sie prüft jede Person wie im Ernstfall und zeigt, wohin
      die Mail ginge (Adresse verkürzt) — stellt aber nichts aus, versendet nichts und verbraucht kein Budget.
-   - Adressen: Ist die Bestätigung von Adressen eingeschaltet (CENTRIC_MAILBESTAETIGUNG angebot|pflicht), geht ein
-     Link nur an eine BESTÄTIGTE Adresse; sonst steht die Person mit dem Grund in der Fehlerübersicht.
+   - Adressen: Ein Link geht immer nur an eine BESTÄTIGTE Adresse (lib/mailbestaetigung.mjs, adresseBestaetigt: die Person hat
+     genau diese Adresse selbst bestätigt), unabhängig von CENTRIC_MAILBESTAETIGUNG; sonst steht die Person mit dem Grund in der
+     Fehlerübersicht. Ohne diese Bedingung würde ein Tippfehler der Leitung einen Zugangslink an Fremde schicken. Wer noch keine
+     bestätigte Adresse hat, wird einzeln eingeladen (Code persönlich übergeben).
    - Zustand: ein Eintrag je Betrieb in der Ablage (`einladungsstapel:<Raum>:<Betrieb>`), nur Kennungen, Stände und
      Gründe — keine Namen, keine Adressen, keine Token. Er überlebt einen Neustart; der Takt (server.mjs) setzt die
      Arbeit fort. Was beim Absturz in Arbeit war, kommt zurück in die Warteschlange.
@@ -41,7 +43,7 @@ import { einladungAusstellen, einladungRechtePruefen, personenMitZugang, persone
 import { bremse, bremseVorschau, kennung as bremsKennung, protokoll } from "./schutz.mjs";
 import { sendeMail, anwendungsAdresse } from "./post.mjs";
 import { smtpKonfig } from "./post-smtp.mjs";
-import { mailbestaetigungModus, adresseBestaetigt, personAdresse } from "./mailbestaetigung.mjs";
+import { adresseBestaetigt, personAdresse } from "./mailbestaetigung.mjs";
 import { istTestOderDemoraum, testraumMailFrei, testraumMailTagMax, testraumMailGesamtMax } from "./testraum.mjs";
 import { geltendePerson } from "./personengueltig.mjs";
 import { heuteBerlin } from "./zeiterfassung.mjs";
@@ -205,7 +207,7 @@ export async function kandidaten(store, { sitzung: s, bestand, jetzt = Date.now 
 async function adressePruefen(store, { raum, m, p }) {
   const an = personAdresse(p);
   if (!an) return "keine-adresse";
-  if (mailbestaetigungModus() !== "aus" && !(await adresseBestaetigt(store, raum, m.id, p.id, an))) return "adresse-unbestaetigt";
+  if (!(await adresseBestaetigt(store, raum, m.id, p.id, an))) return "adresse-unbestaetigt";
   return null;
 }
 
