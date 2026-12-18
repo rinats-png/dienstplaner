@@ -125,7 +125,7 @@ export function aktionenBetrieb(k) {
         melde(`${(tarifwerk(id) || {}).name || id} angewendet.`);
       },
       /* W9-Lohn 1: lohnunterlagenMonate über aufbewahrungSetzen — darf leer sein („nicht festgelegt“); die übrigen wie bisher. */
-      setzeAufbewahrung: (k, v) => mUpd((m) => (k === "lohnunterlagenMonate" ? aufbewahrungSetzen(m, k, v) : { ...m,
+      setzeAufbewahrung: (k, v) => mUpd((m) => (k === "lohnunterlagenMonate" || k === "planhistorieMonate" ? aufbewahrungSetzen(m, k, v) : { ...m,
         aufbewahrung: { ...loeschFristen(m), [k]: fristWert(v) } }), null),
       setzeEinheit: (id, k, v) => mUpd((m) => ({ ...m, einheiten: m.einheiten.map((e) => e.id === id ? { ...e, [k]: v } : e) }), null),
       neueEinheit: () => mUpd((m) => ({ ...m, einheiten: [...m.einheiten, { id: uid("e"),

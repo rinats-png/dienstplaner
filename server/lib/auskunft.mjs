@@ -328,7 +328,7 @@ export function auskunftBauen(m, person, { raum, erstellt, umfang, protokoll = [
       /* A5: ohne die antragstellende Person (Dritte außerhalb eines eigenen Antrags). */
       antraege.push({ id: a.id, typ: a.typ, von: a.von, bis: a.bis, status: a.status, partnerId: a.partnerId, fremderAntrag: true });
   }
-  const historie = planhistorieFuerPerson(planhistorie, pid);
+  const historie = planhistorieFuerPerson(planhistorie, pid, fristen(m).planhistorieMonate);
   const f = fristen(m);
   const sammlungen = {};
   if (selbst && eigeneSicht) {
