@@ -459,7 +459,22 @@ export function aktionenPlan(k) {
       lohnfreigabeRechtSetzen: async (personId, erteilen) => {
         try {
           const erg = await SP.lohnfreigabeRecht({ personId, erteilen });
-          if (typeof serverstandNachladen === "function") await serverstandNachladen((s2) => s2);
+          const spiegeln = (s2) => ({ ...s2, mandanten: s2.mandanten.map((m) => {
+            if (m.id !== (s2.session || {}).mandantId || !erg || !erg.ereignis) return m;
+            const ev = erg.ereignis;
+            const personen = (Array.isArray(m.personen) ? m.personen : []).map((p) => {
+              if (String(p.id) !== String(ev.person)) return p;
+              if (ev.aktion === "erteilt") {
+                return { ...p, lohnfreigabe: { am: ev.am, von: ev.von, rolle: p.rolle, kennung: ev.kennung,
+                  ...(ev.betreiberFreigabe === "ausstehend" ? { betreiberFreigabe: { status: "ausstehend", seit: ev.am } } : {}) } };
+              }
+              const { lohnfreigabe: _weg, ...rest } = p;
+              return rest;
+            });
+            const verlauf = [...(Array.isArray(m.lohnfreigabeVerlauf) ? m.lohnfreigabeVerlauf : []), ev];
+            return { ...m, personen, lohnfreigabeVerlauf: verlauf };
+          }) });
+          if (typeof serverstandNachladen === "function") await serverstandNachladen(spiegeln);
           melde(erteilen
             ? (erg && erg.hinweis ? `Lohnfreigaberecht erteilt — ${erg.hinweis}` : "Lohnfreigaberecht erteilt.")
             : "Lohnfreigaberecht entzogen.");
