@@ -16,7 +16,9 @@
    speichern gehen über den Teil-PUT. „Antrag entscheiden“ und „Person anlegen“ (Leitung) legen einen Eintrag im Betriebsprotokoll an
    (`protokoll`); seit T-04 geht er als reines Anhängen (`anhaengen.protokoll`, Fähigkeit `teile.anhaengen`) über den Teil-PUT — beide
    Aktionen speichern auch über dem Anfragelimit ohne Voll-PUT, der Protokolleintrag steht nach dem Neuladen im Stand, und zwei
-   gleichzeitige Sitzungen verlieren keinen Eintrag (A4/A4b/A5b). Ab einer Belegschaft, deren Kernfeld `personen` die Grenze eines Teil-PUT (1 MB) übersteigt, fällt jeder Schreibvorgang der Leitung zurück.
+   gleichzeitige Sitzungen verlieren keinen Eintrag (A4/A4b/A5b). Seit T-05 speichert auch das Feld `personen` oberhalb der
+   Kernfeldgrenze (1 MB) je Eintrag (`eintraege.personen`, Fähigkeit `teile.eintraege`) über den Teil-PUT (A6). Ein echter Rückfall
+   auf den Voll-PUT über dem Anfragelimit wird weiter mit 413 abgewiesen und verständlich gemeldet (A6b).
 
    Fälle, in denen die Oberfläche trotz Teilweg auf den Voll-PUT zurückfällt (src/app/teilkonflikt.js deltaRoh, teilweg-steuerung.js):
    kein Betrieb im lokalen Stand, Form eines Zellfelds verändert, Schlüssel ungültig, Feld ohne bekannte Basisversion, Löschen eines
@@ -415,7 +417,7 @@ test.describe.serial(`Großbetrieb über dem Anfragelimit (${MODUS})`, () => {
     await s.context.close();
   });
 
-  test("A6 Fälle mit Rückfall auf den Voll-PUT und ihr Verhalten über dem Limit (Betrieb an der Grenze des Teilwegs)", async ({ browser }) => {
+  test("A6 Grenzbetrieb über der 1-MB-Grenze: eintraege.personen speichert im Teil-PUT (T-05); echter Voll-PUT-Rückfall wird sauber abgefangen", async ({ browser }) => {
     test.setTimeout(480000);
     R = await serverStarten({ personen: PERSONEN_RAND, monate: MONATE_RAND, port: GROSS_PORT + 1, fenster: FENSTER });
     const lt = await R.anmelden(R.codes.leitung);
@@ -423,44 +425,86 @@ test.describe.serial(`Großbetrieb über dem Anfragelimit (${MODUS})`, () => {
     mess("Grenzbetrieb: GET /api/bestand (Größe)", (g.bytes / 1e6).toFixed(1), "MB");
     expect(g.bytes, "Grenzbetrieb über dem Anfragelimit").toBeGreaterThan(LIMIT);
     const personenBytes = JSON.stringify(g.d.bestand.mandanten[0].personen).length;
-    mess("Grenzbetrieb: Kernfeld personen", (personenBytes / 1e6).toFixed(2), "MB");
+    mess("Grenzbetrieb: Feld personen", (personenBytes / 1e6).toFixed(2), "MB");
+    expect(g.d.teile && g.d.teile.eintraege, "Server bietet eintraege.personen an (T-05)").toContain("personen");
+    const gross = personenBytes > 1024 * 1024;   // Feld über der Kernfeldgrenze eines Teil-PUT (src/app/teilkonflikt.js GRENZEN.kernfeldBytes)
+    mess("Grenzbetrieb: Feld personen über der 1-MB-Kernfeldgrenze", gross ? "ja" : "nein", "");
+    expect(gross, "Grenzbetrieb liegt für T-05 über der 1-MB-Kernfeldgrenze").toBe(true);
+
+    /* 1) T-05-Erfolgsweg: Plan ändern und eigene Einstellung (in personen) speichern ohne Voll-PUT über POST /api/bestand/teile. */
     const s = await oeffnen(browser, R, "leitung");
-    const gross = personenBytes > 1024 * 1024;   // Kernfeld über der Grenze eines Teil-PUT (src/app/teilkonflikt.js GRENZEN.kernfeldBytes)
-    /* Schon beim Anmelden schreibt die Oberfläche einen Teil der Person (Tour/Einführung) — das Kernfeld personen geht nur ganz; ist es zu groß,
-       ist das der Rückfall auf den Voll-PUT, und der steht über dem Limit. Danach hängt dieser Auftrag, und jede weitere Änderung nimmt ihn mit. */
     const n0 = s.schreib.length;
     await geheZu(s.page, "Monatsplan");
     await s.page.locator('[role=gridcell][aria-label^="Tag · Mi, 25. November 2026"]').first().click();
     const blatt = s.page.getByRole("dialog").first();
     await blatt.getByRole("button", { name: "Raus" }).first().click();
     await blatt.getByRole("button", { name: "Fertig" }).click();
-    await expect.poll(() => s.voll.length + s.teile.length, { timeout: 40000, message: "die Seite schreibt" }).toBeGreaterThan(0);
-    await s.page.waitForTimeout(3000);
+    await expect.poll(() => s.teile.length, { timeout: 40000, message: "Planänderung speichert über Teil-PUT" }).toBeGreaterThan(0);
     wege.push(`Grenzbetrieb, Plan ändern: ${weg_(s, n0)}`);
-    mess("Grenzbetrieb: Kernfeld personen über der Teil-PUT-Grenze", gross ? "ja" : "nein", "");
-    if (gross) {
-      expect(s.voll.length, "Rückfall auf den Voll-PUT").toBeGreaterThan(0);
-      expect(s.voll.every((v) => v.status === 413), "über dem Limit: 413 (nichts angenommen)").toBe(true);
-      await expect(s.page.getByText("Der Bestand ist zu groß geworden").first(), "verständliche Meldung statt stillem Verlust").toBeVisible({ timeout: 20000 });
-      await expect(s.page.getByRole("button", { name: "Als Datei sichern" }).first(), "Ausweg: Arbeit als Datei sichern").toBeVisible();
-      const [datei] = await Promise.all([s.page.waitForEvent("download", { timeout: 60000 }), s.page.getByRole("button", { name: "Als Datei sichern" }).first().click()]);
-      expect(datei.suggestedFilename(), "die Sicherung ist eine Datei").toMatch(/\.(json|csv|zip)$/i);
-      /* Eine Einstellung ändern: bleibt in der Oberfläche stehen, der Server bleibt unverändert */
-      await geheZu(s.page, "Einstellungen");
-      const nicht = s.page.getByRole("tab", { name: /^(Kompakt|Komfortabel)$/, selected: false }).first();
-      const wert = String(await nicht.textContent()).trim();
-      await nicht.click();
-      await expect(s.page.getByRole("tab", { name: wert, selected: true }), "die Eingabe bleibt in der Oberfläche stehen").toHaveCount(1);
-      await s.page.waitForTimeout(3000);
-      expect(s.voll.every((v) => v.status === 413)).toBe(true);
-      const nach = await R.api("/api/bestand", { token: lt });
-      expect(nach.d.etag, "Server unverändert (nichts halb geschrieben)").toBe(g.d.etag);
-      expect(s.teile.filter((x) => x.status !== 200), "kein abgewiesener Teil-PUT").toEqual([]);
-    } else {
-      expect(s.voll, "unter der Grenze: Teil-PUT").toEqual([]);
-      expect(s.teile.length).toBeGreaterThan(0);
-    }
+
+    const n1 = s.schreib.length;
+    await geheZu(s.page, "Einstellungen");
+    const nicht = s.page.getByRole("tab", { name: /^(Kompakt|Komfortabel)$/, selected: false }).first();
+    const wert = String(await nicht.textContent()).trim().toLowerCase();
+    await nicht.click();
+    const dichte = async () => (((await R.betrieb(lt)).m.personen || []).find((p) => p.id === "p1") || {}).dichte;
+    await expect.poll(dichte, { timeout: 30000, intervals: [1500] }).toBe(wert);
+    wege.push(`Grenzbetrieb, Einstellung ändern: ${weg_(s, n1)}`);
+    expect(s.voll, "kein Voll-PUT dank eintraege.personen (T-05)").toEqual([]);
+    expect(s.teile.every((x) => x.status === 200), "alle Teil-PUT angenommen").toBe(true);
+    expect(s.teile.some((x) => /eintraege [1-9]/.test(x.inhalt)), "personen-Änderung als Eintrag übertragen").toBe(true);
+    await s.page.reload({ waitUntil: "load" });
+    await geheZu(s.page, "Einstellungen");
+    await expect(s.page.getByRole("tab", { name: wert === "kompakt" ? "Kompakt" : "Komfortabel", selected: true })).toHaveCount(1);
+    expect(s.fehler, "Konsole und Netz (T-05)").toEqual([]);
     await s.context.close();
+
+    /* 2) Echter Voll-PUT-Rückfall über dem 6-MB-Limit (ohne eintraege.personen in der Server-Fähigkeitsliste simuliert, echte
+          PUT-Anfrage an den Server): wird mit 413 abgewiesen, verständliche Meldung und Dateisicherung bleiben erhalten. */
+    const vorFallback = await R.api("/api/bestand", { token: lt });
+    const ctx2 = await browser.newContext({ baseURL: R.basis, viewport: { width: 1024, height: 768 }, locale: "de-DE", timezoneId: "Europe/Berlin", reducedMotion: "reduce",
+      serviceWorkers: "block", extraHTTPHeaders: { "x-forwarded-for": R.herkunft() } });
+    contexte.push(ctx2);
+    await ctx2.addInitScript(uhrVersetzen, versatzMs());
+    const page2 = await ctx2.newPage();
+    page2.setDefaultTimeout(20000);
+    page2.on("dialog", (d) => d.accept().catch(() => {}));
+    const s2 = { context: ctx2, page: page2, voll: [], teile: [], schreib: [] };
+    await page2.route("**/api/bestand*", async (route) => {
+      if (route.request().method() !== "GET") return route.continue();
+      const resp = await route.fetch();
+      const json = await resp.json().catch(() => null);
+      if (json && json.teile && Array.isArray(json.teile.eintraege)) {
+        json.teile.eintraege = json.teile.eintraege.filter((f) => f !== "personen");
+        return route.fulfill({ response: resp, body: JSON.stringify(json) });
+      }
+      return route.fulfill({ response: resp });
+    });
+    page2.on("response", async (r) => {
+      const u = new URL(r.url()); const m = r.request().method();
+      if (u.pathname === "/api/bestand" && m === "PUT") s2.voll.push({ status: r.status(), bytes: (r.request().postData() || "").length });
+      else if (u.pathname === "/api/bestand/teile" && m === "POST") s2.teile.push({ status: r.status() });
+      if (u.pathname.startsWith("/api/") && m !== "GET" && !/anmelden|abmelden/.test(u.pathname)) s2.schreib.push(`${m} ${u.pathname} ${r.status()}`);
+    });
+    await anmeldenMitCode(page2, R.codes.leitung);
+    const n2 = s2.schreib.length;
+    await geheZu(page2, "Einstellungen");
+    const nicht2 = page2.getByRole("tab", { name: /^(Kompakt|Komfortabel)$/, selected: false }).first();
+    const wert2 = String(await nicht2.textContent()).trim();
+    await nicht2.click();
+    await expect.poll(() => s2.voll.length, { timeout: 40000, message: "echter Rückfall auf Voll-PUT" }).toBeGreaterThan(0);
+    await page2.waitForTimeout(2000);
+    wege.push(`Grenzbetrieb (Rückfall ohne eintraege.personen): ${weg_(s2, n2)}`);
+    expect(s2.voll.every((v) => v.status === 413), "über dem Limit: 413 (nichts angenommen)").toBe(true);
+    await expect(page2.getByText("Der Bestand ist zu groß geworden").first(), "verständliche Meldung statt stillem Verlust").toBeVisible({ timeout: 20000 });
+    await expect(page2.getByRole("button", { name: "Als Datei sichern" }).first(), "Ausweg: Arbeit als Datei sichern").toBeVisible();
+    const [datei] = await Promise.all([page2.waitForEvent("download", { timeout: 60000 }), page2.getByRole("button", { name: "Als Datei sichern" }).first().click()]);
+    expect(datei.suggestedFilename(), "die Sicherung ist eine Datei").toMatch(/\.(json|csv|zip)$/i);
+    await expect(page2.getByRole("tab", { name: wert2, selected: true }), "die Eingabe bleibt in der Oberfläche stehen").toHaveCount(1);
+    const nach = await R.api("/api/bestand", { token: lt });
+    expect(nach.d.etag, "Server unverändert (nichts halb geschrieben)").toBe(vorFallback.d.etag);
+    expect(s2.teile.filter((x) => x.status !== 200), "kein abgewiesener Teil-PUT").toEqual([]);
+    await ctx2.close();
   });
 
   /* ------------------------------------------------------------------------------------------------------------------ Lesefenster */
@@ -563,7 +607,7 @@ test.describe.serial(`Großbetrieb über dem Anfragelimit (${MODUS})`, () => {
   test("Z Auswertung: kein Schreibvorgang der Oberfläche ging mit 413 aus (Voll-PUT nur in den ausgewiesenen Rückfallfällen)", async () => {
     console.log(`WEGE-ZUSAMMENFASSUNG [${MODUS}]\n${wege.map((w) => `  ${w}`).join("\n")}`);
     expect(wege.length).toBeGreaterThan(5);
-    /* Bekannte, im Test ausgewiesene Rückfälle auf den Voll-PUT (Lücke): Antrag entscheiden und Person anlegen (Betriebsprotokoll `protokoll`) und die Grenze des Kernfelds personen. */
-    for (const w of wege.filter((x) => !/^(Grenzbetrieb|Antrag entscheiden|Person anlegen)/.test(x))) expect(w, "kein 413 bei den übrigen Aktionen").not.toMatch(/ 413\b/);
+    /* Nur der explizit simulierte Voll-PUT-Rückfall (ohne eintraege.personen) darf 413 erzeugen; T-04 und T-05 speichern im Teilweg. */
+    for (const w of wege.filter((x) => !/^Grenzbetrieb \(Rückfall/.test(x))) expect(w, "kein 413 bei den übrigen Aktionen").not.toMatch(/ 413\b/);
   });
 });
