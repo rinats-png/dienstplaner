@@ -148,7 +148,8 @@ describe("WP-21 Teil 2: Ansichten ohne Tablet-Hinweis", () => {
     expect(telefonTauglich("abrechnung", false)).toBe(true);              /* Teil 6 (Abschnitt 12): Abrechnungsdaten gemessen, ohne Querscroll am Telefon */
     for (const v of ["betrieb", "module", "modulplan", "brmodule"]) expect(telefonTauglich(v, false), v).toBe(true);   /* Teil 7 (Abschnitt 12.7): Kernaufgaben an acht Viewports gemessen */
     for (const v of ["mandanten", "neu", "rechnungen", "zweifaktor"]) expect(telefonTauglich(v, true), v).toBe(true);
-    for (const v of ["selbststarts", "demos", "adressen", "tarife", "rechner", "pakete", "meldungen", "rueckmeldungen"]) expect(telefonTauglich(v, true), v).toBe(false);   /* Eingabeabläufe nicht gemessen (12.4) */
+    for (const v of ["selbststarts", "demos", "adressen", "tarife", "rechner", "pakete", "meldungen", "rueckmeldungen"]) expect(telefonTauglich(v, true), v).toBe(true);   /* Teil 8 (Abschnitt 12.8): Aktionen je Ansicht an den Viewports gemessen */
+    expect(telefonTauglich("selbststarts", false)).toBe(false);           /* die Betreiberkennungen gelten nur für die Konsole */
     expect(telefonTauglich(undefined, false)).toBe(false);
   });
   it("die Anwendung entscheidet ueber den Hinweis mit telefonTauglich, nicht mehr mit einer eigenen Liste", () => {

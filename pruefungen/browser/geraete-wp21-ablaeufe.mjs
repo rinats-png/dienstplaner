@@ -139,7 +139,11 @@ async function anmelden(b, vp, code, rolle) {
   const cx = await b.newContext({ viewport: { width: vp.w, height: vp.h }, serviceWorkers: "block", hasTouch: vp.w < 1000, isMobile: false });
   const pg = await cx.newPage(); const fehler = [];
   pg.on("pageerror", (x) => fehler.push(kurzText(x)));
-  await pg.goto(BASE + "/", { waitUntil: "load", timeout: 60000 }); await pg.locator("input").first().fill(code, { timeout: 30000 });
+  await pg.goto(BASE + "/", { waitUntil: "load", timeout: 60000 }); 
+  /* Stehen Demozugänge offen, zeigt die Anmeldeseite zuerst deren Liste; das Feld für den Code folgt hinter „Ich habe einen Zugangscode“. */
+  await pg.waitForSelector('#code, button:has-text("Ich habe einen Zugangscode")', { timeout: 30000 });
+  if (!(await pg.locator("#code").count())) await pg.getByRole("button", { name: "Ich habe einen Zugangscode" }).click();
+  await pg.locator("#code").fill(code, { timeout: 30000 });
   await pg.getByRole("button", { name: /anmelden/i }).first().click();
   await pg.waitForSelector(".m-tabs, .kopfleiste", { timeout: 30000 }).catch(() => {});
   await pg.waitForTimeout(700); await tourZu(pg);
@@ -483,6 +487,184 @@ AUFG.betreiber.push(
     await c.sicht("Wiederherstellungscodes", { warte: 8000 }); await pg.waitForTimeout(300); await c.messe("zf-codes");
     const abgelegt = karte.locator('input[type="checkbox"]').first(); await c.tippe(abgelegt, "Codes abgelegt");
     await c.tippe(karte.getByRole("button", { name: "Weiter" }), "Weiter"); await pg.waitForTimeout(500); await c.messe("zf-fertig");
+  }],
+);
+/* WP-21 Teil 8 (Betreiberkonsole, übrige acht Ansichten): je Ansicht Öffnen, Messen (Seite nicht quer, nichts am Rand abgeschnitten, Ziele, Überschriftenebenen)
+   und die Aktionen der Ansicht (Zeitraum, Zugänge, Zurückziehen, Sperren, Betriebe, Pakete, Pilot, Vorfall, Antwort). Gestartet nur mit Aufgaben „tel-b2-…“
+   (dann erhält der Wegwerf-Bestand Pilot, Adressänderungen, Demozugänge und Rückmeldungen; erfundene Daten). */
+const B2 = !!(NUR_AUFGABEN && NUR_AUFGABEN.some((x) => x.startsWith("tel-b2-")));
+const B2DATEN = { zaehler: 0 };
+/** Im Browser: Überschriftenebenen der Ansicht (genau eine h1, keine übersprungene Ebene; wie e2e/wcag-textabstand.spec.mjs). */
+function ueberschriftenIn() {
+  const sichtbar = (e) => { const r = e.getBoundingClientRect(); const s = getComputedStyle(e);
+    return r.width > 0 && r.height > 0 && s.visibility !== "hidden" && s.display !== "none" && !e.closest("[aria-hidden='true']"); };
+  const hs = [...document.querySelectorAll("main h1,main h2,main h3,main h4,main h5,main h6,main [role='heading'],[role='dialog'] h1,[role='dialog'] h2,[role='dialog'] h3")].filter(sichtbar)
+    .map((e) => ({ n: e.tagName.match(/^H(\d)$/) ? Number(e.tagName[1]) : Number(e.getAttribute("aria-level")) || 2, t: (e.textContent || "").trim().slice(0, 30) }));
+  const b = []; const h1 = hs.filter((h) => h.n === 1);
+  if (h1.length !== 1) b.push(`${h1.length} h1 statt 1`);
+  for (let i = 1; i < hs.length; i++) if (hs[i].n > hs[i - 1].n + 1) b.push(`h${hs[i - 1].n} -> h${hs[i].n} („${hs[i].t}“)`);
+  return b;
+}
+/** Im Browser: Inhalt, der am Fensterrand abgeschnitten wird (auch wenn ein Elternteil ihn verdeckt, anders als messeSeite), und die Größen der Bedienelemente im Inhalt. */
+function randUndZiele() {
+  const fw = window.innerWidth;
+  const sichtbar = (e) => { const r = e.getBoundingClientRect(); const s = getComputedStyle(e);
+    return r.width > 0 && r.height > 0 && s.visibility !== "hidden" && s.display !== "none"; };
+  const beschr = (e) => e.tagName.toLowerCase() + (typeof e.className === "string" && e.className ? "." + e.className.trim().split(/\s+/)[0] : "") + "|" + (e.getAttribute("aria-label") || e.textContent || e.value || "").trim().replace(/\s+/g, " ").slice(0, 24);
+  const imBereich = (e) => !!e.closest(".scrollbereich");
+  const abg = [...document.querySelectorAll("main *")].filter((e) => sichtbar(e) && !imBereich(e) && getComputedStyle(e).position !== "fixed" && !["SCRIPT", "STYLE"].includes(e.tagName)
+    && (e.textContent || "").trim() && ([...e.childNodes].some((n) => n.nodeType === 3 && n.textContent.trim()) || /^(BUTTON|INPUT|SELECT|TEXTAREA)$/.test(e.tagName))
+    && (e.getBoundingClientRect().right > fw + 1 || e.getBoundingClientRect().left < -1)).slice(0, 5).map((e) => `${beschr(e)}@${Math.round(e.getBoundingClientRect().left)}..${Math.round(e.getBoundingClientRect().right)}`);
+  const ziele = [...document.querySelectorAll('main button, main a[href], main input:not([type=hidden]), main select, main textarea, main summary, main [role=button], main [role=tab], main [role=switch], main [role=slider], [role=dialog] button, [role=dialog] input')]
+    .filter((e) => sichtbar(e) && !e.disabled && !e.closest("[aria-hidden=true]")).map((e) => {
+      let r = e.getBoundingClientRect(); const kasten = e.tagName === "INPUT" && /checkbox|radio/.test(e.type);
+      if (kasten) { const l = e.closest("label"); if (l) r = l.getBoundingClientRect(); }
+      return { w: Math.round(r.width), h: Math.round(r.height), n: beschr(e), schalter: e.getAttribute("role") === "switch", kasten, satzlink: e.tagName === "A" && getComputedStyle(e).display === "inline" };
+    });
+  return { abg, ziele: ziele.length, unter44: ziele.filter((z) => !z.satzlink && (z.h < 44 || z.w < 44) && !z.schalter && !z.kasten).map((z) => `${z.n}=${z.w}x${z.h}`),
+    unter40: ziele.filter((z) => !z.satzlink && !z.schalter && !z.kasten && z.h < 40).map((z) => `${z.n}=${z.w}x${z.h}`) };
+}
+/** Messen einer Ansicht: Seitenbreite und Ziele (messeSeite), Rand, Überschriften, Zielhöhe (Telefon bis 560 px: mindestens 40 px, wie die übrigen Ansichten). */
+async function ansichtPruefen(c, was) {
+  await c.messe(was);
+  const u = await c.pg.evaluate(ueberschriftenIn); if (u.length) c.hind.push(`Überschriften (${was}): ${u.join("; ")}`);
+  const r = await c.pg.evaluate(randUndZiele);
+  if (r.abg.length) c.hind.push(`am Rand abgeschnitten (${was}): ${r.abg.join(", ")}`);
+  if (c.vp.w <= 560 && r.unter40.length) c.hind.push(`Ziele unter 40 px Höhe (${was}): ${r.unter40.slice(0, 5).join(", ")}${r.unter40.length > 5 ? ` (+${r.unter40.length - 5})` : ""}`);
+  if (r.unter44.length) c.notiz.push(`${was}: ${r.unter44.length} von ${r.ziele} Zielen unter 44 px (${r.unter44.slice(0, 3).join(", ")})`);
+  return r;
+}
+/** Ein Ziel prüfen, ohne es auszulösen (Schaltflächen, die Daten sperren oder löschen würden): erreichbar, nicht verdeckt, Größe. */
+async function zielPruefen(c, loc, name) {
+  const el = loc.first(); await el.waitFor({ state: "visible", timeout: 6000 }); await el.scrollIntoViewIfNeeded();
+  const g = await el.evaluate(zielStand);
+  if (g.bedeckt) c.hind.push(`${name}: verdeckt von ${g.wer}`); else if (!g.imBild) c.hind.push(`${name}: nicht ganz im Bild (${g.w}x${g.h})`);
+  if (g.w < ZIEL_MINDEST - 0.5 || g.h < ZIEL_MINDEST - 0.5) c.hind.push(`${name}: Ziel ${g.w}x${g.h} unter ${ZIEL_MINDEST} px`);
+  c.klein = [Math.min(c.klein[0], g.w), Math.min(c.klein[1], g.h)]; return g;
+}
+const tageVor = (n) => new Date(Date.now() - n * 86400000).toISOString();
+AUFG.betreiber.push(
+  ["tel-b2-selbststarts", "Betreiber: Selbststarts (Zeitraum, Zugänge, Löschen abbrechen; Telefonfreigabe)", async (c) => {
+    const { pg } = c;
+    const eintraege = [
+      { raum: RAUM, name: "Wegwerf Seniorenzentrum Am Beispielweg gGmbH", branche: "pflege", zugaenge: 3, angelegt: tageVor(1), laeuftAb: tageVor(-29), email: "kontakt@wegwerf-beispiel.invalid" },
+      { raum: RAUM, name: "Wegwerf-Betriebsgesellschaft-Beispielstadt-Nord-Sued-Ost-West-mbH", branche: "sicherheit", zugaenge: 12, angelegt: tageVor(25), laeuftAb: tageVor(-3),
+        email: "sehr.lange.kontaktadresse.ohne.umbruch@sehr-lange-beispiel-domain-ohne-trennstellen.invalid" },
+      { raum: RAUM, name: "Wegwerf Logistik", branche: "logistik", zugaenge: 1, angelegt: tageVor(45), laeuftAb: tageVor(15), email: "" }];
+    await pg.route(/\/lage\?/, async (r) => { try { const echt = await r.fetch(); const d = await echt.json().catch(() => null);
+      if (!d) return await r.fulfill({ response: echt }); d.selbststarts = eintraege; return await r.fulfill({ status: echt.status(), contentType: "application/json", body: JSON.stringify(d) }); } catch { /* Seite schon geschlossen */ } });
+    await geheZu(c, "Selbststarts"); await c.sicht("Angelegte Betriebe", { warte: 8000 }); await ansichtPruefen(c, "liste");
+    for (const t of ["7 Tage", "90 Tage", "30 Tage"]) { await c.tippe(pg.getByRole("tab", { name: t }), `Zeitraum ${t}`); await pg.waitForTimeout(400); }
+    await c.tippe(knopf(pg, /^Neu laden$/), "Neu laden"); await c.sicht("Angelegte Betriebe", { warte: 8000 });
+    await c.tippe(knopf(pg, /^Zugänge anzeigen$/), "Zugänge anzeigen"); await pg.waitForTimeout(900); await ansichtPruefen(c, "zugaenge");
+    const sperren = knopf(pg, /^Sperren$/); if (await sperren.count()) await zielPruefen(c, sperren, "Sperren"); else c.notiz.push("keine Zugänge zum Sperren (ohne Auslösen geprüft)");
+    await c.tippe(knopf(pg, /^Datenraum löschen$/).first(), "Datenraum löschen");
+    await pg.waitForFunction(() => /Löschung abgebrochen|nicht|Fehler/i.test(document.querySelector("main").innerText), null, { timeout: 8000 }).catch(() => {});
+    const haupt = await pg.locator("main").innerText();
+    if (!/Löschung abgebrochen/.test(haupt)) c.notiz.push("Löschvorschau ohne Abbruchmeldung: " + haupt.split("\n").filter((z) => /konnte|nicht möglich|Fehler|gelöscht|Grenze|Anmeldung|Faktor/i.test(z)).slice(0, 2).join(" / ").slice(0, 160));
+    await ansichtPruefen(c, "nach-loeschen");
+    await pg.unrouteAll({ behavior: "ignoreErrors" });
+  }],
+  ["tel-b2-demozugaenge", "Betreiber: Demozugänge (Zurückziehen, Konto sperren; Telefonfreigabe)", async (c) => {
+    const { pg } = c; const n = ++B2DATEN.zaehler;
+    /* Demozugänge gibt es nur in Räumen „demo-…“ (Kundenraumschutz). */
+    const demoName = `WP21 Demo Planer ${n}`, kontoName = `WP21 Konto ${n}`;   // das Konto legt der Aufbau an (zwölf Stück)
+    const demoZwei = `WP21 Demo Betriebsrat ${n}`;
+    for (const [nm, rolle, gruppe] of [[demoName, "planer", "Wegwerf-Gruppe A"], [demoZwei, "betriebsrat", "Wegwerf-Gruppe B"]]) {
+      const a = await j("/einrichten", { verwaltung: ADMIN, name: nm, bestand: "demo-wp21", rolle, person: null, betrieb: 0, demo: true, gruppe });
+      if (a.s >= 300) throw new Error(`Wegwerf-Demozugang nicht angelegt (${a.s} ${JSON.stringify(a.d).slice(0, 100)})`);
+    }
+    /* Die Liste der Startseite hält der Server (und der Browser) bis zu eine Minute vor; die Anmeldeseite hat sie schon geladen, die frisch angelegten Zugänge fehlen darin. */
+    await pg.route("**/api/demos", async (r) => { try { await r.fulfill({ response: await r.fetch() }); } catch { /* Seite schon geschlossen */ } });
+    await geheZu(c, "Demozugänge"); await c.sicht(demoName, { warte: 8000 }); await ansichtPruefen(c, "liste");
+    await c.tippe(knopf(pg, /^Neu laden$/), "Neu laden"); await c.sicht(demoName, { warte: 8000 });
+    const zeile = (t) => pg.getByText(t, { exact: true }).locator("visible=true").first().locator("xpath=ancestor::div[.//button][1]");
+    await c.tippe(zeile(kontoName).getByRole("button", { name: /^Sperren$/ }), "Konto sperren"); await c.sicht("gesperrt ·", { warte: 8000 }); await ansichtPruefen(c, "gesperrt");
+    await c.tippe(zeile(demoName).getByRole("button", { name: /^Zurückziehen$/ }), "Demozugang zurückziehen"); await c.sicht("Die Startseite zeigt es", { warte: 15000 });
+    if (await pg.getByText(demoName, { exact: true }).locator("visible=true").count() > 0) {
+      c.notiz.push("Haupttext: " + (await pg.locator("main").innerText()).replace(/\s+/g, " ").slice(0, 700));
+      throw new Error("der zurückgezogene Demozugang bleibt in der Liste stehen");
+    }
+    await ansichtPruefen(c, "zurueckgezogen");
+    await c.tippe(zeile(demoZwei).getByRole("button", { name: /^Zurückziehen$/ }), "zweiten Demozugang zurückziehen"); await pg.getByText(demoZwei, { exact: true }).waitFor({ state: "detached", timeout: 15000 });
+    await pg.unrouteAll({ behavior: "ignoreErrors" });
+  }],
+  ["tel-b2-adressaenderungen", "Betreiber: Adressänderungen (lesen; Telefonfreigabe)", async (c) => {
+    const { pg } = c; await geheZu(c, "Adressänderungen"); await c.sicht("Geänderte Anmeldeadressen", { warte: 8000 });
+    const n = await pg.locator("main").getByText(/@/).count(); c.notiz.push(`${n} Adresszeilen`); if (n < 3) throw new Error("die Adressänderungen fehlen");
+    await ansichtPruefen(c, "liste");
+  }],
+  ["tel-b2-tarife", "Betreiber: Tarife (lesen; Telefonfreigabe)", async (c) => {
+    const { pg } = c; await geheZu(c, "Tarife"); await c.sicht("Grundgebühr je Monat", { warte: 8000 }); await ansichtPruefen(c, "tarife");
+    await pg.locator("main").getByText("Zusatz-Planer und Standortzuschlag").scrollIntoViewIfNeeded(); await ansichtPruefen(c, "zuschlag");
+  }],
+  ["tel-b2-rechner", "Betreiber: Rechner (Stufe, Regler, Standorte; Telefonfreigabe)", async (c) => {
+    const { pg } = c; await geheZu(c, "Rechner"); await c.sicht("Was es monatlich kostet", { warte: 8000 }); await ansichtPruefen(c, "rechner");
+    const stufen = pg.locator('main [role="tab"]'); const ns = await stufen.count(); if (ns < 2) throw new Error("keine Stufenwahl");
+    const preis = () => pg.locator("main").getByText(/je Monat, netto/).first().locator("xpath=preceding-sibling::div[1]").innerText();
+    const p0 = await preis(); await c.tippe(stufen.nth(ns - 1), "Stufe wählen"); await pg.waitForTimeout(300);
+    const regler = pg.locator('main [role="slider"]'); if ((await regler.count()) < 3) throw new Error("weniger als drei Regler");
+    for (let i = 0; i < 3; i++) {
+      const r = regler.nth(i); await r.scrollIntoViewIfNeeded(); const vor = await r.getAttribute("aria-valuenow");
+      const k = await r.evaluate((e) => { const b = e.getBoundingClientRect(); return { w: Math.round(b.width), h: Math.round(b.height), links: Math.round(b.left), rechts: Math.round(b.right) }; });
+      if (k.rechts > c.vp.w + 1 || k.links < -1) c.hind.push(`Regler ${i + 1} ragt aus dem Fenster (${k.links}..${k.rechts})`);
+      if (k.w < 120) c.hind.push(`Regler ${i + 1} nur ${k.w} px breit`);
+      /* Bedienung mit dem Finger: „+“-Taste des Reglers (letzter Schritt) und Tippen auf die Skala */
+      const plus = pg.getByRole("button", { name: `${await r.getAttribute("aria-label")} erhöhen`, exact: true });
+      await regler.nth(i).focus(); await pg.keyboard.press("ArrowRight"); await pg.keyboard.press("ArrowRight");
+      const nach = await r.getAttribute("aria-valuenow"); if (nach === vor) c.hind.push(`Regler ${i + 1}: Pfeiltaste ändert den Wert nicht`);
+      if (await plus.count()) await c.tippe(plus, `Regler ${i + 1}: Einzelschritt`);
+      const box = await r.boundingBox(); const px = box.x + box.width * 0.3, py = box.y + box.height * 0.2; if (c.vp.w < 1000) await pg.touchscreen.tap(px, py); else await pg.mouse.click(px, py); await pg.waitForTimeout(150);
+      c.notiz.push(`Regler ${i + 1} ${k.w}x${k.h}: ${vor} -> ${nach} -> ${await r.getAttribute("aria-valuenow")}`);
+    }
+    if ((await preis()) === p0) c.notiz.push("Preis unverändert nach den Eingaben (Stufe und Regler)");
+    await c.tippe(pg.locator("main summary").filter({ hasText: "Standorte einzeln angeben" }), "Standorte einzeln angeben");
+    const felder = pg.locator('main input[type="number"]'); const vor = await felder.count();
+    await c.tippe(knopf(pg, /^Standort hinzufügen$/), "Standort hinzufügen"); await pg.waitForTimeout(250);
+    if ((await felder.count()) !== vor + 1) throw new Error("„Standort hinzufügen“ legt kein Feld an");
+    await c.tippe(felder.last(), "Personen je Standort"); await felder.last().fill("40");
+    await c.tippe(knopf(pg, /^Entfernen$/).last(), "Standort entfernen"); await pg.waitForTimeout(250);
+    if ((await felder.count()) !== vor) throw new Error("„Entfernen“ nimmt das Feld nicht heraus");
+    await ansichtPruefen(c, "nach-bedienung");
+  }],
+  ["tel-b2-pakete", "Betreiber: Pakete (Betrieb wählen, Paket schalten, Pilot; Telefonfreigabe)", async (c) => {
+    const { pg } = c; pg.removeAllListeners("dialog"); pg.on("dialog", (d) => { c.dialoge.push(d.message().slice(0, 80)); d.accept(d.type() === "prompt" ? "Wegwerf-Messung der Telefonansicht" : undefined).catch(() => {}); });
+    await geheZu(c, "Pakete"); await c.sicht("Branchenpakete", { warte: 8000 }); await ansichtPruefen(c, "pakete");
+    const betriebe = pg.locator("main [aria-pressed]"); const nb = await betriebe.count(); if (nb < 2) throw new Error("weniger als zwei Betriebe in der Liste"); c.notiz.push(`${nb} Betriebe`);
+    await c.tippe(betriebe.nth(1), "zweiten Betrieb wählen"); await pg.waitForTimeout(300); await ansichtPruefen(c, "betrieb-2");
+    /* Der erste Betrieb ist im Pilot: dort bleibt jeder Paketschalter stehen, auch ausgeschaltet. */
+    await c.tippe(betriebe.nth(0), "ersten Betrieb wählen"); await pg.waitForTimeout(300);
+    const schalter = pg.locator('main [role="switch"][aria-label^="Paket "]'); if (!(await schalter.count())) throw new Error("kein Paketschalter");
+    const name = await schalter.first().getAttribute("aria-label"); const s = pg.getByRole("switch", { name, exact: true });
+    const vor = await s.getAttribute("aria-checked");
+    await c.tippe(s, "Paket schalten"); await pg.waitForTimeout(500);
+    if ((await s.getAttribute("aria-checked")) === vor) throw new Error("der Paketschalter ändert nichts");
+    await ansichtPruefen(c, "paket-geschaltet");
+    await c.tippe(s, "Paket zurückschalten"); await pg.waitForTimeout(500); if ((await s.getAttribute("aria-checked")) !== vor) throw new Error("das Paket lässt sich nicht zurückschalten");
+    const pilot = pg.locator('main [role="switch"][aria-label="Pilotbetrieb"]');
+    if (!(await pilot.count())) throw new Error("kein Pilotschalter; Schalter: " + (await pg.locator('main [role="switch"]').evaluateAll((l) => l.map((e) => e.getAttribute("aria-label")))).join("|"));
+    const p0 = await pilot.getAttribute("aria-checked");
+    await c.tippe(pilot, "Pilotbetrieb schalten"); await pg.waitForTimeout(500); if ((await pilot.getAttribute("aria-checked")) === p0) throw new Error("der Pilotschalter ändert nichts");
+    await c.tippe(pilot, "Pilotbetrieb zurückschalten"); await pg.waitForTimeout(500); if ((await pilot.getAttribute("aria-checked")) !== p0) throw new Error("der Pilot lässt sich nicht wiederherstellen");
+    await ansichtPruefen(c, "pilot");
+  }],
+  ["tel-b2-meldungen", "Betreiber: Meldungen (Vorfall erfassen, Stand, Adresse; Telefonfreigabe)", async (c) => {
+    const { pg } = c; await geheZu(c, "Meldungen"); await c.sicht("Datenschutzvorfälle", { warte: 8000 }); await ansichtPruefen(c, "meldungen");
+    const quittieren = knopf(pg, /^Bestätigen$/); if (await quittieren.count()) { await c.tippe(quittieren, "Meldung bestätigen"); await pg.waitForTimeout(500); }
+    await c.tippe(knopf(pg, /^Vorfall jetzt erfassen$/), "Vorfall erfassen"); await c.sicht("Als bewertet vermerken", { warte: 8000 });
+    await c.tippe(knopf(pg, /^Als bewertet vermerken$/).first(), "Als bewertet vermerken"); await c.sicht("Als gemeldet vermerken", { warte: 8000 }); await ansichtPruefen(c, "vorfall");
+    const adr = pg.getByLabel("Adresse für Alarmmails"); await c.tippe(adr, "Adresse für Alarmmails"); await adr.fill("wegwerf@beispiel.invalid");
+    await c.tippe(knopf(pg, /^Adresse speichern$/), "Adresse speichern"); await c.sicht("E-Mail: eingerichtet", { warte: 8000 });
+    const push = knopf(pg, /^Push auf diesem Gerät$/); if (await push.count()) await zielPruefen(c, push, "Push auf diesem Gerät"); else c.notiz.push("Push nicht eingerichtet (kein Schlüssel im Wegwerf-Server)");
+    await ansichtPruefen(c, "adresse");
+  }],
+  ["tel-b2-rueckmeldungen", "Betreiber: Rückmeldungen (Status setzen, antworten; Telefonfreigabe)", async (c) => {
+    const { pg } = c; await geheZu(c, "Rückmeldungen"); await c.sicht("Worum", { warte: 100 }).catch(() => {}); await pg.locator("main ul li").first().waitFor({ state: "visible", timeout: 8000 });
+    c.notiz.push(`${await pg.locator("main ul li").count()} Meldungen`); await ansichtPruefen(c, "liste");
+    const n = ++B2DATEN.zaehler; const status = pg.getByLabel("Status").first(); await c.tippe(status, "Status"); await status.selectOption("in_arbeit");
+    const antwort = pg.getByLabel("Antwort", { exact: true }).first(); await c.tippe(antwort, "Antwort"); await antwort.fill(`Wegwerf-Antwort ${n} der Messung`);
+    await c.tippe(knopf(pg, /^Speichern$/).first(), "Speichern"); await c.sicht(`Wegwerf-Antwort ${n} der Messung`, { warte: 8000 });
+    await ansichtPruefen(c, "beantwortet");
   }],
 );
 /* WP-21 Teil 7: Kernaufgaben der zwölf Branchenmodule am Telefon (Leitung in „Planen → Branchenmodule“; Einschalten in „Betrieb“; Beschäftigte im Telefon-Wachbuch;
@@ -851,6 +1033,18 @@ async function tastaturProbeMobil(b, code, vp) {
   await c.cx.close();
 }
 
+/** Der Betreiber setzt den Pilotbetrieb des ersten Betriebs über die Oberfläche (Pakete, Schalter „Pilotbetrieb“, Grund Pflicht); ein Standardpfad setzt ihn nicht. */
+async function pilotEinschalten(b, code) {
+  const c = await anmelden(b, { w: 1024, h: 900 }, code, "betreiber"); const { pg } = c;
+  try {
+    pg.removeAllListeners("dialog"); pg.on("dialog", (d) => { d.accept(d.type() === "prompt" ? "Wegwerf-Messung der Telefonansicht" : undefined).catch(() => {}); });
+    await geheZu(c, "Pakete"); await pg.waitForTimeout(600);
+    const s = pg.locator('main [role="switch"][aria-label="Pilotbetrieb"]');
+    if ((await s.getAttribute("aria-checked")) !== "true") { await s.click(); await pg.waitForFunction(() => document.querySelector('main [role="switch"][aria-label="Pilotbetrieb"]').getAttribute("aria-checked") === "true", null, { timeout: 8000 }); }
+    await pg.waitForTimeout(2500);   // Speichern abwarten
+  } finally { await c.cx.close().catch(() => {}); }
+}
+
 /** Die Leitung schaltet die Branchenmodule ein (Betrieb, Schalter je Modul; Wachbuch mit Mitbestimmungsgrundlage). Ausgenommen bleibt der Objektbericht: sein Einschalten
     wird am Telefon gemessen. Läuft einmal je Messlauf am Tablet quer (1024 px), nicht am Telefon. */
 async function moduleEinschalten(b, code) {
@@ -889,6 +1083,15 @@ try {
   /* WP-21 Teil 7: Branchenmodule: alle vier Pakete gebucht (Demo-Vorlage); eingeschaltet werden die Module von der Leitung über die Oberfläche (moduleEinschalten),
      denn der Server nimmt Moduleinstellungen nur über ihren eigenen Schreibweg an. Nur erfundene Daten. */
   if (ENV("WP21_MODULE") !== "0") demo.mandanten[0].pakete = ["sicherheit", "pflege", "klinik", "industrie"];
+  /* WP-21 Teil 8: nur mit Aufgaben „tel-b2-…“: es gibt Adressänderungen (den Pilot setzt der Betreiber über die Oberfläche, pilotEinschalten) (erfundene Adressen, eine davon ohne Trennstellen). */
+  if (B2) {
+    const m0 = demo.mandanten[0];
+    const ps = m0.personen || [];
+    m0.adressAenderungen = [
+      { zeit: tageVor(2), personId: ps[0] && ps[0].id, von: "alt.beispiel@wegwerf.invalid", nach: "neu.beispiel@wegwerf.invalid" },
+      { zeit: tageVor(9), personId: ps[1] && ps[1].id, von: "sehr.lange.adresse.ohne.trennstellen.fuer.die.messung@sehr-lange-beispiel-domain.invalid", nach: "kurz@wegwerf.invalid" },
+      { zeit: tageVor(30), personId: ps[2] && ps[2].id, von: "", nach: "dritte@wegwerf.invalid" }];
+  }
   const an = await j("/api/bestand-anlegen", { bestand: null, inhalt: demo, vorlage: "demo" }, bt);
   if (an.s >= 300) throw new Error("Demo-Bestand nicht angelegt: " + an.s + " " + JSON.stringify(an.d).slice(0, 160));
   const mm = demo.mandanten[0];
@@ -913,6 +1116,22 @@ try {
   const z1 = wunsch.length ? await j("/api/zugaenge", { bestand: RAUM, eintraege: wunsch.map(({ rolle, personId, name }) => ({ rolle, personId, name })) }, bt) : { d: { zugaenge: [] } };   // nur Betreiber: keine Betriebszugänge nötig
   if (!z1.d.zugaenge) throw new Error("Zugänge nicht angelegt: " + z1.s + " " + JSON.stringify(z1.d).slice(0, 200));
   wunsch.forEach((x, i) => { ZUG[x.tag] = z1.d.zugaenge[i].code; });
+  if (B2) {
+    for (const r of ["planer", "mitarbeiter"]) B2DATEN.person = { ...(B2DATEN.person || {}), [r]: (personen.find((x) => x.rolle === r && aktiv(x)) || {}).id ?? null };
+    B2DATEN.bt = bt;
+    await pilotEinschalten(b, codes.betreiber);
+    /* Konten zum Sperren (tel-b2-demozugaenge): der Betreiberweg legt Zugänge nur an, solange der Raum keine Kundensitzung hat; deshalb vor der ersten Anmeldung der Leitung. */
+    const lz = await j("/api/zugaenge", { bestand: RAUM, eintraege: [{ rolle: "leitung", personId: (vonRolle("leitung") || {}).id, name: "WP21 Rückmeldungen" },
+      ...Array.from({ length: 12 }, (_, i) => ({ rolle: "mitarbeiter", personId: B2DATEN.person.mitarbeiter, name: `WP21 Konto ${i + 1}` }))] }, bt);
+    const lc = lz.d && lz.d.zugaenge && lz.d.zugaenge[0] && lz.d.zugaenge[0].code; if (!lc) throw new Error("Leitungszugang für die Rückmeldungen nicht angelegt: " + lz.s);
+    const lt = (await j("/api/anmelden", { zugangscode: lc })).d.token;
+    for (const r of [{ art: "fehler", text: "Wegwerf: Die Ansicht bricht am Telefon ab." }, { art: "wunsch", text: "Wegwerf-" + "Wunsch".repeat(14) + "ohneTrennstellenfuerdieMessungderTelefonansicht" },
+      { art: "frage", text: "Wegwerf: Wie lege ich einen zweiten Standort an?" }, { art: "phase", phase: "tag0", bewertung: 7, text: "Wegwerf: Ausgangslage" }]) {
+      const rr = await j("/api/rueckmeldungen", { aktion: "melden", ...r }, lt); if (rr.s >= 300) throw new Error("Rückmeldung nicht angelegt: " + rr.s + " " + JSON.stringify(rr.d).slice(0, 120));
+    }
+    const dr = await j("/api/bestand-anlegen", { bestand: "demo-wp21", inhalt: demobestand(), vorlage: "demo" }, bt); if (dr.s >= 300) console.log("Demoraum nicht angelegt:", dr.s, JSON.stringify(dr.d).slice(0, 120));
+    /* Demozugänge legt erst die Aufgabe an und zieht sie wieder zurück: Mit offenen Demozugängen zeigt die Anmeldeseite zuerst die Liste, nicht das Feld für den Code. */
+  }
   if (ZUG.leitung && ENV("WP21_MODULE") !== "0") await moduleEinschalten(b, ZUG.leitung);
   console.log(`Demo-Betrieb: ${personen.length} erfundene Personen, ${mitDienst.length} Beschäftigte mit Dienst heute (${HEUTE}); Zugänge: ${Object.keys(ZUG).length}`);
 

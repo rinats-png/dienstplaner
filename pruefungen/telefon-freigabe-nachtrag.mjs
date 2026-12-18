@@ -3,6 +3,8 @@
    Teil 7 (Betrieb, Branchenmodule, Betreiberkonsole): derselbe Stilblock (zwei weitere Medienabfragen, vor der Marke WP-19.13), die Listen
    erhalten vier bzw. vier Kennungen; die Betreiberliste war vorher leer und wird hier zurückgesetzt. Die Zeilenzahl der Messung (6764) steht in den
    V4-Tests; die Betreiberdateien zurückgerechnet in telefon-teil7-nachtrag.mjs.
+   Teil 8 (übrige acht Betreiberansichten): vier weitere Stilregeln im selben Block, die Betreiberliste erhält acht weitere Kennungen (Zeilenzahl 6772);
+   die Rückrechnung der Liste greift unverändert (alle Kennungen der Betreiberliste werden auf die leere Liste zurückgesetzt).
    src/ui/geraete.js: ein Stilblock „WP-21 Teil 6“ in geraeteStil() (Umbruch der Umschaltgruppen, Tippflächen und Eingabefelder auf dem
    Telefon, Karten für den Personaleinsatz, Untergrenzen-Raster). Kein Radius, keine Farbliteral außer Palette C, kein Übergang.
    Die Rückrechnung nimmt den Block von seiner Anfangsmarke bis vor den folgenden Block (WP-19.13) wörtlich heraus (genau einmal,

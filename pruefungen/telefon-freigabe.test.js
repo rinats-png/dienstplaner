@@ -14,8 +14,8 @@ import { createElement as h } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { demobestand } from "../src/lib/fachlogik.js";
 import { Einsatzplan } from "../src/ansichten/einsatzplan.jsx";
-import { geraeteStil, UMBRUCH, TELEFON_ANSICHTEN } from "../src/ui/geraete.js";
-import { BEREICHE } from "../src/app/navigation.js";
+import { geraeteStil, UMBRUCH, TELEFON_ANSICHTEN, TELEFON_ANSICHTEN_BETREIBER } from "../src/ui/geraete.js";
+import { BEREICHE, NAV_BETREIBER } from "../src/app/navigation.js";
 import { ohneTelefonFreigabe, TELEFON_FREIGABE_ANFANG, TELEFON_FREIGABE_ENDE } from "./telefon-freigabe-nachtrag.mjs";
 
 const lies = (p) => readFileSync(new URL("../" + p, import.meta.url), "utf8").replace(/\r\n/g, "\n");
@@ -141,5 +141,39 @@ describe("Telefonfreigabe: Belege in der Gerätematrix", () => {
   it("Abschnitt 12 nennt die Messung an allen acht Viewports und die nicht freigegebenen Ansichten mit Grund", () => {
     expect(teil).toMatch(/acht Viewports/);
     expect(teil).toMatch(/Nicht freigegeben/);
+  });
+});
+
+describe("Telefonfreigabe Teil 8: Betreiberkonsole, übrige acht Ansichten", () => {
+  const tel = block.match(new RegExp(`@media \\(max-width: ${UMBRUCH.telefon}px\\)\\{([\\s\\S]*?)\\n\\}`))[1];
+  const schmal = block.split(`@media (max-width: ${UMBRUCH.schmal}px){`).slice(1).map((t) => t.split("\n}")[0]).join("\n");
+  it("alle zwölf Ansichten der Betreiberkonsole sind freigegeben und in der Navigation bekannt", () => {
+    const nav = NAV_BETREIBER.map(([id]) => id);
+    expect(nav.length).toBe(12);
+    expect([...TELEFON_ANSICHTEN_BETREIBER].sort()).toEqual([...nav].sort());
+  });
+  it("Einzelschritte der Regler (Rechner) 44 px, E-Mail-Verweis der Selbststarts und Zusammenfassungen mindestens 44 px hoch (bis 560 px)", () => {
+    expect(tel).toContain('main button[aria-label$=" erhöhen"], main button[aria-label$=" verringern"]{width:44px !important; height:44px !important;}');
+    expect(tel).toContain('main a[href^="mailto:"][style*="display: inline-block"]{display:inline-flex; align-items:center; min-height:44px;');
+    expect(tel).toMatch(/main summary\{min-height:44px;/);
+    const ring = lies("src/ringregler.jsx");                                /* die Selektoren passen auf die Quelle */
+    expect(ring).toContain("aria-label={title}");
+    expect(ring).toContain("title={`${beschr} erhöhen`}");
+    expect(ring).toContain("title={`${beschr} verringern`}");
+    const s = lies("src/ansichten/selbststarts.jsx");
+    expect(s).toContain('href={`mailto:${s.email}`}');
+    expect(s).toContain('display: "inline-block"');
+  });
+  it("Adressänderungen: die rechte Spalte umbricht bis 820 px an jeder Stelle (Adresse ohne Trennstelle)", () => {
+    expect(schmal).toContain('main div[style*="text-align: right"][style*="min-width: 0"]{overflow-wrap:anywhere;}');
+    expect(lies("src/ansichten/adressaenderungen.jsx")).toContain('textAlign: "right", minWidth: 0');
+  });
+  it("die Messaufgaben der acht Ansichten stehen im Messskript und im Beleg", () => {
+    const m = lies("pruefungen/browser/geraete-wp21-ablaeufe.mjs");
+    for (const id of ["selbststarts", "demozugaenge", "adressaenderungen", "tarife", "rechner", "pakete", "meldungen", "rueckmeldungen"]) expect(m, id).toContain(`"tel-b2-${id}"`);
+    const doc = lies("docs/acc45/WP-21-GERAETEMATRIX.md");
+    const teil = doc.slice(doc.indexOf("### 12.8"));
+    for (const v of ["selbststarts", "demos", "adressen", "tarife", "rechner", "pakete", "meldungen", "rueckmeldungen"]) expect(teil, v).toContain("`" + v + "`");
+    expect(teil).toMatch(/88 von 88/);
   });
 });

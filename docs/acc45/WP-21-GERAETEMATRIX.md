@@ -303,7 +303,7 @@ Die Zielregel des Repositorys ist `ZIEL_MINDEST` = 24 px (WCAG 2.5.8); 44 px gil
 Keine neue Ansicht wird zurückgenommen: Der Hinweis fällt nur nach einer bestandenen Browsermessung an allen acht Viewports (Abschnitt 9.6), und die erneute Messung liegt nicht vor. Die gerenderte Prüfung allein genügt dafür nicht. Ein Test hält die Liste in `TELEFON_ANSICHTEN` und diesen Beleg gleich:
 
 <!-- TELEFON_ANSICHTEN: meine, plan, antraege, lage, hilfe, rechtliches, boerse, pruef, uebergabe, zeitachse, einsatz, jahr, bereitschaft, notrufe, offene, aushang, wuensche, selbstplan, sonder, planstand, untergrenzen, belastung, mittel, buch, einstellungen, quals, nachweise, personal, kompetenzen, einarbeitung, verteilung, abrechnung, dienste, datenschutz, mitnahme, nachweis, belastbarkeit, start, ablauf, handbuch, folge, lenkzeiten, brauswertung, betrieb, module, modulplan, brmodule -->
-<!-- TELEFON_ANSICHTEN_BETREIBER: mandanten, neu, rechnungen, zweifaktor -->
+<!-- TELEFON_ANSICHTEN_BETREIBER: mandanten, neu, rechnungen, zweifaktor, selbststarts, demos, adressen, tarife, rechner, pakete, meldungen, rueckmeldungen -->
 
 Ansichten ohne Hinweis: `meine`, `plan`, `antraege`, `lage`, `hilfe`, `rechtliches`, `boerse`, `pruef` (Belege Abschnitt 9.6). Betreiberkonsole: keine.
 
@@ -405,7 +405,7 @@ Abschnitt 9.6 und 10.3 bleiben für `meine`, `plan`, `antraege`, `lage`, `hilfe`
 
 | Kennung | Ansicht | Grund | Aufwand bis zur Freigabe |
 |---|---|---|---|
-| Betreiberkonsole, übrige acht (`selbststarts`, `demos`, `adressen`, `tarife`, `rechner`, `pakete`, `meldungen`, `rueckmeldungen`) | Selbststarts, Demozugänge, Adressänderungen, Tarife, Rechner, Pakete, Meldungen, Rückmeldungen | **Beleg fehlt, kein Funktionsmangel bekannt:** Öffnen und Lesen besteht (96 von 96 Läufen, Teil 2), ihre Eingabeabläufe (Adresse annehmen, Tarif ändern, Paket buchen, Meldung beantworten) sind am Telefon nicht ausgeführt; „Rechner“ meldete einen Innenscroll. Der Hinweis „Für Tablet und Rechner ausgelegt“ bleibt dort | klein: je Ansicht eine Aufgabe mit gefüllter Liste messen (etwa 1 Tag) |
+| – | – | Keine Ansicht offen: die letzten acht (Betreiberkonsole: `selbststarts`, `demos`, `adressen`, `tarife`, `rechner`, `pakete`, `meldungen`, `rueckmeldungen`) sind seit Teil 8 freigegeben (12.8) | – |
 
 ### 12.5 Grenzen der Messung
 
@@ -431,6 +431,30 @@ Gemessen mit `pruefungen/browser/geraete-wp21-ablaeufe.mjs` (Aufgaben `tel-betri
 | T11 | Betreiber, neuer Mandant mit Zugangscodes: die Rollenbezeichnung wurde auf dem Telefon auf zwei bis drei Buchstaben gequetscht, der Code war nicht zuzuordnen (Funktionsmangel) | behoben: Zeile bricht um, Bezeichnung mindestens 180 px; „Kopieren“ ohne Berechtigung löst keinen unbehandelten Fehler mehr aus |
 | T12 | Betreiber, Rechnungsausgang: Tabelle 955 px als unbenannter Innenscroll | behoben: benannter Scrollbereich, bis 480 px gestapelt (`data-label`) |
 
-Betreiberkonsole freigegeben: `mandanten` (Assistent mit Schrittleiste), `neu` (Mandant mit Zugangscodes), `rechnungen` (Rechnungslauf, Rechnung als PDF), `zweifaktor` (Einrichten mit Bestätigungscode und Wiederherstellungscodes). Nicht freigegeben bleiben die übrigen acht (12.4). Die Messung nutzt einen zweiten Betreibercode, damit die Zwei-Faktor-Einrichtung den gemeinsamen Zugang nicht sperrt. Die Schichtmodell-Pflege (Kontischicht „Als Schichtfolge übernehmen“) ist im Wegwerf-Server eingeschaltet, im Betrieb bleibt sie ein Betreiberschalter (unverändert aus).
+Betreiberkonsole freigegeben: `mandanten` (Assistent mit Schrittleiste), `neu` (Mandant mit Zugangscodes), `rechnungen` (Rechnungslauf, Rechnung als PDF), `zweifaktor` (Einrichten mit Bestätigungscode und Wiederherstellungscodes). Die übrigen acht folgten in Teil 8 (12.8). Die Messung nutzt einen zweiten Betreibercode, damit die Zwei-Faktor-Einrichtung den gemeinsamen Zugang nicht sperrt. Die Schichtmodell-Pflege (Kontischicht „Als Schichtfolge übernehmen“) ist im Wegwerf-Server eingeschaltet, im Betrieb bleibt sie ein Betreiberschalter (unverändert aus).
 
 Module je Aufgabe (`tel-m-…`): Posten (Objekt, Posten, Einteilung), Bereichsplan, Pflegeniveaus, Funktionsdienst, Anlagen, Maschinenqualifikation, Bereitschaft (Stufe, Eintrag), geteilter Dienst, Rotation, Kontischicht (Assistent, Schichtmodell anlegen), Objektbericht (Einschalten mit Grundlage, Vorschau, CSV), Wachbuch (Eintrag als Beschäftigte). Die Läufe schalten die Module über die Oberfläche der Leitung ein (Betrieb, „Einschalten“); gemessen sind die elf übrigen Module in der Leitungssicht, die Sichten der Beschäftigten, der Schichtverantwortung und des Betriebsrats je mit einer Aufgabe. Nicht gemessen: echte Geräte und Vorlesesoftware (12.5).
+
+### 12.8 Teil 8: Betreiberkonsole, übrige acht Ansichten (18.12.2026)
+
+Gemessen mit `pruefungen/browser/geraete-wp21-ablaeufe.mjs` (Aufgaben `tel-b2-…`, Rolle Betreiber, Wegwerf-Server, erfundene Daten) in je einem eigenen isolierten Lauf an **elf Breiten**: 320x700, 360x740, 375x812, 390x844, 414x896, 430x932 (Telefone hoch), 740x360, 844x390, 932x430 (quer), 768x1024 und 1024x768 (Tablet). **88 von 88 Läufen bestanden** (je Breite acht Aufgaben). Je Aufgabe: Ansicht öffnen, Aktionen ausführen, nach jedem Schritt messen: Seite nicht quer, nichts am Fensterrand abgeschnitten (auch nicht unter einem verdeckenden Elternteil), keine Ziele unter 24 px, genau eine h1 und keine übersprungene Überschriftenebene, bis 560 px jedes Bedienelement mindestens 40 px hoch (Hinweis „Für Tablet und Rechner ausgelegt“ erscheint nicht mehr). Bei 320, 360, 375, 390, 414 und 430 px ist das kleinste getippte Ziel 44 x 44 px (Pakete: Schalter 40 x 24 px, wie in 12.5 ausgewiesen).
+
+| Kennung | Ansicht | Gemessene Aktionen | Ergebnis |
+|---|---|---|---|
+| `selbststarts` | Selbststarts | Zeitraum 7/30/90 Tage, Neu laden, Zugänge anzeigen, „Sperren“ erreichbar, „Datenraum löschen“ (Abbruch) | 11 von 11 |
+| `demos` | Demozugänge | Neu laden, Konto sperren, zwei Demozugänge zurückziehen (verschwinden aus der Liste) | 11 von 11 |
+| `adressen` | Adressänderungen | Lesen (drei Einträge, einer mit Adresse ohne Trennstelle) | 11 von 11 |
+| `tarife` | Tarife | Lesen (Stufenkarten, Zuschläge) | 11 von 11 |
+| `rechner` | Rechner | Stufe wählen, drei Ringregler (Pfeiltaste, Einzelschritt, Antippen der Skala), Standorte einzeln angeben, hinzufügen, ändern, entfernen | 11 von 11 |
+| `pakete` | Pakete | Betrieb wählen, Paket schalten und zurück, Pilotbetrieb mit Grund schalten und zurück | 11 von 11 |
+| `meldungen` | Meldungen | Vorfall erfassen, Stand vermerken, Adresse für Alarmmails speichern | 11 von 11 |
+| `rueckmeldungen` | Rückmeldungen | Status wählen, Antwort schreiben, speichern | 11 von 11 |
+
+| Nr | Befund | Behandlung |
+|---|---|---|
+| T13 | Adressänderungen: eine Anmeldeadresse ohne Trennstelle machte die Seite quer (Funktionsmangel: Teile der Adresse nicht lesbar) | behoben: rechte Spalte umbricht bis 820 px an jeder Stelle (reine Stilregel in `geraeteStil`) |
+| T14 | Rechner: die Einzelschritte „−“ und „+“ der Ringregler waren 34 x 34 px | behoben: bis 560 px 44 x 44 px |
+| T15 | Selbststarts: die E-Mail-Adresse eines Betriebs war als Verweis nur 16 px hoch (zwei Zeilen: 32 px) | behoben: bis 560 px mindestens 44 px hoch |
+| T16 | Aufklappbare „Standorte einzeln angeben“ (Rechner) 32 px hoch | behoben: Zusammenfassungen bis 560 px mindestens 44 px hoch (gilt für alle Ansichten mit Zusammenfassungen) |
+
+Die Messung ersetzt den Öffnen-und-Lesen-Lauf aus Teil 2 (96 von 96) durch Läufe mit Aktionen. Zur Messung: Der Wegwerf-Bestand erhält einen Betrieb im Pilot (über die Oberfläche der Pakete gesetzt), Rückmeldungen einer Leitung, Adressänderungen und Selbststarts (die Antwort des Servers auf `/lage` wird im Browser um erfundene Einträge ergänzt, weil die öffentliche Anlage gesperrt ist). „Datenraum löschen“ wird bis zur Eingabeaufforderung ausgeführt und abgebrochen. Der Server verlangt dort für die Vorschau den zweiten Faktor (Meldung erscheint, nichts gelöscht). Bekannt und unverändert: Am Tablet (ab 561 px) bleiben die Einzelschritte der Regler 34 px (Mindestmaß 24 px, 12.5); bei 844x390 scrollt die Stufenwahl des Rechners (drei Reiter, 261 in 237 px) innen. Nicht gemessen: echte Geräte (12.5).

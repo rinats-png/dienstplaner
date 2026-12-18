@@ -41,7 +41,9 @@ export const TELEFON_ANSICHTEN = Object.freeze(["meine", "plan", "antraege", "la
   /* WP-21 Teil 7 (Abschnitt 12.7 der Matrix): Betrieb und die drei Ansichten der Branchenmodule */
   "betrieb", "module", "modulplan", "brmodule"]);
 /** Dasselbe für die Betreiberkonsole (eigene Kennungen). */
-export const TELEFON_ANSICHTEN_BETREIBER = Object.freeze(["mandanten", "neu", "rechnungen", "zweifaktor"]);
+export const TELEFON_ANSICHTEN_BETREIBER = Object.freeze(["mandanten", "neu", "rechnungen", "zweifaktor",
+  /* WP-21 Teil 8 (Abschnitt 12.8 der Matrix): die übrigen acht Ansichten der Betreiberkonsole */
+  "selbststarts", "demos", "adressen", "tarife", "rechner", "pakete", "meldungen", "rueckmeldungen"]);
 /** Zeigt die Ansicht ohne den Hinweis „Für Tablet und Rechner ausgelegt“? */
 export function telefonTauglich(ansicht, istBetreiber) {
   return (istBetreiber ? TELEFON_ANSICHTEN_BETREIBER : TELEFON_ANSICHTEN).includes(ansicht);
@@ -134,6 +136,8 @@ export function geraeteStil() {
 .scrollbereich > .uv-za{overflow:visible; min-width:max-content;}
 @media (max-width: ${UMBRUCH.schmal}px){
   .seg{flex-wrap:wrap; overflow-x:visible;}
+  /* Adressänderungen (Betreiberkonsole): eine Adresse ohne Trennstelle verbreiterte die Seite; die rechte Spalte umbricht überall. */
+  main div[style*="text-align: right"][style*="min-width: 0"]{overflow-wrap:anywhere;}
   /* Untergrenzen-Raster (Pruefung, Lagebild): die Namensspalte nahm bei langen Dienstnamen fast die ganze Breite, die Tageszellen wurden 12 px breit. */
   .uv-raster{grid-template-columns:minmax(40px, 15%) repeat(7, minmax(0, 1fr)) !important; gap:4px !important;}
 }
@@ -148,6 +152,10 @@ export function geraeteStil() {
   main select, main textarea, main input:not([type="checkbox"]):not([type="radio"]):not([type="range"]):not([type="hidden"]){min-height:44px;}
   main .uv-welle-wahl button{min-height:40px;}
   main button[aria-label="Als erledigt markieren"], main button[aria-label="Als ungelesen markieren"]{width:40px !important; height:40px !important;}
+  /* WP-21 Teil 8 (Betreiberkonsole): Einzelschritte der Ringregler im Rechner (34 px, Inline-Stil) die E-Mail-Adresse in der Liste der Selbststarts (16 px hoch) und die Zusammenfassungen (32 px) auf Daumengröße. */
+  main button[aria-label$=" erhöhen"], main button[aria-label$=" verringern"]{width:44px !important; height:44px !important;}
+  main a[href^="mailto:"][style*="display: inline-block"]{display:inline-flex; align-items:center; min-height:44px; box-sizing:border-box;}
+  main summary{min-height:44px; padding-top:13px; padding-bottom:13px;}
   /* Personaleinsatz: je Person eine Karte mit dem Monat als Kalender (sieben Spalten) statt 31 Spalten neben der Namensspalte. */
   table.einsatz-stapel, table.einsatz-stapel tbody, table.einsatz-stapel tr{display:block; min-width:0 !important; width:100%;}
   table.einsatz-stapel thead{position:absolute; width:1px; height:1px; overflow:hidden; clip:rect(0 0 0 0);}
