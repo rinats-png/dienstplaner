@@ -15,8 +15,8 @@ describe("W217 Lastdaten: Reproduzierbarkeit", () => {
     expect(z[8]).toEqual({ personen: 400, monate: 36 });
   });
   it("L2 derselbe Startwert liefert denselben Bestand (Hash gepinnt: 60 × 12 und 150 × 12)", () => {
-    expect(D.bestandHash(D.lastBestand(60, 12))).toBe("30c2bfd741a0a96ed865fbd8ac83c7a67dfd6d14a49baf4b1c88a294d72db700");
-    expect(D.bestandHash(D.lastBestand(150, 12))).toBe("428f83218fbbea6d31b87ee7e1f10dc104955422a4473e8d5286070cdfa13680");
+    expect(D.bestandHash(D.lastBestand(60, 12))).toBe("677a4a5d42108b5c30317b76db5c98d6d1abef1c93e00332dad7f1d5cf842a43");
+    expect(D.bestandHash(D.lastBestand(150, 12))).toBe("29083b47bfd69bdc2bfae803e3d96f39243b535f6812c7138cd79b86c51bdb00");
     expect(D.bestandHash(D.lastBestand(60, 12))).toBe(D.bestandHash(D.lastBestand(60, 12, D.SEED)));
   });
   it("L3 ein anderer Startwert liefert einen anderen Bestand; die Hashbildung ist unabhängig von der Schlüsselreihenfolge", () => {

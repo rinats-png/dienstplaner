@@ -61,6 +61,7 @@ import { performance } from "node:perf_hooks";
 import { createHash, randomBytes } from "node:crypto";
 
 export const RUMPF_MAX = 6 * 1024 * 1024;   // wie server/funktionen/daten.mjs
+export const BESTAND_VERSION = 9;           // wie VERSION in src/migration.js und server/lib/leerbetrieb.mjs
 const HEUTE = "2026-11-03";
 export const LAUFEND = HEUTE.slice(0, 7);
 /** Vorgabe-Startwert des Zufallsgenerators von bestandErzeugen (unverändert seit W122). */
@@ -143,7 +144,7 @@ export function bestandErzeugen(n, monate, seed = SEED_VORGABE) {
       const p = personen[i];
       const k = `${p.id}|${d}`;
       let dienst = ZYKLUS[((tagIndex(d) + (i % 8)) % ZYKLUS.length + ZYKLUS.length) % ZYKLUS.length];
-      if (zufall() < 0.08) { dienst = ["F", "S", "N", "-"][Math.floor(zufall() * 4)]; m.abweichungen[k] = dienst === "-" ? "frei" : dienst; }
+      if (zufall() < 0.08) { dienst = ["F", "S", "N", "-"][Math.floor(zufall() * 4)]; m.abweichungen[k] = dienst; }
       if (dienst === "-" || !vergangen) continue;
       const da = DIENSTE[dienst];
       m.erfassung[k] = { start: da.start, ende: da.ende, bestaetigt: true, grund: "" };
@@ -152,7 +153,7 @@ export function bestandErzeugen(n, monate, seed = SEED_VORGABE) {
         innerhalbEnde: true, geprueftEnde: true, abstandEnde: 37, markierungen: [] };
     }
   }
-  return { mandanten: [m], betreiber: { name: "Mess-Betreiber" }, session: null, version: 6 };
+  return { mandanten: [m], betreiber: { name: "Mess-Betreiber" }, session: null, version: BESTAND_VERSION };
 }
 
 /* -------------------------------------------------------------- Messhilfen */
