@@ -121,7 +121,7 @@ const kopie = (x) => JSON.parse(JSON.stringify(x));
 let kNr = 0;
 const neueKennung = () => `t05-${String(++kNr).padStart(8, "0")}`;
 
-describe("T-05: Messung kern:personen (200 / 500 Beschäftigte, 24 Monate)", () => {
+describe("T-05: Messung kern:personen (größerer synthetischer Personenbestand, mehrjährig)", () => {
   it("Grenzen bleiben unverändert; 500 light/medium überschreiten 1 MB, 500 rich/heavy auch 2 MB, 200 heavy 1 MB", () => {
     expect(S.TEILE_GRENZEN.kernfeldBytes).toBe(1024 * 1024);
     expect(S.TEILE_GRENZEN.rumpfBytes).toBe(2 * 1024 * 1024);
