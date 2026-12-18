@@ -46,6 +46,7 @@ import { pruefeGestalt, schrumpfung, SICHERUNGSSCHWELLE, mandantenKennungenGepru
   pruefeGestaltSchritte } from "../lib/gestalt.mjs";
 import { einheitenBedarfAngleichen, einheitenBedarfFehler } from "../lib/einheitsbedarf.mjs";
 import { einsatzbereicheAngleichen } from "../lib/einsatzbereiche.mjs";
+import { bestandZuordnungenBereinigen } from "../lib/einsatz-waisen.mjs";
 import { ablageSchluessel, altHash, erstanmeldefrist, erstanmeldefristVersaeumt } from "../lib/codes.mjs";
 import { betreiberZweifaktor, betreiberFaktorFrisch, betreiberFaktorKennung, rollenFaktorKennung, betreiberZweifaktorId, rollenZweifaktor, zweifaktorRolle, merkenErlaubt,
   rollenSitzungOhneFaktor } from "../lib/betreiber-zweifaktor.mjs";
@@ -3179,6 +3180,8 @@ async function behandeln(req, context, ctx) {
         einheitenBedarfAngleichen(zuSchreiben, jetzt ? jetzt.bestand : null);
         /* Tageszuordnung (E-15, W10 H-2): fehlt das Feld ganz oder ist es null, bleibt der gespeicherte Stand. */
         einsatzbereicheAngleichen(zuSchreiben, jetzt ? jetzt.bestand : null);
+        /* Entfällt der Dienst einer Person an einem Tag in diesem Schreiben, entfällt ihre Tageszuordnung mit (kein verwaister Eintrag). */
+        bestandZuordnungenBereinigen(zuSchreiben, jetzt ? jetzt.bestand : null);
         const ebS = einheitenBedarfFehler(zuSchreiben, jetzt ? jetzt.bestand : null);
         if (ebS) {
           await protokoll("schreiben", ks, "abgewiesen", `Gestalt: ${ebS.grund}`, wer);

@@ -44,6 +44,7 @@ import { veroeffentlichungsMitteilungen, mitteilungenAnhaengen } from "./plan-mi
 import { angeboteVerfallen } from "./einsatzangebot.mjs";
 import { personDerSitzung } from "./platzhalter.mjs";
 import { ruhezeitVermerk } from "./ruhezeit-freigabe.mjs";
+import { zuordnungenBereinigen } from "./einsatz-waisen.mjs";
 
 /** Codes und ihr Status. */
 export const VEROEFFENTLICHEN_STATUS = Object.freeze({
@@ -188,7 +189,7 @@ function veroeffentlichterBetrieb(m, b, { am, sitzung, basisStand, heute }) {
   const zellen = istObjekt(m.entwurfAbweichungen) ? m.entwurfAbweichungen : {};
   const entwuerfe = { ...(istObjekt(m.entwuerfe) ? m.entwuerfe : {}) };
   delete entwuerfe[ym];
-  const mandant = {
+  let mandant = {
     ...mitteilungenAnhaengen(m, mitteilungen),
     abweichungen: b.abweichungen,
     entwurfAbweichungen: Object.fromEntries(Object.entries(zellen).filter(([k]) => !tagDes(k).startsWith(`${ym}-`))),
@@ -198,6 +199,8 @@ function veroeffentlichterBetrieb(m, b, { am, sitzung, basisStand, heute }) {
         ...(Number.isInteger(basisStand) && basisStand >= 0 ? { basisStand } : {}), dienstzeiten: dienstzeitenFuerVersion(m, b.v), verlauf } },
     freigaben: { ...(istObjekt(m.freigaben) ? m.freigaben : {}), [ym]: { stand: neu, zeit: am, durch: null } },
   };
+  /* Entfällt durch die Veröffentlichung der Dienst einer Person, entfällt ihre Tageszuordnung (einsatzbereiche) mit (einsatz-waisen.mjs). */
+  mandant = zuordnungenBereinigen(m, mandant).mandant;
   /* Betreiberentscheidung 12.12.2026 (Abschnitt 3): bekannte Ruhezeitunterschreitungen am veröffentlichten Stand,
      vom Server gezählt (ruhezeit-freigabe.mjs) — nicht still als regelkonform. */
   mandant.freigaben[ym].ruhezeit = ruhezeitVermerk({ ...m, ...mandant }, ym, new Date(am));

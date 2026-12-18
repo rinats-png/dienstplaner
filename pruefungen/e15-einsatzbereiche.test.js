@@ -21,7 +21,7 @@ import { raeumen, PLAN_FELDER } from "../server/lib/aufbewahrung.mjs";
 import { auskunftBauen } from "../server/lib/auskunft.mjs";
 import { heuteBerlin, tagePlus } from "../server/lib/zeiterfassung.mjs";
 import { version } from "../server/lib/teilweg.mjs";
-import { umgebung, betrieb } from "./hilfen/e15-raum.mjs";
+import { umgebung, betrieb, S } from "./hilfen/e15-raum.mjs";
 
 const HEUTE = heuteBerlin();
 const T1 = tagePlus(HEUTE, 1);
@@ -193,6 +193,25 @@ describe("Handler", { timeout: 180000 }, () => {
       expect(weg.status, k).toBe(200);
       expect(await eb(raum), k).toBe(JSON.stringify({ [`m0|${T1}`]: "e2" }));
     }
+  });
+  it("Entfällt der Dienst einer Person, entfällt ihre Tageszuordnung im selben Schreiben; Zuordnungen anderer Tage und ältere Bestände bleiben (einsatz-waisen.mjs)", async () => {
+    const T2 = tagePlus(HEUTE, 2);
+    /* Ohne Mindestbesetzung, damit der Wegfall des Diensts keine Bestätigung der Fachprüfung braucht. */
+    const dienstarten = [{ id: "F", name: "Früh", start: "06:00", ende: "14:00", pause: 30, mindest: S(0) }, { id: "N", name: "Nacht", start: "22:00", ende: "06:00", pause: 30, mindest: S(0) }];
+    for (const k of ["PL", "LT"]) {
+      const { raum, token } = await U.neuerRaum({ extra: { dienstarten, abweichungen: { [`sp|${T1}`]: "F", [`sp|${T2}`]: "F" }, einsatzbereiche: { [`sp|${T1}`]: "e2", [`sp|${T2}`]: "e2" } } });
+      const r = await U.putMit(token[k], (m) => { m.abweichungen = { [`sp|${T2}`]: "F" }; });
+      expect(r.status, `${k} ${JSON.stringify(r).slice(0, 200)}`).toBe(200);
+      expect(await eb(raum), k).toBe(JSON.stringify({ [`sp|${T2}`]: "e2" }));
+      /* Ohne Änderung an `abweichungen` bleibt der Rest stehen; ein Bestand ohne Tageszuordnung bekommt keine. */
+      const gleich = await U.putMit(token[k], (m) => { m.name = "Haus"; });
+      expect(gleich.status, k).toBe(200);
+      expect(await eb(raum), k).toBe(JSON.stringify({ [`sp|${T2}`]: "e2" }));
+    }
+    const { raum, token } = await U.neuerRaum({ extra: { dienstarten, abweichungen: { [`sp|${T1}`]: "F" } } });
+    const ohne = await U.putMit(token.PL, (m) => { m.abweichungen = {}; });
+    expect(ohne.status, JSON.stringify(ohne).slice(0, 200)).toBe(200);
+    expect(await U.roh(raum)).not.toHaveProperty("mandanten.0.einsatzbereiche");
   });
   it("Schichtverantwortung: Springer und eigene Leute in die eigene Einheit — ja; fremde Einheit, fremde Person — nein", async () => {
     const { raum, token } = await U.neuerRaum({ extra: { einsatzbereiche: { [`b1|${T1}`]: "e2" } } });

@@ -41,6 +41,7 @@ import { monatAbgeschlossen } from "./monatsabschluss.mjs";
 import { bestandLesenStreng, bestandSchreiben, unterRaumsperre } from "./bestand.mjs";
 import { pruefeGestalt } from "./gestalt.mjs";
 import { angeboteVerfallen } from "./einsatzangebot.mjs";
+import { zuordnungenBereinigen } from "./einsatz-waisen.mjs";
 import { betriebstag } from "./betriebszeit.mjs";
 import { personDerSitzung } from "./platzhalter.mjs";
 import { platzhalterPersonen } from "./zugangsinventur.mjs";
@@ -138,7 +139,8 @@ export function sofortKern(m, { ym, v, version, zellen, ich, rolle, heute, am, j
     else abweichungen[k] = z.wert;
   }
   /* L-24: offene Einsatzangebote zu geänderten Zellen verfallen im selben Schreiben. */
-  const geaendert = angeboteVerfallen(m, { ...m, abweichungen });
+  /* Entfällt der Dienst einer Person, entfällt ihre Tageszuordnung (einsatzbereiche) im selben Schreiben (einsatz-waisen.mjs). */
+  const geaendert = zuordnungenBereinigen(m, angeboteVerfallen(m, { ...m, abweichungen })).mandant;
   const nachher = aufgeloesterMonat(geaendert, ym);
   const diff = planDifferenz(vorher, nachher, { nachTag: vortag(ab) });   // heute zählt (8b), laufende Nacht von gestern (M-3)
   if (!diff.length) return { absage: nein("keine-aenderung") };

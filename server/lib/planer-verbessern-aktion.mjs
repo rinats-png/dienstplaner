@@ -54,6 +54,7 @@ import { monatAbgeschlossen } from "./monatsabschluss.mjs";
 import { RUECKGAENGIG_FELD, RUECKGAENGIG_GRENZE, RUECKGAENGIG_ID, aufbewahrenBis, rueckgaengigFaellig, rueckgaengigListe } from "./planer-rueckgaengig.mjs";
 import { entwurfsziel, entwurfVorbereiten, patchInEntwurf, rueckgaengigZiel, entwurfHashVon, KI_HERKUNFT, ZIEL_ENTWURF } from "./planer-entwurfsziel.mjs";
 import { personDerSitzung } from "./platzhalter.mjs";
+import { zuordnungenBereinigen } from "./einsatz-waisen.mjs";
 import { kleingruppeK } from "./kleingruppe.mjs";
 
 /** Die Wege dieser Aktion (Pfad nach „/api/“). */
@@ -509,7 +510,7 @@ export async function verbessernUebernahme({ store, sitzung, rumpf, jetzt }) {
       } else {
         const pa = patchAnwenden(m, r.patch);
         if (!pa.ok) return nein("anwendung-fehlgeschlagen");
-        neuM = planerAenderungen(pa.mandant, r.aenderungen);
+        neuM = planerAenderungen(zuordnungenBereinigen(m, pa.mandant).mandant, r.aenderungen);   // Dienst entfallen: Tageszuordnung mit (einsatz-waisen.mjs)
         satz = { id, vorschlag: v.id, ...r.rueckgaengig, aufbewahrenBis: aufbewahrenBis(v.ym) };
       }
       neuM = planerProtokoll(neuM, { ...r.protokoll, vorgang: v.id }, heute, false);
@@ -596,7 +597,7 @@ export async function verbessernRueckgaengig({ store, sitzung, rumpf, jetzt }) {
     } else {
       const pa = patchAnwenden(m, r.patch);
       if (!pa.ok) return nein("anwendung-fehlgeschlagen");
-      neuM = planerProtokoll(planerAenderungen(pa.mandant, r.aenderungen), { ...r.protokoll, vorgang: satz.id }, heute, true);
+      neuM = planerProtokoll(planerAenderungen(zuordnungenBereinigen(m, pa.mandant).mandant, r.aenderungen), { ...r.protokoll, vorgang: satz.id }, heute, true);
       nachher = neuM;
     }
     const rest = rueckgaengigFaellig(neuM, heute, { abgeschlossen: (ym) => monatAbgeschlossen(neuM, ym) }).rest.filter((s) => s.id !== satz.id);
