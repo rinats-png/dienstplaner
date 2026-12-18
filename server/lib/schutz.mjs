@@ -1281,6 +1281,48 @@ export async function bremse(art, kennung, ziel, optionen = {}) {
 }
 
 /**
+ * Lesender Blick auf die Bremse (Stapeleinladung): Wie viel Platz ist in der Grenze dieser Art und Kennung noch, ohne
+ * einen Versuch zu vermerken? Zählt dieselben Quellen wie bremse() (Prozessspeicher, Ablage), schreibt aber nichts und
+ * löst nie eine Sperre aus. Wer einen Versuch erst dann macht, wenn dieser Blick Platz zeigt (und `reserve` Plätze für
+ * andere Aufrufer lässt), stößt nicht an die Grenze. Die Grenze selbst bleibt unverändert; GRENZEN wird nicht gelesen,
+ * um sie zu ändern. Ein atomarer Fremdzähler (Upstash-Zähler, siehe oben) wird nicht gelesen (INCR zählt immer mit): dort zählt der
+ * Aufrufer zusätzlich selbst. Lässt sich die Ablage nicht lesen: nicht frei (fail-closed).
+ * @param {string} art @param {string} kennung
+ * @param {{ reserve?: number }} [optionen]  `reserve`: so viele Versuche der Grenze bleiben für andere Aufrufer frei
+ * @returns {Promise<{ frei: boolean, wartet: number, n: number, grenze: number, fenster: number, uebrig: number, grund?: string }>}
+ */
+export async function bremseVorschau(art, kennung, optionen = {}) {
+  const g = GRENZEN[art];
+  if (!g) return { frei: true, wartet: 0, n: 0, grenze: Infinity, fenster: 0, uebrig: Infinity };
+  const reserve = Math.max(0, Math.floor(Number(optionen.reserve) || 0));
+  const jetztMs = Date.now();
+  const jetzt = Math.floor(jetztMs / 1000);
+  const lage = fensterLage(jetztMs, g.fenster);
+  const basis = `${art}:${kennung}`;
+  const zu = (grund, wartet) => ({ frei: false, wartet, n: g.versuche, grenze: g.versuche, fenster: g.fenster, uebrig: 0, grund });
+  try {
+    const s = takt();
+    const gesperrt = await s.get(`sperre:${art}:${kennung}`, { type: "json" });
+    if (gesperrt === undefined || (gesperrt !== null && (typeof gesperrt !== "object" || !Number.isFinite(gesperrt.bis))))
+      return zu("gesperrt", g.sperre);
+    if (gesperrt && gesperrt.bis > jetzt) return zu("gesperrt", gesperrt.bis - jetzt);
+    const lokalListe = [...lokalZeiten(`${basis}:${lage.index - 1}`), ...lokalZeiten(`${basis}:${lage.index}`)];
+    const blobListe = await versucheZaehlen(s, basis, lage.index);
+    const nLokal = imFenster(lokalListe, jetztMs, g.fenster, g.versuche).n;
+    const nBlob = imFenster(blobListe, jetztMs, g.fenster, g.versuche).n;
+    const n = Math.max(nLokal, nBlob);
+    /* Der nächste Versuch wäre der (n + 1)-te; frei, solange danach noch `reserve` Plätze bleiben. */
+    const erlaubt = g.versuche - reserve;
+    if (n + 1 <= erlaubt) return { frei: true, wartet: 0, n, grenze: g.versuche, fenster: g.fenster, uebrig: erlaubt - n };
+    /* Bis genug Versuche aus dem Fenster gefallen sind, dass ein weiterer Platz frei ist (die längere Liste gilt). */
+    const w = imFenster(nLokal >= nBlob ? lokalListe : blobListe, jetztMs, g.fenster, Math.max(1, erlaubt));
+    return { frei: false, wartet: Math.min(g.fenster, Math.max(1, w.wartet)), n, grenze: g.versuche, fenster: g.fenster, uebrig: 0 };
+  } catch {
+    return zu("nicht lesbar", 60);
+  }
+}
+
+/**
  * Nur die Vermerke dieses einen Versuchs bei Ziel und Gesamt zurücknehmen
  * (WP-47) — nicht den Zähler der Herkunft. Für einen GÜLTIGEN Code, der an
  * einer Lastgrenze abgewiesen wurde (Review-Auflage M1): Er war kein

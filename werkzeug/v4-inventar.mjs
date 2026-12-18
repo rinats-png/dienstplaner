@@ -121,6 +121,7 @@ export const ZUORDNUNG = {
   "src/ansichten/einarbeitung.jsx": ["personal", "Einarbeitung"],
   "src/ansichten/einheitwahl.jsx": ["querschnitt", "Einheitenwahl"],
   "src/ansichten/einladungen.jsx": ["einstellung", "Einladungen und Zugänge"],
+  "src/ansichten/einladungen-stapel.jsx": ["einstellung", "Stapeleinladung der Leitung (Teil der Einladungsmaske)"],
   "src/ansichten/eigenzugang.jsx": ["personal", "Eigenen Zugang sperren"],
   "src/ansichten/einsatzorte.jsx": ["standort", "Einsatzorte mit Koordinaten"],
   "src/ansichten/einsatzplan.jsx": ["plan", "Personaleinsatz"],

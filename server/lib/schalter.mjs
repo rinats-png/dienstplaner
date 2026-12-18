@@ -111,6 +111,13 @@ export const leitstandHinweiseAn = () => process.env.CENTRIC_LEITSTAND_HINWEISE 
    -------------------------------------------------------------------------- */
 export const einladungNachweisOhneGesamt = () => process.env.CENTRIC_EINLADUNG_NACHWEIS_OHNE_GESAMT === "true";
 
+/* Stapeleinladung (Auftrag 18.12.2026; lib/einladung-stapel.mjs, POST /api/einladung/stapel): Die Leitung wählt mehrere oder
+   alle Personen ohne Zugang; der Server arbeitet die Einladungen als Warteschlange im Takt der Bremse `einladung` ab (die
+   Schlange hält das Budget ein, die Bremse wird nie ausgelöst) und schickt die Links per E-Mail. In Demo- und Testräumen
+   ohne CENTRIC_TESTRAUM_MAIL=ja läuft nur eine Vorschau. Nur genau `true`; Vorgabe AUS (den Weg gibt es nicht, 404).
+   Rückweg: Schalter aus; angelegte Stapel bleiben in der Ablage liegen, tun aber nichts. */
+export const einladungStapelAn = () => process.env.CENTRIC_EINLADUNG_STAPEL === "true";
+
 /* I.10 (Betreiberentscheidung 12.12.2026: verbindlich): Neuer Zugang (Einladung) für eine Person, deren früherer Zugang
    einen zweiten Faktor hatte, braucht den Zugangscode und frischen Code aus der App einer weiteren Leitung, falls es eine
    gibt (lib/einladungen.mjs). Vorgabe AN; nur genau `aus` schaltet ab (Betreiberweg, wenn keine weitere Leitung mehr

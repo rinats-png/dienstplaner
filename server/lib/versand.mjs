@@ -308,7 +308,7 @@ const platzGrenze = new Map();
  * fail-closed).
  * @returns {Promise<{schluessel: string, praefix?: string, k?: number}|null>}
  */
-async function platzBeanspruchen(store, praefix, limit) {
+export async function platzBeanspruchen(store, praefix, limit) {
   if (limit <= 0) return null;
   let k = Math.max(1, platzGrenze.get(praefix) || 1);
   while (k <= limit) {

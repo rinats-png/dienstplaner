@@ -54,6 +54,7 @@ export const INVENTAR = {
   "/api/einladung/liste": ["einladungen.test.js"],      // WP-18 (B2): nur Metadaten, nie das Token
   "/api/einladung/zugaenge": ["zugangsliste.test.js"],  // Entscheidung 12.12.2026 19:00 Nr. 6: Zugangsliste der Leitung, nur lesend; mit Identitätsklärung (Variante A)
   "/api/einladung/widerrufen": ["einladungen.test.js"], // WP-18 (B2): sperrt dauerhaft, Einlösen danach 410
+  "/api/einladung/stapel": ["einladung-stapel.test.js"],   // Stapeleinladung der Leitung (nur mit CENTRIC_EINLADUNG_STAPEL, sonst 404); Rechte, Mandantentrennung, Bremse im Test
   "/api/einladung/faktorcode": ["e16-zweifaktor-pflicht.test.js"], // E-16: Ersteinrichtungscode für ein Konto des Betriebs
   "/api/einladung/zugaenge": ["zugangsliste.test.js"],   // 12.12.: Zugangsliste der Leitung; nie Codes, Token oder Adressen
   "/api/vertretung/benennen": ["e7w-vertretung-http.test.js"],      // E7-W: Leitung benennt eine Vertretung (Schalter aus: 404)

@@ -192,6 +192,22 @@ export async function aktiverZugangVorhanden(store, { raum, bestand, mandantId, 
   return Object.values(konten).some((k) => kontoDerPerson(k, raum, bestand, mandantId, person) && !k.gesperrt);
 }
 
+/**
+ * Welche dieser Personen haben schon einen nutzbaren Zugang (Zugangscode, nicht gesperrt)? Ein Lesen aller Konten;
+ * ein Lesefehler wird weitergereicht (fail-closed). Für die Vorauswahl der Stapeleinladung; maßgeblich bleibt die
+ * Prüfung in einladungAusstellen.
+ * @returns {Promise<Set<string>>}
+ */
+export async function personenMitZugang(store, { raum, bestand, mandantId, personen }) {
+  const gemeint = new Set(personen.map(String));
+  const aus = new Set();
+  for (const k of Object.values(await alleKontenStreng(store))) {
+    if (!k || k.gesperrt || k.person === null || k.person === undefined || !gemeint.has(String(k.person))) continue;
+    if (kontoDerPerson(k, raum, bestand, mandantId, k.person)) aus.add(String(k.person));
+  }
+  return aus;
+}
+
 /* --------------------------------------------------------------------------
    ZWEITE LEITUNG BEIM NEUEN ZUGANG (I.10; Betreiberentscheidung 12.12.2026: verbindlich; Schalter
    CENTRIC_ZUGANG_ZWEITE_LEITUNG, Vorgabe AN, nur `aus` schaltet ab)

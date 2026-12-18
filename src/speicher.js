@@ -2978,6 +2978,17 @@ export async function einladungAusstellen(personId, bestaetigung, zweiteLeitung)
     + "Eine neue Einladung macht eine frühere ungültig.");
 }
 
+/* Stapeleinladung (Schalter CENTRIC_EINLADUNG_STAPEL, server/lib/einladung-stapel.mjs): vorschau, start, status, wiederholen,
+   abbrechen, fortsetzen über einen Weg. Der Start trägt die frische Bestätigung (B1) wie die Einzeleinladung. Ist der Weg
+   abgeschaltet, antwortet der Server 404 — die Maske zeigt die Karte dann nicht. */
+export async function einladungStapel(rumpf) {
+  const lesend = rumpf && (rumpf.aktion === "vorschau" || rumpf.aktion === "status");
+  return leitungSenden((signal) => fetch("/api/einladung/stapel", { method: "POST", headers: kopf(), signal, body: JSON.stringify(rumpf || {}) }),
+    lesend ? "Der Stand der Stapeleinladung konnte nicht geladen werden." : "Die Stapeleinladung konnte nicht ausgeführt werden.",
+    lesend ? "Keine Antwort vom Server. Bitte erneut versuchen."
+      : "Keine Antwort vom Server — ob der Stapel gestartet wurde, ist offen. Bitte den Stand der Stapeleinladung ansehen, bevor du erneut startest.");
+}
+
 /* E-16: Ersteinrichtungscode für den zweiten Faktor am Konto einer Person des Betriebs (nie für sich selbst; der
    Server entscheidet). Frische Bestätigung wie beim Einladen (B1). Der Code erscheint nur in dieser Antwort. */
 export async function faktorcodeAusstellen(personId, bestaetigung) {
