@@ -30,6 +30,7 @@ export const WERKSTATT_TEXTE = Object.freeze({
   tagesvorlage: "Bei einem Tag und einem Bereich sind das alle Beschäftigten des Bereichs, nicht nur die Eingeteilten.",
   gekuerzt: "Die Liste ist gekürzt.", nichtGesendet: "Nichts wurde gesendet. Die Nachricht verfasst und verschickt ein Mensch.",
   kopieren: "Text kopieren", kopiert: "Kopiert.", original: "Deutsche Fassung",
+  uebersetzungFehlt: "Eine Übersetzung ist für eigene Stichworte derzeit nicht verfügbar; gezeigt wird die deutsche Fassung.",
   eingabe: "Bitte eine Vorlage und die verlangten Angaben wählen oder Stichworte schreiben (3 bis 200 Zeichen).",
   zuViele: "Zu viele Anfragen in kurzer Zeit. Bitte kurz warten.",
   fehler: "Der Entwurf konnte nicht erstellt werden. Bitte noch einmal versuchen.",
@@ -91,7 +92,7 @@ export function WerkstattEntwurf({ rolle, ergebnis, bearbeitetText, onText, onKo
         <textarea className="inp" rows={6} style={{ width: "100%", boxSizing: "border-box" }} value={aktuell} onChange={(ev) => onText && onText(ev.target.value)} />
       </Field>
       {h && h.text ? <p role="note">{h.text}</p> : null}
-      {e.uebersetzung && typeof e.uebersetzung === "object" ? <p role="note">{text(e.uebersetzung.hinweis)}</p> : null}
+      {e.uebersetzung && typeof e.uebersetzung === "object" ? <p role="note">{e.uebersetzung.status === "nicht_verfuegbar" ? WERKSTATT_TEXTE.uebersetzungFehlt : text(e.uebersetzung.hinweis)}</p> : null}
       {e.original && typeof e.original === "object" ? <details><summary>{WERKSTATT_TEXTE.original}</summary><p>{text(e.original.betreff)}</p><p>{text(e.original.text)}</p></details> : null}
       <Btn onClick={() => onKopieren && onKopieren(aktuell)}>{WERKSTATT_TEXTE.kopieren}</Btn>
       {kopiert ? <span role="status"> {WERKSTATT_TEXTE.kopiert}</span> : null}

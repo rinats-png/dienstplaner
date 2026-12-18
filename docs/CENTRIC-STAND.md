@@ -16,3 +16,11 @@ Zusätzlich zu `An:` oben in Produktion gesetzt (alle `true`, sofern nicht ander
 Aus: `CENTRIC_SELBSTSTART=false` (wirksam aus), `CENTRIC_BESTAND_FENSTER`, `CENTRIC_ERSTLEITUNG_STRENG`.
 Anmerkung: Die Zeile `An:` oben bleibt bewusst mit `LIVE_SCHALTER` in `werkzeug/datenvertraeglichkeit.mjs` abgeglichen (`pruefungen/w68-datenvertraeglichkeit.test.js`).
 
+## Aktualitätsabgleich Entwicklung (18.12.2026, Welle 3–5 & WCAG-Matrix)
+- WCAG-Matrix: `e2e/wcag-matrix.spec.mjs` (`npm run e2e:wcag-matrix`, eigener CI-Job `wcag-matrix` in `.github/workflows/pruefung.yml`) prüft Leitung, Planung, Beschäftigte und Betriebsrat über die Hauptansichten, Breiten 320/390/768/1440 px und hell/dunkel (axe WCAG 2.2 AA sowie 2.5.8, 2.4.11 und 1.4.10).
+- Welle 3 (`c09263e89`, `6d1ed43b6`, `07073d438`): `person.startansicht` in der Telefonschale sowie Fokus-Kontrast auf der dunklen Dienstkarte; Personen je Eintrag im Teilweg sowie Anlagen- und CSV-Formelschutz-Prüfungen.
+- Welle 4 (`ab443006b`, `1b36da4f4`, `7324064db`): `ANLAGEN-BESETZUNG-01` in der Prüfansicht mit E2E-Prüfungen; `/starten/modus` ohne Freigabe überspringen, Datei-Sicherung einzeln listen, Codewechsel-Rückfrage, SV-Protokollweg; T-03 Sicherungsstatus-Fixture.
+- Welle 5 (`e11f64f7e`, `646e779fc`): Lastgenerator `werkzeug/wp48-messung.mjs` (Abweichung `-`, Schemaversion 9); Telefonschale WCAG-Dunkelkontrast und `aria-pressed`.
+- Aktive C-Konstanten `GOVERNANCE_AN`, `GUTACHTEN_AN`, `NACHRICHTENWERKSTATT_AN` bleiben seit 17.12.2026 `true` (je Betrieb hinter `kiSteuerung`); `CENTRIC_HILFE_ASSISTENT=suche` (kein Antwortdienst/Gateway) und `FREIGEGEBENER_STAND = null` (öffentliche Selbstregistrierung geschlossen, nur Demo-Registrierung über `CENTRIC_DEMO_REGISTRIERUNG=true`) bleiben unverändert.
+- Branch-Schutz: `werkzeug/branchschutz-pruefen.mjs` prüft lesend `koordination/lease`, `integration/release-v4` und `main` (Soll-Anleitung: `docs/acc45/BETREIBER-BRANCHSCHUTZ.md`).
+
