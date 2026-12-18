@@ -10,7 +10,7 @@ import * as K from "./lib/konto-api.js";
 import { CODEFELD, AUSWEISFELD } from "./lib/eingabefelder.js";
 import { HILFE_MAIL } from "./kontakt.js";
 import { RechtFenster, RECHTSTEXTE, hatPlatzhalter } from "./rechtstexte.jsx";
-import { RECHTSTEXT_STAND, RECHTSTEXTE_PFLICHT } from "./lib/rechtstext-stand.js";
+import { RECHTSTEXT_STAND, RECHTSTEXTE_PFLICHT } from "./lib/rechtstext-stand.js"; import { DemoRegistrieren, BrancheWahl } from "./komponenten/demo-registrierung.jsx";
 import { CODES_RASTER, FaktorEinfuehrung, FaktorSchrittleiste, FaktorSchluessel, FaktorCodeHilfe, FaktorCodesVerwahren, FaktorNachEinrichtung }
   from "./komponenten/faktor-assistent.jsx";
 
@@ -347,7 +347,7 @@ export function TestbetriebAnlegen({ F = C, api = K, gesperrt = false, onAngeleg
     <div data-konto-testbetrieb="" style={{ marginTop: 12 }}>
       Du hast dich selbst registriert? Dann kannst du einen kostenlosen Testbetrieb anlegen — 30 Tage, du bist darin
       Leitung. Es wird nichts gebucht und nichts berechnet.
-      <button type="button" disabled={!aktiv} onClick={anlegen} style={knopfStil(F, aktiv)}>
+      <BrancheWahl F={F} api={api} /><button type="button" disabled={!aktiv} onClick={anlegen} style={knopfStil(F, aktiv)}>
         {laeuft ? "Wird angelegt …" : "Testbetrieb anlegen"}</button>
       <Fehler text={fehler} F={F} />
     </div>);
@@ -632,14 +632,14 @@ export function KontoEinstieg({ F = C, api = K, start = null, hinweis = null, on
             Mit E-Mail und Passwort anmelden</button>
           {mitRegistrierung && (
             <button type="button" style={{ ...verweisStil(F), padding: 0 }} onClick={() => setModus("registrieren")}>
-              Konto registrieren</button>)}
+              {angebot && angebot.demo === true ? "Demo-Konto registrieren" : "Konto registrieren"}</button>)}
         </div>
       ) : (
         <div style={{ border: `1px solid ${F.line}`, borderRadius: "var(--v4-r-gross)", padding: "18px 20px" }}>
-          <div style={{ fontSize: 16, fontWeight: 640 }}>{modus === "anmelden" ? "Mit E-Mail anmelden" : "Konto registrieren"}</div>
+          <div style={{ fontSize: 16, fontWeight: 640 }}>{modus === "anmelden" ? "Mit E-Mail anmelden" : angebot && angebot.demo === true ? "Demo-Konto registrieren" : "Konto registrieren"}</div>
           {hinweis && <Hinweis F={F}><span role="status" data-sitzungsende="">{hinweis}</span></Hinweis>}
           {modus === "anmelden" ? <KontoAnmelden F={F} api={api} />
-            : <Registrieren F={F} api={api} angebot={angebot} onAnmelden={() => setModus("anmelden")} />}
+            : angebot && angebot.demo === true ? <DemoRegistrieren F={F} api={api} angebot={angebot} onAnmelden={() => setModus("anmelden")} /> : <Registrieren F={F} api={api} angebot={angebot} onAnmelden={() => setModus("anmelden")} />}
           <div style={{ display: "flex", gap: 18, flexWrap: "wrap" }}>
             {(modus === "registrieren" || mitRegistrierung) && (
               <button type="button" style={verweisStil(F)} onClick={() => setModus(modus === "anmelden" ? "registrieren" : "anmelden")}>

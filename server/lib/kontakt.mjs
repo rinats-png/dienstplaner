@@ -139,10 +139,12 @@ export function nachrichtBauen(d) {
    ZEITMARKE
    -------------------------------------------------------------------------- */
 
-function markenSchluessel() {
+/** `zweck` trennt die Schlüssel: Eine Marke des Kontaktformulars gilt nicht bei der Demo-Registrierung und umgekehrt
+    (B1, 18.12.2026). Ohne Angabe der bisherige Zweck „kontakt-marke“ — unverändert. */
+function markenSchluessel(zweck = "kontakt-marke") {
   const pfeffer = process.env.CENTRIC_PFEFFER;
   if (!pfeffer) return null;
-  return createHash("sha256").update(`kontakt-marke|${pfeffer}`).digest();
+  return createHash("sha256").update(`${zweck}|${pfeffer}`).digest();
 }
 
 const signatur = (schluessel, zeit, zufall) => createHmac("sha256", schluessel).update(`kontakt|${zeit}|${zufall}`).digest("hex");
@@ -150,8 +152,8 @@ const MARKE_MUSTER = /^(\d{10,16})\.([0-9a-f]{16})\.([0-9a-f]{64})$/;
 
 /** Eine Marke für den Zeitpunkt `zeitMs` (Vorgabe: jetzt): Zeit, Zufall (64 bit, damit zwei Marken derselben
     Millisekunde verschieden sind) und HMAC über beides. Ohne Pfeffer: null (der Weg antwortet dann 503). */
-export function markeAusstellen(zeitMs = Date.now()) {
-  const k = markenSchluessel();
+export function markeAusstellen(zeitMs = Date.now(), zweck = "kontakt-marke") {
+  const k = markenSchluessel(zweck);
   if (!k) return null;
   const t = Math.floor(zeitMs);
   const z = randomBytes(8).toString("hex");
@@ -161,10 +163,10 @@ export function markeAusstellen(zeitMs = Date.now()) {
 /**
  * @returns {"gut"|"fehlt"|"falsch"|"zu-schnell"|"abgelaufen"|"verbraucht"}
  */
-export function markePruefen(marke, jetztMs = Date.now()) {
+export function markePruefen(marke, jetztMs = Date.now(), zweck = "kontakt-marke") {
   if (typeof marke !== "string" || !marke) return "fehlt";
   const m = MARKE_MUSTER.exec(marke);
-  const k = markenSchluessel();
+  const k = markenSchluessel(zweck);
   if (!m || !k) return "falsch";
   const soll = Buffer.from(signatur(k, Number(m[1]), m[2]), "hex");
   const ist = Buffer.from(m[3], "hex");

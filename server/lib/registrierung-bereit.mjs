@@ -15,7 +15,7 @@ import { alleKontenStreng } from "./konten.mjs";
 import { zweifaktorStand } from "./zweifaktor.mjs";
 import { betreiberZweifaktorId, betreiberPflicht } from "./betreiber-zweifaktor.mjs";
 import { kontoTestbetriebeJeTag, KONTO_TESTBETRIEBE_JE_TAG } from "./provisionierung.mjs";
-import { rechtstextStand } from "./einwilligung.mjs";
+import { rechtstextStand, demoStandAktiv } from "./einwilligung.mjs";
 import { unbestaetigtLoeschenTage, UNBESTAETIGT_LOESCHEN_TAGE } from "./accounts.mjs";
 
 /** Höchstalter aktiver Verwalterschlüssel und Betreibercodes (Tage seit `angelegt`) — sonst erneuern. */
@@ -62,6 +62,8 @@ export async function registrierungBereit(store, { env = process.env, jetzt = Da
   /* SELBSTSTART-1: Ohne freigegebenen Rechtstextstand ist die öffentliche Anlage geschlossen (einwilligung.mjs). */
   p("rechtstexte", rechtstextStand() !== null,
     "Rechtstextstand freigegeben (FREIGEGEBENER_STAND in server/lib/einwilligung.mjs; ohne ihn bleibt die öffentliche Anlage geschlossen)");
+  /* Auskunft, kein Hindernis (B1): gilt der vorläufige Demo-Stand statt eines freigegebenen Rechtstextstands? */
+  p("demo-stand", true, `Demo-Registrierung (CENTRIC_DEMO_REGISTRIERUNG) ${demoStandAktiv() ? "an: es gelten die vorläufigen Demotexte, keine Rechtsfreigabe" : "aus"} (Auskunft)`);
   const f = unbestaetigtLoeschenTage(env);
   p("frist-unbestaetigt", f >= 1 && f <= UNBESTAETIGT_LOESCHEN_TAGE,
     `Unbestätigte Konten werden nach ${f} Tagen gelöscht (höchstens ${UNBESTAETIGT_LOESCHEN_TAGE}; `

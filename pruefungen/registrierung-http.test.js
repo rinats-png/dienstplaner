@@ -547,11 +547,23 @@ describe("Routing und Protokoll", () => {
         .map((n) => n.trim()).filter(Boolean).map((n) => `${n} aus ${modul}`));
     expect(importe.sort()).toEqual([
       /* SELBSTSTART-1: Prüfung der Zustimmung zu den Rechtstexten — Logik in lib/einwilligung.mjs. */
-      "EINWILLIGUNG_HINWEISE aus ../lib/einwilligung.mjs",
       "HINWEISE_PROFIL aus ../lib/registrierung.mjs",
-      "RECHTSTEXTE_PFLICHT aus ../lib/einwilligung.mjs",
       "einwilligungPruefen aus ../lib/einwilligung.mjs",
       "rechtstextStand aus ../lib/einwilligung.mjs",
+      /* B1 (18.12.2026, Demo-Registrierung): Hinweistext und Pflichttexte je Stand (einwilligung.mjs, vorher die Konstanten
+         EINWILLIGUNG_HINWEISE und RECHTSTEXTE_PFLICHT), Zeitmarke (lib/kontakt.mjs) und die Grenzen der Demo-Registrierung
+         (lib/demo-registrierung.mjs: Mailweg, Tagesgrenze) — alles Logik in lib/, keine Registrierungslogik im Handler. */
+      "einwilligungHinweis aus ../lib/einwilligung.mjs",
+      "pflichtTexte aus ../lib/einwilligung.mjs",
+      "demoStandAktiv aus ../lib/einwilligung.mjs",
+      "markeAusstellen aus ../lib/kontakt.mjs",
+      "markePruefen aus ../lib/kontakt.mjs",
+      "markeEinloesen aus ../lib/kontakt.mjs",
+      "markeFreigeben aus ../lib/kontakt.mjs",
+      "DEMO_MARKE_ZWECK aus ../lib/demo-registrierung.mjs",
+      "demoMailwegBereit aus ../lib/demo-registrierung.mjs",
+      "demoTagesplatz aus ../lib/demo-registrierung.mjs",
+      "demoTagesplatzZurueck aus ../lib/demo-registrierung.mjs",
       "HINWEIS_GENERISCH aus ../lib/registrierung.mjs",
       /* W6d R1: Versand nach der Antwort und Mindestdauer — beides aus lib/, keine Registrierungslogik. */
       "START_MINDESTDAUER_MS aus ../lib/registrierung.mjs",

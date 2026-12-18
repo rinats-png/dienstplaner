@@ -27,6 +27,13 @@
 
    Nichts hier verlässt den Server mit Personenbezug: Der Nachweis besteht aus Stand,
    Textkennungen und Zeitpunkt.
+
+   DEMO-STAND (Betreiberauftrag 18.12.2026, Paket B1): Ist FREIGEGEBENER_STAND null, kann der Betreiber mit dem Schalter
+   CENTRIC_DEMO_REGISTRIERUNG=true (nur genau `true`) die Demo-Registrierung öffnen. Dann gilt ein eigener, ausdrücklich
+   vorläufiger Stand (DEMO_STAND) mit zwei kurzen Demotexten (src/lib/demo-rechtstexte.js) statt der Rechtstexte. Das
+   ist KEINE Rechtsfreigabe: Die Texte sagen selbst, dass sie vorläufig, nicht rechtsverbindlich und keine Rechtsberatung
+   sind, und das Konto ist ein kostenloses Demo-Konto ohne Vertrag. Ein freigegebener Stand hat immer Vorrang (dann gilt
+   der Schalter nicht mehr). Zurücknehmen: Schalter auf false oder entfernen.
    ========================================================================== */
 
 /** Der freigegebene Rechtstextstand. null = nicht freigegeben (Stand heute, Entscheidung 11.12.2026). */
@@ -34,6 +41,14 @@ export const FREIGEGEBENER_STAND = null;
 
 /** Platzhalter bis zur Rechtsentscheidung: diese Texte müssen angenommen sein (Kennungen wie in src/rechtstexte.jsx). */
 export const RECHTSTEXTE_PFLICHT = Object.freeze(["agb", "datenschutz"]);
+
+/** Vorläufiger Stand der Demo-Registrierung. Gleichlauf mit DEMO_STAND in src/lib/demo-rechtstexte.js (pruefungen/demo-registrierung.test.js). */
+export const DEMO_STAND = "DEMO-1-d53abada";
+/** Diese Demotexte müssen angenommen werden (Kennungen wie in src/lib/demo-rechtstexte.js). */
+export const DEMO_RECHTSTEXTE_PFLICHT = Object.freeze(["demo-nutzung", "demo-datenschutz"]);
+
+/** Ist die Demo-Registrierung eingeschaltet? Nur genau `true`; gelesen bei jeder Anfrage. */
+export const demoRegistrierungAn = () => process.env.CENTRIC_DEMO_REGISTRIERUNG === "true";
 
 const STAND_FORM = /^[A-Za-z0-9][A-Za-z0-9._-]{0,39}$/;
 
@@ -45,8 +60,23 @@ let wirksam = FREIGEGEBENER_STAND;
  * @returns {string|null}
  */
 export function rechtstextStand() {
+  if (typeof wirksam === "string" && STAND_FORM.test(wirksam)) return wirksam;
+  return demoRegistrierungAn() ? DEMO_STAND : null;
+}
+
+/** Der freigegebene Stand allein (ohne Demo-Stand) oder null: der alte Selbststart `/starten` öffnet nur mit ihm. */
+export function freigegebenerStand() {
   return typeof wirksam === "string" && STAND_FORM.test(wirksam) ? wirksam : null;
 }
+
+/** Gilt gerade der vorläufige Demo-Stand (kein freigegebener Stand, Demo-Schalter an)? */
+export const demoStandAktiv = () => !(typeof wirksam === "string" && STAND_FORM.test(wirksam)) && demoRegistrierungAn();
+
+/** Ist dieser Stand der Stand einer Demo-Zustimmung (Kennzeichnung im Nachweis und in der Betreiberliste)? */
+export const istDemoStand = (stand) => typeof stand === "string" && stand.startsWith("DEMO-");
+
+/** Die Pflichttexte des gerade geltenden Stands. */
+export const pflichtTexte = () => (demoStandAktiv() ? DEMO_RECHTSTEXTE_PFLICHT : RECHTSTEXTE_PFLICHT);
 
 /**
  * NUR FÜR PRÜFUNGEN: setzt den wirksamen Stand im laufenden Prozess. Wirft außerhalb von vitest — in einer
@@ -65,12 +95,12 @@ export function standFuerPruefungen(wert) {
  * Kennungen schaden nicht, werden aber nicht übernommen. Ein bloßes `true` zählt nicht.
  *
  * @param {unknown} einwilligung
- * @param {{jetzt?: () => number}} [o]
+ * @param {{jetzt?: () => number, nurFreigegeben?: boolean}} [o]  nurFreigegeben: der Demo-Stand zählt nicht (alter Selbststart)
  * @returns {{ok: true, nachweis: {stand: string, texte: string[], am: string}}
  *   | {ok: false, grund: "geschlossen"|"fehlt"|"stand"|"unvollstaendig"}}
  */
-export function einwilligungPruefen(einwilligung, { jetzt = Date.now } = {}) {
-  const frei = rechtstextStand();
+export function einwilligungPruefen(einwilligung, { jetzt = Date.now, nurFreigegeben = false } = {}) {
+  const frei = nurFreigegeben ? freigegebenerStand() : rechtstextStand();
   if (frei === null) return { ok: false, grund: "geschlossen" };
   if (!einwilligung || typeof einwilligung !== "object" || Array.isArray(einwilligung))
     return { ok: false, grund: "fehlt" };
@@ -78,8 +108,9 @@ export function einwilligungPruefen(einwilligung, { jetzt = Date.now } = {}) {
   if (typeof e.stand !== "string" || e.stand.trim() !== frei) return { ok: false, grund: "stand" };
   if (!Array.isArray(e.texte)) return { ok: false, grund: "unvollstaendig" };
   const gegeben = new Set(e.texte.filter((t) => typeof t === "string"));
-  if (!RECHTSTEXTE_PFLICHT.every((t) => gegeben.has(t))) return { ok: false, grund: "unvollstaendig" };
-  return { ok: true, nachweis: { stand: frei, texte: [...RECHTSTEXTE_PFLICHT], am: new Date(jetzt()).toISOString() } };
+  const pflicht = nurFreigegeben ? RECHTSTEXTE_PFLICHT : pflichtTexte();
+  if (!pflicht.every((t) => gegeben.has(t))) return { ok: false, grund: "unvollstaendig" };
+  return { ok: true, nachweis: { stand: frei, texte: [...pflicht], am: new Date(jetzt()).toISOString() } };
 }
 
 /** Was ein Mensch zu einer abgelehnten Zustimmung liest (nie der Stand selbst). */
@@ -88,3 +119,10 @@ export const EINWILLIGUNG_HINWEISE = Object.freeze({
   unvollstaendig: "Bitte bestätige, dass du die Allgemeinen Geschäftsbedingungen und die Datenschutzerklärung gelesen hast und die Bedingungen annimmst.",
   stand: "Die Rechtstexte wurden aktualisiert. Bitte lade die Seite neu und lies sie noch einmal.",
 });
+
+/** Was ein Mensch zu einer abgelehnten Zustimmung liest — im Demo-Stand mit den Demotexten statt AGB und Datenschutzerklärung. */
+export function einwilligungHinweis(grund) {
+  if (demoStandAktiv() && (grund === "fehlt" || grund === "unvollstaendig"))
+    return "Bitte bestätige, dass du die vorläufigen Demo-Nutzungsbedingungen und den Datenschutzhinweis zur Demo gelesen hast und annimmst.";
+  return EINWILLIGUNG_HINWEISE[grund];
+}

@@ -170,7 +170,7 @@ export function Selbststarts({ db, akt }) {
                       <div style={{ display: "flex", alignItems: "center", gap: 9,
                         flexWrap: "wrap" }}>
                         <span style={{ fontSize: 15.5, fontWeight: 620, overflowWrap: "anywhere" }}>{s.name}</span>
-                        {neu && <Pill size="sm" tone="accent">neu</Pill>}
+                        {neu && <Pill size="sm" tone="accent">neu</Pill>} {s.demo === true && <Pill size="sm">Demo</Pill>}
                         {rest <= 0 && <Pill size="sm">abgelaufen</Pill>}
                         {rest > 0 && rest <= 7 && (
                           <Pill size="sm" tone="warn">noch {rest} Tage</Pill>)}

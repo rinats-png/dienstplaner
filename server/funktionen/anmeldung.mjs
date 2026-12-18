@@ -16,6 +16,7 @@ import {
 import { zuTief, zuTiefRumpf } from "../lib/rumpftiefe.mjs";
 import { leseAnteil, LESEN_BELEGT } from "../lib/lesegrenze.mjs";
 import { testbetriebFuerAccountAnlegen, selbststartVermerken } from "../lib/provisionierung.mjs";
+import { istDemoStand } from "../lib/einwilligung.mjs";
 import { sitzungsSpeicher } from "../lib/sitzungen.mjs";
 import { oeffentlicheRegistrierungOffen } from "./registrierung.mjs";
 import { rollenPflicht } from "../lib/betreiber-zweifaktor.mjs";
@@ -747,7 +748,10 @@ async function testbetriebAnlegen(req, k) {
      nicht verschickt und nicht protokolliert. Der Code setzt die Faktorpflicht am Konto (OPT-4); ohne den Schalter
      bleibt es deshalb beim Betrieb ohne Code, wie bisher dokumentiert (BETRIEBSHANDBUCH, OPT-1). */
   const mitCode = rollenPflicht();
-  const e = await testbetriebFuerAccountAnlegen(store(), sitzungsSpeicher(), { accountId: p.accountId, ersteinrichtung: mitCode });
+  /* B1 (18.12.2026): optional die gewählte Branche des Demo-Betriebs ({ branche }); jede andere Angabe bleibt „sonstige“. */
+  let wahl;
+  try { const r = await req.json(); if (r && typeof r === "object" && !Array.isArray(r) && typeof r.branche === "string") wahl = r.branche.slice(0, 40); } catch { /* ohne Rumpf */ }
+  const e = await testbetriebFuerAccountAnlegen(store(), sitzungsSpeicher(), { accountId: p.accountId, ersteinrichtung: mitCode, branche: wahl });
   if (!e.ok) {
     const g = String(e.grund || "");
     await protokoll("starten", k, "abgewiesen", `Konto-Testbetrieb: ${g.slice(0, 40)}`);
@@ -769,8 +773,9 @@ async function testbetriebAnlegen(req, k) {
      einen gibt.
      Der Betrieb steht dann schon; scheitert nur der Vermerk, bleibt es beim Erfolg (im Protokoll vermerkt). */
   try {
-    await selbststartVermerken(store(), { raum: e.raum, name, branche: "sonstige", email: null, zugaenge: e.ersteinrichtung ? 1 : 0,
-      angelegt: new Date().toISOString(), laeuftAb: e.laeuftAb, herkunft: k });
+    await selbststartVermerken(store(), { raum: e.raum, name, branche: e.branche || "sonstige", email: null, zugaenge: e.ersteinrichtung ? 1 : 0,
+      angelegt: new Date().toISOString(), laeuftAb: e.laeuftAb, herkunft: k,
+      demo: !!(konto && konto.einwilligung && istDemoStand(konto.einwilligung.stand)) });
   } catch {
     await protokoll("starten", k, "fehler", "Konto-Testbetrieb: Nachfassliste nicht geschrieben");
   }

@@ -4,7 +4,7 @@ import { bremse, kennung, herkunftErlaubt, zuVielAntwort, protokoll } from "../l
 import { ablageSchluessel, erstanmeldefrist } from "../lib/codes.mjs";
 import { kontoSchreiben } from "../lib/konten.mjs";
 import { testbetriebAnlegen, selbststartVermerken, selbststartPersonen, selbststartTagReservieren } from "../lib/provisionierung.mjs";
-import { einwilligungPruefen, rechtstextStand, EINWILLIGUNG_HINWEISE } from "../lib/einwilligung.mjs";
+import { einwilligungPruefen, freigegebenerStand, EINWILLIGUNG_HINWEISE } from "../lib/einwilligung.mjs";
 import { AKTUELLE_PREISVERSION, PREISVERSION_CODE } from "../lib/preise.mjs";
 import { TESTTAGE } from "../lib/aufraeumen.mjs";
 import { erstleitungMarkeSchluessel } from "../lib/erstleitung.mjs";
@@ -69,7 +69,7 @@ export const selbststartAn = () => process.env.CENTRIC_SELBSTSTART === "true";
 /* SELBSTSTART-1 (Option B): Offen ist der Selbststart nur, wenn der Schalter an ist UND ein Rechtstextstand
    freigegeben ist (FREIGEGEBENER_STAND in lib/einwilligung.mjs). Ohne Stand antwortet jeder Weg wie bei „aus“ —
    dieselbe Absage, keine Auskunft über den Grund. Gelesen wird bei jeder Anfrage. */
-export const selbststartOffen = () => selbststartAn() && rechtstextStand() !== null;
+export const selbststartOffen = () => selbststartAn() && freigegebenerStand() !== null;   /* der Demo-Stand (Demo-Registrierung) öffnet diesen alten Weg nicht */
 
 /* B3-3: Was die Antwort sagt, wenn nur der Leitungscode entsteht. */
 const EINLADEN_HINWEIS =
@@ -93,7 +93,7 @@ export default async (req) => {
     if (pfad === "modus") {
       if (req.method !== "GET") return antwort({ fehler: "Nur GET." }, 405);
       if (!selbststartOffen()) return antwort({ ok: false, fehler: NICHT_FREIGESCHALTET }, 403);
-      return antwort({ personengebunden: selbststartPersonengebundenAn(), rechtstextStand: rechtstextStand() });
+      return antwort({ personengebunden: selbststartPersonengebundenAn(), rechtstextStand: freigegebenerStand() });
     }
     if (pfad !== "" && pfad !== "neu") return antwort({ fehler: "Unbekannter Pfad." }, 404);
     if (req.method !== "POST") return antwort({ fehler: "Nur POST." }, 405);
@@ -135,7 +135,7 @@ export default async (req) => {
 
     /* SELBSTSTART-1: Die Zustimmung zu den freigegebenen Rechtstexten kommt nach der Prüfung der Angaben, vor der Tagesgrenze
        und vor jeder Anlage — ohne sie entsteht nichts, auch kein Zähler der Tagesgrenze. */
-    const ew = einwilligungPruefen(rumpf.einwilligung);
+    const ew = einwilligungPruefen(rumpf.einwilligung, { nurFreigegeben: true });
     if (!ew.ok) {
       await protokoll("starten", k, "abgewiesen", `Einwilligung: ${ew.grund}`);
       if (ew.grund === "geschlossen") return antwort({ ok: false, fehler: NICHT_FREIGESCHALTET }, 403);

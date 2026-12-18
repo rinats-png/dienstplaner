@@ -77,22 +77,28 @@ function erfolg({ status, d }, vorgabe) {
   throw e;
 }
 
-export async function registrieren({ email, vorname, nachname, betriebsname, einwilligung }, f) {
+export async function registrieren({ email, vorname, nachname, betriebsname, einwilligung, marke, website }, f) {
   return erfolg(await rufe("/api/registrierung", { rumpf: { email, vorname, nachname, betriebsname,
-    ...(einwilligung ? { einwilligung } : {}) }, f }));
+    ...(einwilligung ? { einwilligung } : {}),
+    /* Demo-Registrierung (B1): Zeitmarke aus dem Angebot und das versteckte Feld (Honigtopf, bleibt leer). */
+    ...(typeof marke === "string" ? { marke } : {}), ...(typeof website === "string" ? { website } : {}) }, f }));
 }
 
 /**
  * SELBSTSTART-1: Bietet der Server die Registrierung an? Nur dann zeigt die Anmeldeseite den Weg. Jede andere Antwort
  * (404 bei ausgeschalteter Registrierung oder ohne freigegebenen Rechtstextstand, Fehler, kein Netz) heißt: nein.
- * @returns {Promise<{rechtstextStand: string, rechtstexte: string[]}|null>}
+ * Im Demo-Betrieb (B1) trägt die Antwort zusätzlich `demo: true`, `mailweg` (ist ein E-Mail-Versand eingerichtet?) und
+ * `marke` (Zeitmarke für das Formular).
+ * @returns {Promise<{rechtstextStand: string, rechtstexte: string[], demo?: boolean, mailweg?: boolean, marke?: string}|null>}
  */
 export async function registrierungAngebot(f) {
   try {
     const r = await rufe("/api/registrierung/angebot", { methode: "GET", f });
     if (r.status === 200 && r.d && r.d.ok === true && typeof r.d.rechtstextStand === "string")
       return { rechtstextStand: r.d.rechtstextStand,
-        rechtstexte: Array.isArray(r.d.rechtstexte) ? r.d.rechtstexte.filter((t) => typeof t === "string") : [] };
+        rechtstexte: Array.isArray(r.d.rechtstexte) ? r.d.rechtstexte.filter((t) => typeof t === "string") : [],
+        ...(r.d.demo === true ? { demo: true, mailweg: r.d.mailweg === true,
+          ...(typeof r.d.marke === "string" ? { marke: r.d.marke } : {}) } : {}) };
   } catch { /* kein Netz: kein Angebot */ }
   return null;
 }
@@ -181,10 +187,16 @@ export function arbeitssitzungAblegen(token, ablage = sessionStorage) {
    über betriebOeffnen.
    -------------------------------------------------------------------------- */
 
+/** Die Branche, die die Auswahl des Demo-Betriebs gemerkt hat (nur für die Dauer der Seite; nie gespeichert). */
+let gewaehlteBranche = null;
+/** @param {string|null} id  Kennung einer Branche (die Auswahl in src/komponenten/demo-registrierung.jsx); null: keine Wahl */
+export function brancheMerken(id) { gewaehlteBranche = typeof id === "string" && id ? id : null; }
+
 /** Unter Rollenpflicht trägt die Antwort einmal `ersteinrichtung: {code, bis}` für den zweiten Faktor am Konto.
  * @returns {Promise<{ok: true, raum: string, name: string, laeuftAb: string, ersteinrichtung?: {code: string, bis: string}}>} */
 export async function testbetriebAnlegen(f) {
-  return erfolg(await rufe("/api/account/testbetrieb", { f }),
+  /* B1: Hat die Auswahl im Demo-Betrieb eine Branche gemerkt (brancheMerken), geht sie im Rumpf mit; sonst bleibt der Rumpf leer wie bisher. */
+  return erfolg(await rufe("/api/account/testbetrieb", { f, ...(gewaehlteBranche ? { rumpf: { branche: gewaehlteBranche } } : {}) }),
     "Der Testbetrieb konnte nicht angelegt werden. Bitte versuch es später noch einmal.");
 }
 

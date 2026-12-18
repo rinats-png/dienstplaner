@@ -7,7 +7,9 @@ import {
   registrierungStarten, emailVerifizieren, passwortMitNachweisSetzen,
   HINWEIS_GENERISCH, HINWEISE_PROFIL, versandNachAntwort, START_MINDESTDAUER_MS,
 } from "../lib/registrierung.mjs";
-import { einwilligungPruefen, rechtstextStand, EINWILLIGUNG_HINWEISE, RECHTSTEXTE_PFLICHT } from "../lib/einwilligung.mjs";
+import { einwilligungPruefen, rechtstextStand, einwilligungHinweis, pflichtTexte, demoStandAktiv } from "../lib/einwilligung.mjs";
+import { markeAusstellen, markePruefen, markeEinloesen, markeFreigeben } from "../lib/kontakt.mjs";
+import { DEMO_MARKE_ZWECK, demoMailwegBereit, demoTagesplatz, demoTagesplatzZurueck } from "../lib/demo-registrierung.mjs";
 
 /* ==========================================================================
    REGISTRIERUNG — die beiden ersten Schritte, öffentlich erreichbar
@@ -153,6 +155,12 @@ function eingabefehler(grund, hinweis) {
     hinweis: hinweis || HINWEISE_PROFIL[grund] || "Bitte prüfe deine Angaben." }, 400);
 }
 
+/** B1 (Demo-Registrierung): ehrliche Absagen, die nichts über Adressen verraten. */
+const HINWEIS_KEIN_MAILWEG = "Die Demo-Registrierung ist gerade nicht möglich: Es ist kein E-Mail-Versand eingerichtet, "
+  + "deshalb könnte die Bestätigung nicht zugestellt werden. Schreib an info@centric-dienstplanung.de.";
+const HINWEIS_FORMULAR = "Das Formular ist abgelaufen oder wurde zu früh gesendet. Bitte lade die Seite neu und versuche es noch einmal.";
+const HINWEIS_TAGESGRENZE = "Heute sind keine weiteren Demo-Registrierungen mehr möglich. Bitte versuch es morgen noch einmal.";
+
 /** Die immer gleiche Absage eines Bestätigungslinks. */
 const LINK_ABSAGE = {
   ok: false,
@@ -177,7 +185,12 @@ export default async (req) => {
      Datei. Ist kein Rechtstextstand freigegeben, ist die Anlage geschlossen und der Weg antwortet wie bei „aus“. */
   if (pfad === "/api/registrierung/angebot") {
     if (req.method !== "GET") return antwort({ ok: false, fehler: "nur-get" }, 405);
-    return antwort({ ok: true, rechtstextStand: rechtstextStand(), rechtstexte: RECHTSTEXTE_PFLICHT });
+    /* B1 (18.12.2026): Im Demo-Stand sagt das Angebot das ausdrücklich (`demo`), ob der Mailweg da ist (`mailweg`) und
+       gibt die Zeitmarke für das Formular mit. Sonst unverändert. */
+    if (demoStandAktiv())
+      return antwort({ ok: true, rechtstextStand: rechtstextStand(), rechtstexte: pflichtTexte(), demo: true,
+        mailweg: demoMailwegBereit(), marke: markeAusstellen(Date.now(), DEMO_MARKE_ZWECK) });
+    return antwort({ ok: true, rechtstextStand: rechtstextStand(), rechtstexte: pflichtTexte() });
   }
 
   const PFADE = ["/api/registrierung", "/api/registrierung/verifizieren",
@@ -216,6 +229,7 @@ async function starten(req, k) {
   const gelesen = await rumpfLesen(req);
   if (!gelesen.ok) return gelesen.antwort;
   const { email, vorname, nachname, betriebsname, einwilligung } = gelesen.daten;
+  const demo = demoStandAktiv();
 
   /* Zwei Dimensionen: die Herkunft und die Adresse. Dieselbe Adresse aus
      hundert Herkünften ist ein Angriff auf ein Postfach — gezählt wird ihr
@@ -230,6 +244,26 @@ async function starten(req, k) {
     return zuVielAntwort(b.wartet);
   }
 
+  /* B1: Demo-Registrierung — Honigtopf (still wie ein Erfolg), Mailweg (ehrlich), Zeitmarke (nur prüfen; eingelöst wird
+     erst unten, damit ein Fehler im Formular sie nicht verbraucht). Alles vor jedem Lesen des Bestands. */
+  let marke = null;
+  if (demo) {
+    const falle = gelesen.daten.website;
+    if (typeof falle === "string" && falle.trim() !== "") {
+      await protokoll("registrierung", k, "abgewiesen", "Honigtopf");
+      return antwort({ ok: true, hinweis: HINWEIS_GENERISCH });
+    }
+    if (!demoMailwegBereit()) {
+      await protokoll("registrierung", k, "abgewiesen", "Demo: kein Mailweg");
+      return antwort({ ok: false, fehler: "kein-mailweg", hinweis: HINWEIS_KEIN_MAILWEG }, 503);
+    }
+    marke = gelesen.daten.marke;
+    if (markePruefen(marke, Date.now(), DEMO_MARKE_ZWECK) !== "gut") {
+      await protokoll("registrierung", k, "abgewiesen", "Demo: Marke");
+      return antwort({ ok: false, fehler: "formular", hinweis: HINWEIS_FORMULAR }, 400);
+    }
+  }
+
   /* SELBSTSTART-1: Zustimmung zu den freigegebenen Rechtstexten, vor jeder Anlage und vor jedem Lesen des Bestands.
      Das ist eine Aussage über die Eingabe und fällt für bekannte und unbekannte Adressen gleich aus. Ohne
      freigegebenen Stand ist die Anlage geschlossen (wie „aus“). */
@@ -237,8 +271,21 @@ async function starten(req, k) {
   if (!ew.ok) {
     await protokoll("registrierung", k, "abgewiesen", `Einwilligung: ${ew.grund}`);
     if (ew.grund === "geschlossen") return antwort(ABGESCHALTET, 404);
-    return antwort({ ok: false, fehler: "einwilligung", hinweis: EINWILLIGUNG_HINWEISE[ew.grund] },
+    return antwort({ ok: false, fehler: "einwilligung", hinweis: einwilligungHinweis(ew.grund) },
       ew.grund === "stand" ? 409 : 400);
+  }
+
+  /* B1: Marke einlösen (genau einmal) und einen Platz der Tagesgrenze nehmen — erst jetzt, nach allen Prüfungen. */
+  if (demo) {
+    if (!markeEinloesen(marke)) return antwort({ ok: false, fehler: "formular", hinweis: HINWEIS_FORMULAR }, 400);
+    const platz = await demoTagesplatz(store());
+    if (!platz.ok) {
+      markeFreigeben(marke);
+      await protokoll("registrierung", k, "abgewiesen", `Demo: ${platz.grund}`);
+      return platz.grund === "tagesgrenze"
+        ? antwort({ ok: false, fehler: "tagesgrenze", hinweis: HINWEIS_TAGESGRENZE }, 429, { "retry-after": "3600" })
+        : antwort({ ok: false, fehler: "nicht-moeglich", hinweis: "Das hat nicht geklappt. Bitte versuch es später noch einmal." }, 503);
+    }
   }
 
   const e = await registrierungStarten(store(), {
@@ -250,6 +297,7 @@ async function starten(req, k) {
       `Versand: ${String((f && (f.klasse || f.fehler)) || "unbekannt").slice(0, 40)}`)),
   });
 
+  if (!e.ok && demo) { markeFreigeben(marke); await demoTagesplatzZurueck(store()); }
   if (!e.ok) {
     /* Ein Versandfehler ist kein Eingabefehler: Das Konto steht, die Mail
        kam nicht weg. Der Mensch soll es erneut versuchen können, und der

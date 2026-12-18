@@ -86,6 +86,8 @@ import { mailNormieren, mailBrauchbar } from "./adressen.mjs";
 import { vorgang } from "./schreibhalt.mjs";
 import { ersteinrichtungscodeAnlegen } from "./zugangscode-ersteinrichtung.mjs";
 import { erstleitungRegimeVermerken } from "./erstleitung.mjs";
+import { istDemoStand } from "./einwilligung.mjs";
+import { BRANCHEN } from "./branchen.mjs";
 
 const TAG_MS = 86400000;
 
@@ -359,9 +361,9 @@ export const SELBSTSTARTS_MAX = 500;
  * gehashte Kennung der Herkunft (schutz.mjs, kennung).
  * @param {any} store  Ablage „centric"
  * @param {{raum: string, name: unknown, branche: string, email?: unknown, zugaenge: number,
- *   angelegt: string, laeuftAb: string, herkunft: string, einwilligung?: {stand: string, texte: string[], am: string}|null}} e
+ *   angelegt: string, laeuftAb: string, herkunft: string, einwilligung?: {stand: string, texte: string[], am: string}|null, demo?: boolean}} e
  */
-export async function selbststartVermerken(store, { raum, name, branche, email = null, zugaenge, angelegt, laeuftAb, herkunft, einwilligung = null }) {
+export async function selbststartVermerken(store, { raum, name, branche, email = null, zugaenge, angelegt, laeuftAb, herkunft, einwilligung = null, demo = false }) {
   await unterRaumsperre(SELBSTSTARTS_SPERRE, async () => {
     const liste = (await store.get("selbststarts", { type: "json" })) || [];
     liste.unshift({
@@ -371,6 +373,8 @@ export async function selbststartVermerken(store, { raum, name, branche, email =
       laeuftAb, herkunft,
       /* Nachweis der Zustimmung zu den Rechtstexten (einwilligung.mjs): Stand, Textkennungen, Zeitpunkt — kein Personenbezug. */
       ...(einwilligung ? { einwilligung } : {}),
+      /* B1 (18.12.2026): ein Betrieb der Demo-Registrierung ist als solcher gekennzeichnet (Betreiberliste). */
+      ...(demo ? { demo: true } : {}),
     });
     await store.setJSON("selbststarts", liste.slice(0, SELBSTSTARTS_MAX));
   });
@@ -549,13 +553,16 @@ async function anspruchReservieren(store, konto, jetzt) {
  *
  * @param {object} store      Ablage „centric"
  * @param {object} sitzungen  Ablage „centric-sitzungen" — nur für ein Rollback
- * @param {{accountId?: unknown, jetzt?: () => number, ersteinrichtung?: boolean}} [o]
+ * `branche` (B1, Demo-Registrierung): die gewählte Branche; nur eine bekannte Kennung gilt, sonst „sonstige“ wie bisher.
+ * Das Ergebnis trägt `demo: true`, wenn die Zustimmung des Kontos den Demo-Stand betraf (einwilligung.mjs).
+ *
+ * @param {{accountId?: unknown, jetzt?: () => number, ersteinrichtung?: boolean, branche?: unknown}} [o]
  * @returns {Promise<{ok: boolean, grund?: string, raum?: string,
  *   mitgliedschaft?: object, person?: string, wiederaufgenommen?: boolean,
- *   rollback?: string, ersteinrichtung?: {code: string, bis: string}}>}
+ *   rollback?: string, ersteinrichtung?: {code: string, bis: string}, demo?: boolean, branche?: string}>}
  */
 export async function testbetriebFuerAccountAnlegen(store, sitzungen,
-  { accountId, jetzt = Date.now, ersteinrichtung = false } = {}) {
+  { accountId, jetzt = Date.now, ersteinrichtung = false, branche = undefined } = {}) {
   if (!accountId || typeof accountId !== "string") return { ok: false, grund: "konto" };
 
   /* Vor der Reihe: Wer offensichtlich nicht berechtigt ist, wartet nicht
@@ -577,6 +584,8 @@ export async function testbetriebFuerAccountAnlegen(store, sitzungen,
     const gepruef = profilPruefen(konto.profil);
     if (!gepruef.ok) return { ok: false, grund: `profil:${gepruef.grund}` };
     const profil = gepruef.profil;
+    const wahl = typeof branche === "string" && BRANCHEN.some((b) => b.id === branche) ? branche : "sonstige";
+    const demo = !!(konto.einwilligung && istDemoStand(konto.einwilligung.stand));
 
     /* Ein begonnener Vorgang? Dann diesen zu Ende bringen, nicht einen
        zweiten anfangen. */
@@ -606,7 +615,7 @@ export async function testbetriebFuerAccountAnlegen(store, sitzungen,
     let erstellt;
     try {
       erstellt = await testbetriebAnlegen(store, {
-        name: profil.betriebsname, branche: "sonstige", email: null, land: null,
+        name: profil.betriebsname, branche: wahl, email: null, land: null,
         raum, durch: "Selbstregistrierung", jetzt,
         personenBauen: (m) => [leitungsperson(profil, m.einheiten[0].id)],
       });
@@ -694,7 +703,8 @@ export async function testbetriebFuerAccountAnlegen(store, sitzungen,
 
     return { ok: true, raum, mitgliedschaft: nachgelesen, person: person.id,
       mandantId: erstellt.mandantId, betrieb: erstellt.betrieb,
-      laeuftAb: erstellt.laeuftAb,
+      laeuftAb: erstellt.laeuftAb, branche: wahl,
+      ...(demo ? { demo: true } : {}),
       ...(ersteinrichtungCode ? { ersteinrichtung: ersteinrichtungCode } : {}) };
   });
 }
