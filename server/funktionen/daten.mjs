@@ -5880,7 +5880,11 @@ async function behandeln(req, context, ctx) {
       /* Review W215 (G1): Ob Raum und Betrieb bestehen, wird erst nach dem gültigen frischen Code geprüft — ohne ihn unterscheidet keine
          Antwort zwischen vorhandenem und fehlendem Betrieb (die Liste GET /api/vertraege zeigt dem Betreiber ohnehin alle Verträge). */
       if (aktionV === "anlegen") {
-        const gV = await bestandLesenStreng(store, raumV).catch(() => null);
+        let gV;
+        try { gV = await bestandLesenStreng(store, raumV); } catch {
+          await protokoll("schreiben", kV, "fehler", "Vertragsdaten anlegen: Raum nicht lesbar", wer);
+          return antwort({ fehler: "Der Raum ließ sich nicht prüfen. Nichts angelegt.", code: "RAUM_UNLESBAR" }, 503);
+        }
         if (!gV || !gV.bestand || !Array.isArray(gV.bestand.mandanten) || !gV.bestand.mandanten.some((x) => x && String(x.id) === mandantV))
           return antwort({ fehler: "Raum oder Betrieb nicht gefunden.", code: "BETRIEB_FEHLT" }, 404);
       }
