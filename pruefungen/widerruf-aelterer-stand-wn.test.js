@@ -15,6 +15,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { aufbauen, adresse, GUT } from "./hilfen/szenario.mjs";
 import { serverStarten } from "./hilfen/port.mjs";
+import { statusAblegen } from "./hilfen/sicherungsstatus-ablegen.mjs";
 
 const LIMIT = 240000;
 const WURZEL = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
@@ -119,15 +120,10 @@ async function proben(s) {
 }
 const leitung = async (s) => (await ruf(s, "/api/anmelden", { rumpf: { zugangscode: L.leitung } })).status;
 
-/** Die Statuskopie des Jobs, wie sie bei eingehängtem Mount im Container läge. */
+/** Die Statuskopie des Jobs, wie der Host sie im Zustandsverzeichnis ablegt (gesiegelte Projektion, Kopien beglaubigt). */
 async function statusMount(buecher) {
   const d = await neuerOrdner("status");
-  await mkdir(path.join(d, "widerrufbuch-letzte"));
-  for (const b of BUECHER) await cp(path.join(buecher, b), path.join(d, "widerrufbuch-letzte", b));
-  const jetzt = new Date().toISOString().replace(/\.\d+Z$/, "Z");
-  await writeFile(path.join(d, "widerrufbuch-status.json"),
-    JSON.stringify({ art: "widerrufbuch", ergebnis: "ok", zeit: jetzt, letzte_erfolgreiche: jetzt }));
-  return { CENTRIC_WIDERRUFBUCH_SICHERUNG_STATUS: path.join(d, "widerrufbuch-status.json") };
+  return { CENTRIC_WIDERRUFBUCH_SICHERUNG_STATUS: await statusAblegen({ ziel: d, buecher, namen: BUECHER }) };
 }
 
 /** Serververlust: neue Verzeichnisse, Zurückspielen mit dem Werkzeug. */

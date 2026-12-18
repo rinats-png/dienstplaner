@@ -16,6 +16,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { aufbauen, adresse, GUT } from "./hilfen/szenario.mjs";
 import { serverStarten } from "./hilfen/port.mjs";
+import { statusAblegen } from "./hilfen/sicherungsstatus-ablegen.mjs";
 
 const LIMIT = 300000;
 const WURZEL = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
@@ -97,12 +98,7 @@ async function gesund(s) {
 
 async function statusMount(buecher) {
   const d = await neuerOrdner("status");
-  await mkdir(path.join(d, "widerrufbuch-letzte"));
-  for (const b of BUECHER) await cp(path.join(buecher, b), path.join(d, "widerrufbuch-letzte", b));
-  const jetzt = new Date().toISOString().replace(/\.\d+Z$/, "Z");
-  await writeFile(path.join(d, "widerrufbuch-status.json"),
-    JSON.stringify({ art: "widerrufbuch", ergebnis: "ok", zeit: jetzt, letzte_erfolgreiche: jetzt }));
-  return { CENTRIC_WIDERRUFBUCH_SICHERUNG_STATUS: path.join(d, "widerrufbuch-status.json") };
+  return { CENTRIC_WIDERRUFBUCH_SICHERUNG_STATUS: await statusAblegen({ ziel: d, buecher, namen: BUECHER }) };
 }
 
 const marke = (zustand) => /marke=([0-9a-f]{24})/.exec(werkzeug("widerrufstand", "--zustand", zustand).text)?.[1];
