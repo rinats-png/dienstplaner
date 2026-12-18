@@ -24,7 +24,7 @@ export const mandant = async (token) => (await api("/api/bestand", { token })).b
  * Legt einen eigenen Raum mit dem Testbetrieb `schluessel` an und je Person einen Zugang. Gibt { raum, codes } zurück; `codes` ist
  * nach Personenkennung geordnet (le-p01 …).
  */
-export async function testbetriebAnlegen(schluessel, raumPraefix, { zusatzPersonen = [] } = {}) {
+export async function testbetriebAnlegen(schluessel, raumPraefix, { zusatzPersonen = [], nurPersonen = null } = {}) {
   const bcode = process.env[BETREIBER_VAR];
   if (!bcode) throw new Error("Kein Betreibercode (global-setup.mjs gelaufen?)");
   const bt = await anmeldenApi(bcode);
@@ -34,7 +34,8 @@ export async function testbetriebAnlegen(schluessel, raumPraefix, { zusatzPerson
   inhalt.mandanten[0].personen = [...inhalt.mandanten[0].personen, ...zusatzPersonen];
   const a = await api("/api/bestand-anlegen", { methode: "POST", token: bt, rumpf: { bestand: raum, inhalt } });
   if (a.status !== 200) throw new Error(`Betrieb ${schluessel}: ${a.status} ${a.fehler || ""} ${a.text || ""}`);
-  const personen = [...TESTBETRIEBE_PERSONEN.filter((p) => p.betrieb === schluessel), ...zusatzPersonen.map((p) => ({ personId: p.id, rolle: p.rolle }))];
+  /* `nurPersonen`: Zugänge nur für diese Personen (die Zugangsanlage nimmt höchstens 20 je Aufruf; große Betriebe sonst nicht anlegbar). */
+  const personen = [...TESTBETRIEBE_PERSONEN.filter((p) => p.betrieb === schluessel && (!nurPersonen || nurPersonen.includes(p.personId))), ...zusatzPersonen.map((p) => ({ personId: p.id, rolle: p.rolle }))];
   const z = await api("/api/zugaenge", { methode: "POST", token: bt, rumpf: { bestand: raum, eintraege: personen.map((p) => ({ rolle: p.rolle, personId: p.personId, name: inhalt.mandanten[0].name })) } });
   if (z.status !== 200) throw new Error(`Zugänge: ${z.status} ${z.fehler || ""}`);
   const codes = {};

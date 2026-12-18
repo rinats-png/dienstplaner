@@ -259,11 +259,9 @@ export function Kompetenzen({ sitz, akt, liste: register = BRANCHENMODULE, start
               <Inp value={neu.name} onChange={(e) => setNeu({ ...neu, name: e.target.value })}
                 placeholder="z. B. Beatmungsgerät Servo-u" autoFocus /></Field>
 
-            <Field label="Art">
+            <Field label="Art" hint={(KOMPETENZ_ARTEN.find((a) => a[0] === neu.art) || [])[2]}>
               <Sel value={neu.art} onChange={(e) => setNeu({ ...neu, art: e.target.value })}>
                 {KOMPETENZ_ARTEN.map(([id, name]) => <option key={id} value={id}>{name}</option>)}</Sel>
-              <div style={{ fontSize: 12, color: C.dimmer, marginTop: 6, lineHeight: 1.5 }}>
-                {(KOMPETENZ_ARTEN.find((a) => a[0] === neu.art) || [])[2]}</div>
             </Field>
 
             {neu.art === "geraet" && (

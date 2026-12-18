@@ -22,6 +22,7 @@ export function Einarbeitung({ sitz, akt }) {
   const [f, setF, leeren] = useEntwurf(() => ({ personId: "", mentorId: "", von: heute(), bis: addDays(heute(), 56), ziel: "" }));
   const lage = useMemo(() => einarbeitungLage(m, heute(), addDays(heute(), 90)), [m]);
   const darfPflegen = darf(sitz, "staff.edit");
+  const zeitraumFalsch = Boolean(f.von && f.bis && f.bis < f.von);
 
   return (
     <div>
@@ -109,12 +110,16 @@ export function Einarbeitung({ sitz, akt }) {
             <Field label="Von"><Inp type="date" value={f.von} onChange={(e) => setF({ ...f, von: e.target.value })} /></Field>
             <Field label="Bis"><Inp type="date" value={f.bis} onChange={(e) => setF({ ...f, bis: e.target.value })} /></Field>
           </div>
+          {zeitraumFalsch && (
+            <Hinweisband ton="warn" style={{ marginBottom: 0, boxShadow: "none" }}>
+              Das Ende liegt vor dem Beginn. Bitte den Zeitraum richtig herum eintragen.
+            </Hinweisband>)}
           <Field label="Ziel der Einarbeitung">
             <Inp value={f.ziel} onChange={(e) => setF({ ...f, ziel: e.target.value })}
               placeholder="z. B. selbstständiger Nachtdienst nach acht Wochen" /></Field>
           <div style={{ display: "flex", gap: 10, justifyContent: "flex-end" }}>
             <Btn kind="quiet" onClick={() => setNeu(false)}>Abbrechen</Btn>
-            <Btn kind="primary" disabled={!f.personId || !f.mentorId}
+            <Btn kind="primary" disabled={!f.personId || !f.mentorId || !f.von || !f.bis || zeitraumFalsch}
               onClick={() => { akt.neueEinarbeitung(f); setNeu(false);
                 setF({ personId: "", mentorId: "", von: heute(), bis: addDays(heute(), 56), ziel: "" }); }}>
               Anlegen</Btn>
