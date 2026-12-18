@@ -24,7 +24,7 @@ export const mandant = async (token) => (await api("/api/bestand", { token })).b
  * Legt einen eigenen Raum mit dem Testbetrieb `schluessel` an und je Person einen Zugang. Gibt { raum, codes } zurück; `codes` ist
  * nach Personenkennung geordnet (le-p01 …).
  */
-export async function testbetriebAnlegen(schluessel, raumPraefix, { zusatzPersonen = [], nurPersonen = null } = {}) {
+export async function testbetriebAnlegen(schluessel, raumPraefix, { zusatzPersonen = [], nurPersonen = null, mandantFelder = null, ohnePerson = [] } = {}) {
   const bcode = process.env[BETREIBER_VAR];
   if (!bcode) throw new Error("Kein Betreibercode (global-setup.mjs gelaufen?)");
   const bt = await anmeldenApi(bcode);
@@ -32,14 +32,19 @@ export async function testbetriebAnlegen(schluessel, raumPraefix, { zusatzPerson
   const inhalt = testbetriebBestand({ betriebe: [schluessel] });
   /* `zusatzPersonen`: weitere Personen des Betriebs (etwa eine zweite Leitung); die Rolle lässt sich nach der Anlage nicht mehr über den Bestand setzen. */
   inhalt.mandanten[0].personen = [...inhalt.mandanten[0].personen, ...zusatzPersonen];
+  /* `mandantFelder`: weitere Felder des Betriebs, die nur der Betreiber setzt (etwa preisgestaltung.pilot). */
+  if (mandantFelder) Object.assign(inhalt.mandanten[0], mandantFelder);
   const a = await api("/api/bestand-anlegen", { methode: "POST", token: bt, rumpf: { bestand: raum, inhalt } });
   if (a.status !== 200) throw new Error(`Betrieb ${schluessel}: ${a.status} ${a.fehler || ""} ${a.text || ""}`);
   /* `nurPersonen`: Zugänge nur für diese Personen (die Zugangsanlage nimmt höchstens 20 je Aufruf; große Betriebe sonst nicht anlegbar). */
   const personen = [...TESTBETRIEBE_PERSONEN.filter((p) => p.betrieb === schluessel && (!nurPersonen || nurPersonen.includes(p.personId))), ...zusatzPersonen.map((p) => ({ personId: p.id, rolle: p.rolle }))];
-  const z = await api("/api/zugaenge", { methode: "POST", token: bt, rumpf: { bestand: raum, eintraege: personen.map((p) => ({ rolle: p.rolle, personId: p.personId, name: inhalt.mandanten[0].name })) } });
+  const z = await api("/api/zugaenge", { methode: "POST", token: bt, rumpf: { bestand: raum, eintraege: [...personen.map((p) => ({ rolle: p.rolle, personId: p.personId, name: inhalt.mandanten[0].name })),
+    /* `ohnePerson`: Zugänge ohne Person (etwa ein gemeinsamer Betriebsratszugang); bei einem bestehenden Betrieb legt der Betreiber keine mehr an. */
+    ...ohnePerson.map((rolle) => ({ rolle, personId: null, name: inhalt.mandanten[0].name }))] } });
   if (z.status !== 200) throw new Error(`Zugänge: ${z.status} ${z.fehler || ""}`);
   const codes = {};
   personen.forEach((p, i) => { codes[p.personId] = z.zugaenge[i].code; });
+  codes.ohnePerson = ohnePerson.map((_, i) => z.zugaenge[personen.length + i].code);
   return { raum, codes, personen };
 }
 
