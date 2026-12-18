@@ -8,7 +8,7 @@ import { Icon } from "../gestalt/icons.jsx";
 import { C } from "../farben.js";
 import { NUM } from "../ui/thema.js";
 import { feiertag } from "../../server/lib/feiertage.mjs";
-import { Zelle } from "../ui/leisten.jsx";
+import { PlanGlas, WochenGlas, SchichtChip } from "../crystal15/PlanGlas.jsx";
 import { sollAnzeige, BEDARF_OFFEN_TEXT } from "../lib/fachlogik.js";
 import { dienstartAnzeige } from "../lib/dienstart-archiv.js";
 
@@ -23,7 +23,7 @@ import { dienstartAnzeige } from "../lib/dienstart-archiv.js";
    ihrem Besetzungsstand. Dieselben Zahlen wie im Raster, dieselbe Prüfung,
    nur senkrecht statt waagerecht. Antippen öffnet den Tag.
    -------------------------------------------------------------------------- */
-export function Wochenliste({ sitz, ym, oeffneTag, bes, lage }) {
+export function Wochenliste({ sitz, ym, oeffneTag, bes, lage, stufe = false }) {
   const m = sitz.mandant;
   const [y, mo] = ym.split("-").map(Number);
   const n = dim_(y, mo - 1);
@@ -38,18 +38,20 @@ export function Wochenliste({ sitz, ym, oeffneTag, bes, lage }) {
   const tage = [];
   for (let i = ab; i < ab + 7 && i <= n; i++) tage.push(`${ym}-${pad(i)}`);
 
-  return (
-    <div>
-      <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between",
-        gap: 10, marginBottom: 12 }}>
-        <Btn size="sm" onClick={() => setAb(Math.max(1, ab - 7))} disabled={ab <= 1}><Icon n="chevron-links" size={14} /> davor</Btn>
-        <span style={{ fontSize: 13, color: C.dim, ...NUM }}>
-          {pISO(tage[0]).getDate()}. – {pISO(tage[tage.length - 1]).getDate()}. {MON[mo - 1]}</span>
-        <Btn size="sm" onClick={() => setAb(Math.min(n - 6 > 0 ? n - 6 : 1, ab + 7))}
-          disabled={ab + 7 > n}>danach <Icon n="chevron-rechts" size={14} /></Btn>
-      </div>
+  const wechsel = (
+    <div className={stufe ? "c15-wnav" : undefined} style={stufe ? undefined : { display: "flex", alignItems: "center", justifyContent: "space-between",
+      gap: 10, marginBottom: 12 }}>
+      <Btn size="sm" onClick={() => setAb(Math.max(1, ab - 7))} disabled={ab <= 1}><Icon n="chevron-links" size={14} /> davor</Btn>
+      <span style={{ fontSize: 13, color: C.dim, ...NUM }}>
+        {pISO(tage[0]).getDate()}. – {pISO(tage[tage.length - 1]).getDate()}. {MON[mo - 1]}</span>
+      <Btn size="sm" onClick={() => setAb(Math.min(n - 6 > 0 ? n - 6 : 1, ab + 7))}
+        disabled={ab + 7 > n}>danach <Icon n="chevron-rechts" size={14} /></Btn>
+    </div>);
+  /* Crystal 1.5 (Absatz am Wochenplan): am Rechner sitzt die Wochenwahl in derselben Stufe wie die Filterleiste des Monatsplans
+     (PlanGlas, eine Form); auf dem Telefon bleibt die schlichte Zeile. */
 
-      <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
+  const glas = (
+      <WochenGlas>
         {tage.map((d) => {
           const fei = feiertag(d, m.bundesland);
           const we = dow(d) >= 5;
@@ -66,6 +68,7 @@ export function Wochenliste({ sitz, ym, oeffneTag, bes, lage }) {
               <div {...klickbar(() => oeffneTag(d),
                 `${pISO(d).getDate()}. ${DOW_LANG[dow(d)]}${fei ? `, ${fei}` : ""}${istHeute ? ", heute" : ""}${t ? `, ${t.text}` : ""}`)}
                 onClick={undefined}
+                className="c15-wtag-kopf"
                 /* WCAG 2.4.7: Die Karte schneidet mit overflow:hidden ab; der Fokusrahmen liegt deshalb innen
                    (wie .utab), sonst wäre er oben, links und rechts weg. */
                 style={{ outlineOffset: -3, display: "flex", alignItems: "baseline", gap: 9, padding: "11px 14px 8px",
@@ -90,7 +93,7 @@ export function Wochenliste({ sitz, ym, oeffneTag, bes, lage }) {
                   return (
                     <div key={da.id} style={{ display: "flex", alignItems: "center", gap: 11,
                       padding: "9px 14px", borderTop: `1px solid ${C.lineSoft}`, minHeight: 44 }}>
-                      <Zelle da={da} size={26} />
+                      <SchichtChip da={da} size={26} />
                       <div style={{ flex: 1, minWidth: 0 }}>
                         <div style={{ fontSize: 13.5 }}>{dienstartAnzeige(da)}</div>
                         <div style={{ fontSize: 11.5, color: C.dimmer, ...NUM }}>{da.start}–{da.ende}{zweiterZeiten(da)}</div>
@@ -112,6 +115,6 @@ export function Wochenliste({ sitz, ym, oeffneTag, bes, lage }) {
               </div>
             </Card>);
         })}
-      </div>
-    </div>);
+      </WochenGlas>);
+  return stufe ? <PlanGlas filter={wechsel} label="Woche wählen">{glas}</PlanGlas> : <div>{wechsel}{glas}</div>;
 }

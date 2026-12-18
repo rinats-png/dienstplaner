@@ -1,6 +1,6 @@
 import {
   V4_FARBEN, V4_GLAS, V4_VERLAUF, V4_SCHATTEN, V4_UEBERLAGERUNG, V4_RADIEN, V4_RADIUS_KACHEL, V4_ABSTAND,
-  V4_SCHRIFT, V4_FOKUS, V4_BEWEGUNG, V4_BREAKPOINTS,
+  V4_SCHRIFT, V4_FOKUS, V4_BEWEGUNG, V4_BREAKPOINTS, V4_CRYSTAL, V4_GLASFORM, V4_MODI,
 } from "./tokens.js";
 
 /* ==========================================================================
@@ -16,6 +16,18 @@ import {
 
 const kebab = (s) => s.replace(/[A-Z]/g, (x) => `-${x.toLowerCase()}`);
 
+/* Crystal-Gerüst: Schrift Geist (SIL OFL 1.1, selbst gehostet, src/crystal15/Geist.woff2, Lizenztext daneben). Die Datei
+   kommt über new URL(…, import.meta.url): Vite legt sie mit Hashnamen in assets/ ab (font-src 'self', keine Netzanfrage);
+   unter node/vitest ist es die Dateiadresse (nur Text). Die Familie steht erst mit dem Wertwechsel in V4_SCHRIFT. */
+const GEIST_ADRESSE = new URL("../crystal15/Geist.woff2", import.meta.url).href;
+export const v4SchriftStil = () =>
+  `@font-face{font-family:"Geist";font-style:normal;font-weight:100 900;font-display:swap;src:url("${GEIST_ADRESSE}") format("woff2");}`;
+
+/** Crystal-Variablen --c15-… eines Erscheinungsbildes (Schlüssel von V4_CRYSTAL in kebab-case; Stützpunktliste ausgenommen). */
+const crystalVariablen = (thema) => Object.entries(V4_CRYSTAL[thema])
+  .filter(([k]) => k !== "grundStuetzen")
+  .map(([k, w]) => `--c15-${kebab(k)}:${w};`).join("");
+
 const farbVariablen = (thema) => {
   const f = V4_FARBEN[thema];
   const v = V4_VERLAUF[thema];
@@ -26,6 +38,7 @@ const farbVariablen = (thema) => {
   zeilen.push(`--v4-verlauf-a:${v.a};--v4-verlauf-b:${v.b};--v4-verlauf-c:${v.c};`);
   zeilen.push(`--v4-schatten:${s.karte};--v4-schatten-blatt:${s.blatt};`);
   zeilen.push(`--v4-ueberlagerung:${V4_UEBERLAGERUNG[thema]};`);
+  zeilen.push(crystalVariablen(thema));
   return zeilen.join("");
 };
 
@@ -41,35 +54,85 @@ const festeVariablen = () => {
   for (const k of ["klein", "text", "gross", "titel", "anzeige"])
     z.push(`--v4-schrift-${k}:${V4_SCHRIFT[k][0]};--v4-zeile-${k}:${V4_SCHRIFT[k][1]};`);
   z.push(`--v4-fokus-breite:${V4_FOKUS.breite};--v4-fokus-abstand:${V4_FOKUS.abstand};--v4-ziel:${V4_FOKUS.ziel};`);
+  z.push(`--c15-filter:blur(${V4_GLAS.weichzeichner}) saturate(${V4_GLASFORM.saettigung});--c15-radius:${V4_RADIUS_KACHEL};`
+    + `--c15-radius-klein:${V4_RADIEN.mittel};--c15-kantenbreite:${V4_GLASFORM.kantenbreite};`);
   z.push(`--v4-kurz:${V4_BEWEGUNG.kurz};--v4-mittel:${V4_BEWEGUNG.mittel};--v4-kurve:${V4_BEWEGUNG.kurve};`);
   for (const [k, w] of Object.entries(V4_BREAKPOINTS)) z.push(`--v4-bp-${k}:${w}px;`);
   return z.join("");
 };
 
-export const v4Variablen = () => `
+/* Modi (V4_MODI, Stufe c): Überlagerungen der Variablen. Kein Wert steht hier, alle kommen aus tokens.js.
+   Spezifität: Die Modusregeln stehen nach den Palettenregeln und haben dieselbe oder eine höhere Spezifität, damit sie
+   die Palette überschreiben (Einstieg: :root:not([data-v4-thema="…"]) (0,2,0); App: :root[data-v4-app][data-thema] (0,3,0)). */
+const eigenschaften = (vorsatz, objekt) => Object.entries(objekt).map(([k, w]) => `--${vorsatz}-${kebab(k)}:${w};`).join("");
+const kontrastVariablen = (thema) => {
+  const m = V4_MODI.kontrast;
+  return eigenschaften("v4", m.farben[thema]) + eigenschaften("c15", m.crystal)
+    + `--v4-glas:${m.glas.flaeche};--v4-glas-rand:${m.glas.rand};--v4-glas-grund:${m.glas.grund};--v4-glas-blur:${m.glas.weichzeichner};`
+    + `--v4-fokus-breite:${m.fokusBreite};`;
+};
+const transparenzVariablen = () => {
+  const m = V4_MODI.transparenz;
+  return eigenschaften("c15", m.crystal) + `--v4-glas:${m.glas.flaeche};--v4-glas-blur:${m.glas.weichzeichner};`;
+};
+const dichteVariablen = () => Object.entries(V4_MODI.dicht.abstand).map(([k, w]) => `--v4-abstand-${k}:${w};`).join("")
+  + `--v4-ziel:${V4_MODI.dicht.ziel};`;
+const bewegungVariablen = () => eigenschaften("v4", V4_MODI.bewegung);
+
+/** CSS der Modi. app = true: Anwendung (data-v4-app, Klassen .sw-root.feldmodus/.dicht, html.weniger-bewegung);
+ *  sonst Einstiegsseiten (nur Systemmodi und html.weniger-bewegung). */
+export const v4ModiStil = (app = false) => {
+  const wurzel = app ? ":root[data-v4-app][data-thema]" : ':root:not([data-v4-thema="hell"]), :root:not([data-v4-thema="dunkel"])';
+  const themen = (th) => `:root[data-v4-app][data-thema="${th}"]`;   // nur in der Anwendung
+  const z = [];
+  // Reduzierte Transparenz (System) und Windows-Kontrastfarben: opake Flächen
+  z.push(`@media (prefers-reduced-transparency: reduce), (forced-colors: active){${wurzel}{${transparenzVariablen()}}}`);
+  // Systemkontrast je Palette; im Einstieg folgt die Palette der Systemwahl, wenn kein Attribut gesetzt ist
+  if (app) {
+    z.push(`@media (prefers-contrast: more){${themen("hell")}{${kontrastVariablen("hell")}}${themen("dunkel")}{${kontrastVariablen("dunkel")}}}`);
+    for (const th of ["hell", "dunkel"]) z.push(`${themen(th)} .sw-root.feldmodus{${kontrastVariablen(th)}}`);
+    z.push(`:root[data-v4-app] .sw-root.dicht{${dichteVariablen()}}`);
+    z.push(`:root[data-v4-app].weniger-bewegung{${bewegungVariablen()}}`);
+    z.push(`@media (prefers-reduced-motion: reduce){:root[data-v4-app]{${bewegungVariablen()}}}`);
+  } else {
+    z.push(`@media (prefers-contrast: more){:root{${kontrastVariablen("hell")}}`
+      + `:root[data-v4-thema="hell"]{${kontrastVariablen("hell")}}:root[data-v4-thema="dunkel"]{${kontrastVariablen("dunkel")}}}`);
+    z.push(`@media (prefers-contrast: more){@media (prefers-color-scheme: dark){:root:not([data-v4-thema="hell"]){${kontrastVariablen("dunkel")}}}}`);
+    z.push(`:root.weniger-bewegung{${bewegungVariablen()}}`);
+    z.push(`@media (prefers-reduced-motion: reduce){:root{${bewegungVariablen()}}}`);
+  }
+  return z.join("\n");
+};
+
+export const v4Variablen = () => `${v4SchriftStil()}
 :root{${festeVariablen()}${farbVariablen("hell")}color-scheme:light;}
 @media (prefers-color-scheme: dark){
   :root:not([data-v4-thema="hell"]){${farbVariablen("dunkel")}color-scheme:dark;}
 }
 :root[data-v4-thema="dunkel"]{${farbVariablen("dunkel")}color-scheme:dark;}
 :root[data-v4-thema="hell"]{${farbVariablen("hell")}color-scheme:light;}
+${v4ModiStil(false)}
 `;
 
 /* V4-2b: Variablen der Anwendung. Die App-Schicht (app-stil.js, html[data-v4-app]) liest nur var(--v4-…).
    Der Einstiegsstil (<style id="v4-stil">) fehlt nach Neuladen mit Sitzung und folgt dem System bzw.
    data-v4-thema. Darum bringt der App-Stil die Variablen selbst mit, gebunden an data-thema der Anwendung.
    Spezifität (0,3,0) liegt über allen Regeln des Einstiegsstils, auch wenn dieser noch eingehängt ist. */
-export const v4AppVariablen = () => `
+export const v4AppVariablen = () => `${v4SchriftStil()}
 :root[data-v4-app]{${festeVariablen()}}
 :root[data-v4-app][data-thema="hell"]{${farbVariablen("hell")}}
 :root[data-v4-app][data-thema="dunkel"]{${farbVariablen("dunkel")}}
+${v4ModiStil(true)}
 `;
 
 export const v4Komponenten = () => `
 /* Fokus: überall sichtbar, nie nur Farbe — Ring mit Abstand */
 html[data-v4-aktiv] :focus-visible,
 .v4-karte :focus-visible, .v4-dialog :focus-visible{
-  outline:var(--v4-fokus-breite) solid var(--v4-focus); outline-offset:var(--v4-fokus-abstand);}
+  outline:var(--v4-fokus-breite) solid var(--v4-focus); outline-offset:var(--v4-fokus-abstand);
+  box-shadow:0 0 0 var(--v4-fokus-abstand) var(--v4-focus-innen);}
+/* Zweiter Ring (DS-F1 A): Der Fokus ist ein eigener Ton (blau, nie Amber/Kupfer) und trägt innen einen zweiten Ring in
+   --v4-focus-innen; auf Akzent-, Glas- und dunklen Flächen erreicht mindestens einer der beiden 3:1. */
 
 /* Karte. Glas nur als ausdrückliche Variante, sonst opake Fläche. */
 .v4-karte{background:var(--v4-flaeche); color:var(--v4-text); border:1px solid var(--v4-line);
