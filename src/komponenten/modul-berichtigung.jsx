@@ -62,7 +62,7 @@ export function ModulBerichtigung({ m, akt, liste = BRANCHENMODULE }) {
   const [meldung, setMeldung] = useState("");
   const [laeuft, setLaeuft] = useState(false);
   if (!m || !Array.isArray(m[BERICHTIGUNG_FELD]) || !akt || typeof akt.modulBerichtigen !== "function") return null;
-  const bisher = m[BERICHTIGUNG_FELD].filter((b) => b && typeof b === "object" && Object.prototype.hasOwnProperty.call(b, "wert"));
+  const bisher = m[BERICHTIGUNG_FELD].filter((b) => b && typeof b === "object" && (Object.prototype.hasOwnProperty.call(b, "wert") || b.geloescht === true));
   const datensaetze = berichtigbareDatensaetze(m, liste);
   const r = berichtigungRumpf(m, f, liste);
   const setze = (k) => (e) => setF((x) => ({ ...x, [k]: e.target.value }));

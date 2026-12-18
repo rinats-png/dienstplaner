@@ -389,7 +389,7 @@ export function VertragsdatenKarte({ vorgabe, detailVorgabe, fehlerVorgabe } = {
   const fehler = m.fehler || fehlerVorgabe || null;
   const oeffnen = async (v) => {
     m.setFehler(null);
-    try { const d = await SP.vertragLesenEinzeln(v.raum, v.mandantId); setDetail(d && { ...d.vertrag, laufzeit: d.laufzeit, preisankuendigung: d.preisankuendigung, erklaerungen: d.erklaerungen, zahlung: d.zahlung, fristen: d.fristen }); setWechsel({ nach: "", am: heute(), beginn: "", ende: "", vermerk: "" }); }
+    try { const d = await SP.vertragLesenEinzeln(v.raum, v.mandantId); setDetail(d && { ...d.vertrag, laufzeit: d.laufzeit, preisankuendigung: d.preisankuendigung, erklaerungen: d.erklaerungen, buchungen: d.buchungen, zahlung: d.zahlung, fristen: d.fristen }); setWechsel({ nach: "", am: heute(), beginn: "", ende: "", vermerk: "" }); }
     catch (e) { m.setFehler(e.message); }
   };
   const anlegen = () => m.mitCode(async (c) => {

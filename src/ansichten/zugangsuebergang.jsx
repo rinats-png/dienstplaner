@@ -40,7 +40,7 @@ function useFokusZurueck(laeuft) {
 
 /* W198 (F32): Geltungsbereich der Betriebsratscodes ohne Person — nur, wenn der Server `brGeltung` liefert
    (CENTRIC_BR_GELTUNG_SERVER). Die Leitung wählt je Code eine Einheit oder „Alle Einheiten“; der Server prüft und protokolliert. */
-function BrGeltung({ br, api, nachher }) {
+function BrGeltung({ br, api, nachher, alleErlaubt = true }) {
   const [laeuft, setLaeuft] = useState(false);
   const [fehler, setFehler] = useState(null);
   const ziel = useFokusZurueck(laeuft);
@@ -76,7 +76,7 @@ function BrGeltung({ br, api, nachher }) {
                   onChange={(e) => setzen(c, e.target.value, e.target)}>
                   <option value="">Festlegen …</option>
                   {br.einheiten.map((e) => <option key={e.id} value={e.id}>{e.name}</option>)}
-                  <option value="ALLE">Alle Einheiten</option>
+                  {alleErlaubt && <option value="ALLE">Alle Einheiten</option>}
                 </Sel> : "über den Betreiber"}</td>
             </tr>))}
         </tbody>
@@ -335,8 +335,10 @@ export function ZugangsUebergang({ sitz, api = SP, oeffnePerson, vorgabe = null 
   useEffect(() => { laden(); }, []);   // eslint-disable-line react-hooks/exhaustive-deps
 
   if (fehler && !stand) return null;
+  const alleErlaubt = !((sitz && sitz.mandant && Array.isArray(sitz.mandant.einheiten) ? sitz.mandant.einheiten : [])
+    .some((e) => e && String(e.id) === "ALLE"));
   const br = stand && stand.brGeltung && Array.isArray(stand.brGeltung.codes) && stand.brGeltung.codes.length
-    && Array.isArray(stand.brGeltung.einheiten) ? <BrGeltung br={stand.brGeltung} api={api} nachher={laden} /> : null;
+    && Array.isArray(stand.brGeltung.einheiten) ? <BrGeltung br={stand.brGeltung} api={api} nachher={laden} alleErlaubt={alleErlaubt} /> : null;
   /* Einheiten aus dem eigenen Betrieb (der Server prüft den Wert erneut); „ALLE“ steht als eigene Wahl. */
   const einheiten = ((sitz && sitz.mandant && sitz.mandant.einheiten) || []).filter((e) => e && e.id !== undefined && e.id !== null && String(e.id) !== "ALLE")
     .map((e) => ({ id: String(e.id), name: e.name || String(e.id) }));

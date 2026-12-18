@@ -234,9 +234,11 @@ function Traeger({ ui, gesperrt, sperren }) {
           <div><strong>Antrag gestellt.</strong> Fallnummer (erscheint nur dieses eine Mal):</div>
           <div style={{ ...MONO, fontSize: 16, fontWeight: 600 }}>{fall.fall}</div>
           <Kopieren text={fall.fall || ""} was="Fallnummer" ui={ui} />
-          <div>Offen bis {zeitText(fall.gueltigBis) || `${ANTRAG_STUNDEN} Stunden nach dem Antrag`}. Nenne die Fallnummer den beiden Leitungen,
-            wenn du dich bei ihnen ausweist. Das Abschlusstoken bekommst du von der zweiten Leitung persönlich oder am Telefon
-            und löst es danach hier ein; es gilt {TOKEN_MINUTEN} Minuten.</div>
+          <div>Offen bis {zeitText(fall.gueltigBis) || `${fall.vertretung ? 48 : ANTRAG_STUNDEN} Stunden nach dem Antrag`}. Nenne die Fallnummer{" "}
+            {fall.vertretung
+              ? "der Leitung und der hinterlegten Vertretung (oder zwei Vertretungen, falls keine weitere Leitung vorhanden ist), wenn du dich ausweist. Freigegeben wird frühestens 24 Stunden nach dem Antrag. Das Abschlusstoken gilt "
+              : "den beiden Leitungen, wenn du dich bei ihnen ausweist. Das Abschlusstoken bekommst du von der zweiten Leitung persönlich oder am Telefon und löst es danach hier ein; es gilt "}
+            {TOKEN_MINUTEN} Minuten{fall.vertretung ? "; nach der zweiten Freigabe bekommst du es persönlich oder am Telefon und löst es hier ein." : "."}</div>
         </div>}
       </>}
       {einrichtung && <>
@@ -267,7 +269,7 @@ function Traeger({ ui, gesperrt, sperren }) {
 
 /* ------------------------------------------------------------------------ Leitung */
 
-const LEER = { zugangscode: "", code: "", fall: "", personalnummer: "", verfahren: "", aktenzeichen: "", grund: "" };
+const LEER = { zugangscode: "", code: "", fall: "", personalnummer: "", verfahren: "", aktenzeichen: "", rueckrufweg: "", grund: "" };
 
 function Freigabe({ ui, gesperrt, sperren }) {
   const h = useHalter();
@@ -297,7 +299,7 @@ function Freigabe({ ui, gesperrt, sperren }) {
       if (a.daten.stufe === "freigegeben") { setLokal(null); halter.setzen("freigabe", a.daten); } else setLokal(a.daten);
       return;
     }
-    setF((x) => ({ ...x, zugangscode: "", code: "", personalnummer: "" }));      // Misserfolg: Einmalwerte und Nummer leeren
+    setF((x) => ({ ...x, zugangscode: "", code: "", personalnummer: "", rueckrufweg: "" }));      // Misserfolg: Einmalwerte und Nummer leeren
     if (a.art === "nicht-verfuegbar") { sperren(); return; }
     setMeldung({ art: "fehler", text: a.text });
   };
@@ -359,6 +361,9 @@ function Freigabe({ ui, gesperrt, sperren }) {
         : <>
           <Wahl legende="Verfahren der Identitätsprüfung" name="verlust-verfahren" liste={VERFAHREN} wert={f.verfahren}
             setWert={wahl("verfahren")} />
+          {f.verfahren === "rueckruf" && (
+            <ui.Field label="Kennung des Rückrufwegs (im Vertretungsfall)" hint="Nur erforderlich, wenn der Rückruf im Vertretungsfall über einen vorab hinterlegten Kontaktweg lief.">
+              <ui.Inp {...EINMAL} maxLength={40} value={f.rueckrufweg} onChange={setze("rueckrufweg")} /></ui.Field>)}
           <ui.Field label="Aktenzeichen (freiwillig)" hint="Verweis auf deine Unterlagen zur Prüfung, keine Personendaten.">
             <ui.Inp {...EINMAL} value={f.aktenzeichen} onChange={setze("aktenzeichen")} /></ui.Field>
         </>}

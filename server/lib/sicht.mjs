@@ -1052,7 +1052,7 @@ export function bestandSicht(bestand, sitzung, eigener, optionen) {
       const geltung = brGeltung(eigener, sitzung);
       /* F32 (W186): serverseitig auf den Geltungsbereich begrenzt (brGeltungFiltern); betriebsweit („ALLE“) wie bisher.
          Nur mit CENTRIC_BR_GELTUNG_SERVER (Vorgabe aus) — ohne Schalter wie vor W186 (Einschaltvoraussetzung F32-BR-GELTUNG.md). */
-      if (brGeltungServerAn() && sitzung.einheit !== BR_BETRIEBSWEIT) aus.mandanten[0] = brGeltungFiltern(aus.mandanten[0], eigener, geltung.einheit);
+      if (brGeltungServerAn() && geltung.einheit !== BR_BETRIEBSWEIT) aus.mandanten[0] = brGeltungFiltern(aus.mandanten[0], eigener, geltung.einheit);
       aus.mandanten[0].sichtGeltung = geltung;
     }
     /* Anheften (WP-I7 Teil 7, Betreiberentscheidung 27.11.): Beschäftigte sehen an ihren EIGENEN Einteilungen den Hinweis „Fest
@@ -1075,11 +1075,15 @@ export function bestandSicht(bestand, sitzung, eigener, optionen) {
  * @param {any} m gespeicherter eigener Betrieb @param {any} sitzung
  * @returns {{ einheit: string | null }}
  */
+/** Hat der Betrieb eine Einheit mit der Kennung „ALLE“? Dann ist „ALLE“ mehrdeutig (wie br-einheit.mjs / br-inventur.mjs, fail-closed). @param {any} m */
+const alleAlsEinheit = (m) => liste(m && m.einheiten).some((x) => x && typeof x === "object" && String(x.id) === BR_BETRIEBSWEIT);
+
 export function brGeltung(m, sitzung) {
   const e = sitzung ? sitzung.einheit : null;
   /* W197 (F32-Wortlaut, Betreiber): ausdrücklich betriebsweit eingeräumt („ALLE“) ist nicht „unklar“. Die Daten sind dieselben
-     wie bisher (ungefiltert, siehe oben); das Feld sagt der Oberfläche nur, dass alle Einheiten gezeigt werden dürfen. */
-  if (e === BR_BETRIEBSWEIT) return { einheit: BR_BETRIEBSWEIT };
+     wie bisher (ungefiltert, siehe oben); das Feld sagt der Oberfläche nur, dass alle Einheiten gezeigt werden dürfen.
+     Trägt zugleich eine Einheit die Kennung „ALLE“, bleibt die Einräumung mehrdeutig (keine Einzelpersonendaten). */
+  if (e === BR_BETRIEBSWEIT) return { einheit: alleAlsEinheit(m) ? null : BR_BETRIEBSWEIT };
   if ((typeof e !== "string" && typeof e !== "number") || String(e) === "") return { einheit: null };
   const treffer = liste(m && m.einheiten).filter((x) => x && typeof x === "object" && x.id !== undefined && x.id !== null && String(x.id) === String(e));
   return { einheit: treffer.length === 1 ? String(e) : null };
@@ -1118,8 +1122,10 @@ function geltungPruefer(roh, einheit) {
  * @returns {((pid: any, tag: string) => boolean) | null}
  */
 export function brGeltungTagFuer(roh, sitzung) {
-  if (!brGeltungServerAn() || !sitzung || sitzung.rolle !== "betriebsrat" || !ohnePerson(sitzung) || sitzung.einheit === BR_BETRIEBSWEIT) return null;
-  const { drin } = geltungPruefer(roh, brGeltung(roh, sitzung).einheit);
+  if (!brGeltungServerAn() || !sitzung || sitzung.rolle !== "betriebsrat" || !ohnePerson(sitzung)) return null;
+  const geltung = brGeltung(roh, sitzung);
+  if (geltung.einheit === BR_BETRIEBSWEIT) return null;
+  const { drin } = geltungPruefer(roh, geltung.einheit);
   return (pid, tag) => drin(pid, tag, tag);
 }
 

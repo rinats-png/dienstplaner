@@ -691,8 +691,8 @@ export async function lies() {
   if (etag === null || etag === undefined) { etag = daten.etag; gelesen = daten.bestand; }
   /* IMP-6/P2-24 B: Pflege der Schichtmodelle nur, wenn der Server den Schalter meldet (fehlt die Angabe: aus). */
   schichtmodellPflegeSetzen(daten.schichtmodellPflege === true);
-  /* W205 (§ 13 JArbSchG, dunkel): Hinweis nur, wenn der Server den Schalter meldet (fehlt die Angabe: aus). */
-  jugendfreizeitSetzen(daten.jugendFreizeitHinweis === true);
+  /* W205 (§ 13 JArbSchG, dunkel): Hinweis nur, wenn eine frische Antwort des Servers den Schalter meldet (fehlt die Angabe: aus). */
+  if (!ausSpeicher) jugendfreizeitSetzen(daten.jugendFreizeitHinweis === true);
   /* Auswertungskarten der Leitung: nur, wenn der Server den jeweiligen Schalter meldet. */
   auswertungSchalterSetzen(daten);
   /* W9-Lohn: Lohnschalter nur, wenn der Server sie meldet (fehlt die Angabe: alle aus). */
@@ -3108,7 +3108,7 @@ export async function gemeinsameZugaenge() {
 export async function brEinheitSetzen({ kennung, einheit }) {
   const a = await fetch("/api/zugang-br-einheit", { method: "POST", headers: kopf(), body: JSON.stringify({ kennung, einheit }) });
   const d = await a.json().catch(() => ({}));
-  if (!a.ok) { const f = new Error(d.fehler || "Der Geltungsbereich konnte nicht festgelegt werden."); f.status = a.status; throw f; }
+  if (!a.ok) { const f = new Error(d.text || d.fehler || "Der Geltungsbereich konnte nicht festgelegt werden."); f.status = a.status; throw f; }
   return d;
 }
 

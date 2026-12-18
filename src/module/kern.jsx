@@ -103,17 +103,23 @@ function datensatzText(m, x) {
  *   anfang?: any }} props anfang: Formularstand (Prüfungen)
  */
 export function AusnahmewegKarte({ m, mod, onAusfuehren, anfang }) {
-  const [f, setF] = useState(() => anfang || leeresFormular());
-  const [schritt, setSchritt] = useState(anfang && anfang.schritt === "bestaetigen" ? "bestaetigen" : "formular");
+  const nachtragAn = Array.isArray(m && m.modulBerichtigungen);
+  const [f, setF] = useState(() => {
+    const start = anfang || leeresFormular();
+    return nachtragAn && start.art === "berichtigung" ? { ...start, art: "loeschung", grund: "art17" } : start;
+  });
+  const [schritt, setSchritt] = useState(anfang && anfang.schritt === "bestaetigen" && !(nachtragAn && anfang.art === "berichtigung") ? "bestaetigen" : "formular");
   const [erledigt, setErledigt] = useState(false);
   const liste = eintraegeListe(m, mod);
-  const angabe = ausnahmeAngabe(m, mod, f);
+  const angabe = nachtragAn && f.art === "berichtigung"
+    ? { fehler: "Berichtigungen nach Art. 16 DSGVO laufen als Nachtrag im Bereich „Datenschutz“." }
+    : ausnahmeAngabe(m, mod, f);
   const gruende = Object.keys(AUSNAHME_GRUENDE).filter((g) => AUSNAHME_GRUND_ARTEN[g].includes(f.art));
   const setze = (k, v) => setF((x) => ({ ...x, [k]: v }));
   const waehle = (feld, k, an) => setF((x) => ({ ...x, auswahl: { ...x.auswahl, [feld]: { ...(x.auswahl[feld] || {}), [k]: an } } }));
   const neuWert = (feld, k, v) => setF((x) => ({ ...x, neu: { ...x.neu, [feld]: { ...((x.neu || {})[feld] || {}), [k]: v } } }));
-  const art = (a) => setF((x) => ({ ...x, art: a, grund: AUSNAHME_GRUND_ARTEN[x.grund] && AUSNAHME_GRUND_ARTEN[x.grund].includes(a) ? x.grund
-    : (a === "loeschung" ? "art17" : "art16") }));
+  const art = (a) => setF((x) => ({ ...x, art: nachtragAn ? "loeschung" : a, grund: AUSNAHME_GRUND_ARTEN[x.grund] && AUSNAHME_GRUND_ARTEN[x.grund].includes(nachtragAn ? "loeschung" : a) ? x.grund
+    : ((nachtragAn ? "loeschung" : a) === "loeschung" ? "art17" : "art16") }));
   if (erledigt) return <p role="status" style={{ margin: "8px 0 0" }}>{erledigt}</p>;
   return (
     <section aria-label={`Datenschutz-Ausnahmeweg ${mod.name}`} style={{ ...RAHMEN, marginTop: 8, display: "grid", gap: 8 }}>
@@ -122,7 +128,8 @@ export function AusnahmewegKarte({ m, mod, onAusfuehren, anfang }) {
         Datensätze; der Vorgang wird ohne Personenbezug protokolliert und bleibt auch nach einer Wiederherstellung wirksam.</p>
       {schritt === "formular" && (<>
         <label style={FELD}>Art<select value={f.art} onChange={(e) => art(e.target.value)} style={EINGABE}>
-          <option value="loeschung">Löschung</option><option value="berichtigung">Berichtigung</option></select></label>
+          <option value="loeschung">Löschung</option>{!nachtragAn && <option value="berichtigung">Berichtigung</option>}</select></label>
+        {nachtragAn && <p style={{ margin: 0 }}>Berichtigungen nach Art. 16 DSGVO laufen als Nachtrag im Bereich „Datenschutz“ (das Original bleibt erhalten).</p>}
         <label style={FELD}>Grund<select value={f.grund} onChange={(e) => setze("grund", e.target.value)} style={EINGABE}>
           {gruende.map((g) => <option key={g} value={g}>{AUSNAHME_GRUENDE[g]}</option>)}</select></label>
         <label style={FELD}>Aktenzeichen (optional — keine Namen; Ziffern, wahlweise mit 2 bis 5 Großbuchstaben davor, z. B. DS-2026-014)
