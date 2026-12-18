@@ -7067,12 +7067,12 @@ async function behandeln(req, context, ctx) {
         await protokoll("vollausgabe", kennung(req, s), "abgewiesen", `Schlüssel · ohne export.data · ${va.betrieb.id}`);
         return antwort({ fehler: "Dieser Schlüssel darf keine Personaldaten ausgeben." }, 403);
       }
-      await protokoll("vollausgabe", kennung(req, s), "erfolg", s.nurSicherung
-        ? `Schlüssel · ${skUmfangAnzeige(s)} · ${typeof s.zweck === "string" ? s.zweck : "ohne Zweck"} · ${va.betrieb.id}`
-        : `Sitzung · ${va.betrieb.id}`);
       const marke = new Date().toISOString().slice(0, 19).replace(/[:T]/g, "-");
       const nachweiseV = await nachweiseLesenStreng(store, s.bestand, va.betrieb.id);
       const historieV = planhistorieSicht(await planhistorieLesen(store, s.bestand, va.betrieb.id), va.betrieb.personen);
+      await protokoll("vollausgabe", kennung(req, s), "erfolg", s.nurSicherung
+        ? `Schlüssel · ${skUmfangAnzeige(s)} · ${typeof s.zweck === "string" ? s.zweck : "ohne Zweck"} · ${va.betrieb.id}`
+        : `Sitzung · ${va.betrieb.id}`);
       return antwort({
         centric: "vollausgabe",
         fassung: 2,

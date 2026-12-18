@@ -73,7 +73,7 @@ export function planhistorieFuerPerson(eintraege, personId, /** @type {number} *
 export async function planhistorieLesen(store, raum, mandantId) {
   const o = await store.get(planhistorieSchluessel(raum, mandantId), { type: "json" });
   if (o === null || o === undefined) return [];
-  if (!Array.isArray(o.eintraege)) throw new Error("Planhistorie: Ablage unlesbar");
+  if (!Array.isArray(o.eintraege)) throw Object.assign(new Error("Planhistorie: Ablage unlesbar"), { code: "BESTAND_UNLESBAR" });
   return o.eintraege;
 }
 

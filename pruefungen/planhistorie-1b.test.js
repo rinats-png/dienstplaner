@@ -236,4 +236,22 @@ describe("1B: historische Dienstpläne", () => {
     expect(html).not.toMatch(/<input|<select|<textarea|Löschen<\/button>/);
     expect(H.pruefTermin("2024-02-29")).toBe("2026-02-28");
   });
+
+  it("Unlesbare Planhistorie: BESTAND_UNLESBAR, 503 fail-closed ohne Teilausgabe und ohne falschen Erfolgs-Eintrag", async () => {
+    const { raum, t } = await neuerRaum();
+    const { getStore } = await import("../server/lib/ablage.mjs");
+    const spurStore = getStore({ name: "centric-spur" });
+    const tag = new Date().toISOString().slice(0, 10);
+    const vor = (await spurStore.list({ prefix: `${tag}/vollausgabe/` })).blobs.length;
+    await laden().setJSON(H.planhistorieSchluessel(raum, "m1"), { v: 1, mandantId: "m1", eintraege: "beschaedigt" });
+    await expect(H.planhistorieLesen(laden(), raum, "m1")).rejects.toMatchObject({ code: "BESTAND_UNLESBAR" });
+    const ph = await api(t.LT);
+    expect(ph).toMatchObject({ status: 503, code: "VORUEBERGEHEND" });
+    expect(ph.eintraege).toBeUndefined();
+    const va = await bestandWeg(t.LT, "vollausgabe");
+    expect(va).toMatchObject({ status: 503, code: "BESTAND_UNLESBAR" });
+    expect(va.bestand).toBeUndefined();
+    const nach = (await spurStore.list({ prefix: `${tag}/vollausgabe/` })).blobs.length;
+    expect(nach).toBe(vor);
+  });
 });
