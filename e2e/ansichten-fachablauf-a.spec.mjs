@@ -33,10 +33,6 @@ test.describe.serial("Ansichten-Fachabläufe A", () => {
   const dienst = (m, kurz) => m.dienstarten.find((d) => d.kurz === kurz);
   const person = (m, id) => m.personen.find((p) => p.id === id);
   const name = (m, id) => { const p = person(m, id); return `${p.nachname}, ${p.vorname.slice(0, 1)}.`; };
-  const phone = async (s, ziel) => {
-    await s.locator(".m-tabs").getByRole("button", { name: /^Mehr/ }).click();
-    await s.getByRole("button", { name: new RegExp(`^${ziel}\\b`) }).first().click();
-  };
 
   test("A0 Einrichtung", async () => {
     const e = await testbetriebAnlegen("klinik", `ansicht-a-${Date.now().toString(36)}`, { nurPersonen: [LEITUNG, PLANER, SCHICHT, MA, BR, "km-p12", "km-p05"] });   // zeit-ok: nur eindeutiger Raumname
@@ -304,5 +300,245 @@ test.describe.serial("Ansichten-Fachabläufe A", () => {
     await geheZu(sv.s, "Lenkzeiten");
     await expect(sv.s.getByLabel(/^Lenkzeit in Minuten am/).first()).toBeDisabled();
     await sv.cx.close();
+  });
+
+  test("A5 Qualifikationen: neue Qualifikation, Person zuordnen, Abdeckung und Bedarf in der Matrix, löschen; Rechte", async ({ browser }) => {
+    const l = await sitzung(browser, "1024x768", C.codes[LEITUNG]);
+    const fehler = fehlerSammler(l.s, [{ pfad: "POST /api/einladung/stapel", status: 404 }]);   // Zustandsabfrage der Personalliste, Funktion aus
+    const abdeckung = (n) => l.s.getByRole("region", { name: n });
+
+    /* Neu anlegen (Betrieb, Leitung): die Qualifikation steht am Server und in der Matrix. */
+    await geheZu(l.s, "Betrieb");
+    const karte = l.s.locator(".karte", { has: l.s.getByRole("heading", { name: "Qualifikationen" }) }).last();
+    await l.s.getByRole("button", { name: "Hinzufügen" }).last().click();
+    await l.s.getByLabel("Name der Qualifikation").last().fill("Strahlenschutz Test");
+    await l.s.getByLabel("Kürzel der Qualifikation").last().fill("sst");
+    await warteAufServer(C.leitungT, (m) => m.qualifikationen.filter((q) => q.name === "Strahlenschutz Test").map((q) => q.kurz), ["SST"]);
+    const qid = (await mandant(C.leitungT)).qualifikationen.find((q) => q.name === "Strahlenschutz Test").id;
+    void karte;
+
+    await geheZu(l.s, "Qualifikationen");
+    await expect(abdeckung("Strahlenschutz Test")).toContainText("0 Personen");
+
+    /* Einer Person zuordnen (Personalakte, Planung/Leitung): die Matrix zählt sie. */
+    await geheZu(l.s, "Personal");
+    const p5 = person(C.m0, "km-p05");
+    await l.s.getByText(`${p5.nachname}, ${p5.vorname}`).first().click();
+    const akte = l.s.getByRole("dialog");
+    await akte.getByRole("button", { name: "Strahlenschutz Test" }).click();
+    await warteAufServer(C.leitungT, (m) => person(m, "km-p05").qualifikationen.includes(qid), true);
+    await l.s.keyboard.press("Escape");
+    await geheZu(l.s, "Qualifikationen");
+    await expect(abdeckung("Strahlenschutz Test")).toContainText("1 Person");
+    await expect(abdeckung("Strahlenschutz Test")).not.toContainText("Bedarf je Dienst");
+
+    /* Zusammenspiel: ein Bedarf je Dienst (Dienstart) macht die Lücke sichtbar: zwei verlangt, eine da → kritisch. */
+    const op = dienst(C.m0, "OP");
+    await schreiben(C.leitungT, (m) => { dienst(m, "OP").mindestQual = { ...(dienst(m, "OP").mindestQual || {}), [qid]: 2 }; });
+    await l.s.reload();
+    await geheZu(l.s, "Qualifikationen");
+    await expect(abdeckung("Strahlenschutz Test")).toContainText("Bedarf je Dienst 2");
+    await expect(abdeckung("Strahlenschutz Test")).toContainText(/hat nur 0|hat nur 1|Engpass/);
+    await expect(l.s.getByText("Kritisch").first()).toBeVisible();
+    void op;
+
+    /* Rechte am Server: Beschäftigte legen keine Qualifikation an und stellen sich keine zu. */
+    await versuch(C.maT, (m) => { person(m, "km-p04").qualifikationen = [...person(m, "km-p04").qualifikationen, qid]; });
+    await versuch(C.maT, (m) => { m.qualifikationen.push({ id: "q-fremd", name: "Eingeschleust", kurz: "EIN", farbe: "#000000" }); });
+    const nach = await mandant(C.leitungT);
+    expect(person(nach, "km-p04").qualifikationen.includes(qid), "Beschäftigte stellen sich keine Qualifikation zu").toBe(false);
+    expect(nach.qualifikationen.filter((q) => /Eingeschleust/.test(q.name)), "Beschäftigte legen keine Qualifikation an").toEqual([]);
+
+    /* Löschen (Betrieb, mit Rückfrage): Person und Bedarf verlieren den Bezug. */
+    await l.s.reload();
+    await geheZu(l.s, "Betrieb");
+    const zeile = l.s.locator("div", { has: l.s.getByLabel("Name der Qualifikation") }).filter({ has: l.s.locator('input[value="Strahlenschutz Test"]') }).last();
+    await zeile.getByRole("button", { name: "Entfernen" }).click();
+    await warteAufServer(C.leitungT, (m) => m.qualifikationen.some((q) => q.id === qid), false);
+    await warteAufServer(C.leitungT, (m) => [person(m, "km-p05").qualifikationen.includes(qid), Object.keys(dienst(m, "OP").mindestQual || {}).includes(qid)], [false, false]);
+    expect(fehler, "keine Konsolen-, Seiten- oder Netzfehler").toEqual([]);
+    await l.cx.close();
+  });
+
+  test("A6 Verteilung: Leitung sieht alle mit Abweichung, Schichtverantwortung nur den eigenen Bereich, Plan wirkt; Betriebsrat/Beschäftigte ohne", async ({ browser }) => {
+    const tage = ["2026-11-13", "2026-11-14"];
+    await schreiben(C.leitungT, (m) => { for (const d of tage) m.abweichungen[`km-p05|${d}`] = "N"; });
+    const p5 = person(C.m0, "km-p05"), p21 = person(C.m0, "km-p21");
+    const l = await sitzung(browser, "1024x768", C.codes[LEITUNG]);
+    const fehler = fehlerSammler(l.s);
+    await geheZu(l.s, "Verteilung");
+    await expect(l.s.getByRole("heading", { name: "Verteilung" }).first()).toBeVisible();
+    await l.s.getByRole("tab", { name: "Tabelle" }).click();
+    const reihe = (s, p) => s.locator("tr", { hasText: `${p.nachname}, ${p.vorname}` });
+    await expect(reihe(l.s, p5), "Plan wirkt: zwei Nachtdienste von km-p05").toBeVisible();
+    await expect(reihe(l.s, p5).locator('td[data-label="Nachtdienste"]')).toContainText(/^2/);
+    await expect(reihe(l.s, p21)).toBeVisible();
+    const alle = await l.s.locator("tbody tr").count();
+    expect(alle, "Leitung sieht den ganzen Betrieb").toBeGreaterThan(30);
+    await expect(reihe(l.s, p5).locator('td[data-label="Nachtdienste"]')).toContainText(/[+−]\d/);   // Abweichung vom Mittel nur für Leitung und Planung
+    await l.s.getByRole("tab", { name: "6 Monate" }).click();
+    await expect(l.s.getByRole("tab", { name: "6 Monate" })).toHaveAttribute("aria-selected", "true");
+    await l.s.getByRole("tab", { name: "Diagramm" }).click();
+    await expect(l.s.getByText("Wochenenddienste je Person")).toBeVisible();
+    expect(fehler, "keine Konsolen-, Seiten- oder Netzfehler").toEqual([]);
+    await l.cx.close();
+
+    /* Schichtverantwortung (Einheit e1): nur Personen des eigenen Bereichs, ohne Rangfolge und Abweichung. */
+    const sv = await sitzung(browser, "1024x768", C.codes[SCHICHT]);
+    await geheZu(sv.s, "Verteilung");
+    await expect(reihe(sv.s, p5)).toBeVisible();
+    await expect(reihe(sv.s, p21), "Personen anderer Bereiche fehlen").toHaveCount(0);
+    expect(await sv.s.locator("tbody tr").count()).toBeLessThan(alle);
+    await expect(sv.s.getByRole("tab", { name: "Diagramm" })).toHaveCount(0);
+    await expect(reihe(sv.s, p5).locator('td[data-label="Nachtdienste"]')).not.toContainText(/[+−]\d/);
+    await sv.cx.close();
+
+    /* Betriebsrat: Eintrag fehlt in jedem Bereich der Navigation. */
+    const br = await sitzung(browser, "1024x768", C.codes[BR]);
+    const kopf = br.s.getByRole("navigation", { name: "Bereiche" });
+    const n = await kopf.getByRole("button").count();
+    for (let i = 0; i < n; i++) {
+      await kopf.getByRole("button").nth(i).click();
+      await expect(br.s.getByRole("navigation", { name: /^Ansichten in/ }).getByRole("button", { name: /^Verteilung/ })).toHaveCount(0);
+    }
+    await br.cx.close();
+  });
+
+  test("A7 Zeitachse: Tag, Woche, Personen, Suche, Mindeststärke in der Besetzung, Tag öffnen", async ({ browser }) => {
+    const tag = "2026-11-16";
+    const S = dienst(C.m0, "S"), F = dienst(C.m0, "F");
+    await schreiben(C.leitungT, (m) => { m.abweichungen[`km-p06|${tag}`] = "S"; const d = dienst(m, "S"); d.mindest = { ...(d.mindest || {}), mo_do: 3 }; });
+    const l = await sitzung(browser, "1024x768", C.codes[LEITUNG]);
+    const fehler = fehlerSammler(l.s);
+    await geheZu(l.s, "Zeitachse");
+    await expect(l.s.getByRole("heading", { name: "Zeitachse" })).toBeVisible();
+    await l.s.getByRole("tab", { name: "Tag" }).click();
+    await l.s.getByRole("button", { name: "Weiter" }).click();
+    await l.s.getByRole("button", { name: "Weiter" }).click();
+    const balkenS = l.s.getByRole("button", { name: new RegExp(`${S.name}.*1 von 3 besetzt`) });
+    await expect(balkenS, "Mindeststärke 3 wirkt auf die Besetzungsanzeige").toBeVisible();
+    await expect(l.s.getByRole("button", { name: new RegExp(`${F.name}.*besetzt`) }).first()).toBeVisible();
+
+    /* Suche nach der Person blendet fremde Dienste aus; Zurücksetzen holt sie wieder. */
+    const p6 = person(C.m0, "km-p06");
+    await l.s.getByPlaceholder("Dienstart oder Person …").fill(p6.nachname);
+    await expect(balkenS).toBeVisible();
+    await expect(l.s.getByRole("button", { name: new RegExp(`${F.name}.*besetzt`) })).toHaveCount(0);
+    await l.s.getByRole("button", { name: "Zurücksetzen" }).click();
+    await expect(l.s.getByRole("button", { name: new RegExp(`${F.name}.*besetzt`) }).first()).toBeVisible();
+
+    /* Personenansicht und Wochenansicht zeigen dieselbe Einteilung. */
+    await l.s.getByRole("tab", { name: "Personen" }).click();
+    await expect(l.s.getByText(`${p6.nachname}, ${p6.vorname.slice(0, 1)}.`).first()).toBeVisible();
+    await l.s.getByRole("tab", { name: "Woche" }).click();
+    await expect(l.s.getByRole("button", { name: new RegExp(`${S.kurz}.*1 von 3|${S.name}`) }).first()).toBeVisible();
+
+    /* Neu laden: dieselbe Ansicht, kein Fehler; „nur knappe Tage“ lässt sich schalten. */
+    await l.s.reload();
+    await geheZu(l.s, "Zeitachse");
+    await l.s.getByRole("switch").first().click().catch(() => l.s.getByText("nur knappe Tage").click());
+    await expect(l.s.getByRole("heading", { name: "Zeitachse" })).toBeVisible();
+
+    /* Tag öffnen: ein Klick auf den Dienst öffnet den Tag zum Bearbeiten. */
+    await l.s.getByRole("tab", { name: "Tag" }).click();
+    await l.s.getByRole("button", { name: "Zurücksetzen" }).click();
+    await l.s.getByRole("button", { name: "Weiter" }).click();
+    await l.s.getByRole("button", { name: "Weiter" }).click();
+    await l.s.getByRole("button", { name: new RegExp(`${S.name}.*besetzt`) }).first().click();
+    await expect(l.s.getByRole("dialog")).toBeVisible();
+    await l.s.keyboard.press("Escape");
+    await expect(l.s.getByRole("dialog")).toHaveCount(0);
+    expect(fehler, "keine Konsolen-, Seiten- oder Netzfehler").toEqual([]);
+    await l.cx.close();
+  });
+
+  test("T0 Einrichtung (Telefon)", async () => {
+    const e = await testbetriebAnlegen("klinik", `ansicht-t-${Date.now().toString(36)}`, { nurPersonen: [LEITUNG, MA, "km-p05"] });   // zeit-ok: nur eindeutiger Raumname
+    C.codes = e.codes;
+    C.leitungT = await anmeldenApi(C.codes[LEITUNG]);
+    C.maT = await anmeldenApi(C.codes[MA]);
+    C.m0 = await mandant(C.leitungT);
+  });
+
+  test("T1 Telefon, Leitung: alle sieben Ansichten ohne Seitenquerscroll, Lenkzeit, Kompetenz, Einarbeitung und Belegung bedienbar", async ({ browser }) => {
+    const l = await sitzung(browser, "390x844", C.codes[LEITUNG]);
+    const fehler = fehlerSammler(l.s, [{ pfad: "POST /api/einladung/stapel", status: 404 }]);
+    const tag = "2026-11-10";
+
+    await geheZu(l.s, "Zeitachse");
+    await expect(l.s.getByRole("heading", { name: "Zeitachse" })).toBeVisible();
+    await ohneQuerscrollen(l.s, "Zeitachse");
+    await l.s.getByRole("tab", { name: "Personen" }).click();
+    await ohneQuerscrollen(l.s, "Zeitachse, Personen");
+
+    await geheZu(l.s, "Qualifikationen");
+    await expect(l.s.getByRole("heading", { name: "Qualifikationen" })).toBeVisible();
+    await ohneQuerscrollen(l.s, "Qualifikationen");
+
+    await geheZu(l.s, "Verteilung");
+    await expect(l.s.getByRole("heading", { name: "Verteilung" }).first()).toBeVisible();
+    await ohneQuerscrollen(l.s, "Verteilung");
+    await l.s.getByRole("tab", { name: "Tabelle" }).click();
+    await ohneQuerscrollen(l.s, "Verteilung, Tabelle");
+
+    await geheZu(l.s, "Lenkzeiten");
+    await l.s.getByLabel("Fahrerin oder Fahrer").selectOption("km-p05");
+    await l.s.getByLabel(`Lenkzeit in Minuten am ${tag}`).fill("420");
+    await l.s.getByLabel(`Kennzeichen am ${tag}`).fill("TS-T 1");
+    await warteAufServer(C.leitungT, (m) => (m.fahrzeiten || {})[`km-p05|${tag}`], { kennzeichen: "TS-T 1", lenkzeit: 420 });
+    await ohneQuerscrollen(l.s, "Lenkzeiten");
+
+    await geheZu(l.s, "Untergrenzen");
+    await l.s.locator("select").first().selectOption({ label: "Intensivstation" });
+    await l.s.getByLabel("Pflegesensitiver Bereich").selectOption("intensiv");
+    await warteAufServer(C.leitungT, (m) => m.einheiten.find((e) => e.id === "e3").ppugvBereich, "intensiv");
+    await l.s.getByLabel("Patienten am 2026-11-16, Tag").fill("8");
+    await warteAufServer(C.leitungT, (m) => (m.belegung || {})["e3|2026-11-16|tag"], { patienten: 8 });
+    await ohneQuerscrollen(l.s, "Untergrenzen");
+
+    await geheZu(l.s, "Kompetenzen");
+    await l.s.getByRole("button", { name: "Kompetenz anlegen", exact: true }).click();
+    const blatt = l.s.getByRole("dialog");
+    await blatt.getByLabel("Bezeichnung").fill("Handscanner Einweisung");
+    await ohneQuerscrollen(l.s, "Kompetenz anlegen (Blatt)");
+    await blatt.getByRole("button", { name: "Speichern" }).click();
+    await warteAufServer(C.leitungT, (m) => (m.kompetenzen || []).map((k) => k.name), ["Handscanner Einweisung"]);
+    await expect(l.s.getByRole("dialog")).toHaveCount(0);
+    await ohneQuerscrollen(l.s, "Kompetenzen");
+
+    await geheZu(l.s, "Einarbeitung");
+    await l.s.getByRole("button", { name: "Einarbeitung anlegen" }).first().click();
+    await blatt.getByLabel("Neue Kraft").selectOption("km-p05");
+    await blatt.getByLabel("Begleitung").selectOption("km-p06");
+    await ohneQuerscrollen(l.s, "Einarbeitung anlegen (Blatt)");
+    await blatt.getByRole("button", { name: "Anlegen" }).click();
+    await warteAufServer(C.leitungT, (m) => (m.einarbeitung || []).map((x) => [x.personId, x.mentorId]), [["km-p05", "km-p06"]]);
+    await expect(l.s.getByRole("dialog")).toHaveCount(0);
+    await ohneQuerscrollen(l.s, "Einarbeitung");
+
+    /* Wiederaufruf am Telefon. */
+    await l.s.reload();
+    await geheZu(l.s, "Lenkzeiten");
+    await l.s.getByLabel("Fahrerin oder Fahrer").selectOption("km-p05");
+    await expect(l.s.getByLabel(`Lenkzeit in Minuten am ${tag}`)).toHaveValue("420");
+    expect(fehler, "keine Konsolen-, Seiten- oder Netzfehler").toEqual([]);
+    await l.cx.close();
+  });
+
+  test("T2 Telefon, Beschäftigte: ohne Qualifikationen, Kompetenzen, Einarbeitung, Verteilung, Untergrenzen; Lenkzeiten nur lesend", async ({ browser }) => {
+    const a = await sitzung(browser, "390x844", C.codes[MA]);
+    const fehler = fehlerSammler(a.s, [{ pfad: "POST /api/einladung/stapel", status: 404 }]);
+    await a.s.locator(".m-tabs").getByRole("button", { name: /^Mehr/ }).click();
+    for (const n of ["Qualifikationen", "Kompetenzen", "Einarbeitung", "Verteilung", "Untergrenzen"]) {
+      await expect(a.s.getByRole("button", { name: new RegExp(`^${n}\\b`) }), `${n} fehlt im Menü der Beschäftigten`).toHaveCount(0);
+    }
+    const lenk = a.s.getByRole("button", { name: /^Lenkzeiten\b/ });
+    if (await lenk.count()) {
+      await lenk.first().click();
+      await ohneQuerscrollen(a.s, "Lenkzeiten (Beschäftigte)");
+      for (const f of await a.s.getByLabel(/^Lenkzeit in Minuten am/).all()) await expect(f).toBeDisabled();
+    }
+    expect(fehler, "keine Konsolen-, Seiten- oder Netzfehler").toEqual([]);
+    await a.cx.close();
   });
 });

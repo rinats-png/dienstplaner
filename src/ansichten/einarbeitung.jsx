@@ -59,7 +59,7 @@ export function Einarbeitung({ sitz, akt }) {
                   </div>
                   <span className="symbolfeld klein a1" aria-hidden="true"><Icon n="tausch" size={15} /></span>
                   {e.mentor ? <Avatar person={e.mentor} /> : null}
-                  <div style={{ minWidth: 0, flex: 1 }}>
+                  <div style={{ minWidth: 0, flex: "1 1 130px" }}>
                     <div style={{ fontSize: 15.5, fontWeight: 640 }}>{e.mentor ? `${e.mentor.vorname} ${e.mentor.nachname}` : "nicht zugeordnet"}</div>
                     <div style={{ fontSize: 12.5, color: C.dim }}>begleitet</div>
                   </div>
