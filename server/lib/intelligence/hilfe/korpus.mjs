@@ -45,6 +45,20 @@ export const HILFE_KORPUS = Object.freeze([
     schlagworte: "protokoll aenderungsprotokoll auswertung betriebsrat wer hat geaendert nachweis lesen",
     text: "Das Änderungsprotokoll hält fest, wer wann was geändert hat. Wer das Recht zur Einsicht hat, liest es unter den Auswertungen. Die Rolle Betriebsrat prüft und liest, sie ändert den Plan nicht und kann keine Einträge verändern." },
 
+  /* ------------------------------------------- Demo-Betrieb und erste Schritte (regelbasierte Hilfe, Betreiberauftrag 18.12.) */
+  { id: "h-demo-betrieb", titel: "Demo-Betrieb: was er ist und wie lange er läuft", recht: "plan.view.own", modell: true,
+    schlagworte: "demo demobetrieb testbetrieb testzeitraum probe ausprobieren kostenlos vertrag ablauf dreissig tage geloescht frist",
+    text: "Ein Demo-Betrieb ist ein Betrieb zum Ausprobieren: kostenlos, ohne Vertrag, es wird nichts gebucht und nichts berechnet. Bitte nur erfundene Daten eintragen. Er läuft 30 Tage; danach weist die Anmeldung ab, und der Betrieb bleibt noch 90 Tage gespeichert, bevor er gelöscht wird. Wie viele Tage bleiben, zeigt eine Leiste oben in der Anwendung in den letzten zwei Wochen. Die Organisationsleitung kann die Daten vorher unter „Verwaltung“, „Datenmitnahme“ als Tabellen mitnehmen." },
+  { id: "h-erster-plan", titel: "Der erste Plan: Schritt für Schritt", recht: "plan.edit.all", modell: true,
+    schlagworte: "erster plan einrichten anfangen beginnen start einstieg neu betrieb schichtfolge personal monatsplan freigeben reihenfolge",
+    text: "Der erste Plan entsteht in vier Schritten. Erstens: unter „Team“, „Personal“ die Personen anlegen oder importieren und das Eintrittsdatum setzen. Zweitens: unter „Planen“, „Schichtfolge“ den Schichtrhythmus festlegen. Drittens: unter „Planen“, „Monatsplan“ den Monat ansehen, Lücken besetzen und unter „Prüfung“ nachsehen, ob Regeln verletzt sind. Viertens: den Monat im Monatsplan „Freigeben“; vorher ist alles Entwurf und niemand wird benachrichtigt." },
+  { id: "h-branche-demo", titel: "Welche Vorlage gilt für meinen Betrieb?", recht: "org.edit", modell: true,
+    schlagworte: "branche waehlen wahl auswaehlen vorlage dienstarten qualifikationen sonstige pflege klinik sicherheitsdienst industrie gewaehlt registrierung",
+    text: "Die Branche, die du bei der Anlage des Betriebs gewählt hast, bestimmt die Vorlage für Dienstarten und Qualifikationen. Dienstarten passt die Leitung unter „Verwaltung“, „Dienstarten“ an. Zusätzliche Module für die Branche stehen unter „Verwaltung“, „Betrieb“; dort steht auch, welche davon für den Betrieb zur Verfügung stehen und ob sie eingeschaltet sind." },
+  { id: "h-personen-einladen", titel: "Weitere Personen einladen", recht: "roles.assign", modell: true,
+    schlagworte: "einladen einladung zugang zugangscode beschaeftigte kollegen anmelden code personalakte",
+    text: "Weitere Personen lädt die Organisationsleitung persönlich ein: Öffne unter „Team“, „Personal“ die Akte der Person und stelle unter „Zugang dieser Person“ eine Einladung aus. Der Code erscheint nur einmal und gilt nur für diese Person; gib ihn nur ihr selbst. Kam er nicht an, sperre den Zugang und lade neu ein." },
+
   /* -------------------------------------------- Beschäftigte und Antragsrechte */
   { id: "h-stempeln", titel: "Ein- und Ausstempeln", recht: "req.create", modell: true,
     schlagworte: "stempeln einstempeln ausstempeln kommen gehen zeit erfassen heute knopf pause dienstbeginn dienstende",

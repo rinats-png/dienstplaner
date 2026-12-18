@@ -1,7 +1,7 @@
 import { useEffect, useId, useRef, useState } from "react";
 import { C } from "../farben.js";
 import { Btn, Card, CardHead, Inp, Lab } from "../ui/bausteine.jsx";
-import { hilfeStatus, hilfeFrage } from "../speicher.js";
+import { hilfeStatus, hilfeFrage } from "../speicher.js"; import { HilfeArt, HilfeWeg } from "../komponenten/hilfe-regel.jsx";
 
 /* ==========================================================================
    HILFE-FRAGE (WP-I23, F9) — „Frage zur Hilfe“ in der Ansicht Hilfe
@@ -41,7 +41,7 @@ export const HILFE_TEXTE = Object.freeze({
 
 /** @param {{ modus: string, modell?: boolean, frage: string, setFrage: (s: string) => void, zustand: "leer"|"laedt"|"fertig"|"fehler",
  *   ergebnis?: any, fehler?: string|null, onSenden: () => void }} p */
-export function HilfeFrageAnsicht({ modus, frage, setFrage, zustand, ergebnis, fehler, onSenden }) {
+export function HilfeFrageAnsicht({ modus, modell = false, frage, setFrage, zustand, ergebnis, fehler, onSenden, gehZu = null, sitz = null }) {
   const eigen = useId();
   const feldId = `${eigen}-frage`;
   const hinweisId = `${eigen}-hinweis`;
@@ -66,7 +66,7 @@ export function HilfeFrageAnsicht({ modus, frage, setFrage, zustand, ergebnis, f
           <Btn kind="primary" type="submit" disabled={zustand === "laedt"}>{HILFE_TEXTE.knopf}</Btn>
         </div>
         <span id={hinweisId} style={{ display: "block", fontSize: 12, color: C.dim, marginTop: 5, lineHeight: 1.45 }}>
-          {HILFE_TEXTE.hinweis}</span>
+          {HILFE_TEXTE.hinweis}</span><HilfeArt modell={modell} />
         {fehler && (
           <div id={fehlerId} role="alert" style={{ display: "flex", alignItems: "flex-start", gap: 7, marginTop: 6,
             fontSize: 12.5, color: C.danger, lineHeight: 1.45 }}>
@@ -95,7 +95,7 @@ export function HilfeFrageAnsicht({ modus, frage, setFrage, zustand, ergebnis, f
                 {(ergebnis.passagen || []).map((p) => (
                   <section key={p.id} aria-labelledby={`${antwortId}-${p.id}`} style={{ marginBottom: 12 }}>
                     <h3 id={`${antwortId}-${p.id}`} style={{ fontSize: 14.5, fontWeight: 600, margin: "0 0 4px" }}>{p.titel}</h3>
-                    <p style={{ fontSize: 13.5, lineHeight: 1.6, margin: 0, color: C.text }}>{p.text}</p>
+                    <p style={{ fontSize: 13.5, lineHeight: 1.6, margin: 0, color: C.text }}>{p.text}</p><HilfeWeg weg={p.weg} gehZu={gehZu} sitz={sitz} />
                   </section>))}
               </div>)}
         </>)}
@@ -104,8 +104,8 @@ export function HilfeFrageAnsicht({ modus, frage, setFrage, zustand, ergebnis, f
 }
 
 /** Abruf und Zustand. `status` und `fragen` sind für Prüfungen austauschbar. */
-export function HilfeFrage({ status = hilfeStatus, fragen = hilfeFrage }) {
-  const [modus, setModus] = useState("aus");
+export function HilfeFrage({ status = hilfeStatus, fragen = hilfeFrage, gehZu = null, sitz = null }) {
+  const [modus, setModus] = useState("aus"); const [modell, setModell] = useState(false);
   const [frage, setFrage] = useState("");
   const [zustand, setZustand] = useState("leer");
   const [ergebnis, setErgebnis] = useState(null);
@@ -113,7 +113,7 @@ export function HilfeFrage({ status = hilfeStatus, fragen = hilfeFrage }) {
   const aktiv = useRef(true);
   useEffect(() => {
     aktiv.current = true;
-    status().then((s) => { if (aktiv.current && s && typeof s.modus === "string") setModus(s.modus); }).catch(() => {});
+    status().then((s) => { if (aktiv.current && s && typeof s.modus === "string") { setModus(s.modus); setModell(s.modell === true); } }).catch(() => {});
     return () => { aktiv.current = false; };
   }, [status]);
 
@@ -132,5 +132,5 @@ export function HilfeFrage({ status = hilfeStatus, fragen = hilfeFrage }) {
       if (aktiv.current) { setZustand("leer"); setFehler(HILFE_TEXTE.fehlerAllgemein); }
     }
   };
-  return <HilfeFrageAnsicht modus={modus} frage={frage} setFrage={setFrage} zustand={zustand} ergebnis={ergebnis} fehler={fehler} onSenden={senden} />;
+  return <HilfeFrageAnsicht modus={modus} modell={modell} gehZu={gehZu} sitz={sitz} frage={frage} setFrage={setFrage} zustand={zustand} ergebnis={ergebnis} fehler={fehler} onSenden={senden} />;
 }

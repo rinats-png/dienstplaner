@@ -53,6 +53,7 @@ import { ohneW110Kopfband } from "./w110-nachtrag.mjs";   // W110 Kopfband (Koor
 import { ohneW203Vertretung } from "./w203-nachtrag.mjs";   // W203 (A-6): App.jsx Navigation nach der Vertretung, +2 Zeilen, Kommentar dort
 import { ohneDemoTestablauf } from "./demo-testablauf-nachtrag.mjs";   // Demo: Testablauf-Leiste nicht anzeigen, +1 Zeile App.jsx, Kommentar dort
 import { ohneBrGeltung } from "./br-geltung-nachtrag.mjs";   // F32: App.jsx Hinweisband Betriebsrat-Geltung, +2 Zeilen, Kommentar dort
+import { ohneHilfeRegel } from "./hilfe-regel-nachtrag.mjs";   // 18.12. (B3): regelbasierte Hilfe, Einbindung zeilengleich, Kommentar dort
 import { ohneW153Hinweis } from "./w153-nachtrag.mjs";   // W153: App.jsx Ausgabefenster als Lesetext für Hinweise, +2 Zeilen, Kommentar dort
 import { ohneW196Nachtrag } from "./w196-nachtrag.mjs";
 import { ohneW209 } from "./w209-nachtrag.mjs";
@@ -279,7 +280,7 @@ function rueckgerechnet(datei, tabelle = QUERSCHNITT_ZUORDNUNG, text = lies(date
   text = ohneTextabstand1213(datei, ohneLuecken1212(datei, ohneMeldung1213(datei, ohneKleinkram1213(datei, ohneTelefon1213(datei, ohneStempelhinweis(datei, ohneMeldungen1213(datei, ohneRueckmeldungen(datei, ohneIstZeiten1214(datei, ohneUngeprueftKennzeichnung(datei, text))))))))));
   const stellen = tabelle[datei] || [];
   let i = 0;
-  const aus = ohneSchriftNachtrag(ohneW8Nachtrag(datei, ohneRahmenNachtrag(datei, ohneAppPin(datei, ohneW35Scroll(datei, ohneW61Uebergang(datei, ohneW110Kopfband(datei, ohneW153Hinweis(datei, ohneW196Nachtrag(datei, ohneW197Nachtrag(datei, ohneW203Vertretung(datei, ohneW209(datei, ohneW214(datei, ohneAnwT031(datei, ohneAbwesenheitEinteilungen(datei, ohnePerf1212(datei, ohneRuheWarnung(datei, ohneFokus1212(datei, ohneVerwerfen1212(datei, ohneTausch1212(datei, ohneDemo34(datei, ohneEinrichtung1213(datei, ohneLesefenster1213(datei, ohneGroesse1213(datei, ohneHoechst1212(datei, ohneProtokollrolle1213(datei, ohneDemoTestablauf(datei, ohneKonflikt409(datei, ohneBedienbarkeit(datei, ohneLesbarkeit(datei, ohneTelefonFreigabe(datei, ohneBrGeltung(datei, text)))))))))))))))))))))))))))))))).replace(/borderRadius: "var\(--v4-r-([a-z]+)\)"/g, (m, stufe) => {
+  const aus = ohneSchriftNachtrag(ohneW8Nachtrag(datei, ohneRahmenNachtrag(datei, ohneAppPin(datei, ohneW35Scroll(datei, ohneW61Uebergang(datei, ohneW110Kopfband(datei, ohneW153Hinweis(datei, ohneW196Nachtrag(datei, ohneW197Nachtrag(datei, ohneW203Vertretung(datei, ohneW209(datei, ohneW214(datei, ohneAnwT031(datei, ohneAbwesenheitEinteilungen(datei, ohnePerf1212(datei, ohneRuheWarnung(datei, ohneFokus1212(datei, ohneVerwerfen1212(datei, ohneTausch1212(datei, ohneDemo34(datei, ohneEinrichtung1213(datei, ohneLesefenster1213(datei, ohneGroesse1213(datei, ohneHoechst1212(datei, ohneProtokollrolle1213(datei, ohneDemoTestablauf(datei, ohneKonflikt409(datei, ohneBedienbarkeit(datei, ohneLesbarkeit(datei, ohneTelefonFreigabe(datei, ohneBrGeltung(datei, ohneHilfeRegel(datei, text))))))))))))))))))))))))))))))))).replace(/borderRadius: "var\(--v4-r-([a-z]+)\)"/g, (m, stufe) => {
     const st = stellen[i++];
     return st && st.stufe === stufe ? `borderRadius: ${st.quelle || st.alt}` : m;   // Fehler fällt über die Prüfsumme auf
   });

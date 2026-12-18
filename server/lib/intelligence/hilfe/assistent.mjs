@@ -21,9 +21,12 @@
 import { korpusFuerRolle } from "./korpus.mjs";
 import { frageBereinigen, frageGesundheit, suchen, FRAGE_MIN, FRAGE_MAX } from "./suche.mjs";
 import { funktionEintrag, rolleDarf } from "../positivliste.mjs";
+import { wegZu } from "./wege.mjs";
 
 export const HILFE_TEXT_NICHT_VERFUEGBAR = "nicht verfügbar";
 export const HILFE_TEXT_KEIN_TREFFER = "Das steht nicht in der Hilfe.";
+/** Wie die Treffer entstehen — immer dabei, damit die Oberfläche es ehrlich ausweisen kann. */
+export const HILFE_ART = "regelbasiert";
 
 /**
  * @param {{ rolle: string, frage: unknown, modus: string, gateway: { ausfuehren: Function } | null, sitzung?: any }} o
@@ -40,17 +43,17 @@ export async function hilfeBeantworten({ rolle, frage, modus, gateway, sitzung }
   const treffer = suchen(bereinigt, korpus);
   const nachId = new Map(korpus.map((t) => [t.id, t]));
   const gefunden = treffer.map((t) => /** @type {any} */ (nachId.get(t.id)));
-  const passagen = gefunden.map((t) => ({ id: t.id, titel: t.titel, text: t.text }));
-  if (!passagen.length) return { ok: true, treffer: 0, passagen, keinTreffer: true, hinweis: HILFE_TEXT_KEIN_TREFFER, modell: { status: "aus" } };
+  const passagen = gefunden.map((t) => { const w = wegZu(t.id); return { id: t.id, titel: t.titel, text: t.text, ...(w ? { weg: w } : {}) }; });
+  if (!passagen.length) return { ok: true, art: HILFE_ART, treffer: 0, passagen, keinTreffer: true, hinweis: HILFE_TEXT_KEIN_TREFFER, modell: { status: "aus" } };
 
   /* Kein Modell: Schalter nicht „an“ — die Hilfetexte allein, ohne ein Wort von KI. */
-  if (modus !== "an") return { ok: true, treffer: passagen.length, passagen, keinTreffer: false, modell: { status: "aus" } };
+  if (modus !== "an") return { ok: true, art: HILFE_ART, treffer: passagen.length, passagen, keinTreffer: false, modell: { status: "aus" } };
 
   const eintrag = funktionEintrag("F9");
   const darfFrage = !!eintrag && rolleDarf(eintrag, rolle);
   const gesundheit = gefunden.some((t) => t.modell === false) || frageGesundheit(bereinigt);
   if (!gateway || typeof gateway.ausfuehren !== "function" || !darfFrage || gesundheit)
-    return { ok: true, treffer: passagen.length, passagen, keinTreffer: false, modell: { status: "nicht_verfuegbar", text: HILFE_TEXT_NICHT_VERFUEGBAR } };
+    return { ok: true, art: HILFE_ART, treffer: passagen.length, passagen, keinTreffer: false, modell: { status: "nicht_verfuegbar", text: HILFE_TEXT_NICHT_VERFUEGBAR } };
 
   /* Nur Frage und Hilfetexte. Der erste Block ist die Frage, danach die Texte. */
   const fremdtext = [`Frage: ${bereinigt}`, ...gefunden.map((t) => `Hilfetext ${t.id} – ${t.titel}: ${t.text}`)];
@@ -59,8 +62,8 @@ export async function hilfeBeantworten({ rolle, frage, modus, gateway, sitzung }
     const t = r && r.status === "fertig" && r.ergebnis && typeof r.ergebnis.text === "string" ? r.ergebnis.text.trim() : "";
     const k = r && r.kennzeichnung;
     if (t && k && k.kiGestuetzt === true && k.entwurf === true)
-      return { ok: true, treffer: passagen.length, passagen, keinTreffer: false,
+      return { ok: true, art: HILFE_ART, treffer: passagen.length, passagen, keinTreffer: false,
         modell: { status: "fertig", text: t, kennzeichnung: { kiGestuetzt: true, entwurf: true, geprueft: k.geprueft === true } } };
   } catch { /* der Text der Ausnahme verlässt das Modul nie: er könnte die Frage tragen */ }
-  return { ok: true, treffer: passagen.length, passagen, keinTreffer: false, modell: { status: "nicht_verfuegbar", text: HILFE_TEXT_NICHT_VERFUEGBAR } };
+  return { ok: true, art: HILFE_ART, treffer: passagen.length, passagen, keinTreffer: false, modell: { status: "nicht_verfuegbar", text: HILFE_TEXT_NICHT_VERFUEGBAR } };
 }

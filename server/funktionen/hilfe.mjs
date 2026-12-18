@@ -8,7 +8,7 @@ import { rollenSitzungOhneFaktor } from "../lib/betreiber-zweifaktor.mjs";
 import { sitzungBeenden, merkmalAus } from "../lib/sitzungen.mjs";
 import { hilfeModus, kiNotschalterGreift } from "../lib/schalter.mjs";
 import { hilfeGateway } from "../lib/intelligence/hilfe/gateway.mjs";
-import { hilfeBeantworten } from "../lib/intelligence/hilfe/assistent.mjs";
+import { hilfeBeantworten, HILFE_ART } from "../lib/intelligence/hilfe/assistent.mjs";
 import { zuTief, zuTiefRumpf } from "../lib/rumpftiefe.mjs";
 
 /* ==========================================================================
@@ -55,9 +55,9 @@ export default async (req) => {
     const notschalter = (b) => { const m = b ? eigenerMandant(b, s) : null; return kiNotschalterGreift(s.bestand, m ? m.id : ""); };
     if (istStatus) {
       const g = modus === "an" ? hilfeGateway() : null;
-      if (!g) return antwort({ modus, modell: false });
+      if (!g) return antwort({ modus, modell: false, art: HILFE_ART });
       const gl = await bestandLesen(store(), s.bestand);
-      return antwort({ modus, modell: !notschalter(gl && gl.bestand) });
+      return antwort({ modus, modell: !notschalter(gl && gl.bestand), art: HILFE_ART });
     }
     if (modus === "aus") return antwort({ fehler: "Gibt es nicht." }, 404);
 

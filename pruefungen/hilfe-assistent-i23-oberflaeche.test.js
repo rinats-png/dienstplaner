@@ -114,7 +114,7 @@ describe("Zustände und Kennzeichnung", () => {
 
 describe("Einbindung", () => {
   it("die Ansicht Hilfe zeigt die Frage; der Client spricht nur /api/hilfe/status und /api/hilfe/frage und schreibt nicht auf die Konsole", () => {
-    expect(lies("src/ansichten/hilfe.jsx")).toMatch(/import \{ HilfeFrage \} from "\.\/hilfe-frage\.jsx"[\s\S]*<HilfeFrage \/>/);
+    expect(lies("src/ansichten/hilfe.jsx")).toMatch(/import \{ HilfeFrage \} from "\.\/hilfe-frage\.jsx"[\s\S]*<HilfeFrage gehZu=\{gehZu\} sitz=\{sitz\} \/>/);
     const sp = lies("src/speicher.js");
     const teil = sp.slice(sp.indexOf("Hilfe-Assistent (WP-I23)"), sp.indexOf("Was steht zur Verfügung? Push"));
     expect(teil).toContain('ruf("hilfe/status")');

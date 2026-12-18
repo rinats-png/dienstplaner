@@ -58,7 +58,7 @@ export function Hilfe({ sitz, gehZu }) {
 
       <Leitraster seiteBreite={420} seite={<HilfeHaeufig gehZu={gehZu} />}
         haupt={<>
-          <HilfeFrage />
+          <HilfeFrage gehZu={gehZu} sitz={sitz} />
           <Rueckmeldungen sitz={sitz} />
 
           <Card>
