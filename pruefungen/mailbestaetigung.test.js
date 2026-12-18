@@ -488,10 +488,17 @@ describe("Wächter (Befund §4.1): Zugangs- und Wiederherstellungsinformationen 
        bestätigte Adresse oder das eigene Postfach, kein Geheimnis und kein Code im Text, keine Kopfzeile aus
        ungeprüfter Eingabe, Drosselung. Die Begründung je Weg steht unten als eigene Prüfung.
        W4 (Auftrag Koordinator 03.12.): kontakt.mjs (E-10) und kontofaktor-benachrichtigung.mjs (E-16) aufgenommen.
-       Nr. 32/33 (geprüft 13.12.): alarm-kanaele.mjs sendet nur an die vom Betreiber in der Konsole hinterlegte eigene Adresse, fester Text. */
-    expect(nutzer.sort()).toEqual(["server/funktionen/kontakt.mjs", "server/lib/alarm-kanaele.mjs", "server/lib/kontofaktor-benachrichtigung.mjs",
-      "server/lib/mailbestaetigung.mjs", "server/lib/passwortzuruecksetzen.mjs",
+       Nr. 32/33 (geprüft 13.12.): alarm-kanaele.mjs sendet nur an die vom Betreiber in der Konsole hinterlegte eigene Adresse, fester Text.
+       Stapeleinladung (geprüft 18.12.): einladung-stapel.mjs (Schalter CENTRIC_EINLADUNG_STAPEL, Vorgabe aus) schickt den Einladungslink der
+       Leitung nur an die von der Person selbst bestätigte Adresse (adresseBestaetigt, in jedem Modus von CENTRIC_MAILBESTAETIGUNG, wie bei
+       Registrierung und Passwortlink), nur nach einladungAusstellen (Rolle, Mandant, Bremse); das Token liegt nie in der Ablage und wird der Leitung nie gezeigt. */
+    expect(nutzer.sort()).toEqual(["server/funktionen/kontakt.mjs", "server/lib/alarm-kanaele.mjs", "server/lib/einladung-stapel.mjs",
+      "server/lib/kontofaktor-benachrichtigung.mjs", "server/lib/mailbestaetigung.mjs", "server/lib/passwortzuruecksetzen.mjs",
       "server/lib/registrierung.mjs", "server/lib/verlustbenachrichtigung.mjs", "server/lib/versand.mjs"]);
+    /* Stapeleinladung: Prüfung der bestätigten Adresse hängt an keinem Modus (sonst ginge der Link bei „aus“ an eine ungeprüfte Adresse). */
+    const stapelQuelle = (await readFile(path.join(WURZEL, "server/lib/einladung-stapel.mjs"), "utf8")).replace(/\/\*[\s\S]*?\*\//g, "").replace(/\/\/.*$/gm, "");
+    expect(stapelQuelle).toContain("adresseBestaetigt(");
+    expect(stapelQuelle).not.toMatch(/mailbestaetigungModus/);
     /* W6 I.11 Verlustfall: nur an die bestätigte Adresse eines Kontos der Person, nie person.email; ohne Link/Code. */
     const vb = await readFile(path.join(WURZEL, "server/lib/verlustbenachrichtigung.mjs"), "utf8");
     const vbCode = vb.replace(/\/\*[\s\S]*?\*\//g, "").replace(/\/\/.*$/gm, "");

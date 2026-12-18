@@ -59,12 +59,26 @@ async function sitzung(code, rolle, personId, { betriebNr = 0, mandantId = "m-a"
   return a.token;
 }
 
+/** Der Stapel sendet nur an bestätigte Adressen (auch bei CENTRIC_MAILBESTAETIGUNG=aus): alle Adressen gelten als bestätigt,
+    außer denen der Personen in UNBESTAETIGT (dort wird gerade das Gegenteil geprüft). */
+const UNBESTAETIGT = new Set(["u1"]);
+async function adressenBestaetigen() {
+  const { bestaetigtSchluessel, adressWert, personAdresse } = await import("../server/lib/mailbestaetigung.mjs");
+  const g = await B.bestandLesen(laden(), RAUM);
+  for (const m of g.bestand.mandanten) for (const p of m.personen) {
+    const an = personAdresse(p);
+    if (an && !UNBESTAETIGT.has(p.id))
+      await laden().setJSON(bestaetigtSchluessel(RAUM, m.id, p.id), { adresse: adressWert(an), am: new Date().toISOString() });
+  }
+}
+
 /** Bestand ändern: nur der Betrieb A, nur die Personenliste. */
 async function personenAendern(f) {
   const g = await B.bestandLesen(laden(), RAUM);
   const neu = structuredClone(g.bestand);
   neu.mandanten[0].personen = f(neu.mandanten[0].personen);
   await B.bestandSchreiben(laden(), RAUM, neu, { durch: "Pruefung" });
+  await adressenBestaetigen();
 }
 
 /** Die gesendeten Mails: Adresse → Liste der Links. */
@@ -110,6 +124,7 @@ beforeAll(async () => {
   B = await import("../server/lib/bestand.mjs");
   S.stapelMailWeg(mailWeg, () => true);
   await B.bestandSchreiben(laden(), RAUM, bestand(), { durch: "Pruefung" });
+  await adressenBestaetigen();
   T.leitung = await sitzung(BEST.zugangscode, "leitung", "al");
   T.planer = await sitzung("STA2-PLAN-0002", "planer", "ap");
   T.mitarbeiter = await sitzung("STA3-MITA-0003", "mitarbeiter", "ax");
@@ -444,10 +459,10 @@ describe("Protokoll, Adressen, Grenzen", () => {
     expect(text).not.toContain("Testm");
   });
 
-  it("bei eingeschalteter Adressbestätigung geht ein Link nur an eine bestätigte Adresse", async () => {
-    process.env.CENTRIC_MAILBESTAETIGUNG = "pflicht";
+  it.each(["aus", "angebot", "pflicht"])("ein Link geht nur an eine bestätigte Adresse, auch bei CENTRIC_MAILBESTAETIGUNG=%s", async (modus) => {
+    process.env.CENTRIC_MAILBESTAETIGUNG = modus;
     try {
-      await personenAendern((l) => [...l, mitMail("u1")]);
+      await personenAendern((l) => [...l.filter((x) => x.id !== "u1"), mitMail("u1")]);
       post = [];
       const v = await api(T.leitung, { aktion: "vorschau" });
       expect(v.personen.find((p) => p.id === "u1").stand).toBe("adresse-unbestaetigt");
