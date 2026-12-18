@@ -323,7 +323,12 @@ export function schichtUebernehmen({ store, sitzung, vorgang, bestaetigung, mome
     const eigener = jetzt ? eigenerMandant(jetzt.bestand, sitzung) : null;
     if (!eigener || String(eigener.id) !== vorgang.besitz.mandantId) return nein(404, "NICHT_GEFUNDEN", "Importvorgang nicht gefunden.");
     const sErl = erledigtSchluessel(raum, vorgang.besitz.mandantId, `schichtzyklus:${mo.dateiHash}`);
-    const erl = await store.get(sErl, { type: "json" }).catch(() => null);
+    let erl;
+    try { erl = await store.get(sErl, { type: "json" }); }
+    catch {
+      await protokolliere("fehler", "Wiederholschutz unlesbar");
+      return nein(503, "WIEDERHOLSCHUTZ_UNLESBAR", "Der Wiederholschutz ist gerade nicht lesbar. Es wurde nichts übernommen. Bitte später erneut versuchen.");
+    }
     if (erl && Date.parse(erl.zeit) + ERLEDIGT_FRIST_MS > Date.now())
       return nein(409, "DATEI_BEREITS_UEBERNOMMEN", "Diese Datei wurde für diesen Betrieb bereits übernommen. Es wurde nichts geändert.",
         { frueher: { zeit: erl.zeit, zaehler: erl.zaehler } });

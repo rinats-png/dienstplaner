@@ -118,7 +118,12 @@ export function uebernehmen({ store: storeRoh, sitzung, vorgang, bestaetigung, m
 
     /* Wiederholschutz über den Dateiinhalt (je Betrieb), unter derselben Sperre wie das Schreiben. */
     const sErl = erledigtSchluessel(raum, vorgang.besitz.mandantId, m.dateiHash);
-    const erl = await storeRoh.get(sErl, { type: "json" }).catch(() => null);
+    let erl;
+    try { erl = await storeRoh.get(sErl, { type: "json" }); }
+    catch {
+      await protokolliere("fehler", "Wiederholschutz unlesbar");
+      return nein(503, "WIEDERHOLSCHUTZ_UNLESBAR", "Der Wiederholschutz ist gerade nicht lesbar. Es wurde nichts übernommen. Bitte später erneut versuchen.");
+    }
     if (erl && Date.parse(erl.zeit) + ERLEDIGT_FRIST_MS > Date.now())
       return nein(409, "DATEI_BEREITS_UEBERNOMMEN", "Diese Datei wurde für diesen Betrieb bereits übernommen. Es wurde nichts geändert.",
         { frueher: { zeit: erl.zeit, zaehler: erl.zaehler } });
