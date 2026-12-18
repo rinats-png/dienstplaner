@@ -11,6 +11,8 @@ import { Hinweisband } from "../gestalt/ansichten.jsx";
 import { Icon } from "../gestalt/icons.jsx";
 import { FristReihe, FristKachel, LoeschlaufRing } from "../komponenten/uebersichten-2.jsx";
 import { ModulBerichtigung } from "../komponenten/modul-berichtigung.jsx";
+import { LoeschKategorien, LoeschProtokoll, PlanhistorieVerwaltung, WAHL_KATEGORIEN } from "../komponenten/datenschutz-zusatz.jsx";
+import { auswertungAn } from "../lib/auswertung-schalter.js";
 
 /* Kachel je Frist (Designreferenz 41): große Zahl, darunter der Knopf „Frist ändern“; er öffnet das Feld — derselbe
    Aufruf wie bisher. Außerhalb der Ansicht definiert, damit der offene Zustand ein Neuzeichnen übersteht. */
@@ -64,6 +66,9 @@ function LohnFrist({ wert, zurueck, akt }) {
 export function Datenschutz({ sitz, akt }) {
   const m = sitz.mandant;
   const [pid, setPid] = useState("");
+  /* F23: Löschlauf je Kategorie (nur, wenn der Server es anbietet); Vorgabe: alle. */
+  const [wahl, setWahl] = useState([...WAHL_KATEGORIEN]);
+  const kategorien = auswertungAn("loeschlaufKategorien");
   /* Vorschau und Ausführung rechnen mit demselben Code. Was hier steht, ist
      genau das, was der Knopf tut — keine zweite Zählung, die abweichen kann. */
   const v = useMemo(() => loeschVorschau(m, heute()), [m]);
@@ -117,8 +122,10 @@ export function Datenschutz({ sitz, akt }) {
                   was="Änderungsvermerke werden gelöscht" />}
                 {v.gruende > 0 && <Posten zahl={v.gruende} ab={v.stichtage.grund}
                   was="Abwesenheitsgründe werden entfernt — Art und Zeitraum bleiben" />}
+                <LoeschKategorien v={v} wahl={wahl} setWahl={setWahl} />
                 <div style={{ display: "flex", gap: 10, flexWrap: "wrap", marginTop: 14 }}>
-                  <Btn kind="danger" onClick={akt.loeschlauf}>Löschlauf ausführen</Btn>
+                  <Btn kind="danger" disabled={kategorien && wahl.length === 0}
+                    onClick={() => akt.loeschlauf(kategorien ? wahl : undefined)}>Löschlauf ausführen</Btn>
                   <Btn kind="quiet" onClick={async () => { await akt.sicherungAnlegen(); }}>Vorher sichern</Btn>
                 </div>
               </div>)}
@@ -156,6 +163,8 @@ export function Datenschutz({ sitz, akt }) {
       {/* W36 (Referenz 41): Löschlauf und Auskunft stehen wie in der Referenz direkt unter den Fristen; die Lohnunterlagen
           (eigene Aufbewahrungsklasse, in der Referenz nicht gezeigt) folgen darunter. Inhalt und Aufruf unverändert. */}
       <LohnFrist wert={f.lohnunterlagenMonate} zurueck={v.lohnunterlagenZurueckgehalten} akt={akt} />
+      <PlanhistorieVerwaltung m={m} akt={akt} />
+      <LoeschProtokoll m={m} />
       {/* W81 F9 (CENTRIC_BERICHTIGUNG_NACHTRAG): Berichtigung nach Art. 16 als Nachtrag — nur, wenn der Server den Weg anbietet. */}
       <ModulBerichtigung m={m} akt={akt} />
       {/* W70 (Referenz 41): Erklärungen, die vorher im Untertitel und in den Fristkacheln standen, als leise Zeilen unten —
