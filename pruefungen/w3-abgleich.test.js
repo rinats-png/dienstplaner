@@ -699,18 +699,18 @@ describe("Enter während der IME-Komposition löst nichts aus", () => {
   });
 
   it("NichtGespeichert: Komposition im Zugangscode meldet nicht an, normales Enter schon", async () => {
-    const anmelden = vi.fn(async () => {});
+    const codeSitzungUebernehmen = vi.fn(async () => "ok");
     try {
       const S = await mitZustand([false, "abc123"], "../src/ansichten/speicherlage.jsx", {
-        "../src/speicher.js": async (original) => ({ ...(await original()), anmelden, nochmalSchreiben: async () => ({ ok: true }), wirdGemerkt: () => false }) });
+        "../src/speicher.js": async (original) => ({ ...(await original()), codeSitzungUebernehmen, nochmalSchreiben: async () => ({ ok: true }), wirdGemerkt: () => false }) });
       const baum = S.NichtGespeichert({ lage: { art: "abgemeldet" }, melde: () => {}, aufGeloest: () => {} });
       const feld = finde(baum, (p) => p["aria-label"] === "Zugangscode");
       feld.props.onKeyDown(taste({ nativeEvent: { isComposing: true } }));
       feld.props.onKeyDown(taste({ keyCode: 229 }));
-      expect(anmelden).not.toHaveBeenCalled();
+      expect(codeSitzungUebernehmen).not.toHaveBeenCalled();
       feld.props.onKeyDown(taste());
       await new Promise((r) => setTimeout(r, 0));
-      expect(anmelden).toHaveBeenCalledTimes(1);
+      expect(codeSitzungUebernehmen).toHaveBeenCalledTimes(1);
     } finally { aufraeumen(["../src/speicher.js"]); }
   });
 });
