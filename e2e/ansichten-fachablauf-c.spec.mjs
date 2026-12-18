@@ -23,6 +23,8 @@ async function versuch(token, aendern) {
   const b = JSON.parse(JSON.stringify(g.bestand)); aendern(b.mandanten[0]);
   return (await api("/api/bestand", { methode: "PUT", token, rumpf: { bestand: b, etag: g.etag } })).status;
 }
+/** Beschäftigte haben die Telefonschale; „Mehr“ → „Rechneransicht“ öffnet die volle Schale (Einstellungen, Hilfe …). */
+async function rechner(s) { await geheZu(s, "Mehr"); await s.getByRole("button", { name: /^Rechneransicht/ }).first().click(); await s.waitForSelector(".kopfleiste, .kopf-menue", { timeout: 15000 }); }
 const vorgaben = async (t) => (await mandant(t)).vorgaben || [];
 
 test.describe.serial("Ansichten-Fachabläufe C", () => {
@@ -231,5 +233,158 @@ test.describe.serial("Ansichten-Fachabläufe C", () => {
     expect((await api("/api/governance", { token: C.maT })).status, "Erklärblatt nicht für Beschäftigte").toBeGreaterThanOrEqual(403);
     expect((await api("/api/governance", { token: C.leitungT })).status).toBe(200);
     expect((await api("/api/governance")).status).toBe(401);
+  });
+  test("C3 Freigabemodell mit Entwurf: Karte, Eingabeprüfung, Absage ohne zweiten Faktor, Planung nur lesend, Server schützt", async ({ browser }) => {
+    const l = await sitzung(browser, "1024x768", C.codes[LEITUNG]);
+    const fehler = fehlerSammler(l.s, [{ pfad: "POST /api/mitbestimmungsnachweis", status: 403 }]);
+    await geheZu(l.s, "Einstellungen");
+    const karte = l.s.locator(".card, .karte").filter({ has: l.s.getByText("Freigabemodell mit Entwurf", { exact: true }) }).last();
+    await expect(karte).toBeVisible();
+    await expect(karte.getByText("Noch kein Nachweis erfasst.")).toBeVisible();
+    await expect(karte.getByRole("button", { name: "Für diesen Betrieb einschalten" }), "ohne Nachweis nicht einschaltbar").toBeDisabled();
+    /* Eingabeprüfung: zu kurze Begründung wird vom Server als ungültig abgewiesen, nichts wird gespeichert */
+    await karte.getByLabel("Welche Vertretung besteht?").selectOption("keine");
+    await karte.getByLabel("Begründung (mindestens 10 Zeichen)").fill("kurz");
+    await karte.getByLabel("Ich habe den Hinweis gelesen.").check();
+    await karte.getByRole("button", { name: "Nachweis speichern" }).click();
+    await expect(karte.getByRole("status").filter({ hasText: /./ })).toBeVisible();
+    await karte.getByLabel("Begründung (mindestens 10 Zeichen)").fill("Im Prüfbetrieb besteht keine Vertretung der Beschäftigten.");
+    await karte.getByRole("button", { name: "Nachweis speichern" }).click();
+    await expect(karte.getByRole("status").filter({ hasText: "zweiten Faktor" })).toBeVisible();
+    expect((await mandant(C.leitungT)).einstellungen.mitbestimmungsnachweis, "nichts gespeichert").toBeUndefined();
+    expect(fehler, "außer der Absage ohne zweiten Faktor keine Fehler").toEqual([]);
+    await l.cx.close();
+    /* Planung: sieht die Karte, aber ohne Formular und ohne Knöpfe */
+    const p = await sitzung(browser, "1024x768", C.codes[PLANER]);
+    await geheZu(p.s, "Einstellungen");
+    const pk = p.s.locator(".card, .karte").filter({ has: p.s.getByText("Freigabemodell mit Entwurf", { exact: true }) }).last();
+    await expect(pk.getByText("Die Planung sieht den Stand; schalten kann die Leitung.")).toBeVisible();
+    await expect(pk.getByRole("button", { name: "Nachweis speichern" })).toHaveCount(0);
+    await expect(pk.getByRole("button", { name: "Für diesen Betrieb einschalten" })).toHaveCount(0);
+    await p.cx.close();
+    /* Server: jede Rolle ohne zweiten Faktor wird abgewiesen, ohne Anmeldung 401 */
+    const rumpf = { vertretung: "keine", keineVertretungGrund: "Im Prüfbetrieb besteht keine Vertretung der Beschäftigten.", hinweisGelesen: true };
+    const st = {};
+    for (const [n, t] of [["leitung", C.leitungT], ["planer", C.planerT], ["sub", C.subT], ["br", C.brT], ["ma", C.maT]]) {
+      st[n] = (await api("/api/mitbestimmungsnachweis", { methode: "POST", token: t, rumpf })).status;
+      expect(st[n], `${n}: Nachweis ohne zweiten Faktor`).toBeGreaterThanOrEqual(400);
+    }
+    for (const w of ["entwurfsmodell-aktivierung", "entwurfsmodell-migration"]) {
+      expect((await api(`/api/${w}`, { methode: "POST", token: C.maT, rumpf: {} })).status, `${w}: Beschäftigte`).toBeGreaterThanOrEqual(400);
+    }
+    expect((await api("/api/mitbestimmungsnachweis", { methode: "POST", rumpf })).status).toBe(401);
+    expect((await mandant(C.leitungT)).einstellungen.entwurfsmodell, "Entwurfsmodell bleibt aus").toBeUndefined();
+    console.log("Nachweis ohne zweiten Faktor (Status je Rolle):", JSON.stringify(st));
+  });
+
+  test("C4 Tour und Kalender-Link (Beschäftigte): Tour starten, fortsetzen, Anzeige abschalten; Kalender einrichten, neu erzeugen, entfernen; Neuladen", async ({ browser }) => {
+    const m = await sitzung(browser, "1024x768", C.codes[MA]);
+    const fehler = fehlerSammler(m.s);
+    await rechner(m.s);
+    await geheZu(m.s, "Einstellungen");
+    const person = (mm) => (mm.personen || []).find((x) => x.id === MA) || {};
+    /* Kalender: einrichten → Verweis am Server, Feed liefert den Plan dieser Person */
+    const kal = m.s.locator(".card, .karte").filter({ has: m.s.getByText("Kalender und Weckzeiten", { exact: true }) }).last();
+    await kal.getByRole("button", { name: "Einrichten" }).click();
+    await warteAufServer(C.maT, (mm) => typeof person(mm).kalenderVerweis, "string");
+    const v1 = person(await mandant(C.maT)).kalenderVerweis;
+    const feld = async (v) => { const a = await fetch(new URL(new URL(v, "http://x").pathname, process.env.E2E_BASIS || `http://127.0.0.1:${process.env.E2E_PORT || 3231}`)); return { status: a.status, text: await a.text() }; };
+    const f1 = await feld(v1);
+    expect(f1.status).toBe(200);
+    expect(f1.text).toContain("BEGIN:VCALENDAR");
+    await expect(kal.getByText("Dein Verweis")).toBeVisible();
+    /* Neu erzeugen: der alte Verweis ist ungültig, der neue gilt */
+    await kal.getByRole("button", { name: "Neu erzeugen" }).click();
+    await warteAufServer(C.maT, (mm) => person(mm).kalenderVerweis !== v1 && typeof person(mm).kalenderVerweis === "string", true);
+    const v2 = person(await mandant(C.maT)).kalenderVerweis;
+    expect((await feld(v1)).status, "alter Verweis ungültig").toBeGreaterThanOrEqual(400);
+    expect((await feld(v2)).status).toBe(200);
+    await neuLaden(m.s);
+    await rechner(m.s);
+    await geheZu(m.s, "Einstellungen");
+    await expect(m.s.getByText("Dein Verweis")).toBeVisible();
+    /* Entfernen: Verweis weg, Feed ungültig */
+    await m.s.getByRole("button", { name: "Entfernen" }).click();
+    await warteAufServer(C.maT, (mm) => person(mm).kalenderVerweis || null, null);
+    expect((await feld(v2)).status, "entfernter Verweis ungültig").toBeGreaterThanOrEqual(400);
+    await expect(m.s.getByText("Dein Verweis")).toHaveCount(0);
+    /* Tour: Karte, starten, Dialog, weiter, schließen, fortsetzen; Anzeige beim Anmelden abschalten und wieder einschalten */
+    const tour = m.s.locator(".card, .karte").filter({ has: m.s.getByText("Geführte Tour", { exact: true }) }).last();
+    await expect(tour).toBeVisible();
+    await tour.getByRole("button", { name: /^(Starten|Von vorn)$/ }).first().click();
+    const dlg = m.s.getByRole("dialog", { name: /Geführte Tour/ });
+    await expect(dlg).toBeVisible();
+    await dlg.getByRole("button", { name: "Weiter" }).click();
+    await warteAufServer(C.maT, (mm) => (person(mm).tour || {}).schritt > 0, true);
+    await m.s.getByRole("button", { name: "Tour schließen" }).first().click().catch(() => {});
+    await neuLaden(m.s);
+    await rechner(m.s);
+    await geheZu(m.s, "Einstellungen");
+    await expect(tour.getByRole("button", { name: "Fortsetzen" })).toBeVisible();
+    await tour.getByRole("switch", { name: "Tour beim Anmelden" }).click();
+    await warteAufServer(C.maT, (mm) => (person(mm).tour || {}).nichtMehr, true);
+    await neuLaden(m.s);
+    await rechner(m.s);
+    await geheZu(m.s, "Einstellungen");
+    await expect(m.s.getByRole("dialog", { name: /Geführte Tour/ }), "abgeschaltet: startet nicht von selbst").toHaveCount(0);
+    await expect(tour.getByRole("switch", { name: "Tour beim Anmelden" })).toHaveAttribute("aria-checked", "false");
+    await tour.getByRole("switch", { name: "Tour beim Anmelden" }).click();
+    await warteAufServer(C.maT, (mm) => (person(mm).tour || {}).nichtMehr, false);
+    /* Server: ein fremder Verweis lässt sich nicht erraten; ohne Anmeldung gibt es keinen Feed */
+    expect((await feld("/kalender/nicht-vorhanden.ics")).status).toBeGreaterThanOrEqual(400);
+    expect(fehler, "keine Konsolen-, Seiten- oder Netzfehler").toEqual([]);
+    await m.cx.close();
+  });
+  test("C5 Hilfe: Rückmeldungskarte erscheint nur in Pilotbetrieben; Meldung senden, Fehleingabe, Neuladen, löschen, Phasenbewertung, Rechte", async ({ browser }) => {
+    /* Ohne Pilot (der Testbetrieb von C0): der Server meldet „nicht verfügbar“, die Karte fehlt — die Bedingung, nicht ein Fehler */
+    expect((await api("/api/rueckmeldungen", { token: C.leitungT })).verfuegbar, "Betrieb ohne Pilot").toBe(false);
+    const l0 = await sitzung(browser, "1024x768", C.codes[LEITUNG]);
+    await geheZu(l0.s, "Hilfe");
+    await expect(l0.s.getByRole("heading", { name: "Hilfe", level: 1 })).toBeVisible();
+    await expect(l0.s.getByText("Rückmeldung und Support")).toHaveCount(0);
+    await l0.cx.close();
+    /* Pilotbetrieb (vom Betreiber gesetzt: preisgestaltung.pilot) */
+    const e = await testbetriebAnlegen("laden", `ansicht-c-pilot-${Date.now().toString(36)}`,   // zeit-ok: nur eindeutiger Raumname je Lauf
+      { mandantFelder: { preisgestaltung: { pilot: { seit: "2026-11-14", von: "Betreiber", grund: "Pilot für die Probe" } } } });
+    const lt = await anmeldenApi(e.codes[LEITUNG]), mt = await anmeldenApi(e.codes[MA]);
+    expect((await api("/api/rueckmeldungen", { token: lt })).verfuegbar, "Pilotbetrieb").toBe(true);
+    const l = await sitzung(browser, "1024x768", e.codes[LEITUNG]);
+    const fehler = fehlerSammler(l.s);
+    await geheZu(l.s, "Hilfe");
+    const karte = l.s.locator(".card, .karte").filter({ has: l.s.getByText("Rückmeldung und Support", { exact: true }) }).last();
+    await expect(karte).toBeVisible();
+    await expect(karte.getByText("Fällig: Tag 0")).toBeVisible();
+    /* Fehleingabe: leere Beschreibung */
+    await karte.getByLabel("Worum geht es?").selectOption("wunsch");
+    await karte.getByRole("button", { name: "Senden" }).click();
+    await expect(karte.getByText("Bitte beschreibe kurz, worum es geht.")).toBeVisible();
+    await karte.getByLabel("Beschreibung").fill("Wunsch aus der Probe: die Übersicht um eine Spalte ergänzen.");
+    await karte.getByRole("button", { name: "Senden" }).click();
+    await expect(karte.getByText("Danke, die Meldung ist angekommen.")).toBeVisible();
+    const liste = async () => (await api("/api/rueckmeldungen", { token: lt })).eintraege || [];
+    await expect.poll(async () => (await liste()).map((x) => [x.art, x.text])).toEqual([["wunsch", "Wunsch aus der Probe: die Übersicht um eine Spalte ergänzen."]]);
+    /* Phasenbewertung Tag 0: ohne Bewertung abgewiesen, mit Bewertung gespeichert, die Fälligkeit verschwindet */
+    await karte.getByRole("button", { name: "Jetzt bewerten" }).click();
+    await karte.getByRole("button", { name: "Senden" }).click();
+    await expect(karte.getByText("Bitte bewerte von 0 bis 10.")).toBeVisible();
+    await karte.getByLabel("Bewertung von 0 (schlecht) bis 10 (sehr gut)").selectOption("7");
+    await karte.getByRole("textbox").last().fill("Die Planung kostet heute viel Zeit.");
+    await karte.getByRole("button", { name: "Senden" }).click();
+    await expect.poll(async () => (await liste()).filter((x) => x.art === "phase").map((x) => [x.phase, x.bewertung])).toEqual([["tag0", 7]]);
+    await neuLaden(l.s);
+    await geheZu(l.s, "Hilfe");
+    await expect(l.s.getByText("Fällig: Tag 0")).toHaveCount(0);
+    await expect(l.s.getByText("Wunsch aus der Probe: die Übersicht um eine Spalte ergänzen.")).toBeVisible();
+    /* Löschen der eigenen Meldung */
+    await l.s.getByRole("button", { name: /^Meldung vom .* löschen$/ }).first().click();
+    await expect.poll(async () => (await liste()).length).toBe(1);
+    expect(fehler, "keine Konsolen-, Seiten- oder Netzfehler").toEqual([]);
+    await l.cx.close();
+    /* Beschäftigte melden eigene Anliegen, sehen aber nur ihre eigenen Einträge; ohne Anmeldung 401 */
+    const r = await api("/api/rueckmeldungen", { methode: "POST", token: mt, rumpf: { aktion: "melden", art: "frage", text: "Frage aus der Probe." } });
+    expect(r.status).toBeLessThan(300);
+    expect(((await api("/api/rueckmeldungen", { token: mt })).eintraege || []).map((x) => x.art)).toEqual(["frage"]);
+    expect((await api("/api/rueckmeldungen", { methode: "POST", token: lt, rumpf: { aktion: "bearbeiten", id: "x", status: "erledigt" } })).status, "Bearbeiten nur der Betreiber").toBeGreaterThanOrEqual(400);
+    expect((await api("/api/rueckmeldungen")).status).toBe(401);
   });
 });
