@@ -10,6 +10,10 @@
          übernehmen“ und „Meins setzen“ je ausdrücklich; beide Seiten nach Neuladen gleich.
      M2b Dieselbe Eigenschaft derselben Person in zwei Leitungs-Sitzungen: Rückfrage nur nach der Angabe; das Betriebsprotokoll behält die
          Einträge beider Sitzungen (Korrektur in src/app/teilkonflikt.js logMischen; vorher löschte „Meins“ den Eintrag der anderen).
+     M5  Beschäftigte als zweite Sitzung (Antrag über den Teilweg) gleichzeitig zu Stammdaten der Leitung (Voll-PUT, alter Stand).
+     M6  Betrieb mit mehreren Einheiten: zwei Planer (Schichtführung Einheit 1 und 2) in verschiedenen Monaten, beide mit altem Stand.
+     M7  Zugang wird entzogen, während die Planung bearbeitet: Hinweis „Sitzung abgelaufen“, Eingabe bleibt sichtbar, nichts geschrieben,
+         auch nicht nach Anmeldung mit dem Code einer anderen Person.
      M4  Netzfehler beim Speichern (Route bricht ab), Planung (Teilweg) und Leitung (Voll-PUT): „Keine Verbindung“, Eingabe bleibt,
          „Noch einmal senden“ speichert.
 
@@ -30,21 +34,21 @@ const ABWEISUNGEN = ["PUT /api/bestand", "POST /api/bestand/teile"].map((pfad) =
 let rn = 0;
 let folge = 200;
 
-async function raumAnlegen(praefix, zugang) {
+async function raumAnlegen(praefix, zugang, betrieb = "laden") {
   const bcode = process.env[BETREIBER_VAR];
   if (!bcode) throw new Error("Kein Betreibercode (global-setup.mjs gelaufen?)");
   const bt = await anmeldenApi(bcode);
   const raum = `${praefix}-${Date.now().toString(36)}${++rn}`;      // zeit-ok: nur eindeutiger Raumname
-  const inhalt = testbetriebBestand({ betriebe: ["laden"] });
+  const inhalt = testbetriebBestand({ betriebe: [betrieb] });
   const a = await api("/api/bestand-anlegen", { methode: "POST", token: bt, rumpf: { bestand: raum, inhalt } });
   if (a.status !== 200) throw new Error(`Raum ${praefix}: ${a.status} ${a.fehler || ""}`);
-  const personen = TESTBETRIEBE_PERSONEN.filter((p) => p.betrieb === "laden" && zugang.includes(p.personId));
+  const personen = TESTBETRIEBE_PERSONEN.filter((p) => p.betrieb === betrieb && zugang.includes(p.personId));
   const z = await api("/api/zugaenge", { methode: "POST", token: bt, rumpf: { bestand: raum, eintraege: personen.map((p) => ({ rolle: p.rolle, personId: p.personId, name: inhalt.mandanten[0].name })) } });
   if (z.status !== 200) throw new Error(`Zugänge: ${z.status} ${z.fehler || ""}`);
   const codes = {}, token = {};
   personen.forEach((p, i) => { codes[p.personId] = z.zugaenge[i].code; });
   for (const id of Object.keys(codes)) token[id] = await anmeldenApi(codes[id]);
-  return { raum, codes, token };
+  return { raum, codes, token, bt };
 }
 
 test.describe.configure({ timeout: 600000 });
@@ -124,24 +128,14 @@ test.describe.serial("Mehrbenutzer", () => {
       expect(await funktionAuf(tl, A), "die Änderung der Leitung blieb erhalten").toBe("Verkauf Früh");
       /* Umgekehrt: die Leitung (ihr Stand kennt die Zelle der Planung nicht) ändert eine zweite Person. */
       /* Die Leitung (alter Stand: die Zelle der Planung kennt sie nicht) ändert die Funktion einer anderen Person (Voll-PUT, Protokolltext). */
-      await funktionSetzen(l.s, C.BR, "Verkauf Spät");
       /* Befund M1-B: Der Server fragt für die FREMDE Zelle nach einer Bestätigung („Mindestbesetzung unterschritten“) und weist die Änderung
          danach als „Stammdaten gleichzeitig geändert“ ab (kern:aenderungen, vom Server geführt, ist seit dem Lesen der Leitung gewachsen).
          Kein Verlust auf beiden Seiten: die Änderung der Leitung steht in der Leiste „nicht gespeichert“, nach Neuladen trägt sie sie neu ein. */
-      const frage = l.s.getByRole("dialog").filter({ hasText: "braucht eine Bestätigung" });
-      const gefragt = await frage.waitFor({ timeout: 8000 }).then(() => true, () => false);
-      if (gefragt) await frage.getByRole("button", { name: "Bestätigen und speichern" }).click();
-      const leiste = l.s.getByRole("alert").filter({ hasText: "Gleichzeitig bearbeitet" });
-      const abgewiesen = await leiste.first().waitFor({ timeout: 10000 }).then(() => true, () => false);
-      testInfo.annotations.push({ type: "M1-B", description: `Rückfrage ${gefragt ? "ja" : "nein"}, als gleichzeitig geändert abgewiesen: ${abgewiesen ? "ja" : "nein"}` });
+      const r = { gefragt: false, abgewiesen: false };
+      Object.assign(r, await leitungSpeichertAltenStand(l.s, C.BR, "Verkauf Spät", () => funktionAuf(tl, BR)));
+      testInfo.annotations.push({ type: "M1-B", description: `Rückfrage ${r.gefragt ? "ja" : "nein"}, als gleichzeitig geändert abgewiesen: ${r.abgewiesen ? "ja" : "nein"}` });
       expect(await zelleAuf(tl, B, "2026-11-20"), "die Zelle der Planung steht unverändert da").toBe("S");
       expect(await funktionAuf(tl, A), "die frühere Änderung der Leitung steht unverändert da").toBe("Verkauf Früh");
-      if (abgewiesen) {
-        expect(await funktionAuf(tl, BR), "abgewiesen heißt: nicht geschrieben").not.toBe("Verkauf Spät");
-        await expect(leiste.first().getByRole("button", { name: "Als Datei sichern" }), "Ausweg: als Datei sichern").toBeVisible();
-        await l.s.reload();
-        await funktionSetzen(l.s, C.BR, "Verkauf Spät");
-      }
       await belegt(tl, () => funktionAuf(tl, BR), "Verkauf Spät", "Leitung: zweite Funktion gespeichert");
       expect(await zelleAuf(tl, B, "2026-11-20"), "die Zelle der Planung blieb erhalten").toBe("S");
       expect(await funktionAuf(tl, A)).toBe("Verkauf Früh");
@@ -168,6 +162,22 @@ test.describe.serial("Mehrbenutzer", () => {
     if (gefragt) await frage.getByRole("button", { name: "Bestätigen und speichern" }).click();
     return gefragt;
   };
+
+  /** Die Leitung speichert mit altem Stand (Voll-PUT): fragt der Server um Bestätigung, wird bestätigt; wird sie als „gleichzeitig geändert“
+      abgewiesen, trägt sie nach dem Neuladen neu ein. @returns {Promise<{gefragt: boolean, abgewiesen: boolean}>} */
+  async function leitungSpeichertAltenStand(s, person, wert, lesen) {
+    await funktionSetzen(s, person, wert);
+    const gefragt = await bestaetigenFallsGefragt(s, 8000);
+    const leiste = s.getByRole("alert").filter({ hasText: "Gleichzeitig bearbeitet" });
+    const abgewiesen = await leiste.first().waitFor({ timeout: 10000 }).then(() => true, () => false);
+    if (abgewiesen) {
+      expect(await lesen(), "abgewiesen heißt: nicht geschrieben").not.toBe(wert);
+      await expect(leiste.first().getByRole("button", { name: "Als Datei sichern" })).toBeVisible();
+      await s.reload();
+      await funktionSetzen(s, person, wert);
+    }
+    return { gefragt, abgewiesen };
+  }
   const abwarten = async (s, was, ms = 15000) => s.getByRole("dialog").filter({ hasText: was }).waitFor({ timeout: ms }).then(() => true, () => false);
 
   test("M2a dieselbe Planzelle: zwei Sitzungen, verschiedene Dienste — Rückfrage, nichts still überschrieben, danach gleich", async ({ browser }, testInfo) => {
@@ -295,5 +305,121 @@ test.describe.serial("Mehrbenutzer", () => {
       expect(await zelleAuf(tl, B, "2026-11-26"), "nichts von beidem ging verloren").toBe("F");
       expect(fp.filter((x) => !/^netz:/.test(x)), "Planung: keine weiteren Fehler").toEqual([]);
     } finally { await p.cx.close(); await l.cx.close(); }
+  });
+
+  test("M5 Beschäftigte als zweite Sitzung: Antrag und Leitungsänderung gleichzeitig, nichts geht verloren", async ({ browser }, testInfo) => {
+    const projekt = testInfo.project.name;
+    const l = await sitzung(browser, projekt, LEITUNG, "10.92");
+    const b = await sitzung(browser, projekt, B, "10.93");
+    const tl = C.r.token[LEITUNG];
+    const antraege = async () => ((await mandant(tl)).anfragen || []).filter((x) => x.typ === "abwesenheit" && x.personId === B);
+    const antragStellen = async (von, bis, anmerkung) => {
+      await geheZu(b.s, "Anliegen");
+      await b.s.getByRole("button", { name: "Frei beantragen", exact: true }).first().click();
+      const blatt = b.s.getByRole("dialog").first();
+      await blatt.getByLabel("Art").selectOption({ label: "Urlaub" });
+      await blatt.getByLabel("Von").fill(von); await blatt.getByLabel("Bis").fill(bis);
+      await blatt.getByLabel("Anmerkung").fill(anmerkung);
+      await blatt.getByRole("button", { name: "Antrag stellen" }).click();
+    };
+    try {
+      const wb = wegeMerken(b.s);
+      const fl = fehlerSammler(l.s, ABWEISUNGEN), fb = fehlerSammler(b.s, ABWEISUNGEN);
+      await geheZu(l.s, "Personal");
+      await funktionSetzen(l.s, C.A, "Vor dem Antrag");           // erste Leitungsänderung, frischer Stand
+      await belegt(tl, () => funktionAuf(tl, A), "Vor dem Antrag", "Leitung: gespeichert");
+      await antragStellen("2027-03-08", "2027-03-10", "Erster Antrag");
+      await belegt(tl, async () => (await antraege()).length, 1, "Beschäftigte: Antrag gespeichert");
+      /* Die Leitung (alter Stand: der Antrag fehlt ihr) speichert eine zweite Änderung. */
+      const r = await leitungSpeichertAltenStand(l.s, C.A, "Nach dem Antrag", () => funktionAuf(tl, A));
+      testInfo.annotations.push({ type: "M5", description: `Leitung mit altem Stand: Rückfrage ${r.gefragt ? "ja" : "nein"}, abgewiesen ${r.abgewiesen ? "ja" : "nein"}` });
+      await belegt(tl, () => funktionAuf(tl, A), "Nach dem Antrag", "Leitung: zweite Änderung gespeichert");
+      expect((await antraege()).map((x) => x.anmerkung ?? x.text ?? x.status), "der Antrag blieb erhalten").toHaveLength(1);
+      /* Umgekehrt: die Beschäftigte (alter Stand: kennt die Leitungsänderung nicht) stellt einen zweiten Antrag — Teilweg, kein Voll-PUT. */
+      await antragStellen("2027-03-22", "2027-03-24", "Zweiter Antrag");
+      await belegt(tl, async () => (await antraege()).length, 2, "Beschäftigte: zweiter Antrag gespeichert");
+      expect(wb.some((x) => x.weg === "PUT /api/bestand"), "Beschäftigte: kein Voll-PUT").toBe(false);
+      expect(await funktionAuf(tl, A), "die Änderung der Leitung blieb erhalten").toBe("Nach dem Antrag");
+      await l.s.reload(); await b.s.reload();
+      await geheZu(b.s, "Anliegen");
+      await expect(b.s.getByText(/Urlaub/).first(), "die Beschäftigte sieht ihre Anträge").toBeVisible();
+      expect(fl, "Leitung: keine Fehler").toEqual([]); expect(fb, "Beschäftigte: keine Fehler").toEqual([]);
+    } finally { await l.cx.close(); await b.cx.close(); }
+  });
+
+  test("M6 zwei Planer in verschiedenen Einheiten und Monaten eines Betriebs mit mehreren Einheiten", async ({ browser }, testInfo) => {
+    const projekt = testInfo.project.name;
+    const E1 = "hl-p03", E2 = "hl-p12", P1 = "hl-p04", P2 = "hl-p14", LT = "hl-p01";
+    const r = await raumAnlegen("mehrben-pflege", [LT, E1, E2], "pflege");
+    const t = r.token[LT];
+    const m0 = await mandant(t);
+    const per1 = mitName(m0, P1), per2 = mitName(m0, P2);
+    const dienst = m0.dienstarten.find((d) => d.id === "F").kurz;
+    /** Ein Tag des Monats, an dem die Person noch keine Abweichung hat (der Klick setzt dann genau den gewählten Dienst). */
+    const freierTag = (id, monat) => { for (let d = 18; d <= 28; d++) { const iso = `${monat}-${String(d).padStart(2, "0")}`; if (m0.abweichungen[`${id}|${iso}`] === undefined) return { iso, kurz: `${String(d).padStart(2, "0")}.${monat.slice(5)}.` }; } throw new Error("kein freier Tag"); };
+    const tag1 = freierTag(P1, "2026-11"), tag2 = freierTag(P2, "2026-12");
+    const warm = async (id, h) => { const w = await sitzungOeffnen(browser, projekt, r.codes[id], ++folge, h); await w.cx.close(); return sitzungOeffnen(browser, projekt, r.codes[id], ++folge, h); };
+    const s1 = await warm(E1, "10.94"), s2 = await warm(E2, "10.95");
+    try {
+      const f1 = fehlerSammler(s1.s, ABWEISUNGEN), f2 = fehlerSammler(s2.s, ABWEISUNGEN);
+      const w1 = wegeMerken(s1.s), w2 = wegeMerken(s2.s);
+      await geheZu(s1.s, "Personaleinsatz"); await geheZu(s2.s, "Personaleinsatz");   // beide halten den Stand vor allen Änderungen
+      /* Einheit 1, Monat 1 (November) und Einheit 2, Monat 2 (Dezember) nacheinander, jeweils mit altem Stand der anderen Sitzung. */
+      await s1.s.getByRole("button", { name: dienst, exact: true }).click();
+      await s1.s.locator(`td.einsatz-tag[aria-label*="${per1.nachname}, ${per1.vorname} am ${tag1.kurz}"]`).click();
+      await belegt(t, async () => (await mandant(t)).abweichungen[`${P1}|${tag1.iso}`] ?? null, dienst, "Einheit 1: Zelle gespeichert");
+      await s2.s.getByRole("group", { name: "Zeitraum wechseln" }).getByRole("button", { name: "Weiter" }).click();
+      await s2.s.getByRole("button", { name: dienst, exact: true }).click();
+      await s2.s.locator(`td.einsatz-tag[aria-label*="${per2.nachname}, ${per2.vorname} am ${tag2.kurz}"]`).click();
+      const fragen = await abwarten(s2.s, "gleichzeitig geändert", 8000);
+      testInfo.annotations.push({ type: "M6", description: `zweiter Planer (anderer Monat, andere Einheit) mit altem Stand: Rückfrage ${fragen ? "ja" : "nein"}` });
+      if (fragen) {
+        const dlg = s2.s.getByRole("dialog").filter({ hasText: "gleichzeitig geändert" });
+        console.log("M6-FRAGEN", JSON.stringify(await dlg.locator("legend").allInnerTexts()));
+        for (const f of await dlg.locator("fieldset").all()) await f.getByRole("radio").first().check();
+        await dlg.getByRole("button", { name: "Entscheidungen speichern" }).click();
+        await bestaetigenFallsGefragt(s2.s);
+      }
+      await belegt(t, async () => (await mandant(t)).abweichungen[`${P2}|${tag2.iso}`] ?? null, dienst, "Einheit 2: Zelle gespeichert");
+      expect((await mandant(t)).abweichungen[`${P1}|${tag1.iso}`], "die Zelle der ersten Einheit blieb erhalten").toBe(dienst);
+      expect(w1.some((x) => x.weg === "PUT /api/bestand") || w2.some((x) => x.weg === "PUT /api/bestand"), "Planung über den Teilweg, kein Voll-PUT").toBe(false);
+      await s1.s.reload(); await s2.s.reload();
+      expect(f1).toEqual([]); expect(f2).toEqual([]);
+    } finally { await s1.cx.close(); await s2.cx.close(); }
+  });
+
+  test("M7 Sitzung läuft ab (Zugang entzogen), während die Planung bearbeitet: Hinweis, Eingabe bleibt, nichts unter fremder Identität", async ({ browser }, testInfo) => {
+    const projekt = testInfo.project.name;
+    const r = await raumAnlegen("mehrben-ablauf", [LEITUNG, PLANUNG]);
+    const tl = r.token[LEITUNG];
+    const m0 = await mandant(tl);
+    const person = mitName(m0, A);
+    const wm = async (id, h) => { const w = await sitzungOeffnen(browser, projekt, r.codes[id], ++folge, h); await w.cx.close(); return sitzungOeffnen(browser, projekt, r.codes[id], ++folge, h); };
+    const p = await wm(PLANUNG, "10.96");
+    try {
+      await geheZu(p.s, "Personaleinsatz");
+      const vorher = JSON.stringify([(await mandant(tl)).abweichungen, (await mandant(tl)).aenderungen, (await mandant(tl)).protokoll]);
+      /* Der Betreiber entzieht den Zugang der Planung, während sie arbeitet. */
+      expect((await api("/api/zugang-sperren", { methode: "POST", token: r.bt, rumpf: { code: r.codes[PLANUNG] } })).status).toBe(200);
+      await p.s.getByRole("button", { name: "S", exact: true }).click();
+      const z = p.s.locator(`td.einsatz-tag[aria-label*="${person.nachname}, ${person.vorname} am 24.11."]`);
+      await z.click();
+      const leiste = p.s.getByRole("alert").filter({ hasText: "gespeichert" });
+      await expect(leiste.first(), "Hinweis statt stillem Verlust").toBeVisible({ timeout: 30000 });
+      await expect(leiste.first()).toContainText("Sitzung ist abgelaufen");
+      expect(await zellText(p.s, person, "24.11."), "die Eingabe bleibt sichtbar").not.toMatch(/: frei$/);
+      await ohneQuerscrollen(p.s, "Mehrbenutzer M7");
+      /* Fremde Identität: der Zugangscode einer ANDEREN Person (Leitung) schickt die Arbeit der Planung nicht ab; der entzogene Code der Planung auch nicht. */
+      await leiste.first().getByLabel(/Zugangscode|Code/).first().fill(r.codes[LEITUNG]);
+      await leiste.first().getByRole("button", { name: "Anmelden und senden" }).click();
+      await p.s.waitForTimeout(8000);
+      /* Die Anmeldung mit dem Code einer ANDEREN Person macht den Reiter zu deren Sitzung; die offene Eingabe der Planung wird weder unter dieser
+         Identität gesendet noch gespeichert (Befund: sie wird dabei ohne Hinweis verworfen). */
+      await expect(p.s.getByText(`Guten Morgen, ${mitName(m0, LEITUNG).vorname}`), "der Reiter gehört jetzt der Leitung").toBeVisible();
+      expect(JSON.stringify([(await mandant(tl)).abweichungen, (await mandant(tl)).aenderungen, (await mandant(tl)).protokoll]), "nichts unter fremder Identität geschrieben").toBe(vorher);
+      const nachher = JSON.stringify([(await mandant(tl)).abweichungen, (await mandant(tl)).aenderungen, (await mandant(tl)).protokoll]);
+      expect(nachher, "nichts wurde geschrieben (weder Zelle noch Vermerk noch Protokoll)").toBe(vorher);
+      expect((await api("/api/bestand", { token: r.token[PLANUNG] })).status, "der entzogene Zugang hat keinen Zugriff mehr").toBeGreaterThanOrEqual(401);
+    } finally { await p.cx.close(); }
   });
 });
