@@ -671,6 +671,20 @@ Flut falscher Zugangscodes kann eine Neuanmeldung vorübergehend verzögern, ein
   - Lokal mit Attrappen und synthetischen Daten geprüft (`pruefungen/ruecksprungsperre.test.js`, `pruefungen/deploy-automatik.test.js`);
     auf dem Produktionshost nicht ausgeführt. Die Prüfung erkennt Spuren in `data/` und `zustand/`. Betriebsregel: Beide Verzeichnisse
     werden nicht von Hand verändert; Änderungen laufen über die dokumentierten Werkzeuge dieses Handbuchs.
+  - **Löschschalter bei der lokalen Auslieferung (`werkzeug/ausliefern/`, Vorprüfung `ausliefern.sh vorpruefen`).** Die Rückwegbedingung
+    verlangt, dass die Schalter der Liste des Generators (`CENTRIC_LOESCHWEG_KONTROLLIERT`, `CENTRIC_LOESCHBUCH`, gegebenenfalls
+    `CENTRIC_PLAN_NACHTRAG`) vor dem Wechsel aus sind, weil ein Abbild, das die Löschbuch-Arten oder die Sperrmenge `ohne` nicht kennt,
+    das Buch als beschädigt liest. Für die **zwei Löschschalter** entfällt die Pflicht nur bei **vollständigem Kompatibilitätsnachweis**:
+    die Vorprüfung startet an VOR und NEU je einen Wegwerf-Container (`docker run` ohne Netz, schreibgeschützt, ohne Rechte, Uid 1000, nur
+    `zustand/` lesend) und verlangt alles zugleich: beide Abbilder kennen den Schalter; VOR schreibt ein Probebuch mit allen seinen Arten und
+    der Sperrmenge, NEU liest es, und umgekehrt (NEU schreibt, VOR liest: der Rückweg); beide Abbilder lesen das echte Löschbuch der
+    Ablage. Jede Abweichung, jeder Fehler und jede nicht auswertbare Antwort heißt: kein Nachweis, die Schalter bleiben Bedingung wie
+    bisher. Der Nachweis gilt nie für `CENTRIC_PLAN_NACHTRAG` und nie für andere Schalter. Er sagt nur etwas über die Löschbuch-Daten;
+    die Verträglichkeit anderer Daten bleibt Sache der Prüfung des Rückwegabbilds (R0 nach dem Start von NEU ändert sich nicht).
+    Die Vorprüfung ist **ein Bericht** über alle Voraussetzungen (Rückwegbedingung, Härtung NEU und VOR gegen den Ist-Stand der `.env`
+    mit den Namen unbekannter Einträge, Schalter, Marken, Rücksprungschutz, Platz, Cron, Sperre): sie endet nicht beim ersten Fehler,
+    nennt am Ende alle Mängel und die Schalter, die aus sein müssten, samt Grund, und ändert nichts. Die Sicherung, die
+    Wiederherstellungsprobe, der Rücksprungschutz (R0) und der Schutz von `data/` und `zustand/` bleiben unverändert.
 
 ## 5. Schlüssel und Codes (ohne Geheimnisse)
 

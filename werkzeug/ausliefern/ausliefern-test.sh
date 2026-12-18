@@ -2,7 +2,7 @@
 # Attrappentest für die Auslieferungsvorlage (ausliefern.sh.vorlage) über den Generator (erzeugen.sh).
 # Lokal: kein Netz, kein echter Docker, kein ssh, kein Server. Alle Bilder, IDs und Revisionen sind Attrappen.
 # Echt laufen: Generator, Vorlage, ruecksprung.sh und abschalten.sh aus deploy/. Attrappen: docker (prüft Argumente), curl, die Sicherungsskripte.
-# Aufruf: bash werkzeug/ausliefern/ausliefern-test.sh [Teilname]   (mit Teilname nur passende Fälle)
+# Aufruf: bash werkzeug/ausliefern/ausliefern-test.sh [Teilname[|Teilname…]]   (mit Teilname nur passende Fälle)
 set -uo pipefail
 HIER="$(cd "$(dirname "$0")" && pwd)"
 REPO="$(cd "$HIER/../.." && pwd)"
@@ -38,6 +38,9 @@ aufbauen() { # $1 gate: echt (Standard) | attrappe ; $2 optional vor-id-uebersch
     cat >"$T/$b/deploy/haertung-pruefen.sh" <<'EOF'
 #!/bin/bash
 [[ -n "${FEHL_HAERTUNG:-}" && "$1" == "$FEHL_HAERTUNG" && "${2:-}" != --trocken && "$0" == *build-neu* ]] && exit 1
+# Trockenlauf mit unbekanntem Namen in der .env (nur Namen im Bericht, nie Werte): FEHL_HAERTUNG_TROCKEN=neu | vor | neu,vor
+b=$(basename "$(dirname "$(dirname "$0")")"); b=${b#build-}
+if [[ "${2:-}" == --trocken && ",${FEHL_HAERTUNG_TROCKEN:-}," == *",$b,"* ]]; then echo "  ABWEICHUNG  Umgebung — unerwartete Namen: CENTRIC_UNBEKANNT_$b" >&2; exit 1; fi
 echo HAERTUNG OK
 EOF
     chmod +x "$T/$b/deploy/haertung-pruefen.sh"
@@ -133,6 +136,34 @@ case "$1" in
         [[ "$lauf" == "$DN" && -n "${LOG_HINWEIS:-}" ]] && echo "ALARM Widerrufstand (Hinweis, keine Sperre): Höchststand fehlt in Ablage und Zustand (Erstinbetriebnahme)" >&2
         true ;;
   run)
+       faehig_mock() { # Probe der Löschbuch-Fähigkeiten (FAEHIG_JS) im Abbild: Verhalten je Abbild aus mock/faehig-<vor|neu> (Zeilen NAME=Wert)
+         local ref="" modus="" buch="" prev="" a w=neu img t
+         for a in "$@"; do
+           case "$a" in FAEHIG_MODUS=*) modus="${a#FAEHIG_MODUS=}" ;; FAEHIG_BUCH=*) buch="${a#FAEHIG_BUCH=}" ;; esac
+           [[ "$a" == --input-type=module ]] && ref="$prev"; prev="$a"; done
+         img=$(id_von "$ref") || exit 125; [[ "$img" == "$DV" ]] && w=vor
+         echo "$modus $w $ref" >>"$M/faehig-aufrufe"
+         if [[ "$modus" == echt ]]; then
+           [[ "$*" == *" -v $AUSL_TEST_WURZEL/app/zustand:/zustand:ro "* ]] || echo "echt ohne ro-Mount des Zustands" >>"$M/run-param-fehler"
+           [[ "$*" == *"-v $AUSL_TEST_WURZEL/app/data"* ]] && echo "echt mit data-Mount" >>"$M/run-param-fehler"
+         fi
+         local FA_ARTEN="konto,loeschlauf,person,planhistorie,raum,rueckmeldung" FA_OHNE="grund,plan,planerRueckgaengig,stamm,standort" FA_BUCH=ja FA_WEG=ja FA_KAPUTT="" FA_ECHT=ja FA_LESEN=ja FA_SCHREIBEN_FEHLER="" FA_OHNEBUCH=""
+         [[ -f "$M/faehig-$w" ]] && . "$M/faehig-$w"
+         [[ -z "$FA_KAPUTT" ]] || { echo "Error [ERR_MODULE_NOT_FOUND]" >&2; exit 1; }
+         t='"schalter_buch":"'$FA_BUCH'","schalter_weg":"'$FA_WEG'","arten":"'$FA_ARTEN'","ohne":"'$FA_OHNE'"'
+         case "$modus" in
+           schreiben) [[ -z "$FA_SCHREIBEN_FEHLER" ]] || { echo 'CENTRIC-FAEHIGKEIT 1 {"ok":"nein","modus":"schreiben","fehler":"TypeError"}'; exit 1; }
+                      echo 'CENTRIC-FAEHIGKEIT 1 {"ok":"ja","modus":"schreiben",'$t',"eintraege":7,"mit_ohne":1}'
+                      [[ -n "$FA_OHNEBUCH" ]] || echo 'CENTRIC-BUCH {"arten":"'$FA_ARTEN'","ohne":"'$FA_OHNE'"}' ;;
+           lesen) local ba bo x ok=ja
+                  ba=$(sed -n 's/.*"arten":"\([^"]*\)".*/\1/p' <<<"$buch"); bo=$(sed -n 's/.*"ohne":"\([^"]*\)".*/\1/p' <<<"$buch")
+                  for x in ${ba//,/ }; do [[ ",$FA_ARTEN," == *",$x,"* ]] || ok=nein; done
+                  for x in ${bo//,/ }; do [[ ",$FA_OHNE," == *",$x,"* ]] || ok=nein; done
+                  [[ "$FA_LESEN" == ja && -n "$buch" ]] || ok=nein
+                  if [[ $ok == ja ]]; then echo 'CENTRIC-FAEHIGKEIT 1 {"ok":"ja","modus":"lesen",'$t',"eintraege":7}'; else echo 'CENTRIC-FAEHIGKEIT 1 {"ok":"nein","modus":"lesen","fehler":"Error"}'; exit 1; fi ;;
+           echt) if [[ "$FA_ECHT" == ja ]]; then echo 'CENTRIC-FAEHIGKEIT 1 {"ok":"ja","modus":"echt",'$t',"buch":"ja","eintraege":12}'; else echo 'CENTRIC-FAEHIGKEIT 1 {"ok":"nein","modus":"echt","fehler":"LoeschbuchFehler"}'; exit 1; fi ;;
+         esac; exit 0
+       }
        if [[ "$*" == *"--entrypoint test"* ]]; then # Probelauf des Rücksprungschutzes: nur die Referenz und das Ergebnis aufzeichnen
          ref=""; prev=""; for a in "$@"; do [[ "$prev" == test ]] && ref="$a"; prev="$a"; done
          echo "$ref" >>"$M/probe-aufrufe"
@@ -147,7 +178,8 @@ case "$1" in
            ef=$(cat "$a" 2>/dev/null) || { echo "env-file nicht lesbar" >>"$M/run-param-fehler"; exit 1; }
            if grep -qv '^CENTRIC_PFEFFER=' <<<"$ef"; then echo "env-file mit anderen Zeilen" >>"$M/run-param-fehler"; exit 1; fi
          fi; prev="$a"; done
-       if [[ "$*" == *"--entrypoint cp"* ]]; then
+       if [[ "$*" == *"FAEHIG_MODUS="* ]]; then faehig_mock "$@"
+       elif [[ "$*" == *"--entrypoint cp"* ]]; then
          q=""; z=""; for a in "$@"; do case "$a" in *:/quelle:ro) q=${a%:/quelle:ro};; *:/ziel) z=${a%:/ziel};; esac; done
          [[ -n "$q" && -n "$z" ]] || exit 1
          /bin/cp -a "$q/.env" "$q/compose.override.yml" "$q/data" "$q/zustand" "$z/" || exit 1
@@ -199,13 +231,19 @@ EOF
 }
 
 marke_schreiben() { printf '2026-12-09T12:00:00Z %s test\n' "$1" >>"$T/app/.neu-gestartet"; } # eine Zeile der gemeinsamen Marke
+schalter_setzen() { local n; for n in "$@"; do echo "$n=true" >>"$T/app/.env"; echo "$n=true" >>"$T/mock/container-env"; done; } # Schalter in .env und im laufenden Container (nur Namen im Test)
+faehig() { local w="$1"; shift; printf '%s\n' "$@" >>"$T/mock/faehig-$w"; } # Verhalten der Fähigkeitsprobe je Abbild (vor|neu): NAME=Wert
 aufruf() { env AUSL_TEST_WURZEL="$T" AUSL_TEST_JETZT="${JETZT:-$JETZT_OK}" "$@" bash "$SKRIPT" "${ARGS[@]}"; }
 warten() { local i; for ((i = 0; i < 300; i++)); do grep -q '^ENDE ' "$T/rel/status.txt" 2>/dev/null && return 0; sleep 0.2; done; return 1; }
 ende() { sed -n 's/^ENDE \([A-Z_]*\).*/\1/p' "$T/rel/status.txt" 2>/dev/null; }
 pruefe() { if eval "$2"; then echo "  ok   $1"; else echo "  FAIL $1"; FEHL=1; fi; }
 fall() { # name gate [vor-id vor-rev]
   local name="$1"; shift; FEHL=0; JETZT=""
-  if [[ -n "$FILTER" && "$name" != *"$FILTER"* ]]; then UEBERSPRUNGEN=1; return 1; fi
+  if [[ -n "$FILTER" ]]; then # Teilnamen, mehrere durch | getrennt
+    local f treffer=0 teile; IFS='|' read -ra teile <<<"$FILTER"
+    for f in "${teile[@]}"; do [[ -n "$f" && "$name" == *"$f"* ]] && treffer=1; done
+    if ((treffer == 0)); then UEBERSPRUNGEN=1; return 1; fi
+  fi
   UEBERSPRUNGEN=0; GEPRUEFT=$((GEPRUEFT + 1)); echo "== $name"
   aufbauen "$@"; ARGS=(ausliefern "$DN")
 }
@@ -617,6 +655,103 @@ if fall "Falscher oder fehlender Digest: Abbruch kurz, nichts gestartet" echt; t
   ARGS=(ausliefern "${DN:0:20}"); o1=$(aufruf env); ARGS=(ausliefern); o2=$(aufruf env); ARGS=(ausliefern "$VORID"); o3=$(aufruf env); ARGS=(ausliefern "${DN#sha256:}"); o4=$(aufruf env)
   pruefe "alle abgewiesen" '[[ "$(tail -1 <<<"$o1")" == ABGEBROCHEN_OHNE_AENDERUNG && "$(tail -1 <<<"$o2")" == ABGEBROCHEN_OHNE_AENDERUNG && "$(tail -1 <<<"$o3")" == ABGEBROCHEN_OHNE_AENDERUNG && "$(tail -1 <<<"$o4")" == ABGEBROCHEN_OHNE_AENDERUNG ]]'
   pruefe "nichts gestartet" '[[ ! -e "$T/rel/status.txt" ]] && [[ ! -s "$T/mock/aufrufe" ]]'; abschluss
+fi
+
+
+# ---- Kompatibilitätsnachweis der Löschschalter (Kreuzprobe VOR/NEU) und gesammelte Vorprüfung
+if fall "Löschschalter gesetzt, Kompatibilität nachgewiesen: Vorprüfung ok, Lieferung ohne Abschaltung (ERFOLG), .env unverändert" echt; then
+  schalter_setzen CENTRIC_LOESCHBUCH CENTRIC_LOESCHWEG_KONTROLLIERT
+  env_hash=$(sha256sum "$T/app/.env")
+  ARGS=(vorpruefen); out=$(aufruf env)
+  pruefe "VORPRUEFUNG OK" '[[ "$(tail -1 <<<"$out")" == "VORPRUEFUNG OK" ]]'
+  pruefe "beide Schalter: zulässig, Kompatibilität nachgewiesen (nicht: nicht gesetzt)" 'grep -q "Schalter CENTRIC_LOESCHBUCH: GESETZT in:.*zulässig, Kompatibilität VOR/NEU nachgewiesen" <<<"$out" && grep -q "Schalter CENTRIC_LOESCHWEG_KONTROLLIERT: GESETZT in:.*zulässig, Kompatibilität VOR/NEU nachgewiesen" <<<"$out" && ! grep -q "MUSS AUS" <<<"$out"'
+  pruefe "Kreuzprobe an beiden Abbildern: schreiben VOR/NEU, lesen VOR/NEU (Buch des anderen), echtes Buch VOR/NEU" 'for z in "schreiben vor" "schreiben neu" "lesen vor" "lesen neu" "echt vor" "echt neu"; do grep -q "^$z " "$T/mock/faehig-aufrufe" || exit 1; done'
+  pruefe "Proben nur gegen centric-dp@<Bild-ID> (lokal, kein Registry-Name)" '! grep -qv " centric-dp@sha256:" "$T/mock/faehig-aufrufe"'
+  pruefe "Proben abgeschottet (kein Netz, read-only, ohne Rechte, echtes Buch nur lesend gemountet, kein data-Mount)" '[[ ! -e "$T/mock/run-param-fehler" ]]'
+  pruefe "Vorprüfung rein lesend (kein stop/up)" '! grep -qE "compose.* (stop|up) " "$T/mock/aufrufe"'
+  ARGS=(ausliefern "$DN"); aufruf env >/dev/null; warten
+  pruefe "ENDE ERFOLG ohne vorherige Abschaltung" '[[ "$(ende)" == ERFOLG ]]'
+  pruefe ".env nicht verändert, beide Schalter weiter gesetzt" '[[ "$(sha256sum "$T/app/.env")" == "$env_hash" ]] && grep -qx "CENTRIC_LOESCHBUCH=true" "$T/app/.env" && grep -qx "CENTRIC_LOESCHWEG_KONTROLLIERT=true" "$T/app/.env"'
+  pruefe "Nachweis steht im Protokoll, kein Geheimnis" 'grep -q "Kompatibilitätsnachweis VOR/NEU (Löschbuch): vollständig" "$T"/rel/lauf-*.log && ! grep -rq geheim "$T/rel"'
+  pruefe "Sicherung, Probe, Marke, Rückwegsatz wie sonst" 'grep -q "Sicherung: rc=0" "$T"/rel/lauf-*.log && grep -q "Probe: rc=0" "$T"/rel/lauf-*.log && [[ -s "$T/app/.neu-gestartet" ]] && ls -d "$T"/app/.vor-*.verbraucht >/dev/null 2>&1'
+  abschluss
+fi
+
+nachweis_fehlt() { # $1 Name $2 Abbild (vor|neu) $3 Teil des Grundes im Bericht $4.. Zeilen der Probe; erwartet: kein Nachweis mit genau diesem Grund, Abbruch ohne Änderung, beide Schalter genannt
+  local name="$1" w="$2" grund="$3"; shift 3
+  if fall "kein Nachweis ($name): Löschschalter bleiben Bedingung, Abbruch ohne Änderung, Bericht nennt die Schalter und den Grund" echt; then
+    schalter_setzen CENTRIC_LOESCHBUCH CENTRIC_LOESCHWEG_KONTROLLIERT; faehig "$w" "$@"
+    ARGS=(vorpruefen); out=$(aufruf env); rc=$?
+    pruefe "VORPRUEFUNG FEHLER, Ausgang 1" '[[ "$(tail -1 <<<"$out")" == "VORPRUEFUNG FEHLER" && $rc -eq 1 ]]'
+    pruefe "Nachweis nicht erbracht, mit dem Grund dieser Stufe" 'grep -q "Kompatibilitätsnachweis VOR/NEU (Löschbuch): NICHT erbracht — .*$grund" <<<"$out"'
+    pruefe "beide Schalter: MUSS AUS mit Grund" 'grep -q "Schalter CENTRIC_LOESCHBUCH: GESETZT in:.*MUSS AUS: Kompatibilität VOR/NEU nicht nachgewiesen" <<<"$out" && grep -q "Schalter CENTRIC_LOESCHWEG_KONTROLLIERT: GESETZT in:.*MUSS AUS: Kompatibilität VOR/NEU nicht nachgewiesen" <<<"$out"'
+    pruefe "Zusammenfassung nennt die auszuschaltenden Schalter" 'grep -q "Vor dem Wechsel auszuschalten: CENTRIC_LOESCHWEG_KONTROLLIERT CENTRIC_PLAN_NACHTRAG CENTRIC_LOESCHBUCH\|Vor dem Wechsel auszuschalten: CENTRIC_LOESCHWEG_KONTROLLIERT CENTRIC_LOESCHBUCH" <<<"$out" && grep -q "^[0-9:]* *Nicht erfüllte Voraussetzungen (1):" <<<"$out"'
+    ARGS=(ausliefern "$DN"); aufruf env >/dev/null; warten
+    pruefe "ausliefern: Vorprüfung nicht bestanden" 'grep -q "Vorprüfung nicht bestanden" "$T"/rel/lauf-*.log'
+    abbruch_vorher
+    abschluss
+  fi
+}
+nachweis_fehlt "VOR kennt die Sperrmenge planerRueckgaengig nicht" vor "Abbild VOR kann das Löschbuch von NEU nicht lesen" 'FA_OHNE="grund,plan,stamm,standort"'
+nachweis_fehlt "VOR kennt die Art raum nicht (liest das Buch von NEU als beschädigt)" vor "Abbild VOR kann das Löschbuch von NEU nicht lesen" 'FA_ARTEN="konto,loeschlauf,person,planhistorie,rueckmeldung"'
+nachweis_fehlt "VOR liest das Probebuch von NEU nicht" vor "Abbild VOR kann das Löschbuch von NEU nicht lesen" 'FA_LESEN=nein'
+nachweis_fehlt "NEU liest das Probebuch von VOR nicht" neu "Abbild NEU kann das Löschbuch von VOR nicht lesen" 'FA_LESEN=nein'
+nachweis_fehlt "NEU kennt eine Art mehr als VOR (VOR liest sie nicht)" neu "Abbild VOR kann das Löschbuch von NEU nicht lesen" 'FA_ARTEN="konto,loeschlauf,person,planhistorie,raum,rueckmeldung,zusatz"'
+nachweis_fehlt "Probe im Abbild VOR scheitert technisch (Abbild ohne die Fähigkeiten, keine Ausgabe)" vor "Probe im Abbild VOR liefert keine auswertbare Antwort" 'FA_KAPUTT=1'
+nachweis_fehlt "Probe im Abbild NEU scheitert technisch" neu "Probe im Abbild NEU liefert keine auswertbare Antwort" 'FA_KAPUTT=1'
+nachweis_fehlt "VOR kann das echte Löschbuch der Ablage nicht lesen" vor "Abbild VOR liest das echte Löschbuch der Ablage nicht" 'FA_ECHT=nein'
+nachweis_fehlt "NEU kann das echte Löschbuch der Ablage nicht lesen" neu "Abbild NEU liest das echte Löschbuch der Ablage nicht" 'FA_ECHT=nein'
+nachweis_fehlt "VOR kennt beide Schalter nicht" vor "kennt keinen der beiden Löschschalter" 'FA_BUCH=nein' 'FA_WEG=nein'
+nachweis_fehlt "Probe im Abbild VOR meldet einen Fehler beim Schreiben des Probebuchs" vor "Abbild VOR schreibt kein gültiges Probebuch" 'FA_SCHREIBEN_FEHLER=1'
+nachweis_fehlt "Probe im Abbild NEU meldet einen Fehler beim Schreiben des Probebuchs" neu "Abbild NEU schreibt kein gültiges Probebuch" 'FA_SCHREIBEN_FEHLER=1'
+nachweis_fehlt "Abbild VOR liefert kein Probebuch (Buchzeile fehlt)" vor "Abbild VOR schreibt kein gültiges Probebuch" 'FA_OHNEBUCH=1'
+nachweis_fehlt "Abbild NEU liefert kein Probebuch (Buchzeile fehlt)" neu "Abbild NEU schreibt kein gültiges Probebuch" 'FA_OHNEBUCH=1'
+
+if fall "Nachweis nur für einen Schalter: VOR kennt CENTRIC_LOESCHWEG_KONTROLLIERT nicht: nur dieser muss aus, der andere ist zulässig" echt; then
+  schalter_setzen CENTRIC_LOESCHBUCH CENTRIC_LOESCHWEG_KONTROLLIERT; faehig vor 'FA_WEG=nein'
+  ARGS=(vorpruefen); out=$(aufruf env)
+  pruefe "CENTRIC_LOESCHBUCH zulässig" 'grep -q "Schalter CENTRIC_LOESCHBUCH: GESETZT in:.*zulässig, Kompatibilität VOR/NEU nachgewiesen" <<<"$out"'
+  pruefe "CENTRIC_LOESCHWEG_KONTROLLIERT muss aus, Grund: ein Abbild kennt den Schalter nicht" 'grep -q "Schalter CENTRIC_LOESCHWEG_KONTROLLIERT: GESETZT in:.*MUSS AUS: Kompatibilität VOR/NEU nicht nachgewiesen: das Abbild VOR oder NEU kennt diesen Schalter nicht" <<<"$out"'
+  pruefe "VORPRUEFUNG FEHLER" '[[ "$(tail -1 <<<"$out")" == "VORPRUEFUNG FEHLER" ]]'
+  abschluss
+fi
+
+if fall "Plan-Nachtrag bleibt Bedingung auch bei vollständigem Nachweis (kein Nachweisverfahren für ihn); Bericht nennt ihn neben den zulässigen Löschschaltern" echt; then
+  schalter_setzen CENTRIC_LOESCHBUCH CENTRIC_PLAN_NACHTRAG
+  ARGS=(vorpruefen); out=$(aufruf env)
+  pruefe "Löschbuch zulässig" 'grep -q "Schalter CENTRIC_LOESCHBUCH: GESETZT in:.*zulässig, Kompatibilität VOR/NEU nachgewiesen" <<<"$out"'
+  pruefe "Plan-Nachtrag: MUSS AUS (kein Nachweis für diesen Schalter)" 'grep -q "Schalter CENTRIC_PLAN_NACHTRAG: GESETZT in:.*MUSS AUS: für diesen Schalter gibt es keinen Nachweis" <<<"$out"'
+  pruefe "Zusammenfassung: nur CENTRIC_PLAN_NACHTRAG auszuschalten" 'grep -q "Vor dem Wechsel auszuschalten: CENTRIC_PLAN_NACHTRAG (" <<<"$out" && [[ "$(tail -1 <<<"$out")" == "VORPRUEFUNG FEHLER" ]]'
+  ARGS=(ausliefern "$DN"); aufruf env >/dev/null; warten
+  abbruch_vorher
+  abschluss
+fi
+
+if fall "Nur Plan-Nachtrag gesetzt: keine Probe an den Abbildern (der Nachweis läuft nur bei gesetztem Löschschalter)" echt; then
+  schalter_setzen CENTRIC_PLAN_NACHTRAG
+  ARGS=(vorpruefen); out=$(aufruf env)
+  pruefe "MUSS AUS ohne Probe" 'grep -q "Schalter CENTRIC_PLAN_NACHTRAG: GESETZT in:.*MUSS AUS" <<<"$out" && [[ ! -e "$T/mock/faehig-aufrufe" ]] && ! grep -q "Kompatibilitätsnachweis VOR/NEU" <<<"$out"'
+  abschluss
+fi
+
+if fall "Gesammelte Vorprüfung: mehrere Mängel auf einmal (Härtung NEU und VOR mit unbekanntem Namen, kein Nachweis, Plan-Nachtrag, Rücksprungschutz): EIN Bericht, rein lesend, kein Abbruch beim ersten" attrappe; then
+  schalter_setzen CENTRIC_LOESCHBUCH CENTRIC_PLAN_NACHTRAG; faehig vor 'FA_KAPUTT=1'; echo 1 >"$T/mock/gate-rc-ausliefern"
+  vorher=$(cd "$T" && find . -path ./mock -prune -o -printf '%p %s %T@\n' | sort | sha256sum)
+  ARGS=(vorpruefen); out=$(aufruf env FEHL_HAERTUNG_TROCKEN=neu,vor); rc=$?
+  pruefe "VORPRUEFUNG FEHLER, Ausgang 1" '[[ "$(tail -1 <<<"$out")" == "VORPRUEFUNG FEHLER" && $rc -eq 1 ]]'
+  pruefe "Härtung NEU und VOR: je FEHLER mit den Namen der Abweichung (Namen, keine Werte)" 'grep -q "FEHLER  Härtung config (trocken, NEU-Prüfer" <<<"$out" && grep -q "FEHLER  Härtung config (trocken, VOR-Prüfer" <<<"$out" && grep -q "ABWEICHUNG  Umgebung — unerwartete Namen: CENTRIC_UNBEKANNT_neu" <<<"$out" && grep -q "ABWEICHUNG  Umgebung — unerwartete Namen: CENTRIC_UNBEKANNT_vor" <<<"$out"'
+  pruefe "Rücksprungschutz-Verweigerung und Nachweis und Schalter im selben Bericht" 'grep -q "FEHLER  Rücksprungschutz: Bild NEU besteht die Prüfung vor der Auslieferung" <<<"$out" && grep -q "Kompatibilitätsnachweis VOR/NEU (Löschbuch): NICHT erbracht" <<<"$out" && grep -q "Schalter CENTRIC_LOESCHBUCH: GESETZT in:.*MUSS AUS" <<<"$out" && grep -q "Schalter CENTRIC_PLAN_NACHTRAG: GESETZT in:.*MUSS AUS" <<<"$out"'
+  pruefe "alle Prüfungen nach dem ersten Fehler liefen weiter (Platz, Cron, Sperre, Sicherungskonfiguration, Marke)" 'grep -q "ok      Platz:" <<<"$out" && grep -q "ok      Cron-Fenster frei" <<<"$out" && grep -q "ok      kein laufender Auslieferungslauf" <<<"$out" && grep -q "ok      Sicherungskonfiguration CENTRIC_PROD_IMAGE" <<<"$out" && grep -q "ok      Marke neu-gestartet" <<<"$out"'
+  pruefe "Liste aller nicht erfüllten Voraussetzungen (4) und der auszuschaltenden Schalter" 'grep -q "Nicht erfüllte Voraussetzungen (4):" <<<"$out" && grep -q "  1\. " <<<"$out" && grep -q "  4\. " <<<"$out" && grep -q "Vor dem Wechsel auszuschalten: CENTRIC_PLAN_NACHTRAG CENTRIC_LOESCHBUCH" <<<"$out" && grep -q "Vorprüfung: 4 Fehler" <<<"$out"'
+  pruefe "nichts verändert (rein lesend), kein stop/up" '[[ "$(cd "$T" && find . -path ./mock -prune -o -printf "%p %s %T@\n" | sort | sha256sum)" == "$vorher" ]] && ! grep -qE "compose.* (stop|up) " "$T/mock/aufrufe"'
+  abschluss
+fi
+
+if fall "Härtung nur im Trockenlauf des bisherigen Stands mit unbekanntem Namen: die Lieferung beginnt nicht (keine Konfigurationsänderung vorher)" echt; then
+  ARGS=(ausliefern "$DN"); aufruf env FEHL_HAERTUNG_TROCKEN=vor >/dev/null; warten
+  pruefe "Vorprüfung nennt den Namen, kein Eingriff" 'grep -q "ABWEICHUNG  Umgebung — unerwartete Namen: CENTRIC_UNBEKANNT_vor" "$T"/rel/lauf-*.log'
+  abbruch_vorher
+  abschluss
 fi
 
 # ---- Generator
