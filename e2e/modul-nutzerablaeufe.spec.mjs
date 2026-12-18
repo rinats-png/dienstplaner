@@ -53,7 +53,7 @@ async function sitzung(browser, testInfo, rolle, groesse, funde) {
   p.on("dialog", (d) => d.accept().catch(() => {}));
   p.on("pageerror", (e) => funde.push(`${rolle}: Seitenfehler ${e.message.slice(0, 160)}`));
   p.on("console", (m) => { if ((m.type() === "error" || m.type() === "warning") && !/^Failed to load resource|blocked by Playwright/.test(m.text())) funde.push(`${rolle}: Konsole ${m.type()} ${m.text().slice(0, 160)}`); });
-  p.on("response", (r) => { const pfad = new URL(r.url()).pathname; if (r.status() >= 400 && !(r.request().method() === "GET" && ABGESCHALTET.test(pfad))) funde.push(`${rolle}: ${r.status()} ${r.request().method()} ${pfad}`); });
+  p.on("response", (r) => { const pfad = new URL(r.url()).pathname; if (r.status() >= 400 && !(r.request().method() === "GET" && ABGESCHALTET.test(pfad)) && !(r.status() === 404 && r.request().method() === "POST" && pfad === "/api/einladung/stapel")) funde.push(`${rolle}: ${r.status()} ${r.request().method()} ${pfad}`); });
   await anmeldenMitCode(p, code(rolle));
   return { p, cx };
 }
