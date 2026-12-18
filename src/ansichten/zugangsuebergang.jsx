@@ -347,10 +347,11 @@ export function ZugangsUebergang({ sitz, api = SP, oeffnePerson, vorgabe = null 
     ? <BrVorbereitung v={v} einheiten={einheiten} api={api} nachher={laden} /> : null;
   const benennungen = stand && stand.vertretungListe === true ? <VertretungBenennungen api={api} /> : null;
   const brKarten = br || vorbereitung || benennungen ? <>{br}{vorbereitung}{benennungen}</> : null;
-  /* Bleibt stehen, wenn mit dem letzten Code die ganze Karte verschwindet. */
+  /* Bleibt stehen, wenn mit dem letzten Code die ganze Karte verschwindet — ebenso ein Ladefehler beim Neuladen nach einer Änderung. */
   const status = <p role="status" className="leise" tabIndex={-1} ref={statusRef}>{meldung}</p>;
+  const fehlerBand = fehler ? <Card><Rand><p role="alert" className="leise">{fehler}</p></Rand></Card> : null;
   if (!stand || !stand.uebergang || !Array.isArray(stand.codes) || !stand.codes.length)
-    return meldung ? <><Card><Rand>{status}</Rand></Card>{brKarten}</> : brKarten;
+    return meldung || fehlerBand ? <>{fehlerBand}{meldung && <Card><Rand>{status}</Rand></Card>}{brKarten}</> : brKarten;
   const u = stand.uebergang;
   const personen = (sitz && sitz.mandant && Array.isArray(sitz.mandant.personen)) ? sitz.mandant.personen : [];
   const personVon = (id) => personen.find((x) => x && String(x.id) === String(id)) || null;

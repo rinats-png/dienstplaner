@@ -13,7 +13,6 @@ import { einheitAm, imDienst, dienstAm } from "../../../server/lib/fachpruefung.
 import { geteiltAbschaltRueckfrage } from "../../../server/lib/modul-geteilterdienst.mjs";
 import { rotationVerweise } from "../../../server/lib/modul-rotation.mjs";
 import { MATRIX_STD, FESTE_RECHTE } from "../../lib/rollen.js";
-import { nameGueltig } from "../../../server/lib/rollenvergabe.mjs";
 import { lohnSchalter } from "../../lib/lohn-schalter.js";
 import { qualLoeschFolgen, qualLoeschText, einheitLoeschHindernis } from "../../lib/struktur-loeschen.js";
 
@@ -175,10 +174,10 @@ export function aktionenBetrieb(k) {
          Nur die Anzeige. Ein leerer Name setzt auf die Vorgabe zurück,
          statt eine leere Marke im Plan stehen zu lassen.                 */
       setzeRollenname: (id, name) => mUpd((m) => {
-        const urteil = nameGueltig(name);
-        if (!urteil.ok) { melde(urteil.grund); return m; }
+        const roh = String(name || "");
+        if (roh.length > 40) { melde("Höchstens vierzig Zeichen."); return m; }
         const alt = { ...(m.rollennamen || {}) };
-        if (urteil.wert) alt[id] = urteil.wert; else delete alt[id];
+        if (roh.trim()) alt[id] = roh; else delete alt[id];
         return { ...m, rollennamen: alt };
       }, "Rollenbezeichnung geändert"),
       rollennamenZuruecksetzen: () => mUpd((m) => {

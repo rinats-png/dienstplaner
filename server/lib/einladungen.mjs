@@ -1190,9 +1190,9 @@ export async function einladungWiderrufen(store, { sitzung: s, bestand, id, jetz
  *   | {ok: false, status: number, fehler: string, grund: string, id?: string}>}
  */
 export async function einladungEinloesen(store, { einladung, bestandLesen, jetzt = Date.now }) {
-  if (typeof einladung !== "string" || einladung.length < 20 || einladung.length > 200)
+  const token = typeof einladung === "string" ? einladung.trim() : "";
+  if (token.length < 20 || token.length > 200)
     return nein(400, "Bitte die Einladung vollständig eingeben.", "form");
-  const token = einladung.trim();
   const blick = await tokenAnsehen(store, token, { zweck: "einladung", jetzt });
   if (blick.grund === "fehler") throw new Error("Einladung: Ablage nicht lesbar");
   const e0 = blick.eintrag;
