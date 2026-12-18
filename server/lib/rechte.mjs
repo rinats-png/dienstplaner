@@ -3175,8 +3175,12 @@ function folgeDienstName(altM, dienstId) {
   return i < 0 || reihe.length < 2 ? null : (typeof reihe[(i + 1) % reihe.length].name === "string" ? reihe[(i + 1) % reihe.length].name : null);
 }
 /** Nur angehängte Ergänzungen an einer sonst gleichen Übergabe; Wer und Wann vom Server. Sonst null. */
+/* Vom Server gesetzte Felder einer Übergabe (Zeit, Von, An, Personen): Der Browser hält nach dem Abschließen noch seine eigene Kopie mit
+   eigener Uhrzeit und ungefilterten Personen (er liest erst beim nächsten Laden neu). Diese Felder zählen beim Anhängen nicht als Änderung;
+   das Ergebnis behält ohnehin die des Servers (`...vorher`). Inhalt, Tag, Dienst und Einheit bleiben streng gleich. */
+const UEBERGABE_SERVERFELDER = ["ergaenzungen", "zeit", "von", "an", "personen"];
 function ergaenzungenAnhaengen(vorher, e, von) {
-  if (!gleich(ohne(vorher, ["ergaenzungen"]), ohne(e, ["ergaenzungen"]))) return null;
+  if (!gleich(ohne(vorher, UEBERGABE_SERVERFELDER), ohne(e, UEBERGABE_SERVERFELDER))) return null;
   const alt = Array.isArray(vorher.ergaenzungen) ? vorher.ergaenzungen : [];
   const neu = Array.isArray(e.ergaenzungen) ? e.ergaenzungen : [];
   if (neu.length <= alt.length || !gleich(neu.slice(0, alt.length), alt)) return null;
