@@ -103,7 +103,12 @@ export function aktionenBetreiber(k) {
       /* Pilot: gesonderte, protokollierte Betreiberentscheidung je Betrieb, mit Pflichtgrund.
          Kein Standard- und kein Migrationspfad setzt ihn. */
       setzePilot: (mid, an) => {
-        const grund = an ? (window.prompt("Grund für den Pilotbetrieb (Pflicht, wird protokolliert):") || "") : "";
+        let grund = "";
+        if (an) {
+          const grundRoh = window.prompt("Grund für den Pilotbetrieb (Pflicht, wird protokolliert):");
+          if (grundRoh === null) return false;
+          grund = grundRoh;
+        }
         return upd((s) => {
           const m = s.mandanten.find((x) => x.id === mid);
           if (!m) return s;
@@ -128,8 +133,9 @@ export function aktionenBetreiber(k) {
          (Review M2; Wirksamkeit prüft der Betreiber/Jurist). */
       setzeGrundlage: (mid, paket) => {
         const m0 = db.mandanten.find((x) => x.id === mid);
-        const notiz = window.prompt(`Vertragliche Grundlage für die Berechnung des Pakets ${paketVon(paket).name} (Verweis/Notiz, Pflicht):`) || "";
-        const r0 = m0 ? grundlageErfassen(m0, paket, paketTag(), notiz, "Betreiber") : null;
+        const notizRoh = window.prompt(`Vertragliche Grundlage für die Berechnung des Pakets ${paketVon(paket).name} (Verweis/Notiz, Pflicht):`);
+        if (notizRoh === null) return false;
+        const r0 = m0 ? grundlageErfassen(m0, paket, paketTag(), notizRoh, "Betreiber") : null;
         if (!r0 || !r0.ok) return melde(r0 ? r0.grund : "Betrieb nicht gefunden.");
         const e = r0.eintrag;
         if (!window.confirm(`Vertragliche Grundlage festhalten?\n\nPaket: ${paketVon(paket).name}\nPreis: ${e.preis} € ${e.intervall} (wiederkehrend)\nVerweis: ${e.notiz}\nBerechnet wird erst ab dem Folgemonat; das Datum setzt der Server.`)) return;

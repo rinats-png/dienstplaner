@@ -174,7 +174,15 @@ export function Preisgestaltung({ m, p, akt }) {
             <Field key={r.id} label={ROLLEN_VORGABE[r.id]} hint={r.id}>
               <Inp value={(m.rollennamen || {})[r.id] || ""} placeholder={ROLLEN_VORGABE[r.id]}
                 onChange={(e) => {
-                  const wert = e.target.value.trim();
+                  const wert = e.target.value;
+                  const alt = { ...(m.rollennamen || {}) };
+                  if (wert.trim()) alt[r.id] = wert; else delete alt[r.id];
+                  akt.setzeMandantFeld(m.id, "rollennamen", alt);
+                }}
+                onBlur={(e) => {
+                  const roh = e.target.value;
+                  const wert = roh.trim();
+                  if (wert === roh) return;
                   const alt = { ...(m.rollennamen || {}) };
                   if (wert) alt[r.id] = wert; else delete alt[r.id];
                   akt.setzeMandantFeld(m.id, "rollennamen", alt);
