@@ -10,8 +10,9 @@
    Was der Server dennoch abweist, zeigt „Nicht gespeichert“ mit seinem Text (src/speicher.js, Lage „schichtmodell“).
 
    Sichtbar nur für Rollen, die heute Schichtfolge und Personal pflegen (wie der Server: (org.edit oder pattern.edit)
-   und staff.edit). Keine Anzeige „Mein Schichtmodell“ für Beschäftigte (ENTSCHEIDUNGSLISTE P2-19 (d)) und keine
-   Wirkung auf die Planrechnung (P2-4 Punkt 6): Der Hinweis oben sagt das ausdrücklich.
+   und staff.edit). Keine Anzeige „Mein Schichtmodell“ für Beschäftigte (ENTSCHEIDUNGSLISTE P2-19 (d)). Der Hinweis
+   oben sagt, ob die Modelle auf die Planrechnung wirken (P2-4 Punkt 6): „noch ohne Wirkung“ oder — meldet der Server die
+   Wirkung für diesen Betrieb — „wirkt ab/seit“ dem festgeschriebenen Beginn.
    ========================================================================== */
 import { useMemo, useState } from "react";
 import { Btn, Card, CardHead, Field, Inp, Sel, Lab, Feldfehler } from "../ui/bausteine.jsx";
@@ -19,7 +20,8 @@ import { Hinweisband, Fehlerband } from "../gestalt/ansichten.jsx";
 import { Zelle } from "../ui/leisten.jsx";
 import { C } from "../farben.js";
 import { NUM } from "../ui/thema.js";
-import { heute as heuteBetrieb, MON } from "../lib/datum.js";
+import { heute as heuteBetrieb, MON, fDatum } from "../lib/datum.js";
+import { schichtmodellWirkungAktiv, schichtmodellStichtag } from "../../server/lib/fachpruefung.mjs";
 import { schichtmodellPflegeAn } from "../lib/schichtmodell-schalter.js";
 import {
   BETRIEB_MODELL, SCHICHTMODELL_GRENZEN, FREI, folgeLesen, folgeText, unbekannteKennungen, zykluslaengeText,
@@ -364,6 +366,21 @@ function ZuordnungenJePerson({ m, heute, akt }) {
     </Card>);
 }
 
+/**
+ * Der Hinweis oben: Meldet der Server die Planwirkung für diesen Betrieb samt Beginn (schichtmodellWirkung und
+ * schichtmodellWirkungAb der Antwort, src/speicher.js), sagt er das mit dem Datum; sonst „noch ohne Wirkung“ (auch für
+ * einen Betrieb, der noch nicht freigegeben ist — der Server meldet dann keinen Beginn).
+ * @param {any} m Betrieb @param {string} heute Betriebstag
+ */
+export function wirkungHinweis(m, heute) {
+  const ab = schichtmodellWirkungAktiv() ? schichtmodellStichtag(m) : null;
+  if (!ab) return { titel: "Noch ohne Wirkung auf den Dienstplan",
+    text: "Eigene Schichtmodelle und ihre Zuordnungen werden gespeichert, geprüft und protokolliert. Der Dienstplan rechnet bis zur Freigabe weiter mit der Schichtfolge des Betriebs (oben)." };
+  const seit = heute >= ab;
+  return { titel: `Wirkt auf den Dienstplan ${seit ? "seit" : "ab"} ${fDatum(ab)}`,
+    text: `Der Dienstplan rechnet Dienst, Soll und Urlaubstage je Person ${seit ? "" : "ab diesem Tag "}nach den Zuordnungen unten; vor dem ${fDatum(ab)} gilt die Schichtfolge des Betriebs (oben).` };
+}
+
 /* ------------------------------ Ansicht ------------------------------ */
 /**
  * @param {{ sitz: any, akt: any, heuteTag?: string }} props heuteTag nur für Prüfungen (sonst der Betriebstag)
@@ -374,12 +391,12 @@ export function Schichtmodelle({ sitz, akt, heuteTag }) {
   if (!schichtmodellPflegeAn() || !darfSchichtmodelle(sitz)) return null;
   const m = sitz.mandant;
   const heute = heuteTag || heuteBetrieb();
+  const hinweis = wirkungHinweis(m, heute);
   return (
     <section aria-labelledby="schichtmodelle-titel" style={{ marginTop: 28 }} data-testid="schichtmodell-pflege">
       <h2 id="schichtmodelle-titel" style={{ fontSize: 18, fontWeight: 650, margin: "0 0 12px" }}>Schichtmodelle je Person</h2>
-      <Hinweisband ton="accent" titel="Noch ohne Wirkung auf den Dienstplan" role="note">
-        Eigene Schichtmodelle und ihre Zuordnungen werden gespeichert, geprüft und protokolliert. Der Dienstplan rechnet
-        bis zur Freigabe weiter mit der Schichtfolge des Betriebs (oben). Änderungen gelten frühestens ab morgen;
+      <Hinweisband ton="accent" titel={hinweis.titel} role="note">
+        {hinweis.text} Änderungen gelten frühestens ab morgen;
         vergangene, abgeschlossene und freigegebene Monate bleiben unverändert.
       </Hinweisband>
       <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit,minmax(min(100%,360px),1fr))", gap: 16 }}>

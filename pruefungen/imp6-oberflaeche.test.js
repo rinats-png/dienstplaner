@@ -29,6 +29,7 @@ import { Schichtmodelle, darfSchichtmodelle, ZuordnungsZeile } from "../src/ansi
 import { wirksamePerson } from "../src/lib/schichtmodelle-pflege.js";
 import { darf as serverDarf } from "../server/lib/rechte.mjs";
 import { schichtmodellPflegeSetzen, schichtmodellPflegeAn } from "../src/lib/schichtmodell-schalter.js";
+import { schichtmodellWirkungSetzen, schichtmodellStichtagSetzen } from "../server/lib/fachpruefung.mjs";
 
 const HEUTE = "2026-11-20";
 const quelle = (p) => readFileSync(new URL(p, import.meta.url), "utf8").replace(/\r\n/g, "\n");
@@ -416,6 +417,20 @@ describe("D Ansicht", () => {
     expect(h).toContain("14 Tage (2 Wochen) · 0 Personen zugeordnet");
     expect(h).toMatch(/aria-label="Folge: F, F, S, S, N, N, frei, frei, frei"/);
     expect(h).toContain("Neues Schichtmodell");
+  });
+  it("D2b Planwirkung für den Betrieb gemeldet: der Hinweis nennt den Beginn statt „Noch ohne Wirkung“ (vor und ab dem Beginn)", () => {
+    try {
+      schichtmodellWirkungSetzen(() => true); schichtmodellStichtagSetzen("2026-12-01");
+      const vor = html(sitzung("leitung"));
+      expect(vor).toContain("Wirkt auf den Dienstplan ab 01.12.2026");
+      expect(vor).not.toContain("Noch ohne Wirkung");
+      expect(vor).toContain("frühestens ab morgen");
+      const ab = renderToStaticMarkup(React.createElement(Schichtmodelle, { sitz: sitzung("leitung"), akt: {}, heuteTag: "2026-12-02" }));
+      expect(ab).toContain("Wirkt auf den Dienstplan seit 01.12.2026");
+      /* Der Server meldet für einen nicht freigegebenen Betrieb keinen Beginn: Wirkung aus, der alte Hinweis bleibt. */
+      schichtmodellWirkungSetzen(() => false); schichtmodellStichtagSetzen(null);
+      expect(html(sitzung("leitung"))).toContain("Noch ohne Wirkung auf den Dienstplan");
+    } finally { schichtmodellWirkungSetzen(false); schichtmodellStichtagSetzen(null); }
   });
   it("D3 Zuordnungen: erste Person (alphabetisch), heutige Lage, laufende Zuordnung gesperrt außer „Gültig bis“", () => {
     const h = html(sitzung("leitung"));

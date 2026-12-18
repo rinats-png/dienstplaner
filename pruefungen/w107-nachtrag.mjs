@@ -77,11 +77,13 @@ export const VERSCHOBEN_W107 = Object.freeze({
 /** W202 (Nachtrag, Koordinator 05.12.2026: „v4-3b-Pins per Nachtrag“): schichtmodelle.jsx bekommt die Pflege der
  *  Fassungen (A-3 P2-24 (b)) und ist danach nicht mehr byte-gleich zur Basis. Der Fixture-Eintrag der Basis bleibt
  *  unverändert (basis); der neue Stand ist mit seiner Prüfsumme festgehalten (heute) — jede weitere Änderung braucht einen
- *  neuen Nachtrag. Literale bleiben 0, Stufen [] und Inline-Stile 36 (oben, je für sich geprüft). */
+ *  neuen Nachtrag. Literale bleiben 0, Stufen [] und Inline-Stile 36 (oben, je für sich geprüft).
+ *  Nachtrag Jahreswechsel 2026/2027: der Hinweis oben in der Ansicht nennt bei gemeldeter Planwirkung den Beginn („Wirkt ab/seit“)
+ *  statt „Noch ohne Wirkung“ (Text und eine Funktion, kein Stil; neue Prüfsumme in `heute`). */
 export const NACHTRAG_W202 = Object.freeze({
   datei: "src/ansichten/schichtmodelle.jsx",
   basis: "7a5b2baeefc6f9ca954227bb1a112cb6673fce528fce25761d113e56ccabdcbe",
-  heute: "e0549b216aa5fb9a54361451aa6364e3a592f4f301eb503d33c8fc427df4509d",
+  heute: "b4c2627d95831ff3f0b678b0ead7bf84b832a511f3f38ef24d34f93717fef970",
 });
 
 /** Alle elf Dateien (für Querschnitt: keine bleibt dort). */
