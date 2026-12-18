@@ -15,5 +15,9 @@ export function urlaubAntragFehler(m, personId, f) {
   if (f.bis < f.von) return "Das Ende liegt vor dem Beginn.";
   const k = ((m && m.abwesenheiten) || []).find((a) => a.personId === personId && a.von <= f.bis && f.von <= a.bis);
   if (k) return `Überschneidet sich mit ${abwArt(k.art).label} vom ${fKurz(k.von)} bis ${fKurz(k.bis)}.`;
+  /* Auch ein eigener, noch offener Antrag zählt: zwei offene Anträge für dieselben Tage muss die Leitung sonst einzeln auflösen. */
+  const o = ((m && m.anfragen) || []).find((a) => a.personId === personId && a.typ === "abwesenheit" && a.status === "offen"
+    && a.von <= f.bis && f.von <= (a.bis || a.von));
+  if (o) return `Überschneidet sich mit deinem offenen Antrag (${abwArt(o.art).label}) vom ${fKurz(o.von)} bis ${fKurz(o.bis || o.von)}.`;
   return "";
 }

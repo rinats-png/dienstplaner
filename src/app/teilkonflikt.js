@@ -332,14 +332,17 @@ function schluesselGueltig(k) {
  * @param {any} antwort   Rumpf von GET /api/bestand ({ bestand, etag, teile? })
  * @param {string} mandantId  eigener Betrieb (aus der Sitzung)
  */
-export function teilwegStart(antwort, mandantId) {
+export function teilwegStart(antwort, mandantId, sitzungsRolle) {
   const t = antwort && antwort.teile;
   if (!t || t.format !== TEILWEG_FORMAT || typeof t.epoche !== "string" || !t.epoche) return null;
   if (!objekt(t.versionen)) return null;
   const m = mandantAus(antwort.bestand, mandantId);
   if (!m) return null;
   const eintraege = Array.isArray(t.eintraege) ? t.eintraege.filter((f) => EINTRAG_FELDER.includes(f)) : [];
+  /* Die Rolle kommt aus dem Zugang der Oberfläche (der GET trägt keine); der Aufrufer reicht sie durch. */
+  const rolle = sitzungsRolle || (antwort.bestand && antwort.bestand.session && antwort.bestand.session.rolle);
   return { format: TEILWEG_FORMAT, epoche: t.epoche, mandantId, basis: m, versionen: { ...t.versionen },
+    ...(typeof rolle === "string" ? { rolle } : {}),
     phase: "bereit", unterwegs: null, unklar: [], konflikte: [], wahl: {}, mischen: [], ausstehendBeiNeuLaden: null,
     ...(eintraege.length ? { eintraege } : {}) };
 }
@@ -385,6 +388,10 @@ function deltaRoh(zustand, lokal) {
     if (UEBERGEHEN.has(feld) || NUR_SERVER_SPIEGEL.includes(feld)) continue;
     const a = basis[feld], b = lokal[feld];
     if (a === b) continue;
+    /* L-01: Beschäftigte bekommen das Betriebsprotokoll nicht (sicht.mjs: WEG, die Basis ist leer). Die Oberfläche legt für jede
+       ihrer Änderungen trotzdem einen lokalen Eintrag an (App.jsx mUpd); der Server übernimmt ihn von dieser Rolle nie. Ohne diese
+       Ausnahme machte er aus jedem Antrag einen Voll-PUT („feld:protokoll“). Alle anderen Rollen bleiben beim Rückfall. */
+    if (feld === "protokoll" && zustand.rolle === "mitarbeiter") continue;
     if (ZELLFELDER.includes(feld)) {
       const qa = objekt(a) ? a : {}, qb = objekt(b) ? b : {};
       if ((b !== undefined && b !== null && !objekt(b))) return { voll: `form:${feld}` };

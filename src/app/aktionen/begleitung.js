@@ -71,9 +71,16 @@ export function aktionenBegleitung(k) {
       oeffneMehrfach: () => setMehrfach(true),
 
       /* --- Wunschdienste: einmal möchte, zweimal lieber nicht, dreimal löschen --- */
-      setzeWunsch: (pid, d) => mUpd((m) => {
+      /* Ohne `art` wechselt der Wunsch reihum (keiner, gern, lieber nicht, keiner). Mit `art` (Telefon) setzt ein Tipp genau diese
+         Art, ein zweiter Tipp auf dieselbe nimmt den Wunsch zurück — „Lieber nicht arbeiten“ legt so keinen Arbeitswunsch an. */
+      setzeWunsch: (pid, d, art) => mUpd((m) => {
         const liste = m.wuensche || [];
         const vorh = liste.find((w) => w.personId === pid && w.datum === d);
+        if (art) {
+          if (vorh && vorh.art === art) return { ...m, wuensche: liste.filter((w) => w !== vorh) };
+          if (vorh) return { ...m, wuensche: liste.map((w) => (w === vorh ? { ...w, art } : w)) };
+          return { ...m, wuensche: [...liste, { id: uid("w"), personId: pid, datum: d, art }] };
+        }
         if (!vorh) return { ...m, wuensche: [...liste, { id: uid("w"), personId: pid, datum: d, art: "moechte" }] };
         if (vorh.art === "moechte") return { ...m, wuensche: liste.map((w) =>
           w === vorh ? { ...w, art: "lieber_nicht" } : w) };

@@ -251,7 +251,10 @@ test.describe.serial("F2 Anträge segmentweise", () => {
       /* Welchen Weg die Oberfläche nimmt, wird vermerkt (der Teilweg selbst ist in F2.3 über die API belegt). */
       const mitEintrag = teile.filter((x) => x.eintraege && x.eintraege.anfragen);
       testInfo.annotations.push({ type: "antrag-weg", description: mitEintrag.length ? "Teilweg mit Eintrag" : `Voll-PUT (${[...new Set(teile.pfade)].join(", ")})` });
-      if (mitEintrag.length) expect(mitEintrag[0].eintraege.anfragen[0]).toMatchObject({ id: a1.id, alt: null });
+      /* L-01: Der Antrag geht über den Teilweg (Ursache des früheren Voll-PUT: der lokale Protokolleintrag der Oberfläche, teilkonflikt.js). */
+      expect(mitEintrag.length, `Antrag über den Teilweg, nicht per Voll-PUT (${[...new Set(teile.pfade)].join(", ")})`).toBeGreaterThan(0);
+      expect(teile.pfade, "kein Voll-PUT beim Antrag").not.toContain("PUT /api/bestand");
+      expect(mitEintrag[0].eintraege.anfragen[0]).toMatchObject({ id: a1.id, alt: null });
       expect(teile.every((x) => !(x.kern && x.kern.anfragen)), "nie die ganze Liste über den Teilweg").toBe(true);
       C.a1 = a1;
 

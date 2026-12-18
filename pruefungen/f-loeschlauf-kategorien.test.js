@@ -171,6 +171,45 @@ describe("Löschlauf je Kategorie: Vorschau, Lauf, Protokoll, Wiederherstellung,
     }
   });
 
+  it("L-02: Löschbuch je Kategorie — Vorschau schreibt nichts; bestätigter Lauf trägt Art, Tag und Umfang ohne Personendaten", async () => {
+    process.env[SCHALTER] = "true";
+    const { raum, token } = await raumMit();
+    const buch = async () => (await LB.loeschbuchLesen(zustand, { pfeffer: P })) || { eintraege: [] };
+    const vorher = JSON.stringify((await buch()).eintraege);
+    const stand0 = (await buch()).eintraege.length;
+    for (const k of [["plan"], ["stamm"], ["grund"], ["plan", "stamm", "grund"]]) await lauf(token, { vorschau: true, kategorien: k });
+    expect(JSON.stringify((await buch()).eintraege), "Vorschau schreibt keinen Eintrag ins Löschbuch").toBe(vorher);
+    expect((await buch()).eintraege).toHaveLength(stand0);
+    expect(plandaten(await gespeichert(raum))).toHaveLength(3);
+
+    const schritt = async (kategorien) => {
+      const v = await lauf(token, { vorschau: true, kategorien });
+      const a = await lauf(token, { bestaetigt: v.kennung, kategorien });
+      expect(a).toMatchObject({ status: 200, ausgefuehrt: true });
+      return LB.eintraegeDesRaums(await buch(), raum, P);
+    };
+    /* Je Eintrag: Art, Tag und Sperrmenge `ohne` (die NICHT gewählten Kategorien = Umfang des Laufs). */
+    const kurz = (l) => l.map((e) => [e.art, e.tag ?? null, e.ohne ?? null]);
+    const heute = HEUTE;
+    const e1 = await schritt(["plan"]);
+    expect(kurz(e1)).toEqual([["loeschlauf", heute, ["grund", "stamm"]]]);
+    const e2 = await schritt(["stamm"]);
+    expect(kurz(e2)).toEqual([...kurz(e1), ["person", null, null], ["loeschlauf", heute, ["grund", "plan"]]]);
+    const e3 = await schritt(["grund"]);
+    expect(kurz(e3)).toEqual([...kurz(e2), ["loeschlauf", heute, ["plan", "stamm"]]]);
+    /* Zeit: jeder Eintrag trägt den Tag des Laufs (Tag, kein Zeitstempel); die Kette ist lückenlos und geprüft (loeschbuchLesen wirft sonst). */
+    expect(e3.every((e) => e.am === heute)).toBe(true);
+    const kette = (await buch()).eintraege;   // das Buch gehört allen Räumen dieser Datei: die Kette läuft über alle
+    for (let i = 1; i < kette.length; i++) expect(kette[i].vor).toBe(kette[i - 1].mac);
+    /* Ohne Personendaten: nur Prüfsummen, keine Kennung, kein Name, kein Grundtext. */
+    const text = JSON.stringify(e3);
+    for (const klar of ["a1", "a2", "l1", "m1", "Demo-Haus", "Synthetischer Grund", raum]) expect(text, `kein Klartext ${klar}`).not.toContain(`"${klar}"`);
+    for (const e of e3) for (const f of ["raum", "mandant", "ziel", "mac"]) expect(e[f]).toMatch(/^[0-9a-f]{64}$/);
+    /* Ein wiederholter Lauf ohne Fälliges ergänzt nichts. */
+    expect((await lauf(token, { vorschau: true, kategorien: ["plan", "stamm", "grund"] })).faellig).toBe(false);
+    expect(LB.eintraegeDesRaums(await buch(), raum, P)).toHaveLength(4);
+  });
+
   it("Auswahl nur „plan“ am Tag, dann Wiederherstellung: Personen und Gründe kommen NICHT gelöscht zurück, wo sie nie gelöscht waren", async () => {
     process.env[SCHALTER] = "true";
     const { raum, token } = await raumMit();

@@ -1786,7 +1786,7 @@ async function schreibenAusfuehren(beimSchliessen) {
     if (!teil && teilRoh) {
       const mid = auftrag.bestand && auftrag.bestand.session && auftrag.bestand.session.mandantId;
       if (mid) {
-        teil = teilwegStart(teilRoh, mid);
+        teil = teilwegStart(teilRoh, mid, zugang && zugang.rolle);
         teilRoh = null;
         if (teil) teilGenutzt = true;
       }
