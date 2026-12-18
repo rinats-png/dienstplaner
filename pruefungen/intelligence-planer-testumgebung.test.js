@@ -408,6 +408,11 @@ describe("3. Produktion erreicht die Testumgebung nicht", () => {
     const env = planerServerUmgebung({ daten: "d", dist: "s", admin: "a", pfeffer: "p", versatz: 0, basis: { CENTRIC_DEMO: "true", CENTRIC_SELBSTSTART: "true", CENTRIC_PUBLIC_REGISTRATION: "true", CENTRIC_KI_BR_PAUSE: "true", PATH: "x" } });
     expect(env.NODE_ENV).toBe("development");
     for (const k of ["CENTRIC_DEMO", "CENTRIC_SELBSTSTART", "CENTRIC_PUBLIC_REGISTRATION", "CENTRIC_KI_BR_PAUSE", "NODE_OPTIONS", "CENTRIC_E2E_PLANER_TESTFREIGABE"]) expect(env[k], k).toBe(undefined);
+    /* Ausnahme für die Probe des Berichts mit Wünschen: nur genau „true“ und nur dieser eine Schalter wird durchgereicht. */
+    const mit = (w) => planerServerUmgebung({ daten: "d", dist: "s", admin: "a", pfeffer: "p", versatz: 0, basis: { CENTRIC_BERICHT_WUNSCH: w, CENTRIC_KLAERUNGSBERICHT: "true", PATH: "x" } });
+    expect(mit("true").CENTRIC_BERICHT_WUNSCH).toBe("true");
+    expect(mit("TRUE").CENTRIC_BERICHT_WUNSCH).toBe(undefined);
+    expect(mit("true").CENTRIC_KLAERUNGSBERICHT).toBe(undefined);
     const tu = lies("e2e/planer-testumgebung.mjs");
     expect(tu).not.toMatch(/vite\.js|--config|planer-vite/);
     const gs = lies("e2e/global-setup.mjs");

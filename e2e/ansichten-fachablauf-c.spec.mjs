@@ -7,10 +7,13 @@
 
      C0 Einrichtung
      C1 Interne Vorgaben: anlegen, Fehleingabe, testen, aktivieren, Probelauf, bearbeiten, deaktivieren, löschen; Neuladen; Rechte */
-import { test, expect, geheZu } from "./hilfen.mjs";
+import { test, expect, geheZu, anmeldenMitCode } from "./hilfen.mjs";
+import { planerUmgebung } from "./planer-testumgebung.mjs";
+import { PLANER_YM } from "./planer-seed.mjs";
 import { produktivAn } from "./produktiv-schalter.mjs";
-import { versatzMs } from "./zeitbasis.mjs";
-import { api, anmeldenApi, mandant, testbetriebAnlegen, fehlerSammler, warteAufServer, ohneQuerscrollen, sitzungOeffnen } from "./nutzerablauf-hilfen.mjs";
+import { versatzMs, uhrVersetzen } from "./zeitbasis.mjs";
+import { BETREIBER_VAR } from "./umgebung.mjs";
+import { schreiben, api, anmeldenApi, mandant, testbetriebAnlegen, fehlerSammler, warteAufServer, ohneQuerscrollen, sitzungOeffnen } from "./nutzerablauf-hilfen.mjs";
 
 const LEITUNG = "le-p01", PLANER = "le-p02", SUB = "le-p03", BR = "le-p04", MA = "le-p05";
 const C = {};
@@ -25,6 +28,16 @@ async function versuch(token, aendern) {
 }
 /** Beschäftigte haben die Telefonschale; „Mehr“ → „Rechneransicht“ öffnet die volle Schale (Einstellungen, Hilfe …). */
 async function rechner(s) { await geheZu(s, "Mehr"); await s.getByRole("button", { name: /^Rechneransicht/ }).first().click(); await s.waitForSelector(".kopfleiste, .kopf-menue", { timeout: 15000 }); }
+/** Eigener Raum der Telefonabläufe (die Projekte laufen in der Reihenfolge der Konfiguration; die T-Abläufe hängen nicht von den Tischabläufen ab). */
+const TT = {};
+async function bereitT() {
+  if (TT.codes) return;
+  const e = await testbetriebAnlegen("laden", `ansicht-c-t-${Date.now().toString(36)}`);   // zeit-ok: nur eindeutiger Raumname je Lauf
+  TT.codes = e.codes;
+  TT.leitungT = await anmeldenApi(e.codes[LEITUNG]); TT.maT = await anmeldenApi(e.codes[MA]);
+  await schreiben(TT.leitungT, (m) => { m.vorgaben = [{ id: "vg-t1", name: "Mindestens acht freie Tage", regelart: "zaehlregel", parameter: { ereignis: "frei", richtung: "mindestens", grenze: 8, fenster: { art: "kalendermonat" } },
+    geltung: { art: "betrieb" }, bezug: "monat", staerke: "muss", prioritaet: 1, grundlage: { art: "hausregel" }, status: "entwurf" }]; });
+}
 const vorgaben = async (t) => (await mandant(t)).vorgaben || [];
 
 test.describe.serial("Ansichten-Fachabläufe C", () => {
@@ -203,11 +216,13 @@ test.describe.serial("Ansichten-Fachabläufe C", () => {
     await warteAufServer(C.leitungT, (m) => (ki(m).planerModus || {}).modus, "automatisch");
     await pk.getByRole("button", { name: "Auf Knopfdruck", exact: true }).click();
     await warteAufServer(C.leitungT, (m) => (ki(m).planerModus || {}).modus, "knopfdruck");
-    await pk.getByRole("button", { name: "Mehrarbeit im Planvorschlag: 1 Dienst" }).click().catch(() => {});
+    await pk.getByRole("button", { name: "Mehrarbeit im Planvorschlag: 2 Dienste" }).click();
+    await warteAufServer(C.leitungT, (m) => (ki(m).planerMehrarbeit || {}).dienste, 2);
     await neuLaden(l.s);
     await geheZu(l.s, "Einstellungen");
     await expect(l.s.getByTestId("planer-steuerung").getByRole("button", { name: "Auf Knopfdruck", exact: true })).toHaveAttribute("aria-pressed", "true");
     await expect(l.s.getByTestId("planer-steuerung").getByRole("switch", { name: "Planer für diesen Betrieb" })).toHaveAttribute("aria-checked", "true");
+    await expect(l.s.getByTestId("planer-steuerung").getByRole("button", { name: "Mehrarbeit im Planvorschlag: 2 Dienste" })).toHaveAttribute("aria-pressed", "true");
     await l.cx.close();
 
     /* Planung: liest nur (kein Schalter, kein Knopf); Beschäftigte und Schichtverantwortung ohne diese Karten */
@@ -386,5 +401,151 @@ test.describe.serial("Ansichten-Fachabläufe C", () => {
     expect(((await api("/api/rueckmeldungen", { token: mt })).eintraege || []).map((x) => x.art)).toEqual(["frage"]);
     expect((await api("/api/rueckmeldungen", { methode: "POST", token: lt, rumpf: { aktion: "bearbeiten", id: "x", status: "erledigt" } })).status, "Bearbeiten nur der Betreiber").toBeGreaterThanOrEqual(400);
     expect((await api("/api/rueckmeldungen")).status).toBe(401);
+  });
+  test("C6 Zuständigkeit der Vertretung vorbereiten (BR_ZUSTAENDIGKEIT_VORBEREITUNG): Karte, speichern, Neuladen, entfernen, Fehlerfälle, Rechte; Geltung per Server bleibt aus", async ({ browser }) => {
+    test.skip(process.env.CENTRIC_BR_ZUSTAENDIGKEIT_VORBEREITUNG !== "true", "Schalter CENTRIC_BR_ZUSTAENDIGKEIT_VORBEREITUNG nicht gesetzt (--env CENTRIC_BR_ZUSTAENDIGKEIT_VORBEREITUNG)");
+    /* Betriebsratszugang ohne Person: entsteht mit dem Betrieb (der Betreiber legt in bestehenden Betrieben keine neuen an), die Leitung bereitet nur die Zuständigkeit vor */
+    const e6 = await testbetriebAnlegen("laden", `ansicht-c-br-${Date.now().toString(36)}`, { ohnePerson: ["betriebsrat"] });   // zeit-ok: nur eindeutiger Raumname je Lauf
+    const brOhnePerson = e6.codes.ohnePerson[0];
+    const leitungT6 = await anmeldenApi(e6.codes[LEITUNG]);
+    const planerT6 = await anmeldenApi(e6.codes[PLANER]), subT6 = await anmeldenApi(e6.codes[SUB]), brT6 = await anmeldenApi(e6.codes[BR]), maT6 = await anmeldenApi(e6.codes[MA]);
+    const m0 = await mandant(leitungT6);
+    const einheit = m0.einheiten[0];
+    const inv0 = (await api("/api/zugaenge-gemeinsam", { token: leitungT6 })).vertretung.zugaenge[0];
+    const l = await sitzung(browser, "1024x768", e6.codes[LEITUNG]);
+    const fehler = fehlerSammler(l.s, [{ pfad: "POST /api/einladung/stapel", status: 404 }]);   // Zustandsabfrage der Einladungen (Funktion aus)
+    await geheZu(l.s, "Personal");
+    const karte = l.s.locator("[data-br-vorbereitung]");
+    await expect(karte).toBeVisible();
+    await expect(karte.getByText("nicht vorbereitet")).toBeVisible();
+    const speichern = karte.getByRole("button", { name: /^Speichern: Zuständigkeit/ });
+    await expect(speichern, "ohne Änderung gesperrt").toBeDisabled();
+    const wahl = karte.getByRole("combobox", { name: /^Vorbereitete Zuständigkeit/ });
+    await wahl.selectOption(einheit.id);
+    await expect(speichern).toBeEnabled();
+    await speichern.click();
+    await expect(karte.getByRole("status")).toContainText("gespeichert");
+    const vorb = async () => ((await api("/api/zugaenge-gemeinsam", { token: leitungT6 })).vertretung || {}).zugaenge?.map((x) => x.vorbereitet || null);
+    await expect.poll(vorb).toEqual([einheit.id]);
+    /* Wirkt nicht auf Rechte: der Zugang ohne Person bleibt ohne Einräumung, nichts anderes ändert sich */
+    const inv = (await api("/api/zugaenge-gemeinsam", { token: leitungT6 })).vertretung.zugaenge[0];
+    expect({ art: inv.art, eingeraeumt: inv.nachherEingeraeumt }, "heute eingeräumt unverändert (keine Wirkung auf Rechte)").toEqual({ art: inv0.art, eingeraeumt: inv0.nachherEingeraeumt });
+    await neuLaden(l.s);
+    await geheZu(l.s, "Personal");
+    await expect(l.s.locator("[data-br-vorbereitung]").getByText(einheit.name).first()).toBeVisible();
+    await l.s.locator("[data-br-vorbereitung]").getByRole("combobox").selectOption("ALLE");
+    await l.s.locator("[data-br-vorbereitung]").getByRole("button", { name: /^Speichern: Zuständigkeit/ }).click();
+    await expect.poll(vorb).toEqual(["ALLE"]);
+    await l.s.locator("[data-br-vorbereitung]").getByRole("combobox").selectOption("");
+    await l.s.locator("[data-br-vorbereitung]").getByRole("button", { name: /^Speichern: Zuständigkeit/ }).click();
+    await expect.poll(vorb).toEqual([null]);
+    expect(fehler, "keine Konsolen-, Seiten- oder Netzfehler").toEqual([]);
+    await l.cx.close();
+    /* Fehlerfälle und Rechte am Server */
+    const kennung = inv.kennung;
+    const setzen = (token, rumpf) => api("/api/zugang-br-zustaendigkeit", { methode: "POST", token, rumpf });
+    expect((await setzen(leitungT6, { kennung: "zzzz", einheit: "ALLE" })).status, "ungültige Kennung").toBe(400);
+    expect((await setzen(leitungT6, { kennung, einheit: "gibt-es-nicht" })).status, "unbekannte Einheit").toBe(400);
+    expect((await setzen(leitungT6, { kennung: "deadbeef", einheit: "ALLE" })).status, "fremde Kennung").toBe(404);
+    for (const [n, t] of [["planer", planerT6], ["sub", subT6], ["br", brT6], ["ma", maT6]]) expect((await setzen(t, { kennung, einheit: "ALLE" })).status, `${n} darf nicht`).toBe(403);
+    expect((await setzen(undefined, { kennung, einheit: "ALLE" })).status).toBe(401);
+    expect((await api("/api/zugaenge-gemeinsam", { token: planerT6 })).vertretung, "Planung sieht die Vorbereitung nicht").toBeUndefined();
+    expect((await api("/api/zugang-br-einheit", { methode: "POST", token: leitungT6, rumpf: { kennung, einheit: "ALLE" } })).status, "Geltung per Server bleibt aus (404)").toBe(404);
+    expect((await api("/api/zugaenge-gemeinsam", { token: leitungT6 })).brGeltung, "keine Geltungsinventur").toBeUndefined();
+    /* Der Zugang ohne Person kann sich anmelden; die Vorbereitung hat ihm nichts eingeräumt */
+    expect(typeof (await anmeldenApi(brOhnePerson))).toBe("string");
+  });
+  test("C7 Planvorschlag mit Wünschen im Bericht (BERICHT_WUNSCH): freigegebener Planer in der Planer-Testumgebung, Vorschlag erstellen, Bericht mit Rang „Wünsche“", async ({ browser }, ti) => {
+    const U = planerUmgebung();
+    test.skip(!U || !U.raeume["1024x768"], "Testumgebung des Planers nicht gestartet");
+    const r = U.raeume["1024x768"];
+    const cx = await browser.newContext({ baseURL: U.basis, viewport: { width: 1024, height: 768 }, serviceWorkers: "block", reducedMotion: "reduce", locale: "de-DE",
+      timezoneId: "Europe/Berlin", extraHTTPHeaders: { "x-forwarded-for": "10.85.0.7" } });
+    await cx.addInitScript(uhrVersetzen, versatzMs());
+    const s = await cx.newPage();
+    s.setDefaultTimeout(30000);
+    s.on("dialog", (d) => d.accept().catch(() => {}));
+    /* Eine aktive Wunschvorgabe (Sonntag frei) über den Vollweg des Planer-Servers: ohne sie steht im Bericht nur „keine Wunsch-Vorgabe“ */
+    const apiU = async (pfad, { methode = "GET", rumpf, token } = {}) => {
+      const a = await fetch(U.basis + pfad, { method: methode, headers: { "content-type": "application/json", origin: U.basis, "x-forwarded-for": "10.85.0.9", ...(token ? { authorization: `Bearer ${token}` } : {}) },
+        body: methode === "GET" ? undefined : JSON.stringify(rumpf || {}) });
+      return { status: a.status, ...(await a.json().catch(() => ({}))) };
+    };
+    const tok = (await apiU("/api/anmelden", { methode: "POST", rumpf: { zugangscode: r.codes.leitung } })).token;
+    const g = await apiU("/api/bestand", { token: tok });
+    const b = JSON.parse(JSON.stringify(g.bestand));
+    b.mandanten[0].vorgaben = [...(b.mandanten[0].vorgaben || []), { id: "vg-wunsch-1", name: "Sonntag möglichst frei", regelart: "wunschregel", parameter: { wunsch: "frei", wochentage: [6] },
+      geltung: { art: "betrieb" }, bezug: "woche", staerke: "wunsch", prioritaet: 1, grundlage: { art: "hausregel" }, status: "aktiv" }];
+    const put = await apiU("/api/bestand", { methode: "PUT", token: tok, rumpf: { bestand: b, etag: g.etag } });
+    console.log("PUT Wunschvorgabe:", put.status, put.fehler || put.text || "");
+    await anmeldenMitCode(s, r.codes.leitung);
+    await s.waitForLoadState("networkidle", { timeout: 15000 }).catch(() => {});
+    await s.waitForTimeout(2500);
+    await geheZu(s, "Monatsplan");
+    const flaeche = s.locator('[data-testid="planer-vorschlag"]');
+    const mt = `${PLANER_YM.slice(5, 7)}/${PLANER_YM.slice(0, 4)}`;
+    const zeit = s.getByRole("group", { name: "Zeitraum wechseln" }).first();
+    for (let i = 0; i < 4 && !((await flaeche.getAttribute("aria-label").catch(() => "")) || "").endsWith(mt); i++) {
+      const label = (await flaeche.getAttribute("aria-label").catch(() => "")) || "";
+      const akt = label.slice(-7);
+      await zeit.getByRole("button", { name: !akt || `${akt.slice(3)}-${akt.slice(0, 2)}` < PLANER_YM ? "Weiter" : "Zurück", exact: true }).click();
+    }
+    await expect(flaeche).toHaveAttribute("aria-label", `Planvorschlag übernehmen, ${mt}`);
+    await flaeche.getByRole("button", { name: "Planvorschlag anzeigen", exact: true }).click();
+    await expect(flaeche.getByRole("button", { name: "Vorschlag erstellen", exact: true })).toBeEnabled();
+    await flaeche.getByRole("button", { name: "Vorschlag erstellen", exact: true }).click();
+    await expect(flaeche.getByText(/^\d+ Einteilungen? vorgeschlagen\.$/)).toBeVisible({ timeout: 90000 });
+    const bericht = flaeche.locator('[data-testid="planer-bericht"]');
+    await expect(bericht).toBeVisible();
+    const text = await bericht.innerText();
+    const flach = text.replace(/\s+/g, " ");
+    const wunsch = flach.slice(flach.indexOf("Wünsche:"));
+    console.log("BERICHT Rang Wünsche:", wunsch.slice(0, 400));
+    expect(flach, "Rang „Wünsche“ als eigene Zeile im Bericht (nur mit CENTRIC_BERICHT_WUNSCH)").toMatch(/Wünsche: (Erfüllt|Verletzt|Nicht bewertbar)/);
+    expect(flach, "die aktive Wunschvorgabe steht mit Zählwerten im Bericht (ohne Schalter: „bewertet der Planer noch nicht“)").toMatch(/Sonntag möglichst frei: (Erfüllt|Verletzt)\. \d+ Wunschtage erfüllt, \d+ nicht erfüllt/);
+    expect(flach).not.toContain("Wünsche bewertet der Planer noch nicht");
+    await cx.close();
+  });
+  test("T1 Telefon: Einstellungen der Leitung mit Vorgaben, KI-Steuerung, Erklärblatt, Planer und Freigabemodell ohne Seitenquerscroll", async ({ browser }) => {
+    await bereitT();
+    const l = await sitzung(browser, "390x844", TT.codes[LEITUNG]);
+    const fehler = fehlerSammler(l.s);
+    await geheZu(l.s, "Einstellungen");
+    for (const titel of ["Interne Vorgaben", "Intelligence: Steuerung und Transparenz", "Freigabemodell mit Entwurf", "Intelligence: Erklär- und Änderungsblatt", "Geführte Tour"]) {
+      const el = l.s.getByText(titel, { exact: true }).first();
+      await el.scrollIntoViewIfNeeded();
+      await expect(el, titel).toBeVisible();
+      await ohneQuerscrollen(l.s, titel);
+    }
+    await expect(l.s.getByTestId("planer-steuerung")).toBeVisible();
+    await ohneQuerscrollen(l.s, "Planer-Steuerung");
+    const probe = l.s.locator("[data-vorgaben-probelauf]");
+    await probe.scrollIntoViewIfNeeded();
+    await probe.getByRole("button", { name: "Probelauf rechnen" }).click();
+    await expect(probe.getByRole("status")).toContainText(/Einteilungen geprüft|wirkt derzeit nicht im Plan/);
+    await ohneQuerscrollen(l.s, "Probelauf am Telefon");
+    expect(fehler, "keine Konsolen-, Seiten- oder Netzfehler").toEqual([]);
+    await l.cx.close();
+  });
+
+  test("T2 Telefon: Kalender abonnieren (Beschäftigte): einrichten, Verweis, neu erzeugen, entfernen, ohne Seitenquerscroll", async ({ browser }) => {
+    await bereitT();
+    const m = await sitzung(browser, "390x844", TT.codes[MA]);
+    const fehler = fehlerSammler(m.s);
+    const verweis = async () => ((await mandant(TT.maT)).personen.find((x) => x.id === MA) || {}).kalenderVerweis || null;
+    await geheZu(m.s, "Mehr");
+    await m.s.getByRole("button", { name: /^Kalender abonnieren/ }).first().click();
+    await m.s.getByRole("button", { name: "Einrichten", exact: true }).click();
+    await expect.poll(verweis).not.toBeNull();
+    const v1 = await verweis();
+    await expect(m.s.getByRole("button", { name: "Verweis kopieren" })).toBeVisible();
+    await ohneQuerscrollen(m.s, "Kalender abonnieren");
+    await m.s.getByRole("button", { name: "Neu erzeugen" }).click();
+    await expect.poll(async () => (await verweis()) !== v1).toBe(true);
+    await m.s.getByRole("button", { name: "Entfernen" }).click();
+    await expect.poll(verweis).toBeNull();
+    await expect(m.s.getByRole("button", { name: "Einrichten", exact: true })).toBeVisible();
+    expect(fehler, "keine Konsolen-, Seiten- oder Netzfehler").toEqual([]);
+    await m.cx.close();
   });
 });
