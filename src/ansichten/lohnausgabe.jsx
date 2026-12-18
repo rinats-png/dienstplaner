@@ -3,7 +3,7 @@ import { useState, useEffect, useMemo } from "react";
 import * as SP from "../speicher.js";
 import { Scrollbereich } from "../ui/scrollbereich.jsx";
 import { monatText } from "../../server/lib/monatsabschluss.mjs";
-import { datevSaetze, freezeZeilen, ohneZeilenText, mehrarbeitText, betriebMitKonten, monatUnvollendet, lohnZwischenstandHinweis } from "../lib/fachlogik.js";
+import { datevSaetze, freezeZeilen, ohneZeilenText, mehrarbeitText, mehrarbeitForm, betriebMitKonten, monatUnvollendet, lohnZwischenstandHinweis } from "../lib/fachlogik.js";
 import { imDienst } from "../../server/lib/fachpruefung.mjs";
 import { KpiRow, Kpi, Card, CardHead, Btn } from "../ui/bausteine.jsx";
 import { MON, fDatum } from "../lib/datum.js";
@@ -34,7 +34,12 @@ export function Klaerungsbericht({ m, ym, daVorgabe, berichtVorgabe, fehlerVorga
   const [bericht, setBericht] = useState(berichtVorgabe || null);
   const [fehler, setFehler] = useState(fehlerVorgabe || null);
   const [laeuft, setLaeuft] = useState(false);
-  useEffect(() => { if (daVorgabe === undefined) SP.klaerungsberichtDa().then(setDa); }, [daVorgabe]);
+  useEffect(() => {
+    if (daVorgabe !== undefined) return undefined;
+    let aktiv = true;
+    SP.klaerungsberichtDa().then((v) => { if (aktiv) setDa(v); }).catch(() => {});
+    return () => { aktiv = false; };
+  }, [daVorgabe]);
   if (!da) return null;
   const abschluss = m.monatsabschluss && m.monatsabschluss[ym];
   const abdruck = abschluss && abschluss.abgeschlossen === true && typeof abschluss.abdruck === "string" ? abschluss.abdruck : null;
@@ -106,7 +111,7 @@ export function Lohnausgabe({ sitz, ym, akt }) {
   /* Ohne Personalnummer trägt die Ausgabe die interne Kennung — für einen
      Import wertlos, und im Zweifel merkt es erst das Lohnbüro. */
   const ohneNummer = useMemo(() => mk.personen.filter((p) => imDienst(p, `${ym}-28`)
-    && !p.personalnummer), [mk, ym]);
+    && !String(p.personalnummer || "").trim()), [mk, ym]);
   const nachLohnart = useMemo(() => {
     const g = {};
     const eintrag = (z) => g[z.lohnart] || (g[z.lohnart] = { nr: z.lohnart, text: z.bezeichnung, stunden: 0, personen: 0, mitPlan: 0 });
@@ -179,7 +184,7 @@ export function Lohnausgabe({ sitz, ym, akt }) {
               {nachLohnart.map((l) => (
                 <tr key={l.nr}>
                   <td style={NUM}>{l.nr}</td>
-                  <td>{l.text}{String(l.nr) === maNr ? " (Kontostand)" : ""}</td>
+                  <td>{l.text}{String(l.nr) === maNr ? ` (${mehrarbeitForm(m, ym) === "zuwachs" ? "Zuwachs" : "Kontostand"})` : ""}</td>
                   <td style={{ textAlign: "right", ...NUM }}>{l.personen}</td>
                   <td style={{ textAlign: "right", fontWeight: 600, ...NUM }}>{n2(l.stunden)}</td>
                   {unvollendet && <td style={{ textAlign: "right", color: C.dim, ...NUM }}>{n2(l.mitPlan)}</td>}

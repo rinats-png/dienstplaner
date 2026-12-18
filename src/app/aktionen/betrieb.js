@@ -9,7 +9,7 @@ import { heute } from "../../lib/datum.js";
 import { fristen as loeschFristen, fristWert, aufbewahrungSetzen } from "../../aufbewahrung.js";
 import { uid } from "../../lib/format.js";
 import { PALETTE } from "../../lib/fachlogik.js";
-import { einheitAm, imDienst, dienstAm } from "../../../server/lib/fachpruefung.mjs";
+import { einheitAm, imDienst, dienstAm, eintrittFehlt } from "../../../server/lib/fachpruefung.mjs";
 import { geteiltAbschaltRueckfrage } from "../../../server/lib/modul-geteilterdienst.mjs";
 import { rotationVerweise } from "../../../server/lib/modul-rotation.mjs";
 import { MATRIX_STD, FESTE_RECHTE } from "../../lib/rollen.js";
@@ -128,16 +128,16 @@ export function aktionenBetrieb(k) {
         aufbewahrung: { ...loeschFristen(m), [k]: fristWert(v) } }), null),
       setzeEinheit: (id, k, v) => mUpd((m) => ({ ...m, einheiten: m.einheiten.map((e) => e.id === id ? { ...e, [k]: v } : e) }), null),
       neueEinheit: () => mUpd((m) => ({ ...m, einheiten: [...m.einheiten, { id: uid("e"),
-        name: `${m.einheitLabel} ${m.einheiten.length + 1}`, versatz: m.einheiten.length % m.zyklus.wochen,
+        name: `${m.einheitLabel} ${m.einheiten.length + 1}`, versatz: m.einheiten.length % ((m.zyklus && m.zyklus.wochen) || 1),
         farbe: PALETTE[m.einheiten.length % PALETTE.length] }] }), "Einheit angelegt"),
       loescheEinheit: (id) => mUpd((m) => {
         /* Mindestens eine Einheit; kein Objekt und kein Posten darf auf sie zeigen (wie der Server: Löschschutz der Einheiten). */
         const hindernis = einheitLoeschHindernis(m, id);
         if (hindernis) { melde(hindernis); return m; }
-        /* Auch wer erst später eintritt oder später hierher wechselt: Sonst zeigte die Zuordnung ab dann ins Leere. */
+        /* Auch wer erst später eintritt, noch keinen Eintritt hat oder später hierher wechselt: Sonst zeigte die Zuordnung ins Leere. */
         const d0 = heute();
         const n = m.personen.filter((p) => !(p.austritt && p.austritt < d0)
-          && ((einheitAm(p, d0) === id && imDienst(p, d0)) || (p.eintritt > d0 && einheitAm(p, p.eintritt) === id)
+          && ((einheitAm(p, d0) === id && (imDienst(p, d0) || eintrittFehlt(p))) || (p.eintritt > d0 && einheitAm(p, p.eintritt) === id)
             || (p.zugehoerigkeit || []).some((z) => z.einheitId === id && z.ab > d0))).length;
         if (n) { melde(n === 1 ? "Der Einheit ist noch eine Person zugeordnet (heute oder künftig)."
           : `Der Einheit sind noch ${n} Personen zugeordnet (heute oder künftig).`); return m; }

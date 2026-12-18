@@ -69,13 +69,19 @@ function Wiedereintritt({ sitz, m, p, akt }) {
   ].filter(Boolean);
 
   const eintragen = async () => {
+    if (laeuft) return;
     setFehler(null);
     if (!ab || !einheitId) return setFehler("Bitte Datum und Einheit wählen.");
     if (!window.confirm(`Wiedereintritt ab ${fDatum(ab)} eintragen? Alle früheren Zugänge dieser Person enden endgültig.`)) return;
     setLaeuft(true);
-    const r = await akt.wiedereintritt({ personId: p.id, ab, einheitId });
-    setLaeuft(false);
-    if (r.fehler) setFehler(r.fehler);
+    try {
+      const r = await akt.wiedereintritt({ personId: p.id, ab, einheitId });
+      if (r && r.fehler) setFehler(r.fehler);
+    } catch (err) {
+      setFehler((err && err.message) || "Der Wiedereintritt ließ sich nicht eintragen.");
+    } finally {
+      setLaeuft(false);
+    }
   };
 
   return (
@@ -105,10 +111,10 @@ const stichtag = (p, d0) => (!p.austritt && kuenftigerBeginn(p, d0)) || d0;
     nach der Rückfrage zu Einteilungen; wird sie abgebrochen, bleibt es ein Entwurf. */
 export function akteEntwurfOffen(m, p, { form, vers, eintrittRoh, einw = null }, d0) {
   const abwesenheit = (form.art !== "urlaub" || form.von !== d0 || form.bis !== d0)
-    && !m.abwesenheiten.some((a) => a.personId === p.id && a.art === form.art && a.von === form.von && a.bis === form.bis);
+    && !(m.abwesenheiten || []).some((a) => a.personId === p.id && a.art === form.art && a.von === form.von && a.bis === form.bis);
   const ab = vers.ab || stichtag(p, d0);
   const versetzung = (vers.einheitId !== "" || (ab !== stichtag(p, d0) && ab !== d0))
-    && !p.zugehoerigkeit.some((z) => z.einheitId === vers.einheitId && z.ab === ab);
+    && !(p.zugehoerigkeit || []).some((z) => z.einheitId === vers.einheitId && z.ab === ab);
   return abwesenheit || versetzung || (eintrittRoh !== "" && eintrittRoh !== p.eintritt)
     || (!!p.mutterschutz && einwilligungenOffen(p, einw));
 }
@@ -197,7 +203,7 @@ export function Personalakte({ sitz, personId, ym, onClose, akt }) {
 
       <Lab style={{ marginBottom: 11 }}>Qualifikationen</Lab>
       <div style={{ display: "flex", gap: 8, flexWrap: "wrap", marginBottom: 22 }}>
-        {m.qualifikationen.map((q) => { const an = p.qualifikationen.includes(q.id);
+        {(m.qualifikationen || []).map((q) => { const an = (p.qualifikationen || []).includes(q.id);
           /* aria-pressed: Umschalter sagen ihren Zustand, nicht nur über Farbe und Haken (WCAG 4.1.2). */
           return (<button key={q.id} type="button" aria-pressed={an} disabled={!editierbar} onClick={() => akt.toggleQual(p.id, q.id)} className="btn btn-sm"
             style={{ background: an ? `${q.farbe}1C` : C.bg, color: an ? lesbar(q.farbe, 5.5) : C.dimmer, fontWeight: 600 }}>

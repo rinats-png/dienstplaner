@@ -130,7 +130,7 @@ export function Kompetenzen({ sitz, akt, liste: register = BRANCHENMODULE, start
                         const ton = st.stand === "gueltig" ? "ok" : st.stand === "laeuft_ab" ? "warn"
                           : st.stand === "abgelaufen" ? "danger" : null;
                         if (!ton && !darfPflegen) return null;
-                        const beschriftung = `${p.nachname}, ${p.vorname.slice(0, 1)}.`;
+                        const beschriftung = `${p.nachname || ""}, ${(p.vorname || "").slice(0, 1)}.`;
                         if (!darfPflegen) return <Pill key={p.id} size="sm" tone={ton}>{beschriftung}</Pill>;
                         return (
                           <Btn key={p.id} size="sm" kind={ton === "ok" ? "ok" : ton === "danger" ? "danger" : "plain"}
@@ -222,7 +222,7 @@ export function Kompetenzen({ sitz, akt, liste: register = BRANCHENMODULE, start
                 <Sel value={aufgabe.qualifikationId || ""}
                   onChange={(e) => setAufgabe({ ...aufgabe, qualifikationId: e.target.value || null })}>
                   <option value="">— keine —</option>
-                  {m.qualifikationen.map((q) => <option key={q.id} value={q.id}>{q.name}</option>)}</Sel></Field>
+                  {(m.qualifikationen || []).map((q) => <option key={q.id} value={q.id}>{q.name}</option>)}</Sel></Field>
               <Field label="Mindestens" hint="Wie viele müssen im Dienst sein?">
                 <Inp type="number" min={1} value={aufgabe.mindestens || 1}
                   onChange={(e) => setAufgabe({ ...aufgabe, mindestens: Number(e.target.value) })} /></Field>
@@ -245,7 +245,7 @@ export function Kompetenzen({ sitz, akt, liste: register = BRANCHENMODULE, start
               <Btn kind="danger" onClick={() => { akt.loescheAufgabe(aufgabe.id); setAufgabe(null); }}>Löschen</Btn>
               <div style={{ display: "flex", gap: 10 }}>
                 <Btn kind="quiet" onClick={() => setAufgabe(null)}>Abbrechen</Btn>
-                <Btn kind="primary" onClick={() => { akt.speichereAufgabe(aufgabe); setAufgabe(null); }}>Speichern</Btn>
+                <Btn kind="primary" disabled={!String(aufgabe.name || "").trim()} onClick={() => { akt.speichereAufgabe(aufgabe); setAufgabe(null); }}>Speichern</Btn>
               </div>
             </div>
           </div>

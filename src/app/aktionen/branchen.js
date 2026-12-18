@@ -71,6 +71,7 @@ export function aktionenBranchen(k) {
           mindestens: Math.max(1, Number(a.mindestens) || 1),
           dienstarten: a.dienstarten || [],
         };
+        if (!rein.name) return m;
         const liste = m.aufgaben || [];
         return { ...m, aufgaben: liste.some((x) => x.id === rein.id)
           ? liste.map((x) => (x.id === rein.id ? rein : x)) : [...liste, rein] };
@@ -122,6 +123,7 @@ export function aktionenBranchen(k) {
           pflichtFuer: k.pflichtFuer || [],
           zugedacht: k.zugedacht || [],
         };
+        if (!rein.name) return m;
         const liste = m.kompetenzen || [];
         return { ...m, kompetenzen: liste.some((x) => x.id === rein.id)
           ? liste.map((x) => (x.id === rein.id ? rein : x)) : [...liste, rein] };
@@ -137,16 +139,15 @@ export function aktionenBranchen(k) {
         personen: m.personen.map((p) => {
           if (p.id !== pid) return p;
           const liste = (p.kompetenzNachweise || []).filter((x) => x.kompetenzId !== kid);
+          const durch = sitz && sitz.person ? `${sitz.person.vorname || ""} ${sitz.person.nachname || ""}`.trim() : "";
           if (!erteilen) {
             const vorher = (p.kompetenzNachweise || []).find((x) => x.kompetenzId === kid);
             if (!vorher) return { ...p, kompetenzNachweise: liste };
             return { ...p, kompetenzNachweise: [...liste,
-              { ...vorher, zurueckgenommen: heute(),
-                durch: `${sitz.person.vorname} ${sitz.person.nachname}` }] };
+              { ...vorher, zurueckgenommen: heute(), durch }] };
           }
           return { ...p, kompetenzNachweise: [...liste,
-            { kompetenzId: kid, ab: heute(), bis: null, zurueckgenommen: null,
-              durch: `${sitz.person.vorname} ${sitz.person.nachname}` }] };
+            { kompetenzId: kid, ab: heute(), bis: null, zurueckgenommen: null, durch }] };
         }),
       }), "Kompetenz erteilt oder zurückgenommen"),
 

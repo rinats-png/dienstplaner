@@ -27,7 +27,7 @@ import { UrlaubsfristenUebersicht } from "./urlaubsfristen.jsx";
 /* Datenreview PR #130 (4): Vorgabe der Einzelanlage. Kein Eintritt „heute“ und keine Funktion „Fachkraft“
    als stille Vorbelegung (leer; das Datum wird beim Speichern zu null). Wochenstunden und Urlaub sind
    Betriebsvorgaben (Einstellung Sollwochenstunden, 30 Tage) — sichtbar im Formular und mit Hinweis. */
-export const neuePersonFormular = (m) => ({ vorname: "", nachname: "", funktion: "", einheitId: m.einheiten[0].id,
+export const neuePersonFormular = (m) => ({ vorname: "", nachname: "", funktion: "", einheitId: (m && Array.isArray(m.einheiten) && m.einheiten[0] && m.einheiten[0].id) || "",
   wochenstunden: m.einstellungen.sollWochenstunden, urlaubsanspruch: urlaubsReferenz(m), eintritt: "", rolle: "mitarbeiter", personalnummer: "",
   /* Entscheidung 2026-12-12 Nr. 2: Arbeitstage (optional) bestimmen die Vorbelegung des Urlaubsanspruchs, nicht die Wochenstunden. */
   arbeitstage: [], anspruchGeaendert: false });
@@ -185,7 +185,7 @@ export function Personal({ sitz, ym, akt, oeffnePerson, standortId = ALLE_STANDO
                 </div>
                 <div style={{ fontSize: 13, color: e ? lesbar(e.farbe) : C.dimmer }}>{e ? e.name : "—"}</div>
                 <div style={{ display: "flex", gap: 5, flexWrap: "wrap" }}>
-                  {p.qualifikationen.map((qid) => { const qq = m.qualifikationen.find((x) => x.id === qid);
+                  {(p.qualifikationen || []).map((qid) => { const qq = (m.qualifikationen || []).find((x) => x.id === qid);
                     return qq ? <Pill key={qid} size="sm">{qq.kurz}</Pill> : null; })}</div>
                 {konto && (
                   <div className="kachel-karte-werte">
@@ -242,7 +242,7 @@ export function Personal({ sitz, ym, akt, oeffnePerson, standortId = ALLE_STANDO
                   {r.berechnet ? (preisWirkung(p.rolle) === 0 ? "im Tarif enthalten" : `${eur(preisWirkung(p.rolle))} je Monat`) : "kostenfrei"}</div></td>
               <td style={{ padding: "13px 18px", borderBottom: `1px solid ${C.lineSoft}` }}>
                 <div style={{ display: "flex", gap: 5, flexWrap: "wrap" }}>
-                  {p.qualifikationen.map((qid) => { const qq = m.qualifikationen.find((x) => x.id === qid);
+                  {(p.qualifikationen || []).map((qid) => { const qq = (m.qualifikationen || []).find((x) => x.id === qid);
                     return qq ? <Pill key={qid} size="sm">{qq.kurz}</Pill> : null; })}</div></td>
               {zeigt && kontoSichtbar(sitz, p) ? (<>
                 <td style={{ padding: "13px 18px", borderBottom: `1px solid ${C.lineSoft}`, textAlign: "right" }}>

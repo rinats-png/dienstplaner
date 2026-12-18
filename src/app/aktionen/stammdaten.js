@@ -88,11 +88,12 @@ export function aktionenStammdaten(k) {
       },
       /* Wiedereintritt: eigener Serverweg, danach den gespeicherten Stand nachladen. */
       wiedereintritt: async (angaben) => {
-        await SP.schreibenAbschliessen();
+        try { await SP.schreibenAbschliessen(); }
+        catch (e) { return { fehler: (e && e.message) || "Es sind noch nicht alle Änderungen gespeichert. Bitte kurz warten und erneut versuchen." }; }
         if (SP.schreibenAusstehend()) return { fehler: "Es sind noch nicht alle Änderungen gespeichert. Bitte kurz warten und erneut versuchen." };
         try { await SP.wiedereintrittSenden(angaben); }
-        catch (e) { return { fehler: e.message }; }
-        return { ok: true, neu: await serverstandNachladen(null) };
+        catch (e) { return { fehler: (e && e.message) || "Der Wiedereintritt ließ sich nicht eintragen." }; }
+        return { ok: true, neu: await serverstandNachladen(null).catch(() => null) };
       },
       /* Offline-Stempel vertrauen (WP-07): nur org.edit; wann und von wem, setzt der Server. */
       setzeOfflineVertrauen: (an) => mUpd((m) => ({ ...m,
@@ -166,9 +167,13 @@ export function aktionenStammdaten(k) {
         einstellungen: { ...(m.einstellungen || {}), vertretungArt: art ? { art } : null } }),
         art ? "Art der Vertretung festgelegt" : "Art der Vertretung entfernt"),
       loescheStandort: (id) => mUpd((m) => {
-        const n = m.einheiten.filter((e) => e.standortId === id).length;
+        const standorte = Array.isArray(m.standorte) ? m.standorte : [];
+        if (!standorte.some((s2) => s2 && s2.id === id)) return m;
+        if (standorte.length <= 1) { melde("Der Betrieb braucht mindestens einen Standort."); return m; }
+        const erster = standorte[0].id;
+        const n = (m.einheiten || []).filter((e) => e && (e.standortId || erster) === id).length;
         if (n) { melde(`Dem Standort sind noch ${n} Einheiten zugeordnet.`); return m; }
-        return { ...m, standorte: (m.standorte || []).filter((s2) => s2.id !== id) };
+        return { ...m, standorte: standorte.filter((s2) => s2.id !== id) };
       }, "Standort gelöscht"),
       oeffneImport: () => setImp(true),
       importieren: (zeilen, anlegen) => mUpd((m) => {
@@ -279,14 +284,13 @@ export function aktionenStammdaten(k) {
            die Tage stehen in der Begleitdatei. */
         const ug = ungepruefteIstZeiten(m, ym);
         const ungeprueft = ug ? `${ug.text} ${UNGEPRUEFT_RUECKFRAGE}\n\n` : "";
-        /* Formatprüfung der gewählten Anordnung: Die Fehler stehen vor der Frage (gesperrt wird nichts). */
-        const formatFehler = layout === "standard" ? [] : fehlerZeilen(lohnDateiPruefung(m, ym, layout, { mitPlan }).befunde);
+        /* Formatprüfung der gewählten Anordnung (auch Standard): Die Fehler stehen vor der Frage (gesperrt wird nichts). */
+        const formatFehler = fehlerZeilen(lohnDateiPruefung(m, ym, layout, { mitPlan }).befunde);
         const format = formatFehler.length ? `Formatprüfung (${layoutVon(layout).name}):\n${formatFehler.join("\n")}\n\n` : "";
         const warnung = `${ZUSCHLAGSBASIS_HINWEIS} Dieser Hinweis steht nicht in der CSV-Datei.\n\n${ungeprueft}${plan}${format}${roh || "Jetzt ausgeben?"}`;
         if (!window.confirm(warnung)) return;
-        let inhalt = datevCSV(m, ym, { mitPlan });
         const andere = layout === "standard" ? null : lohnLayoutDatei(m, ym, layout, { mitPlan });
-        if (andere) inhalt = andere.text;
+        const inhalt = andere ? andere.text : datevCSV(m, ym, { mitPlan });
         const saetze = datevSaetze(m, ym, { mitPlan });
         const z = saetze.length;
         /* Den Stand der ausgegebenen Datei merken (WP-16, Nachtrag dritter Review H-2): Bestätigt wird genau er. */

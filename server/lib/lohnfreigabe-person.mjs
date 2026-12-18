@@ -159,11 +159,12 @@ export function lohnfreigabeAusGespeichert(altM, neuM, o = {}) {
         : o.neueBehalten === true && typeof p[STEMPEL] === "string" && Number.isFinite(Date.parse(p[STEMPEL])) ? p[STEMPEL] : am;
       const ohne = typeof stempel === "string" ? { ...ohne0, [STEMPEL]: stempel } : ohne0;
       if (!a || !istObjekt(a[FELD])) return ohne;
-      if (a.rolle !== p.rolle) { entfallen.push(String(p.id)); return ohne; }
+      if (a.rolle !== p.rolle) { entfallen.push({ person: String(p.id), grund: "rolle" }); return ohne; }
+      if (austrittWirksamGeleert(a, p, am.slice(0, 10))) { entfallen.push({ person: String(p.id), grund: "austritt" }); return ohne; }
       return { ...ohne, [FELD]: a[FELD] };
     });
   }
-  const verlauf = [...(altVerlauf || []), ...entfallen.map((person) => ({ aktion: "entfallen", person, am, grund: "rolle" }))];
+  const verlauf = [...(altVerlauf || []), ...entfallen.map(({ person, grund }) => ({ aktion: "entfallen", person, am, grund }))];
   if (altVerlauf || entfallen.length) aus[VERLAUF] = verlauf.slice(-EINZELRECHT_VERLAUF_MAX); else delete aus[VERLAUF];
   if (istObjekt(neuM.einstellungen) || (istObjekt(alt.einstellungen) && hat(alt.einstellungen, STANDARD))) {
     const e = { ...(istObjekt(neuM.einstellungen) ? neuM.einstellungen : {}) };
@@ -181,6 +182,8 @@ export const ENTSCHEIDENDE_ROLLEN = Object.freeze(["leitung", "planer"]);
 /** Beginnt die Frist (Mindestalter) für eine Person neu? Rollenwechsel zu einer Rolle des Einzelrechts oder (W82) zu einer
     entscheidenden Rolle — gilt für Lohnfreigabe und Korrekturentscheidung gleich —, anderer Name, geleerter Austritt. */
 const austrittGesetzt = (p) => typeof p.austritt === "string" && p.austritt.trim() !== "";
+const austrittWirksamGeleert = (a, p, heute) => austrittGesetzt(a) && !austrittGesetzt(p)
+  && /^\d{4}-\d{2}-\d{2}/.test(a.austritt) && a.austritt.slice(0, 10) < heute;
 const fristNeu = (a, p) => ((EINZELRECHT_ROLLEN.includes(p.rolle) || ENTSCHEIDENDE_ROLLEN.includes(p.rolle)) && a.rolle !== p.rolle)
   || String(a.vorname ?? "") !== String(p.vorname ?? "") || String(a.nachname ?? "") !== String(p.nachname ?? "")
   || (austrittGesetzt(a) && !austrittGesetzt(p));

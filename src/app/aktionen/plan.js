@@ -688,9 +688,12 @@ export function aktionenPlan(k) {
         }, "Eintritt geändert");
       },
       setzeRolle: (pid, r) => mUpd((m) => {
-        const p = m.personen.find((x) => x.id === pid);
-        const leitungen = m.personen.filter((x) => x.rolle === "leitung" && x.status === "aktiv" && !x.austritt);
-        if (p.rolle === "leitung" && r !== "leitung" && leitungen.length <= 1) {
+        const p = (m.personen || []).find((x) => x.id === pid);
+        if (!p) return m;
+        const aktivL = (x) => x.rolle === "leitung" && (x.status === undefined || x.status === null || x.status === "aktiv")
+          && !x.anonym && !x.austritt && !x.zugangRuht;
+        const leitungen = (m.personen || []).filter(aktivL);
+        if (aktivL(p) && r !== "leitung" && leitungen.length <= 1) {
           melde("Der letzte Zugang mit Organisationsleitung kann nicht umgestellt werden."); return m; }
         melde(`${p.vorname} ${p.nachname}: ${rolle(r).label}. Die Kosten wurden angepasst.`);
         return { ...m, personen: m.personen.map((x) => x.id === pid ? { ...x, rolle: r, rolleSeit: heute(),
@@ -702,14 +705,17 @@ export function aktionenPlan(k) {
       /* W250: erst prüfen und bei weiter Rückdatierung nachfragen — vor dem Speichern, sonst entstünde ein Protokolleintrag ohne Wirkung. */
       setzeAustritt: (pid, roh) => {
         const d = roh ? String(roh).trim() || null : null;
+        const vorher = ref.current.mandanten.find((x) => x.id === ref.current.session.mandantId)?.personen.find((x) => x.id === pid);
+        if (typeof roh === "string" && !d && (!vorher || !vorher.austritt)) return;
         if (d) {
-          const s = ref.current;
-          const p = s.mandanten.find((x) => x.id === s.session.mandantId)?.personen.find((x) => x.id === pid);
+          const p = vorher;
           const fehler = austrittWertFehler(d, p && aktuellerBeginn(p));
           if (fehler) { melde(fehler); return; }
           /* Wie beim Rollenwechsel: Ohne eine verbleibende Organisationsleitung käme niemand mehr in die Verwaltung. */
-          const alle = s.mandanten.find((x) => x.id === s.session.mandantId)?.personen || [];
-          if (p && p.rolle === "leitung" && !alle.some((x) => x.id !== pid && x.rolle === "leitung" && x.status === "aktiv" && !x.austritt)) {
+          const alle = ref.current.mandanten.find((x) => x.id === ref.current.session.mandantId)?.personen || [];
+          const aktivL = (x) => x.rolle === "leitung" && (x.status === undefined || x.status === null || x.status === "aktiv")
+            && !x.anonym && !x.austritt && !x.zugangRuht;
+          if (p && p.rolle === "leitung" && !alle.some((x) => x.id !== pid && aktivL(x))) {
             melde("Für die letzte Organisationsleitung kann kein Austritt eingetragen werden. Erst eine Nachfolge bestimmen."); return; }
           /* S1: Ein schon wirksamer Austritt beendet den Zugang; bei einer Leitung kann ihn danach niemand neu vergeben. */
           const endet = p && p.rolle === "leitung" && d < heute() && !(p.austritt && p.austritt < heute());
@@ -720,7 +726,6 @@ export function aktionenPlan(k) {
             p && p.rolle === "leitung" ? NEU_VERGEBEN_LEITUNG : "",
             weit ? "Der nächste Löschlauf kann die Person unwiderruflich anonymisieren. Trotzdem eintragen?" : ""].filter(Boolean).join(" "))) return;
         }
-        const vorher = ref.current.mandanten.find((x) => x.id === ref.current.session.mandantId)?.personen.find((x) => x.id === pid);
         /* S1: War der Austritt schon wirksam, hebt seine Rücknahme oder Verschiebung die Sperre des Zugangs nicht auf. */
         if (vorher && vorher.austritt && vorher.austritt < heute() && (!d || d >= heute()))
           melde(`Ein früherer Zugang bleibt gesperrt. ${neuVergebenText(vorher.rolle)}`);

@@ -26,15 +26,23 @@ const zeit = (t) => (typeof t === "string" ? `${t.slice(8, 10)}.${t.slice(5, 7)}
 export function LohnartenEditor({ m, akt, darf }) {
   const [entwurf, setEntwurf] = useState(() => entwurfVon(m));
   const [offen, setOffen] = useState(null);
+  const [laeuft, setLaeuft] = useState(false);
   if (!lohnSchalter("lohnartenEditor") || !darf) return null;
   const wirksam = lohnartenWirksam(m);
   const setze = (k, f, v) => setEntwurf((e) => ({ ...e, [k]: { ...e[k], [f]: v } }));
+  const speichern = async () => {
+    if (laeuft) return;
+    setLaeuft(true);
+    try {
+      const ok = await akt.lohnartenSpeichern(entwurf);
+      if (ok && ok.lohnarten) setEntwurf(entwurfVon({ lohnarten: ok.lohnarten }));
+    } finally {
+      setLaeuft(false);
+    }
+  };
   return (
     <Card style={{ marginTop: 18 }}>
-      <CardHead right={<Btn size="sm" kind="primary" onClick={async () => {
-        const ok = await akt.lohnartenSpeichern(entwurf);
-        if (ok && ok.lohnarten) setEntwurf(entwurfVon({ lohnarten: ok.lohnarten }));
-      }}>Lohnarten speichern</Btn>}>Lohnarten des Betriebs</CardHead>
+      <CardHead right={<Btn size="sm" kind="primary" disabled={laeuft} onClick={speichern}>Lohnarten speichern</Btn>}>Lohnarten des Betriebs</CardHead>
       <div style={{ padding: "10px 20px 0", fontSize: 12.5, color: C.dim, lineHeight: 1.55 }}>
         Je Lohnart die Nummer aus dem Lohnartenschlüssel des Lohnbüros und die Quelle dieser Angabe. Die Gültigkeit ist
         eine Angabe für die Lohnausgabe — sie rechnet nichts um. Ein abgeschlossener Monat behält seine Lohnarten.
@@ -88,14 +96,22 @@ const zbSenden = (e) => Object.fromEntries(Object.entries(e).map(([k, x]) => [k,
 
 export function ZuschlagsbasisEditor({ m, akt, darf }) {
   const [entwurf, setEntwurf] = useState(() => zbEntwurfVon(m));
+  const [laeuft, setLaeuft] = useState(false);
   if (!lohnSchalter("zuschlagsbasis") || !darf) return null;
   const setze = (k, f, v) => setEntwurf((e) => ({ ...e, [k]: { ...e[k], [f]: v } }));
+  const speichern = async () => {
+    if (laeuft) return;
+    setLaeuft(true);
+    try {
+      const ok = await akt.zuschlagsbasisSpeichern(zbSenden(entwurf));
+      if (ok && ok.zuschlagsbasis) setEntwurf(zbEntwurfVon({ zuschlagsbasis: ok.zuschlagsbasis }));
+    } finally {
+      setLaeuft(false);
+    }
+  };
   return (
     <Card style={{ marginTop: 18 }}>
-      <CardHead right={<Btn size="sm" kind="primary" onClick={async () => {
-        const ok = await akt.zuschlagsbasisSpeichern(zbSenden(entwurf));
-        if (ok && ok.zuschlagsbasis) setEntwurf(zbEntwurfVon({ zuschlagsbasis: ok.zuschlagsbasis }));
-      }}>Zuschlagsbasis speichern</Btn>}>Zuschlagsbasis je Zuschlagsart</CardHead>
+      <CardHead right={<Btn size="sm" kind="primary" disabled={laeuft} onClick={speichern}>Zuschlagsbasis speichern</Btn>}>Zuschlagsbasis je Zuschlagsart</CardHead>
       <div style={{ padding: "10px 20px 0", fontSize: 12.5, color: C.dim, lineHeight: 1.55 }}>
         Anwesenheit zählt Beginn bis Ende. Arbeitszeit zieht die Pause des Dienstes anteilig über die Dienstzeit ab.{" "}
         <b>{PAUSE_ANNAHME}.</b> Tarif nur mit Quelle und Fundstelle des Belegs. Gilt ab dem nächsten Abschluss.
@@ -146,18 +162,26 @@ let zrZaehler = 0;
 export function ZuschlagsregelnEditor({ m, akt, darf }) {
   const [entwurf, setEntwurf] = useState(() => zrEntwurfVon(m));
   const [verlaufOffen, setVerlaufOffen] = useState(false);
+  const [laeuft, setLaeuft] = useState(false);
   if (!lohnSchalter("lohnartenEditor") || !darf) return null;
   const verlauf = Array.isArray(m.zuschlaegeVerlauf) ? m.zuschlaegeVerlauf : [];
   const setze = (i, f, v) => setEntwurf((e) => e.map((z, j) => (j === i ? { ...z, [f]: v } : z)));
+  const speichern = async () => {
+    if (laeuft) return;
+    setLaeuft(true);
+    try {
+      const ok = await akt.zuschlagsregelnSpeichern(zrSenden(entwurf));
+      if (ok && ok.zuschlaege) setEntwurf(zrEntwurfVon({ zuschlaege: ok.zuschlaege }));
+    } finally {
+      setLaeuft(false);
+    }
+  };
   return (
     <Card style={{ marginTop: 18 }}>
       <CardHead right={<div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
         <Btn size="sm" onClick={() => setEntwurf((e) => [...e, { id: `z-${Date.now().toString(36)}-${(zrZaehler += 1)}`, name: "Neue Regel",
           art: "nacht", prozent: 0, aktiv: false, quelle: "", gueltigAb: "" }])}>Regel hinzufügen</Btn>
-        <Btn size="sm" kind="primary" onClick={async () => {
-          const ok = await akt.zuschlagsregelnSpeichern(zrSenden(entwurf));
-          if (ok && ok.zuschlaege) setEntwurf(zrEntwurfVon({ zuschlaege: ok.zuschlaege }));
-        }}>Zuschlagsregeln speichern</Btn></div>}>Zuschlagsregeln mit Quelle</CardHead>
+        <Btn size="sm" kind="primary" disabled={laeuft} onClick={speichern}>Zuschlagsregeln speichern</Btn></div>}>Zuschlagsregeln mit Quelle</CardHead>
       <div style={{ padding: "10px 20px 0", fontSize: 12.5, color: C.dim, lineHeight: 1.55 }}>
         Je Regel die Quelle (woher Anlass und Prozentsatz stammen, etwa Tarifvertrag mit Paragraf). Neue und geänderte Regeln
         brauchen sie. „gültig ab“ ist eine Angabe — sie rechnet nichts um. Jede Änderung hält der Server mit Zeitpunkt und Person fest.
@@ -239,12 +263,17 @@ export function LohnfreigabeRechtEditor({ m, sitz, akt, darf }) {
   const personen = (Array.isArray(m && m.personen) ? m.personen : [])
     .filter((p) => (p && p.rolle === "planer" && lfAktiv(p, heuteTag)) || lfHatRecht(p));
   const setzen = async (personId, erteilen) => {
-    if (!akt || !akt.lohnfreigabeRechtSetzen) return;
+    if (laeuft || !akt || !akt.lohnfreigabeRechtSetzen) return;
     setLaeuft(String(personId));
     setFehler("");
-    const r = await akt.lohnfreigabeRechtSetzen(String(personId), erteilen);
-    setLaeuft("");
-    if (!r || !r.ok) setFehler((r && r.fehler) || "Das Lohnfreigaberecht ließ sich nicht ändern.");
+    try {
+      const r = await akt.lohnfreigabeRechtSetzen(String(personId), erteilen);
+      if (!r || !r.ok) setFehler((r && r.fehler) || "Das Lohnfreigaberecht ließ sich nicht ändern.");
+    } catch (e) {
+      setFehler((e && e.message) || "Das Lohnfreigaberecht ließ sich nicht ändern.");
+    } finally {
+      setLaeuft("");
+    }
   };
   return (
     <Card data-lohnfreigabe-recht-editor="">

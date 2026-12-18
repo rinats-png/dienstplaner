@@ -2755,7 +2755,7 @@ export function nachweisLage(m) {
     const abgelaufen = [], bald = [], fehlt = [];
     for (const p of m.personen) {
       if (!imDienst(p, heute())) continue;
-      for (const qid of p.qualifikationen) {
+      for (const qid of p.qualifikationen || []) {
         const s = nachweisStand(m, p, qid);
         if (s.stand === "abgelaufen") abgelaufen.push({ person: p, ...s });
         else if (s.stand === "laeuft_ab") bald.push({ person: p, ...s });
@@ -3276,9 +3276,10 @@ export const einarbeitungAm = (m, pid, d) =>
 export function einarbeitungLage(m, von, bis) {
   const out = [];
   for (const e of m.einarbeitung || []) {
+    if (!e || (e.bis && e.bis < von)) continue;
     const p = m.personen.find((x) => x.id === e.personId);
     const mentor = m.personen.find((x) => x.id === e.mentorId);
-    if (!p) continue;
+    if (!p || p.anonym === true || (p.austritt && p.austritt < von)) continue;
     let tage = 0, begleitet = 0, allein = [];
     for (let d = maxISO(e.von, von); d <= minISO(e.bis, bis); d = addDays(d, 1)) {
       const t = personTag(m, p, d);
@@ -3304,14 +3305,14 @@ export const minISO = (a, b) => (a < b ? a : b);
 export function qualMatrix(m) {
   return memo(m, "qmatrix", () => {
     const aktiv = m.personen.filter((p) => imDienst(p, heute()) && p.imSchichtdienst !== false);
-    const spalten = m.qualifikationen.map((q) => {
+    const spalten = (m.qualifikationen || []).map((q) => {
       const traeger = aktiv.filter((p) => qualGueltig(m, p, q.id));
       const jeEinheit = {};
       for (const e of m.einheiten.filter((x) => !x.pool)) {
         jeEinheit[e.id] = traeger.filter((p) => einheitAm(p, heute()) === e.id).length;
       }
-      // Höchster Bedarf dieser Qualifikation über alle Dienstarten
-      const bedarf = Math.max(0, ...m.dienstarten.map((d) => (d.mindestQual || {})[q.id] || 0));
+      // Höchster Bedarf dieser Qualifikation über alle aktiven (nicht archivierten) Dienstarten
+      const bedarf = Math.max(0, ...(m.dienstarten || []).filter((d) => d && d.archiviert !== true).map((d) => (d.mindestQual || {})[q.id] || 0));
       const schwaechste = Object.entries(jeEinheit).sort((a, b) => a[1] - b[1])[0];
       return { qual: q, traeger, anzahl: traeger.length, jeEinheit, bedarf,
         engpass: bedarf > 0 && schwaechste && schwaechste[1] <= bedarf,
@@ -3357,13 +3358,17 @@ export function besetzungsVerlauf(m, ab, tage = 14) {
 export function nachweisVerlauf(m, monate = 12) {
   const out = [];
   const h = heute();
+  const bekannte = new Set((m.qualifikationen || []).map((q) => q.id));
   for (let i = 0; i < monate; i++) {
     const d = new Date(Number(h.slice(0, 4)), Number(h.slice(5, 7)) - 1 + i, 1);
     const k = `${d.getFullYear()}-${pad(d.getMonth() + 1)}`;
     let n = 0;
     for (const p of m.personen) {
       if (!imDienst(p, h)) continue;
-      for (const x of p.qualNachweise || []) if (x.ablauf && x.ablauf.startsWith(k)) n++;
+      const besitzt = new Set(p.qualifikationen || []);
+      for (const x of p.qualNachweise || []) {
+        if (x && x.ablauf && x.ablauf.startsWith(k) && bekannte.has(x.qualId) && besitzt.has(x.qualId)) n++;
+      }
     }
     out.push({ ym: k, label: MON[d.getMonth()].slice(0, 3), anzahl: n });
   }

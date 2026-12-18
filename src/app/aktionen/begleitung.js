@@ -96,8 +96,15 @@ export function aktionenBegleitung(k) {
         [k]: ((m.notizen || {})[k] || []).filter((x) => x.id !== id) } }), null),
 
       /* --- Einarbeitung --- */
-      neueEinarbeitung: (f) => mUpd((m) => ({ ...m, einarbeitung: [...(m.einarbeitung || []),
-        { personId: f.personId, mentorId: f.mentorId, von: f.von, bis: f.bis, ziel: f.ziel }] }), "Einarbeitung angelegt"),
+      neueEinarbeitung: (f) => mUpd((m) => {
+        if (!f || !f.personId || !f.mentorId || f.personId === f.mentorId || !f.von || !f.bis || f.bis < f.von) return m;
+        const liste = m.einarbeitung || [];
+        if (liste.some((x) => x && x.personId === f.personId && x.von === f.von)) {
+          melde("Für diese Person und dieses Startdatum gibt es bereits eine Einarbeitung."); return m;
+        }
+        return { ...m, einarbeitung: [...liste,
+          { personId: f.personId, mentorId: f.mentorId, von: f.von, bis: f.bis, ziel: f.ziel }] };
+      }, "Einarbeitung angelegt"),
       loescheEinarbeitung: (pid, von) => mUpd((m) => ({ ...m,
         einarbeitung: (m.einarbeitung || []).filter((x) => !(x.personId === pid && x.von === von)) }), "Einarbeitung beendet"),
 

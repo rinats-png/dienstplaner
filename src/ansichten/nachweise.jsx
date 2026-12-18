@@ -17,7 +17,7 @@ export function Nachweise({ sitz, akt }) {
   const nl = useMemo(() => nachweisLage(m), [m]);
   const [f, setF] = useState("alle");
   const alleZeilen = useMemo(() => m.personen.filter((p) => imDienst(p, heute()))
-    .flatMap((p) => p.qualifikationen.map((q) => ({ person: p, ...nachweisStand(m, p, q) })))
+    .flatMap((p) => (p.qualifikationen || []).map((q) => ({ person: p, ...nachweisStand(m, p, q) })))
     .filter((x) => x.qual), [m]);
   const gezeigt = alleZeilen.filter((x) => f === "alle" ? true
     : f === "kritisch" ? (x.stand === "abgelaufen" || x.stand === "fehlt")
@@ -81,7 +81,7 @@ export function Nachweise({ sitz, akt }) {
                     </span></td>
                   <td style={{ textAlign: "right" }}>
                     {/* Warnweg zur Person: Mitteilung im Postfach (src/lib/nachweiserinnerung.js), höchstens einmal je Woche. */}
-                    {darf(sitz, "staff.edit") && x.stand !== "gueltig" && x.person.id !== sitz.person.id && (
+                    {darf(sitz, "staff.edit") && x.stand !== "gueltig" && !(sitz.person && x.person.id === sitz.person.id) && (
                       <Btn size="sm" kind="quiet" style={{ marginRight: 6 }}
                         aria-label={`${x.person.vorname} ${x.person.nachname} an ${x.qual.name} erinnern`}
                         onClick={() => akt.erinnereNachweis(x.person.id, x.qual.id)}>Erinnern</Btn>)}

@@ -1013,6 +1013,25 @@ export function personenRueckfuellen(altM, neuM, sitzung) {
    verglichen. */
 const gleichJson = (a, b) => JSON.stringify(a) === JSON.stringify(b);
 const istObjekt = (x) => !!x && typeof x === "object" && !Array.isArray(x);
+/** W14-C: Löschschutz für Standorte — kein letzter Standort, kein Standort mit Einheiten (ohne standortId zählt der erste Standort). */
+function standortLoeschSchutz(neuM, altM) {
+  if (!istObjekt(neuM) || !Array.isArray(neuM.standorte) || !istObjekt(altM) || !Array.isArray(altM.standorte) || !altM.standorte.length) return {};
+  const alt = altM.standorte.filter(istObjekt);
+  if (!alt.length) return {};
+  const neu = neuM.standorte.filter(istObjekt);
+  const bleibt = new Set(neu.map((s) => String(s.id)));
+  const entfernt = alt.filter((s) => !bleibt.has(String(s.id)));
+  if (!entfernt.length) return {};
+  if (!neu.length) return { grund: "Der Betrieb braucht mindestens einen Standort." };
+  const einheiten = Array.isArray(neuM.einheiten) ? neuM.einheiten : Array.isArray(altM.einheiten) ? altM.einheiten : [];
+  const ersterAlt = String(alt[0].id);
+  for (const st of entfernt) {
+    const id = String(st.id);
+    const n = einheiten.filter((e) => istObjekt(e) && String(e.standortId || ersterAlt) === id).length;
+    if (n) return { grund: `Standort ${String(st.name || st.id).slice(0, 60)}: ${n === 1 ? "Eine Einheit ist" : `${n} Einheiten sind`} ihm zugeordnet — erst umhängen oder entfernen.` };
+  }
+  return {};
+}
 const hat = (o, k) => Object.prototype.hasOwnProperty.call(o, k);
 
 /* Reine Client-Sperren geschlossen (E-2 Nachtrag, 2026-12-03; pruefungen/client-sperren-server.test.js): Die Oberfläche gibt
@@ -2885,6 +2904,9 @@ function zusammenfuehrenKern(gespeichert, uebermitteltRoh, sitzung, optionen = {
       /* E-1 Wachbuch (2026-12-03): auch keine Einheit entfernen, der ein Objekt oder Posten zugeordnet ist. */
       const objektWaisen = objektEinheitenSchutz(geschickt, ort.betrieb);
       if (objektWaisen.grund) return { verweigert: objektWaisen.grund };
+      /* W14-C: keinen Standort entfernen, dem noch Einheiten zugeordnet sind (inkl. impliziter erster Standort), und nie den letzten. */
+      const standortWaisen = standortLoeschSchutz(geschickt, ort.betrieb);
+      if (standortWaisen.grund) return { verweigert: standortWaisen.grund };
     }
     /* E1 (Betreiberentscheidung 2026-11-26): Zuordnungen im Bereichsplan durch Leitung, Planung (und Kundenrolle) — ein Eintrag im
        Änderungsprotokoll, nach allen Schreibwegen gegen den gespeicherten Stand (was wirklich gespeichert wird), im selben Betriebsobjekt.
