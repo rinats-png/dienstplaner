@@ -168,6 +168,7 @@ import { KONTOBUCH_ANKER, KONTOBUCH_NACHTRAG, ACCOUNT_PRAEFIX, MITGLIED_PRAEFIX,
   faktorZahlen, passwortZahlen } from "../server/lib/kontowiderrufbuch.mjs";
 import { BUECHER, HOECHSTSTAND, vereinen as vereinenNach, fehlendeEintraege, eintragZahl, gemeinsameHerkunft }
   from "../server/lib/widerrufbuchsicherung.mjs";
+import { PROJEKTIONSARTEN, veroeffentlichen, veroeffentlichtPruefen } from "../server/lib/sicherungsstatus.mjs";
 
 /** Dieselbe Fassung wie server/lib/ablage.mjs (FASSUNG). */
 const ABLAGE_FASSUNG = 1;
@@ -1962,6 +1963,9 @@ const HILFE = `Aufruf:
   ablage-sicherung.mjs widerrufbuch-pruefen --zustand <Ordner> [--vorher <Datei|Ordner>]
   ablage-sicherung.mjs widerrufbuch-vereinen --zustand <Ordner> --kopie <Datei|Ordner> [--kopie …] [--daten /data]
                                         [--server-url <URL>] [--ohne-serverpruefung]
+  ablage-sicherung.mjs sicherungsstatus-veroeffentlichen --art <widerrufbuch|widerrufbuch-probe> --eingabe <Statusdatei>
+                                        --ziel <Ordner> [--kopien <Ordner mit den Büchern>]      (Host, Pfeffer aus der Umgebung)
+  ablage-sicherung.mjs sicherungsstatus-pruefen --ziel <Ordner>                                (so lesen wie der Dienst; Exit 0/1)
   ablage-sicherung.mjs widerrufstand-freigeben --zustand <Ordner> --daten <Ablage> --aktenzeichen <AZ> [--kopie <Datei|Ordner> …]
                                         [--ohne-hoechststand] [--linie-uebernehmen] [--server-url <URL>] [--ohne-serverpruefung]`;
 
@@ -1980,6 +1984,29 @@ export async function main(/** @type {string[]} */ argv) {
         say(`RÜCKSPRUNG ERKANNT: ${r.fehlend} Einträge der Vergleichskopie fehlen im aktuellen Widerrufbuch. Server stoppen und `
           + "`widerrufbuch-vereinen` mit der Kopie ausführen (BEREITSTELLUNG.md §5.4).");
       return r.ergebnis === "ok" ? 0 : 3;
+    }
+    if (befehl === "sicherungsstatus-veroeffentlichen") {
+      if (typeof o.art !== "string" || !PROJEKTIONSARTEN.includes(o.art) || typeof o.eingabe !== "string" || typeof o.ziel !== "string")
+        throw new SicherungsFehler(HILFE, 2);
+      const pfeffer = process.env.CENTRIC_PFEFFER;
+      if (!String(pfeffer || "").trim()) throw new SicherungsFehler("CENTRIC_PFEFFER fehlt — ohne Pfeffer kann der Status nicht beglaubigt werden.", 2);
+      let r;
+      try { r = await veroeffentlichen({ art: o.art, eingabe: o.eingabe, ziel: o.ziel, buecher: Object.values(BUECHER), pfeffer,
+        kopien: typeof o.kopien === "string" ? o.kopien : null }); }
+      catch (e) { throw new SicherungsFehler(`Statusbereitstellung gescheitert: ${/** @type {Error} */ (e).message}`, 1); }
+      const g = await veroeffentlichtPruefen({ ziel: o.ziel, buecher: Object.values(BUECHER) });
+      /* Gegenprobe wie der Dienst: ein Status, den der Dienst nicht annähme, gilt nicht als veröffentlicht. */
+      const diese = o.art === "widerrufbuch-probe" ? g.probe : g.job;
+      console.log(`SICHERUNGSSTATUS veroeffentlicht=${r.datei} kopien=${r.kopien} lesbar=${diese === "ok" ? "ja" : "nein"} kopienstand=${g.kopien === "ok" ? "ok" : "nein"}`);
+      if (diese !== "ok" || (typeof o.kopien === "string" && g.kopien !== "ok"))
+        throw new SicherungsFehler("Der Dienst würde die veröffentlichte Projektion nicht annehmen (Pfeffer verschieden?).", 1);
+      return 0;
+    }
+    if (befehl === "sicherungsstatus-pruefen") {
+      if (typeof o.ziel !== "string") throw new SicherungsFehler(HILFE, 2);
+      const g = await veroeffentlichtPruefen({ ziel: o.ziel, buecher: Object.values(BUECHER) });
+      console.log(`SICHERUNGSSTATUS-PRUEFUNG job=${g.job} probe=${g.probe} kopien=${g.kopien} bereit=${g.ok ? "ja" : "nein"}`);
+      return g.ok ? 0 : 1;
     }
     if (befehl === "widerrufstand") {
       const zustand = typeof o.zustand === "string" ? o.zustand : process.env.CENTRIC_ZUSTAND;

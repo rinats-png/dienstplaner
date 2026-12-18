@@ -88,9 +88,8 @@ beenden() {
   local code=$?
   trap - EXIT
   set +e
-  pfeffer_env_weg
   if [[ -n "$ARBEIT" && -d "$ARBEIT" ]]; then rm -rf -- "${ARBEIT:?}"; fi
-  if [[ "$ERGEBNIS" == "gesperrt" ]]; then exit "$CODE_GESPERRT"; fi
+  if [[ "$ERGEBNIS" == "gesperrt" ]]; then pfeffer_env_weg; exit "$CODE_GESPERRT"; fi
   if [[ "$ERGEBNIS" != "ok" ]]; then
     [[ $code -eq 0 ]] && code=1
     [[ $code -eq $CODE_RUECKSPRUNG && "$ERGEBNIS" != "ruecksprung" ]] && code=1
@@ -100,6 +99,7 @@ beenden() {
     if [[ -n "$STATUS_DATEI" ]]; then status_schreiben "$art" "$code"; fi
     ping_senden "$PROBE_PING_URL" "/fail" "centric-widerrufbuch-probe: $art in schritt $SCHRITT (code $code)"
   fi
+  pfeffer_env_weg   # nach der Statusbereitstellung (status_schreiben): das Siegel braucht den Pfeffer
   log_abschliessen
   exit "$code"
 }
@@ -111,6 +111,12 @@ status_schreiben() {
   [[ "$SUMMEN" =~ ^[a-z.=0-9\;-]*$ ]] || SUMMEN=""
   status_ablegen "$STATUS_DATEI" "$(printf '{"art":"widerrufbuch-probe","zeit":"%s","ergebnis":"%s","schritt":"%s","code":%d,"snapshots":%d,"neuester":"%s","vergleich":"%s","live_fehlend":%d,"gegenprobe":"%s","gegenprobe_fehlend":%d,"pruefsummen":"%s","dauer_s":%d,"bild":"%s","repo":"%s","getrennt":"%s","check":"%s"}' \
     "$START_ISO" "$1" "$SCHRITT" "$code" "$SNAPSHOTS" "$NEU_ID" "$ALT_ID" "$LIVE_FEHLEND" "$GEGENPROBE" "$GEGEN_FEHLEND" "$SUMMEN" "$dauer" "${CENTRIC_PROD_IMAGE##*@}" "$(repo_kennung)" "$GETRENNT" "$CHECK_ART")"
+  # Für den Dienst: gesiegelte Projektion im Zustandsverzeichnis (gemeinsam.sh); nach Erfolg zwingend, sonst bestmöglich.
+  if [[ "$1" == "ok" ]]; then
+    status_veroeffentlichen widerrufbuch-probe "$STATUS_DATEI" || { SCHRITT="veroeffentlichen"; return 1; }
+  else
+    status_veroeffentlichen widerrufbuch-probe "$STATUS_DATEI" || log "Hinweis: Fehlerstatus der Probe nicht für den Dienst veröffentlicht" >&2
+  fi
 }
 
 # restic wie im Job: --retry-lock 5m (wartet begrenzt auf eine fremde Sperre,
@@ -157,6 +163,10 @@ ping_senden "$PROBE_PING_URL" "/start" || true
 ARBEIT="$(mktemp -d "$STATUS_VERZEICHNIS/widerrufbuch-probe-XXXXXX")"
 case "$(realpath -m "$ARBEIT")/" in "$ZUSTAND_ECHT"/*) abbruch_konfig "Arbeitsordner liegt im Zustandsverzeichnis" ;; esac
 mkdir -m 700 "$ARBEIT/neu" "$ARBEIT/alt" "$ARBEIT/live"
+
+# Pfeffer für das Siegel der Statusbereitstellung und die Prüfwerkzeuge: früh, damit auch ein Fehlerstatus veröffentlicht wird.
+SCHRITT="pfeffer"
+pfeffer_env_anlegen
 
 # --- 0b. eigenes Repository, eigenes Passwort (Pflicht, W63) ---------------
 SCHRITT="konfiguration"
@@ -249,7 +259,6 @@ for b in "${BUECHER[@]}"; do
   if [[ -f "$CENTRIC_ZUSTAND_PFAD/$b" ]]; then cp -- "$CENTRIC_ZUSTAND_PFAD/$b" "$ARBEIT/live/$b"; N_LIVE=$((N_LIVE + 1)); fi
 done
 ((N_LIVE > 0)) || { log "Kein Widerrufbuch in $CENTRIC_ZUSTAND_PFAD"; exit 1; }
-pfeffer_env_anlegen
 RC=0
 AUSGABE="$(im_bild -v "$ARBEIT/live:/buch:ro" -v "$NEU_ORDNER:/vorher:ro" -- \
   werkzeug/ablage-sicherung.mjs widerrufbuch-pruefen --zustand /buch --vorher /vorher)" || RC=$?
@@ -292,8 +301,8 @@ fi
 
 # --- 5. Status, Ping ------------------------------------------------------------
 SCHRITT="fertig"
+status_schreiben "ok" 0   # schreibt die Statusdatei und veröffentlicht die gesiegelte Projektion (scheitert das → Fehlerlauf)
 ERGEBNIS="ok"
-status_schreiben "ok" 0
 log "Probe der Widerrufbücher bestanden: $SNAPSHOTS Snapshots, check --read-data, Rückholung, Siegel, live vollständig, Gegenprobe $GEGENPROBE, $(($(date +%s) - START_S)) s"
 ping_senden "$PROBE_PING_URL" "" "centric-widerrufbuch-probe ok: ${NEU_ID:0:8}, gegenprobe $GEGENPROBE" ||
   log "WARNUNG: Erfolgs-Ping fehlgeschlagen"

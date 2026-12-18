@@ -313,6 +313,33 @@ im_bild() {
   return "$rc"
 }
 
+# --- Statusbereitstellung für den Dienst (kein weiterer Mount) -----------------------
+# Der Container hängt nur data und zustand ein (deploy/haertung-soll.json). Job und Probe legen deshalb eine MINIMALE,
+# gesiegelte Projektion ihres Status in <Zustandsverzeichnis>/sicherung-status/ ab (Zeitstempel, Ergebnis, Snapshot-Kennung,
+# Zähler — keine Pfade, keine Geheimnisse; mit dem Job zusätzlich die Kopien der Bücher samt Beglaubigung). Das Siegel setzt das
+# Werkzeug im Produktionsbild (sicherungsstatus-veroeffentlichen, Schlüssel aus CENTRIC_PFEFFER); der Dienst liest nur, was
+# gültig gesiegelt ist (server/lib/sicherungsstatus.mjs). Aufruf: status_veroeffentlichen <art> <Statusdatei> [<Ordner mit den Büchern>]
+# Braucht ZUSTAND_ECHT und einen angelegten Pfeffer (pfeffer_env_anlegen).
+status_veroeffentlichen() {
+  local art="$1" eingabe="$2" kopien="${3:-}" ziel="${ZUSTAND_ECHT:-}/sicherung-status"
+  if [[ -z "${ZUSTAND_ECHT:-}" ]]; then
+    log "Statusbereitstellung nicht möglich: Zustandsverzeichnis unbekannt" >&2
+    return 1
+  fi
+  if [[ -z "$PFEFFER_ENV" || ! -f "$PFEFFER_ENV" ]]; then
+    log "Statusbereitstellung nicht möglich: kein Pfeffer für das Siegel verfügbar" >&2
+    return 1
+  fi
+  [[ -d "$ziel" ]] || mkdir -m 700 -- "$ziel" || return 1
+  local vol=(-v "$eingabe:/eingabe/status.json:ro" -v "$ziel:/ziel")
+  local args=(--art "$art" --eingabe /eingabe/status.json --ziel /ziel)
+  if [[ -n "$kopien" ]]; then
+    vol+=(-v "$kopien:/buch:ro")
+    args+=(--kopien /buch)
+  fi
+  im_bild "${vol[@]}" -- werkzeug/ablage-sicherung.mjs sicherungsstatus-veroeffentlichen "${args[@]}"
+}
+
 # Erste Zahl hinter "schluessel": in einer JSON-Zeile.
 json_zahl() { grep -o "\"$1\":[0-9]*" | head -n1 | cut -d: -f2; }
 json_text() { grep -o "\"$1\":\"[^\"]*\"" | head -n1 | cut -d'"' -f4; }
