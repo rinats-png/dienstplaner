@@ -3376,7 +3376,7 @@ export const notizenZu = (m, schluessel) => ((m.notizen || {})[schluessel] || []
 /* ------------------------------- Bereitschaft ---------------------------- */
 /** Wer ist wann in Rufbereitschaft — und wer ist Rückfallebene? */
 export function bereitschaftsplan(m, ab, tage = 14) {
-  const rb = m.dienstarten.filter((d) => d.form === "ruf");
+  const rb = m.dienstarten.filter((d) => d.form === "ruf" && d.archiviert !== true);
   if (!rb.length) return null;
   const out = [];
   for (let i = 0; i < tage; i++) {

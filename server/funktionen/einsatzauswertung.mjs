@@ -40,14 +40,21 @@ const RUMPF_MAX = 4000;
 
 /* Lesen, Erfassen, Entscheiden der Nachweise. Unter der Raumsperre: Monatsabschluss und Leitungsliste können sich
    zwischen Prüfung und Ablegen nicht ändern. */
-async function nachweise(req, s, rolle, rumpf) {
+async function nachweise(req, s, rumpf) {
   const wer = String(s.person);
   return unterRaumsperre(s.bestand, async () => {
     const gelesen = await bestandLesen(store(), s.bestand);
-    const m = eigenerMandant(gelesen && gelesen.bestand, s);
+    const frisch = gelesen && gelesen.bestand;
+    const rolleFrisch = wirksameRolle(s, frisch);
+    if (rollenSitzungOhneFaktor(s, rolleFrisch)) {
+      await sitzungBeenden(merkmalAus(req));
+      return antwort({ fehler: "Für diese Rolle ist ein zweiter Faktor Pflicht. Bitte neu anmelden.", zweifaktor: "neu-anmelden" }, 401);
+    }
+    if (rolleFrisch === "betriebsrat" || !sitzungsRolleBekannt(rolleFrisch)) return verboten();
+    const m = eigenerMandant(frisch, s);
     const jetzt = new Date();
     if (!m || !aktivePerson(m, wer, betriebstag(jetzt))) return verboten();
-    const leitung = rolle === "leitung";
+    const leitung = rolleFrisch === "leitung";
     const schluessel = nachweisSchluessel(s.bestand, m.id);
     const alt = await store().get(schluessel, { type: "json" });
     let liste = alt && Array.isArray(alt.eintraege) ? alt.eintraege : [];
@@ -62,7 +69,7 @@ async function nachweise(req, s, rolle, rumpf) {
 
     if (!rumpf) {
       const eigene = leitung ? liste : liste.filter((e) => e.personId === wer);
-      await protokoll("lesen", kennung(req, s), "einsatznachweis", `Liste, ${eigene.length} Einträge`, { rolle, person: s.person, mandantId: m.id });
+      await protokoll("lesen", kennung(req, s), "einsatznachweis", `Liste, ${eigene.length} Einträge`, { rolle: rolleFrisch, person: s.person, mandantId: m.id });
       /* Für die Löschlauf-Vorschau der Leitung: was davon heute fällig ist. */
       const f = leitung ? await nachweiseFaellig(store(), s.bestand, m, betriebstag(jetzt)) : null;
       return antwort({ nachweise: eigene.map(sicht), ...(f && (f.entfernt || f.geleert) ? { faellig: f } : {}) });
@@ -70,7 +77,7 @@ async function nachweise(req, s, rolle, rumpf) {
     const r = rumpf.aktion === "erfassen" ? nachweisErfassen(liste, m, { wer, leitung, rumpf, jetzt, id: randomUUID() })
       : rumpf.aktion === "entscheiden" && leitung ? nachweisEntscheiden(liste, m, { wer, rumpf, jetzt, gleich })
       : { ok: false, status: rumpf.aktion === "entscheiden" ? 403 : 422, code: "AKTION", fehler: "Das ist hier nicht möglich." };
-    const spur = { rolle, person: s.person, mandantId: m.id };
+    const spur = { rolle: rolleFrisch, person: s.person, mandantId: m.id };
     if (!r.ok) {
       await protokoll("schreiben", kennung(req, s), "abgewiesen", `Einsatznachweis: ${r.code}`, spur);
       return antwort({ fehler: r.fehler, text: r.fehler, code: r.code }, r.status);
@@ -119,9 +126,9 @@ export default async function einsatzauswertung(req) {
       let rumpf = null;
       try { rumpf = roh.length <= RUMPF_MAX ? JSON.parse(roh) : null; } catch { /* ungültig */ }
       if (!rumpf || typeof rumpf !== "object" || Array.isArray(rumpf)) return antwort({ fehler: "Ungültig." }, 400);
-      return await nachweise(req, s, rolle, rumpf);
+      return await nachweise(req, s, rumpf);
     }
-    if (nachweisWeg) return await nachweise(req, s, rolle, null);
+    if (nachweisWeg) return await nachweise(req, s, null);
 
     const monat = url.searchParams.get("monat") || "";
     if (!MONAT.test(monat)) return antwort({ fehler: "Ungültig.", text: "Bitte Person und Monat (JJJJ-MM) angeben." }, 400);

@@ -4971,9 +4971,15 @@ async function behandeln(req, context, ctx) {
         if (!mitU) return antwort({ fehler: "Kein Bestand vorhanden." }, 404);
         const mU = eigenerMandant(mitU.bestand, s);
         if (!mU) return antwort({ fehler: "Kein Betrieb vorhanden." }, 404);
-        const r = urlaubskontoAktion(mU, rumpfU, werU, (recht) => darf(s.rolle, recht), { jetzt: new Date(), heute: heuteBerlin(), fristen: logikU?.urlaubsfristen, arbeitstag: logikU?.halbtagLage });
+        const rolleU = (s0.nurSicherung || s0.rolle === "betreiber" || s0.person === null || s0.person === undefined)
+          ? s.rolle : wirksameRolle(s0, mitU.bestand);
+        if (rollenSitzungOhneFaktor(s0, rolleU)) {
+          await sitzungBeenden(merkmalAus(req));
+          return antwort({ fehler: "Für diese Rolle ist ein zweiter Faktor Pflicht. Bitte neu anmelden.", zweifaktor: "neu-anmelden" }, 401);
+        }
+        const r = urlaubskontoAktion(mU, rumpfU, { ...werU, rolle: rolleU }, (recht) => darf(rolleU, recht), { jetzt: new Date(), heute: heuteBerlin(), fristen: logikU?.urlaubsfristen, arbeitstag: logikU?.halbtagLage });
         if ("status" in r) {
-          await protokoll("schreiben", kU, "abgewiesen", `${spurU}: ${r.status}`, wer);
+          await protokoll("schreiben", kU, "abgewiesen", `${spurU}: ${r.status}`, { ...wer, rolle: rolleU });
           return antwort({ fehler: r.grund }, r.status);
         }
         if (r.mandant === mU) return antwort({ ok: true, ereignisse: [] });
@@ -4981,10 +4987,10 @@ async function behandeln(req, context, ctx) {
           { ...mitU.bestand, mandanten: mitU.bestand.mandanten.map((x) => (x === mU ? r.mandant : x)) },
           { erwarteterStand: mitU.stand, durch: s.name || "Urlaubskonto" });
         if (!ergU.ok) {
-          await protokoll("schreiben", kU, "konflikt", spurU, wer);
+          await protokoll("schreiben", kU, "konflikt", spurU, { ...wer, rolle: rolleU });
           return antwort({ fehler: "Gerade wurde gleichzeitig gespeichert. Bitte noch einmal versuchen." }, 409);
         }
-        await protokoll("schreiben", kU, "erfolg", `${spurU} (${r.ereignisse.length})`, wer);
+        await protokoll("schreiben", kU, "erfolg", `${spurU} (${r.ereignisse.length})`, { ...wer, rolle: rolleU });
         if (r.zustellen) {
           try {
             const danach = await bestandLesen(store, s.bestand);
