@@ -665,6 +665,8 @@ export function MMehr({ sitz, akt, oeffnen, aufRechner }) {
           { key: "post", icon: "brief", titel: "Mitteilungen", unten: ungelesen ? `${ungelesen} ungelesen` : "keine neuen",
             rechts: ungelesen > 0 ? <Pill size="sm" tone="danger">{ungelesen}</Pill> : undefined, onClick: () => oeffnen("post") },
           { key: "melden", icon: "glocke", ton: "blau", titel: "Benachrichtigungen", unten: "E-Mail und Gerät einstellen", onClick: () => oeffnen("melden") },
+          /* Dieselbe Bedingung wie der Reiter „Hilfe“ der Rechneransicht (navigation.js: ohne Recht für jede Rolle). */
+          ansichtErlaubt(sitz, null) && { key: "hilfe", icon: "info", ton: "blau", titel: "Hilfe", unten: "Suche, Handbuch und Ablauf", onClick: () => aufRechner("hilfe") },
           kalenderAboErlaubt(sitz) && { key: "ics", icon: "export", titel: "Kalender abonnieren", unten: "Dienste im Telefonkalender, aktualisiert sich von selbst", onClick: () => oeffnen("kalender") },   // W9-B2: Abo statt Monatsdatei
           meineDatenErlaubt(sitz) && { key: "daten", icon: "person", titel: "Meine Daten", unten: "Auskunft nach Artikel 15 als Datei", onClick: () => oeffnen("daten") },
         ];

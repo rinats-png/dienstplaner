@@ -1909,7 +1909,7 @@ function AppInnen() {
             B-P3: ebenso die Leiste „Nicht gespeichert“ (gescheitertes Speichern). */}
         <MobilSchale sitz={sitz} akt={akt} dialoge={dialogBlock} startTab={mobilStart}
           hinweise={<><Offlineleiste lage={offline} m={sitz.mandant} ym={ym} />{nichtGespeichertLeiste}</>}
-          aufRechner={() => setRechnerAnsicht(true)} />
+          aufRechner={(ziel) => { setRechnerAnsicht(true); if (typeof ziel === "string") setView(ziel); }} />
       </div>
       {konfliktBlock}{einf && !istBetreiber && <Einfuehrung sitz={sitz} akt={akt} gehZu={(v) => { setRechnerAnsicht(true); setView(v); }} onClose={() => setEinf(false)} />}
     </div></BlattHinweis.Provider>);

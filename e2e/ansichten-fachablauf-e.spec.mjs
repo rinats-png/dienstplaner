@@ -11,7 +11,8 @@
      E3  Anliegen: Urlaubsantrag (Fehler: Ende vor Beginn, Überschneidung), Rücknahme, Entscheidung der Leitung sichtbar; Stundenkonto
      E4  Krankmeldung: Fehlerfall, Meldung, Zurückziehen, zweite Meldung wird von der Leitung bestätigt und erscheint im Plan
      E5  Mehr: Kalender abonnieren, Einstellungen über die Rechneransicht, Abmelden; ohne Querscroll, Beschriftungen, Fokus
-     E6  Rechte am Server: fremde Daten und fremde Entscheidungen bleiben ohne Wirkung */
+     E6  Rechte am Server: fremde Daten und fremde Entscheidungen bleiben ohne Wirkung
+     E7  Mehr → Hilfe: öffnet die Hilfe-Ansicht (Rechneransicht), ohne Querscroll, zurück in die Telefonschale nach Neuladen */
 import { test, expect, geheZu } from "./hilfen.mjs";
 import { produktivAn } from "./produktiv-schalter.mjs";
 import { versatzMs, abnahmeHeute, tagPlus } from "./zeitbasis.mjs";
@@ -319,5 +320,19 @@ test.describe.serial("Ansichten-Fachabläufe E: Telefonschale der Beschäftigten
     const stempelMA = JSON.stringify(((await mandant(C.leitungT)).einstempeln || {})[`${MA}|${heute}`]);
     await api("/api/stempeln", { methode: "POST", token: C.ma2T, rumpf: { datum: heute, art: "ende", personId: MA } });
     expect(JSON.stringify(((await mandant(C.leitungT)).einstempeln || {})[`${MA}|${heute}`]), "Stempel einer anderen Person bleibt unverändert").toBe(stempelMA);
+  });
+
+  test("E7 Mehr → Hilfe: öffnet die Hilfe-Ansicht, ohne Querscroll", async ({ browser }) => {
+    const t = await sitzung(browser, C.codes[MA]);
+    const fehler = fehlerSammler(t.s);
+    await geheZu(t.s, "Mehr");
+    const knopf = t.s.getByRole("button", { name: /^Hilfe(?!\s+anfordern)/ });
+    await expect(knopf).toHaveCount(1);
+    await knopf.click();
+    await t.s.waitForSelector(".kopfleiste, .kopf-menue", { timeout: 15000 });
+    await expect(t.s.getByRole("heading", { name: /Hilfe/, level: 1 })).toBeVisible();
+    await ohneQuerscrollen(t.s, "Hilfe am Telefon");
+    expect(fehler, "keine Konsolen-, Seiten- oder Netzfehler").toEqual([]);
+    await t.cx.close();
   });
 });
