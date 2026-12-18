@@ -1,14 +1,15 @@
 # Kontaktformular der Website: Datenschutz (ENTWURF)
 
 **Status: Entwurf, Rechtsfreigabe offen.** Betreiberentscheidung E-10 (docs/acc45/ENTSCHEIDUNG-BETREIBER-2026-12-03.md).
-Der Text unten steht wortgleich in `website/build.py` (`DATENSCHUTZ_KONTAKT_SERVER`). Er erscheint nur, wenn die Website mit
+Der Text unten steht in `website/build.py` (`DATENSCHUTZ_KONTAKT_SERVER`; wortgleich bis auf Umbrüche; Stand 18.12.2026 mit dem Satz zur internen Ablage ohne Mailweg). Er erscheint nur, wenn die Website mit
 `CENTRIC_WEBSITE_KONTAKT=server` gebaut wird. Die ausgelieferte Vorgabe (`mailto`) bleibt bis zur Freigabe unverändert.
 
 ## Speicher- und Löschregel (technisch umgesetzt)
 
 | Was | Wo | Wie lange |
 |---|---|---|
-| Inhalt der Anfrage (Name, E-Mail, Nachricht, optionale Angaben) | nur im Arbeitsspeicher der einen Anfrage, dann als E-Mail im Postfach `CENTRIC_KONTAKT_POSTFACH` (IONOS) | Server: nicht gespeichert. Postfach: bis zum Abschluss des Vorgangs, spätestens sechs Monate ohne weiteren Kontakt (organisatorisch, Betreiber), soweit keine Aufbewahrungspflicht besteht |
+| Inhalt der Anfrage (Name, E-Mail, Nachricht, optionale Angaben) | mit Mailweg: nur im Arbeitsspeicher der einen Anfrage, dann als E-Mail im Postfach `CENTRIC_KONTAKT_POSTFACH` (IONOS) | Server: nicht gespeichert. Postfach: bis zum Abschluss des Vorgangs, spätestens sechs Monate ohne weiteren Kontakt (organisatorisch, Betreiber), soweit keine Aufbewahrungspflicht besteht |
+| Inhalt der Anfrage ohne Mailweg (kein Postfach oder kein Mailweg eingerichtet, Stand 18.12.2026) | Ablage `kontakt-eingaenge` (`server/lib/kontakt-eingang.mjs`), nur für den Betreiber lesbar (Betreiberkonsole, Rückmeldungen) | höchstens 30 Tage (vorläufige Frist; Entfernen beim Schreiben, beim Lesen und im täglichen Lauf), höchstens 200 Einträge, jederzeit einzeln löschbar; die Ablage liegt in der Sicherung des Datenverzeichnisses |
 | Protokollzeile (Zeit, gekürzter Prüfwert der Herkunft, Ausgang wie `zugestellt`/`verworfen`/`gebremst`, bei Eingabefehlern nur Feldnamen) | Spur `centric-spur` | 30 Tage (Datenschutzlauf, `server/lib/datenschutzlauf.mjs`) |
 | Zähler der Bremse (Prüfwert der Herkunft, Anzahl) | `centric-takt` | Länge des Zählfensters bzw. der Sperre (höchstens 24 h) |
 | Zeitmarke | nur im Browser der Person | höchstens 2 h gültig |
@@ -30,9 +31,11 @@ Es gibt keine Cookies, keine Dienste Dritter und keine Captcha-Anbieter. Die IP-
 >
 > Über das Kontaktformular können Sie uns eine Kontaktanfrage schicken oder eine Vorführung anfragen. Wir erhalten dabei
 > Ihren Namen, Ihre E-Mail-Adresse und Ihre Nachricht, wahlweise auch Betrieb, Telefonnummer, Branche, Zahl der Standorte
-> und einen Terminwunsch. Die Angaben werden verschlüsselt an unseren Server übertragen und von dort als E-Mail an unser
-> Postfach bei unserem E-Mail-Anbieter (IONOS SE, Montabaur) weitergeleitet. Weder die Website noch der Server speichern
-> den Inhalt Ihrer Anfrage.
+> und einen Terminwunsch. Die Angaben werden verschlüsselt an unseren Server übertragen. Ist die E-Mail-Zustellung
+> eingerichtet, leitet der Server sie als E-Mail an unser Postfach bei unserem E-Mail-Anbieter (IONOS SE, Montabaur) weiter
+> und speichert den Inhalt Ihrer Anfrage nicht. Ist keine E-Mail-Zustellung eingerichtet, speichert der Server die Anfrage
+> in einer Ablage, die nur wir lesen können, und löscht sie spätestens nach 30 Tagen; die Bestätigung nach dem Senden nennt,
+> welcher der beiden Wege galt. Die Website selbst speichert nichts.
 >
 > Zum Schutz vor Missbrauch verarbeitet der Server kurzzeitig Ihre IP-Adresse: Sie wird zu einem gekürzten Prüfwert
 > umgerechnet, mit dem wir zählen, wie oft von einer Adresse gesendet wird. Ein Protokolleintrag ohne Inhalt (Zeitpunkt,

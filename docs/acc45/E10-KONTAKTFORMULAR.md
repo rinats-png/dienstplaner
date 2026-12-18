@@ -23,8 +23,18 @@ still, mit derselben Antwort wie ein Erfolg; eine Marke trägt höchstens eine M
 Die Bremse zählt je Herkunft jede Anfrage, die Gesamtgrenze nur Anfragen, die wirklich versenden würden (Review W13).
 Antworten: 200 Erfolg, 400 mit Feldhinweisen, 429 mit Wartezeit, 503 bei erschöpfter Gesamtgrenze (neutraler Hinweis mit
 info@), 502 bei
-Versandfehler (die Website nennt dann die Adresse), 503 ohne Postfach. Ein Trockenlauf des Mailwegs (keine
-Mailkonfiguration) gilt in der Produktion als Fehler, damit keine Anfrage still verloren geht.
+Versandfehler bei eingerichtetem Mailweg (die Website nennt dann die Adresse).
+
+**Ohne Mailzustellung (Stand 18.12.2026, Paket B2):** Fehlt `CENTRIC_KONTAKT_POSTFACH` oder gibt es keinen Mailweg
+(Trockenlauf), geht nichts hinaus und nichts geht verloren: Die geprüfte Anfrage liegt in der internen Ablage
+`kontakt-eingaenge` (`server/lib/kontakt-eingang.mjs`), die nur der Betreiber liest (Betreiberkonsole, Rückmeldungen,
+Abschnitt „Eingang über die Website“; erledigt setzen oder löschen). Die Antwort ist 200 mit `zustellung: "gespeichert"` und
+dem Text „… eingegangen und gespeichert. Eine E-Mail-Zustellung ist derzeit nicht eingerichtet …“; es gibt weder eine
+Bestätigungsmail noch ein Versprechen einer Antwortfrist. Grenzen: höchstens 30 Tage (vorläufig, fest im Quelltext,
+Entfernen beim Schreiben, beim Lesen und im täglichen Lauf von `server.mjs`), höchstens 200 Einträge (danach 503
+„ausgelastet“), ohne Herkunft und IP. Ist die Ablage nicht schreibbar: 502, keine Bestätigung. Mit Postfach und
+funktionierendem Mailweg bleibt alles beim Alten (Mail, nichts gespeichert). Die Datenschutztexte der Server-Variante der
+Website und der Entwurf nennen beide Wege.
 
 ## Umgebung (App-Server)
 
@@ -115,7 +125,11 @@ gesperrt ist.
 
 1. Rechtsfreigabe des Entwurfs (docs/legal/KONTAKTFORMULAR-DATENSCHUTZ-ENTWURF.md).
 2. App-Server: Umgebung wie oben, Container neu erzeugen. Prüfen: `GET /api/kontakt/marke` mit Origin der Website → 200.
-3. Caddy: Variante A wie oben.
+3. Caddy: Variante A wie oben. Als fertige Vorlage liegt `deploy/website/centric-dienstplanung.de.kontakt.caddy` bereit
+   (Site-Datei mit `@kontakt path /api/kontakt /api/kontakt/marke`, `request_body max_size 16KB`, `Cache-Control no-store`,
+   `header_up X-Forwarded-For {remote_host}`, übrige Pfade statisch mit dem Website-Kopf). Zum Einspielen unter dem Namen
+   `centric-dienstplanung.de.caddy` im Auslieferungsordner ablegen (die Skripte unter `deploy/website/` kennen nur diesen Namen);
+   die Vorlage ist nicht eingespielt.
 4. Website mit `CENTRIC_WEBSITE_KONTAKT=server` bauen, DIST-SHA256 neu erzeugen, ausliefern.
 5. Live-Probe mit einer synthetischen Anfrage an das eigene Postfach. Die Anfrage danach im Postfach löschen.
 

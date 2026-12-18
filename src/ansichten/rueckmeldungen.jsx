@@ -2,7 +2,7 @@ import { useCallback, useEffect, useId, useState } from "react";
 import { C } from "../farben.js";
 import { Btn, H1, Card, CardHead, Lab } from "../ui/bausteine.jsx";
 import { Hinweisband } from "../gestalt/ansichten.jsx";
-import { zugangsdaten, rueckmeldungenHolen, rueckmeldungSenden } from "../speicher.js";
+import { zugangsdaten, rueckmeldungenHolen, rueckmeldungSenden } from "../speicher.js"; import { KontaktEingang } from "../komponenten/kontakt-eingang.jsx";
 
 /* ==========================================================================
    RÜCKMELDUNGEN UND SUPPORTANFRAGEN (Beschlüsse 106/107)
@@ -206,7 +206,7 @@ export function BetreiberRueckmeldungen({ holen = rueckmeldungenHolen, senden = 
   return (
     <div>
       <H1 rubrik="Betreiber" sub="Rückmeldungen und Supportanfragen der Pilotbetriebe.">Rückmeldungen</H1>
-      {d && <BetreiberListe d={d} senden={senden} neu={neu} />}
+      {d && <BetreiberListe d={d} senden={senden} neu={neu} />} {d && <KontaktEingang kontakt={d.kontakt} senden={senden} neu={neu} />}
     </div>);
 }
 

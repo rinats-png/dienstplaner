@@ -28,6 +28,9 @@ export const MARKE_MINDEST_MS = 3_000;
 export const MARKE_HOECHST_MS = 2 * 60 * 60 * 1000;
 
 export const HINWEIS_ERFOLG = "Vielen Dank. Ihre Anfrage ist bei uns angekommen; wir melden uns in der Regel innerhalb von zwei Werktagen.";
+/** Ohne Mailzustellung (kein Postfach, kein Mailweg): ehrlich, was geschah. Kein Versprechen einer Antwortfrist. */
+export const HINWEIS_GESPEICHERT = "Vielen Dank. Ihre Anfrage ist bei uns eingegangen und gespeichert. Eine E-Mail-Zustellung ist derzeit "
+  + "nicht eingerichtet; deshalb bekommen Sie keine Bestätigung per E-Mail. Sie können auch direkt an info@centric-dienstplanung.de schreiben.";
 export const HINWEIS_VERSAND = "Ihre Anfrage konnte gerade nicht zugestellt werden. Bitte versuchen Sie es in einigen Minuten erneut "
   + "oder schreiben Sie direkt an info@centric-dienstplanung.de.";
 export const HINWEIS_AUSGELASTET = "Das Kontaktformular nimmt gerade keine weiteren Anfragen an. Bitte versuchen Sie es später "

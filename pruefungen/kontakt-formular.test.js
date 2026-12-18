@@ -89,11 +89,14 @@ describe("E-10 Kontakt: Schalter, Herkunft, CORS", () => {
     expect(gesendet).toHaveLength(0);
   });
 
-  it("ohne Postfach in der Umgebung: 503, keine Mail", async () => {
+  it("ohne Postfach in der Umgebung: keine Mail; seit 18.12.2026 (B2) liegt die Anfrage in der internen Ablage, die Antwort sagt es ehrlich", async () => {
+    /* Früher 503 „derzeit nicht verfügbar“ (die Anfrage ging verloren). Jetzt: gespeichert, keine E-Mail-Zustellung
+       (pruefungen/kontakt-eingang.test.js prüft Ablage, Betreiberansicht und Frist). */
     delete process.env.CENTRIC_KONTAKT_POSTFACH;
     const r = await senden(KONTAKT);
-    expect(r.status).toBe(503);
-    expect(r.daten.hinweis).toMatch(/derzeit nicht/);
+    expect(r.status).toBe(200);
+    expect(r.daten).toEqual({ ok: true, zustellung: "gespeichert", hinweis: K.HINWEIS_GESPEICHERT });
+    expect(r.daten.hinweis).toMatch(/E-Mail-Zustellung ist derzeit nicht eingerichtet/);
     expect(gesendet).toHaveLength(0);
   });
 

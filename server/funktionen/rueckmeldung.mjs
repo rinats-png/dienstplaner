@@ -9,6 +9,7 @@ import { sitzungBeenden, merkmalAus } from "../lib/sitzungen.mjs";
 import { erfassungAn, loeschungenVermerken, raumFreigabe } from "../lib/loeschbuch.mjs";
 import { heuteBerlin } from "../lib/zeiterfassung.mjs";
 import { zuTief, zuTiefRumpf } from "../lib/rumpftiefe.mjs";
+import { eingaengeLesen, eingangAendern, EINGANG_TAGE } from "../lib/kontakt-eingang.mjs";
 import { GRENZEN, STATUS, PHASEN_ROLLEN, pilotBeginn, phasenStand, meldungPruefen, eintragSicht,
   rueckmeldungenLesen, rueckmeldungenAendern, rueckmeldungenAlle,
   rueckmeldungenSicht } from "../lib/rueckmeldung.mjs";
@@ -43,7 +44,10 @@ async function betreiberSicht() {
       eintraege: (m && Array.isArray(m.personen) ? rueckmeldungenSicht(b.eintraege, m.personen) : b.eintraege)
         .map((e) => ({ ...eintragSicht(e), rolle: e.rolle })) });
   }
-  return antwort({ verfuegbar: true, betreiber: true, betriebe });
+  /* B2 (18.12.2026): Anfragen des Website-Formulars, die ohne Mailzustellung hier gelandet sind (lib/kontakt-eingang.mjs). */
+  const eingang = await eingaengeLesen(store());
+  return antwort({ verfuegbar: true, betreiber: true, betriebe,
+    kontakt: { eintraege: eingang.eintraege, fehler: eingang.fehler, tage: EINGANG_TAGE } });
 }
 
 export default async function rueckmeldungBehandeln(req) {
@@ -142,6 +146,14 @@ export default async function rueckmeldungBehandeln(req) {
 
 /** Betreiber: Status setzen und antworten. Raum und Betrieb müssen zu einer vorhandenen Meldung passen. */
 async function bearbeiten(s, r) {
+  /* Eingang des Kontaktformulars: erledigt setzen oder löschen. Nur der Betreiber, nur über die Kennung eines Eintrags. */
+  if (r.aktion === "kontakt") {
+    if (typeof r.id !== "string" || (r.loeschen !== true && r.status !== "erledigt" && r.status !== "neu"))
+      return fehler(400, "RUMPF_UNGUELTIG", "Die Anfrage ist ungültig.");
+    if (!(await eingangAendern(store(), { id: r.id, status: r.status, loeschen: r.loeschen === true }))) return nichtGefunden();
+    await protokoll("rueckmeldung", kennungPerson(s), "kontakt", r.loeschen === true ? "geloescht" : r.status);
+    return antwort({ ok: true });
+  }
   if (r.aktion !== "bearbeiten" || typeof r.raum !== "string" || typeof r.mandantId !== "string" || typeof r.id !== "string")
     return fehler(400, "RUMPF_UNGUELTIG", "Die Anfrage ist ungültig.");
   if (r.status !== undefined && !STATUS.includes(r.status)) return fehler(400, "EINGABE", "Unbekannter Status.");

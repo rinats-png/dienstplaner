@@ -3703,9 +3703,10 @@ KONTAKT_FORM_SERVER = f'''  <form class="k-form" id="kform" novalidate method="d
     <h2>Anfrage senden</h2>
     <noscript><p class="klein"><strong>Ohne JavaScript kann das Formular nichts senden.</strong> Schreiben Sie direkt an
       <a href="mailto:info@centric-dienstplanung.de">info@centric-dienstplanung.de</a>.</p></noscript>
-    <p class="klein">Felder mit * sind nötig. Ihre Anfrage geht verschlüsselt an unser Postfach;
-      auf der Website und im Server wird sie nicht gespeichert. Mehr dazu in der
-      <a href="datenschutz.html#kontakt">Datenschutzerklärung</a>.</p>
+    <p class="klein">Felder mit * sind nötig. Ihre Anfrage geht verschlüsselt an unseren Server. Ist die
+      E-Mail-Zustellung eingerichtet, leitet er sie an unser Postfach weiter und speichert sie nicht; andernfalls
+      speichert er sie, nur für uns lesbar, höchstens 30 Tage. Nach dem Senden steht hier, was von beidem geschehen
+      ist. Mehr dazu in der <a href="datenschutz.html#kontakt">Datenschutzerklärung</a>.</p>
     <fieldset class="feld feld-voll"><legend>Worum geht es? *</legend>
       <div class="k-wahl">
         <label class="check"><input type="radio" name="anliegen" value="vorfuehrung" id="k-art-vorfuehrung">
@@ -3763,9 +3764,12 @@ DATENSCHUTZ_KONTAKT_SERVER = """<h2 id="kontakt">4. Kontaktaufnahme und Kontaktf
 <p>Über das Kontaktformular können Sie uns eine Kontaktanfrage schicken oder eine Vorführung
 anfragen. Wir erhalten dabei Ihren Namen, Ihre E-Mail-Adresse und Ihre Nachricht, wahlweise
 auch Betrieb, Telefonnummer, Branche, Zahl der Standorte und einen Terminwunsch. Die Angaben
-werden verschlüsselt an unseren Server übertragen und von dort als E-Mail an unser Postfach
-bei unserem E-Mail-Anbieter (IONOS SE, Montabaur) weitergeleitet. Weder die Website noch der
-Server speichern den Inhalt Ihrer Anfrage.</p>
+werden verschlüsselt an unseren Server übertragen. Ist die E-Mail-Zustellung eingerichtet, leitet
+der Server sie als E-Mail an unser Postfach bei unserem E-Mail-Anbieter (IONOS SE, Montabaur)
+weiter und speichert den Inhalt Ihrer Anfrage nicht. Ist keine E-Mail-Zustellung eingerichtet,
+speichert der Server die Anfrage in einer Ablage, die nur wir lesen können, und löscht sie
+spätestens nach 30 Tagen; die Bestätigung nach dem Senden nennt, welcher der beiden Wege galt.
+Die Website selbst speichert nichts.</p>
 <p>Zum Schutz vor Missbrauch verarbeitet der Server kurzzeitig Ihre IP-Adresse: Sie wird zu
 einem gekürzten Prüfwert umgerechnet, mit dem wir zählen, wie oft von einer Adresse
 gesendet wird. Ein Protokolleintrag ohne Inhalt (Zeitpunkt, Prüfwert, Ergebnis) wird bei

@@ -47,6 +47,7 @@ import { schreibstopp, alleFrei } from "./server/lib/raumsperre.mjs";
 import { testbetriebeAufraeumen } from "./server/lib/aufraeumen.mjs";
 import { datenschutzLauf, modusAusUmgebung } from "./server/lib/datenschutzlauf.mjs";
 import { spurFristLauf } from "./server/lib/spurfrist.mjs";
+import { eingangFristLauf } from "./server/lib/kontakt-eingang.mjs";
 import { zustand, oeffentlich, detailErlaubt, detailInhalt, ueberwachungStarten } from "./server/lib/gesund.mjs";
 import { nachfassen, zustellungAufraeumen } from "./server/lib/versand.mjs";
 import { pushBetriebBeobachten } from "./server/lib/push-betrieb.mjs";
@@ -944,6 +945,14 @@ if ((process.env.CENTRIC_AUFRAEUMEN || "an").trim().toLowerCase() !== "aus") {
         + `${f.spur.fehler || f.herkunft.fehler ? `, Fehler: ${f.spur.fehler || f.herkunft.fehler}` : ""}`);
     } catch (e) {
       console.error("Spurfrist fehlgeschlagen:", e && e.message ? e.message : e);
+    }
+    /* B2 (18.12.2026): Anfragen des Kontaktformulars ohne Mailzustellung liegen höchstens 30 Tage in der Ablage des
+       Betreibers (lib/kontakt-eingang.mjs); der Lauf entfernt, was darüber liegt. Ohne Eintrag schreibt er nichts. */
+    try {
+      const k = await eingangFristLauf(getStore({ name: "centric", consistency: "strong" }));
+      if (k.entfernt || k.fehler) console.log(`Kontakt-Eingang: ${k.entfernt} entfernt${k.fehler ? `, Fehler: ${k.fehler}` : ""}`);
+    } catch (e) {
+      console.error("Kontakt-Eingang fehlgeschlagen:", e && e.message ? e.message : e);
     }
     /* B-3 (b): ab Tag 61 nach der Aktivierung je Betrieb ein Hinweis an die Leitung (nur App), kein Entzug
        (lib/b3-uebergang.mjs). Ohne aktivierten Betrieb (Entwurfsmodell aus) schreibt der Lauf nichts. */

@@ -1,10 +1,11 @@
 import { bremse, gesamtGrenze, kennung, protokoll } from "../lib/schutz.mjs";
 import { sendeMail } from "../lib/post.mjs";
 import { mailBrauchbar } from "../lib/adressen.mjs";
-import { istProduktion } from "../lib/umgebung.mjs";
 import { zuTief } from "../lib/rumpftiefe.mjs";
+import { getStore } from "../lib/ablage.mjs";
+import { eingangSpeichern } from "../lib/kontakt-eingang.mjs";
 import { pruefen, nachrichtBauen, markeAusstellen, markePruefen, markeEinloesen, markeFreigeben,
-  HINWEIS_ERFOLG, HINWEIS_VERSAND, HINWEIS_AUS, HINWEIS_AUSGELASTET } from "../lib/kontakt.mjs";
+  HINWEIS_ERFOLG, HINWEIS_VERSAND, HINWEIS_AUS, HINWEIS_AUSGELASTET, HINWEIS_GESPEICHERT } from "../lib/kontakt.mjs";
 
 /* ==========================================================================
    KONTAKT — öffentlicher Weg für das Formular der Website (E-10)
@@ -14,7 +15,9 @@ import { pruefen, nachrichtBauen, markeAusstellen, markePruefen, markeEinloesen,
      OPTIONS                   Vorabanfrage (CORS) der Website
 
    Schalter: CENTRIC_KONTAKTFORMULAR, an nur bei genau `true`; sonst 404 vor allem anderen (kein Rumpf, keine
-   Bremse, kein Protokoll). Postfach: CENTRIC_KONTAKT_POSTFACH (Pflicht, sonst 503). Herkunft:
+   Bremse, kein Protokoll). Postfach: CENTRIC_KONTAKT_POSTFACH. Ohne Postfach oder ohne Mailweg (nur Trockenlauf)
+   landet die Anfrage in der internen Ablage für den Betreiber (lib/kontakt-eingang.mjs) und die Antwort sagt das
+   ehrlich (HINWEIS_GESPEICHERT, `zustellung: "gespeichert"`); keine Mail, keine Zustellung an Dritte. Herkunft:
    CENTRIC_KONTAKT_HERKUNFT, kommagetrennt, Vorgabe https://centric-dienstplanung.de. Nur von dort nimmt der Weg
    Anfragen an, und nur dorthin gibt er CORS frei (ohne Cookies, ohne Anmeldedaten). Eine Anfrage ohne Origin
    (kein Browser) wird abgewiesen.
@@ -25,8 +28,9 @@ import { pruefen, nachrichtBauen, markeAusstellen, markePruefen, markeEinloesen,
    lernt, was ihn verraten hat. Je Herkunft gezählt wird jede Anfrage, auch eine verworfene; die Gesamtgrenze zählt
    nur Anfragen, die wirklich versenden würden (Review W13, M-1), damit Müll das Formular nicht für alle sperrt.
 
-   Datensparsam: Gespeichert wird nichts außer einer Protokollzeile (Art, Herkunftskürzel, Ausgang) in der Spur,
-   die der Datenschutzlauf nach 30 Tagen löscht. Kein Name, keine Adresse, kein Text auf der Platte.
+   Datensparsam: Mit Mailweg wird nichts gespeichert außer einer Protokollzeile (Art, Herkunftskürzel, Ausgang) in der
+   Spur, die der Datenschutzlauf nach 30 Tagen löscht; kein Name, keine Adresse, kein Text auf der Platte. Ohne Mailweg
+   liegt die geprüfte Anfrage höchstens 30 Tage in der Ablage des Betreibers (lib/kontakt-eingang.mjs).
    ========================================================================== */
 
 export const kontaktFormularAn = () => process.env.CENTRIC_KONTAKTFORMULAR === "true";
@@ -76,8 +80,16 @@ export function kontaktHandler({ senden = sendeMail } = {}) {
 
     /* Herkunft: genau eine der erlaubten. Ohne Origin (kein Browser) oder mit fremder: 403 ohne CORS-Kopf. */
     const roh = req.headers.get("origin");
-    const origin = roh && erlaubteHerkuenfte().includes(roh.replace(/\/+$/, "")) ? roh.replace(/\/+$/, "") : null;
+    let origin = roh && erlaubteHerkuenfte().includes(roh.replace(/\/+$/, "")) ? roh.replace(/\/+$/, "") : null;
     const methode = (req.method || "GET").toUpperCase();
+    /* Ein Browser sendet bei einer GLEICHEN-Ursprungs-Anfrage mit GET keinen Origin (Fetch-Standard); das Formular holt
+       seine Zeitmarke aber genau so (Caddy reicht /api/kontakt* auf der Hauptdomain durch, Variante A). Dann gilt der vom
+       Browser gesetzte, für Seiten nicht fälschbare Kopf Sec-Fetch-Site: same-origin zusammen mit dem Host einer erlaubten
+       Herkunft. Nur GET der Marke; ein POST trägt immer einen Origin und wird wie bisher geprüft. */
+    if (!origin && !roh && methode === "GET" && req.headers.get("sec-fetch-site") === "same-origin") {
+      const host = String(req.headers.get("host") || "").split(",")[0].trim().toLowerCase();
+      origin = host ? (erlaubteHerkuenfte().find((o) => { try { return new URL(o).host.toLowerCase() === host; } catch { return false; } }) || null) : null;
+    }
 
     if (methode === "OPTIONS") {
       return antwort(null, 204, origin, origin ? { "access-control-allow-methods": "GET, POST",
@@ -89,7 +101,7 @@ export function kontaktHandler({ senden = sendeMail } = {}) {
     if (methode !== erwartet) return antwort({ ok: false, fehler: "methode" }, 405, origin, { allow: erwartet });
 
     const postfach = String(process.env.CENTRIC_KONTAKT_POSTFACH || "").trim();
-    if (!mailBrauchbar(postfach)) return antwort({ ok: false, fehler: "nicht-eingerichtet", hinweis: HINWEIS_AUS }, 503, origin);
+    const postfachDa = mailBrauchbar(postfach);
 
     if (methode === "GET") {
       const marke = markeAusstellen();
@@ -147,12 +159,27 @@ export function kontaktHandler({ senden = sendeMail } = {}) {
     }
 
     const { betreff, text } = nachrichtBauen(p.daten);
-    let r;
-    try { r = await senden(postfach, betreff, text); } catch { r = { ok: false, klasse: "temporaer" }; }
-    /* Ein Trockenlauf (keine Mailkonfiguration) wäre in der Produktion eine verlorene Anfrage: dort ein Fehler. */
-    if (!r || !r.ok || (r.trocken && istProduktion())) {
+    let r = null;
+    if (postfachDa) {
+      try { r = await senden(postfach, betreff, text); } catch { r = { ok: false, klasse: "temporaer" }; }
+    }
+    /* Kein Postfach oder kein Mailweg (Trockenlauf): nichts geht hinaus. Statt die Anfrage zu verlieren, liegt sie in der
+       internen Ablage; die Person erfährt ehrlich, dass keine E-Mail-Zustellung eingerichtet ist. Ein Fehler beim
+       Speichern gibt die Marke frei und ist für die Person ein Versandfehler (fail-closed: keine Bestätigung ohne Ablage). */
+    if (!postfachDa || (r && r.ok && r.trocken === true)) {
+      const e = await eingangSpeichern(getStore({ name: "centric", consistency: "strong" }), p.daten);
+      if (!e.ok) {
+        markeFreigeben(d.marke);
+        await protokoll("kontakt", k, "fehler", `Ablage: ${e.grund}`);
+        if (e.grund === "voll") return antwort({ ok: false, fehler: "ausgelastet", hinweis: HINWEIS_AUSGELASTET }, 503, origin, { "retry-after": "3600" });
+        return antwort({ ok: false, fehler: "versand", hinweis: HINWEIS_VERSAND }, 502, origin);
+      }
+      await protokoll("kontakt", k, "gespeichert", p.daten.anliegen);
+      return antwort({ ok: true, zustellung: "gespeichert", hinweis: HINWEIS_GESPEICHERT }, 200, origin);
+    }
+    if (!r || !r.ok) {
       markeFreigeben(d.marke);
-      await protokoll("kontakt", k, "fehler", `Versand: ${String((r && (r.klasse || (r.trocken ? "trocken" : ""))) || "unbekannt").slice(0, 40)}`);
+      await protokoll("kontakt", k, "fehler", `Versand: ${String((r && r.klasse) || "unbekannt").slice(0, 40)}`);
       return antwort({ ok: false, fehler: "versand", hinweis: HINWEIS_VERSAND }, 502, origin);
     }
     await protokoll("kontakt", k, "zugestellt", p.daten.anliegen);
