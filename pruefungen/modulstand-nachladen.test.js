@@ -90,7 +90,8 @@ describe("W188 X1: Hinweis „Plandatenfrist“ nach dem Speichern", () => {
   });
   it("beide Erfolgswege melden (Voll-PUT, Teilweg); der Teilweg reicht die Antwort durch", () => {
     const sp = readFileSync(new URL("../src/speicher.js", import.meta.url), "utf8");
-    expect(sp.match(/speicherhinweisMelden\(/g).length).toBe(2);   // zwei Erfolgswege (Teilweg, Voll-PUT)
+    expect(sp.match(/speicherhinweisMelden\(/g).length).toBe(3);   // zwei Erfolgswege (Teilweg, Voll-PUT) + E-K1 (18.12.): Anträge, bei denen der Server gewonnen hat
+    expect(sp.match(/speicherhinweisMelden\(null, r\.hinweise\)/g).length).toBe(1);   // genau diese eine Zusatzstelle, ohne Plandaten
     const tw = readFileSync(new URL("../src/app/teilweg-steuerung.js", import.meta.url), "utf8");
     expect(tw).toMatch(/ergebnis: "gespeichert", gesendet: bestand, antwort: a/);
   });

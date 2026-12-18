@@ -44,7 +44,8 @@ import { neuW107, ohneNeuW107, befundeNeuW107 } from "./w107-nachtrag.mjs";   //
 import { ohneRaumZugaenge } from "./raum-zugaenge-nachtrag.mjs";   // 17.12.: Karte „Zugänge anzeigen“ in Selbststarts und Mandanten (Kommentar dort)
 import { ohneNutzerablaeufe2 } from "./nutzerablaeufe-2-nachtrag.mjs";   // 17.12.: Abbrechen im Tarifwechsel verwirft die Eingaben (Kommentar dort)
 import { ohneTelefonTeil7 } from "./telefon-teil7-nachtrag.mjs";   // 17.12. (WP-21 Teil 7): Rechnungstabelle als Scrollbereich, Zugangscodes brechen um (Kommentar dort)
-import { ohneW215 } from "./w215-nachtrag.mjs";   // W215: Karten Vertragsdaten und Aufbewahrungsregister (Betreiber › Selbststarts)
+import { ohneW215 } from "./w215-nachtrag.mjs";
+import { ohneDemoRegistrierung } from "./demo-registrierung-nachtrag.mjs";   // 18.12. (B1): Kennzeichen „Demo“ in selbststarts.jsx   // W215: Karten Vertragsdaten und Aufbewahrungsregister (Betreiber › Selbststarts)
 
 const WURZEL = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const lies = (d) => readFileSync(path.join(WURZEL, d), "utf8").replace(/\r\n/g, "\n");
@@ -470,7 +471,7 @@ describe("V4-3b Betreiberkonsole: Messung", () => {
         expect(sha256(r.text), `${datei}: Stand des Nachtrags Preisquelle`).toBe(NACHTRAG_PREISQUELLE.neu);
         continue;
       }
-      expect(sha256(r.text), `${datei}: zurückgerechnet = Basis`).toBe(fx.dateien[datei].sha256);
+      expect(sha256(ohneDemoRegistrierung(datei, r.text)), `${datei}: zurückgerechnet = Basis`).toBe(fx.dateien[datei].sha256);
     }
   });
 

@@ -33,6 +33,7 @@ export const NEU_SEIT_BASIS_W107 = Object.freeze({
   Personal: Object.freeze({ "src/ansichten/arbeitszeitverteilung.jsx": Object.freeze([]), "src/ansichten/eigenzugang.jsx": Object.freeze([]), "src/ansichten/s34a.jsx": Object.freeze([]), "src/ansichten/urlaubsanspruch.jsx": Object.freeze([]), "src/ansichten/urlaubsfristen.jsx": Object.freeze([]), "src/ansichten/zugangsuebergang.jsx": Object.freeze([]) }),
   Import: Object.freeze({ "src/ansichten/import-schicht.jsx": Object.freeze([]) }),
   "Einstellungen/Verwaltung": Object.freeze({
+    "src/ansichten/einladungen-stapel.jsx": Object.freeze([]),   // 18.12.2026: Karte „Viele Personen einladen“ (Verwaltung › Einladungen), nur vorhandene Bausteine
     "src/ansichten/entwurfsmodell-steuerung.jsx": Object.freeze(["klein"]),   // 17.12.2026: Karte „Freigabemodell mit Entwurf“ (Verwaltung › Einstellungen)
     "src/ansichten/ki-steuerung.jsx": Object.freeze([]),
     "src/ansichten/resturlaub-hinweise.jsx": Object.freeze([]),
@@ -52,6 +53,7 @@ export const INLINE_STIL_W107 = Object.freeze({
   "src/ansichten/arbeitszeitverteilung.jsx": 17,   // Arbeitszeitverteilung (12.12.2026), neue Karte der Personalakte; +2 Vorschlag Urlaubsanspruch; +1 Hinweis „Keine Gutschrift“
   "src/ansichten/import-schicht.jsx": 0,
   "src/ansichten/eigenzugang.jsx": 3,   // Eigensperre 12.12.: Kartenrumpf, Feldbeschriftung, Knopfzeile
+  "src/ansichten/einladungen-stapel.jsx": 0,
   "src/ansichten/entwurfsmodell-steuerung.jsx": 18,   // 17.12.2026: neue Karte, nur vorhandene Bausteine
   "src/ansichten/ki-steuerung.jsx": 30,
   "src/ansichten/lohnfreigabe-freigaben.jsx": 114,   // Nr. 67/WP-I35 13.12.2026: +9 (Karte Selbstbuchung samt Buchungsliste, nur vorhandene Muster und C.dim); Nr. 69/73 13.12.2026: +6 (Preisankündigung und Unterauftragsverarbeiter, nur Anzeige); Nr. 63/75 13.12.2026: +9 (Zahlungstermine, Erklärungen, Karte Vertragsunterlagen); Nr. 65/66/70 13.12.2026: +5 (Laufzeit und Termine in der Vertragsansicht); W215: +43 (Karten Vertragsdaten und Aufbewahrungsregister); Variante A 12.12.2026: +19 (Karte Identitätsklärung samt Trennung verknüpfter Einträge, nur vorhandene Muster); Klärung in eigenen Räumen 12.12.2026: +1 (Hinweisliste „nicht prüfbar“, Token C.danger)
