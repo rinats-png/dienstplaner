@@ -29,8 +29,9 @@ import { meinStandAngleichen, abweichungText, uebernahmeSenden } from "../app/ue
 export const SPEICHERLAGE = {
   abgemeldet: {
     titel: "Die Sitzung ist abgelaufen — die letzten Änderungen sind noch nicht gespeichert",
-    text: "Nach dreißig Minuten ohne Eingabe endet die Sitzung. Gib den Zugangscode "
+    text: "Die Sitzung ist nicht mehr gültig (zum Beispiel nach längerer Pause, nach einer Passwortänderung oder wenn der Zugang entzogen wurde). Gib den Zugangscode "
       + "hier ein: Die Anwendung meldet sich an und schickt die Arbeit sofort hinterher. "
+      + "Gehört der Code zu einer anderen Person, werden die nicht gespeicherten Änderungen verworfen — sichere sie dann vorher als Datei. "
       + "Bitte diesen Reiter dabei offen lassen — die Änderungen liegen nur hier.",
     neuAnmelden: true,
   },

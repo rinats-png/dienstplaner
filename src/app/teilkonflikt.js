@@ -109,6 +109,17 @@ const kernId = (feld) => `k:${feld}`;
     eigener Prüfung ihrer Semantik (offene Entscheidung E-K1, docs/acc45/WP48-KONFLIKT-ARCHITEKTUR.md 9). */
 export const MISCHBAR = Object.freeze(["personen"]);
 
+/** Fortlaufende Protokolle (nur anhängen, Einträge mit Kennung). Ändern zwei Sitzungen sie gleichzeitig, gibt es keine Frage „meins oder
+    fremd“: Wer „Meins“ wählte, löschte sonst den Eintrag der anderen Sitzung aus dem Betriebsprotokoll (Mehrbenutzer-Befund M2b). */
+export const LOGFELDER = Object.freeze(["protokoll"]);
+/** Stand des Servers plus die eigenen neuen Einträge (die, die die Basis noch nicht kannte) obenauf. */
+export function logMischen(basis, meins, fremd) {
+  const bekannt = new Set((Array.isArray(basis) ? basis : []).filter(objekt).map((e) => String(e.id)));
+  const neuMein = meins.filter((e) => objekt(e) && !bekannt.has(String(e.id)));
+  const da = new Set(fremd.filter(objekt).map((e) => String(e.id)));
+  return [...neuMein.filter((e) => !da.has(String(e.id))), ...fremd].slice(0, 300);
+}
+
 /* E-K1 (CENTRIC_ANTRAG_SEGMENTWEISE): Listenfelder, die der Server je Eintrag (Kennung) prüft und die die Oberfläche je Eintrag
    schickt, sobald er die Fähigkeit `teile.eintraege` meldet. Der Erwartungswert ist der Stand genau dieses Eintrags (`alt`).
    Ist er inzwischen anders, gewinnt der Stand des Servers (409, `konflikt.eintraege`): Die eigene Änderung an diesem Eintrag fällt
