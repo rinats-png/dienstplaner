@@ -13,7 +13,7 @@
 #  fehlende Freigabeliste heißen: nicht starten, Dienst bleibt aus (R0).
 #
 #  Aufruf (als admin auf dem VPS, ohne sudo):
-#    ausliefern.sh vorpruefen              rein lesend, Vordergrund
+#    ausliefern.sh vorpruefen              rein lesend, Vordergrund; EIN Bericht über alle Voraussetzungen, Liste aller Mängel und der Schalter, die aus sein müssten
 #    ausliefern.sh ausliefern <Digest>     nur mit dem vollen freigegebenen Digest NEU;
 #                                          startet abgekoppelt (setsid), übersteht ssh-Abbruch
 #    ausliefern.sh status                  Statuszeile, Laufzustand, letzte Protokollzeilen
@@ -59,7 +59,17 @@ readonly ZEILE_NEU="    image: $TAG_NEU"
 readonly ZEILE_VOR="    image: $TAG_VOR"
 # Schalter, die vor der Auslieferung aus (nicht gesetzt) sein müssen. Die Liste setzt der Generator: CENTRIC_PLAN_NACHTRAG steht nur
 # darin, wenn das Rückwegabbild den Schalter nicht kennt (git-Prüfung auf server/lib/schalter.mjs der VOR-Revision; unlesbar = bleibt in der Liste).
+# Ausnahme: Für die beiden Löschschalter (SCHALTER_NACHWEIS) entfällt die Pflicht bei vollständigem Kompatibilitätsnachweis (faehig_nachweis, unten).
 readonly SCHALTER=(@SCHALTER_LISTE@)
+# Kompatibilitätsnachweis (Löschschalter): Nur für diese beiden Schalter kann die Pflicht zur Abschaltung entfallen, und nur, wenn die Vorprüfung am
+# Abbild VOR und am Abbild NEU belegt, dass beide dieselben Löschbuch-Daten schreiben UND lesen (Kreuzprobe, siehe faehig_nachweis). Schalter, die hier
+# fehlen (z. B. CENTRIC_PLAN_NACHTRAG), bleiben immer Bedingung. Ohne vollständigen Nachweis gilt die Bedingung unverändert (fail-closed).
+# Probe im Abbild (node, ohne Netz, schreibgeschützt, keine Datenmengen außer dem Löschbuch lesend): Modus schreiben = ein Buch mit allen Arten und
+# der Sperrmenge `ohne` mit Probe-Pfeffer erzeugen und selbst prüfen; lesen = das Buch des anderen Abbilds prüfen; echt = das echte Buch lesend prüfen
+# (Pfeffer nur als Umgebung des Wegwerf-Containers, nie ausgegeben). Ausgabe: Zeilen "CENTRIC-FAEHIGKEIT 1 {json}" und "CENTRIC-BUCH {json}".
+readonly SCHALTER_NACHWEIS="CENTRIC_LOESCHBUCH CENTRIC_LOESCHWEG_KONTROLLIERT"
+readonly FAEHIG_JS='const W=process.env.FAEHIG_WURZEL||"/app",M=process.env.FAEHIG_MODUS||"",P="faehigkeitsprobe",aus=(o)=>console.log("CENTRIC-FAEHIGKEIT 1 "+JSON.stringify(o)),ja=(x)=>x?"ja":"nein";(async()=>{try{const L=await import(W+"/server/lib/loeschbuch.mjs"),S=await import(W+"/server/lib/schalter.mjs");const sb=L.loeschbuchAn({CENTRIC_LOESCHBUCH:"true"})===true&&L.loeschbuchAn({})===false;process.env.CENTRIC_LOESCHWEG_KONTROLLIERT="true";const w1=S.loeschwegKontrolliertAn()===true;delete process.env.CENTRIC_LOESCHWEG_KONTROLLIERT;const sw=w1&&S.loeschwegKontrolliertAn()===false;const kopf={modus:M,schalter_buch:ja(sb),schalter_weg:ja(sw),arten:[...L.ARTEN].sort().join(","),ohne:[...L.OHNE_CODES].sort().join(",")};if(M==="schreiben"){const b=L.loeschbuchNeu(),e={raum:"r",mandantId:"m",personId:"p",tag:"2026-01-01",accountId:"a",eintragId:"e"};for(const art of L.ARTEN)L.eintragAnhaengen(b,{...e,art},"2026-01-01",P);L.eintragAnhaengen(b,{...e,art:"loeschlauf",tag:"2026-01-02",serverweg:true,ohne:[...L.OHNE_CODES]},"2026-01-02",P);b.siegel=L.loeschbuchSiegel(b,P);L.loeschbuchPruefen(b,P);aus({ok:"ja",...kopf,eintraege:b.eintraege.length,mit_ohne:b.eintraege.filter((x)=>x.ohne).length});console.log("CENTRIC-BUCH "+JSON.stringify(b));return}if(M==="lesen"){const b=JSON.parse(process.env.FAEHIG_BUCH||"");L.loeschbuchPruefen(b,P);aus({ok:"ja",...kopf,eintraege:b.eintraege.length});return}if(M==="echt"){const b=await L.loeschbuchLesen(process.env.FAEHIG_VERZ||"/zustand",{pfeffer:process.env.CENTRIC_PFEFFER});aus({ok:"ja",...kopf,buch:b?"ja":"keins",eintraege:b?b.eintraege.length:0});return}aus({ok:"nein",modus:M,fehler:"modus"})}catch(e){aus({ok:"nein",modus:M,fehler:String(e&&e.name||"Fehler").slice(0,40)});process.exit(1)}})()'
+KOMPAT_BUCH=0; KOMPAT_WEG=0; KOMPAT_INFO=""; KOMPAT_GRUND=""
 # Cron der Sicherung (UTC): täglich 02:30 Sicherung, am 3. um 04:15 Probe.
 readonly CRON_ABSTAND_START=60   # Minuten frei vor dem nächsten Cronlauf beim Start
 readonly CRON_ABSTAND_WECHSEL=20 # Minuten frei vor dem nächsten Cronlauf vor dem Anhalten
@@ -158,13 +168,70 @@ schutz_gate() { # $1 art, $2 Bild-ID
   if ((rc != 0)); then GATE_AUS="Ausgang $rc: $(tail -n 1 <<<"$GATE_AUS" | cut -c1-200)"; fi
   return "$rc"
 }
+# ---------- Kompatibilitätsnachweis für die Löschschalter (rein lesend, fail-closed) ----------
+# Hintergrund: Ein Abbild, das die Löschbuch-Arten oder die Sperrmenge `ohne` nicht kennt, liest ein von einem neueren Abbild geschriebenes Buch als
+# beschädigt (mit CENTRIC_LOESCHBUCH=true sperrt es dann jeden Raum). Darum müssen die Löschschalter vor dem Wechsel aus sein, solange nicht
+# bewiesen ist, dass VOR und NEU dieselben Daten schreiben und lesen. Der Nachweis ist eine Kreuzprobe an den beiden lokalen Abbildern (docker run
+# ohne Netz, schreibgeschützt, ohne Rechte, ohne Volumes außer dem Zustandsverzeichnis lesend): (1) beide Abbilder kennen beide Schalter,
+# (2) das Abbild VOR schreibt ein Probebuch mit allen seinen Arten, das Abbild NEU liest es, und umgekehrt (NEU schreibt, VOR liest: der Rückweg),
+# (3) beide Abbilder lesen das echte Löschbuch der Ablage (Datenstand). Jede Abweichung, jeder Fehler und jede nicht auswertbare Ausgabe heißt:
+# kein Nachweis, die Bedingung bleibt (KOMPAT_GRUND nennt den Grund). Nicht nachgewiesen wird die Verträglichkeit anderer Daten.
+faehig_lauf() { # $1 Modus (schreiben|lesen|echt), $2 Bild-Referenz, $3 Probebuch (nur lesen); Ausgabe: stdout der Probe, Fehler werden an der Ausgabe erkannt
+  local m="$1" ref="$2" buch="${3:-}"
+  local -a o=(--rm --pull never --network none --read-only --cap-drop ALL --security-opt no-new-privileges:true --memory 512m --user 1000:1000 -e "FAEHIG_MODUS=$m")
+  case "$m" in
+    schreiben) timeout 120 docker run "${o[@]}" --entrypoint node "$ref" --input-type=module -e "$FAEHIG_JS" 2>/dev/null </dev/null || true ;;
+    lesen) timeout 120 docker run "${o[@]}" -e "FAEHIG_BUCH=$buch" --entrypoint node "$ref" --input-type=module -e "$FAEHIG_JS" 2>/dev/null </dev/null || true ;;
+    echt) timeout 120 docker run "${o[@]}" --env-file <(grep '^CENTRIC_PFEFFER=' "$APP/.env") -e FAEHIG_VERZ=/zustand -v "$APP/zustand:/zustand:ro" \
+            --entrypoint node "$ref" --input-type=module -e "$FAEHIG_JS" 2>/dev/null </dev/null || true ;;
+  esac
+}
+faehig_kopf() { grep '^CENTRIC-FAEHIGKEIT 1 {' <<<"$1" | tail -n 1 | sed 's/^CENTRIC-FAEHIGKEIT 1 //' || true; } # JSON der letzten Kopfzeile ("" wenn keine)
+faehig_buch() { local z; z="$(grep '^CENTRIC-BUCH {' <<<"$1" | tail -n 1 | sed 's/^CENTRIC-BUCH //')"; [[ ${#z} -gt 2 && ${#z} -lt 60000 ]] && printf '%s' "$z"; } # das Probebuch (eine Zeile)
+faehig_nachweis() { # setzt KOMPAT_BUCH, KOMPAT_WEG (0|1), KOMPAT_INFO, KOMPAT_GRUND; Rückgabe 0 = Nachweis vollständig
+  local rv="" rn="" kv kn bv bn lv ln ev en
+  KOMPAT_BUCH=0; KOMPAT_WEG=0; KOMPAT_INFO=""; KOMPAT_GRUND=""
+  bilder_ok || { KOMPAT_GRUND="Bilder VOR/NEU nicht beide lokal mit der erwarteten ID vorhanden"; return 1; }
+  rv="$(faehig_lauf schreiben "$REF_VOR")"; rn="$(faehig_lauf schreiben "$REF_NEU")"
+  kv="$(faehig_kopf "$rv")"; kn="$(faehig_kopf "$rn")"; bv="$(faehig_buch "$rv")" || true; bn="$(faehig_buch "$rn")" || true
+  [[ -n "$kv" ]] || { KOMPAT_GRUND="die Probe im Abbild VOR liefert keine auswertbare Antwort (das Abbild kennt die Löschbuch-Fähigkeiten nicht oder die Probe scheiterte)"; return 1; }
+  [[ -n "$kn" ]] || { KOMPAT_GRUND="die Probe im Abbild NEU liefert keine auswertbare Antwort (das Abbild kennt die Löschbuch-Fähigkeiten nicht oder die Probe scheiterte)"; return 1; }
+  [[ "$(json_text_feld "$kv" ok)" == ja && "$(json_text_feld "$kv" modus)" == schreiben && -n "$bv" ]] || { KOMPAT_GRUND="Abbild VOR schreibt kein gültiges Probebuch ($(json_text_feld "$kv" fehler))"; return 1; }
+  [[ "$(json_text_feld "$kn" ok)" == ja && "$(json_text_feld "$kn" modus)" == schreiben && -n "$bn" ]] || { KOMPAT_GRUND="Abbild NEU schreibt kein gültiges Probebuch ($(json_text_feld "$kn" fehler))"; return 1; }
+  [[ -n "$(json_text_feld "$kv" arten)" && -n "$(json_text_feld "$kn" arten)" && "$(json_text_feld "$kv" eintraege)" -gt 0 && "$(json_text_feld "$kn" eintraege)" -gt 0 ]] || { KOMPAT_GRUND="Probebuch ohne Arten oder Einträge"; return 1; }
+  lv="$(faehig_kopf "$(faehig_lauf lesen "$REF_VOR" "$bn")")"   # Rückweg: das Abbild VOR liest, was NEU schreibt
+  [[ "$(json_text_feld "$lv" ok)" == ja && "$(json_text_feld "$lv" modus)" == lesen ]] || { KOMPAT_GRUND="Abbild VOR kann das Löschbuch von NEU nicht lesen (NEU schreibt Arten/Sperrmenge, die VOR nicht kennt: VOR Arten=$(json_text_feld "$kv" arten) ohne=$(json_text_feld "$kv" ohne); NEU Arten=$(json_text_feld "$kn" arten) ohne=$(json_text_feld "$kn" ohne))"; return 1; }
+  ln="$(faehig_kopf "$(faehig_lauf lesen "$REF_NEU" "$bv")")"   # Vorwärts: das Abbild NEU liest, was VOR schreibt
+  [[ "$(json_text_feld "$ln" ok)" == ja && "$(json_text_feld "$ln" modus)" == lesen ]] || { KOMPAT_GRUND="Abbild NEU kann das Löschbuch von VOR nicht lesen"; return 1; }
+  ev="$(faehig_kopf "$(faehig_lauf echt "$REF_VOR")")"; en="$(faehig_kopf "$(faehig_lauf echt "$REF_NEU")")"
+  [[ "$(json_text_feld "$ev" ok)" == ja && "$(json_text_feld "$ev" modus)" == echt ]] || { KOMPAT_GRUND="Abbild VOR liest das echte Löschbuch der Ablage nicht"; return 1; }
+  [[ "$(json_text_feld "$en" ok)" == ja && "$(json_text_feld "$en" modus)" == echt ]] || { KOMPAT_GRUND="Abbild NEU liest das echte Löschbuch der Ablage nicht"; return 1; }
+  KOMPAT_INFO="Arten VOR=$(json_text_feld "$kv" arten) NEU=$(json_text_feld "$kn" arten); Sperrmenge VOR=$(json_text_feld "$kv" ohne) NEU=$(json_text_feld "$kn" ohne); echtes Buch: VOR $(json_text_feld "$ev" eintraege) Einträge (Buch $(json_text_feld "$ev" buch)), NEU $(json_text_feld "$en" eintraege) Einträge (Buch $(json_text_feld "$en" buch))"
+  [[ "$(json_text_feld "$kv" schalter_buch)" == ja && "$(json_text_feld "$kn" schalter_buch)" == ja ]] && KOMPAT_BUCH=1
+  [[ "$(json_text_feld "$kv" schalter_weg)" == ja && "$(json_text_feld "$kn" schalter_weg)" == ja ]] && KOMPAT_WEG=1
+  [[ $KOMPAT_BUCH -eq 1 || $KOMPAT_WEG -eq 1 ]] || { KOMPAT_GRUND="mindestens ein Abbild kennt keinen der beiden Löschschalter"; return 1; }
+  return 0
+}
+nachweis_fuer() { # $1 Schalter: 0, wenn ein vollständiger Nachweis diesen Schalter freigibt
+  case "$1" in
+    CENTRIC_LOESCHBUCH) [[ $KOMPAT_BUCH -eq 1 ]] ;;
+    CENTRIC_LOESCHWEG_KONTROLLIERT) [[ $KOMPAT_WEG -eq 1 ]] ;;
+    *) return 1 ;;
+  esac
+}
 # ---------- Schalter-Vorabprüfung (rein lesend; nur Namen und gesetzt/nicht gesetzt, nie Werte) ----------
 # Gesetzt heißt: in .env als Zuweisung (NAME=…, export NAME=…, NAME: …, auch leer) oder als reine NAME-Zeile (Wert aus der Umgebung;
 # Kommentarzeilen und ähnlich benannte Namen zählen nicht), in compose.yml/compose.override.yml
 # oder in der aufgelösten Compose-Konfiguration erwähnt, oder in der Umgebung des laufenden Containers vorhanden.
 # Nicht lesbare Quelle = nicht geprüft = Fehler (fail-closed). Ausgaben enthalten nie Zeilen aus diesen Quellen.
+# Ein gesetzter Schalter ist zulässig, wenn er in SCHALTER_NACHWEIS steht und der Kompatibilitätsnachweis (faehig_nachweis) vollständig gelingt;
+# der Nachweis läuft höchstens einmal je Aufruf und nur, wenn ein solcher Schalter gesetzt ist. Alle anderen gesetzten Schalter müssen aus sein;
+# die Ausgabe nennt jeden dieser Schalter mit dem Grund (SCHALTER_MUSS_AUS) und endet nicht beim ersten.
+SCHALTER_MUSS_AUS=()
 schalter_pruefen() {
-  local s n rc cfg="" cenv="" cfg_ok=1 cenv_ok=1 gesetzt=0 unklar=0 q erg
+  local s n rc cfg="" cenv="" cfg_ok=1 cenv_ok=1 gesetzt=0 unklar=0 q erg nachweis_noetig=0 nachweis_ok=1
+  local -A quelle=()
+  SCHALTER_MUSS_AUS=(); KOMPAT_BUCH=0; KOMPAT_WEG=0; KOMPAT_INFO=""; KOMPAT_GRUND=""
   if ! cfg=$(dc 60 config 2>/dev/null); then cfg_ok=0; fi
   if cenv=$(timeout 30 docker inspect -f '{{range .Config.Env}}{{println .}}{{end}}' "$DIENST" 2>/dev/null); then
     grep -q '^PATH=' <<<"$cenv" || cenv_ok=0     # Plausibilität: eine echte Container-Umgebung hat PATH
@@ -186,10 +253,33 @@ schalter_pruefen() {
       rc=0; n=$(grep -cE "^${s}=" <<<"$cenv") || rc=$?
       [[ "$n" -gt 0 ]] && q+=" Container"
     fi
-    if [[ -n "$q" ]]; then erg="GESETZT in:$q"; gesetzt=$((gesetzt + 1)); else erg="nicht gesetzt (.env, compose, Container)"; fi
-    meld "  Schalter $s: $erg"
+    quelle[$s]="$q"
+    case " $SCHALTER_NACHWEIS " in *" $s "*) [[ -n "$q" ]] && nachweis_noetig=1 ;; esac
   done
-  if [[ $gesetzt -gt 0 ]]; then meld "  FEHLER  Rückweg-Bedingung verletzt: $gesetzt Schalter gesetzt (müssen aus sein)"; fi
+  if [[ $nachweis_noetig -eq 1 ]]; then
+    if faehig_nachweis; then
+      meld "  Kompatibilitätsnachweis VOR/NEU (Löschbuch): vollständig (Kreuzprobe schreiben/lesen, echtes Buch lesbar). $KOMPAT_INFO"
+    else
+      nachweis_ok=0
+      meld "  Kompatibilitätsnachweis VOR/NEU (Löschbuch): NICHT erbracht — $KOMPAT_GRUND"
+    fi
+  fi
+  for s in "${SCHALTER[@]}"; do
+    q="${quelle[$s]}"
+    if [[ -z "$q" ]]; then meld "  Schalter $s: nicht gesetzt (.env, compose, Container)"; continue; fi
+    if [[ $nachweis_ok -eq 1 ]] && nachweis_fuer "$s"; then
+      meld "  Schalter $s: GESETZT in:$q — zulässig, Kompatibilität VOR/NEU nachgewiesen (keine Abschaltung nötig)"
+      continue
+    fi
+    gesetzt=$((gesetzt + 1))
+    case " $SCHALTER_NACHWEIS " in
+      *" $s "*) erg="Kompatibilität VOR/NEU nicht nachgewiesen: ${KOMPAT_GRUND:-das Abbild VOR oder NEU kennt diesen Schalter nicht}" ;;
+      *) erg="für diesen Schalter gibt es keinen Nachweis (Bedingung des Rückwegabbilds, Liste des Generators)" ;;
+    esac
+    SCHALTER_MUSS_AUS+=("$s")
+    meld "  Schalter $s: GESETZT in:$q — MUSS AUS: $erg"
+  done
+  if [[ $gesetzt -gt 0 ]]; then meld "  FEHLER  Rückweg-Bedingung verletzt: $gesetzt Schalter gesetzt (müssen aus sein): ${SCHALTER_MUSS_AUS[*]}"; fi
   [[ $gesetzt -eq 0 && $unklar -eq 0 ]]
 }
 
@@ -209,8 +299,18 @@ marke_lesen() {
 marke_erlaubt_neustart() { marke_lesen && [[ -z "$MARKE_ID" || "$MARKE_ID" == "$D_VOR" ]]; }
 
 # ---------- Vorprüfung (rein lesend) ----------
-VP_FEHLER=0
-vp() { if eval "$2" >/dev/null 2>&1; then meld "  ok      $1"; else meld "  FEHLER  $1"; VP_FEHLER=$((VP_FEHLER + 1)); fi; }
+# Die Vorprüfung ist EIN Bericht: Jede Voraussetzung wird geprüft, auch nach einem Fehler (nie Abbruch beim ersten); am Ende steht die Liste aller
+# nicht erfüllten Voraussetzungen. Rein lesend: nichts an Konfiguration, Bildzeile, Marke, Daten oder Dienst wird geändert.
+VP_FEHLER=0; VP_LISTE=()
+vp_fehler() { VP_FEHLER=$((VP_FEHLER + 1)); VP_LISTE+=("$1"); }
+vp() { if eval "$2" >/dev/null 2>&1; then meld "  ok      $1"; else meld "  FEHLER  $1"; vp_fehler "$1"; fi; }
+vp_haertung() { # $1 Titel, $2 Build-Verzeichnis: Härtung config (trocken) gegen den tatsächlichen Ist-Stand der .env; Abweichungen (nur Namen, nie Werte) im Bericht
+  local aus rc=0
+  aus="$(haertung_trocken "$2" 2>&1 </dev/null)" || rc=$?
+  if ((rc == 0)); then meld "  ok      $1"; return 0; fi
+  meld "  FEHLER  $1 (Ausgang $rc)"; vp_fehler "$1"
+  { grep -E 'ABWEICHUNG|FEHLER' <<<"$aus" || true; } | head -n 12 | cut -c1-220 | while IFS= read -r z; do meld "            $z"; done
+}
 vorpruefen() { # $1 = erwarteter Zustand: vor | neu
   local soll="${1:-vor}" d_soll zeile_soll
   # shellcheck disable=SC2034  # zeile_soll und d_soll werden in den vp-Ausdrücken ausgewertet (eval)
@@ -218,8 +318,8 @@ vorpruefen() { # $1 = erwarteter Zustand: vor | neu
     neu) d_soll=$D_NEU; zeile_soll=$ZEILE_NEU ;;
     *) d_soll=$D_VOR; zeile_soll=$ZEILE_VOR ;;
   esac
-  VP_FEHLER=0
-  meld "Vorprüfung (lesend), erwarteter Ist-Stand: $soll"
+  VP_FEHLER=0; VP_LISTE=()
+  meld "Vorprüfung (lesend, ein Bericht über alle Voraussetzungen), erwarteter Ist-Stand: $soll"
   vp "nicht root" '[[ $EUID -ne 0 ]]'
   vp "Werkzeuge vorhanden" 'command -v docker && command -v python3 && command -v sha256sum && command -v curl && command -v flock && command -v setsid && command -v timeout'
   vp "Anwendungsverzeichnis vollständig" '[[ -f "$APP/compose.yml" && -f "$APP/compose.override.yml" && -f "$APP/.env" && -d "$APP/data" && -d "$APP/zustand" ]]'
@@ -241,16 +341,22 @@ vorpruefen() { # $1 = erwarteter Zustand: vor | neu
   vp "Rücksprungschutz: Neustart des bisherigen Stands bestünde die Prüfung (sonst bliebe der Dienst bei einem Abbruch vor dem Wechsel aus)" 'schutz_gate neustart "$D_VOR"'
   vp "Marke neu-gestartet: eindeutig lesbar und nennt nicht ein anderes Abbild als das laufende" 'if [[ "$soll" == neu ]]; then marke_lesen && [[ "$MARKE_ID" == "$D_NEU" ]]; else marke_erlaubt_neustart; fi'
   if [[ "$soll" == vor ]]; then
-    vp "Härtung config (trocken, NEU-Prüfer)" 'haertung_trocken "$BUILD_NEU"'
-    vp "Härtung config (trocken, VOR-Prüfer, wie beim Wiederanlauf)" 'haertung_trocken "$BUILD_VOR"'
+    vp_haertung "Härtung config (trocken, NEU-Prüfer, Ist-Stand der .env und der Compose-Dateien: Schalter- und Namensprüfung)" "$BUILD_NEU"
+    vp_haertung "Härtung config (trocken, VOR-Prüfer, wie beim Wiederanlauf, Ist-Stand der .env: Schalter- und Namensprüfung)" "$BUILD_VOR"
   fi
-  schalter_pruefen || VP_FEHLER=$((VP_FEHLER + 1))
+  schalter_pruefen || vp_fehler "Schalter: ${SCHALTER_MUSS_AUS[*]:-nicht prüfbar}${SCHALTER_MUSS_AUS[*]:+ gesetzt (müssen aus sein)}"
   local frei bedarf
   frei=$(df -Pk "$APP" | awk 'NR==2{print $4}')
   bedarf=$(( $(du -sk "$APP/data" "$APP/zustand" | awk '{s+=$1} END{print s}') * 3 + 524288 ))
   vp "Platz: frei ${frei} KiB >= Bedarf ${bedarf} KiB (3x data+zustand + 512 MiB)" '[[ "$frei" -ge "$bedarf" ]]'
-  if cron_frei "$CRON_ABSTAND_START"; then meld "  ok      Cron-Fenster frei ($CRON_INFO)"; else meld "  FEHLER  Cron-Fenster nicht frei ($CRON_INFO; Abstand >= $CRON_ABSTAND_START min nötig)"; VP_FEHLER=$((VP_FEHLER + 1)); fi
-  if [[ -z "${IM_LAUF:-}" && -e "$SPERRE" ]] && ! flock -n "$SPERRE" true 2>/dev/null; then meld "  FEHLER  ein Lauf hält die Sperre"; VP_FEHLER=$((VP_FEHLER + 1)); else meld "  ok      kein laufender Auslieferungslauf"; fi
+  if cron_frei "$CRON_ABSTAND_START"; then meld "  ok      Cron-Fenster frei ($CRON_INFO)"; else meld "  FEHLER  Cron-Fenster nicht frei ($CRON_INFO; Abstand >= $CRON_ABSTAND_START min nötig)"; vp_fehler "Cron-Fenster nicht frei"; fi
+  if [[ -z "${IM_LAUF:-}" && -e "$SPERRE" ]] && ! flock -n "$SPERRE" true 2>/dev/null; then meld "  FEHLER  ein Lauf hält die Sperre"; vp_fehler "ein Lauf hält die Sperre"; else meld "  ok      kein laufender Auslieferungslauf"; fi
+  if [[ $VP_FEHLER -gt 0 ]]; then
+    local i=0 f
+    meld "Nicht erfüllte Voraussetzungen ($VP_FEHLER):"
+    for f in "${VP_LISTE[@]}"; do i=$((i + 1)); meld "  $i. $f"; done
+    [[ ${#SCHALTER_MUSS_AUS[@]} -eq 0 ]] || meld "  Vor dem Wechsel auszuschalten: ${SCHALTER_MUSS_AUS[*]} (Grund je Schalter siehe oben${KOMPAT_GRUND:+; Kompatibilitätsnachweis nicht erbracht: $KOMPAT_GRUND})"
+  fi
   meld "Vorprüfung: $VP_FEHLER Fehler"
   [[ $VP_FEHLER -eq 0 ]]
 }

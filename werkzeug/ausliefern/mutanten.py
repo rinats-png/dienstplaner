@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """Mutanten der Auslieferungsvorlage: je Mutante genau eine Ersetzung in einer Kopie der Vorlage, der Attrappentest muss rot werden.
-Aufruf: python3 mutanten.py [Nummer ...]   (ohne Nummer: alle). Ändert nie die Vorlage selbst (arbeitet auf einer Kopie des Verzeichnisses).
+Aufruf: python3 mutanten.py [Nummer ...]   (ohne Nummer: alle; AUSL_MUT_FILTER=<Teilname> beschränkt den Attrappentest auf passende Fälle). Ändert nie die Vorlage selbst (arbeitet auf einer Kopie des Verzeichnisses).
 Nicht Teil der CI: lokaler Nachweis, dass jede Schutzstelle von einem Test getragen wird."""
 import os, shutil, subprocess, sys, tempfile
 
@@ -78,6 +78,22 @@ M = [
  ("BE-E9b: Zeilen des Sperrmusters werden zusätzlich als Warnung gezählt", "ausliefern.sh.vorlage", '{ grep -E "$3" <<<"$t" || true; } | grep -cvE "$1" || true', '{ grep -E "$3" <<<"$t" || true; } | grep -cE ".*" || true'),
  ("BE-E9b: Zeile Bis zur Klärung gilt kein Zugangscode (Buch) fehlt im Sperrmuster", "ausliefern.sh.vorlage", '|WARNUNG Widerrufbuch: .*Bis zur Klärung gilt kein', ''),
  ("BE-E9b: Zeile Bis zur Klärung gilt kein Konto-Zugang fehlt im Sperrmuster", "ausliefern.sh.vorlage", '|WARNUNG Konto-Widerrufbuch: .*Bis zur Klärung gilt kein', ''),
+ ("Nachweis: jeder andere Schalter (Plan-Nachtrag) gilt als freigegeben", "ausliefern.sh.vorlage", '    CENTRIC_LOESCHWEG_KONTROLLIERT) [[ $KOMPAT_WEG -eq 1 ]] ;;\n    *) return 1 ;;', '    CENTRIC_LOESCHWEG_KONTROLLIERT) [[ $KOMPAT_WEG -eq 1 ]] ;;\n    *) return 0 ;;'),
+ # nachweis_ok und die Nullsetzung der Freigaben sind doppelt gesichert: erst beide zusammen entfernt ist ein gescheiterter Nachweis wirksam
+ ("Nachweis: ein gescheiterter Nachweis wird ignoriert (Schalter bleibt zulässig)", "ausliefern.sh.vorlage", [('if [[ $nachweis_ok -eq 1 ]] && nachweis_fuer "$s"; then', 'if nachweis_fuer "$s"; then'), ('  KOMPAT_BUCH=0; KOMPAT_WEG=0; KOMPAT_INFO=""; KOMPAT_GRUND=""\n  bilder_ok', '  KOMPAT_BUCH=1; KOMPAT_WEG=1; KOMPAT_INFO=""; KOMPAT_GRUND=""\n  bilder_ok')], None),
+ ("Nachweis: die Leseprobe VOR (Rückweg: VOR liest das Buch von NEU) entfällt", "ausliefern.sh.vorlage", '[[ "$(json_text_feld "$lv" ok)" == ja && "$(json_text_feld "$lv" modus)" == lesen ]] ||', 'true ||'),
+ ("Nachweis: die Leseprobe NEU (NEU liest das Buch von VOR) entfällt", "ausliefern.sh.vorlage", '[[ "$(json_text_feld "$ln" ok)" == ja && "$(json_text_feld "$ln" modus)" == lesen ]] ||', 'true ||'),
+ ("Nachweis: das echte Buch wird für VOR nicht geprüft", "ausliefern.sh.vorlage", '[[ "$(json_text_feld "$ev" ok)" == ja && "$(json_text_feld "$ev" modus)" == echt ]] ||', 'true ||'),
+ ("Nachweis: das echte Buch wird für NEU nicht geprüft", "ausliefern.sh.vorlage", '[[ "$(json_text_feld "$en" ok)" == ja && "$(json_text_feld "$en" modus)" == echt ]] ||', 'true ||'),
+ ("Nachweis: das Probebuch von VOR muss nicht gültig sein", "ausliefern.sh.vorlage", '[[ "$(json_text_feld "$kv" ok)" == ja && "$(json_text_feld "$kv" modus)" == schreiben && -n "$bv" ]] ||', 'true ||'),
+ ("Nachweis: das Probebuch von NEU muss nicht gültig sein", "ausliefern.sh.vorlage", '[[ "$(json_text_feld "$kn" ok)" == ja && "$(json_text_feld "$kn" modus)" == schreiben && -n "$bn" ]] ||', 'true ||'),
+ ("Nachweis: keine Auswertung, ob ein Abbild einen Schalter kennt", "ausliefern.sh.vorlage", '  [[ $KOMPAT_BUCH -eq 1 || $KOMPAT_WEG -eq 1 ]] || {', '  true || {'),
+ ("Nachweis: die Probe läuft mit Netz (--network none entfällt)", "ausliefern.sh.vorlage", '--pull never --network none --read-only --cap-drop ALL --security-opt no-new-privileges:true --memory 512m --user 1000:1000 -e "FAEHIG_MODUS=$m")', '--pull never --read-only --cap-drop ALL --security-opt no-new-privileges:true --memory 512m --user 1000:1000 -e "FAEHIG_MODUS=$m")'),
+ ("Nachweis: das echte Buch wird schreibbar gemountet", "ausliefern.sh.vorlage", '-v "$APP/zustand:/zustand:ro"', '-v "$APP/zustand:/zustand:rw"'),
+ ("Nachweis: gesetzte Schalter werden nicht mehr gezählt (Bedingung ohne Wirkung)", "ausliefern.sh.vorlage", '  [[ $gesetzt -eq 0 && $unklar -eq 0 ]]\n}', '  [[ $unklar -eq 0 ]]\n}'),
+ ("Vorprüfung: Härtung NEU und VOR im Bericht gelten immer als bestanden", "ausliefern.sh.vorlage", '  if ((rc == 0)); then meld "  ok      $1"; return 0; fi', '  if true; then meld "  ok      $1"; return 0; fi'),
+ ("Vorprüfung: Schalter-Fehler wird nicht in die Mängelliste aufgenommen (und nicht gezählt)", "ausliefern.sh.vorlage", '  schalter_pruefen || vp_fehler "Schalter: ${SCHALTER_MUSS_AUS[*]:-nicht prüfbar}${SCHALTER_MUSS_AUS[*]:+ gesetzt (müssen aus sein)}"', '  schalter_pruefen || true'),
+ ("Vorprüfung: die Liste der Mängel fehlt im Bericht", "ausliefern.sh.vorlage", '    meld "Nicht erfüllte Voraussetzungen ($VP_FEHLER):"', '    :'),
 ]
 
 def main():
@@ -98,7 +114,7 @@ def main():
                 print(f"{n:2d} FEHLER (Ersetzung nicht eindeutig, {falsch[0][1]}x): {name}"); ueberlebt.append(n); continue
             for a, b in paare: s = s.replace(a, b)
             open(p, "w", encoding="utf-8").write(s)
-            r = subprocess.run(["bash", os.path.join(w, "werkzeug", "ausliefern", "ausliefern-test.sh")], capture_output=True, text=True, timeout=900)
+            r = subprocess.run(["bash", os.path.join(w, "werkzeug", "ausliefern", "ausliefern-test.sh")] + ([os.environ["AUSL_MUT_FILTER"]] if os.environ.get("AUSL_MUT_FILTER") else []), capture_output=True, text=True, timeout=900)
             rot = r.returncode != 0
             fails = sum(1 for z in r.stdout.splitlines() if "FAIL" in z)
             print(f"{n:2d} {'ROT (%d)' % fails if rot else 'UEBERLEBT'}: {name}", flush=True)

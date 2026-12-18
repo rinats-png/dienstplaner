@@ -8,14 +8,14 @@
 import { describe, it, expect } from "vitest";
 import { spawnSync, execFile } from "node:child_process";
 import { createServer } from "node:http";
-import { existsSync, readFileSync, mkdtempSync, rmSync } from "node:fs";
+import { existsSync, readFileSync, mkdtempSync, rmSync, mkdirSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 
 const WURZEL = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const VERZ = path.join(WURZEL, "werkzeug", "ausliefern");
-const MINDESTFAELLE = 84;
+const MINDESTFAELLE = 104;
 
 describe("Auslieferungsvorlage", () => {
   it("Vorlage, Generator und Attrappentest liegen vor", () => {
@@ -250,5 +250,143 @@ describe("Zugangssperre in der Erfolgskontrolle (BL-K1-15)", () => {
     expect(nachher.slice(iEnd, iErfolg), "zwischen Endkontrolle und ERFOLG keine weitere Prüfung").not.toMatch(/_pruefen |sicherung|probe|kontrollen /);
     expect(t.match(/sperr_endkontrolle \|\|/g).length, "genau eine Endkontrolle").toBe(1);
     expect(konstante(t, "SPERR_JS")).toMatch(/\{signal:AbortSignal\.timeout\(20000\)\}/);
+  });
+});
+
+/* ---------- Kompatibilitätsnachweis der Löschschalter (Kreuzprobe VOR/NEU): die Probe im Abbild, echt gegen den Quellbaum ---------- */
+describe("Kompatibilitätsnachweis der Löschschalter", () => {
+  const T = () => VORLAGE();
+  const probe = (wurzel, modus, extra = {}) => {
+    const r = spawnSync(process.execPath, ["--input-type=module", "-e", konstante(T(), "FAEHIG_JS")],
+      { encoding: "utf8", env: { PATH: process.env.PATH, FAEHIG_WURZEL: wurzel, FAEHIG_MODUS: modus, ...extra }, timeout: 60000 });
+    const kopf = /^CENTRIC-FAEHIGKEIT 1 (\{.*\})$/m.exec(r.stdout || "");
+    const buch = /^CENTRIC-BUCH (\{.*\})$/m.exec(r.stdout || "");
+    return { status: r.status, kopf: kopf ? JSON.parse(kopf[1]) : null, buch: buch ? buch[1] : null, roh: r.stdout + r.stderr };
+  };
+  const H = (c) => spawnSync("git", ["-C", WURZEL, "cat-file", "-e", `${c}^{commit}`]).status === 0;
+  const baum = (rev) => { // ein Quellbaum eines früheren Stands (nur server/), node_modules verlinkt
+    const d = mkdtempSync(path.join(tmpdir(), "faehig-"));
+    const a = spawnSync("bash", ["-c", `git -C "${WURZEL}" archive ${rev} server package.json | tar -x -C "${d}"`]);
+    if (a.status !== 0) throw new Error("git archive " + rev);
+    symlinkSync(path.join(WURZEL, "node_modules"), path.join(d, "node_modules"));
+    return d;
+  };
+
+  it("die Probe läuft ohne Platzhalterzeichen (Generator) und ohne Pfeffer-Ausgabe", () => {
+    const js = konstante(T(), "FAEHIG_JS");
+    expect(js).not.toMatch(/@/);
+    expect(js).not.toMatch(/console\.log\([^)]*PFEFFER/);
+    expect(js, "der Pfeffer geht nie in eine Ausgabe").not.toMatch(/aus\(\{[^}]*pfeffer/i);
+  });
+
+  it("schreiben: ein Probebuch mit allen Arten und der Sperrmenge, selbst geprüft; lesen: dasselbe Buch im selben Stand; Schalter beider Arten bekannt", () => {
+    const w = probe(WURZEL, "schreiben");
+    expect(w.status, w.roh).toBe(0);
+    expect(w.kopf).toMatchObject({ ok: "ja", modus: "schreiben", schalter_buch: "ja", schalter_weg: "ja" });
+    expect(w.kopf.arten.split(",").sort()).toEqual(["konto", "loeschlauf", "person", "planhistorie", "raum", "rueckmeldung"]);
+    expect(w.kopf.ohne).toMatch(/plan/);
+    expect(w.kopf.eintraege).toBeGreaterThanOrEqual(7);
+    expect(w.kopf.mit_ohne, "ein Eintrag mit Sperrmenge `ohne`").toBeGreaterThanOrEqual(1);
+    const l = probe(WURZEL, "lesen", { FAEHIG_BUCH: w.buch });
+    expect(l.kopf).toMatchObject({ ok: "ja", modus: "lesen" });
+    const b = JSON.parse(w.buch);
+    b.eintraege[2].mac = "0".repeat(64);   // verändertes Buch: das Lesen scheitert (fail-closed), Ausgang 1
+    const kaputt = probe(WURZEL, "lesen", { FAEHIG_BUCH: JSON.stringify(b) });
+    expect(kaputt.kopf?.ok).toBe("nein"); expect(kaputt.status).toBe(1);
+    const unbekannt = JSON.parse(w.buch); unbekannt.eintraege[0].art = "zusatz";
+    expect(probe(WURZEL, "lesen", { FAEHIG_BUCH: JSON.stringify(unbekannt) }).kopf?.ok, "unbekannte Art: nicht lesbar").toBe("nein");
+    expect(probe(WURZEL, "lesen", { FAEHIG_BUCH: "kein json" }).kopf?.ok).toBe("nein");
+    expect(probe("/nirgends", "schreiben").kopf?.ok, "kein Löschbuch-Modul im Abbild: kein Nachweis").toBe("nein");
+    expect(probe(WURZEL, "unbekannt").kopf?.ok, "unbekannter Modus").toBe("nein");
+  }, 120000);
+
+  it("echt: das echte Buch wird lesend geprüft (kein Buch, richtiger Pfeffer, falscher Pfeffer, beschädigt)", () => {
+    const d = mkdtempSync(path.join(tmpdir(), "faehig-z-"));
+    try {
+      expect(probe(WURZEL, "echt", { FAEHIG_VERZ: d, CENTRIC_PFEFFER: "p" }).kopf).toMatchObject({ ok: "ja", buch: "keins" });
+      const w = probe(WURZEL, "schreiben");
+      const b = JSON.parse(w.buch);
+      // das Probebuch ist mit dem Probe-Pfeffer gesiegelt: mit dem Pfeffer der Probe lesbar, mit einem anderen nicht (anderer Pfeffer = fail-closed)
+      writeFileSync(path.join(d, "loeschungen.json"), JSON.stringify(b));
+      expect(probe(WURZEL, "echt", { FAEHIG_VERZ: d, CENTRIC_PFEFFER: "faehigkeitsprobe" }).kopf).toMatchObject({ ok: "ja", buch: "ja", eintraege: b.eintraege.length });
+      expect(probe(WURZEL, "echt", { FAEHIG_VERZ: d, CENTRIC_PFEFFER: "anderer" }).kopf?.ok, "falscher Pfeffer").toBe("nein");
+      writeFileSync(path.join(d, "loeschungen.json"), "{kaputt");
+      expect(probe(WURZEL, "echt", { FAEHIG_VERZ: d, CENTRIC_PFEFFER: "faehigkeitsprobe" }).kopf?.ok, "beschädigt").toBe("nein");
+    } finally { rmSync(d, { recursive: true, force: true }); }
+  }, 120000);
+
+  const ALT = "ed32f244";   // bisheriger Stand VOR der Lieferung 18.12.2026 (kennt Arten und Sperrmenge)
+  const AELTER = "5a1dca7b"; // kennt die Art raum und die Sperrmenge nicht
+  it.skipIf(!H(ALT))("echte Kreuzprobe mit dem Stand vor der letzten Lieferung: beide Richtungen lesbar, beide Schalter bekannt", () => {
+    const d = baum(ALT);
+    try {
+      const a = probe(d, "schreiben"), n = probe(WURZEL, "schreiben");
+      expect(a.kopf?.ok, a.roh).toBe("ja"); expect(n.kopf?.ok).toBe("ja");
+      expect(a.kopf).toMatchObject({ schalter_buch: "ja", schalter_weg: "ja" });
+      expect(probe(d, "lesen", { FAEHIG_BUCH: n.buch }).kopf?.ok, "VOR liest, was NEU schreibt").toBe("ja");
+      expect(probe(WURZEL, "lesen", { FAEHIG_BUCH: a.buch }).kopf?.ok, "NEU liest, was VOR schreibt").toBe("ja");
+    } finally { rmSync(d, { recursive: true, force: true }); }
+  }, 120000);
+  it.skipIf(!H(AELTER))("ein älterer Stand ohne die Fähigkeiten liefert keinen Nachweis (Probe scheitert oder VOR liest das Buch von NEU nicht)", () => {
+    const d = baum(AELTER);
+    try {
+      const a = probe(d, "schreiben");
+      expect(a.kopf?.ok, "keine Probe im Abbild möglich").toBe("nein");
+      const n = probe(WURZEL, "schreiben");
+      expect(probe(d, "lesen", { FAEHIG_BUCH: n.buch }).kopf?.ok, "der ältere Stand liest das Buch von NEU nicht").toBe("nein");
+    } finally { rmSync(d, { recursive: true, force: true }); }
+  }, 120000);
+
+  it("Vorlage: Nachweis nur für die beiden Löschschalter, jeder andere Schalter bleibt Bedingung; ohne vollständigen Nachweis gilt die Bedingung", () => {
+    const t = T();
+    expect(/^readonly SCHALTER_NACHWEIS="([^"]*)"$/m.exec(t)[1].split(" ").sort()).toEqual(["CENTRIC_LOESCHBUCH", "CENTRIC_LOESCHWEG_KONTROLLIERT"]);
+    expect(t).toMatch(/nachweis_fuer\(\) \{[^}]*\*\) return 1 ;;/s);
+    expect(t, "ein Schalter ist nur zulässig, wenn der Nachweis ok ist UND ihn freigibt").toMatch(/if \[\[ \$nachweis_ok -eq 1 \]\] && nachweis_fuer "\$s"; then/);
+    expect(t, "scheitert der Nachweis, ist nachweis_ok 0").toMatch(/else\n      nachweis_ok=0\n/);
+    expect(t, "der Nachweis läuft nur bei einem gesetzten Löschschalter").toMatch(/\*" \$s "\*\) \[\[ -n "\$q" \]\] && nachweis_noetig=1 ;; esac/);
+    expect(t, "gesetzte, nicht freigegebene Schalter werden gezählt, benannt und nie stillschweigend zugelassen").toMatch(/gesetzt=\$\(\(gesetzt \+ 1\)\)[\s\S]*SCHALTER_MUSS_AUS\+=\("\$s"\)[\s\S]*MUSS AUS/);
+    expect(t).toMatch(/\[\[ \$gesetzt -eq 0 && \$unklar -eq 0 \]\]\n\}/);
+  });
+
+  it("Vorlage: die Probe läuft abgeschottet (kein Netz, schreibgeschützt, ohne Rechte, Uid 1000, kein Pull), echtes Buch nur lesend, kein data-Mount, Pfeffer nur als env-file", () => {
+    const t = T();
+    const fn = t.slice(t.indexOf("faehig_lauf() {"), t.indexOf("faehig_kopf()"));
+    for (const m of ["--rm", "--pull never", "--network none", "--read-only", "--cap-drop ALL", "--security-opt no-new-privileges:true", "--user 1000:1000", "--memory 512m", "timeout 120 docker run"]) expect(fn, m).toContain(m);
+    expect(fn).toContain('-v "$APP/zustand:/zustand:ro"');
+    expect(fn, "keinen Schreibzugriff auf data, zustand oder die .env").not.toMatch(/\$APP\/data|:\/zustand"|:rw|\$APP\/\.env"? ?:/);
+    expect(fn).toContain("--env-file <(grep '^CENTRIC_PFEFFER=' \"$APP/.env\")");
+    expect(fn.match(/--env-file/g).length, "der Pfeffer nur im Modus echt").toBe(1);
+    expect(fn).not.toMatch(/ghcr|docker pull|--network (host|bridge)/);
+  });
+
+  it("Vorlage: der Nachweis verlangt jede Teilprobe (beide Abbilder, beide Leserichtungen, beide echten Bücher); jede Abweichung heißt kein Nachweis", () => {
+    const t = T();
+    const fn = t.slice(t.indexOf("faehig_nachweis() {"), t.indexOf("nachweis_fuer() {"));
+    for (const teil of [
+      "bilder_ok ||", 'faehig_lauf schreiben "$REF_VOR"', 'faehig_lauf schreiben "$REF_NEU"', 'faehig_lauf lesen "$REF_VOR" "$bn"', 'faehig_lauf lesen "$REF_NEU" "$bv"',
+      'faehig_lauf echt "$REF_VOR"', 'faehig_lauf echt "$REF_NEU"',
+    ]) expect(fn, teil).toContain(teil);
+    expect((fn.match(/return 1; \}/g) ?? []).length, "jede Prüfstufe endet mit return 1").toBeGreaterThanOrEqual(9);
+    expect(fn.match(/return 0/g).length, "nur ein Erfolgsweg am Ende").toBe(1);
+    expect(fn.trimEnd().endsWith("return 0\n}") || fn.trimEnd().endsWith("return 0"), "Erfolg erst nach allen Stufen").toBe(true);
+    expect(fn).toMatch(/KOMPAT_BUCH=1/); expect(fn).toMatch(/KOMPAT_WEG=1/);
+    expect(t, "Docker-Fehler einer Probe lässt die Ausgabe leer (kein Nachweis), nie einen Abbruch mit Erfolg").toMatch(/--input-type=module -e "\$FAEHIG_JS" 2>\/dev\/null <\/dev\/null \|\| true/);
+  });
+
+  it("Vorlage: die Vorprüfung ist ein Bericht (kein Abbruch beim ersten Fehler, Liste der Mängel, Härtung mit Namen, rein lesend)", () => {
+    const t = T();
+    const vp = t.slice(t.indexOf("vorpruefen() {"), t.indexOf("# ---------- Sicherung und Probe"));
+    expect(vp).toContain("vp_haertung");
+    expect(vp, "Härtung NEU und VOR beide im Bericht").toMatch(/vp_haertung "[^"]*NEU-Prüfer[^"]*" "\$BUILD_NEU"\n\s+vp_haertung "[^"]*VOR-Prüfer[^"]*" "\$BUILD_VOR"/);
+    expect(vp).toContain("Nicht erfüllte Voraussetzungen (");
+    expect(vp).toContain("Vor dem Wechsel auszuschalten:");
+    expect(vp, "kein Abbruch in der Vorprüfung").not.toMatch(/\bexit\b|stopp /);
+    expect(vp, "die Vorprüfung ändert nichts (kein stop/up/mv/override_setzen/Marke)").not.toMatch(/dc \d+ (stop|up)|override_setzen|NEU_MARKE|mv -f|sich_env_setzen|mkdir/);
+    // alle Voraussetzungen vor der ersten Änderung: lauf_ausliefern ruft die Vorprüfung vor dem Anhalten, der Nachweis läuft vor dem Eingriff erneut
+    const l = t.slice(t.indexOf("lauf_ausliefern() {"), t.indexOf("lauf_zurueck() {"));
+    expect(l.indexOf('vorpruefen vor || stopp')).toBeGreaterThan(0);
+    expect(l.indexOf('vorpruefen vor || stopp')).toBeLessThan(l.indexOf("phase gestoppt"));
+    expect(l.indexOf('schalter_pruefen || stopp')).toBeLessThan(l.indexOf("phase gestoppt"));
+    expect(l.indexOf('schalter_pruefen || stopp'), "die Schalterprüfung samt Nachweis wiederholt sich unmittelbar vor dem Eingriff").toBeGreaterThan(l.indexOf("schutz_gate neustart"));
   });
 });
