@@ -44,7 +44,7 @@ const SCHALTER = ["CENTRIC_TEILSPEICHERUNG", "CENTRIC_ABSCHLUSS_SEGMENTWEISE", "
   "CENTRIC_LOHNARTEN_EDITOR", "CENTRIC_LOHN_MEHRARBEIT_WAHL", "CENTRIC_LOHN_ZUSCHLAGSBASIS", "CENTRIC_LOHN_KLAERUNG", "CENTRIC_TARIFWECHSEL_ZUSTIMMUNG",
   "CENTRIC_IMPORT_PLANMUSTER", "CENTRIC_ALTPLAN_VORSCHAU", "CENTRIC_VORGABEN_PROBELAUF", "CENTRIC_BERICHT_WUNSCH", "CENTRIC_LEITSTAND_HINWEISE",
   "CENTRIC_VERTRETUNG_ART", "CENTRIC_JARBSCHG13_HINWEIS", "CENTRIC_PLAN_NACHTRAG", "CENTRIC_LOESCHBUCH", "CENTRIC_TEILPUT_INKREMENTELL",
-  "CENTRIC_STEMPEL_SEGMENTWEISE", "CENTRIC_BR_GELTUNG_SERVER", "CENTRIC_ZEIT_PLAUSIBILITAET", "CENTRIC_ALARM_ANMELDEBREMSE"];
+  "CENTRIC_STEMPEL_SEGMENTWEISE", "CENTRIC_ANTRAG_SEGMENTWEISE", "CENTRIC_BR_GELTUNG_SERVER", "CENTRIC_ZEIT_PLAUSIBILITAET", "CENTRIC_ALARM_ANMELDEBREMSE"];
 const ZUSATZ = { CENTRIC_ZEITMODELL: "2" };
 const OHNE = (wert("--ohne", "") || "").split(",").filter(Boolean);
 
@@ -185,7 +185,7 @@ async function teilSchreiben(token, aendern, max = 8) {
     const g = await anfrage("/api/bestand", { token });
     if (g.status !== 200 || !g.daten || !g.daten.bestand) { letzte = g; erste = erste || g; if (g.status === 503 || g.status === 429) { await warte((g.retry || 1) * 1000); continue; } break; }
     const m = g.daten.bestand.mandanten[0], tv = g.daten.teile;
-    const rumpf = { format: 1, epoche: tv.epoche, anfrage: randomUUID().replace(/-/g, ""), ...aendern(m, tv.versionen) };
+    const rumpf = { format: 1, epoche: tv.epoche, anfrage: randomUUID().replace(/-/g, ""), ...aendern(m, tv.versionen, tv) };
     letzte = await anfrage("/api/bestand/teile", { methode: "POST", token, rumpf });
     erste = erste || letzte;
     if (letzte.status === 429 || letzte.status === 503) { await warte(Math.min(20, letzte.retry || 2) * 1000); continue; }
@@ -194,6 +194,11 @@ async function teilSchreiben(token, aendern, max = 8) {
   }
   return { ...(letzte || {}), ms: letzte ? letzte.ms : 0, erste: erste ? erste.status : null, gesamtMs: performance.now() - t0, versuche };
 }
+/* Ein neuer Antrag wie die Oberfläche ihn schickt: je Eintrag, wenn der Server die Fähigkeit meldet (CENTRIC_ANTRAG_SEGMENTWEISE), sonst als
+   ganze Liste (Kernfeld mit Basisversion). */
+const antragNeu = (eintrag) => (m, v, tv) => (tv && Array.isArray(tv.eintraege) && tv.eintraege.includes("anfragen")
+  ? { eintraege: { anfragen: [{ id: eintrag.id, alt: null, neu: eintrag }] } }
+  : { kern: { anfragen: { basis: v["kern:anfragen"], wert: [eintrag, ...(m.anfragen || [])] } } });
 const stempelRumpf = (art, ev) => {
   const jetzt = new Date();
   return { art, datum: null, clientEventId: ev, erfasstAm: jetzt.toISOString(), gesendetAm: jetzt.toISOString(), offline: false, lat: null, lon: null, accuracy: null,
@@ -249,8 +254,8 @@ async function ansturm() {
       await warte(3000 + Math.random() * 9000);
       const nr = beantragt.length;
       const tage = tagPlus(HEUTE, 20 + (nr % 60));
-      const r = await teilSchreiben(token, (m, v) => ({ kern: { anfragen: { basis: v["kern:anfragen"], wert: [{ id: `r-${p.id}`, personId: p.id, status: "offen", erstellt: "18.12.2026, 10:00:00",
-        antwort: "", typ: "abwesenheit", art: "urlaub", von: tage, bis: tagPlus(tage, 4), notiz: "" }, ...(m.anfragen || [])] } } }));
+      const r = await teilSchreiben(token, antragNeu({ id: `r-${p.id}`, personId: p.id, status: "offen", erstellt: "18.12.2026, 10:00:00",
+        antwort: "", typ: "abwesenheit", art: "urlaub", von: tage, bis: tagPlus(tage, 4), notiz: "" }));
       lAntrag.push(r);
       if (r.status === 200) beantragt.push(p.id);
     }
@@ -348,8 +353,8 @@ async function mischung() {
   const antragFolge = async (t, i) => {
     await warte(Math.random() * FEN);
     const tag = tagPlus(HEUTE, 30 + (i % 50));
-    const r = await teilSchreiben(t.token, (m, v) => ({ kern: { anfragen: { basis: v["kern:anfragen"], wert: [{ id: `r-m-${t.p.id}`, personId: t.p.id, status: "offen", erstellt: "18.12.2026, 10:00:00",
-      antwort: "", typ: "abwesenheit", art: "urlaub", von: tag, bis: tagPlus(tag, 4), notiz: "" }, ...(m.anfragen || [])] } } }), 10);
+    const r = await teilSchreiben(t.token, antragNeu({ id: `r-m-${t.p.id}`, personId: t.p.id, status: "offen", erstellt: "18.12.2026, 10:00:00",
+      antwort: "", typ: "abwesenheit", art: "urlaub", von: tag, bis: tagPlus(tag, 4), notiz: "" }), 10);
     lA.push(r);
     if (r.status === 200) beantragt.push(t.p.id);
   };

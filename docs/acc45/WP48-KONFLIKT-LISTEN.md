@@ -296,3 +296,16 @@ Zusammenfassung der 72 Kernfelder ohne `personen`:
 - **E-K1c** `krankmeldungen` und `lohnarten` in `NUR_SERVER` aufnehmen (technisch, ohne fachliche Wirkung)?
 
 Bis zu diesen Entscheidungen bleibt alles wie es ist: `MISCHBAR = ["personen"]`, Teilspeicherung AUS.
+
+### Vorläufige technische Entscheidung zu `anfragen` (Betreiberauftrag 18.12.2026, hinter Schalter)
+
+Zu E-K1a hat der Auftrag „vollständige tatsächliche Nutzbarkeit“ eine umkehrbare technische Entscheidung verlangt, die offene Betreiberfrage
+hält die Umsetzung nicht auf. Gewählt ist **nicht** die Drei-Wege-Zusammenführung mit gekoppelten Eigenschaften, sondern die einfachere,
+sicherere Regel **je Antrag, der Stand des Servers gewinnt**: Hinter `CENTRIC_ANTRAG_SEGMENTWEISE` (Vorgabe aus, nur mit
+`CENTRIC_TEILSPEICHERUNG`) prüft der Teil-PUT Änderungen an `anfragen` je Eintrag (`eintraege: { anfragen: [{ id, alt, neu }] }`).
+Der Erwartungswert ist der Stand genau dieses Antrags (nicht der ganzen Liste, nicht Eigenschaft für Eigenschaft); Status, Freigaben
+und Antwort bleiben dadurch gekoppelt. Weicht er ab, antwortet der Server 409 `TEILE_KONFLIKT` mit `konflikt.eintraege` und schreibt nichts;
+die Oberfläche setzt den Antrag lokal auf den Stand des Servers, nennt die Entscheidung in einem Satz und schickt den Rest der Änderung
+von selbst. Es gibt keine Frage „meins setzen“: Eine Entscheidung der Planung wird nie überschrieben. Voll-PUT und Teil-PUT liefern
+denselben gespeicherten Antragsbestand (`pruefungen/antrag-segmentweise.test.js`). Rückweg: Schalter aus; Anträge gehen dann als ganze
+Liste hinaus, und die Zusammenführung bleibt wie in diesem Dokument beschrieben. Die Entscheidung E-K1a selbst bleibt beim Betreiber.

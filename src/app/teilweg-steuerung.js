@@ -164,6 +164,8 @@ export async function teilSpeichern(teil, o) {
         meldung: meldung || "Der aktuelle Stand ließ sich nicht laden. Deine Änderungen bleiben erhalten." }) };
     return { g };
   };
+  /** E-K1: Sätze für die Person (verworfene Einträge), gesammelt über alle Runden — der Aufrufer zeigt sie einmal. */
+  const hinweisen = (liste) => { if (Array.isArray(liste) && liste.length) neu.hinweise = [...(neu.hinweise || []), ...liste]; };
   /** Neu aufgesetzten lokalen Stand übernehmen (sofort, vor jedem weiteren Senden). */
   const annehmen = (jetzt, lokalNeu, etag) => {
     bestand = bestandMitBetrieb(jetzt, z.mandantId, lokalNeu);
@@ -183,6 +185,7 @@ export async function teilSpeichern(teil, o) {
     if (n.ergebnis === "neuLaden") return { fertig: mit({ teil: n.zustand, ergebnis: "neuLaden" }) };
     z = n.zustand;
     annehmen(jetzt, n.lokal, h.g.daten.etag);
+    hinweisen(n.hinweise);
     if (n.ergebnis === "konflikt") return { fertig: mit({ teil: z, ergebnis: "konflikt" }) };
     return { fertig: null };
   };
@@ -235,6 +238,20 @@ export async function teilSpeichern(teil, o) {
     try { a = await o.senden(r.rumpf); } catch { a = { status: null, netz: true }; }
     const e = T.antwortVerarbeiten(r.zustand, a);
     z = e.zustand;
+    /* E-K1: Einträge, bei denen der Server gewonnen hat: lokal auf seinen Stand setzen (auf den JÜNGSTEN lokalen Stand), eine
+       Meldung je Eintrag. Danach geht der Rest (andere Einträge, Zellen, Kernfelder) in der nächsten Runde hinaus. */
+    if (Array.isArray(e.verworfen) && e.verworfen.length) {
+      const jetzt = neuester();
+      const lokalNeu = T.eintraegeSetzen(T.mandantAus(jetzt, z.mandantId), e.verworfen.map((v) => ({ feld: v.feld, id: v.id, wert: v.aktuell })));
+      if (lokalNeu !== T.mandantAus(jetzt, z.mandantId)) annehmen(jetzt, lokalNeu, undefined);
+      hinweisen(e.verworfen.map(T.eintragHinweisText));
+      if (e.ergebnis === "verworfen") continue;
+    }
+    if (e.ergebnis === "gespeichert" && Array.isArray(e.aufgenommen) && e.aufgenommen.length) {
+      const jetzt = neuester();
+      const lokalNeu = T.eintraegeNachSpeichern(T.mandantAus(jetzt, z.mandantId), e.aufgenommen);
+      if (lokalNeu !== T.mandantAus(jetzt, z.mandantId)) annehmen(jetzt, lokalNeu, undefined);
+    }
     if (e.ergebnis === "mischen") {
       /* B-TW1: 409 auf ein zusammenführbares Kernfeld. Auf den JÜNGSTEN lokalen Stand anwenden (Eingaben während des
          Sendens bleiben), sofort übernehmen; ohne echten Widerspruch geht das zusammengeführte Feld mit der neuen

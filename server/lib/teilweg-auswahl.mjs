@@ -53,6 +53,12 @@ export const HORIZONT_NACH = 127;
 /** Kernfelder ohne Wirkung auf die Fachprüfung (kein Horizont). Leer, bis ein Feld mit Test nachgewiesen ist. */
 export const KERN_OHNE_FACHWIRKUNG = Object.freeze([]);
 
+/** Listenfelder, deren Änderung je Eintrag (CENTRIC_ANTRAG_SEGMENTWEISE) die Fachprüfung nicht auswertet: kein Horizont. Die Fachprüfung
+ *  liest Zellen (Einteilungen, Abweichungen, Erfassung) und die Struktur des Kerns; ein Antrag allein ändert nichts davon (Genehmigen
+ *  trägt die Abwesenheit als eigenes Kernfeld mit und bleibt auf dem heutigen Weg). Nachweis: pruefungen/antrag-segmentweise.test.js
+ *  (gespeicherter Stand byte-gleich zu Stufe 1). */
+export const EINTRAG_OHNE_FACHWIRKUNG = Object.freeze(["anfragen"]);
+
 const TAG = /^(\d{4})-(\d{2})-(\d{2})$/;
 const SCHLUESSEL = /\|(\d{4}-\d{2}-\d{2})$/;
 const objekt = (x) => !!x && typeof x === "object" && !Array.isArray(x);
@@ -99,9 +105,13 @@ export function teilwegMonate(rumpf, heute) {
   }
   const kern = rumpf.kern === undefined ? {} : rumpf.kern;
   if (!objekt(kern)) return { rueckfall: "ungueltig" };
+  const eintraege = rumpf.eintraege === undefined ? {} : rumpf.eintraege;
+  if (!objekt(eintraege)) return { rueckfall: "ungueltig" };
+  /* Nur Anträge geändert (keine Zelle, kein Kernfeld): nur die Grenzmonate (waehle) werden gelesen. */
+  const nurEintraege = !zellen.length && !Object.keys(kern).length && Object.keys(eintraege).length > 0;
   if (Object.keys(kern).some((f) => !KERN_OHNE_FACHWIRKUNG.includes(f)))
     for (const mon of monateZwischen(tagPlus(heute, -HORIZONT_VOR), tagPlus(heute, HORIZONT_NACH))) monate.add(mon);
-  if (!monate.size) return { rueckfall: "leer" };
+  if (!monate.size && !nurEintraege) return { rueckfall: "leer" };
   return { monate: [...monate].sort() };
 }
 
@@ -113,6 +123,8 @@ export function teilwegMonate(rumpf, heute) {
 export function c2Rueckfall(rumpf) {
   if (!objekt(rumpf)) return "ungueltig";
   if (rumpf.kern !== undefined && (!objekt(rumpf.kern) || Object.keys(rumpf.kern).length)) return "kern";
+  if (rumpf.eintraege !== undefined
+    && (!objekt(rumpf.eintraege) || Object.keys(rumpf.eintraege).some((f) => !EINTRAG_OHNE_FACHWIRKUNG.includes(f)))) return "eintrag";
   return null;
 }
 
