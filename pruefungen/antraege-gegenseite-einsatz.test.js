@@ -43,10 +43,22 @@ describe("Anträge der Planung: Tausch mit benannter Gegenseite", () => {
     expect(html).toContain("Birke hat zugestimmt — die Planung entscheidet");
     expect(html).not.toMatch(/<button[^>]*disabled[^>]*>Genehmigen/);
   });
-  it("ein offenes Gesuch ohne Partner und ein Abwesenheitsantrag bleiben unverändert genehmigbar", () => {
+  it("ein offenes Gesuch ohne Partner zeigt den Hinweis und sperrt „Genehmigen“; „Ablehnen“ und ein Abwesenheitsantrag bleiben aktiv", () => {
     const html = planung([{ typ: "tausch", partnerId: null, interessenten: [] }, { typ: "abwesenheit", art: "urlaub" }]);
-    expect(html).not.toMatch(/<button[^>]*disabled[^>]*>Genehmigen/);
+    expect(html).toContain("noch kein Tauschpartner — in der Tauschbörse zuteilen");
+    expect(html).toContain("Erst in der Tauschbörse einen Tauschpartner zuteilen");
     expect(html).not.toContain("wartet auf Zustimmung");
+    const genKnoepfe = html.match(/<button\b[^>]*>Genehmigen<\/button>/g) || [];
+    expect(genKnoepfe).toHaveLength(2);
+    expect(genKnoepfe.filter((k) => /\bdisabled\b/.test(k))).toHaveLength(1);
+    expect(genKnoepfe.filter((k) => !/\bdisabled\b/.test(k))).toHaveLength(1);
+    expect(html).not.toMatch(/<button\b[^>]*\bdisabled\b[^>]*>Ablehnen/);
+    const ohne = planung([{ typ: "tausch", partnerId: null, interessenten: [] }]);
+    expect(ohne).toMatch(/<button\b[^>]*\bdisabled\b[^>]*>Genehmigen/);
+    expect(ohne).not.toMatch(/<button\b[^>]*\bdisabled\b[^>]*>Ablehnen/);
+    const abw = planung([{ typ: "abwesenheit", art: "urlaub" }]);
+    expect(abw).not.toContain("noch kein Tauschpartner");
+    expect(abw).not.toMatch(/<button\b[^>]*\bdisabled\b[^>]*>Genehmigen/);
   });
 });
 

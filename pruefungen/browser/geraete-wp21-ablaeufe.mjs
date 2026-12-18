@@ -317,7 +317,7 @@ async function planFreigeben(c) {
 async function antragEntscheiden(c) {
   const { pg } = c;
   await geheZu(c, "Anträge"); await c.messe("antraege");
-  const gen = knopf(pg, /^(Genehmigen|Mitzeichnen)$/);
+  const gen = knopf(pg, /^(Genehmigen|Mitzeichnen)$/).and(pg.locator(":not([disabled])"));
   const n = await gen.count(); c.notiz.push(`${n} offene Anträge entscheidbar`);
   if (!n) throw new NichtPruefbar("keine entscheidbaren Anträge mehr vorhanden (die Wegwerfdaten haben nur wenige; frühere Aufgaben haben sie entschieden)");
   await c.tippe(gen, "Genehmigen");

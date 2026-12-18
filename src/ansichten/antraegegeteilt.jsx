@@ -147,6 +147,7 @@ export function AntraegeGeteilt({ sitz, akt }) {
                   const dienst = a.typ === "einsatz" ? m.dienstarten.find((x) => x.id === a.dienstId) : null;
                   /* Ein Tausch mit benannter Gegenseite wird erst nach deren Zustimmung entschieden (Server und akt.entscheideAntrag sperren sonst). */
                   const wartetAufGegenseite = a.typ === "tausch" && !!a.partnerId && (a.partnerAntwort === "offen" || a.partnerAntwort === "abgelehnt");
+                  const ohnePartner = a.typ === "tausch" && !a.partnerId;
                   return (
                     <div key={a.id} onClick={() => setZeiger(i)}
                       style={{ display: "flex", alignItems: "center", gap: 12, padding: "12px 16px", flexWrap: "wrap",
@@ -175,8 +176,8 @@ export function AntraegeGeteilt({ sitz, akt }) {
                           {a.typ === "tausch" && partner ? ` · mit ${partner.vorname} ${partner.nachname}` : ""}
                           {a.typ === "einsatz" ? ` · ${dienst ? `${dienst.name} (${zeitText(dienst)})` : "Dienst"} · ${einsatzanfrageStand(a, p ? p.nachname : "der Person")}` : ""}
                         </div>
-                        {gegenseite && <div style={{ marginTop: 4 }}><Pill size="sm" tone={a.partnerAntwort === "zugestimmt" ? "ok" : a.partnerAntwort === "abgelehnt" ? "danger" : "warn"}>
-                          {gegenseite}</Pill></div>}
+                        {(gegenseite || (ohnePartner && a.status === "offen")) && <div style={{ marginTop: 4 }}><Pill size="sm" tone={gegenseite ? (a.partnerAntwort === "zugestimmt" ? "ok" : a.partnerAntwort === "abgelehnt" ? "danger" : "warn") : "warn"}>
+                          {gegenseite || "noch kein Tauschpartner — in der Tauschbörse zuteilen"}</Pill></div>}
                         {a.text && <div style={{ fontSize: 12, color: C.dim, marginTop: 3,
                           overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>„{a.text}"</div>}
                       </div>
@@ -191,8 +192,8 @@ export function AntraegeGeteilt({ sitz, akt }) {
                               <Pill size="sm" tone={st.erteilt ? "accent" : "warn"}>
                                 Stufe {st.erteilt + 1} von {st.noetig}</Pill>)}
                             {darfIch ? (<>
-                              <Btn size="sm" kind="ok" disabled={wartetAufGegenseite}
-                                title={wartetAufGegenseite ? "Erst nach der Zustimmung der Gegenseite" : undefined} onClick={(ev) => einmal(ev, a.id, true)}>
+                              <Btn size="sm" kind="ok" disabled={wartetAufGegenseite || ohnePartner}
+                                title={ohnePartner ? "Erst in der Tauschbörse einen Tauschpartner zuteilen" : wartetAufGegenseite ? "Erst nach der Zustimmung der Gegenseite" : undefined} onClick={(ev) => einmal(ev, a.id, true)}>
                                 {st.noetig > 1 && st.offen > 1 ? "Mitzeichnen" : "Genehmigen"}</Btn>
                               <Btn size="sm" onClick={(ev) => einmal(ev, a.id, false)}>Ablehnen</Btn>
                             </>) : (
