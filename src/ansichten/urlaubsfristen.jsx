@@ -141,9 +141,11 @@ function PostenListe({ r, leitung, fuerLeitung, verfall = null }) {
             {fuerLeitung && p.naechsteFrist && p.naechsteFrist.mitwirkungNoetig && (p.naechsteFrist.erfuellt
               ? <Pill size="sm" tone="ok">Hinweis nachgewiesen</Pill> : <Pill size="sm">Nachweis offen</Pill>)}
           </div>
-          {fuerLeitung && p.naechsteFrist && p.naechsteFrist.fehlt.length > 0 && (
-            <div style={{ ...text(), marginTop: 4 }}>Offen: {p.naechsteFrist.fehlt.join(" ")}</div>)}
-          {fuerLeitung && uebergangenGrund(p, leitung) && <div style={{ ...text(), marginTop: 4 }} data-frist-uebergangen="">{uebergangenGrund(p, leitung)}</div>}
+          {fuerLeitung && ((p.naechsteFrist && p.naechsteFrist.fehlt.length > 0) || uebergangenGrund(p, leitung)) && (
+            <div style={{ ...text(), marginTop: 4 }}>
+              {p.naechsteFrist && p.naechsteFrist.fehlt.length > 0 && <div>Offen: {p.naechsteFrist.fehlt.join(" ")}</div>}
+              {uebergangenGrund(p, leitung) && <div data-frist-uebergangen="">{uebergangenGrund(p, leitung)}</div>}
+            </div>)}
           {fuerLeitung && p.pruefen.length > 0 && (
             <ul style={{ ...text(), color: C.warn, margin: "4px 0 0", paddingLeft: 18 }} aria-label="Zur Prüfung">
               {pruefTexte(p.pruefen, leitung).map((t) => <li key={t}>{t}</li>)}</ul>)}
