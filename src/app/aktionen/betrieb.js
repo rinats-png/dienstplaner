@@ -182,9 +182,8 @@ export function aktionenBetrieb(k) {
         return { ...m, rollennamen: alt };
       }, "Rollenbezeichnung geändert"),
       rollennamenZuruecksetzen: () => mUpd((m) => {
-        const ohne = { ...m };
-        delete ohne.rollennamen;
-        return ohne;
+        /* Leer statt gelöscht: Ein fehlendes Feld lässt der Server beim Speichern auf dem alten Stand (Zusammenführung). */
+        return { ...m, rollennamen: {} };
       }, "Rollenbezeichnungen auf Vorgabe zurückgesetzt"),
 
   };

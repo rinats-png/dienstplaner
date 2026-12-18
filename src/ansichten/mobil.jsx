@@ -1110,7 +1110,9 @@ export function MobilSchale({ sitz, akt: aktRoh, aufRechner, dialoge, startTab, 
               : "Ohne Adresse bekommst du keine E-Mails. Das ist in Ordnung — im Postfach steht alles."}
           </div>
           <input type="email" aria-label="E-Mail-Adresse" defaultValue={p.email || ""} placeholder="name@betrieb.de"
-            onBlur={(e) => akt.setzeEmail(p.id, e.target.value.trim())}
+            onBlur={(e) => { const w = e.target.value.trim();
+              if (w && !w.includes("@")) { akt.melde("Das sieht nicht nach einer Adresse aus."); e.target.value = p.email || ""; return; }
+              if ((p.email || "") !== w) akt.setzeEmail(p.id, w); }}
             style={{ width: "100%", padding: "13px 15px", fontSize: 16, borderRadius: "var(--v4-r-mittel)",
               border: `1px solid ${C.steuer}`, fontFamily: "inherit", boxSizing: "border-box",
               background: C.bg, color: C.text, minHeight: 48 }} />
