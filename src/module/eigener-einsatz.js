@@ -144,7 +144,7 @@ export function EigenerEinsatz({ m, ich, tage = Array.from({ length: 28 }, (_, i
         h("span", { style: HAUPT }, `Bereitschaft ${z.beginn} bis ${z.ende} Uhr`))))),
     rotationen.length > 0 && h("div", { role: "group", "aria-label": "Meine Rotation" },
       h("p", { style: UEBER }, "Rotation"),
-      h("ul", { style: { listStyle: "none", margin: 0, padding: 0 } }, rotationen.map((z) => zeile(`${z.von}|${z.einheit}`,
+      h("ul", { style: { listStyle: "none", margin: 0, padding: 0 } }, rotationen.map((z) => zeile(`${z.art}|${z.von}|${z.einheit}`,
         h("span", { style: HAUPT }, `${z.art === "einsatz" ? "Einsatz" : "Zugehörigkeit"}: ${z.einheit}`),
         h("span", { style: NEBEN }, z.bis ? `${datumText(z.von)} bis ${datumText(z.bis)}` : `ab ${datumText(z.von)}`))))));
 }

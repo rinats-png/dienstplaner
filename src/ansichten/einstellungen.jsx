@@ -208,9 +208,9 @@ export function Einstellungen({ sitz, akt, gehZu }) {
         </div>
       </Card>)}
 
-      {/* W80 F6: Leitung ohne eigene Kalenderkarte — Hinweis zu alten Kalender-Links im Betrieb (Zahl kommt nur für die Leitung). */}
+      {/* W80 F6: Leitung ohne eigene Kalenderkarte — Hinweis zu alten Kalender-Links im Betrieb (Zahl kommt nur für die Leitung; ohne Hinweis keine leere Karte). */}
       {sitz.mandant && sitz.person && sitz.person.imSchichtdienst === false && serverRolle === "leitung" && (
-        <Card><CardHead>Kalender-Links</CardHead><KalenderUmstellung /></Card>)}
+        <KalenderUmstellung titel="Kalender-Links" />)}
 
       {sitz.mandant && serverRolle === "leitung" && SP.angemeldet() && <VertragsunterlagenKarte />}
       {sitz.mandant && serverRolle === "leitung" && SP.angemeldet() && <SelbstbuchungKarte />}

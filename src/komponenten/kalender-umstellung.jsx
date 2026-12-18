@@ -12,7 +12,7 @@
 import { useEffect, useState } from "react";
 import * as SP from "../speicher.js";
 import { C } from "../farben.js";
-import { Btn } from "../ui/bausteine.jsx";
+import { Btn, Card, CardHead } from "../ui/bausteine.jsx";
 import { fLang } from "../lib/datum.js";
 
 export const UMSTELLUNG_SCHRITTE = Object.freeze([
@@ -63,11 +63,14 @@ export function KalenderUmstellungHinweis({ stand, onNeu }) {
     </div>);
 }
 
+const hatUmstellungsHinweis = (stand) => !!stand && (stand.eigeneAltLinks > 0 || (typeof stand.betriebAltLinks === "number" && stand.betriebAltLinks > 0));
+
 /**
  * Lädt den Stand vom Server und zeigt den Hinweis; nach „Neuen Link erzeugen“ wird neu geladen.
- * @param {{ neuErzeugen?: () => Promise<any>, melde?: (t: string) => void }} props
+ * Mit `titel` erscheint eine Karte nur dann, wenn tatsächlich ein Hinweis vorliegt (keine leere Karte).
+ * @param {{ neuErzeugen?: () => Promise<any>, melde?: (t: string) => void, titel?: string }} props
  */
-export function KalenderUmstellung({ neuErzeugen, melde }) {
+export function KalenderUmstellung({ neuErzeugen, melde, titel }) {
   const [stand, setStand] = useState(null);
   const [runde, setRunde] = useState(0);
   useEffect(() => {
@@ -75,7 +78,10 @@ export function KalenderUmstellung({ neuErzeugen, melde }) {
     SP.kalenderUmstellung().then((d) => { if (aktiv) setStand(d); });
     return () => { aktiv = false; };
   }, [runde]);
-  return (
+  const hinweis = (
     <KalenderUmstellungHinweis stand={stand}
       onNeu={neuErzeugen ? async () => { if (await neuErzeugen() !== false && melde) melde("Neuer Link erzeugt. Bitte im Kalender neu abonnieren."); setRunde((x) => x + 1); } : undefined} />);
+  if (!titel) return hinweis;
+  if (!hatUmstellungsHinweis(stand)) return null;
+  return <Card><CardHead>{titel}</CardHead>{hinweis}</Card>;
 }

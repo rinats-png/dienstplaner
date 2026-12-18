@@ -61,14 +61,17 @@ export function ModulArbeitsplatz({ sitz, akt, liste = BRANCHENMODULE, ohneTitel
   /* Wie in kern.jsx: Ein geleertes Datumsfeld behält den letzten Tag. */
   const [{ feld, tag }, setTagWahl] = useState(() => ({ feld: betriebstag(), tag: betriebstag() }));
   const [dienstId, setDienstId] = useState(dienstarten[0] ? dienstarten[0].id : "");
+  const gewaehltDienstId = dienstarten.some((d) => String(d.id) === String(dienstId))
+    ? dienstId
+    : (dienstarten[0] ? dienstarten[0].id : "");
   const ids = arbeitsplatzModule(sitz, liste);
   if (!m || !ids.length)
     return h("p", null, "Kein Branchenmodul für deine Rolle eingeschaltet. Was die Leitung einschaltet, erscheint hier.");
   const k = modulKontext({ sitz });
-  const imDienst = ((besetzung(m, tag) || {})[dienstId] || { personen: [] }).personen || [];
+  const imDienst = ((besetzung(m, tag) || {})[gewaehltDienstId] || { personen: [] }).personen || [];
   /* darf: keine Pflege- und Exportwege hier (nur Leitung und Planung, in „Betrieb“). */
   const basis = { m, heute: betriebstag(), darf: () => false, akt, ...k,
-    datum: tag, dienstId, einheitId: k.eigeneEinheit || "", personenImDienst: personenDerEinheit(imDienst, k.eigeneEinheit, tag) };
+    datum: tag, dienstId: gewaehltDienstId, einheitId: k.eigeneEinheit || "", personenImDienst: personenDerEinheit(imDienst, k.eigeneEinheit, tag) };
   const oberflaechen = MODUL_OBERFLAECHEN.filter((e) => e.ort === "tag" && ids.includes(/** @type {any} */ (e.modul)));
   const einheit = (Array.isArray(m.einheiten) ? m.einheiten : []).find((e) => e && String(e.id) === String(k.eigeneEinheit));
   const mitBereichen = ids.includes("bereichsplan");
@@ -78,7 +81,7 @@ export function ModulArbeitsplatz({ sitz, akt, liste = BRANCHENMODULE, ohneTitel
     h("div", { style: { display: "flex", gap: 8, flexWrap: "wrap" } },
       h("label", { style: FELD }, "Tag", h("input", { type: "date", value: feld, onChange: (e) => { const v = e.target.value; setTagWahl((w) => ({ feld: v, tag: v || w.tag })); } })),
       mitBereichen && dienstarten.length > 0 && h("label", { style: FELD }, "Dienst",
-        h("select", { value: dienstId, onChange: (e) => setDienstId(e.target.value) },
+        h("select", { value: gewaehltDienstId, onChange: (e) => setDienstId(e.target.value) },
           dienstarten.map((d) => h("option", { key: d.id, value: d.id }, d.name || d.id))))),
     !feld && h("p", { role: "status", style: { margin: 0 } }, `Kein Tag gewählt — angezeigt wird weiter der ${tag.split("-").reverse().join(".")}.`),
     oberflaechen.map((x) => h("section", { key: x.modul, style: RAHMEN, "aria-label": x.titel },

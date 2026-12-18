@@ -16,6 +16,7 @@ import { ZUSCHLAGSBASIS_HINWEIS } from "../../server/lib/monatsabschluss.mjs";
 import { zuschlagsbasisZeilen } from "../../server/lib/zuschlagsbasis.mjs";
 import { LohnartenEditor, ZuschlagsbasisEditor, LohnfreigabeRechtEditor } from "../komponenten/lohnvorbereitung.jsx";
 import { LohnDateiformat } from "../komponenten/lohn-dateiformat.jsx";
+import { MonatsKlaerungZugang } from "../komponenten/monatsklaerung-zugang.jsx";
 import { darf } from "../lib/berechtigung.js";
 import { lohnSchalter } from "../lib/lohn-schalter.js";
 
@@ -94,7 +95,7 @@ export function Klaerungsbericht({ m, ym, daVorgabe, berichtVorgabe, fehlerVorga
  * Lohnausgabe für die Lohnbuchhaltung. Bewusst als Stunden je Lohnart —
  * Entgelte gehören in die Lohnabrechnung, nicht in die Dienstplanung.
  */
-export function Lohnausgabe({ sitz, ym, akt }) {
+export function Lohnausgabe({ sitz, ym, akt, onOeffneKlaerung }) {
   const m = sitz.mandant;
   const [layout, setLayout] = useState("standard");   // Dateiformat der CSV (src/lib/lohn-layouts.js)
   /* Zeilen, Summen und Namen nur im Umfang der Tabelle und der CSV-Datei. */
@@ -216,6 +217,7 @@ export function Lohnausgabe({ sitz, ym, akt }) {
         </div>
       </Card>
       <Klaerungsbericht key={`kb-${m.id}-${ym}-${(m.monatsabschluss && m.monatsabschluss[ym] && m.monatsabschluss[ym].abdruck) || ""}`} m={m} ym={ym} />
+      <MonatsKlaerungZugang sitz={sitz} ym={ym} akt={akt} onOeffneKlaerung={onOeffneKlaerung} />
       {/* W9-Lohn 2: nur mit Schalter und für die Leitung (org.edit), sonst nichts. */}
       <LohnartenEditor key={m.id} m={m} akt={akt} darf={darf(sitz, "org.edit")} />
       <ZuschlagsbasisEditor key={`zb-${m.id}`} m={m} akt={akt} darf={darf(sitz, "org.edit")} />

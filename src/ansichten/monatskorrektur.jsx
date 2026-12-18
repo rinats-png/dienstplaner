@@ -9,6 +9,7 @@ import { KONTO_VERALTET_TEXT } from "../lib/fachlogik.js";
 import { lohnSchalter, hatLohnfreigabeEinzelrecht } from "../lib/lohn-schalter.js";
 import { zeitpunktText } from "../lib/datum.js";
 import { werName } from "../lib/wer-name.js";
+import { AusnahmeGesetzlichAbschluss } from "../komponenten/lohn-ausnahme-gesetzlich.jsx";
 import { NUM } from "../ui/thema.js";
 import { Btn, Sel, Inp } from "../ui/bausteine.jsx";
 
@@ -100,6 +101,7 @@ export function MonatsKorrektur({ sitz, ym, akt }) {
                 <td style={{ padding: "1px 10px 1px 0" }}>{z.bezeichnung}</td><td style={{ textAlign: "right" }}>{z.stunden > 0 ? "+" : ""}{z.stunden} h</td></tr>))}</tbody>
           </table>
         </div>)}
+      <AusnahmeGesetzlichAbschluss sitz={sitz} ym={ym} akt={akt} />
       {darfOrg && offen && (
         <div style={{ display: "flex", gap: 10, alignItems: "center", marginTop: 8, flexWrap: "wrap" }}>
           <Sel value={anlass} aria-label="Anlass der Korrektur" onChange={(x) => setAnlass(x.target.value)}>
