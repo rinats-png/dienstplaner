@@ -106,6 +106,13 @@ const ZUGANGSLISTE_EINHAENGUNG = `              && <EigenenZugangSperren onAbmel
 const ZUGANGSLISTE_IMPORT = ['import { Einladungen, Zugangsliste } from "./ansichten/einladungen.jsx";',
   'import { Einladungen } from "./ansichten/einladungen.jsx";'];
 
+/** Telefon „Mehr → Hilfe“ (18.12.2026, Commit 480539d7b): aufRechner übernimmt optional eine Zielansicht (wie „hilfe“).
+ *  Zeilengleich, kein Stil, keine Form-/Farbliterale; Inhalt: pruefungen/hilfe-telefon.test.js. */
+const HILFE_TELEFON_APP = [
+  '          aufRechner={(ziel) => { setRechnerAnsicht(true); if (typeof ziel === "string") setView(ziel); }} />',
+  '          aufRechner={() => setRechnerAnsicht(true)} />',
+];
+
 /** Nimmt die Rahmenstellen einer Datei zurück; jede Stelle muss genau einmal vorkommen. */
 export function ohneRahmenNachtrag(datei, text) {
   let t = text;
@@ -122,6 +129,8 @@ export function ohneRahmenNachtrag(datei, text) {
     t = t.replace(ZUGANGSLISTE_IMPORT[0], () => ZUGANGSLISTE_IMPORT[1]);
     if (t.split(EIGENSPERRE_EINHAENGUNG).length !== 2) throw new Error("Eigensperre-Einhängung in App.jsx nicht genau einmal");
     t = t.replace(EIGENSPERRE_EINHAENGUNG, () => "              && <Einladungen sitz={sitz} />}\n");
+    if (t.split(HILFE_TELEFON_APP[0]).length !== 2) throw new Error("Hilfe-Telefon-aufRechner in App.jsx nicht genau einmal");
+    t = t.replace(HILFE_TELEFON_APP[0], () => HILFE_TELEFON_APP[1]);
     for (const [neu, alt] of BETRIEB_APP_NACHTRAG) {
       if (t.split(neu).length !== 2) throw new Error(`Betrieb-Nachtrag in ${datei} nicht genau einmal: ${neu.slice(0, 60)}`);
       t = t.replace(neu, () => alt);

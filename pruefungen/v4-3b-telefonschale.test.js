@@ -405,11 +405,37 @@ const NACHTRAG_POSTFACH = [
  *  keine Farbe, kein Inline-Stil. Die Paare ([neu, alt]) werden als Erstes wörtlich zurückgenommen, jedes genau einmal. */
 const NACHTRAG_BESCHAEFTIGTE = JSON.parse(lies("pruefungen/fixtures/telefon-beschaeftigte.json"));
 
+/** Bewusste Abweichungen vom 18.12.2026 (Commits b2dd753fa, 392664c1e, 480539d7b; kein Radius, keine Farbe, kein Inline-Stil):
+ *  - b2dd753fa: E-Mail-Prüfung im Blatt „Benachrichtigungen“ (+2 Zeilen).
+ *  - 392664c1e: Wunschwahl setzt genau „moechte“/„lieber_nicht“ (zeilengleich; Abwesenheit-Zurücknehmen steht bereits in fixtures/telefon-bedienung.json).
+ *  - 480539d7b: Eintrag „Hilfe“ in Mehr öffnet die bestehende Hilfe-Ansicht (+2 Zeilen; Inhalt: pruefungen/hilfe-telefon.test.js).
+ *  Werden als Erstes wörtlich zurückgenommen (jede Stelle genau einmal). */
+const NACHTRAG_TELEFON_1218 = [
+  ['                  onClick={() => { akt.setzeWunsch(ich.id, gewaehlt.datum, "moechte"); setGewaehlt(null); }}>\n'
+    + '                  {w && w.art === "moechte" ? "Wunsch zurücknehmen" : "Würde an diesem Tag gern arbeiten"}</Btn>\n',
+  '                  onClick={() => { akt.setzeWunsch(ich.id, gewaehlt.datum); setGewaehlt(null); }}>\n'
+    + '                  Würde an diesem Tag gern arbeiten</Btn>\n'],
+  ['                  onClick={() => { akt.setzeWunsch(ich.id, gewaehlt.datum, "lieber_nicht"); setGewaehlt(null); }}>\n'
+    + '                  {w && w.art === "lieber_nicht" ? "Wunsch zurücknehmen" : "Lieber nicht arbeiten"}</Btn>\n',
+  '                  onClick={() => { akt.setzeWunsch(ich.id, gewaehlt.datum); setGewaehlt(null); }}>\n'
+    + '                  {w ? (w.art === "moechte" ? "Doch lieber nicht" : "Wunsch zurücknehmen") : "Lieber nicht arbeiten"}</Btn>\n'],
+  ['          /* Dieselbe Bedingung wie der Reiter „Hilfe“ der Rechneransicht (navigation.js: ohne Recht für jede Rolle). */\n'
+    + '          ansichtErlaubt(sitz, null) && { key: "hilfe", icon: "info", ton: "blau", titel: "Hilfe", unten: "Suche, Handbuch und Ablauf", onClick: () => aufRechner("hilfe") },\n', ""],
+  ['            onBlur={(e) => { const w = e.target.value.trim();\n'
+    + '              if (w && !w.includes("@")) { akt.melde("Das sieht nicht nach einer Adresse aus."); e.target.value = p.email || ""; return; }\n'
+    + '              if ((p.email || "") !== w) akt.setzeEmail(p.id, w); }}\n',
+  '            onBlur={(e) => akt.setzeEmail(p.id, e.target.value.trim())}\n'],
+];
+
 function rueckgerechnetMobil() {
   const stellen = TELEFON_ZUORDNUNG[MOBIL];
   let i = 0;
   let heutig = ohneAbschnitt2(MOBIL, ohneStoerungAntrag(MOBIL, ohneZeittext(MOBIL, ohneVerwerfen1212(MOBIL, ohneAbweichend(MOBIL, ohneTausch1212(MOBIL, ohneHoechst1212(MOBIL, ohneEinzahlZeit(MOBIL, ohneAblauf1213(MOBIL, ohneKleinkram1213(MOBIL, ohneBeschaeftigung1213(ohneUrlaubsfristen(ohneStempelhinweis(MOBIL, ohneTelefonMessung(MOBIL, ohneZeitkonten(MOBIL, ohneAntragsvorschau(MOBIL, ohneTauschGegenseite(MOBIL, ohneZeitnachweis(MOBIL, ohneMeineDaten(MOBIL, ohneEigenerEinsatz(MOBIL, ohnePostfachStatus(MOBIL, ohneAntragAntwort(MOBIL, ohneTauschTelefon(MOBIL, ohneTauschUebernahme(MOBIL, lies(MOBIL)))))))))))))))))))))))));   // jüngste Änderung: vor allen älteren Nachträgen
   heutig = ohneEinsatzNachweis(heutig);
+  for (const [neu, alt] of NACHTRAG_TELEFON_1218) {
+    if (heutig.split(neu).length !== 2) throw new Error("Nachtrag Telefon 18.12. nicht genau einmal: " + neu.slice(0, 60));
+    heutig = heutig.replace(neu, () => alt);
+  }
   for (const [neu, alt] of NACHTRAG_BESCHAEFTIGTE) {
     if (heutig.split(neu).length !== 2) throw new Error("Nachtrag Beschäftigte nicht genau einmal: " + neu.slice(0, 60));
     heutig = heutig.replace(neu, () => alt);
