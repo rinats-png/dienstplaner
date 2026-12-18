@@ -112,6 +112,17 @@ export const MISCHBAR = Object.freeze(["personen"]);
 /** Fortlaufende Protokolle (nur anhängen, Einträge mit Kennung). Ändern zwei Sitzungen sie gleichzeitig, gibt es keine Frage „meins oder
     fremd“: Wer „Meins“ wählte, löschte sonst den Eintrag der anderen Sitzung aus dem Betriebsprotokoll (Mehrbenutzer-Befund M2b). */
 export const LOGFELDER = Object.freeze(["protokoll"]);
+
+/* T-04 (Betriebsprotokoll im Teilweg): Das Protokoll geht NUR angehängt hinaus (`anhaengen: { protokoll: [{ id, zeit, text }] }`, neueste
+   zuerst), sobald der Server die Fähigkeit `teile.anhaengen` meldet. Kein Erwartungswert, kein Konflikt: Der Server legt neue Kennungen
+   vorn an, ignoriert bekannte und kappt allein am Ende der Liste. Alles andere an der Liste (Ändern, Entfernen, Umsortieren) bleibt beim
+   Rückfall auf den Voll-PUT. Die Grenzen sind die des Servers (teilweg.mjs ANHANG_GRENZEN; der Gleichlauf-Test erzwingt Gleichheit). */
+export const ANHANG_FELDER = Object.freeze(["protokoll"]);
+export const ANHANG_GRENZEN = Object.freeze({ jeFeld: 50, eintragBytes: 8 * 1024, zeitZeichen: 64, textZeichen: 2000, behalten: 300 });
+const ANHANG_EINTRAG = new Set(["id", "zeit", "text"]);
+/** Längen, auf die die Oberfläche das Protokoll lokal kappt (App.jsx mUpd/bLog, aktionen/planung.js, abwesenheit-einteilungen.js). */
+const KAPPUNGEN = Object.freeze([200, 300]);
+const anhangId = (feld, id) => `a:${feld}:${id}`;
 /** Stand des Servers plus die eigenen neuen Einträge (die, die die Basis noch nicht kannte) obenauf. */
 export function logMischen(basis, meins, fremd) {
   const bekannt = new Set((Array.isArray(basis) ? basis : []).filter(objekt).map((e) => String(e.id)));
@@ -350,12 +361,13 @@ export function teilwegStart(antwort, mandantId, sitzungsRolle) {
   const m = mandantAus(antwort.bestand, mandantId);
   if (!m) return null;
   const eintraege = Array.isArray(t.eintraege) ? t.eintraege.filter((f) => EINTRAG_FELDER.includes(f)) : [];
+  const anhaengen = Array.isArray(t.anhaengen) ? t.anhaengen.filter((f) => ANHANG_FELDER.includes(f)) : [];
   /* Die Rolle kommt aus dem Zugang der Oberfläche (der GET trägt keine); der Aufrufer reicht sie durch. */
   const rolle = sitzungsRolle || (antwort.bestand && antwort.bestand.session && antwort.bestand.session.rolle);
   return { format: TEILWEG_FORMAT, epoche: t.epoche, mandantId, basis: m, versionen: { ...t.versionen },
     ...(typeof rolle === "string" ? { rolle } : {}),
     phase: "bereit", unterwegs: null, unklar: [], konflikte: [], wahl: {}, mischen: [], ausstehendBeiNeuLaden: null,
-    ...(eintraege.length ? { eintraege } : {}) };
+    ...(eintraege.length ? { eintraege } : {}), ...(anhaengen.length ? { anhaengen } : {}) };
 }
 
 export function mandantAus(bestand, mandantId) {
@@ -394,6 +406,7 @@ function deltaRoh(zustand, lokal) {
   const kern = {};
   const zellen = [];
   const eintraege = [];
+  const anhaenge = [];
   const felder = new Set([...Object.keys(basis), ...Object.keys(lokal)]);
   for (const feld of [...felder].sort()) {
     if (UEBERGEHEN.has(feld) || NUR_SERVER_SPIEGEL.includes(feld)) continue;
@@ -416,6 +429,13 @@ function deltaRoh(zustand, lokal) {
       continue;
     }
     if (gleich(a, b)) continue;
+    /* T-04: Protokoll nur anhängen (Fähigkeit des Servers). Nicht darstellbar (etwas anderes als neue Einträge vorn) → Rückfall. */
+    if (ANHANG_FELDER.includes(feld) && Array.isArray(zustand.anhaengen) && zustand.anhaengen.includes(feld)) {
+      const r = anhangDelta(feld, a, b);
+      if ("voll" in r) return { voll: r.voll };
+      anhaenge.push(...r.liste);
+      continue;
+    }
     /* E-K1: Anträge je Eintrag — Anlegen, Ändern und Entfernen einzelner Einträge, nie die ganze Liste. */
     if (EINTRAG_FELDER.includes(feld) && Array.isArray(zustand.eintraege) && zustand.eintraege.includes(feld)) {
       if (b === undefined || b === null) return { voll: `loeschen:${feld}` };
@@ -430,10 +450,11 @@ function deltaRoh(zustand, lokal) {
     if (b === undefined || b === null) return { voll: `loeschen:${feld}` };
     kern[feld] = { basis: v, wert: b };
   }
-  if (!zellen.length && !Object.keys(kern).length && !eintraege.length) return { leer: true };
+  if (!zellen.length && !Object.keys(kern).length && !eintraege.length && !anhaenge.length) return { leer: true };
   if (zellen.length > GRENZEN.zellen || Object.keys(kern).length > GRENZEN.kernfelder) return { voll: "zu-gross" };
   if (eintraege.length > EINTRAG_GRENZEN.jeFeld) return { voll: "zu-gross" };
-  const delta = { kern, zellen, ...(eintraege.length ? { eintraege } : {}) };
+  if (anhaenge.length > ANHANG_GRENZEN.jeFeld) return { voll: "zu-gross" };
+  const delta = { kern, zellen, ...(eintraege.length ? { eintraege } : {}), ...(anhaenge.length ? { anhaengen: anhaenge } : {}) };
   /* Dieselben Grenzen wie die Formprüfung des Servers (teilweg.mjs teileFormFehler): Was er mit 413/422
      abwiese, geht gar nicht erst über den Teilweg — sonst bliebe es als Sackgasse ausstehend. */
   if (zuTief(delta, GRENZEN.tiefe)) return { voll: "zu-tief" };
@@ -442,6 +463,47 @@ function deltaRoh(zustand, lokal) {
   for (const x of eintraege) if (bytes(x.neu) > EINTRAG_GRENZEN.eintragBytes || bytes(x.alt) > EINTRAG_GRENZEN.eintragBytes) return { voll: "zu-gross" };
   if (bytes(delta) + RUMPF_HUELLE > GRENZEN.rumpfBytes) return { voll: "zu-gross" };
   return { delta };
+}
+
+/**
+ * T-04: Die neuen Einträge einer Liste, die nur wächst: führende Einträge mit unbekannter Kennung, danach ein Anfang der Basis (am Ende darf
+ * die lokale Liste kürzer sein — die Oberfläche kappt sie auf 200/300, der Server kappt allein und gibt ihr Ende nie frei). Alles andere
+ * (geänderter oder entfernter Eintrag in der Mitte, Umsortierung, unbekannte Angabe, zu lang) ist nicht darstellbar.
+ * @returns {{ liste: Array<{feld: string, id: string, eintrag: any}> } | { voll: string }}
+ */
+function anhangDelta(feld, a, b) {
+  const la = a === undefined || a === null ? [] : a;
+  if (!Array.isArray(la) || !Array.isArray(b)) return { voll: `form:${feld}` };
+  const bekannt = new Set();
+  for (const x of la) if (objekt(x) && x.id !== undefined && x.id !== null) bekannt.add(String(x.id));
+  let n = 0;
+  while (n < b.length && objekt(b[n]) && !bekannt.has(String(b[n].id))) n++;
+  const rest = b.length - n;
+  if (rest > la.length) return { voll: `anhang:${feld}` };
+  /* Kürzer als die Basis nur, wenn es die Kappung der Oberfläche erklärt (genau 200 oder 300 Einträge); sonst wurde etwas entfernt. */
+  if (rest < la.length && !KAPPUNGEN.includes(b.length)) return { voll: `anhang:${feld}` };
+  for (let i = 0; i < rest; i++) if (b[n + i] !== la[i] && !gleich(b[n + i], la[i])) return { voll: `anhang:${feld}` };
+  const gesehen = new Set();
+  const liste = [];
+  for (const x of b.slice(0, n)) {
+    if (typeof x.id !== "string" || !EINTRAG_ID.test(x.id) || gesehen.has(x.id)) return { voll: `anhang:${feld}` };
+    if (Object.keys(x).some((k) => !ANHANG_EINTRAG.has(k))) return { voll: `anhang:${feld}` };
+    if (typeof x.zeit !== "string" || !x.zeit || x.zeit.length > ANHANG_GRENZEN.zeitZeichen) return { voll: `anhang:${feld}` };
+    if (typeof x.text !== "string" || !x.text || x.text.length > ANHANG_GRENZEN.textZeichen) return { voll: `anhang:${feld}` };
+    if (bytes(x) > ANHANG_GRENZEN.eintragBytes) return { voll: "zu-gross" };
+    gesehen.add(x.id);
+    liste.push({ feld, id: x.id, eintrag: { id: x.id, zeit: x.zeit, text: x.text } });
+  }
+  return { liste };
+}
+
+/** T-04: neue Einträge vorn anlegen (bekannte Kennungen ignorieren), am Ende kappen — wie der Server. */
+function anhangAnwenden(liste, eintraege) {
+  const l = Array.isArray(liste) ? liste : [];
+  const da = new Set();
+  for (const x of l) if (objekt(x) && x.id !== undefined && x.id !== null) da.add(String(x.id));
+  const neue = eintraege.filter((x) => !da.has(x.id));
+  return neue.length ? [...neue, ...l].slice(0, ANHANG_GRENZEN.behalten) : l;
 }
 
 /**
@@ -484,7 +546,7 @@ function eintragAnwenden(liste, z) {
 /** Segmentkennungen eines Deltas. */
 export function segmente(delta) {
   return [...Object.keys(delta.kern || {}).map(kernId), ...(delta.zellen || []).map((z) => zellId(z.feld, z.k)),
-    ...(delta.eintraege || []).map((z) => eintragId(z.feld, z.id))];
+    ...(delta.eintraege || []).map((z) => eintragId(z.feld, z.id)), ...(delta.anhaengen || []).map((z) => anhangId(z.feld, z.id))];
 }
 
 /**
@@ -523,6 +585,10 @@ export function rumpfBauen(zustand, delta, { durch, neueKennung, sitzung, nachtr
     rumpf.eintraege = {};
     for (const z of delta.eintraege) (rumpf.eintraege[z.feld] = rumpf.eintraege[z.feld] || []).push({ id: z.id, alt: z.alt, neu: z.neu });
   }
+  if (delta.anhaengen && delta.anhaengen.length) {
+    rumpf.anhaengen = {};
+    for (const z of delta.anhaengen) (rumpf.anhaengen[z.feld] = rumpf.anhaengen[z.feld] || []).push(z.eintrag);
+  }
   /* W196 (F31 b): Gründe des Plan-Nachtrags — nur, wenn die Oberfläche sie nach 409 ABWEICHUNG_VERGANGEN erfragt hat (das gibt
      es nur mit CENTRIC_PLAN_NACHTRAG; sonst kennt der Server das Feld nicht). Ohne sie bleibt der Rumpf wie bisher. */
   if (objekt(nachtrag) && Object.keys(nachtrag).length) rumpf.nachtrag = nachtrag;
@@ -540,6 +606,9 @@ function basisMit(basis, delta) {
     else neu[z.feld][z.k] = z.neu;
   }
   for (const z of delta.eintraege || []) neu[z.feld] = eintragAnwenden(neu[z.feld], z);
+  /* T-04: je Feld die neuen Einträge in der Reihenfolge des Deltas (neueste zuerst) vorn anlegen. */
+  const felderA = new Set((delta.anhaengen || []).map((z) => z.feld));
+  for (const feld of felderA) neu[feld] = anhangAnwenden(neu[feld], delta.anhaengen.filter((z) => z.feld === feld).map((z) => z.eintrag));
   return neu;
 }
 
@@ -846,7 +915,7 @@ export function neuAufsetzen(zustand, antwort, lokal) {
     return neuLaden(offen);
   }
   const fragen = [];
-  const ueberlagern = { kern: {}, zellen: [], eintraege: [] };
+  const ueberlagern = { kern: {}, zellen: [], eintraege: [], anhaengen: [] };
   /* Unklare Segmente OHNE ausstehende Änderung (etwa: gesendet, Ausgang unklar, dann lokal zurückgenommen):
      Der lokale Wert ist die Absicht. Weicht der frische Wert ab, wird daraus eine Frage — sonst ginge die
      Rücknahme still verloren, wenn die erste Sendung doch angekommen war. */
@@ -888,6 +957,11 @@ export function neuAufsetzen(zustand, antwort, lokal) {
     if (gleich(jetzt, z.alt) && !unklar.has(eintragId(z.feld, z.id))) { ueberlagern.eintraege.push(z); continue; }
     if (z.alt === null && jetzt !== null && z.neu !== null && jetzt.personId === z.neu.personId && jetzt.status === z.neu.status) continue;   // eigene Anlage, vom Server normalisiert
     hinweise.push(eintragHinweisText({ feld: z.feld, alt: z.alt, meins: z.neu, aktuell: jetzt }));
+  }
+  /* T-04: ausstehende Protokolleinträge bleiben ausstehend, soweit der frische Stand ihre Kennung nicht schon hat (kein Konflikt möglich). */
+  for (const z of offen.anhaengen || []) {
+    const liste = Array.isArray(frisch.basis[z.feld]) ? frisch.basis[z.feld] : [];
+    if (!liste.some((x) => objekt(x) && String(x.id) === z.id)) ueberlagern.anhaengen.push(z);
   }
   for (const z of offen.zellen) {
     const jetzt = wertIn(frisch.basis[z.feld], z.k);

@@ -19,6 +19,8 @@
      mit Erwartungswert `alt` (compare-and-set); `neu: null` löscht.
    - Nur Server (nie im Delta, 422): Stempel, eingefrorenes Ist,
      Monatsabschluss, Protokoll, Vertragsfelder, Kennung/Stand/Sitzung.
+     Einzige Ausnahme beim Protokoll (T-04): reines ANHÄNGEN neuer Einträge
+     (`anhaengen`, siehe ANHANG_FELDER); das ganze Feld bleibt Nur-Server.
    ========================================================================== */
 
 import { createHash } from "node:crypto";
@@ -91,12 +93,54 @@ export const EINTRAG_FELDER = Object.freeze(["anfragen"]);
 export const EINTRAG_GRENZEN = Object.freeze({ jeFeld: 100, eintragBytes: 32 * 1024 });
 const EINTRAG = new Set(["id", "alt", "neu"]);
 const EINTRAG_ID = /^[A-Za-z0-9_.:-]{1,80}$/;
-const OBEN = new Set(["format", "epoche", "anfrage", "durch", "kern", "zellen", "eintraege"]);
+const OBEN = new Set(["format", "epoche", "anfrage", "durch", "kern", "zellen", "eintraege", "anhaengen"]);
 const ZELLE = new Set(["feld", "k", "alt", "neu"]);
 const KERNTEIL = new Set(["basis", "wert"]);
 const SCHLUESSEL = /^([^|]{1,64})\|(\d{4})-(\d{2})-(\d{2})$/;
 const VERSION = /^[0-9a-f]{32}$/;
 const ANFRAGE = /^[A-Za-z0-9_-]{8,64}$/;
+
+/* ANHÄNGEN (T-04, Betriebsprotokoll im Teilweg): Listenfelder, die der Teil-PUT NUR anhängt — `anhaengen: { protokoll: [Eintrag] }`.
+   Kein Erwartungswert, kein Konflikt: Der Server legt neue Einträge (Kennung `id`) VORN an, ein Eintrag mit bekannter Kennung wird
+   ignoriert (Wiederholung, andere Sitzung), nichts Bestehendes wird geändert oder entfernt. Die Kappung am Ende der Liste macht
+   allein der Server. Das ganze Feld bleibt Nur-Server (NUR_SERVER, `kern:protokoll` wird weiter abgewiesen). Nur für Rollen mit
+   Vollschreibrecht (sie sehen das Protokoll; für alle anderen schreibt die Kette es nach eigenen Regeln oder gar nicht).
+   Fähigkeit im GET: `teile.anhaengen` (ohne sie schickt die Oberfläche den Eintrag auf dem bisherigen Weg). */
+export const ANHANG_FELDER = Object.freeze(["protokoll"]);
+export const ANHANG_ROLLEN = Object.freeze(["leitung", "planer", "kunde"]);
+/** `behalten`: Kappung der Liste nach dem Anhängen (so viele hat die Oberfläche bisher höchstens behalten). */
+export const ANHANG_GRENZEN = Object.freeze({ jeFeld: 50, eintragBytes: 8 * 1024, zeitZeichen: 64, textZeichen: 2000, behalten: 300 });
+const ANHANG_EINTRAG = new Set(["id", "zeit", "text"]);
+
+/**
+ * Form der Anhänge: { feld: [{ id, zeit, text }] }, neueste zuerst. Nie dasselbe Feld zugleich als Kernfeld; keine doppelte Kennung.
+ * @returns {null | { grund: string, status: number, code: string }}
+ */
+function anhaengenFormFehler(a, kern, sitzung) {
+  const f = (grund, status = 422, code = "TEILE_UNGUELTIG") => ({ status, code, grund });
+  if (a === undefined) return null;
+  if (!a || typeof a !== "object" || Array.isArray(a)) return f("anhaengen ist kein Objekt.");
+  for (const feld of Object.keys(a)) {
+    if (!ANHANG_FELDER.includes(feld)) return f(`Das Feld ${feld.slice(0, 40)} wird nicht angehängt.`);
+    if (!ANHANG_ROLLEN.includes(sitzung.rolle)) return f(`Das Feld ${feld} ändert sich für diese Rolle nicht über die Teilspeicherung.`);
+    if (Object.prototype.hasOwnProperty.call(kern, feld)) return f(`Das Feld ${feld} kommt angehängt oder ganz, nicht beides.`);
+    const liste = a[feld];
+    if (!Array.isArray(liste) || !liste.length) return f(`Anhänge von ${feld}: keine Liste.`);
+    if (liste.length > ANHANG_GRENZEN.jeFeld) return f("Zu viele Einträge auf einmal — bitte in Schritten speichern.", 413, "TEILE_ZU_GROSS");
+    const gesehen = new Set();
+    for (const x of liste) {
+      if (!x || typeof x !== "object" || Array.isArray(x)) return f(`Anhang von ${feld}: Form ungültig.`);
+      for (const k of Object.keys(x)) if (!ANHANG_EINTRAG.has(k)) return f(`Anhang von ${feld}: unbekannte Angabe ${k.slice(0, 40)}.`);
+      if (typeof x.id !== "string" || !EINTRAG_ID.test(x.id)) return f(`Anhang von ${feld}: Kennung ungültig.`);
+      if (typeof x.zeit !== "string" || !x.zeit || x.zeit.length > ANHANG_GRENZEN.zeitZeichen) return f(`Anhang von ${feld}: Zeit ungültig.`);
+      if (typeof x.text !== "string" || !x.text || x.text.length > ANHANG_GRENZEN.textZeichen) return f(`Anhang von ${feld}: Text ungültig.`);
+      if (groesse(x) > ANHANG_GRENZEN.eintragBytes) return f("Eintrag zu groß.", 413, "TEILE_ZU_GROSS");
+      if (gesehen.has(x.id)) return f(`Anhang von ${feld} doppelt übergeben.`);
+      gesehen.add(x.id);
+    }
+  }
+  return null;
+}
 
 /** Stabiles JSON (Schlüssel sortiert, undefined wie fehlend). */
 export function stabil(x) {
@@ -196,7 +240,10 @@ export function teileFormFehler(r, sitzung) {
   if (zellen.length > TEILE_GRENZEN.zellen) return f("Zu viele Zellen auf einmal — bitte in Schritten speichern.", 413, "TEILE_ZU_GROSS");
   const eintraegeFehler = eintraegeFormFehler(r.eintraege, kern);
   if (eintraegeFehler) return f(eintraegeFehler.grund, eintraegeFehler.status, eintraegeFehler.code);
-  const nEintraege = r.eintraege === undefined ? 0 : Object.values(r.eintraege).reduce((n, l) => n + l.length, 0);
+  const anhangFehler = anhaengenFormFehler(r.anhaengen, kern, sitzung);
+  if (anhangFehler) return f(anhangFehler.grund, anhangFehler.status, anhangFehler.code);
+  const nEintraege = (r.eintraege === undefined ? 0 : Object.values(r.eintraege).reduce((n, l) => n + l.length, 0))
+    + (r.anhaengen === undefined ? 0 : Object.values(r.anhaengen).reduce((n, l) => n + l.length, 0));
   if (!felder.length && !zellen.length && !nEintraege) return f("Keine Änderung übergeben.");
   const gesehen = new Set();
   for (const z of zellen) {
@@ -397,6 +444,18 @@ export function teileAnwenden(sicht, mandantId, delta) {
     }
     if (kopie) neu[feld] = kopie;
     if (!beruehrt.kern.includes(feld)) beruehrt.kern.push(feld);
+  }
+  /* Anhänge (T-04): nur anhängen — neue Kennungen vorn in der angegebenen Reihenfolge, bekannte Kennungen ignoriert, nie ein
+     Konflikt; danach die Kappung am Ende (allein hier). Nichts Bestehendes wird verändert. Die Kennung des Anhangs zählt gegen
+     das, was die Sicht der Rolle zeigt (Voll-Rollen sehen das ganze Feld). */
+  for (const [feld, liste] of Object.entries(delta.anhaengen || {})) {
+    const ziel = Array.isArray(m[feld]) ? m[feld] : [];
+    const da = new Set();
+    for (const x of ziel) if (x && typeof x === "object" && x.id !== undefined && x.id !== null) da.add(String(x.id));
+    const neue = [];
+    for (const x of liste) { if (da.has(x.id)) continue; da.add(x.id); neue.push(x); }
+    if (!neue.length) continue;
+    neu[feld] = [...neue, ...ziel].slice(0, ANHANG_GRENZEN.behalten);
   }
   if (konfliktKern.length || konfliktZellen.length || konfliktEintraege.length)
     return { konflikt: { kern: konfliktKern, zellen: konfliktZellen, ...(konfliktEintraege.length ? { eintraege: konfliktEintraege } : {}) } };

@@ -1602,3 +1602,20 @@ zusammen. `src/speicher.js` `lies()` gibt nur diese an die Anwendung; bis dahin 
 - Browser-Nachweis mit Schalter an: `e2e/lesefenster-echtserver.spec.mjs` (je Rolle gleiche Texte der Ansichten wie ohne Fenster,
   Speichern, fremdes Schreiben beim Nachladen, Neuladen, offline; isoliert grün am 13.12.).
 - Messung und Einschalten: gesondert.
+
+### 7.x Betriebsprotokoll im Teilweg anhängen (T-04)
+
+- **Problem:** Leitungsaktionen wie „Antrag entscheiden“ und „Person anlegen“ legen einen Eintrag im Betriebsprotokoll (`protokoll`) an. Das Feld
+  ist Nur-Server im Teilweg; die Oberfläche fiel auf den Voll-PUT zurück, und der scheitert bei einem Bestand über dem Anfragelimit (413).
+- **Lösung:** Der Teil-PUT trägt ein Feld `anhaengen: { protokoll: [{ id, zeit, text }] }` (neueste zuerst). Der Server legt Einträge mit
+  unbekannter Kennung vorn an, ignoriert bekannte Kennungen (Wiederholung, Eintrag einer anderen Sitzung), ändert und entfernt nichts und kappt
+  allein am Ende der Liste (300 Einträge). Kein Erwartungswert, nie ein Konflikt; die übrigen Segmente des Rumpfs gelten wie bisher
+  (alles oder nichts). Das ganze Kernfeld `protokoll` bleibt Nur-Server (422). Der Anhang wird nur für Rollen mit Vollschreibrecht (Leitung,
+  Planung, Kundenrolle) angenommen; für alle anderen schreibt weiter der Voll-PUT nach den Regeln der Kette.
+- **Fähigkeit statt Schalter:** Der GET meldet `teile.anhaengen: ["protokoll"]` (nur mit `CENTRIC_TEILSPEICHERUNG`, nur diesen Rollen). Eine ältere
+  Oberfläche kennt das Feld nicht und bleibt beim Rückfall; eine neue Oberfläche an einem älteren Server sieht die Fähigkeit nicht und bleibt
+  ebenfalls beim Rückfall. Ein eigener Verhaltensschalter ist nicht nötig.
+- **Oberfläche:** `teilkonflikt.js` bildet den Anhang nur, wenn die lokale Liste aus neuen Einträgen vorn und einem Anfang der Basis besteht
+  (am Ende darf sie wegen der lokalen Kappung auf 200/300 kürzer sein); alles andere (Ändern, Entfernen, Umsortieren, ungültige Einträge) bleibt
+  ein Rückfall auf den Voll-PUT mit der bisherigen Zusammenführung (`logMischen`).
+- **Prüfungen:** `pruefungen/protokoll-anhaengen.test.js` (in `pruefung:wp48-teilweg`), `e2e/grossbetrieb-ueber-limit.spec.mjs` (A4, A4b, A5b).

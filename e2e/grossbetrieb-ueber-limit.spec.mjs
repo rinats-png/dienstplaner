@@ -14,8 +14,9 @@
 
    Ergebnis, das die Spec festhält (Stand der Prüfung): Anmelden, Plan ändern, Stempeln, Antrag stellen, Personal ändern und Einstellung
    speichern gehen über den Teil-PUT. „Antrag entscheiden“ und „Person anlegen“ (Leitung) legen einen Eintrag im Betriebsprotokoll an
-   (`protokoll`), den der Teilweg nicht trägt: Rückfall auf den Voll-PUT, über dem Limit 413 mit Meldung (nichts geht still verloren).
-   Ab einer Belegschaft, deren Kernfeld `personen` die Grenze eines Teil-PUT (1 MB) übersteigt, fällt jeder Schreibvorgang der Leitung zurück.
+   (`protokoll`); seit T-04 geht er als reines Anhängen (`anhaengen.protokoll`, Fähigkeit `teile.anhaengen`) über den Teil-PUT — beide
+   Aktionen speichern auch über dem Anfragelimit ohne Voll-PUT, der Protokolleintrag steht nach dem Neuladen im Stand, und zwei
+   gleichzeitige Sitzungen verlieren keinen Eintrag (A4/A4b/A5b). Ab einer Belegschaft, deren Kernfeld `personen` die Grenze eines Teil-PUT (1 MB) übersteigt, fällt jeder Schreibvorgang der Leitung zurück.
 
    Fälle, in denen die Oberfläche trotz Teilweg auf den Voll-PUT zurückfällt (src/app/teilkonflikt.js deltaRoh, teilweg-steuerung.js):
    kein Betrieb im lokalen Stand, Form eines Zellfelds verändert, Schlüssel ungültig, Feld ohne bekannte Basisversion, Löschen eines
@@ -140,7 +141,7 @@ test.describe.serial(`Großbetrieb über dem Anfragelimit (${MODUS})`, () => {
       if (m === "GET") return;
       if (u.pathname === "/api/bestand" && m === "PUT") s.voll.push({ status: r.status(), bytes: (r.request().postData() || "").length, body: s.mitKoerper ? r.request().postData() : undefined });
       else if (u.pathname === "/api/bestand/teile" && m === "POST") s.teile.push({ status: r.status(), code: await r.json().then((j) => j.code || null).catch(() => null),
-        inhalt: (() => { try { const b = r.request().postDataJSON(); return `zellen ${(b.zellen || []).map((z) => `${z.feld}:${z.k}=${z.neu}`).join(",")} kern ${Object.keys(b.kern || {}).join(",")} eintraege ${(b.eintraege || []).length}`; } catch { return "?"; } })() });
+        inhalt: (() => { try { const b = r.request().postDataJSON(); return `zellen ${(b.zellen || []).map((z) => `${z.feld}:${z.k}=${z.neu}`).join(",")} kern ${Object.keys(b.kern || {}).join(",")} eintraege ${(b.eintraege || []).length} anhaengen ${Object.entries(b.anhaengen || {}).map(([f, l]) => `${f} ${l.length}`).join(",")}`; } catch { return "?"; } })() });
       if (!/anmelden|abmelden/.test(u.pathname)) s.schreib.push(`${m} ${u.pathname} ${r.status()}`);
     });
     const t0 = Date.now();
@@ -295,28 +296,59 @@ test.describe.serial(`Großbetrieb über dem Anfragelimit (${MODUS})`, () => {
     await geheZu(l.page, "Anträge");
     await l.page.getByLabel("Anmerkung an die Person (freiwillig)").first().fill("Genehmigt im Großbetrieb-Test.");
     await l.page.getByRole("button", { name: "Genehmigen" }).first().click();
-    /* Die Entscheidung der Leitung legt im Bestand der Seite einen Protokolleintrag an (`protokoll`). Dieses Feld trägt der Teilweg nicht
-       (server/lib/teilweg.mjs NUR_SERVER, für Beschäftigte ausgenommen, src/app/teilkonflikt.js L-01): die Oberfläche nimmt den Voll-PUT,
-       und der liegt bei diesem Betrieb über dem Anfragelimit. Beide Ausgänge werden geprüft; welcher gilt, hält MESSUNG fest. */
+    /* Die Entscheidung der Leitung legt im Bestand der Seite einen Protokolleintrag an (`protokoll`). Seit T-04 geht er als Anhang über den
+       Teil-PUT (kein Voll-PUT, der über dem Limit 413 ergäbe). */
     await expect.poll(() => l.schreib.length, { timeout: 30000 }).toBeGreaterThan(nL);
-    await expect.poll(async () => l.voll.length || ((await antrag()) || {}).status === "genehmigt", { timeout: 30000, intervals: [1000] }).toBeTruthy();
+    await expect.poll(async () => ((await antrag()) || {}).status, { timeout: 30000, intervals: [1000] }).toBe("genehmigt");
     wege.push(`Antrag entscheiden (Leitung): ${weg_(l, nL)}`);
-    const abgewiesen = l.voll.some((v) => v.status === 413);
-    mess("Antrag entscheiden: Voll-PUT über dem Limit (413)", abgewiesen ? "ja" : "nein", "");
-    if (abgewiesen) {
-      /* LÜCKE: Entscheiden geht über dem Limit nicht. Verlustfrei und verständlich: Meldung mit Ausweg, Server unverändert, Eingabe bleibt auf der Seite. */
-      await expect(l.page.getByText("Der Bestand ist zu groß geworden").first()).toBeVisible({ timeout: 20000 });
-      await expect(l.page.getByRole("button", { name: "Als Datei sichern" }).first()).toBeVisible();
-      expect(((await antrag()) || {}).status, "nichts halb geschrieben").toBe("offen");
-    } else {
-      expect(l.voll, "Entscheidung ohne Voll-PUT").toEqual([]);
-      await b.page.reload({ waitUntil: "load" });
-      await geheZu(b.page, "Anliegen");
-      await expect(b.page.getByText("Genehmigt im Großbetrieb-Test.").first()).toBeVisible({ timeout: 20000 });
-    }
+    expect(l.voll, "Entscheidung ohne Voll-PUT (auch nicht mit 413)").toEqual([]);
+    expect(l.teile.every((x) => x.status === 200), "alle Teil-PUT angenommen").toBe(true);
+    expect(l.teile.some((x) => /anhaengen protokoll 1/.test(x.inhalt)), "Protokolleintrag als Anhang übertragen").toBe(true);
+    const eintrag = async () => (((await H.betrieb(lt)).m.protokoll) || []).filter((x) => x.text === "Antrag entschieden");
+    expect((await eintrag()).length, "Protokolleintrag auf dem Server").toBeGreaterThan(0);
+    await b.page.reload({ waitUntil: "load" });
+    await geheZu(b.page, "Anliegen");
+    await expect(b.page.getByText("Genehmigt im Großbetrieb-Test.").first()).toBeVisible({ timeout: 20000 });
+    /* Neuladen der Leitung: Antrag und Protokolleintrag stehen im Stand der Seite (derselbe Eintrag, keine Doppelung). */
+    await l.page.reload({ waitUntil: "load" });
+    await l.page.waitForSelector(".m-tabs, .kopfleiste", { timeout: 30000 });
+    const nachNeuladen = await eintrag();
+    expect(nachNeuladen.length, "Neuladen: genau ein Protokolleintrag zur Entscheidung").toBe(1);
+    expect(new Set(nachNeuladen.map((x) => x.id)).size).toBe(nachNeuladen.length);
     expect([...l.schreib, ...b.schreib].filter((x) => / (4\d\d|5\d\d)$/.test(x) && !/ 413$/.test(x)), "keine anderen Fehlerantworten").toEqual([]);
     expect(b.fehler, "Konsole und Netz (Beschäftigte)").toEqual([]);
     await b.context.close(); await l.context.close();
+  });
+
+  test("A4b Zwei Sitzungen hängen gleichzeitig Protokolleinträge an (alter Stand, Teil-PUT über dem Limit): beide bleiben, nichts geht verloren", async () => {
+    test.setTimeout(300000);
+    const t1 = await H.anmelden(H.codes.leitung), t2 = await H.anmelden(H.codes.leitung);   // zwei Sitzungen derselben Leitung
+    const g1 = await H.api("/api/bestand", { token: t1 }), g2 = await H.api("/api/bestand", { token: t2 });
+    expect(g1.d.teile.anhaengen, "Fähigkeit angeboten (Leitung)").toEqual(["protokoll"]);
+    expect(g2.d.teile.anhaengen, "Fähigkeit angeboten (zweite Sitzung)").toEqual(["protokoll"]);
+    const vorher = (g1.d.bestand.mandanten[0].protokoll || []).length;
+    const eintrag = (id, text) => ({ id, zeit: "14.11.2026, 10:00:00", text });
+    const senden = (t, g, ...liste) => H.api("/api/bestand/teile", { methode: "POST", token: t, rumpf: { format: 1, epoche: g.d.teile.epoche, durch: "E2E Großbetrieb", anhaengen: { protokoll: liste } } });
+    const [a, b] = await Promise.all([senden(t1, g1, eintrag("l_e2e_a1", "Sitzung eins")), senden(t2, g2, eintrag("l_e2e_b1", "Sitzung zwei"))]);
+    expect([a.status, b.status], `beide angenommen (${a.text}${b.text})`).toEqual([200, 200]);
+    /* Dritter Schritt auf dem ganz alten Stand von Sitzung eins, dazu die Wiederholung des ersten Eintrags (ignoriert). */
+    const c = await senden(t1, g1, eintrag("l_e2e_a2", "Sitzung eins, noch einer"), eintrag("l_e2e_a1", "Sitzung eins"));
+    expect(c.status).toBe(200);
+    const { m } = await H.betrieb(t1);
+    const ids = (m.protokoll || []).map((x) => x.id);
+    expect(ids.filter((i) => i.startsWith("l_e2e_")).sort()).toEqual(["l_e2e_a1", "l_e2e_a2", "l_e2e_b1"]);
+    expect(ids.length, "nichts sonst verändert, genau drei neu").toBe(vorher + 3);
+    expect(ids.slice(0, 1)).toEqual(["l_e2e_a2"]);
+    /* Beschäftigte (auch mit Planungsrecht: Rolle „mitarbeiter“) bekommen die Fähigkeit nicht, der Server nimmt den Anhang von ihnen nicht an. */
+    const tm = await H.anmelden(H.codes.planer);
+    const gm = await H.api("/api/bestand", { token: tm });
+    expect(gm.d.teile.anhaengen).toBeUndefined();
+    const am = await senden(tm, gm, eintrag("l_e2e_m001", "Beschäftigte"));
+    expect(am.status).toBe(422);
+    /* Das ganze Feld bleibt Nur-Server. */
+    const ers = await H.api("/api/bestand/teile", { methode: "POST", token: t1, rumpf: { format: 1, epoche: g1.d.teile.epoche, kern: { protokoll: { basis: "0".repeat(32), wert: [] } } } });
+    expect(ers.status).toBe(422);
+    expect((await H.betrieb(t1)).m.protokoll.length, "weder Ersetzen noch der Anhang der Beschäftigten hat etwas verändert").toBe(vorher + 3);
   });
 
   test("A5 Personal ändern (bestehende Person bearbeiten) und Einstellung speichern; Neuladen konsistent", async ({ browser }) => {
@@ -355,7 +387,7 @@ test.describe.serial(`Großbetrieb über dem Anfragelimit (${MODUS})`, () => {
     await s.context.close();
   });
 
-  test("A5b Person anlegen (Leitung): Ausgang über dem Limit wird ausgewiesen (Teil-PUT oder 413 mit Meldung, nichts geht still verloren)", async ({ browser }) => {
+  test("A5b Person anlegen (Leitung): über dem Limit gespeichert (Teil-PUT mit angehängtem Protokolleintrag), Neuladen konsistent", async ({ browser }) => {
     test.setTimeout(300000);
     const lt = await H.anmelden(H.codes.leitung);
     const s = await oeffnen(browser, H, "leitung");
@@ -368,15 +400,18 @@ test.describe.serial(`Großbetrieb über dem Anfragelimit (${MODUS})`, () => {
     await neu.getByLabel("Eintritt").fill("2026-11-01");
     await neu.getByRole("button", { name: "Hinzufügen" }).click();
     const angelegt = async () => ((await H.betrieb(lt)).m.personen || []).filter((p) => p.nachname === "Grossbetrieb").length;
-    await expect.poll(async () => s.voll.length || (await angelegt()), { timeout: 30000, intervals: [1000] }).toBeTruthy();
+    await expect.poll(angelegt, { timeout: 30000, intervals: [1000] }).toBe(1);
     wege.push(`Person anlegen (Leitung): ${weg_(s, n0)}`);
-    if (s.voll.some((v) => v.status === 413)) {
-      mess("Person anlegen: Voll-PUT über dem Limit (413)", "ja", "");
-      await expect(s.page.getByText("Der Bestand ist zu groß geworden").first()).toBeVisible({ timeout: 20000 });
-      expect(await angelegt(), "nichts halb geschrieben").toBe(0);
-    } else {
-      expect(await angelegt()).toBe(1);
-    }
+    expect(s.voll, "ohne Voll-PUT (auch nicht mit 413)").toEqual([]);
+    expect(s.teile.every((x) => x.status === 200), "alle Teil-PUT angenommen").toBe(true);
+    expect(s.teile.some((x) => /anhaengen protokoll 1/.test(x.inhalt)), "Protokolleintrag als Anhang übertragen").toBe(true);
+    const eintraege = async () => (((await H.betrieb(lt)).m.protokoll) || []).filter((x) => /Grossbetrieb/.test(x.text));
+    expect((await eintraege()).length, "Protokolleintrag auf dem Server").toBe(1);
+    await s.page.reload({ waitUntil: "load" });
+    await s.page.waitForSelector(".m-tabs, .kopfleiste", { timeout: 30000 });
+    expect(await angelegt(), "Neuladen: genau eine neue Person").toBe(1);
+    expect((await eintraege()).length, "Neuladen: genau ein Protokolleintrag").toBe(1);
+    expect(s.schreib.filter((x) => / (4\d\d|5\d\d)$/.test(x) && !/einladung\/stapel 404$/.test(x)), "keine Fehlerantworten (der Stapelweg der Einladungen ist hier nicht eingehängt)").toEqual([]);
     await s.context.close();
   });
 

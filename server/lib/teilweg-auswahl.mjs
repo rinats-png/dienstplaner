@@ -58,6 +58,8 @@ export const KERN_OHNE_FACHWIRKUNG = Object.freeze([]);
  *  trägt die Abwesenheit als eigenes Kernfeld mit und bleibt auf dem heutigen Weg). Nachweis: pruefungen/antrag-segmentweise.test.js
  *  (gespeicherter Stand byte-gleich zu Stufe 1). */
 export const EINTRAG_OHNE_FACHWIRKUNG = Object.freeze(["anfragen"]);
+/** T-04: Listenfelder, die der Teil-PUT nur anhängt (teilweg.mjs ANHANG_FELDER) und die die Fachprüfung nicht auswertet. */
+export const ANHANG_OHNE_FACHWIRKUNG = Object.freeze(["protokoll"]);
 
 const TAG = /^(\d{4})-(\d{2})-(\d{2})$/;
 const SCHLUESSEL = /\|(\d{4}-\d{2}-\d{2})$/;
@@ -108,7 +110,9 @@ export function teilwegMonate(rumpf, heute) {
   const eintraege = rumpf.eintraege === undefined ? {} : rumpf.eintraege;
   if (!objekt(eintraege)) return { rueckfall: "ungueltig" };
   /* Nur Anträge geändert (keine Zelle, kein Kernfeld): nur die Grenzmonate (waehle) werden gelesen. */
-  const nurEintraege = !zellen.length && !Object.keys(kern).length && Object.keys(eintraege).length > 0;
+  const anhaenge = rumpf.anhaengen === undefined ? {} : rumpf.anhaengen;
+  if (!objekt(anhaenge)) return { rueckfall: "ungueltig" };
+  const nurEintraege = !zellen.length && !Object.keys(kern).length && (Object.keys(eintraege).length > 0 || Object.keys(anhaenge).length > 0);
   if (Object.keys(kern).some((f) => !KERN_OHNE_FACHWIRKUNG.includes(f)))
     for (const mon of monateZwischen(tagPlus(heute, -HORIZONT_VOR), tagPlus(heute, HORIZONT_NACH))) monate.add(mon);
   if (!monate.size && !nurEintraege) return { rueckfall: "leer" };
@@ -125,6 +129,9 @@ export function c2Rueckfall(rumpf) {
   if (rumpf.kern !== undefined && (!objekt(rumpf.kern) || Object.keys(rumpf.kern).length)) return "kern";
   if (rumpf.eintraege !== undefined
     && (!objekt(rumpf.eintraege) || Object.keys(rumpf.eintraege).some((f) => !EINTRAG_OHNE_FACHWIRKUNG.includes(f)))) return "eintrag";
+  /* T-04: angehängte Protokolleinträge liegen im Kern und werten die Fachprüfung nicht aus (kein Horizont). */
+  if (rumpf.anhaengen !== undefined
+    && (!objekt(rumpf.anhaengen) || Object.keys(rumpf.anhaengen).some((f) => !ANHANG_OHNE_FACHWIRKUNG.includes(f)))) return "anhang";
   return null;
 }
 
