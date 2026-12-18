@@ -25,7 +25,7 @@ import { pruefeFunktionsbereiche } from "../server/lib/modul-funktionsdienst.mjs
 import { pruefeRotationEintrag } from "../server/lib/modul-rotation.mjs";
 import {
   BESTAND_VERSION, BEWUSSTE_BEFUNDE, ENGINE_HINWEISE, PLAN_BIS, PLAN_VON, STICHTAG, TESTBETRIEBE, TESTBETRIEBE_PERSONEN,
-  moduldaten, testbetriebBestand, testhausLinde, testklinikMitte, testladenEck, testwacheNord,
+  moduldaten, testbetriebBestand, testhausLinde, testklinikMitte, testladenEck, testwacheNord, testwerkOst,
 } from "../werkzeug/testbetriebe-bestand.mjs";
 
 vi.setConfig({ testTimeout: 120000 });
@@ -40,6 +40,7 @@ const ERWARTUNG = {
   pflege: { personen: 30, subplaner: 3, mitarbeiter: 20, pakete: ["pflege"], erzeuge: testhausLinde },
   klinik: { personen: 45, subplaner: 4, mitarbeiter: 30, pakete: ["klinik"], erzeuge: testklinikMitte },
   laden: { personen: 6, subplaner: 1, mitarbeiter: 2, pakete: [], erzeuge: testladenEck },
+  industrie: { personen: 36, subplaner: 3, mitarbeiter: 25, pakete: ["industrie"], erzeuge: testwerkOst },
 };
 const BETRIEBE = Object.keys(ERWARTUNG);
 
@@ -48,10 +49,10 @@ beforeAll(() => { vi.useFakeTimers({ toFake: ["Date"] }); vi.setSystemTime(new D
 afterAll(() => { vi.useRealTimers(); });
 
 describe("Betriebe und Personenliste", () => {
-  it("vier Betriebe mit den vereinbarten Kennungen und Funktionen", () => {
+  it("fünf Betriebe mit den vereinbarten Kennungen und Funktionen", () => {
     expect(TESTBETRIEBE.map((b) => b.schluessel)).toEqual(BETRIEBE);
-    expect(TESTBETRIEBE.map((b) => b.name)).toEqual(["Testwache Nord", "Testhaus Linde", "Testklinik Mitte", "Testladen Eck"]);
-    expect(TESTBETRIEBE.map((b) => b.branche)).toEqual(["sicherheit", "pflege", "klinik", "handel"]);
+    expect(TESTBETRIEBE.map((b) => b.name)).toEqual(["Testwache Nord", "Testhaus Linde", "Testklinik Mitte", "Testladen Eck", "Testwerk Ost"]);
+    expect(TESTBETRIEBE.map((b) => b.branche)).toEqual(["sicherheit", "pflege", "klinik", "handel", "produktion"]);
     for (const b of TESTBETRIEBE) expect(b.erzeuge().id).toBe(b.mandantId);
   });
 

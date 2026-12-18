@@ -1,5 +1,5 @@
 /* ==========================================================================
-   TESTBETRIEBE: vollständig synthetische Bestandsdaten für vier Testunternehmen
+   TESTBETRIEBE: vollständig synthetische Bestandsdaten für fünf Testunternehmen
 
    Betreiberfreigabe für synthetische Testunternehmen vom 17.12.2026 (Aktivierungsfreigabe). Reine Funktionen: kein Netz,
    keine Ablage, keine Uhr, keine Geheimnisse, keine Zahlungs- und keine Mailwirkung. Dieselbe Eingabe ergibt byte-gleiche
@@ -10,6 +10,7 @@
      pflege      m-testhaus-linde   Testhaus Linde     testhausLinde()
      klinik      m-testklinik-mitte Testklinik Mitte   testklinikMitte()
      laden       m-testladen-eck    Testladen Eck      testladenEck()
+     industrie   m-testwerk-ost     Testwerk Ost       testwerkOst()
 
    Jede Funktion liefert ein Mandant-Objekt in der Form des Bestands (src/lib/fachlogik.js baueMandant,
    server/lib/leerbetrieb.mjs): Standorte, Einheiten, Dienstarten mit Pausen nach § 4 ArbZG, Qualifikationen mit
@@ -774,6 +775,93 @@ LADEN.eingriffe = ({ w, lauf, m, eingriffRuhezeit, eingriffFolge, eingriffUnterb
 ];
 
 /* ==========================================================================
+   TESTWERK OST — Industrie, drei Linien mit durchgehendem Betrieb (Früh/Spät/Nacht), Anlagen, Maschinenqualifikationen
+   ========================================================================== */
+const WERK = {
+  schluessel: "industrie", praefix: "tw", namenStart: 130,
+  id: "m-testwerk-ost", name: "Testwerk Ost", branche: "produktion", einheitLabel: "Schichtgruppe", land: "SN",
+  kontakt: "leitung@beispiel.invalid", anschrift: "Beispielweg 5\n00000 Teststadt Ost\n(synthetischer Testbetrieb)",
+  sollWochenstunden: 38, maxUrlaub: 4, pakete: ["industrie"],
+  standorte: [{ id: "st1", name: "Werk Teststadt Ost", bundesland: "SN", lat: 51.05, lon: 13.74 }],
+  /* Durchgehender Betrieb: Montage und Presswerk besetzen alle sieben Tage gleich, die Instandhaltung nur werktags voll. */
+  einheiten: [
+    { id: "e1", name: "Linie 1 Montage", bedarf: { F: satz(3), S: satz(3), N: satz(2) } },
+    { id: "e2", name: "Linie 2 Presswerk", bedarf: { F: satz(3), S: satz(2), N: satz(2) } },
+    { id: "e3", name: "Instandhaltung", bedarf: { F: satz(2, 2, 1, 1), S: satz(1, 1, 0, 0) } },
+    { id: "e4", name: "Springerpool", pool: true },
+  ],
+  /* Katalog produktion: q1 Unterweisung Arbeitsschutz, q2 Maschinen- und Anlagenunterweisung, q3 Befähigte Person, q4 Elektrofachkraft,
+     q5 Schaltberechtigung, q6 Flurförderzeug, q7 Gefahrstoffunterweisung, q8 Erste Hilfe, q9 Brandschutzhelfer */
+  dienstarten: [
+    { id: "F", name: "Frühschicht", kurz: "F", start: "06:00", ende: "14:00", mindestQual: { q2: 1 } },
+    { id: "S", name: "Spätschicht", kurz: "S", start: "14:00", ende: "22:00", mindestQual: { q2: 1 } },
+    { id: "N", name: "Nachtschicht", kurz: "N", start: "22:00", ende: "06:00", mindestQual: { q2: 1 } },
+  ],
+  reihenfolge: ["N", "F", "S"],
+  erlaubtJeEinheit: { e1: ["F", "S", "N"], e2: ["F", "S", "N"], e3: ["F", "S"], e4: ["F", "S", "N"] },
+  qualifikationAnpassen: {},
+  personen: [],
+  eingriffe: null,
+};
+const wq = (mau, extra = {}) => ({ q1: "2027-06-30", q2: mau, q7: "2027-05-31", q8: "2027-09-30", ...extra });
+const MAU_BIS = ["2027-08-31", "2027-09-30", "2027-10-31", "2027-07-31", "2027-11-30", "2027-06-30"];
+const werkMitarbeiter = (einheit, funktion, n, ersatz = {}) => Array.from({ length: n }, (_, i) => ({
+  rolle: "mitarbeiter", funktion, einheit, ws: i % 5 === 4 ? 30 : 38, ...(i % 5 === 4 ? { tage: 4 } : {}),
+  q: wq(MAU_BIS[(i + einheit.length) % MAU_BIS.length], i % 4 === 0 ? { q6: "2027-04-30" } : {}), ...(ersatz[i] || {}),
+}));
+WERK.personen = [
+  { rolle: "leitung", funktion: "Werkleitung", einheit: "e1", ws: 40, schicht: false, q: wq("2027-09-30"), eintritt: "2015-03-01" },
+  { rolle: "planer", funktion: "Schichtplanung", einheit: "e1", ws: 40, schicht: false, q: wq("2027-08-31"), eintritt: "2018-06-01" },
+  { rolle: "subplaner", funktion: "Schichtführung Linie 1", einheit: "e1", ws: 38, q: wq("2027-10-31", { q3: true }), eintritt: "2017-01-01" },
+  { rolle: "subplaner", funktion: "Schichtführung Linie 2", einheit: "e2", ws: 38, q: wq("2027-09-15", { q3: true }), eintritt: "2019-04-01" },
+  { rolle: "subplaner", funktion: "Leitung Instandhaltung", einheit: "e3", ws: 38, q: wq("2027-11-15", { q3: true, q4: true, q5: "2028-01-31" }), eintritt: "2016-09-01" },
+  { rolle: "betriebsrat", funktion: "Anlagenbedienung (Betriebsrat)", einheit: "e1", ws: 38, q: wq("2027-07-15"), eintritt: "2014-05-01" },
+  ...werkMitarbeiter("e1", "Anlagenbedienung Montage", 11, { 2: { abw: [["urlaub", "2026-12-21", "2026-12-23"]] }, 6: { abw: [["urlaub", "2027-01-11", "2027-01-15"]] },
+    8: { abw: [["krank", "2026-12-07", "2026-12-09"]] } }),
+  ...werkMitarbeiter("e2", "Anlagenbedienung Presswerk", 12, {
+    1: { abw: [["urlaub", "2026-12-28", "2027-01-08"]] }, 5: { abw: [["krank", "2026-12-14", "2026-12-16"]] }, 9: { abw: [["urlaub", "2027-01-18", "2027-01-22"]] },
+    3: { q: wq("2026-11-30"), notiz: "Beispielbefund: Maschinen- und Anlagenunterweisung seit 30.11.2026 abgelaufen, wird für die Schichtbesetzung gezählt." } }),
+  ...Array.from({ length: 5 }, (_, i) => ({ rolle: "mitarbeiter", funktion: i < 2 ? "Elektrofachkraft Instandhaltung" : "Mechatronik Instandhaltung", einheit: "e3",
+    ws: 38, q: wq(MAU_BIS[i + 1], i < 2 ? { q3: true, q4: true, q5: "2027-12-31" } : { q3: i === 2 }), ...(i === 3 ? { abw: [["urlaub", "2026-12-21", "2026-12-31"]] } : {}) })),
+  { rolle: "mitarbeiter", funktion: "Springer Anlagenbedienung", einheit: "e4", ws: 30, tage: 4, springer: true, q: wq("2027-09-05") },
+  { rolle: "mitarbeiter", funktion: "Springer Anlagenbedienung", einheit: "e4", ws: 30, tage: 4, springer: true, q: wq("2027-07-05") },
+];
+WERK.eingriffe = ({ w, lauf, m, eingriffRuhezeit, eingriffUnterbesetzung }) => [
+  { art: "ruhezeit", ...eingriffRuhezeit(w, lauf, { aus: w.pids((p) => p.bereich === "e1" && p.rolle === "mitarbeiter" && !p.springer), ab: "2026-12-09", spaet: "S", frueh: "F" }) },
+  { art: "besetzung", ...eingriffUnterbesetzung(w, lauf, m, { aus: w.pids((p) => p.bereich === "e2" && p.rolle === "mitarbeiter"), ab: "2026-12-14", dienst: "S", einheit: "e2" }) },
+];
+/* Anlagen und Maschinenqualifikationen gehören zum Betrieb (Betriebsmittel der Art „anlage“, Kompetenzen je Anlage); die Schalter der drei
+   Industriemodule setzt die Leitung (Oberfläche). Die Anlage „Presse 3“ hat bewusst keinen Laufzeitkalender (Anzeige „nicht bewertbar“).
+   Der Server übernimmt Anlagen und Maschinenkompetenzen erst bei eingeschaltetem Modul; darum liegen sie nicht im Anlagebestand, sondern
+   in werkModuldatenAnwenden(): nach dem Einschalten schreibt die Leitung sie über den Vollweg (wie moduldaten()). */
+export function werkModuldatenAnwenden(m) {
+  const wochen = [true, true, true, true, true, true, true];
+  m.betriebsmittel = [
+    { id: "bm1", art: "anlage", name: "Montagelinie 1", mindestBesetzung: { F: 3, S: 3, N: 2 },
+      grundlage: "Gefährdungsbeurteilung GB-2026-01 vom 2026-02-01 (Beispiel)", laufzeit: { wochentage: wochen, ausnahmen: [{ datum: "2026-12-25", laeuft: false }, { datum: "2027-01-01", laeuft: false }] } },
+    { id: "bm2", art: "anlage", name: "Presswerk Straße A", mindestBesetzung: { F: 3, S: 2, N: 2 },
+      grundlage: "Gefährdungsbeurteilung GB-2026-02 vom 2026-02-01 (Beispiel)", laufzeit: { wochentage: [true, true, true, true, true, true, false], ausnahmen: [] } },
+    { id: "bm3", art: "anlage", name: "Presse 3", mindestBesetzung: { F: 1 } },
+  ];
+  m.kompetenzen = [
+    { id: "k1", name: "Bedienung Montagelinie 1", art: "geraet", betriebsmittelId: "bm1", wiederholungMonate: 12, befaehigtePerson: false, stufe: "", freigabeStelle: "",
+      grundlage: "§ 12 BetrSichV (zu prüfen)", pflichtFuer: [], zugedacht: [] },
+    { id: "k2", name: "Bedienung Presswerk Straße A", art: "geraet", betriebsmittelId: "bm2", wiederholungMonate: 12, befaehigtePerson: false, stufe: "", freigabeStelle: "",
+      grundlage: "§ 12 BetrSichV (zu prüfen)", pflichtFuer: [], zugedacht: [] },
+    { id: "k3", name: "Befähigte Person Montagelinie 1", art: "geraet", betriebsmittelId: "bm1", wiederholungMonate: 12, befaehigtePerson: true, stufe: "", freigabeStelle: "",
+      grundlage: "§ 2 Abs. 6 BetrSichV, TRBS 1203 (zu prüfen)", pflichtFuer: [], zugedacht: [] },
+  ];
+  for (const p of m.personen) {
+    const kn = [];
+    if (p.bereich === "e1" || p.rolle === "subplaner") kn.push("k1");
+    if (p.bereich === "e2") kn.push("k2");
+    if (p.funktion === "Schichtführung Linie 1") kn.push("k3");
+    p.kompetenzNachweise = kn.map((kid) => ({ kompetenzId: kid, ab: "2026-06-01", bis: kid === "k3" ? null : "2027-06-01", zurueckgenommen: null, durch: "Testdaten" }));
+  }
+  return m;
+}
+
+/* ==========================================================================
    MODULDATEN UND SCHALTER (Branchenmodule)
 
    Die Paketbuchung (m.pakete) und der Pilot (m.preisgestaltung.pilot) stehen schon im Betrieb. Schalter, Moduldaten und
@@ -845,6 +933,7 @@ const MODULE = {
       e3: [{ id: "b3a", name: "Behandlungsplätze 1 bis 6", soll: { F: 2, S: 1, N: 1 } }],
     },
   },
+  industrie: { schalter: { anlagen: { ...MODUL_AN }, maschinenqual: { ...MODUL_AN }, kontimodelle: { ...MODUL_AN } }, offeneBestaetigung: [], felder: {} },
   laden: { schalter: {}, offeneBestaetigung: [], felder: {} },
 };
 
@@ -859,6 +948,7 @@ function mitModulenAnreichern(m, schluessel) {
   const d = moduldaten(schluessel);
   m.einstellungen.branchenmodule = d.schalter;
   Object.assign(m, d.felder);
+  if (schluessel === "industrie") werkModuldatenAnwenden(m);
   for (const e of m.einheiten) if (d.einheitenBereiche[e.id]) e.bereiche = d.einheitenBereiche[e.id];
   return m;
 }
@@ -871,6 +961,7 @@ const BETRIEBE = [
   { schluessel: "pflege", cfg: LINDE, beschreibung: "Pflegeeinrichtung, drei Wohnbereiche, Früh/Spät/Nacht, Fachkraftquote" },
   { schluessel: "klinik", cfg: KLINIK, beschreibung: "Krankenhaus, drei Stationen, OP, Ärztlicher Dienst, Springer" },
   { schluessel: "laden", cfg: LADEN, beschreibung: "Kleines Unternehmen, ein Standort, einfache Planung" },
+  { schluessel: "industrie", cfg: WERK, beschreibung: "Produktionsbetrieb, drei Linien im durchgehenden Betrieb, Anlagen und Maschinenqualifikationen" },
 ];
 const ERGEBNIS = new Map();
 function gebaut(cfg) {
@@ -887,11 +978,12 @@ export const testwacheNord = (o) => betrieb(WACHE, o);
 export const testhausLinde = (o) => betrieb(LINDE, o);
 export const testklinikMitte = (o) => betrieb(KLINIK, o);
 export const testladenEck = (o) => betrieb(LADEN, o);
+export const testwerkOst = (o) => betrieb(WERK, o);
 
 /** Kennung, Mandant-Id, Name, Branche und Erzeuger je Betrieb. */
 export const TESTBETRIEBE = Object.freeze(BETRIEBE.map(({ schluessel, cfg, beschreibung }) => Object.freeze({
   schluessel, mandantId: cfg.id, name: cfg.name, branche: cfg.branche, beschreibung,
-  erzeuge: { sicherheit: testwacheNord, pflege: testhausLinde, klinik: testklinikMitte, laden: testladenEck }[schluessel],
+  erzeuge: { sicherheit: testwacheNord, pflege: testhausLinde, klinik: testklinikMitte, laden: testladenEck, industrie: testwerkOst }[schluessel],
 })));
 
 /** Bestandsobjekt im Format von POST /api/bestand-anlegen; `betriebe` sind Schlüssel (Vorgabe: alle vier). */
@@ -934,6 +1026,11 @@ export const BEWUSSTE_BEFUNDE = Object.freeze({
     { art: "nachweis", schwere: "danger", anlass: "Geräteeinweisung Medizinprodukte seit 30.11.2026 abgelaufen, die Person steht im Frühdienst." },
     { art: "ruhezeit", schwere: "danger", anlass: "Spätdienst, am nächsten Tag Frühdienst: nur 8 Stunden Ruhezeit." },
     { art: "besetzung", schwere: "warn", anlass: "Spätdienst auf Station 1A wegen kurzfristiger Krankmeldung um eine Person unterbesetzt." },
+  ]),
+  industrie: Object.freeze([
+    { art: "nachweis", schwere: "danger", anlass: "Maschinen- und Anlagenunterweisung seit 30.11.2026 abgelaufen, die Person steht im Presswerk in der Schicht." },
+    { art: "ruhezeit", schwere: "danger", anlass: "Spätschicht, am nächsten Tag Frühschicht: nur 8 Stunden Ruhezeit." },
+    { art: "besetzung", schwere: "warn", anlass: "Spätschicht im Presswerk wegen kurzfristiger Krankmeldung um eine Person unterbesetzt." },
   ]),
   laden: Object.freeze([
     { art: "ruhezeit", schwere: "danger", anlass: "Spätdienst, am nächsten Tag Frühdienst: weniger als 11 Stunden Ruhezeit." },
