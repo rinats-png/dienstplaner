@@ -5,7 +5,7 @@ import { C, avatarToene } from "../farben.js";
 import { Icon } from "../gestalt/icons.jsx";
 import { Pille, Trend } from "../gestalt/bausteine.jsx";
 import { kontrastVon } from "../gestalt/lesbar.js";
-import { istDunkel, lesbar, NUM } from "./thema.js";
+import { istDunkel, lesbar, NUM } from "./thema.js"; import { schichtTon, schichtFlaeche } from "../lib/abdunkeln.js";
 
 /** Einheitlicher Leerzustand — mit Symbol, Erklärung und optionalem Weg. */
 export const Leer = ({ titel, text, symbol = "kreis-leer", aktion }) => (
@@ -145,7 +145,7 @@ export const Planzelle = ({ da, unten, aktiv, ausfall, onClick, title }) => {
   return (
     <div {...klickbar(onClick, title || `${da.name}${unten ? ` · ${unten}` : ""}`)}
       title={title || `${da.name}${unten ? ` · ${unten}` : ""}`} className="planzelle"
-      style={{ background: `${da.farbe}1C`, color: planzellenSchrift(da.farbe, 5.4), cursor: onClick ? "pointer" : "default",
+      style={{ background: schichtFlaeche(da.farbe), color: planzellenSchrift(schichtTon(da.farbe), 5.4), cursor: onClick ? "pointer" : "default",
         minHeight: 34, outline: aktiv ? `2px solid ${C.accent}` : "none",
         textDecoration: ausfall ? "line-through" : "none", opacity: ausfall ? .5 : 1 }}>
       <div className="oben">{da.kurz}</div>

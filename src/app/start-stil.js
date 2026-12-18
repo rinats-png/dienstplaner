@@ -1,0 +1,278 @@
+/* ==========================================================================
+   STARTSEITEN — Bento-Aufbau nach der Designreferenz (design/referenz/, Ansicht 00 „Start“ und 43 „Telefon Heute“)
+
+   Desktop (src/komponenten/startkacheln.jsx, eingehängt in src/ansichten/prioritaeten.jsx):
+     Gruß · Schnellwege (Kacheln mit Symbolchip und Pfeil) · Raster aus 12 Spalten mit der dunklen Heldenkachel
+     „Heute im Dienst“, „Heute zu erledigen“, „Diese Woche“ und „Prüfung“.
+   Telefon (src/komponenten/telefon-heute.jsx, eingehängt in MHeute): Kopf mit Gruß und Kürzel, Heldenkachel des
+     Dienstes, Wochenleiste, zwei Kacheln (Stunden, Tausch).
+
+   Nur Variablen: die Tokens von W4 (--v4-…, Rückfall --c-…), die Rahmenwerte (--rahmen-…, rahmen-stil.js), die
+   Seitenleistenwerte (--sl-…, Referenz --hero-ink/--hero-muted/--hero-fl) und die Radiusstufen. Keine Literale.
+   Die Heldenfläche ist die Referenzfarbe --hero (tokens.js: hero → sidebar).
+   ========================================================================== */
+
+export const startStil = () => `
+:root{ --st-kachel:var(--rahmen-kachel); --st-r:var(--rahmen-r-kachel);
+  --st-hero:var(--v4-sidebar, var(--c-sidebar)); --st-hero-ink:var(--sl-schrift); --st-hero-leise:var(--sl-schrift-leise);
+  --st-hero-fl:var(--sl-hover); --st-hero-an:var(--sl-an);
+  --st-akzent:var(--v4-accent, var(--c-accent)); --st-akzent-h:var(--v4-accent-light, var(--c-accent-light));
+  --st-still:var(--v4-flaeche-still, var(--c-flaeche-still)); --st-text:var(--v4-text, var(--c-text));
+  --st-dim:var(--v4-dim, var(--c-dim)); }
+
+/* ------------------------------- Desktop -------------------------------- */
+.st-gruss{display:flex; align-items:flex-end; gap:16px; flex-wrap:wrap; margin:0 0 20px;}
+.st-gruss h1{margin:0; font-size:34px; font-weight:600; letter-spacing:-.025em; line-height:1.1; color:var(--st-text);}
+.st-gruss p{margin:6px 0 0; color:var(--st-dim); font-size:15px;}
+/* W36 (Referenz 00): Bereichsumschalter oben rechts im Seitenkopf als eine Pille wie der Umschalter .seg — gewählter
+   Bereich graue Pille, halbfett, mit Innenrand in steuer (die Wahl hängt nicht nur am Flächenton). */
+.st-gruss{justify-content:space-between;}
+.st-bereich{display:flex; flex-wrap:wrap; gap:2px; padding:4px; background:var(--st-kachel); box-shadow:var(--schatten);
+  border-radius:var(--v4-r-pille); max-width:100%;}
+.st-bereich-knopf{border:0; background:transparent; color:var(--st-text); border-radius:var(--v4-r-pille);
+  padding:7px 14px; font:inherit; font-size:13.5px; cursor:pointer;}
+.st-bereich-knopf:hover{background:var(--st-still);}
+/* Telefon: Die Leiste bricht in Zeilen um; eine Pille über mehrere Zeilen würde zum Oval, das die Namen anschneidet. */
+@media (max-width: 640px){ .st-bereich, .st-bereich-knopf{border-radius:var(--v4-r-gross);} }
+.st-bereich-knopf[aria-pressed="true"]{background:var(--st-still); color:var(--st-text); font-weight:660;
+  box-shadow:inset 0 0 0 1px var(--v4-steuer);}
+.st-aktionen{display:grid; grid-template-columns:repeat(auto-fit, minmax(220px, 1fr)); gap:16px; margin:0 0 16px;}
+.st-aktion{display:flex; align-items:center; gap:14px; min-height:68px; padding:14px 16px 14px 18px; border:0;
+  background:var(--st-kachel); border-radius:var(--st-r); box-shadow:var(--schatten); color:var(--st-text);
+  font-family:inherit; text-align:left; cursor:pointer;}
+.st-aktion b{display:block; font-size:15px; font-weight:600;}
+.st-aktion small{display:block; color:var(--st-dim); font-size:13px; margin-top:1px;}
+.st-chip{width:40px; height:40px; border-radius:var(--v4-r-mittel); display:grid; place-items:center; flex:none;
+  background:var(--st-akzent-h); color:var(--st-akzent);}
+.st-chip.rot{background:var(--v4-danger-light, var(--c-danger-light)); color:var(--v4-danger, var(--c-danger));}
+.st-chip.orange{background:var(--v4-warn-light, var(--c-warn-light)); color:var(--v4-warn, var(--c-warn));}
+.st-chip.blau{background:var(--v4-info-light, var(--st-still)); color:var(--v4-info, var(--c-violet));}
+.st-pfeil{margin-left:auto; width:38px; height:38px; border-radius:var(--v4-r-pille); display:grid; place-items:center;
+  background:var(--st-still); color:var(--st-text); flex:none;}
+.st-k .st-pfeil{border:0; cursor:pointer; font-family:inherit;}
+
+.st-bento{display:grid; grid-template-columns:repeat(12, minmax(0, 1fr)); gap:16px; margin:0 0 var(--block);}
+.st-k{background:var(--st-kachel); border-radius:var(--st-r); padding:22px; display:flex; flex-direction:column; gap:16px;
+  box-shadow:var(--schatten); min-width:0; color:var(--st-text);}
+.st-kk{display:flex; align-items:center; gap:12px;}
+.st-kk h2{margin:0; font-size:16px; font-weight:600; letter-spacing:-.01em;}
+.st-kk small{display:block; color:var(--st-dim); font-size:13px; margin-top:1px;}
+.st-held{grid-column:span 5; grid-row:span 2; background:var(--st-hero); color:var(--st-hero-ink);}
+.st-held .st-kk small, .st-held .leise{color:var(--st-hero-leise);}
+.st-held .st-chip, .st-held .st-pfeil{background:var(--st-hero-fl); color:var(--st-hero-ink);}
+.st-erledigen{grid-column:span 4;} .st-woche{grid-column:span 3;} .st-pruefung{grid-column:span 7;} .st-lage{grid-column:span 4;}
+.st-bento.ohne-held .st-erledigen{grid-column:span 6;} .st-bento.ohne-held .st-woche{grid-column:span 6;}
+@media (max-width: 1180px){ .st-bento > .st-k{grid-column:1 / -1; grid-row:auto;} }
+.st-gross{font-size:56px; font-weight:600; letter-spacing:-.045em; line-height:1; font-variant-numeric:tabular-nums;}
+.st-mittel{font-size:30px; font-weight:600; letter-spacing:-.03em; line-height:1; font-variant-numeric:tabular-nums;}
+.st-leise{color:var(--st-dim);}
+.st-unten{margin-top:auto;}
+
+.st-ringzeile{display:flex; align-items:center; gap:26px; flex-wrap:wrap;}
+.st-ring{position:relative; width:150px; height:150px; flex:none;}
+.st-ring svg{display:block; transform:rotate(-90deg);}
+.st-ring .spur{stroke:var(--st-hero-an);} .st-ring .wert{stroke:var(--v4-akzent-auf-dunkel, var(--c-accent-orig));}
+.st-ring div{position:absolute; inset:0; display:grid; place-content:center; text-align:center;}
+.st-ring b{font-size:36px; font-weight:600; letter-spacing:-.03em; font-variant-numeric:tabular-nums;}
+.st-status small{display:block; font-size:12px; font-weight:600; letter-spacing:.1em; text-transform:uppercase;
+  color:var(--st-hero-leise);}
+.st-status b{display:block; font-size:22px; font-weight:600; letter-spacing:-.02em; line-height:1.2; margin-top:6px;}
+.st-zeilen{display:grid; gap:8px;}
+.st-zeile{display:flex; flex-wrap:wrap; align-items:center; gap:12px; padding:12px 16px; border-radius:var(--v4-r-gross); background:var(--st-hero-fl);
+  min-width:0;}
+.st-zeile .name{font-weight:600; min-width:0; overflow-wrap:anywhere;} .st-zeile .zeit{color:var(--st-hero-leise); font-variant-numeric:tabular-nums;}
+.st-punkt{width:8px; height:8px; border-radius:50%; flex:none;}
+.st-leute{margin-left:auto; display:flex; padding-left:6px;}
+.st-ava{width:30px; height:30px; border-radius:50%; display:grid; place-items:center; font-size:11px; font-weight:600;
+  margin-left:-6px; background:var(--st-hero-an); color:var(--st-hero-ink); box-shadow:0 0 0 2px var(--st-hero);}
+.st-anz{padding:3px 9px; border-radius:var(--v4-r-pille); background:var(--st-hero-an); font-size:12px; font-weight:600;
+  font-variant-numeric:tabular-nums; flex:none;}
+.st-anz.fehlt{background:var(--v4-danger-light, var(--c-danger-light)); color:var(--v4-danger, var(--c-danger));}
+.st-werte{display:grid; grid-template-columns:repeat(3, minmax(0, 1fr)); gap:10px;}
+.st-wert{padding:14px 16px; border-radius:var(--v4-r-gross); background:var(--st-hero-fl);}
+.st-wert small{display:block; color:var(--st-hero-leise); font-size:13px;}
+.st-wert b{display:block; font-size:20px; font-weight:600; margin-top:4px; font-variant-numeric:tabular-nums;}
+/* Telefon, lange Namen. Lagebild gestapelt auf volle Breite: mit flex-start wüchsen die Namen auf ihre Textlänge und schöben
+   die Seite breiter. Umbrechende Reiterleisten (.seg-umbruch): lange Einheitsnamen brechen im Knopf um. */
+@media (max-width: 560px){ div.dienstliste .zeile{align-items:stretch;} }
+@media (max-width: 640px){ .seg-umbruch{min-width:0; max-width:100%;} .seg-umbruch .seg button{white-space:normal; flex-shrink:1; max-width:100%;} }
+/* Telefon: drei Kacheln sind schmaler als „Eingestempelt“ – zwei nebeneinander, die letzte über die volle Breite. */
+@media (max-width: 420px){ .st-werte{grid-template-columns:repeat(2, minmax(0, 1fr));} .st-wert:last-child{grid-column:1 / -1;} }
+.st-knoepfe{display:flex; gap:10px; flex-wrap:wrap;}
+.st-held .st-glas{background:var(--st-hero-fl); border-color:transparent; color:var(--st-hero-ink);}
+.st-held .st-glas:hover{background:var(--st-hero-an); border-color:transparent; color:var(--st-hero-ink);}
+
+.st-liste{display:grid; gap:10px;}
+.st-eintrag{display:flex; align-items:center; gap:12px; width:100%; padding:12px 14px; border:0; border-radius:var(--v4-r-gross);
+  background:var(--st-still); color:var(--st-text); font-family:inherit; font-size:14px; text-align:left; cursor:pointer;}
+.st-eintrag b{display:block; font-weight:600;} .st-eintrag small{display:block; color:var(--st-dim); font-size:12.5px; margin-top:1px;}
+.st-pill{display:inline-flex; align-items:center; gap:6px; padding:4px 10px; border-radius:var(--v4-r-pille); font-size:12.5px;
+  font-weight:600; white-space:nowrap; background:var(--st-akzent-h); color:var(--st-akzent);}
+.st-pill::before{content:""; width:6px; height:6px; border-radius:50%; background:currentColor;}
+.st-pill.rot{background:var(--v4-danger-light, var(--c-danger-light)); color:var(--v4-danger, var(--c-danger));}
+.st-pill.gelb{background:var(--v4-warn-light, var(--c-warn-light)); color:var(--v4-warn, var(--c-warn));}
+.st-pill.gruen{background:var(--v4-ok-light, var(--c-ok-light)); color:var(--v4-ok, var(--c-ok));}
+.st-eintrag .st-pill{margin-left:auto;}
+/* Intelligence (Referenz 00) — nur bei wirksamem Planer (startkacheln.jsx); daneben wird „Prüfung“ schmaler. */
+.st-intelligence{grid-column:span 4;} .st-bento.mit-intelligence .st-pruefung{grid-column:span 3;}
+.st-intelligence .st-ava{margin-left:0; flex:none; background:var(--st-still); color:var(--st-text); box-shadow:none;}
+/* Betrieb (Referenz 37, src/komponenten/betrieb-ueberblick.jsx): links dunkle Betriebskarte und Einheiten, rechts Tarifwerk. */
+.bt-raster{display:grid; grid-template-columns:minmax(0,560px) minmax(0,1fr); gap:16px; align-items:start; margin-bottom:28px;}
+@media (max-width: 1024px){ .bt-raster{grid-template-columns:minmax(0,1fr);} }
+.bt-links{display:flex; flex-direction:column; gap:16px; min-width:0;}
+.bt-held{grid-column:auto; grid-row:auto;}
+.bt-held .st-kk b{display:block; font-size:16px; font-weight:600;}
+.bt-werte{display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:8px;}
+.bt-rubrik{margin:6px 0 -4px; font-size:12px; font-weight:600; letter-spacing:.08em; text-transform:uppercase; color:var(--st-dim);}
+.bt-liste{list-style:none; margin:0; padding:0; display:grid; gap:12px;}
+.bt-einheit{display:flex; align-items:center; gap:14px; padding:16px 18px; background:var(--st-kachel); border-radius:var(--st-r);
+  box-shadow:var(--schatten); color:var(--st-text);}
+.bt-einheit b{display:block; font-weight:600;} .bt-einheit small{display:block; color:var(--st-dim); font-size:13px; margin-top:1px;}
+.bt-rechts{min-width:0;}
+.st-chip.gruen{background:var(--v4-ok-light, var(--c-ok-light)); color:var(--v4-ok, var(--c-ok));}
+.st-chip.violett{background:var(--v4-violet-light, var(--st-still)); color:var(--v4-violet, var(--c-violet));}
+/* Monatsknopf im Seitenkopf (Referenz 34, src/komponenten/monatsknopf.jsx) */
+.mk-monat{display:inline-flex; align-items:center; gap:4px;}
+.mk-monat button{display:inline-flex; align-items:center; gap:8px; height:40px; border:0; cursor:pointer; font:inherit;
+  background:var(--st-kachel); color:var(--st-text); box-shadow:var(--schatten); border-radius:var(--v4-r-pille);}
+.mk-monat-pfeil{width:40px; justify-content:center; padding:0;}
+.mk-monat-knopf{padding:0 18px; font-size:14.5px; font-weight:600;}
+.mk-monat-knopf:disabled{cursor:default;}
+.mk-monat button:hover:not(:disabled){background:var(--st-still);}
+/* Prüfung: Halbkreis des Ausgleichszeitraums (Referenz 00) */
+.st-halb{position:relative; width:220px; max-width:100%; margin:0 auto;}
+.st-halb svg{display:block; width:100%; height:auto;}
+.st-halb .spur{stroke:var(--st-still);} .st-halb .wert{stroke:var(--st-akzent);}
+.st-halb.warn .wert{stroke:var(--v4-warn, var(--c-warn));}
+.st-halb div{position:absolute; left:0; right:0; bottom:4px; display:grid; justify-items:center; text-align:center;}
+.st-halb b{font-size:30px; font-weight:600; letter-spacing:-.03em; line-height:1; font-variant-numeric:tabular-nums;}
+.st-halb small{font-size:12.5px; color:var(--st-dim); margin-top:4px;}
+
+.st-wgrid{display:grid; grid-template-columns:repeat(7, minmax(0, 1fr)); gap:6px; text-align:center; font-size:12.5px;}
+.st-wgrid .kopf{color:var(--st-dim);} .st-wgrid .tag{font-weight:600; font-variant-numeric:tabular-nums;}
+.st-wgrid .tag.heute{color:var(--st-akzent);}
+.st-wz{height:22px; border-radius:var(--v4-r-klein); background:var(--st-still);}
+.st-wz.offen{background:var(--v4-danger, var(--c-danger));}
+.st-legende{display:flex; flex-wrap:wrap; gap:6px 14px; font-size:12.5px; color:var(--st-dim);}
+.st-legende span{display:inline-flex; align-items:center; gap:6px;}
+
+/* ------------------------------- Telefon -------------------------------- */
+.th-kopf{display:flex; align-items:flex-start; justify-content:space-between; gap:12px; margin:4px 0 18px;}
+.th-kopf small{display:block; color:var(--st-dim); font-size:14px;}
+.th-kopf h1{margin:4px 0 0; font-size:26px; font-weight:600; letter-spacing:-.02em; line-height:1.15; color:var(--st-text);}
+.th-ava{width:38px; height:38px; border-radius:50%; display:grid; place-items:center; flex:none; font-size:12.5px; font-weight:600;
+  background:var(--st-kachel); color:var(--st-text); box-shadow:var(--schatten);}
+/* W4-Abnahme 44/45: kleine Filterpillen in „Mein Plan“; „Frei beantragen“ dunkel (Tinte auf Fläche, im Dunkelthema damit
+   hell), „Krank melden“ neutral wie die Referenz. */
+.m-filter{font:inherit; font-size:13px; font-weight:500; padding:5px 12px; border-radius:var(--v4-r-pille); cursor:pointer;
+  background:var(--v4-flaeche); border:1px solid var(--v4-line); color:var(--st-dim);}
+.m-filter.an{background:var(--v4-accent); border-color:var(--v4-accent); color:var(--v4-auf-akzent); font-weight:600;}
+.btn.m-tinte{background:var(--v4-text); border-color:var(--v4-text); color:var(--v4-flaeche);}
+.btn.m-tinte:hover{background:var(--v4-text); color:var(--v4-flaeche); opacity:.9;}
+.btn.m-neutral{background:var(--v4-flaeche-still); border-color:var(--v4-flaeche-still); color:var(--v4-text); gap:8px;}
+/* Design-Runde 1 (07.12.2026), drei Messbefunde:
+   1. „Mein Plan“: Der Umschalter Liste/Woche/Monat schrumpfte neben der Überschrift und schnitt „Monat“ ab (320 und 390 px).
+   2. Telefonblatt: Wischen auf der Abdeckung oder am Blattende rollte die Seite dahinter mit.
+   3. Zeitwahl (Monat zurück/vor): 34 px hoch, die 44-px-Regel für grobe Zeiger (v4/app-stil.js) erfasste sie nicht. */
+html[data-v4-app] .m-schale div:has(> .seg):has(> div > h1){flex-wrap:wrap;}
+html[data-v4-app] .m-schale div:has(> .seg) > div:has(> h1){flex:1 1 130px;}
+html[data-v4-app] .m-schale div:has(> div > h1) > .seg{flex:0 0 auto;}
+html[data-v4-app]:has(.m-blattrahmen){overflow:hidden;}
+html[data-v4-app] .m-blatt{overscroll-behavior:contain;}
+@media (pointer: coarse){
+  html[data-v4-app] .zeitwahl button{min-height:var(--v4-ziel); min-width:var(--v4-ziel);}
+}
+/* W3-Abgleich 05: Stundenkonto und „Zeiten bestätigen“ nebeneinander (Referenz), schmal untereinander. */
+.ms-paar{display:grid; grid-template-columns:minmax(0, 1fr) minmax(0, 1fr); gap:16px; align-items:start;}
+@media (max-width: 900px){ .ms-paar{grid-template-columns:minmax(0, 1fr);} }
+/* W3-Abgleich 23: Abdeckung je Qualifikation als Karten im Zweierraster. */
+.qa-kopf{display:flex; align-items:baseline; justify-content:space-between; gap:12px; margin:0 2px 12px;}
+.qa-kopf b{font-size:16px; font-weight:600;}
+.qa-kopf small{color:var(--st-dim); font-size:13px;}
+.qa-raster{display:grid; grid-template-columns:repeat(2, minmax(0, 1fr)); gap:16px; align-items:start;}
+.qa-karte{padding:20px; display:grid; gap:14px; min-width:0;}
+.qa-chip{width:36px; height:36px; border-radius:var(--v4-r-mittel); display:grid; place-items:center; flex:none;
+  background:var(--st-still); color:var(--st-akzent);}
+@media (max-width: 900px){ .qa-raster{grid-template-columns:minmax(0, 1fr);} }
+/* E-12 (Betreiberentscheidung 2026-12-03): Im dunklen Seitenkopf trägt die Bildmarke ein helles Markenquadrat mit dunklem C;
+   der Akzentpunkt bleibt in der Markenfarbe. Wie die HTML-Referenz: Quadrat in der Schriftfarbe (--v4-text), C in der Kartenfläche
+   (--v4-flaeche), nur Tokens (startseite.test.js). Nur .kopf-marke: Favicon, App-Symbol, Anmeldung und die Startsequenz (Canvas, Ziel in main.jsx) bleiben.
+   Der Übergang glättet den Themenwechsel (nur Farbe, keine Größe, kein Neuaufbau). */
+:root[data-thema="dunkel"] .kopf-marke svg rect{fill:var(--v4-text);}
+:root[data-thema="dunkel"] .kopf-marke svg path{stroke:var(--v4-flaeche);}
+@media (prefers-reduced-motion: no-preference){ .kopf-marke svg rect, .kopf-marke svg path{transition:fill .2s ease, stroke .2s ease;} }
+/* W3-Abgleich 14: Zyklusraster breiter als „Vorlagen und Versatz“, schmal untereinander. */
+.sf-raster{display:grid; grid-template-columns:minmax(0, 1.6fr) minmax(0, 1fr); gap:16px; align-items:start;}
+.sf-raster > *{min-width:0;}
+@media (max-width: 1100px){ .sf-raster{grid-template-columns:minmax(0, 1fr);} }
+.th-held{background:var(--st-hero); color:var(--st-hero-ink); border-radius:var(--st-r); padding:20px; margin-bottom:12px;}
+.th-held .th-oben{display:flex; align-items:center; justify-content:space-between; gap:10px;}
+.th-rubrik{font-size:12px; font-weight:600; letter-spacing:.1em; text-transform:uppercase; color:var(--st-hero-leise);}
+.th-marke{padding:4px 10px; border-radius:var(--v4-r-pille); background:var(--st-hero-an); font-size:12.5px; font-weight:600;}
+.th-zeit{font-size:38px; font-weight:600; letter-spacing:-.03em; line-height:1.05; margin:12px 0 6px; font-variant-numeric:tabular-nums;}
+.th-ort{color:var(--st-hero-leise); font-size:14px;}
+/* Dunkle Karte als Knopf (Nächster Dienst): ohne eigene Fläche, Aussehen wie die Karte. */
+.th-heldknopf{display:block; width:100%; padding:0; border:0; background:none; color:inherit; font-family:inherit; text-align:left; cursor:pointer;}
+.th-heldknopf > span{display:block;}
+/* Fokus auf der dunklen Karte: wie in der Seitenleiste; --v4-focus erreicht dort im hellen Thema nur 2,93:1 (WCAG 1.4.11). */
+html[data-v4-app] .th-heldknopf:focus-visible{outline-color:var(--v4-akzent-auf-dunkel);}
+/* Ebenso auf der dunklen Heute-Karte (.st-held) und ihren Bedienelementen; .btn:focus-visible hat dieselbe Spezifität, daher eigene Zeile. */
+html[data-v4-app] .st-held:focus-visible, html[data-v4-app] .st-held :focus-visible, html[data-v4-app] .st-held .btn:focus-visible{outline-color:var(--v4-akzent-auf-dunkel);}
+.th-heldknopf .th-weiter{display:flex; align-items:center; gap:4px; margin-top:10px; font-size:13px; font-weight:600;}
+.th-aktion{width:100%; min-height:50px; border-radius:var(--v4-r-gross); font-size:15.5px;}
+.th-frage{font-size:14px; line-height:1.5;}
+.th-zeitform{display:grid; gap:14px;} .th-abweichend{margin-top:10px;}
+.th-zeilenende{display:flex; flex-direction:column; align-items:flex-end; gap:6px; flex-shrink:0;}
+.th-zurueck{min-height:44px;}
+.th-sprungziel{outline:none; scroll-margin-top:12px;}
+.th-frei{padding:30px 20px 34px; min-height:200px; display:flex; flex-direction:column; justify-content:center;} .th-frei .th-zeit{margin-top:0; margin-bottom:10px;} .th-frei .th-ort{line-height:1.45;}
+/* Stempelfläche: eigene Kachelfläche in der Heldenkachel — die Bausteine darin (MStempel, Pausenfeld, Puffer) setzen
+   ihre Schriftfarben für die Kachel, nicht für die dunkle Fläche. */
+.th-stempel{margin-top:16px; padding:12px; border-radius:var(--v4-r-gross); background:var(--st-kachel); color:var(--st-text);}
+.th-stempel:has(> .btn-primary:only-child){padding:0; background:none;}
+.th-woche{display:grid; grid-template-columns:repeat(7, minmax(0, 1fr)); gap:6px; margin:0 0 12px;}
+.th-tag{display:flex; flex-direction:column; align-items:center; gap:2px; padding:8px 0 9px; border:0; border-radius:var(--v4-r-gross);
+  background:var(--st-kachel); color:var(--st-text); box-shadow:var(--schatten); font-family:inherit; cursor:pointer; min-width:0;}
+.th-tag small{font-size:12px; color:var(--st-dim);} .th-tag b{font-size:17px; font-weight:600; font-variant-numeric:tabular-nums;}
+.th-tag.heute{background:var(--rahmen-an-grund); color:var(--rahmen-an-schrift);} .th-tag.heute small{color:inherit;}
+.th-punkt{width:6px; height:6px; border-radius:50%; margin-top:3px; background:var(--v4-line, var(--c-line));}
+.th-paar{display:grid; grid-template-columns:minmax(0, 1fr) minmax(0, 1fr); gap:10px; margin:0 0 12px;}
+.th-k{display:flex; flex-direction:column; align-items:flex-start; gap:8px; padding:16px; border:0; border-radius:var(--st-r);
+  background:var(--st-kachel); color:var(--st-text); box-shadow:var(--schatten); font-family:inherit; font-size:14px; text-align:left;
+  min-width:0;}
+button.th-k{cursor:pointer;}
+.th-chip{display:flex; align-items:center; justify-content:center; width:40px; height:40px; border-radius:var(--v4-r-mittel); background:var(--st-akzent-h); color:var(--st-akzent);}
+.th-k.mitte{align-items:center; text-align:center;}
+.th-k b{font-size:16px; font-weight:600; line-height:1.25;} .th-k small{color:var(--st-dim); font-size:13px;}
+.th-ring{position:relative; width:96px; height:96px;}
+.th-ring svg{display:block; transform:rotate(-90deg);}
+.th-ring .spur{stroke:var(--st-still);} .th-ring .wert{stroke:var(--st-akzent);}
+.th-ring div{position:absolute; inset:0; display:grid; place-content:center; text-align:center;}
+.th-ring b{font-size:22px;} .th-ring small{font-size:12px;}
+
+/* ---------------------- Monatsplan (Referenz 08) ------------------------ */
+/* Kennzahlen über dem Plan (src/komponenten/monatskopf.jsx): .raster mit .k.kz der Referenz. */
+.mk-kacheln{display:grid; grid-template-columns:repeat(auto-fit, minmax(200px, 1fr)); gap:16px; margin:0 0 16px;}
+.mk-k{display:flex; flex-direction:column; gap:6px; padding:18px 20px; background:var(--st-kachel); border-radius:var(--st-r);
+  box-shadow:var(--schatten); color:var(--st-text); min-width:0;}
+.mk-l{display:flex; align-items:center; gap:8px; font-size:12.5px; color:var(--st-dim);}
+.mk-w{font-size:32px; font-weight:600; letter-spacing:-.035em; line-height:1.05; font-variant-numeric:tabular-nums;}
+.mk-w small{font-size:15px; font-weight:500; color:var(--st-dim); margin-left:4px; letter-spacing:0;}
+.mk-u{font-size:12.5px; color:var(--st-dim);}
+.mk-punkt{width:8px; height:8px; border-radius:50%; background:var(--v4-ok, var(--c-ok));}
+.mk-punkt.warn{background:var(--v4-warn, var(--c-warn));} .mk-punkt.krit{background:var(--v4-danger, var(--c-danger));}
+/* Woche/Monat: der Umschalter (.seg) trägt W4s globale Form nach der Referenz (src/v4/app-stil.js); hier nichts Eigenes. */
+/* Planfläche: Filterleiste in der Karte über dem Raster (Referenz 08), Abstand wie die Kopfzeile der Planfläche. */
+.mk-raster > .filterleiste{padding:16px 20px 6px; margin:0;}
+/* Design-Abgleich 08 (W3): die Kopfzeile der Planfläche kompakt in einer Zeile wie die Referenz — Suche und Dienstart als
+   Pillen in Kopfzeilenhöhe, die Dienstartwahl nur so breit wie ihr Text (vorher volle Breite, Schalter darunter). */
+.mk-raster > .filterleiste .suchfeld{flex:0 1 280px;}
+.mk-raster > .filterleiste .suchfeld .inp, .mk-raster > .filterleiste .sel{height:36px; min-height:36px; font-size:13px;}
+.mk-raster > .filterleiste .sel{width:auto; flex:none; border-radius:var(--v4-r-pille); padding-top:0; padding-bottom:0;}
+.mk-raster{margin:0 0 16px;}
+.mk-besetzung{font-weight:600;}
+
+/* Telefon: Zahl ungelesener Mitteilungen am Reiter „Mehr“ (statt Postknopf in einer Kopfleiste, Referenz 43–46). */
+.m-tabs button{position:relative;}
+.m-tabs .m-zahl{top:4px; right:calc(50% - 26px);}
+`;

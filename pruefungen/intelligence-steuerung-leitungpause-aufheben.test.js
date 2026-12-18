@@ -187,6 +187,13 @@ describe("Ende zu Ende: Oberfläche → Aktion → PUT /api/bestand", () => {
     await vi.waitFor(async () => expect(ki(await gespeichert()).pause).toMatchObject({ aktiv: true, vonRolle: "betriebsrat" }), { timeout: 20000 });
     expect(ki(await gespeichert()).leitungPause).toEqual(LP);
   });
+  it("nach der Bestätigung zeigt die Oberfläche den Stand des Servers mit Zeit und Person (nicht den vorläufigen ohne Stempel)", async () => {
+    const o = await oberflaeche("l1");
+    expect(await ausloesen(o, { funktionen: { F3: { an: true } } })).toBe(GEAENDERT);
+    const f3 = kiSteuerungLesen(o.lokal() ? { kiSteuerung: o.lokal() } : {}).funktionen.F3;
+    expect(f3, "F3 ist in der lokalen Sicht lesbar (Stempel vom Server)").toMatchObject({ an: true, vonRolle: "leitung", vonPerson: "l1" });
+    expect(typeof f3.am).toBe("string");
+  });
   it("Leitung: Knopf „Pause aufheben“ hebt zuerst genau die Leitung-Pause auf — kommt als Änderung beim Server an, meldet erst nach Bestätigung; Betriebsrat-Pause bleibt", async () => {
     const pauseVorher = ki(await gespeichert()).pause;
     const o = await oberflaeche("l1");

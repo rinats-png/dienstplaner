@@ -4,7 +4,7 @@
    Zeigt je Anlage, ob sie an einem Tag läuft und welche Mindestbesetzung je
    Dienstart sie verlangt. Anlagen ohne Laufzeitkalender heißen „nicht
    bewertbar", nie „läuft" oder „steht". Gepflegt werden die Felder in der
-   Betriebsmittelansicht; eingehängt wird diese Übersicht, wenn das Modul
+   Maske „Anlagen pflegen“; eingehängt wird diese Übersicht, wenn das Modul
    „vorläufig" ist (server/lib/branchenmodule.mjs).
    ========================================================================== */
 import { istAnlage, anlageLaeuft } from "../../server/lib/modul-anlagen.mjs";
@@ -15,7 +15,7 @@ const WOCHENTAGE = ["Mo", "Di", "Mi", "Do", "Fr", "Sa", "So"];
 export function AnlagenUebersicht({ m, datum }) {
   const anlagen = (Array.isArray(m && m.betriebsmittel) ? m.betriebsmittel : []).filter(istAnlage);
   const dienstName = (id) => ((m.dienstarten || []).find((d) => d.id === id) || {}).name || id;
-  if (!anlagen.length) return <p>Noch keine Anlagen erfasst. Lege sie als Betriebsmittel der Art „Anlage“ an.</p>;
+  if (!anlagen.length) return <p>Noch keine Anlagen erfasst. Angelegt werden sie unter „Anlagen pflegen“ (Leitung und Planung).</p>;
   return (
     <section aria-label={`Anlagen am ${datum}`} style={{ display: "grid", gap: 10, maxWidth: "100%" }}>
       {anlagen.map((a) => {

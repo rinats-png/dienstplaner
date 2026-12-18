@@ -24,6 +24,11 @@ export const ZUSTELLARTEN = {
     text: "Urlaub, Tausch oder Schulung wurde genehmigt oder abgelehnt." },
   planGeaendert: { titel: "Dienst geändert", mail: true, push: true, dringend: true,
     text: "Ein bereits freigegebener Dienst wurde verschoben, getauscht oder gestrichen." },
+  /* E-13: Änderung durch eine Rolle ohne Planfreigaberecht; der Server stellt sie so ein (mitteilungen.mjs). */
+  planVorlaeufig: { titel: "Dienstplan geändert (vorläufig)", mail: true, push: true, dringend: false,
+    text: "Die Änderung gilt bereits; die Planung bestätigt sie noch." },
+  planBestaetigen: { titel: "Vorläufige Planänderung bestätigen", mail: false, push: false, dringend: false,
+    text: "Eine Änderung der Schichtverantwortung wartet auf die verbindliche Mitteilung." },
   planFreigegeben: { titel: "Monatsplan freigegeben", mail: true, push: true, dringend: false,
     text: "Der Plan für einen Monat ist verbindlich." },
   einspringen: { titel: "Anfrage zum Einspringen", mail: true, push: true, dringend: true,
@@ -42,8 +47,8 @@ export const ZUSTELLARTEN = {
      Die Mitteilung ist damit kein Service, sondern die Erfüllung einer
      Pflicht. Deshalb geht sie über E-Mail hinaus und bleibt im Postfach
      nachweisbar stehen. */
-  urlaubVerfaellt: { titel: "Resturlaub verfällt", mail: true, push: false, dringend: false,
-    text: "Nicht genommener Urlaub verfällt zum Jahresende, wenn er nicht eingeplant wird." },
+  urlaubVerfaellt: { titel: "Resturlaub offen", mail: true, push: false, dringend: false,
+    text: "Nicht genommener Urlaub kann verfallen, wenn die Voraussetzungen erfüllt sind; Stand im Urlaubskonto." },
   nachweisLaeuftAb: { titel: "Nachweis läuft ab", mail: false, push: false, dringend: false,
     text: "Eine Qualifikation verliert demnächst ihre Gültigkeit." },
   zeitFehlt: { titel: "Zeiten offen", mail: false, push: true, dringend: false,
@@ -55,6 +60,12 @@ export const ZUSTELLARTEN = {
   /* RB-4: nur Planung, Leitung und die zuständige Schichtverantwortung; Inhalt ohne Gesundheitsangaben. */
   krankmeldungEingegangen: { titel: "Neue Meldung zur Abwesenheit", mail: true, push: true, dringend: false,
     text: "Eine Meldung ist eingegangen, die Planung oder Bereich betrifft." },
+  /* Review W10 L-27: nur vom Server, an die Planung, die das Einsatzangebot gemacht hat. */
+  einsatzZugesagt: { titel: "Einsatz zugesagt", mail: true, push: true, dringend: false,
+    text: "Jemand hat ein Einsatzangebot der Planung angenommen." },
+  /* A-6: nur vom Server, an die Leitung; die Arbeitnehmervertretung verlangt die Pausierung der Intelligence-Funktionen. */
+  kiPauseVerlangt: { titel: "Anliegen der Arbeitnehmervertretung", mail: true, push: true, dringend: false,
+    text: "Die Vertretung verlangt, die Intelligence-Funktionen zu pausieren; die Leitung entscheidet." },
 };
 
 /** Voreinstellung je Person: alles an, was die Art vorsieht. */
@@ -68,8 +79,10 @@ export const zustellungStandard = () => {
  * Was soll für diese Mitteilung tatsächlich hinausgehen?
  * Die Person kann jede Art einzeln abschalten — außer den dringenden,
  * die im Postfach immer erscheinen.
+ * W5: `pushGeraet` (wahr/falsch) — der Push-Stand dieses Geräts (speicher.js, pushAktiv) statt des alten Merkers an der
+ * Person; die Anzeige „Was geht wohin“ übergibt ihn. Ohne Angabe gilt wie bisher der Merker.
  */
-export function zustellwege(person, art) {
+export function zustellwege(person, art, pushGeraet) {
   const vorgabe = ZUSTELLARTEN[art];
   if (!vorgabe) return { postfach: true, mail: false, push: false };
   const eigen = (person.zustellung || {})[art] || {};
@@ -79,7 +92,8 @@ export function zustellwege(person, art) {
   return {
     postfach: true,
     mail: hatMail && !kanalAus("mail") && (eigen.mail !== undefined ? eigen.mail : vorgabe.mail),
-    push: !kanalAus("push") && (eigen.push !== undefined ? eigen.push : vorgabe.push) && !!(person.pushSchluessel),
+    push: !kanalAus("push") && (eigen.push !== undefined ? eigen.push : vorgabe.push)
+      && (typeof pushGeraet === "boolean" ? pushGeraet : !!(person.pushSchluessel)),
     dringend: vorgabe.dringend,
   };
 }
@@ -120,12 +134,38 @@ export function baueMitteilung(m, personId, art, titel, text, ziel, tag) {
    Ausgelöst wird höchstens einmal je Person und Jahr — festgehalten wird das
    an der Person selbst, damit es auch nach einem Gerätewechsel gilt.
    -------------------------------------------------------------------------- */
+/* E-14 (Betreiberentscheidung 03.12.2026): Betriebsmodus der Resturlaub-Hinweise — wie resturlaubModus in
+   server/lib/resturlaub-hinweise.mjs (der Server sichert „aus“ und den Mehrfachversand). */
+export const RESTURLAUB_MODI = ["bestaetigung", "automatisch", "aus"];
+export function resturlaubModus(m) {
+  const w = m && m.einstellungen && typeof m.einstellungen === "object" ? m.einstellungen.resturlaubHinweise : undefined;
+  return RESTURLAUB_MODI.includes(w) ? w : "bestaetigung";
+}
+/** Hinweis bei „aus“: Die Pflicht bleibt beim Betrieb. */
+export const RESTURLAUB_AUS_HINWEIS = "Resturlaub-Hinweise sind ausgeschaltet. Der Betrieb muss seine Beschäftigten dann selbst "
+  + "rechtzeitig und ausdrücklich auf einen möglichen Verfall hinweisen (EuGH C-684/16, BAG 9 AZR 541/15) — sonst verfällt der Urlaub nicht. "
+  + "CENTRIC lässt keinen Urlaub automatisch verfallen.";
+/**
+ * Was beim Öffnen geschieht. `darfAnlegen`: urlaubshinweiseAnlegen (voller Schreibumfang, Leitung/Planung);
+ * `demo`: Demozugang — dort läuft nichts, weder still noch über das Band; `faellig`: Zahl fälliger Hinweise.
+ * @returns {{ modus: string, automatisch: boolean, band: boolean, ausHinweis: boolean }}
+ */
+export function urlaubshinweisAblauf({ darfAnlegen, demo, faellig, m }) {
+  const modus = resturlaubModus(m);
+  const darf = !!darfAnlegen && !demo;
+  return { modus, automatisch: darf && modus === "automatisch" && faellig > 0,
+    band: darf && modus === "bestaetigung" && faellig > 0, ausHinweis: modus === "aus" };
+}
+
 export function urlaubshinweiseFaellig(m, stichtag) {
   const jahr = Number(String(stichtag).slice(0, 4));
   const aus = [];
   for (const p of aktive(m, stichtag)) {
     const konto = urlaubskonto(m, p, jahr);
-    const offen = Math.max(0, (konto.anspruch || 0) - (konto.genommen || 0));
+    /* Der Rest des Kontos: bei Fristenführung samt Korrekturen, § 9 und Übertrag; sonst Anspruch − genommen. */
+    /* Rest unbekannt (Konto liegt bei der Leitung, urlaubskonto.mjs): nicht als 0 werten, sondern gar nicht urteilen. */
+    if (konto.rest === null || konto.rest === undefined) continue;
+    const offen = Math.max(0, konto.rest);
     const h = urlaubshinweisFaellig(offen, stichtag, p.urlaubshinweis || null);
     if (h.faellig) aus.push({ person: p, ...h });
   }

@@ -14,6 +14,7 @@ import { describe, it, expect, beforeAll, afterAll, beforeEach } from "vitest";
 import { mkdtemp, rm, readFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
+import { mitEinw } from "./hilfen/einwilligung.mjs";
 
 let wurzel, getStore, handler, A, R;
 
@@ -74,7 +75,7 @@ async function anfrage(rumpf = {}, {
     headers: kopf,
     ...(methode === "GET" || methode === "HEAD"
       ? {}
-      : { body: rohRumpf !== null ? rohRumpf : JSON.stringify(rumpf) }),
+      : { body: rohRumpf !== null ? rohRumpf : JSON.stringify(pfad === "/api/registrierung" ? mitEinw(rumpf) : rumpf) }),
   });
   const antwort = await handler(req);
   let daten = null;
@@ -342,8 +343,12 @@ describe("POST /api/registrierung", () => {
     process.env.RESEND_API_KEY = "nur-zum-pruefen";
     try {
       const e = await starten({ email: "versand@example.org" });
-      expect(e.status).toBe(500);
-      expect(e.daten.fehler).toBe("nicht-moeglich");
+      /* W6d R1: Der Versand läuft nach der Antwort. Ein Versandfehler kann nur eine neue oder wartende Adresse
+         treffen — als 500 wäre er selbst eine Auskunft über den Bestand. Die Antwort ist deshalb die gewöhnliche;
+         der Fehlschlag steht im Protokoll. */
+      expect(e.status).toBe(200);
+      expect(e.daten).toEqual({ ok: true, hinweis: R.HINWEIS_GENERISCH });
+      await (await import("../server/lib/passwortzuruecksetzen.mjs")).hintergrundAbwarten();
       /* Kein interner Grund nach außen. */
       expect(e.text).not.toContain("versand");
       const konto = await A.accountLesenPerMail(laden(), "versand@example.org");
@@ -494,7 +499,7 @@ describe("Routing und Protokoll", () => {
     const modul = await import("../server/funktionen/registrierung.mjs");
     expect(modul.config.path).toEqual([
       "/api/registrierung", "/api/registrierung/verifizieren",
-      "/api/registrierung/passwort"]);
+      "/api/registrierung/passwort", "/api/registrierung/angebot"]);
     /* Und der Server wählt genaue Pfade vor Präfixen — sonst finge
        daten.mjs mit `/api/*` diese Routen ab. */
     const server = await readFile(new URL("../server.mjs", import.meta.url), "utf8");
@@ -541,8 +546,28 @@ describe("Routing und Protokoll", () => {
       .flatMap(([, namen, modul]) => namen.split(",")
         .map((n) => n.trim()).filter(Boolean).map((n) => `${n} aus ${modul}`));
     expect(importe.sort()).toEqual([
+      /* SELBSTSTART-1: Prüfung der Zustimmung zu den Rechtstexten — Logik in lib/einwilligung.mjs. */
       "HINWEISE_PROFIL aus ../lib/registrierung.mjs",
+      "einwilligungPruefen aus ../lib/einwilligung.mjs",
+      "rechtstextStand aus ../lib/einwilligung.mjs",
+      /* B1 (18.12.2026, Demo-Registrierung): Hinweistext und Pflichttexte je Stand (einwilligung.mjs, vorher die Konstanten
+         EINWILLIGUNG_HINWEISE und RECHTSTEXTE_PFLICHT), Zeitmarke (lib/kontakt.mjs) und die Grenzen der Demo-Registrierung
+         (lib/demo-registrierung.mjs: Mailweg, Tagesgrenze) — alles Logik in lib/, keine Registrierungslogik im Handler. */
+      "einwilligungHinweis aus ../lib/einwilligung.mjs",
+      "pflichtTexte aus ../lib/einwilligung.mjs",
+      "demoStandAktiv aus ../lib/einwilligung.mjs",
+      "markeAusstellen aus ../lib/kontakt.mjs",
+      "markePruefen aus ../lib/kontakt.mjs",
+      "markeEinloesen aus ../lib/kontakt.mjs",
+      "markeFreigeben aus ../lib/kontakt.mjs",
+      "DEMO_MARKE_ZWECK aus ../lib/demo-registrierung.mjs",
+      "demoMailwegBereit aus ../lib/demo-registrierung.mjs",
+      "demoTagesplatz aus ../lib/demo-registrierung.mjs",
+      "demoTagesplatzZurueck aus ../lib/demo-registrierung.mjs",
       "HINWEIS_GENERISCH aus ../lib/registrierung.mjs",
+      /* W6d R1: Versand nach der Antwort und Mindestdauer — beides aus lib/, keine Registrierungslogik. */
+      "START_MINDESTDAUER_MS aus ../lib/registrierung.mjs",
+      "versandNachAntwort aus ../lib/registrierung.mjs",
       "accountSchluessel aus ../lib/accounts.mjs",
       "bremse aus ../lib/schutz.mjs",
       "emailVerifizieren aus ../lib/registrierung.mjs",

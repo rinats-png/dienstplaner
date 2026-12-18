@@ -64,6 +64,16 @@ export function betreiberPflicht(env = process.env) {
 export const betreiberZweifaktorId = (codeSchluessel) =>
   createHash("sha256").update(`betreiber-code:${codeSchluessel}`).digest("hex");
 
+/**
+ * Kennung des AKTIVEN zweiten Faktors eines Betreibercodes, sonst null (ABN-S2-a Stufe 2: Anker der bekannten Herkunft).
+ * @param {any} store @param {string} codeSchluessel
+ * @returns {Promise<string|null>}
+ */
+export async function betreiberFaktorKennung(store, codeSchluessel) {
+  const st = await zweifaktorStand(store, betreiberZweifaktorId(codeSchluessel));
+  return st.aktiv && typeof st.faktorKennung === "string" ? st.faktorKennung : null;
+}
+
 /* --------------------------------------------------------------------------
    SI-P4: Zweiter Faktor auch für Leitung, Planung und Kunde
 
@@ -144,6 +154,17 @@ export function rollenSitzungOhneFaktor(s0, rolleJetzt = null, env = process.env
 /** Die id, unter der der zweite Faktor eines Leitungs-, Planungs- oder Kundencodes liegt. */
 export const rollenZweifaktorId = (codeSchluessel) =>
   createHash("sha256").update(`rollen-code:${codeSchluessel}`).digest("hex");
+
+/**
+ * Kennung des AKTIVEN zweiten Faktors eines Leitungs-, Planungs- oder Kundencodes, sonst null (ABN-S2-a Stufe 2:
+ * Anker der bekannten Leitungsherkunft).
+ * @param {any} store @param {string} codeSchluessel
+ * @returns {Promise<string|null>}
+ */
+export async function rollenFaktorKennung(store, codeSchluessel) {
+  const st = await zweifaktorStand(store, rollenZweifaktorId(codeSchluessel));
+  return st.aktiv && typeof st.faktorKennung === "string" ? st.faktorKennung : null;
+}
 
 /**
  * Review-Auflage N2: Vermerk am Zugang, dass für ihn ein zweiter Faktor eingerichtet ist (`zweiterFaktor: true`).
@@ -244,7 +265,7 @@ export const rollenZweifaktor = (a) => codeZweifaktor({ ...a, art: ART.rolle });
  * @param {{store: any, k: string, rumpf: any, codeSchluessel: string, kontoSchluessel?: string,
  *   altSchluessel?: string, name: string, art: typeof ART.betreiber, faktorVermerkt?: boolean,
  *   pflichtErzwungen?: boolean, ersteinrichtung?: boolean, verlustKontext?: any, nurHerkunft?: boolean}} a
- * @returns {Promise<{antwort?: Response, aktiv?: boolean}>}
+ * @returns {Promise<{antwort?: Response, aktiv?: boolean, faktorKennung?: string|null}>}
  */
 async function codeZweifaktor({ store, k, rumpf, codeSchluessel, kontoSchluessel, altSchluessel, name, art,
   faktorVermerkt = false, pflichtErzwungen = false, ersteinrichtung = false, verlustKontext = null,
@@ -332,6 +353,11 @@ async function codeZweifaktor({ store, k, rumpf, codeSchluessel, kontoSchluessel
     }
     const gebremst = await bremsen(); if (gebremst) return gebremst;
     const p = await zweifaktorPruefen(store, id, { code, nachweisErlaubt: false });
+    /* E7-1: Ablösebuch nicht prüfbar — keine Sitzung, kein Durchlass (503). */
+    if (!p.ok && p.grund === "buch") {
+      await protokoll("zweifaktor", k, "fehler", `${E} · Ablösebuch nicht prüfbar`);
+      return nichtPruefbar();
+    }
     if (!p.ok) {
       await new Promise((r) => setTimeout(r, 400));
       await protokoll("zweifaktor", k, "abgewiesen", `${E} · ${p.grund}`);
@@ -356,7 +382,7 @@ async function codeZweifaktor({ store, k, rumpf, codeSchluessel, kontoSchluessel
   if (VERLUST_AKTIONEN.includes(aktion)) {
     return { antwort: await verlustAktion({ store, k, rumpf, aktion, id, vermerk: art.vermerk === true, stand,
       kontext: verlustKontext ? { ...verlustKontext, codeSchluessel, kontoSchluessel } : null, name,
-      sitzungenBeenden, codeRichtig, faktorIdFuer: art.id }) };
+      sitzungenBeenden, codeRichtig, faktorIdFuer: art.id, zfKennungen: kennungen }) };
   }
 
   if (aktion === "beginnen") {
@@ -448,7 +474,7 @@ async function codeZweifaktor({ store, k, rumpf, codeSchluessel, kontoSchluessel
     } else {
       erg = await zweifaktorBestaetigen(store, id, code);
     }
-    if (erg.fehler === "pfeffer" || erg.fehler === "epoche") return { antwort: nichtPruefbar() };
+    if (erg.fehler === "pfeffer" || erg.fehler === "epoche" || erg.fehler === "buch") return { antwort: nichtPruefbar() };
     if (erg.fehler) {
       await new Promise((r) => setTimeout(r, 400));
       await protokoll("zweifaktor", k, "abgewiesen", `${E} · Bestätigung`);
@@ -517,7 +543,7 @@ async function codeZweifaktor({ store, k, rumpf, codeSchluessel, kontoSchluessel
     }
     let r;
     try { r = await wiederherstellungNeu(store, id, code); } catch { return { antwort: nichtPruefbar() }; }
-    if (!r.ok && (r.fehler === "pfeffer" || r.fehler === "epoche")) return { antwort: nichtPruefbar() };
+    if (!r.ok && (r.fehler === "pfeffer" || r.fehler === "epoche" || r.fehler === "buch")) return { antwort: nichtPruefbar() };
     if (!r.ok) {
       await new Promise((res) => setTimeout(res, 400));
       await protokoll("zweifaktor", k, "abgewiesen", `${E} · Neugenerierung · ${r.fehler}`);
@@ -553,8 +579,22 @@ async function codeZweifaktor({ store, k, rumpf, codeSchluessel, kontoSchluessel
     }
     const r = await pruefen(); if (r) return { antwort: r };
     if (verlustLaufend) {
-      try { await fallZurueckziehen(store, { traegerId: id }); } catch { return { antwort: nichtPruefbar() }; }
-      await protokoll("zweifaktor", k, "warnung", `${E} · Verlustfall ${verlustLaufend.fall} durch Anmeldung mit Code aus der App zurückgezogen`);
+      let zurueck;
+      try { zurueck = await fallZurueckziehen(store, { traegerId: id }); } catch { return { antwort: nichtPruefbar() }; }
+      /* W6-S2: Fand der Rückzug keinen laufenden Fall mehr, kann er zwischen Codeprüfung und Rückzug eingelöst worden
+         sein — dann ist der eben geprüfte Faktor schon ersetzt (und die Sitzungen sind beendet). Nur mit unverändertem,
+         aktivem Faktor gibt es eine Sitzung; sonst keine (fail-closed). */
+      if (!zurueck || !zurueck.fall) {
+        let jetzt;
+        try { jetzt = await zweifaktorStand(store, id); } catch { return { antwort: nichtPruefbar() }; }
+        if (!jetzt.aktiv || jetzt.faktorKennung !== stand.faktorKennung) {
+          await protokoll("zweifaktor", k, "abgewiesen", `${E} · Faktor während der Anmeldung durch Verlustfall ersetzt`);
+          return { antwort: json({ fehler: "Der zweite Faktor wurde eben ersetzt. Bitte mit dem neuen Code aus der App "
+            + "anmelden.", zweifaktor: "falsch" }, 401) };
+        }
+      } else {
+        await protokoll("zweifaktor", k, "warnung", `${E} · Verlustfall ${verlustLaufend.fall} durch Anmeldung mit Code aus der App zurückgezogen`);
+      }
     }
   }
   else if (pflicht) {
@@ -563,7 +603,7 @@ async function codeZweifaktor({ store, k, rumpf, codeSchluessel, kontoSchluessel
     return { antwort: json({ fehler: `${art.pflichtText} Bitte zuerst `
       + "einrichten (zweifaktorAktion: beginnen, dann bestaetigen).", zweifaktor: "einrichten" }, 403) };
   }
-  return { aktiv: stand.aktiv };
+  return { aktiv: stand.aktiv, faktorKennung: stand.aktiv ? stand.faktorKennung : null };
 }
 
 /**
@@ -636,6 +676,7 @@ export async function betreiberFaktorFrisch({ store, k, sitzung, code }) {
     if (b.fehler && GRENZEN.zweifaktor.failClosed) return { antwort: nichtPruefbar() };
   }
   const p = await zweifaktorPruefen(store, id, { code: eingabe, nachweisErlaubt: false });
+  if (!p.ok && p.grund === "buch") return { antwort: nichtPruefbar() };
   if (!p.ok) {
     await new Promise((r) => setTimeout(r, 400));
     await protokoll("zweifaktor", k, "abgewiesen", `Betreiber · frischer Code · ${p.grund}`);
@@ -719,6 +760,7 @@ export async function rollenFaktorFrisch({ store, k, sitzung, code }) {
     if (b.fehler && GRENZEN.zweifaktor.failClosed) return nein(503, nichtPruefbarT, "bremse nicht lesbar");
   }
   const p = await zweifaktorPruefen(store, id, { code: eingabe, nachweisErlaubt: false });
+  if (!p.ok && p.grund === "buch") return nein(503, nichtPruefbarT, "ablösebuch nicht prüfbar");
   if (!p.ok) {
     await new Promise((r) => setTimeout(r, 400));
     await protokoll("zweifaktor", k, "abgewiesen", `Zugang · frischer Code · ${p.grund}`);

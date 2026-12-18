@@ -10,6 +10,7 @@ Code:
 |---|---|
 | `src/regelregister.js` | Metadaten aller Regeln (Registry Light), Prüfstatus, Gültigkeit, Stufenbegrenzung |
 | `server/lib/regelbaukasten.mjs` | Rechnet neue Regeln: Zählregel, Grenzregel, Besetzungsregel, Paarregel — für Oberfläche und Server (seit WP-19; `src/regelbaukasten.js` reicht weiter und löst Kennungen über das ganze Register auf) |
+| `server/lib/regel-satz.mjs` | Übersetzt einen Satz mit festen Mustern in den Entwurf einer internen Vorgabe (F16). Rechnet und prüft selbst nicht: Prüfung und Testlauf kommen aus `server/lib/vorgaben.mjs` |
 | `server/lib/regelbaukasten-erweitert.mjs` | Rechnet Muster-, Block-, Verteilungs- und Wunschregel mit denselben Bausteinen (WP-I3); `pruefeRegel` wertet alle acht Regelarten aus, `testlauf` fährt Fälle gegen eine Regel; `src/regelbaukasten.js` reicht die Funktionen weiter |
 | `server/lib/regelgeltung.mjs` | Prüfstatus, Folgen, Geltung, Wirkung, Stufendeckel — eine Fassung, das Register reicht sie weiter (WP-19) |
 | `server/lib/regelstatus.mjs` | Eine kanonische Darstellung des Prüfstatus (`geprueft`, `vorlaeufig`, `abgelaufen`, `zurueckgezogen`) und die Abbildung der Status je Herkunft (WP-19.0) |
@@ -20,6 +21,7 @@ Code:
 | `server/lib/schutzdurchsetzung.mjs` | Server weist sperrende Einteilungen in `abweichungen` ab (WP-11) |
 | `server/lib/bestaetigungen.mjs` | Befundkatalog (Kennung, Stufe, sperrt) und Mitteilung an die Leitung |
 | `src/warnstufen.js` | Hinweis / Achtung / Rechtsverstoß, Bestätigungsprotokoll (E-19), trägt jetzt die Regelkennungen |
+| `server/lib/regelregister.mjs`, `server/lib/regelregister-ablage.mjs` | Laufzeitregister der **Aufbewahrungsregeln** (N-07, nicht der Planungsregeln): Betreiber-Schreibweg hinter `CENTRIC_REGELREGISTER_SCHREIBEN`, Versionen, Hashkette, Vorschau; wirkt nicht auf Löschläufe (`LOESCHWIRKUNG_FREIGEGEBEN` = aus). Keine zweite Regelmaschine für Planung und Arbeitszeit |
 
 Prüfungen: `npm run pruefung:register`, `pruefung:baukasten`, `pruefung:beschaeftigung` (Teil von `npm run pruefung`).
 
@@ -290,7 +292,7 @@ Abs. 2 Nr. 2 JArbSchG Jugendlichen über 16 Jahren im mehrschichtigen Betrieb Ar
 Auszubildende). Jetzt (`jugendNachtBewertung`, `server/lib/schutzpruefung.mjs`): unter 16 Jahren sperrt jede
 Überschneidung mit 20–6 Uhr (`JARBSCHG-14`); ab 16 Jahren sperrt 23–6 Uhr einschließlich eines Beginns vor 6 Uhr
 (`JARBSCHG-14`), 20–23 Uhr meldet `JARBSCHG-14-02` — ohne Einstellung „Achtung" mit Bestätigungspflicht, mit der
-Betriebseinstellung `jugendschutz.mehrschichtig` (`org.edit` oder `pattern.edit`) einen Hinweis. Ob der Betrieb tatsächlich
+Betriebseinstellung `jugendschutz.mehrschichtig` (seit 06.12.2026, N-08 b, nur `org.edit`: Leitung; die Planung sieht und berücksichtigt sie) einen Hinweis. Ob der Betrieb tatsächlich
 mehrschichtig arbeitet, prüft CENTRIC nicht. **Bekannte Grenze:** Die Branchenfenster des § 14 Abs. 2 bis 7
 (Gaststätten und Schaustellergewerbe bis 22 Uhr, Bäckereien und Konditoreien ab 5 Uhr bzw. über 17 Jahren ab 4 Uhr,
 Landwirtschaft ab 5 oder bis 21 Uhr, Bewilligungen nach Abs. 6 und 7) sind nicht modelliert; ein Bäckereibeginn um

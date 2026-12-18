@@ -1,13 +1,13 @@
-/* WEBSITE-W2: Prüfsatz für die statisch gebaute öffentliche Website (website/, Bestand V3, Quelle gesichert in W1).
+/* WEBSITE-W2: Prüfsatz für die statisch gebaute öffentliche Website (website/, seit W5 in V4-Gestaltung).
    Die Spec baut website/build.py in einen Temp-Ordner (CENTRIC_OUT), bedient ihn mit einem eigenen Server auf 127.0.0.1
    und prüft alle Seiten (Dateiliste, gegen sitemap.xml abgeglichen) bei 320, 390, 768 und 1280 px:
      (1) kein horizontales Scrollen, (2) keine Konsolenfehler, keine fehlgeschlagenen Anfragen, nur Same-Origin
      (Datenschutz), (3) axe-core (WCAG 2.x A/AA, AXE_TAGS wie in der App) in hell und dunkel, (4) interne Links lösen auf,
      mailto:/tel: nur im Format, (5) Preisabgleich mit src/stufen.js und src/standorte.js, (6) Pflichtseiten da und im
-     Footer verlinkt, (7) Hell/Dunkel: V3 kennt kein prefers-color-scheme; geprüft wird, dass die Seiten in
-     colorScheme dark nicht unlesbar werden.
-   Bestehende Verstöße der V3-Seite stehen in e2e/website-axe-ausnahmen.json (V3-Bestand, Migration in Paket W5). Neue
-   Verstöße oder mehr Knoten als dort vermerkt schlagen fehl. Die ausgelieferten Bytes ändert dieser Satz nicht.
+     Footer verlinkt, (7) Hell/Dunkel (V4): ohne Wahl folgt die Seite dem System, eine feste Wahl über den Knopf im Kopf
+     hat Vorrang und bleibt gemerkt; die Grundfläche entspricht den Tokens der Anwendung (src/v4/tokens.js).
+   Ausnahmen stehen in e2e/website-axe-ausnahmen.json (Herkunft V3-Bestand, Paket W5); mit der V4-Umstellung (W5) ist die
+   Liste leer. Jeder axe-Fund und jeder Seitenscroll schlägt fehl. Die ausgelieferten Bytes ändert dieser Satz nicht.
    Läuft im Projekt "website" der playwright.config.mjs (also in `npm run e2e`); die Viewport-Projekte lassen ihn aus. */
 import { test, expect } from "@playwright/test";
 import { readFileSync, rmSync, mkdirSync, writeFileSync } from "node:fs";
@@ -22,7 +22,7 @@ import {
 import { STUFEN, ZUSATZ_PLANER, paketeAngebot } from "../src/stufen.js";
 import { STANDORT_BAENDER } from "../src/standorte.js";
 import { PAKETE_ROH } from "../server/lib/paketliste.mjs";
-import { TESTTAGE } from "../server/lib/aufraeumen.mjs";
+import { V4_FARBEN } from "../src/v4/tokens.js";
 
 const HIER = path.dirname(fileURLToPath(import.meta.url));
 const AXE_QUELLE = readFileSync(createRequire(import.meta.url).resolve("axe-core/axe.min.js"), "utf8");
@@ -101,9 +101,8 @@ test.describe("Website-Prüfsatz: Seiten", () => {
       const neueAxe = [];
       const beobachtet = [];
       /* Eine Ladung hell; die vier Breiten per Größenänderung (Scroll und axe an jeder Breite), danach derselbe Stand mit
-         colorScheme dark (axe bei 1280 px). V3 kennt kein prefers-color-scheme, das Bild bleibt gleich; die Prüfung fängt
-         ab, dass eine spätere Dunkelfassung unlesbar wird. Eine Ladung statt zwölf hält die Laufzeit klein (die
-         Halle der Startseite ist langsam). */
+         colorScheme dark (axe bei 1280 px, V4: echtes dunkles Erscheinungsbild). Eine Ladung statt zwölf hält die
+         Laufzeit klein. */
       const messen = (modus, breite, erg) => {
         const befunde = axeBefunde(erg);
         beobachtet.push({ breite, modus, befunde });
@@ -175,7 +174,8 @@ test.describe("Website-Prüfsatz: Links, Pflichtseiten, Preise", () => {
     };
     for (const seite of SEITEN) {
       const html = readFileSync(path.join(wurzel, seite), "utf8");
-      const ziele = [...html.matchAll(/\b(?:href|src)="([^"]*)"/g)].map((m) => m[1]);
+      /* canonical ist kein Link, sondern die eigene verbindliche Adresse; geprüft in pruefungen/website-seo.test.js. */
+      const ziele = [...html.replace(/<link rel="canonical"[^>]*>/g, "").matchAll(/\b(?:href|src)="([^"]*)"/g)].map((m) => m[1]);
       for (const z of ziele) {
         if (/^mailto:/.test(z)) {
           if (!/^mailto:[^\s@?]+@[^\s@?]+\.[A-Za-z]{2,}(\?[^\s]*)?$/.test(z)) probleme.push(`${seite}: mailto fehlerhaft: ${z}`);
@@ -215,42 +215,298 @@ test.describe("Website-Prüfsatz: Links, Pflichtseiten, Preise", () => {
     for (const p of PFLICHT) expect(klartext(readFileSync(path.join(wurzel, p), "utf8")).length, p).toBeGreaterThan(500);
   });
 
-  test("Preise der Website = src/stufen.js und src/standorte.js (Stufen, Zusatz-Planer, Standortbänder, Testzeit)", () => {
+  /* W4 (Koordinator 03.12.2026, Preisquelle von W12): Die Website rechnet aus website/preise.json = websitePreise() der
+     Preisquelle. Ihre Beträge sind die der App (STUFEN, ZUSATZ_PLANER, STANDORT_BAENDER); solange ein Block nicht
+     „buchbar“ ist, tragen sie die Kennzeichnung „<Stufe> – noch nicht buchbar“, und der Rechner nennt einen
+     „geplanten Monatsbetrag“. */
+  test("Preise der Website = Preisquelle = src/stufen.js und src/standorte.js, mit Stufenkennzeichnung; keine Testzeit-Zusage", () => {
     const w = websitePreise(wurzel);
-    const app = Object.fromEntries(STUFEN.map((s) => [s.id, s.grund]));
-    expect(w.stufen, "Grundgebühren Basis/Business/Enterprise").toEqual(app);
-    expect(w.zusatzPlaner, "Zusatz-Planer (Text)").toBe(ZUSATZ_PLANER);
-    expect(w.rechner.zusatzPlaner, "Zusatz-Planer (Rechner)").toBe(ZUSATZ_PLANER);
+    const q = JSON.parse(readFileSync(path.join(HIER, "..", "website", "preise.json"), "utf8"));
+    const buchbar = (b) => b && b.stufe === "buchbar" && b.alsPreis === true;
     const baender = STANDORT_BAENDER.map((b) => ({ bis: Number.isFinite(b.bis) ? b.bis : null, zuschlag: b.zuschlag }));
-    expect(w.baender, "Standortzuschläge (Text)").toEqual(baender);
+    expect(w.stufen, "Grundgebühren").toEqual(Object.fromEntries(STUFEN.map((s) => [s.id, s.grund])));
+    expect(w.zusatzPlaner, "Zusatz-Planer").toBe(ZUSATZ_PLANER);
+    expect(w.baender, "Standortzuschläge").toEqual(baender);
+    expect(w.rechner.zusatzPlaner, "Zusatz-Planer (Rechner)").toBe(ZUSATZ_PLANER);
     expect(w.rechner.baender, "Standortzuschläge (Rechner)").toEqual(baender);
     expect(w.rechner.stufen.map((s) => ({ id: s.id, grund: s.grund, planerInkl: s.planerInkl, standorteInkl: s.standorteInkl, paketeFrei: s.paketeFrei })))
       .toEqual(STUFEN.map((s) => ({ id: s.id, grund: s.grund, planerInkl: s.planerInklusive, standorteInkl: s.standorteInklusive, paketeFrei: s.paketeFrei })));
-    expect(w.testTage.length, "„N Tage testen“ kommt vor").toBeGreaterThan(0);
-    expect([...new Set(w.testTage)], "Testzeit").toEqual([TESTTAGE]);
-    expect(TESTTAGE).toBe(30);
+    const text = klartext(readFileSync(path.join(wurzel, "preise.html"), "utf8"));
+    for (const k of ["tarife", "zusatzPlaner", "standortStaffel"]) {
+      if (buchbar(q[k])) continue;
+      const st = q[k].stufe;
+      expect(text, `${k}: Kennzeichnung`).toContain(`${st[0].toUpperCase()}${st.slice(1)} – noch nicht buchbar`);
+      expect(text, `${k}: Hinweis`).toContain(q[k].hinweis);
+    }
+    if (![q.tarife, q.zusatzPlaner, q.standortStaffel].every(buchbar)) expect(text).toContain("Geplanter Monatsbetrag");
+    /* Betreiberentscheidung CP-717-C2 (2026-12-01): vor der Markteinführung keine Testzeit-Zusage auf der Website, auch nicht
+       die TESTTAGE der Anwendung (server/lib/aufraeumen.mjs, Aufbewahrung selbst angelegter Testbetriebe). */
+    expect(w.testTage, "keine „N Tage testen“-Zusage").toEqual([]);
   });
 
-  /* WEBSITE-W4 (Betreiberentscheidung 2026-11-24, P2-39 Option A; Befund F1 erledigt): Nach G9 bewirbt und berechnet die App
-     nur Pakete im Zustand 5 (buchbar); aktuell ist keines buchbar (server/lib/paketstand.mjs, PAKET_FREIGABEN = {}). Die Website
-     nennt für ein Paket unter Zustand 5 weder Preis noch Schalter und sagt „In Vorbereitung“. Wird ein Paket freigegeben, muss die
-     Website bewusst nachziehen: dieser Test wird dann rot und verlangt Preis und Schalter = Zielpreis der App. */
-  test("Preise: Branchenpakete folgen dem Paketzustand der App (unter Zustand 5: kein Preis, kein Schalter, „In Vorbereitung“)", () => {
+  /* WEBSITE-W4 (P2-39 Option A, G9): Schalter nur für buchbare Pakete; Betrag = Preis der App, gekennzeichnet bis „buchbar“. */
+  test("Preise: Branchenpakete folgen Paketzustand und Preisstufe der App (heute: Betrag gekennzeichnet, kein Schalter, „In Vorbereitung“)", () => {
     const w = websitePreise(wurzel);
+    const q = JSON.parse(readFileSync(path.join(HIER, "..", "website", "preise.json"), "utf8"));
     const ziele = Object.fromEntries(PAKETE_ROH.filter((p) => !p.pflicht).map((p) => [p.id, p.aufpreis]));
+    const mitPreis = q.pakete.liste.filter((p) => Number.isFinite(p.preis)).map((p) => p.id);
     const buchbar = paketeAngebot().filter((p) => p.buchbar).map((p) => p.id);
-    const erwartet = Object.fromEntries(buchbar.map((id) => [id, ziele[id]]));
-    expect(w.pakete, "Paketpreise der Website nur für buchbare Pakete, = Zielpreis der App").toEqual(erwartet);
-    expect(w.rechner.paketPreise, "Rechner-Schalter nur für buchbare Pakete, = Zielpreis der App").toEqual(erwartet);
+    expect(w.pakete, "Paketpreise der Website = Preis der App").toEqual(Object.fromEntries(mitPreis.map((id) => [id, ziele[id]])));
+    expect(w.paketSchalter, "Rechner-Schalter nur für buchbare Pakete").toEqual(Object.fromEntries(buchbar.map((id) => [id, ziele[id]])));
     expect(buchbar, "heute ist kein Paket buchbar (PAKET_FREIGABEN leer)").toEqual([]);
     expect(w.paketeInVorbereitung, "preise.html sagt „In Vorbereitung“").toBe(true);
+    const text = klartext(readFileSync(path.join(wurzel, "preise.html"), "utf8"));
+    for (const p of q.pakete.liste.filter((x) => x.stufe !== "buchbar")) expect(text, p.id).toContain(p.hinweis);
   });
 });
 
-/* ---------- Hell/Dunkel: Ist-Zustand ---------- */
-test("Hell/Dunkel Ist-Zustand V3: kein prefers-color-scheme in style.css (nur dokumentiert, kein Gate)", async ({}, testInfo) => {
+/* ---------- Hell/Dunkel (V4) ---------- */
+const rgb = (hex) => {
+  const n = parseInt(hex.slice(1), 16);
+  return `rgb(${(n >> 16) & 255}, ${(n >> 8) & 255}, ${n & 255})`;
+};
+test("Hell/Dunkel V4: System bestimmt, feste Wahl hat Vorrang und bleibt gemerkt, Knopf schaltet", async ({ page }) => {
   const css = readFileSync(path.join(wurzel, "assets", "style.css"), "utf8");
-  const n = (css.match(/prefers-color-scheme/g) || []).length;
-  testInfo.annotations.push({ type: "website-dunkel", description: `V3-Ist: ${n} Treffer prefers-color-scheme in style.css; colorScheme dark ändert nichts am Bild` });
-  expect(typeof n).toBe("number");
+  expect(css, "style.css kennt prefers-color-scheme").toMatch(/prefers-color-scheme:dark/);
+  const HELL = rgb(V4_FARBEN.hell.bg);
+  const DUNKEL = rgb(V4_FARBEN.dunkel.bg);
+  const grund = () => page.evaluate(() => getComputedStyle(document.body).backgroundColor);
+  await page.emulateMedia({ colorScheme: "light" });
+  /* Genau eine Wortmarke im Kopf sichtbar: die dunkle auf hellem Grund, die helle auf dunklem. */
+  const wortmarke = () => page.evaluate(() => [...document.querySelectorAll(".kopf .wm")]
+    .filter((e) => getComputedStyle(e).display !== "none").map((e) => e.getAttribute("src")));
+  await page.goto(`${server.url}/index.html`, { waitUntil: "load" });
+  expect(await grund(), "System hell").toBe(HELL);
+  expect(await wortmarke(), "Wortmarke hell").toEqual(["assets/marke/centric-wortmarke.svg"]);
+  await page.emulateMedia({ colorScheme: "dark" });
+  expect(await grund(), "System dunkel").toBe(DUNKEL);
+  expect(await wortmarke(), "Wortmarke dunkel").toEqual(["assets/marke/centric-wortmarke-hell.svg"]);
+  const knopf = page.locator("#thema-knopf");
+  await expect(knopf).toBeVisible();
+  await expect(knopf).toHaveAttribute("aria-label", /wie System \(dunkel\)/);
+  await knopf.click();
+  expect(await grund(), "feste Wahl hell schlägt System dunkel").toBe(HELL);
+  await expect(knopf).toHaveAttribute("aria-label", /Darstellung: hell/);
+  await page.reload({ waitUntil: "load" });
+  expect(await grund(), "feste Wahl bleibt nach dem Neuladen").toBe(HELL);
+  await page.locator("#thema-knopf").click();
+  await page.emulateMedia({ colorScheme: "light" });
+  expect(await grund(), "feste Wahl dunkel schlägt System hell").toBe(DUNKEL);
+  await page.locator("#thema-knopf").click();
+  expect(await grund(), "zurück auf System: hell").toBe(HELL);
+  expect(await page.evaluate(() => localStorage.getItem("centric.thema")), "System-Wahl merkt nichts").toBeNull();
+});
+
+/* W4 (2026-12-03): Navigation auf dem Telefon (390 px) per Tastatur: Escape schließt das geöffnete Menü und gibt den
+   Fokus an den Menüknopf zurück (WCAG 2.1.2/2.4.3); der Knopf „Anmelden“ führt zur Anwendung. */
+test("Telefon-Navigation: Menü öffnet, Escape schließt und fokussiert den Knopf; Anmelden zeigt auf die App", async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: WEB_HOEHE });
+  await page.goto(`${server.url}/index.html`, { waitUntil: "load" });
+  const burger = page.locator("#burger");
+  const ersterLink = page.locator("#nav a").first();
+  await expect(ersterLink).toBeHidden();
+  await expect(page.locator(".kopf-akt a.btn-primary")).toHaveAttribute("href", "https://app.centric-dienstplanung.de/");
+  await burger.focus();
+  await page.keyboard.press("Enter");
+  await expect(burger).toHaveAttribute("aria-expanded", "true");
+  await expect(ersterLink).toBeVisible();
+  await page.keyboard.press("Tab");
+  await page.keyboard.press("Escape");
+  await expect(burger).toHaveAttribute("aria-expanded", "false");
+  await expect(burger).toHaveAttribute("aria-label", "Navigation öffnen");
+  await expect(ersterLink).toBeHidden();
+  await expect(burger).toBeFocused();
+});
+
+/* ---------- E-10: Kontaktformular im Serverweg (CENTRIC_WEBSITE_KONTAKT=server) ----------
+   Eigener Bau in einen eigenen Temp-Ordner; /api/kontakt und /api/kontakt/marke beantwortet page.route (kein Server,
+   keine Mail). Geprüft bei 390 und 1280 px: Gestalt ohne Seitenscroll, axe hell und dunkel, Prüfung im Browser mit
+   Fokus auf das erste fehlerhafte Feld, Erfolg, Feldfehler des Servers, Versandfehler mit Ausweichadresse, Honigtopf
+   außerhalb der Tastaturfolge, Datenschutzerklärung Abschnitt 4 in der neuen Fassung (Entwurf). */
+test.describe("E-10 Kontaktformular (Serverweg)", () => {
+  let kWurzel = null;
+  let kServer = null;
+  test.beforeAll(async () => {
+    if (MODUS !== "lauf") return;
+    kWurzel = websiteBauen(PY, undefined, { CENTRIC_WEBSITE_KONTAKT: "server" });
+    kServer = await websiteServer(kWurzel);
+  });
+  test.afterAll(async () => {
+    if (kServer) await kServer.schliessen();
+    if (kWurzel) rmSync(kWurzel, { recursive: true, force: true });
+  });
+
+  async function oeffnen(page, breite, antwort = { status: 200, body: { ok: true, hinweis: "Vielen Dank. Ihre Anfrage ist bei uns angekommen." } }) {
+    const gesendet = [];
+    await page.route("**/api/kontakt/marke", (r) => r.fulfill({ status: 200, contentType: "application/json",
+      body: JSON.stringify({ ok: true, marke: "1764750000000.0123456789abcdef." + "a".repeat(64) }) }));
+    await page.route("**/api/kontakt", (r) => { gesendet.push(JSON.parse(r.request().postData() || "{}"));
+      /* antwort.roh: keine JSON-Antwort, wie sie Caddy aus handle_errors liefert (413, 502 als HTML). */
+      return r.fulfill(antwort.roh !== undefined ? { status: antwort.status, contentType: "text/html", body: antwort.roh }
+        : { status: antwort.status, contentType: "application/json", body: JSON.stringify(antwort.body) }); });
+    await page.setViewportSize({ width: breite, height: WEB_HOEHE });
+    await page.goto(`${kServer.url}/kontakt.html`, { waitUntil: "load" });
+    return gesendet;
+  }
+  const ausfuellen = async (page) => {
+    await page.locator("#k-name").fill("Rina Probe");
+    await page.locator("#k-mail").fill("rina@example.org");
+    await page.locator("#k-text").fill("Wir planen vierzig Personen im Wechseldienst.");
+    await page.locator("#k-ds").check();
+  };
+
+  for (const breite of [390, 1280]) {
+    test(`${breite} px: Gestalt, axe hell/dunkel, Honigtopf außerhalb der Tastaturfolge`, async ({ page }) => {
+      await oeffnen(page, breite);
+      await expect(page.locator("#kform")).toHaveAttribute("data-kontakt-ziel", "/api/kontakt");
+      expect(await page.evaluate(() => document.documentElement.scrollWidth > document.documentElement.clientWidth), "Seitenscroll").toBe(false);
+      await expect(page.locator(".k-honig")).toHaveAttribute("aria-hidden", "true");
+      await expect(page.locator("#k-website")).toHaveAttribute("tabindex", "-1");
+      for (const schema of ["light", "dark"]) {
+        await page.emulateMedia({ colorScheme: schema });
+        await page.addScriptTag({ content: AXE_QUELLE });
+        const erg = await axeLaufen(page);
+        expect(axeBefunde(erg), `axe ${schema}`).toEqual([]);
+      }
+      for (const id of ["#k-name", "#k-mail", "#k-text"]) {
+        expect((await page.locator(id).boundingBox()).height, `${id} Zielhöhe`).toBeGreaterThanOrEqual(24);
+      }
+      const wahl = page.locator(".k-wahl .check").first();
+      expect((await wahl.boundingBox()).height, "Auswahl der Anfrageart: Trefferfläche").toBeGreaterThanOrEqual(24);
+    });
+  }
+
+  /* Betreiberentscheidung 03.12. §9: Pflicht sind Name, E-Mail und Anliegen, auch bei der Vorführung; der Betrieb ist
+     freiwillig, die Beschreibung des Anliegens für beide Arten nötig. */
+  test("leer senden: Hinweise am Feld, Fokus auf das erste, nichts gesendet; Vorführung ohne Betrieb geht", async ({ page }) => {
+    const gesendet = await oeffnen(page, 390);
+    await page.getByRole("button", { name: "Anfrage senden" }).click();
+    await expect(page.locator("#k-hinweis")).toHaveText("Bitte prüfen Sie die markierten Felder.");
+    for (const id of ["#k-name", "#k-mail", "#k-text", "#k-ds"]) await expect(page.locator(id), id).toHaveAttribute("aria-invalid", "true");
+    await expect(page.locator("#k-name")).toBeFocused();
+    await expect(page.locator("#k-name-fehler")).toHaveText(/Namen/);
+    await page.locator("#k-art-vorfuehrung").check();
+    await expect(page.locator("#k-termin")).toBeVisible();
+    await expect(page.locator("#k-text")).toHaveAttribute("required", "");
+    await expect(page.locator("#k-betrieb")).not.toHaveAttribute("required", /.*/);
+    await page.locator("#k-text").fill("kurz");
+    await page.getByRole("button", { name: "Anfrage senden" }).click();
+    await expect(page.locator("#k-text")).toHaveAttribute("aria-invalid", "true");
+    expect(gesendet).toEqual([]);
+    await ausfuellen(page);
+    await page.getByRole("button", { name: "Anfrage senden" }).click();
+    await expect(page.locator("#k-hinweis")).toHaveText(/Vielen Dank/, { timeout: 15000 });
+    await expect(page.locator("#k-betrieb")).not.toHaveAttribute("aria-invalid", "true");
+    expect(gesendet).toHaveLength(1);
+    expect(gesendet[0]).toMatchObject({ anliegen: "vorfuehrung", betrieb: "", name: "Rina Probe" });
+  });
+
+  test("Erfolg: sendet Marke, leeren Honigtopf und die Angaben; Meldung, Formular geleert", async ({ page }) => {
+    const gesendet = await oeffnen(page, 1280);
+    await ausfuellen(page);
+    await page.getByRole("button", { name: "Anfrage senden" }).click();
+    await expect(page.locator("#k-hinweis")).toHaveText(/Vielen Dank/, { timeout: 15000 });
+    await expect(page.locator("#k-hinweis")).toBeFocused();
+    expect(gesendet).toHaveLength(1);
+    expect(gesendet[0]).toMatchObject({ anliegen: "kontakt", name: "Rina Probe", mail: "rina@example.org", website: "", einwilligung: true });
+    expect(gesendet[0].marke).toMatch(/^\d+\.[0-9a-f]{16}\.[0-9a-f]{64}$/);
+    await expect(page.locator("#k-name")).toHaveValue("");
+  });
+
+  /* Der Server verwirft eine Marke über zwei Stunden still (Antwort wie Erfolg): Das Skript holt vorher eine neue. */
+  test("lange offene Seite: vor dem Senden wird eine frische Marke geholt", async ({ page }) => {
+    await page.clock.install();
+    const marken = [];
+    page.on("request", (r) => { if (r.url().endsWith("/api/kontakt/marke")) marken.push(r.url()); });
+    const gesendet = await oeffnen(page, 390);
+    await expect.poll(() => marken.length).toBe(1);
+    await page.clock.fastForward("03:00:00");
+    await ausfuellen(page);
+    await page.getByRole("button", { name: "Anfrage senden" }).click();
+    await expect.poll(async () => { await page.clock.runFor(1000); return gesendet.length; }, { timeout: 15000 }).toBe(1);
+    /* Laden, vor dem Senden (alt), nach dem Erfolg. */
+    await expect.poll(() => marken.length).toBe(3);
+  });
+
+  test("Feldfehler des Servers erscheinen am Feld; Versandfehler nennt die Adresse", async ({ page }) => {
+    await oeffnen(page, 390, { status: 400, body: { ok: false, fehler: "eingabe", hinweis: "Bitte prüfen Sie die markierten Felder.",
+      felder: { mail: "Bitte geben Sie eine gültige E-Mail-Adresse an." } } });
+    await ausfuellen(page);
+    await page.getByRole("button", { name: "Anfrage senden" }).click();
+    await expect(page.locator("#k-mail")).toHaveAttribute("aria-invalid", "true", { timeout: 15000 });
+    await expect(page.locator("#k-mail-fehler")).toHaveText(/gültige E-Mail/);
+    await page.unrouteAll();
+    await oeffnen(page, 390, { status: 502, body: { ok: false, fehler: "versand", hinweis: "Ihre Anfrage konnte gerade nicht zugestellt werden." } });
+    await ausfuellen(page);
+    await page.getByRole("button", { name: "Anfrage senden" }).click();
+    await expect(page.locator("#k-hinweis")).toHaveText(/nicht zugestellt.*info@centric-dienstplanung\.de/, { timeout: 15000 });
+    await expect(page.getByRole("button", { name: "Anfrage senden" })).toBeEnabled();
+  });
+
+  /* Review W13, I-2: Antworten ohne JSON (413 bzw. 502 aus Caddys handle_errors) gelten als Versandfehler mit Adresse. */
+  for (const status of [413, 502]) {
+    test(`Antwort ${status} ohne JSON (Fehlerseite des Proxys): Hinweis mit der Adresse, Knopf wieder frei`, async ({ page }) => {
+      await oeffnen(page, 390, { status, roh: "<!doctype html><title>Fehler</title><h1>Fehler</h1>" });
+      await ausfuellen(page);
+      await page.getByRole("button", { name: "Anfrage senden" }).click();
+      await expect(page.locator("#k-hinweis")).toHaveText(/nicht gesendet werden.*info@centric-dienstplanung\.de/, { timeout: 15000 });
+      await expect(page.locator("#k-hinweis")).toHaveClass(/fehler/);
+      await expect(page.getByRole("button", { name: "Anfrage senden" })).toBeEnabled();
+      await expect(page.locator("#k-name")).toHaveValue("Rina Probe");
+    });
+  }
+
+  test("Datenschutzerklärung: Abschnitt 4 in der neuen Fassung (Entwurf), Anker #kontakt", async ({ page }) => {
+    await page.goto(`${kServer.url}/datenschutz.html`, { waitUntil: "load" });
+    await expect(page.locator("#kontakt")).toHaveText("4. Kontaktaufnahme und Kontaktformular");
+    /* RECHT-1 R-06 (08.12.2026): Eine feste 30-Tage-Löschung ist nicht durchgesetzt (Bereinigung ohne Zeitplan). */
+    await expect(page.locator(".recht")).toContainText("bei Bereinigungsläufen entfernt, sobald er älter als 30 Tage ist");
+    await expect(page.locator(".recht")).not.toContainText("nach 30 Tagen gelöscht");
+    await expect(page.locator(".recht")).not.toContainText("überträgt keine Daten an uns");
+  });
+});
+
+/* Vorgabe (mailto) und Rechner: Fehler aus dem technischen Durchgang 13.12. */
+test.describe("Formular und Rechner: Vorgabebau", () => {
+  test("ohne JavaScript schickt das Formular nichts (keine Angaben in der Adresse), Hinweis mit der Adresse", async ({ browser }) => {
+    const ctx = await browser.newContext({ javaScriptEnabled: false });
+    const page = await ctx.newPage();
+    await page.goto(`${server.url}/kontakt.html`, { waitUntil: "load" });
+    const anfragen = [];
+    page.on("request", (r) => { if (r.isNavigationRequest()) anfragen.push(r.url()); });
+    await page.locator("#k-name").fill("Rina Probe");
+    await page.getByRole("button", { name: "Nachricht vorbereiten" }).click();
+    await page.waitForTimeout(500);
+    expect(anfragen).toEqual([]);
+    expect(page.url()).toBe(`${server.url}/kontakt.html`);
+    await expect(page.locator("#kform noscript a")).toBeVisible();
+    await ctx.close();
+  });
+
+  test("mailto: nur Leerzeichen als Name zählt nicht; Betreff nennt den Namen ohne Betrieb; Zeilenenden CRLF", async ({ page }) => {
+    await page.goto(`${server.url}/kontakt.html`, { waitUntil: "load" });
+    const ziele = [];
+    await page.exposeFunction("merkeZiel", (u) => ziele.push(u));
+    await page.evaluate(() => window.navigation.addEventListener("navigate", (e) => window.merkeZiel(e.destination.url)));
+    await page.locator("#k-name").fill("   ");
+    await page.locator("#k-mail").fill("rina@example.org");
+    await page.locator("#k-text").fill("eins\nzwei");
+    await page.locator("#k-ds").check();
+    await page.getByRole("button", { name: "Nachricht vorbereiten" }).click();
+    await expect(page.locator("#k-hinweis")).toHaveText(/prüfen Sie die Pflichtfelder/);
+    expect(ziele).toEqual([]);
+    await page.locator("#k-name").fill("Rina Probe");
+    await page.getByRole("button", { name: "Nachricht vorbereiten" }).click();
+    await expect(page.locator("#k-hinweis")).toHaveText(/info@centric-dienstplanung\.de/);
+    await expect.poll(() => ziele.length).toBe(1);
+    const u = new URL(ziele[0]);
+    expect(u.searchParams.get("subject")).toBe("CENTRIC — Vorführung buchen — Rina Probe");
+    expect(u.searchParams.get("body")).toContain("eins\r\nzwei");
+  });
+
+  test("Rechner: Mehrzahl der zusätzlichen Planer-Zugänge", async ({ page }) => {
+    await page.goto(`${server.url}/preise.html`, { waitUntil: "load" });
+    await page.locator("#ring-planer [role=slider]").press("End");
+    await expect(page.locator("#zeilen")).toContainText("Planer-Zugänge über dem Kontingent");
+  });
 });

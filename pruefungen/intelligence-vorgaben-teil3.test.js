@@ -24,9 +24,10 @@ const ktx = (extra = {}) => ({ darfOrgEdit: true, person: "l1", tarif: "pro", je
 const V = (id, status, extra = {}) => ({ id, name: `Vorgabe ${id}`, beschreibung: "GEHEIMER-TEXT", regelart: "grenzregel",
   parameter: { groesse: "Überstunden im Monat", hoechstens: 10 }, geltung: { art: "betrieb" }, bezug: "monat", staerke: "muss", prioritaet: 1,
   grundlage: { art: "hausregel" }, status, ...extra });
-/* Gültig, aber ohne Beispielfälle: der Test kann nicht bestehen. */
+/* Gültig, aber ohne Beispielfälle: der Test kann nicht bestehen. W67 (R10): „quoteMit“ hat seitdem Beispielfälle;
+   die Vorlage nimmt deshalb „verhaeltnis“ (weiter ohne Beispiel) — die Abweisung selbst bleibt unverändert geprüft. */
 const OHNE_TEST = (id, status, extra = {}) => V(id, status, { regelart: "besetzungsregel",
-  parameter: { anforderungen: [{ art: "quoteMit", merkmal: "fachkraft", min: 0.5 }] }, ...extra });
+  parameter: { anforderungen: [{ art: "verhaeltnis", zaehler: "fachkraft", nenner: "hilfskraft", min: 0.5 }] }, ...extra });
 const protokoll = (res) => (res.mandant && res.mandant.einstellungen && res.mandant.einstellungen.modulprotokoll) || [];
 const gespeichert = (vorgaben, einstellungen) => ({ vorgaben, ...(einstellungen ? { einstellungen } : {}), personen: [], einheiten: [] });
 
@@ -198,8 +199,10 @@ describe("1.2 Betriebsrat: Lesesicht hinter einem Schalter (Vorgabe AUS)", () =>
 });
 
 describe("1.4 Stufengrenzen zentral", () => {
-  it("5/25/unbegrenzt stehen in genau einer Tabelle; die Oberfläche und stufen.js lesen sie von dort", () => {
-    expect(VORGABEN_STUFENGRENZE).toEqual({ basis: 5, pro: 25, enterprise: Infinity });
+  /* Nachtrag W192 (F8, 05.12.2026): Enterprise 50 statt unbegrenzt (gleich der Wirkgrenze im Plan); die Tabelle bleibt die einzige Quelle. */
+  it("5/25/50 stehen in genau einer Tabelle; die Oberfläche und stufen.js lesen sie von dort", () => {
+    expect(VORGABEN_STUFENGRENZE).toEqual({ basis: 5, pro: 25, enterprise: 50 });
+    expect(readFileSync(new URL("../src/ansichten/vorgaben.jsx", import.meta.url), "utf8")).not.toMatch(/:\s*50\b|=\s*50\b/);
     expect(vorgabenGrenze("pro")).toBe(25);
     const lies = (p) => readFileSync(new URL(p, import.meta.url), "utf8");
     expect(lies("../src/stufen.js")).toContain('export { VORGABEN_STUFENGRENZE, vorgabenGrenze } from "../server/lib/vorgaben.mjs";');

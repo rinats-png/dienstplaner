@@ -18,9 +18,9 @@
        Funktionsbereiche, Pflegeniveaus und Rotationen (Versetzung ist
        mitbestimmungsrelevant, X2/B2).
      - Wachbuch: nur anhängen (W2 a); eintragen darf nur, wer an dem Tag auf einem
-       Posten des Objekts eingeteilt ist (Postenplan). Beschäftigte haben keinen
-       Schreibweg, also bleibt das Eintragen hier geschlossen, bis ein eigener
-       Endpunkt entschieden ist (WB-1).
+       Posten des Objekts eingeteilt ist (Postenplan). Beschäftigte schreiben hier
+       nicht; ihr Weg ist der eigene Endpunkt POST /api/wachbuch (WB-1,
+       server/lib/modul-wachbuchweg.mjs, nutzt darfEintragen von hier).
 
    Rein: keine Ablage. Uhren: der Zeitpunkt der Erfassung im Wachbuch und der Prüftag des
    Bereitschaftsdienstes (betriebstag der Serveruhr, M-BD2/N-BD3; das Modul selbst liest keine Uhr).
@@ -33,6 +33,8 @@ import { pflegeZusammen, pflegeQualAenderung } from "./modul-pflegequal.mjs";
 import { BRANCHENMODULE, modulAktiv, gleich } from "./branchenmodule.mjs";
 import { postenIdsVon } from "./modul-posten.mjs";
 import { betriebstag } from "./betriebszeit.mjs";
+import { aktivePerson } from "./personengueltig.mjs";
+import { MODUL_WIRKT_NICHT_CODE } from "./regelwerk.mjs";
 
 const istObjekt = (x) => !!x && typeof x === "object" && !Array.isArray(x);
 /* AU-3 (Review #491): `gleich` ist unabhängig von der Schlüsselreihenfolge — ein unverändert, nur umsortiert gesendetes
@@ -65,7 +67,7 @@ function weg(modul, rechte, pruefen) {
          die vom Ausnahmeweg geprüfte Löschung (Art. 17), die der Leitung auch nach dem Abschalten bleibt. */
       const loesch = loeschung(ktx, modul);
       if (!loesch && !modulAktiv({ ...neuM, pakete: istObjekt(altM) ? altM.pakete : undefined }, modul, ktx.liste || BRANCHENMODULE))
-        return { grund: `Branchenmodul ${modul} wirkt in diesem Betrieb nicht (nicht gebucht, aus, in Vorbereitung oder ohne Mitbestimmungsbestätigung) — seine Daten sind nicht änderbar.` };
+        return { grund: `Branchenmodul ${modul} wirkt in diesem Betrieb nicht (nicht gebucht, aus, in Vorbereitung oder ohne Mitbestimmungsbestätigung) — seine Daten sind nicht änderbar.`, code: MODUL_WIRKT_NICHT_CODE };
       for (const f of feld) {
         if (rechte[f] === "leitung" ? !leitung(ktx) : !planung(ktx))
           return { grund: text(rechte[f] === "leitung" ? NUR_LEITUNG : NUR_PLANUNG, f) };
@@ -100,8 +102,11 @@ const wachbuchWeg = weg("wachbuch", { wachbuch: "planung" }, (altM, neuM, ktx) =
   if (person === undefined || person === null || person === "") return { grund: "Wachbuch: ohne angemeldete Person kein Eintrag." };
   /* Ein gespeicherter Eintrag wird nie entfernt: Fehlt das Feld in der Übermittlung, gilt es als leer (→ Abweisung). */
   const vorlage = neuM.wachbuch === undefined && !leer(altM && altM.wachbuch) ? { ...neuM, wachbuch: {} } : neuM;
+  const heute = betriebstag();
   const r = wachbuchZusammen(altM, vorlage, { person: String(person), jetzt: new Date().toISOString(), darfEintragen: darfEintragen(altM),
-    geloescht: ktx.geloescht, einheiten: Array.isArray(vorlage.einheiten) ? vorlage.einheiten : [] });
+    geloescht: ktx.geloescht, einheiten: Array.isArray(vorlage.einheiten) ? vorlage.einheiten : [],
+    heute, rolle: ktx.sitzung && ktx.sitzung.rolle,
+    demo: !!(ktx.sitzung && ktx.sitzung.demo), personAktiv: !!aktivePerson(altM, person, heute) });
   return r.grund ? { grund: r.grund } : { mandant: r.mandant === vorlage ? neuM : r.mandant };
 });
 
@@ -111,7 +116,9 @@ const bereitschaftWeg = weg("bereitschaftsdienst", { bereitschaftStufen: "leitun
   (altM, neuM) => bereitschaftZusammen(neuM, altM, { heute: betriebstag() }));
 
 const funktionsWeg = weg("funktionsdienst", { funktionsbereiche: "leitung", funktionsPlan: "planung" },
-  (altM, neuM) => funktionsZusammen(neuM, altM));
+  /* Waisenschutz (M-UI-4) außer bei der geprüften LÖSCHUNG des Ausnahmewegs dieses Moduls (Art. 17; Sachfeld und Einteilung je eigens,
+     wie bisher). Eine Berichtigung (Art. 16) entfernt keinen Bereich und bleibt unter dem Waisenschutz (Review #723 C). */
+  (altM, neuM, ktx) => funktionsZusammen(neuM, altM, { waisen: !loeschung(ktx, "funktionsdienst") }));
 
 const rotationWeg = weg("rotation", { rotationen: "leitung" }, (_altM, neuM) => rotationZusammen(neuM));
 

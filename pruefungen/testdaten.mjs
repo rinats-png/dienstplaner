@@ -9,7 +9,10 @@ const ortszeit = (tag, uhr) => new Date(`${tag}T${uhr}:00+02:00`).toISOString();
 const ausTag = (tag, uhr) => { const [j, mo, t] = tag.split("-").map(Number);
   return `${t}.${mo}.${j}, ${uhr}:00`; };
 
-export function beispieleSaeen(m) {
+/** `auslassen`: Schlüssel „<personId>|<Tag>“, die der Server als Planwechsel sperrt (WP-11 B2, REGEL_SPERRE). Sie
+    bleiben, wie sie sind; an ihrer Stelle wird der nächste Schlüssel gewechselt (W160). Ohne Angabe wie bisher. */
+export function beispieleSaeen(m, { auslassen = [] } = {}) {
+  const aus = new Set(auslassen);
   const leitung = m.personen.find((p) => p.rolle === "leitung");
   const ma = m.personen.filter((p) => p.rolle === "mitarbeiter" && p.status === "aktiv" && p.imSchichtdienst !== false);
   if (ma.length < 12) throw new Error("Zu wenige Beschäftigte für die Testdaten.");
@@ -93,10 +96,10 @@ export function beispieleSaeen(m) {
   const abbild = Object.fromEntries(Object.entries(m.abweichungen).filter(([k]) => k.split("|")[1].startsWith(ym)));
   const schluessel = Object.keys(abbild).sort((a, b) => a.split("|")[1].localeCompare(b.split("|")[1]) || a.localeCompare(b));
   const wechsel = { F: "S", S: "N", N: "F" };
-  const belegt = schluessel.filter((k) => abbild[k] && abbild[k] !== "-");
+  const belegt = schluessel.filter((k) => abbild[k] && abbild[k] !== "-" && !aus.has(k));
   for (const k of belegt.slice(0, 3)) m.abweichungen[k] = wechsel[abbild[k]] || "F";
   for (const k of belegt.slice(3, 5)) m.abweichungen[k] = "-";
-  const frei = ma.slice(11).map((p) => [p, `${p.id}|2026-09-30`]).filter(([, k]) => !(k in abbild)).slice(0, 2);
+  const frei = ma.slice(11).map((p) => [p, `${p.id}|2026-09-30`]).filter(([, k]) => !(k in abbild) && !aus.has(k)).slice(0, 2);
   for (const [, k] of frei) { m.abweichungen[k] = "F"; abbild[k] = "-"; }
   m.planstaende = { ...(m.planstaende || {}), [ym]: abbild };
 
@@ -113,3 +116,13 @@ export function beispieleSaeen(m) {
   ];
 }
 
+
+/** W160: Paket „pflege“ (Übergabe) über den erlaubten Weg. Es steht in Zustand 3 und ist nur im Pilotbetrieb
+    zubuchbar („freigeschaltet, nicht berechnet“, G9, server/lib/paketstand.mjs); den Beginn setzt der Server. Nur der
+    Betreiber schreibt diese Felder (KAUFMAENNISCHE_FELDER). */
+export function paketeSaeen(m) {
+  m.pakete = [...new Set([...(Array.isArray(m.pakete) ? m.pakete : []), "pflege"])];
+  m.preisgestaltung = { ...(m.preisgestaltung || {}),
+    pilot: { seit: "2026-09-29", von: "Vergleich (synthetisch)", grund: "Oberflächenvergleich: Paket Pflege mit Übergabe" } };
+  return m;
+}

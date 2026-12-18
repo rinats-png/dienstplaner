@@ -6,6 +6,8 @@ import { MON, DOW } from "./datum.js";
 import { feiertag } from "../../server/lib/feiertage.mjs";
 import { landFuerEinheit, einheitDienst, abweichendVomBetriebsmodell } from "../../server/lib/fachpruefung.mjs";
 import { schichtmodellHinweis } from "./schichtmodell-schalter.js";
+import { zweiterZeiten, ohneUhrzeit } from "./format.js";
+import { istEntwurfstag } from "../../server/lib/planfreigabe.mjs";
 
 /** Meta-CSP der Druckseite: nur eingebettete Styles, keine Skripte, keine Verbindungen. */
 export const DRUCK_CSP = "default-src 'none'; style-src 'unsafe-inline'; img-src data:";
@@ -36,7 +38,7 @@ export function aushangHtml({ m, e, ym2, einheitId, fg }) {
 <meta http-equiv="Content-Security-Policy" content="${DRUCK_CSP}">
 <title>Dienstplan ${MON[mo - 1]} ${y}</title><style>
 @page{size:A4 landscape;margin:12mm}
-body{font-family:Inter,-apple-system,'Segoe UI',Roboto,sans-serif;color:#111827;margin:0}
+body{font-family:'Instrument Sans',-apple-system,'Segoe UI',Roboto,sans-serif;color:#111827;margin:0}
 h1{font-size:22pt;font-weight:300;letter-spacing:-.03em;margin:0}
 h1 b{font-weight:700}
 .kopf{display:flex;justify-content:space-between;align-items:flex-end;border-bottom:2.5px solid #2C4E5C;padding-bottom:9px;margin-bottom:14px}
@@ -59,10 +61,11 @@ ${woch.map((w) => `<tr>${w.map((d) => {
   if (!d) return '<td style="border:none"></td>';
   const fei = feiertag(d, landFuerEinheit(m, einheitId));
   const we = dow(d) >= 5;
-  const id = einheitDienst(m, einheitId, d);
+  /* Entwurf (WP-23): Für Rollen, denen der Server die Entwurfstage vorenthält, auch keine Schichtfolge (wie personTag). */
+  const id = m.sichtEntwuerfe && istEntwurfstag(m, d, m.sichtEntwuerfe.heute) ? null : einheitDienst(m, einheitId, d);
   const da = id && map[id];
   return `<td class="${fei ? "fei" : we ? "we" : ""}"><div class="tag">${Number(d.slice(8))}${fei ? " · Feiertag" : ""}</div>
-${da ? `<div class="d" style="color:${farbeSicher(da.farbe)}">${h(da.kurz)}</div><div class="z">${h(da.start)}–${h(da.ende)}</div>` : ""}</td>`;
+${da ? `<div class="d" style="color:${farbeSicher(da.farbe)}">${h(da.kurz)}</div><div class="z">${ohneUhrzeit(da) ? "ohne Uhrzeit" : `${h(da.start)}–${h(da.ende)}${h(zweiterZeiten(da))}`}</div>` : ""}</td>`;
 }).join("")}</tr>`).join("")}
 </tbody></table>
 <div class="fuss"><span>CENTRIC · ${h(m.name)}</span><span>Zum Aushang bestimmt. Änderungen werden gesondert bekanntgegeben.</span></div>

@@ -17,14 +17,16 @@ Grundlage: [BEREITSTELLUNG.md 5.4](../BEREITSTELLUNG.md) (Werkzeug `ablage-siche
 | # | Schritt (`schritt` in status.json) | Bei Fehler |
 |---|---|---|
 | 0 | `konfiguration`, `sperre`: Env-Datei (Modus 600) lesen und prüfen, Sperre nehmen, Start-Ping | Exit 78 bzw. 75 (anderer Lauf aktiv, **kein** Ping) |
+| 0a | `altersgrenzen` (W13 D-1, beides Vorgabe aus): vor dem Backup und unabhängig vom Erfolg des Laufs — lokale Kopien älter als `LOKAL_HOECHSTALTER_TAGE` außer der jüngsten; verschlüsselte Rückwegkopien `*.vor-*.tar.gpg` in `RUECKWEG_VERZ` hart nach `RUECKWEG_HOECHSTALTER_TAGE` (höchstens `RUECKWEG_BEHALTEN`, 3, je Art; `kopien-verschluesseln.sh aufraeumen`). Klartext-`*.vor-*` nie | nur Warnung; am Ende `ergebnis` „warnung“, `rueckweg` „fehler“ |
 | 1 | `repository-zugang`: `restic cat config` — Repository erreichbar, Passwort richtig | Fail-Ping, `status.json` |
 | 2 | `sichern`: `ablage-sicherung sichern` im **Produktionsbild per Digest**: `--network none --read-only --cap-drop ALL`, Daten `:ro`, eigene uid, nur `CENTRIC_PFEFFER` im Container | 〃 |
 | 2a | `plausibilitaet`: Abbruch bei 0 Dateien, leerem Store `centric`, Rückgang der Dateizahl gegenüber dem letzten Erfolg um mehr als `SCHWUND_GRENZE_PROZENT` (20 %), oder wenn das Werkzeug keinen Pfeffer sah | 〃 |
 | 3 | `pruefen`: `ablage-sicherung pruefen` | 〃 |
 | 4 | `restic-backup`: Tags `centric`, `datum=JJJJ-MM-TT`, `bild=sha256:…` | 〃 |
-| 5 | `restic-forget`: `--keep-daily 7 --keep-weekly 4 --keep-monthly 12 --prune` (Host-Kennung `centric`, Tag `centric`, gruppiert nur nach Host) | 〃 |
+| 5 | `restic-forget`: `--keep-daily 7 --keep-weekly 4 --keep-monthly 12 --prune` (Host-Kennung `centric`, Tag `centric`, gruppiert nur nach Host); mit `RESTIC_AUFBEWAHRUNG=hoechstalter` stattdessen `--keep-within-daily 14d --keep-within-weekly 60d` (S-2, 2.11) | 〃 |
 | 6 | `restic-check`: `--read-data-subset 5%` | 〃 |
-| 7 | `lokal-ausduennen`: lokale Kopien bis auf `LOKAL_BEHALTEN` (2) löschen | 〃 |
+| 6a | `lokal-verschluesseln` (nur `LOKAL_VERSCHLUESSELN=ja`, S-6): die neue lokale Kopie mit `kopien-verschluesseln.sh` zu `centric-sicherung-<UTC>.tar.gpg` verschlüsseln; ihr Klartext fällt erst nach bestandener Gegenprobe | 〃 (Klartext bleibt dann liegen) |
+| 7 | `lokal-ausduennen`: lokale Kopien bis auf `LOKAL_BEHALTEN` (2) löschen — Klartext-Verzeichnisse und `.tar.gpg` je für sich; mit `LOKAL_HOECHSTALTER_TAGE` (Vorgabe leer = aus, W13 K-2) zusätzlich jede ältere Kopie außer der dieses Laufs, auch unter den neuesten | 〃 |
 | 8 | `fertig`: `~/sicherung/status.json` und `letzte-erfolgreiche.json`, Erfolgs-Ping | — |
 
 `status.json`: `zeit, ergebnis (ok|fehler), schritt, sicherung, dateien, bytes, snapshot_id, daten_hinzugefuegt, dauer_s, bild`. Log je Lauf: `~/sicherung/log/sicherung-<UTC>.log` (60 Tage).
@@ -35,7 +37,9 @@ Grundlage: [BEREITSTELLUNG.md 5.4](../BEREITSTELLUNG.md) (Werkzeug `ablage-siche
 2. `ablage-sicherung pruefen`,
 3. `ablage-sicherung wiederherstellen` in ein leeres Datenziel — dabei prüft das Werkzeug den **Pfeffer aus der `.env` des Dienstes** gegen den Prüfwert der Sicherung,
 4. Manifest-Abgleich Datei für Datei (SHA-256): `N gleich, 0 abweichend, 0 fehlend, 0 überzählig` ist Pflicht,
-5. Probe-Container **ohne Netz** aus dem Produktionsbild auf dem Datenziel (nur Pfeffer in der Umgebung), `healthy` abwarten, Bestände über die Leseschicht des Servers zählen (`lesbar == erwartet`), Konten zählen,
+5. Probe-Container **ohne Netz** aus dem Produktionsbild auf dem Datenziel (nur Pfeffer in der Umgebung, `--read-only`, `--cap-drop ALL`), `healthy` abwarten, Bestände über die Leseschicht des Servers zählen (`lesbar == erwartet`), Konten und Zugänge zählen (`deploy/sicherung/hilfen/bestaende-zaehlen.mjs`, jeder Datensatz gelesen):
+   **Konten** sind die E-Mail-Konten `account:*` (`server/lib/accounts.mjs`), **Zugänge** die Zugänge über Zugangscode `konto:*` samt altem Sammelblob `konten` (`server/lib/konten.mjs`, `alleKontenStreng`). Der Manifest-Abgleich liefert dazu `konten_dateien` und `zugaenge_dateien`; Pflicht ist `Konten == konten_dateien` und `Zugänge >= zugaenge_dateien` (der Sammelblob kann mehr bringen). Eine Sicherung ohne beides (frische Installation) besteht. Bis W40 (2026-12-04) zählte die Probe nur `account:*` und wertete 0 nie als Fehler — eine Ablage nur mit Codezugängen meldete „Konten: 0“.
+   Der Container bekommt ein **eigenes, leeres Zustandsverzeichnis** (`<Probe-Temp-Ordner>/zustand`, Modus 700, als `/zustand` mit `CENTRIC_ZUSTAND=/zustand`), nie das echte `zustand/` des Dienstes; es verschwindet mit dem Temp-Ordner. Ohne es gälte `/data-zustand` im schreibgeschützten Wurzelsystem: `KRITISCH Zustandsverzeichnis`, `/gesund` 503, Probe scheitert in `probe-container` (Befund 2026-12-04). Mit dem leeren Zustand ist das Verhalten gewollt fail-closed: keine Schlüsselepoche (kein Sicherungsschlüssel gilt), die Widerrufbücher fehlen, obwohl die Ablage sie kennt (`WARNUNG Widerrufbuch …`, kein Zugang) — `/gesund` meldet „warnung“ mit 200, der Container wird healthy,
 6. Container und Temp-Ordner entfernen, `~/sicherung/probe-status.json`, Ping. Log: `~/sicherung/log/probe-<UTC>.log`.
 
 Die laufende Anwendung, `/opt/apps/centric-dienstplanung/data` und das Repository werden dabei nicht verändert.
@@ -127,9 +131,152 @@ Benachrichtigung per Mail/Push an dich. Die Skripte rufen `<URL>/start`, `<URL>`
     # Fehlalarm: Kopie der Konfiguration mit falscher Passwortdatei (Modus 600)
     ~/centric-sicherung/sicherung-ausser-haus.sh ~/.config/centric-sicherung/env.fehlalarm   # Exit ≠ 0, Alarm muss ankommen
 
-Erwartet bei der Probe: `Manifest-Abgleich: N gleich, 0 abweichend, 0 fehlend, 0 überzählig` und `Bestände lesbar: X von X`.
+Erwartet bei der Probe: `Manifest-Abgleich: N gleich, 0 abweichend, 0 fehlend, 0 überzählig` und `Bestände lesbar: X von X, Lesefehler: 0, Konten: K von K, Zugänge: Z (mindestens E)`. `probe-status.json` führt `konten` und `zugaenge`.
 
 **2.9 Cron** (`crontab -e`, Vorlage `deploy/sicherung/crontab.beispiel`): täglich 02:30 UTC Sicherung, am 3. jedes Monats 04:15 UTC Probe. Vorher `mkdir -p -m 700 ~/sicherung` (für `cron.log`) und Systemzeit prüfen (`timedatectl`). `cron.log` kürzen die Skripte selbst auf die letzten 5000 Zeilen, sobald es 1 MiB übersteigt.
+
+**2.10 Verschlüsselte lokale Kopien und Rückwegkopien (S-6, Betreiberentscheidung Datensicherung 2026-12-03)**
+
+Werkzeug: `deploy/sicherung/kopien-verschluesseln.sh` (gpg, symmetrisch AES256, S2K-Modus 3, Integritätsschutz; Schlüssel
+nur als Datei, nie als Argument; eigenes kurzlebiges GNUPGHOME, kein Zwischenspeichern im Agenten; Zwischendateien nur in
+0700-Verzeichnissen, die am Ende entfernt werden).
+
+1. Schlüssel anlegen (einmal): `~/centric-sicherung/kopien-verschluesseln.sh schluessel-anlegen` →
+   `~/.config/centric-sicherung/kopien.schluessel` (Modus 600). Er liegt nie in einem Daten-, Sicherungs- oder Zielverzeichnis
+   (das Werkzeug weist das ab).
+2. **Zweite Ablage außerhalb des VPS (Betreiber, Pflicht):** den Inhalt der Schlüsseldatei in die Passwortverwaltung des
+   Betreibers übernehmen (Eintrag „CENTRIC Kopienschlüssel VPS“, mit Anlagedatum). Ohne ihn sind die verschlüsselten Kopien
+   bei Verlust des Servers nicht lesbar; er gehört nie in dieselbe Sicherung wie die Kopien (nicht nach restic, nicht nach
+   `data/`). Wird er ersetzt, bleiben die alten Kopien nur mit dem alten Schlüssel lesbar — alten Eintrag erst löschen, wenn
+   keine Kopie mit ihm mehr existiert.
+3. Täglicher Lauf: in der Konfiguration `LOKAL_VERSCHLUESSELN=ja` (Vorgabe `nein`). Ab dann liegt jede neue lokale Kopie nur
+   noch verschlüsselt; restic sichert vorher unverändert den Klartext-Pfad (die Probe hängt daran). Scheitert das
+   Verschlüsseln (Schritt 6a), bleibt die Sicherung außer Haus gültig (Exit 0, `letzte-erfolgreiche.json` wird
+   geschrieben), aber der Lauf meldet kein „ok“: `status.json` `"ergebnis":"warnung"`, `"lokal":"fehler-verschluesselung"`
+   (sonst `verschluesselt` bzw. `klartext`) und ein Ping an `<URL>/fail` mit „warnung“ im Text. Der Klartext dieser Kopie
+   bleibt, Schritt 7 dünnt trotzdem aus (Klartext-Verzeichnisse und `.tar.gpg` je auf `LOKAL_BEHALTEN`). Nach einer
+   solchen Warnung den Schlüssel prüfen (`kopien-verschluesseln.sh schluessel-pruefen --ziel ~/sicherung/lokal`) und die
+   Klartextkopie nach dem nächsten guten Lauf von Hand entfernen.
+4. Rückwegkopien vor Deployments: der Rückwegsatz (`data`, `zustand`, `.env`, compose.override.yml falls vorhanden) bei
+   gestopptem Dienst mit `deploy/rueckweg-sichern.sh` statt `cp -a`:
+
+       <deploy>/rueckweg-sichern.sh sichern            # gibt den Stempel aus, z. B. 20261203T140000Z
+       # → data.vor-<ST>.tar.gpg, zustand.vor-<ST>.tar.gpg, .env.vor-<ST>.tar.gpg, compose.override.yml.vor-<ST>.tar.gpg
+
+   `<deploy>` ist das Verzeichnis mit den Deploy-Skripten. Das Werkzeug wird neben dem Skript unter `sicherung/`
+   erwartet (`deploy/sicherung/kopien-verschluesseln.sh`); liegt es woanders (z. B. `~/centric-sicherung/`), setzt man
+   `CENTRIC_KOPIEN_WERKZEUG` auf seinen Pfad (gilt auch für `deploy/deploy.sh`). Alle Teile entstehen zuerst in
+   `.unfertig-<ST>-…/` und bekommen erst nach dem letzten Teil ihre Namen, jeder mit Gegenprobe; scheitert einer oder kommt
+   ein Abbruchsignal, bleibt von diesem Lauf nichts (Originale unberührt, nie überschrieben, Stempel wieder frei).
+   `deploy/deploy.sh` legt seine `.env.vor-deploy-<UTC>` verschlüsselt als `.tar.gpg` an, sobald
+   `CENTRIC_KOPIEN_SCHLUESSEL` gesetzt ist (leer: Klartext wie bisher); den Schlüssel prüft es in der Vorprüfung
+   (Schritt 3), also vor dem Stop — ist er unbrauchbar, bricht es ab, ohne etwas anzufassen (Exit 4).
+   **Rückweg** — entpacken in ein NEUES Verzeichnis, dann tauschen (Dienst gestoppt). **zustand wird nie zurückgetauscht**
+   (Schlüsselepoche, eingelöste Verlustcodes, Ablösebuch — `docs/RESTORE-ANLEITUNG.md` Abschnitt 3 und „Zustand nie zurückspielen“
+   im Projektüberblick; ein alter Stand dort hebt Löschungen und Sperren auf):
+   `entpacken` legt ihn nur als `zustand.nur-ansehen` ab, zum Vergleichen.
+
+       <deploy>/rueckweg-sichern.sh entpacken --stempel <ST> --nach /opt/apps/centric-dienstplanung/rueckweg-<ST>
+       cd /opt/apps/centric-dienstplanung
+       mv data data.defekt-<UTC> && mv rueckweg-<ST>/data data          # ebenso .env und compose.override.yml
+       docker compose up -d                                              # .defekt-* erst nach Prüfung entfernen
+       rm -rf rueckweg-<ST>                                              # samt zustand.nur-ansehen
+
+   Scheitert `entpacken`, das neue Verzeichnis verwerfen (`rm -rf rueckweg-<ST>`) und nichts daraus tauschen — es kann
+   unvollständig sein.
+   Einzelne Datei (z. B. die `.env` aus `deploy/deploy.sh`): `kopien-verschluesseln.sh entschluesseln <kopie>.tar.gpg <neues-verz>`.
+   Rotation (Vorschlag, Konzept S-1): höchstens die jüngsten 3 je Art, hart höchstens 14 Tage, auch die jüngste
+   (W13 K-2; ein Rückweg dient nur kurz nach einer Auslieferung) —
+   `kopien-verschluesseln.sh aufraeumen --verzeichnis /opt/apps/centric-dienstplanung --muster 'data.vor-*.tar.gpg'
+   --behalten 3 --hoechstalter-tage 14 --juengste-hoechstens-tage 14` (Vorschau; löschen nur mit `--ausfuehren`, erst
+   nach Freigabe). Ohne `--juengste-hoechstens-tage` bleiben die jüngsten N unabhängig vom Alter — das ist kein
+   Höchstalter.
+5. Probe-Restore auf einer Kopie: `kopien-verschluesseln.sh pruefen <kopie>.tar.gpg`, dann `entschluesseln` in ein leeres
+   Verzeichnis unter `~/sicherung/probe` und mit dem Original vergleichen (`diff -r`); danach das Probeverzeichnis löschen.
+6. **Unverschlüsselte Altkopien** (`~/sicherung/lokal/centric-sicherung-*`, `~/sicherungen-h8`, `*.vor-*`) bleiben, bis ihr
+   verschlüsselter Ersatz geprüft ist und der Betreiber die erste Entfernung freigibt (S-6, S-10).
+7. **Klartext-Rückwegsätze ersetzen** (W51, Nr. 10/11). Ein vorhandener Satz `.vor-<ST>/` (früher
+   `cp -a data zustand .env compose.override.yml .vor-<ST>/`) wird unter DEMSELBEN Stempel verschlüsselt neben das
+   App-Verzeichnis gelegt und dann gegen den Klartext geprüft — der Klartext bleibt bis zur Freigabe:
+
+       cd /opt/apps/centric-dienstplanung
+       <deploy>/rueckweg-sichern.sh sichern  --verz .vor-<ST> --ziel . --stempel <ST>
+       <deploy>/rueckweg-sichern.sh pruefen  --stempel <ST> --gegen .vor-<ST>   # „… gleich in Inhalt, Modus und Eigentümer …“, Exit 0
+
+   `pruefen` entschlüsselt jeden Teil nur im Strom (`gpg -d | tar --compare`, `kopien-verschluesseln.sh vergleichen`),
+   nie auf die Platte; verglichen werden Inhalt, Modus, Eigentümer und die Eintragsliste (die Änderungszeit zählt nicht);
+   ein fehlender, veränderter oder abweichender Teil ergibt Exit 1 („Klartext NICHT ersetzen“). Der Schlüssel darf weder im
+   App-Verzeichnis noch im Ablageort (`--ziel`) liegen (Exit 78); `--ziel` darf nicht im Quellsatz liegen (Exit 2).
+8. **Löschvorschau der Rückwegkopien** (Nr. 11, nur lesen): `deploy/sicherung/rueckweg-loeschvorschau.sh --verzeichnis
+   /opt/apps/centric-dienstplanung [--behalten 3] [--hoechstalter-tage 14]`. Sie erkennt Klartextsätze `.vor-<ST>/`,
+   Klartext-Einzelkopien `<teil>.vor-<ST>` und verschlüsselte Teile `<teil>.vor-<ST>.tar.gpg` (auch `.env.vor-deploy-<ST>`),
+   je Stempel ein Satz, vollständig mit data, zustand und .env. Regel: die 3 jüngsten vollständigen Sätze bleiben immer,
+   jeder andere fällt erst, wenn er älter als 14 Tage ist (Alter aus dem Stempel). Ausgabe je Satz BLEIBT/FÄLLIG mit Art,
+   Alter und Umfang, Summen, verbleibende Wiederherstellung (vollständige Sätze, ältester bis jüngster), letzte Zeile JSON.
+   Sie hat keine Ausführen-Option; länger zurückliegende Wiederherstellung kommt aus restic (2.11). Die erste Bereinigung
+   erst nach ausdrücklicher Freigabe, von Hand.
+9. **Befüllte synthetische Wiederherstellungsprobe** (Nr. 10, nur Test/CI, nie auf dem VPS):
+   `LAUFZEIT=docker BILD=<bild> deploy/sicherung/ci/befuellte-probe.sh` (gegen das gebaute Bild) bzw. `LAUFZEIT=node …`
+   (Checkout). Synthetisch 3 Räume, 6 Konten (1 gesperrt), 6 Codezugänge, 5 aktive zweite Faktoren, Plan, Abwesenheiten,
+   Schlüsselepoche und Konto-Widerrufbuch; Kette sichern → `.tar.gpg` (Klartext weg) → entschlüsseln → pruefen →
+   wiederherstellen in ein leeres Ziel → Manifest-Abgleich, Bestände, Inhaltsabgleich (Prüfsummen, Faktoren mit frischem
+   Code) → Rückwegsatz `pruefen --gegen` und `entpacken` (Zustandsdateien byte-gleich als `zustand.nur-ansehen`). Das
+   Protokoll wird gegen die Geheimnisse des Laufs geprüft. Gegenproben (`PROBE_STOERUNG`) müssen scheitern.
+   Befund dabei: Das Werkzeug `wiederherstellen` weist mit gesetztem `CENTRIC_ZUSTAND` ein Ziel ab, dessen Zustand das
+   Konto-Widerrufbuch nicht kennt („Erst die Kopie des Konto-Widerrufbuchs zurücklegen …“) — gewollt fail-closed; die Probe
+   läuft wie `wiederherstellung-probe.sh` ohne Zustand, im Ernstfall gilt BEREITSTELLUNG.md §5.4.
+
+Nachweis: `pruefungen/sicherung-kopien-verschluesseln.test.js` (Schlüsselmodus und -lage, kein Klartext, Probe-Restore
+byte-gleich, falscher Schlüssel und veränderte Datei abgewiesen ohne Teilinhalt, TMPDIR danach leer und kein gpg-agent mehr,
+Rotation nur mit `--ausfuehren`, NUL-getrennt), `pruefungen/sicherung-lokal-verschluesselt.test.js` (Schritt 6a Ende zu Ende
+gegen Stubs, auch der Fehlerpfad), `pruefungen/rueckweg-sichern.test.js` (Rückwegsatz sichern/entpacken, R6 Schlüssellage,
+R7 Ersatz eines Klartextsatzes, R8 `pruefen --gegen`, R9 Rechte), `pruefungen/sicherung-rueckweg-loeschvorschau.test.js`
+(Löschvorschau, nur lesen), `pruefungen/sicherung-befuellte-probe.test.js` (befüllte Probe mit Gegenproben),
+`pruefungen/deploy-automatik.test.js` (verschlüsselte `.env`-Kopie), CI `deploy/sicherung/ci/ende-zu-ende.sh` T19 (echtes
+Bild und restic).
+
+**2.11 Kürzere restic-Aufbewahrung, vorbereitet (S-2, Betreiberentscheidung Datensicherung 2026-12-03)**
+
+Gesamtkonzept und 60-Tage-Rechnung: `docs/BETRIEB-SICHERUNG-KONZEPT.md`. Hier nur das Werkzeug.
+
+- **Regel umschaltbar, Vorgabe unverändert.** In der Konfiguration `RESTIC_AUFBEWAHRUNG=ist` (Vorgabe, heute: 7 täglich,
+  4 wöchentlich, 12 monatlich, bis rund 12 Monate) oder `hoechstalter`: `--keep-within-daily <RESTIC_TAEGLICH_TAGE>d
+  --keep-within-weekly <RESTIC_HOECHSTALTER_TAGE>d` (Vorgabe 14 und 60). Höchstalter statt Anzahl; täglich für die
+  jüngsten Tage, danach je Woche einer — so bleibt auch ein spät erkannter Schaden (bis zum Höchstalter) zurückholbar.
+  `keep-within` zählt vom **jüngsten Snapshot** aus, nicht von heute: Fallen Sicherungen aus, entfällt kein Punkt. Das
+  Höchstalter ist deshalb **keine harte Obergrenze** — während eines Ausfalls altern die Punkte weiter, und das
+  60-Tage-Budget wird um die Dauer des Ausfalls überschritten (der Totmannschalter meldet den Ausfall nach einem Tag).
+  Die Werte prüft `gemeinsam.sh` (ganze Tage, höchstens drei Ziffern, täglich ≤ Höchstalter ≤ 400, sonst Exit 78).
+- **Nicht umstellen ohne Freigabe** (S-2/S-10). Der erste Lauf mit der neuen Regel entfernt alle älteren Punkte endgültig
+  (`--prune`). Die Rechtstexte (AVV, Löschkonzept) nennen heute 7/4/12 und müssen zugleich angepasst werden (S-9).
+- **Löschvorschau** (ändert nichts; nur `forget --dry-run`, nie `--prune`; gleiche Sperre wie der tägliche Lauf):
+
+      ~/centric-sicherung/restic-loeschvorschau.sh                       # vorgeschlagene Regel (60/14)
+      ~/centric-sicherung/restic-loeschvorschau.sh --regel hoechstalter --hoechstalter-tage 46 --taeglich-tage 14
+      ~/centric-sicherung/restic-loeschvorschau.sh --regel ist           # zum Vergleich: heutige Regel
+
+  Ausgabe: Zahl der Snapshots, bleibende und entfallende (Zeit, Kurzkennung), ältester bleibender, letzte
+  Wiederherstellungsprobe und ob ihr Snapshot bliebe — die Zahlen für die Freigabevorlage.
+- **Integrität und Wiederherstellbarkeit** bleiben wie bisher und sind Teil der Freigabe: täglich
+  `restic check --read-data-subset 5%` (`CHECK_ANTEIL`), monatlich die Wiederherstellungsprobe des jüngsten Snapshots
+  (`wiederherstellung-probe.sh`, `probe-status.json`). Vor der ersten Umstellung einmal `restic check --read-data`
+  (alles lesen) und eine Probe auf dem ältesten **bleibenden** Snapshot (`wiederherstellung-probe.sh --snapshot <ID>`).
+- **Manipulationsschutz (Bewertung):** restic kennt keine Schlüssel mit eingeschränkten Rechten — jeder Schlüssel mit
+  Schreibzugang zum Speicher kann Snapshots löschen; ein eigener Schlüssel nur für `prune` schützt deshalb nicht. Schutz
+  gibt es nur auf der Speicherseite: (a) S3 mit Versionierung für den Bucket des restic-Repositorys, dem Host per
+  Richtlinie `DeleteObjectVersion` und Änderungen an Versionierung, Lifecycle und Richtlinie verboten
+  (`s3-policy-ablage.json.beispiel`, gemeint für das restic-Repository der Ablage), alte Versionen per Lifecycle nach
+  `<TAGE_NICHT_AKTUELL>` Tagen entfernt (`s3-lifecycle.json.beispiel`) — empfohlen, weil es zum 60-Tage-Ziel passt.
+  Der Schutz reicht **nur so viele Tage wie diese Frist**: Eine Löschung durch einen Angreifer muss innerhalb der Frist
+  erkannt werden (Snapshot-Zahl in der Löschvorschau bzw. `restic snapshots`, Fail-Ping der nächsten Sicherung oder
+  Probe), sonst sind auch die alten Versionen weg. **Die Versionsfrist zählt zum Gesamthöchstalter** (Konzept); (b) Object Lock — stärker, aber eine
+  feste Sperrfrist, die auch rechtmäßige Löschung verhindert; nur innerhalb des 60-Tage-Budgets; (c) `rest-server
+  --append-only` mit `prune` von einem zweiten Rechner — braucht einen zweiten Server, heute nicht vorhanden. Ob (a)
+  beim heutigen Ziel eingerichtet ist, ist auf dem VPS nicht sichtbar und wird vom Betreiber im Speicherkonto bestätigt.
+
+Nachweis: `pruefungen/sicherung-restic-aufbewahrung.test.js` (Regeln und Wertprüfung, täglicher Lauf nimmt die Regel aus der
+Konfiguration, Vorschau nur mit `--dry-run`, Zahlen und Probe, Sperre), CI `ende-zu-ende.sh` T20 (Vorschau gegen ein echtes
+Repository verändert keinen Snapshot).
 
 ## 3. Alarm erhalten — was tun
 
@@ -146,7 +293,7 @@ Erwartet bei der Probe: `Manifest-Abgleich: N gleich, 0 abweichend, 0 fehlend, 0
 | `restic-backup`, `restic-forget`, `restic-check` | Netz, Speicher voll, Sperre (s. o.), Fehler im Repository | Log lesen; bei `check`-Fehlern **nicht** `prune`/`forget` erzwingen, sondern `restic check --read-data` und Rücksprache |
 | Exit 124 / „ZEITÜBERSCHREITUNG“ | Ziel sehr langsam, hängende Verbindung | Ursache klären; Grenzen (`ZEITGRENZE_*`) nur bewusst erhöhen |
 | Probe: `wiederherstellen` | Pfeffer in `.env` passt nicht zur Sicherung | **Ernst nehmen**: Pfeffer gegen den Passwortmanager prüfen |
-| Probe: `probe-container`, `bestaende-lesen` | Bild passt nicht zu den Daten, Lesefehler | Log (enthält die letzten Container-Zeilen) |
+| Probe: `probe-container`, `bestaende-lesen` | Bild passt nicht zu den Daten, Lesefehler; `KRITISCH Zustandsverzeichnis` im Log: Probe-Skript ohne eigenes Zustandsverzeichnis (vor 2026-12-04) | Log (enthält die letzten Container-Zeilen); Skript-Stand prüfen (`-e CENTRIC_ZUSTAND=/zustand` im `docker run`) |
 
 3. Nach der Behebung von Hand einen Lauf starten und `status.json` prüfen; der Totmannschalter wird mit dem Erfolgs-Ping wieder grün.
 
@@ -166,8 +313,8 @@ Ausgangslage: Daten verloren/beschädigt oder neuer Server. Benötigt: restic-Pa
         mkdir -m 700 ~/notfall && restic restore <ID> --target ~/notfall
         S=$(dirname "$(find ~/notfall -name FERTIG -path '*/centric-sicherung-*')")
 
-5. **Wiederherstellen** — Weg 1 aus BEREITSTELLUNG 5.4 (altes `data/` beiseite, neues leeres `data/`, Werkzeug `wiederherstellen` mit `--env-file`, das nur den Pfeffer enthält, Container neu erzeugen mit `--pull never`). Ohne sudo: `mkdir -m 700 data` als `admin` (uid 1000 = node).
-6. **Start und Kontrolle.** `docker compose up -d --pull never`, `docker compose ps` (healthy), anmelden, Betrieb öffnen, Stichproben. Alle müssen sich neu anmelden (Klasse C fehlt bewusst); seit der Sicherung Geschehenes (auch Zugangsentzüge, Passwortänderungen) ist zurückgenommen und muss erneut ausgeführt werden. **Alle früheren Sicherungsschlüssel sind ungültig** (Schlüsselepoche in `zustand/`, BEREITSTELLUNG 5.4): Eine Leitung legt neue an, die Automatisierung wird kontrolliert umgestellt. `zustand/` nie zurückspielen. **Pflicht nach jedem Snapshot-, VM- oder Volume-Rollback und nach jedem Zurückbenennen von `data/` (auch dem Rückweg aus Schritt 5):** bei gestopptem Dienst `docker compose run -T --rm --no-deps centric-dp-web node werkzeug/ablage-sicherung.mjs schluessel-erneuern --zustand /zustand --daten /data`, erst dann starten. Ein Snapshot, der `data/` und `zustand/` gemeinsam zurückbringt, ist technisch nicht erkennbar — dort schützt nur dieser Schritt.
+5. **Wiederherstellen** — Weg 1 aus BEREITSTELLUNG 5.4 (altes `data/` beiseite, neues leeres `data/`, Werkzeug `wiederherstellen` mit `--env-file`, das nur den Pfeffer enthält, Container neu erzeugen mit `--pull never`). Mit `--zustand` in ein leeres `data/` zusätzlich `--widerrufstand <Marke>` (vorher `ablage-sicherung.mjs widerrufstand --zustand /zustand`) bzw. ohne verlässlichen Stand `--ohne-widerrufstand <Aktenzeichen>` (BETRIEBSHANDBUCH.md §5.2a). Ohne sudo: `mkdir -m 700 data` als `admin` (uid 1000 = node).
+6. **Start und Kontrolle.** `docker compose up -d --pull never`, `docker compose ps` (healthy), anmelden, Betrieb öffnen, Stichproben. Alle müssen sich neu anmelden (Klasse C fehlt bewusst); seit der Sicherung Geschehenes (auch Zugangsentzüge, Passwortänderungen) ist zurückgenommen und muss erneut ausgeführt werden. **Alle früheren Sicherungsschlüssel sind ungültig** (Schlüsselepoche in `zustand/`, BEREITSTELLUNG 5.4): Eine Leitung legt neue an, die Automatisierung wird kontrolliert umgestellt. `zustand/` nie zurückspielen. **Pflicht nach jedem Snapshot-, VM- oder Volume-Rollback und nach jedem Zurückbenennen von `data/` (auch dem Rückweg aus Schritt 5):** bei gestopptem Dienst `docker compose run -T --rm --no-deps centric-dp-web node werkzeug/ablage-sicherung.mjs schluessel-erneuern --zustand /zustand --daten /data`, erst dann starten. Ein Snapshot, der `data/` und `zustand/` gemeinsam zurückbringt, ist technisch nicht erkennbar — dort schützt nur dieser Schritt. **Widerrufstand (P0):** Nach `--widerrufstand <Marke>` startet der Server gesperrt (nur Betreiberzugang, `ALARM Widerrufstand`), bis bei gestopptem Dienst `widerrufstand-freigeben --zustand /zustand --daten /data --aktenzeichen <AZ> --kopie <jüngste Kopie außer Haus>` gelaufen ist (BETRIEBSHANDBUCH §5.2a; ohne Höchststand in der Sicherung zusätzlich `--ohne-hoechststand`). Der Rückweg aus Schritt 5 (altes `data/` zurück, `schluessel-erneuern`) braucht keine Freigabe: Der Server prüft gegen den Höchststand im Zustand; fehlt er nur in `data/`, gibt es `ALARM Widerrufstand (Hinweis, keine Sperre)`. Startet er doch gesperrt (`Rücksprung erkannt`), war der Zustand nicht der zuletzt laufende — dann wie in §5.2a freigeben.
 7. **Danach:** `~/notfall` und `data.vor-wiederherstellung-…` erst nach Bestätigung entfernen (Personaldaten), Cron wieder aktivieren, `CENTRIC_PROD_IMAGE` prüfen, eine Sicherung von Hand anstoßen.
 
 **Bild beschaffen, wenn der VPS verloren ist.** Das Bild liegt in GHCR: `docker pull ghcr.io/rinats-png/dienstplaner@sha256:<digest aus dem Tag bild=…>` (vorher `docker login ghcr.io` mit einem Token, das Pakete lesen darf). Ist der Digest dort nicht mehr verfügbar: aus dem Commit des Releases neu bauen (`docker build` wie im Dockerfile beschrieben, gleiche `VITE_*`-Werte) — das Werkzeug `ablage-sicherung.mjs` muss dieselbe Formatfassung haben (`FORMAT = 1`). Danach der neue Server: Docker und Compose wie in BEREITSTELLUNG, `.env` mit **demselben** Pfeffer aus dem Passwortmanager, 2.2/2.3 (neuer Schlüssel), dann Schritte 2–6.
@@ -384,13 +531,13 @@ Verwandte Meldungen derselben Ansicht:
 ## 5. Grenzen (ehrlich)
 
 - **Löschschutz:** Der VPS hat Schreibzugriff auf das Repository (für `forget --prune`). Ein Angreifer mit `admin`-Rechten könnte die Sicherungen löschen. Abhilfe (deine Entscheidung): Storage Box mit Snapshots/Unterkonto ohne Löschrecht, S3 mit Object Lock, oder `rest-server --append-only` und Prune von einem zweiten Rechner.
-- **Lokale Kopien:** die letzten 2 Sicherungen liegen **unverschlüsselt** unter `~/sicherung/lokal` auf derselben Platte wie die Daten (Modus 700, nur `admin`). Sie schützen nicht gegen Plattenverlust und sind für jeden mit `admin`-Zugriff lesbar — wie die Daten selbst.
+- **Lokale Kopien:** die letzten 2 Sicherungen liegen **unverschlüsselt** unter `~/sicherung/lokal` auf derselben Platte wie die Daten (Modus 700, nur `admin`), solange `LOKAL_VERSCHLUESSELN` nicht `ja` ist (2.10). Sie schützen nicht gegen Plattenverlust und sind für jeden mit `admin`-Zugriff lesbar — wie die Daten selbst.
 - **RPO 24 h:** Täglich eine Sicherung; was dazwischen geschieht, ist im Ernstfall verloren.
 - **Konsistenz:** Der Server läuft während der Sicherung; das Werkzeug erkennt Änderungen (Nachvergleich) und kopiert geänderte Dateien in bis zu zwölf Runden je Versuch nach (drei Versuche); sonst bricht es ab (Rückgabe 3, nichts angelegt) → Fail-Ping. Eine Sicherung gilt erst, wenn ein vollständiger Durchlauf jede Kopie unverändert bestätigt und ein zweiter nach der Ruhezeit `--ruhe` (Vorgabe 1000 ms) dasselbe zeigt (schließt halbe Transaktionen über Lücken unter dieser Zeit aus). Mit der Vorgabe-Ruhezeit braucht ein Erfolg etwa 1,1 s ohne jeden Schreibvorgang; gemessen (300 Dateien, zufällig verteilte Schreibvorgänge): bei 2/s 5 von 5, bei 4/s 4 von 5, bei 8/s 0 von 5, und ein Fehlschlag dauert dann 30–40 s (Rückgabe 3 → Fail-Ping). Bei dauerhaft mehr als einigen Schreibvorgängen pro Sekunde also in einem ruhigen Fenster sichern oder den Server vorher stoppen (WP-28b/2: `docs/acc45/wp28b2-nachweis.md`; sichere Abhilfe nur mit Schreib-Halt im Server: `docs/acc45/wp28b2-empfehlung-konsistente-sicherung.md`). Mit WP-02 (Raumsperre) seltener.
 - **Schreib-Halt (WP-28c):** Ist der Halte-Ordner `<Zustandsverzeichnis>/schreibhalt` vorhanden (der Server legt ihn beim Start an; Host-Pfad Vorgabe `$(dirname CENTRIC_DATEN_PFAD)/zustand/schreibhalt`, abweichend `CENTRIC_SCHREIBHALT_PFAD` in der Konfiguration), bindet `sicherung-ausser-haus.sh` ihn in den Werkzeug-Container ein (`--schreibhalt`, nur dieser Ordner beschreibbar) und das Werkzeug bittet den laufenden Server für den letzten Durchgang um einen kurzen Halt: Neue Schreibvorgänge warten (kein Fehler), laufende Transaktionen laufen zu Ende, dann werden die geänderten Dateien nachkopiert und geprüft. So liegt die Sicherung nie mitten in einer Transaktion, auch unter Dauerlast (Messung `werkzeug/schreibhalt-messung.mjs`, Nachweis `docs/acc45/wp28c-nachweis.md`). Der Halt ist befristet (`CENTRIC_SCHREIBHALT_MAX_MS`, Vorgabe 3000 ms, höchstens 10 s; danach läuft der Server immer weiter); läuft die Frist vor dem Abschluss ab, zählt der Durchgang nicht, am Ende Rückgabe 3 → Fail-Ping. Nach jedem Halt folgt eine Pause mindestens seiner Dauer. Nie gehalten: Lesen, Sitzungs- und Bremsdaten, Einmal-Token-Einträge selbst, Schlüsselepoche/`skbindung`. Kurz verzögert (bis zur Freigabe, höchstens bis zur Frist), nie abgewiesen: alles, was gesicherte Daten schreibt oder eine der Reihen betritt — u. a. Stempel, Speichern, Einlösen von Einladungs-/Rücksetz-Token (token.mjs), Zwei-Faktor-Einrichtung und -Anmeldung auch der Betreiber (zweifaktor.mjs), Protokolleinträge (`centric-spur`). Während eines Halts (typisch 0,1–0,5 s) warten diese entsprechend länger. Freigegeben gilt nur, wenn die Anfrage nachweislich gelöscht wurde; eine fremde oder unlesbare Anfrage beendet den Halt nicht und macht den Durchgang ungültig. Hängt ein Vorgang, endet der Halt nach einem Viertel der Frist unbestätigt; nach zwei unbestätigten Halten sichert der Lauf mit Ruhezeit weiter. Antwortet kein Server (gestoppt), gilt der Weg mit Ruhezeit oben. Das Manifest vermerkt den Weg (`konsistenz`). Wiederherstellen bleibt unverändert (Server steht).
 - **Schwund-Prüfung:** erkennt einen großen Rückgang der Dateizahl, nicht inhaltliche Beschädigung bei gleicher Dateizahl. Eine gewollte große Löschung löst einmal Alarm aus (siehe Abschnitt 3).
 - **`restic check` liest täglich nur 5 %** der Daten (zufällig, über ~20 Tage etwa alles, ohne Garantie). Die monatliche Probe liest den neuesten Snapshot vollständig.
-- **Probe prüft Lesbarkeit, nicht Fachlichkeit:** Bestände setzen sich zusammen, der Server wird healthy; eine Anmeldung prüft sie nicht (kein Netz, keine Zugangsdaten).
+- **Probe prüft Lesbarkeit, nicht Fachlichkeit:** Bestände setzen sich zusammen, der Server wird healthy; eine Anmeldung prüft sie nicht (kein Netz, keine Zugangsdaten). Mit ihrem leeren Zustandsverzeichnis könnte sie es auch nicht: Die Widerrufbücher fehlen dort, also gilt kein Zugang (fail-closed, gewollt).
 - **Pfeffer und Passwort liegen auf dem VPS** (in `.env` bzw. der Passwortdatei). Wer den VPS übernimmt, hat beides. Die Sicherung schützt gegen Verlust und gegen das Speicherziel, nicht gegen einen kompromittierten VPS. Im laufenden Sicherungs-Container steht der Pfeffer zwangsläufig in dessen Umgebung (`docker inspect`), nur dieser Wert.
 - **Aufbewahrung** greift nur auf Snapshots mit Host-Kennung `centric` und Tag `centric`; `RESTIC_HOST` nie ändern. Der älteste Snapshot bleibt, solange eine Regel freie Plätze hat (restic ≥ 0.17). Snapshot-Pfade sind absolut (`…/sicherung/lokal/centric-sicherung-<UTC>`); die Probe sucht die Sicherung über `FERTIG`.
 - **Bild-Digest:** muss nach jeder Auslieferung nachgezogen werden (2.5); ein entferntes Bild lässt den Lauf laut scheitern (Fail-Ping), nicht still.
@@ -400,11 +547,13 @@ Verwandte Meldungen derselben Ansicht:
 
 CI (`betrieb-sicherung.yml`, `deploy/sicherung/ci/ende-zu-ende.sh`) mit echtem Bild, Testdaten über die Anwendungsschicht und lokalem restic-Repository — Einzelheiten und Kennzahlen: [acc45/wp04-nachweis.md](acc45/wp04-nachweis.md).
 
+Lokale, synthetische Wiederherstellungsprobe der Widerrufbuch-Kette (echte Skripte, echtes restic, isolierter Server; maßgeblich die p0r-Variante, Soll 55 von 55, die Originalprobe als Vergleichslauf mit acht dokumentierten Abweichungen): [RESTORE-ANLEITUNG.md](RESTORE-ANLEITUNG.md) §5, Werkzeug `werkzeug/wiederherstellungsprobe/`.
+
 Nicht Teil dieses Pakets: Ausdünnen der In-App-Sicherungen und der Spur. Es gehört zum Datenschutzlauf (F-26, `server/lib/datenschutzlauf.mjs`, [acc45/wp26-nachweis.md](acc45/wp26-nachweis.md)).
 
 ## 7. Sicherung der Widerrufbücher (BE-3)
 
-Die Widerrufbücher `zustand/zugang-widerrufe.json` (E-M6) und `zustand/konto-widerrufe.json` (BE-1/BE-2) liegen bewusst
+Die Widerrufbücher `zustand/zugang-widerrufe.json` (E-M6), `zustand/konto-widerrufe.json` (BE-1/BE-2) und `zustand/loeschungen.json` (S-4, Löschbuch) liegen bewusst
 **nicht** in der Sicherung der Ablage (sie dürfen nie mit `data/` zurückrollen). Sie sichert ein **eigener** Job:
 `deploy/sicherung/widerrufbuch-sicherung.sh` — stündlich, eigene Konfiguration (`widerrufbuch.env`, Vorlage
 `widerrufbuch.env.beispiel`), **eigenes restic-Repository (Pflicht)** mit eigenem Passwort — nie das der Ablage: das stündliche
@@ -420,7 +569,7 @@ Nachweis: `restic check`, Snapshot-Liste, neuen Snapshot zurückholen, bytegleic
 Fehlt etwas (ein älterer, gültig gesiegelter Stand liegt in `zustand/`), endet der Lauf mit **Exit 3, Status
 `ruecksprung`, ohne Sicherung** — sonst verdrängte der alte Stand den neuen als „letzten“.
 
-Exit-Codes (eindeutig, Feld `code` der Statusdatei): 0 gut · 1 Fehler · **3 nur Rücksprung** · **4 restic
+Exit-Codes (eindeutig, Feld `code` der Statusdatei): 0 gut · 1 Fehler · **2 Buch beschädigt oder fremd** (die Prüfung `widerrufbuch-pruefen` liefert 2: Siegel falsch, Datei unlesbar oder Vergleichskopie aus anderer Umgebung; der Job gibt den Code unverändert weiter, Status `fehler`, Schritt `pruefen` bzw. `rueckholung-siegel`, nichts gesichert; `/gesund` nennt „Code 2 (Buch beschädigt oder fremd)“) · **3 nur Rücksprung** · **4 restic
 gescheitert** (jeder restic-Code, auch dessen 3 „Snapshot unvollständig“, und die restic-Zeitgrenze) · **5
 Vergleichsstand fehlt** · 75 anderer Lauf · 78 Konfiguration (auch Repository der Ablage, restic < 0.16.0) · 124
 Zeitgrenze des Prüfcontainers. **Exit 5 / `vergleich-fehlt`:** für `RESTIC_HOST` gibt es keinen Snapshot, aber
@@ -433,8 +582,14 @@ Freigabe des Betreibers; bis dahin bleibt es bei Platzhaltern und der Handkopie 
 
 1. Ziel wählen und freigeben — **eigenes Repository ist Pflicht** (z. B. eigenes Unterverzeichnis der Storage Box oder
    eigener Bucket), nie das Repository der Ablage. `restic version` ≥ 0.16.0 sicherstellen.
-2. Passwortdatei anlegen (`install -m 600 /dev/null ~/.config/centric-sicherung/widerrufbuch-restic-passwort`, Inhalt
-   aus dem Passwortmanager), `restic init` gegen das neue Repository.
+2. Passwortdatei auf dem VPS ohne Anzeige anlegen — **nur der Betreiber**, mit `geheimnis-anlegen.sh anlegen W`
+   (verdeckt `read -rs`, stdin muss ein Terminal sein, genau 40 Buchstaben/Ziffern, direkt Modus 600 ohne Zwischendatei,
+   nie überschreiben, W verschieden von K und vom Passwort der Ablage; `gegenprobe W`, `pruefen` zeigen nie einen Wert;
+   Betreiberschritte: `acc45/S6-WIDERRUFBUCH-BETREIBERSCHRITTE.md`), Kopie außer Haus im Passwortmanager.
+   Dann `widerrufbuch-init.sh` (W63): legt das eigene Repository einmal an (`restic init`, danach `cat config` und
+   `check`), nie bei gleichem Repository, gleicher Passwortdatei, gleichem Passwort wie die Ablage oder gleich K, nie ohne
+   vergleichbare Konfiguration der Ablage (Code 78); besteht es schon, kein zweites init („BESTEHT“); passt W nicht
+   zum vorhandenen Repository: Code 4, nie neu anlegen. Kontrollzeilen `KONTROLLE REPO|GETRENNT|INIT|CHECK`.
 3. `cp deploy/sicherung/widerrufbuch.env.beispiel ~/.config/centric-sicherung/widerrufbuch.env && chmod 600 …`,
    Platzhalter ersetzen (Bild-Digest wie in `env`, Repository, Passwortdatei, eigener Ping).
 4. Skript nach `~/centric-sicherung/` kopieren (mit `gemeinsam.sh`), einmal von Hand laufen lassen: Exit 0,
@@ -443,10 +598,28 @@ Freigabe des Betreibers; bis dahin bleibt es bei Platzhaltern und der Handkopie 
    **Vor der Aktivierung: Staging-Lauf mit echtem restic ≥ 0.16.0** (offener Punkt B3-8, Übungen in
    `docs/acc45/ABNAHME-V4-BE3-WIDERRUFBUCH-SICHERUNG.md` §6.1 Schritt 4).
 5. Crontab-Zeile aus `crontab.beispiel` einkommentieren (stündlich, Minute 17).
-6. In `deploy/compose.yml` `CENTRIC_WIDERRUFBUCH_SICHERUNG_STATUS` und den Mount `/sicherung-status` einkommentieren,
-   Dienst neu starten; `/gesund?detail=1` (lokal) zeigt `widerrufbuchsicherung: ok`.
-7. Probe: `restic restore latest --tag widerrufbuch --target /tmp/wb-probe` und
-   `widerrufbuch-pruefen --zustand /zustand --vorher /tmp/wb-probe` im Bild → Exit 0.
+6. Statusbereitstellung (seit 18.12.2026, **kein weiterer Mount**): Job und Probe legen eine gesiegelte Projektion ihres Status samt
+   beglaubigter Kopien der Bücher unter `<zustand>/sicherung-status/` ab (Werkzeug im Produktionsbild, `ablage-sicherung.mjs
+   sicherungsstatus-veroeffentlichen`; `CENTRIC_PFEFFER` aus der `.env`). In der `.env` des Dienstes
+   `CENTRIC_WIDERRUFBUCH_SICHERUNG_STATUS=/zustand/sicherung-status/widerrufbuch-status.json`, Dienst neu starten;
+   `/gesund?detail=1` (lokal) zeigt `widerrufbuchsicherung: ok`. Voraussetzung: `CENTRIC_PROD_IMAGE` in `widerrufbuch.env` zeigt
+   auf ein Bild mit diesem Werkzeug (Auslieferung ab diesem Stand), die Skripte in `~/centric-sicherung/` sind aktuell, und
+   Job und Probe sind danach je einmal gelaufen. Kontrolle auf dem Host:
+   `docker run --rm --network none --env-file <nur CENTRIC_PFEFFER> -v <zustand>/sicherung-status:/ziel:ro --entrypoint node <Bild> werkzeug/ablage-sicherung.mjs sicherungsstatus-pruefen --ziel /ziel`
+   → Exit 0, `job=ok probe=ok kopien=ok bereit=ja`. Einzelheiten und Grenzen:
+   `docs/acc45/ABLOESEBUCH-STATUSBEREITSTELLUNG-1218.md`.
+7. Probe (W65: nicht unter `/tmp`, das andere Benutzer lesen und das ein Neustart leert):
+   `P="$(mktemp -d ~/sicherung/wb-probe.XXXXXX)"` (Modus 700), dann
+   `restic restore latest --tag widerrufbuch --target "$P"` und
+   `widerrufbuch-pruefen --zustand /zustand --vorher "$P"` im Bild → Exit 0; danach `rm -rf -- "$P"`.
+   **Warnung zu `--target`:** nur ein frisch angelegter, leerer Ordner — nie `/zustand`, nie `./zustand` oder einen
+   anderen Ordner mit Daten (restic schreibt hinein und überschreibt; das Widerrufbuch wird nie zurückgespielt).
+   **B8 — Restrisiko (W63-Review, nur dokumentiert):** Der Container läuft als `1000:1000`, der Hostbenutzer `admin` hat
+   auf dem VPS üblicherweise dieselbe UID 1000. Ein Prozess im Container, der aus seiner Isolation ausbricht oder eine
+   Datei des Hosts eingebunden bekommt, hätte damit die Dateirechte von `admin` — auch auf
+   `~/.config/centric-sicherung/*` (Modus 600 schützt nicht gegen dieselbe UID). Gemindert, nicht beseitigt: read-only,
+   `cap_drop ALL`, `no-new-privileges`, nur `./data` und `./zustand` eingebunden, nichts aus `~/.config`. Eine eigene UID
+   für den Container ist nicht umgesetzt (Restrisiko, bewusst offen; Änderung bräuchte Besitzwechsel von `data/` und `zustand/`).
 
 8. Monatliche Probe `deploy/sicherung/widerrufbuch-probe.sh` (gleiche `widerrufbuch.env`, eigener Check `PROBE_PING_URL`,
    Crontab-Zeile am 5., 04:45 UTC): `check --read-data`, neuester und ältester Snapshot in leere Ordner, sha256-Prüfsummen,
@@ -460,6 +633,20 @@ Optional (nicht umgesetzt, **[unsicher]**): ein systemd-Pfadauslöser auf die B�
 Grenzen in `server/lib/widerrufbuchsicherung.mjs`, nicht je Betrieb). Das ist **nur eine Warnung**: Eine
 ausgefallene Sicherung sperrt keine Anmeldung. Fail-closed (503) bleibt allein bei einem unklaren Buch
 (unlesbar, fremd, falsches Siegel, fehlt bei Anker).
+
+**Z10 nur mit geprüfter Sicherung (W51, Betreiberentscheidung 04.12. Nr. 3):** Für den Verlustweg (Z10) und die Anzeige
+„betriebsbereit“ in `/einrichten` gilt strenger als `/gesund`: Beide Statusdateien müssen vorliegen und stimmen —
+`widerrufbuch-status.json` (`ergebnis` ok, `letzte_erfolgreiche` = `zeit`, höchstens 3 h alt, nicht in der Zukunft,
+Snapshot-ID, ≥ 1 Snapshot und Buch, `fehlend` 0, Nachweis `check+liste+rueckholung+siegel`) und daneben
+`widerrufbuch-probe-status.json` (`ergebnis` ok, höchstens 35 Tage alt, `live_fehlend` 0, Rollback-Gegenprobe `erkannt`
+— nach der Einrichtung also erst, wenn mindestens zwei Snapshots bestehen). Beide tragen `repo` (16 Hex der sha256 von
+`RESTIC_REPOSITORY`, nie der Wert) und müssen dasselbe nennen; lief die Probe nach dem letzten Job, muss ihr `neuester`
+dessen `snapshot_id` sein. **W63:** Beide tragen `getrennt` = `repo+passwort` (Job und Probe haben Repository und
+Passwort mit der Konfiguration der Ablage verglichen, `deploy/sicherung/gemeinsam.sh` `eigenes_repository_pruefen`;
+gleich → Code 78, nicht vergleichbar → `ungeprueft`), die Probe zusätzlich `check` = `read-data` und alle drei Bücher
+(mit Löschbuch). Fehlt eine oder widerspricht sie sich: Verlustweg 503, Protokoll „Sicherungsnachweis <grund>“, `/einrichten` warnt mit dem Grund
+(`server/lib/widerrufbuchsicherung.mjs` `nachweisLage`; `pruefungen/z10-sicherungsnachweis.test.js`). Anmeldungen bleiben
+davon unberührt.
 
 **Zurücklegen = vereinigen:** `widerrufbuch-vereinen` bzw. `wiederherstellen --widerrufbuch-kopie`
 (BEREITSTELLUNG §5.4). Nie eine Kopie über `zustand/` kopieren. Einzelheiten, Matrix und Restrisiken:

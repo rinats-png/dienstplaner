@@ -33,7 +33,7 @@
    Rein: keine Ablage, keine Uhr. Der Prüftag (heute, „JJJJ-MM-TT“) kommt vom
    Aufrufer (modul-wege.mjs: betriebstag der Serveruhr).
    ========================================================================== */
-import { modulAktiv, modulParameter } from "./branchenmodule.mjs";
+import { modulAktiv, betrieblicheGrenzeStand, grenzeText, grenzeNichtWirksamText } from "./branchenmodule.mjs";
 import { REGELN_BRANCHEN, alsEinteilungsBefund } from "./branchenkatalog.mjs";
 import { monatAbgeschlossen, monatText, monatVon } from "./monatsabschluss.mjs";
 
@@ -159,7 +159,9 @@ export function wochenSchluessel(datum) {
 }
 
 /**
- * Höchstarbeitszeit je Person und Woche (Vorgabe des Betriebs; 0 = keine Prüfung).
+ * Höchstarbeitszeit je Person und Woche einschließlich Bereitschaft (betriebliche Grenze, E-3: nur mit Grundlage,
+ * nie über 48 h, wirksam, wenn der Montag der Woche im Gültigkeitszeitraum der Grundlage liegt; 0 = keine Prüfung).
+ * Ein eingetragener, aber nicht wirksamer Wert wird nicht geprüft — je betroffener Woche ein offener Hinweis.
  * Liefert je Überschreitung einen Befund in der Form von einteilungsBefunde.
  * @param {any} m
  * @param {{ module?: readonly any[] }} [o]
@@ -167,8 +169,8 @@ export function wochenSchluessel(datum) {
  */
 export function bereitschaftHoechstBefunde(m, { module } = {}) {
   if (!modulAktiv(m, "bereitschaftsdienst", module)) return [];
-  const grenze = Number(modulParameter(m, "bereitschaftsdienst", module).hoechstArbeitszeitStunden) || 0;
-  if (grenze <= 0) return [];
+  const standAm = (tag) => betrieblicheGrenzeStand(m, "bereitschaftsdienst", "hoechstArbeitszeitStunden", tag, module);
+  if (standAm("2000-01-03").zustand === "keine") return [];
   const stufen = Array.isArray(m.bereitschaftStufen) ? m.bereitschaftStufen : [];
   const summen = new Map();
   for (const [k, e] of Object.entries(m.bereitschaft && typeof m.bereitschaft === "object" ? m.bereitschaft : {})) {
@@ -181,10 +183,24 @@ export function bereitschaftHoechstBefunde(m, { module } = {}) {
   const regel = REGELN_BRANCHEN.find((r) => r.id === "BEREIT-HOECHST-01");
   if (!regel) throw new Error("BEREIT-HOECHST-01 fehlt im Branchenkatalog.");
   const aus = [];
+  const offenGemeldet = new Set();
   for (const [woche, min] of [...summen.entries()].sort((a, b) => (a[0] < b[0] ? -1 : a[0] > b[0] ? 1 : 0))) {
+    const montag = woche.split("|")[1];
+    const stand = standAm(montag);
+    if (stand.zustand !== "wirksam") {
+      const text = grenzeNichtWirksamText(stand, montag);
+      if (text && !offenGemeldet.has(montag)) {
+        offenGemeldet.add(montag);
+        const b = alsEinteilungsBefund(regel, { zustand: "offen", text: `Woche ab ${montag}: ${text}` });
+        if (b) aus.push(b);
+      }
+      continue;
+    }
+    const grenze = /** @type {number} */ (stand.wert);
     if (min > grenze * 60) {
-      const b = alsEinteilungsBefund(regel, { zustand: "verletzt", text: `Woche ab ${woche.split("|")[1]}: ${Math.round(min / 60 * 10) / 10} Stunden Arbeitszeit (Bereitschaft), Vorgabe ${grenze} Stunden` });
-      if (b) aus.push(b);
+      const b = alsEinteilungsBefund(regel, { zustand: "verletzt",
+        text: `Woche ab ${montag}: ${Math.round(min / 60 * 10) / 10} Stunden Arbeitszeit (Bereitschaft), ${grenzeText(stand.grundlage)}: ${String(grenze).replace(".", ",")} Stunden` });
+      if (b) aus.push({ ...b, quelle: grenzeText(stand.grundlage) });
     }
   }
   return aus;

@@ -83,9 +83,9 @@ describe("Voll-PUT: 422 UNGUELTIGER_KALENDERTAG", () => {
   });
   it("Differenz: andere Absagen ergeben genau die Lage wie bisher (Art, Text, Status — keine Zusatzfelder)", async () => {
     const faelle = [
-      [{ status: 422, daten: { fehler: "Die Dienstart ist unvollständig.", text: "x", feld: "mandanten[0].dienstarten[0].mindest" } }, { art: "unbekannt", text: "Die Dienstart ist unvollständig.", status: 422 }],
-      [{ status: 422, daten: { fehler: "Teile ungültig.", code: "TEILE_UNGUELTIG", feld: "mandanten[0].erfassung" } }, { art: "unbekannt", text: "Teile ungültig.", status: 422 }],
-      [{ status: 400, daten: { fehler: "Kaputt.", code: "UNGUELTIGER_KALENDERTAG", feld: "mandanten[0].erfassung" } }, { art: "unbekannt", text: "Kaputt.", status: 400 }],
+      [{ status: 422, daten: { fehler: "Die Dienstart ist unvollständig.", text: "x", feld: "mandanten[0].dienstarten[0].mindest" } }, { art: "abgewiesen", text: "x", status: 422 }],
+      [{ status: 422, daten: { fehler: "Teile ungültig.", code: "TEILE_UNGUELTIG", feld: "mandanten[0].erfassung" } }, { art: "abgewiesen", text: "Teile ungültig.", status: 422 }],
+      [{ status: 400, daten: { fehler: "Kaputt.", code: "UNGUELTIGER_KALENDERTAG", feld: "mandanten[0].erfassung" } }, { art: "abgewiesen", text: "Kaputt.", status: 400 }],
       [{ status: 403, daten: { fehler: "Keine Schreibberechtigung." } }, { art: "keinRecht", text: "Keine Schreibberechtigung.", status: 403 }],
       [{ status: 413, daten: { fehler: "Zu groß." } }, { art: "zuGross", text: "Zu groß.", status: 413 }],
       [{ status: 500, daten: { fehler: "Serverfehler." } }, { art: "server", text: "Serverfehler.", status: 500 }],
@@ -128,8 +128,13 @@ describe("Leiste „nicht gespeichert“", () => {
   it("Differenz: die übrigen Lagen zeigen weder Bereichszeile noch Verwerfen-Knopf", async () => {
     const { SPEICHERLAGE } = await rendern(null);
     /* IMP-6 Oberfläche: „schichtmodell“ ist die zweite Lage mit Verwerfen-Weg und Bereichszeile (gleiche Begründung wie
-       hier: ein zweiter Versuch schickte denselben Stand); geprüft in pruefungen/imp6-oberflaeche.test.js (C5). */
-    for (const art of Object.keys(SPEICHERLAGE).filter((a) => a !== "kalendertag" && a !== "schichtmodell")) {
+       hier: ein zweiter Versuch schickte denselben Stand); geprüft in pruefungen/imp6-oberflaeche.test.js (C5). Ebenso „regel“
+       (W2, Befund 5: 403 REGEL_SPERRE, derselbe Stand scheitert wieder); geprüft in pruefungen/w2-regelsperre-meldung.test.js. */
+    /* W3 (W1-Livelauf): „eintragFest“ (403 UEBERGABE_/DIENSTBUCH_…) ebenso — derselbe Stand scheitert wieder; geprüft in
+       pruefungen/bereich-dienstbuch-uebergaben.test.js. */
+    /* W3 (W1-Livelauf): „modulAus“ (403 MODUL_WIRKT_NICHT) ebenso — Prüfung in bereich-dienstbuch-uebergaben.test.js. */
+    /* 15.12.2026: „monatAbgeschlossen“ (403 MONAT_ABGESCHLOSSEN) ebenso — Prüfung in fehlerzustaende-ui-1215.test.js. */
+    for (const art of Object.keys(SPEICHERLAGE).filter((a) => !["kalendertag", "schichtmodell", "regel", "eintragFest", "modulAus", "abgewiesen", "monatAbgeschlossen"].includes(a))) {
       const { html } = await rendern({ art, text: "XQZ-Lagetext", status: 500, zeit: "2026-03-01T08:00:00.000Z" });
       expect(html, art).not.toContain("Änderungen verwerfen und neu laden");
       expect(html, art).not.toContain("Bereich:");

@@ -7,14 +7,17 @@
    sich wie eine Verbesserung anfühlt.
 
    Deshalb stehen hier auch Zusagen, die man so nicht neu bauen würde: Der
-   Endpunkt liefert die Zugangscodes im Klartext in der Antwort, er räumt
-   nach einem Teilfehler nichts auf, und der Raumname enthält den
+   Endpunkt liefert die Zugangscodes im Klartext in der Antwort (nach einem
+   Teilfehler seit W6 keine, und der eben angelegte Raum wird wieder
+   entfernt: selbststart-abbruch.test.js), und der Raumname enthält den
    Betriebsnamen. Das ist der Bestand, nicht die Empfehlung.
 
    Geprüft wird der echte Handler — derselbe Standardexport, den server.mjs
    unter /starten einhängt. Kein Nachbau, keine Attrappe.
    ========================================================================== */
 
+import "./hilfen/ohne-produktschalter.mjs";   // Zustand „Schalter aus“ unabhängig von der Umgebung (Lohn, Tarifwechsel, Selbststart)
+import { mitEinw } from "./hilfen/einwilligung.mjs";
 import { describe, it, expect, beforeAll, afterAll, beforeEach } from "vitest";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
@@ -78,7 +81,7 @@ async function anfrage(rumpf = {}, {
     headers: kopf,
     ...(methode === "GET" || methode === "HEAD"
       ? {}
-      : { body: rohRumpf !== null ? rohRumpf : JSON.stringify(rumpf) }),
+      : { body: rohRumpf !== null ? rohRumpf : JSON.stringify(mitEinw(rumpf)) }),
   });
   const antwort = await starten(req);
   let daten = null;
@@ -129,20 +132,19 @@ describe("Ein gültiger Selbststart", () => {
 
   it("erzeugt einen Raum mit dem heutigen Namensaufbau", async () => {
     const { daten } = await gestartet({ name: "Wach & Schutz Süd GmbH" });
-    /* t- + Namensteil + Trennstrich + fünf Zeichen aus dem verwechslungsarmen
-       Alphabet. Der Zufallsteil selbst wird nicht festgenagelt. */
-    expect(daten.raum).toMatch(/^t-wach-schutz-sued-gmbh-[acdefghjkmnpqrtuvwxy34679]{5}$/);
+    /* t- + 16 Zeichen aus dem verwechslungsarmen Alphabet, kein Namensteil (S-7 (Betreiberentscheidung 03.12.): Raumkennungen sind zufällig und ohne Namensteil (raumkennung.mjs)). */
+    expect(daten.raum).toMatch(/^t-[acdefghjkmnpqrtuvwxy34679]{16}$/);
+    expect(daten.raum).not.toMatch(/wach|schutz|sued/);
     /* Und der Raum ist danach wirklich da. */
     expect(await raumBelegt(laden(), daten.raum)).toBe(true);
   });
 
-  it("kürzt einen langen Namen im Raumnamen und fällt nie auf leer zurück", async () => {
+  it("langer Name und Name ohne verwendbare Zeichen: dieselbe Form der Kennung", async () => {
+    /* S-7 (Betreiberentscheidung 03.12.): Raumkennungen sind zufällig und ohne Namensteil (raumkennung.mjs): Der Name geht nicht mehr in die Kennung ein; Länge und Zeichen des Namens ändern ihre Form nicht. */
     const lang = await gestartet({ name: "A".repeat(80) });
-    const teil = lang.daten.raum.slice(2, -6);
-    expect(teil.length).toBeLessThanOrEqual(28);
-    /* Ein Name ohne verwendbare Zeichen ergibt „betrieb". */
+    expect(lang.daten.raum).toMatch(/^t-[acdefghjkmnpqrtuvwxy34679]{16}$/);
     const zeichen = await gestartet({ name: "!!!" });
-    expect(zeichen.daten.raum).toMatch(/^t-betrieb-[acdefghjkmnpqrtuvwxy34679]{5}$/);
+    expect(zeichen.daten.raum).toMatch(/^t-[acdefghjkmnpqrtuvwxy34679]{16}$/);
   });
 
   it("schreibt den Betrieb mit den heutigen Vertragsfeldern", async () => {
@@ -183,10 +185,11 @@ describe("Ein gültiger Selbststart", () => {
     expect(typeof m.aufbewahrung.plandatenMonate).toBe("number");
   });
 
-  it("legt einen leeren Betrieb an: keine Person, aber Einheit und Standort", async () => {
+  it("legt einen Betrieb ohne Fachdaten an: nur die Zugangspersonen, dazu Einheit und Standort", async () => {
     const { daten } = await gestartet();
     const m = (await bestandLesen(laden(), daten.raum)).bestand.mandanten[0];
-    expect(m.personen).toEqual([]);
+    /* Befund W1-L1 (2026-12-03): Die Personen hinter den Zugängen (Leitung, Planung) — sonst keine. */
+    expect(m.personen.map((p) => p.rolle)).toEqual(["leitung", "planer"]);
     expect(m.abwesenheiten).toEqual([]);
     expect(m.anfragen).toEqual([]);
     expect(m.einheiten.length).toBe(1);
@@ -274,7 +277,8 @@ describe("Die Zugangscodes", () => {
       expect(k.bestand).toBe(daten.raum);
       expect(k.demo).toBe(false);
       expect(k.selbstAngelegt).toBe(true);
-      expect(k.person).toBe(null);
+      /* Befund W1-L1: jeder Code an seine eigene Person gebunden (nicht mehr null). */
+      expect(k.person).toMatch(/^p_[0-9a-f]{7}$/);
       expect(k.betrieb).toBe(0);
       expect(k.gruppe).toBe(null);
       expect(k.hinweis).toBe(null);
@@ -348,12 +352,33 @@ describe("Die Eingabeprüfung", () => {
       .toBe("a@b");
   });
 
-  it("antwortet auf einen unlesbaren Rumpf mit 500", async () => {
-    /* Heutiges Verhalten: Das Auspacken wirft, und der Sammelfang meldet
-       einen Serverfehler — nicht 400. */
-    const e = await anfrage({}, { rohRumpf: "{kein json" });
-    expect(e.status).toBe(500);
-    expect(e.daten.fehler).toMatch(/nicht geklappt/);
+  it("antwortet auf einen unlesbaren Rumpf mit 400 und verständlicher Meldung, nicht mit 500", async () => {
+    /* Bis 2026-12-03 warf das Auspacken, und der Sammelfang meldete 500 (Befund W1-1). Ein kaputter Rumpf ist ein
+       Fehler des Aufrufers: 400 mit Meldung, kein Raum, kein Konto. */
+    const vorher = (await laden().list({ prefix: "konto:" })).blobs.length;
+    const kaputt = await anfrage({}, { rohRumpf: "{kein json" });
+    expect(kaputt.status).toBe(400);
+    expect(kaputt.daten.fehler).toMatch(/kein gültiges JSON/);
+    for (const roh of ["null", "[]", "42", "\"text\""]) {
+      const e = await anfrage({}, { rohRumpf: roh });
+      expect(e.status, roh).toBe(400);
+      expect(e.daten.fehler, roh).toMatch(/JSON-Objekt/);
+    }
+    expect((await laden().list({ prefix: "konto:" })).blobs.length).toBe(vorher);
+  });
+
+  it("antwortet auf einen leeren Rumpf mit 400 (fehlender Betriebsname), nicht mit 500", async () => {
+    const e = await anfrage({}, { rohRumpf: "" });
+    expect(e.status).toBe(400);
+    expect(e.daten.fehler).toMatch(/Betriebsnamen/);
+  });
+
+  it("zählt einen kaputten Rumpf weiter in der Bremse (die Prüfung steht vor dem Auspacken)", async () => {
+    const herkunft = eigeneHerkunft();
+    const status = [];
+    for (let i = 0; i < 4; i++) status.push((await anfrage({}, { rohRumpf: "{kaputt", herkunft })).status);
+    expect(status.slice(0, 3)).toEqual([400, 400, 400]);
+    expect(status[3]).toBe(429);
   });
 });
 
@@ -509,14 +534,15 @@ describe("Vermerke für den Betreiber", () => {
    ========================================================================== */
 
 describe("Die Grenzen des Legacy-Wegs", () => {
-  it("erzeugt weder Account noch Mitgliedschaft noch Person noch Sitzung", async () => {
+  it("erzeugt weder Account noch Mitgliedschaft noch Sitzung — Personen nur die Platzhalter je Zugang", async () => {
     const { daten } = await gestartet({ name: "Grenzen Probe" });
     const s = laden();
     for (const praefix of ["account:", "kontoId:", "mitglied:", "raummitglied:", "push:"]) {
       expect((await s.list({ prefix: praefix })).blobs.length, praefix).toBe(0);
     }
     const m = (await bestandLesen(s, daten.raum)).bestand.mandanten[0];
-    expect(m.personen).toEqual([]);
+    /* Befund W1-L1 (2026-12-03): je Zugang genau eine Person, sonst keine. */
+    expect(m.personen.map((p) => p.rolle)).toEqual(daten.zugaenge.map((z) => z.rolle));
   });
 
   it("wird vom Aufräumlauf als abgelaufener Testbetrieb erkannt", async () => {
@@ -545,5 +571,104 @@ describe("Die Grenzen des Legacy-Wegs", () => {
     /* Zwei Betriebe mit demselben Namen stehen unabhängig nebeneinander. */
     expect(await raumBelegt(laden(), eins.daten.raum)).toBe(true);
     expect(await raumBelegt(laden(), zwei.daten.raum)).toBe(true);
+  });
+});
+
+/* ==========================================================================
+   BEFUND W1-L1 (Live-Prüfung 2026-12-03): JEDER CODE SOFORT NUTZBAR
+
+   Bis hierher legte der Selbststart einen leeren Betrieb an; nur der
+   Leitungscode war ein Erstanmeldecode (erstleitung.mjs), die übrigen Codes
+   trugen keine Person. Die Oberfläche öffnete mit ihnen nichts („Ihr Zugang
+   ist keiner Person zugeordnet“), obwohl die Anmeldung gelang. Jetzt legt der
+   Selbststart je Zugang eine erkennbare Person an — ohne erfundene Namen —
+   und bindet den Code daran, in einem Schreibvorgang mit dem Betrieb.
+   ========================================================================== */
+
+describe("Befund W1-L1: Personen hinter den Selbststart-Codes", () => {
+  const PLATZHALTER = {
+    leitung: "Organisationsleitung",
+    planer: "Planung (bitte umbenennen)",
+    subplaner: "Schichtverantwortung (bitte umbenennen)",
+    mitarbeiter: "Beschäftigte (bitte umbenennen)",
+    betriebsrat: "Betriebsrat (bitte umbenennen)",
+  };
+  const ALLE = ["subplaner", "mitarbeiter", "betriebsrat"];
+
+  it("legt je Zugang genau eine Person mit passender Rolle an und bindet den Code daran", async () => {
+    const { daten } = await gestartet({ rollen: ALLE });
+    const m = (await bestandLesen(laden(), daten.raum)).bestand.mandanten[0];
+    expect(m.personen.length).toBe(5);
+    const konten = await kontenVon(daten.raum);
+    expect(konten.length).toBe(5);
+    const gebunden = new Set();
+    for (const k of konten) {
+      expect(k.mandantId).toBe(m.id);
+      const p = m.personen.find((x) => x.id === k.person);
+      expect(p, k.rolle).toBeTruthy();
+      expect(p.rolle).toBe(k.rolle);
+      expect(p.status).toBe("aktiv");
+      gebunden.add(p.id);
+    }
+    /* Keine Person teilt sich zwei Codes. */
+    expect(gebunden.size).toBe(5);
+  });
+
+  it("erfindet keine Namen: feste Bezeichnung je Rolle, kein Vorname, keine Adresse", async () => {
+    const { daten } = await gestartet({ rollen: ALLE, email: "kontakt@example.org" });
+    const m = (await bestandLesen(laden(), daten.raum)).bestand.mandanten[0];
+    for (const p of m.personen) {
+      expect(p.nachname, p.rolle).toBe(PLATZHALTER[p.rolle]);
+      expect(p.vorname).toBe("");
+      expect(p.email).toBe("");
+      /* Die Kontaktadresse des Betriebs wird nie zur persönlichen Adresse (E-Mail-Regel, erstleitung.mjs). */
+      expect(JSON.stringify(p)).not.toContain("kontakt@example.org");
+      /* Platzhalter für Leitung, Planung, Schichtverantwortung und Betriebsrat stehen nicht im Schichtdienst. Die
+         Beschäftigten schon: Nur dann zeigt die Oberfläche ihnen die Telefonansicht mit Reitern (App.jsx, nurMitarbeiter)
+         — Befund W1-L3, Live-Prüfung 2026-12-03 (sonst der volle Rahmen mit Pillen und Menü). */
+      expect(p.imSchichtdienst, p.rolle).toBe(p.rolle === "mitarbeiter");
+      /* Kein Einführungsassistent über der Anwendung (App.jsx: einfuehrung && !erledigt) — wie die bisherige Erstanmeldung. */
+      expect(p.einfuehrung).toBeUndefined();
+    }
+    const sub = m.personen.find((p) => p.rolle === "subplaner");
+    /* Eine Schichtverantwortung braucht einen Bereich (rechte.mjs, eigeneEinheit) — die einzige Einheit. */
+    expect(sub.bereich).toBe(m.einheiten[0].id);
+  });
+
+  it("der Leitungscode ist ein gewöhnlicher, personengebundener Code; die Erstanmeldung ist festgelegt", async () => {
+    const { erstleitungMarkeLesen, erstleitungEingerichtet } = await import("../server/lib/erstleitung.mjs");
+    const { daten } = await gestartet();
+    const konten = await kontenVon(daten.raum);
+    const leitung = konten.find((k) => k.rolle === "leitung");
+    for (const k of konten) {
+      expect(k.erstleitung, k.rolle).toBeUndefined();
+      expect(k.erstleitungVerbraucht, k.rolle).toBeUndefined();
+    }
+    const m = (await bestandLesen(laden(), daten.raum)).bestand.mandanten[0];
+    /* E-D2: Der Betrieb fällt nie in die Ersteinrichtung zurück — auch wenn seine Personen später fehlen. */
+    expect(await erstleitungMarkeLesen(laden(), daten.raum, m.id)).toMatchObject({ personId: leitung.person });
+    expect(await erstleitungEingerichtet(laden(), daten.raum, { ...m, personen: [] })).toBe(true);
+  });
+
+  it("jeder Code meldet sich sofort mit seiner Person und seiner Rolle an", async () => {
+    process.env.CENTRIC_PFEFFER = process.env.CENTRIC_PFEFFER || "pfeffer-nur-zum-pruefen-0123456789";
+    const daten = (await import("../server/funktionen/daten.mjs")).default;
+    const { daten: st } = await gestartet({ rollen: ALLE });
+    const m = (await bestandLesen(laden(), st.raum)).bestand.mandanten[0];
+    for (const z of st.zugaenge) {
+      const a = await daten(new Request("http://127.0.0.1:3000/api/anmelden", { method: "POST",
+        headers: { "content-type": "application/json", "x-forwarded-for": eigeneHerkunft() },
+        body: JSON.stringify({ zugangscode: z.code }) }));
+      const d = await a.json();
+      expect(a.status, `${z.rolle}: ${JSON.stringify(d)}`).toBe(200);
+      expect(d.token, z.rolle).toBeTruthy();
+      const p = m.personen.find((x) => String(x.id) === String(d.person));
+      expect(p, `${z.rolle}: Sitzung ohne Person`).toBeTruthy();
+      expect(p.rolle).toBe(z.rolle);
+      /* Die Sitzung liest den eigenen Bestand — mit der Rolle der Person. */
+      const b = await daten(new Request("http://127.0.0.1:3000/api/bestand", {
+        headers: { authorization: `Bearer ${d.token}`, "x-forwarded-for": eigeneHerkunft() } }));
+      expect(b.status, z.rolle).toBe(200);
+    }
   });
 });

@@ -46,7 +46,7 @@ Querschnitt: Krankmeldung mit Lücke und Ersatzvorschlag ✅ · Planungsassisten
 
 | Thema | Status | Fundstelle / Bemerkung |
 |---|---|---|
-| Preismodell im Produkt | ✅ | Basis 89 €, Business 159 €, Enterprise 279 €; Branchenpakete Sicherheit +79, Pflege/Rettung +89, Klinik +129, Industrie +59 (`src/stufen.js`). M8 ist eine **Hypothese**, nicht im Code |
+| Preismodell im Produkt | ✅ | Stand 11.10.: Basis 89 €, Business 159 €, Enterprise 279 €; Branchenpakete Sicherheit +79, Pflege/Rettung +89, Klinik +129, Industrie +59. **Seit 03.12.2026 gilt Preisversion 2026-12-03** (Betreiberentscheidung P-1 … P-7, `server/lib/preise.mjs`, `docs/acc45/ENTSCHEIDUNG-PREISE-INTELLIGENCE-2026-12-03.md`): Grundpreis je Betrieb Basis 69 €, Business 159 €, Enterprise 299 € mit enthaltenen Planern und Standorten, Zusatzplaner 25 €, Zusatzstandorte nach ihrer Größe, Pakete je Betrieb (Sicherheit 79, Pflege 39, Klinik 129, Industrie 59); die Fassung 2026-11-24 bleibt für Bestandsverträge. **Seit 11.12.2026 gilt die aktuelle Preisversion 2026-12-11** (Betreiberbeschluss Teil L Nr. 51–60; gleiche Preise, aber Jahresrabatt 15 % statt 10 %, Pilotrabatt 20 % für zwölf Vertragsmonate, keine Kombination, Rabattumfang, Zusatzcredits-Budget 4 €, Tarifzuordnung T6 ab Business und R7/R8 in allen Tarifen); die Fassung 2026-12-03 bleibt unverändert für Verträge unter ihr (`docs/acc45/PREISQUELLE-RECHENWEGE.md`). Preise technisch verfügbar, nicht buchbar. M8 war eine **Hypothese** und ist überholt |
 | Sonderpreis, Freimonate, Aussetzung | ✅ | `src/preisgestaltung.js` |
 | Selbstregistrierung | 🟡 | gebaut, **standardmäßig aus** (`64d08a4`, `BEREITSTELLUNG.md` 5.8) |
 | Demozugänge / Demobetriebe | ✅ | Betreiberkonsole, `pruefungen/demozugang.mjs` |
@@ -119,7 +119,7 @@ Regeln tragen jetzt Kennung, Quelle, Fundstelle, Prüfstatus und Gültigkeit (`s
 |---|---|
 | „CENTRIC läuft auf Netlify“ (meine Gegenanalyse) | IONOS-VPS mit Docker/Caddy; mein Arbeitsbranch war veraltet |
 | „UI-Befunde im Deep-Research-Bericht erfunden“ (meine Gegenanalyse) | Fokus im Blatt und `/kalender/daten` waren echte Befunde, auf `main` behoben (`2fb8411`, `ec97bb1`) |
-| „Preise 99/199/399 €“ (meine Gegenanalyse) | im Code 89/159/279 € zzgl. Branchenpakete; 99/199/399 € stammt aus der KI-Spezifikation |
+| „Preise 99/199/399 €“ (meine Gegenanalyse) | im Code (Stand 11.10.) 89/159/279 € zzgl. Branchenpakete, seit 03.12.2026 69/159/299 €; 99/199/399 € stammt aus der KI-Spezifikation |
 | „Kontakt nur `example.org`“ (meine Gegenanalyse) | in Produktion gesetzt; nur die Code-Vorgabe ist `example.org` |
 | „Arbeitszeiterfassung als Verkaufsargument fehlt“ | Funktion vorhanden (Einstempeln mit Start, Ende, Ort); fehlt nur im Marketing |
 | Deep-Research: „Qualifikationen, Abwesenheiten, Tausch, Export, Audit bauen“ | alles vorhanden (siehe A–C) |

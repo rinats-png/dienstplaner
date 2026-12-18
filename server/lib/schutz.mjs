@@ -2,6 +2,7 @@ import { getStore } from "./ablage.mjs";
 import { ereignis } from "./gesund-zaehler.mjs";
 import { createHash, createHmac, hkdfSync, randomBytes } from "node:crypto";
 import { BlockList, isIP } from "node:net";
+import { fehlerBereinigen } from "./fehlertext.mjs";
 
 /* ==========================================================================
    SCHUTZ UND PROTOKOLL
@@ -136,6 +137,17 @@ const lokal = new Map();
    laufenden Fensters, gar nicht mehr an seinem Ende. Bei gleichmäßigem
    Aufkommen ist das genau die Rate; an der Grenze kann nichts mehr doppelt
    durchgehen. Die Grenzwerte selbst bleiben unverändert.
+
+   W118: Die Gewichtung war nur eine Näherung. Direkt nach einer vollen
+   Stunde zählten drei Versuche von 10:59 nur noch als 2,99, und ein vierter
+   ging durch. Umgekehrt zählten Versuche, die älter als ein Fenster waren,
+   noch anteilig mit. Ablage und Prozessspeicher zählen deshalb jetzt genau:
+   Jeder Vermerk trägt seinen Zeitstempel, und gezählt wird, was in den
+   letzten `fenster` Sekunden liegt (imFenster). Damit gilt die Grenze in
+   jedem gleitenden Fenster, nicht strenger und nicht lockerer. Die festen
+   Fenster bleiben nur als Ordnung der Schlüssel (Aufräumen, Leeren).
+   Gewichtet rechnen weiter nur der atomare Fremddienst (INCR kennt keine
+   Zeitstempel; Vorgabe aus) und die Notbremse im Speicher.
    -------------------------------------------------------------------------- */
 
 /** Lage eines Zeitpunkts in Fenstern von `fensterSekunden`. */
@@ -148,27 +160,43 @@ function fensterLage(ms, fensterSekunden) {
 /** Gleitender Stand aus laufendem und vorigem Fenster. */
 const gewichtet = (laufend, vorig, anteil) => laufend + vorig * (1 - anteil);
 
-/** Zählt im Speicher hoch. `bis`: bis wann der Eintrag gebraucht wird —
+/** Vermerkt einen Versuch im Speicher. `bis`: bis wann der Eintrag gebraucht wird —
     das Ende des NÄCHSTEN Fensters, weil er dort noch als „voriges“ zählt. */
 function lokalZaehlen(schluessel, bis) {
   const jetzt = Date.now();
   const eintrag = lokal.get(schluessel);
   if (!eintrag || eintrag.bis < jetzt) {
-    lokal.set(schluessel, { n: 1, bis });
+    lokal.set(schluessel, { zeiten: [jetzt], bis });
     /* Beiläufig aufräumen, damit die Karte nicht wächst. */
     if (lokal.size > 500) {
       for (const [k, v] of lokal) if (v.bis < jetzt) lokal.delete(k);
     }
-    return 1;
+    return jetzt;
   }
-  eintrag.n++;
-  return eintrag.n;
+  eintrag.zeiten.push(jetzt);
+  if (eintrag.zeiten.length > LOKAL_ZEITEN_MAX) eintrag.zeiten.splice(0, eintrag.zeiten.length - LOKAL_ZEITEN_MAX);
+  return jetzt;
 }
 
-/** Liest den Speicherzähler, ohne zu zählen. */
-function lokalLesen(schluessel) {
+/** Zeitstempel eines Speichereintrags, ohne zu zählen. */
+function lokalZeiten(schluessel) {
   const eintrag = lokal.get(schluessel);
-  return eintrag && eintrag.bis >= Date.now() ? eintrag.n : 0;
+  return eintrag && eintrag.bis >= Date.now() ? eintrag.zeiten : [];
+}
+
+/**
+ * Genaues gleitendes Fenster (W118): Wie viele Zeitstempel liegen in den letzten `fensterSekunden` vor `jetztMs`, und
+ * wann ist wieder Platz? `wartet` (Sekunden, aufgerundet, mindestens 1): bis so viele Versuche herausgefallen sind,
+ * dass der Stand unter `grenze` liegt. Unlesbare Zeitstempel (NaN) zählen mit — im Zweifel gezählt, nie still offen.
+ * @param {number[]} zeiten @param {number} jetztMs @param {number} fensterSekunden @param {number} grenze
+ */
+function imFenster(zeiten, jetztMs, fensterSekunden, grenze) {
+  const ab = jetztMs - fensterSekunden * 1000;
+  const drin = zeiten.filter((t) => !(t <= ab)).map((t) => (Number.isFinite(t) ? t : jetztMs)).sort((a, b) => a - b);
+  const n = drin.length;
+  const raus = n - grenze;   // so viele müssen herausfallen, damit der Stand unter der Grenze liegt
+  const wartet = raus >= 0 && raus < n ? Math.max(1, Math.ceil((drin[raus] + fensterSekunden * 1000 - jetztMs) / 1000)) : fensterSekunden;
+  return { n, wartet };
 }
 
 /* Ein Ausfall der Ablage soll auffallen, aber das Serverprotokoll nicht
@@ -235,14 +263,19 @@ async function versucheZaehlen(s, basis, fenster) {
   const praefix = `v:${basis}:`;
   const { blobs } = await s.list({ prefix: praefix });
   const laufend = `${fenster}:`, vorig = `${fenster - 1}:`;
-  let l = 0, v = 0;
+  /** @type {number[]} */
+  const zeiten = [];
   for (const b of blobs) {
     const rest = b.key.slice(praefix.length);
-    if (rest.startsWith(laufend)) l++;
-    else if (rest.startsWith(vorig)) v++;
+    const glied = rest.startsWith(laufend) ? laufend : rest.startsWith(vorig) ? vorig : null;
+    if (glied) zeiten.push(markeZeit(rest.slice(glied.length)));
   }
-  return { laufend: l, vorig: v };
+  return zeiten;
 }
+
+/** Zeitstempel aus der Marke eines Vermerks (versuchVermerken: Millisekunden zur Basis 36, dann 12 Hexzeichen Zufall).
+    Unlesbar: NaN (zählt in imFenster mit). */
+const markeZeit = (marke) => (marke.length > 12 ? parseInt(marke.slice(0, -12), 36) : NaN);
 
 /** Einen Versuch vermerken. Der Zufall im Namen verhindert Kollisionen.
     Wirft bei einem Fehler der Ablage (siehe bremse()). */
@@ -306,6 +339,17 @@ async function zaehlerLeeren(s, art, kennung, fenster) {
   await atomarLoeschen([laufend, vorig]);
 }
 
+/**
+ * Höchstzahl gemerkter Zeitstempel je Speichereintrag (W118/W119): Gezählt wird nur bis über die Grenze; mehr braucht
+ * niemand, und im Ausfall der Ablage (ohne Sperre) wächst die Liste so nicht ohne Ende. Abgeleitet aus den Grenzen je
+ * Herkunft: höchste Grenze plus Puffer, mindestens 1024 — eine höhere Grenze hebt die Kappung mit.
+ * @param {Record<string, {versuche: number}>} grenzen
+ */
+export function lokalZeitenMax(grenzen) {
+  const hoechste = Math.max(0, ...Object.values(grenzen).map((g) => (Number.isFinite(g?.versuche) ? g.versuche : 0)));
+  return Math.max(1024, hoechste + 64);
+}
+
 /** Die Zahlen der Art `zugaenge`; R-A2-1 übernimmt sie unverändert für Einladen und Zurückziehen (siehe GRENZEN). */
 const ZUGAENGE_ZAHLEN = Object.freeze({ versuche: 10, fenster: 600, sperre: 1800, steigend: true, max: 86400,
   failClosed: true });
@@ -330,6 +374,9 @@ export const GRENZEN = {
   demo:      { versuche: 20,  fenster: 300,  sperre: 300,  failClosed: true },
   einrichten: { versuche: 5,   fenster: 600,  sperre: 1800, steigend: true, max: 86400, failClosed: true },
   zugaenge:   { ...ZUGAENGE_ZAHLEN },
+  /* Bloßes Ansehen der Zugänge eines Raums (/api/zugaenge-uebersicht) zählt nicht in `zugaenge`: Dort bleiben nur
+     ausstellende, zurückziehende und löschende Vorgänge. Die Übersicht liefert keine Codes und keine Prüfsummen. */
+  "zugaenge-lesen": { versuche: 60, fenster: 600, sperre: 600, steigend: true, max: 86400, failClosed: true },
   /* R-A2-1 (docs/acc45/SICHERHEITSBEWERTUNG-ABN-A2-S2.md §3.5): Einladen und Zurückziehen durch die Leitung zählen
      nicht mehr in `zugaenge` und damit nicht mehr in dessen installationsweiter Gesamtgrenze (WEITERE.zugaenge), die
      jetzt nur noch die Betreiberwege speisen. Dieselben Zahlen wie `zugaenge` — keine neue Grenze, nur getrennte Zähler:
@@ -362,6 +409,12 @@ export const GRENZEN = {
   /* Bytegrenze je RAUM für Bestandsabrufe (Review 1): kurze Sperre, fail closed.
      Ein Plattenfehler am Sperreintrag sperrt den Raum kurz, nie stumm frei. */
   "lesen-raum": { versuche: 300, fenster: 60, sperre: 15, failClosed: true },
+  /* Anteil EINER Person an der Raumgrenze (Härtung 11.12.2026): höchstens die Hälfte (lesenAnteilGrenze) je Fenster.
+     Gezählt vor der Raumgrenze; was hier abgewiesen wird, zählt im Raum nicht mit. Die Sperre dauert so lang wie das
+     Fenster (60 s): Nach einer Sperre wird der Zähler geleert, eine kürzere Sperre ließe eine Person, die Retry-After
+     befolgt, mehr als die Hälfte je Minute lesen. Damit erreicht eine Person allein die Raumgrenze nicht, und die übrigen
+     Personen des Raums lesen weiter. Gezählt im Prozessspeicher (lastbremse): kein Schreibvorgang je Abruf. */
+  "lesen-raum-anteil": { versuche: 150, fenster: 60, sperre: 60 },
   /* Eigene Arten (Review 2): Vollausgabe mit Sicherungsschlüssel und die
      Betriebsrat-Auswertung dürfen nicht über dieselbe Sperre wie der Bestand laufen. */
   vollausgabe: { versuche: 300, fenster: 60, sperre: 60 },
@@ -373,6 +426,9 @@ export const GRENZEN = {
   /* Löschlauf der Leitung (WP-48.4, POST /api/loeschlauf): selten gebraucht (Vorschau, dann Ausführung), je Lauf
      O(Bestand) unter der Raumsperre — eine knappe eigene Grenze statt des Schreibbudgets. */
   loeschlauf: { versuche: 10,  fenster: 60,   sperre: 60 },
+  /* Objektbericht (WP-19.3 M-OB1, GET /api/objektbericht): je Aufruf rechnet der Server über den Zeitraum und den Betrieb —
+     eine knappe eigene Grenze, getrennt vom Bestandsabruf gezählt (Rechenaufwand begrenzen). */
+  objektbericht: { versuche: 20, fenster: 60, sperre: 60 },
   /* Stempeln (WP-47). Eigene Arten, damit eine Stempelspitze weder die
      Planung (schreiben) blockiert noch von ihr gebremst wird.
        stempeln        je PERSON: niemand stempelt zehnmal in der Minute; ein
@@ -406,6 +462,20 @@ export const GRENZEN = {
   mailbestaetigen:  { versuche: 10, fenster: 600, sperre: 600 },
   /* Hilfe-Assistent (WP-I23): je PERSON; eine Frage ist eine Eingabe von Hand, 20 je Minute reichen weit. */
   hilfe:      { versuche: 20,  fenster: 60,   sperre: 60 },
+  /* Änderungsübersicht (WP-I24): je PERSON; Anzeigen und Quittieren von Hand, 30 je Minute reichen weit. */
+  planaenderungen: { versuche: 30, fenster: 60, sperre: 60 },
+  /* Altplan-Vorschau (WP-I19): je PERSON; eine Tabelle von Hand, jede Anfrage prüft den Plan, 20 je Minute reichen weit. */
+  altplanvorschau: { versuche: 20, fenster: 60, sperre: 60 },
+  /* Einsatzauswertung (N08C): je PERSON; die Leitung ruft Person und Monat von Hand ab. */
+  einsatzauswertung: { versuche: 60, fenster: 60, sperre: 60 },
+  /* Ausfall-Vorschlag (WP-I20): je PERSON; jede Anfrage rechnet die Ersatzsuche, von Hand ausgelöst, 20 je Minute reichen weit. */
+  ausfallvorschlag: { versuche: 20, fenster: 60, sperre: 60 },
+  erklaerer: { versuche: 30, fenster: 60, sperre: 60 },      // WP-I22: Erklären je Befund oder Planzelle, nur gerechnet
+  governance: { versuche: 30, fenster: 60, sperre: 60 },      // WP-I36: Erklär- und Änderungsblatt, nur Lesen
+  gutachten: { versuche: 20, fenster: 60, sperre: 60 },       // WP-I34: Plan-Gutachten, je Anfrage eine Monatsprüfung
+  /* Nachrichten-Werkstatt (WP-I30) und Fragen an Daten (WP-I31): je PERSON; Eingaben von Hand, 20 je Minute reichen weit. */
+  nachrichtenwerkstatt: { versuche: 20, fenster: 60, sperre: 60 },
+  fragendaten: { versuche: 20, fenster: 60, sperre: 60 },
   /* Sicherungen je Betrieb: sechs je Stunde reichen für jedes „vorher
      sichern“ — und niemand verdrängt damit die Wiederherstellungspunkte. */
   sicherung:  { versuche: 6,   fenster: 3600, sperre: 3600 },
@@ -424,6 +494,10 @@ export const GRENZEN = {
      Sperre verdoppelt sich wie beim Anmelden. */
   registrierung: { versuche: 5, fenster: 3600, sperre: 3600, steigend: true, max: 86400,
     failClosed: true },
+  /* E-10 Kontaktformular der Website (server/funktionen/kontakt.mjs): Jede Anfrage ist eine Mail an das Postfach
+     des Betreibers. Fünf je Stunde und Herkunft reichen für Korrekturen; die Sperre verdoppelt sich. Fail closed:
+     Ein Plattenfehler am Sperreintrag lässt niemanden ungezählt Post verschicken. Gesamtgrenze in WEITERE. */
+  kontakt: { versuche: 5, fenster: 3600, sperre: 3600, steigend: true, max: 86400, failClosed: true },
   /* Ein Bestätigungslink wird auch von Mailprogrammen vorab geladen und von
      Menschen mehrfach angeklickt. Deshalb großzügiger: Das Raten eines
      256-Bit-Tokens verhindert seine Länge, nicht diese Bremse. Sie hält nur
@@ -435,6 +509,13 @@ export const GRENZEN = {
      Versuche je zehn Minuten lassen Raum für Tippfehler in einer
      Passwortregel und nicht mehr. */
   "passwort-setzen": { versuche: 10, fenster: 600, sperre: 600 },
+  /* Passwort vergessen (lib/passwortzuruecksetzen.mjs): jede Anfrage kann eine Mail auslösen — wie die Registrierung
+     ein mögliches Werkzeug gegen fremde Postfächer. Je Herkunft 5 je Stunde, steigend; dazu je Adresse (Prüfwert) und
+     gesamt (WEITERE). failClosed: Ausfall der Zählerablage → 503, keine Mail. */
+  "passwort-vergessen": { versuche: 5, fenster: 3600, sperre: 3600, steigend: true, max: 86400, failClosed: true },
+  /* Passwort zurücksetzen (Einlösen): Das Token hat 256 bit, gebremst wird die Rechenzeit (scrypt je Versuch) — wie
+     „passwort-setzen", aber failClosed. */
+  "passwort-zuruecksetzen": { versuche: 10, fenster: 600, sperre: 600, failClosed: true },
   /* Anmeldung mit E-Mail und Passwort. Strenger als alles andere, weil
      hier zwei Dinge gleichzeitig auf dem Spiel stehen: ein erratbares
      Geheimnis und ein scrypt-Durchlauf je Versuch (rund 32 MB und
@@ -470,16 +551,18 @@ export const GRENZEN = {
   verlust: { versuche: 3, fenster: 3600, sperre: 3600, steigend: true, max: 86400, failClosed: true },
 };
 
-/* Raum-Bytegrenze für Bestandsabrufe (WP-47b, WP-28 Befund 5). Gemessen: ein
-   Kern schafft bei 4,6-MB-Beständen rund 200 Antworten je Minute. Die Grenze
-   ist eine Bytemenge je Minute, geteilt durch die Größe der letzten Antwort.
-   Gewählt: 1,2 GB/min = 240 Antworten bei 5 MB, 260 bei 4,6 MB. Damit passt ein
-   realistischer Schichtwechsel (200 Beschäftigte × 2 Abrufe in 2 Minuten, 5 MB)
-   hindurch. ACHTUNG: Das liegt über der einzelnen Messung (≈ 200/min bei
-   4,6 MB) — die Grenze schützt also nicht sicher vor Kernsättigung. Offen,
-   siehe docs/acc45/wp-kleinpakete-fragen.md, Frage 2. Die Grenze wirkt nur als
-   kurze Sperre (15 s) je Raum; Aussperren über längere Zeit gibt es nicht. */
+/** Kappung der Zeitstempel im Prozessspeicher, aus GRENZEN abgeleitet (lokalZeitenMax). */
+export const LOKAL_ZEITEN_MAX = lokalZeitenMax(GRENZEN);
+
+/* Raum-Bytegrenze für Bestandsabrufe (WP-47b, WP-28 Befund 5). Die Grenze ist eine
+   Bytemenge je Minute, geteilt durch die Größe der letzten Antwort; ein üblicher
+   Schichtwechsel passt hindurch. Sie wirkt nur als kurze Sperre (15 s) je Raum;
+   Aussperren über längere Zeit gibt es nicht. */
 export const LESEN_BYTES_JE_MINUTE = 1_200_000_000;
+/** Abrufe je Person und Minute für die Obergrenze nach Betriebsgröße (lesenGrenze mit `personen`) und deren Deckel — unter
+    LOKAL_ZEITEN_MAX, damit die Zählung im Prozessspeicher die Grenze erreichen kann. */
+export const LESEN_JE_PERSON = 3;
+export const LESEN_HOECHSTENS = 900;
 /** Angenommene Größe, solange die Größe eines Raums nicht bekannt ist: streng. */
 export const LESEN_GROESSE_UNBEKANNT = 10_000_000;
 
@@ -488,11 +571,27 @@ export const LESEN_GROESSE_UNBEKANNT = 10_000_000;
  * bekommt. Fail closed: unbekannte, leere oder ungültige Größe zählt wie
  * LESEN_GROESSE_UNBEKANNT. Nie unter 1.
  * @param {number} [bytes]
+ * @param {number} [personen]  Betriebsgröße, wenn bekannt: hebt nur die Obergrenze der Zahl, nie die Bytegrenze
  * @returns {number}
  */
-export function lesenGrenze(bytes) {
+export function lesenGrenze(bytes, personen) {
   const b = Number.isFinite(bytes) && bytes > 0 ? bytes : LESEN_GROESSE_UNBEKANNT;
-  return Math.max(1, Math.min(GRENZEN.lesen.versuche, Math.floor(LESEN_BYTES_JE_MINUTE / b)));
+  /* Obergrenze der Zahl: die feste, oder — nur mit bekannter Betriebsgröße — LESEN_JE_PERSON Abrufe je Person und Minute
+     (Start der App, Quittung eines Stempels, eine Wiederholung), nie über LESEN_HOECHSTENS. Die Bytegrenze gilt immer. */
+  const n = Number(personen);
+  const deckel = Number.isFinite(n) && n > 0
+    ? Math.max(GRENZEN.lesen.versuche, Math.min(LESEN_HOECHSTENS, Math.floor(n) * LESEN_JE_PERSON)) : GRENZEN.lesen.versuche;
+  return Math.max(1, Math.min(deckel, Math.floor(LESEN_BYTES_JE_MINUTE / b)));
+}
+
+/**
+ * Wie viele Bestandsabrufe je Minute EINE Person zur Raumgrenze beitragen darf: die Hälfte von lesenGrenze,
+ * abgerundet, nie unter 1 (Art `lesen-raum-anteil`).
+ * @param {number} [bytes]
+ * @returns {number}
+ */
+export function lesenAnteilGrenze(bytes) {
+  return Math.max(1, Math.floor(lesenGrenze(bytes) / 2));
 }
 
 /**
@@ -511,6 +610,7 @@ export const WEITERE = {
   einrichten: { gesamt: { versuche: 20, fenster: 600 } },
   /* Seit R-A2-1 nur noch Betreiberwege (/api/zugaenge, Raumweg, Übersicht, Zurückziehen durch den Betreiber). */
   zugaenge: { gesamt: { versuche: 40, fenster: 600 } },
+  "zugaenge-lesen": { gesamt: { versuche: 200, fenster: 600 } },
   /* R-A2-1: installationsweite Rategrenze für Nachweise beim Ausstellen einer Einladung — derselbe Wert wie bisher
      (40 je 10 Minuten), aber ein eigener Zähler: Fehlversuche füllen ihn, gelungene Nachweise nehmen ihren Vermerk
      zurück, Aufrufe ohne Nachweis zählen nicht. Restrisiko (Fehlversuche aus ≥ 4 Räumen): Bewertung §3.5. */
@@ -523,6 +623,12 @@ export const WEITERE = {
      Adresse, nie die Adresse selbst. */
   registrierung: { ziel: { versuche: 5, fenster: 3600 },
     gesamt: { versuche: 60, fenster: 3600 } },
+  /* E-10: Ein verteilter Ansturm auf das Kontaktformular füllt höchstens 60 Mails je Stunde ins Postfach. Gezählt
+     werden nur Anfragen, die wirklich versenden würden (gesamtGrenze, nach Marke, Honigtopf und Eingabeprüfung). */
+  kontakt: { gesamt: { versuche: 60, fenster: 3600 } },
+  /* Passwort vergessen: dieselbe Adresse aus vielen Herkünften ist ein Angriff auf ein Postfach (3 Mails je Stunde
+     und Adresse); die Gesamtgrenze deckelt den verteilten Versuch. */
+  "passwort-vergessen": { ziel: { versuche: 3, fenster: 3600 }, gesamt: { versuche: 60, fenster: 3600 } },
   /* Zwei weitere Dimensionen für die Account-Anmeldung. Das Ziel ist der
      Ablageschlüssel der Adresse — ein gepfefferter Prüfwert, nie die
      Adresse selbst: Ein Angriff auf EIN Postfach fällt damit auf, auch
@@ -952,9 +1058,38 @@ export function herkunftStreng(req) {
  * meldet den Ausfall an den Aufrufer.
  *
  * `optionen.nurHerkunft` (ABN-S2-a): nur die Herkunft zählen und prüfen — Ziel- und Gesamtgrenze (WEITERE) werden
- * weder geprüft noch vermerkt. Allein für einen bereits als GÜLTIG erkannten Betreibercode (daten.mjs, anmelden);
+ * weder geprüft noch vermerkt. Für einen bereits als GÜLTIG erkannten Betreibercode (daten.mjs, anmelden) und für das
+ * Kontaktformular (E-10, Review W13 M-1: dessen Gesamtgrenze zählt erst nach der Prüfung, siehe gesamtGrenze);
  * Sperre, Stufe und Zähler der Herkunft gelten unverändert.
  */
+/**
+ * Nur die Gesamtgrenze einer Art (WEITERE[art].gesamt) prüfen und, wenn frei, einen Versuch vermerken — ohne
+ * Herkunft, Sperre oder Stufe. Für Wege, deren Gesamtgrenze erst NACH der eigenen Prüfung zählen soll (E-10
+ * Kontaktformular, Review W13 M-1: sonst sperren Müllanfragen das Formular für alle). Der Aufrufer bremst die
+ * Herkunft vorher mit bremse(art, …, { nurHerkunft: true }). Fehler der Ablage: bei failClosed gesperrt.
+ * @returns {Promise<{frei: boolean, wartet?: number, grund?: string, dimension?: string, fehler?: string}>}
+ */
+export async function gesamtGrenze(art) {
+  const w = WEITERE[art]?.gesamt;
+  if (!w) return { frei: true };
+  const jetztMs = Date.now();
+  const gl = fensterLage(jetztMs, w.fenster);
+  const gb = `${art}:gesamt`;
+  try {
+    const s = takt();
+    const z = imFenster(await versucheZaehlen(s, gb, gl.index), jetztMs, w.fenster, w.versuche);
+    if (z.n >= w.versuche)
+      return { frei: false, wartet: z.wartet, grund: "ungewöhnlich hohes Aufkommen", dimension: "gesamt" };
+    await versuchVermerken(s, `${gb}:${gl.index}`);
+    return { frei: true };
+  } catch (e) {
+    const fehler = String((e && /** @type {any} */ (e).message) || e).slice(0, 120);
+    if (!GRENZEN[art]?.failClosed) return { frei: true, fehler };
+    ausfallMelden(art, fehler);
+    return { frei: false, wartet: w.fenster, grund: "ausfall", dimension: "gesamt", fehler };
+  }
+}
+
 export async function bremse(art, kennung, ziel, optionen = {}) {
   const basisG = GRENZEN[art];
   if (!basisG) return { frei: true };
@@ -982,10 +1117,12 @@ export async function bremse(art, kennung, ziel, optionen = {}) {
   /* Der Speicherzähler zählt genau einmal je Aufruf — im Normalweg wie im
      Ausfall, egal an welcher Stelle die Ablage wirft. */
   let lokalStand = null;
+  /** W190 (Opus): der Zeitstempel, den DIESER Aufruf beim Zählen setzt — für eigeneVermerkeZuruecknehmen. */
+  let eigeneZeit = null;
   const lokalGezaehlt = () => {
     if (lokalStand === null) {
-      lokalZaehlen(schluessel, lage.ende + g.fenster * 1000);
-      lokalStand = gewichtet(lokalLesen(schluessel), lokalLesen(vorigSchluessel), lage.anteil);
+      eigeneZeit = lokalZaehlen(schluessel, lage.ende + g.fenster * 1000);
+      lokalStand = imFenster([...lokalZeiten(vorigSchluessel), ...lokalZeiten(schluessel)], jetztMs, g.fenster, g.versuche).n;
     }
     return lokalStand;
   };
@@ -1031,18 +1168,18 @@ export async function bremse(art, kennung, ziel, optionen = {}) {
       if (w.ziel && ziel) {
         const zl = fensterLage(jetztMs, w.ziel.fenster);
         const zb = `${art}:ziel:${ziel}`;
-        const z = await versucheZaehlen(s, zb, zl.index);
-        if (gewichtet(z.laufend, z.vorig, zl.anteil) >= w.ziel.versuche)
-          return { frei: false, wartet: w.ziel.fenster - (jetzt % w.ziel.fenster),
+        const z = imFenster(await versucheZaehlen(s, zb, zl.index), jetztMs, w.ziel.fenster, w.ziel.versuche);
+        if (z.n >= w.ziel.versuche)
+          return { frei: false, wartet: z.wartet,
             grund: "ungewöhnlich viele Versuche für diesen Betrieb", dimension: "ziel" };
         zurueck.push(await versuchVermerken(s, `${zb}:${zl.index}`));
       }
       if (w.gesamt) {
         const gl = fensterLage(jetztMs, w.gesamt.fenster);
         const gb = `${art}:gesamt`;
-        const z = await versucheZaehlen(s, gb, gl.index);
-        if (gewichtet(z.laufend, z.vorig, gl.anteil) >= w.gesamt.versuche)
-          return { frei: false, wartet: w.gesamt.fenster - (jetzt % w.gesamt.fenster),
+        const z = imFenster(await versucheZaehlen(s, gb, gl.index), jetztMs, w.gesamt.fenster, w.gesamt.versuche);
+        if (z.n >= w.gesamt.versuche)
+          return { frei: false, wartet: z.wartet,
             grund: "ungewöhnlich hohes Aufkommen", dimension: "gesamt" };
         zurueck.push(await versuchVermerken(s, `${gb}:${gl.index}`));
       }
@@ -1075,7 +1212,7 @@ export async function bremse(art, kennung, ziel, optionen = {}) {
     /* Zuerst im Speicher zählen: Wirft die Ablage gleich danach, ist dieser
        Versuch trotzdem gezählt. */
     const lokalN = lokalGezaehlt();
-    await versuchVermerken(s, schluessel);
+    const eigenerVermerk = await versuchVermerken(s, schluessel);
     /* Drei Quellen, absteigend nach Verlässlichkeit. Genommen wird der
        höchste Wert: Wer auf irgendeinem Weg über der Grenze liegt, ist
        über der Grenze. Alle drei gleitend gelesen. */
@@ -1083,8 +1220,7 @@ export async function bremse(art, kennung, ziel, optionen = {}) {
     const atomarN = atomar ? gewichtet(atomar.laufend, atomar.vorig, lage.anteil) : 0;
     let blobN = 0;
     if (atomar === null) {
-      const z = await versucheZaehlen(s, basis, fenster);
-      blobN = gewichtet(z.laufend, z.vorig, lage.anteil);
+      blobN = imFenster(await versucheZaehlen(s, basis, fenster), jetztMs, g.fenster, g.versuche).n;
     }
     const stand = { n: Math.max(lokalN, atomarN, blobN) };
     if (stand.n > g.versuche) {
@@ -1122,7 +1258,10 @@ export async function bremse(art, kennung, ziel, optionen = {}) {
     }
     /* Gelegentlich aufräumen, damit die Vermerke nicht mitwachsen. */
     if (Math.random() < 0.02) alteFensterRaeumen(s, art, fenster).catch(() => {});
-    return { frei: true, uebrig: Math.max(0, Math.floor(g.versuche - stand.n)), zurueck };
+    /* W190 (F5): `eigen` — genau die Vermerke DIESES Aufrufs je Herkunft (Ablage und Prozessspeicher), für
+       eigeneVermerkeZuruecknehmen. Nie die anderer Aufrufe. */
+    return { frei: true, uebrig: Math.max(0, Math.floor(g.versuche - stand.n)), zurueck,
+      eigen: { herkunft: eigenerVermerk, lokal: schluessel, zeit: eigeneZeit } };
   } catch (e) {
     /* Fällt die Ablage aus, wird NICHT durchgelassen, sondern im
        Prozessspeicher weitergezählt. Vorher hieß es hier „Verfügbarkeit vor
@@ -1142,6 +1281,48 @@ export async function bremse(art, kennung, ziel, optionen = {}) {
 }
 
 /**
+ * Lesender Blick auf die Bremse (Stapeleinladung): Wie viel Platz ist in der Grenze dieser Art und Kennung noch, ohne
+ * einen Versuch zu vermerken? Zählt dieselben Quellen wie bremse() (Prozessspeicher, Ablage), schreibt aber nichts und
+ * löst nie eine Sperre aus. Wer einen Versuch erst dann macht, wenn dieser Blick Platz zeigt (und `reserve` Plätze für
+ * andere Aufrufer lässt), stößt nicht an die Grenze. Die Grenze selbst bleibt unverändert; GRENZEN wird nicht gelesen,
+ * um sie zu ändern. Ein atomarer Fremdzähler (Upstash-Zähler, siehe oben) wird nicht gelesen (INCR zählt immer mit): dort zählt der
+ * Aufrufer zusätzlich selbst. Lässt sich die Ablage nicht lesen: nicht frei (fail-closed).
+ * @param {string} art @param {string} kennung
+ * @param {{ reserve?: number }} [optionen]  `reserve`: so viele Versuche der Grenze bleiben für andere Aufrufer frei
+ * @returns {Promise<{ frei: boolean, wartet: number, n: number, grenze: number, fenster: number, uebrig: number, grund?: string }>}
+ */
+export async function bremseVorschau(art, kennung, optionen = {}) {
+  const g = GRENZEN[art];
+  if (!g) return { frei: true, wartet: 0, n: 0, grenze: Infinity, fenster: 0, uebrig: Infinity };
+  const reserve = Math.max(0, Math.floor(Number(optionen.reserve) || 0));
+  const jetztMs = Date.now();
+  const jetzt = Math.floor(jetztMs / 1000);
+  const lage = fensterLage(jetztMs, g.fenster);
+  const basis = `${art}:${kennung}`;
+  const zu = (grund, wartet) => ({ frei: false, wartet, n: g.versuche, grenze: g.versuche, fenster: g.fenster, uebrig: 0, grund });
+  try {
+    const s = takt();
+    const gesperrt = await s.get(`sperre:${art}:${kennung}`, { type: "json" });
+    if (gesperrt === undefined || (gesperrt !== null && (typeof gesperrt !== "object" || !Number.isFinite(gesperrt.bis))))
+      return zu("gesperrt", g.sperre);
+    if (gesperrt && gesperrt.bis > jetzt) return zu("gesperrt", gesperrt.bis - jetzt);
+    const lokalListe = [...lokalZeiten(`${basis}:${lage.index - 1}`), ...lokalZeiten(`${basis}:${lage.index}`)];
+    const blobListe = await versucheZaehlen(s, basis, lage.index);
+    const nLokal = imFenster(lokalListe, jetztMs, g.fenster, g.versuche).n;
+    const nBlob = imFenster(blobListe, jetztMs, g.fenster, g.versuche).n;
+    const n = Math.max(nLokal, nBlob);
+    /* Der nächste Versuch wäre der (n + 1)-te; frei, solange danach noch `reserve` Plätze bleiben. */
+    const erlaubt = g.versuche - reserve;
+    if (n + 1 <= erlaubt) return { frei: true, wartet: 0, n, grenze: g.versuche, fenster: g.fenster, uebrig: erlaubt - n };
+    /* Bis genug Versuche aus dem Fenster gefallen sind, dass ein weiterer Platz frei ist (die längere Liste gilt). */
+    const w = imFenster(nLokal >= nBlob ? lokalListe : blobListe, jetztMs, g.fenster, Math.max(1, erlaubt));
+    return { frei: false, wartet: Math.min(g.fenster, Math.max(1, w.wartet)), n, grenze: g.versuche, fenster: g.fenster, uebrig: 0 };
+  } catch {
+    return zu("nicht lesbar", 60);
+  }
+}
+
+/**
  * Nur die Vermerke dieses einen Versuchs bei Ziel und Gesamt zurücknehmen
  * (WP-47) — nicht den Zähler der Herkunft. Für einen GÜLTIGEN Code, der an
  * einer Lastgrenze abgewiesen wurde (Review-Auflage M1): Er war kein
@@ -1154,6 +1335,29 @@ export async function vermerkeZuruecknehmen(b) {
   if (!b || !Array.isArray(b.zurueck)) return;
   const s = takt();
   for (const k of b.zurueck) await s.delete(k).catch(() => {});
+}
+
+/**
+ * W190 (Betreiberentscheidung F5, Option 1): Eine GELUNGENE Einlösung nimmt nur ihre eigenen Vermerke zurück — in der
+ * Herkunft (der eigene Versuchsvermerk der Ablage und genau ein Zeitstempel im Prozessspeicher) und im Gesamtzähler.
+ * Anders als entlasten() bleiben fremde und frühere Fehlversuche derselben Herkunft gezählt, eine bestehende Sperre und
+ * die Sperrstufe bleiben stehen; die Gesamtgrenze selbst bleibt unverändert. Ein atomarer Zähler (REDIS_REST_URL/REDIS_REST_TOKEN) wird
+ * nicht verringert (dort zählt die gelungene Einlösung weiter, im Zweifel streng).
+ * @param {any} b Ergebnis von bremse() mit frei === true
+ */
+export async function eigeneVermerkeZuruecknehmen(b) {
+  if (!b || b.frei !== true) return;
+  await vermerkeZuruecknehmen(b);
+  const e = b.eigen;
+  if (!e || typeof e !== "object") return;
+  if (typeof e.herkunft === "string") await takt().delete(e.herkunft).catch(() => {});
+  if (typeof e.lokal === "string" && e.zeit !== null && e.zeit !== undefined) {
+    const eintrag = lokal.get(e.lokal);
+    if (eintrag && Array.isArray(eintrag.zeiten)) {
+      const i = eintrag.zeiten.lastIndexOf(e.zeit);
+      if (i >= 0) eintrag.zeiten.splice(i, 1);
+    }
+  }
 }
 
 /** Nach einer erfolgreichen Anmeldung den Zähler zurücksetzen. */
@@ -1200,7 +1404,7 @@ export const zuVielAntwort = (wartet) => new Response(JSON.stringify({
    Planinhalt. Nur wer (als Kürzel), was, wann, mit welchem Ausgang.
    -------------------------------------------------------------------------- */
 
-const SPUR_TAGE = 30;
+export const SPUR_TAGE = 30;
 
 /**
  * Die Adresse einer Anfrage, wie sie in ein Protokoll oder die Konsole darf:
@@ -1244,7 +1448,8 @@ export async function protokoll(art, kennung, ausgang, zusatz, wer) {
     const jetzt = new Date();
     const tag = jetzt.toISOString().slice(0, 10);
     const zeile = { zeit: jetzt.toISOString(), art, kennung, ausgang,
-      ...(zusatz ? { zusatz } : {}),
+      /* I13: Fehlertexte tragen mitunter einen Ausschnitt des gelesenen Inhalts (fehlertext.mjs). */
+      ...(zusatz ? { zusatz: typeof zusatz === "string" ? fehlerBereinigen(zusatz) : zusatz } : {}),
       ...(wer && wer.rolle ? { rolle: wer.rolle } : {}),
       ...(wer && wer.person !== undefined && wer.person !== null
         ? { person: String(wer.person).slice(0, 40) } : {}),
@@ -1257,7 +1462,8 @@ export async function protokoll(art, kennung, ausgang, zusatz, wer) {
          der richtigen Person zuordnen (Auskunft nach Art. 15). */
       ...(wer && wer.mandantId ? { mandantId: String(wer.mandantId).slice(0, 80) } : {}),
       ...(wer && wer.verfahren ? { verfahren: wer.verfahren } : {}),
-      ...(wer && wer.herkunft ? { herkunft: adressKuerzel(wer.herkunft) } : {}) };
+      /* Ohne Pfeffer kein Kürzel (S-8 Nachtrag): ungesalzen wäre es über alle IPv4-Adressen umkehrbar. */
+      ...(wer && wer.herkunft && ipSchluessel() ? { herkunft: adressKuerzel(wer.herkunft) } : {}) };
     /* Eine Datei je Tag und Art — das hält die Einträge klein und macht
        das Aufräumen zu einem Löschvorgang statt einer Suche. */
     /* Ein Blob je Eintrag statt eines Arrays je Tag.
@@ -1282,7 +1488,7 @@ export async function spurLesen(tage) {
   for (let i = 0; i < (tage || 7); i++) {
     const d = new Date(heute.getTime() - i * 86400000).toISOString().slice(0, 10);
     for (const art of ["anmelden", "demo", "einrichten", "schreiben", "zustellen", "sicherung",
-      "zugaenge", "starten", "fehler"]) {
+      "zugaenge", "starten", "fehler", "registrierung", "verifizieren", "kontakt", "lohnfreigabe"]) {
       try {
         /* Altbestand: ein Array je Tag und Art. */
         const z = await spur().get(`${d}/${art}`, { type: "json" });
@@ -1315,6 +1521,8 @@ export function spurFuerBetreiber(z) {
   const rest = { ...z };
   delete rest.person;
   delete rest.tag;                                                      // WP-16, Nachtrag N7: kein Tag in der Betreiber-Lage
+  /* W250: Wessen Austritt sich wie geändert hat, geht den Betreiber nichts an. */
+  if (rest.ausgang === "austritt") rest.zusatz = "Austritt geändert";
   if (typeof rest.zusatz === "string") {
     rest.zusatz = rest.zusatz
       .replace(/\s*·\s*Hinweise:\s*[A-Z_,]+/g, " · Hinweise")
@@ -1328,16 +1536,29 @@ export function spurFuerBetreiber(z) {
   return rest;
 }
 
-/** Alte Einträge entfernen. Wird beim Lesen gelegentlich mitgemacht. */
-export async function spurAufraeumen() {
+/**
+ * Einträge der Spur, deren Tag (UTC, erster Schlüsselteil) vor dem Stichtag `jetzt − SPUR_TAGE` liegt.
+ * `trocken`: nur zählen. Ein Fehler wird zurückgegeben, nicht verschluckt (RECHT-1 R-06): Vorher endete
+ * jeder Fehler still in `catch {}`, ein Ausfall war von „nichts fällig“ nicht zu unterscheiden.
+ * Schlüssel ohne Tag am Anfang (JJJJ-MM-TT) bleiben unberührt.
+ * @param {{ jetzt?: Date, trocken?: boolean }} [o]
+ * @returns {Promise<{ faellig: number, geloescht: number, fehler: string|null }>}
+ */
+export async function spurAufraeumen({ jetzt = new Date(), trocken = false } = {}) {
+  const erg = { faellig: 0, geloescht: 0, fehler: /** @type {string|null} */ (null) };
   try {
-    const grenze = new Date(Date.now() - SPUR_TAGE * 86400000).toISOString().slice(0, 10);
+    const grenze = new Date(jetzt.getTime() - SPUR_TAGE * 86400000).toISOString().slice(0, 10);
     const { blobs } = await spur().list();
     for (const b of blobs) {
-      const tag = b.key.split("/")[0];
-      if (tag < grenze) await spur().delete(b.key);
+      const tag = String(b.key).split("/")[0];
+      if (!/^\d{4}-\d{2}-\d{2}$/.test(tag) || tag >= grenze) continue;
+      erg.faellig += 1;
+      if (trocken) continue;
+      await spur().delete(b.key);
+      erg.geloescht += 1;
     }
-  } catch { /* egal */ }
+  } catch (e) { erg.fehler = String((e && /** @type {any} */ (e).message) || e).slice(0, 160); }
+  return erg;
 }
 
 /* --------------------------------------------------------------------------
@@ -1542,11 +1763,13 @@ export function notentlasten(art, kennung, { nurGesamt = false, nurHerkunft = fa
 
 export const SPERRVERSUCHE = {
   /* Je SPERRE (nicht je Zeitfenster): mehr abgewiesene Anfragen als hier, und die Herkunft ist bis zum Ende dieser Sperre
-     hart gesperrt. Zusammen mit den acht freien Fehlversuchen vor der Sperre ergibt das höchstens 16 Rateversuche je Sperre
-     (früher acht). */
+     hart gesperrt. Der auslösende Versuch ist schon Sperrversuch Nr. 1, hart wird es mit Nr. 9, dessen Code noch ausgewertet
+     ist. Zusammen mit den acht freien Fehlversuchen vor der Sperre sind das höchstens 17 Rateversuche je Sperre (W123). */
   herkunft: { versuche: 8 },
-  /* Im ganzen Dienst je Fenster. Jede Herkunft trägt höchstens herkunft.versuche + 1 dazu: Eine einzelne Quelle kann den
-     Deckel nicht reißen, erst viele verschiedene (verteiltes Raten). */
+  /* Im ganzen Dienst je Fenster. Jede Herkunft trägt höchstens herkunft.versuche + 1 je SPERRE dazu. Das bremst eine
+     einzelne Quelle auch bei voller Dienstgrenze: Weist bremse() über `ziel`/`gesamt` oder die Notbremse ab, ist `wartet` kurz
+     (ab 1 s); die gezählte Sperre endet dann trotzdem frühestens nach GRENZEN.anmelden.sperre (W125, vorher begann
+     sperrStand nach 1 s bei null, W123). Eine einzelne Quelle trägt so höchstens 9 je Sperre bei und reißt den Deckel nicht. */
   gesamt: { versuche: 1200, fenster: 300 },
   /* Höchstens so viele Herkünfte mit laufender Sperrzählung im Speicher (Review SI-P7, NIEDRIG). Darüber steht der Dienst unter
      verteiltem Raten aus sehr vielen Herkünften (/64): Die Durchlässigkeit gilt dann für niemanden mehr bis zum Ende des
@@ -1572,12 +1795,18 @@ let zuletztGeraeumt = 0;
  * Eine abgewiesene Anfrage (Sperre, Betriebs-, Dienst- oder Notgrenze) weiterzählen.
  * @param {string} kennung  die Kennung der Herkunft (kennung(req, null))
  * @param {number} [wartet]  wie lange die Sperre noch läuft (Sekunden)
+ * @param {{ohneEigeneSperre?: boolean}} [optionen]  ohneEigeneSperre: abgewiesen über Ziel, Gesamt oder die Notbremse, nicht
+ *   über eine Sperre der Herkunft. Dann endet die gezählte Sperre frühestens nach GRENZEN.anmelden.sperre (W125).
  * @returns {{hart: boolean, gesamtHart: boolean}}
  */
-export function sperrversuchZaehlen(kennung, wartet = 300) {
+export function sperrversuchZaehlen(kennung, wartet = 300, { ohneEigeneSperre = false } = {}) {
   const ms = Date.now();
   const he = SPERRVERSUCHE.herkunft, ge = SPERRVERSUCHE.gesamt;
-  const bis = ms + Math.max(1, Math.floor(wartet)) * 1000;
+  /* W125 (docs/acc45/DECKEL-HERKUNFT.md, Variante A): Eine globale Abweisung meldet nur, wann ihr Fenster Platz hat (ab 1 s).
+     Ohne Mindestdauer begann sperrStand danach bei null, und eine einzelne Herkunft riss den Dienst-Deckel, solange eine
+     Flotte die Gesamtgrenze voll hielt. Eine Abweisung über die eigene Sperre behält deren Restlaufzeit (nicht strenger). */
+  const sekunden = Math.max(1, Math.floor(wartet), ohneEigeneSperre ? GRENZEN.anmelden.sperre : 0);
+  const bis = ms + sekunden * 1000;
   const gl = fensterLage(ms, ge.fenster);
   /* Dieselbe Sperre: solange die gezählte noch läuft. Ihr Ende steht fest und wandert nicht mit (Review SI-P7, MITTEL): Bei
      ausgefallener Zählerablage meldet bremse() je Anfrage „noch g.sperre Sekunden“ — ein Ende, das mit jeder Anfrage
@@ -1627,6 +1856,201 @@ export function gueltigeDurchlassen(kennung) {
   if (hartGesamtBis > ms) return false;
   return !((hartBis.get(kennung) || 0) > ms);
 }
+
+/* --------------------------------------------------------------------------
+   ABN-S2-a STUFE 2 — bekannte Herkunft für Betreiber und Leitungen
+   (Betreiberfreigabe 13.12.; SICHERHEITSBEWERTUNG-ABN-A2-S2.md §4.8, §4.9)
+
+   Ist der Dienst-Deckel gerissen (Stufe 2), lässt gueltigeDurchlassen niemanden
+   mehr vorbei. Eine Ausnahme für JEDE Herkunft wäre ein Ratekanal ohne
+   installationsweite Schranke. Diese Ausnahme gilt deshalb nur für Herkünfte,
+   von denen aus sich genau dieser Code mit seinem jetzigen zweiten Faktor in
+   diesem Prozess schon VOLLSTÄNDIG angemeldet hat (Anker aus Codeschlüssel und
+   Faktorkennung; daten.mjs vermerkt nur nach Code UND Faktor). Ein Rater von
+   einer fremden Herkunft sieht in Stufe 2 dasselbe wie vorher. Für eine bekannte
+   Herkunft bleiben harte Sperre und Bremse je Herkunft Pflicht (8 je 300 s,
+   nurHerkunft); der zweite Faktor bleibt Pflicht.
+
+   Alle Grenzen gelten JE CODE (Anker): höchstens `speicher` Herkünfte, je `tage`,
+   `versuche` Durchlässe je Fenster. Verdrängt wird nur innerhalb desselben Codes;
+   eine gemeinsame Liste oder Grenze ließe berechtigte Nutzer sich gegenseitig
+   verdrängen oder aussperren. Gegen unbegrenztes Wachsen eine Obergrenze für
+   alle Einträge (`gesamtSpeicher`): Ist sie erreicht, wird nichts Neues
+   vermerkt; Vermerktes bleibt. Nur Prozessspeicher, nur gekürzte Kennungen,
+   nach einem Neustart leer. Schalter im Code (`aktiv`), mit Release.
+   -------------------------------------------------------------------------- */
+export const BETREIBER_HERKUNFT = Object.freeze({
+  aktiv: true,
+  tage: 14,
+  speicher: 32,
+  versuche: Object.freeze({ versuche: 20, fenster: 300 }),
+  gesamtSpeicher: 50000,
+});
+export const LEITUNG_HERKUNFT = Object.freeze({
+  aktiv: true,
+  tage: 14,
+  speicher: 32,
+  versuche: Object.freeze({ versuche: 20, fenster: 300 }),
+  gesamtSpeicher: 50000,
+});
+
+/**
+ * Eine Liste bekannter Herkünfte je Anker.
+ * @param {{aktiv: boolean, tage: number, speicher: number, versuche: {versuche: number, fenster: number}, gesamtSpeicher: number}} G
+ * @param {string} praefix  Zählerpräfix im Prozessspeicher
+ */
+function herkunftsListe(G, praefix) {
+  /** Anker → { konten: Set, orte: Map(Kennung der Herkunft → Ende ms) }. */
+  const anker = new Map();
+  /** Kennung der Herkunft → Zahl der Anker, die sie vermerkt haben (billige Vorprüfung). */
+  const orte = new Map();
+  /** Ablageschlüssel → Set der Anker (Widerruf je Code ohne Durchlauf aller Einträge). */
+  const konten = new Map();
+  let eintraege = 0;
+  /** Frühester Zeitpunkt des nächsten Durchlaufs über alle Anker. */
+  let raeumenAb = 0;
+  let an = /** @type {boolean} */ (G.aktiv);
+
+  /** @param {string} a @param {string} ort */
+  const ortStreichen = (a, ort) => {
+    const e = anker.get(a);
+    if (!e || !e.orte.delete(ort)) return;
+    eintraege--;
+    const n = (orte.get(ort) || 1) - 1;
+    if (n > 0) orte.set(ort, n); else orte.delete(ort);
+  };
+  /** @param {string} a */
+  const ankerStreichen = (a) => {
+    const e = anker.get(a);
+    if (!e) return 0;
+    const n = e.orte.size;
+    for (const ort of [...e.orte.keys()]) ortStreichen(a, ort);
+    for (const ko of e.konten) {
+      const s = konten.get(ko);
+      if (s) { s.delete(a); if (!s.size) konten.delete(ko); }
+    }
+    anker.delete(a);
+    return n;
+  };
+  /* Abgelaufenes auch fremder Anker, höchstens stündlich: Es zählt sonst bis zum Neustart gegen `gesamtSpeicher`. */
+  /** @param {number} ms */
+  const raeumen = (ms) => {
+    if (ms < raeumenAb) return;
+    raeumenAb = ms + 3600000;
+    for (const [a, e] of anker) {
+      for (const [ort, bis] of e.orte) if (bis <= ms) ortStreichen(a, ort);
+      if (!e.orte.size) ankerStreichen(a);
+    }
+  };
+  /** @param {string} kennung */
+  const moeglich = (kennung) => {
+    const ms = Date.now();
+    return an && hartGesamtBis > ms && !((hartBis.get(kennung) || 0) > ms) && orte.has(kennung);
+  };
+  return {
+    /** @param {boolean} wert */
+    schalten(wert) { an = wert === true; },
+    zuruecksetzen() { this.widerrufen(); an = /** @type {boolean} */ (G.aktiv); },
+    /**
+     * @param {string} kennung
+     * @param {{anker?: string|null, konten?: unknown[]}} [bindung]
+     */
+    merken(kennung, { anker: a = null, konten: ks0 = [] } = {}) {
+      if (!an) return;
+      const ks = (Array.isArray(ks0) ? ks0 : []).filter((x) => typeof x === "string" && x);
+      if (typeof a !== "string" || !a || !ks.length) return;
+      const ms = Date.now();
+      raeumen(ms);
+      let e = anker.get(a);
+      if (e) for (const [ort, bis] of [...e.orte]) if (bis <= ms) ortStreichen(a, ort);
+      if (e && !e.orte.size) { ankerStreichen(a); e = undefined; }
+      if (!(e && e.orte.has(kennung)) && eintraege >= G.gesamtSpeicher) return;
+      if (!e) {
+        e = { konten: new Set(), orte: new Map() };
+        anker.set(a, e);
+      }
+      for (const ko of ks) {
+        e.konten.add(ko);
+        const s = konten.get(ko) || new Set();
+        s.add(a);
+        konten.set(ko, s);
+      }
+      ortStreichen(a, kennung);
+      while (e.orte.size >= G.speicher) {
+        let aeltester = "", frueh = Infinity;
+        for (const [ort, bis] of e.orte) if (bis < frueh) { frueh = bis; aeltester = ort; }
+        ortStreichen(a, aeltester);
+      }
+      e.orte.set(kennung, ms + G.tage * 86400000);
+      eintraege++;
+      orte.set(kennung, (orte.get(kennung) || 0) + 1);
+    },
+    /** @param {unknown[]} [ks] @returns {number} */
+    widerrufen(ks) {
+      if (!Array.isArray(ks)) {
+        const n = eintraege;
+        anker.clear(); orte.clear(); konten.clear(); eintraege = 0; raeumenAb = 0;
+        return n;
+      }
+      let n = 0;
+      for (const ko of ks) {
+        if (typeof ko !== "string") continue;
+        for (const a of [...(konten.get(ko) || [])]) n += ankerStreichen(a);
+      }
+      return n;
+    },
+    moeglich,
+    /** @param {string} kennung @param {string|null} a @returns {boolean} */
+    durchlassen(kennung, a) {
+      if (!moeglich(kennung) || typeof a !== "string" || !a) return false;
+      const e = anker.get(a);
+      const ms = Date.now();
+      if (!e || !((e.orte.get(kennung) || 0) > ms)) return false;
+      const g = G.versuche;
+      const gl = fensterLage(ms, g.fenster);
+      const z = `${praefix}:${a.slice(0, 32)}`;
+      if (gewichtet(notLesen(`${z}:${gl.index}`), notLesen(`${z}:${gl.index - 1}`), gl.anteil) >= g.versuche) return false;
+      notZaehlen(`${z}:${gl.index}`, gl.ende + g.fenster * 1000);
+      return true;
+    },
+  };
+}
+
+const betreiberListe = herkunftsListe(BETREIBER_HERKUNFT, "betrh");
+const leitungListe = herkunftsListe(LEITUNG_HERKUNFT, "leith");
+
+/**
+ * Anker einer Anmeldung: Prüfwert aus Codeschlüssel und Kennung des aktiven Faktors; ohne beides null.
+ * @param {unknown} codeSchluessel
+ * @param {unknown} faktorKennung
+ * @returns {string|null}
+ */
+export function betreiberAnker(codeSchluessel, faktorKennung) {
+  if (typeof codeSchluessel !== "string" || !codeSchluessel || typeof faktorKennung !== "string" || !faktorKennung) return null;
+  return createHash("sha256").update(`betreiberherkunft:${codeSchluessel}:${faktorKennung}`).digest("hex");
+}
+
+/** Nur für Prüfungen: die Betreiberausnahme ein- oder ausschalten (die Auslieferung liest allein BETREIBER_HERKUNFT.aktiv). @param {boolean} an */
+export const betreiberHerkunftPruefen = (an) => betreiberListe.schalten(an);
+/** Nach vollständiger Betreiberanmeldung (Code und Faktor) die Herkunft vermerken. @param {string} kennung @param {{anker?: string|null, konten?: unknown[]}} [b] */
+export const betreiberHerkunftMerken = (kennung, b) => betreiberListe.merken(kennung, b);
+/** Widerruf je Codeschlüssel, ohne Angabe alle; gestrichene Herkünfte. @param {unknown[]} [konten] @returns {number} */
+export const betreiberHerkunftWiderrufen = (konten) => betreiberListe.widerrufen(konten);
+/** Vorprüfung ohne Wirkung (lohnt das Lesen des Faktors?). @param {string} kennung @returns {boolean} */
+export const betreiberStufe2Moeglich = (kennung) => betreiberListe.moeglich(kennung);
+/** Stufe 2: gültiger Betreibercode von seiner bekannten Herkunft, Grenze je Code; zählt einen Durchlass. Vorher sperrAuswertungenAbwarten. @param {string} kennung @param {string|null} anker @returns {boolean} */
+export const betreiberStufe2Durchlassen = (kennung, anker) => betreiberListe.durchlassen(kennung, anker);
+
+/** Nur für Prüfungen: die Leitungsausnahme ein- oder ausschalten. @param {boolean} an */
+export const leitungHerkunftPruefen = (an) => leitungListe.schalten(an);
+/** Nach vollständiger Anmeldung einer wirksamen Leitung (Code und Faktor) die Herkunft vermerken. @param {string} kennung @param {{anker?: string|null, konten?: unknown[]}} [b] */
+export const leitungHerkunftMerken = (kennung, b) => leitungListe.merken(kennung, b);
+/** Widerruf je Codeschlüssel, ohne Angabe alle. @param {unknown[]} [konten] @returns {number} */
+export const leitungHerkunftWiderrufen = (konten) => leitungListe.widerrufen(konten);
+/** Vorprüfung ohne Wirkung. @param {string} kennung @returns {boolean} */
+export const leitungStufe2Moeglich = (kennung) => leitungListe.moeglich(kennung);
+/** Stufe 2: gültiger Leitungscode von seiner bekannten Herkunft, Grenze je Code. @param {string} kennung @param {string|null} anker @returns {boolean} */
+export const leitungStufe2Durchlassen = (kennung, anker) => leitungListe.durchlassen(kennung, anker);
 
 /** Kennung → Promise, das sich erfüllt, wenn alle bisher angemeldeten Auswertungen dieser Herkunft gezählt sind. */
 const auswertungen = new Map();
@@ -1694,7 +2118,9 @@ export function sperrversuchZuruecksetzen() {
   hartGesamtBis = 0;
   raeumenAb = 500;
   zuletztGeraeumt = 0;
-  for (const k of [...not.keys()]) if (k.startsWith("sperrv:")) not.delete(k);
+  betreiberListe.zuruecksetzen();
+  leitungListe.zuruecksetzen();
+  for (const k of [...not.keys()]) if (k.startsWith("sperrv:") || k.startsWith("betrh:") || k.startsWith("leith:")) not.delete(k);
 }
 
 /* --------------------------------------------------------------------------

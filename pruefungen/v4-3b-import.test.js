@@ -35,6 +35,9 @@ import { erzeugeAblauf } from "../src/lib/import-ablauf.js";
 import { erzeugeAttrappe } from "./hilfen/import-schnittstelle-attrappe.mjs";
 import { demobestand } from "../src/lib/fachlogik.js";
 import { regelStufe, stufenIn, ladeBasisFixture, abgleichMitFixture, gitGegenprobe, sha256 } from "./v4-radiusstufen.mjs";
+import { ohneImportVorlage } from "./import-vorlage-nachtrag.mjs";   // 17.12.: Knopf „Vorlage herunterladen“ im Dateiimport (Kommentar dort)
+import { ohneFrage1212 } from "./frage-1212-nachtrag.mjs";   // Rückfrage nach abgeschlossenem Import (Kommentar dort)
+import { neuW107, ohneNeuW107, befundeNeuW107 } from "./w107-nachtrag.mjs";   // W107: Zuordnung nach dem ersten Navigationsweg
 
 const WURZEL = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const lies = (d) => readFileSync(path.join(WURZEL, d), "utf8").replace(/\r\n/g, "\n");
@@ -54,6 +57,77 @@ const FARBE = { datei: "src/ansichten/import.jsx",
   vorher: 'background: z.ok ? "rgba(46,107,79,.14)" : "rgba(179,38,30,.12)",',
   nachher: 'background: z.ok ? C.okLight : "rgba(179,38,30,.12)",' };
 
+/** Dokumentierte Abweichung von der Basis (A2, Pin-Erweiterung vom Betreiber am 2026-11-30 16:33 genehmigt, 191 → 195 Zeilen):
+    die vier Zeilen des Einhängepunkts „Schichtmodelle aus Datei“. Sie berühren weder Radius noch Farbe; die Rückrechnung entfernt
+    sie ausdrücklich (jede Zeile muss genau einmal vorkommen) und prüft danach weiter byte-gleich zur Basis. */
+const EINHAENGUNG = { datei: "src/ansichten/import.jsx", zeilen: [
+  'import { ImportSchicht } from "./import-schicht.jsx";',
+  "  const [schicht, setSchicht] = useState(false);",
+  /* W5 (2026-12-03): die beiden Einhängezeilen in ihrer heutigen Form — Landepunkt nach der Übernahme (nachUebernahme, s. u.) und
+     Knopf nach der Import-Regel des Servers (schichtImportErlaubt, pruefungen/import-recht-w5.test.js). */
+  '  if (schicht && schnittstelle) return <ImportSchicht schnittstelle={schnittstelle} onClose={onClose} nachUebernahme={nachUebernahme} personen={m.personen} />;',
+  '              {schnittstelle && schichtImportErlaubt(sitz) && <Btn kind="quiet" onClick={() => setSchicht(true)}>Schichtmodelle aus Datei</Btn>}'] };
+
+/** Dokumentierte Abweichung von der Basis (P-1, docs/acc45/IMPORT-RESTLISTE-2026-12.md; Betreiber 01.12.2026: nicht sicherheitsrelevante
+    Pins bei begrenztem Umfang genehmigt; 243 → 247 Zeilen): die vier Zeilen der Hinweisliste zur Datei im Schritt „Prüfen“ (feste Sätze
+    aus src/lib/import-ablauf.js `dateiHinweiseText`, kein Text des Servers). Weder Radius noch Farbliteral (Farbe C.warn aus der Palette);
+    die Rückrechnung entfernt sie wie EINHAENGUNG (jede Zeile genau einmal) und prüft danach byte-gleich zur Basis. */
+const DATEI_HINWEISE = { datei: "src/ansichten/import-datei.jsx", zeilen: [
+  'import { dateiHinweiseText } from "../lib/import-ablauf.js";',
+  "  const dateiHinweise = dateiHinweiseText(z.dateiHinweise, z.format);",
+  '    {dateiHinweise.length > 0 && <ul aria-label="Hinweise zur Datei" style={{ margin: "0 0 14px", paddingLeft: 18, fontSize: 13, color: C.warn, lineHeight: 1.55 }}>',
+  "      {dateiHinweise.map((t) => <li key={t}>{t}</li>)}</ul>}"] };
+/** Dokumentierte Abweichung von der Basis (W5, Beobachtungen aus dem Import-Browsernachweis, Auftrag 2026-12-03):
+    nach einer Übernahme lädt die Seite mit der Verknüpfung von „Personal“ statt nackt neu (vorher Landung auf „Start“,
+    pruefungen/push-klickziel-w5.test.js), und der Knopf „Schichtmodelle aus Datei“ folgt der Regel des Servers
+    (pruefungen/import-recht-w5.test.js). Zwei Importzeilen und zwei Zeilen „nachUebernahme“ fallen weg; die eine
+    Basiszeile des Dateiwegs wird wörtlich zurückgesetzt (ersetzt). Weder Radius noch Farbe. */
+const LANDEPUNKT_W5 = { datei: "src/ansichten/import.jsx", zeilen: [
+  'import { verknuepfungsAdresse } from "../verknuepfung.js";',
+  'import { schichtImportErlaubt } from "../lib/import-recht.js";',
+  "  /* W5: Der Server hat übernommen; neu laden — und wieder bei „Personal“ landen, nicht auf „Start“ (Verknüpfung, src/verknuepfung.js). */",
+  '  const nachUebernahme = () => window.location.assign(verknuepfungsAdresse("personal"));'],
+ersetzt: [[
+  "    return <ImportDatei schnittstelle={schnittstelle} onClose={onClose} nachUebernahme={nachUebernahme} />;",
+  "    return <ImportDatei schnittstelle={schnittstelle} onClose={onClose} nachUebernahme={() => window.location.reload()} />;"]] };
+/** Dokumentierte Abweichung von der Basis (W188 X2, Opus-Prüfung 2026-12-05, Auftrag des Koordinators): das Ergebnis des
+    Personenimports nennt, wie viele Einträge wegen der Plandatenfrist nicht übernommen wurden (Zähler planFristNichtUebernommen,
+    server/lib/plandaten-frist.mjs). Ein angehängter Ausdruck in derselben Zeile — gleiche Zeilenzahl, weder Radius noch Farbe noch
+    Inline-Stil; die Rückrechnung setzt die Zeile wörtlich zurück (genau einmal) und prüft danach byte-gleich zur Basis. */
+const FRIST_W188 = { datei: "src/ansichten/import-datei.jsx", zeilen: [], ersetzt: [[
+  "{e.uebersprungen || 0} übersprungen.{e.planFristNichtUebernommen ? ` ${e.planFristNichtUebernommen} Einträge vor dem Beginn der Aufbewahrungsfrist wurden wegen der Plandatenfrist nicht übernommen.` : \"\"}</div>",
+  "{e.uebersprungen || 0} übersprungen.</div>"]] };
+/** Dokumentierte Abweichung von der Basis (Anwenderabnahme ANW-T03-3, 09.12.2026): eine Zeile je neuer Person mit Eintritt,
+    Wochenstunden und Funktion (Farbe C.dim aus der Palette, weder Radius noch Farbliteral). Prüfung:
+    pruefungen/anw-desktop-befunde.test.js. */
+const VORSCHAU_ANW = { datei: "src/ansichten/import-datei.jsx", zeilen: [
+  '            <div style={{ color: C.dim }}>Eintritt: {wert(n.eintrittAnzeige)} · Wochenstunden: {wert(n.wochenstunden).replace(".", ",")}{n.wochenstundenVorgabe ? " (Vorgabe des Betriebs)" : ""} · Funktion: {wert(n.funktion)}{n.funktionVorgabe ? " (Vorgabe)" : ""}</div>'] };
+/* Zwischenabnahme 2026-12-11 (B-1, Anrede Du-Form, D-25): ein Satz im Hinweistext; gleiche Zeilenzahl, weder Radius noch Farbe. */
+const ANREDE_1112 = { datei: "src/ansichten/import-datei.jsx", zeilen: [], ersetzt: [[
+  "Nichts wird übernommen, bevor du die Vorschau ausdrücklich bestätigt hast.",
+  "Nichts wird übernommen, bevor Sie die Vorschau ausdrücklich bestätigt haben."]] };
+/* Störungsprüfung Stammdaten 12.12.2026 (pruefungen/stoerung-stammdaten.test.js): Eine laufende Übernahme lässt sich nicht
+   abbrechen — die Fußzeile sagt das und sperrt den Knopf; nach Übernahme oder offenem Ausgang lädt das Schließen neu.
+   Weder Radius noch Farbe noch Inline-Stil. */
+const FUSS_1212 = { datei: "src/ansichten/import-datei.jsx", zeilen: [], ersetzt: [
+  [[
+    "/** Fußzeile der Importblätter. Eine laufende Übernahme lässt sich nicht abbrechen — dann wird das auch nicht angeboten. */",
+    "export function ImportFuss({ z, onSchliessen }) {",
+    "  if (z.schritt === \"fertig\") return null;",
+    "  return (<>",
+    "    {z.uebernimmt && <p role=\"status\">Die Übernahme läuft auf dem Server und lässt sich nicht mehr abbrechen. Bitte auf das Ergebnis warten.</p>}",
+    "    <p><Btn kind=\"quiet\" disabled={!!z.uebernimmt} onClick={onSchliessen}>",
+    "      {z.ausgangOffen && !z.uebernimmt ? \"Schließen und Stand neu laden\" : \"Abbrechen\"}</Btn></p>",
+    "  </>);",
+    "}",
+    "",
+    "/** Blatt mit Ablauf."].join("\n"), "/** Blatt mit Ablauf."],
+  ["const schliessen = () => { const r = a.beenden(); if (!r.zu) return; onClose(); if (r.neuLaden && nachUebernahme) nachUebernahme(); };",
+    "const schliessen = () => { a.verwerfen(); onClose(); };"],
+  ["      <ImportFuss z={z} onSchliessen={schliessen} />",
+    '      {z.schritt !== "fertig" && <div style={{ display: "flex", justifyContent: "flex-start", marginTop: 16 }}>\n        <Btn kind="quiet" onClick={schliessen}>Abbrechen</Btn></div>}']] };
+const ABWEICHUNGEN = [EINHAENGUNG, DATEI_HINWEISE, LANDEPUNKT_W5, FRIST_W188, VORSCHAU_ANW, ANREDE_1112, FUSS_1212];
+
 /** Begründete Ausnahmen (V4-3d): rote Tönungen ohne Token, das Kontrast UND Fehlertönung hält. */
 const AUSNAHMEN = [
   { datei: "src/ansichten/import.jsx", wo: "Prüfpunkt „nein“", literal: "rgba(179,38,30,.12)", rgb: [179, 38, 30], a: 0.12 },
@@ -71,12 +145,23 @@ const r3 = (x) => Math.round(x * 1000) / 1000;
 function rueckgerechnet(datei) {
   const stellen = IMPORT_ZUORDNUNG[datei];
   let i = 0;
-  let t = lies(datei).replace(/borderRadius: "var\(--v4-r-([a-z]+)\)"/g, (m, stufe) => {
+  let t = ohneFrage1212(datei, ohneImportVorlage(datei, lies(datei))).replace(/borderRadius: "var\(--v4-r-([a-z]+)\)"/g, (m, stufe) => {
     const s = stellen[i++];
     if (!s || s.stufe !== stufe) return m;          // fällt unten über die Prüfsumme auf
     return `borderRadius: ${s.alt}`;
   });
   if (datei === FARBE.datei) t = t.replace(FARBE.nachher, FARBE.vorher);
+  const NL = "\n";
+  for (const abw of ABWEICHUNGEN.filter((x) => x.datei === datei)) {
+    for (const z of abw.zeilen) {
+      if (t.split(z + NL).length !== 2) throw new Error("Abweichungszeile nicht genau einmal: " + z);
+      t = t.replace(z + NL, () => "");
+    }
+    for (const [neu, alt] of abw.ersetzt || []) {
+      if (t.split(neu).length !== 2) throw new Error("Ersetzte Zeile nicht genau einmal: " + neu);
+      t = t.replace(neu, () => alt);
+    }
+  }
   return { text: t, ersetzt: i };
 }
 
@@ -84,20 +169,24 @@ describe("V4-3b Import: Messung", () => {
   it("keine Form-Literale; Farbliterale nur die zwei begründeten Ausnahmen; Form 2/2; „voll V4“ ehrlich 0/2", async () => {
     const inv = await inventar();
     const e = jeHauptansicht(inv)[SCHNITT];
-    expect(e.sichtbar).toBe(2);
+    /* W107 (Koordinator 04.12.2026, Zuordnung nach dem ersten Navigationsweg; Nachtrag pruefungen/w107-nachtrag.mjs NEU_SEIT_BASIS_W107): +src/ansichten/import-schicht.jsx (Import, Schichtzyklus-Zweig; ohne Form- und Farbliteral), vorher 2 / 2 / 0 / 0. */
+    expect(e.sichtbar).toBe(3);
     expect(e.ohneForm).toEqual([]);
-    expect(e.formErreicht).toBe(2);
+    expect(e.formErreicht).toBe(3);
     const mitLiteral = inv.eintraege.filter((x) => hauptansicht(x) === SCHNITT && x.formLiterale > 0).map((x) => x.datei);
     expect(mitLiteral).toEqual([]);
     expect(e.farbLiterale).toBe(AUSNAHMEN.length);
     /* „voll V4“ = Form und Farbe ohne Literale; beide Dateien tragen je eine Ausnahme, also 0/2 (Inline-Stile zählen nicht). */
-    expect(e.farbrein).toBe(0);
-    expect(e.voll).toBe(0);
+    expect(e.farbrein).toBe(1);   // W107: nur import-schicht.jsx
+    expect(e.voll).toBe(1);       // W107: nur import-schicht.jsx; die zwei Dateien mit Ausnahme bleiben 0/2
   }, 60000);
 
   it("feste Tabelle: jede Stelle trägt genau die Stufe der Zuordnungsregel", async () => {
     const inv = await inventar();
-    const dateien = inv.eintraege.filter((x) => hauptansicht(x) === SCHNITT).map((x) => x.datei).sort();
+    const dateien = ohneNeuW107(SCHNITT, inv.eintraege.filter((x) => hauptansicht(x) === SCHNITT).map((x) => x.datei).sort());
+    /* W107 (Koordinator 04.12.2026, Zuordnung nach dem ersten Navigationsweg; Nachtrag pruefungen/w107-nachtrag.mjs NEU_SEIT_BASIS_W107): import-schicht.jsx hat keine Basis (kein alter Wert); streng geprüft in befundeNeuW107. */
+    expect(neuW107(SCHNITT)).toEqual(["src/ansichten/import-schicht.jsx"]);
+    expect(befundeNeuW107(SCHNITT, inv, ladeBasisFixture(WURZEL), lies)).toEqual([]);
     expect(Object.keys(IMPORT_ZUORDNUNG).sort()).toEqual(dateien);
     for (const [datei, stellen] of Object.entries(IMPORT_ZUORDNUNG)) {
       for (const s of stellen) expect(regelStufe(s.alt, s.kante), `${datei}: ${s.wo} (${s.alt})`).toBe(s.stufe);
@@ -170,8 +259,10 @@ describe("V4-3b Import: Farbe", () => {
     }
     /* Der Punkt gegen die Kartenfläche war und bleibt eine leichte Tönung (kein 1.4.11-Fall: Bedeutung tragen Haken
        und Lesetext „ja“). */
-    expect(werte).toEqual({ hell: { vorher: 5.273, jetzt: 5.432, punktVorher: 1.225, punktJetzt: 1.189 },
-      dunkel: { vorher: 7.828, jetzt: 8.343, punktVorher: 1.106, punktJetzt: 1.037 } });
+    /* V4-Tokens Version 2 (Designreferenz): neu festgeschrieben; Version 1 hell 5,273/5,432/1,225/1,189,
+       dunkel 7,828/8,343/1,106/1,037. */
+    expect(werte).toEqual({ hell: { vorher: 5.345, jetzt: 5.499, punktVorher: 1.225, punktJetzt: 1.191 },
+      dunkel: { vorher: 8.829, jetzt: 9.263, punktVorher: 1.119, punktJetzt: 1.067 } });
   });
 
   it("Ausnahmen: kein Token mit Fehlertönung hält den Kontrast; zulässig wären nur neutrale Flächen", () => {
@@ -180,12 +271,11 @@ describe("V4-3b Import: Farbe", () => {
     for (const x of AUSNAHMEN) {
       const zulaessig = deckend.filter((k) => [H, D].every((p) =>
         kontrastVon(p.danger, p[k]) >= kontrastVon(p.danger, altMisch(x.rgb, x.a, p.flaeche))));
-      /* bg/flaeche/aufAkzent sind die neutralen Grundflächen: Fehlertönung weg = Neugestaltung. */
-      expect(zulaessig, x.wo).toEqual(["bg", "flaeche", "aufAkzent"]);
-      /* C.dangerLight (der naheliegende Token) senkt hell den Kontrast; dunkel stiege er. */
-      const vorherHell = kontrastVon(H.danger, altMisch(x.rgb, x.a, H.flaeche));
-      expect(kontrastVon(H.danger, H.dangerLight), x.wo).toBeLessThan(vorherHell);
-      expect(kontrastVon(D.danger, D.dangerLight), x.wo).toBeGreaterThan(kontrastVon(D.danger, altMisch(x.rgb, x.a, D.flaeche)));
+      /* V4-Tokens Version 2 (Designreferenz 2026-12-03): Mit den Referenztönen hält C.dangerLight (der naheliegende
+         Token) beim Prüfpunkt „nein“ den Kontrast jetzt in beiden Themes; bg (Referenzgrund, kräftiger) nicht mehr. Die Ausnahme in der Datei
+         bleibt unverändert (keine Umgestaltung festgeschriebener Ansichten in dieser Änderung); ihr Ersatz durch
+         C.dangerLight ist ab Version 2 zulässig (Folgepunkt). Version 1: ["bg", "flaeche", "aufAkzent"]. */
+      expect(zulaessig, x.wo).toEqual(x.wo.startsWith("Prüfpunkt „nein“") ? ["flaeche", "aufAkzent", "dangerLight"] : ["flaeche", "aufAkzent"]);
     }
   });
 });

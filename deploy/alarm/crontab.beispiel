@@ -1,0 +1,4 @@
+# Ergänzung der Crontab des Benutzers admin (docs/BETRIEB-ALARMIERUNG.md)
+*/5 * * * * /home/admin/centric-alarm/alarm.sh pruefen >>/home/admin/centric-alarm/alarm.log 2>&1
+# wöchentlich: Protokoll begrenzen
+7 3 * * 0 tail -n 2000 /home/admin/centric-alarm/alarm.log >/home/admin/centric-alarm/alarm.log.neu && mv /home/admin/centric-alarm/alarm.log.neu /home/admin/centric-alarm/alarm.log

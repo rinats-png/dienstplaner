@@ -437,6 +437,9 @@ export function erzeugeKiPort(o = {}) {
         } catch (e) {
           return nein(KLASSE_ZU_CODE[alsAnbieterFehler(e).klasse] || "KI_ANBIETER");
         }
+        /* Der Schalter kann während des Aufrufs gefallen sein: dann wird nichts herausgegeben. */
+        const danach = freigabe();
+        if (!danach.offen) return nein(danach.grund === "schalter" || danach.grund === "anbieter" ? "KI_AUS" : "KI_NICHT_FREIGEGEBEN");
         const g = ergebnisPruefen(r.ausgabe, { indizes: min.indizes });
         if (!g.ok) return nein(g.groesse ? "KI_GROESSE" : "KI_PRUEFER", { befunde: g.fehler });
         return { ok: true, ergebnis: g.ergebnis };

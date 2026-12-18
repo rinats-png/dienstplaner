@@ -121,101 +121,101 @@ Offen-Spalte: R-x = `wp19-offene-fragen-agent.md`, FN-xx = `WP19-OFFENE-FACHNACH
 Wo diese Fragen offen sind, steht das strengste heutige Verhalten; es ist **keine** Rechtsaussage und nimmt keine Fachfreigabe vorweg.
 
 <!-- MATRIX-SERVER:BEGIN -->
-### posten (Objektbezogene Posten) — Registry: geplant
+### posten (Objektbezogene Posten) — Registry: vorlaeufig
 
 | Feld | Fall | Register | LT | PL | SV | MA | BR | KD | BT | DL | DP | AB | offen |
 |---|---|---|---|---|---|---|---|---|---|---|---|---|---|
 | objekte | lesen (Sicht der Rolle) | ja | alles | alles | alles | alles | nichts | alles | nichts | alles | alles | nichts | P1, P3, FN-09, FN-10 |
-| objekte | schreiben, Registry „geplant“ (echt) | ja | abgewiesen | abgewiesen | abgewiesen | wirkungslos | abgewiesen | abgewiesen | wirkungslos | abgewiesen | abgewiesen | abgewiesen | P1, P3, FN-09, FN-10 |
+| objekte | schreiben, Registry „geplant“ (echt) | ja | GESPEICHERT | GESPEICHERT | abgewiesen | wirkungslos | abgewiesen | GESPEICHERT | wirkungslos | GESPEICHERT | GESPEICHERT | abgewiesen | P1, P3, FN-09, FN-10 |
 | objekte | schreiben, Prüfmodus „vorlaeufig“ (nur Test) | ja | GESPEICHERT | GESPEICHERT | abgewiesen | wirkungslos | abgewiesen | GESPEICHERT | wirkungslos | GESPEICHERT | GESPEICHERT | abgewiesen | P1, P3, FN-09, FN-10 |
 | postenPlan | lesen (Sicht der Rolle) | ja | alles | alles | alles | teilweise 1/3 | nichts | alles | nichts | alles | alles | nichts | P1, P3, FN-09, FN-10 |
-| postenPlan | schreiben, Registry „geplant“ (echt) | ja | abgewiesen | abgewiesen | abgewiesen | wirkungslos | abgewiesen | abgewiesen | wirkungslos | abgewiesen | abgewiesen | abgewiesen | P1, P3, FN-09, FN-10 |
+| postenPlan | schreiben, Registry „geplant“ (echt) | ja | GESPEICHERT | GESPEICHERT | abgewiesen | wirkungslos | abgewiesen | GESPEICHERT | wirkungslos | GESPEICHERT | GESPEICHERT | abgewiesen | P1, P3, FN-09, FN-10 |
 | postenPlan | schreiben, Prüfmodus „vorlaeufig“ (nur Test) | ja | GESPEICHERT | GESPEICHERT | abgewiesen | wirkungslos | abgewiesen | GESPEICHERT | wirkungslos | GESPEICHERT | GESPEICHERT | abgewiesen | P1, P3, FN-09, FN-10 |
 
-### wachbuch (Wachbuch) — Registry: geplant
+### wachbuch (Wachbuch) — Registry: vorlaeufig
 
 | Feld | Fall | Register | LT | PL | SV | MA | BR | KD | BT | DL | DP | AB | offen |
 |---|---|---|---|---|---|---|---|---|---|---|---|---|---|
 | wachbuch | lesen (Sicht der Rolle) | ja | alles | alles | teilweise 2/3 | teilweise 1/3 | nichts | alles | nichts | alles | alles | nichts | R-2, R-3, WB-1, FN-01, FN-02, FN-03, FN-04, FN-05 |
-| wachbuch | schreiben, Registry „geplant“ (echt) | ja | abgewiesen | abgewiesen | abgewiesen | wirkungslos | abgewiesen | abgewiesen | wirkungslos | abgewiesen | abgewiesen | abgewiesen | R-2, R-3, WB-1, FN-01, FN-02, FN-03, FN-04, FN-05 |
+| wachbuch | schreiben, Registry „geplant“ (echt) | ja | GESPEICHERT | GESPEICHERT | abgewiesen | wirkungslos | abgewiesen | GESPEICHERT | wirkungslos | GESPEICHERT | GESPEICHERT | abgewiesen | R-2, R-3, WB-1, FN-01, FN-02, FN-03, FN-04, FN-05 |
 | wachbuch | schreiben, Prüfmodus „vorlaeufig“ (nur Test) | ja | GESPEICHERT | GESPEICHERT | abgewiesen | wirkungslos | abgewiesen | GESPEICHERT | wirkungslos | GESPEICHERT | GESPEICHERT | abgewiesen | R-2, R-3, WB-1, FN-01, FN-02, FN-03, FN-04, FN-05 |
 | wachbuch | schreiben, Prüfmodus ohne Mitbestimmungsbestätigung | ja | abgewiesen | abgewiesen | abgewiesen | wirkungslos | abgewiesen | abgewiesen | wirkungslos | abgewiesen | abgewiesen | abgewiesen | R-2, R-3, WB-1, FN-01, FN-02, FN-03, FN-04, FN-05 |
 
-### objektbericht (Objektbericht) — Registry: geplant
+### objektbericht (Objektbericht) — Registry: vorlaeufig
 
 Kein Betriebsfeld und kein Schreibweg des Moduls (siehe Abschnitt „Module ohne Betriebsfeld“). Offen: R-5, OB-2, FN-05, FN-06, FN-07, FN-08.
 
-### bereichsplan (Bereichs- und Wachabteilungsplanung) — Registry: geplant
+### bereichsplan (Bereichs- und Wachabteilungsplanung) — Registry: vorlaeufig
 
 | Feld | Fall | Register | LT | PL | SV | MA | BR | KD | BT | DL | DP | AB | offen |
 |---|---|---|---|---|---|---|---|---|---|---|---|---|---|
 | bereichsPlan | lesen (Sicht der Rolle) | ja | alles | alles | teilweise 2/3 | teilweise 1/3 | nichts | alles | nichts | alles | alles | nichts | R-3, B2, FN-31 |
-| bereichsPlan | schreiben, Registry „geplant“ (echt) | ja | abgewiesen | abgewiesen | abgewiesen | wirkungslos | abgewiesen | abgewiesen | wirkungslos | abgewiesen | abgewiesen | abgewiesen | R-3, B2, FN-31 |
+| bereichsPlan | schreiben, Registry „geplant“ (echt) | ja | GESPEICHERT | GESPEICHERT | GESPEICHERT | wirkungslos | abgewiesen | GESPEICHERT | wirkungslos | GESPEICHERT | GESPEICHERT | abgewiesen | R-3, B2, FN-31 |
 | bereichsPlan | schreiben, Prüfmodus „vorlaeufig“ (nur Test) | ja | GESPEICHERT | GESPEICHERT | GESPEICHERT | wirkungslos | abgewiesen | GESPEICHERT | wirkungslos | GESPEICHERT | GESPEICHERT | abgewiesen | R-3, B2, FN-31 |
 
-### pflegequal (Pflegequalifikationen) — Registry: geplant
+### pflegequal (Pflegequalifikationen) — Registry: vorlaeufig
 
 | Feld | Fall | Register | LT | PL | SV | MA | BR | KD | BT | DL | DP | AB | offen |
 |---|---|---|---|---|---|---|---|---|---|---|---|---|---|
 | pflegeNiveaus | lesen (Sicht der Rolle) | ja | alles | alles | nichts | nichts | nichts | alles | nichts | alles | alles | nichts | R-1, R-3, PQ-1, FN-12, FN-13, FN-14 |
-| pflegeNiveaus | schreiben, Registry „geplant“ (echt) | ja | abgewiesen | abgewiesen | abgewiesen | wirkungslos | abgewiesen | abgewiesen | wirkungslos | abgewiesen | abgewiesen | abgewiesen | R-1, R-3, PQ-1, FN-12, FN-13, FN-14 |
+| pflegeNiveaus | schreiben, Registry „geplant“ (echt) | ja | GESPEICHERT | abgewiesen | abgewiesen | wirkungslos | abgewiesen | GESPEICHERT | wirkungslos | GESPEICHERT | abgewiesen | abgewiesen | R-1, R-3, PQ-1, FN-12, FN-13, FN-14 |
 | pflegeNiveaus | schreiben, Prüfmodus „vorlaeufig“ (nur Test) | ja | GESPEICHERT | abgewiesen | abgewiesen | wirkungslos | abgewiesen | GESPEICHERT | wirkungslos | GESPEICHERT | abgewiesen | abgewiesen | R-1, R-3, PQ-1, FN-12, FN-13, FN-14 |
 
-### bereitschaftsdienst (Bereitschaftsdienst und Rufbereitschaft mit Anrechnung) — Registry: geplant
+### bereitschaftsdienst (Bereitschaftsdienst und Rufbereitschaft mit Anrechnung) — Registry: vorlaeufig
 
 | Feld | Fall | Register | LT | PL | SV | MA | BR | KD | BT | DL | DP | AB | offen |
 |---|---|---|---|---|---|---|---|---|---|---|---|---|---|
 | bereitschaftStufen | lesen (Sicht der Rolle) | ja | alles | alles | nichts | nichts | nichts | alles | nichts | alles | alles | nichts | R-1, R-3, BD-5, FN-15, FN-16, FN-17, FN-18, FN-19 |
-| bereitschaftStufen | schreiben, Registry „geplant“ (echt) | ja | abgewiesen | abgewiesen | abgewiesen | wirkungslos | abgewiesen | abgewiesen | wirkungslos | abgewiesen | abgewiesen | abgewiesen | R-1, R-3, BD-5, FN-15, FN-16, FN-17, FN-18, FN-19 |
+| bereitschaftStufen | schreiben, Registry „geplant“ (echt) | ja | GESPEICHERT | abgewiesen | abgewiesen | wirkungslos | abgewiesen | GESPEICHERT | wirkungslos | GESPEICHERT | abgewiesen | abgewiesen | R-1, R-3, BD-5, FN-15, FN-16, FN-17, FN-18, FN-19 |
 | bereitschaftStufen | schreiben, Prüfmodus „vorlaeufig“ (nur Test) | ja | GESPEICHERT | abgewiesen | abgewiesen | wirkungslos | abgewiesen | GESPEICHERT | wirkungslos | GESPEICHERT | abgewiesen | abgewiesen | R-1, R-3, BD-5, FN-15, FN-16, FN-17, FN-18, FN-19 |
 | bereitschaft | lesen (Sicht der Rolle) | ja | alles | alles | teilweise 1/4 | teilweise 1/4 | nichts | alles | nichts | alles | alles | nichts | R-1, R-3, BD-5, FN-15, FN-16, FN-17, FN-18, FN-19 |
-| bereitschaft | schreiben, Registry „geplant“ (echt) | ja | abgewiesen | abgewiesen | abgewiesen | wirkungslos | abgewiesen | abgewiesen | wirkungslos | abgewiesen | abgewiesen | abgewiesen | R-1, R-3, BD-5, FN-15, FN-16, FN-17, FN-18, FN-19 |
+| bereitschaft | schreiben, Registry „geplant“ (echt) | ja | GESPEICHERT | GESPEICHERT | abgewiesen | wirkungslos | abgewiesen | GESPEICHERT | wirkungslos | GESPEICHERT | GESPEICHERT | abgewiesen | R-1, R-3, BD-5, FN-15, FN-16, FN-17, FN-18, FN-19 |
 | bereitschaft | schreiben, Prüfmodus „vorlaeufig“ (nur Test) | ja | GESPEICHERT | GESPEICHERT | abgewiesen | wirkungslos | abgewiesen | GESPEICHERT | wirkungslos | GESPEICHERT | GESPEICHERT | abgewiesen | R-1, R-3, BD-5, FN-15, FN-16, FN-17, FN-18, FN-19 |
 
-### geteilterdienst (Geteilte Dienste) — Registry: geplant
+### geteilterdienst (Geteilte Dienste) — Registry: vorlaeufig
 
 | Feld | Fall | Register | LT | PL | SV | MA | BR | KD | BT | DL | DP | AB | offen |
 |---|---|---|---|---|---|---|---|---|---|---|---|---|---|
 | dienstarten | lesen (Sicht der Rolle) | ja | alles | alles | alles | alles | alles | alles | alles | alles | alles | nichts | T2, FN-20, FN-21, FN-22 |
-| dienstarten | schreiben, Registry „geplant“ (echt) | ja | abgewiesen | abgewiesen | abgewiesen | wirkungslos | abgewiesen | abgewiesen | wirkungslos | abgewiesen | abgewiesen | abgewiesen | T2, FN-20, FN-21, FN-22 |
+| dienstarten | schreiben, Registry „geplant“ (echt) | ja | GESPEICHERT | GESPEICHERT | abgewiesen | wirkungslos | abgewiesen | GESPEICHERT | wirkungslos | GESPEICHERT | GESPEICHERT | abgewiesen | T2, FN-20, FN-21, FN-22 |
 | dienstarten | schreiben, Prüfmodus „vorlaeufig“ (nur Test) | ja | GESPEICHERT | GESPEICHERT | abgewiesen | wirkungslos | abgewiesen | GESPEICHERT | wirkungslos | GESPEICHERT | GESPEICHERT | abgewiesen | T2, FN-20, FN-21, FN-22 |
 
-### funktionsdienst (Funktionsdienste) — Registry: geplant
+### funktionsdienst (Funktionsdienste) — Registry: vorlaeufig
 
 | Feld | Fall | Register | LT | PL | SV | MA | BR | KD | BT | DL | DP | AB | offen |
 |---|---|---|---|---|---|---|---|---|---|---|---|---|---|
 | funktionsbereiche | lesen (Sicht der Rolle) | ja | alles | alles | nichts | nichts | nichts | alles | nichts | alles | alles | nichts | R-1, R-3, FN-23 |
-| funktionsbereiche | schreiben, Registry „geplant“ (echt) | ja | abgewiesen | abgewiesen | abgewiesen | wirkungslos | abgewiesen | abgewiesen | wirkungslos | abgewiesen | abgewiesen | abgewiesen | R-1, R-3, FN-23 |
+| funktionsbereiche | schreiben, Registry „geplant“ (echt) | ja | GESPEICHERT | abgewiesen | abgewiesen | wirkungslos | abgewiesen | GESPEICHERT | wirkungslos | GESPEICHERT | abgewiesen | abgewiesen | R-1, R-3, FN-23 |
 | funktionsbereiche | schreiben, Prüfmodus „vorlaeufig“ (nur Test) | ja | GESPEICHERT | abgewiesen | abgewiesen | wirkungslos | abgewiesen | GESPEICHERT | wirkungslos | GESPEICHERT | abgewiesen | abgewiesen | R-1, R-3, FN-23 |
 | funktionsPlan | lesen (Sicht der Rolle) | ja | alles | alles | teilweise 2/3 | teilweise 1/3 | nichts | alles | nichts | alles | alles | nichts | R-1, R-3, FN-23 |
-| funktionsPlan | schreiben, Registry „geplant“ (echt) | ja | abgewiesen | abgewiesen | abgewiesen | wirkungslos | abgewiesen | abgewiesen | wirkungslos | abgewiesen | abgewiesen | abgewiesen | R-1, R-3, FN-23 |
+| funktionsPlan | schreiben, Registry „geplant“ (echt) | ja | GESPEICHERT | GESPEICHERT | abgewiesen | wirkungslos | abgewiesen | GESPEICHERT | wirkungslos | GESPEICHERT | GESPEICHERT | abgewiesen | R-1, R-3, FN-23 |
 | funktionsPlan | schreiben, Prüfmodus „vorlaeufig“ (nur Test) | ja | GESPEICHERT | GESPEICHERT | abgewiesen | wirkungslos | abgewiesen | GESPEICHERT | wirkungslos | GESPEICHERT | GESPEICHERT | abgewiesen | R-1, R-3, FN-23 |
 
-### rotation (Rotationen) — Registry: geplant
+### rotation (Rotationen) — Registry: vorlaeufig
 
 | Feld | Fall | Register | LT | PL | SV | MA | BR | KD | BT | DL | DP | AB | offen |
 |---|---|---|---|---|---|---|---|---|---|---|---|---|---|
 | rotationen | lesen (Sicht der Rolle) | ja | alles | alles | teilweise 1/3 | teilweise 1/3 | nichts | alles | nichts | alles | alles | nichts | R-1, R-3, RO-3, R-11, FN-24, FN-25 |
-| rotationen | schreiben, Registry „geplant“ (echt) | ja | abgewiesen | abgewiesen | abgewiesen | wirkungslos | abgewiesen | abgewiesen | wirkungslos | abgewiesen | abgewiesen | abgewiesen | R-1, R-3, RO-3, R-11, FN-24, FN-25 |
+| rotationen | schreiben, Registry „geplant“ (echt) | ja | GESPEICHERT | abgewiesen | abgewiesen | wirkungslos | abgewiesen | GESPEICHERT | wirkungslos | GESPEICHERT | abgewiesen | abgewiesen | R-1, R-3, RO-3, R-11, FN-24, FN-25 |
 | rotationen | schreiben, Prüfmodus „vorlaeufig“ (nur Test) | ja | GESPEICHERT | abgewiesen | abgewiesen | wirkungslos | abgewiesen | GESPEICHERT | wirkungslos | GESPEICHERT | abgewiesen | abgewiesen | R-1, R-3, RO-3, R-11, FN-24, FN-25 |
 
-### anlagen (Anlagenbindung) — Registry: geplant
+### anlagen (Anlagenbindung) — Registry: vorlaeufig
 
 | Feld | Fall | Register | LT | PL | SV | MA | BR | KD | BT | DL | DP | AB | offen |
 |---|---|---|---|---|---|---|---|---|---|---|---|---|---|
 | betriebsmittel | lesen (Sicht der Rolle) | ja | alles | alles | alles | alles | nichts | alles | nichts | alles | alles | nichts | A1, FN-11 |
-| betriebsmittel | schreiben, Registry „geplant“ (echt) | ja | abgewiesen | abgewiesen | abgewiesen | wirkungslos | abgewiesen | abgewiesen | wirkungslos | abgewiesen | abgewiesen | abgewiesen | A1, FN-11 |
+| betriebsmittel | schreiben, Registry „geplant“ (echt) | ja | GESPEICHERT | GESPEICHERT | abgewiesen | wirkungslos | abgewiesen | GESPEICHERT | wirkungslos | GESPEICHERT | GESPEICHERT | abgewiesen | A1, FN-11 |
 | betriebsmittel | schreiben, Prüfmodus „vorlaeufig“ (nur Test) | ja | GESPEICHERT | GESPEICHERT | abgewiesen | wirkungslos | abgewiesen | GESPEICHERT | wirkungslos | GESPEICHERT | GESPEICHERT | abgewiesen | A1, FN-11 |
 
-### maschinenqual (Maschinenqualifikationen) — Registry: geplant
+### maschinenqual (Maschinenqualifikationen) — Registry: vorlaeufig
 
 | Feld | Fall | Register | LT | PL | SV | MA | BR | KD | BT | DL | DP | AB | offen |
 |---|---|---|---|---|---|---|---|---|---|---|---|---|---|
 | kompetenzen | lesen (Sicht der Rolle) | ja | alles | alles | alles | alles | alles | alles | nichts | alles | alles | nichts | M1, M3, FN-26, FN-27 |
-| kompetenzen | schreiben, Registry „geplant“ (echt) | ja | abgewiesen | abgewiesen | abgewiesen | wirkungslos | abgewiesen | abgewiesen | wirkungslos | abgewiesen | abgewiesen | abgewiesen | M1, M3, FN-26, FN-27 |
+| kompetenzen | schreiben, Registry „geplant“ (echt) | ja | GESPEICHERT | GESPEICHERT | abgewiesen | wirkungslos | abgewiesen | GESPEICHERT | wirkungslos | GESPEICHERT | GESPEICHERT | abgewiesen | M1, M3, FN-26, FN-27 |
 | kompetenzen | schreiben, Prüfmodus „vorlaeufig“ (nur Test) | ja | GESPEICHERT | GESPEICHERT | abgewiesen | wirkungslos | abgewiesen | GESPEICHERT | wirkungslos | GESPEICHERT | GESPEICHERT | abgewiesen | M1, M3, FN-26, FN-27 |
 
-### kontimodelle (Kontischichtmodelle mit Stufenversatz) — Registry: geplant
+### kontimodelle (Kontischichtmodelle mit Stufenversatz) — Registry: vorlaeufig
 
 Kein Betriebsfeld und kein Schreibweg des Moduls (siehe Abschnitt „Module ohne Betriebsfeld“). Offen: K1, FN-28, FN-29, FN-30.
 

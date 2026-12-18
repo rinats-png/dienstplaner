@@ -26,13 +26,22 @@ export const IMPORT_PFADE = Object.freeze({
   verwerfen: "/api/import/verwerfen",
 });
 
+/** W5 I-1: Obergrenze einer Datei, wie am Server (server/funktionen/import.mjs, rumpfMaxJeWeg für den Upload). */
+export const IMPORT_DATEI_MAX = 10 * 1024 * 1024;
+const ZU_GROSS = { ok: false, status: 413, code: "DATEI_ZU_GROSS", fehler: "Die Datei ist zu groß (höchstens 10 MB)." };
+
 const IMPORT_AUS = { ok: false, status: 404, code: "IMPORT_AUS", fehler: "Der Dateiimport ist für diese Installation noch nicht freigeschaltet. Es wurde nichts übernommen. Die Tabelle lässt sich weiter als Text einfügen." };
 const NETZFEHLER = { ok: false, status: 0, code: "NETZ", fehler: "Keine Verbindung zum Server. Es wurde nichts übernommen." };
+
+const OHNE_INHALT = { code: "OHNE_INHALT", fehler: "Unvollständige Antwort des Servers. Bitte noch einmal versuchen." };
+/** Während der Übernahme lässt sich das Blatt nicht schließen: Ohne Zeitgrenze hielte eine hängende Antwort es für immer offen. */
+export const UEBERNAHME_ZEITGRENZE = 120000;
 
 async function antwortLesen(r) {
   let d = null;
   try { d = await r.json(); } catch { d = null; }
-  if (r.ok) return { ok: true, daten: d || {} };
+  /* 2xx ohne Inhalt (Proxy, Fangportal) ist keine Bestätigung. */
+  if (r.ok) return d && typeof d === "object" ? { ok: true, daten: d } : { ok: false, status: r.status, ...OHNE_INHALT };
   return { ok: false, status: r.status, code: (d && d.code) || "FEHLER",
     fehler: (d && d.fehler) || "Der Import ist fehlgeschlagen.", mehr: d || {} };
 }
@@ -51,15 +60,32 @@ export function erzeugeImportSchnittstelle({ fetchFn } = {}) {
   const json = (pfad, rumpf) => senden(pfad, { headers: { "content-type": "application/json" }, body: JSON.stringify(rumpf) });
   return {
     /** Die Datei selbst als Rumpf; der Name geht nur als Endungshinweis mit (wird serverseitig nie gespeichert). */
-    upload: async (datei, art = "personal") => { const r = await senden(`${IMPORT_PFADE.upload}?art=${encodeURIComponent(art)}`, {
+    upload: async (datei, art = "personal") => {
+      /* W5 I-1: zu groß → gar nicht erst senden (10 MB über die Leitung, nur um 413 zu bekommen). */
+      if (datei && Number(datei.size) > IMPORT_DATEI_MAX) return ZU_GROSS;
+      const r = await senden(`${IMPORT_PFADE.upload}?art=${encodeURIComponent(art)}`, {
       headers: { "content-type": "application/octet-stream", "x-dateiname": encodeURIComponent(String((datei && datei.name) || "")) },
       body: datei });
       /* Serverschalter aus: 404 ohne Code (server/funktionen/import.mjs AUS); ein Vorgang „nicht gefunden“ trägt den Code NICHT_GEFUNDEN. */
+      /* W5 I-1: Die Rumpfgrenze in server.mjs antwortet 413 ohne Code, noch vor dem Importweg. */
+      if (!r.ok && r.status === 413 && r.code === "FEHLER") return ZU_GROSS;
       return !r.ok && r.status === 404 && r.code === "FEHLER" ? IMPORT_AUS : r; },
     analyse: ({ vorgang, blatt, zuordnung }) => json(IMPORT_PFADE.analyse, { vorgang, blatt, zuordnung }),
     vorschau: ({ vorgang, entscheidungen, bestaetigungen, einheitenAnlegen }) =>
       json(IMPORT_PFADE.vorschau, { vorgang, entscheidungen, bestaetigungen, einheitenAnlegen }),
-    uebernahme: ({ vorgang, bestaetigung }) => json(IMPORT_PFADE.uebernahme, { vorgang, bestaetigung }),
+    /** A2, Art schichtzyklus: Vorschau mit Prüfzeitraum (arbeitszeitrechtliche Prüfung am Server) und Wahlen je Modell und Zeile. */
+    schichtVorschau: ({ vorgang, von, bis, modelle, entscheidungen }) =>
+      json(IMPORT_PFADE.vorschau, { vorgang, von, bis, modelle, entscheidungen }),
+    /** IMP-7, Art planhistorie: Auswertung eines gewählten Zeitraums (ohne von/bis: alle vergangenen Tage). Nur lesend. */
+    zeitraumVorschau: ({ vorgang, von, bis }) => json(IMPORT_PFADE.vorschau, { vorgang, von, bis }),
+    uebernahme: async ({ vorgang, bestaetigung }) => {
+      const abbruch = new AbortController();
+      const uhr = setTimeout(() => abbruch.abort(), UEBERNAHME_ZEITGRENZE);
+      try {
+        return await senden(IMPORT_PFADE.uebernahme, { headers: { "content-type": "application/json" },
+          body: JSON.stringify({ vorgang, bestaetigung }), signal: abbruch.signal });
+      } finally { clearTimeout(uhr); }
+    },
     verwerfen: ({ vorgang }) => json(IMPORT_PFADE.verwerfen, { vorgang }),
   };
 }

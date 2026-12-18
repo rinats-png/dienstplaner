@@ -1418,9 +1418,8 @@ Stempel bleiben mindestens 24 Monate. Bei 24 Monaten Bestand liegt die Grenze re
 erreicht ein Betrieb mit 25 Beschäftigten 6 MB nach ~34 Monaten, mit 30 nach ~29. **Frühwarnung umgesetzt (WP-48, Teilweg bleibt AUS):** ab 4,5 MB je Raum (`FRUEHWARNUNG_BYTES`, `server/lib/bestandgroesse.mjs`) zählt
 `/gesund` die Räume über der Schwelle (Prüfung `bestandgroesse`, Stufe „warnung“; nur Zahl und Höchstwert in Prozent der Grenze, keine
 Raumnamen); `GET /api/bestand` trägt für Leitung, Planer und Betreiber des eigenen Raums `bestandGroesse: { prozent, warnung }` (nicht für
-Beschäftigte, Betriebsrat, Kunde); `src/speicher.js` reicht es als `zugang.bestandGroesse` durch. **Offen:** die Meldung in der Oberfläche
-(„… nähert sich der Speichergrenze (xx %) …“) — jede Hauptansicht und `src/App.jsx` sind per Prüfsumme gepinnt (v4-3b), die Anzeige braucht
-eine Entscheidung zur Änderung einer gepinnten Datei. `/gesund` füllt sich je Prozess beim Lesen eines Raums (nach Neustart bis zum
+Beschäftigte, Betriebsrat, Kunde); `src/speicher.js` reicht es als `zugang.bestandGroesse` durch. Nachtrag 13.12.: Die Oberfläche zeigt ab der Schwelle Leitung und Planung einen nicht sperrenden Hinweis
+(`BestandGroesseHinweis`, `src/ansichten/resturlaub-hinweise.jsx`; Pins `pruefungen/groesse-1213-nachtrag.mjs`). `/gesund` füllt sich je Prozess beim Lesen eines Raums (nach Neustart bis zum
 ersten Zugriff leer). Wiederhergestellte Bestände: Wiederherstellen setzt eine neue Epoche (Teilweg → 409
 `NEU_LADEN`, belegt in `wp48-speicherkern`); ein wiederhergestellter Bestand über 6 MB ist mit Teilweg AUS sofort nicht mehr per
 Voll-PUT speicherbar. Die Wiederherstellung wird deswegen **nie abgelehnt**; ihre Antwort trägt bei Warnung/Überschreitung
@@ -1431,6 +1430,8 @@ Reduzierung mit 413 abgelehnt“). Prüfungen: `pruefungen/wp48-fruehwarnung.tes
 - Staging-Messung bestanden: **offen** (dieser Rechner ist keine Referenz; die Ziele sind hier in keiner Zelle erreicht).
 - Browser-Abnahme mit Teilweg: `e2e/teilkonflikt.spec.mjs` gibt es, aber mit Schalter AUS und gestellten Antworten (`page.route`);
   **eine Spezifikation gegen den echten Server mit Schalter AN fehlt** (Ausführung nur in CI/isolierter Umgebung).
+  *Nachtrag 2026-11-30: umgesetzt, siehe 7.12 (`e2e/teilweg-echtserver.spec.mjs`, isolierter Testserver mit Schalter AN nur im
+  Kindprozess; lokal 3 von 3 Läufen grün; CI-Lauf siehe PR).*
 - Konfliktführung, Rollen/Mandantentrennung, gleichzeitige Änderungen: belegt durch `wp48-teilweg`, `wp48-5-*`, `wp48-6-kette`,
   `wp48-9-aktiver-weg` (Läufe siehe Bericht zum PR).
 - Backup/Restore: Epoche/409 `NEU_LADEN` belegt; `ablage-pruefen` auf einer Sicherungskopie vor dem Einschalten: offen.
@@ -1452,3 +1453,152 @@ Reduzierung mit 413 abgelehnt“). Prüfungen: `pruefungen/wp48-fruehwarnung.tes
   den offenen Freigabebedingungen oben (echte E2E mit Schalter AN, `ablage-pruefen` auf Sicherungskopie).
 - **C — volle Ziele 4.4 (400 × 36):** braucht Lesen nur berührter Scherben unter der Sperre und Häppchen für die synchronen Schritte
   (5–8 PT plus Prüfnetz); nicht V4.0.
+
+### 7.12 Browser-Abnahme gegen den echten Server mit Schalter AN (Branch `acc45/teilspeicherung-inkrement`, Basis `integration/release-v4` 2de50174)
+
+Stand 2026-11-30. Schließt die Freigabebedingung „Browser-Abnahme mit Teilweg gegen den echten Server mit Schalter AN“ aus 7.11
+für die lokale/CI-Testumgebung. **Nichts aktiviert:** `CENTRIC_TEILSPEICHERUNG` bleibt in der Vorgabe, in `.env.example`, in
+`RELEASE-SCHALTER.json` (Klasse `schalter-aus`) und auf dem regulären E2E-Testserver AUS; kein Produktcode geändert.
+
+**Neu:**
+- `e2e/teilweg-testumgebung.mjs`: dritter, isolierter Testserver aus `e2e/global-setup.mjs` (nur lokal, nicht gegen einen fremden
+  Container/Staging-Gate, nicht im Echtserver-Modus): unveränderter Produktions-Einstieg `node server.mjs`, reguläre Oberfläche,
+  eigener Port (Testserver-Port + 2), eigener Wegwerf-Datenordner, synthetischer Seed aus `e2e/planer-seed.mjs` (Betrieb A und B).
+  Einziger Unterschied: `CENTRIC_TEILSPEICHERUNG=true` nur in diesem Kindprozess; nichts aus dem Aufrufer öffnet weitere Schalter.
+- `e2e/teilweg-echtserver.spec.mjs` (Projekt 1024x768, keine gestellten Antworten): G Gegenprobe Schalter AUS (regulärer Server: kein
+  `teile`, `POST /api/bestand/teile` 404) · F Fähigkeit vom Server · A getrennte Änderungen (Leitung Zelle, Planung mit altem Stand
+  Personal) → 200 ohne Fenster, beide gespeichert · K echter 409 `TEILE_KONFLIKT` im Kernfeld Personal → Fenster je Feld, kein
+  „alles übernehmen“, „Fremdes übernehmen“ → fremde Änderung bleibt, verworfene nicht geschrieben, nächste Änderung 200 · M „Meins
+  setzen“ → 200, eigener Wert gespeichert · R Beschäftigte, fremde Zelle → 403, ETag gleich · T Leitung B sieht keinen Namen aus A,
+  ihr Teil-PUT ändert A nicht (Zelle, Version `kern:personen`) · kein Voll-PUT der Seite.
+- `pruefungen/wp48-teilweg-testumgebung.test.js` (12 Tests, in `pruefung:e2e-flaechen`): Schalter nur im dritten Server, Planer- und
+  regulärer Testserver ohne ihn, Vorgabe AUS (`teilwegAn` nur bei genau `true`), Produktion/Image/Deploy/Workflows nennen die
+  Umgebung nicht, Spec ohne `page.route`, global-setup nur lokal mit Aufräumen.
+
+**Mutanten (je einzeln, danach zurückgesetzt):**
+
+| Mutant | Ergebnis |
+|---|---|
+| Schalter im dritten Server `"false"` | Vertragstest rot; Spec rot bei F („Fähigkeit teile“) |
+| Server prüft die Basisversion eines Kernfelds nicht (`teilweg.mjs` ~226) | Spec rot bei K („Konflikt vom Server“) |
+| Frühe Grobprüfung `TEILE_FREMD` aus (`teilweg.mjs` ~158) | Spec rot bei R: 200 statt 403. Probe: die fremde Zelle bleibt unverändert, der ETag ändert sich aber — die Schreibkette verwirft die fremde Zelle still. Die Grobprüfung trägt also das ausdrückliche 403, nicht den Datenschutz der Zelle. |
+
+**Befund B-TW1 (Ist-Verhalten, festgehalten, keine Änderung):** Die Konfliktwahl gilt je Kernfeld (Betreiberentscheidung
+2026-11-18, 6.4 Option A). `personen` ist ein einziges Feld für alle Personen. Ändert die Leitung die Stammdaten einer Person und
+die Planung gleichzeitig nur ihre eigene Anzeigedichte, schreibt „Meins setzen“ das ganze Personal aus der Basis der Planung — die
+Stammdatenänderung der Leitung ist danach überschrieben (in der Spec belegt, Schritt M). Das Fenster nennt nur „Stammdaten:
+Personal“. Kein stiller Verlust im Sinne von 2.4 (die Person entscheidet ausdrücklich), aber für die Person nicht erkennbar, was
+sie überschreibt. Abhilfe (Wahl je Person bzw. eigene Einstellungen getrennt vom Personal) ändert die entschiedene Nutzerführung
+→ **Betreiberentscheidung nötig** vor einer Aktivierung.
+
+*Nachtrag 2026-11-30 (Betreiberentscheidung 19:32, R2):* differenzierte Konfliktauflösung beauftragt und umgesetzt auf Branch
+`acc45/teilkonflikt-differenziert` — Zusammenführung je Person × Eigenschaft in der Oberfläche, Server und Protokoll unverändert,
+Schalter weiter AUS. Entwurf, Konfliktmatrix, Nachweise: `docs/acc45/WP48-KONFLIKT-ARCHITEKTUR.md`. Schritt M der Spec prüft
+jetzt das neue Verhalten (die Stammdatenänderung der Leitung bleibt).
+
+**Weiter offen vor einer Aktivierung (unverändert aus 7.11):** Staging-Messung auf der Zielmaschine; `ablage-pruefen` auf einer
+Sicherungskopie; festgelegter Betriebsumfang (Optionen A–C); Einschalten selbst (Betreiberfreigabe); Epochenwechsel/`NEU_LADEN` im
+Browser nur gestellt (`teilkonflikt.spec.mjs`), echt nur in `wp48-speicherkern`/`wp48-teilweg`.
+*Nachtrag 2026-12-13:* Epochenwechsel jetzt auch echt im Browser — Schritt E in `e2e/teilweg-echtserver.spec.mjs` (Leitung legt eine
+Sicherung an und spielt sie zurück, die Seite der Planung hält den alten Stand: 409 `NEU_LADEN` vom Server, Fenster „neu aufgesetzt“,
+kein Voll-PUT, ETag und Wert unverändert; nach „Als Datei sichern“ und „Jetzt neu laden“ wieder 200). Lokal isoliert grün; Mutant
+„Server prüft die Epoche nicht“ (`daten.mjs`, Teilweg) macht Schritt E rot. Kein Produktcode geändert, Schalter unverändert AUS.
+
+### 7.13 WP-48.8 GET-Fenster, Server-Teil (Branch `fertig/wp48-1212`, Basis `rel4/kandidat-1112`)
+
+Stand 2026-12-12. Prüfung des Ist-Stands: Der GET-Weg lieferte bis hierher immer den vollen Bestand (Registerzeile „48.8 offen“ stimmte);
+es gab weder `von`/`bis` noch einen Monatspfad. Umgesetzt ist der **Server-Teil** hinter dem neuen Schalter `CENTRIC_BESTAND_FENSTER`
+(`bestandFensterAn()` in `server/lib/schalter.mjs`, Vorgabe **aus**, nur genau `true`). Nichts eingeschaltet; Betreiberentscheidung P1-7 (d)
+„GET-Fenster später“ und 6.3 bleiben unberührt (nur vorbereitet, nicht aktiviert).
+
+**Verhalten mit Schalter an** (`server/lib/lesefenster.mjs`, Einhängung in `server/funktionen/daten.mjs` im GET-Zweig):
+- `GET /api/bestand?von=JJJJ-MM&bis=JJJJ-MM`: Die Sicht der Rolle (`bestandFuerAntwort`, Rechte und Mandantentrennung unverändert) wird in den
+  Monatsfeldern (`MONATSFELDER`) auf die Monate von…bis (einschließlich) zugeschnitten; Schlüssel ohne erkennbaren Monat bleiben. Der Kern,
+  `rolle`, `schreiben` usw. sind unverändert, `teile.versionen` trägt die Versionen **aller** Segmente (das Schreiben braucht von Zellen außerhalb nichts),
+  dazu `fenster: {von, bis}`.
+- Das Fenster gilt nur, wenn die Antwort `teile` trägt (Teilweg an, Rolle des Teilwegs, Epoche vorhanden). Sonst (Betreiber, Rollen ohne
+  Schreibumfang, `CENTRIC_TEILSPEICHERUNG` aus) bleibt es beim vollen Bestand ohne `fenster`, mit gültigem ETag.
+- **Fail-closed für den Voll-PUT:** Der ETag einer Fensterantwort ist `<Stand>-fenster`. Der Voll-PUT akzeptiert nur Ziffern (`etagGueltig`) und antwortet
+  409 mit dem aktuellen Stand, ohne zu schreiben. Ein Voll-PUT auf Grundlage eines Ausschnitts kann so keine Monate verlieren. Der Teil-PUT braucht keinen ETag.
+- Ungültige, halbe, doppelte, verkehrte oder zu große (> 120 Monate) Angaben: 422 `FENSTER_UNGUELTIG`, nie ein stiller Vollabruf.
+- `GET /api/bestand/monat/JJJJ-MM`: die Einträge des Monats aus der Sicht der Rolle (Felder `abweichungen`, `erfassung`, `einstempeln`, …) und die Version
+  des Segments `<betrieb>::<monat>` (dieselbe wie im vollen GET), dazu `epoche`. Für Rollen ohne Teilweg und ohne Teilspeicherung 404 `FENSTER_NICHT_VERFUEGBAR`,
+  ungültiger Monat 404 wie jeder unbekannte Pfad. Dieselben Lesebremsen wie `GET /api/bestand` (je Person, je Raum).
+- Nur lesend: Kein Pfad schreibt (Stand, Scherben und Bestand unverändert, in den Tests geprüft).
+
+**Schalter aus (Vorgabe) = bisheriges Ergebnis:** `von`/`bis` werden nicht einmal gelesen; `/api/bestand/monat/…` passt nie und endet in „Unbekannter Pfad.“ (404).
+`pruefungen/wp48-8-lesefenster.test.js` vergleicht bei Wert fehlt/`false`/`1`/`TRUE`/`yes`/` true`/`true ` für Leitung, Beschäftigte und Betreiber Status, Kopfzeilen und
+jedes Byte der Antwort mit und ohne Parameter (auch mit kaputten Parametern) und bei Schalter an ohne Parameter gegen Schalter aus für alle Rollen.
+
+**Prüfungen** (`pruefungen/wp48-8-lesefenster.test.js`, 23 Tests, in `pruefung:wp48-teilweg`): reine Logik (Grenzen einschließlich, Eingabe unverändert);
+je Rolle (Leitung, Planung, Kundenrolle, Schichtverantwortung, Beschäftigte, Demo, zweiter Betrieb) Sicht im Fenster = volle Sicht, nach Monat gefiltert (Orakel im Test),
+Versionen und Rolle gleich dem vollen GET, nie ein fremder Betrieb; Voll-PUT mit Fenster-ETag 409 und nichts geschrieben; Teil-PUT mit Versionen aus dem Fensterabruf
+gleichwertig zum Teil-PUT aus dem vollen Abruf (Zelle außerhalb des Fensters, Kernfeld) mit gleichen gespeicherten Ständen; Konflikt außerhalb des Fensters wird erkannt;
+Monatsabruf je Rolle gegen die volle Sicht. **Mutanten** (je einzeln, von Hand, danach zurückgesetzt): untere/obere Grenze strikt, ETag ohne Endung, Fenster ohne `teile`-Bedingung,
+Schalter immer an, Monatspfad ohne Rollenbedingung, kein Zuschnitt, Fehlerprüfung aus, Schlüssel ohne Monat verworfen, Monatsvergleich `<=` statt `===` — alle neun getötet.
+
+**Bewusst nicht Teil dieses Schritts (offen):**
+- **Oberfläche (`src/speicher.js`, `App.jsx`):** Die Verbraucher aus 2.5 (Stundenkonto, Ausgleichszeitraum, Nachtjahr, Urlaubskonto, Exporte, Auskunft) lesen heute die ganze
+  Historie; ohne Umbau würde ein Fenster dort falsche Zahlen liefern. Die Oberfläche fragt das Fenster deshalb nicht an. Das ist eigener Umfang (nach 2.5: 5–8 PT)
+  und braucht die Entscheidung 6.3 (P1-7 (d): später). Wer das Fenster nutzt, darf nie Voll-PUT senden (der Server erzwingt das über den ETag) und muss für Zellen außerhalb
+  des Fensters den Erwartungswert (`alt`) vorher über den Monatspfad laden.
+- **Lesezeit:** Der Server liest weiter Kern und alle Scherben (die Versionen laufen über die Sicht der Rolle). Das Fenster verkleinert die Antwort und die Verarbeitung im
+  Browser, nicht die Lesezeit des Servers; Ziel 4.4 (Lesen nur berührter Scherben, Variante C) bleibt eigener Umfang.
+- **48.9:** Staging-/produktionsnahe Messmatrix und Abnahme 4.4 Nr. 3–5 laufen nicht auf dieser Maschine; Einschalten aller WP-48-Schalter ist eine gesonderte Betreiberfreigabe.
+
+### 7.14 WP-48.8 Oberfläche (Branch `lokal/lesefenster-1213`, Basis `3b25cfe7`)
+
+Stand 2026-12-13. Betreiberentscheidung 13.12.: Das Lesefenster gehört zum vereinbarten Produktumfang (P1-7 (d) „später“ ist überholt).
+Schalter unverändert `CENTRIC_BESTAND_FENSTER`, Vorgabe **aus**; nichts eingeschaltet.
+
+**Gewählter Weg für die Verbraucher aus 2.5: vollständig nachladen, bevor gerechnet wird.** Stundenkonto, Prognose, Kontoverlauf,
+Ausgleichszeitraum, Nachtjahr, Urlaubskonto, DATEV/CSV, Lohnausgabe und Datenauskunft rechnen in der Oberfläche über die ganze Historie
+und sind über mehr als 40 Dateien verteilt. Statt jeden Verbraucher einzeln zu sperren oder serverseitig neu zu rechnen, bekommt die
+Anwendung nie einen Ausschnitt: `src/app/lesefenster.js` (`vollUeberFenster`) lädt das Arbeitsfenster (Vormonat bis zwei Monate voraus) und
+danach den Rest in wenigen Bereichsabrufen (je höchstens 120 Monate, getrennt vor und nach dem Fenster) und setzt daraus die volle Sicht
+zusammen. `src/speicher.js` `lies()` gibt nur diese an die Anwendung; bis dahin zeigt das Ladegerüst den Fortschritt
+(`src/app/lesefenster-stand.jsx`, „Ältere Monate werden geladen (Teil n von m)“, bei der Lesebremse „kurze Pause (s)“).
+
+- **Server (nur mit Schalter):** `fenster.monate` (alle Monate der vollen Sicht, `monateDerSicht` in `server/lib/lesefenster.mjs`) und
+  `fensterAngebot: true` in jeder Antwort mit `teile`. Aus: keine neue Angabe, Antworten byte-gleich (bestehende Prüfung).
+- **Gleichwertigkeit:** Alle Teile müssen denselben Stand (ETag ohne `-fenster`) und dieselbe Epoche tragen und dieselben Betriebe in
+  derselben Reihenfolge; alle in `fenster.monate` genannten Monate müssen abgedeckt sein. Dann ist die Zusammensetzung die volle Sicht
+  dieses Stands, Byte für Byte (Schlüssel ohne Monat zuerst, dann Monat für Monat wie `zusammensetzen`). Erst dann gilt der ETag des
+  Stands ohne Endung: Ein Voll-PUT darauf ist derselbe wie nach einem vollen GET. Ein Ausschnitt verlässt das Modul nie, also gibt es
+  keine ungeladenen Zeiträume, die ein Speichern ändern oder löschen könnte.
+- **Rückfall auf den vollen GET** (= Verhalten ohne Schalter): Stand ändert sich zweimal während des Nachladens, unbekannte oder ungültige
+  Monate (z. B. `2026-13`), andere Epoche, fremde Betriebe, Fehlerstatus, 422, Antwort aus dem Speicher des Dienstarbeiters.
+  **Lesebremse (Review 13.12. A):** Bei 429 mit `wartet` ≤ 30 s wird gewartet und angezeigt, höchstens drei Wartezyklen je Abruf
+  (`WARTEN_ZYKLEN`); danach oder bei längerer Wartezeit geht die 429 an `lies()` — der bisherige Fehlerweg wie beim vollen GET.
+- **ETag nur bei Übernahme (Review 13.12. B, bestand schon vor dem Lesefenster):** `lies()` schreibt den ETag nur beim ersten Lesen sofort
+  fort; sonst gilt er erst mit `teilwegUebernehmen`, das App.jsx genau dann ruft, wenn es den gelesenen Stand übernimmt. Vorher konnte ein
+  Nachlesen nach einer Stempelquittung oder einem Serverweg, das wegen lokaler Änderungen nicht übernommen wurde, den ETag vorrücken;
+  der folgende Voll-PUT (alter Stand + eigene Änderung) ging dann ohne Abgleich durch und überschrieb fremde Änderungen (im Test belegt,
+  jetzt 409).
+- **Schalter aus unverändert:** Die Oberfläche fragt das Fenster nur an, wenn eine frische Antwort `fensterAngebot` meldete (Kennzeichen
+  `centric.lesefenster` im localStorage, kein Inhalt). Ohne Kennzeichen: genau ein `GET /api/bestand` ohne Parameter und kein Zugriff auf
+  das Kennzeichen. Ein veraltetes Kennzeichen bei ausgeschaltetem Server ergibt die volle Antwort (Parameter wirkungslos) und wird gelöscht.
+- **Dienstarbeiter (`public/sw.js`):** Fensterabrufe (`von`/`bis`) werden nie als Offline-Stand abgelegt; offline antwortet er wie bisher
+  mit dem zuletzt abgelegten vollen Bestand (gekennzeichnet).
+- **Prüfungen:** `pruefungen/wp48-8-lesefenster-oberflaeche.test.js` (in `pruefung:wp48-teilweg`): reine Logik (Monatsfelder und
+  `monatVon` gleich dem Server, Restbereiche, ETag); je Rolle und Betrieb (Leitung, Planung, Kunde, Schichtverantwortung, Beschäftigte,
+  Demo, zweiter Betrieb; Betriebsrat und Betreiber ohne Teilweg) zusammengesetzte Sicht = volle Sicht Byte für Byte, ETag und übrige Felder
+  gleich; jede Rechnung und Ausgabe der Liste oben auf der zusammengesetzten Sicht = auf der vollen, auf dem bloßen Fenster nachweislich
+  anders (feste Uhr); Stand ändert sich beim Nachladen (neuer Anlauf bzw. Rückfall); Lesebremse; unpassende Teile; Voll-PUT aus der
+  zusammengesetzten Sicht = Voll-PUT aus der vollen Sicht, kein Monat außerhalb des Fensters geändert oder gelöscht; `lies()` mit Schalter
+  aus (ein Abruf ohne Parameter), mit veraltetem Kennzeichen und mit Schalter an. Pins: `pruefungen/lesefenster-1213-nachtrag.mjs`
+  (+2 Zeilen App.jsx), `wp48-8-lesefenster.test.js` um `fenster.monate` und `fensterAngebot` nachgeführt.
+
+**Ehrlich offen:**
+- **Kein Gewinn an Serverlast, eher mehr:** Der Server liest für jeden Teilabruf den ganzen Bestand (7.13), Fenster plus Rest sind 2–4 Lesungen
+  statt einer, und jede zählt in den Lesebremsen (`bestandlesen`, `lesen-raum`, `lesen-raum-anteil`); das gilt auch für das Nachladen nach
+  Stempelquittungen und Serverwegen. Gewonnen sind kleinere Einzelantworten und ein sichtbarer Fortschritt. Ein echter Gewinn braucht
+  Variante C (nur berührte Scherben lesen) oder serverseitig gerechnete Konten (Übertrag je Person und Monat) — beides eigener Umfang.
+- **Keine Bedienung vor dem vollständigen Laden:** Die Anwendung erscheint erst mit der ganzen Historie. Früher bedienbar wäre sie nur, wenn
+  jeder Verbraucher aus 2.5 einzeln einen Ladezustand bekäme oder serverseitig rechnete.
+- **Offline-Stand (Review 13.12. C) — erledigt:** Die zusammengesetzte Sicht ersetzt den abgelegten Offline-Stand derselben Sitzung
+  (`src/speicher.js` `offlineStandAuffrischen`; neu angelegt wird nichts).
+- `GET /api/bestand/monat/…` nutzt die Oberfläche nicht (ein Abruf je Monat wäre je eine volle Lesung).
+- Browser-Nachweis mit Schalter an: `e2e/lesefenster-echtserver.spec.mjs` (je Rolle gleiche Texte der Ansichten wie ohne Fenster,
+  Speichern, fremdes Schreiben beim Nachladen, Neuladen, offline; isoliert grün am 13.12.).
+- Messung und Einschalten: gesondert.

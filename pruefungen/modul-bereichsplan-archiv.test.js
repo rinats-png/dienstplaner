@@ -9,7 +9,8 @@
      A4/A5  Vermerk und Entfernen in EINEM Schreiben; jede Absage lässt das Protokoll unverändert.
      A6     zweimal → 409; SV dazwischen → ihr Eintrag bleibt.  A7 nur Leitung, frisch.  A8 nur bei wirkendem Modul.
      A10    Grenzen unverändert; SV ordnet danach wieder zu.  A11 Voll-PUT leert weiter nichts.  A12 Betriebsrat sieht nichts.
-   Teil B über den echten Handler (Registry-Kopie „vorlaeufig“ nur im Test).
+   Teil B über den echten Handler (Registry-Kopie „vorlaeufig“ und Freigabe des Entfernens nur im Test, ausdrücklich injiziert;
+   ausgeliefert ist das Entfernen gesperrt — modul-bereichsplan-archiv-sperre.test.js).
    ========================================================================== */
 // zeit-ok: Der Server stempelt den Vermerk mit der echten Uhr; „frisch angemeldet“ wird mit einer verschobenen Uhr geprüft.
 import { describe, it, expect, beforeAll, afterAll, vi } from "vitest";
@@ -47,6 +48,7 @@ function bestand({ protokoll = [ALT], an = true } = {}) {
   m.einheiten = [{ id: "e1", versatzTage: 0, bereiche: [{ id: "b1", name: "Wohnbereich Nord" }, { id: "b2", name: "Wohnbereich Süd" }] }];
   m.bereichsPlan = {};
   m.einstellungen.modulprotokoll = kopie(protokoll);
+  m.personen.push({ ...m.personen.find((p) => p.rolle === "leitung"), id: "l2", nachname: "Nl2" });   // zweite Leitung (Vier Augen)
   return g;
 }
 
@@ -74,7 +76,7 @@ describe("Teil A — Export, Prüfsumme, Vermerk (reine Funktionen)", () => {
     const e = { modulprotokoll: [ALT, ...fuell(3), ANDERS, ...fuell(2, 3)] };
     const vorher = kopie(e);
     const b = await bestaetigung(e, 4);
-    const r = await bereichsprotokollArchivieren(e, b, { am: AM, von: "l1" });
+    const r = await bereichsprotokollArchivieren(e, b, { am: AM, von: "l1", freigegeben: true });
     expect(r.grund, r.grund).toBeUndefined();
     expect(e).toEqual(vorher);                                    // Eingabe unverändert
     const p = r.einstellungen.modulprotokoll;
@@ -96,13 +98,13 @@ describe("Teil A — Export, Prüfsumme, Vermerk (reine Funktionen)", () => {
       [409, { ...gut, pruefsumme: sha("anders") }], [409, { ...gut, bytes: gut.bytes + 1 }], [409, { ...gut, anzahl: 3 }], [409, { ...gut, anzahl: 4 }],
     ];
     for (const [status, a] of faelle) {
-      const r = await bereichsprotokollArchivieren(e, a, { am: AM, von: "l1" });
+      const r = await bereichsprotokollArchivieren(e, a, { am: AM, von: "l1", freigegeben: true });
       expect(r.status, JSON.stringify(a)).toBe(status);
       expect(r.einstellungen, JSON.stringify(a)).toBeUndefined();
       expect(String(r.grund)).toMatch(/\S/);
     }
     expect(e).toEqual(vorher);
-    const leer = await bereichsprotokollArchivieren({ modulprotokoll: [ALT] }, { anzahl: 1, bytes: 2, pruefsumme: sha("[]"), exportGespeichert: true }, { am: AM, von: "l1" });
+    const leer = await bereichsprotokollArchivieren({ modulprotokoll: [ALT] }, { anzahl: 1, bytes: 2, pruefsumme: sha("[]"), exportGespeichert: true }, { am: AM, von: "l1", freigegeben: true });
     expect(leer.status).toBe(409);
   });
 
@@ -110,10 +112,10 @@ describe("Teil A — Export, Prüfsumme, Vermerk (reine Funktionen)", () => {
     const e = { modulprotokoll: [ALT, ...fuell(3)] };
     const b = await bestaetigung(e, 3);
     const neuSV = zuordnung(9);
-    const r1 = await bereichsprotokollArchivieren({ modulprotokoll: [...e.modulprotokoll, neuSV] }, b, { am: AM, von: "l1" });
+    const r1 = await bereichsprotokollArchivieren({ modulprotokoll: [...e.modulprotokoll, neuSV] }, b, { am: AM, von: "l1", freigegeben: true });
     expect(r1.grund).toBeUndefined();
     expect(r1.einstellungen.modulprotokoll).toEqual([ALT, neuSV, r1.vermerk]);
-    const r2 = await bereichsprotokollArchivieren(r1.einstellungen, b, { am: AM, von: "l1" });
+    const r2 = await bereichsprotokollArchivieren(r1.einstellungen, b, { am: AM, von: "l1", freigegeben: true });
     expect(r2.status).toBe(409);
   });
 
@@ -123,9 +125,9 @@ describe("Teil A — Export, Prüfsumme, Vermerk (reine Funktionen)", () => {
     const e = { modulprotokoll: [...andere, ...fuell(BEREICH_PROTOKOLL_GRENZEN.eintraege)] };
     const eintrag = bereichsprotokollEintrag({}, { [`a1|${MO}`]: "b2" }, { am: AM, von: "s1", einheit: "e1" });
     expect("grund" in bereichsprotokollAnhaengen(e, eintrag)).toBe(true);       // voll
-    const r = await bereichsprotokollArchivieren(e, await bestaetigung(e), { am: AM, von: "l1" });
+    const r = await bereichsprotokollArchivieren(e, await bestaetigung(e), { am: AM, von: "l1", freigegeben: true });
     expect(r.grund).toBeUndefined();
-    expect(modulprotokollBelegt(r.einstellungen.modulprotokoll)).toBe(MODULPROTOKOLL_GRENZE + 1);
+    expect(modulprotokollBelegt(r.einstellungen.modulprotokoll)).toBe(MODULPROTOKOLL_GRENZE);   // L-6: Vermerk unter eigener Grenze
     const wieder = bereichsprotokollAnhaengen(r.einstellungen, eintrag);
     expect("grund" in wieder, JSON.stringify(wieder).slice(0, 200)).toBe(false);
     expect(wieder.einstellungen.modulprotokoll.at(-1)).toEqual(eintrag);
@@ -133,7 +135,7 @@ describe("Teil A — Export, Prüfsumme, Vermerk (reine Funktionen)", () => {
 
   it("A11: über den vollen Weg kann die Leitung weder archivieren noch Vermerk oder Einträge entfernen (Server stellt her)", async () => {
     const g = bestand({ protokoll: [ALT, ...fuell(3)] });
-    const r = await bereichsprotokollArchivieren(g.mandanten[0].einstellungen, await bestaetigung(g.mandanten[0].einstellungen), { am: AM, von: "l1" });
+    const r = await bereichsprotokollArchivieren(g.mandanten[0].einstellungen, await bestaetigung(g.mandanten[0].einstellungen), { am: AM, von: "l1", freigegeben: true });
     g.mandanten[0].einstellungen = r.einstellungen;
     const gespeichert = kopie(g.mandanten[0].einstellungen.modulprotokoll);
     for (const neu of [[], [ALT], gespeichert.slice(0, -1), [...gespeichert, zuordnung(1)]]) {
@@ -145,7 +147,7 @@ describe("Teil A — Export, Prüfsumme, Vermerk (reine Funktionen)", () => {
 
   it("A12: Betriebsrat sieht weder Einträge noch Vermerk; Leitung beides; Auskunft der Leitung nur Positivkatalog", async () => {
     const e = { modulprotokoll: [ALT, ...fuell(2)] };
-    const r = await bereichsprotokollArchivieren(e, await bestaetigung(e, 1), { am: AM, von: "l1" });
+    const r = await bereichsprotokollArchivieren(e, await bestaetigung(e, 1), { am: AM, von: "l1", freigegeben: true });
     const br = moduleinstellungenSicht(r.einstellungen, "betriebsrat");
     expect(JSON.stringify(br.modulprotokoll)).not.toMatch(/bereich-zuordnung|pruefsumme|zuordnungen/);
     expect(br.modulprotokoll).toEqual([ALT]);
@@ -163,12 +165,18 @@ describe("Teil A — Export, Prüfsumme, Vermerk (reine Funktionen)", () => {
 const WIRT = "127.0.0.1:3000";
 let wurzel, S, nr = 0, raumNr = 0;
 
-async function server() {
+async function server({ nurFreigabe = false } = {}) {
   vi.resetModules();
   vi.doMock("../server/lib/branchenmodule.mjs", async (echt) => {
     const e = /** @type {any} */ (await echt());
     return { ...e, BRANCHENMODULE: Object.freeze(e.BRANCHENMODULE.map((x) => (x.id === "bereichsplan" ? { ...x, status: "vorlaeufig" } : x))) };
   });
+  /* Das Entfernen ist ausgeliefert gesperrt (ARCHIV_ENTFERNEN_FREIGEGEBEN = false; die Sperre selbst prüft modul-bereichsplan-archiv-sperre.test.js).
+     Hier wird die Freigabe ausdrücklich injiziert, damit der freigegebene Ablauf A1–A12 weiter geprüft bleibt. */
+  /* E-2 (2026-12-03): Nach einer Freigabe gilt Vier-Augen-Pflicht; der einstufige Kern (A1–A12) wird hier mit abgeschalteter Pflicht
+     weiter geprüft, der Vier-Augen-Ablauf mit `schritt` im letzten Test (und rein in modul-bereichsarchiv-vieraugen.test.js). */
+  vi.doMock("../server/lib/modul-bereichsplan.mjs", async (echt) => ({ .../** @type {any} */ (await echt()), ARCHIV_ENTFERNEN_FREIGEGEBEN: true,
+    ...(nurFreigabe ? {} : { ARCHIV_VIER_AUGEN_PFLICHT: false }) }));
   const schutz = await import("../server/lib/schutz.mjs");
   for (const art of Object.keys(schutz.GRENZEN)) schutz.GRENZEN[art] = { ...schutz.GRENZEN[art], versuche: 1000000 };
   const { getStore } = await import("../server/lib/ablage.mjs");
@@ -186,7 +194,7 @@ async function anfrage(pfad, { methode = "GET", rumpf, token } = {}) {
   let d = {}; try { d = await a.json(); } catch { /* leer */ }
   return { status: a.status, ...d };
 }
-const ROLLEN = { LT: { rolle: "leitung", person: "l1" }, PL: { rolle: "planer", person: "p1" }, SV: { rolle: "subplaner", person: "s1", einheit: "e1" },
+const ROLLEN = { LT: { rolle: "leitung", person: "l1" }, LT2: { rolle: "leitung", person: "l2" }, PL: { rolle: "planer", person: "p1" }, SV: { rolle: "subplaner", person: "s1", einheit: "e1" },
   MA: { rolle: "mitarbeiter", person: "a1" }, BR: { rolle: "betriebsrat", person: "b1" }, KD: { rolle: "kunde", person: "k1" } };
 async function raum(o = {}) {
   const name = `wp194a-${++raumNr}`;
@@ -227,6 +235,7 @@ describe("Teil B — über den echten Handler POST /api/bereichsprotokoll-archiv
   }, 120000);
   afterAll(async () => {
     vi.doUnmock("../server/lib/branchenmodule.mjs");
+    vi.doUnmock("../server/lib/modul-bereichsplan.mjs");
     vi.resetModules();
     if (wurzel) await rm(wurzel, { recursive: true, force: true });
   });
@@ -351,5 +360,49 @@ describe("Teil B — über den echten Handler POST /api/bereichsprotokoll-archiv
     const m = await gespeichert(r.name);
     expect(m.einstellungen.modulprotokoll.filter((x) => x.art === BEREICH_ARCHIV_ART)).toHaveLength(1);
     expect(m.einstellungen.modulprotokoll.filter((x) => x.art === BEREICH_PROTOKOLL_ART)).toHaveLength(0);
+  }, 120000);
+
+  it("E-2 Vier Augen über den Handler: Antrag l1, Bestätigung l1 → 403, l2 → 200, Vermerk mit beiden Personen; ohne Freigabe wäre alles 423", async () => {
+    const r = await raum({ protokoll: [ALT, ...fuell(4), ANDERS] });
+    const b = await exportDerLeitung(r, 2);
+    const a = await archivieren(r, { ...b, schritt: "antrag", grund: "extern-abgelegt" });
+    expect(a.status, JSON.stringify(a).slice(0, 300)).toBe(200);
+    expect(a.antrag).toMatchObject({ von: "l1", anzahl: 2, grund: "extern-abgelegt" });
+    expect((await gespeichert(r.name)).einstellungen.modulprotokoll).toHaveLength(6);
+    const selbst = await archivieren(r, { schritt: "bestaetigung", antragId: a.antrag.id });
+    expect(selbst.status).toBe(403);
+    expect((await gespeichert(r.name)).einstellungen.modulprotokoll).toHaveLength(6);
+    const zweit = await archivieren(r, { schritt: "bestaetigung", antragId: a.antrag.id }, r.t.LT2);
+    expect(zweit.status, JSON.stringify(zweit).slice(0, 300)).toBe(200);
+    const m = await gespeichert(r.name);
+    expect(m.einstellungen.modulprotokoll).toHaveLength(5);
+    expect(m.einstellungen.modulprotokoll.at(-1)).toMatchObject({ art: BEREICH_ARCHIV_ART, von: "l1", bestaetigtVon: "l2", vierAugen: true, anzahl: 2 });
+    expect("bereichsArchivAntrag" in m.einstellungen).toBe(false);
+  }, 120000);
+});
+
+/* W14 L-2 (2026-12-03): Nur die Freigabe injiziert, die Vier-Augen-Pflicht wie ausgeliefert — der einstufige Weg ohne `schritt`
+   antwortet 409 archiv-vier-augen-pflicht, das Protokoll bleibt byte-gleich. */
+describe("Teil C — nur Freigabe injiziert: ohne schritt Vier-Augen-Pflicht", { timeout: 300000 }, () => {
+  beforeAll(async () => {
+    wurzel = await mkdtemp(path.join(tmpdir(), "centric-wp194a-c-"));
+    process.env.CENTRIC_DATEN = wurzel;
+    process.env.CENTRIC_ABLAGE = "dateien";
+    process.env.CENTRIC_PFEFFER = "pfeffer-nur-zum-pruefen-0123456789";
+    S = await server({ nurFreigabe: true });
+  }, 120000);
+  afterAll(async () => {
+    vi.doUnmock("../server/lib/branchenmodule.mjs");
+    vi.doUnmock("../server/lib/modul-bereichsplan.mjs");
+    vi.resetModules();
+    if (wurzel) await rm(wurzel, { recursive: true, force: true });
+  });
+
+  it("Leitung mit passendem Export, ohne schritt → 409 archiv-vier-augen-pflicht, Protokoll unverändert", async () => {
+    const r = await raum({ protokoll: [ALT, ...fuell(4), ANDERS] });
+    const vorher = JSON.stringify((await gespeichert(r.name)).einstellungen.modulprotokoll);
+    const a = await archivieren(r, await exportDerLeitung(r, 2));
+    expect([a.status, a.code], JSON.stringify(a).slice(0, 300)).toEqual([409, "archiv-vier-augen-pflicht"]);
+    expect(JSON.stringify((await gespeichert(r.name)).einstellungen.modulprotokoll)).toBe(vorher);
   }, 120000);
 });

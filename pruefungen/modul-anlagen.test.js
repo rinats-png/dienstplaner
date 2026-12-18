@@ -29,14 +29,16 @@ const SCHLUESSEL = { id: "bm3", art: "schluessel", name: "Tor", personId: null }
 
 /* Das Modul im Test eingeschaltet: dieselbe Registry, nur der Status „vorläufig". */
 const AKTIV_LISTE = BRANCHENMODULE.map((x) => (x.id === "anlagen" ? { ...x, status: "vorlaeufig" } : x));
+/* Der inerte Fall: Registry-Kopie, in der das Modul „geplant“ steht (der Codepfad bleibt; echt ist es seit 2026-12-02 „vorlaeufig“). */
+const GEPLANT_LISTE = BRANCHENMODULE.map((x) => (x.id === "anlagen" ? { ...x, status: "geplant" } : x));
 const betrieb = ({ an = true, pakete = ["industrie"] } = {}) => ({ ...branchenbestand({ pakete,
   branchenmodule: an ? { anlagen: { an: true } } : {} }).mandanten[0], betriebsmittel: [PRESSE, OFEN, SCHLUESSEL] });
 const leute = (n) => Array.from({ length: n }, (_, i) => ({ id: `p${i}`, merkmale: [] }));
 
 describe("Registry und Katalog", () => {
-  it("Modul registriert, Industrie, „geplant“, mit seiner vorläufigen Registerregel", () => {
+  it("Modul registriert, Industrie, „vorlaeufig“ (Live-Aktivierung 2026-12-02), mit seiner vorläufigen Registerregel", () => {
     const mod = modulVon("anlagen");
-    expect(mod).toMatchObject({ pakete: ["industrie"], status: "geplant", regelIds: ["ANLAGEN-BESETZUNG-01"] });
+    expect(mod).toMatchObject({ pakete: ["industrie"], status: "vorlaeufig", abnahme: { datum: "2026-12-02" }, regelIds: ["ANLAGEN-BESETZUNG-01"] });
     expect(pruefeModulRegistry()).toEqual([]);
     const r = REGELN_BRANCHEN.find((x) => x.id === "ANLAGEN-BESETZUNG-01");
     expect(r).toMatchObject({ modul: "anlagen", typ: "besetzungsregel", pruefstatus: "provisional", hoechsteStufe: "hinweis", regelstand: null });
@@ -102,7 +104,8 @@ describe("Befunde (A3 a: Hinweis, sperrt nie; inaktives Modul: keine)", () => {
     expect(anlagenBefunde(betrieb(), SO, "S", leute(0), { auswerten, module: AKTIV_LISTE })).toEqual([]);
   });
   it("inaktives Modul erzeugt keine Befunde — geplant, ausgeschaltet oder ohne Paket", () => {
-    expect(anlagenBefunde(betrieb(), MO, "S", leute(0), { auswerten })).toEqual([]);                       // Status geplant
+    expect(anlagenBefunde(betrieb(), MO, "S", leute(0), { auswerten, module: GEPLANT_LISTE })).toEqual([]);   // Status geplant (Fixture)
+    expect(anlagenBefunde(betrieb(), MO, "S", leute(0), { auswerten }).length).toBeGreaterThan(0);          // echte Registry: wirkt
     expect(anlagenBefunde(betrieb({ an: false }), MO, "S", leute(0), { auswerten, module: AKTIV_LISTE })).toEqual([]);
     expect(anlagenBefunde(betrieb({ pakete: [] }), MO, "S", leute(0), { auswerten, module: AKTIV_LISTE })).toEqual([]);
   });
@@ -119,11 +122,19 @@ describe("Schreibweg (Server)", () => {
     expect(anlagenZusammen({}).grund).toBeUndefined();
     expect(anlagenZusammen({ betriebsmittel: [{ ...PRESSE, mindestBesetzung: { F: -2 } }] }).grund).toMatch(/Presse 1/);
   });
-  it("WP-19 B1: bei Status „geplant“ speichert auch eine gültige Anlage nicht (Register geschlossen, jede Rolle)", () => {
+  it("WP-19 B1: bei Status „geplant“ (Fixture-Liste) speichert auch eine gültige Anlage nicht (Register geschlossen, jede Rolle)", () => {
     const g = branchenbestand({ pakete: ["industrie"], branchenmodule: schalterAn("anlagen") });
-    for (const r of ["PL", "LT", "KD"]) expect(schreibeAls(g, r, (m) => { m.betriebsmittel = [PRESSE]; }).verweigert, r).toMatch(/wirkt in diesem Betrieb nicht/);
+    for (const r of ["PL", "LT", "KD"]) expect(schreibeAls(g, r, (m) => { m.betriebsmittel = [PRESSE]; }, { liste: GEPLANT_LISTE }).verweigert, r).toMatch(/wirkt in diesem Betrieb nicht/);
     /* Ein Betriebsmittel ohne Anlage (Kern) bleibt frei. */
-    expect(schreibeAls(g, "PL", (m) => { m.betriebsmittel = [SCHLUESSEL]; }).verweigert).toBeFalsy();
+    expect(schreibeAls(g, "PL", (m) => { m.betriebsmittel = [SCHLUESSEL]; }, { liste: GEPLANT_LISTE }).verweigert).toBeFalsy();
+  });
+  it("echte Registry (vorlaeufig): Modul an → gültige Anlage wird gespeichert; Schalter aus oder Paket nicht gebucht → Register geschlossen", () => {
+    const an = branchenbestand({ pakete: ["industrie"], branchenmodule: schalterAn("anlagen") });
+    expect(schreibeAls(an, "PL", (m) => { m.betriebsmittel = [PRESSE]; }).verweigert).toBeFalsy();
+    const aus = branchenbestand({ pakete: ["industrie"], branchenmodule: {} });
+    expect(schreibeAls(aus, "PL", (m) => { m.betriebsmittel = [PRESSE]; }).verweigert).toMatch(/wirkt in diesem Betrieb nicht/);
+    const ungebucht = branchenbestand({ pakete: [], branchenmodule: schalterAn("anlagen") });
+    expect(schreibeAls(ungebucht, "PL", (m) => { m.betriebsmittel = [PRESSE]; }).verweigert).toMatch(/wirkt in diesem Betrieb nicht/);
   });
   it("über den Serverweg (Prüfmodus „vorlaeufig“, Modul an): fehlerhafte Anlage wird abgewiesen, eine gültige gespeichert", () => {
     const g = branchenbestand({ pakete: ["industrie"], branchenmodule: schalterAn("anlagen") });

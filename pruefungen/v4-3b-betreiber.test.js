@@ -12,7 +12,7 @@
    ändert nur Radiuswerte und das eine Farbliteral, nichts an Fachlogik, Rollen, Accessible Names, Klassennamen, Fokus.
 
    Geprüft:
-     - Messung (werkzeug/v4-inventar.mjs): keine Form- und keine Farbliterale; alle 12 Dateien mit V4-Form und
+     - Messung (werkzeug/v4-inventar.mjs): keine Form- und keine Farbliterale; alle 14 Dateien mit V4-Form und
        „voll V4“ (= Form und Farbe ohne Literale; Inline-Stile zählen nicht);
      - feste Tabelle je Datei: Stufe jeder Stelle; die Regel prüft die Tabelle; alt/kante gegen die Basis aus der
        Fixture (auch ohne Git-Verlauf), git show als Gegenprobe;
@@ -40,6 +40,12 @@ import { MandantNeuAnlegen } from "../src/ansichten/mandantneuanlegen.jsx";
 import { demobestand } from "../src/lib/fachlogik.js";
 import { C } from "../src/farben.js";
 import { regelStufe, stufenIn, ladeBasisFixture, abgleichMitFixture, gitGegenprobe, sha256 } from "./v4-radiusstufen.mjs";
+import { neuW107, ohneNeuW107, befundeNeuW107 } from "./w107-nachtrag.mjs";   // W107: Zuordnung nach dem ersten Navigationsweg
+import { ohneRaumZugaenge } from "./raum-zugaenge-nachtrag.mjs";   // 17.12.: Karte „Zugänge anzeigen“ in Selbststarts und Mandanten (Kommentar dort)
+import { ohneNutzerablaeufe2 } from "./nutzerablaeufe-2-nachtrag.mjs";   // 17.12.: Abbrechen im Tarifwechsel verwirft die Eingaben (Kommentar dort)
+import { ohneTelefonTeil7 } from "./telefon-teil7-nachtrag.mjs";   // 17.12. (WP-21 Teil 7): Rechnungstabelle als Scrollbereich, Zugangscodes brechen um (Kommentar dort)
+import { ohneW215 } from "./w215-nachtrag.mjs";
+import { ohneDemoRegistrierung } from "./demo-registrierung-nachtrag.mjs";   // 18.12. (B1): Kennzeichen „Demo“ in selbststarts.jsx   // W215: Karten Vertragsdaten und Aufbewahrungsregister (Betreiber › Selbststarts)
 
 const WURZEL = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const lies = (d) => readFileSync(path.join(WURZEL, d), "utf8").replace(/\r\n/g, "\n");
@@ -83,24 +89,343 @@ const altMisch = (a, grund) => {
   return "#" + [43, 52, 64].map((c, i) => Math.round(c * a + g[i] * (1 - a)).toString(16).padStart(2, "0")).join("");
 };
 
+/** Wiederholschutz Betreiberaktionen (12.12.2026): nur Vorgangskennung und Fehlertext, kein Radius, keine Farbe. Rückwärts
+ *  angewandt; Prüfung des Inhalts: pruefungen/betreiber-vorgang.test.js. */
+const NACHTRAG_EINMAL = { datei: "src/ansichten/mandantneuanlegen.jsx", stellen: [
+  ["import { useState, useRef } from \"react\";\n",
+    "import { useState } from \"react\";\n"],
+  ["  const [angelegt, setAngelegt] = useState(null);\n  /* Wiederholschutz: Ein neuer Versuch mit denselben Angaben schickt denselben Inhalt unter derselben Vorgangskennung. */\n  const raumVorgang = useRef(null);\n  const zugangVorgang = useRef(null);\n",
+    "  const [angelegt, setAngelegt] = useState(null);\n"],
+  ["      const angaben = JSON.stringify([name.trim(), branche, anschrift, kontakt, extra]);\n      if (!angelegt && raumVorgang.current?.angaben !== angaben) {\n        const neuerBetrieb = mandantAnlegen({ name: name.trim(), branche, anschrift, kontakt, zusatzRollen: extra });\n        raumVorgang.current = { angaben, kennung: SP.vorgangKennung(), m: neuerBetrieb,\n          inhalt: { version: 5, mandanten: [neuerBetrieb], session: null,\n            tarife: db.tarife, betreiber: db.betreiber || BETREIBER_LEER, stand: 1 } };\n      }\n      const m = angelegt ? angelegt.m : raumVorgang.current.m;\n",
+    "      const m = angelegt ? angelegt.m : mandantAnlegen({ name: name.trim(), branche, anschrift, kontakt,\n        zusatzRollen: extra });\n"],
+  ["        const neu = await SP.bestandAnlegen(null, raumVorgang.current.inhalt, undefined,\n          { neu: true, vorgang: raumVorgang.current.kennung });\n",
+    "        const neu = await SP.bestandAnlegen(null, { version: 5, mandanten: [m], session: null,\n          tarife: db.tarife, betreiber: db.betreiber || BETREIBER_LEER, stand: 1 }, undefined, { neu: true });\n"],
+  ["      }\n      zugangVorgang.current ||= SP.vorgangKennung();\n",
+    "      }\n"],
+  ["        m.personen.map((p) => ({ rolle: p.rolle, personId: p.id, name: m.name })), faktor.trim(), zugangVorgang.current);\n",
+    "        m.personen.map((p) => ({ rolle: p.rolle, personId: p.id, name: m.name })), faktor.trim());\n"],
+  ["    } catch (e) {\n      /* Schon ausgeführt oder halb ausgeführt: Erst der nächste, bewusste Klick ist ein neuer Vorgang. */\n      const verbraucht = e.grund === \"schon_ausgefuehrt\" || e.grund === \"vorgang_unvollstaendig\";\n      if (verbraucht) { raumVorgang.current = null; zugangVorgang.current = null; }\n      setFehler(e.grund === \"schon_ausgefuehrt\"\n        ? `${e.message} Ein weiterer Klick erzeugt zusätzliche Codes — die früheren bleiben bestehen, bis sie gesperrt werden.`\n        : e.message);\n    }\n",
+    "    } catch (e) { setFehler(e.message); }\n"],
+] };
+
+/** Liste „Mandanten“ (12.12.2026): Abschnitt für Betriebe in eigenen Datenräumen; kein Radius, keine Farbe außer C.*. Rückwärts
+ *  angewandt; Prüfung des Inhalts: pruefungen/stumm-1212.test.js. */
+const NACHTRAG_LISTE = { datei: "src/ansichten/betreibermandanten.jsx", stellen: [
+  ["Kpi, Card, CardHead, Pill,", "Kpi, Card, Pill,"],
+  ["/* Über „Neuer Mandant“ angelegte Betriebe liegen in eigenen Datenräumen, nicht in db.mandanten. */\nfunction EigeneDatenraeume({ protokoll }) {\n  const raeume = (protokoll || []).filter((p) => p && p.datenraum).map((p) => p.datenraum);\n  if (!raeume.length) return null;\n  return (\n    <Card style={{ marginTop: 20 }}>\n      <CardHead>Betriebe in eigenen Datenräumen</CardHead>\n      <div style={{ padding: \"14px var(--pad-x)\", fontSize: 13, color: C.dim, lineHeight: 1.55 }}>\n        Über „Neuer Mandant“ angelegt. Sie stehen nicht in der Liste oben und zählen nicht in die Kennzahlen.\n      </div>\n      {raeume.map((r) => (\n        <div key={r.raum} style={{ padding: \"14px var(--pad-x)\", borderTop: `1px solid ${C.lineSoft}` }}>\n          <div style={{ fontSize: 15, fontWeight: 620 }}>{r.name}</div>\n          <div style={{ fontSize: 12.5, color: C.dim, marginTop: 4 }}>\n            {(BRANCHEN.find((b) => b[0] === r.branche) || [])[1] || r.branche} · angelegt {fDatum(r.angelegt.slice(0, 10))} ·\n            {\" \"}{zahl(r.zugaenge)} Zugänge · Datenraum <code style={{ ...NUM }}>{r.raum}</code>\n          </div>\n        </div>))}\n    </Card>);\n}\n\n", ""],
+  ["      <EigeneDatenraeume protokoll={db.protokoll} />\n\n", ""],
+  /* Hinweis, wo die Identitätsklärung steht (Durchspielen 12.12.2026); nur Text. */
+  [" Identitätsklärung der Leitungen: unter „Selbststarts“.", ""],
+] };
+
+/** Betreiber unter Störungen (12.12.2026): nur Fehlerwege und Leerzustände, kein Radius, keine Farbe. Rückwärts angewandt;
+ *  Prüfung des Inhalts: pruefungen/betreiber-stoerungen.test.js. */
+const NACHTRAG_STOER = [
+  { datei: "src/ansichten/demozugaenge.jsx", stellen: [
+    ["setListe(await SP.demosStreng())", "setListe(await SP.demos())"],
+    ["} catch (e) { await laden(); setFehler(e.message); }   // Liste zeigt, was wirklich gilt", "} catch (e) { setFehler(e.message); }"],
+    ["} catch (e) { await laden(); setFehler(e.message); }", "} catch (e) { setFehler(e.message); }"],
+    ["liste.length === 0 ? (!fehler &&\n", "liste.length === 0 ? (\n"],
+    ["(konten.zugaenge || []).length === 0 ? (!kontenFehler &&\n", "(konten.zugaenge || []).length === 0 ? (\n"],
+    ["right={konten && !kontenFehler && <Lab>", "right={konten && <Lab>"],
+  ] },
+  { datei: "src/ansichten/mandantneuanlegen.jsx", stellen: [
+    ['<Btn kind="quiet" disabled={laeuft} onClick={onFertig}>', '<Btn kind="quiet" onClick={onFertig}>'],
+  ] },
+  { datei: "src/ansichten/selbststarts.jsx", stellen: [
+    ["} catch (e) { await laden(); setFehler(e.message); }", "} catch (e) { setFehler(e.message); }"],
+  ] },
+];
+
+/** W3 (2026-12-03, offener Punkt 3 der Belegfahrt, Auftrag des Koordinators): Pilot-Anzeige in pakete.jsx — Merkmalnamen statt
+ *  Kennungen und Zustandstext aus paketZustandText („Im Pilot gebucht“ statt „Nicht buchbar“). Nur Text und Import, kein Radius,
+ *  keine Farbe, kein neuer Inline-Stil. Die Rückrechnung nimmt genau diese Stellen wörtlich zurück (jede genau einmal); danach
+ *  muss der Text byte-gleich die Basis ergeben. Prüfung des Inhalts: pruefungen/pilot-anzeige.test.js. */
+const NACHTRAG_PILOT = {
+  datei: "src/ansichten/pakete.jsx",
+  stellen: [
+    ["paketAnzeige, merkmalName, paketZustandText } from \"../stufen.js\";", "PAKET_ZUSTAENDE, paketAnzeige } from \"../stufen.js\";"],
+    ["{merkmalNutzbar(x) ? merkmalName(x) : `${merkmalName(x)} (in Vorbereitung)`}", "{merkmalNutzbar(x) ? x : `${x} (in Vorbereitung)`}"],
+    ["color: C.dim }}>{paketZustandText(zustand, { an, pilot })}\n",
+      "color: C.dim }}>In Vorbereitung – Zustand {zustand}:\n                            {\" \"}{PAKET_ZUSTAENDE[zustand]}. Nicht buchbar, wird nicht berechnet.\n"],
+  ],
+};
+
+/** W4 (S-7, Betreiberentscheidung 03.12.): Raumkennung zufällig vom Server statt aus dem Namen. Nur Logik und Text, kein Radius,
+ *  keine Farbe, kein neuer Inline-Stil. Die Rückrechnung nimmt genau diese Stellen wörtlich zurück (jede genau einmal); danach
+ *  muss der Text byte-gleich die Basis ergeben. Prüfung des Inhalts: pruefungen/s7-raumkennungen.test.js. */
+const NACHTRAG_S7 = {
+  datei: "src/ansichten/mandantneuanlegen.jsx",
+  stellen: [
+    ["  const [angelegt, setAngelegt] = useState(null);\n\n  const anlegen",
+      "  const [angelegt, setAngelegt] = useState(null);\n\n  const raum = name.trim().toLowerCase()\n    .replace(/ä/g, \"ae\").replace(/ö/g, \"oe\").replace(/ü/g, \"ue\").replace(/ß/g, \"ss\")\n    .replace(/[^a-z0-9]+/g, \"-\").replace(/^-|-$/g, \"\").slice(0, 40);\n\n  const anlegen"],
+    ["        zusatzRollen: extra });\n      /* Erst der Raum, dann die Zugänge. Andersherum gäbe es Codes, die\n         ins Leere führen. S-7: Die Raumkennung vergibt der Server zufällig, ohne den Namen. */\n      let zielRaum = angelegt ? angelegt.raum : null;\n      if (!angelegt) {\n        const neu = await SP.bestandAnlegen(null, { version: 5, mandanten: [m], session: null,\n          tarife: db.tarife, betreiber: db.betreiber || BETREIBER_LEER, stand: 1 }, undefined, { neu: true });\n        zielRaum = neu.bestand;\n        setAngelegt({ m, raum: zielRaum });\n      }\n      const codes",
+      "        zusatzRollen: extra });\n      const zielRaum = angelegt ? angelegt.raum : raum;\n      /* Erst der Raum, dann die Zugänge. Andersherum gäbe es Codes, die\n         ins Leere führen. */\n      if (!angelegt) {\n        await SP.bestandAnlegen(raum, { version: 5, mandanten: [m], session: null,\n          tarife: db.tarife, betreiber: db.betreiber || BETREIBER_LEER, stand: 1 });\n        setAngelegt({ m, raum });\n      }\n      const codes"],
+    ["Datenraum: <code style={{ ...NUM }}>{angelegt ? angelegt.raum : \"wird zufällig vergeben, ohne den Namen\"}</code>",
+      "Datenraum: <code style={{ ...NUM }}>{raum}</code>"],
+  ],
+};
+
+/* Nachtrag Preisquelle (Betreiberentscheidung 03.12.2026 P-1/P-7, W12 Schritt 2): Die Tarifansicht ist nur noch lesbar
+   (Zahlen aus server/lib/preise.mjs, Migrationshinweis zur db.tarife-Kopie) — eine Neufassung der Datei ohne Radius- und
+   Farbstellen, daher nicht als Einzelersetzung zurückrechenbar. Gepinnt wird stattdessen der neue Stand per Prüfsumme;
+   die Basis-Prüfsumme der Fixture bleibt unverändert und wird mitgeprüft. Jede weitere Änderung braucht einen neuen Nachtrag.
+   Nachtrag W14 L-1: KOPIE_FELDER um paketeFrei ergänzt (eine Kommentarzeile, ein Feld) — neuer Stand neu gepinnt. */
+const NACHTRAG_PREISQUELLE = {
+  datei: "src/ansichten/betreiber-tarife.jsx",
+  basis: "687503d0f43b3639706872606c85c3154a51ccc3605db7f0bed53654382199ac",
+  neu: "0fd333151d1082ddd200926a0fcc002335fe872e03b68ce7a4083369f89ccb4a",
+};
+
+/* Nachtrag Preisquelle in der Mandantenanlage (P-1, P-6): Tarifliste aus der Preisquelle statt db.tarife, Testbetrieb
+   höchstens 30 Tage. Einzelersetzungen, rückwärts angewandt (wie NACHTRAG_PILOT). */
+/* § 34a GewO (12.12.2026): nur der Hinweistext zu den Nachweisen in Sicherheitsbetrieben. */
+const NACHTRAG_S34A = {
+  datei: "src/ansichten/mandantanlegen.jsx",
+  stellen: [
+    ["              Ein Nachweis mit Ablauf warnt nicht von selbst. Sicherheitsbetriebe prüfen die Nachweise nach\n              § 34a GewO von Anfang an verbindlich für Bewachungsaufgaben; verwaltende und andere nicht bewachende\n              Dienstarten ordnet die Leitung unter Nachweise entsprechend ein.\n",
+      "              Ein Nachweis mit Ablauf warnt nicht von selbst. Wer eine Qualifikation als\n              verbindlich führen will — etwa die Sachkunde nach § 34a GewO für die\n              Tätigkeiten, die sie verlangen —, setzt das unter Qualifikationen. CENTRIC\n              sperrt dann nicht, sondern warnt bei jedem Einsatz ohne sie.\n"],
+  ],
+};
+const NACHTRAG_ANLEGEN = {
+  datei: "src/ansichten/mandantanlegen.jsx",
+  stellen: [
+    ["import { Schrittleiste } from \"./schrittleiste.jsx\";\nimport { STUFEN } from \"../stufen.js\";\nimport { testbetriebRegeln } from \"../../server/lib/preise.mjs\";\n",
+      "import { Schrittleiste } from \"./schrittleiste.jsx\";\n"],
+    ["    /* Testbetrieb (P-6): höchstens 30 Tage, ohne Zahlungsdaten, ohne automatische Verlängerung, ohne Kosten. */\n    tarif: \"pro\", status: \"test\", testTage: 30,",
+      "    tarif: \"pro\", status: \"test\", testTage: 90,"],
+    ["  /* Preisquelle (P-1): ein neuer Vertrag bekommt die aktuelle Preisversion — die gespeicherte Tarifkopie bestimmt nichts. */\n  const tarif = STUFEN.find((t) => t.id === f.tarif) || STUFEN[0];",
+      "  const tarif = db.tarife.find((t) => t.id === f.tarif) || db.tarife[0];"],
+    ["{STUFEN.map((t) => <option key={t.id} value={t.id}>{t.name} — {eur0(t.grund)}</option>)}",
+      "{db.tarife.map((t) => <option key={t.id} value={t.id}>{t.name} — {eur0(t.grund)}</option>)}"],
+    ["<Field label=\"Testphase in Tagen\" hint={`Höchstens ${testbetriebRegeln().tage} Tage. Keine Kosten, keine Zahlungsdaten, keine automatische Verlängerung.`}>\n                  <Inp type=\"number\" min={1} max={testbetriebRegeln().tage} value={f.testTage}",
+      "<Field label=\"Testphase in Tagen\" hint=\"In dieser Zeit wird nicht abgerechnet.\">\n                  <Inp type=\"number\" value={f.testTage}"],
+  ],
+};
+
+/* Nachtrag Preisquelle im Mandantenrechner (P-1): die Stufen der aktuellen Preisversion statt der db.tarife-Kopie. */
+const NACHTRAG_RECHNER = {
+  datei: "src/ansichten/mandantenrechner.jsx",
+  stellen: [
+    ["  /* Preisquelle (P-1): die Stufen der aktuellen Version, nicht die db.tarife-Kopie. */\n  const alle = useMemo(() => STUFEN.map((t) => preisFuer(t, planer, standorte)), [planer, standorte]);",
+      "  const alle = useMemo(() => db.tarife.map((t) => preisFuer(t, planer, standorte)), [db, planer, standorte]);"],
+  ],
+};
+
+/* Nachtrag Preisquelle in der Kundenverwaltung (Koordinator 03.12.: Vertragsversion nur lesend): eine Zeile mit der
+   Preisversion des Monats und, falls schon ein Wechsel vereinbart ist, der vereinbarten Version. Kein Radius, keine Farbe. */
+const NACHTRAG_DETAIL = {
+  datei: "src/ansichten/betreiberdetail.jsx",
+  stellen: [
+    /* Nachtrag Review C-2 (P-7): der Nachlass trägt seine Art (Jahresvorauszahlung, Pilotrabatt, vereinbart) und zeigt Nachkommastellen (12,3 %). */
+    ["import { preisversionFuer } from \"../../server/lib/preise.mjs\";\nimport { nachlassProzentText } from \"../preisgestaltung.js\";\n",
+      "import { preisversionFuer } from \"../../server/lib/preise.mjs\";\n"],
+    ["<span>{{ jahresvorauszahlung: \"Jahresvorauszahlung\", pilot: \"Pilotrabatt\" }[p.gestaltung.rabattArt] || \"Vereinbarter Nachlass\"}</span>\n"
+      + "                  <span style={NUM}>−{nachlassProzentText(p.gestaltung.rabatt)}</span></div>)}",
+      "<span>Vereinbarter Nachlass</span>\n                  <span style={NUM}>−{Math.round(p.gestaltung.rabatt * 100)} %</span></div>)}"],
+    ["import { paketAnzeige, leistungenAnzeige } from \"../stufen.js\";\nimport { preisversionFuer } from \"../../server/lib/preise.mjs\";\n",
+      "import { paketAnzeige, leistungenAnzeige } from \"../stufen.js\";\n"],
+    ["                {/* Preisquelle (P-1, P-7): Version des Vertrags, nur lesbar — gewechselt wird nur über POST /api/preisversion. */}\n"
+      + "                <div style={{ fontSize: 13.5, color: C.dim, marginBottom: 14, ...NUM }}>Preisversion {p.preisversion}\n"
+      + "                  {preisversionFuer(m) !== p.preisversion ? ` · vereinbart ${preisversionFuer(m)}, gilt ab dem Folgemonat` : \"\"}</div>\n"
+      + "                <Lab style={{ marginBottom: 10 }}>Im Tarif enthalten</Lab>\n",
+      "                <Lab style={{ marginBottom: 10 }}>Im Tarif enthalten</Lab>\n"],
+  ],
+};
+
+/* Nachtrag W14 I-1 (Betreibermandanten): die Tarifauswahl kommt aus der Preisquelle (Stufen der Vertragsversion),
+   nicht aus der db.tarife-Kopie. Nur Import und Datenquelle, kein Radius, keine Farbe.
+   Nachtrag W12b (Review L4): liegt der gespeicherte Tarif nicht in der Preisversion, steht er als zusätzliche, gekennzeichnete
+   (deaktivierte) Option vorn (stufen.js tarifAusserhalb) — kein stiller Sprung auf den ersten Tarif. Nur Import, eine Option und
+   `s.tarif ?? ""`; kein Radius, keine Farbe, kein neuer Inline-Stil. Prüfung des Inhalts: pruefungen/preise-verdrahtung.test.js (L4). */
+const NACHTRAG_MANDANTEN = {
+  datei: "src/ansichten/betreibermandanten.jsx",
+  stellen: [
+    ["<Sel value={s.tarif ?? \"\"} onChange={(e) => akt.setzeTarif(s.id, e.target.value)} style={{ width: 152 }}>\n"
+      + "                    {tarifAusserhalb(s.tarif, preisversionFuer(s)) && <option value={tarifAusserhalb(s.tarif, preisversionFuer(s)).id} disabled>\n"
+      + "                      {tarifAusserhalb(s.tarif, preisversionFuer(s)).name}</option>}\n",
+      "<Sel value={s.tarif} onChange={(e) => akt.setzeTarif(s.id, e.target.value)} style={{ width: 152 }}>\n"],
+    ["import { MandantAnlegen } from \"../ansichten/mandantanlegen.jsx\";\nimport { stufenFuer, tarifAusserhalb } from \"../stufen.js\";\nimport { preisversionFuer } from \"../../server/lib/preise.mjs\";\n",
+      "import { MandantAnlegen } from \"../ansichten/mandantanlegen.jsx\";\n"],
+    ["{stufenFuer(preisversionFuer(s)).map((t) => <option key={t.id} value={t.id}>{t.name}</option>)}</Sel>",
+      "{db.tarife.map((t) => <option key={t.id} value={t.id}>{t.name}</option>)}</Sel>"],
+  ],
+};
+
+/* Nachtrag W52-Review (d), Auftrag des Koordinators 04.12.2026: Betreiberhinweis „Recht zur Lohnfreigabe vergeben oder
+   entzogen“ in der Betriebslage (selbststarts.jsx) — ein zusätzlicher Abschnitt nach dem Muster der auffälligen Herkünfte,
+   ohne Radius, ohne Farbliteral, ohne neue Form. Die Rückrechnung entfernt genau diesen Abschnitt; danach muss der Text
+   byte-gleich die Basis ergeben. Prüfung des Inhalts: pruefungen/s7-person-lohnfreigabe.test.js („(d) Vergabe und Entzug“). */
+const NACHTRAG_W52_LAGE = {
+  datei: "src/ansichten/selbststarts.jsx",
+  stellen: [
+    ["            {/* W52-Review (d): Betreiberhinweis — Vergabe und Entzug des Einzelrechts „Lohnfreigabe“ (nur mit Schalter belegt). */}\n            {(stand.lohnfreigabe || []).length > 0 && (\n              <div style={{ padding: \"0 var(--pad-x) 18px\" }}>\n                <div style={{ fontSize: 13, color: C.dim, lineHeight: 1.55, marginBottom: 10 }}>\n                  Recht zur Lohnfreigabe vergeben oder entzogen — bei Unklarheit mit dem Betrieb klären.\n                </div>\n                <div style={{ display: \"flex\", gap: 8, flexWrap: \"wrap\" }}>\n                  {stand.lohnfreigabe.slice(0, 8).map((z, i) => (\n                    <Pill key={i} size=\"sm\" tone={z.ausgang === \"erfolg\" ? \"warn\" : undefined}>\n                      {String(z.zeit || \"\").slice(0, 10)} · {String(z.zusatz || z.ausgang || \"\")}</Pill>))}\n                </div>\n              </div>)}\n", ""],
+  ],
+};
+
+/* Nachtrag W55 (Betreiberentscheidung 04.12.2026 nach 09:00 Nr. 5): In „Selbststarts“ eine Karte mit dem Ablauf des
+   Verwalterzugangs (/lage, verwalterablauf) und dem Hinweis ab 21 Tagen. Nur eingefügt: kein Radius, keine neue Farbe
+   (nur die Tokens C.warn, C.lineSoft, C.dim). Rückwärts angewandt ergibt sich die Basis byte-gleich.
+   Prüfung des Inhalts: pruefungen/w55-verwalter-90.test.js (V7). */
+const NACHTRAG_W55 = {
+  datei: "src/ansichten/selbststarts.jsx",
+  stellen: [
+    ["      {/* W55 (Betreiberentscheidung 04.12. Nr. 5): Ablauf des Verwalterzugangs; Hinweis ab 21 Tagen vor Ablauf. */}\n"
+      + "      {stand && stand.verwalterablauf && !stand.verwalterablauf.fehler && ((va) => (\n"
+      + "        <Card style={{ marginBottom: 20, padding: \"18px var(--pad-x)\", borderColor: va.stufe === \"warnung\" ? C.warn : C.lineSoft }}>\n"
+      + "          <div style={{ display: \"flex\", alignItems: \"center\", gap: 9, flexWrap: \"wrap\", fontSize: 14 }}>\n"
+      + "            <span>{!va.aktiv ? \"Verwalterschlüssel: keiner aktiv\"\n"
+      + "              : va.laeuftAb ? `Verwalterschlüssel gültig bis ${va.laeuftAb.slice(0, 10)} (noch ${va.tageBisAblauf} Tage)`\n"
+      + "                : \"Verwalterschlüssel unbefristet (vor der 90-Tage-Regel ausgestellt)\"}</span>\n"
+      + "            {va.stufe === \"warnung\" && <Pill size=\"sm\" tone=\"warn\">Erneuerung fällig</Pill>}\n"
+      + "          </div>\n"
+      + "          {va.hinweis && <div style={{ fontSize: 13, color: C.dim, marginTop: 6 }}>{va.hinweis}</div>}\n"
+      + "        </Card>))(stand.verwalterablauf)}\n", ""],
+  ],
+};
+
+/* Nachtrag W71 Z11 (Koordinator 04.12.2026, E-8 „ein personengebundener Betreiberzugang“): In „Selbststarts“ eine Karte,
+   nur wenn /lage mehr als einen aktiven Betreibercode meldet (betreibercodes). Nach dem Muster der W55-Karte: kein Radius,
+   keine neue Farbe (nur C.warn, C.dim), keine neue Form. Rückwärts angewandt ergibt sich die Basis byte-gleich.
+   Prüfung des Inhalts: pruefungen/w71-z11-betreibercodes.test.js. */
+const NACHTRAG_W71 = {
+  datei: "src/ansichten/selbststarts.jsx",
+  stellen: [
+    ["/* W71 Z11 (E-8: ein personengebundener Betreiberzugang): Karte nur, wenn /lage mehr als einen aktiven Betreibercode meldet. */\n"
+      + "export function BetreibercodesHinweis({ lage }) {\n"
+      + "  if (!lage || lage.stufe !== \"warnung\") return null;\n"
+      + "  return (\n"
+      + "    <Card style={{ marginBottom: 20, padding: \"18px var(--pad-x)\", borderColor: C.warn }}>\n"
+      + "      <div style={{ display: \"flex\", alignItems: \"center\", gap: 9, flexWrap: \"wrap\", fontSize: 14 }}>\n"
+      + "        <span>Mehr als ein Betreibercode aktiv</span>\n"
+      + "        <Pill size=\"sm\" tone=\"warn\">{`${lage.aktiv} aktiv`}</Pill>\n"
+      + "      </div>\n"
+      + "      {lage.hinweis && <div style={{ fontSize: 13, color: C.dim, marginTop: 6 }}>{lage.hinweis}</div>}\n"
+      + "    </Card>);\n"
+      + "}\n\n", ""],
+    ["      {stand && <BetreibercodesHinweis lage={stand.betreibercodes} />}\n", ""],
+  ],
+};
+
+/* Nachtrag W72 (Auftrag des Koordinators 04.12.2026): Oberfläche der Betreiberfreigabe des Lohnfreigaberechts in „Selbststarts“ —
+   nur der Import und die Einbindung der eigenen Karte (src/ansichten/lohnfreigabe-freigaben.jsx, dunkel: ohne Schalter 404,
+   dann keine Karte). Kein Radius, keine Farbe, keine neue Form in selbststarts.jsx. Rückwärts angewandt ergibt sich die Basis
+   byte-gleich. Prüfung des Inhalts: pruefungen/w72-freigabeansicht.test.js, Browser: e2e/dunkel-flaechen.spec.mjs (W72). */
+const NACHTRAG_W72 = {
+  datei: "src/ansichten/selbststarts.jsx",
+  stellen: [
+    ["import { LohnfreigabeFreigaben } from \"./lohnfreigabe-freigaben.jsx\";\n", ""],
+    ["      {/* W72: Betreiberfreigabe des Lohnfreigaberechts (dunkel: ohne Schalter 404, dann keine Karte). */}\n"
+      + "      <LohnfreigabeFreigaben />\n", ""],
+  ],
+};
+
+/* Nachtrag W89 (Koordinator 04.12.2026, nach dem Opus-Review zu F2): In der Mandantenliste ersetzt ein schlichtes Formular
+   für POST /api/tarifwechsel die Tarifauswahl, nur wenn die Betreibersicht den Tarifverlauf trägt (Schalter
+   CENTRIC_TARIFWECHSEL_ZUSTIMMUNG an); ohne Schalter bleibt die Ansicht wie heute. Nur vorhandene Bausteine (Field, Inp, Sel, Btn,
+   Pill), kein Radius, keine neue Farbe (nur C.danger), kein Übergang. Rückwärts angewandt ergibt sich der Stand vor W89 byte-gleich;
+   danach greift NACHTRAG_MANDANTEN. Prüfung des Inhalts: pruefungen/w89-tarifwechsel-konsole.test.js. */
+const NACHTRAG_W89 = {
+  datei: "src/ansichten/betreibermandanten.jsx",
+  stellen: [
+    ["import { H1, Btn, KpiRow, Kpi, Card, Pill, Sel, Field, Inp } from \"../ui/bausteine.jsx\";\n",
+      "import { H1, Btn, KpiRow, Kpi, Card, Pill, Sel } from \"../ui/bausteine.jsx\";\n"],
+    ["import { AKTUELLE_PREISVERSION } from \"../../server/lib/preise.mjs\";\nimport { betriebstag } from \"../../server/lib/betriebszeit.mjs\";\nimport { CODEFELD } from \"../lib/eingabefelder.js\";\n",
+      ""],
+    ["/* W89 (F2, dunkel hinter CENTRIC_TARIFWECHSEL_ZUSTIMMUNG): Tarifwechsel über den eigenen Weg (POST /api/tarifwechsel) statt der\n   Tarifauswahl — nur wenn die Betreibersicht den Verlauf trägt (Schalter an). Vorhandene Bausteine, kein Radius, keine Farbe außer\n   C.*. Tarif aus der aktuellen Preisversion, Bezug auf die Zustimmung des Kunden, Wirkung nur ab dem Folgemonat (bis zwölf Monate\n   danach, Betriebstag Europe/Berlin wie der Server), frischer Code. Der Server prüft alles; jeder Code gilt einmal. */\nconst monatPlus = (monat, n) => {\n  const z = Number(monat.slice(0, 4)) * 12 + Number(monat.slice(5, 7)) - 1 + n;\n  return `${Math.floor(z / 12)}-${String((z % 12) + 1).padStart(2, \"0\")}`;\n};\nexport function TarifwechselFormular({ s, akt, offenVorgabe = false }) {\n  const laufend = betriebstag().slice(0, 7);\n  const monate = Array.from({ length: 13 }, (_, i) => monatPlus(laufend, i + 1));\n  const tarife = stufenFuer(AKTUELLE_PREISVERSION).filter((t) => t.id !== s.tarif);\n  const [offen, setOffen] = useState(offenVorgabe);\n  const [zu, setZu] = useState(tarife[0] ? tarife[0].id : \"\");\n  const [zustimmung, setZustimmung] = useState(\"\");\n  const [ab, setAb] = useState(monate[0]);\n  const [code, setCode] = useState(\"\");\n  const [fehler, setFehler] = useState(null);\n  const [laeuft, setLaeuft] = useState(false);\n  const vorgemerkt = (s.tarifVerlauf || []).find((e) => e && typeof e.ab === \"string\" && e.ab > laufend);\n  const name = (stufenFuer(preisversionFuer(s)).find((t) => t.id === s.tarif) || { name: s.tarif || \"—\" }).name;\n  const senden = async () => {\n    setFehler(null); setLaeuft(true);\n    try {\n      await akt.tarifWechseln(s.id, { zu, zustimmung: zustimmung.trim(), ab, zweifaktor: code.trim() });\n      setOffen(false); setZustimmung(\"\");\n    } catch (e) { setFehler(e.message); } finally { setCode(\"\"); setLaeuft(false); }\n  };\n  if (!offen) return (<>\n    <Pill size=\"sm\">{vorgemerkt ? `${name} ab ${vorgemerkt.ab}` : name}</Pill>\n    <Btn size=\"sm\" disabled={!!vorgemerkt} onClick={() => setOffen(true)}>Tarif wechseln</Btn>\n  </>);\n  return (\n    <section aria-label={`Tarifwechsel ${s.name}`} style={{ flexBasis: \"100%\", display: \"grid\", gap: 12, maxWidth: 460 }}>\n      <Field label=\"Neuer Tarif\" hint={`Preisversion ${AKTUELLE_PREISVERSION}; vereinbart ist ${name}.`}>\n        <Sel value={zu} onChange={(e) => setZu(e.target.value)}>\n          {tarife.map((t) => <option key={t.id} value={t.id}>{t.name}</option>)}</Sel></Field>\n      <Field label=\"Bezug auf die Zustimmung des Kunden\" hint=\"Freitext oder Aktenzeichen, keine weiteren Personendaten (höchstens 120 Zeichen).\">\n        <Inp value={zustimmung} maxLength={120} onChange={(e) => setZustimmung(e.target.value)} /></Field>\n      <Field label=\"Wirkt ab\" hint=\"Frühestens ab dem Folgemonat, nie rückwirkend.\">\n        <Sel value={ab} onChange={(e) => setAb(e.target.value)}>\n          {monate.map((m) => <option key={m} value={m}>{m}</option>)}</Sel></Field>\n      <Field label=\"Code aus der Authenticator-App (zweiter Faktor)\" hint=\"Jeder Code gilt nur einmal.\">\n        <Inp {...CODEFELD} value={code} maxLength={16} onChange={(e) => setCode(e.target.value)} placeholder=\"6-stelliger Code\" /></Field>\n      {fehler && <div role=\"alert\" style={{ fontSize: 13.5, color: C.danger, lineHeight: 1.5 }}>{fehler}</div>}\n      <div style={{ display: \"flex\", gap: 10, justifyContent: \"flex-end\" }}>\n        <Btn kind=\"quiet\" disabled={laeuft} onClick={() => { setOffen(false); setFehler(null); setCode(\"\"); }}>Abbrechen</Btn>\n        <Btn kind=\"primary\" disabled={laeuft || !zu || !zustimmung.trim() || !code.trim()} onClick={senden}>Tarif wechseln</Btn>\n      </div>\n    </section>);\n}\n\n",
+      ""],
+    ["                  {/* W89 (F2, dunkel): trägt die Sicht den Tarifverlauf (Schalter an), ersetzt der eigene Weg die Tarifauswahl. */}\n                  {Array.isArray(s.tarifVerlauf) ? <TarifwechselFormular s={s} akt={akt} /> : <Sel value={s.tarif ?? \"\"}",
+      "                  <Sel value={s.tarif ?? \"\"}"],
+    ["{t.name}</option>)}</Sel>}\n",
+      "{t.name}</option>)}</Sel>\n"],
+  ],
+};
+
+/* Nachtrag Tariftext (Textabgleich 11.12.2026, Beschlusslage 03.12. P-1/P-5): der Hilfetext unter „Fester Monatspreis statt Tarifrechnung“
+   nennt Grundgebühr, Zusatzplaner und Zusatzstandorte statt der abgeschafften Standortpreise und Mengenstaffel. Nur Text, kein Radius,
+   keine Farbe. Rückwärts angewandt ergibt sich der vorherige Stand byte-gleich. */
+const NACHTRAG_TARIFTEXT = {
+  datei: "src/ansichten/preisgestaltung.jsx",
+  stellen: [
+    ["Ersetzt Grundgebühr, Zusatzplaner, Zusatzstandorte und Pakete. Der Tarifwert", "Ersetzt Standortpreise, Mengenstaffel und Pakete. Der Tarifwert"],
+  ],
+};
+
+/* Nachtrag Konsolendurchgang 13.12.: Anlagedialog ohne Zugangsversprechen, Zugangsdatei mit echten Zeilenumbrüchen, lange
+   Namen und Adressen in „Selbststarts“ umbrechen (390 px). Nur Text, overflowWrap und umbrechende Zeilen der Anlage (390 px), kein Radius, keine Farbe. */
+const NACHTRAG_KONSOLE_1213 = [
+  { datei: "src/ansichten/mandantanlegen.jsx", stellen: [
+    ["hint=\"Nur als Kontakt gespeichert; es wird nichts versendet.\"", "hint=\"Diese Person richtet alles Weitere selbst ein.\""],
+    ["f.kontakt ? `Kontakt: ${f.kontakt}` : \"Ohne Kontakt-E-Mail — bitte nachtragen\",\n              \"Keine Zugangscodes. Betriebe mit Zugängen entstehen unter „Neuer Mandant“.\",",
+      "f.kontakt ? `Hauptzugang an ${f.kontakt}` : \"Hauptzugang ohne E-Mail — bitte nachtragen\","],
+    [">Mandant anlegen</Btn>", ">Anlegen und Zugang erzeugen</Btn>"],
+    ["<div style={{ display: \"grid\", gridTemplateColumns: \"repeat(auto-fit,minmax(140px,1fr))\", gap: 12, alignItems: \"end\" }}>",
+      "<div style={{ display: \"grid\", gridTemplateColumns: \"2fr 1fr 1fr auto\", gap: 12, alignItems: \"end\" }}>"],
+    ["<div key={i} style={{ display: \"flex\", flexWrap: \"wrap\", gap: 11,\n                alignItems: \"center\", marginBottom: 10 }}>",
+      "<div key={i} style={{ display: \"grid\", gridTemplateColumns: \"2fr 90px 130px auto auto auto\", gap: 11,\n                alignItems: \"center\", marginBottom: 10 }}>"],
+    ["<Inp value={q.name} placeholder=\"Bezeichnung\" style={{ flex: \"1 1 200px\", width: \"auto\" }}\n",
+      "<Inp value={q.name} placeholder=\"Bezeichnung\"\n"],
+    ["<Inp value={q.kurz} maxLength={4} placeholder=\"Kürzel\" style={{ width: 90 }}\n",
+      "<Inp value={q.kurz} maxLength={4} placeholder=\"Kürzel\"\n"],
+    ["<Sel value={q.gueltigMonate === null ? \"\" : q.gueltigMonate} style={{ width: 140 }}\n",
+      "<Sel value={q.gueltigMonate === null ? \"\" : q.gueltigMonate}\n"],
+    ["<div style={{ flexBasis: \"100%\", marginTop: -4, marginBottom: 4,\n                  display: \"flex\", flexWrap: \"wrap\", gap: 8 }}>",
+      "<div style={{ gridColumn: \"1 / -1\", marginTop: -4, marginBottom: 4,\n                  display: \"grid\", gridTemplateColumns: \"1fr 190px 190px\", gap: 8 }}>"],
+    ["style={{ fontSize: 12.5, flex: \"1 1 220px\", width: \"auto\" }} />",
+      "style={{ fontSize: 12.5 }} />"],
+    ["<Sel value={q.ebene || \"betrieb\"} style={{ fontSize: 12.5, width: 190, maxWidth: \"100%\" }}",
+      "<Sel value={q.ebene || \"betrieb\"} style={{ fontSize: 12.5 }}"],
+    ["<Sel value={q.bezug || \"person\"} style={{ fontSize: 12.5, width: 190, maxWidth: \"100%\" }}",
+      "<Sel value={q.bezug || \"person\"} style={{ fontSize: 12.5 }}"],
+  ] },
+  { datei: "src/ansichten/mandantneuanlegen.jsx", stellen: [["].join(\"\\n\");", "].join(\"\\\\n\");"]] },
+  { datei: "src/ansichten/selbststarts.jsx", stellen: [
+    ["fontWeight: 620, overflowWrap: \"anywhere\" }}>{s.name}", "fontWeight: 620 }}>{s.name}"],
+    ["fontWeight: 550, overflowWrap: \"anywhere\" }}", "fontWeight: 550 }}"],
+  ] },
+];
+
+/* WP-19.R (13.12.2026): Branchenempfehlung Rettungsdienst wie der Server (branchen.mjs: Paket „pflege“); nur eine Zeichenkette. */
+const NACHTRAG_RETTUNG = { datei: "src/ansichten/pakete.jsx", stellen: [['rettung: ["pflege"],', 'rettung: ["klinik"],']] };
+
+/* Nachtrag W14 (Stabilisierung 14.12.2026): Löschen aus „Selbststarts“ erst nach der Vorschau des Servers und mit der darin
+   verlangten Eingabe (src/lib/raumloeschfrage.js). Nur Ablauf und Text, kein Radius, keine Farbe.
+   Prüfung des Inhalts: pruefungen/w14-loeschvorschau.test.js und betreiber-stoerungen.test.js. */
+const NACHTRAG_W14 = { datei: "src/ansichten/selbststarts.jsx", stellen: [
+  ['import { loeschFrage } from "../lib/raumloeschfrage.js";\n', ""],
+  ["  /* Einen Testbetrieb endgültig löschen — Bestand, Monate, Sicherungen,\n     Zugangscodes, Sitzungen und der Vermerk in dieser Liste. Bis hierher\n     gab es dafür keinen Knopf: Selbststarts sind keine Mandanten der\n     Konsole, und nur für die gab es einen. Erst die Vorschau des Servers,\n     dann die Eingabe, die sie verlangt (W14) — ein Selbststart, der\n     inzwischen Kunde ist, erscheint dort als Kundenraum. */\n  const raumLoeschen = async (s) => {\n    setLoescht(s.raum); setFehler(null); setHinweis(null);\n    try {\n      const v = await SP.raumLoeschVorschau(s.raum);\n      const eingabe = window.prompt(loeschFrage(v, s.name));\n      if (eingabe === null) return;\n      if (eingabe.trim() !== v.bestaetigung) { setFehler(\"Löschung abgebrochen — die Eingabe stimmte nicht.\"); return; }\n      const r = await SP.raumLoeschen(s.raum, v.bestaetigung, v.stand);\n      setHinweis(`Datenraum „${s.raum}\" gelöscht (${r.geloescht} Einträge).`);\n      await laden();\n    } catch (e) { await laden(); setFehler(e.message); }\n    finally { setLoescht(null); }\n  };\n\n",
+    "  /* Einen Testbetrieb endgültig löschen — Bestand, Monate, Sicherungen,\n     Zugangscodes, Sitzungen und der Vermerk in dieser Liste. Bis hierher\n     gab es dafür keinen Knopf: Selbststarts sind keine Mandanten der\n     Konsole, und nur für die gab es einen. Der Server verlangt den Namen\n     noch einmal; deshalb wird er hier abgefragt und nicht nur bestätigt. */\n  const raumLoeschen = async (s) => {\n    const eingabe = window.prompt(`Löscht den Testbetrieb „${s.name}\" unwiderruflich — `\n      + \"Personal, Pläne, Sicherungen und alle Zugangscodes.\\n\\n\"\n      + `Zur Bestätigung den Raumnamen eingeben:\\n\\n${s.raum}`);\n    if (eingabe === null) return;\n    if (eingabe.trim() !== s.raum) { setFehler(\"Löschung abgebrochen — der Raumname stimmte nicht.\"); return; }\n    setLoescht(s.raum); setFehler(null); setHinweis(null);\n    try {\n      const r = await SP.raumLoeschen(s.raum);\n      setHinweis(`Datenraum „${s.raum}\" gelöscht (${r.geloescht} Einträge).`);\n      await laden();\n    } catch (e) { await laden(); setFehler(e.message); }\n    finally { setLoescht(null); }\n  };\n\n"],
+] };
+
 /** Heutiger Quelltext mit den alten Werten der Tabelle (und dem alten Farbliteral) zurückgesetzt. */
+/* Restkonsole 13.12.: der wirkungslose Knopf „Alle löschen“ im Rechnungsausgang ist entfernt (Aufbewahrungspflicht). */
+const NACHTRAG_RECHNUNGSKNOPF = { datei: "src/ansichten/betreiberrechnungen.jsx", stellen: [
+  ["        <CardHead>Rechnungsausgang</CardHead>\n",
+    "        <CardHead right={db.rechnungen.length > 0 && <Btn size=\"sm\" kind=\"danger\" onClick={akt.rechnungenLeeren}>Alle löschen</Btn>}>\n          Rechnungsausgang</CardHead>\n"],
+] };
+
 function rueckgerechnet(datei) {
   const stellen = BETREIBER_ZUORDNUNG[datei];
   let i = 0;
-  let t = lies(datei).replace(/borderRadius: "var\(--v4-r-([a-z]+)\)"/g, (m, stufe) => {
+  let t = ohneRaumZugaenge(datei, ohneNutzerablaeufe2(datei, ohneTelefonTeil7(datei, lies(datei)))).replace(/borderRadius: "var\(--v4-r-([a-z]+)\)"/g, (m, stufe) => {
     const s = stellen[i++];
     if (!s || s.stufe !== stufe) return m;          // fällt unten über die Prüfsumme auf
     return `borderRadius: ${s.alt}`;
   });
   if (datei === FARBE.datei) t = t.replace(FARBE.nachher, FARBE.vorher);
+  if (datei === NACHTRAG_PILOT.datei)
+    for (const [neu, alt] of NACHTRAG_PILOT.stellen) if (t.split(neu).length === 2) t = t.replace(neu, () => alt);
+  for (const n of [NACHTRAG_W14, ...NACHTRAG_KONSOLE_1213, NACHTRAG_LISTE, NACHTRAG_S34A, NACHTRAG_EINMAL, ...NACHTRAG_STOER, NACHTRAG_TARIFTEXT, NACHTRAG_W89, NACHTRAG_S7, NACHTRAG_ANLEGEN, NACHTRAG_RECHNER, NACHTRAG_DETAIL, NACHTRAG_MANDANTEN, NACHTRAG_W52_LAGE, NACHTRAG_W55, NACHTRAG_W71, NACHTRAG_W72, NACHTRAG_RECHNUNGSKNOPF, NACHTRAG_RETTUNG]) if (datei === n.datei)
+    for (const [neu, alt] of n.stellen) if (t.split(neu).length === 2) t = t.replace(neu, () => alt);
+  t = ohneW215(datei, t);   // W215: zuerst zurück, danach greifen die älteren Nachträge wie bisher
   return { text: t, ersetzt: i };
 }
 
 describe("V4-3b Betreiberkonsole: Messung", () => {
-  it("keine Form- und keine Farbliterale, alle 12 Dateien mit V4-Form und „voll V4“", async () => {
+  it("keine Form- und keine Farbliterale, alle 14 Dateien mit V4-Form und „voll V4“", async () => {
     const inv = await inventar();
     const e = jeHauptansicht(inv)[SCHNITT];
-    expect(e.sichtbar).toBe(12);
+    expect(e.sichtbar).toBe(14); /* Meldungen 13.12.: +betreibermeldungen.jsx. */ /* W107 (Koordinator 04.12.2026, Zuordnung nach dem ersten Navigationsweg; Nachtrag pruefungen/w107-nachtrag.mjs NEU_SEIT_BASIS_W107): +src/ansichten/lohnfreigabe-freigaben.jsx (Betreiber › Selbststarts), vorher 12. */
     expect(e.ohneForm).toEqual([]);
     expect(e.farbLiterale).toBe(0);
     expect(e.farbrein).toBe(e.sichtbar);
@@ -112,7 +437,10 @@ describe("V4-3b Betreiberkonsole: Messung", () => {
 
   it("feste Tabelle: jede Stelle trägt genau die Stufe der Zuordnungsregel", async () => {
     const inv = await inventar();
-    const dateien = inv.eintraege.filter((x) => hauptansicht(x) === SCHNITT).map((x) => x.datei).sort();
+    const dateien = ohneNeuW107(SCHNITT, inv.eintraege.filter((x) => hauptansicht(x) === SCHNITT).map((x) => x.datei).sort());
+    /* W107 (Koordinator 04.12.2026, Zuordnung nach dem ersten Navigationsweg; Nachtrag pruefungen/w107-nachtrag.mjs NEU_SEIT_BASIS_W107): lohnfreigabe-freigaben.jsx hat keine Basis (kein alter Wert); streng geprüft in befundeNeuW107. */
+    expect(neuW107(SCHNITT)).toEqual(["src/ansichten/betreibermeldungen.jsx", "src/ansichten/lohnfreigabe-freigaben.jsx"]);
+    expect(befundeNeuW107(SCHNITT, inv, ladeBasisFixture(WURZEL), lies)).toEqual([]);
     expect(Object.keys(BETREIBER_ZUORDNUNG).sort()).toEqual(dateien);
     for (const [datei, stellen] of Object.entries(BETREIBER_ZUORDNUNG)) {
       for (const s of stellen) expect(regelStufe(s.alt, s.kante), `${datei}: ${s.wo} (${s.alt})`).toBe(s.stufe);
@@ -138,7 +466,12 @@ describe("V4-3b Betreiberkonsole: Messung", () => {
     for (const datei of Object.keys(BETREIBER_ZUORDNUNG)) {
       const r = rueckgerechnet(datei);
       expect(r.ersetzt, `${datei}: Anzahl Stufen`).toBe(BETREIBER_ZUORDNUNG[datei].length);
-      expect(sha256(r.text), `${datei}: zurückgerechnet = Basis`).toBe(fx.dateien[datei].sha256);
+      if (datei === NACHTRAG_PREISQUELLE.datei) {
+        expect(fx.dateien[datei].sha256, `${datei}: Basis der Fixture`).toBe(NACHTRAG_PREISQUELLE.basis);
+        expect(sha256(r.text), `${datei}: Stand des Nachtrags Preisquelle`).toBe(NACHTRAG_PREISQUELLE.neu);
+        continue;
+      }
+      expect(sha256(ohneDemoRegistrierung(datei, r.text)), `${datei}: zurückgerechnet = Basis`).toBe(fx.dateien[datei].sha256);
     }
   });
 
@@ -177,16 +510,20 @@ describe("V4-3b Betreiberkonsole: Farbe", () => {
     for (const thema of ["hell", "dunkel"]) {
       const p = v4AlsAltePalette(thema);
       const vorher = altMisch(0.06, p.flaeche);
+      /* V4-Tokens Version 2 (Designreferenz 2026-12-03): Der Referenzgrund (hell #d9e4e8) ist kräftiger als die alte
+         6-%-Tönung; „nicht schlechter als vorher“ gilt gegen die überholte Palette nicht mehr. Es bleibt die
+         Anforderung selbst: jede Schrift auf der Kachel >= 4,5:1 (1.4.3). */
       for (const f of ["text", "dim", "dimmer", "accent"]) {
-        expect(kontrastVon(p[f], p.bg), `${thema}: ${f}`).toBeGreaterThanOrEqual(kontrastVon(p[f], vorher));
+        expect(kontrastVon(p[f], p.bg), `${thema}: ${f}`).toBeGreaterThanOrEqual(4.5);
       }
       expect(kontrastVon(p.dimmer, p.bg), `${thema}: kleinste Schrift (10,5 px) >= 4,5:1`).toBeGreaterThanOrEqual(4.5);
       const r = (x) => Math.round(x * 1000) / 1000;
       werte[thema] = { vorher: r(kontrastVon(vorher, p.flaeche)), jetzt: r(kontrastVon(p.bg, p.flaeche)) };
     }
     /* Kachel gegen die Kartenfläche (kein 1.4.11-Fall: die Kachel trägt den Rahmen der Klasse .karte, unverändert):
-       hell praktisch gleich, dunkel war die Tönung vorher kaum sichtbar. */
-    expect(werte).toEqual({ hell: { vorher: 1.111, jetzt: 1.11 }, dunkel: { vorher: 1.003, jetzt: 1.224 } });
+       hell praktisch gleich, dunkel war die Tönung vorher kaum sichtbar. V4-Tokens Version 2 (Designreferenz): neu
+       festgeschrieben (vorher hell 1,111/1,11, dunkel 1,003/1,224); die Kachel hebt sich in beiden Themes ab. */
+    expect(werte).toEqual({ hell: { vorher: 1.111, jetzt: 1.295 }, dunkel: { vorher: 1.014, jetzt: 1.096 } });
   });
 });
 

@@ -1,7 +1,7 @@
 /* WP-39: aus src/App.jsx herausgeloest (Text unveraendert). */
 import { pad, dim_, AUSGLEICH_WOCHEN, addDays, uhrsprung, DURCHSCHNITT_TAG, dow, REGELSTAND, ruhezeitWirksam } from "../regelwerk.js";
-import { useState, useMemo } from "react";
-import { befundeFuer, pruefen, ausgleichVerstoesse, rechtsquelle } from "../lib/fachlogik.js";
+import { useState, useMemo, Fragment } from "react";
+import { befundeFuer, pruefen, ausgleichListe, rechtsquelle } from "../lib/fachlogik.js";
 import { H1, Btn, Card, Pill, CardHead, klickbar, Leer } from "../ui/bausteine.jsx";
 import { Icon } from "../gestalt/icons.jsx";
 import { heute, MON, fDatum, fKurz, DOW } from "../lib/datum.js";
@@ -9,17 +9,50 @@ import { C } from "../farben.js";
 import { ISTDATEN_TEXT } from "../istdaten.js";
 import { NUM } from "../ui/thema.js";
 import { n1 } from "../lib/format.js";
-import { darf } from "../lib/berechtigung.js";
+import { darf, krankRolle } from "../lib/berechtigung.js";
 import { protokollFuellstand, WARNSTUFEN, befundText, ABWEICHUNG_GRUENDE } from "../warnstufen.js";
 import { Hinweisband, Kennzahlen, Leitraster, Punkt, Seitenkarte } from "../gestalt/ansichten.jsx";
 import { Erklaerkasten } from "../gestalt/bausteine.jsx";
+import { PruefUebersicht } from "../komponenten/uebersichten.jsx";
+import { StartBereich, bereichsAuswahl, bereichAusWahl, KeinBereich } from "../komponenten/startkacheln.jsx";
+import { BefundErklaerung, useErklaerer } from "./intelligence/Erklaerer.jsx";
+import { pruefenEinheit } from "../../server/lib/engine/bereich.mjs";
+import { einteilungenImZeitraum, HINDERNIS_TEXT } from "../lib/abwesenheit-einteilungen.js";
 
-export function Pruefung({ sitz, ym, setYm, oeffneTag }) {
+/** Befunde des Monats — mit Einheit (E-15) die Bereichsprüfung (Personen nach Einsatzbereich, Bedarf der Einheit);
+ *  ohne gültigen eigenen Bereich (W14 L-3) keine. */
+export function pruefBefunde(sitz, einheit, von, bis, { ohneBereich = false } = {}) {
+  if (ohneBereich) return [];
+  const m = sitz.mandant;
+  return befundeFuer(sitz, einheit ? pruefenEinheit(m, einheit, von, bis) : pruefen(m, von, bis));
+}
+
+/** „Dienst freigeben“ am Befund „Dienst trotz Abwesenheit“ — unter der Zeile, nicht in ihr (sie ist selbst Schaltfläche).
+ *  Ohne Recht nichts; sonstiges Hindernis (abgeschlossener Monat, angeheftet) als Text. */
+function FreigebenAmBefund({ sitz, befund, akt }) {
+  if (befund.art !== "abwesend" || !akt) return null;
+  const z = einteilungenImZeitraum(sitz, sitz.mandant, befund.personId, befund.datum, befund.datum, { amBefund: true })[0];
+  if (!z || z.hindernis === "recht") return null;
+  return (
+    <div className="noprint" style={{ display: "flex", justifyContent: "flex-end", padding: "6px var(--pad-x) 10px", fontSize: 12.5, color: C.dim }}>
+      {z.hindernis ? <span>Freigeben nicht möglich: {HINDERNIS_TEXT[z.hindernis]}.</span>
+        : <Btn size="sm" aria-label={`Dienst freigeben: ${befund.titel}, ${fKurz(befund.datum)}`}
+          onClick={() => akt.dienstFreigeben(befund.personId, befund.datum)}>Dienst freigeben</Btn>}
+    </div>);
+}
+
+export function Pruefung({ sitz, ym, setYm, oeffneTag, akt }) {
   const m = sitz.mandant;
   const [y, mo] = ym.split("-").map(Number);
   const von = `${ym}-01`, bis = `${ym}-${pad(dim_(y, mo - 1))}`;
   const [f, setF] = useState("alle");
-  const befunde = useMemo(() => befundeFuer(sitz, pruefen(m, von, bis)), [m, ym, sitz]);
+  const erklaerbar = useErklaerer(sitz.person && sitz.person.rolle).includes("F2");
+  /* Bereichsumschalter (E-15): wie auf der Startseite. */
+  const auswahl = bereichsAuswahl(sitz);
+  const [bereichWahl, setBereich] = useState(null);
+  const bereich = bereichAusWahl(auswahl, bereichWahl);
+  const ohneBereich = !!(auswahl && auswahl.ohneBereich);
+  const befunde = useMemo(() => pruefBefunde(sitz, bereich, von, bis, { ohneBereich }), [m, ym, sitz, bereich, ohneBereich]);
   const arten = [["alle", "Alle"], ["besetzung", "Besetzung"], ["qualifikation", "Qualifikation"], ["ruhezeit", "Ruhezeit"],
     ["aufgabe", "Vorbehaltene Aufgaben"], ["folge", "Dienstfolge"], ["nachtfolge", "Nachtfolge"], ["abwesend", "Abwesenheit"], ["ueberlappung", "Überlappung"], ["urlaub", "Urlaub"], ["schutz", "Schutzvorschriften"]];
   const gez = befunde.filter((b) => f === "alle" || b.art === f);
@@ -28,10 +61,21 @@ export function Pruefung({ sitz, ym, setYm, oeffneTag }) {
   /* § 3 ArbZG wird über den Monat hinaus geprüft — der Ausgleichszeitraum
      ist gleitend und reicht weit zurück. Deshalb steht er über den
      Monatsbefunden, nicht zwischen ihnen. */
-  const ausgleich = useMemo(() => ausgleichVerstoesse(m, bis), [m, ym]);
+  /* W203 (A-7): je Person — auch wer nicht bewertbar ist; nie stillschweigend „eingehalten“. */
+  const ausgleichAlle = useMemo(() => ausgleichListe(m, bis), [m, ym]);
+  const ausgleich = ausgleichAlle.ueberschritten;
+  const nichtBewertbar = ausgleichAlle.nichtBewertbar;
+  const nbText = nichtBewertbar.map((v) => `${v.person.nachname}, ${v.person.vorname} (${v.grund})`).join("; ");
   /* WP-27: Ohne Ist-Daten (Betriebsrat) ist der Ausgleichszeitraum nicht bewertbar — nie „eingehalten". */
   const ohneIstAusgleich = !!(m.sichtIstDaten && m.sichtIstDaten.umfang === "keine");
   const ausgleichWochen = (m.einstellungen || {}).ausgleichWochen || AUSGLEICH_WOCHEN;
+
+  /* W14 L-3: ohne gültige eigene Einheit keine betriebsweiten Befunde (wie die Startseite, W14 L-1). */
+  if (ohneBereich) return (
+    <div>
+      <H1 sub="Geprüft wird der Plan deines Bereichs.">Prüfung · {MON[mo - 1]} {y}</H1>
+      <KeinBereich was="Die Prüfung" />
+    </div>);
 
   return (
     <div>
@@ -46,6 +90,7 @@ export function Pruefung({ sitz, ym, setYm, oeffneTag }) {
             setYm(`${d.getFullYear()}-${pad(d.getMonth() + 1)}`); }} aria-label="Monat vor"><Icon n="chevron-rechts" size={16} /></Btn>
         </div>) : null}>
         Prüfung · {MON[mo - 1]} {y}</H1>
+      <StartBereich auswahl={auswahl} wert={bereich} setWert={setBereich} />
 
       {/* --- Zeitumstellung ---
           Zwei Tage im Jahr, an denen die gerechneten Stunden von der Uhr
@@ -73,6 +118,10 @@ export function Pruefung({ sitz, ym, setYm, oeffneTag }) {
           </Card>);
       })()}
 
+      {/* Übersicht nach der Designreferenz (Ansicht 29): Gesamtbild, Ausgleichszeitraum, Befunde, Untergrenzen,
+          Belastung je Person — dieselben Befunde wie unten, keine eigene Rechnung. */}
+      <PruefUebersicht sitz={sitz} befunde={befunde} von={von} bis={bis} oeffneTag={oeffneTag} />
+
       {/* --- § 3 Arbeitszeitgesetz --- */}
       <Card style={{ marginBottom: 20, borderLeft: `3px solid ${ohneIstAusgleich ? C.line : ausgleich.length ? C.danger : C.ok}` }}>
         <div style={{ padding: 20 }}>
@@ -94,10 +143,12 @@ export function Pruefung({ sitz, ym, setYm, oeffneTag }) {
             ? <div style={{ fontSize: 13.5, color: C.dim }}>{ISTDATEN_TEXT} Der Durchschnitt braucht die tatsächlichen Arbeitszeiten.</div>
             : ausgleich.length === 0
             ? <div style={{ fontSize: 13.5, color: C.dim }}>
-                Alle Beschäftigten liegen im Durchschnitt bei höchstens {DURCHSCHNITT_TAG} Stunden
-                je Werktag.</div>
+                {nichtBewertbar.length === 0
+                  ? <>Alle Beschäftigten liegen im Durchschnitt bei höchstens {DURCHSCHNITT_TAG} Stunden je Werktag.</>
+                  : <>{ausgleichAlle.eingehalten.length} Beschäftigte liegen im Durchschnitt bei höchstens {DURCHSCHNITT_TAG} Stunden
+                    je Werktag; nicht bewertbar: {nbText}.</>}</div>
             : <div style={{ display: "flex", flexDirection: "column", gap: 9 }}>
-                {ausgleich.slice(0, 12).map((v) => (
+                {ausgleich.map((v) => (
                   <div key={v.person.id} style={{ display: "flex", alignItems: "center", gap: 14,
                     flexWrap: "wrap", padding: "9px 0", borderTop: `1px solid ${C.lineSoft}` }}>
                     <div style={{ minWidth: 170, fontSize: 14 }}>
@@ -110,9 +161,9 @@ export function Pruefung({ sitz, ym, setYm, oeffneTag }) {
                     <span style={{ flex: 1 }} />
                     <Pill tone="danger" size="sm">{n1(v.ueberhang)} h abzubauen</Pill>
                   </div>))}
-                {ausgleich.length > 12 && (
+                {nichtBewertbar.length > 0 && (
                   <div style={{ fontSize: 13, color: C.dim, paddingTop: 8 }}>
-                    und {ausgleich.length - 12} weitere.</div>)}
+                    nicht bewertbar: {nbText}.</div>)}
               </div>}
         </div>
       </Card>
@@ -121,7 +172,7 @@ export function Pruefung({ sitz, ym, setYm, oeffneTag }) {
            sieht die Leitung (und Planung) eine Warnung; an der Grenze werden
            neue Bestätigungen abgewiesen, alte nie verdrängt. Der Betriebsrat
            bekommt nur Zählwerte und braucht sie nicht. */
-        if (sitz.rolle === "betriebsrat" || !darf(sitz, "plan.edit.all")) return null;
+        if (krankRolle(sitz) === "betriebsrat" || !darf(sitz, "plan.edit.all")) return null;
         const f = protokollFuellstand((m.bestaetigungen || []).length);
         return f.warnung ? <Hinweisband ton={f.voll ? "danger" : "warn"} titel={f.text} /> : null;
       })()}
@@ -187,16 +238,20 @@ export function Pruefung({ sitz, ym, setYm, oeffneTag }) {
         { label: "Betroffene Tage", wert: new Set(befunde.map((b) => b.datum)).size, sub: `von ${dim_(y, mo - 1)}` }]} />
       <Leitraster seiteBreite={340}
         haupt={<>
-          <div className="seg" role="group" aria-label="Befunde filtern" style={{ flexWrap: "wrap" }}>
+          {/* W58: umbrochen kein eigener Rollbereich (.seg-umbruch: overflow-x visible) — als Rollbereich traf Chromium die
+              umbrochenen Knöpfe nach wachsender Beschriftung nicht mehr (2.4.11 Fokus verdeckt, Klick daneben; e2e/wcag-320.spec.mjs). */}
+          <div className="seg-umbruch">
+          <div id="pruef-befunde" className="seg" role="group" aria-label="Befunde filtern" style={{ flexWrap: "wrap" }}>
             {arten.map(([id, l]) => { const n = id === "alle" ? befunde.length : befunde.filter((b) => b.art === id).length;
               return <button key={id} type="button" className={f === id ? "on" : ""} aria-pressed={f === id}
                 onClick={() => setF(id)}>{l}{n > 0 ? ` · ${n}` : ""}</button>; })}
           </div>
+          </div>
           <Card>
             {gez.length === 0
               ? <Leer titel="Keine Befunde" text="Der Monat erfüllt in dieser Kategorie alle hinterlegten Regeln." />
-              : gez.map((b, i) => (
-                <div key={b.id + i} className="listenzeile klick" {...klickbar(() => oeffneTag(b.datum))}
+              : gez.map((b, i) => (<Fragment key={b.id + i}>
+                <div className="listenzeile klick befund-zeile" {...klickbar(() => oeffneTag(b.datum))}
                   style={{ alignItems: "flex-start", gap: 15 }}>
                   <span style={{ paddingTop: 5 }}><Punkt ton={b.schwere === "danger" ? "danger" : "warn"} gross /></span>
                   <div style={{ minWidth: 84 }}>
@@ -222,7 +277,10 @@ export function Pruefung({ sitz, ym, setYm, oeffneTag }) {
                             title={`Regel ${q.regelId} · Regelstand ${REGELSTAND.version}`}>{q.regelId}</span>}
                         </div>);
                     })()}</div>
-                </div>))}
+                </div>
+                <FreigebenAmBefund sitz={sitz} befund={b} akt={akt} />
+                <BefundErklaerung frei={erklaerbar} befund={b} einheit={bereich} />
+              </Fragment>))}
           </Card>
         </>}
         seite={<>

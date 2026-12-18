@@ -17,7 +17,7 @@
     10. Größenschätzung: dünn besetzte Felder, viele Schlüssel und BigInt ohne vollen Durchlauf.
    Aufruf: TZ=UTC npx vitest run pruefungen/intelligence-planer-auftrag.test.js --maxWorkers=1
    ========================================================================== */
-import { describe, it, expect, beforeAll, afterAll, afterEach, vi } from "vitest";
+import { describe, it, expect, beforeAll, afterAll, afterEach, beforeEach, vi } from "vitest";
 import { mkdtemp, rm, readFile, readdir } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
@@ -58,6 +58,9 @@ beforeAll(async () => {
     B: await import("../server/lib/bestand.mjs"), G: await import("../server/lib/gestalt.mjs"), sitzungAnlegen: (await import("../server/lib/sitzungen.mjs")).sitzungAnlegen,
     AUF: await import("../server/lib/planer-auftrag.mjs"), A: await import("../server/lib/planer-aktion.mjs"), POOL: await import("../server/lib/planer-rechenpool.mjs") };
 }, 180000);
+/* Uhr fest (nur Date): YM ist 2026-12; mit der echten Uhr werden die Vorschlagstage ab dem 02.12.2026 als „vergangen“ abgelehnt (Kalenderbombe, CI rot seit 2026-12-02). */
+const UHR_FEST = new Date("2026-11-27T10:00:00.000Z");
+beforeEach(() => { vi.useFakeTimers({ now: UHR_FEST, toFake: ["Date"], shouldAdvanceTime: true }); });
 afterEach(async () => {
   frei(false);
   globalThis.__fadenDatei = undefined;
@@ -102,7 +105,14 @@ async function raum({ n = 12, zweiter = false } = {}) {
   const ohne = async (betriebNr, person) => (await S.sitzungAnlegen({ bestand: name, name: "Ohne", rolle: "leitung", person, betrieb: betriebNr }, 24 * 3600 * 1000)).token;
   r.t.eigenOhne = await ohne(0, "l1");
   r.t.rolleEigen = await ohne(0, null);
-  if (zweiter) { r.t.fremdOhne = await ohne(1, "l1"); r.t.rolleFremd = await ohne(1, null); }
+  if (zweiter) {
+    r.t.fremdOhne = await ohne(1, "l1"); r.t.rolleFremd = await ohne(1, null);
+    /* W225: Im Raum mit zwei Betrieben gilt eine Code-Sitzung ohne Kennung nicht mehr (fail-closed). Die Rollen-Sitzung
+       ohne Person gibt es dort nur mit Kennung. */
+    const rolleK = async (betriebNr, mid) => (await S.sitzungAnlegen({ bestand: name, name: "Rolle", rolle: "leitung", person: null,
+      betrieb: betriebNr, mandantId: mid }, 24 * 3600 * 1000)).token;
+    r.t.rolleEigenK = await rolleK(0, m.id); r.t.rolleFremdK = await rolleK(1, "m2");
+  }
   return r;
 }
 async function anfrage(pfad, { methode = "GET", rumpf, token } = {}) {
@@ -194,32 +204,33 @@ describe("2. Rollen, Freigabe, Besitz, Mandant", { timeout: 300000 }, () => {
     /* Der Fremdbetrieb im selben Raum ist nie eingereiht worden (nur der eigene Betrieb). */
     expect(globalThis.__eingereiht.map((x) => x.besitz)).toEqual([{ raum: r.name, mandantId: "m1", wer: "p:l1" }]);
   });
-  it("Sitzungen OHNE mandantId (Code-/Konto-Sitzung, nur betrieb): Leitung des Fremdbetriebs im Raum mit gleicher Personenkennung 404 bei Abruf und Abbruch; die eigene geht", async () => {
+  it("W225: Code-Sitzungen OHNE mandantId im Raum mit zwei Betrieben gelten nicht — weder im eigenen noch im Fremdbetrieb (401)", async () => {
     const r = await raum({ zweiter: true });
     frei(true);
-    const s = await starten("planer-vorschlag", r.t.eigenOhne);
+    const s = await starten("planer-vorschlag", r.t.l1);
     expect(s.status).toBe(202);
-    const x = await abrufen(s.auftragId, r.t.fremdOhne);
-    expect([x.status, x.code, x.ergebnis]).toEqual([404, "auftrag-unbekannt", undefined]);
-    expect((await abbrechen(s.auftragId, r.t.fremdOhne)).status).toBe(404);
-    const a = await bis(s.auftragId, r.t.eigenOhne, ENDE);
+    for (const t of [r.t.eigenOhne, r.t.fremdOhne, r.t.rolleEigen, r.t.rolleFremd]) {
+      expect((await starten("planer-vorschlag", t)).status).toBe(401);
+      expect((await abrufen(s.auftragId, t)).status).toBe(401);
+      expect((await abbrechen(s.auftragId, t)).status).toBe(401);
+    }
+    const a = await bis(s.auftragId, r.t.l1, ENDE);
     expect(a.zustand).toBe("fertig");
     /* Auch fertig mit Ergebnis: der Fremdbetrieb sieht es nie. */
-    expect((await abrufen(s.auftragId, r.t.fremdOhne)).status).toBe(404);
     expect((await abrufen(s.auftragId, r.t.fremd)).status).toBe(404);
   });
-  it("Sitzung ohne Person (Rolle): teilt den Besitz nur im eigenen Betrieb; die Rolle im Fremdbetrieb desselben Raums 404, kein Abbruch", async () => {
+  it("Sitzung ohne Person (Rolle, mit Kennung): teilt den Besitz nur im eigenen Betrieb; die Rolle im Fremdbetrieb desselben Raums 404, kein Abbruch", async () => {
     const r = await raum({ zweiter: true });
     frei(true);
     globalThis.__fadenDatei = FADEN;   // läuft endlos: der Abbruch des Fremdbetriebs würde sonst gegen ein schon beendetes Ende prallen
-    const s = await starten("planer-vorschlag", r.t.rolleEigen);
+    const s = await starten("planer-vorschlag", r.t.rolleEigenK);
     expect(s.status).toBe(202);
     expect(globalThis.__eingereiht.map((x) => x.besitz)).toEqual([{ raum: r.name, mandantId: "m1", wer: "r:leitung" }]);
-    expect((await bis(s.auftragId, r.t.rolleEigen, ["laeuft"])).zustand).toBe("laeuft");
-    expect((await abrufen(s.auftragId, r.t.rolleFremd)).status).toBe(404);
-    expect((await abbrechen(s.auftragId, r.t.rolleFremd)).status).toBe(404);
-    expect((await abrufen(s.auftragId, r.t.rolleEigen)).zustand).toBe("laeuft");   // nicht abgebrochen
-    expect((await abbrechen(s.auftragId, r.t.rolleEigen)).zustand).toBe("abgebrochen");
+    expect((await bis(s.auftragId, r.t.rolleEigenK, ["laeuft"])).zustand).toBe("laeuft");
+    expect((await abrufen(s.auftragId, r.t.rolleFremdK)).status).toBe(404);
+    expect((await abbrechen(s.auftragId, r.t.rolleFremdK)).status).toBe(404);
+    expect((await abrufen(s.auftragId, r.t.rolleEigenK)).zustand).toBe("laeuft");   // nicht abgebrochen
+    expect((await abbrechen(s.auftragId, r.t.rolleEigenK)).zustand).toBe("abgebrochen");
   });
 });
 
@@ -360,18 +371,18 @@ describe("7. Minimierte Projektion für den Faden", { timeout: 300000 }, () => {
 });
 
 describe("7b. Personenfelder im Faden: jedes Feld des Katalogs ist entschieden (C5)", () => {
-  it("Katalog (sicht.mjs PERSONENFELDER) ohne BASIS_OHNE_PERSONENFELDER = diese Liste; ein neues Personenfeld muss hier ODER in der Negativliste eingetragen werden", async () => {
+  it("Katalog (sicht.mjs PERSONENFELDER) ∩ Positivliste PLANER_PERSONENFELDER = diese Liste; Lohn-, Bank-, Notizfelder und Personalnummer nie im Faden", async () => {
     const { PERSONENFELDER } = await import("../server/lib/sicht.mjs");
-    const { BASIS_OHNE_PERSONENFELDER } = await import("../server/lib/engine/planer-uebernahme.mjs");
-    const ohne = new Set(BASIS_OHNE_PERSONENFELDER);
-    /* Diese Felder gehen in Planungsgrundlage UND Faden (die Projektion muss dieselbe Basis haben). Darunter auch Lohn-/Bankfelder: offener
-       Punkt (Basis ohne sie wäre eine Änderung von vorschlagBasis), docs/acc45/WP-I7-nachweis.md „B-4 Schritt 2“. */
-    expect(PERSONENFELDER.filter((f) => !ohne.has(f)).sort()).toEqual(["anonym", "anonymSeit", "austritt", "bereich", "beschaeftigungsmodell", "einarbeitung",
-      "einschraenkungen", "eintritt", "funktion", "geburtsdatum", "geburtstag", "gehalt", "iban", "id", "imSchichtdienst", "kompetenzNachweise", "lohn", "mutterschutz",
-      "mutterschutzEinwilligungen", "nachname", "nachtvorsorge", "nachweise", "neuerZugang", "notiz", "notizen", "personalnummer", "qualNachweise", "qualifikationen",
-      "rolle", "rolleSeit", "rolleVerlauf", "schichtmodellZuordnungen", "schutz", "schwerbehindert", "sichtbereich", "sozialversicherung", "springer", "status",
-      "steuerId", "stundenGrenzeMonat", "stundenuebertrag", "teilzeit", "urlaubsanspruch", "urlaubshinweis", "urlaubsuebertrag", "verfuegbarkeit", "vorname",
-      "wochenstunden", "wunschfrei", "zugehoerigkeit", "zuschlaege"]);
+    const { PLANER_PERSONENFELDER, PLANER_NIE_PERSONENFELDER } = await import("../server/lib/engine/planer-uebernahme.mjs");
+    const erlaubt = new Set(PLANER_PERSONENFELDER);
+    /* Diese Felder gehen in Planungsgrundlage UND Faden (dieselbe Positivliste, damit die Basis gleich bleibt). Seit der datensparsamen
+       Planer-Projektion (Betreiberentscheidung 29.11.) NICHT mehr: Lohn-/Bankfelder, Notizen, Personalnummer und die nicht gelesenen Felder —
+       Entscheidung je Katalogfeld: pruefungen/intelligence-planer-projektion.test.js, docs/acc45/WP-I7-nachweis.md „Datensparsame Planer-Projektion“. */
+    expect(PERSONENFELDER.filter((f) => erlaubt.has(f)).sort()).toEqual(["anonym", "arbeitszeitverteilung", "austritt", "bereich", "einschraenkungen", "eintritt", "funktion", "geburtsdatum",
+      "geburtstag", "id", "imSchichtdienst", "kompetenzNachweise", "kontobuchungen", "mutterschutz", "mutterschutzEinwilligungen", "nachname", "nachtvorsorge", "qualNachweise",
+      "qualifikationen", "rolle", "schichtdienstAb", "schichtmodellZuordnungen", "schutz", "schwerbehindert", "sichtbereich", "springer", "startsaldo", "status", "stundenuebertrag", "teilzeit",
+      "unterbrechungen", "verfuegbarkeit", "vorname", "wochenstunden", "zugehoerigkeit"]);
+    for (const f of PLANER_NIE_PERSONENFELDER) expect(erlaubt.has(f), f).toBe(false);
   });
 });
 
@@ -460,10 +471,9 @@ describe("8b. Bytegrenzen im Hauptprozess (C1)", { timeout: 300000 }, () => {
     expect([a2.zustand, (await abrufen(a1.auftragId, r.t.l1)).code]).toEqual(["fertig", "auftrag-unbekannt"]);
     expect((await abrufen(a2.auftragId, r.t.l2)).zustand).toBe("fertig");
     /* Nach dem ersten Abruf im Endzustand noch nachAbrufMs, dann verworfen. */
-    vi.useFakeTimers({ toFake: ["Date"] });
-    vi.setSystemTime(Date.now() + S.AUF.AUFTRAG_HOECHST.nachAbrufMs + 1000);
+    vi.setSystemTime(Date.now() + S.AUF.AUFTRAG_HOECHST.nachAbrufMs + 1000);   // Uhr ist schon fest (beforeEach), nur vorstellen
     expect((await abrufen(a2.auftragId, r.t.l2)).code).toBe("auftrag-unbekannt");
-    vi.useRealTimers();
+    vi.setSystemTime(UHR_FEST);   // zurück auf die feste Uhr, nicht auf die echte (Kalenderbombe)
     S.AUF._pruefhaken.ergebnisseByte = 1;
     const a3 = await bis((await starten("planer-vorschlag", r.t.pl1)).auftragId, r.t.pl1, ENDE);
     expect([a3.zustand, a3.code, a3.ergebnis]).toEqual(["fehlgeschlagen", "planer-ergebnis-zu-gross", null]);

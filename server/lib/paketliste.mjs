@@ -8,7 +8,12 @@
    Inhalte, Preise und Merkmale sind gegenüber der Fassung in src/stufen.js unverändert.
    ========================================================================== */
 import { BRANCHENMODULE } from "./branchenmodule.mjs";
+import { preisversion, AKTUELLE_PREISVERSION } from "./preise.mjs";
 import { PAKET_MERKMALE, merkmalNutzbar, merkmaleInVorbereitung, paketNutzbar, paketZustand, paketBuchbar } from "./paketstand.mjs";
+
+/* Paketpreise aus der Preisquelle (server/lib/preise.mjs, aktuelle Version; Betreiberentscheidung 03.12.2026 P-4).
+   Ein Vertrag rechnet mit seiner eigenen Version (paketlogik.js mandantPaketkosten); `aufpreis` hier ist der Angebotspreis. */
+const PREIS = preisversion(AKTUELLE_PREISVERSION).pakete;
 
 export const PAKETE_ROH = [
   /* „sperreGesetz" steht bewusst im Kern und nicht in einem Zusatzpaket.
@@ -20,24 +25,28 @@ export const PAKETE_ROH = [
      Stufe gebucht hat, wäre nach einem Vorfall nicht zu verteidigen.
 
      Seit E-19 sperrt CENTRIC nicht mehr, es warnt — gesetzliche und eigene
-     Vorgaben in jeder Stufe (E-21). „sperreEigen" bleibt als Merkmal stehen,
-     damit bestehende Bestände und Auswertungen lesbar bleiben; die
-     Warnung hängt nicht mehr daran. */
+     Vorgaben in jeder Stufe (E-21). Die Merkmale „sperreEigen" und „geofence"
+     sind seit Nr. 13 (04.12.2026) kein Inhalt des Pakets Sicherheit mehr
+     (server/lib/paketstand.mjs); ihre Namen bleiben in MERKMAL_NAMEN lesbar. */
   { id: "kern", name: "Kernplattform", pflicht: true,
     beschreibung: "Schichtplanung, Anträge, Zeiten, Stundenkonten, Auswertungen. "
       + "Gesetzliche und eigene Vorgaben warnen in jeder Stufe, mit Bestätigungsprotokoll.",
     merkmale: PAKET_MERKMALE.kern },
-  { id: "sicherheit", name: "Sicherheitsdienst", aufpreis: 79,
-    verfuegbar: "Standortprüfung beim Stempeln und branchentypische Vorlagen für interne Vorgaben.",
+  /* Nr. 13 (04.12.2026): `verfuegbar` nennt nur, was an das Paket gebunden ist. Die Standortprüfung beim Stempeln
+     (geofence) hat jeder Betrieb, eigene Vorgaben (sperreEigen) warnen in jeder Stufe, branchentypische Vorlagen für
+     interne Vorgaben gibt es nicht — nichts davon ist Paketinhalt (Merkmale und Text; pruefungen/paket-beschreibung-umfang.test.js). */
+  { id: "sicherheit", name: "Sicherheitsdienst", aufpreis: PREIS.sicherheit,
+    verfuegbar: "",
     merkmale: PAKET_MERKMALE.sicherheit },
-  { id: "pflege", name: "Pflege und Rettungsdienst", aufpreis: 89,
-    verfuegbar: "Fachkraftquote je Dienst und Übergabeprotokoll.",
+  { id: "pflege", name: "Pflege und Rettungsdienst", aufpreis: PREIS.pflege,
+    verfuegbar: "Übergabeprotokoll.",
     merkmale: PAKET_MERKMALE.pflege },
-  { id: "klinik", name: "Klinik", aufpreis: 129,
-    verfuegbar: "Übergabeprotokoll und Fachkraftquote je Dienst.",
+  /* W54 (P-4): Klinik enthält das Paket Pflege — ohne Doppelberechnung (preise.mjs paketEnthaelt). */
+  { id: "klinik", name: "Klinik", aufpreis: PREIS.klinik,
+    verfuegbar: "Enthält das Paket Pflege ohne Doppelberechnung. Übergabeprotokoll.",
     merkmale: PAKET_MERKMALE.klinik },
-  { id: "industrie", name: "Industrie, Technik und Anlagen", aufpreis: 59,
-    verfuegbar: "Noch keine nutzbare Funktion.",
+  { id: "industrie", name: "Industrie, Technik und Anlagen", aufpreis: PREIS.industrie,
+    verfuegbar: "",
     merkmale: PAKET_MERKMALE.industrie },
 ];
 
@@ -52,8 +61,23 @@ export function mitModulstand(p) {
   if (p.pflicht) return { ...p, inVorbereitung: [], nutzbar: true, buchbar: true, zustand: 5 };
   const geplant = inVorbereitungModule(p);
   return { ...p, inVorbereitung: geplant.map((x) => x.id), nutzbar: paketNutzbar(p.id),
-    zustand: paketZustand(p.id), buchbar: paketBuchbar(p.id),
-    beschreibung: p.verfuegbar + (geplant.length ? ` In Vorbereitung: ${geplant.map((x) => x.name).join(", ")}.` : "") };
+    zustand: paketZustand(p.id), buchbar: paketBuchbar(p.id), beschreibung: paketBeschreibung(p) };
+}
+
+/* E-6 E6-2: Die Beschreibung nennt genau den Umfang, den es gibt — `verfuegbar` (Merkmale außerhalb der Registry) und die
+   Registry-Module mit ihrem Stand: „vorläufig“ = technisch fertig, im Testbetrieb freischaltbar, fachliche Abnahme offen;
+   „freigegeben“ = freigegeben; „geplant“ = in Vorbereitung. */
+export function paketBeschreibung(p, liste = BRANCHENMODULE) {
+  const geplant = new Set(inVorbereitungModule(p, liste).map((x) => x.id));
+  const module = liste.filter((x) => p.merkmale.includes(x.merkmal) && x.pakete.includes(p.id));
+  const namen = (f) => module.filter(f).map((x) => x.name).join(", ");
+  const teile = [p.verfuegbar];
+  const vorl = namen((x) => !geplant.has(x.id) && x.status !== "freigegeben");
+  const frei = namen((x) => !geplant.has(x.id) && x.status === "freigegeben");
+  if (frei) teile.push(`Module: ${frei}.`);
+  if (vorl) teile.push(`Module, technisch fertig und im Testbetrieb freischaltbar (fachliche Abnahme offen): ${vorl}.`);
+  if (geplant.size) teile.push(`In Vorbereitung: ${namen((x) => geplant.has(x.id))}.`);
+  return teile.filter(Boolean).join(" ");
 }
 
 /** Die Registry-Module eines Pakets, die noch nicht nutzbar sind (Entscheidung G9). */

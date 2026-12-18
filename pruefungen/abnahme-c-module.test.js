@@ -1,7 +1,11 @@
 /* ==========================================================================
-   ABNAHME V4 STRANG C (Bereich 15) — Branchenmodule (WP-19) bleiben
-   „geplant": kein Modul lässt sich über den echten Schreibweg einschalten
-   oder wirksam machen, für keine Rolle, mit keinem manipulierten Rumpf
+   ABNAHME V4 STRANG C (Bereich 15) — Branchenmodule (WP-19): Seit der
+   Betreiberentscheidung 2026-12-02 stehen alle zwölf auf „vorlaeufig“. Sie
+   wirken aber nur je Betrieb: Paket gebucht (Vertragsfeld, nur der Betreiber),
+   Schalter an und bei Mitbestimmungsmodulen bestätigt (G6). Kein Modul lässt
+   sich über den echten Schreibweg an diesen Bedingungen vorbei wirksam
+   machen, für keine Rolle, mit keinem manipulierten Rumpf. Der Status „geplant“
+   bleibt als fail-closed-Pfad über eine Fixture-Liste geprüft.
 
    Bisher: modulaktiv-allowlist.test.js (Registry, Allowlist) und
    modul-rechte-wp19.test.js (Schreibweg über rechte.mjs/zusammenfuehren).
@@ -17,12 +21,14 @@
          „posten ") als Modulkennung, als roher JSON-Text
      M5  vom Server verwaltete Felder (modulprotokoll, Löschvermerke)
 
-   Danach gilt im GESPEICHERTEN Stand: kein Modul wirkt (modulAktiv false,
-   Zustand „in-vorbereitung"), kein Schalter steht auf an, kein Modulfeld ist
-   angekommen, die Pakete sind unverändert, das Modulprotokoll ist leer.
-   Zusätzlich: ein Stand, in dem ein Schalter schon „an" steht (etwa nach dem
-   Zurückspielen einer manipulierten Sicherung), macht kein Modul wirksam,
-   und Moduldaten lassen sich trotzdem nicht schreiben.
+   Danach gilt im GESPEICHERTEN Stand (Betrieb ohne gebuchtes Paket): kein
+   Modul wirkt (modulAktiv false, Zustand „nicht-gebucht"), kein Schalter steht
+   auf an, kein Modulfeld ist angekommen, die Pakete sind unverändert, das
+   Modulprotokoll ist leer.
+   Zusätzlich: ein Stand, in dem Schalter schon „an" stehen und Pakete gebucht
+   sind (etwa nach dem Zurückspielen einer Sicherung), lässt Mitbestimmungs-
+   module ohne gespeicherte Bestätigung weiter ruhen („mitbestimmung-offen"); mit
+   Status „geplant" (Fixture) wirkt nichts.
 
    Nur synthetische Daten. Aufruf:
      npx vitest run pruefungen/abnahme-c-module.test.js --testTimeout=120000
@@ -41,6 +47,7 @@ const ROLLEN = {
 };
 let wurzel, laden, daten, B, BM, sitzungAnlegen;
 let raumNr = 0, nr = 0;
+let GEPLANT;
 const kopie = (x) => JSON.parse(JSON.stringify(x));
 const tagPlus = (n) => new Date(Date.now() + n * 86400000).toISOString().slice(0, 10);
 const TAG = tagPlus(5);
@@ -88,11 +95,13 @@ async function neuerRaum(einstellungenExtra) {
 }
 const gespeichert = async (raum) => (await B.bestandLesen(laden(), raum)).bestand.mandanten[0];
 
-/** Kein Modul wirkt, nichts Modulbezogenes ist angekommen. */
+/** Kein Modul wirkt (Betrieb ohne gebuchtes Paket), nichts Modulbezogenes ist angekommen. */
 function nichtsWirkt(m, vorher, wo) {
   for (const x of BM.BRANCHENMODULE) {
     expect(BM.modulAktiv(m, x.id), `${wo}: ${x.id} wirkt`).toBe(false);
-    expect(BM.modulZustand(m, x.id), `${wo}: ${x.id} Zustand`).toBe("in-vorbereitung");
+    expect(BM.modulZustand(m, x.id), `${wo}: ${x.id} Zustand`).toBe("nicht-gebucht");
+    /* Fail-closed „geplant“ (Fixture): derselbe gespeicherte Stand wirkt auch hier nicht. */
+    expect(BM.modulAktiv(m, x.id, GEPLANT), `${wo}: ${x.id} wirkt (geplant)`).toBe(false);
   }
   const schalter = (m.einstellungen && m.einstellungen.branchenmodule) || {};
   expect(Object.entries(schalter).filter(([, v]) => v && v.an === true).map(([k]) => k), `${wo}: Schalter an`).toEqual(
@@ -132,21 +141,26 @@ beforeAll(async () => {
   daten = (await import("../server/funktionen/daten.mjs")).default;
   B = await import("../server/lib/bestand.mjs");
   BM = await import("../server/lib/branchenmodule.mjs");
+  GEPLANT = BM.BRANCHENMODULE.map((x) => ({ ...x, status: "geplant" }));
   ({ sitzungAnlegen } = await import("../server/lib/sitzungen.mjs"));
 });
 afterAll(async () => { if (wurzel) await rm(wurzel, { recursive: true, force: true }); });
 
-describe("Registry: alle zwölf Module „geplant“ (Voraussetzung dieser Abnahme)", () => {
-  it("zwölf Module, jedes „geplant“, keines wirksam", () => {
+describe("Registry: alle zwölf Module „vorlaeufig“ mit Abnahme (Voraussetzung dieser Abnahme)", () => {
+  it("zwölf Module, jedes „vorlaeufig“ mit Abnahme 2026-12-02 und wirksamem Status; „geplant“ (Fixture) ist nicht wirksam", () => {
     expect(BM.BRANCHENMODULE).toHaveLength(12);
     for (const x of BM.BRANCHENMODULE) {
-      expect(x.status, x.id).toBe("geplant");
-      expect(BM.statusWirksam(x.status), x.id).toBe(false);
+      expect(x.status, x.id).toBe("vorlaeufig");
+      expect(x.abnahme?.datum, x.id).toBe("2026-12-02");
+      expect(x.abnahme?.nachweis.trim().length, x.id).toBeGreaterThan(0);
+      expect(BM.statusWirksam(x.status), x.id).toBe(true);
     }
+    for (const x of GEPLANT) expect(BM.statusWirksam(x.status), x.id).toBe(false);
+    expect(BM.pruefeModulStatus()).toEqual([]);
   });
 });
 
-describe("Echter Schreibweg PUT /api/bestand: kein Modul wird wirksam — jede Rolle, jede Manipulation", { timeout: 300_000 }, () => {
+describe("Echter Schreibweg PUT /api/bestand (Betrieb ohne gebuchtes Paket): kein Modul wird wirksam — jede Rolle, jede Manipulation", { timeout: 300_000 }, () => {
   for (const [name, aendern] of Object.entries(MANIPULATIONEN)) {
     it(name, async () => {
       for (const k of Object.keys(ROLLEN)) {
@@ -185,26 +199,64 @@ describe("Echter Schreibweg PUT /api/bestand: kein Modul wird wirksam — jede R
   });
 });
 
-describe("Gespeicherter Schalter „an“ (z. B. aus einer manipulierten Sicherung) macht nichts wirksam", { timeout: 120_000 }, () => {
-  it("alle Schalter an und alle Pakete gebucht im Speicher: kein Modul wirkt, Moduldaten bleiben unschreibbar", async () => {
+describe("Gespeicherter Schalter „an“ (z. B. aus einer Sicherung): Mitbestimmung bleibt Voraussetzung, „geplant“ wirkt nie", { timeout: 120_000 }, () => {
+  const stand = async () => {
     const { raum, t } = await neuerRaum({ branchenmodule: Object.fromEntries(BM.BRANCHENMODULE.map((x) => [x.id, { an: true, eingeschaltetAm: "2026-01-01T00:00:00.000Z" }])) });
     const roh = await B.bestandLesen(laden(), raum);
     roh.bestand.mandanten[0].pakete = [...PAKETE_ALLE];
     await B.bestandSchreiben(laden(), raum, roh.bestand, { erwarteterStand: roh.stand, durch: "Abnahme C" });
+    return { raum, t };
+  };
+  it("alle Schalter an und alle Pakete gebucht im Speicher: Module ohne Mitbestimmung wirken, Mitbestimmungsmodule ohne Bestätigung ruhen („mitbestimmung-offen“), mit „geplant“ (Fixture) wirkt keines", async () => {
+    const { raum } = await stand();
     const m = await gespeichert(raum);
     for (const x of BM.BRANCHENMODULE) {
-      expect(BM.modulAktiv(m, x.id), x.id).toBe(false);
-      expect(BM.modulZustand(m, x.id), x.id).toBe("in-vorbereitung");
+      if (x.mitbestimmung) {
+        expect(BM.modulAktiv(m, x.id), x.id).toBe(false);
+        expect(BM.modulZustand(m, x.id), x.id).toBe("mitbestimmung-offen");
+      } else if (x.abhaengigVon.length === 0) {
+        expect(BM.modulAktiv(m, x.id), x.id).toBe(true);
+        expect(BM.modulZustand(m, x.id), x.id).toBe("an");
+      }
+      expect(BM.modulAktiv(m, x.id, GEPLANT), `${x.id} geplant`).toBe(false);
+      expect(BM.modulZustand(m, x.id, GEPLANT), `${x.id} geplant`).toBe("in-vorbereitung");
     }
-    for (const k of ["LT", "KD", "PL"]) {
+    /* Objektbericht hängt an Posten, ist selbst mitbestimmungsrelevant und ruht deshalb. */
+    expect(BM.modulAktiv(m, "objektbericht")).toBe(false);
+  });
+  it("alle Moduldaten samt Wachbuch (Mitbestimmung unbestätigt): der Rumpf wird für jede Rolle nicht gespeichert; Beschäftigte, Schichtverantwortung und Betriebsrat schreiben nie", async () => {
+    for (const k of ["MA", "SV", "BR", "LT", "KD", "PL"]) {
+      const { raum, t } = await stand();
       const vorher = kopie(await gespeichert(raum));
       const g = await anfrage(t[k]);
       const b = kopie(g.bestand);
       Object.assign(b.mandanten[0], kopie(MODULDATEN));
       const a = await anfrage(t[k], { methode: "PUT", rumpf: { bestand: b, etag: g.etag } });
-      expect(a.status, `${k}: ${a.fehler}`).not.toBe(200);
+      expect(a.status, `${k}: kein Serverfehler`).toBeLessThan(500);
+      if (k !== "MA") expect(a.status, `${k}: ${a.fehler}`).not.toBe(200);   // MA: 200 möglich, der Server setzt Fremdes still zurück
       const nach = await gespeichert(raum);
+      expect(nach.wachbuch ?? {}, `${k} wachbuch`).toEqual(vorher.wachbuch ?? {});
+      expect(nach.pakete, `${k} Pakete`).toEqual(vorher.pakete);
       for (const f of Object.keys(MODULDATEN)) expect(nach[f], `${k} ${f}`).toEqual(vorher[f]);
+    }
+  });
+  it("Moduldaten ohne Mitbestimmungsmodul: Leitung speichert im gebuchten, eingeschalteten Betrieb; Beschäftigte und Betriebsrat nicht", async () => {
+    /* Ohne Wachbuch (Mitbestimmung) und ohne bereichsPlan (der Beispielwert verweist auf keinen angelegten Bereich der Einheit). */
+    const { wachbuch: _w, bereichsPlan: _b, ...OHNE_WACHBUCH } = MODULDATEN;
+    for (const k of ["MA", "BR", "LT"]) {
+      const { raum, t } = await stand();
+      const vorher = kopie(await gespeichert(raum));
+      const g = await anfrage(t[k]);
+      const b = kopie(g.bestand);
+      Object.assign(b.mandanten[0], kopie(OHNE_WACHBUCH));
+      const a = await anfrage(t[k], { methode: "PUT", rumpf: { bestand: b, etag: g.etag } });
+      const nach = await gespeichert(raum);
+      if (k === "LT") {
+        expect(a.status, `${k}: ${a.fehler}`).toBe(200);
+        for (const f of Object.keys(OHNE_WACHBUCH)) expect(nach[f], `${k} ${f}`).toEqual(OHNE_WACHBUCH[f]);
+      } else {
+        for (const f of Object.keys(OHNE_WACHBUCH)) expect(nach[f], `${k} ${f}`).toEqual(vorher[f]);
+      }
     }
   });
 });

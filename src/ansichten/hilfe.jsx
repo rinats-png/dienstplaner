@@ -6,6 +6,8 @@ import { Btn, H1, Card, CardHead, Lab } from "../ui/bausteine.jsx";
 import { KONTAKT_UNGESETZT, HILFE_ZEITEN, hilfeVerweis, HILFE_MAIL, HILFE_TELEFON } from "../kontakt.js";
 import { Hinweisband, Leitraster } from "../gestalt/ansichten.jsx";
 import { HilfeFrage } from "./hilfe-frage.jsx";
+import { Rueckmeldungen } from "./rueckmeldungen.jsx";
+import { HilfeWege, HilfeHaeufig } from "../komponenten/uebersichten-3.jsx";
 
 /* ==========================================================================
    HILFE UND KONTAKT
@@ -51,21 +53,13 @@ export function Hilfe({ sitz, gehZu }) {
           rechtliches/PLATZHALTER.md.
         </Hinweisband>)}
 
-      <Leitraster seiteBreite={1}
-        haupt={<>
-          <HilfeFrage />
+      {/* Drei Kopfkarten nach der Designreferenz 03 (src/komponenten/uebersichten-3.jsx) statt „Selbst nachsehen“ */}
+      <HilfeWege gehZu={gehZu} />
 
-          <Card>
-            <CardHead>Selbst nachsehen</CardHead>
-            <div className="wegliste">
-              <Weg titel="Handbuch" knopf="Öffnen" aufKlick={() => gehZu("handbuch")} symbol="buch"
-                text="Jede Ansicht, jeder Begriff, jede Regel — nach Aufgaben geordnet und durchsuchbar." />
-              <Weg titel="Ablauf einrichten" knopf="Öffnen" aufKlick={() => gehZu("ablauf")} symbol="pruefliste"
-                text="Was für einen einsatzbereiten Betrieb noch fehlt, in der Reihenfolge, in der es zu tun ist." />
-              <Weg titel="Rechtliche Angaben" knopf="Öffnen" aufKlick={() => gehZu("rechtliches")} symbol="schild"
-                text="Impressum, Datenschutzerklärung, Geschäftsbedingungen und die Unterlagen zur Auftragsverarbeitung." />
-            </div>
-          </Card>
+      <Leitraster seiteBreite={420} seite={<HilfeHaeufig gehZu={gehZu} />}
+        haupt={<>
+          <HilfeFrage gehZu={gehZu} sitz={sitz} />
+          <Rueckmeldungen sitz={sitz} />
 
           <Card>
             <CardHead right={<Lab>{HILFE_ZEITEN}</Lab>}>Uns fragen</CardHead>

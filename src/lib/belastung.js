@@ -4,7 +4,7 @@ import { imDienst } from "../../server/lib/fachpruefung.mjs";
 import { addDays, dow, between } from "../regelwerk.js";
 import { heute } from "./datum.js";
 import { n1, n1Ist } from "./format.js";
-import { abwesenheitAm, personTag, stundenkonto } from "./fachlogik.js";
+import { abwesenheitAm, personTag, kontoPrognose } from "./fachlogik.js";
 
 
 /* ==========================================================================
@@ -104,7 +104,7 @@ export function ermuedung(m, personId, tage) {
   const weAnteil = weGesamt ? we / weGesamt : 0;
 
   /* Stundenkonto über der Grenze */
-  const konto = stundenkonto(m, p, bis.slice(0, 7));
+  const konto = kontoPrognose(m, p, bis.slice(0, 7));
   const grenze = m.einstellungen.ausgleichsgrenze || 40;
   /* Ohne Ist-Daten bleibt das Konto unberücksichtigt — und das wird gesagt. */
   const ueber = konto === null ? 0 : Math.max(0, konto) / grenze;
@@ -224,6 +224,18 @@ export function sondereinsatzStunden(m, id) {
   const personen = (s.zugeteilt || []).length;
   return { jePerson: Math.round(je * 10) / 10, personen,
     gesamt: Math.round(je * personen * 10) / 10 };
+}
+
+/**
+ * Darf dieser Sondereinsatz gelöscht werden? (W1-Livelauf 2026-12-03, Befund 7.) Ein vergangener Einsatz mit
+ * zugeteilten Personen bleibt stehen: Er belegt geleistete Stunden für die gesonderte Berechnung. Zukünftige Einsätze
+ * (auch heute) und Einsätze ohne Zuteilung sind löschbar. Das Recht prüft der Aufrufer (wie beim Anlegen).
+ * @returns {{ok: true} | {ok: false, grund: string}}
+ */
+export function sondereinsatzLoeschbar(s, heuteD) {
+  if (s && s.datum < heuteD && (s.zugeteilt || []).length > 0)
+    return { ok: false, grund: "Nicht löschbar: belegt geleistete Stunden für die gesonderte Berechnung." };
+  return { ok: true };
 }
 
 /** Alle Sondereinsätze eines Zeitraums, mit Stunden. */

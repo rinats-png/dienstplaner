@@ -15,6 +15,7 @@
 import { addDays } from "./regelwerk.js";
 import { BEFUND_KATALOG, sperrtBefund, befundText, protokollFuellstand } from "../server/lib/bestaetigungen.mjs";
 export { BEFUND_KATALOG, befundText, protokollFuellstand };
+export { HOECHSTZAHL_BETRIEB, BEGRUENDUNG_MIN, darfHoechstzahlUeberschreiten } from "../server/lib/bestaetigungen.mjs";
 
 export const WARNSTUFEN = {
   hinweis: { rang: 1, label: "Hinweis", ton: "neutral" },
@@ -91,6 +92,11 @@ export function abwesenheitTagAufheben(abwesenheiten, personId, datum, neueId) {
   }
   return { abwesenheiten: aus, aufgehoben };
 }
+
+/** Die handelnde Person fürs Protokoll. `sitz.rolle` ist in der App immer „kunde" (nur der Betreiber
+    weicht ab); die tatsächliche Rolle steht an der Person. */
+export const handelndePerson = (sitz) => { const p = (sitz && sitz.person) || null;
+  return { personId: p ? p.id : null, name: p ? `${p.vorname} ${p.nachname}` : "unbekannt", rolle: (p && p.rolle) || (sitz ? sitz.rolle : null) }; };
 
 /**
  * Einträge für das Bestätigungsprotokoll aus dem, was der Warndialog

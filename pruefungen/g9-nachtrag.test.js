@@ -28,23 +28,37 @@ const ABNAHME = { datum: "2026-12-01", nachweis: "docs/acc45/abnahme-test.md" };
 const PAKET_IDS = ["sicherheit", "pflege", "klinik", "industrie"];
 const PILOT = { seit: "2026-11-03", von: "Betreiber", grund: "Pilotkunde, Kernfunktionen kostenlos" };
 const ST = "2027-01-01";   // Beginn des berechneten Zeitraums
+/* Zielpreise der Version 2026-11-24: Betriebe dieser Prüfung tragen keine Preisversion und rechnen damit (Live-Preise
+   der Bestände bleiben, P-7). Das Angebot (PAKETE, Rechner) zeigt die Version 2026-12-03 (ANGEBOT). */
 const ZIEL = { sicherheit: 79, pflege: 89, klinik: 129, industrie: 59 };
+const ANGEBOT = { sicherheit: 79, pflege: 39, klinik: 129, industrie: 59 };   // Betreiberentscheidung 03.12.2026 P-2/P-4 (Preisquelle server/lib/preise.mjs)
 /** Zustimmungen des Kunden (vor dem Stichtag) zu den genannten Paketen. */
 const zust = (ids, datum = "2026-12-20") => ({ paketZustimmungen: ids.map((paket) => ({ paket, datum, preis: ZIEL[paket], intervall: "monatlich", von: "Kunde" })) });
 const FG = (stufe) => ({ stufe, datum: "2026-12-15", von: "Betreiber", nachweis: "docs/acc45/freigabe-test.md" });
 const lage = (abgenommen = []) => BRANCHENMODULE.map((m) =>
   (m.pakete.some((p) => abgenommen.includes(p)) ? { ...m, status: "vorlaeufig", abnahme: ABNAHME, ausnahmeUi: true } : m));
+/** Fixture: alle Registry-Module „geplant“ (Stand vor der Betreiberentscheidung 2026-12-02, alle Pakete Zustand 1). */
+const GEPLANT = BRANCHENMODULE.map((m) => { const { abnahme, ...rest } = m; return { ...rest, status: "geplant" }; });
 const z5 = (id) => ({ liste: lage([id]), freigaben: { [id]: FG("buchbar") } });
 
 /* ------------------------------ F1 ------------------------------------- */
 describe("F1: heute nutzbare Merkmale (G10) — genaue Liste", () => {
-  it("nutzbar sind genau diese Merkmale; alle zwölf Registry-Merkmale sind noch geplant", () => {
+  it("Stand 2026-12-02 (alle zwölf Module vorläufig aktiviert): alle Registry-Merkmale und alle Paketmerkmale sind nutzbar", () => {
     const alle = [...new Set(Object.values(PAKET_MERKMALE).flat())];
-    const nutzbar = alle.filter((m) => merkmalNutzbar(m));
-    expect(nutzbar.filter((m) => !PAKET_MERKMALE.kern.includes(m)).sort())
-      .toEqual(["fachkraftquote", "geofence", "sperreEigen", "uebergabe"]);
+    expect(BRANCHENMODULE.length).toBe(12);
+    expect(BRANCHENMODULE.every((m) => m.status === "vorlaeufig" && m.abnahme)).toBe(true);
+    expect(alle.filter((m) => !merkmalNutzbar(m))).toEqual([]);
     expect(PAKET_MERKMALE.kern.every((m) => merkmalNutzbar(m))).toBe(true);
-    const geplant = alle.filter((m) => !merkmalNutzbar(m)).sort();
+    for (const m of BRANCHENMODULE) expect(merkmalNutzbar(m.merkmal), m.merkmal).toBe(true);
+  });
+
+  it("Fixture (alle Registry-Module „geplant“): nutzbar sind genau diese Merkmale, die zwölf Registry-Merkmale nicht", () => {
+    const alle = [...new Set(Object.values(PAKET_MERKMALE).flat())];
+    const nutzbar = alle.filter((m) => merkmalNutzbar(m, GEPLANT));
+    expect(nutzbar.filter((m) => !PAKET_MERKMALE.kern.includes(m)).sort())
+      .toEqual(["fachkraftquote", "uebergabe"]);   // Nachtrag 04.12.2026 (Nr. 13): geofence/sperreEigen sind kein Paketmerkmal mehr
+    expect(PAKET_MERKMALE.kern.every((m) => merkmalNutzbar(m, GEPLANT))).toBe(true);
+    const geplant = alle.filter((m) => !merkmalNutzbar(m, GEPLANT)).sort();
     expect(geplant).toEqual(BRANCHENMODULE.map((m) => m.merkmal).sort());
     expect(geplant.length).toBe(12);
   });
@@ -82,20 +96,32 @@ describe("F1: Neukunde ohne Pilot — keine Buchung, keine Berechnung", () => {
 });
 
 describe("F1: kann() — nutzbar bei gebuchtem Paket, geplant nie", () => {
-  it("gebuchtes Paket schaltet seine NUTZBAREN Merkmale frei, geplante nie", () => {
+  it("Stand 2026-12-02: gebuchtes Paket schaltet alle seine Merkmale frei (alle Module vorläufig aktiviert)", () => {
+    for (const id of PAKET_IDS) {
+      for (const x of PAKET_MERKMALE[id]) expect(kannMerkmal({ pakete: [id] }, x), `${id} ${x}`).toBe(true);
+      for (const x of PAKET_MERKMALE[id]) expect(kannMerkmal({ pakete: [] }, x), `ohne Buchung ${id} ${x}`).toBe(
+        PAKET_MERKMALE.kern.includes(x));
+    }
+  });
+
+  it("Fixture (alle Module „geplant“): gebuchtes Paket schaltet seine NUTZBAREN Merkmale frei, geplante nie", () => {
+    const L = GEPLANT;
+    const k = (m, x) => kannMerkmal(m, x, L);
     const pflege = { pakete: ["pflege"] };
-    expect(kannMerkmal(pflege, "fachkraftquote")).toBe(true);
-    expect(kannMerkmal(pflege, "uebergabe")).toBe(true);
-    expect(kannMerkmal(pflege, "bereichsplan")).toBe(false);
-    expect(kannMerkmal(pflege, "pflegequal")).toBe(false);
+    expect(k(pflege, "fachkraftquote")).toBe(true);
+    expect(k(pflege, "uebergabe")).toBe(true);
+    expect(k(pflege, "bereichsplan")).toBe(false);
+    expect(k(pflege, "pflegequal")).toBe(false);
     const klinik = { pakete: ["klinik"] };
-    expect(kannMerkmal(klinik, "uebergabe")).toBe(true);
-    for (const x of ["bereitschaftsdienst", "geteilterdienst", "funktionsdienst", "rotation"]) expect(kannMerkmal(klinik, x), x).toBe(false);
+    expect(k(klinik, "uebergabe")).toBe(true);
+    for (const x of ["bereitschaftsdienst", "geteilterdienst", "funktionsdienst", "rotation"]) expect(k(klinik, x), x).toBe(false);
     const sich = { pakete: ["sicherheit"] };
-    expect(kannMerkmal(sich, "geofence")).toBe(true);
-    expect(kannMerkmal(sich, "sperreEigen")).toBe(true);
-    for (const x of ["posten", "wachbuch", "objektbericht"]) expect(kannMerkmal(sich, x), x).toBe(false);
-    for (const x of PAKET_MERKMALE.industrie) expect(kannMerkmal({ pakete: ["industrie"] }, x), x).toBe(false);
+    /* Nachtrag 04.12.2026 (Betreiberentscheidung Nr. 13): „geofence“ und „sperreEigen“ stehen nicht mehr in PAKET_MERKMALE.sicherheit —
+       die Standortprüfung hat jeder Betrieb, eigene Vorgaben warnen in jeder Stufe. Das Paket schaltet sie also nicht mehr frei. */
+    expect(k(sich, "geofence")).toBe(false);
+    expect(k(sich, "sperreEigen")).toBe(false);
+    for (const x of ["posten", "wachbuch", "objektbericht"]) expect(k(sich, x), x).toBe(false);
+    for (const x of PAKET_MERKMALE.industrie) expect(k({ pakete: ["industrie"] }, x), x).toBe(false);
   });
 
   it("ein Merkmal eines anderen Pakets wird nicht frei (Sicherheit hat keine Fachkraftquote)", () => {
@@ -109,7 +135,9 @@ describe("F1: kann() — nutzbar bei gebuchtem Paket, geplant nie", () => {
     const liste = lage(["pflege"]);
     expect(kannMerkmal({ pakete: ["pflege"] }, "bereichsplan", liste)).toBe(true);
     expect(kannMerkmal({ pakete: [] }, "bereichsplan", liste)).toBe(false);
-    expect(kannMerkmal({ pakete: ["klinik"] }, "bereichsplan", liste)).toBe(false);
+    /* W54 (P-4): Klinik enthält Pflege — mit Klinik gebucht ist das Pflegemodul ebenso nutzbar; ein fremdes Paket nicht. */
+    expect(kannMerkmal({ pakete: ["klinik"] }, "bereichsplan", liste)).toBe(true);
+    expect(kannMerkmal({ pakete: ["industrie"] }, "bereichsplan", liste)).toBe(false);
   });
 
   it("App.jsx und die Prüfanzeige benutzen genau diese Funktion", () => {
@@ -251,7 +279,7 @@ describe("F3: Rechnung und Preis — Verhalten statt Quelltext", () => {
     expect(preisFuer(stufeVon("pro"), 1, [10], ["klinik"], liste, freigaben, true).summePakete).toBe(0);
     expect(preisFuer(stufeVon("enterprise"), 1, [10], ["klinik"], liste, freigaben).summePakete).toBe(0);
     expect(Object.fromEntries(PAKETE.filter((p) => !p.pflicht).map((p) => [p.id, p.aufpreis])))
-      .toEqual({ sicherheit: 79, pflege: 89, klinik: 129, industrie: 59 });
+      .toEqual(ANGEBOT);
   });
 });
 
@@ -331,12 +359,17 @@ describe("F1: serverseitige Paketregel im Betreiber-PUT", () => {
 
 /* ------------------------------ F2 ------------------------------------- */
 describe("F2: Werbung folgt dem Zustand — kein „enthalten“ unter Zustand 5", () => {
-  it("heute (alle Pakete Zustand 1): Leistungszeile und Hinweis sagen „sobald verfügbar“, nicht „enthalten“", () => {
-    for (const id of PAKET_IDS) expect(paketZustand(id)).toBe(1);
+  it("Fixture (alle Module „geplant“): jedes Paket steht auf Zustand 1", () => {
+    for (const id of PAKET_IDS) expect(paketZustand(id, GEPLANT)).toBe(1);
+  });
+
+  it("heute (Stand 2026-12-02: alle Pakete Zustand 3, keines buchbar): Leistungszeile und Hinweis sagen „sobald verfügbar“, nicht „enthalten“", () => {
+    for (const id of PAKET_IDS) expect(paketZustand(id)).toBe(3);
     const ent = STUFEN.find((s) => s.id === "enterprise");
     expect(ent.leistungen.join(" | ")).not.toMatch(/enthalten/);
-    expect(ent.leistungen).toContain("Zwei Branchenpakete – sobald verfügbar");
-    expect(branchenpaketeZeile()).toBe("Zwei Branchenpakete – sobald verfügbar");
+    /* Betreiberentscheidung 03.12.2026 P-2/P-4 (Preisquelle server/lib/preise.mjs): Enterprise enthält ein Paket; Wortlaut „sobald buchbar“ (Zustand 5). */
+    expect(ent.leistungen).toContain("Ein Branchenpaket nach Wahl inklusive – sobald buchbar");
+    expect(branchenpaketeZeile()).toBe("Ein Branchenpaket nach Wahl inklusive – sobald buchbar");
     expect(branchenpaketeHinweis()).not.toMatch(/enthalten/);
     expect(branchenpaketeHinweis()).toMatch(/in Vorbereitung/);
     for (const s of STUFEN) expect(s.leistungen.join(" | "), s.id).not.toMatch(/Branchenpakete? enthalten/);
@@ -344,15 +377,17 @@ describe("F2: Werbung folgt dem Zustand — kein „enthalten“ unter Zustand 5
 
   it("ein älterer gespeicherter Tariftext wird bei der Anzeige angeglichen", () => {
     const alt = ["Alles aus Business", "Zwei Branchenpakete enthalten", "Bevorzugter Rückruf"];
-    expect(leistungenAnzeige(alt)).toEqual(["Alles aus Business", "Zwei Branchenpakete – sobald verfügbar", "Bevorzugter Rückruf"]);
+    expect(leistungenAnzeige(alt)).toEqual(["Alles aus Business", "Ein Branchenpaket nach Wahl inklusive – sobald buchbar", "Bevorzugter Rückruf"]);
     expect(leistungenAnzeige(undefined)).toEqual([]);
   });
 
   it("sobald ein Paket Zustand 5 hat, steht es wie bisher da", () => {
     const { liste, freigaben } = z5("pflege");
-    expect(branchenpaketeZeile(liste, freigaben)).toBe("Zwei Branchenpakete enthalten");
-    expect(branchenpaketeHinweis(liste, freigaben)).toMatch(/In Enterprise sind zwei Pakete enthalten/);
-    expect(leistungenAnzeige(["Zwei Branchenpakete – sobald verfügbar"], liste, freigaben)).toEqual(["Zwei Branchenpakete enthalten"]);
+    expect(branchenpaketeZeile(liste, freigaben)).toBe("Ein Branchenpaket nach Wahl inklusive");
+    expect(branchenpaketeHinweis(liste, freigaben)).toMatch(/In Enterprise ist ein Paket enthalten/);
+    expect(leistungenAnzeige(["Zwei Branchenpakete – sobald verfügbar"], liste, freigaben)).toEqual(["Ein Branchenpaket nach Wahl inklusive"]);
+    /* Version 2026-11-24 (zwei Inklusivpakete): Zeile mit zwei */
+    expect(branchenpaketeZeile(liste, freigaben, 2)).toBe("Zwei Branchenpakete nach Wahl inklusive");
   });
 
   it("die Oberflächen rendern die Zeile über die Anzeigefunktion; kein fester „enthalten“-Text mehr in main.jsx/App.jsx", () => {
@@ -371,10 +406,12 @@ describe("F2: Werbung folgt dem Zustand — kein „enthalten“ unter Zustand 5
   it("Selbststart-Texte: Pflege und Klinik bewerben nur Nutzbares, Geplantes steht „in Vorbereitung“", () => {
     const zeilen = quelle("../src/main.jsx").split("\n").filter((z) => /^\s*\["(sicherheit|pflege|klinik|industrie|sonstige)", "/.test(z));
     const pflege = zeilen.find((z) => /"pflege"/.test(z));
-    expect(pflege).toMatch(/Wohnbereichsplanung in Vorbereitung/);
+    /* E-6 E6-2: Bereichsplanung ist technisch fertig (Pilot) — nicht mehr „in Vorbereitung“. */
+    expect(pflege).toMatch(/Bereichsplanung/);
+    expect(pflege).not.toMatch(/in Vorbereitung/);
     expect(pflege).not.toMatch(/Wohnbereiche"/);
     expect(pflege).toMatch(/Fachkraftquote/);
-    expect(zeilen.find((z) => /"klinik"/.test(z))).toMatch(/Bereitschaft, Rufbereitschaft, geteilte Dienste in Vorbereitung/);
+    expect(zeilen.find((z) => /"klinik"/.test(z))).toMatch(/Bereitschaft und Rufbereitschaft, geteilte Dienste, .* im Pilot nach Freischaltung/);
   });
 });
 
@@ -406,7 +443,7 @@ describe("F6: Pilot-Wortlaut — Pilot ist ein Paket-Nullsatz, keine Gesamtkoste
     const regulaer = preisFuer(stufeVon("basis"), 2, [20], ["klinik"], liste, freigaben);
     const imPilot = preisFuer(stufeVon("basis"), 2, [20], ["klinik"], liste, freigaben, true);
     expect(imPilot.gesamt).toBe(regulaer.gesamt - 129);
-    expect(imPilot.stufe.grund).toBe(89);
+    expect(imPilot.stufe.grund).toBe(69);   // Betreiberentscheidung 03.12.2026 P-2/P-4 (Preisquelle server/lib/preise.mjs)
   });
 });
 
@@ -422,7 +459,8 @@ describe("F7: die echten PAKET_FREIGABEN sind gültig", () => {
   });
 
   it("die Prüfung schlägt bei einer ungültigen Freigabe an (die Prüfung prüft wirklich)", () => {
-    expect(pruefePaketFreigaben({ pflege: FG("buchbar") }, BRANCHENMODULE)).toHaveLength(1);
+    expect(pruefePaketFreigaben({ pflege: FG("buchbar") }, GEPLANT)).toHaveLength(1);
+    expect(pruefePaketFreigaben({ pflege: FG("buchbar") }, BRANCHENMODULE)).toEqual([]);   // Registry-Zustand 3: Freigabe zulässig
     expect(pruefePaketFreigaben({ kern: FG("buchbar") }, BRANCHENMODULE)).toHaveLength(1);
     expect(pruefePaketFreigaben({ pflege: { stufe: "buchbar" } }, lage(["pflege"]))).toHaveLength(1);
   });
@@ -522,9 +560,10 @@ describe("Abrechnung nur mit Zustand 5 UND Abrechnungsgrund (Zustimmung oder Ver
       mandanten: [{ id: "m1", name: "Haus", einheiten: [{ id: "e1" }], dienstarten: [], personen: [{ id: "l1", vorname: "V", nachname: "N",
         rolle: "leitung", bereich: "ALLE", zugehoerigkeit: [{ ab: "2020-01-01", einheitId: "ALLE" }], email: "l@x.de" }],
         abweichungen: {}, anfragen: [], nachrichten: [], notrufe: [], status: "aktiv", tarif: "pro", preisgestaltung: {}, pakete: ["pflege"],
-        selbstAngelegt: false }] };   // Nachtrag 2 (M1): Zustimmungen zählen nur für gebuchte Pakete
+        selbstAngelegt: false, preisversion: "2026-12-11", preisversionZustimmungen: [] }] };   // Nachtrag 2 (M1): Zustimmungen zählen nur für gebuchte Pakete
     const u = JSON.parse(JSON.stringify(alt));
-    u.mandanten[0].paketZustimmungen = [gut, { paket: "pflege" }];
+    /* W59 (Entscheidung 04.12.2026 11:00 Nr. 2): neue Buchungen nur unter der aktuellen Preisversion — Vertrag auf 2026-12-03, Pflege 39. */
+    u.mandanten[0].paketZustimmungen = [{ ...gut, preis: 39 }, { paket: "pflege" }];
     u.mandanten[0].paketGrundlage = { datum: "2026-12-01", von: "B" };
     const b = zusammenfuehren(alt, u, { rolle: "betreiber", person: null, betrieb: 0 }).mandanten[0];
     expect(b.paketZustimmungen).toHaveLength(1);
@@ -540,7 +579,8 @@ describe("Abrechnung nur mit Zustand 5 UND Abrechnungsgrund (Zustimmung oder Ver
     expect(app).not.toMatch(/\bpaketkosten\(/);
     expect(app).not.toMatch(/paketBuchbar\(p\.id\)\)\s*\.reduce/);
     expect(quelle("../src/pruefung.jsx")).not.toMatch(/\bpaketkosten\(/);
-    expect(quelle("../src/paketlogik.js")).toMatch(/\(id\) => abrechnungsGrund\(m, id, stichtag, aufpreisVon\(id\)\) !== null/);
+    /* Preis des Abrechnungsgrunds: Vertragsversion im berechneten Monat (P-7, W14 L-4). */
+    expect(quelle("../src/paketlogik.js")).toMatch(/\(id\) => abrechnungsGrund\(m, id, stichtag, aufpreisVon\(m, id, stichtag\)\) !== null/);
   });
 });
 
@@ -588,7 +628,7 @@ describe("Eine verbindliche Freigabequelle für alle Pfade (PAKET_FREIGABEN, ser
   it("Verhalten: eine injizierte Freigabe wirkt in Angebot, Auswahl, Kosten, Zubuchen und Serverregel gleich", () => {
     const { liste, freigaben } = z5("pflege");
     const m = { pakete: [], ...zust(["pflege"]) };
-    expect(paketeAngebot(liste, freigaben).find((p) => p.id === "pflege")).toMatchObject({ buchbar: true, aufpreis: 89 });
+    expect(paketeAngebot(liste, freigaben).find((p) => p.id === "pflege")).toMatchObject({ buchbar: true, aufpreis: ANGEBOT.pflege });
     expect(buchbareAuswahl(["pflege", "klinik"], liste, freigaben)).toEqual(["pflege"]);
     expect(paketSchalten(m, "pflege", true, liste, freigaben).ok).toBe(true);
     expect(paketSchalten(m, "klinik", true, liste, freigaben).ok).toBe(false);

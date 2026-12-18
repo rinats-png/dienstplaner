@@ -2,7 +2,8 @@
 import { useMemo } from "react";
 import { Card, CardHead, Lab, Leer, Avatar, Pill } from "../ui/bausteine.jsx";
 import { C } from "../farben.js";
-import { Kennzahlen, Leitraster, Seitenkarte, Balkenzeile } from "../gestalt/ansichten.jsx";
+import { Kennzahlen, Leitraster, Seitenkarte } from "../gestalt/ansichten.jsx";
+import { UebersichtStil, Saeulen } from "../komponenten/uebersichten.jsx";
 import { NUM } from "../ui/thema.js";
 import { fKurz } from "../lib/datum.js";
 import { Icon } from "../gestalt/icons.jsx";
@@ -27,7 +28,6 @@ export function Planstand({ sitz, ym, akt }) {
     </Card>);
 
   const kurz = v.zeilen.filter((z) => z.vorlauf < 14).length;
-  const summe = Math.max(1, v.wechsel + v.zusatz + v.entfall);
   return (
     <div>
       <Kennzahlen min={165} kacheln={[
@@ -45,30 +45,39 @@ export function Planstand({ sitz, ym, akt }) {
             <CardHead right={<Lab>nach Datum</Lab>}>Was sich geändert hat</CardHead>
             {v.zeilen.length === 0
               ? <Leer titel="Unverändert" text="Seit der Freigabe wurde nichts am Plan geändert." />
-              : v.zeilen.slice(0, 80).map((z, i) => (
-                <div key={i} className="listenzeile" style={{ padding: "11px 22px", flexWrap: "wrap" }}>
-                  <span style={{ fontSize: 12.5, color: C.dim, minWidth: 82, ...NUM }}>{fKurz(z.datum)}</span>
-                  <span style={{ display: "flex", alignItems: "center", gap: 10, flex: 1, minWidth: 190 }}>
-                    <Avatar person={z.person} size="sm" style={{ width: 26, height: 26, fontSize: 10 }} />
-                    <span style={{ fontSize: 13.5 }}>{z.person.nachname}, {z.person.vorname}</span></span>
-                  <span style={{ fontSize: 13, color: C.dim }}>{z.von}</span>
-                  <span style={{ color: C.dim, display: "flex" }}><Icon n="pfeil-rechts" size={15} /></span>
-                  <span style={{ fontSize: 13, fontWeight: 600,
-                    color: z.richtung === "zusatz" ? C.warn : z.richtung === "entfall" ? C.dim : C.accent }}>{z.nach}</span>
-                  {z.vorlauf < 14 && z.vorlauf >= 0 && <Pill size="sm" tone="danger">{z.vorlauf} Tage Vorlauf</Pill>}
-                </div>))}
+              /* Referenz 34: je Änderung eine Zeilenkachel (Kürzel, Name, Datum · vorher → nachher, Art bzw. Vorlauf rechts). */
+              : <div className="zeilenkacheln">{v.zeilen.slice(0, 80).map((z, i) => (
+                <div key={i} className="zeilenkachel">
+                  <Avatar person={z.person} size="sm" />
+                  <div style={{ flex: 1, minWidth: 0 }}>
+                    <div style={{ fontSize: 14, fontWeight: 620 }}>{z.person.vorname} {z.person.nachname}</div>
+                    <div style={{ fontSize: 12.5, color: C.dim, display: "flex", alignItems: "center", gap: 6, flexWrap: "wrap", ...NUM }}>
+                      {fKurz(z.datum)} · {z.von}<Icon n="pfeil-rechts" size={13} /><span className="nurLeser"> nach </span>
+                      <b style={{ color: C.text, fontWeight: 600 }}>{z.nach}</b></div>
+                  </div>
+                  {z.vorlauf < 14 && z.vorlauf >= 0
+                    ? <Pill size="sm" tone="warn">kurzfristig · {z.vorlauf} Tage</Pill>
+                    : <Pill size="sm">{z.richtung === "zusatz" ? "zusätzlich" : z.richtung === "entfall" ? "entfallen" : "getauscht"}</Pill>}
+                </div>))}</div>}
           </Card>}
         seite={<>
+          {/* Referenz 34: Stand der Freigabe als dunkle Karte, „Nach Art“ als Säulen (Bausteine aus komponenten/uebersichten.jsx). */}
+          <UebersichtStil />
           {fg && (
-            <Seitenkarte titel="Stand der Freigabe" rechts={<Pill size="sm" tone="ok">festgehalten</Pill>}>
-              <div style={{ fontSize: 26, fontWeight: 350, letterSpacing: "-.03em", ...NUM }}>{fg.stand}</div>
-              <div style={{ fontSize: 12.5, color: C.dim, marginTop: 4, lineHeight: 1.5 }}>
-                Veröffentlicht {fg.zeit} durch {fg.durch}.</div>
-            </Seitenkarte>)}
+            <div className="uv-k dunkel" style={{ marginBottom: 16 }}>
+              <div className="uv-kopf">
+                <span className="uv-chip" aria-hidden="true"><Icon n="haken" size={18} /></span>
+                <div><h2>Stand der Freigabe</h2><small>festgehalten</small></div>
+              </div>
+              <div className="uv-zahl gross" style={NUM}>{fg.stand}</div>
+              <div className="uv-leise" style={{ fontSize: 13 }}>veröffentlicht {fg.zeit} durch {fg.durch}</div>
+            </div>)}
           <Seitenkarte titel="Nach Art der Änderung">
-            <Balkenzeile label="Getauscht" wert={v.wechsel} anteil={(v.wechsel / summe) * 100} ton="accent" />
-            <Balkenzeile label="Zusätzlich" wert={v.zusatz} anteil={(v.zusatz / summe) * 100} ton="warn" />
-            <Balkenzeile label="Entfallen" wert={v.entfall} anteil={(v.entfall / summe) * 100} ton="neutral" />
+            <div className="uv saeulen-fest">
+            <Saeulen hoehe={120} beschriftung={`Getauscht ${v.wechsel}, zusätzlich ${v.zusatz}, entfallen ${v.entfall}`}
+              werte={[{ key: "w", label: "getauscht", wert: v.wechsel, text: String(v.wechsel) },
+                { key: "z", label: "zusätzlich", wert: v.zusatz, text: String(v.zusatz) },
+                { key: "e", label: "entfallen", wert: v.entfall, text: String(v.entfall) }]} /></div>
             <Erklaerkasten style={{ marginTop: 12 }}>
               Kurzfristig heißt: weniger als 14 Tage zwischen der Änderung und dem betroffenen Diensttag.
             </Erklaerkasten>

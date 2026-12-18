@@ -6,14 +6,17 @@ import { uid } from "../../lib/format.js";
 import { addDays } from "../../regelwerk.js";
 import { imDienst } from "../../../server/lib/fachpruefung.mjs";
 import { baueMitteilung } from "../../lib/zustellung.js";
-import { laufendeRunde, darfSelbstEintragen } from "../../lib/selbstplanung.js";
+import { laufendeRunde, darfSelbstEintragen, rundeSperre, belegtDurch, ueberHoechstzahl } from "../../lib/selbstplanung.js";
 import { bestaetigungVermerken, hindernisBefunde, abwesenheitTagAufheben, personTag } from "../../lib/fachlogik.js";
 import { stufeRang } from "../../warnstufen.js";
 import { grundKennung } from "../../../server/lib/selbstplanung.mjs";
 import { neuesVorgabenBudget } from "../../../server/lib/vorgabenwirkung.mjs";
 import { notrufEmpfaenger } from "../../lib/notrufe.js";
 import * as SP from "../../speicher.js";
+import { rundeUmleiten } from "../../lib/entwurfsweg.js";
 import { WECK_STD, verfuegbarkeitsBild } from "../../lib/verfuegbarkeit.js";
+import { sondereinsatzLoeschbar } from "../../lib/belastung.js";
+import { behalten } from "../../lib/mitteilungsliste.js";
 
 export function aktionenPlanung(k) {
   const { mUpd, melde, ref, sitz, upd, wer } = k;
@@ -59,6 +62,14 @@ export function aktionenPlanung(k) {
           : { ...s, zugeteilt: (s.zugeteilt || []).includes(personId)
               ? (s.zugeteilt || []).filter((x) => x !== personId)
               : [...(s.zugeteilt || []), personId] }) }), "Zuteilung geändert"),
+      /* Befund 7 (W1-Livelauf 2026-12-03): löschen, wer anlegen darf; vergangen mit Zuteilung bleibt (belastung.js). */
+      sondereinsatzLoeschen: (id) => mUpd((m) => {
+        const s = (m.sondereinsaetze || []).find((x) => x.id === id);
+        if (!s) return m;
+        const l = sondereinsatzLoeschbar(s, heute());
+        if (!l.ok) { melde(l.grund); return m; }
+        return { ...m, sondereinsaetze: (m.sondereinsaetze || []).filter((x) => x.id !== id) };
+      }, "Sondereinsatz gelöscht"),
 
       /* --- Reihenfolge --- */
       setzeReihenfolge: (art) => mUpd((m) => ({ ...m,
@@ -69,6 +80,8 @@ export function aktionenPlanung(k) {
       rundeOeffnen: (monat, tage) => mUpd((m) => {
         if ((m.selbstplanung || []).some((r) => r.status === "offen")) {
           melde("Es läuft bereits eine Runde."); return m; }
+        const sperre = rundeSperre(m, monat);                 // W9-B5: keine zweite Runde für denselben Monat
+        if (sperre) { melde(sperre); return m; }
         const r = { id: uid("sp"), monat, status: "offen", deckelung: true,
           geoeffnet: new Date().toISOString(),
           schliesst: addDays(heute(), tage || 7), eintraege: [] };
@@ -82,7 +95,7 @@ export function aktionenPlanung(k) {
             "selbstplan")).filter(Boolean);
         melde(`Runde offen · ${nachr.length} Personen unterrichtet.`);
         return { ...m, selbstplanung: [r, ...(m.selbstplanung || [])].slice(0, 24),
-          nachrichten: [...nachr, ...(m.nachrichten || [])].slice(0, 400) };
+          nachrichten: [...nachr, ...(m.nachrichten || [])].filter(behalten) };
       }, "Selbstplanung geöffnet"),
 
       selbstEintragen: (datum, dienstId) => mUpd((m) => {
@@ -93,7 +106,13 @@ export function aktionenPlanung(k) {
         if (!pruef.darf) { melde(`Nicht möglich: ${pruef.grund}.`); return m; }
         /* Mit Hinweis eintragen ist erlaubt (E-19). Der Eintrag trägt den
            Hinweis, die Planung entscheidet bei der Übernahme. */
-        if ((pruef.hinweise || []).length) melde(`Eingetragen, mit Hinweis: ${pruef.hinweise[0]}. Die Planung entscheidet.`);
+        if ((pruef.hinweise || []).length) {
+          /* „Eingetragen“ erst, wenn der Server den Stand mit dem Eintrag angenommen hat. */
+          const mid = m.id;
+          SP.bestaetigungErwarten((b) => (b.mandanten || []).some((x) => x.id === mid && (x.selbstplanung || []).some((y) => y.id === r.id
+              && (y.eintraege || []).some((e) => e.personId === pid && e.datum === datum && e.dienstId === dienstId))),
+            () => melde(`Eingetragen, mit Hinweis: ${pruef.hinweise[0]}. Die Planung entscheidet.`), () => {});
+        }
         return { ...m, selbstplanung: m.selbstplanung.map((x) => x.id !== r.id ? x
           : { ...x, eintraege: [...(x.eintraege || []),
               { personId: pid, datum, dienstId, zeit: new Date().toISOString(),
@@ -114,10 +133,11 @@ export function aktionenPlanung(k) {
           ? { ...r, status: "geschlossen", geschlossen: new Date().toISOString() } : r) }),
         "Selbstplanung geschlossen"),
 
-      rundeUebernehmen: (id, best) => mUpd((m0) => {
+      rundeUebernehmen: (id, best) => rundeUmleiten(k, id, (umleiten) => mUpd((m0) => {
         let m = m0;
         const r = (m.selbstplanung || []).find((x) => x.id === id);
         if (!r) return m;
+        if (r.status === "uebernommen") { melde("Die Runde ist bereits übernommen. Nichts geändert."); return m; }
         /* Jeder Eintrag wird zur Abweichung. Vor dem Übernehmen wird noch
            einmal geprüft — zwischen Eintragung und Übernahme können Tage
            liegen. Nichts wird mehr still verworfen: Was die Planung im
@@ -135,28 +155,38 @@ export function aktionenPlanung(k) {
         const nichtEintrag = (e, grund) => ({ personId: e.personId, datum: e.datum, dienstId: e.dienstId, grund });
         /* WP-I5: ein Budget für die ganze Übernahme; ohne ausdrückliche Auswahl gilt fail-closed (ungeprüfte Muss-Vorgabe: nicht übernommen). */
         const vorgabenBudget = neuesVorgabenBudget();
+        /* Entscheidung 3 (Koordinator): Bestätigungen der Sofortweg-Zellen gehen nur mit dem Sofortweg (eine je Befund und Zelle). */
+        const imSofortweg = new Set();
+        const ueber = ueberHoechstzahl(m, r.eintraege || []);
         (r.eintraege || []).forEach((e, i) => {
           const p = m.personen.find((x) => x.id === e.personId);
           const da = m.dienstarten.find((x) => x.id === e.dienstId);
           if (!p || !da) { nicht.push(nichtEintrag(e, "fehlt")); return; }
+          /* Seit dem Eintrag ausdrücklich anders eingeteilt (Einspringen, Tausch, Planung): nicht überschreiben. */
+          if (belegtDurch(m, e)) { nicht.push(nichtEintrag(e, "belegt")); return; }
           const bef = hindernisBefunde(m, p, e.datum, da, { vorgabenBudget, vorgabenAutomatisch: !gewaehlt });
           const ernst = bef.filter((b) => stufeRang(b.stufe) >= 2);
           const sperre = bef.find((b) => b.sperrt);
           if (sperre) { nicht.push(nichtEintrag(e, grundKennung(sperre))); return; }
-          const nehmen = gewaehlt ? gewaehlt.has(i) : ernst.length === 0;
+          const nehmen = gewaehlt ? gewaehlt.has(i) : ernst.length === 0 && !ueber[i];
           if (!nehmen) { nicht.push(nichtEintrag(e, ernst.length ? grundKennung(ernst[0]) : "auswahl")); return; }
           if (bef.some((b) => b.art === "abwesend") && best && best.abwesenheitAufheben)
             m = { ...m, abwesenheiten: abwesenheitTagAufheben(m, e.personId, e.datum).abwesenheiten };
+          /* P18-9b-4: im aktivierten Betrieb gehen Einträge ab gestern in Monaten mit Version nach dem Speichern in Entwurf
+             oder Sofortweg (entwurfsweg.js rundeUmleiten) — übernommen sind sie trotzdem. */
+          const weg = umleiten ? umleiten(e.personId, e.datum, e.dienstId) : false;
+          if (weg) { if (weg === "sofort") imSofortweg.add(`${e.personId}|${e.datum}`); uebernommen++; return; }
           neu[`${e.personId}|${e.datum}`] = e.dienstId;
           uebernommen++;
         });
-        m = bestaetigungVermerken(m, best, wer(), "selbstplanung");
+        m = bestaetigungVermerken(m, best && imSofortweg.size && Array.isArray(best.eintraege)
+          ? { ...best, eintraege: best.eintraege.filter((e) => !(e && imSofortweg.has(`${e.personId}|${e.datum}`))) } : best, wer(), "selbstplanung");
         melde(`${uebernommen} übernommen${nicht.length ? `, ${nicht.length} nicht übernommen` : ""}.`);
         return { ...m, abweichungen: neu,
           selbstplanung: m.selbstplanung.map((x) => x.id === id
             ? { ...x, status: "uebernommen", uebernommenAm: new Date().toISOString(),
                 uebernommen, verworfen: nicht.length, nichtUebernommen: nicht } : x) };
-      }, "Selbstplanung übernommen"),
+      }, "Selbstplanung übernommen"), best),
 
       /* --- Notruf --- */
       notrufSenden: (art, notiz) => mUpd((m) => {
@@ -187,7 +217,7 @@ export function aktionenPlanung(k) {
       kalenderEinrichten: async () => {
         const mm = ref.current.mandanten.find((x) => x.id === (ref.current.session || {}).mandantId);
         const pid = (ref.current.session || {}).personId;
-        if (!mm || !pid) return;
+        if (!mm || !pid) return false;
         const pp = mm.personen.find((x) => x.id === pid);
         try {
           const d = await SP.kalenderEinrichten(pid, pp && pp.kalenderGeheim);
@@ -196,21 +226,24 @@ export function aktionenPlanung(k) {
           mUpd((m) => ({ ...m, personen: m.personen.map((x) => x.id === pid
             ? { ...x, kalenderVerweis: d.verweis, kalenderGeheim: d.geheim,
                 kalenderStand: new Date().toISOString() } : x) }), null);
-        } catch (e) { melde(e.message); }
+          return true;                  // Erfolg meldet die Ansicht nur dann
+        } catch (e) { melde(e.message); return false; }
       },
       kalenderLoeschen: async () => {
         const pid = (ref.current.session || {}).personId;
         const mm = ref.current.mandanten.find((x) => x.id === (ref.current.session || {}).mandantId);
         const pp = mm && mm.personen.find((x) => x.id === pid);
+        /* Ohne Bestätigung des Servers bleibt der Verweis gültig — dann bleibt er sichtbar, „Entfernen“ lässt sich wiederholen. */
         try { if (pp && pp.kalenderGeheim) await SP.kalenderLoeschen(pp.kalenderGeheim); }
-        catch (e) { /* auch bei Fehler lokal entfernen */ }
+        catch (e) { melde("Der Kalender ist noch nicht abgeschaltet, der Verweis bleibt gültig. Bitte erneut versuchen."); return false; }
         mUpd((m) => ({ ...m, personen: m.personen.map((x) => x.id === pid
           ? { ...x, kalenderVerweis: null, kalenderGeheim: null } : x) }), null);
+        return true;
       },
       setzeWeckzeit: (teil) => mUpd((m) => ({ ...m, personen: m.personen.map((x) =>
         x.id === sitz.person.id
           ? { ...x, weckzeit: { ...WECK_STD, ...(x.weckzeit || {}), ...teil } } : x) }), null),
-      verfuegbarkeitTeilen: (tage) => {
+      verfuegbarkeitTeilen: async (tage) => {
         const mm = ref.current.mandanten.find((x) => x.id === (ref.current.session || {}).mandantId);
         const pid = (ref.current.session || {}).personId;
         if (!mm || !pid) return;
@@ -218,13 +251,22 @@ export function aktionenPlanung(k) {
         const zeilen = bild.map((t) => `${fKurz(t.datum)}  ${t.frei ? "frei" : t.lage}`);
         const text = ["Wann ich Zeit habe:", "", ...zeilen, "",
           "Erstellt mit CENTRIC · zeigt nur frei oder belegt"].join("\n");
-        try { navigator.clipboard.writeText(text); } catch { /* egal */ }
+        try {
+          await navigator.clipboard.writeText(text);
+          melde("Übersicht in die Zwischenablage kopiert.");
+        } catch {
+          k.setAusgabe({ titel: "Verfügbarkeit", inhalt: text });
+          melde("Kopieren nicht möglich — die Übersicht steht im Fenster.");
+        }
       },
 
       /* --- Betreiber: Mandanten --- */
+      /* Vermerk zu „Neuer Mandant“ (eigener Datenraum): im Protokoll des Betreibers, weil der Server nur seine Felder übernimmt
+         und ausliefert (rechte.mjs/sicht.mjs). Ein eigenes Feld ging beim Speichern verloren. Anzeige: betreibermandanten.jsx. */
       mandantVermerken: (eintrag) => upd((d) => ({ ...d,
-        angelegteMandanten: [eintrag, ...(d.angelegteMandanten || [])].slice(0, 200) }),
-        "Mandant angelegt"),
+        protokoll: [{ id: uid("l"), zeit: new Date().toLocaleString("de-DE"),
+          text: `Mandant „${eintrag.name}" in eigenem Datenraum ${eintrag.raum} angelegt`, datenraum: eintrag },
+        ...(d.protokoll || [])].slice(0, 300) })),
 
   };
 }

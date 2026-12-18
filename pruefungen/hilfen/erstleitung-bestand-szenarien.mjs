@@ -145,7 +145,7 @@ function maskeText(s, register, tage) {
   let t = s;
   for (const [roh, name] of register) if (roh && t.includes(roh)) t = t.split(roh).join(name);
   t = t.replace(/\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?(?:Z|[+-]\d{2}:\d{2})/g, "<ZEIT>");
-  t = t.replace(/\d{2}\.\d{2}\.\d{4}, \d{2}:\d{2}(?::\d{2})?/g, "<ZEIT>");
+  t = t.replace(/\d{1,2}\.\d{1,2}\.\d{4}, \d{1,2}:\d{2}(?::\d{2})?/g, "<ZEIT>");
   for (const [tag, name] of tage) if (t.includes(tag)) t = t.split(tag).join(name);
   /* Marke einer Sicherung: Tag-Uhrzeit-Zufall. */
   t = t.replace(/<HEUTE>-\d{2}-\d{2}-\d{2}-\d+/g, "<SICHERUNGSMARKE>");
@@ -186,18 +186,32 @@ function verdichten(x) {
    Verdichten herausgenommen und gezählt; der Test prüft Form und Zahl ausdrücklich, der Rest muss der Basis
    byte-gleich entsprechen. In der Basis (Golden-Erzeugung) gibt es beides nicht: dort ändert das nichts. */
 export const P21_ZUSATZ = / · Fachprüfung: [^"]*$/;
+export const IST_ZUSATZ = / · Ist-Zeiten aus dem jetzigen Stand: \d+ behalten/;
 export function p21Herausnehmen(schritte, ablage) {
-  const aus = { berichte: [], zusaetze: [] };
+  const aus = { berichte: [], zusaetze: [], istZeiten: [], istZeilen: [] };
   for (const st of schritte)
     if (st.schritt === "Wiederherstellen" && istObjekt(st.rumpf) && Object.prototype.hasOwnProperty.call(st.rumpf, "fachpruefung")) {
       aus.berichte.push(st.rumpf.fachpruefung);
       const { fachpruefung: _weg, ...rest } = st.rumpf; // eslint-disable-line no-unused-vars
       st.rumpf = rest;
     }
+  /* W94/W96 F13 (dokumentierte Abweichung B-6): Die Wiederherstellung nennt, woher die Ist-Zeiten kommen (`istZeiten`,
+     { quelle, anzahl }). In der Basis gibt es das Feld nicht; es wird hier herausgenommen und im Test geprüft. */
+  for (const st of schritte)
+    if (st.schritt === "Wiederherstellen" && istObjekt(st.rumpf) && Object.prototype.hasOwnProperty.call(st.rumpf, "istZeiten")) {
+      aus.istZeiten.push(st.rumpf.istZeiten);
+      const { istZeiten: _weg, ...rest } = st.rumpf; // eslint-disable-line no-unused-vars
+      st.rumpf = rest;
+    }
   const geh = (y) => {
     if (Array.isArray(y)) { for (let i = 0; i < y.length; i++) y[i] = geh(y[i]); return y; }
     if (istObjekt(y)) {
       /* Nur der Text eines Protokolleintrags „wiederhergestellt“ (Kennung w-<Marke>). */
+      /* B-6: die Ist-Zeiten-Angabe in der Erfolgszeile des Serverprotokolls (Feld zusatz). */
+      if (typeof y.zusatz === "string" && IST_ZUSATZ.test(y.zusatz)) {
+        aus.istZeilen.push(y.zusatz.match(IST_ZUSATZ)[0]);
+        y.zusatz = y.zusatz.replace(IST_ZUSATZ, "");
+      }
       if (typeof y.id === "string" && y.id.startsWith("w-") && typeof y.text === "string" && P21_ZUSATZ.test(y.text)) {
         aus.zusaetze.push(y.text.match(P21_ZUSATZ)[0]);
         y.text = y.text.replace(P21_ZUSATZ, "");
@@ -224,6 +238,53 @@ export function p21Herausnehmen(schritte, ablage) {
       d.zusatz = d.zusatz.replace(/ · Fachprüfung: [^·]*$/, "");
     }
   }
+  return aus;
+}
+
+/* Preisversion (W14 M-2, Preisentscheidung 03.12.2026 P-7; dokumentierte Abweichung B-5 in
+   erstleitung-bestand-differenz.test.js): Jeder NEU angelegte Betrieb (Raum anlegen, Import eigenen Inhalts,
+   Selbstregistrierung, neuer Betrieb im Betreiber-PUT) trägt seither die Serverfelder `preisversion` und
+   `preisversionZustimmungen`. Beide werden hier VOR dem Maskieren herausgenommen und mit ihren Werten gezählt; der Test
+   prüft die Werte ausdrücklich. Bestandsbetriebe ohne die Felder ändern sich nicht. In der Basis gibt es sie nicht. */
+export function preisfelderHerausnehmen(schritte, ablage) {
+  const aus = [];
+  const geh = (y) => {
+    if (Array.isArray(y)) { for (const v of y) geh(v); return; }
+    if (!istObjekt(y)) return;
+    if (Object.prototype.hasOwnProperty.call(y, "preisversion") || Object.prototype.hasOwnProperty.call(y, "preisversionZustimmungen")) {
+      aus.push({ preisversion: y.preisversion, preisversionZustimmungen: y.preisversionZustimmungen });
+      delete y.preisversion;
+      delete y.preisversionZustimmungen;
+    }
+    for (const v of Object.values(y)) geh(v);
+  };
+  geh(ablage);
+  for (const st of schritte) geh(st.rumpf);
+  return aus;
+}
+
+/* Personenstempel (W52 Nacharbeit 2, Befund 2; dokumentierte Abweichung B-6 in erstleitung-bestand-differenz.test.js):
+   Seit b73b51b3 setzt der Server jeder NEUEN Person (und bei Rollenwechsel zur Planung, Namensänderung, geleertem
+   Austritt) immer den Serverstempel `angelegtAm` — ohne Schalter, fail-closed für das Mindestalter der Lohnfreigabe.
+   Genau dieses Feld wird hier VOR dem Maskieren und Verdichten aus jeder Person (Eintrag einer Liste `personen`)
+   herausgenommen und mit seinem Wert gezählt; der Test prüft Form und Herkunft ausdrücklich. Jedes andere Vorkommen
+   bleibt stehen und lässt den Vergleich scheitern. In der Basis gibt es das Feld nicht. */
+export const PERSONENSTEMPEL = "angelegtAm";
+export function personenstempelHerausnehmen(schritte, ablage) {
+  const aus = [];
+  const geh = (y) => {
+    if (Array.isArray(y)) { for (const v of y) geh(v); return; }
+    if (!istObjekt(y)) return;
+    if (Array.isArray(y.personen))
+      for (const p of y.personen)
+        if (istObjekt(p) && Object.prototype.hasOwnProperty.call(p, PERSONENSTEMPEL)) {
+          aus.push(p[PERSONENSTEMPEL]);
+          delete p[PERSONENSTEMPEL];
+        }
+    for (const v of Object.values(y)) geh(v);
+  };
+  geh(ablage);
+  for (const st of schritte) geh(st.rumpf);
   return aus;
 }
 
@@ -260,9 +321,17 @@ export function maskieren(x, register, tage = tagesangaben(), anker = wochenanke
   };
   if (istObjekt(m) && Array.isArray(m.schritte))
     m.schritte = m.schritte.map((st) => ({ ...st, rumpf: felder(st.rumpf) }));
+  /* W225 (Betreibervorgabe 07.12.): Den Verlauf der Betriebsliste (`betriebsfolge` im Kern) schreibt der Server bei
+     jeder Änderung der Folge (lib/betriebsfolge.mjs). Die Basis der Golden-Aufzeichnung kennt ihn nicht; er liegt
+     außerhalb der Differenzgarantie A-3 und wird vor dem Verdichten entfernt. Ebenso `bindungSeit` an Sitzungen
+     (Lesezeitpunkt des Bestands beim Anmelden). Geprüft in pruefungen/w225-betriebsbindung.test.js und
+     pruefungen/w225-entfernt.test.js. */
+  const W225_FELDER = ["betriebsfolge", "bindungSeit"];
+  const ohneFolge = (w) => (istObjekt(w) && istObjekt(w.daten) && W225_FELDER.some((f) => f in w.daten)
+    ? { ...w, daten: Object.fromEntries(Object.entries(w.daten).filter(([k]) => !W225_FELDER.includes(k))) } : w);
   if (istObjekt(m) && Array.isArray(m.ablage))
     m.ablage = m.ablage.map((e) => (istObjekt(e) && istObjekt(e.wert)
-      ? { ...e, wert: felder(e.wert) } : e));
+      ? { ...e, wert: felder(ohneFolge(e.wert)) } : e));
   return m;
 }
 
@@ -458,11 +527,13 @@ export async function lauf({ wurzel, schalter, meldung = () => {} }) {
       const nachher = await abbild(daten);
       const ablage = abbildDifferenz(vorher, nachher);
       const p21 = p21Herausnehmen(schritte, ablage);
+      const b5 = preisfelderHerausnehmen(schritte, ablage);
+      const b6 = personenstempelHerausnehmen(schritte, ablage);
       const m = maskieren({ schritte, ablage }, register);
       const uhr = m.ablage.filter(uhrgetrieben).length;
       if (uhr) meldung(`    ${uhr} Schreibvorgang/-vorgänge nach der Uhr herausgenommen (UHRGETRIEBEN)`);
       m.ablage = m.ablage.filter((e) => !uhrgetrieben(e)).map((e) => JSON.stringify(e)).sort().map((e) => JSON.parse(e));
-      ergebnis[name] = { klasse, ...m, p21 };
+      ergebnis[name] = { klasse, ...m, p21, b5, b6 };
     }
 
     /* ---------------- Betreiber der Konsole (eigener Raum) ---------------- */
@@ -764,7 +835,10 @@ export async function lauf({ wurzel, schalter, meldung = () => {} }) {
     await szenario("Raum löschen (Bestandsraum)", "gleich", async (s) => {
       await raumAnlegen("bd-loesch", [betrieb("bd-loesch", "bd-loesch", [person("l1", "leitung")])]);
       const c = await zugangAblegen("loesch-leitung", { bestand: "bd-loesch", mandantId: "bd-loesch" });
-      await s("Raum löschen", await anfrage("/api/raum-loeschen", { methode: "POST", token: BT, rumpf: { bestand: "bd-loesch", bestaetigung: "bd-loesch" } }));
+      /* W14: Löschen mit der Bestätigung der Vorschau; die Basis der Golden-Aufzeichnung kennt sie nicht (404). */
+      const v = (await anfrage("/api/raum-loeschen-vorschau?bestand=bd-loesch", { token: BT })).rumpf || {};
+      await s("Raum löschen", await anfrage("/api/raum-loeschen", { methode: "POST", token: BT,
+        rumpf: { bestand: "bd-loesch", bestaetigung: v.bestaetigung || "bd-loesch", vorschau: v.stand } }));
       await s("anmelden danach", await anmelden(c));
     });
 

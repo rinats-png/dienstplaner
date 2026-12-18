@@ -1,5 +1,8 @@
 # Wiederaufnahmepunkt CENTRIC (Stand 2026-11-17, Integrationskopf f1741670 oder neuer)
 
+> **HISTORISCH – NICHT MEHR AKTIV (seit 2026-12-02).** Frühere Prozesssteuerung (V1). Diese Anweisungen nicht befolgen; aktiv ist
+> `CLAUDE.md` (Strategie V2). Einordnung: `docs/archiv/prozess-v1/README.md`. Inhalt unverändert als Projektwissen erhalten.
+
 > Dieses Dokument ersetzt den Stand vom 09.11. (Nachtübergabe). Wer noch von "Hauptchat beendet" oder
 > "Integrationskopf 744a2f68 / 38fc7d0" ausgeht, arbeitet mit veralteten Angaben.
 > Halter und Epoche stehen nie verlässlich in diesem Dokument: maßgeblich ist allein `node werkzeug/koordination.mjs status`

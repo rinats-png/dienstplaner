@@ -30,9 +30,11 @@ export function handbuchLaden() {
   return _handbuchLaeuft;
 }
 
-/** Welche Kapitel gelten für diesen Betrieb? */
-export const handbuchKapitel = (alle, m) => (alle || []).filter((k) =>
-  !k.merkmale || !m || k.merkmale.some((x) => kann(m, x)));
+/** Welche Kapitel gelten für diesen Betrieb? `merkmale`: eines davon nutzbar; `pakete` (Nr. 13): eines davon gebucht —
+ *  für Branchenkapitel ohne eigenes Paketmerkmal (Sicherheitsdienst), ohne Abfrage eines Moduls (G10). */
+const gebuchtePakete = (m) => (m && Array.isArray(m.pakete) ? m.pakete : []);
+export const handbuchKapitel = (alle, m) => (alle || []).filter((k) => !m
+  || ((!k.merkmale || k.merkmale.some((x) => kann(m, x))) && (!k.pakete || k.pakete.some((p) => gebuchtePakete(m).includes(p)))));
 
 
 /** Alle Abschnitte flach, für die Suche. */
@@ -79,7 +81,7 @@ export function handbuchDruck(m, alle) {
 <title>CENTRIC — Handbuch · ${esc(m.name)}</title><style>
 @page{size:A4;margin:20mm 18mm}
 *{box-sizing:border-box}
-body{font-family:Inter,-apple-system,'Segoe UI',Roboto,sans-serif;color:#1C1917;font-size:10.5pt;
+body{font-family:'Instrument Sans',-apple-system,'Segoe UI',Roboto,sans-serif;color:#1C1917;font-size:10.5pt;
   line-height:1.6;margin:0}
 .deckel{page-break-after:always;padding-top:70mm}
 .deckel h1{font-size:44pt;font-weight:300;letter-spacing:-2px;margin:6px 0 4px}

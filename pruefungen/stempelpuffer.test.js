@@ -221,7 +221,7 @@ describe("Senden: Reihenfolge, Wiederholung, Quittung", () => {
     const t = Date.parse("2026-11-06T06:00:00Z");
     await PUF.abarbeiten(sp, "i1", async () => ok("start"), { jetzt: () => t });
     expect((await sp.alle())[0].zustand).toBe("bestaetigt");
-    expect(pufferZustandText((await sp.alle())[0])).toBe("bestätigt");
+    expect(pufferZustandText((await sp.alle())[0])).toBe("übertragen");
     await PUF.erfassen(sp, { art: "ende", inhaber: "i1" });
     await PUF.abarbeiten(sp, "i1", async () => ({ status: 0, daten: null }), { jetzt: () => t + PUF.BESTAETIGT_HALTEN_MS + 1 });
     expect((await sp.alle()).map((x) => x.zustand)).toEqual(["wartet"]);

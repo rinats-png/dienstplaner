@@ -10,7 +10,7 @@
    hier steht.
 
    Wegwerfdaten: genau zwei Räume, ppg-gate-a und ppg-gate-b, jeder mit
-   einem Betrieb. Alle Namen tragen die Kennzeichnung „PPG-GATE". Weg
+   einem Betrieb. Alle Namen tragen die Kennzeichnung „WEGWERFPROBE". Weg
    damit nur über werkzeug/staging-aufraeumen.mjs.
 
    Liegen von einem früheren Lauf noch Reste in diesen beiden Räumen, bricht
@@ -36,7 +36,7 @@ const GRENZE_TAGESWECHSEL_S = 300;
 const BASIS = "http://127.0.0.1:3000";
 const RAUM_A = "ppg-gate-a";
 const RAUM_B = "ppg-gate-b";
-const MARKE = "PPG-GATE";
+const MARKE = "WEGWERFPROBE";
 const NAME = "STAGING-SMOKE";
 
 /* --------------------------- Aufruf absichern --------------------------- */
@@ -412,7 +412,17 @@ await abschnitt("D1g: Feed-Widerruf bei Autoritätsentzug, Reaktivierung", async
   const aktiv = await status("aktiv");
   const nachReakt = await http(`/kalender/feed/${alt}.ics`);
   pruef("wieder aktiv: der alte Verweis bleibt 404", aktiv === 200 && nachReakt.status === 404, `aktiv ${aktiv} · feed ${nachReakt.status}`);
+  /* S1: Ein bloßes „aktiv“ öffnet nichts; der Zugang ruht, bis die Leitung neu einlädt (oder der Betreiber entsperrt). */
+  const ruhend = await anmelden(C.f);
+  pruef("wieder aktiv: Anmeldung mit dem alten Code abgewiesen", ruhend.status === 403 && !ruhend.token, `Status ${ruhend.status}`);
+  const ein = await http("/api/einladung", { methode: "POST", token: T.l, rumpf: { personId: "f", bestaetigung: { zugangscode: C.l } } });
+  const an = await http("/api/einladung/annehmen", { methode: "POST", rumpf: { einladung: merken(ein.d.einladung) } });
+  const alterCode = C.f;
+  C.f = merken(an.d.zugangscode);
   T.f = (await anmelden(C.f)).token;
+  const alt2 = await anmelden(alterCode);
+  pruef("neue Einladung der Leitung: neuer Code gilt, der alte nicht mehr", ein.status === 200 && an.status === 200 && !!T.f
+    && !alt2.token, `einladen ${ein.status} · annehmen ${an.status} · alter Code ${alt2.status}`);
   const neu = merken((await http("/kalender/einrichten", { methode: "POST", token: T.f, rumpf: {} })).d.geheim);
   await http("/kalender/daten", { methode: "POST", token: T.f, rumpf: { geheim: neu, name: "F", betrieb: "Gate A", termine } });
   const fNeu = await http(`/kalender/feed/${neu}.ics`);

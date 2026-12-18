@@ -1,0 +1,599 @@
+#!/usr/bin/env bash
+# =====================================================================
+#  ausliefern.sh — Wechsel centric-dp:@VOR_KURZ@ -> centric-dp:@NEU_KURZ@ (Digest = D_NEU, Image-ID nach dem Bau auf dem VPS)
+#  mit Sicherung vorher, Rückwegsatz, Kontrollen und Rücksprungschutz. Entsteht aus ausliefern.sh.vorlage über erzeugen.sh;
+#  Werte der Auslieferung stehen nur in den festen Werten unten, der Ablauf ist für alle Auslieferungen gleich.
+#
+#  Rücksprungschutz: Ein Wechsel kennt keinen Abbild-Rückweg nach dem Start des neuen Abbilds. Hat das neue Abbild gestartet
+#  (Phase wechsel und später), bleibt bei jedem Fehler und bei jedem Abbruch der Dienst aus (R0): das neue Abbild wird angehalten,
+#  Bildzeile und CENTRIC_PROD_IMAGE bleiben unverändert, der Rückwegsatz wird als verbraucht umbenannt. Es folgt der Datenrückweg auf dem
+#  neuen Stand nach Anleitung (RESTORE-ANLEITUNG.md), nie ein Start des bisherigen Abbilds über die vom neuen Stand beschriebenen Daten.
+#  Der Neustart des bisherigen Stands VOR dem Start des neuen Abbilds (Phase gestoppt, umgestellt) ist kein Rücksprung; er läuft nur nach
+#  der Prüfung `ruecksprung.sh --pruefen=neustart`. Jede Prüfung (`--pruefen=…`) mit einem Ausgang außer 0, ein fehlendes Skript und eine
+#  fehlende Freigabeliste heißen: nicht starten, Dienst bleibt aus (R0).
+#
+#  Aufruf (als admin auf dem VPS, ohne sudo):
+#    ausliefern.sh vorpruefen              rein lesend, Vordergrund
+#    ausliefern.sh ausliefern <Digest>     nur mit dem vollen freigegebenen Digest NEU;
+#                                          startet abgekoppelt (setsid), übersteht ssh-Abbruch
+#    ausliefern.sh status                  Statuszeile, Laufzustand, letzte Protokollzeilen
+#    ausliefern.sh zurueck <Digest-VOR>    Wiederanlauf des bisherigen Stands, nur solange das neue Abbild nie gestartet wurde
+#                                          (die Marke nennt kein neueres Abbild) und nur nach bestandener Prüfung; sonst Verweigerung
+#
+#  Endzeilen: ERFOLG | ABGEBROCHEN_OHNE_AENDERUNG | ZURUECKGEROLLT (nur: bisheriger Stand wieder gestartet, neues Abbild nie gestartet)
+#             | HANDLUNG_NOETIG (auch: R0, Dienst aus)
+#  Protokoll und Status: ~/ausl-@NEU_KURZ@/ (lauf-<Zeit>.log, status.txt). Sperre gegen Doppelstart.
+#  Abbruch eines laufenden Laufs: kill -TERM <pid aus status> -> Verhalten nach Phase.
+#  Gibt keine Geheimnisse aus (auch nie Werte oder andere Inhalte der .env, nur Schaltername und
+#  gesetzt/nicht gesetzt); Daten (data/) werden nie zurückgespielt, zustand/ nie.
+# =====================================================================
+set -Eeuo pipefail
+umask 077
+
+# ---------- feste Werte (Betrieb) ----------
+readonly D_NEU="@NEU_DIGEST@"   # Image-ID nach dem Bau auf dem VPS (docker image inspect --format '{{.Id}}' centric-dp:@NEU_KURZ@), Form sha256:<64 hex>
+readonly REV_NEU="@NEU_REV@"
+readonly TAG_NEU="centric-dp:@NEU_KURZ@"
+# Wächter: Solange D_NEU nicht eingetragen ist, läuft kein Modus (auch nicht vorpruefen/status/zurueck); nichts wird berührt.
+[[ "$D_NEU" =~ ^sha256:[0-9a-f]{64}$ ]] || { echo "ABBRUCH: D_NEU nicht eingetragen (Platzhalter). Nach dem VPS-Bau die Image-ID eintragen, Attrappentest und Review wiederholen. Nichts verändert." >&2; exit 2; }
+# Bisheriger Stand (VOR): läuft jetzt; Ziel des Wiederanlaufs, solange das neue Abbild nie gestartet wurde.
+readonly D_VOR="@VOR_DIGEST@"
+readonly REV_VOR="@VOR_REV@"
+readonly TAG_VOR="centric-dp:@VOR_KURZ@"
+readonly REF_NEU="centric-dp@$D_NEU"     # Referenzform für CENTRIC_PROD_IMAGE (löst lokal auf)
+readonly REF_VOR="centric-dp@$D_VOR"
+readonly DIENST="centric-dp-web"
+readonly URL_GESUND="https://app.centric-dienstplanung.de/gesund"
+# BL-K1-15 (Erfolgskontrolle der Zugangssperre). Betreiberentscheidung 10b (Muster teilen): Nur eine GESCHLOSSENE Zugangssperre löst R0 aus.
+# SPERRMUSTER: Logzeilen des Servers, die eine geschlossene oder nicht prüfbare Sperre melden (Rücksprung, Sperre nach Rücksprung, FEHLER-Zeilen,
+# Buch ohne Zugangscode bzw. Konto-Zugang "Bis zur Klärung gilt kein ..."). Der Erstinbetriebnahme-Hinweis "ALARM Widerrufstand (Hinweis, keine Sperre)"
+# gehört bewusst NICHT dazu. WARNMUSTER: Warnzeilen ohne geschlossene Sperre (laufende Rücksprungprüfung gescheitert, Nachzug fehlt, einzelne Konten,
+# Hinweis nicht eingeordnet): werden gezählt und vermerkt, halten den Dienst aber nicht an. Zeilen des SPERRMUSTER zählen nie als Warnung.
+readonly SPERRMUSTER='ALARM Widerrufstand: Rücksprung erkannt|ALARM Widerrufstand: Sperre nach Rücksprung|FEHLER Widerrufstand|FEHLER Rücksprung|WARNUNG Widerrufbuch: .*Bis zur Klärung gilt kein|WARNUNG Konto-Widerrufbuch: .*Bis zur Klärung gilt kein|FEHLER Löschbuch'
+readonly WARNMUSTER='WARNUNG Widerrufstand|WARNUNG Rücksprungprüfung|ALARM Widerrufstand: laufende Rücksprungprüfung|WARNUNG Widerrufbuch|WARNUNG Konto-Widerrufbuch|WARNUNG Löschbuch: Stand-Marken'
+# Abfrage von /gesund?detail=1 im Container (nur dort erlaubt: Gegenstelle 127.0.0.1, kein X-Forwarded-For). Ausgabe genau eine Zeile:
+# ZUGANG OFFEN | ZUGANG GESCHLOSSEN <Arten> | ZUGANG UNKLAR. Neuere Abbilder liefern das Feld zugangssperre; ältere (ohne Feld) werden
+# an den Prüftexten von widerrufbuch/kontowiderrufbuch erkannt (Zeichenketten der geschlossenen Zustände, nicht der Hinweise).
+readonly SPERR_JS='const p=process.env.PORT||3000;fetch("http://127.0.0.1:"+p+"/gesund?detail=1",{signal:AbortSignal.timeout(20000)}).then(r=>r.json()).then(j=>{const z=j&&j.zugangssperre;if(z&&typeof z.geschlossen==="boolean"){console.log(z.geschlossen?"ZUGANG GESCHLOSSEN "+(Array.isArray(z.arten)?z.arten.join(","):""):"ZUGANG OFFEN");return}const q=j&&j.pruefungen;if(!q||!q.widerrufbuch||!q.kontowiderrufbuch){console.log("ZUGANG UNKLAR");return}const t=[q.widerrufbuch.text,q.kontowiderrufbuch.text].map(x=>String(x||"")).join(" | ");console.log(/Rücksprung des Widerrufstands|nur der Betreiberzugang gilt|Raum\/Räume gesperrt|nicht prüfbar: kein/.test(t)?"ZUGANG GESCHLOSSEN (Prüftext)":"ZUGANG OFFEN")}).catch(()=>console.log("ZUGANG UNKLAR"))'
+readonly ZEILE_NEU="    image: $TAG_NEU"
+readonly ZEILE_VOR="    image: $TAG_VOR"
+# Schalter, die vor der Auslieferung aus (nicht gesetzt) sein müssen. Die Liste setzt der Generator: CENTRIC_PLAN_NACHTRAG steht nur
+# darin, wenn das Rückwegabbild den Schalter nicht kennt (git-Prüfung auf server/lib/schalter.mjs der VOR-Revision; unlesbar = bleibt in der Liste).
+readonly SCHALTER=(@SCHALTER_LISTE@)
+# Cron der Sicherung (UTC): täglich 02:30 Sicherung, am 3. um 04:15 Probe.
+readonly CRON_ABSTAND_START=60   # Minuten frei vor dem nächsten Cronlauf beim Start
+readonly CRON_ABSTAND_WECHSEL=20 # Minuten frei vor dem nächsten Cronlauf vor dem Anhalten
+readonly CRON_NACHLAUF=30        # Minuten nach einem Cronstart gesperrt
+
+APP=/opt/apps/centric-dienstplanung
+SICH="$HOME/centric-sicherung"
+SICH_ENV="$HOME/.config/centric-sicherung/env"
+STATUSV="$HOME/sicherung"
+BUILD_NEU="$HOME/build-@NEU_KURZ@"
+BUILD_VOR="$HOME/build-@VOR_KURZ@"
+REL="$HOME/ausl-@NEU_KURZ@"
+SCHLAF=2
+SPERR_ABSTAND=15   # Sekunden zwischen der ersten Messung der Zugangssperre und der Endkontrolle vor ERFOLG (der Rückfallweg liest bis zu 10 s alte Zustände)
+export PATH=/usr/local/bin:/usr/bin:/bin
+
+# ---------- nur für Attrappentests: Überschreiben nur unter /tmp ----------
+if [[ -n "${AUSL_TEST_WURZEL:-}" ]]; then
+  [[ "$AUSL_TEST_WURZEL" == /tmp/* && -d "$AUSL_TEST_WURZEL/bin" ]] || { echo "AUSL_TEST_WURZEL ungültig"; exit 2; }
+  T="$AUSL_TEST_WURZEL"
+  APP="$T/app"; SICH="$T/sich"; SICH_ENV="$T/sich-env"; STATUSV="$T/status"
+  BUILD_NEU="$T/build-neu"; BUILD_VOR="$T/build-vor"; REL="$T/rel"
+  SCHLAF=0
+  SPERR_ABSTAND="${AUSL_TEST_SPERR_ABSTAND:-0}"
+  export PATH="$T/bin:$PATH"
+fi
+readonly APP SICH SICH_ENV STATUSV BUILD_NEU BUILD_VOR REL SCHLAF SPERR_ABSTAND
+# Sperre und Marke liegen im Anwendungsverzeichnis und gelten damit für alle Aufrufer gemeinsam (dieses Skript, vps-deploy.sh, deploy.sh):
+# .deploy.lock gegen Doppelstart, .neu-gestartet = Zeit, Bild-ID und Aufrufer jedes Starts eines neuen Abbilds (letzte Zeile gilt).
+readonly SPERRE="$APP/.deploy.lock" STATUS_DATEI="$REL/status.txt" NEU_MARKE="$APP/.neu-gestartet"
+SELBST="$(readlink -f "${BASH_SOURCE[0]}")"
+readonly SELBST
+readonly RUECKSPRUNG="$BUILD_NEU/deploy/ruecksprung.sh" FREIGABEN="$BUILD_NEU/deploy/FREIGEGEBENE-IMAGES.md" ABSCHALTEN="$BUILD_NEU/deploy/abschalten.sh"
+jetzt() { if [[ -n "${AUSL_TEST_WURZEL:-}" && -n "${AUSL_TEST_JETZT:-}" ]]; then echo "$AUSL_TEST_JETZT"; else date -u +%s; fi; }
+zeit() { date -u +%Y-%m-%dT%H:%M:%SZ; }
+meld() { printf '%s %s\n' "$(date -u +%H:%M:%S)" "$*" || true; }
+phase() { PHASE="$1"; meld "== Phase: $1"; status_setzen "LAEUFT pid=$$ modus=${MODUS:-?} phase=$1 seit=$(zeit) log=${LOG:-}"; }
+status_setzen() { [[ -n "${LOG:-}" ]] || return 0; printf '%s\n' "$*" >"$STATUS_DATEI.neu" && mv -f "$STATUS_DATEI.neu" "$STATUS_DATEI" || true; }
+
+dc() { local t="$1"; shift; timeout "$t" docker compose --project-directory "$APP" -f "$APP/compose.yml" -f "$APP/compose.override.yml" "$@"; }
+insp() { timeout 30 docker inspect -f "$1" "$DIENST" 2>/dev/null || echo "-"; }
+bild_id() { timeout 30 docker image inspect --format '{{.Id}}' "$1" 2>/dev/null || echo "-"; }
+json_feld() { python3 -I -c 'import json,sys
+try: d=json.load(open(sys.argv[1]))
+except Exception: print(""); sys.exit(0)
+v=d.get(sys.argv[2]); print("" if v is None else v)' "$1" "$2"; }
+json_text_feld() { python3 -I -c 'import json,sys
+try: d=json.loads(sys.argv[1])
+except Exception: print(""); sys.exit(0)
+v=d.get(sys.argv[2]); print("" if v is None else v)' "$1" "$2"; }
+haertung_trocken() { # $1 Build-Verzeichnis (NEU oder VOR): Härtung config als Trockenlauf (rein lesend)
+  CENTRIC_VERZ="$APP" timeout 120 "$1/deploy/haertung-pruefen.sh" config --trocken
+}
+bilder_ok() { # beide Bilder (VOR, NEU) per Digest-Referenz UND per Tag (Compose startet den Tag) = erwartete ID
+  [[ "$(bild_id "$REF_NEU")" == "$D_NEU" && "$(bild_id "$TAG_NEU")" == "$D_NEU" &&
+     "$(bild_id "$REF_VOR")" == "$D_VOR" && "$(bild_id "$TAG_VOR")" == "$D_VOR" ]]
+}
+dienst_laeuft() { # Container läuft wirklich und ist healthy
+  [[ "$(insp '{{.State.Running}}')" == true && "$(insp '{{.State.Health.Status}}')" == healthy ]]
+}
+override_zeile() { grep -E '^    image: ' "$APP/compose.override.yml" 2>/dev/null || true; }
+
+# Nächster Cronstart (Epoche) ab $1 und letzter Cronstart vor $1.
+cron_naechster() {
+  local t="$1" best="" d s
+  for d in -1 0 1 2 31 32; do
+    s=$(date -u -d "@$((t + d * 86400))" +%Y-%m-%d)
+    for c in "$(date -u -d "$s 02:30" +%s)" "$( [[ "${s:8:2}" == 03 ]] && date -u -d "$s 04:15" +%s || echo 0)"; do
+      [[ "$c" -gt 0 ]] || continue
+      if [[ "$2" == vor && "$c" -ge "$t" ]] && { [[ -z "$best" ]] || [[ "$c" -lt "$best" ]]; }; then best="$c"; fi
+      if [[ "$2" == nach && "$c" -le "$t" ]] && { [[ -z "$best" ]] || [[ "$c" -gt "$best" ]]; }; then best="$c"; fi
+    done
+  done
+  echo "${best:-0}"
+}
+cron_frei() { # $1 Minuten Abstand nach vorn; gibt 0 zurück, wenn frei
+  local t n l
+  t=$(jetzt); n=$(cron_naechster "$t" vor); l=$(cron_naechster "$t" nach)
+  CRON_INFO="nächster Sicherungs-Cron $(date -u -d "@$n" +%d.%m.%H:%M) UTC (in $(((n - t) / 60)) min)"
+  [[ $((n - t)) -ge $(($1 * 60)) && $((t - l)) -ge $((CRON_NACHLAUF * 60)) ]]
+}
+
+
+# ---------- Rücksprungschutz: Prüfung durch ruecksprung.sh des neuen Builds ----------
+# Fragt `ruecksprung.sh --pruefen=<art> <Bild-ID>` (ändert nichts, schreibt kein Protokoll). Referenzform für lokal gebaute Bilder:
+# centric-dp@<Bild-ID>. Die Freigabeliste liegt im Build (nicht auf dem VPS-Weg); Daten und Zustand liegen unter $APP.
+# art: ausliefern (Namenssperre, Inhalt, Spuren) | neustart (nur Spuren und Zustand, keine Namenssperre) | schutz (das Bild trägt die Module).
+# Jeder Ausgang außer 0, ein fehlendes Skript und eine fehlende Liste sind Verweigerung (fail-closed). GATE_AUS enthält die letzte Meldungszeile.
+GATE_AUS=""
+schutz_gate() { # $1 art, $2 Bild-ID
+  local rc=0
+  GATE_AUS=""
+  [[ "$2" =~ ^sha256:[0-9a-f]{64}$ ]] || { GATE_AUS="Bild-ID ungültig"; return 2; }
+  [[ -f "$RUECKSPRUNG" && -f "$FREIGABEN" ]] || { GATE_AUS="ruecksprung.sh oder Freigabeliste im Build fehlt"; return 4; }
+  GATE_AUS="$(CENTRIC_VERZ="$APP" CENTRIC_FREIGABEN="$FREIGABEN" CENTRIC_BILD_REPO=centric-dp timeout 300 /bin/bash "$RUECKSPRUNG" "--pruefen=$1" "$2" 2>&1 </dev/null)" || rc=$?
+  if ((rc != 0)); then GATE_AUS="Ausgang $rc: $(tail -n 1 <<<"$GATE_AUS" | cut -c1-200)"; fi
+  return "$rc"
+}
+# ---------- Schalter-Vorabprüfung (rein lesend; nur Namen und gesetzt/nicht gesetzt, nie Werte) ----------
+# Gesetzt heißt: in .env als Zuweisung (NAME=…, export NAME=…, NAME: …, auch leer) oder als reine NAME-Zeile (Wert aus der Umgebung;
+# Kommentarzeilen und ähnlich benannte Namen zählen nicht), in compose.yml/compose.override.yml
+# oder in der aufgelösten Compose-Konfiguration erwähnt, oder in der Umgebung des laufenden Containers vorhanden.
+# Nicht lesbare Quelle = nicht geprüft = Fehler (fail-closed). Ausgaben enthalten nie Zeilen aus diesen Quellen.
+schalter_pruefen() {
+  local s n rc cfg="" cenv="" cfg_ok=1 cenv_ok=1 gesetzt=0 unklar=0 q erg
+  if ! cfg=$(dc 60 config 2>/dev/null); then cfg_ok=0; fi
+  if cenv=$(timeout 30 docker inspect -f '{{range .Config.Env}}{{println .}}{{end}}' "$DIENST" 2>/dev/null); then
+    grep -q '^PATH=' <<<"$cenv" || cenv_ok=0     # Plausibilität: eine echte Container-Umgebung hat PATH
+  else cenv_ok=0; fi
+  [[ -r "$APP/.env" && -r "$APP/compose.yml" && -r "$APP/compose.override.yml" ]] || { meld "  FEHLER  Schalter: .env/compose.yml/compose.override.yml nicht lesbar"; unklar=1; }
+  [[ $cfg_ok -eq 1 ]] || { meld "  FEHLER  Schalter: aufgelöste Compose-Konfiguration nicht lesbar"; unklar=1; }
+  [[ $cenv_ok -eq 1 ]] || { meld "  FEHLER  Schalter: Container-Umgebung nicht lesbar"; unklar=1; }
+  for s in "${SCHALTER[@]}"; do
+    q=""
+    rc=0; n=$(grep -cE "^[[:space:]]*(export[[:space:]]+)?${s}[[:space:]]*([=:#]|\$)" "$APP/.env" 2>/dev/null) || rc=$?
+    if [[ $rc -ge 2 ]]; then unklar=1; q+=" .env(nicht-lesbar)"; elif [[ "$n" -gt 0 ]]; then q+=" .env"; fi
+    rc=0; n=$(cat "$APP/compose.yml" "$APP/compose.override.yml" 2>/dev/null | grep -cE "(^|[^A-Za-z0-9_])${s}([^A-Za-z0-9_]|\$)") || rc=$?
+    if [[ $rc -ge 2 ]]; then unklar=1; q+=" compose(nicht-lesbar)"; elif [[ "$n" -gt 0 ]]; then q+=" compose"; fi
+    if [[ $cfg_ok -eq 1 ]]; then
+      rc=0; n=$(grep -cE "(^|[^A-Za-z0-9_])${s}([^A-Za-z0-9_]|\$)" <<<"$cfg") || rc=$?
+      [[ "$n" -gt 0 ]] && q+=" compose-aufgeloest"
+    fi
+    if [[ $cenv_ok -eq 1 ]]; then
+      rc=0; n=$(grep -cE "^${s}=" <<<"$cenv") || rc=$?
+      [[ "$n" -gt 0 ]] && q+=" Container"
+    fi
+    if [[ -n "$q" ]]; then erg="GESETZT in:$q"; gesetzt=$((gesetzt + 1)); else erg="nicht gesetzt (.env, compose, Container)"; fi
+    meld "  Schalter $s: $erg"
+  done
+  if [[ $gesetzt -gt 0 ]]; then meld "  FEHLER  Rückweg-Bedingung verletzt: $gesetzt Schalter gesetzt (müssen aus sein)"; fi
+  [[ $gesetzt -eq 0 && $unklar -eq 0 ]]
+}
+
+# ---------- Marke des zuletzt gestarteten Abbilds ----------
+# MARKE_ID = Bild-ID der letzten Zeile ("" = noch nie eine Marke). Rückgabe 1: Marke vorhanden, aber nicht eindeutig lesbar (gilt als Verweigerung).
+MARKE_ID=""
+marke_lesen() {
+  local z
+  MARKE_ID=""
+  [[ -e "$NEU_MARKE" || -L "$NEU_MARKE" ]] || return 0
+  [[ -f "$NEU_MARKE" && ! -L "$NEU_MARKE" ]] || return 1
+  z="$(tail -n 1 "$NEU_MARKE" 2>/dev/null)" || return 1
+  [[ "$z" =~ ^[0-9TZ:-]+\ (sha256:[0-9a-f]{64})\ [a-z-]+$ ]] || return 1
+  MARKE_ID="${BASH_REMATCH[1]}"
+}
+# Ein Wiederanlauf des bisherigen Stands ist nur zulässig, solange keine Marke ein anderes (neueres) Abbild nennt.
+marke_erlaubt_neustart() { marke_lesen && [[ -z "$MARKE_ID" || "$MARKE_ID" == "$D_VOR" ]]; }
+
+# ---------- Vorprüfung (rein lesend) ----------
+VP_FEHLER=0
+vp() { if eval "$2" >/dev/null 2>&1; then meld "  ok      $1"; else meld "  FEHLER  $1"; VP_FEHLER=$((VP_FEHLER + 1)); fi; }
+vorpruefen() { # $1 = erwarteter Zustand: vor | neu
+  local soll="${1:-vor}" d_soll zeile_soll
+  # shellcheck disable=SC2034  # zeile_soll und d_soll werden in den vp-Ausdrücken ausgewertet (eval)
+  case "$soll" in
+    neu) d_soll=$D_NEU; zeile_soll=$ZEILE_NEU ;;
+    *) d_soll=$D_VOR; zeile_soll=$ZEILE_VOR ;;
+  esac
+  VP_FEHLER=0
+  meld "Vorprüfung (lesend), erwarteter Ist-Stand: $soll"
+  vp "nicht root" '[[ $EUID -ne 0 ]]'
+  vp "Werkzeuge vorhanden" 'command -v docker && command -v python3 && command -v sha256sum && command -v curl && command -v flock && command -v setsid && command -v timeout'
+  vp "Anwendungsverzeichnis vollständig" '[[ -f "$APP/compose.yml" && -f "$APP/compose.override.yml" && -f "$APP/.env" && -d "$APP/data" && -d "$APP/zustand" ]]'
+  vp "Bild NEU per Digest-Referenz = $D_NEU" '[[ "$(bild_id "$REF_NEU")" == "$D_NEU" ]]'
+  vp "Bild NEU per Tag $TAG_NEU = Digest" '[[ "$(bild_id "$TAG_NEU")" == "$D_NEU" ]]'
+  vp "Bild NEU Revision $REV_NEU" '[[ "$(timeout 30 docker image inspect --format "{{index .Config.Labels \"org.opencontainers.image.revision\"}}" "$REF_NEU")" == "$REV_NEU" ]]'
+  vp "Bild VOR (bisher laufend) per Digest-Referenz = $D_VOR" '[[ "$(bild_id "$REF_VOR")" == "$D_VOR" ]]'
+  vp "Bild VOR per Tag $TAG_VOR = Digest" '[[ "$(bild_id "$TAG_VOR")" == "$D_VOR" ]]'
+  vp "Bild VOR Revision $REV_VOR" '[[ "$(timeout 30 docker image inspect --format "{{index .Config.Labels \"org.opencontainers.image.revision\"}}" "$REF_VOR")" == "$REV_VOR" ]]'
+  vp "laufender Dienst = $soll ($d_soll)" '[[ "$(insp "{{.Image}}")" == "$d_soll" ]]'
+  vp "laufender Dienst healthy" '[[ "$(insp "{{.State.Health.Status}}")" == healthy ]]'
+  vp "compose.override.yml genau eine Bildzeile = $soll" '[[ "$(override_zeile)" == "$zeile_soll" ]] && grep -q "^    pull_policy: never$" "$APP/compose.override.yml"'
+  vp "Sicherungskonfiguration CENTRIC_PROD_IMAGE = $soll" '[[ "$(grep -c "^CENTRIC_PROD_IMAGE=$([[ "$soll" == neu ]] && echo "$REF_NEU" || echo "$REF_VOR")$" "$SICH_ENV")" == 1 && "$(grep -c "^CENTRIC_PROD_IMAGE=" "$SICH_ENV")" == 1 ]]'
+  vp "Sicherungsskripte ausführbar" '[[ -x "$SICH/sicherung-ausser-haus.sh" && -x "$SICH/wiederherstellung-probe.sh" ]]'
+  vp "Hilfen NEU und VOR vorhanden" '[[ -x "$BUILD_NEU/deploy/haertung-pruefen.sh" && -x "$BUILD_VOR/deploy/haertung-pruefen.sh" && -r "$BUILD_NEU/deploy/deploy-smoke.mjs" && -r "$BUILD_NEU/deploy/sicherung/hilfen/bestaende-zaehlen.mjs" ]]'
+  vp "Rücksprungschutz: ruecksprung.sh, abschalten.sh und Freigabeliste im Build NEU" '[[ -f "$RUECKSPRUNG" && -f "$FREIGABEN" && -f "$ABSCHALTEN" ]]'
+  vp "Rücksprungschutz: Probelauf am Bild NEU weist die Module des Widerrufstands nach (Referenz centric-dp@<Bild-ID>)" 'schutz_gate schutz "$D_NEU"'
+  vp "Rücksprungschutz: Bild NEU besteht die Prüfung vor der Auslieferung" 'schutz_gate ausliefern "$D_NEU"'
+  vp "Rücksprungschutz: Neustart des bisherigen Stands bestünde die Prüfung (sonst bliebe der Dienst bei einem Abbruch vor dem Wechsel aus)" 'schutz_gate neustart "$D_VOR"'
+  vp "Marke neu-gestartet: eindeutig lesbar und nennt nicht ein anderes Abbild als das laufende" 'if [[ "$soll" == neu ]]; then marke_lesen && [[ "$MARKE_ID" == "$D_NEU" ]]; else marke_erlaubt_neustart; fi'
+  if [[ "$soll" == vor ]]; then
+    vp "Härtung config (trocken, NEU-Prüfer)" 'haertung_trocken "$BUILD_NEU"'
+    vp "Härtung config (trocken, VOR-Prüfer, wie beim Wiederanlauf)" 'haertung_trocken "$BUILD_VOR"'
+  fi
+  schalter_pruefen || VP_FEHLER=$((VP_FEHLER + 1))
+  local frei bedarf
+  frei=$(df -Pk "$APP" | awk 'NR==2{print $4}')
+  bedarf=$(( $(du -sk "$APP/data" "$APP/zustand" | awk '{s+=$1} END{print s}') * 3 + 524288 ))
+  vp "Platz: frei ${frei} KiB >= Bedarf ${bedarf} KiB (3x data+zustand + 512 MiB)" '[[ "$frei" -ge "$bedarf" ]]'
+  if cron_frei "$CRON_ABSTAND_START"; then meld "  ok      Cron-Fenster frei ($CRON_INFO)"; else meld "  FEHLER  Cron-Fenster nicht frei ($CRON_INFO; Abstand >= $CRON_ABSTAND_START min nötig)"; VP_FEHLER=$((VP_FEHLER + 1)); fi
+  if [[ -z "${IM_LAUF:-}" && -e "$SPERRE" ]] && ! flock -n "$SPERRE" true 2>/dev/null; then meld "  FEHLER  ein Lauf hält die Sperre"; VP_FEHLER=$((VP_FEHLER + 1)); else meld "  ok      kein laufender Auslieferungslauf"; fi
+  meld "Vorprüfung: $VP_FEHLER Fehler"
+  [[ $VP_FEHLER -eq 0 ]]
+}
+# ---------- Sicherung und Probe ----------
+sicherung_pruefen() { # $1 erwartetes Bild (Digest); setzt SNAP
+  local t0 rc=0 f="$STATUSV/status.json" z
+  t0=$(date -u +%s)
+  meld "Sicherung außer Haus läuft …"
+  "$SICH/sicherung-ausser-haus.sh" || rc=$?
+  SNAP=$(json_feld "$f" snapshot_id)
+  z=$(json_feld "$f" zeit)
+  meld "Sicherung: rc=$rc ergebnis=$(json_feld "$f" ergebnis) zeit=$z bild=$(json_feld "$f" bild) snapshot=${SNAP:0:12}"
+  [[ $rc -eq 0 ]] || { meld "Sicherung: Exitcode $rc"; return 1; }
+  [[ "$(json_feld "$f" ergebnis)" == ok ]] || { meld "Sicherung: ergebnis nicht ok"; return 1; }
+  [[ -n "$z" && "$(date -u -d "$z" +%s 2>/dev/null || echo 0)" -ge "$t0" && "$(stat -c %Y "$f")" -ge "$t0" ]] || { meld "Sicherung: status.json nicht aus diesem Lauf (veraltet)"; return 1; }
+  [[ "$(json_feld "$f" bild)" == "$1" ]] || { meld "Sicherung: falsches Bild"; return 1; }
+  [[ "$SNAP" =~ ^[0-9a-f]{64}$ ]] || { meld "Sicherung: keine Snapshot-Kennung"; return 1; }
+}
+probe_pruefen() { # $1 erwartetes Bild, $2 erwarteter Snapshot; setzt PROBE_ZUGAENGE
+  local t0 rc=0 f="$STATUSV/probe-status.json" z k
+  t0=$(date -u +%s)
+  meld "Wiederherstellungsprobe läuft …"
+  "$SICH/wiederherstellung-probe.sh" || rc=$?
+  z=$(json_feld "$f" zeit)
+  meld "Probe: rc=$rc ergebnis=$(json_feld "$f" ergebnis) zeit=$z gleich=$(json_feld "$f" gleich)/$(json_feld "$f" manifest) abw=$(json_feld "$f" abweichend) fehl=$(json_feld "$f" fehlend) ueber=$(json_feld "$f" ueberzaehlig) bestaende=$(json_feld "$f" bestaende_lesbar)/$(json_feld "$f" bestaende_erwartet) zugaenge=$(json_feld "$f" zugaenge) healthy=$(json_feld "$f" healthy)"
+  [[ $rc -eq 0 ]] || { meld "Probe: Exitcode $rc"; return 1; }
+  [[ "$(json_feld "$f" ergebnis)" == ok ]] || { meld "Probe: ergebnis nicht ok"; return 1; }
+  [[ -n "$z" && "$(date -u -d "$z" +%s 2>/dev/null || echo 0)" -ge "$t0" && "$(stat -c %Y "$f")" -ge "$t0" ]] || { meld "Probe: probe-status.json nicht aus diesem Lauf (veraltet)"; return 1; }
+  [[ "$(json_feld "$f" bild)" == "$1" ]] || { meld "Probe: falsches Bild"; return 1; }
+  [[ "$(json_feld "$f" snapshot_id)" == "$2" ]] || { meld "Probe: nicht der eben erstellte Snapshot"; return 1; }
+  for k in abweichend fehlend ueberzaehlig; do [[ "$(json_feld "$f" $k)" == 0 ]] || { meld "Probe: $k != 0"; return 1; }; done
+  [[ "$(json_feld "$f" manifest)" -gt 0 && "$(json_feld "$f" gleich)" == "$(json_feld "$f" manifest)" ]] || { meld "Probe: gleich != manifest"; return 1; }
+  [[ "$(json_feld "$f" bestaende_erwartet)" -gt 0 && "$(json_feld "$f" bestaende_lesbar)" == "$(json_feld "$f" bestaende_erwartet)" ]] || { meld "Probe: Bestände nicht vollständig lesbar"; return 1; }
+  [[ "$(json_feld "$f" healthy)" == ja ]] || { meld "Probe: nicht healthy"; return 1; }
+  PROBE_ZUGAENGE=$(json_feld "$f" zugaenge)
+}
+
+# ---------- Bausteine ----------
+zaehlen() { # Bestände/Zugänge auf data (read-only, ohne Netz) mit NEU-Werkzeug; Ausgabe JSON-Zeile
+  timeout 300 docker run --rm --network none --read-only --tmpfs /tmp --cap-drop ALL --security-opt no-new-privileges:true --memory 512m \
+    --user 1000:1000 --env-file <(grep '^CENTRIC_PFEFFER=' "$APP/.env") -e CENTRIC_DATEN=/data -e CENTRIC_ABLAGE=dateien \
+    -v "$APP/data:/data:ro" -v "$BUILD_NEU/deploy/sicherung/hilfen:/hilfen:ro" --pull never --entrypoint node "$REF_NEU" \
+    /hilfen/bestaende-zaehlen.mjs | tail -1
+}
+override_setzen() { # $1 alte Zeile, $2 neue Zeile
+  local f="$APP/compose.override.yml" tmp
+  [[ "$(override_zeile)" == "$1" || "$(override_zeile)" == "$2" ]] || return 1
+  tmp=$(mktemp "$APP/.compose.override.yml.XXXXXX")
+  awk -v a="$1" -v n="$2" '$0==a{print n; next}{print}' "$f" >"$tmp" && chmod 600 "$tmp" && mv -f "$tmp" "$f"
+  [[ "$(override_zeile)" == "$2" ]] && grep -q '^    pull_policy: never$' "$f"
+}
+sich_env_setzen() { # $1 Referenz
+  local tmp
+  tmp=$(mktemp "$(dirname "$SICH_ENV")/.env.XXXXXX")
+  awk -v r="$1" '/^CENTRIC_PROD_IMAGE=/{print "CENTRIC_PROD_IMAGE=" r; next}{print}' "$SICH_ENV" >"$tmp" && chmod 600 "$tmp" && mv -f "$tmp" "$SICH_ENV"
+  [[ "$(grep -c "^CENTRIC_PROD_IMAGE=$1$" "$SICH_ENV")" == 1 && "$(grep -c '^CENTRIC_PROD_IMAGE=' "$SICH_ENV")" == 1 ]]
+}
+gesund_warten() { # 150 s
+  local i h="-"
+  for ((i = 0; i < 75; i++)); do
+    h=$(insp '{{.State.Health.Status}}')
+    [[ "$h" == healthy ]] && break
+    sleep "$SCHLAF"
+  done
+  meld "Gesundheit: $h"
+  [[ "$h" == healthy ]]
+}
+kopieren() { # $1 Zielverzeichnis (leer, 0700). Kopie im abgeschotteten Container: nur dort lässt sich die Gruppe 1000
+  # der Datendateien erhalten (admin ist nicht Mitglied). Uid 1000, Zusatzgruppe nur die eigene, keine Capabilities, ohne Netz.
+  # Werkzeug-Image: das bisher laufende Bild VOR (vorhanden, in der Vorprüfung per Digest bestätigt).
+  timeout 600 docker run --rm --network none --read-only --cap-drop ALL --security-opt no-new-privileges:true --memory 512m \
+    --user 1000:1000 --group-add "$(id -g)" -v "$APP:/quelle:ro" -v "$1:/ziel" --pull never --entrypoint cp "$REF_VOR" \
+    -a /quelle/.env /quelle/compose.override.yml /quelle/data /quelle/zustand /ziel/
+}
+nachweis() { # Dateiliste + Prüfsummen von .env, compose.override.yml, data, zustand unter $1
+  # Verzeichnisgrößen sind Dateisystem-Verwaltung (schrumpfen nie) und zählen nicht; Vollständigkeit belegt die Pfadliste.
+  (cd "$1" && find .env compose.override.yml data zustand \( -type d -printf '%y %m %U:%G - %p -> %l\n' \) -o -printf '%y %m %U:%G %s %p -> %l\n' | LC_ALL=C sort &&
+    find .env compose.override.yml data zustand -type f -print0 | LC_ALL=C sort -z | xargs -0 -r sha256sum)
+}
+# docker logs mit stderr (der Server schreibt ALARM/FEHLER/WARNUNG mit console.error) und Zeitgrenze; bis zu drei Versuche bei vorübergehenden Fehlern.
+# Ausgabe: Zahl der Treffer von $1 seit $2. Scheitert docker logs auch nach der Wiederholung, ist das Ergebnis 1 (fail-closed, nie 0).
+# Mit einem dritten Argument folgt in einer zweiten Zeile die Zahl der Zeilen des Musters $3, die nicht zu $1 gehören (Warnungen ohne Sperre).
+logzaehlen() {
+  local i t rc=1
+  for ((i = 0; i < 3; i++)); do
+    if t=$(timeout 60 docker logs --since "$2" "$DIENST" 2>&1); then rc=0; break; fi
+    sleep "$SCHLAF"
+  done
+  if ((rc != 0)); then echo 1; return 0; fi
+  grep -cE "$1" <<<"$t" || true
+  if [[ -n "${3:-}" ]]; then { grep -E "$3" <<<"$t" || true; } | grep -cvE "$1" || true; fi
+}
+# Zugangssperre: Log (Muster geschlossener Zustände) und /gesund?detail=1 im Container. Rückgabe 0 nur, wenn beides offen ist; sonst setzt sie
+# SPERRBEFUND. Wiederholt wird nur bei technischen Fehlern (leere/unklare Antwort), nie bei einer gemeldeten Sperre. $2 = Bezeichnung im Protokoll.
+T_SPERR=0
+sperrkontrolle() {
+  local ok=0 x n w i zs
+  mapfile -t zs < <(logzaehlen "$SPERRMUSTER" "$1" "$WARNMUSTER")
+  n="${zs[0]:-1}"; w="${zs[1]:-0}"
+  meld "$2 Zugangssperre im Log: $n"; [[ "$n" == 0 ]] || { ok=1; SPERRBEFUND="Log"; }
+  # Warnzeilen ohne geschlossene Sperre: nur vermerken (Status, Protokoll), nie anhalten
+  [[ "$w" == 0 ]] || { meld "$2 Warnzeilen im Log ohne geschlossene Sperre: $w — vermerkt, kein Abbruch (Log prüfen)"; protokoll "WARNUNG: $w Warnzeile(n) im Log nach dem Wechsel, keine geschlossene Sperre, Dienst läuft weiter"; }
+  x=""
+  for ((i = 0; i < 3; i++)); do
+    x=$(timeout 60 docker exec -i "$DIENST" node -e "$SPERR_JS" </dev/null 2>/dev/null | tail -1 || true)
+    case "$x" in "ZUGANG OFFEN" | "ZUGANG GESCHLOSSEN"*) break ;; esac
+    sleep "$SCHLAF"
+  done
+  meld "$2 Zugangssperre /gesund?detail=1: ${x:-ZUGANG UNKLAR}"; [[ "$x" == "ZUGANG OFFEN" ]] || { ok=1; SPERRBEFUND="${SPERRBEFUND:+$SPERRBEFUND, }${x:-ZUGANG UNKLAR}"; }
+  T_SPERR=$(date -u +%s)
+  return $ok
+}
+# Endkontrolle unmittelbar vor ERFOLG, mindestens SPERR_ABSTAND Sekunden nach der letzten Messung (laufende Rücksprungprüfung, Buchschreiben, Cache).
+sperr_endkontrolle() {
+  local rest=$((SPERR_ABSTAND - ($(date -u +%s) - T_SPERR)))
+  if ((rest > 0)); then meld "Endkontrolle Zugangssperre: Wartezeit $rest s (mindestens $SPERR_ABSTAND s nach der ersten Messung)"; sleep "$rest"; fi
+  sperrkontrolle "$T_WECHSEL" Endkontrolle
+}
+kontrollen() { # $1 Digest, $2 Build-Verzeichnis, $3 Seit-Zeit (Epoche), $4 Soll-Zählung (JSON)
+  local ok=0 x n
+  x=$(insp '{{.Image}} {{.RestartCount}}'); meld "Kontrolle Bild/Neustarts: $x"; [[ "$x" == "$1 0" ]] || ok=1
+  if CENTRIC_VERZ="$APP" timeout 120 "$2/deploy/haertung-pruefen.sh" container; then meld "Kontrolle Härtung container: OK"; else meld "Kontrolle Härtung container: ABWEICHUNG"; ok=1; fi
+  x=$(timeout 120 docker exec -i "$DIENST" node - <"$2/deploy/deploy-smoke.mjs" 2>/dev/null | tail -1 || true); meld "Kontrolle Smoke: $x"; [[ "$x" == "SMOKE OK" ]] || ok=1
+  n=$(logzaehlen 'KRITISCH|WARNUNG: Anfrage mit X-Forwarded-For' "$3")
+  meld "Kontrolle Log KRITISCH/XFF: $n"; [[ "$n" == 0 ]] || ok=1
+  # BL-K1-15: eine geschlossene oder nicht prüfbare Zugangssperre ist KEIN Erfolg (der Server bleibt dabei healthy und /gesund antwortet 200)
+  sperrkontrolle "$3" Kontrolle || ok=1
+  x=$(zaehlen 2>/dev/null || true)
+  meld "Kontrolle Bestände: bestaende=$(json_text_feld "$x" bestaende) lesbar=$(json_text_feld "$x" lesbar) fehler=$(json_text_feld "$x" fehler) zugaenge=$(json_text_feld "$x" zugaenge) (Soll bestaende=$(json_text_feld "$4" bestaende) zugaenge=$(json_text_feld "$4" zugaenge))"
+  [[ -n "$(json_text_feld "$x" bestaende)" && "$(json_text_feld "$x" bestaende)" == "$(json_text_feld "$4" bestaende)" &&
+     "$(json_text_feld "$x" lesbar)" == "$(json_text_feld "$x" bestaende)" && "$(json_text_feld "$x" fehler)" == 0 &&
+     "$(json_text_feld "$x" zugaenge)" == "$(json_text_feld "$4" zugaenge)" ]] || ok=1
+  local i c="-"
+  for ((i = 0; i < 5; i++)); do c=$(curl -s -o /dev/null -w '%{http_code}' --max-time 20 "$URL_GESUND" || true); [[ "$c" == 200 ]] && break; sleep "$SCHLAF"; done
+  meld "Kontrolle /gesund von außen: $c"; [[ "$c" == 200 ]] || ok=1
+  return $ok
+}
+protokoll() { printf '%s ausliefern.sh %s\n' "$(zeit)" "$*" >>"$APP/betrieb-protokoll.log" 2>/dev/null || true; }
+
+# ---------- R0 und Wiederanlauf (kein Abbild-Rückweg nach dem Start des neuen Abbilds) ----------
+# R0: den Dienst anhalten (abschalten.sh des Builds, Rückfall dc stop), Bildzeile und CENTRIC_PROD_IMAGE NICHT verändern. Gelingt es, ist das
+# Ergebnis HANDLUNG_NOETIG mit R0; der Datenrückweg auf dem neuen Stand ist Sache der Anleitung. Rückgabe 0 nur, wenn der Dienst wirklich aus ist.
+r0_anhalten() {
+  local rc=0
+  [[ -f "$ABSCHALTEN" ]] && { CENTRIC_VERZ="$APP" timeout 180 /bin/bash "$ABSCHALTEN" >/dev/null 2>&1 || rc=$?; } || rc=1
+  if ((rc != 0)); then dc 180 stop "$DIENST" >/dev/null 2>&1 || true; fi
+  [[ "$(insp '{{.State.Running}}')" == false ]]
+}
+r0_nach_wechsel() { # Phase wechsel: das neue Abbild hat gestartet und kann geschrieben haben
+  meld "R0: kein Rücksprung auf $TAG_VOR, das neue Abbild hat gestartet. Dienst wird angehalten; Bildzeile und CENTRIC_PROD_IMAGE bleiben auf NEU."
+  protokoll "R0 nach Start des neuen Abbilds (kein Abbild-Rückweg)"
+  meld "Rückwegsätze und Sicherungen von vor dem Wechsel NICHT zurückspielen (das neue Abbild hat gestartet): $(ls -d "$APP"/.vor-* "$APP"/.rueck-* 2>/dev/null | tr '\n' ' ')"
+  # Die Sicherungskonfiguration zeigt auf NEU: Der Stand in data/ und zustand/ stammt nicht mehr vom bisherigen Abbild.
+  sich_env_setzen "$REF_NEU" || meld "Hinweis: CENTRIC_PROD_IMAGE nicht auf NEU umstellbar (von Hand abgleichen)"
+  if r0_anhalten; then
+    meld "R0 erreicht: Dienst aus."
+    return 0
+  fi
+  meld "R0 NICHT sicher erreicht: Dienst sofort von Hand prüfen und anhalten."
+  return 1
+}
+vor_neustart() { # Wiederanlauf von VOR, solange NEU nie gestartet wurde; Bildzeile NEU -> VOR nur, wenn sie umgestellt war
+  marke_erlaubt_neustart || { meld "Marke neu-gestartet nennt ein neueres Abbild oder ist nicht lesbar: kein Wiederanlauf des bisherigen Stands"; return 1; }
+  schutz_gate neustart "$D_VOR" || { meld "Wiederanlauf von VOR verweigert (Rücksprungschutz: $GATE_AUS): Dienst bleibt aus (R0)"; return 1; }
+  { [[ "$(override_zeile)" == "$ZEILE_VOR" ]] || override_setzen "$ZEILE_NEU" "$ZEILE_VOR"; } && [[ "$(override_zeile)" == "$ZEILE_VOR" ]] &&
+    dc 300 up -d --pull never "$DIENST" && gesund_warten && [[ "$(insp '{{.Image}}')" == "$D_VOR" ]]
+}
+
+# ---------- Ablauf und Ende ----------
+PHASE="vor"; ERGEBNIS=""; GRUND=""; SIGNAL=""; R=""; T_WECHSEL=0; Z_VORHER=""; SPERRBEFUND=""
+stopp() { GRUND="$*"; exit 1; }
+beenden() {
+  local rc=$?
+  trap - EXIT; trap '' INT TERM HUP; set +e
+  if [[ -z "$ERGEBNIS" ]]; then
+    meld "Abbruch in Phase '$PHASE' (rc=$rc${SIGNAL:+, Signal $SIGNAL}): ${GRUND:-unerwarteter Fehler}"
+    case "$PHASE" in
+      vor) ERGEBNIS="ABGEBROCHEN_OHNE_AENDERUNG" ;;
+      gestoppt|umgestellt)   # NEU hat noch nie gestartet: Wiederanlauf von VOR nach der Prüfung (kein Rücksprung); sonst R0
+        meld "Bisheriger Dienst (VOR) wird wieder gestartet (NEU wurde nicht gestartet; Bildzeile steht auf VOR oder wird dorthin zurückgesetzt)"
+        if vor_neustart; then
+          ERGEBNIS="ABGEBROCHEN_OHNE_AENDERUNG"; GRUND+=" — Dienst war kurz angehalten, läuft wieder mit VOR ($TAG_VOR)"
+        else ERGEBNIS="HANDLUNG_NOETIG"; GRUND+=" — Wiederanlauf des bisherigen Dienstes nicht erfolgt, Dienst aus (R0): Dienst prüfen"; fi ;;
+      wechsel)   # das neue Abbild hat gestartet: nie ein Start des bisherigen Abbilds, R0
+        if r0_nach_wechsel; then ERGEBNIS="HANDLUNG_NOETIG"; GRUND+=" — R0: Dienst aus, Datenrückweg auf dem neuen Stand nach Anleitung (kein Abbild-Rückweg)"
+        else ERGEBNIS="HANDLUNG_NOETIG"; GRUND+=" — R0 NICHT sicher erreicht, Dienst sofort von Hand prüfen und anhalten"; fi ;;
+      nachher) ERGEBNIS="HANDLUNG_NOETIG"; GRUND+=" — Wechsel erfolgreich und kontrolliert (NEU läuft), KEIN Rückweg nötig; Sicherung/Probe nachher manuell wiederholen" ;;
+      zurueck) ERGEBNIS="HANDLUNG_NOETIG" ;;
+      *) ERGEBNIS="HANDLUNG_NOETIG" ;;
+    esac
+  fi
+  [[ -n "$R" ]] && meld "Rückwegsatz vor dem Wechsel: $R"
+  protokoll "ende $ERGEBNIS"
+  meld "Laufend: $(insp '{{.Image}} {{.State.Status}} {{.State.Health.Status}}')"
+  meld "ENDE: $ERGEBNIS${GRUND:+ — $GRUND}"
+  status_setzen "ENDE $ERGEBNIS zeit=$(zeit) modus=${MODUS:-?} log=${LOG:-}${GRUND:+ grund=$GRUND}"
+  echo "$ERGEBNIS"
+  case "$ERGEBNIS" in ERFOLG) exit 0 ;; ABGEBROCHEN_OHNE_AENDERUNG) exit 10 ;; ZURUECKGEROLLT) exit 11 ;; *) exit 12 ;; esac
+}
+signal() { SIGNAL="$1"; GRUND="Signal $1"; exit 1; }
+
+lauf_ausliefern() {
+  phase vor
+  marke_lesen || stopp "Marke neu-gestartet nicht eindeutig lesbar ($NEU_MARKE): nichts verändert"
+  [[ "$MARKE_ID" != "$D_NEU" ]] || stopp "Das neue Abbild wurde schon einmal gestartet ($NEU_MARKE): erneutes Ausliefern nur mit neuer Freigabe (Marke dann bewusst entfernen)"
+  vorpruefen vor || stopp "Vorprüfung nicht bestanden"
+  meld "Sicherung VORHER (Bild VOR)"
+  sicherung_pruefen "$D_VOR" || stopp "Sicherung vorher nicht ok"
+  probe_pruefen "$D_VOR" "$SNAP" || stopp "Wiederherstellungsprobe vorher nicht ok"
+  cron_frei "$CRON_ABSTAND_WECHSEL" || stopp "Cron-Fenster vor dem Wechsel nicht frei ($CRON_INFO)"
+  { bilder_ok && [[ "$(override_zeile)" == "$ZEILE_VOR" ]]; } || stopp "Stand hat sich seit der Vorprüfung geändert (Bild per Digest-Referenz oder Tag, Bildzeile)"
+  haertung_trocken "$BUILD_VOR" || stopp "Härtung config (trocken, VOR-Prüfer) vor dem Wechsel nicht OK (ein Wiederanlauf ließe sich nicht starten)"
+  schutz_gate ausliefern "$D_NEU" || stopp "Rücksprungschutz: das neue Abbild besteht die Prüfung vor der Auslieferung nicht ($GATE_AUS)"
+  schutz_gate neustart "$D_VOR" || stopp "Rücksprungschutz: der Wiederanlauf des bisherigen Stands bestünde die Prüfung nicht ($GATE_AUS)"
+  meld "Schalter-Vorabprüfung unmittelbar vor dem Eingriff (erneut)"
+  schalter_pruefen || stopp "Schalter-Vorabprüfung vor dem Wechsel nicht bestanden (Schalter gesetzt oder nicht prüfbar)"
+
+  local st; st=$(date -u +%Y%m%dT%H%M%SZ); R="$APP/.vor-$st"
+  phase gestoppt
+  protokoll "wechsel beginnt @VOR_KURZ@->@NEU_KURZ@ rueckwegsatz=.vor-$st"
+  dc 180 stop "$DIENST" || stopp "docker compose stop gescheitert"
+  [[ "$(insp '{{.State.Running}}')" == false ]] || stopp "Dienst läuft nach stop noch"
+  mkdir -m 700 "$R" || stopp "Rückwegsatz-Verzeichnis nicht anlegbar"
+  kopieren "$R" || stopp "Kopie gescheitert"
+  nachweis "$APP" >"$R.nachweis-quelle" || stopp "Nachweis Quelle gescheitert"
+  nachweis "$R" >"$R.nachweis-kopie" || stopp "Nachweis Kopie gescheitert"
+  if ! cmp -s "$R.nachweis-quelle" "$R.nachweis-kopie"; then
+    meld "Abweichungen Quelle/Kopie: $(diff "$R.nachweis-quelle" "$R.nachweis-kopie" | grep -c '^[<>]')"
+    stopp "Kopie unvollständig"
+  fi
+  mv -f "$R.nachweis-kopie" "$R/NACHWEIS.txt"; rm -f "$R.nachweis-quelle"; chmod 600 "$R/NACHWEIS.txt"
+  meld "Kopie vollständig: $(grep -c '^f ' "$R/NACHWEIS.txt") Dateien, $(grep -c '^d ' "$R/NACHWEIS.txt") Verzeichnisse, Prüfsummen gleich"
+  Z_VORHER=$(zaehlen 2>/dev/null || true)
+  meld "Zählung bei angehaltenem Dienst: $Z_VORHER (Probe: zugaenge=$PROBE_ZUGAENGE)"
+  [[ -n "$(json_text_feld "$Z_VORHER" bestaende)" && "$(json_text_feld "$Z_VORHER" fehler)" == 0 &&
+     "$(json_text_feld "$Z_VORHER" lesbar)" == "$(json_text_feld "$Z_VORHER" bestaende)" ]] || stopp "Zählung vor dem Wechsel nicht in Ordnung"
+
+  # Phase 'umgestellt': Bildzeile wird auf NEU gesetzt, NEU ist aber noch nie gestartet. Abbruch hier = Wiederanlauf von VOR nach der Prüfung
+  # (Bildzeile zurück), sonst R0. Erst unmittelbar vor dem ersten 'up' beginnt die Phase 'wechsel' (Abbruch = R0, nie ein Start von VOR).
+  phase umgestellt
+  override_setzen "$ZEILE_VOR" "$ZEILE_NEU" || stopp "compose.override.yml nicht umstellbar"
+  CENTRIC_VERZ="$APP" timeout 120 "$BUILD_NEU/deploy/haertung-pruefen.sh" config || stopp "Härtung config NEU nicht OK"
+  # Ab hier gilt das neue Abbild als gestartet. Der Satz (data/ und zustand/ von vor dem Wechsel) gilt dann als verbraucht und wird nicht
+  # zurückgespielt; seine Umbenennung ist die technische Kennzeichnung. Reihenfolge: (1) Satz als verbraucht umbenennen, (2) Marke schreiben,
+  # (3) Phase wechsel, (4) up. Scheitert (1) oder (2), startet das neue Abbild nicht (Phase umgestellt: Wiederanlauf von VOR nach der Prüfung).
+  mv "$R" "$R.verbraucht" || stopp "Rückwegsatz nicht als verbraucht umbenennbar: das neue Abbild wird nicht gestartet"
+  R="$R.verbraucht"
+  printf 'VERBRAUCHT: das neue Abbild wird gestartet. Nicht zurückspielen.\n' >"$R/VERBRAUCHT.txt" || stopp "VERBRAUCHT.txt nicht schreibbar: das neue Abbild wird nicht gestartet"
+  printf '%s %s vorlage\n' "$(zeit)" "$D_NEU" >>"$NEU_MARKE" || stopp "Marke neu-gestartet nicht schreibbar: das neue Abbild wird nicht gestartet"
+  phase wechsel
+  T_WECHSEL=$(date -u +%s)
+  dc 300 up -d --pull never "$DIENST" || stopp "docker compose up NEU gescheitert"
+  gesund_warten || stopp "NEU nicht healthy nach 150 s"
+  kontrollen "$D_NEU" "$BUILD_NEU" "$T_WECHSEL" "$Z_VORHER" || stopp "Kontrollen NEU nicht bestanden${SPERRBEFUND:+ — ZUGANGSSPERRE NICHT OFFEN ($SPERRBEFUND): Ursache beheben, kein Abbild-Rückweg}"
+  protokoll "wechsel kontrolliert ok, laufend $D_NEU"
+
+  phase nachher
+  sich_env_setzen "$REF_NEU" || stopp "CENTRIC_PROD_IMAGE nicht auf NEU umstellbar"
+  sicherung_pruefen "$D_NEU" || stopp "Sicherung nachher nicht ok"
+  probe_pruefen "$D_NEU" "$SNAP" || stopp "Wiederherstellungsprobe nachher nicht ok"
+  [[ "$PROBE_ZUGAENGE" == "$(json_text_feld "$Z_VORHER" zugaenge)" ]] || meld "Hinweis: Probe nachher zugaenge=$PROBE_ZUGAENGE, vor dem Wechsel $(json_text_feld "$Z_VORHER" zugaenge)"
+  # B3: Die Zugangssperre kann nach der ersten Messung schließen (laufende Prüfung): vor ERFOLG noch einmal messen; sonst R0 wie im Wechsel.
+  sperr_endkontrolle || { phase wechsel; stopp "Endkontrolle vor ERFOLG nicht bestanden — ZUGANGSSPERRE NICHT OFFEN ($SPERRBEFUND): Ursache beheben, kein Abbild-Rückweg"; }
+  ERGEBNIS="ERFOLG"
+  GRUND="NEU $D_NEU läuft, Sicherung und Probe nachher ok, Zugangssperre bei der Endkontrolle offen"
+}
+
+lauf_zurueck() { # Wiederanlauf des bisherigen Stands: nur, solange das neue Abbild nie gestartet wurde, und nur nach bestandener Prüfung
+  phase vor
+  local ist zl lauf=0; ist=$(insp '{{.Image}}'); zl=$(override_zeile)
+  dienst_laeuft && lauf=1   # „läuft“ nur melden, wenn der Container wirklich läuft und healthy ist
+  marke_erlaubt_neustart || stopp "Kein Rückweg: Die Marke ($NEU_MARKE) nennt ein neueres Abbild als $TAG_VOR (oder ist nicht lesbar); es kann geschrieben haben. Nur R0 und der Datenrückweg auf dem neuen Stand nach Anleitung; nichts verändert"
+  if [[ "$zl" == "$ZEILE_VOR" && "$ist" == "$D_VOR" && $lauf -eq 1 ]]; then ERGEBNIS="ABGEBROCHEN_OHNE_AENDERUNG"; GRUND="VOR ($TAG_VOR) läuft bereits gesund; kein Wiederanlauf nötig"; return 0; fi
+  [[ "$zl" == "$ZEILE_NEU" || "$zl" == "$ZEILE_VOR" ]] || stopp "compose.override.yml hat einen unbekannten Stand (nicht NEU/VOR): manuell prüfen"
+  [[ "$(bild_id "$REF_VOR")" == "$D_VOR" && "$(bild_id "$TAG_VOR")" == "$D_VOR" ]] || stopp "Bild $TAG_VOR nicht lokal vorhanden oder falsche ID (Digest-Referenz oder Tag)"
+  schutz_gate neustart "$D_VOR" || stopp "Rücksprungschutz: der Wiederanlauf von $TAG_VOR besteht die Prüfung nicht ($GATE_AUS): nichts verändert, Dienst bleibt wie er ist"
+  schalter_pruefen || stopp "Bedingung nicht erfüllt: Schalter gesetzt oder nicht prüfbar (erst beheben, dann erneut)"
+  haertung_trocken "$BUILD_VOR" || stopp "Härtung config (trocken, VOR-Prüfer) scheitert: erst beheben, dann erneut; Dienst unverändert"
+  phase zurueck
+  dc 180 stop "$DIENST" >/dev/null 2>&1 || true
+  if vor_neustart; then ERGEBNIS="ZURUECKGEROLLT"; GRUND="VOR $D_VOR läuft wieder (das neue Abbild wurde nie gestartet); Daten in data/ unverändert"
+  else ERGEBNIS="HANDLUNG_NOETIG"; GRUND="Wiederanlauf von VOR nicht gelungen, Dienst aus (R0)"; fi
+}
+
+# ---------- Einstieg ----------
+# ---------- Einstieg ----------
+abgekoppelt_starten() { # $1 modus, $2 Digest
+  mkdir -p "$REL" && chmod 700 "$REL"
+  exec 9>>"$SPERRE"
+  flock -n 9 || { echo "Ein Auslieferungslauf läuft bereits ($(cat "$STATUS_DATEI" 2>/dev/null))"; echo "ABGEBROCHEN_OHNE_AENDERUNG"; exit 10; }
+  local log; log="$REL/lauf-$(date -u +%Y%m%dT%H%M%SZ)-$1.log"
+  : >"$log"; chmod 600 "$log"
+  printf 'GESTARTET modus=%s zeit=%s log=%s\n' "$1" "$(zeit)" "$log" >"$STATUS_DATEI"
+  AUSL_LOG="$log" setsid bash "$SELBST" _lauf "$1" "$2" </dev/null >>"$log" 2>&1 9>&9 &
+  echo "Abgekoppelt gestartet (pid $!), Protokoll $log"
+  echo "Status: $SELBST status"
+}
+
+befehl="${1:-}"
+case "$befehl" in
+  vorpruefen)
+    if [[ "$(override_zeile)" == "$ZEILE_NEU" ]]; then z=neu; else z=vor; fi
+    vorpruefen "$z" && echo "VORPRUEFUNG OK" || { echo "VORPRUEFUNG FEHLER"; exit 1; } ;;
+  ausliefern)
+    [[ $# -eq 2 && "$2" == "$D_NEU" ]] || { echo "Aufruf: $0 ausliefern $D_NEU (genau dieser Digest)"; echo "ABGEBROCHEN_OHNE_AENDERUNG"; exit 10; }
+    abgekoppelt_starten ausliefern "$2" ;;
+  zurueck)
+    [[ $# -eq 2 && "$2" == "$D_VOR" ]] || { echo "Aufruf: $0 zurueck $D_VOR (bisheriger Stand $TAG_VOR, nur solange das neue Abbild nie gestartet wurde)"; echo "ABGEBROCHEN_OHNE_AENDERUNG"; exit 10; }
+    abgekoppelt_starten zurueck "$2" ;;
+  status)
+    s=$(cat "$STATUS_DATEI" 2>/dev/null || echo "kein Lauf bisher")
+    gesperrt=0; [[ -e "$SPERRE" ]] && ! flock -n "$SPERRE" true 2>/dev/null && gesperrt=1
+    pid=$(sed -n 's/^LAEUFT pid=\([0-9]*\).*/\1/p' <<<"$s")
+    lebt=1; [[ -n "$pid" ]] && ! grep -qs "$(basename "$SELBST")" "/proc/$pid/cmdline" && lebt=0
+    if [[ $gesperrt == 1 && $lebt == 1 ]]; then echo "LAEUFT: $s"
+    elif [[ "$s" == LAEUFT* || "$s" == GESTARTET* ]]; then
+      echo "ABGEBROCHEN_HART (Prozess fehlt$([[ $gesperrt == 1 ]] && echo ", ein Kindprozess hält die Sperre noch")); letzter Stand: $s)"
+      if ! marke_erlaubt_neustart; then
+        echo "Dienst prüfen: docker inspect -f '{{.Image}} {{.State.Health.Status}}' $DIENST. Das neue Abbild wurde gestartet (Marke $NEU_MARKE): KEIN zurueck, kein Start des bisherigen Abbilds. Läuft NEU nicht gesund: R0 (abschalten.sh) und Datenrückweg auf dem neuen Stand nach Anleitung; läuft NEU gesund: CENTRIC_PROD_IMAGE auf NEU abgleichen, Sicherung/Probe wiederholen"
+      elif schutz_gate neustart "$D_VOR"; then
+        echo "Dienst prüfen: docker inspect -f '{{.Image}} {{.State.Health.Status}}' $DIENST; compose.override.yml und CENTRIC_PROD_IMAGE abgleichen. Das neue Abbild wurde nie gestartet, die Prüfung für den bisherigen Stand besteht: $SELBST zurueck $D_VOR startet ihn"
+      else
+        echo "Dienst prüfen: docker inspect -f '{{.Image}} {{.State.Health.Status}}' $DIENST. Die Prüfung für den bisherigen Stand besteht nicht ($GATE_AUS): KEIN zurueck. Dienst aus lassen (R0, abschalten.sh), nichts zurückspielen; weiter nach Anleitung (Datenrückweg auf dem neuen Stand)"
+      fi
+    else echo "$s"; fi
+    log=$(sed -n 's/.*log=\([^ ]*\).*/\1/p' "$STATUS_DATEI" 2>/dev/null || true)
+    [[ -n "$log" && -r "$log" ]] && { echo "--- letzte Zeilen"; tail -n "${2:-12}" "$log"; }
+    exit 0 ;;
+  _lauf)
+    [[ -n "${AUSL_LOG:-}" ]] || { echo "nur intern"; exit 2; }
+    LOG="$AUSL_LOG"; MODUS="$2"
+    [[ -n "${AUSL_TEST_WURZEL:-}" ]] && echo "$$" >"$REL/.pid"
+    [[ -e /proc/$$/fd/9 ]] || { echo "Sperre nicht geerbt"; exit 2; }
+    IM_LAUF=1
+    trap beenden EXIT
+    trap 'signal INT' INT; trap 'signal TERM' TERM; trap 'signal HUP' HUP
+    meld "ausliefern.sh $MODUS, pid $$, Start $(zeit)"
+    cd "$APP"
+    case "$MODUS" in
+      ausliefern) [[ "$3" == "$D_NEU" ]] || stopp "Digest falsch"; lauf_ausliefern ;;
+      zurueck) [[ "$3" == "$D_VOR" ]] || stopp "Digest falsch"; lauf_zurueck ;;
+      *) stopp "unbekannter Modus" ;;
+    esac
+    exit 0 ;;
+  *) sed -n '2,29p' "$SELBST"; exit 2 ;;
+esac

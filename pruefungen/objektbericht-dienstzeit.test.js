@@ -214,15 +214,22 @@ describe("Rollen (Rollenschutz der Ist-Zeiten, H8+)", () => {
   });
 });
 
-describe("Modul bleibt „geplant“, keine Wirkung, Schreiben zu", () => {
-  it("Registry unverändert: objektbericht geplant, ohne Datenfelder; Registry stimmig", () => {
-    expect(modulVon("objektbericht")).toMatchObject({ status: "geplant", abhaengigVon: ["posten"], datenfelder: [] });
+describe("Modul „vorlaeufig“ (Live-Aktivierung 2026-12-02): Wirkung nur je Betrieb, Schreiben zu", () => {
+  const MB = { grundlage: "Betriebsvereinbarung vom 2026-11-01", bestaetigtAm: "2026-12-02T08:00:00.000Z", bestaetigtVon: "l1" };
+  const oberflaechen = (module, liste, pakete = ["sicherheit"]) => oberflaechenFuer(betrieb(TAG, { pakete, einstellungen: { branchenmodule: module } }), "betrieb", { darf: () => true, ...(liste ? { liste } : {}) }).map((x) => x.eintrag.modul);
+  it("Registry: objektbericht „vorlaeufig“, ohne Datenfelder; Registry stimmig", () => {
+    expect(modulVon("objektbericht")).toMatchObject({ status: "vorlaeufig", abhaengigVon: ["posten"], datenfelder: [], mitbestimmung: true });
     expect(pruefeModulRegistry()).toEqual([]);
     expect(BRANCHENMODULE.length).toBe(12);
   });
-  it("auch eingeschaltet erscheint keine Oberfläche des Objektberichts (geplant wirkt nicht)", () => {
-    const m = betrieb(TAG, { einstellungen: { branchenmodule: { posten: { an: true }, objektbericht: { an: true } } } });
-    const ids = oberflaechenFuer(m, "betrieb", { darf: () => true }).map((x) => x.eintrag.modul);
-    expect(ids).not.toContain("objektbericht");
+  it("eingeschaltet, aber ohne Mitbestimmungsbestätigung (G6) oder ohne Posten erscheint keine Oberfläche des Objektberichts", () => {
+    expect(oberflaechen({ posten: { an: true }, objektbericht: { an: true } })).not.toContain("objektbericht");
+    expect(oberflaechen({ objektbericht: { an: true, mitbestimmung: MB } })).not.toContain("objektbericht");
+  });
+  it("mit Paket, Posten, Schalter und Mitbestimmungsbestätigung erscheint die Oberfläche; ohne Paket oder bei Status „geplant“ (Fixture) nicht", () => {
+    const an = { posten: { an: true }, objektbericht: { an: true, mitbestimmung: MB } };
+    expect(oberflaechen(an)).toContain("objektbericht");
+    expect(oberflaechen(an, undefined, [])).not.toContain("objektbericht");
+    expect(oberflaechen(an, BRANCHENMODULE.map((x) => ({ ...x, status: "geplant" })))).not.toContain("objektbericht");
   });
 });

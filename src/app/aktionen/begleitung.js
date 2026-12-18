@@ -1,12 +1,26 @@
 /* WP-39: Aktionen aus dem Aktionsobjekt `akt` in src/App.jsx (AppInnen), Text unveraendert.
    Der Kontext k kommt aus AppInnen (useMemo von akt) und traegt dieselben Werte wie vorher der Abschluss. */
+import * as SP from "../../speicher.js";
 import { handbuchLaden, handbuchDruck } from "../../lib/handbuch.js";
 import { heute, fLang } from "../../lib/datum.js";
-import { uid, n1 } from "../../lib/format.js";
-import { waehltEinheit, eigeneEinheitVon, vorlauf, abwArt, personTag, briefingText, tagesaufgaben } from "../../lib/fachlogik.js";
-import { addDays, REGELSTAND, fenster, dauer, pISO } from "../../regelwerk.js";
-import { einheitAm, einheitDienst, schichtfolgeAm, schichtfolgeOffen } from "../../../server/lib/fachpruefung.mjs";
+import { uid } from "../../lib/format.js";
+import { waehltEinheit, eigeneEinheitVon, vorlauf, abwArt, briefingText, tagesaufgaben, personTag } from "../../lib/fachlogik.js";
+import { addDays, REGELSTAND } from "../../regelwerk.js";
+import { einheitAm, planDienst, schichtfolgeOffen } from "../../../server/lib/fachpruefung.mjs";
 import { lade } from "../../lib/download.js";
+import { zellenSetzen, FOLGE_MEHRFACH } from "../../lib/entwurfsweg.js";
+
+/* W5: Die Kalenderdatei (TEXT-Werte nach RFC 5545 §3.3.11 maskiert, Zeilen gefaltet) baut src/lib/kalenderdatei.js. */
+import { kalenderDatei } from "../../lib/kalenderdatei.js";
+import { dateiTeil } from "../../lib/dateiname.js";
+import { eintragHinweis, bewusstBestaetigt, betriebJetzt } from "../../lib/veraltet.js";
+
+/* P18-9b-3: die Zellen einer Mehrfachänderung (Personen × Tage), Reihenfolge wie im bisherigen Rumpf. */
+const mehrfachZellen = (ids, von, bis, dienstId) => ids.flatMap((pid) => {
+  const z = [];
+  for (let d = von; d <= bis; d = addDays(d, 1)) z.push({ person: pid, tag: d, wert: dienstId });
+  return z;
+});
 
 export function aktionenBegleitung(k) {
   const { mUpd, melde, ref, setAntragVon, setAusgabe, setEinf, setKmd, setMehrfach, setNotizDlg, setWunschDlg, sitz } = k;
@@ -39,12 +53,18 @@ export function aktionenBegleitung(k) {
       einfuehrungFertig: () => mUpd((m) => ({ ...m, personen: m.personen.map((p) =>
         p.id === sitz.person.id ? { ...p, einfuehrung: { erledigt: true, schritt: 0 } } : p) }), null),
       oeffneAntrag: (d) => setAntragVon({ von: d || heute(), bis: d || heute() }),
-      tauschAusPlan: (d) => mUpd((m) => {
+      tauschAusPlan: (d) => ((sitz.mandant.anfragen || []).some((x) => x.personId === sitz.person.id && x.typ === "tausch"
+        && x.status === "offen" && x.von === d) ? melde("Für diesen Tag liegt dein Tauschgesuch bereits offen vor.") : mUpd((m) => {
         const jetzt = new Date().toLocaleString("de-DE", { timeZone: "Europe/Berlin" });
-        melde("Tauschgesuch eingestellt. Alle im Betrieb sehen es.");
-        return { ...m, anfragen: [{ id: uid("r"), personId: sitz.person.id, typ: "tausch", status: "offen",
-          partnerId: null, interessenten: [], von: d, bis: d, text: "", erstellt: jetzt }, ...m.anfragen] };
-      }, "Tauschgesuch eingestellt"),
+        const id = uid("r");
+        /* Erfolg erst, wenn der Server den Stand mit dem Gesuch angenommen hat; sonst meldet die Leiste „Nicht gespeichert“. */
+        SP.bestaetigungErwarten((bestand) => (bestand.mandanten || []).some((x) => x.id === m.id && (x.anfragen || []).some((y) => y.id === id)),
+          () => melde("Tauschgesuch eingestellt. Alle im Betrieb sehen es."), () => {});
+        return { ...m, anfragen: [{ id, personId: sitz.person.id, typ: "tausch", status: "offen",
+          partnerId: null, interessenten: [], von: d, bis: d, text: "", erstellt: jetzt,
+          /* der angebotene Dienst: ändert er sich, wird nicht mehr getauscht (lib/veraltet.js) */
+          dienstId: ((ich) => (ich ? personTag(m, ich, d).dienstId : null))(m.personen.find((x) => x.id === sitz.person.id)) }, ...m.anfragen] };
+      }, "Tauschgesuch eingestellt")),
       oeffneKommando: () => setKmd(true),
       oeffneWunsch: (pid) => setWunschDlg(pid || sitz.person.id),
       oeffneNotizen: (k, t2) => setNotizDlg({ k, t: t2 }),
@@ -75,14 +95,15 @@ export function aktionenBegleitung(k) {
         einarbeitung: (m.einarbeitung || []).filter((x) => !(x.personId === pid && x.von === von)) }), "Einarbeitung beendet"),
 
       /* --- Mehrfachbearbeitung --- */
-      mehrfachDienst: (ids, von, bis, dienstId) => mUpd((m) => {
+      mehrfachDienst: (ids, von, bis, dienstId) => zellenSetzen(k, mehrfachZellen(ids, von, bis, dienstId), (nur) => mUpd((m) => {
         const ab = { ...m.abweichungen };
         const aend = []; const jetzt = new Date().toLocaleString("de-DE", { timeZone: "Europe/Berlin" });
         for (const pid of ids) {
           const p = m.personen.find((x) => x.id === pid); if (!p) continue;
           for (let d = von; d <= bis; d = addDays(d, 1)) {
+            if (nur && !nur.has(`${pid}|${d}`)) continue;   // P18-9b-3: nur die Zellen dieses Wegs
             const eid = einheitAm(p, d);
-            const plan = schichtfolgeAm(m, p, d, () => (eid && p.imSchichtdienst !== false ? einheitDienst(m, eid, d) : null));   // IMP-6: AUS wie bisher
+            const plan = planDienst(m, p, d, eid);   // L-22 (Koordinator): der Plan der Person — Springer, Schichtdienst, Teilzeit
             const k = `${pid}|${d}`;
             const vorher = ab[k] !== undefined ? ab[k] : plan;
             if (!schichtfolgeOffen(p, d) && ((dienstId === "-" && !plan) || dienstId === plan)) delete ab[k]; else ab[k] = dienstId;   // offen: Server entscheidet
@@ -94,35 +115,28 @@ export function aktionenBegleitung(k) {
         }
         melde(`${aend.length} Einträge geändert.`);
         return { ...m, abweichungen: ab, aenderungen: [...aend, ...(m.aenderungen || [])].slice(0, 1200) };
-      }, "Mehrere Tage geändert"),
-      mehrfachAbwesenheit: (ids, von, bis, art) => mUpd((m) => {
-        const neu = ids.map((pid) => ({ id: uid("a"), personId: pid, art, von, bis, notiz: "Sammeleintrag" }));
-        melde(`${neu.length}× ${abwArt(art).label} eingetragen.`);
-        return { ...m, abwesenheiten: [...m.abwesenheiten, ...neu] };
-      }, "Abwesenheit für mehrere eingetragen"),
+      }, "Mehrere Tage geändert"), FOLGE_MEHRFACH),
+      /* false = bei Doppelabwesenheit nicht bestätigt, nichts eingetragen (der Dialog bleibt offen). */
+      mehrfachAbwesenheit: (ids, von, bis, art) => {
+        const hinweis = eintragHinweis(betriebJetzt(k), ids, art, von, bis);
+        if (hinweis && !bewusstBestaetigt(hinweis)) { melde("Nichts eingetragen."); return false; }
+        mUpd((m) => {
+          const neu = ids.map((pid) => ({ id: uid("a"), personId: pid, art, von, bis, notiz: "Sammeleintrag" }));
+          melde(`${neu.length}× ${abwArt(art).label} eingetragen.`);
+          return { ...m, abwesenheiten: [...m.abwesenheiten, ...neu] };
+        }, "Abwesenheit für mehrere eingetragen");
+        return true;
+      },
 
       /* --- Kalenderabo --- */
       kalenderAbo: (pid) => {
         const s2 = ref.current; const m = s2.mandanten.find((x) => x.id === s2.session.mandantId);
         const p = m.personen.find((x) => x.id === pid); if (!p) return;
-        const z = ["BEGIN:VCALENDAR", "VERSION:2.0", "PRODID:-//CENTRIC//DE", "CALSCALE:GREGORIAN",
-          "METHOD:PUBLISH", `X-WR-CALNAME:Dienstplan ${p.vorname} ${p.nachname}`,
-          "X-PUBLISHED-TTL:PT6H", "REFRESH-INTERVAL;VALUE=DURATION:PT6H"];
-        for (let i = -30; i < 365; i++) {
-          const d = addDays(heute(), i);
-          const t2 = personTag(m, p, d);
-          if (!t2.dienstId) continue;
-          const da = m.dienstarten.find((x) => x.id === t2.dienstId); if (!da) continue;
-          const [ms, me] = fenster(d, da);
-          const stamp = (min) => { const dt = new Date(pISO(d).getTime() + min * 60000);
-            return dt.toISOString().replace(/[-:]/g, "").slice(0, 15) + "Z"; };
-          z.push("BEGIN:VEVENT", `UID:${p.id}-${d}@centric`, `DTSTAMP:${stamp(0)}`,
-            `DTSTART:${stamp(ms)}`, `DTEND:${stamp(me)}`, `SUMMARY:${da.name}`,
-            da.ort ? `LOCATION:${da.ort}` : "", `DESCRIPTION:${m.name} · ${n1(dauer(da))} h`, "END:VEVENT");
-        }
-        z.push("END:VCALENDAR");
-        const inhalt = z.filter(Boolean).join("\r\n");
-        if (lade(`dienstplan_${p.nachname}.ics`, inhalt, "text/calendar;charset=utf-8"))
+        /* W5 (Exportwege): eine Fassung mit „Kalender abonnieren“ am Telefon (src/lib/kalenderdatei.js) — maskiert,
+           DTSTAMP, Zeilen nach RFC 5545 gefaltet. */
+        const tage = Array.from({ length: 395 }, (_, i) => addDays(heute(), i - 30));
+        const inhalt = kalenderDatei(m, p, tage);
+        if (lade(`dienstplan_${dateiTeil(p.nachname)}.ics`, inhalt, "text/calendar;charset=utf-8"))
           melde("Kalenderdatei erstellt. Für laufende Aktualisierung braucht es einen Server.");
         else setAusgabe({ titel: "Kalender", inhalt });
       },

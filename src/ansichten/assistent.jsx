@@ -2,6 +2,7 @@
 import { useState } from "react";
 import { planeMonat } from "../lib/fachlogik.js";
 import { offenText } from "../lib/assistentGruende.js";
+import { tageswunschZeile } from "../lib/tageswunsch-text.js";
 import { Sheet, Zelle } from "../ui/leisten.jsx";
 import { MON, fKurz } from "../lib/datum.js";
 import { C } from "../farben.js";
@@ -50,6 +51,9 @@ export function Assistent({ sitz, ym, akt, onClose }) {
           <Kpi label="Bleibt offen" value={ergebnis.offen.length} tone={ergebnis.offen.length ? "danger" : "ok"}
             sub={ergebnis.offen.length ? "nicht deckbar" : "vollständig gedeckt"} />
         </KpiRow>
+
+        {/* Tageswünsche der Beschäftigten: nur Zählwerte über den Betrieb (unter der Mindestgruppe keine Zahlen), nie eine Person. */}
+        {tageswunschZeile(ergebnis.tageswunsch) && <p>{tageswunschZeile(ergebnis.tageswunsch)}</p>}
 
         {ergebnis.gesetzt.length === 0 && ergebnis.offen.length === 0 && (
           <div style={{ marginTop: 18 }}><Leer titel="Nichts zu tun"

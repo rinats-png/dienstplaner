@@ -9,6 +9,8 @@ import { LinienDiagramm } from "../ui/diagramme.jsx";
 import { C } from "../farben.js";
 import { NUM } from "../ui/thema.js";
 import { paketAnzeige, leistungenAnzeige } from "../stufen.js";
+import { preisversionFuer } from "../../server/lib/preise.mjs";
+import { nachlassProzentText } from "../preisgestaltung.js";
 import { StandorteSpiegel } from "../ansichten/standortespiegel.jsx";
 import { Balken } from "../ui/leisten.jsx";
 import { Preisgestaltung } from "./preisgestaltung.jsx";
@@ -124,8 +126,8 @@ export function BetreiberDetail({ db, akt, mandantId, zurueck }) {
               {p.gestaltung.rabatt > 0 && (
                 <div style={{ display: "flex", justifyContent: "space-between", fontSize: 12.5,
                   color: C.ok, marginBottom: 9 }}>
-                  <span>Vereinbarter Nachlass</span>
-                  <span style={NUM}>−{Math.round(p.gestaltung.rabatt * 100)} %</span></div>)}
+                  <span>{{ jahresvorauszahlung: "Jahresvorauszahlung", pilot: "Pilotrabatt" }[p.gestaltung.rabattArt] || "Vereinbarter Nachlass"}</span>
+                  <span style={NUM}>−{nachlassProzentText(p.gestaltung.rabatt)}</span></div>)}
               <div style={{ display: "flex", justifyContent: "space-between", alignItems: "baseline" }}>
                 <span style={{ fontSize: 15 }}>Netto monatlich</span>
                 <span style={{ fontSize: 26, fontWeight: 650, ...NUM }}>{eur(p.gesamt)}</span></div>
@@ -163,6 +165,9 @@ export function BetreiberDetail({ db, akt, mandantId, zurueck }) {
                 </div>);
               })}
               <div style={{ marginTop: 20, paddingTop: 16, borderTop: `1px solid ${C.lineSoft}` }}>
+                {/* Preisquelle (P-1, P-7): Version des Vertrags, nur lesbar — gewechselt wird nur über POST /api/preisversion. */}
+                <div style={{ fontSize: 13.5, color: C.dim, marginBottom: 14, ...NUM }}>Preisversion {p.preisversion}
+                  {preisversionFuer(m) !== p.preisversion ? ` · vereinbart ${preisversionFuer(m)}, gilt ab dem Folgemonat` : ""}</div>
                 <Lab style={{ marginBottom: 10 }}>Im Tarif enthalten</Lab>
                 {leistungenAnzeige(p.t.leistungen).map((f) => <div key={f} style={{ fontSize: 13.5, color: C.dim, marginBottom: 7 }}>
                   <span style={{ color: C.ok, marginRight: 9, display: "inline-flex", verticalAlign: "-2px" }}><Icon n="haken" size={14} strokeWidth={2.2} /></span>{f}</div>)}

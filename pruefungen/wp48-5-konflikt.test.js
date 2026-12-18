@@ -309,8 +309,10 @@ describe("A4 Konflikt je Zelle/Feld: Wahl, Auflösen, Idempotenz, Mehrfachkonfli
     expect(T.frageText(fk, l).titel).toBe("Stammdaten: dienstarten");
     expect(T.frageText(fk, l, () => undefined).titel).toBe("Stammdaten: dienstarten");
     expect(T.frageText(fk, l, () => "").titel).toBe("Stammdaten: dienstarten");
-    expect(T.frageText({ art: "zelle", feld: "erfassung", k: "p1|2026-08-02", meins: { start: "06:00", ende: "14:00", bestaetigt: true }, fremd: null }, l))
+    expect(T.frageText({ art: "zelle", feld: "erfassung", k: "p1|2026-08-02", meins: { start: "06:00", ende: "14:00", bestaetigt: true, pruefstand: "person" }, fremd: null }, l))
       .toEqual({ titel: "Ist-Zeit von Pia Plan am 02.08.2026", meins: "06:00–14:00, bestätigt", fremd: "leer", hinweis: "" });
+    expect(T.frageText({ art: "zelle", feld: "erfassung", k: "p1|2026-08-02", meins: { start: "06:00", ende: "14:00", bestaetigt: true }, fremd: null }, l).meins)
+      .toBe("06:00–14:00, ohne Prüfangabe");
   });
 });
 

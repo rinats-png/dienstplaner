@@ -25,7 +25,7 @@
 
    Aufruf: npx vitest run pruefungen/erstleitung-abbruch.test.js --testTimeout=120000
    ========================================================================== */
-import { describe, it, expect, beforeAll, afterAll, afterEach } from "vitest";
+import { describe, it, expect, beforeAll, afterAll, afterEach, vi } from "vitest";
 import { mkdtemp, mkdir, writeFile, rm, access } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { randomUUID } from "node:crypto";
@@ -33,6 +33,10 @@ import { spawn } from "node:child_process";
 import path from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { serverStarten, freierPort } from "./hilfen/port.mjs";
+
+/* Zeitgrenze nur als Schutz gegen Hänger, keine Aussage der Prüfung: echte Prozesse bzw. große Abläufe brauchen unter
+   Last mehr als die Vorgabe von 5 s (die pruefung:*-Skripte setzen dafür eigene Werte, der Gesamtlauf nicht). */
+vi.setConfig({ testTimeout: 120_000, hookTimeout: 120_000 });
 
 const WURZEL = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const VORLADEN = pathToFileURL(path.join(WURZEL, "pruefungen", "hilfen", "kill-nach-schreiben.mjs")).href;
@@ -274,7 +278,7 @@ describe("Ein Prozess je Ablage (Produktionsannahme)", { concurrent: false }, ()
   it("ein zweiter Server auf derselben Ablage startet nicht (fail-closed); der erste arbeitet weiter", async () => {
     if (!kind || kind.exitCode !== null || kind.signalCode !== null) await starten();
     const port = await freierPort();
-    const env = { ...process.env, ...Object.fromEntries(Object.entries(umgebung()).filter(([, v]) => v !== undefined)), PORT: String(port) };
+    const env = { ...process.env, ...Object.fromEntries(Object.entries(umgebung()).filter(([, v]) => v !== undefined)), CENTRIC_LAUSCHADRESSE: "127.0.0.1", PORT: String(port) };
     for (const k of ["NODE_OPTIONS", "PRUEF_KILL_MUSTER"]) delete env[k];
     const zweiter = spawn(process.execPath, ["server.mjs"], { cwd: WURZEL, env, stdio: ["ignore", "pipe", "pipe"] });
     let zlog = "";

@@ -146,14 +146,14 @@ describe("U6 Paket passt zum Server", () => {
     expect(r).toMatchObject({ anzahl: 3, bytes: p.bytes, pruefsumme: p.pruefsumme, aktenzeichen: "AZ-2026-1", name: "aenderungsprotokoll-zuordnungen-2026-11-27-3.json" });
     // Server: dieselbe Bestätigung wird angenommen, Vermerk mit Aktenzeichen, Eingabe unverändert
     const vorher = JSON.stringify(e);
-    const s = await bereichsprotokollArchivieren(e, { anzahl: r.anzahl, bytes: r.bytes, pruefsumme: r.pruefsumme, exportGespeichert: true, aktenzeichen: r.aktenzeichen }, { am: AM, von: "l1" });
+    const s = await bereichsprotokollArchivieren(e, { anzahl: r.anzahl, bytes: r.bytes, pruefsumme: r.pruefsumme, exportGespeichert: true, aktenzeichen: r.aktenzeichen }, { am: AM, von: "l1", freigegeben: true });
     expect(s.grund, s.grund).toBeUndefined();
     expect(JSON.stringify(e)).toBe(vorher);
     expect(s.vermerk).toMatchObject({ art: BEREICH_ARCHIV_ART, anzahl: 3, bytes: r.bytes, pruefsumme: r.pruefsumme, aktenzeichen: "AZ-2026-1", von: "l1" });
     // ohne Aktenzeichen: Feld fehlt im Paket und im Vermerk
     const o = await bereichsArchivPaket(e, { am: AM });
     expect("aktenzeichen" in JSON.parse(o.text)).toBe(false);
-    const s2 = await bereichsprotokollArchivieren(e, { anzahl: o.anzahl, bytes: o.bytes, pruefsumme: o.pruefsumme, exportGespeichert: true }, { am: AM, von: "l1" });
+    const s2 = await bereichsprotokollArchivieren(e, { anzahl: o.anzahl, bytes: o.bytes, pruefsumme: o.pruefsumme, exportGespeichert: true }, { am: AM, von: "l1", freigegeben: true });
     expect("aktenzeichen" in s2.vermerk).toBe(false);
   });
   it("E9: Aktenzeichen nur nach Muster — Oberfläche und Server weisen Freitext ab, nichts wird still verworfen", async () => {
@@ -167,10 +167,10 @@ describe("U6 Paket passt zum Server", () => {
     const ex = bereichsprotokollExport(e);
     const b = { anzahl: 1, bytes: ex.bytes, pruefsumme: await bereichsprotokollPruefsumme(ex.text), exportGespeichert: true };
     for (const az of ["Müller", 5, {}, ["AZ-1"], "x".repeat(21)]) {
-      const s = await bereichsprotokollArchivieren(e, { ...b, aktenzeichen: az }, { am: AM, von: "l1" });
+      const s = await bereichsprotokollArchivieren(e, { ...b, aktenzeichen: az }, { am: AM, von: "l1", freigegeben: true });
       expect(s.status, JSON.stringify(az)).toBe(400);
     }
-    for (const az of [undefined, null]) expect((await bereichsprotokollArchivieren(e, { ...b, aktenzeichen: az }, { am: AM, von: "l1" })).vermerk).toBeDefined();
+    for (const az of [undefined, null]) expect((await bereichsprotokollArchivieren(e, { ...b, aktenzeichen: az }, { am: AM, von: "l1", freigegeben: true })).vermerk).toBeDefined();
   });
   it("U4: kein Paket bei leerem, unlesbarem oder fehlendem Zeitpunkt; Prüfsumme nicht berechenbar → kein Paket", async () => {
     expect((await bereichsArchivPaket({ modulprotokoll: [] }, { am: AM })).ok).toBe(false);

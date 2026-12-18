@@ -36,6 +36,7 @@
    Geschäftsregel): siehe SCHICHT_GRENZEN.
    ========================================================================== */
 
+import { inLuecke } from "../beschaeftigung.mjs";
 import { createHash } from "node:crypto";
 import { pruefen } from "../engine/befunde.mjs";
 import { addDays, between } from "../regelwerk.mjs";
@@ -45,13 +46,13 @@ import { modelleLesen, zuordnungenLesen, ausrollen, zyklusIndex, FREI } from "./
  * Technische Schutzgrenze, keine Geschäftsregel.
  *
  * `pruefTage`: Summe der geprüften Personentage einer Analyse (je prüfbares Modell 2 × Zykluslänge, je zugeordnete
- * Person die Tage von `von` bis `bis`). Begründung: Die Planprüfung läuft synchron im Server-Prozess und kostet
- * gemessen etwa 70 µs je Personentag (Windows-Entwicklungsrechner, 50 Personen × 400 Tage ≈ 1,4 s). 20.000
- * Personentage halten eine Analyse bei etwa 1,5 s und damit unter dem Ziel aus IMPORT-PLAN Teil E („unter 2 s");
- * länger blockierte sie andere Anfragen. Die Grenze begrenzt weder die Zykluslänge noch die Zahl der Modelle als
- * solche: ein Modell mit 3, 10, 28 oder 365 Tagen ist gleich zulässig, solange die Rechnung in das Budget passt.
- * Beispiele: 10 Modelle à 28 Tage + 40 Personen × 366 Tage = 15.200; 1 Modell à 1.000 Tagen + 30 Personen × 92 Tage
- * = 4.760. Darüber: Fehler `PRUEFUMFANG_ZU_GROSS`, kein Teilergebnis — Zeitraum oder Datei teilen.
+ * Person die Tage von `von` bis `bis`). Begründung: Die Planprüfung läuft synchron im Server-Prozess; die Grenze
+ * hält eine Analyse unter dem Ziel aus IMPORT-PLAN Teil E und verhindert, dass sie andere Anfragen blockiert. Die
+ * Grenze begrenzt weder die Zykluslänge noch die Zahl der Modelle als solche: ein Modell mit 3, 10, 28 oder 365
+ * Tagen ist gleich zulässig, solange die Rechnung in das Budget passt.
+ * Beispielrechnung: 10 Modelle à 28 Tage plus 40 Personen mit je 366 Tagen ergeben 15.200 Personentage; 1 Modell à
+ * 1.000 Tagen plus 30 Personen mit je 92 Tagen ergeben 4.760. Darüber: Fehler `PRUEFUMFANG_ZU_GROSS`, kein
+ * Teilergebnis — Zeitraum oder Datei teilen.
  */
 export const SCHICHT_GRENZEN = Object.freeze({ pruefTage: 20000 });
 
@@ -219,7 +220,7 @@ export function schichtmodelleAnalysieren({ mandant, modellZeilen, zuordnungZeil
     const p = personen.find((x) => String(x.id) === d.personId);
     const eigene = schichten.filter((s) => s.datensatz === d.datensatz && s.dienstId !== null);
     const aussen = eigene.filter((s) => (p.eintritt === null || p.eintritt === "" || (p.eintritt && s.datum < p.eintritt)
-      || (p.austritt && s.datum > p.austritt) || p.status === "gesperrt")).length;
+      || (p.austritt && s.datum > p.austritt) || inLuecke(p, s.datum) || p.status === "gesperrt")).length;
     if (aussen) d.hinweise.push({ art: "ausserhalb-beschaeftigung", anzahl: aussen });
     if (aussen && aussen === eigene.length) d.konflikte.push({ art: "person-nicht-im-dienst" });
     const bf = zuordnungBefunde.get(d.datensatz) || [];

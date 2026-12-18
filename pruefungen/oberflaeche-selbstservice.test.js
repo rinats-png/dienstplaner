@@ -109,7 +109,7 @@ describe("Ansichten mit gekürzten Daten", () => {
     expect(q).toContain("const zeigt = kontoSichtbar(sitz, p);");
     expect(APP).toContain('const kontoSichtbar = (sitz, p) => sitz.person.id === p.id\n  || (darf(sitz, "account.view.all")');
     const von = q.indexOf("{zeigt && (<>");
-    const bis = q.indexOf("Abwesenheiten {jahr}");
+    const bis = q.indexOf(">Abwesenheiten</Lab>");
     expect(von).toBeGreaterThan(0);
     expect(bis).toBeGreaterThan(von);
     /* Jede Anzeige von Urlaubsanspruch und Stundenkonto liegt im zeigt-Block. */
@@ -140,8 +140,20 @@ describe("Ansichten mit gekürzten Daten", () => {
     expect(funktion("befundeFuer")).toContain('if (darf(sitz, "plan.edit.unit"))');
     expect(funktion("befundeFuer")).toContain("personFremd(sitz.mandant, b.personId)");
     expect(funktion("tagesaufgaben")).toContain("befundeFuer(sitz, pruefen(m, d0, addDays(d0, 13)))");
-    expect(funktion("Lagebild")).toContain("befundeFuer(sitz, pruefen(m, d0, addDays(d0, 13)))");
-    expect(funktion("Pruefung")).toContain("befundeFuer(sitz, pruefen(m, von, bis))");
+    /* Pin nachgeführt (Koordinator 2026-12-03): Seit E-15 Schritt 5 (09bb0fa8, Bereichsfilter) rechnet das Lagebild über
+       befundeImBereich. Die Aussage bleibt: befundeFuer(sitz, …) umschließt beide Zweige (Bereich und ganzer Betrieb),
+       keiner geht an der Rollenprüfung vorbei; das Lagebild ruft genau diesen Weg für die nächsten 14 Tage. */
+    expect(funktion("Lagebild")).toContain("befundeImBereich(sitz, m, bereich, d0, addDays(d0, 13), { ohneBereich })");
+    const imBereich = funktion("befundeImBereich");
+    expect(imBereich).toContain("return befundeFuer(sitz, einheit ? pruefenEinheit(m, einheit, von, bis) : pruefen(m, von, bis));");
+    expect(imBereich.match(/\breturn\b/g)).toHaveLength(2);
+    expect(imBereich).toContain("if (ohneBereich) return [];");
+    /* Ebenso die Prüfansicht (E-15 Schritt 5): über pruefBefunde, befundeFuer(sitz, …) umschließt beide Zweige. */
+    expect(funktion("Pruefung")).toContain("pruefBefunde(sitz, bereich, von, bis, { ohneBereich })");
+    const pb = funktion("pruefBefunde");
+    expect(pb).toContain("return befundeFuer(sitz, einheit ? pruefenEinheit(m, einheit, von, bis) : pruefen(m, von, bis));");
+    expect(pb.match(/\breturn\b/g)).toHaveLength(2);
+    expect(pb).toContain("if (ohneBereich) return [];");
     expect(APP).toContain('const bef = befundeFuer(sitz, pruefen(m, heute(), addDays(heute(), 13)))');
   });
   it("Tagesnotizen nur mit Planungsrecht", () => {
@@ -209,7 +221,7 @@ describe("Zeiten bestätigen", () => {
   const q = APP.slice(i, APP.indexOf("\n      setzeEinschraenkung:", i));
   it("die eigene Zeit geht an POST /api/zeit-bestaetigen", () => {
     expect(i).toBeGreaterThan(0);
-    expect(q).toContain("await SP.zeitBestaetigen(d, start, ende, grund)");
+    expect(q).toContain("await SP.zeitBestaetigen(d, start, ende, grund, undefined, zweiterAbschnitt)");
     const sp = readFileSync(path.join(HIER, "..", "src", "speicher.js"), "utf8");
     expect(sp).toContain('fetch("/api/zeit-bestaetigen"');
   });

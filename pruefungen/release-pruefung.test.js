@@ -34,10 +34,13 @@ const UNFERTIG = JSON.parse(readFileSync(join(WURZEL, "docs/acc45/RELEASE-UNFERT
 /* Quelltext-Konstanten aus RELEASE-UNFERTIG.json im Sollzustand: PLANER_AN und PLANER_AGGREGATE_AN seit dem Betreiberauftrag 29./30.11.2026
    AN (true; Rückfall auf false ist eine Abweichung);
    IMPORT_DATEI_AKTIV seit 2026-11-29 absichtlich true (Betreiberauftrag Vollaktivierung; der Server bleibt hinter CENTRIC_IMPORT_AKTIV);
-   LOHNEXPORT_AN = true seit der Betreiberanweisung 2026-11-29 (Lohnexport aktiviert; der Eintrag schützt vor dem Zurückschalten). */
+   LOHNEXPORT_AN = true seit der Betreiberanweisung 2026-11-29 (Lohnexport aktiviert; der Eintrag schützt vor dem Zurückschalten);
+   ENTWURFSMODELL_AN = true seit 17.12.2026 (Betreiberfreigabe zur Aktivierung; war false seit P18-1, 2026-12-03, WP-23 Option C, docs/acc45/P18-SCHNITT.md;
+   je Betrieb bleibt das Modell bis zu Mitbestimmungsnachweis und Aktivierung durch die Leitung aus). */
 const QT_AUS = Object.freeze({ "src/lib/import-schnittstelle.js": "export const IMPORT_DATEI_AKTIV = true;",
   "server/lib/monatsabschluss.mjs": "export const LOHNEXPORT_AN = true;", "server/lib/engine/planer.mjs": "export const PLANER_AN = true;",
-  "server/lib/engine/planeraggregate.mjs": "export const PLANER_AGGREGATE_AN = true;" });
+  "server/lib/engine/planeraggregate.mjs": "export const PLANER_AGGREGATE_AN = true;",
+  "server/lib/entwurfsmodell.mjs": "export const ENTWURFSMODELL_AN = true;" });
 
 const liste = (zeilen) => [
   "# Freigegebene Images", "",
@@ -74,6 +77,8 @@ const SSOT = { pakete: [
   // RELEASE-UNFERTIG.json nennt WP-48 (Teilspeicherung, Abschluss segmentweise); ohne PR im Kandidaten kein Blocker.
   // pr enthält die ssotPrs des echten Eintrags teilspeicherung (Review #473 H1: ssotPrs muss im pr der ssotPakete stehen)
   { id: "WP-48", prio: "P0", status: "IN_PROGRESS", strang: "acc45", pr: ["#342", "#348", "#350"], titel: "Teilspeicherung" },
+  // RELEASE-UNFERTIG.json nennt WP-ZEIT (zeitmodell-2, zeit-plausibilitaet); ohne PR im Kandidaten kein Blocker
+  { id: "WP-ZEIT", prio: "P2", status: "IN_PROGRESS", strang: "acc45", pr: [], titel: "Betriebstag und Zeitzone" },
 ] };
 
 const KOPF = "| PR | Modell | Urteil | Stand |\n|---|---|---|---|\n";
@@ -102,6 +107,7 @@ beforeEach(() => {
   repoKopie("server/lib/monatsabschluss.mjs");
   repoKopie("server/lib/engine/planer.mjs");
   repoKopie("server/lib/engine/planeraggregate.mjs");
+  repoKopie("server/lib/entwurfsmodell.mjs"); // P18-1: Quelltext-Konstante ENTWURFSMODELL_AN (Sollwert false)
   datei("docs/acc45/work-packages.json", SSOT);
   datei("docs/acc45/REVIEW-NACHWEIS-2026-11-20.md", "| PR | Modell | Urteil | Stand |\n|---|---|---|---|\n| #10 | Opus | 2 Runden → MERGEBAR | gemergt |\n");
   // Delta-Review 7: die Freigabe bindet die ausgelieferten Vorlagen per SHA-256 (vorlagenHashes)
@@ -458,6 +464,8 @@ describe("G3 Schalter und unfertige Funktionen", () => {
     // Planer und Aggregate: Sollwert true (seit 30.11.2026) — ein versehentliches Zurückschalten auf false ist NO-GO
     expect(g3("", "env", { quelltexte: { ...QT_AUS, "server/lib/engine/planer.mjs": "export const PLANER_AN = false;" } }).ergebnis).toBe("NO-GO");
     expect(g3("", "env", { quelltexte: { ...QT_AUS, "server/lib/engine/planeraggregate.mjs": "export const PLANER_AGGREGATE_AN = false;" } }).ergebnis).toBe("NO-GO");
+    // Entwurfsmodell: Sollwert true (seit 17.12.2026) — ein versehentliches Zurückschalten auf false ist NO-GO
+    expect(g3("", "env", { quelltexte: { ...QT_AUS, "server/lib/entwurfsmodell.mjs": "export const ENTWURFSMODELL_AN = false;" } }).ergebnis).toBe("NO-GO");
     expect(g3("CENTRIC_DEMO=false\n", "env", { quelltexte: QT_AUS }).ergebnis).toBe("GO");
     expect(g3(null).ergebnis).toBe("NO-GO");
     expect(g3("", "env", { unfertig: null }).ergebnis).toBe("NO-GO");
@@ -1776,6 +1784,8 @@ describe("v4-r1 G8: ssotPakete nur mit belegtem Schalter-Standard AUS", () => {
     CENTRIC_ABSCHLUSS_OHNE_SPERRE: { fn: "abschlussOhneSperreAn", vor: { CENTRIC_ABSCHLUSS_SEGMENTWEISE: "true" } },
     CENTRIC_SCHICHTMODELL_PFLEGE: { fn: "schichtmodellPflegeAn" },
     CENTRIC_SCHICHTMODELL_WIRKUNG: { fn: "schichtmodellWirkungAn" },
+    CENTRIC_ZEITMODELL: { fn: "zeitmodellZwei", an: "2" },              // WP-ZEIT ZEIT-B: nur genau 2 schaltet ein
+    CENTRIC_ZEIT_PLAUSIBILITAET: { fn: "zeitPlausibilitaetAn" },        // WP-ZEIT ZEIT-D
   };
   const mitSsot = UNFERTIG.funktionen.filter((f) => Array.isArray(f.ssotPakete) && f.ssotPakete.length);
   const variablen = [...new Set(mitSsot.flatMap((f) => f.variablen))];
@@ -1802,13 +1812,13 @@ describe("v4-r1 G8: ssotPakete nur mit belegtem Schalter-Standard AUS", () => {
   it("Standard AUS: ungesetzt und verstümmelte Werte → aus; nur genau true → an (Gegenprobe)", async () => {
     const s = await import("../server/lib/schalter.mjs");
     for (const v of variablen) {
-      const { fn, vor = {} } = ABFRAGE[v];
+      const { fn, vor = {}, an = "true" } = ABFRAGE[v];
       expect(typeof s[fn], fn).toBe("function");
       Object.assign(process.env, vor);
       expect(s[fn](), `${v} ungesetzt`).toBe(false);
       for (const w of ["", "1", "TRUE", " true", "true ", "an", "yes", "on"]) { process.env[v] = w; expect(s[fn](), `${v}=${JSON.stringify(w)}`).toBe(false); }
-      process.env[v] = "true";
-      expect(s[fn](), `${v}=true`).toBe(true);
+      process.env[v] = an;
+      expect(s[fn](), `${v}=${an}`).toBe(true);
       delete process.env[v];
       for (const k of Object.keys(vor)) delete process.env[k];
     }

@@ -1,0 +1,76 @@
+{
+ "src/App.jsx": [
+  [
+   "import { Sheet, BlattHinweis } from \"./ui/leisten.jsx\";\n",
+   "import { Sheet } from \"./ui/leisten.jsx\";\n"
+  ],
+  [
+   "  /* ANW-T03-1: dieselbe Leiste oben in jedem offenen Blatt (ui/leisten.jsx BlattHinweis) — sonst lag sie hinter dem Blatt. */\n  const blattHinweis = nichtGespeichert ? nichtGespeichertLeiste : null;\n  if (zeigeMobil) return (<BlattHinweis.Provider value={blattHinweis}>\n",
+   "  if (zeigeMobil) return (\n"
+  ],
+  [
+   "      {konfliktBlock}{einf && !istBetreiber && <Einfuehrung sitz={sitz} akt={akt} gehZu={(v) => { setRechnerAnsicht(true); setView(v); }} onClose={() => setEinf(false)} />}\n    </div></BlattHinweis.Provider>);\n\n",
+   "      {konfliktBlock}{einf && !istBetreiber && <Einfuehrung sitz={sitz} akt={akt} gehZu={(v) => { setRechnerAnsicht(true); setView(v); }} onClose={() => setEinf(false)} />}\n    </div>);\n\n"
+  ],
+  [
+   "  return (<BlattHinweis.Provider value={blattHinweis}>\n",
+   "  return (\n"
+  ],
+  [
+   "        </div>)}\n    </div></BlattHinweis.Provider>);\n}\n",
+   "        </div>)}\n    </div>);\n}\n"
+  ]
+ ],
+ "src/ui/leisten.jsx": [
+  [
+   "import { useMemo, useRef, useEffect, useState, createContext, useContext } from \"react\";\n",
+   "import { useMemo, useRef, useEffect } from \"react\";\n"
+  ],
+  [
+   "/* ANW-T03-1: Was in jedem offenen Blatt oben stehen muss — die Leiste „Nicht gespeichert“ (App.jsx). Ein Blatt ist modal\n   (Fokusfalle, aria-modal); eine Absage des Servers stand vorher nur hinter ihm in der Hauptansicht und blieb unbemerkt. */\nexport const BlattHinweis = createContext(/** @type {any} */ (null));\nexport const BLATT_ZU = \"centric-blatt-zu\";\nconst BLATT_STAPEL = \"centric-blatt-stapel\";   // ANW-T03-1 (B1): der Hinweis steht nur im obersten Blatt\n",
+   ""
+  ],
+  [
+   "  const hinweis = useContext(BlattHinweis);\n  const [oben, setOben] = useState(true);\n  /* ANW-T03-1 (B1): Der Auslöser wird beim Darstellen festgehalten, vor den Effekten der Kinder — die Leiste im Blatt\n     darf ihn nicht ersetzen (sonst ginge der Fokus beim Schließen an sie statt zurück zum Auslöser). */\n  const warOffen = useRef(false);\n  if (open && !warOffen.current && typeof document !== \"undefined\") vorher.current = document.activeElement;\n  warOffen.current = !!open;\n",
+   ""
+  ],
+  [
+   "    if (!open) return undefined;\n    const knoten = blatt.current;\n",
+   "    if (!open) return undefined;\n    vorher.current = document.activeElement;\n    const knoten = blatt.current;\n"
+  ],
+  [
+   "    const stapel = () => setOben(blattStapel[blattStapel.length - 1] === kennung);\n    window.addEventListener(BLATT_STAPEL, stapel);\n    window.dispatchEvent(new Event(BLATT_STAPEL));\n",
+   ""
+  ],
+  [
+   "      window.removeEventListener(BLATT_STAPEL, stapel);\n      window.dispatchEvent(new Event(BLATT_STAPEL));\n",
+   ""
+  ],
+  [
+   "      window.dispatchEvent(new Event(BLATT_ZU));   // ANW-T03-1: die Leiste „Nicht gespeichert“ meldet sich danach\n",
+   ""
+  ],
+  [
+   "      <div style={{ padding: 24 }}>{oben ? hinweis : null}{children}</div>\n",
+   "      <div style={{ padding: 24 }}>{children}</div>\n"
+  ]
+ ],
+ "src/ansichten/speicherlage.jsx": [
+  [
+   "import { blattStapel, BLATT_ZU } from \"../ui/leisten.jsx\";\n",
+   ""
+  ],
+  [
+   "/* ANW-T03-1: Absagen des Servers zum Inhalt (eine Regel, ein fester Eintrag, die Rolle …). Ein zweiter Versuch ändert\n   daran nichts; wer weiterarbeitet, hält den Stand sonst für gespeichert. Diese Leiste rückt deshalb ins Bild und nimmt\n   den Fokus — je Absage einmal, nicht bei jedem weiteren Speicherversuch mit demselben Grund. Netz, Sitzung und\n   Serverfehler nicht: Dort tippt jemand womöglich weiter, und die Eingaben gehen beim nächsten Versuch mit. */\nexport const ABSAGE_ARTEN = Object.freeze([\"regel\", \"keinRecht\", \"eintragFest\", \"modulAus\", \"kalendertag\", \"schichtmodell\",\n  \"stempelStand\", \"ausnahmeZurueck\"]);\n/* B1 (Review): Wer gerade in ein Feld tippt, behält den Fokus — die Leiste (role=alert) wird angesagt und rückt erst\n   ins Bild, wenn das Feld verlassen ist. */\nconst tipptGerade = () => {\n  const a = typeof document !== \"undefined\" ? document.activeElement : null;\n  return !!a && (a.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(a.tagName)) && !a.closest(\"[role=alert]\");\n};\n/** @param {HTMLElement} el */\nconst zeigen = (el) => {\n  if (!el.isConnected) return;\n  if (tipptGerade()) {\n    document.addEventListener(\"focusout\", () => setTimeout(() => zeigen(el), 0), { once: true });\n    return;\n  }\n  if (typeof el.scrollIntoView === \"function\") el.scrollIntoView({ block: \"nearest\" });\n  el.focus({ preventScroll: true });\n};\n/* B1 (Review): Jede Absage rückt einmal ins Bild — eine Leiste, die mit einem später geöffneten Blatt erscheint, nimmt\n   den Fokus nicht noch einmal (der Fokus gehört dann dem Blatt und kehrt beim Schließen zum Auslöser zurück). */\nlet zuletztGezeigt = null;\nconst absageSchluessel = (lage) => (lage && ABSAGE_ARTEN.includes(lage.art)\n  ? `${lage.art}|${lage.text || \"\"}|${lage.grund || \"\"}|${lage.bereich || \"\"}|${lage.ziel ? `${lage.ziel.personId}|${lage.ziel.datum}` : \"\"}` : null);\n\n",
+   ""
+  ],
+  [
+   "  const kasten = useRef(/** @type {HTMLDivElement | null} */ (null));\n  const gezeigt = useRef(/** @type {string | null} */ (null));\n  const nachBlatt = useRef(false);\n  const schluessel = absageSchluessel(lage);\n  useEffect(() => {\n    const el = kasten.current;\n    if (!schluessel || !el || gezeigt.current === schluessel) return;\n    gezeigt.current = schluessel;\n    if (zuletztGezeigt === schluessel) return;\n    /* Steht ein Blatt offen, zeigt es die Leiste selbst (BlattHinweis); die Hauptansicht folgt, sobald das letzte Blatt\n       zu ist (sonst gäbe das Blatt den Fokus an seinen Auslöser zurück, und die Leiste läge wieder außerhalb des Bildes). */\n    if (!el.closest(\".blatt\") && blattStapel.length) { nachBlatt.current = true; return; }\n    zuletztGezeigt = schluessel;\n    zeigen(el);\n  }, [schluessel]);\n  useEffect(() => {\n    if (!schluessel) { nachBlatt.current = false; return undefined; }\n    const zu = () => { if (nachBlatt.current && !blattStapel.length && kasten.current) { nachBlatt.current = false; zeigen(kasten.current); } };\n    window.addEventListener(BLATT_ZU, zu);\n    return () => window.removeEventListener(BLATT_ZU, zu);\n  }, [schluessel]);\n",
+   ""
+  ],
+  [
+   "      background: C.dangerLight, border: `1px solid ${C.danger}44` }} ref={kasten} tabIndex={-1}>\n",
+   "      background: C.dangerLight, border: `1px solid ${C.danger}44` }}>\n"
+  ]
+ ]
+}

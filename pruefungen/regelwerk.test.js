@@ -320,7 +320,7 @@ describe("Urlaubshinweis im Jahreslauf", () => {
   });
 
   it("formuliert den Einzelfall im Singular", () => {
-    expect(urlaubshinweisFaellig(1, "2026-11-02", null).text).toContain("1 Urlaubstag verfällt");
+    expect(urlaubshinweisFaellig(1, "2026-11-02", null).text).toContain("1 Urlaubstag ist offen und kann");
   });
 });
 

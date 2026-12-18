@@ -1,6 +1,6 @@
 /* WP-39: aus src/App.jsx herausgeloest (Text unveraendert). */
 import { heute, fLang, DOW, fKurz } from "../lib/datum.js";
-import { useMemo } from "react";
+import { useMemo, useState } from "react";
 import { besetzung, befundeFuer, pruefen, simulation, aktive, abwesenheitAm, kontoSichtbar, stundenkonto, darfEinheit, personTag, sollAnzeige, BEDARF_OFFEN_TEXT } from "../lib/fachlogik.js";
 import { addDays, dow, pad, pISO } from "../regelwerk.js";
 import { zeitraumBisMonat, istVerfuegbar, ISTDATEN_TEXT } from "../istdaten.js";
@@ -9,21 +9,60 @@ import { schichtmodellHinweis } from "../lib/schichtmodell-schalter.js";
 import { H1, Btn, klickbar, Pill, Avatar, Card, CardHead } from "../ui/bausteine.jsx";
 import { Scrollbereich } from "../ui/scrollbereich.jsx";
 import { Abschnittskopf, Leitraster, Seitenkarte, Namenschip, Punkt, Kennzahlen } from "../gestalt/ansichten.jsx";
-import { Zelle, Balken } from "../ui/leisten.jsx";
+import { Zelle } from "../ui/leisten.jsx";
 import { NUM, lesbar } from "../ui/thema.js";
 import { C } from "../farben.js";
 import { feiertag } from "../../server/lib/feiertage.mjs";
 import { mehrzahl } from "../lib/rollen.js";
-import { n2, n1 } from "../lib/format.js";
+import { n2, n1, zweiterZeiten } from "../lib/format.js";
 import { darf } from "../lib/berechtigung.js";
 import { KrankmeldungenOffen } from "./krankmeldungen-offen.jsx";
+import { LeitstandHinweise } from "../komponenten/leitstand-hinweise.jsx";
+import { AltplanVorschau } from "../komponenten/altplan-vorschau.jsx";
+import { SchichtRing } from "../komponenten/uebersichten-2.jsx";
+import { StartBereich, bereichsAuswahl, bereichAusWahl, KeinBereich } from "../komponenten/startkacheln.jsx";
+import { besetzungsVerlaufEinheit, pruefenEinheit, einheitVon } from "../../server/lib/engine/bereich.mjs";
+import { kontoGrenzen } from "../../server/lib/kontogrenzen.mjs";
+
+/** Befunde eines Zeitraums für die Sitzung — mit Einheit (E-15) die Bereichsprüfung, sonst wie bisher; ohne gültigen
+ *  eigenen Bereich (W14 L-3) keine. */
+export function befundeImBereich(sitz, m, einheit, von, bis, { ohneBereich = false } = {}) {
+  if (ohneBereich) return [];
+  return befundeFuer(sitz, einheit ? pruefenEinheit(m, einheit, von, bis) : pruefen(m, von, bis));
+}
+
+/** Besetzungsverlauf einer Einheit (E-15): je Tag Ist gegen den Bedarf der Einheit; ohne Bedarf „kein Bedarf hinterlegt“. */
+export function BereichsVerlauf({ m, einheit, d0, tage = 14 }) {
+  const e = einheitVon(m, einheit);
+  const name = (e && e.name) || einheit;
+  const v = besetzungsVerlaufEinheit(m, einheit, d0, tage);
+  return (
+    <Seitenkarte titel={`Besetzungsverlauf ${name}`} sub="Nur Bedarf und Besetzung dieses Bereichs, Einsatzbereich am Tag.">
+      <table aria-label={`Besetzungsverlauf ${name}`} style={{ width: "100%", borderCollapse: "collapse", fontSize: 13.5, ...NUM }}>
+        <thead><tr><th style={{ textAlign: "left" }}>Tag</th><th style={{ textAlign: "left" }}>Besetzt</th><th style={{ textAlign: "left" }}>Lücken</th></tr></thead>
+        <tbody>
+          {v.map((x) => (
+            <tr key={x.datum}>
+              <td style={{ padding: "4px 0" }}>{DOW[dow(x.datum)]} {fKurz(x.datum)}</td>
+              <td>{x.soll === null ? <span className="leise">kein Bedarf hinterlegt ({x.ist} eingeteilt)</span> : `${x.ist} von ${x.soll}`}</td>
+              <td>{x.soll === null ? "–" : x.luecken ? <Pill size="sm" tone="danger">{x.luecken}</Pill> : "keine"}</td>
+            </tr>))}
+        </tbody>
+      </table>
+    </Seitenkarte>);
+}
 
 /* ============================== LAGEBILD ================================= */
 export function Lagebild({ sitz, oeffneTag, akt }) {
   const m = sitz.mandant;
   const d0 = heute();
   const bes = useMemo(() => besetzung(m, d0), [m]);
-  const kommend = useMemo(() => befundeFuer(sitz, pruefen(m, d0, addDays(d0, 13))), [m, sitz]);
+  /* Bereichsumschalter (E-15): wie auf der Startseite. */
+  const auswahl = bereichsAuswahl(sitz);
+  const [bereichWahl, setBereich] = useState(null);
+  const bereich = bereichAusWahl(auswahl, bereichWahl);
+  const ohneBereich = !!(auswahl && auswahl.ohneBereich);
+  const kommend = useMemo(() => befundeImBereich(sitz, m, bereich, d0, addDays(d0, 13), { ohneBereich }), [m, sitz, bereich, ohneBereich]);
   const sim = useMemo(() => simulation(m), [m]);
   const map = Object.fromEntries(m.dienstarten.map((d) => [d.id, d]));
   const aktiv = aktive(m, d0);
@@ -41,6 +80,9 @@ export function Lagebild({ sitz, oeffneTag, akt }) {
   const kontenHoch = kontenMit.length && kontenOhneIst === kontenMit.length ? null
     /* stundenkonto ist für nicht verfügbare Konten null und zählt damit nicht mit. */
     : aktiv.filter((p) => kontoSichtbar(sitz, p) && stundenkonto(m, p, d0.slice(0, 7)) > (m.einstellungen.ausgleichGrenze || 40)).length;
+  /* Harte Grenze (server/lib/kontogrenzen.mjs): Konten darüber eigens gezählt — eine Überschreitung, kein bloßer Hinweis. */
+  const hartGrenze = kontoGrenzen(m).hart;
+  const kontenHart = kontenHoch === null || hartGrenze === null ? 0 : aktiv.filter((p) => kontoSichtbar(sitz, p) && stundenkonto(m, p, d0.slice(0, 7)) > hartGrenze).length;
   const woche = Array.from({ length: 14 }, (_, i) => addDays(d0, i));
   const darfBesetzen = darfEinheit(sitz, sitz.person.bereich);
 
@@ -61,12 +103,24 @@ export function Lagebild({ sitz, oeffneTag, akt }) {
   }, [m]);
   const summeImDienst = imDienstHeute.reduce((a, g) => a + g.personen.length, 0);
 
+  /* W14 L-3: ohne gültige eigene Einheit weder betriebsweite Besetzung noch Ausblick (wie die Startseite, W14 L-1). */
+  if (ohneBereich) return (
+    <div>
+      <H1 sub={fLang(d0)}>Lagebild</H1>
+      <KrankmeldungenOffen sitz={sitz} akt={akt} oeffneTag={oeffneTag} />
+      <KeinBereich was="Das Lagebild" />
+    </div>);
+
   return (
     <div>
       <H1 sub={fLang(d0)} right={darfEinheit(sitz, sitz.person.bereich) &&
-        <Btn kind="danger" onClick={() => akt.oeffneKrankmeldung(null)}>Krankmeldung erfassen</Btn>}>Lagebild</H1>
+        <Btn kind="primary" className="kopf-akzent" onClick={() => akt.oeffneKrankmeldung(null)}>Krankmeldung erfassen</Btn>}>Lagebild</H1>
       {/* RB-2: eingegangene und vorläufig bestätigte Krankmeldungen mit dem Schritt, den diese Rolle gehen darf. */}
       <KrankmeldungenOffen sitz={sitz} akt={akt} oeffneTag={oeffneTag} />
+      <LeitstandHinweise sitz={sitz} />
+      <AltplanVorschau sitz={sitz} />
+      <StartBereich auswahl={auswahl} wert={bereich} setWert={setBereich} />
+      {bereich && <BereichsVerlauf m={m} einheit={bereich} d0={d0} />}
 
       <Abschnittskopf titel="Besetzung heute"
         rechts={<Btn size="sm" onClick={() => oeffneTag(d0)}>Tag öffnen</Btn>} />
@@ -83,18 +137,14 @@ export function Lagebild({ sitz, oeffneTag, akt }) {
                 <Zelle da={d} size={24} />
                 <div style={{ minWidth: 0, flex: 1 }}>
                   <div className="name">{d.name}</div>
-                  <div className="zeit" style={NUM}>{d.start}–{d.ende}</div>
+                  <div className="zeit" style={NUM}>{d.start}–{d.ende}{zweiterZeiten(d)}</div>
                 </div>
                 {b.soll > 0 && (b.diff < 0
                   ? <Pill size="sm" tone={b.status === "danger" ? "danger" : "warn"}>{Math.abs(b.diff)} offen</Pill>
                   : <Pill size="sm" tone="ok">vollständig</Pill>)}
               </div>
-              <div style={{ display: "flex", alignItems: "baseline", gap: 5, marginTop: 14 }}>
-                <span style={{ fontSize: 32, fontWeight: 450, letterSpacing: "-.035em",
-                  color: b.diff < 0 ? C.danger : C.text, ...NUM }}>{b.anzahl}</span>
-                <span style={{ fontSize: 14, color: C.dim, ...NUM }}>/ {sollAnzeige(b)}</span></div>
-              {b.bedarfOffen && <div style={{ fontSize: 12, color: C.warn, marginTop: 4 }}>{BEDARF_OFFEN_TEXT}</div>}
-              <div style={{ marginTop: 10 }}><Balken ist={b.anzahl} soll={b.bedarfOffen ? 0 : b.soll} tone={b.status} /></div>
+              <SchichtRing b={b} sollText={sollAnzeige(b)} name={d.name} />
+              {b.bedarfOffen && <div style={{ fontSize: 12, color: C.dim, marginTop: 4 }}>{BEDARF_OFFEN_TEXT}</div>}
               <div style={{ fontSize: 12, color: C.dim, marginTop: 10 }}>{e ? `${e.name} im Regeldienst` : "aus Abweichungen besetzt"}</div>
               {/* IMP-6 Planwirkung (Vorgabe aus): „im Regeldienst“ meint die Folge der Einheit (Betriebsmodell). */}
               {(() => { const t = e && schichtmodellHinweis(abweichendVomBetriebsmodell(m, e.id, [d0]));
@@ -123,7 +173,7 @@ export function Lagebild({ sitz, oeffneTag, akt }) {
                     </div>
                     <div className="chips">
                       {g.personen.map(({ person: p, da }) => (
-                        <Namenschip key={p.id} title={da ? `${da.name} ${da.start}–${da.ende}` : undefined}
+                        <Namenschip key={p.id} title={da ? `${da.name} ${da.start}–${da.ende}${zweiterZeiten(da)}` : undefined}
                           avatar={<Avatar person={p} size="sm" style={{ width: 24, height: 24, fontSize: 10 }} />}
                           rechts={da ? <span className="kurz">{da.kurz}</span> : null}>
                           {p.nachname}, {(p.vorname || " ").slice(0, 1)}.</Namenschip>))}
@@ -136,7 +186,7 @@ export function Lagebild({ sitz, oeffneTag, akt }) {
             <CardHead>Schichtfolge der kommenden zwei Wochen</CardHead>
             <Scrollbereich label="Schichtfolge der kommenden zwei Wochen" style={{ padding: 22 }}>
               <table style={{ borderCollapse: "collapse" }}>
-                <thead><tr><th />{woche.map((d) => (
+                <thead><tr><th><span className="nurLeser">Einheit</span></th>{woche.map((d) => (
                   <th key={d} style={{ padding: "0 4px 11px", minWidth: 40 }}>
                     <div style={{ fontSize: 10.5, color: feiertag(d, m.bundesland) ? C.danger : C.dim }}>{DOW[dow(d)]}</div>
                     <div style={{ fontSize: 12, color: d === d0 ? C.accent : C.dim, fontWeight: 500, ...NUM }}>{pad(pISO(d).getDate())}</div>
@@ -181,8 +231,8 @@ export function Lagebild({ sitz, oeffneTag, akt }) {
            liefert der Server nur Rollen, die sie bearbeiten (sicht.mjs). */
         darf(sitz, "req.approve.unit") && { label: "Offene Anträge", wert: offen, ton: offen ? "warn" : "ok" },
         darf(sitz, "account.view.all") && { label: "Konten über Grenze", wert: kontenHoch === null ? "–" : kontenHoch,
-          ton: kontenHoch === null ? undefined : kontenHoch ? "warn" : "ok",
-          sub: kontenHoch === null ? ISTDATEN_TEXT : `ab ${n1(m.einstellungen.ausgleichGrenze || 40)} h · Freizeitausgleich`
+          ton: kontenHoch === null ? undefined : kontenHart ? "danger" : kontenHoch ? "warn" : "ok",
+          sub: kontenHoch === null ? ISTDATEN_TEXT : `ab ${n1(m.einstellungen.ausgleichGrenze || 40)} h · Freizeitausgleich${kontenHart ? ` · ${kontenHart} über der harten Grenze (${n1(hartGrenze)} h)` : ""}`
             + (kontenOhneIst ? ` · ohne ${kontenOhneIst} ${kontenOhneIst === 1 ? "Konto" : "Konten"} (Ist-Daten nicht verfügbar)` : "") }]} />
     </div>);
 }

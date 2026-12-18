@@ -1,0 +1,86 @@
+[
+ [
+  "import { festEingeplant, FEST_EINGEPLANT_TEXT } from \"./anheftungen.jsx\";\nimport { TelefonKopf, TelefonWoche, TelefonKacheln, naechsterDienst, heldOrt, pauseText, dauerText } from \"../komponenten/telefon-heute.jsx\";\nimport { MehrListe } from \"../komponenten/uebersichten-2.jsx\";\n",
+  "import { festEingeplant, FEST_EINGEPLANT_TEXT } from \"./anheftungen.jsx\";\nimport { TelefonKopf, TelefonWoche, TelefonKacheln, naechsterDienst, heldOrt } from \"../komponenten/telefon-heute.jsx\";\nimport { MehrListe } from \"../komponenten/uebersichten-2.jsx\";\n"
+ ],
+ [
+  "/* ================================ HEUTE ================================= */\nexport function MHeute({ sitz, akt, setTab, oeffnen, zeige = (z) => setTab(z.tab) }) {\n  const m = sitz.mandant, p = sitz.person;\n",
+  "/* ================================ HEUTE ================================= */\nexport function MHeute({ sitz, akt, setTab, oeffnen }) {\n  const m = sitz.mandant, p = sitz.person;\n"
+ ],
+ [
+  "\n  /* Aufgaben der eigenen Person öffnen das Blatt, in dem sie sich erledigen lassen — nicht nur den Plan. */\n  const zuAufgabe = (a) => {\n    const blatt = a.ziel === \"meine\" && { zeiten: \"zeiten\", post: \"post\", nachweis: \"nachweise\" }[a.art];\n    if (blatt) oeffnen(blatt);\n    else if (a.art === \"einsatz\" || a.ziel === \"antraege\" || a.ziel === \"boerse\") setTab(\"anliegen\");\n    else if (a.ziel === \"meine\") setTab(\"plan\");\n    else oeffnen(a.ziel);\n  };\n\n  return (\n",
+  "\n  return (\n"
+ ],
+ [
+  "          <div className=\"th-ort\">{heldOrt(m, p, d0, da)}</div>\n          {pauseText(da) && <div className=\"th-ort\">{pauseText(da)}</div>}\n          {festEingeplant(m, p.id, d0) && <MFest />}\n",
+  "          <div className=\"th-ort\">{heldOrt(m, p, d0, da)}</div>\n          {festEingeplant(m, p.id, d0) && <MFest />}\n"
+ ],
+ [
+  "        <section className=\"th-held\" aria-label=\"Nächster Dienst\">\n          <button type=\"button\" className=\"th-heldknopf\" onClick={() => zeige({ tab: \"plan\", tag: naechster.d })}>\n            <span className=\"th-oben\"><span className=\"th-rubrik\">Nächster Dienst</span><span className=\"th-marke\">{naechster.da.name}</span></span>\n            <span className=\"th-zeit\">{naechster.da.start} – {naechster.da.ende}</span>\n            <span className=\"th-ort\">{DOW[dow(naechster.d)]}, {fKurz(naechster.d)} · {dauerText(naechster.da)}{naechster.da.ort ? ` · ${naechster.da.ort}` : \"\"}</span>\n            <span className=\"th-weiter\">Tag im Plan öffnen<Icon n=\"chevron-rechts\" size={16} /></span>\n          </button>\n        </section>\n",
+  "        <section className=\"th-held\" aria-label=\"Nächster Dienst\">\n          <div className=\"th-oben\"><span className=\"th-rubrik\">Nächster Dienst</span><span className=\"th-marke\">{naechster.da.name}</span></div>\n          <div className=\"th-zeit\">{naechster.da.start} – {naechster.da.ende}</div>\n          <div className=\"th-ort\">{DOW[dow(naechster.d)]}, {fKurz(naechster.d)} · {n1(dauer(naechster.da))} h{naechster.da.ort ? ` · ${naechster.da.ort}` : \"\"}</div>\n        </section>\n"
+ ],
+ [
+  "      <TelefonWoche m={m} p={p} d0={d0} onPlan={() => setTab(\"plan\")} />\n      <TelefonKacheln m={m} p={p} d0={d0} setTab={setTab} zeigeKonto={() => zeige({ tab: \"anliegen\", konto: true })} />\n\n",
+  "      <TelefonWoche m={m} p={p} d0={d0} onPlan={() => setTab(\"plan\")} />\n      <TelefonKacheln m={m} p={p} d0={d0} setTab={setTab} />\n\n"
+ ],
+ [
+  "          <MKarte key={i} ton={a.dringend ? \"danger\" : undefined}\n            onClick={() => zuAufgabe(a)}>\n            <div style={{ display: \"flex\", alignItems: \"center\", gap: 14 }}>\n",
+  "          <MKarte key={i} ton={a.dringend ? \"danger\" : undefined}\n            onClick={() => { if (a.ziel === \"meine\") setTab(\"plan\"); else if (a.ziel === \"antraege\" || a.ziel === \"boerse\") setTab(\"anliegen\"); else oeffnen(a.ziel); }}>\n            <div style={{ display: \"flex\", alignItems: \"center\", gap: 14 }}>\n"
+ ],
+ [
+  "/* =============================== MEIN PLAN ============================== */\nexport function MPlan({ sitz, akt, oeffnen, startTag, startGenutzt }) {\n  const m = sitz.mandant, ich = sitz.person;\n",
+  "/* =============================== MEIN PLAN ============================== */\nexport function MPlan({ sitz, akt, oeffnen }) {\n  const m = sitz.mandant, ich = sitz.person;\n"
+ ],
+ [
+  "  const map = Object.fromEntries(m.dienstarten.map((d) => [d.id, d]));\n  const [gewaehlt, setGewaehlt] = useState(() => (startTag ? { datum: startTag, t: personTag(m, ich, startTag) } : null));\n  useEffect(() => { if (startTag && startGenutzt) startGenutzt(); }, []);   // Sprung von „Heute“ gilt einmal\n  /* Rückfrage vor dem Veröffentlichen eines Tauschgesuchs: Fokus auf „Abbrechen“. */\n  const abbrechen = useRef(null);\n  useEffect(() => { if (gewaehlt && gewaehlt.frage && abbrechen.current) abbrechen.current.focus(); }, [gewaehlt]);\n  const [woche, setWoche] = useState(() => wocheAb(startTag || heute()));   // W8: Ansicht „Woche“, Blättern nach KW (Referenz 44)\n  const offen = offeneErfassung(m, ich, addDays(heute(), -1));\n",
+  "  const map = Object.fromEntries(m.dienstarten.map((d) => [d.id, d]));\n  const [gewaehlt, setGewaehlt] = useState(null);\n  const [woche, setWoche] = useState(() => wocheAb(heute()));   // W8: Ansicht „Woche“, Blättern nach KW (Referenz 44)\n  const offen = offeneErfassung(m, ich, addDays(heute(), -1));\n"
+ ],
+ [
+  "                  <div style={{ fontSize: 14, color: C.dim, marginTop: 3, ...NUM }}>\n                    {da ? `${da.start} – ${da.ende} · ${dauerText(da)}` : t.abwesenheit ? `bis ${fDatum(t.abwesenheit.bis)}` : \"\"}\n                  </div>\n",
+  "                  <div style={{ fontSize: 14, color: C.dim, marginTop: 3, ...NUM }}>\n                    {da ? `${da.start} – ${da.ende} · ${n1(dauer(da))} h` : t.abwesenheit ? `bis ${fDatum(t.abwesenheit.bis)}` : \"\"}\n                  </div>\n"
+ ],
+ [
+  "          const w = wunschAm(m, ich.id, gewaehlt.datum);\n          const gesuch = m.anfragen.find((a) => a.personId === ich.id && a.typ === \"tausch\" && a.status === \"offen\" && a.von === gewaehlt.datum);\n          return (<>\n",
+  "          const w = wunschAm(m, ich.id, gewaehlt.datum);\n          return (<>\n"
+ ],
+ [
+  "                <div style={{ fontSize: 15.5, color: C.dim, marginTop: 4, ...NUM }}>\n                  {da.start} – {da.ende} · {dauerText(da)}</div>\n                {da.ort && <div style={{ fontSize: 13.5, color: C.dimmer, marginTop: 4 }}>{da.ort}</div>}\n",
+  "                <div style={{ fontSize: 15.5, color: C.dim, marginTop: 4, ...NUM }}>\n                  {da.start} – {da.ende} · {n1(dauer(da))} h</div>\n                {da.ort && <div style={{ fontSize: 13.5, color: C.dimmer, marginTop: 4 }}>{da.ort}</div>}\n"
+ ],
+ [
+  "              <div style={{ display: \"grid\", gap: 10 }}>\n                {gesuch ? (<>\n                  <div className=\"th-frage\">Für diesen Tag steht dein Tauschgesuch in der Tauschbörse.</div>\n                  <Btn kind=\"quiet\" className=\"th-aktion\" onClick={() => { akt.zieheAntragZurueck(gesuch.id); setGewaehlt(null); }}>\n                    Tauschgesuch zurücknehmen</Btn>\n                </>) : gewaehlt.frage ? (<>\n                  <div className=\"th-frage\" role=\"alert\">Tauschgesuch veröffentlichen? Es ist sofort sichtbar: Alle im Betrieb, auch\n                    aus anderen Bereichen, sowie Planung und Leitung sehen deinen Namen und diesen Tag. Du kannst es zurücknehmen,\n                    solange es offen ist.</div>\n                  <Btn kind=\"primary\" className=\"th-aktion\" onClick={() => { akt.tauschAusPlan(gewaehlt.datum); setGewaehlt(null); }}>\n                    Jetzt veröffentlichen</Btn>\n                  <button type=\"button\" ref={abbrechen} className=\"btn btn-quiet th-aktion\"\n                    onClick={() => setGewaehlt({ datum: gewaehlt.datum, t: gewaehlt.t })}>Abbrechen</button>\n                </>) : (\n                <Btn kind=\"primary\" style={{ height: 50, borderRadius: \"var(--v4-r-gross)\", fontSize: 15.5 }}\n                  onClick={() => setGewaehlt({ ...gewaehlt, frage: true })}>\n                  Tausch für diesen Tag suchen</Btn>)}\n                <Btn style={{ height: 50, borderRadius: \"var(--v4-r-gross)\", fontSize: 15.5 }}\n",
+  "              <div style={{ display: \"grid\", gap: 10 }}>\n                <Btn kind=\"primary\" style={{ height: 50, borderRadius: \"var(--v4-r-gross)\", fontSize: 15.5 }}\n                  onClick={() => { akt.tauschAusPlan(gewaehlt.datum); setGewaehlt(null); }}>\n                  Tausch für diesen Tag suchen</Btn>\n                <Btn style={{ height: 50, borderRadius: \"var(--v4-r-gross)\", fontSize: 15.5 }}\n"
+ ],
+ [
+  "/* =============================== ANLIEGEN =============================== */\nexport function MAnliegen({ sitz, akt, oeffnen, zumKonto, kontoGezeigt }) {\n  const m = sitz.mandant, ich = sitz.person;\n",
+  "/* =============================== ANLIEGEN =============================== */\nexport function MAnliegen({ sitz, akt, oeffnen }) {\n  const m = sitz.mandant, ich = sitz.person;\n"
+ ],
+ [
+  "  const ktoTrend = ktoV.length > 1 ? ktoJetzt - ktoV[0].kto : 0;\n  const konto = useRef(null);\n  useEffect(() => {\n    if (!zumKonto || !konto.current) return;\n    konto.current.focus({ preventScroll: true });\n    konto.current.scrollIntoView({ block: \"start\" });\n    if (kontoGezeigt) kontoGezeigt();\n  }, []);\n  /* Offene Anträge stehen immer in der Liste, sonst ließe sich ein älteres Gesuch nicht zurücknehmen. */\n  const antraege = meine.filter((a) => a.typ !== \"einsatz\");\n  const offene = antraege.filter((a) => a.status === \"offen\");\n  const zeilen = [...offene, ...antraege.filter((a) => a.status !== \"offen\")].slice(0, Math.max(8, offene.length));\n\n",
+  "  const ktoTrend = ktoV.length > 1 ? ktoJetzt - ktoV[0].kto : 0;\n\n"
+ ],
+ [
+  "\n      <section ref={konto} tabIndex={-1} aria-label=\"Mein Stundenkonto\" className=\"th-sprungziel\">\n        <Rubrik style={{ margin: \"28px 0 12px\" }}>Mein Stundenkonto</Rubrik>\n        <Kontoblatt m={m} verlauf={ktoV} jetzt={ktoJetzt} trend={ktoTrend} />\n      </section>\n\n      {antraege.length > 0 && (<>\n        <Rubrik style={{ margin: \"24px 0 11px\" }}>Meine Anträge</Rubrik>\n        <MKarte style={{ padding: \"4px 18px\" }}>\n          {zeilen.map((a) => (\n            <MZeile key={a.id}\n",
+  "\n      <Rubrik style={{ margin: \"28px 0 12px\" }}>Mein Stundenkonto</Rubrik>\n      <Kontoblatt m={m} verlauf={ktoV} jetzt={ktoJetzt} trend={ktoTrend} />\n\n      {meine.filter((a) => a.typ !== \"einsatz\").length > 0 && (<>\n        <Rubrik style={{ margin: \"24px 0 11px\" }}>Meine Anträge</Rubrik>\n        <MKarte style={{ padding: \"4px 18px\" }}>\n          {meine.filter((a) => a.typ !== \"einsatz\").slice(0, 8).map((a) => (\n            <MZeile key={a.id}\n"
+ ],
+ [
+  "              unten={a.bis !== a.von ? `bis ${fKurz(a.bis)}` : a.antwort || null}\n              rechts={<span className=\"th-zeilenende\"><Pill size=\"sm\" tone={a.status === \"offen\" ? \"warn\" : a.status === \"genehmigt\" ? \"ok\" : \"danger\"}>\n                {a.status}</Pill>\n                {a.typ === \"tausch\" && a.status === \"offen\" && (\n                  <Btn size=\"sm\" kind=\"quiet\" className=\"th-zurueck\" aria-label={`Zurücknehmen: Tauschgesuch ${fKurz(a.von)}`}\n                    onClick={() => akt.zieheAntragZurueck(a.id)}>Zurücknehmen</Btn>)}</span>} />))}\n        </MKarte>\n",
+  "              unten={a.bis !== a.von ? `bis ${fKurz(a.bis)}` : a.antwort || null}\n              rechts={<Pill size=\"sm\" tone={a.status === \"offen\" ? \"warn\" : a.status === \"genehmigt\" ? \"ok\" : \"danger\"}>\n                {a.status}</Pill>} />))}\n        </MKarte>\n"
+ ],
+ [
+  "  const oeffnen = (was) => setBlatt(was);\n  /* Sprungziel innerhalb eines Reiters (Tag im Plan, Stundenkonto); der Zielreiter verbraucht es beim Öffnen. */\n  const [ziel, setZiel] = useState(null);\n  const zeige = (z) => { setZiel(z); setTab(z.tab); };\n  /* „Einschalten“ nur anbieten, wenn der Server Mitteilungen auf dem Gerät eingerichtet hat (Schlüssel vorhanden). */\n  const [pushBereit, setPushBereit] = useState(null);\n  useEffect(() => {\n    if (blatt !== \"melden\" || !SP.pushMoeglich()) return undefined;\n    let aktiv = true;\n    SP.zustellwerte().then((w) => { if (aktiv) setPushBereit(!!(w && w.vapid)); });\n    return () => { aktiv = false; };\n  }, [blatt]);\n  /* AB-2 (W9): Nach dem Reiterwechsel steht der Fokus am Anfang des neuen Inhalts, nicht unten auf dem Reiter. */\n",
+  "  const oeffnen = (was) => setBlatt(was);\n  /* AB-2 (W9): Nach dem Reiterwechsel steht der Fokus am Anfang des neuen Inhalts, nicht unten auf dem Reiter. */\n"
+ ],
+ [
+  "        {hinweise}\n        {tab === \"heute\" && <MHeute sitz={sitz} akt={akt} setTab={setTab} oeffnen={oeffnen} zeige={zeige} />}\n        {tab === \"plan\" && <MPlan sitz={sitz} akt={akt} oeffnen={oeffnen} startTag={ziel && ziel.tag} startGenutzt={() => setZiel(null)} />}\n        {tab === \"anliegen\" && <MAnliegen sitz={sitz} akt={akt} oeffnen={oeffnen} zumKonto={!!(ziel && ziel.konto)} kontoGezeigt={() => setZiel(null)} />}\n        {tab === \"mehr\" && <MMehr sitz={sitz} akt={akt} oeffnen={oeffnen} aufRechner={aufRechner} />}\n",
+  "        {hinweise}\n        {tab === \"heute\" && <MHeute sitz={sitz} akt={akt} setTab={setTab} oeffnen={oeffnen} />}\n        {tab === \"plan\" && <MPlan sitz={sitz} akt={akt} oeffnen={oeffnen} />}\n        {tab === \"anliegen\" && <MAnliegen sitz={sitz} akt={akt} oeffnen={oeffnen} />}\n        {tab === \"mehr\" && <MMehr sitz={sitz} akt={akt} oeffnen={oeffnen} aufRechner={aufRechner} />}\n"
+ ],
+ [
+  "                    ? \"Eingeschaltet. Du wirst bei kurzfristigen Änderungen unterrichtet.\"\n                    : pushBereit === false\n                      ? \"Derzeit nicht verfügbar: nicht eingerichtet oder keine Verbindung. Frag bei Planung oder Leitung nach.\"\n                      : \"Ausgeschaltet. Du erfährst von Änderungen erst beim nächsten Öffnen.\"}\n              </div>\n              {SP.pushMoeglich() && (SP.pushAktiv() || pushBereit) && (\n                <button onClick={() => akt.pushUmschalten(!SP.pushAktiv())}\n",
+  "                    ? \"Eingeschaltet. Du wirst bei kurzfristigen Änderungen unterrichtet.\"\n                    : \"Ausgeschaltet. Du erfährst von Änderungen erst beim nächsten Öffnen.\"}\n              </div>\n              {SP.pushMoeglich() && (\n                <button onClick={() => akt.pushUmschalten(!SP.pushAktiv())}\n"
+ ],
+ [
+  "              <div style={{ fontSize: 13.5, color: C.dim, marginTop: 4, ...NUM }}>\n                geplant {da.start}–{da.ende} · {dauerText(da)}</div>\n              <Btn kind=\"ok\" style={{ width: \"100%\", height: 46, marginTop: 13, borderRadius: \"var(--v4-r-gross)\" }}\n",
+  "              <div style={{ fontSize: 13.5, color: C.dim, marginTop: 4, ...NUM }}>\n                geplant {da.start}–{da.ende} · {n1(dauer(da))} h</div>\n              <Btn kind=\"ok\" style={{ width: \"100%\", height: 46, marginTop: 13, borderRadius: \"var(--v4-r-gross)\" }}\n"
+ ]
+]

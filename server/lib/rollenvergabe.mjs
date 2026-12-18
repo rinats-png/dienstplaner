@@ -53,6 +53,9 @@ export function vergebbareRollen(vergeber) {
   return Object.keys(RANG).filter((r) => r !== "betreiber" && RANG[r] < meiner);
 }
 
+/** Rollenname für Meldungen; fehlt die Angabe, steht kein „undefined“ im Text. */
+const rolleText = (r) => (typeof r === "string" && r ? `„${r}"` : "Eine fehlende Rollenangabe");
+
 /**
  * Darf `vergeber` jemandem die Rolle `ziel` geben?
  *
@@ -68,14 +71,46 @@ export function darfVergeben(vergeber, ziel, bisher) {
   if (!erlaubt.length)
     return { ok: false, grund: "Diese Rolle vergibt keine Zugänge." };
 
+  /* Fehlt die Rolle oder ist sie keine bekannte Bezeichnung, nennt der Satz das — statt „undefined" oder beliebigen
+     Text der Anfrage zu wiederholen. */
+  if (typeof ziel !== "string" || !Object.hasOwn(RANG, ziel))
+    return { ok: false, grund: "Unbekannte oder fehlende Rolle." };
   if (!erlaubt.includes(ziel))
-    return { ok: false, grund: `„${ziel}" liegt nicht unterhalb der eigenen Rolle.` };
+    return { ok: false, grund: `${rolleText(ziel)} liegt nicht unterhalb der eigenen Rolle.` };
 
   /* Die bisherige Rolle muss ebenfalls im eigenen Bereich liegen. */
   if (bisher && bisher !== ziel && !erlaubt.includes(bisher))
-    return { ok: false, grund: `„${bisher}" liegt nicht unterhalb der eigenen Rolle und lässt sich nicht ändern.` };
+    return { ok: false, grund: `${rolleText(bisher)} liegt nicht unterhalb der eigenen Rolle und lässt sich nicht ändern.` };
 
   return { ok: true, grund: null };
+}
+
+const tag = (w) => (w === undefined || w === null || w === "" ? null : w);
+const statusWert = (w) => tag(w) ?? "aktiv";
+
+/* Lesbare Rollennamen für die Austritts-Absage (wie ROLLENBEZEICHNUNG der Oberfläche). */
+const AUSTRITT_NAME = { leitung: "Organisationsleitung", planer: "Planung", subplaner: "Schichtverantwortung", mitarbeiter: "Beschäftigte", betriebsrat: "Betriebsrat" };
+
+const STAMM_KENNUNG = ["vorname", "nachname", "personalnummer"];
+
+/* Grund der Absage für Austritt, Status und Anonymisierung einer bestehenden Person, sonst null. */
+function rangGrund(vorher, neu, vergeber, nurVonOben) {
+  const leitungVonUnten = vorher.rolle === "leitung" && !((RANG[vergeber] || 0) >= RANG.leitung);
+  /* Die Kennungsangaben einer Leitung (Name, Personalnummer) ändert ebenfalls niemand mit niedrigerem Rang: Die Personalnummer
+     bindet die Identität einer Leitung (zweite Zustimmung, Lohnfreigabe), und die Stammdaten-Maske der Personalakte (staff.edit) ist
+     für die Planung offen. Gilt immer, auch ohne die Lohnschalter. */
+  /* Die Personalnummer sehen nur Planung und höher (sicht.mjs); fehlt sie in den Daten einer Rolle darunter, hat diese sie nicht
+     geändert, sondern nie gesehen (der Server stellt verdeckte Felder wieder her). Ein vorhandener, abweichender Wert zählt immer. */
+  const sieht = (RANG[vergeber] || 0) >= RANG.planer;
+  if (leitungVonUnten && STAMM_KENNUNG.some((k) => (sieht || k !== "personalnummer" || Object.prototype.hasOwnProperty.call(neu, k)) && tag(neu[k]) !== tag(vorher[k])))
+    return `Name und Personalnummer von ${rolleText(AUSTRITT_NAME[vorher.rolle] || vorher.rolle)} ändert nur eine Leitung oder eine höhere Rolle.`;
+  if (!leitungVonUnten && !nurVonOben) return null;
+  const austrittOderAnonym = tag(neu.austritt) !== tag(vorher.austritt) || !!neu.anonym !== !!vorher.anonym;
+  if (nurVonOben && austrittOderAnonym)
+    return `Austritt und Anonymisierung von ${rolleText(AUSTRITT_NAME[vorher.rolle] || vorher.rolle)} ändert nur, wer über dieser Rolle steht.`;
+  if (leitungVonUnten && (austrittOderAnonym || statusWert(neu.status) !== statusWert(vorher.status)))
+    return `Austritt und Status von ${rolleText(AUSTRITT_NAME[vorher.rolle] || vorher.rolle)} ändert nur eine Leitung oder eine höhere Rolle.`;
+  return null;
 }
 
 /**
@@ -86,14 +121,32 @@ export function darfVergeben(vergeber, ziel, bisher) {
  * einer neuen Person mit einer Rolle, die der Anlegende nicht vergeben
  * dürfte.
  *
+ * Austritt, Status und Anonymisierung einer Leitung ändert immer nur, wer mindestens ihren Rang hat.
+ *
+ * `opt.rangStatus` (W10 M-15, nur mit den Lohnschaltern; der Aufrufer liest den Schalter, diese Datei läuft auch im
+ * Browser): Austritt und Anonymisierung zählen dann für jede Rolle wie eine Rollenänderung (nur wer darüber steht).
+ *
+ * @param {any} alt
+ * @param {any} neu
+ * @param {string} vergeber
+ * @param {{rangStatus?: boolean}} [opt]
  * @returns {{ok: boolean, grund: (string|null), person: (string|null)}}
  */
-export function pruefeRollenwechsel(alt, neu, vergeber) {
+export function pruefeRollenwechsel(alt, neu, vergeber, opt = {}) {
   const alteRollen = new Map((Array.isArray(alt) ? alt : [])
     .filter(Boolean).map((p) => [p.id, p.rolle]));
+  const altePersonen = new Map((Array.isArray(alt) ? alt : []).filter(Boolean).map((p) => [p.id, p]));
+  const erlaubtFuerStatus = vergebbareRollen(vergeber);
 
   for (const p of (Array.isArray(neu) ? neu : []).filter(Boolean)) {
     const bisher = alteRollen.get(p.id);
+    /* Mit den Lohnschaltern (W10 M-15): Austritt und Anonymisierung einer Person mit gleichem oder höherem Rang (auch der
+       eigenen) ändert nur, wer über ihr steht. Immer: an einer Leitung ändert niemand mit niedrigerem Rang etwas daran. */
+    const vorher = altePersonen.get(p.id);
+    if (vorher) {
+      const grund = rangGrund(vorher, p, vergeber, opt.rangStatus === true && !erlaubtFuerStatus.includes(vorher.rolle));
+      if (grund) return { ok: false, grund, person: p.id };
+    }
     /* Unverändert? Dann gibt es nichts zu prüfen — sonst könnte niemand
        mehr eine Person speichern, deren Rolle über der eigenen liegt. */
     if (bisher === p.rolle) continue;
@@ -110,7 +163,7 @@ export function pruefeRollenwechsel(alt, neu, vergeber) {
   for (const [id, r] of alteRollen) {
     if (neueIds.has(id)) continue;
     if (!erlaubt.includes(r))
-      return { ok: false, grund: `„${r}" liegt nicht unterhalb der eigenen Rolle und lässt sich nicht entfernen.`,
+      return { ok: false, grund: `${rolleText(r)} liegt nicht unterhalb der eigenen Rolle und lässt sich nicht entfernen.`,
         person: id };
   }
 

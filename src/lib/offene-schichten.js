@@ -2,7 +2,7 @@
 import { imDienst } from "../../server/lib/fachpruefung.mjs";
 import { addDays, between } from "../regelwerk.js";
 import { heute } from "./datum.js";
-import { personTag, stundenkonto, hindernisBefunde, auslastung, wunschAm, rangGruende } from "./fachlogik.js";
+import { personTag, kontoPrognose, hindernisBefunde, auslastung, wunschAm, rangGruende } from "./fachlogik.js";
 
 
 /* ==========================================================================
@@ -65,6 +65,9 @@ export function darfSichBewerben(m, personId, a) {
   const bef = da ? hindernisBefunde(m, p, a.datum, da) : [];
   const sperre = bef.find((b) => b.sperrt);
   if (sperre) return { darf: false, grund: sperre.text, hindernisse: [sperre.text] };
+  /* Die Höchstzahl bindet auch die eigene Bewerbung; überschreiten kann nur die Leitung beim Einteilen. */
+  const hoechstzahl = bef.find((b) => b.regel === "maxDiensteWocheBetrieb");
+  if (hoechstzahl) return { darf: false, grund: hoechstzahl.text, hindernisse: [hoechstzahl.text] };
   const h = bef.map((b) => b.text);
   return h.length ? { darf: true, hinweise: h } : { darf: true };
 }
@@ -99,9 +102,9 @@ export function bewerbungenGeordnet(m, a) {
 export function bewerbungsPunkte(m, p, a) {
   const ym = a.datum.slice(0, 7);
   let punkte = 0;
-  const konto = stundenkonto(m, p, ym);
+  const konto = kontoPrognose(m, p, ym);
   const alle = m.personen.filter((x) => imDienst(x, a.datum) && x.imSchichtdienst !== false);
-  const konten = alle.map((x) => stundenkonto(m, x, ym)).filter((k) => k !== null);
+  const konten = alle.map((x) => kontoPrognose(m, x, ym)).filter((k) => k !== null);
   const mittel = konten.reduce((s, k) => s + k, 0) / (konten.length || 1);
   /* Wer unter dem Mittel liegt, hat Vorrang — das gleicht die Konten aus.
      Ohne Ist-Daten (Rollenschutz) zählt das Konto nicht. */
@@ -132,3 +135,12 @@ export function ausschreibungLage(m, a) {
     dringend: tage <= 2 && !bew.length,
     beste: bew[0] || null };
 }
+
+/** Offene Ausschreibungen ab heute, auf die sich jemand gemeldet hat: Sie warten auf die Vergabe (Zähler an „Offene Schichten“). */
+export const wartendeVergaben = (m, ab) => (m.ausschreibungen || [])
+  .filter((a) => a.status === "offen" && a.datum >= ab && (a.bewerbungen || []).length > 0).length;
+
+/** Satz unter der eigenen Meldung. Wer nicht vergibt, bekommt vom Server nur die eigene Meldung (sicht.mjs): Aus der Zahl 1
+    folgt also nicht, dass sich sonst niemand gemeldet hat. */
+export const meldungsStand = (anzahl) => anzahl > 1
+  ? `${anzahl} haben sich gemeldet. Die Planung entscheidet.` : "Deine Meldung ist eingegangen. Die Planung entscheidet.";

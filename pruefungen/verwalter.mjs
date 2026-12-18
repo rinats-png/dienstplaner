@@ -104,6 +104,11 @@ const uAntwort = await ruf("/umgebung", "GET", { verwaltung: URSPRUNG });
 const u = await uAntwort.json();
 pruef("Umgebungsbericht mit Schlüssel", uAntwort.status === 200, u.fehler || "");
 pruef("meldet den Ursprungsschlüssel als gesetzt", u.umgebung?.ursprungsschluessel === true);
+pruef("meldet die Betriebsbereitschaft der mailabhängigen Wege (nur ja/nein)",
+  typeof u.betriebsbereit?.mailweg === "boolean" && typeof u.betriebsbereit?.registrierung?.betriebsbereit === "boolean"
+  && typeof u.betriebsbereit?.kontowiederherstellung?.betriebsbereit === "boolean", JSON.stringify(u.betriebsbereit || null));
+pruef("ohne Mailweg ist nichts betriebsbereit",
+  u.betriebsbereit?.mailweg === true || (u.betriebsbereit?.registrierung?.betriebsbereit === false && u.betriebsbereit?.kontowiederherstellung?.betriebsbereit === false));
 pruef("Pfeffer wird als ja oder nein gemeldet",
   typeof u.umgebung?.pfeffer === "boolean", String(u.umgebung?.pfeffer));
 

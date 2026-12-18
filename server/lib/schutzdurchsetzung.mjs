@@ -74,23 +74,24 @@
    ========================================================================== */
 import { schutzEinsatz, addDays, tagUTC } from "./schutzpruefung.mjs";
 import { heuteBerlin } from "./zeiterfassung.mjs";
-import { BEFUND_KATALOG, sperrtBefund, befundText } from "./bestaetigungen.mjs";
-import { einteilungsBefunde, imDienst, mindestOhneFeiertag, einheitAm, einheitDienst, teilzeitDienst,
-  landFuerEinheit, planDienst, schichtmodellWirkungAktiv, schichtmodellPlanfelder } from "./fachpruefung.mjs";
+import { BEFUND_KATALOG, sperrtBefund, befundText, SERVER_REGELN, serverSetztDurch } from "./bestaetigungen.mjs";
+import { REGEL_SPERRE_CODE, REGEL_SPERRE_FEHLER } from "./regelwerk.mjs";
+import { S34A_REGEL, s34aAktiv, s34aFehlt } from "./s34a.mjs";
+import { ABS2_ENTFAELLT_REGEL } from "./ruhezeit-ausnahme.mjs";
+import { einteilungsBefunde, imDienst, mindestOhneFeiertag, einheitAm, einheitDienst, teilzeitDienst, qualGueltig,
+  landFuerEinheit, planDienst, schichtmodellWirkungAktiv, schichtmodellWirkungAm, schichtmodellPlanfelder,
+  imSchichtdienstAm } from "./fachpruefung.mjs";
 
 /** Wie weit der Server mittelbare Änderungen voraus nachrechnet (Tage ab heute). */
 export const SCHUTZ_HORIZONT_TAGE = 120;
 /** B-H5 Stufe 2: höchstens so viele wieder dienstpflichtige Tage aus aufgehobenen Abwesenheiten je Übermittlung.
-    Bewusste Mengensperre (Entscheidung Kategorie B): Sie greift auch ohne Befund — etwa Betriebsferien von 150
-    Personen × 14 Tagen auf einmal aufheben (2 100 Tage) → 403 „in kleineren Schritten“. */
+    Bewusste Mengensperre (Entscheidung Kategorie B): Sie greift auch ohne Befund — etwa Betriebsferien eines
+    großen Betriebs auf einmal aufheben → 403 „in kleineren Schritten“. */
 export const ABWESENHEIT_TAGE_MAX = 2000;
 
-/** Was der Server je Einteilung durchsetzt (Schlüssel im Befundkatalog). Dazu
-    schutzWeich (Nachprüfung WP-11): etwa ein Einsatz 20–23 Uhr ab 16 Jahren
-    ohne Einstellung „mehrschichtig" — Achtung, bestätigungspflichtig. */
-export const SERVER_REGELN = Object.freeze(["bestand", "schutz", "schutzWeich", "keineNacht", "keinAlleindienst", "maxDiensteWoche",
-  "qualifikationGesetzlich", "qualifikationBetrieblich", "kompetenz", "ruhezeitGesetz", "ruhezeitBetrieb",
-  "untergrenze"]);                                                            // lange Dienste: nur ein Hinweis (Nutzerentscheidung)
+/* Was der Server je Einteilung durchsetzt: SERVER_REGELN steht seit ANW-T03-1 in bestaetigungen.mjs (dieselbe Liste;
+   das Tagesfenster der Oberfläche liest sie dort, ohne dieses Modul zu laden). */
+export { SERVER_REGELN };
 
 const TAG = /^\d{4}-\d{2}-\d{2}$/;
 const istObjekt = (x) => !!x && typeof x === "object" && !Array.isArray(x);
@@ -147,7 +148,7 @@ function* planStrukturSchritte(altM, neuM, zeitUm = () => false, weiter = () => 
     if (!a) return true;
     /* Review M2: auch Schutzmerkmale und Einwilligungen — wer sie ändert,
        ändert, ob bestehende Einteilungen zulässig sind. */
-    for (const f of ["zugehoerigkeit", "springer", "imSchichtdienst", "teilzeit", "wochenstunden", "eintritt", "austritt", "status",
+    for (const f of ["zugehoerigkeit", "springer", "imSchichtdienst", "schichtdienstAb", "teilzeit", "wochenstunden", "eintritt", "austritt", "status",
       "mutterschutz", "mutterschutzEinwilligungen", "geburtstag", "geburtsdatum", ...wirkung.person])
       if (!gleich(a[f], p[f])) return true;
   }
@@ -193,27 +194,26 @@ function* planrechner(m, personen, zeitUm = () => false, weiter = () => {}) {
   };
   const wirkung = schichtmodellWirkungAktiv();                               // je Planrechner einmal gelesen
   const dienste = new Map();                                                 // pid → Map(tag → id|null)
+  /** Der geplante Dienst ohne Blick auf Abwesenheiten (§ 34a: Bestand ist, was schon geplant war). */
+  const geplant = (p, d) => {
+    if (!imDienst(p, d)) return null;
+    const t = abw.get(String(p.id));
+    const ab = t ? t.get(d) : undefined;
+    if (ab !== undefined) return frei(ab) ? null : ab;
+    const eid = einheitAm(p, d);
+    /* IMP-6 Planwirkung (Vorgabe aus): je Person das zugeordnete Modell (planDienst); aus wörtlich wie bisher. */
+    return (wirkung && schichtmodellWirkungAm(d, m) ? planDienst(m, p, d, eid)   // vor dem Stichtag (P2-27): wie AUS
+      : eid && !p.springer && imSchichtdienstAm(p, d) ? teilzeitDienst(m, p, d, folgeAm(eid, d)) : null) || null;
+  };
   const am = (p, d) => {
     const pid = String(p.id);
     let je = dienste.get(pid);
     if (!je) { je = new Map(); dienste.set(pid, je); }
     let v = je.get(d);
     if (v !== undefined) return v;
-    v = null;
-    if (imDienst(p, d)) {
-      const t = abw.get(pid);
-      const ab = t ? t.get(d) : undefined;
-      let basis;
-      if (ab !== undefined) basis = frei(ab) ? null : ab;
-      else {
-        const eid = einheitAm(p, d);
-        /* IMP-6 Planwirkung (Vorgabe aus): je Person das zugeordnete Modell (planDienst); aus wörtlich wie bisher. */
-        basis = wirkung ? planDienst(m, p, d, eid)
-          : eid && !p.springer && p.imSchichtdienst !== false ? teilzeitDienst(m, p, d, folgeAm(eid, d)) : null;
-      }
-      const ab2 = basis ? fehlt.get(pid) : undefined;
-      if (basis && !(ab2 && ab2.some((a) => a.von <= d && a.bis >= d))) v = basis;
-    }
+    v = geplant(p, d);
+    const ab2 = v ? fehlt.get(pid) : undefined;
+    if (ab2 && ab2.some((a) => a.von <= d && a.bis >= d)) v = null;
     je.set(d, v);
     return v;
   };
@@ -230,7 +230,7 @@ function* planrechner(m, personen, zeitUm = () => false, weiter = () => {}) {
     .some((x) => String(x.id) !== String(p.id) && !(x.einschraenkungen && x.einschraenkungen.keinAlleindienst));
   /** Die Tage mit ausdrücklicher Einteilung einer Person (aufsteigend). */
   const abwTage = (p) => [...((abw.get(String(p.id)) || new Map()).keys())].sort();
-  return { am, tag, alleinOhnePartner, abwTage };
+  return { am, geplant, tag, alleinOhnePartner, abwTage };
 }
 
 /**
@@ -242,6 +242,9 @@ function* planrechner(m, personen, zeitUm = () => false, weiter = () => {}) {
 export let letzteLaufzeit = null;
 
 /** Name einer Person für eine Meldung — ohne jedes Merkmal. */
+/** W173 (F27): Code der Absage „Dienstart wird noch verwendet“ und Höchstzahl der genannten Bezüge. */
+export const DIENSTART_VERWENDET_CODE = "DIENSTART_VERWENDET";
+export const DIENSTART_BEZUEGE_MAX = 20;
 const nameVon = (p) => (p ? [p.vorname, p.nachname].filter(Boolean).join(" ") || String(p.id) : "unbekannt");
 
 /** Längster Rechenabschnitt ohne Nachgeben an die Event-Loop (Review B2). */
@@ -284,6 +287,20 @@ export function strukturAenderung(altM, neuM) {
  *   imBereich: Schreibumfang der Schichtverantwortung (Review B4)
  * @returns {null | Fachergebnis}
  */
+/**
+ * Antwortrumpf (403) zu einer Sperre der Fachprüfung: Mit REGEL_SPERRE nennt `fehler` die Regel, sonst (etwa die
+ * Bereichsgrenze der Schichtverantwortung) bleibt es eine Berechtigungsfrage wie bisher. Der Grund steht in `text`.
+ * W9-B7: mit REGEL_SPERRE auch `ziel` (Person und Tag des betroffenen Eintrags), sonst nie.
+ * @param {{sperre: string, code?: string, ziel?: {personId: any, datum: string}, bezuege?: Array<object>, archivierbar?: boolean}} fach
+ */
+export function sperreAntwort(fach) {
+  return fach.code === REGEL_SPERRE_CODE
+    ? { fehler: REGEL_SPERRE_FEHLER, code: REGEL_SPERRE_CODE, text: fach.sperre, ...(fach.ziel ? { ziel: fach.ziel } : {}) }
+    : { fehler: "Keine Schreibberechtigung.", text: fach.sperre,
+      /* W173 (F27): Code und Bezüge der Absage „Dienstart wird noch verwendet“. */
+      ...(fach.code === DIENSTART_VERWENDET_CODE ? { code: fach.code, bezuege: fach.bezuege, ...(fach.archivierbar === true ? { archivierbar: true } : {}) } : {}) };
+}
+
 export function fachpruefungUebermittlung(altM, neuM, heute = heuteBerlin(), opt = {}) {
   const t0 = performance.now();
   const zaehler = { mittelbar: false, personen: 0, geprueft: 0, blockMs: 0 };
@@ -306,7 +323,7 @@ export function fachpruefungUebermittlung(altM, neuM, heute = heuteBerlin(), opt
  * @param {any} altM
  * @param {any} neuM
  * @param {string} [heute]
- * @param {{ imBereich?: (personId: any, tag: string) => boolean, budgetMs?: number, bericht?: boolean }} [opt]
+ * @param {{ imBereich?: (personId: any, tag: string) => boolean, budgetMs?: number, bericht?: boolean, nachtraege?: any[] }} [opt]
  * @returns {Promise<null | Fachergebnis>}
  */
 export async function fachpruefungUebermittlungAsync(altM, neuM, heute = heuteBerlin(), opt = {}) {
@@ -337,10 +354,11 @@ export async function fachpruefungUebermittlungAsync(altM, neuM, heute = heuteBe
 }
 
 /**
- * @typedef {{ sperre?: string, zeitbudget?: boolean, bericht?: any,
+ * @typedef {{ sperre?: string, code?: string, ziel?: { personId: any, datum: string }, zeitbudget?: boolean, bericht?: any,
  *   warnungen?: { personId: any, datum: string, dienstId: any, befunde: { regel: string, stufe: string, text: string }[] }[],
  *   sammelVorschlag?: { regel: string, stufe: string, text: string, einheitId: any, von: string, bis: string, anzahl: number }[],
- *   sammel?: Record<string, { anzahl: number, von: string, bis: string }>, konflikte?: { personId: any, datum: string, dienstId: any }[] }} Fachergebnis
+ *   sammel?: Record<string, { anzahl: number, von: string, bis: string }>, konflikte?: { personId: any, datum: string, dienstId: any }[],
+ *   sperrendeOrte?: { person: string, tag: string }[], archivierbar?: boolean }} Fachergebnis
  */
 
 /** P2-21 (Review #419, Auflage 1): eigenes Zeitbudget der Wiederherstellung. Sie ist selten (Bremse 5 je Stunde, nur
@@ -370,13 +388,14 @@ export const WIEDERHERSTELLEN_BUDGET_MS = WIEDERHERSTELLEN_GRENZEN.budgetMs;
  * @param {any} neuM zurückgespielter Betrieb
  * @param {string} [heute]
  * @param {{ budgetMs?: number }} [opt]
- * @returns {Promise<{ zeitbudget: true } | { bericht: Wiederherstellungsbericht }>}
+ * @returns {Promise<{ zeitbudget: true } | { bericht: Wiederherstellungsbericht, sperrendeOrte: { person: string, tag: string }[] }>}
  */
 export async function wiederherstellungsPruefung(altM, neuM, heute = heuteBerlin(), opt = {}) {
   const r = await fachpruefungUebermittlungAsync(altM, neuM, heute, { budgetMs: opt.budgetMs || WIEDERHERSTELLEN_GRENZEN.budgetMs, bericht: true });
   if (r && r.zeitbudget) return { zeitbudget: true };
   const b = (r && r.bericht) || leererBericht();
-  return { bericht: { ...b, konflikte: r && Array.isArray(r.konflikte) ? r.konflikte.length : 0 } };
+  return { bericht: { ...b, konflikte: r && Array.isArray(r.konflikte) ? r.konflikte.length : 0 },
+    sperrendeOrte: r && Array.isArray(r.sperrendeOrte) ? r.sperrendeOrte : [] };
 }
 /**
  * @typedef {{ einteilungen: number, sperrend: number, vergangen: number, befunde: Record<string, number>,
@@ -409,6 +428,16 @@ function mitKonflikten(r, ausgabe) {
   return { ...(r || {}), konflikte: ausgabe.konflikte.slice(0, 200) };
 }
 
+/** P18-6 b (Review W10 L-36): Person und Tag sperrender Befunde — nur für die Antwort an die Leitung, nie im Bericht
+    oder in Protokollen (der bleibt nach P2-21 ohne Person und Tag). Höchstens 50. */
+function sperrendeOrte(funde) {
+  const aus = [];
+  for (const f of funde.values()) {
+    if (aus.length >= 50) break;
+    if (f.befunde.some((b) => sperrtBefund(b.regel))) aus.push({ person: String(f.personId), tag: f.datum });
+  }
+  return aus;
+}
 /** P2-21: Anzahlen aus den neuen Befunden — ohne Person, Tag oder Merkmal. */
 function berichtAus(funde, heute) {
   /** @type {Record<string, number>} */
@@ -438,7 +467,7 @@ function sammelDeckt(b, p, d, regel) {
  * @param {any} neuM
  * @param {string} heute
  * @param {{ mittelbar: boolean, personen: number, geprueft: number, blockMs: number }} zaehler
- * @param {{ imBereich?: (personId: any, tag: string) => boolean, bericht?: boolean }} opt
+ * @param {{ imBereich?: (personId: any, tag: string) => boolean, bericht?: boolean, nachtraege?: any[] }} opt
  * @returns {Generator<void, null | Fachergebnis, void>}
  */
 function* pruefen(altM, neuM, heute, zaehler, opt, ausgabe = { konflikte: [] }) {
@@ -480,25 +509,69 @@ function* pruefen(altM, neuM, heute, zaehler, opt, ausgabe = { konflikte: [] }) 
       const name = (id) => { const d = daAlt.get(String(id)); return (d && d.name) || String(id); };
       const zyklus = mNeu.zyklus;
       const inFolge = zyklus && Array.isArray(zyklus.tage) ? zyklus.tage.find((t) => weg.has(String(t))) : undefined;
-      if (inFolge !== undefined)
-        return { sperre: `Die Dienstart „${name(inFolge)}" wird noch verwendet (Schichtfolge). Erst die Schichtfolge ändern, dann löschen.` };
-      let erster = null;
+      /* W173 (Betreiberentscheidung F27): wie die Oberfläche (src/app/aktionen/plan.js loescheDienstart) zählt JEDE
+         Einteilung, auch eine vergangene — sonst stünde ein historischer Dienst ohne Dienstart da und erschiene als „frei“.
+         Eigener Code und die Liste der Bezüge (Schichtfolge zuerst, dann künftige Einteilungen aufsteigend, dann vergangene
+         absteigend; höchstens DIENSTART_BEZUEGE_MAX). W189 (F31 a): Sind nur noch vergangene Bezüge da, verweist die Absage
+         auf die Archivierung (lib/dienstart-archiv.mjs, `archivierbar`). */
+      const einteilungen = [];
       for (const k in neuAbw) {
         if (zeitUm()) { yield; weiter(); }
         if (!hat(neuAbw, k) || !weg.has(String(neuAbw[k]))) continue;
         const [pid, tag] = String(k).split("|");
-        if (!TAG.test(tag || "") || tag < heute) continue;
-        if (!erster || tag < erster.tag) erster = { pid, tag, wert: neuAbw[k] };
+        if (!TAG.test(tag || "")) continue;
+        einteilungen.push({ pid, tag, wert: neuAbw[k] });
       }
+      /* W189 (F31 b, ohne Schalter — reine Verschärfung): Auch der ALTE Stand zählt für vergangene Tage. Wer die vergangene
+         Abweichung und die Dienstart im selben Speichervorgang löscht (oder die Abweichung dabei umschreibt), hat den Bezug
+         nicht beseitigt, sondern den historischen Dienst. Künftige Einteilungen dagegen dürfen im selben Schritt umgeplant
+         werden (W167: „Bezug und Löschung im selben Schritt“) — dort zählt nur der neue Stand. */
+      if (altAbw !== neuAbw) for (const k in altAbw) {
+        if (zeitUm()) { yield; weiter(); }
+        if (!hat(altAbw, k) || !weg.has(String(altAbw[k]))) continue;
+        if (hat(neuAbw, k) && weg.has(String(neuAbw[k]))) continue;          // schon oben gezählt
+        const [pid, tag] = String(k).split("|");
+        if (!TAG.test(tag || "") || tag >= heute) continue;
+        einteilungen.push({ pid, tag, wert: altAbw[k] });
+      }
+      /* W189 (Opus-Korrektur, Umgehung in zwei Schritten): erst die vergangene Abweichung umschreiben, dann die Dienstart
+         löschen. Ein gespeicherter Stand trägt den alten Wert nur im Nachtragsprotokoll (`planNachtraege`, nur vom Server
+         geschrieben, lib/plan-nachtrag.mjs; entsteht nur mit CENTRIC_PLAN_NACHTRAG). Seine Einträge zu vergangenen Tagen
+         zählen als Bezug (alt und neu). Der Aufrufer reicht es aus dem GESPEICHERTEN Betrieb herein (opt.nachtraege; die
+         Sicht der Rolle trägt es nicht). Ohne Schalter gibt es keinen manipulationsfesten früheren Stand im Bestand —
+         dokumentiert in docs/acc45/F31-DIENSTART-ARCHIV.md. */
+      const gesehen = new Set(einteilungen.map((e) => `${e.pid}|${e.tag}`));
+      for (const e of liste(opt.nachtraege)) {
+        if (zeitUm()) { yield; weiter(); }
+        if (!istObjekt(e) || typeof e.k !== "string") continue;
+        const [pid, tag] = e.k.split("|");
+        if (!TAG.test(tag || "") || tag >= heute || gesehen.has(`${pid}|${tag}`)) continue;
+        const wert = [e.alt, e.neu].find((w) => typeof w === "string" && weg.has(w));
+        if (wert === undefined) continue;
+        gesehen.add(`${pid}|${tag}`);
+        einteilungen.push({ pid, tag, wert });
+      }
+      einteilungen.sort((a, b) => ((a.tag >= heute) !== (b.tag >= heute) ? (a.tag >= heute ? -1 : 1)
+        : a.tag >= heute ? a.tag.localeCompare(b.tag) || a.pid.localeCompare(b.pid) : b.tag.localeCompare(a.tag) || a.pid.localeCompare(b.pid)));
+      const bezuege = [...(inFolge !== undefined ? [{ art: "schichtfolge" }] : []),
+        ...einteilungen.map((e) => ({ art: "einteilung", personId: e.pid, tag: e.tag }))].slice(0, DIENSTART_BEZUEGE_MAX);
+      const verwendet = { code: DIENSTART_VERWENDET_CODE, bezuege };
+      if (inFolge !== undefined)
+        return { sperre: `Die Dienstart „${name(inFolge)}" wird noch verwendet (Schichtfolge). Erst die Schichtfolge ändern, dann löschen.`, ...verwendet };
+      const erster = einteilungen[0];
+      if (erster && erster.tag >= heute)
+        return { sperre: `Die Dienstart „${name(erster.wert)}" wird noch verwendet (${nameVon(neuNach.get(String(erster.pid)) || altNach.get(String(erster.pid)))}, ${erster.tag}). Erst umplanen, dann löschen.`, ...verwendet };
       if (erster)
-        return { sperre: `Die Dienstart „${name(erster.wert)}" wird noch verwendet (${nameVon(neuNach.get(String(erster.pid)) || altNach.get(String(erster.pid)))}, ${erster.tag}). Erst umplanen, dann löschen.` };
+        return { sperre: `Die Dienstart „${name(erster.wert)}" wird noch verwendet (${nameVon(neuNach.get(String(erster.pid)) || altNach.get(String(erster.pid)))}, ${erster.tag}, vergangen). Vergangene Dienste bleiben als Nachweis stehen; die Dienstart bleibt bestehen. Stattdessen archivieren: Dann wird sie für neue Einteilungen nicht mehr angeboten.`, ...verwendet, archivierbar: true };
     }
   }
 
   const rA = yield* planrechner(mAlt, personenAlt, zeitUm, weiter);
   const rN = yield* planrechner(mNeu, personenNeu, zeitUm, weiter);
   const kA = { dienstAm: rA.am, alleinOhnePartner: rA.alleinOhnePartner, heute };
-  const kN = { dienstAm: rN.am, alleinOhnePartner: rN.alleinOhnePartner, heute };
+  /* § 5 Abs. 2 ArbZG: Ob eine Einteilung einen Ausgleich nimmt, zeigt nur der Vergleich mit dem bisherigen Plan. */
+  const kN = { dienstAm: rN.am, alleinOhnePartner: rN.alleinOhnePartner, heute,
+    vorher: { dienstAm: (p, d) => { const pA = altNach.get(String(p.id)); return pA ? rA.am(pA, d) : null; }, art: (id) => daAlt.get(String(id)) } };
 
   /* Welche Einteilungen sind zu prüfen? */
   const zellen = new Map();                                                  // "pid|tag" → ausdrücklicher Wert oder undefined
@@ -511,6 +584,10 @@ function* pruefen(altM, neuM, heute, zaehler, opt, ausgabe = { konflikte: [] }) 
     if (!TAG.test(tag || "") || !neuNach.has(String(pid))) continue;       // darüber urteilen die Rollenprüfungen
     if (!bericht && !frei(wert) && !daNeu.has(String(wert)))
       return { sperre: `Einteilung am ${tag} nicht möglich: Die Dienstart ist nicht bekannt.` };   // fail-closed
+    /* W189 (F31 a): keine neue Einteilung mit einer archivierten Dienstart — auf jedem Weg, der hier prüft (Sofortweg,
+       Entwurf, Veröffentlichen, Planer-Übernahme, Voll-PUT, Teilweg). */
+    if (!bericht && !frei(wert) && daNeu.get(String(wert)) && daNeu.get(String(wert)).archiviert === true)
+      return { sperre: `Einteilung am ${tag} nicht möglich: Die Dienstart „${daNeu.get(String(wert)).name || wert}" ist archiviert.`, code: "DIENSTART_ARCHIVIERT" };
     zellen.set(`${pid}|${tag}`, wert);
   }
   /* B-H5 (Stufe 1): Eine GELÖSCHTE Abweichung ist ebenfalls eine geänderte
@@ -556,6 +633,8 @@ function* pruefen(altM, neuM, heute, zaehler, opt, ausgabe = { konflikte: [] }) 
     }
   }
   const struktur = [];                                                     // [Person, Tag] — mittelbar zu prüfen
+  const s34a = s34aAktiv(mNeu);
+  const spaet = [];                                                        // § 34a: [Person, Tag] hinter dem Horizont
   const strukturell = !!altM && (yield* planStrukturSchritte(mAlt, neuM, zeitUm, weiter));
   zaehler.mittelbar = strukturell;
   const horizont = Array.from({ length: SCHUTZ_HORIZONT_TAGE + 1 }, (_, i) => addDays(heute, i));
@@ -582,6 +661,12 @@ function* pruefen(altM, neuM, heute, zaehler, opt, ausgabe = { konflikte: [] }) 
       const pA = altNach.get(String(p.id));
       const personGleich = !!pA && (pA === p || gleich(pA, p));
       const allein = !!(p.einschraenkungen && p.einschraenkungen.keinAlleindienst);
+      /* § 34a: Ein Wechsel, der erst hinter dem Horizont beginnt (Eintritt, Zugehörigkeit), ist heute schon eine neue
+         Einteilung — sonst würde sie mit der Zeit ungeprüft wirksam. */
+      if (s34a && pA && (pA.eintritt !== p.eintritt || !gleich(pA.zugehoerigkeit, p.zugehoerigkeit)))
+        for (const von of [p.eintritt, ...liste(p.zugehoerigkeit).map((z) => z.ab)])
+          if (typeof von === "string" && TAG.test(von) && von > horizont[horizont.length - 1])
+            for (let i = 0; i <= SCHUTZ_HORIZONT_TAGE; i++) spaet.push([p, addDays(von, i)]);
       /* je Tag des Umfelds: derselbe Dienst mit derselben Dienstart? */
       /* je Tag nachgeben können (Review HOCH 2): eine Person kostet sonst bis zu 20 ms */
       let gleichAm = null;
@@ -590,7 +675,7 @@ function* pruefen(altM, neuM, heute, zaehler, opt, ausgabe = { konflikte: [] }) 
         for (const d of umfeld) {
           if (zeitUm()) { yield; weiter(); }
           const n = rN.am(p, d), a = rA.am(pA, d);
-          gleichAm.push(String(n) === String(a) && dienstartGleich(n));
+          gleichAm.push(String(n) === String(a) && dienstartGleich(n) && (!s34a || String(rN.geplant(p, d)) === String(rA.geplant(pA, d))));
         }
       }
       for (let i = 0; i < horizont.length; i++) {
@@ -604,7 +689,7 @@ function* pruefen(altM, neuM, heute, zaehler, opt, ausgabe = { konflikte: [] }) 
           for (let w = j - wt; ruhig && w <= j - wt + 6; w++) ruhig = gleichAm[w];
           if (ruhig && landFuerEinheit(mAlt, einheitAm(pA, d)) === landFuerEinheit(mNeu, einheitAm(p, d))) continue;
         }
-        if (!rN.am(p, d)) continue;                                          // kein Dienst: nichts zu prüfen
+        if (!rN.am(p, d) && !(s34a && rN.geplant(p, d))) continue;           // kein Dienst: nichts zu prüfen
         struktur.push([p, d]);
       }
       /* Nachprüfung 948a4ba (A2): Ändern sich die Schutzangaben, zählt der ganze
@@ -613,7 +698,7 @@ function* pruefen(altM, neuM, heute, zaehler, opt, ausgabe = { konflikte: [] }) 
         for (const d of rN.abwTage(p)) if (d > horizont[horizont.length - 1] && rN.am(p, d)) struktur.push([p, d]);
     }
   }
-  if (!zellen.size && !struktur.length) return bericht ? { bericht: { ...berichtAus(new Map(), heute), begrenzt } } : null;
+  if (!zellen.size && !struktur.length && !spaet.length) return bericht ? { bericht: { ...berichtAus(new Map(), heute), begrenzt } } : null;
 
   /* Tage mit ausdrücklichen Änderungen: dort auch die Kolleginnen mit
      „kein Alleindienst" — ihnen kann der Partner weggenommen worden sein.
@@ -637,10 +722,26 @@ function* pruefen(altM, neuM, heute, zaehler, opt, ausgabe = { konflikte: [] }) 
   };
   /* Was der Server durchsetzt: sperrende und bestätigungspflichtige Regeln;
      ein Hinweis (etwa ein langer Dienst) nicht. */
-  const zaehlt = (regel) => SERVER_REGELN.includes(regel) && (sperrtBefund(regel) || ["recht", "achtung"].includes(BEFUND_KATALOG[regel].stufe));
+  const zaehlt = serverSetztDurch;                                           // dieselbe Regel wie im Tagesfenster (ANW-T03-1)
+
+  /* § 34a GewO: Gesperrt wird nur eine NEUE Einteilung — der geplante Dienst ist ein anderer als vorher. Abwesenheiten
+     zählen dabei nicht: Gesundmeldung oder Urlaubsstorno über einem alten Dienst bleiben möglich, und unter einer
+     Abwesenheit entsteht kein neuer Bewachungsdienst. */
+  const bewachung = (p, d, ausdruecklich) => {
+    if (!s34a || bericht && !s34aAktiv(mAlt)) return;
+    const g = ausdruecklich !== undefined ? (frei(ausdruecklich) ? null : ausdruecklich) : rN.geplant(p, d);
+    const da = g ? daNeu.get(String(g)) : null;
+    if (!da || !imDienst(p, d)) return;
+    const pA = altNach.get(String(p.id));
+    const vorher = pA ? rA.geplant(pA, d) : null;
+    if (vorher !== null && String(vorher) === String(g)) return;
+    if (s34aFehlt(mNeu, p, da, (qid) => qualGueltig(mNeu, p, qid, d)))
+      dazu(String(p.id), d, g, { regel: S34A_REGEL, stufe: BEFUND_KATALOG[S34A_REGEL].stufe, text: befundText(S34A_REGEL) });
+  };
 
   /** Eine Einteilung prüfen; zurück kommt eine Absage oder null. */
   const zelle = (p, d, ausdruecklich) => {
+    bewachung(p, d, ausdruecklich);
     const id = ausdruecklich !== undefined ? (frei(ausdruecklich) ? null : ausdruecklich) : rN.am(p, d);
     if (!id) return null;
     const da = daNeu.get(String(id));
@@ -650,7 +751,7 @@ function* pruefen(altM, neuM, heute, zaehler, opt, ausgabe = { konflikte: [] }) 
     }
     if (!hatZeiten(da)) return null;
     zaehler.geprueft++;
-    const neu = einteilungsBefunde(mNeu, p, da, d, kN).filter((b) => zaehlt(b.regel));
+    const neu = einteilungsBefunde(mNeu, p, da, d, kN).filter((b) => zaehlt(b.regel) && b.regel !== S34A_REGEL);
     if (!neu.length) return null;
     const pid = String(p.id);
     const pA = altNach.get(pid);
@@ -665,7 +766,8 @@ function* pruefen(altM, neuM, heute, zaehler, opt, ausgabe = { konflikte: [] }) 
       if (neu.some((b) => !vorher.has(b.regel))) ausgabe.konflikte.push({ personId: p.id, datum: d, dienstId: id });
       return null;
     }
-    for (const b of neu) if (!vorher.has(b.regel)) dazu(pid, d, id, { regel: b.regel, stufe: BEFUND_KATALOG[b.regel].stufe, text: neutralerText(b.regel) });
+    for (const b of neu) if (!vorher.has(b.regel)) dazu(pid, d, id, { regel: b.regel, stufe: BEFUND_KATALOG[b.regel].stufe, text: b.regel === ABS2_ENTFAELLT_REGEL ? b.text   // dort: welcher Ausgleich (nur Tage)
+      : neutralerText(b.regel) + (b.ausgleichFehlt ? ` — ${b.ausgleichFehlt}` : "") });
     /* Review M2: dieselbe Einteilung wie vorher, die Person hat sich (nicht nur im Schutz) geändert. */
     if (pA && String(idA) === String(id) && !gleich(pA, p) && funde.has(`${pid}|${d}`)) funde.get(`${pid}|${d}`).bestehend = true;
     return null;
@@ -677,6 +779,10 @@ function* pruefen(altM, neuM, heute, zaehler, opt, ausgabe = { konflikte: [] }) 
     if (!p) continue;
     const r = zelle(p, k.slice(i + 1), ausdruecklich);
     if (r) return r;
+  }
+  for (const [p, d] of spaet) {
+    if (zeitUm()) { yield; weiter(); }
+    bewachung(p, d, undefined);
   }
   for (const [p, d] of struktur) {
     if (zeitUm()) { yield; weiter(); }
@@ -704,7 +810,7 @@ function* pruefen(altM, neuM, heute, zaehler, opt, ausgabe = { konflikte: [] }) 
       for (const p of weg) dazu(p.id, d, id, { regel: "untergrenze", stufe: BEFUND_KATALOG.untergrenze.stufe, text: befundText("untergrenze") });
     }
   }
-  if (bericht) return { bericht: { ...berichtAus(funde, heute), dienstartUnbekannt: unbekannt, begrenzt } };
+  if (bericht) return { bericht: { ...berichtAus(funde, heute), dienstartUnbekannt: unbekannt, begrenzt }, sperrendeOrte: sperrendeOrte(funde) };
   if (!funde.size) return null;
 
   /* Review B4: Die Schichtverantwortung kann nur für ihren Bereich bestätigen.
@@ -720,7 +826,10 @@ function* pruefen(altM, neuM, heute, zaehler, opt, ausgabe = { konflikte: [] }) 
     const s = f.befunde.find((b) => sperrtBefund(b.regel));
     if (s) return { sperre: f.bestehend
       ? `Bestehende Einteilung am ${f.datum} widerspricht der Änderung an der Person: ${s.text}. Bitte erst umplanen, dann ändern.`
-      : `Einteilung am ${f.datum} nicht möglich: ${s.text}. Sperrende Regeln lassen sich nicht bestätigen.` };
+      : `Einteilung am ${f.datum} nicht möglich: ${s.text}. Sperrende Regeln lassen sich nicht bestätigen.`,
+    /* Befund 5 (W1-Livelauf 2026-12-03): eine Regel, keine Rolle — eigener Code für Antwort und Oberfläche.
+       W9-B7: dazu der betroffene Eintrag (Person der eigenen Änderung, Tag), damit die Oberfläche ihn markiert. */
+    code: REGEL_SPERRE_CODE, ziel: { personId: f.personId, datum: f.datum } };
   }
   /* Warnend: nur mit Bestätigung im selben Speichervorgang — je Einteilung
      oder als Sammelbestätigung je Regel, Einheit und Zeitraum (Review B1). */
@@ -760,7 +869,7 @@ function* pruefen(altM, neuM, heute, zaehler, opt, ausgabe = { konflikte: [] }) 
       if (BEFUND_KATALOG[b.regel] && BEFUND_KATALOG[b.regel].schutz) continue;
       if (eid === null || eid === undefined) continue;
       const k = `${b.regel}|${eid}`;
-      const g = gruppen.get(k) || { regel: b.regel, stufe: b.stufe, text: b.text, einheitId: eid, von: f.datum, bis: f.datum, anzahl: 0 };
+      const g = gruppen.get(k) || { regel: b.regel, stufe: b.stufe, text: neutralerText(b.regel), einheitId: eid, von: f.datum, bis: f.datum, anzahl: 0 };
       if (f.datum < g.von) g.von = f.datum;
       if (f.datum > g.bis) g.bis = f.datum;
       g.anzahl++;

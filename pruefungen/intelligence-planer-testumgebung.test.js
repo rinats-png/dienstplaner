@@ -29,7 +29,7 @@ import { planungsreife } from "../server/lib/engine/planungsreife.mjs";
 import { baueLeerenBetrieb } from "../server/lib/leerbetrieb.mjs";
 import * as F from "../e2e/planer-freigabe.mjs";
 import { planerBestand, PLANER_ZUGAENGE, PLANER_YM, PERSONEN_NAMEN, SEHEN, NIE } from "../e2e/planer-seed.mjs";
-import { planerServerUmgebung, planerServerArgumente } from "../e2e/planer-testumgebung.mjs";
+import { planerServerUmgebung, planerServerArgumente, planerRaum, planerRaumMonatswechsel } from "../e2e/planer-testumgebung.mjs";
 import { UHR_VERSATZ_VAR, ABNAHME_ZEITPUNKT } from "../e2e/zeitbasis.mjs";
 
 const WURZEL = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
@@ -38,6 +38,133 @@ const PLANER_QUELLE = "server/lib/engine/planer.mjs";
 const echtFs = { tmpdir, realpath: (p) => realpathSync(p), lesen: (p) => readFileSync(p, "utf8") };
 /** Die entfallene Testfreigabe (bis 29.11.2026). */
 const ENTFALLEN = ["e2e/planer-testfreigabe.mjs", "e2e/planer-testfreigabe-haken.mjs", "e2e/planer-vite.config.mjs"];
+/** W-1 (Betreiberentscheidung 2026-11-30 19:32): die erlaubten Registrierungen eines Lade-Hakens in e2e/ — Datei → Haken.
+    Synthetische Testumgebung der Branchenmodule (e2e/module-freigabe.mjs); keine allgemeine Lockerung.
+    Betreiberentscheidung 04.12.2026 Nr. 3 (W-1-Ausnahme P18-13, eng begrenzt): genau EIN weiterer Eintrag, der Haken der isolierten
+    Testumgebung des Entwurfsmodells (e2e/entwurf-freigabe.mjs), Ziel nur ENTWURFSMODELL_AN. Keine weitere Ausweitung. */
+const ERLAUBTE_HAKEN = Object.freeze({ "module-testfreigabe.mjs": "./module-testfreigabe-haken.mjs",
+  "entwurf-testfreigabe.mjs": "./entwurf-testfreigabe-haken.mjs" });
+/** W-1 (Review W49): Positivliste der Vorläufe — welche Datei in e2e/ startet welche Vorläufe mit `--import` (in dieser Reihenfolge).
+    Nur der Uhr-Vorlauf der Suite und die beiden Test-Einstiege aus ERLAUBTE_HAKEN, je nur aus ihrer eigenen Testumgebung. */
+const ERLAUBTE_VORLAEUFE = Object.freeze({
+  "global-setup.mjs": ["uhr-vorlauf.mjs"],
+  "planer-testumgebung.mjs": ["uhr-vorlauf.mjs"],
+  "teilweg-testumgebung.mjs": ["uhr-vorlauf.mjs"],
+  /* W69: Testserver der dunklen Flächen — nur der Uhr-Vorlauf wie Planer und Teilweg, kein Haken. */
+  "dunkel-testumgebung.mjs": ["uhr-vorlauf.mjs"],
+  /* W153: Testserver der Löschlauf-Oberfläche (an/aus) — nur der Uhr-Vorlauf wie Planer, Teilweg und dunkle Flächen, kein Haken. */
+  "loeschlauf-testumgebung.mjs": ["uhr-vorlauf.mjs"],
+  "module-testumgebung.mjs": ["uhr-vorlauf.mjs", "module-testfreigabe.mjs"],
+  "entwurf-testumgebung.mjs": ["uhr-vorlauf.mjs", "entwurf-testfreigabe.mjs"],
+  /* 17.12.2026: Rundlauf aller Ansichten (nur Einzelaufruf, eigener Wegwerfserver) — nur der Uhr-Vorlauf wie die übrigen Testumgebungen, kein Haken. */
+  "ansichten-rundlauf-200.spec.mjs": ["uhr-vorlauf.mjs"],
+});
+/** Was aus node:module benannt geladen werden darf: überall createRequire; register nur in den Dateien aus ERLAUBTE_HAKEN. */
+const MODUL_NAMEN = Object.freeze(["createRequire"]);
+
+/**
+ * Der Code ohne Kommentare (Zeichenketten und reguläre Ausdrücke bleiben stehen; ein Kommentarzeichen darin zählt nicht).
+ * @param {string} t
+ */
+function ohneKommentare(t) {
+  let aus = "", i = 0, letztes = "";
+  while (i < t.length) {
+    const c = t[i], d = t[i + 1];
+    if (c === "/" && d === "*") { const e = t.indexOf("*/", i + 2); i = e < 0 ? t.length : e + 2; aus += " "; continue; }
+    if (c === "/" && d === "/") { while (i < t.length && t[i] !== "\n") i++; continue; }
+    if (c === '"' || c === "'" || c === "`") {
+      let j = i + 1;
+      while (j < t.length && t[j] !== c) j += t[j] === "\\" ? 2 : 1;
+      aus += t.slice(i, j + 1); i = j + 1; letztes = c; continue;
+    }
+    if (c === "/" && (letztes === "" || "(,=:[!&|?{};+-*%<>~^".includes(letztes))) {
+      let j = i + 1, klasse = false;
+      while (j < t.length && t[j] !== "\n" && (klasse || t[j] !== "/")) {
+        if (t[j] === "\\") j++; else if (t[j] === "[") klasse = true; else if (t[j] === "]") klasse = false;
+        j++;
+      }
+      aus += t.slice(i, j + 1); i = j + 1; letztes = "/"; continue;
+    }
+    aus += c;
+    if (!/\s/.test(c)) letztes = c;
+    i++;
+  }
+  return aus;
+}
+
+/**
+ * W-1 als EINE Regel (echte Prüfung und Mutationsproben benutzen sie gleich): jeder Weg, einen Lade-Haken oder Vorlauf in einen
+ * Prozess zu bringen — register(…) (auch module.register), registerHooks, --loader, --experimental-loader, --import, NODE_OPTIONS,
+ * execArgv, register aus node:module —, gegen die Positivlisten ERLAUBTE_HAKEN und ERLAUBTE_VORLAEUFE. Dazu: kein PLANER_AN-Austausch.
+ * @param {[string, string][]} dateien  [Pfad relativ zu e2e/ (oder „../playwright.config.mjs“), Text]
+ * @returns {string[]} Funde (leer: in Ordnung)
+ */
+function ladewegeFunde(dateien) {
+  const f = [];
+  for (const [n, roh] of dateien) {
+    const t = ohneKommentare(roh);
+    for (const v of ["registerHooks", "--loader", "--experimental-loader", "NODE_OPTIONS", "execArgv"]) if (t.includes(v)) f.push(`${n}: ${v}`);
+    const hakenSoll = Object.hasOwn(ERLAUBTE_HAKEN, n) ? [ERLAUBTE_HAKEN[n]] : [];
+    const aufrufe = (t.match(/\bregister\s*\(/g) || []).length;
+    const ziele = [...t.matchAll(/\bregister\(\s*"([^"]*)",\s*import\.meta\.url\s*\)/g)].map((x) => x[1]);
+    if (aufrufe !== ziele.length || JSON.stringify(ziele) !== JSON.stringify(hakenSoll)) f.push(`${n}: Lade-Haken ${JSON.stringify(ziele)} (${aufrufe} Aufrufe)`);
+    for (const m of t.matchAll(/import\s*([^;]*?)\s*from\s*["'](?:node:)?module["']/g)) {
+      const k = /^\{([^}]*)\}$/.exec(m[1].trim());
+      const namen = k ? k[1].split(",").map((x) => x.trim()).filter(Boolean) : [`(${m[1].trim()})`];
+      for (const name of namen) if (!MODUL_NAMEN.includes(name) && !(name === "register" && hakenSoll.length)) f.push(`${n}: node:module ${name}`);
+    }
+    if (/import\(\s*["'](?:node:)?module["']\s*\)|require\(\s*["'](?:node:)?module["']\s*\)/.test(t)) f.push(`${n}: node:module dynamisch`);
+    const vorSoll = Object.hasOwn(ERLAUBTE_VORLAEUFE, n) ? ERLAUBTE_VORLAEUFE[n] : [];
+    const importe = (t.match(/--import/g) || []).length;
+    const vor = [...t.matchAll(/"--import", pathToFileURL\(path\.join\(WURZEL, "e2e", "([^"]+)"\)\)\.href/g)].map((x) => x[1]);
+    if (importe !== vor.length || JSON.stringify(vor) !== JSON.stringify(vorSoll)) f.push(`${n}: Vorlauf ${JSON.stringify(vor)} (${importe}× --import)`);
+    if (t.includes("export const PLANER_AN = true; /*")) f.push(`${n}: PLANER_AN-Austausch`);
+  }
+  return f;
+}
+/** Alle Skripte unter e2e/ (ohne Ergebnisse) und die Playwright-Konfiguration. */
+function ladewegeDateien() {
+  const d = [];
+  for (const n of readdirSync(path.join(WURZEL, "e2e"), { recursive: true })) {
+    const rel = String(n).split(path.sep).join("/");
+    if (/^(ergebnisse|node_modules)(\/|$)/.test(rel) || !/\.(mjs|cjs|js|ts)$/.test(rel)) continue;
+    d.push([rel, lies(`e2e/${rel}`)]);
+  }
+  for (const n of readdirSync(WURZEL)) if (/^playwright\.config\./.test(n)) d.push([`../${n}`, lies(n)]);
+  return d;
+}
+
+/**
+ * Nr. 3 als EINE Regel für den Entwurfs-Haken (echte Prüfung und Mutationsproben gleich): Ziel genau server/lib/entwurfsmodell.mjs
+ * (exakter Vergleich in istSchalterModul, kein zweites Ziel), genau eine Ersetzung, Schalterzeilen wörtlich, Registrierung erst nach
+ * den Voraussetzungen, weder Planer noch Registry.
+ * @param {{ haken: string, austausch: string, einstieg: string }} q
+ * @returns {string[]}
+ */
+function entwurfHakenFunde({ haken, austausch, einstieg }) {
+  const f = [];
+  for (const [w, t] of [["Haken", haken], ["Austausch", austausch], ["Einstieg", einstieg]])
+    if (/PLANER_AN|PLANER_AGGREGATE_AN|engine\/planer|planeraggregate|branchenmodule\.mjs|registryQuelleAnheben/.test(t)) f.push(`${w}: Planer/Registry`);
+  if (!/if \(!istSchalterModul\(url, WURZEL\)\) return r;/.test(haken)) f.push("Haken: ohne istSchalterModul");
+  if ((haken.match(/source:/g) || []).length !== 1) f.push("Haken: nicht genau eine Ersetzung");
+  if ((austausch.match(/path\.resolve\(wurzel,/g) || []).length !== 1) f.push("Austausch: nicht genau ein Ziel");
+  if (!austausch.includes('export const SCHALTER_AUS = "export const ENTWURFSMODELL_AN = false;";')
+    || !austausch.includes('export const SCHALTER_AN = "export const ENTWURFSMODELL_AN = true;";')) f.push("Austausch: Schalterzeilen");
+  const rumpf = /export function istSchalterModul\(datei, wurzel\) \{\n([\s\S]*?)\n\}\n/.exec(austausch);
+  const SCHLUSS = ['  const ziel = path.resolve(wurzel, "server", "lib", "entwurfsmodell.mjs");', "  const a = path.resolve(p);",
+    '  return process.platform === "win32" ? a.toLowerCase() === ziel.toLowerCase() : a === ziel;'].join("\n");
+  if (!rumpf) f.push("istSchalterModul: fehlt");
+  else {
+    const [vorne, ...rest] = rumpf[1].split(SCHLUSS);
+    if (rest.length !== 1 || rest[0] !== "") f.push("istSchalterModul: kein exakter Zielvergleich am Schluss");
+    if ((vorne.match(/\breturn\b(?! false;)/g) || []).length) f.push("istSchalterModul: weiteres Ja vor dem Zielvergleich");
+  }
+  const pruef = einstieg.indexOf("if (!v.ok) throw");
+  if (!(pruef > 0 && pruef < einstieg.indexOf("register("))) f.push("Einstieg: Registrierung vor der Prüfung");
+  return f;
+}
+const entwurfHakenEcht = () => ({ haken: lies("e2e/entwurf-testfreigabe-haken.mjs"), austausch: lies("e2e/entwurf-freigabe.mjs"),
+  einstieg: lies("e2e/entwurf-testfreigabe.mjs") });
 
 /* ------------------------------------------------------------------ 1 ------------------------------------------------------------------ */
 describe("1. Freigabe-Konstante (Betreiberauftrag 29./30.11.2026)", () => {
@@ -55,9 +182,95 @@ describe("1. Freigabe-Konstante (Betreiberauftrag 29./30.11.2026)", () => {
       expect(k in F, k).toBe(false);
     for (const n of readdirSync(path.join(WURZEL, "e2e"))) if (/\.(mjs|js)$/.test(n)) {
       const t = lies(`e2e/${n}`);
-      expect(/\bregister\(\s*["'`]/.test(t), `${n}: Lade-Haken`).toBe(false);
+      /* W-1 (Lade-Haken, Vorläufe, Loader): eine Regel für alle Ladewege, ladewegeFunde (Test „Review W49“ unten). */
+      /* Der Austausch von PLANER_AN bleibt in JEDER Datei verboten, auch in der erlaubten. */
       expect(t.includes("export const PLANER_AN = true; /*"), `${n}: Austausch`).toBe(false);
+      expect(/PLANER_AN|engine\/planer\.mjs|planer\.mjs/.test(t) && /module-testfreigabe/.test(n), `${n}: Modul-Haken nennt den Planer`).toBe(false);
+      expect(/PLANER_AN|engine\/planer\.mjs|planer\.mjs/.test(t) && /entwurf-testfreigabe/.test(n), `${n}: Entwurfs-Haken nennt den Planer`).toBe(false);
     }
+  });
+  it("W-1: die Ausnahmeliste hat genau zwei Einträge (Module; Entwurfsmodell nach Entscheidung 04.12. Nr. 3)", () => {
+    expect(Object.entries(ERLAUBTE_HAKEN)).toEqual([["module-testfreigabe.mjs", "./module-testfreigabe-haken.mjs"],
+      ["entwurf-testfreigabe.mjs", "./entwurf-testfreigabe-haken.mjs"]]);
+  });
+  it("W-1 (Review W49): jeder Ladeweg in e2e/ und der Playwright-Konfiguration steht auf der Positivliste — eine Regel", () => {
+    const d = ladewegeDateien();
+    expect(d.some(([n]) => n === "../playwright.config.mjs")).toBe(true);
+    expect(d.length).toBeGreaterThan(40);
+    expect(ladewegeFunde(d)).toEqual([]);
+    /* Die Positivliste nennt nur vorhandene Dateien (keine Vorab-Erlaubnis für künftige). */
+    for (const n of [...Object.keys(ERLAUBTE_HAKEN), ...Object.keys(ERLAUBTE_VORLAEUFE)]) expect(d.some(([x]) => x === n), n).toBe(true);
+  });
+  it("W-1 Mutationsproben (dieselbe Regel): registerHooks, --loader, fremder Vorlauf, zweiter Haken, Planer-Austausch", () => {
+    const d = ladewegeDateien();
+    const mit = (n, t) => ladewegeFunde([...d.filter(([x]) => x !== n), [n, t]]);
+    const datei = (n) => d.find(([x]) => x === n)[1];
+    /* M3: weiterer Haken über module.registerHooks */
+    expect(mit("x-probe.mjs", 'import { registerHooks } from "node:module";\nregisterHooks({ load(u, c, n) { return n(u, c); } });\n').length).toBeGreaterThan(0);
+    expect(mit("x-probe.mjs", 'import * as m from "node:module";\nm.registerHooks({});\n').length).toBeGreaterThan(0);
+    /* M4: --loader in einer neuen Datei */
+    expect(mit("x-probe.mjs", 'spawn(process.execPath, ["--loader", "./x.mjs", "server.mjs"]);\n')).toContain("x-probe.mjs: --loader");
+    expect(mit("x-probe.mjs", 'spawn(process.execPath, ["--experimental-loader=./x.mjs", "server.mjs"]);\n').length).toBeGreaterThan(0);
+    expect(mit("x-probe.mjs", 'spawn(process.execPath, ["--import", "./x.mjs", "server.mjs"]);\n').length).toBeGreaterThan(0);
+    expect(mit("x-probe.mjs", 'spawn("node", ["server.mjs"], { env: { NODE_OPTIONS: "--import=./x.mjs" } });\n').length).toBeGreaterThan(0);
+    expect(mit("x-probe.mjs", 'import { register } from "node:module";\nregister("./x-haken.mjs", import.meta.url);\n').length).toBeGreaterThan(0);
+    expect(mit("x-probe.mjs", 'const m = await import("node:module");\n').length).toBeGreaterThan(0);
+    /* Playwright-Konfiguration */
+    const pw = datei("../playwright.config.mjs");
+    expect(mit("../playwright.config.mjs", `${pw}\nprocess.env.NODE_OPTIONS = "--import=./e2e/x.mjs";\n`).length).toBeGreaterThan(0);
+    /* Vorläufe: Entwurfs-Einstieg aus der Modul-Testumgebung, zusätzlicher Vorlauf, anderer Vorlauf */
+    const mod = datei("module-testumgebung.mjs");
+    expect(mit("module-testumgebung.mjs", mod.replace('"module-testfreigabe.mjs")', '"entwurf-testfreigabe.mjs")')).length).toBeGreaterThan(0);
+    expect(mit("planer-testumgebung.mjs", datei("planer-testumgebung.mjs").replace('"uhr-vorlauf.mjs")).href, "server.mjs"',
+      '"uhr-vorlauf.mjs")).href, "--import", pathToFileURL(path.join(WURZEL, "e2e", "entwurf-testfreigabe.mjs")).href, "server.mjs"')).length).toBeGreaterThan(0);
+    /* Haken: zweiter Aufruf, anderes Ziel, falsche Datei, Planer-Austausch */
+    for (const n of ["module-testfreigabe.mjs", "entwurf-testfreigabe.mjs"]) {
+      const e = datei(n);
+      expect(mit(n, `${e}\nregister("./zweiter.mjs", import.meta.url);`).length, n).toBeGreaterThan(0);
+      expect(mit(n, e.replace(ERLAUBTE_HAKEN[n], "./planer-haken.mjs")).length, n).toBeGreaterThan(0);
+      expect(mit(n, `${e}\nmodule.register("./zweiter.mjs");`).length, n).toBeGreaterThan(0);
+      expect(mit(`live/${n}`, e).length, n).toBeGreaterThan(0);
+      expect(mit(n, `${e}\nconst s = "export const PLANER_AN = true; /*";`).length, n).toBeGreaterThan(0);
+    }
+    expect(mit("entwurf-zweit.mjs", datei("entwurf-testfreigabe.mjs")).length).toBeGreaterThan(0);
+    /* Kommentare zählen nicht, Code in Zeichenketten schon */
+    expect(mit("x-probe.mjs", "/* registerHooks, --loader */\n// --import x\nexport const a = 1;\n")).toEqual([]);
+  });
+  it("W-1 (Nr. 3): Entwurfs-Haken — Ziel exakt entwurfsmodell.mjs, eine Ersetzung, Registrierung nach der Prüfung (eine Regel)", () => {
+    expect(entwurfHakenFunde(entwurfHakenEcht())).toEqual([]);
+    /* Der Modul-Haken kennt das Entwurfsmodell nicht. */
+    for (const t of [lies("e2e/module-testfreigabe-haken.mjs"), lies("e2e/module-freigabe.mjs"), lies("e2e/module-testfreigabe.mjs")])
+      expect(t).not.toMatch(/ENTWURFSMODELL_AN|entwurfsmodell\.mjs/);
+  });
+  it("W-1 (Nr. 3) Mutationsproben (dieselbe Regel): zweites Ziel, Lockerung, zweite Ersetzung, Planer, frühe Registrierung", () => {
+    const q = entwurfHakenEcht();
+    const mit = (ueber) => entwurfHakenFunde({ ...q, ...ueber });
+    const { haken: h, austausch: a, einstieg: e } = q;
+    expect(mit({ haken: h.replace("if (!istSchalterModul(url, WURZEL)) return r;", "") }).length).toBeGreaterThan(0);
+    expect(mit({ austausch: a.replace('"entwurfsmodell.mjs");\n  const a', '"planer.mjs");\n  const a') }).length).toBeGreaterThan(0);
+    expect(mit({ austausch: `${a}\nconst x = path.resolve(wurzel, "server", "lib", "branchenmodule.mjs");` }).length).toBeGreaterThan(0);
+    /* Review W49 Nr. 3: ein zweites Ziel per endsWith oder ein früheres Ja in istSchalterModul */
+    expect(mit({ austausch: a.replace(": a === ziel;", ": a === ziel || a.endsWith(\"entwurfsmodell.mjs\");") }))
+      .toContain("istSchalterModul: kein exakter Zielvergleich am Schluss");
+    expect(mit({ austausch: a.replace('  if (!p) return false;\n', '  if (!p) return false;\n  if (p.endsWith("planer.mjs")) return true;\n') }))
+      .toContain("istSchalterModul: weiteres Ja vor dem Zielvergleich");
+    expect(mit({ austausch: a.replace("? a.toLowerCase() === ziel.toLowerCase() : a === ziel", "? true : a === ziel") }).length).toBeGreaterThan(0);
+    expect(mit({ austausch: a.replace('export const SCHALTER_AN = "export const ENTWURFSMODELL_AN = true;";', 'export const SCHALTER_AN = "x";') }).length).toBeGreaterThan(0);
+    expect(mit({ haken: `${h}\n// source: zweit` }).length).toBeGreaterThan(0);
+    expect(mit({ einstieg: `register("./entwurf-testfreigabe-haken.mjs", import.meta.url);\n${e}` }).length).toBeGreaterThan(0);
+    expect(mit({ austausch: `${a}\n// PLANER_AN` }).length).toBeGreaterThan(0);
+  });
+  it("W-1: der Modul-Haken schreibt nur die Modul-Registry um, nie den Planer", () => {
+    const haken = lies("e2e/module-testfreigabe-haken.mjs");
+    const austausch = lies("e2e/module-freigabe.mjs");
+    for (const t of [haken, austausch, lies("e2e/module-testfreigabe.mjs")]) {
+      expect(t).not.toMatch(/PLANER_AN|PLANER_AGGREGATE_AN|engine\/planer|planeraggregate/);
+    }
+    /* Der Haken greift nur, wenn istRegistryModul zutrifft, und das Ziel ist genau server/lib/branchenmodule.mjs. */
+    expect(haken).toMatch(/if \(!istRegistryModul\(url, WURZEL\)\) return r;/);
+    expect(haken.match(/source:/g)).toHaveLength(1);
+    expect(austausch).toMatch(/path\.resolve\(wurzel, "server", "lib", "branchenmodule\.mjs"\)/);
+    expect(austausch.match(/path\.resolve\(wurzel,/g)).toHaveLength(1);
   });
 });
 
@@ -434,5 +647,53 @@ describe("5. Seed und Spec", () => {
     /* Jede Seite, die zumPlan nutzt, verfolgt ihre Schreibvorgänge vor der Anmeldung; der erste Test endet mit der Schreibruhe. */
     expect(spec).toMatch(/if \(!SCHREIBEN\.has\(page\)\) SCHREIBEN\.set\(page, await schreibvorgaengeVerfolgen\(page\)\);\r?\n\s+await anmeldenMitCode/);
     expect(zahl(/await schreibruhe\(page\);   \/\/ kein offener Schreibvorgang/g)).toBe(1);
+  });
+});
+
+/* ------------------------------------------------------------------ Review #710 B-1 ------------------------------------------------------------------ */
+describe("Eigener Raum der Monatswechsel-Probe (Review #710 B-1: Spec-Dateien desselben Projekts laufen bei 2 Arbeitern parallel)", () => {
+  it("je Projekt ein zweiter Raum, gültig, verschieden von jedem Planer-Raum; geseedet und mit der Aufbau-Übernahme; nur die Monatswechsel-Spec nutzt ihn", async () => {
+    const { VIEWPORTS } = await import("../e2e/umgebung.mjs");
+    const ids = VIEWPORTS.map((v) => v.id);
+    const a = ids.map(planerRaum), b = ids.map(planerRaumMonatswechsel);
+    expect(new Set([...a, ...b]).size).toBe(a.length + b.length);
+    for (const r of b) expect(r).toMatch(/^[a-z0-9][a-z0-9_-]{2,79}$/);   // dieselbe Form wie der Seed (planer-seed.mjs)
+    const tu = lies("e2e/planer-testumgebung.mjs");
+    /* beide Räume mit Steuerung geseedet; danach (nur) die Räume der Grundlagen-Spec ohne Steuerung (KI-Steuerung Bedienweg) */
+    expect(tu).toMatch(/codedatei, \.\.\.alle\.map\(\(\[, r\]\) => r\), "--ohne-steuerung", \.\.\.Object\.values\(raeumeGrund\)\]/);
+    expect(tu).toContain("for (const [projekt, raum] of alle) {");                   // Aufbau-Übernahme in beiden
+    expect(tu).toContain("raeumeMonatswechsel: Object.fromEntries(");
+    const mw = lies("e2e/intelligence-planer-monatswechsel.spec.mjs");
+    expect(mw).toContain("U.raeumeMonatswechsel[testInfo.project.name]");
+    expect(mw).not.toMatch(/U\.raeume\[/);
+    for (const f of ["e2e/intelligence-planer.spec.mjs", "e2e/intelligence-planer-verbessern.spec.mjs"]) expect(lies(f), f).not.toContain("raeumeMonatswechsel");
+  });
+});
+
+/* ------------------------------------------------------------------ KI-Steuerung Bedienweg ------------------------------------------------------------------ */
+describe("Eigener Raum der Grundlagen-Probe (e2e/intelligence-ki-grundlagen.spec.mjs): ohne Steuerung, ohne Aufbau-Übernahme, nur diese Spec", () => {
+  it("je Projekt ein dritter Raum, gültig, verschieden; Seed ohne Steuerung; nicht in `alle` (keine Übernahme); nur die Grundlagen-Spec nutzt ihn", async () => {
+    const { VIEWPORTS } = await import("../e2e/umgebung.mjs");
+    const { planerRaumGrundlagen } = await import("../e2e/planer-testumgebung.mjs");
+    const ids = VIEWPORTS.map((v) => v.id);
+    const alle = [...ids.map(planerRaum), ...ids.map(planerRaumMonatswechsel), ...ids.map(planerRaumGrundlagen)];
+    expect(new Set(alle).size).toBe(alle.length);
+    for (const r of ids.map(planerRaumGrundlagen)) expect(r).toMatch(/^[a-z0-9][a-z0-9_-]{2,79}$/);
+    const tu = lies("e2e/planer-testumgebung.mjs");
+    const alleDef = tu.slice(tu.indexOf("const alle = "), tu.indexOf("\n", tu.indexOf("const alle = ")));
+    expect(alleDef).not.toContain("raeumeGrund");
+    expect(tu).toContain("raeumeGrundlagen: Object.fromEntries(");
+    const g = lies("e2e/intelligence-ki-grundlagen.spec.mjs");
+    expect(g).toContain("U.raeumeGrundlagen[testInfo.project.name]");
+    expect(g).not.toMatch(/U\.raeume\[|raeumeMonatswechsel/);
+    for (const f of ["e2e/intelligence-planer.spec.mjs", "e2e/intelligence-planer-verbessern.spec.mjs", "e2e/intelligence-planer-monatswechsel.spec.mjs"])
+      expect(lies(f), f).not.toContain("raeumeGrundlagen");
+  });
+  it("Seed-Aufruf: Räume nach --ohne-steuerung ohne, davor mit Intelligence-Steuerung (planerBestand)", () => {
+    const seed = lies("e2e/planer-seed.mjs");
+    expect(seed).toContain('const marke = rest.indexOf("--ohne-steuerung");');
+    expect(seed).toContain("rest.slice(marke + 1).map((x) => [x, false])");
+    expect(planerBestand(baueLeerenBetrieb, { steuerung: false }).mandanten.every((m) => !(m.einstellungen || {}).kiSteuerung)).toBe(true);
+    expect(planerBestand(baueLeerenBetrieb).mandanten.every((m) => !!m.einstellungen.kiSteuerung)).toBe(true);
   });
 });

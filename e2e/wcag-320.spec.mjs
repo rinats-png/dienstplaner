@@ -66,4 +66,32 @@ test.describe("WP-40 bei 320 px (Reflow, Fokus)", () => {
     }
     expect(verirrt, "Fokus in der geschlossenen Schublade").toEqual([]);
   });
+
+  /* W58: In der vollen Suite (gefüllter Raum) meldete die WCAG-Matrix „leitung Prüfung @ 320: 2.4.11 Fokus verdeckt: button
+     „Urlaub“ (oben: div.haupt)“. Ursache: Der Filterumschalter der Prüfung (.seg, overflow-x:auto) umbrach in mehrere Reihen
+     und war ein eigener Rollbereich; wachsen seine Beschriftungen nach dem ersten Layout (Befundzahlen „· n“ kommen dazu),
+     trifft der Hit-Test von Chromium die umbrochenen Knöpfe nicht mehr — Fokus „verdeckt“, und ein Klick landete daneben.
+     Hier wird genau das nachgestellt (Zahlen an die Knöpfe hängen); jeder Knopf muss danach obenauf liegen. */
+  test("2.4.11: Filterknöpfe der Prüfung bleiben erreichbar, wenn ihre Beschriftung wächst", async ({ page }) => {
+    await anmelden(page, "leitung");
+    await page.locator("header button").first().click();
+    await page.waitForSelector(".seitenleiste.offen");
+    await page.locator(".seitenleiste .slink", { hasText: /^\s*Prüfung\s*\d*\s*$/ }).first().click();
+    await page.waitForSelector("#pruef-befunde button");
+    await page.evaluate(() => { for (const b of document.querySelectorAll("#pruef-befunde button")) b.append(" · 999"); });
+    const n = await page.locator("#pruef-befunde button").count();
+    expect(n).toBeGreaterThan(5);
+    const verdeckt = [];
+    for (let i = 0; i < n; i++) {
+      await page.locator("#pruef-befunde button").nth(i).focus();
+      await page.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))));
+      const f = await page.evaluate(() => {
+        const b = document.activeElement, r = b.getBoundingClientRect();
+        const h = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2);
+        return h === b || b.contains(h) ? null : `${b.innerText.trim()} (${Math.round(r.left)},${Math.round(r.top)}, oben: ${h ? h.tagName.toLowerCase() + "." + h.className : "nichts"})`;
+      });
+      if (f) verdeckt.push(f);
+    }
+    expect(verdeckt, "Filterknöpfe der Prüfung verdeckt").toEqual([]);
+  });
 });

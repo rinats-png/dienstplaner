@@ -191,6 +191,9 @@ export const ANFRAGE_SCHEMA = {
     },
     sprache: { enum: ["de"] },
     idempotenz: str(64, { pattern: "^[A-Za-z0-9_-]{1,64}$" }),
+    /* Stufe 1 Credits (I-3): ausdrückliche Freigabe der Nutzerin, wie viele Credits die Aktion höchstens kosten darf
+       (Vorabanzeige). Ab 8 Credits Pflicht; begrenzt zugleich die Eskalation (nie über die Freigabe). */
+    creditsFreigabe: { type: "integer", minimum: 0, maximum: 40 },
   },
 };
 

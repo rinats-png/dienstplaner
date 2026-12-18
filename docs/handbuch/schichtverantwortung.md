@@ -17,6 +17,11 @@ Einheit sehen und ändern, Anträge der eigenen Einheit entscheiden, Anträge st
 | Selbstplanung des Bereichs einsehen; eigene Einträge | nur eigener Bereich am Tag |
 | Eigene Arbeitszeit stempeln, eigene Daten pflegen | wie Mitarbeitende |
 
+**Branchenmodule** („Heute“ → „Branchenmodule“, am Telefon unter „Mehr“; nur wenn die Leitung das Modul eingeschaltet
+hat): Wachbuch-Einträge der eigenen Einheit lesen (nicht eintragen); im Bereichsplan Personen, die am Tag zur eigenen
+Einheit gehören, Bereichen der eigenen Einheit zuordnen. Die Bereiche selbst pflegen Leitung und Planung. Ein- und ausschalten
+können Sie nicht.
+
 **Nicht möglich:** bestehende Abwesenheiten ändern oder teilen, Schichtfolge und Dienstarten ändern, Betriebsdaten,
 Zugänge und Rollen.
 

@@ -20,14 +20,16 @@ import { MPlan, MHeute } from "../src/ansichten/mobil.jsx";
 import { demobestand, personTag } from "../src/lib/fachlogik.js";
 
 /* Statisches Rendern kennt keine Bedienung: Für Monatsansicht und Tagblatt setzt die Prüfung den Anfangszustand von MPlan
-   (Hooks der Reihe nach: ansicht „liste“, schnell, ym, gewaehlt). Ohne Vorgabe reicht der Ersatz alles unverändert durch. */
+   (Hooks der Reihe nach: ansicht „woche“, schnell, ym, gewaehlt). Ohne Vorgabe reicht der Ersatz alles unverändert durch. */
 const STEUER = vi.hoisted(() => ({ ansicht: null, gewaehlt: null, n: -1 }));
 vi.mock("react", async (original) => {
   const R = await original();
   const useState = (init) => {
     const r = R.useState(init);
-    if (init === "liste") STEUER.n = 0; else if (STEUER.n >= 0) STEUER.n++;
-    if (STEUER.n === 0 && STEUER.ansicht) return [STEUER.ansicht, r[1]];
+    /* W3 (W4-Abnahme 44): MPlan beginnt jetzt mit „woche“; die Prüfungen hier gelten Liste, Monat und Tagblatt und setzen
+       ohne eigene Vorgabe weiter „liste“ als Anfang (vorher die Vorgabe von MPlan selbst). */
+    if (init === "woche") STEUER.n = 0; else if (STEUER.n >= 0) STEUER.n++;
+    if (STEUER.n === 0) return [STEUER.ansicht || "liste", r[1]];
     if (STEUER.n === 3) { STEUER.n = -1; if (STEUER.gewaehlt) return [STEUER.gewaehlt, r[1]]; }
     return r;
   };

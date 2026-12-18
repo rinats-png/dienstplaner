@@ -14,7 +14,13 @@
    Betrieb laufen lassen.
    ========================================================================== */
 
+import { FREIGEGEBENER_STAND } from "../server/lib/einwilligung.mjs";
+
 const BASIS = process.env.CENTRIC_BASIS || "http://localhost:5173";
+/* Stand der Zustimmung beim Selbststart: der freigegebene aus dem Code; solange keiner freigegeben ist, ein Teststand, der nur von
+   einem Prüfserver mit offener Anlage angenommen wird (CENTRIC_PRUEF_ANLAGE=offen in serverlauf.mjs). Reine Prüfvariable
+   CENTRIC_PRUEF_RECHTSTEXT_STAND: wirkt nicht im Server. */
+const STAND_PRUEFUNG = FREIGEGEBENER_STAND ?? (process.env.CENTRIC_PRUEF_RECHTSTEXT_STAND || "R3-test");
 const GEHEIM = process.env.CENTRIC_ADMIN || "testgeheim";
 const RAUM = "probe2";
 /* Herkunftsadresse für die Bremse — wie in den anderen Prüfläufen. Ohne
@@ -379,12 +385,18 @@ pruef("Betriebsrat stößt keinen Versand an", sendB.status === 403, `Status ${s
     session: { mandantId: "m1", personId: "p1", rolle: "kunde" },
     mandanten: [{ id: "m1", name: "Scherbentest", einheitLabel: "Wohnbereich",
       einheiten: [{ id: "e1", name: "WB 1" }, { id: "e2", name: "WB 2" }],
-      dienstarten: [{ id: "F", kurz: "F", mindest: { mo_do: 0, fr: 0, sa: 0, so: 0 } }, { id: "S", kurz: "S", mindest: { mo_do: 0, fr: 0, sa: 0, so: 0 } }],
+      /* Mit Zeiten: Die Selbstplanung (S11) prüft den Eintrag auch auf dem Server und braucht Beginn und Ende. */
+      dienstarten: [{ id: "F", kurz: "F", start: "06:00", ende: "14:00", pause: 30, mindest: { mo_do: 0, fr: 0, sa: 0, so: 0 } },
+        { id: "S", kurz: "S", start: "14:00", ende: "22:00", pause: 30, mindest: { mo_do: 0, fr: 0, sa: 0, so: 0 } }],
       personen: [
         { id: "p1", nachname: "Kern", rolle: "subplaner",
           zugehoerigkeit: [{ ab: "2020-01-01", einheitId: "e1" }] },
         { id: "p2", nachname: "Vogt", rolle: "mitarbeiter",
           zugehoerigkeit: [{ ab: "2020-01-01", einheitId: "e2" }] },
+        /* Person 0 und 1 bleiben im Betrieb: Wer entfernt und wieder eingetragen wird, verliert seine Codes (S1),
+           und S5 ff. melden sich mit den vorab angelegten Codes an. */
+        { id: 0, nachname: "Kern", rolle: "mitarbeiter", zugehoerigkeit: [{ ab: "2020-01-01", einheitId: "e1" }] },
+        { id: 1, nachname: "Vogt", rolle: "mitarbeiter", zugehoerigkeit: [{ ab: "2020-01-01", einheitId: "e1" }] },
         /* Die Leitungsperson der Leitungscodes (A-3, siehe VORRAT_BEDARF) bleibt im Betrieb. */
         { id: 3, nachname: "Leitung", rolle: "leitung", bereich: "ALLE",
           zugehoerigkeit: [{ ab: "2020-01-01", einheitId: "e1" }] },
@@ -407,7 +419,7 @@ pruef("Betriebsrat stößt keinen Versand an", sendB.status === 403, `Status ${s
 
   const gelesen = await lies(tS1);
   pruef("Zerlegt geschrieben, vollständig gelesen",
-    gelesen.status === 200 && gelesen.bestand.mandanten[0].personen.length === 3);
+    gelesen.status === 200 && gelesen.bestand.mandanten[0].personen.length === 5);
   pruef("Der Stand ist eine fortlaufende Zahl",
     /^\d+$/.test(String(gelesen.etag)), `etag=${gelesen.etag}`);
 
@@ -527,38 +539,31 @@ let CODE_P1 = null;
    ein Beschäftigten-Token konnte die Zeiterfassung jeder anderen Person
    überschreiben und fremde Anträge mit Status „genehmigt" anlegen. */
 {
-  /* M1 hat den Betrieb mit p1/p2 neu geschrieben; Person 0 und 1 stehen seitdem nicht mehr darin. Seit SI-P2 gilt
-     die Sitzung eines Codes nur, solange seine Person im Betrieb steht (personengueltig.mjs) — die Leitung trägt
-     beide deshalb wieder ein, damit dieser Block prüft, was er prüfen soll (eigene vs. fremde Einträge). */
-  {
-    const rP = await lies(tL);
-    const bP = JSON.parse(JSON.stringify(rP.bestand));
-    const ids = new Set(bP.mandanten[0].personen.map((p) => String(p.id)));
-    for (const [id, nachname] of [[0, "Kern"], [1, "Vogt"]])
-      if (!ids.has(String(id))) bP.mandanten[0].personen.push({ id, nachname, rolle: "mitarbeiter",
-        zugehoerigkeit: [{ ab: "2020-01-01", einheitId: "e1" }] });
-    const wP = await schreib(tL, bP, rP.etag);
-    pruef("Vorbereitung S5: Person 0 und 1 wieder im Betrieb", wP.status === 200, `Status ${wP.status}`);
-  }
+  /* Tage relativ zum Berliner Heute: S1 stempelt Person 0 HEUTE; ein fester „künftiger" Tag (bis 30.11.2026:
+     „2026-12-01") fiel am 01.12.2026 auf den gestempelten Tag, und die Stempel-Integrität wies das Speichern zu Recht
+     ab (403 STEMPEL_UNVERAENDERLICH). Deshalb hier nur Tage ab morgen. */
+  const heuteS5 = new Intl.DateTimeFormat("sv-SE", { timeZone: "Europe/Berlin" }).format(new Date());
+  const tagS5 = (n) => { const d = new Date(`${heuteS5}T12:00:00Z`); d.setUTCDate(d.getUTCDate() + n); return d.toISOString().slice(0, 10); };
+  const [KUENFTIG, URLAUB_F, URLAUB_E, WUNSCH, AUSSCHR] = [tagS5(7), tagS5(8), tagS5(9), tagS5(10), tagS5(16)];
   const tM0 = await anmelden(await zugang("mitarbeiter", 0));
   const r = await lies(tM0);
   const b = JSON.parse(JSON.stringify(r.bestand));
   const m = b.mandanten[0];
-  m.erfassung = { ...(m.erfassung || {}), "1|2026-12-01": { von: "06:00", bis: "23:00" },
-    "0|2026-12-01": { von: "06:00", bis: "14:00" } };
+  m.erfassung = { ...(m.erfassung || {}), [`1|${KUENFTIG}`]: { von: "06:00", bis: "23:00" },
+    [`0|${KUENFTIG}`]: { von: "06:00", bis: "14:00" } };
   m.anfragen = [...(m.anfragen || []),
-    { id: "s5-fremd", personId: 1, art: "urlaub", von: "2026-12-02", bis: "2026-12-02", status: "genehmigt" },
-    { id: "s5-eigen", personId: 0, art: "urlaub", von: "2026-12-03", bis: "2026-12-03", status: "genehmigt" }];
-  m.wuensche = [...(m.wuensche || []), { id: "s5-w1", personId: 1, datum: "2026-12-04", art: "moechte" },
-    { id: "s5-w0", personId: 0, datum: "2026-12-04", art: "moechte" }];
+    { id: "s5-fremd", personId: 1, art: "urlaub", von: URLAUB_F, bis: URLAUB_F, status: "genehmigt" },
+    { id: "s5-eigen", personId: 0, art: "urlaub", von: URLAUB_E, bis: URLAUB_E, status: "genehmigt" }];
+  m.wuensche = [...(m.wuensche || []), { id: "s5-w1", personId: 1, datum: WUNSCH, art: "moechte" },
+    { id: "s5-w0", personId: 0, datum: WUNSCH, art: "moechte" }];
   const w = await schreib(tM0, b, r.etag);
   pruef("Beschäftigte dürfen ihre eigenen Einträge schreiben", w.status === 200, `Status ${w.status}`);
 
   const n = (await lies(tL)).bestand.mandanten[0];
   /* Seit Commit 1d.1: eine rohe eigene Zeit für einen künftigen Tag, mit
      fremden Feldern, ist keine zulässige Selbstauskunft (zeiterfassung.mjs). */
-  pruef("Eigene Rohzeit für einen künftigen Tag ist verworfen", !(n.erfassung || {})["0|2026-12-01"]);
-  pruef("Fremde Zeiterfassung ist nicht gespeichert", !(n.erfassung || {})["1|2026-12-01"]);
+  pruef("Eigene Rohzeit für einen künftigen Tag ist verworfen", !(n.erfassung || {})[`0|${KUENFTIG}`]);
+  pruef("Fremde Zeiterfassung ist nicht gespeichert", !(n.erfassung || {})[`1|${KUENFTIG}`]);
   pruef("Fremder Antrag ist verworfen", !(n.anfragen || []).some((a) => a.id === "s5-fremd"));
   const eigen = (n.anfragen || []).find((a) => a.id === "s5-eigen");
   pruef("Eigener Antrag ist angelegt", !!eigen);
@@ -569,7 +574,7 @@ let CODE_P1 = null;
   /* Bewerbung auf eine offene Schicht muss weiterhin ankommen. */
   const rL = await lies(tL);
   const bL = JSON.parse(JSON.stringify(rL.bestand));
-  bL.mandanten[0].ausschreibungen = [{ id: "s5-as", datum: "2026-12-10", dienstId: "F", status: "offen", bewerbungen: [] }];
+  bL.mandanten[0].ausschreibungen = [{ id: "s5-as", datum: AUSSCHR, dienstId: "F", status: "offen", bewerbungen: [] }];
   await schreib(tL, bL, rL.etag);
   const r2 = await lies(tM0);
   const b2 = JSON.parse(JSON.stringify(r2.bestand));
@@ -665,6 +670,11 @@ let tBetreiber = null;
   /* Löschkonzept: Ein Betreiber löscht einen Raum vollständig. */
   const tBetr = await anmelden(CODE_BETREIBER);
   tBetreiber = tBetr;
+  /* W14: Vorschau holen und genau mit ihrer Bestätigung löschen. */
+  const raumWeg = async (t, raum) => {
+    const v = await (await fetch(`${BASIS}/api/raum-loeschen-vorschau?bestand=${raum}`, { headers: kopf(t) })).json().catch(() => ({}));
+    return post("raum-loeschen", t, JSON.stringify({ bestand: raum, bestaetigung: v.bestaetigung, vorschau: v.stand }));
+  };
   const raum = `probe-loesch-${Date.now().toString(36)}`;
   const anlegen = await post("bestand-anlegen", tBetr, JSON.stringify({ bestand: raum,
     inhalt: { version: 5, stand: 1, mandanten: [{ id: "m1", name: "Wegwerf", personen: [], dienstarten: [], einheiten: [] }] } }));
@@ -673,27 +683,46 @@ let tBetreiber = null;
   pruef("Löschen ohne wiederholten Namen wird abgewiesen", ohne.status === 400, `Status ${ohne.status}`);
   const eigen = await post("raum-loeschen", tBetr, JSON.stringify({ bestand: "probe2", bestaetigung: "probe2" }));
   pruef("Der eigene Raum lässt sich nicht löschen", eigen.status === 400, `Status ${eigen.status}`);
-  const weg = await post("raum-loeschen", tBetr, JSON.stringify({ bestand: raum, bestaetigung: raum }));
+  const blind = await post("raum-loeschen", tBetr, JSON.stringify({ bestand: raum, bestaetigung: raum }));
+  pruef("Löschen ohne Vorschau wird abgewiesen", blind.status === 409, `Status ${blind.status}`);
+  const weg = await raumWeg(tBetr, raum);
   const wegD = await weg.json().catch(() => ({}));
   pruef("Wegwerfraum gelöscht", weg.status === 200 && wegD.geloescht >= 1, `Status ${weg.status}, ${wegD.geloescht} Einträge`);
   const wieder = await post("bestand-anlegen", tBetr, JSON.stringify({ bestand: raum,
     inhalt: { version: 5, stand: 1, mandanten: [{ id: "m1", name: "Wegwerf", personen: [], dienstarten: [], einheiten: [] }] } }));
   pruef("Danach ist der Raum frei", wieder.status === 200, `Status ${wieder.status}`);
-  await post("raum-loeschen", tBetr, JSON.stringify({ bestand: raum, bestaetigung: raum }));
+  await raumWeg(tBetr, raum);
 
   /* Ein Selbststart verschwindet mit seinem Raum auch aus der Nachfassliste.
 
      Bis hierher blieb der Vermerk stehen: Die Konsole zeigte einen
      gelöschten Testbetrieb weiter unter „Selbststarts", mit Zugangszahl
      und Ablaufdatum, als gäbe es ihn noch. */
+  /* SELBSTSTART-1 (Option B): Die öffentliche Anlage (POST /starten) ist ohne freigegebenen Rechtstextstand geschlossen, auch bei
+     CENTRIC_SELBSTSTART=true — so läuft jedes Bild und jeder Server ohne Vorlauf. Dann ist das Soll: 403, und es entsteht nichts
+     (keine neue Zeile in der Nachfassliste). Der Abschnitt zum Löschen eines Selbststarts braucht einen Selbststart; er läuft nur,
+     wenn der Server die Anlage anbietet (lokaler Prüfserver mit Vorlauf, CENTRIC_PRUEF_ANLAGE=offen in serverlauf.mjs). Sonst
+     steht er als ÜBERSPRUNGEN im Protokoll; abgedeckt ist er serverseitig durch pruefungen/selbststart-vollstaendig.test.js (F)
+     und pruefungen/selbststart-abbruch.test.js. */
+  const lageVor = await (await fetch(`${BASIS}/lage?tage=7`, { headers: kopf(tBetr) })).json();
   const selbst = await fetch(`${BASIS}/starten`, { method: "POST",
     headers: { "content-type": "application/json", ...herkunft() },
-    body: JSON.stringify({ name: "Wegwerf Selbststart", branche: "sonstige", land: "HE" }) });
-  const selbstD = await selbst.json();
-  pruef("Ein Selbststart legt einen Testbetrieb an", selbst.status === 200 && !!selbstD.raum,
-    selbstD.raum || selbstD.fehler);
-  const lage1 = await (await fetch(`${BASIS}/lage?tage=7`, { headers: kopf(tBetr) })).json();
-  pruef("Er steht in der Nachfassliste", (lage1.selbststarts || []).some((s) => s.raum === selbstD.raum));
+    body: JSON.stringify({ name: "Wegwerf Selbststart", branche: "sonstige", land: "HE",
+      einwilligung: { stand: STAND_PRUEFUNG, texte: ["agb", "datenschutz"] } }) });
+  const selbstD = await selbst.json().catch(() => ({}));
+  const anlageOffen = selbst.status === 200 && !!selbstD.raum;
+  if (!anlageOffen) {
+    /* Geschlossen (403) ist nur das Soll, solange im Code nichts freigegeben ist. Ist ein Stand freigegeben, muss der Selbststart
+       mit genau diesem Stand gelingen: 400/409 (Zustimmung abgelehnt, Stand passt nicht) und jedes andere Ergebnis sind Fehler. */
+    pruef("Selbststart ohne Rechtstextfreigabe: geschlossen (403), es entsteht nichts",
+      FREIGEGEBENER_STAND === null && selbst.status === 403 && !selbstD.raum,
+      FREIGEGEBENER_STAND === null ? `Status ${selbst.status}`
+        : `Stand ${FREIGEGEBENER_STAND} ist freigegeben, der Selbststart sollte gelingen; Status ${selbst.status} ${selbstD.code || selbstD.fehler || ""}`);
+    const lageNach = await (await fetch(`${BASIS}/lage?tage=7`, { headers: kopf(tBetr) })).json();
+    pruef("Die Nachfassliste ist unverändert", (lageNach.selbststarts || []).length === (lageVor.selbststarts || []).length);
+    console.log("  ÜBERSPRUNGEN  Selbststart löschen (Anlage geschlossen; serverseitig durch selbststart-vollstaendig.test.js F gedeckt)");
+  }
+
   /* Eine zweite Betreibersitzung in einem eigenen Raum: Die Bremse zählt
      je Raum der Sitzung zehn Aufrufe in zehn Minuten, und „probe2" hat
      davon schon einige verbraucht. */
@@ -702,22 +731,36 @@ let tBetreiber = null;
     body: JSON.stringify({ verwaltung: GEHEIM, name: "Zweite Konsole", bestand: "probe-betr2",
       rolle: "betreiber", person: null, betrieb: 0 }) })).json();
   const tBetr2 = await anmelden(betr2.zugangscode);
-  const selbstWeg = await post("raum-loeschen", tBetr2,
-    JSON.stringify({ bestand: selbstD.raum, bestaetigung: selbstD.raum }));
-  const selbstWegD = await selbstWeg.json().catch(() => ({}));
-  pruef("Der Testbetrieb lässt sich als Raum löschen", selbstWeg.status === 200 && selbstWegD.geloescht >= 1,
-    `Status ${selbstWeg.status}, ${selbstWegD.geloescht} Einträge`);
-  const lage2 = await (await fetch(`${BASIS}/lage?tage=7`, { headers: kopf(tBetr) })).json();
-  pruef("Danach fehlt er in der Nachfassliste", !(lage2.selbststarts || []).some((s) => s.raum === selbstD.raum));
-  const selbstCode = (selbstD.zugaenge || [])[0]?.code;
-  const selbstAnm = await fetch(`${BASIS}/api/anmelden`, { method: "POST",
-    headers: { "content-type": "application/json", ...herkunft() },
-    body: JSON.stringify({ zugangscode: selbstCode }) });
-  pruef("Seine Zugangscodes führen ins Leere", selbstAnm.status === 401, `Status ${selbstAnm.status}`);
-  const selbstFrei = await post("bestand-anlegen", tBetr2, JSON.stringify({ bestand: selbstD.raum,
-    inhalt: { version: 5, stand: 1, mandanten: [{ id: "m-frei", name: "Frei" }] } }));
-  pruef("Und der Raum ist wieder frei", selbstFrei.status === 200, `Status ${selbstFrei.status}`);
-  await post("raum-loeschen", tBetr2, JSON.stringify({ bestand: selbstD.raum, bestaetigung: selbstD.raum }));
+  if (anlageOffen) {
+    const lage1 = await (await fetch(`${BASIS}/lage?tage=7`, { headers: kopf(tBetr) })).json();
+    pruef("Er steht in der Nachfassliste", (lage1.selbststarts || []).some((s) => s.raum === selbstD.raum));
+    /* W60 (Review Opus): Gegenprobe zur Reihenfolge in daten.mjs — solange der t-Raum belegt ist, antwortet der Server 409
+       („belegt“) und nicht 400 (Vorsilbe). Erst dadurch beweist die 400 unten, dass der Raum frei ist. */
+    const selbstBelegt = await post("bestand-anlegen", tBetr2, JSON.stringify({ bestand: selbstD.raum,
+      inhalt: { version: 5, stand: 1, mandanten: [{ id: "m-frei", name: "Frei" }] } }));
+    pruef("Solange belegt: 409 vor der Kennungsprüfung", selbstBelegt.status === 409, `Status ${selbstBelegt.status}`);
+    const selbstWeg = await raumWeg(tBetr2, selbstD.raum);
+    const selbstWegD = await selbstWeg.json().catch(() => ({}));
+    pruef("Der Testbetrieb lässt sich als Raum löschen", selbstWeg.status === 200 && selbstWegD.geloescht >= 1,
+      `Status ${selbstWeg.status}, ${selbstWegD.geloescht} Einträge`);
+    const lage2 = await (await fetch(`${BASIS}/lage?tage=7`, { headers: kopf(tBetr) })).json();
+    pruef("Danach fehlt er in der Nachfassliste", !(lage2.selbststarts || []).some((s) => s.raum === selbstD.raum));
+    const selbstCode = (selbstD.zugaenge || [])[0]?.code;
+    const selbstAnm = await fetch(`${BASIS}/api/anmelden`, { method: "POST",
+      headers: { "content-type": "application/json", ...herkunft() },
+      body: JSON.stringify({ zugangscode: selbstCode }) });
+    pruef("Seine Zugangscodes führen ins Leere", selbstAnm.status === 401, `Status ${selbstAnm.status}`);
+    const selbstFrei = await post("bestand-anlegen", tBetr2, JSON.stringify({ bestand: selbstD.raum,
+      inhalt: { version: 5, stand: 1, mandanten: [{ id: "m-frei", name: "Frei" }] } }));
+    /* W60: Seit S-7/Review W14 I-1 (8c1d9652, raumkennung.mjs) nimmt der Server die Vorsilbe „t-“ von außen nie an (400). Der
+       Server prüft „belegt“ (409) VOR der Kennung: 400 mit dem Grund der Vorsilbe heißt also, der Raum ist frei. */
+    const selbstFreiD = await selbstFrei.json().catch(() => ({}));
+    pruef("Und der Raum ist wieder frei (nicht belegt; „t-“ bleibt dem Selbststart vorbehalten)",
+      selbstFrei.status === 400 && /Vorsilbe „t-“/.test(String(selbstFreiD.fehler || "")),
+      `Status ${selbstFrei.status} ${selbstFreiD.fehler || ""}`);
+    await raumWeg(tBetr2, selbstD.raum);
+
+  }
 
   /* Sperren über die öffentliche Demo-Kennung und die gekürzte Kennung —
      wer darf das, und über welche Räume hinweg?
@@ -730,8 +773,10 @@ let tBetreiber = null;
     body: JSON.stringify({ verwaltung: GEHEIM, name: "Fremder Demobetrieb", bestand: "demo-fremd",
       rolle: "leitung", betrieb, demo: true, gruppe: "Prüfung" }) })).json());
   /* Codes gibt es nur für einen eingerichteten Raum (seit Oktober 2026). */
-  await post("bestand-anlegen", tBetr2, JSON.stringify({ bestand: "demo-fremd",
-    inhalt: { version: 5, stand: 1, mandanten: [{ id: "m-f0", name: "F0" }, { id: "m-f1", name: "F1" }] } }));
+  /* „demo-“ entsteht nur mit der Vorlage „demo“ (die drei Demo-Kennungen). */
+  await post("bestand-anlegen", tBetr2, JSON.stringify({ bestand: "demo-fremd", vorlage: "demo",
+    inhalt: { version: 5, stand: 1, mandanten: [{ id: "m-nordwacht", name: "F0" }, { id: "m-lindenhof", name: "F1" },
+      { id: "m-steinbach", name: "F2" }] } }));
   const dA = await demoAnlegen(0);
   const dB = await demoAnlegen(1);
   pruef("Zwei Demozugänge in einem fremden Raum angelegt", !!dA.zugangscode && !!dB.zugangscode,

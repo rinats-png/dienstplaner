@@ -180,3 +180,23 @@ fachlicher Prüfung). Dienstplanung, Personal, Zeiterfassung, Arbeitszeitkonten 
 | (e) `leerbetrieb.mjs` `planFreigabePflicht: true` | neue Betriebe mit Planfreigabe-Pflicht | unverändert, nur dokumentiert | — |
 
 Bekannter Rest (V4.0-Schnitt): die Selbsttest-Kopie `src/pruefung.jsx` (Z. ~3601) trägt noch den alten Text „Lohnausgabe erzeugt eine CSV-Datei …“; wegen des Prüfsummen-Pins (`v4-3b-selbsttest`) nicht geändert. Der Text ist intern (Selbsttest), nicht Teil der Oberfläche.
+
+## Delta-Review 2026-12 (Urteil: ja mit Auflagen) und Nachpflege
+Stand der Auflagen (Zweig `nachpflege/wp16c-delta`; nichts davon schaltet etwas ein, kein Produktivbezug):
+- **Konsistenz Vorjahresscherben behoben:** Die Mitwirkenden einer Korrekturrevision (Vorfilter in `server/lib/bestand.mjs`, Stempelkorrekturen
+  in `server/lib/monatsabschluss.mjs`) berücksichtigen alle Monate bis einschließlich des Korrekturmonats, ohne Jahresgrenze; den Rest entscheidet
+  der Fingerabdruck (`korrekturFingerabdruck`). Änderung `023de49b` (Merge `fix/jahresgrenze-mitwirkende`). Test:
+  `pruefungen/mitwirkende-vorjahresscherben.test.js` (verdrahtet in `pruefung:zeiterfassung`; zugleich Endsaldo des Vorjahres aus dem eingefrorenen Dezember).
+- **Auflage 3, segmentweiser Abschluss und Vorjahresdaten:** Der Segmentweg (`CENTRIC_ABSCHLUSS_SEGMENTWEISE`/`_OHNE_SPERRE`, beide aus) las nur Januar bis zum Monat
+  desselben Jahres. Ab 2027 beginnt das Konto mit dem Endsaldo des Vorjahres (`endsaldoSchritte`), der den Vorjahresdezember braucht; der Test
+  `pruefungen/wp48-7-abschluss-vorjahr.test.js` (beide Wege nebeneinander, Dezember abgeschlossen bzw. offen) zeigte dort abweichende Salden und Prüfsummen.
+  Behoben (klein, fail-closed): `abschlussAuswahl` liefert für Monate ab `ERSTES_UEBERTRAG_JAHR` keine Auswahl, der Abschluss nimmt den vollen Weg.
+  Mutationsprobe: ohne die Zeile sind alle drei Fälle des Tests rot. Offen für eine spätere Aktivierung im Betrieb ab 2027: eine Auswahl, die die benötigten
+  Vorjahresscherben liest (Vorjahresdezember, bei offenem Dezember das ganze Vorjahr und dessen Vorjahre); bis dahin bringt der Segmentweg ab 2027 keinen
+  Leistungsgewinn. Der Vorfall ruht (Schalter aus), Sicherheitsrelevanz: nur Korrektheit der Salden, keine Rechte- oder Mandantengrenze.
+- **Auflage 4, `exportZeilenFuer` nach Ablauf der Aufbewahrungsfrist:** Alle Aufrufer im Produktivpfad prüfen den Freeze vorher und geben nichts aus bzw. sagen ab
+  (Oberfläche `datevSaetze`, `lohnexportVergleich` = „geloescht“, `lohnexportBestaetigen` 409, `korrekturBeginnen` 409 `KORREKTUR_BASIS_FEHLT`).
+  Der unbewachte Aufruf ab Revision 2 rechnet gegen eine leere neue Fassung; das ist für den Abschluss einer laufenden Korrektur gewollt fail-closed
+  (große Differenz, in der Regel zweite Person nötig; Ausnahmeweg: Anlass „gesetzlich“ mit Schalter an und genau einer freigabeberechtigten Person) und als erwartete Grenze mit Kommentar festgehalten. Test: `pruefungen/wp16c-exportzeilen-aufbewahrung.test.js`
+  (verdrahtet in `pruefung:wp-nachtraege`; eine Mutation des Wächters „geloescht“ ist rot). Kein Codeeingriff nötig.
+- **Auflage 5:** dieser Abschnitt.

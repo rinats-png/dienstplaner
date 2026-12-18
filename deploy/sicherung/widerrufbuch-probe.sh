@@ -31,7 +31,8 @@
 #
 #  Exit-Codes: 0 gut · 1 Fehler (Werkzeug, Abweichung zur Stufe, kein
 #  Snapshot) · 3 Rücksprung im laufenden Buch · 4 restic gescheitert ·
-#  75 anderer Lauf · 78 Konfiguration (auch restic < 0.16.0, wie der Job)
+#  75 anderer Lauf · 78 Konfiguration (auch restic < 0.16.0, wie der Job; W63:
+#  Repository, Passwortdatei oder Passwort gleich dem der Ablage, Passwort gleich K)
 #  Reihenfolge: Die Ausgabe von `restic snapshots --json` wird NICHT als sortiert
 #  angenommen. Neuester und ältester Snapshot werden über das Feld "time"
 #  bestimmt (Nanosekunden seit 1970, also auch über Zeitzonen/Sommerzeit
@@ -47,7 +48,7 @@ umask 077
 . "$(dirname "${BASH_SOURCE[0]}")/gemeinsam.sh"
 
 readonly WB_TAG=widerrufbuch
-readonly BUECHER=(zugang-widerrufe.json konto-widerrufe.json)
+readonly BUECHER=(zugang-widerrufe.json konto-widerrufe.json loeschungen.json)  # W63: wie der Job, mit Löschbuch (S-4)
 readonly CODE_RUECKSPRUNG=3
 readonly CODE_RESTIC=4
 
@@ -79,6 +80,7 @@ NEU_ID="" ALT_ID="" SNAPSHOTS=0
 GEGENPROBE="offen"   # erkannt | nicht-aussagekraeftig | nicht-moeglich
 GEGEN_FEHLEND=0 LIVE_FEHLEND=0
 SUMMEN=""            # "datei=sha256;…" des neuesten Stands (keine Geheimnisse)
+CHECK_ART="offen"    # W63: "read-data", sobald restic check --read-data bestanden ist
 
 # beenden wird über trap aufgerufen
 # shellcheck disable=SC2317,SC2329
@@ -86,9 +88,8 @@ beenden() {
   local code=$?
   trap - EXIT
   set +e
-  pfeffer_env_weg
   if [[ -n "$ARBEIT" && -d "$ARBEIT" ]]; then rm -rf -- "${ARBEIT:?}"; fi
-  if [[ "$ERGEBNIS" == "gesperrt" ]]; then exit "$CODE_GESPERRT"; fi
+  if [[ "$ERGEBNIS" == "gesperrt" ]]; then pfeffer_env_weg; exit "$CODE_GESPERRT"; fi
   if [[ "$ERGEBNIS" != "ok" ]]; then
     [[ $code -eq 0 ]] && code=1
     [[ $code -eq $CODE_RUECKSPRUNG && "$ERGEBNIS" != "ruecksprung" ]] && code=1
@@ -98,6 +99,7 @@ beenden() {
     if [[ -n "$STATUS_DATEI" ]]; then status_schreiben "$art" "$code"; fi
     ping_senden "$PROBE_PING_URL" "/fail" "centric-widerrufbuch-probe: $art in schritt $SCHRITT (code $code)"
   fi
+  pfeffer_env_weg   # nach der Statusbereitstellung (status_schreiben): das Siegel braucht den Pfeffer
   log_abschliessen
   exit "$code"
 }
@@ -107,8 +109,14 @@ status_schreiben() {
   local dauer=$(($(date +%s) - START_S)) code="${2:-0}"
   [[ "$code" =~ ^[0-9]{1,3}$ ]] || code=1
   [[ "$SUMMEN" =~ ^[a-z.=0-9\;-]*$ ]] || SUMMEN=""
-  status_ablegen "$STATUS_DATEI" "$(printf '{"art":"widerrufbuch-probe","zeit":"%s","ergebnis":"%s","schritt":"%s","code":%d,"snapshots":%d,"neuester":"%s","vergleich":"%s","live_fehlend":%d,"gegenprobe":"%s","gegenprobe_fehlend":%d,"pruefsummen":"%s","dauer_s":%d,"bild":"%s"}' \
-    "$START_ISO" "$1" "$SCHRITT" "$code" "$SNAPSHOTS" "$NEU_ID" "$ALT_ID" "$LIVE_FEHLEND" "$GEGENPROBE" "$GEGEN_FEHLEND" "$SUMMEN" "$dauer" "${CENTRIC_PROD_IMAGE##*@}")"
+  status_ablegen "$STATUS_DATEI" "$(printf '{"art":"widerrufbuch-probe","zeit":"%s","ergebnis":"%s","schritt":"%s","code":%d,"snapshots":%d,"neuester":"%s","vergleich":"%s","live_fehlend":%d,"gegenprobe":"%s","gegenprobe_fehlend":%d,"pruefsummen":"%s","dauer_s":%d,"bild":"%s","repo":"%s","getrennt":"%s","check":"%s"}' \
+    "$START_ISO" "$1" "$SCHRITT" "$code" "$SNAPSHOTS" "$NEU_ID" "$ALT_ID" "$LIVE_FEHLEND" "$GEGENPROBE" "$GEGEN_FEHLEND" "$SUMMEN" "$dauer" "${CENTRIC_PROD_IMAGE##*@}" "$(repo_kennung)" "$GETRENNT" "$CHECK_ART")"
+  # Für den Dienst: gesiegelte Projektion im Zustandsverzeichnis (gemeinsam.sh); nach Erfolg zwingend, sonst bestmöglich.
+  if [[ "$1" == "ok" ]]; then
+    status_veroeffentlichen widerrufbuch-probe "$STATUS_DATEI" || { SCHRITT="veroeffentlichen"; return 1; }
+  else
+    status_veroeffentlichen widerrufbuch-probe "$STATUS_DATEI" || log "Hinweis: Fehlerstatus der Probe nicht für den Dienst veröffentlicht" >&2
+  fi
 }
 
 # restic wie im Job: --retry-lock 5m (wartet begrenzt auf eine fremde Sperre,
@@ -126,7 +134,7 @@ restic_probe() {
 # Ordner, in dem die zurückgeholten Bücher liegen (restic legt den absoluten Pfad der Stufe an).
 buchordner() {
   local f
-  f="$(find "$1" -type f \( -name "${BUECHER[0]}" -o -name "${BUECHER[1]}" \) | head -n1)"
+  f="$(find "$1" -type f \( -name "${BUECHER[0]}" -o -name "${BUECHER[1]}" -o -name "${BUECHER[2]}" \) | head -n1)"
   [[ -n "$f" ]] || return 1
   dirname "$f"
 }
@@ -156,11 +164,20 @@ ARBEIT="$(mktemp -d "$STATUS_VERZEICHNIS/widerrufbuch-probe-XXXXXX")"
 case "$(realpath -m "$ARBEIT")/" in "$ZUSTAND_ECHT"/*) abbruch_konfig "Arbeitsordner liegt im Zustandsverzeichnis" ;; esac
 mkdir -m 700 "$ARBEIT/neu" "$ARBEIT/alt" "$ARBEIT/live"
 
+# Pfeffer für das Siegel der Statusbereitstellung und die Prüfwerkzeuge: früh, damit auch ein Fehlerstatus veröffentlicht wird.
+SCHRITT="pfeffer"
+pfeffer_env_anlegen
+
+# --- 0b. eigenes Repository, eigenes Passwort (Pflicht, W63) ---------------
+SCHRITT="konfiguration"
+eigenes_repository_pruefen "$KONFIG"
+
 # --- 1. ganzes Repository lesen --------------------------------------------
 SCHRITT="restic-version"
 restic_version_pruefen
 SCHRITT="restic-check"
 restic_probe check --read-data
+CHECK_ART="read-data"
 log "restic check --read-data bestanden (ganzes Repository gelesen)"
 
 # --- 2. Snapshots wählen und zurückholen ------------------------------------
@@ -242,7 +259,6 @@ for b in "${BUECHER[@]}"; do
   if [[ -f "$CENTRIC_ZUSTAND_PFAD/$b" ]]; then cp -- "$CENTRIC_ZUSTAND_PFAD/$b" "$ARBEIT/live/$b"; N_LIVE=$((N_LIVE + 1)); fi
 done
 ((N_LIVE > 0)) || { log "Kein Widerrufbuch in $CENTRIC_ZUSTAND_PFAD"; exit 1; }
-pfeffer_env_anlegen
 RC=0
 AUSGABE="$(im_bild -v "$ARBEIT/live:/buch:ro" -v "$NEU_ORDNER:/vorher:ro" -- \
   werkzeug/ablage-sicherung.mjs widerrufbuch-pruefen --zustand /buch --vorher /vorher)" || RC=$?
@@ -285,8 +301,8 @@ fi
 
 # --- 5. Status, Ping ------------------------------------------------------------
 SCHRITT="fertig"
+status_schreiben "ok" 0   # schreibt die Statusdatei und veröffentlicht die gesiegelte Projektion (scheitert das → Fehlerlauf)
 ERGEBNIS="ok"
-status_schreiben "ok" 0
 log "Probe der Widerrufbücher bestanden: $SNAPSHOTS Snapshots, check --read-data, Rückholung, Siegel, live vollständig, Gegenprobe $GEGENPROBE, $(($(date +%s) - START_S)) s"
 ping_senden "$PROBE_PING_URL" "" "centric-widerrufbuch-probe ok: ${NEU_ID:0:8}, gegenprobe $GEGENPROBE" ||
   log "WARNUNG: Erfolgs-Ping fehlgeschlagen"

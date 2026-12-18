@@ -1,0 +1,121 @@
+/* Nr. 32/33/50: Meldungen der Überwachung in der Betreiberkonsole — Ereignisse mit Quittung, Kapazität,
+   Datenschutzvorfälle und Push für dieses Gerät. Der Server liefert nur Prüfungsnamen, Stufen, Zeiten und Zahlen. */
+import { useState, useEffect } from "react";
+import * as SP from "../speicher.js";
+import { H1, Btn, Card, CardHead, Leer, Pill, Inp } from "../ui/bausteine.jsx";
+import { C } from "../farben.js";
+import { BetriebszustandKarte, BetreiberProtokoll } from "../komponenten/betreiber-lage.jsx";
+
+const PRUEFUNG = { sperre: "Raumsperre", ablage: "Ablage", platz: "Plattenplatz", sicherung: "Sicherung", loeschlauf: "Löschlauf",
+  fehler: "Fehlerhäufung", anmeldebremse: "Anmeldeflut", planer: "Planungsrechnung", zustellung: "Zustellung",
+  bestandgroesse: "Bestandsgröße", kapazitaet: "Kapazität", schluessel: "Schlüsselepoche", zustand: "Zustandsverzeichnis",
+  widerrufbuch: "Widerrufbuch", kontowiderrufbuch: "Konto-Widerrufbuch", widerrufbuchsicherung: "Sicherung der Widerrufbücher",
+  umgebung: "Umgebung", verwalter: "Verwalterzugang" };
+const STAND = { erfasst: "erfasst", bewertet: "bewertet", gemeldet: "gemeldet", "nicht-meldepflichtig": "nicht meldepflichtig",
+  abgeschlossen: "abgeschlossen" };
+const SCHRITTE = { erfasst: ["bewertet"], bewertet: ["gemeldet", "nicht-meldepflichtig"], gemeldet: ["abgeschlossen"],
+  "nicht-meldepflichtig": ["abgeschlossen"], abgeschlossen: [] };
+
+export const meldungName = (kennung) => {
+  const [p, ursache] = String(kennung).split(":");
+  return ursache ? `${PRUEFUNG[p] || p} (${ursache})` : PRUEFUNG[p] || p;
+};
+const zeit = (iso) => new Date(iso).toLocaleString("de-DE", { dateStyle: "short", timeStyle: "short", timeZone: "Europe/Berlin" });
+const ton = (stufe) => (stufe === "kritisch" ? "danger" : "warn");
+const zeile = () => ({ display: "flex", gap: 9, flexWrap: "wrap", alignItems: "center", padding: "10px var(--pad-x)",
+  borderTop: `1px solid ${C.line}`, fontSize: 13.5 });
+
+/** Die Darstellung ohne Zustand (prüfbar ohne Server). */
+export function MeldungenInhalt({ m, handeln, pushAn, laeuft }) {
+  const [adresse, setAdresse] = useState(m.kanaele.mail || "");
+  const k = m.kapazitaet;
+  const offen = m.ereignisse.filter((e) => !e.ende || !e.quittiert);
+  const erledigt = m.ereignisse.filter((e) => e.ende && e.quittiert);
+  const liste = (eintraege) => eintraege.map((e) => (
+    <div key={e.id} style={zeile()}>
+      <Pill size="sm" tone={e.ende ? undefined : ton(e.stufe)}>{e.stufe}</Pill>
+      <span style={{ fontWeight: 600 }}>{meldungName(e.kennung)}</span>
+      <span style={{ color: C.dim }}>
+        {`seit ${zeit(e.beginn)}${e.ende ? `, beendet ${zeit(e.ende)}` : ""}${e.anzahl > 1 ? `, ${e.anzahl}-mal` : ""}`}
+      </span>
+      {e.quittiert
+        ? <span style={{ color: C.dim }}>{`bestätigt ${zeit(e.quittiert)}`}</span>
+        : <Btn size="sm" disabled={laeuft} onClick={() => handeln({ aktion: "quittieren", id: e.id })}>Bestätigen</Btn>}
+    </div>));
+  return (<>
+    <Card style={{ marginBottom: 20 }}>
+      <CardHead>Offene Meldungen</CardHead>
+      {offen.length ? liste(offen) : <div style={{ ...zeile(), color: C.dim }}>Keine offenen Meldungen.</div>}
+    </Card>
+    <BetriebszustandKarte b={m.betrieb} />
+    {k && <Card style={{ marginBottom: 20 }}>
+      <CardHead>Kapazität</CardHead>
+      <div style={zeile()}>
+        <Pill size="sm" tone={k.stufe === "ok" ? "ok" : ton(k.stufe)}>{k.stufe}</Pill>
+        <span>{`Größter gemessener Bestand ${String(k.groessterBestandMB).replace(".", ",")} MB`}</span>
+        {k.heapProzent !== null && <span>{`Heap ${k.heapProzent} %`}</span>}
+        {k.speicherProzent !== null && <span>{`Containerspeicher ${k.speicherProzent} %`}</span>}
+      </div>
+      <div style={{ ...zeile(), color: C.dim }}>
+        Warnschwellen aus Lasttests (ab 16 MB Bestand Warnung, ab 40 MB kritisch, je 80 % Speicher). Keine zugesicherte Kapazität.
+      </div>
+    </Card>}
+    <Card style={{ marginBottom: 20 }}>
+      <CardHead>Datenschutzvorfälle</CardHead>
+      <div style={zeile()}>
+        <Btn size="sm" disabled={laeuft} onClick={() => handeln({ aktion: "vorfall-anlegen" })}>Vorfall jetzt erfassen</Btn>
+        <span style={{ color: C.dim }}>Nur Zeitpunkt und Stand, keine Inhalte. Meldefrist 72 Stunden ab Kenntnis (Art. 33 DSGVO).</span>
+      </div>
+      {m.vorfaelle.map((v) => (
+        <div key={v.id} style={zeile()}>
+          <Pill size="sm" tone={["erfasst", "bewertet"].includes(v.status) ? "danger" : undefined}>{STAND[v.status] || v.status}</Pill>
+          <span>{`Kenntnis ${zeit(v.kenntnis)}, Frist ${zeit(new Date(Date.parse(v.kenntnis) + 72 * 3600000).toISOString())}`}</span>
+          {(SCHRITTE[v.status] || []).map((s) => (
+            <Btn key={s} size="sm" disabled={laeuft} onClick={() => handeln({ aktion: "vorfall-stand", id: v.id, status: s })}>
+              {`Als ${STAND[s]} vermerken`}</Btn>))}
+        </div>))}
+    </Card>
+    <Card style={{ marginBottom: 20 }}>
+      <CardHead>Kanäle</CardHead>
+      <div style={zeile()}>
+        <span>{`E-Mail: ${m.kanaele.mail ? "eingerichtet" : "nicht eingerichtet"}`}</span>
+        <Inp type="email" aria-label="Adresse für Alarmmails" value={adresse} maxLength={200} onChange={(e) => setAdresse(e.target.value)} />
+        <Btn size="sm" disabled={laeuft} onClick={() => handeln({ aktion: "mail", adresse: adresse.trim() })}>Adresse speichern</Btn>
+        <span>{`Webhook: ${m.kanaele.webhook ? "eingerichtet" : "nicht eingerichtet"}`}</span>
+        <span>{`Push-Geräte: ${m.kanaele.pushGeraete}`}</span>
+        {m.kanaele.vapid && <Btn size="sm" disabled={laeuft} onClick={pushAn}>Push auf diesem Gerät</Btn>}
+        {m.kanaele.pushGeraete > 0 && <Btn size="sm" disabled={laeuft} onClick={() => handeln({ aktion: "push-entfernen" })}>Alle Push-Geräte entfernen</Btn>}
+      </div>
+      <div style={{ ...zeile(), color: C.dim }}>Bei einem Ausfall des Servers melden diese Kanäle nichts; dafür braucht es die Überwachung von außen.</div>
+    </Card>
+    {!!erledigt.length && <Card style={{ marginBottom: 20 }}><CardHead>Verlauf</CardHead>{liste(erledigt)}</Card>}
+  </>);
+}
+
+export function BetreiberMeldungen() {
+  const [m, setM] = useState(null);
+  const [fehler, setFehler] = useState(null);
+  const [laeuft, setLaeuft] = useState(false);
+  const laden = async () => {
+    try {
+      const d = await SP.lage(1);
+      if (!d.meldungen || d.meldungen.fehler) throw new Error("Die Meldungen sind gerade nicht lesbar.");
+      setM(d.meldungen);
+    } catch (e) { setFehler(e.message); }
+  };
+  useEffect(() => { laden(); }, []);
+  const tun = async (f) => {
+    setLaeuft(true); setFehler(null);
+    try { await f(); await laden(); }
+    catch (e) { setFehler(e.message); }
+    finally { setLaeuft(false); }
+  };
+  return (<div>
+    <H1 rubrik="Betreiber" sub="Ereignisse der Überwachung. Unbestätigte kritische Meldungen werden erneut gesendet.">Meldungen</H1>
+    {fehler && <div role="alert" style={{ color: C.danger, marginBottom: 12, fontSize: 13.5 }}>{fehler}</div>}
+    {m ? <MeldungenInhalt m={m} laeuft={laeuft} handeln={(r) => tun(() => SP.lageHandlung(r))}
+      pushAn={() => tun(() => SP.betreiberPushEinschalten(m.kanaele.vapid))} />
+      : !fehler && <Leer titel="Wird geladen." />}
+    {m && <BetreiberProtokoll />}
+  </div>);
+}

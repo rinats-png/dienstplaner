@@ -65,9 +65,9 @@ const person = (id, rolle, einheit, extra = {}) => ({ id, vorname: "V", nachname
 
 /** Eine Person mit jedem Feld aus sicht.mjs PERSONENFELDER (Schutzmerkmale, Kalender, Lohn …). */
 const vollePerson = (id, einheit) => person(id, "mitarbeiter", einheit, {
-  funktion: "Pflege", eintritt: "2020-01-01", austritt: null, imSchichtdienst: true, springer: false, teilzeit: false,
-  wochenstunden: 39, anonym: false, qualNachweise: [], kompetenzNachweise: [], einschraenkungen: {},
-  verfuegbarkeit: {}, wunschfrei: [], stundenuebertrag: 0, urlaubsanspruch: 30, urlaubsuebertrag: 0, mobil: "0",
+  funktion: "Pflege", eintritt: "2020-01-01", austritt: null, unterbrechungen: [{ von: "2021-01-01", ab: "2021-02-01" }], imSchichtdienst: true, schichtdienstAb: "2020-01-01", springer: false, teilzeit: false,
+  wochenstunden: 39, anonym: false, s34aRuht: false, qualNachweise: [], kompetenzNachweise: [], einschraenkungen: {},
+  verfuegbarkeit: {}, wunschfrei: [], stundenuebertrag: 0, startsaldo: null, kontobuchungen: [], urlaubsanspruch: 30, urlaubsanspruchJahr: {}, urlaubsuebertrag: 0, urlaubFrueher: null, arbeitszeitverteilung: null, mobil: "0",
   anschrift: "Weg 2", notfallkontakt: "Kontakt", zustellung: { mail: true }, pushSchluessel: null,
   kalenderVerweis: `kv-${id}`, kalenderGeheim: `kg-${id}`, kalenderStand: 1, weckzeit: null, benachrichtigung: {},
   kontrastmodus: false, feldmodus: false, thema: "hell", dichte: "normal", tour: null, einfuehrung: null,
@@ -79,7 +79,7 @@ const vollePerson = (id, einheit) => person(id, "mitarbeiter", einheit, {
     { id: `${id}-z2`, modellId: "wechsel", gueltigAb: "2026-01-01", gueltigBis: null, versatz: 0,
       geaendertAm: "2026-01-01T00:00:00.000Z", geaendertVon: "l1", version: 1 }], mutterschutz: true, schwerbehindert: true,
   notiz: "vertraulich", notizen: "vertraulich", emailVorher: null, emailGeaendert: null, nachtvorsorge: null,
-  rolleSeit: "2020-01-01", rolleVerlauf: [], urlaubshinweis: "", geburtsdatum: "1990-01-01", personalnummer: "4711",
+  rolleSeit: "2020-01-01", rolleVerlauf: [], urlaubshinweis: "", geburtsdatum: "1990-01-01", personalnummer: "4711", frueherePersonalnummern: ["4710"],
   iban: "DE00", steuerId: "1", sozialversicherung: "1", notfall: "n", lohn: 1, gehalt: 1, zuschlaege: [],
   einarbeitung: [], nachweise: [], neuerZugang: null, anonymSeit: null, schutz: null,
 });
@@ -135,17 +135,26 @@ function reicherBestand() {
       { id: "n2", an: "b1", von: "p1", text: "Hallo b", zeit: "2026-01-01" }],
     notrufe: [], erfassung: ist, einstempeln: stempel, fahrzeiten: {}, checks: {}, ansichten: {},
     kompetenzen: [], einarbeitung: [], objekte: [], postenPlan: {}, bereichsPlan: {}, betriebsmittel: [],
+    /* E-15 (W11): Tageszuordnung zum Einsatzbereich — je ein Einsatz in die fremde Einheit in beide Richtungen, vergangen
+       und künftig, damit die Sichten (eigene Einträge, Schichtverantwortung mit „andere Einheit“) im Rundweg vorkommen. */
+    einsatzbereiche: { [`b1|${p(2)}`]: "e1", [`a1|${p(-3)}`]: "e2", [`m0|${p(20)}`]: "e2", [`y1|${p(-1)}`]: "e1" },
     /* WP-19-Module (Positivkatalog sicht.mjs): im Prüfbestand belegt, damit ein neues Katalogfeld auffällt */
     wachbuch: {}, bereitschaftStufen: [], bereitschaft: {}, funktionsbereiche: [], funktionsPlan: {}, rotationen: {}, pflegeNiveaus: [],
     sondereinsaetze: [], aenderungen: [], bestaetigungen: [], dienstbuch: [], uebergaben: [], protokoll: [],
     notizen: {}, tagesnotizen: {}, adressAenderungen: [],
-    tarif: "basis", seit: "2026-01-01", bis: null, testTage: 0, selbstAngelegt: false, preisgestaltung: {},
+    tarif: "basis", seit: "2026-01-01", bis: null, testTage: 0, selbstAngelegt: false, preisgestaltung: {}, preisversion: "2026-12-03", preisversionZustimmungen: [],
     rabattGrund: "", kontakt: "k@example.org", kontaktName: "K", anschrift: "Weg 1", ustId: "", notiz: "",
-    raum: null, lohnarten: [], aufbewahrung: null, aushaenge: [], checklisten: [], listeneintraege: [], vorgaben: [],
+    raum: null, lohnarten: [], aufbewahrung: null, zuschlagsbasis: null, zuschlaegeVerlauf: [], aushaenge: [], checklisten: [], listeneintraege: [], vorgaben: [],
     /* WP-I7 Teil 6: Anheften (Karte „Person|Tag“; Leitung/Planung). */
     angeheftet: {},
     /* IMP-6 Teil 2: ein gültiges Schichtmodell (Dienstarten des Betriebs). */
     schichtmodelle: [{ id: "wechsel", name: "Wechsel", tage: ["F", "N", "-"], geaendertAm: "2026-01-01T00:00:00.000Z", geaendertVon: "l1", version: 1 }],
+    /* Urlaubskonten (nur über POST /api/urlaubskonto): je ein Konto in eigener und fremder Einheit, eines mit Arbeitsunfähigkeit. */
+    urlaubskonten: { m0: { ereignisse: [{ id: "uk1", typ: "pruefvermerk", text: "ok", am: "2026-01-02T08:00:00.000Z", von: { personId: "l1", rolle: "leitung" } },
+      { id: "uk2", typ: "arbeitsunfaehigkeit", vonTag: "2026-01-05", bisTag: "2026-01-06", nachweis: true, langandauernd: false, am: "2026-01-07T08:00:00.000Z", von: { personId: "l1", rolle: "leitung" } }] },
+      b1: { ereignisse: [{ id: "uk3", typ: "pruefvermerk", text: "ok", am: "2026-01-02T08:00:00.000Z", von: { personId: "l1", rolle: "leitung" } }] } },
+    /* W83 P6 (4): eine künftige Fassung des Modells (Betriebsebene). */
+    schichtmodellFassungen: { wechsel: [{ gueltigAb: "2099-01-01", tage: ["N", "F", "-"], geaendertAm: "2026-01-01T00:00:00.000Z", geaendertVon: "l1", version: 1 }] },
   }] };
 }
 

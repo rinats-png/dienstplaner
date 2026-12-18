@@ -27,6 +27,8 @@
         Zahlungsziel). Mitgeschickte `lfd`/`erstellt` sind 422.
      4. Paketpositionen (G9): eine Position mit `paketId` nur für ein buchbares
         Paket (Zustand 5), mit Abrechnungsgrund und ohne Pilot im Monat. Eine
+        als enthalten markierte Position (`frei`) braucht keinen Grund, darf aber
+        in `einzel` und `betrag` keinen Betrag nennen. Eine
         Position „Branchenpaket …“ ohne `paketId` ist 422. Heute ist kein Paket
         buchbar, also wird jede Paketposition abgewiesen.
      5. Storno nur als neue Gegenbuchung (`art: "storno"`, `bezug` = Nummer einer
@@ -42,7 +44,7 @@
 import { addDays } from "./schutzpruefung.mjs";
 import { tagGueltig, paketBekannt, paketBuchbar, abrechnungsGrund, pilotImZeitraum, PAKET_FREIGABEN } from "./paketstand.mjs";
 import { BRANCHENMODULE } from "./branchenmodule.mjs";
-import { PAKETE_ROH } from "./paketliste.mjs";
+import { preisversion, preisversionImMonat, tarifImMonat } from "./preise.mjs";
 
 export const RECHNUNG_CODE = Object.freeze({
   FORM: "RECHNUNG_FORM",
@@ -109,6 +111,8 @@ function tageZwischen(a, b) {
 const betrag = (x) => zahl(x) && Math.abs(x) <= RECHNUNG_GRENZEN.betrag && Math.abs(Math.round(x * 100) - x * 100) < 1e-6;
 const ganz = (x, max) => Number.isInteger(x) && x >= 0 && x <= max;
 const fast = (a, b) => Math.abs(a - b) < 0.011;
+/** Positionsangabe ohne Betrag: fehlt, leer oder eine Null („0,00 €“, auch mit geschütztem Leerzeichen). */
+const ohneBetrag = (x) => x === undefined || /^(0([.,]0{1,2})?\s?€?)?$/.test(x);
 
 /** Unbekannte Schlüssel eines Objekts (eigene Schlüssel, auch „__proto__“ aus JSON). */
 const unbekannt = (o, erlaubt) => Object.keys(o).find((k) => !erlaubt.has(k));
@@ -193,6 +197,23 @@ function schemaFehler(r, feld, heute) {
   return null;
 }
 
+/**
+ * Die Pakete eines Betriebs im Monat (Review L1, für P-4): gebuchte, buchbare Pakete, die entweder in der Stufe frei
+ * enthalten sind (paketeInklusive des Tarifs nach der Version im Monat; fail-closed die teuersten gebuchten) oder einen
+ * Abrechnungsgrund zum Preis der Version haben (paketZustimmungen bzw. vertragliche Grundlage).
+ */
+function paketeImMonat(mandant, monat, o) {
+  const v = preisversion(preisversionImMonat(mandant, monat));
+  const stichtag = `${monat}-01`;
+  const gebucht = (Array.isArray(mandant.pakete) ? mandant.pakete : [])
+    .filter((id) => typeof id === "string" && id !== "kern" && Object.hasOwn(v.pakete, id) && paketBuchbar(id, o.liste, o.freigaben));
+  /* W85 F2: der Tarif des Rechnungsmonats aus dem Tarifverlauf (ohne Verlauf der vereinbarte, wie bisher). */
+  const tarif = v.tarife.find((t) => t.id === tarifImMonat(mandant, monat));
+  const frei = [...gebucht].sort((a, b) => v.pakete[b] - v.pakete[a] || a.localeCompare(b))
+    .slice(0, tarif ? Math.max(0, tarif.paketeInklusive || 0) : 0);
+  return [...frei, ...gebucht.filter((id) => abrechnungsGrund(mandant, id, stichtag, v.pakete[id]))];
+}
+
 /** Paketpositionen (G9): nur buchbar, mit Abrechnungsgrund, ohne Pilot im Monat. */
 function paketFehler(r, feld, mandant, o) {
   for (let j = 0; j < r.positionen.length; j++) {
@@ -207,8 +228,23 @@ function paketFehler(r, feld, mandant, o) {
     if (r.monat === undefined) return fehler(RECHNUNG_CODE.PAKET, "Eine Paketposition braucht den Monat der Rechnung.", `${feld}.monat`);
     const stichtag = `${r.monat}-01`;
     if (pilotImZeitraum(mandant, stichtag)) return fehler(RECHNUNG_CODE.PAKET, "Im Pilotzeitraum wird kein Paket berechnet.", pf);
-    if (p.frei === true) continue;   // in der Stufe enthalten: buchbar und ohne Pilot genügt, kein Preis
-    const preis = (o.pakete.find((x) => x.id === p.paketId) || {}).aufpreis;
+    if (p.frei === true) {   // in der Stufe enthalten: buchbar und ohne Pilot genügt, kein Preis
+      if (!ohneBetrag(p.einzel) || !ohneBetrag(p.betrag))
+        return fehler(RECHNUNG_CODE.PAKET, "Eine als enthalten markierte Paketposition nennt keinen Betrag.", pf);
+      continue;
+    }
+    /* P-4 serverseitig (W14 M-1, Review L1): ein Paket, das ein anderes Paket nach der Version im Monat enthält (Klinik
+       enthält Pflege), wird nicht zusätzlich berechnet — geprüft gegen die Pakete derselben Rechnung UND gegen die Pakete
+       des Betriebs im Monat (in der Stufe frei enthalten oder mit Abrechnungsgrund), nicht nur gegen diese Rechnung. */
+    const enthaelt = preisversion(preisversionImMonat(mandant, r.monat)).paketEnthaelt || {};
+    const enthaltend = new Set([...r.positionen.filter((q, k) => k !== j).map((q) => q.paketId),
+      ...paketeImMonat(mandant, r.monat, o)]);
+    if ([...enthaltend].some((g) => typeof g === "string" && g !== p.paketId
+      && Array.isArray(enthaelt[g]) && enthaelt[g].includes(p.paketId)))
+      return fehler(RECHNUNG_CODE.PAKET, "Dieses Paket ist in einem anderen Paket des Betriebs enthalten und wird nicht zusätzlich berechnet.", pf);
+    /* Preis aus der Preisversion des Vertrags im Rechnungsmonat (P-7, W14 L-4); eine übergebene Liste (Prüfung) geht vor. */
+    const preis = Array.isArray(o.pakete) ? (o.pakete.find((x) => x.id === p.paketId) || {}).aufpreis
+      : preisversion(preisversionImMonat(mandant, r.monat)).pakete[p.paketId];
     if (!abrechnungsGrund(mandant, p.paketId, stichtag, preis))
       return fehler(RECHNUNG_CODE.PAKET, "Für dieses Paket liegt kein Abrechnungsgrund vor.", pf);
   }
@@ -256,7 +292,7 @@ export function altformFehler(x) {
  * @returns {{ fehler: { code: string, grund: string, feld: string } } | { rechnungen: any[], neu: number, lfdVon: number|null, lfdBis: number|null, geaendert: boolean }}
  */
 export function rechnungenPruefen(neu, alt, o) {
-  const opt = { liste: BRANCHENMODULE, freigaben: PAKET_FREIGABEN, pakete: PAKETE_ROH, mandanten: [], ...o };
+  const opt = { liste: BRANCHENMODULE, freigaben: PAKET_FREIGABEN, pakete: null, mandanten: [], ...o };
   const gespeichert = Array.isArray(alt) ? alt : [];
   if (neu === undefined) return { rechnungen: gespeichert, neu: 0, lfdVon: null, lfdBis: null, geaendert: false };
   if (!Array.isArray(neu)) return { fehler: fehler(RECHNUNG_CODE.FORM, "Rechnungen sind keine Liste.", "rechnungen") };

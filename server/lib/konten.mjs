@@ -105,18 +105,32 @@ export async function alleKonten(store) {
  * M2). Für Prüfungen, die bei Zweifel Nein sagen müssen: „Hat diese Person schon einen Zugang?" darf bei einer
  * unlesbaren Ablage nicht „nein" heißen — sonst entstünde ein zweiter Code für dieselbe Person.
  * Ein fehlender Sammelblob ist kein Fehler (die Ablage liefert dann null).
+ * `beschaedigt`: Wer weitermachen darf, obwohl ein einzelner Eintrag dauerhaft nicht lesbar ist (Rückkehr einer
+ * Person, S1), übergibt eine Menge; deren Ablageschlüssel landen darin und MÜSSEN weiterbehandelt werden.
+ * @param {any} store @param {{beschaedigt?: Set<string>|null}} [wahl]
  * @throws wenn die Ablage nicht lesbar ist
  */
-export async function alleKontenStreng(store) {
+export async function alleKontenStreng(store, { beschaedigt = null } = {}) {
   const aus = {};
   Object.assign(aus, (await store.get(SAMMEL, { type: "json" })) || {});
   const { blobs } = await store.list({ prefix: PRAEFIX });
   for (const b of blobs) {
-    const konto = await store.get(b.key, { type: "json" });
+    let konto;
+    try { konto = await store.get(b.key, { type: "json" }); }
+    catch (e) {
+      if (!beschaedigt || !dauerhaftUnlesbar(e)) throw e;
+      beschaedigt.add(b.key);
+      continue;
+    }
     if (konto) aus[b.key.slice(PRAEFIX.length)] = konto;
   }
   return aus;
 }
+
+/* Beschädigt (lesbar, aber nicht zu verstehen: kein Fehlercode) oder ohne Leserecht bzw. mit Datenträgerfehler: Ein
+   neuer Versuch hilft nicht. Alles andere gilt als vorübergehend. */
+const DAUERHAFT = new Set(["EACCES", "EPERM", "EIO", "EISDIR"]);
+export const dauerhaftUnlesbar = (/** @type {any} */ e) => !(e && e.code) || DAUERHAFT.has(e.code);
 
 /**
  * Ein Konto aus dem Sammelblob auf einen Einzelschlüssel heben.

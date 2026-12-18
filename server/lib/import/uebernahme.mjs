@@ -29,12 +29,15 @@
    `nachpruefen` nach jedem Fehler aus bestandSchreiben.
    ========================================================================== */
 
+import { bestandGrenzenFehler, GRENZE_UNGUELTIG_CODE } from "../branchenmodule.mjs";
 import { createHash, randomBytes } from "node:crypto";
 import { bestandLesenStreng, bestandSchreiben, unterRaumsperre } from "../bestand.mjs";
+import { planFristZaehler } from "../plandaten-frist.mjs";
 import { bestandFuerRolle, zusammenfuehren, eigenerMandant, fachpruefungOffen } from "../rechte.mjs";
 import { fachpruefungUebermittlungAsync } from "../schutzdurchsetzung.mjs";
 import { pruefeGestalt, personenAngleichen, uebergabenAngleichen } from "../gestalt.mjs";
 import { bestandStandorteFehler, bestandDienstartOrtFehler } from "../geo.mjs";
+import { austrittProtokollZeilen } from "../austritt.mjs";
 import { analysieren, planen, anwenden } from "./personen.mjs";
 
 /** Wiederholschutz je Datei und Betrieb: 30 Tage (wie die Betriebsspur, schutz.mjs). */
@@ -168,6 +171,8 @@ export function uebernehmen({ store: storeRoh, sitzung, vorgang, bestaetigung, m
     }
     if (bestandStandorteFehler(jetzt.bestand, zuSchreiben) || bestandDienstartOrtFehler(jetzt.bestand, zuSchreiben))
       return nein(422, "STANDORT_UNGUELTIG", "Eine Standortangabe ist ungültig. Es wurde nichts geändert.");
+    /* E-3: betriebliche Arbeitszeitgrenzen (unverändert blockiert nie; die Übernahme ändert sie nicht). */
+    if (bestandGrenzenFehler(jetzt.bestand, zuSchreiben)) return nein(422, GRENZE_UNGUELTIG_CODE, "Eine betriebliche Grenze ist ohne gültige Grundlage oder über dem Gesetz. Es wurde nichts geändert.");
     const form = pruefeGestalt(zuSchreiben, { vorher: jetzt.bestand });
     if (!form.ok) return nein(422, "GESTALT", "Der neue Stand wäre unvollständig. Es wurde nichts geändert.");
 
@@ -185,13 +190,16 @@ export function uebernehmen({ store: storeRoh, sitzung, vorgang, bestaetigung, m
       void e;
     }
     if (!erg.ok) return nein(409, "KONFLIKT", "Jemand anderes hat inzwischen gespeichert. Bitte die Vorschau neu erstellen. Es wurde nichts geändert.");
+    /* W250: Der Personenimport setzt heute keinen Austritt; täte er es, stünde es hier im Protokoll. */
+    for (const z of austrittProtokollZeilen(jetzt.bestand, zuSchreiben)) await protokolliere("austritt", z.zusatz);
 
     const zaehler = { neu: p.zaehler.neu, aktualisiert: p.zaehler.aktualisiert, uebersprungen: p.zaehler.uebersprungen,
       neueEinheiten: p.zaehler.neueEinheiten, neueStandorte: p.zaehler.neueStandorte,
       neueQualifikationen: p.zaehler.neueQualifikationen };
+    const zaehlerMitFrist = planFristZaehler(zaehler, erg);   // X2: wegen der Plandatenfrist nicht übernommen
     const zeit = new Date().toISOString();
-    await storeRoh.setJSON(sErl, { zeit, person: sitzung.person ?? null, zaehler }).catch(() => {});
-    return { ok: true, zaehler, stand: erg.stand, zeit };
+    await storeRoh.setJSON(sErl, { zeit, person: sitzung.person ?? null, zaehler: zaehlerMitFrist }).catch(() => {});
+    return { ok: true, zaehler: zaehlerMitFrist, stand: erg.stand, zeit };
   });
 }
 

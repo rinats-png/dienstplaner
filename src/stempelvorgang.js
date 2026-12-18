@@ -10,7 +10,8 @@ import { addDays } from "./regelwerk.js";
 import { entfernungText, geoAktiv, grundText, koordinateGueltig, genauigkeitGueltig, GENAUIGKEIT_WARNUNG, INNERHALB, AUSSERHALB } from "../server/lib/geo.mjs";
 import { startZuordenbar, nachtdienstOffen, heuteBerlin, uhrzeitBerlin } from "../server/lib/zeiterfassung.mjs";
 import { betriebstag } from "../server/lib/betriebszeit.mjs";
-import { vorlaeufige } from "./stempelpuffer.js";
+import { vorlaeufige, istLast } from "./stempelpuffer.js";
+import { offenerBeginn, zweitesPaar } from "../server/lib/modul-stempelabschnitt.mjs";
 
 /**
  * Die gespeicherten Stempel, ergänzt um die noch nicht quittierten aus dem
@@ -26,19 +27,42 @@ export function mitVorlaeufigen(tab, pid, ereignisse) {
   const t = { ...(tab || {}) };
   for (const ev of wartend) {
     const am = new Date(ev.erfasstAm);
+    /* W136 (c′): Wartet der Stempel wegen Last (429/503 SPEICHERN_BELEGT), trägt der vorläufige Eintrag das mit. */
+    /* Stabilisierung 15.12.: Ebenso, wenn der Server erreichbar ist, den Stempel aber nicht annimmt (503 mit Sperre, nicht lesbarem Bestand …). */
+    const last = wartetWegenLast(ev) ? { vorlaeufigLast: true } : wartetWegenStoerung(ev) ? { vorlaeufigStoerung: true } : {};
     if (!Number.isFinite(am.getTime())) continue;
     const zeit = uhrzeitBerlin(am);
     if (ev.art === "start") {
       const k = `${pid}|${heuteBerlin(am)}`;
-      if (!t[k]) t[k] = { start: zeit, startAm: ev.erfasstAm, vorlaeufig: true };
+      if (!t[k]) t[k] = { start: zeit, startAm: ev.erfasstAm, vorlaeufig: true, ...last };
+      /* Zweites Paar am geteilten Dienst (W56 D-2): angeboten wird es nur, wenn der Server es annimmt. */
+      else if (t[k].start && t[k].ende && !t[k].abschnitt2) t[k] = { ...t[k], abschnitt2: { start: zeit, startAm: ev.erfasstAm }, vorlaeufig: true, ...last };
     } else {
       const k = `${pid}|${typeof ev.datum === "string" && ev.datum ? ev.datum : heuteBerlin(am)}`;
       const e = t[k];
-      if (e && e.start && !e.ende) t[k] = { ...e, ende: zeit, endeAm: ev.erfasstAm, vorlaeufig: true };
-      else if (!e) t[k] = { ende: zeit, endeAm: ev.erfasstAm, vorlaeufig: true };
+      /* GD-B1: Eine mit dem wartenden Ende angegebene Pause bleibt am vorläufigen Eintrag — die Stempeluhr belegt das Pausenfeld des
+         zweiten Ausstempelns damit vor (pauseVorgabe), statt die erste Angabe still durch die Pause der Dienstart zu ersetzen. */
+      const pz = typeof ev.pause === "number" && Number.isFinite(ev.pause) ? { pause: ev.pause } : {};
+      if (e && e.start && !e.ende) t[k] = { ...e, ende: zeit, endeAm: ev.erfasstAm, vorlaeufig: true, ...pz, ...last };
+      else if (e && offenerBeginn(e)) t[k] = { ...e, abschnitt2: { ...e.abschnitt2, ende: zeit, endeAm: ev.erfasstAm }, vorlaeufig: true, ...last };
+      else if (!e) t[k] = { ende: zeit, endeAm: ev.erfasstAm, vorlaeufig: true, ...last };
     }
   }
   return t;
+}
+
+/**
+ * Fehlt im geladenen Bestand ein Stempel, den der Server schon quittiert hat? So bei einem zweiten Reiter desselben
+ * Geräts: Bestätigt der andere, liegt hier noch der alte Stand — die Stempeluhr böte „Einstempeln“ erneut an.
+ */
+export function stempelFehlen(m, pid, ereignisse) {
+  return (Array.isArray(ereignisse) ? ereignisse : []).some((ev) => {
+    const q = ev && ev.zustand === "bestaetigt" ? ev.quittung : null;
+    if (!pid || !q || !q.datum || !q.zeit) return false;
+    const e = ((m && m.einstempeln) || {})[`${pid}|${q.datum}`];
+    const feld = ev.art === "start" ? "start" : "ende";
+    return !(e && (e[feld] === q.zeit || (e.abschnitt2 && e.abschnitt2[feld] === q.zeit)));
+  });
 }
 
 /** Eine frische, möglichst genaue Messung je Stempelereignis (Geo-Spezifikation B4). */
@@ -130,6 +154,10 @@ export function stempelVorgang(m, p, heuteTag, jetzt = new Date(), ereignisse = 
   const vom = p ? tab[`${p.id}|${gestern}`] : null;
   if (vom && vom.start && !vom.ende && startZuordenbar(gestern, vom.start, jetzt, vom.startAm))
     return { datum: gestern, st: vom, vortag: true, offen: true, veraltet: false };
+  /* Geteilter Dienst (W56 D-2): ein offenes zweites Paar von gestern (zweiter Abschnitt über Mitternacht). */
+  const vom2 = offenerBeginn(vom);
+  if (vom2 && vom2.abschnitt === 2 && startZuordenbar(gestern, vom2.start, jetzt, vom2.startAm))
+    return { datum: gestern, st: vom.abschnitt2, vortag: true, offen: true, veraltet: false, abschnitt: 2 };
   const st = p ? tab[`${p.id}|${heute}`] || null : null;
   /* Einstempeln am Abend vergessen (WP-17, F1/W3): Gestern war ein Dienst
      über Mitternacht geplant, für gestern gibt es keinen Stempel, und sein
@@ -139,6 +167,13 @@ export function stempelVorgang(m, p, heuteTag, jetzt = new Date(), ereignisse = 
      (zeiterfassung.mjs, nachtdienstOffen), als Ende ohne Beginn. */
   if (p && !st && nachtdienstOffen({ ...m, einstempeln: tab }, p, heute, jetzt))
     return { datum: gestern, st: null, vortag: true, offen: false, veraltet: false, nachtEnde: true };
+  /* Geteilter Dienst (W56 D-2): nach dem ersten Paar „Einstempeln“ für den zweiten Abschnitt (dieselbe Regel wie der
+     Server, zweitesPaar), danach „Ausstempeln“ für ihn. */
+  const o2 = offenerBeginn(st);
+  if (o2 && o2.abschnitt === 2)
+    return { datum: heute, st: st.abschnitt2, vortag: false, offen: true, abschnitt: 2,
+      veraltet: !startZuordenbar(heute, o2.start, jetzt, o2.startAm) };
+  if (p && zweitesPaar(m, p, heute, st, "start")) return { datum: heute, st: null, vortag: false, offen: false, veraltet: false, abschnitt: 2 };
   const offen = !!st && !!st.start && !st.ende;
   return { datum: heute, st, vortag: false, offen, veraltet: offen && !startZuordenbar(heute, st.start, jetzt, st.startAm) };
 }
@@ -168,21 +203,51 @@ export const MARKIERUNG_TEXT = Object.freeze({
   OFFLINE_ERFASST: "offline erfasst",
   GERAETEZEIT_ABWEICHEND: "Uhr des Geräts wich ab — Zeit zur Prüfung",
   OFFLINE_ALT: "offline erfasst, über 48 Stunden alt — zur Prüfung",
+  GERAETEZEIT_PRUEFEN: "Uhr dieses Geräts ließ sich nicht sicher zuordnen — Zeit zur Prüfung (technische Plausibilität, kein Vorwurf)",
   OFFLINE_PRUEFEN: "offline gestempelt — Ist-Zeit zur Prüfung",
   DAUER_NULL: "Beginn gleich Ende — Zeiten über die Korrektur eintragen",
   ZEITUMSTELLUNG: "Nacht der Zeitumstellung — Uhrzeiten passen nicht zur Dauer, Zeiten über die Korrektur eintragen",
   PAUSE_ZU_LANG: "Pause so lang wie die Anwesenheit — Zeiten und Pause über die Korrektur eintragen",
+  GETEILT_PRUEFEN: "zweites Stempelpaar des geteilten Dienstes — Ist-Zeit zur Prüfung",
   ORT_PRUEFEN: "Ort nicht bestätigt — bitte klären",
   UNGEPLANT_PRUEFUNG: "ohne geplanten Dienst — Dauer zur Bestätigung",
   PAUSE_ZU_KURZ: "Pause kürzer als gesetzlich nötig (§ 4 ArbZG / § 11 JArbSchG) — Hinweis",
   PAUSE_UNGUELTIG: "Pausenangabe ungültig — ohne Pause gespeichert",
 });
 
+/** W136 (c′): Wartet ein Ereignis, weil der Server ausgelastet war (429, 503 SPEICHERN_BELEGT) — nicht wegen des Netzes? */
+export const wartetWegenLast = (ev) => !!ev && ev.zustand === "wartet" && !!ev.fehler && istLast(ev.fehler.status, ev.fehler.code);
+
+/** Stabilisierung 15.12.: Wartet ein Ereignis, weil der Server erreichbar ist, es aber nicht annimmt (503 ohne Last: Sperre des
+    Widerrufstands, nicht lesbarer Bestand, zu großer Betrieb, Neustart; ebenso 500, 502, 504, 408)? Das ist weder „offline“ noch
+    „ausgelastet“. Nur die Anzeige: Der Puffer behandelt diese Antworten unverändert (wartet, wächst im Abstand, nichts geht verloren). */
+export const serverAntwortete = (status) => typeof status === "number" && (status >= 500 || status === 408);
+export const wartetWegenStoerung = (ev) => !!ev && ev.zustand === "wartet" && !!ev.fehler && serverAntwortete(ev.fehler.status) && !istLast(ev.fehler.status, ev.fehler.code);
+
+export const VORLAEUFIG_OFFLINE = "vorläufig (offline gespeichert)";
+export const VORLAEUFIG_LAST = "vorläufig (Server ausgelastet, wird automatisch erneut gesendet)";
+export const VORLAEUFIG_STOERUNG = "vorläufig (Server nimmt den Stempel gerade nicht an, wird automatisch erneut gesendet)";
+
+/** Text an einem vorläufigen Eintrag der Stempeluhr (mitVorlaeufigen); "" für einen gespeicherten. */
+export const vorlaeufigText = (st) => (!st || !st.vorlaeufig ? "" : st.vorlaeufigLast ? VORLAEUFIG_LAST : st.vorlaeufigStoerung ? VORLAEUFIG_STOERUNG : VORLAEUFIG_OFFLINE);
+
+/** Meldung nach dem Tippen, wenn der Stempel noch wartet (Ergebnis aus abarbeiten). */
+export function stempelWarteMeldung(art, r) {
+  const was = art === "start" ? "Einstempeln" : "Ausstempeln";
+  if (r && istLast(r.status, r.code))
+    return `${was} vorläufig — der Server ist gerade ausgelastet. Der Stempel ist auf dem Gerät gespeichert und wird automatisch erneut gesendet.`;
+  /* Stabilisierung 15.12.: Der Server ist erreichbar und nimmt den Stempel nicht an (Sperre, nicht lesbarer Bestand, zu großer Betrieb).
+     Er geht nicht verloren; die Wiederholung kommt in wachsendem Abstand von selbst. */
+  if (r && serverAntwortete(r.status))
+    return `${was} vorläufig — der Server nimmt den Stempel gerade nicht an. Der Stempel ist auf dem Gerät gespeichert und wird automatisch erneut gesendet. Bleibt es dabei, bitte die Betriebsleitung verständigen.`;
+  return `${was} vorläufig (offline gespeichert) — wird gesendet, sobald Netz da ist.`;
+}
+
 /** Anzeigetext eines Stempelereignisses im Puffer (WP-07). */
 export function pufferZustandText(ev) {
   if (!ev) return "";
-  if (ev.zustand === "wartet") return "vorläufig (offline gespeichert)";
-  if (ev.zustand === "bestaetigt") return "bestätigt";
+  if (ev.zustand === "wartet") return wartetWegenLast(ev) ? VORLAEUFIG_LAST : wartetWegenStoerung(ev) ? VORLAEUFIG_STOERUNG : VORLAEUFIG_OFFLINE;
+  if (ev.zustand === "bestaetigt") return "übertragen";      // Quittung des Servers, keine Prüfung der Zeit
   if (ev.zustand === "abgelehnt") return `abgelehnt: ${(ev.fehler && ev.fehler.grund) || "ohne Angabe"}`;
   return "";
 }

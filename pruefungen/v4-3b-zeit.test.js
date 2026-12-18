@@ -43,6 +43,9 @@ const OHNE_FORM = ["src/ansichten/ungeplanthinweis.jsx"];
 
 /** Feste Zuordnung je Stelle (Quelltextreihenfolge). alt = Radius vorher (px; "50 %" als halbe Kante);
  *  kante = kleinere Kante, falls fest. */
+/** Neu seit der Basis des Schnitts (wie W107): nicht in Tabelle und Fixture. 13.12.: F10/F14. */
+const NEU_SEIT_BASIS = ["src/ansichten/personalansatz.jsx"];
+
 const ZEIT_ZUORDNUNG = {
   "src/ansichten/abrechnungsdaten.jsx": [],
   "src/ansichten/antraege.jsx": [{ wo: "Statusleiste Breite 4", alt: 2, kante: 4, stufe: "pille" }],
@@ -91,7 +94,8 @@ describe("V4-3b Zeit/Abrechnung: Messung", () => {
 
   it("feste Tabelle: jede Stelle trägt genau die Stufe der Zuordnungsregel", async () => {
     const inv = await inventar();
-    const dateien = inv.eintraege.filter((e) => hauptansicht(e) === "Zeit/Abrechnung").map((e) => e.datei).sort();
+    const dateien = inv.eintraege.filter((e) => hauptansicht(e) === "Zeit/Abrechnung").map((e) => e.datei)
+      .filter((d) => !NEU_SEIT_BASIS.includes(d)).sort();
     expect(Object.keys(ZEIT_ZUORDNUNG).sort()).toEqual(dateien);
     for (const [datei, stellen] of Object.entries(ZEIT_ZUORDNUNG)) {
       for (const s of stellen) expect(regelStufe(s.alt, s.kante), `${datei}: ${s.wo} (${s.alt})`).toBe(s.stufe);

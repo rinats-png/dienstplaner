@@ -4,11 +4,13 @@ import { jeStandort as aufstellungJeStandort } from "../standorte.js";
 import { C } from "../farben.js";
 import { Sel, Pill, Btn } from "./bausteine.jsx";
 import { heute } from "../lib/datum.js";
-import { useMemo, useRef, useEffect } from "react";
+import { useMemo, useRef, useEffect, useState, createContext, useContext } from "react";
 import { NUM, lesbar } from "./thema.js";
-import { zahl } from "../lib/format.js";
+import { zahl, zeitText } from "../lib/format.js";
 import { anzahlWort } from "../lib/rollen.js";
 import { Icon } from "../gestalt/icons.jsx";
+import { useVerwerfSchutz, merkeStelle, ersatzFokus } from "./dialogfokus.js";
+import { VerwerfFrage } from "../ansichten/fenster.jsx";
 
 /** Die Auswahl selbst. Gibt `null` zurück, wenn es nichts zu wählen gibt. */
 export function Standortwahl({ m, wert, setWert, breit = 220 }) {
@@ -95,7 +97,7 @@ export function Zelle({ da, abw, size = 28, blass }) {
   if (!da) return <div style={{ width: size, height: size, borderRadius: Math.round(size * .3),
     background: "rgba(20,20,25,.045)", display: "flex", alignItems: "center", justifyContent: "center",
     color: C.dimmer, fontSize: 13 }}>·</div>;
-  return <div title={`${da.name} ${da.start}–${da.ende}`} 
+  return <div title={`${da.name} ${zeitText(da)}`} 
     style={{ width: size, height: size, borderRadius: Math.round(size * .3), display: "flex", alignItems: "center",
       justifyContent: "center", background: blass ? `${da.farbe}18` : `${da.farbe}22`, color: lesbar(da.farbe, 5.4),
       fontSize: size < 24 ? 10 : 12, fontWeight: 700, ...NUM }}>{da.kurz}</div>;
@@ -110,8 +112,13 @@ export function Balken({ ist, soll, tone }) {
    Escape schließt immer nur das oberste — sonst räumt ein Tastendruck
    gleich zwei Ebenen ab. */
 export const blattStapel = [];
+/* ANW-T03-1: Was in jedem offenen Blatt oben stehen muss — die Leiste „Nicht gespeichert“ (App.jsx). Ein Blatt ist modal
+   (Fokusfalle, aria-modal); eine Absage des Servers stand vorher nur hinter ihm in der Hauptansicht und blieb unbemerkt. */
+export const BlattHinweis = createContext(/** @type {any} */ (null));
+export const BLATT_ZU = "centric-blatt-zu";
+const BLATT_STAPEL = "centric-blatt-stapel";   // ANW-T03-1 (B1): der Hinweis steht nur im obersten Blatt
 
-export function Sheet({ open, onClose, titel, children, width = 700 }) {
+export function Sheet({ open, onClose, titel, children, width = 700, erledigt = false, onVerwerfen = null, sofort = false, nurKnopf = false }) {
   const blatt = useRef(null);
   const vorher = useRef(null);
   /* onClose steht in einer Ref, nicht in den Abhängigkeiten des Effekts.
@@ -120,8 +127,17 @@ export function Sheet({ open, onClose, titel, children, width = 700 }) {
      in einem Feld des Blatts neu: Aufräumen gab den Fokus zurück, der neue
      Lauf setzte ihn auf das erste Element — „Fertig". Wer „Ömer" tippte,
      bekam „Ö". */
-  const schliessen = useRef(onClose);
-  schliessen.current = onClose;
+  const schutz = useVerwerfSchutz(!!open, onClose, erledigt, onVerwerfen, sofort);
+  const schliessen = useRef(schutz.schliessen);
+  schliessen.current = nurKnopf ? () => {} : schutz.schliessen;   // Escape: mit Eingaben erst fragen; nurKnopf: gar nicht
+  const hinweis = useContext(BlattHinweis);
+  const [oben, setOben] = useState(true);
+  /* ANW-T03-1 (B1): Der Auslöser wird beim Darstellen festgehalten, vor den Effekten der Kinder — die Leiste im Blatt
+     darf ihn nicht ersetzen (sonst ginge der Fokus beim Schließen an sie statt zurück zum Auslöser). */
+  const warOffen = useRef(false);
+  const spurVorher = useRef(null);
+  if (open && !warOffen.current && typeof document !== "undefined") { vorher.current = document.activeElement; spurVorher.current = merkeStelle(vorher.current); }
+  warOffen.current = !!open;
 
   /* Fokus führen.
 
@@ -131,7 +147,6 @@ export function Sheet({ open, onClose, titel, children, width = 700 }) {
      auslösenden Element. Escape schließt jetzt ebenfalls. */
   useEffect(() => {
     if (!open) return undefined;
-    vorher.current = document.activeElement;
     const knoten = blatt.current;
     if (!knoten) return undefined;
 
@@ -140,7 +155,7 @@ export function Sheet({ open, onClose, titel, children, width = 700 }) {
       + ' select:not([disabled]), [tabindex]:not([tabindex="-1"])'))
       .filter((el) => el.offsetParent !== null);
 
-    const erste = fokussierbar()[0];
+    const erste = nurKnopf ? null : fokussierbar()[0];   // nurKnopf: Fokus aufs Blatt, ein Enter schließt nicht
     if (erste) erste.focus();
     else knoten.focus();
 
@@ -154,6 +169,9 @@ export function Sheet({ open, onClose, titel, children, width = 700 }) {
        Deshalb zusätzlich am Dokument, aber nur für das oberste Blatt. */
     const kennung = {};
     blattStapel.push(kennung);
+    const stapel = () => setOben(blattStapel[blattStapel.length - 1] === kennung);
+    window.addEventListener(BLATT_STAPEL, stapel);
+    window.dispatchEvent(new Event(BLATT_STAPEL));
     const escAmDokument = (e) => {
       if (e.key !== "Escape") return;
       if (blattStapel[blattStapel.length - 1] !== kennung) return;
@@ -169,7 +187,7 @@ export function Sheet({ open, onClose, titel, children, width = 700 }) {
       const liste = fokussierbar();
       if (!liste.length) return;
       const ersteE = liste[0], letzteE = liste[liste.length - 1];
-      if (e.shiftKey && document.activeElement === ersteE) { e.preventDefault(); letzteE.focus(); }
+      if (e.shiftKey && (document.activeElement === ersteE || (nurKnopf && document.activeElement === knoten))) { e.preventDefault(); letzteE.focus(); }
       else if (!e.shiftKey && document.activeElement === letzteE) { e.preventDefault(); ersteE.focus(); }
     };
     knoten.addEventListener("keydown", taste);
@@ -178,23 +196,29 @@ export function Sheet({ open, onClose, titel, children, width = 700 }) {
       document.removeEventListener("keydown", escAmDokument);
       const i = blattStapel.indexOf(kennung);
       if (i >= 0) blattStapel.splice(i, 1);
+      window.removeEventListener(BLATT_STAPEL, stapel);
+      window.dispatchEvent(new Event(BLATT_STAPEL));
       /* Zurück zu dem, was das Blatt geöffnet hat — sonst landet der Fokus
          am Seitenanfang und man sucht sich zurück. */
       const z = vorher.current;
       if (z && typeof z.focus === "function" && document.contains(z)) z.focus();
+      if (!z || z === document.body || document.activeElement !== z) ersatzFokus(spurVorher.current, knoten);   // der Auslöser wurde beim Neuzeichnen ersetzt: gleiche Stelle, sonst das oberste offene Blatt
+      window.dispatchEvent(new Event(BLATT_ZU));   // ANW-T03-1: die Leiste „Nicht gespeichert“ meldet sich danach
     };
-  }, [open]);
+  }, [open, nurKnopf]);
 
   if (!open) return null;
-  return (<div className="sheet-back" onClick={onClose}>
+  return (<><div className="sheet-back" onClick={nurKnopf ? undefined : schutz.schliessen} onMouseDown={nurKnopf ? (e) => { if (e.target === e.currentTarget) e.preventDefault(); } : undefined}>
     <div className="blatt" ref={blatt} tabIndex={-1} role="dialog" aria-modal="true"
       aria-label={typeof titel === "string" ? titel : undefined}
-      onClick={(e) => e.stopPropagation()} style={{ maxWidth: width }}>
+      onClick={(e) => { e.stopPropagation(); if (e.target.closest?.("[data-aendert]")) schutz.merke(e); }}   /* Knöpfe, die einen Entwurf ändern */
+      onChange={schutz.merke} style={{ maxWidth: width }}>
       <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", padding: "20px 24px",
         borderBottom: `1px solid ${C.lineSoft}` }}>
         <div style={{ fontSize: 18, fontWeight: 650, letterSpacing: "-.02em" }}>{titel}</div>
         <Btn size="sm" kind="quiet" onClick={onClose}>Fertig</Btn>
       </div>
-      <div style={{ padding: 24 }}>{children}</div>
-    </div></div>);
+      <div style={{ padding: 24 }}>{oben ? hinweis : null}{children}</div>
+    </div></div>
+    {schutz.frage && <VerwerfFrage onWeiter={schutz.weiter} onVerwerfen={schutz.verwerfen} />}</>);
 }

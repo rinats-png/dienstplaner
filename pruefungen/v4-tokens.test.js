@@ -17,7 +17,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { C_HELL } from "../src/farben.js";
 import {
   V4_FARBEN, V4_GLAS, V4_VERLAUF, V4_SCHATTEN, V4_RADIEN, V4_ABSTAND, V4_SCHRIFT,
-  V4_BREAKPOINTS, V4_FOKUS, V4_TOKENS_VERSION, v4AlsAltePalette,
+  V4_BREAKPOINTS, V4_FOKUS, V4_TOKENS_VERSION, V4_RADIUS_KACHEL, v4AlsAltePalette,
 } from "../src/v4/tokens.js";
 import { v4Stil } from "../src/v4/stil.js";
 import { v4AppStil } from "../src/v4/app-stil.js";
@@ -60,11 +60,15 @@ describe("Vollständigkeit der Tokens", () => {
 
   it("Radien, Abstände, Typografie, Breakpoints, Fokus sind vorhanden", () => {
     expect(Object.keys(V4_RADIEN)).toEqual(["klein", "mittel", "gross", "pille"]);
+    /* Version 2: Kachelradius 24 px nach der Designreferenz (2026-12-03), eigene Variable --v4-r-kachel. */
+    expect(V4_RADIUS_KACHEL).toBe("24px");
+    expect(v4Stil()).toContain("--v4-r-kachel:24px;");
     expect(Object.keys(V4_ABSTAND).length).toBeGreaterThanOrEqual(6);
-    expect(V4_SCHRIFT.familie).toContain("Inter");
+    /* V4-Tokens Version 2 (Designreferenz 2026-12-03): Instrument Sans statt Inter, selbst gehostet (src/schrift.css). */
+    expect(V4_SCHRIFT.familie).toMatch(/^'Instrument Sans',/);
     expect(Object.values(V4_BREAKPOINTS)).toEqual([...Object.values(V4_BREAKPOINTS)].sort((a, b) => a - b));
     expect(parseInt(V4_FOKUS.ziel, 10)).toBeGreaterThanOrEqual(44);
-    expect(V4_TOKENS_VERSION).toBe(1);
+    expect(V4_TOKENS_VERSION).toBe(3);   // Version 2: Werte der Designreferenz (2026-12-03); Version 3: Schichtfarben und Kachelakzente der Referenz
   });
 
   it("die alte Palette ist in beiden Themes vollständig abgebildet (keine Reste beim Umschalten)", () => {
@@ -91,6 +95,16 @@ describe("Vollständigkeit der Tokens", () => {
 describe("Kontrast (WCAG 2.2 AA)", () => {
   for (const t of ["hell", "dunkel"]) {
     const f = V4_FARBEN[t];
+    /* Version 3 (Designreferenz 2026-12-03): Schichtfarben Früh/Spät/Nacht (--f/--s/--n) als Schrift auf der eigenen
+       Fläche (--f-bg …), auf der Kachel und auf dem Grund; Kachelakzente a1…a5 tragen dim (ink2) als Schrift. */
+    it(`${t}: Schichtschrift >= 4,5:1 auf Schichtfläche, Kachel und Grund; Akzentflächen mit dim`, () => {
+      for (const s of ["frueh", "spaet", "nacht"]) {
+        for (const grund of [`${s}Flaeche`, "flaeche", "bg", "flaecheStill"]) {
+          expect(verh(f[s], f[grund]), `${s}/${grund}`).toBeGreaterThanOrEqual(4.5);
+        }
+      }
+      for (let i = 1; i <= 5; i++) expect(verh(f.dim, f[`akzent${i}`]), `dim/akzent${i}`).toBeGreaterThanOrEqual(4.5);
+    });
     it(`${t}: Text >= 4,5:1 auf allen Flächen`, () => {
       for (const grund of ["bg", "flaeche", "flaecheStill"]) {
         expect(verh(f.text, f[grund]), `text/${grund}`).toBeGreaterThanOrEqual(4.5);
@@ -142,7 +156,10 @@ describe("Kontrast (WCAG 2.2 AA)", () => {
     const { hell, dunkel } = V4_FARBEN;
     expect(leucht(hell.accent)).toBeLessThan(0.2);          // dunkles Petrol trägt Hellschrift
     expect(leucht(hell.aufAkzent)).toBeGreaterThan(0.9);
-    expect(leucht(dunkel.accent)).toBeGreaterThan(0.5);     // Mint trägt dunkle Schrift
+    /* Version 2: Der Referenzakzent dunkel (#3fbfbf) ist ein mittleres Türkis (Leuchtdichte 0,42 statt 0,5+ beim alten
+       Mint). Die Anforderung bleibt: er trägt dunkle Schrift, und die trägt mit >= 7:1 (statt der Leuchtdichteschwelle). */
+    expect(leucht(dunkel.accent)).toBeGreaterThan(0.4);
+    expect(verh(dunkel.aufAkzent, dunkel.accent)).toBeGreaterThanOrEqual(7);
     expect(leucht(dunkel.aufAkzent)).toBeLessThan(0.05);
   });
 });

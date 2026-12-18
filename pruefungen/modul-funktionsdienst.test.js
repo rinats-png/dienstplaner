@@ -3,7 +3,7 @@
 
    Vorläufig nach der Entscheidungsmatrix: eigene Besetzung und Qualifikation
    je Bereich (F1 a), fehlende Besetzung und Qualifikation nur als Hinweis
-   (F2 a). Das Modul bleibt „geplant“; der Positivkatalog ist fail-closed.
+   (F2 a). Das Modul ist seit 2026-12-02 „vorlaeufig“; der Positivkatalog ist fail-closed.
    ========================================================================== */
 import { describe, it, expect } from "vitest";
 import { createElement as h } from "react";
@@ -16,6 +16,7 @@ import { REGELN_BRANCHEN, pruefeBranchenkatalog } from "../server/lib/branchenka
 import { BETRIEB } from "../server/lib/sicht.mjs";
 import { pruefeRegister } from "../src/regelregister.js";
 import { pruefeRegel } from "../server/lib/regelbaukasten.mjs";
+import { branchenBefunde } from "../server/lib/branchenbefunde.mjs";
 import { FunktionsUebersicht } from "../src/module/funktionsdienst.jsx";
 
 const MO = "2026-11-02";
@@ -34,8 +35,8 @@ const qualGueltig = (_m, p, qid) => (p.qualifikationen || []).includes(qid);
 const opts = (extra = {}) => ({ auswerten: pruefeRegel, module: AKTIV, qualGueltig, heute: MO, ...extra });
 
 describe("Registry und Katalog", () => {
-  it("Modul registriert, Klinik, „geplant“, mit vorläufigen Regeln und den beiden Feldern", () => {
-    expect(modulVon("funktionsdienst")).toMatchObject({ pakete: ["klinik"], status: "geplant",
+  it("Modul registriert, Klinik, „vorlaeufig“ (Live-Aktivierung 2026-12-02), mit vorläufigen Regeln und den beiden Feldern", () => {
+    expect(modulVon("funktionsdienst")).toMatchObject({ pakete: ["klinik"], status: "vorlaeufig", abnahme: { datum: "2026-12-02" },
       datenfelder: ["funktionsbereiche", "funktionsPlan"], sachfelder: ["funktionsbereiche"], personenfelder: ["funktionsPlan"],
       regelIds: ["FUNKTION-BESETZUNG-01", "FUNKTION-QUAL-01"] });
     for (const id of ["FUNKTION-BESETZUNG-01", "FUNKTION-QUAL-01"])
@@ -146,5 +147,23 @@ describe("Darstellung", () => {
   });
   it("ohne Bereiche: Leerhinweis", () => {
     expect(renderToStaticMarkup(h(FunktionsUebersicht, { m: {}, datum: MO, dienstId: "F", personenImDienst: [] }))).toMatch(/Noch keine Funktionsbereiche/);
+  });
+});
+
+describe("Eingehängt in die Branchenbefunde (WP-19.8)", () => {
+  const person = { id: "a1", qualifikationen: [] };
+  const rufe = (m, extra = {}) => branchenBefunde(m, { id: "F" }, MO,
+    { personenImDienst: () => [person], person, qualGueltig, heute: MO, module: AKTIV, ...extra });
+  const m = betrieb({ plan: { [`a1|${MO}`]: "op" } });
+  it("liefert dieselben Befunde wie funktionsBefunde, nur als Hinweis", () => {
+    const aus = rufe(m);
+    expect(aus.length).toBeGreaterThan(0);
+    expect(aus).toEqual(funktionsBefunde(m, { id: "F" }, MO, person, [person], opts()));
+    for (const b of aus) expect(b).toMatchObject({ art: "branche", stufe: "hinweis" });
+  });
+  it("nichts bei ausgeschaltetem Modul, ohne Qualifikationsprüfung oder ohne sichtbare Funktionsbereiche", () => {
+    expect(rufe(betrieb({ an: false, plan: { [`a1|${MO}`]: "op" } }))).toEqual([]);
+    expect(rufe(m, { qualGueltig: undefined })).toEqual([]);
+    expect(rufe({ ...m, funktionsbereiche: undefined })).toEqual([]);
   });
 });

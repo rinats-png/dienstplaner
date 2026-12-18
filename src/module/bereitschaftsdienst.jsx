@@ -9,7 +9,7 @@
    ========================================================================== */
 import { bereitschaftAnrechnung } from "../../server/lib/modul-bereitschaftsdienst.mjs";
 
-const stunden = (min) => `${Math.round(min / 6) / 10} h`;
+const stunden = (min) => `${(Math.round(min / 6) / 10).toLocaleString("de-DE")} h`;
 
 /** @param {{ m: any, datum: string, personen?: Record<string, string> }} props  personen: Kennung → Anzeigename */
 export function BereitschaftsUebersicht({ m, datum, personen = {} }) {

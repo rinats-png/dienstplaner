@@ -74,13 +74,41 @@ export const FREIGABEN = [
      Token (geprüft 2026-11-24 mit git show). Der Folgecommit baut den Wert zur Laufzeit; der Verlauf ist ohne
      Force-Push nicht umschreibbar. Eng: nur dieser Commit × diese Datei × diese Regel. */
   { commit: "9ca6d3dff01a87d3e6e40d48eb58ec8ad6469bc4", datei: "pruefungen/workflow-patch-ew3.test.js", regel: "Zuweisung Geheimnis-Variable", grund: "erfundener Prüfwert eines Negativtests, kein Token; Verlauf nicht umschreibbar" },
+  /* Commit W6f (Öffentliche Registrierung, 03.12.2026): Testumgebung GUT mit erfundenen Werten für CENTRIC_PFEFFER
+     und RESEND_API_KEY. Geprüft 04.12.2026 ohne Wertausgabe: Der Pfeffer-Testwert ist per SHA-256-Vergleich auf dem
+     VPS verschieden vom produktiven Pfeffer; RESEND_API_KEY ist in der Produktion nicht gesetzt (Mailweg SMTP), der
+     Testwert hat 20 Zeichen (echte Schlüssel sind länger). Eng: nur dieser Commit × diese Datei × diese Regel. */
+  { commit: "d140a56c2692c31b5b149f8e5637be1d24a0f282", datei: "pruefungen/registrierung-bereit.test.js", regel: "Zuweisung Geheimnis-Variable", grund: "erfundene Testwerte (Pfeffer ≠ Produktion, Resend nicht produktiv); Verlauf nicht umschreibbar" },
+  /* Commit e038fa9b (W226, 07.12.2026): Zeile 152 der Testdatei schreibt in einem Negativtest eine .env, deren Pfeffer-Zeile
+     einen erfundenen Wortplatzhalter trägt (kein Zufallswert). Geprüft 09.12.2026: Der Scan findet in genau diesem Commit
+     in dieser Datei mit dieser Regel genau EINEN Treffer (genau diese Zeile); der Wert ist per SHA-256-Vergleich ohne Ausgabe
+     verschieden vom produktiven Pfeffer. Eng: nur dieser Commit × diese Datei × diese Regel (Test pinnt Treffer = 1). */
+  { commit: "e038fa9b64ef99557413721c97894a7200c39804", datei: "pruefungen/w226-autonomes-deploy.test.js", regel: "Zuweisung Geheimnis-Variable", grund: "erfundener Platzhalter GEHEIMWERT-pfeffer eines Negativtests, ≠ produktiver Pfeffer; genau ein Treffer; Verlauf nicht umschreibbar" },
+  /* CI-SCAN-2 (Betreiber 10.12.2026): Commit a969f45a (CI-SCAN-1) schrieb den Platzhalter aus dem vorigen Eintrag als
+     Zuweisung in einen Kommentar dieser Datei. Der Wert ist derselbe erfundene Wortplatzhalter (Herkunft: Negativtest
+     w226, siehe oben; kein Zufallswert, die echte Pfeffer-Erzeugung liefert base64/hex aus openssl). Der Kommentar ist
+     korrigiert; der Verlauf bleibt unverändert. Eng, doppelt gepinnt: nur dieser Commit × diese Datei × diese Regel,
+     genau EIN Treffer (`treffer`) der Länge 34 (`laenge`). Jeder zweite Treffer, jede andere Länge bleibt ein Fund. */
+  { commit: "a969f45af4e0164eeed46d9ce924aee997dbc39d", datei: "werkzeug/sicherheit/geheimnisse.mjs", regel: "Zuweisung Geheimnis-Variable", treffer: 1, laenge: 34, grund: "erfundener Platzhalter eines Kommentars (CI-SCAN-1), gleicher Wortwert wie in e038fa9b, ≠ produktiver Pfeffer; genau ein Treffer der Länge 34; Verlauf nicht umschreibbar" },
+  /* Betreiberanweisung 17.12.2026 (Nachtrag zum Force Release): zwei Altfunde der GitHub-Prüfung, je Commit einzeln begründet,
+     keine pauschale Ausnahme. Geprüft 17.12.2026 ohne Wertausgabe.
+     (1) pruefungen/sicherung-alarm-skripte.test.js: Ein Negativtest schreibt eine .env; deren Pfeffer-Zeile trägt einen erfundenen
+     Wortplatzhalter (Wörter mit Bindestrichen, kein Zufallswert). Der Wert ist per SHA-256-Vergleich auf dem VPS verschieden
+     vom produktiven Pfeffer. Genau EIN Treffer der Länge 53.
+     (2) pruefungen/tor-abbild-laufzeit.test.js: Die Zeile reicht Umgebungsvariablen eines Kindprozesses durch
+     (`CENTRIC_ADMIN: env.CENTRIC_ADMIN, …`), also Code-Verweise ohne Literal. Genau EIN Treffer der Länge 36.
+     Der Verlauf ist ohne Force-Push nicht umschreibbar. Eng, doppelt gepinnt: nur dieser Commit × diese Datei × diese Regel,
+     genau ein Treffer (`treffer`) dieser Länge (`laenge`). Jeder weitere Treffer, jede andere Länge bleibt ein Fund. */
+  { commit: "ce2834902cfc1badc367ce5a6122a2f5707c6eb9", datei: "pruefungen/sicherung-alarm-skripte.test.js", regel: "Zuweisung Geheimnis-Variable", treffer: 1, laenge: 53, grund: "erfundener Wortplatzhalter eines Negativtests, per SHA-256 ≠ produktiver Pfeffer; genau ein Treffer der Länge 53; Verlauf nicht umschreibbar" },
+  { commit: "a6eba9c874394052dc93aba70766f583b577fb58", datei: "pruefungen/tor-abbild-laufzeit.test.js", regel: "Zuweisung Geheimnis-Variable", treffer: 1, laenge: 36, grund: "Code-Verweis auf Umgebungsvariablen eines Kindprozesses (env.CENTRIC_ADMIN), kein Literal; genau ein Treffer der Länge 36; Verlauf nicht umschreibbar" },
 ];
 
 /** Freigabe für einen einzelnen Treffer { commit, datei, regel } oder undefined.
     Ohne sicher bestimmte Datei (datei null/leer/Kennzeichen) gibt es nie eine Freigabe. */
 export function freigabeFuer(f, freigaben = FREIGABEN) {
   if (typeof f.datei !== "string" || f.datei === "" || f.datei === DATEI_UNBEKANNT) return undefined;
-  return freigaben.find((g) => g.datei === f.datei && g.regel === f.regel && (g.commit === undefined || g.commit === f.commit));
+  return freigaben.find((g) => g.datei === f.datei && g.regel === f.regel && (g.commit === undefined || g.commit === f.commit)
+    && (g.laenge === undefined || g.laenge === f.laenge));            // optionaler Längen-Pin (CI-SCAN-2)
 }
 
 /** Kennzeichen für Treffer, deren Datei sich nicht sicher bestimmen ließ (fail-closed: nie frei). */
@@ -212,8 +240,15 @@ export async function fundeSammeln(zeilen, { freigaben = FREIGABEN, nonce = "" }
   const originale = new Map(), mergeFunde = [];
   const octopusGesehen = new Set(), octopusGeprueft = new Set();
 
+  /* Optionaler Treffer-Pin (`treffer: n`, CI-SCAN-2): höchstens n Treffer je Freigabe; jeder weitere bleibt offen. */
+  const gezaehlt = new Map();
   const einstufen = (t) => {
-    const g = freigabeFuer(t, freigaben);
+    let g = freigabeFuer(t, freigaben);
+    if (g?.treffer !== undefined) {
+      const n = (gezaehlt.get(g) ?? 0) + 1;
+      gezaehlt.set(g, n);
+      if (n > g.treffer) g = undefined;
+    }
     const k = `${g?.commit ?? ""}|${t.datei}|${t.regel}`;
     const ziel = g ? frei : offen;
     if (!ziel.has(k)) ziel.set(k, g ? { ...t, grund: g.grund } : t);

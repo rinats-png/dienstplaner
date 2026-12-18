@@ -21,7 +21,7 @@ import { fileURLToPath } from "node:url";
 import path from "node:path";
 import { bestandFuerRolle, zusammenfuehren } from "../server/lib/rechte.mjs";
 import { heuteBerlin, tagePlus } from "../server/lib/zeiterfassung.mjs";
-import { BETRIEB, PERSONENFELDER } from "../server/lib/sicht.mjs";
+import { BETRIEB, PERSONENFELDER, NUR_LEITUNG_FELDER } from "../server/lib/sicht.mjs";
 import { baueLeerenBetrieb } from "../server/lib/leerbetrieb.mjs";
 import { leitungsperson } from "../server/lib/provisionierung.mjs";
 
@@ -157,7 +157,7 @@ describe("Katalogzwang", () => {
   });
 
   it("jedes Feld einer Person hat eine Entscheidung", () => {
-    const katalog = new Set(PERSONENFELDER);
+    const katalog = new Set([...PERSONENFELDER, ...NUR_LEITUNG_FELDER]);   // Urlaubsangaben nur der Leitung (sicht.mjs)
     expect(APP.indexOf("neuePerson: (f) =>")).toBeGreaterThanOrEqual(0);
     const gefunden = new Set([
       ...Object.keys(leitungsperson({ vorname: "A", nachname: "B" }, "e1")),

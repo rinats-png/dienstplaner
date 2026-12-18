@@ -207,7 +207,8 @@ describe("Rechtematrix: Entwurf bei eingeschalteter Planfreigabe (²⁷)", () =>
       { id: "as-e", datum: "2099-01-03", dienstId: "F", status: "vergeben", bewerbungen: [], vergebenAn: "b1", vergebenZeit: "MK-VERGEBEN-FREMD" },
       { id: "as-m", datum: "2099-01-03", dienstId: "F", status: "vergeben", bewerbungen: [], vergebenAn: "m0", vergebenZeit: "MK-VERGEBEN-EIGEN" }];
     m.sondereinsaetze = [{ id: "se", datum: "2099-01-04", name: "Sonder",
-      zugeteilt: [{ personId: "m0" }, { personId: "b1", marker: "MK-ZUGETEILT-FREMD" }] }];
+      zugeteilt: [{ personId: "m0" }, { personId: "b1", marker: "MK-ZUGETEILT-FREMD" }] },
+    { id: "se-v", datum: "2020-01-04", name: "Sonder vorbei", zugeteilt: [{ personId: "m0" }, { personId: "b1", marker: "MK-ZUGETEILT-VORBEI" }] }];
     m.unterschreitungen = [
       { id: "u1", datum: "2099-01-05", dienstId: "F", grund: "MK-UNTERDECKUNG-ENTWURF" },
       { id: "u2", datum: "2020-01-05", dienstId: "F", grund: "MK-UNTERDECKUNG-VORBEI" }];
@@ -232,15 +233,19 @@ describe("Rechtematrix: Entwurf bei eingeschalteter Planfreigabe (²⁷)", () =>
     expect(ist("MK-ENTWURF-BEREICH")).toMatchObject({ MA: 0, BR: 0, PL: 1, LT: 1 });
   });
   /* WP-23b (M1): Wer die Schicht bekam, verriete die Einteilung eines Entwurfstags. */
-  it("Ausschreibung am Entwurfstag: fremde Vergabe (Person, Zeit) nicht an Beschäftigte, die eigene schon", () => {
+  it("Ausschreibung am Entwurfstag: Vergabe (Person, Zeit) nicht an Beschäftigte, auch die eigene nicht (WP-23 Option C)", () => {
     expect(ist("MK-VERGEBEN-FREMD")).toMatchObject({ MA: 0, PL: 1, LT: 1 });
-    expect(ist("MK-VERGEBEN-EIGEN")).toMatchObject({ MA: 1, PL: 1, LT: 1 });
+    expect(ist("MK-VERGEBEN-EIGEN")).toMatchObject({ MA: 0, PL: 1, LT: 1 });
     expect(JSON.stringify(bestandFuerRolle(mitPflicht(), SITZ.MA).mandanten[0].ausschreibungen)).not.toContain('"vergebenAn":"b1"');
   });
   /* N1: der eigene Sondereinsatz geht hinaus, die übrigen Zugeteilten nicht. */
   it("Sondereinsatz: nur die eigene Person unter zugeteilt (Fremde nie)", () => {
     expect(ist("MK-ZUGETEILT-FREMD")).toMatchObject({ MA: 0, PL: 1, LT: 1 });
-    expect(bestandFuerRolle(mitPflicht(), SITZ.MA).mandanten[0].sondereinsaetze[0].zugeteilt).toEqual([{ personId: "m0" }]);
+    expect(ist("MK-ZUGETEILT-VORBEI")).toMatchObject({ MA: 0, PL: 1, LT: 1 });
+    /* WP-23 Option C: am Entwurfstag fehlt der Sondereinsatz ganz; der vergangene bleibt mit nur der eigenen Person. */
+    const se = bestandFuerRolle(mitPflicht(), SITZ.MA).mandanten[0].sondereinsaetze;
+    expect(se.map((x) => x.id)).toEqual(["se-v"]);
+    expect(se[0].zugeteilt).toEqual([{ personId: "m0" }]);
   });
   /* N3: dokumentierte Unterdeckung am Entwurfstag (freier Grund, kann Namen tragen). */
   it("Unterdeckung am Entwurfstag: nicht an Beschäftigte; vergangene schon; Betriebsrat unverändert (offene Entscheidung)", () => {

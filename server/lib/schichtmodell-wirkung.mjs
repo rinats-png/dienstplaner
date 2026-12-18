@@ -13,12 +13,19 @@
    wird nur mit Betreiberfreigabe gesetzt (Vorbedingungen:
    docs/acc45/IMP-6-MEHRFACHMODELLE.md, „Planwirkung“).
    ========================================================================== */
-import { schichtmodellWirkungSetzen } from "./fachpruefung.mjs";
-import { schichtmodellWirkungAn } from "./schalter.mjs";
+import { schichtmodellWirkungSetzen, schichtmodellStichtagSetzen } from "./fachpruefung.mjs";
+import { schichtmodellWirkungWirksam } from "./schalter.mjs";
+import { stichtagJeBetrieb } from "./schichtmodell-sperre.mjs";
 
-/** Die Quelle der Planwirkung mit dem Schalter verbinden (beim Laden einmal; danach liest jeder Aufruf die Umgebung). */
+export { wirkungsbeginnServer, wirkungsbeginnFestschreiben, wirkungsbeginnUebersicht, wirkungsbeginnHeuteSetzen, WIRKUNG_AB_FELD } from "./schichtmodell-sperre.mjs";
+
+/** Die Quelle der Planwirkung mit dem Schalter verbinden (beim Laden einmal; danach liest jeder Aufruf die Umgebung).
+    P2-27 (Variante B): wirksam nur mit gültigem Stichtag CENTRIC_SCHICHTMODELL_WIRKUNG_AB; vor ihm rechnet die
+    Planrechnung wie bei AUS. E-9 (Nachtrag Laufzeitsperre): der Stichtag gilt je Betrieb als dessen Wirkungsbeginn
+    (festgeschrieben bei der ersten Beobachtung; ohne ihn für diesen Betrieb keine Wirkung — M-6, schichtmodell-sperre.mjs). */
 export function schichtmodellWirkungVerbinden() {
-  schichtmodellWirkungSetzen(schichtmodellWirkungAn);
+  schichtmodellWirkungSetzen(schichtmodellWirkungWirksam);
+  schichtmodellStichtagSetzen(stichtagJeBetrieb);
 }
 
 schichtmodellWirkungVerbinden();

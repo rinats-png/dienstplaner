@@ -8,7 +8,8 @@
    keine Funktionsliste, keine Behauptung, dass etwas laufe.
 
    Bedienen:  Leitung: Hauptschalter, Funktionen, Frage nach der Vertretung, Pause aufheben.
-              Betriebsrat: ausschließlich die Pause SETZEN (Variante A, P2-8; Aufheben nur die Leitung).
+              Betriebsrat: ausschließlich die Pause SETZEN (Variante A, P2-8; Aufheben nur die Leitung; wirkt nur mit dem
+              Betreiberschalter) und die Pausierung bei der Leitung VERLANGEN (A-6, 03.12.2026; die Leitung entscheidet).
               Planung: nur lesen.
    Die Oberfläche richtet sich nur nach der Rolle; entschieden wird allein vom Server
    (server/lib/rechte.mjs, zusammenfuehren).
@@ -21,18 +22,20 @@ import { Card, CardHead, Pill, Btn, Schalter } from "../ui/bausteine.jsx";
 import { C } from "../farben.js";
 import { NUM } from "../ui/thema.js";
 import { fDatum } from "../lib/datum.js";
+import { vertretungText } from "../lib/rollen.js";
 import { kiSteuerungLesen } from "../../server/lib/ki-steuerung.mjs";
 import { transparenz, TRANSPARENZ_ROLLEN } from "../../server/lib/intelligence/transparenz.mjs";
 
-/** Nur Anzeige: Der Server entscheidet. Bleibt aus, bis der Betreiber den Prozessschalter verdrahtet und freigibt. */
-export const KI_STEUERUNG_PROZESS = "aus";
+/** Nur Anzeige: Der Server entscheidet (Absicht, Betriebsratsfrage und Pause je Betrieb; ohne Antwort lässt sich nichts einschalten).
+ *  Betreiberentscheidung 2026-12-02: Die Steuerung ist sichtbar; die Wirkung bleibt je Betrieb an dessen Absicht gebunden. */
+export const KI_STEUERUNG_PROZESS = "an";
 
 export const KI_STEUERUNG_TEXTE = Object.freeze({
   titel: "Intelligence: Steuerung und Transparenz",
   nichtVerfuegbar: "nicht verfügbar",
   nichtVerfuegbarText: "Dieser Bereich ist für diesen Betrieb derzeit nicht verfügbar.",
   haupt: "Intelligence für diesen Betrieb",
-  an: "an", aus: "aus",
+  an: "an", aus: "aus", systemSperre: "Sperre durch das System (Stand nicht lesbar). Aufheben kann sie nur die Leitung mit ausdrücklicher Bestätigung.",
   frage: "Gibt es einen Betriebsrat, Personalrat oder eine Mitarbeitervertretung?",
   frageHinweis: "Bei „ja“ bleibt alles pausiert, bis die Leitung die Pause aufhebt. Ohne Antwort lässt sich nichts einschalten.",
   ja: "Ja", nein: "Nein", unbeantwortet: "noch nicht beantwortet",
@@ -52,15 +55,26 @@ export const KI_STEUERUNG_TEXTE = Object.freeze({
   geaendert: "zuletzt geändert",
   nie: "noch nie geändert",
   nurLesen: "Nur lesen: Schalten kann die Leitung.",
+  /* A-6 (Betreiberentscheidung 03.12.2026): Pausierung bei der Leitung verlangen. */
+  verlangen: "Pausierung bei der Leitung verlangen",
+  verlangenHinweis: "Die Vertretung kann verlangen, dass die Leitung die Intelligence-Funktionen pausiert. Die Leitung bekommt eine Mitteilung und entscheidet; bis dahin läuft alles unverändert.",
+  verlangenOffen: "Verlangen der Vertretung: liegt der Leitung vor",
+  verlangenPausiert: "Verlangen der Vertretung: Die Leitung hat pausiert",
+  verlangenAbgelehnt: "Verlangen der Vertretung: Die Leitung hat abgelehnt",
+  verlangenLeitung: "Die Arbeitnehmervertretung verlangt, die Intelligence-Funktionen zu pausieren. Du entscheidest; ohne deine Entscheidung pausiert nichts.",
+  verlangenNurLeitung: "Über die Pausierung entscheidet die Leitung.",
+  verlangenPausieren: "Pausieren",
+  verlangenAblehnen: "Ablehnen",
 });
+const VERLANGEN_STATUS_TEXT = Object.freeze({ offen: "verlangenOffen", pausiert: "verlangenPausiert", abgelehnt: "verlangenAbgelehnt" });
 
 const ROLLENNAME = Object.freeze({ leitung: "Leitung", betriebsrat: "Betriebsrat", planer: "Planung", system: "System" });
 const wann = (am) => (typeof am === "string" && am.length >= 10 ? fDatum(am.slice(0, 10)) : null);
-const wer = (s) => {
+const wer = (s, m = null) => {
   const d = wann(s && s.am);
   if (!d) return KI_STEUERUNG_TEXTE.nie;
   const r = s.vonRolle && Object.hasOwn(ROLLENNAME, s.vonRolle) ? ` (${ROLLENNAME[s.vonRolle]})` : "";
-  return `${KI_STEUERUNG_TEXTE.geaendert} ${d}${r}`;
+  return vertretungText(`${KI_STEUERUNG_TEXTE.geaendert} ${d}${r}`, m);   // W203 (A-6): Rollenname der Vertretung
 };
 const ZIEL = { minWidth: 24, minHeight: 24 };
 
@@ -84,7 +98,14 @@ export function KiSteuerung({ sitz, akt, prozess = KI_STEUERUNG_PROZESS }) {
   const leitung = rolle === "leitung";
   const br = rolle === "betriebsrat";
   const frage = t.betriebsratFrage ? t.betriebsratFrage.antwort : null;
-  const lp = t.leitungPause && t.leitungPause.aktiv ? t.leitungPause : null, pausiert = t.pause.aktiv || !!lp; // Leitung-Pause, auch „ja“
+  const lp = t.leitungPause && t.leitungPause.aktiv ? t.leitungPause : null, eigen = t.pause.aktiv || !!lp; // Leitung-Pause, auch „ja“
+  const gelesen = kiSteuerungLesen(m.einstellungen), gesperrt = !!gelesen && (gelesen.systemSperreUngueltig === true || gelesen.systemSperre?.aktiv === true), pausiert = eigen || gesperrt; // #716-C4
+  const pv = gelesen && gelesen.pauseVerlangen ? gelesen.pauseVerlangen : null;   // A-6: Verlangen der Vertretung
+  const pvOffen = !!pv && pv.status === "offen";
+  /* Koordinator 03.12.: Nur wenn der Server sagt, dass die eigene Pause des Betriebsrats wirkt (genau true), gibt es ihren Knopf;
+     sonst endete er immer mit 403. Entschieden wird weiter am Server. */
+  const kiRoh = m.einstellungen && typeof m.einstellungen === "object" ? m.einstellungen.kiSteuerung : null;
+  const brPauseWirkt = !!kiRoh && typeof kiRoh === "object" && kiRoh.brPauseWirkt === true;
   return (<Card style={{ marginBottom: 20 }}>
       <CardHead right={<Pill tone={t.betrieb.an && !pausiert ? "ok" : "warn"}>
         {pausiert ? T.pauseAktiv : t.betrieb.an ? T.an : T.aus}</Pill>}>{T.titel}</CardHead>
@@ -94,7 +115,7 @@ export function KiSteuerung({ sitz, akt, prozess = KI_STEUERUNG_PROZESS }) {
             <strong style={{ color: C.text }}>{T.haupt}: {t.betrieb.an ? T.an : T.aus}</strong>
             {leitung && <Schalter an={t.betrieb.an} label={T.haupt} onChange={(v) => akt.setzeKiSteuerung({ betrieb: { an: v } })} />}
           </div>
-          <div style={NUM}>{wer(t.betrieb)}</div>
+          <div style={NUM}>{wer(t.betrieb, m)}</div>
           {!leitung && <div>{T.nurLesen}</div>}
         </section>
 
@@ -102,7 +123,7 @@ export function KiSteuerung({ sitz, akt, prozess = KI_STEUERUNG_PROZESS }) {
           <div><strong style={{ color: C.text }}>{T.frage}</strong></div>
           <div>{T.frageHinweis}</div>
           <div role="status" style={{ marginTop: 6 }}>{frage === "ja" ? T.ja : frage === "nein" ? T.nein : T.unbeantwortet}
-            {t.betriebsratFrage ? <span style={NUM}>{" · "}{wer(t.betriebsratFrage)}</span> : null}</div>
+            {t.betriebsratFrage ? <span style={NUM}>{" · "}{wer(t.betriebsratFrage, m)}</span> : null}</div>
           {leitung && (
             <div style={{ marginTop: 8, display: "flex", gap: 8, flexWrap: "wrap" }}>
               <Btn style={ZIEL} kind={frage === "ja" ? "primary" : undefined} aria-pressed={frage === "ja"}
@@ -114,15 +135,31 @@ export function KiSteuerung({ sitz, akt, prozess = KI_STEUERUNG_PROZESS }) {
 
         <section aria-label={T.pause} style={{ marginBottom: 18 }}>
           <div><strong style={{ color: C.text }}>{T.pause}: {pausiert ? T.pauseAktiv : T.pauseAus}</strong></div>
-          <div style={NUM}>{wer(lp || t.pause)}</div>
-          <div>{br ? T.pauseHinweisBetriebsrat : leitung ? T.pauseHinweisLeitung : T.pauseHinweisAndere}</div>
-          {br && !t.pause.aktiv && (
+          <div style={NUM}>{wer(lp || t.pause, m)}</div>{gesperrt && <div role="status">{T.systemSperre}</div>}
+          <div>{vertretungText(br ? (brPauseWirkt ? T.pauseHinweisBetriebsrat : T.verlangenNurLeitung) : leitung ? T.pauseHinweisLeitung : T.pauseHinweisAndere, m)}</div>
+          {br && brPauseWirkt && !t.pause.aktiv && (
             <div style={{ marginTop: 8 }}>
               <Btn style={ZIEL} onClick={() => akt.setzeKiPause(true)}>{T.pauseSetzen}</Btn>
             </div>)}
-          {leitung && pausiert && (/* zuerst genau die Leitung-Pause (Stempel), sonst die Pause des Betriebsrats; nie beide mit einem Klick */
+          {leitung && eigen && (/* zuerst genau die Leitung-Pause (Stempel), sonst die Pause des Betriebsrats; nie beide mit einem Klick */
             <div style={{ marginTop: 8 }}>
               <Btn style={ZIEL} kind="primary" onClick={() => akt.setzeKiSteuerung(lp ? { leitungPause: { aktiv: false, am: lp.am, nr: lp.nr ?? 0 } } : { pause: { aktiv: false, am: t.pause.am, nr: t.pause.nr ?? 0 } })}>{T.pauseAufheben}</Btn>
+            </div>)}
+          {/* A-6: Verlangen der Vertretung — Status als Text; die Leitung entscheidet selbst, nichts pausiert von allein. */}
+          {pv && <div role="status" style={{ marginTop: 8 }}>{T[VERLANGEN_STATUS_TEXT[pv.status]]}<span style={NUM}>{" · "}{wer(pv, m)}</span></div>}
+          {br && <div style={{ marginTop: 8 }}>{T.verlangenHinweis}</div>}
+          {br && !pvOffen && !eigen && (
+            <div style={{ marginTop: 8 }}>
+              <Btn style={ZIEL} onClick={() => akt.verlangeKiPause(pv ? pv.nr ?? 0 : 0)}>{T.verlangen}</Btn>
+            </div>)}
+          {leitung && pvOffen && (
+            <div style={{ marginTop: 8 }}>
+              <div><strong style={{ color: C.text }}>{T.verlangenLeitung}</strong></div>
+              <div style={{ marginTop: 8, display: "flex", gap: 8, flexWrap: "wrap" }}>
+                <Btn style={ZIEL} kind="primary" onClick={() => akt.setzeKiSteuerung({ ...(eigen ? {} : { leitungPause: { aktiv: true } }),
+                  pauseVerlangen: { status: "pausiert", nr: pv.nr ?? 0 } })}>{T.verlangenPausieren}</Btn>
+                <Btn style={ZIEL} onClick={() => akt.setzeKiSteuerung({ pauseVerlangen: { status: "abgelehnt", nr: pv.nr ?? 0 } })}>{T.verlangenAblehnen}</Btn>
+              </div>
             </div>)}
         </section>
 
@@ -138,7 +175,7 @@ export function KiSteuerung({ sitz, akt, prozess = KI_STEUERUNG_PROZESS }) {
                   {f.gesperrt && <Pill tone="warn">{T.gesperrt}</Pill>}
                 </div>
                 <div>{f.zweck}</div>
-                <div style={NUM}>{wer(f)}</div>
+                <div style={NUM}>{wer(f, m)}</div>
                 <details style={{ marginTop: 4 }}>
                   <summary style={{ cursor: "pointer", minHeight: 24 }}>{T.daten} ({f.personenbezug ? T.personen : T.keinePersonen})</summary>
                   <ul style={{ margin: "6px 0 0", paddingLeft: 18 }}>

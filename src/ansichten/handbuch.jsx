@@ -7,6 +7,7 @@ import { Icon } from "../gestalt/icons.jsx";
 import { Fortschritt, Checkliste, Erklaerkasten } from "../gestalt/bausteine.jsx";
 import { Seitenkarte, Hinweisband } from "../gestalt/ansichten.jsx";
 import { _handbuch, handbuchAbschnitte, handbuchKapitel, handbuchLaden } from "../lib/handbuch.js";
+import { HandbuchKacheln, HandbuchForm } from "../komponenten/uebersichten-3.jsx";
 
 
 /* ==========================================================================
@@ -32,6 +33,7 @@ export function Handbuch({ sitz, akt, gehZu }) {
   const kapitel = useMemo(() => handbuchKapitel(alle, m), [alle, m]);
   const [offen, setOffen] = useState(null);
   const [suche, setSuche] = useState("");
+  const [form, setForm] = useState("kacheln");   // W8: Kapitel als Kacheln (Designreferenz 02) oder als Liste
   const gelesen = (sitz.person.handbuch || []);
 
   const treffer = useMemo(() => {
@@ -47,9 +49,10 @@ export function Handbuch({ sitz, akt, gehZu }) {
       <H1>Handbuch</H1>
       <Card>
         <Leer titel="Das Handbuch ließ sich nicht nachladen" symbol="offline"
-          text="Der Inhalt wird beim Öffnen geholt; dabei ist die Verbindung abgebrochen. Alles andere in der Anwendung ist davon nicht betroffen."
-          aktion={<Btn kind="primary" onClick={() => { setLadefehler(null); handbuchLaden()
-            .then(setAlle).catch(() => setLadefehler(true)); }}>Erneut versuchen</Btn>} />
+          text="Der Inhalt wird beim Öffnen geholt. Entweder ist die Verbindung abgebrochen, oder inzwischen gibt es eine neue Fassung der Anwendung – dann hilft „Seite neu laden“. Alles andere ist davon nicht betroffen."
+          aktion={<><Btn kind="primary" onClick={() => { setLadefehler(null); handbuchLaden()
+            .then(setAlle).catch(() => setLadefehler(true)); }}>Erneut versuchen</Btn>{" "}
+            <Btn onClick={() => window.location.reload()}>Seite neu laden</Btn></>} />
       </Card>
     </div>);
 
@@ -122,6 +125,7 @@ export function Handbuch({ sitz, akt, gehZu }) {
       <H1 rubrik="Hilfe"
         sub="Ein durchgehender Weg von der leeren Anwendung bis zum laufenden Betrieb — und danach ein Nachschlagewerk. Jeder Schritt nennt, woran du merkst, dass es geklappt hat."
         right={<div style={{ display: "flex", gap: 10, flexWrap: "wrap" }}>
+          <HandbuchForm wert={form} setze={setForm} />
           <Btn onClick={akt.druckeHandbuch}>Als PDF drucken</Btn>
         </div>}>
         Handbuch</H1>
@@ -143,9 +147,10 @@ export function Handbuch({ sitz, akt, gehZu }) {
           ? <Leer titel="Nichts gefunden" text="Versuch einen anderen Begriff — etwa „Ruhezeit“, „Urlaub“ oder „Zuschlag“." />
           : treffer.map((a, i) => <Abschnitt key={i} a={a} kapId={a.kapitelId} kapZiel={a.ziel} />)
       ) : (
-        <div className="handbuchraster">
+        <div className={`handbuchraster${form === "kacheln" ? " uv-hbraster" : ""}`}>
 
           {/* --------------------- Kapitelliste --------------------- */}
+          {form === "kacheln" ? <HandbuchKacheln kapitel={kapitel} offenId={k && k.id} gelesen={gelesen} waehle={setOffen} /> : (
           <Card className="kapitelliste">
             {kapitel.map((x, i) => {
               const fertig = x.abschnitte.every((a) => gelesen.includes(`${x.id}:${a.titel}`));
@@ -171,14 +176,14 @@ export function Handbuch({ sitz, akt, gehZu }) {
                   </span>
                 </button>);
             })}
-          </Card>
+          </Card>)}
 
           {/* ----------------------- Kapitel ------------------------ */}
           <div>
             {k && (<>
               <div style={{ marginBottom: 22 }}>
-                <Rubrik>{k.dauer}</Rubrik>
-                <h2 style={{ fontSize: 27, fontWeight: 300, letterSpacing: "-.035em",
+                <div className="uv-hb-kopf"><Rubrik>{`Kapitel ${kapitel.indexOf(k) + 1} · ${k.dauer}`}</Rubrik>{form === "kacheln" && <span className="uv-hb-stand">{`${k.abschnitte.filter((a) => gelesen.includes(`${k.id}:${a.titel}`)).length} von ${k.abschnitte.length} erledigt`}</span>}</div>
+                <h2 style={{ fontSize: 27, fontWeight: 640, letterSpacing: "-.03em",
                   margin: "10px 0 10px" }}>{k.titel}</h2>
                 <p style={{ fontSize: 15, color: C.dim, lineHeight: 1.6, margin: 0, maxWidth: 620 }}>
                   {k.einleitung}</p>

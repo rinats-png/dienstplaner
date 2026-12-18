@@ -132,6 +132,22 @@ describe("Antworten deuten", () => {
     const t = { vorname: "Erika", nachname: "Muster", einheit: "Station 3", personalnummer: "P-7", id: "x" };
     expect(A(L.AKTION.freigeben, 200, { ok: true, stand: "teilfreigegeben", traeger: t }))
       .toEqual({ art: "ok", daten: { stufe: "teilfreigegeben", traeger: { vorname: "Erika", nachname: "Muster", einheit: "Station 3" } } });
+    /* W6 I.11: Träger nicht benachrichtigt → sichtbarer Hinweis; nur bei ausdrücklichem false, nie aus anderen Werten. */
+    expect(A(L.AKTION.freigeben, 200, { ok: true, stand: "teilfreigegeben", traeger: t, traegerBenachrichtigt: false }).daten.nichtBenachrichtigt)
+      .toBe(true);
+    expect(A(L.AKTION.freigeben, 200, { ok: true, stand: "freigegeben", traeger: t, freigabe: "x".repeat(20), traegerBenachrichtigt: false })
+      .daten).toMatchObject({ stufe: "freigegeben", nichtBenachrichtigt: true });
+    /* I-2: Altfall nur zusammen mit „nicht benachrichtigt“ und nur bei ausdrücklichem true. */
+    expect(A(L.AKTION.freigeben, 200, { ok: true, stand: "teilfreigegeben", traeger: t, traegerBenachrichtigt: false, altfall: true })
+      .daten).toMatchObject({ nichtBenachrichtigt: true, altfall: true });
+    expect(A(L.AKTION.freigeben, 200, { ok: true, stand: "teilfreigegeben", traeger: t, traegerBenachrichtigt: false, altfall: "ja" })
+      .daten).not.toHaveProperty("altfall");
+    /* G-3/I-2: die Absage „schriftlich“ zeigt den Text des Servers, nicht „nicht verfügbar“. */
+    expect(A(L.AKTION.freigeben, 403, { fehler: "Für ihn ist die Prüfart „schriftlich“ nicht mehr möglich.", verlust: "verfahren" }))
+      .toEqual({ art: "fehler", text: "Für ihn ist die Prüfart „schriftlich“ nicht mehr möglich." });
+    for (const w of [true, undefined, null, "false", 0])
+      expect(A(L.AKTION.freigeben, 200, { ok: true, stand: "teilfreigegeben", traeger: t, traegerBenachrichtigt: w }).daten)
+        .not.toHaveProperty("nichtBenachrichtigt");
     const z = A(L.AKTION.freigeben, 200, { ok: true, stand: "freigegeben", traeger: t, freigabe: TOKEN, gueltigBis: "2026-11-11T10:15:00.000Z" });
     expect(z).toEqual({ art: "ok", daten: { stufe: "freigegeben", traeger: { vorname: "Erika", nachname: "Muster", einheit: "Station 3" },
       freigabe: TOKEN, gueltigBis: "2026-11-11T10:15:00.000Z" } });
@@ -319,8 +335,23 @@ describe("Wiedergabe", () => {
     expect(konsole).not.toContain("Zugang verloren");
     const main = (await readFile(new URL("../src/main.jsx", import.meta.url), "utf8")).replace(/\r\n/g, "\n");
     expect(main).toMatch(/\{zfNoetig && !betreiber && \(/);
-    expect(main).toMatch(/\{!betreiber && zfVerwalten && <ZugangZweifaktor/);
     expect(main).toContain("Gerät oder Wiederherstellungscodes verloren?");
+    expect(main).toMatch(/\{zfNoetig && !betreiber && \(/);                                    // der Verweis bleibt dem Nicht-Betreiber vorbehalten
+  });
+  it("Betreiber (Entscheidung 2026-12-02): Ersteinrichtung des zweiten Faktors in der Anmeldemaske ja, Verlustweg nein", async () => {
+    const main = (await readFile(new URL("../src/main.jsx", import.meta.url), "utf8")).replace(/\r\n/g, "\n");
+    expect(main).toMatch(/\{zfVerwalten && <ZugangZweifaktor key=\{zfVerlust\} F=\{C\} verlustStart=\{zfVerlust > 0 && !betreiber\} betreiber=\{betreiber\}\s+onEingerichtet=\{\(\) => setFehler\(fehlerNachEinrichtung\)\} \/>\}/);
+    expect(main).not.toMatch(/\{!betreiber && zfVerwalten && <ZugangZweifaktor/);          // Einrichtung nicht mehr verwehrt
+    expect(main).not.toMatch(/verlustStart=\{zfVerlust > 0\}/);                            // Betreiber startet nie im Verlustweg
+    const betrieb = html(h(Z.ZugangZweifaktor, { F, betreiber: true, verlustStart: false }));
+    expect(betrieb).toContain("Zweiter Faktor für deinen Betreibercode");                  // Einrichtungsfeld da
+    expect(betrieb).not.toContain("Zugang verloren");
+    expect(betrieb).not.toContain("Vier-Augen-Prinzip");
+    expect(betrieb).not.toContain('id="verlust-traeger"');
+    const erzwungen = html(h(Z.ZugangZweifaktor, { F, betreiber: true, verlustStart: true }));
+    expect(erzwungen).not.toContain("Zugang verloren");
+    expect(erzwungen).not.toContain("Vier-Augen-Prinzip");
+    expect(html(h(Z.ZugangZweifaktor, { F }))).toContain("Zugang verloren");                // Nicht-Betreiber unverändert
   });
 });
 

@@ -31,7 +31,6 @@
    ETag, der Drei-Wege-Abgleich und der Dialog sind unverändert.
    ========================================================================== */
 import { urlaubshinweiseFaellig, baueMitteilung } from "../lib/zustellung.js";
-import { fKurz } from "../lib/datum.js";
 
 /**
  * Inhalt des Bestands als Text, ohne `stand` und `session` (die zählt der
@@ -76,11 +75,12 @@ export function urlaubshinweiseAnwenden(bestand, mandantId, stichtag) {
   try { faellig = urlaubshinweiseFaellig(mm, stichtag); } catch { return null; }
   if (!faellig.length) return null;
   const neueNachrichten = faellig.map((f) => baueMitteilung(mm, f.person.id, "urlaubVerfaellt",
-    `${f.offen} ${f.offen === 1 ? "Urlaubstag" : "Urlaubstage"} verfallen zum Jahresende`,
-    `${f.text} Übertragung ins nächste Jahr ist nur bei dringenden betrieblichen oder `
-    + `persönlichen Gründen möglich, dann bis zum ${fKurz(f.uebertragBis)}. `
-    + "Bitte plane deinen Urlaub rechtzeitig ein.",
-    "meine")).filter(Boolean);
+    `${f.offen} ${f.offen === 1 ? "Urlaubstag" : "Urlaubstage"} offen`,
+    `${f.text} CENTRIC lässt keinen Urlaub automatisch verfallen. Bitte plane deinen Urlaub rechtzeitig ein.`,
+    "meine")).filter(Boolean)
+    /* E-14: hinweisJahr setzt der Server (Berliner Jahr beim Annehmen); der Client trägt dasselbe ein, damit sein Stand
+       dem gespeicherten gleicht. Ein abweichender Wert zählt nicht. */
+    .map((n) => ({ ...n, hinweisJahr: String(stichtag).slice(0, 4) }));
   if (!neueNachrichten.length) return null;
   return { anzahl: faellig.length, bestand: { ...bestand, mandanten: bestand.mandanten.map((x) => x.id !== mm.id ? x : {
     ...x,

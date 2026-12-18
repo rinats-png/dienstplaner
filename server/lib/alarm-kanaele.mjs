@@ -1,0 +1,57 @@
+/* ==========================================================================
+   ALARMKANÄLE — Webhook, E-Mail, Smartphone-Push (Nr. 33)
+
+   E-Mail nur an die eine Adresse, die der Betreiber in der Konsole hinterlegt
+   hat, über den vorhandenen Versandweg (post.mjs). Push nur an Geräte, die der Betreiber in
+   der Konsole selbst angemeldet hat (webpush.mjs, VAPID). Der Webhook bleibt
+   wie in WP-05. Texte sind fest; übertragen werden nur Art, Stufe,
+   Prüfungsnamen, Zeit und Zahlen. Ein Fehler eines Kanals hält die anderen
+   nicht auf.
+
+   Die Kanäle laufen im Anwendungsprozess: Bei einem Ausfall der Anwendung
+   oder des Servers melden sie nichts. Dafür ist die Überwachung von außen
+   zuständig (docs/BETRIEB-ALARMIERUNG.md).
+   ========================================================================== */
+import { sendeMail } from "./post.mjs";
+import { sendePush } from "./webpush.mjs";
+import { historieLesen, historieAendern } from "./alarm-historie.mjs";
+
+export const alarmMailAdresse = (/** @type {unknown} */ wert) => {
+  const a = typeof wert === "string" ? wert.trim() : "";
+  return a.length <= 200 && /^[^\s@,;<>]+@[^\s@,;<>]+\.[^\s@,;<>]+$/.test(a) ? a : "";
+};
+
+export function meldungsText(n) {
+  const z = n.zahlen ? `\nOffen: ${n.zahlen.offen}, unbestätigt: ${n.zahlen.unbestaetigt}, neu in 24 h: ${n.zahlen.neu}, `
+    + `Datenschutzvorfälle offen: ${n.zahlen.datenschutzvorfaelle}` : "";
+  return { betreff: `CENTRIC ${n.art}: ${n.stufe}`,
+    text: `Art: ${n.art}\nStufe: ${n.stufe}\nBetroffen: ${n.betroffen.join(", ") || "—"}\nZeit: ${n.zeit}${z}\n\n`
+      + "Einzelheiten und Bestätigung in der Betreiberkonsole unter „Meldungen“." };
+}
+
+/**
+ * Ein Sender für alle eingerichteten Kanäle.
+ * @param {{store: any, webhook?: ((n: any) => Promise<void>) | null, mail?: typeof sendeMail, push?: typeof sendePush}} o
+ */
+export function kanaeleSender({ store, webhook = null, mail = sendeMail, push = sendePush }) {
+  return async (n) => {
+    const { betreff, text } = meldungsText(n);
+    const wege = [];
+    if (webhook) wege.push(webhook(n));
+    const stand = await historieLesen(store).catch(() => null);
+    const an = alarmMailAdresse(stand && stand.mail);
+    if (an) wege.push(mail(an, betreff, text).then((r) => { if (!r.ok) console.error(`Alarm: Mail nicht angenommen (${r.klasse || "Fehler"})`); }));
+    wege.push((async () => {
+      const geraete = stand ? stand.push : [];
+      const weg = [];
+      for (const g of geraete) {
+        const r = await push(g, "CENTRIC Betrieb", betreff, "/", { dringend: n.stufe === "kritisch" });
+        if (!r.ok && /** @type {any} */ (r).erloschen) weg.push(g.endpoint);
+      }
+      if (weg.length) await historieAendern(store, (h) => { h.push = h.push.filter((g) => !weg.includes(g.endpoint)); });
+    })());
+    if (!webhook && !an) console.warn(`Zustand: ${n.art} ${n.stufe} (${n.betroffen.join(", ") || "—"}) — kein Alarmkanal eingerichtet`);
+    for (const r of await Promise.allSettled(wege))
+      if (r.status === "rejected") console.error(`Alarm: Kanal gescheitert (${r.reason && r.reason.name || "Fehler"})`);
+  };
+}

@@ -2,15 +2,20 @@
    Der Kontext k kommt aus AppInnen (useMemo von akt) und traegt dieselben Werte wie vorher der Abschluss. */
 import { uid } from "../../lib/format.js";
 import { RADIUS_VORGABE, EINSATZORT_RADIUS_VORGABE } from "../../../server/lib/geo.mjs";
-import { waehltEinheit, eigeneEinheitVon, uebergabeAm, besetzung, uebergabenVon, tabelleCSV, vollExport, lohnWarnung, datevCSV, datevSaetze, lohnexportStand, EXPORT_STAND, lohnausgabeDateiname, lohnausgabeText, importGegenBestand, importOrgAufloesen } from "../../lib/fachlogik.js";
+import { waehltEinheit, eigeneEinheitVon, uebergabeAm, besetzung, uebergabenVon, tabelleCSV, vollExport, lohnWarnung, planAnteilHinweis, lohnZwischenstandHinweis, monatUnvollendet, ungepruefteIstZeiten, lohnBegleitdatei, UNGEPRUEFT_RUECKFRAGE, datevCSV, datevSaetze, lohnexportStand, EXPORT_STAND, lohnausgabeDateiname, lohnausgabeText, importGegenBestand, importOrgAufloesen, betriebMitKonten } from "../../lib/fachlogik.js";
 import { einheitAm } from "../../../server/lib/fachpruefung.mjs";
 import { lade } from "../../lib/download.js";
+import { dateiTeil } from "../../lib/dateiname.js";
 import { darf } from "../../lib/berechtigung.js";
+import { stammdatenAenderbar, stammdatenPruefen } from "../../lib/stammdaten-person.js";
 import { exportWarnung } from "../../istdaten.js";
 import { ZUSCHLAGSBASIS_HINWEIS } from "../../../server/lib/monatsabschluss.mjs";
+import { folgeDienst } from "../../komponenten/uebersichten-daten.js";
+import { lohnDateiPruefung, lohnLayoutDatei, fehlerZeilen, layoutVon } from "../../lib/lohn-layouts.js";
+import * as SP from "../../speicher.js";
 
 export function aktionenStammdaten(k) {
-  const { mUpd, melde, setAusgabe, setImp, sitz } = k;
+  const { mUpd, melde, serverstandNachladen, setAusgabe, setImp, sitz } = k;
   return {
       /* --- Beschäftigungsform, Standorte, Import, Dienstbuch --- */
       setzePerson: (pid, k, v) => mUpd((m) => ({ ...m, personen: m.personen.map((p) => p.id === pid ? { ...p, [k]: v } : p) }), null),
@@ -21,6 +26,25 @@ export function aktionenStammdaten(k) {
         return { ...p, springer: false, teilzeit: { aktiv: true, modus,
           wochentage: (p.teilzeit && p.teilzeit.wochentage) || [0, 1, 2, 3, 4] } };
       }) }), "Beschäftigungsform geändert"),
+      /* Stammdaten (Vorname, Nachname, Funktion, Personalnummer) in einem Speichervorgang. Geprüft wird hier noch einmal gegen den
+         Bestand im Speicher (Rolle, Rang, Form, Eindeutigkeit der Nummer); verbindlich bleibt der Server (staff.edit, Rang einer
+         Leitung, Eindeutigkeit der Personalnummer mit Verlauf). Rückgabe: true oder { fehler }. */
+      setzeStammdaten: (pid, roh) => {
+        const p = ((sitz && sitz.mandant && sitz.mandant.personen) || []).find((x) => String(x.id) === String(pid));
+        if (!p) { melde("Die Person wurde nicht gefunden."); return { fehler: "Die Person wurde nicht gefunden." }; }
+        if (!stammdatenAenderbar(sitz, p)) {
+          const fehler = "Die Stammdaten dieser Person ändert nur, wer dafür berechtigt ist.";
+          melde(fehler); return { fehler };
+        }
+        const r = stammdatenPruefen(sitz.mandant, p, roh);
+        if (!r.ok) { melde(r.fehler); return { fehler: r.fehler }; }
+        if (!r.geaendert) { melde("Es gab nichts zu ändern."); return true; }
+        const name = `${r.felder.vorname || p.vorname} ${r.felder.nachname || p.nachname}`.trim();
+        mUpd((m) => ({ ...m, personen: m.personen.map((x) => (String(x.id) === String(pid) ? { ...x, ...r.felder } : x)) }),
+          "Stammdaten geändert");
+        melde(`Stammdaten von ${name} gespeichert.`);
+        return true;
+      },
       toggleWochentag: (pid, i) => mUpd((m) => ({ ...m, personen: m.personen.map((p) => {
         if (p.id !== pid || !p.teilzeit) return p;
         const w = p.teilzeit.wochentage || [];
@@ -49,10 +73,64 @@ export function aktionenStammdaten(k) {
         if (an) e.geoPruefungBestaetigt = true; else delete e.geoPruefungBestaetigt;
         return { ...m, einstellungen: e };
       }, an ? "Standortprüfung beim Stempeln eingeschaltet" : "Standortprüfung beim Stempeln ausgeschaltet"),
+      /* Resturlaub-Hinweise (E-14): nur org.edit; wann und von wem, setzt der Server. */
+      setzeResturlaubModus: (modus) => mUpd((m) => ({ ...m,
+        einstellungen: { ...(m.einstellungen || {}), resturlaubHinweise: modus } }),
+        `Resturlaub-Hinweise: ${modus === "aus" ? "ausgeschaltet" : modus === "automatisch" ? "automatisch" : "nach Bestätigung"}`),
+      /* Urlaubskonto und Fristen: eigener Serverweg, danach den gespeicherten Stand nachladen. */
+      urlaubskonto: async (aktion, angaben) => {
+        /* Erst das eigene Speichern abschließen: sonst liefe es danach mit dem alten ETag in einen Konflikt. */
+        await SP.schreibenAbschliessen();
+        if (SP.schreibenAusstehend()) return { fehler: "Es sind noch nicht alle Änderungen gespeichert. Bitte kurz warten und erneut versuchen." };
+        try { await SP.urlaubskontoSenden(aktion, angaben); }
+        catch (e) { return { fehler: e.message }; }
+        return { ok: true, neu: await serverstandNachladen(null) };
+      },
+      /* Wiedereintritt: eigener Serverweg, danach den gespeicherten Stand nachladen. */
+      wiedereintritt: async (angaben) => {
+        await SP.schreibenAbschliessen();
+        if (SP.schreibenAusstehend()) return { fehler: "Es sind noch nicht alle Änderungen gespeichert. Bitte kurz warten und erneut versuchen." };
+        try { await SP.wiedereintrittSenden(angaben); }
+        catch (e) { return { fehler: e.message }; }
+        return { ok: true, neu: await serverstandNachladen(null) };
+      },
       /* Offline-Stempel vertrauen (WP-07): nur org.edit; wann und von wem, setzt der Server. */
       setzeOfflineVertrauen: (an) => mUpd((m) => ({ ...m,
         einstellungen: { ...(m.einstellungen || {}), offlineStempelVertrauen: !!an } }),
         an ? "Stempeln ohne Netz: Prüfung gelockert" : "Stempeln ohne Netz: wieder streng geprüft"),
+      /* Kontobeginn der Stundenkonten (ANW-T01-1): nur org.edit, nach dem letzten Abschluss; wann und von wem, setzt der Server. */
+      setzeKontobeginn: (tag) => mUpd((m) => ({ ...m,
+        einstellungen: { ...(m.einstellungen || {}), kontobeginn: tag } }),
+        `Stundenkonten beginnen am ${String(tag).split("-").reverse().join(".")}`),
+      /* Startsaldo je Person (E-KONTO-2 B): Stunden zum Kontobeginn oder null (entfernen). Nur org.edit, nur mit Kontobeginn, nicht
+         mehr nach einem Abschluss ab dem Kontobeginn; wann und von wem, setzt der Server (rechte.mjs startsaldoZusammen). */
+      setzeStartsaldo: (personId, stunden, name) => mUpd((m) => {
+        const kb = m.einstellungen && typeof m.einstellungen.kontobeginn === "string" ? m.einstellungen.kontobeginn : null;
+        return { ...m, personen: (m.personen || []).map((p) => {
+          if (String(p.id) !== String(personId)) return p;
+          /* Entfernen: ausdrücklich null senden — ein fehlendes Feld liest der Server als „unverändert“ (Review B2). */
+          if (stunden === null) return { ...p, startsaldo: null };
+          return { ...p, startsaldo: { ab: kb, stunden } };
+        }) };
+      }, stunden === null ? `Startsaldo von ${name || "der Person"} entfernt` : `Startsaldo von ${name || "der Person"}: ${String(stunden).replace(".", ",")} h`),
+      /* Buchung im Stundenkonto von Hand (Nr. 97): Korrektur oder Auszahlung anhängen. Nur org.edit, nur nach dem letzten
+         Abschluss; Gespeichertes bleibt, wann und von wem setzt der Server (rechte.mjs kontobuchungenZusammen). */
+      bucheStundenkonto: (personId, buchung, name) => {
+        const eintrag = { id: uid("kb"), ...buchung };
+        mUpd((m) => ({ ...m, personen: (m.personen || []).map((p) => (String(p.id) !== String(personId) ? p
+          : { ...p, kontobuchungen: [...(Array.isArray(p.kontobuchungen) ? p.kontobuchungen : []), eintrag] })) }),
+        `${buchung.art === "auszahlung" ? "Auszahlung" : "Korrektur"} im Stundenkonto von ${name || "der Person"}: ${String(buchung.stunden).replace(".", ",")} h`);
+      },
+      /* Jahreswechsel der Stundenkonten (E-KONTO-3 A): Regel je Jahr oder null (eigene Regel entfernen). Nur org.edit, nur
+         Jahre ohne Abschluss; wann und von wem, setzt der Server (rechte.mjs uebertragZusammen). */
+      setzeKontoUebertrag: (jahr, regel) => mUpd((m) => {
+        const e = { ...(m.einstellungen || {}) };
+        const r = { ...(e.stundenkontoUebertrag && typeof e.stundenkontoUebertrag === "object" ? e.stundenkontoUebertrag : {}) };
+        if (regel) r[String(jahr)] = regel; else delete r[String(jahr)];
+        e.stundenkontoUebertrag = r;
+        return { ...m, einstellungen: e };
+      }, `Jahreswechsel ${jahr}: ${!regel ? "keine eigene Regel (voller Übertrag)" : regel.art === "voll" ? "voller Übertrag"
+        : regel.art === "neustart" ? "Neustart bei 0" : "Übertrag begrenzt"}`),
       /* Prüfmodus der Standortprüfung (WP-20): nur die Leitung; „pflicht" mit Bestätigung in derselben
          Anfrage (Mitbestimmung), Wann/Wer setzt der Server. */
       setzeGeoModus: (modus) => mUpd((m) => {
@@ -74,11 +152,19 @@ export function aktionenStammdaten(k) {
       setzePlanFreigabePflicht: (an) => mUpd((m) => ({ ...m,
         einstellungen: { ...(m.einstellungen || {}), planFreigabePflicht: !!an } }),
         an ? "Planfreigabe aktiviert" : "Planfreigabe ausgeschaltet"),
-      /* Jugendarbeitsschutz „mehrschichtig" (Nachprüfung WP-11): org.edit oder pattern.edit;
+      /* Jugendarbeitsschutz „mehrschichtig" (Nachprüfung WP-11, N-08 b): nur org.edit (Leitung);
          wann und von wem, setzt der Server. */
       setzeJugendMehrschichtig: (an) => mUpd((m) => ({ ...m,
         einstellungen: { ...(m.einstellungen || {}), jugendschutz: { mehrschichtig: !!an } } }),
         an ? "Als mehrschichtiger Betrieb hinterlegt" : "Nicht mehr als mehrschichtiger Betrieb hinterlegt"),
+      /* § 5 Abs. 2 ArbZG: { bereich, frist, nachweis } oder null (zurücknehmen). Nur org.edit; wann und von wem, setzt der Server. */
+      setzeRuhezeitAbs2: (wert) => mUpd((m) => ({ ...m,
+        einstellungen: { ...(m.einstellungen || {}), ruhezeitAusnahmeAbs2: wert } }),
+        wert ? "Ausnahme nach § 5 Abs. 2 ArbZG eingetragen" : "Ausnahme nach § 5 Abs. 2 ArbZG zurückgenommen"),
+      /* W214 (N-09): Art der Vertretung — nur org.edit (Leitung) und nur mit Schalter; Wann/Wer setzt der Server. null entfernt. */
+      setzeVertretungArt: (art) => mUpd((m) => ({ ...m,
+        einstellungen: { ...(m.einstellungen || {}), vertretungArt: art ? { art } : null } }),
+        art ? "Art der Vertretung festgelegt" : "Art der Vertretung entfernt"),
       loescheStandort: (id) => mUpd((m) => {
         const n = m.einheiten.filter((e) => e.standortId === id).length;
         if (n) { melde(`Dem Standort sind noch ${n} Einheiten zugeordnet.`); return m; }
@@ -110,11 +196,12 @@ export function aktionenStammdaten(k) {
         melde(`${neue.length} Personen übernommen.`
           + (neuE || neuQ ? ` Neu angelegt: ${neuE} Einheiten, ${neuQ} Qualifikationen.` : "")
           + (uebersprungen.length ? ` Übersprungen: ${uebersprungen.map((u) => u.fehler).join("; ")}.` : ""));
-        return { ...org.mandant, personen: [...m.personen, ...neue] };
+        return neue.length || neuE || neuQ ? { ...org.mandant, personen: [...m.personen, ...neue] } : m;
       }, "Personal importiert"),
-      dienstbuchEintrag: (datum, art, text, einheitId = null) => mUpd((m) => ({ ...m, dienstbuch: [
-        { id: uid("db"), datum, art, text, zeit: new Date().toLocaleTimeString("de-DE", { hour: "2-digit", minute: "2-digit", timeZone: "Europe/Berlin" }),
-          durch: `${sitz.person.vorname} ${sitz.person.nachname}`, vonId: sitz.person.id,
+      /* M-8: bezug = Kennung des berichtigten Eintrags (Art „berichtigung“); Wer und Wann setzt der Server. */
+      dienstbuchEintrag: (datum, art, text, einheitId = null, bezug = null) => mUpd((m) => ({ ...m, dienstbuch: [
+        { id: uid("db"), datum, art, text, ...(bezug ? { bezug } : {}), zeit: new Date().toLocaleTimeString("de-DE", { hour: "2-digit", minute: "2-digit", timeZone: "Europe/Berlin" }),
+          durch: sitz.person ? `${sitz.person.vorname} ${sitz.person.nachname}` : "", vonId: sitz.person ? sitz.person.id : null,
           einheitId: waehltEinheit(sitz) ? einheitId : eigeneEinheitVon(sitz) }, ...(m.dienstbuch || [])] }), "Dienstbucheintrag"),
 
       melden: melde,
@@ -125,7 +212,7 @@ export function aktionenStammdaten(k) {
         if (uebergabeAm(m, datum, dienstId, einheitId)) { melde("Für diese Schicht und Einheit gibt es schon eine Übergabe."); return m; }
         const b = besetzung(m, datum)[dienstId];
         const beteiligt = einheitId ? b.personen.filter((p) => einheitAm(p, datum) === einheitId) : b.personen;
-        const folge = m.dienstarten.find((d) => !d.posten && d.id !== dienstId);
+        const folge = folgeDienst(m, dienstId);   // E-11: die tatsächlich folgende Schicht (der Server setzt sie ebenso)
         melde("Übergabe abgeschlossen. Sie ist ab jetzt unveränderlich.");
         return { ...m, uebergaben: [{ id: uid("u"), datum, dienstId, einheitId,
           lage: f.lage, offen: f.offen, vorkommnis: f.vorkommnis, material: f.material,
@@ -151,8 +238,9 @@ export function aktionenStammdaten(k) {
       /* --- Datenmitnahme --- */
       exportTabelle: (name, zeilen) => {
         const inhalt = tabelleCSV(zeilen);
-        const datei = `${sitz.mandant.name.replace(/\W+/g, "_")}_${name}.csv`;
-        if (lade(datei, inhalt, "text/csv")) melde(`${zeilen.length} Zeilen ausgegeben.`);
+        /* W5 (Exportwege): Dateiname mit Umlauten (dateiTeil), Zeichensatz ausdrücklich. */
+        const datei = `${dateiTeil(sitz.mandant.name)}_${name}.csv`;
+        if (lade(datei, inhalt, "text/csv;charset=utf-8")) melde(`${zeilen.length} Zeilen ausgegeben.`);
         else setAusgabe({ titel: name, inhalt });
       },
       exportAlles: () => {
@@ -160,32 +248,61 @@ export function aktionenStammdaten(k) {
         let n = 0;
         for (const [k, zeilen] of Object.entries(t)) {
           if (!zeilen.length) continue;
-          lade(`${sitz.mandant.name.replace(/\W+/g, "_")}_${k}.csv`, tabelleCSV(zeilen), "text/csv");
+          lade(`${dateiTeil(sitz.mandant.name)}_${k}.csv`, tabelleCSV(zeilen), "text/csv;charset=utf-8");
           n++;
         }
-        melde(`${n} Dateien ausgegeben — der vollständige Datenbestand.`);
+        melde(`${n} Dateien ausgegeben. Sie enthalten nicht alle gespeicherten Daten; mehr enthält die Vollausgabe unter „Sicherung außer Haus“.`);
       },
 
       /* --- DATEV --- */
-      exportDATEV: (ym) => {
+      /* `wahl.mitPlan`: die ausdrücklich vorläufige Ausgabe mit Planzeit; ohne sie nie künftige Planzeiten. */
+      exportDATEV: (ym, wahl) => {
+        /* Dateiformat (src/lib/lohn-layouts.js): ohne Wahl oder mit „standard“ unverändert; die anderen Anordnungen setzen das Recht
+           auf die Abrechnungsdaten voraus (account.view.all, wie der Menüpunkt) — verbindlich bleibt der Server, der den Bestand
+           der Sicht ohnehin nur im Umfang der Rolle liefert. */
+        const layout = layoutVon(wahl && wahl.layout).id;
+        if (layout !== "standard" && !darf(sitz, "account.view.all")) { melde("Dieses Dateiformat steht dir nicht zur Verfügung. Es wurde keine Datei erstellt."); return; }
         /* Ist-Zeiten zur Prüfung (WP-17, W1): Die Datei rechnet dort vorläufig
            mit der Planzeit — vor dem Download ausdrücklich sagen. */
-        const roh = lohnWarnung(sitz.mandant, ym, exportWarnung(sitz.mandant, ym));
+        /* Sichtumfang der Ausgabe (K3-30): Alle personenbezogenen Teile der Rückfrage (Prüffälle, Lücken, Zahlen) rechnen über
+           dieselben Personen wie die Datei und die Begleitdatei, nicht über den ganzen Betrieb. */
+        const m = betriebMitKonten(sitz, sitz.mandant);
+        const roh = lohnWarnung(m, ym, exportWarnung(m, ym));
         /* Der Hinweis „Zuschlagsbasis vorläufig“ steht nicht in der CSV-Datei (Spalten und Dateiname bleiben unverändert):
            deshalb immer in der Rückfrage vor dem Download und in der Ersatzanzeige. */
-        const warnung = `${ZUSCHLAGSBASIS_HINWEIS} Dieser Hinweis steht nicht in der CSV-Datei.\n\n${roh || "Jetzt ausgeben?"}`;
+        const mitPlan = !!(wahl && wahl.mitPlan) && monatUnvollendet(sitz.mandant, ym);
+        const hinweis = mitPlan
+          ? `VORLÄUFIGE AUSGABE, nicht zur Abrechnung: ${planAnteilHinweis(sitz.mandant, ym)}`
+          : lohnZwischenstandHinweis(sitz.mandant, ym);
+        const plan = hinweis ? hinweis + "\n\n" : "";
+        /* Ungeprüfte Ist-Zeiten (Entscheidung 14.12.2026 Nr. 6): vor der Datei genannt; die CSV trägt keine Kennzeichnung,
+           die Tage stehen in der Begleitdatei. */
+        const ug = ungepruefteIstZeiten(m, ym);
+        const ungeprueft = ug ? `${ug.text} ${UNGEPRUEFT_RUECKFRAGE}\n\n` : "";
+        /* Formatprüfung der gewählten Anordnung: Die Fehler stehen vor der Frage (gesperrt wird nichts). */
+        const formatFehler = layout === "standard" ? [] : fehlerZeilen(lohnDateiPruefung(m, ym, layout, { mitPlan }).befunde);
+        const format = formatFehler.length ? `Formatprüfung (${layoutVon(layout).name}):\n${formatFehler.join("\n")}\n\n` : "";
+        const warnung = `${ZUSCHLAGSBASIS_HINWEIS} Dieser Hinweis steht nicht in der CSV-Datei.\n\n${ungeprueft}${plan}${format}${roh || "Jetzt ausgeben?"}`;
         if (!window.confirm(warnung)) return;
-        const inhalt = datevCSV(sitz.mandant, ym);
-        const z = datevSaetze(sitz.mandant, ym).length;
+        let inhalt = datevCSV(m, ym, { mitPlan });
+        const andere = layout === "standard" ? null : lohnLayoutDatei(m, ym, layout, { mitPlan });
+        if (andere) inhalt = andere.text;
+        const saetze = datevSaetze(m, ym, { mitPlan });
+        const z = saetze.length;
         /* Den Stand der ausgegebenen Datei merken (WP-16, Nachtrag dritter Review H-2): Bestätigt wird genau er. */
         const stand = lohnexportStand(sitz.mandant, ym);
         if (stand) EXPORT_STAND.set(`${sitz.mandant.id}|${ym}`, stand); else EXPORT_STAND.delete(`${sitz.mandant.id}|${ym}`);
-        if (lade(lohnausgabeDateiname(sitz.mandant, ym, "csv"), inhalt, "text/csv"))
-          melde(`${z} Lohnartensätze ausgegeben. ${ZUSCHLAGSBASIS_HINWEIS}`);
-        else setAusgabe({ titel: `Lohnausgabe — ${ZUSCHLAGSBASIS_HINWEIS}`, inhalt });
+        const name = andere ? andere.dateiname : lohnausgabeDateiname(sitz.mandant, ym, "csv", { mitPlan });
+        /* Begleitdatei zuerst: Lässt der Browser nur eine Datei durch, fehlt die Lohndatei, nicht der Hinweis. */
+        const b = lohnBegleitdatei(m, ym, name, saetze);
+        const bFehlt = !!b && !lade(b.name, b.inhalt, "text/plain;charset=utf-8");
+        if (lade(name, andere && andere.bytes ? andere.bytes : inhalt, andere ? andere.typ : "text/csv;charset=utf-8")) {
+          melde(`${z} Lohnartensätze ausgegeben. ${ZUSCHLAGSBASIS_HINWEIS}${b && !bFehlt ? ` Begleitdatei: ${b.name}.` : ""}`);
+          if (bFehlt) setAusgabe({ titel: "Begleitdatei: nicht geprüfte Ist-Zeiten", inhalt: b.inhalt });
+        } else setAusgabe({ titel: `Lohnausgabe — ${ZUSCHLAGSBASIS_HINWEIS}`, inhalt, begleit: b ? b.inhalt : undefined });
       },
       exportLohnBlatt: (ym) => {
-        const inhalt = lohnausgabeText(sitz.mandant, ym);
+        const inhalt = lohnausgabeText(betriebMitKonten(sitz, sitz.mandant), ym);
         if (lade(lohnausgabeDateiname(sitz.mandant, ym, "txt"),
           inhalt, "text/plain;charset=utf-8")) melde("Blatt zum Gegenlesen heruntergeladen.");
         else setAusgabe({ titel: "Lohnausgabe zum Gegenlesen", inhalt });

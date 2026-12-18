@@ -2,3 +2,15 @@
 # sondern erkennbare Platzhalter (…-nur-zum-pruefen-MARKEn), die prüfen, dass Werte nicht in /gesund erscheinen.
 d2aa9dd0b8d0c9f7a1a1ffee6d513ba41f169821:pruefungen/mail-push-produktion.test.js:generic-api-key:541
 d2aa9dd0b8d0c9f7a1a1ffee6d513ba41f169821:pruefungen/mail-push-produktion.test.js:generic-api-key:543
+# Synthetische Testwerte (je Treffer einzeln geprüft: erfundene Merkmale ohne Bezug zu einem echten System, im Test nur als Eingabe/Ausschlussprobe):
+# registrierung-bereit.test.js Z. 28 (Attrappe GUT.RESEND_API_KEY "re_geheim_w6f_…") und Z. 155 (Gegenprobe "ursprung-geheim-w6f"): Test belegt, dass die Werte nicht in der Ausgabe erscheinen.
+d140a56c2692c31b5b149f8e5637be1d24a0f282:pruefungen/registrierung-bereit.test.js:generic-api-key:28
+d140a56c2692c31b5b149f8e5637be1d24a0f282:pruefungen/registrierung-bereit.test.js:generic-api-key:155
+# push-oberflaeche-w5.test.js Z. 10: Merkmal "w5-merkmal-nur-zum-pruefen" als Attrappen-Sitzungstoken.
+1ef869a38cb381184fe195560415d2d5ec00b338:pruefungen/push-oberflaeche-w5.test.js:generic-api-key:10
+# konto-oberflaeche.test.js Z. 92: Eingabe "#token=abcDEF123_-xyz" für den Fragment-Parser (Formatprobe, Wert offensichtlich erfunden).
+0f561751b58ae917597afaf92216bcc748dc0ddb:pruefungen/konto-oberflaeche.test.js:generic-api-key:92
+# skill-pruefen.test.js Z. 188-190: Maskierungstest mit Werten "nur-zum-pruefen-…"; prüft gerade, dass solche Werte in der Ausgabe maskiert werden.
+deacc74b4490dbb345c5018f4d0a8f2f5a1a977e:pruefungen/skill-pruefen.test.js:generic-api-key:188
+deacc74b4490dbb345c5018f4d0a8f2f5a1a977e:pruefungen/skill-pruefen.test.js:generic-api-key:189
+deacc74b4490dbb345c5018f4d0a8f2f5a1a977e:pruefungen/skill-pruefen.test.js:generic-api-key:190

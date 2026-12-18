@@ -35,7 +35,7 @@
    ========================================================================== */
 import { addDays } from "../regelwerk.mjs";
 import { aktive, besetzung, personTag, qualGueltig } from "./plan.mjs";
-import { hindernisBefunde, stufeRang } from "./einsatz.mjs";
+import { hindernisBefunde, hindertVorschlag } from "./einsatz.mjs";
 import { neuesVorgabenBudget } from "../vorgabenwirkung.mjs";
 import { VORGABEN_WIRKUNG_GRENZE } from "../vorgaben.mjs";
 
@@ -81,7 +81,7 @@ const betriebOk = (m) => !!m && typeof m === "object" && Array.isArray(m.persone
 /** Befund „nicht bewertbar“ (Daten fehlen: schutzOffen, künftig vorgabeOffen): Stufe Hinweis, aber nie stillschweigend zulässig. */
 const istOffen = (b) => /Offen$/.test(String(b.regel));
 /** Hindert der Befund den Einsatz? Ab „Achtung“ oder nicht bewertbar (fail closed). */
-const hindert = (b) => stufeRang(b.stufe) >= 2 || istOffen(b);
+const hindert = (b) => hindertVorschlag(b) || istOffen(b);
 
 /** Das Vorgaben-Budget des Einstiegs: ein übergebenes mit falscher Form oder zu großem Rest wird nie übernommen (Obergrenze der Wirkung). */
 function vorgabenBudgetPruefen(b) {
@@ -98,9 +98,13 @@ const reihe = (a, b) => (a < b ? -1 : a > b ? 1 : 0);
  * @param {any} m Betrieb (Sicht des Aufrufers; hier wird nichts gelesen, was die Sicht nicht enthält)
  * @param {string} d Tag JJJJ-MM-TT
  * @param {string} dienstId Dienstart
- * @param {{ budget?: { rest: number }, vorgabenBudget?: any }} [opt] budget: das eine Budget des äußeren Einstiegs
+ * @param {{ budget?: { rest: number }, vorgabenBudget?: any, nurSchichtdienst?: boolean }} [opt] budget: das eine Budget des äußeren Einstiegs;
+ *   nurSchichtdienst (Planer und sein Erfüllungsbericht): nur Personen, die eine Automatik einteilt — wer nicht im Schichtdienst ist
+ *   (Leitung, Planung, Betriebsrat; ersatzVorschlaege, Befund 8), zählt weder als „direkt“ noch mit seinen Regeln. Sonst hieße die Ursache
+ *   einer Stelle „ohne Regelhindernis besetzbar“, obwohl der Planer dort niemanden einteilen darf, und die kleinste Regelmenge käme von
+ *   Personen, die gar nicht in Frage kommen.
  */
-export function lueckenUrsache(m, d, dienstId, { budget = budgetNeu(), vorgabenBudget: vorgabenBudgetRoh } = {}) {
+export function lueckenUrsache(m, d, dienstId, { budget = budgetNeu(), vorgabenBudget: vorgabenBudgetRoh, nurSchichtdienst = false } = {}) {
   const vorgabenBudget = vorgabenBudgetPruefen(vorgabenBudgetRoh);
   if (!betriebOk(m)) return { ok: false, grund: "betriebUngueltig" };
   if (!gueltigerTag(d)) return { ok: false, grund: "datumUngueltig" };
@@ -117,11 +121,12 @@ export function lueckenUrsache(m, d, dienstId, { budget = budgetNeu(), vorgabenB
   const mengen = new Map();   // "a|b" -> { regeln, personen }
   for (const p of aktive(m, d)) {
     if (personTag(m, p, d).dienstId) continue;                  // hat schon einen Dienst
+    if (nurSchichtdienst === true && p.imSchichtdienst === false) continue;
     if (!verbrauchen(budget)) { aus.unvollstaendig = true; break; }
     aus.geprueft++;
     /* Qualifikationslücke: nur Personen mit einer der fehlenden Qualifikationen können sie schließen. */
     if (qualFehlt.length && !qualFehlt.some((q) => qualGueltig(m, p, q.qid))) { aus.ohneQualifikation++; continue; }
-    const regeln = [...new Set(hindernisBefunde(m, p, d, da, { vorgabenBudget, vorgabenAutomatisch: true }).filter(hindert).map((x) => String(x.regel)))].sort(reihe);
+    const regeln = [...new Set(hindernisBefunde(m, p, d, da, { vorgabenBudget, vorgabenAutomatisch: true }).filter(hindert).map((x) => String(x.entspricht || x.regel)))].sort(reihe);
     if (regeln.includes("vorgabeOffen")) aus.vorgabenUnvollstaendig = true;      // Vorgaben nicht vollständig geprüft
     if (!regeln.length) { aus.direkt++; continue; }
     for (const r of regeln) zaehl.set(r, (zaehl.get(r) || 0) + 1);

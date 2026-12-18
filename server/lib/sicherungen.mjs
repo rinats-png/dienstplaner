@@ -15,17 +15,28 @@
    Die Endpunkte stehen in server/funktionen/daten.mjs.
    ========================================================================== */
 
-import { gespeicherterBetrieb, rollenwechselErlaubt, VERTRAGSFELDER, BETREIBERSTAMM, darfPlanFreigeben } from "./rechte.mjs";
-import { PERSONENFELDER, VOLL_PERSON, VOLL_BETRIEB } from "./sicht.mjs";
+import { BUCHUNGEN_FELD, ersterBuchungstag } from "./stundenkonto-buchungen.mjs";
+import { beschaeftigungBeiWiederherstellung } from "./beschaeftigung.mjs";
+import { gespeicherterBetrieb, rollenwechselErlaubt, VERTRAGSFELDER, BETREIBERSTAMM, darfPlanFreigeben, anonymWertGueltig } from "./rechte.mjs";
+import { PERSONENFELDER, VOLL_PERSON, VOLL_BETRIEB, NUR_LEITUNG_FELDER, siehtLeitungsfelder } from "./sicht.mjs";
 import { stempelBeiWiederherstellung } from "./stempelintegritaet.mjs";
 import { abschlussBeiWiederherstellung } from "./monatsabschluss.mjs";
+import { urlaubskontenAusGespeichert } from "./urlaubskonto.mjs";
 import { raeumen, vorschau, berichtstext, aufbewahrungFehler, datenschutzModus } from "./aufbewahrung.mjs";
+import { LOESCHREGELN, gesperrteArten } from "./loeschregeln.mjs";
 import { heuteBerlin } from "./zeiterfassung.mjs";
 import { planFreigabeAktiv } from "./planfreigabe.mjs";
 import { MODULEINSTELLUNGEN_FELDER } from "./branchenmodule.mjs";
-import { KI_FELD } from "./ki-steuerung.mjs";
+import { KI_FELD, kiSteuerungSystemSperreStand } from "./ki-steuerung.mjs";
+import { versionNachWiederherstellung, PRUEFUNG, NACHARBEIT_HINWEIS, ENTWURFSMODELL_AN, betriebMarkiert } from "./entwurfsmodell.mjs";
+export { NACHARBEIT_HINWEIS };
 import { moduldatenBeiWiederherstellung } from "./modulschreibwege.mjs";
 import { RUECKGAENGIG_FELD } from "./planer-rueckgaengig.mjs";
+import { lohnfreigabeAusGespeichert } from "./lohnfreigabe-person.mjs";
+import { lohnartenEditorAn } from "./schalter.mjs";
+import { FRUEHERE_NUMMERN, fruehereNummern, personalnummerNorm } from "./personalnummer.mjs";
+/* W86 (Opus-Befund 2): Nachträge nach Art. 16 nur zu Datensätzen, die es nach dem Wiederherstellen gibt. */
+import { berichtigungenBereinigen } from "./modul-berichtigung.mjs";
 
 /* Wer Sicherungen seines Betriebs anlegen und sehen darf. Die Leitung
    verwaltet den Betrieb; `kunde` ist der eigene Probierraum mit allen
@@ -55,6 +66,60 @@ export function markeNeu(jetzt = new Date(), zufall = Math.random, versuch = 0) 
   return `${zeit}-${String(ziffern).padStart(4, "0")}`;
 }
 export const MARKE = /^\d{4}-\d{2}-\d{2}-\d{2}-\d{2}-\d{2}(-\d{4})?$/;
+
+/* --------------------------------------------------------------------------
+   W78 P6 (5): AUSNAHMEWEG DATENRETTUNG (ENTSCHEIDUNG-ABSCHLUSS-2026-12-03.md:23 „außergewöhnliche Datenrettung über
+   dokumentierten Weg“). Mit freigegebener Planwirkung spielt /api/wiederherstellen die Schichtmodelle nach Variante B
+   zurück (geschützte Tage aus dem jetzigen Stand). Soll eine Sicherung ausnahmsweise GANZ zurück, gibt ein Verwalter mit
+   eingerichtetem zweiten Faktor und frischem Code (POST /einrichten/datenrettung) genau EINE Wiederherstellung frei:
+   Raum, Betrieb, Marke, Grund (Pflicht), höchstens eine Stunde, einmalig. Die Leitung löst sie mit `datenrettung: true`
+   aus. Der festgeschriebene Wirkungsbeginn und sein Nachweis bleiben auch dann (bestand.mjs, wirkungsbeginnFestschreiben).
+   Abgelaufen, verbraucht, unlesbar oder für etwas anderes: keine Freigabe (fail-closed). Eine zurückgespielte alte
+   Freigabe ist längst abgelaufen.
+   -------------------------------------------------------------------------- */
+export const DATENRETTUNG_GUELTIG_MS = 60 * 60 * 1000;
+export const DATENRETTUNG_GRUND = Object.freeze({ min: 20, max: 300 });
+/** W96: was eine freigegebene Datenrettung zurückspielt — Freigabetext und Protokoll nennen es ausdrücklich. */
+export const DATENRETTUNG_WIRKUNG = "Wirkung: Schichtmodelle und Ist-Zeiten wie in der Sicherung (Ist-Zeiten seit der Sicherung werden "
+  + "zurückgedreht; gestempelte Tage folgen den heutigen Stempeln)";
+const datenrettungSchluessel = (/** @type {string} */ raum) => `datenrettung:${raum}`;
+
+/**
+ * Eine Freigabe ablegen (ersetzt eine frühere desselben Raums).
+ * @param {any} store @param {{ raum: string, betrieb: string, marke: string, grund: string, durch: string, jetzt?: Date }} a
+ * @returns {Promise<{ bis: string }>}
+ */
+export async function datenrettungFreigeben(store, { raum, betrieb, marke, grund, durch, jetzt = new Date() }) {
+  const bis = new Date(jetzt.getTime() + DATENRETTUNG_GUELTIG_MS).toISOString();
+  await store.setJSON(datenrettungSchluessel(raum), { betrieb, marke, grund, durch, am: jetzt.toISOString(), bis });
+  return { bis };
+}
+
+/**
+ * Die gültige Freigabe für genau diesen Betrieb und diese Marke — oder null.
+ * @param {any} store @param {string} raum @param {{ betrieb: string, marke: string, jetzt?: Date }} o
+ * @returns {Promise<null | { betrieb: string, marke: string, grund: string, durch: string, am: string, bis: string }>}
+ */
+export async function datenrettungGueltig(store, raum, { betrieb, marke, jetzt = new Date() }) {
+  let f;
+  try { f = await store.get(datenrettungSchluessel(raum), { type: "json" }); } catch { return null; }
+  if (!f || typeof f !== "object" || f.betrieb !== betrieb || f.marke !== marke || typeof f.bis !== "string"
+    || typeof f.grund !== "string" || typeof f.durch !== "string") return null;
+  const bis = Date.parse(f.bis);
+  return Number.isFinite(bis) && jetzt.getTime() < bis ? f : null;
+}
+
+/** Die Freigabe verbrauchen (vor dem ersten Schreiben). @param {any} store @param {string} raum */
+export async function datenrettungVerbrauchen(store, raum) { await store.delete(datenrettungSchluessel(raum)); }
+
+/**
+ * V17: Eine verbrauchte Freigabe zurücklegen, wenn nachweislich nichts zurückgespielt wurde — unverändert (gleicher
+ * Ablauf) und nie über eine inzwischen erteilte neue.
+ * @param {any} store @param {string} raum @param {object} freigabe wie von datenrettungGueltig gelesen
+ */
+export async function datenrettungZuruecklegen(store, raum, freigabe) {
+  return store.setJSONWennNeu(datenrettungSchluessel(raum), freigabe);
+}
 
 /** Wie oft bei einer belegten Marke neu gebildet wird, bevor das Anlegen scheitert. */
 export const MARKE_VERSUCHE = 50;
@@ -93,13 +158,15 @@ export function eigenerBetrieb(bestand, sitzung) {
 }
 
 /** Was in eine manuelle Sicherung kommt: nur der eigene Betrieb. */
-export function betriebsSicherung(bestand, ort, { stand = null, durch = null, jetzt = new Date() } = {}) {
+export function betriebsSicherung(bestand, ort, { stand = null, durch = null, jetzt = new Date(), einsatzNachweise = [] } = {}) {
   /* session am Betrieb ist kein Bestandsfeld (Commit D1c) — auch nicht in einer neuen Sicherung. */
   const { session, ...mandant } = ort.betrieb; // eslint-disable-line no-unused-vars
   return {
     centric: "sicherung", fassung: 2, umfang: "betrieb",
     mandantId: ort.betrieb.id, erzeugt: jetzt.toISOString(), stand, durch,
     mandant,
+    /* N08C: liegt neben dem Bestand (lib/einsatz-nachweis.mjs); ohne Einträge fehlt das Feld. */
+    ...(einsatzNachweise.length ? { einsatzNachweise } : {}),
   };
 }
 
@@ -118,11 +185,20 @@ export function betriebAusSicherung(sicherung, mandantId) {
   return null;
 }
 
+/** S-3 (Betreiberentscheidung Datensicherung 2026-12-03): Sicherungen vor dem Datenschutzlauf sind eine eigene Kategorie
+    mit höchstens VORLAUF_TAGE Tagen Aufbewahrung — keine andere Regel (20 neueste, Tages-/Wochenpunkte) verlängert sie.
+    Erkannt an der Marke `vorlauf: "datenschutzlauf"` oder, für den Altbestand, am Text VORLAUF_DURCH; nur automatische. */
+export const VORLAUF_DURCH = "automatisch vor dem Datenschutzlauf";
+export const VORLAUF_TAGE = 7;
+export const istVorlauf = (meta) => !!meta && meta.automatisch === "ja"
+  && (meta.vorlauf === "datenschutzlauf" || meta.durch === VORLAUF_DURCH);
+
 /** Zu welchem Kontingent gehört eine Sicherung? Automatische, je Betrieb
     manuelle und ältere raumweite werden getrennt ausgedünnt — eine Flut
     manueller Sicherungen verdrängt so keinen automatischen Schutzpunkt
     und keine Sicherung eines anderen Betriebs. */
 export function kontingent(meta) {
+  if (istVorlauf(meta)) return "vorlauf";
   if (meta && meta.automatisch === "ja") return "automatisch";
   if (meta && meta.mandantId) return `betrieb:${meta.mandantId}`;
   return "raum";
@@ -163,6 +239,36 @@ export function listenEintrag(marke, meta, eigeneId) {
     durch: m.mandantId || automatisch ? (m.durch || null) : null };
 }
 
+/** W94 F13: Zahl der Ist-Schlüssel, in denen sich jetziger Stand und Sicherung unterscheiden (geändert, neu, gelöscht). */
+function istUnterschiede(jetztE, sicherE) {
+  const a = jetztE && typeof jetztE === "object" && !Array.isArray(jetztE) ? jetztE : {};
+  const b = sicherE && typeof sicherE === "object" && !Array.isArray(sicherE) ? sicherE : {};
+  let n = 0;
+  for (const k of new Set([...Object.keys(a), ...Object.keys(b)])) if (JSON.stringify(a[k]) !== JSON.stringify(b[k])) n++;
+  return n;
+}
+/** W94 F13: der zurückgespielte Betrieb mit der Erfassung des jetzigen Stands (fehlt sie dort, fehlt sie auch danach). */
+function mitErfassung(m, alt) {
+  if ("erfassung" in alt) return { ...m, erfassung: alt.erfassung };
+  const { erfassung: _weg, ...ohne } = m;
+  return ohne;
+}
+const schluessel = (x) => (x && typeof x === "object" && !Array.isArray(x) ? Object.keys(x) : []);
+/** W96: Stempel, die nur die Sicherung hat, kommen zurück (WP-06) — dann mit ihrer Ist-Zeit aus der Sicherung (dort vom
+    Server aus Original bzw. Korrektur abgeleitet), nie ohne sie. Gibt den Betrieb und die Zahl solcher Stempel zurück.
+    W104: getrennt gezählt — mitIst (Ist-Zeit aus der Sicherung übernommen) und ohneIst (die Sicherung hat keine). */
+function stempelNurSicherungMitIst(m, sicherE, jetztS) {
+  const da = new Set(schluessel(jetztS));
+  const nur = schluessel(m.einstempeln).filter((k) => !da.has(k));
+  const quelle = sicherE && typeof sicherE === "object" && !Array.isArray(sicherE) ? sicherE : {};
+  const mitIst = nur.filter((k) => k in quelle);
+  const ohneIst = nur.length - mitIst.length;
+  if (!mitIst.length) return { mandant: m, anzahl: nur.length, mitIst: 0, ohneIst };
+  const erfassung = { ...(m.erfassung && typeof m.erfassung === "object" ? m.erfassung : {}) };
+  for (const k of mitIst) erfassung[k] = quelle[k];
+  return { mandant: { ...m, erfassung }, anzahl: nur.length, mitIst: mitIst.length, ohneIst };
+}
+
 /**
  * Den eigenen Betrieb aus einer Sicherung zurückspielen.
  *
@@ -188,11 +294,15 @@ export function listenEintrag(marke, meta, eigeneId) {
  * @param {any} jetzt
  * @param {any} sicherung
  * @param {any} sitzung
- * @param {{ marke?: string, sicherungsZeit?: (string|null), automatisch?: boolean, zeitquelle?: (string|null), heute?: Date, datenschutz?: string }} [o]
+ * @param {{ marke?: string, sicherungsZeit?: (string|null), automatisch?: boolean, zeitquelle?: (string|null), heute?: Date, datenschutz?: string,
+ *   befunde?: ({ sperrend: number, warnend: number }|null), istAusSicherung?: boolean }} [o]
+ *   istAusSicherung: nur Datenrettung (W94 F13) — Ist-Zeiten aus der Sicherung statt aus dem jetzigen Stand
+ *   befunde: Ergebnis der vorher (budgetiert, asynchron) gerechneten Fachprüfung (P18-6 b, M-13) — nur Entwurfsmodell
  *   datenschutz: Modus des Datenschutzlaufs („an" löscht nach Fristen, sonst nur melden)
  */
 export function betriebWiederherstellen(jetzt, sicherung, sitzung,
-  { marke, sicherungsZeit, automatisch = false, zeitquelle = null, heute = new Date(), datenschutz = datenschutzModus() } = {}) {
+  { marke, sicherungsZeit, automatisch = false, zeitquelle = null, heute = new Date(), datenschutz = datenschutzModus(), befunde = null,
+    istAusSicherung = false } = {}) {
   const ort = eigenerBetrieb(jetzt, sitzung);
   if (!ort) return { verweigert: "Zu dieser Sitzung gehört kein gespeicherter Betrieb.", status: 409 };
   const alt = ort.betrieb;
@@ -233,13 +343,41 @@ export function betriebWiederherstellen(jetzt, sicherung, sitzung,
       else delete rein[f];
     }
     if (heute2) {
-      const sichtbar = String(p.id) === String(sitzung.person) ? PERSONENFELDER : VOLL_PERSON;
+      /* Was die zurückspielende Leitung selbst liest und schreibt, geht auf den Stand der Sicherung zurück — auch die
+         Urlaubsangaben nur für die Leitung (sie stehen bewusst in keinem der beiden Kataloge). */
+      const sichtbar = [...(String(p.id) === String(sitzung.person) ? PERSONENFELDER : VOLL_PERSON),
+        ...(siehtLeitungsfelder(sitzung.rolle) ? NUR_LEITUNG_FELDER : [])];
       for (const f of new Set([...Object.keys(rein), ...Object.keys(heute2)])) {
         if (sichtbar.includes(f)) continue;
         if (f in heute2) rein[f] = heute2[f];
         else delete rein[f];
       }
+      /* W248c: Seit der Sicherung benutzte Nummern gehen nicht verloren (fail-closed, W204) — Vereinigung aus der Liste der
+         Sicherung, der jetzigen Liste und der jetzigen Nummer, falls sie von der zurückgespielten abweicht. Nie gekürzt
+         (über FRUEHERE_MAX ist ohnehin jede weitere Änderung gesperrt). Anonymisierte kommen oben schon unverändert zurück. */
+      const liste = new Set([...fruehereNummern(p), ...fruehereNummern(heute2)]);
+      const nJetzt = personalnummerNorm(heute2.personalnummer);
+      if (nJetzt && nJetzt !== personalnummerNorm(rein.personalnummer)) liste.add(nJetzt);
+      if (liste.size) rein[FRUEHERE_NUMMERN] = [...liste];
+      else delete rein[FRUEHERE_NUMMERN];
+      /* Buchungen im Stundenkonto (Nr. 97): wie Dienstbuch und Übergaben nur angehängt — eine Sicherung nimmt keine weg
+         (sonst wäre Ausgezahltes erneut auszahlbar). Jetziger Stand, dazu nach Kennung, was nur die Sicherung hat. */
+      const gebucht = Array.isArray(heute2[BUCHUNGEN_FELD]) ? heute2[BUCHUNGEN_FELD] : [];
+      const bekannt = new Set(gebucht.map((b) => b && b.id));
+      const alle = [...gebucht, ...(Array.isArray(p[BUCHUNGEN_FELD]) ? p[BUCHUNGEN_FELD] : []).filter((b) => b && !bekannt.has(b.id))];
+      if (alle.length) rein[BUCHUNGEN_FELD] = alle;
+      else delete rein[BUCHUNGEN_FELD];
     }
+    /* Wertform von `anonym` (rechte.mjs anonymWertFehler): Aus der Sicherung kommt nur wahr, falsch oder fehlend; sonst gilt
+       der jetzige Stand der Person, ohne ihn fehlt das Feld. Abgewiesen wird die Rücksicherung deswegen nicht. */
+    if (!anonymWertGueltig(rein.anonym)) {
+      if (heute2 && "anonym" in heute2) rein.anonym = heute2.anonym;
+      else delete rein.anonym;
+    }
+    /* W248c Nacharbeit: Eine in der Sicherung anonyme Person ohne Nummer bringt nie frühere Nummern mit — auch wenn es sie nur
+       dort gibt. Nur genau `anonym === true` UND ohne Nummer (wie vomServerAnonymisiert): Bei jedem anderen Wert und mit Nummer
+       bleibt die Liste stehen (W204). */
+    if (p.anonym === true && !personalnummerNorm(p.personalnummer)) delete rein[FRUEHERE_NUMMERN];
     return rein;
   });
 
@@ -261,10 +399,35 @@ export function betriebWiederherstellen(jetzt, sicherung, sitzung,
     if (feld in alt) zurueck[feld] = alt[feld];
     else delete zurueck[feld];
   }
+  /* Buchungen im Stundenkonto (Nr. 97): Läge der Kontobeginn der Sicherung hinter einer Buchung, gilt der jetzige weiter. */
+  {
+    const gebucht = ersterBuchungstag(zurueck), kb = zurueck.einstellungen && zurueck.einstellungen.kontobeginn;
+    if (gebucht && typeof kb === "string" && kb > gebucht) {
+      const z = { ...zurueck.einstellungen }, a = alt.einstellungen || {};
+      for (const f of ["kontobeginn", "kontobeginnGeaendertAm", "kontobeginnGeaendertVon"]) {
+        if (f in a) z[f] = a[f]; else delete z[f];
+      }
+      zurueck.einstellungen = z;
+    }
+  }
   /* Rückgängig-Daten der Planvorschlag- und Verbessern-Übernahme (planerRueckgaengig, WP-I7/WP-I9; Betreiberentscheidung 2026-11-28 a):
      Sie gehören zu genau dem Plan, auf dem die Übernahme lief. Nach dem Rückspielen ist das nicht mehr dieser Plan — weder der
      heutige Datensatz (er stammt aus der Zeit VOR dem Rückspiel) noch einer aus der Sicherung darf greifen. Sie entfallen. */
   delete zurueck[RUECKGAENGIG_FELD];
+  /* Übergaben (E-11, Betreiberentscheidung 2026-12-03): abgeschlossen sind sie unveränderlich — eine Sicherung ändert keine,
+     holt keine im Löschlauf entfernte zurück und nimmt keine seither abgeschlossene oder ergänzte weg. Sie bleiben, wie sie heute sind. */
+  if ("uebergaben" in alt) zurueck.uebergaben = alt.uebergaben; else delete zurueck.uebergaben;
+  /* Dienstbuch (M-8b, Koordinator 2026-12-03): append-only wie die Übergaben — eine Sicherung entfernt keinen neueren
+     Eintrag und keine Berichtigung, ändert keinen und holt keinen im Löschlauf entfernten zurück (Datenschutz). */
+  if ("dienstbuch" in alt) zurueck.dienstbuch = alt.dienstbuch; else delete zurueck.dienstbuch;
+  /* Zuschlagsbasis (W9-Lohn 4, W10 M-14): entsteht nur über POST /api/zuschlagsbasis (mit Verlauf) — eine Sicherung dreht sie
+     nicht zurück; sie bleibt, wie sie heute ist. */
+  if ("zuschlagsbasis" in alt) zurueck.zuschlagsbasis = alt.zuschlagsbasis; else delete zurueck.zuschlagsbasis;
+  /* Zuschlagsregeln (W71 S6): Der Verlauf bleibt der heutige — eine Sicherung löscht keine Änderung aus ihm. Mit
+     CENTRIC_LOHNARTEN_EDITOR entstehen auch die Regeln nur über POST /api/zuschlagsregeln (mit Verlauf); dann dreht die
+     Sicherung sie nicht zurück. */
+  if ("zuschlaegeVerlauf" in alt) zurueck.zuschlaegeVerlauf = alt.zuschlaegeVerlauf; else delete zurueck.zuschlaegeVerlauf;
+  if (lohnartenEditorAn()) { if ("zuschlaege" in alt) zurueck.zuschlaege = alt.zuschlaege; else delete zurueck.zuschlaege; }
 
   /* Planfreigabe (WP-23): Die Pflicht samt Wann/Wer gilt weiter, wie sie heute ist — eine alte
      Sicherung (vor WP-23 oder vor der Aktivierung) schaltet den Entwurfsschutz nicht still ab.
@@ -284,10 +447,18 @@ export function betriebWiederherstellen(jetzt, sicherung, sitzung,
   {
     const z = { ...(zurueck.einstellungen && typeof zurueck.einstellungen === "object" ? zurueck.einstellungen : {}) };
     /* Intelligence-Steuerung (WP-I16): Schalter, Pause und Protokoll gelten weiter, wie sie heute sind —
-       eine alte Sicherung hebt keine Pause des Betriebsrats auf und schaltet nichts ein. */
-    for (const f of [...MODULEINSTELLUNGEN_FELDER, KI_FELD]) {
+       eine alte Sicherung hebt keine Pause des Betriebsrats auf und schaltet nichts ein.
+       Entwurfsmodell (P18, Review M-1): die Marke `entwurfsmodell` setzt nur der Migrationsweg — aus einer Sicherung
+       wird sie weder gesetzt noch gelöscht (rechte.mjs entwurfsmodellAusGespeichert). */
+    for (const f of [...MODULEINSTELLUNGEN_FELDER, KI_FELD, "s34a", "entwurfsmodell", "mitbestimmungsnachweis"]) {
       if (f in altE) z[f] = altE[f]; else delete z[f];
     }
+    /* Review #716 C-2: Sind die heutigen Einstellungen selbst unlesbar (kein Objekt; vorhanden, aber Text, Liste, Zahl, Wahrheitswert), ist der
+       frühere Zustand der Steuerung — auch eine Pause des Betriebsrats — nicht bekannt. Dann wird die Steuerung nicht still gelöscht, sondern
+       die Sperre durch das System gesetzt (fail closed, mit Vermerk, keine Pause vorgetäuscht, nichts aus der Sicherung eingeschaltet).
+       Ein fehlendes Feld `einstellungen` ist „nicht vorhanden“, nicht unlesbar. */
+    if (alt.einstellungen !== undefined && alt.einstellungen !== null && (typeof alt.einstellungen !== "object" || Array.isArray(alt.einstellungen)))
+      z[KI_FELD] = kiSteuerungSystemSperreStand(alt.einstellungen, heute.toISOString());
     if ((zurueck.einstellungen && typeof zurueck.einstellungen === "object") || Object.keys(z).length) zurueck.einstellungen = z;
   }
   /* Interne Vorgaben (WP-I4): wie die Branchenmodule — sie gelten weiter, wie sie heute sind, samt Modulprotokoll (oben). Aus der Sicherung
@@ -354,13 +525,49 @@ export function betriebWiederherstellen(jetzt, sicherung, sitzung,
      Das kommt VOR den Fristen: Was die Aufbewahrungsfrist überschritten hat, löscht der
      Datenschutzlauf (Modus „an") — auch aus dem, was die Sicherung zurückbringt
      (Art. 5 Abs. 1 lit. e DSGVO). Umgekehrt käme Gelöschtes zurück. */
-  const st0 = stempelBeiWiederherstellung(alt, zurueck);
+  /* Lohnfreigabe (W52): Einzelrechte, ihr Verlauf und die Einführung des Standards gelten weiter, wie sie heute sind — eine
+     alte Sicherung gibt kein Recht zurück und nimmt keine Einführung zurück (lohnfreigabe-person.mjs). */
+  const st0 = stempelBeiWiederherstellung(alt, beschaeftigungBeiWiederherstellung(alt, lohnfreigabeAusGespeichert(alt, zurueck, { neueBehalten: true })));
   /* Monatsabschluss (WP-16): Der Abschlussstand bleibt der heutige, und in heute abgeschlossenen Monaten
      bleiben Stempel und Ist-Zeiten, wie sie heute sind — eine Sicherung öffnet keinen Monat und dreht
      kein abgeschlossenes Ist zurück. Vor den Fristen (gleicher Grund wie oben). */
-  const st = { ...st0, mandant: abschlussBeiWiederherstellung(alt, st0.mandant).mandant };
-  const stempelProtokoll = st.behalten
-    ? { ...st.mandant, protokoll: [{ ...eintrag, text: `${eintrag.text} · ${st.behalten} Stempel aus dem aktuellen Stand behalten` },
+  /* Urlaubskonten (Ereignisse, nur angehängt) und Urlaubsfristen bleiben wie heute: eine Sicherung löscht keinen Hinweis,
+     keine Kenntnisnahme und keine Korrektur still. */
+  const st1 = { ...st0, mandant: urlaubskontenAusGespeichert(alt, abschlussBeiWiederherstellung(alt, st0.mandant).mandant, { neueBehalten: true }) };
+  /* W94 F13: Ist-Zeiten (Erfassung samt Selbstauskünften und ihren Entscheidungen) sind Belege wie Stempel — sie ändern sich
+     nur über Zeitbestätigung, Korrekturantrag und deren Freigabe durch eine zweite Person (bzw. das Speichern fremder Zeiten).
+     Eine normale Rücksicherung drehte sonst die Entscheidung einer zweiten Person still zurück, über die eigene Zeit wie über
+     die anderer (zwei Leitungen gegenseitig). Daher: die Erfassung ganz aus dem jetzigen Stand — geändert, neu und gelöscht
+     bleibt, wie es ist; das Zusammensetzen kann so nicht scheitern. Ausnahmeweg: die Datenrettung mit Freigabe eines
+     Verwalters (istAusSicherung, nur die Route mit gültiger Freigabe) nimmt die Ist-Zeiten der Sicherung. */
+  /* W96: die Zahl wird in beiden Fällen gezählt und protokolliert — behaltene Ist-Zeiten (normal) bzw. aus der Sicherung
+     übernommene, also zurückgedrehte (Datenrettung); vorher stand bei der Datenrettung immer 0.
+     Stempel nur in der Sicherung (W96, Opus-Befund niedrig): Sie kommen zurück (WP-06, Stempel sind Belege), bisher aber
+     ohne ihre Ist-Zeit (die Erfassung kam ganz aus dem jetzigen Stand). Jetzt kein Stempel ohne Ist-Zeit: Ein solcher Stempel
+     bringt seine Ist-Zeit aus der Sicherung mit — dort vom Server aus Original bzw. Korrektur abgeleitet. Heute gibt es für
+     diesen Tag keinen Stempel und damit keine Entscheidung einer zweiten Person, die zurückgedreht würde (Korrekturen hängen
+     am Stempel und kommen mit ihm). Die Datenrettung nimmt sie ohnehin aus der Sicherung (stempelBeiWiederherstellung). */
+  const ohneNur = istAusSicherung ? null : mitErfassung(st1.mandant, alt);
+  const nurS = istAusSicherung ? { mandant: st1.mandant, anzahl: 0, mitIst: 0, ohneIst: 0 }
+    : stempelNurSicherungMitIst(ohneNur, st1.mandant.erfassung, alt.einstempeln);
+  const stempelNurSicherung = nurS.anzahl;
+  /* W104 (Opus, niedrig): Zahl und Text sagen genau, was übernommen wurde — Ist-Zeiten mit ihrem Stempel aus der Sicherung
+     getrennt von Stempeln, zu denen die Sicherung keine Ist-Zeit hat (vorher hieß beides „samt Ist-Zeit“). */
+  const { mitIst: istMitStempel, ohneIst: stempelOhneIst } = nurS;
+  const st = { ...st1, mandant: nurS.mandant };
+  /* normal: Ist-Zeiten, die vom Stand der Sicherung abweichen und behalten wurden; Datenrettung: zurückgedrehte. */
+  const istAnzahl = istAusSicherung ? istUnterschiede(alt.erfassung, st1.mandant.erfassung)
+    : istUnterschiede(st.mandant.erfassung, st1.mandant.erfassung);
+  const behaltenText = [st.behalten ? `${st.behalten} Stempel` : "", istAnzahl ? `${istAnzahl} Ist-Zeit(en)` : ""].filter(Boolean).join(", ");
+  const teile = istAusSicherung
+    ? [st.behalten ? `${st.behalten} Stempel aus dem aktuellen Stand behalten` : "",
+      `${istAnzahl} Ist-Zeit(en) wie in der Sicherung übernommen (Datenrettung)`]
+    : [behaltenText ? `${behaltenText} aus dem aktuellen Stand behalten` : "",
+      istMitStempel ? `${istMitStempel} Stempel nur in der Sicherung samt Ist-Zeit übernommen` : "",
+      stempelOhneIst ? `${stempelOhneIst} Stempel nur in der Sicherung ohne Ist-Zeit übernommen (die Sicherung hat keine)` : ""];
+  const zusatz = teile.filter(Boolean).join(" · ");
+  const stempelProtokoll = zusatz
+    ? { ...st.mandant, protokoll: [{ ...eintrag, text: `${eintrag.text} · ${zusatz}` },
       ...(Array.isArray(alt.protokoll) ? alt.protokoll : [])] }
     : st.mandant;
 
@@ -370,26 +577,40 @@ export function betriebWiederherstellen(jetzt, sicherung, sitzung,
      dann wird nur gemeldet, was nach den Fristen fällig wäre. Eine ungültige
      Fristangabe löscht nie (fail-closed, wie im Lauf). */
   const heuteIso = heuteBerlin(heute);
-  const mitFristen = { ...stempelProtokoll, aufbewahrung: alt.aufbewahrung ?? stempelProtokoll.aufbewahrung };
+  /* Entwurfsmodell (WP-23 Option C, P18-6): Version, Entwürfe und Entwurfszellen aus dem jetzigen Stand — die Version läuft
+     nie zurück; ein geänderter veröffentlichter Inhalt wird eine neue Version „wiederherstellung“ (ohne Mitteilung).
+     VOR den Fristen (Review W10 M-1): sonst setzte die Übernahme aus dem jetzigen Stand die eben geräumten Felder wieder ein,
+     und der Bericht meldete sie trotzdem als gelöscht. */
+  /* P18-6 b (§4, Koordinator E-1, M-13): Die Befunde rechnet die Route einmal vor der Raumsperre (budgetiert, asynchron)
+     und reicht sie herein. sperrend = 0: neue Version `wiederherstellung` mit den Befunden im Verlauf. sperrend > 0: die
+     künftigen Plandaten kommen als Entwurf; veröffentlicht bleibt der heutige Plan (Notweg, keine Daten verloren). */
+  const mitVersion = versionNachWiederherstellung(alt, stempelProtokoll, { am: heute.toISOString(), heute: heuteIso, sitzung, befunde });
+  const pruefung = mitVersion && mitVersion[PRUEFUNG] ? mitVersion[PRUEFUNG] : null;
+  const mitFristen = { ...mitVersion, aufbewahrung: alt.aufbewahrung ?? mitVersion.aufbewahrung };
   const ungueltig = aufbewahrungFehler(mitFristen.aufbewahrung);
+  /* S-8: nur bestätigte Regeln wenden das Zurückspielen an — wie der Datenschutzlauf (loeschregeln.mjs). */
+  const gesperrt = gesperrteArten(LOESCHREGELN, heuteIso);
   let ergebnis = mitFristen;
   let fristen;
   if (ungueltig) {
     fristen = { modus: datenschutz, geloescht: false, faellig: null, text: `Nicht nach Fristen bereinigt: ${ungueltig}` };
   } else if (datenschutz === "an") {
-    const r = raeumen(mitFristen, heuteIso);
+    const r = raeumen(mitFristen, heuteIso, { gesperrt });
     ergebnis = r.mandant;
     fristen = { modus: datenschutz, geloescht: r.bericht.gesamt > 0, faellig: r.bericht.gesamt, text: berichtstext(r.bericht) };
   } else {
-    const plan = vorschau(mitFristen, heuteIso);
+    const plan = vorschau(mitFristen, heuteIso, { gesperrt });
     fristen = { modus: datenschutz, geloescht: false, faellig: plan.gesamt,
-      text: plan.gesamt ? `Nach den Fristen fällig, aber nicht gelöscht (Datenschutzlauf „${datenschutz}"): ${berichtstext(plan)}`
+      text: plan.gesamt ? `Nach den Fristen fällig, aber nicht gelöscht (Datenschutzlauf „${datenschutz}"): ${berichtstext(plan, { faellig: true })}`
         : berichtstext(plan) };
   }
+  ergebnis = berichtigungenBereinigen(ergebnis);
   const neu = { ...jetzt, mandanten: jetzt.mandanten.map((m, i) => (i === ort.index ? ergebnis : m)) };
   const rw = rollenwechselErlaubt(jetzt, neu, sitzung);
   if (!rw.ok) return { verweigert: rw.grund, status: 403 };
-  return { bestand: neu, fristen, stempelBehalten: st.behalten };
+  return { bestand: neu, fristen, stempelBehalten: st.behalten, stempelNurSicherung,
+    istZeiten: { quelle: istAusSicherung ? "sicherung" : "jetzt", anzahl: istAnzahl, ...(istMitStempel ? { ausSicherung: istMitStempel } : {}) },
+    ...(stempelOhneIst ? { stempelOhneIst } : {}), ...(pruefung ? { pruefung } : {}) };
 }
 
 /* --------------------------------------------------------------------------
@@ -424,15 +645,21 @@ export const EXPORT_GEHEIMNISSE = ["kalenderGeheim", "kalenderVerweis", "kalende
 export const EXPORT_BETRIEB = VOLL_BETRIEB;
 export const EXPORT_PERSON = {
   leitung: VOLL_PERSON.filter((x) => !EXPORT_GEHEIMNISSE.includes(x)),
-  sicherung: PERSONENFELDER.filter((x) => !EXPORT_GEHEIMNISSE.includes(x)),
+  sicherung: [...PERSONENFELDER.filter((x) => !EXPORT_GEHEIMNISSE.includes(x)), ...NUR_LEITUNG_FELDER],
 };
 const nimmNur = (o, felder) => Object.fromEntries(Object.entries(o || {}).filter(([k]) => felder.includes(k)));
 
 /** Der Betrieb im Umfang des Exports. modus: "leitung" oder "sicherung". */
-export function exportBetrieb(m, { modus }) {
+/** P18-6 „Export: Leitung vollständig“: die Serverfelder des Entwurfsmodells, nur in der Vollausgabe der Leitung (dunkel). */
+export const EXPORT_ENTWURFSMODELL = Object.freeze(["veroeffentlichung", "entwuerfe", "entwurfAbweichungen"]);
+export function exportBetrieb(m, { modus, an = ENTWURFSMODELL_AN }) {
   const personFelder = EXPORT_PERSON[modus];
   if (!personFelder) throw new Error(`Unbekannter Exportumfang: ${modus}`);
   const aus = nimmNur(m, EXPORT_BETRIEB);
+  /* Nur die Leitung, nur mit Schalter und Marke; der Sicherungsschlüssel nie (die Wiederherstellung nimmt die Felder ohnehin aus
+     dem jetzigen Stand, P18-2). */
+  if (modus === "leitung" && an === true && betriebMarkiert(m))
+    for (const f of EXPORT_ENTWURFSMODELL) if (Object.prototype.hasOwnProperty.call(m, f)) aus[f] = m[f];
   if (Array.isArray(m.personen)) aus.personen = m.personen.map((p) => (p && typeof p === "object" ? nimmNur(p, personFelder) : p));
   return aus;
 }
@@ -446,12 +673,15 @@ export function exportBetrieb(m, { modus }) {
 export function vollausgabeBetrieb(bestand, sitzung) {
   const liste = bestand && Array.isArray(bestand.mandanten) ? bestand.mandanten : [];
   if (sitzung.nurSicherung) {
+    /* Nr. 46: Umfang des Schlüssels (sicherungsschluessel.mjs, SK_UMFAENGE). „betrieb" liefert den Katalog der Leitung,
+       ohne die Felder des Entwurfsmodells; ohne Angabe (älterer Schlüssel) bleibt es beim Katalog „sicherung". */
+    const skModus = sitzung.umfang === "betrieb" ? "leitung" : "sicherung";
     if (sitzung.mandantId) {
       const m = liste.find((x) => x && x.id === sitzung.mandantId);
-      return m ? { betrieb: exportBetrieb(m, { modus: "sicherung" }), modus: "sicherung" }
+      return m ? { betrieb: exportBetrieb(m, { modus: skModus, an: false }), modus: skModus }
         : { verweigert: "Der Betrieb dieses Schlüssels besteht nicht mehr.", status: 404 };
     }
-    if (liste.length === 1) return { betrieb: exportBetrieb(liste[0], { modus: "sicherung" }), modus: "sicherung" };
+    if (liste.length === 1) return { betrieb: exportBetrieb(liste[0], { modus: skModus, an: false }), modus: skModus };
     return { verweigert: "Dieser ältere Sicherungsschlüssel ist keinem Betrieb zugeordnet. "
       + "Bitte einen neuen anlegen.", status: 403 };
   }

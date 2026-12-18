@@ -93,3 +93,22 @@ describe("Einbindung Selbstauskunft (WP-15)", () => {
     expect(q).toContain('SP.monatsabschluss(aktion, monat, extra)');
   });
 });
+
+describe("Stempelkorrektur: Name der korrigierenden Person (Datenschutz, lib/wer-name.js)", () => {
+  /* Der Name am Ereignis stammt aus dem Zugang (oft der Betriebsname); angezeigt wird der Name aus der Personalliste. */
+  const mitKorrektur = (wer) => {
+    const m = betrieb();
+    m.einstempeln = { [`mitarbeiter|${TAG}`]: { start: "06:00", ende: "14:00", markierungen: [], korrekturen: [{ id: "k1", wann: "2026-11-03T15:00:00.000Z",
+      vorher: { start: "06:00", ende: "13:00" }, nachher: { start: "06:00", ende: "14:00" }, grund: "Ende nachgetragen", wer }] } };
+    return renderToStaticMarkup(h(StempelBefunde, { sitz: sitzFuer(m, "leitung"), ym: MONAT, akt }));
+  };
+  it("die Personalliste bestimmt den Namen, nicht der Zugangsname am Ereignis", () => {
+    const html = mitKorrektur({ personId: "planer", name: "Zugangsname Betrieb", rolle: "planer" });
+    expect(html).toContain("Test planer: ");
+    expect(html).not.toContain("Zugangsname Betrieb");
+  });
+  it("ohne Treffer in der Personalliste der Name des Ereignisses, ohne beides ein Strich", () => {
+    expect(mitKorrektur({ personId: "fremd", name: "Betreiber", rolle: "betreiber" })).toContain("Betreiber: ");
+    expect(mitKorrektur({ personId: null, name: null, rolle: null })).toMatch(/title="[^"]*· –: /);
+  });
+});

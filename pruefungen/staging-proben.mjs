@@ -60,7 +60,7 @@ env.CENTRIC_PFEFFER = "staging-proben-pfeffer";
 
 let serverLog = "";
 const server = spawn(process.execPath, ["server.mjs"], { cwd: WURZEL,
-  env: { ...env, PORT: "3000", CENTRIC_STATIK: statik, NODE_ENV: "production" },
+  env: { ...env, CENTRIC_LAUSCHADRESSE: "127.0.0.1", PORT: "3000", CENTRIC_STATIK: statik, NODE_ENV: "production" },
   stdio: ["ignore", "pipe", "pipe"] });
 server.stdout.on("data", (d) => { serverLog += d; });
 server.stderr.on("data", (d) => { serverLog += d; });
@@ -133,9 +133,9 @@ try {
   }
   if (!bereit) throw new Error(`Server kam nicht hoch:\n${serverLog}`);
 
-  pruef("Kontrollraum fremd-kontrolle angelegt", await einrichten("fremd-kontrolle", "Kontrolle", { id: "fremd-m", name: "Fremder Betrieb" }) === 200);
+  pruef("Kontrollraum fremd-kontrolle angelegt", await einrichten("fremd-kontrolle", "Fremder Prüfraum", { id: "fremd-m", name: "Fremder Betrieb" }) === 200);
   pruef("namensähnlicher Kontrollraum ppg-gate-ab angelegt (nicht in der Gate-Liste)",
-    await einrichten("ppg-gate-ab", "PPG-GATE ähnlich", { id: "ppg-gate-ab-m", name: "PPG-GATE ähnlich" }) === 200);
+    await einrichten("ppg-gate-ab", "WEGWERFPROBE ähnlich", { id: "ppg-gate-ab-m", name: "WEGWERFPROBE ähnlich" }) === 200);
   const vorher = await abdruck(FREMD);
   pruef("Kontrollräume im Abdruck erfasst", Object.keys(vorher).length >= 4, `${Object.keys(vorher).length} Einträge`);
 
@@ -183,9 +183,19 @@ try {
   const c = await probe("staging-aufraeumen.mjs");
   pruef("Aufräumen: Exit 0", c.code === 0, `Exit ${c.code}`);
   pruef("Aufräumen: Zusammenfassung „STAGING-AUFRAEUMEN: n/n bestanden“", /STAGING-AUFRAEUMEN: (\d+)\/\1 bestanden/.test(c.aus));
-  const rest = (await ablage()).filter((e) => !NUR_VERMERK(e) && GATE.some((r) => gehoertZuRoh(e, r)));
+  /* W235: Seit W203 vermerkt das Löschbuch jede Raumlöschung (Art. 17, server/lib/loeschbuch.mjs). Sein Zähler
+     centric/loeschbuch:stand:<raum> bleibt gewollt als Nachweis (nur { id, n }, keine Inhalte) — er zählt nicht als Rest,
+     wird aber eigens geprüft: genau diese Form, nichts sonst unter dem Raumnamen. */
+  const LOESCHSTAND = (e) => e.store === "centric" && GATE.some((r) => e.schluessel === `loeschbuch:stand:${r}`);
+  const nachAufraeumen = await ablage();
+  const rest = nachAufraeumen.filter((e) => !NUR_VERMERK(e) && !LOESCHSTAND(e) && GATE.some((r) => gehoertZuRoh(e, r)));
   pruef("Nachweis in der Ablage: keine Einträge von ppg-gate-a/-b/-geo mehr (Räume, Zugänge, Feeds, Sitzungen)",
     rest.length === 0, rest.map((e) => `${e.store}/${e.schluessel}`).slice(0, 10).join(", "));
+  const staende = nachAufraeumen.filter(LOESCHSTAND);
+  const nurZaehler = (e) => { try { const j = JSON.parse(e.roh); const w = j && (j.wert ?? j.daten ?? j);
+    return !!w && typeof w === "object" && Object.keys(w).sort().join(",") === "id,n" && Number.isInteger(w.n) && w.n >= 0; } catch { return false; } };
+  pruef("Löschbuch-Zähler der Gate-Räume: nur { id, n }, keine Inhalte", staende.every(nurZaehler),
+    staende.filter((e) => !nurZaehler(e)).map((e) => `${e.store}/${e.schluessel}`).join(", "));
   const nachher = await abdruck(FREMD);
   pruef("Kontrollräume byte-gleich (auch das namensähnliche ppg-gate-ab)", JSON.stringify(vorher) === JSON.stringify(nachher));
 

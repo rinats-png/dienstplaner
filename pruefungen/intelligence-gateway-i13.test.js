@@ -23,7 +23,8 @@ import { erzeugeAttrappe } from "../server/lib/intelligence/gateway/attrappe.mjs
 import { Limits } from "../server/lib/intelligence/gateway/limits.mjs";
 import { erzeugeAudit } from "../server/lib/intelligence/gateway/audit.mjs";
 import { AliasKarte } from "../server/lib/intelligence/alias.mjs";
-import { SCHLUESSEL, VERSIONEN, ZR, bestand, S, vollQuelle, fold, schluesselbundTest, registryTest } from "./intelligence-gateway-fixture.mjs";
+import { SCHLUESSEL, VERSIONEN, ZR, bestand, S, vollQuelle, fold, schluesselbundTest, registryTest, KOSTEN_TEST, testLimits } from "./intelligence-gateway-fixture.mjs";
+/* Nachtrag I-a/I-b (Review W10): Gateways nur mit Kostenrechner (KOSTEN_TEST) und bereiten Limits (testLimits: Senke + geladener Stand). */
 
 const GW = "../server/lib/intelligence/gateway/";
 const laden = (n) => import(`${GW}${n}.mjs`);
@@ -41,15 +42,17 @@ let nr = 0;
 function bauen(o = {}) {
   const ereignisse = [];
   const anbieter = o.anbieter || erzeugeAttrappe({ modus: o.modus || "ok", skript: o.skript });
-  const limits = new Limits({ betriebKontingentIE: 700, gesamtTagesIE: 1000, gesamtHartTagesIE: 2000 });
+  const limits = testLimits({ tarifFuer: () => "intelligence", gesamtTagesCredits: 1000, gesamtHartTagesCredits: 2000 });
   const extra = {};
   if ("namenspolitik" in o) extra.namenspolitik = o.namenspolitik;
   extra.registry = "registry" in o ? o.registry : registryTest();   // WP-I18: Registry Pflicht
-  const gw = erzeugeGateway({
+  const gw = erzeugeGateway({ ...KOSTEN_TEST,
     anbieter, ladeBestand: () => bestand(), schluesselbund: o.schluesselbund || schluesselbundTest(), versionen: VERSIONEN, limits,
     audit: erzeugeAudit({ senke: (e) => ereignisse.push(e) }), schalter: AN, betriebAktiv: () => true,
     funktionenFreigegeben: o.freigegeben || ["F1", "F2", "F3", "F5", "F6", "F7A", "F9", "F16"], faktenquelle: vollQuelle,
-    hoechsteStufe: o.hoechste, zeiten: { stufeMs: 250, deadlineMs: 2000, maxWiederholungen: 0, minRestMs: 0 },
+    /* Vorgabefristen großzügig (wie intelligence-gateway-kern, 45ced93a): Der Gateway misst mit echter Uhr; 250 ms je Stufe
+       konnten unter Volllast reißen. Tests, die Zeitüberschreitung prüfen, setzen ihre Fristen selbst. */
+    hoechsteStufe: o.hoechste, zeiten: { stufeMs: 5000, deadlineMs: 20000, maxWiederholungen: 0, minRestMs: 0, ...(o.zeiten || {}) },
     schlafen: () => Promise.resolve(), zufallId: o.zufallId || (() => `Testauftrag${String(++nr).padStart(6, "0")}`), ...extra,
   });
   return { gw, anbieter, limits, ereignisse };
@@ -60,7 +63,7 @@ describe("Bedingung 5: F7A bleibt gesperrt — auch ohne Fremdtext und auch, wen
     const t = bauen({ namenspolitik: POLITIK, freigegeben: ["F7A"] });
     expect(await code(t.gw.ausfuehren(S.leitung, anfrage("F7A")))).toBe("KI_FUNKTION");
     expect(t.anbieter.aufrufe.length).toBe(0);
-    expect(t.limits.stand("raum-a|0").ieMonat).toBe(0);
+    expect(t.limits.stand("raum-a|0").credits.verbraucht).toBe(0);
   });
   it("Kontrolle: F7A mit Fremdtext bleibt KI_FUNKTION", async () => {
     const t = bauen({ namenspolitik: POLITIK });
@@ -74,7 +77,7 @@ describe("Bedingung 6: Namenspolitik vor Freitext-Funktionen", () => {
     const t = bauen();
     expect(await code(t.gw.ausfuehren(S.leitung, anfrage("F5", { fremdtext: ["Entwurf einer kurzen Nachricht bitte"] })))).toBe("KI_FUNKTION");
     expect(t.anbieter.aufrufe.length).toBe(0);
-    expect(t.limits.stand("raum-a|0").ieMonat).toBe(0);
+    expect(t.limits.stand("raum-a|0").credits.verbraucht).toBe(0);
     expect(t.ereignisse.some((e) => e.art === "ki.abgelehnt" && e.grund === "namenspolitik")).toBe(true);
   });
   it("ohne Namenspolitik: jede Freitext-Funktion (F5, F6, F9, F16) wird vor dem Anbieter verweigert", async () => {
@@ -239,7 +242,8 @@ describe("Bedingung 2: getrennte Schlüssel (Alias, MAC der Karte) mit Rotation"
 describe("Kette gegen die Attrappe (deterministisch; Bedingungen 3 und 4)", () => {
   const lauf = async (o) => {
     const t = bauen({ namenspolitik: POLITIK, ...o });
-    const r = await t.gw.ausfuehren(S.leitung, anfrage("F2"));
+    /* Nachtrag Stufe 1 (Credits): Eskalation nur bis zur ausdrücklichen Credit-Freigabe (C3); die Kette gibt 40 frei. */
+    const r = await t.gw.ausfuehren(S.leitung, { ...anfrage("F2"), creditsFreigabe: 40 });
     return { r, stufen: t.anbieter.aufrufe.map((e) => e.stufe), t };
   };
   it("ok → fertig, gekennzeichnet als Entwurf, nicht veröffentlicht; gleicher Auftragskontext → gleiche Antwort", async () => {
@@ -251,7 +255,7 @@ describe("Kette gegen die Attrappe (deterministisch; Bedingungen 3 und 4)", () =
   });
   it("fehler → Rückfall KI_ANBIETER; Zeitüberschreitung → Rückfall KI_ZEIT (keine Ausnahme nach außen)", async () => {
     expect((await lauf({ modus: "fehler" })).r.rueckfall.code).toBe("KI_ANBIETER");
-    expect((await lauf({ modus: "zeitueberschreitung" })).r.rueckfall.code).toBe("KI_ZEIT");
+    expect((await lauf({ modus: "zeitueberschreitung", zeiten: { stufeMs: 250, deadlineMs: 2000 } })).r.rueckfall.code).toBe("KI_ZEIT");   // Frist bewusst knapp, wie bisher
   });
   it("falsche Zahl → Prüfer verwirft auf jeder Stufe, Eskalation nur aufwärts 1→2→3, dann Rückfall KI_PRUEFER", async () => {
     const { r, stufen } = await lauf({ modus: "falsche_zahl" });

@@ -4,7 +4,7 @@ import { C } from "../farben.js";
 import { Btn } from "../ui/bausteine.jsx";
 import { NUM } from "../ui/thema.js";
 import { Icon } from "../gestalt/icons.jsx";
-import { _tour, tourKapitel, tourLaden, tourStand } from "../lib/tour.js";
+import { _tour, tourKapitel, tourLaden, tourStand, ohnePersonenbezug } from "../lib/tour.js";
 
 
 /**
@@ -65,6 +65,8 @@ export function TourLeiste({ sitz, akt, gehZu }) {
   const punkt = st.alle[st.idx];
   const t = (tour || {})[rolleId] || (tour || {}).mitarbeiter;
   if (!tour || !punkt || !t) return null;
+  /* W197 (B4): ohne Personenbezug kein Selbststart; nur ausdrücklich gestartet (Einstellungen, offen in dieser Sitzung). */
+  if (ohnePersonenbezug(sitz) && !(p.tour || {}).offen) return null;
 
   const kapitel = tourKapitel(tour, rolleId, st.gesehen);
   const jetzt = kapitel.find((k) => st.idx >= k.von && st.idx <= k.bis) || kapitel[0];

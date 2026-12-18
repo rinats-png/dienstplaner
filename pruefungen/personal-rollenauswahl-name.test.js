@@ -48,3 +48,28 @@ describe("Personal: Rollenauswahl je Zeile", () => {
     expect(html).toContain('aria-label="Rolle von Mara Muster"');
   });
 });
+
+/* P-2 (docs/acc45/IMPORT-RESTLISTE-2026-12.md): Karte „Erster Schritt“ im leeren Betrieb. axe meldete label-content-name-mismatch
+   (WCAG 2.5.3, serious): aria-label „Liste einlesen“ / „Person einzeln anlegen“ wich vom längeren sichtbaren Text ab
+   („Einzeln anlegen …“). Jetzt ohne aria-label: der Name kommt aus dem Inhalt und beginnt mit dem sichtbaren Titel. */
+function sitzLeererBetrieb() {
+  const s = sitzLeitung();
+  const ms = { ...s.mandant, personen: s.mandant.personen.filter((p) => p.id === "leitung") };
+  return { ...s, mandant: ms, db: { ...s.db, mandanten: [ms] } };
+}
+describe("Personal: Karte „Erster Schritt“ (leerer Betrieb)", () => {
+  it("beide Kartenknöpfe ohne aria-label, Name aus dem Inhalt beginnt mit dem sichtbaren Titel", () => {
+    const html = renderToStaticMarkup(h(Personal, { sitz: sitzLeererBetrieb(), ym: "2026-11", akt, oeffnePerson: () => {} }));
+    expect(html).toContain("Erster Schritt");
+    const karten = [...html.matchAll(/<div class="karte"([^>]*)>([\s\S]*?)<\/span><\/div>/g)];
+    expect(karten.map((k) => k[1].includes('role="button"'))).toEqual([true, true]);
+    for (const [, attr] of karten) expect(attr, attr).not.toMatch(/aria-label(ledby)?=/);
+    const text = karten.map((k) => k[2].replace(/<[^>]+>/g, " ").replace(/\s+/g, " ").trim());
+    expect(text[0]).toMatch(/^Liste einlesen Aus Excel, CSV oder einem Personalsystem\..* Importieren$/);
+    expect(text[1]).toMatch(/^Einzeln anlegen Name, Einheit, Wochenstunden\..* Person hinzufügen$/);
+  });
+  it("Gegenprobe: mit Personal keine Karte", () => {
+    const html = renderToStaticMarkup(h(Personal, { sitz: sitzLeitung(), ym: "2026-11", akt, oeffnePerson: () => {} }));
+    expect(html).not.toContain("Erster Schritt");
+  });
+});

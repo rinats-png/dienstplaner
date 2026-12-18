@@ -70,6 +70,9 @@ const PFADE = {
   rechner: <><rect x="5" y="3" width="14" height="18" rx="2.4" /><path d="M8.5 7.5h7" />{punkt(9, 12, 1)}{punkt(12, 12, 1)}{punkt(15, 12, 1)}{punkt(9, 16, 1)}{punkt(12, 16, 1)}{punkt(15, 16, 1)}</>,
   tarif: <>{P("M12 3.4 20.6 12 12 20.6 3.4 12z")}{punkt(12, 12, 1.4)}</>,
   krank: <>{P("M12 5v14M5 12h14")}</>,
+  /* Designreferenz 2026-12-03 (Bereich „Heute“, Bereich „Verwaltung“, Telefon-Reiter „Heute“) */
+  haus: <>{P("M3.8 10.6 12 3.8l8.2 6.8V19a1.5 1.5 0 0 1-1.5 1.5H5.3A1.5 1.5 0 0 1 3.8 19z")}{P("M9.6 20.5v-5.6h4.8v5.6")}</>,
+  regler: <>{P("M4 7h9M17 7h3M4 17h3M11 17h9")}<circle cx="15" cy="7" r="2" /><circle cx="9" cy="17" r="2" /></>,
   offline: <>{P("M3.5 9.2a12 12 0 0 1 17 0M6.5 12.6a7.6 7.6 0 0 1 11 0M9.6 16a3.2 3.2 0 0 1 4.8 0")}{punkt(12, 19, 1.1)}{P("M4 4l16 16")}</>,
 };
 

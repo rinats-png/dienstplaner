@@ -9,6 +9,9 @@
         Schalten nur mit org.edit; bei Mitbestimmung nur mit Bestätigung und
         Grundlage. Wann und Wer setzt der Server; er prüft alles noch einmal
         (branchenmoduleZusammen) — diese Ansicht vertraut sich selbst nicht.
+     1a. Betriebliche Arbeitszeitgrenzen (E-3): je Parameter mit Grundlagenpflicht Wert, Art der Grundlage
+        (Tarifvertrag/Betriebsvereinbarung), Bezeichnung, Fundstelle, Gültigkeit — angezeigt als „betriebliche
+        Grenze nach <Grundlage>“, nie als gesetzlich; nie über der gesetzlichen Obergrenze (Server prüft erneut).
      2. Betriebliche Regelwerte (G4): Wert, Quelle, Fundstelle, Fassung,
         Gültigkeit, Prüfstatus, Stufe. Ungeprüftes steht als „ungeprüft — kein
         geltendes Recht", „Achtung" nur geprüft, nie „recht".
@@ -23,12 +26,13 @@
    Gespeichert wird über akt.setzeEinstellung (der gewöhnliche Schreibweg).
    Keine festen Breiten (360 px ohne Querscrollen).
    ========================================================================== */
-import { useState } from "react";
+import { useState } from "react"; import { ausnahmeAusfuehren } from "./modul-pflege.js";
 import { BRANCHENMODULE, modulEinstellung, modulZustand, modulNurLesen, MITBESTIMMUNG_HINWEIS, GRUNDLAGE_MAX,
-  pruefeRegelwert, regelwertMigrieren } from "../../server/lib/branchenmodule.mjs";
+  pruefeRegelwert, regelwertMigrieren, pruefeModulEinstellung, betrieblicheGrenzeStand, grenzeText, grundlageGueltigText,
+  grenzeNichtWirksamText, GRENZE_GRUNDLAGE_ARTEN, GRENZ_TEXT_MAX } from "../../server/lib/branchenmodule.mjs";
 import { REGELN_BRANCHEN } from "../../server/lib/branchenkatalog.mjs";
 import { oberflaechenFuer, hatModuldaten, moduldatenExport } from "./index.js";
-import { AUSNAHME_GRUENDE, AUSNAHME_GRUND_ARTEN, ausnahmeAngabe, eintraegeListe, leeresFormular } from "./ausnahmeweg.js";
+import { AUSNAHME_GRUENDE, AUSNAHME_GRUND_ARTEN, ausnahmeAngabe, eintraegeListe, leeresFormular, datensatzObjektText } from "./ausnahmeweg.js";
 import { modulKontext } from "./zugriff.js";
 import { objektberichtDienstzeit } from "./dienstzeit.js";
 import { betriebstag } from "../../server/lib/betriebszeit.mjs";
@@ -86,7 +90,7 @@ function MitbestimmungEinschalten({ mod, onEinschalten }) {
 
 /** Anzeige eines Datensatzes: Personenfelder „Person, Tag: Wert", Listen nach Name oder Kennung. */
 function datensatzText(m, x) {
-  if (x.wert && typeof x.wert === "object") return String(x.wert.name || x.wert.titel || x.schluessel);
+  if (x.wert && typeof x.wert === "object") return datensatzObjektText(m, x, nameVon, datum);
   const [pid, tag] = String(x.schluessel).split("|");
   const wer = nameVon(m, pid) || pid;
   return `${wer}${tag ? `, ${datum(tag) || tag}` : ""}: ${String(x.wert)}`;
@@ -110,7 +114,7 @@ export function AusnahmewegKarte({ m, mod, onAusfuehren, anfang }) {
   const neuWert = (feld, k, v) => setF((x) => ({ ...x, neu: { ...x.neu, [feld]: { ...((x.neu || {})[feld] || {}), [k]: v } } }));
   const art = (a) => setF((x) => ({ ...x, art: a, grund: AUSNAHME_GRUND_ARTEN[x.grund] && AUSNAHME_GRUND_ARTEN[x.grund].includes(a) ? x.grund
     : (a === "loeschung" ? "art17" : "art16") }));
-  if (erledigt) return <p role="status" style={{ margin: "8px 0 0" }}>Ausnahmeweg ausgeführt — wird gespeichert. Der Server prüft und protokolliert ihn.</p>;
+  if (erledigt) return <p role="status" style={{ margin: "8px 0 0" }}>{erledigt}</p>;
   return (
     <section aria-label={`Datenschutz-Ausnahmeweg ${mod.name}`} style={{ ...RAHMEN, marginTop: 8, display: "grid", gap: 8 }}>
       <h4 style={{ margin: 0, fontSize: 14 }}>Datenschutz-Ausnahmeweg (Art. 16/17/18 DSGVO)</h4>
@@ -121,7 +125,7 @@ export function AusnahmewegKarte({ m, mod, onAusfuehren, anfang }) {
           <option value="loeschung">Löschung</option><option value="berichtigung">Berichtigung</option></select></label>
         <label style={FELD}>Grund<select value={f.grund} onChange={(e) => setze("grund", e.target.value)} style={EINGABE}>
           {gruende.map((g) => <option key={g} value={g}>{AUSNAHME_GRUENDE[g]}</option>)}</select></label>
-        <label style={FELD}>Aktenzeichen (optional — keine Namen; 2 bis 5 Großbuchstaben, dann Ziffern, z. B. DS-2026-014)
+        <label style={FELD}>Aktenzeichen (optional — keine Namen; Ziffern, wahlweise mit 2 bis 5 Großbuchstaben davor, z. B. DS-2026-014)
           <input value={f.aktenzeichen} maxLength={20} inputMode="text" autoComplete="off" style={EINGABE}
             onChange={(e) => setze("aktenzeichen", e.target.value)} /></label>
         <fieldset style={{ border: 0, padding: 0, margin: 0, display: "grid", gap: 6, minWidth: 0 }}>
@@ -152,9 +156,74 @@ export function AusnahmewegKarte({ m, mod, onAusfuehren, anfang }) {
             {angabe.ausnahme.aktenzeichen ? ` · Aktenzeichen ${angabe.ausnahme.aktenzeichen}` : ""}.
             {f.art === "loeschung" ? " Das lässt sich nicht rückgängig machen, auch nicht über eine Sicherung." : ""}</p>
           <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
-            <button type="button" onClick={() => { onAusfuehren(angabe.ausnahme, angabe.aendern, angabe.erkennt); setErledigt(true); }}>
+            <button type="button" onClick={() => ausnahmeAusfuehren(m, angabe, onAusfuehren, setErledigt)}>
               {f.art === "loeschung" ? "Löschen bestätigen" : "Berichtigung bestätigen"}</button>
             <button type="button" onClick={() => setSchritt("formular")}>Zurück</button>
+          </div>
+        </div>)}
+    </section>);
+}
+
+const zahlText = (n) => String(n).replace(".", ",");
+
+/**
+ * Einstellungsmaske einer betrieblichen Arbeitszeitgrenze (E-3). Dieselbe Prüfung wie der Server
+ * (pruefeModulEinstellung); gespeichert wird über setze (branchenmoduleZusammen prüft org.edit und alles noch einmal).
+ * @param {{ m: any, mod: any, k: string, schema: any, e: any, liste: readonly any[], darfAendern: boolean, setze: (id: string, wert: any) => void }} props
+ */
+export function GrenzeEinstellung({ m, mod, k, schema, e, liste, darfAendern, setze }) {
+  const gespeichert = e && e.grundlagen && typeof e.grundlagen === "object" ? e.grundlagen[k] : undefined;
+  const wertGespeichert = e && e.parameter && typeof e.parameter === "object" ? e.parameter[k] : undefined;
+  const [f, setF] = useState(() => ({
+    wert: typeof wertGespeichert === "number" && wertGespeichert !== schema.standard ? String(wertGespeichert).replace(".", ",") : "",
+    art: (gespeichert && gespeichert.art) || "tarifvertrag", bezeichnung: (gespeichert && gespeichert.bezeichnung) || "",
+    fundstelle: (gespeichert && gespeichert.fundstelle) || "", gueltigVon: (gespeichert && gespeichert.gueltigVon) || "",
+    gueltigBis: (gespeichert && gespeichert.gueltigBis) || "" }));
+  const feld = (x) => (ev) => setF((y) => ({ ...y, [x]: ev.target.value }));
+  const stand = betrieblicheGrenzeStand(m, mod.id, k, heuteTag(), liste);
+  const gs = schema.grundlage;
+  const t = f.wert.trim().replace(",", ".");
+  const wert = /^\d+(?:\.\d+)?$/.test(t) ? Number(t) : NaN;
+  const grundlage = { art: f.art, bezeichnung: f.bezeichnung.trim(), fundstelle: f.fundstelle.trim(), gueltigVon: f.gueltigVon,
+    ...(f.gueltigBis ? { gueltigBis: f.gueltigBis } : {}) };
+  const basis = e && typeof e === "object" ? e : { an: false };
+  const neu = { ...basis, parameter: { ...(basis.parameter || {}), [k]: wert }, grundlagen: { ...(basis.grundlagen || {}), [k]: grundlage } };
+  const fehler = !t ? "Grenze in Stunden fehlt." : Number.isNaN(wert) || !(wert > 0) ? "Grenze in Stunden: eine Zahl größer 0." : pruefeModulEinstellung(mod.id, neu, liste);
+  const entfernen = () => {
+    const { [k]: _w, ...parameter } = basis.parameter || {}; void _w;
+    const { [k]: _g, ...grundlagen } = basis.grundlagen || {}; void _g;
+    const { parameter: _p, grundlagen: _gg, ...rest } = basis; void _p; void _gg;
+    setze(mod.id, { ...rest, ...(Object.keys(parameter).length ? { parameter } : {}), ...(Object.keys(grundlagen).length ? { grundlagen } : {}) });
+  };
+  const id = `grenze-${mod.id}-${k}`;
+  return (
+    <section aria-label={gs.bezeichnung} style={{ ...RAHMEN, marginTop: 8, display: "grid", gap: 6 }}>
+      <h4 style={{ margin: 0, fontSize: 14 }}>{gs.bezeichnung}</h4>
+      <p style={{ margin: 0 }}>
+        {stand.zustand === "keine" && "Keine betriebliche Grenze eingetragen — keine Prüfung."}
+        {stand.zustand === "wirksam" && `${zahlText(stand.wert)} h · ${grenzeText(stand.grundlage)}, ${grundlageGueltigText(stand.grundlage)}.`}
+        {stand.zustand === "ausserhalb" && `${zahlText(stand.wert)} h · ${grenzeText(stand.grundlage)}, ${grundlageGueltigText(stand.grundlage)} — gilt heute nicht, nicht geprüft.`}
+        {(stand.zustand === "ohneGrundlage" || stand.zustand === "ueberGesetz") && grenzeNichtWirksamText(stand, heuteTag())}
+      </p>
+      {gs.nichtGeprueft && <p style={{ margin: 0 }}><strong>Wird erfasst, aber noch nicht geprüft:</strong> CENTRIC meldet eine Überschreitung derzeit nirgends.</p>}
+      <p style={{ margin: 0 }}>Ohne Grundlage gilt keine betriebliche Grenze. Das gesetzliche Schutzniveau darf nicht unterschritten werden: {gs.gesetzText}.
+        Die gesetzlichen Prüfungen der Arbeitszeit bleiben unverändert.</p>
+      {darfAendern && (
+        <div style={{ display: "grid", gap: 6 }}>
+          <label style={FELD}>Grenze in Stunden (höchstens {zahlText(gs.gesetzMax)})
+            <input id={`${id}-wert`} value={f.wert} inputMode="decimal" onChange={feld("wert")} style={EINGABE} /></label>
+          <label style={FELD}>Art der Grundlage<select value={f.art} onChange={feld("art")} style={EINGABE}>
+            {Object.entries(GRENZE_GRUNDLAGE_ARTEN).map(([w, n]) => <option key={w} value={w}>{n}</option>)}</select></label>
+          <label style={FELD}>Bezeichnung (z. B. Name und Stand des Tarifvertrags)
+            <input value={f.bezeichnung} maxLength={GRENZ_TEXT_MAX} onChange={feld("bezeichnung")} style={EINGABE} /></label>
+          <label style={FELD}>Fundstelle (z. B. § oder Abschnitt)
+            <input value={f.fundstelle} maxLength={GRENZ_TEXT_MAX} onChange={feld("fundstelle")} style={EINGABE} /></label>
+          <label style={FELD}>Gültig ab<input type="date" value={f.gueltigVon} onChange={feld("gueltigVon")} style={EINGABE} /></label>
+          <label style={FELD}>Gültig bis (optional)<input type="date" value={f.gueltigBis} onChange={feld("gueltigBis")} style={EINGABE} /></label>
+          {fehler && <p role="alert" style={{ margin: 0 }}>{fehler}</p>}
+          <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
+            <button type="button" disabled={!!fehler} onClick={() => setze(mod.id, neu)}>Grenze speichern</button>
+            {(wertGespeichert !== undefined || gespeichert !== undefined) && <button type="button" onClick={entfernen}>Grenze entfernen</button>}
           </div>
         </div>)}
     </section>);
@@ -171,7 +240,7 @@ function ModulZeile({ m, mod, liste, darfSchalten, darfExport, setze, onAusnahme
   return (
     <article style={RAHMEN} aria-label={mod.name}>
       <h3 style={{ margin: 0, fontSize: 15 }}>{mod.name}</h3>
-      <p style={{ margin: "4px 0 0" }}>Stand: <strong>{ZUSTAND[zustand]}</strong>
+      <p style={{ margin: "4px 0 0" }}>Stand: <strong>{ZUSTAND[zustand]}</strong>{zustand === "abhaengigkeit-fehlt" && ` (benötigt: ${mod.abhaengigVon.map((id) => `„${(liste.find((x) => x.id === id) || { name: id }).name}“`).join(", ")})`}
         {mod.mitbestimmung && " · mitbestimmungsrelevant (§ 87 Abs. 1 Nr. 6 BetrVG)"}</p>
       {mod.beschreibung && <p style={{ margin: "4px 0 0" }}>{mod.beschreibung}</p>}
       {e && e.geaendertAm && (
@@ -181,13 +250,15 @@ function ModulZeile({ m, mod, liste, darfSchalten, darfExport, setze, onAusnahme
           {nameVon(m, b.bestaetigtVon) ? ` von ${nameVon(m, b.bestaetigtVon)}` : ""}{b.grundlage ? ` · Grundlage: ${b.grundlage}` : ""}.</p>)}
       {nurLesen && (
         <p style={{ margin: "4px 0 0" }}>Ausgeschaltet: Die Daten des Moduls bleiben erhalten und sind nur lesbar; sie wirken nicht
-          auf Planung und Prüfungen. Der Löschlauf entfernt Zuordnungen ausgeschiedener Personen und Einträge hinter der
-          Plandatenfrist; Berichtigung und Löschung nach Art. 16/17 DSGVO veranlasst die Leitung über den Ausnahmeweg.</p>)}
+          auf Planung und Prüfungen. Einträge mit Personenbezug löscht der Löschlauf erst nach einer geprüften Aufbewahrungsregel (Wachbuch
+          und Objektbericht vorerst gar nicht); Anträge nach Art. 16, 17 oder 18 DSGVO bearbeitet die Leitung über den Ausnahmeweg.</p>)}
       {nurLesen && darfExport && hatModuldaten(m, mod.id, liste) && (
         <div style={{ marginTop: 8 }}><button type="button"
           onClick={() => herunterladen(`${mod.id}-daten.json`, moduldatenExport(m, mod.id, liste))}>Daten exportieren (JSON)</button></div>)}
       {nurLesen && darfSchalten && onAusnahme && hatModuldaten(m, mod.id, liste) && (
         <AusnahmewegKarte m={m} mod={mod} onAusfuehren={onAusnahme} />)}
+      {an && !nurLesen && Object.entries(mod.parameter || {}).filter(([, s]) => s && s.grundlage).map(([k, s]) => (
+        <GrenzeEinstellung key={k} m={m} mod={mod} k={k} schema={s} e={e} liste={liste} darfAendern={schaltbar} setze={setze} />))}
       {schaltbar && an && (
         <div style={{ marginTop: 8 }}><button type="button" onClick={() => setze(mod.id, { ...e, an: false })}>Ausschalten</button></div>)}
       {schaltbar && !an && mod.mitbestimmung && (
@@ -273,7 +344,7 @@ function RegelwertZeile({ m, regel, darfSchalten, setzeRegelwert }) {
 function Oberflaechen({ m, sitz, darf, kontext, liste, akt }) {
   const dienstarten = (Array.isArray(m.dienstarten) ? m.dienstarten : []).filter((d) => d && d.id);
   const einheiten = (Array.isArray(m.einheiten) ? m.einheiten : []).filter((e) => e && e.id);
-  const [tag, setTag] = useState(heuteTag());
+  const [{ feld, tag }, setTagWahl] = useState(() => ({ feld: heuteTag(), tag: heuteTag() }));   // geleertes Datumsfeld: letzter Tag bleibt (keine Masken ohne Datum)
   const [dienstId, setDienstId] = useState(dienstarten[0] ? dienstarten[0].id : "");
   const [einheitId, setEinheitId] = useState(einheiten[0] ? einheiten[0].id : "");
   const o = { darf, liste };
@@ -297,12 +368,12 @@ function Oberflaechen({ m, sitz, darf, kontext, liste, akt }) {
       {tagE.length > 0 && (
         <div style={{ display: "grid", gap: 8 }}>
           <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
-            <label style={FELD}>Tag<input type="date" value={tag} onChange={(e) => setTag(e.target.value)} /></label>
+            <label style={FELD}>Tag<input type="date" value={feld} onChange={(e) => { const v = e.target.value; setTagWahl((w) => ({ feld: v, tag: v || w.tag })); }} /></label>
             <label style={FELD}>Dienst<select value={dienstId} onChange={(e) => setDienstId(e.target.value)}>
               {dienstarten.map((d) => <option key={d.id} value={d.id}>{d.name || d.id}</option>)}</select></label>
             <label style={FELD}>Einheit<select value={einheitId} onChange={(e) => setEinheitId(e.target.value)}>
               {einheiten.map((e) => <option key={e.id} value={e.id}>{e.name || e.id}</option>)}</select></label>
-          </div>
+          </div>{!feld && <p>Kein Tag gewählt — angezeigt wird weiter der {datum(tag)}.</p>}
           {tagE.map((x) => rahmen(x, x.eintrag.ansicht({ ...basis, datum: tag, dienstId, einheitId, personenImDienst: personen }), `t-${x.eintrag.modul}`))}
         </div>)}
       {da.map((x) => rahmen(x, dienstarten.map((d) => <div key={d.id}>{x.eintrag.ansicht({ ...basis, da: d })}</div>), `d-${x.eintrag.modul}`))}
@@ -320,7 +391,7 @@ export function BranchenModule({ sitz, akt, darf, kontext, liste = BRANCHENMODUL
   const darfSchalten = darf("org.edit");
   const darfExport = darf("export.data");
   const e = m.einstellungen && typeof m.einstellungen === "object" ? m.einstellungen : {};
-  const setze = (id, wert) => akt.setzeEinstellung("branchenmodule", { ...(e.branchenmodule || {}), [id]: wert });
+  const setze = (id, wert) => (akt.branchenmoduleSetzen || ((v) => akt.setzeEinstellung("branchenmodule", v)))({ ...(e.branchenmodule || {}), [id]: wert });
   const setzeRegelwert = (id, wert) => akt.setzeEinstellung("regelwerte", { ...(e.regelwerte || {}), [id]: wert });
   /* Ausnahmeweg: nur wenn der Aufrufer den einmaligen Schreibweg anbietet (App.jsx → src/speicher.js). */
   const onAusnahme = darfSchalten && akt && typeof akt.moduldatenAusnahme === "function"

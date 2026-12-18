@@ -219,7 +219,9 @@ describe("F4 (Review): Ausnahme von der Zeitumstellungs-Sperre durch die Leitung
 });
 
 describe("F4 (Re-Review): die Ausnahme gilt nicht für die eigene Zeit", { timeout: 120000 }, () => {
-  it("Leitung korrigiert ihre eigene Nachtzeit mit Ausnahme ⇒ 422 (Selbstfreigabe gesperrt)", async () => {
+  /* W78 F4: Die eigene Zeit korrigiert die Leitung gar nicht mehr (403 SELBSTKORREKTUR vor jeder anderen Prüfung; vorher 422 nur für
+     die Ausnahme). Gesperrt bleibt es in beiden Fällen. */
+  it("Leitung korrigiert ihre eigene Nachtzeit mit Ausnahme ⇒ 403 SELBSTKORREKTUR (W78 F4; vorher 422)", async () => {
     const datum = "2026-10-24";
     await h.raum("f4-selbst", [h.person("l1", "leitung")], {
       einstempeln: { [`l1|${datum}`]: { start: "22:00", startAm: "2026-10-24T20:00:00.000Z", ende: "06:30", endeAm: "2026-10-25T04:00:00.000Z", markierungen: ["ZEITUMSTELLUNG"] } },
@@ -227,7 +229,7 @@ describe("F4 (Re-Review): die Ausnahme gilt nicht für die eigene Zeit", { timeo
     h.zeitAuf("2026-11-10T09:00:00Z");
     const r = await h.anfrage("stempel-korrektur", { token: await h.token("f4-selbst", "l1", "leitung"), rumpf: { personId: "l1", datum, start: "22:00", ende: "06:00", pause: 0,
       grund: "Eigene Nachtzeit geprüft", zeitumstellungAusnahme: true, zeitumstellungGrund: "Arbeitszeit laut Dienstbuch bestätigt" } });
-    expect([r.status, /eigene Zeit/.test(r.roh)]).toEqual([422, true]);
+    expect([r.status, r.code, /eigene Arbeitszeit/.test(r.roh)]).toEqual([403, "SELBSTKORREKTUR", true]);
   });
 });
 
@@ -292,5 +294,19 @@ describe("M-14c-1: Pause gleich Anwesenheit (bestätigte Altdaten) ⇒ Prüffall
     const t = istTag(frueher, frueher.personen[0], "2026-10-28");
     expect(t.eingefroren).toBe(true);
     expect(t.idn).toEqual({ std: 0, erfasst: true, abweichung: 0 });
+  });
+});
+
+describe("Durchsicht 12.12.: Uhrzeiten in Korrektur und Antrag müssen Text sein", () => {
+  const m = { personen: [{ id: "a1" }], dienstarten: [F], abweichungen: {}, abwesenheiten: [], erfassung: {},
+    einstempeln: { "a1|2026-11-10": { start: "06:00", ende: "14:00" } } };
+  const jetzt = new Date("2026-11-11T08:00:00Z"), grund = "Angabe in falscher Form";
+  it.each([[["07:00"], "15:00"], ["07:00", ["15:00"]]])("Beginn %j, Ende %j ⇒ 422 statt Ausnahme, Stand unverändert", (start, ende) => {
+    const vorher = JSON.stringify(m);
+    expect(korrekturAnhaengen(m, { personId: "a1", datum: "2026-11-10", start, ende, grund },
+      { personId: "l1", rolle: "leitung" }, jetzt, "k-1")).toMatchObject({ status: 422 });
+    expect(antragStellen(m, { personId: "a1" }, { datum: "2026-11-10", start, ende, grund }, jetzt, "ka-1", "2026-11-11"))
+      .toMatchObject({ status: 422 });
+    expect(JSON.stringify(m)).toBe(vorher);
   });
 });

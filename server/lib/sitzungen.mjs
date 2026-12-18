@@ -53,8 +53,10 @@
    ========================================================================== */
 
 import { getStore } from "./ablage.mjs";
+import { dauerhaftUnlesbar } from "./konten.mjs";
 import { ablaufUrteil, verlaengernFaellig } from "./lebendigkeit.mjs";
 import { betreiberZweifaktorPflicht } from "./umgebung.mjs";
+import { betreiberHerkunftWiderrufen, leitungHerkunftWiderrufen } from "./schutz.mjs";
 import { createHash, randomBytes } from "node:crypto";
 
 /** Die Ablage der Sitzungen. Auch für die Aufrufer, die `sk:`-Schlüssel
@@ -73,6 +75,44 @@ export const RUHE = 30 * 60 * 1000;
 export function merkmalAus(req) {
   const kopf = (req && req.headers && req.headers.get("authorization")) || "";
   return kopf.startsWith("Bearer ") ? kopf.slice(7) : null;
+}
+
+/**
+ * Gibt es zum Merkmal der Anfrage überhaupt einen Sitzungseintrag? Keine Anmeldung: nur die Vorfrage, ob ein großer
+ * Rumpf eingelesen wird (server.mjs). Ändert nichts; die Prüfung der Sitzung bleibt beim Handler.
+ * @param {Record<string, string|string[]|undefined>} koepfe  Kopfzeilen der Anfrage (Node)
+ */
+export async function sitzungBekannt(koepfe) {
+  const token = merkmalAus({ headers: { get: (n) => koepfe[n] || null } });
+  if (!token) return false;
+  const s = sitzungsSpeicher();
+  return !!(await s.getMetadata(`t:${hash(token)}`)) || !!(await s.getMetadata(`sk:${hash(token)}`));
+}
+
+/**
+ * Raum und Betrieb zum Merkmal einer nicht abgelaufenen Sitzung, nur zum Einteilen der Last (server.mjs) — keine
+ * Anmeldung, ändert und löscht nichts. Widerruf und Rechte prüft weiter der Handler.
+ * @param {Record<string, string|string[]|undefined>} koepfe
+ * @returns {Promise<{sitzung: string, raum: string, betrieb: string}|null>}  null = keine gültige Sitzung
+ * @throws bei einem Lesefehler
+ */
+export async function sitzungsRaum(koepfe, jetzt = Date.now()) {
+  const token = merkmalAus({ headers: { get: (n) => koepfe[n] || null } });
+  if (!token) return null;
+  const id = hash(token);
+  const lesen = (k) => sitzungsSpeicher().get(k, { type: "json" });   // Lesefehler wirft: nicht „unbekannt“
+  let s = await lesen(`t:${id}`);
+  if (s) {
+    const gebunden = Object.prototype.hasOwnProperty.call(s, "herkunft");
+    const urteil = ablaufUrteil(s, jetzt, { streng: false, ruhe: gebunden ? Infinity : RUHE,
+      aktivitaet: gebunden ? null : await lesen(`ta:${id}`) });
+    if (urteil.abgelaufen) return null;
+  } else {
+    s = await lesen(`sk:${id}`);
+    if (!s || s.bis < jetzt) return null;
+  }
+  const raum = String(s.bestand ?? "");
+  return { sitzung: id.slice(0, 32), raum, betrieb: `${raum}|${s.mandantId ?? s.betrieb ?? ""}` };
 }
 
 /** Die Dauer, die zu einer Rolle gehört. */
@@ -210,10 +250,14 @@ async function sitzungWeg(speicher, id) {
  *
  * Fehler bei einzelnen Dateien stoppen den Lauf nicht; sie werden gezählt.
  *
+ * `beschaedigteUebergehen`: Ein dauerhaft unlesbarer Datensatz zählt nicht als Fehler (er trägt keine Anmeldung; die
+ * Rückkehr einer Person soll nicht an fremden Schäden scheitern).
+ *
  * @param {(satz: any) => boolean} passt
+ * @param {{beschaedigteUebergehen?: boolean}} [wahl]
  * @returns {Promise<{beendet: number, fehler: number}>}
  */
-export async function sitzungenBeendenWenn(passt) {
+export async function sitzungenBeendenWenn(passt, { beschaedigteUebergehen = false } = {}) {
   const speicher = sitzungsSpeicher();
   let beendet = 0, fehler = 0;
   let blobs;
@@ -222,8 +266,13 @@ export async function sitzungenBeendenWenn(passt) {
   for (const b of blobs) {
     let satz = null;
     try { satz = await speicher.get(b.key, { type: "json" }); }
-    catch { fehler++; continue; }
+    catch (e) { if (!(beschaedigteUebergehen && dauerhaftUnlesbar(e))) fehler++; continue; }
     if (!satz || typeof satz !== "object" || !passt(satz)) continue;
+    /* ABN-S2-a Stufe 2: Endet eine Betreibersitzung (Sperre, Faktorwechsel, alle Sitzungen), gelten die bekannten
+       Herkünfte ihres Codes nicht mehr (schutz.mjs) — vor dem Löschen, auch wenn das Löschen scheitert. */
+    if (satz.rolle === "betreiber") betreiberHerkunftWiderrufen(typeof satz.konto === "string" && satz.konto ? [satz.konto] : undefined);
+    /* Ebenso die bekannten Leitungsherkünfte des Codes (je Code vermerkt; ohne Code nichts, kein Widerruf fremder). */
+    else if (typeof satz.konto === "string" && satz.konto) leitungHerkunftWiderrufen([satz.konto]);
     try {
       await speicher.delete(b.key);
       beendet++;

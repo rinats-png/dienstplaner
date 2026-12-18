@@ -46,7 +46,8 @@ beforeAll(async () => {
   const s = await serverStarten({
     cwd: path.resolve(path.dirname(fileURLToPath(import.meta.url)), ".."),
     env: { CENTRIC_STATIK: statik, CENTRIC_DATEN: daten,
-      CENTRIC_ABLAGE: "dateien", CENTRIC_ADMIN: "probe-geheim", NODE_ENV: "production" },
+      CENTRIC_ABLAGE: "dateien", CENTRIC_ADMIN: "probe-geheim", NODE_ENV: "production",
+      CENTRIC_PFEFFER: "pfeffer-nur-zum-pruefen-0123456789" },
   });
   ({ kind, port: PORT, basis: B } = s);
   ausgabe = s.log;

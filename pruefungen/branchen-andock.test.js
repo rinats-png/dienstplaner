@@ -29,6 +29,8 @@ const MO = "2026-11-02";
 const PRESSE = { id: "bm1", art: "anlage", name: "Presse 1", personId: null, mindestBesetzung: { F: 2 },
   laufzeit: { wochentage: [true, true, true, true, true, false, false] } };
 const AKTIV = BRANCHENMODULE.map((x) => (x.id === "anlagen" || x.id === "maschinenqual" ? { ...x, status: "vorlaeufig" } : x));
+/* Fail-closed-Pfad „geplant“ (seit 2026-12-02 nicht mehr der Stand der echten Registry): Fixture. */
+const GEPLANT = BRANCHENMODULE.map((x) => ({ ...x, status: "geplant" }));
 const betrieb = (module = { anlagen: { an: true } }) => ({ ...branchenbestand({ pakete: ["industrie"], branchenmodule: module }).mandanten[0],
   betriebsmittel: [PRESSE] });
 const F = { id: "F", name: "Früh", start: "06:00", ende: "14:00" };
@@ -55,10 +57,20 @@ describe("A2 — einteilungsBefunde", () => {
     expect(b[0]).toMatchObject({ regel: "branche", regelId: "ANLAGEN-BESETZUNG-01", stufe: "hinweis", art: "branche" });
     for (const x of b) expect(sperrtBefund(x.regel)).toBe(false);
   });
-  it("inaktives Modul erzeugt keine Befunde — geplant (Registry), ausgeschaltet, ohne Paket", () => {
+  it("echte Registry („vorlaeufig“, seit 2026-12-02): eingeschaltetes Modul liefert den Branchenbefund als Hinweis", () => {
+    const m = betrieb();
+    const p = m.personen[4];
+    const b = nurBranche(einteilungsBefunde(m, p, F, MO, k(m, { branchen: { personenImDienst: () => [p] } })));
+    expect(b).toHaveLength(1);
+    expect(b[0]).toMatchObject({ regel: "branche", regelId: "ANLAGEN-BESETZUNG-01", stufe: "hinweis" });
+  });
+  it("inaktives Modul erzeugt keine Befunde — geplant (Fixture), ausgeschaltet, ohne Paket", () => {
     const p = betrieb().personen[4];
     const ohne = (m, module) => nurBranche(einteilungsBefunde(m, p, F, MO, k(m, { branchen: { personenImDienst: () => [p], module } })));
-    expect(ohne(betrieb(), undefined)).toEqual([]);                                  // echte Registry: geplant
+    expect(ohne(betrieb(), GEPLANT)).toEqual([]);                                    // Status „geplant“ (Fixture): fail-closed
+    expect(ohne(betrieb({}), undefined)).toEqual([]);                                // echte Registry, aber vom Betrieb ausgeschaltet
+    expect({ ...betrieb(), pakete: [] }.pakete).toEqual([]);
+    expect(ohne({ ...betrieb(), pakete: [] }, undefined)).toEqual([]);               // echte Registry, Paket fehlt
     expect(ohne(betrieb({}), AKTIV)).toEqual([]);                                    // ausgeschaltet
     expect(ohne({ ...betrieb(), pakete: [] }, AKTIV)).toEqual([]);                   // Paket fehlt
   });

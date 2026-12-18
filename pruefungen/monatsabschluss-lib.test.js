@@ -114,6 +114,17 @@ describe("abschlussWiderspruch (PUT)", () => {
     expect(f((n) => { n.erfassung["a1|2026-09-10"].ende = "15:00"; })).toBeNull();
     expect(f((n) => { delete n.erfassung; })).toBeNull();                       // nicht mitgeschickt: unverändert
   });
+  it("W153: der Grund stimmt grammatisch — Ist-Zeiten/Stempel „ändern sich“, das eingefrorene Ist „ändert sich“", () => {
+    const alt = geschlossen();
+    const f = (aendern) => { const n = kopie(alt); aendern(n); return abschlussWiderspruch(alt, n, voll).grund; };
+    expect(f((n) => { n.erfassung["a1|2026-10-27"].ende = "15:00"; })).toContain("Ist-Zeiten dieses Monats ändern sich erst");
+    expect(f((n) => { n.einstempeln["a1|2026-10-28"].pause = 15; })).toContain("Stempel dieses Monats ändern sich erst");
+    /* Gespeicherter Stand mit einem eingefrorenen Ist im abgeschlossenen Oktober; gesendet: geändert. */
+    alt.istEingefroren = { "a1|2026-10-27": { d: "F", std: 7.5, e: 1, nm: ["a1", "N", "V"] } };
+    const g = f((n) => { n.istEingefroren["a1|2026-10-27"] = { ...n.istEingefroren["a1|2026-10-27"], std: 9 }; });
+    expect(g).toContain("Das eingefrorene Ist dieses Monats ändert sich erst");
+    expect(g).not.toMatch(/eingefrorene Ist dieses Monats ändern/);
+  });
   it("ohne Vollsicht nichts (eingeschränkte Rollen schreiben Ist ohnehin nicht roh); veraltete Kopie: dem Drei-Wege-Abgleich überlassen", () => {
     const alt = geschlossen();
     const n = kopie(alt); n.erfassung["a1|2026-10-27"].ende = "15:00";

@@ -27,7 +27,8 @@ describe("S9 Einhängepunkt", () => {
 describe("S10 Quelltext des Ordners", () => {
   const dateien = readdirSync(ORDNER).filter((f) => f.endsWith(".mjs"));
   it("die erwarteten Dateien sind da", () => {
-    expect(dateien.sort()).toEqual(["assistent.mjs", "gateway.mjs", "korpus.mjs", "suche.mjs"]);
+    /* 18.12.: dazu die feste Tabelle der Wege (wege.mjs) und die festen Gleichbedeutungsgruppen (synonyme.mjs), beide ohne Import. */
+    expect(dateien.sort()).toEqual(["assistent.mjs", "gateway.mjs", "korpus.mjs", "suche.mjs", "synonyme.mjs", "wege.mjs"]);
   });
   it("kein Import des Gateway-Ordners, keine Erzeugung eines Gateways, Anbieters oder einer Attrappe", () => {
     for (const f of dateien) {
@@ -44,7 +45,7 @@ describe("S10 Quelltext des Ordners", () => {
     }
   });
   it("Imports nur aus dem eigenen Ordner, kapsel, leckpruefung, positivliste und rechte", () => {
-    const erlaubt = ["./korpus.mjs", "./suche.mjs", "../kapsel.mjs", "../leckpruefung.mjs", "../positivliste.mjs", "../../rechte.mjs"];
+    const erlaubt = ["./korpus.mjs", "./suche.mjs", "./synonyme.mjs", "./wege.mjs", "../kapsel.mjs", "../leckpruefung.mjs", "../positivliste.mjs", "../../rechte.mjs"];
     for (const f of dateien) {
       const q = ohneKommentare(readFileSync(path.join(ORDNER, f), "utf8"));
       for (const m of q.matchAll(/from\s+["']([^"']+)["']/g)) expect(erlaubt, `${f}: ${m[1]}`).toContain(m[1]);

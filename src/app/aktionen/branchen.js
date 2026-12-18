@@ -3,10 +3,23 @@
 import { AUFGABEN_PFLBG } from "../../regelwerk.js";
 import { uid } from "../../lib/format.js";
 import { heute } from "../../lib/datum.js";
+import * as SP from "../../speicher.js";
 
 export function aktionenBranchen(k) {
-  const { mUpd, sitz } = k;
+  const { mUpd, melde, sitz, serverstandNachladen } = k;
   return {
+      /* --- Wachbuch (WB-1): eigener Schreibweg POST /api/wachbuch ---
+         Nicht über den lokalen Stand und das gewöhnliche Speichern: Der Server setzt Verfasser und Erfassungszeit. Danach wird der
+         Serverstand nachgeladen; geht das nicht (ungespeicherte Arbeit), übernimmt die Oberfläche GENAU den gespeicherten Eintrag
+         der Antwort — so schickt das nächste Speichern ihn byte-gleich mit und wird nicht abgewiesen. Wirft bei jeder Absage. */
+      wachbuchEintragen: async (angabe) => {
+        const erg = await SP.wachbuchEintragen(angabe);
+        if (typeof serverstandNachladen === "function") {
+          await serverstandNachladen((s2) => ({ ...s2, mandanten: s2.mandanten.map((m) => (m.id !== (s2.session || {}).mandantId ? m
+            : { ...m, wachbuch: { ...(m.wachbuch || {}), [erg.schluessel]: erg.eintrag } })) }));
+        }
+        return erg;
+      },
       /* --- PPP-RL: therapeutisches Personal je Woche --- */
       setzeTherapie: (einheitId, woche, feld, wert) => mUpd((m) => {
         const k = `${einheitId}|${woche}`;
@@ -14,7 +27,7 @@ export function aktionenBranchen(k) {
         const neu = { ...alt, minuten: { ...(alt.minuten || {}) } };
         const roh = String(wert).trim();
         const zahl = roh === "" ? null : Number(roh);
-        if (roh !== "" && (!Number.isFinite(zahl) || zahl < 0)) return m;
+        if (roh !== "" && (!Number.isFinite(zahl) || zahl < 0)) { melde("Nicht gespeichert: Bitte eine Zahl ab 0 eingeben."); return m; }
         if (feld === "patienten") {
           if (roh === "") delete neu.patienten; else neu.patienten = Math.round(zahl * 10) / 10;
         } else if (roh === "") delete neu.minuten[feld];
@@ -79,7 +92,7 @@ export function aktionenBranchen(k) {
         if (roh === "") delete b[k];
         else {
           const n = Number(roh);
-          if (!Number.isFinite(n) || n < 0) return m;
+          if (!Number.isFinite(n) || n < 0) { melde("Nicht gespeichert: Bitte eine Zahl ab 0 eingeben."); return m; }
           b[k] = { patienten: Math.round(n) };
         }
         return { ...m, belegung: b };

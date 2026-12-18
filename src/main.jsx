@@ -10,17 +10,21 @@ import Startbild from "./startbild.jsx";
 import { ANWENDUNG_URL } from "./kontakt.js";
 import Ringregler from "./ringregler.jsx";
 import { Icon } from "./gestalt/icons.jsx";
-import { STUFEN, paketeAngebot, buchbareAuswahl, preisFuer, passendeStufe, branchenpaketeHinweis, leistungenAnzeige } from "./stufen.js";
+import { STUFEN, paketeAngebot, buchbareAuswahl, preisFuer, passendeStufe, branchenpaketeHinweis, leistungenAnzeige,
+  oeffentlicherPreishinweis, TESTTAGE, preisKennzeichnung } from "./stufen.js";
 import { STANDORT_BAENDER } from "./standorte.js";
-import { ZweifaktorFeld, ZugangZweifaktor } from "./betreiber-2fa.jsx";
+import { ZweifaktorFeld, ZugangZweifaktor, anmeldeFaktorLage, fehlerNachEinrichtung } from "./betreiber-2fa.jsx";
 import { CODEFELD } from "./lib/eingabefelder.js";
 import { useVerlustSperre } from "./verlustweg.jsx";
 import { halter as verlustHalter } from "./lib/verlustweg-halter.js";
 import { v4EinstiegAnwenden, v4EinstiegVerlassen, v4ThemaGemerkt, v4SystemthemaBeobachten } from "./v4/thema.js";
-import { sitzungsendeBeobachten, sitzungsendeHinweisAbholen } from "./app/sitzungsende.js";
+import { sitzungsendeBeobachten, sitzungsendeHinweisAbholen, sitzungsendeKontoweg } from "./app/sitzungsende.js";
 
 /* Befund B-L4: der Hinweis nach dem Neuladen wegen Sitzungsende — einmal je Laden gelesen (nicht im Zustand, StrictMode). */
 const SITZUNGSENDE_BEIM_START = sitzungsendeHinweisAbholen();
+const SITZUNGSENDE_KONTO = !!SITZUNGSENDE_BEIM_START && sitzungsendeKontoweg();
+/* Einladungslink bei bestehender Anmeldung (einmal je Laden, wie oben). */
+const EINLADUNG_BEIM_ANGEMELDETEN = SP.angemeldet() && !!mitgebrachteEinladung();
 
 /* ==========================================================================
    EINSTIEG
@@ -47,7 +51,7 @@ const ROLLENTEXT = {
    wie in der Anwendung; nur text und dim liegen darauf) und die Markenzeile. Die Klassen
    der Anwendung sind hier noch nicht geladen — alles läuft über Inline-Werte und C. */
 const SEITE = { minHeight: "100vh", position: "relative", isolation: "isolate", background: "var(--v4-bg)",
-  padding: "5vh 20px 8vh", fontFamily: "Inter, -apple-system, system-ui, sans-serif", color: "var(--v4-text)" };
+  padding: "5vh 20px 8vh", fontFamily: "'Instrument Sans', -apple-system, system-ui, sans-serif", color: "var(--v4-text)" };
 const VERLAUF = { position: "absolute", left: 0, right: 0, top: 0, height: 440, zIndex: -1,
   pointerEvents: "none",
   background: "radial-gradient(ellipse 46% 60% at 46% 0%, var(--v4-verlauf-a), var(--v4-verlauf-b) 48%, transparent 76%),"
@@ -124,7 +128,15 @@ const startBereit = Promise.all([schriftenBereit, demosBereit]);
  * viele Personen zentral mitplanen, wie viele eigenständige, große
  * Standorte er führt.
  */
+/** Kennzeichnung am Betrag (W14 M-2): „<Stufe> – noch nicht buchbar“ aus FREIGABE_STAND, wie auf der Website. */
+function Kennz({ t, zeile }) {
+  if (!t) return null;
+  /* zeile: unter der Summe als eigene Zeile (src/v4/stil.js .preis-kennz-zeile), ohne führenden Trennpunkt */
+  return zeile ? <span className="preis-kennz preis-kennz-zeile">{t}</span> : <span className="preis-kennz"> · {t}</span>;
+}
+
 function Preise({ onZurueck, onStarten }) {
+  const K = preisKennzeichnung();
   const [planer, setPlaner] = useState(1);
   const [standorte, setStandorte] = useState([25]);
   const [pakete, setPakete] = useState([]);
@@ -136,6 +148,7 @@ function Preise({ onZurueck, onStarten }) {
      Anwendung nicht einhält. */
   const alle = STUFEN.map((s) => preisFuer(s, planer, standorte, buchbareAuswahl(pakete)));
   const passend = alle.find((a) => a.stufe.id === passendeStufe(planer).id) || alle[alle.length - 1];
+  const S = K.summeFuer([...passend.pakete.zahlend, ...passend.pakete.frei].map((p) => p.id));
 
   const aendereStandort = (i, wert) =>
     setStandorte((s) => s.map((x, ix) => ix === i ? Math.max(0, wert) : x));
@@ -173,14 +186,14 @@ function Preise({ onZurueck, onStarten }) {
         Was CENTRIC kostet</h1>
       <p style={{ fontSize: 15.5, color: C.dim, lineHeight: 1.6, margin: "0 0 8px",
         maxWidth: 560 }}>
-        Bezahlt wird, wer plant. <b style={{ color: C.text }}>Wer geplant wird, kostet
-        nichts</b> — Beschäftigte, Sub-Planer, Betriebsrat und Standorte innerhalb des
-        Kontingents sind unbegrenzt und kostenfrei.
+        Bezahlt wird, wer plant. <b style={{ color: C.text }}>Der Preis richtet sich nach
+        Planer-Zugängen und Standorten</b> — Beschäftigte, Sub-Planer, Betriebsrat und Standorte
+        innerhalb des Kontingents gehen nicht in diesen Preis ein.
       </p>
       <p style={{ fontSize: 14, color: C.dim, lineHeight: 1.6, margin: "0 0 32px",
         maxWidth: 560 }}>
-        Alle Preise monatlich, netto, monatlich kündbar. Keine Einrichtungsgebühr,
-        keine Mindestlaufzeit.
+        Alle Preise monatlich, netto. Vertragsbedingungen nach Vereinbarung; vor der Freigabe
+        von Vertrag und AGB gelten keine Zusagen.
       </p>
 
       {/* ------------------------- Der Rechner ------------------------- */}
@@ -189,6 +202,8 @@ function Preise({ onZurueck, onStarten }) {
         <div style={{ fontSize: 12.5, fontWeight: 700, letterSpacing: ".09em",
           textTransform: "uppercase", color: C.accent, marginBottom: 20 }}>
           Dein Preis</div>
+        {/* Freigabestand (W14 M-2): derselbe Stufenhinweis wie auf der Website, aus FREIGABE_STAND. */}
+        {oeffentlicherPreishinweis() && <p><strong>{oeffentlicherPreishinweis()}</strong></p>}
 
         {/* Drei Ringe statt Schieber und Zahlenfelder — dieselbe Darstellung
             wie im Preisrechner der Website. Ein Ring zeigt Wert und Skala in
@@ -203,12 +218,12 @@ function Preise({ onZurueck, onStarten }) {
           <Ringregler
             beschriftung="Standorte" einheit="Standorte"
             min={1} max={30} schritt={1} wert={standorte.length} onChange={setzeAnzahl}
-            hinweis="Eigenständige Einsatzorte mit eigenem Plan. Innerhalb des Kontingents kosten sie nichts." />
+            hinweis="Eigenständige Einsatzorte mit eigenem Plan. Innerhalb des Kontingents gehen sie nicht in den Preis ein." />
           <Ringregler
             beschriftung="Personen je Standort" einheit="Personen"
             min={5} max={300} schritt={5} wert={leitgroesse} onChange={setzeGroesse}
             hinweis={gleichGross
-              ? "Nur für die Einstufung der Standorte über dem Kontingent — die Zahl der Beschäftigten selbst kostet nichts."
+              ? "Nur für die Einstufung der Standorte über dem Kontingent — die Zahl der Beschäftigten selbst geht nicht in den Preis ein."
               : "Die Standorte unten sind unterschiedlich groß; der Ring zeigt den größten. Wer ihn bewegt, setzt alle auf dieselbe Größe."} />
         </div>
 
@@ -270,8 +285,8 @@ function Preise({ onZurueck, onStarten }) {
                   {/* G9: Was nicht nutzbar ist, wird nicht angeboten und trägt keinen Preis. */}
                   {p.buchbar
                     ? <span style={{ fontSize: 12.5, fontVariantNumeric: "tabular-nums",
-                        color: an ? C.accent : C.dim }}>+{p.aufpreis} €</span>
-                    : <span style={{ fontSize: 12.5, color: C.dim }}>in Vorbereitung – nicht buchbar</span>}
+                        color: an ? C.accent : C.dim }}>+{p.aufpreis} €<Kennz t={K.paket(p.id)} /></span>
+                    : <span style={{ fontSize: 12.5, color: C.dim }}>{p.preisText} – nicht buchbar</span>}
                   {p.inVorbereitung.length > 0 && (
                     <span style={{ flexBasis: "100%", fontSize: 12, color: C.dim, lineHeight: 1.5 }}>
                       In Vorbereitung: {p.inVorbereitung.join(", ")}</span>)}
@@ -288,32 +303,32 @@ function Preise({ onZurueck, onStarten }) {
             <div style={{ display: "flex", justifyContent: "space-between" }}>
               <span style={{ color: C.dim }}>Grundgebühr {passend.stufe.name}</span>
               <span style={{ fontVariantNumeric: "tabular-nums" }}>
-                {eur(passend.stufe.grund)}</span>
+                {eur(passend.stufe.grund)}<Kennz t={K.tarife} /></span>
             </div>
             {passend.zusatzPlaner > 0 && (
               <div style={{ display: "flex", justifyContent: "space-between" }}>
                 <span style={{ color: C.dim }}>
                   {passend.zusatzPlaner} zusätzliche{passend.zusatzPlaner === 1 ? "r" : ""} Planer</span>
                 <span style={{ fontVariantNumeric: "tabular-nums" }}>
-                  {eur(passend.summePlaner)}</span>
+                  {eur(passend.summePlaner)}<Kennz t={K.zusatzPlaner} /></span>
               </div>)}
             {passend.zuschlaege.posten.length > 0 && (
               <div style={{ display: "flex", justifyContent: "space-between" }}>
                 <span style={{ color: C.dim }}>
                   {passend.zuschlaege.posten.length} Standort{passend.zuschlaege.posten.length === 1 ? "" : "e"} über dem Kontingent</span>
                 <span style={{ fontVariantNumeric: "tabular-nums" }}>
-                  {eur(passend.zuschlaege.summe)}</span>
+                  {eur(passend.zuschlaege.summe)}<Kennz t={K.standortStaffel} /></span>
               </div>)}
             {passend.pakete.zahlend.map((p) => (
               <div key={p.id} style={{ display: "flex", justifyContent: "space-between" }}>
                 <span style={{ color: C.dim }}>Branchenpaket {p.name}</span>
                 <span style={{ fontVariantNumeric: "tabular-nums" }}>
-                  {eur(p.aufpreis)}</span>
+                  {eur(p.aufpreis)}<Kennz t={K.paket(p.id)} /></span>
               </div>))}
             {passend.pakete.frei.map((p) => (
               <div key={p.id} style={{ display: "flex", justifyContent: "space-between" }}>
                 <span style={{ color: C.dim }}>Branchenpaket {p.name} — in {passend.stufe.name} enthalten</span>
-                <span style={{ fontVariantNumeric: "tabular-nums", color: C.ok }}>0,00 €</span>
+                <span style={{ fontVariantNumeric: "tabular-nums", color: C.ok }}>0,00 €<Kennz t={K.paket(p.id)} /></span>
               </div>))}
           </div>
 
@@ -322,13 +337,14 @@ function Preise({ onZurueck, onStarten }) {
           ) : (
             <div style={{ display: "flex", alignItems: "baseline", justifyContent: "space-between",
               flexWrap: "wrap", gap: 14 }}>
-              <Zahl wert={eur(passend.gesamt)} einheit="im Monat" gross />
+              <span>{S.summeName}</span>
+              <Zahl wert={eur(passend.gesamt)} einheit="im Monat" gross /><Kennz t={S.summe} zeile />
             </div>)}
 
           <div style={{ marginTop: 14, fontSize: 13, color: C.dim, lineHeight: 1.5 }}>
             {passend.stufe.name} enthält {passend.stufe.planerInklusive} Planer-Zug{passend.stufe.planerInklusive === 1 ? "ang" : "änge"} und {passend.stufe.standorteInklusive} Standort
             {passend.stufe.standorteInklusive === 1 ? "" : "e"} beliebiger Größe. Beschäftigte, Sub-Planer und
-            Betriebsrat sind unbegrenzt und immer kostenfrei — ihre Zahl ändert diesen Preis nicht.
+            Betriebsrat gehen nicht in diesen Preis ein — ihre Zahl ändert ihn nicht.
           </div>
         </div>
       </div>
@@ -345,7 +361,7 @@ function Preise({ onZurueck, onStarten }) {
               <div style={{ fontSize: 12.5, fontWeight: 700, letterSpacing: ".09em",
                 textTransform: "uppercase", color: an ? C.accent : C.dim,
                 marginBottom: 12 }}>{a.stufe.name}</div>
-              <Zahl wert={a.stufe.grund + " €"} einheit="/ Monat" />
+              <Zahl wert={a.stufe.grund + " €"} einheit="/ Monat" /><Kennz t={K.tarife} />
               <div style={{ fontSize: 13, color: C.dim, marginTop: 8, marginBottom: 18 }}>
                 {a.stufe.planerInklusive} Planer-Zug{a.stufe.planerInklusive === 1 ? "ang" : "änge"},
                 {" "}{a.stufe.standorteInklusive} Standort{a.stufe.standorteInklusive === 1 ? "" : "e"} inklusive
@@ -368,9 +384,9 @@ function Preise({ onZurueck, onStarten }) {
         <div style={{ fontSize: 16, fontWeight: 640, marginBottom: 8 }}>Standortzuschlag</div>
         <div style={{ fontSize: 13.5, color: C.dim, lineHeight: 1.6, marginBottom: 18 }}>
           Gilt nur für Standorte über dem Kontingent der Stufe — die größten zählen
-          automatisch dazu, unabhängig von ihrer Größe. Ein Betrieb, der an einem Ort
-          wächst, zahlt dafür nie mehr; erst ein weiterer, eigenständiger Standort ab
-          fünfzehn Personen macht einen Unterschied.
+          automatisch dazu, unabhängig von ihrer Größe. Maßgeblich sind Zahl und
+          Größe der Standorte über dem Kontingent, nicht das Wachstum an einem Ort; erst ein
+          weiterer, eigenständiger Standort ab fünfzehn Personen macht einen Unterschied.
         </div>
         <div style={{ display: "flex", gap: 10, flexWrap: "wrap" }}>
           {STANDORT_BAENDER.map((b, i) => (
@@ -379,21 +395,22 @@ function Preise({ onZurueck, onStarten }) {
               <div style={{ fontSize: 12.5, color: C.dim }}>{b.label}</div>
               <div style={{ fontSize: 19, fontWeight: 600, marginTop: 4,
                 fontVariantNumeric: "tabular-nums",
-                color: b.zuschlag ? C.accent : C.dim }}>{b.zuschlag ? `+${b.zuschlag} €` : "kostenlos"}</div>
+                color: b.zuschlag ? C.accent : C.dim }}>{b.zuschlag ? `+${b.zuschlag} €` : "0 €"}<Kennz t={K.standortStaffel} /></div>
             </div>))}
         </div>
       </div>
 
       {/* ------------------------ Was dazukommt ------------------------ */}
       <div style={{ display: "grid", gap: 16, marginBottom: 36 }}>
-        {[["Der Betriebsrat zahlt nichts",
-          "Ein lesender Zugang für die Mitbestimmung ist kostenfrei. Mitbestimmung darf nicht am Preis scheitern."],
-          ["Wer geplant wird, kostet nichts",
-            "Beschäftigte und Sub-Planer sind unbegrenzt und kostenfrei — ob fünf oder fünfhundert, das ändert am Preis nichts."],
-          ["Datenmitnahme jederzeit",
-            "Sieben Tabellen als CSV, ohne Gebühr, ohne Kündigungsfrist. Eine Dienstplanung ist betriebskritisch — die Frage, wie man wieder herauskommt, gehört an den Anfang."],
-          ["30 Tage testen",
-            "Ohne Zahlungsdaten, ohne automatische Verlängerung. Danach meldest du dich — oder eben nicht."]].map(
+        {[["Betriebsrat",
+          "Ein lesender Zugang für die Mitbestimmung ist vorgesehen; er geht nicht in den Preis dieses Rechners ein."],
+          ["Wer geplant wird",
+            "Beschäftigte und Sub-Planer gehen nicht in den Preis dieses Rechners ein — ob fünf oder fünfhundert."],
+          ["Export in offenen Formaten",
+            "Sieben Tabellen als CSV. Eine Dienstplanung ist betriebskritisch — die Frage, wie man wieder herauskommt, gehört an den Anfang."],
+          ["Testbetrieb",
+            `${K.testTage} Tage, ${K.testKosten} € — ohne Zahlungsdaten, ohne automatische Verlängerung.`
+              + (K.testbetrieb ? ` ${K.testbetrieb}.` : "")]].map(
           ([titel, text], i) => (
           <div key={i} style={{ display: "flex", gap: 14, alignItems: "flex-start" }}>
             <span style={{ color: C.accent, flexShrink: 0, display: "flex", marginTop: 2 }}><Icon n="haken" size={17} /></span>
@@ -405,14 +422,17 @@ function Preise({ onZurueck, onStarten }) {
           </div>))}
       </div>
 
+      {/* SELBSTSTART-1: Knopf und Zusage nur, wenn der Server den Selbststart anbietet (onStarten ist sonst null). */}
+      {onStarten && (<>
       <button onClick={onStarten}
         style={{ width: "100%", padding: 15, fontSize: 15.5, fontWeight: 600, borderRadius: "var(--v4-r-pille)",
           border: "none", background: C.accent, color: C.aufAkzent, fontFamily: "inherit",
           cursor: "pointer", marginBottom: 14 }}>
         Betrieb anlegen und testen</button>
       <div style={{ fontSize: 12, color: C.dim, textAlign: "center", marginBottom: 24 }}>
-        Kostenlos · Keine Zahlungsdaten · 30 Tage
+        Keine Zahlungsdaten · {K.testTage} Tage, {K.testKosten} €<Kennz t={K.testbetrieb} />
       </div>
+      </>)}
 
       <button onClick={onZurueck}
         style={{ border: "none", background: "transparent", color: C.accent, fontFamily: "inherit",
@@ -429,25 +449,46 @@ function SelbstStarten({ onZurueck, onFertig }) {
   const [laeuft, setLaeuft] = useState(false);
   const [fehler, setFehler] = useState(null);
   const [fertig, setFertig] = useState(null);
+  /* W74 (Z14/B3-3): Unter CENTRIC_SELBSTSTART_PERSONENGEBUNDEN entsteht nur der Leitungscode. Ohne Antwort bleibt die
+     bisherige Auswahl stehen; der Server entscheidet ohnehin. */
+  const [nurLeitung, setNurLeitung] = useState(false);
+  /* SELBSTSTART-1: Antwort des Servers (undefined = noch offen, null = keine). Das Formular erscheint nur, wenn der Server den
+     Selbststart anbietet, sein Rechtstextstand zu den eingebauten Texten passt und diese frei von Entwurf und Platzhaltern sind. */
+  const [modus, setModus] = useState(undefined);
+  const [angenommen, setAngenommen] = useState(false);
+  const [einwFehler, setEinwFehler] = useState(null);
+  const [recht, setRecht] = useState(null);
+  const bereit = selbststartBereit(modus);
+  useEffect(() => {
+    let weg = false;
+    fetch("/starten/modus").then((a) => a.json().then((d) => (a.ok ? d : null)))
+      .then((d) => { if (weg) return; setModus(d || null); if (d && d.personengebunden === true) setNurLeitung(true); },
+        () => { if (!weg) setModus(null); });
+    return () => { weg = true; };
+  }, []);
 
   const BRANCHEN = [
-    /* G9: nur Nutzbares wird beschrieben, Geplantes steht als „in Vorbereitung". */
-    ["sicherheit", "Sicherheitsdienst", "Objektschutz, Sachkunde nach § 34a, Geofence nach Freischaltung (Wachbuch in Vorbereitung)"],
-    ["pflege", "Pflege", "Fachkraftquote, Übergabe im Pilot nach Freischaltung durch den Betreiber (Wohnbereichsplanung in Vorbereitung)"],
-    ["klinik", "Klinik", "Fachkraftquote, Übergabe im Pilot nach Freischaltung durch den Betreiber (Bereitschaft, Rufbereitschaft, geteilte Dienste in Vorbereitung)"],
-    ["industrie", "Produktion", "Die Grundfunktionen (Kontischicht, Anlagen, Maschinenqualifikationen in Vorbereitung)"],
+    /* G9: nur Nutzbares wird beschrieben. E-6 E6-2: alle Module sind technisch fertig und im Testbetrieb nach Freischaltung
+       durch den Betreiber nutzbar (Pilot, fachliche Abnahme offen) — nichts mehr „in Vorbereitung“. */
+    ["sicherheit", "Sicherheitsdienst", "Objektschutz, Sachkunde nach § 34a; Posten, Wachbuch, Objektbericht im Pilot nach Freischaltung durch den Betreiber"],
+    ["pflege", "Pflege", "Fachkraftquote, Übergabe, Bereichsplanung, Pflegequalifikationen im Pilot nach Freischaltung durch den Betreiber"],
+    ["klinik", "Klinik", "Enthält Pflege (Fachkraftquote, Übergabe, Bereichsplanung, Pflegequalifikationen), dazu Bereitschaft und Rufbereitschaft, geteilte Dienste, Funktionsdienste, Rotationen im Pilot nach Freischaltung durch den Betreiber"],
+    ["industrie", "Produktion", "Die Grundfunktionen; Anlagen, Maschinenqualifikationen, Kontischicht im Pilot nach Freischaltung durch den Betreiber"],
     ["sonstige", "Etwas anderes", "Die Grundfunktionen ohne Branchenzusatz"],
   ];
   const ROLLENNAMEN = { leitung: "Organisationsleitung", planer: "Planung",
     subplaner: "Schichtverantwortung", mitarbeiter: "Beschäftigte", betriebsrat: "Betriebsrat" };
 
   const starten = async () => {
-    if (!name.trim() || !branche || laeuft) return;
+    if (!name.trim() || !branche || laeuft || !bereit) return;
+    /* Ohne Zustimmung geht nichts hinaus; der Hinweis steht sichtbar am Feld statt eines stumm gesperrten Knopfs. */
+    if (!angenommen) { setEinwFehler(EINWILLIGUNG_FEHLT); return; }
     setLaeuft(true); setFehler(null);
     try {
       const a = await fetch("/starten", { method: "POST",
         headers: { "content-type": "application/json" },
-        body: JSON.stringify({ name: name.trim(), branche, email: email.trim(), rollen }) });
+        body: JSON.stringify({ name: name.trim(), branche, email: email.trim(), ...(nurLeitung ? {} : { rollen }),
+          einwilligung: selbststartEinwilligung() }) });
       const d = await a.json();
       if (!a.ok) throw new Error(d.text || d.fehler || "Das hat nicht geklappt.");
       setFertig(d);
@@ -465,6 +506,8 @@ function SelbstStarten({ onZurueck, onFertig }) {
           Der Betrieb ist leer — kein Beispielpersonal, keine erfundenen Dienstpläne.
           Beim ersten Öffnen führt dich eine Tour durch alles Nötige.
         </div>
+        {fertig.einladen && fertig.hinweis && (
+          <div style={{ fontSize: 14.5, color: C.dim, lineHeight: 1.6, marginTop: 7 }}>{fertig.hinweis}</div>)}
       </div>
 
       <div style={{ ...KARTE, padding: 24, marginBottom: 20 }}>
@@ -499,8 +542,8 @@ function SelbstStarten({ onZurueck, onFertig }) {
       </div>
 
       <div style={{ fontSize: 13, color: C.dim, lineHeight: 1.6, marginBottom: 22 }}>
-        Der Testzeitraum läuft {fertig.testtage} Tage. Danach melden wir uns —
-        oder du meldest dich, wenn es passt.
+        Der Testzeitraum läuft {fertig.testtage} Tage. {email.trim() ? "Danach melden wir uns — oder du meldest dich, wenn es passt."
+          : "Du hast keine E-Mail-Adresse angegeben: Melde dich, wenn es passt."}
       </div>
 
       <button onClick={() => onFertig(fertig.zugaenge[0].code)}
@@ -533,6 +576,10 @@ function SelbstStarten({ onZurueck, onFertig }) {
           </div>))}
       </div>
 
+      {!bereit ? (
+        <Hinweis F={C}><span data-selbststart-zu="">{modus === undefined ? "Wird geladen …"
+          : "Der Selbststart ist derzeit nicht verfügbar. Zugang gibt es nur mit Zugangscode."}</span></Hinweis>
+      ) : (
       <div style={{ ...KARTE, padding: 26, display: "grid", gap: 20 }}>
         <div>
           <label htmlFor="betrieb-name" style={{ display: "block", fontSize: 12.5, fontWeight: 600,
@@ -562,6 +609,13 @@ function SelbstStarten({ onZurueck, onFertig }) {
           </div>
         </div>
 
+        {nurLeitung && (
+          <div style={{ fontSize: 12.5, color: C.dim, lineHeight: 1.5 }}>
+            Es entsteht nur der Zugang der Organisationsleitung. Weitere Personen lädt sie nach der Anmeldung
+            persönlich ein.
+          </div>)}
+
+        {!nurLeitung && (
         <div>
           <label style={{ display: "block", fontSize: 12.5, fontWeight: 600,
             color: C.dim, marginBottom: 9 }}>Welche Zugänge brauchst du?</label>
@@ -583,7 +637,7 @@ function SelbstStarten({ onZurueck, onFertig }) {
                 <span style={{ fontSize: 14 }}>{label}</span>
               </label>))}
           </div>
-        </div>
+        </div>)}
 
         <div>
           <label htmlFor="betrieb-email" style={{ display: "block", fontSize: 12.5, fontWeight: 600,
@@ -594,6 +648,9 @@ function SelbstStarten({ onZurueck, onFertig }) {
               border: `1px solid ${C.steuer}`, fontFamily: "inherit", boxSizing: "border-box",
               background: C.bg, color: C.text }} />
         </div>
+
+        <EinwilligungFeld F={C} id="selbst-einwilligung" angenommen={angenommen}
+          onAendern={(b) => { setAngenommen(b); if (b) setEinwFehler(null); }} fehler={einwFehler} onLesen={setRecht} />
 
         {fehler && (
           <div role="alert" style={{ padding: "13px 16px", borderRadius: "var(--v4-r-mittel)",
@@ -608,9 +665,10 @@ function SelbstStarten({ onZurueck, onFertig }) {
           {laeuft ? "Wird angelegt …" : "Betrieb anlegen"}</button>
 
         <div style={{ fontSize: 12, color: C.dim, textAlign: "center", lineHeight: 1.5 }}>
-          Kostenlos · Keine Zahlungsdaten · 30 Tage Testzeitraum
+          Kostenlos · Keine Zahlungsdaten · {TESTTAGE} Tage Testzeitraum
         </div>
-      </div>
+        {recht && <RechtFenster start={recht} onClose={() => setRecht(null)} />}
+      </div>)}
 
       <button onClick={onZurueck}
         style={{ border: "none", background: "transparent", color: C.accent, fontFamily: "inherit",
@@ -621,7 +679,10 @@ function SelbstStarten({ onZurueck, onFertig }) {
 }
 
 /* WP-18: Einlösen einer Einladung auf der Anmeldeseite (hier statt oben, fern der Kopfzeilen anderer Arbeit). */
-import { EinladungEinstieg } from "./ansichten/einladungen.jsx";
+import { EinladungEinstieg, EinladungWaehrendAnmeldung, mitgebrachteEinladung } from "./ansichten/einladungen.jsx";
+/* W5: Konto mit E-Mail und Passwort (Registrierung, Bestätigungslink, erstes Passwort, Arbeitsbereich) — src/konto.jsx. */
+import { KontoEinstieg, VerifizierenSeite, ZuruecksetzenSeite, EinwilligungFeld, Hinweis, Fehler, selbststartBereit, selbststartEinwilligung, EINWILLIGUNG_FEHLT } from "./konto.jsx";
+import { istVerifizierungsAdresse, istZuruecksetzAdresse } from "./lib/konto-api.js";
 
 function Einstieg() {
   const [an, setAn] = useState(SP.angemeldet());
@@ -648,10 +709,27 @@ function Einstieg() {
   const [demos, setDemos] = useState(null);
   /* B-L4: nach dem Sitzungsende (src/app/sitzungsende.js) gleich die Anmeldung mit Code und dem Hinweis. */
   const [mitCode, setMitCode] = useState(!!SITZUNGSENDE_BEIM_START);
+  /* Konto-Nutzer sehen nach dem Sitzungsende zuerst ihren Anmeldeweg, nicht das Codefeld. */
+  const [kontoZuerst, setKontoZuerst] = useState(SITZUNGSENDE_KONTO);
   const [betreiber, setBetreiber] = useState(false);
   const [selbst, setSelbst] = useState(false);
   const [preise, setPreise] = useState(false);
+  /* SELBSTSTART-1: „Selbst starten“ und „Betrieb anlegen und testen“ gibt es nur, wenn der Server den Selbststart anbietet
+     (GET /starten/modus, wie konto.jsx mit dem Angebot der Registrierung) und die eingebauten Rechtstexte dazu passen. */
+  const [selbstOffen, setSelbstOffen] = useState(false);
+  useEffect(() => {
+    let weg = false;
+    fetch("/starten/modus").then((a) => a.json().then((d) => (a.ok ? d : null)))
+      .then((d) => { if (!weg) setSelbstOffen(selbststartBereit(d)); }, () => {});
+    return () => { weg = true; };
+  }, []);
   const [merken, setMerken] = useState(SP.wirdGemerkt());
+  /* W5: Bestätigungslink aus der Mail (CENTRIC_BASIS + /verifizieren#token=…) — eigene Seite vor allem anderen. */
+  const [verifizieren, setVerifizieren] = useState(() => istVerifizierungsAdresse(window.location.pathname)
+    || istZuruecksetzAdresse(window.location.pathname));
+  /* Rücksetzlink aus der Mail (CENTRIC_BASIS + /zuruecksetzen#token=…) — dieselbe Stelle, eigene Seite. */
+  const [zuruecksetzen] = useState(() => istZuruecksetzAdresse(window.location.pathname));
+  const [kontoStart, setKontoStart] = useState(null);
   /* WP-32b: Betreibercode mit zweitem Faktor — erst nach Rückfrage des Servers sichtbar. */
   const [zfNoetig, setZfNoetig] = useState(false);
   const [zfCode, setZfCode] = useState("");
@@ -680,8 +758,17 @@ function Einstieg() {
     setLaeuft(true); setFehler(null);
     versprechen
       .then((d) => { verlustHalter.leeren(); setBegruessung(d); setTimeout(() => setAn(true), 800); })
-      .catch((e) => { setFehler(e.message); setLaeuft(false);
-        if (e && e.zweifaktor) { setZfNoetig(true); setZfCode(""); } });
+      .catch((e) => {
+        /* W3: Pflicht ohne eingerichteten Faktor — Einrichtung aufklappen statt eines Codefelds ohne Code (anmeldeFaktorLage). */
+        const lage = anmeldeFaktorLage(e);
+        setFehler(lage.text); setLaeuft(false);
+        if (lage.codeFeld) { setZfNoetig(true); setZfCode(""); }
+        if (lage.einrichtungOffen) setZfVerwalten(true); });
+  };
+  /* Nach dem Einlösen einer Einladung: den Code ins Anmeldefeld übernehmen — angemeldet wird erst mit „Anmelden“. */
+  const zurAnmeldung = (neu) => {
+    setKontoZuerst(false); setMitCode(true); setBetreiber(false); setFehler(null); setCode(String(neu).toUpperCase());
+    setTimeout(() => { const feld = document.getElementById("code"); if (feld) feld.focus(); }, 0);
   };
   const senden = () => { if (code.trim() && !laeuft)
     oeffne(SP.anmelden(code.trim().toUpperCase(), merken, zfNoetig ? zfCode.trim() : undefined)); };
@@ -690,7 +777,7 @@ function Einstieg() {
      Sie ist damit fertig, sobald die Sequenz hochfährt — der Sinn der
      Übung: die zwei Sekunden gehören der Marke, nicht dem Warten. */
   const seite = (() => {
-  if (an) return <App />;
+  if (an && !verifizieren) return <><App />{EINLADUNG_BEIM_ANGEMELDETEN && <EinladungWaehrendAnmeldung F={C} />}</>;
 
   if (preise) return (
     <div style={SEITE}>
@@ -698,7 +785,7 @@ function Einstieg() {
       <div style={{ width: "min(760px, 100%)", margin: "0 auto" }}>
         <Markenzeile />
         <Preise onZurueck={() => setPreise(false)}
-          onStarten={() => { setPreise(false); setSelbst(true); }} />
+          onStarten={selbstOffen ? () => { setPreise(false); setSelbst(true); } : null} />
         {fuss}
       </div>
     </div>);
@@ -724,17 +811,27 @@ function Einstieg() {
   return (
     <div style={SEITE}>
       <div aria-hidden="true" style={VERLAUF} />
-      <div style={{ width: "min(680px, 100%)", margin: "0 auto" }}>
+      <main style={{ width: "min(680px, 100%)", margin: "0 auto" }}>
 
         <Markenzeile />
 
-        {begruessung ? (
+        {verifizieren ? (zuruecksetzen ? (
+          <ZuruecksetzenSeite F={C} onFertig={() => {
+            try { window.history.replaceState(null, "", "/"); } catch { /* egal */ }
+            setVerifizieren(false); setKontoStart("anmelden"); }} />
+        ) : (
+          <VerifizierenSeite F={C} onFertig={() => {
+            try { window.history.replaceState(null, "", "/"); } catch { /* egal */ }
+            setVerifizieren(false); setKontoStart("anmelden"); }} />)
+        ) : begruessung ? (
           <div style={{ ...KARTE, padding: "48px 32px", textAlign: "center" }}>
             <div style={{ color: C.ok, marginBottom: 14, display: "flex", justifyContent: "center" }}><Icon n="kreis-haken" size={40} /></div>
             <div style={{ fontSize: 19, fontWeight: 640, marginBottom: 7 }}>{begruessung.name}</div>
             <div style={{ fontSize: 14.5, color: C.dim }}>
               {ROLLENNAME[begruessung.rolle] || begruessung.rolle} — wird geöffnet …</div>
           </div>
+        ) : kontoZuerst ? (
+          <KontoEinstieg F={C} start="anmelden" hinweis={SITZUNGSENDE_BEIM_START} onCode={() => setKontoZuerst(false)} />
         ) : (<>
 
           {/* ---------------------- Testzugänge ---------------------- */}
@@ -754,14 +851,16 @@ function Einstieg() {
                 Leer, mit geführter Tour. Kein Verkaufsgespräch, keine Zahlungsdaten —
                 in einer Viertelstunde steht deine erste Schichtfolge.
               </p>
+              {selbstOffen ? (<>
               <button onClick={() => setSelbst(true)}
                 style={{ width: "100%", padding: 14, fontSize: 15.5, fontWeight: 600,
                   borderRadius: "var(--v4-r-pille)", border: "none", background: C.accent, color: C.aufAkzent,
                   fontFamily: "inherit", cursor: "pointer" }}>
                 Selbst starten</button>
               <div style={{ fontSize: 12, color: C.dim, textAlign: "center", marginTop: 11 }}>
-                Kostenlos · 30 Tage Testzeitraum
-              </div>
+                Kostenlos · {TESTTAGE} Tage Testzeitraum
+              </div></>) : (
+              <Hinweis F={C}><span data-selbststart-zu="">Der Selbststart ist derzeit nicht verfügbar. Zugang gibt es nur mit Zugangscode.</span></Hinweis>)}
               <button onClick={() => setPreise(true)}
                 style={{ display: "flex", alignItems: "center", gap: 6, margin: "14px auto 0", border: "none",
                   background: "transparent", color: C.accent, fontFamily: "inherit",
@@ -775,6 +874,9 @@ function Einstieg() {
               Fertig eingerichtete Beispielbetriebe zum Durchklicken. Antippen genügt,
               kein Code nötig — jede Rolle zeigt einen anderen Blickwinkel auf denselben Plan.
             </p>
+
+            {/* Sonst bliebe ein abgewiesener Demozugang (429, kein Netz) ohne jede Meldung. */}
+            <Fehler text={fehler} F={C} />
 
             {Object.entries(gruppen).map(([gruppe, liste]) => (
               <div key={gruppe} style={{ marginBottom: 30 }}>
@@ -818,11 +920,18 @@ function Einstieg() {
               Zugang auf diesem Gerät merken
             </label>
 
-            <button onClick={() => { setMitCode(true); setBetreiber(false); }}
+            <button onClick={() => { setMitCode(true); setBetreiber(false); setFehler(null); }}
               style={{ border: "none", background: "transparent", color: C.accent, fontFamily: "inherit",
                 fontSize: 14, fontWeight: 600, cursor: "pointer", padding: "8px 0" }}>
               Ich habe einen Zugangscode
             </button>
+
+            {/* Nur bei den Testzugängen: Codefeld und Konto-Anmeldung dienen auch Kunden. Die Bedingung hängt
+                allein an der öffentlichen Demoliste, nie an einem eingegebenen Code oder Konto. */}
+            <p style={{ fontSize: 12.5, color: C.dim, lineHeight: 1.6, marginTop: 24, maxWidth: 520 }}>
+              Die Daten sind erfunden — Namen und Dienstpläne sind erzeugt, keine echten Personen.
+              Bitte auch keine echten Personaldaten eingeben.
+            </p>
           </>) : (<>
 
             {/* ------------------- Anmeldung mit Code ------------------- */}
@@ -842,7 +951,7 @@ function Einstieg() {
               <input id="code" {...CODEFELD} value={code} autoFocus autoCapitalize="characters"
                 aria-describedby={SITZUNGSENDE_BEIM_START ? "sitzungsende-hinweis" : undefined}
                 onChange={(e) => setCode(e.target.value.toUpperCase())}
-                onKeyDown={(e) => e.key === "Enter" && senden()}
+                onKeyDown={(e) => e.key === "Enter" && !e.nativeEvent.isComposing && e.keyCode !== 229 && senden()}
                 placeholder="XXXX-XXXX-XXXX"
                 style={{ width: "100%", padding: "13px 15px", fontSize: 17, borderRadius: "var(--v4-r-mittel)",
                   border: `1px solid ${fehler ? C.danger : C.line}`, fontFamily: "inherit",
@@ -894,32 +1003,30 @@ function Einstieg() {
                   Zurück zu den Testzugängen</button>)}
 
               {/* SI-P4: zweiter Faktor für den eigenen Zugangscode (Leitung, Planung, Kunde). */}
-              {!betreiber && (
+              {(
                 <button onClick={() => setZfVerwalten((v) => !v)} disabled={zfVerwalten && verlustSperre}
                   style={{ border: "none", background: "transparent", color: C.accent,
                     fontFamily: "inherit", fontSize: 13.5, fontWeight: 600, cursor: zfVerwalten && verlustSperre ? "default" : "pointer",
                     opacity: zfVerwalten && verlustSperre ? 0.55 : 1, padding: "16px 0 0", display: "block", textAlign: "left" }}>
                   {zfVerwalten ? (verlustSperre ? "Schließen erst nach dem Sichern des angezeigten Werts" : "Zwei-Faktor-Einrichtung schließen")
                     : "Zweiten Faktor einrichten oder verwalten"}</button>)}
-              {!betreiber && zfVerwalten && <ZugangZweifaktor key={zfVerlust} F={C} verlustStart={zfVerlust > 0} />}
+              {zfVerwalten && <ZugangZweifaktor key={zfVerlust} F={C} verlustStart={zfVerlust > 0 && !betreiber} betreiber={betreiber}
+                onEingerichtet={() => setFehler(fehlerNachEinrichtung)} />}
             </div>
           </>)}
         </>)}
 
-        <p style={{ fontSize: 12.5, color: C.dim, lineHeight: 1.6, marginTop: 32, maxWidth: 520 }}>
-          Die Daten sind erfunden — Namen und Dienstpläne sind erzeugt, keine echten Personen.
-          Bitte auch keine echten Personaldaten eingeben.
-        </p>
         {/* WP-18: Einladung der Organisationsleitung einlösen → persönlicher Zugangscode. */}
-        {!begruessung && <EinladungEinstieg F={C} />}
+        {!begruessung && !verifizieren && <EinladungEinstieg F={C} onAnmelden={zurAnmeldung} />}
+        {!begruessung && !verifizieren && !kontoZuerst && <KontoEinstieg key={kontoStart || "zu"} F={C} start={kontoStart} />}
 
         {/* Der Betreiberzugang steht bewusst nicht bei den Testzugängen: Wer
             Datenräume anlegen kann, darf nicht mit einem Antippen erreichbar
             sein. Der Verweis hier führt nur zum Codefeld — ohne gültigen Code
             geht nichts. */}
-        {!begruessung && (
+        {!begruessung && !verifizieren && (
           <div style={{ marginTop: 26, paddingTop: 20, borderTop: `1px solid ${C.line}` }}>
-            <button onClick={() => { setMitCode(true); setBetreiber(true); setFehler(null); }}
+            <button onClick={() => { setKontoZuerst(false); setMitCode(true); setBetreiber(true); setFehler(null); }}
               style={{ border: "none", background: "transparent", color: C.dim,
                 fontFamily: "inherit", fontSize: 12.5, cursor: "pointer", padding: 0 }}>
               Betreiberkonsole
@@ -927,7 +1034,7 @@ function Einstieg() {
           </div>)}
 
         {fuss}
-      </div>
+      </main>
     </div>);
   })();
 

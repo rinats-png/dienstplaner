@@ -9,6 +9,14 @@
    mit dem Pfeffer des Prüfprozesses neu gesiegelt (derselbe wie der des
    Servers). Produktionscode kennt keinen solchen Weg — das Buch wird dort nur
    fortgeschrieben.
+
+   P0 (Rücksprung des Widerrufstands): Ein Buch, das WENIGER trägt, als der Server
+   gesehen oder als Höchststand vermerkt hat, ist ein Rücksprung und sperrt alles
+   (fail-closed). Ein Bestandsbetrieb stammt aus der Zeit vor A-3 und damit auch
+   vor P0: Dort gab es weder den Eintrag noch einen Höchststand. Deshalb gilt:
+     - nur bei GESTOPPTEM Server aufrufen (der laufende hat das Buch schon gesehen),
+     - der Höchststand (Ablage und Spiegel im Zustand) wird mit entfernt — wie bei
+       einer Ablage, die vor P0 entstand (Start: nur Hinweis, keine Sperre).
    ========================================================================== */
 
 /**
@@ -24,4 +32,12 @@ export async function regimeAusBuchEntfernen(raum, ids) {
   for (const id of ids) delete b.regime[W.betriebsKennung(raum, id)];
   await W.buchSchreiben(verz, b);
   W.widerrufbuchVergessen();
+  /* Stand vor P0: kein Höchststand (Ablage und Spiegel). */
+  const { HOECHSTSTAND } = await import("../../server/lib/widerrufbuchsicherung.mjs");
+  const { HOECHST_SPIEGEL } = await import("../../server/lib/widerrufstand.mjs");
+  const { getStore } = await import("../../server/lib/ablage.mjs");
+  const { rm } = await import("node:fs/promises");
+  const path = await import("node:path");
+  await getStore({ name: "centric", consistency: "strong" }).delete(HOECHSTSTAND);
+  await rm(path.join(verz, HOECHST_SPIEGEL), { force: true });
 }

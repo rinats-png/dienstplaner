@@ -98,6 +98,13 @@ Ausnahme und zählt nicht). Die Summe steht im Abschnitt „Aussperrung“ der A
 - Produktionsdaten: Lauf nur nach Freigabe, auf einem Betreiberrechner, die Kopie verschlüsselt abgelegt und danach
   gelöscht; niemand außer dem Betreiber sieht die Rohdaten.
 
+## 4a. Schalterwirkung (Ausgabe `schalter`, Abschnitt „Schalterwirkung“)
+
+Seit 17.12.2026 beantwortet der Lauf zusätzlich, ob `CENTRIC_ERSTLEITUNG_STRENG=true` ohne Aussperrung einschaltbar ist. Betriebe mit Regime-
+oder Erstanmeldemarke sind schon streng (`bereitsStreng`) und zählen nicht. Gezählt werden nur Zahlen: Betriebe ohne Leitungszugang nach dem
+Einschalten, Leitungscodes ohne Person in nicht strengen Betrieben (sie bekämen 403, laufende Sitzungen enden) und unklare Betriebe.
+`einschaltbar` ist nur wahr, wenn alle drei null sind. Die Ausgangscodes bleiben unverändert (0, 1, 2, 3).
+
 ## 5. Grenzen der Klassifizierung
 
 - **Schreibspur (M1-k)** wird nur aus dem Stand des Kerns geschätzt (Stand > 1 = „ja“, unzerlegter Altbestand =

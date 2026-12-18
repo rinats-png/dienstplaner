@@ -20,6 +20,7 @@ import path from "node:path";
 import { bestandFuerRolle, zusammenfuehren, MATRIX } from "../server/lib/rechte.mjs";
 import { betriebsratAuswertung, auswertungHolen, auswertungenVergessen, auswertungStatistik, istSchluessel, BR_MINDESTGRUPPE, BR_HAEPPCHEN_MS, BR_NEUBERECHNUNG_MS, BR_MAX_GLEICHZEITIG } from "../server/lib/br-auswertung.mjs";
 import { median, urteil } from "./laufzeitmessung.mjs";
+import { unterRaumsperre } from "../server/lib/raumsperre.mjs";
 import { aufbauen } from "./hilfen/szenario.mjs";
 import { heuteBerlin, tagePlus } from "../server/lib/zeiterfassung.mjs";
 import { istZeitFuer } from "../src/istdaten.js";
@@ -511,6 +512,96 @@ describe("Nachtrag WP-27b B1/B3: das Ist eines Monats atomar eingefroren", () =>
     expect(zeileVon(w, null)).toMatchObject({ istStunden: 24, istErfasst: 3 });
     expect(ablage.daten.get(k).zeilen.A.istStunden).toBe(24);             // nicht überschrieben
   });
+  /* W187 = F38 (Betreiberentscheidung 2026-12-05 11:00): `am` des Rahmens nur noch auf den Monat genau (JJJJ-MM) — bei einem
+     einköpfigen Betriebsrat sonst mittelbar einer Person zuzuordnen (wann der erste Abruf war). Funktion unverändert. */
+  it("F38: ein neuer Rahmen trägt `am` nur als Monat (JJJJ-MM), keine Uhrzeit, keinen Tag", async () => {
+    const ablage = testAblage(["f38-neu"]);
+    const vor = new Date().toISOString().slice(0, 7);
+    await neuRechnen({ raum: "f38-neu", heute: B_SPAET, mandant: zweiEinheiten(), ablage });
+    const nach = new Date().toISOString().slice(0, 7);
+    const r = ablage.daten.get(istSchluessel("f38-neu", "m1", "2026-05"));
+    expect(Object.keys(r).sort()).toEqual(["am", "zeilen"]);
+    expect(r.am).toMatch(/^\d{4}-(0[1-9]|1[0-2])$/);
+    expect([vor, nach]).toContain(r.am);
+    expect(r.zeilen.A).toEqual({ istStunden: 42.5, istErfasst: 5 });
+  });
+  /* F38-Nachtrag (Weg 1, Koordinator 2026-12-05): Der frühere Pin „bleibt unverändert" galt nur bis zum Nachtrag — ein Rahmen mit
+     vollem Zeitstempel wird jetzt beim Lesen einmalig auf den Monat vergröbert. Für unlesbares oder fehlendes `am` gilt er weiter. */
+  const ALT_ZEILEN = { A: { istStunden: 24, istErfasst: 3 }, "*": { istStunden: 24, istErfasst: 3 } };
+  const altRahmen = (raum, am) => {
+    auswertungenVergessen();
+    const ablage = testAblage([raum]);
+    const k = istSchluessel(raum, "m1", "2026-05");
+    const rahmen = { ...(am === undefined ? {} : { am }), zeilen: JSON.parse(JSON.stringify(ALT_ZEILEN)) };
+    ablage.daten.set(k, JSON.parse(JSON.stringify(rahmen)));
+    return { ablage, k, rahmen };
+  };
+  it("F38 Altbestand: unlesbares oder fehlendes `am` gilt wie bisher und bleibt unverändert", async () => {
+    for (const [i, am] of ["x", "2026-06-15", "", undefined].entries()) {
+      const { ablage, k, rahmen } = altRahmen(`f38-alt-${i}`, am);
+      const w = await neuRechnen({ raum: `f38-alt-${i}`, heute: B_SPAET, mandant: nurA(), ablage });
+      expect(zeileVon(w, "A"), String(am)).toMatchObject({ istStunden: 24, istErfasst: 3, istKorrigiert: true });   // WP-27b-Schutz
+      expect(ablage.daten.get(k), String(am)).toEqual(rahmen);                                                      // keine Umschreibung
+      expect(ablage.zaehler.schreiben, String(am)).toBe(0);
+    }
+  });
+  it("F38-Nachtrag: ein alter Rahmen mit vollem Zeitstempel trägt nach dem Lesen nur den Monat; Zeilen, WP-27b und Ergebnis gleich", async () => {
+    const vergleich = altRahmen("f38-vgl", "2026-06");
+    const erwartet = await neuRechnen({ raum: "f38-vgl", heute: B_SPAET, mandant: nurA(), ablage: vergleich.ablage });
+    const { ablage, k, rahmen } = altRahmen("f38-voll", "2026-06-15T08:12:33.123Z");
+    const vorher = JSON.stringify(rahmen.zeilen);
+    const w = await neuRechnen({ raum: "f38-voll", heute: B_SPAET, mandant: nurA(), ablage });
+    const nach = ablage.daten.get(k);
+    expect(nach.am).toBe("2026-06");
+    expect(Object.keys(nach)).toEqual(Object.keys(rahmen));
+    expect(JSON.stringify(nach.zeilen)).toBe(vorher);                                                            // bytegleich
+    expect(zeileVon(w, "A")).toMatchObject({ istStunden: 24, istErfasst: 3, istKorrigiert: true });            // WP-27b-Schutz
+    expect(zeileVon(w, "A")).toEqual(zeileVon(erwartet, "A"));
+    expect(zeileVon(w, null)).toEqual(zeileVon(erwartet, null));
+    expect(ablage.zaehler.schreiben).toBe(1);
+    /* Zweites Lesen schreibt nicht erneut. */
+    auswertungenVergessen();
+    const w2 = await neuRechnen({ raum: "f38-voll", heute: B_SPAET, mandant: nurA(), ablage });
+    expect(ablage.zaehler.schreiben).toBe(1);
+    expect(ablage.daten.get(k)).toEqual(nach);
+    expect(zeileVon(w2, "A")).toEqual(zeileVon(w, "A"));
+  });
+  it("F38-Nachtrag: scheitert das Zurückschreiben, bleibt die Auswertung gleich, kein Fehler — das nächste Lesen versucht es erneut", async () => {
+    const { ablage, k, rahmen } = altRahmen("f38-fehl", "2026-06-15T08:12:33.123Z");
+    const setJSON = ablage.setJSON;
+    ablage.setJSON = async () => { throw new Error("Ablage gestört"); };
+    const w = await neuRechnen({ raum: "f38-fehl", heute: B_SPAET, mandant: nurA(), ablage });
+    expect(zeileVon(w, "A")).toMatchObject({ istStunden: 24, istErfasst: 3, istKorrigiert: true });
+    expect(ablage.daten.get(k)).toEqual(rahmen);
+    ablage.setJSON = setJSON;
+    auswertungenVergessen();
+    const w2 = await neuRechnen({ raum: "f38-fehl", heute: B_SPAET, mandant: nurA(), ablage });
+    expect(ablage.daten.get(k).am).toBe("2026-06");
+    expect(zeileVon(w2, "A")).toEqual(zeileVon(w, "A"));
+  });
+  it("F38-Nachtrag: ist die Raumsperre belegt, rechnet die Auswertung ohne Umschreiben fertig; danach wird nachgeholt", async () => {
+    const { ablage, k, rahmen } = altRahmen("f38-sperre", "2026-06-15T08:12:33.123Z");
+    let loesen = () => {};
+    const gehalten = unterRaumsperre("f38-sperre", () => new Promise((r) => { loesen = r; }));
+    const w = await neuRechnen({ raum: "f38-sperre", heute: B_SPAET, mandant: nurA(), ablage });
+    expect(zeileVon(w, "A")).toMatchObject({ istStunden: 24, istErfasst: 3, istKorrigiert: true });
+    expect(ablage.daten.get(k)).toEqual(rahmen);
+    expect(ablage.zaehler.schreiben).toBe(0);
+    loesen();
+    await gehalten;
+    auswertungenVergessen();
+    await neuRechnen({ raum: "f38-sperre", heute: B_SPAET, mandant: nurA(), ablage });
+    expect(ablage.daten.get(k).am).toBe("2026-06");
+    expect(ablage.zaehler.schreiben).toBe(1);
+  });
+  it("F38-Nachtrag: ein gelöschter Raum (kein Kern) wird durch das Vergröbern nicht wiederbelebt", async () => {
+    const { ablage, k } = altRahmen("f38-weg", "2026-06-15T08:12:33.123Z");
+    const lies = ablage.get;
+    ablage.get = async (kk, o) => (kk === "kern:f38-weg" ? null : lies(kk, o));
+    await neuRechnen({ raum: "f38-weg", heute: B_SPAET, mandant: nurA(), ablage }).catch(() => null);
+    expect(ablage.zaehler.schreiben).toBe(0);
+    expect(ablage.daten.get(k).am).toBe("2026-06-15T08:12:33.123Z");
+  });
   it("ein unlesbarer Rahmen (kein Objekt mit zeilen) gibt kein Ist aus", async () => {
     const ablage = testAblage(["schrott"]);
     ablage.daten.set(istSchluessel("schrott", "m1", "2026-05"), { istStunden: 25.5, istErfasst: 3 });   // Form der Vorgängerfassung
@@ -560,6 +651,33 @@ describe("Nachtrag WP-27b B2/B4: keine Waisen nach der Raumlöschung, Aufräumen
     expect(ablage.daten.has(alt)).toBe(false);
     expect(ablage.daten.has(fremd)).toBe(true);
     expect(ablage.zaehler.list).toBe(0);
+  });
+});
+
+describe("W188 (Opus-Prüfung, optional): Aufräumen unter der Raumsperre", () => {
+  beforeEach(() => auswertungenVergessen());
+  it("Sperre belegt: die Auswertung rechnet fertig, gelöscht wird nichts; danach holt der nächste Lauf das Aufräumen nach", async () => {
+    const ablage = testAblage(["sperre-auf"]);
+    const alt = istSchluessel("sperre-auf", "m1", "2025-11");
+    /* Erst ohne Sperre: die Rahmen entstehen (das Anlegen braucht die Sperre selbst, B2). */
+    await neuRechnen({ raum: "sperre-auf", heute: B_SPAET, mandant: nurA(), ablage });
+    ablage.daten.set(alt, { zeilen: {} });
+    const geloescht = ablage.zaehler.delete;
+    let loesen = () => {};
+    const gehalten = unterRaumsperre("sperre-auf", () => new Promise((r) => { loesen = r; }));
+    try {
+      const w = await neuRechnen({ raum: "sperre-auf", heute: "2026-07-20", mandant: nurA(), ablage });   // Monatswechsel: aufräumen fällig
+      expect(zeileVon(w, "A")).toMatchObject({ istStunden: 42.5 });
+      expect(ablage.daten.has(alt)).toBe(true);
+      expect(ablage.zaehler.delete).toBe(geloescht);
+    } finally { loesen(); await gehalten; }
+    await neuRechnen({ raum: "sperre-auf", heute: "2026-07-20", mandant: nurA(), ablage });   // derselbe Monat: wird nachgeholt
+    expect(ablage.daten.has(alt)).toBe(false);
+  });
+  it("die Quelle: aufraeumen löscht unter unterRaumsperre", () => {
+    const q = readFileSync(path.resolve(path.dirname(new URL(import.meta.url).pathname), "../server/lib/br-auswertung.mjs"), "utf8");
+    const f = q.slice(q.indexOf("async function aufraeumen("), q.indexOf("async function aufraeumen(") + 1500);
+    expect(f).toMatch(/unterRaumsperre\(raum,/);
   });
 });
 

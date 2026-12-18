@@ -7,9 +7,14 @@ import { mehrzahl } from "../../lib/rollen.js";
 import { pilotSetzen, paketTag, zustimmungErfassen, grundlageErfassen, paketSchalten, grundEntziehen } from "../../paketlogik.js";
 import { paketVon } from "../../stufen.js";
 import * as SP from "../../speicher.js";
+import { loeschFrage } from "../../lib/raumloeschfrage.js";
 import { rechnungFaellig } from "../../preisgestaltung.js";
 import { eur } from "../../lib/format.js";
+import { tagGueltig } from "../../../server/lib/paketstand.mjs";
 import { lade } from "../../lib/download.js";
+
+/* Doppelklick: je Datenraum läuft höchstens eine Löschung. */
+const loeschtGerade = new Set();
 
 export function aktionenBetreiber(k) {
   const { bLog, db, melde, setAusgabe, setDetail, upd, ym } = k;
@@ -17,8 +22,13 @@ export function aktionenBetreiber(k) {
       /* --- Betreiber --- */
       setzeStatus: (id, status) => upd((s) => {
         let stichtag = null;
-        if (status === "test") stichtag = window.prompt("Testphase endet am (JJJJ-MM-TT):", heute()) || null;
-        if (status === "gekuendigt") stichtag = window.prompt("Kündigung wirksam zum (JJJJ-MM-TT):", heute()) || null;
+        if (status === "test" || status === "gekuendigt") {
+          const eingabe = window.prompt(status === "test" ? "Testphase endet am (JJJJ-MM-TT):" : "Kündigung wirksam zum (JJJJ-MM-TT):", heute());
+          if (eingabe === null) return s;   // „Abbrechen“ ändert nichts
+          stichtag = eingabe.trim() || null;
+          /* Nur ein echter Tag: Freitext stand sonst als „Stichtag morgen“ in der Mandantenliste. */
+          if (stichtag && !tagGueltig(stichtag)) { melde("Bitte das Datum als JJJJ-MM-TT angeben. Der Status bleibt unverändert."); return s; }
+        }
         const m = s.mandanten.find((x) => x.id === id);
         melde(`${m.name}: ${stat(status).label}.`);
         return bLog({ ...s, mandanten: s.mandanten.map((x) => x.id === id ? { ...x, status, stichtag } : x) },
@@ -26,6 +36,19 @@ export function aktionenBetreiber(k) {
       }),
       setzeTarif: (id, t) => upd((s) => bLog({ ...s, mandanten: s.mandanten.map((x) => x.id === id ? { ...x, tarif: t } : x) },
         `${s.mandanten.find((x) => x.id === id).name}: Tarifwechsel`)),
+      /* W89 (F2, dunkel): Tarifwechsel mit Zustimmung über POST /api/tarifwechsel; danach den gespeicherten Stand samt ETag
+         nachladen (eigener Serverweg, wie der Monatsabschluss), sonst lokal spiegeln. Fehler gehen an das Formular. */
+      tarifWechseln: async (id, rumpf) => {
+        const d = await SP.tarifwechsel({ ...rumpf, mandantId: id });
+        const spiegeln = (s) => ({ ...s, mandanten: s.mandanten.map((x) => x.id === id ? { ...x, tarif: d.tarif, tarifVerlauf: d.tarifVerlauf } : x) });
+        /* Ab hier ist der Wechsel erfasst: ein gescheitertes Nachladen ist kein gescheiterter Wechsel. */
+        let nachgeladen = true;
+        try { if (typeof k.serverstandNachladen === "function") await k.serverstandNachladen(spiegeln); else upd(spiegeln); }
+        catch { nachgeladen = false; }
+        const m = db.mandanten.find((x) => x.id === id);
+        melde(`${m ? m.name : id}: Tarifwechsel ab ${d.ab} erfasst.${nachgeladen ? "" : " Die Ansicht ist nicht aktuell — bitte neu laden."}`);
+        return d;
+      },
       setzeMandantFeld: (id, k, v) => upd((s) => ({ ...s, mandanten: s.mandanten.map((x) => x.id === id ? { ...x, [k]: v } : x) })),
       setzeBetreiber: (k, v) => upd((s) => ({ ...s, betreiber: { ...s.betreiber, [k]: v } })),
 
@@ -65,7 +88,6 @@ export function aktionenBetreiber(k) {
           ? { ...x, preisgestaltung: { ...alt, aussetzungen: liste } } : x)) },
         `Aussetzung zurückgenommen bei ${m.name}`);
       }),
-      setzeTarifFeld: (id, k, v) => upd((s) => ({ ...s, tarife: s.tarife.map((t) => t.id === id ? { ...t, [k]: v } : t) })),
       neuerMandant: (f) => {
         /* WP-22: Ruhezeit wie der Server prüfen, BEVOR der Betrieb entsteht (sonst läge ein abgewiesener Bestand in der Warteschlange). */
         const rzFehler = anlageRuhezeitFehler(f);
@@ -128,8 +150,14 @@ export function aktionenBetreiber(k) {
       }),
       loescheMandant: (id) => upd((s) => {
         const m = s.mandanten.find((x) => x.id === id);
-        if (window.prompt(`Löscht Mandant, Einheiten, Personal und Pläne unwiderruflich. Seine Rechnungen bleiben im Rechnungsausgang erhalten.\nZur Bestätigung den Namen eingeben:\n\n${m.name}`) !== m.name) {
-          melde("Löschung abgebrochen."); return s; }
+        /* MODINERT-L4: Rechnungen bleiben (Aufbewahrungspflicht; der Server nimmt keine Löschung an). */
+        const entfernen = (st) => bLog({ ...st, mandanten: st.mandanten.filter((x) => x.id !== id) }, `Mandant „${m.name}" gelöscht`);
+        const rechnungen = "Seine Rechnungen bleiben im Rechnungsausgang erhalten.";
+        if (!m.raum) {
+          if (window.prompt(`Löscht Mandant, Einheiten, Personal und Pläne unwiderruflich. ${rechnungen}\nZur Bestätigung den Namen eingeben:\n\n${m.name}`) !== m.name) {
+            melde("Löschung abgebrochen."); return s; }
+          melde(`${m.name} gelöscht.`); setDetail(null); return entfernen(s);
+        }
         /* Der Datenraum auf dem Server geht mit — Bestand, Monatsscherben,
            Sicherungen, Zugangscodes und offene Sitzungen. Vorher verschwand
            der Betrieb nur aus der Konsole; die Daten lagen weiter im
@@ -138,17 +166,28 @@ export function aktionenBetreiber(k) {
            SI-P6 (Review M1): Aus der Liste geht der Mandant erst, wenn der
            Server die Löschung als vollständig meldet. Sonst bleibt er stehen,
            damit dieselbe Löschung erneut ausgeführt werden kann — ein halb
-           gelöschter Raum ist bis dahin für neue Zugänge gesperrt. */
-        /* MODINERT-L4: Rechnungen bleiben (Aufbewahrungspflicht; der Server nimmt keine Löschung an). */
-        const entfernen = (st) => bLog({ ...st, mandanten: st.mandanten.filter((x) => x.id !== id) }, `Mandant „${m.name}" gelöscht`);
-        if (!m.raum) { melde(`${m.name} gelöscht.`); setDetail(null); return entfernen(s); }
-        SP.raumLoeschen(m.raum)
-          .then((r) => { melde(`${m.name} gelöscht — Datenraum „${m.raum}" (${r.geloescht} Einträge).`); setDetail(null); upd(entfernen); })
-          .catch((e) => melde(`Löschung unvollständig – erneut ausführen. ${e.message}`));
+           gelöschter Raum ist bis dahin für neue Zugänge gesperrt.
+           W14: Erst die Vorschau des Servers, dann die Eingabe, die sie verlangt. */
+        if (loeschtGerade.has(m.raum)) { melde(`${m.name} wird bereits gelöscht.`); return s; }
+        loeschtGerade.add(m.raum);
+        let gesendet = false;
+        SP.raumLoeschVorschau(m.raum)
+          .then(async (v) => {
+            const eingabe = window.prompt(loeschFrage(v, m.name, rechnungen));
+            if (eingabe === null || eingabe.trim() !== v.bestaetigung) { melde("Löschung abgebrochen."); return; }
+            gesendet = true;
+            const r = await SP.raumLoeschen(m.raum, v.bestaetigung, v.stand);
+            melde(`${m.name} gelöscht — Datenraum „${m.raum}" (${r.geloescht} Einträge).`); setDetail(null); upd(entfernen);
+          })
+          /* Vor dem Senden und bei einer Absage (4xx) ist nichts gelöscht. */
+          .catch((e) => melde(!gesendet || e.offen || e.status < 500 ? e.message : `Löschung unvollständig – erneut ausführen. ${e.message}`))
+          .finally(() => loeschtGerade.delete(m.raum));
         return s;
       }),
       rechnungStellen: (id) => upd((s) => {
         const m = s.mandanten.find((x) => x.id === id);
+        /* Wie der Rechnungslauf: Testphase und Sperre werden nicht berechnet — eine Rechnung ließe sich nicht mehr löschen. */
+        if (!stat(m.status).zahlt) { melde(`Status „${stat(m.status).label}“ wird nicht berechnet — keine Rechnung.`); return s; }
         /* Eine Rechnung über null Euro ist keine Freundlichkeit, sondern ein
            Beleg, den jemand ablegen, prüfen und acht Jahre aufbewahren muss
            (Buchungsbeleg, § 147 Abs. 3 AO). */
@@ -165,6 +204,12 @@ export function aktionenBetreiber(k) {
         return bLog({ ...s, rechnungen: [rg, ...s.rechnungen] }, `Rechnung ${rg.nummer} für ${m.name} über ${eur(rg.brutto)}`);
       }),
       rechnungslauf: (monat) => upd((s) => {
+        /* Der Server nimmt nur Monate bis heute (rechnungsausgang.mjs). Ein leeres oder künftiges Feld erzeugte vorher
+           Rechnungen, die jedes weitere Speichern blockierten. */
+        if (!tagGueltig(`${monat}-01`) || monat > heute().slice(0, 7)) {
+          melde("Bitte den laufenden oder einen vergangenen Monat wählen — keine Rechnung erzeugt.");
+          return s;
+        }
         const neu = [];
         let uebersprungen = 0;
         for (const m of s.mandanten) {
@@ -187,9 +232,6 @@ export function aktionenBetreiber(k) {
         return bLog({ ...s, rechnungen: [...neu, ...s.rechnungen] },
           `Rechnungslauf ${monat}: ${neu.length} Rechnungen${nachsatz}`);
       }),
-      /* MODINERT-L4: Rechnungen sind unveränderlich (Aufbewahrungspflicht; der Server nimmt keine Löschung an,
-         server/lib/rechnungsausgang.mjs). Der Knopf bleibt bis zum Folgepaket stehen (Ansicht per V4-3b-Fixture eingefroren) und löscht nichts. */
-      rechnungenLeeren: () => melde("Rechnungen werden aufbewahrt und hier nicht gelöscht."),
       rechnungPDF: (rg) => {
         const bytes = rechnungPDF(rg);
         if (lade(`${rg.nummer}.pdf`, bytes, "application/pdf")) melde("PDF erstellt.");

@@ -149,6 +149,17 @@ describe("WP-48-GB: je Arbeiter ein eigener Raum (e2e/umgebung.mjs arbeiterRaumW
     expect(arbeiterRaumWaehlen(ohne)).toBeNull();
     expect(ohne[ZUGAENGE_VAR]).toBe("R0");
   });
+  it("Import-Betreiber: je Arbeiter der eigene; die Import- und Selbstauskunft-Specs nutzen nicht den allgemeinen (Bremse „zugaenge“)", async () => {
+    const { arbeiterRaumWaehlen, BETREIBER_IMPORT_VAR, RAEUME_VAR } = await import("../e2e/umgebung.mjs");
+    const u = { [RAEUME_VAR]: "2", TEST_PARALLEL_INDEX: "1", [BETREIBER_IMPORT_VAR]: "I0", [`${BETREIBER_IMPORT_VAR}_1`]: "I1" };
+    arbeiterRaumWaehlen(u);
+    expect(u[BETREIBER_IMPORT_VAR]).toBe("I1");
+    for (const spec of ["import-datei", "import-datei-breite", "import-schichtzyklus", "selbstauskunft-freigabe"]) {
+      const text = readFileSync(new URL(`../e2e/${spec}.spec.mjs`, import.meta.url), "utf8");
+      expect(text, spec).toContain("BETREIBER_IMPORT_VAR");
+      expect(text, spec).not.toMatch(/\bBETREIBER_VAR\b/);
+    }
+  });
   it("Import-Seiteneffekt (Review #476, Auflage 1): im Testprozess mit TEST_PARALLEL_INDEX=1 gilt nach dem Import Raum 1", async () => {
     /* Eigener Kindprozess mit der Umgebung eines Playwright-Arbeiters: Ohne den Aufruf arbeiterRaumWaehlen() beim Import
        blieben die ungesuffixten Variablen (global-setup.mjs: Raum 0) stehen, und alle Arbeiter schrieben still wieder in
@@ -186,5 +197,20 @@ describe("WP-48-GB: je Arbeiter ein eigener Raum (e2e/umgebung.mjs arbeiterRaumW
     expect(auf).toContain('bestand: raum, rolle: "betreiber"');
     expect(auf).toContain('"/api/zugaenge", { bestand: raum, eintraege }');
     expect(auf).not.toMatch(/bestand: RAUM\b/);
+  });
+});
+
+describe("Abnahme-Specs mit eigenem Testserver (serverweite Bremse „zugaenge“ nicht mit der Suite geteilt)", () => {
+  const lies = (p) => readFileSync(new URL(p, import.meta.url), "utf8");
+  it("beide Specs nutzen dieselbe eigene Adresse für API und Browser; die Grenze des Produkts bleibt 10 je Raum, 40 serverweit", async () => {
+    for (const s of ["abnahme-a-ablauf", "lokale-abnahme-luecken"]) {
+      const t = lies(`../e2e/${s}.spec.mjs`);
+      expect(t, s).toContain("const BASIS = abnahmeBasis();");
+      expect(t, s).toContain("test.use({ baseURL: BASIS });");
+    }
+    expect(lies("../e2e/global-setup.mjs")).toContain("CENTRIC_DATEN: abnahmeDaten");
+    const { GRENZEN, WEITERE } = await import("../server/lib/schutz.mjs");
+    expect([GRENZEN.zugaenge.versuche, GRENZEN.zugaenge.fenster]).toEqual([10, 600]);
+    expect(WEITERE.zugaenge.gesamt).toEqual({ versuche: 40, fenster: 600 });
   });
 });

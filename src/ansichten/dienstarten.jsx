@@ -5,13 +5,16 @@ import { dauer, brutto, rufmerkerOhneForm } from "../regelwerk.js";
 import { C } from "../farben.js";
 import { Card, Lab, Btn, Inp, Sel, Field, H1, Pill } from "../ui/bausteine.jsx";
 import { NUM } from "../ui/thema.js";
-import { n1 } from "../lib/format.js";
+import { n1, ohneUhrzeit, zeitText } from "../lib/format.js";
 import { Erklaerkasten } from "../gestalt/bausteine.jsx";
 import { DIENSTFORMEN, dienstform } from "../../server/lib/lohnrechnung.mjs";
 import { Zelle, Sheet } from "../ui/leisten.jsx";
-import { PALETTE, AUFENTHALT, aufenthaltVon, bereitschaftHinweise, mindestWerte, mindestVorhanden, mindestLuecken, mindestUngueltig } from "../lib/fachlogik.js";
+import { kann, PALETTE, AUFENTHALT, aufenthaltVon, bereitschaftHinweise, mindestWerte, mindestVorhanden, mindestLuecken, mindestUngueltig } from "../lib/fachlogik.js";
 import { darf } from "../lib/berechtigung.js";
 import { Farbwahl } from "../ui/farbwahl.jsx";
+import { Icon } from "../gestalt/icons.jsx";
+import { istArchiviert } from "../lib/dienstart-archiv.js";
+import { quoteAusProzent, quoteProzent } from "../../server/lib/fachkraftquote.mjs";
 
 
 /* ========================= DIENSTARTEN — frei gestaltbar ================== */
@@ -87,6 +90,93 @@ export function MindestFelder({ werte, onChange, neu, ohneMindest, versucht }) {
     </div>);
 }
 
+/* =================== BEDARF JE EINHEIT (E-15, einheiten[].bedarf) ===================
+   Je Einheit und Dienstart vier Tageswerte wie die Mindestbesetzung. Alle vier leer heißt „kein Bedarf hinterlegt“ —
+   die Dienstart fehlt dann im Bedarf, nie 0. Der Springerpool trägt keinen Bedarf. Schreiben wie die Mindestbesetzung
+   (org.edit oder pattern.edit); der Server prüft dasselbe (server/lib/einheitsbedarf.mjs, 422/403). */
+const BEDARF_MAX = 999;
+
+/** Formularwerte { [dienstart]: { mo_do, fr, sa, so } } (Text) → { bedarf } oder { fehler: { [dienstart]: Text } }. */
+export function bedarfZumSpeichern(werte) {
+  const bedarf = {}, fehler = {};
+  for (const [da, w] of Object.entries(werte || {})) {
+    const roh = MINDEST_TAGE.map(([k]) => (w && w[k] !== undefined && w[k] !== null ? String(w[k]).trim() : ""));
+    if (roh.every((x) => x === "")) continue;
+    if (roh.some((x) => !/^\d{1,3}$/.test(x) || Number(x) > BEDARF_MAX)) {
+      fehler[da] = `Bitte alle vier Werte als ganze Zahl von 0 bis ${BEDARF_MAX} angeben — oder alle leer lassen (kein Bedarf).`;
+      continue;
+    }
+    bedarf[da] = Object.fromEntries(MINDEST_TAGE.map(([k], i) => [k, Number(roh[i])]));
+  }
+  return Object.keys(fehler).length ? { fehler } : { bedarf };
+}
+
+const bedarfText = (s) => MINDEST_TAGE.map(([k, l]) => `${l} ${s[k]}`).join(" · ");
+
+/** Pflege des Bedarfs je Einheit (Dienstarten-Ansicht). */
+export function BedarfJeEinheit({ sitz, akt }) {
+  const m = sitz.mandant;
+  const editierbar = darf(sitz, "org.edit") || darf(sitz, "pattern.edit");
+  const [offen, setOffen] = useState(null);
+  const [werte, setWerte] = useState({});
+  const [fehler, setFehler] = useState({});
+  const einheiten = (m.einheiten || []).filter((e) => e && e.pool !== true);
+  if (!einheiten.length) return null;
+  const oeffnen = (e) => {
+    const b = e.bedarf && typeof e.bedarf === "object" ? e.bedarf : {};
+    setWerte(Object.fromEntries(m.dienstarten.map((d) => [d.id,
+      Object.fromEntries(MINDEST_TAGE.map(([k]) => [k, b[d.id] && b[d.id][k] !== undefined ? String(b[d.id][k]) : ""]))])));
+    setFehler({}); setOffen(e.id);
+  };
+  const speichern = () => {
+    const r = bedarfZumSpeichern(werte);
+    if (r.fehler) { setFehler(r.fehler); return; }
+    akt.setzeEinheitBedarf(offen, r.bedarf);
+    setOffen(null);
+  };
+  return (
+    <section className="abschnitt" aria-label="Bedarf je Einheit">
+      <h2 className="abschnitt-titel">Bedarf je {m.einheitLabel || "Einheit"}</h2>
+      <p className="abschnitt-sub">Wie viele Personen eine Einheit je Dienst braucht. Daraus rechnet der Bereichsumschalter
+        auf der Startseite; ohne Angabe steht dort „kein Bedarf hinterlegt“. Die Mindestbesetzung oben gilt weiter für den ganzen Betrieb.</p>
+      <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit,minmax(min(100%,320px),1fr))", gap: 16 }}>
+        {einheiten.map((e) => {
+          const b = e.bedarf && typeof e.bedarf === "object" ? e.bedarf : {};
+          const mit = m.dienstarten.filter((d) => b[d.id]);
+          return (
+            <Card key={e.id} style={{ padding: 22 }}>
+              <div style={{ fontSize: 16.5, fontWeight: 620 }}>{e.name || e.id}</div>
+              {offen === e.id ? (
+                <div style={{ marginTop: 12, display: "grid", gap: 12 }}>
+                  {m.dienstarten.map((d) => (
+                    <div key={d.id}>
+                      <Lab style={{ marginBottom: 6 }}>{d.name}</Lab>
+                      <div style={{ display: "grid", gridTemplateColumns: "repeat(4,1fr)", gap: 8 }}>
+                        {MINDEST_TAGE.map(([k, l]) => (
+                          <Field key={k} label={l}><Inp type="number" min={0} max={BEDARF_MAX} value={(werte[d.id] || {})[k] || ""}
+                            aria-label={`${e.name || e.id}, ${d.name}, ${l}`}
+                            onChange={(ev) => setWerte({ ...werte, [d.id]: { ...(werte[d.id] || {}), [k]: ev.target.value } })} /></Field>))}
+                      </div>
+                      {fehler[d.id] && <div role="alert" style={{ fontSize: 12.5, color: C.danger, marginTop: 6 }}>{fehler[d.id]}</div>}
+                    </div>))}
+                  <div style={{ display: "flex", gap: 10, justifyContent: "flex-end" }}>
+                    <Btn kind="quiet" onClick={() => setOffen(null)}>Abbrechen</Btn>
+                    <Btn kind="primary" onClick={speichern}>Speichern</Btn>
+                  </div>
+                </div>
+              ) : (<>
+                <div style={{ fontSize: 12.5, color: C.dimmer, marginTop: 6, ...NUM }}>
+                  {mit.length ? mit.map((d) => <div key={d.id}>{d.name}: {bedarfText(b[d.id])}</div>)
+                    : <span data-bedarf="offen">kein Bedarf hinterlegt</span>}
+                </div>
+                {editierbar && <div style={{ marginTop: 12 }}><Btn size="sm" onClick={() => oeffnen(e)}>Bedarf bearbeiten</Btn></div>}
+              </>)}
+            </Card>);
+        })}
+      </div>
+    </section>);
+}
+
 export function Dienstarten({ sitz, akt }) {
   const m = sitz.mandant;
   const [bearbeitet, setBearbeitet] = useState(null);
@@ -102,8 +192,19 @@ export function Dienstarten({ sitz, akt }) {
      stilles 0. Ein Altwert als Text ("2") öffnet als Zahl und wird erst mit diesem Speichern als Zahl geschrieben. */
   const [ohneMindest, setOhneMindest] = useState(false);
   const [versucht, setVersucht] = useState(false);
+  /* Fachkraftquote (Pflege, Klinik): Eingabe in Prozent, gespeichert als Anteil (server/lib/fachkraftquote.mjs). */
+  const mitQuote = kann(m, "fachkraftquote");
+  const [quoteText, setQuoteText] = useState("");
+  const [quoteFehler, setQuoteFehler] = useState("");
+  /* Welche Qualifikationen als Fachkraft zählen, kennzeichnet der Betrieb (Leitung, org.edit); die Wahl gilt für den ganzen
+     Betrieb und wird mit „Speichern“ übernommen. Planung sieht die Kennzeichnung nur. */
+  const kennzeichnen = darf(sitz, "org.edit");
+  const [fachWahl, setFachWahl] = useState([]);
+  const fachkraefte = m.qualifikationen.filter((q) => q.fachkraft === true);
   const oeffnen = (d) => {
     setBearbeitet(d ? d.id : "neu"); setVersucht(false);
+    setQuoteText(d ? quoteProzent(d.fachkraftQuote) : ""); setQuoteFehler("");
+    setFachWahl(m.qualifikationen.filter((q) => q.fachkraft === true).map((q) => q.id));
     setOhneMindest(!!d && !mindestVorhanden(d));
     setF(d ? { ...JSON.parse(JSON.stringify(d)), mindest: mindestFuerDialog(d) } : { ...leer, kurz: "" });
   };
@@ -113,6 +214,12 @@ export function Dienstarten({ sitz, akt }) {
     const md = mindestZumSpeichern(f.mindest, { neu, ohneMindest });
     if (md.fehler) { setVersucht(true); return; }
     const g = { ...f };
+    if (mitQuote) {
+      const q = quoteAusProzent(quoteText);
+      if ("fehler" in q) { setQuoteFehler(q.fehler); return; }
+      g.fachkraftQuote = q.wert;
+      if (kennzeichnen) for (const qu of m.qualifikationen) if ((qu.fachkraft === true) !== fachWahl.includes(qu.id)) akt.setzeQual(qu.id, "fachkraft", fachWahl.includes(qu.id));
+    }
     if (md.weglassen) delete g.mindest; else g.mindest = md.mindest;
     if (neu) akt.neueDienstart(g); else akt.aendereDienstart(bearbeitet, g);
     setBearbeitet(null);
@@ -121,9 +228,11 @@ export function Dienstarten({ sitz, akt }) {
   return (
     <div>
       <H1 sub="Dienstarten sind vollständig frei gestaltbar: Zeiten, Pause, Farbe, Ort, Mindestbesetzung je Wochentag und geforderte Qualifikationen. Ein Außenposten wird automatisch aus der Einheit besetzt, die den Quelldienst fährt."
-        right={editierbar && <Btn kind="primary" onClick={() => oeffnen(null)}>Dienstart anlegen</Btn>}>Dienstarten</H1>
+        right={editierbar && <Btn kind="primary" className="mit-plus" onClick={() => oeffnen(null)}>Dienstart anlegen</Btn>}>Dienstarten</H1>
 
-      <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit,minmax(min(100%,320px),1fr))", gap: 16 }}>
+      {/* Designreferenz 38 (W4-Abgleich): drei Spalten bei 1440 px (Mindestbreite 380 statt 320), damit Kopf und Pillen
+          einer Karte nicht umbrechen. */}
+      <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit,minmax(min(100%,380px),1fr))", gap: 16 }}>
         {m.dienstarten.map((d) => {
           const verwendet = m.zyklus.tage.filter((t) => t === d.id).length
             + Object.values(m.abweichungen).filter((v) => v === d.id).length;
@@ -132,13 +241,18 @@ export function Dienstarten({ sitz, akt }) {
               <div style={{ display: "flex", alignItems: "flex-start", gap: 14 }}>
                 <Zelle da={d} size={44} />
                 <div style={{ flex: 1, minWidth: 0 }}>
-                  <div style={{ fontSize: 16.5, fontWeight: 620 }}>{d.name}</div>
+                  <div style={{ fontSize: 16.5, fontWeight: 620, overflowWrap: "anywhere" }}>{d.name}</div>
                   <div style={{ fontSize: 12.5, color: C.dimmer, marginTop: 3, ...NUM }}>
-                    {d.start}–{d.ende} · {n1(dauer(d))} h{d.pause ? ` · ${d.pause} min Pause` : ""}</div>
+                    {zeitText(d)}{ohneUhrzeit(d) ? "" : ` · ${n1(dauer(d))} h`}{d.pause ? ` · ${d.pause} min Pause` : ""}</div>
                   <div style={{ fontSize: 12.5, color: C.dimmer, ...NUM }}>
                     {n1(nachtAnteil(d, m.einstellungen))} h Nachtanteil · {d.ort || "ohne Ort"}</div>
                 </div>
                 {d.posten && <Pill size="sm" tone="ok">Posten</Pill>}
+                {/* W189 (F31 a): archiviert — für neue Einteilungen nicht mehr angeboten, die Historie bleibt. */}
+                {istArchiviert(d) && <span data-befund="dienstart-archiviert"><Pill size="sm" tone="warn">archiviert</Pill></span>}
+                {/* Designreferenz 38: Stift statt „Bearbeiten“; derselbe Dialog. */}
+                {editierbar && <button type="button" className="stiftknopf" aria-label={`${d.name} bearbeiten`}
+                  title="Bearbeiten" onClick={() => oeffnen(d)}><Icon n="stift" size={15} strokeWidth={2} /></button>}
               </div>
               <div style={{ display: "flex", gap: 7, flexWrap: "wrap", marginTop: 16 }}>
                 {mindestVorhanden(d) ? (() => {
@@ -151,20 +265,35 @@ export function Dienstarten({ sitz, akt }) {
                 })()
                   : <span data-befund="mindest-fehlt"><Pill size="sm" tone="warn">Mindestbesetzung fehlt — bitte festlegen</Pill></span>}
               </div>
+              {mitQuote && quoteProzent(d.fachkraftQuote) && (
+                <div style={{ display: "flex", gap: 7, flexWrap: "wrap", marginTop: 9 }}>
+                  <Pill size="sm" tone="accent">Fachkraftanteil mindestens {quoteProzent(d.fachkraftQuote)} %</Pill></div>)}
               {Object.entries(d.mindestQual || {}).filter(([, n]) => n > 0).length > 0 && (
                 <div style={{ display: "flex", gap: 7, flexWrap: "wrap", marginTop: 9 }}>
                   {Object.entries(d.mindestQual).filter(([, n]) => n > 0).map(([qid, n]) => {
                     const q = m.qualifikationen.find((x) => x.id === qid);
                     return <Pill key={qid} size="sm" tone="accent">davon {n} × {q ? q.kurz : qid}</Pill>; })}</div>)}
               <div style={{ display: "flex", gap: 9, marginTop: 18, alignItems: "center" }}>
-                {editierbar && <Btn size="sm" onClick={() => oeffnen(d)}>Bearbeiten</Btn>}
-                {editierbar && <Btn size="sm" kind="danger" onClick={() => akt.loescheDienstart(d.id)}>Löschen</Btn>}
-                <span style={{ fontSize: 11.5, color: C.dimmer, marginLeft: "auto", ...NUM }}>
+                <span style={{ fontSize: 11.5, color: C.dimmer, ...NUM }}>
                   {verwendet > 0 ? `${verwendet}× verwendet` : "nicht verwendet"}</span>
+                {/* Löschen bleibt (in der Referenz nicht gezeigt, Abweichung in design.json), aber leise: Text in der
+                    Gefahrfarbe ohne Fläche (loeschen-leise), damit die Karte wie in der Referenz ruhig bleibt. */}
+                {editierbar && <Btn size="sm" style={{ marginLeft: "auto" }} aria-label={`${d.name} ${istArchiviert(d) ? "reaktivieren" : "archivieren"}`}
+                  onClick={() => akt.archiviereDienstart(d.id, !istArchiviert(d))}>{istArchiviert(d) ? "Reaktivieren" : "Archivieren"}</Btn>}
+                {editierbar && <Btn size="sm" kind="danger" className="loeschen-leise"
+                  aria-label={`${d.name} löschen`} onClick={() => akt.loescheDienstart(d.id)}>Löschen</Btn>}
               </div>
             </Card>);
         })}
+        {editierbar && (
+          <button type="button" className="dienstart-neu" onClick={() => oeffnen(null)}>
+            <span className="symbolfeld" aria-hidden="true"><Icon n="plus" size={22} strokeWidth={2} /></span>
+            <b style={{ fontSize: 14.5, fontWeight: 640 }}>Neue Dienstart</b>
+            <small style={{ fontSize: 12.5, color: C.dim }}>z. B. Zwischendienst 10–18 Uhr</small>
+          </button>)}
       </div>
+
+      <BedarfJeEinheit sitz={sitz} akt={akt} />
 
       <Sheet open={!!bearbeitet} onClose={() => setBearbeitet(null)}
         titel={bearbeitet === "neu" ? "Neue Dienstart" : "Dienstart bearbeiten"} width={640}>
@@ -213,7 +342,7 @@ export function Dienstarten({ sitz, akt }) {
               geänderte widersprüchliche Dienstart nicht an (bestandRufmerkerFehler). */}
           <Field label="Art des Dienstes"
             hint={rufmerkerOhneForm(f)
-              ? `${dienstform(f.form).hinweis} Achtung: Diese Dienstart ist als Rufbereitschaft markiert, hat aber eine andere Art. Der Merker nimmt sie nicht von Ruhezeit und Tageshöchstarbeitszeit aus; wählen Sie „Rufbereitschaft“, wenn das gemeint ist.`
+              ? `${dienstform(f.form).hinweis} Achtung: Diese Dienstart ist als Rufbereitschaft markiert, hat aber eine andere Art. Der Merker nimmt sie nicht von Ruhezeit und Tageshöchstarbeitszeit aus; wähle „Rufbereitschaft“, wenn das gemeint ist.`
               : dienstform(f.form).hinweis}>
             <Sel value={f.form || "regel"} onChange={(e) => setF({ ...f, form: e.target.value,
               /* Die Vorschläge der Form übernehmen, solange nichts Eigenes
@@ -305,6 +434,28 @@ export function Dienstarten({ sitz, akt }) {
                 <Field key={q.id} label={q.name}><Inp type="number" min={0} value={(f.mindestQual || {})[q.id] || 0}
                   onChange={(e) => setF({ ...f, mindestQual: { ...(f.mindestQual || {}), [q.id]: Number(e.target.value) } })} /></Field>))}
             </div>
+          </div>)}
+          {mitQuote && (<div>
+            {kennzeichnen && m.qualifikationen.length > 0 && (
+              <fieldset style={{ margin: "0 0 12px", padding: 0, border: 0 }}>
+                <legend style={{ padding: 0, marginBottom: 8 }}><Lab>Fachkraft sind</Lab></legend>
+                <div style={{ display: "flex", gap: 14, flexWrap: "wrap" }}>
+                  {m.qualifikationen.map((q) => (
+                    <label key={q.id} style={{ display: "flex", alignItems: "center", gap: 7, fontSize: 14 }}>
+                      <input type="checkbox" checked={fachWahl.includes(q.id)}
+                        onChange={(e) => setFachWahl(e.target.checked ? [...fachWahl, q.id] : fachWahl.filter((x) => x !== q.id))} />
+                      <span>{q.name}</span>
+                    </label>))}
+                </div>
+                <div style={{ fontSize: 12, color: C.dimmer, marginTop: 6 }}>Gilt für den ganzen Betrieb (Fachkraftquote und Pflegeniveaus), nicht nur für diese Dienstart.</div>
+              </fieldset>)}
+            <Field label="Mindestanteil Fachkräfte in Prozent"
+              hint={(kennzeichnen ? fachWahl.length > 0 : fachkraefte.length > 0)
+                ? `${kennzeichnen ? "Leer lassen heißt: keine Quote für diese Dienstart." : `Als Fachkraft zählen: ${fachkraefte.map((q) => q.name).join(", ")}. Leer lassen heißt: keine Quote für diese Dienstart.`}`
+                : `Noch keine Qualifikation ist als Fachkraft gekennzeichnet${kennzeichnen ? "" : " (das kann nur die Leitung)"}. Ohne sie wird die Quote nicht geprüft.`}>
+              <Inp type="number" min={1} max={100} step={1} value={quoteText} aria-label={`Mindestanteil Fachkräfte in Prozent, ${f.name || "neue Dienstart"}`}
+                onChange={(e) => { setQuoteText(e.target.value); setQuoteFehler(""); }} /></Field>
+            {quoteFehler && <div role="alert" style={{ fontSize: 12.5, color: C.danger, marginTop: 6 }}>{quoteFehler}</div>}
           </div>)}
           <div style={{ display: "flex", gap: 10, justifyContent: "flex-end", paddingTop: 8 }}>
             <Btn kind="quiet" onClick={() => setBearbeitet(null)}>Abbrechen</Btn>

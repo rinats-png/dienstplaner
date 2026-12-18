@@ -1,7 +1,7 @@
 /* WP-39: aus src/App.jsx herausgeloest (Text unveraendert). */
 import { useState } from "react";
-import { aktive, istStunden, sollStunden, teilzeitProfil, personTag } from "../lib/fachlogik.js";
-import { einheitAm } from "../../server/lib/fachpruefung.mjs";
+import { aktiveImZeitraum, istStunden, sollStunden, teilzeitProfil, personTag } from "../lib/fachlogik.js";
+import { einheitenImZeitraum } from "../../server/lib/fachpruefung.mjs";
 import { H1, Seg, Card, klickbar, Pill } from "../ui/bausteine.jsx";
 import { Zeitwahl, Legende } from "../gestalt/ansichten.jsx";
 import { istVerfuegbar, zeitraumJahr, ISTDATEN_TEXT } from "../istdaten.js";
@@ -9,28 +9,56 @@ import { pad } from "../regelwerk.js";
 import { C } from "../farben.js";
 import { NUM } from "../ui/thema.js";
 import { n1, sgn } from "../lib/format.js";
-import { MON } from "../lib/datum.js";
+import { MON, heute } from "../lib/datum.js";
+import { JahresKarten } from "../komponenten/uebersichten-2.jsx";
 import { urlaubskonto } from "../lib/fachlogik.js";
 import { dim_ } from "../regelwerk.js";
+import { GELTUNG_UNKLAR_TEXT } from "./einsatzplan.jsx";
+import { JahresUebersicht } from "../komponenten/jahresuebersicht.jsx";
+
+/* W197 (Befund B3, Regel F26/W171): derselbe Hinweis wie im Personaleinsatz, mit dem Namen dieser Ansicht. */
+export const GELTUNG_UNKLAR_JAHR_TEXT = GELTUNG_UNKLAR_TEXT.replace("der Personaleinsatz", "die Jahresansicht");
 
 /* =============================== JAHRESANSICHT ========================== */
 export function Jahresansicht({ sitz, ym, oeffnePerson }) {
   const m = sitz.mandant;
   const [jahr, setJahr] = useState(Number(ym.slice(0, 4)));
-  const [eid, setEid] = useState(sitz.person.bereich !== "ALLE" ? sitz.person.bereich : m.einheiten[0].id);
+  /* W197 (Befund B3): Beim Betriebsrat ohne Personenbindung trägt die Sitzungsperson keinen Bereich; dann gilt allein der
+     vom Server bestimmte Geltungsbereich (sichtGeltung, wie einsatzplan.jsx, F26/W171). Nicht eindeutig: keine Einheit,
+     ein Hinweis statt einer stummen Liste. Keine Erweiterung auf den Betrieb, keine zusätzlichen Daten. */
+  const geltung = m.sichtGeltung && typeof m.sichtGeltung === "object" ? m.sichtGeltung : null;
+  /* W197: „ALLE“ (ausdrücklich betriebsweit eingeräumt): alle Einheiten wählbar, Start bei der ersten. */
+  const [eid, setEid] = useState(geltung && geltung.einheit !== "ALLE" ? geltung.einheit
+    : !geltung && sitz.person.bereich !== "ALLE" ? sitz.person.bereich : m.einheiten[0].id);
   const map = Object.fromEntries(m.dienstarten.map((d) => [d.id, d]));
-  const leute = aktive(m, `${jahr}-06-15`).filter((p) => einheitAm(p, `${jahr}-06-15`) === eid);
+  /* Wer an irgendeinem Tag des Jahres beschäftigt ist und dabei der Einheit angehört (W1-Livelauf 2026-12-03: vorher
+     Stichtag 15.06., ein Eintritt danach fehlte im ganzen laufenden Jahr). */
+  const leute = aktiveImZeitraum(m, `${jahr}-01-01`, `${jahr}-12-31`)
+    .filter((p) => einheitenImZeitraum(p, `${jahr}-01-01`, `${jahr}-12-31`).includes(eid));
   const monate = Array.from({ length: 12 }, (_, i) => i);
+  /* Designreferenz 10: Karten mit Säulen (Stunden je Monat). Die bisherige Abweichung vom Soll bleibt wählbar. */
+  const [form, setForm] = useState("saeulen");
 
   return (
     <div>
       <H1 sub="Zwölf Monate auf einen Blick — für Urlaubsgespräche, Belastungsvergleiche und die Jahresplanung."
         right={<div style={{ display: "flex", gap: 10, alignItems: "center", flexWrap: "wrap" }}>
           <Seg value={eid} onChange={setEid}
-            options={m.einheiten.map((e) => ({ id: e.id, label: e.name.replace(m.einheitLabel, "").trim() || e.name }))} />
+            options={m.einheiten.filter((e) => !geltung || geltung.einheit === "ALLE" || e.id === geltung.einheit).map((e) => ({ id: e.id, label: e.name.replace(m.einheitLabel, "").trim() || e.name }))} />
+          <Seg value={form} onChange={setForm}
+            options={[{ id: "saeulen", label: "Säulen" }, { id: "abweichung", label: "Abweichung" }, { id: "tabelle", label: "Tabelle" }]} />
           <Zeitwahl mitte={String(jahr)} onZurueck={() => setJahr(jahr - 1)} onWeiter={() => setJahr(jahr + 1)} />
         </div>}>Jahresansicht</H1>
 
+      {geltung && !geltung.einheit ? (
+        <p role="status" style={{ margin: 0, fontSize: 13.5, lineHeight: 1.55, color: C.dim, maxWidth: "80ch" }}>{GELTUNG_UNKLAR_JAHR_TEXT}</p>
+      ) : form === "tabelle" ? (
+      <JahresUebersicht sitz={sitz} m={m} jahr={jahr} einheitId={eid} />
+      ) : form === "saeulen" ? (<>
+      <JahresKarten m={m} leute={leute} jahr={jahr} ymHeute={heute().slice(0, 7)} oeffnePerson={oeffnePerson} />
+      <div style={{ fontSize: 12.5, color: C.dimmer, marginTop: 8 }}>
+        Säule: Stunden je Monat · grün: Monat mit Urlaub · blass: geplant. Karte antippen öffnet die Person.</div>
+      </>) : (<>
       <Card style={{ overflowX: "auto" }}>
         <div style={{ padding: 20, display: "grid", gap: "22px 40px",
           gridTemplateColumns: "repeat(auto-fill,minmax(min(100%,540px),1fr))" }}>
@@ -134,5 +162,6 @@ export function Jahresansicht({ sitz, ym, oeffnePerson }) {
         { ton: "ok", label: "Abwesenheit", farbig: false }]} />
       <div style={{ fontSize: 12.5, color: C.dimmer, marginTop: 8 }}>
         Die Mittellinie ist das Monatssoll. Nach oben Mehrarbeit, nach unten Unterdeckung.</div>
+      </>)}
     </div>);
 }

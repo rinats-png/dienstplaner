@@ -171,7 +171,7 @@ describe("Oberfläche", () => {
     expect(quelle).toMatch(/\) : demos\.length > 0 && !mitCode \? \(<>/);
     expect(quelle).toMatch(/for \(const d of demos \|\| \[\]\)/);
     const speicher = await readFile(new URL("../src/speicher.js", import.meta.url), "utf8");
-    expect(speicher).toMatch(/if \(!a\.ok\) return \[\];/);
+    expect(speicher).toMatch(/if \(!a\.ok\) \{ await rumpfVerwerfen\(a\); return \[\]; \}/);
     expect(speicher).toMatch(/\.demos \|\| \[\]/);
   });
 });

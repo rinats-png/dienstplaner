@@ -23,6 +23,10 @@ import { orgSchluessel, orgAnzeigeName, orgNameMerken } from "../server/lib/impo
    (server/lib/engine/kennzahlen.mjs, weitergereicht über src/lib/fachlogik.js). Die frühere
    Kopie hier rief verteilung mit einem Monat statt von/bis auf (spanne undefined, wochenenden NaN). */
 import { planKennzahlen, planeMonat } from "./lib/fachlogik.js";
+/* W80 F7: das Urteil über die Besetzung und die Erkennung „Bedarf nicht festgelegt“ gibt es nur einmal. */
+import { besetzungUrteil } from "../server/lib/engine/plan.mjs";
+import { mindestTagOffen } from "../server/lib/isteinfrieren.mjs";
+import { sollMonat, gutschriftTag } from "../server/lib/monatssoll.mjs";
 /* Den Planungsassistenten (planeMonat) und die Klartexte seiner Gründe gibt es nur einmal (fachlogik.js, assistentGruende.js). */
 import { offenText } from "./lib/assistentGruende.js";
 let _dunkel = false;
@@ -49,7 +53,7 @@ const TON = (farbe, staerke = 1) => ({
   borderLeft: `2.5px solid ${farbe}`,
 });
 
-const FONT = "Inter, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, system-ui, sans-serif";
+const FONT = "'Instrument Sans', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, system-ui, sans-serif";
 const NUM = { fontVariantNumeric: "tabular-nums", fontFeatureSettings: "'tnum'" };
 
 /* --------------------------------- Datum --------------------------------- */
@@ -172,7 +176,7 @@ const STATUS = [
 const stat = (id) => STATUS.find((s) => s.id === id) || STATUS[0];
 
 /* --------------------------------------------------------------------------
-   PREISMODELL — je Standort, nicht je Kopf
+   PREISMODELL — Testkopie (überholt, Fassung 2026-11-24; maßgeblich: server/lib/preise.mjs)
    Wer einstellt, zahlt nicht mehr. Das ist für Betriebe planbar und für uns
    der Punkt, an dem wir gegen Anbieter mit Kopfpauschale gewinnen: ein
    Pflegedienst mit fünf Touren oder ein Wachdienst mit acht Objekten zahlt
@@ -815,7 +819,13 @@ function personTag(m, p, d) {
 function besetzung(m, d) {
   return memo(m, `bes|${d}`, () => {
     const out = {};
-    for (const da of m.dienstarten) out[da.id] = { da, personen: [], soll: mindestFuer(m, da, d) };
+    /* W80 F7: Bedarf an diesem Tag nicht festgelegt (wie engine/plan.mjs, mindestTagOffen) — kein Absturz an fehlendem
+       mindest, soll 0 nur als Platzhalter; das Urteil kommt aus besetzungUrteil (Status „offen“, nie „ok“). */
+    for (const da of m.dienstarten) {
+      const offen = !da.posten && mindestTagOffen(m, da, d);
+      const soll = offen ? 0 : mindestFuer(m, da, d);
+      out[da.id] = { da, personen: [], soll: Number.isFinite(soll) ? soll : 0, ...(offen || !Number.isFinite(soll) ? { bedarfOffen: true } : {}) };
+    }
     for (const p of aktive(m, d)) { const t = personTag(m, p, d); if (t.dienstId && out[t.dienstId]) out[t.dienstId].personen.push(p); }
     for (const k of Object.keys(out)) {
       const e = out[k];
@@ -825,26 +835,23 @@ function besetzung(m, d) {
         return { qid, noetig: n, ist, ok: ist >= n };
       });
       e.qualFehlt = e.qual.some((q) => !q.ok);
-      e.status = e.diff < -1 ? "danger" : e.diff < 0 || e.qualFehlt ? "warn" : "ok";
+      e.status = besetzungUrteil(e) === "ohne-grundlage" ? "offen" : e.diff < -1 ? "danger" : e.diff < 0 || e.qualFehlt ? "warn" : "ok";
     }
     return out;
   });
 }
+/* Soll und Abwesenheitsgutschrift (Betreiberentscheidung 15.12.2026): keine eigene Kopie mehr — die eine Rechenstelle ist
+   server/lib/monatssoll.mjs (sollMonat, gutschriftTag: Tagessoll nach Schichtfolge bzw. Arbeitszeitverteilung). */
 function sollStunden(m, p, ym) {
-  return memo(m, `soll|${p.id}|${ym}`, () => {
-    const [y, mo] = ym.split("-").map(Number); const n = dim_(y, mo - 1); let t = 0;
-    for (let i = 1; i <= n; i++) { const d = `${ym}-${pad(i)}`;
-      if (imDienst(p, d) && dow(d) < 5 && !feiertagFuer(m, d, p)) t++; }
-    return Math.round(p.wochenstunden / 5 * t * 100) / 100;
-  });
+  return memo(m, `soll|${p.id}|${ym}`, () => sollMonat(m, p, ym));
 }
 function istStunden(m, p, ym) {
   return memo(m, `ist|${p.id}|${ym}`, () => {
-    const [y, mo] = ym.split("-").map(Number); const n = dim_(y, mo - 1); const proTag = p.wochenstunden / 5;
+    const [y, mo] = ym.split("-").map(Number); const n = dim_(y, mo - 1);
     let g = 0, gg = 0, nacht = 0, dienste = 0, naechte = 0, erfasst = 0;
     for (let i = 1; i <= n; i++) {
       const d = `${ym}-${pad(i)}`; const t = personTag(m, p, d);
-      if (t.abwesenheit) { if (abwArt(t.abwesenheit.art).bezahlt && t.plan) gg += proTag; continue; }
+      if (t.abwesenheit) { if (abwArt(t.abwesenheit.art).bezahlt === true) gg += gutschriftTag(m, p, d).stunden || 0; continue; }
       if (!t.dienstId) continue;
       const da = m.dienstarten.find((x) => x.id === t.dienstId); if (!da) continue;
       const idn = istDauer(m, p, d, da);
@@ -1007,7 +1014,7 @@ function pruefen(m, von, bis) {
          nicht nur dort, wo sie als Mindestbesetzung genannt ist.
 
          Der Wortlaut folgt der Ebene, und ob die Sperre überhaupt greift,
-         entscheidet sperreWirkt: Gesetzliches im Kern, Eigenes im Paket. */
+         entscheidet sperreWirkt: Gesetzliches im Kern, Eigenes in jeder Stufe (Nr. 13). */
       {
         for (const q of m.qualifikationen) {
           if (!q.harteSperre) continue;
@@ -2337,7 +2344,9 @@ function sperreWirkt(m, q, land) {
   if (!q || !q.harteSperre) return null;
   const v = verbindlichkeit(q, { land });
   if (!v.sperrt) return null;
-  return kann(m, v.gesetzlich ? "sperreGesetz" : "sperreEigen") ? v : null;
+  /* Nr. 13 (04.12.2026): eigene Vorgaben hängen an keinem Paket mehr (E-21: in jeder Stufe); „sperreEigen“ ist kein
+     Paketmerkmal. Gesetzliches bleibt am Kernmerkmal. */
+  return v.gesetzlich ? (kann(m, "sperreGesetz") ? v : null) : v;
 }
 
 function qualGueltig(m, p, qualId) {
@@ -2854,7 +2863,7 @@ const kann = kannMerkmal;   // paketlogik.js: gebuchtes Paket UND nutzbares Merk
 /** Welche Pakete schlägt eine Branche vor? */
 const paketeFuerBranche = (b) => ({
   sicherheit: ["sicherheit"], pflege: ["pflege"], klinik: ["klinik"],
-  produktion: ["industrie"], logistik: ["industrie"], rettung: ["klinik"],
+  produktion: ["industrie"], logistik: ["industrie"], rettung: ["pflege"],
 }[b] || []);
 
 /* ------------------------ Branchenbegriffe ------------------------------- */
@@ -3400,17 +3409,17 @@ const HANDBUCH = [
       },
       {
         titel: "Zugangsarten vergeben",
-        text: "Wer darf was sehen und ändern. Anders als bei vielen Anbietern kostet das nichts extra — gerechnet wird je Standort, nicht je Kopf.",
+        text: "Wer darf was sehen und ändern. Anders als bei vielen Anbietern zählt die Zahl der Beschäftigten nicht für den Preis: Bezahlt wird, wer plant.",
         schritte: [
           "In der Personalliste steht je Zeile ein Auswahlfeld für die Zugangsart.",
-          "Organisationsleitung: alles. Genau eine je Betrieb, kostenfrei.",
+          "Organisationsleitung: alles im eigenen Betrieb, kostenfrei. Ein Betrieb kann mehrere Leitungspersonen haben, alle mit denselben Rechten; eine Hauptleitung oder besondere Verantwortungsrolle kennt das Rollenmodell nicht. Jede Leitung sieht unter Personal die Liste aller Zugänge des Betriebs. Braucht ein neuer Zugang die Zustimmung einer weiteren Leitung, zählt sie nur zwischen Leitungspersonen, deren Identität der Betreiber bestätigt hat — eine gleiche oder fehlende Personalnummer klärt das nicht. Offene Klärungen stehen in der Zugangsliste; die Bestätigung verfällt bei geändertem Namen oder neuem Zugang. Ein Betrieb mit nur einer Leitung braucht keine Zustimmung.",
           "Planung: Schichtfolge, Monatsplan, Freigabe, alle Anträge. Sitzt im Geschäftszimmer und fährt keine Schicht.",
           "Schichtverantwortung: nur die eigene Einheit, fährt selbst mit.",
           "Beschäftigte: eigener Plan, Anträge, Zeiterfassung.",
           "Betriebsrat: rein lesend, kostenfrei.",
         ],
         pruefen: "Die geänderte Zugangsart erscheint sofort in der Liste, und die betroffene Person sieht beim nächsten Anmelden die neuen Ansichten.",
-        merke: "Im Zweifel weniger Rechte vergeben. Nachträglich erweitern ist leicht, entziehen ist unangenehm. Kosten spielen dabei keine Rolle — wer jemanden zur Planung befördert, zahlt keinen Aufpreis.",
+        merke: "Im Zweifel weniger Rechte vergeben. Nachträglich erweitern ist leicht, entziehen ist unangenehm. Beschäftigte, Betriebsrat und Leitung kosten nichts extra; Planer-Zugänge über dem Kontingent des Tarifs werden zusätzlich berechnet.",
       },
     ],
   },
@@ -3681,7 +3690,7 @@ const HANDBUCH = [
   {
     id: "sicherheit", titel: "Besonderheiten Sicherheitsdienst", dauer: "8 Minuten",
     /* Nur das Paketmerkmal des Bestands, kein Branchenmodul (G10, WP-19.0) — „posten" liegt im selben Paket. */
-    nurWenn: (m) => kann(m, "sperreEigen"),
+    nurWenn: (m) => Array.isArray(m.pakete) && m.pakete.includes("sicherheit"),   // Nr. 13: wie src/handbuch-inhalt.js (pakete)
     einleitung: "Was im Bewachungsgewerbe zusätzlich gilt.",
     abschnitte: [
       {
@@ -4172,7 +4181,7 @@ const BEFEHLE = [
   { id: "konto", worte: ["konto", "stunden", "stundenkonto", "überstunden"],
     braucht: [], titel: "Stundenkonten", ziel: "verteilung" },
   { id: "pruefung", worte: ["prüfung", "verstöße", "befunde", "probleme"],
-    braucht: [], titel: "Prüfung öffnen", ziel: "pruefung" },
+    braucht: [], titel: "Prüfung öffnen", ziel: "pruef" },
   { id: "belastbar", worte: ["belastbarkeit", "reserve", "puffer", "ausfall"],
     braucht: [], titel: "Belastbarkeit", ziel: "belastbarkeit" },
   { id: "uebergabe", worte: ["übergabe", "schichtübergabe"],
@@ -4435,7 +4444,7 @@ const TOUR = {
           text: "Organisationsleitung, Planung, Schichtverantwortung, Beschäftigte, Betriebsrat.",
           tun: "Vergib je Person die Zugangsart.",
           pruefen: "Die Person sieht beim nächsten Anmelden die neuen Ansichten.",
-          merke: "Zugänge kosten nichts extra — gerechnet wird je Standort. Wer jemanden zur Planung befördert, zahlt keinen Aufpreis." },
+          merke: "Zugänge für Leitung, Schichtverantwortung, Beschäftigte und Betriebsrat kosten nichts extra. Planer-Zugänge sind bis zum Kontingent des Tarifs enthalten; jeder weitere wird zusätzlich berechnet." },
         { titel: "Springer kennzeichnen", ziel: "personal",
           text: "Wer als Springer geführt wird, erscheint in der Ersatzsuche weiter oben und bekommt bei offenen Schichten Vorrang.",
           merke: "Springer sind für kurzfristige Ausfälle da. Wer regelmäßig im Plan steht, ist keiner." },
@@ -4845,13 +4854,13 @@ const TOUR = {
       ]},
       { name: "Abrechnung", punkte: [
         { titel: "Das Preismodell", ziel: "rechner",
-          text: "Gerechnet wird je Standort, nicht je Kopf. Wer einstellt, zahlt nicht mehr.",
-          merke: "Der Punkt, an dem du gegen Anbieter mit Kopfpauschale gewinnst — bei mehreren Standorten deutlich." },
+          text: "Bezahlt wird, wer plant: Grundpreis je Betrieb mit enthaltenen Planern und Standorten, nicht je Kopf. Wer einstellt, zahlt nicht mehr.",
+          merke: "Der Punkt, an dem du gegen Anbieter mit Kopfpauschale gewinnst." },
         { titel: "Tarife pflegen", ziel: "tarife",
-          text: "Preis je Standort und die Personengrenze, ab der ein Standort in den nächsten Tarif steigt.",
-          merke: "Größere Standorte steigen automatisch auf. Ein Betrieb zahlt für die Zentrale mehr als für eine Außenstelle." },
+          text: "Grundpreis je Betrieb mit enthaltenen Planern, Standorten und Branchenpaketen; dazu der Preis für zusätzliche Planer und für Zusatzstandorte nach ihrer Größe.",
+          merke: "Standorte im Kontingent sind frei. Ein zusätzlicher Standort wird nach seiner eigenen Größe berechnet, kleine Außenstellen (bis 14 Beschäftigte) kosten nichts. Ein Standort steigt nicht in einen höheren Tarif auf." },
         { titel: "Rechnungen", ziel: "rechnungen",
-          text: "Je Standort eine Zeile, Mengenstaffel und Branchenpakete getrennt ausgewiesen.",
+          text: "Grundgebühr, zusätzliche Planer, Zusatzstandorte und Branchenpakete getrennt ausgewiesen.",
           pruefen: "Ein unterjährig begonnener Vertrag wird tagesgenau anteilig berechnet." },
         { titel: "Branchenpakete", ziel: "pakete",
           text: "Sicherheit, Pflege, Klinik, Industrie. Jedes schaltet Funktionen und Begriffe frei.",
@@ -5813,7 +5822,7 @@ function handbuchDruck(m) {
 <title>CENTRIC — Handbuch · ${esc(m.name)}</title><style>
 @page{size:A4;margin:20mm 18mm}
 *{box-sizing:border-box}
-body{font-family:Inter,-apple-system,'Segoe UI',Roboto,sans-serif;color:#1C1917;font-size:10.5pt;
+body{font-family:'Instrument Sans',-apple-system,'Segoe UI',Roboto,sans-serif;color:#1C1917;font-size:10.5pt;
   line-height:1.6;margin:0}
 .deckel{page-break-after:always;padding-top:70mm}
 .deckel h1{font-size:44pt;font-weight:300;letter-spacing:-2px;margin:6px 0 4px}
@@ -7197,7 +7206,10 @@ function selbsttest() {
   /* --- Branchenpakete --- */
   ok("Kernpaket ist Pflicht", true, PAKETE.find((p) => p.id === "kern").pflicht);
   ok("Jedes Paket nennt Merkmale", true, PAKETE.every((p) => p.merkmale.length > 0));
-  ok("Sicherheitsbetrieb setzt eigene Vorgaben durch", true, kann(db.mandanten[0], "sperreEigen"));
+  /* Nr. 13 (04.12.2026): „sperreEigen“ ist kein Merkmal des Pakets Sicherheit mehr; eigene Vorgaben wirken in jeder Stufe. */
+  ok("Eigene Vorgaben sind kein Paketmerkmal mehr (Nr. 13)", false, kann(db.mandanten[0], "sperreEigen"));
+  ok("Eigene Vorgaben wirken ohne Paket (Nr. 13)", true,
+    !!sperreWirkt({ ...db.mandanten[1], pakete: [] }, { harteSperre: true, ebene: "betrieb" }, "BY"));
   ok("Jeder Betrieb setzt gesetzliche Sperren durch", true, kann(db.mandanten[1], "sperreGesetz"));
   ok("Sicherheitsbetrieb hat keine Fachkraftquote", false, kann(db.mandanten[0], "fachkraftquote"));
   ok("Pflegebetrieb hat Fachkraftquote", true, kann(db.mandanten[1], "fachkraftquote"));
@@ -7338,8 +7350,8 @@ function selbsttest() {
      Elemente genügen 3:1 — der Wert wird trotzdem geprüft, damit er nicht
      unbemerkt weiter aufhellt. */
   ok("Hover-Akzent erreicht 3:1 als Flaeche", true, kon(C.accentHi, C.bg) >= 3);
-  ok("Hover-Akzent ist heller als der Textakzent", true,
-    kon(C.accentHi, C.bg) < kon(C.accent, C.bg));
+  ok("Hover-Akzent unterscheidet sich vom Textakzent (Tokens V2)", true,
+    C.accentHi !== C.accent && kon(C.aufAkzent, C.accentHi) >= 4.5);
   /* Sea Salt ist keine weiße Grundfläche. Das Original des Akzenttons trägt
      darauf nicht — es gehört auf die Seitenleiste, und nur dorthin. */
   ok("Der Originalton traegt auf der Seitenleiste", true,
@@ -7349,8 +7361,8 @@ function selbsttest() {
   ok("Glanzlicht traegt auf der Seitenleiste", true,
     kon(C.accentGlanz, C.sidebar) >= 4.5);
   /* Karten heben sich auf Sea Salt kaum ab — der Rand muss es tragen */
-  ok("Kartenrand ist gegen die Grundflaeche sichtbar", true,
-    kon(C.line, C.bg) >= 1.25);
+  ok("Kartenrand ist gegen die Kartenflaeche sichtbar (Tokens V2)", true,
+    kon(C.line, C.flaeche) >= 1.25);
   ok("Karte allein traegt nicht — Rand ist Pflicht", true, kon(C.flaeche, C.bg) < 1.5);
   ok("Stille Flaeche liegt zwischen Grund und Karte", true,
     kon(C.flaecheStill, C.bg) < kon(C.flaeche, C.bg));
@@ -7368,7 +7380,7 @@ function selbsttest() {
   /* Hell ist die Vorgabe — nicht das Systemthema. Ein Betriebsprogramm soll
      bei jedem gleich aussehen. */
   ok("C traegt die hellen Werte", C_HELL.bg, C.bg);
-  ok("Die helle Grundflaeche ist die V4-Grundflaeche", "#f0f3ed", C_HELL.bg);
+  ok("Die helle Grundflaeche ist die V4-Grundflaeche", "#d9e4e8", C_HELL.bg);
   ok("Hell und Dunkel sind verschieden", true, C_HELL.bg !== C_DUNKEL.bg);
   ok("Die helle Flaeche ist wirklich hell", true, kon(C_HELL.bg, "#000000") > 10);
   ok("Die dunkle Flaeche ist wirklich dunkel", true, kon(C_DUNKEL.bg, "#FFFFFF") > 10);
@@ -7752,4 +7764,4 @@ function selbsttest() {
     HANDBUCH.filter((k) => !k.nurWenn || k.nurWenn(m)).every((k) => hd.includes(k.titel)));
   return T;
 }
-export { selbsttest, mandantAnlegen, leererMandant, zugangsPerson };
+export { selbsttest, mandantAnlegen, leererMandant, zugangsPerson, besetzung as besetzungSelbsttest };

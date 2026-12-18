@@ -13,8 +13,9 @@
            Hinweistext — keine Registerregel, keine Stufe, kein Befund;
      K2 c  Abweichung von der Sollzeit ausweisen UND Freischichten
            vorschlagen — nie automatisch eintragen;
-     K3 a  bei Sonn- und Feiertagsarbeit ein Hinweis auf die
-           Ausnahmegrundlage (§§ 9–13 ArbZG, im Einzelfall zu prüfen).
+     K3 a  bei Sonn- und Feiertagsarbeit ein neutraler Hinweis auf mögliche
+           Ausnahme- und Ausgleichsanforderungen (§§ 9–13 ArbZG, im Einzelfall
+           zu prüfen); keine Aussage zur Zulässigkeit oder Unzulässigkeit.
 
    Die Rechnung entspricht modellPruefen() in src/App.jsx (Modellvorlagen),
    nimmt die Dienstarten aber als Argument statt aus DIENST_VORLAGEN. Die
@@ -194,7 +195,7 @@ export function kontiSchichtfolge(modell, anzahlTage) {
  */
 export function jahresabgleich(kennzahlen, sollWochenstunden, stundenJeFreischicht) {
   if (!Number.isFinite(sollWochenstunden) || !(sollWochenstunden > 0))
-    return { offen: true, text: "Ohne Sollzeit lässt sich die Jahresarbeitszeit nicht abgleichen.", eingetragen: false };
+    return { offen: true, text: "Sollzeit nicht hinterlegt — ohne sie lässt sich die Jahresarbeitszeit nicht abgleichen.", eingetragen: false };
   const differenzJahr = r2((kennzahlen.wochenstunden - sollWochenstunden) * 52);
   const freischichtenVorschlag = differenzJahr > 0 && stundenJeFreischicht > 0
     ? Math.floor(differenzJahr / stundenJeFreischicht + 1e-9) : 0;
@@ -210,9 +211,9 @@ export function jahresabgleich(kennzahlen, sollWochenstunden, stundenJeFreischic
 export function kontiHinweise(k, modell) {
   const aus = [];
   if (k.maxSerie > KONTI_RICHTWERTE.serie)
-    aus.push({ kennung: "serie", text: `${k.maxSerie} Dienste am Stück. Arbeitswissenschaftlich empfohlen sind höchstens ${KONTI_RICHTWERTE.serie} (Richtwert, kein Gesetz).` });
+    aus.push({ kennung: "serie", text: `${k.maxSerie} Dienste am Stück. Als ungeprüfter Richtwert gelten höchstens ${KONTI_RICHTWERTE.serie} (Richtwert, kein Gesetz, Quelle nicht geprüft).` });
   if (k.maxNacht > KONTI_RICHTWERTE.nachtserie)
-    aus.push({ kennung: "nachtserie", text: `${k.maxNacht} Nachtdienste am Stück. Empfohlen sind höchstens ${KONTI_RICHTWERTE.nachtserie} (Richtwert, § 6 Abs. 1 ArbZG).` });
+    aus.push({ kennung: "nachtserie", text: `${k.maxNacht} Nachtdienste am Stück. Als ungeprüfter Richtwert gelten höchstens ${KONTI_RICHTWERTE.nachtserie} (kein Gesetz; § 6 Abs. 1 ArbZG verweist auf gesicherte arbeitswissenschaftliche Erkenntnisse und nennt keine Zahl).` });
   if (k.rueckwaerts > 0)
     aus.push({ kennung: "rueckwaerts", text: `${k.rueckwaerts} Wechsel gegen die Reihenfolge Früh – Spät – Nacht. Vorwärts wechselnde Folgen gelten als verträglicher.` });
   if (k.ruheUnter11 > 0)
@@ -222,6 +223,6 @@ export function kontiHinweise(k, modell) {
   if (k.unbekannteDienste.length)
     aus.push({ kennung: "unbekannt", text: `Dienstarten ohne Zeiten: ${k.unbekannteDienste.join(", ")} — Stunden und Ruhezeit dazu sind nicht bewertbar.` });
   if (k.sonntagsarbeit || modell.vollkonti)
-    aus.push({ kennung: "sonntag", text: "Das Modell plant Arbeit an Sonn- und Feiertagen. Sie ist nur mit einer Ausnahme nach §§ 10, 13 ArbZG zulässig (etwa ununterbrochene Produktion oder Bewilligung); Ersatzruhetage nach § 11 Abs. 3 ArbZG. Im Einzelfall prüfen." });
+    aus.push({ kennung: "sonntag", text: "Das Modell plant Arbeit an Sonn- und Feiertagen. Das kann eine Ausnahme oder Bewilligung nach dem Arbeitszeitgesetz (§§ 9 bis 13 ArbZG) und Ersatzruhetage erfordern; die Voraussetzungen sind im Einzelfall zu prüfen. Dieser Hinweis sagt nichts über die Zulässigkeit." });
   return aus;
 }

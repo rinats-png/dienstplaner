@@ -167,12 +167,24 @@ export function funktionsBefunde(m, da, d, person, personen, { auswerten, qualGu
 
 /**
  * Schreibweg: prüft Bereiche und Einteilung. Mit `altM` nur Geändertes streng.
+ * Waisenschutz (M-UI-4, Option `waisen`, Vorgabe an): Ein gespeicherter Funktionsbereich, den die Übermittlung entfernt, darf in der
+ * Einteilung (übermittelt, sonst gespeichert) nicht mehr vorkommen — sonst zeigte eine Einteilung auf nichts. Aus nur auf dem geprüften
+ * Ausnahmeweg dieses Moduls (Art. 16/17, modul-wege.mjs), der Sachfeld und Einteilung je eigens löscht (wie bisher). Der Grund nennt
+ * den Bereich, keine Person.
  * @param {any} neuM
  * @param {any} [altM]
+ * @param {{ waisen?: boolean }} [o]
  * @returns {{ grund?: string }}
  */
-export function funktionsZusammen(neuM, altM) {
+export function funktionsZusammen(neuM, altM, { waisen = true } = {}) {
   if (!neuM || typeof neuM !== "object") return {};
+  if (waisen && altM && Array.isArray(altM.funktionsbereiche) && neuM.funktionsbereiche !== undefined) {
+    const bleibt = new Set(liste(neuM.funktionsbereiche).map((b) => b.id));
+    const plan = istObjekt(neuM.funktionsPlan) ? neuM.funktionsPlan : istObjekt(altM.funktionsPlan) ? altM.funktionsPlan : {};
+    const belegt = new Set(Object.values(plan));
+    const b0 = liste(altM.funktionsbereiche).find((b) => !bleibt.has(b.id) && belegt.has(b.id));
+    if (b0) return { grund: `Funktionsbereich ${String(b0.name || b0.id).slice(0, 40)}: Es sind noch Personen eingeteilt — erst die Einteilungen lösen.` };
+  }
   if (!(altM && gleich(neuM.funktionsbereiche, altM.funktionsbereiche))) {
     const f = pruefeFunktionsbereiche(neuM.funktionsbereiche);
     if (f) return { grund: f };

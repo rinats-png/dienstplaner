@@ -30,9 +30,12 @@
    Nur ein Projekt (1024x768, Telefonschritte auf 390x844 umgestellt): Die Abläufe schreiben Daten.
    zeit-ok: kein eigener Uhrbezug — Tage relativ zum festen Abnahmetag (abnahmeHeute), Laufkennung nur als eindeutiger Raumname. */
 import { test, expect, geheZu, schreibvorgaengeVerfolgen } from "./hilfen.mjs";
-import { BASIS, BETREIBER_VAR } from "./umgebung.mjs";
+import { abnahmeBasis, BETREIBER_ABNAHME_VAR } from "./umgebung.mjs";
 import { abnahmeHeute, tagPlus } from "./zeitbasis.mjs";
 
+/* Eigener Testserver dieser Abläufe (umgebung.mjs BETREIBER_ABNAHME_VAR): API und Browser gegen dieselbe Adresse. */
+const BASIS = abnahmeBasis();
+test.use({ baseURL: BASIS });
 const PROJEKT = "1024x768";
 const MK = "LueckeE2e", MK_G = "GegenE2e";
 const ANMERKUNG = "SYNTH-URLAUB-L1";
@@ -49,6 +52,11 @@ async function api(pfad, { methode = "GET", rumpf, token } = {}) {
 }
 const anmeldenApi = async (code) => (await api("/api/anmelden", { methode: "POST", rumpf: { zugangscode: code } })).token;
 const mandant = async (token) => (await api("/api/bestand", { token })).bestand.mandanten[0];
+/* Persönliche Anzeigeeinstellungen (dichte, thema, …) sieht seit der Betreiberentscheidung 2026-12-01 (Option B,
+   docs/acc45/WP48-KONFLIKT-ARCHITEKTUR.md 12.4) nur die Person selbst — Planung und Leitung nicht. Gelesen wird deshalb mit
+   einer eigenen Sitzung der Person (je Code einmal angelegt, über die Anmelde-Schnittstelle, nie der Seite zugeordnet). */
+const eigeneSitzung = {};
+const eigenerStand = async (code) => mandant(eigeneSitzung[code] ||= await anmeldenApi(code));
 async function schreiben(token, aendern) {
   const g = await api("/api/bestand", { token });
   const b = JSON.parse(JSON.stringify(g.bestand));
@@ -90,7 +98,7 @@ const C = {};
 test.describe.serial("Lokale E2E-Abnahme 2026-11-19: Urlaub, Konflikt, Sitzung, Import-Fehlerfall, Trennung", () => {
   test.beforeAll(async ({}, testInfo) => {
     if (testInfo.project.name !== PROJEKT) return;
-    const bcode = process.env[BETREIBER_VAR];
+    const bcode = process.env[BETREIBER_ABNAHME_VAR];   // eigene „zugaenge“-Zählung (W238)
     if (!bcode) throw new Error("Kein Betreibercode (global-setup.mjs gelaufen?)");
     const bt = await anmeldenApi(bcode);
     const lauf = Date.now().toString(36);         // zeit-ok: nur eindeutiger Raumname je Lauf, kein Fachbezug
@@ -311,7 +319,7 @@ test.describe.serial("Lokale E2E-Abnahme 2026-11-19: Urlaub, Konflikt, Sitzung, 
     await anmeldenBrowser(page, C.p1);
     await geheZu(page, "Einstellungen");
     await page.waitForLoadState("networkidle", { timeout: 15000 }).catch(() => {});
-    const dichteP1 = async () => ((await mandant(C.lLT)).personen.find((p) => p.id === "p1") || {}).dichte || "komfortabel";
+    const dichteP1 = async () => ((await eigenerStand(C.p1)).personen.find((p) => p.id === "p1") || {}).dichte || "komfortabel";
     const vorher = await dichteP1();
     const ziel = vorher === "kompakt" ? "komfortabel" : "kompakt";
     /* Marke im Fensterzustand: ein Neuladen würde sie löschen. */
@@ -335,6 +343,8 @@ test.describe.serial("Lokale E2E-Abnahme 2026-11-19: Urlaub, Konflikt, Sitzung, 
     expect(await page.evaluate(() => window.__l4OhneNeuladen === true), "kein Neuladen bei ausstehender Eingabe").toBe(true);
     await expect(leiste.getByRole("button", { name: "Als Datei sichern" })).toBeVisible();
     expect(await dichteP1(), "Server unverändert, solange nicht angemeldet").toBe(vorher);
+    expect((await mandant(C.lLT)).personen.find((p) => p.id === "p1"), "die Leitung sieht die Dichte der Planung nicht (Option B)")
+      .not.toHaveProperty("dichte");
     expect(puts.map((p) => p[0]), "der ausstehende PUT bekam 401").toEqual([401]);
     const etag401 = puts[0][1];
     expect(etag401, "der abgewiesene PUT trug eine Versionsangabe").toBeTruthy();
@@ -416,7 +426,7 @@ test.describe.serial("Lokale E2E-Abnahme 2026-11-19: Urlaub, Konflikt, Sitzung, 
     await page.setViewportSize({ width: 390, height: 844 });
     page.on("dialog", (d) => d.accept().catch(() => {}));   // „Seite verlassen?“ beim Aufräumen (Eingabe steht aus)
     await anmeldenBrowser(page, C.a1);
-    const themaA1 = async () => ((await mandant(C.lLT)).personen.find((p) => p.id === "a1") || {}).thema || "auto";
+    const themaA1 = async () => ((await eigenerStand(C.a1)).personen.find((p) => p.id === "a1") || {}).thema || "auto";
     const vorher = await themaA1();
     const ziel = vorher === "dunkel" ? "Hell" : "Dunkel";
     const GRUND = "Diese Änderung ist für diese Rolle hier nicht vorgesehen (Probe B-P3).";

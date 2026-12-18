@@ -13,10 +13,13 @@
 #       über SCHWUND_GRENZE_PROZENT, Pfeffer vom Werkzeug gesehen
 #    3. ablage-sicherung pruefen
 #    4. restic backup (Tags: centric, datum=…, bild=sha256:…)
-#    5. restic forget --keep-daily 7 --keep-weekly 4 --keep-monthly 12 --prune
+#    5. restic forget <Regel> --prune — RESTIC_AUFBEWAHRUNG: ist (Vorgabe) = --keep-daily 7 --keep-weekly 4
+#       --keep-monthly 12; hoechstalter = --keep-within-daily 14d --keep-within-weekly 60d (S-2, nach Freigabe)
 #    6. restic check --read-data-subset 5%
-#    7. lokale Kopien bis auf LOKAL_BEHALTEN löschen
-#    8. status.json schreiben, Erfolgs-Ping
+#    6a lokale Kopie verschlüsseln (S-6, nur mit LOKAL_VERSCHLUESSELN=ja; Klartext erst nach Gegenprobe weg)
+#    7. lokale Kopien bis auf LOKAL_BEHALTEN löschen (Verzeichnisse und .tar.gpg je für sich);
+#       mit LOKAL_HOECHSTALTER_TAGE zusätzlich alles Ältere (außer der Kopie dieses Laufs)
+#    8. status.json schreiben, Erfolgs-Ping (nach einem Fehler in 6a: ergebnis warnung, Ping an /fail)
 #  Jeder Fehler (auch Zeitüberschreitung): status.json mit ergebnis=fehler
 #  und Ping an <URL>/fail.
 #
@@ -46,6 +49,8 @@ STATUS_DATEI=""
 LETZTE_DATEI=""
 WERKZEUG_FEHLER=""
 BACKUP_JSON=""
+LOKAL_STAND="klartext"   # S-6: klartext | verschluesselt | fehler-verschluesselung (status.json „lokal“)
+RUECKWEG_STAND="aus"     # W13 D-1: aus | ok | fehler (status.json „rueckweg“)
 
 # beenden wird über trap aufgerufen
 # shellcheck disable=SC2317,SC2329
@@ -69,11 +74,12 @@ trap beenden EXIT
 
 status_schreiben() {
   local dauer=$(($(date +%s) - START_S))
-  status_ablegen "$STATUS_DATEI" "$(printf '{"art":"sicherung","zeit":"%s","ergebnis":"%s","schritt":"%s","sicherung":"%s","dateien":%d,"bytes":%d,"snapshot_id":"%s","daten_hinzugefuegt":%d,"dauer_s":%d,"bild":"%s"}' \
-    "$START_ISO" "$1" "$SCHRITT" "$SICHERUNG_NAME" "$DATEIEN" "$BYTES" "$SNAPSHOT_ID" "$DATEN_HINZU" "$dauer" "${CENTRIC_PROD_IMAGE##*@}")"
+  status_ablegen "$STATUS_DATEI" "$(printf '{"art":"sicherung","zeit":"%s","ergebnis":"%s","schritt":"%s","sicherung":"%s","dateien":%d,"bytes":%d,"snapshot_id":"%s","daten_hinzugefuegt":%d,"dauer_s":%d,"bild":"%s","lokal":"%s","rueckweg":"%s"}' \
+    "$START_ISO" "$1" "$SCHRITT" "$SICHERUNG_NAME" "$DATEIEN" "$BYTES" "$SNAPSHOT_ID" "$DATEN_HINZU" "$dauer" "${CENTRIC_PROD_IMAGE##*@}" "$LOKAL_STAND" "$RUECKWEG_STAND")"
 }
 
 konfig_pruefen
+aufbewahrung_optionen
 STATUS_DATEI="$STATUS_VERZEICHNIS/status.json"
 LETZTE_DATEI="$STATUS_VERZEICHNIS/letzte-erfolgreiche.json"
 
@@ -85,6 +91,33 @@ log_umleiten "$LOG"
 logs_ausduennen
 log "Sicherung außer Haus beginnt (Bild ${CENTRIC_PROD_IMAGE##*@}, Host-Kennung $RESTIC_HOST)"
 ping_senden "$ALARM_PING_URL" "/start" || true
+
+# --- 0a. Altersgrenzen (W13 D-1) — VOR dem Backup, unabhängig vom Erfolg des Laufs ----------------
+# Lokale Kopien: älter als LOKAL_HOECHSTALTER_TAGE fällt, außer der jüngsten (letzter Erfolg) — so hält das Alter
+# auch bei Ausfall, bis auf diese eine. Rückwegkopien: nur verschlüsselte *.vor-*.tar.gpg im RUECKWEG_VERZ, hart
+# nach RUECKWEG_HOECHSTALTER_TAGE (höchstens RUECKWEG_BEHALTEN je Art); Klartext-*.vor-* nie (Löschfreigabe).
+# Fehler hier halten das Backup nicht auf: Warnung, am Ende ergebnis „warnung“.
+SCHRITT="altersgrenzen"
+if [[ -n "${LOKAL_HOECHSTALTER_TAGE:-}" && -d "$LOKAL_ZIEL" ]]; then
+  JUENGSTE="$(find "$LOKAL_ZIEL" -mindepth 1 -maxdepth 1 \( -type d -name 'centric-sicherung-*' -o -type f -name 'centric-sicherung-*.tar.gpg' \) -printf '%f\n' | LC_ALL=C sort | tail -n1)"
+  while IFS= read -r -d '' alt; do
+    [[ "$alt" == "$JUENGSTE" ]] && continue
+    rm -rf -- "${LOKAL_ZIEL:?}/$alt"
+    log "lokale Kopie älter als $LOKAL_HOECHSTALTER_TAGE Tage entfernt (vor dem Backup): $alt"
+  done < <(find "$LOKAL_ZIEL" -mindepth 1 -maxdepth 1 \( -type d -name 'centric-sicherung-*' -o -type f -name 'centric-sicherung-*.tar.gpg' \) \
+    -mmin +$((LOKAL_HOECHSTALTER_TAGE * 1440)) -printf '%f\0')
+fi
+if [[ -n "${RUECKWEG_HOECHSTALTER_TAGE:-}" ]]; then
+  RUECKWEG_STAND="ok"
+  for muster in 'data.vor-*.tar.gpg' 'zustand.vor-*.tar.gpg' '.env.vor-*.tar.gpg' 'compose.override.yml.vor-*.tar.gpg'; do
+    if ! bash "$SICHERUNG_VERZ/kopien-verschluesseln.sh" aufraeumen --verzeichnis "$RUECKWEG_VERZ" --muster "$muster" \
+      --behalten "${RUECKWEG_BEHALTEN:-3}" --hoechstalter-tage "$RUECKWEG_HOECHSTALTER_TAGE" \
+      --juengste-hoechstens-tage "$RUECKWEG_HOECHSTALTER_TAGE" --ausfuehren; then
+      RUECKWEG_STAND="fehler"
+      log "WARNUNG: Rückwegkopien nicht aufgeräumt ($muster) — von Hand prüfen"
+    fi
+  done
+fi
 
 # --- 1. Repository erreichbar und Passwort richtig? --------------------
 SCHRITT="repository-zugang"
@@ -169,11 +202,31 @@ log "restic-Snapshot $SNAPSHOT_ID angelegt ($DATEN_HINZU Bytes neu im Repository
 # bei jedem Lauf und dürfen keine eigenen Gruppen bilden.
 SCHRITT="restic-forget"
 restic_lauf forget --host "$RESTIC_HOST" --tag centric --group-by host \
-  --keep-daily 7 --keep-weekly 4 --keep-monthly 12 --prune
+  "${AUFBEWAHRUNG_OPTS[@]}" --prune
 
 # --- 6. Stichprobe der Daten im Repository ------------------------------
 SCHRITT="restic-check"
 restic_lauf check --read-data-subset "$CHECK_ANTEIL"
+
+# --- 6a. lokale Kopie verschlüsseln (S-6) ---------------------------------
+# Erst nach restic (das den Klartext-Pfad …/lokal/centric-sicherung-<UTC> sichert, die Probe hängt daran).
+# Die Gegenprobe macht kopien-verschluesseln.sh; nur wenn sie besteht, fällt der Klartext dieser Kopie.
+# Ältere Klartext-Kopien bleiben bis zur Freigabe (S-6/S-10) und unterliegen weiter LOKAL_BEHALTEN.
+# Scheitert das Verschlüsseln (W14 L-4), ist die Sicherung außer Haus trotzdem gültig: Warnung, status.json „lokal“:
+# „fehler-verschluesselung“, der Klartext dieser Kopie bleibt, Schritt 7 läuft weiter. Am Ende kein „ok“
+# (W14 L-3): ergebnis „warnung“ und Ping an <URL>/fail mit „warnung“ im Text — es braucht einen Handgriff.
+if [[ "$LOKAL_VERSCHLUESSELN" == "ja" ]]; then
+  SCHRITT="lokal-verschluesseln"
+  if bash "$SICHERUNG_VERZ/kopien-verschluesseln.sh" verschluesseln --schluessel "$KOPIEN_SCHLUESSEL" \
+    "$LOKAL_ZIEL/$SICHERUNG_NAME" "$LOKAL_ZIEL/$SICHERUNG_NAME.tar.gpg"; then
+    rm -rf -- "${LOKAL_ZIEL:?}/$SICHERUNG_NAME"
+    LOKAL_STAND="verschluesselt"
+    log "lokale Kopie verschlüsselt: $SICHERUNG_NAME.tar.gpg (Klartext entfernt)"
+  else
+    LOKAL_STAND="fehler-verschluesselung"
+    log "WARNUNG: lokale Kopie nicht verschlüsselt — Klartext $SICHERUNG_NAME bleibt; Sicherung außer Haus gültig"
+  fi
+fi
 
 # --- 7. lokale Kopien ausdünnen ------------------------------------------
 SCHRITT="lokal-ausduennen"
@@ -185,14 +238,40 @@ if ((${#LOKALE[@]} > LOKAL_BEHALTEN)); then
     log "lokale Kopie entfernt: $alt"
   done
 fi
+mapfile -t VERSCHLUESSELT < <(find "$LOKAL_ZIEL" -mindepth 1 -maxdepth 1 -type f -name 'centric-sicherung-*.tar.gpg' -printf '%f\n' | sort)
+if ((${#VERSCHLUESSELT[@]} > LOKAL_BEHALTEN)); then
+  for alt in "${VERSCHLUESSELT[@]:0:${#VERSCHLUESSELT[@]}-LOKAL_BEHALTEN}"; do
+    [[ "$alt" == "$SICHERUNG_NAME.tar.gpg" ]] && continue
+    rm -f -- "${LOKAL_ZIEL:?}/$alt"
+    log "verschlüsselte lokale Kopie entfernt: $alt"
+  done
+fi
+# W13 K-2: hartes Höchstalter (LOKAL_HOECHSTALTER_TAGE, Vorgabe leer = aus) — auch für Kopien unter den
+# LOKAL_BEHALTEN neuesten (Änderungszeit). Die Kopie dieses Laufs bleibt immer.
+if [[ -n "${LOKAL_HOECHSTALTER_TAGE:-}" ]]; then
+  while IFS= read -r -d '' alt; do
+    [[ "$alt" == "$SICHERUNG_NAME" || "$alt" == "$SICHERUNG_NAME.tar.gpg" ]] && continue
+    rm -rf -- "${LOKAL_ZIEL:?}/$alt"
+    log "lokale Kopie älter als $LOKAL_HOECHSTALTER_TAGE Tage entfernt: $alt"
+  done < <(find "$LOKAL_ZIEL" -mindepth 1 -maxdepth 1 \( -type d -name 'centric-sicherung-*' -o -type f -name 'centric-sicherung-*.tar.gpg' \) \
+    -mmin +$((LOKAL_HOECHSTALTER_TAGE * 1440)) -printf '%f\0')
+fi
 
 # --- 8. Status und Erfolgs-Ping ------------------------------------------
 SCHRITT="fertig"
 ERGEBNIS="ok"
-status_schreiben "ok"
+WARNUNG_TEXT=""
+[[ "$LOKAL_STAND" == "fehler-verschluesselung" ]] && WARNUNG_TEXT="lokale kopie NICHT verschluesselt — schluessel pruefen, klartext $SICHERUNG_NAME entfernen"
+[[ "$RUECKWEG_STAND" == "fehler" ]] && WARNUNG_TEXT="${WARNUNG_TEXT:+$WARNUNG_TEXT; }rueckwegkopien nicht aufgeraeumt"
+if [[ -n "$WARNUNG_TEXT" ]]; then status_schreiben "warnung"; else status_schreiben "ok"; fi
 status_ablegen "$LETZTE_DATEI" "$(printf '{"zeit":"%s","dateien":%d,"bytes":%d,"snapshot_id":"%s"}' \
   "$START_ISO" "$DATEIEN" "$BYTES" "$SNAPSHOT_ID")"
 log "Sicherung außer Haus vollständig: $SICHERUNG_NAME, $DATEIEN Dateien, $BYTES Bytes, Snapshot $SNAPSHOT_ID, $(($(date +%s) - START_S)) s"
-ping_senden "$ALARM_PING_URL" "" "centric-sicherung ok: $DATEIEN dateien, $BYTES bytes, snapshot $SNAPSHOT_ID" ||
-  log "WARNUNG: Erfolgs-Ping fehlgeschlagen — der Totmannschalter wird Alarm geben"
+if [[ -n "$WARNUNG_TEXT" ]]; then
+  ping_senden "$ALARM_PING_URL" "/fail" "centric-sicherung warnung: sicherung ausser haus ok (snapshot $SNAPSHOT_ID), $WARNUNG_TEXT" ||
+    log "WARNUNG: Warn-Ping fehlgeschlagen"
+else
+  ping_senden "$ALARM_PING_URL" "" "centric-sicherung ok: $DATEIEN dateien, $BYTES bytes, snapshot $SNAPSHOT_ID, lokal $LOKAL_STAND" ||
+    log "WARNUNG: Erfolgs-Ping fehlgeschlagen — der Totmannschalter wird Alarm geben"
+fi
 exit 0

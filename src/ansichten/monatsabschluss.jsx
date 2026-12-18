@@ -1,19 +1,39 @@
 /* WP-39: aus src/App.jsx herausgeloest (Text unveraendert). */
 import { useState } from "react";
 import { darf } from "../lib/berechtigung.js";
-import { freezeGeloescht, lohnexportRueckfrage, VORMONAT_KATEGORIEN, freezeZeilen, pauseAnwesenheitFaelle } from "../lib/fachlogik.js";
+import { OHNE_ZWEITE_FREIGABE_TEXT, KONTO_VERALTET_TEXT, freezeGeloescht, lohnexportRueckfrage, VORMONAT_KATEGORIEN, freezeZeilen, pauseAnwesenheitFaelle, ungepruefteIstZeiten } from "../lib/fachlogik.js";
 import { abschlussLuecken, abschlussLueckeText, ohneEintrittPrueffaelle, ohneEintrittFallText, OHNE_EINTRITT_TEXT } from "../../server/lib/isteinfrieren.mjs";
 import { heute, zeitpunktText, fKurz } from "../lib/datum.js";
 import { C } from "../farben.js";
-import { monatText } from "../../server/lib/monatsabschluss.mjs";
+import { monatText, SELBSTFREIGABE_HINWEIS, SELBSTFREIGABE_VERMERK, selbstfreigabenLetzterAbschluss, KLAERUNG_ERGEBNISSE } from "../../server/lib/monatsabschluss.mjs";
 import { NUM } from "../ui/thema.js";
 import { Btn, Sel, Inp } from "../ui/bausteine.jsx";
+import { lohnSchalter } from "../lib/lohn-schalter.js";
+import { berichtigungenNachAbschluss, nachAbschlussHinweis } from "../../server/lib/modul-berichtigung.mjs";
+import { werName } from "../lib/wer-name.js";
+import { VeralteteFolgemonate } from "../komponenten/veraltete-folgemonate.jsx";
 
 /**
  * Stand des Monats in den Stempelbefunden — nur für Leitung und Planung (staff.edit). Abgeschlossen:
  * Wann, Wer, Verlauf mit Grund, nach dem Abschluss abgewiesene Stempel; „Wiederöffnen“ nur mit
  * org.edit (Leitung), mit Grund. Offen und vergangen: „Monat abschließen“. Laufender Monat: Hinweis.
  */
+/* Rückfrage-Kasten (Vormonate, Ausnahmeweg ohne zweite Freigabe): eine Stelle für Rand und Rundung. */
+const RUECKFRAGE_KASTEN = { marginTop: 8, padding: "10px 12px", border: `1px solid ${C.warn}`, borderRadius: "var(--v4-r-klein)" };
+
+/** Wie ein Ereignis im Verlauf des Monats heißt. Früher stand jede Art außer Wiederöffnen und Lohnexport als „abgeschlossen“ da (auch Korrektur, Freigabe, Klärung). */
+const VERLAUF_TEXT = Object.freeze({ abschluss: "abgeschlossen", wiederoeffnung: "wiedergeöffnet", lohnexport: "Lohnexport bestätigt",
+  "lohnexport-freigabe": "Lohnexport freigegeben", "korrektur-beginn": "Korrektur begonnen", "korrektur-freigabe": "Korrektur freigegeben",
+  "korrektur-verwerfen": "Korrektur verworfen", "konto-veraltet": "Konto als veraltet vermerkt", "konto-neu-gerechnet": "Konto neu gerechnet" });
+/** @param {any} x ein Ereignis aus `monatsabschluss[monat].verlauf` */
+export function verlaufArtText(x) {
+  if (x && x.art === "klaerung") {
+    return x.schritt === "geschlossen" ? `Klärung geschlossen${KLAERUNG_ERGEBNISSE[x.ergebnis] ? `: ${KLAERUNG_ERGEBNISSE[x.ergebnis]}` : ""}`
+      : x.schritt === "vermerk" ? "Vermerk zur Klärung" : "Klärung eröffnet";
+  }
+  return (x && Object.prototype.hasOwnProperty.call(VERLAUF_TEXT, x.art) && VERLAUF_TEXT[x.art]) || "abgeschlossen";
+}
+
 export function Monatsabschluss({ sitz, ym, akt }) {
   const m = sitz.mandant;
   const [grund, setGrund] = useState("");
@@ -30,6 +50,8 @@ export function Monatsabschluss({ sitz, ym, akt }) {
   /* WP-14c-Nachbesserung: bestätigte Ist-Zeiten mit Pause ≥ Anwesenheit (0 h) — Prüffall, offen wie abgeschlossen; nur
      Kennzeichnung (ob sie den Abschluss sperren, ist offen: ENTSCHEIDUNGSLISTE P2-6 b, P2-12 Schritt 3). */
   const pauseFaelle = pauseAnwesenheitFaelle(m, ym);
+  /* Entscheidung 14.12.2026 Nr. 6: Abschluss und Lohnexport übernehmen auch ungeprüfte Ist-Zeiten — sichtbar, nicht still. */
+  const ungeprueft = ungepruefteIstZeiten(m, ym);
   const rueckfrage = zu && !exportiert ? lohnexportRueckfrage(m, ym) : null;
   const bestaetigen = () => { if (rueckfrage && rueckfrage.vormonate) setTrotz({ kategorie: "", grund: "" }); else akt.lohnexportBestaetigen(ym); };
   const laufend = ym >= heute().slice(0, 7);
@@ -39,21 +61,39 @@ export function Monatsabschluss({ sitz, ym, akt }) {
   /* Review M3: weitere über der Obergrenze je Person nur gezählt. */
   const gezaehlt = e && e.abgewiesenGezaehlt && typeof e.abgewiesenGezaehlt === "object"
     ? Object.entries(e.abgewiesenGezaehlt).filter(([, n]) => Number(n) > 0) : [];
+  /* W67 (Opus-Review R9): Stempelkorrekturen ohne zweite Person — die Zahl sieht hier auch die zweite Person (Lohnexport). */
+  const selbst = zu ? selbstfreigabenLetzterAbschluss(e) : 0;
+  /* W81 F9 (CENTRIC_BERICHTIGUNG_NACHTRAG): Berichtigungen nach Art. 16 nach dem Abschluss — nur Nachtrag, keine Neuberechnung. */
+  const nachBerichtigt = zu ? berichtigungenNachAbschluss(m, ym) : 0;
   const anzahlAbgewiesen = abgewiesen.reduce((a, x) => a + (Number(x.anzahl) || 1), 0) + gezaehlt.reduce((a, [, n]) => a + Number(n), 0);
   return (
     <div style={{ padding: "14px 18px", borderBottom: `1px solid ${C.lineSoft}` }}>
       <div style={{ display: "flex", gap: 12, alignItems: "center", flexWrap: "wrap" }}>
         <b style={{ fontSize: 13.5 }}>{zu ? `${monatText(ym)} abgeschlossen` : laufend ? `${monatText(ym)} läuft` : `${monatText(ym)} ist offen`}</b>
-        {zu && <span style={{ fontSize: 12.5, color: C.dim, ...NUM }}>am {zeitpunktText(e.am)}{e.wer && e.wer.name ? ` von ${e.wer.name}` : ""}</span>}
+        {zu && <span style={{ fontSize: 12.5, color: C.dim, ...NUM }}>am {zeitpunktText(e.am)}{werName(m, e.wer) ? ` von ${werName(m, e.wer)}` : ""}</span>}
         {!zu && !laufend && akt && <Btn size="sm" kind="primary" onClick={() => akt.monatAbschliessen(ym)}>Monat abschließen</Btn>}
         {zu && akt && darf(sitz, "org.edit") && !oeffnen && !exportiert && <Btn size="sm" onClick={() => { setOeffnen(true); setGrund(""); }}>Wiederöffnen</Btn>}
         {/* Lohnexport bestätigen (Betreiberentscheidung 2026-11-03): danach kein einfaches Wiederöffnen mehr. */}
         {zu && akt && akt.lohnexportBestaetigen && darf(sitz, "org.edit") && !exportiert && !oeffnen && !trotz
           && <Btn size="sm" onClick={bestaetigen}>Lohnexport bestätigen</Btn>}
-        {exportiert && <span style={{ fontSize: 12.5, color: C.dim, ...NUM }}>Lohnexport bestätigt am {zeitpunktText(e.lohnexport.am)}{e.lohnexport.wer && e.lohnexport.wer.name ? ` von ${e.lohnexport.wer.name}` : ""}</span>}
+        {/* W9-Lohn 5: zweite Freigabe beim ersten Lohnexport (nur mit Schalter; prüfen tut der Server). */}
+        {zu && akt && akt.lohnexportFreigeben && lohnSchalter("zweiteFreigabe") && darf(sitz, "org.edit") && !exportiert && !oeffnen && !trotz
+          && !(e.exportFreigabe && e.exportFreigabe.abdruck === e.abdruck)
+          && <Btn size="sm" onClick={() => akt.lohnexportFreigeben(ym)}>Lohnexport freigeben</Btn>}
+        {/* Nr. 8 (04.12.2026): beim ersten Export kein Ausnahmeweg „ohne zweite Freigabe“ — nur bei gesetzlicher Berichtigung. */}
+        {zu && !exportiert && e.exportFreigabe && e.exportFreigabe.abdruck === e.abdruck
+          && <span style={{ fontSize: 12.5, color: C.dim, ...NUM }}>freigegeben am {zeitpunktText(e.exportFreigabe.am)}{werName(m, e.exportFreigabe.wer) ? ` von ${werName(m, e.exportFreigabe.wer)}` : ""} — bestätigen muss eine andere Person</span>}
+        {exportiert && <span style={{ fontSize: 12.5, color: C.dim, ...NUM }}>Lohnexport bestätigt am {zeitpunktText(e.lohnexport.am)}{werName(m, e.lohnexport.wer) ? ` von ${werName(m, e.lohnexport.wer)}` : ""}</span>}
+        {exportiert && e.lohnexport.ohneZweiteFreigabe === true && <span data-vermerk="ohne-zweite-freigabe" style={{ fontSize: 12.5, color: C.warn }}>{OHNE_ZWEITE_FREIGABE_TEXT}</span>}
+        {/* W9-Lohn 7: vom Server gesetzt (nur mit Schalter) — die eigene Korrekturrevision rechnet das Konto neu. */}
+        {e && Array.isArray(e.kontoVeraltet) && e.kontoVeraltet.length > 0 && <span data-vermerk="konto-veraltet" style={{ fontSize: 12.5, color: C.warn }}>
+          {KONTO_VERALTET_TEXT}: {e.kontoVeraltet.map((x) => `${monatText(x.durch)} korrigiert (Revision ${x.revision})`).join(", ")} — bitte Korrektur dieses Monats beginnen</span>}
       </div>
+      <VeralteteFolgemonate m={m} />
       {exportiert && <div style={{ fontSize: 12.5, color: C.warn, marginTop: 4 }}>
         Der Lohnexport ist bestätigt — der Abschluss lässt sich nicht mehr einfach wiederöffnen; eine Änderung braucht den Korrekturprozess.</div>}
+      {selbst > 0 && <div data-vermerk="selbstfreigaben" style={{ fontSize: 12.5, color: C.warn, marginTop: 4 }}>{SELBSTFREIGABE_HINWEIS(selbst)}</div>}
+      {nachBerichtigt > 0 && <div data-vermerk="berichtigung-nach-abschluss" style={{ fontSize: 12.5, color: C.warn, marginTop: 4 }}>{nachAbschlussHinweis(nachBerichtigt)}</div>}
       {luecken.length > 0 && <div style={{ fontSize: 12.5, color: C.warn, marginTop: 4 }}>
         {luecken.length === 1 ? "1 Person" : `${luecken.length} Personen`} ohne eingefrorenes Ist ({luecken.map((p) => `${p.vorname} ${p.nachname}`).join(", ")}): {abschlussLueckeText(m, ym)}</div>}
       {ohneEintritt.length > 0 && <div style={{ fontSize: 12.5, color: C.warn, marginTop: 4 }}>
@@ -69,8 +109,11 @@ export function Monatsabschluss({ sitz, ym, akt }) {
           ? (exportiert ? " Der Monat ist abgeschlossen und der Lohnexport bestätigt — berichtigen nur über den Korrekturprozess."
             : " Der Monat ist abgeschlossen — berichtigen nur über Wiederöffnen und erneuten Abschluss.")
           : ""}</div>}
+      {ungeprueft && <div data-befund="ist-ungeprueft" style={{ fontSize: 12.5, color: C.warn, marginTop: 4 }}>
+        {ungeprueft.text} Abschluss und Lohnexport übernehmen sie unverändert; geprüft sind sie dadurch nicht.
+        Die Tage je Person stehen im Blatt zum Gegenlesen (Lohnausgabe).</div>}
       {trotz && zu && !exportiert && (
-        <div style={{ marginTop: 8, padding: "10px 12px", border: `1px solid ${C.warn}`, borderRadius: "var(--v4-r-klein)" }}>
+        <div style={RUECKFRAGE_KASTEN}>
           <div style={{ fontSize: 12.5, color: C.warn, whiteSpace: "pre-line", lineHeight: 1.45 }}>{rueckfrage ? rueckfrage.text : ""}</div>
           <div style={{ fontSize: 12.5, color: C.dim, marginTop: 4 }}>Bestätigen nur ausdrücklich: Kategorie wählen und begründen (steht im Verlauf).</div>
           <div style={{ display: "flex", gap: 10, alignItems: "center", marginTop: 8, flexWrap: "wrap" }}>
@@ -107,16 +150,17 @@ export function Monatsabschluss({ sitz, ym, akt }) {
               : "Nicht gespeichert, nicht verloren: auf dem Gerät der Person sichtbar. Ist der Monat wieder offen, lässt er sich dort erneut senden."}</div>
           {abgewiesen.map((x, i) => (
             <div key={`${x.ereignis || i}`} style={{ fontSize: 12.5, ...NUM }}>
-              {name(x.personId)} · {fKurz(x.datum)} · {x.art === "start" ? "Beginn" : "Ende"} {x.zeit || ""}{x.offline ? " · offline erfasst" : ""}{x.alt ? ", erst nach über 48 Stunden gesendet" : ""}{Number(x.anzahl) > 1 ? ` · ${x.anzahl}-mal` : ""}</div>))}
+              {name(x.personId)} · {fKurz(x.datum)} · {x.art === "start" ? "Beginn" : "Ende"} {x.zeit || ""}{x.abschnitt === 2 ? " · zweiter Abschnitt" : ""}{x.offline ? " · offline erfasst" : ""}{x.alt ? ", erst nach über 48 Stunden gesendet" : ""}{Number(x.anzahl) > 1 ? ` · ${x.anzahl}-mal` : ""}</div>))}
           {gezaehlt.map(([pid, n]) => (
             <div key={`gezaehlt-${pid}`} style={{ fontSize: 12.5, color: C.dim, ...NUM }}>
               {name(pid)} · {n} weitere nur gezählt (über der Obergrenze je Person)</div>))}
         </div>)}
       {verlauf.length > 0 && (
         <div style={{ marginTop: 8 }}>
-          {verlauf.map((x) => (
+          {verlauf.map((x) => x.art === "loeschung" ? (
+            <div key={x.id} style={{ fontSize: 12.5, color: C.dim, ...NUM }}>Ortsangaben nach Aufbewahrungsfrist gelöscht ({String(x.am || "").slice(8, 10)}.{String(x.am || "").slice(5, 7)}.{String(x.am || "").slice(0, 4)})</div>) : (
             <div key={x.id} style={{ fontSize: 12.5, color: C.dim, ...NUM }}>
-              {x.art === "wiederoeffnung" ? "wiedergeöffnet" : x.art === "lohnexport" ? "Lohnexport bestätigt" : "abgeschlossen"} {zeitpunktText(x.am)}{x.wer && x.wer.name ? ` · ${x.wer.name}` : ""}{x.grund ? ` — ${x.grund}` : ""}{x.art === "wiederoeffnung" && Number(x.istNeu) > 0 ? ` · Ist an ${x.istNeu} Personentagen seit dem Abschluss geändert (Plan, Dienstart oder Abwesenheit)` : ""}</div>))}
+              {verlaufArtText(x)} {zeitpunktText(x.am)}{werName(m, x.wer) ? ` · ${werName(m, x.wer)}` : ""}{x.grund ? ` — ${x.grund}` : ""}{x.art === "abschluss" && Number(x.selbstfreigaben) > 0 ? SELBSTFREIGABE_VERMERK(Number(x.selbstfreigaben)) : ""}{x.art === "wiederoeffnung" && Number(x.istNeu) > 0 ? ` · Ist an ${x.istNeu} Personentagen seit dem Abschluss geändert (Plan, Dienstart oder Abwesenheit)` : ""}</div>))}
         </div>)}
     </div>);
 }

@@ -1,16 +1,19 @@
 /* WP-39: Aktionen aus dem Aktionsobjekt `akt` in src/App.jsx (AppInnen), Text unveraendert.
    Der Kontext k kommt aus AppInnen (useMemo von akt) und traegt dieselben Werte wie vorher der Abschluss. */
-import { uid } from "../../lib/format.js";
+import { uid, zeitText } from "../../lib/format.js";
 import { darfSichBewerben } from "../../lib/offene-schichten.js";
 import { anBereichErlaubt, schutzSperre, abwesenheitAm, abwesenheitTagAufheben, bestaetigungVermerken, vorlauf } from "../../lib/fachlogik.js";
 import { baueMitteilung } from "../../lib/zustellung.js";
 import { fKurz } from "../../lib/datum.js";
 import { REGELSTAND } from "../../regelwerk.js";
 import * as SP from "../../speicher.js";
+import { sofortOderKlassisch } from "../../lib/sofortweg.js";
+import { vergabeVeraltet, vergabeHinweis, bewusstBestaetigt, betriebJetzt } from "../../lib/veraltet.js";
+import { behalten } from "../../lib/mitteilungsliste.js";
 
 export function aktionenAusschreibung(k) {
   const { mUpd, melde, ref, sitz, wer } = k;
-  return {
+  const akt = {
       /* --- Offene Schichten --- */
       schreibeAus: (datum, dienstId, hinweis) => mUpd((m) => {
         if ((m.ausschreibungen || []).some((a) => a.datum === datum
@@ -20,7 +23,7 @@ export function aktionenAusschreibung(k) {
         const da = m.dienstarten.find((x) => x.id === dienstId);
         const a = { id: uid("as"), datum, dienstId, hinweis: hinweis || "", status: "offen",
           erstellt: new Date().toISOString(),
-          durch: `${sitz.person.vorname} ${sitz.person.nachname}`,
+          durch: [sitz.person.vorname, sitz.person.nachname].filter(Boolean).join(" "),
           bewerbungen: [], vergebenAn: null };
         /* Nur die unterrichten, die sich tatsächlich bewerben dürfen —
            eine Mitteilung über einen Dienst, den man nicht nehmen kann,
@@ -32,11 +35,11 @@ export function aktionenAusschreibung(k) {
             p.id, a); return r.darf && !(r.hinweise || []).length && anBereichErlaubt(sitz, p); })
           .map((p) => baueMitteilung(m, p.id, "offeneSchicht",
             `Offene Schicht am ${fKurz(datum)}`,
-            `${da ? da.name : dienstId}${da ? ` · ${da.start}–${da.ende}` : ""}${hinweis ? ` · ${hinweis}` : ""}`,
+            `${da ? da.name : dienstId}${da ? ` · ${zeitText(da)}` : ""}${hinweis ? ` · ${hinweis}` : ""}`,
             "offene")).filter(Boolean);
         melde(`Ausgeschrieben · ${nachr.length} Personen unterrichtet.`);
         return { ...m, ausschreibungen: [a, ...(m.ausschreibungen || [])].slice(0, 500),
-          nachrichten: [...nachr, ...(m.nachrichten || [])].slice(0, 400) };
+          nachrichten: [...nachr, ...(m.nachrichten || [])].filter(behalten) };
       }, "Schicht ausgeschrieben"),
 
       bewirbDich: (asId, text) => mUpd((m) => {
@@ -62,13 +65,14 @@ export function aktionenAusschreibung(k) {
           : { ...x, bewerbungen: (x.bewerbungen || []).filter((b) => b.personId !== pid) }) };
       }, "Bewerbung zurückgezogen"),
 
-      vergibSchicht: (asId, personId, best) => mUpd((m0) => {
+      /* P18-9a: im aktivierten Betrieb über den Sofortweg (src/lib/sofortweg.js); sonst unverändert. */
+      vergibSchicht: (asId, personId, best) => sofortOderKlassisch(k, "vergabe", { asId, personId, best }, () => mUpd((m0) => {
         let m = m0;
-        const a = (m.ausschreibungen || []).find((x) => x.id === asId);
-        if (!a) { melde("Ausschreibung nicht gefunden."); return m; }
+        const veraltet = vergabeVeraltet(m, asId, personId, best);
+        if (veraltet) { melde(veraltet); return m; }
+        const a = m.ausschreibungen.find((x) => x.id === asId);
         const p = m.personen.find((x) => x.id === personId);
         const da = m.dienstarten.find((x) => x.id === a.dienstId);
-        if (!p) { melde("Person nicht gefunden."); return m; }
         const sperre = schutzSperre(m, p, a.datum, da);
         if (sperre) { melde(`Nicht möglich: ${sperre.text}.`); return m; }
         /* Zwischen Bewerbung und Zuschlag können Tage liegen. Geprüft wird
@@ -86,8 +90,8 @@ export function aktionenAusschreibung(k) {
         const nachr = [
           baueMitteilung(m, personId, "planGeaendert",
             `Du hast die Schicht am ${fKurz(a.datum)}`,
-            `${da ? da.name : a.dienstId}${da ? ` · ${da.start}–${da.ende}` : ""} — du bist eingeteilt.`,
-            "meine"),
+            `${da ? da.name : a.dienstId}${da ? ` · ${zeitText(da)}` : ""} — du bist eingeteilt.`,
+            "meine", a.datum),
           ...abgelehnt.filter((b) => anBereichErlaubt(sitz, m.personen.find((x) => x.id === b.personId)))
             .map((b) => baueMitteilung(m, b.personId, "antragEntschieden",
             `Schicht am ${fKurz(a.datum)} anderweitig vergeben`,
@@ -100,8 +104,8 @@ export function aktionenAusschreibung(k) {
             zeit: jetzt, regelstand: REGELSTAND.version, vorlauf: vorlauf(a.datum) }, ...(m.aenderungen || [])].slice(0, 800),
           ausschreibungen: m.ausschreibungen.map((x) => x.id !== asId ? x
             : { ...x, status: "vergeben", vergebenAn: personId, vergebenZeit: jetzt }),
-          nachrichten: [...nachr, ...(m.nachrichten || [])].slice(0, 400) };
-      }, "Offene Schicht vergeben"),
+          nachrichten: [...nachr, ...(m.nachrichten || [])].filter(behalten) };
+      }, "Offene Schicht vergeben")),
 
       ziehAusschreibungZurueck: (asId) => mUpd((m) => {
         melde("Ausschreibung zurückgezogen.");
@@ -122,21 +126,27 @@ export function aktionenAusschreibung(k) {
         const pid = (ref.current.session || {}).personId;
         if (!pid) return;
         try {
+          /* Die Anmeldung liegt nur im Push-Register des Servers (/zustellung/anmelden, -abmelden: Person, Betrieb und Raum
+             aus der Sitzung). W5: kein Merker mehr über das Ganzspeichern des Bestands — eine Geräteeinstellung löste bei
+             veraltetem Stand sonst „Gleichzeitig bearbeitet“ aus. Die Anzeige liest den Stand dieses Geräts (SP.pushAktiv). */
           if (ein) {
-            /* Die Anmeldung selbst liegt nur im Push-Register des Servers;
-               an der Person steht ein Merker (Commit 4). */
             await SP.pushEinschalten(pid);
-            mUpd((m) => ({ ...m, personen: m.personen.map((p) =>
-              p.id === pid ? { ...p, pushSchluessel: true } : p) }), null);
             melde("Mitteilungen eingeschaltet.");
           } else {
             await SP.pushAusschalten(pid);
-            mUpd((m) => ({ ...m, personen: m.personen.map((p) =>
-              p.id === pid ? { ...p, pushSchluessel: null } : p) }), null);
             melde("Mitteilungen ausgeschaltet.");
           }
         } catch (e) { melde(e.message); }
       },
 
   };
+  /* Inzwischen anderweitig gedeckt: Überbesetzen bleibt möglich, aber nur bestätigt — vor beiden Wegen (sofort und bisher). */
+  const vergeben = akt.vergibSchicht;
+  akt.vergibSchicht = (asId, personId, best) => {
+    const m = betriebJetzt(k);
+    const hinweis = m && !vergabeVeraltet(m, asId, personId, best) && vergabeHinweis(m, asId);
+    if (hinweis && !bewusstBestaetigt(hinweis)) { melde("Nicht eingeteilt, die Ausschreibung bleibt offen."); return undefined; }
+    return vergeben(asId, personId, best);
+  };
+  return akt;
 }

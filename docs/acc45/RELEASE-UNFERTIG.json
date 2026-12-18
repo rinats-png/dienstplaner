@@ -38,9 +38,9 @@
         "Zwei bekannte Lücken im Code (Review #431, Befund 4 und 5) sind vor AN nicht behoben."
       ],
       "vorbedingungen": [
-        "Offline-Merker (Befund 5, Review #431): src/speicher.js (lies, ~Z. 381) übernimmt schichtmodellWirkung und schichtfolgeServer auch aus einer gemerkten Antwort des Dienstarbeiters; nach dem Abschalten rechnet ein Offline-Client weiter mit den Modellen. Vor AN: gemerkte Antwort nicht als Quelle nehmen oder den Speicher beim Abschalten verwerfen.",
-        "Teilzeitprofil (Befund 4, Review #431): teilzeitProfil (src/lib/fachlogik.js, ~Z. 1743) rechnet aus m.zyklus (Betriebsmodell), auch bei AN; gehört zu P2-28.",
-        "Entscheidungen beim Betreiber: P2-24 (b) Versionierung laufender Modelle, P2-25 Auskunft Art. 15, P2-26 Wiederherstellen (Vorbedingung), P2-27 Stichtag, P2-28 Teilzeit und Urlaubskonto im eigenen Modell.",
+        "ERLEDIGT 2026-12-03 (w2/server, pruefungen/imp6-offline-merker.test.js: lies übernimmt beide Angaben nur aus echter Antwort): Offline-Merker (Befund 5, Review #431): src/speicher.js (lies, ~Z. 381) übernimmt schichtmodellWirkung und schichtfolgeServer auch aus einer gemerkten Antwort des Dienstarbeiters; nach dem Abschalten rechnet ein Offline-Client weiter mit den Modellen. Vor AN: gemerkte Antwort nicht als Quelle nehmen oder den Speicher beim Abschalten verwerfen.",
+        "ERLEDIGT 2026-12-03 (w1/schichtmodell, pruefungen/e9-schichtmodell-wirkungsbeginn.test.js T): Teilzeitprofil (Befund 4, Review #431): teilzeitProfil (src/lib/fachlogik.js) rechnet mit eigenem Modell ab dem Stichtag über den Modellzyklus (fachpruefung.mjs teilzeitImModell); P2-28 B.",
+        "Entscheidungen beim Betreiber: P2-24 (b) Versionierung laufender Modelle, P2-25 Auskunft Art. 15 (Variante C gebaut 2026-12-03, w2/server, imp6-planwirkung Q7), P2-26 Wiederherstellen (Vorbedingung; Variante A gebaut 2026-12-03, w2/server, pruefungen/p2-26-wiederherstellen-zuordnungen.test.js), P2-27 Stichtag (Variante B gebaut 2026-12-03, w2/server: CENTRIC_SCHICHTMODELL_WIRKUNG_AB, ohne gültigen Wert wirkt der Schalter nicht; imp6-planwirkung ST), P2-28 Teilzeit und Urlaubskonto im eigenen Modell (Variante B entschieden E-9 2026-12-03, gebaut w1/schichtmodell: keine Quote auf das eigene Modell, Urlaubskonto erst ab Stichtag nach Modell; Stichtag nur Monatserster ab 2027-01-01, Vorprüfung werkzeug/schichtmodell-wirkungsbeginn.mjs).",
         "Entscheidungen aus Review #436 (Teilrollen): P2-29 Mitteilung „eigene Zuordnung“ (mit Datenschutzbeauftragten, einschließlich Ruhezeit-Nebenkanal), P2-30 Ersatzvorschlag, P2-31 Entwurfstage.",
         "Deploy-Hinweis beim Einschalten: „Clients neu laden“ (veraltete Clients schicken den Kopf x-centric-schichtfolge nicht; IMP-6-MEHRFACHMODELLE.md, Teilrollen, Grenze 1; wie P2-19 e)."
       ],
@@ -62,7 +62,7 @@
           "sollWert": "true"
         }
       ],
-      "stand": "Oberflächenkonstante IMPORT_DATEI_AKTIV seit 2026-11-29 absichtlich true (Betreiberauftrag Vollaktivierung; Sollwert true, damit ein Rückfall auf false als Abweichung auffällt). Der Server bleibt hinter CENTRIC_IMPORT_AKTIV: in keiner Release-Vorlage aktiv (variablen, G3), der Betreiber setzt ihn in der Produktions-.env. Anmeldekopf der Oberfläche behoben und Browser-E2E des Dateiwegs vorhanden (e2e/import-datei.spec.mjs, 2026-11-30); Prüfung IMP-9 §13 am 2026-11-30 durchgeführt (nicht verdrahtet). Offen: Schichtzyklus-Oberfläche, Schichtprüfung am Endpunkt",
+      "stand": "Oberflächenkonstante IMPORT_DATEI_AKTIV seit 2026-11-29 absichtlich true (Betreiberauftrag Vollaktivierung; Sollwert true, damit ein Rückfall auf false als Abweichung auffällt). Der Server bleibt hinter CENTRIC_IMPORT_AKTIV: in keiner Release-Vorlage aktiv (variablen, G3), der Betreiber setzt ihn in der Produktions-.env. Anmeldekopf der Oberfläche behoben und Browser-E2E des Dateiwegs vorhanden (e2e/import-datei.spec.mjs, 2026-11-30); Prüfung IMP-9 §13 am 2026-11-30 durchgeführt (nicht verdrahtet). Schichtzyklus-Oberfläche und Schichtprüfung am Endpunkt sind gebaut und im Browser geprüft (docs/acc45/IMPORT-RESTLISTE-2026-12.md, e2e/import-schichtzyklus.spec.mjs)",
       "quelle": "server/lib/schalter.mjs; docs/acc45/IMPORT-VERTRAG.md; src/lib/import-schnittstelle.js"
     },
     {
@@ -135,7 +135,7 @@
       "variablen": [
         "CENTRIC_HILFE_ASSISTENT"
       ],
-      "stand": "aus bis Betreiberfreigabe",
+      "stand": "Freigegeben (Betreiber 17.12.2026) mit Wert suche (lokale Suche in den festen Hilfetexten, kein Modell, kein externer Anbieter); an erst mit eingehängtem Antwortdienst (docs/acc45/PRODUKTIV-SCHALTER-1217.md)",
       "quelle": "server/lib/schalter.mjs"
     },
     {
@@ -186,7 +186,7 @@
           "sollWert": "true"
         }
       ],
-      "stand": "AKTIV seit dem Betreiberauftrag 2026-11-29/30 (erster IONOS-Testrelease, synthetische Testbetriebe): harte Konstanten im Code (nicht über die Umgebung schaltbar), Sollwert true; der Eintrag bleibt als Schutz gegen versehentliches Zurückschalten. Die Planvorschlag-Fläche im Monatsplan ist sichtbar; Vorschlag, Übernahme, Rücknahme und Verbessern laufen für Leitung und Planung (plan.edit.all), aber je Betrieb erst mit Hauptschalter, beantworteter Frage nach der Mitbestimmungsvertretung, Planerschalter, ohne Pause und bei Planungsreife; sonst 409 planer-im-betrieb-aus bzw. planer-pausiert. Die Übernahme schreibt nur in nicht veröffentlichte Entwurfsmonate (Sichtbarkeitssperre T0) und versendet keine Mitteilung. Offen: Die Karte „Intelligence: Steuerung“ ist weiter „nicht verfügbar“ (KI_STEUERUNG_PROZESS); Hauptschalter und Frage richtet die Leitung bis dahin über PUT /api/bestand ein (WP-33 Abschn. 7). Die frühere E2E-Testfreigabe (Lade-Haken) ist entfallen.",
+      "stand": "AKTIV seit dem Betreiberauftrag 2026-11-29/30 (erster IONOS-Testrelease, synthetische Testbetriebe): harte Konstanten im Code (nicht über die Umgebung schaltbar), Sollwert true; der Eintrag bleibt als Schutz gegen versehentliches Zurückschalten. Die Planvorschlag-Fläche im Monatsplan ist sichtbar; Vorschlag, Übernahme, Rücknahme und Verbessern laufen für Leitung und Planung (plan.edit.all), aber je Betrieb erst mit Hauptschalter, beantworteter Frage nach der Mitbestimmungsvertretung, Planerschalter, ohne Pause und bei Planungsreife; sonst 409 planer-im-betrieb-aus bzw. planer-pausiert. Die Übernahme schreibt nur in nicht veröffentlichte Entwurfsmonate (Sichtbarkeitssperre T0) und versendet keine Mitteilung. Die Karte „Intelligence: Steuerung“ ist seit 2026-12-02 sichtbar (KI_STEUERUNG_PROZESS = \"an\"); Hauptschalter und Frage richtet die Leitung dort ein (Verwaltung > Einstellungen). Die frühere E2E-Testfreigabe (Lade-Haken) ist entfallen.",
       "gruende": [
         "Betreiberauftrag 2026-11-29/30: technisch fertige Funktionen für den ersten Testrelease tatsächlich aktivieren und über den Nutzerweg prüfen, auch den Planer; Rollen, Mandantentrennung, Bremse, Spur, Sichtbarkeitssperre und Betriebssteuerung bleiben wirksam."
       ],
@@ -194,6 +194,71 @@
         "Fachliche Abnahme des Planers (Rangfolge, Erfüllungsbericht, Aggregate) und Rechtsbewertung (Mitbestimmung, Ruhezeit) vor einem Einsatz mit echten Betrieben: offen; der Testrelease nutzt nur synthetische Testbetriebe."
       ],
       "quelle": "server/lib/engine/planer.mjs; server/lib/engine/planeraggregate.mjs; docs/acc45/WP-I7-nachweis.md"
+    },
+    {
+      "id": "entwurfsmodell",
+      "name": "Entwurfsmodell: veröffentlichter Plan getrennt vom Bearbeitungsentwurf (WP-23 Option C, P18)",
+      "variablen": [],
+      "quelltextKonstanten": [
+        {
+          "datei": "server/lib/entwurfsmodell.mjs",
+          "name": "ENTWURFSMODELL_AN",
+          "sollWert": "true"
+        }
+      ],
+      "stand": "AKTIV seit 17.12.2026 (Betreiberfreigabe zur Aktivierung): harte Konstante im Code, nicht über die Umgebung schaltbar, Sollwert true; der Eintrag bleibt als Schutz gegen versehentliches Zurückschalten. Je Betrieb bleibt das Modell AUS, bis die Leitung (org.edit und plan.publish, zweiter Faktor, frische Anmeldung) den Mitbestimmungsnachweis erfasst und das Modell mit dokumentierter Rechtsgrundlage eingeschaltet hat (Einstellungen, Karte Freigabemodell mit Entwurf); danach die Migration mit Trockenlauf. Ohne diese Betriebsmarke wirkt das heutige Freigabemodell unverändert.",
+      "gruende": [
+        "Betreiberentscheidung 2026-11-29 (Option C); Betreiberfreigabe zur Aktivierung vom 17.12.2026 für den globalen Schalter. Mitbestimmungsnachweis, Rechtsgrundlage und Bestätigung der Leitung je Betrieb bleiben Pflicht; eine rechtliche Freigabe wird dadurch nicht ersetzt."
+      ],
+      "vorbedingungen": [
+        "Alle Pakete P18-1 bis P18-13 fertig, reviewt und integriert; B-3 (persönliche Zugänge) vor der Migration.",
+        "H-32 Rechtsprüfung (BetrVG § 87 Abs. 1 Nr. 2 und 6, KI-VO, DSFA) und MITTEILUNG-E-2 8a (Hinweis auf CENTRIC-Mitwirkung) beim Betreiber.",
+        "H-33: ausdrückliche Produktionsfreigabe; Migration je Betrieb nur nach Bestätigung der Leitung, mit Trockenlauf, Wiederherstellung und Rückwärtskompatibilität."
+      ],
+      "quelle": "server/lib/entwurfsmodell.mjs; docs/acc45/ENTSCHEIDUNGSVORLAGE-VEROEFFENTLICHUNG-ENTWURF.md; docs/acc45/P18-SCHNITT.md"
+    },
+    {
+      "id": "zeitmodell-2",
+      "name": "Zeitmodell 2 für neue Stempel (WP-ZEIT, ZEIT-B Stufe 1)",
+      "variablen": [
+        "CENTRIC_ZEITMODELL"
+      ],
+      "stand": "Im Code (server/lib/schalter.mjs zeitmodellZwei, server/lib/zeitmodell.mjs, server/funktionen/daten.mjs), Vorgabe AUS, nur genau 2 schaltet ein; ein Ende folgt dem Modell seines Beginns (R-S2).",
+      "gruende": [
+        "Betreiberentscheidungen E1 bis E8 (2026-11-14) sind keine Produktionsfreigabe; Stempel sind unveränderlich, Modell-2-Daten bleiben nach dem Einschalten bestehen."
+      ],
+      "vorbedingungen": [
+        "Rücksprungsperre L3 als dauerhafte Invariante (Plan 3.5): Hatte ein Bild je CENTRIC_ZEITMODELL=2, wird kein Bild älter als der Commit dieses Schritts aktiv oder vorherig; .env.vor-deploy-* nicht auf ein solches Bild zurücklegen; S-5 nur auf ein Bild ab diesem Schritt. Das Feld ist Freitext und wird nicht maschinell geprüft.",
+        "T-RB-1 (pruefungen/zeitmodell-ruecksprung.test.js) grün gegen das als vorherig gelistete Bild; Kollisionsscan (werkzeug/erkennung-zeitmodell-kollision.mjs) auf einer Sicherungskopie oder die Rückfallregel mit CENTRIC_ZEITMODELL_SEIT (Plan 3.6, 10 N4); CENTRIC_ZEITMODELL_SEIT wird zusammen mit dem ersten Einschalten gesetzt.",
+        "Unabhängiges Opus-Review des Schreibers (Datenmodell, Integrität, Rücksprung) und Opus-Datenschutzreview (Sicht, Auskunft); Staging-Lauf mit 2 (die Auskunftserläuterung der neuen Felder steht im Code: auskunft.mjs STEMPEL_ZEITFELDER_LEGENDE, nur bei Stempeln mit Zeitmodell 2).",
+        "Betreiberinformation zur Freigabe nennt die dauerhafte Lücke: keine Gerätezeit bei Online-Stempeln bis ZEIT-D (Plan 2.3), keine Migration, Altdaten unverändert.",
+        "Ausdrückliche Betreiberfreigabe des Einschaltens (CENTRIC_ZEITMODELL=2 in der Produktion)."
+      ],
+      "quelle": "docs/acc45/ZEIT-B-STUFE1-PLAN.md; docs/acc45/ZEIT-BETRIEBSTAG-VERTRAG.md",
+      "ssotPakete": [
+        "WP-ZEIT"
+      ]
+    },
+    {
+      "id": "zeit-plausibilitaet",
+      "name": "Plausibilität der Gerätezeit im Stempelweg (WP-ZEIT, ZEIT-D)",
+      "variablen": [
+        "CENTRIC_ZEIT_PLAUSIBILITAET"
+      ],
+      "stand": "Im Code (server/lib/schalter.mjs zeitPlausibilitaetAn, server/lib/zeitplausibilitaet.mjs, server/funktionen/daten.mjs), Vorgabe AUS, nur genau true schaltet ein; wirkt nur an Stempeln mit Zeitmodell 2 (CENTRIC_ZEITMODELL=2).",
+      "gruende": [
+        "Die Prüfung ist eine technische Einrichtung, die zur Überwachung geeignet ist (§ 87 Abs. 1 Nr. 6 BetrVG): Einsatz im Betrieb mitbestimmungspflichtig (Vertrag 7.7); Betreiberentscheidung E5 begrenzt den Zweck auf Datenintegrität."
+      ],
+      "vorbedingungen": [
+        "Beteiligung der Vertretung und rechtliche Klärung (§ 87 Abs. 1 Nr. 6 BetrVG) vor der Produktivsetzung; Informationstexte für Beschäftigte und für die Mitbestimmung (E5) liegen als Entwurf vor (ZEIT-BETRIEBSTAG-VERTRAG.md Abschnitt 14), fachlich zu prüfen.",
+        "Voraussetzung CENTRIC_ZEITMODELL=2 samt dessen Vorbedingungen (zeitmodell-2).",
+        "Opus-Sichtbarkeitsreview (H8+): plaus liegt im Stempel und folgt den Regeln von einstempeln (nur eigene bzw. Leitung und Planung).",
+        "Geräte-Hinweise (letzterKontaktAm, monotonMs) sind clientseitig gebaut; Nachweis auf echten Geräten (Ruhezustand, Uhrverstellung) steht aus."
+      ],
+      "quelle": "docs/acc45/ZEIT-BETRIEBSTAG-VERTRAG.md Abschnitt 7; docs/acc45/ZEIT-B-STUFE1-PLAN.md Abschnitt 11.2",
+      "ssotPakete": [
+        "WP-ZEIT"
+      ]
     }
   ]
 }

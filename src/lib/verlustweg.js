@@ -147,10 +147,13 @@ export function verlustAntwort(aktion, status, d) {
     if (aktion === AKTION.zurueckziehen) return { art: "ok", daten: { stufe: "zurueckgezogen" } };
     if (aktion === AKTION.ablehnen) return { art: "ok", daten: { stufe: "abgelehnt", traeger: traegerAnzeige(r.traeger) } };
     if (aktion === AKTION.freigeben) {
+      /* W6 I.11: Konnte der Träger nicht benachrichtigt werden, sieht es die Freigebende (nur bei ausdrücklichem false). */
+      const nb = r.traegerBenachrichtigt === false
+        ? { nichtBenachrichtigt: true, ...(r.altfall === true ? { altfall: true } : {}) } : {};
       if (r.stand === "freigegeben" && typeof r.freigabe === "string" && r.freigabe)
         return { art: "ok", daten: { stufe: "freigegeben", traeger: traegerAnzeige(r.traeger), freigabe: r.freigabe,
-          gueltigBis: typeof r.gueltigBis === "string" ? r.gueltigBis : null } };
-      return { art: "ok", daten: { stufe: "teilfreigegeben", traeger: traegerAnzeige(r.traeger) } };
+          gueltigBis: typeof r.gueltigBis === "string" ? r.gueltigBis : null, ...nb } };
+      return { art: "ok", daten: { stufe: "teilfreigegeben", traeger: traegerAnzeige(r.traeger), ...nb } };
     }
     if (aktion === AKTION.einloesen) {
       if (typeof r.geheimnis !== "string" || !r.geheimnis) return { art: "fehler", text: TEXT_ALLGEMEIN };
@@ -160,6 +163,8 @@ export function verlustAntwort(aktion, status, d) {
   }
   if (status === 200 && aktion === AKTION.bestaetigen && Array.isArray(r.wiederherstellung))
     return { art: "ok", daten: { stufe: "bestaetigt", wiederherstellung: r.wiederherstellung.filter((x) => typeof x === "string") } };
+  /* G-3/I-2: „schriftlich" abgewiesen, weil der Träger nicht benachrichtigt ist (auch Altfälle) — der Server erklärt es. */
+  if (status === 403 && aktion === AKTION.freigeben && r.verlust === "verfahren") return { art: "fehler", text: neutral(r.fehler) };
   /* Verlust-Weg ausgeschaltet oder für diesen Zugang gesperrt: 403 ohne das allgemeine „nein" einer Freigabe. */
   if (status === 403 && aktion !== AKTION.bestaetigen && r.verlust !== NEIN_MARKER)
     return { art: "nicht-verfuegbar", text: TEXT_NICHT_VERFUEGBAR };

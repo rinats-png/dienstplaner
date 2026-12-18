@@ -205,6 +205,8 @@ describe("B  Kein Leser zählt einen nicht endgültigen Fall", () => {
     const erlaubt = new Set(["server/lib/krankmeldung.mjs", "server/lib/rechte.mjs", "server/lib/sicht.mjs", "server/lib/auskunft.mjs",
       "server/lib/aufbewahrung.mjs", "server/funktionen/daten.mjs", "src/ansichten/krankmeldungen-offen.jsx", "src/app/aktionen/plan.js",
       "src/lib/fachlogik.js", "src/ansichten/krankmeldung.jsx", "src/speicher.js",
+      /* 18.12.: zeigt nur die Zählung „Abwesenheitsgründe und Standort-Ergebnisse“ der Löschvorschau (server/lib/aufbewahrung.mjs); liest keinen Fall für Plan, Lohn oder Auswertung. */
+      "src/komponenten/datenschutz-zusatz.jsx",
       /* RB-5: leitet die Markierung „Besetzung klärungsbedürftig“ aus offenen Fällen ab — schreibt nichts, zählt
          keinen Fall als Abwesenheit (pruefungen/rb5-klaerung.test.js). */
       "server/lib/klaerung.mjs"]);

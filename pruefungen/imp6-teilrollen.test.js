@@ -92,6 +92,8 @@ const ROLLEN = {
   LT: { rolle: "leitung", person: "l1" }, KU: { rolle: "kunde", person: null }, PL: { rolle: "planer", person: "p1" },
   SV: { rolle: "subplaner", person: "s1", einheit: "e1" }, MA: { rolle: "mitarbeiter", person: "m0" },
   MA_EIGEN: { rolle: "mitarbeiter", person: "a1" }, BR: { rolle: "betriebsrat", person: "r1" },
+  /* W186 (b): Betriebsrat ohne Person mit eingeräumter Einheit e2 */
+  BR_E2: { rolle: "betriebsrat", person: null, einheit: "e2" },
 };
 const VOLLE = ["LT", "KU", "PL"], TEIL = ["SV", "MA", "MA_EIGEN", "BR"];
 
@@ -119,7 +121,18 @@ async function neuerRaum(rollen, opt) {
   return { raum, token };
 }
 const gespeichertAb = async (raum) => (await B.bestandLesenStreng(laden(), raum)).bestand.mandanten[0].abweichungen;
-const umgebung = (w) => { if (w === undefined) delete process.env.CENTRIC_SCHICHTMODELL_WIRKUNG; else process.env.CENTRIC_SCHICHTMODELL_WIRKUNG = w; };
+/* P2-27/E-9: Die Umgebung trägt den frühesten zulässigen Stichtag (2027-01-01; der Server schaltet nur damit ein). Die Tage
+   dieser Datei hängen am echten heutigen Tag (Sichtfenster -60 … +90) und liegen teils vor 2027: Für die Planrechnung
+   setzt die Prüfung den Stichtag der Bibliothek deshalb weit in die Vergangenheit (Wirkung an allen Prüftagen) — geprüft
+   wird hier die Teilrollen-Mechanik, nicht der Stichtag (der: imp6-planwirkung ST, e9-schichtmodell-wirkungsbeginn).
+   afterEach verbindet die Quelle wieder mit der Umgebung. */
+const umgebung = (w) => {
+  if (w === undefined) { delete process.env.CENTRIC_SCHICHTMODELL_WIRKUNG; delete process.env.CENTRIC_SCHICHTMODELL_WIRKUNG_AB; }
+  else {
+    process.env.CENTRIC_SCHICHTMODELL_WIRKUNG = w; process.env.CENTRIC_SCHICHTMODELL_WIRKUNG_AB = "2027-01-01";
+    if (FP) FP.schichtmodellStichtagSetzen("2000-01-01");
+  }
+};
 
 beforeAll(async () => {
   wurzel = await mkdtemp(path.join(tmpdir(), "centric-imp6-tr-"));
@@ -172,17 +185,40 @@ describe("G. Sicht: GET /api/bestand liefert den Teilrollen den gerechneten Dien
       const f = g.schichtfolgeServer;
       expect(f, k).toBeTruthy();
       expect([f.von, f.bis], k).toEqual([VON, BIS]);
-      /* nur Personen mit eigener Zuordnung (nicht m0 ohne Feld, nicht c1 mit unbefristetem Betriebsmodell) */
-      expect(Object.keys(f.personen).sort(), k).toEqual(["a1", "b2", "t1"]);
+      /* W201 (P2-29 B, Betreiberentscheidung 03.12. A-3): vorher nur Personen mit eigener Zuordnung — die Schlüsselmenge
+         verriet die Zuordnung. Jetzt alle Personen der Sicht mit Schichtfolge (auch m0 ohne Feld und c1 mit Betriebsmodell),
+         an Tagen mit Betriebsmodell deren Dienst statt null (w201-p2-29-teilrollen.test.js). */
+      const sichtIds = g.bestand.mandanten[0].personen.map((p) => String(p.id)).sort();
+      expect(Object.keys(f.personen).sort(), k).toEqual(sichtIds);
+      for (const pid of ["m0", "c1"]) if (sichtIds.includes(pid))
+        for (let i = 0; i < FENSTER; i++) expect(f.personen[pid][i], `${k} ${pid} ${plus(VON, i)}`).toBe(betriebsfolge(plus(VON, i)));
       expect(f.personen.a1, k).toHaveLength(FENSTER);
       /* Jeder Tag im Fenster liegt nach dem 01.07.2026: Modell F F - (gleich roh und Plan, ohne Teilzeit) */
       for (let i = 0; i < FENSTER; i++) expect(f.personen.a1[i], `${k} ${plus(VON, i)}`).toBe(modellFolge(plus(VON, i)));
-      /* Teilzeit: an Tagen, an denen die Quote den Dienst wegnimmt, [roh, plan] */
+      /* Teilzeit mit Quote im eigenen Modell (P2-28 Variante B, E-9): das Modell IST die Teilzeit — keine Ausdünnung,
+         also nie [roh, plan], jeder Tag gleich dem Modell. */
       const t = f.personen.t1;
       expect(t, k).toHaveLength(FENSTER);
-      expect(t.some((v) => Array.isArray(v) && v[0] === "F" && v[1] === "-"), k).toBe(true);
-      expect(t.every((v, i) => (Array.isArray(v) ? v[0] === modellFolge(plus(VON, i)) : v === modellFolge(plus(VON, i)))), k).toBe(true);
+      expect(t.some((v) => Array.isArray(v)), k).toBe(false);
+      for (let i = 0; i < FENSTER; i++) expect(t[i], `${k} t1 ${plus(VON, i)}`).toBe(modellFolge(plus(VON, i)));
     }
+  });
+
+  it("G-W186 (b): Betriebsrat ohne Person mit Einheit e2 — mit CENTRIC_BR_GELTUNG_SERVER nur Personen der Einheit; ohne wie bisher", async () => {
+    const { token } = await neuerRaum(["BR_E2"]);
+    umgebung("true");
+    try {
+      const aus = await anfrage("/api/bestand", { token: token.BR_E2 });
+      expect(aus.status).toBe(200);
+      /* W201 (P2-29 B): ohne Schalter alle Personen der Sicht (vorher nur die mit eigener Zuordnung) */
+      expect(Object.keys(aus.schichtfolgeServer.personen).sort()).toEqual(aus.bestand.mandanten[0].personen.map((p) => String(p.id)).sort());
+      process.env.CENTRIC_BR_GELTUNG_SERVER = "true";
+      const an = await anfrage("/api/bestand", { token: token.BR_E2 });
+      expect(an.status).toBe(200);
+      expect(Object.keys(an.schichtfolgeServer.personen)).toEqual(["b2"]);
+      expect(an.schichtfolgeServer.personen.b2).toHaveLength(FENSTER);
+      expect(an.schichtfolgeServer.personen.b2.every((v) => v !== null)).toBe(true);
+    } finally { delete process.env.CENTRIC_BR_GELTUNG_SERVER; }
   });
 
   it("G2 Datenschutz: Teilrollen erhalten weder Modelle noch Zuordnungen anderer (Q4), der Betriebsrat auch die eigene nicht", async () => {
@@ -216,14 +252,77 @@ describe("G. Sicht: GET /api/bestand liefert den Teilrollen den gerechneten Dien
       umgebung(w);
       for (const k of [...VOLLE, ...TEIL]) expect((await anfrage("/api/bestand", { token: token[k] })).schichtfolgeServer, `${w} ${k}`).toBeUndefined();
     }
+    /* M-6 (E-9): Die erste Anfrage unter Wirkung schreibt den Wirkungsbeginn je Betrieb fest (neuer Stand, neuer ETag).
+       Diese erste Beobachtung geschieht vorab; der Vergleich unten bleibt vollständig (auch ETag). */
+    umgebung("true");
+    expect((await anfrage("/api/bestand", { token: token[TEIL[0]] })).status).toBe(200);
     for (const k of TEIL) {
       umgebung(undefined);
       const aus = await anfrage("/api/bestand", { token: token[k] });
       umgebung("true");
       const an = await anfrage("/api/bestand", { token: token[k] });
       delete an.schichtfolgeServer;
+      /* Neu: das eigene Soll der Person mit eigenem Modell (teilrolle-soll-eigen.test.js) — nur Zahlen der eigenen Person. */
+      if (an.sollServer) { expect(Object.keys(an.sollServer).sort(), k).toEqual(["bis", "h", "person", "von"]); delete an.sollServer; }
       expect(an, k).toEqual(aus);
     }
+  });
+});
+
+/* ======================================================================== */
+/* W71 P6 (8), P2-31 Variante B [S] (Betreiberentscheidung 03.12. A-3: keine Entwurfs- oder Drittpreisgabe; IMP-6 B4):
+   Beschäftigte bekommen in schichtfolgeServer keine Entwurfstage — wie planOhneEntwurf (sicht.mjs) für die Abweichungen:
+   Tage nach heute in einem nicht freigegebenen Monat gehen als null hinaus (ihre Oberfläche zeigt dort ohnehin keinen Plan).
+   Leck vorher: Die Planung stellt a1 ab dem Ersten des nächsten Monats auf ein Nachtmodell um (noch nicht freigegeben);
+   m0 (Beschäftigte) las in der Antwort a1s künftige Nachtdienste. Schichtverantwortung und Betriebsrat sehen Entwürfe weiter
+   (wie in der Sicht); was heute oder früher liegt, ist kein Entwurf. */
+describe("E. P2-31 B: keine Entwurfstage für Beschäftigte im Dienst des Servers", () => {
+  const NAECHSTER = (() => { const [y, m] = HEUTE.split("-").map(Number); return new Date(Date.UTC(y, m, 1)).toISOString().slice(0, 10); })();
+  const umstellen = async (raum, { pflicht = true, freigaben = {} } = {}) => {
+    const g = await B.bestandLesenStreng(laden(), raum);
+    const b = kopie(g.bestand);
+    const m = b.mandanten[0];
+    m.einstellungen = { ...m.einstellungen, planFreigabePflicht: pflicht };
+    m.freigaben = freigaben;
+    m.schichtmodelle = [...m.schichtmodelle, { id: "nacht", name: "Nacht (erfunden)", tage: ["N", "N", "-"], ...STEMPEL }];
+    const a1 = m.personen.find((p) => p.id === "a1");
+    a1.schichtmodellZuordnungen = [ZU_A1()[0], { ...ZU_A1()[1], gueltigBis: plus(NAECHSTER, -1) },
+      { id: "a1-nacht", modellId: "nacht", gueltigAb: NAECHSTER, gueltigBis: null, versatz: 0, ...STEMPEL }];
+    await B.bestandSchreiben(laden(), raum, b, { durch: "Pruefung" });
+  };
+  const ab = (reihe, tag) => reihe.slice(between(VON, tag));
+  it("E1 Leck geschlossen: der geplante Nachtdienst von a1 erreicht Beschäftigte nicht; Schichtverantwortung und Betriebsrat sehen ihn", async () => {
+    const { raum, token } = await neuerRaum(["MA", "MA_EIGEN", "SV", "BR"]);
+    await umstellen(raum);
+    umgebung("true");
+    for (const k of ["MA", "MA_EIGEN"]) {
+      const g = await anfrage("/api/bestand", { token: token[k] });
+      expect(g.status, k).toBe(200);
+      const a1 = g.schichtfolgeServer.personen.a1;
+      /* QS-5: kein Teilstring-Vergleich mit Kurzliteral; geprüft wird jedes Element der Reihe exakt */
+      expect(a1.filter((x) => x === "N"), k).toEqual([]);
+      /* nach heute im nicht freigegebenen Monat: keine Angabe; heute und früher wie bisher */
+      for (let d = plus(HEUTE, 1); d <= BIS; d = plus(d, 1)) expect(a1[between(VON, d)], `${k} ${d}`).toBeNull();
+      expect(a1[between(VON, HEUTE)], k).toBe(modellFolge(HEUTE));
+      expect(a1[0], k).toBe(modellFolge(VON));
+    }
+    for (const k of ["SV", "BR"]) {
+      const g = await anfrage("/api/bestand", { token: token[k] });
+      expect(ab(g.schichtfolgeServer.personen.a1, NAECHSTER).slice(0, 3), k).toEqual(["N", "N", "-"]);
+    }
+  });
+  it("E2 Gegenprobe: freigegebener Monat bzw. ohne Freigabe — Beschäftigte sehen den Dienst wie bisher", async () => {
+    const a = await neuerRaum(["MA"]);
+    await umstellen(a.raum, { freigaben: { [NAECHSTER.slice(0, 7)]: { am: "2026-01-01T00:00:00.000Z", von: "p1" } } });
+    umgebung("true");
+    expect(ab((await anfrage("/api/bestand", { token: a.token.MA })).schichtfolgeServer.personen.a1, NAECHSTER).slice(0, 3)).toEqual(["N", "N", "-"]);
+    const b = await neuerRaum(["MA"]);
+    await umstellen(b.raum, { pflicht: false });
+    expect(ab((await anfrage("/api/bestand", { token: b.token.MA })).schichtfolgeServer.personen.a1, NAECHSTER).slice(0, 3)).toEqual(["N", "N", "-"]);
+  });
+  it("E3 Aufruf: GET /api/bestand gibt die Rolle der Sitzung mit (ohne sie filtert die Bibliothek nicht)", () => {
+    /* W186 (F32 b): dazu ggf. das Tages-Prädikat des Geltungsbereichs (tagSichtbar) — die Rolle bleibt Pflicht. */
+    expect(quelle("../server/funktionen/daten.mjs")).toMatch(/schichtfolgeFuerSicht\(roh, sichtBetrieb\(sichtG, roh\.id\), heuteBerlin\(\), undefined,\s*\{ rolle: s\.rolle(?: \}\)|, \.\.\.\(tagSichtbar \? \{ tagSichtbar \} : \{\}\) \}\))/);
   });
 });
 
@@ -324,13 +423,19 @@ describe("W. Schreibweg: der Server vergleicht mit dem Modelldienst, nicht mit d
       expect(status, tag).toEqual({ undefined: 403, true: 403 });
     }
   });
-  it("W9 B1: eigener Bereich außerhalb des Fensters → wie AUS (ausdrücklich gespeichert, nicht entschieden)", async () => {
+  /* W201 (P2-29 B, Ruhezeit-Nebenkanal, ENTSCHEIDUNGSLISTE P2-29 Nachtrag): vorher speicherte AN hier wie AUS (200); die
+     Schutzprüfung mit dem wahren Plan verriet dabei über 403/200 den Modelldienst am Nachbartag. Jetzt weist AN jede Änderung
+     außerhalb des Fensters einheitlich ab (403 AUSSERHALB_SICHTFENSTER, für jede Person gleich); AUS unverändert. Kein Orakel:
+     die Absage hängt nur am Tag (w201-p2-29-teilrollen.test.js N1). */
+  it("W9 B1: eigener Bereich außerhalb des Fensters → AUS gespeichert; AN einheitlich abgewiesen (W201), nichts gespeichert", async () => {
     const key = `a1|${TAG_SPAET}`;
-    for (const w of [undefined, "true"]) {
+    for (const [w, status] of [[undefined, 200], ["true", 403]]) {
       const { raum, token } = await neuerRaum(["SV"]);
       umgebung(w);
-      expect((await putAls(token, "SV", setze(key, "F"))).status, String(w)).toBe(200);
-      expect((await gespeichertAb(raum))[key], String(w)).toBe("F");
+      const a = await putAls(token, "SV", setze(key, "F"));
+      expect(a.status, String(w)).toBe(status);
+      expect((await gespeichertAb(raum))[key], String(w)).toBe(status === 200 ? "F" : undefined);
+      if (status === 403) expect(a.code).toBe("AUSSERHALB_SICHTFENSTER");
     }
   });
   it("W10 B6 (H3): nur genau „server“ ist das Kennzeichen; jeder andere Wert gilt als fehlend", async () => {
@@ -578,9 +683,11 @@ describe("L. Bibliothek schichtfolge-teilrollen.mjs: Rollenfilter, Schalter, Umf
     FPL.schichtmodellWirkungSetzen(false);
     expect(T.schichtfolgeFuerSicht(r, r, HEUTE)).toBe(null);
     FPL.schichtmodellWirkungSetzen(true);
-    expect(Object.keys(T.schichtfolgeFuerSicht(r, r, HEUTE).personen).sort()).toEqual(["a1", "b2", "t1"]);
+    /* W201 (P2-29 B): alle Personen der Sicht mit Schichtfolge, nicht nur die mit eigener Zuordnung */
+    const alle = r.personen.map((p) => String(p.id)).sort();
+    expect(Object.keys(T.schichtfolgeFuerSicht(r, r, HEUTE).personen).sort()).toEqual(alle);
     const ohneA1 = { ...r, personen: r.personen.filter((p) => p.id !== "a1") };
-    expect(Object.keys(T.schichtfolgeFuerSicht(r, ohneA1, HEUTE).personen).sort()).toEqual(["b2", "t1"]);
+    expect(Object.keys(T.schichtfolgeFuerSicht(r, ohneA1, HEUTE).personen).sort()).toEqual(alle.filter((x) => x !== "a1"));
     expect(T.schichtfolgeFuerSicht(r, { ...r, personen: [] }, HEUTE).personen).toEqual({});
   });
 });
@@ -613,8 +720,8 @@ describe("S. Wächter", () => {
     expect(t).toMatch(/export function vollsichtSchichtmodelle/);
     /* Erste Stufe in daten.mjs: Schalter UND Rolle vor jeder Rechnung (die Bibliothek prüft beides noch einmal, L2/L3).
        Beide Stufen sind redundant; Verhaltensprüfungen allein töten den Wegfall EINER Stufe nicht (Mutationslauf S3, S4). */
-    expect(d).toContain("if (!schichtmodellWirkungAn() || vollsichtSchichtmodelle(s.rolle) || s.rolle === \"betreiber\" || s.nurSicherung) return {};");
-    expect(d).toContain("if (jetzt && jetzt.bestand && schichtmodellWirkungAn() && !vollsichtSchichtmodelle(s.rolle) && s.rolle !== \"betreiber\") {");
+    expect(d).toContain("if (!schichtmodellWirkungWirksam() || vollsichtSchichtmodelle(s.rolle) || s.rolle === \"betreiber\" || s.nurSicherung) return {};");
+    expect(d).toContain("if (jetzt && jetzt.bestand && schichtmodellWirkungWirksam() && !vollsichtSchichtmodelle(s.rolle) && s.rolle !== \"betreiber\") {");
     expect(d.match(/abweichungenTeilrollen\(/g)).toHaveLength(1);
     expect(d.match(/schichtfolgeFuerSicht\(/g)).toHaveLength(1);
   });

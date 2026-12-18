@@ -5,7 +5,9 @@
    Wegwerfordner), prüft W-1…W-9, Kennungen, Gegenprobe und Abgleich gegen S0 — als eigener Prozess, wie von Hand.
    Erwartung: Exit 0, jede Prüfung bestanden, Fixture = FIXTURE_BAUM (dieselbe Fixture wie im Gate), Nachweis „lokal“
    ohne Digest; Ausgabe begrenzt, ohne synthetische Adressen oder Passwort. Dauer ≈ 1,5–3 min (Löschlauf nach 60 s).
-   Aufruf: npx vitest run pruefungen/rst5-migrationsprobe-lauf.test.js --maxWorkers=1 --testTimeout=480000
+   Aufruf: npx vitest run pruefungen/rst5-migrationsprobe-lauf.test.js --maxWorkers=1
+   Die Zeitgrenze (480 s, über der des Kindprozesses von 450 s) steht am Test selbst: ohne sie galt im Volllauf
+   und bei gezieltem Aufruf ohne --testTimeout die Vorgabe von 5 s, und der Test scheiterte nach dem Lauf.
    ========================================================================== */
 import { describe, it, expect, afterAll } from "vitest";
 import { spawnSync } from "node:child_process";
@@ -21,7 +23,7 @@ const T = mkdtempSync(path.join(os.tmpdir(), "rst5-lauf-"));
 afterAll(() => rmSync(T, { recursive: true, force: true }));
 
 describe("RST-5 lokaler Skriptlauf", () => {
-  it("bestanden: W-1…W-9 und Zusatzproben, dieselbe Fixture wie das Gate, ohne Digest", () => {
+  it("bestanden: W-1…W-9 und Zusatzproben, dieselbe Fixture wie das Gate, ohne Digest", { timeout: 480000 }, () => {
     const datei = path.join(T, "nachweis.json");
     const env = { ...process.env, TZ: "UTC" };
     for (const k of Object.keys(env)) if (k.startsWith("CENTRIC_")) delete env[k];

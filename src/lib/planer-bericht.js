@@ -16,7 +16,8 @@ import { BEFUND_KATALOG } from "../../server/lib/bestaetigungen.mjs";
 import { vorgabeRegelId } from "../../server/lib/vorgaben.mjs";
 import { fKurz, DOW } from "./datum.js";
 import { dow } from "../regelwerk.js";
-import { grundVorgabeText } from "./planer-oberflaeche.js";
+import { grundVorgabeText, vorschlagZeilen } from "./planer-oberflaeche.js";
+import { tageswunschZeile } from "./tageswunsch-text.js";
 
 const istObjekt = (x) => !!x && typeof x === "object" && !Array.isArray(x);
 const zahl = (x) => (typeof x === "number" && Number.isInteger(x) && x >= 0 ? x : null);
@@ -32,6 +33,9 @@ export const BERICHT_TEXTE = Object.freeze({
   kategorienTitel: "Ergebnis je Kategorie",
   konflikteTitel: "Offene Stellen: Wo, Warum, Wege",
   keineKonflikte: "Es gibt keine offene Stelle.",
+  springerTitel: "Springer in den Einheiten",
+  springerHinweis: "Diese Springerdienste ordnet der Vorschlag am Tag einer Einheit zu. Die Zuordnung gilt erst, wenn Sie die Einteilung übernehmen; veröffentlichte Pläne ändert der Vorschlag nicht.",
+  springerGrund: "dort fehlte sonst eine Besetzung oder eine Fachkraft zur Quote",
   wo: "Wo",
   warum: "Warum",
   wege: "Wege",
@@ -68,6 +72,7 @@ export const BERICHT_GRUND_TEXT = Object.freeze({
   bedarf_nicht_festgelegt: "Bei mindestens einem Dienst ist der Bedarf nicht festgelegt.",
   vorgaben_nicht_vollstaendig_geprueft: "Die Vorgaben ließen sich nicht vollständig prüfen.",
   nicht_bewertet: "Wünsche bewertet der Planer noch nicht.",
+  wunsch_nicht_vollstaendig: "Die Wünsche ließen sich nicht vollständig bewerten.",
 });
 /** Ursache einer offenen Stelle (Wertliste BERICHT_URSACHEN des Rechenkerns). */
 export const BERICHT_URSACHE_TEXT = Object.freeze({
@@ -80,13 +85,16 @@ export const BERICHT_URSACHE_TEXT = Object.freeze({
 });
 /** Grund, den der Planer für eine offene Stelle nennt (Wertliste BERICHT_GRUENDE des Rechenkerns). */
 export const BERICHT_STELLE_GRUND_TEXT = Object.freeze({
-  aufwand: "Der Rechenaufwand reichte nicht aus, diese Stelle zu besetzen.",
+  aufwand: "Der Rechenaufwand eines Laufs reichte nicht aus, diese Stelle zu besetzen. Nach der Übernahme setzt ein weiterer Vorschlag auf dem übernommenen Stand auf.",
   vorgabe: "Eine Vorgabe des Betriebs verhindert die Einteilung.",
   verdraengung: "Eine andere Einteilung hat Vorrang.",
   folgeVorwaerts: "Die Einteilung würde an einem Folgetag eine Regel verletzen.",
   nachtfolge: "Die Einteilung würde die Grenze für Nachtdienste in Folge verletzen.",
   ersatzruhe: "Die Einteilung würde den Anspruch auf Ersatzruhe verletzen.",
   sonntagsfrei: "Die Einteilung würde die Regel zu freien Sonntagen verletzen.",
+  hoechstzahl: "Alle zulässigen Personen haben ihr Monatssoll und die Höchstzahl zusätzlicher Dienste erreicht.",
+  einheit: "In der Einheit, der die Besetzung fehlt, steht keine zulässige Person mehr zur Verfügung, auch nicht aus dem Springerpool. Personen anderer Einheiten teilt der Vorschlag dort nicht ein.",
+  fachkraftquote: "Die Fachkraftquote ist nicht erreichbar: Es steht keine weitere Fachkraft zur Verfügung, die ohne Regelverstoß eingeteilt werden darf.",
   unbekannt: "Der Grund ließ sich nicht bestimmen.",
 });
 /** Kein Bericht: Grund (feste Kennungen des Servers, server/lib/planer-aktion.mjs BERICHT_FEHLER; „anderer_monat“ entscheidet die Oberfläche). */
@@ -130,6 +138,9 @@ export function pflichtText(kategorie, n) {
   const einteilungen = n === 1 ? "der 1 vorgeschlagenen Einteilung" : `den ${n} vorgeschlagenen Einteilungen`;
   return `Keine ${NUR_VORSCHLAG_WORT[kategorie]} in ${einteilungen} – Bestand nicht geprüft`;
 }
+
+/* Tageswünsche der Beschäftigten im Bericht: Text in src/lib/tageswunsch-text.js (auch für „Plan verbessern“ und den Planungsassistenten). */
+export { tageswunschZeile };
 
 /** Eine Kategorie: Anzeigestatus (nie „erfüllt“ ohne lesbare Zahlen; Gesetz, Muss, Soll nie „erfüllt“ allein), Zählzeilen, Hinweis. */
 function kategorieAnzeige(k, m) {
@@ -176,6 +187,16 @@ function kategorieAnzeige(k, m) {
   } else if (name === "wunsch") {
     const g = zahl(k.vorgaben);
     if (g !== null) zeilen.push(`Aktive Wunsch-Vorgaben: ${g}.`);
+    for (const x of Array.isArray(k.vorgaben) ? k.vorgaben.filter(istObjekt) : []) {
+      const sx = hat(BERICHT_STATUS_TEXT, x.status) && x.status !== "erfuellt_im_vorschlag" ? x.status : "nicht-bewertbar";
+      let z = `${NAME(m && m.vorgaben, x.vorgabeId, "Wunschvorgabe")}: ${BERICHT_STATUS_TEXT[sx]}.`;
+      const e = zahl(x.erfuellt), ne = zahl(x.nichtErfuellt), u = zahl(x.unbekannt);
+      if (x.kleineGruppe === true) z += " Kleine Gruppe: Zahlen werden nicht genannt.";
+      else if (e !== null && ne !== null) z += ` ${e} Wunschtage erfüllt, ${ne} nicht erfüllt${u ? `, ${u} nicht bewertbar` : ""}.`;
+      zeilen.push(z);
+    }
+    const tz = tageswunschZeile(k.tageswuensche);
+    if (tz) zeilen.push(tz);
   }
   if (!lesbar) { zeilen.push(BERICHT_TEXTE.zahlenNichtLesbar); if (status === "erfuellt" || status === "erfuellt_im_vorschlag") { status = "nicht-bewertbar"; hinweis = null; } }
   if (status === "nicht-bewertbar" && !hinweis) hinweis = hat(BERICHT_GRUND_TEXT, k.grund) ? BERICHT_GRUND_TEXT[k.grund] : BERICHT_TEXTE.grundUnbekannt;
@@ -195,6 +216,7 @@ function konfliktAnzeige(x, m, i) {
     });
     was.push(`Qualifikation fehlt${q.length ? `: ${q.join(", ")}` : ""}`);
   }
+  if (x.quoteFehlt === true) was.push("Fachkraftquote nicht erreicht");
   if (x.bedarfOffen === true) was.push("Bedarf nicht festgelegt");
   const warum = [];
   if (hat(BERICHT_STELLE_GRUND_TEXT, x.grund)) warum.push(BERICHT_STELLE_GRUND_TEXT[x.grund]);
@@ -217,12 +239,97 @@ function konfliktAnzeige(x, m, i) {
 }
 
 /**
+ * Personalkapazität (Planer, `kapazitaet`): Text nur, wenn Monatssoll und zugelassene Mehrarbeit zusammen nicht für die fehlenden Besetzungen
+ * reichen — dann bleibt mindestens die Differenz offen, gleich wie geplant wird. Summen über den Betrieb, keine Werte je Person. Sonst null.
+ * @param {any} k @returns {string | null}
+ */
+export function kapazitaetText(k) {
+  if (!istObjekt(k)) return null;
+  const f = zahl(k.fehltVorher), s = zahl(k.bisSoll), h = zahl(k.hoechstens);
+  if (f === null || s === null || h === null || h < s || f <= h) return null;
+  const n = f - h;
+  return `Personalkapazität: Vor dem Vorschlag fehlten ${f} Besetzungen. Bis zum Monatssoll können die Personen im Schichtdienst zusammen noch ${s} ${s === 1 ? "Dienst" : "Dienste"} übernehmen, mit der zugelassenen Mehrarbeit höchstens ${h}. Mindestens ${n === 1 ? "1 Besetzung bleibt" : `${n} Besetzungen bleiben`} deshalb in diesem Monat offen – das liegt an der Personalstärke, nicht an einer einzelnen Regel.`;
+}
+
+/**
+ * Bedarf je Einheit (Planer, `einheiten`): Stand der Einheiten mit dem Vorschlag — fehlende Besetzungen, was davon Springer ohne Tageszuordnung
+ * decken, was danach offen bleibt, überzählige Besetzungen und verfehlte Fachkraftquoten. Summen über die Einheiten, keine Person. Text nur,
+ * wenn es etwas zu sagen gibt; ungültige Form: null.
+ * @param {any} x @returns {string | null}
+ */
+export function einheitenText(x) {
+  if (!istObjekt(x)) return null;
+  const f = zahl(x.fehlt), u = zahl(x.ueber), q = zahl(x.quoteFehlt), s = zahl(x.springerOhneZuordnung), n = zahl(x.netto);
+  if (f === null || u === null || q === null || s === null || n === null) return null;
+  const z = x.springerZugeordnet === undefined ? 0 : zahl(x.springerZugeordnet);
+  if (z === null) return null;
+  if (!f && !u && !q && !z) return null;
+  const teile = [];
+  if (z) teile.push(`${z === 1 ? "1 Springerdienst wird" : `${z} Springerdienste werden`} am jeweiligen Tag einer Einheit zugeordnet, in der sonst jemand fehlte; die folgenden Zahlen rechnen damit`);
+  if (f) {
+    const gedeckt = Math.min(f, s);
+    teile.push(`In den Einheiten ${f === 1 ? "fehlt 1 Besetzung" : `fehlen zusammen ${f} Besetzungen`}`
+      + (gedeckt ? `; ${gedeckt === 1 ? "1 davon deckt ein Dienst" : `${gedeckt} davon decken Dienste`} aus dem Springerpool, sobald die Planung die Springer am Tag einer Einheit zuordnet` : "")
+      + (n ? `; ${n === 1 ? "1 bleibt" : `${n} bleiben`} offen` : ""));
+  }
+  if (u) teile.push(`${u === 1 ? "1 Besetzung liegt" : `${u} Besetzungen liegen`} über dem Bedarf einer Einheit`);
+  if (q) teile.push(`In ${q === 1 ? "1 Dienst" : `${q} Diensten`} erreicht eine Einheit die Fachkraftquote nicht`);
+  return `Bedarf je Einheit: ${teile.join(". ")}.`;
+}
+
+/**
+ * Die Springerdienste mit Tageszuordnung (`einheitId` am Eintrag des Vorschlags) als Zeilen für die Leitung: Tag, Person, Dienst, Einheit und Grund.
+ * Namen nur aus dem eigenen Bestand (wie die Vorschlagsliste); Einträge ohne Zuordnung oder mit unbekannter Einheit fehlen. Rein; wirft nie.
+ * @param {any} m Betrieb @param {any} eintraege `eintraege` der Antwort @returns {string[]}
+ */
+export function springerZuordnungZeilen(m, eintraege) {
+  try {
+    return vorschlagZeilen(m, eintraege).filter((z) => z.einheitName)
+      .map((z) => `${tagText(z.datum)} · ${z.personName} (${z.dienstName}) → ${z.einheitName}: ${BERICHT_TEXTE.springerGrund}.`);
+  } catch {
+    return [];
+  }
+}
+
+/**
+ * Verwendete Mehrarbeit (Planer, `mehrarbeit`): die Grenze, mit der dieser Vorschlag gerechnet wurde — Dienste über dem Monatssoll je
+ * Vollzeitkraft, woher der Wert stammt, und ob die Ausgleichsgrenze des Stundenkontos die Mehrarbeit einzelner Personen kürzt. Summen über
+ * den Betrieb, keine Werte je Person. Ungültige Form: null.
+ * @param {any} x @returns {string | null}
+ */
+export function mehrarbeitText(x) {
+  if (!istObjekt(x)) return null;
+  const d = zahl(x.dienste), n = zahl(x.kontoGekuerzt);
+  const ohneKonto = x.kontoGrenze === null;
+  const g = typeof x.kontoGrenze === "number" && Number.isFinite(x.kontoGrenze) && x.kontoGrenze >= 0 ? x.kontoGrenze : null;
+  if (d === null || n === null || (g === null && !ohneKonto) || !["standard", "einstellung", "aufruf"].includes(x.quelle)) return null;
+  const quelle = x.quelle === "einstellung" ? "Einstellung des Betriebs" : x.quelle === "standard" ? "Standard, im Betrieb nichts eingestellt" : "Vorgabe dieses Laufs";
+  const grenze = String(g).replace(".", ",");
+  const ohne = " Die Ausgleichsgrenze des Stundenkontos begrenzt die Mehrarbeit erst, wenn der Betrieb sie einstellt.";
+  const zahlText = d === 0 ? "Mehrarbeit: Der Vorschlag teilt niemanden über das Monatssoll hinaus ein"
+    : `Mehrarbeit: Der Vorschlag teilt eine Vollzeitkraft höchstens ${d} ${d === 1 ? "Dienst" : "Dienste"} über ihr Monatssoll hinaus ein, Teilzeit anteilig`;
+  /* Harte Grenze des Stundenkontos (kontogrenzen.mjs): Sperre des Vorschlags; die Ausgleichsgrenze ist daneben nur Hinweis. */
+  const ws = typeof x.kontoWarnschwelle === "number" && Number.isFinite(x.kontoWarnschwelle) && x.kontoWarnschwelle >= 0 ? x.kontoWarnschwelle : null;
+  const uw = zahl(x.kontoUeberWarnung);
+  if (x.kontoArt === "hart" && g !== null && ws !== null && uw !== null) {
+    const hart = d === 0 ? "" : n > 0 ? ` Bei ${n} ${n === 1 ? "Person sperrt" : "Personen sperrt"} die harte Grenze des Stundenkontos (${grenze} h) weitere Mehrarbeit: Der Vorschlag hebt kein Konto darüber.`
+      : ` Die harte Grenze des Stundenkontos (${grenze} h) sperrt dabei bei niemandem.`;
+    const hinweis = d === 0 || uw === 0 ? "" : ` Hinweis: Bei ${uw} ${uw === 1 ? "Person kann" : "Personen kann"} das Konto mit der zugelassenen Mehrarbeit über die Ausgleichsgrenze (${String(ws).replace(".", ",")} h) steigen; das ist keine Sperre.`;
+    return `${zahlText} (${quelle}).${hart}${hinweis} Jede Einteilung besteht unabhängig davon die Regelprüfung (Ruhezeit, Tages- und Wochengrenzen, Dienste in Folge).`;
+  }
+  const konto = d === 0 ? "" : ohneKonto ? ohne : n > 0 ? ` Bei ${n} ${n === 1 ? "Person begrenzt" : "Personen begrenzt"} die Ausgleichsgrenze des Stundenkontos (${grenze} h) die Mehrarbeit zusätzlich.`
+    : ` Die Ausgleichsgrenze des Stundenkontos (${grenze} h) kürzt dabei bei niemandem.`;
+  return `${zahlText} (${quelle}).${konto} Jede Einteilung besteht unabhängig davon die Regelprüfung (Ruhezeit, Tages- und Wochengrenzen, Dienste in Folge).`;
+}
+
+/**
  * Die Anzeigeform des Erfüllungsberichts. `bericht` und `grund` stammen aus der Antwort des Servers (`bericht`, `berichtGrund`), `m` ist der eigene
  * Bestand (Namen von Dienst, Qualifikation, Vorgabe), `ym` der angezeigte Monat. Wirft nie.
- * @param {any} bericht @param {any} grund @param {any} m @param {string} [ym]
+ * `eintraege` (wahlweise): die Einträge des Vorschlags; Springerdienste mit Tageszuordnung stehen dann als Zeilen unter den Notizen.
+ * @param {any} bericht @param {any} grund @param {any} m @param {string} [ym] @param {any} [eintraege]
  * @returns {any}
  */
-export function berichtAnzeige(bericht, grund, m, ym) {
+export function berichtAnzeige(bericht, grund, m, ym, eintraege = null) {
   try {
     if (!istObjekt(bericht) || bericht.ok !== true || !Array.isArray(bericht.kategorien) || !Array.isArray(bericht.konflikte)) return berichtNichtVerfuegbar(bericht === null || bericht === undefined ? grund : "bericht_ungueltig");
     const kategorien = BERICHT_RANGFOLGE.map((n) => bericht.kategorien.find((k) => istObjekt(k) && k.kategorie === n)).filter(Boolean).map((k) => kategorieAnzeige(k, m));
@@ -242,6 +349,19 @@ export function berichtAnzeige(bericht, grund, m, ym) {
     if (z.abgeschnitten === true && gesamt !== null && gelistet !== null) notizen.push(`Es werden ${gelistet} von ${gesamt} offenen Stellen aufgeführt.`);
     if (uU) notizen.push(`Bei ${uU} ${uU === 1 ? "Stelle" : "Stellen"} ließ sich die Ursache nicht vollständig bestimmen.`);
     if (wU) notizen.push(`Bei ${wU} ${wU === 1 ? "Stelle" : "Stellen"} sind die Wege nicht vollständig.`);
+    const zf = istObjekt(bericht.zusammenfassung) ? bericht.zusammenfassung : {};
+    const kap = kapazitaetText(zf.kapazitaet);
+    if (kap) notizen.push(kap);
+    const ein = einheitenText(zf.einheiten);
+    if (ein) notizen.push(ein);
+    const mehr = mehrarbeitText(zf.mehrarbeit);
+    if (mehr) notizen.push(mehr);
+    const tausch = zahl(zf.getauscht);
+    if (tausch) notizen.push(`${tausch} ${tausch === 1 ? "Einteilung wurde" : "Einteilungen wurden"} übergeben oder getauscht, um Verteilung oder Wünsche besser zu erfüllen.`);
+    const ohne = (Array.isArray(zf.vorgabenNichtImPlan) ? zf.vorgabenNichtImPlan : []).filter(istObjekt).map((x) => NAME(m && m.vorgaben, x.vorgabeId, "Vorgabe"));
+    if (ohne.length) notizen.push(`Im Plan nicht berücksichtigt: ${ohne.join(", ")}.`);
+    const springer = springerZuordnungZeilen(m, eintraege);
+    if (springer.length) notizen.push(`${BERICHT_TEXTE.springerTitel}: ${BERICHT_TEXTE.springerHinweis}`, ...springer);
     return { verfuegbar: true, massgeblich, erstesProblem, kategorien, konflikte, notizen };
   } catch {
     return berichtNichtVerfuegbar("fehler");

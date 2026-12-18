@@ -103,7 +103,16 @@ export function vollVorbereiten(z, lokal, antwort) {
     }
     const b = wertVon(basis, feld), m = wertVon(l, feld), fr = wertVon(f, feld);
     const meins = !T.gleich(m, b), fremd = !T.gleich(fr, b);
-    if (meins && fremd && !T.gleich(m, fr)) fragen.push({ id: `k:${feld}`, art: "kern", feld, meins: m, fremd: fr });
+    if (meins && fremd && !T.gleich(m, fr)) {
+      /* B-TW1: zusammenführbar → je Eintrag und Eigenschaft (gleiche Regel wie nach 409 und in neuAufsetzen). */
+      const r = T.MISCHBAR.includes(feld) ? T.eintraegeMischen(b, m, fr, z.unklar.includes(`k:${feld}`)) : null;
+      if (r && !("unmischbar" in r)) {
+        neu[feld] = r.wert;
+        for (const q of r.fragen) fragen.push(T.eintragFrage(feld, q));
+        continue;
+      }
+      fragen.push({ id: `k:${feld}`, art: "kern", feld, meins: m, fremd: fr });
+    }
     const quelle = meins ? l : f;
     if (hatFeld(quelle, feld)) neu[feld] = quelle[feld];
   }
@@ -128,6 +137,7 @@ export const ruhig = (z) => !!z && z.phase === "bereit" && !z.unklar.length && !
  *   `holen()`: GET /api/bestand → `{ status, daten, ausSpeicher }`, ohne Antwort `{ netz: true }`.
  *   `vollGewuenscht`: der Auftrag braucht den Voll-PUT (Ausnahmeweg) — auch dann erst nach Klärung des Unklaren.
  *   `uebernehmen(bestand, etag)`: sofort nach neuAufsetzen, vor jedem weiteren Senden (die Oberfläche übernimmt).
+ *   `nachtrag`: W196 — Gründe des Plan-Nachtrags je Zelle (nach 409 ABWEICHUNG_VERGANGEN erfragt), sonst null.
  * @returns {Promise<{ teil: any, ergebnis: "gespeichert"|"nichts"|"konflikt"|"neuLaden"|"voll"|"aus"|"gesperrt"|"fehler",
  *   bestand?: any, etag?: any, gesendet?: any, antwort?: any, meldung?: string, grund?: string }>}
  *   `bestand`: neuer lokaler Stand (nach neuAufsetzen) — der Aufrufer übernimmt ihn.
@@ -154,11 +164,14 @@ export async function teilSpeichern(teil, o) {
         meldung: meldung || "Der aktuelle Stand ließ sich nicht laden. Deine Änderungen bleiben erhalten." }) };
     return { g };
   };
+  /** E-K1: Sätze für die Person (verworfene Einträge), gesammelt über alle Runden — der Aufrufer zeigt sie einmal. */
+  const hinweisen = (liste) => { if (Array.isArray(liste) && liste.length) neu.hinweise = [...(neu.hinweise || []), ...liste]; };
   /** Neu aufgesetzten lokalen Stand übernehmen (sofort, vor jedem weiteren Senden). */
   const annehmen = (jetzt, lokalNeu, etag) => {
     bestand = bestandMitBetrieb(jetzt, z.mandantId, lokalNeu);
     neu.bestand = bestand;
-    neu.etag = etag;
+    /* Ohne ETag (Zusammenführung nach 409, kein frisch gelesener Stand): ein früherer ETag dieses Vorgangs bleibt. */
+    if (etag !== undefined) neu.etag = etag;
     if (typeof o.uebernehmen === "function") o.uebernehmen(bestand, etag);
   };
 
@@ -172,6 +185,7 @@ export async function teilSpeichern(teil, o) {
     if (n.ergebnis === "neuLaden") return { fertig: mit({ teil: n.zustand, ergebnis: "neuLaden" }) };
     z = n.zustand;
     annehmen(jetzt, n.lokal, h.g.daten.etag);
+    hinweisen(n.hinweise);
     if (n.ergebnis === "konflikt") return { fertig: mit({ teil: z, ergebnis: "konflikt" }) };
     return { fertig: null };
   };
@@ -192,7 +206,9 @@ export async function teilSpeichern(teil, o) {
     return mit({ teil: z, ergebnis: "voll", grund, ...(meldung ? { meldung } : {}) });
   };
 
-  for (let runde = 0; runde < 3; runde++) {
+  /* Fünf Runden: Zusammenführung nach 409 kostet eine Runde je Wettlauf (B-TW1); danach „nicht gespeichert", nichts
+     verloren. */
+  for (let runde = 0; runde < 5; runde++) {
     /* Der Betrieb der Sitzung muss der des Teilwegs sein — sonst lägen die Änderungen außerhalb des Deltas. */
     const sitz = bestand && bestand.session;
     if (sitz && sitz.mandantId && sitz.mandantId !== z.mandantId) return mit({ teil: null, ergebnis: "aus", grund: "anderer-betrieb" });
@@ -208,7 +224,7 @@ export async function teilSpeichern(teil, o) {
       if (a.fertig) return a.fertig;
       continue;
     }
-    const r = T.rumpfBauen(z, d.delta, { durch: o.durch, neueKennung: o.neueKennung, sitzung: o.sitzung });
+    const r = T.rumpfBauen(z, d.delta, { durch: o.durch, neueKennung: o.neueKennung, sitzung: o.sitzung, nachtrag: o.nachtrag || null });   // W196
     if (!r.rumpf) {
       if ("neuAufsetzen" in r && r.neuAufsetzen) {
         const a = await aufsetzen();
@@ -222,7 +238,32 @@ export async function teilSpeichern(teil, o) {
     try { a = await o.senden(r.rumpf); } catch { a = { status: null, netz: true }; }
     const e = T.antwortVerarbeiten(r.zustand, a);
     z = e.zustand;
-    if (e.ergebnis === "gespeichert") return mit({ teil: z, ergebnis: "gespeichert", gesendet: bestand });
+    /* E-K1: Einträge, bei denen der Server gewonnen hat: lokal auf seinen Stand setzen (auf den JÜNGSTEN lokalen Stand), eine
+       Meldung je Eintrag. Danach geht der Rest (andere Einträge, Zellen, Kernfelder) in der nächsten Runde hinaus. */
+    if (Array.isArray(e.verworfen) && e.verworfen.length) {
+      const jetzt = neuester();
+      const lokalNeu = T.eintraegeSetzen(T.mandantAus(jetzt, z.mandantId), e.verworfen.map((v) => ({ feld: v.feld, id: v.id, wert: v.aktuell })));
+      if (lokalNeu !== T.mandantAus(jetzt, z.mandantId)) annehmen(jetzt, lokalNeu, undefined);
+      hinweisen(e.verworfen.map(T.eintragHinweisText));
+      if (e.ergebnis === "verworfen") continue;
+    }
+    if (e.ergebnis === "gespeichert" && Array.isArray(e.aufgenommen) && e.aufgenommen.length) {
+      const jetzt = neuester();
+      const lokalNeu = T.eintraegeNachSpeichern(T.mandantAus(jetzt, z.mandantId), e.aufgenommen);
+      if (lokalNeu !== T.mandantAus(jetzt, z.mandantId)) annehmen(jetzt, lokalNeu, undefined);
+    }
+    if (e.ergebnis === "mischen") {
+      /* B-TW1: 409 auf ein zusammenführbares Kernfeld. Auf den JÜNGSTEN lokalen Stand anwenden (Eingaben während des
+         Sendens bleiben), sofort übernehmen; ohne echten Widerspruch geht das zusammengeführte Feld mit der neuen
+         Basisversion wieder hinaus (der Server prüft sie erneut), sonst Fragen je Person × Eigenschaft. */
+      const jetzt = neuester();
+      const mm = T.mischungAnwenden(z, T.mandantAus(jetzt, z.mandantId));
+      z = mm.zustand;
+      if (mm.lokal && typeof mm.lokal === "object") annehmen(jetzt, mm.lokal, undefined);
+      if (z.konflikte.length) return mit({ teil: z, ergebnis: "konflikt" });
+      continue;
+    }
+    if (e.ergebnis === "gespeichert") return mit({ teil: z, ergebnis: "gespeichert", gesendet: bestand, antwort: a });   // W188 X1: fristVerworfen
     if (e.ergebnis === "konflikt" || e.ergebnis === "neuLaden") return mit({ teil: z, ergebnis: e.ergebnis });
     if (e.ergebnis === "voll") return vorbereiten("zu-gross", e.meldung);
     if (e.ergebnis === "neuAufsetzen") {
@@ -268,7 +309,8 @@ export function sicherungInhalt(teil, bestand, zeit) {
     grund: aus && typeof aus === "object" && "voll" in aus ? aus.voll : null,
     ausstehend: aus && typeof aus === "object" && !("voll" in aus) ? aus : null,
     unklar: teil ? [...teil.unklar] : [],
-    offeneFragen: teil ? teil.konflikte.map((f) => ({ art: f.art, feld: f.feld, k: f.k || null, meins: f.meins, fremd: f.fremd })) : [],
+    offeneFragen: teil ? teil.konflikte.map((f) => ({ art: f.art, feld: f.feld, k: f.k || null, meins: f.meins, fremd: f.fremd,
+      ...(f.art === "eintrag" ? { eintrag: f.eintrag, eigenschaft: f.prop } : {}) })) : [],
     meinBetrieb: lokal,
   };
 }

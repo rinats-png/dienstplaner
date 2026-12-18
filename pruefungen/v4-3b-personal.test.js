@@ -26,6 +26,7 @@ import { inventar, jeHauptansicht, hauptansicht, ohneKommentare } from "../werkz
 import { v4AlsAltePalette } from "../src/v4/tokens.js";
 import { kontrastVon } from "../src/gestalt/lesbar.js";
 import { regelStufe, stufenIn, ladeBasisFixture, abgleichMitFixture, gitGegenprobe } from "./v4-radiusstufen.mjs";
+import { neuW107, ohneNeuW107, befundeNeuW107 } from "./w107-nachtrag.mjs";   // W107: Zuordnung nach dem ersten Navigationsweg
 import { createElement as h } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { Personalakte } from "../src/ansichten/personalakte.jsx";
@@ -80,7 +81,10 @@ describe("V4-3b Personal: Messung", () => {
 
   it("feste Tabelle: jede Stelle trägt genau die Stufe der Zuordnungsregel (Review #440)", async () => {
     const inv = await inventar();
-    const dateien = inv.eintraege.filter((e) => hauptansicht(e) === "Personal").map((e) => e.datei).sort();
+    const dateien = ohneNeuW107("Personal", inv.eintraege.filter((e) => hauptansicht(e) === "Personal").map((e) => e.datei).sort());
+    /* W107 (Koordinator 04.12.2026, Zuordnung nach dem ersten Navigationsweg; Nachtrag pruefungen/w107-nachtrag.mjs NEU_SEIT_BASIS_W107): zugangsuebergang.jsx (Team › Personal) hat keine Basis (kein alter Wert); streng geprüft in befundeNeuW107. */
+    expect(neuW107("Personal")).toEqual(["src/ansichten/arbeitszeitverteilung.jsx", "src/ansichten/eigenzugang.jsx", "src/ansichten/s34a.jsx", "src/ansichten/urlaubsanspruch.jsx", "src/ansichten/urlaubsfristen.jsx", "src/ansichten/zugangsuebergang.jsx"]); /* Urlaubsfristen 13.12.: +urlaubsfristen.jsx. */ /* Urlaubsanspruch 12.12.: +urlaubsanspruch.jsx. */ /* § 34a 12.12.: +s34a.jsx. */ /* Eigensperre 12.12.: +eigenzugang.jsx (Karte, ohne Form-/Farbliterale) */
+    expect(befundeNeuW107("Personal", inv, ladeBasisFixture(WURZEL), lies)).toEqual([]);
     expect(Object.keys(PERSONAL_ZUORDNUNG).sort()).toEqual(dateien);
     for (const [datei, stellen] of Object.entries(PERSONAL_ZUORDNUNG)) {
       for (const s of stellen) expect(regelStufe(s.alt, s.kante), `${datei}: ${s.wo} (${s.alt})`).toBe(s.stufe);
@@ -230,8 +234,10 @@ describe("A11Y-1: Arbeitstage und Nachtbalken der Personalakte", () => {
       expect(balken, `${thema}: Nachtbalken`).toBeGreaterThanOrEqual(3);
       werte[thema] = { haken: Math.round(haken * 100) / 100, balken: Math.round(balken * 100) / 100 };
     }
-    /* Festgeschrieben (Stand A11Y-1); vorher Nachtbalken 2,25 hell / 2,07 dunkel (C.lineStark). */
-    expect(werte).toEqual({ hell: { haken: 10.61, balken: 4.14 }, dunkel: { haken: 10.79, balken: 4.41 } });
+    /* Festgeschrieben (Stand A11Y-1); vorher Nachtbalken 2,25 hell / 2,07 dunkel (C.lineStark).
+       V4-Tokens Version 2 (Designreferenz 2026-12-03): neu festgeschrieben, Schwellen unverändert erfüllt;
+       Stand A11Y-1 war hell 10,61/4,14, dunkel 10,79/4,41. */
+    expect(werte).toEqual({ hell: { haken: 14.94, balken: 3.89 }, dunkel: { haken: 12.89, balken: 4.58 } });
   });
 });
 
@@ -342,10 +348,12 @@ describe("A11Y-2: Nachtbalken der Personalakte", () => {
       for (const k of ["balken", "aktuell", "marker", "buchstabe"]) expect(w[k], `${thema}: ${k}`).toBeGreaterThanOrEqual(3);
       werte[thema] = w;
     }
-    /* aktuellGegenBalken bleibt unter 3:1 (1,78/2,50); deshalb das Merkmal ohne Farbe (Buchstabe fett, unterstrichen). */
+    /* aktuellGegenBalken bleibt unter 3:1 (1,52/1,66); deshalb das Merkmal ohne Farbe (Buchstabe fett, unterstrichen).
+       V4-Tokens Version 2 (Designreferenz 2026-12-03): neu festgeschrieben, alle Schwellen erfüllt; Stand A11Y-2 war
+       hell 4,14/7,36/14,74/7,55/1,78, dunkel 4,41/11,03/12,98/8,71/2,5. */
     expect(werte).toEqual({
-      hell: { balken: 4.14, aktuell: 7.36, marker: 14.74, buchstabe: 7.55, aktuellGegenBalken: 1.78 },
-      dunkel: { balken: 4.41, aktuell: 11.03, marker: 12.98, buchstabe: 8.71, aktuellGegenBalken: 2.5 },
+      hell: { balken: 3.89, aktuell: 5.91, marker: 17.7, buchstabe: 10.42, aktuellGegenBalken: 1.52 },
+      dunkel: { balken: 4.58, aktuell: 7.62, marker: 14.82, buchstabe: 10.74, aktuellGegenBalken: 1.66 },
     });
   });
 

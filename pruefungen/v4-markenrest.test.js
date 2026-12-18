@@ -83,11 +83,13 @@ describe("V4-2: Browserfarbe (theme-color) und Manifest", () => {
     expect(m.theme_color).toBe(V4_FARBEN.hell.bg);
     expect(m.background_color).toBe(V4_FARBEN.hell.bg);
   });
-  it("index.html setzt theme-color auf die V4-Grundfarbe; die V3-Farbe ist weg", () => {
+  /* V4-Tokens Version 2 (Designreferenz 2026-12-03): Der Grund der Referenz ist wieder #D9E4E8 (zufällig der V3-Ton).
+     Geprüft wird deshalb, dass der überholte Grund der Version 1 (#F0F3ED) nirgends stehen bleibt. */
+  it("index.html setzt theme-color auf die V4-Grundfarbe; die überholte Grundfarbe (Version 1) ist weg", () => {
     const html = lies("index.html");
     const meta = html.match(/<meta name="theme-color" content="([^"]+)"/);
     expect(meta?.[1]).toBe(V4_FARBEN.hell.bg);
-    expect(`${html}\n${lies("public/manifest.webmanifest")}`.toUpperCase()).not.toContain("#D9E4E8");
+    expect(`${html}\n${lies("public/manifest.webmanifest")}`.toUpperCase()).not.toContain("#F0F3ED");
   });
 });
 
@@ -113,10 +115,14 @@ describe("V4-2: Wortmarke als bereitgestelltes SVG", () => {
       "src/ansichten/mobil.jsx": /<span className="m-wort">\s*CENTRIC\s*<\/span>/,
       "src/main.jsx": /letterSpacing: "\.14em" \}\}>CENTRIC</,
     };
+    /* Die Telefonschale trägt seit dem Rahmen-Auftrag (Referenz 43–46, W3) keine Kopfleiste mit Marke mehr: Für sie gilt
+       nur noch, dass die Marke nicht als Text nachgebaut wird. */
+    const ohneMarke = new Set(["src/ansichten/mobil.jsx"]);
     for (const [datei, textmarke] of Object.entries(stellen)) {
       const q = lies(datei);
       expect(q, datei).not.toMatch(textmarke);
-      expect(q, datei).toMatch(/<Wortmarke\b/);
+      if (ohneMarke.has(datei)) expect(q, datei).not.toMatch(/\bCENTRIC<\/span>|>\s*CENTRIC\s*</);
+      else expect(q, datei).toMatch(/<Wortmarke\b/);
     }
   });
   it("der Name „CENTRIC“ wird je Marke genau einmal angesagt (Review #425 A1)", () => {
@@ -124,7 +130,7 @@ describe("V4-2: Wortmarke als bereitgestelltes SVG", () => {
     const leer = renderToStaticMarkup(React.createElement(MARKE.Wortmarke, { alt: "" }));
     expect(leer).toContain('alt=""');
     expect(lies("src/ui/logo.jsx")).toMatch(/role="img" aria-label="CENTRIC"/);
-    for (const datei of ["src/App.jsx", "src/ansichten/mobil.jsx"]) {
+    for (const datei of ["src/App.jsx"]) {   // Telefonschale ohne Marke (Referenz 43–46, W3)
       const q = lies(datei);
       const i = q.search(/<Wortmarke\b/);
       const vorher = q.slice(Math.max(0, i - 200), i);
@@ -140,7 +146,8 @@ describe("V4-2: Wortmarke als bereitgestelltes SVG", () => {
   });
   it("die Klassen der Wortmarken-Stellen bleiben (Gestaltung und Locators unverändert)", () => {
     expect(lies("src/gestalt/rahmen.jsx")).toContain('className="wort"');
-    expect(lies("src/ansichten/mobil.jsx")).toContain('className="m-wort"');
+    /* Telefonschale: Kopfleiste mit Marke entfällt nach Referenz 43–46 (W3); keine Klasse, kein Locator mehr. */
+    expect(lies("src/ansichten/mobil.jsx")).not.toContain('className="m-wort"');
   });
   it("der Dienstarbeiter hält beide Wortmarken für den Offlinebetrieb vor", () => {
     const sw = lies("public/sw.js");
@@ -150,18 +157,18 @@ describe("V4-2: Wortmarke als bereitgestelltes SVG", () => {
 });
 
 describe("V4-2: Namenszeichen-Paare aus den Tokens", () => {
-  it("tokens.js beschreibt acht Paare je Erscheinungsbild über Farbschlüssel", () => {
+  it("tokens.js beschreibt fünf Paare je Erscheinungsbild über Farbschlüssel (Version 3: Kachelakzente a1…a5 der Referenz)", () => {
     expect(typeof TOKENS.v4AvatarPaare).toBe("function");
     for (const t of ["hell", "dunkel"]) {
       const paare = TOKENS.v4AvatarPaare(t);
-      expect(paare).toHaveLength(8);
+      expect(paare).toHaveLength(5);   // V4-Tokens Version 3: Referenz .ava.a1…a5 (vorher acht Paare aus Statustönen)
       const erlaubt = new Set(Object.values(V4_FARBEN[t]));
       for (const [flaeche, schrift] of paare) {
         expect(erlaubt.has(flaeche), `${t} ${flaeche}`).toBe(true);
         expect(erlaubt.has(schrift), `${t} ${schrift}`).toBe(true);
         expect(kontrast(schrift, flaeche), `${t} ${schrift}/${flaeche}`).toBeGreaterThanOrEqual(4.5);
       }
-      expect(new Set(paare.map((p) => p.join())).size, `${t}: Paare verschieden`).toBe(8);
+      expect(new Set(paare.map((p) => p.join())).size, `${t}: Paare verschieden`).toBe(5);
     }
   });
   it("farben.js übernimmt die Paare und trägt keine einzige Hexfarbe mehr", () => {

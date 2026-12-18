@@ -1,4 +1,4 @@
-import { Component, Fragment, useState, useEffect, useMemo, useRef, useCallback } from "react";
+import { Component, Fragment, useState, useEffect, useLayoutEffect, useMemo, useRef, useCallback } from "react";
 import * as SP from "./speicher.js";
 
 import { MARKIERUNG_TEXT, stempelSchluessel } from "./stempelvorgang.js";
@@ -13,7 +13,7 @@ import { addDays } from "./regelwerk.js";
 
 
 
-import { csvFeld, csvText } from "./csvfeld.js";
+import { csvFeld, csvText, csvDatei } from "./csvfeld.js";
 import { v4ThemaMerken, v4ThemaGemerkt, v4SystemthemaBeobachten } from "./v4/thema.js";
 import { v4AppStil } from "./v4/app-stil.js";
 import { v4AppVariablen, v4RadienVariablen } from "./v4/stil.js";
@@ -117,12 +117,15 @@ import { Icon } from "./gestalt/icons.jsx";
 import { Erklaerkasten } from "./gestalt/bausteine.jsx";
 import { Kopfblock } from "./gestalt/rahmen.jsx";
 import { gestaltStil } from "./gestalt/stil.js";
+import { rahmenStil } from "./app/rahmen-stil.js";
 import { geraeteStil, SEITENLEISTE_SCHLIESSEN, SEITENLEISTE_ID, seitenleisteFokus, telefonTauglich } from "./ui/geraete.js";
 import { Scrollbereich } from "./ui/scrollbereich.jsx";
 import { Rechtliches } from "./rechtstexte.jsx";
 
 
 import { vertragsstandUebernehmen } from "./paketlogik.js";
+import { modulstandBeobachten } from "./app/modulstand.js";
+import { LesefensterStand } from "./app/lesefenster-stand.jsx";
 
 
 
@@ -143,6 +146,9 @@ import BetreiberZweifaktor from "./betreiber-2fa.jsx";
 
 /* WP-19.0: Branchenmodule — Aktivierung, Regelwerte und alle Moduloberflächen über einen Einhängepunkt (src/module/index.js). */
 import { BranchenModule } from "./module/kern.jsx";
+import { ModulArbeitsplatz } from "./module/arbeitsplatz.js";
+import { ModulPlanung } from "./module/planung-ansicht.js";
+import { BetriebsratModule } from "./module/betriebsrat-sicht.js";
 import { Notizen } from "./ansichten/notizen.jsx";
 import { lade } from "./lib/download.js";
 
@@ -155,6 +161,8 @@ import { korrekturMeldung, ZeitFormular, KorrekturKarte, StempelBefunde } from "
 import { Standorte } from "./ansichten/standorte.jsx";
 import { PlanFreigabeSchalter } from "./ansichten/planfreigabeschalter.jsx";
 import { Tarifwerk } from "./ansichten/tarifwerk.jsx";
+import { BetriebUeberblick } from "./komponenten/betrieb-ueberblick.jsx";
+import { MonatsKnopf } from "./komponenten/monatsknopf.jsx";
 import { Demozugaenge } from "./ansichten/demozugaenge.jsx";
 import { Selbststarts } from "./ansichten/selbststarts.jsx";
 import { SicherungenVerwalten } from "./ansichten/sicherungenverwalten.jsx";
@@ -195,7 +203,9 @@ import { Bestaetigungsfrage } from "./ansichten/bestaetigungsfrage.jsx";
 import { Testablauf } from "./ansichten/testablauf.jsx";
 import { Personalakte } from "./ansichten/personalakte.jsx";
 import { Personal } from "./ansichten/personal.jsx";
-import { Einladungen } from "./ansichten/einladungen.jsx";
+import { Einladungen, Zugangsliste } from "./ansichten/einladungen.jsx";
+import { EigenenZugangSperren } from "./ansichten/eigenzugang.jsx";
+import { ZugangsUebergang } from "./ansichten/zugangsuebergang.jsx";
 import { Schichtfolge } from "./ansichten/schichtfolge.jsx";
 import { Tagesdetail } from "./ansichten/tagesdetail.jsx";
 import { Einsatzplan } from "./ansichten/einsatzplan.jsx";
@@ -205,22 +215,27 @@ import { BetreiberRechnungen } from "./ansichten/betreiberrechnungen.jsx";
 import { BetreiberDetail } from "./ansichten/betreiberdetail.jsx";
 
 import { BetreiberMandanten } from "./ansichten/betreibermandanten.jsx";
+import { BetreiberMeldungen } from "./ansichten/betreibermeldungen.jsx";
 
 
 import { ZiehAnbieter, ZiehHinweis } from "./ui/ziehen.jsx";
-import { Sheet } from "./ui/leisten.jsx";
-import { gemeindeHinweis, LAENDER, BRANCHEN, ABW, demobestand, aktive, personTag, besetzung, sollStunden, istStunden, ausgleichPruefen, stundenkonto, nachtJahr, pruefen, befundeFuer, preis, offeneErfassung, hindernisBefunde, hindernisse, schutzSperre, bestaetigungVermerken, zuschlagStunden, zuschlagWert, datenauskunft, nachweisLage, tagesaufgaben, einrichtungsstand, datevSaetze, lohnexportStand, lohnausgabeDateiname, VORMONAT_KATEGORIEN, lohnexportRueckfrage, mehrarbeitNr, datevCSV, freezeZeilen, lohnausgabeText, ALLE_STANDORTE } from "./lib/fachlogik.js";
+import { Sheet, BlattHinweis } from "./ui/leisten.jsx";
+import { gemeindeHinweis, LAENDER, BRANCHEN, ABW, demobestand, demoAnlage, aktive, personTag, besetzung, sollStunden, istStunden, ausgleichPruefen, stundenkonto, nachtJahr, pruefen, befundeFuer, preis, offeneErfassung, hindernisBefunde, hindernisse, schutzSperre, bestaetigungVermerken, zuschlagStunden, zuschlagWert, datenauskunft, nachweisLage, tagesaufgaben, einrichtungsstand, datevSaetze, lohnexportStand, lohnausgabeDateiname, VORMONAT_KATEGORIEN, lohnexportRueckfrage, mehrarbeitNr, datevCSV, freezeZeilen, lohnausgabeText, ALLE_STANDORTE, handelndePerson } from "./lib/fachlogik.js";
 import { Mandantenrechner } from "./ansichten/mandantenrechner.jsx";
 import { BetreiberTarife } from "./ansichten/betreiber-tarife.jsx";
 import { Pakete } from "./ansichten/pakete.jsx";
 import { Hilfe } from "./ansichten/hilfe.jsx";
+import { BetreiberRueckmeldungen, RueckmeldungErinnerung } from "./ansichten/rueckmeldungen.jsx";
 import { OfflineSchalter } from "./ansichten/offline-schalter.jsx";
 import { Adressaenderungen } from "./ansichten/adressaenderungen.jsx";
 import { JugendschutzSchalter } from "./ansichten/jugendschutz-schalter.jsx";
+import { VertretungArt } from "./app/vertretung-art.jsx";
 import { GeoSchalter } from "./ansichten/geo-schalter.jsx";
-import { darf } from "./lib/berechtigung.js";
-import { ROLLEN, rolle, mehrzahl, ROLLEN_VORGABE, rollenName, RECHTE_GRUPPEN, ALLE_RECHTE, FESTE_RECHTE, rechteDerRolle } from "./lib/rollen.js";
-import { urlaubshinweiseFaellig, zustellungAusstehend } from "./lib/zustellung.js";
+import { darf, krankRolle } from "./lib/berechtigung.js";
+import { wartendeVergaben } from "./lib/offene-schichten.js";
+import { ROLLEN, rolle, mehrzahl, ROLLEN_VORGABE, rollenName, vertretungText, RECHTE_GRUPPEN, ALLE_RECHTE, FESTE_RECHTE, rechteDerRolle } from "./lib/rollen.js";
+import { urlaubshinweiseFaellig, urlaubshinweisAblauf, zustellungAusstehend } from "./lib/zustellung.js";
+import { ResturlaubBand, ResturlaubSchalter, BestandGroesseHinweis } from "./ansichten/resturlaub-hinweise.jsx";
 import { abbildVon, schreibAbbild, urlaubshinweiseAnwenden, automatikKonfliktLoesen, migrationZurueckschreiben,
   migrationKonflikt } from "./app/oeffnen.js";
 
@@ -233,6 +248,7 @@ import { leererMandant, zugangsPerson } from "./lib/mandant-anlage.js";
 import { tourStartet } from "./lib/tour.js";
 import { selbsttestLaden } from "./lib/selbsttest.js";
 import { BEREICHE, NAV_BETREIBER, NAV_KUNDE, ansichtErlaubt, urlaubshinweiseAnlegen } from "./app/navigation.js";
+import { usePersoenlicheWirkung } from "./app/persoenliche-wirkung.js";
 import { FONT } from "./ui/schriftart.js";
 import { Logo } from "./ui/logo.jsx";
 import { Farbpunkt } from "./ui/farbwahl.jsx";
@@ -241,9 +257,13 @@ import { Anmeldung } from "./ansichten/anmeldung.jsx";
 import { Assistent2 } from "./ansichten/assistent2.jsx";
 import { Ablaufansicht, Einfuehrung } from "./ansichten/ablauf.jsx";
 import { AntraegeGeteilt } from "./ansichten/antraegegeteilt.jsx";
-import { Monatsplan } from "./ansichten/monatsplan.jsx";
+import { Monatsplan } from "./ansichten/monatsplan.jsx"; import { EntwurfAnsicht } from "./komponenten/entwurfsansicht.jsx";
 import { Dienstarten } from "./ansichten/dienstarten.jsx";
+import { StempelHinweis } from "./ansichten/stempelpuffer.jsx";
+import { BrGeltungHinweis } from "./komponenten/br-geltung-hinweis.jsx";
 import { Konfliktfenster, NichtGespeichert, Offlineleiste, verwerfenMitRueckfrage } from "./ansichten/speicherlage.jsx";
+import { Fenster } from "./ansichten/fenster.jsx";
+import { NACHTRAG_GRUND_MAX } from "./lib/plan-nachtrag.js";
 import { Teilkonfliktfenster, TeilwegLeiste, teilSichern } from "./ansichten/teilkonflikt.jsx";
 import { sitzungAusZugang } from "./app/zugangssitzung.js";
 import { Ladefehlerseite } from "./ansichten/ladefehler.jsx";
@@ -251,6 +271,9 @@ import { Import } from "./ansichten/import.jsx";
 import { Dienstbuch } from "./ansichten/dienstbuch.jsx";
 import { Schnellbesetzung } from "./ansichten/schnellbesetzung.jsx";
 import { Warndialog } from "./ansichten/warndialog.jsx";
+import { Einteilungsfragen } from "./app/einteilungsfrage.jsx";
+import { mitRuheWarnung } from "./lib/ruhewarnung.js";
+import { RuheWarnung } from "./app/ruhewarnung.jsx";
 import { Betriebsmittel } from "./ansichten/betriebsmittel.jsx";
 import { Kommandoleiste } from "./ansichten/kommandoleiste.jsx";
 import { Untergrenzen } from "./ansichten/untergrenzen.jsx";
@@ -271,7 +294,7 @@ import { MHeute, MStempel, MobilSchale, verknuepfungFuer } from "./ansichten/mob
 import { aktionenBetreiber } from "./app/aktionen/betreiber.js";
 import { aktionenBetrieb } from "./app/aktionen/betrieb.js";
 import { aktionenPlan } from "./app/aktionen/plan.js";
-import { aktionenStammdaten } from "./app/aktionen/stammdaten.js";
+import { aktionenStammdaten } from "./app/aktionen/stammdaten.js"; import { uebergabenGeaendert } from "./app/verlauf-grenze.js";
 import { aktionenPlanung } from "./app/aktionen/planung.js";
 import { aktionenEinstellungen } from "./app/aktionen/einstellungen.js";
 import { aktionenAusschreibung } from "./app/aktionen/ausschreibung.js";
@@ -280,6 +303,7 @@ import { aktionenZeiterfassung } from "./app/aktionen/zeiterfassung.js";
 import { aktionenBranchen } from "./app/aktionen/branchen.js";
 import { aktionenAssistenz } from "./app/aktionen/assistenz.js";
 import { aktionenAusgaben } from "./app/aktionen/ausgaben.js";
+import { offeneGesuche } from "./lib/tauschgesuche.js";
 
 
 /* Die Palette zusätzlich als CSS-Variablen ausgeben.
@@ -569,7 +593,7 @@ kbd.taste{display:inline-flex; align-items:center; justify-content:center; min-w
 .toast{position:fixed; bottom:24px; left:50%; transform:translateX(-50%); z-index:95;
   background:${C.text}; color:${C.flaeche}; padding:12px 16px; border-radius:var(--r); font-size:13.5px;
   box-shadow:var(--schatten-toast); display:flex; align-items:center; gap:14px;
-  max-width:92vw; animation:auf .2s cubic-bezier(.4,0,.2,1);}
+  width:max-content; max-width:92vw; animation:auf .2s cubic-bezier(.4,0,.2,1);}
 @keyframes auf{from{opacity:0; transform:translate(-50%,10px);} to{opacity:1; transform:translate(-50%,0);}}
 .toast button{border:none; background:transparent; color:${C.accentGlanz}; font-family:inherit;
   font-size:13px; font-weight:650; cursor:pointer; padding:0;}
@@ -590,9 +614,11 @@ kbd.taste{display:inline-flex; align-items:center; justify-content:center; min-w
 /* Rechtstexte: auf dem Telefon steht die Auswahl über dem Text, nicht daneben */
 @media (max-width: 900px){ .rechtsraster{grid-template-columns:1fr !important; gap:16px !important;}
   .rechtsraster > nav{flex-direction:row !important; position:static !important; overflow-x:auto;} }
+/* transition-property:none: allein mit der kurzen Dauer startete jeder Themenwechsel an jedem Element einen Übergang
+   (Vorgabe transition-property:all) — in „Prüfung“ (~19 600 Elemente) sekundenlange Stilberechnung. */
 @media (prefers-reduced-motion: reduce){
   *{animation-duration:.01ms !important; animation-iteration-count:1 !important;
-    transition-duration:.01ms !important;}
+    transition-property:none !important; transition-duration:.01ms !important;}
   .toast-uhr i{animation:none; opacity:.5;}
   .toast{animation:none;}
   .sheet-back{animation:none;}
@@ -676,6 +702,7 @@ ${gestaltStil()}
 ${v4AppVariablen()}
 ${v4AppStil()}
 ${geraeteStil()}
+${rahmenStil()}
 `;
 
 function Betrieb({ sitz, akt }) {
@@ -692,8 +719,8 @@ function Betrieb({ sitz, akt }) {
         <div>
           <H1 sub="Standorte und Bezeichnungen. Stammdaten und Regelwerk führt die Organisationsleitung.">Betrieb</H1>
           <Standorte sitz={sitz} akt={akt} />
-          {/* Jugendarbeitsschutz „mehrschichtig“: auch die Planung (pattern.edit, Nutzerentscheidung). */}
-          {darf(sitz, "pattern.edit") && <JugendschutzSchalter sitz={sitz} akt={akt} />}
+          {/* Jugendarbeitsschutz „mehrschichtig“: die Planung sieht den Stand, ändert ihn nicht (N-08 b, 06.12.2026). */}
+          {darf(sitz, "pattern.edit") && <JugendschutzSchalter sitz={sitz} akt={akt} nurLesen />}
           {/* WP-19.0: Branchenmodule — die Planung sieht den Stand und nutzt eingeschaltete Module, schaltet nicht. */}
           <BranchenModule sitz={sitz} akt={akt} darf={(r) => darf(sitz, r)}
             kontext={{ personenImDienst: (t, daId) => ((besetzung(m, t) || {})[daId] || { personen: [] }).personen }} />
@@ -704,16 +731,14 @@ function Betrieb({ sitz, akt }) {
 
   return (
     <div>
-      <H1 sub="Stammdaten, Einheiten, Qualifikationen, Regelwerk und Rechte.">Betrieb</H1>
+      <H1 sub={`Stammdaten, Tarifwerk und ${mehrzahl(m.einheitLabel)}. Änderungen hier wirken auf Prüfung und Abrechnung.`}>Betrieb</H1>
 
-      {/* Die Reihenfolge folgt jetzt der Häufigkeit, nicht der
-          Entstehungsgeschichte: Was den Vertrag betrifft, steht oben und
-          wird selten angefasst; die tägliche Struktur in der Mitte; die
-          Werkzeuge zuletzt. */}
-      <Abschnitt erste sub="Bindet den Betrieb an Tarif, Standorte und Preis. Änderungen hier wirken auf die Abrechnung.">
-        Vertrag und Standorte</Abschnitt>
+      {/* Referenz 37: oben die Betriebskarte mit den Einheiten und das Tarifwerk (betrieb-ueberblick.jsx); darunter
+          wie bisher nach Häufigkeit: Standorte und Schalter, Stammdaten, Struktur und Regelwerk, Rechte, Werkzeuge. */}
+      <BetriebUeberblick m={m} tarifwerk={<Tarifwerk sitz={sitz} akt={akt} />} />
 
-      <Tarifwerk sitz={sitz} akt={akt} />
+      <Abschnitt sub="Standorte, Erfassung und Freigabe. Änderungen hier wirken auf Planung und Abrechnung.">
+        Standorte und Schalter</Abschnitt>
 
       <Standorte sitz={sitz} akt={akt} />
 
@@ -721,11 +746,16 @@ function Betrieb({ sitz, akt }) {
 
       <OfflineSchalter sitz={sitz} akt={akt} />
 
+      <ResturlaubSchalter sitz={sitz} akt={akt} />
+
       <Einsatzorte sitz={sitz} akt={akt} />
 
       <PlanFreigabeSchalter sitz={sitz} akt={akt} />
 
       <JugendschutzSchalter sitz={sitz} akt={akt} />
+
+      {/* W214 (N-09): Art der Vertretung — nur mit Kennzeichen vom Server, Festlegen nur die Leitung. */}
+      <VertretungArt sitz={sitz} akt={akt} />
 
       {/* WP-19.0: Branchenmodule — Einschalten nur mit org.edit, Wann/Wer und Prüfung beim Server. */}
       <BranchenModule sitz={sitz} akt={akt} darf={(r) => darf(sitz, r)}
@@ -895,7 +925,7 @@ function Betrieb({ sitz, akt }) {
         <CardHead>Daten</CardHead>
         <div style={{ padding: 22, display: "flex", gap: 11, flexWrap: "wrap" }}>
           <Btn onClick={akt.exportCSV}>Monatsplan als CSV</Btn>
-          <Btn onClick={() => window.print()}>Drucken</Btn>
+          {darf(sitz, "plan.view.unit") && <Btn onClick={() => akt.aushangPDF(heute().slice(0, 7), sitz.person.bereich !== "ALLE" ? sitz.person.bereich : (m.einheiten.find((x) => !x.pool) || {}).id)}>Aushangplan drucken</Btn>}
           <Btn onClick={akt.exportJSON}>Sicherung exportieren</Btn>
         </div>
       </Card>
@@ -931,8 +961,8 @@ function Betrieb({ sitz, akt }) {
       <Card style={{ marginTop: 16 }}>
         <CardHead>Protokoll</CardHead>
         <div style={{ maxHeight: 300, overflowY: "auto" }}>
-          {m.protokoll.length === 0 && <div style={{ padding: 26, fontSize: 13.5, color: C.dimmer }}>Noch keine Änderungen.</div>}
-          {m.protokoll.map((l) => (
+          {(m.protokoll || []).length === 0 && <div style={{ padding: 26, fontSize: 13.5, color: C.dimmer }}>Noch keine Änderungen.</div>}
+          {(m.protokoll || []).map((l) => (
             <div key={l.id} style={{ display: "flex", gap: 16, padding: "11px 22px", borderBottom: `1px solid ${C.lineSoft}` }}>
               <span style={{ fontSize: 12, color: C.dimmer, minWidth: 136, ...NUM }}>{l.zeit}</span>
               <span style={{ fontSize: 13.5, color: C.dim }}>{l.text}</span></div>))}
@@ -974,9 +1004,9 @@ function BetriebsratAuswertung({ sitz, melde }) {
   const SPALTEN = [["personen", "Personen"], ["dienste", "Dienste"], ["nachtdienste", "Nachtdienste"], ["sonntagsdienste", "Sonntagsdienste"],
     ["langeDienste", "Dienste über 10 h"], ["ruhezeitUnter11", "Ruhezeit unter 11 h"], ["istStunden", "Ist-Stunden"], ["istErfasst", "Ist erfasst"]];
   if (stand.status === "laedt" || stand.status === "berechnet")
-    return <Card><Leer titel="Die Auswertung wird berechnet" text="Das dauert bei großen Betrieben einen Moment. Die Seite aktualisiert sich von selbst." /></Card>;
+    return <div><H1>Auswertung</H1><Card><Leer titel="Die Auswertung wird berechnet" text="Das dauert bei großen Betrieben einen Moment. Die Seite aktualisiert sich von selbst." /></Card></div>;
   if (!a || !Array.isArray(a.zeilen))
-    return <Card><Leer titel="Keine Auswertung" text={stand.text || "Die Auswertung liefert der Server nur an den Betriebsrat."} /></Card>;
+    return <div><H1>Auswertung</H1><Card><Leer titel="Keine Auswertung" text={stand.text || "Die Auswertung liefert der Server nur an den Betriebsrat."} /></Card></div>;
   const istSpalte = (k) => k === "istStunden" || k === "istErfasst";
   /* † = seit der ersten Ausgabe wurden Zeiten korrigiert; die Zahl bleibt, wie sie ausgegeben wurde.
      ‡ = der Monat wurde ohne diese Zeile eingefroren; ihr Ist bleibt dauerhaft nicht verfügbar (WP-27b, B1). */
@@ -985,11 +1015,11 @@ function BetriebsratAuswertung({ sitz, melde }) {
     const kopf = ["Monat", "Einheit", ...SPALTEN.map(([, l]) => l)].map(csvFeld).join(";");
     /* Einheitsnamen sind frei benennbar: maskiert und gegen Formel-Injection geschützt (WP-27b, B6). */
     const reihen = a.zeilen.map((z) => [csvFeld(z.monat), csvText(einheit(z.einheitId)), ...SPALTEN.map(([k]) => csvFeld(zelle(z, k)))].join(";"));
-    if (lade(`auswertung-betriebsrat-${a.stand}.csv`, [kopf, ...reihen].join("\n"), "text/csv;charset=utf-8")) melde("Auswertung als CSV gespeichert.");
+    if (lade(`auswertung-betriebsrat-${a.stand}.csv`, csvDatei([kopf, ...reihen]), "text/csv;charset=utf-8")) melde("Auswertung als CSV gespeichert.");
   };
   return (
     <div>
-      <H1 sub={`Summen je Monat und ${m.einheitLabel || "Einheit"}, ${a.von} bis ${a.bis}. Unter ${a.mindestgruppe} Personen stehen keine Zahlen; ist eine Einheit gesperrt, fehlt auch die Gesamtzeile des Monats. Die tatsächlichen Zeiten (Ist) erscheinen erst, wenn der Monat abgeschlossen ist, nachträgliches Bestätigen nicht mehr möglich ist und mindestens ${a.mindestgruppe} Personen bestätigt haben. Personen werden nie genannt.${berechnetUm ? ` Berechnet am ${berechnetUm} (höchstens alle paar Minuten neu).` : ""}${a.zeilen.some((z) => z.istKorrigiert) ? " † Seit der ersten Ausgabe wurden bestätigte Zeiten korrigiert; die Zahl bleibt unverändert." : ""}${a.zeilen.some((z) => z.istNichtVerfuegbar) ? " ‡ Ist nicht verfügbar: Der Monat wurde ohne diese Zeile festgeschrieben, ein späteres Ist bleibt aus Datenschutzgründen weg." : ""}`}
+      <H1 sub={`Summen je Monat und ${m.einheitLabel || "Einheit"}, ${a.von} bis ${a.bis}. Unter ${a.mindestgruppe} Personen stehen keine Zahlen; ist eine Einheit gesperrt, fehlt auch die Gesamtzeile des Monats. Die tatsächlichen Zeiten (Ist) erscheinen erst, wenn der Monat abgeschlossen ist, nachträgliches Bestätigen nicht mehr möglich ist und für mindestens ${a.mindestgruppe} Personen eine Ist-Zeit vorliegt. Personen werden nie genannt.${berechnetUm ? ` Berechnet am ${berechnetUm} (höchstens alle paar Minuten neu).` : ""}${a.zeilen.some((z) => z.istKorrigiert) ? " † Seit der ersten Ausgabe wurden Ist-Zeiten korrigiert; die Zahl bleibt unverändert." : ""}${a.zeilen.some((z) => z.istNichtVerfuegbar) ? " ‡ Ist nicht verfügbar: Der Monat wurde ohne diese Zeile festgeschrieben, ein späteres Ist bleibt aus Datenschutzgründen weg." : ""}`}
         right={darf(sitz, "export.data") && <Btn onClick={csv}>Als CSV exportieren</Btn>}>Auswertung</H1>
       <Card>
         <Scrollbereich label="Auswertung für den Betriebsrat, Tabelle je Monat und Einheit">
@@ -1025,6 +1055,8 @@ function AppInnen() {
   const [assist, setAssist] = useState(false);
   const [eskal, setEskal] = useState(null);
   const [warnung, setWarnung] = useState(null);
+  const [ruheWarnungen, setRuheWarnungen] = useState([]); // geteilter Dienst: reine Anzeige (lib/ruhewarnung.js)
+  const [einteilungsfragen, setEinteilungsfragen] = useState([]);   // Abwesenheit trifft Einteilungen
   const [ausgl, setAusgl] = useState(null);
   const [konflikt, setKonflikt] = useState(false);
   /* WP-48.5 Teil 2: Konfliktfrage bzw. „neu laden" auf dem Teilweg (nur mit Fähigkeit `teile`; sonst bleibt beides
@@ -1033,6 +1065,8 @@ function AppInnen() {
   const [teilFenster, setTeilFenster] = useState(false);
   /* WP-22: warnende Befunde, die der Server bestätigt haben will (409). */
   const [fachFrage, setFachFrage] = useState(null);
+  /* W196 (F31 b): Plan-Nachtrag verlangt (409 ABWEICHUNG_VERGANGEN, nur mit CENTRIC_PLAN_NACHTRAG) — Lage samt eingegebener Gründe. */
+  const [nachtragFrage, setNachtragFrage] = useState(null);
   /* Was beim Speichern schiefging. Kein Hinweis, der nach drei Sekunden
      verschwindet — bei ungespeicherter Arbeit ist das die falsche Form. */
   const [nichtGespeichert, setNichtGespeichert] = useState(null);
@@ -1082,13 +1116,38 @@ function AppInnen() {
   }, []);
 
   useEffect(() => {
-    const wieder = () => { setOffline(null); };
+    /* Ein Stand aus dem Speicher des Dienstarbeiters bleibt gekennzeichnet, bis er neu geladen ist (Effekt unten). */
+    const wieder = () => { setOffline((o) => (o && o.geholt ? o : null)); };
     const weg = () => setOffline((o) => o || { geholt: null });
     window.addEventListener("online", wieder);
     window.addEventListener("offline", weg);
     if (typeof navigator !== "undefined" && navigator.onLine === false) weg();
     return () => { window.removeEventListener("online", wieder);
       window.removeEventListener("offline", weg); };
+  }, []);
+
+  /* Veralteter Stand: nach Rückkehr des Netzes, bei Rückkehr in den Vordergrund nach mindestens fünf Minuten und solange
+     der gespeicherte Stand gezeigt wird, den Serverstand nachladen — serverstandNachladen übernimmt nur ohne ausstehende Arbeit. */
+  const serverstandRef = useRef(null);
+  const ausSpeicherRef = useRef(false);
+  ausSpeicherRef.current = !!(offline && offline.geholt);
+  useEffect(() => {
+    let verborgenSeit = null;
+    const nachladen = async () => {
+      if (serverstandRef.current && await serverstandRef.current()) setOffline(null);
+    };
+    const sichtbar = () => {
+      if (document.visibilityState === "hidden") { verborgenSeit = verborgenSeit || Date.now(); return; }
+      const lange = verborgenSeit !== null && Date.now() - verborgenSeit >= 5 * 60000;
+      verborgenSeit = null;
+      if (lange || ausSpeicherRef.current) nachladen();
+    };
+    const vorn = () => { if (ausSpeicherRef.current) nachladen(); };
+    window.addEventListener("online", nachladen);
+    window.addEventListener("focus", vorn);
+    document.addEventListener("visibilitychange", sichtbar);
+    return () => { window.removeEventListener("online", nachladen); window.removeEventListener("focus", vorn);
+      document.removeEventListener("visibilitychange", sichtbar); };
   }, []);
 
   useEffect(() => {
@@ -1305,8 +1364,9 @@ function AppInnen() {
           selbstAbgleich: SP.teilwegAktiv() } : {}) });
       },
       onFachbefunde: (d) => setFachFrage(d),
+      onNachtrag: (lage) => setNachtragFrage(lage),
       onFehler: (lage) => setNichtGespeichert(lage),
-      onGespeichert: (b) => { zustellungAnstossen(b); },
+      onGespeichert: (b) => { zustellungAnstossen(b); setNichtGespeichert(SP.lageNachSpeichern); },   // W9-B7: Regelsperre; auch Störung nach erneutem Senden
       onServerstand: (st) => setDb((s) => vertragsstandUebernehmen(s, st)),
       /* WP-48.5 Teil 2 (nur Teilweg): Frage je Zelle/Feld bzw. „neu laden". Bestand der Schreibvorgang nur aus dem
          automatischen Lauf beim Öffnen (Urlaubshinweis, WP-48-GB) und hat die Person seitdem nichts geändert, wird
@@ -1328,7 +1388,13 @@ function AppInnen() {
     });
   }, [db, zustellungAnstossen, teilLokalUebernehmen]);
 
-  const melde = useCallback((t) => { setHinweis(t); setTimeout(() => setHinweis(null), 3000); }, []);
+  /* „Rückgängig“ in der Meldung gehört zu genau der Änderung, die mit ihr entstand (oder ausdrücklich mitgegeben wird).
+     Nach einer abgewiesenen Eingabe entsteht kein Schritt, also kein Knopf — er nähme sonst eine frühere Änderung zurück. */
+  const [angebot, setAngebot] = useState(null); const [meldeNr, setMeldeNr] = useState(0);
+  const neuerSchritt = useRef(null); const genannterSchritt = useRef(undefined);   // melde(text, null): nie ein Knopf
+  const melde = useCallback((t, schritt) => { genannterSchritt.current = schritt; setHinweis(t); setMeldeNr((n) => n + 1); setTimeout(() => setHinweis(null), 3000); }, []);
+  useLayoutEffect(() => { setAngebot(genannterSchritt.current === undefined ? neuerSchritt.current : genannterSchritt.current); }, [meldeNr]);
+  useLayoutEffect(() => { neuerSchritt.current = null; });
 
   const sitz = useMemo(() => {
     if (!db || !db.session) return null;
@@ -1388,7 +1454,8 @@ function AppInnen() {
     let faellig = [];
     try { faellig = urlaubshinweiseFaellig(m, heute()); }
     catch (e) { return; }
-    if (!faellig.length) return;
+    /* E-14: Nur im Modus „automatisch“ still beim Öffnen; „nach Bestätigung“ zeigt das Band, „aus“ nichts. */
+    if (!urlaubshinweisAblauf({ darfAnlegen: true, demo: SP.zugangsdaten()?.demo === true, faellig: faellig.length, m }).automatisch) return;
     urlaubsLauf.current = true;
     urlaubsLaeufe.current += 1;
 
@@ -1401,6 +1468,23 @@ function AppInnen() {
     melde(`${faellig.length} ${faellig.length === 1 ? "Hinweis" : "Hinweise"} zum Resturlaub verschickt.`);
   }, [db, sitz]);
 
+
+  /* E-14: Band „N Hinweise fällig – Jetzt verschicken“ (Modus „nach Bestätigung“, Vorgabe). Verschickt erst auf Klick. */
+  const resturlaubBand = useMemo(() => {
+    if (!db || !sitz || !sitz.mandant || !urlaubshinweiseAnlegen(sitz, SP.zugangsdaten())) return 0;
+    let n = 0;
+    try { n = urlaubshinweiseFaellig(sitz.mandant, heute()).length; } catch { return 0; }
+    return urlaubshinweisAblauf({ darfAnlegen: true, demo: SP.zugangsdaten()?.demo === true, faellig: n, m: sitz.mandant }).band ? n : 0;
+  }, [db, sitz]);
+  const resturlaubVerschicken = () => {
+    const m = sitz.mandant;
+    const n = resturlaubBand;
+    setDb((s2) => {
+      const erg = urlaubshinweiseAnwenden(s2, m.id, heute());
+      return erg ? erg.bestand : s2;
+    });
+    melde(`${n} ${n === 1 ? "Hinweis" : "Hinweise"} zum Resturlaub verschickt.`);
+  };
 
   const [themaZaehler, setThemaZaehler] = useState(0);
   /* Betreiber haben keine Person, an der die Wahl hängt: Ihre Wahl gilt für dieses Gerät
@@ -1444,27 +1528,30 @@ function AppInnen() {
         return 3;
       } catch { return 5; }
     };
-    const upd = (fn) => setDb((s) => { if (!s) return s; verlauf.current = [s, ...verlauf.current].slice(0, verlaufTiefe(s));
-      const next = fn(s); return next === s ? s : { ...next, stand: (s.stand || 0) + 1 }; });
+    const upd = (fn) => setDb((s) => { if (!s) return s;
+      const next = fn(s); if (uebergabenGeaendert(s, next)) verlauf.current = [];
+      else if (next !== s) { neuerSchritt.current = s; verlauf.current = [s, ...verlauf.current].slice(0, verlaufTiefe(s)); }   // abgewiesen: kein Schritt
+      return next === s ? s : { ...next, stand: (s.stand || 0) + 1 }; });
     /** Ändert den aktuellen Mandanten und schreibt einen Protokolleintrag. */
     const mUpd = (fn, text) => upd((s) => {
       const mid = s.session.mandantId;
-      return { ...s, mandanten: s.mandanten.map((m) => {
+      const mandanten = s.mandanten.map((m) => {
         if (m.id !== mid) return m;
         const next = fn(m);
         /* Beschäftigte bekommen das Protokoll vom Server nicht mit (siehe
            bestandFuerRolle). Ohne den Rückfall auf die leere Liste brach
            hier jede Änderung einer beschäftigten Person — „next.protokoll
            is not iterable" — und am Telefon ging kein Antrag mehr hinaus. */
-        return text ? { ...next, protokoll: [{ id: uid("l"), zeit: new Date().toLocaleString("de-DE"), text }, ...(next.protokoll || [])].slice(0, 200) } : next;
-      }) };
+        return text && next !== m ? { ...next, protokoll: [{ id: uid("l"), zeit: new Date().toLocaleString("de-DE"), text }, ...(next.protokoll || [])].slice(0, 200) } : next;   // abgewiesen: kein Eintrag
+      });
+      return mandanten.every((m, i) => m === s.mandanten[i]) ? s : { ...s, mandanten };
     });
     const bLog = (s, text) => ({ ...s, protokoll: [{ id: uid("l"), zeit: new Date().toLocaleString("de-DE"), text }, ...(s.protokoll || [])].slice(0, 300) });
     const jetzt = () => new Date().toLocaleString("de-DE");
-    /** Wer gerade bestätigt — für das Bestätigungsprotokoll. */
-    const wer = () => ({ personId: sitz && sitz.person ? sitz.person.id : null,
-      name: sitz && sitz.person ? `${sitz.person.vorname} ${sitz.person.nachname}` : "unbekannt",
-      rolle: sitz ? sitz.rolle : null });
+    /** Wer gerade bestätigt — für das Bestätigungsprotokoll. Der Server setzt Wer und Rolle beim Speichern
+        ohnehin selbst (rechte.mjs, bestaetigungenZusammen); der Stand hier gilt auch ohne Server und soll
+        deshalb dieselbe Rolle tragen: die der Person. */
+    const wer = () => handelndePerson(sitz);
 
     /* Die Antworten des Servers auf Stempel übernehmen (WP-07: auch für
        Stempel aus dem Puffer, die später durchkamen). Mehrere Quittungen
@@ -1485,13 +1572,21 @@ function AppInnen() {
             SP.teilwegUebernehmen(neu.teilAntwort);
             const naechster = { ...mig.bestand, session: jetzt.session, stand: (jetzt.stand || 0) + 1 };
             zuletztGeschrieben.current = abbildVon(naechster);
+            verlauf.current = [];
             setDb(naechster);
-            return;
+            return true;
           }
         } catch { /* nachladen gescheitert: lokal spiegeln */ }
       }
+      if (!spiegeln) return false;   // nur nachladen (Effekt „Veralteter Stand“): nichts zu spiegeln
       upd(spiegeln);
+      /* Der Server hat geschrieben: Ältere Stände gelten nicht mehr. „Rückgängig“ zeigte sonst z. B. den exportierten Monat
+         wieder als offen, obwohl er gesperrt bleibt. */
+      setDb((s) => { verlauf.current = []; return s; });
+      return false;
     };
+    serverstandRef.current = serverstandNachladen;
+    modulstandBeobachten(serverstandNachladen, undefined, melde);
     const stempelUebernehmen = async (pid, eintraege) => {
       if (!eintraege.length) return;
       /* Gab es danach nichts Ungespeichertes, ist der lokale Stand der
@@ -1503,10 +1598,10 @@ function AppInnen() {
         && abbildVon(ref.current) === zuletztGeschrieben.current;
       const meldungVon = ({ art, erg }) => {
         const kz = (erg.markierungen || []).map((x) => MARKIERUNG_TEXT[x] || x);
-        return `${art === "start" ? "Eingestempelt" : "Ausgestempelt"} ${erg.zeit}${erg.ort ? ` · ${erg.ort}` : ""}${kz.length ? ` · ${kz.join(", ")}` : ""}${erg.offline ? " · bestätigt" : ""}`;
+        return `${art === "start" ? "Eingestempelt" : "Ausgestempelt"} ${erg.zeit}${erg.ort ? ` · ${erg.ort}` : ""}${kz.length ? ` · ${kz.join(", ")}` : ""}${erg.offline ? " · übertragen" : ""}`;
       };
       const meldung = eintraege.length === 1 ? meldungVon(eintraege[0])
-        : `${eintraege.length} Stempel bestätigt · zuletzt: ${meldungVon(eintraege[eintraege.length - 1])}`;
+        : `${eintraege.length} Stempel übertragen · zuletzt: ${meldungVon(eintraege[eintraege.length - 1])}`;
       /* Geschrieben hat der Server. Bisher wurde seine Antwort lokal
          eingetragen — das änderte den Bestand, der Speicher-Effekt
          schickte daraufhin den ganzen Bestand per PUT mit dem alten
@@ -1567,11 +1662,19 @@ function AppInnen() {
       melde(meldung);
     };
 
+    /* Einrichtungsassistent: Nach einer Absage des Servers zurück auf den Stand davor — nur, wenn davor nichts offen war. */
+    const standZuruecknehmen = (alt) => {
+      SP.allesAusstehendeVerwerfen();
+      const naechster = { ...alt, session: ref.current.session, stand: (ref.current.stand || 0) + 1 };
+      zuletztGeschrieben.current = abbildVon(naechster);
+      if (verlauf.current[0] === alt) verlauf.current = verlauf.current.slice(1);
+      setDb(naechster); setNichtGespeichert(null);
+    };
     /* WP-39: Kontext fuer die Aktionen in src/app/aktionen/ (dieselben Werte wie bisher im Abschluss). */
-    const aktKontext = { bLog, db, jetzt, mUpd, melde, ref, serverstandNachladen, setAntragVon, setAssist, setAusgabe, setAusgl, setDetail, setEinf, setEskal, setImp, setKmd, setKrank, setMehrfach, setNotizDlg, setNwDlg, setSchnell, setVerfDlg, setView, setVorbelegung, setWarnung, setWizard, setWunschDlg, sitz, stempelUebernehmen, upd, wer, ym,
+    const aktKontext = { bLog, db, jetzt, mUpd, melde, ref, serverstandNachladen, setAntragVon, setAssist, setAusgabe, setAusgl, setDetail, setEinf, setEinteilungsfragen, setEskal, setImp, setKmd, setKrank, setMehrfach, setNotizDlg, setNwDlg, setSchnell, setVerfDlg, setView, setVorbelegung, setWarnung, setWizard, setWunschDlg, sitz, stempelUebernehmen, upd, wer, ym, standZuruecknehmen,
       /* akt entsteht erst mit diesem useMemo: beim Aufruf lesen, nicht beim Aufbau. */
       get akt() { return akt; } };
-    return {
+    return mitRuheWarnung({
       /* Kurze Rückmeldung am unteren Rand. Bausteine, die selbst mit dem
          Server reden, brauchen sie — bisher hatte nur AppInnen sie. */
       melde,
@@ -1596,7 +1699,7 @@ function AppInnen() {
       abmelden: abmeldenMitHinweis,
       verbindungTrennen: abmeldenMitHinweis,
       zurueck: () => { if (!verlauf.current.length) return melde("Nichts rückgängig zu machen.");
-        const [l, ...r] = verlauf.current; verlauf.current = r; setDb(l); melde("Rückgängig gemacht."); },
+        const [l, ...r] = verlauf.current; verlauf.current = r; setDb(l); melde("Rückgängig gemacht.", r[0]); },
 
       ...aktionenBetreiber(aktKontext),
       ...aktionenBetrieb(aktKontext),
@@ -1609,8 +1712,8 @@ function AppInnen() {
       ...aktionenZeiterfassung(aktKontext),
       ...aktionenBranchen(aktKontext),
       ...aktionenAssistenz(aktKontext),
-      ...aktionenAusgaben(aktKontext),
-    };
+      ...aktionenAusgaben(aktKontext), entwurfKontext: () => aktKontext, /* P18-10: Kontext der EntwurfAnsicht (Monatsplan) */
+    }, () => ((ref.current || {}).mandanten || []).find((x) => x.id === ref.current.session.mandantId) || null, setRuheWarnungen);
   }, [melde, ym, sitz]);
 
   /* WP-07: Stempelpuffer — senden beim Start, bei Netz und im Vordergrund;
@@ -1619,7 +1722,9 @@ function AppInnen() {
   aktRef.current = akt;
   const [, setPufferStand] = useState(0);
   useEffect(() => SP.stempelBeobachten(() => setPufferStand((n) => n + 1)), []);
-  useEffect(() => SP.stempelSyncEinrichten((ev, d) => { if (aktRef.current) aktRef.current.stempelQuittung(ev, d); }), []);
+  useEffect(() => SP.stempelSyncEinrichten((ev, d) => { if (aktRef.current) aktRef.current.stempelQuittung(ev, d); },
+    (liste) => { if (aktRef.current) aktRef.current.stempelFremd(liste); }), []);
+  usePersoenlicheWirkung(sitz, setView);
 
   /* WP-37: Verknüpfungen des Manifests (/?ansicht=meine, /?ansicht=krank).
      Einmal je Seitenaufruf, sobald die Person angemeldet ist; die Angabe
@@ -1648,8 +1753,11 @@ function AppInnen() {
     try {
       const offen = m.anfragen.filter((a) => a.status === "offen" && a.typ !== "einsatz").length;
       if (offen) z.antraege = offen;
-      const boerse = m.anfragen.filter((a) => a.typ === "tausch" && a.status === "offen" && !a.partnerId).length;
+      const boerse = offeneGesuche(m.anfragen, heute()).length;
       if (boerse) z.boerse = boerse;
+      /* Meldungen auf offene Schichten erzeugen keine Mitteilung: Wer vergibt, sieht sie sonst erst beim Nachsehen. */
+      const vergaben = darf(sitz, "plan.edit.unit") || darf(sitz, "plan.edit.all") ? wartendeVergaben(m, heute()) : 0;
+      if (vergaben) z.offene = vergaben;
       const nl = nachweisLage(m);
       if (nl.abgelaufen.length) { z.nachweise = nl.abgelaufen.length; w.nachweise = true; }
       const bef = befundeFuer(sitz, pruefen(m, heute(), addDays(heute(), 13))).filter((b) => b.schwere === "danger").length;
@@ -1674,7 +1782,7 @@ function AppInnen() {
     return (<><style>{bauStyles()}</style>
       <Ladefehlerseite ladefehler={ladefehler} onNeuLaden={() => window.location.reload()}
         onDemoAnlegen={async () => {
-          try { await SP.bestandAnlegen(null, demobestand(), "demo"); window.location.reload(); }
+          try { await SP.bestandAnlegen(null, demoAnlage(), "demo"); window.location.reload(); }
           catch (e) { setLadefehler(String(e.message || e)); }
         }}
         onAbmelden={abmeldenMitHinweis} /></>);
@@ -1703,6 +1811,7 @@ function AppInnen() {
         </div>
         <div className="pulsiert" style={{ height: 240, borderRadius: "var(--v4-r-mittel)",
           background: C.flaeche, border: `1px solid ${C.lineSoft}` }} />
+        <LesefensterStand />
         <div className="nurLeser" role="status" aria-live="polite">CENTRIC wird geladen</div>
       </div>
     </div></>);
@@ -1711,9 +1820,11 @@ function AppInnen() {
 
   const istBetreiber = sitz.rolle === "betreiber";
   const erlaubt = ([, , recht]) => ansichtErlaubt(sitz, recht);
-  const nav = istBetreiber ? NAV_BETREIBER : NAV_KUNDE.filter(erlaubt);
+  /* W203 (A-6): „Auswertung (Betriebsrat)“ heißt nach der erfassten Vertretung (rollenName). */
+  const navName = ([id, label, recht]) => [id, vertretungText(label, sitz.mandant), recht];
+  const nav = istBetreiber ? NAV_BETREIBER : NAV_KUNDE.filter(erlaubt).map(navName);
   const bereiche = istBetreiber ? [] : BEREICHE
-    .map((b) => ({ ...b, views: b.views.filter(erlaubt) })).filter((b) => b.views.length);
+    .map((b) => ({ ...b, views: b.views.filter(erlaubt).map(navName) })).filter((b) => b.views.length);
   const aktiveView = nav.some(([id]) => id === view) ? view : nav[0][0];
   const aktBereich = bereiche.find((b) => b.views.some(([id]) => id === aktiveView)) || bereiche[0];
   const r = istBetreiber ? ROLLEN[0] : rolle(sitz.person.rolle);
@@ -1769,25 +1880,27 @@ function AppInnen() {
   /* B-P3: Die Leiste „Nicht gespeichert“ (mit Ausweg: Datei sichern, neu anmelden, neu laden) und das Konfliktfenster
      gelten in beiden Schalen — vorher nur in der Rechneransicht, am Telefon scheiterte Speichern ohne stehenden Hinweis. */
   const nichtGespeichertLeiste = (
-    <NichtGespeichert lage={nichtGespeichert} melde={melde}
+    <NichtGespeichert lage={nichtGespeichert} melde={melde} personen={sitz.mandant && sitz.mandant.personen}
       aufGeloest={() => setNichtGespeichert(null)}
       onKonflikt={() => { const d = SP.konfliktLage(); if (d) setKonflikt({ ...d, meiner: ref.current }); else if (SP.konfliktOhneAbsage()) verwerfenMitRueckfrage(); }} />);
   const konfliktBlock = konflikt ? (
     <Konfliktfenster lage={konflikt} melde={melde}
       onSchliessen={() => { setKonflikt(false); if (SP.konfliktLage() || SP.konfliktOhneAbsage()) setNichtGespeichert(SP.ausstehend()); }}
-      onUebernehmen={() => {
-        /* Denselben Stand noch einmal schicken. Erst mit dieser Entscheidung
-           übernimmt speicher.js den ETag aus der Absage (vorher Sendesperre),
-           der zweite Versuch läuft also gegen den aktuellen Stand und geht durch. */
+      onUebernehmen={(uebernehmen) => {
+        /* Den eigenen Stand noch einmal schicken, ohne das, was der Server nie annimmt (app/uebernahme.js). Erst mit
+           dieser Entscheidung übernimmt speicher.js den ETag aus der Absage (vorher Sendesperre). Erfolg meldet erst
+           das gelungene Speichern. */
         SP.konfliktLoesen("meins");
         setNichtGespeichert((l) => (l && l.art === "konfliktOffen" ? null : l));
-        SP.schreib(ref.current, { durch: "Übernahme nach Konflikt", sofort: true,
-          onFehler: (l) => setNichtGespeichert(l) });
+        const setzen = (b) => { const n = { ...b, stand: (ref.current.stand || 0) + 1 }; zuletztGeschrieben.current = abbildVon(n); ref.current = n; setDb(n); return n; };
         setKonflikt(false);
-        melde("Dein Stand wurde übernommen.");
+        uebernehmen({ stand: () => ref.current, setzen, schreib: SP.schreib, melde,
+          onFehler: (l) => setNichtGespeichert(l), onRest: (r) => setKonflikt({ nachUebernahme: r }) });
       }} />) : null;
 
-  if (zeigeMobil) return (
+  /* ANW-T03-1: dieselbe Leiste oben in jedem offenen Blatt (ui/leisten.jsx BlattHinweis) — sonst lag sie hinter dem Blatt. */
+  const blattHinweis = nichtGespeichert ? nichtGespeichertLeiste : null;
+  if (zeigeMobil) return (<BlattHinweis.Provider value={blattHinweis}>
     <div className={`sw-root${sitz.person.kontrastmodus ? " feldmodus" : ""}`}>
       <style>{bauStyles()}</style>
       <div style={{display:"none"}}><i /><i /><i /><i /></div>
@@ -1795,13 +1908,13 @@ function AppInnen() {
         {/* B-P2: Auch am Telefon sagt die Leiste, dass ein gespeicherter Stand ohne Verbindung gezeigt wird.
             B-P3: ebenso die Leiste „Nicht gespeichert“ (gescheitertes Speichern). */}
         <MobilSchale sitz={sitz} akt={akt} dialoge={dialogBlock} startTab={mobilStart}
-          hinweise={<><Offlineleiste lage={offline} />{nichtGespeichertLeiste}</>}
+          hinweise={<><Offlineleiste lage={offline} m={sitz.mandant} ym={ym} />{nichtGespeichertLeiste}</>}
           aufRechner={() => setRechnerAnsicht(true)} />
       </div>
-      {konfliktBlock}
-    </div>);
+      {konfliktBlock}{einf && !istBetreiber && <Einfuehrung sitz={sitz} akt={akt} gehZu={(v) => { setRechnerAnsicht(true); setView(v); }} onClose={() => setEinf(false)} />}
+    </div></BlattHinweis.Provider>);
 
-  return (
+  return (<BlattHinweis.Provider value={blattHinweis}>
     <div className={`sw-root${dicht ? " dicht" : ""}${fokus ? " fokus" : ""}${!istBetreiber && sitz.person.kontrastmodus ? " feldmodus" : ""}`}>
       <style>{bauStyles()}</style>
       <a href="#inhalt" className="sprung">Zum Inhalt springen</a>
@@ -1893,17 +2006,21 @@ function AppInnen() {
 
           <main className="bereich" id="inhalt" tabIndex={-1}
             aria-label={`Ansicht ${aktiveView}`}>
-          {!istBetreiber && <Testablauf mandant={sitz.mandant} darfEinrichten={darf(sitz, "org.edit")} />}
-          <Offlineleiste lage={offline} />
+          {!istBetreiber && SP.zugangsdaten()?.demo !== true && <Testablauf mandant={sitz.mandant} darfEinrichten={darf(sitz, "org.edit")} />}
+          <Offlineleiste lage={offline} m={sitz.mandant} ym={ym} />
           {nichtGespeichertLeiste}
+          {!istBetreiber && <StempelHinweis />}
+          {!istBetreiber && <BrGeltungHinweis sitz={sitz} />}
+          {!istBetreiber && <ResturlaubBand anzahl={resturlaubBand} onVerschicken={resturlaubVerschicken} />}
+          {!istBetreiber && <BestandGroesseHinweis groesse={(SP.zugangsdaten() || {}).bestandGroesse} />}
           {teilLage && !teilFenster && <TeilwegLeiste zustand={teilLage} onOeffnen={() => setTeilFenster(true)} />}
           {schmal && !mobilOk && (
             <Card style={{ padding: 20, marginBottom: 20, background: C.warnLight }}>
               <div style={{ fontSize: 14.5, fontWeight: 600, marginBottom: 6 }}>Für Tablet und Rechner ausgelegt</div>
               <div style={{ fontSize: 13.5, color: C.dim, lineHeight: 1.5 }}>
                 Planung, Verwaltung und Abrechnung arbeiten mit breiten Tabellen. Auf dem Telefon ist
-                {istBetreiber ? " diese Konsole" : " „Meine Schichten"} die vorgesehene Ansicht — dort ist alles enthalten,
-                was im Dienst gebraucht wird.
+                {istBetreiber ? " alles bedienbar, auf einem breiteren Bildschirm aber übersichtlicher." : " „Meine Schichten“ die vorgesehene Ansicht — dort ist alles enthalten,"}
+                {istBetreiber ? "" : " was im Dienst gebraucht wird."}
               </div>
               {!istBetreiber && <div style={{ marginTop: 14 }}>
                 <Btn kind="primary" onClick={() => setView("meine")}>Zu meinen Schichten</Btn></div>}
@@ -1933,13 +2050,15 @@ function AppInnen() {
               {aktiveView === "rechner" && <Mandantenrechner db={db} />}
             {aktiveView === "pakete" && <Pakete db={db} akt={akt} />}
             {aktiveView === "tarife" && <BetreiberTarife db={db} akt={akt} />}
+            {aktiveView === "meldungen" && <BetreiberMeldungen />}
+            {aktiveView === "rueckmeldungen" && <BetreiberRueckmeldungen />}
             {aktiveView === "zweifaktor" && <BetreiberZweifaktor ui={{ H1, Card, CardHead, Btn, Inp, Field }} />}
             </>
           ) : (<>
             {aktiveView === "meine" && <MeineSchichten sitz={sitz} akt={akt} ym={ym} />}
             {aktiveView === "lage" && <Lagebild sitz={sitz} oeffneTag={setTag} akt={akt} />}
             {aktiveView === "plan" && <Monatsplan sitz={sitz} ym={ym} setYm={setYm} oeffneTag={setTag} akt={akt} schmal={schmal}
-              standortId={standortId} setStandortId={setStandortId} />}
+              standortId={standortId} setStandortId={setStandortId} entwurf={<EntwurfAnsicht sitz={sitz} ym={ym} kontext={akt.entwurfKontext()} />} />}
             {aktiveView === "einsatz" && <Einsatzplan sitz={sitz} ym={ym} setYm={setYm} akt={akt} oeffnePerson={setPerson} />}
             {aktiveView === "folge" && <Schichtfolge sitz={sitz} akt={akt} />}
             {aktiveView === "dienste" && <Dienstarten sitz={sitz} akt={akt} />}
@@ -1947,11 +2066,19 @@ function AppInnen() {
             {aktiveView === "personal" && <Personal sitz={sitz} ym={ym} akt={akt} oeffnePerson={setPerson}
               standortId={standortId} setStandortId={setStandortId} />}
             {/* WP-18: Einladungen — nur mit Rollenvergabe und nicht im Demozugang; der Server prüft erneut. */}
+            {/* B3-2: gemeinsame Zugangscodes und Schritte zum persönlichen Zugang — nur die Leitung; der Server prüft erneut. */}
+            {aktiveView === "personal" && sitz.person && sitz.person.rolle === "leitung" && !(SP.zugangsdaten() || {}).demo
+              && <ZugangsUebergang sitz={sitz} oeffnePerson={setPerson} />}
             {aktiveView === "personal" && darf(sitz, "roles.assign") && !(SP.zugangsdaten() || {}).demo
               && <Einladungen sitz={sitz} />}
-            {aktiveView === "planstand" && <div><H1 rubrik="Planung"
-              sub="Jede Änderung nach der Freigabe im Vergleich zum damaligen Stand. Beantwortet die häufigste Frage im Schichtbetrieb.">
-              Planstand · {MON[Number(ym.slice(5)) - 1]} {ym.slice(0, 4)}</H1>
+            {aktiveView === "personal" && sitz.person && sitz.person.rolle === "leitung" && !(SP.zugangsdaten() || {}).demo
+              && <EigenenZugangSperren onAbmelden={akt.abmelden} />}
+            {/* Entscheidung 12.12.2026 19:00 Nr. 6: Zugangsliste — dieselbe Sicht wie Einladungen; der Server prüft erneut. */}
+            {aktiveView === "personal" && darf(sitz, "roles.assign") && !(SP.zugangsdaten() || {}).demo
+              && <Zugangsliste />}
+            {aktiveView === "planstand" && <div><H1 rubrik="Planung" right={<MonatsKnopf ym={ym} setYm={setYm} />}
+              sub="Jede Änderung nach der Freigabe, im Vergleich zum damaligen Stand.">
+              Planstand</H1>
               <Planstand sitz={sitz} ym={ym} akt={akt} /></div>}
             {aktiveView === "quals" && <Qualifikationsmatrix sitz={sitz} akt={akt} />}
             {aktiveView === "kompetenzen" && <Kompetenzen sitz={sitz} akt={akt} />}
@@ -1965,11 +2092,11 @@ function AppInnen() {
             {aktiveView === "einstellungen" && <Einstellungen sitz={sitz} akt={akt} gehZu={setView} />}
             {aktiveView === "hilfe" && <Hilfe sitz={sitz} gehZu={setView} />}
             {aktiveView === "datenschutz" && <div>
-              <H1 sub="Aufbewahrungsfristen, Löschlauf und Auskunft nach Artikel 15. Was hier steht, ist nachgerechnet — die Vorschau benutzt denselben Code wie die Ausführung.">
+              <H1 sub="Aufbewahrungsfristen, Löschlauf und Auskunft nach Artikel 15.">
                 Datenschutz</H1>
               <Datenschutz sitz={sitz} akt={akt} /></div>}
             {aktiveView === "rechtliches" && <div>
-              <H1 sub="Impressum, Datenschutzerklärung, Geschäftsbedingungen und die Unterlagen zur Auftragsverarbeitung. Änderungen an diesen Texten geschehen an einer Stelle — im Ordner rechtliches/ — und erscheinen hier.">
+              <H1 sub="Impressum, Datenschutzerklärung, Geschäftsbedingungen und Auftragsverarbeitung an einem Ort.">
                 Rechtliches</H1>
               <Rechtliches flaeche /></div>}
             {aktiveView === "selbstplan" && <Selbstplanung sitz={sitz} akt={akt} gehZu={setView} />}
@@ -1980,6 +2107,7 @@ function AppInnen() {
             {aktiveView === "uebergabe" && <Schichtuebergabe sitz={sitz} akt={akt} />}
             {aktiveView === "belastbarkeit" && <Belastbarkeit sitz={sitz} akt={akt} oeffneTag={setTag} />}
             {aktiveView === "mitnahme" && <Datenmitnahme sitz={sitz} akt={akt} />}
+            {aktiveView === "start" && <RueckmeldungErinnerung sitz={sitz} gehZu={setView} />}
             {aktiveView === "start" && <Prioritaeten sitz={sitz} akt={akt} gehZu={setView} oeffneTag={setTag} />}
             {aktiveView === "zeitachse" && <Zeitachse sitz={sitz} oeffneTag={setTag} akt={akt} />}
             {aktiveView === "aushang" && <SchwarzesBrett sitz={sitz} akt={akt} />}
@@ -1990,10 +2118,13 @@ function AppInnen() {
             {aktiveView === "verteilung" && <Verteilung sitz={sitz} ym={ym} />}
             {aktiveView === "jahr" && <Jahresansicht sitz={sitz} ym={ym} oeffnePerson={setPerson} />}
             {aktiveView === "buch" && <Dienstbuch sitz={sitz} akt={akt} />}
-            {aktiveView === "abrechnung" && <Abrechnungsdaten sitz={sitz} ym={ym} akt={akt} />}
-            {aktiveView === "pruef" && <Pruefung sitz={sitz} ym={ym} setYm={setYm} oeffneTag={setTag} />}
+            {aktiveView === "abrechnung" && <Abrechnungsdaten sitz={sitz} ym={ym} setYm={setYm} akt={akt} />}
+            {aktiveView === "pruef" && <Pruefung sitz={sitz} ym={ym} setYm={setYm} oeffneTag={setTag} akt={akt} />}
             {aktiveView === "brauswertung" && <BetriebsratAuswertung sitz={sitz} melde={melde} />}
+            {aktiveView === "brmodule" && <BetriebsratModule sitz={sitz} />}
             {aktiveView === "betrieb" && <Betrieb sitz={sitz} akt={akt} />}
+            {aktiveView === "module" && <ModulArbeitsplatz sitz={sitz} akt={akt} />}
+            {aktiveView === "modulplan" && <ModulPlanung sitz={sitz} akt={akt} />}
           </>)}
           </main>
             {/* Offen ist die Tour, wenn sie ausdrücklich offen steht — oder
@@ -2042,13 +2173,19 @@ function AppInnen() {
       {/* Der Warndialog steht zuletzt: Er öffnet sich aus anderen Blättern
           heraus (Krankmeldung, Personalakte) und muss über ihnen liegen. */}
       {warnung && !istBetreiber && <Warndialog sitz={sitz} vorgang={warnung} onClose={() => setWarnung(null)} />}
+      {!istBetreiber && <Einteilungsfragen fragen={einteilungsfragen} setFragen={setEinteilungsfragen}
+        m={sitz.mandant} akt={akt} />}
+      {!istBetreiber && <RuheWarnung warnungen={ruheWarnungen} onClose={() => setRuheWarnungen([])} />}
 
       <Sheet open={!!ausgabe} onClose={() => setAusgabe(null)} titel={ausgabe ? ausgabe.titel : ""} width={740}>
-        {ausgabe && (<>
+        {/* W153: Ein Hinweis (z. B. Löschlauf „Nicht ausführbar“) ist Lesetext, keine Datei zum Kopieren — ohne Feld, ohne Knopf. */}
+        {ausgabe && ausgabe.hinweis && String(ausgabe.inhalt).split("\n\n").map((absatz, i) => <p key={i}>{absatz}</p>)}
+        {ausgabe && !ausgabe.hinweis && (<>
           <div style={{ fontSize: 13.5, color: C.dim, marginBottom: 14, lineHeight: 1.5 }}>
             In dieser Umgebung lässt sich keine Datei speichern. Inhalt markieren und kopieren.</div>
           <textarea readOnly value={ausgabe.inhalt} onFocus={(e) => e.target.select()} className="inp"
             style={{ height: 340, fontFamily: "ui-monospace, monospace", fontSize: 12 }} /></>)}
+        {ausgabe && ausgabe.begleit && <textarea readOnly rows={8} value={ausgabe.begleit} aria-label="Begleitdatei: nicht geprüfte Ist-Zeiten" onFocus={(e) => e.target.select()} className="inp" />}
       </Sheet>
 
       {tabs.length > 0 && (
@@ -2062,7 +2199,7 @@ function AppInnen() {
                 borderRadius: "var(--v4-r-pille)", background: C.danger, color: istDunkel() ? C.bg : "#fff", fontSize: 9.5, fontWeight: 700,
                 display: "flex", alignItems: "center", justifyContent: "center", padding: "0 3px" }}>{ungelesen}</span>}
             </span>Post</button>}
-          {!istBetreiber && <button onClick={() => akt.oeffneKrankmeldung(sitz.person.id)}>
+          {!istBetreiber && sitz.person.rolle !== "betriebsrat" && <button onClick={() => akt.oeffneKrankmeldung(sitz.person.id)}>
             <span className="glyph" style={{ color: C.danger, display: "flex" }}><Icon n="krank" size={20} /></span>Krank</button>}
         </nav>)}
 
@@ -2090,9 +2227,9 @@ function AppInnen() {
           }} />)}
 
       {fachFrage && sitz && sitz.mandant && (
-        <Bestaetigungsfrage lage={fachFrage} m={sitz.mandant}
+        <Bestaetigungsfrage lage={fachFrage} m={sitz.mandant} rolle={krankRolle(sitz)}
           onSchliessen={() => { setFachFrage(null); melde("Nicht gespeichert — die Änderung braucht eine Bestätigung."); }}
-          onBestaetigen={(gelesen, gesammelt) => {
+          onBestaetigen={(gelesen, gesammelt, begruendung) => {
             /* Die Einträge kommen ins Bestätigungsprotokoll; die Änderung des
                Bestands löst den nächsten Speichervorgang aus — mit Bestätigung. */
             if (gesammelt) {
@@ -2107,21 +2244,46 @@ function AppInnen() {
             }
             const wer = { personId: sitz.person.id, name: `${sitz.person.vorname} ${sitz.person.nachname}`, rolle: sitz.person.rolle };
             const best = { eintraege: fachFrage.fachbefunde.map((f) => ({ personId: f.personId, datum: f.datum, dienstId: f.dienstId,
-              befunde: f.befunde })), gelesen, grundArt: null };
+              befunde: f.befunde })), gelesen, grundArt: begruendung ? "sonstiges" : null, grundText: begruendung };
             setDb((alt) => ({ ...alt, mandanten: alt.mandanten.map((mm) => (mm.id === sitz.mandant.id
               ? bestaetigungVermerken(mm, best, wer, "speichern") : mm)) }));
             setFachFrage(null);
           }} />)}
 
-      {hinweis && (
-        <div className="toast" role="status" aria-live="polite">
+      {/* W196 (F31 b): je vergangener Zelle ein Pflicht-Grund (bestehende Bausteine); kein Konfliktfenster. Abgeschlossener Monat: nur die Meldung. */}
+      {nachtragFrage && (
+        <Fenster titel="Plan-Nachtrag" onClose={() => { setNachtragFrage(null); setNichtGespeichert(SP.ausstehend()); }}>
+          <div style={{ padding: "12px 24px 24px" }}>
+            <p style={{ fontSize: 13.5, lineHeight: 1.6, margin: "0 0 12px" }}>{nachtragFrage.text}</p>
+            {nachtragFrage.zellen.map((z) => {
+              const [pid, tag] = z.split("|");
+              const pp = sitz && sitz.mandant ? sitz.mandant.personen.find((x) => x.id === pid) : null;
+              return (<Field key={z} label={`Grund: ${pp ? `${pp.vorname} ${pp.nachname}` : "Person"}, ${tag.split("-").reverse().join(".")}`}>
+                <textarea className="inp" rows={2} required maxLength={NACHTRAG_GRUND_MAX} value={(nachtragFrage.gruende || {})[z] || ""}
+                  onChange={(e) => { const v = e.target.value; setNachtragFrage((f) => (f ? { ...f, gruende: { ...(f.gruende || {}), [z]: v } } : f)); }} />
+              </Field>);
+            })}
+            <div style={{ display: "flex", gap: 8, justifyContent: "flex-end" }}>
+              <Btn onClick={() => { setNachtragFrage(null); setNichtGespeichert(SP.ausstehend()); }}>{nachtragFrage.zellen.length ? "Abbrechen" : "Schließen"}</Btn>
+              {nachtragFrage.zellen.length > 0 && (
+                <Btn kind="primary" disabled={nachtragFrage.zellen.some((z) => !String((nachtragFrage.gruende || {})[z] || "").trim())}
+                  onClick={() => { const g = nachtragFrage.gruende || {}; setNachtragFrage(null);
+                    SP.nachtragSenden(g).then((r) => { if (r && r.ok) melde("Gespeichert — mit Plan-Nachtrag."); }); }}>Mit Grund speichern</Btn>)}
+            </div>
+          </div>
+        </Fenster>)}
+      {/* W196 Ende */}
+
+      {/* Die Live-Region steht immer im Dokument (wie in der Telefonschale): eine erst mit dem Text entstehende wird oft überhört. */}
+      <div role="status" aria-live="polite">{hinweis && (
+        <div className="toast">
           <span style={{ flex: 1 }}>{hinweis}</span>
-          {verlauf.current.length > 0 && (<>
+          {angebot && verlauf.current[0] === angebot && (<>
             <button onClick={() => { akt.zurueck(); setHinweis(null); }}>Rückgängig</button>
             <span className="toast-uhr"><i /></span>
           </>)}
-        </div>)}
-    </div>);
+        </div>)}</div>
+    </div></BlattHinweis.Provider>);
 }
 
 /** Öffentlicher Einstieg — der Fehlerauffang liegt über allem. */

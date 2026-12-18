@@ -95,12 +95,21 @@ function kalenderGueltig(j, mo, t) {
   return `${j}-${pad(mo)}-${pad(t)}`;
 }
 
+/** E-2: feste Hinweise zum ungültigen Eintritt (ohne Zellwert). */
+const EINTRITT_GRUND = {
+  "jahr-zweistellig": "Eintritt mit zweistelliger Jahreszahl: bitte vierstellig angeben (TT.MM.JJJJ); das Jahrhundert wird nicht geraten.",
+  zahl: "Eintritt ist eine Zahl statt eines Datums (etwa eine Excel-Seriennummer): bitte als Datum TT.MM.JJJJ angeben.",
+};
+
 /**
  * Datum aus einer Zelle: `{ wert }`, `{ leer: true }` oder `{ ungueltig: true }`. Strenge Kalenderprüfung wie IMP-1
  * (31.02. und 2024-02-30 sind ungültig); nie Ersatz durch „heute" bei einem nicht lesbaren Wert.
  * Excel-Datumszellen: Seriennummer im Datumssystem 1900. Der Parser (IMP-2) rechnet 1904er-Mappen bereits beim Lesen
  * auf 1900 um; hier wird NICHT mehr umgerechnet (sonst Doppelverschiebung um 1462 Tage). Vorschau und Übernahme
  * tragen dasselbe ISO-Datum (Freigabe Betreiber IMP-3).
+ * E-2 (IMPORT-RESTLISTE-2026-12): Zweistellige Jahre („01.02.26“) und Zahlen als Text oder Zahlzelle („45658“) bleiben ungültig,
+ * weil jede Deutung geraten wäre (1926 oder 2026; Seriennummer im System 1900 oder 1904, oder gar keine). `grund` benennt den Fall
+ * nur für einen Hinweis an der Zeile; der Wert wird nie übernommen.
  */
 export function datumAusZelle(z) {
   if (z && typeof z === "object" && z.typ === "datum") {
@@ -112,7 +121,8 @@ export function datumAusZelle(z) {
     }
     z = String(z.text ?? "");
   }
-  if (typeof z === "number" || typeof z === "boolean" || (z && typeof z === "object")) return { ungueltig: true };
+  if (typeof z === "number") return { ungueltig: true, grund: "zahl" };
+  if (typeof z === "boolean" || (z && typeof z === "object")) return { ungueltig: true };
   const t = zellText(z);
   if (!t) return { leer: true };
   const iso = t.match(/^(\d{4})-(\d{2})-(\d{2})$/);
@@ -120,8 +130,16 @@ export function datumAusZelle(z) {
   let w = null;
   if (iso) w = kalenderGueltig(Number(iso[1]), Number(iso[2]), Number(iso[3]));
   else if (de) w = kalenderGueltig(Number(de[3]), Number(de[2]), Number(de[1]));
-  return w ? { wert: w } : { ungueltig: true };
+  if (w) return { wert: w };
+  if (/^\d{1,2}\.\d{1,2}\.\d{2}$/.test(t)) return { ungueltig: true, grund: "jahr-zweistellig" };
+  if (/^\d{1,7}([.,]\d+)?$/.test(t)) return { ungueltig: true, grund: "zahl" };
+  return { ungueltig: true };
 }
+
+/** Vorgaben für neue Personen ohne Angabe in der Datei — Übernahme und Vorschau rechnen dieselben Werte. */
+export const FUNKTION_VORGABE = "Fachkraft";
+export const vorgabeWochenstunden = (m) => (m && m.einstellungen && Number.isFinite(m.einstellungen.sollWochenstunden)
+  ? m.einstellungen.sollWochenstunden : 40);
 
 /** Datum für die Vorschau: genau der Wert, der gespeichert würde, als TT.MM.JJJJ; leer → „nicht angegeben". */
 export const datumAnzeige = (iso) => (typeof iso === "string" && /^\d{4}-\d{2}-\d{2}$/.test(iso)
@@ -238,12 +256,15 @@ export function analysieren({ mandant, zeilen, zuordnung, heute }) {
     if (!werte.nachname) fehler.push("Nachname fehlt");
     if (!werte.vorname) fehler.push("Vorname fehlt");
     if (!werte.einheit) fehler.push("Einheit fehlt");
+    /* Zweimal eingefügte Kopfzeile: sonst entstünde die Person „Vorname Nachname“ (und mit ihr die Einheit „Einheit“). */
+    if (PFLICHT_SPALTEN.every((f) => norm(werte[f]) === norm(kopf[zu[f]]))) fehler.push("Wiederholte Kopfzeile");
     if (werte.email && !EMAIL.test(werte.email)) fehler.push("E-Mail ungültig");
     for (const [k, v] of Object.entries(werte)) if (v.length > 200) fehler.push(`${k} zu lang`);
     werte.qualifikationen = qualifikationenAusText(zellText(hol("qualifikationen", z)));
     if (qualifikationenZuGross(werte.qualifikationen)) fehler.push("Qualifikationen zu umfangreich");
     const ein = datumAusZelle(hol("eintritt", z));
     if (ein.ungueltig) fehler.push("Eintrittsdatum ungültig");
+    if (ein.ungueltig && Object.prototype.hasOwnProperty.call(EINTRITT_GRUND, ein.grund)) hinweise.push(EINTRITT_GRUND[ein.grund]);
     /* Leer und optional -> null; nie „heute" (Entscheidung 2026-11-09). */
     werte.eintritt = ein.wert ?? null;
     const std = zahlAusZelle(hol("wochenstunden", z), 0, 60);
@@ -408,7 +429,7 @@ export function anwenden(mandant, plan, { neueId, heute, haken = null, orgEdit =
     ...(Array.isArray(m.qualifikationen) ? m.qualifikationen : [])].filter(Boolean).map((x) => String(x.id)));
   const id = (praefix) => { let x; do x = neueId(praefix); while (vergeben.has(x)); vergeben.add(x); return x; };
   const { einheitNachName, qualifikationNachName } = orgAnlegen(m, plan, { id, orgEdit });
-  const soll = m.einstellungen && Number.isFinite(m.einstellungen.sollWochenstunden) ? m.einstellungen.sollWochenstunden : 40;
+  const soll = vorgabeWochenstunden(m);
   const neueIds = [];
   let i = 0;
   for (const n of plan.neu) {
@@ -421,7 +442,7 @@ export function anwenden(mandant, plan, { neueId, heute, haken = null, orgEdit =
        braucht ein Datum und ist kein Eintritt: dafür gilt der Tag der Übernahme. */
     const eintritt = w.eintritt ?? null;
     const anker = eintritt || heute;
-    const p = { id: id("p"), vorname: w.vorname, nachname: w.nachname, funktion: w.funktion || "Fachkraft",
+    const p = { id: id("p"), vorname: w.vorname, nachname: w.nachname, funktion: w.funktion || FUNKTION_VORGABE,
       email: w.email || "", personalnummer: w.personalnummer || "",
       zugehoerigkeit: [{ ab: anker, einheitId: eid }], eintritt, austritt: null,
       wochenstunden: w.wochenstunden ?? soll, urlaubsanspruch: w.urlaubsanspruch ?? 30, urlaubsuebertrag: 0, stundenuebertrag: 0,

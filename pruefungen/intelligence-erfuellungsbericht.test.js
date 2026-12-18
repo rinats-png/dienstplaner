@@ -580,3 +580,20 @@ describe("E7: rein, Kalender, Grenzen", () => {
     expect(/Date\.now|new Date|Math\.random|process\.|require\(|fetch\(|writeFile|localStorage/.test(code)).toBe(false);
   });
 });
+
+describe("C3: gezählt werden nur Vorgaben, die im Monat gelten", () => {
+  const mit = (extra) => () => ({ ...gruen(), vorgaben: [{ ...Z("v-muss", "N", "muss"), ...extra }] });
+  const muss = (extra) => { const { m, r } = lauf(mit(extra), "2026-12"); return kat(erfuellungsbericht(m, r), "muss"); };
+
+  it("abgelaufen, noch nicht gültig oder den ganzen Monat ausgenommen: keine Vorgabe, nie „erfüllt“", () => {
+    for (const extra of [{ gueltigBis: "2026-11-30" }, { gueltigAb: "2027-01-01" },
+      { ausnahmen: { zeitraeume: [{ von: "2026-11-15", bis: "2027-01-15" }] } }])
+      expect(muss(extra), JSON.stringify(extra)).toMatchObject({ status: "nicht-bewertbar", grund: "keine_vorgabe", vorgaben: 0 });
+  });
+
+  it("an mindestens einem Tag des Monats gültig: zählt", () => {
+    for (const extra of [{}, { gueltigBis: "2026-12-01" }, { gueltigAb: "2026-12-31" },
+      { ausnahmen: { zeitraeume: [{ von: "2026-12-01", bis: "2026-12-30" }] } }])
+      expect(muss(extra), JSON.stringify(extra)).toMatchObject({ status: "erfuellt", vorgaben: 1 });
+  });
+});

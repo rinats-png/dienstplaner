@@ -118,7 +118,11 @@ describe("V4 Regel: nie weiße Schrift auf dem Akzent", () => {
   });
   it("kein color: \"#fff\" in Abhängigkeit von der Auswahl auf accent (Schnellwahl)", () => {
     expect(app).not.toMatch(/color: schnell === id \? "#fff"/);
-    expect(app).toContain("color: schnell === id ? C.aufAkzent : C.dim");
+    /* W3 (W4-Abnahme 44): Die Schnellwahl in „Mein Plan“ ist jetzt die Klasse m-filter (start-stil.js); die gewählte Pille
+       trägt dort var(--v4-auf-akzent) auf var(--v4-accent), nie #fff. */
+    expect(app).toContain('className={`m-filter${schnell === id ? " an" : ""}`}');
+    expect(lies("src/app/start-stil.js"))
+      .toMatch(/\.m-filter\.an\{background:var\(--v4-accent\); border-color:var\(--v4-accent\); color:var\(--v4-auf-akzent\)/);
   });
   it("Knöpfe mit accent-Hintergrund und #fff in zwei Zeilen: BE-Kachel, Übernehmen, Push", () => {
     expect(app).not.toMatch(/background: C\.accent, color: "#fff"/);

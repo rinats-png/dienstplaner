@@ -7,13 +7,15 @@
    (pruefungen/modul-<id>.test.js).
 
    Fachliche Regeln stehen hier nicht. Bis zur Nutzerentscheidung ist jedes
-   Modul „geplant", lässt sich nicht einschalten, und jede Branchenregel ist
-   vorläufig — höchstens ein Hinweis, nie eine Sperre.
+   Modul „vorlaeufig" mit Abnahme (Betreiberentscheidung 2026-12-02) und wirkt
+   erst je Betrieb (gebucht, eingeschaltet, Mitbestimmung bestätigt). Der
+   Status „geplant" bleibt der fail-closed-Pfad (Fixture). Jede Branchenregel
+   ist vorläufig — höchstens ein Hinweis, nie eine Sperre.
    ========================================================================== */
 import { describe, it, expect } from "vitest";
 import {
   BRANCHENMODULE, MODUL_STATUS, PARAMETER_TYPEN, modulVon, modulGebucht, modulEinstellung, modulAktiv,
-  modulParameter, pruefeModulEinstellung, pruefeModulRegistry, branchenmoduleZusammen,
+  modulParameter, pruefeModulEinstellung, pruefeModulRegistry, branchenmoduleZusammen, pruefeModulStatus,
 } from "../server/lib/branchenmodule.mjs";
 import {
   REGELN_BRANCHEN, BRANCHEN_BEFUNDART, branchenregel, pruefeBranchenkatalog, stufeFuerBranchenregel,
@@ -28,7 +30,10 @@ import { branchenbestand, schreibeAls } from "./hilfen/branchenbetrieb.mjs";
 const ZWOELF = ["posten", "wachbuch", "objektbericht", "bereichsplan", "pflegequal", "bereitschaftsdienst",
   "geteilterdienst", "funktionsdienst", "rotation", "anlagen", "maschinenqual", "kontimodelle"];
 
-/** Ein Testmodul, das sich einschalten lässt — die echten sind bis zur Entscheidung „geplant". */
+/** Die echte Registry mit Status „geplant" (Fixture für den fail-closed-Pfad; die echten Module stehen seit 2026-12-02 auf „vorlaeufig"). */
+const GEPLANT = BRANCHENMODULE.map((x) => Object.freeze({ ...x, status: "geplant" }));
+
+/** Ein Testmodul, das sich einschalten lässt (Registry-Kopie mit eigenem Eintrag). */
 const TESTMODUL = Object.freeze({
   id: "testmodul", merkmal: "testmodul", name: "Testmodul", pakete: ["sicherheit"], status: "vorlaeufig",
   abhaengigVon: [], mitbestimmung: false, datenfelder: [], regelIds: [],
@@ -107,8 +112,27 @@ describe("Aktivierung je Betrieb", () => {
     expect(modulAktiv(betrieb(["sicherheit"], {}), "testmodul", MIT_TEST)).toBe(false);          // Vorgabe: aus
     expect(modulAktiv(betrieb([], an), "testmodul", MIT_TEST)).toBe(false);                      // Paket abbestellt
     expect(modulAktiv(betrieb(["sicherheit"], { testmodul: { an: "ja" } }), "testmodul", MIT_TEST)).toBe(false);
-    /* Ein geplantes Modul wirkt nie, auch wenn ein Schalter gespeichert ist. */
-    expect(modulAktiv(betrieb(["sicherheit"], { posten: { an: true } }), "posten")).toBe(false);
+    /* Ein geplantes Modul wirkt nie, auch wenn ein Schalter gespeichert ist (Fixture). */
+    expect(modulAktiv(betrieb(["sicherheit"], { posten: { an: true } }), "posten", GEPLANT)).toBe(false);
+    /* Echte Registry (vorlaeufig): wirkt je Betrieb — gebucht und eingeschaltet, sonst nicht. */
+    expect(modulAktiv(betrieb(["sicherheit"], { posten: { an: true } }), "posten")).toBe(true);
+    expect(modulAktiv(betrieb(["sicherheit"], {}), "posten")).toBe(false);                       // nicht eingeschaltet
+    expect(modulAktiv(betrieb([], { posten: { an: true } }), "posten")).toBe(false);             // Paket nicht gebucht
+    expect(modulAktiv(betrieb(["pflege"], { posten: { an: true } }), "posten")).toBe(false);     // falsches Paket
+    /* Mitbestimmungsmodul: ohne gespeicherte Bestätigung wirkt es auch eingeschaltet nicht (G6). */
+    expect(modulAktiv(betrieb(["sicherheit"], { wachbuch: { an: true } }), "wachbuch")).toBe(false);
+    const best = { an: true, eingeschaltetAm: "2026-12-02T08:00:00.000Z", mitbestimmung: { grundlage: "BV 1/2026", bestaetigtAm: "2026-12-02T08:00:00.000Z" } };
+    expect(modulAktiv(betrieb(["sicherheit"], { wachbuch: best }), "wachbuch")).toBe(true);
+  });
+
+  it("die echten Module stehen auf „vorlaeufig“ mit Abnahme 2026-12-02 und bestehen pruefeModulStatus", () => {
+    for (const x of BRANCHENMODULE) {
+      expect(x.status, x.id).toBe("vorlaeufig");
+      expect(x.abnahme?.datum, x.id).toBe("2026-12-02");
+      expect(x.abnahme?.nachweis.trim().length, x.id).toBeGreaterThan(0);
+    }
+    expect(pruefeModulStatus()).toEqual([]);
+    expect(pruefeModulStatus(GEPLANT)).toEqual([]);                                              // „geplant“ braucht keine Abnahme
   });
 
   it("Parameter: Vorgaben aus der Registry, gültige gespeicherte Werte gewinnen, ungültige fallen zurück", () => {
@@ -168,7 +192,13 @@ describe("Schreiben der Moduleinstellungen (Server, RECHTEMATRIX)", () => {
     expect(branchenmoduleZusammen(a, neu(a, ["x"]), SITZ, true, MIT_TEST).grund).toMatch(/Branchenmodul/);
     const ohnePaket = { ...a, pakete: [] };
     expect(branchenmoduleZusammen(ohnePaket, neu(ohnePaket, { testmodul: { an: true } }), SITZ, true, MIT_TEST).grund).toMatch(/nicht gebucht/);
-    expect(branchenmoduleZusammen(a, neu(a, { posten: { an: true } }), SITZ, true).grund).toMatch(/noch nicht verfügbar/);
+    /* Status „geplant“ (Fixture): nicht einschaltbar. */
+    expect(branchenmoduleZusammen(a, neu(a, { posten: { an: true } }), SITZ, true, GEPLANT).grund).toMatch(/noch nicht verfügbar/);
+    /* Echte Registry (vorlaeufig): einschaltbar, wenn gebucht; ungebucht weiter abgewiesen. */
+    expect(branchenmoduleZusammen(a, neu(a, { posten: { an: true } }), SITZ, true).grund).toBeUndefined();
+    expect(branchenmoduleZusammen(ohnePaket, neu(ohnePaket, { posten: { an: true } }), SITZ, true).grund).toMatch(/nicht gebucht/);
+    /* Mitbestimmungsmodul: Einschalten ohne Bestätigung abgewiesen. */
+    expect(branchenmoduleZusammen(a, neu(a, { wachbuch: { an: true } }), SITZ, true).grund).toMatch(/Mitbestimmung/);
   });
 
   it("Ausschalten geht immer — auch nach Abbestellen des Pakets", () => {
@@ -185,11 +215,16 @@ describe("Schreiben der Moduleinstellungen (Server, RECHTEMATRIX)", () => {
   });
 
   it("über den Schreibweg des Servers: Leitung und Kundenrolle schalten, Planung und Schichtverantwortung nicht", () => {
-    /* Die echten Module sind geplant: Einschalten wird abgewiesen — für jede Rolle mit org.edit. */
+    /* Die echten Module sind „vorlaeufig“: Einschalten je Betrieb geht für jede Rolle mit org.edit — das Mitbestimmungsmodul nur mit Bestätigung. */
     const g = branchenbestand({ pakete: ["sicherheit"] });
     for (const r of ["LT", "KD"]) {
       const v = schreibeAls(g, r, (m) => { m.einstellungen.branchenmodule = { wachbuch: { an: true } }; });
-      expect(v.verweigert, r).toMatch(/noch nicht verfügbar/);
+      expect(v.verweigert, r).toMatch(/Mitbestimmung/);
+      const ok = schreibeAls(g, r, (m) => { m.einstellungen.branchenmodule = { posten: { an: true } }; });
+      expect(ok.verweigert, r).toBeFalsy();
+      expect(ok.mandanten[0].einstellungen.branchenmodule.posten, r).toMatchObject({ an: true });
+      const ungebucht = schreibeAls(branchenbestand({ pakete: [] }), r, (m) => { m.einstellungen.branchenmodule = { posten: { an: true } }; });
+      expect(ungebucht.verweigert, r).toMatch(/nicht gebucht/);
     }
     /* Planung: kein org.edit — der gespeicherte Stand bleibt, nichts wird eingeschaltet. */
     const pl = schreibeAls(g, "PL", (m) => { m.einstellungen.branchenmodule = { wachbuch: { an: true } }; });
