@@ -81,8 +81,8 @@ export function PlanGutachten({ ym, sitz, oeffneTag = null, zeigeVerbessern = ()
     if (GUTACHTEN_ROLLEN.includes(rolle)) status().then((w) => { if (aktiv) setFrei(w === true); }).catch(() => {});
     return () => { aktiv = false; };
   }, [status, rolle]);
-  /* Ein Gutachten gehört zu genau einem Monat. */
-  useEffect(() => { nr.current++; setS({ busy: false, ergebnis: null, meldung: "" }); }, [ym]);
+  /* Ein Gutachten gehört zu genau einem Monat; beim Verlassen laufende Auftragsabfragen beenden. */
+  useEffect(() => { const z = nr; z.current++; setS({ busy: false, ergebnis: null, meldung: "" }); return () => { z.current++; }; }, [ym]);
   if (!frei || !GUTACHTEN_ROLLEN.includes(rolle)) return null;
   const holen = async () => {
     const meins = ++nr.current;

@@ -21,12 +21,15 @@ import { lesbar } from "../ui/thema.js";
 import { FEST_EINGEPLANT_TEXT } from "../ansichten/anheftungen.jsx";
 import { UebersichtStil, Kopf } from "./uebersichten.jsx";
 import { handbuchStand, kuerzelVon, welleText } from "./uebersichten-daten.js";
+import { RECHTSTEXTE_ANGEZEIGT } from "../rechtstexte-anzeige.js";
 
 /* -------------------------------- 03 Hilfe ------------------------------ */
+const RECHT_KURZ = { impressum: "Impressum", datenschutz: "Datenschutz", agb: "AGB", avv: "AVV", vvz: "VVZ" };
 const HILFE_WEGE = [
   { ziel: "handbuch", icon: "buch", ton: "blau", titel: "Handbuch", text: "Jede Ansicht, jeder Begriff, jede Regel" },
   { ziel: "ablauf", icon: "pruefliste", ton: "", titel: "Ablauf", text: "Was noch fehlt, in der richtigen Reihenfolge" },
-  { ziel: "rechtliches", icon: "schild", ton: "violett", titel: "Rechtliches", text: "Impressum, Datenschutz, AVV" },
+  { ziel: "rechtliches", icon: "schild", ton: "violett", titel: "Rechtliches",
+    text: RECHTSTEXTE_ANGEZEIGT.map((id) => RECHT_KURZ[id]).filter(Boolean).join(", ") || "Rechtliche Angaben" },
 ];
 /** Drei Kopfkarten; gehZu wie die bisherigen Wege „Öffnen“. */
 export function HilfeWege({ gehZu }) {
