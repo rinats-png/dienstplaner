@@ -1,4 +1,5 @@
 import { arbeitszeitverteilungWertFehler, AZV_UNGUELTIG_CODE } from "../lib/arbeitszeitverteilung.mjs";
+import { FAHRZEIT_UNGUELTIG_CODE } from "../lib/fahrzeiten-wert.mjs";
 import { vorgangAusKopf, istNachfolger, schreibvorgangMerken } from "../lib/put-vermerk.mjs";
 import { urlaubsfelderWertFehler, URLAUB_UNGUELTIG_CODE } from "../lib/urlaubsanspruch.mjs";
 import { urlaubskontoAktion, urlaubskontenAusGespeichert, URLAUBSKONTO_RUMPF } from "../lib/urlaubskonto.mjs";
@@ -3044,6 +3045,10 @@ async function behandeln(req, context, ctx) {
         if (zuSchreiben.verweigert && zuSchreiben.code === STARTSALDO_UNGUELTIG_CODE) {
           await protokoll("schreiben", ks, "abgewiesen", "stundenuebertrag: ungültige Wertform", wer);
           return antwort({ fehler: "Der Bestand ist ungültig.", text: zuSchreiben.verweigert, code: STARTSALDO_UNGUELTIG_CODE }, 422);
+        }
+        if (zuSchreiben.verweigert && zuSchreiben.code === FAHRZEIT_UNGUELTIG_CODE) {
+          await protokoll("schreiben", ks, "abgewiesen", "fahrzeiten: ungültige Wertform", wer);
+          return antwort({ fehler: "Der Bestand ist ungültig.", text: zuSchreiben.verweigert, code: FAHRZEIT_UNGUELTIG_CODE }, 422);
         }
         if (zuSchreiben.verweigert && zuSchreiben.code === AZV_UNGUELTIG_CODE) {
           await protokoll("schreiben", ks, "abgewiesen", "arbeitszeitverteilung: ungültige Wertform", wer);

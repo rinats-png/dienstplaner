@@ -134,7 +134,7 @@ export function aktionenZeiterfassung(k) {
         const alt = (m.fahrzeiten || {})[k] || {};
         const neu = { ...alt };
         if (feld === "unterbrechungen") {
-          const liste = String(wert).split(/[^0-9]+/).map(Number).filter((n) => n > 0);
+          const liste = String(wert).split(/[^0-9]+/).map(Number).filter((n) => n > 0 && n <= 10080).slice(0, 24);
           if (liste.length) neu.unterbrechungen = liste; else delete neu.unterbrechungen;
         } else if (feld === "kennzeichen") {
           const t = String(wert).trim();
@@ -145,6 +145,7 @@ export function aktionenZeiterfassung(k) {
           else {
             const n = Number(roh);
             if (!Number.isFinite(n) || n < 0) { melde("Nicht gespeichert: Bitte eine Zahl ab 0 eingeben."); return m; }
+            if (n > 10080) { melde("Nicht gespeichert: Mehr als 10080 Minuten (eine Woche) gibt es nicht."); return m; }
             neu[feld] = Math.round(n);
           }
         }

@@ -28,6 +28,7 @@ import { auszahlungGedeckt } from "./engine/plan.mjs";
 import { RANG, pruefeRollenwechsel } from "./rollenvergabe.mjs";
 import { ABGELEITETE_PERSONENFELDER } from "./planungsregeln.mjs";
 import { arbeitszeitverteilungWertFehler, AZV_UNGUELTIG_CODE } from "./arbeitszeitverteilung.mjs";
+import { fahrzeitenWertFehler, FAHRZEIT_UNGUELTIG_CODE } from "./fahrzeiten-wert.mjs";
 import { vorlaeufigAufgaben } from "./plan-vorlaeufig.mjs";
 import { urlaubshinweiseSchuetzen, resturlaubEinstellungZusammen } from "./resturlaub-hinweise.mjs";
 import { urlaubskontenAusGespeichert } from "./urlaubskonto.mjs";
@@ -2398,6 +2399,9 @@ export function zusammenfuehren(gespeichert, uebermitteltRoh, sitzung, optionen 
   /* Ebenso die Wertform der Arbeitszeitverteilung (Entscheidung 2026-12-12 Nr. 1, arbeitszeitverteilung.mjs). */
   const azvform = ergebnis && !ergebnis.verweigert ? arbeitszeitverteilungWertFehler(gespeichert, ergebnis) : null;
   if (azvform) ergebnis = { verweigert: azvform, code: AZV_UNGUELTIG_CODE, status: 422 };
+  /* Lenk- und Ruhezeiten: Wertform (fahrzeiten-wert.mjs). */
+  const fahrform = ergebnis && !ergebnis.verweigert ? fahrzeitenWertFehler(gespeichert, ergebnis) : null;
+  if (fahrform) ergebnis = { verweigert: fahrform, code: FAHRZEIT_UNGUELTIG_CODE, status: 422 };
   /* Urlaubsangaben: Wertform; übernommene Ansprüche vergangener Jahre bleiben. */
   const urlform = ergebnis && !ergebnis.verweigert ? urlaubsfelderWertFehler(gespeichert, ergebnis, Number(heuteBerlin().slice(0, 4))) : null;
   if (urlform) ergebnis = { verweigert: urlform, code: URLAUB_UNGUELTIG_CODE, status: 422 };
