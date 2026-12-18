@@ -435,7 +435,7 @@ export function MPlan({ sitz, akt, oeffnen, startTag, startGenutzt }) {
                     outline: d === heute() ? `2px solid ${C.accent}` : "none" }}>
                   <span style={{ fontSize: 12, color: C.dim, ...NUM }}>{Number(String(d).slice(8))}</span>{" "}
                   {(da || t.abwesenheit) && <span style={{ fontSize: 11, fontWeight: 700, ...NUM,
-                    color: da ? lesbar(da.farbe) : lesbar(abwArt(t.abwesenheit.art).farbe) }}>
+                    color: da ? lesbar(da.farbe, 5.5) : lesbar(abwArt(t.abwesenheit.art).farbe, 5.5) }}>
                     {da ? da.kurz : abwArt(t.abwesenheit.art).kurz}</span>}
                 </div>);
             })}
@@ -1141,7 +1141,7 @@ export function MobilSchale({ sitz, akt: aktRoh, aufRechner, dialoge, startTab, 
               <div style={{ fontSize: 13, color: C.dim, marginTop: 4, lineHeight: 1.45 }}>{a.text}</div>
               <div style={{ display: "flex", gap: 10, marginTop: 12 }}>
                 {[["mail", "E-Mail", w.mail], ["push", "Gerät", w.push]].map(([weg, label, an]) => (
-                  <button key={weg} onClick={() => akt.setzeZustellung(p.id, id, weg, !an)}
+                  <button key={weg} aria-pressed={!!an} onClick={() => akt.setzeZustellung(p.id, id, weg, !an)}
                     style={{ flex: 1, padding: "10px 12px", borderRadius: "var(--v4-r-mittel)", minHeight: 44,
                       border: `1px solid ${an ? C.accent : C.line}`, cursor: "pointer",
                       background: an ? C.accentLight : "transparent", color: an ? C.accent : C.dim,

@@ -165,7 +165,7 @@ export const startStil = () => `
 /* W4-Abnahme 44/45: kleine Filterpillen in „Mein Plan“; „Frei beantragen“ dunkel (Tinte auf Fläche, im Dunkelthema damit
    hell), „Krank melden“ neutral wie die Referenz. */
 .m-filter{font:inherit; font-size:13px; font-weight:500; padding:5px 12px; border-radius:var(--v4-r-pille); cursor:pointer;
-  background:var(--v4-flaeche); border:1px solid var(--v4-line); color:var(--st-dim);}
+  background:var(--v4-flaeche); border:1px solid var(--v4-steuer); color:var(--st-dim);}
 .m-filter.an{background:var(--v4-accent); border-color:var(--v4-accent); color:var(--v4-auf-akzent); font-weight:600;}
 .btn.m-tinte{background:var(--v4-text); border-color:var(--v4-text); color:var(--v4-flaeche);}
 .btn.m-tinte:hover{background:var(--v4-text); color:var(--v4-flaeche); opacity:.9;}
