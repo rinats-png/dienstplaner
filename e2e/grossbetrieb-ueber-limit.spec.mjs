@@ -143,7 +143,7 @@ test.describe.serial(`Großbetrieb über dem Anfragelimit (${MODUS})`, () => {
       if (m === "GET") return;
       if (u.pathname === "/api/bestand" && m === "PUT") s.voll.push({ status: r.status(), bytes: (r.request().postData() || "").length, body: s.mitKoerper ? r.request().postData() : undefined });
       else if (u.pathname === "/api/bestand/teile" && m === "POST") s.teile.push({ status: r.status(), code: await r.json().then((j) => j.code || null).catch(() => null),
-        inhalt: (() => { try { const b = r.request().postDataJSON(); return `zellen ${(b.zellen || []).map((z) => `${z.feld}:${z.k}=${z.neu}`).join(",")} kern ${Object.keys(b.kern || {}).join(",")} eintraege ${(b.eintraege || []).length} anhaengen ${Object.entries(b.anhaengen || {}).map(([f, l]) => `${f} ${l.length}`).join(",")}`; } catch { return "?"; } })() });
+        inhalt: (() => { try { const b = r.request().postDataJSON(); return `zellen ${(b.zellen || []).map((z) => `${z.feld}:${z.k}=${z.neu}`).join(",")} kern ${Object.keys(b.kern || {}).join(",")} eintraege ${Object.entries(b.eintraege || {}).map(([f, l]) => `${f} ${Array.isArray(l) ? l.length : 0}`).join(",")} anhaengen ${Object.entries(b.anhaengen || {}).map(([f, l]) => `${f} ${l.length}`).join(",")}`; } catch { return "?"; } })() });
       if (!/anmelden|abmelden/.test(u.pathname)) s.schreib.push(`${m} ${u.pathname} ${r.status()}`);
     });
     const t0 = Date.now();
@@ -452,7 +452,7 @@ test.describe.serial(`Großbetrieb über dem Anfragelimit (${MODUS})`, () => {
     wege.push(`Grenzbetrieb, Einstellung ändern: ${weg_(s, n1)}`);
     expect(s.voll, "kein Voll-PUT dank eintraege.personen (T-05)").toEqual([]);
     expect(s.teile.every((x) => x.status === 200), "alle Teil-PUT angenommen").toBe(true);
-    expect(s.teile.some((x) => /eintraege [1-9]/.test(x.inhalt)), "personen-Änderung als Eintrag übertragen").toBe(true);
+    expect(s.teile.some((x) => /eintraege personen [1-9]/.test(x.inhalt)), "personen-Änderung als Eintrag übertragen").toBe(true);
     await s.page.reload({ waitUntil: "load" });
     await geheZu(s.page, "Einstellungen");
     await expect(s.page.getByRole("tab", { name: wert === "kompakt" ? "Kompakt" : "Komfortabel", selected: true })).toHaveCount(1);

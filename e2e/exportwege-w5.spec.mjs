@@ -20,7 +20,7 @@ const formelFrei = (csv) => csv.replace(/^\uFEFF/, "").split(/\r?\n/).every((z) 
 /** Bei 1440 stehen die Bereiche oben (navigation „Bereiche“), die Ansichten darunter („Ansichten in …“). */
 async function gehe(page, bereich, ansicht) {
   await page.getByRole("navigation", { name: "Bereiche" }).getByRole("button", { name: new RegExp(`^${bereich}( \\d+)?$`) }).click();
-  await page.getByRole("navigation", { name: `Ansichten in ${bereich}` }).getByRole("button", { name: ansicht, exact: true }).click();
+  await page.getByRole("navigation", { name: `Ansichten in ${bereich}` }).getByRole("button", { name: new RegExp(`^${ansicht}( \\d+)?$`) }).click();
   await page.waitForLoadState("networkidle", { timeout: 15000 }).catch(() => {});
 }
 
@@ -136,6 +136,11 @@ test.describe("Exportwege", () => {
 
   test("X7 Beschäftigte @1440: Zeitnachweis als CSV (BOM, Kopfzeile, Formelschutz)", async ({ page }) => {
     await anmelden(page, "mitarbeiter");
+    /* Beschäftigte im Schichtdienst starten auch bei 1440 px in der Mobilschale (App.jsx: zeigeMobil); für „Meine Schichten“ erst auf die Rechneransicht umschalten. */
+    if (await page.locator(".m-tabs button:visible").count()) {
+      await page.locator(".m-tabs button", { hasText: "Mehr" }).first().click();
+      await page.getByText("Rechneransicht", { exact: true }).click();
+    }
     await gehe(page, "Heute", "Meine Schichten");
     const [dlZn] = await Promise.all([page.waitForEvent("download"), page.getByRole("button", { name: "Zeitnachweis als CSV ausgeben" }).first().click()]);
     expect(dlZn.suggestedFilename()).toMatch(/^zeitnachweis_.+_\d{4}-\d{2}\.csv$/);
