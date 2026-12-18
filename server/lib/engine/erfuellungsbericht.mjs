@@ -56,7 +56,8 @@ import { aktiveVorgaben } from "../vorgaben.mjs";
 import { KLEINGRUPPE_K, kleingruppeK } from "../kleingruppe.mjs";
 import { wunschAufwand, wunschVorbereiten, wunschBewerten, tageswunschAufwand, tageswunschVorbereiten, tageswunschZaehlwerte } from "./wunsch.mjs";
 import { VORGABEN_WIRKUNG_GRENZE } from "../vorgaben.mjs";
-import { einheitenRechner } from "./planer-einheit.mjs";
+import { einheitenRechner, mitZuordnungen } from "./planer-einheit.mjs";
+import { einsatzZurechnungAm, bereichsEinheiten, einheitHatBedarf } from "./bereich.mjs";
 
 /** Kategorien in der Rangfolge (kleinerer Index geht vor). */
 export const BERICHT_RANGFOLGE = Object.freeze(["gesetz", "qualifikation", "besetzung", "muss", "soll", "verteilung", "wunsch"]);
@@ -331,8 +332,21 @@ function berichtRechnen(m, e, mitWunsch) {
 
   /* Bedarf je Einheit (planer-einheit.mjs, nur wenn Einheiten einen Bedarf tragen): Konto der Einheiten auf dem fertigen Stand, hier frisch
      gerechnet (nicht aus dem Ergebnis übernommen). Nur Summen über die Einheiten, keine Person. */
+  /* Tageszuordnungen der Springerdienste (Ergebnis `tageszuordnungen`, planer-einheit.mjs Regel 3a): gezählt wird nur, was zu einer eigenen Einteilung
+     gehört, einen Springer im Pool trifft und eine Einheit mit Bedarf nennt — der Rest bleibt unbeachtet. Das Konto rechnet mit ihnen (wie der
+     Planer und die Übernahme); ohne Zuordnung bleibt es wie bisher. */
+  const bedarfEinheiten = new Set(bereichsEinheiten(m).filter((x) => einheitHatBedarf(m, x.id)).map((x) => String(x.id)));
+  const personVon = new Map(m.personen.map((p) => [p.id, p]));
+  const zuordnungen = new Map();
+  for (const z of Array.isArray(e.tageszuordnungen) ? e.tageszuordnungen : []) {
+    if (!istObjekt(z) || typeof z.einheitId !== "string" || !bedarfEinheiten.has(z.einheitId)) continue;
+    const k = `${z.personId}|${z.datum}`;
+    const p = personVon.get(z.personId);
+    if (!eigeneSchl.has(k) || zuordnungen.has(k) || !p || einsatzZurechnungAm(m, p, z.datum).art !== "pool") continue;
+    zuordnungen.set(k, z.einheitId);
+  }
   /** @type {any} */
-  const einheitenR = einheitenRechner(m, quoteInfo);
+  const einheitenR = einheitenRechner(zuordnungen.size ? mitZuordnungen(m, zuordnungen) : m, quoteInfo);
   const einheitenKonto = einheitenR.an ? einheitenR.konto(stand, tage, m.dienstarten.filter((x) => !(x && x.archiviert === true))) : null;
 
   /* Abgleich mit den offenen Stellen des Vorschlags (gleiche Menge, gleiche Zahlen); sonst kein Bericht. */
@@ -434,9 +448,11 @@ function berichtRechnen(m, e, mitWunsch) {
       qualifikation: { stellen: qualStellen, offen: qualOffen },
       eigeneEinteilungen: n,
       /* Bedarf je Einheit: fehlende und überzählige Besetzungen der Einheiten, Dienste mit verfehlter Quote in einer Einheit, Dienste von
-         Springern ohne Tageszuordnung und die Lücke, die danach bleibt (`netto`). */
+         Springern ohne Tageszuordnung und die Lücke, die danach bleibt (`netto`); `springerZugeordnet`: Springerdienste, die der Vorschlag einer
+         Einheit zuordnet (nur mit Zuordnung; das Konto rechnet mit ihnen). */
       ...(einheitenKonto ? { einheiten: { fehlt: einheitenKonto.fehlt, ueber: einheitenKonto.ueber, quoteFehlt: einheitenKonto.quoteFehlt,
-        springerOhneZuordnung: einheitenKonto.springerOhneZuordnung, netto: einheitenKonto.netto } } : {}),
+        springerOhneZuordnung: einheitenKonto.springerOhneZuordnung, netto: einheitenKonto.netto,
+        ...(zuordnungen.size ? { springerZugeordnet: zuordnungen.size } : {}) } } : {}),
       /* Personalkapazität (Planer, Option sollOrientiert): Summen über den Betrieb, vom Planer übernommen und nur der Form nach geprüft
          (ganze Zahlen ≥ 0, alle drei vorhanden); sonst fehlt die Angabe. Keine Werte je Person. */
       ...(istObjekt(e.kapazitaet) && ["fehltVorher", "bisSoll", "hoechstens"].every((k) => zahlOk(e.kapazitaet[k]))

@@ -16,7 +16,7 @@ import { BEFUND_KATALOG } from "../../server/lib/bestaetigungen.mjs";
 import { vorgabeRegelId } from "../../server/lib/vorgaben.mjs";
 import { fKurz, DOW } from "./datum.js";
 import { dow } from "../regelwerk.js";
-import { grundVorgabeText } from "./planer-oberflaeche.js";
+import { grundVorgabeText, vorschlagZeilen } from "./planer-oberflaeche.js";
 import { tageswunschZeile } from "./tageswunsch-text.js";
 
 const istObjekt = (x) => !!x && typeof x === "object" && !Array.isArray(x);
@@ -33,6 +33,9 @@ export const BERICHT_TEXTE = Object.freeze({
   kategorienTitel: "Ergebnis je Kategorie",
   konflikteTitel: "Offene Stellen: Wo, Warum, Wege",
   keineKonflikte: "Es gibt keine offene Stelle.",
+  springerTitel: "Springer in den Einheiten",
+  springerHinweis: "Diese Springerdienste ordnet der Vorschlag am Tag einer Einheit zu. Die Zuordnung gilt erst, wenn Sie die Einteilung übernehmen; veröffentlichte Pläne ändert der Vorschlag nicht.",
+  springerGrund: "dort fehlte sonst eine Besetzung oder eine Fachkraft zur Quote",
   wo: "Wo",
   warum: "Warum",
   wege: "Wege",
@@ -258,8 +261,11 @@ export function einheitenText(x) {
   if (!istObjekt(x)) return null;
   const f = zahl(x.fehlt), u = zahl(x.ueber), q = zahl(x.quoteFehlt), s = zahl(x.springerOhneZuordnung), n = zahl(x.netto);
   if (f === null || u === null || q === null || s === null || n === null) return null;
-  if (!f && !u && !q) return null;
+  const z = x.springerZugeordnet === undefined ? 0 : zahl(x.springerZugeordnet);
+  if (z === null) return null;
+  if (!f && !u && !q && !z) return null;
   const teile = [];
+  if (z) teile.push(`${z === 1 ? "1 Springerdienst wird" : `${z} Springerdienste werden`} am jeweiligen Tag einer Einheit zugeordnet, in der sonst jemand fehlte; die folgenden Zahlen rechnen damit`);
   if (f) {
     const gedeckt = Math.min(f, s);
     teile.push(`In den Einheiten ${f === 1 ? "fehlt 1 Besetzung" : `fehlen zusammen ${f} Besetzungen`}`
@@ -269,6 +275,20 @@ export function einheitenText(x) {
   if (u) teile.push(`${u === 1 ? "1 Besetzung liegt" : `${u} Besetzungen liegen`} über dem Bedarf einer Einheit`);
   if (q) teile.push(`In ${q === 1 ? "1 Dienst" : `${q} Diensten`} erreicht eine Einheit die Fachkraftquote nicht`);
   return `Bedarf je Einheit: ${teile.join(". ")}.`;
+}
+
+/**
+ * Die Springerdienste mit Tageszuordnung (`einheitId` am Eintrag des Vorschlags) als Zeilen für die Leitung: Tag, Person, Dienst, Einheit und Grund.
+ * Namen nur aus dem eigenen Bestand (wie die Vorschlagsliste); Einträge ohne Zuordnung oder mit unbekannter Einheit fehlen. Rein; wirft nie.
+ * @param {any} m Betrieb @param {any} eintraege `eintraege` der Antwort @returns {string[]}
+ */
+export function springerZuordnungZeilen(m, eintraege) {
+  try {
+    return vorschlagZeilen(m, eintraege).filter((z) => z.einheitName)
+      .map((z) => `${tagText(z.datum)} · ${z.personName} (${z.dienstName}) → ${z.einheitName}: ${BERICHT_TEXTE.springerGrund}.`);
+  } catch {
+    return [];
+  }
 }
 
 /**
@@ -305,10 +325,11 @@ export function mehrarbeitText(x) {
 /**
  * Die Anzeigeform des Erfüllungsberichts. `bericht` und `grund` stammen aus der Antwort des Servers (`bericht`, `berichtGrund`), `m` ist der eigene
  * Bestand (Namen von Dienst, Qualifikation, Vorgabe), `ym` der angezeigte Monat. Wirft nie.
- * @param {any} bericht @param {any} grund @param {any} m @param {string} [ym]
+ * `eintraege` (wahlweise): die Einträge des Vorschlags; Springerdienste mit Tageszuordnung stehen dann als Zeilen unter den Notizen.
+ * @param {any} bericht @param {any} grund @param {any} m @param {string} [ym] @param {any} [eintraege]
  * @returns {any}
  */
-export function berichtAnzeige(bericht, grund, m, ym) {
+export function berichtAnzeige(bericht, grund, m, ym, eintraege = null) {
   try {
     if (!istObjekt(bericht) || bericht.ok !== true || !Array.isArray(bericht.kategorien) || !Array.isArray(bericht.konflikte)) return berichtNichtVerfuegbar(bericht === null || bericht === undefined ? grund : "bericht_ungueltig");
     const kategorien = BERICHT_RANGFOLGE.map((n) => bericht.kategorien.find((k) => istObjekt(k) && k.kategorie === n)).filter(Boolean).map((k) => kategorieAnzeige(k, m));
@@ -339,6 +360,8 @@ export function berichtAnzeige(bericht, grund, m, ym) {
     if (tausch) notizen.push(`${tausch} ${tausch === 1 ? "Einteilung wurde" : "Einteilungen wurden"} übergeben oder getauscht, um Verteilung oder Wünsche besser zu erfüllen.`);
     const ohne = (Array.isArray(zf.vorgabenNichtImPlan) ? zf.vorgabenNichtImPlan : []).filter(istObjekt).map((x) => NAME(m && m.vorgaben, x.vorgabeId, "Vorgabe"));
     if (ohne.length) notizen.push(`Im Plan nicht berücksichtigt: ${ohne.join(", ")}.`);
+    const springer = springerZuordnungZeilen(m, eintraege);
+    if (springer.length) notizen.push(`${BERICHT_TEXTE.springerTitel}: ${BERICHT_TEXTE.springerHinweis}`, ...springer);
     return { verfuegbar: true, massgeblich, erstesProblem, kategorien, konflikte, notizen };
   } catch {
     return berichtNichtVerfuegbar("fehler");

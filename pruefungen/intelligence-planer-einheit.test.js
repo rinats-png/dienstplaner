@@ -284,7 +284,10 @@ describe("7. Bericht", () => {
     const b = mitTagesdatum(HEUTE, () => erfuellungsbericht(m, r));
     expect(b.ok).toBe(true);
     const n = r.einheiten.nachher;
-    expect(b.zusammenfassung.einheiten).toEqual({ fehlt: n.fehlt, ueber: n.ueber, quoteFehlt: n.quoteFehlt, springerOhneZuordnung: n.springerOhneZuordnung, netto: n.netto });
+    /* Erwartung angepasst (Springer-Zuordnung im Bericht): Das Konto des Berichts rechnet mit den Tageszuordnungen des Vorschlags. Die Springerdienste,
+       die das Ergebnis vor der Zuordnung als „ohne Zuordnung“ führt, sind im Bericht zugeordnet (`springerZugeordnet`), die Lücke, die sie decken, fehlt nicht mehr. */
+    expect(b.zusammenfassung.einheiten).toEqual({ fehlt: n.fehlt - n.springerOhneZuordnung, ueber: n.ueber, quoteFehlt: n.quoteFehlt, springerOhneZuordnung: 0, netto: n.netto,
+      ...(n.springerOhneZuordnung ? { springerZugeordnet: n.springerOhneZuordnung } : {}) });
     /* Nicht aus dem Ergebnis übernommen: ein verfälschtes Konto im Ergebnis ändert den Bericht nicht. */
     const bx = mitTagesdatum(HEUTE, () => erfuellungsbericht(m, { ...r, einheiten: { nachher: { ...n, fehlt: 0, netto: 99 } } }));
     expect(bx.zusammenfassung.einheiten).toEqual(b.zusammenfassung.einheiten);

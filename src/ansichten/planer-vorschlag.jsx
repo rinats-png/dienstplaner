@@ -318,7 +318,7 @@ export function PlanerVorschlag({ m, ym, sitz, akt, startOffen = false, freigege
 
   const zeilen = useMemo(() => (vorschlag ? vorschlagZeilen(m, vorschlag.eintraege) : []), [vorschlag, m]);
   const berichtRoh = vorschlag ? vorschlag.bericht : (status && status.bericht) || null;   // Bericht und Vorschlag haben dieselbe Lebensdauer
-  const berichtModell = useMemo(() => (berichtRoh ? berichtAnzeige(berichtRoh.bericht, berichtRoh.grund, m, ym) : null), [berichtRoh, m, ym]);
+  const berichtModell = useMemo(() => (berichtRoh ? berichtAnzeige(berichtRoh.bericht, berichtRoh.grund, m, ym, vorschlag ? vorschlag.eintraege : null) : null), [berichtRoh, m, ym, vorschlag]);
   if (!zeigen) return null;
   const sortiert = [...auswahl].sort((a, b) => a - b);
   const schluessel = sortiert.join(",");

@@ -12,6 +12,8 @@
       keine geschrieben.
    3. Rückgängig: nimmt Dienst und Tageszuordnung zusammen zurück; eine seitdem geänderte Zuordnung lehnt ab.
    4. Patch: `einsatzbereiche` nur zu einem Schlüssel desselben Patches, nur bekannte Einheiten, sonst nichts angewendet.
+   5. Bericht: Das Konto der Einheiten rechnet mit den Zuordnungen des Vorschlags und nennt deren Zahl; der Berichtstext nennt je Springerdienst
+      Tag, Person, Einheit und Grund (Namen nur aus dem eigenen Bestand, der Bericht des Servers trägt keine Person).
    Nur erfundene Daten; die Uhr steht fest (mitTagesdatum, kontext.jetzt). Aufruf: npx vitest run pruefungen/intelligence-planer-springer-zuordnung.test.js
    ========================================================================== */
 import { describe, it, expect } from "vitest";
@@ -24,6 +26,8 @@ import { erfuellungsbericht } from "../server/lib/engine/erfuellungsbericht.mjs"
 import { uebernahmePruefen, uebernahmeAnwenden, rueckgaengigPruefen, rueckgaengigAnwenden, patchAnwenden, vorschlagBasis } from "../server/lib/engine/planer-uebernahme.mjs";
 import { einsatzbereicheFehler } from "../server/lib/einsatzbereiche.mjs";
 import { mitTagesdatum } from "../server/lib/engine/zeit.mjs";
+import { berichtFuerAntwort } from "../server/lib/planer-aktion.mjs";
+import { berichtAnzeige, einheitenText, springerZuordnungZeilen } from "../src/lib/planer-bericht.js";
 
 const T0 = "2026-11-28T10:00:00.000Z";
 const FREI = { betrieb: { an: true, am: T0, vonRolle: "leitung" }, betriebsratFrage: { antwort: "nein", am: T0, vonRolle: "leitung" }, planerSchalter: { an: true, am: T0, vonRolle: "leitung" } };
@@ -339,5 +343,71 @@ describe("4. Patch: `einsatzbereiche` nur zusammen mit dem Dienst desselben Schl
     expect(weg.mandant.einsatzbereiche).toEqual({ [`a0|${YM}-05`]: "B" });
     expect(mit.einsatzbereiche[k]).toBe("B");
     expect(patchAnwenden(mit, { abweichungen: { [k]: null } }).mandant.einsatzbereiche).toBe(mit.einsatzbereiche);
+  });
+});
+
+describe("5. Bericht: Zuordnungen der Springerdienste verständlich genannt", () => {
+  const eintraegeVon = (r) => r.gesetzt.map((g, index) => ({ index, personId: g.personId, datum: g.datum, dienstId: g.dienstId, art: g.art,
+    ...(einheitVon(r, g) ? { einheitId: einheitVon(r, g) } : {}) }));
+  it("das Konto im Bericht rechnet mit den Zuordnungen des Vorschlags und nennt deren Zahl; ohne Zuordnung im Ergebnis bleibt das Konto wie bisher", () => {
+    const m = betrieb({ b: 2 });
+    const r = plane(m);
+    const n = springerDienste(r).length;
+    expect(n).toBeGreaterThan(0);
+    const b = mitTagesdatum(HEUTE, () => erfuellungsbericht(m, r));
+    expect(b.ok).toBe(true);
+    /* Mit den Zuordnungen fehlt in den Einheiten nichts mehr (vor der Zuordnung: n); der Bericht rechnet frisch, nicht aus dem Ergebnis. */
+    expect(r.einheiten.nachher).toMatchObject({ fehlt: n, springerOhneZuordnung: n, netto: 0 });
+    expect(b.zusammenfassung.einheiten).toEqual({ fehlt: 0, ueber: 0, quoteFehlt: 0, springerOhneZuordnung: 0, netto: 0, springerZugeordnet: n });
+    const ohne = mitTagesdatum(HEUTE, () => erfuellungsbericht(m, { ...r, tageszuordnungen: undefined }));
+    expect(ohne.zusammenfassung.einheiten).toMatchObject({ fehlt: n, springerOhneZuordnung: n, netto: 0 });
+    expect(ohne.zusammenfassung.einheiten.springerZugeordnet).toBeUndefined();
+  });
+  it("unbrauchbare Zuordnungen im Ergebnis zählen nicht (Person einer Einheit, unbekannte Einheit, Pool, fremder Schlüssel, doppelt)", () => {
+    const m = betrieb({ b: 2 });
+    const r = plane(m);
+    const z0 = r.tageszuordnungen[0];
+    const a0 = r.gesetzt.find((g) => g.personId.startsWith("b"));
+    const falsch = [{ ...z0, einheitId: "X9" }, { ...z0, einheitId: "SP" }, { ...z0, einheitId: undefined }, { personId: "a0", datum: `${YM}-05`, einheitId: "A" },
+      ...(a0 ? [{ personId: a0.personId, datum: a0.datum, einheitId: "B" }] : [])];
+    const b = mitTagesdatum(HEUTE, () => erfuellungsbericht(m, { ...r, tageszuordnungen: [...falsch, z0, z0] }));
+    expect(b.ok).toBe(true);
+    expect(b.zusammenfassung.einheiten.springerZugeordnet).toBe(1);
+  });
+  it("die Antwort des Servers lässt die Zahl zu und trägt weder Person noch Name; der Text nennt sie", () => {
+    const m = betrieb({ b: 2 });
+    const r = plane(m);
+    const a = mitTagesdatum(HEUTE, () => berichtFuerAntwort(m, r));
+    expect(a.berichtGrund).toBeNull();
+    expect(a.bericht.zusammenfassung.einheiten.springerZugeordnet).toBe(springerDienste(r).length);
+    expect(JSON.stringify(a.bericht)).not.toMatch(/"s\d"|Person s|personId/);
+    const mod = berichtAnzeige(a.bericht, null, m, YM);
+    expect(mod.notizen.some((t) => /^Bedarf je Einheit: .*Springerdienste? (wird|werden) am jeweiligen Tag einer Einheit zugeordnet/.test(t))).toBe(true);
+  });
+  it("Text: Zahl der Zuordnungen vorn, alte Fassung ohne Zuordnung unverändert, ungültige Zahl ergibt keinen Text", () => {
+    expect(einheitenText({ fehlt: 0, ueber: 0, quoteFehlt: 0, springerOhneZuordnung: 0, netto: 0, springerZugeordnet: 1 }))
+      .toBe("Bedarf je Einheit: 1 Springerdienst wird am jeweiligen Tag einer Einheit zugeordnet, in der sonst jemand fehlte; die folgenden Zahlen rechnen damit.");
+    expect(einheitenText({ fehlt: 2, ueber: 0, quoteFehlt: 0, springerOhneZuordnung: 0, netto: 2, springerZugeordnet: 3 }))
+      .toMatch(/^Bedarf je Einheit: 3 Springerdienste werden .*damit\. In den Einheiten fehlen zusammen 2 Besetzungen; 2 bleiben offen\.$/);
+    for (const falsch of [-1, "3", 1.5, null]) expect(einheitenText({ fehlt: 1, ueber: 0, quoteFehlt: 0, springerOhneZuordnung: 0, netto: 1, springerZugeordnet: falsch })).toBeNull();
+  });
+  it("Zeilen: Tag, Person, Dienst, Einheit und Grund aus dem eigenen Bestand; Einträge ohne Zuordnung und unbekannte Einheiten fehlen", () => {
+    const m = betrieb({ b: 2 });
+    const r = plane(m);
+    const ein = eintraegeVon(r);
+    const zeilen = springerZuordnungZeilen(m, ein);
+    expect(zeilen.length).toBe(springerDienste(r).length);
+    const g = springerDienste(r)[0];
+    const d = g.datum;
+    expect(zeilen.some((t) => t.includes(`${d.slice(8, 10)}.${d.slice(5, 7)}.`) && t.includes(`Test Person ${g.personId}`) && t.includes("→ Bereich B") && t.includes("sonst eine Besetzung oder eine Fachkraft"))).toBe(true);
+    expect(springerZuordnungZeilen(m, ein.map((e) => ({ ...e, einheitId: "X9" })))).toEqual([]);
+    expect(springerZuordnungZeilen(m, ein.map(({ einheitId, ...e }) => e))).toEqual([]);
+    for (const kaputt of [null, undefined, "x", [null, 3]]) expect(springerZuordnungZeilen(m, kaputt)).toEqual([]);
+    /* Anzeigeform: mit den Einträgen erscheinen die Zeilen, ohne nicht. */
+    const a = mitTagesdatum(HEUTE, () => berichtFuerAntwort(m, r));
+    const mit = berichtAnzeige(a.bericht, null, m, YM, ein).notizen;
+    expect(mit.slice(-zeilen.length)).toEqual(zeilen);
+    expect(mit[mit.length - zeilen.length - 1]).toMatch(/^Springer in den Einheiten: .*veröffentlichte Pläne ändert der Vorschlag nicht\.$/);
+    expect(berichtAnzeige(a.bericht, null, m, YM).notizen.some((t) => t.startsWith("Springer in den Einheiten"))).toBe(false);
   });
 });
