@@ -1936,6 +1936,8 @@ Verbraucherschlichtungsstelle teilzunehmen.</p>
 <p>Als Diensteanbieter sind wir für eigene Inhalte auf diesen Seiten nach den allgemeinen
 Gesetzen verantwortlich. Für Inhalte externer Links ist der jeweilige Anbieter
 verantwortlich; zum Zeitpunkt der Verlinkung waren keine Rechtsverstöße erkennbar.</p>
+<p class="klein muster">Hinweis: Dieser Text ist vorläufig und vor der Veröffentlichung
+rechtlich zu prüfen; die Angaben zur Gesellschaft ändern sich mit der Gründung.</p>
 </div>''', "sect-titel"))
 
 # TODO-PRODUKTION-LOGFRIST: Abschnitt 2 nennt bewusst keine Zahl. Sobald die

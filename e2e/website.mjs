@@ -2,7 +2,7 @@
    Reine Hilfen ohne Playwright, damit pruefungen/website-pruefsatz.test.js sie ohne Browser prüft.
    Gebaut wird nur in einen Temp-Ordner (CENTRIC_OUT), nie in den Repo-Baum; der Server hört nur auf 127.0.0.1. */
 import { spawnSync } from "node:child_process";
-import { createServer } from "node:http";
+import { createServer, request as httpRequest } from "node:http";
 import { mkdtempSync, readFileSync, readdirSync, statSync, existsSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
@@ -68,8 +68,19 @@ const TYPEN = { ".html": "text/html; charset=utf-8", ".css": "text/css; charset=
 
 /** Einfacher statischer Server auf 127.0.0.1 (freier Port). Unbekannte Pfade: 404 mit der Seite 404.html. Keine
  *  Caddy-Kopfzeilen (die Site-Datei liegt nicht in diesem Zweig); Prüfsatz und Kopfzeilen sind getrennte Fragen. */
-export function websiteServer(wurzel) {
+export function websiteServer(wurzel, { port = 0, proxyZiel = null } = {}) {
   const server = createServer((req, res) => {
+    /* Nur für die Kontakt-Browserprobe (e2e/website-kontakt-fachablauf.spec.mjs): /api/ wie Caddy an die lokale App reichen. */
+    if (proxyZiel && req.url.startsWith("/api/")) {
+      /* Kopfzeilen unverändert (auch Host und Origin: der Server prüft die Herkunft), nur die Verbindung wird neu aufgebaut. */
+      const ziel = new URL(proxyZiel);
+      const k = httpRequest({ host: ziel.hostname, port: ziel.port, method: req.method, path: req.url, headers: { ...req.headers, connection: "close" } }, (a) => {
+        res.writeHead(a.statusCode, a.headers); a.pipe(res);
+      });
+      k.on("error", () => { res.writeHead(502, { "content-type": "text/html" }); res.end("<!doctype html><title>Fehler</title>"); });
+      req.pipe(k);
+      return;
+    }
     let rel;
     try { rel = decodeURIComponent(new URL(req.url, "http://x").pathname); } catch { rel = "/"; }
     if (rel.endsWith("/")) rel += "index.html";
@@ -80,7 +91,7 @@ export function websiteServer(wurzel) {
     res.end(readFileSync(wahl));
   });
   return new Promise((ok) => {
-    server.listen(0, "127.0.0.1", () => ok({
+    server.listen(port, "127.0.0.1", () => ok({
       url: `http://127.0.0.1:${server.address().port}`,
       schliessen: () => new Promise((fertig) => server.close(() => fertig())),
     }));
