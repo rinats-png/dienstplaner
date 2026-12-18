@@ -279,10 +279,15 @@ export function PlanhistorieListe({ eintraege, personen, onLoeschen, laeuft }) {
 
 export function PlanhistorieArchiv({ personen, auftrag, dienst = planhistorie }) {
   const [eintraege, setEintraege] = useState(null);
+  const [monate, setMonate] = useState(24);
   const [laeuft, setLaeuft] = useState(false);
   const [meldung, setMeldung] = useState(null);
   const laden = useCallback(async () => {
-    try { setEintraege((await dienst()).eintraege || []); } catch (e) { setMeldung({ fehler: true, text: e.message }); }
+    try {
+      const d = await dienst();
+      setEintraege(d.eintraege || []);
+      if (d.aufbewahrung && Number.isInteger(d.aufbewahrung.monate)) setMonate(d.aufbewahrung.monate);
+    } catch (e) { setMeldung({ fehler: true, text: e.message }); }
   }, [dienst]);
   useEffect(() => { laden(); }, [laden]);
   const senden = async (rumpf, erfolg) => {
@@ -295,7 +300,7 @@ export function PlanhistorieArchiv({ personen, auftrag, dienst = planhistorie })
     <Card role="region" aria-label="Gespeicherte historische Pläne">
       <CardHead>Gespeicherte historische Pläne</CardHead>
       <p>Nur zur Ansicht. Sie ändern keine Soll- oder Ist-Zeiten, Konten, Urlaubsstände oder Abschlüsse. Die Aufbewahrung von
-        24 Monaten ist vorläufig; es wird nichts automatisch gelöscht.</p>
+        {` ${monate}`} Monaten ist vorläufig; es wird nichts automatisch gelöscht.</p>
       {meldung && <p role={meldung.fehler ? "alert" : "status"}>{meldung.text}</p>}
       {auftrag && <p><Btn disabled={laeuft} onClick={() => senden({ aktion: "speichern", ...auftrag },
         (d) => `Gespeichert: ${d.zaehler.tage} Tage von ${d.zaehler.personen} Personen. Nicht gespeichert, weil nicht eindeutig zugeordnet: ${d.zaehler.ohneZuordnung}.`)}>

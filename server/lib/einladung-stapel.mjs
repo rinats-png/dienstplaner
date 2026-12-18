@@ -196,7 +196,7 @@ export async function kandidaten(store, { sitzung: s, bestand, jetzt = Date.now 
     else if (offen.has(id)) stand = "offene-einladung";
     else {
       try { stand = (await adressePruefen(store, { raum: s.bestand, m, p })) || "einladbar"; }
-      catch { stand = "einladbar"; }
+      catch { return { ok: false, status: 503, fehler: "Die Adressbestätigungen lassen sich gerade nicht lesen. Bitte später erneut versuchen.", grund: "nicht lesbar" }; }
     }
     aus.push({ id, name: personName(p), rolle: String(p.rolle), stand });
   }
