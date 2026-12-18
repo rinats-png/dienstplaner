@@ -220,12 +220,12 @@ describe("Server: Rechte beim Entfernen einer Qualifikation", () => {
     expect(r.status, JSON.stringify(r).slice(0, 300)).toBe(403);
     expect(await quals(raum)).toEqual(["q1", "q2"]);
   });
-  it("Leitung und Planung dürfen (RECHTEMATRIX: Qualifikationen); die Oberfläche der Einstellungen zeigt es nur der Leitung", async () => {
+  it("Leitung darf (R-02, org.edit); Planung erhält 403 und der Bestand bleibt unverändert", async () => {
     const a = await stand();
     expect((await entfernen(a.token.l1)).status).toBe(200);
     expect(await quals(a.raum)).toEqual(["q2"]);
     const b = await stand();
-    expect((await entfernen(b.token.p1)).status).toBe(200);
-    expect(await quals(b.raum)).toEqual(["q2"]);
+    expect((await entfernen(b.token.p1)).status).toBe(403);
+    expect(await quals(b.raum)).toEqual(["q1", "q2"]);
   });
 });

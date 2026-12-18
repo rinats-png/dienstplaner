@@ -17,7 +17,7 @@ import { PruefUebersicht } from "../komponenten/uebersichten.jsx";
 import { StartBereich, bereichsAuswahl, bereichAusWahl, KeinBereich } from "../komponenten/startkacheln.jsx";
 import { BefundErklaerung, useErklaerer } from "./intelligence/Erklaerer.jsx";
 import { pruefenEinheit } from "../../server/lib/engine/bereich.mjs";
-import { modulAktiv } from "../../server/lib/branchenmodule.mjs";
+import { anlagenPruefFilter } from "../../server/lib/modul-anlagen.mjs";
 import { einteilungenImZeitraum, HINDERNIS_TEXT } from "../lib/abwesenheit-einteilungen.js";
 
 /** Befunde des Monats — mit Einheit (E-15) die Bereichsprüfung (Personen nach Einsatzbereich, Bedarf der Einheit);
@@ -54,10 +54,9 @@ export function Pruefung({ sitz, ym, setYm, oeffneTag, akt }) {
   const bereich = bereichAusWahl(auswahl, bereichWahl);
   const ohneBereich = !!(auswahl && auswahl.ohneBereich);
   const befunde = useMemo(() => pruefBefunde(sitz, bereich, von, bis, { ohneBereich }), [m, ym, sitz, bereich, ohneBereich]);
-  const anlagenSichtbar = modulAktiv(m, "anlagen") && darf(sitz, "plan.edit.all");
   const arten = [["alle", "Alle"], ["besetzung", "Besetzung"], ["qualifikation", "Qualifikation"], ["ruhezeit", "Ruhezeit"],
     ["aufgabe", "Vorbehaltene Aufgaben"], ["folge", "Dienstfolge"], ["nachtfolge", "Nachtfolge"], ["abwesend", "Abwesenheit"], ["ueberlappung", "Überlappung"], ["urlaub", "Urlaub"], ["schutz", "Schutzvorschriften"],
-    ...(anlagenSichtbar ? [["branche", "Anlagenbesetzung"]] : [])];
+    ...anlagenPruefFilter(m, darf(sitz, "plan.edit.all"))];
   const gez = befunde.filter((b) => f === "alle" || b.art === f);
   const krit = befunde.filter((b) => b.schwere === "danger").length;
 

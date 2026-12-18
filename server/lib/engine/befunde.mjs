@@ -9,8 +9,8 @@ import { istAbs2Verkuerzung, abs2Lage, abs2Heute, abs2PersonAusgeschlossen, ABS2
 import { addDays, aufgabeGedeckt, aufgabeSchwere, ersatzruhetage, alterAm, pauseGenuegt, pausenAnwesenheit, pausenLuecke, brutto, tagesgrenzeVerletzt, bruttoAm, pausePflicht, HOECHST_TAG, dow, freieSonntage, FREIE_SONNTAGE_MIN, vorsorgeFaellig, stundengrenzeAusRegeln, dauer, montag, schutzEinsatz, regelMaengel, ruhezeitLage, ruhezeitAusgenommen, RUHEZEIT_GESETZ, ruhezeitStunden, between, NACHT_TAGE_SCHWELLE } from "../regelwerk.mjs";
 import { kannMerkmal } from "../paketliste.mjs";
 import { geteiltInaktivZusammenfassung, geteiltSpanneBefund } from "../modul-geteilterdienst.mjs";
-import { modulAktiv, regelwertAnwenden } from "../branchenmodule.mjs";
-import { anlagenBefunde } from "../modul-anlagen.mjs";
+import { regelwertAnwenden } from "../branchenmodule.mjs";
+import { anlagenPruefBefunde } from "../modul-anlagen.mjs";
 import { addMonate, pruefeRegel } from "../regelbaukasten.mjs";
 import { n1 } from "./textformat.mjs";
 import { jugendfreizeitAn, JUGEND_FREIZEIT_STUNDEN } from "../jarbschg13.mjs";
@@ -43,7 +43,6 @@ const kann = (m, merkmal) => merkmalHaken(m, merkmal) === true;
 export function pruefen(m, von, bis) {
   return memo(m, `pr|${von}|${bis}`, () => {
     const out = []; const push = (o) => out.push({ id: `${o.art}|${o.datum}|${o.ref || ""}`, ...o });
-    const anlagenAn = modulAktiv(m, "anlagen");
     for (let d = von; d <= bis; d = addDays(d, 1)) {
       const b = besetzung(m, d);
       for (const k of Object.keys(b)) {
@@ -79,17 +78,8 @@ export function pruefen(m, von, bis) {
           push({ art: "aufgabe", schwere, datum: d, ref: `${k}|${a.id}`,
             titel: u.offen ? `${e.da.name}: ${a.name} nicht prüfbar` : `${e.da.name}: ${a.name} nicht abgedeckt`, text: u.text });
         }
-        /* Anlagenbesetzung (ANLAGEN-BESETZUNG-01): nur bei wirkendem Modul „anlagen“, Hinweis (oder Achtung mit
-           geprüftem Regelwert), sperrt nie. Rollen ohne Anlagenfelder erhalten von anlagenBefunde keine Befunde. */
-        if (anlagenAn) {
-          for (const roh of anlagenBefunde(m, d, k, e.personen.map((p) => ({ id: p.id, merkmale: [] })), { auswerten: pruefeRegel })) {
-            const ab = regelwertAnwenden(m, roh, d);
-            push({ art: "branche", schwere: ab.stufe === "achtung" ? "warn" : "info", datum: d, ref: `${k}|${ab.regelId}`,
-              regelId: ab.regelId, modul: ab.modul,
-              titel: ab.offen ? `${e.da.name}: Anlagenbesetzung nicht bewertbar` : `${e.da.name}: Anlagenbesetzung unterschritten`,
-              text: ab.text, quelle: ab.quelle, ebene: "betrieb", ...(ab.offen ? { offen: true } : {}) });
-          }
-        }
+        /* Branchenspezifische Besetzungshinweise (über das zuständige Modul; sperren nie, Rollen ohne Daten erhalten nichts). */
+        for (const br of anlagenPruefBefunde(m, d, k, e.da.name, e.personen, { auswerten: pruefeRegel })) push(br);
       }
     }
     /* Abwesenheiten, deren Entgeltstatus nicht geklärt ist: Das Stundenkonto

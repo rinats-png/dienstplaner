@@ -352,8 +352,10 @@ function Oberflaechen({ m, sitz, darf, kontext, liste, akt }) {
   const dienstarten = (Array.isArray(m.dienstarten) ? m.dienstarten : []).filter((d) => d && d.id);
   const einheiten = (Array.isArray(m.einheiten) ? m.einheiten : []).filter((e) => e && e.id);
   const [{ feld, tag }, setTagWahl] = useState(() => ({ feld: heuteTag(), tag: heuteTag() }));   // geleertes Datumsfeld: letzter Tag bleibt (keine Masken ohne Datum)
-  const [dienstId, setDienstId] = useState(dienstarten[0] ? dienstarten[0].id : "");
-  const [einheitId, setEinheitId] = useState(einheiten[0] ? einheiten[0].id : "");
+  const [dienstWahl, setDienstId] = useState(dienstarten[0] ? dienstarten[0].id : "");
+  const [einheitWahl, setEinheitId] = useState(einheiten[0] ? einheiten[0].id : "");
+  const dienstId = (dienstarten.find((d) => String(d.id) === String(dienstWahl)) || dienstarten[0] || { id: "" }).id;
+  const einheitId = (einheiten.find((e) => String(e.id) === String(einheitWahl)) || einheiten[0] || { id: "" }).id;
   const o = { darf, liste };
   const betrieb = oberflaechenFuer(m, "betrieb", o), tagE = oberflaechenFuer(m, "tag", o), da = oberflaechenFuer(m, "dienstart", o);
   if (!betrieb.length && !tagE.length && !da.length) return <p>Keine Moduloberfläche: Kein Branchenmodul wirkt in diesem Betrieb.</p>;

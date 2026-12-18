@@ -28,7 +28,7 @@
 
    Rein: keine Ablage, keine Uhr.
    ========================================================================== */
-import { modulAktiv, BRANCHENMODULE } from "./branchenmodule.mjs";
+import { modulAktiv, regelwertAnwenden, BRANCHENMODULE } from "./branchenmodule.mjs";
 import { REGELN_BRANCHEN, alsEinteilungsBefund } from "./branchenkatalog.mjs";
 
 export const ANLAGE_ART = "anlage";
@@ -168,6 +168,48 @@ export function anlagenBefunde(m, datum, dienstId, personen, { auswerten, module
   const b = alsEinteilungsBefund(r, erg);
   if (b) b.quelle = quelleMitGrundlage(bedarf.anlagen);
   return b ? [b] : [];
+}
+
+/**
+ * Planprüfungs-Befunde zur Anlagenbesetzung eines Dienstes (inkl. angewandtem betrieblichen Regelwert),
+ * bereit für den Rechenkern. Inaktives Modul oder Rollen ohne Anlagenfelder → keine Befunde.
+ * @param {any} m
+ * @param {string} datum
+ * @param {string} dienstId
+ * @param {string} dienstName
+ * @param {{ id: any }[]} personen die im Dienst Eingeteilten
+ * @param {{ auswerten: (regel: any, kontext: any) => any, module?: readonly any[] }} o
+ */
+export function anlagenPruefBefunde(m, datum, dienstId, dienstName, personen, { auswerten, module = BRANCHENMODULE }) {
+  if (!modulAktiv(m, "anlagen", module)) return [];
+  const teilnehmer = (Array.isArray(personen) ? personen : []).map((p) => ({ id: p.id, merkmale: [] }));
+  return anlagenBefunde(m, datum, dienstId, teilnehmer, { auswerten, module }).map((roh) => {
+    const ab = regelwertAnwenden(m, roh, datum);
+    return {
+      art: "branche",
+      schwere: ab.stufe === "achtung" ? "warn" : "info",
+      datum,
+      ref: `${dienstId}|${ab.regelId}`,
+      regelId: ab.regelId,
+      modul: ab.modul,
+      titel: ab.offen ? `${dienstName}: Anlagenbesetzung nicht bewertbar` : `${dienstName}: Anlagenbesetzung unterschritten`,
+      text: ab.text,
+      quelle: ab.quelle,
+      ebene: "betrieb",
+      ...(ab.offen ? { offen: true } : {}),
+    };
+  });
+}
+
+/**
+ * Filter-Einträge für die Prüfansicht: nur bei aktivem Modul und Planungsrecht sichtbar.
+ * @param {any} m
+ * @param {boolean} darfPlanen
+ * @param {readonly any[]} [module]
+ * @returns {[string, string][]}
+ */
+export function anlagenPruefFilter(m, darfPlanen, module = BRANCHENMODULE) {
+  return darfPlanen && modulAktiv(m, "anlagen", module) ? [["branche", "Anlagenbesetzung"]] : [];
 }
 
 /**
