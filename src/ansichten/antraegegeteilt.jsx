@@ -16,6 +16,7 @@ import { wochenKapazitaet, wochenQuote, abwesendText } from "../lib/planhilfen.j
 import { gegenseiteStand } from "../lib/tauschgesuche.js";
 import { zeitText } from "../lib/format.js";
 import { einsatzanfrageStand } from "./antraege.jsx";
+import { Antragsglas } from "../crystal15/Antragsglas.jsx";
 
 
 export function AntraegeGeteilt({ sitz, akt }) {
@@ -107,6 +108,9 @@ export function AntraegeGeteilt({ sitz, akt }) {
           alignItems: "start" }}>
 
           {/* ------------------------- Liste ------------------------- */}
+          {/* Crystal 1.5: Fläche mit der mitwandernden Aussparung samt Pfeil (reine Optik, src/crystal15/Antragsglas.jsx).
+              Sie folgt nur der Auswahl (zeiger); Zeiger, Hover und Fokus wählen und entscheiden nichts. */}
+          <Antragsglas liste={liste} aktiv={aktueller ? aktueller.id : null}>
           <Card style={{ minWidth: 0 }}>
             <div style={{ display: "flex", alignItems: "center", gap: 10, padding: "12px 16px",
               borderBottom: `1px solid ${C.line}`, flexWrap: "wrap" }}>
@@ -133,7 +137,7 @@ export function AntraegeGeteilt({ sitz, akt }) {
                 </div>)}
             </div>
 
-            <div ref={liste} style={{ maxHeight: "calc(100vh - 260px)", overflowY: "auto" }}>
+            <div ref={liste} data-c15-liste="" style={{ maxHeight: "calc(100vh - 260px)", overflowY: "auto" }}>
               {alle.length === 0
                 ? <Leer titel="Keine Anträge" text="In dieser Kategorie liegt derzeit nichts vor." />
                 : alle.map((a, i) => {
@@ -148,7 +152,7 @@ export function AntraegeGeteilt({ sitz, akt }) {
                   /* Ein Tausch mit benannter Gegenseite wird erst nach deren Zustimmung entschieden (Server und akt.entscheideAntrag sperren sonst). */
                   const wartetAufGegenseite = a.typ === "tausch" && !!a.partnerId && (a.partnerAntwort === "offen" || a.partnerAntwort === "abgelehnt");
                   return (
-                    <div key={a.id} onClick={() => setZeiger(i)}
+                    <div key={a.id} className="c15-antrag" data-c15-aktuell={amZeiger ? "ja" : "nein"} onClick={() => setZeiger(i)}
                       style={{ display: "flex", alignItems: "center", gap: 12, padding: "12px 16px", flexWrap: "wrap",
                         borderBottom: `1px solid ${C.lineSoft}`, cursor: "pointer",
                         background: amZeiger ? C.accentLight : anGewaehlt ? C.bg : "transparent",
@@ -189,7 +193,7 @@ export function AntraegeGeteilt({ sitz, akt }) {
                           <div style={{ display: "flex", gap: 6, alignItems: "center", flexWrap: "wrap" }}>
                             {st.noetig > 1 && (
                               <Pill size="sm" tone={st.erteilt ? "accent" : "warn"}>
-                                Stufe {st.erteilt + 1} von {st.noetig}</Pill>)}
+                                {!st.erteilt && <span aria-hidden="true" style={{ marginRight: 4 }}>◆</span>}Stufe {st.erteilt + 1} von {st.noetig}</Pill>)}
                             {darfIch ? (<>
                               <Btn size="sm" kind="ok" disabled={wartetAufGegenseite}
                                 title={wartetAufGegenseite ? "Erst nach der Zustimmung der Gegenseite" : undefined} onClick={(ev) => einmal(ev, a.id, true)}>
@@ -218,6 +222,7 @@ export function AntraegeGeteilt({ sitz, akt }) {
                 })}
             </div>
           </Card>
+          </Antragsglas>
 
           {/* --------------------- Kapazitätsraster -------------------- */}
           <div style={{ position: "sticky", top: 76 }}>
@@ -235,17 +240,20 @@ export function AntraegeGeteilt({ sitz, akt }) {
                       outline: hervor ? `1.5px solid ${farbe}` : "none" }}>
                       <span style={{ fontSize: 12, color: C.dim, minWidth: 62, ...NUM }}>
                         ab {fKurz(w.von)}</span>
-                      {/* Auslastungsbalken */}
-                      <div style={{ flex: 1, minHeight: 22, borderRadius: "var(--v4-r-klein)", background: C.bg,
-                        position: "relative", overflow: "hidden" }}>
-                        <div style={{ position: "absolute", top: 0, bottom: 0, left: 0, width: `${Math.min(100, w.quote)}%`,
-                          background: `${farbe}2E`, borderRight: `2px solid ${farbe}`,
-                          transition: "width .25s" }} />
+                      {/* Auslastungsbalken: die Beschriftung steht über der Spur, nie auf der Marke (Crystal 1.5: kein Überlagern von
+                          Text und Strich); der Umbruch ist erlaubt, damit sie auch bei 320 px nicht überläuft. */}
+                      <div style={{ flex: 1, minWidth: 0 }}>
                         {/* Hervorgehobene Woche: zusätzlich der Wert MIT dem markierten Antrag — die Zahl davor
                             rechnet nur mit angehakten Anträgen und zeigte sonst „0 %“ in genau der Woche des Antrags. */}
-                        <span style={{ position: "relative", display: "block", padding: "3px 8px", fontSize: 11.5,
-                          color: C.dim, ...NUM }}>{abwesendText(w)} abwesend
+                        <span style={{ display: "block", padding: "0 2px 4px", fontSize: 11.5, lineHeight: 1.3,
+                          color: C.dim, overflowWrap: "anywhere", ...NUM }}>{abwesendText(w)} abwesend
                           {hervor && mitMarkiert && ` · mit Antrag ${abwesendText(wochenQuote(m, w.von, mitMarkiert))}`}</span>
+                        <div style={{ height: 12, borderRadius: "var(--v4-r-klein)", background: C.bg,
+                          position: "relative", overflow: "hidden" }}>
+                          <div style={{ position: "absolute", top: 0, bottom: 0, left: 0, width: `${Math.min(100, w.quote)}%`,
+                            background: `${farbe}2E`, borderRight: `2px solid ${farbe}`,
+                            transition: "width .25s" }} />
+                        </div>
                       </div>
                       <span style={{ minWidth: 66, textAlign: "right", fontSize: 12, fontWeight: 600,
                         color: w.stand === "kippt" ? C.danger : w.stand === "eng" ? C.warn : C.dim, ...NUM }}>

@@ -103,8 +103,13 @@ const ABLAUF = "src/ansichten/testablauf.jsx";
  *  sollStunden und istStunden der Kopie lesen sollMonat und gutschriftTag aus server/lib/monatssoll.mjs (ein Import, ein Kommentar,
  *  sechs Zeilen Rechnung weniger). -2 Zeilen (7769 → 7767), zeilenMehr -4 → -6; Prüfsumme 4d7a269b… → b5c66863….
  *  Die Datei bleibt byte-genau festgelegt: Prüfsumme der Datei mit diesen Änderungen. Jede weitere
- *  Änderung an der Datei macht die Prüfung rot, wie zuvor gegen die Basis. */
-const NACHTRAG_QS2 = { [PRUEF]: { sha256: "b5c66863fde20f3d61c2e2d61246e04a3b37179b1694acd561f40937c92250ab", zeilenMehr: -6 } };
+ *  Änderung an der Datei macht die Prüfung rot, wie zuvor gegen die Basis. 
+ *  Vierzehnte bewusste Abweichung (Crystal 1.6, 18.12.2026, Betreiberentscheidung 15.12. „V4-Messpins gleichwertig neu binden“):
+ *  die Soll-Grundfläche der Prüfung „Die helle Grundflaeche ist die V4-Grundflaeche“ ist der Token V4_FARBEN.hell.bg statt des
+ *  festen Farbliterals (eine Zeile, Zeilenzahl unverändert; die Prüfung bleibt gleich streng, sie liest dieselbe Quelle wie die
+ *  Oberfläche); Prüfsumme b5c66863… → b2bd5fff….
+ */
+const NACHTRAG_QS2 = { [PRUEF]: { sha256: "b2bd5fff0fcc70da8bf4797e9755ddae5d79660da47050f4f5337f700124641a", zeilenMehr: -6 } };
 const erwartetSha = (fx, d) => (NACHTRAG_QS2[d] ? NACHTRAG_QS2[d].sha256 : fx.dateien[d].sha256);
 
 /** Feste Zuordnung je Stelle (Quelltextreihenfolge). alt = Radius vorher (px); keine feste Kante (Höhe aus Inhalt). */
@@ -380,7 +385,8 @@ describe("V4-3b Selbsttest: Farbliterale (Messgrenze/Referenzpalette, keine Umst
     const sel = deklaration(lies(PRUEF), "selbsttest");
     expect(sel).toContain('ok("Weisser Text auf Akzentflaeche", true, kon("#FFFFFF", C.accent) >= 4.5);');
     /* V4-Tokens Version 2 (Designreferenz 2026-12-03): Soll-Grundfläche #d9e4e8 (vorher #f0f3ed), Fünfte Abweichung oben. */
-    expect(sel).toContain('ok("Die helle Grundflaeche ist die V4-Grundflaeche", "#d9e4e8", C_HELL.bg);');
+    /* Version 4 (Crystal 1.5): Soll-Grundfläche #f0ece5 (V4_FARBEN.hell.bg); dieselbe Prüfung gegen denselben Token. */
+    expect(sel).toContain('ok("Die helle Grundflaeche ist die V4-Grundflaeche", "#f0ece5", C_HELL.bg);');
   });
 });
 

@@ -1,0 +1,281 @@
+/* Crystal 1.5, Paket „Schale“: einklappbare Seitenleiste ohne doppelte Navigation (Betreiberauftrag 16.12.2026, O11).
+
+   Ab 1025 px steht die Seitenleiste fest (Bereiche, einmal; die Ansichten des Bereichs in der Unterleiste der Kopfzeile) und
+   lässt sich mit dem Knopf der Kopfzeile ein- und ausklappen; der Zustand liegt nur im Gerät (localStorage
+   „centric.seitenleiste“). Bis 1024 px ist sie die Schublade (eine Ebene: alle Ansichten), dann gibt es weder Bereichsleiste
+   noch Unterleiste. Die Spec prüft beides in beiden Themes (hell/dunkel), mit Tastatur, aria-expanded, Fokus, Rollenumfang
+   (dieselben Ansichten wie in der Schublade), den Modi Erhöhter Kontrast, Dichte und weniger Bewegung, und axe (WCAG 2.2 AA).
+
+   Läuft einmal je Suite im Projekt 1024x768 und stellt die Breiten selbst ein (setViewportSize; die Matrix-Projekte der
+   Gerätematrix enden bei 1024 px). Bremsen-Bilanz: je Thema eine Anmeldung als Leitung. Keine Bildschirmfotos. */
+import { test, expect, anmelden, axePruefen } from "./hilfen.mjs";
+import { V4_FARBEN } from "../src/v4/tokens.js";
+
+const PROJEKT = "1024x768";
+const THEMEN = [["hell", "light"], ["dunkel", "dark"]];
+const BREIT = { width: 1440, height: 900 };
+const SCHUBLADE = { width: 1024, height: 768 };
+const TELEFON = { width: 390, height: 844 };
+
+const lies = (s) => { const m = s.match(/rgba?\(([^)]+)\)/); const t = m[1].split(",").map((x) => parseFloat(x)); return { rgb: t.slice(0, 3), a: t.length > 3 ? t[3] : 1 }; };
+const kanal = (v) => { const s = v / 255; return s <= 0.04045 ? s / 12.92 : ((s + 0.055) / 1.055) ** 2.4; };
+const lum = ([r, g, b]) => 0.2126 * kanal(r) + 0.7152 * kanal(g) + 0.0722 * kanal(b);
+const verh = (x, y) => { const [h, d] = [lum(x), lum(y)].sort((p, q) => q - p); return Math.round(((h + 0.05) / (d + 0.05)) * 100) / 100; };
+const mische = (oben, unten) => oben.rgb.map((x, i) => x * oben.a + unten[i] * (1 - oben.a));
+
+/** Die Leiste in Zahlen: Breite, Zustand des Knopfes, Anzahl der Navigationen (nichts darf doppelt stehen). */
+const zustand = (page) => page.evaluate(() => {
+  const leiste = document.querySelector("#seitenleiste");
+  const knopf = document.querySelector(".kopfleiste > button");
+  return {
+    breite: Math.round(leiste.getBoundingClientRect().width),
+    sichtbar: getComputedStyle(leiste).visibility === "visible" && getComputedStyle(leiste).display !== "none",
+    wurzel: document.querySelector(".sw-root").className,
+    knopfKlasse: knopf.className, expanded: knopf.getAttribute("aria-expanded"), name: knopf.getAttribute("aria-label"),
+    bereicheNav: document.querySelectorAll('nav[aria-label="Bereiche"]').length,
+    bereicheInLeiste: leiste.querySelectorAll('nav[aria-label="Bereiche"]').length,
+    unterleiste: document.querySelectorAll(".unterleiste").length,
+    schubladeLinks: document.querySelectorAll(".seitenleiste .slink").length,
+    pillen: [...document.querySelectorAll(".seitenleiste .bpille")].map((b) => (b.querySelector(".bname").textContent || "").trim()),
+    gemerkt: localStorage.getItem("centric.seitenleiste"),
+    inhaltLinks: Math.round(document.querySelector(".inhalt").getBoundingClientRect().left),
+  };
+});
+
+/** Alle Ansichten, die die Unterleiste je Bereich zeigt (ab 1025 px): Bereich für Bereich öffnen und die Reiter lesen. */
+async function ansichtenBreit(page) {
+  const pillen = page.locator('.seitenleiste nav[aria-label="Bereiche"] .bpille');
+  const n = await pillen.count();
+  const alle = [];
+  for (let i = 0; i < n; i++) {
+    await pillen.nth(i).click();
+    await expect(pillen.nth(i)).toHaveAttribute("aria-current", "page");
+    const reiter = await page.locator(".unterleiste .utab").evaluateAll((e) => e.map((x) => (x.textContent || "").replace(/\s*\d+\s*$/, "").trim()));
+    alle.push(...reiter);
+  }
+  return alle;
+}
+
+test.describe("Crystal 1.5 Schale: Seitenleiste ein- und ausklappbar, Navigation nur einmal", () => {
+  test.setTimeout(240_000);
+  for (const [thema, system] of THEMEN) {
+    test(`${thema}: fest ab 1025 px, einklappbar per Tastatur, lokal gemerkt; Schublade darunter; Rollenumfang gleich`, async ({ page }, testInfo) => {
+      test.skip(testInfo.project.name !== PROJEKT, "einmal je Lauf; die Breiten stellt die Spec selbst ein");
+      await page.setViewportSize(BREIT);
+      await page.emulateMedia({ colorScheme: system });
+      await page.addInitScript((w) => { try { localStorage.setItem("centric.thema", w); } catch { /* ohne Speicher */ } }, thema);
+      await anmelden(page, "leitung");
+      await expect.poll(() => page.evaluate(() => document.documentElement.getAttribute("data-thema"))).toBe(thema);
+
+      /* 1. Breit, ausgeklappt: eine Bereichsnavigation, in der Leiste; Unterleiste in der Kopfzeile; keine Schubladenliste. */
+      const z1 = await zustand(page);
+      expect(z1.sichtbar, "Leiste sichtbar").toBe(true);
+      expect(z1.breite, "ausgeklappt").toBeGreaterThan(200);
+      expect(z1.bereicheNav, "Bereiche genau einmal").toBe(1);
+      expect(z1.bereicheInLeiste, "…in der Seitenleiste").toBe(1);
+      expect(z1.unterleiste, "Unterleiste einmal").toBe(1);
+      expect(z1.schubladeLinks, "keine zweite Navigation (Schubladenliste)").toBe(0);
+      expect(z1.knopfKlasse).toContain("leiste-knopf");
+      expect(z1.knopfKlasse, "kein Menüknopf der Schublade").not.toContain("kopf-menue");
+      expect(z1.expanded).toBe("true");
+      expect(z1.name).toBe("Seitenleiste einklappen");
+      expect(z1.wurzel).toContain("c15-hintergrund");
+      expect(z1.wurzel).not.toContain("leiste-zu");
+      expect(z1.pillen.length, "Leitung sieht alle sechs Bereiche").toBe(6);
+      await axePruefen(page, testInfo, `schale-ausgeklappt-${thema}`);
+
+      /* 2. Einklappen per Tastatur: Fokus bleibt am Knopf, aria-expanded kippt, Leiste schmal, Zustand lokal gemerkt. */
+      const knopf = page.locator(".leiste-knopf");
+      await knopf.focus();
+      await page.keyboard.press("Enter");
+      await expect(knopf).toHaveAttribute("aria-expanded", "false");
+      await expect(knopf).toBeFocused();
+      await expect.poll(async () => (await zustand(page)).breite, { message: "Leiste eingeklappt (Breite)" }).toBeLessThanOrEqual(80);
+      const z2 = await zustand(page);
+      expect(z2.name).toBe("Seitenleiste ausklappen");
+      expect(z2.wurzel).toContain("leiste-zu");
+      expect(z2.gemerkt, "nur lokal gemerkt").toBe("zu");
+      expect(z2.pillen, "alle Bereiche bleiben, nur als Symbole mit Namen").toEqual(z1.pillen);
+      expect(z2.inhaltLinks).toBeLessThan(z1.inhaltLinks);
+      for (const p of await page.locator(".seitenleiste .bpille").all()) await expect(p).toHaveAttribute("title", /\S/);
+      /* Escape schließt hier nichts (nur die Schublade): Leiste bleibt. */
+      await page.keyboard.press("Escape");
+      expect((await zustand(page)).breite).toBeLessThanOrEqual(80);
+      /* Eingeklappt erreichbar: Bereich „Planen“ wählen, die Ansicht erscheint in der Unterleiste. */
+      await page.locator('.seitenleiste .bpille[title="Planen"]').click();
+      await expect(page.locator(".unterleiste .utab", { hasText: "Monatsplan" })).toBeVisible();
+      await axePruefen(page, testInfo, `schale-eingeklappt-${thema}`);
+
+      /* 3. Neu laden: der Zustand bleibt auf diesem Gerät. Wieder ausklappen entfernt den Eintrag. */
+      await page.reload({ waitUntil: "load" });
+      await page.waitForSelector(".kopfleiste", { timeout: 30000 });
+      await expect(page.locator(".leiste-knopf")).toHaveAttribute("aria-expanded", "false");
+      await page.locator(".leiste-knopf").click();
+      await expect(page.locator(".leiste-knopf")).toHaveAttribute("aria-expanded", "true");
+      expect((await zustand(page)).gemerkt, "ausgeklappt: kein Eintrag").toBeNull();
+
+      /* 4. Rollenumfang: dieselben Ansichten wie in der Schublade (bis 1024 px), jede genau einmal. */
+      const breit = await ansichtenBreit(page);
+      await page.setViewportSize(SCHUBLADE);
+      await expect.poll(async () => (await zustand(page)).bereicheNav, { message: "Bereichsleiste weg unter 1025 px" }).toBe(0);
+      const z4 = await zustand(page);
+      expect(z4.unterleiste, "keine Unterleiste in der Schublade").toBe(0);
+      expect(z4.knopfKlasse).toContain("kopf-menue");
+      expect(z4.name).toBe("Navigation öffnen");
+      await page.locator(".kopf-menue").click();
+      await expect(page.locator(".seitenleiste.offen")).toBeVisible();
+      const schublade = await page.locator(".seitenleiste .slink").evaluateAll((e) => e.map((x) => (x.textContent || "").replace(/\s*\d+\s*$/, "").trim()));
+      expect(new Set(schublade).size, "keine Ansicht doppelt in der Schublade").toBe(schublade.length);
+      expect([...breit].sort(), "Bereichsleiste und Unterleiste zeigen dieselben Ansichten wie die Schublade").toEqual([...schublade].sort());
+      expect(schublade, "„Start“ gibt es für jede Rolle").toContain("Start");
+      /* Offene Schublade, dann breit: die Schublade schließt sich (kein hängender Zustand). */
+      await page.setViewportSize(BREIT);
+      await expect.poll(async () => (await zustand(page)).bereicheNav).toBe(1);
+      await expect(page.locator(".seitenleiste.offen")).toHaveCount(0);
+
+      /* 5. Telefonbreite: eine Ebene (Schublade), weiterhin keine Bereichsleiste. */
+      await page.setViewportSize(TELEFON);
+      await expect.poll(async () => (await zustand(page)).bereicheNav).toBe(0);
+      expect((await zustand(page)).unterleiste).toBe(0);
+    });
+
+    test(`${thema}: Erhöhter Kontrast, Dichte, weniger Bewegung wirken auf Hintergrund, Kopf und Leiste`, async ({ page }, testInfo) => {
+      test.skip(testInfo.project.name !== PROJEKT, "einmal je Lauf; die Breiten stellt die Spec selbst ein");
+      await page.setViewportSize(BREIT);
+      await page.emulateMedia({ colorScheme: system, reducedMotion: "no-preference" });
+      await page.addInitScript((w) => { try { localStorage.setItem("centric.thema", w); localStorage.removeItem("centric.seitenleiste"); } catch { /* ohne Speicher */ } }, thema);
+      await anmelden(page, "leitung");
+      const messung = () => page.evaluate(() => {
+        const w = getComputedStyle(document.querySelector(".sw-root")), kopf = getComputedStyle(document.querySelector(".kopfblock")),
+          leiste = getComputedStyle(document.querySelector(".seitenleiste")), inhalt = getComputedStyle(document.querySelector(".inhalt")),
+          pille = document.querySelector(".seitenleiste .bpille");
+        return { grundBild: w.backgroundImage, grundFarbe: w.backgroundColor, kopfFilter: kopf.backdropFilter, kopfGrund: kopf.getPropertyValue("--c-kopf-grund").trim(), c15Kopf: getComputedStyle(document.documentElement).getPropertyValue("--c15-kopf").trim(),
+          leisteFarbe: leiste.backgroundColor, uebergang: inhalt.transitionDuration, pilleHoehe: Math.round(pille.getBoundingClientRect().height),
+          wurzel: document.querySelector(".sw-root").className, schrift: getComputedStyle(pille).fontSize };
+      });
+      const normal = await messung();
+      expect(normal.grundBild, "Crystal-Grund hinter dem Glas").toMatch(/gradient/);
+      expect(normal.kopfFilter, "Kopf: Crystal-Weichzeichner").toMatch(/blur/);
+      expect(normal.kopfGrund, "Kopf-Glas aus --c15-kopf").toBe(normal.c15Kopf);
+      expect(normal.c15Kopf).toMatch(/^#/);
+      expect(normal.uebergang, "Bewegung erlaubt: die Leiste gleitet").not.toBe("0s");
+
+      /* Dichte kompakt (Konto-Menü, Ansicht). */
+      await page.getByRole("button", { name: /Konto/ }).click();
+      await page.getByRole("menuitem", { name: "Ansicht" }).click();
+      await page.getByRole("tab", { name: "Kompakt" }).click();
+      await expect.poll(async () => (await messung()).wurzel).toContain("dicht");
+      const dicht = await messung();
+      expect(dicht.pilleHoehe, "kompakt: Einträge niedriger, aber >= 24 px").toBeLessThan(normal.pilleHoehe);
+      expect(dicht.pilleHoehe).toBeGreaterThanOrEqual(24);
+
+      /* Erhöhter Kontrast (Feldmodus): ruhiger Grund ohne Bild, opaker Kopf, größere Schrift. */
+      await page.getByRole("switch", { name: "Feldmodus" }).click();
+      await expect.poll(async () => (await messung()).wurzel).toContain("feldmodus");
+      const kontrast = await messung();
+      expect(kontrast.grundBild, "Erhöhter Kontrast: kein Hintergrundbild").toBe("none");
+      expect(kontrast.kopfFilter, "Erhöhter Kontrast: Kopf opak, ohne Weichzeichner").toBe("none");
+      expect(parseFloat(kontrast.schrift)).toBeGreaterThanOrEqual(15.5);
+      const t = V4_FARBEN[thema];
+      expect(kontrast.leisteFarbe, "Leiste bleibt opak in der Tokenfarbe").toBe(`rgb(${[0, 2, 4].map((i) => parseInt(t.sidebar.slice(1 + i, 3 + i), 16)).join(", ")})`);
+      await axePruefen(page, testInfo, `schale-kontrast-${thema}`);
+
+      /* Weniger Bewegung (System): kein Übergang an Leiste und Inhalt. */
+      await page.emulateMedia({ colorScheme: system, reducedMotion: "reduce" });
+      expect((await messung()).uebergang, "reduzierte Bewegung: ohne Übergang").toMatch(/^0(\.0+)?m?s$/);
+    });
+  }
+
+  for (const [thema, system] of THEMEN) {
+    test(`${thema}: Tastaturfokus eigenständig erkennbar (Ring plus innerer Ring, nicht nur Akzentfarbe)`, async ({ page }, testInfo) => {
+      test.skip(testInfo.project.name !== PROJEKT, "einmal je Lauf; die Breiten stellt die Spec selbst ein");
+      await page.setViewportSize(BREIT);
+      await page.emulateMedia({ colorScheme: system });
+      await page.addInitScript((w) => { try { localStorage.setItem("centric.thema", w); } catch { /* ohne Speicher */ } }, thema);
+      await anmelden(page, "leitung");
+      await page.keyboard.press("Tab");
+      for (const ziel of [".leiste-knopf", ".seitenleiste .bpille", ".unterleiste .utab"]) {
+        await page.locator(ziel).first().focus();
+        await page.keyboard.press("Shift+Tab");
+        await page.keyboard.press("Tab");   // Tastatur-Fokus (focus-visible), nicht Mausfokus
+        const f = await page.evaluate((z) => {
+          const e = document.querySelector(z); const c = getComputedStyle(e);
+          return { aktiv: document.activeElement === e, linie: c.outlineStyle, breite: parseFloat(c.outlineWidth), schatten: c.boxShadow, farbe: c.outlineColor };
+        }, ziel);
+        expect(f.aktiv, ziel).toBe(true);
+        expect(f.linie, `${ziel}: Fokusring`).toBe("solid");
+        expect(f.breite, `${ziel}: Ringbreite`).toBeGreaterThanOrEqual(2);
+        expect(f.schatten, `${ziel}: innerer Ring`).not.toBe("none");
+        expect(f.schatten, `${ziel}: innerer Ring in anderer Farbe als der Fokusring`).not.toContain(f.farbe);
+      }
+    });
+  }
+
+  for (const [thema, system] of THEMEN) {
+    test(`${thema}: eingeklappt überdeckt das Zählerabzeichen das Symbol nicht und bleibt lesbar (>= 4,5:1)`, async ({ page }, testInfo) => {
+      test.skip(testInfo.project.name !== PROJEKT, "einmal je Lauf; die Breiten stellt die Spec selbst ein");
+      await page.setViewportSize(BREIT);
+      await page.emulateMedia({ colorScheme: system });
+      await page.addInitScript((w) => { try { localStorage.setItem("centric.thema", w); localStorage.setItem("centric.seitenleiste", "zu"); } catch { /* ohne Speicher */ } }, thema);
+      await anmelden(page, "leitung");
+      await expect(page.locator(".sw-root.leiste-zu")).toHaveCount(1);
+      /* Je Bereich ein Abzeichen in beiden Tönen mit der längsten Anzeige („99+“); echte Zähler hängen von den Daten ab. */
+      const m = await page.evaluate(() => {
+        const aus = [];
+        document.querySelectorAll(".seitenleiste .bpille").forEach((p, i) => {
+          p.querySelectorAll(".bzahl").forEach((z) => z.remove());
+          const z = document.createElement("span");
+          z.className = i % 2 ? "bzahl warn" : "bzahl";
+          z.innerHTML = '<span aria-hidden="true">99+</span>';
+          p.appendChild(z);
+          const zr = z.getBoundingClientRect(), sr = p.querySelector("svg").getBoundingClientRect(), pr = p.getBoundingClientRect();
+          const c = getComputedStyle(z);
+          aus.push({
+            ueber: !(zr.right <= sr.left || zr.left >= sr.right || zr.bottom <= sr.top || zr.top >= sr.bottom),
+            ausserhalb: zr.right > document.querySelector(".seitenleiste").getBoundingClientRect().right || zr.top < document.querySelector(".seitenleiste").getBoundingClientRect().top,
+            breite: Math.round(zr.width), hoehe: Math.round(zr.height), fg: c.color, bg: c.backgroundColor,
+            leiste: getComputedStyle(document.querySelector(".seitenleiste")).backgroundColor, ecke: zr.top <= pr.top + 4,
+          });
+        });
+        return aus;
+      });
+      expect(m.length).toBeGreaterThan(3);
+      for (const a of m) {
+        expect(a.ueber, "Abzeichen überdeckt das Symbol").toBe(false);
+        expect(a.ausserhalb, "Abzeichen ragt aus der Leiste").toBe(false);
+        expect(a.ecke, "Abzeichen sitzt oben an der Pille").toBe(true);
+        expect(a.hoehe).toBeLessThanOrEqual(18);
+        expect(a.breite).toBeLessThanOrEqual(30);
+        /* Der Grund des Abzeichens kann durchscheinen: erst über die Leiste, dann (bei Glas) über den dunklen Seitenleistenton mischen. */
+        const leiste = lies(a.leiste).rgb;
+        const grund = mische(lies(a.bg), leiste);
+        expect(verh(lies(a.fg).rgb, grund), `Kontrast ${a.fg} auf ${a.bg} über ${a.leiste}`).toBeGreaterThanOrEqual(4.5);
+      }
+    });
+  }
+
+  test("Marke: C mit Punkt bleibt in beiden Themes erkennbar (Kontrast >= 3:1 für Rand, Punkt und C)", async ({ page }, testInfo) => {
+    test.skip(testInfo.project.name !== PROJEKT, "einmal je Lauf; die Breiten stellt die Spec selbst ein");
+    for (const [thema, system] of THEMEN) {
+      const p = await page.context().newPage();   // eigener Reiter: eigene Sitzung je Thema
+      await p.setViewportSize(BREIT);
+      await p.emulateMedia({ colorScheme: system });
+      await p.addInitScript((w) => { try { localStorage.setItem("centric.thema", w); } catch { /* ohne Speicher */ } }, thema);
+      await anmelden(p, "leitung");
+      const m = await p.evaluate(() => {
+        const leiste = getComputedStyle(document.querySelector(".seitenleiste")).backgroundColor;
+        const svg = document.querySelector(".seitenleiste .marke svg");
+        const ring = svg.querySelector(".marke-ring");
+        return { leiste, ring: getComputedStyle(ring).stroke, fuellung: getComputedStyle(ring).fill, breite: getComputedStyle(ring).strokeWidth,
+          grund: svg.querySelector("rect").getAttribute("fill"), c: svg.querySelector("path").getAttribute("stroke"), punkt: svg.querySelector("circle").getAttribute("fill") };
+      });
+      const hex = (h) => [1, 3, 5].map((i) => parseInt(h.slice(i, i + 2), 16));
+      const leiste = lies(m.leiste).rgb;
+      expect(m.fuellung, `${thema}: der Rand füllt nichts`).toBe("none");
+      expect(verh(mische(lies(m.ring), leiste), leiste), `${thema}: Rand gegen Leiste`).toBeGreaterThanOrEqual(3);
+      expect(verh(hex(m.punkt), hex(m.grund)), `${thema}: Punkt gegen Quadrat`).toBeGreaterThanOrEqual(3);
+      expect(verh(hex(m.c), hex(m.grund)), `${thema}: C gegen Quadrat`).toBeGreaterThanOrEqual(4.5);
+      await p.close();
+    }
+  });
+});

@@ -3,6 +3,7 @@ import { createRoot } from "react-dom/client";
 import App from "./App.jsx";
 import * as SP from "./speicher.js";
 import "./schrift.css";
+import "./crystal15/index.js";
 import { C, dunkelAktiv } from "./farben.js";
 import { RechtFenster, RechtLeiste } from "./rechtstexte.jsx";
 import { Marke, Wortmarke } from "./marke.jsx";

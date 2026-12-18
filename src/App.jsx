@@ -115,7 +115,8 @@ import { MON, heute } from "./lib/datum.js";
 import { eur, uid } from "./lib/format.js";
 import { Icon } from "./gestalt/icons.jsx";
 import { Erklaerkasten } from "./gestalt/bausteine.jsx";
-import { Kopfblock } from "./gestalt/rahmen.jsx";
+import { Kopfblock, Bereichsleiste } from "./gestalt/rahmen.jsx";
+import { leisteEingeklappt, leisteMerken, istBreit, LEISTE_FEST_AB } from "./app/leistenzustand.js";
 import { gestaltStil } from "./gestalt/stil.js";
 import { rahmenStil } from "./app/rahmen-stil.js";
 import { geraeteStil, SEITENLEISTE_SCHLIESSEN, SEITENLEISTE_ID, seitenleisteFokus, telefonTauglich } from "./ui/geraete.js";
@@ -1103,6 +1104,17 @@ function AppInnen() {
   const [imp, setImp] = useState(false);
   const [postfach, setPostfach] = useState(false);
   const [schmal, setSchmal] = useState(false);
+  /* Crystal 1.5 (Schale): ab 1025 px steht die Seitenleiste fest (Bereiche) und lässt sich einklappen; darunter ist sie die
+     Schublade. Der Zustand „eingeklappt“ bleibt auf diesem Gerät (localStorage), keine Einstellung beim Server. */
+  const [breit, setBreit] = useState(() => istBreit());
+  const [leisteZu, setLeisteZu] = useState(() => leisteEingeklappt());
+  const leisteUmschalten = () => { setLeisteZu(!leisteZu); leisteMerken(!leisteZu); };
+  useEffect(() => {
+    const mq = window.matchMedia(`(min-width: ${LEISTE_FEST_AB}px)`);
+    const f = () => { setBreit(mq.matches); if (mq.matches) setSeiteOffen(false); };
+    f(); mq.addEventListener ? mq.addEventListener("change", f) : mq.addListener(f);
+    return () => { mq.removeEventListener ? mq.removeEventListener("change", f) : mq.removeListener(f); };
+  }, []);
   const ref = useRef(null); const erst = useRef(true); const verlauf = useRef([]);
 
   useEffect(() => {
@@ -1901,7 +1913,7 @@ function AppInnen() {
   /* ANW-T03-1: dieselbe Leiste oben in jedem offenen Blatt (ui/leisten.jsx BlattHinweis) — sonst lag sie hinter dem Blatt. */
   const blattHinweis = nichtGespeichert ? nichtGespeichertLeiste : null;
   if (zeigeMobil) return (<BlattHinweis.Provider value={blattHinweis}>
-    <div className={`sw-root${sitz.person.kontrastmodus ? " feldmodus" : ""}`}>
+    <div className={`sw-root c15-hintergrund${sitz.person.kontrastmodus ? " feldmodus" : ""}`}>
       <style>{bauStyles()}</style>
       <div style={{display:"none"}}><i /><i /><i /><i /></div>
       <div>
@@ -1915,7 +1927,7 @@ function AppInnen() {
     </div></BlattHinweis.Provider>);
 
   return (<BlattHinweis.Provider value={blattHinweis}>
-    <div className={`sw-root${dicht ? " dicht" : ""}${fokus ? " fokus" : ""}${!istBetreiber && sitz.person.kontrastmodus ? " feldmodus" : ""}`}>
+    <div className={`sw-root c15-hintergrund${dicht ? " dicht" : ""}${fokus ? " fokus" : ""}${breit && leisteZu ? " leiste-zu" : ""}${!istBetreiber && sitz.person.kontrastmodus ? " feldmodus" : ""}`}>
       <style>{bauStyles()}</style>
       <a href="#inhalt" className="sprung">Zum Inhalt springen</a>
       <div className="huelle">
@@ -1927,7 +1939,7 @@ function AppInnen() {
           aria-label="Hauptnavigation">
           <div className="marke">
             <Logo size={26} hell />
-            <div style={{ minWidth: 0 }}>
+            <div className="marke-text" style={{ minWidth: 0 }}>
               <Wortmarke hell hoehe={13} alt="" />
               <div style={{ fontSize: 11.5, color: "var(--sl-schrift-fuss)", marginTop: 2,
                 whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>
@@ -1935,6 +1947,14 @@ function AppInnen() {
             </div>
           </div>
 
+          {breit ? (
+            /* Ab 1025 px: die Bereiche, einmal (die Ansichten des Bereichs stehen in der Unterleiste der Kopfzeile). */
+            <div className="snav">
+              <Bereichsleiste zu={leisteZu} bereiche={istBetreiber ? [{ id: "betreiber", label: "Betreiberkonsole", views: nav }] : bereiche}
+                aktiveView={aktiveView} zaehler={zaehler} zaehlerWarn={zaehlerWarn}
+                onAnsicht={(id) => { setView(id); setDetail(null); }} />
+            </div>
+          ) : (
           <nav className="snav">
             {istBetreiber
               ? nav.map(([id, label]) => (
@@ -1955,13 +1975,14 @@ function AppInnen() {
                   })}
                 </div>))}
           </nav>
+          )}
 
           <div className="sfuss">
-            <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
+            <div className="sfuss-zeile" style={{ display: "flex", alignItems: "center", gap: 10 }}>
               <span style={{ width: 30, height: 30, borderRadius: "var(--v4-r-klein)", flexShrink: 0, display: "flex",
                 alignItems: "center", justifyContent: "center", fontSize: 11, fontWeight: 700,
                 background: "var(--sl-kuerzel)", color: "var(--sl-schrift)" }}>{r.kurz}</span>
-              <div style={{ flex: 1, minWidth: 0 }}>
+              <div className="sfuss-name" style={{ flex: 1, minWidth: 0 }}>
                 <div style={{ fontSize: 12.5, color: "var(--sl-schrift)", whiteSpace: "nowrap",
                   overflow: "hidden", textOverflow: "ellipsis" }}>
                   {istBetreiber ? "Betreiber" : `${sitz.person.vorname} ${sitz.person.nachname}`}</div>
@@ -1985,6 +2006,7 @@ function AppInnen() {
               kurz: istBetreiber ? "BE" : (((sitz.person.vorname || " ")[0] + (sitz.person.nachname || " ")[0]).toUpperCase().trim() || r.kurz),
               rolle: r.label }}
             ungelesen={ungelesen}
+            breit={breit} leisteZu={leisteZu}
             dicht={dicht} fokus={fokus} onFokus={setFokus}
             onDicht={(an) => { setDicht(an); if (!istBetreiber) akt.setzeMeineEinstellung("dichte", an ? "kompakt" : "komfortabel"); }}
             feldmodus={!istBetreiber && !!sitz.person.kontrastmodus}
@@ -1993,7 +2015,7 @@ function AppInnen() {
             onThema={istBetreiber ? setBetreiberThema : (v) => akt.setzeMeineEinstellung("thema", v)}
             onAnsicht={(id) => { setView(id); setDetail(null); setSeiteOffen(false); }}
             onSuche={() => setKmd(true)} onZurueck={akt.zurueck} onPostfach={() => setPostfach(true)}
-            onDrawer={() => setSeiteOffen(!seiteOffen)} drawerOffen={seiteOffen}
+            onDrawer={breit ? leisteUmschalten : () => setSeiteOffen(!seiteOffen)} drawerOffen={breit ? !leisteZu : seiteOffen}
             onAbmelden={akt.abmelden}
             telefonansicht={nurMitarbeiter && rechnerAnsicht ? () => setRechnerAnsicht(false) : null} />
 
