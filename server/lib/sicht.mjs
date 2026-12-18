@@ -1044,9 +1044,6 @@ export function bestandSicht(bestand, sitzung, eigener, optionen) {
        nur in der Antwort (wie sichtIstDaten), ein gespeichertes zählt nie. */
     if (sitzung && entwurfVerbergenFuer(eigener, sitzung.rolle, optionen && typeof optionen.betriebsratEntwurfVerbergen === "boolean" ? optionen.betriebsratEntwurfVerbergen : undefined))
       aus.mandanten[0].sichtEntwuerfe = { heute: laufenderTag() };
-    /* W211 (N-09 a): Standardsicht der Vertretung — Auswertungen aggregiert, operative Einzelinformationen nach den eingeräumten
-       Rechten. Nur Kennzeichen in der Antwort, nie gespeichert; hinter CENTRIC_VERTRETUNG_AGGREGIERT (Vorgabe aus). */
-    if (sitzung && sitzung.rolle === "betriebsrat" && vertretungAggregiertAn()) aus.mandanten[0].sichtStandard = { auswertung: "aggregiert", operativ: "nach-rechten" };
     /* F26 (W171): Geltungsbereich eines Betriebsratszugangs ohne Personenbindung (brGeltung unten). Nur in der Antwort. */
     if (sitzung && sitzung.rolle === "betriebsrat" && (sitzung.person === null || sitzung.person === undefined || sitzung.person === "")) {
       const geltung = brGeltung(eigener, sitzung);
@@ -1055,6 +1052,10 @@ export function bestandSicht(bestand, sitzung, eigener, optionen) {
       if (brGeltungServerAn() && geltung.einheit !== BR_BETRIEBSWEIT) aus.mandanten[0] = brGeltungFiltern(aus.mandanten[0], eigener, geltung.einheit);
       aus.mandanten[0].sichtGeltung = geltung;
     }
+    /* W211 (N-09 a): Standardsicht der Vertretung — Auswertungen aggregiert, operative Einzelinformationen nach den eingeräumten
+       Rechten. Nur Kennzeichen in der Antwort, nie gespeichert; hinter CENTRIC_VERTRETUNG_AGGREGIERT (Vorgabe aus).
+       Erst nach brGeltungFiltern setzen, damit der fail-closed-Filter das Objekt nicht zu {} leert. */
+    if (sitzung && sitzung.rolle === "betriebsrat" && vertretungAggregiertAn()) aus.mandanten[0].sichtStandard = { auswertung: "aggregiert", operativ: "nach-rechten" };
     /* Anheften (WP-I7 Teil 7, Betreiberentscheidung 27.11.): Beschäftigte sehen an ihren EIGENEN Einteilungen den Hinweis „Fest
        eingeplant“ — nur ein Kennzeichen je eigenem Person|Tag, ohne Wann/Wer, ohne fremde Anheftungen, ohne Protokoll; die Karte
        selbst bleibt WEG. Nie gespeichert (rechte.mjs abgeleiteteEntfernen, teilweg.mjs NUR_SERVER), keine Rechte daraus. */

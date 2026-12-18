@@ -2544,8 +2544,9 @@ async function behandeln(req, context, ctx) {
         /* 1B: Ablage und Ansicht historischer Pläne (nur Leitung; Vorgabe aus, lib/planhistorie.mjs). */
         ...(s.rolle === "leitung" && s.demo !== true && s.person !== null && s.person !== undefined && PLANHISTORIE_FREIGEGEBEN
           ? { planhistorieArchiv: true } : {}),
-        /* F23: Löschlauf je Kategorie (nur mit CENTRIC_LOESCHWEG_KONTROLLIERT; der Löschlauf-Weg prüft selbst) — Angebot der Oberfläche. */
-        ...(s.rolle === "leitung" && s.demo !== true && s.person !== null && s.person !== undefined && loeschwegKontrolliertAn()
+        /* F23: Löschlauf je Kategorie (nur mit CENTRIC_LOESCHWEG_KONTROLLIERT UND CENTRIC_TEILSPEICHERUNG, da POST /api/loeschlauf
+           ohne Teilweg 404 liefert und die Oberfläche Einzelkategorien sonst abweist) — Angebot der Oberfläche. */
+        ...(s.rolle === "leitung" && s.demo !== true && s.person !== null && s.person !== undefined && loeschwegKontrolliertAn() && teilwegAn()
           ? { loeschlaufKategorien: true } : {}),
         /* W9-Lohn: eingeschaltete Lohnschalter (Vorgabe aus); fehlt die Angabe, bleibt die Oberfläche wie bisher. */
         /* W52: der Standard gilt je Betrieb — die Angabe sieht nur den eigenen Betrieb der Sitzung. */
