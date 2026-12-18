@@ -64,6 +64,7 @@ import { DATEIEN_W107 } from "./w107-nachtrag.mjs";   // W107: Zuordnung nach de
 /* W3 (2026-12-03): App-Rahmen nach der Designreferenz — Stellen in App.jsx, gestalt/rahmen.jsx, gestalt/icons.jsx. */
 import { ohneRahmenNachtrag } from "./v4-rahmen-nachtrag.mjs";
 import { ohneW8Nachtrag } from "./w8-nachtrag.mjs";   // W8 Designumsetzung (02 Handbuch), getrennt von W3
+import { ohneW11aNachtrag } from "./w11a-nachtrag.mjs";   // W11-A: Handbuch-Suche/Fortschritt/Tastaturzugänglichkeit
 import { ohneW35Scroll } from "./w35-nachtrag.mjs";   // W35 (D15, 2.4.11): Scrollbereich, Kommentar dort
 import { ohnePerf1212 } from "./perf-1212-nachtrag.mjs";   // Themenwechsel „Prüfung“: Übergänge und Befundzeilen, Kommentar dort
 import { ohneW110Kopfband } from "./w110-nachtrag.mjs";   // W110 Kopfband (Koordinator 04.12.): gestalt/stil.js +12 Zeilen, Kommentar dort
@@ -304,7 +305,7 @@ function rueckgerechnet(datei, tabelle = QUERSCHNITT2_ZUORDNUNG, text = lies(dat
   text = ohneTextabstand1213(datei, ohneLuecken1212(datei, ohneMeldung1213(datei, ohneKleinkram1213(datei, ohneTelefon1213(datei, ohneStempelhinweis(datei, ohneMeldungen1213(datei, ohneRueckmeldungen(datei, ohneIstZeiten1214(datei, ohneUngeprueftKennzeichnung(datei, text))))))))));
   const stellen = tabelle[datei] || [];
   let i = 0, ersetzt = 0;
-  const aus = ohneSchriftNachtrag(ohneW8Nachtrag(datei, ohneRahmenNachtrag(datei, ohneAppPin(datei, ohneW3Handbuch(datei, ohneW35Scroll(datei, ohneW61Uebergang(datei, ohneW110Kopfband(datei, ohneW153Hinweis(datei, ohneW196Nachtrag(datei, ohneW197Nachtrag(datei, ohneW203Vertretung(datei, ohneW209(datei, ohneW214(datei, ohneAnwT031(datei, ohneAbwesenheitEinteilungen(datei, ohnePerf1212(datei, ohneRuheWarnung(datei, ohneFokus1212(datei, ohneZeittext(datei, ohneVerwerfen1212(datei, ohneTausch1212(datei, ohneDemo34(datei, ohneEinrichtung1213(datei, ohneLesefenster1213(datei, ohneGroesse1213(datei, ohneHoechst1212(datei, ohneProtokollrolle1213(datei, ohneDemoTestablauf(datei, ohneKonflikt409(datei, ohneBedienbarkeit(datei, ohneLesbarkeit(datei, ohneTelefonFreigabe(datei, ohneBrGeltung(datei, ohneHilfeRegel(datei, ohneKontaktEingang(datei, ohneDemoRegistrierung(datei, text))))))))))))))))))))))))))))))))))))).replace(/borderRadius: "var\(--v4-r-([a-z]+)\)"/g, (m, stufe) => {
+  const aus = ohneSchriftNachtrag(ohneW8Nachtrag(datei, ohneRahmenNachtrag(datei, ohneAppPin(datei, ohneW3Handbuch(datei, ohneW35Scroll(datei, ohneW61Uebergang(datei, ohneW110Kopfband(datei, ohneW153Hinweis(datei, ohneW196Nachtrag(datei, ohneW197Nachtrag(datei, ohneW203Vertretung(datei, ohneW209(datei, ohneW214(datei, ohneAnwT031(datei, ohneAbwesenheitEinteilungen(datei, ohnePerf1212(datei, ohneRuheWarnung(datei, ohneFokus1212(datei, ohneZeittext(datei, ohneVerwerfen1212(datei, ohneTausch1212(datei, ohneDemo34(datei, ohneEinrichtung1213(datei, ohneLesefenster1213(datei, ohneGroesse1213(datei, ohneHoechst1212(datei, ohneProtokollrolle1213(datei, ohneDemoTestablauf(datei, ohneKonflikt409(datei, ohneBedienbarkeit(datei, ohneLesbarkeit(datei, ohneTelefonFreigabe(datei, ohneBrGeltung(datei, ohneHilfeRegel(datei, ohneKontaktEingang(datei, ohneDemoRegistrierung(datei, ohneW11aNachtrag(datei, text)))))))))))))))))))))))))))))))))))))).replace(/borderRadius: "var\(--v4-r-([a-z]+)\)"/g, (m, stufe) => {
     if (!stellen.length) return m;
     const st = stellen[i++];
     if (!(st && st.stufe === stufe)) return m;   // Fehler fällt über die Prüfsumme auf
@@ -426,7 +427,7 @@ describe("V4-3b Querschnitt Teil 2: Messung", () => {
 
   it("Feld- und ARIA-Attribute in Reihenfolge wie auf der Basis (Teil 2)", () => {
     for (const [d, [n, summe]] of Object.entries(ATTRIBUTE_BASIS)) {
-      const a = attributeIn(ohneW196Nachtrag(d, lies(d)));   // W196: das Grundfeld (maxLength, disabled) ist die dokumentierte Abweichung; der Rest bleibt gleich der Basis
+      const a = attributeIn(ohneW11aNachtrag(d, ohneW196Nachtrag(d, lies(d))));   // W196/W11-A: dokumentierte Abweichungen; der Rest bleibt gleich der Basis
       expect(a, d).toHaveLength(n);
       expect(sha256(JSON.stringify(a)), `${d}: Attribute gleich der Basis`).toBe(summe);
     }

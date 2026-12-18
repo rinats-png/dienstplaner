@@ -40,7 +40,7 @@ export function Handbuch({ sitz, akt, gehZu }) {
     const s = suche.trim().toLowerCase();
     if (s.length < 2) return null;
     return handbuchAbschnitte(alle, m).filter((a) =>
-      `${a.titel} ${a.text} ${(a.schritte || []).join(" ")} ${a.merke || ""} ${a.kapitel}`
+      `${a.titel} ${a.text} ${(a.schritte || []).join(" ")} ${a.pruefen || ""} ${a.merke || ""} ${a.kapitel}`
         .toLowerCase().includes(s));
   }, [suche, alle, m]);
 
@@ -67,8 +67,8 @@ export function Handbuch({ sitz, akt, gehZu }) {
     </div>);
 
   const k = kapitel.find((x) => x.id === offen) || kapitel[0];
-  const anteil = Math.round((gelesen.length /
-    Math.max(1, kapitel.reduce((a, x) => a + x.abschnitte.length, 0))) * 100);
+  const erledigtSichtbar = kapitel.reduce((a, x) => a + x.abschnitte.filter((ab) => gelesen.includes(`${x.id}:${ab.titel}`)).length, 0);
+  const anteil = Math.round((erledigtSichtbar / Math.max(1, kapitel.reduce((a, x) => a + x.abschnitte.length, 0))) * 100);
 
   const Abschnitt = ({ a, kapId, kapZiel }) => {
     const schluessel = `${kapId}:${a.titel}`;
@@ -77,7 +77,7 @@ export function Handbuch({ sitz, akt, gehZu }) {
       <Card style={{ padding: 26, marginBottom: 16 }}>
         <div style={{ display: "flex", alignItems: "flex-start", gap: 14, marginBottom: 14 }}>
           <button type="button" onClick={() => akt.handbuchHaken(schluessel)}
-            aria-label={ok ? "Als ungelesen markieren" : "Als erledigt markieren"}
+            aria-label={`${ok ? "Als ungelesen markieren" : "Als erledigt markieren"}: ${a.titel}`} aria-pressed={ok}
             style={{ width: 26, height: 26, borderRadius: "var(--v4-r-klein)", flexShrink: 0, cursor: "pointer",
               marginTop: 2, border: `1.5px solid ${ok ? C.ok : C.steuer}`,
               background: ok ? C.ok : "transparent", color: C.aufAkzent, padding: 0,
@@ -135,7 +135,7 @@ export function Handbuch({ sitz, akt, gehZu }) {
           {treffer && <span style={{ fontSize: 13, color: C.dim, ...NUM }}>
             {treffer.length} {treffer.length === 1 ? "Abschnitt" : "Abschnitte"}</span>}
           {suche && <Btn size="sm" kind="quiet" onClick={() => setSuche("")}>Zurücksetzen</Btn>}
-          {gelesen.length > 0 && (
+          {erledigtSichtbar > 0 && (
             <span style={{ display: "inline-flex", alignItems: "center", gap: 11 }}>
               <span style={{ width: 90 }}><Fortschritt wert={anteil} ton="ok" hoehe={6} label="Handbuch gelesen" /></span>
               <span style={{ fontSize: 12.5, color: C.dim, ...NUM }}>{anteil} % durch</span>
@@ -145,7 +145,7 @@ export function Handbuch({ sitz, akt, gehZu }) {
       {treffer ? (
         treffer.length === 0
           ? <Leer titel="Nichts gefunden" text="Versuch einen anderen Begriff — etwa „Ruhezeit“, „Urlaub“ oder „Zuschlag“." />
-          : treffer.map((a, i) => <Abschnitt key={i} a={a} kapId={a.kapitelId} kapZiel={a.ziel} />)
+          : treffer.map((a) => <Abschnitt key={`${a.kapitelId}:${a.titel}`} a={a} kapId={a.kapitelId} kapZiel={a.ziel} />)
       ) : (
         <div className={`handbuchraster${form === "kacheln" ? " uv-hbraster" : ""}`}>
 
@@ -154,9 +154,9 @@ export function Handbuch({ sitz, akt, gehZu }) {
           <Card className="kapitelliste">
             {kapitel.map((x, i) => {
               const fertig = x.abschnitte.every((a) => gelesen.includes(`${x.id}:${a.titel}`));
-              const an = x.id === offen;
+              const an = k && x.id === k.id;
               return (
-                <button key={x.id} onClick={() => setOffen(x.id)}
+                <button type="button" key={x.id} aria-current={an ? "true" : undefined} onClick={() => setOffen(x.id)}
                   style={{ display: "flex", alignItems: "flex-start", gap: 12, width: "100%",
                     padding: "14px 16px", border: "none", cursor: "pointer", textAlign: "left",
                     fontFamily: "inherit", color: C.text,
