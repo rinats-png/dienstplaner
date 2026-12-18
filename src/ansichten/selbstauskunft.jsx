@@ -102,8 +102,9 @@ export function SelbstauskunftFreigabe({ m, ichId, onErgebnis, melde }) {
   const [nach, setNach] = useState(null);
   const offen = selbstauskuenfteVon(m).filter((x) => x.antrag.status === "offen").reverse();
   const klaeren = async (p, k, entscheidung, begruendung, nachklaerung) => {
-    const r = await entscheide(p, entscheidung, begruendung, onErgebnis, melde, nachklaerung);
-    if (r && r.nachklaerung) setNach({ k, entscheidung, begruendung, text: "" });
+    const grundAkt = nachklaerung && entscheidung === "abgelehnt" && (grund[k] || "").trim() ? grund[k] : begruendung;
+    const r = await entscheide(p, entscheidung, grundAkt, onErgebnis, melde, nachklaerung);
+    if (r && r.nachklaerung) setNach({ k, entscheidung, begruendung: grundAkt, text: "" });
     else if (r === true) setNach(null);
   };
   if (!offen.length) return null;

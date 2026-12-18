@@ -5206,6 +5206,7 @@ async function behandeln(req, context, ctx) {
           : aktionM === "lohnexport" ? `Monatsabschluss ${monatM} Lohnexport bestätigt ${r.ereignis.id} · Revision ${r.ereignis.revision}`
             /* Überstimmung offener/geänderter Vormonate (WP-16, Nachtrag vierter Review A-1): nur die Kategorie aus der festen Liste. */
             + (r.ereignis.trotzVormonat ? ` · trotz Vormonat (${r.ereignis.trotzVormonat.kategorie})` : "")
+            : aktionM === "lohnexport-freigeben" ? `Monatsabschluss ${monatM} Lohnexport freigegeben ${r.ereignis.id} · Revision ${r.ereignis.revision}`
             : aktionM === "korrektur-beginnen" ? `Monatsabschluss ${monatM} Korrektur begonnen ${r.ereignis.id} · Revision ${r.ereignis.revision} · Grund im Verlauf`
               : aktionM === "korrektur-freigeben" ? `Monatsabschluss ${monatM} Korrektur freigegeben ${r.ereignis.id} · ${r.ereignis.n} Zeilen`
                 : aktionM === "korrektur-verwerfen" ? `Monatsabschluss ${monatM} Korrektur verworfen ${r.ereignis.id} · Grund im Verlauf`
@@ -6225,6 +6226,10 @@ async function behandeln(req, context, ctx) {
          W69-Befund (Browser-E2E, frischer Server): erst das Widerrufbuch laden — sonst gilt jedes Recht als „fehlt“, und die
          verfallene Vergabe zeigte Namen und Kontakt. Fail-closed: Name und Kontakt nur, solange die Vergabe wirklich wartet. */
       await widerrufbuchLaden();
+      if (!buchStand()) {
+        await protokoll("lohnfreigabe", kA, "fehler", "Lohnfreigaberecht Freigabeansicht: Widerrufbuch nicht lesbar", wer);
+        return antwort({ fehler: "Das Widerrufbuch ist gerade nicht prüfbar. Bitte später erneut laden.", code: "EINZELRECHT_BUCH" }, 503);
+      }
       const standA = einzelrechtStand(mA, pA.id, heuteBerlin());
       if (standA === "verfallen")
         return antwort({ fehler: `Diese Vergabe hat ${WARTEN_TAGE} Tage auf die Betreiberfreigabe gewartet und ist verfallen. Die Leitung kann das Recht neu vergeben.`,
@@ -6318,7 +6323,7 @@ async function behandeln(req, context, ctx) {
       const grenzeB = klaerungB ? NOTWEG_GRUND : KORREKTUR_BETREIBER_GRUND;
       if (grundB.length < grenzeB.min || grundB.length > grenzeB.max) {
         await protokoll("schreiben", kB, "abgewiesen", "Korrektur-Betreiberfreigabe: Grund", wer);
-        return antwort({ fehler: `Die Freigabe braucht einen Grund (${grenzeB.min}–${grenzeB.max} Zeichen).`,
+        return antwort({ fehler: `${klaerungB ? "Der Notweg" : "Die Freigabe"} braucht einen Grund (${grenzeB.min}–${grenzeB.max} Zeichen).`,
           code: "BETREIBERFREIGABE_GRUND" }, 422);
       }
       const faktorB = await betreiberFaktorFrisch({ store, k: kB, sitzung: s0, code: codeB });
