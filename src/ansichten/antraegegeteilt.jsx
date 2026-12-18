@@ -29,18 +29,25 @@ export function AntraegeGeteilt({ sitz, akt }) {
   notizRef.current = notizen;
   const liste = useRef(null);
 
+  const personen = Array.isArray(m.personen) ? m.personen : [];
+  const einheiten = Array.isArray(m.einheiten) ? m.einheiten : [];
+  const dienstarten = Array.isArray(m.dienstarten) ? m.dienstarten : [];
   /* Einsatzanfragen („Wer kann einspringen?“) stehen hier mit eigenem Stand und Rücknahme; entscheiden kann sie nur die angefragte Person. */
-  const alle = useMemo(() => m.anfragen
-    .filter((a) => {
-      const p = m.personen.find((x) => x.id === a.personId);
+  const sichtbar = useMemo(() => {
+    const afr = Array.isArray(m.anfragen) ? m.anfragen : [];
+    const pers = Array.isArray(m.personen) ? m.personen : [];
+    return afr.filter((a) => {
+      const p = a && pers.find((x) => x.id === a.personId);
       return p && (darf(sitz, "req.approve.all") || darfEntscheiden(sitz, einheitAm(p, a.von)));
-    })
+    });
+  }, [m, sitz]);
+  const alle = useMemo(() => sichtbar
     .filter((a) => filter === "alle" ? true : a.status === filter)
-    .sort((a, b) => (a.von < b.von ? -1 : 1)), [m, filter, sitz]);
+    .sort((a, b) => ((a.von || "") < (b.von || "") ? -1 : 1)), [sichtbar, filter]);
 
   const probe = useMemo(() => alle.filter((a) => gewaehlt.includes(a.id) && a.typ === "abwesenheit"),
     [alle, gewaehlt]);
-  const wochen = useMemo(() => wochenKapazitaet(m, 8, probe), [m, probe]);
+  const wochen = useMemo(() => (Array.isArray(m.dienstarten) && m.dienstarten.length ? wochenKapazitaet(m, 8, probe) : []), [m, probe]);
   const aktueller = alle[zeiger];
 
   /* Der zweite Klick eines Doppelklicks trifft die nächste Stufe oder die nachgerückte Zeile: nicht entscheiden. */
@@ -54,22 +61,27 @@ export function AntraegeGeteilt({ sitz, akt }) {
   entscheideRef.current = entscheide;
   const einmal = (ev, id, ja) => { if (ev) ev.stopPropagation(); if (!ev || !(ev.detail > 1)) entscheide(id, ja); };
 
+  const tauschGesperrt = (a) => !!a && a.typ === "tausch"
+    && ((!a.partnerId) || (a.partnerAntwort !== undefined && a.partnerAntwort !== "zugestimmt"));
+
   /* --- Tastatur: J/K blättern, G genehmigen, A ablehnen, Leertaste wählt --- */
   useEffect(() => {
     const taste = (e) => {
-      if (e.target && /INPUT|TEXTAREA|SELECT/.test(e.target.tagName)) return;
+      if (e.target && (/INPUT|TEXTAREA|SELECT/.test(e.target.tagName) || e.target.isContentEditable)) return;
       /* Strg+A, Cmd+G und gehaltene Tasten entscheiden nichts; hinter einem offenen Dialog auch kein Buchstabe. */
       if (e.ctrlKey || e.metaKey || e.altKey || e.repeat) return;
       if (document.querySelector('[aria-modal="true"]')) return;
       const k = e.key.toLowerCase();
-      if (k === "j" || e.key === "ArrowDown") { e.preventDefault(); setZeiger((z) => Math.min(alle.length - 1, z + 1)); }
+      if (k === "j" || e.key === "ArrowDown") { e.preventDefault(); setZeiger((z) => Math.min(Math.max(0, alle.length - 1), z + 1)); }
       else if (k === "k" || e.key === "ArrowUp") { e.preventDefault(); setZeiger((z) => Math.max(0, z - 1)); }
       else if (k === "g" && aktueller && aktueller.status === "offen" && aktueller.typ !== "einsatz"
+        && !tauschGesperrt(aktueller)
         && darfStufe(sitz, aktueller, genehmigungsStand(m, aktueller))) { e.preventDefault();
         if (notizRef.current[aktueller.id]) entscheideRef.current(aktueller.id, true); else akt.entscheideAntrag(aktueller.id, true); }
       else if (k === "a" && aktueller && aktueller.status === "offen" && aktueller.typ !== "einsatz"
         && darfStufe(sitz, aktueller, genehmigungsStand(m, aktueller))) { e.preventDefault(); entscheideRef.current(aktueller.id, false); }
-      else if (e.key === " " && aktueller && !(e.target && e.target.closest && e.target.closest("button, a[href]"))) { e.preventDefault();
+      else if (e.key === " " && aktueller && aktueller.typ !== "einsatz"
+        && !(e.target && e.target.closest && e.target.closest("button, a[href]"))) { e.preventDefault();
         setGewaehlt((g) => g.includes(aktueller.id) ? g.filter((x) => x !== aktueller.id) : [...g, aktueller.id]); }
     };
     window.addEventListener("keydown", taste);
@@ -77,8 +89,13 @@ export function AntraegeGeteilt({ sitz, akt }) {
   }, [alle, zeiger, aktueller, akt, m, sitz]);
 
   useEffect(() => { setZeiger(0); setGewaehlt([]); }, [filter]);
+  useEffect(() => {
+    setZeiger((z) => (alle.length === 0 ? 0 : Math.min(z, alle.length - 1)));
+    const ids = new Set(alle.map((a) => a.id));
+    setGewaehlt((g) => (g.every((id) => ids.has(id)) ? g : g.filter((id) => ids.has(id))));
+  }, [alle]);
 
-  const offeneZahl = m.anfragen.filter((a) => a.status === "offen").length;
+  const offeneZahl = sichtbar.filter((a) => a.status === "offen").length;
   const betroffen = (a) => {
     if (a.typ !== "abwesenheit") return [];
     return wochen.filter((w) => a.von <= w.bis && a.bis >= w.von).map((w) => w.kw);
@@ -119,7 +136,7 @@ export function AntraegeGeteilt({ sitz, akt }) {
               <div style={{ flex: 1 }} />
               {gewaehlt.length > 0 ? (
                 <div style={{ display: "flex", gap: 8, alignItems: "center" }}>
-                  <span style={{ fontSize: 12.5, color: C.dim, ...NUM }}>{gewaehlt.length} gewählt</span>
+                  <span role="status" style={{ fontSize: 12.5, color: C.dim, ...NUM }}>{gewaehlt.length} gewählt</span>
                   <Btn size="sm" kind="ok" onClick={() => { gewaehlt.forEach((id) => entscheide(id, true)); setGewaehlt([]); }}>
                     Alle genehmigen</Btn>
                   <Btn size="sm" kind="danger" onClick={() => { gewaehlt.forEach((id) => entscheide(id, false)); setGewaehlt([]); }}>
@@ -139,14 +156,14 @@ export function AntraegeGeteilt({ sitz, akt }) {
               {alle.length === 0
                 ? <Leer titel="Keine Anträge" text="In dieser Kategorie liegt derzeit nichts vor." />
                 : alle.map((a, i) => {
-                  const p = m.personen.find((x) => x.id === a.personId);
-                  const e = p && m.einheiten.find((x) => x.id === einheitAm(p, a.von));
+                  const p = personen.find((x) => x.id === a.personId);
+                  const e = p && einheiten.find((x) => x.id === einheitAm(p, a.von));
                   const anGewaehlt = gewaehlt.includes(a.id);
                   const amZeiger = i === zeiger;
-                  const tage = between(a.von, a.bis) + 1;
-                  const partner = a.typ === "tausch" && a.partnerId ? m.personen.find((x) => String(x.id) === String(a.partnerId)) : null;
+                  const tage = a.von && a.bis ? between(a.von, a.bis) + 1 : 1;
+                  const partner = a.typ === "tausch" && a.partnerId ? personen.find((x) => String(x.id) === String(a.partnerId)) : null;
                   const gegenseite = gegenseiteStand(a, partner ? partner.nachname : "der Gegenseite");
-                  const dienst = a.typ === "einsatz" ? m.dienstarten.find((x) => x.id === a.dienstId) : null;
+                  const dienst = a.typ === "einsatz" ? dienstarten.find((x) => x.id === a.dienstId) : null;
                   /* Ein Tausch mit benannter Gegenseite wird erst nach deren Zustimmung entschieden (Server und akt.entscheideAntrag sperren sonst). */
                   const wartetAufGegenseite = a.typ === "tausch" && !!a.partnerId && a.partnerAntwort !== undefined && a.partnerAntwort !== "zugestimmt";
                   const ohnePartner = a.typ === "tausch" && !a.partnerId;
@@ -269,11 +286,12 @@ export function AntraegeGeteilt({ sitz, akt }) {
               <Card style={{ marginTop: 14, padding: 16 }}>
                 <Rubrik style={{ marginBottom: 9 }}>Markierter Antrag</Rubrik>
                 {(() => {
-                  const p = m.personen.find((x) => x.id === aktueller.personId);
+                  const p = personen.find((x) => x.id === aktueller.personId);
                   if (!p) return null;
-                  const jahr = Number(aktueller.von.slice(0, 4));
+                  const vonStr = String(aktueller.von || "");
+                  const jahr = Number(vonStr.slice(0, 4));
                   /* Antrag über den Jahreswechsel: Er belastet zwei Urlaubskonten — beide zeigen. */
-                  const jahre = [...new Set([jahr, Number(String(aktueller.bis || aktueller.von).slice(0, 4))])];
+                  const jahre = [...new Set([jahr, Number(String(aktueller.bis || vonStr).slice(0, 4))])].filter((j) => Number.isFinite(j) && j > 0);
                   return (<>
                     <div style={{ fontSize: 15, fontWeight: 650 }}>{p.vorname} {p.nachname}</div>
                     <div style={{ fontSize: 12.5, color: C.dim, marginTop: 3 }}>{p.funktion}</div>
@@ -284,10 +302,10 @@ export function AntraegeGeteilt({ sitz, akt }) {
                           <span style={NUM}>{uk.beiLeitung ? uk.vermerk : `${uk.rest} von ${uk.anspruch} Tagen`}</span></div>); })}
                       <div style={{ display: "flex", justifyContent: "space-between" }}>
                         <span style={{ color: C.dim }}>Stundenkonto</span>
-                        <span style={NUM}>{sgnIst(stundenkonto(m, p, aktueller.von.slice(0, 7)))} h</span></div>
+                        <span style={NUM}>{sgnIst(stundenkonto(m, p, vonStr.slice(0, 7)))} h</span></div>
                       <div style={{ display: "flex", justifyContent: "space-between" }}>
                         <span style={{ color: C.dim }}>Auslastung</span>
-                        <span style={NUM}>{auslastung(m, p, aktueller.von.slice(0, 7)).pct} %</span></div>
+                        <span style={NUM}>{auslastung(m, p, vonStr.slice(0, 7)).pct} %</span></div>
                     </div>
                     {aktueller.typ === "abwesenheit" && <OhneGutschriftHinweis sitz={sitz} m={m} p={p} art={aktueller.art} von={aktueller.von} />}
                   </>);

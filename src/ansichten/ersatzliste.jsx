@@ -17,12 +17,13 @@ export function Ersatzliste({ sitz, datum, dienstId, akt, onFertig }) {
   const [alle, setAlle] = useState(false);
   const [alleGesperrt, setAlleGesperrt] = useState(false);
   const [begruendung, setBegruendung] = useState(null);
-  const da = m.dienstarten.find((x) => x.id === dienstId);
-  const b = besetzung(m, datum)[dienstId];
-  const liste = useMemo(() => ersatzVorschlaege(m, datum, dienstId), [m, datum, dienstId]);
+  const da = (m.dienstarten || []).find((x) => x.id === dienstId);
+  const b = (besetzung(m, datum) || {})[dienstId];
+  const liste = useMemo(() => (da && b ? ersatzVorschlaege(m, datum, dienstId) : []), [m, datum, dienstId, da, b]);
   const moeglich = liste.filter((x) => x.moeglich);
   const gesperrt = liste.filter((x) => !x.moeglich);
   const gezeigt = alle ? moeglich : moeglich.slice(0, 6);
+  if (!da || !b) return <div role="status">Für diesen Dienst liegen keine Daten vor.</div>;
 
   return (
     <div>
@@ -43,7 +44,7 @@ export function Ersatzliste({ sitz, datum, dienstId, akt, onFertig }) {
       {b.qual && b.qual.filter((q) => !q.ok).length > 0 && (
         <div style={{ display: "flex", gap: 7, marginBottom: 14, flexWrap: "wrap" }}>
           {b.qual.filter((q) => !q.ok).map((q) => {
-            const qn = m.qualifikationen.find((x) => x.id === q.qid);
+            const qn = (m.qualifikationen || []).find((x) => x.id === q.qid);
             return <Pill key={q.qid} size="sm" tone="danger">fehlt: {qn ? qn.name : q.qid} ({q.ist}/{q.noetig})</Pill>; })}
         </div>)}
 
@@ -65,7 +66,8 @@ export function Ersatzliste({ sitz, datum, dienstId, akt, onFertig }) {
               eintraege: [{ personId: x.person.id, datum, dienstId }], knopf: "Einteilen",
               ausfuehren: (best) => { akt.setzeEinsprung(x.person.id, datum, dienstId, best); if (onFertig) onFertig(); } })}>
             Einteilen</Btn>
-          <button onClick={() => setBegruendung(begruendung === x.person.id ? null : x.person.id)}
+          <button type="button" aria-expanded={begruendung === x.person.id}
+            onClick={() => setBegruendung(begruendung === x.person.id ? null : x.person.id)}
             aria-label="Warum steht diese Person hier?"
             style={{ border: "none", background: "transparent", color: C.dim, cursor: "pointer",
               fontSize: 13, padding: "0 6px" }}>{begruendung === x.person.id ? "▴" : "warum?"}</button>

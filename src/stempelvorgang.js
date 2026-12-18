@@ -86,10 +86,16 @@ function positionsGrund(fehler) {
  */
 export function positionHolen(aktiv, fertig, geolocation = (typeof navigator !== "undefined" ? navigator.geolocation : null)) {
   if (!aktiv) return fertig(null);
-  if (!geolocation) return fertig(null, "nicht_verfuegbar");
-  geolocation.getCurrentPosition(
-    (pos) => fertig({ lat: pos.coords.latitude, lon: pos.coords.longitude, accuracy: pos.coords.accuracy }),
-    (fehler) => fertig(null, positionsGrund(fehler)), POSITION_OPTIONEN);
+  if (!geolocation || typeof geolocation.getCurrentPosition !== "function") return fertig(null, "nicht_verfuegbar");
+  try {
+    geolocation.getCurrentPosition(
+      (pos) => (pos && pos.coords
+        ? fertig({ lat: pos.coords.latitude, lon: pos.coords.longitude, accuracy: pos.coords.accuracy })
+        : fertig(null, "nicht_verfuegbar")),
+      (fehler) => fertig(null, positionsGrund(fehler)), POSITION_OPTIONEN);
+  } catch {
+    return fertig(null, "nicht_verfuegbar");
+  }
 }
 
 /**

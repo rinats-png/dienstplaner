@@ -13,7 +13,7 @@ import { Ablage, Ziehbar } from "../ui/ziehen.jsx";
 import { NUM, lesbar } from "../ui/thema.js";
 import { n1, dienstZeiten, zweiterZeiten } from "../lib/format.js";
 import { dauer } from "../regelwerk.js";
-import { Pill, Btn, Lab } from "../ui/bausteine.jsx";
+import { Pill, Btn, Lab, Leer } from "../ui/bausteine.jsx";
 import { darf } from "../lib/berechtigung.js";
 import { Ersatzliste } from "./ersatzliste.jsx";
 import { ZellenErklaerung } from "./intelligence/Erklaerer.jsx";
@@ -34,12 +34,13 @@ export const NICHT_GESPEICHERT_TEXT = "Nicht gespeichert";
 
 export function Tagesdetail({ sitz, datum, onClose, akt }) {
   const m = sitz.mandant;
-  const [tab, setTab] = useState(m.dienstarten[0].id);
+  const dienstarten = Array.isArray(m.dienstarten) ? m.dienstarten : [];
+  const [tab, setTab] = useState(dienstarten[0] ? dienstarten[0].id : "");
   const [ersatz, setErsatz] = useState(false);
   const bes = useMemo(() => besetzung(m, datum), [m, datum]);
   const fei = feiertag(datum, m.bundesland);
-  const aktiv = bes[tab] ? tab : m.dienstarten[0].id;
-  const e = bes[aktiv];
+  const aktiv = bes[tab] ? tab : (dienstarten[0] ? dienstarten[0].id : "");
+  const e = aktiv ? bes[aktiv] : null;
   const frei = useMemo(() => aktive(m, datum).filter((p) => {
     if (!darfEinheit(sitz, einheitAm(p, datum))) return false;
     const t = personTag(m, p, datum); return !t.dienstId && !t.abwesenheit; }), [m, datum, sitz]);
@@ -69,6 +70,13 @@ export function Tagesdetail({ sitz, datum, onClose, akt }) {
   const sperre = useSyncExternalStore(regelSperreBeobachten, regelSperre, regelSperre);
   const sperrPid = sperre && sperre.ziel && sperre.ziel.datum === datum ? sperre.ziel.personId : null;
 
+  if (!e) {
+    return (
+      <Sheet open onClose={onClose} titel={fLang(datum)} width={840} sofort>
+        <Leer titel="Keine Dienstarten angelegt" text="Ohne Dienstart lässt sich für diesen Tag nichts einteilen." />
+      </Sheet>);
+  }
+
   /* sofort: das Tagesblatt speichert jede Einteilung gleich; es hat keinen Entwurf. Ohne das galt schon die Personenwahl der Erklärung
      als Eingabe, und Escape fragte „Eingaben verwerfen?“. */
   return (
@@ -76,13 +84,14 @@ export function Tagesdetail({ sitz, datum, onClose, akt }) {
       {fei && <div style={{ padding: "11px 15px", marginBottom: 20, borderRadius: "var(--v4-r-mittel)", background: C.dangerLight,
         color: C.danger, fontSize: 13.5, fontWeight: 500 }}>Gesetzlicher Feiertag: {fei}</div>}
       <div className="reiterreihe">
-        {m.dienstarten.map((d) => { const b = bes[d.id], on = aktiv === d.id;
+        {dienstarten.map((d) => { const b = bes[d.id], on = aktiv === d.id;
+          if (!b) return null;
           return (
             <Ablage key={d.id} id={`dienst:${d.id}`}
               nimmt={(l) => l.art === "person" && l.dienstId !== d.id}
               ablegen={(l) => einteilen(l.personId, d.id)}
               style={{ borderRadius: "var(--v4-r-pille)" }}>
-              <button onClick={() => setTab(d.id)} className="btn"
+              <button type="button" aria-pressed={on} onClick={() => setTab(d.id)} className="btn"
                 style={{ background: on ? `${d.farbe}1E` : C.bg, color: on ? lesbar(d.farbe, 5.5) : C.dim,
                   fontWeight: on ? 650 : 500, display: "flex", alignItems: "center", gap: 8 }}>
                 <span style={{ fontWeight: 700 }}>{d.kurz}</span><span style={NUM}>{b.anzahl}/{sollAnzeige(b)}</span>
@@ -98,7 +107,7 @@ export function Tagesdetail({ sitz, datum, onClose, akt }) {
           <div style={{ fontSize: 13, color: C.dimmer, marginTop: 4, ...NUM }}>
             {dienstZeiten(e.da)} · {n1(dauer(e.da))} h{e.da.pause ? ` (${e.da.pause} min Pause)` : ""} · {n1(nachtAnteil(e.da, m.einstellungen))} h Nachtanteil · {e.da.ort}</div>
           {e.qual.length > 0 && <div style={{ display: "flex", gap: 7, marginTop: 11, flexWrap: "wrap" }}>
-            {e.qual.map((q) => { const qn = m.qualifikationen.find((x) => x.id === q.qid);
+            {e.qual.map((q) => { const qn = (m.qualifikationen || []).find((x) => x.id === q.qid);
               return <Pill key={q.qid} size="sm" tone={q.ok ? "ok" : "danger"}>{qn ? qn.kurz : q.qid} {q.ist}/{q.noetig}</Pill>; })}</div>}
         </div>
         <div style={{ textAlign: "right" }}>
@@ -120,7 +129,7 @@ export function Tagesdetail({ sitz, datum, onClose, akt }) {
 
       {(e.diff < 0 || e.qualFehlt) && darfEinheit(sitz, sitz.person.bereich) && (
         <div style={{ marginBottom: 20 }}>
-          <Btn kind="primary" onClick={() => setErsatz(!ersatz)}>
+          <Btn kind="primary" aria-expanded={ersatz} onClick={() => setErsatz(!ersatz)}>
             {ersatz ? "Ersatzvorschläge ausblenden" : "Ersatz vorschlagen lassen"}</Btn>
           {ersatz && <div style={{ marginTop: 16 }}>
             <Ersatzliste sitz={sitz} datum={datum} dienstId={aktiv} akt={akt} /></div>}
@@ -161,7 +170,7 @@ export function Tagesdetail({ sitz, datum, onClose, akt }) {
                       {drin && t.quelle === "abweichung" && " · abweichend"}
                       {/* RB-5: intern markiert, nur für Planung, Leitung und zuständige Schichtverantwortung (Server). */}
                       {drin && klaerungAm(sitz, p.id, datum, aktiv) && <span style={{ color: C.warn, fontWeight: 600 }}> · {KLAERUNG_HINWEIS}</span>}
-                      {p.qualifikationen.length > 0 && ` · ${p.qualifikationen.map((q) => (m.qualifikationen.find((x) => x.id === q) || {}).kurz).filter(Boolean).join(" ")}`}</div>
+                      {Array.isArray(p.qualifikationen) && p.qualifikationen.length > 0 && ` · ${p.qualifikationen.map((q) => ((m.qualifikationen || []).find((x) => x.id === q) || {}).kurz).filter(Boolean).join(" ")}`}</div>
                     {ungespeichert && <div id={hinweisId} style={{ fontSize: 11.5, color: C.danger, fontWeight: 600, lineHeight: 1.4, marginTop: 2 }}>
                       {NICHT_GESPEICHERT_TEXT}: {sperre.text}</div>}
                     {!ungespeichert && befunde && <div id={hinweisId} style={{ fontSize: 11.5, color: sperrt ? C.danger : bestaetigen ? C.warn : C.dim, fontWeight: 600, lineHeight: 1.4, marginTop: 2 }}>
@@ -197,9 +206,9 @@ export function RegelsperreHinweis({ m, oeffneTag }) {
   const sperre = useSyncExternalStore(regelSperreBeobachten, regelSperre, regelSperre);
   if (!sperre) return null;
   const ziel = sperre.ziel;
-  const person = ziel ? m.personen.find((p) => String(p.id) === ziel.personId) : null;
+  const person = ziel ? (m.personen || []).find((p) => String(p.id) === ziel.personId) : null;
   return (
-    <div style={{ display: "flex", gap: 10, alignItems: "baseline", flexWrap: "wrap", marginBottom: 14 }}>
+    <div role="alert" style={{ display: "flex", gap: 10, alignItems: "baseline", flexWrap: "wrap", marginBottom: 14 }}>
       <p style={{ margin: 0, fontSize: 13.5, lineHeight: 1.55, color: C.danger, maxWidth: "80ch" }}>
         <strong>Nicht gespeichert{person ? ` — ${person.nachname}, ${person.vorname}` : ""}
           {ziel ? ` am ${fKurz(ziel.datum)}` : ""}:</strong> {sperre.text} Die Zahlen im Plan enthalten diese

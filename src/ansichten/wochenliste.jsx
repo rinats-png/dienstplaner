@@ -27,8 +27,8 @@ export function Wochenliste({ sitz, ym, oeffneTag, bes, lage }) {
   const m = sitz.mandant;
   const [y, mo] = ym.split("-").map(Number);
   const n = dim_(y, mo - 1);
+  const dienstarten = Array.isArray(m.dienstarten) ? m.dienstarten : [];
   const d0 = heute();
-  const map = Object.fromEntries(m.dienstarten.map((d) => [d.id, d]));
 
   /* Die Woche, die den heutigen Tag enthält — sonst die erste des Monats. */
   const startTag = d0.slice(0, 7) === ym ? Math.max(1, pISO(d0).getDate() - 3) : 1;
@@ -37,6 +37,7 @@ export function Wochenliste({ sitz, ym, oeffneTag, bes, lage }) {
 
   const tage = [];
   for (let i = ab; i < ab + 7 && i <= n; i++) tage.push(`${ym}-${pad(i)}`);
+  if (!tage.length) return null;
 
   return (
     <div>
@@ -82,7 +83,7 @@ export function Wochenliste({ sitz, ym, oeffneTag, bes, lage }) {
                   color: t.stufe === 2 ? C.danger : C.warn }}>{t.text}</span>}
               </div>
               <div style={{ display: "flex", flexDirection: "column" }}>
-                {m.dienstarten.map((da) => {
+                {dienstarten.map((da) => {
                   const b = (bes[d] || {})[da.id];
                   if (!b) return null;
                   const anteil = Math.min(100, Math.round((b.anzahl / Math.max(1, b.bedarfOffen ? 0 : b.soll)) * 100));

@@ -1801,8 +1801,8 @@ export function ausgleichTage(m, p, ab, anzahl = 10) {
 export function vorschau(m, wochen = 8) {
   return memo(m, `vor|${wochen}`, () => {
     const start = montag(heute());
-    const offen = m.anfragen.filter((a) => a.status === "offen" && a.typ === "abwesenheit");
-    const mitAntraegen = { ...m, abwesenheiten: [...m.abwesenheiten,
+    const offen = (Array.isArray(m.anfragen) ? m.anfragen : []).filter((a) => a && a.status === "offen" && a.typ === "abwesenheit");
+    const mitAntraegen = { ...m, abwesenheiten: [...(Array.isArray(m.abwesenheiten) ? m.abwesenheiten : []),
       ...offen.map((a) => ({ id: `p_${a.id}`, personId: a.personId, art: a.art, von: a.von, bis: a.bis, notiz: "beantragt" }))] };
     const out = [];
     for (let w = 0; w < wochen; w++) {

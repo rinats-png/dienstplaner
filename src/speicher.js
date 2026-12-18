@@ -35,7 +35,7 @@ import { teilSpeichern, teilEntscheiden, sicherungInhalt, sitzungsAbdruck, ruhig
 import { mandantAus } from "./app/teilkonflikt.js";
 import { vollUeberFenster } from "./app/lesefenster.js";
 import { istNachtragAbsage, nachtragLage, nachtragGruende, NACHTRAG_ZELLEN_MAX } from "./lib/plan-nachtrag.js";
-import { satzBei503, satzDerZugangsabsage, LAST_CODES, MONAT_ABGESCHLOSSEN_CODE } from "./lib/fehlertext.js";
+import { satzBei503, satzDerZugangsabsage, grundUndHinweis, LAST_CODES, MONAT_ABGESCHLOSSEN_CODE } from "./lib/fehlertext.js";
 
 const SCHLUESSEL = "centric:token";
 const GEMERKT = "centric:gemerkt";
@@ -3082,6 +3082,7 @@ export async function betreiberPushEinschalten(vapid) {
    eine leere Einladung da) und `offen` sagt der Maske, dass der Server schon geschrieben haben kann. */
 async function leitungSenden(anfrage, vorgabe, offenText) {
   const offen = (text, status) => Object.assign(new Error(text), { status, offen: true, bestaetigung: null });
+  const gesendet = token;
   const abbruch = new AbortController();
   const zeitgeber = setTimeout(() => abbruch.abort(), SCHREIBEN_ZEITGRENZE);
   let a, d = null;
@@ -3089,12 +3090,14 @@ async function leitungSenden(anfrage, vorgabe, offenText) {
     a = await anfrage(abbruch.signal);
     try { d = await a.json(); } catch { /* keine JSON-Antwort */ }
   } catch { throw offen(offenText, 0); } finally { clearTimeout(zeitgeber); }
+  if (a.status === 401) sitzungEndet(gesendet);
   if (a.ok && d) return d;
   if (!d && (a.ok || a.status >= 500)) throw offen(offenText, a.status);
   if (a.status === 429)
     throw Object.assign(new Error(`Zu viele Versuche. ${(d && d.text) || "Bitte warte einen Moment."}`), { status: 429 });
   /* B1: 403 mit `bestaetigung` heißt „frische Bestätigung nötig" — die Ansicht fragt danach. */
-  throw Object.assign(new Error(satzBei503(a.status, d) || (d && d.fehler) || vorgabe),
+  const satz = satzBei503(a.status, d) || (a.status === 409 ? grundUndHinweis(d) : null);
+  throw Object.assign(new Error(satz || (d && d.fehler) || vorgabe),
     { status: a.status, offen: a.status === 500, bestaetigung: (d && d.bestaetigung) || null,
       zweiteLeitung: (d && d.zweiteLeitung) || null });
 }
@@ -3207,10 +3210,15 @@ export async function vorgabenProbelauf({ id, ym }) {
 /* 1B: historische Dienstpläne — ohne Rumpf lesen, mit Rumpf speichern oder löschen (nur Leitung; der Server prüft). */
 export async function planhistorie(rumpf) {
   const gesendet = token;
-  const a = await fetch("/api/planhistorie", rumpf ? { method: "POST", headers: kopf(), body: JSON.stringify(rumpf) } : { headers: kopf() });
+  let a;
+  try { a = await fetch("/api/planhistorie", rumpf ? { method: "POST", headers: kopf(), body: JSON.stringify(rumpf) } : { headers: kopf() }); }
+  catch { throw Object.assign(new Error(KEIN_NETZ), { status: 0 }); }
   if (a.status === 401) sitzungEndet(gesendet);
   const d = await a.json().catch(() => ({}));
-  if (!a.ok) { const f = new Error(d.fehler || "Die historischen Pläne sind gerade nicht verfügbar."); f.status = a.status; f.code = d.code; throw f; }
+  if (!a.ok) {
+    const f = new Error(satzBei503(a.status, d) || (a.status === 409 ? grundUndHinweis(d) : null) || d.fehler || "Die historischen Pläne sind gerade nicht verfügbar.");
+    f.status = a.status; f.code = d.code; throw f;
+  }
   return d;
 }
 
@@ -3252,18 +3260,26 @@ export async function einsatzNachweis(rumpf = null) {
 
 /* WP-18 (B2): Liste der Einladungen des eigenen Betriebs — nur Metadaten, nie das Token. */
 export async function einladungenListe() {
-  const a = await fetch("/api/einladung/liste", { method: "POST", headers: kopf(), body: "{}" });
+  const gesendet = token;
+  let a;
+  try { a = await fetch("/api/einladung/liste", { method: "POST", headers: kopf(), body: "{}" }); }
+  catch { throw Object.assign(new Error(KEIN_NETZ), { status: 0 }); }
+  if (a.status === 401) sitzungEndet(gesendet);
   const d = await a.json().catch(() => ({}));
-  if (!a.ok) throw new Error(satzBei503(a.status, d) || d.fehler || "Die Einladungen konnten nicht geladen werden.");
+  if (!a.ok) throw Object.assign(new Error(satzBei503(a.status, d) || (a.status === 409 ? grundUndHinweis(d) : null) || d.fehler || "Die Einladungen konnten nicht geladen werden."), { status: a.status });
   return d;
 }
 
 /* Entscheidung 12.12.2026 19:00 Nr. 6: Zugangsliste des eigenen Betriebs — aktive, gesperrte und ausstehende Zugänge
    mit Rolle und Person, ohne Codes, Prüfwerte oder Adressen. Der Server entscheidet, wer sie sieht. */
 export async function zugangsliste() {
-  const a = await fetch("/api/einladung/zugaenge", { method: "POST", headers: kopf(), body: "{}" });
+  const gesendet = token;
+  let a;
+  try { a = await fetch("/api/einladung/zugaenge", { method: "POST", headers: kopf(), body: "{}" }); }
+  catch { throw Object.assign(new Error(KEIN_NETZ), { status: 0 }); }
+  if (a.status === 401) sitzungEndet(gesendet);
   const d = await a.json().catch(() => ({}));
-  if (!a.ok) throw new Error(satzBei503(a.status, d) || d.fehler || "Die Zugangsliste konnte nicht geladen werden.");
+  if (!a.ok) throw Object.assign(new Error(satzBei503(a.status, d) || (a.status === 409 ? grundUndHinweis(d) : null) || d.fehler || "Die Zugangsliste konnte nicht geladen werden."), { status: a.status });
   return d;
 }
 

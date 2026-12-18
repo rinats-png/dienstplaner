@@ -4,7 +4,7 @@ import { einheitAm, einheitenImZeitraum, einheitDienst, abweichendVomBetriebsmod
 import { schichtmodellHinweis } from "../lib/schichtmodell-schalter.js";
 import { pad, pISO, dow, dim_, dauer } from "../regelwerk.js";
 import { C } from "../farben.js";
-import { Card, Lab, Schalter, Filterleiste, Planzelle, Btn, Sel, Seg, H1 } from "../ui/bausteine.jsx";
+import { Card, Lab, Leer, Schalter, Filterleiste, Planzelle, Btn, Sel, Seg, H1 } from "../ui/bausteine.jsx";
 import { Scrollbereich } from "../ui/scrollbereich.jsx";
 import { lesbar, NUM } from "../ui/thema.js";
 import { DOW, DOW_LANG, MON, heute, fLang } from "../lib/datum.js";
@@ -47,10 +47,11 @@ export function Monatsplan({ sitz, ym, setYm, oeffneTag, akt, schmal,
   /* Design-Abgleich 08 (W3): Personenzeilen unter den Gruppenzeilen, ab 1440 px an (monatsplan-personen.jsx). */
   const [personen, setPersonen] = useState(() => typeof window !== "undefined" && !!window.matchMedia && window.matchMedia("(min-width: 1440px)").matches);
   const m = sitz.mandant;
+  const dienstarten = Array.isArray(m.dienstarten) ? m.dienstarten : [];
   const [y, mo] = ym.split("-").map(Number);
   const n = dim_(y, mo - 1);
   const tage = Array.from({ length: n }, (_, i) => `${ym}-${pad(i + 1)}`);
-  const map = Object.fromEntries(m.dienstarten.map((d) => [d.id, d]));
+  const map = Object.fromEntries(dienstarten.map((d) => [d.id, d]));
   const d0 = heute();
   const bes = useMemo(() => Object.fromEntries(tage.map((d) => [d, besetzung(m, d)])), [m, ym]);
   const shift = (k) => { const d = new Date(y, mo - 1 + k, 1); setYm(`${d.getFullYear()}-${pad(d.getMonth() + 1)}`); };
@@ -59,7 +60,14 @@ export function Monatsplan({ sitz, ym, setYm, oeffneTag, akt, schmal,
   /* Nur die Einheiten des gewählten Standorts erscheinen im Raster. Die
      Besetzungszeilen darunter bleiben, wie sie sind — eine Dienstart ist
      eine Eigenschaft des Betriebs, nicht eines Hauses. */
-  const einheiten = einheitenAmStandort(m, standortId);
+  const einheiten = einheitenAmStandort(m, standortId) || [];
+  const suchbegriff = suche.trim().toLowerCase();
+  const sichtbareEinheiten = einheiten.map((e) => ({ e, gruppeTrifft: e.name.toLowerCase().includes(suchbegriff) }))
+    .map(({ e, gruppeTrifft }) => ({ e, gruppeTrifft, leute: personen ? personenDerEinheit(m, sitz, e, tage, gruppeTrifft ? "" : suche) : [] }))
+    .filter(({ gruppeTrifft, leute }) => !suchbegriff || gruppeTrifft || leute.length);
+  const sichtbareDienstarten = dienstarten.filter((da) => (!filterDienst || da.id === filterDienst)
+    && (!suchbegriff || da.name.toLowerCase().includes(suchbegriff)
+      || da.kurz.toLowerCase().includes(suchbegriff)));
   const stName = standortId === ALLE_STANDORTE ? null
     : ((m.standorte || []).find((s) => s.id === standortId) || {}).name;
 
@@ -93,12 +101,12 @@ export function Monatsplan({ sitz, ym, setYm, oeffneTag, akt, schmal,
           <Sel value={filterDienst} aria-label="Nach Dienstart filtern"
             onChange={(ev) => setFilterDienst(ev.target.value)} style={{ minWidth: 150 }}>
             <option value="">alle Dienstarten</option>
-            {m.dienstarten.map((d) => <option key={d.id} value={d.id}>{d.name}</option>)}</Sel>
+            {dienstarten.map((d) => <option key={d.id} value={d.id}>{d.name}</option>)}</Sel>
           <label style={{ display: "flex", alignItems: "center", gap: 9, cursor: "pointer" }}>
-            <Schalter an={nurKnapp} onChange={() => setNurKnapp(!nurKnapp)} />
+            <Schalter an={nurKnapp} label="nur knappe Tage" onChange={() => setNurKnapp(!nurKnapp)} />
             <span style={{ fontSize: 13, color: C.dim }}>nur knappe Tage</span></label>
           <label style={{ display: "flex", alignItems: "center", gap: 9, cursor: "pointer" }}>
-            <Schalter an={personen} onChange={() => setPersonen(!personen)} />
+            <Schalter an={personen} label="Personen zeigen" onChange={() => setPersonen(!personen)} />
             <span style={{ fontSize: 13, color: C.dim }}>Personen zeigen</span></label>
           <Btn size="sm" kind="quiet" onClick={() => { setSuche(""); setFilterDienst(""); setNurKnapp(false); }}>
             Zurücksetzen</Btn>
@@ -146,9 +154,11 @@ export function Monatsplan({ sitz, ym, setYm, oeffneTag, akt, schmal,
             {personen && stundenSichtbar(sitz) && <th scope="col" style={{ padding: "9px 14px", borderBottom: `1px solid ${C.lineSoft}`, textAlign: "right" }}><Lab>Std.</Lab></th>}
           </tr></thead>
           <tbody>
-            {einheiten.map((e) => ({ e, gruppeTrifft: e.name.toLowerCase().includes(suche.trim().toLowerCase()) }))
-              .map(({ e, gruppeTrifft }) => ({ e, gruppeTrifft, leute: personen ? personenDerEinheit(m, sitz, e, tage, gruppeTrifft ? "" : suche) : [] }))
-              .filter(({ gruppeTrifft, leute }) => !suche.trim() || gruppeTrifft || leute.length).map(({ e, leute }) => (<Fragment key={e.id}>
+            {sichtbareEinheiten.length === 0 && sichtbareDienstarten.length === 0 && (
+              <tr><td colSpan={tage.length + 1 + (personen && stundenSichtbar(sitz) ? 1 : 0)}>
+                <Leer titel="Keine Einträge" text="Mit diesem Filter wurden keine Einträge gefunden." />
+              </td></tr>)}
+            {sichtbareEinheiten.map(({ e, leute }) => (<Fragment key={e.id}>
               <tr className="row">
                 <td style={{ position: "sticky", left: 0, zIndex: 1, background: C.flaeche, padding: "11px 20px",
                   borderBottom: `1px solid ${C.lineSoft}` }}>
@@ -181,9 +191,7 @@ export function Monatsplan({ sitz, ym, setYm, oeffneTag, akt, schmal,
               </tr>
               <Personenzeilen m={m} e={e} personen={leute} tage={tage} map={map} d0={d0} oeffneTag={oeffneTag} ym={ym}
                 stunden={personen && stundenSichtbar(sitz)} /></Fragment>))}
-            {m.dienstarten.filter((da) => (!filterDienst || da.id === filterDienst)
-              && (!suche.trim() || da.name.toLowerCase().includes(suche.trim().toLowerCase())
-                || da.kurz.toLowerCase().includes(suche.trim().toLowerCase()))).map((da, i) => (
+            {sichtbareDienstarten.map((da, i) => (
               <tr key={da.id}>
                 <td style={{ position: "sticky", left: 0, zIndex: 1, background: C.flaeche, padding: "9px 20px",
                   borderTop: i === 0 ? `2px solid ${C.line}` : `1px solid ${C.lineSoft}` }}>
@@ -193,7 +201,8 @@ export function Monatsplan({ sitz, ym, setYm, oeffneTag, akt, schmal,
                     <div><div style={{ fontSize: 12.5 }}>
                       <span className="mk-besetzung">Besetzung</span> {da.name}</div>
                       <div style={{ fontSize: 11, color: C.dimmer }}>{da.ort}</div></div></div></td>
-                {tage.map((d) => { const b = bes[d][da.id];
+                {tage.map((d) => { const b = (bes[d] || {})[da.id];
+                  if (!b) return <td key={d} />;
                   const col = b.status === "ok" || b.status === "offen" ? C.dim : b.status === "warn" ? C.warn : C.danger;   // W79 F7: „offen“ grau
                   const anteil = Math.min(100, Math.round((b.anzahl / Math.max(1, b.bedarfOffen ? 0 : b.soll)) * 100));
                   const kalender = dow(d) >= 5 || feiertag(d, m.bundesland);
@@ -223,7 +232,7 @@ export function Monatsplan({ sitz, ym, setYm, oeffneTag, akt, schmal,
         </Scrollbereich>
       </Card>
       <div style={{ display: "flex", gap: 22, flexWrap: "wrap", marginTop: 18 }}>
-        {m.dienstarten.map((d) => (
+        {dienstarten.map((d) => (
           <div key={d.id} style={{ display: "flex", alignItems: "center", gap: 9 }}>
             <Zelle da={d} size={21} />
             <span style={{ fontSize: 13, color: C.dim, ...NUM }}>{d.name} · {dienstZeiten(d)} · {n1(dauer(d))} h</span>

@@ -55,7 +55,9 @@ export function startRumpf(personen, gewaehlt, ersetzen) {
 
 /** Fortschritt, Zähler, Fehlerübersicht und die Knöpfe zum Steuern — reine Anzeige der Serverantwort. */
 export function StapelAnzeige({ stapel, laeuft = false, onSteuern = () => {}, onLaden = () => {} }) {
-  const z = stapel.zaehler;
+  if (!stapel) return null;
+  const z = stapel.zaehler || {};
+  const posten = Array.isArray(stapel.posten) ? stapel.posten : [];
   const aktivStapel = stapel.status === "laeuft" || stapel.status === "angehalten";
   return (
     <div role="status" data-stapel-stand={stapel.status}>
@@ -63,7 +65,7 @@ export function StapelAnzeige({ stapel, laeuft = false, onSteuern = () => {}, on
       <Fortschritt wert={stapel.gesamt ? (stapel.bearbeitet / stapel.gesamt) * 100 : 100}
         label={`${stapel.bearbeitet} von ${stapel.gesamt} bearbeitet`} />
       <p className="leise" data-stapel-zaehler="">
-        {z.gesendet} gesendet{z.vorschau ? `, ${z.vorschau} in der Vorschau` : ""}{z.uebersprungen ? `, ${z.uebersprungen} übersprungen` : ""}
+        {z.gesendet || 0} gesendet{z.vorschau ? `, ${z.vorschau} in der Vorschau` : ""}{z.uebersprungen ? `, ${z.uebersprungen} übersprungen` : ""}
         {z.fehler ? `, ${z.fehler} mit Fehler` : ""}{z.wartet ? `, ${z.wartet} warten` : ""}{z.abgebrochen ? `, ${z.abgebrochen} abgebrochen` : ""}.
         {stapel.status === "laeuft" && stapel.restSekunden !== null && stapel.restSekunden !== undefined ? ` Noch ${restText(stapel.restSekunden)}.` : ""}</p>
       {stapel.modus && stapel.modus.art === "vorschau" && <p className="leise" data-stapel-vorschau="">{stapel.modus.text}</p>}
@@ -71,20 +73,20 @@ export function StapelAnzeige({ stapel, laeuft = false, onSteuern = () => {}, on
       <div>
         {aktivStapel && <Btn size="sm" disabled={laeuft} onClick={() => onSteuern("abbrechen")} data-stapel-abbrechen="">Abbrechen</Btn>}
         {stapel.status === "angehalten" && <Btn size="sm" kind="primary" disabled={laeuft} onClick={() => onSteuern("fortsetzen")} data-stapel-fortsetzen="">Fortsetzen</Btn>}
-        {z.fehler > 0 && stapel.status !== "abgebrochen" && (
+        {(z.fehler || 0) > 0 && stapel.status !== "abgebrochen" && (
           <Btn size="sm" disabled={laeuft} onClick={() => onSteuern("wiederholen")} data-stapel-wiederholen="">Fehler wiederholen</Btn>)}
         <Btn size="sm" disabled={laeuft} onClick={onLaden}>Aktualisieren</Btn>
       </div>
-      {stapel.posten.length > 0 && (
+      {posten.length > 0 && (
         <table data-stapel-fehler="" className="raster-stapel">
           <caption>Übersicht je Person (ohne die, die ohne Besonderheit eingeladen wurden)</caption>
           <thead><tr><th>Person</th><th>Stand</th><th>Grund</th></tr></thead>
           <tbody>
-            {stapel.posten.map((p) => (
-              <tr key={p.person.id} data-stand={p.stand}>
-                <td data-label="Person">{p.person.name}</td>
-                <td data-label="Stand">{POSTEN_TEXT[p.stand] || p.stand}{p.an ? ` · ${p.an}` : ""}</td>
-                <td data-label="Grund">{p.text || ""}</td>
+            {posten.map((p, i) => (
+              <tr key={(p && p.person && p.person.id) || i} data-stand={p && p.stand}>
+                <td data-label="Person">{(p && p.person && p.person.name) || "Unbekannt"}</td>
+                <td data-label="Stand">{POSTEN_TEXT[p && p.stand] || (p && p.stand)}{p && p.an ? ` · ${p.an}` : ""}</td>
+                <td data-label="Grund">{(p && p.text) || ""}</td>
               </tr>))}
           </tbody>
         </table>)}
@@ -95,11 +97,12 @@ export function StapelAnzeige({ stapel, laeuft = false, onSteuern = () => {}, on
 export function StapelAuswahl({ vorschau, gewaehlt, ersetzen, frage = null, antwort = "", laeuft = false,
   onUmschalten = () => {}, onAlle = () => {}, onKeine = () => {}, onErsetzen = () => {}, onAntwort = () => {},
   onStart = () => {}, onZurueck = () => {} }) {
-  const waehlbar = vorschau.personen.filter((p) => p.stand !== "hat-zugang" && (ersetzen || p.stand !== "offene-einladung"));
+  const personen = vorschau && Array.isArray(vorschau.personen) ? vorschau.personen : [];
+  const waehlbar = personen.filter((p) => p && p.stand !== "hat-zugang" && (ersetzen || p.stand !== "offene-einladung"));
   const n = waehlbar.filter((p) => gewaehlt.has(p.id)).length;
   return (
     <div data-stapel-auswahl="">
-      {vorschau.vorschau && <p className="leise" data-stapel-vorschau="">
+      {vorschau && vorschau.vorschau && <p className="leise" data-stapel-vorschau="">
         {vorschau.vorschau === "demo"
           ? "Demo- oder Testbetrieb: Es wird nur eine Vorschau erzeugt — keine Einladung, keine Mail."
           : "Der Mailversand ist noch nicht eingerichtet: Es wird nur eine Vorschau erzeugt — keine Einladung, keine Mail."}</p>}
@@ -114,7 +117,7 @@ export function StapelAuswahl({ vorschau, gewaehlt, ersetzen, frage = null, antw
         <caption>{n} von {waehlbar.length} wählbaren Personen ausgewählt</caption>
         <thead><tr><th>Wählen</th><th>Person</th><th>Rolle</th><th>Stand</th></tr></thead>
         <tbody>
-          {vorschau.personen.map((p) => {
+          {personen.map((p) => {
             const frei = waehlbar.includes(p);
             return (
               <tr key={p.id} data-stand={p.stand}>
@@ -128,9 +131,11 @@ export function StapelAuswahl({ vorschau, gewaehlt, ersetzen, frage = null, antw
           })}
         </tbody>
       </table>
-      {frage && BESTAETIGUNG[frage] && (
+      {frage && BESTAETIGUNG[frage] && (<>
+        <p className="leise">Zur Bestätigung bitte {BESTAETIGUNG[frage].label} eingeben.</p>
         <Inp type={BESTAETIGUNG[frage].typ} value={antwort} onChange={(e) => onAntwort(e.target.value)}
-          aria-label={BESTAETIGUNG[frage].label} placeholder={BESTAETIGUNG[frage].label} autoComplete="off" />)}
+          aria-label={BESTAETIGUNG[frage].label} placeholder={BESTAETIGUNG[frage].label} autoComplete="off" />
+      </>)}
       <div>
         <Btn kind="primary" size="sm" disabled={laeuft || !n || (!!frage && !antwort.trim())} onClick={onStart} data-stapel-start="">
           {laeuft ? "Wird gestartet …" : `${n} ${n === 1 ? "Person" : "Personen"} einladen`}</Btn>
@@ -150,24 +155,32 @@ export function EinladungenStapel({ api = SP }) {
   const [fehler, setFehler] = useState(null);
   const [laeuft, setLaeuft] = useState(false);
   const aktiv = useRef(true);
+  const sichtbarRef = useRef(false);
 
-  const laden = async () => {
+  const laden = async (vonNutzer = false) => {
     try {
       const d = await api.einladungStapel({ aktion: "status" });
       if (!aktiv.current) return;
-      setSichtbar(true); setStapel(d.stapel || null);
-    } catch { /* Weg abgeschaltet (404) oder keine Berechtigung: die Karte bleibt weg */ }
+      sichtbarRef.current = true;
+      setSichtbar(true); setStapel((d && d.stapel) || null); setFehler(null);
+    } catch (e) {
+      if (!aktiv.current) return;
+      if (vonNutzer || (sichtbarRef.current && !(e && (e.status === 403 || e.status === 404)))) {
+        setFehler(String((e && e.message) || "Der Stand der Stapeleinladung konnte nicht geladen werden."));
+      }
+      /* Weg abgeschaltet (404) oder keine Berechtigung vor der ersten Anzeige: die Karte bleibt weg */
+    }
   };
   useEffect(() => {
     aktiv.current = true;
-    if (api.einladungStapel) laden();
+    if (api.einladungStapel) laden(false);
     return () => { aktiv.current = false; };
   }, []);   // eslint-disable-line react-hooks/exhaustive-deps
   /* Solange der Stapel läuft, alle paar Sekunden nachsehen. */
   const arbeitet = !!stapel && stapel.status === "laeuft";
   useEffect(() => {
     if (!arbeitet) return undefined;
-    const t = setInterval(laden, 8000);
+    const t = setInterval(() => laden(false), 8000);
     return () => clearInterval(t);
   }, [arbeitet]);   // eslint-disable-line react-hooks/exhaustive-deps
 
@@ -189,15 +202,16 @@ export function EinladungenStapel({ api = SP }) {
     setErsetzen(false);
   });
   const starten = () => {
-    const r = startRumpf(vorschau.personen, gewaehlt, ersetzen);
+    const personen = vorschau && Array.isArray(vorschau.personen) ? vorschau.personen : [];
+    const r = startRumpf(personen, gewaehlt, ersetzen);
     if (!r) { setFehler("Bitte mindestens eine Person wählen."); return; }
     if (r.zuViel) { setFehler("Bitte weniger Personen abwählen oder einzeln höchstens 200 wählen."); return; }
     const best = frage && antwort.trim() ? { [frage]: antwort.trim() } : undefined;
     senden({ aktion: "start", ...r, ...(best ? { bestaetigung: best } : {}) }, async () => {
-      setVorschau(null); setFrage(null); await laden();
+      setVorschau(null); setFrage(null); await laden(true);
     });
   };
-  const steuern = (aktion) => senden({ aktion }, laden);
+  const steuern = (aktion) => senden({ aktion }, () => laden(true));
   const umschalten = (id) => setGewaehlt((alt) => { const n = new Set(alt); if (n.has(id)) n.delete(id); else n.add(id); return n; });
   const einladbare = () => (vorschau ? vorschau.personen.filter((p) => p.stand === "einladbar").map((p) => p.id) : []);
   const aktivStapel = !!stapel && (stapel.status === "laeuft" || stapel.status === "angehalten");
@@ -211,7 +225,7 @@ export function EinladungenStapel({ api = SP }) {
           Server verschickt die Einladungslinks per E-Mail an die in der Personalliste hinterlegten Adressen — im Takt
           der Bremse für Einladungen (höchstens neun je zehn Minuten, einer bleibt dir für Einzeleinladungen). Du siehst
           hier nur den Fortschritt, nie einen Link. Ein Stapel läuft weiter, auch wenn du die Seite schließt.</p>
-        {stapel && <StapelAnzeige stapel={stapel} laeuft={laeuft} onSteuern={steuern} onLaden={laden} />}
+        {stapel && <StapelAnzeige stapel={stapel} laeuft={laeuft} onSteuern={steuern} onLaden={() => laden(true)} />}
         {!aktivStapel && !vorschau && (
           <Btn kind="primary" size="sm" disabled={laeuft} onClick={vorbereiten} data-stapel-vorbereiten="">
             {laeuft ? "Wird geladen …" : "Personen auswählen"}</Btn>)}

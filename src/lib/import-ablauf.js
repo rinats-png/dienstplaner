@@ -121,6 +121,7 @@ const FEHLER_TEXT = {
   DATEI_ZU_GROSS: "Die Datei ist zu groß (höchstens 10 MB).",
   ORG_EDIT_FEHLT: "Neue Einheiten, Standorte oder Qualifikationen darf nur die Leitung anlegen. Bitte vorher anlegen lassen oder die Zeile überspringen.",
   KEINE_BERECHTIGUNG: "Den Import dürfen nur Leitung und Planung verwenden.",
+  NICHT_ANGEMELDET: "Deine Sitzung ist abgelaufen. Bitte erneut anmelden und den Import neu starten.",
   PFLICHTSPALTE_FEHLT: "Nachname, Vorname und Einheit müssen einer Spalte zugeordnet sein.",
   AKTUALISIERUNG_OHNE_BESTAETIGUNG: "Zum Aktualisieren bitte jede betroffene Person ausdrücklich bestätigen.",
   ENTSCHEIDUNG_UNZULAESSIG: "Diese Wahl ist für den Datensatz nicht zulässig.",
@@ -130,8 +131,12 @@ const FEHLER_TEXT = {
   NICHT_GEFUNDEN: "Der Importvorgang ist abgelaufen. Bitte die Datei erneut hochladen.",
   NICHTS_ZU_UEBERNEHMEN: "Es gibt nichts zu übernehmen.",
 };
-/** Satz für den Bildschirm: bevorzugt der Server-Satz (enthält nie Werte), sonst eigener Text. */
-export const fehlerText = (r) => FEHLER_TEXT[r.code] || r.fehler || "Der Import ist fehlgeschlagen.";
+/** Satz für den Bildschirm: bei 503 hat die Server-Antwort (Grund und Hinweis) Vorrang; sonst feste Texte oder Server-Satz. */
+export const fehlerText = (r) => {
+  if (!r) return "Der Import ist fehlgeschlagen.";
+  if (r.status === 503 && r.fehler) return r.fehler;
+  return FEHLER_TEXT[r.code] || r.fehler || (r.status === 401 ? FEHLER_TEXT.NICHT_ANGEMELDET : "Der Import ist fehlgeschlagen.");
+};
 
 /** Antwort der Übernahme verloren oder ohne Aussage (Netz, Proxy, leerer Rumpf): Der Server kann geschrieben haben. */
 export const uebernahmeOffen = (r) => r.code === "NETZ" || r.code === "OHNE_INHALT" || (r.status >= 500 && r.code === "FEHLER");
@@ -160,7 +165,10 @@ export function erzeugeAblauf(schnittstelle) {
 
   const analysieren = async (blatt, zuordnung) => {
     const r = await schnittstelle.analyse({ vorgang: z.vorgang, blatt, zuordnung });
-    if (!r.ok) { setze({ fehler: fehlerText(r), fehlercode: r.code }); return false; }
+    if (!r.ok) {
+      setze({ fehler: fehlerText(r), fehlercode: r.code, ...(r.code === "NICHT_GEFUNDEN" ? { ...verwerfeVorschau(), schritt: "wahl", vorgang: null } : {}) });
+      return false;
+    }
     const d = r.daten;
     setze({ blatt, spalten: d.spalten || [], zuordnung: d.zuordnung || {}, fehlendePflicht: d.fehlendePflicht || [],
       datensaetze: d.datensaetze || [], zaehler: d.zaehler || null,
@@ -176,7 +184,10 @@ export function erzeugeAblauf(schnittstelle) {
     hochladen: (datei, art = "personal") => exklusiv(async () => {
       if (!datei) return false;
       const r = await schnittstelle.upload(datei, art);
-      if (!r.ok) { setze({ fehler: fehlerText(r), fehlercode: r.code }); return false; }
+      if (!r.ok) {
+        setze({ fehler: fehlerText(r), fehlercode: r.code, ...(r.code === "NICHT_GEFUNDEN" ? { ...verwerfeVorschau(), schritt: "wahl", vorgang: null } : {}) });
+        return false;
+      }
       const d = r.daten;
       setze({ ...anfang(), laeuft: true, vorgang: d.vorgang, art: d.art, format: d.format, blaetter: d.blaetter || [],
         dateiHinweise: d.hinweise || [] });
@@ -216,7 +227,10 @@ export function erzeugeAblauf(schnittstelle) {
       if (offen.length) { setze({ fehler: fehlerText({ code: "AKTUALISIERUNG_OHNE_BESTAETIGUNG" }), fehlercode: "AKTUALISIERUNG_OHNE_BESTAETIGUNG" }); return false; }
       const r = await schnittstelle.vorschau(vorschauAnfrage({ vorgang: z.vorgang, entscheidungen: z.entscheidungen,
         bestaetigungen: z.bestaetigungen, einheitenAnlegen: z.einheitenAnlegen }));
-      if (!r.ok) { setze({ fehler: fehlerText(r), fehlercode: r.code }); return false; }
+      if (!r.ok) {
+        setze({ fehler: fehlerText(r), fehlercode: r.code, ...(r.code === "NICHT_GEFUNDEN" ? { ...verwerfeVorschau(), schritt: "wahl", vorgang: null } : {}) });
+        return false;
+      }
       setze({ schritt: "vorschau", vorschau: r.daten.vorschau, bestaetigungscode: r.daten.bestaetigung || null,
         bereit: r.daten.bereit === true, zaehler: r.daten.zaehler || z.zaehler, bestaetigt: false });
       return true;
@@ -241,7 +255,8 @@ export function erzeugeAblauf(schnittstelle) {
       /* Der erneute Versuch nach verlorener Antwort: Der Server nennt das Ergebnis — abschließen und neu laden. */
       if (!r.ok && r.code === "BEREITS_UEBERNOMMEN" && r.mehr?.ergebnis?.zaehler) r = { ok: true, daten: r.mehr.ergebnis };
       if (!r.ok) {
-        if (r.code === "VORSCHAU_VERALTET") setze({ ...verwerfeVorschau(), schritt: "pruefen" });
+        if (r.code === "NICHT_GEFUNDEN") setze({ ...verwerfeVorschau(), schritt: "wahl", vorgang: null });
+        else if (r.code === "VORSCHAU_VERALTET") setze({ ...verwerfeVorschau(), schritt: "pruefen" });
         setze({ fehler: fehlerText(r), fehlercode: r.code });
         return false;
       }

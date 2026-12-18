@@ -7,7 +7,7 @@ import { Inp, Btn, Pill } from "../ui/bausteine.jsx";
 import { stempelVorgang, geoPruefungAn, positionHolen, koordMitGrund, MARKIERUNG_TEXT, vorlaeufigText, mitVorlaeufigen } from "../stempelvorgang.js";
 import { vorlaeufige } from "../stempelpuffer.js";
 import { heute } from "../lib/datum.js";
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { NUM } from "../ui/thema.js";
 
 /* ==========================================================================
@@ -62,11 +62,19 @@ export function PauseFeld({ wert, setWert, gross, tag = false }) {
 }
 
 export function Stempeluhr({ sitz, akt, vorgang }) {
-  const m = sitz.mandant, p = sitz.person;
-  const { datum, st, vortag, veraltet, nachtEnde, abschnitt } = vorgang || stempelVorgang(m, p, heute());
-  const geoAn = geoPruefungAn(m);
+  const m = sitz && sitz.mandant, p = sitz && sitz.person;
+  const { datum, st, vortag, veraltet, nachtEnde, abschnitt } = vorgang || (m && p ? stempelVorgang(m, p, heute()) : { datum: null, st: null, vortag: false, veraltet: false, nachtEnde: false });
+  const geoAn = m ? geoPruefungAn(m) : false;
   const [laeuft, setLaeuft] = useState(false);
-  const [pause, setPause] = useState(() => pauseVorgabe(m, p, datum, abschnitt));
+  const [pause, setPause] = useState(() => (m && p ? pauseVorgabe(m, p, datum, abschnitt) : ""));
+  const schluessel = `${p ? p.id : ""}|${datum || ""}|${abschnitt || 1}`;
+  const letzterSchluessel = useRef(schluessel);
+  useEffect(() => {
+    if (letzterSchluessel.current === schluessel) return;
+    letzterSchluessel.current = schluessel;
+    setPause(m && p ? pauseVorgabe(m, p, datum, abschnitt) : "");
+  }, [schluessel, m, p, datum, abschnitt]);
+  if (!m || !p) return null;
 
   /* Position nur bei eingeschalteter Geo-Prüfung; die Stempelzeit hängt nie davon ab. */
   const stempeln = (art, tag = datum) => {
@@ -74,7 +82,11 @@ export function Stempeluhr({ sitz, akt, vorgang }) {
     /* Gesperrt bis zum Ende — auch der Wiederholungen nach 429 (WP-47,
        Review-Auflage N1); sonst tippt man währenddessen ein zweites Mal. */
     const pz = pauseZumStempel(art, st, pause);
-    positionHolen(geoAn, (koord, grund) => { const ort = koordMitGrund(koord, grund); Promise.resolve(akt.stempeln(p.id, tag, art, ort, pz)).finally(() => setLaeuft(false)); });
+    positionHolen(geoAn, (koord, grund) => {
+      const ort = koordMitGrund(koord, grund);
+      try { Promise.resolve(akt.stempeln(p.id, tag, art, ort, pz)).finally(() => setLaeuft(false)); }
+      catch { setLaeuft(false); }
+    });
   };
   const wartet = geoAn ? "Standort wird geprüft …" : "Wird gespeichert …";
 
@@ -105,7 +117,7 @@ export function Stempeluhr({ sitz, akt, vorgang }) {
     </div>);
   if (!st.ende) return (
     <div style={{ textAlign: "right" }}>
-      <div style={{ fontSize: 13, color: C.dim, marginBottom: 8, ...NUM }}>
+      <div role="status" style={{ fontSize: 13, color: C.dim, marginBottom: 8, ...NUM }}>
         Eingestempelt {vortag ? "gestern " : ""}{st.start}{st.ortStart ? ` · ${st.ortStart}` : ""}{st.vorlaeufig ? ` · ${vorlaeufigText(st)}` : ""}</div>
       <div style={{ display: "flex", gap: 10, justifyContent: "flex-end", alignItems: "center", flexWrap: "wrap" }}>
         <PauseFeld wert={pause} setWert={setPause} tag={abschnitt === 2} />
@@ -114,7 +126,7 @@ export function Stempeluhr({ sitz, akt, vorgang }) {
       </div>
     </div>);
   return (
-    <div style={{ textAlign: "right" }}>
+    <div role="status" style={{ textAlign: "right" }}>
       {st.vorlaeufig ? <Pill tone="warn">{vorlaeufigText(st)}</Pill> : <Pill tone="ok">Dienst erfasst</Pill>}
       <div style={{ fontSize: 12.5, color: C.dim, marginTop: 7, ...NUM }}>
         {st.start || "–"} – {st.ende}{st.ortStart ? ` · ${st.ortStart}` : ""}</div>

@@ -14,6 +14,7 @@
    Speicher geschrieben (Personaldaten bleiben im Arbeitsspeicher des Vorgangs).
    ========================================================================== */
 import { importAnfrage } from "../speicher.js";
+import { satzBei503, grundUndHinweis } from "./fehlertext.js";
 
 /** Schalter der Oberfläche: der Dateiweg wird angeboten. Er schützt den Server nicht; maßgeblich ist CENTRIC_IMPORT_AKTIV (Env, Vorgabe aus). */
 export const IMPORT_DATEI_AKTIV = true;
@@ -42,8 +43,9 @@ async function antwortLesen(r) {
   try { d = await r.json(); } catch { d = null; }
   /* 2xx ohne Inhalt (Proxy, Fangportal) ist keine Bestätigung. */
   if (r.ok) return d && typeof d === "object" ? { ok: true, daten: d } : { ok: false, status: r.status, ...OHNE_INHALT };
+  const satz = satzBei503(r.status, d) || (r.status === 409 ? grundUndHinweis(d) : null);
   return { ok: false, status: r.status, code: (d && d.code) || "FEHLER",
-    fehler: (d && d.fehler) || "Der Import ist fehlgeschlagen.", mehr: d || {} };
+    fehler: satz || (d && d.fehler) || "Der Import ist fehlgeschlagen.", mehr: d || {} };
 }
 
 /**

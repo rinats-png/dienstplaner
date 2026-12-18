@@ -14,21 +14,35 @@ import { Btn } from "../ui/bausteine.jsx";
 export function StempelPuffer({ akt }) {
   const [liste, setListe] = useState([]);
   const [dauerhaft, setDauerhaft] = useState(true);
+  const [fehler, setFehler] = useState(null);
   useEffect(() => {
     let lebt = true;
-    SP.stempelEreignisse().then((l) => { if (lebt) setListe(l); });
-    SP.stempelPufferDauerhaft().then((d) => { if (lebt) setDauerhaft(d); });
-    const ab = SP.stempelBeobachten((l) => { if (lebt) setListe(l); });
+    Promise.resolve(SP.stempelEreignisse())
+      .then((l) => { if (lebt) setListe(Array.isArray(l) ? l : []); })
+      .catch(() => { if (lebt) setFehler("Der lokale Stempelpuffer konnte auf diesem Gerät nicht gelesen werden."); });
+    Promise.resolve(SP.stempelPufferDauerhaft())
+      .then((d) => { if (lebt) setDauerhaft(!!d); })
+      .catch(() => { if (lebt) setDauerhaft(false); });
+    const ab = SP.stempelBeobachten((l) => { if (lebt) { setListe(Array.isArray(l) ? l : []); setFehler(null); } });
     return () => { lebt = false; ab(); };
   }, []);
+  const aktion = (fn) => {
+    setFehler(null);
+    try {
+      Promise.resolve(fn()).catch((e) => setFehler(String((e && e.message) || "Die Aktion konnte nicht ausgeführt werden.")));
+    } catch (e) {
+      setFehler(String((e && e.message) || "Die Aktion konnte nicht ausgeführt werden."));
+    }
+  };
   /* ZEIT-D (E5): Informationstext nur, wenn der Server die Prüfung meldet; sonst Ausgabe wie bisher. */
   const info = zeitPlausibilitaetGemeldet() ? (
     <details style={{ marginTop: 8, fontSize: 12, color: C.dim, lineHeight: 1.45, textAlign: "left" }}>
       <summary>{PLAUS_INFO_TITEL}</summary>
       {PLAUS_INFO_TEXT.map((t) => <p key={t} style={{ margin: "6px 0 0" }}>{t}</p>)}
     </details>) : null;
-  if (!liste.length) return info;
+  if (!liste.length) return (<>{fehler && <div role="alert">{fehler}</div>}{info}</>);
   return (<>
+    {fehler && <div role="alert">{fehler}</div>}
     <div role="status" aria-live="polite" style={{ marginTop: 10, fontSize: 12.5, lineHeight: 1.45, textAlign: "left" }}>
       {liste.map((ev) => {
         const zeit = new Date(ev.erfasstAm).toLocaleString("de-DE", { day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit", timeZone: "Europe/Berlin" });
@@ -36,8 +50,8 @@ export function StempelPuffer({ akt }) {
         return (<div key={ev.id} style={{ display: "flex", gap: 8, alignItems: "center", flexWrap: "wrap", padding: "3px 0", ...NUM }}>
           <span>{ev.art === "start" ? "Beginn" : "Ende"} {zeit}</span>
           <span style={{ color: ton, fontWeight: 600 }}>{pufferZustandText(ev)}</span>
-          {ev.zustand === "abgelehnt" && <Btn size="sm" kind="quiet" onClick={() => akt.stempelErneut(ev.id)}>Erneut senden</Btn>}
-          {ev.zustand !== "wartet" && <Btn size="sm" kind="quiet" onClick={() => akt.stempelVerwerfen(ev.id)}>Zur Kenntnis</Btn>}
+          {ev.zustand === "abgelehnt" && <Btn size="sm" kind="quiet" onClick={() => aktion(() => akt.stempelErneut(ev.id))}>Erneut senden</Btn>}
+          {ev.zustand !== "wartet" && <Btn size="sm" kind="quiet" onClick={() => aktion(() => akt.stempelVerwerfen(ev.id))}>Zur Kenntnis</Btn>}
         </div>);
       })}
       {!dauerhaft && liste.some((e) => e.zustand === "wartet") && <div style={{ color: C.warn }}>
@@ -49,7 +63,8 @@ export function StempelPuffer({ akt }) {
 
 /** Text des Hinweises auf jeder Ansicht — leer, wenn nichts wartet und nichts abgelehnt ist. */
 export function stempelHinweisText(liste) {
-  const n = (z) => liste.filter((e) => e && e.zustand === z).length;
+  const arr = Array.isArray(liste) ? liste : [];
+  const n = (z) => arr.filter((e) => e && e.zustand === z).length;
   const wartet = n("wartet"), abgelehnt = n("abgelehnt");
   return [wartet ? `${wartet} Stempel ${wartet === 1 ? "wartet" : "warten"} noch auf das Senden` : "",
     abgelehnt ? `${abgelehnt} Stempel abgelehnt` : ""].filter(Boolean).join(" · ");
@@ -64,8 +79,8 @@ export function StempelHinweis() {
   const [reif, setReif] = useState(false);
   useEffect(() => {
     let lebt = true;
-    SP.stempelEreignisse().then((l) => { if (lebt) setListe(l); });
-    const ab = SP.stempelBeobachten((l) => { if (lebt) setListe(l); });
+    Promise.resolve(SP.stempelEreignisse()).then((l) => { if (lebt) setListe(Array.isArray(l) ? l : []); }).catch(() => {});
+    const ab = SP.stempelBeobachten((l) => { if (lebt) setListe(Array.isArray(l) ? l : []); });
     return () => { lebt = false; ab(); };
   }, []);
   const wartet = liste.some((e) => e.zustand === "wartet");

@@ -10,7 +10,7 @@
    (so liefert sie der Server). Ohne Inline-Stile und ohne Farbliterale (V4: nur Bausteine und Klassen).
    Barrierefrei: Zustände als Text, Fehler als role=alert, Ergebnis als role=status, jede Wahl mit Namen.
    ========================================================================== */
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Card, CardHead, Btn, Sel, Inp, Field, Pill, Kpi, KpiRow } from "../ui/bausteine.jsx";
 import { Sheet } from "../ui/leisten.jsx";
 import { IMPORT_ACCEPT, ImportFuss } from "./import-datei.jsx";
@@ -97,21 +97,21 @@ function Vorschau({ z, a }) {
       </KpiRow>
       <Card role="region" aria-label="Schichtmodelle">
         <CardHead>Schichtmodelle</CardHead>
-        <ul>{p.modelle.map((m) => (
+        <ul>{(p.modelle || []).map((m) => (
           <li key={m.nr}>
             <strong>Modell #{m.nr}</strong> ({m.laenge} Tage{m.vorhanden ? ", im Betrieb schon vorhanden" : ""}) — Befunde: {befundeText(m.befunde, m.befundeGesamt)}
-            {m.konflikte.length > 0 && <> — {m.konflikte.map(konfliktText).join(", ")}</>}{" "}
+            {(m.konflikte || []).length > 0 && <> — {m.konflikte.map(konfliktText).join(", ")}</>}{" "}
             <WahlFeld label={`Wahl für Modell ${m.nr}`} eintrag={m} z={z} onWahl={(w) => a.modellWaehlen(m.nr, w)} />
           </li>))}</ul>
       </Card>
-      {p.zuordnungen.length > 0 && (
+      {(p.zuordnungen || []).length > 0 && (
         <Card role="region" aria-label="Zuordnungen">
           <CardHead>Zuordnungen (Zeilen der Zuordnungstabelle)</CardHead>
-          <ul>{p.zuordnungen.map((r) => (
+          <ul>{(p.zuordnungen || []).map((r) => (
             <li key={r.datensatz}>
               <strong>Zeile {r.datensatz}</strong>{r.modellNr ? ` → Modell #${r.modellNr}` : ""} — Befunde: {befundeText(r.befunde, r.befundeGesamt)}
-              {r.fehler.length > 0 && <> — Fehler: {r.fehler.join(", ")}</>}
-              {r.konflikte.length > 0 && <> — {r.konflikte.map(konfliktText).join(", ")}</>}{" "}
+              {(r.fehler || []).length > 0 && <> — Fehler: {r.fehler.join(", ")}</>}
+              {(r.konflikte || []).length > 0 && <> — {r.konflikte.map(konfliktText).join(", ")}</>}{" "}
               <WahlFeld label={`Wahl für Zeile ${r.datensatz}`} eintrag={r} z={z} onWahl={(w) => a.zeileWaehlen(r.datensatz, w)} />
             </li>))}</ul>
         </Card>)}
@@ -136,7 +136,7 @@ function Fertig({ z, nachUebernahme, onClose }) {
     <section aria-label="Ergebnis">
       <p role="status">Übernommen: {e.modelleNeu || 0} Schichtmodelle neu, {e.zuordnungenNeu || 0} Zuordnungen für {e.personen || 0} Personen;
         {" "}{e.zuordnungenKlaeren || 0} Zeilen noch zu klären, {e.zuordnungenUebersprungen || 0} übersprungen.{e.planFristNichtUebernommen ? ` ${e.planFristNichtUebernommen} Einträge vor dem Beginn der Aufbewahrungsfrist wurden wegen der Plandatenfrist nicht übernommen.` : ""}</p>
-      <p><Btn kind="primary" onClick={() => { if (nachUebernahme) nachUebernahme(e); onClose(); }}>Fertig</Btn></p>
+      <p><Btn kind="primary" onClick={() => { if (nachUebernahme) nachUebernahme(e); if (onClose) onClose(); }}>Fertig</Btn></p>
     </section>);
 }
 
@@ -188,30 +188,32 @@ function Spalten({ z, a }) {
 function Muster({ e, personen }) {
   const name = new Map((personen || []).map((p) => [String(p.id), [p.vorname, p.nachname].filter(Boolean).join(" ") || p.name]));
   const wer = (p) => (p.personId !== null && name.get(p.personId)) || `Person ${p.nr} der Datei${p.imBetrieb ? "" : " (nicht im Betrieb)"}`;
-  const za = e.zaehler;
+  const za = e.zaehler || {};
+  const gruppen = Array.isArray(e.gruppen) ? e.gruppen : [];
+  const ePersonen = Array.isArray(e.personen) ? e.personen : [];
   return (<>
     <KpiRow min={150}>
-      <Kpi label="Personen" value={za.personen} />
-      <Kpi label="Mit Muster" value={za.mitMuster} tone="ok" />
-      <Kpi label="Ohne Muster" value={za.keinMuster + za.zuWenigDaten} tone={za.keinMuster + za.zuWenigDaten ? "warn" : "ok"} />
-      <Kpi label="Ausgewertete Tage" value={za.tageAusgewertet} />
+      <Kpi label="Personen" value={za.personen ?? 0} />
+      <Kpi label="Mit Muster" value={za.mitMuster ?? 0} tone="ok" />
+      <Kpi label="Ohne Muster" value={(za.keinMuster ?? 0) + (za.zuWenigDaten ?? 0)} tone={(za.keinMuster ?? 0) + (za.zuWenigDaten ?? 0) ? "warn" : "ok"} />
+      <Kpi label="Ausgewertete Tage" value={za.tageAusgewertet ?? 0} />
     </KpiRow>
-    <p>Nicht ausgewertet: {za.fehlerhaft} fehlerhafte Zeilen, {za.zukunft} Zeilen ab heute, {za.ausserhalbZeitraum} außerhalb des Zeitraums,
-      {" "}{za.widerspruch} widersprüchliche Tage. Unbekannte Dienstkürzel: {e.unbekannteDienste}.</p>
+    <p>Nicht ausgewertet: {za.fehlerhaft ?? 0} fehlerhafte Zeilen, {za.zukunft ?? 0} Zeilen ab heute, {za.ausserhalbZeitraum ?? 0} außerhalb des Zeitraums,
+      {" "}{za.widerspruch ?? 0} widersprüchliche Tage. Unbekannte Dienstkürzel: {e.unbekannteDienste ?? 0}.</p>
     <Card role="region" aria-label="Erkannte Muster">
-      <CardHead right={<Pill tone={e.gruppen.length ? "ok" : "warn"}>{za.gruppen} Muster</Pill>}>Erkannte Muster</CardHead>
-      {!e.gruppen.length && <p>Kein wiederkehrendes Muster erkannt.</p>}
-      <ul>{e.gruppen.map((g) => (
-        <li key={g.nr}><strong>Muster {g.nr}</strong> ({g.laenge} Tage, {g.personen} Personen): {g.kuerzel.map((k) => (k === "-" ? "frei" : k)).join(" · ")}
+      <CardHead right={<Pill tone={gruppen.length ? "ok" : "warn"}>{za.gruppen ?? gruppen.length} Muster</Pill>}>Erkannte Muster</CardHead>
+      {!gruppen.length && <p>Kein wiederkehrendes Muster erkannt.</p>}
+      <ul>{gruppen.map((g) => (
+        <li key={g.nr}><strong>Muster {g.nr}</strong> ({g.laenge} Tage, {g.personen} Personen): {(g.kuerzel || []).map((k) => (k === "-" ? "frei" : k)).join(" · ")}
           {g.mitAbweichungen ? ` — ${g.abweichungenGesamt} abweichende Tage` : ""}{g.modellFaehig ? "" : " — enthält unbekannte Kürzel, nicht übernehmbar"}</li>))}</ul>
     </Card>
     <Card role="region" aria-label="Ergebnis je Person">
       <CardHead>Ergebnis je Person</CardHead>
-      <ul>{e.personen.map((p) => (
+      <ul>{ePersonen.map((p) => (
         <li key={p.nr}><strong>{wer(p)}</strong>: {p.ergebnis === "muster" ? `Muster ${p.gruppe}, ${Math.round(p.uebereinstimmung * 100)} % Übereinstimmung` : ERGEBNIS_TEXT[p.ergebnis]}
           {p.von ? `, ${p.von} bis ${p.bis}` : ""}{p.luecken ? `, ${p.luecken} unbekannte Tage` : ""}
-          {p.abweichungen ? ` — abweichend u. a. ${p.abweichungstage.join(", ")}` : ""}</li>))}</ul>
-      {e.personenGesamt > e.personen.length && <p>Angezeigt werden {e.personen.length} von {e.personenGesamt} Personen.</p>}
+          {p.abweichungen ? ` — abweichend u. a. ${(p.abweichungstage || []).join(", ")}` : ""}</li>))}</ul>
+      {e.personenGesamt > ePersonen.length && <p>Angezeigt werden {ePersonen.length} von {e.personenGesamt} Personen.</p>}
     </Card>
   </>);
 }
@@ -260,17 +262,17 @@ function Loeschen({ text, onJa, disabled }) {
 /** Reine Anzeige (auch ohne React-Zustand renderbar). */
 export function PlanhistorieListe({ eintraege, personen, onLoeschen, laeuft }) {
   const namen = new Map((personen || []).map((p) => [String(p.id), [p.vorname, p.nachname].filter(Boolean).join(" ") || p.name]));
-  if (!eintraege.length) return <p>Noch keine historischen Pläne gespeichert.</p>;
+  if (!Array.isArray(eintraege) || !eintraege.length) return <p>Noch keine historischen Pläne gespeichert.</p>;
   return (<ul>{eintraege.map((e) => (
     <li key={e.id}>
       <strong>{datum(e.von)} bis {datum(e.bis)}</strong>, importiert am {datum(e.angelegtAm)}. Aufbewahrung prüfen ab {datum(e.pruefTermin)}
       {e.pruefFaellig ? " (Prüftermin erreicht)" : ""}.{" "}
       {onLoeschen && <Loeschen text="Eintrag löschen" disabled={laeuft} onJa={() => onLoeschen({ id: e.id })} />}
-      <ul>{e.personen.map((p) => (
+      <ul>{(e.personen || []).map((p) => (
         <li key={p.personId}>
           <details>
-            <summary>{namen.get(p.personId) || "Person ohne Namen im Bestand"} ({p.tage.length} Tage)</summary>
-            <ul>{p.tage.map(([d, k]) => <li key={d}>{datum(d)}: {dienstText(k)}</li>)}</ul>
+            <summary>{namen.get(p.personId) || "Person ohne Namen im Bestand"} ({(p.tage || []).length} Tage)</summary>
+            <ul>{(p.tage || []).map(([d, k]) => <li key={d}>{datum(d)}: {dienstText(k)}</li>)}</ul>
             {onLoeschen && <Loeschen text="Tage dieser Person löschen" disabled={laeuft} onJa={() => onLoeschen({ id: e.id, personId: p.personId })} />}
           </details>
         </li>))}</ul>
@@ -282,19 +284,34 @@ export function PlanhistorieArchiv({ personen, auftrag, dienst = planhistorie })
   const [monate, setMonate] = useState(24);
   const [laeuft, setLaeuft] = useState(false);
   const [meldung, setMeldung] = useState(null);
+  const aktiv = useRef(true);
   const laden = useCallback(async () => {
     try {
       const d = await dienst();
-      setEintraege(d.eintraege || []);
-      if (d.aufbewahrung && Number.isInteger(d.aufbewahrung.monate)) setMonate(d.aufbewahrung.monate);
-    } catch (e) { setMeldung({ fehler: true, text: e.message }); }
+      if (!aktiv.current) return;
+      setEintraege(d && Array.isArray(d.eintraege) ? d.eintraege : []);
+      if (d && d.aufbewahrung && Number.isInteger(d.aufbewahrung.monate)) setMonate(d.aufbewahrung.monate);
+    } catch (e) {
+      if (aktiv.current) setMeldung({ fehler: true, text: (e && e.message) || "Die historischen Pläne sind gerade nicht verfügbar." });
+    }
   }, [dienst]);
-  useEffect(() => { laden(); }, [laden]);
+  useEffect(() => {
+    aktiv.current = true;
+    laden();
+    return () => { aktiv.current = false; };
+  }, [laden]);
   const senden = async (rumpf, erfolg) => {
+    if (laeuft) return;
     setLaeuft(true); setMeldung(null);
-    try { const d = await dienst(rumpf); setMeldung({ text: erfolg(d) }); await laden(); }
-    catch (e) { setMeldung({ fehler: true, text: e.message }); }
-    finally { setLaeuft(false); }
+    try {
+      const d = await dienst(rumpf);
+      if (aktiv.current) setMeldung({ text: erfolg(d) });
+      await laden();
+    } catch (e) {
+      if (aktiv.current) setMeldung({ fehler: true, text: (e && e.message) || "Die historischen Pläne sind gerade nicht verfügbar." });
+    } finally {
+      if (aktiv.current) setLaeuft(false);
+    }
   };
   return (
     <Card role="region" aria-label="Gespeicherte historische Pläne">
@@ -302,6 +319,7 @@ export function PlanhistorieArchiv({ personen, auftrag, dienst = planhistorie })
       <p>Nur zur Ansicht. Sie ändern keine Soll- oder Ist-Zeiten, Konten, Urlaubsstände oder Abschlüsse. Die Aufbewahrung von
         {` ${monate}`} Monaten ist vorläufig; es wird nichts automatisch gelöscht.</p>
       {meldung && <p role={meldung.fehler ? "alert" : "status"}>{meldung.text}</p>}
+      {eintraege === null && !meldung && <p role="status">Wird geladen …</p>}
       {auftrag && <p><Btn disabled={laeuft} onClick={() => senden({ aktion: "speichern", ...auftrag },
         (d) => `Gespeichert: ${d.zaehler.tage} Tage von ${d.zaehler.personen} Personen. Nicht gespeichert, weil nicht eindeutig zugeordnet: ${d.zaehler.ohneZuordnung}.`)}>
         {datum(auftrag.von)} bis {datum(auftrag.bis)} getrennt speichern</Btn></p>}

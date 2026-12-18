@@ -239,19 +239,49 @@ export function Einladungen({ sitz, api = SP, personId = null }) {
   const [frage, setFrage] = useState(null);          // B1: welche Bestätigung der Server verlangt
   const [antwort, setAntwort] = useState("");
   const [liste, setListe] = useState(null);
+  const [listeFehler, setListeFehler] = useState(null);
   const [hinweis, setHinweis] = useState(null);
   const [faktorcode, setFaktorcode] = useState(null);   // E-16: einmal gezeigt, nur im Zustand der Maske
   const [zweit, setZweit] = useState(null);             // null: der Server verlangt keine zweite Leitung
+  const aktiv = useRef(true);
+  const ladeNr = useRef(0);
+  const sitzKey = `${personId ?? ""}|${sitz && sitz.mandant ? sitz.mandant.id : ""}|${sitz && sitz.person ? sitz.person.id : ""}`;
+  const letzterKey = useRef(sitzKey);
 
   const laden = async () => {
+    const nr = ++ladeNr.current;
     if (api.zugangsliste && einzeln) {
-      try { const d = await api.zugangsliste(); setZugaenge((d.zugaenge || []).filter((z) => z.person && String(z.person.id) === String(personId))); }
-      catch { setZugaenge(null); }
+      try {
+        const d = await api.zugangsliste();
+        if (!aktiv.current || ladeNr.current !== nr) return;
+        setZugaenge(d && Array.isArray(d.zugaenge) ? d.zugaenge.filter((z) => z && z.person && String(z.person.id) === String(personId)) : null);
+      } catch { if (aktiv.current && ladeNr.current === nr) setZugaenge(null); }
     }
     if (!api.einladungenListe) return;
-    try { setListe(await api.einladungenListe()); } catch { /* die Liste ist Komfort */ }
+    try {
+      const d = await api.einladungenListe();
+      if (!aktiv.current || ladeNr.current !== nr) return;
+      setListe(d || null);
+      setListeFehler(null);
+    } catch (e) {
+      if (!aktiv.current || ladeNr.current !== nr) return;
+      if (e && (e.status === 403 || e.status === 404)) setListeFehler(null);
+      else setListeFehler(String((e && e.message) || "Die Einladungsliste konnte gerade nicht geladen werden."));
+    }
   };
-  useEffect(() => { if (personen.length) laden(); }, []);   // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => {
+    aktiv.current = true;
+    return () => { aktiv.current = false; };
+  }, []);
+  useEffect(() => {
+    if (letzterKey.current !== sitzKey) {
+      letzterKey.current = sitzKey;
+      setWahl(einzeln ? String(personId) : "");
+      setZugaenge(null); setFehler(null); setErgebnis(null); setFrage(null); setAntwort("");
+      setListe(null); setListeFehler(null); setHinweis(null); setFaktorcode(null); setZweit(null);
+    }
+    if (personen.length) laden();
+  }, [sitzKey]);   // eslint-disable-line react-hooks/exhaustive-deps
   /* Review W14 L-3: Der Faktorcode steht nur, solange die Maske offen ist und dieselbe Person gewählt bleibt. */
   useEffect(() => () => setFaktorcode(null), []);
 
@@ -361,7 +391,8 @@ export function Einladungen({ sitz, api = SP, personId = null }) {
         </div>)}
       {faktorcode && <FaktorcodeErgebnis ergebnis={faktorcode} onVerbergen={() => setFaktorcode(null)} />}
       {hinweis && <p role="status" className="leise">{hinweis}</p>}
-      {liste && <EinladungsListe liste={einzeln ? (liste.einladungen || []).filter((e) => e.person && String(e.person.id) === String(personId)) : liste.einladungen}
+      {listeFehler && <div role="alert">{listeFehler}</div>}
+      {liste && <EinladungsListe liste={einzeln ? (liste.einladungen || []).filter((e) => e && e.person && String(e.person.id) === String(personId)) : liste.einladungen}
         neu={einzeln ? 0 : liste.neuEingeloest} onWiderrufen={widerrufen}
         onSperren={api.zugangSperren ? sperren : null} laeuft={laeuft} />}
       </div>
@@ -399,7 +430,7 @@ export function OffeneKlaerungen({ klaerungen }) {
         mit früherem zweitem Faktor) zählt nur zwischen Leitungspersonen, deren Identität der Betreiber bestätigt hat.
         Personalnummern klären das nicht. Bitte den Betreiber um die Klärung — am besten jetzt, nicht erst im Eilfall.</p>
       <ul>
-        {offen.map((k) => <li key={k.person.id}>{k.person.name}: {k.grund}</li>)}
+        {offen.map((k, i) => <li key={(k.person && k.person.id) || i}>{k.person ? k.person.name : "Unbekannt"}: {k.grund}</li>)}
       </ul>
     </div>);
 }
@@ -438,12 +469,26 @@ export function ZugangslisteTabelle({ zugaenge }) {
 export function Zugangsliste({ api = SP }) {
   const [daten, setDaten] = useState(null);
   const [fehler, setFehler] = useState(null);
+  const [laeuft, setLaeuft] = useState(false);
+  const aktiv = useRef(true);
   const laden = async () => {
-    if (!api.zugangsliste) return;
+    if (!api.zugangsliste || laeuft) return;
+    setLaeuft(true);
     setFehler(null);
-    try { setDaten(await api.zugangsliste()); } catch (e) { setFehler(String((e && e.message) || e)); }
+    try {
+      const d = await api.zugangsliste();
+      if (aktiv.current) setDaten(d || null);
+    } catch (e) {
+      if (aktiv.current) setFehler(String((e && e.message) || e));
+    } finally {
+      if (aktiv.current) setLaeuft(false);
+    }
   };
-  useEffect(() => { laden(); }, []);   // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => {
+    aktiv.current = true;
+    laden();
+    return () => { aktiv.current = false; };
+  }, []);   // eslint-disable-line react-hooks/exhaustive-deps
   return (
     <Card style={{ marginTop: 16 }}>
       <CardHead>Zugänge dieses Betriebs</CardHead>
@@ -451,7 +496,8 @@ export function Zugangsliste({ api = SP }) {
       <p style={{ fontSize: 13.5, color: C.dim, lineHeight: 1.6, margin: "0 0 8px", maxWidth: "70ch" }}>
         Alle Zugänge zu diesem Betrieb: aktive, gesperrte und ausstehende — mit Rolle und Person. Codes, Adressen und
         Anmeldedaten stehen hier nie.</p>
-      <Btn size="sm" onClick={laden} data-zugangsliste-laden="">Aktualisieren</Btn>
+      <Btn size="sm" disabled={laeuft} onClick={laden} data-zugangsliste-laden="">{laeuft ? "Wird geladen …" : "Aktualisieren"}</Btn>
+      {laeuft && !daten && <p role="status" className="leise">Zugangsliste wird geladen …</p>}
       {fehler && <div role="alert" style={{ marginTop: 10, fontSize: 13, color: C.danger }}>{fehler}</div>}
       {daten && <OffeneKlaerungen klaerungen={daten.klaerungen} />}
       {daten && <Scrollbereich label="Zugänge dieses Betriebs, Tabelle"><ZugangslisteTabelle zugaenge={daten.zugaenge} /></Scrollbereich>}
@@ -491,7 +537,7 @@ export function EinladungEinstieg({ api = SP, F = C, onAnmelden = null }) {
   };
   return (
     <div style={{ marginTop: 18, maxWidth: 430 }}>
-      <button onClick={umschalten} aria-expanded={offen}
+      <button type="button" onClick={umschalten} aria-expanded={offen}
         style={{ border: "none", background: "transparent", color: F.accent, fontFamily: "inherit",
           fontSize: 13.5, fontWeight: 600, cursor: "pointer", padding: 0 }}>
         {offen ? "Einladung schließen" : "Ich habe eine Einladung"}</button>
@@ -583,11 +629,11 @@ export function EinladungAnnehmen({ api = SP, F = C, vorgabe = "", onLage = (_la
         color: F.dim, marginBottom: 7 }}>Einladung</label>
       <input id="einladung" value={einladung} onChange={(e) => setEinladung(e.target.value)}
         onKeyDown={(e) => e.key === "Enter" && !e.nativeEvent.isComposing && e.keyCode !== 229 && annehmen()} autoComplete="off" spellCheck={false}
-        placeholder="Einladung einfügen"
+        placeholder="Einladung einfügen" aria-invalid={!!fehler} aria-describedby={fehler ? "einladung-fehler" : undefined}
         style={{ width: "100%", padding: "11px 13px", fontSize: 14, borderRadius: "var(--v4-r-mittel)", boxSizing: "border-box",
           border: `1px solid ${fehler ? F.danger : F.line}`, fontFamily: "inherit", background: F.bg, color: F.text }} />
-      {fehler && <div role="alert" style={{ marginTop: 8, fontSize: 13, color: F.danger, lineHeight: 1.45 }}>{fehler}</div>}
-      <button onClick={annehmen} disabled={!einladung.trim() || laeuft}
+      {fehler && <div id="einladung-fehler" role="alert" style={{ marginTop: 8, fontSize: 13, color: F.danger, lineHeight: 1.45 }}>{fehler}</div>}
+      <button type="button" onClick={annehmen} disabled={!einladung.trim() || laeuft}
         style={{ marginTop: 10, padding: "10px 16px", fontSize: 14, fontWeight: 600, borderRadius: "var(--v4-r-pille)", border: "none",
           fontFamily: "inherit", cursor: einladung.trim() && !laeuft ? "pointer" : "default",
           background: einladung.trim() && !laeuft ? F.accent : F.lineStark, color: F.aufAkzent }}>

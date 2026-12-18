@@ -85,7 +85,7 @@ export function erzeugeSchichtAblauf(s, { heute = heuteLokal } = {}) {
   };
   const vorschauRechnen = async (modelle, entscheidungen) => {
     const r = await s.schichtVorschau({ vorgang: z.vorgang, von: z.von, bis: z.bis, modelle, entscheidungen });
-    if (!r.ok) { setze({ fehler: r.fehler, bestaetigt: false, ...(r.status === 404 ? { schritt: "wahl", vorgang: null } : {}) }); return; }
+    if (!r.ok) { setze({ fehler: fehlerText(r), bestaetigt: false, ...(r.status === 404 ? { schritt: "wahl", vorgang: null } : {}) }); return; }
     setze({ schritt: "vorschau", vorschau: r.daten, modelle, entscheidungen, bestaetigt: false });
   };
   const ablauf = {
@@ -93,9 +93,9 @@ export function erzeugeSchichtAblauf(s, { heute = heuteLokal } = {}) {
     abonnieren: (h) => { hoerer.add(h); return () => hoerer.delete(h); },
     hochladen: (datei) => laufen(async () => {
       const up = await s.upload(datei, "schichtzyklus");
-      if (!up.ok) { setze({ fehler: up.fehler }); return; }
+      if (!up.ok) { setze({ fehler: fehlerText(up) }); return; }
       const an = await s.analyse({ vorgang: up.daten.vorgang });
-      if (!an.ok) { setze({ fehler: an.fehler, vorgang: up.daten.vorgang }); return; }
+      if (!an.ok) { setze({ fehler: fehlerText(an), vorgang: an.code === "NICHT_GEFUNDEN" ? null : up.daten.vorgang }); return; }
       setze({ schritt: "zeitraum", vorgang: up.daten.vorgang, analyse: an.daten });
     }),
     zeitraumSetzen: (von, bis) => { if (!z.laeuft) setze({ von, bis, vorschau: null, bestaetigt: false, modelle: {}, entscheidungen: {}, schritt: z.schritt === "vorschau" ? "zeitraum" : z.schritt }); },
@@ -129,7 +129,9 @@ export function erzeugeSchichtAblauf(s, { heute = heuteLokal } = {}) {
       if (r.ok ? !r.daten.zaehler : uebernahmeOffen(r)) { setze({ fehler: fehlerText({ code: "UEBERNAHME_OFFEN" }), ausgangOffen: true }); return; }
       if (!r.ok && r.code === "BEREITS_UEBERNOMMEN" && r.mehr?.ergebnis?.zaehler) r = { ok: true, daten: r.mehr.ergebnis };
       if (!r.ok) {
-        setze({ fehler: r.fehler, bestaetigt: false, ...(r.code === "VORSCHAU_VERALTET" ? { schritt: "zeitraum", vorschau: null } : {}) });
+        const zurueck = r.code === "NICHT_GEFUNDEN" ? { schritt: "wahl", vorgang: null, vorschau: null }
+          : (r.code === "VORSCHAU_VERALTET" || r.code === "VORSCHAU_FEHLT" || r.code === "BESTAETIGUNG_UNGUELTIG") ? { schritt: "zeitraum", vorschau: null } : {};
+        setze({ fehler: fehlerText(r), bestaetigt: false, ...zurueck });
         return;
       }
       setze({ schritt: "fertig", ausgangOffen: false, ergebnis: r.daten.zaehler || {}, vorschau: null, analyse: null });

@@ -27,12 +27,16 @@ export function Antraege({ sitz, akt }) {
   const vorgabenBudget = neuesVorgabenBudget();   // ein Vorgaben-Budget je Renderdurchlauf, nicht je Antrag
   const [reiter, setReiter] = useState("einzeln");
   const [f, setF] = useState("offen");
-  const map = Object.fromEntries(m.dienstarten.map((d) => [d.id, d]));
-  const alle = m.anfragen.filter((a) => {
-    const p = m.personen.find((x) => x.id === a.personId);
+  const dienstarten = Array.isArray(m.dienstarten) ? m.dienstarten : [];
+  const personen = Array.isArray(m.personen) ? m.personen : [];
+  const einheiten = Array.isArray(m.einheiten) ? m.einheiten : [];
+  const anfragen = Array.isArray(m.anfragen) ? m.anfragen : [];
+  const map = Object.fromEntries(dienstarten.map((d) => [d.id, d]));
+  const alle = anfragen.filter((a) => {
+    const p = a && personen.find((x) => x.id === a.personId);
     return p && (darf(sitz, "req.approve.all") || darfEntscheiden(sitz, einheitAm(p, heute())));
   });
-  const gezeigt = alle.filter((a) => f === "alle" || a.status === f).sort((a, b) => (a.erstellt < b.erstellt ? 1 : -1));
+  const gezeigt = alle.filter((a) => f === "alle" || a.status === f).sort((a, b) => ((a.erstellt || "") < (b.erstellt || "") ? 1 : -1));
 
   return (
     <div>
@@ -42,7 +46,7 @@ export function Antraege({ sitz, akt }) {
         Anträge</H1>
 
       {reiter === "runde" ? <Urlaubsrunde sitz={sitz} akt={akt} /> : (<>
-      <Kapazitaetsvorschau sitz={sitz} />
+      {dienstarten.length > 0 && <Kapazitaetsvorschau sitz={sitz} />}
       <div style={{ display: "flex", justifyContent: "flex-end", marginBottom: 16 }}>
         <Seg value={f} onChange={setF} options={[
           { id: "offen", label: `Offen · ${alle.filter((a) => a.status === "offen").length}` },
@@ -53,9 +57,9 @@ export function Antraege({ sitz, akt }) {
         {gezeigt.length === 0
           ? <Leer titel="Nichts zu entscheiden" text="In dieser Ansicht liegen derzeit keine Vorgänge." />
           : gezeigt.map((a, i) => {
-            const p = m.personen.find((x) => x.id === a.personId);
-            const partner = a.partnerId ? m.personen.find((x) => x.id === a.partnerId) : null;
-            const eh = m.einheiten.find((x) => x.id === einheitAm(p, heute()));
+            const p = personen.find((x) => x.id === a.personId);
+            const partner = a.partnerId ? personen.find((x) => x.id === a.partnerId) : null;
+            const eh = einheiten.find((x) => x.id === einheitAm(p, heute()));
             const t = a.typ === "tausch" ? personTag(m, p, a.von) : null;
             const einsatz = a.typ === "einsatz";
             /* Vor der Entscheidung: was der Tausch für beide bedeutet (nur ein offener Antrag, dem die Gegenseite zugestimmt hat). */

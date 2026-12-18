@@ -26,6 +26,7 @@ import { schichtImportErlaubt } from "../lib/import-recht.js";
 export function Import({ sitz, akt, onClose }) {
   const m = sitz.mandant;
   const [text, setText] = useState("");
+  const [leerHinweis, setLeerHinweis] = useState(null);
   const [pruef, setPruef] = useState(null);
   /* B-I1: Anlegen nur auf ausdrücklichen Wunsch (Vorgabe aus, wie im Dateiimport) und nur mit org.edit (Leitung). */
   const [anlegen, setAnlegen] = useState(false);
@@ -41,7 +42,8 @@ export function Import({ sitz, akt, onClose }) {
 
   const analysieren = () => {
     const { kopf, daten } = importParsen(text);
-    if (!daten.length) return;
+    if (!daten.length) { setLeerHinweis("Bitte mindestens eine Datenzeile unterhalb der Überschrift einfügen."); return; }
+    setLeerHinweis(null);
     const { zu, herkunft } = importZuordnen(kopf, daten);
     setPruef({ ...importPruefen(m, kopf, daten, zu, {}, optionen), kopf, zu, herkunft, daten });
   };
@@ -76,8 +78,10 @@ export function Import({ sitz, akt, onClose }) {
             Erkannt werden Nachname, Vorname, Einheit, Funktion, Wochenstunden, Urlaub, Eintritt,
             Zugangsart, Qualifikationen und Teilzeit.
           </div>
-          <textarea className="inp" rows={11} value={text} onChange={(e) => setText(e.target.value)}
+          <textarea className="inp" rows={11} value={text} aria-label="Tabelleninhalt für den Personalimport"
+            onChange={(e) => { setText(e.target.value); if (leerHinweis) setLeerHinweis(null); }}
             placeholder={IMPORT_BEISPIEL} style={{ fontFamily: "ui-monospace, monospace", fontSize: 12.5 }} />
+          {leerHinweis && <div role="alert">{leerHinweis}</div>}
           <div style={{ display: "flex", gap: 10, justifyContent: "space-between", flexWrap: "wrap" }}>
             <div style={{ display: "flex", gap: 10 }}>
               <Btn kind="quiet" onClick={() => setText(IMPORT_BEISPIEL)}>Beispiel einfügen</Btn>
@@ -118,7 +122,7 @@ export function Import({ sitz, akt, onClose }) {
                       {h === "genau" ? "sicher" : h === "hand" ? "von Hand"
                         : h === "aehnlich" ? "ähnlich" : "aus dem Inhalt"}</Pill>}
                   </div>
-                  <Sel value={idx === undefined ? "" : idx}
+                  <Sel value={idx === undefined ? "" : idx} aria-label={`Spalte für ${label}`}
                     onChange={(e) => setzeSpalte(feld, e.target.value)}
                     style={{ borderColor: pflicht && idx === undefined ? C.danger : undefined }}>
                     <option value="">— nicht vorhanden —</option>
