@@ -1,6 +1,7 @@
 /* WP-39: aus src/App.jsx herausgeloest (Text unveraendert). */
 import { RADIUS_VORGABE } from "../../server/lib/geo.mjs";
 import { s34aBranche, s34aEinrichten } from "../../server/lib/s34a.mjs";
+import { qualifikationenFuer } from "../../server/lib/branchen.mjs";
 import { addDays, montag, ruhezeitEinstellungFehler, pausePflicht, toMin } from "../regelwerk.js";
 import { heute } from "./datum.js";
 import { uid } from "./format.js";
@@ -65,7 +66,9 @@ export function leererMandant(name, branche, anschrift, kontakt) {
         mindest: { mo_do: 1, fr: 1, sa: 1, so: 1 }, mindestQual: {} },
     ],
 
-    qualifikationen: [],
+    /* Der Katalog der Branche, wie ihn auch der Server für einen leeren Betrieb anlegt: Ohne ihn gäbe es im Pflegebetrieb
+       keine Fachkraft, und der Personalimport müsste jede Qualifikation neu (und ohne Fachkraftkennzeichen) anlegen. */
+    qualifikationen: qualifikationenFuer(branche || "sonstige"),
     personen: [],
     /* Ein Zyklus mit einer Woche freier Tage. Nicht leer, weil der
        Rechenkern eine Struktur erwartet — und weil ein Plan aus lauter

@@ -9,6 +9,7 @@ import { leererMandant, baueAusAnlage } from "../src/lib/mandant-anlage.js";
 import { MODELLE, simulation } from "../src/lib/fachlogik.js";
 import { ABLAUF } from "../src/ansichten/ablauf.jsx";
 import { einheitAm } from "../server/lib/fachpruefung.mjs";
+import { qualifikationenFuer } from "../server/lib/branchen.mjs";
 
 beforeAll(() => { vi.useFakeTimers({ toFake: ["Date"] }); vi.setSystemTime(new Date("2026-12-13T09:00:00Z")); });
 afterAll(() => { vi.useRealTimers(); });
@@ -26,6 +27,20 @@ describe("neu eingerichtete Dienstarten tragen die gesetzliche Mindestpause", ()
       const m = baueAusAnlage({ name: "Neu", branche: "sonstige", modellId: mo.id, einheitLabel: "Team" });
       expect(zuKurz(m.dienstarten), mo.name).toEqual([]);
     }
+  });
+});
+
+describe("neuer Betrieb der Betreiberkonsole bringt den Katalog seiner Branche mit", () => {
+  it("Pflege: Fachkraft im Katalog, damit der Personalimport sie findet", () => {
+    const m = leererMandant("Neu", "pflege");
+    expect(m.qualifikationen).toEqual(qualifikationenFuer("pflege"));
+    expect(m.qualifikationen.some((q) => q.fachkraft === true)).toBe(true);
+  });
+  it("jede Branche, auch ohne Angabe: der Katalog des Servers, je Betrieb eine eigene Kopie", () => {
+    expect(leererMandant("Neu", undefined).qualifikationen).toEqual(qualifikationenFuer("sonstige"));
+    const a = leererMandant("A", "pflege"), b = leererMandant("B", "pflege");
+    a.qualifikationen[0].name = "geändert";
+    expect(b.qualifikationen[0].name).not.toBe("geändert");
   });
 });
 
