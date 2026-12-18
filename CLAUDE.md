@@ -5,6 +5,12 @@ Oberstes Ziel: CENTRIC vollständig produktiv und nutzbar (Website, Anwendung, M
 Reihenfolge: 1 Fertiges ausliefern, 2 unbeabsichtigt Deaktiviertes aktivieren, 3 Verbindungen schließen, 4 kritische Kundenabläufe, 5 Teilimplementiertes, 6 fehlende Module, 7 Design. Hindernis = Aufgabe: Ursache beheben oder unabhängig weiterarbeiten. Fertig = integriert, produktiv ausgeliefert, aktiviert, über die Oberfläche erreichbar und bedienbar; Code, Commit, PR, Image zählen nicht.
 Stand und Verlauf: `~/.local/share/centric-vertraulich/stabil/wiederanlauf-2026-12-15.md` (nur anhängen, kompakt), Statusmatrix `stabil/statusmatrix-1217.*`, Entscheidungsregister `stabil/CENTRIC-ENTSCHEIDUNGEN-NACH-GESAMTAUSLIEFERUNG.md` (Transparenz, keine Freigabewarteschlange). Technische und fachliche Entscheidungen trifft der Agent selbst (reversibel, dokumentiert); keine erfundenen Rechtsfreigaben, Firmenangaben oder Einwilligungen.
 
+## Zeitziele (verbindlich, Betreiberauftrag 18.12.2026; Start = Eingang des Final-Execution-Auftrags ca. 09:55 MEZ, wird nicht zurückgesetzt)
+- T+24 h (19.12. ca. 09:55): mindestens 50 % des ursprünglich verbleibenden Funktionsumfangs zusätzlich vollständig produktiv.
+- T+48 h (20.12. ca. 09:55): mindestens 80 %.
+- T+72 h (21.12. ca. 09:55): 100 % des beauftragten Gesamtprodukts produktiv anstreben; bei Verfehlung bleibt der Auftrag aktiv.
+- Messung: A gesamter Umfang, B zu Beginn produktiv, C ursprünglich verbleibend, D seitdem zusätzlich produktiv; Ziel D/C. Gezählt werden nur vollständig nutzbare Benutzerfunktionen (produktiv, aktiviert, erreichbar, bedienbar), keine Commits, Tests oder Dokumente. Fehlende Nachweise ausdrücklich benennen.
+
 ## Projekt
 Dienstplanungs-SaaS (Schichtplanung, Personaleinsatz, Abwesenheiten, Arbeitszeit/ArbZG, Branchenmodule). Verzeichnis `/home/p15/development/projects/dienstplaner` (WSL2; Worktrees `../dienstplaner-*`; Sammel-Worktree `../dienstplaner-phaseb`, Zweig `lokal/phase-c-sammel`).
 GitHub `rinats-png/dienstplaner` (**öffentlich**). Release-Zweig `stabil/paket-1216` (PR #747 → `main`). `main` und `integration/release-v4` sind per Ruleset geschützt (PR, Review, Pflicht-Checks, kein Force-Push) – nicht umgehen; Merge nur regulär.
