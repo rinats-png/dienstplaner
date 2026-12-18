@@ -425,6 +425,17 @@ const NACHTRAG_TELEFON_1218 = [
     + '              if (w && !w.includes("@")) { akt.melde("Das sieht nicht nach einer Adresse aus."); e.target.value = p.email || ""; return; }\n'
     + '              if ((p.email || "") !== w) akt.setzeEmail(p.id, w); }}\n',
   '            onBlur={(e) => akt.setzeEmail(p.id, e.target.value.trim())}\n'],
+  ['import { mobilStartansichtFuer } from "../app/persoenliche-wirkung.js";\n', ""],
+  ['  const [tab, setTab] = useState(() => startTab || mobilStartansichtFuer(sitz) || "heute");\n'
+    + '  /* Startansicht einmal je Anmeldung (wie Desktop in persoenliche-wirkung.js); Verknüpfung (startTab) hat Vorrang. */\n'
+    + '  const startErledigtFuer = useRef(sitz && sitz.person ? sitz.person.id : null);\n'
+    + '  useEffect(() => {\n'
+    + '    const pid = sitz && sitz.person ? sitz.person.id : null;\n'
+    + '    if (pid === null || pid === undefined || startErledigtFuer.current === pid) return;\n'
+    + '    startErledigtFuer.current = pid;\n'
+    + '    if (!startTab) setTab(mobilStartansichtFuer(sitz) || "heute");\n'
+    + '  }, [sitz, startTab]);\n',
+  '  const [tab, setTab] = useState(startTab || "heute");\n'],
 ];
 
 function rueckgerechnetMobil() {
