@@ -412,10 +412,12 @@ function deltaRoh(zustand, lokal) {
     if (UEBERGEHEN.has(feld) || NUR_SERVER_SPIEGEL.includes(feld)) continue;
     const a = basis[feld], b = lokal[feld];
     if (a === b) continue;
-    /* L-01: Beschäftigte bekommen das Betriebsprotokoll nicht (sicht.mjs: WEG, die Basis ist leer). Die Oberfläche legt für jede
-       ihrer Änderungen trotzdem einen lokalen Eintrag an (App.jsx mUpd); der Server übernimmt ihn von dieser Rolle nie. Ohne diese
-       Ausnahme machte er aus jedem Antrag einen Voll-PUT („feld:protokoll“). Alle anderen Rollen bleiben beim Rückfall. */
-    if (feld === "protokoll" && zustand.rolle === "mitarbeiter") continue;
+    /* L-01 / SV: Beschäftigte und Schichtverantwortung bekommen das Betriebsprotokoll nicht (sicht.mjs: WEG, die Basis ist leer)
+       und hängen es auf dem Teilweg nicht an (ANHANG_ROLLEN bleibt unverändert, keine Rechteausweitung). Die Oberfläche legt für
+       jede ihrer Änderungen trotzdem einen lokalen Eintrag an (App.jsx mUpd); ohne diese Ausnahme erzwänge er bei Aktionen wie
+       „Antrag entscheiden“ einen Voll-PUT („feld:protokoll“, 413 im Großbetrieb). Alle anderen Rollen bleiben beim Anhang- bzw.
+       Rückfallweg. */
+    if (feld === "protokoll" && (zustand.rolle === "mitarbeiter" || zustand.rolle === "subplaner")) continue;
     if (ZELLFELDER.includes(feld)) {
       const qa = objekt(a) ? a : {}, qb = objekt(b) ? b : {};
       if ((b !== undefined && b !== null && !objekt(b))) return { voll: `form:${feld}` };

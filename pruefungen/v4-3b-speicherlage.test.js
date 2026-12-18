@@ -50,6 +50,7 @@ const ohneW3Lage = (datei, t) => (datei !== "src/ansichten/speicherlage.jsx" ? t
   return x.replace(neu, () => alt);
 }, t));
 import { ohneLesbarkeit } from "./lesbarkeit-nachtrag.mjs";   // Lage „nachtrag“ in SPEICHERLAGE (17.12., Kommentar dort)
+import { ohneW4bUxTeilweg } from "./w4b-ux-teilweg-1218-nachtrag.mjs";   // W4-B (18.12.): Einzelliste in teilkonflikt.jsx, Wechsel-Rückfrage in speicherlage.jsx
 import { regelStufe, stufenIn, ladeBasisFixture, abgleichMitFixture, gitGegenprobe, fixtureBefunde, sha256, SCHNITTE }
   from "./v4-radiusstufen.mjs";
 
@@ -86,7 +87,7 @@ const ATTRIBUTE_BASIS = {
 function rueckgerechnet(datei, tabelle = SPEICHERLAGE_ZUORDNUNG) {
   const stellen = tabelle[datei] || [];
   let i = 0;
-  const text = ohneW2Nachtrag(datei, ohneW3Lage(datei, ohneAnwT031(datei, ohneZugangstoer(datei, ohneLuecken1212(datei, ohneSpeicherfaelle(datei, ohnePlanung1213(datei, ohneKonflikt409(datei, ohneFehlerzustaende1215(datei, ohneLesbarkeit(datei, lies(datei))))))))))).replace(/borderRadius: "var\(--v4-r-([a-z]+)\)"/g, (m, stufe) => {
+  const text = ohneW2Nachtrag(datei, ohneW3Lage(datei, ohneAnwT031(datei, ohneZugangstoer(datei, ohneLuecken1212(datei, ohneSpeicherfaelle(datei, ohnePlanung1213(datei, ohneKonflikt409(datei, ohneFehlerzustaende1215(datei, ohneLesbarkeit(datei, ohneW4bUxTeilweg(datei, lies(datei)))))))))))).replace(/borderRadius: "var\(--v4-r-([a-z]+)\)"/g, (m, stufe) => {
     const st = stellen[i++];
     return st && st.stufe === stufe ? `borderRadius: ${st.alt}` : m;   // Fehler fällt über die Prüfsumme auf
   });
@@ -152,7 +153,7 @@ describe("V4-3b Speicherlage: Messung", () => {
 
   it("Feld- und ARIA-Attribute (role, aria-*, Codefeld) in Reihenfolge wie auf der Basis", () => {
     for (const [d, [n, summe]] of Object.entries(ATTRIBUTE_BASIS)) {
-      const a = attributeIn(ohneW3Lage(d, ohneAnwT031(d, ohneZugangstoer(d, ohneSpeicherfaelle(d, ohnePlanung1213(d, ohneKonflikt409(d, ohneFehlerzustaende1215(d, lies(d)))))))));   // W3-Nachtrag (u. a. IME-sicheres Enter am Codefeld) genau einmal zurück
+      const a = attributeIn(ohneW3Lage(d, ohneAnwT031(d, ohneZugangstoer(d, ohneSpeicherfaelle(d, ohnePlanung1213(d, ohneKonflikt409(d, ohneFehlerzustaende1215(d, ohneW4bUxTeilweg(d, lies(d))))))))));   // W3-Nachtrag (u. a. IME-sicheres Enter am Codefeld) genau einmal zurück
       expect(a, d).toHaveLength(n);
       expect(sha256(JSON.stringify(a)), `${d}: Attribute gleich der Basis`).toBe(summe);
     }
