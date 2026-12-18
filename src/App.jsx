@@ -260,6 +260,7 @@ import { AntraegeGeteilt } from "./ansichten/antraegegeteilt.jsx";
 import { Monatsplan } from "./ansichten/monatsplan.jsx"; import { EntwurfAnsicht } from "./komponenten/entwurfsansicht.jsx";
 import { Dienstarten } from "./ansichten/dienstarten.jsx";
 import { StempelHinweis } from "./ansichten/stempelpuffer.jsx";
+import { BrGeltungHinweis } from "./komponenten/br-geltung-hinweis.jsx";
 import { Konfliktfenster, NichtGespeichert, Offlineleiste, verwerfenMitRueckfrage } from "./ansichten/speicherlage.jsx";
 import { Fenster } from "./ansichten/fenster.jsx";
 import { NACHTRAG_GRUND_MAX } from "./lib/plan-nachtrag.js";
@@ -2009,6 +2010,7 @@ function AppInnen() {
           <Offlineleiste lage={offline} m={sitz.mandant} ym={ym} />
           {nichtGespeichertLeiste}
           {!istBetreiber && <StempelHinweis />}
+          {!istBetreiber && <BrGeltungHinweis sitz={sitz} />}
           {!istBetreiber && <ResturlaubBand anzahl={resturlaubBand} onVerschicken={resturlaubVerschicken} />}
           {!istBetreiber && <BestandGroesseHinweis groesse={(SP.zugangsdaten() || {}).bestandGroesse} />}
           {teilLage && !teilFenster && <TeilwegLeiste zustand={teilLage} onOeffnen={() => setTeilFenster(true)} />}

@@ -207,6 +207,9 @@ describe("W186 F32: über HTTP und den Teilweg", () => {
     geltungPruefen(r.B.bestand.mandanten[0], EB);
     expect(r.ALLE.bestand.mandanten[0].personen.length).toBe(gespeichert.personen.length);
     expect(r.P.bestand.mandanten[0].personen.length).toBe(gespeichert.personen.length);
+    /* Die Oberfläche sagt zur begrenzten Sicht nur dann etwas, wenn der Server den Zuschnitt meldet (src/lib/br-geltung.js). */
+    for (const k of Object.keys(token)) expect(r[k].brGeltungServer, k).toBe(true);
+    for (const k of ["A", "B", "OHNE", "UNBEKANNT", "FREMD"]) expect(r[k].bestand.mandanten[0].sichtGeltung, k).toBeDefined();
     for (const k of ["OHNE", "UNBEKANNT", "FREMD"]) {
       const m = r[k].bestand.mandanten[0];
       for (const p of m.personen) expect(gremium(PERSON.get(String(p.id))), `${k} ${p.id}`).toBe(true);

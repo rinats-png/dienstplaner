@@ -2516,6 +2516,9 @@ async function behandeln(req, context, ctx) {
         ...(schichtmodellPflegeAn() ? { schichtmodellPflege: true } : {}),
         /* W205 (A-7, § 13 JArbSchG, dunkel): Hinweis „Freizeit unter 12 h“ für Jugendliche in der Planprüfung der Oberfläche. */
         ...(jugendfreizeitAn() ? { jugendFreizeitHinweis: true } : {}),
+        /* F32: Der Server begrenzt die Sicht eines Betriebsratszugangs ohne Person auf seinen Geltungsbereich (brGeltungFiltern); die
+           Oberfläche sagt dann dazu, dass Besetzungs- und Lückenzahlen nicht den ganzen Betrieb beschreiben. Nur ein Kennzeichen. */
+        ...(s.rolle === "betriebsrat" && brGeltungServerAn() ? { brGeltungServer: true } : {}),
         /* ZEIT-D: Nur dann erfasst die Oberfläche die Hinweise zur Gerätezeit und zeigt der Leitung die Gründe. Nur mit
            beiden Schaltern (plaus entsteht nur an Stempeln mit Zeitmodell 2); AUS: keine Angabe. */
         ...(s.rolle !== "betreiber" && zeitPlausibilitaetAn() && zeitmodellZwei() ? { zeitPlausibilitaet: true } : {}),

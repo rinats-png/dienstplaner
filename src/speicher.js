@@ -20,6 +20,7 @@
    sinnvoll, am Stationsrechner nicht. */
 import * as PUF from "./stempelpuffer.js";
 import { ANMELDEWEG_SCHLUESSEL } from "./lib/konto-api.js";
+import { brGeltungServerSetzen } from "./lib/br-geltung.js";
 import { zeitPlausibilitaetSetzen, zeitPlausibilitaetAbgemeldet, zeitHinweiseZuruecksetzen, kontaktMerken, kontaktHinweise } from "./lib/zeit-hinweise.js";
 import { mitEinmaligerAngabe } from "./module/ausnahmeweg.js";
 import { teilwegStart } from "./app/teilkonflikt.js";
@@ -638,6 +639,8 @@ export async function lies() {
      (pruefungen/imp6-offline-merker.test.js). */
   /* ZEIT-D: Hinweise zur Gerätezeit nur, wenn eine frische Antwort die Prüfung meldet (fehlt die Angabe: aus). */
   if (!ausSpeicher) zeitPlausibilitaetSetzen(daten.zeitPlausibilitaet === true);
+  /* F32: Hinweis zur begrenzten Sicht eines Betriebsratszugangs ohne Person nur, wenn eine frische Antwort den Zuschnitt meldet. */
+  if (!ausSpeicher) brGeltungServerSetzen(daten.brGeltungServer === true);
   if (!ausSpeicher) {
     /* P2-27 (Variante B): Wirkung nur mit gültigem Stichtag des Servers; vor ihm rechnet die Oberfläche wie bei AUS.
        Fehlt er, bleibt die Wirkung aus (fail-closed, wie am Server). */
