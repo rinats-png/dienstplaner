@@ -69,7 +69,10 @@ describe("Site-Datei: Aufbau", () => {
     // und die Zeile oben weiter erfuellen; deshalb eine eigene Negativpruefung auf den ganzen Code.
     expect(CODE).not.toMatch(/\bbrowse\b/);
     expect(CODE).not.toMatch(/^[ \t]*file_server[ \t]+\S/m);
-    expect(CODE).not.toMatch(/reverse_proxy/);
+    // E-10: genau ein Proxy, nur fuer die zwei Kontaktwege, auf den App-Container; sonst nichts.
+    expect(CODE.match(/reverse_proxy/g) || []).toHaveLength(1);
+    expect(CODE).toMatch(/^\s*@kontakt path \/api\/kontakt \/api\/kontakt\/marke\s*$/m);
+    expect(CODE).toMatch(/handle @kontakt \{\s*reverse_proxy centric-dp-web:3000\s*\}/);
     expect(CODE).not.toMatch(/app\.centric-dienstplanung\.de/);
   });
 

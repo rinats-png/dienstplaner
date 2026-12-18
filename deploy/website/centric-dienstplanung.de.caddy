@@ -17,7 +17,7 @@
 #  gegen den echten dist/-Inhalt geprueft: keine Inline-Skripte, kein
 #  <style>-Block, keine externen Ressourcen (nur 'self'); style-src
 #  'unsafe-inline' wegen vereinzelter style="..."-Attribute, data: nur fuer
-#  Bilder. Das Kontaktformular baut eine mailto:-Nachricht (kein Versand).
+#  Bilder. Das Kontaktformular sendet an /api/kontakt (Route unten; App-Schalter CENTRIC_KONTAKTFORMULAR).
 #  CSP-1 (style-src unsafe-inline) ist bekannt und mit den style-Attributen begruendet; nicht geaendert.
 #  Cache-Control no-cache (CC-1) steht im Snippet und gilt damit auch fuer die Fehlerseite.
 # =====================================================================
@@ -50,7 +50,17 @@ www.centric-dienstplanung.de {
 centric-dienstplanung.de {
 	root * /srv/centric-website/aktuell
 	encode zstd gzip
-	file_server
+
+	# Kontaktformular (E-10): nur diese zwei Wege gehen an die App; alles andere bleibt statisch.
+	# Der App-Schalter CENTRIC_KONTAKTFORMULAR entscheidet, ob die App antwortet (sonst 404).
+	@kontakt path /api/kontakt /api/kontakt/marke
+	handle @kontakt {
+		reverse_proxy centric-dp-web:3000
+	}
+
+	handle {
+		file_server
+	}
 
 	# Eigene 404-Seite der Website (dist/404.html), Status bleibt 404; mit denselben Kopfzeilen.
 	handle_errors {
