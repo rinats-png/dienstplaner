@@ -13,10 +13,13 @@
      J6 Exporte (Monatsplan, Datenmitnahme, Auskunft): Inhalt, Dateiname, Kodierung, Formelinjektion
      G1…  Großbetrieb (Paket 2) */
 import { readFile } from "node:fs/promises";
-import { test, expect, geheZu } from "./hilfen.mjs";
+import { test, expect, geheZu, anmeldenMitCode } from "./hilfen.mjs";
+import { uhrVersetzen } from "./zeitbasis.mjs";
 import { produktivAn } from "./produktiv-schalter.mjs";
 import { versatzMs } from "./zeitbasis.mjs";
 import { BASIS, BETREIBER_VAR } from "./umgebung.mjs";
+import { lastBestand } from "../werkzeug/wp48-lastdaten.mjs";
+import { BESTAND_VERSION } from "../werkzeug/testbetriebe-bestand.mjs";
 import { api, anmeldenApi, mandant, testbetriebAnlegen, fehlerSammler, schreiben, sitzungOeffnen } from "./nutzerablauf-hilfen.mjs";
 
 const LEITUNG = "le-p01", PLANER = "le-p02", SUB = "le-p03", BR = "le-p04", MA = "le-p05";
@@ -33,7 +36,10 @@ async function roh(pfad, { methode = "POST", rumpf, token, typ, kopf = {} } = {}
   let d = {}; try { d = JSON.parse(text); } catch { /* kein JSON */ }
   return { status: a.status, text, ...d };
 }
-const upload = (token, buffer, name = "personal.csv") => roh("/api/import/upload", { token, rumpf: buffer, typ: "application/octet-stream", kopf: { "x-dateiname": encodeURIComponent(name) } });
+/** Höchstens drei offene Vorgänge je Betrieb: Jeder Test räumt seine Vorgänge nach dem Lauf weg (Verwerfen ist wiederholbar). */
+const OFFEN = [];
+const upload = async (token, buffer, name = "personal.csv") => { const r = await uploadRoh(token, buffer, name); if (r.vorgang) OFFEN.push([token, r.vorgang]); return r; };
+const uploadRoh = (token, buffer, name = "personal.csv") => roh("/api/import/upload", { token, rumpf: buffer, typ: "application/octet-stream", kopf: { "x-dateiname": encodeURIComponent(name) } });
 const json = (pfad, token, rumpf) => roh(pfad, { token, rumpf: JSON.stringify(rumpf), typ: "application/json" });
 const csv = (zeilen, trenner = ";") => Buffer.from("﻿" + zeilen.map((z) => z.join(trenner)).join("\r\n") + "\r\n", "utf8");
 const KOPF = ["Personalnummer", "Nachname", "Vorname", "E-Mail", "Einheit", "Eintritt", "Wochenstunden", "Qualifikationen"];
@@ -58,6 +64,8 @@ test.describe.serial("Import/Export und Großbetrieb", () => {
     test.skip(!versatzMs(), "braucht die feste Abnahmeuhr des eigenen Testservers");
     test.skip(ti.project.name !== "1024x768", "schreibt Daten; Tischformat");
   });
+
+  test.afterEach(async () => { while (OFFEN.length) { const [t, v] = OFFEN.pop(); await json("/api/import/verwerfen", t, { vorgang: v }); } });
 
   test("J0 Einrichtung", async () => {
     const e = await testbetriebAnlegen("laden", `import-j-${Date.now().toString(36)}`);   // zeit-ok: nur eindeutiger Raumname je Lauf
@@ -289,5 +297,202 @@ test.describe.serial("Import/Export und Großbetrieb", () => {
     expect(fremd.status, "Beschäftigte: Auskunft über andere").toBe(403);
     expect(fehler).toEqual([]);
     await l.cx.close();
+  });
+  /* ------------------------------------------------------------------------------------------------------------------------------ Paket 2 */
+  const G = {};
+  const PERSONEN_GROSS = Number(process.env.E2E_GROSS_PERSONEN || 400), MONATE_GROSS = Number(process.env.E2E_GROSS_MONATE || 2);
+  const messung = [];
+  const mess = (name, wert, einheit = "ms") => { messung.push([name, wert, einheit]); console.log(`MESSUNG ${name}: ${wert} ${einheit}`); };
+
+  test("G0 Großbetrieb anlegen (synthetisch, Größe nur im Testcode): Anlage über die Betreiber-API, Zugänge, erstes Lesen", async () => {
+    test.setTimeout(300000);
+    const b = lastBestand(PERSONEN_GROSS, MONATE_GROSS);
+    const inhalt = JSON.parse(JSON.stringify(b));
+    inhalt.version = BESTAND_VERSION;
+    /* Das Messwerkzeug schreibt „frei“ in die Abweichungen; das Produkt kennt dafür „-“ (schutzdurchsetzung.mjs) und weist „frei“ als unbekannte Dienstart ab. */
+    for (const k of Object.keys(inhalt.mandanten[0].abweichungen)) if (inhalt.mandanten[0].abweichungen[k] === "frei") inhalt.mandanten[0].abweichungen[k] = "-";
+    const roh_ = JSON.stringify({ bestand: "x", inhalt });
+    mess("Anlagebestand", (roh_.length / 1e6).toFixed(1), "MB");
+    const bt = await anmeldenApi(process.env[BETREIBER_VAR]);
+    G.raum = `gross-${Date.now().toString(36)}`;   // zeit-ok: nur eindeutiger Raumname je Lauf
+    let t0 = Date.now();
+    const a = await json("/api/bestand-anlegen", bt, { bestand: G.raum, inhalt });
+    mess("Raum anlegen", Date.now() - t0);
+    console.log("G0 Anlage:", a.status, a.fehler || a.text || "");
+    expect(a.status, "Großbetrieb anlegbar").toBe(200);
+    const personen = inhalt.mandanten[0].personen;
+    const z = await json("/api/zugaenge", bt, { bestand: G.raum, eintraege: [{ rolle: "leitung", personId: personen[0].id, name: inhalt.mandanten[0].name },
+      { rolle: "mitarbeiter", personId: personen[2].id, name: inhalt.mandanten[0].name }] });
+    expect(z.status).toBe(200);
+    G.codes = { leitung: z.zugaenge[0].code, ma: z.zugaenge[1].code };
+    G.leitungT = await anmeldenApi(G.codes.leitung); G.maT = await anmeldenApi(G.codes.ma);
+    for (let i = 1; i <= 3; i++) {
+      t0 = Date.now();
+      xff += 1;
+      const r = await fetch(`${BASIS}/api/bestand`, { headers: { authorization: `Bearer ${G.leitungT}`, "x-forwarded-for": `10.89.0.${xff % 250 + 1}` } });
+      const text = await r.text();
+      const dt = Date.now() - t0;
+      if (i === 1) { G.bestandGroesse = text.length; mess("GET /api/bestand Leitung (Größe)", (text.length / 1e6).toFixed(1), "MB"); }
+      mess(`GET /api/bestand Leitung #${i}`, dt);
+      expect(r.status).toBe(200);
+    }
+    xff += 1;
+    const rm = await fetch(`${BASIS}/api/bestand`, { headers: { authorization: `Bearer ${G.maT}`, "x-forwarded-for": `10.89.1.${xff % 250 + 1}` } });
+    const tm = await rm.text();
+    mess("GET /api/bestand Beschäftigte (Größe)", (tm.length / 1e6).toFixed(1), "MB");
+    G.zahl = personen.length;
+  });
+  const VARIANTE = process.env.CENTRIC_TEILSPEICHERUNG === "true" ? "Teilweg+Fenster" : "Vollweg";
+  /** Eigene Sitzung mit Messung der langen Aufgaben des Hauptfadens (Long Tasks, ab 50 ms). */
+  async function messSitzung(browser, projekt, code, nr) {
+    const viewport = { width: Number(projekt.split("x")[0]), height: Number(projekt.split("x")[1]) };
+    const cx = await browser.newContext({ baseURL: BASIS, viewport, hasTouch: viewport.width < 1000, serviceWorkers: "block", reducedMotion: "reduce", locale: "de-DE",
+      timezoneId: "Europe/Berlin", extraHTTPHeaders: { "x-forwarded-for": `10.90.0.${nr}` } });
+    await cx.addInitScript(uhrVersetzen, versatzMs());
+    await cx.addInitScript(() => { window.__lt = []; try { new PerformanceObserver((l) => { for (const e of l.getEntries()) window.__lt.push(Math.round(e.duration)); }).observe({ type: "longtask", buffered: true }); } catch { /* ohne Messung */ } });
+    const s = await cx.newPage();
+    s.setDefaultTimeout(60000);
+    s.on("dialog", (d) => d.accept().catch(() => {}));
+    return { s, cx };
+  }
+  /** Lange Aufgaben seit dem letzten Aufruf: Anzahl, Summe, längste (ms). */
+  const lang = async (s) => s.evaluate(() => { const a = window.__lt || []; window.__lt = []; return { n: a.length, summe: a.reduce((x, y) => x + y, 0), max: a.reduce((x, y) => Math.max(x, y), 0) }; });
+
+  test("G1 Großbetrieb im Browser: Anmelden, Ansichten öffnen (Monatsplan, Jahresansicht, Personal, Zeitachse), Hauptfaden-Blockaden", async ({ browser }) => {
+    test.setTimeout(400000);
+    const { s, cx } = await messSitzung(browser, "1024x768", G.codes.leitung, 1);
+    const fehler = fehlerSammler(s, [{ pfad: "POST /api/einladung/stapel", status: 404 }]);   // Zustandsabfrage der Einladungen (Funktion aus)
+    s.on("response", async (r) => { if (r.request().method() === "PUT" && r.status() >= 400) console.log("PUT-ABSAGE", r.status(), (await r.text().catch(() => "")).slice(0, 400)); });
+    let t0 = Date.now();
+    await anmeldenMitCode(s, G.codes.leitung);
+    await s.waitForLoadState("networkidle", { timeout: 120000 }).catch(() => {});
+    const anm = Date.now() - t0; const lt0 = await lang(s);
+    mess(`${VARIANTE}: Anmelden bis bedienbar`, anm); mess(`${VARIANTE}: Anmelden Long Tasks (Summe/längste)`, `${lt0.summe}/${lt0.max} (${lt0.n})`);
+    await s.waitForTimeout(3000);
+    await lang(s);
+    G.ansichten = {};
+    for (const name of ["Monatsplan", "Jahresansicht", "Personal", "Zeitachse", "Monatsplan"]) {
+      t0 = Date.now();
+      await geheZu(s, name);
+      await expect(s.getByRole("heading", { level: 1 }).first()).toBeVisible();
+      const dt = Date.now() - t0; const l = await lang(s);
+      G.ansichten[name] = { dt, ...l };
+      mess(`${VARIANTE}: ${name} öffnen`, dt); mess(`${VARIANTE}: ${name} Long Tasks (Summe/längste)`, `${l.summe}/${l.max} (${l.n})`);
+      expect(dt, `${name} bedienbar innerhalb von 20 s`).toBeLessThan(20000);
+      expect(l.max, `${name}: keine einzelne Blockade über 5 s`).toBeLessThan(5000);
+    }
+    /* Personalliste durchsuchen und scrollen: bleibt bedienbar */
+    await geheZu(s, "Personal");
+    t0 = Date.now();
+    const sucher = s.getByRole("searchbox").first().or(s.getByRole("textbox", { name: /Suche|suchen/i }).first());
+    if (await sucher.count()) { await sucher.fill("Mess"); await s.waitForTimeout(300); }
+    await s.mouse.wheel(0, 4000);
+    const lz = await lang(s);
+    mess(`${VARIANTE}: Personal suchen und scrollen (Summe/längste Blockade)`, `${lz.summe}/${lz.max}`);
+    expect(lz.max).toBeLessThan(5000);
+    expect(fehler, "keine Konsolen-, Seiten- oder Netzfehler").toEqual([]);
+    await cx.close();
+  });
+
+  test("G2 Großbetrieb: Speichern (PUT), Neuladen, Beschäftigte am Telefon", async ({ browser }) => {
+    test.setTimeout(400000);
+    const { s, cx } = await messSitzung(browser, "1024x768", G.codes.leitung, 2);
+    const puts = [];
+    s.on("requestfinished", async (r) => { if (r.method() === "PUT" && /\/api\/bestand/.test(r.url())) { const a = await r.response(); const t = r.timing(); puts.push({ status: a.status(), bytes: (r.postDataBuffer() || Buffer.alloc(0)).length, ms: Math.round(t.responseEnd) }); } });
+    await anmeldenMitCode(s, G.codes.leitung);
+    await s.waitForLoadState("networkidle", { timeout: 120000 }).catch(() => {});
+    await s.waitForTimeout(3000);
+    await geheZu(s, "Einstellungen");
+    await lang(s);
+    const t0 = Date.now();
+    await s.getByRole("tab", { name: "Kompakt" }).click();
+    await expect(s.getByRole("status").filter({ hasText: "Dichte geändert." })).toBeVisible();
+    await expect.poll(async () => ((await mandant(G.leitungT)).personen[0] || {}).dichte, { timeout: 60000 }).toBe("kompakt");
+    const speicher = Date.now() - t0; const l = await lang(s);
+    mess(`${VARIANTE}: Einstellung ändern bis beim Server (Ende-zu-Ende)`, speicher);
+    mess(`${VARIANTE}: Speichern Long Tasks (Summe/längste)`, `${l.summe}/${l.max}`);
+    console.log("G2 PUTs:", JSON.stringify(puts));
+    for (const p of puts) mess(`${VARIANTE}: PUT /api/bestand (${(p.bytes / 1e6).toFixed(2)} MB, Status ${p.status})`, p.ms);
+    expect(puts.every((p) => p.status === 200), "alle Speicherungen angenommen").toBe(true);
+    expect(speicher).toBeLessThan(30000);
+    /* Neuladen: Wert steht, Zeit bis bedienbar */
+    const t1 = Date.now();
+    await s.reload({ waitUntil: "load" });
+    await s.waitForSelector(".m-tabs, .kopfleiste", { timeout: 120000 });
+    await s.waitForLoadState("networkidle", { timeout: 120000 }).catch(() => {});
+    const neu = Date.now() - t1; const ln = await lang(s);
+    mess(`${VARIANTE}: Neuladen bis bedienbar`, neu); mess(`${VARIANTE}: Neuladen Long Tasks (Summe/längste)`, `${ln.summe}/${ln.max}`);
+    expect(neu).toBeLessThan(60000);
+    await geheZu(s, "Einstellungen");
+    await expect(s.getByRole("tab", { name: "Kompakt" })).toHaveAttribute("aria-selected", "true");
+    await cx.close();
+    /* Beschäftigte am Telefon: nur der eigene Ausschnitt */
+    const m = await messSitzung(browser, "390x844", G.codes.ma, 3);
+    const t2 = Date.now();
+    await anmeldenMitCode(m.s, G.codes.ma);
+    await m.s.waitForLoadState("networkidle", { timeout: 120000 }).catch(() => {});
+    const am = Date.now() - t2; const lm = await lang(m.s);
+    mess(`${VARIANTE}: Beschäftigte Telefon Anmelden bis bedienbar`, am); mess(`${VARIANTE}: Beschäftigte Long Tasks (Summe/längste)`, `${lm.summe}/${lm.max}`);
+    expect(am).toBeLessThan(30000);
+    await m.cx.close();
+  });
+
+  test("G3 Antwortzeiten und -größen am Server: Bestand, Fenster, Monat; Auskunft; Personalimport mit vielen Zeilen", async () => {
+    test.setTimeout(300000);
+    const holen = async (pfad, token = G.leitungT) => {
+      xff += 1; const t0 = Date.now();
+      const r = await fetch(BASIS + pfad, { headers: { authorization: `Bearer ${token}`, "x-forwarded-for": `10.91.0.${xff % 250 + 1}` } });
+      const b = Buffer.from(await r.arrayBuffer());
+      return { status: r.status, ms: Date.now() - t0, mb: (b.length / 1e6).toFixed(2) };
+    };
+    for (const pfad of ["/api/bestand", "/api/bestand?von=2026-11&bis=2026-11", "/api/bestand/monat/2026-11", "/api/bestand/monat/2026-10"]) {
+      const r = await holen(pfad);
+      mess(`${VARIANTE}: GET ${pfad} (${r.mb} MB, Status ${r.status})`, r.ms);
+    }
+    const au = await holen("/api/auskunft?person=p3");
+    mess(`${VARIANTE}: GET Auskunft einer Person (${au.mb} MB, Status ${au.status})`, au.ms);
+    expect(au.ms).toBeLessThan(10000);
+    /* Personalimport mit mehreren hundert Zeilen (Neukunde bringt seine Liste mit) */
+    const m = await mandant(G.leitungT);
+    const einheit = m.einheiten[0].name;
+    const n = 600;
+    const datei = csv([KOPF, ...Array.from({ length: n }, (_, i) => [`G-${i}`, `Groß-${i}`, "Gerd", "", einheit, "2026-12-01", "30", ""])]);
+    let t0 = Date.now();
+    const r = await bisVorschau(G.leitungT, datei);
+    mess(`Personalimport ${n} Zeilen: Upload, Analyse, Vorschau`, Date.now() - t0);
+    expect(r.v.status).toBe(200);
+    t0 = Date.now();
+    const u = await uebernehmen(G.leitungT, r);
+    mess(`Personalimport ${n} Zeilen: Übernahme`, Date.now() - t0);
+    expect(u.status, `Übernahme (${u.code || ""} ${u.fehler || ""})`).toBe(200);
+    expect((await mandant(G.leitungT)).personen.length).toBe(G.zahl + n);
+  });
+
+  test("G4 Grenze des Vollwegs: ein Bestand über 6 MB lässt sich nicht speichern (klare Absage), Rest bleibt unverändert", async () => {
+    test.setTimeout(200000);
+    xff += 1;
+    const g = await fetch(`${BASIS}/api/bestand`, { headers: { authorization: `Bearer ${G.leitungT}`, "x-forwarded-for": `10.92.0.${xff % 250 + 1}` } });
+    const d = await g.json();
+    const b = JSON.parse(JSON.stringify(d.bestand));
+    const m = b.mandanten[0];
+    /* Mehr erfasste Zeiten, wie sie ein weiterer Monat mit vollständiger Zeiterfassung brächte (die Größe ist nur hier im Testcode bestimmt) */
+    const vorlage = m.einstempeln[Object.keys(m.einstempeln)[0]];
+    let i = 0;
+    const eins = JSON.stringify(vorlage).length + 24;
+    const noetig = Math.ceil((6.3 * 1024 * 1024 - JSON.stringify(b).length) / eins);
+    for (; i < noetig; i++) m.einstempeln[`${m.personen[i % m.personen.length].id}|2025-0${1 + (i % 9)}-${10 + (i % 18)}#${i}`] = vorlage;
+    const rumpf = JSON.stringify({ bestand: b, etag: d.etag });
+    mess("Bestand für G4 (über der Grenze)", (rumpf.length / 1e6).toFixed(1), "MB");
+    /* Der Server weist nach dem Kopf (Content-Length) ab und liest den Rumpf nicht: je nach Zeitpunkt sieht der Aufrufer 413 oder ein Verbindungsende. */
+    const r = await roh("/api/bestand", { methode: "PUT", token: G.leitungT, rumpf, typ: "application/json" }).catch((e) => ({ status: 0, text: String(e && e.cause ? e.cause.message : e) }));
+    console.log("G4 PUT über der Grenze:", r.status, r.fehler || "", r.text.slice(0, 200));
+    mess("PUT über der Grenze (Status, 0 = Verbindungsende)", r.status, "");
+    expect([413, 0]).toContain(r.status);
+    expect(r.text).not.toMatch(/\bat \w+ \(/);
+    expect((await mandant(G.leitungT)).personen.length, "Stand unverändert").toBe(G.zahl + 600);
+  });
+
+  test.afterAll(async () => {
+    if (messung.length) console.log("MESSTABELLE\n" + messung.map(([n, w, e]) => `| ${n} | ${w} ${e} |`).join("\n"));
   });
 });
