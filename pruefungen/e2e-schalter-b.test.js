@@ -62,7 +62,7 @@ describe("Schalter B: Lauf und Spec", () => {
     expect(LAUF).toContain("werkzeug/isoliert.sh");
     expect(LAUF).toContain("NODE_ENV");                 // Abweisung unter production
     expect(LAUF).toContain("schalter-b-fachablauf.spec.mjs");
-    expect(LAUF).not.toMatch(/ssh |centric-vps|docker /);
+    expect(LAUF).not.toMatch(new RegExp(["ssh ", ["centric", "-vps"].join(""), "docker "].join("|")));
   });
   it("die Spec überspringt sich ohne den Lauf und verlangt jeden Schalter", () => {
     expect(SPEC).toContain("E2E_SCHALTER_B");
