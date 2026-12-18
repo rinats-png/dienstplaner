@@ -31,7 +31,7 @@ export const SPEICHERLAGE = {
     titel: "Die Sitzung ist abgelaufen — die letzten Änderungen sind noch nicht gespeichert",
     text: "Die Sitzung ist nicht mehr gültig (zum Beispiel nach längerer Pause, nach einer Passwortänderung oder wenn der Zugang entzogen wurde). Gib den Zugangscode "
       + "hier ein: Die Anwendung meldet sich an und schickt die Arbeit sofort hinterher. "
-      + "Gehört der Code zu einer anderen Person, werden die nicht gespeicherten Änderungen verworfen — sichere sie dann vorher als Datei. "
+      + "Gehört der Code zu einer anderen Person, fragt die Anwendung vor dem Verwerfen nach — sichere die Änderungen vorher bei Bedarf als Datei. "
       + "Bitte diesen Reiter dabei offen lassen — die Änderungen liegen nur hier.",
     neuAnmelden: true,
   },
@@ -404,7 +404,13 @@ export function NichtGespeichert({ lage, melde, aufGeloest, onKonflikt = null, p
     laeuftJetzt.current = true;
     setLaeuft(true);
     try {
-      await SP.anmelden(c, SP.wirdGemerkt(), zf && zf.trim() ? zf.trim() : undefined);
+      const ergAn = await SP.codeSitzungUebernehmen(c, SP.wirdGemerkt(), zf && zf.trim() ? zf.trim() : undefined,
+        () => window.confirm("Dieser Zugangscode gehört zu einer anderen Person oder einem anderen Betrieb. "
+          + "Wenn du wechselst, werden die nicht gespeicherten Änderungen der vorherigen Sitzung verworfen und die Seite lädt neu. "
+          + "Sichere sie vorher bei Bedarf über „Als Datei sichern“. Trotzdem wechseln und verwerfen?"));
+      if (ergAn === "abgebrochen") { melde("Wechsel abgebrochen — deine nicht gespeicherten Änderungen bleiben hier erhalten."); return; }
+      if (ergAn === "unklar") { melde("Die Anmeldung ließ sich nicht prüfen. Es wurde nichts gesendet — deine Änderungen liegen weiter hier."); return; }
+      if (ergAn === "fremd") { fremdVerworfen(melde); return; }
       setZf(null);
       const erg = await SP.nochmalSchreiben();
       if (erg.fremd) { fremdVerworfen(melde); return; }

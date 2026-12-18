@@ -22,6 +22,7 @@ import * as SP from "../speicher.js";
 import { C } from "../farben.js";
 import { Btn } from "../ui/bausteine.jsx";
 import { frageText } from "../app/teilkonflikt.js";
+import { ausstehendAnhaenge, ausstehendEintraege } from "../app/teilweg-steuerung.js";
 import { bezeichne } from "../app/feldbezeichnungen.js";
 import { lade } from "../lib/download.js";
 
@@ -45,6 +46,28 @@ export function ausstehendListe(zustand, m, max = 20) {
     for (const z of aus.zellen || []) {
       const t = frageText({ art: "zelle", feld: z.feld, k: z.k, meins: z.neu, fremd: z.alt }, m, bezeichne);
       zeilen.push(`${t.titel}: ${t.meins}`);
+    }
+    for (const [feld, liste] of Object.entries(ausstehendAnhaenge(aus))) {
+      for (const e of liste) {
+        const kopf = feld === "protokoll" ? "Protokoll" : bezeichne(feld);
+        const zeit = typeof e.zeit === "string" && e.zeit ? ` (${e.zeit})` : "";
+        const inhalt = typeof e.text === "string" && e.text ? e.text : (e.id ? String(e.id) : "Eintrag");
+        zeilen.push(`${kopf}${zeit}: ${inhalt}`);
+      }
+    }
+    for (const [feld, liste] of Object.entries(ausstehendEintraege(aus))) {
+      for (const z of liste) {
+        const aktion = z.alt === null || z.alt === undefined ? "angelegt" : z.neu === null || z.neu === undefined ? "entfernt" : "geändert";
+        const bez = z.neu && typeof z.neu === "object" ? z.neu : z.alt && typeof z.alt === "object" ? z.alt
+          : ((Array.isArray(m && m[feld]) ? m[feld].find((x) => x && String(x.id) === String(z.id)) : null) || null);
+        if (feld === "personen") {
+          const name = bez ? [bez.vorname, bez.nachname].filter(Boolean).join(" ") || String(z.id) : String(z.id);
+          zeilen.push(`Person ${name} (${aktion})`);
+        } else {
+          const label = bez && (bez.name || bez.titel || bez.bezeichnung) ? String(bez.name || bez.titel || bez.bezeichnung) : String(z.id);
+          zeilen.push(`${bezeichne(feld)}: ${label} (${aktion})`);
+        }
+      }
     }
   }
   for (const f of (zustand && zustand.konflikte) || []) zeilen.push(`${frageText(f, m, bezeichne).titel} (noch nicht entschieden)`);

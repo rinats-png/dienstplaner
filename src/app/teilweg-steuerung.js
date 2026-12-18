@@ -326,18 +326,72 @@ export function teilEntscheiden(teil, wahl, bestand) {
 }
 
 /**
+ * Anhänge aus `ausstehendBeiNeuLaden` in der einheitlichen Form `{ [feld]: [Eintrag, ...] }` (versteht sowohl die
+ * Delta-Liste aus deltaBilden als auch die Rumpf-Objektform aus rumpfBauen).
+ * @param {any} aus
+ * @returns {Record<string, any[]>}
+ */
+export function ausstehendAnhaenge(aus) {
+  /** @type {Record<string, any[]>} */
+  const ziel = {};
+  if (!aus || typeof aus !== "object" || "voll" in aus || !aus.anhaengen) return ziel;
+  if (Array.isArray(aus.anhaengen)) {
+    for (const z of aus.anhaengen) {
+      if (!z || typeof z !== "object" || typeof z.feld !== "string") continue;
+      const e = z.eintrag && typeof z.eintrag === "object" ? z.eintrag : { id: z.id, ...(z.zeit ? { zeit: z.zeit } : {}), ...(z.text ? { text: z.text } : {}) };
+      (ziel[z.feld] = ziel[z.feld] || []).push(e);
+    }
+  } else if (typeof aus.anhaengen === "object") {
+    for (const [feld, liste] of Object.entries(aus.anhaengen))
+      if (Array.isArray(liste) && liste.length) ziel[feld] = liste.filter((x) => x && typeof x === "object");
+  }
+  return ziel;
+}
+
+/**
+ * Eintragsänderungen aus `ausstehendBeiNeuLaden` in der einheitlichen Form `{ [feld]: [{ id, alt, neu }, ...] }`
+ * (versteht sowohl die Delta-Liste aus deltaBilden als auch die Rumpf-Objektform aus rumpfBauen).
+ * @param {any} aus
+ * @returns {Record<string, Array<{ id: any, alt: any, neu: any }>>}
+ */
+export function ausstehendEintraege(aus) {
+  /** @type {Record<string, Array<{ id: any, alt: any, neu: any }>>} */
+  const ziel = {};
+  if (!aus || typeof aus !== "object" || "voll" in aus || !aus.eintraege) return ziel;
+  if (Array.isArray(aus.eintraege)) {
+    for (const z of aus.eintraege) {
+      if (!z || typeof z !== "object" || typeof z.feld !== "string") continue;
+      (ziel[z.feld] = ziel[z.feld] || []).push({ id: z.id, alt: z.alt === undefined ? null : z.alt, neu: z.neu === undefined ? null : z.neu });
+    }
+  } else if (typeof aus.eintraege === "object") {
+    for (const [feld, liste] of Object.entries(aus.eintraege))
+      if (Array.isArray(liste) && liste.length)
+        ziel[feld] = liste.filter((x) => x && typeof x === "object").map((z) => ({ id: z.id, alt: z.alt === undefined ? null : z.alt, neu: z.neu === undefined ? null : z.neu }));
+  }
+  return ziel;
+}
+
+/**
  * Inhalt der Sicherung als Datei vor dem Neuladen: das Ausstehende (Delta bzw. Grund) und der eigene Betrieb.
+ * Protokoll-Anhänge (`anhaengen.protokoll`) und Personen-Einträge (`eintraege.personen`) werden einzeln aufgeführt.
  * Ohne Zugang, ohne Sitzungskennung. Rein lokal, kein Netz.
  */
 export function sicherungInhalt(teil, bestand, zeit) {
   const lokal = teil ? T.mandantAus(bestand, teil.mandantId) : null;
   const aus = teil && teil.ausstehendBeiNeuLaden;
+  const anhaenge = ausstehendAnhaenge(aus);
+  const eintraege = ausstehendEintraege(aus);
+  const ausstehend = aus && typeof aus === "object" && !("voll" in aus)
+    ? { ...aus,
+      ...(Object.keys(anhaenge).length ? { anhaengen: anhaenge } : {}),
+      ...(Object.keys(eintraege).length ? { eintraege } : {}) }
+    : null;
   return {
     art: "centric-ausstehende-aenderungen", format: 1, erstellt: zeit,
     hinweis: "Diese Änderungen waren beim Neuladen noch nicht gespeichert. Die Datei enthält Personaldaten deines Betriebs — "
       + "bitte nach dem Nachtragen löschen.",
     grund: aus && typeof aus === "object" && "voll" in aus ? aus.voll : null,
-    ausstehend: aus && typeof aus === "object" && !("voll" in aus) ? aus : null,
+    ausstehend,
     unklar: teil ? [...teil.unklar] : [],
     offeneFragen: teil ? teil.konflikte.map((f) => ({ art: f.art, feld: f.feld, k: f.k || null, meins: f.meins, fremd: f.fremd,
       ...(f.art === "eintrag" ? { eintrag: f.eintrag, eigenschaft: f.prop } : {}) })) : [],

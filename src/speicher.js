@@ -331,6 +331,68 @@ export async function anmelden(zugangscode, merken, zweifaktor) {
 }
 
 /**
+ * Anmeldung per Zugangscode nach dem Sitzungsende mit Rückfrage vor dem Verwerfen ungespeicherter Änderungen:
+ * Wie kontoSitzungUebernehmen prüft ein frisches GET /api/bestand zuerst den Inhaber der neuen Sitzung.
+ * Bei anderem Inhaber wird `bestaetigeWechsel()` abgefragt; ohne Bestätigung wird die neue Sitzung beendet und
+ * nichts der vorherigen Sitzung verworfen oder gesendet.
+ * @param {string} zugangscode
+ * @param {boolean} merken
+ * @param {string|undefined} zweifaktor
+ * @param {() => (boolean|Promise<boolean>)} [bestaetigeWechsel]
+ * @returns {Promise<"ok"|"fremd"|"abgebrochen"|"unklar">}
+ */
+export async function codeSitzungUebernehmen(zugangscode, merken, zweifaktor, bestaetigeWechsel) {
+  const d = await zugangAntwort(fetch("/api/anmelden", { method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify(zweifaktor ? { zugangscode, zweifaktor } : { zugangscode }) }), "Anmeldung fehlgeschlagen.");
+  const vor = vorSitzungsende;
+  if (!vor) {
+    await offlineCacheLeeren();
+    anmeldungWechselt();
+    token = d.token; name = d.name;
+    zugang = { rolle: d.rolle, person: d.person, betrieb: d.betrieb, name: d.name, hinweis: d.hinweis, demo: d.demo === true };
+    tokenAblegen(token, merken && merkenErlaubtLaut(d));
+    return "ok";
+  }
+  const kopfNeu = { "content-type": "application/json", authorization: `Bearer ${d.token}` };
+  const beenden = () => fetch("/api/abmelden", { method: "POST", headers: kopfNeu, body: "{}" }).then(rumpfVerwerfen, () => {});
+  let daten = null;
+  try {
+    const a = await fetch("/api/bestand", { headers: kopfNeu });
+    if (a.status === 200 && a.headers.get("x-centric-offline") !== "ja") daten = await a.json();
+    else await rumpfVerwerfen(a);
+  } catch { /* unten */ }
+  if (!vor || vorSitzungsende !== vor || !daten || typeof daten.inhaber !== "string" || !daten.inhaber) {
+    await beenden();
+    return "unklar";
+  }
+  const uebernehmen = () => {
+    token = d.token; name = daten.name ?? d.name;
+    zugang = { rolle: daten.rolle ?? d.rolle, person: daten.person ?? d.person, betrieb: daten.betrieb ?? d.betrieb,
+      name: daten.name ?? d.name, hinweis: d.hinweis, demo: daten.demo === true,
+      schreiben: daten.schreiben || "voll", inhaber: daten.inhaber };
+    tokenAblegen(token, merken && merkenErlaubtLaut(d));
+  };
+  if (daten.inhaber === vor.inhaber) {
+    await offlineCacheLeeren();
+    if (vorSitzungsende !== vor) { await beenden(); return "unklar"; }
+    uebernehmen();
+    return "ok";
+  }
+  const wechseln = typeof bestaetigeWechsel === "function" ? await bestaetigeWechsel() : false;
+  if (vorSitzungsende !== vor) { await beenden(); return "unklar"; }
+  if (!wechseln) {
+    await beenden();
+    return "abgebrochen";
+  }
+  await offlineCacheLeeren();
+  vorSitzungsende = null;
+  vorgaengerVerwerfen();
+  uebernehmen();
+  return "fremd";
+}
+
+/**
  * N14-REST: Nach dem Sitzungsende die Arbeitssitzung eines Kontos (/api/account/betrieb) übernehmen — nur wenn ein
  * frisches GET mit ihr denselben Inhaber (Raum, Betrieb, Person) meldet wie die beendete Sitzung. Sonst wird die neue
  * Sitzung gleich wieder beendet, nichts gesendet und nichts verworfen. Danach gilt der Weg wie nach der Code-Anmeldung

@@ -454,12 +454,13 @@ function SelbstStarten({ onZurueck, onFertig }) {
   const [nurLeitung, setNurLeitung] = useState(false);
   /* SELBSTSTART-1: Antwort des Servers (undefined = noch offen, null = keine). Das Formular erscheint nur, wenn der Server den
      Selbststart anbietet, sein Rechtstextstand zu den eingebauten Texten passt und diese frei von Entwurf und Platzhaltern sind. */
-  const [modus, setModus] = useState(undefined);
+  const [modus, setModus] = useState(() => (rechtstexteFreigegeben() ? undefined : null));
   const [angenommen, setAngenommen] = useState(false);
   const [einwFehler, setEinwFehler] = useState(null);
   const [recht, setRecht] = useState(null);
   const bereit = selbststartBereit(modus);
   useEffect(() => {
+    if (!rechtstexteFreigegeben()) return undefined;
     let weg = false;
     fetch("/starten/modus").then((a) => a.json().then((d) => (a.ok ? d : null)))
       .then((d) => { if (weg) return; setModus(d || null); if (d && d.personengebunden === true) setNurLeitung(true); },
@@ -681,7 +682,7 @@ function SelbstStarten({ onZurueck, onFertig }) {
 /* WP-18: Einlösen einer Einladung auf der Anmeldeseite (hier statt oben, fern der Kopfzeilen anderer Arbeit). */
 import { EinladungEinstieg, EinladungWaehrendAnmeldung, mitgebrachteEinladung } from "./ansichten/einladungen.jsx";
 /* W5: Konto mit E-Mail und Passwort (Registrierung, Bestätigungslink, erstes Passwort, Arbeitsbereich) — src/konto.jsx. */
-import { KontoEinstieg, VerifizierenSeite, ZuruecksetzenSeite, EinwilligungFeld, Hinweis, Fehler, selbststartBereit, selbststartEinwilligung, EINWILLIGUNG_FEHLT } from "./konto.jsx";
+import { KontoEinstieg, VerifizierenSeite, ZuruecksetzenSeite, EinwilligungFeld, Hinweis, Fehler, rechtstexteFreigegeben, selbststartBereit, selbststartEinwilligung, EINWILLIGUNG_FEHLT } from "./konto.jsx";
 import { istVerifizierungsAdresse, istZuruecksetzAdresse } from "./lib/konto-api.js";
 
 function Einstieg() {
@@ -718,6 +719,7 @@ function Einstieg() {
      (GET /starten/modus, wie konto.jsx mit dem Angebot der Registrierung) und die eingebauten Rechtstexte dazu passen. */
   const [selbstOffen, setSelbstOffen] = useState(false);
   useEffect(() => {
+    if (!rechtstexteFreigegeben()) return undefined;
     let weg = false;
     fetch("/starten/modus").then((a) => a.json().then((d) => (a.ok ? d : null)))
       .then((d) => { if (!weg) setSelbstOffen(selbststartBereit(d)); }, () => {});
