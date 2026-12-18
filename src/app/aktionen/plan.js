@@ -303,10 +303,13 @@ export function aktionenPlan(k) {
       /* Monatsabschluss (WP-16): Abschließen (Leitung, Planung) und Wiederöffnen (nur Leitung, mit Grund)
          laufen über den Server; übernommen wird der Eintrag, den er gespeichert hat. Offene Prüffälle:
          einmal nachfragen, dann ausdrücklich „trotzdem“. */
-      monatAbschliessen: async (monat) => {
+      monatAbschliessen: async (monat, extra = {}) => {
         /* W152 (TEILPUT-STUFE2.md Abschnitt 11): 503 SPEICHERN_BELEGT heißt, der Abschluss stand länger als 15 s hinter
            anderen Schreibvorgängen (meist Stempel zum Schichtwechsel). Der Server hat nichts geschrieben, der Monat ist
            offen. Das soll die Meldung so sagen, mit einer Wartezeit, nach der sich ein neuer Versuch lohnt. */
+        const zusatz = extra && extra.ohneZweiteFreigabe && typeof extra.ohneZweiteFreigabe.grund === "string"
+          ? { ohneZweiteFreigabe: { grund: extra.ohneZweiteFreigabe.grund } } : {};
+        const ausnahmeText = zusatz.ohneZweiteFreigabe ? " (ohne zweite Freigabe — Begründung steht im Verlauf)" : "";
         const fehlerText = (e) => (e && e.code === "SPEICHERN_BELEGT"
           ? "Der Monat ist nicht abgeschlossen: Gerade wird sehr viel gespeichert (etwa viele Stempel zum Schichtwechsel). "
             + "Es wurde nichts geändert. Bitte in ein bis zwei Minuten noch einmal abschließen."
@@ -314,16 +317,16 @@ export function aktionenPlan(k) {
         const uebernehmen = (erg) => serverstandNachladen((s2) => ({ ...s2, mandanten: s2.mandanten.map((m) => m.id !== (s2.session || {}).mandantId ? m
           : { ...m, monatsabschluss: { ...(m.monatsabschluss || {}), [monat]: erg.eintrag } }) }));
         try {
-          const erg = await SP.monatsabschluss("abschliessen", monat); await uebernehmen(erg);
+          const erg = await SP.monatsabschluss("abschliessen", monat, zusatz); await uebernehmen(erg);
           /* W9-Lohn 7: Hinweise des Servers (nur mit Schalter, z. B. „Übertrag ins Folgejahr prüfen (Δ … h)“) anhängen. */
-          melde("Monat abgeschlossen — Ist-Zeiten, Stempel, Korrekturen und Anträge dieses Monats sind gesperrt."
+          melde(`Monat abgeschlossen${ausnahmeText} — Ist-Zeiten, Stempel, Korrekturen und Anträge dieses Monats sind gesperrt.`
             + (erg && Array.isArray(erg.hinweise) && erg.hinweise.length ? ` Hinweis: ${erg.hinweise.join(" · ")}` : ""));
           return true;
         } catch (e) {
           if (e && e.code === "ABSCHLUSS_PRUEFFAELLE" && typeof window !== "undefined" && window.confirm(e.message)) {
             try {
-              const erg = await SP.monatsabschluss("abschliessen", monat, { trotzPrueffaellen: true }); await uebernehmen(erg);
-              melde("Monat abgeschlossen — die offenen Prüffälle stehen im Verlauf."
+              const erg = await SP.monatsabschluss("abschliessen", monat, { trotzPrueffaellen: true, ...zusatz }); await uebernehmen(erg);
+              melde(`Monat abgeschlossen${ausnahmeText} — die offenen Prüffälle stehen im Verlauf.`
                 + (erg && Array.isArray(erg.hinweise) && erg.hinweise.length ? ` Hinweis: ${erg.hinweise.join(" · ")}` : ""));
               return true;
             } catch (e2) { melde(fehlerText(e2)); return false; }

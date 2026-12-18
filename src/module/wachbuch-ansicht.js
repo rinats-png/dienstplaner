@@ -27,7 +27,8 @@ const artText = (a) => ART[a] || String(a || "");
 
 /** Name einer Person aus dem Betrieb der Sicht, sonst „unbekannt“. @param {any} m @param {any} id */
 function nameVon(m, id) {
-  const p = (Array.isArray(m && m.personen) ? m.personen : []).find((x) => istObjekt(x) && x.id === id);
+  if (id === undefined || id === null || id === "") return "unbekannt";
+  const p = (Array.isArray(m && m.personen) ? m.personen : []).find((x) => istObjekt(x) && x.id !== undefined && x.id !== null && String(x.id) === String(id));
   const n = p ? `${p.vorname || ""} ${p.nachname || ""}`.trim() : "";
   return n || "unbekannt";
 }
@@ -35,7 +36,7 @@ function nameVon(m, id) {
 /** Name einer Einheit oder „ohne Einheit“. @param {any} m @param {any} id */
 function einheitText(m, id) {
   if (id === undefined || id === null || id === "") return "ohne Einheit";
-  const e = (Array.isArray(m && m.einheiten) ? m.einheiten : []).find((x) => istObjekt(x) && x.id === id);
+  const e = (Array.isArray(m && m.einheiten) ? m.einheiten : []).find((x) => istObjekt(x) && x.id !== undefined && x.id !== null && String(x.id) === String(id));
   return `Einheit: ${(e && (e.name || e.id)) || "unbekannte Einheit"}`;
 }
 

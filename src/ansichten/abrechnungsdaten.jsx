@@ -1,5 +1,5 @@
 /* WP-39: aus src/App.jsx herausgeloest (Text unveraendert). */
-import { useState, useMemo } from "react";
+import { useState, useMemo, useRef, useEffect } from "react";
 import { Scrollbereich } from "../ui/scrollbereich.jsx";
 import { imDienst, einheitAm } from "../../server/lib/fachpruefung.mjs";
 import { kontoSichtbar, planAnteilHinweis, zuschlagWert, zuschlagHerkunft, zuschlagHerkunftText, zuschlagGrundlageHinweis, ausgleichBedarf, istStunden, darfEinheit, pauseAnwesenheitFaelle, ungepruefteIstZeiten, betriebMitKonten } from "../lib/fachlogik.js";
@@ -27,6 +27,21 @@ export function Abrechnungsdaten({ sitz, ym, setYm, akt }) {
   const m = sitz.mandant;
   const [reiter, setReiter] = useState("zuschlaege");
   const [regelnBearbeiten, setRegelnBearbeiten] = useState(false);
+  const fokusKlaerung = useRef(false);
+  useEffect(() => {
+    if (reiter !== "stempel" || !fokusKlaerung.current) return;
+    fokusKlaerung.current = false;
+    const el = typeof document !== "undefined" ? document.querySelector('[data-vermerk="klaerung"]') : null;
+    if (!el) return;
+    if (typeof el.scrollIntoView === "function") el.scrollIntoView({ block: "start" });
+    const ziel = el.querySelector("button, input, select, textarea") || el;
+    if (ziel === el && !el.hasAttribute("tabindex")) el.setAttribute("tabindex", "-1");
+    if (typeof ziel.focus === "function") ziel.focus();
+  }, [reiter]);
+  const oeffneKlaerung = () => {
+    fokusKlaerung.current = true;
+    setReiter("stempel");
+  };
   /* Nur Personen, deren Kontodaten die Sicht enthält (kontoSichtbar) — für
      andere Bereiche fehlt der Schichtverantwortung die Erfassung seit 1e.2. */
   const zeilen = useMemo(() => m.personen.filter((p) => imDienst(p, `${ym}-28`) && kontoSichtbar(sitz, p))
@@ -175,7 +190,7 @@ export function Abrechnungsdaten({ sitz, ym, setYm, akt }) {
           </>} />
       </>)}
 
-      {reiter === "lohn" && <Lohnausgabe sitz={sitz} ym={ym} akt={akt} />}
+      {reiter === "lohn" && <Lohnausgabe sitz={sitz} ym={ym} akt={akt} onOeffneKlaerung={oeffneKlaerung} />}
       {reiter === "stempel" && <StempelBefunde sitz={sitz} ym={ym} akt={akt} />}
       {reiter === "zeitkonten" && <ZeitkontenUebersicht sitz={sitz} ym={ym} akt={akt} />}
       {reiter === "ausgleich" && (<>
