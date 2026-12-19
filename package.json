@@ -311,7 +311,8 @@
     "pruefung:w63-zahlung-rechnung": "vitest run pruefungen/w63-zahlung-rechnung.test.js",
     "pruefung:w62-einrichtungszugriff": "vitest run pruefungen/w62-einrichtungszugriff.test.js",
     "pruefung:w67-qa-testausgang": "vitest run pruefungen/w67-qa-testausgang.test.js",
-    "pruefung:w68-qa-testausgang-karte": "vitest run pruefungen/w68-qa-testausgang-karte.test.js"
+    "pruefung:w68-qa-testausgang-karte": "vitest run pruefungen/w68-qa-testausgang-karte.test.js",
+    "pruefung:w67-perf-bereitschaft": "vitest run pruefungen/w67-perf-bereitschaft.test.js"
   },
   "dependencies": {
     "react": "^19.3.1",

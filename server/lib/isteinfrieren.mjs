@@ -43,7 +43,7 @@ import { kontoAbAus, kontobasis, monatsende } from "./stundenkonto-beginn.mjs";
 import { neustartIm } from "./beschaeftigung.mjs";
 import { jahresAnfang, kontoImJahr, regelFuer, regelKurz, geraeumtVor, ERSTES_UEBERTRAG_JAHR } from "./stundenkonto-uebertrag.mjs";
 import { buchungenSumme } from "./stundenkonto-buchungen.mjs";
-import { bereitschaftKontoTage, bereitschaftMonatsMinuten } from "./modul-bereitschaftsdienst.mjs";
+import { bereitschaftIndex, bereitschaftKontoTage, bereitschaftMonatsMinuten } from "./modul-bereitschaftsdienst.mjs";
 import { zuschlagsbasisRechnung, mitArbeitszeit, arbeitszeitAnteil } from "./zuschlagsbasis.mjs";
 import { azvEintraege } from "./arbeitszeitverteilung.mjs";
 import { sollMonat, sollZeitraum, gutschriftTag } from "./monatssoll.mjs";
@@ -566,12 +566,13 @@ export function* istEinfrierenSchritte(m, monat) {
   const kb = kontobasis(m, monat);
   const jahr = Number(monat.slice(0, 4));
   let uebertragen = false;
+  const bIndex = bereitschaftIndex(m);
   for (const p of liste(m.personen)) {
     const k = `${p.id}|${monat}`;
     if (!aus[k]) continue;
     const tRoh = summeAusTagen(w, monat, p.id);
-    const bd = bereitschaftMonatsMinuten(m, p.id, monat);
-    const bk = bereitschaftKontoTage(m, p.id, `${monat}-01`, monatsende(monat));
+    const bd = bereitschaftMonatsMinuten(m, p.id, monat, { index: bIndex });
+    const bk = bereitschaftKontoTage(m, p.id, `${monat}-01`, monatsende(monat), { index: bIndex });
     const bkMin = bk.modus === "aus" ? 0 : Object.values(bk.tage).reduce((a, x) => a + x, 0);
     const bkGesamt = bkMin / 60;
     const t = bkGesamt ? { ...tRoh, g: r2(tRoh.g + bkGesamt), ig: r2(tRoh.ig + bkGesamt) } : tRoh;
