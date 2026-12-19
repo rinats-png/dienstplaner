@@ -8,8 +8,8 @@ import { WEBSITE_SPEC } from "./e2e/website.mjs";
 /* W247: Jeder Prüfserver dieser Suite lauscht nur auf loopback. */
 process.env.CENTRIC_LAUSCHADRESSE = "127.0.0.1";
 
-const OUTPUT_DIR = process.env.E2E_OUTPUT_DIR || "./e2e/ergebnisse/website";
-const ERGEBNIS_DATEI = process.env.E2E_ERGEBNIS || "e2e/ergebnisse/ergebnis-website.json";
+const OUTPUT_DIR = process.env.E2E_OUTPUT_DIR || `./e2e/ergebnisse/website-${process.pid}`;
+const ERGEBNIS_DATEI = process.env.E2E_ERGEBNIS || `e2e/ergebnisse/ergebnis-website-${process.pid}.json`;
 
 export default defineConfig({
   testDir: "./e2e",

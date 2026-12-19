@@ -108,31 +108,68 @@ describe("W36: e2e/eigenserver.mjs und Abgrenzung in playwright.config.mjs", () 
 });
 
 describe("W36: Dauerhafte Repo-Konfigurationen und package.json-Skripte", () => {
-  it("playwright.eigenserver.config.mjs: kein globalSetup, loopback, workers: 1, Projekte 1024x768 + 390x844, isoliertes outputDir", () => {
+  it("playwright.eigenserver.config.mjs: kein globalSetup, loopback, workers: 1, Projekte 1024x768 + 390x844, pid-isoliertes outputDir & ergebnis", () => {
     expect(eigenserverKonfig.globalSetup).toBeUndefined();
     expect(eigenserverKonfig.workers).toBe(1);
     expect(eigenserverKonfig.fullyParallel).toBe(false);
     expect(eigenserverKonfig.projects.map((p) => p.name)).toEqual(["1024x768", "390x844"]);
-    expect(eigenserverKonfig.outputDir).toBe("./e2e/ergebnisse/eigenserver");
+    expect(eigenserverKonfig.outputDir).toBe(process.env.E2E_OUTPUT_DIR || `./e2e/ergebnisse/eigenserver-${process.pid}`);
+    const jsonRep = eigenserverKonfig.reporter.find((r) => Array.isArray(r) && r[0] === "json");
+    expect(jsonRep?.[1]?.outputFile).toBe(process.env.E2E_ERGEBNIS || `e2e/ergebnisse/ergebnis-eigenserver-${process.pid}.json`);
     expect(eigenserverKonfig.use).toMatchObject({ trace: "off", video: "off", screenshot: "off", serviceWorkers: "block" });
     const src = lies("playwright.eigenserver.config.mjs");
     expect(src).toContain('process.env.CENTRIC_LAUSCHADRESSE = "127.0.0.1";');
     expect(src).toContain("process.env.E2E_OUTPUT_DIR");
     expect(src).toContain("process.env.E2E_ERGEBNIS");
+    expect(src).toContain("process.pid");
   });
 
-  it("playwright.website.config.mjs: kein globalSetup, loopback, workers: 1, Projekt website, isoliertes outputDir", () => {
+  it("playwright.website.config.mjs: kein globalSetup, loopback, workers: 1, Projekt website, pid-isoliertes outputDir & ergebnis", () => {
     expect(websiteKonfig.globalSetup).toBeUndefined();
     expect(websiteKonfig.workers).toBe(1);
     expect(websiteKonfig.fullyParallel).toBe(false);
     expect(websiteKonfig.projects.map((p) => p.name)).toEqual(["website"]);
     expect(websiteKonfig.projects[0].testMatch).toBe(WEBSITE_SPEC);
-    expect(websiteKonfig.outputDir).toBe("./e2e/ergebnisse/website");
+    expect(websiteKonfig.outputDir).toBe(process.env.E2E_OUTPUT_DIR || `./e2e/ergebnisse/website-${process.pid}`);
+    const jsonRep = websiteKonfig.reporter.find((r) => Array.isArray(r) && r[0] === "json");
+    expect(jsonRep?.[1]?.outputFile).toBe(process.env.E2E_ERGEBNIS || `e2e/ergebnisse/ergebnis-website-${process.pid}.json`);
     expect(websiteKonfig.use).toMatchObject({ trace: "off", video: "off", screenshot: "off", serviceWorkers: "block" });
     const src = lies("playwright.website.config.mjs");
     expect(src).toContain('process.env.CENTRIC_LAUSCHADRESSE = "127.0.0.1";');
     expect(src).toContain("process.env.E2E_OUTPUT_DIR");
     expect(src).toContain("process.env.E2E_ERGEBNIS");
+    expect(src).toContain("process.pid");
+  });
+
+  it("eigenserver/website Configs erlauben Überschreibung per E2E_OUTPUT_DIR / E2E_ERGEBNIS und isolieren parallele Prozesse ohne Env", () => {
+    for (const [cfgDatei, praefix] of [
+      ["./playwright.eigenserver.config.mjs", "eigenserver"],
+      ["./playwright.website.config.mjs", "website"],
+    ]) {
+      const skript = [
+        `const { default: cfg } = await import(${JSON.stringify(cfgDatei)});`,
+        'const jsonRep = cfg.reporter.find((r) => Array.isArray(r) && r[0] === "json");',
+        'console.log(JSON.stringify({ pid: process.pid, outputDir: cfg.outputDir, ergebnis: jsonRep?.[1]?.outputFile }));',
+      ].join("\n");
+      const envOhne = { ...process.env };
+      delete envOhne.E2E_OUTPUT_DIR;
+      delete envOhne.E2E_ERGEBNIS;
+      const r1 = spawnSync(process.execPath, ["--input-type=module", "-e", skript], { cwd: WURZEL, encoding: "utf8", env: envOhne, timeout: 30_000 });
+      expect(r1.status, r1.stderr).toBe(0);
+      const o1 = JSON.parse(r1.stdout.trim().split(/\r?\n/).pop());
+      expect(o1.outputDir).toBe(`./e2e/ergebnisse/${praefix}-${o1.pid}`);
+      expect(o1.ergebnis).toBe(`e2e/ergebnisse/ergebnis-${praefix}-${o1.pid}.json`);
+
+      const r2 = spawnSync(process.execPath, ["--input-type=module", "-e", skript], {
+        cwd: WURZEL, encoding: "utf8",
+        env: { ...envOhne, E2E_OUTPUT_DIR: `/tmp/out-${praefix}`, E2E_ERGEBNIS: `/tmp/res-${praefix}.json` },
+        timeout: 30_000,
+      });
+      expect(r2.status, r2.stderr).toBe(0);
+      const o2 = JSON.parse(r2.stdout.trim().split(/\r?\n/).pop());
+      expect(o2.outputDir).toBe(`/tmp/out-${praefix}`);
+      expect(o2.ergebnis).toBe(`/tmp/res-${praefix}.json`);
+    }
   });
 
   it("package.json verdrahtet e2e:eigenserver, e2e:website und w36-playwright-isolation.test.js", () => {

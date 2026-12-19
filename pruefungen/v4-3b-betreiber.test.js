@@ -420,6 +420,45 @@ const NACHTRAG_KONSOLE_1213 = [
 /* WP-19.R (13.12.2026): Branchenempfehlung Rettungsdienst wie der Server (branchen.mjs: Paket „pflege“); nur eine Zeichenkette. */
 const NACHTRAG_RETTUNG = { datei: "src/ansichten/pakete.jsx", stellen: [['rettung: ["pflege"],', 'rettung: ["klinik"],']] };
 
+/* W36-KUNDEN-UX-FIX (19.12.2026): Planer-Zugänge-Umlaut in mandantanlegen.jsx/mandantenrechner.jsx
+   sowie eindeutiger Kundentext (statt „unter Zustand 5“) + Enterprise-Inklusivpaket-Hinweis in pakete.jsx.
+   Nur Text, kein Stil, kein Radius, keine Farbe, kein Übergang. Rückwärts angewandt ergibt sich byte-gleich
+   der Vorzustand vor den übrigen Nachträgen. Prüfung: pruefungen/w36-kunden-ux-fix.test.js. */
+const NACHTRAG_W36_ANLEGEN = {
+  datei: "src/ansichten/mandantanlegen.jsx",
+  stellen: [[
+    'Enthält {zahl(tarif.planerInklusive)} {tarif.planerInklusive === 1 ? "Planer-Zugang" : "Planer-Zugänge"} und',
+    'Enthält {zahl(tarif.planerInklusive)} Planer-Zugang{tarif.planerInklusive === 1 ? "" : "e"} und',
+  ]],
+};
+const NACHTRAG_W36_RECHNER = {
+  datei: "src/ansichten/mandantenrechner.jsx",
+  stellen: [[
+    '{zahl(stufe.planerInklusive)} {stufe.planerInklusive === 1 ? "Planer-Zugang" : "Planer-Zugänge"} und',
+    '{zahl(stufe.planerInklusive)} Planer-Zugang{stufe.planerInklusive === 1 ? "" : "e"} und',
+  ]],
+};
+const NACHTRAG_W36_PAKETE = {
+  datei: "src/ansichten/pakete.jsx",
+  stellen: [
+    [
+      "                Zusätzlich zur Grundgebühr und den Zugängen. Neue Buchungen werden ab dem Folgemonat\n"
+      + "                monatlich berechnet; Kündigungen wirken zum Monatsende. Im Pilotbetrieb und für noch\n"
+      + "                nicht regulär freigegebene Pakete werden keine Gebühren berechnet.\n"
+      + '                {m.tarif === "enterprise" && " Im Tarif Enterprise ist ein Branchenpaket inklusive (Summe oben vor Freiplatzabzug)."}\n',
+      "                Zusätzlich zur Grundgebühr und den Zugängen. Neue Buchungen werden ab dem Folgemonat\n"
+      + "                monatlich berechnet; Kündigungen wirken zum Monatsende. Im Pilotbetrieb und unter\n"
+      + "                Zustand 5 werden Pakete nie berechnet.\n",
+    ],
+    [
+      "                    berechnet“ mit nutzbaren und noch nicht nutzbaren Funktionen; im Pilot darf der\n"
+      + "                    Betreiber auch noch nicht regulär freigegebene Pakete zubuchen.\n",
+      "                    berechnet“ mit nutzbaren und noch nicht nutzbaren Funktionen; im Pilot darf der\n"
+      + "                    Betreiber Pakete auch unter Zustand 5 zubuchen.\n",
+    ],
+  ],
+};
+
 /* W33-PAKETE-BILLING-UX (19.12.2026): Abrechnungstext korrigiert, Pilot-Hinweis unter Zustand 5 sowie
    Monatsende-Kündigung/Rücknahme in pakete.jsx. Nur Logik, Text und bestehende Bausteine (Btn), kein Radius,
    keine neue Farbe (nur C.dim), kein Übergang. Rückwärts angewandt ergibt sich die Basis byte-gleich.
@@ -499,11 +538,13 @@ function rueckgerechnet(datei) {
     return `borderRadius: ${s.alt}`;
   });
   if (datei === FARBE.datei) t = t.replace(FARBE.nachher, FARBE.vorher);
+  if (datei === NACHTRAG_W36_PAKETE.datei)
+    for (const [neu, alt] of NACHTRAG_W36_PAKETE.stellen) if (t.split(neu).length === 2) t = t.replace(neu, () => alt);
   if (datei === NACHTRAG_W33_PAKETE.datei)
     for (const [neu, alt] of NACHTRAG_W33_PAKETE.stellen) if (t.split(neu).length === 2) t = t.replace(neu, () => alt);
   if (datei === NACHTRAG_PILOT.datei)
     for (const [neu, alt] of NACHTRAG_PILOT.stellen) if (t.split(neu).length === 2) t = t.replace(neu, () => alt);
-  for (const n of [NACHTRAG_W14, ...NACHTRAG_KONSOLE_1213, NACHTRAG_LISTE, NACHTRAG_S34A, NACHTRAG_EINMAL, ...NACHTRAG_STOER, NACHTRAG_TARIFTEXT, NACHTRAG_ROLLENNAMEN, NACHTRAG_W89, NACHTRAG_S7, NACHTRAG_ANLEGEN, NACHTRAG_RECHNER, NACHTRAG_DETAIL, NACHTRAG_MANDANTEN, NACHTRAG_W52_LAGE, NACHTRAG_W55, NACHTRAG_W71, NACHTRAG_W72, NACHTRAG_RECHNUNGSKNOPF, NACHTRAG_RETTUNG]) if (datei === n.datei)
+  for (const n of [NACHTRAG_W36_ANLEGEN, NACHTRAG_W36_RECHNER, NACHTRAG_W14, ...NACHTRAG_KONSOLE_1213, NACHTRAG_LISTE, NACHTRAG_S34A, NACHTRAG_EINMAL, ...NACHTRAG_STOER, NACHTRAG_TARIFTEXT, NACHTRAG_ROLLENNAMEN, NACHTRAG_W89, NACHTRAG_S7, NACHTRAG_ANLEGEN, NACHTRAG_RECHNER, NACHTRAG_DETAIL, NACHTRAG_MANDANTEN, NACHTRAG_W52_LAGE, NACHTRAG_W55, NACHTRAG_W71, NACHTRAG_W72, NACHTRAG_RECHNUNGSKNOPF, NACHTRAG_RETTUNG]) if (datei === n.datei)
     for (const [neu, alt] of n.stellen) if (t.split(neu).length === 2) t = t.replace(neu, () => alt);
   t = ohneW215(datei, t);   // W215: zuerst zurück, danach greifen die älteren Nachträge wie bisher
   return { text: t, ersetzt: i };

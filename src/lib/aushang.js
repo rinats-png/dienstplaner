@@ -45,7 +45,7 @@ h1 b{font-weight:700}
 .rub{font-size:8pt;font-weight:700;letter-spacing:.16em;text-transform:uppercase;color:#3E6478}
 table{width:100%;border-collapse:collapse;table-layout:fixed}
 th{font-size:8.5pt;font-weight:700;text-transform:uppercase;letter-spacing:.09em;color:#5A6670;padding:6px 4px;border-bottom:1.5px solid #2C4E5C}
-td{border:1px solid #E3E1DD;height:74px;vertical-align:top;padding:5px 6px}
+td{border:1px solid #E3E1DD;height:74px;vertical-align:top;padding:5px 6px;overflow-wrap:anywhere}
 .tag{font-size:8.5pt;color:#5A6670;font-weight:600}
 .we{background:#F5F4F2}.fei{background:#FEF2F2}
 .d{margin-top:5px;font-size:13pt;font-weight:700;letter-spacing:-.02em}

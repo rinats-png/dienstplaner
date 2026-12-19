@@ -8,8 +8,8 @@ import { EIGENSERVER_DATEIEN } from "./e2e/eigenserver.mjs";
 /* W247: Jeder Prüfserver dieser Suite lauscht nur auf loopback (vererbt an alle Spec-Kindprozesse). */
 process.env.CENTRIC_LAUSCHADRESSE = "127.0.0.1";
 
-const OUTPUT_DIR = process.env.E2E_OUTPUT_DIR || "./e2e/ergebnisse/eigenserver";
-const ERGEBNIS_DATEI = process.env.E2E_ERGEBNIS || "e2e/ergebnisse/ergebnis-eigenserver.json";
+const OUTPUT_DIR = process.env.E2E_OUTPUT_DIR || `./e2e/ergebnisse/eigenserver-${process.pid}`;
+const ERGEBNIS_DATEI = process.env.E2E_ERGEBNIS || `e2e/ergebnisse/ergebnis-eigenserver-${process.pid}.json`;
 
 export default defineConfig({
   testDir: "./e2e",
