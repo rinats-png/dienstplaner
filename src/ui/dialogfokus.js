@@ -9,12 +9,31 @@
 
    Der Hook trägt die Rückgabe an die Stelle, von der aus geöffnet wurde. Der Aufrufer
    setzt role="dialog", aria-modal und tabIndex={-1} auf das Blatt selbst. */
-import { useEffect, useRef } from "react";
+import { useEffect, useRef, useState } from "react";
 
 const FOKUSIERBAR = 'button:not([disabled]), [href], input:not([disabled]):not([type="hidden"]), '
   + 'select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])';
 
-export function useDialogFokus(ref, offen, onClose) {
+/* Wird der Auslöser beim Neuzeichnen ersetzt (die Zelle eines Plans nach einer Änderung, die Karte nach „Raus“), fiele der Fokus beim
+   Schließen auf die Seite. Gemerkt wird deshalb die Stelle (Eltern und Platz); ersatzweise bekommt das oberste noch offene Blatt den Fokus. */
+export function merkeStelle(e) {
+  const eltern = e && e !== document.body && e.parentElement;
+  return eltern ? { eltern, platz: [...eltern.children].indexOf(e), tag: e.tagName } : null;
+}
+export function ersatzFokus(spur, knoten) {
+  const gleichstelle = spur && spur.eltern.isConnected ? spur.eltern.children[spur.platz] : null;
+  const blaetter = [...document.querySelectorAll('[aria-modal="true"][tabindex="-1"], [aria-modal="true"] [tabindex="-1"]')]
+    .filter((x) => x.isConnected && !(knoten && (knoten === x || knoten.contains(x))));
+  const kandidaten = [gleichstelle && gleichstelle.tagName === spur.tag ? gleichstelle : null, blaetter.pop()];
+  for (const k of kandidaten) {
+    if (!k || typeof k.focus !== "function") continue;
+    k.focus({ preventScroll: true });
+    if (document.activeElement === k) return;
+  }
+}
+
+/* zuoberst: für Fenster, die über einem offenen Blatt liegen — Escape schließt dann nur das Fenster, nicht auch das Blatt. */
+export function useDialogFokus(ref, offen, onClose, zuoberst = false) {
   const schliessen = useRef(onClose);
   schliessen.current = onClose;
 
@@ -22,6 +41,7 @@ export function useDialogFokus(ref, offen, onClose) {
     if (!offen || typeof document === "undefined") return undefined;
     const vorher = document.activeElement;
     const knoten = ref.current;
+    const spur = merkeStelle(vorher);
     if (knoten && typeof knoten.focus === "function") knoten.focus();
 
     const taste = (e) => {
@@ -37,13 +57,49 @@ export function useDialogFokus(ref, offen, onClose) {
       const letzte = felder[felder.length - 1];
       const innen = ref.current.contains(document.activeElement);
       if (!innen) { e.preventDefault(); (e.shiftKey ? letzte : erste).focus(); return; }
-      if (e.shiftKey && document.activeElement === erste) { e.preventDefault(); letzte.focus(); }
+      if (e.shiftKey && (document.activeElement === erste || document.activeElement === ref.current)) { e.preventDefault(); letzte.focus(); }
       else if (!e.shiftKey && document.activeElement === letzte) { e.preventDefault(); erste.focus(); }
     };
-    document.addEventListener("keydown", taste);
+    document.addEventListener("keydown", taste, zuoberst);
     return () => {
-      document.removeEventListener("keydown", taste);
+      document.removeEventListener("keydown", taste, zuoberst);
       if (vorher && typeof vorher.focus === "function" && document.contains(vorher)) vorher.focus();
+      /* Der Auslöser war schon beim Öffnen weg (Fokus am body, etwa nach einer Rückfrage des Servers), ersetzt oder gesperrt: ein Ersatz. */
+      if (!vorher || vorher === document.body || document.activeElement !== vorher) ersatzFokus(spur, knoten);
     };
   }, [offen]); // eslint-disable-line react-hooks/exhaustive-deps -- ref und onClose werden über Refs gelesen
+}
+
+/* Getippte Eingaben nicht ungefragt verwerfen: Hat der Nutzer im Blatt etwas eingegeben oder geändert, fragen Escape
+   und Hintergrundklick erst nach; unberührte Blätter schließen wie bisher. erledigt: Das Blatt zeigt nach dem Absenden
+   noch ein Ergebnis — dann gibt es nichts mehr zu verwerfen. nurEntwurf (sofort speichernd): nur data-entwurf zählt. */
+export function verwerfMerker(nurEntwurf = false) {
+  let geaendert = false;
+  return {
+    merke: (e) => { if (!nurEntwurf || e?.target?.closest?.("[data-entwurf]")) geaendert = true; },
+    zuruecksetzen: () => { geaendert = false; },
+    fragt: () => geaendert,
+  };
+}
+
+/* Formularzustand eines Blatts, der außerhalb des Blatts liegt (er überlebt das Schließen): Mit dem dritten Wert setzt
+   „Verwerfen“ ihn auf den Anfang zurück, sonst stehen die Eingaben beim nächsten Öffnen wieder da. */
+export function useEntwurf(anfang) {
+  const [wert, setWert] = useState(anfang);
+  return [wert, setWert, () => setWert(anfang)];
+}
+
+export function useVerwerfSchutz(offen, onClose, erledigt = false, onVerwerfen = null, nurEntwurf = false) {
+  const merker = useRef(null);
+  if (!merker.current) merker.current = verwerfMerker(nurEntwurf);
+  const [frage, setFrage] = useState(false);
+  if (!offen || erledigt) merker.current.zuruecksetzen();
+  useEffect(() => { if (!offen || erledigt) setFrage(false); }, [offen, erledigt]);
+  return {
+    frage: frage && offen && !erledigt,
+    merke: merker.current.merke,
+    schliessen: () => { if (merker.current.fragt()) setFrage(true); else onClose(); },
+    weiter: () => setFrage(false),
+    verwerfen: () => { setFrage(false); merker.current.zuruecksetzen(); (onVerwerfen || onClose)(); },
+  };
 }

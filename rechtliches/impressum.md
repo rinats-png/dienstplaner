@@ -1,53 +1,52 @@
 # Impressum
 
-**Status: ENTWURF — nicht veröffentlichen.** Revision R2, Stand 2026-11-07. Arbeitsentwurf: keine Rechtsberatung, kein Kanzleigutachten, keine Rechtsfreigabe. Jede Angabe in `[ZU_KLAEREN: …]` ist ein offener Betreiberpunkt und darf nicht erfunden werden. Solange solche Platzhalter stehen, ist der Text nicht veröffentlichungsfähig.
+**Status: ENTWURF — in der Anwendung öffentlich abrufbar, keine abschließende Fassung.** Funktion: Anbieterkennzeichnung nach § 5 DDG für die Anwendung; kein Vertragsbestandteil. Revision R3.2, Stand 2026-12-11 (R3.1: 2026-12-10, R3: 2026-12-09, R2: 2026-11-07). KI-gestützt vorbereiteter Arbeitsentwurf: keine Rechtsberatung, kein Kanzleigutachten, keine anwaltliche Prüfung, keine Rechtsfreigabe. Eine eckig geklammerte Marke „ZU_KLAEREN“ kennzeichnet nur noch Angaben, die der Betreiber liefern oder entscheiden muss; solange eine solche Marke steht, ist der Text nicht veröffentlichungsreif. Offene Rechtsfragen für die externe Prüfung stehen gesammelt in `docs/legal/RECHTSTEXTE-PRUEFPUNKTE.md`.
 
 Angaben nach § 5 Digitale-Dienste-Gesetz (DDG; Norm am 2026-11-07 über gesetze-im-internet.de gegengeprüft, siehe `rechtsquellen.md`).
 
+Anschrift und Kontaktwege sind so übernommen, wie sie im Website-Impressum stehen (`website/build.py`). Gründungsstand (Betreiberentscheidung 11.12.2026): Anbieter ist die natürliche Person; die Gründung einer Unternehmergesellschaft ist in Vorbereitung, eine Gesellschaft besteht noch nicht.
+
 ## Diensteanbieter
 
-    [ZU_KLAEREN: vollständiger bürgerlicher Name oder vollständige Firmierung laut Register]
-    [ZU_KLAEREN: Rechtsform, z. B. Einzelunternehmen / UG (haftungsbeschränkt) / GmbH]
-    [ZU_KLAEREN: ladungsfähige Anschrift (Straße, Hausnummer, PLZ, Ort, Land), kein reines Postfach]
+    Rinat Schmidt
+    Berliner Straße 49
+    64839 Münster
+    Deutschland
+
+**Anbieter.** Anbieter dieses Dienstes und Vertragspartner ist die oben genannte natürliche Person; sie handelt im eigenen Namen. Die Gründung der CENTRIC UG (haftungsbeschränkt) ist in Vorbereitung. Diese Gesellschaft besteht noch nicht, ist nicht im Handelsregister eingetragen und ist derzeit nicht Anbieterin. Ein Wechsel des Anbieters wird in diesem Impressum angegeben.
 
 ## Vertretungsberechtigte
 
-[ZU_KLAEREN: bei juristischer Person die vertretungsberechtigten Personen mit vollständigem Namen; bei Einzelunternehmen entfällt der Abschnitt nach Prüfung]
+Entfällt: Anbieter ist eine natürliche Person.
 
 ## Kontakt
 
-    E-Mail: [ZU_KLAEREN: tatsächlich und regelmäßig gelesene Adresse]
-    Weiterer Kommunikationsweg: [ZU_KLAEREN: Telefon oder anderer unmittelbarer Weg]
+    E-Mail: info@centric-dienstplanung.de
+    Telefon: 0176 63872955
 
-[ZU_KLAEREN: § 5 DDG verlangt eine schnelle elektronische Kontaktaufnahme und unmittelbare Kommunikation. Ob eine E-Mail-Adresse allein genügt, ist juristisch zu bestätigen.] Die Adresse muss mit der in der Anwendung angezeigten Kontaktadresse (Umgebungsvariable `VITE_KONTAKT_MAIL`, siehe `PLATZHALTER.md`) übereinstimmen.
+Das Postfach wird nach Betreiberangabe vom 09.12.2026 ausschließlich bei IONOS geführt und nicht an andere Anbieter weitergeleitet. Am 11.12.2026 wurde über den Mailweg der Anwendung eine technische Testnachricht an diese Adresse versendet und vom Mailserver angenommen. Die Adresse muss mit der in der Anwendung angezeigten Kontaktadresse (Umgebungsvariable `VITE_KONTAKT_MAIL`, siehe `PLATZHALTER.md`) übereinstimmen.
 
 ## Register und Steuer
 
-Registereintrag: [ZU_KLAEREN: nur falls eingetragen — Registergericht, Registerart, vollständige Nummer; sonst Abschnitt streichen]
+Eine Eintragung in das Handelsregister besteht nicht (Betreiberangabe 09.12.2026); Registergericht und Registernummer entfallen.
 
-Umsatzsteuer-Identifikationsnummer oder Wirtschafts-Identifikationsnummer: [ZU_KLAEREN: nur falls vorhanden. Steuerstatus (z. B. Kleinunternehmer) mit der Steuerberatung klären, keine pauschale Aussage]
-
-## Aufsichtsbehörde
-
-[ZU_KLAEREN: nur falls die angebotene Tätigkeit einer behördlichen Zulassung bedarf; sonst Abschnitt streichen]
+Eine Umsatzsteuer-Identifikationsnummer besteht nicht (Betreiberangabe 09.12.2026).
 
 ## Inhaltlich Verantwortliche nach § 18 Abs. 2 MStV
 
-[ZU_KLAEREN: nur falls das Angebot journalistisch-redaktionell gestaltete Inhalte enthält (nicht automatisch bei einer Produkt- oder Anmeldeseite). Dann: volljährige verantwortliche Person mit Anschrift. Sonst Abschnitt streichen. Normfassung über die zuständige Landesmedienanstalt prüfen — nicht gegengeprüft.]
+Soweit das Angebot journalistisch-redaktionell gestaltete Inhalte enthält: Rinat Schmidt, Anschrift wie oben (so auch im Website-Impressum).
 
 ## Datenschutz
 
-Informationen zur Verarbeitung personenbezogener Daten stehen in der Datenschutzerklärung: [ZU_KLAEREN: dauerhaft erreichbarer Link für Website und Anwendung].
+Informationen zur Verarbeitung personenbezogener Daten stehen in der Datenschutzerklärung: in der Anwendung unter „Rechtliches“ und auf der Website centric-dienstplanung.de unter „Datenschutz“.
 
 ## Streitbeilegung
 
 Dieses Angebot richtet sich nach dem AGB-Entwurf ausschließlich an Unternehmer. Ein Link auf die EU-Plattform zur Online-Streitbeilegung wird nicht gesetzt: Die Plattform ist seit dem 20. Juli 2025 eingestellt (Verordnung (EU) 2024/3228; Mitteilung der EU-Kommission am 2026-11-07 abgerufen).
 
-[ZU_KLAEREN: Ob Hinweispflichten nach dem Verbraucherstreitbeilegungsgesetz bestehen, hängt davon ab, ob tatsächlich auch Verbraucher beliefert werden. Ohne Verbraucher keinen Hinweis erfinden; sobald Verbraucher Kunden werden können, neu prüfen.]
+Der Anbieter ist nicht bereit und nicht verpflichtet, an Streitbeilegungsverfahren vor einer Verbraucherschlichtungsstelle teilzunehmen (so auch im Website-Impressum).
 
 ## Haftung für Inhalte und Links, Urheberrecht
-
-[ZU_KLAEREN: Die folgenden Standardabschnitte stammen aus dem Altbestand; Normverweise (§§ 7 bis 10 DDG) und Notwendigkeit juristisch bestätigen lassen.]
 
 Als Diensteanbieter sind wir für eigene Inhalte nach den allgemeinen Gesetzen verantwortlich. Für übermittelte oder gespeicherte fremde Informationen gelten die Haftungsregeln der §§ 7 bis 10 DDG. Verpflichtungen zur Entfernung oder Sperrung nach den allgemeinen Gesetzen bleiben unberührt; bei Kenntnis einer konkreten Rechtsverletzung entfernen wir die Inhalte umgehend.
 
@@ -57,7 +56,8 @@ Die von uns erstellten Inhalte und Werke unterliegen dem deutschen Urheberrecht.
 
 ## Prüfliste vor Veröffentlichung
 
-- Firma, Rechtsform, Anschrift und Vertretung gegen Register oder Gewerbeanmeldung abgleichen.
-- Erreichbarkeit von E-Mail und zweitem Kommunikationsweg tatsächlich testen.
-- Alle `[ZU_KLAEREN`-Platzhalter entfernen oder mit belegten Fakten füllen.
-- Impressum auf der Marketingwebsite und in der Anwendung getrennt prüfen: beide Flächen brauchen es leicht erkennbar und ständig verfügbar.
+- Name und Anschrift des Anbieters gegen die tatsächlichen Verhältnisse abgleichen; nach Errichtung und Eintragung der Gesellschaft Anbieter, Vertretung, Registergericht und Registernummer auf die Gesellschaft umstellen.
+- Erreichbarkeit von E-Mail und Telefon tatsächlich testen (B-02).
+- Alle Marken „ZU_KLAEREN“ durch belegte Angaben des Betreibers ersetzen.
+- Rechtliche Prüfung: Anbieterangabe im Gründungsstadium, Standardabschnitte zur Haftung für Inhalte, Entfallen des Abschnitts „Aufsichtsbehörde“, Verbraucherstreitbeilegung (`docs/legal/RECHTSTEXTE-PRUEFPUNKTE.md`).
+- Impressum auf der Marketingwebsite und in der Anwendung getrennt prüfen: beide Flächen brauchen es leicht erkennbar und ständig verfügbar. Das Website-Impressum und dieser Text müssen denselben Anbieter ausweisen.

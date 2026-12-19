@@ -15,8 +15,17 @@ werkzeug/*
 # WP-32d: Betreiber-2FA (Dockerfile, COPY werkzeug/betreiber-...).
 !werkzeug/betreiber-2fa-zuruecksetzen.mjs
 !werkzeug/betreiber-faktor-vorlauf.mjs
+# O1 Verlustweg (Dockerfile, COPY werkzeug/verlustfaelle-pruefen.mjs).
+!werkzeug/verlustfaelle-pruefen.mjs
+# W6f Freischalt-Prüfung der Registrierung (Dockerfile, COPY werkzeug/registrierung-bereit.mjs).
+!werkzeug/registrierung-bereit.mjs
+!werkzeug/ersteinrichtungscode-neu.mjs
+# W74 B8 Probealarm (Dockerfile, COPY werkzeug/alarm-probe.mjs).
+!werkzeug/alarm-probe.mjs
 # Der Bau setzt die Fassung des Dienstarbeiters (vite.config.js, WP-37).
 !werkzeug/sw-fassung.mjs
+# Der Bau legt die .br-Dateien an (vite.config.js).
+!werkzeug/br-vorkomprimieren.mjs
 pruefungen
 # WP-I7/WP-I8-Abnahme: Playwright-Suite samt Testumgebung des Planers (e2e/planer-testumgebung.mjs) nie im Bau-Kontext.
 e2e
@@ -26,3 +35,5 @@ deploy
 !.env.example
 Dockerfile
 .dockerignore
+# Designreferenzen (groß, nicht für das Bild)
+design/referenz

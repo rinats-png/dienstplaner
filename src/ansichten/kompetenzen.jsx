@@ -3,7 +3,7 @@ import { useState, useMemo } from "react";
 import { imDienst } from "../../server/lib/fachpruefung.mjs";
 import { kompetenzStand, kompetenzGilt, kompetenzMaengel, KOMPETENZ_VORLAUF } from "../regelwerk.js";
 import { C } from "../farben.js";
-import { Leer, klickbar, Card, CardHead, Lab, Btn, Inp, Sel, Field, H1, Pill } from "../ui/bausteine.jsx";
+import { klickbar, Card, CardHead, Lab, Btn, Inp, Sel, Field, H1, Pill } from "../ui/bausteine.jsx";
 import { heute, fDatum } from "../lib/datum.js";
 import { zahl } from "../lib/format.js";
 import { Icon } from "../gestalt/icons.jsx";
@@ -48,7 +48,7 @@ export function Kompetenzen({ sitz, akt, liste: register = BRANCHENMODULE, start
     <div>
       <H1 rubrik="Personal"
         sub="Eine Qualifikation sagt, was jemand ist. Eine Kompetenz sagt, was jemand an einer bestimmten Sache darf — an diesem Gerät, an dieser Anlage. Das Recht verlangt die Einweisung je Gerät, nicht einmal im Leben."
-        right={darfPflegen && <Btn kind="primary" onClick={() => setNeu(leer)}>Kompetenz anlegen</Btn>}>
+        right={darfPflegen && <Btn kind="primary" className="mit-plus" onClick={() => setNeu(leer)}>Kompetenz anlegen</Btn>}>
         Kompetenzen</H1>
 
       <Kennzahlen min={180} kacheln={[
@@ -60,13 +60,27 @@ export function Kompetenzen({ sitz, akt, liste: register = BRANCHENMODULE, start
         { label: "Fehlen", wert: lage.fehlt.length, ton: lage.fehlt.length ? "warn" : "ok",
           sub: "zugedacht, aber nicht erteilt" }]} />
 
-      {liste.length === 0 ? (
-        <Card>
-          <Leer titel="Noch keine Kompetenz angelegt"
-            text="Typische Fälle: die Einweisung auf ein Beatmungsgerät, die Schaltberechtigung für eine Anlage, die Freigabe für eine Tour. Wer eine Kompetenz an eine Dienstart hängt, verhindert die Einteilung ohne sie."
-            aktion={darfPflegen && <Btn kind="primary" onClick={() => setNeu(leer)}>Kompetenz anlegen</Btn>} />
-        </Card>
-      ) : (
+      {/* Referenz 25: Leerzustand als Karte und daneben je Art (KOMPETENZ_ARTEN) eine Vorlagenkarte mit „Anlegen“ —
+          sie öffnet das bekannte Formular mit der Art vorbelegt. Nur für die, die pflegen dürfen. */}
+      {(liste.length === 0 || darfPflegen) && (
+        <div className="kartenraster" style={{ marginBottom: 22 }}>
+          {liste.length === 0 && (
+            <div className="karte kachel-karte kachel-karte-leer">
+              <span className="symbolfeld a1" aria-hidden="true"><Icon n="stern" size={20} /></span>
+              <h2 style={{ fontSize: 17, fontWeight: 660, margin: 0 }}>Noch keine Kompetenz angelegt</h2>
+              <div style={{ fontSize: 13, color: C.dim, lineHeight: 1.5 }}>
+                Typische Fälle: die Einweisung auf ein Beatmungsgerät, die Schaltberechtigung für eine Anlage, die Freigabe für eine Tour. Wer eine Kompetenz an eine Dienstart hängt, verhindert die Einteilung ohne sie.</div>
+            </div>)}
+          {darfPflegen && KOMPETENZ_ARTEN.map(([art, name, text], i) => (
+            <div key={art} className="karte kachel-karte">
+              <span className={`symbolfeld a${[2, 4, 3][i] || 1}`} aria-hidden="true"><Icon n={["zahnrad", "schluessel", "pruefliste"][i] || "stern"} size={18} /></span>
+              <h2 style={{ fontSize: 16, fontWeight: 660, margin: 0 }}>{name}</h2>
+              <div style={{ fontSize: 13, color: C.dim, lineHeight: 1.5, flex: 1 }}>{text}</div>
+              <div><Btn size="sm" kind="plain" aria-label={`Kompetenz der Art ${name} anlegen`} onClick={() => setNeu({ ...leer, art })}>Anlegen</Btn></div>
+            </div>))}
+        </div>)}
+
+      {liste.length === 0 ? null : (
         <Card>
           <CardHead right={<Lab>{zahl(liste.length)} angelegt</Lab>}>Übersicht</CardHead>
           {liste.map((k, i) => {
@@ -116,7 +130,7 @@ export function Kompetenzen({ sitz, akt, liste: register = BRANCHENMODULE, start
                         const ton = st.stand === "gueltig" ? "ok" : st.stand === "laeuft_ab" ? "warn"
                           : st.stand === "abgelaufen" ? "danger" : null;
                         if (!ton && !darfPflegen) return null;
-                        const beschriftung = `${p.nachname}, ${p.vorname.slice(0, 1)}.`;
+                        const beschriftung = `${p.nachname || ""}, ${(p.vorname || "").slice(0, 1)}.`;
                         if (!darfPflegen) return <Pill key={p.id} size="sm" tone={ton}>{beschriftung}</Pill>;
                         return (
                           <Btn key={p.id} size="sm" kind={ton === "ok" ? "ok" : ton === "danger" ? "danger" : "plain"}
@@ -208,7 +222,7 @@ export function Kompetenzen({ sitz, akt, liste: register = BRANCHENMODULE, start
                 <Sel value={aufgabe.qualifikationId || ""}
                   onChange={(e) => setAufgabe({ ...aufgabe, qualifikationId: e.target.value || null })}>
                   <option value="">— keine —</option>
-                  {m.qualifikationen.map((q) => <option key={q.id} value={q.id}>{q.name}</option>)}</Sel></Field>
+                  {(m.qualifikationen || []).map((q) => <option key={q.id} value={q.id}>{q.name}</option>)}</Sel></Field>
               <Field label="Mindestens" hint="Wie viele müssen im Dienst sein?">
                 <Inp type="number" min={1} value={aufgabe.mindestens || 1}
                   onChange={(e) => setAufgabe({ ...aufgabe, mindestens: Number(e.target.value) })} /></Field>
@@ -231,7 +245,7 @@ export function Kompetenzen({ sitz, akt, liste: register = BRANCHENMODULE, start
               <Btn kind="danger" onClick={() => { akt.loescheAufgabe(aufgabe.id); setAufgabe(null); }}>Löschen</Btn>
               <div style={{ display: "flex", gap: 10 }}>
                 <Btn kind="quiet" onClick={() => setAufgabe(null)}>Abbrechen</Btn>
-                <Btn kind="primary" onClick={() => { akt.speichereAufgabe(aufgabe); setAufgabe(null); }}>Speichern</Btn>
+                <Btn kind="primary" disabled={!String(aufgabe.name || "").trim()} onClick={() => { akt.speichereAufgabe(aufgabe); setAufgabe(null); }}>Speichern</Btn>
               </div>
             </div>
           </div>
@@ -245,11 +259,9 @@ export function Kompetenzen({ sitz, akt, liste: register = BRANCHENMODULE, start
               <Inp value={neu.name} onChange={(e) => setNeu({ ...neu, name: e.target.value })}
                 placeholder="z. B. Beatmungsgerät Servo-u" autoFocus /></Field>
 
-            <Field label="Art">
+            <Field label="Art" hint={(KOMPETENZ_ARTEN.find((a) => a[0] === neu.art) || [])[2]}>
               <Sel value={neu.art} onChange={(e) => setNeu({ ...neu, art: e.target.value })}>
                 {KOMPETENZ_ARTEN.map(([id, name]) => <option key={id} value={id}>{name}</option>)}</Sel>
-              <div style={{ fontSize: 12, color: C.dimmer, marginTop: 6, lineHeight: 1.5 }}>
-                {(KOMPETENZ_ARTEN.find((a) => a[0] === neu.art) || [])[2]}</div>
             </Field>
 
             {neu.art === "geraet" && (

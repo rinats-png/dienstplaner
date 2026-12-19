@@ -25,6 +25,8 @@ export function Testablauf({ mandant, darfEinrichten }) {
   if (!ende || m.status === "aktiv") return null;
 
   const tag = String(ende).slice(0, 10);
+  /* Bestandsbetriebe tragen aus der früheren Anlage noch die Zahl 1: kein Datum, also kein angekündigtes Ende. */
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(tag)) return null;
   const rest = Math.ceil((pISO(tag).getTime() - pISO(heute()).getTime()) / 86400000);
   /* Vorher nicht stören. Zwei Wochen sind genug, um zu entscheiden, und
      wenig genug, dass die Leiste nicht zum Hintergrundrauschen wird. */

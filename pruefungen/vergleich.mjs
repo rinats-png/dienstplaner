@@ -22,6 +22,12 @@
    Mein Plan, Anliegen, Mehr) und die Betreiberkonsole. Dazu Blätter, die
    sich ohne Datenänderung öffnen lassen (siehe BLATT_*).
 
+   W159 (2026-12-05), Lauf gegen den heutigen Server: `node server.mjs` mit eigener Ablage (CENTRIC_DATEN,
+   CENTRIC_ZUSTAND in einem Wegwerfordner) und der Uhr auf FESTZEIT (`node --import ./e2e/uhr-vorlauf.mjs` mit
+   CENTRIC_E2E_UHR_VERSATZ = FESTZEIT − jetzt), sonst lehnt der Server die Dienstbuch-Einträge des Seeds ab; Vite mit
+   CENTRIC_ENTWICKLUNG_SERVER auf diesen Server. Den Raum legt der Betreiber mit dem Demo-Bestand an (siehe erzeugen).
+   Bericht: docs/acc45/VERGLEICH-2026-12-05.md.
+
    AUFRUF (Dev-Server läuft, wie bei pruefungen/rechte.mjs):
      CENTRIC_ADMIN=vergleich-geheim npx vite --port 5173 &
      export NODE_PATH=<Ordner mit node_modules/playwright-core>
@@ -37,6 +43,10 @@
                      --vergleiche=datei (nichts erfassen; einen abgelegten Stand gegen die Basis halten)
                      --glyphen         (die Textzeichen, die der Umbau durch Icons ersetzt hat, auf
                                         beiden Seiten weglassen — zeigt nur, was darüber hinaus anders ist)
+   W219 (N-14): --satz=n14 erfasst statt der vier Rollen den zweiten Rollensatz (ROLLENSATZ_N14 in
+   vergleich-quelltext.mjs: Planung, Schichtverantwortung, Betriebsrat mit Person und Einheit, MAV ohne Person mit
+   Einheit) und vergleicht gegen die additive Basis basis/vergleich-n14-2026-12-07.json. Ohne --satz ist alles wie zuvor.
+   Bericht: docs/acc45/N14-OBERFLAECHENBASIS.md.
    Mit --nur/--rolle schreibt --basis in die vorhandene Basis hinein, statt sie
    zu ersetzen; Blätter werden dann nicht verglichen.
    Umgebung: CENTRIC_BASIS (http://localhost:5173), CENTRIC_ADMIN,
@@ -64,7 +74,7 @@
    (aria-label "Ansicht <id>"). Nach dem Umbau (Kopfnavigation mit Bereichs-
    Pillen und Unterleiste) genügt es meist, NAV_KNOEPFE anzupassen oder in
    geheZu einen Schritt zu ergänzen (z. B. URL/Zustand). Die Ansichts-IDs
-   liest das Skript aus `const BEREICHE` in src/App.jsx; bleibt das Feld
+   liest das Skript aus `BEREICHE` in src/app/navigation.js (W158, vergleich-quelltext.mjs); bleibt das Feld
    bestehen, ändert sich an der Liste nichts. Ebenfalls anpassbar:
    NAV_ZAEHLER (wo die Zähler stehen), INHALT (Wurzel des Auszugs), BLATT
    (Erkennung geöffneter Dialoge) und `anmelden` (Token wird direkt
@@ -75,7 +85,7 @@
    (dabei entsteht der Beispielbetrieb, 86 Personen), danach werden über die
    Schnittstelle vorbereitet: Leitung fährt Schicht (sonst fehlen „Meine
    Schichten" und „Wunschdienste"), Paket „pflege" gebucht (sonst fehlt
-   „Übergabe"), Geführte Tour aus (sie läge über jeder Ansicht). Die Codes
+   „Übergabe"; W160: im Pilotbetrieb, paketeSaeen), Geführte Tour aus (sie läge über jeder Ansicht). Die Codes
    für Betriebsrat, Beschäftigte (erste Person im Schichtdienst) und Betreiber
    entstehen über POST /einrichten. Personenkennungen, die in der Oberfläche
    stehen könnten, sind durch die gesäte Zufallsfolge stabil.
@@ -104,14 +114,21 @@ import { readFileSync, writeFileSync, mkdirSync, existsSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { createRequire } from "node:module";
-import { beispieleSaeen } from "./testdaten.mjs";
+import { beispieleSaeen, paketeSaeen } from "./testdaten.mjs";
+import { fachpruefungUebermittlung } from "../server/lib/schutzdurchsetzung.mjs";
+import { REGEL_SPERRE_CODE } from "../server/lib/regelwerk.mjs";
+import { ansichtenLesen, fehltGegenBasis, maskieren as textMaskieren, n14Zugaenge } from "./vergleich-quelltext.mjs";
 
 const HIER = dirname(fileURLToPath(import.meta.url));
 const WURZEL = join(HIER, "..");
 const BASIS_URL = process.env.CENTRIC_BASIS || "http://localhost:5173";
 const GEHEIM = process.env.CENTRIC_ADMIN || "vergleich-geheim";
 const HERKUNFT = process.env.CENTRIC_HERKUNFT || "10.9.7.7";
-const BASISDATEI = join(HIER, "basis", "vergleich.json");
+/* W197 (F33): aktive Basis seit der Freigabe ist vergleich-2026-12-05.json; die alte Basis vom 2026-09-30
+   (basis/vergleich.json) bleibt unverändert und dauerhaft daneben (docs/acc45/F33-NEUE-BASIS.md). */
+const BASISDATEI = join(HIER, "basis", "vergleich-2026-12-05.json");
+/* W219 (N-14): eigene Datei für den zweiten Rollensatz; die Basen oben werden in diesem Modus weder gelesen noch geschrieben. */
+const BASISDATEI_N14 = join(HIER, "basis", "vergleich-n14-2026-12-07.json");
 
 /* ------------------------------ Aufruf ---------------------------------- */
 const arg = (n) => { const a = process.argv.find((x) => x === `--${n}` || x.startsWith(`--${n}=`));
@@ -126,6 +143,9 @@ const ERGEBNIS = typeof arg("ergebnis") === "string" ? arg("ergebnis") : null;
 const VERGLEICHE = typeof arg("vergleiche") === "string" ? arg("vergleiche") : null;
 const GLYPHEN = !!arg("glyphen");
 const NAV_KLICK = !!arg("nav-klick");   // Suchpalette überspringen, nur Navigationsknöpfe (Test des Rückfallwegs)
+const SATZ = arg("satz");
+if (SATZ !== null && SATZ !== "n14") { console.error(`Unbekannter Rollensatz: ${SATZ}`); process.exit(2); }
+const ZIEL = SATZ === "n14" ? BASISDATEI_N14 : BASISDATEI;
 
 /* import() beachtet NODE_PATH nicht, require() schon — deshalb über createRequire. */
 const holen = createRequire(import.meta.url);
@@ -160,40 +180,20 @@ const ZUSTAENDE = [
   { ansicht: "wuensche", name: "Oktober", knopf: 'button[aria-label="Weiter"]', mal: 1 },
 ];
 
-/* Serverseitige Zeitstempel und ähnliches, das sich nicht fixieren lässt. Wird
-   im Auszug durch <Maske> ersetzt und im Lauf gezählt. */
-const MASKEN = [
-  [/\b20\d\d-\d\d-\d\dT\d\d:\d\d:\d\d(\.\d+)?Z\b/g, "<ZEITSTEMPEL>"],
-];
+/* Serverseitige Zeitstempel und ähnliches, das sich nicht fixieren lässt: MASKEN in vergleich-quelltext.mjs (W160),
+   dort ohne Browser geprüft. */
 
 /* ------------------------ Ansichten aus dem Quelltext -------------------- */
-function ansichtenLesen() {
-  const q = readFileSync(join(WURZEL, "src", "App.jsx"), "utf8");
-  const teil = (von, bis) => { const a = q.indexOf(von); const b = q.indexOf(bis, a);
-    if (a < 0 || b < 0) throw new Error(`Im Quelltext fehlt ${von}`); return q.slice(a, b); };
-  const paare = (t) => [...t.matchAll(/\["([a-z0-9]+)",\s*"([^"]+)"/g)].map((m) => [m[1], m[2]]);
-  const kunde = paare(teil("const BEREICHE = [", "const NAV_KUNDE"));
-  const betreiber = paare(teil("const NAV_BETREIBER = [", "const BEREICHE"));
-  const tabs = [...teil("const M_TABS = [", "];").matchAll(/id:\s*"(\w+)",\s*label:\s*"([^"]+)"/g)]
-    .map((m) => [m[1], m[2]]);
-  if (kunde.length < 10 || !betreiber.length || !tabs.length)
-    throw new Error("Ansichtenliste im Quelltext nicht lesbar");
-  /* Zu jeder Ansicht der Bereich, in dem sie in der Kopfzeile steht. */
-  const bereichVon = {};
-  for (const m of teil("const BEREICHE = [", "const NAV_KUNDE").matchAll(/\{ id: "\w+", label: "([^"]+)", views: \[([\s\S]*?)\n {2}\]\}/g))
-    for (const v of m[2].matchAll(/\["([a-z0-9]+)",/g)) bereichVon[v[1]] = m[1];
-  for (const [id] of betreiber) bereichVon[id] = "Betreiberkonsole";
-  return { kunde, betreiber, tabs, bereichVon };
-}
+/* W158: gelesen in pruefungen/vergleich-quelltext.mjs (navigation.js, mobil.jsx), dort ohne Browser geprüft. */
 
 let BEREICH_VON = {};
 
 /* ------------------------------ Bestand --------------------------------- */
 const kopf = { "content-type": "application/json", "x-forwarded-for": HERKUNFT };
-async function zugangAnlegen(raum, rolle, person) {
+async function zugangAnlegen(raum, rolle, person, gruppe) {
   const a = await fetch(`${BASIS_URL}/einrichten`, { method: "POST", headers: kopf,
     body: JSON.stringify({ verwaltung: GEHEIM, name: "Vergleichsbetrieb", bestand: raum,
-      rolle, person: person ?? null, betrieb: 0 }) });
+      rolle, person: person ?? null, betrieb: 0, ...(gruppe ? { gruppe } : {}) }) });
   const d = await a.json();
   if (!d.zugangscode) throw new Error(`Zugang ${rolle} nicht angelegt: ${JSON.stringify(d)}`);
   return d.zugangscode;
@@ -264,7 +264,7 @@ function maskieren(a) {
     const o = {};
     for (const [z, n] of Object.entries(a[k])) {
       let t = z;
-      for (const [re, ers] of MASKEN) { if (re.test(t)) { maskiert[ers] = (maskiert[ers] || 0) + n; } re.lastIndex = 0; t = t.replace(re, ers); }
+      t = textMaskieren(t, maskiert, n);
       o[t] = (o[t] || 0) + n;
     }
     neu[k] = Object.fromEntries(Object.entries(o).sort(([x], [y]) => (x < y ? -1 : x > y ? 1 : 0)));
@@ -643,39 +643,95 @@ async function rolleErfassen(browser, name, token, viewport, ziele, optionen) {
    nicht zu den sieben Ansichten) und aenderungen (Änderungsprotokoll).
    ========================================================================== */
 async function erzeugen() {
-  const ans = ansichtenLesen();
+  const ans = ansichtenLesen(WURZEL);
   BEREICH_VON = ans.bereichVon;
+  /* W158: Steht eine Ansicht der Basis nicht mehr im Quelltext (etwa ein ganzer Bereich fehlt), ist das ein
+     Unterschied — gemeldet, bevor ein Browser startet. Beim Schreiben der Basis gilt der Quelltext. */
+  if (!MODUS_BASIS && existsSync(ZIEL)) {
+    const fehlt = fehltGegenBasis(ans, JSON.parse(readFileSync(ZIEL, "utf8")))
+      .filter((x) => (!NUR_ROLLEN || NUR_ROLLEN.includes(x.split(":")[0]))
+        && (!NUR_ANSICHTEN || NUR_ANSICHTEN.includes(x.split(": ")[1])));
+    if (fehlt.length) throw new Error(`In der Basis, im Quelltext nicht mehr vorhanden: ${fehlt.join(", ")}`);
+  }
   const raum = `vergleich-${Date.now().toString(36)}`;
   const browser = await chromium.launch({ args: ["--force-color-profile=srgb", "--font-render-hinting=none"] });
   const alle = {};
   try {
-    /* 1. Die Leitung öffnet den leeren Raum; dabei entsteht der Beispielbetrieb. */
-    const codeL = await zugangAnlegen(raum, "leitung", null);
-    const tokenL = await tokenHolen(codeL);
+    /* 1. W159: Einen leeren Raum befüllt kein Kundenclient mehr (ad04aed2, 2026-10-18); der Betreiber legt ihn mit dem
+       Demo-Bestand an (Ladefehlerseite „Demo-Bestand anlegen“, SP.bestandAnlegen) — unter fester Uhr und gesäten
+       Zufallszahlen wie zuvor. Danach alle Kundencodes, bevor sich ein Kunde anmeldet: Mit der ersten Kundensitzung
+       sperrt der Kundenraumschutz neue Zugänge (server/lib/kundenraumschutz.mjs). */
+    const tokenB = await tokenHolen(await zugangAnlegen(raum, "betreiber", null));
     {
-      const { ctx, page } = await neueSeite(browser, tokenL, DESKTOP);
-      await laden(page);
+      const { ctx, page } = await neueSeite(browser, tokenB, DESKTOP);
+      await page.goto(BASIS_URL + "/", { waitUntil: "domcontentloaded" });
+      await page.getByRole("button", { name: /Demo-Bestand anlegen/ }).click({ timeout: 60000 });
       let b = null;
-      for (let i = 0; i < 60 && !(b && b.bestand); i++) { await warte(500); b = await bestandLesen(tokenL); }
+      for (let i = 0; i < 60 && !(b && b.bestand); i++) { await warte(500); b = await bestandLesen(tokenB); }
       await ctx.close();
       if (!b || !b.bestand) throw new Error("Der Beispielbetrieb wurde nicht gespeichert.");
       var personen = b.bestand.mandanten[0].personen;
     }
+    const ma = personen.find((p) => p.rolle === "mitarbeiter" && p.status === "aktiv" && p.imSchichtdienst !== false);
+    if (!ma) throw new Error("Im Beispielbetrieb gibt es keine Beschäftigte im Schichtdienst.");
+    /* Ein Leitungscode ohne Person öffnet seit E-D1 / Befund F-0 (227f633e, 2026-11) keinen Zugang mehr; gebunden an die
+       erste Leitung des Beispielbetriebs (dieselbe Person, die unten in den Schichtdienst kommt). */
+    const leitungP = personen.find((p) => p.rolle === "leitung" && p.status !== "inaktiv");
+    if (!leitungP) throw new Error("Im Beispielbetrieb gibt es keine Leitung.");
+    const codeL = await zugangAnlegen(raum, "leitung", leitungP.id);
+    const codeR = await zugangAnlegen(raum, "betriebsrat", null);
+    const codeM = await zugangAnlegen(raum, "mitarbeiter", ma.id);
+    /* W219 (N-14): auch diese Codes vor der ersten Kundensitzung (Kundenraumschutz, siehe oben). */
+    const zusatz = [];
+    if (SATZ === "n14") {
+      const betrieb = (await bestandLesen(tokenB)).bestand.mandanten[0];
+      for (const z of n14Zugaenge(betrieb))
+        zusatz.push({ ...z, code: await zugangAnlegen(raum, z.rolle, z.person, z.gruppe) });
+    }
+    const tokenL = await tokenHolen(codeL);
     /* Vorbereitung über die Schnittstelle: Die Leitung des Beispielbetriebs
        fährt keine Schicht und das Paket mit der Übergabe ist nicht gebucht —
        drei Ansichten (uebergabe, meine, wuensche) wären für sie unsichtbar.
        Beides wird gesetzt, damit alle 43 Ansichten erreichbar sind. */
     {
+      /* W160: Seit WP-11 B2 (23e2bc7f, 2026-11-02) sperrt der Server Änderungen, die einen neuen sperrenden Regelbefund
+         erzeugen (REGEL_SPERRE), und nennt den betroffenen Eintrag (ziel: Person, Tag). Dieselbe Fachprüfung des Servers
+         (schutzdurchsetzung.mjs) läuft hier vorab: Ein Planwechsel des Seeds, den sie sperrt, bleibt, wie er ist, und
+         beispieleSaeen wechselt an seiner Stelle den nächsten Schlüssel. Anzahl und Art der Wechsel (3 geändert,
+         2 gestrichen, 2 hinzugefügt) bleiben wie in der Basis. Gesendet wird nur, was die Prüfung annimmt — ohne
+         abgewiesene Versuche, die sonst als „mehrfach abgewiesene Herkunft“ beim Betreiber stünden. Weist der Server
+         trotzdem ab, bricht die Vorbereitung ab; nichts wird umgangen. */
+      const FESTTAG = FESTZEIT.slice(0, 10);
+      const tagNr = (d) => Date.parse(`${d}T12:00:00Z`) / 864e5;
       const schreiben = async (token, aendern) => {
         const b = await bestandLesen(token);
-        aendern(b.bestand.mandanten[0]);
+        const alt = JSON.parse(JSON.stringify(b.bestand.mandanten[0]));
+        const auslassen = [];
+        let m = null;
+        for (let versuch = 0; ; versuch++) {
+          if (versuch >= 30) throw new Error("Vorbereitung: zu viele gesperrte Planwechsel.");
+          m = JSON.parse(JSON.stringify(alt));
+          aendern(m, { auslassen });
+          const f = fachpruefungUebermittlung(alt, m, FESTTAG);
+          if (!f || !f.sperre) break;
+          if (f.code !== REGEL_SPERRE_CODE || !f.ziel) throw new Error(`Vorbereitung gesperrt: ${f.sperre}`);
+          /* Der gesperrte Wechsel: derselbe Schlüssel oder ein Wechsel derselben Person am Vor- oder Folgetag. */
+          const gewechselt = Object.keys({ ...(alt.abweichungen || {}), ...(m.abweichungen || {}) })
+            .filter((k) => (alt.abweichungen || {})[k] !== (m.abweichungen || {})[k]);
+          const treffer = gewechselt.filter((k) => { const [pid, d] = k.split("|");
+            return pid === String(f.ziel.personId) && Math.abs(tagNr(d) - tagNr(f.ziel.datum)) <= 1; });
+          if (!treffer.length) throw new Error(`Gesperrt, aber kein Planwechsel des Seeds betroffen: ${f.sperre}`);
+          console.log(`  · Planwechsel ${treffer.join(", ")} gesperrt (${f.sperre}) — ersetzt durch den nächsten.`);
+          auslassen.push(...treffer);
+        }
+        b.bestand.mandanten[0] = m;
         const a = await fetch(`${BASIS_URL}/api/bestand`, { method: "PUT",
           headers: { ...kopf, authorization: `Bearer ${token}` },
           body: JSON.stringify({ bestand: b.bestand, etag: b.etag, durch: "Vergleich" }) });
         if (!a.ok) throw new Error(`Vorbereitung nicht gespeichert: ${a.status} ${await a.text()}`);
       };
-      await schreiben(tokenL, (m) => {
-        m.personen.find((p) => p.rolle === "leitung").imSchichtdienst = true;
+      await schreiben(tokenL, (m, opt) => {
+        m.personen.find((p) => p.id === leitungP.id).imSchichtdienst = true;
         /* Die Geführte Tour startet von selbst und läge als Karte über jeder
            Ansicht. Sie wird ausgeschaltet; ihr Inhalt wird als Blatt erfasst
            (Suchpalette → „Schichtplanung einrichten"). */
@@ -683,24 +739,25 @@ async function erzeugen() {
           p.tour = { ...(p.tour || {}), nichtMehr: true, zurueckgestellt: true, offen: false };
           if (p.einfuehrung) p.einfuehrung = { ...p.einfuehrung, erledigt: true };
         }
-        beispieleSaeen(m);
+        beispieleSaeen(m, opt);
       });
-      /* Buchungen gehören dem Betreiber (netlify/lib/rechte.mjs: KAUFMAENNISCHE_FELDER). */
-      const tokenB = await tokenHolen(await zugangAnlegen(raum, "betreiber", null));
-      await schreiben(tokenB, (m) => { m.pakete = [...new Set([...(m.pakete || []), "pflege"])]; });
+      /* Buchungen gehören dem Betreiber (server/lib/rechte.mjs: KAUFMAENNISCHE_FELDER). W160: „pflege“ steht in
+         Zustand 3 und ist nur im Pilotbetrieb zubuchbar (G9, 097f9778); paketeSaeen setzt beides. */
+      await schreiben(tokenB, (m) => { paketeSaeen(m); });
       const chk = (await bestandLesen(tokenL)).bestand.mandanten[0];
-      if (!chk.pakete.includes("pflege") || !chk.personen.find((p) => p.rolle === "leitung").imSchichtdienst)
-        throw new Error("Vorbereitung wirkt nicht (Paket/Schichtdienst).");
+      if (!chk.pakete.includes("pflege"))
+        throw new Error(`Vorbereitung wirkt nicht: Paket „pflege“ nicht gebucht (pakete ${JSON.stringify(chk.pakete)}).`);
+      if (!chk.personen.find((p) => p.id === leitungP.id).imSchichtdienst)
+        throw new Error("Vorbereitung wirkt nicht (Schichtdienst der Leitung).");
     }
-    const ma = personen.find((p) => p.rolle === "mitarbeiter" && p.status === "aktiv" && p.imSchichtdienst !== false);
-    if (!ma) throw new Error("Im Beispielbetrieb gibt es keine Beschäftigte im Schichtdienst.");
     console.log(`Raum ${raum}: ${personen.length} Personen`);
 
-    const rollen = {
+    const rollen = SATZ === "n14" ? Object.fromEntries(zusatz.map((z) =>
+      [z.name, { code: async () => z.code, vp: DESKTOP, ziele: ans.kunde, opt: { palette: true } }])) : {
       leitung: { token: tokenL, vp: DESKTOP, ziele: ans.kunde, opt: { palette: true } },
-      betriebsrat: { code: () => zugangAnlegen(raum, "betriebsrat", null), vp: DESKTOP, ziele: ans.kunde, opt: { palette: true } },
-      mitarbeiter: { code: () => zugangAnlegen(raum, "mitarbeiter", ma.id), vp: TELEFON, ziele: ans.tabs, opt: { telefon: true } },
-      betreiber: { code: () => zugangAnlegen(raum, "betreiber", null), vp: DESKTOP, ziele: ans.betreiber, opt: { detail: true } },
+      betriebsrat: { code: async () => codeR, vp: DESKTOP, ziele: ans.kunde, opt: { palette: true } },
+      mitarbeiter: { code: async () => codeM, vp: TELEFON, ziele: ans.tabs, opt: { telefon: true } },
+      betreiber: { token: tokenB, vp: DESKTOP, ziele: ans.betreiber, opt: { detail: true } },
     };
     for (const [name, r] of Object.entries(rollen)) {
       if (NUR_ROLLEN && !NUR_ROLLEN.includes(name)) continue;
@@ -815,22 +872,22 @@ try {
   if (Object.keys(maskiert).length)
     console.log("Maskiert:", Object.entries(maskiert).map(([k, v]) => `${k} ×${v}`).join(", "));
   if (MODUS_BASIS) {
-    mkdirSync(dirname(BASISDATEI), { recursive: true });
+    mkdirSync(dirname(ZIEL), { recursive: true });
     let ziel = erg;
     if (NUR_ROLLEN || NUR_ANSICHTEN) {
       /* Teilaufnahme: in die vorhandene Basis einmischen. */
-      ziel = existsSync(BASISDATEI) ? JSON.parse(readFileSync(BASISDATEI, "utf8")) : { ...erg, rollen: {} };
+      ziel = existsSync(ZIEL) ? JSON.parse(readFileSync(ZIEL, "utf8")) : { ...erg, rollen: {} };
       for (const [r, v] of Object.entries(erg.rollen))
         ziel.rollen[r] = NUR_ANSICHTEN ? { ...(ziel.rollen[r] || { ansichten: {}, blaetter: {}, navigation: {} }),
           ansichten: { ...(ziel.rollen[r]?.ansichten || {}), ...v.ansichten } } : v;
     }
-    writeFileSync(BASISDATEI, JSON.stringify(ziel, null, 1) + "\n");
+    writeFileSync(ZIEL, JSON.stringify(ziel, null, 1) + "\n");
     const kb = (Buffer.byteLength(json) / 1024).toFixed(0);
-    console.log(`Basis geschrieben: ${BASISDATEI} (${kb} KB) in ${((Date.now() - t0) / 1000).toFixed(0)} s`);
+    console.log(`Basis geschrieben: ${ZIEL} (${kb} KB) in ${((Date.now() - t0) / 1000).toFixed(0)} s`);
     process.exit(0);
   }
-  if (!existsSync(BASISDATEI)) { console.error(`Keine Basis: ${BASISDATEI} — erst mit --basis erzeugen.`); process.exit(2); }
-  let basis = JSON.parse(readFileSync(BASISDATEI, "utf8"));
+  if (!existsSync(ZIEL)) { console.error(`Keine Basis: ${ZIEL} — erst mit --basis erzeugen.`); process.exit(2); }
+  let basis = JSON.parse(readFileSync(ZIEL, "utf8"));
   const v = GLYPHEN ? vergleichen(ohneGlyphen(basis), ohneGlyphen(erg)) : vergleichen(basis, erg);
   console.log(v.ausgabe.join("\n"));
   console.log(`\n${v.geprueft} Ansichten/Blätter geprüft, ${v.anzahl} mit Unterschieden (${((Date.now() - t0) / 1000).toFixed(0)} s).`);

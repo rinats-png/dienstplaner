@@ -122,6 +122,9 @@ describe("WP-21: Zielgroessen und Umbruch der Filter", () => {
     expect(lies("src/ansichten/personal.jsx")).toMatch(/className="seg-umbruch"/);
     expect(app).toMatch(/\.seg-umbruch \.seg\{flex-wrap:wrap; overflow-x:visible;\}/);
   });
+  it("W58: der Befundfilter der Prüfung umbricht ebenso — kein eigener Rollbereich (2.4.11 bei 320 px, e2e/wcag-320.spec.mjs)", () => {
+    expect(lies("src/ansichten/pruefung.jsx")).toMatch(/<div className="seg-umbruch">\s*<div id="pruef-befunde" className="seg"/);
+  });
 });
 
 describe("WP-21: Matrix-Datei und Messskript", () => {

@@ -30,7 +30,7 @@
    Beide Datenfelder stehen im Positivkatalog (server/lib/sicht.mjs).
    Befunde nur bei aktivem Modul. Rein: keine Ablage, keine Uhr.
    ========================================================================== */
-import { modulAktiv, BRANCHENMODULE } from "./branchenmodule.mjs";
+import { modulAktiv, modulNurLesen, BRANCHENMODULE } from "./branchenmodule.mjs";
 import { REGELN_BRANCHEN, alsEinteilungsBefund } from "./branchenkatalog.mjs";
 
 export const POSTEN_GRENZEN = Object.freeze({ objekte: 500, postenJeObjekt: 100, planEintraege: 200_000, tageSpanne: 731, sollMax: 99, textMax: 120, idMax: 60,
@@ -40,7 +40,9 @@ export const POSTEN_GRENZEN = Object.freeze({ objekte: 500, postenJeObjekt: 100,
 export const POSTENWECHSEL_ROLLEN = Object.freeze(["leitung", "planer"]);
 
 /** Felder eines Postens. `alleinarbeit` (P4) und der Verweis auf die Gefährdungsbeurteilung sind Sachangaben, keine Personendaten. */
-const POSTEN_FELDER = Object.freeze(["id", "name", "soll", "qualifikationen", "alleinarbeit", "gefaehrdungsbeurteilung"]);
+const POSTEN_FELDER = Object.freeze(["id", "name", "soll", "qualifikationen", "alleinarbeit", "gefaehrdungsbeurteilung", "einheitId"]);
+/** Felder eines Objekts; `einheitId` (E-1, 2026-12-03): Einheitenzuordnung für das Wachbuch (Posten-Zuordnung geht vor). */
+const OBJEKT_FELDER = Object.freeze(["id", "name", "standortId", "posten", "einheitId"]);
 
 const istObjekt = (x) => !!x && typeof x === "object" && !Array.isArray(x);
 const liste = (w) => (Array.isArray(w) ? w.filter((x) => x && typeof x === "object") : []);
@@ -96,6 +98,44 @@ export function postenAbschnitte(wert) {
   if (typeof wert === "string") return idOk(wert) ? [{ posten: wert, ab: null }] : null;
   if (wechselFehler(wert)) return null;
   return wert.map((a, i) => ({ posten: a.posten, ab: i === 0 ? null : a.ab }));
+}
+
+/**
+ * Textform eines Eintrags im Postenplan für die Berichtigung über den Ausnahmeweg (Art. 16 DSGVO, R2 posten):
+ * Kennung → „po1“; Postenwechsel → „po1; 14:00 po2; 18:00 po1“ (erster Abschnitt ohne Uhrzeit, jeder weitere
+ * „HH:MM Kennung“). Unlesbar (W5) → null. Rein.
+ * @param {any} wert
+ * @returns {string | null}
+ */
+export function postenWertText(wert) {
+  const a = postenAbschnitte(wert);
+  if (!a) return null;
+  return a.map((x, i) => (i === 0 ? x.posten : `${x.ab} ${x.posten}`)).join("; ");
+}
+
+/**
+ * Umkehrung von postenWertText: „po1“ → "po1"; „po1; 14:00 po2“ → [{ posten: "po1" }, { ab: "14:00", posten: "po2" }].
+ * Liefert den Wert nur, wenn er die Form des Postenplans hat (Kennung ohne Leerraum oder gültiger Wechsel nach
+ * wechselFehler); sonst null. Ob die Posten im Betrieb bekannt sind und der Wechsel zum Dienst passt, prüft das nicht
+ * (Wertschema der Registry und PW-4 auf dem Server). Rein.
+ * @param {any} text
+ * @returns {string | { posten: string, ab?: string }[] | null}
+ */
+export function postenWertAusText(text) {
+  if (typeof text !== "string") return null;
+  const teile = text.split(";").map((t) => t.trim());
+  if (teile.some((t) => !t)) return null;
+  const kennung = (t) => idOk(t) && !/\s/.test(t);
+  if (teile.length === 1) return kennung(teile[0]) ? teile[0] : null;
+  if (!kennung(teile[0])) return null;
+  /** @type {{ posten: string, ab?: string }[]} */
+  const aus = [{ posten: teile[0] }];
+  for (const t of teile.slice(1)) {
+    const z = /^(\d{2}:\d{2})\s+(\S+)$/.exec(t);
+    if (!z) return null;
+    aus.push({ ab: z[1], posten: z[2] });
+  }
+  return wechselFehler(aus) ? null : aus;
 }
 
 /** Alle Posten-Kennungen eines Eintrags (ohne Doppelte); unlesbar → keine. @param {any} wert @returns {string[]} */
@@ -171,10 +211,11 @@ export function pruefeObjekte(objekte) {
   for (const o of objekte) {
     if (!istObjekt(o)) return "Objekt: erwartet wird ein Datensatz.";
     const wo = `Objekt ${String(o.name || o.id || "").slice(0, 40)}`.trim();
-    if (Object.keys(o).some((k) => !["id", "name", "standortId", "posten"].includes(k))) return `${wo}: unbekannte Felder.`;
+    if (Object.keys(o).some((k) => !OBJEKT_FELDER.includes(k))) return `${wo}: unbekannte Felder.`;
     if (!idOk(o.id)) return `${wo}: Kennung fehlt oder ist zu lang.`;
     if (typeof o.name !== "string" || !o.name.trim() || o.name.length > POSTEN_GRENZEN.textMax) return `${wo}: Name fehlt oder ist zu lang.`;
     if (o.standortId !== undefined && o.standortId !== null && !idOk(o.standortId)) return `${wo}: Standort ungültig.`;
+    if (o.einheitId !== undefined && o.einheitId !== null && !idOk(o.einheitId)) return `${wo}: Einheit ungültig.`;
     const d = neu(o.id, wo); if (d) return d;
     if (!Array.isArray(o.posten)) return `${wo}: Posten als Liste erwartet.`;
     if (o.posten.length > POSTEN_GRENZEN.postenJeObjekt) return `${wo}: höchstens ${POSTEN_GRENZEN.postenJeObjekt} Posten.`;
@@ -187,6 +228,7 @@ export function pruefeObjekte(objekte) {
         && (typeof p.gefaehrdungsbeurteilung !== "string" || p.gefaehrdungsbeurteilung.length > POSTEN_GRENZEN.textMax))
         return `${pw}: Verweis auf die Gefährdungsbeurteilung ist ein Text mit höchstens ${POSTEN_GRENZEN.textMax} Zeichen.`;
       if (!idOk(p.id)) return `${pw}: Kennung fehlt oder ist zu lang.`;
+      if (p.einheitId !== undefined && p.einheitId !== null && !idOk(p.einheitId)) return `${pw}: Einheit ungültig.`;
       if (typeof p.name !== "string" || !p.name.trim() || p.name.length > POSTEN_GRENZEN.textMax) return `${pw}: Name fehlt oder ist zu lang.`;
       const dp = neu(p.id, pw); if (dp) return dp;
       if (p.soll !== undefined && p.soll !== null) {
@@ -201,6 +243,41 @@ export function pruefeObjekte(objekte) {
     }
   }
   return null;
+}
+
+/** Verweise der Objekte und Posten auf Einheiten (E-1): nur auf eine Einheit des Betriebs. Rein. @param {any} m @returns {string | null} */
+function objektEinheitenVerweis(m) {
+  const einheiten = new Set((Array.isArray(m && m.einheiten) ? m.einheiten : []).filter(istObjekt).map((e) => String(e.id)));
+  for (const o of Array.isArray(m && m.objekte) ? m.objekte : []) {
+    if (!istObjekt(o)) continue;
+    const wo = `Objekt ${String(o.name || o.id || "").slice(0, 40)}`.trim();
+    if (o.einheitId !== undefined && o.einheitId !== null && !einheiten.has(String(o.einheitId))) return `${wo}: Einheit unbekannt.`;
+    for (const p of Array.isArray(o.posten) ? o.posten : [])
+      if (istObjekt(p) && p.einheitId !== undefined && p.einheitId !== null && !einheiten.has(String(p.einheitId)))
+        return `${wo}, Posten ${String(p.name || p.id || "").slice(0, 40)}: Einheit unbekannt.`;
+  }
+  return null;
+}
+
+/**
+ * Löschschutz der Einheiten (E-1, wie rotationEinheitenSchutz): keine Einheit entfernen, der ein Objekt oder Posten zugeordnet ist —
+ * erst die Zuordnung lösen. Die Objekte zählen aus der Übermittlung (sonst aus dem gespeicherten Stand). Rein.
+ * @param {any} neuM @param {any} altM
+ * @returns {{ grund?: string }}
+ */
+export function objektEinheitenSchutz(neuM, altM) {
+  if (!istObjekt(neuM) || !Array.isArray(neuM.einheiten) || !istObjekt(altM) || !Array.isArray(altM.einheiten)) return {};
+  const bleibt = new Set(neuM.einheiten.filter(istObjekt).map((e) => String(e.id)));
+  const objekte = Array.isArray(neuM.objekte) ? neuM.objekte : Array.isArray(altM.objekte) ? altM.objekte : [];
+  const verweise = (id) => objekte.filter(istObjekt).reduce((n, o) => n + (String(o.einheitId) === id ? 1 : 0)
+    + (Array.isArray(o.posten) ? o.posten.filter((p) => istObjekt(p) && String(p.einheitId) === id).length : 0), 0);
+  for (const e of altM.einheiten.filter(istObjekt)) {
+    const id = String(e.id);
+    if (bleibt.has(id)) continue;
+    const n = verweise(id);
+    if (n) return { grund: `Einheit ${String(e.name || e.id).slice(0, 60)}: ${n === 1 ? "Ein Objekt oder Posten ist" : `${n} Objekte oder Posten sind`} ihr zugeordnet — erst die Zuordnung lösen.` };
+  }
+  return {};
 }
 
 /**
@@ -416,30 +493,60 @@ export function postenBefunde(m, da, d, person, personen, { auswerten, qualGuelt
 }
 
 /**
+ * Welche Prüfungen von postenZusammen auf dem Ausnahmeweg Art. 16/17 gelten (R2, Betreiberentscheidung 2026-11-30, Option A).
+ * Ohne Angabe für `posten`: alle (Vorgabe). Mit Angabe:
+ *   bekannt  aus — das Wertschema der Berichtigung prüft gegen den gespeicherten Betrieb (F6), bei Löschung gibt es nichts Neues;
+ *   dienst   nur bei einer Berichtigung an — eine berichtigte Abschnittsliste muss zum Dienst passen wie jede andere (PW-4);
+ *   waisen   an, solange das Modul nicht nur lesbar ist (Löschweg bei wirkendem Modul über ausnahmeUi: kein entfernter Posten mit
+ *            Einteilungen). Nur lesbar (ausgeschaltet) bleibt der dokumentierte Stand: Objekte sind löschbar, ihre Zuordnungen
+ *            eigens (docs/acc45/wp19-modul-rest-nachweis.md §2, §2a).
+ * Der Schalterstand kommt aus der Übermittlung (nach branchenmoduleZusammen geprüft), Pakete aus dem gespeicherten Betrieb —
+ * wie im Nur-Lesen des Modulschreibwegs (modulschreibwege.mjs). Rein.
+ * @param {any} neuM übermittelter Betrieb
+ * @param {any} altM gespeicherter Betrieb
+ * @param {any} ausnahme die Ausnahmeangabe, nur wenn sie `posten` betrifft; sonst undefined
+ * @param {readonly any[]} [liste] Registry (Prüfmodus nur in Tests)
+ * @returns {{ bekannt: boolean, dienst: boolean, waisen: boolean }}
+ */
+export function postenAusnahmePruefungen(neuM, altM, ausnahme, liste = BRANCHENMODULE) {
+  if (!istObjekt(ausnahme)) return { bekannt: true, dienst: true, waisen: true };
+  const alt = istObjekt(altM) ? altM : {};
+  const stand = { ...alt, einstellungen: istObjekt(neuM) && istObjekt(neuM.einstellungen) ? neuM.einstellungen : alt.einstellungen };
+  return { bekannt: false, dienst: ausnahme.art === "berichtigung", waisen: !modulNurLesen(stand, "posten", liste) };
+}
+
+/**
  * Schreibweg: prüft Objekte und Postenplan. Mit `altM` nur Geändertes streng
  * (ein alter fehlerhafter Eintrag blockiert nicht den ganzen Betrieb).
  * @param {any} neuM
  * @param {any} [altM]
- * @param {{ bekannt?: boolean, dienstAm?: (m: any, p: any, d: string) => any }} [o] bekannt: false auf dem Ausnahmeweg Art. 16/17 (dort prüft das Wertschema der Berichtigung, F6);
+ * @param {{ bekannt?: boolean, dienst?: boolean, waisen?: boolean, dienstAm?: (m: any, p: any, d: string) => any }} [o]
+ *   bekannt: false auf dem Ausnahmeweg Art. 16/17 (dort prüft das Wertschema der Berichtigung, F6);
+ *   dienst: PW-4-Prüfung neuer oder geänderter Wechsel gegen den Dienst (Vorgabe wie `bekannt`). Der Schreibweg schaltet sie
+ *   auf dem Ausnahmeweg für eine Berichtigung ein: eine berichtigte Abschnittsliste muss zum Dienst passen wie jede andere (R2);
+ *   waisen: ein entfernter Posten darf keine Einteilung zurücklassen (Vorgabe wie `bekannt`). Der Schreibweg schaltet sie auf
+ *   dem Ausnahmeweg ein, solange das Modul nicht nur lesbar ist (Löschweg bei wirkendem Modul, ausnahmeUi, R2);
  *   dienstAm: Dienst einer Person an einem Tag (PW-4); ohne diese Funktion keine Dienstprüfung
  * @returns {{ grund?: string }}
  */
-export function postenZusammen(neuM, altM, { bekannt = true, dienstAm = undefined } = {}) {
+export function postenZusammen(neuM, altM, { bekannt = true, dienst = bekannt, waisen = bekannt, dienstAm = undefined } = {}) {
   if (!neuM || typeof neuM !== "object") return {};
   if (!(altM && gleich(neuM.objekte, altM.objekte))) {
     const f = pruefeObjekte(neuM.objekte);
     if (f) return { grund: f };
+    const fe = objektEinheitenVerweis(neuM);
+    if (fe) return { grund: fe };
   }
   /* Neue oder geänderte Einteilungen müssen auf einen Posten der (neuen) Objekte zeigen; Altbestand blockiert nicht. */
   const f2 = pruefePostenPlan(neuM.postenPlan, altM && altM.postenPlan, bekannt ? new Set(postenIndex(neuM).keys()) : null);
   if (f2) return { grund: f2 };
-  /* PW-4: neue oder geänderte Wechsel müssen zum Dienst der Person an dem Tag passen (nicht auf dem Ausnahmeweg Art. 16/17). */
-  if (bekannt) {
+  /* PW-4: neue oder geänderte Wechsel müssen zum Dienst der Person an dem Tag passen (auf dem Ausnahmeweg nur bei Berichtigung). */
+  if (dienst) {
     const f3 = postenWechselImDienst(neuM, altM, dienstAm);
     if (f3) return { grund: f3 };
   }
   /* Ein Posten, der aus den Objekten verschwindet, darf keine Einteilung zurücklassen (verwaiste Einteilung). */
-  if (bekannt && altM && istObjekt(neuM.postenPlan)) {
+  if (waisen && altM && istObjekt(neuM.postenPlan)) {
     const jetzt = postenIndex(neuM);
     const entfernt = [...postenIndex(altM).keys()].filter((id) => !jetzt.has(id));
     if (entfernt.length) {
@@ -495,8 +602,9 @@ export function postenWechselImDienst(neuM, altM, dienstAm) {
     const da = dienstartVon(neuM, dienst);
     if (!postenZeitraeume(v, da)) {
       const f = dienstFenster(da);
+      const z = f && istObjekt(da.zweiterAbschnitt) ? da.zweiterAbschnitt : null;   // geteilter Dienst: beide Abschnitte nennen
       return f && f.dauer <= 1440
-        ? `Postenwechsel am ${tag}: die Zeitpunkte liegen nicht innerhalb des Dienstes (${da.start}–${da.ende} Uhr).`
+        ? `Postenwechsel am ${tag}: die Zeitpunkte liegen nicht innerhalb des Dienstes (${da.start}–${da.ende}${z ? ` · ${z.start}–${z.ende}` : ""} Uhr).`
         : `Postenwechsel am ${tag}: Beginn und Ende des Dienstes sind nicht bekannt — kein Wechsel möglich.`;
     }
   }

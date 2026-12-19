@@ -1,5 +1,5 @@
 /* WP-39: aus src/App.jsx herausgeloest (Text unveraendert). */
-import { betreiberSicht, BRANCHEN, stat } from "../lib/fachlogik.js";
+import { betreiberSicht, BRANCHEN, preis, stat } from "../lib/fachlogik.js";
 import { Btn, H1, Card, Kpi, CardHead, Lab, Pill, Field } from "../ui/bausteine.jsx";
 import { Icon } from "../gestalt/icons.jsx";
 import { fDatum, heute, MON } from "../lib/datum.js";
@@ -9,15 +9,23 @@ import { LinienDiagramm } from "../ui/diagramme.jsx";
 import { C } from "../farben.js";
 import { NUM } from "../ui/thema.js";
 import { paketAnzeige, leistungenAnzeige } from "../stufen.js";
+import { preisversionFuer } from "../../server/lib/preise.mjs";
+import { nachlassProzentText } from "../preisgestaltung.js";
 import { StandorteSpiegel } from "../ansichten/standortespiegel.jsx";
 import { Balken } from "../ui/leisten.jsx";
 import { Preisgestaltung } from "./preisgestaltung.jsx";
+import { paketVon } from "../stufen.js";
+import { paketKuendigung, paketGekuendigtZum, paketTag } from "../../server/lib/paketstand.mjs";
 
-export function BetreiberDetail({ db, akt, mandantId, zurueck }) {
+export function BetreiberDetail({ db, akt, mandantId, zurueck, ym = null }) {
   const m = db.mandanten.find((x) => x.id === mandantId);
   if (!m) return null;
+  const monat = ym || paketTag().slice(0, 7);
   const s = betreiberSicht(db, m);
-  const p = s.preis;
+  const p = ym ? preis(db, m, ym) : s.preis;
+  const abgelaufenePakete = (Array.isArray(m.pakete) ? m.pakete : [])
+    .filter((id) => id !== "kern" && !p.pakete.some((pk) => pk.id === id) && paketGekuendigtZum(m, id, monat))
+    .map((id) => ({ id, name: paketVon(id).name, aufpreis: 0, abgelaufen: true }));
   const rgs = db.rechnungen.filter((r) => r.mandantId === m.id);
   return (
     <div>
@@ -33,12 +41,14 @@ export function BetreiberDetail({ db, akt, mandantId, zurueck }) {
           const t = between(s.seit, heute());
           const mo = Math.floor(t / 30.44);
           return t < 0 ? "Vertragsbeginn liegt in der Zukunft"
-            : mo < 1 ? `${t} Tage` : mo < 24 ? `${mo} Monate` : `${Math.floor(mo / 12)} Jahre ${mo % 12} Monate`;
+            : mo < 1 ? `${t} ${t === 1 ? "Tag" : "Tage"}`
+            : mo < 24 ? `${mo} ${mo === 1 ? "Monat" : "Monate"}`
+            : `${Math.floor(mo / 12)} ${Math.floor(mo / 12) === 1 ? "Jahr" : "Jahre"} ${mo % 12} ${mo % 12 === 1 ? "Monat" : "Monate"}`;
         })()} />
         <Kpi label="Bisheriger Umsatz" value={eur0(db.rechnungen.filter((r) => r.mandantId === s.id)
-          .reduce((a, r) => a + r.brutto, 0))} sub={`${db.rechnungen.filter((r) => r.mandantId === s.id).length} Rechnungen`} />
-        <Kpi label="Organisationseinheiten" value={s.einheiten} sub={`${s.dienstarten} Dienstarten`} />
-        <Kpi label="Standorte" value={zahl(p.standorte)} sub={`${zahl(p.personen)} Personen`} />
+          .reduce((a, r) => a + r.brutto, 0))} sub={(() => { const n = db.rechnungen.filter((r) => r.mandantId === s.id).length; return `${n} ${n === 1 ? "Rechnung" : "Rechnungen"}`; })()} />
+        <Kpi label="Organisationseinheiten" value={s.einheiten} sub={`${s.dienstarten} ${s.dienstarten === 1 ? "Dienstart" : "Dienstarten"}`} />
+        <Kpi label="Standorte" value={zahl(p.standorte)} sub={`${zahl(p.personen)} ${p.personen === 1 ? "Person" : "Personen"}`} />
         <Kpi label="Letzte Änderung" value={s.letzteAenderung ? s.letzteAenderung.split(",")[0] : "—"}
           sub={s.letzteAenderung ? "im Betrieb" : "keine Aktivität erfasst"} />
       </Card>
@@ -70,7 +80,7 @@ export function BetreiberDetail({ db, akt, mandantId, zurueck }) {
           </Card>);
       })()}
 
-      <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit,minmax(340px,1fr))", gap: 18 }}>
+      <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit,minmax(min(100%,340px),1fr))", gap: 18 }}>
         <Card>
           <CardHead>Aktuelle Abrechnung</CardHead>
           <div style={{ padding: 22 }}>
@@ -100,18 +110,33 @@ export function BetreiberDetail({ db, akt, mandantId, zurueck }) {
                   <span style={{ color: C.dimmer, ...NUM }}> · {zahl(posten.personen)} Personen</span></span>
                 <span style={{ fontSize: 13.5, width: 88, textAlign: "right", ...NUM }}>{eur(posten.zuschlag)}</span>
               </div>))}
-            {p.pakete.map((pk) => (
-              <div key={pk.id} style={{ display: "flex", alignItems: "center", gap: 10, marginBottom: 9 }}>
+            {[...p.pakete, ...abgelaufenePakete].map((pk) => {
+              const nichtBerechnet = (p.paketeNichtBerechnet || []).some((x) => x.id === pk.id);
+              const frei = !nichtBerechnet && (p.paketeFrei || []).some((x) => x.id === pk.id);
+              const enthalten = !nichtBerechnet && !frei && (p.paketeEnthalten || []).some((x) => x.id === pk.id);
+              const kuendigung = paketKuendigung(m, pk.id);
+              const kuendigungRuecknehmbar = !!kuendigung && !pk.abgelaufen && !paketGekuendigtZum(m, pk.id, monat);
+              return (
+              <div key={pk.id} style={{ display: "flex", alignItems: "center", gap: 10, flexWrap: "wrap", marginBottom: 9 }}>
                 <span style={{ width: 24, height: 24, borderRadius: "var(--v4-r-klein)", background: C.bg,
                   color: C.dim, display: "flex", alignItems: "center", justifyContent: "center",
-                  fontSize: 11, fontWeight: 700 }}>+</span>
+                  fontSize: 11, fontWeight: 700 }}>{pk.abgelaufen ? "−" : "+"}</span>
                 <span style={{ fontSize: 13.5, color: C.dim, flex: 1 }}>Paket {pk.name}
-                  {(p.paketeNichtBerechnet || []).some((x) => x.id === pk.id)
+                  {nichtBerechnet
                     && <span style={{ color: C.dimmer }}> · {paketAnzeige(pk.id, { pilot: p.pilot,
-                      zustimmungFehlt: (p.paketeOhneGrund || []).some((x) => x.id === pk.id) })} Nicht berechnet. Keine Zahlungsaufforderung.</span>}</span>
+                      zustimmungFehlt: (p.paketeOhneGrund || []).some((x) => x.id === pk.id) })} Nicht berechnet. Keine Zahlungsaufforderung.</span>}
+                  {frei && <span style={{ color: C.dimmer }}> · in der Stufe enthalten</span>}
+                  {enthalten && <span style={{ color: C.dimmer }}> · in anderem Paket enthalten</span>}
+                  {kuendigung && ` · gekündigt zum ${kuendigung.zum} (aktiv bis ${kuendigung.bis})`}</span>
+                {kuendigungRuecknehmbar ? (
+                  <Btn size="sm" kind="quiet" onClick={() => akt.paketKuendigungZuruecknehmen(m.id, pk.id)}>Kündigung zurücknehmen</Btn>
+                ) : !kuendigung && !pk.abgelaufen && Array.isArray(m.pakete) && m.pakete.includes(pk.id) ? (
+                  <Btn size="sm" kind="quiet" onClick={() => akt.paketKuendigenZumMonatsende(m.id, pk.id)}>Zum Monatsende kündigen</Btn>
+                ) : null}
                 <span style={{ fontSize: 13.5, width: 88, textAlign: "right", ...NUM }}>
-                  {(p.paketeNichtBerechnet || []).some((x) => x.id === pk.id) ? eur(0) : eur(pk.aufpreis)}</span>
-              </div>))}
+                  {nichtBerechnet || frei || enthalten ? eur(0) : eur(pk.aufpreis)}</span>
+              </div>);
+            })}
             <div style={{ marginTop: 16, paddingTop: 15, borderTop: `1px solid ${C.lineSoft}` }}>
               {/* Weicht die Vereinbarung vom Tarif ab, steht beides da.
                   Nur den Endbetrag zu zeigen hieße, in einem Jahr nicht mehr
@@ -124,8 +149,8 @@ export function BetreiberDetail({ db, akt, mandantId, zurueck }) {
               {p.gestaltung.rabatt > 0 && (
                 <div style={{ display: "flex", justifyContent: "space-between", fontSize: 12.5,
                   color: C.ok, marginBottom: 9 }}>
-                  <span>Vereinbarter Nachlass</span>
-                  <span style={NUM}>−{Math.round(p.gestaltung.rabatt * 100)} %</span></div>)}
+                  <span>{{ jahresvorauszahlung: "Jahresvorauszahlung", pilot: "Pilotrabatt" }[p.gestaltung.rabattArt] || "Vereinbarter Nachlass"}</span>
+                  <span style={NUM}>−{nachlassProzentText(p.gestaltung.rabatt)}</span></div>)}
               <div style={{ display: "flex", justifyContent: "space-between", alignItems: "baseline" }}>
                 <span style={{ fontSize: 15 }}>Netto monatlich</span>
                 <span style={{ fontSize: 26, fontWeight: 650, ...NUM }}>{eur(p.gesamt)}</span></div>
@@ -163,6 +188,9 @@ export function BetreiberDetail({ db, akt, mandantId, zurueck }) {
                 </div>);
               })}
               <div style={{ marginTop: 20, paddingTop: 16, borderTop: `1px solid ${C.lineSoft}` }}>
+                {/* Preisquelle (P-1, P-7): Version des Vertrags, nur lesbar — gewechselt wird nur über POST /api/preisversion. */}
+                <div style={{ fontSize: 13.5, color: C.dim, marginBottom: 14, ...NUM }}>Preisversion {p.preisversion}
+                  {preisversionFuer(m) !== p.preisversion ? ` · vereinbart ${preisversionFuer(m)}, gilt ab dem Folgemonat` : ""}</div>
                 <Lab style={{ marginBottom: 10 }}>Im Tarif enthalten</Lab>
                 {leistungenAnzeige(p.t.leistungen).map((f) => <div key={f} style={{ fontSize: 13.5, color: C.dim, marginBottom: 7 }}>
                   <span style={{ color: C.ok, marginRight: 9, display: "inline-flex", verticalAlign: "-2px" }}><Icon n="haken" size={14} strokeWidth={2.2} /></span>{f}</div>)}
@@ -178,7 +206,7 @@ export function BetreiberDetail({ db, akt, mandantId, zurueck }) {
                   borderBottom: `1px solid ${C.lineSoft}` }}>
                   <div style={{ flex: 1 }}>
                     <div style={{ fontSize: 13.5, fontWeight: 500, ...NUM }}>{r.nummer}</div>
-                    <div style={{ fontSize: 11.5, color: C.dimmer }}>{r.zeitraum} · {zahl(r.zugaenge)} Zugänge</div>
+                    <div style={{ fontSize: 11.5, color: C.dimmer }}>{r.zeitraum} · {zahl(r.personen)} Zugänge</div>
                   </div>
                   <span style={{ fontSize: 14, fontWeight: 600, ...NUM }}>{eur(r.brutto)}</span>
                   <Btn size="sm" onClick={() => akt.rechnungPDF(r)}>PDF</Btn>

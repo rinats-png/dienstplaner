@@ -1,12 +1,19 @@
 import { getStore } from "../lib/ablage.mjs";
 import { randomBytes } from "node:crypto";
 import { bremse, kennung, herkunftErlaubt, zuVielAntwort, protokoll } from "../lib/schutz.mjs";
-import { ablageSchluessel } from "../lib/codes.mjs";
+import { ablageSchluessel, erstanmeldefrist } from "../lib/codes.mjs";
 import { kontoSchreiben } from "../lib/konten.mjs";
-import { testbetriebAnlegen } from "../lib/provisionierung.mjs";
+import { testbetriebAnlegen, selbststartVermerken, selbststartPersonen, selbststartTagReservieren } from "../lib/provisionierung.mjs";
+import { einwilligungPruefen, freigegebenerStand, EINWILLIGUNG_HINWEISE } from "../lib/einwilligung.mjs";
+import { AKTUELLE_PREISVERSION, PREISVERSION_CODE } from "../lib/preise.mjs";
 import { TESTTAGE } from "../lib/aufraeumen.mjs";
-import { erstleitungVermerk } from "../lib/erstleitung.mjs";
+import { erstleitungMarkeSchluessel } from "../lib/erstleitung.mjs";
+import { ersteinrichtungAbschliessen } from "../lib/widerrufbuch.mjs";
 import { zuTief, zuTiefRumpf } from "../lib/rumpftiefe.mjs";
+import { raumLoeschen } from "../lib/raumloeschung.mjs";
+import { unterRaumsperre } from "../lib/raumsperre.mjs";
+import { sitzungsSpeicher } from "../lib/sitzungen.mjs";
+import { selbststartPersonengebundenAn } from "../lib/schalter.mjs";
 
 /* ==========================================================================
    SELBST STARTEN
@@ -59,6 +66,15 @@ const antwort = (d, status = 200) => new Response(JSON.stringify(d), {
    -------------------------------------------------------------------------- */
 export const selbststartAn = () => process.env.CENTRIC_SELBSTSTART === "true";
 
+/* SELBSTSTART-1 (Option B): Offen ist der Selbststart nur, wenn der Schalter an ist UND ein Rechtstextstand
+   freigegeben ist (FREIGEGEBENER_STAND in lib/einwilligung.mjs). Ohne Stand antwortet jeder Weg wie bei „aus“ —
+   dieselbe Absage, keine Auskunft über den Grund. Gelesen wird bei jeder Anfrage. */
+export const selbststartOffen = () => selbststartAn() && freigegebenerStand() !== null;   /* der Demo-Stand (Demo-Registrierung) öffnet diesen alten Weg nicht */
+
+/* B3-3: Was die Antwort sagt, wenn nur der Leitungscode entsteht. */
+const EINLADEN_HINWEIS =
+  "Weitere Personen lädt die Organisationsleitung nach der Anmeldung persönlich ein.";
+
 const NICHT_FREIGESCHALTET =
   "Der Selbststart ist derzeit nicht freigeschaltet. Zugang nur mit Zugangscode.";
 
@@ -71,11 +87,19 @@ export default async (req) => {
     return antwort({ fehler: "Diese Anfrage kommt nicht von der Anwendung." }, 403);
 
   try {
+    /* W74 [S] (Z14/B3-3): Die Oberfläche fragt VOR dem Anlegen, ob nur die Leitung entsteht. Nur lesend: kein Rumpf,
+       keine Bremse, keine Datei. Bei ausgeschaltetem Selbststart dieselbe Absage wie beim Anlegen, ohne Auskunft über
+       den zweiten Schalter. */
+    if (pfad === "modus") {
+      if (req.method !== "GET") return antwort({ fehler: "Nur GET." }, 405);
+      if (!selbststartOffen()) return antwort({ ok: false, fehler: NICHT_FREIGESCHALTET }, 403);
+      return antwort({ personengebunden: selbststartPersonengebundenAn(), rechtstextStand: freigegebenerStand() });
+    }
     if (pfad !== "" && pfad !== "neu") return antwort({ fehler: "Unbekannter Pfad." }, 404);
     if (req.method !== "POST") return antwort({ fehler: "Nur POST." }, 405);
 
     /* Schalter: vor Bremse, Rumpf, Protokoll und Anlage (siehe oben). */
-    if (!selbststartAn())
+    if (!selbststartOffen())
       return antwort({ ok: false, fehler: NICHT_FREIGESCHALTET }, 403);
 
     const k = kennung(req, null);
@@ -85,15 +109,42 @@ export default async (req) => {
       return zuVielAntwort(b.wartet);
     }
 
-    const rumpf = await req.json();
+    /* Befund W1-1 (2026-12-03): Ein leerer oder kaputter Rumpf ist ein Fehler des Aufrufers (400), kein Serverfehler.
+       Gelesen wird erst nach Herkunft, Schalter und Bremse — ein kaputter Rumpf zählt also weiter in der Bremse.
+       Leer gilt wie {} (wie rumpfLesen in einladung.mjs): Dann fehlt der Name, und die Namensprüfung unten antwortet. */
+    let text;
+    try { text = await req.text(); } catch { text = ""; }
+    let rumpf;
+    try { rumpf = JSON.parse(text.trim() === "" ? "{}" : text); }
+    catch { return antwort({ fehler: "Der Rumpf ist kein gültiges JSON." }, 400); }
+    if (!rumpf || typeof rumpf !== "object" || Array.isArray(rumpf))
+      return antwort({ fehler: "Der Rumpf muss ein JSON-Objekt sein." }, 400);
     if (zuTief(rumpf)) return antwort(zuTiefRumpf(), 400);   /* WP-19.5 Nachtrag (Review #505 A1): Tiefendeckel vor jeder Verwendung des Rumpfs. */
     const { name, branche, email, rollen, land } = rumpf;
-    if (!name || String(name).trim().length < 3)
+    /* W59 (Entscheidung 04.12.2026 11:00 Nr. 2): ein Selbststart beginnt immer unter der aktuell freigegebenen Preisversion;
+       wer ausdrücklich eine andere verlangt, bekommt eine klare Absage statt stillschweigend einer anderen Version. */
+    if (Object.hasOwn(rumpf, "preisversion") && rumpf.preisversion !== AKTUELLE_PREISVERSION)
+      return antwort({ fehler: `Neue Buchungen nur unter der aktuell freigegebenen Preisversion ${AKTUELLE_PREISVERSION}.`,
+        code: PREISVERSION_CODE }, 422);
+    /* W28: Nur echte Zeichenketten; keine Arrays/Objekte via String() und keine Steuerzeichen in der E-Mail. */
+    if (typeof name !== "string" || name.trim().length < 3)
       return antwort({ fehler: "Bitte einen Betriebsnamen mit mindestens drei Zeichen." }, 400);
-    if (String(name).length > 80)
+    if (name.length > 80)
       return antwort({ fehler: "Der Name ist zu lang." }, 400);
-    if (email && !String(email).includes("@"))
-      return antwort({ fehler: "Das sieht nicht nach einer E-Mail-Adresse aus." }, 400);
+    if (email !== undefined && email !== null && email !== "") {
+      const hatSteuerzeichen = (s) => [...s].some((c) => { const n = c.charCodeAt(0); return n < 32 || n === 127; });
+      if (typeof email !== "string" || email.length > 254 || hatSteuerzeichen(email) || !email.includes("@"))
+        return antwort({ fehler: "Das sieht nicht nach einer E-Mail-Adresse aus." }, 400);
+    }
+
+    /* SELBSTSTART-1: Die Zustimmung zu den freigegebenen Rechtstexten kommt nach der Prüfung der Angaben, vor der Tagesgrenze
+       und vor jeder Anlage — ohne sie entsteht nichts, auch kein Zähler der Tagesgrenze. */
+    const ew = einwilligungPruefen(rumpf.einwilligung, { nurFreigegeben: true });
+    if (!ew.ok) {
+      await protokoll("starten", k, "abgewiesen", `Einwilligung: ${ew.grund}`);
+      if (ew.grund === "geschlossen") return antwort({ ok: false, fehler: NICHT_FREIGESCHALTET }, 403);
+      return antwort({ fehler: EINWILLIGUNG_HINWEISE[ew.grund], code: `einwilligung-${ew.grund}` }, ew.grund === "stand" ? 409 : 400);
+    }
 
     const erlaubteBranchen = ["sicherheit", "pflege", "klinik", "industrie", "sonstige"];
     const br = erlaubteBranchen.includes(branche) ? branche : "sonstige";
@@ -103,11 +154,24 @@ export default async (req) => {
       "NW", "RP", "SL", "SN", "ST", "SH", "TH"];
     const bl = LAENDER.includes(land) ? land : "HE";
 
+    /* SELBSTSTART-1: Tagesgrenze insgesamt (lib/provisionierung.mjs), erst nach allen Eingabeprüfungen, vor der Anlage. */
+    const tag = await selbststartTagReservieren(store());
+    if (!tag.ok) {
+      await protokoll("starten", k, "gebremst", tag.grund);
+      if (tag.grund === "tagesgrenze")
+        return antwort({ fehler: "Heute können keine weiteren Betriebe angelegt werden. Bitte versuch es morgen noch einmal.",
+          code: "tagesgrenze" }, 429);
+      return antwort({ fehler: "Das hat nicht geklappt. Versuch es noch einmal." }, 503);
+    }
+
     /* Welche Zugänge? Leitung und Planung immer, weitere auf Wunsch. */
     const erlaubteRollen = ["subplaner", "mitarbeiter", "betriebsrat"];
     const zusatz = Array.isArray(rollen)
       ? rollen.filter((r) => erlaubteRollen.includes(r)).slice(0, 3) : [];
-    const alle = ["leitung", "planer", ...zusatz];
+    /* B3-3 (KENNUNG-E-5, Option A): Mit CENTRIC_SELBSTSTART_PERSONENGEBUNDEN entsteht nur der Leitungscode; die
+       Leitung lädt alle weiteren Personen persönlich ein (WP-18). Gelesen je Anfrage (lib/schalter.mjs). */
+    const personengebunden = selbststartPersonengebundenAn();
+    const alle = personengebunden ? ["leitung"] : ["leitung", "planer", ...zusatz];
 
     /* Den Betrieb anlegen, bevor die Zugänge entstehen.
 
@@ -117,48 +181,80 @@ export default async (req) => {
        damit verloren.
 
        Kennung, leerer Betrieb, Kollisionsprüfung und die dreißig Tage
-       kommen aus dem gemeinsamen Kern. Ohne `personenBauen` bleibt der
-       Betrieb leer — wie bisher. */
+       kommen aus dem gemeinsamen Kern.
+
+       Befund W1-L1 (Live-Prüfung 2026-12-03): Je Zugang entsteht eine Person
+       mit fester Rollenbezeichnung, im selben Schreibvorgang wie der Betrieb
+       (provisionierung.mjs, selbststartPersonen). Vorher blieb der Betrieb
+       leer, nur der Leitungscode war ein Erstanmeldecode, und die übrigen
+       Codes öffneten in der Oberfläche nichts. Kein Code legt mehr bei der
+       Anmeldung eine Person an (E-D1 bleibt gewahrt): Alle Personen schreibt
+       der Server hier, bevor es einen Code gibt. */
     const erstellt = await testbetriebAnlegen(store(), {
       name, branche: br, email, land: bl, durch: "Selbststart",
+      personenBauen: (m) => selbststartPersonen(m.einheiten[0].id, alle),
     });
     if (!erstellt.ok)
       return antwort({ fehler: "Bitte noch einmal versuchen." }, 409);
-    const { raum, laeuftAb, angelegt, mandantId } = erstellt;
+    const { raum, laeuftAb, angelegt, mandantId, personen } = erstellt;
+
+    /* W6 (Review W1-L1, Punkt 2): Ab hier steht der Raum. Scheitert danach etwas (Marke, ein Code, die Nachfassliste),
+       wird GENAU DIESER, eben angelegte Raum wieder entfernt — raumLoeschen unter seiner Raumsperre, samt schon
+       geschriebener Codes und Marken. Die Kennung kommt aus testbetriebAnlegen (Zufallsanhang, Kollisionsprüfung), nie
+       aus dem Rumpf; ein fremder Raum ist damit nicht erreichbar. Gelingt das Entfernen nicht, bleibt der Raum mit
+       seinem Ablauf in 30 Tagen für den Aufräumlauf stehen (Protokoll ohne Codes). Die Antwort trägt nie Codes. */
+    try {
+    if (personen.length !== alle.length) throw new Error("Selbststart: Personen unvollständig");
+
+    /* E-D2 (erstleitung.mjs): Die Erstanmeldung dieses Betriebs ist mit der Leitungsperson festgelegt — eine eigene,
+       einmal anlegbare Marke außerhalb des Bestands, dann das Widerrufbuch. Ohne Marke ist der Betrieb durch seine
+       Personen eingerichtet; die Marke hält das auch dann fest, wenn die Personen später fehlen. Scheitert die Marke,
+       entstehen keine Codes (500). Scheitert nur das Buch: Nachtrag offen, eingesammelt beim nächsten Mal. */
+    /* W6 (Review W1-L1, Punkt 1): Die Marke ist nur einmal anlegbar — false heißt, es gibt sie schon. Dann ist die
+       Erstanmeldung dieses Betriebs nicht die unsere: keine Codes. */
+    if (!(await store().setJSONWennNeu(erstleitungMarkeSchluessel(raum, mandantId),
+      { personId: personen[0].id, am: angelegt })))
+      throw new Error("Selbststart: Marke der Erstanmeldung schon vorhanden");
+    try { await ersteinrichtungAbschliessen(store(), raum, mandantId, personen[0].id); } catch { /* Nachtrag offen */ }
 
     /* Zugänge erzeugen */
     const alphabet = "ACDEFGHJKLMNPQRTUVWXY34679";
     const block = () => Array.from(randomBytes(4))
       .map((x) => alphabet[x % alphabet.length]).join("");
     const zugaenge = [];
-    for (const rolle of alle) {
+    for (const [i, rolle] of alle.entries()) {
       const code = `${block()}-${block()}-${block()}`;
+      /* Befund W1-L1: jeder Code an seine eigene Person (gleiche Position wie in `alle`), im eigenen Betrieb. Kein
+         Erstanmeldevermerk mehr — der Leitungscode ist ein gewöhnlicher, personengebundener Code. */
       await kontoSchreiben(store(), ablageSchluessel(code), {
         name: String(name).trim(), bestand: raum, rolle,
-        person: null, betrieb: 0, mandantId, demo: false, gruppe: null, hinweis: null,
+        person: personen[i].id, betrieb: 0, mandantId, demo: false, gruppe: null, hinweis: null,
         selbstAngelegt: true, laeuftAb,
-        angelegt,
-        /* A-3 (lib/erstleitung.mjs): Der Leitungscode des eben angelegten, leeren Betriebs ist sein Erstanmeldecode —
-           er allein legt bei der ersten Anmeldung die Leitungsperson an. Die übrigen Codes legen nie eine Person an. */
-        ...(rolle === "leitung" ? { erstleitung: erstleitungVermerk(mandantId) } : {}),
+        angelegt, ...erstanmeldefrist(rolle),
       });
       zugaenge.push({ rolle, code });
     }
 
     /* Vermerk für die Betreiberkonsole — ohne Zugangscodes. */
-    const liste = (await store().get("selbststarts", { type: "json" })) || [];
-    liste.unshift({
-      raum, name: String(name).trim(), branche: br,
-      email: email ? String(email).trim() : null,
-      zugaenge: alle.length, angelegt,
-      laeuftAb, herkunft: k,
-    });
-    await store().setJSON("selbststarts", liste.slice(0, 500));
+    /* Dieselbe Form wie der Testbetrieb über ein Konto (lib/provisionierung.mjs, selbststartVermerken). */
+    await selbststartVermerken(store(), { raum, name, branche: br, email, zugaenge: alle.length, angelegt, laeuftAb, herkunft: k,
+      einwilligung: ew.nachweis });
 
     await protokoll("starten", k, "erfolg", `${br} · ${alle.length} Zugänge`);
 
     return antwort({ ok: true, raum, zugaenge, branche: br,
-      laeuftAb, testtage: TESTTAGE });
+      laeuftAb, testtage: TESTTAGE,
+      ...(personengebunden ? { einladen: true, hinweis: EINLADEN_HINWEIS } : {}) });
+    } catch (e) {
+      let rueck = "Raum entfernt";
+      try {
+        const weg = await unterRaumsperre(raum, () => raumLoeschen(store(), sitzungsSpeicher(), raum));
+        if (!weg.vollstaendig) rueck = `Raum nicht vollständig entfernt (${weg.fehler.length}), Ablauf ${laeuftAb}`;
+      } catch { rueck = `Raum nicht entfernt, Ablauf ${laeuftAb}`; }
+      await protokoll("starten", k, "fehler",
+        `Abbruch nach Anlage: ${String((e && e.message) || e).slice(0, 80)} · ${rueck}`, { weg: raum }).catch(() => {});
+      return antwort({ fehler: "Das hat nicht geklappt. Versuch es noch einmal." }, 500);
+    }
   } catch {
     return antwort({ fehler: "Das hat nicht geklappt. Versuch es noch einmal." }, 500);
   }

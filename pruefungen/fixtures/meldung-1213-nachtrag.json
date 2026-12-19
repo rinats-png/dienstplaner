@@ -1,0 +1,90 @@
+{
+ "src/App.jsx": [
+  [
+   "          {angebot && verlauf.current[0] === angebot && (<>\n",
+   "          {verlauf.current.length > 0 && (<>\n"
+  ],
+  [
+   "        const [l, ...r] = verlauf.current; verlauf.current = r; setDb(l); melde(\"Rückgängig gemacht.\", r[0]); },\n",
+   "        const [l, ...r] = verlauf.current; verlauf.current = r; setDb(l); melde(\"Rückgängig gemacht.\"); },\n"
+  ],
+  [
+   "    const aktKontext = { bLog, db, jetzt, mUpd, melde, ref, serverstandNachladen, setAntragVon, setAssist, setAusgabe, setAusgl, setDetail, setEinf, setEinteilungsfragen, setEskal, setImp, setKmd, setKrank, setMehrfach, setNotizDlg, setNwDlg, setSchnell, setVerfDlg, setView, setVorbelegung, setWarnung, setWizard, setWunschDlg, sitz, stempelUebernehmen, upd, wer, ym, standZuruecknehmen,\n",
+   "    const aktKontext = { bLog, db, jetzt, mUpd, melde, ref, serverstandNachladen, setAntragVon, setAssist, setAusgabe, setAusgl, setDetail, setEinf, setEinteilungsfragen, setEskal, setImp, setKmd, setKrank, setMehrfach, setNotizDlg, setNwDlg, setSchnell, setVerfDlg, setView, setVorbelegung, setWarnung, setWizard, setWunschDlg, sitz, stempelUebernehmen, upd, wer, ym,\n"
+  ],
+  [
+   "    /* Einrichtungsassistent: Nach einer Absage des Servers zurück auf den Stand davor — nur, wenn davor nichts offen war. */\n    const standZuruecknehmen = (alt) => {\n      SP.allesAusstehendeVerwerfen();\n      const naechster = { ...alt, session: ref.current.session, stand: (ref.current.stand || 0) + 1 };\n      zuletztGeschrieben.current = abbildVon(naechster);\n      if (verlauf.current[0] === alt) verlauf.current = verlauf.current.slice(1);\n      setDb(naechster); setNichtGespeichert(null);\n    };\n",
+   ""
+  ],
+  [
+   "      });\n      return mandanten.every((m, i) => m === s.mandanten[i]) ? s : { ...s, mandanten };\n",
+   "      }) };\n"
+  ],
+  [
+   "      const mandanten = s.mandanten.map((m) => {\n",
+   "      return { ...s, mandanten: s.mandanten.map((m) => {\n"
+  ],
+  [
+   "    const upd = (fn) => setDb((s) => { if (!s) return s;\n      const next = fn(s); if (uebergabenGeaendert(s, next)) verlauf.current = [];\n      else if (next !== s) { neuerSchritt.current = s; verlauf.current = [s, ...verlauf.current].slice(0, verlaufTiefe(s)); }   // abgewiesen: kein Schritt\n      return next === s ? s : { ...next, stand: (s.stand || 0) + 1 }; });\n",
+   "    const upd = (fn) => setDb((s) => { if (!s) return s; verlauf.current = [s, ...verlauf.current].slice(0, verlaufTiefe(s));\n      const next = fn(s); if (uebergabenGeaendert(s, next)) verlauf.current = []; return next === s ? s : { ...next, stand: (s.stand || 0) + 1 }; });\n"
+  ],
+  [
+   "  /* „Rückgängig“ in der Meldung gehört zu genau der Änderung, die mit ihr entstand (oder ausdrücklich mitgegeben wird).\n     Nach einer abgewiesenen Eingabe entsteht kein Schritt, also kein Knopf — er nähme sonst eine frühere Änderung zurück. */\n  const [angebot, setAngebot] = useState(null); const [meldeNr, setMeldeNr] = useState(0);\n  const neuerSchritt = useRef(null); const genannterSchritt = useRef(undefined);   // melde(text, null): nie ein Knopf\n  const melde = useCallback((t, schritt) => { genannterSchritt.current = schritt; setHinweis(t); setMeldeNr((n) => n + 1); setTimeout(() => setHinweis(null), 3000); }, []);\n  useLayoutEffect(() => { setAngebot(genannterSchritt.current === undefined ? neuerSchritt.current : genannterSchritt.current); }, [meldeNr]);\n  useLayoutEffect(() => { neuerSchritt.current = null; });\n",
+   "  const melde = useCallback((t) => { setHinweis(t); setTimeout(() => setHinweis(null), 3000); }, []);\n"
+  ],
+  [
+   "import { Component, Fragment, useState, useEffect, useLayoutEffect, useMemo, useRef, useCallback } from \"react\";\n",
+   "import { Component, Fragment, useState, useEffect, useMemo, useRef, useCallback } from \"react\";\n"
+  ]
+ ],
+ "src/ansichten/assistent2.jsx": [
+  [
+   "              <Btn kind=\"quiet\" disabled={laeuft} onClick={onClose}>Abbrechen</Btn>\n              <Btn kind=\"primary\" disabled={laeuft || rueckfrage} onClick={abschliessen}>{laeuft ? \"Wird gespeichert …\" : \"Einrichtung abschließen\"}</Btn>\n",
+   "              <Btn kind=\"quiet\" onClick={onClose}>Abbrechen</Btn>\n              <Btn kind=\"primary\" onClick={uebernehmen}>Einrichtung abschließen</Btn>\n"
+  ],
+  [
+   "            <Btn kind=\"quiet\" disabled={laeuft} onClick={zurueck}>Zurück</Btn>\n",
+   "            <Btn kind=\"quiet\" onClick={zurueck}>Zurück</Btn>\n"
+  ],
+  [
+   "          {rueckfrage && umfang && (\n            <Card role=\"alertdialog\" aria-label=\"Planabweichungen werden gelöscht\" style={{ marginTop: 18, padding: 16, background: C.dangerLight }}>\n              <b>{umfang.anzahl === 1 ? \"1 Planabweichung wird\" : `${umfang.anzahl} Planabweichungen werden`} gelöscht.</b>\n              <p>Betroffen: {umfang.personen === 1 ? \"1 Person\" : `${umfang.personen} Personen`}, {fDatum(umfang.von)} bis {fDatum(umfang.bis)}\n                {umfang.von < heute() ? \" (auch vergangene Tage)\" : \"\"}. Das sind alle Einteilungen, die von der Schichtfolge abweichen,\n                etwa aus Tausch, Einspringen oder Planung. Gruppen und Dienstarten werden ersetzt; Abwesenheiten und erfasste Zeiten bleiben.</p>\n              <div style={{ display: \"flex\", gap: 10, flexWrap: \"wrap\" }}>\n                {SP.angemeldet() && darfSicherungenSehen(sitz.zugangRolle) && (\n                  <Btn disabled={gesichert} onClick={async () => { if (await akt.sicherungAnlegen()) setGesichert(true); }}>Vorher auf dem Server sichern</Btn>)}\n                <Btn onClick={akt.exportJSON}>Als Datei herunterladen</Btn>\n                <Btn kind=\"quiet\" onClick={() => setRueckfrage(false)}>Nicht löschen</Btn>\n                <Btn kind=\"danger\" onClick={uebernehmen}>Löschen und einrichten</Btn>\n              </div>\n              {gesichert && <p role=\"status\">Sicherung angelegt. Zurückspielen: Einstellungen → Sicherungen (Leitung).</p>}\n            </Card>)}\n\n",
+   ""
+  ],
+  [
+   "\n      {absage && (\n        <Card role=\"alert\" style={{ marginBottom: 18, padding: 16, background: C.dangerLight }}>\n          <b>Nicht gespeichert — der Server hat die Einrichtung abgewiesen.</b>\n          <p>Begründung: {absage}</p>\n          <p>Deine Eingaben sind erhalten, am Betrieb wurde nichts geändert.{\" \"}\n            {absage.includes(\"§ 34a\")\n              ? \"So geht es weiter: Unter Team → Nachweise erfasst die Leitung die fehlenden Nachweise nach § 34a GewO oder ordnet eine Dienstart ohne Bewachung als „Keine Bewachungsaufgabe“ ein. Danach den Assistenten erneut öffnen und abschließen — die Eingaben stehen wieder da.\"\n              : \"Behebe den genannten Grund oder passe die Angaben an und schließe erneut ab.\"}</p>\n          {absage.includes(\"§ 34a\") && <Btn onClick={akt.zuDenNachweisen}>Zu den Nachweisen</Btn>}\n        </Card>)}\n",
+   ""
+  ],
+  [
+   "    <Sheet open onClose={laeuft ? () => {} : onClose} titel=\"Schichtplanung einrichten\" width={940}>\n",
+   "    <Sheet open onClose={onClose} titel=\"Schichtplanung einrichten\" width={940}>\n"
+  ],
+  [
+   "  const abschliessen = () => (umfang ? setRueckfrage(true) : uebernehmen());\n",
+   ""
+  ],
+  [
+   "    if (erg && erg.abgewiesen) { setLaeuft(false); setAbsage(erg.abgewiesen); return; }\n    if (erg && erg.ok) ENTWUERFE.delete(m.id);\n",
+   ""
+  ],
+  [
+   "  const uebernehmen = async () => {\n    setRueckfrage(false); setAbsage(null); setLaeuft(true);\n    ENTWUERFE.set(m.id, { ...eingaben, absage: null });\n    const erg = await akt.assistentUebernehmen({\n",
+   "  const uebernehmen = () => {\n    akt.assistentUebernehmen({\n"
+  ],
+  [
+   "  const [gemerkt] = useState(() => ENTWUERFE.get(m.id) || {});\n  const [schritt, setSchritt] = useState(gemerkt.schritt || 0);\n  const [branche, setBranche] = useState(gemerkt.branche || m.branche || \"sonstiges\");\n  const [eigeneBranche, setEigeneBranche] = useState(gemerkt.eigeneBranche || \"\");\n  const [einheitLabel, setEinheitLabel] = useState(gemerkt.einheitLabel ?? (m.einheitLabel || \"Schichtgruppe\"));\n  const [modellId, setModellId] = useState(gemerkt.modellId || null);\n  const [dienste, setDienste] = useState(gemerkt.dienste || []);\n  const [tage, setTage] = useState(gemerkt.tage || []);\n  const [gruppen, setGruppen] = useState(gemerkt.gruppen || []);\n  const [pinsel, setPinsel] = useState(gemerkt.pinsel || null);\n  const [importText, setImportText] = useState(gemerkt.importText || \"\");\n  const [importZeilen, setImportZeilen] = useState(gemerkt.importZeilen || null);\n  const [ankerDatum, setAnkerDatum] = useState(gemerkt.ankerDatum || montag(heute()));\n  const [absage, setAbsage] = useState(gemerkt.absage || null);\n  const [rueckfrage, setRueckfrage] = useState(false);\n  const [laeuft, setLaeuft] = useState(false);\n  const [gesichert, setGesichert] = useState(false);\n  const eingaben = { schritt, branche, eigeneBranche, einheitLabel, modellId, dienste, tage, gruppen, pinsel, importText, importZeilen, ankerDatum, absage };\n  /* Nach einer Absage gelten auch spätere Änderungen als gemerkt. */\n  useEffect(() => { if (ENTWUERFE.has(m.id)) ENTWUERFE.set(m.id, eingaben); });\n  const umfang = abweichungsUmfang(m);\n",
+   "  const [schritt, setSchritt] = useState(0);\n  const [branche, setBranche] = useState(m.branche || \"sonstiges\");\n  const [eigeneBranche, setEigeneBranche] = useState(\"\");\n  const [einheitLabel, setEinheitLabel] = useState(m.einheitLabel || \"Schichtgruppe\");\n  const [modellId, setModellId] = useState(null);\n  const [dienste, setDienste] = useState([]);\n  const [tage, setTage] = useState([]);\n  const [gruppen, setGruppen] = useState([]);\n  const [pinsel, setPinsel] = useState(null);\n  const [importText, setImportText] = useState(\"\");\n  const [importZeilen, setImportZeilen] = useState(null);\n  const [ankerDatum, setAnkerDatum] = useState(montag(heute()));\n"
+  ],
+  [
+   "/** Umfang dessen, was „Neu einrichten“ löscht: Planabweichungen mit Personen und Zeitraum, sonst null. */\nexport function abweichungsUmfang(m) {\n  const teile = Object.keys((m && m.abweichungen) || {}).map((k) => k.split(\"|\"));\n  if (!teile.length) return null;\n  const tage = teile.map((x) => x[1]).sort();\n  return { anzahl: teile.length, personen: new Set(teile.map((x) => x[0])).size, von: tage[0], bis: tage[tage.length - 1] };\n}\n\n",
+   ""
+  ],
+  [
+   "\n/* Eingaben, die noch nicht angenommen sind, je Betrieb — nur im Arbeitsspeicher des Reiters. */\nconst ENTWUERFE = new Map();\n",
+   ""
+  ],
+  [
+   "import { useState, useMemo, useEffect } from \"react\";\nimport * as SP from \"../speicher.js\";\nimport { darfSicherungenSehen } from \"../sicherungen-ui.js\";\n",
+   "import { useState, useMemo } from \"react\";\n"
+  ]
+ ]
+}

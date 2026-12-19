@@ -268,6 +268,14 @@ describe("Nr. 3: POST /api/zugaenge (Betreiberweg) hält die Pausenschutzregeln 
     expect(await zKonten()).toHaveLength(0);
     expect(await spurText()).toContain("Neue Betriebsrat-Zugänge bei aktiver Pause: 1");
   });
+  it("Code anderer Rolle für eine Betriebsrat-Person (wirksame Rolle = Betriebsrat): 403, kein Konto; ohne Pause geht es", async () => {
+    await zSetzen({ betrieb: { an: true }, pause: PAUSE });
+    const e = await zugaenge([{ rolle: "mitarbeiter", personId: "r9" }]);
+    expect(e.status, e.roh).toBe(403);
+    expect(await zKonten()).toHaveLength(0);
+    await zSetzen(undefined);
+    expect((await zugaenge([{ rolle: "mitarbeiter", personId: "r9" }])).status).toBe(200);
+  });
   it("andere Rollen und ein aufgehobener Pausenstand: wie bisher (Gegenprobe)", async () => {
     await zSetzen({ betrieb: { an: true }, pause: PAUSE });
     const a = await zugaenge([{ rolle: "mitarbeiter", personId: "a9" }]);

@@ -1,9 +1,10 @@
 # website/ - Quelle der oeffentlichen CENTRIC-Website
 
-Stand: 2026-11-24 (Paket W1, Quelle sichern). Dies ist die Quelle der Seite
-`https://centric-dienstplanung.de` (V3-Gestaltung), uebernommen unveraendert aus
-dem bisherigen lokalen Ordner `centric-website` (Commit bd7d155 vom 2026-09-24,
-ohne Remote). Die Anwendung unter `https://app.centric-dienstplanung.de` ist
+Stand: 2026-12-01 (Paket W5, V4-Gestaltung). Dies ist die Quelle der Seite
+`https://centric-dienstplanung.de`. Uebernommen in W1 aus dem bisherigen lokalen Ordner
+`centric-website` (Commit bd7d155 vom 2026-09-24, ohne Remote, V3-Gestaltung); seit W5
+in V4-Gestaltung (siehe unten). Live ist weiterhin der Stand vom 2026-11-04 (V3), bis
+eine neue Auslieferung freigegeben ist. Die Anwendung unter `https://app.centric-dienstplanung.de` ist
 getrennt und liegt in `src/` und `server/`.
 
 Dieser Ordner aendert die Live-Seite nicht. Es gibt hier keine Auslieferung.
@@ -12,11 +13,11 @@ Dieser Ordner aendert die Live-Seite nicht. Es gibt hier keine Auslieferung.
 
 | Pfad | Zweck |
 |---|---|
-| `build.py` | Generator: Seiten, Preise, CSS, JS, WebGL-Halle in einer Datei (nur Python-Standardbibliothek) |
-| `assets/fonts/` | Jura, Instrument Sans, Geist Mono (OFL, mit Lizenztexten) |
-| `assets/vendor/` | Drei.js r143 (MIT, mit Lizenztext) |
-| `DIST-SHA256` | SHA-256 jeder erzeugten Datei (32 Dateien, Pfade relativ zu `dist/`) |
-| `README-QUELLE.md` | Original-README der Quelle (Gestaltung, Seiten, Preise), nur LF-Zeilenenden angepasst |
+| `build.py` | Generator: Seiten, Preise, V4-Tokens, CSS, JS in einer Datei (nur Python-Standardbibliothek) |
+| `assets/fonts/` | Instrument Sans (variabel, woff2, Lateinisch und Lateinisch erweitert; OFL 1.1, Lizenztext `InstrumentSans-OFL.txt`), byte-gleich zu `src/schrift/` der Anwendung (seit 2026-12-03, Designreferenz; vorher Inter) |
+| `assets/marke/` | C-Bildmarke und Wortmarke (hell/dunkel), byte-gleich zu `public/*.svg` der Anwendung |
+| `DIST-SHA256` | SHA-256 jeder erzeugten Datei (26 Dateien, Pfade relativ zu `dist/`) |
+| `README-QUELLE.md` | Original-README der Quelle (V3-Gestaltung, historisch), nur LF-Zeilenenden angepasst |
 
 Das Bauergebnis (`dist/`) ist ein Artefakt und liegt nicht im Repo. Die
 Pruefsummenliste ersetzt es.
@@ -34,15 +35,32 @@ ergeben dieselben Bytes. Zwei Umgebungsvariablen setzen die einzigen absoluten
 Adressen (`CENTRIC_APP`, `CENTRIC_WEBSITE`); ohne sie gelten die Live-Adressen.
 Die Pruefung unten loescht beide Variablen vor dem Bau.
 
-Schriften, Drei.js und Lizenztexte werden byte-genau kopiert. Deshalb steht in
+Schrift, Lizenztext und Marken-SVGs werden byte-genau kopiert. Deshalb steht in
 `website/.gitattributes` fuer `assets/**` die Einstellung `-text`: kein
-Zeilenenden-Umbau, auch nicht durch `core.autocrlf`. Die Lizenztexte tragen
-CRLF und muessen es behalten.
+Zeilenenden-Umbau, auch nicht durch `core.autocrlf`.
 
 ## Pruefsummen
 
 `DIST-SHA256` hat das Format `<sha256>  <pfad>` (zwei Leerzeichen, sortiert).
-Stand W4 (2026-11-24): erzeugt aus dem Bau dieser Quelle nach der Umstellung der
+Nachtrag (V4-Tokens Version 3): nur `assets/style.css` neu — Früh/Spät/Nacht in den Schichttönen der Referenz
+wie im Monatsplan der Anwendung, aktiver Navigationseintrag als dunkle (hell) bzw. helle (dunkel) Pille wie die
+Pillen-Navigation der Anwendung. Inhalte unveraendert.
+
+Stand 2026-12-03 (Designreferenz des Betreibers, V4-Tokens Version 2): 26 Dateien, alle mit neuen
+Bytes; die drei Inter-Dateien sind durch Instrument Sans ersetzt (`assets/fonts/instrument-sans-*.woff2`,
+`assets/fonts/InstrumentSans-OFL.txt`). Inhalte und Funktionen unveraendert.
+
+Stand 2026-12-07 (technische Auffindbarkeit, `docs/acc45/SEO-TECHNIK-2026-12-07.md`): die 15 Seiten und `sitemap.xml`
+mit neuen Bytes (canonical, `og:url`, `og:site_name`, `noindex` auf `404.html`, Schema.org `WebSite` auf der Startseite,
+Startseite in der Sitemap als `/`). Sichtbare Inhalte unveraendert.
+
+Stand W5 (2026-12-01): erzeugt aus dem Bau dieser Quelle in V4-Gestaltung, 26 Dateien
+(15 Seiten, `sitemap.xml`, `robots.txt`, `assets/style.css`, `assets/site.js`,
+`assets/thema.js`, drei Schriftdateien, drei Marken-SVGs). Weggefallen gegenueber W4:
+Jura, Instrument Sans, Geist Mono, Drei.js samt Lizenz, `assets/halle.js`,
+`assets/favicon.svg`. Alle uebrigen Dateien haben neue Bytes.
+
+Stand W4 (2026-11-24, historisch): erzeugt aus dem Bau dieser Quelle nach der Umstellung der
 Branchenpakete auf "In Vorbereitung" (siehe unten). Acht Dateien haben sich gegenueber
 dem Stand W1 geaendert: `index.html`, `branchen.html`, `preise.html`, `funktionen.html`,
 `faq.html`, `ueber-uns.html`, `wissen.html` (Paketpreise, Paketschalter und "enthalten"-Aussagen entfernt,
@@ -54,8 +72,8 @@ bricht unter den Text um). Alle anderen 24 Dateien sind unveraendert. Der Stand 
 - dem Archiv `centric-website-dist.tgz` auf `origin/website/dist` (32 von 32 Dateien),
 - der Live-Auslieferung (15 von 15 stichprobenartig gepruefte oeffentliche Dateien).
 
-Die Live-Seite (V3) ist die Referenz und bleibt bis zu einer Auslieferung unveraendert; die
-sieben Seiten und `style.css` weichen seit W4 bewusst von ihr ab. Eine Auslieferung ist ein
+Die Live-Seite (V3, Stand 2026-11-04) bleibt bis zu einer Auslieferung unveraendert; seit W5
+weicht jede Datei bewusst von ihr ab. Eine Auslieferung ist ein
 eigener Freigabeschritt (Entscheidung P2-44).
 
 Die Archiv-Summe `69f51e70...84c8` (`SHA256SUMS` auf `website/dist`) gilt fuer das
@@ -78,9 +96,9 @@ Konsolenfehler und keine fremden Anfragen, axe (WCAG 2.x A/AA, hell und dunkel),
 interne Links, `mailto:`-Format, Pflichtseiten im Footer, Preise gegen
 `src/stufen.js` und `src/standorte.js`.
 
-Bestehende Verstoesse der V3-Seite stehen in `e2e/website-axe-ausnahmen.json`
-(Grund "V3-Bestand", Behebung in W5); die ausgelieferten Bytes aendert der
-Pruefsatz nicht. Neue Verstoesse oder mehr betroffene Knoten schlagen fehl. Die
+Die Ausnahmeliste `e2e/website-axe-ausnahmen.json` ist seit W5 leer: jeder axe-Fund
+(hell und dunkel) und jeder Seitenscroll schlaegt fehl. Hell/Dunkel ist ein Gate (System,
+feste Wahl, gemerkt, Knopf). Die ausgelieferten Bytes aendert der Pruefsatz nicht. Die
 Branchenpakete folgen seit W4 dem Paketzustand der Anwendung (siehe unten): kein Preis
 und kein Schalter fuer ein Paket unter Zustand 5; der Test wird rot, sobald ein Paket
 freigegeben wird und die Website nicht bewusst nachzieht.
@@ -95,11 +113,52 @@ CENTRIC_OUT=/tmp/web python website/build.py
 
 ## Auslieferung
 
-Nicht Teil dieses Pakets. Der Weg liegt auf den Zweigen
-`origin/deploy/hauptwebsite-auflagen` und `origin/deploy/hauptwebsite-docker`
-(`deploy/website/*`, `docs/DEPLOY-HAUPTWEBSITE.md`), noch nicht in
-`integration/release-v4` und nicht in `main`. Auslieferung nach Produktion ist
-eine Freigabe-Kategorie und braucht den Betreiber.
+Die Auslieferung selbst ist eine Freigabe-Kategorie und braucht den Betreiber
+(P2-44). Die Skripte dafuer liegen unter `deploy/website/` (Ablauf:
+`deploy/website/dist-bauen.md`, `docs/DEPLOY-HAUPTWEBSITE.md`).
+
+Vorbereitung in diesem Ordner (Paket W6, liefert nichts aus): `archiv-bauen.sh`
+baut das Archiv `centric-website-dist.tgz` nur aus einem eingecheckten Stand, dessen
+Bau Datei fuer Datei `DIST-SHA256` entspricht, und zwar reproduzierbar (fester
+Zeitstempel in UTC, sortierte Namen, normierte Rechte, gzip ohne Name/Zeit):
+
+```bash
+bash website/archiv-bauen.sh /pfad/ziel     # WEBSITE_PYTHON setzt den Interpreter
+# ARCHIV=/pfad/ziel/centric-website-dist.tgz
+# ARCHIV_SHA256=<64 hex>        Summe des Archivs (verbindlich nur aus dem Linux-CI/Workflow)
+# QUELL_COMMIT=<commit>         gepruefter Quellstand (website/ unveraendert zum Commit, sonst Abbruch)
+# DIST_LISTE_SHA256=<64 hex>    Summe von website/DIST-SHA256
+# DATEIEN=26
+```
+
+Pruefung: `pruefungen/website-archiv.test.js` (zwei Laeufe = byte-gleiche Summe, Abbruch bei
+geaenderter Quelle oder zusaetzlicher Datei; in der CI ist fehlendes Python oder GNU tar ein
+Fehler, kein Ueberspringen).
+
+**Verbindlich ist die Summe aus dem Linux-CI/Workflow.** Eine lokal gebaute Summe (z. B.
+Windows/Git Bash) ist nicht massgeblich; andere tar-/gzip-Fassungen koennen andere Bytes
+erzeugen.
+
+Schnittstelle zum vorbereiteten autonomen Weg (Modell C, Sicherheitsreview #725 B-3): Der
+Workflow baut das Archiv **selbst** aus dem geprueften Quell-Commit (Linux-Runner, dieses
+`archiv-bauen.sh` aus genau diesem Commit), die Bindung an `website/DIST-SHA256` prueft das
+Skript, und weitergegeben wird die dabei ermittelte `ARCHIV_SHA256`. Es gibt keine freie
+Summen-Eingabe und kein Archiv, das von einem beschreibbaren Zweig uebernommen wird; der
+Zweig `website/dist` ist hoechstens Transportweg fuer genau dieses Archiv oder entfaellt
+(Workflow-Artefakt). Das Einspielen ruft `deploy/website/website-ausliefern.sh` unveraendert
+auf. `deploy/website/DIST-SHA256.txt` (Weg ueber `website-konsole.sh`) wird erst mit der
+Auslieferungsfreigabe geaendert.
+
+Hinweise fuer den Workflow-PR (Modell C), damit die Bindung an den geprueften Stand nicht
+verloren geht:
+
+- `QUELL_COMMIT=keiner` ablehnen (dann lief das Skript ausserhalb eines Git-Arbeitsbaums);
+  `QUELL_COMMIT` muss gleich dem ausgecheckten, freigegebenen Commit sein.
+- Exit-Code ungleich 0 oder eine fehlende Zeile (`ARCHIV`, `ARCHIV_SHA256`, `QUELL_COMMIT`,
+  `DIST_LISTE_SHA256`, `DATEIEN`) ist ein Abbruch; `ARCHIV_SHA256` muss 64 Hexzeichen haben.
+- `DIST_LISTE_SHA256` gegen die Summe von `website/DIST-SHA256` im selben Commit pruefen,
+  `DATEIEN` gegen deren Zeilenzahl.
+- Das Skript aus dem ausgecheckten Commit ausfuehren, nicht aus einem anderen Stand.
 
 ## Branchenpakete: "In Vorbereitung" (Paket W4)
 
@@ -115,10 +174,48 @@ Wird ein Paket in der Anwendung freigegeben (`PAKET_FREIGABEN`), aendert man bew
 nur diese Tabelle; `pruefungen/website-quelle.test.js` (Block W4) und der
 Pruefsatz W2 verlangen dann Preis und Schalter gleich dem Zielpreis der Anwendung.
 
+## V4-Gestaltung (Paket W5)
+
+Betreiberentscheidung 2026-11-04 (V4-Logo verbindlich, Hell/Dunkel) und
+`design/v4-glass/DESIGNSYSTEM.md` (Seitenfamilie "Oeffentliche Website": identische
+Marke, deutlich weniger Glas als die App). Umgesetzt:
+
+- Marke: C-Bildmarke und Wortmarke als die kanonischen SVG-Dateien der Anwendung
+  (`assets/marke/`), dunkle Wortmarke auf hellen, helle auf dunklen Flaechen; Favicon =
+  Bildmarke. Das Dreiband-Logo und die WebGL-Halle (V3, Drei.js) sind entfernt.
+- Tokens: `V4_FARBEN`, `V4_GLAS`, `V4_VERLAUF` in `build.py` mit denselben Werten wie
+  `src/v4/tokens.js` (Pruefung W5 in `pruefungen/website-quelle.test.js`); Radien,
+  44-px-Bedienziele, Fokusring in `--fokus`.
+- Hell/Dunkel: ohne Wahl folgt die Seite dem System (auch spaeteren Aenderungen), der
+  Knopf im Kopf schaltet System, Hell, Dunkel; die feste Wahl bleibt je Geraet gemerkt
+  (`localStorage`, `centric.thema`). `assets/thema.js` laeuft im Kopf (kein Aufblitzen,
+  CSP `script-src 'self'` ohne Inline-Skript). Ohne Skript gilt das System.
+- Barrierefreiheit: alle Funde aus `e2e/website-axe-ausnahmen.json` behoben (Liste leer),
+  Verweise im Fliesstext unterstrichen, Tabellenrahmen fokussierbar, Ueberschriften
+  brechen um, Sprunglink sichtbar bei Fokus.
+- Weg in die Anwendung: Die Anwendung wertet beim Aufruf keinen Anker aus (ohne
+  Sitzung zeigt `src/main.jsx` die Anmeldung mit Zugangscode; nur `?ansicht=` aus
+  `src/verknuepfung.js` wird gelesen). Alle Verweise gehen daher auf
+  `CENTRIC_APP` + `/` ("Anmelden"). Einen Knopf "Testen" gibt es nicht, solange
+  Selbststart und Demozugang der Anwendung aus sind (`CENTRIC_SELBSTSTART`,
+  `CENTRIC_DEMO` nicht gesetzt); "Vorfuehrung anfragen" und "Angebot anfragen" gehen
+  auf das Kontaktformular.
+- Inhalte: sachlicher Hinweis "Vor der Markteinfuehrung" auf jeder Seite, Preise als
+  vorlaeufig gekennzeichnet; entfernt bzw. korrigiert sind die erfundenen
+  Kundenstimmen, die Zahl "261 Selbsttests", Zeitversprechen ("meist in unter einer
+  Stunde", "am selben Werktag"), die Anmeldung per E-Mail und Passwort (die Anwendung
+  meldet mit Zugangscode an) und der Dateiimport als verfuegbar (Server-Schalter aus,
+  "in Vorbereitung"). Rechtstexte (Impressum, Datenschutz, AGB) sind inhaltlich
+  unveraendert; in der Erklaerung zur Barrierefreiheit ist nur der Absatz zur
+  entfernten Trommel durch den Pruefstand ersetzt.
+
 ## Offen
 
 - Preise: die Tarifzahlen in `build.py` sind eine zweite Fassung neben
   `src/stufen.js` (App-seitig test-fixiert). Die Paketpreise erscheinen erst wieder,
   wenn ein Paket Zustand 5 hat.
-- V4-Gestaltung (Logo, Tokens, hell/dunkel): SSOT-Paket V4-5.
+- Auslieferung des V4-Stands (neues Archiv, neue Archiv-Summe in
+  `deploy/website/DIST-SHA256.txt`, Einspielen per `website-konsole.sh`): eigener
+  Freigabeschritt des Betreibers (P2-44). `deploy/website/dist-bauen.md` nennt noch
+  `three.min.js` im Archivinhalt.
 - Kopfzeilen (Caddy-Site-Datei) und Auslieferung: Paket W3; der Pruefsatz W2 liegt in `e2e/website-pruefsatz.spec.mjs`.

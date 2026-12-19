@@ -151,10 +151,6 @@
       "grund": null
     },
     {
-      "id": "WP-07b",
-      "grund": null
-    },
-    {
       "id": "ABN-A2",
       "grund": null
     },
@@ -176,7 +172,7 @@
     },
     {
       "id": "GATE-EW3",
-      "grund": "Synthetischer Live-Testbetrieb (Betreiberentscheidung 2026-11-29); Paketstatus BLOCKED bleibt unverändert; keine Marktfreigabe"
+      "grund": "Synthetischer Live-Testbetrieb (Betreiberentscheidung 2026-11-29); Paketstatus READY bleibt unverändert; keine Marktfreigabe"
     },
     {
       "id": "ABN-S2-b",

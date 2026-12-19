@@ -3,11 +3,35 @@ import { Sheet } from "../ui/leisten.jsx";
 import { Leer, Btn } from "../ui/bausteine.jsx";
 import { C } from "../farben.js";
 import { NUM } from "../ui/thema.js";
+import { meineMitteilungen } from "../lib/mitteilungsliste.js";
+import { mitteilungsSprung } from "../verknuepfung.js";
+import { ZustellStatus } from "../komponenten/zustellstatus.jsx";
+
+/** E-13: Hinweis am Knopf „Verwerfen“ — wörtlich wie VERWERFEN_HINWEIS in server/lib/plan-vorlaeufig.mjs. */
+export const VERWERFEN_HINWEIS = "Mitteilung verwerfen – die Planänderung selbst bleibt, bitte ggf. im Plan korrigieren.";
+
+/** E-13: Ist eine Bestätigungsaufgabe noch offen? Wie aufgabeOffen am Server: erledigt durch Entscheidung, oder von
+    selbst, wenn ihr Tag bei der Anlage Entwurf war und der Monat inzwischen freigegeben ist. */
+export function aufgabeOffen(n, m) {
+  const q = n && n.art === "planBestaetigen" && n.quelle && n.quelle.art === "vorlaeufig" ? n.quelle : null;
+  if (!q || q.erledigt) return false;
+  const ym = typeof q.tag === "string" ? q.tag.slice(0, 7) : "";
+  return !(q.entwurf === true && ym && m && m.freigaben && m.freigaben[ym]);
+}
+
+/** E-13 (W10 Info 1): Was „Bestätigen“ verschickt — genau wie aufgabeEntscheiden in server/lib/plan-vorlaeufig.mjs
+    (Titel ersatzweise „Dienstplan geändert“, Text ersatzweise leer). Die Leitung sieht beides getrennt und vollständig. */
+export function bestaetigungsInhalt(n, m) {
+  const q = n && n.quelle && n.quelle.art === "vorlaeufig" ? n.quelle : {};
+  const p = ((m && m.personen) || []).find((x) => String(x.id) === String(q.personId));
+  const an = p ? `${p.vorname || ""} ${p.nachname || ""}`.trim() : "";
+  return { an, titel: q.titel || "Dienstplan geändert", text: q.text || "" };
+}
 
 /* ============================== NACHRICHTEN ============================== */
 export function Nachrichten({ sitz, akt, onClose }) {
   const m = sitz.mandant;
-  const meine = (m.nachrichten || []).filter((n) => n.personId === sitz.person.id);
+  const meine = meineMitteilungen(m, sitz.person.id);
   return (
     <Sheet open onClose={onClose} titel="Mitteilungen" width={600}>
       {meine.length === 0
@@ -23,6 +47,31 @@ export function Nachrichten({ sitz, akt, onClose }) {
                 <span style={{ fontSize: 11.5, color: C.dimmer, whiteSpace: "nowrap", ...NUM }}>{n.zeit}</span>
               </div>
               <div style={{ fontSize: 13, color: C.dim, marginTop: 5, lineHeight: 1.45 }}>{n.text}</div>
+              <ZustellStatus id={n.id} />
+              {(() => {
+                const s = akt.mitteilungAnsehen && mitteilungsSprung(sitz, n);
+                /* „start“: nur ein Telefonreiter, keine Ansicht am Rechner. */
+                return s && s.id !== "start" ? (
+                  <div style={{ marginTop: 8 }}>
+                    <Btn size="sm" kind="quiet" aria-label={`Ansehen: ${n.titel}`} onClick={() => { onClose(); akt.mitteilungAnsehen(s.id); }}>Ansehen</Btn>
+                  </div>) : null;
+              })()}
+              {aufgabeOffen(n, m) && (() => {
+                const v = bestaetigungsInhalt(n, m);
+                return (
+                  <dl style={{ margin: "10px 0 0", fontSize: 13, lineHeight: 1.45 }}>
+                    <dt style={{ fontSize: 12, color: C.dimmer }}>Wird bei Bestätigung verbindlich verschickt{v.an ? ` an ${v.an}` : ""} — Titel</dt>
+                    <dd style={{ margin: "2px 0 8px", fontWeight: 600, whiteSpace: "pre-wrap", overflowWrap: "anywhere" }}>{v.titel}</dd>
+                    <dt style={{ fontSize: 12, color: C.dimmer }}>Text</dt>
+                    <dd style={{ margin: "2px 0 0", whiteSpace: "pre-wrap", overflowWrap: "anywhere" }}>{v.text || "(ohne Text)"}</dd>
+                  </dl>);
+              })()}
+              {aufgabeOffen(n, m) && akt.planMitteilungEntscheiden && (
+                <div style={{ display: "flex", gap: 8, flexWrap: "wrap", marginTop: 10, alignItems: "center" }}>
+                  <Btn size="sm" onClick={() => akt.planMitteilungEntscheiden(n.id, "bestaetigen")}>Bestätigen und verbindlich mitteilen</Btn>
+                  <Btn size="sm" kind="quiet" title={VERWERFEN_HINWEIS} onClick={() => akt.planMitteilungEntscheiden(n.id, "verwerfen")}>Mitteilung verwerfen</Btn>
+                  <span style={{ fontSize: 12, color: C.dimmer }}>{VERWERFEN_HINWEIS}</span>
+                </div>)}
             </div>))}
         </>)}
     </Sheet>);

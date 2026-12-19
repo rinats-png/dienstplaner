@@ -48,8 +48,10 @@ describe("T-02: AVV Anlage 1", () => {
   });
 
   it("die Sicherungsbeschreibung nennt die restic-Aufbewahrung wie das Skript", () => {
-    const skript = lies("deploy/sicherung/sicherung-ausser-haus.sh");
-    expect(skript).toContain("--keep-daily 7 --keep-weekly 4 --keep-monthly 12");
+    /* S-2: die Regel liegt in gemeinsam.sh; Vorgabe bleibt „ist“ (7/4/12), bis die Umstellung freigegeben ist. */
+    const skript = lies("deploy/sicherung/gemeinsam.sh");
+    expect(skript).toContain("ist) AUFBEWAHRUNG_OPTS=(--keep-daily 7 --keep-weekly 4 --keep-monthly 12)");
+    expect(skript).toContain('${RESTIC_AUFBEWAHRUNG:=ist}');
     expect(avv).toContain("7 tägliche, 4 wöchentliche und 12 monatliche Stände");
   });
 });
@@ -66,12 +68,21 @@ describe("T-03: Push-Dienste und Mailweg", () => {
     expect(zeile).toContain("bis dahin nicht genehmigt");
   });
 
-  it("der Mailweg: Resend ist der einzige implementierte Weg, SMTP ist nicht behauptet", () => {
-    expect(texte["datenschutz.md"]).toMatch(/Resend ist der einzige im Quelltext implementierte Versandweg/);
-    expect(anlage2).toMatch(/SMTP-Dienst des Hosters ist nicht implementiert/);
+  /* RECHT-1 (09.12.2026): Seit post-smtp.mjs gibt es zwei Wege, die einander ausschließen. Die Texte
+     nennen SMTP über IONOS als eingesetzten Weg und Resend nur als nicht eingesetzt
+     (docs/legal/DATENFLUSSBERICHT.md, Abgleich 09.12.2026). */
+  it("der Mailweg: zwei Wege im Code, die einander ausschließen; Resend steht als nicht eingesetzt", () => {
     const post = lies("server/lib/post.mjs");
     expect(post).toContain("api.resend.com");
-    expect(post).not.toMatch(/nodemailer|createTransport|smtp:\/\//i);
+    expect(post).toMatch(/smtp\.zustand === "smtp"\) return sendeSmtp/);
+    expect(lies("server/lib/post-smtp.mjs")).toMatch(/if \(g\("RESEND_API_KEY"\)\)\s*return fehler\(/);
+    expect(texte["datenschutz.md"]).toMatch(/zwei Versandwege, die einander ausschließen/);
+    expect(texte["datenschutz.md"]).toMatch(/Resend dort nicht eingesetzt/);
+    expect(texte["datenschutz.md"]).not.toMatch(/Resend ist der einzige/);
+    const zeile = anlage2.split("\n").find((z) => z.startsWith("| Resend"));
+    expect(zeile).toMatch(/nicht eingesetzt/);
+    expect(zeile).toContain("bis dahin nicht genehmigt");
+    expect(avv).not.toMatch(/SMTP-Dienst des Hosters ist nicht implementiert/);
   });
 });
 
@@ -120,16 +131,38 @@ describe("T-16: Sicherungskopien und Zusage", () => {
 
   it("die Aufbewahrung im Text entspricht Skript und Betriebsanleitung", () => {
     expect(lies("docs/BETRIEB-SICHERUNG.md")).toContain("--keep-daily 7 --keep-weekly 4 --keep-monthly 12");
-    expect(lies("deploy/sicherung/sicherung-ausser-haus.sh")).toContain("--keep-monthly 12");
+    expect(lies("deploy/sicherung/gemeinsam.sh")).toContain("--keep-monthly 12");
     expect(texte["loeschkonzept.md"]).toContain("7 tägliche, 4 wöchentliche, 12 monatliche");
+  });
+});
+
+describe("S-9: Ist und Ziel der Sicherungsaufbewahrung getrennt", () => {
+  it("AVV und Löschkonzept nennen das Ist (7/4/12) und Variante 1 nur als Ziel nach Freigabe", () => {
+    for (const name of ["auftragsverarbeitung.md", "loeschkonzept.md"]) {
+      const t = texte[name];
+      expect(t, name).toMatch(/\*\*Ist:\*\*[^\n]*7 tägliche, 4 wöchentliche,? (und )?12 monatliche/);
+      expect(t, name).toMatch(/\*\*Ziel \(nach Freigabe, gilt noch nicht\):\*\*[^\n]*Variante 1[^\n]*höchstens 60 Tage/);
+      /* Nichts als geltend: Variante 1 und die 60 Tage stehen nur in Zeilen mit „nach Freigabe“. */
+      for (const zeile of t.split("\n").filter((z) => /Variante 1/.test(z)))
+        expect(zeile, name).toMatch(/nach Freigabe/);
+    }
   });
 });
 
 describe("Entwurfsstatus bleibt", () => {
   it("die geänderten Texte tragen weiter ENTWURF und offene [ZU_KLAEREN]-Punkte", () => {
-    for (const name of ["auftragsverarbeitung.md", "datenschutz.md", "agb.md", "loeschkonzept.md"]) {
+    for (const name of ["auftragsverarbeitung.md", "agb.md", "loeschkonzept.md"]) {
       expect(texte[name], name).toMatch(/ENTWURF/);
       expect(texte[name], name).toContain("[ZU_KLAEREN");
+    }
+  });
+
+  /* REL-APP-3 (Betreiber 11.12.2026, D-01 A): Impressum und Datenschutzerklärung werden angezeigt und tragen keine
+     offenen Marken mehr; der Entwurfsstatus bleibt. Offene Punkte stehen intern in docs/legal/RECHTSTEXTE-PRUEFPUNKTE.md (I-01 bis I-06). */
+  it("Impressum und Datenschutzerklärung: Status ENTWURF bleibt, keine offene Marke", () => {
+    for (const name of ["impressum.md", "datenschutz.md"]) {
+      expect(texte[name], name).toMatch(/Status:\s*ENTWURF/);
+      expect(texte[name], name).not.toContain("[ZU_KLAEREN");
     }
   });
 });

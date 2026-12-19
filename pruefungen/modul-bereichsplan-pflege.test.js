@@ -8,7 +8,7 @@
    - Oberfläche: Zuordnung je Person (Leitung, Planung überall; Schichtverantwortung nur in der eigenen Einheit),
      Pflege der Bereiche nur Leitung und Planung, sonst nur Lesen; Beschäftigte und Betriebsrat sehen kein Feld;
    - Einhängepunkt (src/module/index.js) und Rollen am Server.
-   Das Modul bleibt „geplant“; geschrieben wird im Prüfmodus (Registry-Kopie „vorlaeufig“ nur im Test).
+   Das Modul ist seit 2026-12-02 „vorlaeufig“ (echte Registry); der inerte Fall „geplant“ wird mit einer Registry-Kopie geprüft.
    ========================================================================== */
 import { describe, it, expect } from "vitest";
 import { createElement as h } from "react";
@@ -25,6 +25,8 @@ import { MODUL_OBERFLAECHEN, pruefeOberflaechen } from "../src/module/index.js";
 import { modulKontext, bereichSchreibenFuer } from "../src/module/zugriff.js";
 
 const AKTIV = BRANCHENMODULE.map((x) => (x.id === "bereichsplan" ? { ...x, status: "vorlaeufig" } : x));
+/* Der inerte Fall: Registry-Kopie mit „geplant“ (echt ist das Modul seit 2026-12-02 „vorlaeufig“; der Codepfad bleibt fail-closed). */
+const GEPLANT = BRANCHENMODULE.map((x) => (x.id === "bereichsplan" ? { ...x, status: "geplant" } : x));
 const schreibeAls = (g, r, aendern) => schreibeAlsEcht(g, r, aendern, { liste: AKTIV });
 // zeit-ok: der Server prüft Tage gegen die echte Uhr (±2 Jahre); die Testtage sind fest und liegen im Fenster.
 const T = "2026-11-10";
@@ -295,7 +297,7 @@ describe("Rollen (Schreibweg der Oberfläche und Server)", () => {
     const an = schreibeAls(g, "LT", weg);
     expect(an && an.verweigert, an && an.verweigert).toBeFalsy();
     expect(an.mandanten[0].einheiten.map((e) => e.id)).toEqual(["e1"]);
-    const geplant = schreibeAlsEcht(g, "LT", weg);
+    const geplant = schreibeAlsEcht(g, "LT", weg, { liste: GEPLANT });
     expect(geplant && geplant.verweigert, geplant && geplant.verweigert).toBeFalsy();
     expect(geplant.mandanten[0].einheiten.map((e) => e.id)).toEqual(["e1"]);
     const bleibt = schreibeAls(g, "LT", (m) => { m.einheiten[1].bereiche = []; });
@@ -355,15 +357,26 @@ describe("Rollen (Schreibweg der Oberfläche und Server)", () => {
     expect(eigen.verweigert, eigen.verweigert).toBeUndefined();
     expect(eigen.mandanten[0].bereichsPlan).toEqual({ [`a2|${T}`]: "b1" });
   });
-  it("Server: Bei Status geplant bleibt der Schreibweg geschlossen (Platte unverändert)", () => {
+  it("Server: Bei Status geplant (Fixture-Liste) bleibt der Schreibweg geschlossen (Platte unverändert)", () => {
     const g = gesamt();
     const vorher = JSON.stringify(g);
     for (const r of ["PL", "LT"]) {
-      const v = schreibeAlsEcht(g, r, (m) => { m.bereichsPlan = { [`a1|${T}`]: "b1" }; });
+      const v = schreibeAlsEcht(g, r, (m) => { m.bereichsPlan = { [`a1|${T}`]: "b1" }; }, { liste: GEPLANT });
       expect(v.verweigert, r).toMatch(/wirkt in diesem Betrieb nicht/);
     }
     expect(JSON.stringify(g)).toBe(vorher);
-    expect(modulVon("bereichsplan").status).toBe("geplant");
+  });
+  it("Server: echte Registry (vorlaeufig) — Modul an: Schreibweg offen; Schalter aus: geschlossen", () => {
+    expect(modulVon("bereichsplan").status).toBe("vorlaeufig");
+    const g = gesamt();
+    for (const r of ["PL", "LT"]) {
+      const v = schreibeAlsEcht(g, r, (m) => { m.bereichsPlan = { [`a1|${T}`]: "b1" }; });
+      expect(v.verweigert, r).toBeFalsy();
+    }
+    const aus = gesamt();
+    aus.mandanten[0].einstellungen.branchenmodule = {};
+    const v = schreibeAlsEcht(aus, "PL", (m) => { m.bereichsPlan = { [`a1|${T}`]: "b1" }; });
+    expect(v.verweigert).toMatch(/wirkt in diesem Betrieb nicht/);
   });
   it("Server: Die Sicht der Beschäftigten bleibt unverändert (kein fremder Bereichsplan)", () => {
     const g = gesamt();

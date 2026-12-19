@@ -31,13 +31,23 @@
    Sicht wie die Erfassung: Beschäftigte die eigenen, Betriebsrat keine,
    Schichtverantwortung eigene und Bereich (sicht.mjs).
    ========================================================================== */
+import { synchron, vereinigtSchritte } from "./nachgeben.mjs";
 import { einheitAm, imDienst, einheitDienst, teilzeitDienst, landFuerEinheit, nachtAnteil, nachtschwelle, eintrittFehlt,
-  planDienst, schichtmodellWirkungAktiv } from "./fachpruefung.mjs";
+  planDienst, schichtmodellWirkungAm, imSchichtdienstAm } from "./fachpruefung.mjs";
 import { between, dow, addDays, toMin, fenster, uhrversatz, dim_, pad, dauerAm } from "./regelwerk.mjs";
+import { zweiterAbschnittLage, ohneZeiten } from "./schutzpruefung.mjs";
 import { gewertet, abwHoechste, abwBezahlt, LOHNARTEN_STD, RECHEN_STAND } from "./lohnrechnung.mjs";
 import { zeitpunktAusWanduhr } from "./betriebszeit.mjs";
 import { feiertag } from "./feiertage.mjs";
-import { istZeitFuer, ungeplanterDienst, istVerfuegbar, UNGEPLANT_NAME, zeitraumMonat } from "./istdaten.mjs";
+import { kontoAbAus, kontobasis, monatsende } from "./stundenkonto-beginn.mjs";
+import { neustartIm } from "./beschaeftigung.mjs";
+import { jahresAnfang, kontoImJahr, regelFuer, regelKurz, geraeumtVor, ERSTES_UEBERTRAG_JAHR } from "./stundenkonto-uebertrag.mjs";
+import { buchungenSumme } from "./stundenkonto-buchungen.mjs";
+import { bereitschaftKontoTage, bereitschaftMonatsMinuten } from "./modul-bereitschaftsdienst.mjs";
+import { zuschlagsbasisRechnung, mitArbeitszeit, arbeitszeitAnteil } from "./zuschlagsbasis.mjs";
+import { azvEintraege } from "./arbeitszeitverteilung.mjs";
+import { sollMonat, sollZeitraum, gutschriftTag } from "./monatssoll.mjs";
+import { istZeitFuer, pruefZeitFuer, ungeplanterDienst, istVerfuegbar, UNGEPLANT_NAME, zeitraumMonat } from "./istdaten.mjs";
 
 export const IST_EINGEFROREN = "istEingefroren";
 
@@ -146,11 +156,11 @@ export function postenBesatzung(m, eid, d, pid, merk = new Map()) {
   const out = new Set(manuell);
   if (rest === 0) { merk.set(k, out); return out; }
   const pool = liste(m.personen).filter((p) => imDienst(p, d) && einheitAm(p, d) === eid
-      && p.imSchichtdienst !== false && p.funktion !== "Schichtleitung")
+      && imSchichtdienstAm(p, d) && p.funktion !== "Schichtleitung")
     .sort((a, b) => (a.id < b.id ? -1 : 1));
   if (!pool.length) { merk.set(k, out); return out; }
   const start = Math.abs(between(m.anker, d)) % pool.length;
-  const wirkung = schichtmodellWirkungAktiv();
+  const wirkung = schichtmodellWirkungAm(d, m);                                // AUS oder vor dem Stichtag (P2-27): wie bisher
   let n = 0;
   for (let i = 0; i < pool.length && n < rest; i++) {
     const p = pool[(start + i) % pool.length];
@@ -210,13 +220,9 @@ export function feiertagFuer(m, datum, p) {
   return feiertag(datum, p ? landFuerEinheit(m, einheitAm(p, datum)) : m.bundesland);
 }
 
-/** Soll eines Monats: Wochenstunden / 5 je Werktag im Beschäftigungsverhältnis, ohne Feiertage. */
-export function sollMonat(m, p, ym) {
-  const [y, mo] = ym.split("-").map(Number); const n = dim_(y, mo - 1); let t = 0;
-  for (let i = 1; i <= n; i++) { const d = `${ym}-${pad(i)}`;
-    if (imDienst(p, d) && dow(d) < 5 && !feiertagFuer(m, d, p)) t++; }
-  return Math.round(p.wochenstunden / 5 * t * 100) / 100;
-}
+/* Soll eines Monats und eines Zeitraums: die eine Rechenstelle ist monatssoll.mjs (nach Arbeitszeit- und Schichtmodell der Person;
+   ohne Modell Wochenstunden / 5 je Werktag ohne Feiertag). Hier nur weitergereicht, damit Abschluss und Oberfläche dieselbe Fassung lesen. */
+export { sollMonat, sollZeitraum };
 
 /**
  * Nachtstunden an einem bestimmten Tag — mit der Sommerzeit. Der Sprungpunkt
@@ -224,7 +230,9 @@ export function sollMonat(m, p, ym) {
  */
 export function nachtAnteilAm(datum, d, einst) {
   const [von, bis] = fenster(datum, d);
-  const versatz = uhrversatz(von, bis);
+  /* Geteilter Dienst: auch ein Uhrsprung im zweiten Abschnitt zählt (wie dauerAm) — nachtAnteil rechnet ihn mit. */
+  const z = zweiterAbschnittLage(d), basis = von - toMin(d.start);
+  const versatz = uhrversatz(von, bis) + (z ? uhrversatz(basis + z.von, basis + z.bis) : 0);
   if (!versatz) return nachtAnteil(d, einst);
   return Math.max(0, Math.round((nachtAnteil(d, einst) + versatz / 60) * 100) / 100);
 }
@@ -256,6 +264,8 @@ export function nachtAnteilAm(datum, d, einst) {
 export const BETRIEBSZONE_ZUSCHLAEGE = "Europe/Berlin";
 /** Rechenstand vor ZEIT-E: Kalendertage an der Wanduhr, ohne Zeitumstellung (abgeschlossene Altmonate). */
 export const RECHEN_STAND_WANDUHR = 2;
+/** Ab diesem Rechenstand zählen Zuschläge des zweiten Abschnitts eines geteilten Dienstes (E-6 D-1b, lohnrechnung.mjs Stand 4). */
+export const RECHEN_STAND_GETEILT = 4;
 /**
  * Der wirkliche Zeitpunkt (ms seit 1970, UTC) einer Wanduhrzeit in Europe/Berlin: Kalendertag `datum` plus
  * `minuten` (auch über 1440 hinaus, dann Folgetag). Rechnung und Auflösung der Lücke/Doppelstunde stehen in
@@ -269,6 +279,7 @@ export const berlinZeitpunkt = (datum, minuten) => zeitpunktAusWanduhr(datum, mi
  * Wanduhr-Teilung von damals (nur für abgeschlossene Altmonate, zuschlagStand).
  */
 export function tagesanteile(datum, da, stand = RECHEN_STAND) {
+  if (ohneZeiten(da)) return [];
   const s = toMin(da.start);
   let e = toMin(da.ende);
   if (e <= s) e += 1440;
@@ -311,16 +322,117 @@ export function zuschlagStand(m, mon) {
   return Number.isInteger(rv) && rv >= 3 && rv <= RECHEN_STAND ? rv : RECHEN_STAND_WANDUHR;
 }
 
-/** Nacht-, Sonn-, Feiertags- und Samstagsanteile eines Diensttages auf r aufaddieren (zuschlagStunden). */
-export function zuschlagTagAddieren(m, p, d, da, r, stand = RECHEN_STAND) {
-  r.nacht += nachtAnteilAm(d, da, m.einstellungen);
-  for (const teil of tagesanteile(d, da, stand)) {
-    const std = teil.minuten / 60;
-    const w = dow(teil.datum);
-    if (feiertagFuer(m, teil.datum, p)) r.feiertag += std;
-    else if (w === 6) r.sonntag += std;
-    else if (w === 5) r.samstag += std;
+/**
+ * Nacht-, Sonn-, Feiertags- und Samstagsanteile eines Diensttages auf r aufaddieren (zuschlagStunden).
+ * W9-Lohn 4: `zb` (Zuschlagsbasis, zuschlagsbasis.mjs) — Arten mit Arbeitszeit bekommen den Tagesanteil mal
+ * (Dauer − Pause) / Dauer. Ohne `zb` (Vorgabe) die Anwesenheit wie bisher, ohne jede Umrechnung.
+ */
+export function zuschlagTagAddieren(m, p, d, da, r, stand = RECHEN_STAND, zb = null) {
+  const t = zb ? { nacht: 0, sonntag: 0, feiertag: 0, samstag: 0 } : r;
+  let minuten = 0;
+  const abschnitt = (tag, x) => {
+    /* Je Abschnitt genau dessen Nachtanteil: nachtAnteil zählt seit W56 (Review Nr. 6) den zweiten Abschnitt mit — hier
+       steht er unten mit eigener Lage und Rechenstand, Altstände (vor D-1b) ohne ihn. */
+    const nurDieser = x && x.zweiterAbschnitt !== undefined ? { ...x, zweiterAbschnitt: undefined } : x;
+    t.nacht += nachtAnteilAm(tag, nurDieser, m.einstellungen);
+    for (const teil of tagesanteile(tag, x, stand)) {
+      minuten += teil.minuten;
+      const std = teil.minuten / 60;
+      const w = dow(teil.datum);
+      if (feiertagFuer(m, teil.datum, p)) t.feiertag += std;
+      else if (w === 6) t.sonntag += std;
+      else if (w === 5) t.samstag += std;
+    }
+  };
+  abschnitt(d, da);
+  /* Geteilter Dienst (E-6 D-1b): der zweite Abschnitt mit eigener Lage, ab dem heutigen Rechenstand. Altabschlüsse
+     rechnen mit dem Stand ihres Abschlusses (zuschlagStand) und bleiben unverändert; Schema 2 liest ohnehin z. */
+  const z = stand >= RECHEN_STAND_GETEILT ? zweiterAbschnittLage(da) : null;
+  if (z) abschnitt(z.von >= 1440 ? addDays(d, 1) : d, { start: da.zweiterAbschnitt.start, ende: da.zweiterAbschnitt.ende, pause: 0 });
+  if (!zb) return;
+  const anteil = arbeitszeitAnteil(minuten, da.pause);
+  for (const k of ["nacht", "sonntag", "feiertag", "samstag"]) r[k] += mitArbeitszeit(zb, k) ? t[k] * anteil : t[k];
+}
+
+/* --------------------------------------------------------------------------
+   ZUSCHLÄGE NACH BESTÄTIGTEN IST-ZEITEN (Betreiberentscheidung 13.12. Nr. 5B; RECHEN_STAND 5)
+
+   Bis Rechenstand 4 lagen alle Zuschlagsanteile auf den Zeiten der GEPLANTEN Dienstart — auch wenn eine bestätigte
+   Ist-Zeit anders lag (später Beginn, längerer Dienst, andere Pause). Ab Rechenstand 5:
+     - Nacht, Sonntag, Feiertag (ZUSCHLAG_IST_ARTEN; § 3b EStG setzt tatsächlich geleistete Arbeit voraus) liegen auf
+       der BESTÄTIGTEN Ist-Zeit des Tages (Beginn, Ende, Pause, zweiter Abschnitt wie pruefZeitFuer). Mitternacht,
+       Feiertagsgrenze und Zeitumstellung rechnet tagesanteile wie bisher, nur mit der Lage der Ist-Zeit.
+     - Ohne bestätigte Ist-Zeit bleibt die Planlage (bisheriges Verhalten) — gekennzeichnet: „plan“ (nichts erfasst)
+       oder „vorlaeufig“ (erfasst, nicht bestätigt). Nichts fällt still weg.
+     - Samstag bleibt auf der Planlage (ZUSCHLAG_PLAN_ARTEN): kein § 3b-Zuschlag, rein vertraglich/tariflich; ob die
+       Regel des Betriebs Plan oder Ist meint, ist fachlich nicht festgelegt — bisheriges Verhalten, gekennzeichnet.
+   Herkunft je Art (`zh` im Monatseintrag des Freeze, `herkunft` in der Oberfläche): die Stunden, die NICHT auf einer
+   bestätigten Ist-Zeit beruhen, getrennt nach „plan“ und „vorlaeufig“. Steuerliche Behandlung rechnet CENTRIC nicht;
+   die Herkunft ist die Grundlage für die Prüfung im Lohnbüro. Abgeschlossene Monate behalten z und ihren Rechenstand
+   (rv); ein Altabschluss ohne z rechnet mit seinem Stand (< 5) wie damals — nichts wird rückwirkend umgerechnet.
+   -------------------------------------------------------------------------- */
+/** Ab diesem Rechenstand liegen Nacht-, Sonntags- und Feiertagsanteile auf der bestätigten Ist-Zeit. */
+export const RECHEN_STAND_IST = 5;
+export const ZUSCHLAG_IST_ARTEN = Object.freeze(["nacht", "sonntag", "feiertag"]);
+export const ZUSCHLAG_PLAN_ARTEN = Object.freeze(["samstag"]);
+const ZUSCHLAG_ARTEN4 = ["nacht", "sonntag", "feiertag", "samstag"];
+const nullZ = () => ({ nacht: 0, sonntag: 0, feiertag: 0, samstag: 0 });
+/** Leere Herkunft: Stunden je Art, die nicht auf einer bestätigten Ist-Zeit beruhen. */
+export const zuschlagHerkunftLeer = () => ({ plan: nullZ(), vorlaeufig: nullZ() });
+
+/**
+ * Wie zuschlagTagAddieren, mit der Grundlage je Art (Rechenstand ≥ 5): Nacht/Sonntag/Feiertag aus der bestätigten
+ * Ist-Zeit, Samstag und Tage ohne bestätigte Ist-Zeit aus der Planlage. `herkunft` (optional) sammelt, was nicht auf
+ * bestätigtem Ist beruht. Unter Rechenstand 5 genau zuschlagTagAddieren (Altabschlüsse unverändert).
+ * @returns {"bestaetigt"|"vorlaeufig"|"plan"} Grundlage des Tages
+ */
+export function zuschlagTagNachGrundlage(m, p, d, da, r, stand = RECHEN_STAND, zb = null, herkunft = null) {
+  const e = m && objekt(m.erfassung) ? m.erfassung[`${p.id}|${d}`] : null;
+  const ist = objekt(e) && e.bestaetigt === true ? pruefZeitFuer(m, p, d, da) : null;
+  const quelle = ist ? "bestaetigt" : objekt(e) ? "vorlaeufig" : "plan";
+  if (stand < RECHEN_STAND_IST) { zuschlagTagAddieren(m, p, d, da, r, stand, zb); return quelle; }
+  const plan = nullZ();
+  zuschlagTagAddieren(m, p, d, da, plan, stand, zb);
+  let nachIst = plan;
+  /* Nur die Lage der Ist-Zeit: ein einziges gestempeltes Paar eines geteilten Dienstes bleibt ein Abschnitt. Der Kalendertag
+     des Ist-Beginns: der Schichttag, der Folgetag (geplant Sa 22:00, bestätigt ab 00:15) oder der Vortag (geplant 00:00,
+     bestätigt ab 23:45) — je nachdem, welcher Beginn dem geplanten am nächsten liegt (istBeginnTag). Der zweite Abschnitt
+     liegt relativ zum Beginn (zweiterAbschnittLage) und wandert mit. */
+  if (ist) {
+    nachIst = nullZ();
+    zuschlagTagAddieren(m, p, istBeginnTag(d, da, ist), { start: ist.start, ende: ist.ende, pause: ist.pause, zweiterAbschnitt: ist.zweiterAbschnitt }, nachIst, stand, zb);
   }
+  for (const k of ZUSCHLAG_ARTEN4) {
+    const aufIst = ZUSCHLAG_IST_ARTEN.includes(k);
+    const v = aufIst ? nachIst[k] : plan[k];
+    r[k] += v;
+    if (!herkunft || !v) continue;
+    const q = aufIst ? quelle : "plan";
+    if (q !== "bestaetigt") herkunft[q][k] += v;
+  }
+  return quelle;
+}
+
+/**
+ * Kalendertag, an dem eine bestätigte Ist-Zeit beginnt (5B, Gegenprüfung 1). Die Erfassung trägt nur Uhrzeiten am Schichttag;
+ * gewählt wird unter Vortag, Schichttag und Folgetag der Beginn mit dem kleinsten Abstand zum geplanten Beginn (bei
+ * Gleichstand der Schichttag). Ohne geplante Uhrzeit der Schichttag.
+ */
+export function istBeginnTag(d, da, ist) {
+  const UHR = /^([01]\d|2[0-3]):[0-5]\d$/;
+  if (!da || !ist || !UHR.test(String(da.start)) || !UHR.test(String(ist.start))) return d;
+  const plan = toMin(da.start), beginn = toMin(ist.start);
+  let best = 0;
+  for (const k of [-1, 1]) if (Math.abs(beginn + k * 1440 - plan) < Math.abs(beginn + best * 1440 - plan)) best = k;
+  return best ? addDays(d, best) : d;
+}
+
+/** Herkunft kompakt für den Freeze: { p: [4], v: [4] } nur mit Werten, sonst null. */
+export function herkunftKompakt(h) {
+  const reihe = (x) => ZUSCHLAG_ARTEN4.map((k) => r2(x[k]));
+  const p = reihe(h.plan), v = reihe(h.vorlaeufig);
+  const hat = (a) => a.some((x) => x !== 0);
+  return hat(p) || hat(v) ? { ...(hat(p) ? { p } : {}), ...(hat(v) ? { v } : {}) } : null;
 }
 
 /* --------------------------------------------------------------------------
@@ -402,6 +514,15 @@ const r2 = (x) => Math.round(x * 100) / 100;
  * @returns {Record<string, object>}
  */
 export function istEinfrieren(m, monat) {
+  return synchron(istEinfrierenSchritte(m, monat));
+}
+
+/**
+ * Dasselbe als Schritte (W139, lib/nachgeben.mjs): `yield` nach jeder Person in beiden Gängen und nach jedem Monat
+ * des Kontos — für inHaeppchen. Dieselben Schritte in derselben Reihenfolge (Verzeichnis der Dienste, Gedächtnis).
+ * @returns {Generator<void, Record<string, object>, void>}
+ */
+export function* istEinfrierenSchritte(m, monat) {
   /* P2-12 (Variante B): nur ein echter Monat „JJJJ-MM" (01–12) — „2026-13" würde sonst still in den Folgemonat rollen. */
   if (typeof monat !== "string" || !MONAT_RE.test(monat)) throw new RangeError(`Ungültiger Monat: ${String(monat)}`);
   const merk = new Map();
@@ -425,33 +546,134 @@ export function istEinfrieren(m, monat) {
     if (!pm) continue;
     Object.assign(aus, pm.tage);
     aus[`${p.id}|${monat}`] = pm.monat;
+    yield;
   }
+  /** @type {Record<string, any>} */
   const b = { v: FREEZE_SCHEMA, da: verzeichnis,
     /* Die wirksamen Lohnarten (WP-16, Nachtrag dritter Review M-1/N-d): ohne eigene die Standardnummern — nie null,
        sonst griffen später angelegte Lohnarten rückwirkend. Zuschlagsregeln ohne Regeln: [] statt null. */
     la: objekt(m.lohnarten) ? m.lohnarten : LOHNARTEN_STD, zs: Array.isArray(m.zuschlaege) ? m.zuschlaege : [],
-    rv: RECHEN_STAND, ...(vo.length ? { vo } : {}), ...(Object.keys(vs).length ? { vs } : {}) };
+    rv: RECHEN_STAND, ...(vo.length ? { vo } : {}), ...(Object.keys(vs).length ? { vs } : {}),
+    /* W9-Lohn 4: nur mit abweichender Zuschlagsbasis (sonst byte-gleich wie bisher). */
+    ...(ctx.zb ? { zb: ctx.zb } : {}) };
   aus[betriebsSchluessel(monat)] = b;
   /* Zweiter Gang: Summen aus genau den eingefrorenen Tagen (dieselbe Rechnung wie die Oberfläche im abgeschlossenen
      Monat) und das Konto zum Monatsende. */
-  const w = { ...(objekt(m[IST_EINGEFROREN]) ? m[IST_EINGEFROREN] : {}), ...aus };
+  const w = yield* vereinigtSchritte(objekt(m[IST_EINGEFROREN]) ? m[IST_EINGEFROREN] : {}, aus);
+  /* W9-Lohn 3: Mehrarbeit als Monatszuwachs (nur mit der Wahl in den eingefrorenen Lohnarten). */
+  const zuwachs = objekt(b.la) && objekt(b.la.mehrarbeit) && b.la.mehrarbeit.form === "zuwachs";
+  /* Kontogrundlage des Monats (Review F1): mit Abschlussgeschichte die des ersten Abschlusses, sonst der heutige Kontobeginn. */
+  const kb = kontobasis(m, monat);
+  const jahr = Number(monat.slice(0, 4));
+  let uebertragen = false;
   for (const p of liste(m.personen)) {
     const k = `${p.id}|${monat}`;
     if (!aus[k]) continue;
-    const t = summeAusTagen(w, monat, p.id);
-    const ue = p.stundenuebertrag || 0;
-    const konto = kontoBis(m, p, monat, { ig: t.ig, s: aus[k].s }, merk, ctx, ue);
+    const tRoh = summeAusTagen(w, monat, p.id);
+    const bd = bereitschaftMonatsMinuten(m, p.id, monat);
+    const bk = bereitschaftKontoTage(m, p.id, `${monat}-01`, monatsende(monat));
+    const bkMin = bk.modus === "aus" ? 0 : Object.values(bk.tage).reduce((a, x) => a + x, 0);
+    const bkGesamt = bkMin / 60;
+    const t = bkGesamt ? { ...tRoh, g: r2(tRoh.g + bkGesamt), ig: r2(tRoh.ig + bkGesamt) } : tRoh;
+    const bdUngeklaert = bk.modus !== "aus" ? bk.ungeklaert : bd.ungeklaert;
+    const bereitschaftFelder = {
+      ...(bd.minuten || bd.ungeklaert ? { bereitschaftArbeitszeit: r2(bd.minuten / 60) } : {}),
+      ...(bk.modus !== "aus" && (bkMin || bk.ungeklaert || bk.ohneGrundlage) ? {
+        bereitschaftKonto: r2(bkMin / 60),
+        bereitschaftKontoModus: bk.modus,
+      } : {}),
+      ...(bdUngeklaert > 0 ? { bereitschaftUngeklaert: bdUngeklaert } : {}),
+      ...(bk.modus !== "aus" && bk.ohneGrundlage > 0 ? { bereitschaftOhneGrundlage: bk.ohneGrundlage } : {}),
+    };
+    /* Kontobeginn (ANW-T01-1, stundenkonto-beginn.mjs): Vor ihm gibt es kein Konto (vk, kein k/kz); beginnt es in diesem
+       Monat nach dem Ersten, zählt nur der Teil ab dem Kontobeginn (ka, für spätere Monate festgehalten). */
+    const basisAb = kontoAbAus(kb, monat.slice(0, 4));
+    const neustart = neustartIm(p, basisAb, monatsende(monat)), ab = neustart || basisAb;
+    const vorBeginn = ab.slice(0, 7) > monat;
+    const ka = ab.slice(0, 7) === monat && ab !== `${monat}-01`
+      ? { ab, ig: r2(summeAusTagen(w, monat, p.id, ab).ig + bereitschaftKontoStd(m, p.id, ab, monatsende(monat))), s: sollZeitraum(m, p, ab, monatsende(monat)) } : null;
+    const dieser = ka ? { ig: ka.ig, s: ka.s } : { ig: t.ig, s: aus[k].s };
+    /* Anfang des Jahres (E-KONTO-3 A, stundenkonto-uebertrag.mjs): bis 2026 und im ersten Kontojahr der Stundenübertrag,
+       danach der Endsaldo des Vorjahres nach der Regel des Betriebs — abgeleitet, festgehalten in ue und uj. null: Der
+       Vorjahressaldo ist nicht rechenbar — dann auch das Konto nicht (Prüffall kontoFehlt), nie geschätzt. */
+    const ja = vorBeginn ? { anfang: p.stundenuebertrag || 0, art: "start" } : neustart ? { anfang: 0, art: "neustart" }
+      : yield* jahresAnfangSchritte(m, p, jahr, merk, ctx);
+    /* E-KONTO-2 B: Wirkt ein Startsaldo (ja.startsaldo), ist er der Anfang (ue) und bleibt mit Tag und Stunden festgehalten (sa);
+       ohne ihn bleibt der Eintrag byte-gleich wie bisher. */
+    const ue = ja ? (ja.art === "start" && !ja.startsaldoAngerechnet && !ja.startsaldo ? p.stundenuebertrag || 0 : ja.anfang) : null;
+    if (ja && ja.art === "uebertrag") uebertragen = true;
+    const konto = vorBeginn || !ja ? null : yield* kontoBisSchritte(m, p, monat, dieser, merk, ctx, ja.anfang, kb);
     aus[k] = { ...aus[k], g: t.g, gg: t.gg, ig: t.ig, br: t.br, ue, k: konto,
+      ...(ja && ja.art === "uebertrag" ? { uj: { v: ja.vorjahr, n: ja.nichtUebertragen, r: regelKurz(ja.regel) } } : {}),
+      ...(ja && ja.startsaldo && !vorBeginn ? { sa: { ab: ja.startsaldo.ab, h: ja.startsaldo.stunden } } : {}),
+      ...(vorBeginn ? { vk: ab } : {}), ...(ka ? { ka } : {}),
+      ...(zuwachs ? { kz: vorBeginn ? null : kontoZuwachs(dieser.ig, dieser.s) } : {}),
+      ...bereitschaftFelder,
       nm: [p.personalnummer || p.id, p.nachname ?? null, p.vorname ?? null] };
+    yield;
+  }
+  /* E-KONTO-3 A: Ab 2027 hat der Übertrag einen Jahresbezug (ja: die Regel des Jahres). Der Vorjahresdezember zählt wie ein
+     Vormonat: offen in vo, abgeschlossen mit seiner Kennung in vs — eine spätere Korrektur meldet die Lohnausgabe. */
+  if (jahr >= ERSTES_UEBERTRAG_JAHR) {
+    b.ja = regelKurz(regelFuer(m, jahr));
+    if (uebertragen) {
+      const dez = `${jahr - 1}-12`, e = abgeschlossenerEintrag(m, dez);
+      if (e) b.vs = { [dez]: abschlussKennung(e), ...(b.vs || {}) };
+      else b.vo = [dez, ...(b.vo || [])];
+    }
   }
   return aus;
+}
+
+/** Anfang des Jahres für den Abschluss — wie kontoJahresAnfang der Oberfläche, mit der Rechnung des Einfrierens. */
+function* jahresAnfangSchritte(m, p, jahr, merk, ctx) {
+  if (!(jahr >= ERSTES_UEBERTRAG_JAHR) || !kontoImJahr(m, p, jahr - 1)) return jahresAnfang(m, p, jahr, () => null);
+  const v = yield* endsaldoSchritte(m, p, jahr - 1, merk, ctx);
+  return jahresAnfang(m, p, jahr, () => v);
+}
+/** Konto der Person zum 31.12. des Jahres: abgeschlossener Dezember aus dem Freeze, sonst gerechnet; null: nicht rechenbar. */
+function* endsaldoSchritte(m, p, jahr, merk, ctx) {
+  const dez = `${jahr}-12`;
+  if (abgeschlossenerEintrag(m, dez)) {
+    const st = freezeStatus(m, dez);
+    if (!st || st.unbekannt || freezeDefekt(m, p, dez, st)) return null;
+    if (st.reproduzierbar) {
+      const fm = (objekt(m[IST_EINGEFROREN]) ? m[IST_EINGEFROREN] : {})[`${p.id}|${dez}`];
+      return objekt(fm) && Number.isFinite(fm.k) ? fm.k : null;
+    }
+  } else {
+    /* Nach dem Löschlauf fehlen Plandaten vor dem geräumten Zeitraum — ein offenes Jahr davor wird nicht geschätzt. */
+    const g = geraeumtVor(m);
+    if (g && kontoAbAus(kontobasis(m, dez), jahr) < g) return null;
+  }
+  const kb = kontobasis(m, dez), basisAb = kontoAbAus(kb, jahr);
+  const neustart = neustartIm(p, basisAb, `${dez}-31`), ab = neustart || basisAb;
+  const dieser = monatFuerKonto(m, p, dez, merk, ctx, ab.slice(0, 7) === dez && ab !== `${dez}-01` ? ab : null);
+  if (!dieser || dieser.ig === null || dieser.ig === undefined) return null;
+  const ja = neustart ? { anfang: 0 } : yield* jahresAnfangSchritte(m, p, jahr, merk, ctx);
+  if (!ja) return null;
+  return yield* kontoBisSchritte(m, p, dez, dieser, merk, ctx, ja.anfang, kb);
+}
+
+/**
+ * Zuwachs des Kontos im Monat (W9-Lohn 3; neu gefasst nach W10 L-34/I-6): Ist − Soll DIESES Monats, auf 0,01 h.
+ *
+ * Das Konto rechnet „Übertrag + Σ (Ist − Soll) der Monate des Kalenderjahres“ (kontoBis); sein Zuwachs im Monat ist
+ * genau Ist − Soll des Monats. Direkt gerechnet hängt er weder am Übertrag (jährlich gepflegt oder einmaliger Startwert)
+ * noch an offenen oder später geänderten Vormonaten noch am eingefrorenen Konto des Vormonats; Eintritt im Monat und
+ * Wiedereinstellung brauchen keinen Sonderweg (das Soll rechnet ab Eintritt). null nur ohne Ist oder Soll (Prüffall).
+ */
+function kontoZuwachs(ig, s) {
+  return Number.isFinite(ig) && Number.isFinite(s) ? Math.round((ig - s) * 100) / 100 : null;
 }
 
 /** Was das Einfrieren je Betrieb einmal braucht. */
 function einfrierKontext(m) {
   return { da: new Map(liste(m.dienstarten).map((x) => [x.id, x])),
     /* Das Einfrieren rechnet immer mit allen Ist-Daten (kein Rollenschutz). */
-    voll: { ...m, sichtIstDaten: undefined }, einst: m.einstellungen || {} };
+    voll: { ...m, sichtIstDaten: undefined }, einst: m.einstellungen || {},
+    /* W9-Lohn 4: die Zuschlagsbasis des Betriebs (null = Anwesenheit, wie bisher). */
+    zb: zuschlagsbasisRechnung(m) };
 }
 
 /** Die Tage und der Monatseintrag (Soll, Zuschläge, Zugehörigkeit) einer Person — null, wenn nie im Dienst. */
@@ -459,6 +681,7 @@ function personMonat(m, p, monat, tage, merk, ctx, ref) {
   const tageAus = {};
   let im = false, u, naechte = 0;
   const z = { nacht: 0, sonntag: 0, feiertag: 0, samstag: 0 };
+  const herkunft = zuschlagHerkunftLeer();
   for (const d of tage) {
     const t = planTag(m, p, d, merk);
     if (!t) continue;
@@ -467,20 +690,30 @@ function personMonat(m, p, monat, tage, merk, ctx, ref) {
     const uT = eid !== u ? { u: eid } : {};
     const k = `${p.id}|${d}`;
     if (t.arten.length) {
-      tageAus[k] = { a: t.arten, ...(t.plan ? { pl: 1 } : {}), w: Number.isFinite(Number(p.wochenstunden)) ? Number(p.wochenstunden) : 0, ...uT };
+      /* Gutschrift in Höhe des Tagessolls (gutschriftTag, monatssoll.mjs): gs = nach der Arbeitszeitverteilung (2026-12-12 Nr. 1),
+         gt = nach der Schichtfolge (Entscheidung 15.12.2026), vo = ungeklärt. Ohne Modell fehlen alle drei (Altregel über pl und w). */
+      const gr = gutschriftTag(m, p, d);
+      const fest = typeof gr.stunden === "number" ? { [gr.grundlage === "folge" ? "gt" : "gs"]: gr.stunden } : {};
+      tageAus[k] = { a: t.arten, ...(t.plan ? { pl: 1 } : {}), w: Number.isFinite(Number(p.wochenstunden)) ? Number(p.wochenstunden) : 0,
+        ...fest, ...(gr.offen ? { vo: 1 } : {}), ...uT };
       continue;
     }
     const x = t.dienstId ? ctx.da.get(t.dienstId) : ungeplanterDienst(ctx.voll, p, d);
     if (!x) continue;
     const i = istZeitFuer(ctx.voll, p, d, x);
     tageAus[k] = { d: ref(x), std: i.std, ...(i.erfasst ? { e: 1 } : {}), ...(i.zurPruefung ? { p: 1 } : {}), ...uT };
-    zuschlagTagAddieren(m, p, d, x, z);
+    /* 5B (Rechenstand 5): Nacht/Sonntag/Feiertag auf der bestätigten Ist-Zeit; Herkunft gekennzeichnet (zh). */
+    zuschlagTagNachGrundlage(ctx.voll, p, d, x, z, RECHEN_STAND, ctx.zb, herkunft);
     if (nachtAnteilAm(d, x, ctx.einst) >= nachtschwelle(ctx.einst)) naechte++;
   }
   if (!im) return null;
   const s = sollMonat(m, p, monat);
-  return { tage: tageAus, monat: { ...(Number.isFinite(s) ? { s } : {}), z: [r2(z.nacht), r2(z.sonntag), r2(z.feiertag), r2(z.samstag)],
-    nn: naechte, i: imDienst(p, `${monat}-28`) ? 1 : 0, u: u ?? null } };
+  /* Arbeitstage der Verteilung wie zum Abschluss (urlaubskonto): Der Abschluss ändert den Urlaubsstand nicht, eine spätere
+     Änderung erreicht den Monat nicht. Ohne Verteilung fehlt das Feld. */
+  const az = azvEintraege(p).map((e) => ({ ab: e.ab, tage: [...e.tage] }));
+  const zh = herkunftKompakt(herkunft);
+  return { tage: tageAus, monat: { ...(Number.isFinite(s) ? { s } : {}), z: [r2(z.nacht), r2(z.sonntag), r2(z.feiertag), r2(z.samstag)], ...(zh ? { zh } : {}),
+    nn: naechte, i: imDienst(p, `${monat}-28`) ? 1 : 0, u: u ?? null, ...(az.length ? { az } : {}) } };
 }
 
 /** Die Monate des Jahres vor diesem ("2026-10" → "2026-01" … "2026-09"). */
@@ -491,17 +724,20 @@ function vormonate(monat) {
 
 /**
  * Ist-Summen eines Monats aus den eingefrorenen Tagen — dieselbe Rechnung wie istStunden der Oberfläche im
- * abgeschlossenen Monat: Dienst gewertet (Anrechnungsfaktor), bezahlte Abwesenheit an geplanten Tagen mit
- * Wochenstunden / 5; dazu Bereitschafts- und Rufstunden für die Lohnausgabe — aus der eingefrorenen Ist-Zeit des
+ * abgeschlossenen Monat: Dienst gewertet (Anrechnungsfaktor), bezahlte Abwesenheit mit der festgehaltenen Gutschrift (gs/gt:
+ * Tagessoll), in Altabschlüssen ohne sie an geplanten Tagen mit Wochenstunden / 5; dazu Bereitschafts- und Rufstunden für die Lohnausgabe — aus der eingefrorenen Ist-Zeit des
  * Tages (Sommerzeit, erfasste Zeit; WP-16, Nachtrag vierter Review N-1), nur ohne sie aus der Dauer an dem Tag.
  */
-function summeAusTagen(w, monat, pid) {
+function summeAusTagen(w, monat, pid, ab = null) {
   let g = 0, gg = 0, ber = 0, ruf = 0;
   for (const d of tageDes(monat)) {
+    if (ab && d < ab) continue;   // Teilmonat ab dem Kontobeginn
     const e = w[`${pid}|${d}`];
     if (!objekt(e)) continue;
     if (Array.isArray(e.a) && e.a.length) {
-      if (abwBezahlt(abwHoechste(e.a)) && e.pl) gg += (Number.isFinite(Number(e.w)) ? Number(e.w) : 0) / 5;
+      if (abwBezahlt(abwHoechste(e.a)) && typeof e.gs === "number" && Number.isFinite(e.gs)) gg += e.gs;   // Arbeitszeitverteilung
+      else if (abwBezahlt(abwHoechste(e.a)) && typeof e.gt === "number" && Number.isFinite(e.gt)) gg += e.gt;   // Tagessoll der Schichtfolge
+      else if (abwBezahlt(abwHoechste(e.a)) && e.pl) gg += (Number.isFinite(Number(e.w)) ? Number(e.w) : 0) / 5;
       continue;
     }
     const x = aufgeloest(w, monat, pid, e).da;
@@ -514,34 +750,53 @@ function summeAusTagen(w, monat, pid) {
   return { g: r2(g), gg: r2(gg), ig: r2(g + gg), br: [r2(ber), r2(ruf)] };
 }
 
+function bereitschaftKontoStd(m, pid, von, bis) {
+  const bk = bereitschaftKontoTage(m, pid, von, bis);
+  if (bk.modus === "aus") return 0;
+  return Object.values(bk.tage).reduce((a, x) => a + x, 0) / 60;
+}
+
 /**
  * Ist gesamt und Soll eines (anderen) Monats für das Konto: abgeschlossen aus dem Freeze, offen wie heute gerechnet.
  * null: nicht rechenbar (Freeze fehlt oder unbekannt) — dann ist auch das Konto unbekannt.
  */
-function monatFuerKonto(m, p, mon, merk, ctx) {
+function monatFuerKonto(m, p, mon, merk, ctx, ab = null) {
   if (abgeschlossenerEintrag(m, mon)) {
     const st = freezeStatus(m, mon);
     if (!st || st.unbekannt || freezeDefekt(m, p, mon, st)) return null;
     const w = objekt(m[IST_EINGEFROREN]) ? m[IST_EINGEFROREN] : {};
     const fm = w[`${p.id}|${mon}`];
+    /* Teilmonat ab dem Kontobeginn: nur, wie ihn der Abschluss festhielt (ka) — sonst nicht rechenbar. */
+    if (ab) return objekt(fm) && objekt(fm.ka) && fm.ka.ab === ab && Number.isFinite(fm.ka.ig) && Number.isFinite(fm.ka.s)
+      ? { ig: fm.ka.ig, s: fm.ka.s } : null;
     if (objekt(fm) && Number.isFinite(fm.ig)) return { ig: fm.ig, s: Number.isFinite(fm.s) ? fm.s : sollMonat(m, p, mon) };
     return { ig: summeAusTagen(w, mon, p.id).ig, s: objekt(fm) && Number.isFinite(fm.s) ? fm.s : sollMonat(m, p, mon) };
   }
   /* Offen: wie heute gerechnet — dieselbe Tagesrechnung wie beim Einfrieren, mit eigenem Verzeichnis. */
   const lokal = {}; let n = 0;
   const pm = personMonat(m, p, mon, tageDes(mon), merk, ctx, (x) => { lokal[n] = dienstKopie(x); return n++; });
-  if (!pm) return { ig: 0, s: sollMonat(m, p, mon) };
-  return { ig: summeAusTagen({ ...pm.tage, [betriebsSchluessel(mon)]: { da: lokal } }, mon, p.id).ig, s: sollMonat(m, p, mon) };
+  const s = ab ? sollZeitraum(m, p, ab, monatsende(mon)) : sollMonat(m, p, mon);
+  const bk = bereitschaftKontoStd(m, p.id, ab || `${mon}-01`, monatsende(mon));
+  if (!pm && !bk) return { ig: 0, s };
+  const basisIg = pm ? summeAusTagen({ ...pm.tage, [betriebsSchluessel(mon)]: { da: lokal } }, mon, p.id, ab).ig : 0;
+  return { ig: r2(basisIg + bk), s };
 }
 
-/** Stundenkonto zum Ende des Monats wie stundenkonto() der Oberfläche: Übertrag + Σ (Ist − Soll) ab Januar. */
-function kontoBis(m, p, monat, dieser, merk, ctx, ue) {
+/** Stundenkonto zum Ende des Monats wie kontoPrognose() der Oberfläche: Übertrag + Σ (Ist − Soll) ab Januar bzw. ab dem
+    Kontobeginn (stundenkonto-beginn.mjs). Der Aufrufer ruft es nur für Monate ab dem Kontobeginn. */
+function* kontoBisSchritte(m, p, monat, dieser, merk, ctx, ue, kb) {
+  const basisAb = kontoAbAus(kb, monat.slice(0, 4));
+  const ab = neustartIm(p, basisAb, monatsende(monat)) || basisAb, abMon = ab.slice(0, 7);
   let d = ue;
   for (const mon of [...vormonate(monat), monat]) {
-    const x = mon === monat ? dieser : monatFuerKonto(m, p, mon, merk, ctx);
+    if (mon < abMon) continue;
+    const x = mon === monat ? dieser : monatFuerKonto(m, p, mon, merk, ctx, mon === abMon && ab !== `${mon}-01` ? ab : null);
     if (!x || x.ig === null || x.ig === undefined) return null;
     d += x.ig - x.s;
+    yield;   // W139: ein offener Vormonat rechnet die Tage der Person neu
   }
+  /* Buchungen von Hand (Nr. 97) wie in plan.mjs kontoRechnen; der Zuwachs (kz) bleibt reine Arbeitszeit. */
+  d += buchungenSumme(p, ab, monatsende(monat));
   return Number.isFinite(d) ? Math.round(d * 10) / 10 : null;
 }
 
@@ -583,6 +838,25 @@ export function istAbweichungen(m, monat) {
   for (const k of new Set([...Object.keys(jetzt), ...Object.keys(eingefroren)])) {
     if (!istTagesSchluessel(k)) continue;
     if (vergleich(jetzt, k) !== vergleich(eingefroren, k)) n++;
+  }
+  return n;
+}
+
+/**
+ * Wie viele Personen nach der Neuberechnung andere Zuschläge (z: Nacht, Sonntag, Feiertag, Samstag) hätten als
+ * eingefroren — ohne Namen (W10 L-11). Grund: Ein gestempelter geteilter Dienst ändert ab Rechenstand 4 nur die
+ * Zuschläge, nicht das Ist des Tages; istAbweichungen sähe das nicht.
+ */
+export function zuschlagAbweichungen(m, monat) {
+  const jetzt = istEinfrieren(m, monat), eingefroren = eingefrorenDesMonats(m, monat);
+  const personZ = (w, k) => (objekt(w[k]) && Array.isArray(w[k].z) ? stabilJson(w[k].z) : null);
+  let n = 0;
+  for (const k of new Set([...Object.keys(jetzt), ...Object.keys(eingefroren)])) {
+    const [pid, mon] = String(k).split("|");
+    if (pid === "*" || mon !== monat) continue;
+    /* Altabschluss ohne eingefrorene Zuschläge (Schema 1): nichts zu vergleichen, zählt nicht. */
+    const alt = personZ(eingefroren, k);
+    if (alt !== null && personZ(jetzt, k) !== alt) n++;
   }
   return n;
 }
@@ -793,7 +1067,9 @@ export function datevAusFreeze(m, mon) {
     const br = Array.isArray(e.br) ? e.br : [];
     eintrag("bereitschaft", Number(br[0]) || 0);
     eintrag("ruf", Number(br[1]) || 0);
-    if (Number.isFinite(e.k) && e.k > 0) eintrag("mehrarbeit", e.k);
+    /* W9-Lohn 3: mit der eingefrorenen Wahl „zuwachs“ der Zuwachs des Monats (kz), sonst der Kontostand (k). */
+    const ma = objekt(la.mehrarbeit) && la.mehrarbeit.form === "zuwachs" ? e.kz : e.k;
+    if (Number.isFinite(ma) && ma > 0) eintrag("mehrarbeit", ma);
   }
   return zeilen;
 }
@@ -804,7 +1080,8 @@ export function datevAusFreeze(m, mon) {
  *   nichtReproduzierbar  Schema 1/2: Soll/Zuschläge/Konto teils mit heutigen Stammdaten gerechnet;
  *   lohnartenFehlen   Verzeichnis ohne Lohnarten: keine Zeilen;
  *   entfernt          Personen im Freeze, die nicht mehr im Personalstamm stehen (Zeilen bleiben, aus dem Abschluss);
- *   kontoFehlt        Personen, deren Konto zum Abschluss nicht rechenbar war (keine Mehrarbeitszeile);
+ *   kontoFehlt        Personen, deren Konto zum Abschluss nicht rechenbar war (mit „Kontostand“: keine Mehrarbeitszeile);
+ *   zuwachsFehlt      nur mit der Wahl „Zuwachs“ (W9-Lohn 3, W10 L-34): Personen ohne rechenbares Ist − Soll des Monats (keine Zeile);
  *   vormonateOffen    Vormonate des Jahres, die beim Abschluss offen waren oder es heute sind (Konto vorläufig);
  *   vormonatGeaendert Vormonate, die beim Abschluss abgeschlossen waren und seitdem wiederöffnet und neu
  *                     abgeschlossen wurden (andere Kennung als in `vs`) — das Konto ist veraltet (Nachtrag vierter
@@ -826,7 +1103,9 @@ export function datevHinweise(m, mon) {
   const w = objekt(m[IST_EINGEFROREN]) ? m[IST_EINGEFROREN] : {};
   const b = w[betriebsSchluessel(mon)];
   const stamm = new Map(liste(m.personen).map((p) => [String(p.id), p]));
-  const entfernt = [], kontoFehlt = [], ausgetreten = [], uebertragGeaendert = [];
+  const entfernt = [], kontoFehlt = [], ausgetreten = [], uebertragGeaendert = [], zuwachsFehlt = [],
+    bereitschaftKontoOhneGrundlage = [], bereitschaftUngeklaert = [];
+  const zuwachs = objekt(b) && objekt(b.la) && objekt(b.la.mehrarbeit) && b.la.mehrarbeit.form === "zuwachs";
   /* Die abgeschlossenen Vormonate des Jahres, jüngster zuerst — für den Übertrag (A-4). */
   const frueher = vormonate(mon).filter((x) => abgeschlossenerEintrag(m, x)).reverse();
   if (st.reproduzierbar) for (const [k, e] of Object.entries(w)) {
@@ -841,26 +1120,48 @@ export function datevHinweise(m, mon) {
       continue;
     }
     if (!stamm.has(pid)) entfernt.push(wer);
-    if (!Number.isFinite(e.k)) kontoFehlt.push(wer);
+    /* W10 L-34: mit „Zuwachs“ hängt die Zeile nur an kz (Ist − Soll des Monats), nicht am Konto. */
+    /* Vor dem Kontobeginn (vk) gibt es kein Konto — kein Prüffall, keine Mehrarbeitszeile. */
+    if (typeof e.vk === "string") { /* nichts */ }
+    else if (zuwachs && !Number.isFinite(e.kz)) zuwachsFehlt.push(wer);
+    else if (!Number.isFinite(e.k)) kontoFehlt.push(wer);
+    if (Number.isFinite(e.bereitschaftOhneGrundlage) && e.bereitschaftOhneGrundlage > 0)
+      bereitschaftKontoOhneGrundlage.push({ ...wer, anzahl: e.bereitschaftOhneGrundlage });
+    if (Number.isFinite(e.bereitschaftUngeklaert) && e.bereitschaftUngeklaert > 0)
+      bereitschaftUngeklaert.push({ ...wer, anzahl: e.bereitschaftUngeklaert });
     if (Number.isFinite(e.ue)) for (const x of frueher) {
       const v = w[`${pid}|${x}`];
       if (!objekt(v) || !Number.isFinite(v.ue)) continue;
-      if (v.ue !== e.ue) uebertragGeaendert.push({ ...wer, ue: e.ue, vorher: v.ue, seit: x });
+      /* E-KONTO-2 B: Ein Unterschied, der nur daher kommt, dass der Startsaldo (sa) statt des Stundenübertrags gilt, ist kein „Übertrag geändert“. */
+      const vomStartsaldo = (z) => objekt(z.sa) && Number.isFinite(z.sa.h) && z.ue === z.sa.h;
+      if (v.ue !== e.ue && !(vomStartsaldo(e) !== vomStartsaldo(v) && (vomStartsaldo(e) || vomStartsaldo(v)))) uebertragGeaendert.push({ ...wer, ue: e.ue, vorher: v.ue, seit: x });
       break;
     }
   }
   const offenHeute = vormonate(mon).filter((x) => !abgeschlossenerEintrag(m, x));
-  const vormonateOffen = [...new Set([...(objekt(b) && Array.isArray(b.vo) ? b.vo : []), ...offenHeute])].sort();
+  /* Monate ganz vor dem Kontobeginn dieses Monats haben kein Konto — sie machen es nicht vorläufig. */
+  const kb = kontobasis(m, mon);
+  const vormonateOffen = [...new Set([...(objekt(b) && Array.isArray(b.vo) ? b.vo : []), ...offenHeute])]
+    .filter((x) => !kb || x >= kb.slice(0, 7)).sort();
   const vs = objekt(b) && objekt(b.vs) ? b.vs : {};
   const vormonatGeaendert = Object.keys(vs).filter((x) => {
     const v = abgeschlossenerEintrag(m, x);
     return !!v && abschlussKennung(v) !== vs[x];
   }).sort();
   const ab = abgeschlossenerEintrag(m, mon);
-  const uebertragJahreswechsel = !!st.reproduzierbar && !!ab && typeof ab.am === "string" && ab.am.slice(0, 4) > mon.slice(0, 4);
+  /* E-KONTO-3 A: Mit Jahresbezug (ja, ab 2027) ist der eingefrorene Übertrag der Anfang dieses Jahres — kein Hinweis. */
+  const uebertragJahreswechsel = !!st.reproduzierbar && !!ab && typeof ab.am === "string" && ab.am.slice(0, 4) > mon.slice(0, 4)
+    && !(objekt(b) && b.ja !== undefined);
   return { unbekannt: false, nichtReproduzierbar: !st.reproduzierbar, schema: st.schema,
     lohnartenFehlen: st.schema >= 2 && objekt(b) && !objekt(b.la), entfernt, kontoFehlt, vormonateOffen,
     vormonatGeaendert, ausgetreten, uebertragGeaendert, uebertragJahreswechsel,
+    /* E-KONTO-3 Review B5: ein Monat ab 2027, noch ohne Jahresbezug abgeschlossen (vor der Auslieferung) — sein Konto beginnt
+       beim Stundenübertrag, spätere Monate mit dem Vorjahressaldo. Wiederöffnen und neu abschließen. */
+    ohneJahresbezug: !!st.reproduzierbar && Number(mon.slice(0, 4)) >= ERSTES_UEBERTRAG_JAHR && !(objekt(b) && b.ja !== undefined),
+    /* W9-Lohn 3: nur mit der Wahl Zuwachs — Personen ohne Konto des Vormonats (keine Mehrarbeitszeile). */
+    ...(zuwachs ? { zuwachsFehlt } : {}),
+    ...(bereitschaftKontoOhneGrundlage.length ? { bereitschaftKontoOhneGrundlage } : {}),
+    ...(bereitschaftUngeklaert.length ? { bereitschaftUngeklaert } : {}),
     rechenstand: st.reproduzierbar && objekt(b) && b.rv !== RECHEN_STAND ? (b.rv ?? null) : undefined };
 }
 

@@ -130,7 +130,8 @@ import {
   emailBestaetigen, tokenNrErhoehen, passwortSetzen, profilPruefen,
 } from "./accounts.mjs";
 import { vorgang } from "./schreibhalt.mjs";
-import { kontoZugangImBuch } from "./kontowiderrufbuch.mjs";
+import { kontoZugangImBuch, kontobuchGeprueft } from "./kontowiderrufbuch.mjs";
+import { imHintergrund } from "./passwortzuruecksetzen.mjs";
 
 /**
  * Der Absagegrund eines Ergebnisses — oder eine leere Zeichenkette.
@@ -164,6 +165,42 @@ export const HINWEISE_PROFIL = {
   vorname: "Bitte einen Vornamen angeben (höchstens 80 Zeichen).",
   nachname: "Bitte einen Nachnamen angeben (höchstens 80 Zeichen).",
   betriebsname: "Bitte den Namen des Betriebs angeben — drei bis 80 Zeichen.",
+};
+
+/* --------------------------------------------------------------------------
+   W6d (Review vor CENTRIC_PUBLIC_REGISTRATION): Missbrauch des Mailwegs
+
+   R1  Die Antwortzeit verriet den Bestand: Ein aktives oder gesperrtes Konto
+       bekommt keine Mail und antwortete sofort, eine neue oder wartende Adresse
+       erst nach dem Mailanbieter. Deshalb: Versand nach der Antwort
+       (versandNachAntwort) und eine Mindestdauer jeder Startantwort
+       (START_MINDESTDAUER_MS, durchgesetzt in funktionen/registrierung.mjs).
+   R2  Je Adresse bremste nur ein Stundenfenster — mit wechselnden Herkünften
+       bis zu 120 Mails am Tag an eine fremde Adresse. Deshalb: höchstens
+       BESTAETIGUNGEN_JE_TAG Bestätigungsmails je Konto in 24 Stunden, gezählt
+       in der Ablage am Konto (nicht je Herkunft). Darüber: still nichts, die
+       Antwort bleibt dieselbe, der zuletzt verschickte Link gilt weiter.
+   -------------------------------------------------------------------------- */
+
+/** Höchstzahl der Bestätigungsmails je Konto in 24 Stunden (Vorschlag W6d; Betreiber kann anpassen). */
+export const BESTAETIGUNGEN_JE_TAG = 5;
+const TAG_MS = 24 * 60 * 60 * 1000;
+/** Mindestdauer jeder Antwort auf POST /api/registrierung (ms), damit die Dauer nichts über den Bestand sagt. */
+export const START_MINDESTDAUER_MS = 400;
+const versandBuch = (accountId) => `regversand:${accountId}`;
+
+/**
+ * Versandfunktion für die Endpunktschicht: schickt nach der Antwort (imHintergrund — das Herunterfahren wartet
+ * darauf) und meldet sofort Erfolg. Scheitert der Versand, ruft sie `melden(ergebnis)` (Protokoll); der Mensch fordert
+ * einen neuen Link an. Die Antwort kann so nicht vom Mailanbieter abhängen (R1).
+ * @param {(e: any) => unknown} [melden]
+ */
+export const versandNachAntwort = (melden = () => {}) => (an, betreff, text) => {
+  imHintergrund(Promise.resolve().then(() => sendeMail(an, betreff, text)).then((e) => {
+    if (!e || !e.ok) return melden(e);
+    return null;
+  }, (e) => melden({ ok: false, fehler: String((e && e.message) || e) })));
+  return { ok: true, hintergrund: true };
 };
 
 /** Der Weg, den der Link nimmt. Das Token steht im Fragment. */
@@ -218,6 +255,20 @@ export function verifizierungsMail(token) {
  * @param {{jetzt?: () => number, versand?: Function}} [o]
  */
 async function bestaetigungSenden(store, konto, { jetzt = Date.now, versand = sendeMail } = {}) {
+  /* R2: Deckel je Konto und Tag — vor der neuen Laufnummer, damit der zuletzt verschickte Link gültig bleibt. In der
+     Reihe des Kontos, damit gleichzeitige Starts den Deckel nicht gemeinsam überspringen. Nicht lesbar: kein Versand
+     (fail-closed). */
+  const frei = await jeKonto(`rv:${konto.id}`, async () => {
+    const t = jetzt();
+    let buch;
+    try { buch = await store.get(versandBuch(konto.id), { type: "json" }); } catch { return false; }
+    const zeiten = (buch && Array.isArray(buch.zeiten) ? buch.zeiten : [])
+      .filter((z) => Number.isFinite(z) && z > t - TAG_MS && z <= t + 60000);
+    if (zeiten.length >= BESTAETIGUNGEN_JE_TAG) return false;
+    try { await store.setJSON(versandBuch(konto.id), { zeiten: [...zeiten, t] }); } catch { return false; }
+    return true;
+  });
+  if (!frei) return { ok: true, gedeckelt: true };
   const gezaehlt = await tokenNrErhoehen(store, konto.id, ZWECK);
   if (!gezaehlt.ok) return { ok: false, grund: "zaehler" };
 
@@ -251,9 +302,23 @@ async function bestaetigungSenden(store, konto, { jetzt = Date.now, versand = se
 /** BE-1 (Auflage 2): Eine Sperre im Konto-Widerrufbuch gilt auch hier, selbst wenn eine zurückgespielte Ablage das
     Konto nicht „gesperrt“ zeigt. Fail-closed: Ist das Buch nicht prüfbar, gewährt dieser Weg nichts.
     `null`: frei, sonst die fertige Absage. */
+/**
+ * Ist das Konto-Widerrufbuch prüfbar? Unabhängig von Adresse und Token — verrät also nichts über den Bestand.
+ * Befund 2026-12-03 (Probecontainer ohne /zustand): Ohne prüfbares Buch kann kein Bestätigungslink je gelten
+ * (buchAbsage, fail-closed). Dann soll weder ein Konto noch ein Link entstehen, und ein schon verschickter Link wird
+ * nicht verbraucht, solange das Buch nicht prüfbar ist.
+ * @returns {Promise<boolean>}
+ */
+async function buchPruefbar(store) {
+  try { await kontobuchGeprueft(store); return true; } catch { return false; }
+}
+
+const BUCH_NICHT_PRUEFBAR = { ok: false, grund: "nicht-pruefbar",
+  hinweis: "Das hat nicht geklappt. Bitte versuch es später noch einmal." };
+
 async function buchAbsage(store, accountId) {
   try {
-    if (await kontoZugangImBuch(store, accountId))
+    if (await kontoZugangImBuch(store, accountId, { ohneRaum: true }))
       return { ok: false, grund: "gesperrt", hinweis: "Dieser Zugang ist gesperrt." };
     return null;
   } catch {
@@ -267,13 +332,13 @@ async function buchAbsage(store, accountId) {
  *
  * @param {object} store
  * @param {{email?: unknown, vorname?: unknown, nachname?: unknown,
- *   betriebsname?: unknown, jetzt?: () => number, versand?: Function}} [o]
+ *   betriebsname?: unknown, jetzt?: () => number, versand?: Function, einwilligung?: (object|null)}} [o]
  * @returns {Promise<{ok: boolean, hinweis: string, grund?: string,
  *   protokoll: {fall: string, accountId?: string}, pruefToken?: string}>}
  *   `protokoll` ist für Protokoll und Prüfung. Niemals ausliefern.
  */
 export async function registrierungStarten(store, { email, vorname, nachname,
-  betriebsname, jetzt = Date.now, versand = sendeMail } = {}) {
+  betriebsname, einwilligung = null, jetzt = Date.now, versand = sendeMail } = {}) {
   const emailNorm = mailNormieren(email);
   /* Eine unbrauchbare Adresse darf man benennen: Das ist eine Aussage über
      die Eingabe, nicht über den Bestand. */
@@ -291,6 +356,9 @@ export async function registrierungStarten(store, { email, vorname, nachname,
       hinweis: HINWEISE_PROFIL[gepruef.grund] || "Bitte prüfe deine Angaben.",
       protokoll: { fall: `profil:${gepruef.grund}` } };
   }
+
+  /* Vor jedem Lesen des Bestands: gleiche Absage für jede Adresse. */
+  if (!(await buchPruefbar(store))) return { ...BUCH_NICHT_PRUEFBAR, protokoll: { fall: "buch-nicht-pruefbar" } };
 
   const vorhanden = await accountLesenPerMail(store, emailNorm);
 
@@ -317,7 +385,7 @@ export async function registrierungStarten(store, { email, vorname, nachname,
      Die Normalform steht daneben und ist der Schlüssel. */
   const anzeige = typeof email === "string" ? email : emailNorm;
   const angelegt = await accountAnlegen(store, { email: anzeige, status: "eingeladen",
-    profil: gepruef.profil, selbstbedienung: true });
+    profil: gepruef.profil, selbstbedienung: true, einwilligung });
   if (!angelegt.ok) {
     /* „belegt" heißt: Zwischen dem Nachsehen und dem Anlegen war jemand
        schneller — dieselbe Adresse, zwei gleichzeitige Versuche. Dann gilt
@@ -355,6 +423,7 @@ export async function verifizierungErneutSenden(store, { email, jetzt = Date.now
     return { ok: false, grund: "adresse", hinweis: "Diese E-Mail-Adresse sieht nicht gültig aus.",
       protokoll: { fall: "adresse" } };
   }
+  if (!(await buchPruefbar(store))) return { ...BUCH_NICHT_PRUEFBAR, protokoll: { fall: "buch-nicht-pruefbar" } };
   const konto = await accountLesenPerMail(store, emailNorm);
   if (!konto) {
     return { ok: true, hinweis: HINWEIS_GENERISCH, protokoll: { fall: "unbekannt" } };
@@ -399,6 +468,9 @@ export async function emailVerifizieren(store, { token, jetzt = Date.now } = {})
   /* Eingelöst wird ohne Laufnummern: Welche gelten, weiß erst der Account,
      und den nennt der Eintrag. token.mjs verbraucht den Eintrag dabei, ehe
      es urteilt — ein zweiter Klick findet nichts mehr vor. */
+  /* Erst das Buch, dann das Token: Ist das Buch nicht prüfbar, scheiterte der Link sicher — er bleibt dann unverbraucht
+     und gilt nach der Behebung. Die Prüfung hängt nicht am Token, verrät also nichts über ihn. */
+  if (!(await buchPruefbar(store))) return absage("nicht-pruefbar");
   const { eintrag, grund } = await tokenEinloesen(store, token, { zweck: ZWECK, jetzt });
   if (!eintrag) return absage(grund || "unbekannt");
   if (!eintrag.accountId) return absage("ohne-konto");
@@ -411,7 +483,8 @@ export async function emailVerifizieren(store, { token, jetzt = Date.now } = {})
   if (konto.id !== eintrag.accountId) return absage("konto-fremd");
   if (eintrag.emailNorm && konto.emailNorm !== eintrag.emailNorm) return absage("adresse-fremd");
   if (konto.status === "gesperrt") return absage("gesperrt");
-  if (await buchAbsage(store, konto.id)) return absage("gesperrt");
+  const gebucht = await buchAbsage(store, konto.id);
+  if (gebucht) return absage(gebucht.grund);
   /* Die Laufnummer: Ein neuerer Link hat diesen entwertet. Gezählt wird mit
      derselben Funktion, die die Nummern schreibt (token.mjs). */
   if (laufnummer(konto.tokenNr, ZWECK) !== (Number(eintrag.nr) || 0)) return absage("entwertet");

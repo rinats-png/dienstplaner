@@ -33,9 +33,22 @@
    (Zeitumstellung) statt Wanduhr-Minuten (isteinfrieren.mjs tagesanteile).
    Nur offene Monate; abgeschlossene bleiben beim Stand ihres Abschlusses
    (zuschlagStand) und ihren eingefrorenen Zuschlägen.
+
+   Stand 4 (E-6 D-1/D-1b, Branchenmodul geteilterdienst): Ein geteilter Dienst
+   zählt beide Abschnitte — Plan- und Ist-Dauer (dauer/dauerAm) sowie Nacht-,
+   Sonntags-, Feiertags- und Samstagsanteile des zweiten Abschnitts mit seiner
+   eigenen Lage (zuschlagTagAddieren ab RECHEN_STAND_GETEILT). Ein ungültiger
+   zweiter Abschnitt zählt nicht. Abgeschlossene Monate behalten ihre
+   eingefrorenen Werte; ihre Lohnausgabe nennt den älteren Rechenstand.
+
+   Stand 5 (Betreiberentscheidung 13.12. Nr. 5B): Nacht-, Sonntags- und
+   Feiertagsanteile liegen auf der bestätigten Ist-Zeit des Tages statt auf
+   der Planlage; ohne bestätigte Ist-Zeit und für Samstag die Planlage wie
+   bisher, gekennzeichnet (isteinfrieren.mjs zuschlagTagNachGrundlage, `zh`).
+   Nur offene Monate; abgeschlossene behalten Stand und Zuschläge.
    ========================================================================== */
 
-export const RECHEN_STAND = 3;
+export const RECHEN_STAND = 5;
 
 /**
  * Dienstformen. Bereitschaftsdienst (Anwesenheit am Arbeitsplatz) und

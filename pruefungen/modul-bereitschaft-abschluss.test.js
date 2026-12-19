@@ -15,7 +15,7 @@
              Minuten-Zählung (2 000 Zufallsdienste, fester Startwert).
 
    Zustandstests: nach jeder abgewiesenen Aktion ist der Bestand byte-gleich.
-   Das Modul bleibt „geplant“; geschrieben wird nur im Prüfmodus (Registry-Kopie).
+   Das Modul ist seit 2026-12-02 „vorlaeufig“; der inerte Fall „geplant“ wird mit einer Registry-Kopie geprüft.
    ========================================================================== */
 import { describe, it, expect, beforeEach, afterEach, vi } from "vitest";
 import { readFileSync } from "node:fs";
@@ -23,7 +23,7 @@ import {
   bereitschaftZusammen, bereitschaftAnrechnung, gebundeneStufen, inanspruchnahmeMinuten, inanspruchnahmeLaenge,
   pruefeBereitschaftEintrag, fensterMinuten,
 } from "../server/lib/modul-bereitschaftsdienst.mjs";
-import { modulVon } from "../server/lib/branchenmodule.mjs";
+import { modulVon, BRANCHENMODULE } from "../server/lib/branchenmodule.mjs";
 import { branchenbestand, schreibeAls, vorlaeufigListe, schalterAn } from "./hilfen/branchenbetrieb.mjs";
 
 const FEST = "2026-11-18T10:00:00.000Z";                       // betriebstag 2026-11-18
@@ -47,6 +47,8 @@ const EINTRAEGE = {
   "a1|2026-11-25": D("Z"),                                       // künftig
 };
 const LISTE = vorlaeufigListe("bereitschaftsdienst");
+/* Der inerte Fall: Registry-Kopie mit „geplant“ (echt ist das Modul seit 2026-12-02 „vorlaeufig“; der Codepfad bleibt fail-closed). */
+const GEPLANT_LISTE = BRANCHENMODULE.map((x) => (x.id === "bereitschaftsdienst" ? { ...x, status: "geplant" } : x));
 function betrieb({ abschluss = ABSCHLUSS, eintraege = EINTRAEGE, stufen = STUFEN } = {}) {
   const g = branchenbestand({ pakete: ["klinik"], branche: "klinik", branchenmodule: schalterAn("bereitschaftsdienst") });
   const m = g.mandanten[0];
@@ -64,15 +66,21 @@ function versuch(g, r, aendern) {
 }
 
 describe("Ausgangslage", () => {
-  it("Registry unverändert: bereitschaftsdienst „geplant“, ohne Abnahme", () => {
-    expect(modulVon("bereitschaftsdienst").status).toBe("geplant");
-    expect(modulVon("bereitschaftsdienst").abnahme).toBeUndefined();
+  it("Registry: bereitschaftsdienst „vorlaeufig“ mit Abnahme 2026-12-02 (Live-Aktivierung)", () => {
+    expect(modulVon("bereitschaftsdienst").status).toBe("vorlaeufig");
+    expect(modulVon("bereitschaftsdienst").abnahme).toMatchObject({ datum: "2026-12-02" });
   });
-  it("Registry „geplant“ (echt): auch eine zulässige Änderung bleibt geschlossen", () => {
+  it("Registry-Kopie „geplant“: auch eine zulässige Änderung bleibt geschlossen", () => {
     const { res, unveraendert } = (() => { const g = betrieb(); const v = JSON.stringify(g);
-      const r = schreibeAls(g, "LT", (m) => { m.bereitschaft[`a1|2026-11-20`] = D("Z"); }); return { res: r, unveraendert: JSON.stringify(g) === v }; })();
+      const r = schreibeAls(g, "LT", (m) => { m.bereitschaft[`a1|2026-11-20`] = D("Z"); }, { liste: GEPLANT_LISTE }); return { res: r, unveraendert: JSON.stringify(g) === v }; })();
     expect(res.verweigert).toMatch(/wirkt in diesem Betrieb nicht/);
     expect(unveraendert).toBe(true);
+  });
+  it("echte Registry (vorlaeufig), Modul an: dieselbe zulässige Änderung wird gespeichert", () => {
+    const g = betrieb();
+    const res = schreibeAls(g, "LT", (m) => { m.bereitschaft[`a1|2026-11-20`] = D("Z"); });
+    expect(res.verweigert).toBeFalsy();
+    expect(res.mandanten[0].bereitschaft["a1|2026-11-20"]).toMatchObject({ stufe: "Z" });
   });
 });
 

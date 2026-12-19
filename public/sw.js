@@ -77,32 +77,53 @@ GERUEST.push(...WORTMARKEN);
  * Ohne diesen Schritt war die Schale zwar gespeichert, die Bauteile aber
  * nicht: Beim allerersten Aufruf holt der Browser sie, bevor der
  * Dienstarbeiter die Kontrolle hat. Ohne Netz blieb die Seite dann leer.
+ *
+ * Die Startseite wird erst abgelegt, wenn alle ihre Bauteile im Speicher
+ * liegen. Sonst stünde nach einer Auslieferung mit abgerissener Verbindung
+ * eine neue Seite ohne ihre Skripte da — offline eine weiße Seite.
  */
-async function bauteileAusStartseite() {
-  try {
-    const a = await fetch("/", { cache: "reload" });
-    if (!a.ok) return [];
-    const html = await a.text();
-    const aus = new Set();
-    for (const m of html.matchAll(/(?:src|href)="(\/assets\/[^"]+)"/g)) aus.add(m[1]);
-    return [...aus];
-  } catch { return []; }
+async function geruestSpeichern(c, antwort) {
+  const html = await antwort.clone().text();
+  const bauteile = new Set();
+  for (const m of html.matchAll(/(?:src|href)="(\/assets\/[^"]+)"/g)) bauteile.add(m[1]);
+  await Promise.all([...bauteile].map(async (u) => { if (!(await c.match(u))) await c.add(u); }));
+  await c.put("/", antwort);
 }
 
 self.addEventListener("install", (e) => {
   e.waitUntil((async () => {
     const c = await caches.open(SCHALE);
-    /* Einzeln, nicht als addAll: Fehlt eine Datei, soll nicht die ganze
+    /* Einzeln, nicht als addAll: Fehlt ein Bild, soll nicht die ganze
        Einrichtung scheitern. */
-    const alles = [...GERUEST, ...(await bauteileAusStartseite())];
-    await Promise.all(alles.map((u) => c.add(u).catch(() => {})));
+    await Promise.all(GERUEST.filter((u) => u !== "/").map((u) => c.add(u).catch(() => {})));
+    try {
+      const a = await fetch("/", { cache: "reload" });
+      if (!a.ok) throw new Error("Startseite nicht erreichbar");
+      await geruestSpeichern(c, a);
+    } catch (fehler) {
+      /* Beim Update zählt Vollständigkeit: Die Einrichtung scheitert, der alte
+         Dienstarbeiter samt Speicher bleibt, der Browser versucht es wieder.
+         Beim ersten Mal gibt es nichts zu bewahren. */
+      if (self.registration.active) { await caches.delete(SCHALE); throw fehler; }
+    }
     await self.skipWaiting();
   })());
 });
 
 self.addEventListener("activate", (e) => {
   e.waitUntil((async () => {
-    for (const name of await caches.keys())
+    const namen = await caches.keys();
+    /* Der letzte Bestand zieht in die neue Fassung um (er bleibt an seine
+       Sitzung gebunden). Sonst wäre nach jeder Auslieferung offline kein
+       Plan mehr lesbar. */
+    for (const name of namen) {
+      if (!name.startsWith("centric-daten-") || name === DATEN) continue;
+      const alt = await (await caches.open(name)).match("bestand");
+      if (!alt) continue;
+      const neu = await caches.open(DATEN);
+      if (!(await neu.match("bestand"))) await neu.put("bestand", alt);
+    }
+    for (const name of namen)
       if (name.startsWith("centric-") && name !== SCHALE && name !== DATEN)
         await caches.delete(name);
     await self.clients.claim();
@@ -155,8 +176,14 @@ self.addEventListener("fetch", (e) => {
         /* Nur eine erfolgreiche, unveränderte HTML-Antwort wird zum Gerüst —
            keine Fehlerseite, keine Weiterleitung. */
         if (netz.ok && !netz.redirected && /text\/html/i.test(netz.headers.get("content-type") || "")) {
-          const c = await caches.open(SCHALE);
-          c.put("/", netz.clone()).catch(() => {});
+          const kopie = netz.clone();
+          e.waitUntil(caches.open(SCHALE).then((c) => geruestSpeichern(c, kopie)).catch(() => {}));
+        }
+        /* Während einer Auslieferung antwortet der Vorschaltrechner kurz mit
+           502/503/504 und leerer Seite. Dann die gespeicherte Anwendung. */
+        if (netz.status >= 502 && netz.status <= 504) {
+          const da = await (await caches.open(SCHALE)).match("/");
+          if (da) return da;
         }
         return netz;
       } catch {
@@ -206,8 +233,9 @@ self.addEventListener("fetch", (e) => {
       const sitzung = await sitzungsmarke(req);
       try {
         const netz = await fetch(req);
-        /* Nur eine erfolgreiche Antwort auf eine Anfrage mit Sitzung. */
-        if (netz.ok && sitzung) {
+        /* Nur eine erfolgreiche Antwort auf eine Anfrage mit Sitzung. WP-48.8: nie ein Abruf über das Lesefenster
+           (von/bis) — er ist ein Ausschnitt und darf offline nie als Bestand erscheinen. */
+        if (netz.ok && sitzung && !url.searchParams.has("von") && !url.searchParams.has("bis")) {
           const c = await caches.open(DATEN);
           const kopie = netz.clone();
           const kopf = new Headers(kopie.headers);
@@ -245,8 +273,13 @@ self.addEventListener("fetch", (e) => {
    Klick wird nur ein Pfad der eigenen Herkunft geöffnet, nie eine fremde
    Adresse, die jemand in die Nutzlast geschrieben hätte. */
 const kurz = (t, n) => String(t == null ? "" : t).slice(0, n);
-/* Kein „//…“ am Anfang: das wäre eine protokollrelative fremde Adresse (Nachtrag Opus-Review B5). */
-const eigenerPfad = (z) => (typeof z === "string" && /^\/(?!\/)[A-Za-z0-9/_-]{0,80}$/.test(z) ? z : "/");
+/* Kein „//…“ am Anfang: das wäre eine protokollrelative fremde Adresse (Nachtrag Opus-Review B5).
+   W5: dazu genau die Verknüpfungsadresse „/?ansicht=<stichwort>“ (src/verknuepfung.js, wie die Manifest-Verknüpfungen). */
+const STICHWORT = /^[a-z]{1,20}$/;
+const eigenerPfad = (z) => (typeof z === "string" && (/^\/(?!\/)[A-Za-z0-9/_-]{0,80}$/.test(z) || /^\/\?ansicht=[a-z]{1,20}$/.test(z)) ? z : "/");
+/* W5: Der Server schickt `ziel` als Stichwort der Ansicht (zustellregeln.mjs, pushZiel) — bis hierher öffnete jeder Klick
+   „/“. Jetzt die Verknüpfungsadresse; welche Ansicht die Person sehen darf, entscheidet die Oberfläche (Navigation samt Rechten). */
+const klickziel = (z) => (typeof z === "string" && STICHWORT.test(z) ? "/?ansicht=" + z : eigenerPfad(z));
 
 self.addEventListener("push", (e) => {
   if (!e.data) return;
@@ -257,8 +290,8 @@ self.addEventListener("push", (e) => {
     body: kurz(d.text, 200),
     icon: "/icon-v4-192.png",
     badge: "/favicon-32.png",
-    tag: typeof d.ziel === "string" && /^[a-z]{1,20}$/.test(d.ziel) ? d.ziel : "centric",
-    data: { ziel: eigenerPfad(d.ziel) },
+    tag: typeof d.ziel === "string" && STICHWORT.test(d.ziel) ? d.ziel : "centric",
+    data: { ziel: klickziel(d.ziel) },
     lang: "de",
   }));
 });
@@ -270,7 +303,11 @@ self.addEventListener("notificationclick", (e) => {
     const fenster = await self.clients.matchAll({ type: "window", includeUncontrolled: true });
     /* Ursprung als Präfix samt „/“ — „includes“ träfe auch fremde Adressen,
        die den eigenen Ursprung irgendwo enthalten (SI-04). */
-    for (const f of fenster) if (f.url.startsWith(self.location.origin + "/")) return f.focus();
+    for (const f of fenster) if (f.url.startsWith(self.location.origin + "/")) {
+      /* W5: Das offene Fenster wechselt selbst in die Ansicht (persoenliche-wirkung.js) — kein Neuladen, keine verlorene Eingabe. */
+      if (ziel !== "/") f.postMessage({ art: "verknuepfung-oeffnen", adresse: ziel });
+      return f.focus();
+    }
     return self.clients.openWindow(ziel);
   })());
 });

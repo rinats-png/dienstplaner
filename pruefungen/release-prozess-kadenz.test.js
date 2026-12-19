@@ -203,7 +203,8 @@ describe("RELEASE-PROZESS.md: Berichtigung RST-1 (Kadenz, Teil-Umfang, Rollen, R
    -------------------------------------------------------------------------- */
 const ENTWURF_PFAD = "docs/acc45/vorlagen/v4-r1.freigabe.ENTWURF.json";
 const ENTWURF_ORIGINAL = JSON.parse(readFileSync(join(WURZEL, ENTWURF_PFAD), "utf8"));
-const SIEBEN = ["ABN-S2", "ABN-S2-b", "ABN-S2-de", "ABN-A2", "K4-P1", "WP-07b", "WP-14c"];
+/* Final Release 19.12.2026 (R8 Option B2): WP-07b ist jetzt INTEGRATED und nicht mehr in der offenen G9-Vorschau der SSOT. */
+const SIEBEN = ["ABN-S2", "ABN-S2-b", "ABN-S2-de", "ABN-A2", "K4-P1", "WP-14c"];
 const STANDARD_GRUND = /^Synthetischer Live-Testbetrieb \(Betreiberentscheidung 2026-11-29\); Paketstatus (\S+) bleibt unverändert; keine Marktfreigabe$/;
 
 /** Verletzte Regeln des Entwurfs (leer = in Ordnung). ssotStatus: id -> Status; g9Ids: IDs der G9-Vorschau aus der SSOT. */
@@ -259,7 +260,7 @@ describe("Entwurf v4-r1.freigabe.ENTWURF.json: Einzelannahme und Bindung an die 
     ["unbekannter Befund hinzugefügt (ID-Menge)", (e) => { e.akzeptierteBefunde.push({ id: "WP-99x", grund: "x" }); }, "ID-Menge"],
     ["falscher Status im Grund", (e) => { const x = e.akzeptierteBefunde.find((y) => y.id === "RST-3"); x.grund = x.grund.replace(/Paketstatus \S+ bleibt/, "Paketstatus DONE bleibt"); }, "Status DONE"],
     ["Standardgrund eines übrigen Eintrags verändert", (e) => { e.akzeptiertePakete.find((x) => x.id === "WP-16").grund = "egal"; }, "Standardwortlaut"],
-    ["Befund einer der sieben fehlt", (e) => { e.akzeptierteBefunde = e.akzeptierteBefunde.filter((x) => x.id !== "WP-07b"); }, "WP-07b fehlt"],
+    ["Befund einer der offenen Sicherheitsbefunde fehlt", (e) => { e.akzeptierteBefunde = e.akzeptierteBefunde.filter((x) => x.id !== "WP-14c"); }, "WP-14c fehlt"],
   ];
   for (const [name, mut, erwartet] of mutationen) {
     it(`Mutation „${name}“ wird erkannt`, () => {

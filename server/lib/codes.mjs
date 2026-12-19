@@ -100,3 +100,20 @@ export function gleich(a, b) {
   }
   return timingSafeEqual(x, y);
 }
+
+/* Stabilisierung S1 (Betreiberentscheidung 14.12.): Ein neuer Leitungscode muss binnen 72 Stunden erstmals benutzt
+   werden, sonst wird neu erteilt. Die Frist endet mit der ersten Anmeldung (`angemeldetAm`) bzw. dem eingerichteten
+   Faktor; die Laufzeit des Zugangs (`laeuftAb`) bleibt davon unberührt. */
+export const LEITUNGSCODE_FRIST_STUNDEN = 72;
+
+/** Die Felder, die ein neuer Code dieser Rolle mitbekommt. @param {unknown} rolle @param {number} [jetzt] */
+export function erstanmeldefrist(rolle, jetzt = Date.now()) {
+  return rolle === "leitung" ? { erstanmeldungBis: new Date(jetzt + LEITUNGSCODE_FRIST_STUNDEN * 3600000).toISOString() } : {};
+}
+
+/** Frist verstrichen, ohne dass der Code je benutzt wurde? Eine unlesbare Zeit gilt als verstrichen. @param {any} k */
+export function erstanmeldefristVersaeumt(k, jetzt = Date.now()) {
+  if (!k || k.erstanmeldungBis === undefined || k.erstanmeldungBis === null) return false;
+  if (k.angemeldetAm || k.zweiterFaktor === true) return false;
+  return !(Date.parse(k.erstanmeldungBis) >= jetzt);
+}

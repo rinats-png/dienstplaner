@@ -1,12 +1,14 @@
 /* WP-39: aus src/App.jsx herausgeloest (Text unveraendert). */
 import { gestaltung, monateZwischen, lagetext } from "../preisgestaltung.js";
 import { useState } from "react";
-import { Card, CardHead, Lab, Field, Inp, Btn } from "../ui/bausteine.jsx";
+import { Card, CardHead, Lab, Field, Inp, Btn, Sel } from "../ui/bausteine.jsx";
 import { C } from "../farben.js";
 import { NUM } from "../ui/thema.js";
 import { eur } from "../lib/format.js";
 import { heute } from "../lib/datum.js";
 import { ROLLEN, ROLLEN_VORGABE } from "../lib/rollen.js";
+import { preisversion, preisversionFuer, tarifVon, inklusivPaketVon } from "../../server/lib/preise.mjs";
+import { paketVon } from "../stufen.js";
 
 /* ==========================================================================
    PREISGESTALTUNG — was jenseits der drei Tarifstufen vereinbart wurde
@@ -38,6 +40,12 @@ export function Preisgestaltung({ m, p, akt }) {
   const [grund, setGrund] = useState("");
 
   const sonder = !!g.sonderpreis;
+  const pv = preisversion(preisversionFuer(m));
+  const tarifInfo = tarifVon(pv, m && m.tarif);
+  const hatInklusiv = !!(tarifInfo && tarifInfo.paketeInklusive > 0);
+  const buchbarePakete = Array.isArray(m && m.pakete)
+    ? [...new Set(m.pakete.filter((id) => typeof id === "string" && id !== "" && id !== "kern"))]
+    : [];
 
   return (
     <div style={{ display: "grid", gap: 18, alignContent: "start" }}>
@@ -55,7 +63,7 @@ export function Preisgestaltung({ m, p, akt }) {
               <span style={{ fontSize: 14, fontWeight: 550 }}>Fester Monatspreis statt Tarifrechnung</span>
             </label>
             <div style={{ fontSize: 12.5, color: C.dimmer, marginTop: 6, marginLeft: 26 }}>
-              Ersetzt Standortpreise, Mengenstaffel und Pakete. Der Tarifwert
+              Ersetzt Grundgebühr, Zusatzplaner, Zusatzstandorte und Pakete. Der Tarifwert
               bleibt zum Vergleich sichtbar.
             </div>
             {sonder && (
@@ -87,6 +95,21 @@ export function Preisgestaltung({ m, p, akt }) {
                 onChange={(e) => akt.setzeMandantFeld(m.id, "rabattGrund",
                   Math.min(100, Math.max(0, Number(e.target.value))) / 100)} /></Field>
           </div>
+
+          {/* ------------------------- Inklusivpaket -------------------- */}
+          {hatInklusiv && (
+            <div style={{ paddingTop: 16, borderTop: `1px solid ${C.lineSoft}` }}>
+              <Field label="Inklusivpaket (Enterprise)"
+                hint={buchbarePakete.length > 0
+                  ? `Enthält ${tarifInfo.paketeInklusive} ${tarifInfo.paketeInklusive === 1 ? "Branchenpaket" : "Branchenpakete"} nach Wahl.`
+                  : "Derzeit sind keine zusätzlichen Branchenpakete gebucht."}>
+                <Sel value={inklusivPaketVon(m) || ""}
+                  onChange={(e) => akt.setzeGestaltung(m.id, "inklusivPaket", e.target.value || null)}>
+                  <option value="">Automatisch (teuerstes berechenbares Paket)</option>
+                  {buchbarePakete.map((id) => (
+                    <option key={id} value={id}>{paketVon(id)?.name || id}</option>))}
+                </Sel></Field>
+            </div>)}
 
           {/* -------------------------- Kostenlose Zeit ----------------- */}
           <div style={{ paddingTop: 16, borderTop: `1px solid ${C.lineSoft}`, display: "grid", gap: 11 }}>
@@ -135,7 +158,7 @@ export function Preisgestaltung({ m, p, akt }) {
                     <Btn size="sm" kind="danger" onClick={() => akt.aussetzungWeg(m.id, i)}>Zurücknehmen</Btn>
                   </div>))}
               </div>)}
-            <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 10 }}>
+            <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit,minmax(min(100%,180px),1fr))", gap: 10 }}>
               <Field label="Von (JJJJ-MM)">
                 <Inp type="month" value={von} onChange={(e) => setVon(e.target.value)} /></Field>
               <Field label="Bis (leer = ein Monat)">
@@ -174,7 +197,15 @@ export function Preisgestaltung({ m, p, akt }) {
             <Field key={r.id} label={ROLLEN_VORGABE[r.id]} hint={r.id}>
               <Inp value={(m.rollennamen || {})[r.id] || ""} placeholder={ROLLEN_VORGABE[r.id]}
                 onChange={(e) => {
-                  const wert = e.target.value.trim();
+                  const wert = e.target.value;
+                  const alt = { ...(m.rollennamen || {}) };
+                  if (wert.trim()) alt[r.id] = wert; else delete alt[r.id];
+                  akt.setzeMandantFeld(m.id, "rollennamen", alt);
+                }}
+                onBlur={(e) => {
+                  const roh = e.target.value;
+                  const wert = roh.trim();
+                  if (wert === roh) return;
                   const alt = { ...(m.rollennamen || {}) };
                   if (wert) alt[r.id] = wert; else delete alt[r.id];
                   akt.setzeMandantFeld(m.id, "rollennamen", alt);

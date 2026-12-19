@@ -172,6 +172,8 @@ export const KONFIG_STANDARD = Object.freeze({
   pflichtChecks: [
     "pruefen-a", "pruefen-b", "pruefen-c", "browser-abnahme", "abhaengigkeiten", "geheimnisse", "interne-pruefung", "muster",
     "shellcheck", "compose", "caddy-vorlage", "skripte", "bild-scan",
+    // Betreiberentscheidung 04.12.2026 Nr. 9 (W50): WCAG-Matrix als eigener Job der Prüfung (vorher Teil von browser-abnahme).
+    "wcag-matrix",
   ],
   // Übergangsregel (Review #514, A2): G1 nimmt GENAU zwei vollständige Formen der Prüfung an. Form NEU = `neu` (steht in
   // pflichtChecks); Form ALT = pflichtChecks ohne `neu`, dafür `alt` (Kandidaten vor #514, z. B. 517993ca). Ist ein Name
@@ -282,7 +284,7 @@ export const KONFIG_STANDARD = Object.freeze({
   composeSuche: ["deploy"],
   // Vorlagenbindung (G3): jede Datei dieser Art im Wurzelverzeichnis und unter deploy/ muss hier stehen; ihr
   // SHA-256 (Inhalt im Kandidaten) muss in der Freigabedatei unter vorlagenHashes stehen.
-  gebundeneVorlagen: [".env.example", "Dockerfile", "deploy/compose.yml", "deploy/sicherung/env.beispiel",
+  gebundeneVorlagen: [".env.example", "Dockerfile", "deploy/alarm/alarm.env.beispiel", "deploy/compose.yml", "deploy/sicherung/env.beispiel",
     "deploy/sicherung/widerrufbuch.env.beispiel", "deploy/staging-o2/compose.yml", "deploy/staging-o2/env.staging.beispiel",
     "deploy/staging-o2/sicherung.env.beispiel", "deploy/staging-o2/widerrufbuch.env.beispiel"],
   vorlagenArt: "^(Dockerfile.*|(docker-)?compose.*\\.ya?ml|.*\\.env.*|\\.env.*|env\\..*|.*env.*\\.beispiel)$",

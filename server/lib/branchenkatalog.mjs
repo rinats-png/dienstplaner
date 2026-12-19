@@ -145,6 +145,13 @@ export const REGELN_BRANCHEN = Object.freeze([
     bezeichnung: "Qualifikation für einen Posten", ebene: "betrieb", scope: { branche: ["sicherheit", "reinigung"] },
     parameter: { anforderungen: [{ art: "anzahlMit", merkmal: "qual", min: 1 }], bedarfAus: "objekte.posten.qualifikationen" },
     pruefhinweis: "Welche Qualifikation ein Posten verlangt, trägt der Betrieb ein; ob die Sachkunde nach § 34a GewO für die Tätigkeit vorgeschrieben ist (Absatz 1a), an der Primärquelle und im Einzelfall prüfen. Stufe nach Nutzerentscheidung G4." }),
+  /* Pflege — pflegequal (Q3 b, W21-P): Struktur der Besetzungsprüfung ohne feste Personalschlüssel. Die Mindestwerte (Fachkräfte,
+     Pflegekräfte je Dienst) trägt der Betrieb als Moduleinstellung ein (pflegequalBefunde, server/lib/modul-pflegequal.mjs);
+     leer (0) = keine Prüfung. Betreuungskräfte (§ 43b SGB XI) zählen nie mit. */
+  branchenregel({ id: "PFLEGEQUAL-BESETZUNG-01", modul: "pflegequal", typ: "besetzungsregel",
+    bezeichnung: "Mindestbesetzung nach Qualifikationsniveau", ebene: "betrieb", scope: { branche: ["pflege", "klinik"] },
+    parameter: { anforderungen: [{ art: "anzahl", min: 1 }], bedarfAus: "einstellungen.branchenmodule.pflegequal.parameter" },
+    pruefhinweis: "Die Mindestwerte legt der Betrieb nach seinem Versorgungsvertrag und Landesrecht fest (Personalbemessung, Fachkraftanteil — Quelle je Betrieb zu prüfen); keine feste Zahl im Code, leer = keine Prüfung. Höchstens Hinweis (Deckel), Stufe nach Nutzerentscheidung G4." }),
   /* Pflege — bereichsplan (Matrix B1 b, B3 a: auch die Wachabteilung im Rettungsdienst). */
   branchenregel({ id: "BEREICH-BESETZUNG-01", modul: "bereichsplan", typ: "besetzungsregel",
     bezeichnung: "Sollbesetzung eines Bereichs", ebene: "betrieb", scope: { branche: ["pflege", "klinik", "rettung", "feuerwehr"] },

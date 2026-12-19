@@ -13,10 +13,16 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { istLoopback } from "../pruefungen/browser/abnahme-kern.mjs";
-import { BASIS, E2E_MODUS, PORT, ROLLEN, ZUSATZ_ZUGAENGE, OEFFNEN_ZUGAENGE, ZONEN_ZUGAENGE, ZUGAENGE_VAR, BETREIBER_VAR, ZUGANG_POOL,
-  RAEUME_VAR, RAEUME_HOECHSTENS, VIEWPORTS } from "./umgebung.mjs";
+import { BASIS, E2E_MODUS, PORT, ROLLEN, ZUSATZ_ZUGAENGE, OEFFNEN_ZUGAENGE, ZONEN_ZUGAENGE, ZUGAENGE_VAR, BETREIBER_VAR, BETREIBER_IMPORT_VAR, ZUGANG_POOL,
+  RAEUME_VAR, RAEUME_HOECHSTENS, VIEWPORTS, BETREIBER_ABNAHME_VAR,
+  ABNAHME_PORT, ABNAHME_BASIS_VAR } from "./umgebung.mjs";
 import { ABNAHME_ZEITPUNKT, UHR_VERSATZ_VAR, uhrVersetzen, abnahmeHeute } from "./zeitbasis.mjs";
 import { planerTestumgebungStarten } from "./planer-testumgebung.mjs";
+import { teilwegTestumgebungStarten } from "./teilweg-testumgebung.mjs";
+import { moduleTestumgebungStarten } from "./module-testumgebung.mjs";
+import { entwurfTestumgebungStarten } from "./entwurf-testumgebung.mjs";
+import { dunkelTestumgebungStarten } from "./dunkel-testumgebung.mjs";
+import { loeschlaufTestumgebungStarten } from "./loeschlauf-testumgebung.mjs";
 import { zugaengeLesen, vorabpruefung, BETRIEB_PRAEFIX, appZugangLesen, mitAppZugang } from "./echtserver.mjs";
 
 const WURZEL = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
@@ -42,10 +48,22 @@ export default async function globalSetup(config) {
   if (!istLoopback(BASIS)) throw new Error("Ziel ist nicht die eigene Maschine.");
   const weg = [];
   let srv = null;
+  let abnahmeSrv = null;
   let planerZu = null;
+  let teilwegZu = null;
+  let moduleZu = null;
+  let entwurfZu = null;
+  let dunkelZu = null;
+  let loeschlaufZu = null;
   const aufraeumen = async () => {
     try { if (srv) srv.kill(); } catch { /* schon weg */ }
+    try { if (abnahmeSrv) abnahmeSrv.kill(); } catch { /* schon weg */ }
     try { if (planerZu) planerZu(); } catch { /* schon weg */ }
+    try { if (teilwegZu) teilwegZu(); } catch { /* schon weg */ }
+    try { if (moduleZu) moduleZu(); } catch { /* schon weg */ }
+    try { if (entwurfZu) entwurfZu(); } catch { /* schon weg */ }
+    try { if (dunkelZu) dunkelZu(); } catch { /* schon weg */ }
+    try { if (loeschlaufZu) loeschlaufZu(); } catch { /* schon weg */ }
     for (const d of weg) await rm(d, { recursive: true, force: true }).catch(() => {});
   };
   try {
@@ -65,28 +83,34 @@ export default async function globalSetup(config) {
     const versatz = extern ? 0 : Date.parse(ABNAHME_ZEITPUNKT) - Date.now();
     process.env[UHR_VERSATZ_VAR] = String(versatz);
     const admin = extern || "e2e-admin-" + Math.random().toString(36).slice(2) + Math.random().toString(36).slice(2);
+    let serverEnv = null;   // Umgebung des regulären Testservers; der Abnahme-Server weiter unten unterscheidet sich nur in Port und Ordnern
     if (!extern) srv = spawn(process.execPath, ["--import", pathToFileURL(path.join(WURZEL, "e2e", "uhr-vorlauf.mjs")).href, "server.mjs"],
       { cwd: WURZEL, stdio: "ignore",
-      env: { ...process.env, [UHR_VERSATZ_VAR]: String(versatz), PORT: String(PORT), CENTRIC_STATIK: dist, CENTRIC_DATEN: daten, CENTRIC_ABLAGE: "dateien", CENTRIC_ADMIN: admin,
+      env: (serverEnv = { ...process.env, [UHR_VERSATZ_VAR]: String(versatz), CENTRIC_LAUSCHADRESSE: "127.0.0.1", PORT: String(PORT), CENTRIC_STATIK: dist, CENTRIC_DATEN: daten, CENTRIC_ABLAGE: "dateien", CENTRIC_ADMIN: admin,
         CENTRIC_PFEFFER: "e2e-pfeffer-" + Math.random().toString(36).slice(2), CENTRIC_VERTRAUTE_PROXYS: "127.0.0.1,::1",
         NODE_ENV: "development", CENTRIC_DEMO: "true", CENTRIC_SELBSTSTART: "true",
         /* Dateiimport (e2e/import-datei.spec.mjs): Server-Schalter nur an diesem Wegwerfserver an; in der Produktion setzt ihn allein der Betreiber. */
-        CENTRIC_IMPORT_AKTIV: "true" } });
+        CENTRIC_IMPORT_AKTIV: "true",
+        /* IMP-7 (Z4 in e2e/import-schichtzyklus.spec.mjs): Musteranalyse alter Pläne, ebenfalls nur hier. */
+        CENTRIC_IMPORT_PLANMUSTER: "true" }) });
 
     let xff = 0;
     /* k = Raum des Arbeiters (siehe unten); je Raum eigene Herkunft, damit die Bremse „einrichten“ (je Herkunft)
        jeden Raum einzeln zählt. */
-    const j = async (p, body, token, k = 0) => {
-      const a = await fetch(BASIS + p, { method: body ? "POST" : "GET",
+    const j = async (p, body, token, k = 0, basis = BASIS) => {
+      const a = await fetch(basis + p, { method: body ? "POST" : "GET",
         headers: { "content-type": "application/json", "x-forwarded-for": `10.${33 + k}.250.${++xff}`, ...(token ? { authorization: "Bearer " + token } : {}) },
         body: body ? JSON.stringify(body) : undefined });
       return { s: a.status, d: await a.json().catch(() => ({})) };
     };
-    let da = false;
-    for (let i = 0; i < 100 && !da; i++) {
-      try { da = (await fetch(BASIS + "/gesund")).ok; } catch { await new Promise((r) => setTimeout(r, 200)); }
-    }
-    if (!da) throw new Error("lokaler Server startet nicht");
+    const wartenAuf = async (basis) => {
+      let da = false;
+      for (let i = 0; i < 100 && !da; i++) {
+        try { da = (await fetch(basis + "/gesund")).ok; } catch { await new Promise((r) => setTimeout(r, 200)); }
+      }
+      if (!da) throw new Error("lokaler Server startet nicht");
+    };
+    await wartenAuf(BASIS);
 
     /* WP-48-GB (Akzeptanz „Suite ohne workers: 1“): JE ARBEITER EIN EIGENER RAUM mit eigenem Demo-Bestand, eigenen
        Zugängen und eigenem Betreiber. Alle Rollen eines Raums schreiben in DENSELBEN Bestand (eine Datei je Raum, ein
@@ -165,21 +189,70 @@ export default async function globalSetup(config) {
         if (!Array.isArray(zp.d.zugaenge) || zp.d.zugaenge.length !== pool.length) throw new Error("Zugangs-Pool nicht angelegt (Status " + zp.s + ")");
         pool.forEach((x, i) => { codes[x.k] = zp.d.zugaenge[i].code; });
       }
+      /* W82 (B10): ein vollständiger Stempel einer Beschäftigten (letzte aktive, sonst ungenutzt) am 15. des Vormonats — ohne ihn
+         übersprang B10 die Korrektur nach dem Wiederöffnen. Nur am eigenen Wegwerfserver (e2e/abnahme-b-seed.mjs). */
+      if (!extern) {
+        const bs = aktiv("mitarbeiter").at(-1);
+        if (!bs) throw new Error("Demo-Bestand ohne Beschäftigte für den B10-Stempel");
+        const h = abnahmeHeute();
+        const vm = new Date(Date.UTC(Number(h.slice(0, 4)), Number(h.slice(5, 7)) - 2, 15)).toISOString().slice(0, 10);
+        execFileSync(process.execPath, [path.join(WURZEL, "e2e", "abnahme-b-seed.mjs"), raum, String(bs.id), vm],
+          { cwd: WURZEL, stdio: "inherit", env: { ...process.env, CENTRIC_DATEN: daten, CENTRIC_ABLAGE: "dateien" } });
+      }
       personenZahl = personen.length;
-      return { codes, betreiber: e.d.zugangscode };
+      const z2 = await j0("/einrichten", { verwaltung: admin, name: "Betreiber Import", bestand: `${raum}-import`, rolle: "betreiber", person: null, betrieb: 0 });
+      if (!z2.d.zugangscode) throw new Error("Einrichtung des Import-Betreibers abgelehnt (Status " + z2.s + ")");
+      return { codes, betreiber: e.d.zugangscode, betreiberImport: z2.d.zugangscode };
     };
     for (let k = 0; k < raeume; k++) {
       const r = await raumEinrichten(k);
       process.env[`${ZUGAENGE_VAR}_${k}`] = JSON.stringify(r.codes);
       process.env[`${BETREIBER_VAR}_${k}`] = r.betreiber;
-      if (k === 0) { process.env[ZUGAENGE_VAR] = JSON.stringify(r.codes); process.env[BETREIBER_VAR] = r.betreiber; }
+      process.env[`${BETREIBER_IMPORT_VAR}_${k}`] = r.betreiberImport;
+      if (k === 0) { process.env[ZUGAENGE_VAR] = JSON.stringify(r.codes); process.env[BETREIBER_VAR] = r.betreiber; process.env[BETREIBER_IMPORT_VAR] = r.betreiberImport; }
     }
     process.env[RAEUME_VAR] = String(raeume);
+    /* W238: eigener Betreiber für die Specs mit zwei neuen Betrieben (umgebung.mjs BETREIBER_ABNAHME_VAR). Ohne Demo-Bestand und
+       ohne /api/zugaenge-Aufruf; eigene Herkunft hinter den Arbeiter-Räumen. Eigener Testserver mit eigenem Datenordner: eigener
+       serverweiter Zähler der Bremse „zugaenge“. */
+    let abnahmeAdresse = BASIS;
+    if (!extern) {
+      const abnahmeDaten = await mkdtemp(path.join(tmpdir(), "centric-e2e-abnahme-")); weg.push(abnahmeDaten, `${abnahmeDaten}-zustand`);
+      abnahmeAdresse = `http://127.0.0.1:${ABNAHME_PORT}`;
+      abnahmeSrv = spawn(process.execPath, srv.spawnargs.slice(1), { cwd: WURZEL, stdio: "ignore",
+        env: { ...serverEnv, PORT: String(ABNAHME_PORT), CENTRIC_DATEN: abnahmeDaten, CENTRIC_ZUSTAND: `${abnahmeDaten}-zustand` } });
+      await wartenAuf(abnahmeAdresse);
+      process.env[ABNAHME_BASIS_VAR] = abnahmeAdresse;
+    }
+    const ab = await j("/einrichten", { verwaltung: admin, name: "Betreiber", bestand: `${RAUM}-abnahme`, rolle: "betreiber", person: null, betrieb: 0 },
+      undefined, RAEUME_HOECHSTENS, abnahmeAdresse);
+    if (!ab.d.zugangscode) throw new Error("Einrichtung des Abnahme-Betreibers abgelehnt (Status " + ab.s + ")");
+    process.env[BETREIBER_ABNAHME_VAR] = ab.d.zugangscode;
     /* WP-I7/WP-I8-Abnahme (Betreiberentscheidung 2026-11-28): zweiter, isolierter Testserver des Planers mit eigenem synthetischem Seed
        (e2e/planer-testumgebung.mjs). Seit 30.11.2026 ist PLANER_AN im Code AN: derselbe Produktions-Einstieg und derselbe Bau der
        Oberfläche wie oben, kein Test-Einstieg. Gegen einen fremden Container (Staging-Gate) nicht: dort gilt allein das Bild, und
        e2e/intelligence-planer.spec.mjs entfällt. */
     if (!extern) planerZu = (await planerTestumgebungStarten({ projekte: VIEWPORTS.map((v) => v.id), versatz, weg, dist: /** @type {string} */ (dist) })).aufraeumen;
+    /* WP-48 (Freigabebedingung 7.11): dritter, isolierter Testserver mit CENTRIC_TEILSPEICHERUNG=true NUR in diesem Kindprozess
+       (e2e/teilweg-testumgebung.mjs, Spec e2e/teilweg-echtserver.spec.mjs). Der reguläre Testserver oben bleibt mit Schalter AUS.
+       Gegen einen fremden Container (Staging-Gate) nicht: dort gilt allein das Bild, und die Spec entfällt. */
+    if (!extern) teilwegZu = (await teilwegTestumgebungStarten({ versatz, weg, dist: /** @type {string} */ (dist) })).aufraeumen;
+    /* E1 (WP-19): vierter, isolierter Testserver der Branchenmodule (e2e/module-testumgebung.mjs) mit eigenem Testbau und Test-Einstieg:
+       NUR dort stehen die zwölf Module auf „vorlaeufig“ (die Registry im Code bleibt „geplant“). Gegen einen fremden Container nicht:
+       dort gilt allein das Bild, und e2e/branchenmodule-ablauf.spec.mjs entfällt. */
+    if (!extern) moduleZu = (await moduleTestumgebungStarten({ versatz, weg })).aufraeumen;
+    /* P18-13 (WP-23 Option C): fünfter, isolierter Testserver des Entwurfsmodells (e2e/entwurf-testumgebung.mjs) mit eigenem Testbau und
+       Test-Einstieg: NUR dort ist ENTWURFSMODELL_AN true (im Code bleibt false, Gate G3). Gegen einen fremden Container nicht: dort gilt
+       allein das Bild, und e2e/entwurfsmodell-ablauf.spec.mjs entfällt. */
+    if (!extern) entwurfZu = (await entwurfTestumgebungStarten({ versatz, weg })).aufraeumen;
+    /* W69: sechster, isolierter Testserver der heute dunkel gebauten Oberflächen (e2e/dunkel-testumgebung.mjs) mit
+       CENTRIC_LOHN_FREIGABE_PERSON=true NUR in diesem Kindprozess; die übrigen Flächen legt der synthetische Seed an. Gegen einen
+       fremden Container nicht: dort gilt allein das Bild, und e2e/dunkel-flaechen.spec.mjs entfällt. */
+    if (!extern) dunkelZu = (await dunkelTestumgebungStarten({ versatz, weg, dist: /** @type {string} */ (dist) })).aufraeumen;
+    /* W153: siebter und achter, isolierter Testserver der Löschlauf-Oberfläche (e2e/loeschlauf-testumgebung.mjs): einer mit
+       CENTRIC_TEILSPEICHERUNG=true NUR in diesem Kindprozess, einer ohne Schalter; synthetischer Seed. Gegen einen fremden Container
+       nicht: e2e/w153-loeschlauf-axe.spec.mjs entfällt dort. */
+    if (!extern) loeschlaufZu = (await loeschlaufTestumgebungStarten({ versatz, weg, dist: /** @type {string} */ (dist) })).aufraeumen;
     console.log(`E2E: Server ${BASIS}, Abnahmetag ${abnahmeHeute()}${extern ? " (echte Uhr, fremder Container)" : ""}, ${raeume} Raum/Räume (je Arbeiter einer) mit Demo-Bestand aus je ${personenZahl} erfundenen Personen, Zugänge für ${ROLLEN.join(", ")}`);
   } catch (x) {
     await aufraeumen();

@@ -16,6 +16,7 @@
 
 import { fremdtextBereinigen } from "../kapsel.mjs";
 import { sperrlisteBilden, textPruefen } from "../leckpruefung.mjs";
+import { SYNONYM_GRUPPEN } from "./synonyme.mjs";
 
 /** Grenzen der Frage in Zeichen (nach dem Bereinigen gemessen wird die Roheingabe). */
 export const FRAGE_MIN = 3;
@@ -32,10 +33,10 @@ const STOPP = new Set(`aber alle als am an auch auf aus bei bin bis bitte da dan
   meine mich mir mit muss nach nicht noch nur oder ob sich sie sind so um und uns unter von vor was wann war wie wir wird wo
   wollen wuerde zu zum zur ueber`.split(/\s+/));
 
-/** Umlaute und ß falten, klein schreiben, nur Buchstaben und Ziffern. */
+/** Umlaute und ß falten (ä → ae, wie die Schreibweise ohne Umlaut; „Lücke“ und „luecke“ sind dasselbe Wort), klein schreiben, nur Buchstaben und Ziffern. */
 function falten(s) {
   return String(s).normalize("NFC").toLowerCase()
-    .replace(/ä/g, "a").replace(/ö/g, "o").replace(/ü/g, "u").replace(/ß/g, "ss")
+    .replace(/ä/g, "ae").replace(/ö/g, "oe").replace(/ü/g, "ue").replace(/ß/g, "ss")
     .replace(/[^a-z0-9]+/g, " ").trim();
 }
 
@@ -55,6 +56,26 @@ export function woerter(text) {
     if (!w || w.length < 2 || STOPP.has(w)) continue;
     aus.push(stamm(w));
   }
+  return aus;
+}
+
+/** Die Gruppen als Stämme, einmal gefaltet. */
+const GRUPPEN_STAEMME = SYNONYM_GRUPPEN.map((g) => [...new Set(g.flatMap((w) => woerter(w)))]);
+
+/** Gewicht eines Worts, das nur über die Gleichbedeutungsgruppen dazukommt (die Wörter der Frage selbst zählen 1). */
+export const GEWICHT_SYNONYM = 0.35;
+
+/**
+ * Die Suchwörter einer Frage mit Gewicht: ihre Stämme (Gewicht 1) und, je getroffener Gruppe, die Stämme der
+ * gleichbedeutenden Wörter (synonyme.mjs, Gewicht GEWICHT_SYNONYM). Fest und ohne Zufall. Die erweiterten Wörter
+ * stützen einen Treffer, verdrängen aber nie die Wörter der Frage selbst.
+ * @param {string} frage
+ * @returns {Map<string, number>}
+ */
+export function suchwoerter(frage) {
+  const q = new Set(woerter(frage));
+  const aus = new Map([...q].map((w) => [w, 1]));
+  for (const g of GRUPPEN_STAEMME) if (g.some((w) => q.has(w))) for (const w of g) if (!aus.has(w)) aus.set(w, GEWICHT_SYNONYM);
   return aus;
 }
 
@@ -95,8 +116,8 @@ export function frageBereinigen(roh) {
  * @returns {{ id: string, punkte: number }[]}   absteigend nach Punkten, bei Gleichstand nach Kennung
  */
 export function suchen(frage, korpus, max = TREFFER_MAX) {
-  const q = [...new Set(woerter(frage))];
-  if (!q.length || !korpus.length) return [];
+  const q = suchwoerter(frage);
+  if (!q.size || !korpus.length) return [];
   const dokumente = korpus.map((t) => {
     const w = [];
     for (let i = 0; i < GEWICHT_TITEL; i++) w.push(...woerter(t.titel));
@@ -111,12 +132,12 @@ export function suchen(frage, korpus, max = TREFFER_MAX) {
   const ergebnis = [];
   for (const d of dokumente) {
     let punkte = 0;
-    for (const wort of q) {
+    for (const [wort, gewicht] of q) {
       const f = d.h.get(wort) || 0;
       if (!f) continue;
       const df = dokumente.filter((x) => x.h.has(wort)).length;
       const idf = Math.log(1 + (n - df + 0.5) / (df + 0.5));
-      punkte += idf * ((f * (K1 + 1)) / (f + K1 * (1 - B + B * (d.laenge / mittel))));
+      punkte += gewicht * idf * ((f * (K1 + 1)) / (f + K1 * (1 - B + B * (d.laenge / mittel))));
     }
     if (punkte > 0) ergebnis.push({ id: d.id, punkte: Math.round(punkte * 1e6) / 1e6 });
   }

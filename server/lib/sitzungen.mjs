@@ -53,8 +53,10 @@
    ========================================================================== */
 
 import { getStore } from "./ablage.mjs";
+import { dauerhaftUnlesbar } from "./konten.mjs";
 import { ablaufUrteil, verlaengernFaellig } from "./lebendigkeit.mjs";
 import { betreiberZweifaktorPflicht } from "./umgebung.mjs";
+import { betreiberHerkunftWiderrufen, leitungHerkunftWiderrufen } from "./schutz.mjs";
 import { createHash, randomBytes } from "node:crypto";
 
 /** Die Ablage der Sitzungen. Auch für die Aufrufer, die `sk:`-Schlüssel
@@ -63,6 +65,39 @@ export const sitzungsSpeicher = () =>
   getStore({ name: "centric-sitzungen", consistency: "strong" });
 
 const hash = (s) => createHash("sha256").update(String(s)).digest("hex");
+
+/** @type {Map<string, {hoechst: number, kette: Promise<void>}>} */
+const aktivitaetsReihen = new Map();
+
+/** Schreibt `ta:<id>` je Sitzung der Reihe nach und nie rückwärts (monoton und ohne Rücksprung). */
+function aktivitaetFortschreiben(speicher, id, nun) {
+  let lauf = aktivitaetsReihen.get(id);
+  if (!lauf) {
+    lauf = { hoechst: 0, kette: Promise.resolve() };
+    aktivitaetsReihen.set(id, lauf);
+  }
+  if (nun <= lauf.hoechst) return;
+  lauf.hoechst = nun;
+  const eintrag = lauf;
+  const kette = eintrag.kette
+    .then(() => {
+      if (eintrag.hoechst !== nun) return undefined;
+      return speicher.setJSON(`ta:${id}`, { zuletzt: nun });
+    })
+    .catch(() => {});
+  eintrag.kette = kette;
+  kette.then(() => {
+    if (eintrag.kette === kette && aktivitaetsReihen.get(id) === eintrag) {
+      aktivitaetsReihen.delete(id);
+    }
+  });
+}
+
+/** Verhindert, dass ein noch wartender `ta:`-Schreibvorgang nach dem Beenden losläuft. */
+function aktivitaetStoppen(id) {
+  const lauf = aktivitaetsReihen.get(id);
+  if (lauf) lauf.hoechst = Infinity;
+}
 
 /** Zwölf Stunden für alle, zwei für den Betreiber. */
 export const DAUER_STANDARD = 1000 * 60 * 60 * 12;
@@ -73,6 +108,44 @@ export const RUHE = 30 * 60 * 1000;
 export function merkmalAus(req) {
   const kopf = (req && req.headers && req.headers.get("authorization")) || "";
   return kopf.startsWith("Bearer ") ? kopf.slice(7) : null;
+}
+
+/**
+ * Gibt es zum Merkmal der Anfrage überhaupt einen Sitzungseintrag? Keine Anmeldung: nur die Vorfrage, ob ein großer
+ * Rumpf eingelesen wird (server.mjs). Ändert nichts; die Prüfung der Sitzung bleibt beim Handler.
+ * @param {Record<string, string|string[]|undefined>} koepfe  Kopfzeilen der Anfrage (Node)
+ */
+export async function sitzungBekannt(koepfe) {
+  const token = merkmalAus({ headers: { get: (n) => koepfe[n] || null } });
+  if (!token) return false;
+  const s = sitzungsSpeicher();
+  return !!(await s.getMetadata(`t:${hash(token)}`)) || !!(await s.getMetadata(`sk:${hash(token)}`));
+}
+
+/**
+ * Raum und Betrieb zum Merkmal einer nicht abgelaufenen Sitzung, nur zum Einteilen der Last (server.mjs) — keine
+ * Anmeldung, ändert und löscht nichts. Widerruf und Rechte prüft weiter der Handler.
+ * @param {Record<string, string|string[]|undefined>} koepfe
+ * @returns {Promise<{sitzung: string, raum: string, betrieb: string}|null>}  null = keine gültige Sitzung
+ * @throws bei einem Lesefehler
+ */
+export async function sitzungsRaum(koepfe, jetzt = Date.now()) {
+  const token = merkmalAus({ headers: { get: (n) => koepfe[n] || null } });
+  if (!token) return null;
+  const id = hash(token);
+  const lesen = (k) => sitzungsSpeicher().get(k, { type: "json" });   // Lesefehler wirft: nicht „unbekannt“
+  let s = await lesen(`t:${id}`);
+  if (s) {
+    const gebunden = Object.prototype.hasOwnProperty.call(s, "herkunft");
+    const urteil = ablaufUrteil(s, jetzt, { streng: false, ruhe: gebunden ? Infinity : RUHE,
+      aktivitaet: gebunden ? null : await lesen(`ta:${id}`) });
+    if (urteil.abgelaufen) return null;
+  } else {
+    s = await lesen(`sk:${id}`);
+    if (!s || !(Number.isFinite(s.bis) && s.bis >= jetzt)) return null;
+  }
+  const raum = String(s.bestand ?? "");
+  return { sitzung: id.slice(0, 32), raum, betrieb: `${raum}|${s.mandantId ?? s.betrieb ?? ""}` };
 }
 
 /** Die Dauer, die zu einer Rolle gehört. */
@@ -97,7 +170,7 @@ export async function sitzungLesen(req, { jetzt = Date.now } = {}) {
      nurSicherung. */
   const sk = await sitzungen.get(`sk:${hash(token)}`, { type: "json" }).catch(() => null);
   if (sk) {
-    if (sk.bis < jetzt()) { await sitzungen.delete(`sk:${hash(token)}`); return null; }
+    if (!(Number.isFinite(sk.bis) && sk.bis >= jetzt())) { await sitzungen.delete(`sk:${hash(token)}`).catch(() => {}); return null; }
     /* SI-P1: Für einen widerrufenen Schlüssel besteht ein Vermerk (skw:), der ihn endgültig ausschließt, auch wenn
        sein Datensatz wieder da ist (zurückgespieltes Konto, nicht gelöschter Rest). Ein Lesefehler am Vermerk ist
        keine Erlaubnis: im Zweifel nicht anmelden. */
@@ -147,7 +220,7 @@ export async function sitzungLesen(req, { jetzt = Date.now } = {}) {
      Käme dieser Schreibvorgang nach einer Sperre an, legte er höchstens ein
      `ta:` an, das nichts erlaubt — nie die Sitzung selbst. */
   if (!gebunden && verlaengernFaellig(s, aktiv, nun)) {
-    sitzungen.setJSON(`ta:${id}`, { zuletzt: nun }).catch(() => {});
+    aktivitaetFortschreiben(sitzungen, id, nun);
   }
   return s;
 }
@@ -182,11 +255,13 @@ export async function sitzungAnlegen(felder, dauerMs, { jetzt = Date.now } = {})
  */
 export async function sitzungBeenden(token) {
   if (!token) return false;
+  const id = hash(token);
+  aktivitaetStoppen(id);
   try {
-    await sitzungsSpeicher().delete(`t:${hash(token)}`);
+    await sitzungsSpeicher().delete(`t:${id}`);
     /* Die Autorität ist weg — das ist der Widerruf. Die Aktivität räumt der
        Rest nach; bleibt sie liegen, ist sie eine Waise, die nichts erlaubt. */
-    await sitzungsSpeicher().delete(`ta:${hash(token)}`).catch(() => {});
+    await sitzungsSpeicher().delete(`ta:${id}`).catch(() => {});
     return true;
   } catch { return false; }
 }
@@ -199,6 +274,7 @@ export async function sicherungsschluesselEntfernen(token) {
 
 /** Autorität zuerst, dann Aktivität; Fehler stören den Aufrufer nicht. */
 async function sitzungWeg(speicher, id) {
+  aktivitaetStoppen(id);
   try { await speicher.delete(`t:${id}`); } catch { /* bleibt liegen, läuft ab */ }
   try { await speicher.delete(`ta:${id}`); } catch { /* Waise, harmlos */ }
 }
@@ -210,10 +286,14 @@ async function sitzungWeg(speicher, id) {
  *
  * Fehler bei einzelnen Dateien stoppen den Lauf nicht; sie werden gezählt.
  *
+ * `beschaedigteUebergehen`: Ein dauerhaft unlesbarer Datensatz zählt nicht als Fehler (er trägt keine Anmeldung; die
+ * Rückkehr einer Person soll nicht an fremden Schäden scheitern).
+ *
  * @param {(satz: any) => boolean} passt
+ * @param {{beschaedigteUebergehen?: boolean}} [wahl]
  * @returns {Promise<{beendet: number, fehler: number}>}
  */
-export async function sitzungenBeendenWenn(passt) {
+export async function sitzungenBeendenWenn(passt, { beschaedigteUebergehen = false } = {}) {
   const speicher = sitzungsSpeicher();
   let beendet = 0, fehler = 0;
   let blobs;
@@ -222,9 +302,15 @@ export async function sitzungenBeendenWenn(passt) {
   for (const b of blobs) {
     let satz = null;
     try { satz = await speicher.get(b.key, { type: "json" }); }
-    catch { fehler++; continue; }
+    catch (e) { if (!(beschaedigteUebergehen && dauerhaftUnlesbar(e))) fehler++; continue; }
     if (!satz || typeof satz !== "object" || !passt(satz)) continue;
+    /* ABN-S2-a Stufe 2: Endet eine Betreibersitzung (Sperre, Faktorwechsel, alle Sitzungen), gelten die bekannten
+       Herkünfte ihres Codes nicht mehr (schutz.mjs) — vor dem Löschen, auch wenn das Löschen scheitert. */
+    if (satz.rolle === "betreiber") betreiberHerkunftWiderrufen(typeof satz.konto === "string" && satz.konto ? [satz.konto] : undefined);
+    /* Ebenso die bekannten Leitungsherkünfte des Codes (je Code vermerkt; ohne Code nichts, kein Widerruf fremder). */
+    else if (typeof satz.konto === "string" && satz.konto) leitungHerkunftWiderrufen([satz.konto]);
     try {
+      aktivitaetStoppen(b.key.slice(2));
       await speicher.delete(b.key);
       beendet++;
       await speicher.delete(`ta:${b.key.slice(2)}`).catch(() => {});
@@ -242,6 +328,7 @@ export async function sitzungenBeendenWenn(passt) {
  */
 export async function sitzungBeendenPerId(id) {
   if (typeof id !== "string" || !/^[0-9a-f]{64}$/.test(id)) return false;
+  aktivitaetStoppen(id);
   try {
     await sitzungsSpeicher().delete(`t:${id}`);
     await sitzungsSpeicher().delete(`ta:${id}`).catch(() => {});

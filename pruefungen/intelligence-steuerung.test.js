@@ -585,19 +585,19 @@ describe("Betriebsrat-Pause", () => {
     expect(KI(r4.bestand).pause.aktiv).toBe(true);
     expect(intelligenceErlaubt(r4.m, "F3", "leitung", AN)).toBe(false);
   });
-  it("Schalter CENTRIC_KI_BR_PAUSE: Vorgabe aus, nur genau „true“ schaltet ein; aus = Betriebsrat schreibt nirgends (403 wie bisher)", () => {
-    ohneSchalter(undefined, () => expect(kiBetriebsratPauseAn()).toBe(false));
-    for (const w of ["", "1", "TRUE", "True", "yes", "ja", "an", " true", "true "]) ohneSchalter(w, () => expect(kiBetriebsratPauseAn(), w).toBe(false));
-    ohneSchalter("true", () => expect(kiBetriebsratPauseAn()).toBe(true));
+  it("Schalter CENTRIC_KI_BR_PAUSE: Vorgabe an (19.12.2026), nur genau „aus“ schaltet ab (dann 403 wie bisher)", () => {
+    ohneSchalter(undefined, () => expect(kiBetriebsratPauseAn()).toBe(true));
+    for (const w of ["", "1", "TRUE", "True", "yes", "ja", "an", "true", " aus", "aus "]) ohneSchalter(w, () => expect(kiBetriebsratPauseAn(), w).toBe(true));
+    ohneSchalter("aus", () => expect(kiBetriebsratPauseAn()).toBe(false));
     const b = bereit();
-    for (const w of [undefined, "", "TRUE", "1"]) ohneSchalter(w, () => {
+    ohneSchalter("aus", () => {
       const r = schreibe("betriebsrat", setze({ pause: { aktiv: true } }), b);
-      expect(r.abgewiesen, String(w)).toBe(true);
+      expect(r.abgewiesen, "aus").toBe(true);
       expect(KI(r.bestand).pause).toBeUndefined();
       const neu = kopie(b); neu.mandanten[0].einstellungen.kiSteuerung.pause = { aktiv: true };
-      expect(zusammenfuehren(b, neu, SITZ.betriebsrat), String(w)).toBeNull();
+      expect(zusammenfuehren(b, neu, SITZ.betriebsrat), "aus").toBeNull();
     });
-    ohneSchalter(undefined, () => {
+    ohneSchalter("aus", () => {
       const ja = schreibe("leitung", setze({ betriebsratFrage: { antwort: "ja" } }), b);
       expect(KI(ja.bestand).leitungPause.aktiv).toBe(true);
       expect(KI(ja.bestand).pause).toBeUndefined();

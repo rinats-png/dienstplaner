@@ -443,7 +443,7 @@ describe("R10: Schreibweg — Rufbereitschafts-Merker nur mit Form ruf (neu oder
     expect(f).toMatchObject({ feld: "mandanten[0].dienstarten[1]" });
     expect(f.grund).toContain("„Dienst 1“");
     expect(f.grund).toMatch(/nicht von Ruhezeit und Tageshöchstarbeitszeit aus/);
-    expect(f.grund).toMatch(/„Rufbereitschaft“ oder entfernen Sie den Merker/);
+    expect(f.grund).toMatch(/„Rufbereitschaft“ oder entferne den Merker/);
     expect(bestandRufmerkerFehler(B({ form: "regel" }), B({ form: "regel", ruhezeitNeutral: true }))).toMatchObject({ feld: "mandanten[0].dienstarten[0]" });
     expect(bestandRufmerkerFehler(B({ form: "ruf", rufbereitschaft: true, ruhezeitNeutral: true }), B({ form: "regel", rufbereitschaft: true, ruhezeitNeutral: true })))
       .toMatchObject({ feld: "mandanten[0].dienstarten[0]" });

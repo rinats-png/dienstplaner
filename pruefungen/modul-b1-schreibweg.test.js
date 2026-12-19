@@ -1,9 +1,10 @@
 /* ==========================================================================
-   WP-19 B1 — Schreibwege der fünf älteren Module im Status „geplant“ geschlossen
+   WP-19 B1 — Schreibwege der fünf älteren Module: im Status „geplant“ geschlossen,
+   mit der echten Registry („vorlaeufig“, Betreiberentscheidung 2026-12-02) je Rolle offen
 
    Posten, Bereichsplan, geteilter Dienst, Anlagen und Maschinenqualifikation
    speicherten bis zu diesem Paket Daten, obwohl ihr Status in der Registry
-   „geplant“ ist (Befund B1, docs/acc45/WP-19-MODULABNAHME.md). Jetzt fragt die
+   „geplant“ war (Befund B1, docs/acc45/WP-19-MODULABNAHME.md). Jetzt fragt die
    Registerwache (server/lib/modul-altwege.mjs) im einen Modulschreibweg —
    dieselbe Regel und Antwort wie bei den neueren Modulen (modul-wege.mjs).
 
@@ -13,17 +14,18 @@
    Schichtverantwortung, Beschäftigte, Betriebsrat, Betreiber, Demo-Leitung,
    Demo-Planung) × fünf Module × beide Wege:
 
-     A  Registry echt („geplant“): nichts gespeichert, Leitung & Co. 403 mit
-        dem Text der neueren Module; Kern bleibt frei; Altbestand unverändert
-        und lesbar.
-     B  Prüfmodus „vorlaeufig“ (nur hier: Registry-Kopie über vi.doMock,
-        frisch geladene Servermodule): Schreiben wie dokumentiert je Rolle
-        (Planung/Leitung/Kundenrolle/Demo; Schichtverantwortung nur
-        Bereichsplan der eigenen Einheit; Beschäftigte, Betriebsrat,
-        Betreiber nie).
+     A  Status „geplant“ (fail-closed-Pfad; Registry-Kopie über vi.doMock,
+        frisch geladene Servermodule): nichts gespeichert, Leitung & Co. 403
+        mit dem Text der neueren Module; Kern bleibt frei; Altbestand
+        unverändert und lesbar. Dasselbe für die Nachreviews F1/F2 und das
+        Delta-Review.
+     B  „vorlaeufig“ — echte Registry und Registry-Kopie: Schreiben wie
+        dokumentiert je Rolle (Planung/Leitung/Kundenrolle/Demo;
+        Schichtverantwortung nur Bereichsplan der eigenen Einheit;
+        Beschäftigte, Betriebsrat, Betreiber nie).
      C  Unbekannter, fehlender oder unsinniger Status: geschlossen.
 
-   Die Registry in server/lib/branchenmodule.mjs bleibt „geplant“ (geprüft).
+   Die Registry in server/lib/branchenmodule.mjs steht auf „vorlaeufig“ mit Abnahme (geprüft); Kopien gibt es nur im Test.
    Aufruf: npm run pruefung:modul-b1
    ========================================================================== */
 import { describe, it, expect, beforeAll, afterAll, vi } from "vitest";
@@ -215,9 +217,17 @@ afterAll(async () => {
 const B1_TEXT = /Branchenmodul (posten|bereichsplan|geteilterdienst|anlagen|maschinenqual) wirkt in diesem Betrieb nicht/;
 
 /* ======================================================================== */
-describe("A — Registry echt („geplant“): nichts gespeichert, für jede Rolle, beide Wege", { timeout: 300000 }, () => {
-  it("die Registry steht für alle fünf Module auf „geplant“ (dieses Paket ändert keinen Status)", () => {
-    for (const id of MODULE) expect(BRANCHENMODULE.find((x) => x.id === id).status, id).toBe("geplant");
+describe("A — Status „geplant“ (Registry-Kopie, fail-closed): nichts gespeichert, für jede Rolle, beide Wege", { timeout: 300000 }, () => {
+  beforeAll(async () => { S = await server(() => "geplant"); }, 120000);
+  afterAll(async () => { S = await server(null); }, 120000);
+  it("die frisch geladene Registry-Kopie steht für alle fünf Module auf „geplant“; die echte Registry steht auf „vorlaeufig“ mit Abnahme", () => {
+    for (const id of MODULE) expect(S.BM.BRANCHENMODULE.find((x) => x.id === id).status, id).toBe("geplant");
+    for (const id of MODULE) {
+      const x = BRANCHENMODULE.find((y) => y.id === id);
+      expect(x.status, id).toBe("vorlaeufig");
+      expect(x.abnahme?.datum, id).toBe("2026-12-02");
+      expect(x.abnahme?.nachweis.trim().length, id).toBeGreaterThan(0);
+    }
   });
   for (const weg of ["voll", "teil"]) {
     it(`${weg === "voll" ? "PUT /api/bestand" : "POST /api/bestand/teile"}: alle Rollen × fünf Module — Moduldaten unverändert, Leitung & Co. 403 wie die neueren Module`, async () => {
@@ -287,7 +297,9 @@ describe("A — Registry echt („geplant“): nichts gespeichert, für jede Rol
 });
 
 /* ======================================================================== */
-describe("Nachreview F1/F2 — doppelte Kennungen und Ausnahmeweg mit Zusatzinhalt", { timeout: 300000 }, () => {
+describe("Nachreview F1/F2 — doppelte Kennungen und Ausnahmeweg mit Zusatzinhalt (Status „geplant“, Registry-Kopie)", { timeout: 300000 }, () => {
+  beforeAll(async () => { S = await server(() => "geplant"); }, 120000);
+  afterAll(async () => { S = await server(null); }, 120000);
   const KX = { id: "kx", name: "Befähigt Presse Alt", art: "geraet", betriebsmittelId: "bm1", wiederholungMonate: 12, befaehigtePerson: true,
     stufe: "", freigabeStelle: "", grundlage: "", pflichtFuer: [], zugedacht: [] };
   const KX_PLAIN = { id: "kx", name: "Tor", art: "geraet", betriebsmittelId: "bm2", wiederholungMonate: null, stufe: "", freigabeStelle: "", grundlage: "",
@@ -371,7 +383,9 @@ describe("Nachreview F1/F2 — doppelte Kennungen und Ausnahmeweg mit Zusatzinha
 });
 
 /* ======================================================================== */
-describe("Delta-Review — Altbestand mit doppelten Kennungen sperrt den Betrieb nicht", { timeout: 300000 }, () => {
+describe("Delta-Review — Altbestand mit doppelten Kennungen sperrt den Betrieb nicht (Status „geplant“, Registry-Kopie)", { timeout: 300000 }, () => {
+  beforeAll(async () => { S = await server(() => "geplant"); }, 120000);
+  afterAll(async () => { S = await server(null); }, 120000);
   const ALTFAELLE = {
     "zwei Einheiten e1 mit verschiedenen Bereichen": (m) => { m.einheiten = [m.einheiten[0], { ...m.einheiten[0], bereiche: [{ id: "b5", name: "Andere" }] }, m.einheiten[1]]; },
     "Dienstart GA mit und ohne zweiten Abschnitt": (m) => { m.dienstarten = [...m.dienstarten, { ...m.dienstarten[1], zweiterAbschnitt: null }]; },
@@ -416,30 +430,49 @@ describe("Delta-Review — Altbestand mit doppelten Kennungen sperrt den Betrieb
 });
 
 /* ======================================================================== */
-describe("B — Prüfmodus „vorlaeufig“ (Registry-Kopie nur im Test): Schreiben wie dokumentiert je Rolle", { timeout: 300000 }, () => {
-  beforeAll(async () => { S = await server(() => "vorlaeufig"); }, 120000);
-  afterAll(async () => { S = await server(null); }, 120000);
-  it("die frisch geladene Registry-Kopie steht auf „vorlaeufig“, die Datei bleibt „geplant“", () => {
-    for (const id of MODULE) expect(S.BM.BRANCHENMODULE.find((x) => x.id === id).status, id).toBe("vorlaeufig");
-    for (const id of MODULE) expect(BRANCHENMODULE.find((x) => x.id === id).status, id).toBe("geplant");
-  });
-  for (const weg of ["voll", "teil"]) {
-    it(`${weg === "voll" ? "PUT /api/bestand" : "POST /api/bestand/teile"}: Planung, Leitung, Kundenrolle, Demo speichern; SV nur Bereichsplan; Beschäftigte, Betriebsrat, Betreiber nie`, async () => {
-      for (const modul of MODULE) for (const k of ALLE) {
-        const { r, vorher, nachher } = await versuch(k, modul, weg);
-        const wo = `${weg} ${modul} ${k} → ${r.status} ${String(r.text || r.fehler || "").slice(0, 160)}`;
-        if (SCHREIBT(k, modul)) {
-          expect(r.status, wo).toBe(200);
-          expect(GESPEICHERT[modul](nachher), wo).toBe(true);
-        } else {
-          expect(GESPEICHERT[modul](nachher), wo).toBe(false);
-          expect(modulteile(nachher), wo).toEqual(modulteile(vorher));
+for (const [variante, status] of [["Registry-Kopie nur im Test", () => "vorlaeufig"], ["echte Registry", null]]) {
+  describe(`B — „vorlaeufig“ (${variante}): Schreiben wie dokumentiert je Rolle`, { timeout: 300000 }, () => {
+    beforeAll(async () => { S = await server(status); }, 120000);
+    afterAll(async () => { S = await server(null); }, 120000);
+    it("die geladene Registry steht für alle fünf Module auf „vorlaeufig“; die Datei ebenfalls (seit 2026-12-02)", () => {
+      for (const id of MODULE) expect(S.BM.BRANCHENMODULE.find((x) => x.id === id).status, id).toBe("vorlaeufig");
+      for (const id of MODULE) expect(BRANCHENMODULE.find((x) => x.id === id).status, id).toBe("vorlaeufig");
+    });
+    for (const weg of ["voll", "teil"]) {
+      it(`${weg === "voll" ? "PUT /api/bestand" : "POST /api/bestand/teile"}: Planung, Leitung, Kundenrolle, Demo speichern; SV nur Bereichsplan; Beschäftigte, Betriebsrat, Betreiber nie`, async () => {
+        for (const modul of MODULE) for (const k of ALLE) {
+          const { r, vorher, nachher } = await versuch(k, modul, weg);
+          const wo = `${weg} ${modul} ${k} → ${r.status} ${String(r.text || r.fehler || "").slice(0, 160)}`;
+          if (SCHREIBT(k, modul)) {
+            expect(r.status, wo).toBe(200);
+            expect(GESPEICHERT[modul](nachher), wo).toBe(true);
+          } else {
+            expect(GESPEICHERT[modul](nachher), wo).toBe(false);
+            expect(modulteile(nachher), wo).toEqual(modulteile(vorher));
+          }
+          expect(String(r.text || ""), wo).not.toMatch(B1_TEXT);
         }
-        expect(String(r.text || ""), wo).not.toMatch(B1_TEXT);
+      });
+    }
+    it("je Betrieb gesteuert: Modul im Betrieb ausgeschaltet oder Paket nicht gebucht — Leitung speichert nicht (403, Registerwache)", async () => {
+      for (const [was, aendern] of [
+        ["ausgeschaltet", (m) => { for (const id of MODULE) m.einstellungen.branchenmodule[id] = { an: false, eingeschaltetAm: "2026-10-01T08:00:00.000Z" }; }],
+        ["Paket nicht gebucht", (m) => { m.pakete = []; }],
+      ]) {
+        const { name, token } = await raum("LT", aendern);
+        const vorher = await gespeichertM(name);
+        const g = await anfrage("/api/bestand", { token });
+        const b = kopie(g.bestand);
+        const m = b.mandanten[0];
+        for (const [feld, fn] of Object.entries(AENDERUNG.posten)) m[feld] = fn(kopie(m[feld]));
+        const r = await anfrage("/api/bestand", { methode: "PUT", token, rumpf: { bestand: b, etag: g.etag, durch: "Pruefung" } });
+        expect(r.status, `${was} ${String(r.text || "").slice(0, 140)}`).toBe(403);
+        expect(GESPEICHERT.posten(await gespeichertM(name)), was).toBe(false);
+        expect(modulteile(await gespeichertM(name)), was).toEqual(modulteile(vorher));
       }
     });
-  }
-});
+  });
+}
 
 /* ======================================================================== */
 describe("C — Status unbekannt, fehlend oder unsinnig: geschlossen (fail-closed)", { timeout: 300000 }, () => {

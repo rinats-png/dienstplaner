@@ -276,7 +276,7 @@ const IBAN = /[A-Z]{2}\d{2}[A-Z0-9]{11,30}/;
 const VERBOTENE_SCHLUESSEL = new Set(["vorname", "nachname", "name", "kuerzel", "email", "mail", "telefon", "mobil", "handy",
   "anschrift", "adresse", "strasse", "plz", "geburtstag", "geburtsdatum", "personalnummer", "iban", "bic", "steuerid",
   "sozialversicherung", "notiz", "notizen", "bemerkung", "anmerkung", "kommentar", "grund", "begruendung", "diagnose",
-  "mutterschutz", "schwerbehindert", "einwilligungen", "mutterschutzeinwilligungen", "einschraenkungen",
+  "mutterschutz", "schwerbehindert", "zusatzurlaubsbv", "urlaubvorarbeitgeber", "einwilligungen", "mutterschutzeinwilligungen", "einschraenkungen",
   "planungsregeln", "pushschluessel", "kalendergeheim", "kalenderverweis", "zustellung", "token", "passwort", "code",
   "lat", "lng", "lon", "latitude", "longitude", "koordinaten", "radius", "raum", "betrieb", "mandant", "mandanten",
   "aliaskarte", "karte", "eintraege", "personid", "person", "sitzung", "session", "schluessel"]);

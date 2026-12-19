@@ -20,6 +20,7 @@
 
    Keine Uhr im Prüfwert, kein Netz.
    ========================================================================== */
+import { ohneSchriftNachtrag } from "./v4-schrift-nachtrag.js"; import { ohneImeNachtrag } from "./v4-rahmen-nachtrag.mjs";   // V4-Tokens Version 2: Instrument Sans (Kommentar dort)
 import { describe, it, expect } from "vitest";
 import { readFileSync } from "node:fs";
 import path from "node:path";
@@ -31,6 +32,13 @@ import { RechtFenster } from "../src/rechtstexte.jsx";
 import { kontrastVon } from "../src/gestalt/lesbar.js";
 import { v4AlsAltePalette, V4_UEBERLAGERUNG, V4_SCHATTEN } from "../src/v4/tokens.js";
 import { regelStufe, stufenIn, ladeBasisFixture, abgleichMitFixture, gitGegenprobe, sha256 } from "./v4-radiusstufen.mjs";
+import { ohneZugangstoer } from "./zugangstoer-nachtrag.mjs";
+import { ohneLuecken1212 } from "./luecken-1212-nachtrag.mjs";   // 12.12.: kleine Lücken aus den Browserdurchgängen, Kommentar dort
+import { ohneKleinkram1213 } from "./kleinkram-1213-nachtrag.mjs";   // 13.12.: kleine Befunde, Kommentar dort
+import { ohneAnmeldefokus1218 } from "./anmeldefokus-1218-nachtrag.mjs";   // 18.12.: Fokus nach abgewiesener Anmeldung, Kommentar dort
+import { ohneW4bUxTeilweg } from "./w4b-ux-teilweg-1218-nachtrag.mjs";   // 18.12.: GET /starten/modus erst bei freigegebenen Rechtstexten
+import { ohneDemoHinweis1213 } from "./demo-hinweis-1213-nachtrag.mjs";   // 13.12.: 2A, Kommentar dort
+import { neuW107, ohneNeuW107, befundeNeuW107 } from "./w107-nachtrag.mjs";   // W107: Zuordnung nach dem ersten Navigationsweg
 
 const WURZEL = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const lies = (d) => readFileSync(path.join(WURZEL, d), "utf8").replace(/\r\n/g, "\n");
@@ -128,14 +136,236 @@ const RE_ATTRIBUT = /\b(id|htmlFor|type|name|autoComplete|autoFocus|autoCapitali
 const attributeIn = (text) => [...text.matchAll(RE_ATTRIBUT)].map((m) => `${m[1]}=${m[2]}`);
 /** Basis b9ab081a (git show, LF): Anzahl und SHA-256 der Attributliste je sicherheitsrelevanter Datei. */
 const ATTRIBUTE_BASIS = {
-  [MAIN]: [39, "35dafb58599dca7109602bc23e780c0f3c7b0bde5fb2f5443fbda1117fb9c24e"],
-  [ZF]: [9, "160120425a451d265dcf1d316e5daf5414327b96a66652497e35313923a16802"],
-  [VERLUST]: [50, "0379880bc936563cb43690c2ee6b442e41466e717630268878ebf7b3d8db0931"],
+  [MAIN]: [40, "73807bc50a0a65ffb80b976a698c12af079713edd8fc6d8a783a1b627f004604"],
+  /* Pin-Neubasierung 2026-12-02: Betreiber-Ersteinrichtung des zweiten Faktors in der Anmeldemaske (Betreiberentscheidung),
+     nur Logik, keine Form-/Farbwerte. betreiber-2fa.jsx: 9 → 10 Attribute (neues Hinweisfeld, Attributliste neu gemessen). */
+  /* Pin-Neubasierung 2026-12-11 (Nr. 47, geführte 2FA-Einrichtung): betreiber-2fa.jsx 10 → 11 Attribute — genau eines neu, `disabled={!abgelegt}`
+     am Knopf „Weiter“ (kein Weiter vor dem Haken „Wiederherstellungscodes abgelegt“); die übrigen zehn unverändert in Reihenfolge. */
+  [ZF]: [11, "bb6ef8839109e18b91fc3f9d9dc6a7162b4166cedffa77b32b0ad121e262a370"],
+  /* Pin-Neubasierung 2026-12-03 (W6c, I.11): Hinweis „Träger nicht benachrichtigt" in der Freigabe — 50 → 51 (role="alert"). */
+  [VERLUST]: [51, "8be40f89b266ae55e8ec6837269ba0f5f66fb3e232cb0d801eb04a48f33d4e04"],
   [ANMELDUNG]: [1, "1bef8392e6dae3a3727c6548c17c852965d385dd2a019294291344e070c54cb2"],
+};
+
+/** Pin-Neubasierung 2026-12-02: Betreiber-Ersteinrichtung des zweiten Faktors in der Anmeldemaske (Betreiberentscheidung),
+ *  nur Logik, keine Form-/Farbwerte. Für genau diese zwei Dateien gilt statt des Basis-Hashes b9ab081a der Hash des
+ *  zurückgerechneten Neustands. Die Fixture bleibt unverändert, damit die Git-Gegenprobe (Fixture = git show Basis) gültig bleibt. */
+/* Pin-Neubasierung 2026-12-03 (W5, Auftrag des Koordinators: Oberfläche für Registrierung und Konto-Anmeldung):
+   main.jsx bedient den Bestätigungslink /verifizieren und bindet KontoEinstieg/VerifizierenSeite aus src/konto.jsx ein.
+   Nur Logik und Einbindung — keine Form-/Farbwerte, keine neuen Inline-Stile, Attributliste unverändert (39).
+   Pin-Neubasierung 2026-12-03 (W6b, Passwort zurücksetzen): main.jsx bedient zusätzlich den Rücksetzlink /zuruecksetzen
+   (ZuruecksetzenSeite aus src/konto.jsx) an derselben Stelle — nur Logik, keine Form-/Farbwerte, keine Inline-Stile.
+   Pin-Neubasierung 2026-12-03 (W3, Belegfahrt Betreiber-Anmeldemaske): main.jsx und betreiber-2fa.jsx neu gemessen — nur Logik
+   (anmeldeFaktorLage: unter Pflicht ohne Faktor Einrichtung aufklappen statt Codefeld; standNachBestaetigung: Zahl der
+   Wiederherstellungscodes), keine Form-/Farbwerte, Attributliste unverändert (Test unten).
+   Pin-Neubasierung 2026-12-03 (W6c, Sicherheitsauftrag I.11): verlustweg.jsx zeigt der Freigebenden, dass der Träger nicht
+   benachrichtigt werden konnte (vorhandener KASTEN-Stil, role="alert") — keine Form-/Farbwerte, keine neuen Inline-Stile.
+   Pin-Neubasierung 2026-12-03 (W4, Auftrag des Koordinators, Designreferenz 42): rechtstexte.jsx zeigt die Rechtstexte in
+   der Anwendung (Rechtliches mit flaeche) als Karten mit Symbol und Pfeil — eigener Zweig vor der bisherigen Darstellung,
+   die das Rechtsfenster der Anmeldung unverändert nutzt. Aussehen nur über Klassen in src/v4/app-stil.js (Tokens): keine
+   Form-/Farbwerte, keine neuen Inline-Stile (Zahl 290 unten unverändert), Radiusstufen unverändert (3).
+   Prüfung des neuen Zweigs: pruefungen/w4-kopf-und-verwaltung.test.js.
+   Pin-Neubasierung 2026-12-03 (W12, E-6 E6-2, Koordinatorentscheidung Zustand 3/Preis): main.jsx nur Text — der Rechner zeigt
+   unter Zustand 5 {p.preisText} („Preis nicht festgelegt“) statt „in Vorbereitung“, die Selbststart-Texte nennen die Module
+   (alle technisch fertig, im Pilot freischaltbar) statt „in Vorbereitung“. Keine Form-/Farbwerte, keine neuen Inline-Stile,
+   Attributliste unverändert. Prüfung des Inhalts: pruefungen/modul-e6-paketstand.test.js.
+   Pin-Neubasierung 2026-12-03 (W11, Review W14 I-1/I-2): verlustweg.jsx nur Text im bestehenden Hinweis „nicht
+   benachrichtigt“ — „vom Anbieter angenommen“ statt „kein Konto, keine Push-Anmeldung“ und ein Satz für Altfälle
+   (Fragment ohne Attribute). Keine Form-/Farbwerte, keine Inline-Stile, Attributliste unverändert (51). Prüfung des
+   Inhalts: pruefungen/verlustweg-oberflaeche.test.js, pruefungen/e7-abschluss.test.js (I-2).
+   Pin-Neubasierung 2026-12-03 (W12, W14 M-2, Koordinator: öffentliche Preisanzeigen gleich): der App-Rechner zeigt den
+   Stufenhinweis aus FREIGABE_STAND/websitePreise (oeffentlicherPreishinweis aus stufen.js) — ein Absatz <p><strong> ohne
+   Inline-Stil und ohne Attribut; Import um einen Namen erweitert. Keine Form-/Farbwerte, Inline-Stile (290) und
+   Attributliste (39) unverändert. Prüfung des Inhalts: pruefungen/preise-verdrahtung.test.js.
+   Pin-Neubasierung 2026-12-03 (W12, Koordinator: App und Website widersprechen sich nicht, CP-717-C2): der App-Rechner gibt
+   vor der Rechtsfreigabe von Vertrag und AGB keine Zusagen mehr (Gratis-Zugänge, Kündigungsfrist, Einrichtungsgebühr,
+   Export, Testzeit) — nur Wortlaut in vorhandenen Texten, keine Form-/Farbwerte, Inline-Stile und Attributliste
+   unverändert. Prüfung des Inhalts: pruefungen/app-rechner-zusagen.test.js.
+   Pin-Neubasierung 2026-12-03 (W12, Koordinator: Testzeitraum aus der Quelle, die der Server durchsetzt): Selbststart und
+   Einstieg zeigen {TESTTAGE} (server/lib/testbetrieb.mjs über stufen.js) statt des Literals 30; Import um einen Namen
+   erweitert. Nur Text, Inline-Stile und Attributliste unverändert. Prüfung: pruefungen/app-rechner-zusagen.test.js.
+   Pin-Neubasierung 2026-12-03 (W12, W14 M-2/M-3): jeder Betrag im Rechner trägt die Kennzeichnung aus FREIGABE_STAND
+   (<Kennz>, nur className, kein Inline-Stil), die Summe heißt „Geplanter Monatsbetrag“, Staffel „0 €“ statt „kostenlos“,
+   Testbetrieb „<TESTTAGE> Tage, 0 €“ aus der Quelle, „zahlt dafür nie mehr“ neutralisiert. Keine Form-/Farbwerte;
+   Inline-Stile (290) und Attributliste (39) unverändert. Prüfung: pruefungen/app-rechner-zusagen.test.js (Sentinel je Betrag).
+   Pin-Neubasierung 2026-12-03 (W12b, Review L2): die Kennzeichnung der Summe folgt jedem ihrer Teile (stufen.js summeFuer
+   mit den Paketen der Auswahl, fail-closed) — eine Zeile `const S = K.summeFuer(…)`, Summe liest S.summe/S.summeName.
+   Keine Form-/Farbwerte; Inline-Stile und Attributliste unverändert. Prüfung: pruefungen/preise-verdrahtung.test.js (L2).
+   Pin-Neubasierung 2026-12-03 (W12b, Live-Prüfung): <Kennz> bekommt die Variante `zeile` (Summe: eigene Zeile ohne „·“,
+   Klasse preis-kennz-zeile); Größe und Gewicht des Hinweises kommen aus src/v4/stil.js (.preis-kennz, Tokens). Nur className,
+   kein Inline-Stil, keine Form-/Farbwerte. Prüfung: pruefungen/app-rechner-zusagen.test.js (Kennzeichnung).
+   Pin-Neubasierung 2026-12-04 (W44, Betreiberentscheidung 04.12. Nr. 13, Paketbeschreibungen = Umfang): main.jsx nur Text in
+   der Selbststart-Zeile Sicherheitsdienst (BRANCHEN) — „Geofence“ entfernt, die Standortprüfung beim Stempeln hat jeder
+   Betrieb, sie ist kein Paketinhalt. Keine Form-/Farbwerte, Inline-Stile und Attributliste unverändert. Prüfung des
+   Inhalts: pruefungen/paket-beschreibung-umfang.test.js.
+   Pin-Neubasierung 2026-12-04 (W54, Betreiberentscheidung P-4, bestätigt 04.12. 09:00 Nr. 4: Klinik enthält Pflege): main.jsx
+   nur Text in der Selbststart-Zeile Klinik (BRANCHEN) — nennt die enthaltenen Pflegefunktionen. Keine Form-/Farbwerte,
+   Inline-Stile und Attributliste unverändert. Prüfung des Inhalts: pruefungen/paket-beschreibung-umfang.test.js,
+   pruefungen/w54-klinik-pflege.test.js.
+   Pin-Neubasierung 2026-12-04 (W74 [S], Z14/B3-3, Selbststart personengebunden): main.jsx fragt in SelbstStarten
+   GET /starten/modus, blendet die Rollenauswahl aus, wenn nur die Leitung entsteht, sendet dann keine Rollen und zeigt
+   den Einladehinweis des Servers. Zwei neue Hinweisfelder mit Inline-Stil (290 → 292), nur Token-Farben (C.dim), keine
+   Form-/Farbliterale. Prüfung: pruefungen/w74-selbststart-modus.test.js.
+   Pin-Neubasierung 2026-12-10 (A1-Bedingung Entwurfskennzeichnung, Zweig recht1/r3-bedingungen): rechtstexte.jsx nur Text im
+   Entwurfshinweis — „öffentlich einsehbar“ statt „nicht veröffentlicht“ (die Texte sind ohne Konto abrufbar), „Vor einer
+   abschließenden Fassung“ statt „Vor der Veröffentlichung“. Keine Form-/Farbwerte, Inline-Stile und Attributliste unverändert.
+   Pin-Neubasierung 2026-12-11 (D-01 Vorschlag A, Zweig rel3/kandidat-1112): rechtstexte.jsx zeigt nur die in
+   src/rechtstexte-anzeige.js freigegebenen Texte (ALLE_RECHTSTEXTE gefiltert) und nennt die zurückgehaltenen in einem
+   kleinen Hinweis unter der Auswahl (ein neuer Inline-Stil, nur Token-Farbe C.dimmer, keine Form-/Farbliterale).
+   Prüfung: pruefungen/rechtstexte-anzeige.test.js.
+   Pin-Neubasierung 2026-12-11 (SELBSTSTART-1, Option B, B1): main.jsx — SelbstStarten und Einstieg fragen GET /starten/modus,
+   zeigen „Selbst starten“ / „Betrieb anlegen und testen“ und das Formular nur bei Angebot, passendem Rechtstextstand und freien
+   Pflichttexten, ergänzen das Zustimmungsfeld (EinwilligungFeld aus konto.jsx, id selbst-einwilligung: Attribute 39 → 40) samt
+   Rechtsfenster und senden die Zustimmung im Rumpf; Absenden ohne Zustimmung zeigt einen Hinweis am Feld (EINWILLIGUNG_FEHLT) statt eines
+   stumm gesperrten Knopfs (disabled ohne !angenommen). Keine Form-/Farbwerte, keine neuen Inline-Stile (die Stile des Felds stehen
+   in konto.jsx). Prüfung: pruefungen/selbststart-oberflaeche.test.js.
+   Pin-Neubasierung 2026-12-12 (WP-40, Zweig fertig/a11y-1212): main.jsx — beide Abfragen von GET /starten/modus lesen auch den
+   Rumpf einer Absage (403 bei geschlossenem Selbststart); ungelesen blieb die Anfrage offen. Nur Logik, keine Form-/Farbwerte,
+   keine Inline-Stile, Attributliste unverändert. Prüfung: pruefungen/wcag-wp40.test.js. */
+const NEUBASIS_SHA256 = {
+  "src/rechtstexte.jsx": "2505eb8a0e46ceab956fd9bb3bee9d7e26671d03e37018f8bc29d165103688ce",
+  "src/verlustweg.jsx": "ecd2a9f16d57deca5e25b86e0106a98b16a20e29dc2677d4a2b4bc4732017998",
+  "src/main.jsx": "afab057b3c4849d07a0067ead8f2bd06d4dd1e6bd27732a96565a28d84f755e4",
+  /* Pin-Neubasierung 2026-12-11 (Nr. 47, geführte 2FA-Einrichtung): betreiber-2fa.jsx bindet die Bausteine aus src/komponenten/faktor-assistent.jsx ein
+     (Einführung, QR-Code, Fehlerhilfe, Verwahrung der Wiederherstellungscodes, Abschluss) — in den zwei Dateien der Zeile nur Logik und
+     Einbindung, keine Form-/Farbwerte, keine neuen Inline-Stile (Zahl 335 oben: −2), Radiusstufen unverändert. Die Bausteine selbst liegen
+     außerhalb der Zählung (src/komponenten/ wird vom Inventar nicht erfasst) und tragen Inline-Stile; feste Werte dort nur die Farben der
+     QR-Fläche (#fff, #000: ein QR-Code braucht hellen Grund und dunkle Module unabhängig vom Thema), Radien über Tokens. Prüfung: pruefungen/faktor-assistent-inhalt.test.js. */
+  "src/betreiber-2fa.jsx": "6a3eadb03fe29e1f1e57833fa4522d352ebcc01e6c39e77f5035e0380d72ce46",
 };
 
 /** Basis b9ab081a: Anzahl „transition“ je Datei (ohne Kommentare). */
 const UEBERGAENGE = { [MAIN]: 2, [ANMELDUNG]: 1 };
+
+/** Anwenderabnahme T04 (09.12.2026): Der Satz nach dem Selbststart hängt an der angegebenen E-Mail. Reiner Text; die
+ *  Rückrechnung setzt ihn genau einmal zurück. Prüfung: pruefungen/anw-desktop-befunde.test.js. */
+const ANW_MAILSATZ = [`Der Testzeitraum läuft {fertig.testtage} Tage. {email.trim() ? "Danach melden wir uns — oder du meldest dich, wenn es passt."
+          : "Du hast keine E-Mail-Adresse angegeben: Melde dich, wenn es passt."}`, `Der Testzeitraum läuft {fertig.testtage} Tage. Danach melden wir uns —
+        oder du meldest dich, wenn es passt.`];
+const ohneAnwNachtrag = (datei, t) => {
+  if (datei !== "src/main.jsx") return t;
+  const teile = t.split(ANW_MAILSATZ[0]);
+  if (teile.length !== 2) throw new Error("ANW-Nachtrag in main.jsx nicht genau einmal");
+  return teile.join(ANW_MAILSATZ[1]);
+};
+
+/** Zwischenabnahme C-3 (11.12.2026, cca3cc55): Die Anmeldeseite hat ein main-Element (<main> statt <div> um den Inhalt). Nur der Tag;
+ *  die Rückrechnung setzt öffnendes und schließendes Tag je genau einmal zurück. Prüfung: pruefungen/zwischenabnahme-nachbesserung.test.js. */
+const C3_LANDMARKE = [
+  ['<main style={{ width: "min(680px, 100%)", margin: "0 auto" }}>', '<div style={{ width: "min(680px, 100%)", margin: "0 auto" }}>'],
+  ["        {fuss}\n      </main>\n", "        {fuss}\n      </div>\n"],
+];
+const ohneC3Landmarke = (datei, t) => {
+  if (datei !== "src/main.jsx") return t;
+  return C3_LANDMARKE.reduce((x, [neu, alt]) => {
+    if (x.split(neu).length !== 2) throw new Error("C-3-Nachtrag in main.jsx nicht genau einmal: " + neu.slice(0, 60));
+    return x.replace(neu, () => alt);
+  }, t);
+};
+
+/** Zwischenabnahme (11.12.2026, fa4c2d4e, axe scrollable-region-focusable): blätterbare Tabellen und Textblöcke der Rechtstexte sind per
+ *  Tastatur erreichbar. Nur Attribute; die Rückrechnung entfernt sie je genau einmal. */
+const BLAETTERBAR = [
+  ' role="region" aria-label="Tabelle, seitlich blätterbar" tabIndex={0}',
+  ' role="region" aria-label="Textblock, seitlich blätterbar" tabIndex={0}',
+];
+const ohneBlaetterbar = (datei, t) => {
+  if (datei !== "src/rechtstexte.jsx") return t;
+  return BLAETTERBAR.reduce((x, neu) => {
+    if (x.split(neu).length !== 2) throw new Error("Blätterbar-Nachtrag in rechtstexte.jsx nicht genau einmal: " + neu.trim());
+    return x.replace(neu, "");
+  }, t);
+};
+
+/** W7-B (18.12.2026, 6d9c7a2aa): Vertretungsfall-Hinweistext und optionales Feld rueckrufweg (maxLength={40}) bei Rückruf.
+ *  Nur Text, Logik und ein Feld; keine Form-/Farbwerte, keine Inline-Stile. Rückrechnung setzt jede Stelle genau einmal zurück;
+ *  SHA-256-Basis und Attributbasis (51) bleiben unverändert. */
+const W7B_VERLUSTWEG = [
+  [
+    '          <div>Offen bis {zeitText(fall.gueltigBis) || `${fall.vertretung ? 48 : ANTRAG_STUNDEN} Stunden nach dem Antrag`}. Nenne die Fallnummer{" "}\n'
+      + '            {fall.vertretung\n'
+      + '              ? "der Leitung und der hinterlegten Vertretung (oder zwei Vertretungen, falls keine weitere Leitung vorhanden ist), wenn du dich ausweist. Freigegeben wird frühestens 24 Stunden nach dem Antrag. Das Abschlusstoken gilt "\n'
+      + '              : "den beiden Leitungen, wenn du dich bei ihnen ausweist. Das Abschlusstoken bekommst du von der zweiten Leitung persönlich oder am Telefon und löst es danach hier ein; es gilt "}\n'
+      + '            {TOKEN_MINUTEN} Minuten{fall.vertretung ? "; nach der zweiten Freigabe bekommst du es persönlich oder am Telefon und löst es hier ein." : "."}</div>',
+    '          <div>Offen bis {zeitText(fall.gueltigBis) || `${ANTRAG_STUNDEN} Stunden nach dem Antrag`}. Nenne die Fallnummer den beiden Leitungen,\n'
+      + '            wenn du dich bei ihnen ausweist. Das Abschlusstoken bekommst du von der zweiten Leitung persönlich oder am Telefon\n'
+      + '            und löst es danach hier ein; es gilt {TOKEN_MINUTEN} Minuten.</div>',
+  ],
+  [
+    'const LEER = { zugangscode: "", code: "", fall: "", personalnummer: "", verfahren: "", aktenzeichen: "", rueckrufweg: "", grund: "" };',
+    'const LEER = { zugangscode: "", code: "", fall: "", personalnummer: "", verfahren: "", aktenzeichen: "", grund: "" };',
+  ],
+  [
+    '    setF((x) => ({ ...x, zugangscode: "", code: "", personalnummer: "", rueckrufweg: "" }));      // Misserfolg: Einmalwerte und Nummer leeren',
+    '    setF((x) => ({ ...x, zugangscode: "", code: "", personalnummer: "" }));      // Misserfolg: Einmalwerte und Nummer leeren',
+  ],
+  [
+    '          {f.verfahren === "rueckruf" && (\n'
+      + '            <ui.Field label="Kennung des Rückrufwegs (im Vertretungsfall)" hint="Nur erforderlich, wenn der Rückruf im Vertretungsfall über einen vorab hinterlegten Kontaktweg lief.">\n'
+      + '              <ui.Inp {...EINMAL} maxLength={40} value={f.rueckrufweg} onChange={setze("rueckrufweg")} /></ui.Field>)}\n',
+    "",
+  ],
+];
+const ohneW7bVerlustweg = (datei, t) => {
+  if (datei !== VERLUST) return t;
+  return W7B_VERLUSTWEG.reduce((x, [neu, alt]) => {
+    if (x.split(neu).length !== 2) throw new Error("W7-B-Nachtrag in verlustweg.jsx nicht genau einmal: " + neu.slice(0, 60));
+    return x.replace(neu, () => alt);
+  }, t);
+};
+
+/** W12-C (18.12.2026): Bei zurückgehaltener oder unbekannter start-ID initialisiert Rechtliches auf RECHTSTEXTE[0].id
+ *  (wie Rechtstext), damit der aktive Nav-Button aria-current="page" trägt. Keine Stile, keine neuen Attribute. */
+const W12C_RECHT_START = [
+  '  const [offen, setOffen] = useState(() => (RECHTSTEXTE.find((t) => t.id === start) || RECHTSTEXTE[0]).id);\n',
+  '  const [offen, setOffen] = useState(start);\n',
+];
+const ohneW12cRechtStart = (datei, t) => {
+  if (datei !== RECHT) return t;
+  const [neu, alt] = W12C_RECHT_START;
+  if (t.split(neu).length !== 2) throw new Error("W12-C-Nachtrag in rechtstexte.jsx nicht genau einmal");
+  return t.replace(neu, () => alt);
+};
+
+/** W29-MAIN-Z5-COPY (19.12.2026): BRANCHEN-Hinweistexte in src/main.jsx dynamisch über paketBuchbar(id)
+ *  (Zustand 5 → zubuchbar, im Selbststart nicht automatisch gebucht; Zustand 3 → Pilot). Nur Text/Logik,
+ *  keine Stile, keine neuen Attribute. SHA-256-Basis unverändert. */
+const W29_MAIN_Z5 = [
+  [
+    '  oeffentlicherPreishinweis, TESTTAGE, preisKennzeichnung, paketBuchbar } from "./stufen.js";',
+    '  oeffentlicherPreishinweis, TESTTAGE, preisKennzeichnung } from "./stufen.js";',
+  ],
+  [
+    '  const paketHinweis = (id) => (paketBuchbar(id)\n'
+      + '    ? "– als Branchenpaket zubuchbar (im Selbststart nicht automatisch gebucht)"\n'
+      + '    : "im Pilot nach Freischaltung durch den Betreiber");\n'
+      + '  const BRANCHEN = [\n'
+      + '    /* G9: nur Nutzbares wird beschrieben. E-6 E6-2 / W29: Zustandstext wird unten dynamisch anhand paketBuchbar ergänzt\n'
+      + '       (Zustand 5 → zubuchbar, im Selbststart nicht automatisch gebucht; Zustand 3 → im Pilot nach Freischaltung). */\n'
+      + '    ["sicherheit", "Sicherheitsdienst", "Objektschutz, Sachkunde nach § 34a; Posten, Wachbuch, Objektbericht"],\n'
+      + '    ["pflege", "Pflege", "Fachkraftquote, Übergabe, Bereichsplanung, Pflegequalifikationen"],\n'
+      + '    ["klinik", "Klinik", "Enthält Pflege (Fachkraftquote, Übergabe, Bereichsplanung, Pflegequalifikationen), dazu Bereitschaft und Rufbereitschaft, geteilte Dienste, Funktionsdienste, Rotationen"],\n'
+      + '    ["industrie", "Produktion", "Die Grundfunktionen; Anlagen, Maschinenqualifikationen, Kontischicht"],\n'
+      + '    ["sonstige", "Etwas anderes", "Die Grundfunktionen ohne Branchenzusatz"],\n'
+      + '  ].map(([id, titel, text]) => [id, titel, id === "sonstige" ? text : `${text} ${paketHinweis(id)}`]);',
+    '  const BRANCHEN = [\n'
+      + '    /* G9: nur Nutzbares wird beschrieben. E-6 E6-2: alle Module sind technisch fertig und im Testbetrieb nach Freischaltung\n'
+      + '       durch den Betreiber nutzbar (Pilot, fachliche Abnahme offen) — nichts mehr „in Vorbereitung“. */\n'
+      + '    ["sicherheit", "Sicherheitsdienst", "Objektschutz, Sachkunde nach § 34a; Posten, Wachbuch, Objektbericht im Pilot nach Freischaltung durch den Betreiber"],\n'
+      + '    ["pflege", "Pflege", "Fachkraftquote, Übergabe, Bereichsplanung, Pflegequalifikationen im Pilot nach Freischaltung durch den Betreiber"],\n'
+      + '    ["klinik", "Klinik", "Enthält Pflege (Fachkraftquote, Übergabe, Bereichsplanung, Pflegequalifikationen), dazu Bereitschaft und Rufbereitschaft, geteilte Dienste, Funktionsdienste, Rotationen im Pilot nach Freischaltung durch den Betreiber"],\n'
+      + '    ["industrie", "Produktion", "Die Grundfunktionen; Anlagen, Maschinenqualifikationen, Kontischicht im Pilot nach Freischaltung durch den Betreiber"],\n'
+      + '    ["sonstige", "Etwas anderes", "Die Grundfunktionen ohne Branchenzusatz"],\n'
+      + '  ];',
+  ],
+];
+const ohneW29MainZ5 = (datei, t) => {
+  if (datei !== MAIN) return t;
+  return W29_MAIN_Z5.reduce((x, [neu, alt]) => {
+    if (x.split(neu).length !== 2) throw new Error("W29-MAIN-Z5-Nachtrag in main.jsx nicht genau einmal: " + neu.slice(0, 60));
+    return x.replace(neu, () => alt);
+  }, t);
+};
 
 /** Heutiger Quelltext einer Datei mit den alten Werten der Tabellen zurückgesetzt. Der Hinweis der Rollenwahl
  *  (anmeldung.jsx, vorher "0 8px 8px 0") trägt die Stufe in den zwei Langformen der rechten Ecken: Die Kurzform
@@ -144,7 +374,7 @@ const RE_STUFE = /borderTopRightRadius: "var\(--v4-r-([a-z]+)\)", borderBottomRi
 function rueckgerechnet(datei, tabelle = EINSTIEG_ZUORDNUNG, farben = FARB_ZUORDNUNG) {
   const stellen = tabelle[datei] || [];
   let i = 0;
-  let text = lies(datei).replace(RE_STUFE, (m, oben, unten, inhalt) => {
+  let text = ohneSchriftNachtrag(ohneImeNachtrag(datei, ohneAnwNachtrag(datei, ohneC3Landmarke(datei, ohneBlaetterbar(datei, ohneZugangstoer(datei, ohneLuecken1212(datei, ohneKleinkram1213(datei, ohneDemoHinweis1213(datei, ohneAnmeldefokus1218(datei, ohneW4bUxTeilweg(datei, ohneW7bVerlustweg(datei, ohneW12cRechtStart(datei, ohneW29MainZ5(datei, lies(datei))))))))))))))).replace(RE_STUFE, (m, oben, unten, inhalt) => {
     if (oben) {
       const a = stellen[i++], b = stellen[i++];
       return a && b && a.stufe === oben && b.stufe === unten ? `borderRadius: "0 ${a.alt}px ${b.alt}px 0"` : m;
@@ -178,17 +408,28 @@ describe("V4-3b Einstieg: Messung", () => {
   it("Form-Literale 38 → 2, Farbliterale 7 → 4; Form 7/9, „voll V4“ 5/9; Inline-Stile und Dialogstellen unverändert", async () => {
     const inv = await inventar();
     const e = jeHauptansicht(inv)[SCHNITT];
-    expect(e.dateien).toBe(9);
-    expect(e.sichtbar).toBe(9);
+    /* W107 (Koordinator 04.12.2026, Zuordnung nach dem ersten Navigationsweg; Nachtrag pruefungen/w107-nachtrag.mjs NEU_SEIT_BASIS_W107): +src/konto.jsx (Einstieg vor der App: main.jsx bindet Konto-Anmeldung, Verifizieren und Zurücksetzen ein;
+       ohne Form- und Farbliteral, sechs Radiusstufen, 57 Inline-Stile). Vorher 9 / 9 / 7 / 7 / 5 und Inline-Stile 292. */
+    expect(e.dateien).toBe(10);
+    expect(e.sichtbar).toBe(10);
     expect(e.formLiterale).toBe(2);
     expect(e.farbLiterale).toBe(4);
-    expect(e.formErreicht).toBe(7);
+    expect(e.formErreicht).toBe(8);
     expect(e.ohneForm).toEqual([MARKE, STARTBILD]);
-    expect(e.farbrein).toBe(7);
+    expect(e.farbrein).toBe(8);
     /* „voll V4“ = Form und Farbe ohne Literale; Inline-Stile zählen nicht (separat: 289, V4-3d). */
-    expect(e.voll).toBe(5);
-    expect(e.inlineStil).toBe(289);
-    expect(e.dialog).toBe(5);
+    expect(e.voll).toBe(6);
+    /* Pin-Neubasierung 2026-12-02 (Betreiber-Ersteinrichtung des zweiten Faktors, nur Logik): 289 → 290, ein neues Hinweisfeld mit Inline-Stil in betreiber-2fa.jsx. */
+    /* W74 (Z14/B3-3): 290 → 292, zwei Hinweisfelder in SelbstStarten (main.jsx). */
+    /* W107: 292 → 349, +57 Inline-Stile aus src/konto.jsx (Datei neu in der Zeile, nicht geändert). */
+    /* D-01 Vorschlag A (11.12.2026): 349 → 350, Hinweis auf zurückgehaltene Rechtstexte in rechtstexte.jsx. */
+    /* Nr. 47 (11.12.2026, geführte 2FA-Einrichtung): 349 → 335 (ohne D-01: +1 → zusammen 336), −12 in src/konto.jsx (45 statt 57) und −2 in src/betreiber-2fa.jsx: die Anzeige von
+       Schlüssel und Wiederherstellungscodes steht jetzt im Baustein src/komponenten/faktor-assistent.jsx (nicht in der Zeile). */
+    /* W52 (19.12.2026, Konto-2FA-UX): 336 → 334, −2 in src/konto.jsx (43 statt 45): WiederherstellungNeu nutzt FaktorCodesVerwahren. */
+    expect(e.inlineStil).toBe(334);
+    /* SELBSTSTART-1 (Option B): 5 → 7, je ein Rechtsfenster zum Lesen der Pflichttexte im Registrierungsformular (src/konto.jsx) und in der Selbststart-Maske (src/main.jsx);
+       sonst unverändert (die Stile der Zustimmung stehen als Hilfsfunktionen, keine neuen Inline-Stile, keine neue Datei). */
+    expect(e.dialog).toBe(7);
     expect(inv.eintraege.filter((x) => hauptansicht(x) === SCHNITT).map((x) => x.datei).sort())
       .toEqual([...HAUPTANSICHT_DATEIEN.Einstieg].sort());
     /* Je Datei: übrig nur die begründeten Ausnahmen. */
@@ -211,14 +452,18 @@ describe("V4-3b Einstieg: Messung", () => {
       expect(stufenIn(lies(datei)), datei).toEqual(stellen.map((s) => s.stufe));
     }
     expect(Object.values(EINSTIEG_ZUORDNUNG).flat()).toHaveLength(37);
-    /* Dateien ohne Tabelle tragen keine Radiusstufe. */
-    for (const d of dateien.filter((x) => !EINSTIEG_ZUORDNUNG[x])) expect(stufenIn(lies(d)), d).toEqual([]);
+    /* Dateien ohne Tabelle tragen keine Radiusstufe. W107 (Koordinator 04.12.2026, Zuordnung nach dem ersten Navigationsweg; Nachtrag pruefungen/w107-nachtrag.mjs NEU_SEIT_BASIS_W107): konto.jsx hat keine Basis
+       (kein alter Wert) und trägt genau die festgehaltenen Stufen; streng geprüft in befundeNeuW107. */
+    for (const d of ohneNeuW107(SCHNITT, dateien).filter((x) => !EINSTIEG_ZUORDNUNG[x])) expect(stufenIn(lies(d)), d).toEqual([]);
+    expect(neuW107(SCHNITT)).toEqual(["src/konto.jsx"]);
+    expect(befundeNeuW107(SCHNITT, inv, ladeBasisFixture(WURZEL), lies)).toEqual([]);
   }, 60000);
 
   it("Tabellenwerte alt/kante stimmen mit der Basis überein, ohne Git aus der Fixture", () => {
     const fx = ladeBasisFixture(WURZEL);
     expect(fx.schnitte[SCHNITT].basis.startsWith(BASIS)).toBe(true);
-    expect(Object.keys(fx.schnitte[SCHNITT].dateien).sort()).toEqual([...HAUPTANSICHT_DATEIEN.Einstieg].sort());
+    /* W107: konto.jsx steht nicht in der Fixture (keine Basis). */
+    expect(Object.keys(fx.schnitte[SCHNITT].dateien).sort()).toEqual(ohneNeuW107(SCHNITT, [...HAUPTANSICHT_DATEIEN.Einstieg]).sort());
     expect(abgleichMitFixture(fx, SCHNITT, EINSTIEG_ZUORDNUNG, lies)).toEqual([]);
   });
 
@@ -231,10 +476,12 @@ describe("V4-3b Einstieg: Messung", () => {
 
   it("Rückrechnung: nur Radius- und Farbwerte geändert, sonst byte-gleich zur Basis (alle neun Dateien, ohne Git)", () => {
     const fx = ladeBasisFixture(WURZEL).schnitte[SCHNITT];
-    for (const d of HAUPTANSICHT_DATEIEN.Einstieg) {
+    /* W107: konto.jsx hat keine Basis; ihre Prüfung (keine Literale, feste Stufen, nicht in der Fixture) steht oben. */
+    expect(ohneNeuW107(SCHNITT, HAUPTANSICHT_DATEIEN.Einstieg)).toHaveLength(9);
+    for (const d of ohneNeuW107(SCHNITT, HAUPTANSICHT_DATEIEN.Einstieg)) {
       const r = rueckgerechnet(d);
       expect(r.ersetzt, `Anzahl Stufen in ${d}`).toBe((EINSTIEG_ZUORDNUNG[d] || []).length);
-      expect(sha256(r.text), `${d} zurückgerechnet = Basis`).toBe(fx.dateien[d].sha256);
+      expect(sha256(r.text), `${d} zurückgerechnet = Basis`).toBe(NEUBASIS_SHA256[d] || fx.dateien[d].sha256);
     }
     for (const f of FARB_ZUORDNUNG) expect(lies(f.datei).split(f.nachher), f.wo).toHaveLength(2);
   });
@@ -244,7 +491,7 @@ describe("V4-3b Einstieg: Messung", () => {
        autoCapitalize, inputMode, role, aria-*, placeholder, disabled, required, pattern, maxLength, minLength,
        tabIndex, onSubmit, onKeyDown), auf der Basis b9ab081a mit git show gemessen und hier fest eingetragen. */
     for (const [d, [n, summe]] of Object.entries(ATTRIBUTE_BASIS)) {
-      const a = attributeIn(lies(d));
+      const a = attributeIn(ohneImeNachtrag(d, ohneZugangstoer(d, ohneW7bVerlustweg(d, lies(d)))));   // IME-sicheres Enter (W3) und W7-B-Nachtrag genau einmal zurück
       expect(a, d).toHaveLength(n);
       expect(sha256(JSON.stringify(a)), `${d}: Attribute gleich der Basis`).toBe(summe);
     }
@@ -292,28 +539,36 @@ describe("V4-3b Einstieg: Messung", () => {
   });
 });
 
+/* Festgeschriebene Messwerte [vorher, nachher] mit den V4-Tokens Version 2 (Designreferenz 2026-12-03). */
+const UEBERLAGERUNG_PIN = { hell: [2.926, 3.108], dunkel: [1.097, 1.183] };
+const SCHATTEN_PIN = { blatt: { hell: [1.899, 1.949], dunkel: [1.097, 1.176] }, hoch: { hell: [1.652, 1.711], dunkel: [1.095, 1.143] } };
 describe("V4-3b Einstieg: Farbe (Kontrast hell und dunkel nicht schlechter)", () => {
+  /* V4-Tokens Version 2 (Designreferenz 2026-12-03): Flächen und Schatten der Referenz ändern die Messwerte; die
+     Anforderung bleibt (Token mindestens so kräftig wie das alte Literal, gemessen auf der heutigen Palette) und die
+     Werte sind neu festgeschrieben. Version 1: Überlagerung hell 2,572/2,734, dunkel 1,268/1,403; blatt hell
+     1,631/1,688, dunkel 1,247/1,396; hoch hell 1,426/1,477, dunkel 1,244/1,323. */
+  const r3 = (x) => Math.round(x * 1000) / 1000;
   it("Überlagerung des Rechtsfensters: V4_UEBERLAGERUNG hebt die Kante der Fensterfläche hell und dunkel", () => {
-    for (const [thema, vorher, nachher] of [["hell", 2.572, 2.734], ["dunkel", 1.268, 1.403]]) {
-      expect(kanteGegen(thema, "rgba(7,19,23,.36)"), `${thema} vorher`).toBeCloseTo(vorher, 3);
-      expect(kanteGegen(thema, V4_UEBERLAGERUNG[thema]), `${thema} nachher`).toBeCloseTo(nachher, 3);
-      expect(nachher).toBeGreaterThan(vorher);
+    const werte = {};
+    for (const thema of ["hell", "dunkel"]) {
+      const vorher = kanteGegen(thema, "rgba(7,19,23,.36)"), nachher = kanteGegen(thema, V4_UEBERLAGERUNG[thema]);
+      expect(nachher, thema).toBeGreaterThan(vorher);
+      werte[thema] = [r3(vorher), r3(nachher)];
     }
+    expect(werte).toEqual(UEBERLAGERUNG_PIN);
   });
 
   it("Schatten des Rechtsfensters (E5) und Hover der Rollenwahl (E3): kräftigste Schicht hell und dunkel nicht schwächer", () => {
-    const faelle = [
-      ["blatt", "rgba(7,19,23,.18)", { hell: [1.631, 1.688], dunkel: [1.247, 1.396] }],
-      ["hoch", "rgba(16,16,24,.12)", { hell: [1.426, 1.477], dunkel: [1.244, 1.323] }],
-    ];
-    for (const [ebene, alt, werte] of faelle) {
+    const werte = {};
+    for (const [ebene, alt] of [["blatt", "rgba(7,19,23,.18)"], ["hoch", "rgba(16,16,24,.12)"]]) {
+      werte[ebene] = {};
       for (const thema of ["hell", "dunkel"]) {
-        const [vorher, nachher] = werte[thema];
-        expect(kanteGegen(thema, alt), `${ebene} ${thema} vorher`).toBeCloseTo(vorher, 3);
-        expect(kanteGegen(thema, kraeftigste(V4_SCHATTEN[thema][ebene])), `${ebene} ${thema} nachher`).toBeCloseTo(nachher, 3);
-        expect(nachher).toBeGreaterThanOrEqual(vorher);
+        const vorher = kanteGegen(thema, alt), nachher = kanteGegen(thema, kraeftigste(V4_SCHATTEN[thema][ebene]));
+        expect(nachher, `${ebene} ${thema}`).toBeGreaterThanOrEqual(vorher);
+        werte[ebene][thema] = [r3(vorher), r3(nachher)];
       }
     }
+    expect(werte).toEqual(SCHATTEN_PIN);
   });
 
   it("Farbliterale: rechtstexte.jsx und anmeldung.jsx ohne rgba(…); nur die Ausnahmen bleiben", () => {

@@ -1,6 +1,7 @@
 /* WP-39: aus src/App.jsx herausgeloest (Text unveraendert). */
+import { zeitText } from "../lib/format.js";
 import { useState } from "react";
-import { darfEntscheiden, hindernisse, personTag } from "../lib/fachlogik.js";
+import { abwArt, darfEntscheiden, hindernisse, personTag } from "../lib/fachlogik.js";
 import { einheitAm, imDienst } from "../../server/lib/fachpruefung.mjs";
 import { addDays } from "../regelwerk.js";
 import { neuesVorgabenBudget } from "../../server/lib/vorgabenwirkung.mjs";
@@ -10,8 +11,142 @@ import { darf } from "../lib/berechtigung.js";
 import { Leitraster } from "../gestalt/ansichten.jsx";
 import { C } from "../farben.js";
 import { Zelle, Sheet } from "../ui/leisten.jsx";
+import { useEntwurf } from "../ui/dialogfokus.js";
 import { Icon } from "../gestalt/icons.jsx";
 import { NUM } from "../ui/thema.js";
+import { offeneGesuche, abwesendHinweis, anfragenAnMich, gegenseiteStand } from "../lib/tauschgesuche.js";
+import { tauschVorwarnung } from "../lib/tausch-konflikte.js";
+
+/* ==========================================================================
+   TAUSCHANFRAGEN AN DICH — die gewählte Gegenseite eines Tauschs sagt zu oder ab
+   (server/lib/tausch-gegenseite.mjs). Erst nach der Zusage entscheidet die Planung. Auch in der Telefonansicht (mobil.jsx).
+   ========================================================================== */
+export function TauschAnfragenAnDich({ sitz, akt, mobil = false }) {
+  const vorgabenBudget = neuesVorgabenBudget();
+  const m = sitz.mandant, ich = sitz.person;
+  const map = Object.fromEntries(m.dienstarten.map((d) => [d.id, d]));
+  const liste = anfragenAnMich(m.anfragen, ich.id, heute());
+  if (!liste.length) return null;
+  const knopf = mobil ? { height: 46 } : undefined;   // Telefon: Touchhöhe; Radius der Schaltfläche bleibt der Standard (Radiusstufen-Pin v4-3b-zeit)
+  return (
+    <div className="kartenraster" role="list" aria-label={`Tauschanfragen an dich, ${liste.length} offen`}>
+      {liste.map((a) => {
+        const p = m.personen.find((x) => String(x.id) === String(a.personId));
+        const t = p ? personTag(m, p, a.von) : null;
+        const da = t && map[t.dienstId];
+        const mein = personTag(m, ich, a.von);
+        const meinDa = map[mein.dienstId];
+        const konflikt = da ? hindernisse(m, ich, a.von, da, { vorgabenBudget }) : [];
+        const wer = p ? `${p.vorname} ${p.nachname}` : "Eine Kollegin oder ein Kollege";
+        return (
+          <div key={a.id} role="listitem" className="karte kachel-karte">
+            <div className="kachel-karte-kopf">
+              <Zelle da={da} size={40} />
+              <div style={{ flex: 1, minWidth: 0 }}>
+                <div style={{ fontSize: 15, fontWeight: 640 }}>{fLang(a.von)}</div>
+                <div style={{ fontSize: 12.5, color: C.dim, marginTop: 2 }}>{wer} bittet dich um einen Tausch</div>
+              </div>
+              <Pill size="sm" tone="warn">Antwort offen</Pill>
+            </div>
+            <div style={{ fontSize: 13.5 }}>
+              Du übernimmst {da ? `${da.name} (${zeitText(da)})` : "einen freien Tag"}
+              {" "}und gibst {meinDa ? `${meinDa.name} (${zeitText(meinDa)})` : "deinen freien Tag"} ab.
+              {a.text && <div style={{ marginTop: 4 }}>„{a.text}"</div>}
+            </div>
+            {konflikt.length > 0 && (
+              <div className="hinweisfeld warn"><Icon n="warnung" size={16} />
+                <span>Der Dienst würde bei dir Vorgaben verletzen: {konflikt[0]}</span></div>)}
+            {mein.abwesenheit && (
+              <div className="hinweisfeld warn"><Icon n="warnung" size={16} />
+                <span>{abwesendHinweis(abwArt(mein.abwesenheit.art).label)}</span></div>)}
+            <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
+              <Btn size={mobil ? undefined : "sm"} kind="primary" style={knopf} onClick={() => akt.tauschAntworten(a.id, true)}>Zustimmen</Btn>
+              <Btn size={mobil ? undefined : "sm"} kind="quiet" style={knopf} onClick={() => akt.tauschAntworten(a.id, false)}>Ablehnen</Btn>
+            </div>
+          </div>);
+      })}
+    </div>);
+}
+
+/* ==========================================================================
+   TAUSCH AM TELEFON (mobil.jsx, Mein Plan → Tag → „Tausch für diesen Tag suchen“)
+   Wie am Rechner (Tauschbörse, Fenster „Tauschgesuch“) wählt die Person optional eine Gegenseite. Ohne Auswahl entsteht das offene
+   Gesuch für alle (akt.tauschAusPlan); mit Auswahl derselbe Tauschantrag wie am Rechner (akt.stelleAntrag): Der Server prüft
+   Rolle, Betrieb und Regelwerk, setzt die Antwort der Gegenseite auf „offen“ und benachrichtigt sie. Die Auswahl ist nur eine
+   Anzeige — entschieden wird serverseitig.
+   ========================================================================== */
+const hatId = (x) => x !== undefined && x !== null && x !== "";
+/** Personen, die als Gegenseite am Telefon zur Wahl stehen: dieselbe Auswahl wie am Rechner. */
+export const tauschPartnerKandidaten = (m, ich, tag) => (m.personen || [])
+  .filter((p) => String(p.id) !== String(ich.id) && imDienst(p, tag) && p.imSchichtdienst !== false)
+  .sort((a, b) => `${a.nachname} ${a.vorname}`.localeCompare(`${b.nachname} ${b.vorname}`, "de"));
+/** Sendet den Tausch für `datum`: ohne Gegenseite als offenes Gesuch, mit Gegenseite als Tauschantrag an sie. */
+export function tauschSenden(akt, m, ich, datum, partnerId) {
+  if (!hatId(partnerId)) return akt.tauschAusPlan(datum);
+  return akt.stelleAntrag({ typ: "tausch", von: datum, bis: datum, dienstId: personTag(m, ich, datum).dienstId,
+    partnerId, text: "", interessenten: [] });
+}
+const personName = (m, id) => { const p = (m.personen || []).find((x) => String(x.id) === String(id)); return p ? `${p.vorname} ${p.nachname}` : "der anderen Person"; };
+
+/**
+ * Vorwarnung vor der Zusage am Telefon: was nach dem Tausch gegen den Dienst spricht (Ruhezeit, Arbeitszeitgrenzen, Qualifikation,
+ * Besetzung), je Seite des Tauschs — dieselbe Prüfung wie bei der Entscheidung der Planung (lib/tausch-konflikte.js). Reiner
+ * Hinweis: nichts wird gesperrt; ein harter Befund verhindert nur die Genehmigung und wird serverseitig durchgesetzt.
+ * @param {{ m: any, a: any, ich: any, oben?: number }} p `a`: Tauschantrag oder Gesuch (Person, Gegenseite, Tag); `oben`: Abstand nach oben
+ */
+export function TauschVorwarnung({ m, a, ich, oben = 0 }) {
+  const r = tauschVorwarnung(m, a, ich.id, { vorgabenBudget: neuesVorgabenBudget() });
+  if (!r || (!r.hinweise.length && !r.sperre)) return null;
+  return (<div style={{ display: "grid", gap: 8, marginTop: oben }} role="status" aria-label="Vorwarnung zum Tausch">
+    {r.sperre && <div className="hinweisfeld warn"><Icon n="warnung" size={16} />
+      <span>Der Tausch kann so nicht genehmigt werden: {r.sperre}. Du kannst trotzdem anfragen; die Planung entscheidet.</span></div>}
+    {r.hinweise.map((h) => (
+      <div key={h.wer + h.dienst} className="hinweisfeld warn"><Icon n="warnung" size={16} />
+        <span>{h.eigen ? "Du übernähmst" : `${h.wer} übernähme`} {h.dienst}: {h.texte.join(" · ")}</span></div>))}
+  </div>);
+}
+
+/** Rückfrage vor dem Senden: Auswahl der Gegenseite, Text je nach Auswahl, „Senden“ und „Abbrechen“. */
+export function TauschFrageTelefon({ sitz, akt, gewaehlt, setGewaehlt, abbrechenRef }) {
+  const m = sitz.mandant, ich = sitz.person;
+  const darfWaehlen = darf(sitz, "req.create") && ich.imSchichtdienst !== false;
+  const kandidaten = darfWaehlen ? tauschPartnerKandidaten(m, ich, gewaehlt.datum) : [];
+  const partnerId = kandidaten.some((p) => String(p.id) === String(gewaehlt.partnerId)) ? gewaehlt.partnerId : null;
+  return (<>
+    {hatId(partnerId)
+      ? <div className="th-frage" role="alert">Tauschanfrage an {personName(m, partnerId)} senden? Nur diese Person (und die Planung) sieht deinen
+        Namen und diesen Tag. Sie sagt zu oder ab; sagt sie zu, entscheidet danach die Planung. Du kannst die Anfrage zurücknehmen,
+        solange sie offen ist.</div>
+      : <div className="th-frage" role="alert">Tauschgesuch veröffentlichen? Es ist sofort sichtbar: Alle im Betrieb, auch
+        aus anderen Bereichen, sowie Planung und Leitung sehen deinen Namen und diesen Tag. Du kannst es zurücknehmen,
+        solange es offen ist.</div>}
+    {kandidaten.length > 0 && (
+      <Field label="Tauschpartner (optional)" hint="Ohne Auswahl sieht das Gesuch der ganze Betrieb.">
+        <Sel value={hatId(partnerId) ? String(partnerId) : ""} style={{ minHeight: 46 }}
+          onChange={(e) => setGewaehlt({ ...gewaehlt, partnerId: (kandidaten.find((p) => String(p.id) === e.target.value) || {}).id ?? null })}>
+          <option value="">— offenes Gesuch für alle —</option>
+          {kandidaten.map((p) => <option key={p.id} value={String(p.id)}>{p.nachname}, {p.vorname}</option>)}
+        </Sel></Field>)}
+    {hatId(partnerId) && <TauschVorwarnung m={m} ich={ich} a={{ typ: "tausch", personId: ich.id, partnerId, von: gewaehlt.datum }} />}
+    <Btn kind="primary" className="th-aktion" onClick={() => { tauschSenden(akt, m, ich, gewaehlt.datum, partnerId); setGewaehlt(null); }}>
+      {hatId(partnerId) ? "Anfrage senden" : "Jetzt veröffentlichen"}</Btn>
+    <button type="button" ref={abbrechenRef} className="btn btn-quiet th-aktion"
+      onClick={() => setGewaehlt({ datum: gewaehlt.datum, t: gewaehlt.t })}>Abbrechen</button>
+  </>);
+}
+
+/** Stand des eigenen Tauschs für den Tag: offenes Gesuch in der Börse oder Anfrage an eine benannte Gegenseite. */
+export function TauschStandTelefon({ m, gesuch, akt, fertig }) {
+  const mitPartner = hatId(gesuch.partnerId);
+  const stand = gesuch.partnerAntwort === "zugestimmt" ? "Sie oder er hat zugestimmt, die Planung entscheidet."
+    : gesuch.partnerAntwort === "abgelehnt" ? "Sie oder er hat abgelehnt." : "Die Antwort steht noch aus.";
+  return (<>
+    <div className="th-frage">{mitPartner ? `Für diesen Tag hast du ${personName(m, gesuch.partnerId)} um einen Tausch gebeten. ${stand}`
+      : "Für diesen Tag steht dein Tauschgesuch in der Tauschbörse."}</div>
+    <Btn kind="quiet" className="th-aktion" onClick={() => { akt.zieheAntragZurueck(gesuch.id); fertig(); }}>
+      {mitPartner ? "Tauschanfrage zurücknehmen" : "Tauschgesuch zurücknehmen"}</Btn>
+  </>);
+}
 
 /* ==========================================================================
    TAUSCHBÖRSE — offene Gesuche ohne festen Partner
@@ -22,22 +157,22 @@ export function Tauschboerse({ sitz, akt }) {
   const ich = sitz.person;
   const map = Object.fromEntries(m.dienstarten.map((d) => [d.id, d]));
   const [neu, setNeu] = useState(false);
-  const [f, setF] = useState({ datum: "", partnerId: "", text: "" });
-  const boerse = m.anfragen.filter((a) => a.typ === "tausch" && a.status === "offen" && !a.partnerId);
+  const [f, setF, leeren] = useEntwurf({ datum: "", partnerId: "", text: "" });
+  const boerse = offeneGesuche(m.anfragen, heute());
   /* Wer über Anträge der Einheit entscheiden darf, sieht auch deren
-     Tauschvorgänge — nicht nur die eigenen (Entscheidung C7). Es ist eine
-     Frage der Anzeige: m.anfragen liefert der Server allen Rollen ohnehin
-     vollständig aus (bestandFuerRolle filtert Personen und Abwesenheiten,
-     nicht die Anfragen), und die Anträge-Ansicht filtert genauso. Alle
-     anderen sehen weiter nur ihre eigenen. */
+     Tauschvorgänge — nicht nur die eigenen (Entscheidung C7). Der Server
+     filtert m.anfragen bereits je Rolle (server/lib/sicht.mjs: anfragen
+     für Beschäftigte, schichtAnfragen für Schichtverantwortung, WEG für
+     Betriebsrat); diese Funktion grenzt die Anzeige im Betrieb weiter auf
+     eigene, an mich gerichtete und entscheidbare Vorgänge ein. */
   const imUmfang = (a) => {
-    if (a.personId === ich.id) return true;
-    const pp = m.personen.find((x) => x.id === a.personId);
+    if (String(a.personId) === String(ich.id) || (a.partnerId && String(a.partnerId) === String(ich.id))) return true;
+    const pp = m.personen.find((x) => String(x.id) === String(a.personId));
     return !!pp && darfEntscheiden(sitz, einheitAm(pp, a.von));
   };
   const meine = m.anfragen.filter((a) => a.typ === "tausch" && imUmfang(a))
     .sort((a, b) => (a.von < b.von ? 1 : a.von > b.von ? -1 : 0));
-  const fremde = meine.some((a) => a.personId !== ich.id);
+  const fremde = meine.some((a) => String(a.personId) !== String(ich.id));
   const eigeneDienste = Array.from({ length: 45 }, (_, i) => addDays(heute(), i))
     .filter((d) => personTag(m, ich, d).dienstId);
 
@@ -45,42 +180,46 @@ export function Tauschboerse({ sitz, akt }) {
     <div>
       <H1 sub="Wer keinen festen Tauschpartner hat, stellt ein offenes Gesuch ein. Alle im Betrieb sehen es und können sich melden. Erst danach entscheidet die Planung."
         right={darf(sitz, "req.create") && ich.imSchichtdienst !== false &&
-          <Btn kind="primary" onClick={() => setNeu(true)}>Gesuch einstellen</Btn>}>Tauschbörse</H1>
+          <Btn kind="primary" className="mit-plus" onClick={() => setNeu(true)}>Gesuch einstellen</Btn>}>Tauschbörse</H1>
 
       <Leitraster seiteBreite={360}
         haupt={<>
-      <Card>
-        <CardHead right={<Pill tone={boerse.length ? "accent" : "neutral"}>{boerse.length} offen</Pill>}>
-          Offene Gesuche</CardHead>
-        {boerse.length === 0
-          ? <Leer titel="Keine offenen Gesuche" text="Sobald jemand einen Dienst zum Tausch anbietet, erscheint er hier für alle sichtbar." />
-          : boerse.map((a, i) => {
-            const p = m.personen.find((x) => x.id === a.personId);
+      {/* Referenz 18: jedes offene Gesuch eine eigene Karte (Symbol, Dienst, Meldungen, Anmerkung, Konfliktfeld, Knöpfe). */}
+      <TauschAnfragenAnDich sitz={sitz} akt={akt} />
+      {boerse.length === 0
+        ? <Card><Leer titel="Keine offenen Gesuche" text="Sobald jemand einen Dienst zum Tausch anbietet, erscheint er hier für alle sichtbar." /></Card>
+        : <div className="kartenraster" role="list" aria-label={`Offene Gesuche, ${boerse.length} offen`}>
+          {boerse.map((a) => {
+            const p = m.personen.find((x) => String(x.id) === String(a.personId));
             const t = p ? personTag(m, p, a.von) : null;
             const da = t && map[t.dienstId];
-            const eigen = a.personId === ich.id;
-            const schonGemeldet = (a.interessenten || []).includes(ich.id);
+            const eigen = String(a.personId) === String(ich.id);
+            const schonGemeldet = (a.interessenten || []).some((x) => String(x) === String(ich.id));
             const eigenerDienst = personTag(m, ich, a.von);
+            /* Derselbe Dienst: es gäbe nichts zu tauschen (lib/veraltet.js) — dann keine Meldung anbieten. */
+            const gleich = !!da && eigenerDienst.dienstId === da.id;
             return (
-              <div key={a.id} className="row" style={{ display: "flex", gap: 15, padding: "16px 22px", alignItems: "flex-start",
-                borderBottom: i < boerse.length - 1 ? `1px solid ${C.lineSoft}` : "none", flexWrap: "wrap" }}>
-                <Zelle da={da} size={38} />
-                <div style={{ flex: 1, minWidth: 210 }}>
-                  <div style={{ fontSize: 14.5, fontWeight: 600 }}>
-                    {fLang(a.von)}{da ? ` · ${da.name}` : ""}</div>
-                  <div style={{ fontSize: 12.5, color: C.dim, marginTop: 3 }}>
-                    {p ? `${p.vorname} ${p.nachname}` : "?"} sucht Tausch
-                    {da ? ` · ${da.start}–${da.ende}` : ""}
+              <div key={a.id} role="listitem" className="karte kachel-karte">
+                <div className="kachel-karte-kopf">
+                  <Zelle da={da} size={40} />
+                  <div style={{ flex: 1, minWidth: 0 }}>
+                    <div style={{ fontSize: 15, fontWeight: 640 }}>
+                      {fLang(a.von)}{da ? ` · ${da.name}` : ""}</div>
+                    <div style={{ fontSize: 12.5, color: C.dim, marginTop: 2 }}>
+                      {p ? `${p.vorname} ${p.nachname}` : "?"} sucht Tausch
+                      {da ? ` · ${zeitText(da)}` : ""}
+                    </div>
                   </div>
-                  {a.text && <div style={{ fontSize: 12.5, color: C.dimmer, marginTop: 4 }}>„{a.text}"</div>}
-                  <div style={{ fontSize: 11.5, color: C.dimmer, marginTop: 4 }}>
-                    eingestellt {a.erstellt}
-                    {(a.interessenten || []).length > 0 && ` · ${a.interessenten.length} Meldung${a.interessenten.length > 1 ? "en" : ""}`}
-                  </div>
-                  {(a.interessenten || []).length > 0 && darfEntscheiden(sitz, einheitAm(p, a.von)) && (
+                  <Pill size="sm" tone={(a.interessenten || []).length ? "accent" : "neutral"}>
+                    {(a.interessenten || []).length ? `${a.interessenten.length} Meldung${a.interessenten.length > 1 ? "en" : ""}` : "neu"}</Pill>
+                </div>
+                <div style={{ minWidth: 0 }}>
+                  {a.text && <div style={{ fontSize: 13.5 }}>„{a.text}"</div>}
+                  <div style={{ fontSize: 11.5, color: C.dimmer, marginTop: 4 }}>eingestellt {a.erstellt}</div>
+                  {(a.interessenten || []).length > 0 && p && darfEntscheiden(sitz, einheitAm(p, a.von)) && (
                     <div style={{ display: "flex", gap: 7, flexWrap: "wrap", marginTop: 9 }}>
                       {a.interessenten.map((iid) => {
-                        const ip = m.personen.find((x) => x.id === iid);
+                        const ip = m.personen.find((x) => String(x.id) === String(iid));
                         if (!ip) return null;
                         const konflikt = da ? hindernisse(m, ip, a.von, da, { vorgabenBudget }).length > 0 : false;
                         return (
@@ -98,22 +237,28 @@ export function Tauschboerse({ sitz, akt }) {
                       })}
                     </div>)}
                 </div>
+                {!eigen && eigenerDienst.dienstId && (
+                  <div className="hinweisfeld warn">
+                    <Icon n="warnung" size={16} />
+                    <span>Du hast an diesem Tag bereits {(map[eigenerDienst.dienstId] || {}).name} — {gleich
+                      ? "denselben Dienst, es gibt nichts zu tauschen." : "bei einer Meldung würden die Dienste getauscht."}</span>
+                  </div>)}
+                {!eigen && ich.imSchichtdienst !== false && eigenerDienst.abwesenheit && (
+                  <div className="hinweisfeld warn">
+                    <Icon n="warnung" size={16} />
+                    <span>{abwesendHinweis(abwArt(eigenerDienst.abwesenheit.art).label)}</span>
+                  </div>)}
                 <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
                   {eigen
                     ? <Btn size="sm" kind="quiet" onClick={() => akt.zieheAntragZurueck(a.id)}>Zurückziehen</Btn>
                     : ich.imSchichtdienst !== false && (
                       schonGemeldet
                         ? <Btn size="sm" kind="quiet" onClick={() => akt.tauschAbmelden(a.id)}>Meldung zurücknehmen</Btn>
-                        : <Btn size="sm" kind="primary" onClick={() => akt.tauschMelden(a.id)}>Ich übernehme</Btn>)}
+                        : !gleich && <Btn size="sm" kind="primary" onClick={() => akt.tauschMelden(a.id)}>Ich übernehme</Btn>)}
                 </div>
-                {!eigen && eigenerDienst.dienstId && (
-                  <div style={{ width: "100%", fontSize: 12, color: C.warn }}>
-                    Du hast an diesem Tag bereits {(map[eigenerDienst.dienstId] || {}).name} — bei einer
-                    Meldung würden die Dienste getauscht.
-                  </div>)}
               </div>);
           })}
-      </Card>
+        </div>}
 
         </>}
         seite={<>
@@ -121,23 +266,30 @@ export function Tauschboerse({ sitz, akt }) {
         <Card>
           <CardHead right={fremde ? <Lab>Stand der Entscheidung</Lab> : undefined}>
             {fremde ? "Tauschvorgänge" : "Meine Tauschvorgänge"}</CardHead>
+          <div className="zeilenkacheln">
           {meine.map((a) => {
-            const wer = a.personId === ich.id ? null : m.personen.find((x) => x.id === a.personId);
+            const wer = String(a.personId) === String(ich.id) ? null : m.personen.find((x) => String(x.id) === String(a.personId));
+            const partner = a.partnerId ? m.personen.find((x) => String(x.id) === String(a.partnerId)) : null;
+            const stand = gegenseiteStand(a, partner ? partner.nachname : "der Partner", String(a.partnerId) === String(ich.id));
             return (
-              <div key={a.id} className="listenzeile" style={{ padding: "13px 22px", flexWrap: "wrap" }}>
+              <div key={a.id} className="zeilenkachel">
+                <div style={{ flex: 1, minWidth: 0 }}>
+                  <div style={{ fontSize: 13.5, fontWeight: 620, ...NUM }}>
+                    {fKurz(a.von)}{a.partnerId ? ` · mit ${String(a.partnerId) === String(ich.id) ? "dir" : (partner || {}).nachname}` : " · offenes Gesuch"}</div>
+                  {wer && <div style={{ fontSize: 12.5, color: C.dim }}>{wer.vorname} {wer.nachname}</div>}
+                  {stand && <div style={{ fontSize: 12.5, color: C.dim }}>{stand}</div>}
+                  {a.antwort && <div style={{ fontSize: 12.5, color: C.dim }}>{a.antwort}</div>}
+                </div>
                 <Pill size="sm" tone={a.status === "offen" ? "warn" : a.status === "genehmigt" ? "ok" : "danger"}>{a.status}</Pill>
-                <span style={{ fontSize: 13.5, flex: 1, minWidth: 160, ...NUM }}>
-                  {fKurz(a.von)}{a.partnerId ? ` · mit ${(m.personen.find((x) => x.id === a.partnerId) || {}).nachname}` : " · offenes Gesuch"}
-                  {wer && <span style={{ color: C.dim }}> · {wer.vorname} {wer.nachname}</span>}
-                </span>
-                {a.antwort && <span style={{ fontSize: 12.5, color: C.dim }}>{a.antwort}</span>}
               </div>);
           })}
+          </div>
         </Card>)}
 
         </>} />
 
-      <Sheet open={neu} onClose={() => setNeu(false)} titel="Tauschgesuch einstellen" width={560}>
+      <Sheet open={neu} onClose={() => setNeu(false)} titel="Tauschgesuch einstellen" width={560}
+        onVerwerfen={() => { leeren(); setNeu(false); }}>
         <div style={{ display: "grid", gap: 15 }}>
           <Field label="Dienst, den du abgeben möchtest">
             <Sel value={f.datum} onChange={(e) => setF({ ...f, datum: e.target.value })}>
@@ -149,15 +301,17 @@ export function Tauschboerse({ sitz, akt }) {
           <Field label="Tauschpartner" hint="Ohne Auswahl wird das Gesuch für alle sichtbar eingestellt.">
             <Sel value={f.partnerId} onChange={(e) => setF({ ...f, partnerId: e.target.value })}>
               <option value="">— offenes Gesuch für alle —</option>
-              {m.personen.filter((p) => p.id !== ich.id && imDienst(p, heute()) && p.imSchichtdienst !== false)
+              {m.personen.filter((p) => String(p.id) !== String(ich.id) && imDienst(p, f.datum || heute()) && p.imSchichtdienst !== false)
                 .map((p) => <option key={p.id} value={p.id}>{p.nachname}, {p.vorname}</option>)}
             </Sel></Field>
+          {f.datum && hatId(f.partnerId) && (
+            <TauschVorwarnung m={m} ich={ich} a={{ typ: "tausch", personId: ich.id, partnerId: f.partnerId, von: f.datum }} />)}
           <Field label="Anmerkung"><Inp value={f.text} onChange={(e) => setF({ ...f, text: e.target.value })}
             placeholder="z. B. Familienfeier, tausche gern gegen einen Spätdienst" /></Field>
           <div style={{ display: "flex", gap: 10, justifyContent: "flex-end" }}>
             <Btn kind="quiet" onClick={() => setNeu(false)}>Abbrechen</Btn>
             <Btn kind="primary" disabled={!f.datum} onClick={() => {
-              akt.stelleAntrag({ typ: "tausch", von: f.datum, bis: f.datum,
+              akt.stelleAntrag({ typ: "tausch", von: f.datum, bis: f.datum, dienstId: personTag(m, ich, f.datum).dienstId,
                 partnerId: f.partnerId || null, text: f.text, interessenten: [] });
               setF({ datum: "", partnerId: "", text: "" }); setNeu(false); }}>Einstellen</Btn>
           </div>

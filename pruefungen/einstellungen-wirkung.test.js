@@ -8,7 +8,11 @@
    Jetzt ist die Einstellung der Person die Quelle: Sie speist den Zustand
    (Effekt auf sitz.person.dichte), und das Kopfmenü schreibt sie zurück.
    ========================================================================== */
-import { describe, it, expect } from "vitest";
+import { describe, it, expect, vi } from "vitest";
+import { createElement as h } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
+import { aktionenEinstellungen } from "../src/app/aktionen/einstellungen.js";
+import { Einstellungen } from "../src/ansichten/einstellungen.jsx";
 import { appQuelle } from "./app-quelle.js";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
@@ -84,5 +88,49 @@ describe("Beschäftigtenoberfläche (Mehr)", () => {
   it("Kennzahlen zeigen einen Strich statt „null“, wenn kein Wert vorliegt", () => {
     expect(app).toContain('ausl.pct == null ? "–" : `${ausl.pct} %`');
     expect(app).toContain('return r == null ? "–" : `${r} Tage`;');
+  });
+});
+
+describe("W46: Anmeldeadresse (#ein-mail) kontrolliert und erfolgsabhängig", () => {
+  it("kontrollierter State mit useEffect-Sync und Meldung nur bei === true", () => {
+    const q = readFileSync(join(process.cwd(), "src/ansichten/einstellungen.jsx"), "utf8");
+    expect(q).toContain('useState(p.email || "")');
+    expect(q).toContain('useEffect(() => { setMail(p.email || ""); }, [p.id, p.email]);');
+    expect(q).toContain('value={mail} onChange={(e) => setMail(e.target.value)} id="ein-mail"');
+    expect(q).not.toContain('defaultValue={p.email || ""} id="ein-mail"');
+    expect(q).toContain('if ((await akt.setzeAnmeldeadresse(wert)) === true) melde("Adresse geändert.");');
+  });
+
+  it("SSR rendert den aktuellen Adresswert im kontrollierten Eingabefeld", () => {
+    const html = renderToStaticMarkup(h(Einstellungen, {
+      sitz: {
+        rolle: "kunde",
+        mandant: { id: "m1", name: "Test", personen: [], dienstarten: [], standorte: [], einheiten: [] },
+        person: { id: "p1", rolle: "mitarbeiter", vorname: "Ada", nachname: "Test", email: "ada@example.invalid" },
+      },
+      akt: {},
+      gehZu: () => {},
+    }));
+    expect(html).toContain('id="ein-mail"');
+    expect(html).toContain('value="ada@example.invalid"');
+  });
+
+  it("setzeAnmeldeadresse liefert true nur bei echter Änderung", () => {
+    const mUpd = vi.fn((fn) => fn({ personen: [{ id: "p1", email: "alt@example.invalid" }], adressAenderungen: [] }));
+    const sitzOk = { mandant: { id: "m1" }, person: { id: "p1", email: "alt@example.invalid" } };
+    const akt = aktionenEinstellungen({ mUpd, melde: vi.fn(), ref: { current: null }, sitz: sitzOk });
+    expect(akt.setzeAnmeldeadresse("alt@example.invalid")).toBe(false);
+    expect(mUpd).not.toHaveBeenCalled();
+    expect(akt.setzeAnmeldeadresse("neu@example.invalid")).toBe(true);
+    expect(mUpd).toHaveBeenCalledTimes(1);
+    const aktOhne = aktionenEinstellungen({ mUpd: vi.fn(), melde: vi.fn(), ref: { current: null }, sitz: { mandant: null, person: null } });
+    expect(aktOhne.setzeAnmeldeadresse("x@example.invalid")).toBe(false);
+    const aktGleich = aktionenEinstellungen({
+      mUpd: vi.fn(),
+      melde: vi.fn(),
+      ref: { current: { mandanten: [{ id: "m1", personen: [{ id: "p1", email: "neu@example.invalid" }] }] } },
+      sitz: sitzOk,
+    });
+    expect(aktGleich.setzeAnmeldeadresse("neu@example.invalid")).toBe(false);
   });
 });

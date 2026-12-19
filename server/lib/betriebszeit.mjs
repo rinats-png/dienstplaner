@@ -123,8 +123,8 @@ function tageImMonat(j, m) {
 /* --------------------------------------------------------------------------
    Schnellweg Europe/Berlin (Laufzeit, WP-48.7 Rest)
 
-   Der Versatz zur UTC (Minuten) an einem Zeitpunkt kam je Aufruf aus Intl.formatToParts (~5 µs bis 30 µs je
-   Aufruf; der Monatsabschluss bei 400 Personen × 36 Monaten ruft das hunderttausendfach). Für Europe/Berlin und
+   Der Versatz zur UTC (Minuten) an einem Zeitpunkt kam je Aufruf aus Intl.formatToParts (je Aufruf
+   spürbar; der Monatsabschluss großer Betriebe ruft das sehr oft). Für Europe/Berlin und
    die Jahre 2000–2999 gilt die EU-Regel: Sommerzeit (+120) ab dem letzten Märzsonntag 01:00 UTC, Winterzeit (+60)
    ab dem letzten Oktobersonntag 01:00 UTC. Je Jahr wird diese Tabelle einmal, lazy, gebaut und GEGEN Intl
    GEPRÜFT (an den Umstellungskanten je eine Minute davor und danach, an jedem Monatsersten und am Jahresende);

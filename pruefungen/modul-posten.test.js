@@ -7,7 +7,7 @@
    (Betriebsfeld `postenPlan`, Schlüssel „personId|Tag"); P3 a — fehlende
    Qualifikation und Unterbesetzung eines Postens sind ein Hinweis. Die
    Posten-Dienstarten des Bestands (posten:true/quelle) bleiben unverändert
-   (G10 a). Das Modul bleibt „geplant"; ein inaktives Modul erzeugt keine
+   (G10 a). Das Modul steht seit der Live-Aktivierung 2026-12-02 auf „vorlaeufig“; ein inaktives Modul erzeugt keine
    Befunde.
    ========================================================================== */
 import { describe, it, expect } from "vitest";
@@ -33,6 +33,8 @@ const heute = MO;
 const person = (id, quals = []) => ({ id, vorname: "V", nachname: id, status: "aktiv", qualifikationen: quals, zugehoerigkeit: [{ ab: "2020-01-01", einheitId: "e1" }] });
 const QUALS = [{ id: "q34a", name: "Sachkunde", fachkraft: false, gueltigMonate: null, nachweisPflicht: false }];
 
+/* Fixture: Registry-Kopie mit Status „geplant“ — der fail-closed-Pfad bleibt ein echter Codepfad. */
+const GEPLANT = BRANCHENMODULE.map((x) => ({ ...x, status: "geplant" }));
 const AKTIV = BRANCHENMODULE.map((x) => (x.id === "posten" ? { ...x, status: "vorlaeufig" } : x));
 /* WP-19 B1: Bei Status „geplant“ ist das Schreiben geschlossen. Die Schreibfälle laufen deshalb im Prüfmodus (Registry-Kopie
    „vorlaeufig“ nur im Test, über den echten zusammenfuehren); das Geschlossene prüft „WP-19 B1“ mit schreibeAlsEcht. */
@@ -45,8 +47,8 @@ const qualGueltig = (_m, p, qid) => (p.qualifikationen || []).includes(qid);
 const opts = (extra = {}) => ({ auswerten: pruefeRegel, module: AKTIV, qualGueltig, heute, ...extra });
 
 describe("Registry und Katalog", () => {
-  it("Modul registriert, Sicherheit, „geplant“, mit vorläufigen Regeln und den Datenfeldern", () => {
-    expect(modulVon("posten")).toMatchObject({ pakete: ["sicherheit"], status: "geplant", datenfelder: ["objekte", "postenPlan"],
+  it("Modul registriert, Sicherheit, „vorlaeufig“ (Live-Aktivierung), mit vorläufigen Regeln und den Datenfeldern", () => {
+    expect(modulVon("posten")).toMatchObject({ pakete: ["sicherheit"], status: "vorlaeufig", datenfelder: ["objekte", "postenPlan"],
       regelIds: ["POSTEN-BESETZUNG-01", "POSTEN-QUAL-01"] });
     for (const id of ["POSTEN-BESETZUNG-01", "POSTEN-QUAL-01"])
       expect(REGELN_BRANCHEN.find((r) => r.id === id)).toMatchObject({ modul: "posten", pruefstatus: "provisional", hoechsteStufe: "hinweis" });
@@ -123,10 +125,14 @@ describe("Befunde (Hinweis, sperrt nie; inaktiv: keine)", () => {
     expect(postenBefunde(betrieb(), { id: "F" }, MO, person("a"), [person("a")], opts())).toEqual([]);
     expect(postenBefunde(betrieb({ plan: plan("a", "po1") }), { id: "S" }, MO, person("a"), [person("a")], opts())).toEqual([]);
   });
-  it("inaktives Modul erzeugt keine Befunde — geplant, ausgeschaltet, ohne Paket", () => {
+  it("inaktives Modul erzeugt keine Befunde — geplant (Fixture), ausgeschaltet, ohne Paket", () => {
     const art = (m, module) => postenBefunde(m, { id: "F" }, MO, person("a"), [person("a")], opts({ module }));
     const p = plan("a", "po1");
-    expect(art(betrieb({ plan: p }), undefined)).toEqual([]);
+    expect(art(betrieb({ plan: p }), GEPLANT)).toEqual([]);
+    /* Echte Registry (vorlaeufig): ohne Schalter oder ohne Paket keine Wirkung, mit beidem Befunde. */
+    expect(art(betrieb({ an: false, plan: p }), undefined)).toEqual([]);
+    expect(art(betrieb({ pakete: [], plan: p }), undefined)).toEqual([]);
+    expect(art(betrieb({ plan: p }), undefined).length).toBeGreaterThan(0);
     expect(art(betrieb({ an: false, plan: p }), AKTIV)).toEqual([]);
     expect(art(betrieb({ pakete: [], plan: p }), AKTIV)).toEqual([]);
   });
@@ -139,13 +145,25 @@ describe("Schreibweg und Sicht (Server)", () => {
     expect(postenZusammen({ objekte: [{ id: "o" }] }).grund).toMatch(/Objekt/);
     expect(postenZusammen({ postenPlan: { x: 1 } }).grund).toMatch(/Posten/);
   });
-  it("WP-19 B1: bei Status „geplant“ speichert keine Rolle Objekte oder Einteilungen (auch nicht Leitung und Kundenrolle)", () => {
+  it("WP-19 B1: bei Status „geplant“ (Fixture) speichert keine Rolle Objekte oder Einteilungen (auch nicht Leitung und Kundenrolle)", () => {
     const g = branchenbestand({ pakete: ["sicherheit"], branchenmodule: { posten: { an: true } } });
     for (const r of ["PL", "LT", "KD", "SV"]) {
-      const v = schreibeAlsEcht(g, r, (m) => { m.objekte = OBJEKTE; m.postenPlan = { [`a1|${MO}`]: "po1" }; });
+      const v = schreibeAlsEcht(g, r, (m) => { m.objekte = OBJEKTE; m.postenPlan = { [`a1|${MO}`]: "po1" }; }, { liste: GEPLANT });
       expect(!!v && !!v.verweigert, r).toBe(true);
     }
-    for (const r of ["PL", "LT", "KD"]) expect(schreibeAlsEcht(g, r, (m) => { m.objekte = OBJEKTE; m.postenPlan = { [`a1|${MO}`]: "po1" }; }).verweigert, r).toMatch(/wirkt in diesem Betrieb nicht/); // WP-19.1: Posten muss bekannt sein, sonst greift die Prüfung „unbekannter Posten“ vor der Modulsperre
+    for (const r of ["PL", "LT", "KD"]) expect(schreibeAlsEcht(g, r, (m) => { m.objekte = OBJEKTE; m.postenPlan = { [`a1|${MO}`]: "po1" }; }, { liste: GEPLANT }).verweigert, r).toMatch(/wirkt in diesem Betrieb nicht/); // WP-19.1: Posten muss bekannt sein, sonst greift die Prüfung „unbekannter Posten“ vor der Modulsperre
+  });
+  it("Live-Aktivierung (echte Registry „vorlaeufig“): ohne Schalter oder ohne Paket des Betriebs speichert niemand; mit beidem Leitung, Planung und Kundenrolle; Schichtverantwortung und Betriebsrat nie", () => {
+    const schreib = (m) => { m.objekte = OBJEKTE; m.postenPlan = { [`a1|${MO}`]: "po1" }; };
+    const an = branchenbestand({ pakete: ["sicherheit"], branchenmodule: { posten: { an: true } } });
+    for (const r of ["PL", "LT", "KD"]) expect(schreibeAlsEcht(an, r, schreib).verweigert, r).toBeFalsy();
+    for (const r of ["SV", "BR"]) { const v = schreibeAlsEcht(an, r, schreib); expect(v === null || !!v.verweigert, r).toBe(true); }
+    const aus = branchenbestand({ pakete: ["sicherheit"], branchenmodule: {} });
+    const ungebucht = branchenbestand({ pakete: [], branchenmodule: { posten: { an: true } } });
+    for (const r of ["PL", "LT", "KD"]) {
+      expect(schreibeAlsEcht(aus, r, schreib).verweigert, r).toMatch(/wirkt in diesem Betrieb nicht/);
+      expect(schreibeAlsEcht(ungebucht, r, schreib).verweigert, r).toMatch(/ausgeschaltet|wirkt in diesem Betrieb nicht/);   // ohne Paket: Modul gilt als aus, Daten nur lesbar
+    }
   });
   it("Planung und Leitung speichern Objekte und Einteilungen; fehlerhafte werden abgewiesen", () => {
     const g = branchenbestand({ pakete: ["sicherheit"], branchenmodule: { posten: { an: true } } });

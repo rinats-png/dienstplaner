@@ -163,16 +163,21 @@ describe("Feed-Bremse je Herkunft (Frage 11: unbekannte Geheimnisse)", () => {
   it("viele verschiedene (unbekannte) Geheimnisse aus einer Herkunft: ab dem 121. Abruf 429, andere Herkunft frei", async () => {
     const abruf = (g, adresse) => Z.kalender(new Request(`http://${WIRT}/kalender/feed/${g}.ics`,
       { headers: { host: WIRT, "x-forwarded-for": adresse } }), {});
-    const stati = [];
-    let letzte = null;
-    for (let i = 0; i < 121; i++) {
-      letzte = await abruf(`unbekannt-${neuerKey("herk")}-${"z".repeat(24)}`, "198.51.100.88");
-      stati.push(letzte.status);
-    }
-    expect(stati.slice(0, 120).some((s) => s === 429)).toBe(false);
-    expect(stati[120]).toBe(429);
-    expect(Number(letzte.headers.get("retry-after"))).toBeGreaterThan(0);
-    expect((await abruf(`unbekannt-${neuerKey("herk2")}-${"z".repeat(24)}`, "198.51.100.89")).status).not.toBe(429);
+    /* Uhr eingefroren (nur Date): Unter Volllast dauerten die 121 Abrufe so lange, dass das gleitende 60-s-Fenster
+       weiterlief und der 121. Abruf unter die Grenze rutschte. Die Grenze selbst wird unverändert geprüft. */
+    vi.useFakeTimers({ toFake: ["Date"], now: new Date("2026-12-04T12:00:10.000Z") });
+    try {
+      const stati = [];
+      let letzte = null;
+      for (let i = 0; i < 121; i++) {
+        letzte = await abruf(`unbekannt-${neuerKey("herk")}-${"z".repeat(24)}`, "198.51.100.88");
+        stati.push(letzte.status);
+      }
+      expect(stati.slice(0, 120).some((s) => s === 429)).toBe(false);
+      expect(stati[120]).toBe(429);
+      expect(Number(letzte.headers.get("retry-after"))).toBeGreaterThan(0);
+      expect((await abruf(`unbekannt-${neuerKey("herk2")}-${"z".repeat(24)}`, "198.51.100.89")).status).not.toBe(429);
+    } finally { vi.useRealTimers(); }
   }, 280000);
 
   it("Quelltext: kalender.mjs bremst je Herkunft vor dem Geheimnis", async () => {

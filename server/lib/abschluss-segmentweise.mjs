@@ -5,7 +5,7 @@
    /api/monatsabschluss unter der Raumsperre den ganzen Bestand (alle Monate
    aller Jahre), rechnete darüber und schrieb ihn über bestandSchreiben
    zurück (zerlegen und Abdruck aller Scherben). Die Sperre hielt deshalb
-   O(Historie): gemessen 0,75 s (60 × 12) bis 42 s (400 × 36).
+   O(Historie).
 
    Stufe a (hier, hinter CENTRIC_ABSCHLUSS_SEGMENTWEISE):
    - Gelesen werden nur der Kern und die Scherben des eigenen Betriebs von
@@ -25,6 +25,10 @@
    - irgendein Betrieb des Raums mit laufender Korrekturrevision (WP-16c:
      bestandSchreiben vermerkt dann Mitwirkende — das kann nur der volle Weg);
    - Kern/Zeiger/Vermerk/Verzeichnis unklar, Journal liegt, keine Epoche;
+   - Monat ab dem Jahr ERSTES_UEBERTRAG_JAHR (2027): das Konto beginnt dort mit dem Endsaldo des Vorjahres
+     (isteinfrieren.mjs endsaldoSchritte), und der braucht den Vorjahresdezember — eingefroren oder aus den Tagesdaten,
+     über mehrere Jahre rückwärts. Diese Scherben liest der Segmentweg nicht; gelesen würde ein falscher Saldo
+     (Prüfung pruefungen/wp48-7-abschluss-vorjahr.test.js). Bis eine Auswahl mit den Vorjahren steht: voller Weg;
    - die Rechnung hat etwas außerhalb des Monats in den Monatsfeldern
      verändert (abschlussTeile → null): dann wäre die Änderung im
      Segmentweg verloren — der volle Weg rechnet neu und schreibt alles.
@@ -38,12 +42,13 @@
 
 import { zerlegen, monatVon, MONATSFELDER } from "./scherben.mjs";
 import { eigenerMandant } from "./rechte.mjs";
+import { ERSTES_UEBERTRAG_JAHR } from "./stundenkonto-uebertrag.mjs";
 
 /** Diese Aktionen von POST /api/monatsabschluss können segmentweise laufen. */
 export const ABSCHLUSS_SEGMENT_AKTIONEN = Object.freeze(["abschliessen", "wiederoeffnen", "lohnexport"]);
 
 /** Stufe b: so viele Schnappschüsse höchstens, bevor der gesperrte Weg übernimmt (Entwurf Abschnitt 5, Punkt 3).
-    Worst Case je Versuch eine volle Rechnung ohne Sperre (400 × 36: ~18 s Ereignisschleife); vor dem Einschalten auf
+    Worst Case je Versuch eine volle Rechnung ohne Sperre; vor dem Einschalten auf
     Staging festlegen (WP48-TEILSPEICHERUNG.md 7.8) — 1 heißt: nach dem ersten Konflikt direkt der gesperrte Weg. */
 export const ABSCHLUSS_VERSUCHE = 3;
 
@@ -70,6 +75,8 @@ export function abschlussAuswahl(sitzung, monat) {
        vollen Weg (Review PR #322, Auflage 2). */
     const ids = (Array.isArray(kern.mandanten) ? kern.mandanten : []).map((x) => (objekt(x) ? x.id : undefined));
     if (new Set(ids).size !== ids.length) return null;
+    /* Vorjahresdaten fehlen (siehe Kopf): ab 2027 voller Weg. */
+    if (Number(String(monat ?? "").slice(0, 4)) >= ERSTES_UEBERTRAG_JAHR) return null;
     const monate = jahrBisMonat(monat);
     return monate.length ? monate.map((mon) => `${m.id}::${mon}`) : null;
   };

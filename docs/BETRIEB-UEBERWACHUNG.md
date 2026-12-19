@@ -13,9 +13,9 @@ Zahlen oder Fehlertexte:
 |---|---|---|---|
 | `{"status":"ok"}` | 200 | alles in Ordnung | healthy |
 | `{"status":"warnung"}` | 200 | Aufmerksamkeit nötig, der Dienst arbeitet | healthy |
-| `{"status":"kritisch"}` | 503 | Sperre oder Ablage kritisch: arbeitet nicht verlässlich | unhealthy |
+| `{"status":"kritisch"}` | 503 | Sperre, Ablage oder Zustandsverzeichnis kritisch: arbeitet nicht verlässlich | unhealthy |
 
-Nur eine **kritische Sperre oder Ablage** macht /gesund 503 und den Container
+Nur eine **kritische Sperre, Ablage oder ein unbrauchbares Zustandsverzeichnis** macht /gesund 503 und den Container
 unhealthy (Healthcheck im Dockerfile und in `deploy/compose.yml`: `r.ok`).
 **Kritisch wenig Platz** löst die Alarmstufe „kritisch“ aus (Alarm, Detail),
 nach außen steht aber `{"status":"warnung"}` mit 200: Ein Neustart schafft
@@ -31,10 +31,13 @@ Alte Sicherung oder gehäufte Fehler sind Warnungen.
 |---|---|---|
 | `sperre` — Raumsperre, Schreibstopp (raumsperre.mjs) | — | hängende Schreibarbeit oder Schreibstopp |
 | `ablage` — Probe schreiben, synchronisieren, zurücklesen, löschen in `<Daten>/.gesund/` mit eigenem Dateinamen je Lauf (keine Kundendaten, keine Raumsperre, kein Store — daher kein Konflikt mit WP-02 und keiner mit älteren Fassungen von `ablage-sicherung`, die Punkt-Ordner überspringen); vor „kritisch“ einmal wiederholt | — | Probe scheitert zweimal |
+| `zustand` — Zustandsverzeichnis `CENTRIC_ZUSTAND` (Schlüsselepoche, Widerrufbücher) lesbar und schreibbar; fehlt es, muss der Elternordner schreibbar sein; nie in der Ablage. Ohne es gilt kein Zugangscode, kein Konto-Zugang und kein Bestätigungslink (fail-closed) — Befund 2026-12-03: Probecontainer ohne `/zustand`-Mount meldete vorher 200 und verschickte unbrauchbare Registrierungslinks | — | nicht schreibbar, fehlt und nicht anlegbar, liegt in der Ablage |
 | `platz` — freier Platz unter `CENTRIC_DATEN` | < `CENTRIC_GESUND_PLATZ_WARNUNG_PROZENT` (15) | < `CENTRIC_GESUND_PLATZ_KRITISCH_PROZENT` (3) oder < `CENTRIC_GESUND_PLATZ_KRITISCH_MB` (200) — nur Alarmstufe, nach außen „warnung“ |
 | `sicherung` — Alter der letzten erfolgreichen Sicherung außer Haus (WP-04) | älter als `CENTRIC_GESUND_SICHERUNG_WARNUNG_STUNDEN` (26) oder Statusdatei unlesbar | — |
 | `zustellung` — Mail und Push (WP-30), gleitend über 60 min: je Kanal zugestellt / zurückgestellt / endgültig fehlgeschlagen / Konfiguration abgelehnt; dazu `konfiguriert` ja/nein je Kanal (nie ein Wert, nie ein Empfänger, nie ein Text) | ein Kanal mit ≥ `CENTRIC_GESUND_ZUSTELLUNG_WARNUNG` (3) endgültigen Fehlschlägen **und** mehr Fehlschlägen als Zustellungen, oder eine Ablehnung von Schlüssel/Absender (401/403) | — |
+| `widerrufbuchsicherung` — Sicherung der Widerrufbücher (BE-3) und Rücksprung des Zustands (W13) | Lauf gescheitert/veraltet, Rücksprung erkannt (Schalter aus) | mit `CENTRIC_ABLOESEBUCH=true`: Variable `CENTRIC_WIDERRUFBUCH_SICHERUNG_STATUS` fehlt, Kopie der letzten Buchsicherung fehlt oder nicht prüfbar — Ablösebuch und K-Buch antworten 503; nur Alarmstufe, nach außen „warnung“ (200). Der interne Alarm (§3) greift auf diese Stufe, der externe Check nur über das Schlüsselwort (§4) |
 | `loeschlauf` — letzter Lauf des Löschlaufs (`aufraeumen:letzter`) | älter als `CENTRIC_GESUND_LOESCHLAUF_WARNUNG_STUNDEN` (26) oder mit Fehlern | — |
+| `kapazitaet` — Bestandsgröße, Heap, Containerspeicher (lib/kapazitaet.mjs) | ≥ 16 MB Bestand, Heap oder Containerspeicher ≥ 80 % | ≥ 40 MB Bestand |
 | `fehler` — gleitend über 15 min: 5xx-Antworten, unlesbare Räume, Journal-Wiederanläufe, Bremse fail-closed, `429-last` (Lastgrenze lehnte ehrliche Anfragen ab) | 5xx ≥ `CENTRIC_GESUND_5XX_WARNUNG` (10) oder `429-last` ≥ `CENTRIC_GESUND_429_WARNUNG` (20) oder eines der anderen ≥ 1 | — |
 
 `sicherung` braucht den Pfad zur Statusdatei der Sicherung
@@ -116,6 +119,17 @@ Benachrichtigungen an Beschäftigte hat dagegen ihre eigene Prüfung `zustellung
 Grenze: Der Alarm läuft **im** Dienst. Steht der Container, alarmiert er
 nicht — dafür ist der externe Check da (4).
 
+### Meldungen in der Konsole, Eskalation, weitere Kanäle
+
+Der Takt führt eine Ereignisliste (`alarm:historie`, `server/lib/alarm-historie.mjs`), sichtbar unter „Meldungen“ in der
+Betreiberkonsole: Wiederkehr binnen 24 h wird gebündelt, jede Meldung ist bestätigbar, unbestätigte kritische werden
+erneut gesendet, ab 7 Uhr gibt es höchstens eine Tagesübersicht. Datenschutzvorfälle stehen getrennt (nur Zeitpunkt und
+Stand, 72-h-Erinnerung). Kanäle: Webhook, eine in der Konsole hinterlegte Mailadresse (eingerichteter Mailweg), Push an in der Konsole angemeldete Geräte (braucht VAPID).
+Alle laufen im Anwendungsprozess; bei Ausfall von Anwendung oder Server meldet nur die Überwachung von außen.
+
+Prüfung `kapazitaet` (`server/lib/kapazitaet.mjs`): größter Bestand ab 16 MB Warnung, ab 40 MB kritisch; Heap und
+Containerspeicher ab 80 % Warnung. Herkunft der Werte: Kommentar im Modul. Keine zugesicherte Kapazität.
+
 ## 4. Externer Check (nur dokumentiert)
 
 Ein Uptime-Dienst außerhalb des VPS fragt `https://app.centric-dienstplanung.de/gesund`
@@ -146,3 +160,15 @@ Probe ohne echten Kanal: Detailansicht (1) im Container lesen; für einen
 Probealarm `CENTRIC_GESUND_PLATZ_WARNUNG_PROZENT=101` setzen — nach rund drei
 Minuten erscheint der Alarm im Log bzw. beim Kanal, danach den Wert wieder
 entfernen.
+
+**Probealarm ohne künstliche Störung (W74, B8):** `werkzeug/alarm-probe.mjs` liegt im Bild und liest
+`CENTRIC_ALARM_WEBHOOK` aus der Umgebung des Dienstes.
+
+    docker exec centric-dp-web node /app/werkzeug/alarm-probe.mjs            # Trockenlauf, sendet nichts
+    docker exec centric-dp-web node /app/werkzeug/alarm-probe.mjs --senden   # genau eine Probenachricht
+
+Vorgabe ist der Trockenlauf: Ausgabe nur Ziel-Host (ohne Pfad, Abfrage, Zugangsdaten) und Nutzlast. Gesendet wird nur mit
+`--senden` und nur nach Absprache mit dem Betreiber; die Nachricht trägt `"art":"probe"`, `"stufe":"ok"`, keine betroffenen
+Prüfungen und den Text „PROBEALARM – kein Störfall …“. URL, Pfad oder Token erscheinen in keiner Ausgabe (Fehler nur mit
+Fehlernamen). Rückgabe 0 = Erfolg bzw. Trockenlauf, 1 = Kanal ohne Erfolg/nicht erreichbar, 2 = kein bzw. kein
+https-Kanal oder falscher Aufruf. Prüfung: `pruefungen/w74-alarm-probe.test.js`.

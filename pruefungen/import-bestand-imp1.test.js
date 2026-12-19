@@ -401,7 +401,7 @@ describe("IMP-1 Rebase auf WP-39 und Review-Punkte", () => {
     expect(lies("../src/lib/fachlogik.js").match(/function eintrittPruefen\(/g)).toHaveLength(1);
   });
   it("R8 Einzelanlage (neuePerson) erfindet keine E-Mail", () => {
-    const q = ausschnitt(appQuelle(), "neuePerson: (f) =>", 900);
+    const q = ausschnitt(appQuelle(), "neuePerson: (f) =>", 1600);   // 17.12.2026: Personalnummer-Prüfung vor der Anlage verlängert die Funktion
     expect(q).not.toMatch(/@betrieb\.de/);
     expect(q).toMatch(/email:\s*f\.email \|\| ""/);
   });

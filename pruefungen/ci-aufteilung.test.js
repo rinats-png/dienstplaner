@@ -1,6 +1,6 @@
 // Pilot f1 (docs/acc45/QS-CI-AUFTEILUNG-PILOT-2026-11-24.md): der frühere Job `pruefen` der Prüfung läuft in drei
 // Jobs `pruefen-a`, `pruefen-b`, `pruefen-c`. Diese Prüfung hält fest:
-//  1. die Jobliste der Prüfung ist genau diese (plus `browser-abnahme`), und jeder Job ist Pflicht-Check in G1
+//  1. die Jobliste der Prüfung ist genau diese (plus `browser-abnahme` und `wcag-matrix`), und jeder Job ist Pflicht-Check in G1
 //     (werkzeug/release-pruefung.mjs); kein Pflicht-Check zeigt auf einen Job, den es in keinem Workflow gibt;
 //  2. jeder Teil hat denselben Einstieg (checkout ohne Token, setup-node 22 mit npm-Cache, npm ci);
 //  3. jeder Prüfschritt steht in genau einem Teil (kein Schritt doppelt, keiner der Schritte außerhalb der
@@ -45,7 +45,7 @@ export function aufteilungPruefen(wf) {
   const b = [];
   const jobs = wf?.jobs || {};
   const ids = Object.keys(jobs);
-  const soll = [...TEILE, "browser-abnahme"];
+  const soll = [...TEILE, "browser-abnahme", "wcag-matrix"];
   if (JSON.stringify([...ids].sort()) !== JSON.stringify([...soll].sort())) b.push(`Jobs ${JSON.stringify(ids)}, erwartet ${JSON.stringify(soll)}`);
   for (const id of ids) if (jobs[id]?.name !== undefined) b.push(`Job ${id}: eigenes name: ändert den Check-Run-Namen`);
   const teile = TEILE.filter((t) => jobs[t]);
@@ -121,6 +121,39 @@ describe("Aufteilung der Prüfung (Pilot f1)", () => {
     expect(ue.neu).toEqual(TEILE);
     expect(ue.neu.filter((n) => !pflicht.includes(n))).toEqual([]);
     expect(ue.alt.filter((n) => Object.keys(WF.jobs).includes(n) || pflicht.includes(n))).toEqual([]);
+  });
+});
+
+/* Betreiberentscheidung 04.12.2026 Nr. 9: WCAG-Matrix als eigene Pflichtprüfung, ohne doppelten Volllauf. */
+export function wcagMatrixPruefen(wf, skripte) {
+  const b = [];
+  const job = wf?.jobs?.["wcag-matrix"];
+  const laeufe = (j) => (j?.steps || []).map(lauf);
+  if (!job) return ["Job wcag-matrix fehlt"];
+  if (!einstiegOk(job.steps || [])) b.push("wcag-matrix: Einstieg nicht checkout/setup-node/npm ci");
+  if (!laeufe(job).includes("npm run e2e:wcag-matrix")) b.push("wcag-matrix: Schritt npm run e2e:wcag-matrix fehlt");
+  if (skripte["e2e:wcag-matrix"] !== "playwright test e2e/wcag-matrix.spec.mjs --project=1024x768") b.push("Skript e2e:wcag-matrix abweichend");
+  const voll = laeufe(wf.jobs["browser-abnahme"]).filter((r) => /^npm run e2e(\s|$)/.test(r));
+  if (voll.length !== 1 || !/--grep-invert "wcag-matrix\\\.spec"/.test(voll[0])) b.push(`browser-abnahme fährt die Matrix mit: ${JSON.stringify(voll)}`);
+  for (const [id, j] of Object.entries(wf.jobs)) if (id !== "wcag-matrix" && laeufe(j).some((r) => r.includes("e2e:wcag-matrix"))) b.push(`Matrix doppelt in ${id}`);
+  return b;
+}
+
+describe("WCAG-Matrix (Nr. 9)", () => {
+  const skripte = JSON.parse(readFileSync(path.join(WURZEL, "package.json"), "utf8")).scripts;
+  it("eigener Job, läuft genau einmal; browser-abnahme lässt die Spec aus", () => {
+    expect(wcagMatrixPruefen(WF, skripte)).toEqual([]);
+  });
+  it("Mutationen: Job fehlt, Matrix auch in browser-abnahme, Schritt fehlt → rot", () => {
+    const ohne = structuredClone(WF); delete ohne.jobs["wcag-matrix"];
+    expect(wcagMatrixPruefen(ohne, skripte)).not.toEqual([]);
+    const doppelt = structuredClone(WF);
+    const i = doppelt.jobs["browser-abnahme"].steps.findIndex((s) => /^npm run e2e /.test(lauf(s)));
+    doppelt.jobs["browser-abnahme"].steps[i].run = "npm run e2e";
+    expect(wcagMatrixPruefen(doppelt, skripte).join("\n")).toMatch(/fährt die Matrix mit/);
+    const leer = structuredClone(WF);
+    leer.jobs["wcag-matrix"].steps = leer.jobs["wcag-matrix"].steps.filter((s) => lauf(s) !== "npm run e2e:wcag-matrix");
+    expect(wcagMatrixPruefen(leer, skripte).join("\n")).toMatch(/fehlt/);
   });
 });
 

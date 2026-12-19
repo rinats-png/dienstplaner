@@ -14,6 +14,7 @@
      schutz/schutzWeich/…     die eine Schutzprüfung (schutzEinsatz)
      keineNacht               Einschränkung an der Person (Nachtfenster des Betriebs)
      qualifikation…           verbindliche Qualifikation fehlt (gesetzlich/betrieblich)
+     bewachungNachweis        Bewachungsaufgabe ohne Nachweis nach § 34a GewO
      kompetenz                Einweisung je Gerät (§ 4 MPBetreibV, § 12 BetrSichV)
      ruhezeit…                Ruhezeit zu den Diensten zwei Tage davor und danach
      maxDiensteWoche          Einschränkung an der Person
@@ -25,12 +26,16 @@
 
    Rein: keine Ablage, kein Datum von außen außer `heute`.
    ========================================================================== */
+import { inLuecke, lueckeUeber } from "./beschaeftigung.mjs";
 import { schutzEinsatz, nachtFenster, nachtschwelle, nachtAnteil } from "./schutzpruefung.mjs";
-import { pad, pISO, addDays, dow, between, montag, fenster, verbindlichkeit, fehlendeKompetenzen,
-  HOECHST_TAG, RUHEZEIT_GESETZ, ruhezeitLage, ruhezeitWirksam, ruhezeitAusgenommen, uhrversatz, dauerAm } from "./regelwerk.mjs";
+import { pad, pISO, addDays, dow, between, montag, verbindlichkeit, fehlendeKompetenzen,
+  HOECHST_TAG, RUHEZEIT_GESETZ, ruhezeitLage, ruhezeitWirksam, ruhezeitAusgenommen, ruhezeitStunden, dauerAm } from "./regelwerk.mjs";
 import { BEFUND_KATALOG } from "./bestaetigungen.mjs";
-import { anzuwendendesModell, modellLage, modellVerzeichnisGemerkt, BETRIEB_MODELL, ZUORDNUNG_FELD, WIRKUNG_FELDER } from "./schichtmodell-kern.mjs";
+import { anzuwendendesModell, modellLage, modellVerzeichnisGemerkt, modellTageAm, BETRIEB_MODELL, ZUORDNUNG_FELD, WIRKUNG_FELDER } from "./schichtmodell-kern.mjs";
 import { branchenBefunde } from "./branchenbefunde.mjs";
+import { s34aFehlt, S34A_REGEL } from "./s34a.mjs";
+import { istAbs2Verkuerzung, abs2Lage, abs2Heute, abs2PersonAusgeschlossen, ABS2_REGEL,
+  abs2Entfaellt, ABS2_ENTFAELLT_REGEL } from "./ruhezeit-ausnahme.mjs";
 
 const liste = (w) => (Array.isArray(w) ? w : []).filter((x) => x && typeof x === "object");
 /** Das erste Objekt einer Liste, das passt — ohne Zwischenliste (Laufzeit, WP-22). */
@@ -45,6 +50,10 @@ const fKurz = (s) => (s ? `${pad(pISO(s).getDate())}.${pad(pISO(s).getMonth() + 
    ungültig → 11 h) stehen in server/lib/regelwerk.mjs; hier weitergereicht, damit bisherige Importe gelten. */
 export { RUHEZEIT_GESETZ, ruhezeitLage, ruhezeitWirksam };
 /** Stufe einer zu kurzen Ruhezeit: unter dem Gesetz „recht", bis zur wirksamen Grenze (ruhezeitWirksam) „achtung", sonst null. */
+/** Befundarten der Ruhezeit, die NUR wegen des zweiten Abschnitts eines geteilten Dienstes fehlt (Betreiberentscheidung
+    12.12.2026, Abschnitt 3): unter 11 h bzw. unter der strengeren Vorgabe des Betriebs. Warnen, nicht sperren. */
+export const RUHE_GETEILT = "ruhezeitGeteilt";
+export const RUHE_GETEILT_BETRIEB = "ruhezeitGeteiltBetrieb";
 export function ruhezeitStufe(ruheStunden, einstellung) {
   const grenze = ruhezeitWirksam(einstellung);
   if (ruheStunden >= grenze) return null;
@@ -129,6 +138,8 @@ export function einheitDienst(m, eid, d) {
   const id = tage[i];
   return id && id !== "-" ? id : null;
 }
+/** Fährt die Person am Tag die Schichtfolge? `schichtdienstAb` (setzt der Server, s34a-bestand.mjs): davor nicht. */
+export const imSchichtdienstAm = (p, d) => p.imSchichtdienst !== false && !(p.schichtdienstAb && d < p.schichtdienstAb);
 /** Stabiler Streuwert je Person, damit Teilzeitkräfte nicht alle dieselben Tage haben. */
 function idStreu(id) {
   let h = 0;
@@ -174,8 +185,9 @@ export function teilzeitDienst(m, p, datum, plan) {
    Ist sie an, gilt für jede Person und jeden Tag das zugeordnete Modell
    (schichtmodell-kern.mjs, anzuwendendesModell):
      Betriebsmodell (auch implizit: keine Zuordnung) → Schichtfolge der Einheit wie bisher
-     eigenes Modell → Zyklustag ab „Gültig ab“ mit Versatz (Kalendertage), Teilzeit über
-                      die Zyklustage des Modells (teilzeitModell)
+     eigenes Modell → Zyklustag ab „Gültig ab“ mit Versatz (Kalendertage); Teilzeit nur als
+                      feste Wochentage — eine Quote gilt nicht zusätzlich, das Modell IST die
+                      Teilzeit (P2-28 Variante B, E-9; teilzeitModell)
      „keine“ (Lücke, Q5) → kein Dienst aus einem Modell, nie still das Betriebsmodell
      mehrdeutig → „uneindeutig“: kein Dienst, nie still ein Modell gewählt (Klärung)
      ungültig → kein Dienst (Klärung)
@@ -201,6 +213,116 @@ export function schichtmodellWirkungAktiv() {
   try { return wirkungQuelle() === true; } catch { return false; }
 }
 
+/* ------------------------------------------------------------------------
+   STICHTAG DER PLANWIRKUNG (ENTSCHEIDUNGSLISTE P2-27, Betreiberentscheidung 2026-11-25: Variante B)
+
+   Die Wirkung gilt nur für Tage ab dem Stichtag; davor rechnet die Planrechnung wörtlich wie bei AUS
+   (Betriebsfolge der Einheit). So rechnen vergangene, freigegebene und abgeschlossene Pläne vor dem Einschalten
+   nie nachträglich um (Q1–Q3). Quelle wie bei der Wirkung: der Server (schichtmodell-wirkung.mjs, aus
+   CENTRIC_SCHICHTMODELL_WIRKUNG_AB) bzw. die Oberfläche (src/speicher.js, aus `schichtmodellWirkungAb` der Antwort).
+   Diese Bibliothek kennt ohne gesetzten Stichtag keine Grenze (null = alle Tage, für Prüfungen der Rechenregeln);
+   Server und Oberfläche schalten die Wirkung ohne gültigen Stichtag gar nicht erst ein (fail-closed dort).
+   ------------------------------------------------------------------------ */
+const STICHTAG_FORM = /^\d{4}-(0[1-9]|1[0-2])-(0[1-9]|[12]\d|3[01])$/;
+/** Ist s ein Kalendertag JJJJ-MM-TT (auch der 29.02. nur im Schaltjahr)? */
+export function stichtagGueltig(s) {
+  if (typeof s !== "string" || !STICHTAG_FORM.test(s)) return false;
+  const [y, m, d] = s.split("-").map(Number);
+  const t = new Date(Date.UTC(y, m - 1, d));
+  return t.getUTCFullYear() === y && t.getUTCMonth() === m - 1 && t.getUTCDate() === d;
+}
+let stichtagQuelle = (/** @type {any} */ _m) => null;
+/**
+ * Quelle des Stichtags setzen: eine Funktion (bei jedem Aufruf gelesen, sie bekommt den Betrieb — E-9: der Server
+ * rechnet den Wirkungsbeginn je Betrieb, schichtmodell-wirkung.mjs) oder ein Wert; ungültig = kein Stichtag.
+ * M-6 (je Betrieb fail-closed): `false` von der Quelle heißt „für diesen Betrieb keine Wirkung“ (gesperrt); ebenso
+ * eine werfende Quelle und ein Wert, der weder null noch ein Kalendertag ist. Nur null/undefined heißt „keine Grenze“.
+ */
+export function schichtmodellStichtagSetzen(quelle) {
+  stichtagQuelle = typeof quelle === "function" ? quelle : (() => quelle);
+}
+/* W71 [S]: Planwirkung als DATEN für einen Rechenlauf (Planer-Faden, planer-rechenworker.mjs). Der Faden liest keinen Schalter und hat
+   keinen Raum der Anfrage; der Hauptprozess ermittelt den Zustand je Betrieb (planer-auftrag.mjs planwirkungFuerFaden) und gibt ihn mit:
+   { an, raum, betrieb, stichtag }. Wirksam nur bei an === true, Betriebskennung und Monatserstem als Stichtag, und nur für genau diesen
+   Betrieb; alles andere rechnet wie AUS (fail-closed). Danach gilt wieder der vorige Zustand (auch bei einem Fehler). */
+const PLANWIRKUNG_TAG = /^\d{4}-(0[1-9]|1[0-2])-01$/;
+/** Trägt `w` eine wirksame Planwirkung (an, Betrieb, Stichtag als Monatserster)? */
+export function planwirkungGueltig(/** @type {any} */ w) {
+  return w !== null && typeof w === "object" && w.an === true && typeof w.betrieb === "string" && w.betrieb !== ""
+    && typeof w.stichtag === "string" && PLANWIRKUNG_TAG.test(w.stichtag) && stichtagGueltig(w.stichtag);
+}
+/**
+ * `fn` mit der Planwirkung aus den Daten `w` rechnen (synchron), danach den vorigen Zustand wiederherstellen.
+ * @template T @param {any} w @param {() => T} fn @returns {T}
+ */
+export function mitPlanwirkung(w, fn) {
+  const vorWirkung = wirkungQuelle, vorStichtag = stichtagQuelle;
+  const frei = planwirkungGueltig(w);
+  const betrieb = frei ? String(w.betrieb) : null, stichtag = frei ? String(w.stichtag) : null;
+  wirkungQuelle = frei ? () => true : () => false;
+  stichtagQuelle = frei ? (/** @type {any} */ m) => (m !== null && typeof m === "object" && m.id === betrieb ? stichtag : false) : () => null;
+  try { return fn(); } finally { wirkungQuelle = vorWirkung; stichtagQuelle = vorStichtag; }
+}
+/** Der Stichtag (JJJJ-MM-TT) für diesen Betrieb (ohne: allgemein) oder null; eine werfende Quelle oder ein ungültiger Wert gilt als null. */
+export function schichtmodellStichtag(m) {
+  try { const v = stichtagQuelle(m); return stichtagGueltig(v) ? v : null; } catch { return null; }
+}
+/** M-6: Ist die Planwirkung für diesen Betrieb gesperrt (Quelle false, ungültig oder werfend)? */
+export function schichtmodellGesperrt(m) {
+  try { const v = stichtagQuelle(m); return !(v === null || v === undefined || stichtagGueltig(v)); } catch { return true; }
+}
+/** Wirkt die Planwirkung an diesem Tag (in diesem Betrieb)? An UND nicht gesperrt UND (kein Stichtag ODER Tag ≥ Stichtag). Ein ungültiger Tag: nein. */
+export function schichtmodellWirkungAm(d, m) {
+  if (!schichtmodellWirkungAktiv()) return false;
+  if (schichtmodellGesperrt(m)) return false;
+  const ab = schichtmodellStichtag(m);
+  return ab === null || (typeof d === "string" && d >= ab);
+}
+
+/* ------------------------------------------------------------------------
+   WIRKUNGSBEGINN JE BETRIEB (Betreiberentscheidung E-9, 2026-12-03, mit Nachtrag zur Laufzeitsperre)
+
+   Geschützt ist ein Monat, der abgeschlossen (Monatsabschluss), freigegeben (m.freigaben) oder veröffentlicht
+   (P18, m.veroeffentlichung) ist. Der Wirkungsbeginn eines Betriebs ist der spätere von Stichtag und dem Ersten des
+   Monats nach seinem letzten geschützten Monat — M-6 (W10 zu d47ced57): und frühestens der Erste des Monats nach dem
+   Tag, an dem die Wirkung zum ersten Mal beobachtet wird (`beobachtet`). Der Server schreibt ihn bei der ersten
+   Beobachtung fest (WIRKUNG_AB_FELD, schichtmodell-sperre.mjs). Rein: „heute“ kommt nur als Argument herein.
+   ------------------------------------------------------------------------ */
+/** Das Feld am Betrieb, in dem der Server den Wirkungsbeginn festschreibt (nie aus einer Anfrage). */
+export const WIRKUNG_AB_FELD = "schichtmodellWirkungAb";
+const MONAT_FORM_G = /^\d{4}-(0[1-9]|1[0-2])$/;
+const objektG = (x) => !!x && typeof x === "object" && !Array.isArray(x);
+/**
+ * Die geschützten Monate eines Betriebs mit Art (abgeschlossen, freigegeben, veroeffentlicht), aufsteigend.
+ * @returns {{ monat: string, arten: string[] }[]}
+ */
+export function geschuetzteMonate(m) {
+  /** @type {Map<string, string[]>} */ const aus = new Map();
+  if (!objektG(m)) return [];
+  const dazu = (mon, art) => { if (!MONAT_FORM_G.test(mon)) return; if (!aus.has(mon)) aus.set(mon, []); /** @type {string[]} */ (aus.get(mon)).push(art); };
+  const a = objektG(m.monatsabschluss) ? m.monatsabschluss : {};
+  for (const mon of Object.keys(a)) if (objektG(a[mon]) && a[mon].abgeschlossen === true) dazu(mon, "abgeschlossen");
+  const f = objektG(m.freigaben) ? m.freigaben : {};
+  for (const mon of Object.keys(f)) if (f[mon]) dazu(mon, "freigegeben");
+  const v = objektG(m.veroeffentlichung) ? m.veroeffentlichung : {};
+  for (const mon of Object.keys(v)) if (objektG(v[mon])) dazu(mon, "veroeffentlicht");
+  return [...aus.keys()].sort().map((monat) => ({ monat, arten: /** @type {string[]} */ (aus.get(monat)) }));
+}
+const folgemonatG = (mon) => { const y = Number(mon.slice(0, 4)), n = Number(mon.slice(5, 7)); return n === 12 ? `${y + 1}-01` : `${y}-${String(n + 1).padStart(2, "0")}`; };
+/**
+ * Wirkungsbeginn eines Betriebs: max(Stichtag, Erster des Monats nach dem letzten geschützten Monat, Erster des Monats
+ * nach dem Beobachtungstag). Ohne gültigen Beobachtungstag nur die ersten beiden.
+ * @param {any} m @param {string} stichtag @param {string | null} [beobachtet] JJJJ-MM-TT
+ */
+export function wirkungsbeginnBetrieb(m, stichtag, beobachtet = null) {
+  const g = geschuetzteMonate(m);
+  let ab = stichtag;
+  const nach = g.length ? `${folgemonatG(g[g.length - 1].monat)}-01` : null;
+  if (nach !== null && nach > ab) ab = nach;
+  if (stichtagGueltig(beobachtet)) { const b = `${folgemonatG(/** @type {string} */ (beobachtet).slice(0, 7))}-01`; if (b > ab) ab = b; }
+  return ab;
+}
+
 /**
  * Die Lage der Schichtfolge einer Person an einem Tag nach den zugeordneten Modellen (roh, vor Teilzeit und Abweichung),
  * unabhängig vom Schalter (für Anzeige, Klärungsliste und Vorprüfung):
@@ -212,7 +334,7 @@ export function schichtmodellWirkungAktiv() {
  * @returns {{ art: string } & Record<string, any>}
  */
 export function schichtmodellLageAm(m, p, d) {
-  if (p.springer || p.imSchichtdienst === false) return { art: "ohne" };
+  if (p.springer || !imSchichtdienstAm(p, d)) return { art: "ohne" };
   const r = anzuwendendesModell(m, p, d);
   if (r.art === "mehrdeutig") return { art: "uneindeutig", zuordnungIds: r.zuordnungIds };
   if (r.art !== "modell") return r;
@@ -221,28 +343,44 @@ export function schichtmodellLageAm(m, p, d) {
     return { art: "dienst", quelle: "betrieb", modellId: BETRIEB_MODELL, zuordnungId: r.zuordnungId, dienstId: eid ? einheitDienst(m, eid, d) : null };
   }
   const l = modellLage(m, /** @type {any} */ (r), d);
+  if (l.ungueltig) return { art: "ungueltig", grund: "fassung" };   // W83 P6 (4): unpassende Fassung — Klärung, nie still die Grundfassung
   const id = l.tage[l.index];
   return { art: "dienst", quelle: "zuordnung", modellId: r.modellId, zuordnungId: r.zuordnungId, dienstId: id && id !== "-" ? id : null,
     nummer: l.nummer, index: l.index, laenge: l.tage.length };
 }
 
-/** Teilzeit im eigenen Modell: dieselbe Regel wie teilzeitDienst, gezählt über die Zyklustage des Modells ab „Gültig ab“. */
-function teilzeitModell(m, p, datum, plan, l) {
+/**
+ * Teilzeit im eigenen Modell (ENTSCHEIDUNGSLISTE P2-28, Betreiberentscheidung E-9 2026-12-03: Variante B).
+ * Das eigene Modell IST die Teilzeitregelung: eine Quote (teilzeit.modus „quote“) dünnt es nicht zusätzlich aus.
+ * Feste Wochentage (modus „wochentage“) gelten weiter, wie in der Betriebsfolge. Das Betriebsmodell rechnet
+ * unverändert über teilzeitDienst (mit Quote). Vor dem Stichtag gilt ohnehin die Betriebsfolge (planDienst).
+ */
+function teilzeitModell(p, datum, plan) {
   const tz = p.teilzeit;
   if (!tz || !tz.aktiv || !plan) return plan;
   if (tz.modus === "wochentage") return (tz.wochentage || []).includes(dow(datum)) ? plan : null;
-  const soll = (m.einstellungen && m.einstellungen.sollWochenstunden) || 40;
-  const quote = Math.max(0.05, Math.min(1, (p.wochenstunden || soll) / soll));
-  if (quote >= 0.999) return plan;
-  const len = l.tage.length;
-  let gesamt = 0;
-  for (const t of l.tage) if (t && t !== "-") gesamt++;
-  if (!gesamt) return plan;
-  let vor = 0;
-  for (let i = 0; i < l.index; i++) { const t = l.tage[i]; if (t && t !== "-") vor++; }
-  const nr = Math.floor(l.nummer / len) * gesamt + vor;
-  const versatz = (idStreu(p.id) % 997) / 997;
-  return Math.floor((nr + 1 + versatz) * quote) > Math.floor((nr + versatz) * quote) ? plan : null;
+  return plan;
+}
+
+/**
+ * Teilzeitprofil nach dem eigenen Modell (Review #431 Befund 4): wirkt die Planwirkung an diesem Tag und gilt dort
+ * ein eigenes Modell, die Dienste je Modellzyklus — sonst null (dann rechnet der Aufrufer wie bisher über m.zyklus).
+ * gesamt = Diensttage des Modells; dienste = alle (Quote, Variante B) bzw. die an den Wochentagen über einen Zyklus ab d.
+ * @returns {null | { modell: string, gesamt: number, dienste: number }}
+ */
+export function teilzeitImModell(m, p, d) {
+  if (!schichtmodellWirkungAm(d, m)) return null;
+  const l = schichtmodellLageAm(m, p, d);
+  if (l.art !== "dienst" || l.quelle !== "zuordnung") return null;
+  const tage = modellTageAm(m, l.modellId, d).tage || modellVerzeichnisGemerkt(m).get(l.modellId).tage;   // W83: geltende Fassung
+  const dienst = (t) => !!t && t !== "-";
+  const gesamt = tage.filter(dienst).length;
+  const tz = p.teilzeit;
+  if (!tz || !tz.aktiv || tz.modus !== "wochentage") return { modell: l.modellId, gesamt, dienste: gesamt };
+  let dienste = 0, t = d;
+  for (let i = 0; i < tage.length; i++, t = addDays(t, 1))
+    if (dienst(tage[(l.index + i) % tage.length]) && (tz.wochentage || []).includes(dow(t))) dienste++;
+  return { modell: l.modellId, gesamt, dienste };
 }
 
 /**
@@ -255,16 +393,43 @@ function teilzeitModell(m, p, datum, plan, l) {
  * @param {any} [eid] Einheit der Person an diesem Tag (Vorgabe einheitAm)
  */
 export function planDienst(m, p, d, eid = einheitAm(p, d)) {
-  if (!schichtmodellWirkungAktiv()) {
+  if (!schichtmodellWirkungAm(d, m)) {                                         // AUS oder vor dem Stichtag (P2-27)
     /* Teilrollen (Vorbedingung 1 vor AN): Dienst des Servers, nur wenn speicher.js ihn aus der Antwort gesetzt hat. */
     const s = serverFolgeAm(p, d);
     if (s) return s.plan;
-    return eid && !p.springer && p.imSchichtdienst !== false ? teilzeitDienst(m, p, d, einheitDienst(m, eid, d)) : null;
+    return eid && !p.springer && imSchichtdienstAm(p, d) ? teilzeitDienst(m, p, d, einheitDienst(m, eid, d)) : null;
   }
   const l = schichtmodellLageAm(m, p, d);
   if (l.art !== "dienst" || !l.dienstId) return null;
   if (l.quelle === "betrieb") return teilzeitDienst(m, p, d, l.dienstId);
-  return teilzeitModell(m, p, d, l.dienstId, { nummer: l.nummer, index: l.index, tage: modellVerzeichnisGemerkt(m).get(l.modellId).tage });
+  return teilzeitModell(p, d, l.dienstId);
+}
+
+/**
+ * Folgt die Person an diesem Tag KEINER Schichtfolge (Betreiberentscheidung 2026-12-12 Nr. 1)? Wahr für Springer,
+ * Beschäftigte außerhalb des Schichtdienstes (Geschäftszimmer, Verwaltung), ohne Einheit, in einem Pool, im Betrieb
+ * ohne Schichtfolge und — bei wirkender Planwirkung — ohne Modell an dem Tag. Dann sagt planDienst nichts über die
+ * Arbeitspflicht; sie kommt aus der Arbeitszeitverteilung (arbeitszeitverteilung.mjs) oder ist ungeklärt.
+ * Ein Tag „frei“ in einer Schichtfolge ist KEIN solcher Tag. Dieselben Bedingungen wie planDienst.
+ * @param {any} m @param {any} p @param {string} d @param {any} [eid]
+ */
+export function ohneSchichtfolge(m, p, d, eid = einheitAm(p, d)) {
+  const ohneBetriebsfolge = () => {
+    if (!eid || p.springer) return true;
+    const e = finde(m.einheiten, (x) => x.id === eid);
+    const tage = (m.zyklus && m.zyklus.tage) || null;
+    return !e || !!e.pool || !tage || !tage.length || typeof m.anker !== "string";
+  };
+  /* Vor `schichtdienstAb` (§ 34a) keine Folge — sonst änderten sich Gutschrift und Urlaubsstand rückwirkend. */
+  if (!imSchichtdienstAm(p, d)) return true;
+  if (!schichtmodellWirkungAm(d, m)) {
+    if (serverFolgeAm(p, d)) return false;   // Teilrollen: Die Folge rechnet der Server
+    return ohneBetriebsfolge();
+  }
+  const l = schichtmodellLageAm(m, p, d);
+  /* „uneindeutig“ und „ungueltig“ sind Klärungsfälle der Zuordnung, keine fehlende Folge — dort bleibt es wie bisher. */
+  if (l.art === "ohne" || l.art === "keine") return true;
+  return l.art === "dienst" && l.quelle === "betrieb" ? ohneBetriebsfolge() : false;
 }
 
 /**
@@ -281,7 +446,7 @@ export function planDienst(m, p, d, eid = einheitAm(p, d)) {
  * @param {() => any} alt bisheriger Ausdruck
  */
 export function schichtfolgeAm(m, p, d, alt) {
-  if (!schichtmodellWirkungAktiv()) {
+  if (!schichtmodellWirkungAm(d, m)) {                                         // AUS oder vor dem Stichtag (P2-27)
     const s = serverFolgeAm(p, d);                                            // Teilrollen: Dienst des Servers (sonst nie gesetzt)
     return s ? s.roh : alt();
   }
@@ -297,18 +462,24 @@ export function schichtfolgeAm(m, p, d, alt) {
    Zuordnung (Q4) und rechnen deshalb nie selbst nach den Modellen. Bei AN liefert
    GET /api/bestand ihnen `schichtfolgeServer` (server/lib/schichtfolge-teilrollen.mjs):
      { von, bis, personen: { [personId]: Wert je Tag von … bis } }
-   Wert: null = Betriebsmodell an diesem Tag (bisheriger Ausdruck), "F"/"-" = Dienst
-   (roh = Plan), ["F", "-"] = [roh, Plan mit Teilzeit]. Nur Personen mit eigener
-   Zuordnung stehen darin; außerhalb des Fensters ist ihr Dienst „offen“: kein Dienst,
-   nie still das Betriebsmodell (Q5).
+   Wert: null = keine Angabe für diesen Tag (bisheriger Ausdruck; seit W201 P2-29 B nur noch Entwurfstag für
+   Beschäftigte bzw. Tag außerhalb des Geltungsbereichs des Betriebsrats, nie eine Zuordnungsmarke), "F"/"-" = Dienst
+   (roh = Plan), ["F", "-"] = [roh, Plan mit Teilzeit]; W71 P6 (7), P2-30 B: { l: "k" } =
+   kein Modell an diesem Tag (Q5), { l: "u" } = Klärung (überschneidend oder ungültig) —
+   beides kein Dienst, nur die Lage-Art für den Ersatzvorschlag. W201 (P2-29 B): Alle Personen
+   der Sicht mit Schichtfolge stehen darin, auch die mit Betriebsmodell; außerhalb des Fensters
+   ist der Dienst aller dieser Personen „offen“: kein Dienst, nie still das Betriebsmodell (Q5).
    Gesetzt wird die Angabe allein von src/speicher.js aus der Antwort des Servers
    (Wächter imp6-teilrollen S1). Ohne Angabe — immer bei AUS — rechnen planDienst
    und schichtfolgeAm wörtlich wie bisher. Bei eingeschalteter eigener Rechnung
    (volle Rollen) wirkt sie nicht.
    ------------------------------------------------------------------------ */
 const FOLGE_TAG = /^\d{4}-\d{2}-\d{2}$/;
+const LAGE_ARTEN = Object.freeze({ k: "keine", u: "klaerung" });
+const lageWert = (v) => v !== null && typeof v === "object" && !Array.isArray(v) && Object.keys(v).length === 1
+  && typeof v.l === "string" && Object.prototype.hasOwnProperty.call(LAGE_ARTEN, v.l);
 const folgeWert = (v) => v === null || typeof v === "string"
-  || (Array.isArray(v) && v.length === 2 && typeof v[0] === "string" && typeof v[1] === "string");
+  || (Array.isArray(v) && v.length === 2 && typeof v[0] === "string" && typeof v[1] === "string") || lageWert(v);
 /** @type {null | { von: string, bis: string, personen: Map<string, any[]> }} */
 let serverFolge = null;
 /** Angabe des Servers prüfen und übernehmen; jede ungültige Form gilt als keine Angabe (fail-closed). */
@@ -340,7 +511,20 @@ function serverFolgeAm(p, d) {
   if (typeof d !== "string" || d < serverFolge.von || d > serverFolge.bis) return OFFEN;
   const v = reihe[between(serverFolge.von, d)];
   if (v === null || v === undefined) return undefined;
+  if (lageWert(v)) return { roh: null, plan: null, offen: false, lage: LAGE_ARTEN[/** @type {"k" | "u"} */ (v.l)] };   // P2-30 B: kein Dienst
   return typeof v === "string" ? { roh: ohneStrich(v), plan: ohneStrich(v), offen: false } : { roh: ohneStrich(v[0]), plan: ohneStrich(v[1]), offen: false };
+}
+/**
+ * W71 P6 (7), P2-30 B: die Lage-Art des Servers für eine Teilrolle — "keine" (kein Modell, Q5), "klaerung" oder "offen" (außerhalb
+ * des Fensters, eigenes Modell); null = Dienst oder Betriebsmodell oder keine Angabe (immer bei AUS und bei eigener Rechnung).
+ * @param {any} p @param {string} d @returns {null | "keine" | "klaerung" | "offen"}
+ */
+export function schichtmodellLageTeilrolle(p, d) {
+  if (schichtmodellWirkungAktiv()) return null;
+  const s = serverFolgeAm(p, d);
+  if (!s) return null;
+  if (s.offen) return "offen";
+  return /** @type {any} */ (s).lage || null;
 }
 /** Ist der Dienst dieser Person an diesem Tag für die Oberfläche unbekannt (außerhalb des Fensters, eigenes Modell)?
  *  Dann löscht eine Aktion keine Abweichung als „Plan“, sondern speichert ausdrücklich; der Server entscheidet. */
@@ -380,11 +564,19 @@ export function abweichendVomBetriebsmodell(m, eid, tage) {
   if (!m || !Array.isArray(tage)) return 0;
   if (!schichtmodellWirkungAktiv()) {
     if (serverFolge === null) return 0;                                       // AUS: ohne jede Rechnung
-    /* Teilrollen: nach dem Dienst des Servers (eine Angabe oder „offen“ = nicht das Betriebsmodell). */
+    /* Teilrollen (W201 P2-29 B): Die Angabe nennt alle Personen einheitlich; gezählt wird nach dem Dienst — eine Lage-Art
+       (kein Modell, Klärung) oder ein roher Dienst ungleich der Folge der Einheit. „offen“ (außerhalb des Fensters) gilt für
+       alle gleich und zählt nicht; ebenso Tage ohne Angabe (null). Nur eine Zahl, keine Namen. */
     let t = 0;
     for (const p of liste(m.personen)) {
       if (!serverFolge.personen.has(String(p.id))) continue;
-      if (tage.some((d) => imDienst(p, d) && einheitAm(p, d) === eid && serverFolgeAm(p, d))) t++;
+      if (tage.some((d) => {
+        if (!imDienst(p, d) || einheitAm(p, d) !== eid) return false;
+        const s = serverFolgeAm(p, d);
+        if (!s || s.offen) return false;
+        if (/** @type {any} */ (s).lage) return true;
+        return (s.roh || null) !== (einheitDienst(m, eid, d) || null);
+      })) t++;
     }
     return t;
   }
@@ -392,7 +584,7 @@ export function abweichendVomBetriebsmodell(m, eid, tage) {
   for (const p of liste(m.personen)) {
     if (!Array.isArray(p[ZUORDNUNG_FELD]) || !p[ZUORDNUNG_FELD].length) continue;            // implizit: Betriebsmodell
     for (const d of tage) {
-      if (!imDienst(p, d) || einheitAm(p, d) !== eid) continue;
+      if (!schichtmodellWirkungAm(d, m) || !imDienst(p, d) || einheitAm(p, d) !== eid) continue;   // vor dem Stichtag: Betriebsmodell
       const l = schichtmodellLageAm(m, p, d);
       if (l.art === "ohne" || (l.art === "dienst" && l.quelle === "betrieb")) continue;
       n++;
@@ -408,10 +600,14 @@ const KLAERUNG_TAGE_MAX = 3700;
  * Klärungsfälle der Modellzuordnung in einem Zeitraum (unabhängig vom Schalter): Tage, an denen für eine Person im
  * Schichtdienst kein Modell eindeutig gilt („uneindeutig“) oder die gespeicherte Zuordnung fehlerhaft ist („ungueltig“).
  * „keine“ (Q5) ist kein Klärungsfall. Nur Kennungen; höchstens `grenze` Einträge (danach `begrenzt`).
+ * P2-27 (Stichtag): Tage vor dem Stichtag rechnen mit der Betriebsfolge — dort gibt es nichts zu klären; der Zeitraum
+ * beginnt deshalb frühestens am Stichtag (`ab`, Vorgabe der gesetzte Stichtag; null = keine Grenze).
  * @returns {{ faelle: { personId: string, datum: string, art: string, zuordnungIds?: any[], grund?: string }[], begrenzt: boolean }}
  */
-export function schichtmodellKlaerungen(m, von, bis, grenze = 500) {
+export function schichtmodellKlaerungen(m, von, bis, grenze = 500, ab = schichtmodellStichtag(m)) {
   const faelle = [];
+  if (schichtmodellGesperrt(m)) return { faelle, begrenzt: false };   // M-6: gesperrter Betrieb — keine Wirkung, nichts zu klären
+  if (stichtagGueltig(ab) && typeof von === "string" && von < ab) von = ab;
   for (const p of liste(m && m.personen)) {
     if (!Array.isArray(p[ZUORDNUNG_FELD]) || !p[ZUORDNUNG_FELD].length) continue;      // implizit: nie Klärung
     let n = 0;
@@ -437,7 +633,40 @@ export function imDienst(p, d) {
   if (p.eintritt === null || p.eintritt === "") return false;
   if (p.eintritt && d < p.eintritt) return false;
   if (p.austritt && d > p.austritt) return false;
+  if (inLuecke(p, d)) return false;
   return p.status !== "gesperrt";
+}
+/**
+ * Beschäftigt an irgendeinem Tag von–bis (beide einschließlich)? Dieselben Regeln wie imDienst: ohne Eintritt (null/leer)
+ * nie, gesperrt nie, Eintritt unbekannt (undefined, Altbestand) von Anfang an. Für Zeitraumansichten (Jahr, Monat):
+ * Eintritt oder Austritt mitten im Zeitraum gehören dazu (W1-Livelauf 2026-12-03, Befunde 3/4).
+ * @param {any} p @param {string} von @param {string} bis
+ */
+export function imDienstZeitraum(p, von, bis) {
+  if (p.eintritt === null || p.eintritt === "") return false;
+  if (p.eintritt && p.eintritt > bis) return false;
+  if (p.austritt && p.austritt < von) return false;
+  if (lueckeUeber(p, von, bis)) return false;
+  return p.status !== "gesperrt";
+}
+/**
+ * Einheiten, denen die Person an einem Beschäftigungstag im Zeitraum angehört (einheitAm am ersten Beschäftigungstag,
+ * dazu jeder Wechsel bis zum letzten). Ohne Beschäftigung im Zeitraum: leer.
+ * @param {any} p @param {string} von @param {string} bis @returns {string[]}
+ */
+export function einheitenImZeitraum(p, von, bis) {
+  if (!imDienstZeitraum(p, von, bis)) return [];
+  const anfang = p.eintritt && p.eintritt > von ? p.eintritt : von;
+  const ende = p.austritt && p.austritt < bis ? p.austritt : bis;
+  const ids = new Set();
+  const erste = einheitAm(p, anfang);
+  if (erste) ids.add(erste);
+  if (Array.isArray(p.zugehoerigkeit)) {
+    for (const z of p.zugehoerigkeit) {
+      if (z && typeof z === "object" && z.ab && z.ab > anfang && z.ab <= ende && z.einheitId) ids.add(z.einheitId);
+    }
+  }
+  return [...ids];
 }
 /**
  * Der Dienst einer Person an einem Tag aus Sicht des Servers: Abweichung,
@@ -472,8 +701,13 @@ const stufeVon = (regel, sonst) => (BEFUND_KATALOG[regel] && BEFUND_KATALOG[rege
  * @param {any} da Dienstart mit start/ende
  * @param {string} d Tag JJJJ-MM-TT
  * @param {{ dienstAm: (p: any, d: string) => any, alleinOhnePartner: (p: any, d: string, daId: any) => boolean, heute: string,
- *   branchen?: { personenImDienst: (d: string, daId: any) => any[], module?: readonly any[] } }} k
- * @returns {{ regel: string, stufe: string, text: string, quelle: string, art: string, offen?: boolean, neutral?: boolean }[]}
+ *   branchen?: { personenImDienst: (d: string, daId: any) => any[], module?: readonly any[] },
+ *   eingefroren?: (p: any, d: string) => boolean, vorgemerkt?: (p: any, d: string) => boolean,
+ *   vorher?: { dienstAm: (p: any, d: string) => any, art: (id: any) => any } }} k  vorher: Plan vor der Änderung (Server;
+ *   ohne Angabe gilt dienstAm). eingefroren: Tag in einem abgeschlossenen Zeitraum (dort kein neuer Befund
+ *   ruhezeitGeteilt; ohne Angabe: keiner abgeschlossen)
+ * @returns {{ regel: string, stufe: string, text: string, quelle: string, art: string, offen?: boolean, neutral?: boolean,
+ *   tag?: string, stunden?: number, entspricht?: string, ausgleichFehlt?: string }[]}
  */
 export function einteilungsBefunde(m, p, da, d, k) {
   const g = [];
@@ -504,6 +738,10 @@ export function einteilungsBefunde(m, p, da, d, k) {
         q.grundlage || v.label, "qualifikation", v.gesetzlich ? "recht" : "achtung");
     }
   }
+  /* § 34a GewO: nur Bewachungsaufgaben, Nachweise gültig am Tag der Einteilung (server/lib/s34a.mjs). */
+  const bew = s34aFehlt(m, p, da, (qid) => qualGueltig(m, p, qid, d));
+  if (bew) push(S34A_REGEL, `Für die Bewachungsaufgabe fehlt: ${bew.fehlt.join("; ")}${bew.offen ? " (Dienstart noch nicht eingeordnet, gilt als Bewachungsaufgabe)" : ""}`,
+    "§ 34a Abs. 1a GewO", "qualifikation", "recht");
   /* Kompetenzen, die diese Dienstart voraussetzt (Einweisung je Gerät). */
   for (const f of fehlendeKompetenzen(m.kompetenzen, p.kompetenzNachweise, da.id, d,
     (bmId) => { const bm = liste(m.betriebsmittel).find((x) => x.id === bmId); return bm ? bm.name : null; }))
@@ -515,32 +753,98 @@ export function einteilungsBefunde(m, p, da, d, k) {
      einer Rufbereitschaft kennt die Planung nicht.
      Zeitumstellung (2026-11-29): Ruhe wie die Planprüfung (befunde.mjs) mit
      uhrversatz — im März ist die Nacht eine Stunde kürzer, im Oktober länger,
-     als die Uhr zeigt. Vorher rechnete die Sperre nach der Uhr. */
-  const [nStart, nEnde] = fenster(d, da);
+     als die Uhr zeigt. Vorher rechnete die Sperre nach der Uhr.
+     Geteilter Dienst (Betreiberentscheidung 12.12.2026, Abschnitt 3): EINE Rechnung für alle Wege — ruhezeitStunden
+     (regelwerk.mjs) ab dem Ende des LETZTEN Abschnitts bis zum Beginn des nächsten Dienstes, über Mitternacht und mit
+     Zeitumstellung. Die Folge ist zweigeteilt, damit Bestandspläne nicht blockieren (Commit ff9712c8):
+     - reicht die Ruhe schon ab dem ersten Abschnitt nicht, bleibt es bei ruhezeitGesetz/ruhezeitBetrieb (wie bisher);
+     - fehlt sie nur wegen des zweiten Abschnitts, entsteht ruhezeitGeteilt (unter 11 h, Stufe recht) bzw.
+       ruhezeitGeteiltBetrieb (unter der strengeren Vorgabe, Achtung): deutliche, begründete Warnung mit Bestätigung im
+       Warndialog, keine Sperre — der Server setzt beide beim Speichern nicht durch (nicht in SERVER_REGELN), so dass
+       gewöhnliche Bearbeitungen und Änderungen bestehender Dienstarten nicht abgewiesen werden. Vorschläge schließen
+       beide aus (hindertVorschlag), die Selbstplanung sperrt (selbstplanung.js), die Planfreigabe zählt sie
+       (ruhezeit-freigabe.mjs). In abgeschlossenen Zeiträumen (k.eingefroren) entsteht dieser Befund nicht. */
+  /* Je Regel höchstens ein Befund; erst der gesetzliche Verstoß beendet die Suche — ein milderer Befund zu einem
+     Nachbartag verdeckt sonst den sperrenden zum anderen. */
+  const ruheGemeldet = new Set();
   for (const off of rufbereitschaft(da) ? [] : [-2, -1, 1, 2]) {
     const dd = addDays(d, off);
     const id = k.dienstAm(p, dd);
     if (!id) continue;
     const other = finde(m.dienstarten, (x) => x.id === id);
     if (!other || !other.start || !other.ende || rufbereitschaft(other)) continue;
-    const [oStart, oEnde] = fenster(dd, other);
-    const ruhe = oStart > nStart ? (oStart - nEnde + uhrversatz(nEnde, oStart)) / 60 : (nStart - oEnde + uhrversatz(oEnde, nStart)) / 60;
+    const [tagDavor, davor, danach] = off < 0 ? [dd, other, da] : [d, da, other];
+    const ruhe = ruhezeitStunden(tagDavor, davor, danach, Math.abs(off));
     const rs = ruhezeitStufe(ruhe, einst.ruhezeit);
-    if (rs) {
-      const lage = ruhezeitLage(einst.ruhezeit);
-      push(rs === "recht" ? "ruhezeitGesetz" : "ruhezeitBetrieb",
-        `Ruhezeit ${n1(Math.max(0, ruhe))} h zum Dienst am ${fKurz(dd)}${lage.hinweis ? ` — ${lage.hinweis}` : ""}`,
+    if (!rs) continue;
+    const lage = ruhezeitLage(einst.ruhezeit);
+    const zusatz = lage.hinweis ? ` — ${lage.hinweis}` : "";
+    const erster = davor.zweiterAbschnitt ? ruhezeitStunden(tagDavor, { ...davor, zweiterAbschnitt: null }, danach, Math.abs(off)) : ruhe;
+    if (ruhezeitStufe(erster, einst.ruhezeit) === rs) {
+      let ausgleichFehlt = "";   // § 5 Abs. 2: Sperre nur, weil der Ausgleich fehlt — das sagt der Befund dazu
+      /* § 5 Abs. 2 ArbZG (Entscheidung 12.12.2026 ab 19:00, Abschnitt 2): Bei hinterlegter Ausnahme, höchstens einer
+         Stunde Verkürzung und erfülltem oder eingeplantem Ausgleich (mit dieser Einteilung gerechnet) hebt die Ausnahme
+         die Sperre auf — es bleibt ein bestätigungspflichtiger Befund (ruhezeitAbs2). Sonst bleibt die Sperre. */
+      if (rs === "recht" && istAbs2Verkuerzung(ruhe) && !ruheGemeldet.has(ABS2_REGEL) && !abs2PersonAusgeschlossen(p, off < 0 ? d : dd)) {
+        const a2 = abs2Lage(einst, (t) => (t === d ? da.id : k.dienstAm(p, t)), (id) => finde(m.dienstarten, (x) => x.id === id),
+          off < 0 ? d : dd, typeof k.heute === "string" ? k.heute : abs2Heute());
+        if (a2 && a2.erfuellt) {
+          ruheGemeldet.add(ABS2_REGEL);
+          g.push({ regel: ABS2_REGEL, stufe: "achtung", art: "ruhezeit", quelle: "§ 5 Abs. 2 ArbZG",
+            text: `Ruhezeit ${n1(Math.max(0, ruhe))} h zum Dienst am ${fKurz(dd)} — verkürzt nach § 5 Abs. 2 ArbZG, Ausgleich ${a2.zustand === "erfuellt" ? "erfüllt" : "geplant"} (Ruhe bis ${fKurz(/** @type {string} */ (a2.ausgleich))})${zusatz}`,
+            zustand: a2.zustand, ausgleich: a2.ausgleich });
+          /* Die Ausnahme hebt nur die gesetzliche Elf-Stunden-Sperre auf. Eine strengere Vorgabe von Tarif oder Betrieb
+             (über 11 h) bleibt daneben bestehen und wird gemeldet wie ohne Ausnahme (ruhezeitBetrieb, Achtung). */
+          if (lage.stunden > RUHEZEIT_GESETZ && !ruheGemeldet.has("ruhezeitBetrieb")) {
+            ruheGemeldet.add("ruhezeitBetrieb");
+            push("ruhezeitBetrieb", `Ruhezeit ${n1(Math.max(0, ruhe))} h zum Dienst am ${fKurz(dd)} — unter der Vorgabe von ${n1(lage.stunden)} h${zusatz}`,
+              `Ruhezeit ${n1(lage.stunden)} h laut Tarif oder Betrieb`, "ruhezeit", "achtung");
+          }
+          continue;
+        }
+        if (a2 && a2.zustand) ausgleichFehlt = `Ausgleich nach § 5 Abs. 2 ArbZG fehlt (keine freie Ruhezeit ab 12 h im Kalendermonat oder in vier Wochen, Frist ${a2.zustand === "versaeumt" ? "war" : "bis"} ${fKurz(/** @type {string} */ (a2.fristende))})`;
+      }
+      const regel = rs === "recht" ? "ruhezeitGesetz" : "ruhezeitBetrieb";
+      if (ruheGemeldet.has(regel)) continue;
+      ruheGemeldet.add(regel);
+      push(regel, `Ruhezeit ${n1(Math.max(0, ruhe))} h zum Dienst am ${fKurz(dd)}${zusatz}${ausgleichFehlt ? ` — ${ausgleichFehlt}` : ""}`,
         rs === "recht" ? "§ 5 ArbZG" : `Ruhezeit ${n1(lage.stunden)} h laut Tarif oder Betrieb`, "ruhezeit", rs);
-      break;
+      if (ausgleichFehlt) Object.assign(g[g.length - 1], { ausgleichFehlt });
+      if (regel === "ruhezeitGesetz") break;
+      continue;
     }
+    if (typeof k.eingefroren === "function" && k.eingefroren(p, off < 0 ? d : dd)) continue;   // abgeschlossen: unverändert
+    const geteiltRegel = rs === "recht" ? RUHE_GETEILT : RUHE_GETEILT_BETRIEB;
+    if (ruheGemeldet.has(geteiltRegel)) continue;
+    ruheGemeldet.add(geteiltRegel);
+    g.push({ regel: geteiltRegel, stufe: rs,
+      text: `Ruhezeit ${n1(Math.max(0, ruhe))} h zum Dienst am ${fKurz(dd)} — geteilter Dienst: gerechnet ab Ende des letzten Abschnitts am ${fKurz(tagDavor)}${zusatz}`,
+      quelle: rs === "recht" ? "§ 5 Abs. 1 ArbZG" : `Ruhezeit ${n1(lage.stunden)} h laut Tarif oder Betrieb`, art: "ruhezeit",
+      tag: dd, stunden: ruhe, entspricht: rs === "recht" ? "ruhezeitGesetz" : "ruhezeitBetrieb" });
   }
-  /* Dienste je Woche: Montag bis Sonntag, der geprüfte Tag nicht doppelt gezählt. */
+  /* § 5 Abs. 2 ArbZG: Nimmt diese Einteilung einer anderen Verkürzung ihren Ausgleich? Sonst würde sie still „offen“. */
+  {
+    const art = (id) => (id === da.id ? da : finde(m.dienstarten, (x) => x.id === id));
+    const vorher = k.vorher || { dienstAm: k.dienstAm, art: (id) => finde(m.dienstarten, (x) => x.id === id) };
+    const heute = typeof k.heute === "string" ? k.heute : abs2Heute();
+    const weg = abs2Entfaellt(einst, p, { dienstId: (t) => vorher.dienstAm(p, t), art: vorher.art },
+      { dienstId: (t) => (t === d ? da.id : k.dienstAm(p, t)), art }, d, heute);
+    if (weg.length) g.push({ regel: ABS2_ENTFAELLT_REGEL, stufe: "achtung", art: "ruhezeit", quelle: "§ 5 Abs. 2 ArbZG",
+      text: weg.map((w) => `Ausgleich entfällt: Die Ruhe bis ${fKurz(w.ausgleich)} gleicht die verkürzte Ruhezeit am ${fKurz(w.verkuerzt)} nicht mehr aus — `
+        + `Ausgleich ${w.zustand === "versaeumt" ? "versäumt" : "offen"}, Frist ${w.zustand === "versaeumt" ? "war" : "bis"} ${fKurz(w.fristende)}`).join("; ") });
+  }
+  /* Dienste je Woche: Montag bis Sonntag, der geprüfte Tag nicht doppelt gezählt. `k.vorgemerkt` (wahlweise, Selbstplanung):
+     Tage, die noch nicht im Plan stehen, aber schon belegt sind; ein Tag mit beidem zählt einmal. */
   if (e.maxDiensteWoche) {
     const mo = montag(d);
     let n = 0;
-    for (let i = 0; i < 7; i++) { const t = addDays(mo, i); if (t !== d && k.dienstAm(p, t)) n++; }
-    if (n >= e.maxDiensteWoche)
-      push("maxDiensteWoche", `bereits ${n} von ${e.maxDiensteWoche} Diensten in der Woche`, SCHUTZ_QUELLE_EINSCHRAENKUNG, "schutz");
+    for (let i = 0; i < 7; i++) { const t = addDays(mo, i); if (t !== d && (k.dienstAm(p, t) || (k.vorgemerkt && k.vorgemerkt(p, t)))) n++; }
+    if (n >= e.maxDiensteWoche) {
+      /* Nur ausdrücklich als rein betrieblich gekennzeichnet: warnt (Leitung mit Begründung); sonst sperrt sie. */
+      if (e.maxDiensteWocheBetrieblich === true)
+        push("maxDiensteWocheBetrieb", `betriebliche Höchstzahl: bereits ${n} von ${e.maxDiensteWoche} Diensten in der Woche`, "Höchstzahl des Betriebs für diese Person");
+      else push("maxDiensteWoche", `bereits ${n} von ${e.maxDiensteWoche} Diensten in der Woche`, SCHUTZ_QUELLE_EINSCHRAENKUNG, "schutz");
+    }
   }
   /* Alleindienst: im Dienst braucht es jemanden ohne diese Einschränkung. */
   if (e.keinAlleindienst && k.alleinOhnePartner(p, d, da.id))

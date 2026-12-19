@@ -21,6 +21,8 @@
 
 import React, { useState, useEffect, useRef } from "react";
 import { C } from "./farben.js";
+import { Icon } from "./gestalt/icons.jsx";
+import { RECHTSTEXTE_ANGEZEIGT } from "./rechtstexte-anzeige.js";
 
 import impressumMd from "../rechtliches/impressum.md?raw";
 import datenschutzMd from "../rechtliches/datenschutz.md?raw";
@@ -28,8 +30,8 @@ import agbMd from "../rechtliches/agb.md?raw";
 import avvMd from "../rechtliches/auftragsverarbeitung.md?raw";
 import vvzMd from "../rechtliches/verarbeitungsverzeichnis.md?raw";
 
-/** Die Texte in der Reihenfolge, in der sie jemand vermutlich sucht. */
-export const RECHTSTEXTE = [
+/** Alle Texte in der Reihenfolge, in der sie jemand vermutlich sucht. */
+export const ALLE_RECHTSTEXTE = [
   { id: "impressum", titel: "Impressum",
     kurz: "Anbieterkennzeichnung nach § 5 DDG", text: impressumMd },
   { id: "datenschutz", titel: "Datenschutzerklärung",
@@ -41,6 +43,20 @@ export const RECHTSTEXTE = [
   { id: "vvz", titel: "Verarbeitungsverzeichnis",
     kurz: "Verzeichnis nach Artikel 30 DSGVO", text: vvzMd },
 ];
+
+/** Angezeigt wird nur, was rechtstexte-anzeige.js freigibt (D-01, Vorschlag A). */
+export const RECHTSTEXTE = ALLE_RECHTSTEXTE.filter((t) => RECHTSTEXTE_ANGEZEIGT.includes(t.id));
+
+/** Zurückgehaltene Texte, damit die Anwendung das ausspricht, statt sie stillschweigend wegzulassen. */
+export const RECHTSTEXTE_ZURUECKGEHALTEN = ALLE_RECHTSTEXTE.filter((t) => !RECHTSTEXTE_ANGEZEIGT.includes(t.id));
+
+function ZurueckgehaltenHinweis() {
+  if (!RECHTSTEXTE_ZURUECKGEHALTEN.length) return null;
+  return (
+    <p style={{ margin: "14px 0 0", fontSize: 12.5, lineHeight: 1.55, color: C.dimmer }}>
+      {RECHTSTEXTE_ZURUECKGEHALTEN.map((t) => t.titel).join(", ")}: bis zur rechtlichen Prüfung hier nicht angezeigt.
+    </p>);
+}
 
 /** Enthält ein Text noch Beispieldaten? Dann muss das oben stehen. */
 export const hatPlatzhalter = (t) => /\[BEISPIEL-|\[ZU_KLAEREN|Status:\s*ENTWURF/i.test(String(t || ""));
@@ -149,7 +165,7 @@ export function markdown(quelle) {
          keine Tabelle mit Kopf, sondern eine Aufstellung. */
       const ohneKopf = kopf.every((k) => !k);
       aus.push(
-        <div key={`t${aus.length}`} style={{ overflowX: "auto", margin: "0 0 20px",
+        <div key={`t${aus.length}`} role="region" aria-label="Tabelle, seitlich blätterbar" tabIndex={0} style={{ overflowX: "auto", margin: "0 0 20px",
           border: `1px solid ${C.lineSoft}`, borderRadius: "var(--v4-r-mittel)" }}>
           <table style={{ borderCollapse: "collapse", width: "100%", fontSize: 13.5 }}>
             {!ohneKopf && (
@@ -195,7 +211,7 @@ export function markdown(quelle) {
         block.push(zeilen[i].replace(/^ {4}/, ""));
         i++;
       }
-      aus.push(<pre key={`pre${aus.length}`} style={{ margin: "0 0 18px", padding: "14px 16px",
+      aus.push(<pre key={`pre${aus.length}`} role="region" aria-label="Textblock, seitlich blätterbar" tabIndex={0} style={{ margin: "0 0 18px", padding: "14px 16px",
         background: C.flaecheStill, borderRadius: "var(--v4-r-mittel)", border: `1px solid ${C.lineSoft}`,
         fontSize: 13.5, lineHeight: 1.6, fontFamily: "inherit", whiteSpace: "pre-wrap",
         overflowX: "auto" }}>{block.join("\n").trimEnd()}</pre>);
@@ -223,9 +239,9 @@ export function Rechtstext({ id }) {
         <div role="note" style={{ padding: "12px 16px", borderRadius: "var(--r, 12px)", marginBottom: 24,
           background: C.warnLight, border: `1px solid ${C.warn}44`, borderLeft: `3px solid ${C.warn}`,
           fontSize: 13.5, lineHeight: 1.6, color: C.text }}>
-          <strong style={{ fontWeight: 640 }}>Entwurf — nicht veröffentlicht, nicht rechtlich geprüft.</strong>{" "}
+          <strong style={{ fontWeight: 640 }}>Entwurf — öffentlich einsehbar, nicht rechtlich geprüft.</strong>{" "}
           Offene Betreiberangaben (Firma, Anschrift, Register, Verträge, Fristen u. a.)
-          stehen als Platzhalter in eckigen Klammern. Vor der Veröffentlichung sind
+          stehen als Platzhalter in eckigen Klammern. Vor einer abschließenden Fassung sind
           sie zu ersetzen, der Text ist auf den tatsächlichen Produktivstand abzugleichen
           und rechtlich zu prüfen. Er ist keine Rechtsberatung.
         </div>)}
@@ -239,11 +255,36 @@ export function Rechtstext({ id }) {
  * verwendet, damit es nur eine Darstellung gibt.
  */
 export function Rechtliches({ start = "impressum", eingebettet = false, flaeche = false }) {
-  const [offen, setOffen] = useState(start);
+  const [offen, setOffen] = useState(() => (RECHTSTEXTE.find((t) => t.id === start) || RECHTSTEXTE[0]).id);
   const inhalt = useRef(null);
 
   /* Beim Wechsel nach oben — sonst steht man mitten im neuen Text. */
   useEffect(() => { if (inhalt.current) inhalt.current.scrollTop = 0; }, [offen]);
+
+  /* In der Anwendung (flaeche) die Texte als Karten mit Symbol und Pfeil (Designreferenz 42); das Rechtsfenster der
+     Anmeldung behält die schlichte Liste. „Als PDF“ und „Bearbeiten“ der Referenz fehlen: Beides gibt es für die
+     Rechtstexte nicht (sie kommen zur Bauzeit aus rechtliches/*.md). */
+  const karten = flaeche && !eingebettet;
+  if (karten) return (
+    <div className="rechtsraster rechtsraster-karten">
+      <nav aria-label="Rechtstexte" className="rechtskarten">
+        {RECHTSTEXTE.map((t) => (
+          <button key={t.id} type="button" onClick={() => setOffen(t.id)}
+            aria-current={offen === t.id ? "page" : undefined}
+            className={offen === t.id ? "rechtskarte an" : "rechtskarte"}>
+            <span className="rechtskarte-kopf" aria-hidden="true">
+              <span className="symbolfeld klein">§</span>
+              <span className="rechtskarte-pfeil"><Icon n="pfeil-rechts" size={14} strokeWidth={2} /></span>
+            </span>
+            <b>{t.titel}</b>
+            <small>{t.kurz}</small>
+          </button>))}
+        <ZurueckgehaltenHinweis />
+      </nav>
+      <div ref={inhalt} className="karte rechtsinhalt">
+        <Rechtstext id={offen} />
+      </div>
+    </div>);
 
   return (
     <div style={{ display: "grid", gridTemplateColumns: eingebettet ? "1fr" : "230px 1fr",
@@ -266,6 +307,7 @@ export function Rechtliches({ start = "impressum", eingebettet = false, flaeche 
               <span style={{ display: "block", fontSize: 11.5, color: C.dimmer,
                 fontWeight: 400, marginTop: 2 }}>{t.kurz}</span>)}
           </button>))}
+        <ZurueckgehaltenHinweis />
       </nav>
       <div ref={inhalt}
         style={{ minWidth: 0, ...(flaeche ? { padding: "28px 32px 34px", background: C.flaeche,

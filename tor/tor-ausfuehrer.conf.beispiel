@@ -1,0 +1,25 @@
+# tor.conf im Ausführer-Modus (E-DEPLOY-1a) — gehört root:root, 644. Genau diese Schlüssel, je genau einmal.
+# Platzhalter in <…> ersetzt die Installation; echte Werte stehen nicht im Repository.
+MODUS=ausfuehrer
+DOCKER=/usr/bin/docker
+GIT=/usr/bin/git
+SSH_KEYGEN=/usr/bin/ssh-keygen
+SCHALTER=/opt/centric-tor/schalter/autonom/vps-deploy.sh
+ZUSTAND=/var/lib/centric-tor
+VERZ=/opt/apps/centric-dienstplanung
+SICHERUNG_VERZ=/opt/centric-tor/sicherung
+SICHERUNG_KONFIG=/home/<betriebskonto>/.config/centric-sicherung/env
+FREIGABEN=/opt/apps/centric-dienstplanung/FREIGEGEBENE-IMAGES.md
+ANWENDUNG_URL=https://app.centric-dienstplanung.de
+KONTAKT_MAIL=info@centric-dienstplanung.de
+QUELLE_URL=https://github.com/rinats-png/dienstplaner.git
+HEIM=/home/<betriebskonto>
+# Website (Aktion „website“): curl für die Gegenprobe; WEB_DIR enthält releases/ und den Link „aktuell“ und muss mit
+# releases/ dem Betriebskonto gehören (für andere nur lesbar). Die Installation richtet das ein.
+CURL=/usr/bin/curl
+WEB_DIR=/opt/proxy/sites/centric-website
+WEB_HOST=centric-dienstplanung.de
+# authorized_keys aller überwachten Konten; jede Datei muss für das Betriebskonto lesbar sein. Die Zweitdatei
+# <datei>2 wird, wenn vorhanden, mitgeprüft. Ob und wie das Konto die Schlüssel von root lesen kann, ist vor der
+# Installation zu entscheiden (sonst meldet status dauerhaft zugang=abweichung und ausliefern lehnt ab).
+ZUGANG_DATEIEN=/home/<betriebskonto>/.ssh/authorized_keys:/root/.ssh/authorized_keys

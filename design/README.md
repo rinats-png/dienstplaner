@@ -9,12 +9,12 @@
 Im Repository Claude Code starten und eingeben:
 
 ```
-/design-aufspielen
+(Befehl seit 2026-12-02 archiviert, nicht mehr registriert; Text: docs/archiv/prozess-v1/design-aufspielen-V3.md)
 ```
 
 Optional mit Ziel: `/design-aufspielen app`, `/design-aufspielen website` oder `/design-aufspielen alles` (Vorgabe: `alles`).
 
-Der Befehl setzt das Design in den Quelltext um, lässt alle Prüfungen laufen, zeigt Vorher-Nachher-Bilder und **fragt vor jeder Veröffentlichung nach**. Die vollständige Anweisung steht in [`.claude/commands/design-aufspielen.md`](../.claude/commands/design-aufspielen.md).
+Der Befehl setzt das Design in den Quelltext um, lässt alle Prüfungen laufen, zeigt Vorher-Nachher-Bilder und **fragt vor jeder Veröffentlichung nach**. Die vollständige Anweisung steht in [`docs/archiv/prozess-v1/design-aufspielen-V3.md`](../docs/archiv/prozess-v1/design-aufspielen-V3.md).
 
 ## Ansehen
 

@@ -645,8 +645,24 @@ describe("Jeder produktive Zugriffspfad prüft mit", () => {
     /* einladung.mjs (WP-18): Einladung ausstellen braucht die Sitzung der Leitung.
        import.mjs (IMP-3): Der Importendpunkt liest die Sitzung über arbeitssitzungLesen (technisch und fachlich). */
     /* hilfe.mjs (WP-I23): Hilfe-Assistent; liest die Sitzung über arbeitssitzungLesen vor dem Rumpf (Sonde: hilfe-assistent-i23.test.js, S1). */
-    expect(leser.sort()).toEqual(["daten.mjs", "einladung.mjs", "hilfe.mjs", "import.mjs", "kalender.mjs", "lage.mjs",
-      "zustellung.mjs"]);
+    /* vertretung.mjs (E7-W, dunkel hinter CENTRIC_KONTOWIEDERHERSTELLUNG): Benennen, Rückrufweg bestätigen und Gegenzeichnen
+       lesen die Sitzung der Leitung über arbeitssitzungLesen; kein alter Weg (geprüft 04.12.). */
+    /* planaenderungen.mjs (WP-I24, dunkel hinter der Konstante AENDERUNGEN_AN): Beschäftigten- und Planungssicht der Änderungsübersicht;
+       liest die Sitzung über arbeitssitzungLesen vor dem Rumpf, kein alter Weg (kein sitzungLesen, kein t:-Schlüssel; Sonde:
+       intelligence-aenderungen-http.test.js, H3). */
+    /* ausfallvorschlag.mjs (WP-I20, dunkel hinter der Konstante AUSFALL_AN): Ausfall-Vorschlag für Leitung und Planung; liest die Sitzung
+       über arbeitssitzungLesen vor dem Rumpf, kein alter Weg (Sonde: intelligence-ausfall-http.test.js, A3). */
+    /* nachrichtenwerkstatt.mjs (WP-I30) und fragendaten.mjs (WP-I31, beide dunkel hinter einer Code-Konstante): Leitung und Planung; lesen die Sitzung
+       über arbeitssitzungLesen vor dem Rumpf, kein alter Weg (Sonde: intelligence-werkstatt-http.test.js, W3). */
+    /* altplan.mjs (WP-I19, dunkel hinter CENTRIC_ALTPLAN_VORSCHAU): Vorschau für die Leitung; liest die Sitzung über arbeitssitzungLesen vor
+       dem Rumpf, kein alter Weg (Sonde: intelligence-altplan-http.test.js, H2). */
+    /* einsatzauswertung.mjs (N08C): liest die Sitzung der Leitung über arbeitssitzungLesen (Sonde: einsatz-auswertung-n08c.test.js). */
+    /* planhistorie.mjs (1B, Speichern dunkel hinter PLANHISTORIE_FREIGEGEBEN): nur Leitung; liest die Sitzung über arbeitssitzungLesen vor dem
+       Rumpf, kein alter Weg (Sonde: planhistorie-1b.test.js). */
+    /* rueckmeldung.mjs (Beschlüsse 106/107, nur Pilotbetriebe): liest die Sitzung über arbeitssitzungLesen vor dem Rumpf, kein alter Weg
+       (Sonde: rueckmeldungen-106-107.test.js). */
+    expect(leser.sort()).toEqual(["altplan.mjs", "ausfallvorschlag.mjs", "daten.mjs", "einladung-stapel.mjs", "einladung.mjs", "einsatzauswertung.mjs", "erklaerer.mjs", "fragendaten.mjs", "governance.mjs", "gutachten.mjs", "hilfe.mjs", "import.mjs", "kalender.mjs", "lage.mjs",
+      "nachrichtenwerkstatt.mjs", "planaenderungen.mjs", "planhistorie.mjs", "rueckmeldung.mjs", "vertretung.mjs", "zustellung.mjs"]);
     expect(roh, "Dateien, die eine Sitzung auf dem alten Weg lesen").toEqual([]);
     /* Und die Primitive gibt es genau einmal. */
     const modul = await readFile(new URL("../server/lib/arbeitssitzung.mjs",

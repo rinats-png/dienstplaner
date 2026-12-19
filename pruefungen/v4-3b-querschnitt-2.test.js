@@ -30,6 +30,20 @@
 
    Keine Uhr im Prüfwert, kein Netz.
    ========================================================================== */
+import { ohneKleinkram1213 } from "./kleinkram-1213-nachtrag.mjs";   // 13.12.: kleine Befunde, Kommentar dort
+import { ohneMeldungen1213 } from "./meldungen-1213-nachtrag.mjs";   // 13.12.: Ansicht Meldungen
+import { ohneRueckmeldungen } from "./rueckmeldung-106-nachtrag.mjs";   // 13.12.: Rückmeldungen eingehängt, Kommentar dort
+import { ohneIstZeiten1214 } from "./ist-zeiten-1214-nachtrag.mjs";   // 14.12.: Bezeichnungen der Ist-Zeit (App.jsx), Zeilenzahl gleich
+import { ohneStempelhinweis } from "./stempelhinweis-1213-nachtrag.mjs";   // 13.12.: Stempelhinweis auf jeder Ansicht, Kommentar dort
+import { ohneLuecken1212 } from "./luecken-1212-nachtrag.mjs";   // 12.12.: kleine Lücken aus den Browserdurchgängen, Kommentar dort
+import { ohneTextabstand1213 } from "./textabstand-1213-nachtrag.mjs";   // WCAG 1.4.12: Klasse an der Diagrammachse
+import { ohneHoechst1212 } from "./hoechst-1212-nachtrag.mjs";   // 12.12.: Höchstzahl mit Begründung, vergangene Tauschgesuche
+import { ohneTelefon1213 } from "./telefon-1213-nachtrag.mjs";   // 13.12.: veralteter Stand, Verfügbarkeit am Telefon
+import { ohneProtokollrolle1213 } from "./protokollrolle-1213-nachtrag.mjs";   // 13.12.: Rolle im Bestätigungsprotokoll (App.jsx wer())
+import { ohneLesefenster1213 } from "./lesefenster-1213-nachtrag.mjs";   // 13.12.: Lesefenster, Ladezustand im Ladegerüst (+2 Zeilen App.jsx)
+import { ohneTausch1212 } from "./tausch-1212-nachtrag.mjs";   // 12.12.: Tauschbörse am Telefon, Zähler offene Schichten, „ohne Uhrzeit“
+import { ohneZeittext } from "./zeittext-nachtrag.mjs";   // 12.12.: zweiter Abschnitt in Zeittexten, Kommentar dort
+import { ohneSchriftNachtrag } from "./v4-schrift-nachtrag.js";   // V4-Tokens Version 2: Instrument Sans (Kommentar dort)
 import { describe, it, expect } from "vitest";
 import { readFileSync } from "node:fs";
 import path from "node:path";
@@ -46,6 +60,50 @@ import { kontrastVon } from "../src/gestalt/lesbar.js";
 import { V4_RADIEN, v4AlsAltePalette } from "../src/v4/tokens.js";
 import { regelStufe, ladeBasisFixture, abgleichMitFixture, abgleichMitLiteralen, kanteImKontext, gitGegenprobe,
   fixtureBefunde, sha256, SCHNITTE, ansichtVon } from "./v4-radiusstufen.mjs";
+import { DATEIEN_W107 } from "./w107-nachtrag.mjs";   // W107: Zuordnung nach dem ersten Navigationsweg
+/* W3 (2026-12-03): App-Rahmen nach der Designreferenz — Stellen in App.jsx, gestalt/rahmen.jsx, gestalt/icons.jsx. */
+import { ohneRahmenNachtrag } from "./v4-rahmen-nachtrag.mjs";
+import { ohneW8Nachtrag } from "./w8-nachtrag.mjs";   // W8 Designumsetzung (02 Handbuch), getrennt von W3
+import { ohneW11aNachtrag } from "./w11a-nachtrag.mjs";   // W11-A: Handbuch-Suche/Fortschritt/Tastaturzugänglichkeit
+import { ohneW35Scroll } from "./w35-nachtrag.mjs";   // W35 (D15, 2.4.11): Scrollbereich, Kommentar dort
+import { ohnePerf1212 } from "./perf-1212-nachtrag.mjs";   // Themenwechsel „Prüfung“: Übergänge und Befundzeilen, Kommentar dort
+import { ohneW110Kopfband } from "./w110-nachtrag.mjs";   // W110 Kopfband (Koordinator 04.12.): gestalt/stil.js +12 Zeilen, Kommentar dort
+import { ohneW203Vertretung } from "./w203-nachtrag.mjs";   // W203 (A-6): App.jsx Navigation nach der Vertretung, +2 Zeilen, Kommentar dort
+import { ohneDemoTestablauf } from "./demo-testablauf-nachtrag.mjs";   // Demo: Testablauf-Leiste nicht anzeigen, +1 Zeile App.jsx, Kommentar dort
+import { ohneBrGeltung } from "./br-geltung-nachtrag.mjs";   // F32: App.jsx Hinweisband Betriebsrat-Geltung, +2 Zeilen, Kommentar dort
+import { ohneHilfeRegel } from "./hilfe-regel-nachtrag.mjs";   // 18.12. (B3): regelbasierte Hilfe, Einbindung zeilengleich, Kommentar dort
+import { ohneKontaktEingang } from "./kontakt-eingang-nachtrag.mjs";   // 18.12. (B2): Eingang des Kontaktformulars in Rückmeldungen, Einbindung zeilengleich, Kommentar dort
+import { ohneDemoRegistrierung } from "./demo-registrierung-nachtrag.mjs";   // 18.12. (B1): Demo-Registrierung, Einbindungen zeilengleich, Kommentar dort
+import { ohneW153Hinweis } from "./w153-nachtrag.mjs";   // W153: App.jsx Ausgabefenster als Lesetext für Hinweise, +2 Zeilen, Kommentar dort
+import { ohneW196Nachtrag } from "./w196-nachtrag.mjs";
+import { ohneW209 } from "./w209-nachtrag.mjs";
+import { ohneW214 } from "./w214-nachtrag.mjs";
+import { ohneAbwesenheitEinteilungen } from "./abwesenheit-einteilungen-nachtrag.mjs";   // App.jsx Rückfrage vor Abwesenheit, +4 Zeilen, Kommentar dort
+import { ohneMeldung1213 } from "./meldung-1213-nachtrag.mjs";   // Meldung und Einrichtung (Kommentar dort)
+import { ohneVerwerfen1212 } from "./verwerfen-1212-nachtrag.mjs";   // Rückfrage „Eingaben verwerfen?“ (Kommentar dort)
+import { ohneBedienbarkeit } from "./bedienbarkeit-nachtrag.mjs";   // Fokusrückgabe an ersetzte Auslöser (17.12., Kommentar dort)
+import { ohneW42SheetA11y } from "./w42-sheet-a11y-nachtrag.mjs";   // W42-SHEET-INERT-A11Y: Hintergrund-Inerting in ui/leisten.jsx, Kommentar dort
+import { ohneTelefonFreigabe } from "./telefon-freigabe-nachtrag.mjs";   // WP-21 Teil 6: Stilblock in ui/geraete.js (17.12., Kommentar dort)
+import { ohneLesbarkeit } from "./lesbarkeit-nachtrag.mjs";   // Datenfarben als Schrift, Ziehbegleiter, Lage „nachtrag“ (17.12., Kommentar dort)
+import { ohneFokus1212 } from "./fokus-1212-nachtrag.mjs";   // Fokusführung der Dialoge (Kommentar dort)
+import { ohneRuheWarnung } from "./ruhewarn-nachtrag.mjs";   // App.jsx Ruhezeit-Warnung beim geteilten Dienst, +5 Zeilen, Kommentar dort
+import { ohneKonflikt409 } from "./konflikt409-nachtrag.mjs";   // App.jsx: Übernahme nach Konflikt, Zeilenzahl gleich
+import { ohneGroesse1213 } from "./groesse-1213-nachtrag.mjs";   // WP-48 Größenwarnung: App.jsx +2 Zeilen, Kommentar dort
+import { ohneUngeprueftKennzeichnung } from "./ist-ungeprueft-nachtrag.mjs";   // 14.12.: Begleitdatei im Ausgabefenster (App.jsx +1 Zeile), zuerst zurückgerechnet
+import { ohneDemo34 } from "./demo34-nachtrag.mjs";   // App.jsx „Demo-Bestand anlegen“ mit § 34a-Testnachweisen, Zeilenzahl gleich
+import { ohneEinrichtung1213 } from "./einrichtung1213-nachtrag.mjs";
+import { ohneAnwT031 } from "./anw-t03-1-nachtrag.mjs";   // ANW-T03-1: Absage im Blatt (App.jsx, ui/leisten.jsx), Kommentar dort
+import { ohneW197Nachtrag } from "./w197-nachtrag.mjs";   // W197 B4: tourleiste.jsx ohne Selbststart ohne Personenbezug, +2 Zeilen, Kommentar dort   // W196 (F31 b): App.jsx Grundfeld für den Plan-Nachtrag, +29 Zeilen, Kommentar dort
+import { ohneW61Uebergang } from "./w61-nachtrag.mjs";   // W61 B3-2 (Betreiberentscheidung 04.12. Nr. 4): App.jsx +4 Zeilen, Kommentar dort
+/** Bewusste Abweichung (W3, Design-Abgleich nach Kennzahl 02 Handbuch, 2026-12-03): Kopf des Kapitels wie die Referenz —
+ *  Zeile „Kapitel n · Dauer“ mit Pille „x von y erledigt“ (Kachelform) und halbfetter Titel. Zwei Zeilen ersetzt, keine
+ *  Radien, keine Farben; Gestalt in uebersichten-stil.js (Tokens). Das Paar [neu, alt] (fixtures/handbuch-w3-abgleich.json)
+ *  wird als Erstes wörtlich zurückgenommen (genau einmal). Inhalt: pruefungen/w3-abgleich.test.js. */
+const NACHTRAG_W3_HB = JSON.parse(readFileSync(new URL("./fixtures/handbuch-w3-abgleich.json", import.meta.url), "utf8"));
+const ohneW3Handbuch = (datei, t) => (datei !== "src/ansichten/handbuch.jsx" ? t : NACHTRAG_W3_HB.reduce((x, [neu, alt]) => {
+  if (x.split(neu).length !== 2) throw new Error(`W3-Nachtrag in ${datei} nicht genau einmal`);
+  return x.replace(neu, () => alt);
+}, t));
 
 const WURZEL = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 /** V4-3d-B1 (bewusste, begründete Ausnahme vom Byte-Pin): src/ui/bausteine.jsx trägt seit B1 zusätzlich die Planzellen-Schrift
@@ -63,12 +121,15 @@ const ohneB1 = (text) => OHNE_B1.reduce((t, [a, b]) => {
 }, text);
 const lies = (d) => {
   const t = readFileSync(path.join(WURZEL, d), "utf8").replace(/\r\n/g, "\n");
-  return d === "src/ui/bausteine.jsx" ? ohneB1(t) : t;
+  /* V4-Tokens Version 3: der Schichtfarben-Nachtrag (v4-schrift-nachtrag.js) wird vor der B1-Rücknahme entfernt. */
+  return d === "src/ui/bausteine.jsx" ? ohneB1(ohneSchriftNachtrag(t)) : t;
 };
 
 /** WP-I16: Ausnahmeliste „neu seit der Basis, ohne Literale“: Dateien, die es auf der Basis nicht gab und deshalb nicht in der
  *  (historischen, unveränderten) Fixture stehen. Genau eine Datei, 0 Form-/Farbliterale (Test unten prüft beides). */
-const NEU_SEIT_BASIS = Object.freeze(["src/ansichten/ki-steuerung.jsx", "src/ansichten/anheftungen.jsx", "src/ansichten/planer-steuerung.jsx", "src/ansichten/planer-vorschlag.jsx"]);
+/* W107 (Koordinator 04.12.2026, Zuordnung nach dem ersten Navigationsweg; Nachtrag pruefungen/w107-nachtrag.mjs): die zehn Dateien dieser Liste und schichtmodelle.jsx stehen jetzt in ihren Zeilen und werden dort
+   streng geprüft (befundeNeuW107); die Liste ist leer, die Prüfung unten stellt sicher, dass keine der elf hier bleibt. */
+const NEU_SEIT_BASIS = Object.freeze(["src/ansichten/rueckmeldungen.jsx", "src/ansichten/monatsklaerung.jsx"]);   // 106/107 (13.12.): neue Ansicht ohne Form-/Farbliterale
 
 /** Basis des Schnitts (origin/integration/release-v4 mit V4-3b Schnitt 1–11 und Querschnitt Teil 1, #466). */
 const BASIS = "a9e524e5";
@@ -144,8 +205,8 @@ const AUSNAHMEN = [
     grund: "Leere Planzelle: bg setzt hell kaum mehr ab und senkt den Kontrast des Punktes; dunklere Töne senken ihn mehr" },
   { datei: LEISTEN, art: "farbe", stelle: 'background: "rgba(20,20,25,.08)", borderRadius: "var(--v4-r-pille)"',
     grund: "Spur des Balkens: flaecheStill senkt hell den Kontrast der Füllung (ok/warn/danger), bg setzt weniger ab" },
-  { datei: ZIEHEN, art: "farbe", stelle: 'color: last.farbe ? "#fff" : C.aufAkzent,',
-    grund: "Schrift auf der Dienstfarbe beim Ziehen: aufAkzent/flaeche (#fffefa hell, dunkel ein Dunkelton) schwächer als #fff" },
+  { datei: ZIEHEN, art: "farbe", stelle: 'color: last.farbe ? schriftAuf(last.farbe, "#ffffff") : C.aufAkzent,',
+    grund: "Schrift auf der Dienstfarbe beim Ziehen: aufAkzent/flaeche (#fffefa hell, dunkel ein Dunkelton) schwächer als #fff; seit 17.12. wählt schriftAuf() (lib/schrift-auf.js) Fast-Schwarz, wo Weiß unter 4,5:1 bleibt" },
 ];
 
 /** Feld- und ARIA-Attribute in Quelltextreihenfolge (Name=Wert); wie v4-3b-querschnitt-1.test.js. */
@@ -169,12 +230,84 @@ const SCHATTEN = { [HANDBUCH]: 1, [KOMMANDO]: 0, [TOUR]: 1, [RING]: 0, [UIBAU]: 
 /** Inline-Stufen (borderRadius: "var(--v4-r-…)") im Quelltext ohne Kommentare. */
 const inlineStufen = (text) => [...ohneKommentare(text).matchAll(/borderRadius: "var\(--v4-r-([a-z]+)\)"/g)].map((m) => m[1]);
 
+/** Dokumentierte Abweichung von der Basis (Pin src/App.jsx, genehmigt 2026-12-01; docs/acc45/WP48-KONFLIKT-ARCHITEKTUR.md 12.5):
+    dieselben zwei Zeilen wie in v4-3b-querschnitt-1.test.js; vor der Rückrechnung ausdrücklich entfernt (jede genau einmal). */
+const APP_PIN_ZEILEN = Object.freeze([
+  'import { usePersoenlicheWirkung } from "./app/persoenliche-wirkung.js";',
+  "  usePersoenlicheWirkung(sitz, setView);",
+  /* W3 (2026-12-03, Befund M-UI-1, App.jsx in Zuständigkeit von Worker 3): Nachladen des Modulstands nach dem Speichern
+     (src/app/modulstand.js); kein Radius, keine Farbe, kein Inline-Stil. */
+  'import { modulstandBeobachten } from "./app/modulstand.js";',
+  /* W188 X1 (2026-12-05, Opus-Prüfung, Auftrag des Koordinators): dieselbe Zeile gibt zusätzlich `melde` mit — Hinweis
+     „Plandatenfrist“ nach dem Speichern (src/app/modulstand.js); kein Radius, keine Farbe, kein Inline-Stil. */
+  "    modulstandBeobachten(serverstandNachladen, undefined, melde);",
+  /* W3 (2026-12-03, offener Punkt 1, Auftrag des Koordinators): Ansicht „module“ für Beschäftigte und Schichtverantwortung
+     (src/module/arbeitsplatz.js) — Import und eine Renderzeile; kein Radius, keine Farbe, kein Inline-Stil. */
+  'import { ModulArbeitsplatz } from "./module/arbeitsplatz.js";',
+  '            {aktiveView === "module" && <ModulArbeitsplatz sitz={sitz} akt={akt} />}']);
+/** W5 (2026-12-03): „Verwaltung → Betrieb“ ohne `protokoll` — zwei Zeilen lesen die fehlende Liste als leer (Begründung und
+    gleiche Liste in v4-3b-querschnitt-1.test.js, APP_PIN_ERSETZT). Wörtlich zurückgesetzt, jede genau einmal. */
+const APP_PIN_ERSETZT = Object.freeze([
+  /* Rollendurchgang 13.12.: die Leiste unten bietet „Krank“ nicht dem Betriebsrat (Server weist ab). Gleiche Zeilenzahl, kein Stil. */
+  ['{!istBetreiber && sitz.person.rolle !== "betriebsrat" && <button onClick={() => akt.oeffneKrankmeldung(sitz.person.id)}>', '{!istBetreiber && <button onClick={() => akt.oeffneKrankmeldung(sitz.person.id)}>'],
+  /* W70 Designabnahme 41/42 (Koordinator 2026-12-04, Nachtrag): Untertitel einzeilig wie die Referenz. Gleiche Zeilenzahl,
+     nur Text des Attributs sub, kein Radius, keine Farbe, kein Inline-Stil. Der entfallene Satz zu 41 steht jetzt als leise
+     Zeile in src/ansichten/datenschutz.jsx; der Hinweis auf den Ordner rechtliches/ war Entwicklerwissen. */
+  ['<H1 sub="Aufbewahrungsfristen, Löschlauf und Auskunft nach Artikel 15.">', '<H1 sub="Aufbewahrungsfristen, Löschlauf und Auskunft nach Artikel 15. Was hier steht, ist nachgerechnet — die Vorschau benutzt denselben Code wie die Ausführung.">'],
+  ['<H1 sub="Impressum, Datenschutzerklärung, Geschäftsbedingungen und Auftragsverarbeitung an einem Ort.">', '<H1 sub="Impressum, Datenschutzerklärung, Geschäftsbedingungen und die Unterlagen zur Auftragsverarbeitung. Änderungen an diesen Texten geschehen an einer Stelle — im Ordner rechtliches/ — und erscheinen hier.">'],
+  /* W9-B7 (2026-12-03, Auftrag des Koordinators): nach dem gelungenen Speichern die Leiste einer Regelsperre räumen
+     (der abgewiesene Eintrag wurde korrigiert). Gleiche Zeilenzahl, kein Radius, keine Farbe, kein Inline-Stil. */
+  ["      onGespeichert: (b) => { zustellungAnstossen(b); setNichtGespeichert((l) => (l && l.art === \"regel\" ? null : l)); },   // W9-B7: Regelsperre korrigiert und gespeichert",
+   "      onGespeichert: (b) => { zustellungAnstossen(b); },"],
+  ["          {(m.protokoll || []).length === 0 && <div", "          {m.protokoll.length === 0 && <div"],
+  ["          {(m.protokoll || []).map((l) => (", "          {m.protokoll.map((l) => ("],
+  /* Zwischenabnahme 2026-12-11 (C-3, Nachbesserung): Betriebsrat-Auswertung im Lade- und Leerzustand mit h1. Gleiche Zeilenzahl, nur Struktur,
+     kein Radius, keine Farbe, kein Inline-Stil. */
+  ["    return <div><H1>Auswertung</H1><Card><Leer titel=\"Die Auswertung wird berechnet\" text=\"Das dauert bei großen Betrieben einen Moment. Die Seite aktualisiert sich von selbst.\" /></Card></div>;",
+   "    return <Card><Leer titel=\"Die Auswertung wird berechnet\" text=\"Das dauert bei großen Betrieben einen Moment. Die Seite aktualisiert sich von selbst.\" /></Card>;"],
+  ["    return <div><H1>Auswertung</H1><Card><Leer titel=\"Keine Auswertung\" text={stand.text || \"Die Auswertung liefert der Server nur an den Betriebsrat.\"} /></Card></div>;",
+   "    return <Card><Leer titel=\"Keine Auswertung\" text={stand.text || \"Die Auswertung liefert der Server nur an den Betriebsrat.\"} /></Card>;"],
+  /* Betreiberkonsole 13.12.: Hinweis am Telefon ohne Selbstwiderspruch („diese Konsole die vorgesehene Ansicht“). Gleiche Zeilenzahl, nur Text. */
+  ['{istBetreiber ? " alles bedienbar, auf einem breiteren Bildschirm aber übersichtlicher." : " „Meine Schichten“ die vorgesehene Ansicht — dort ist alles enthalten,"}\n                {istBetreiber ? "" : " was im Dienst gebraucht wird."}',
+   '{istBetreiber ? " diese Konsole" : " „Meine Schichten“"} die vorgesehene Ansicht — dort ist alles enthalten,\n                was im Dienst gebraucht wird.'],
+  /* Zwischenabnahme 2026-12-11: fehlendes schließendes Anführungszeichen im Hinweis „Für Tablet und Rechner ausgelegt“
+     („Meine Schichten“). Gleiche Zeilenzahl, nur Text, kein Radius, keine Farbe, kein Inline-Stil. */
+  ['{istBetreiber ? " diese Konsole" : " „Meine Schichten“"} die vorgesehene Ansicht', '{istBetreiber ? " diese Konsole" : " „Meine Schichten"} die vorgesehene Ansicht']]);
+/* Zwischenabnahme 2026-12-11 (B-3, WCAG 2.5.8): src/ui/geraete.js — der Schalter ist in jeder Breite 24 px hoch. Gleiche Zeilenzahl (Kommentar und Regel
+   je eine Zeile), kein Radius, keine Farbe, kein Inline-Stil; die Rückrechnung setzt beide Zeilen wörtlich zurück (genau einmal). */
+const GERAETE_B3 = [[
+  "/* WP-21 Teil 2: Schalter (Ein/Aus) waren 40x23 px gross (gemessen im Monatsplan bei 932x430); auf Telefon und Tablet 24 px hoch; seit Zwischenabnahme B-3 in jeder Breite (WCAG 2.5.8, 24 px). */\n.schalter{height:24px;} .schalter i{top:3px;}",
+  "/* WP-21 Teil 2: Schalter (Ein/Aus) waren 40x23 px gross (gemessen im Monatsplan bei 932x430); auf Telefon und Tablet 24 px hoch. */\n@media (max-width: ${UMBRUCH.seitenleiste}px){ .schalter{height:24px;} .schalter i{top:3px;} }"]];
+function ohneAppPin(datei, text) {
+  if (datei === "src/ui/geraete.js") {
+    let g = text;
+    for (const [neu, alt] of GERAETE_B3) {
+      if (g.split(neu).length !== 2) throw new Error("Zeile in geraete.js nicht genau einmal: " + neu);
+      g = g.replace(neu, () => alt);
+    }
+    return g;
+  }
+  if (datei !== "src/App.jsx") return text;
+  let t = text;
+  for (const z of APP_PIN_ZEILEN) {
+    if (t.split(z + "\n").length !== 2) throw new Error("Pin-Zeile in App.jsx nicht genau einmal: " + z);
+    t = t.replace(z + "\n", () => "");
+  }
+  for (const [neu, alt] of APP_PIN_ERSETZT) {
+    if (t.split(neu).length !== 2) throw new Error("Ersetzte Zeile in App.jsx nicht genau einmal: " + neu);
+    t = t.replace(neu, () => alt);
+  }
+  return t;
+}
+
 /** Heutiger Quelltext einer Datei mit den alten Werten der Tabelle zurückgesetzt. Stufen aus Teil 1 (schon auf der
  *  Basis a9e524e5) bleiben stehen; gezählt werden nur die ersetzten Stellen. */
 function rueckgerechnet(datei, tabelle = QUERSCHNITT2_ZUORDNUNG, text = lies(datei)) {
+  text = ohneW42SheetA11y(datei, text);
+  text = ohneTextabstand1213(datei, ohneLuecken1212(datei, ohneMeldung1213(datei, ohneKleinkram1213(datei, ohneTelefon1213(datei, ohneStempelhinweis(datei, ohneMeldungen1213(datei, ohneRueckmeldungen(datei, ohneIstZeiten1214(datei, ohneUngeprueftKennzeichnung(datei, text))))))))));
   const stellen = tabelle[datei] || [];
   let i = 0, ersetzt = 0;
-  const aus = text.replace(/borderRadius: "var\(--v4-r-([a-z]+)\)"/g, (m, stufe) => {
+  const aus = ohneSchriftNachtrag(ohneW8Nachtrag(datei, ohneRahmenNachtrag(datei, ohneAppPin(datei, ohneW3Handbuch(datei, ohneW35Scroll(datei, ohneW61Uebergang(datei, ohneW110Kopfband(datei, ohneW153Hinweis(datei, ohneW196Nachtrag(datei, ohneW197Nachtrag(datei, ohneW203Vertretung(datei, ohneW209(datei, ohneW214(datei, ohneAnwT031(datei, ohneAbwesenheitEinteilungen(datei, ohnePerf1212(datei, ohneRuheWarnung(datei, ohneFokus1212(datei, ohneZeittext(datei, ohneVerwerfen1212(datei, ohneTausch1212(datei, ohneDemo34(datei, ohneEinrichtung1213(datei, ohneLesefenster1213(datei, ohneGroesse1213(datei, ohneHoechst1212(datei, ohneProtokollrolle1213(datei, ohneDemoTestablauf(datei, ohneKonflikt409(datei, ohneBedienbarkeit(datei, ohneLesbarkeit(datei, ohneTelefonFreigabe(datei, ohneBrGeltung(datei, ohneHilfeRegel(datei, ohneKontaktEingang(datei, ohneDemoRegistrierung(datei, ohneW11aNachtrag(datei, text)))))))))))))))))))))))))))))))))))))).replace(/borderRadius: "var\(--v4-r-([a-z]+)\)"/g, (m, stufe) => {
     if (!stellen.length) return m;
     const st = stellen[i++];
     if (!(st && st.stufe === stufe)) return m;   // Fehler fällt über die Prüfsumme auf
@@ -201,19 +334,19 @@ describe("V4-3b Querschnitt Teil 2: Messung", () => {
   it("Zeile: Form-Literale 24 → 9, Farbliterale 10; Form 18/24 → 21/24, „voll V4“ 9/24 → 13/24; Inline-Stile 428, Dialog 12", async () => {
     const inv = await inventar();
     const e = jeHauptansicht(inv)[ZEILE];
-    expect([e.dateien, e.sichtbar, e.zeilen]).toEqual([37, 28, 7266]); /* B-4 Schritt 2 (bewusste Abweichung, Betreiberfreigabe 2026-11-29): +8 Zeilen planer-vorschlag.jsx (Fortschrittsanzeige, Berechnung abbrechen, Aufräumen beim Verlassen der Ansicht; 411 → 419, 7258 → 7266); WP-I8 Verdrahtung: +42 Zeilen planer-vorschlag.jsx (369 → 411, 7216 → 7258); WP-I7 Review #616: +5 Zeilen planer-vorschlag.jsx (364 → 369, 7211 → 7216); WP-I7 Vor-Freigabe-Härtung: +47 Zeilen planer-vorschlag.jsx (317 → 364, 7164 → 7211); WP-I7 Stufe 3: +planer-vorschlag.jsx, +317 Zeilen (vorher 36/27/6847); Planer-Oberfläche Stufe 2: +64 Zeilen planer-steuerung.jsx (6783 → 6847); WP-I16: +ki-steuerung.jsx (vorher 33/24/6408); WP-I7 Teil 6: +anheftungen.jsx (vorher 34/25/6562); Planer-Oberfläche Stufe 1: +planer-steuerung.jsx, anheftungen.jsx 46 → 119 Zeilen (vorher 35/26/6608); WP-I7 Teil 7: +5 Zeilen anheftungen.jsx (6773 → 6778); Zielgröße-Fix (CI #606): +5 Zeilen anheftungen.jsx (6778 → 6783) */
+    expect([e.dateien, e.sichtbar, e.zeilen]).toEqual([34, 25, 6828]); /* 19.12. (W42-SHEET-INERT-A11Y): +45 Zeilen src/ui/leisten.jsx (hintergrundInertSetzen mit Referenzzähler, kein Stil, keine Form-/Farbliterale; w42-sheet-a11y-nachtrag.mjs); vorher 6783. */ /* 18.12. (W13-B): +5 Zeilen src/ansichten/monatsklaerung.jsx (laeuft-State gegen Doppel-Submits in senden), kein Stil, keine Form-/Farbliterale; vorher 6778. */ /* 18.12. (W9-B): +4 Zeilen src/ansichten/rueckmeldungen.jsx (laeuft-State gegen Doppel-Submits in Bearbeiten), kein Stil, keine Form-/Farbliterale; vorher 6774. */ /* 18.12. (F32): +2 Zeilen src/App.jsx (BrGeltungHinweis; Rückrechnung br-geltung-nachtrag.mjs); vorher 6772. */ /* 18.12. (WP-21 Teil 8): +8 Zeilen ui/geraete.js (Liste der Betreiberansichten, Stilregeln Regler, E-Mail-Verweis, Zusammenfassung, Adressumbruch; Rückrechnung telefon-freigabe-nachtrag.mjs), kein Radius, keine Form-/Farbliterale; vorher 6764. */ /* 17.12. (WP-21 Teil 7): +32 Zeilen (ui/geraete.js: Stilblock Betrieb-Matrix, gestapelte Tabellen, Schrittleiste, Listen der Ansichten; ansichten/betreiberrechnungen.jsx +1 Import; Rückrechnung telefon-freigabe-nachtrag.mjs und telefon-teil7-nachtrag.mjs), kein Radius, keine Form-/Farbliterale; vorher 6732. */ /* 17.12. (WP-21 Teil 6): +39 Zeilen ui/geraete.js (Stilblock Telefonfreigabe und Liste der Ansichten, telefon-freigabe-nachtrag.mjs), kein Radius; Rest wie zuvor: 17.12. (nutzerablaeufe-2): +1 Zeile ansichten/monatsklaerung.jsx (Import werName; Abbrechen verwirft die Eingaben), kein Stil, keine Form-/Farbliterale; vorher 6692. */ /* 17.12.: +12 Zeilen ansichten/monatsklaerung.jsx (sichtbare Begründung, Verlauf; Beschriftung mit Field), kein Inline-Stil; vorher 6680. */ /* 17.12.: +23 Zeilen dialogfokus.js/leisten.jsx (Fokusrückgabe, bedienbarkeit-nachtrag.mjs), kein Stil; vorher 6657. */ /* 17.12.: +2 Zeilen App.jsx (Branchenmodule in Planen, planung-ansicht.js), kein Stil; vorher 6655. */ /* 17.12.: +monatsklaerung.jsx (61 Zeilen, Token direkt) */ /* 14.12. (ist-ungeprueft-nachtrag.mjs): +1 Zeile App.jsx (Begleitdatei im Ausgabefenster), kein Stil; vorher 6593. */ /* Rückmeldungen 13.12. (rueckmeldung-106-nachtrag.mjs). */ /* Stempelhinweis 13.12.: +2 Zeilen App.jsx (stempelhinweis-1213-nachtrag.mjs). */ /* Lesefenster: +2. Telefon-1213: +28. WP-48 Größenwarnung: +1. Meldung/Einrichtung 13.12. (meldung-1213-nachtrag.mjs): +17 Zeilen App.jsx; vorher 6309. */ /* plus Zugangsliste +3 (v4-rahmen-nachtrag.mjs) */ /* Tausch-1212 (Nachtrag pruefungen/tausch-1212-nachtrag.mjs): +4 Zeilen App.jsx (Import, Zähler offene Schichten), kein Stil; vorher 6287. */ /* Abschluss-Bediendurchgang 12.12. (ruhewarn-nachtrag.mjs): +4 Zeilen App.jsx (kein Rückgängig nach Serverwegen), kein Stil; vorher 6283. */ /* Eigensperre 12.12. (v4-rahmen-nachtrag.mjs): +3 Zeilen App.jsx (Import, Einhängung), kein Stil; vorher 6280. */ /* Einwilligung-1212 (Nachtrag pruefungen/einwilligung-1212-nachtrag.mjs): +1 Zeile ui/leisten.jsx (Merker auch beim Klick auf [data-aendert]); kein Stil, keine Form-/Farbliterale; vorher 6279. */ /* Frage-1212 (Nachtrag pruefungen/frage-1212-nachtrag.mjs): +7 Zeilen ui/dialogfokus.js (useEntwurf); kein Stil, keine Form-/Farbliterale; vorher 6272. */ /* Eingaben verwerfen (Nachtrag pruefungen/verwerfen-1212-nachtrag.mjs): +43 Zeilen (ui/dialogfokus.js Merk-Regel und Hook, ansichten/fenster.jsx Rückfrage, ui/leisten.jsx); ein Inline-Stil, keine Form-/Farbliterale; vorher 6228. */ /* Fokusführung der Dialoge (Nachtrag pruefungen/fokus-1212-nachtrag.mjs): netto +2 Zeilen; davor Zweiter Reiter beim Stempeln: +1 Zeile App.jsx; davor Ruhezeit-Warnung geteilter Dienst (Nachtrag pruefungen/ruhewarn-nachtrag.mjs): +4 Zeilen App.jsx; vorher 6221. */ /* perf-1212 (Nachtrag pruefungen/perf-1212-nachtrag.mjs): +2 Zeilen App.jsx, +4 Zeilen gestalt/stil.js; vorher 6215. */ /* Abwesenheit und Einteilungen (Nachtrag pruefungen/abwesenheit-einteilungen-nachtrag.mjs): +4 Zeilen App.jsx (Import, Zustand, Einhängung der Rückfrage); kein Stil, keine Form-/Farbliterale; vorher 6211. */ /* ANW-T03-1 (Nachtrag pruefungen/anw-t03-1-nachtrag.mjs): +2 Zeilen App.jsx (Leiste „Nicht gespeichert“ als BlattHinweis), +17 Zeilen ui/leisten.jsx (Kontext BlattHinweis nur im obersten Blatt, Auslöser vor den Effekten der Kinder festgehalten, Ereignis beim Schließen; Review B1); kein Stil, keine Form-/Farbliterale; vorher 6192. */ /* W214 (N-09; Nachtrag pruefungen/w214-nachtrag.mjs): +4 Zeilen App.jsx (Import und Mount der Karte Art der Vertretung; kein Stil, keine Form-/Farbliterale); vorher 6188. */ /* W203 (A-6, Koordinator 05.12.; Nachtrag pruefungen/w203-nachtrag.mjs): +2 Zeilen App.jsx (Navigation nach der erfassten Vertretung; kein Stil, keine Form-/Farbliterale); vorher 6186. */ /* W197 B4 (F33, Koordinator; Nachtrag pruefungen/w197-nachtrag.mjs): +2 Zeilen src/ansichten/tourleiste.jsx (Kommentar und Rückgabe null ohne Personenbezug; kein Stil, keine Form-/Farbliterale, kein Attribut); vorher 6184. */ /* W196 (F31 b Oberfläche, Koordinator; Nachtrag pruefungen/w196-nachtrag.mjs): +29 Zeilen App.jsx (Grundfeld für den Plan-Nachtrag aus Fenster, Field, Btn und Textfeld `inp`; keine Form-/Farbliterale, Inline-Stile nur in der zurückgerechneten Stelle); vorher 6155. */ /* W153 (Koordinator, zu W151; Nachtrag pruefungen/w153-nachtrag.mjs): +2 Zeilen App.jsx (Ausgabefenster: Hinweis als Lesetext, ohne Kopierfeld; kein Inline-Stil, keine Form-/Farbliterale); vorher 6153. */ /* W110 Kopfband (Koordinator 04.12.2026; Nachtrag pruefungen/w110-nachtrag.mjs): +12 Zeilen src/gestalt/stil.js (Kopf am Seitenanfang durchsichtig wie die Referenz, beim Scrollen Glas; kein Radius, keine Farbe, kein Inline-Stil); vorher 6141. */ /* W107 (Koordinator 04.12.2026, Zuordnung nach dem ersten Navigationsweg; Nachtrag pruefungen/w107-nachtrag.mjs): die elf Dateien von NEU_SEIT_BASIS_W107 wechseln in ihre Zeilen (Plan 5, Einstellungen 2, Personal, Import, Betreiber, Einstieg je 1); vorher [43, 34, 8580]. */ /* W72 (Koordinator 04.12.2026, Betreiberfreigabe des Lohnfreigaberechts; Nachtrag in pruefungen/v4-3b-betreiber.test.js NACHTRAG_W72): +src/ansichten/lohnfreigabe-freigaben.jsx (144 Zeilen mit der Nacharbeit, 22 Inline-Stile, nur vorhandene Bausteine und Tokens C.*, ohne Form-/Farbliterale); vorher 42, 33, 8436. */ /* W61 B3-2 (Betreiberentscheidung 04.12. 11:00 Nr. 4, Koordinator; pruefungen/w61-nachtrag.mjs): +src/ansichten/zugangsuebergang.jsx (Leseansicht gemeinsame Zugangscodes, 112 Zeilen, 15 Inline-Stile, nur vorhandene Bausteine und Tokens C.*, ohne Form-/Farbliterale) und +4 Zeilen App.jsx (Import, Einhängung); (vorher 41, 32, 8320); W35 (D15/WP-40, 2.4.11): +10 Zeilen src/ui/scrollbereich.jsx (scroll-padding-left an klebender erster Spalte, NACHTRAG_W35_SCROLL; ohne Form-/Farbliterale, kein Inline-Stil) 8310 → 8320; R15/A-6 W19: +35 Zeilen ki-steuerung.jsx ohne Form-/Farbliterale (8275 → 8310, Begründung wie Teil 1); W3 Review W14 L-1 (Personenzeilen nach Server-Sicht): +4 Zeilen monatsplan-personen.jsx, nur Kommentar und Filter, ohne Stil (8271 → 8275); W3 Design-Abgleich 08 (Koordinator 2026-12-03): +src/ansichten/monatsplan-personen.jsx (Personenzeilen, 95 Zeilen, 10 Inline-Stile, Token direkt, ohne Form-/Farbliterale; vorher 40, 31, 8176); W6b Review W14 L-4 und Entscheidung (4) Option A: +14 Zeilen src/konto.jsx (8162 → 8176); E-14 W8: +src/ansichten/resturlaub-hinweise.jsx (53 Zeilen, 7 Inline-Stile, ohne Form-/Farbliterale) und 22 Zeilen App.jsx; (vorher 39, 30, 8087); W6b E-16 Oberfläche (Auftrag Koordination 2026-12-03, Zweig w6b/zweifaktor-ui, pruefungen/e16-zweifaktor-oberflaeche.test.js): +99 Zeilen src/konto.jsx (Einrichtungsweg bei zweifaktor „einrichten“, Gerätewechsel am Konto; nur Tokens F.* und die vorhandenen knopfStil/verweisStil, keine Form-/Farbliterale); 7988 → 8087. W8 Designumsetzung (w8-nachtrag.mjs, mit W3 abgestimmt): +4 Zeilen handbuch.jsx (Kachelraster, Umschalter), −8 Zeilen hilfe.jsx (Kopfkarten statt „Selbst nachsehen“); 7992 → 7988 (gemessen nach dem Merge). W7-Einhängung (Koordinator 2026-12-03, v4-rahmen-nachtrag.mjs): +2 Zeilen App.jsx (Betriebsrat-Modulsicht „brmodule“); 7990 → 7992. W3 Rahmen-Auftrag (v4-rahmen-nachtrag.mjs): −10 Zeilen gestalt/rahmen.jsx (Rückgängig und Ansicht ins Konto-Menü); 8000 → 7990. W3 Pillen genau mittig (v4-rahmen-nachtrag.mjs): +1 Zeile gestalt/rahmen.jsx (Gruppe „kopf-rechts“, schließendes div); 7999 → 8000. W3 App-Rahmen nach der Designreferenz (v4-rahmen-nachtrag.mjs): +2 Zeilen App.jsx (Rahmenschicht), +3 Zeilen gestalt/icons.jsx (haus, regler, Kommentar); 7994 → 7999. W3: +2 Zeilen App.jsx (Ansicht „module“, offener Punkt 1; 7992 → 7994). W5 neue Wiederherstellungscodes: +78 Zeilen src/konto.jsx (7914 → 7992). W3: +2 Zeilen App.jsx (M-UI-1; 7912 → 7914). W5 zweiter Faktor am Konto: +102 Zeilen src/konto.jsx (7810 → 7912).  W6b Passwort zurücksetzen: +94 Zeilen src/konto.jsx (7716 → 7810).  W5 Konto auf der Anmeldeseite (Registrierung, Konto-Anmeldung, Testbetrieb anlegen; Auftrag Koordinator): +src/konto.jsx, 283 Zeilen, ohne Form-/Farbliterale (Radien über var(--v4-r-*), Farben über F.*) (vorher 38/29/7433);  Pin App.jsx (genehmigt 2026-12-01): +2 Zeilen App.jsx (7430 → 7432); KI-Steuerung Bedienweg: +3 Zeilen planer-steuerung.jsx (Einhängepunkt ki-grundlagen.jsx; 7427 → 7430); A2 Import-Schichtzyklus: +import-schicht.jsx, +161 Zeilen (vorher 37/28/7266);  B-4 Schritt 2 (bewusste Abweichung, Betreiberfreigabe 2026-11-29): +8 Zeilen planer-vorschlag.jsx (Fortschrittsanzeige, Berechnung abbrechen, Aufräumen beim Verlassen der Ansicht; 411 → 419, 7258 → 7266); WP-I8 Verdrahtung: +42 Zeilen planer-vorschlag.jsx (369 → 411, 7216 → 7258); WP-I7 Review #616: +5 Zeilen planer-vorschlag.jsx (364 → 369, 7211 → 7216); WP-I7 Vor-Freigabe-Härtung: +47 Zeilen planer-vorschlag.jsx (317 → 364, 7164 → 7211); WP-I7 Stufe 3: +planer-vorschlag.jsx, +317 Zeilen (vorher 36/27/6847); Planer-Oberfläche Stufe 2: +64 Zeilen planer-steuerung.jsx (6783 → 6847); WP-I16: +ki-steuerung.jsx (vorher 33/24/6408); WP-I7 Teil 6: +anheftungen.jsx (vorher 34/25/6562); Planer-Oberfläche Stufe 1: +planer-steuerung.jsx, anheftungen.jsx 46 → 119 Zeilen (vorher 35/26/6608); WP-I7 Teil 7: +5 Zeilen anheftungen.jsx (6773 → 6778); Zielgröße-Fix (CI #606): +5 Zeilen anheftungen.jsx (6778 → 6783) ; plus 2026-12-02: +1 Zeile ki-steuerung.jsx (Kommentar, KI_STEUERUNG_PROZESS an) */
     expect(e.formLiterale).toBe(9);
     expect(e.farbLiterale).toBe(10);
-    expect(e.farbrein).toBe(23); /* WP-I7 Stufe 3: +planer-vorschlag.jsx (vorher 22); WP-I16: +ki-steuerung.jsx (vorher 19); WP-I7 Teil 6: +anheftungen.jsx (vorher 20); Planer-Oberfläche Stufe 1: +planer-steuerung.jsx (vorher 21) */
-    expect(e.formErreicht).toBe(25); /* WP-I7 Stufe 3: +planer-vorschlag.jsx (Über Baustein, voll V4; vorher 24); WP-I16: +ki-steuerung.jsx (Über Baustein, voll V4); vorher 21; WP-I7 Teil 6: +anheftungen.jsx (vorher 22); Planer-Oberfläche Stufe 1: +planer-steuerung.jsx (vorher 23) */
-    expect([e.overlayDirekt, e.ueberBaustein, e.tokenDirekt]).toEqual([10, 9, 6]); /* WP-I7 Stufe 3: +planer-vorschlag.jsx (Card, vorher [10, 8, 6]); vorher [10, 5, 6]; WP-I7 Teil 6: +anheftungen.jsx (Card); Planer-Oberfläche Stufe 1: +planer-steuerung.jsx (Card, vorher [10, 7, 6]) */
+    expect(e.farbrein).toBe(20); /* W107 (Koordinator 04.12.2026, Zuordnung nach dem ersten Navigationsweg; Nachtrag pruefungen/w107-nachtrag.mjs): die elf Dateien von NEU_SEIT_BASIS_W107 wechseln in ihre Zeilen (Plan 5, Einstellungen 2, Personal, Import, Betreiber, Einstieg je 1); vorher 29. */ /* W72 (Koordinator 04.12.2026, Betreiberfreigabe des Lohnfreigaberechts; Nachtrag in pruefungen/v4-3b-betreiber.test.js NACHTRAG_W72): +src/ansichten/lohnfreigabe-freigaben.jsx (144 Zeilen mit der Nacharbeit, 22 Inline-Stile, nur vorhandene Bausteine und Tokens C.*, ohne Form-/Farbliterale); vorher 28. */ /* W61 B3-2 (Betreiberentscheidung 04.12. 11:00 Nr. 4, Koordinator; pruefungen/w61-nachtrag.mjs): +src/ansichten/zugangsuebergang.jsx (Leseansicht gemeinsame Zugangscodes, 112 Zeilen, 15 Inline-Stile, nur vorhandene Bausteine und Tokens C.*, ohne Form-/Farbliterale) und +4 Zeilen App.jsx (Import, Einhängung); (vorher 27); W3 Design-Abgleich 08 (Koordinator 2026-12-03): +src/ansichten/monatsplan-personen.jsx (Personenzeilen, 95 Zeilen, 10 Inline-Stile, Token direkt, ohne Form-/Farbliterale; vorher 26); E-14 W8: +resturlaub-hinweise.jsx (vorher 25); W5: +src/konto.jsx (vorher 24);  A2: +import-schicht.jsx (vorher 23);  WP-I7 Stufe 3: +planer-vorschlag.jsx (vorher 22); WP-I16: +ki-steuerung.jsx (vorher 19); WP-I7 Teil 6: +anheftungen.jsx (vorher 20); Planer-Oberfläche Stufe 1: +planer-steuerung.jsx (vorher 21) */
+    expect(e.formErreicht).toBe(22); /* W107 (Koordinator 04.12.2026, Zuordnung nach dem ersten Navigationsweg; Nachtrag pruefungen/w107-nachtrag.mjs): die elf Dateien von NEU_SEIT_BASIS_W107 wechseln in ihre Zeilen (Plan 5, Einstellungen 2, Personal, Import, Betreiber, Einstieg je 1); vorher 31. */ /* W72 (Koordinator 04.12.2026, Betreiberfreigabe des Lohnfreigaberechts; Nachtrag in pruefungen/v4-3b-betreiber.test.js NACHTRAG_W72): +src/ansichten/lohnfreigabe-freigaben.jsx (144 Zeilen mit der Nacharbeit, 22 Inline-Stile, nur vorhandene Bausteine und Tokens C.*, ohne Form-/Farbliterale); vorher 30. */ /* W61 B3-2 (Betreiberentscheidung 04.12. 11:00 Nr. 4, Koordinator; pruefungen/w61-nachtrag.mjs): +src/ansichten/zugangsuebergang.jsx (Leseansicht gemeinsame Zugangscodes, 112 Zeilen, 15 Inline-Stile, nur vorhandene Bausteine und Tokens C.*, ohne Form-/Farbliterale) und +4 Zeilen App.jsx (Import, Einhängung); (vorher 29); W3 Design-Abgleich 08 (Koordinator 2026-12-03): +src/ansichten/monatsplan-personen.jsx (Personenzeilen, 95 Zeilen, 10 Inline-Stile, Token direkt, ohne Form-/Farbliterale; vorher 28); E-14 W8: +resturlaub-hinweise.jsx (Overlay über Baustein; vorher 27); W5: +src/konto.jsx (Radien über var(--v4-r-*); vorher 26);  A2: +import-schicht.jsx (Overlay über Baustein; vorher 25);  WP-I7 Stufe 3: +planer-vorschlag.jsx (Über Baustein, voll V4; vorher 24); WP-I16: +ki-steuerung.jsx (Über Baustein, voll V4); vorher 21; WP-I7 Teil 6: +anheftungen.jsx (vorher 22); Planer-Oberfläche Stufe 1: +planer-steuerung.jsx (vorher 23) */
+    expect([e.overlayDirekt, e.ueberBaustein, e.tokenDirekt]).toEqual([10, 6, 6]); /* W107 (Koordinator 04.12.2026, Zuordnung nach dem ersten Navigationsweg; Nachtrag pruefungen/w107-nachtrag.mjs): die elf Dateien von NEU_SEIT_BASIS_W107 wechseln in ihre Zeilen (Plan 5, Einstellungen 2, Personal, Import, Betreiber, Einstieg je 1); vorher [10, 13, 8]. */ /* W72 (Koordinator 04.12.2026, Betreiberfreigabe des Lohnfreigaberechts; Nachtrag in pruefungen/v4-3b-betreiber.test.js NACHTRAG_W72): +src/ansichten/lohnfreigabe-freigaben.jsx (144 Zeilen mit der Nacharbeit, 22 Inline-Stile, nur vorhandene Bausteine und Tokens C.*, ohne Form-/Farbliterale): Form über Baustein; vorher 10, 12, 8. */ /* W61 B3-2 (Betreiberentscheidung 04.12. 11:00 Nr. 4, Koordinator; pruefungen/w61-nachtrag.mjs): +src/ansichten/zugangsuebergang.jsx (Leseansicht gemeinsame Zugangscodes, 112 Zeilen, 15 Inline-Stile, nur vorhandene Bausteine und Tokens C.*, ohne Form-/Farbliterale) und +4 Zeilen App.jsx (Import, Einhängung); über Bausteine (vorher 10, 11, 8); W3 Design-Abgleich 08 (Koordinator 2026-12-03): +src/ansichten/monatsplan-personen.jsx (Personenzeilen, 95 Zeilen, 10 Inline-Stile, Token direkt, ohne Form-/Farbliterale; vorher [10, 11, 7]); E-14 W8: +resturlaub-hinweise.jsx (Card, vorher [10, 10, 7]); W5: +src/konto.jsx (Token direkt, vorher [10, 10, 6]);  A2: +import-schicht.jsx (Card, vorher [10, 9, 6]);  WP-I7 Stufe 3: +planer-vorschlag.jsx (Card, vorher [10, 8, 6]); vorher [10, 5, 6]; WP-I7 Teil 6: +anheftungen.jsx (Card); Planer-Oberfläche Stufe 1: +planer-steuerung.jsx (Card, vorher [10, 7, 6]) */
     /* Ohne V4-Form bleiben drei Dateien ohne jedes Form- oder Farbliteral (nichts umzustellen; Hebung ist V4-3c). */
     expect(e.ohneForm).toEqual(["src/ansichten/bestaetigungstext.jsx", "src/gestalt/icons.jsx", "src/ui/scrollbereich.jsx"]);
     /* „voll V4“ = Form und Farbe ohne Literale; Inline-Stile zählen nicht (separat: 428, V4-3d). Voll werden handbuch,
        tourleiste, ringregler, schrittleiste; kommandoleiste, leisten, ziehen (Farbe) und ui/bausteine (Radius) nicht. */
-    expect(e.voll).toBe(17); /* WP-I7 Stufe 3: +planer-vorschlag.jsx (vorher 16); vorher 13; WP-I16 14; WP-I7 Teil 6: +anheftungen.jsx (15); Planer-Oberfläche Stufe 1: +planer-steuerung.jsx */
-    expect(e.inlineStil).toBe(452); /* WP-I16: +24 Inline-Stile in ki-steuerung.jsx (vorher 428; vorgaben.jsx hat 30) */
-    expect(e.dialog).toBe(12);
+    expect(e.voll).toBe(14); /* W107 (Koordinator 04.12.2026, Zuordnung nach dem ersten Navigationsweg; Nachtrag pruefungen/w107-nachtrag.mjs): die elf Dateien von NEU_SEIT_BASIS_W107 wechseln in ihre Zeilen (Plan 5, Einstellungen 2, Personal, Import, Betreiber, Einstieg je 1); vorher 23. */ /* W72 (Koordinator 04.12.2026, Betreiberfreigabe des Lohnfreigaberechts; Nachtrag in pruefungen/v4-3b-betreiber.test.js NACHTRAG_W72): +src/ansichten/lohnfreigabe-freigaben.jsx (144 Zeilen mit der Nacharbeit, 22 Inline-Stile, nur vorhandene Bausteine und Tokens C.*, ohne Form-/Farbliterale); vorher 22. */ /* W61 B3-2 (Betreiberentscheidung 04.12. 11:00 Nr. 4, Koordinator; pruefungen/w61-nachtrag.mjs): +src/ansichten/zugangsuebergang.jsx (Leseansicht gemeinsame Zugangscodes, 112 Zeilen, 15 Inline-Stile, nur vorhandene Bausteine und Tokens C.*, ohne Form-/Farbliterale) und +4 Zeilen App.jsx (Import, Einhängung); voll V4 (vorher 21); W3 Design-Abgleich 08 (Koordinator 2026-12-03): +src/ansichten/monatsplan-personen.jsx (Personenzeilen, 95 Zeilen, 10 Inline-Stile, Token direkt, ohne Form-/Farbliterale; vorher 20); E-14 W8: +src/ansichten/resturlaub-hinweise.jsx (53 Zeilen, 7 Inline-Stile, ohne Form-/Farbliterale) und 22 Zeilen App.jsx; (vorher 19); W5: +src/konto.jsx (vorher 18);  A2: +import-schicht.jsx (vorher 17);  WP-I7 Stufe 3: +planer-vorschlag.jsx (vorher 16); vorher 13; WP-I16 14; WP-I7 Teil 6: +anheftungen.jsx (15); Planer-Oberfläche Stufe 1: +planer-steuerung.jsx */
+    expect(e.inlineStil).toBe(425); /* Rückmeldungen 13.12.: +23 in ansichten/rueckmeldungen.jsx (nur C.*). */ /* Eingaben verwerfen (verwerfen-1212-nachtrag.mjs): Rückfrage in ansichten/fenster.jsx; vorher 391. */ /* W196 (F31 b Oberfläche, Koordinator; Nachtrag pruefungen/w196-nachtrag.mjs): +3 Inline-Stile App.jsx im Grundfeld des Plan-Nachtrags (Innenabstand, Absatz, Knopfzeile wie bestaetigungsfrage.jsx; keine Farb-/Formliterale); vorher 388. */ /* W107 (Koordinator 04.12.2026, Zuordnung nach dem ersten Navigationsweg; Nachtrag pruefungen/w107-nachtrag.mjs): die elf Dateien von NEU_SEIT_BASIS_W107 wechseln in ihre Zeilen (Plan 5, Einstellungen 2, Personal, Import, Betreiber, Einstieg je 1); vorher 565. */ /* W72 (Koordinator 04.12.2026, Betreiberfreigabe des Lohnfreigaberechts; Nachtrag in pruefungen/v4-3b-betreiber.test.js NACHTRAG_W72): +src/ansichten/lohnfreigabe-freigaben.jsx (144 Zeilen mit der Nacharbeit, 22 Inline-Stile, nur vorhandene Bausteine und Tokens C.*, ohne Form-/Farbliterale); vorher 543. */ /* W61 B3-2 (Betreiberentscheidung 04.12. 11:00 Nr. 4, Koordinator; pruefungen/w61-nachtrag.mjs): +src/ansichten/zugangsuebergang.jsx (Leseansicht gemeinsame Zugangscodes, 112 Zeilen, 15 Inline-Stile, nur vorhandene Bausteine und Tokens C.*, ohne Form-/Farbliterale) und +4 Zeilen App.jsx (Import, Einhängung); 528 → 543; R15/A-6 W19 (Koordinator 03.12. abends): +6 Inline-Stile in src/ansichten/ki-steuerung.jsx (Abstände marginTop/gap und Token C.text für den Verlangen-Block, wie im Rest der Datei; keine Farb-/Formliterale); 522 → 528; W3 Design-Abgleich 08 (Koordinator 2026-12-03): +src/ansichten/monatsplan-personen.jsx (Personenzeilen, 95 Zeilen, 10 Inline-Stile, Token direkt, ohne Form-/Farbliterale; vorher 512); E-14 W8: +src/ansichten/resturlaub-hinweise.jsx (53 Zeilen, 7 Inline-Stile, ohne Form-/Farbliterale) und 22 Zeilen App.jsx; (vorher 505); W6b E-16 Oberfläche (w6b/zweifaktor-ui): +12 Inline-Stile src/konto.jsx (EinrichtungsWeg 3, GeraetWechseln 9; nur Tokens F.*, MONO und die vorhandenen knopfStil/verweisStil, keine Farb-/Formliterale; 493 → 505). W3 Rahmen-Auftrag: −3 Inline-Stile gestalt/rahmen.jsx (zwei Hüllen „kopf-werkzeuge“ mit display:contents und die Hülle des Ansicht-Knopfs entfallen; Rückgängig und Ansicht im Konto-Menü; 496 → 493). W3 Pillen genau mittig: −1 Inline-Stil gestalt/rahmen.jsx (leerer Abstandhalter durch die Gruppe „kopf-rechts“ ersetzt, Stil in rahmen-stil.js; 497 → 496); W5 neue Wiederherstellungscodes und Betreiberhinweis: +7 Inline-Stile src/konto.jsx (490 → 497); W5 zweiter Faktor am Konto: +12 Inline-Stile src/konto.jsx (FaktorEinrichten, nur Tokens F.*; 478 → 490);  W6b Passwort zurücksetzen: +4 Inline-Stile netto in src/konto.jsx (Formular, Landeseite; nur Tokens F.* und die vorhandenen knopfStil/verweisStil, keine Farb-/Formliterale) (vorher 474); W5: +22 Inline-Stile in src/konto.jsx (vorher 452);  WP-I16: +24 Inline-Stile in ki-steuerung.jsx (vorher 428; vorgaben.jsx hat 30) */ /* Höchstzahl 12.12.: +3 Inline-Stile (Begründungsfeld), nur Token; vorher 392. */
+    expect(e.dialog).toBe(14); /* Eingaben verwerfen (verwerfen-1212-nachtrag.mjs): Rückfrage in ansichten/fenster.jsx; vorher 13. */ /* W196 (Nachtrag pruefungen/w196-nachtrag.mjs): +1 Dialog App.jsx — das Grundfeld des Plan-Nachtrags im bestehenden Fenster (ansichten/fenster.jsx); vorher 12. */
     const je = Object.fromEntries(inv.eintraege.filter((x) => hauptansicht(x) === ZEILE).map((x) => [x.datei, x]));
     expect(TEIL2.map((d) => [je[d].formLiterale, je[d].rgb + je[d].hex]))
       .toEqual([[0, 0], [0, 1], [0, 0], [0, 0], [1, 0], [0, 2], [0, 1], [0, 0]]);
@@ -225,7 +358,7 @@ describe("V4-3b Querschnitt Teil 2: Messung", () => {
        123 → 127 (von 159). Seit Schnitt 14 (Selbsttest) trägt v4-3b-selbsttest.test.js die Gesamtsummen (18/13/146/128/159);
        hier bleibt der Anteil der Zeile Querschnitt/Bausteine: Form erreicht und Nenner wie nach Teil 2. */
     const z = zusammenfassung(inv).ohneV4;
-    expect([z.formErreicht, z.sichtbar]).toEqual([150, 163]); /* WP-I7 Stufe 3: +planer-vorschlag.jsx (vorher [149, 162]); WP-I16: +ki-steuerung.jsx; vorher [146, 159]; WP-I7 Teil 6: +anheftungen.jsx (vorher [147, 160]); Planer-Oberfläche Stufe 1: +planer-steuerung.jsx (vorher [148, 161]) */
+    expect([z.formErreicht, z.sichtbar]).toEqual([173, 186]); /* Stapeleinladung 18.12.: +src/ansichten/einladungen-stapel.jsx (Token und vorhandene Bausteine, ohne Stilangaben, zugeordnet in werkzeug/v4-inventar.mjs): Form erreicht +1, sichtbar +1 (vorher 172, 185) */ /* Monatsklärung 17.12.: +src/ansichten/monatsklaerung.jsx (Token direkt): Form erreicht +1, sichtbar +1 */ /* Entwurfsmodell-Karte 17.12.: +src/ansichten/entwurfsmodell-steuerung.jsx (Token direkt, zugeordnet in werkzeug/v4-inventar.mjs): Form erreicht +1, sichtbar +1 */ /* WP-I34: +intelligence/Gutachten.jsx. */ /* WP-I36: +intelligence/Governance.jsx. */ /* WP-I22: +intelligence/Erklaerer.jsx. */ /* F10/F14 13.12.: +personalansatz.jsx. */ /* Rückmeldungen 13.12.: +rueckmeldungen.jsx. */ /* Meldungen 13.12.: +betreibermeldungen.jsx. */ /* Urlaubsfristen 13.12.: +urlaubsfristen.jsx. */ /* Urlaubsanspruch 12.12.: +urlaubsanspruch.jsx. */ /* § 34a 12.12.: +src/ansichten/s34a.jsx. */ /* Eigensperre 12.12.: +eigenzugang.jsx. */ /* WP-I30/I31 Rest: +src/ansichten/intelligence/NachrichtenWerkstatt.jsx und FragenAnDaten.jsx (Karten, Token direkt, ohne Form-/Farbliterale; zugeordnet plan, werkzeug/v4-inventar.mjs): Form erreicht +2, sichtbar +2 */ /* WP-I20 Rest (Koordinator 10.12.2026): +src/ansichten/intelligence/AusfallVorschlag.jsx (Karte Ausfall-Vorschlag, Token direkt, Farben von der Umgebung geerbt, ohne Form-/Farbliterale; zugeordnet in werkzeug/v4-inventar.mjs, Zeile plan; vorher 156, 169); W72 (Koordinator 04.12.2026, Betreiberfreigabe des Lohnfreigaberechts; Nachtrag in pruefungen/v4-3b-betreiber.test.js NACHTRAG_W72): +src/ansichten/lohnfreigabe-freigaben.jsx (144 Zeilen mit der Nacharbeit, 22 Inline-Stile, nur vorhandene Bausteine und Tokens C.*, ohne Form-/Farbliterale); vorher 155, 168. */ /* W61 B3-2 (Betreiberentscheidung 04.12. 11:00 Nr. 4, Koordinator; pruefungen/w61-nachtrag.mjs): +src/ansichten/zugangsuebergang.jsx (Leseansicht gemeinsame Zugangscodes, 112 Zeilen, 15 Inline-Stile, nur vorhandene Bausteine und Tokens C.*, ohne Form-/Farbliterale) und +4 Zeilen App.jsx (Import, Einhängung); (vorher 154, 167); W3 Design-Abgleich 08 (Koordinator 2026-12-03): +src/ansichten/monatsplan-personen.jsx (Personenzeilen, Token direkt, voll V4; vorher [153, 166]); E-14 W8: +resturlaub-hinweise.jsx (vorher [152, 165]); W5: +src/konto.jsx (vorher [151, 164]);  A2: +import-schicht.jsx (vorher [150, 163]);  WP-I7 Stufe 3: +planer-vorschlag.jsx (vorher [149, 162]); WP-I16: +ki-steuerung.jsx; vorher [146, 159]; WP-I7 Teil 6: +anheftungen.jsx (vorher [147, 160]); Planer-Oberfläche Stufe 1: +planer-steuerung.jsx (vorher [148, 161]) */
   }, 60000);
 
   it("feste Tabelle: jede Stelle trägt genau die Stufe der Zuordnungsregel; 15 Stellen", async () => {
@@ -256,7 +389,9 @@ describe("V4-3b Querschnitt Teil 2: Messung", () => {
     const alle = inv.eintraege.filter((x) => x.gruppe !== "V4" && hauptansicht(x) === ZEILE).map((x) => x.datei).sort();
     /* WP-I16: Ausnahmeliste genau eine Datei; in der Fixture nicht vorhanden, in der Messung ohne jedes Form- oder Farbliteral. */
     /* WP-I7 Teil 6: + src/ansichten/anheftungen.jsx (Anzeige Anheften, ohne Form-/Farbliterale und ohne Inline-Stile). */
-    expect(NEU_SEIT_BASIS).toEqual(["src/ansichten/ki-steuerung.jsx", "src/ansichten/anheftungen.jsx", "src/ansichten/planer-steuerung.jsx", "src/ansichten/planer-vorschlag.jsx"]);
+    expect(NEU_SEIT_BASIS).toEqual(["src/ansichten/rueckmeldungen.jsx", "src/ansichten/monatsklaerung.jsx"]);   // W107: die früheren zehn Dateien stehen in ihren Zeilen
+    expect(DATEIEN_W107.filter((d) => alle.includes(d) || d in fx.schnitte[SCHNITT].dateien)).toEqual([]);   // W107: keine der elf in Zeile oder Fixture
+    expect(DATEIEN_W107).toHaveLength(19);   // 18.12.: +einladungen-stapel.jsx; 17.12.: +entwurfsmodell-steuerung.jsx; 13.12.: +urlaubsfristen.jsx; 12.12.: +urlaubsanspruch.jsx
     for (const d of NEU_SEIT_BASIS) {
       expect(d in fx.schnitte[SCHNITT].dateien, `${d} steht nicht in der Fixture`).toBe(false);
       const x = inv.eintraege.find((y) => y.datei === d);
@@ -283,7 +418,8 @@ describe("V4-3b Querschnitt Teil 2: Messung", () => {
   it("Rückrechnung: nur Radiuswerte geändert, sonst byte-gleich zur Basis a9e524e5 (alle 33 Dateien der Zeile mit Basis, ohne Git)", () => {
     const fx = ladeBasisFixture(WURZEL).schnitte[SCHNITT];
     const dateien = Object.keys(fx.dateien);
-    expect(dateien).toHaveLength(33);
+    /* W107: schichtmodelle.jsx steht in der Fixture jetzt unter Plan/Dienstplan (byte-gleich, v4-3b-plan.test.js); vorher 33. */
+    expect(dateien).toHaveLength(32);
     for (const d of dateien) {
       const r = rueckgerechnet(d);
       expect(r.ersetzt, `Anzahl Stufen in ${d}`).toBe((QUERSCHNITT2_ZUORDNUNG[d] || []).length);
@@ -293,7 +429,7 @@ describe("V4-3b Querschnitt Teil 2: Messung", () => {
 
   it("Feld- und ARIA-Attribute in Reihenfolge wie auf der Basis (Teil 2)", () => {
     for (const [d, [n, summe]] of Object.entries(ATTRIBUTE_BASIS)) {
-      const a = attributeIn(lies(d));
+      const a = attributeIn(ohneW11aNachtrag(d, ohneW196Nachtrag(d, lies(d))));   // W196/W11-A: dokumentierte Abweichungen; der Rest bleibt gleich der Basis
       expect(a, d).toHaveLength(n);
       expect(sha256(JSON.stringify(a)), `${d}: Attribute gleich der Basis`).toBe(summe);
     }
@@ -400,12 +536,14 @@ describe("V4-3b Querschnitt Teil 2: Messung", () => {
       }
     }
     /* Beobachtung (V4-3d): Der gewählte Treffer ist dunkel kaum abgesetzt (1,00:1 gegen die Fläche); er bleibt über
-       Schriftgewicht und Zeichen ↵ erkennbar. */
-    expect(Number(kontrastVon(mische("rgba(43,44,37,.07)", P.dunkel.flaeche), P.dunkel.flaeche).toFixed(2))).toBe(1);
-    /* Schrift auf der Dienstfarbe beim Ziehen: aufAkzent und flaeche sind gegen mindestens eine Farbe in jedem Thema
-       schwächer als #fff. */
-    for (const t of THEMEN) for (const k of ["aufAkzent", "flaeche"]) {
-      expect(PALETTE.some((c) => kontrastVon(P[t][k], c) < kontrastVon("#ffffff", c)), `${t}: ${k}`).toBe(true);
+       Schriftgewicht und Zeichen ↵ erkennbar. V4-Tokens Version 2 (Designreferenz): 1,01:1 (Version 1: 1,00:1). */
+    expect(Number(kontrastVon(mische("rgba(43,44,37,.07)", P.dunkel.flaeche), P.dunkel.flaeche).toFixed(2))).toBe(1.01);
+    /* Schrift auf der Dienstfarbe beim Ziehen: aufAkzent und flaeche sind dunkel gegen mindestens eine Farbe schwächer
+       als #fff. V4-Tokens Version 2: hell sind beide reines Weiß (#ffffff), also gleich stark — ein Ersatz wäre dort
+       zulässig (Folgepunkt; die festgeschriebene Ausnahme bleibt unverändert). */
+    for (const k of ["aufAkzent", "flaeche"]) {
+      expect(PALETTE.some((c) => kontrastVon(P.dunkel[k], c) < kontrastVon("#ffffff", c)), `dunkel: ${k}`).toBe(true);
+      expect(P.hell[k], `hell: ${k}`).toBe("#ffffff");
     }
   });
 

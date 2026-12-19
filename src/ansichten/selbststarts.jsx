@@ -1,12 +1,17 @@
 /* WP-39: aus src/App.jsx herausgeloest (Text unveraendert). */
 import { useState, useEffect } from "react";
 import * as SP from "../speicher.js";
+import { loeschFrage } from "../lib/raumloeschfrage.js";
 import { brancheVon } from "../../server/lib/branchen.mjs";
 import { H1, Seg, Btn, Card, Leer, CardHead, Lab, Pill } from "../ui/bausteine.jsx";
 import { C } from "../farben.js";
 import { NUM } from "../ui/thema.js";
 import { zahl } from "../lib/format.js";
 import { fKurz } from "../lib/datum.js";
+import { RaumZugaenge } from "../komponenten/raum-zugaenge.jsx";
+import { LohnfreigabeFreigaben } from "./lohnfreigabe-freigaben.jsx";
+import { VertragsdatenKarte, RegelregisterKarte } from "./lohnfreigabe-freigaben.jsx";
+import { Identitaetsklaerung } from "./lohnfreigabe-freigaben.jsx";
 
 /* ==========================================================================
    SELBSTSTARTS — die Nachfassliste
@@ -19,6 +24,19 @@ import { fKurz } from "../lib/datum.js";
    gehört keinem Betrieb, er ist ein Vorgang zwischen Interessent und
    Betreiber.
    ========================================================================== */
+/* W71 Z11 (E-8: ein personengebundener Betreiberzugang): Karte nur, wenn /lage mehr als einen aktiven Betreibercode meldet. */
+export function BetreibercodesHinweis({ lage }) {
+  if (!lage || lage.stufe !== "warnung") return null;
+  return (
+    <Card style={{ marginBottom: 20, padding: "18px var(--pad-x)", borderColor: C.warn }}>
+      <div style={{ display: "flex", alignItems: "center", gap: 9, flexWrap: "wrap", fontSize: 14 }}>
+        <span>Mehr als ein Betreibercode aktiv</span>
+        <Pill size="sm" tone="warn">{`${lage.aktiv} aktiv`}</Pill>
+      </div>
+      {lage.hinweis && <div style={{ fontSize: 13, color: C.dim, marginTop: 6 }}>{lage.hinweis}</div>}
+    </Card>);
+}
+
 export function Selbststarts({ db, akt }) {
   const [stand, setStand] = useState(null);
   const [laeuft, setLaeuft] = useState(true);
@@ -38,20 +56,20 @@ export function Selbststarts({ db, akt }) {
   /* Einen Testbetrieb endgültig löschen — Bestand, Monate, Sicherungen,
      Zugangscodes, Sitzungen und der Vermerk in dieser Liste. Bis hierher
      gab es dafür keinen Knopf: Selbststarts sind keine Mandanten der
-     Konsole, und nur für die gab es einen. Der Server verlangt den Namen
-     noch einmal; deshalb wird er hier abgefragt und nicht nur bestätigt. */
+     Konsole, und nur für die gab es einen. Erst die Vorschau des Servers,
+     dann die Eingabe, die sie verlangt (W14) — ein Selbststart, der
+     inzwischen Kunde ist, erscheint dort als Kundenraum. */
   const raumLoeschen = async (s) => {
-    const eingabe = window.prompt(`Löscht den Testbetrieb „${s.name}" unwiderruflich — `
-      + "Personal, Pläne, Sicherungen und alle Zugangscodes.\n\n"
-      + `Zur Bestätigung den Raumnamen eingeben:\n\n${s.raum}`);
-    if (eingabe === null) return;
-    if (eingabe.trim() !== s.raum) { setFehler("Löschung abgebrochen — der Raumname stimmte nicht."); return; }
     setLoescht(s.raum); setFehler(null); setHinweis(null);
     try {
-      const r = await SP.raumLoeschen(s.raum);
+      const v = await SP.raumLoeschVorschau(s.raum);
+      const eingabe = window.prompt(loeschFrage(v, s.name));
+      if (eingabe === null) return;
+      if (eingabe.trim() !== v.bestaetigung) { setFehler("Löschung abgebrochen — die Eingabe stimmte nicht."); return; }
+      const r = await SP.raumLoeschen(s.raum, v.bestaetigung, v.stand);
       setHinweis(`Datenraum „${s.raum}" gelöscht (${r.geloescht} Einträge).`);
       await laden();
-    } catch (e) { setFehler(e.message); }
+    } catch (e) { await laden(); setFehler(e.message); }
     finally { setLoescht(null); }
   };
 
@@ -91,6 +109,25 @@ export function Selbststarts({ db, akt }) {
         <Card style={{ marginBottom: 20, padding: "18px var(--pad-x)", borderColor: C.ok }}>
           <div style={{ fontSize: 14 }}>{hinweis}</div>
         </Card>)}
+      {/* W55 (Betreiberentscheidung 04.12. Nr. 5): Ablauf des Verwalterzugangs; Hinweis ab 21 Tagen vor Ablauf. */}
+      {stand && stand.verwalterablauf && !stand.verwalterablauf.fehler && ((va) => (
+        <Card style={{ marginBottom: 20, padding: "18px var(--pad-x)", borderColor: va.stufe === "warnung" ? C.warn : C.lineSoft }}>
+          <div style={{ display: "flex", alignItems: "center", gap: 9, flexWrap: "wrap", fontSize: 14 }}>
+            <span>{!va.aktiv ? "Verwalterschlüssel: keiner aktiv"
+              : va.laeuftAb ? `Verwalterschlüssel gültig bis ${va.laeuftAb.slice(0, 10)} (noch ${va.tageBisAblauf} Tage)`
+                : "Verwalterschlüssel unbefristet (vor der 90-Tage-Regel ausgestellt)"}</span>
+            {va.stufe === "warnung" && <Pill size="sm" tone="warn">Erneuerung fällig</Pill>}
+          </div>
+          {va.hinweis && <div style={{ fontSize: 13, color: C.dim, marginTop: 6 }}>{va.hinweis}</div>}
+        </Card>))(stand.verwalterablauf)}
+      {stand && <BetreibercodesHinweis lage={stand.betreibercodes} />}
+      {/* Identitätsklärung der Leitungen (Entscheidung 12.12.2026 19:00 Nr. 6, Variante A): ohne Schalter. */}
+      <Identitaetsklaerung />
+      {/* W72: Betreiberfreigabe des Lohnfreigaberechts (dunkel: ohne Schalter 404, dann keine Karte). */}
+      <LohnfreigabeFreigaben />
+      {/* W215: Vertragsdaten und Aufbewahrungsregister (dunkel: ohne Schalter 404, dann keine Karte). */}
+      <VertragsdatenKarte />
+      <RegelregisterKarte />
 
       {laeuft && !stand ? (
         <Card><div style={{ padding: "40px var(--pad-x)", textAlign: "center",
@@ -132,8 +169,8 @@ export function Selbststarts({ db, akt }) {
                     <div style={{ flex: 1, minWidth: 200 }}>
                       <div style={{ display: "flex", alignItems: "center", gap: 9,
                         flexWrap: "wrap" }}>
-                        <span style={{ fontSize: 15.5, fontWeight: 620 }}>{s.name}</span>
-                        {neu && <Pill size="sm" tone="accent">neu</Pill>}
+                        <span style={{ fontSize: 15.5, fontWeight: 620, overflowWrap: "anywhere" }}>{s.name}</span>
+                        {neu && <Pill size="sm" tone="accent">neu</Pill>} {s.demo === true && <Pill size="sm">Demo</Pill>}
                         {rest <= 0 && <Pill size="sm">abgelaufen</Pill>}
                         {rest > 0 && rest <= 7 && (
                           <Pill size="sm" tone="warn">noch {rest} Tage</Pill>)}
@@ -145,7 +182,7 @@ export function Selbststarts({ db, akt }) {
                       {s.email ? (
                         <a href={`mailto:${s.email}`}
                           style={{ display: "inline-block", fontSize: 13.5, marginTop: 8,
-                            color: C.accent, fontWeight: 550 }}>{s.email}</a>
+                            color: C.accent, fontWeight: 550, overflowWrap: "anywhere" }}>{s.email}</a>
                       ) : (
                         <div style={{ fontSize: 13, color: C.dim, marginTop: 8,
                           fontStyle: "italic" }}>keine E-Mail angegeben</div>)}
@@ -163,6 +200,7 @@ export function Selbststarts({ db, akt }) {
                         {loescht === s.raum ? "Wird gelöscht …" : "Datenraum löschen"}</Btn>
                     </div>
                   </div>
+                  <RaumZugaenge raum={s.raum} />
                 </div>);
             })}
           </Card>)}
@@ -197,6 +235,18 @@ export function Selbststarts({ db, akt }) {
                   {stand.auffaellig.slice(0, 8).map((a, i) => (
                     <Pill key={i} size="sm" tone="warn">
                       {a.kennung.slice(0, 10)}… · {a.versuche}×</Pill>))}
+                </div>
+              </div>)}
+            {/* W52-Review (d): Betreiberhinweis — Vergabe und Entzug des Einzelrechts „Lohnfreigabe“ (nur mit Schalter belegt). */}
+            {(stand.lohnfreigabe || []).length > 0 && (
+              <div style={{ padding: "0 var(--pad-x) 18px" }}>
+                <div style={{ fontSize: 13, color: C.dim, lineHeight: 1.55, marginBottom: 10 }}>
+                  Recht zur Lohnfreigabe vergeben oder entzogen — bei Unklarheit mit dem Betrieb klären.
+                </div>
+                <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
+                  {stand.lohnfreigabe.slice(0, 8).map((z, i) => (
+                    <Pill key={i} size="sm" tone={z.ausgang === "erfolg" ? "warn" : undefined}>
+                      {String(z.zeit || "").slice(0, 10)} · {String(z.zusatz || z.ausgang || "")}</Pill>))}
                 </div>
               </div>)}
           </Card>)}

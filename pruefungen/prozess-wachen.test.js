@@ -8,6 +8,9 @@
 //     Kurzliteral-Ausschlüsse (`not.toContain("ab")` gegen Zufalls-IDs) ohne ausdrückliche Begründung.
 //     Bestand vor 2026-11-13 steht in pruefungen/prozess-wachen-bestand.json (eingefroren, nicht erweitern).
 //     Neue Dateien: Begründung im Quelltext mit `// zeit-ok: <Grund>` bzw. `// kollision-ok: <Grund>` (je Zeile/Datei).
+//  4. betriebstag() ohne Argument (W130): nur mit fester Uhr, ohne `zeit-ok`-Ausnahme. Der Betriebstag wechselt Wochentag
+//     und Monat; Vorlagen mit festem Zyklus (Mo–Fr) machten Prüfungen an Wochenenden rot (W129). Bekannte Ausnahmen in
+//     BETRIEBSTAG_AUSNAHMEN, je mit Grund.
 import { describe, it, expect } from "vitest";
 import { readFileSync, readdirSync } from "node:fs";
 import { join, resolve } from "node:path";
@@ -31,6 +34,17 @@ export function zeilenendenArt(text) {
   const einzel = (text.match(/\r(?!\n)/g) || []).length;
   return { crlf, lf, einzel, gemischt: einzel > 0 || (crlf > 0 && lf > 0) };
 }
+
+/** W130: betriebstag() ohne Argument liest die echte Uhr; erlaubt nur mit fester Uhr in derselben Datei. */
+export function betriebstagBefund(text) {
+  if (!/\bbetriebstag\(\s*\)/.test(text)) return false;
+  return !/useFakeTimers|setSystemTime/.test(text);
+}
+
+/** Heute bekannte Treffer ohne Aufruf (nur Text). Darf nur schrumpfen. */
+export const BETRIEBSTAG_AUSNAHMEN = {
+  "v4-3b-betreiber.test.js": "pinnt Quelltext der Oberfläche als Zeichenkette; ruft betriebstag() nicht auf",
+};
 
 /** Findet Uhr-Abhängigkeit ohne feste Uhr (Dateiebene; Begründung per `zeit-ok:`). */
 export function uhrBefund(text) {
@@ -94,6 +108,12 @@ describe("Wächter-Hilfsfunktionen", () => {
     expect(uhrBefund("// zeit-ok: Zeitstempel nur als Datenwert\nnew Date()")).toBe(false);
     expect(uhrBefund("kein Zeitbezug")).toBe(false);
   });
+  it("Betriebstag-Befund (W130)", () => {
+    expect(betriebstagBefund("const T = betriebstag();")).toBe(true);
+    expect(betriebstagBefund("// zeit-ok: egal\nconst T = betriebstag();"), "keine zeit-ok-Ausnahme").toBe(true);
+    expect(betriebstagBefund("vi.setSystemTime(x); const T = betriebstag();")).toBe(false);
+    expect(betriebstagBefund("betriebstag(new Date(0))")).toBe(false);
+  });
   it("Kurzliteral-Befund", () => {
     expect(kurzliteralBefunde('expect(x).not.toContain("ab");')).toEqual([1]);
     expect(kurzliteralBefunde('expect(x).not.toContain("abcd");')).toEqual([]);
@@ -110,6 +130,15 @@ describe("neue Testdateien: Uhr und Zufallskollision", () => {
   it("keine neue Testdatei mit freier Uhr", () => {
     const neu = dateien.filter((f) => !bestand.uhr.includes(f) && uhrBefund(lesen(`pruefungen/${f}`)));
     expect(neu, "Feste Uhr (vi.useFakeTimers/setSystemTime) nutzen oder `// zeit-ok: <Grund>` setzen. Siehe QS-2/QS-4.").toEqual([]);
+  });
+  it("keine Testdatei mit betriebstag() ohne feste Uhr (W130)", () => {
+    const neu = dateien.filter((f) => !(f in BETRIEBSTAG_AUSNAHMEN) && betriebstagBefund(lesen(`pruefungen/${f}`)));
+    expect(neu, "Uhr festlegen (vi.useFakeTimers + vi.setSystemTime), sonst kippt die Prüfung an Wochenenden oder Monatsgrenzen (W129).").toEqual([]);
+    for (const [f, grund] of Object.entries(BETRIEBSTAG_AUSNAHMEN)) {
+      expect(dateien, `Ausnahme ${f} gibt es nicht mehr: streichen`).toContain(f);
+      expect(betriebstagBefund(lesen(`pruefungen/${f}`)), `Ausnahme ${f} trifft nicht mehr: streichen`).toBe(true);
+      expect(grund.length).toBeGreaterThan(20);
+    }
   });
   it("keine neue Testdatei mit Kurzliteral-Ausschluss", () => {
     const neu = dateien.filter((f) => !bestand.kurzliteral.includes(f) && kurzliteralBefunde(lesen(`pruefungen/${f}`)).length);

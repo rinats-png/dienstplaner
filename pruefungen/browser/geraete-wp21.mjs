@@ -55,7 +55,7 @@ const ROLLEN = (process.env.WP21_ROLLEN || Object.keys(AUFGABEN).join(",")).spli
 /* ---------------- Server und Daten ---------------- */
 const daten = await mkdtemp(path.join(tmpdir(), "centric-wp21-"));
 const srv = spawn(process.execPath, ["server.mjs"], { cwd: WT, stdio: "ignore",
-  env: { ...process.env, PORT: String(PORT), CENTRIC_STATIK: WT + "/dist", CENTRIC_DATEN: daten, CENTRIC_ABLAGE: "dateien",
+  env: { ...process.env, CENTRIC_LAUSCHADRESSE: "127.0.0.1", PORT: String(PORT), CENTRIC_STATIK: WT + "/dist", CENTRIC_DATEN: daten, CENTRIC_ABLAGE: "dateien",
     CENTRIC_ADMIN: ADMIN, CENTRIC_PFEFFER: "lokal-pfeffer", CENTRIC_VERTRAUTE_PROXYS: "127.0.0.1,::1", NODE_ENV: "development",
     CENTRIC_DEMO: "true", CENTRIC_SELBSTSTART: "true" } });
 let xz = 0;
@@ -123,7 +123,7 @@ try {
         const z = { rolle: r, aufgabe: titel, vp: `${vp.w}x${vp.h}` };
         try {
           if (a.tab) {
-            await pg.locator(`.m-tabs button:has-text("${a.tab}")`).first().click({ timeout: 4000 }); await pg.waitForTimeout(600);
+            await pg.locator(".m-tabs").getByRole("button", { name: a.tab }).first().click({ timeout: 4000 }); await pg.waitForTimeout(600);   // Name statt Text: „Mein Plan“ ist aria-label
             if (a.knopf) { await pg.getByRole("button", { name: a.knopf }).locator("visible=true").first().click({ timeout: 4000 }); await pg.waitForTimeout(600); }
           } else {
             if (vp.w <= 1024) { const m = pg.locator(".kopf-menue:visible").first(); if (await m.count() && (await pg.locator(".seitenleiste.offen").count()) === 0) { await m.click({ timeout: 3000 }); await pg.waitForTimeout(300); } }
@@ -148,7 +148,7 @@ try {
     await pg.getByRole("button", { name: /anmelden/i }).first().click(); await pg.waitForSelector(".m-tabs, .kopfleiste", { timeout: 30000 }).catch(async () => { console.log("WARNUNG Anmeldung ohne Oberfläche:", ((await pg.evaluate(() => document.body.innerText)) || "").replace(/\s+/g, " ").slice(0, 160)); }); await pg.waitForTimeout(800);
     const t = pg.locator('[aria-label="Tour schließen"], button:has-text("Später")').first(); if (await t.count()) await t.click().catch(() => {});
     /* Rechneransicht: Navigation ueber die Bereichsleiste oben (.bpille) und die Reiter darunter (.utab); die Seitenleiste ist dort nicht im Spiel. */
-    for (const [gruppe, ansicht] of [["Planen", "Monatsplan"], ["Planen", "Personaleinsatz"], ["Wer mitfährt", "Personal"], ["Zu entscheiden", "Anträge"]]) {
+    for (const [gruppe, ansicht] of [["Planen", "Monatsplan"], ["Planen", "Personaleinsatz"], ["Team", "Personal"], ["Entscheiden", "Anträge"]]) {
       try { await pg.locator(".bpille:visible", { hasText: gruppe }).first().click({ timeout: 6000 });
         await pg.locator(".utab:visible", { hasText: new RegExp("^" + ansicht) }).first().click({ timeout: 6000 }); } catch (x) { if (process.env.WP21_SHOT) await pg.screenshot({ path: process.env.WP21_SHOT + "/regress-" + r + ".png" }).catch(() => {}); zeilen.push({ rolle: r, aufgabe: "Rechner-Regression " + ansicht, vp: "1280x800", status: "FEHLER " + String(x.message).replace(/\s+/g, " ").slice(0, 220) }); continue; } await pg.waitForTimeout(800);
       const d = await pg.evaluate(() => ({ pillen: [...document.querySelectorAll(".bpille")].filter((e) => e.getBoundingClientRect().width > 0).length,

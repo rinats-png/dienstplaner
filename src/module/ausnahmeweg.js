@@ -16,20 +16,77 @@
 
    Rein: keine Ablage, keine Uhr.
    ========================================================================== */
-import { modulVon, AUSNAHME_GRUENDE, AUSNAHME_GRUND_ARTEN, AKTENZEICHEN_MUSTER } from "../../server/lib/branchenmodule.mjs";
+import { modulVon, modulNurLesen, BRANCHENMODULE, AUSNAHME_GRUENDE, AUSNAHME_GRUND_ARTEN, AKTENZEICHEN_MUSTER } from "../../server/lib/branchenmodule.mjs";
+import { berichtigbareFelder } from "../../server/lib/modul-berichtigung.mjs";
+import { postenAbschnitte, postenWertText, postenWertAusText } from "../../server/lib/modul-posten.mjs";
 
 export { AUSNAHME_GRUENDE, AUSNAHME_GRUND_ARTEN, AKTENZEICHEN_MUSTER };
 
 const istObjekt = (x) => !!x && typeof x === "object" && !Array.isArray(x);
 const primitiv = (w) => typeof w === "string" || (typeof w === "number" && Number.isFinite(w));
+const hat = (o, k) => Object.prototype.hasOwnProperty.call(o, k);
+const json = (w) => JSON.stringify(w);
+
+/**
+ * Textformen je Modul und Personenfeld, deren Werte nicht nur Text oder Zahl sind (R2 posten, Option A): Die Karte zeigt den
+ * Wert in dieser Form und liest den berichtigten Wert daraus zurück. `gleich` vergleicht nach Bedeutung (Reihenfolge der
+ * Schlüssel im gespeicherten Abschnitt egal). Zulässig ist der Wert erst nach dem Wertschema der Registry und dem Server.
+ */
+const TEXTFORMEN = Object.freeze({
+  "posten.postenPlan": Object.freeze({
+    zeigen: postenWertText,
+    lesen: postenWertAusText,
+    gleich: (a, b) => { const x = postenAbschnitte(a), y = postenAbschnitte(b); return !!x && !!y && json(x) === json(y); },
+    hinweis: "Form: ein Posten (z. B. po1) oder ein Postenwechsel „po1; 14:00 po2“ — erster Posten ab Dienstbeginn, dann je Wechsel Uhrzeit und Posten, durch Semikolon getrennt.",
+  }),
+});
+/** Die Textform eines Felds oder null. @param {any} mod @param {string} feld */
+const textformVon = (mod, feld) => (mod && typeof mod.id === "string" && hat(TEXTFORMEN, `${mod.id}.${feld}`) ? TEXTFORMEN[`${mod.id}.${feld}`] : null);
+
+const WACHBUCH_ART_TEXT = Object.freeze({ vorkommnis: "Vorkommnis", kontrollgang: "Kontrollgang", uebergabe: "Übergabe", hinweis: "Hinweis" });
+const ROTATION_ART_TEXT = Object.freeze({ einsatz: "Einsatz", zugehoerigkeit: "Zugehörigkeit", ziel: "Ziel" });
+const TEXT_KURZ = 60;
+const kurz = (t) => (t.length > TEXT_KURZ ? `${t.slice(0, TEXT_KURZ - 1)}…` : t);
+const nameIn = (liste, id) => { const x = (Array.isArray(liste) ? liste : []).find((e) => istObjekt(e) && String(e.id) === String(id)); return x && x.name ? String(x.name) : ""; };
+
+/**
+ * W7-1 (2026-12-03): Beschriftung eines Datensatzes mit Objektwert im Ausnahmeweg — Person, Tag und Inhalt statt der internen
+ * Kennung (Wachbuch „wb-…|Tag“, Bereitschaft „Person|Tag“, Rotation „rot-…“), damit die Leitung den Datensatz der antragstellenden
+ * Person erkennt. Sachdaten mit Namen wie bisher; ohne Lesbares die Kennung. Nur Anzeige: ausgewählt wird weiter nach Kennung.
+ * @param {any} m @param {{ feld: string, schluessel: string, wert: any }} x
+ * @param {(m: any, id: any) => string} nameVon @param {(iso: string) => string} datum
+ */
+export function datensatzObjektText(m, x, nameVon, datum) {
+  const w = x && istObjekt(x.wert) ? x.wert : {};
+  if (w.name || w.titel) return String(w.name || w.titel);
+  const tag = (iso) => (typeof iso === "string" && iso ? datum(iso) || iso : "");
+  if (x.feld === "wachbuch" && typeof w.datum === "string") {
+    const wer = nameVon(m, w.vonId) || "unbekannt";
+    const was = [WACHBUCH_ART_TEXT[w.art] || "Eintrag", nameIn(m && m.objekte, w.objektId)].filter(Boolean).join(" ");
+    return `${wer}, ${tag(w.datum)}${w.uhrzeit ? `, ${w.uhrzeit}` : ""}: ${was}${typeof w.text === "string" && w.text ? ` – ${kurz(w.text)}` : ""}`;
+  }
+  if (x.feld === "bereitschaft") {
+    const [pid, t] = String(x.schluessel).split("|");
+    const stufe = nameIn(m && m.bereitschaftStufen, w.stufe) || "Bereitschaft";
+    return `${nameVon(m, pid) || pid}${t ? `, ${tag(t)}` : ""}: ${stufe}${w.beginn && w.ende ? ` ${w.beginn}–${w.ende}` : ""}`;
+  }
+  if (x.feld === "rotationen" && w.personId !== undefined) {
+    const einheit = nameIn(m && m.einheiten, w.einheitId);
+    return `${nameVon(m, w.personId) || String(w.personId)}: ${ROTATION_ART_TEXT[w.art] || "Rotation"}${einheit ? ` ${einheit}` : ""}`
+      + `${w.von ? `, ${tag(w.von)}${w.bis ? `–${tag(w.bis)}` : ""}` : ""}`;
+  }
+  return String(x.schluessel);
+}
 
 /** Der Anfangsstand des Formulars. */
 export const leeresFormular = () => ({ art: "loeschung", grund: "art17", aktenzeichen: "", auswahl: {}, neu: {} });
 
 /**
- * Die Datensätze der Datenfelder eines Moduls: { feld, schluessel, wert, berichtigbar }.
+ * Die Datensätze der Datenfelder eines Moduls: { feld, schluessel, wert, berichtigbar, roh? }.
  * Objektfelder nach Schlüssel, Listen nach id. Berichtigen lässt sich ein Wert aus Text oder Zahl
  * (Personenfelder); Datensätze als Objekt nur löschen (Sachfelder tragen keinen Personenbezug).
+ * Felder mit Textform (TEXTFORMEN, etwa Postenwechsel): `wert` ist die Textform zur Anzeige, `roh` der gespeicherte
+ * Wert; berichtigbar nur, wenn die Textform ihn eindeutig wiedergibt (zurückgelesen gleich), sonst nur löschbar.
  * @param {any} m @param {any} mod
  */
 export function eintraegeListe(m, mod) {
@@ -40,7 +97,13 @@ export function eintraegeListe(m, mod) {
       for (const x of w) if (istObjekt(x) && (typeof x.id === "string" || typeof x.id === "number"))
         aus.push({ feld, schluessel: String(x.id), wert: x, berichtigbar: false });
     } else if (istObjekt(w)) {
-      for (const [k, v] of Object.entries(w)) aus.push({ feld, schluessel: k, wert: v, berichtigbar: primitiv(v) });
+      const tf = textformVon(mod, feld);
+      for (const [k, v] of Object.entries(w)) {
+        if (!tf) { aus.push({ feld, schluessel: k, wert: v, berichtigbar: primitiv(v) }); continue; }
+        const t = tf.zeigen(v);
+        const zurueck = t === null ? null : tf.lesen(t);
+        aus.push({ feld, schluessel: k, wert: t === null ? v : t, roh: v, berichtigbar: zurueck !== null && tf.gleich(zurueck, v) });
+      }
     }
   }
   return aus;
@@ -71,11 +134,14 @@ export function ausnahmeAngabe(m, mod, f) {
     if (!(f.auswahl && f.auswahl[x.feld] && f.auswahl[x.feld][x.schluessel])) continue;
     if (f.art === "berichtigung") {
       if (!x.berichtigbar) return { fehler: "Dieser Datensatz lässt sich hier nur löschen." };
-      const roh = f.neu && f.neu[x.feld] ? f.neu[x.feld][x.schluessel] : undefined;
-      const t = typeof roh === "string" ? roh.trim() : "";
-      const wert = typeof x.wert === "number" ? Number(t.replace(",", ".")) : t;
+      const eingabe = f.neu && f.neu[x.feld] ? f.neu[x.feld][x.schluessel] : undefined;
+      const t = typeof eingabe === "string" ? eingabe.trim() : "";
+      const tf = textformVon(mod, x.feld);
+      const bisher = hat(x, "roh") ? x.roh : x.wert;
+      const wert = tf ? (t ? tf.lesen(t) : null) : (typeof bisher === "number" ? Number(t.replace(",", ".")) : t);
       if (!t || (typeof wert === "number" && !Number.isFinite(wert))) return { fehler: "Für jeden ausgewählten Datensatz den berichtigten Wert eintragen." };
-      if (wert === x.wert) return { fehler: "Der berichtigte Wert ist gleich dem bisherigen." };
+      if (tf && wert === null) return { fehler: `Der berichtigte Wert ist nicht lesbar. ${tf.hinweis}` };
+      if (tf ? tf.gleich(wert, bisher) : wert === bisher) return { fehler: "Der berichtigte Wert ist gleich dem bisherigen." };
       /* Dritter Review F6: dasselbe Wertschema wie der Server (Registry, berichtigungsWerte). */
       const pruefer = istObjekt(mod.berichtigungsWerte) ? mod.berichtigungsWerte[x.feld] : undefined;
       if (typeof pruefer !== "function") return { fehler: "Dieser Datensatz lässt sich hier nur löschen." };
@@ -97,7 +163,7 @@ export function ausnahmeAngabe(m, mod, f) {
       if (Array.isArray(w)) aus[feld] = w.filter((x) => !(istObjekt(x) && menge.has(String(x.id))));
       else if (istObjekt(w)) {
         const n = { ...w };
-        for (const k of schl) { if (f.art === "loeschung") delete n[k]; else n[k] = neuWerte[feld][k]; }
+        for (const k of schl) { if (f.art === "loeschung") delete n[k]; else n[k] = JSON.parse(json(neuWerte[feld][k])); }
         aus[feld] = n;
       }
     }
@@ -109,7 +175,7 @@ export function ausnahmeAngabe(m, mod, f) {
     return schl.every((k) => {
       if (Array.isArray(w)) return !w.some((x) => istObjekt(x) && String(x.id) === k);
       if (!istObjekt(w)) return f.art === "loeschung";
-      return f.art === "loeschung" ? !Object.prototype.hasOwnProperty.call(w, k) : w[k] === neuWerte[feld][k];
+      return f.art === "loeschung" ? !Object.prototype.hasOwnProperty.call(w, k) : hat(w, k) && json(w[k]) === json(neuWerte[feld][k]);
     });
   });
   return { ausnahme, aendern, erkennt, anzahl };
@@ -128,4 +194,19 @@ export function mitEinmaligerAngabe(bestand, einmalig) {
   const mandanten = bestand.mandanten.slice();
   mandanten[i] = { ...mandanten[i], moduldatenAusnahme: einmalig.angabe };
   return { bestand: { ...bestand, mandanten }, verbraucht: true };
+}
+
+/**
+ * W81 F9 (CENTRIC_BERICHTIGUNG_NACHTRAG): die Datensätze, die sich als Nachtrag nach Art. 16 berichtigen lassen — Module, die nur
+ * lesbar sind (ausgeschaltet), und ihre Personenfelder mit Wertschema. Für die Karte src/komponenten/modul-berichtigung.jsx.
+ * @param {any} m @param {readonly any[]} [liste]
+ */
+export function berichtigbareDatensaetze(m, liste = BRANCHENMODULE) {
+  const aus = [];
+  for (const mod of liste) {
+    const felder = berichtigbareFelder(mod);
+    if (!felder.length || !modulNurLesen(m, mod.id, liste)) continue;
+    for (const x of eintraegeListe(m, mod)) if (felder.includes(x.feld) && x.berichtigbar) aus.push({ mod, ...x });
+  }
+  return aus;
 }

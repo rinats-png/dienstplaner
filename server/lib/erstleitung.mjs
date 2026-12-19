@@ -14,8 +14,9 @@
      - Auslöser ist allein ein ausdrücklich so ausgestellter Erstanmeldecode:
        ein Leitungscode ohne Person, ausgestellt für einen Betrieb OHNE
        Personen im Fenster der Ersteinrichtung (kundenraumschutz.mjs: „neu“
-       oder „fenster“) bzw. vom Selbststart für den eben angelegten Betrieb.
-       Er trägt den Vermerk `erstleitung: { mandantId, angelegt }`. Kein
+       oder „fenster“). (Der Selbststart stellte bis 2026-12-03 ebenfalls einen
+       aus; seit Befund W1-L1 legt er alle Personen beim Anlegen an, setzt die
+       Marke unten selbst und bindet jeden Code an seine Person.) Er trägt den Vermerk `erstleitung: { mandantId, angelegt }`. Kein
        anderer Code legt je eine Person an — kein Demozugang, kein Code einer
        anderen Rolle, kein gewöhnlicher Leitungscode, kein Code mit Person.
      - Der Vermerk ist an Raum UND Betrieb gebunden (Kennung, Position) und
@@ -162,8 +163,8 @@ export function leitungscodeOhnePerson(eintrag) {
 }
 
 /** Antwort der Anmeldung für einen Leitungscode ohne Person (dieselbe Meldung wie die Oberfläche, zugangssitzung.js). */
-export const OHNE_PERSON_ANTWORT = Object.freeze({ fehler: "Ihr Zugang ist keiner Person zugeordnet.",
-  text: "Bitte wenden Sie sich an den Betreiber: Er kann einen personengebundenen Zugangscode ausstellen." });
+export const OHNE_PERSON_ANTWORT = Object.freeze({ fehler: "Dein Zugang ist keiner Person zugeordnet.",
+  text: "Bitte wende dich an den Betreiber: Er kann einen personengebundenen Zugangscode ausstellen." });
 
 /* --------------------------------------------------------------------------
    E-D2: Marke „Erstanmeldung festgelegt“ je Betrieb — einmal anlegbar

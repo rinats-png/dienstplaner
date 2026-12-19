@@ -116,7 +116,7 @@ export async function feedHerkunftGilt(store, eintrag) {
         /* E-M6 (Review, Befund 4): Steht ein Glied der Kette im Widerrufbuch, gilt der Feed nicht — auch wenn eine
            zurückgespielte Ablage den Code ungesperrt zeigt. Ist das Buch nicht prüfbar, wirft istWiderrufen
            (WiderrufbuchFehler, code BESTAND_UNLESBAR): ein Lesefehler, der nichts widerruft (→ 503). */
-        if (await istWiderrufen(store, [...gesehen])) return { gilt: false, grund: "code-widerrufen" };
+        if (await istWiderrufen(store, [...gesehen], { raum })) return { gilt: false, grund: "code-widerrufen" };
         return { gilt: true };
       }
       if (typeof k.ersetztDurch !== "string" || !k.ersetztDurch) return { gilt: false, grund: "code-kette" };

@@ -45,6 +45,9 @@ import { REGELN_BRANCHEN } from "./branchenkatalog.mjs";
 import { kanonischerStatus, regelGeprueft } from "./regelstatus.mjs";
 /* Gegenseitiger Import (nur in Funktionen gelesen): die Registerwache der fünf älteren Module. */
 import { altmoduldatenVerwerfen } from "./modul-altwege.mjs";
+/* Gegenseitiger Import (nur in Funktionen gelesen): die Form eines Postenwechsels für das Wertschema der Berichtigung. */
+import { postenAbschnitte } from "./modul-posten.mjs";
+import { MODUL_WIRKT_NICHT_CODE } from "./regelwerk.mjs";
 
 /**
  * Status eines Moduls.
@@ -80,6 +83,7 @@ export const PARAMETER_TYPEN = Object.freeze(["boolean", "zahl", "text", "auswah
  *   maxLaenge?: number,
  *   vorlaeufig?: boolean,
  *   text?: string,
+ *   grundlage?: { gesetzMax?: number, gesetzText?: string, bezeichnung: string, einheit?: string, nichtGeprueft?: boolean },
  * }} ParameterSchema
  */
 
@@ -133,8 +137,18 @@ export const PARAMETER_TYPEN = Object.freeze(["boolean", "zahl", "text", "auswah
 const kennungenVon = (liste, unter) => new Set((Array.isArray(liste) ? liste : []).flatMap((x) =>
   (x && typeof x === "object" && Array.isArray(x[unter]) ? x[unter] : []).map((y) => (y && typeof y === "object" ? y.id : undefined)))
   .filter((id) => typeof id === "string" && id !== ""));
-/** Berichtigung postenPlan: ein Posten, den es im Betrieb gibt (objekte[].posten[].id). */
+/** Ein Posten, den es im Betrieb gibt (objekte[].posten[].id). */
 const bekannterPosten = (w, m) => typeof w === "string" && kennungenVon(m && m.objekte, "posten").has(w);
+/** Berichtigung postenPlan (R2, Betreiberentscheidung 2026-11-30, Option A): eine bekannte Posten-Kennung ODER ein Postenwechsel
+    in gültiger Form (postenAbschnitte: W1/W13, Reihenfolge, Folgeposten verschieden), dessen Posten alle im Betrieb bekannt sind
+    (Waisenschutz: kein Verweis auf einen Posten, den es nicht gibt). Ob der Wechsel zum Dienst passt, prüft der Schreibweg
+    zusätzlich (PW-4, postenZusammen mit `dienst`). */
+const bekannterPostenOderWechsel = (w, m) => {
+  if (typeof w === "string") return bekannterPosten(w, m);
+  if (!Array.isArray(w)) return false;
+  const a = postenAbschnitte(w);
+  return !!a && a.every((x) => bekannterPosten(x.posten, m));
+};
 /** Berichtigung bereichsPlan: ein Bereich, den es im Betrieb gibt (einheiten[].bereiche[].id). */
 const bekannterBereich = (w, m) => typeof w === "string" && kennungenVon(m && m.einheiten, "bereiche").has(w);
 /** Berichtigung funktionsPlan: ein Funktionsbereich, den es im Betrieb gibt (funktionsbereiche[].id). */
@@ -147,13 +161,17 @@ const bekannterFunktionsbereich = (w, m) => typeof w === "string" && Array.isArr
  * `eingeschaltetAm` setzt nur der Server beim ersten echten Einschalten und behält es danach
  * (auch nach dem Ausschalten) — erst damit werden Moduldaten nach dem Ausschalten nur lesbar.
  * @typedef {{ an: boolean, parameter?: Record<string, any>, geaendertAm?: string, geaendertVon?: string | null,
- *   eingeschaltetAm?: string,
+ *   eingeschaltetAm?: string, grundlagen?: Record<string, GrenzGrundlage>,
  *   mitbestimmung?: { grundlage: string, bestaetigtAm: string, bestaetigtVon: string | null } }} ModulEinstellung
  */
 
 /** @param {Omit<BranchenModul, "status" | "abhaengigVon" | "mitbestimmung" | "parameter" | "regelIds" | "datenfelder"> & Partial<BranchenModul>} e
     @returns {BranchenModul} */
-const modul = (e) => Object.freeze({ status: "geplant", abhaengigVon: [], mitbestimmung: false, parameter: {},
+/** Betreiberentscheidung 2026-12-02 (Live-Aktivierung aller implementierten Module): Alle zwölf Module wirken mit Status „vorlaeufig“.
+ *  Technische Grundlage: pruefeModulStatus meldet für alle zwölf nichts (Datenfelder eingeordnet, Ausnahmeweg-Oberfläche, Wertschemata).
+ *  Wirkung bleibt je Betrieb: Paket gebucht, Modul vom Betrieb eingeschaltet, Mitbestimmungsgrundlage bestätigt (mitbestimmung). */
+const ABNAHME_LIVE = Object.freeze({ datum: "2026-12-02", nachweis: "Betreiberentscheidung 2026-12-02 (Live-Aktivierung); pruefeModulStatus ohne Meldung" });
+const modul = (e) => Object.freeze({ status: "vorlaeufig", abnahme: ABNAHME_LIVE, abhaengigVon: [], mitbestimmung: false, parameter: {},
   regelIds: [], datenfelder: [], personenfelder: [], sachfelder: [], ...e });
 
 /* Die zwölf Module. Alle „geplant" — fachliche Fragen stehen in der
@@ -165,12 +183,14 @@ export const BRANCHENMODULE = Object.freeze([
   /* Sicherheit */
   modul({ id: "posten", merkmal: "posten", name: "Objektbezogene Posten", pakete: ["sicherheit"],
     beschreibung: "Objekte mit Posten, Sollbesetzung und Anforderungen je Posten; Einteilung auf Posten.",
-    /* server/lib/modul-posten.mjs: zwei Betriebsfelder (Positivkatalog in sicht.mjs, RECHTEMATRIX). Die Posten-Dienstarten
-       des Bestands (posten:true/quelle) bleiben unverändert (Matrix G10 a). */
+    /* modul-posten.mjs: zwei Betriebsfelder (Positivkatalog sicht.mjs, RECHTEMATRIX); Posten-Dienstarten des Bestands unverändert (G10 a).
+       ausnahmeUi (R2, Option A): Die Karte berichtigt auch Postenwechsel-Abschnittslisten (Textform postenWertText/postenWertAusText,
+       src/module/ausnahmeweg.js); Wertschema bekannterPostenOderWechsel, Dienstprüfung und Waisenschutz im Schreibweg
+       (wp19-modul-rest-nachweis §2a, pruefungen/modul-posten-berichtigung.test.js). Status bleibt „geplant“. */
     datenfelder: ["objekte", "postenPlan"], personenfelder: ["postenPlan"], sachfelder: ["objekte"], regelIds: ["POSTEN-BESETZUNG-01", "POSTEN-QUAL-01"],
-    berichtigungsWerte: Object.freeze({ postenPlan: bekannterPosten }) }),
+    ausnahmeUi: true, berichtigungsWerte: Object.freeze({ postenPlan: bekannterPostenOderWechsel }) }),
   modul({ id: "wachbuch", merkmal: "wachbuch", name: "Wachbuch", pakete: ["sicherheit"], mitbestimmung: true,
-    beschreibung: "Fortlaufende Einträge je Objekt und Dienst (Vorkommnisse, Kontrollgänge, Übergaben), Nachträge statt Änderung.",
+    beschreibung: "Fortlaufende Einträge je Objekt mit Datum und Uhrzeit (Vorkommnisse, Kontrollgänge, Übergaben, Hinweise); gespeicherte Einträge bleiben unverändert.",
     /* server/lib/modul-wachbuch.mjs: eigenes Betriebsfeld `wachbuch`, Form „Kennung|Tag“ (W1 a); der Verfasser je
        Eintrag macht es zum Personenfeld. Berichtigung über den Ausnahmeweg gibt es nicht (W2 a): nur Löschung. */
     datenfelder: ["wachbuch"], personenfelder: ["wachbuch"], ausnahmeUi: true, bewachvFrist: true,
@@ -182,22 +202,30 @@ export const BRANCHENMODULE = Object.freeze([
   modul({ id: "objektbericht", merkmal: "objektbericht", name: "Objektbericht", pakete: ["sicherheit"], mitbestimmung: true,
     abhaengigVon: ["posten"], bewachvFrist: true,
     /* server/lib/modul-objektbericht.mjs: nur Ausgabe (CSV), keine eigenen Betriebsfelder. */
-    beschreibung: "Bericht je Objekt und Zeitraum für den Auftraggeber: Soll- und Ist-Besetzung der Posten, optional Wachbuchauszug." }),
-  /* Pflege */
-  modul({ id: "bereichsplan", merkmal: "bereichsplan", name: "Bereichs- und Wachabteilungsplanung", pakete: ["pflege"],
+    beschreibung: "Bericht je Objekt und Zeitraum für den Auftraggeber: Soll- und Ist-Besetzung der Posten und die Wachbuchereignisse mit Datum, Uhrzeit und Art (ohne Text, ohne Namen)." }),
+  /* Pflege — W54 (P-4): auch im Paket Klinik enthalten (ein Modul, gebucht über Pflege ODER Klinik; Schalter, Rollen und
+     Voraussetzungen des Moduls gelten unverändert). */
+  modul({ id: "bereichsplan", merkmal: "bereichsplan", name: "Bereichs- und Wachabteilungsplanung", pakete: ["pflege", "klinik"],
     beschreibung: "Zuordnung der Personen eines Dienstes zu Bereichen (Tageseinsatzplan) mit Besetzung je Bereich.",
     /* server/lib/modul-bereichsplan.mjs: Bereiche je Einheit (einheiten[].bereiche) und das Betriebsfeld bereichsPlan. */
-    datenfelder: ["bereichsPlan"], personenfelder: ["bereichsPlan"], regelIds: ["BEREICH-BESETZUNG-01"],
+    datenfelder: ["bereichsPlan"], personenfelder: ["bereichsPlan"], ausnahmeUi: true, regelIds: ["BEREICH-BESETZUNG-01"],
     berichtigungsWerte: Object.freeze({ bereichsPlan: bekannterBereich }) }),
-  modul({ id: "pflegequal", merkmal: "pflegequal", name: "Pflegequalifikationen", pakete: ["pflege"],
+  modul({ id: "pflegequal", merkmal: "pflegequal", name: "Pflegequalifikationen", pakete: ["pflege", "klinik"],
     beschreibung: "Qualifikationsniveaus und Betreuungskräfte nach § 43b SGB XI in der Besetzung je Dienst.",
     /* server/lib/modul-pflegequal.mjs: Niveaus als Sachfeld (Konfiguration, keine Personendaten). Betreuung wird getrennt
-       gezählt (Q2 a). Keine Registerregel: die Besetzungswerte sind offen (Q3 b). */
-    datenfelder: ["pflegeNiveaus"], sachfelder: ["pflegeNiveaus"], ausnahmeUi: true }),
+       gezählt (Q2 a). Q3 b (W21-P): Registerregel PFLEGEQUAL-BESETZUNG-01 mit Mindestwerten je Betrieb als Moduleinstellung;
+       die Werte sind offen (Fachnachweis), Vorgabe 0 = keine Prüfung, höchstens Hinweis. */
+    datenfelder: ["pflegeNiveaus"], sachfelder: ["pflegeNiveaus"], ausnahmeUi: true, regelIds: ["PFLEGEQUAL-BESETZUNG-01"],
+    parameter: {
+      mindestFachkraefte: { typ: "zahl", standard: 0, min: 0, max: 200, ganzzahl: true, vorlaeufig: true,
+        text: "Mindestzahl Fachkräfte je Dienst; 0 = keine Prüfung. Den Wert legt der Betrieb nach seinem Versorgungsvertrag fest." },
+      mindestPflegekraefte: { typ: "zahl", standard: 0, min: 0, max: 200, ganzzahl: true, vorlaeufig: true,
+        text: "Mindestzahl Pflegekräfte (Fachkräfte und Assistenz, ohne Betreuungskräfte) je Dienst; 0 = keine Prüfung." },
+    } }),
   /* Klinik */
   modul({ id: "bereitschaftsdienst", merkmal: "bereitschaftsdienst", name: "Bereitschaftsdienst und Rufbereitschaft mit Anrechnung",
     pakete: ["klinik"],
-    beschreibung: "Bereitschaftsstufen mit Anrechnungsfaktor, Inanspruchnahme, Anrechnung auf Höchstarbeitszeit.",
+    beschreibung: "Bereitschaftsstufen mit Anrechnungsfaktor und Inanspruchnahme. Eine wöchentliche Höchstarbeitszeit einschließlich Bereitschaft stellt die Leitung als betriebliche Grenze mit Grundlage (Tarifvertrag oder Betriebsvereinbarung) ein; sie wird in der Planprüfung als Hinweis geprüft. Die Anrechnung wird berechnet und neben dem Ist angezeigt; eine Anrechnung im Stundenkonto ist je Betrieb mit Grundlage konfigurierbar (Standard: aus).",
     /* server/lib/modul-bereitschaftsdienst.mjs: Stufen (Sachfeld, R1 a) und Dienste je Person und Tag (Personenfeld,
        Verfasser- und Zeitbezug; Berichtigung gibt es nicht, nur Löschung). Keine Opt-out-Daten (R3 offen). */
     datenfelder: ["bereitschaftStufen", "bereitschaft"], sachfelder: ["bereitschaftStufen"], personenfelder: ["bereitschaft"],
@@ -205,18 +233,44 @@ export const BRANCHENMODULE = Object.freeze([
     regelIds: ["BEREIT-HOECHST-01"],
     parameter: {
       hoechstArbeitszeitStunden: { typ: "zahl", standard: 0, min: 0, max: 168, ganzzahl: false, vorlaeufig: true,
-        text: "Höchstarbeitszeit je Woche einschließlich Bereitschaft, gegen die der Hinweis prüft; 0 = keine Prüfung (Vorgabe des Betriebs, R4 offen)." },
+        text: "Höchstarbeitszeit je Woche einschließlich Bereitschaft, wird als Hinweis geprüft; 0 = keine Grenze (Vorgabe des Betriebs, R4 offen).",
+        /* E-3 (2026-12-03): nur mit Grundlage; nie über 48 h je Woche — § 7 Abs. 8 ArbZG (Durchschnitt), ein Opt-out nach § 7 Abs. 2a
+           (schriftliche Einwilligung je Person) ist nicht abgebildet. */
+        grundlage: { gesetzMax: 48, bezeichnung: "Höchstarbeitszeit je Woche einschließlich Bereitschaft",
+          /* W20: angeschlossen — bereitschaftWochenBefunde in der Planprüfung (engine/befunde.mjs), Hinweis, nie Sperre. */
+          gesetzText: "höchstens 48 h je Woche (§ 7 Abs. 8 ArbZG; ein Opt-out nach § 7 Abs. 2a ArbZG ist nicht abgebildet)" } },
+      ausgleichsWochen: { typ: "zahl", standard: 1, min: 1, max: 26, ganzzahl: true, vorlaeufig: true,
+        text: "Ausgleichszeitraum in Wochen für den rollierenden Wochendurchschnitt der Höchstarbeitszeit einschließlich Bereitschaft (Hinweis, nie Sperre); 1 = Einzelwoche (Vorgabe). Eine Abweichung größer als 1 braucht eine Grundlage (Tarifvertrag oder Betriebsvereinbarung). Für volle Kalendermonate (z. B. 6 oder 12 Kalendermonate gem. § 7 Abs. 8 ArbZG) „Ausgleichszeitraum in Kalendermonaten“ nutzen — 52 Wochen sind nicht gleich 12 Kalendermonate.",
+        grundlage: { bezeichnung: "Ausgleichszeitraum der wöchentlichen Höchstarbeitszeit", einheit: "Wochen" } },
+      ausgleichsKalendermonate: {
+        typ: "zahl", standard: 0, min: 0, max: 12, ganzzahl: true, vorlaeufig: true,
+        text: "Ausgleichszeitraum in vollen Kalendermonaten (1–12; 0 = nicht gesetzt, es gilt der wochengenaue Ausgleichszeitraum). Abweichungen von 0 brauchen eine Grundlage (Tarifvertrag oder Betriebsvereinbarung); § 7 Abs. 8 S. 1 ArbZG: höchstens 12 Kalendermonate, bei Zulassung nach § 7 Abs. 5 ArbZG höchstens 6 Kalendermonate oder 24 Wochen.",
+        grundlage: {
+          gesetzMax: 12,
+          gesetzText: "höchstens 12 Kalendermonate (§ 7 Abs. 8 S. 1 ArbZG; bei Zulassung nach § 7 Abs. 5 ArbZG höchstens 6 Kalendermonate oder 24 Wochen)",
+          bezeichnung: "Ausgleichszeitraum in Kalendermonaten",
+          einheit: "Kalendermonate",
+        },
+      },
+      kontoModus: { typ: "auswahl", standard: "aus", werte: ["aus", "arbeitszeit", "faktor"], vorlaeufig: true,
+        text: "Wirkung der Bereitschaft auf das Stundenkonto: „aus“ (Vorgabe, nur neben dem Ist angezeigt), „arbeitszeit“ (Bereitschaft voll, Rufbereitschaft nur Inanspruchnahme) oder „faktor“ (Inanspruchnahme voll, übrige Zeit mit Stufenfaktor; ohne Faktor 0). Eine Abweichung von „aus“ braucht eine Grundlage (Tarifvertrag oder Betriebsvereinbarung).",
+        grundlage: { bezeichnung: "Anrechnung der Bereitschaft im Stundenkonto" } },
+      ruhezeitNachEinsatzStunden: { typ: "zahl", standard: 0, min: 0, max: 24, ganzzahl: false, vorlaeufig: true,
+        text: "Ruhezeit nach dem Ende einer Inanspruchnahme bis zum Beginn eines regulären Dienstes (Hinweis, nie Sperre); 0 = keine Prüfung. Gesetzlicher Anhaltspunkt: 11 Stunden (§ 5 Abs. 1 ArbZG) — keine pauschale Tarifannahme, der Betrieb trägt seinen Wert ein." },
     } }),
   modul({ id: "geteilterdienst", merkmal: "geteilterdienst", name: "Geteilte Dienste", pakete: ["klinik"],
-    beschreibung: "Dienste mit zwei Abschnitten: Bearbeitung, Dauer, Ruhezeit und Besetzung je Abschnitt.",
+    beschreibung: "Dienste mit zwei Abschnitten: zweiter Abschnitt je Dienstart, Ruhezeit ab Ende des zweiten Abschnitts (Hinweis). Eine Höchstspanne stellt die Leitung als betriebliche Grenze mit Grundlage (Tarifvertrag oder Betriebsvereinbarung) ein.",
     /* server/lib/modul-geteilterdienst.mjs: Feld zweiterAbschnitt der Dienstart (Bestand) — keine neuen Betriebsfelder. */
     regelIds: ["GETEILT-RUHE-01", "GETEILT-SPANNE-01"],
     parameter: {
       hoechstSpanneStunden: { typ: "zahl", standard: 0, min: 0, max: 24, ganzzahl: false, vorlaeufig: true,
-        text: "Höchstspanne vom Beginn des ersten bis zum Ende des zweiten Abschnitts; 0 = keine Grenze (Matrix T2 b)." },
+        text: "Höchstspanne vom Beginn des ersten bis zum Ende des zweiten Abschnitts; 0 = keine Grenze (Matrix T2 b).",
+        /* E-3: nur mit Grundlage; nie über 24 h − 11 h Mindestruhe (§ 5 Abs. 1 ArbZG) = 13 h. */
+        grundlage: { gesetzMax: 13, bezeichnung: "Höchstspanne geteilter Dienste",
+          gesetzText: "höchstens 13 h: 24 h abzüglich der Mindestruhezeit von 11 h (§ 5 Abs. 1 ArbZG)" } },
     } }),
   modul({ id: "funktionsdienst", merkmal: "funktionsdienst", name: "Funktionsdienste", pakete: ["klinik"],
-    beschreibung: "Funktionsbereiche (etwa OP, Anästhesie, Endoskopie) mit eigener Besetzung und Qualifikation.",
+    beschreibung: "Funktionsbereiche (etwa OP, Anästhesie, Endoskopie) mit eigener Soll-Besetzung. Bei eingetragener Soll-Besetzung zeigt die Prüfung fehlende Besetzung und fehlende Qualifikationen je Bereich als Hinweis an, nie als Sperre.",
     /* server/lib/modul-funktionsdienst.mjs: Bereiche (Sachfeld, F1 a) und Einteilung je Person und Tag (Personenfeld). */
     datenfelder: ["funktionsbereiche", "funktionsPlan"], sachfelder: ["funktionsbereiche"], personenfelder: ["funktionsPlan"],
     ausnahmeUi: true, berichtigungsWerte: Object.freeze({ funktionsPlan: bekannterFunktionsbereich }),
@@ -365,6 +419,168 @@ export const MITBESTIMMUNG_HINWEIS = "Diese Bestätigung dokumentiert nur, dass 
   + "keine Betriebsvereinbarung.";
 export const GRUNDLAGE_MAX = 1000;
 
+/* --------------------------------------------------------------------------
+   BETRIEBLICHE ARBEITSZEITGRENZEN (E-3, Betreiberentscheidung 2026-12-03)
+
+   Parameter mit `grundlage` im Schema (Höchstspanne geteilter Dienste, Höchstarbeitszeit einschließlich Bereitschaft) sind
+   betriebliche Grenzen. Ein Wert ungleich der Vorgabe braucht eine Grundlage in
+   `einstellungen.branchenmodule[id].grundlagen[parameter]`:
+     { art: "tarifvertrag" | "betriebsvereinbarung", bezeichnung, fundstelle, gueltigVon, gueltigBis? }.
+   Ohne Grundlage keine Abweichung vom Standardwert. Zwingendes Gesetz wird nie unterschritten: Der Wert liegt höchstens bei
+   `gesetzMax` — der Schreibweg weist mehr ab, und ein Altwert darüber wirkt nicht. Wirksam ist eine Grenze nur im
+   Gültigkeitszeitraum ihrer Grundlage. Dargestellt wird sie als „betriebliche Grenze nach <Grundlage>“, nie als gesetzlich.
+   Die gesetzlichen Prüfungen (Ruhezeit, Höchstarbeitszeit) bleiben davon unberührt.
+   -------------------------------------------------------------------------- */
+/** @typedef {{ art: "tarifvertrag" | "betriebsvereinbarung", bezeichnung: string, fundstelle: string, gueltigVon: string, gueltigBis?: string | null }} GrenzGrundlage */
+export const GRENZE_UNGUELTIG_CODE = "GRENZE_UNGUELTIG";
+export const GRENZE_GRUNDLAGE_ARTEN = Object.freeze({ tarifvertrag: "Tarifvertrag", betriebsvereinbarung: "Betriebsvereinbarung" });
+const GRENZ_GRUNDLAGE_FELDER = ["art", "bezeichnung", "fundstelle", "gueltigVon", "gueltigBis"];
+export const GRENZ_TEXT_MAX = 200;
+const tagKurzDe = (t) => `${t.slice(8, 10)}.${t.slice(5, 7)}.${t.slice(0, 4)}`;
+const tagFormOk = (t) => typeof t === "string" && /^\d{4}-\d{2}-\d{2}$/.test(t) && !Number.isNaN(Date.parse(`${t}T00:00:00Z`))
+  && new Date(`${t}T00:00:00Z`).toISOString().slice(0, 10) === t;
+
+/** Prüft die Grundlage einer betrieblichen Grenze. Liefert den Grund, sonst null. @param {any} g */
+export function pruefeGrenzGrundlage(g) {
+  if (!istObjekt(g)) return "Grundlage fehlt (Art, Bezeichnung, Fundstelle, gültig ab).";
+  const fremd = Object.keys(g).find((k) => !GRENZ_GRUNDLAGE_FELDER.includes(k));
+  if (fremd) return `Grundlage: Feld „${String(fremd).slice(0, 40)}“ ist unbekannt.`;
+  if (!hat(GRENZE_GRUNDLAGE_ARTEN, g.art)) return "Grundlage: Art fehlt — Tarifvertrag oder Betriebsvereinbarung.";
+  for (const [k, name] of [["bezeichnung", "Bezeichnung"], ["fundstelle", "Fundstelle"]]) {
+    if (typeof g[k] !== "string" || !g[k].trim()) return `Grundlage: ${name} fehlt.`;
+    if (g[k].length > GRENZ_TEXT_MAX) return `Grundlage: ${name} höchstens ${GRENZ_TEXT_MAX} Zeichen.`;
+  }
+  if (!tagFormOk(g.gueltigVon)) return "Grundlage: „Gültig ab“ fehlt oder ist kein gültiger Tag (JJJJ-MM-TT).";
+  if (!(g.gueltigBis === undefined || g.gueltigBis === null || g.gueltigBis === "")) {
+    if (!tagFormOk(g.gueltigBis)) return "Grundlage: „Gültig bis“ ist kein gültiger Tag (JJJJ-MM-TT).";
+    if (g.gueltigBis < g.gueltigVon) return "Grundlage: „Gültig bis“ liegt vor „Gültig ab“.";
+  }
+  return null;
+}
+
+/** „betriebliche Grenze nach Tarifvertrag „…“ (Fundstelle)“ — nie „gesetzlich“. @param {any} g */
+export function grenzeText(g) {
+  const art = g && hat(GRENZE_GRUNDLAGE_ARTEN, g.art) ? GRENZE_GRUNDLAGE_ARTEN[/** @type {"tarifvertrag" | "betriebsvereinbarung"} */ (g.art)] : "Grundlage";
+  return `betriebliche Grenze nach ${art} „${String((g && g.bezeichnung) || "").trim()}“ (${String((g && g.fundstelle) || "").trim()})`;
+}
+
+/** Gültigkeit als Text: „gültig ab TT.MM.JJJJ[ bis TT.MM.JJJJ]“. @param {any} g */
+export function grundlageGueltigText(g) {
+  return `gültig ab ${tagKurzDe(g.gueltigVon)}${g.gueltigBis ? ` bis ${tagKurzDe(g.gueltigBis)}` : ""}`;
+}
+
+/**
+ * Fehler eines Parameters mit Grundlagenpflicht (Wert, Grundlage, Gesetz). Liefert den Grund, sonst null.
+ * @param {BranchenModul} mod @param {ParameterSchema} schema @param {any} wert @param {any} grundlage
+ */
+function grenzeFehler(mod, schema, wert, grundlage) {
+  const gs = /** @type {{ gesetzMax: number, gesetzText: string, bezeichnung: string }} */ (schema.grundlage);
+  const wo = `Branchenmodul ${mod.name}, ${gs.bezeichnung}`;
+  /* Review W13 (Low): Eine mitgeschickte Grundlage wird immer geprüft, auch beim Vorgabewert — sonst ließe sich
+     beliebiger Inhalt speichern. (Ein unveränderter Stand kommt hier nicht an.) */
+  if (grundlage !== undefined) { const fg = pruefeGrenzGrundlage(grundlage); if (fg) return `${wo}: ${fg}`; }
+  if (wert === undefined || Object.is(wert, schema.standard)) return null;
+  if (typeof gs.gesetzMax === "number" && typeof wert === "number" && wert > gs.gesetzMax)
+    return `${wo}: Das gesetzliche Schutzniveau darf nicht unterschritten werden — ${gs.gesetzText}.`;
+  if (grundlage === undefined) return `${wo}: Ohne Grundlage (Tarifvertrag oder Betriebsvereinbarung mit Fundstelle und Gültigkeit) keine Abweichung von der Vorgabe.`;
+  const f = pruefeGrenzGrundlage(grundlage);
+  return f ? `${wo}: ${f}` : null;
+}
+
+/**
+ * Stand einer betrieblichen Grenze am Tag: „keine“ (Vorgabe), „wirksam“ (mit Wert und Grundlage), „ohneGrundlage“,
+ * „ausserhalb“ (Tag außerhalb der Gültigkeit) oder „ueberGesetz“ (gespeichert über der gesetzlichen Obergrenze).
+ * @param {any} m
+ * @param {string} id
+ * @param {string} k
+ * @param {string} tag JJJJ-MM-TT
+ * @param {readonly BranchenModul[]} [liste]
+ * @returns {{ zustand: "keine" | "wirksam" | "ohneGrundlage" | "ausserhalb" | "ueberGesetz", wert?: number, grundlage?: any, schema?: ParameterSchema }}
+ */
+export function betrieblicheGrenzeStand(m, id, k, tag, liste = BRANCHENMODULE) {
+  const mod = modulVon(id, liste);
+  const schema = mod ? mod.parameter[k] : undefined;
+  if (!mod || !schema || !schema.grundlage) return { zustand: "keine" };
+  const wert = modulParameter(m, id, liste)[k];
+  if (Object.is(wert, schema.standard)) return { zustand: "keine" };
+  const e = modulEinstellung(m, id);
+  const g = e && istObjekt(e.grundlagen) && hat(e.grundlagen, k) ? e.grundlagen[k] : undefined;
+  if (typeof wert === "number") {
+    if (!(wert > 0)) return { zustand: "keine" };
+    if (typeof schema.grundlage.gesetzMax === "number" && wert > schema.grundlage.gesetzMax) return { zustand: "ueberGesetz", wert, schema };
+  }
+  if (pruefeGrenzGrundlage(g)) return { zustand: "ohneGrundlage", wert, schema };
+  if (!tagFormOk(tag) || tag < g.gueltigVon || (g.gueltigBis && tag > g.gueltigBis)) return { zustand: "ausserhalb", wert, grundlage: g, schema };
+  return { zustand: "wirksam", wert, grundlage: g, schema };
+}
+
+/** Die wirksame betriebliche Grenze am Tag ({ wert, grundlage }), sonst null. @param {any} m @param {string} id @param {string} k @param {string} tag @param {readonly BranchenModul[]} [liste] */
+export function betrieblicheGrenze(m, id, k, tag, liste = BRANCHENMODULE) {
+  const s = betrieblicheGrenzeStand(m, id, k, tag, liste);
+  return s.zustand === "wirksam" ? { wert: /** @type {number} */ (s.wert), grundlage: s.grundlage } : null;
+}
+
+/** Hinweistext, wenn ein eingetragener Wert am Tag nicht wirkt (sonst null): „… — nicht geprüft“. @param {any} stand @param {string} tag */
+export function grenzeNichtWirksamText(stand, tag) {
+  if (!stand || stand.zustand === "keine" || stand.zustand === "wirksam") return null;
+  const einheit = stand.schema && stand.schema.grundlage && stand.schema.grundlage.einheit ? stand.schema.grundlage.einheit : "h";
+  const was = typeof stand.wert === "number"
+    ? `${stand.schema.grundlage.bezeichnung} ${String(stand.wert).replace(".", ",")} ${einheit}`
+    : `${stand.schema.grundlage.bezeichnung} („${String(stand.wert)}“)`;
+  if (stand.zustand === "ohneGrundlage") return `${was} ohne gültige Grundlage eingetragen — es gilt keine betriebliche Grenze, nicht geprüft.`;
+  if (stand.zustand === "ueberGesetz") return `${was} liegt über der gesetzlichen Obergrenze (${stand.schema.grundlage.gesetzText}) — wirkt nicht, nicht geprüft.`;
+  return `${was}: Die ${grenzeText(stand.grundlage)} gilt am ${tagKurzDe(tag)} nicht (${grundlageGueltigText(stand.grundlage)}) — nicht geprüft.`;
+}
+
+/**
+ * Schreibwege (Anlegen, Voll- und Teilweg, Wiederherstellen, Übernahmen): neue oder geänderte betriebliche Grenzen nur mit
+ * Grundlage und nie über dem Gesetz. Ein unverändert gespeicherter Stand blockiert nie (wie bestandRuhezeitFehler).
+ * @param {any} altBestand
+ * @param {any} neuBestand
+ * @param {readonly BranchenModul[]} [liste]
+ * @returns {{ grund: string, feld: string } | null}
+ */
+export function bestandGrenzenFehler(altBestand, neuBestand, liste = BRANCHENMODULE) {
+  const alt = new Map((altBestand && Array.isArray(altBestand.mandanten) ? altBestand.mandanten : [])
+    .filter(istObjekt).map((m) => [String(m.id), m]));
+  const neu = neuBestand && Array.isArray(neuBestand.mandanten) ? neuBestand.mandanten : [];
+  const gleichJ = (a, b) => JSON.stringify(a) === JSON.stringify(b);
+  for (let i = 0; i < neu.length; i++) {
+    const m = neu[i];
+    if (!istObjekt(m)) continue;
+    const vorher = alt.get(String(m.id));
+    for (const mod of liste) {
+      for (const [k, schema] of Object.entries(mod.parameter || {})) {
+        if (!schema.grundlage) continue;
+        const e = modulEinstellung(m, mod.id);
+        const ev = vorher ? modulEinstellung(vorher, mod.id) : null;
+        const wert = e && istObjekt(e.parameter) ? e.parameter[k] : undefined;
+        const g = e && istObjekt(e.grundlagen) ? e.grundlagen[k] : undefined;
+        const wertV = ev && istObjekt(ev.parameter) ? ev.parameter[k] : undefined;
+        const gV = ev && istObjekt(ev.grundlagen) ? ev.grundlagen[k] : undefined;
+        if (vorher && gleichJ(wert, wertV) && gleichJ(g, gV)) continue;   // unverändert: nie blockieren
+        const f = grenzeFehler(mod, schema, wert, g);
+        if (f) return { grund: f, feld: `mandanten[${i}].einstellungen.branchenmodule.${mod.id}` };
+      }
+      if (mod.id === "bereitschaftsdienst") {
+        const e = modulEinstellung(m, mod.id);
+        const ev = vorher ? modulEinstellung(vorher, mod.id) : null;
+        const pNeu = e && istObjekt(e.parameter) ? e.parameter : {};
+        const pAlt = ev && istObjekt(ev.parameter) ? ev.parameter : {};
+        const gleichAusgleich = gleichJ(pNeu.ausgleichsKalendermonate, pAlt.ausgleichsKalendermonate)
+          && gleichJ(pNeu.ausgleichsWochen, pAlt.ausgleichsWochen);
+        if (!(vorher && gleichAusgleich) && Number(pNeu.ausgleichsKalendermonate) > 0 && Number(pNeu.ausgleichsWochen) > 1) {
+          return {
+            grund: "Ausgleichszeitraum bitte entweder in Wochen oder in Kalendermonaten festlegen, nicht in beiden gleichzeitig.",
+            feld: `mandanten[${i}].einstellungen.branchenmodule.${mod.id}`,
+          };
+        }
+      }
+    }
+  }
+  return null;
+}
+
 /** Trägt die gespeicherte Einstellung eine vollständige Bestätigung (vom Server gesetzt)? */
 export function mitbestimmungBestaetigt(e) {
   const b = istObjekt(e) && istObjekt(e.mitbestimmung) ? e.mitbestimmung : null;
@@ -392,20 +608,44 @@ function mitbestimmungFehler(mod, b) {
  * @param {string} id
  * @param {any} wert
  * @param {readonly BranchenModul[]} [liste]
+ * @param {any} [vorher] gespeicherte Einstellung: eine unveränderte betriebliche Grenze (Wert und Grundlage) blockiert nie (E-3)
  * @returns {string | null}
  */
-export function pruefeModulEinstellung(id, wert, liste = BRANCHENMODULE) {
+export function pruefeModulEinstellung(id, wert, liste = BRANCHENMODULE, vorher = null) {
   const mod = modulVon(id, liste);
   if (!mod) return `Branchenmodul „${String(id).slice(0, 40)}" ist unbekannt.`;
   const form = `Branchenmodul ${mod.name}: erwartet wird { an: true oder false, parameter: {…} }.`;
   if (!istObjekt(wert) || typeof wert.an !== "boolean") return form;
-  if (Object.keys(wert).some((k) => !["an", "parameter", "mitbestimmung", "geaendertAm", "geaendertVon", "eingeschaltetAm"].includes(k))) return form;
+  if (Object.keys(wert).some((k) => !["an", "parameter", "grundlagen", "mitbestimmung", "geaendertAm", "geaendertVon", "eingeschaltetAm"].includes(k))) return form;
   if (hat(wert, "parameter")) {
     if (!istObjekt(wert.parameter)) return form;
     for (const [k, w] of Object.entries(wert.parameter)) {
       if (!hat(mod.parameter, k)) return `Branchenmodul ${mod.name}: Parameter „${String(k).slice(0, 40)}" ist unbekannt.`;
       const f = wertFehler(mod.parameter[k], w);
       if (f) return `Branchenmodul ${mod.name}, Parameter ${k}: ${f}.`;
+    }
+  }
+  /* E-3: Grundlagen nur zu Parametern mit Grundlagenpflicht; ein abweichender Wert nur mit Grundlage und nie über dem Gesetz. */
+  if (hat(wert, "grundlagen")) {
+    if (!istObjekt(wert.grundlagen)) return `Branchenmodul ${mod.name}: Grundlagen erwartet als { Parameter: Grundlage }.`;
+    for (const k of Object.keys(wert.grundlagen))
+      if (!hat(mod.parameter, k) || !mod.parameter[k].grundlage)
+        return `Branchenmodul ${mod.name}: Parameter „${String(k).slice(0, 40)}“ ist unbekannt oder braucht keine Grundlage.`;
+  }
+  for (const [k, schema] of Object.entries(mod.parameter)) {
+    if (!schema.grundlage) continue;
+    const g = istObjekt(wert.grundlagen) && hat(wert.grundlagen, k) ? wert.grundlagen[k] : undefined;
+    const w = istObjekt(wert.parameter) ? wert.parameter[k] : undefined;
+    if (istObjekt(vorher) && JSON.stringify(w) === JSON.stringify(istObjekt(vorher.parameter) ? vorher.parameter[k] : undefined)
+      && JSON.stringify(g) === JSON.stringify(istObjekt(vorher.grundlagen) ? vorher.grundlagen[k] : undefined)) continue;
+    const f = grenzeFehler(mod, schema, w, g);
+    if (f) return f;
+  }
+  if (id === "bereitschaftsdienst" && istObjekt(wert.parameter)) {
+    const km = Number(wert.parameter.ausgleichsKalendermonate);
+    const aw = Number(wert.parameter.ausgleichsWochen);
+    if (Number.isFinite(km) && km > 0 && Number.isFinite(aw) && aw > 1) {
+      return "Ausgleichszeitraum bitte entweder in Wochen oder in Kalendermonaten festlegen, nicht in beiden gleichzeitig.";
     }
   }
   if (hat(wert, "mitbestimmung")) return mitbestimmungFehler(mod, wert.mitbestimmung);
@@ -562,12 +802,28 @@ export const BEREICH_ARCHIV_ART = "bereich-zuordnung-archiviert";
 /** Lückenvermerk (E1, Review #590 B-2): Das Kontingent von Leitung/Planung ist erschöpft, ihre Änderungen stehen ab `am` ohne Einzelnachweis
     im Protokoll — höchstens einer je Erschöpfungsperiode, dauerhaft, nicht archivierbar, nicht für den Betriebsrat (modul-bereichsplan.mjs). */
 export const BEREICH_LUECKE_ART = "bereich-zuordnung-luecke";
+/**
+ * Das manuelle ENTFERNEN von Einträgen des Bereichsprotokolls (bereich-zuordnung) aus dem Live-Protokoll durch Rollen (Archivierung,
+ * POST /api/bereichsprotokoll-archivieren) ist nicht freigegeben (Betreiberentscheidung 2026-11-26, A1–A12; E-2 vom 2026-12-03;
+ * Ablauf und Freigaben E8/E10/E11 offen). Eine Quelle der Wahrheit für Server und Oberfläche (modul-bereichsplan.mjs und
+ * src/module/bereichsplan-archiv.js reichen sie weiter) — Muster ENTWURFSMODELL_AN/PLANER_AN: nur die Konstante im Code, kein
+ * Umgebungsschalter. Ohne `=== true` weist die Archivierung ab (423 `archiv-entfernen-nicht-freigegeben`).
+ * Die Konstante sperrt NUR diesen manuellen Weg. Gesetzlich erforderliche, kontrollierte Löschverfahren bleiben unberührt
+ * (Betreiberklarstellung zu E-2, 2026-12-03; Speicherbegrenzung): Der Löschlauf nach der geprüften Aufbewahrungsregel entfernt
+ * fristfällige Zuordnungseinträge wie andere Modulprotokolleinträge (modulprotokollFaellig, `zweck: "loeschlauf"`).
+ */
+export const ARCHIV_ENTFERNEN_FREIGEGEBEN = false;
+/** Dauerhafte Vermerke des Bereichsprotokolls (A4): nie fristfällig, nie verdrängt. Sie tragen keine Zuordnung (Person, Tag, Bereich),
+    nur die Kennung der handelnden Leitung bzw. Rolle in `von`. */
+const BEREICH_VERMERK_ARTEN = Object.freeze([BEREICH_ARCHIV_ART, BEREICH_LUECKE_ART]);
 /** Bytegrenze der gemeinsamen Einträge (Review #590 B-1), zusätzlich zur Zahl MODULPROTOKOLL_GRENZE: Die Zahl allein begrenzt die Größe
     nicht (Mitbestimmung mit Grundlage bis GRUNDLAGE_MAX Zeichen, 3 Byte je Zeichen ≈ 3 KB je Eintrag → 2000 Einträge ≈ 6 MiB > RUMPF_MAX).
-    Summe der eigenen Grenzen: gemeinsam 512 KiB + SV 1 MiB + Leitung/Planung 1 MiB + Lückenvermerke (≤ 500) — WP19-MODULPLAN.md 17.1 L6. */
+    Summe der eigenen Grenzen: gemeinsam 512 KiB + SV 1 MiB + Leitung/Planung 1 MiB + Lückenvermerke (≤ 500) + Archivvermerke (≤ 500,
+    zusammen ≤ 256 KiB; Review W10 L-6) — WP19-MODULPLAN.md 17.1 L6. */
 export const MODULPROTOKOLL_BYTES = 512 * 1024;
-/** Einträge mit eigenen Grenzen (Zuordnungen, Lückenvermerke) zählen nicht zur gemeinsamen Grenze. */
-const eigeneGrenze = (x) => istObjekt(x) && (x.art === BEREICH_PROTOKOLL_ART || x.art === BEREICH_LUECKE_ART);
+/** Einträge mit eigenen Grenzen (Zuordnungen, Lücken- und Archivvermerke) zählen nicht zur gemeinsamen Grenze. Die Vermerke sind nach
+    A4 dauerhaft und nie fristfällig — in der gemeinsamen Grenze belegten sie sonst mit jeder Archivierung dauerhaft Platz (W10 L-6). */
+const eigeneGrenze = (x) => istObjekt(x) && (x.art === BEREICH_PROTOKOLL_ART || x.art === BEREICH_LUECKE_ART || x.art === BEREICH_ARCHIV_ART);
 /** Belegte Plätze der gemeinsamen Grenze (MODULPROTOKOLL_GRENZE): ohne Einträge der Art BEREICH_PROTOKOLL_ART — die haben eigene
     Grenzen (BEREICH_GRENZEN in modul-bereichsplan.mjs) und verdrängen oder sperren nie Schalter, Regelwerte oder Vorgaben (Review #578 B-1). */
 export const modulprotokollBelegt = (liste) => (Array.isArray(liste) ? liste : []).filter((x) => !eigeneGrenze(x)).length;
@@ -611,6 +867,42 @@ export const BEWACHV_FRISTTYPEN = Object.freeze(["ereignis", "vertragsende", "be
 /** Fristtypen, die der Lauf berechnen kann — vorerst keiner (M1): nichts berechenbar, nichts gelöscht. */
 export const BEWACHV_FRISTTYPEN_BERECHENBAR = Object.freeze([]);
 
+/**
+ * Fristtyp-Zuordnung je Datenfeld (T-08, W21-P): Die Regel AUFB-MODULDATEN-01 kann den Typ je Feld nennen
+ * (`bewachvFristtypen: { wachbuch: "ereignis" }`); `bewachvFristtyp` bleibt der Typ für alle übrigen Felder. Nur die Zuordnung
+ * (Mechanik): Welcher Typ für welche Unterlage gilt, ist fachlich offen und wird hier nie vorbelegt. Unbekannte Typen und
+ * Typen für Felder ohne `bewachvFrist`-Modul gelten als nicht zugeordnet (null).
+ * @param {any} regel
+ * @param {string} feld
+ * @returns {string | null}
+ */
+export function bewachvFristtypVon(regel, feld) {
+  if (!istObjekt(regel)) return null;
+  const je = istObjekt(regel.bewachvFristtypen) && hat(regel.bewachvFristtypen, feld) ? regel.bewachvFristtypen[feld] : undefined;
+  const typ = je !== undefined ? je : regel.bewachvFristtyp;
+  return typeof typ === "string" && BEWACHV_FRISTTYPEN.includes(typ) ? typ : null;
+}
+
+/**
+ * Prüft die Zuordnung einer Regel (Leerliste = stimmig): nur bekannte Typen, nur Felder von Modulen mit `bewachvFrist`.
+ * @param {any} regel
+ * @param {readonly BranchenModul[]} [liste]
+ * @returns {string[]}
+ */
+export function pruefeBewachvZuordnung(regel, liste = BRANCHENMODULE) {
+  const m = [];
+  if (!istObjekt(regel)) return m;
+  if (regel.bewachvFristtyp !== undefined && !BEWACHV_FRISTTYPEN.includes(regel.bewachvFristtyp)) m.push(`bewachvFristtyp „${String(regel.bewachvFristtyp).slice(0, 30)}“ ist unbekannt`);
+  if (regel.bewachvFristtypen === undefined) return m;
+  if (!istObjekt(regel.bewachvFristtypen)) return [...m, "bewachvFristtypen ist keine Zuordnung Feld → Fristtyp"];
+  const felder = new Set((liste || []).filter((x) => x && x.bewachvFrist === true).flatMap((x) => x.personenfelder || []));
+  for (const [f, t] of Object.entries(regel.bewachvFristtypen)) {
+    if (!felder.has(f)) m.push(`Feld „${f.slice(0, 30)}“ gehört keinem Bewachungsmodul`);
+    if (!BEWACHV_FRISTTYPEN.includes(t)) m.push(`Fristtyp „${String(t).slice(0, 30)}“ für Feld „${f.slice(0, 30)}“ ist unbekannt`);
+  }
+  return m;
+}
+
 /** Die Frist des Modulprotokolls in Monaten — die Regel, keine Übersteuerung je Betrieb (M1). */
 export function modulprotokollMonate(_m, regel = MODULPROTOKOLL_FRIST) {
   void _m;
@@ -646,24 +938,33 @@ function stichtagVor(heute, monate) {
  * sind (Zeitpunkt vor dem Stichtag), und die übrigen. Fällig ist nur, was
  * (a) die Regel als „geprueft" trägt (regelstatus.mjs; sonst zurückgehalten),
  * (b) einen lesbaren Zeitpunkt hat und (c) nicht der letzte
- * zustandsbegründende Eintrag seines Moduls bzw. seiner Regel ist (N1).
+ * zustandsbegründende Eintrag seines Moduls bzw. seiner Regel ist (N1), (d) kein Archiv- oder Lückenvermerk des Bereichsprotokolls
+ * (A4: dauerhaft) und (e) ein Eintrag bereich-zuordnung nur im Löschlauf (`zweck: "loeschlauf"`, aufbewahrung.mjs): Das ist das
+ * kontrollierte, gesetzlich gebotene Löschverfahren (Speicherbegrenzung; Betreiberklarstellung zu E-2, 2026-12-03) — unabhängig von
+ * ARCHIV_ENTFERNEN_FREIGEGEBEN, die nur den manuellen Archivweg sperrt. Die Verdrängung an der gemeinsamen Grenze (Vorgabe `zweck`)
+ * ist keine gesetzliche Löschung: Zuordnungen haben eigene Grenzen und werden dort nie still entfernt (Review W10 L-3).
+ * `bereichsprotokoll` zählt die fälligen Zuordnungseinträge (nur die Zahl, für den Löschbericht).
  * @param {any} m Betrieb (Protokoll)
  * @param {string} heute JJJJ-MM-TT
- * @param {{ regel?: any }} [o] Aufbewahrungsregel (Vorgabe MODULPROTOKOLL_FRIST)
- * @returns {{ faellig: number, rest: any[], zurueckgehalten: number }}
+ * @param {{ regel?: any, zweck?: "verdraengung" | "loeschlauf" }} [o] Aufbewahrungsregel (Vorgabe MODULPROTOKOLL_FRIST); `zweck`
+ *   (Vorgabe "verdraengung"): "loeschlauf" nur vom Löschlauf (vorschau/raeumen).
+ * @returns {{ faellig: number, rest: any[], zurueckgehalten: number, bereichsprotokoll: number }}
  */
-export function modulprotokollFaellig(m, heute, { regel = MODULPROTOKOLL_FRIST } = {}) {
+export function modulprotokollFaellig(m, heute, { regel = MODULPROTOKOLL_FRIST, zweck = "verdraengung" } = {}) {
   const liste = m && istObjekt(m.einstellungen) && Array.isArray(m.einstellungen.modulprotokoll) ? m.einstellungen.modulprotokoll : [];
   const stichtag = stichtagVor(heute, modulprotokollMonate(m, regel));
   /** @type {Map<string, number>} */
   const letzte = new Map();
   liste.forEach((x, i) => { for (const k of zustandsSchluessel(x)) letzte.set(k, i); });
   const tragend = new Set(letzte.values());
-  const alt = (x, i) => istObjekt(x) && typeof x.am === "string" && TAG.test(x.am.slice(0, 10)) && x.am.slice(0, 10) < stichtag && !tragend.has(i);
+  const loeschlauf = zweck === "loeschlauf";
+  const alt = (x, i) => istObjekt(x) && typeof x.am === "string" && TAG.test(x.am.slice(0, 10)) && x.am.slice(0, 10) < stichtag
+    && !tragend.has(i) && !BEREICH_VERMERK_ARTEN.includes(x.art) && (loeschlauf || x.art !== BEREICH_PROTOKOLL_ART);
   const n = liste.filter(alt).length;
-  if (!regelGeprueft(regel, { heute: String(heute).slice(0, 10) })) return { faellig: 0, rest: liste, zurueckgehalten: n };
+  if (!regelGeprueft(regel, { heute: String(heute).slice(0, 10) })) return { faellig: 0, rest: liste, zurueckgehalten: n, bereichsprotokoll: 0 };
   const rest = liste.filter((x, i) => !alt(x, i));
-  return { faellig: liste.length - rest.length, rest, zurueckgehalten: 0 };
+  const bereichsprotokoll = liste.filter((x, i) => alt(x, i) && x.art === BEREICH_PROTOKOLL_ART).length;
+  return { faellig: liste.length - rest.length, rest, zurueckgehalten: 0, bereichsprotokoll };
 }
 
 /* --------------------------------------------------------------------------
@@ -677,7 +978,10 @@ export function modulprotokollFaellig(m, heute, { regel = MODULPROTOKOLL_FRIST }
    -------------------------------------------------------------------------- */
 /* moduldatenLoeschvermerke: Löschvermerke des Ausnahmewegs (modulschreibwege.mjs) — nur der Server
    schreibt sie; sie überstehen Wiederherstellen (sicherungen.mjs) und Migration. */
-export const MODULEINSTELLUNGEN_FELDER = Object.freeze(["branchenmodule", "regelwerte", "modulprotokoll", "moduldatenLoeschvermerke"]);
+/* bereichsArchivAntrag: offener Antrag auf endgültige Entfernung aus dem Änderungsprotokoll (E-2, Vier-Augen, vorbereitet und
+   dunkel; modul-bereichsplan.mjs) — nur der Server schreibt ihn, ohne Inhalt. */
+export const ARCHIV_ANTRAG_FELD = "bereichsArchivAntrag";
+export const MODULEINSTELLUNGEN_FELDER = Object.freeze(["branchenmodule", "regelwerte", "modulprotokoll", "moduldatenLoeschvermerke", ARCHIV_ANTRAG_FELD]);
 
 /** Der Betrieb ohne Moduleinstellungen und ohne Ausnahmeangabe (H1); ohne Bedarf dasselbe Objekt. */
 export function moduleinstellungenVerwerfen(m) {
@@ -731,7 +1035,7 @@ const ohne = (o, felder) => Object.fromEntries(Object.entries(istObjekt(o) ? o :
  * @param {{ person?: any }} sitzung
  * @param {boolean} darfOrgEdit
  * @param {readonly BranchenModul[]} [liste]
- * @returns {{ mandant: any, grund?: undefined } | { grund: string, mandant?: undefined }}
+ * @returns {{ mandant: any, grund?: undefined, code?: undefined } | { grund: string, mandant?: undefined, code?: string }}
  */
 export function branchenmoduleZusammen(altM, neuM, sitzung, darfOrgEdit, liste = BRANCHENMODULE, { protokollRegel = MODULPROTOKOLL_FRIST } = {}) {
   if (!istObjekt(neuM)) return { mandant: neuM };
@@ -749,6 +1053,7 @@ export function branchenmoduleZusammen(altM, neuM, sitzung, darfOrgEdit, liste =
   /* Das Protokoll und die Löschvermerke schreibt nur der Server. */
   zurueck("modulprotokoll");
   zurueck("moduldatenLoeschvermerke");
+  zurueck(ARCHIV_ANTRAG_FELD);
   if (!darfOrgEdit) { zurueck("branchenmodule"); zurueck("regelwerte"); return fertig(); }
 
   const jetzt = new Date().toISOString();
@@ -769,7 +1074,10 @@ export function branchenmoduleZusammen(altM, neuM, sitzung, darfOrgEdit, liste =
       /* N3: Unverändert Zurückgeschicktes wird nicht neu geprüft — ändert sich Registry oder
          Vokabular, sperrt ein gespeicherter Stand sonst jedes Speichern der Leitung. */
       if (vorher && gleich(wert, vorher)) continue;
-      const fehler = pruefeModulEinstellung(id, wert, liste);
+      /* E-3: Geprüft wird, was danach gespeichert ist — fehlende Parameter oder Grundlagen bleiben die gespeicherten. */
+      const fehler = pruefeModulEinstellung(id, !istObjekt(wert) ? wert : { ...wert,
+        ...(!hat(wert, "parameter") && vorher && istObjekt(vorher.parameter) ? { parameter: vorher.parameter } : {}),
+        ...(!hat(wert, "grundlagen") && vorher && istObjekt(vorher.grundlagen) ? { grundlagen: vorher.grundlagen } : {}) }, liste, vorher);
       if (fehler) return { grund: fehler };
       const mod = /** @type {BranchenModul} */ (modulVon(id, liste));
       /* G10: Ausschalten eines nie geschalteten Moduls legt nichts an — sonst
@@ -778,6 +1086,8 @@ export function branchenmoduleZusammen(altM, neuM, sitzung, darfOrgEdit, liste =
       const warAn = !!vorher && vorher.an === true;
       /* Fehlende Parameter: die gespeicherten bleiben (ausdrücklich {} setzt zurück). */
       const parameter = hat(wert, "parameter") ? wert.parameter : (vorher && istObjekt(vorher.parameter) ? vorher.parameter : {});
+      const grundlagen = hat(wert, "grundlagen") ? wert.grundlagen : (vorher && istObjekt(vorher.grundlagen) ? vorher.grundlagen : {});
+      const grundlagenVorher = vorher && istObjekt(vorher.grundlagen) ? vorher.grundlagen : {};
       const gesendet = hat(wert, "mitbestimmung") ? wert.mitbestimmung : null;
       const gespeichertB = vorher && istObjekt(vorher.mitbestimmung) ? vorher.mitbestimmung : null;
       if (wert.an === true && !warAn) {
@@ -797,11 +1107,12 @@ export function branchenmoduleZusammen(altM, neuM, sitzung, darfOrgEdit, liste =
           neueBestaetigung = true;
         }
       }
-      if (vorher && vorher.an === wert.an && gleich(istObjekt(vorher.parameter) ? vorher.parameter : {}, parameter) && !neueBestaetigung)
+      if (vorher && vorher.an === wert.an && gleich(istObjekt(vorher.parameter) ? vorher.parameter : {}, parameter)
+        && gleich(grundlagenVorher, grundlagen) && !neueBestaetigung)
         continue;                                                          // unverändert: Wann und Wer bleiben
       /* L-2 (Audit 24.11.): Parameter und Bestätigung eines Moduls ändern sich nur, wenn das Modul wirken kann (Status der
          Allowlist, Paket gebucht). Ausschalten ohne Parameteränderung bleibt immer möglich. Nicht still verworfen: Grund → 403. */
-      if (vorher && (neueBestaetigung || !gleich(istObjekt(vorher.parameter) ? vorher.parameter : {}, parameter))
+      if (vorher && (neueBestaetigung || !gleich(istObjekt(vorher.parameter) ? vorher.parameter : {}, parameter) || !gleich(grundlagenVorher, grundlagen))
         && !(statusWirksam(mod.status) && modulGebucht(altM, id, liste)))
         return { grund: `Branchenmodul ${mod.name}: Parameter und Bestätigung sind erst änderbar, wenn das Modul verfügbar und das Paket gebucht ist.` };
       /** @type {ModulEinstellung & { mitbestimmung?: any }} */
@@ -812,6 +1123,7 @@ export function branchenmoduleZusammen(altM, neuM, sitzung, darfOrgEdit, liste =
       const eingeschaltetAm = (vorher && eingeschaltetSeit(vorher)) || (wert.an === true ? jetzt : null);
       if (eingeschaltetAm) eintrag.eingeschaltetAm = eingeschaltetAm;
       if (Object.keys(parameter).length) eintrag.parameter = { ...parameter };
+      if (Object.keys(grundlagen).length) eintrag.grundlagen = { ...grundlagen };
       if (neueBestaetigung) eintrag.mitbestimmung = { grundlage: gesendet.grundlage.trim(), bestaetigtAm: jetzt, bestaetigtVon: wer };
       else if (gespeichertB) eintrag.mitbestimmung = gespeichertB;
       ergebnis[id] = eintrag;
@@ -848,7 +1160,7 @@ export function branchenmoduleZusammen(altM, neuM, sitzung, darfOrgEdit, liste =
          Status der Allowlist, eingeschaltet). Sonst schlüge ein gespeicherter Wert nach einem späteren Statuswechsel sofort
          durch. Entfernen (null) und unverändert Zurückgeschicktes sind oben schon erledigt. Nicht still verworfen: Grund → 403. */
       if (!liste.some((x) => x.regelIds.includes(id) && modulAktiv(sicht, x.id, liste)))
-        return { grund: `Regelwert ${String(id).slice(0, 60)}: Das Modul der Regel wirkt in diesem Betrieb nicht (nicht gebucht, aus oder in Vorbereitung) — Werte sind nicht änderbar.` };
+        return { grund: `Regelwert ${String(id).slice(0, 60)}: Das Modul der Regel wirkt in diesem Betrieb nicht (nicht gebucht, aus oder in Vorbereitung) — Werte sind nicht änderbar.`, code: MODUL_WIRKT_NICHT_CODE };
       /** @type {Record<string, any>} */
       const eintrag = { ...inhalt, geaendertAm: jetzt, geaendertVon: wer };
       if (w.pruefstatus === "geprueft") { eintrag.geprueftAm = jetzt; eintrag.geprueftVon = wer; }
@@ -1055,8 +1367,9 @@ export function modulprotokollPositiv(liste) {
 export function moduleinstellungenSicht(e, rolle, vorgabenBetriebsrat = false) {
   if (!istObjekt(e)) return e;
   const aus = { ...e };
-  /* Löschvermerke (gehasht) braucht keine eingeschränkte Rolle. */
+  /* Löschvermerke (gehasht) braucht keine eingeschränkte Rolle; ebenso wenig den offenen Archivantrag der Leitung (E-2). */
   delete aus.moduldatenLoeschvermerke;
+  delete aus[ARCHIV_ANTRAG_FELD];
   /* Der Betriebsrat prüft Einführung und Anwendung technischer Einrichtungen (§ 87 Abs. 1 Nr. 6 BetrVG):
      Aktivierungsstand, Bestätigung und Protokoll — das Protokoll nach Positivkatalog (ohne Grund/Aktenzeichen). */
   if (rolle === "betriebsrat") {
@@ -1116,6 +1429,7 @@ export function pruefeModulRegistry(liste = BRANCHENMODULE, { regelIds = null } 
     const bekannt = regelIds || REGELN_BRANCHEN.map((r) => r.id);
     for (const r of x.regelIds || []) if (!bekannt.includes(r)) m.push(`${wo}: Regel ${r} steht nicht im Branchenkatalog`);
   }
+  m.push(...pruefeBewachvZuordnung(MODULDATEN_AUFBEWAHRUNG, liste));
   return m;
 }
 

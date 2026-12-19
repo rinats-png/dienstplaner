@@ -1,6 +1,6 @@
 {
   "schema": 1,
-  "hinweis": "Klassen ALLER CENTRIC_*-Namen im Server-Code (REL-1, Gate G3). werkzeug/release-pruefung.mjs sucht jeden Namen CENTRIC_… in server/ und server.mjs des Kandidaten; ein Name ohne Eintrag hier ist NO-GO, bis er klassifiziert ist (fail-closed). Klassen: schalter-aus = Funktion mit Vorgabe AUS, in keiner Release-Vorlage aktiv (erlaubt sind nur Aus-Werte und sicherWerte); standard-an = läuft ohne Eintrag, nur sicherWerte zulässig (Abschalten ist Wartung, nicht Auslieferung); sicher-aktiv = schärft Sicherheit, darf an sein; freigabepflichtig = darf nur an sein, wenn die Freigabedatei ihn in freigegebeneSchalter mit Grund nennt; konfiguration = Wert, Grenze oder Geheimnis, kein Schalter. Werte werden wie im Server getrimmt und klein geschrieben verglichen.",
+  "hinweis": "Klassen ALLER CENTRIC_*-Namen im Server-Code (REL-1, Gate G3). werkzeug/release-pruefung.mjs sucht jeden Namen CENTRIC_… in server/ und server.mjs des Kandidaten; ein Name ohne Eintrag hier ist NO-GO, bis er klassifiziert ist (fail-closed). Klassen: schalter-aus = Funktion mit Vorgabe AUS, in keiner Release-Vorlage aktiv (erlaubt sind nur Aus-Werte und sicherWerte); standard-an = läuft ohne Eintrag, nur sicherWerte zulässig (Abschalten ist Wartung, nicht Auslieferung); sicher-aktiv = schärft Sicherheit, darf an sein; freigabepflichtig = darf nur an sein, wenn die Freigabedatei ihn in freigegebeneSchalter mit Grund nennt; konfiguration = Wert, Grenze oder Geheimnis, kein Schalter. Werte werden wie im Server getrimmt und klein geschrieben verglichen. Feld werteform: nur bei Schaltern, die NICHT genau true lesen (Ausnahmen; Liste NICHT_BOOLESCHE_SCHALTER in server/lib/schalter.mjs, gepinnt in pruefungen/w71-schalter-ausnahmen.test.js).",
   "variablen": {
     "CENTRIC_DEMO": {
       "klasse": "schalter-aus",
@@ -10,13 +10,37 @@
       "klasse": "schalter-aus",
       "quelle": "docs/SELBSTSTART-SCHALTER.md"
     },
+    "CENTRIC_SELBSTSTART_PERSONENGEBUNDEN": {
+      "klasse": "schalter-aus",
+      "quelle": "server/lib/schalter.mjs (B3-3, KENNUNG-E-5 Option A: Selbststart nur mit Leitungscode; nur genau true)"
+    },
     "CENTRIC_PUBLIC_REGISTRATION": {
       "klasse": "schalter-aus",
       "quelle": "BEREITSTELLUNG.md 5.8"
     },
+    "CENTRIC_DEMO_REGISTRIERUNG": {
+      "klasse": "schalter-aus",
+      "quelle": "server/lib/einwilligung.mjs (B1, 18.12.2026: Demo-Registrierung mit vorläufigem Demo-Stand statt freigegebener Rechtstexte; nur genau true; wirkt zusammen mit CENTRIC_PUBLIC_REGISTRATION=true; docs/acc45/B-DEMO-AKTIVIERUNG-2026-12-18.md)"
+    },
+    "CENTRIC_KONTAKTFORMULAR": {
+      "klasse": "schalter-aus",
+      "quelle": "server/funktionen/kontakt.mjs (E-10; Rechtsfreigabe der Datenschutzerklärung offen, docs/acc45/E10-KONTAKTFORMULAR.md)"
+    },
+    "CENTRIC_KONTAKT_POSTFACH": {
+      "klasse": "konfiguration",
+      "quelle": "server/funktionen/kontakt.mjs (Empfangspostfach des Kontaktformulars; ohne gültigen Wert landet die Anfrage in der internen Ablage des Betreibers, B2)"
+    },
+    "CENTRIC_KONTAKT_HERKUNFT": {
+      "klasse": "konfiguration",
+      "quelle": "server/funktionen/kontakt.mjs (erlaubte Origin des Kontaktformulars; Vorgabe https://centric-dienstplanung.de)"
+    },
     "CENTRIC_TEILSPEICHERUNG": {
       "klasse": "schalter-aus",
       "quelle": "server/lib/schalter.mjs"
+    },
+    "CENTRIC_TEILPUT_INKREMENTELL": {
+      "klasse": "schalter-aus",
+      "quelle": "server/lib/schalter.mjs (Variante C: Teil-PUT nur auf Kern und Auswahl, wirkt nur mit CENTRIC_TEILSPEICHERUNG; docs/acc45/VARIANTE-C-PLAN.md)"
     },
     "CENTRIC_ABSCHLUSS_SEGMENTWEISE": {
       "klasse": "schalter-aus",
@@ -26,59 +50,302 @@
       "klasse": "schalter-aus",
       "quelle": "server/lib/schalter.mjs"
     },
+    "CENTRIC_STEMPEL_SEGMENTWEISE": {
+      "klasse": "schalter-aus",
+      "quelle": "server/lib/schalter.mjs"
+    },
+    "CENTRIC_LOESCHWEG_KONTROLLIERT": {
+      "klasse": "schalter-aus",
+      "quelle": "server/lib/schalter.mjs (F23, W179: kontrollierter Löschweg, docs/acc45/F23-LOESCHWEG.md)"
+    },
+    "CENTRIC_REGELREGISTER_SCHREIBEN": {
+      "klasse": "schalter-aus",
+      "quelle": "server/lib/regelregister.mjs, server/lib/schalter.mjs (W210, N-07 a: geschütztes Regelregister der Aufbewahrungsregeln, GET /api/regelregister und POST /api/regelregister-aendern; wirkt nicht auf den Löschlauf; nur genau true)"
+    },
+    "CENTRIC_KLAERUNGSBERICHT": {
+      "klasse": "standard-an",
+      "werteform": "an | aus (Vorgabe an; nur aus schaltet ab)",
+      "sicherWerte": [
+        "an"
+      ],
+      "quelle": "server/lib/klaerungsbericht.mjs, server/lib/schalter.mjs (W212, N-05 a, Betreiberentscheidung 19.12.2026 § 6.6: GET /api/klaerungsbericht, datensparsamer Klärungsbericht für die berechtigte Lohnbuchhaltung, Exportstand zugeordnet, DATEV unverändert; Vorgabe an, nur aus schaltet ab)"
+    },
+    "CENTRIC_VERTRAGSDATEN": {
+      "klasse": "schalter-aus",
+      "quelle": "server/lib/vertragsstatus.mjs, server/lib/schalter.mjs (W215, N-07 c: GET /api/vertraege und POST /api/vertrag-aendern, Vertragsdaten in der Betreiberkonsole; Vertragsende löst keine Löschung aus; nur genau true)"
+    },
+    "CENTRIC_JARBSCHG13_HINWEIS": {
+      "klasse": "schalter-aus",
+      "quelle": "server/lib/jarbschg13.mjs (W205, A-7: Hinweis „Freizeit unter 12 h“ für Jugendliche, § 13 JArbSchG; hart oder Hinweis nicht entschieden)"
+    },
+    "CENTRIC_KORREKTUR_KLAERUNGSFRIST": {
+      "klasse": "standard-an",
+      "werteform": "an | aus (Vorgabe an; nur aus schaltet ab)",
+      "sicherWerte": [
+        "an"
+      ],
+      "quelle": "server/lib/schalter.mjs (F12 C, W193, Betreiberentscheidung 19.12.2026 § 6.6: Klärungsfrist für Korrekturanträge in eigener Sache, docs/acc45/F12-KLAERUNGSFRIST.md; Vorgabe an, nur aus schaltet ab)"
+    },
+    "CENTRIC_BR_GELTUNG_SERVER": {
+      "klasse": "schalter-aus",
+      "quelle": "server/lib/schalter.mjs (F32, W186: Geltungsbereich des Betriebsrats ohne Person serverseitig, docs/acc45/F32-BR-GELTUNG.md)"
+    },
+    "CENTRIC_VERTRETUNG_AGGREGIERT": {
+      "klasse": "schalter-aus",
+      "quelle": "server/lib/schalter.mjs (N-09 a, W211: aggregierte Standardsicht für Auswertungen der Vertretung, Kennzeichen sichtStandard)"
+    },
+    "CENTRIC_BR_ZUSTAENDIGKEIT_VORBEREITUNG": {
+      "klasse": "schalter-aus",
+      "quelle": "server/lib/schalter.mjs (N-04 b, W213: Vorbereitung der Zuständigkeiten der Vertretung vor der Begrenzung, server/lib/br-inventur.mjs)"
+    },
+    "CENTRIC_VERTRETUNG_ART": {
+      "klasse": "schalter-aus",
+      "quelle": "server/lib/schalter.mjs (N-09, W214: Art der Vertretung als Betriebseinstellung und danach benannte Texte, rechte.mjs vertretungArtZusammen)"
+    },
+    "CENTRIC_PLAN_NACHTRAG": {
+      "klasse": "schalter-aus",
+      "quelle": "server/lib/schalter.mjs (F31 b, W189: Plan-Nachtrag für vergangene Abweichungen, server/lib/plan-nachtrag.mjs)"
+    },
+    "CENTRIC_BESTAND_STROM": {
+      "klasse": "schalter-aus",
+      "quelle": "server/lib/schalter.mjs"
+    },
+    "CENTRIC_EINLADUNG_STAPEL": {
+      "klasse": "schalter-aus",
+      "quelle": "server/lib/schalter.mjs (Stapeleinladung der Leitung: POST /api/einladung/stapel, Warteschlange server/lib/einladung-stapel.mjs, Takt in server.mjs; nur genau true; aus: Weg 404, Takt ruht, gespeicherte Stapel bleiben unberührt)"
+    },
+    "CENTRIC_ANTRAG_SEGMENTWEISE": {
+      "klasse": "schalter-aus",
+      "quelle": "server/lib/schalter.mjs (E-K1: Anträge im Teil-PUT je Eintrag, Fähigkeit teile.eintraege; wirkt nur mit CENTRIC_TEILSPEICHERUNG, leichter Weg nur zusätzlich mit CENTRIC_TEILPUT_INKREMENTELL; nur genau true; aus: Anträge als ganze Liste wie bisher)"
+    },
+    "CENTRIC_BESTAND_FENSTER": {
+      "klasse": "standard-an",
+      "werteform": "an | aus (Vorgabe an; nur aus schaltet ab)",
+      "sicherWerte": [
+        "an"
+      ],
+      "quelle": "server/lib/schalter.mjs (WP-48.8, Betreiberentscheidung 19.12.2026 § 7.1: Lesefenster GET /api/bestand?von=&bis= und GET /api/bestand/monat/JJJJ-MM, server/lib/lesefenster.mjs; nur mit CENTRIC_TEILSPEICHERUNG und nur für Rollen des Teilwegs; Vorgabe an, nur aus schaltet ab; W46-Benchmark fenster-c)"
+    },
     "CENTRIC_IMPORT_AKTIV": {
       "klasse": "schalter-aus",
       "quelle": "server/lib/schalter.mjs"
     },
-    "CENTRIC_HILFE_ASSISTENT": {
+    "CENTRIC_IMPORT_PLANMUSTER": {
       "klasse": "schalter-aus",
-      "quelle": "server/lib/schalter.mjs (aus | suche | an)"
+      "quelle": "server/lib/schalter.mjs (IMP-7: Analyse historischer Dienstpläne, nur lesend; nur zusammen mit CENTRIC_IMPORT_AKTIV; nur genau true)"
+    },
+    "CENTRIC_HILFE_ASSISTENT": {
+      "klasse": "standard-an",
+      "werteform": "aus | suche | an (Vorgabe suche)",
+      "sicherWerte": [
+        "suche"
+      ],
+      "quelle": "server/lib/schalter.mjs (aus | suche | an; Betreiberentscheidung 19.12.2026 § 6.7: Vorgabe suche, explizites aus schaltet ab)"
     },
     "CENTRIC_SCHICHTMODELL_PFLEGE": {
       "klasse": "schalter-aus",
       "quelle": "server/lib/schalter.mjs (IMP-6, #423)"
     },
     "CENTRIC_SCHICHTMODELL_WIRKUNG": {
+      "klasse": "standard-an",
+      "werteform": "an | aus (Vorgabe an; nur aus schaltet ab)",
+      "sicherWerte": [
+        "an"
+      ],
+      "quelle": "server/lib/schalter.mjs (IMP-6-Planwirkung, #429, Betreiberentscheidung 19.12.2026 § 7.3: Vorgabe an, nur aus schaltet ab; wirkt erst mit gültigem CENTRIC_SCHICHTMODELL_WIRKUNG_AB ab 2027-01-01 und betriebsbezogener Freigabe in CENTRIC_SCHICHTMODELL_WIRKUNG_BETRIEBE, fail-closed)"
+    },
+    "CENTRIC_LOHNARTEN_EDITOR": {
       "klasse": "schalter-aus",
-      "quelle": "server/lib/schalter.mjs (IMP-6-Planwirkung, #429; nur genau true)"
+      "quelle": "server/lib/schalter.mjs (W9-Lohn 2: Lohnarten je Betrieb mit Quelle, Gültigkeit, Verlauf; POST /api/lohnarten; W71 S6: Zuschlagsregeln mit Verlauf über POST /api/zuschlagsregeln; nur genau true)"
+    },
+    "CENTRIC_LOHN_KLAERUNG": {
+      "klasse": "schalter-aus",
+      "quelle": "server/lib/schalter.mjs (W9-Lohn 8: Klärungsvorgang für nicht reproduzierbare Zeilen, Aktionen klaerung-*; nur genau true)"
+    },
+    "CENTRIC_LOHN_MEHRARBEIT_WAHL": {
+      "klasse": "schalter-aus",
+      "quelle": "server/lib/schalter.mjs (W9-Lohn 3: Lohnart 1200 wahlweise als Monatszuwachs statt Kontostand; nur genau true)"
+    },
+    "CENTRIC_LOHN_ZUSCHLAGSBASIS": {
+      "klasse": "schalter-aus",
+      "quelle": "server/lib/schalter.mjs (W9-Lohn 4: Zuschlagsbasis je Zuschlagsart, POST /api/zuschlagsbasis; nur genau true)"
+    },
+    "CENTRIC_LOHN_FOLGEMONATE": {
+      "klasse": "schalter-aus",
+      "quelle": "server/lib/schalter.mjs (W9-Lohn 7: Folgemonate mit veraltetem Kontostand nach einer Korrektur kennzeichnen; nur genau true)"
+    },
+    "CENTRIC_LOHN_STORNO": {
+      "klasse": "schalter-aus",
+      "quelle": "server/lib/schalter.mjs (W9-Lohn 6: Korrekturexport als Storno und Neubuchung, exportform bei korrektur-beginnen; nur genau true)"
+    },
+    "CENTRIC_LOHN_ZWEITE_FREIGABE": {
+      "klasse": "schalter-aus",
+      "quelle": "server/lib/schalter.mjs (W9-Lohn 5: zweite Freigabe beim ersten Lohnexport, Aktion lohnexport-freigeben; nur genau true)"
+    },
+    "CENTRIC_LOHN_FREIGABE_STANDARD_AB": {
+      "klasse": "konfiguration",
+      "quelle": "server/lib/schalter.mjs (S7 Nr. 8, W52 Entscheidung 04.12.2026 09:00 Nr. 1: frühester Monat JJJJ-MM, ab dem ein Betrieb den Standard zweite Freigabe, Storno, Folgemonate bekommen kann, frühestens 2027-02; stellt allein keinen Betrieb um — wirksam nur nach Einführung je Betrieb durch den Betreiber (POST /api/lohnfreigabe-standard, zweiter Faktor, mindestens ein Monat Vorankündigung, nie rückwirkend; einstellungen.lohnFreigabeStandard, lib/lohn-standard.mjs); ohne gültigen Wert wirkt keine Einführung (Notaus); setzt nur der Koordinator nach Prüfung)"
+    },
+    "CENTRIC_LOHN_FREIGABE_PERSON": {
+      "klasse": "schalter-aus",
+      "quelle": "server/lib/schalter.mjs (S7, W52 Entscheidung 04.12.2026 09:00 Nr. 1: Einzelrecht Lohnfreigabe — die Leitung gibt es einzeln einer Person der Planung (POST /api/lohnfreigabe-recht), die dann mit zweitem Faktor die zweite Freigabe geben darf und zu den Freigabeberechtigten zählt; lib/lohnfreigabe-person.mjs; nur genau true); W59 Entscheidung 04.12.2026 11:00 Nr. 1: bei genau einer Leitung erst nach Betreiberfreigabe mit frischem Code und vermerktem Identitätsnachweis (POST /api/lohnfreigabe-betreiberfreigabe)"
+    },
+    "CENTRIC_TARIFWECHSEL_ZUSTIMMUNG": {
+      "klasse": "schalter-aus",
+      "quelle": "server/lib/schalter.mjs (W85 F2, Betreiberentscheidung: ausdrückliche Zustimmung, keine Rückwirkung: Tarifwechsel nur über POST /api/tarifwechsel — Betreiber mit zweitem Faktor und frischem Code, Bezug auf die Zustimmung des Kunden, wirksam frühestens ab dem Folgemonat, Verlauf tarifVerlauf (lib/preise.mjs); Betreiber-PUT ändert den Tarif dann nicht mehr (422); nur genau true)"
+    },
+    "CENTRIC_LOHN_AUSNAHME_GESETZLICH": {
+      "klasse": "schalter-aus",
+      "quelle": "server/lib/schalter.mjs (S7 Nr. 8: Ausnahmeweg bei genau einer freigabeberechtigten Person nur für Korrekturen mit Anlass gesetzlich, Pflichtbegründung, Protokoll; vor Aktivierung gesonderte Prüfung; nur genau true)"
+    },
+    "CENTRIC_SCHICHTMODELL_WIRKUNG_AB": {
+      "klasse": "konfiguration",
+      "quelle": "server/lib/schalter.mjs (Stichtag der Planwirkung, P2-27 B; JJJJ-MM-TT; ohne gültigen Wert wirkt CENTRIC_SCHICHTMODELL_WIRKUNG nicht)"
+    },
+    "CENTRIC_ZEITMODELL": {
+      "klasse": "schalter-aus",
+      "werteform": "genau 2 (ohne Leerzeichen; sonst Zeitmodell 1, Vorgabe aus)",
+      "sicherWerte": [
+        "1"
+      ],
+      "quelle": "server/lib/schalter.mjs (ZEIT-B Stufe 1, Plan 6.4: Zeitmodell 2 für neue Stempel, nur genau 2; Vorbedingungen in RELEASE-UNFERTIG.json zeitmodell-2; ein Ende folgt dem Modell seines Beginns)"
+    },
+    "CENTRIC_VORGABEN_PROBELAUF": {
+      "klasse": "schalter-aus",
+      "quelle": "server/lib/schalter.mjs (WP-I4, Betreiberentscheidung 25.11. 1.5 C: Plan-Probelauf einer internen Vorgabe, POST /api/vorgaben-probelauf; nur lesen, nur org.edit; nur genau true)"
+    },
+    "CENTRIC_ALARM_ANMELDEBREMSE": {
+      "klasse": "schalter-aus",
+      "quelle": "server/lib/schalter.mjs (ABN-S2 S2-d: zusätzliche Prüfung „anmeldebremse“ in /gesund mit Betreiberalarm, wenn die Gesamtgrenze der Anmeldung abweist; keine Grenze ändert sich; nur genau true)"
+    },
+    "CENTRIC_ALTPLAN_VORSCHAU": {
+      "klasse": "schalter-aus",
+      "quelle": "server/lib/schalter.mjs (WP-I19 Teil 3: Vorschau einer Altplan-Tabelle, POST /api/altplan-vorschau; nur lesen, nur Leitung, keine Übernahme, kein Modell; nur genau true)"
+    },
+    "CENTRIC_BERICHT_WUNSCH": {
+      "klasse": "schalter-aus",
+      "quelle": "server/lib/schalter.mjs (WP-I7 Rest: Wunschtage, Tausche und Vorgaben ohne Wirkung im Plan im Erfüllungsbericht des Planvorschlags; nur Zählwerte mit Mindestgruppe; nur genau true)"
+    },
+    "CENTRIC_LEITSTAND_HINWEISE": {
+      "klasse": "schalter-aus",
+      "quelle": "server/lib/schalter.mjs (WP-I29: F11 Frühwarnungen, F12 Abschluss-Prüfliste, F4 Wochenbriefing ohne KI, POST /api/leitstand-hinweise; nur lesen, Leitung/Planung; nur genau true)"
+    },
+    "CENTRIC_ZEIT_PLAUSIBILITAET": {
+      "klasse": "schalter-aus",
+      "quelle": "server/lib/schalter.mjs (ZEIT-D, P2-38: technische Plausibilität der Gerätezeit im Stempelweg, nur an Stempeln mit Zeitmodell 2; plaus im Original zeitStart/zeitEnde, Marke GERAETEZEIT_PRUEFEN bei VOR_KONTAKT/UHRSPRUNG/REIHENFOLGE; nie eine Absage; Vorbedingungen in RELEASE-UNFERTIG.json zeit-plausibilitaet; nur genau true)"
+    },
+    "CENTRIC_EINSATZ_AUSWERTUNG": {
+      "klasse": "schalter-aus",
+      "quelle": "server/lib/schalter.mjs (N08C-EINSAETZE, C+: GET /api/einsatzauswertung, nur lesende zeitabschnittsbezogene Auswertung für die Leitung persönlich, je Abruf Protokollzeile; derselbe Schalter gibt auch das SCHREIBEN frei: Nachweise verlängerter Einsätze mit Vier-Augen-Bestätigung (POST), lib/einsatz-nachweis.mjs, ohne Änderung an Ist-Zeiten; vor dem Einschalten Beteiligung der Vertretung und Betreiberfreigabe; nur genau true)"
+    },
+    "CENTRIC_ZEITMODELL_SEIT": {
+      "klasse": "konfiguration",
+      "quelle": "server/lib/zeitmodell.mjs (ZEIT-B Schritt 3, Plan 10 N4: Stichtag der Rückfallregel, JJJJ-MM-TT, erster Start eines Bildes mit Zeitmodell 2; nur gelesen, vom Betreiber zusammen mit dem ersten Einschalten gesetzt; ohne gültigen Wert gilt die Rückfallregel für alle Stempel ohne vollständige Signatur)"
+    },
+    "CENTRIC_SCHICHTMODELL_WIRKUNG_BETRIEBE": {
+      "klasse": "schalter-aus",
+      "werteform": "Liste <raum>/<betrieb>=JJJJ-MM-01, getrennt durch Komma oder Leerraum; leer, unbelegt oder ungültig = kein Betrieb",
+      "quelle": "server/lib/schalter.mjs (W71 P6 (1): Freigabe je Betrieb, Einträge <raum>/<betrieb>=JJJJ-MM-01; fehlt oder leer: Planwirkung in keinem Betrieb, fail-closed)"
+    },
+    "CENTRIC_BERICHTIGUNG_NACHTRAG": {
+      "klasse": "schalter-aus",
+      "quelle": "server/lib/schalter.mjs (W81 F9 [S], Entscheidung 04.12.2026 15:00 F9: Berichtigung nach Art. 16 DSGVO für Daten ausgeschalteter Branchenmodule als Nachtrag, Original bleibt; POST /api/modul-berichtigung nur Leitung mit zweitem Faktor und frischem Code; produktive Freigabe erst nach Datenschutzprüfung; nur genau true)"
+    },
+    "CENTRIC_KALENDER_UMSTELLUNG": {
+      "klasse": "standard-an",
+      "werteform": "an | aus (Vorgabe an; nur aus schaltet ab)",
+      "sicherWerte": [
+        "an"
+      ],
+      "quelle": "server/lib/schalter.mjs (W80 F6 [S], Entscheidung 04.12.2026 15:00 F6, Betreiberentscheidung 19.12.2026 § 7.4: Umstellung der Kalender-Altfeeds ohne Herkunft; GET /kalender/umstellung und Warnhinweis aktiv, Vorgabe an, nur aus schaltet ab; Sperre der Altfeeds erst ab dem Stichtag je Betrieb in CENTRIC_KALENDER_UMSTELLUNG_BETRIEBE, frühestens 2027-02-01)"
+    },
+    "CENTRIC_KALENDER_UMSTELLUNG_BETRIEBE": {
+      "klasse": "schalter-aus",
+      "werteform": "Liste <raum>/<betrieb>=JJJJ-MM-TT (frühestens 2027-02-01), getrennt durch Komma oder Leerraum; leer, unbelegt oder ungültig = kein Stichtag",
+      "quelle": "server/lib/schalter.mjs (W80 F6: Stichtag der Altfeed-Sperre je Betrieb, frühestens 01.02.2027; wirkt nur mit CENTRIC_KALENDER_UMSTELLUNG=true)"
     },
     "CENTRIC_KI_BR_PAUSE": {
+      "klasse": "standard-an",
+      "werteform": "an | aus (Vorgabe an; nur aus schaltet ab)",
+      "sicherWerte": [
+        "an"
+      ],
+      "quelle": "server/lib/schalter.mjs (WP-I16, P2-8 Variante A, Betreiberentscheidung 19.12.2026 § 6.5: Vorgabe an, nur aus schaltet ab)"
+    },
+    "CENTRIC_ZUGANG_ZWEITE_LEITUNG": {
+      "klasse": "standard-an",
+      "werteform": "an | aus (Vorgabe an; nur aus schaltet ab)",
+      "sicherWerte": [
+        "an"
+      ],
+      "quelle": "server/lib/schalter.mjs (I.10, Betreiberentscheidung 12.12.2026: neue Einladung nach früherem Zugang mit zweitem Faktor nur mit Zustimmung einer weiteren Leitung, falls es eine gibt)"
+    },
+    "CENTRIC_EINLADUNG_NACHWEIS_OHNE_GESAMT": {
       "klasse": "schalter-aus",
-      "quelle": "server/lib/schalter.mjs (WP-I16, P2-8 Variante A; nur genau true)"
+      "quelle": "server/lib/schalter.mjs (ABN-A2-Folge, R-A2-1R: Nachweisversuche beim Ausstellen einer Einladung ohne installationsweite Gesamtgrenze, Rateschutz je Raum bleibt; nur genau true; Betreiberentscheidung nötig)"
     },
     "CENTRIC_PRUEFLINK": {
       "klasse": "schalter-aus",
+      "werteform": "genau ja (sonst aus)",
       "quelle": "server/lib/post.mjs (ja)"
     },
     "CENTRIC_KETTE_AUS": {
       "klasse": "schalter-aus",
+      "werteform": "genau 1 schaltet die Kette ab (sonst an)",
       "quelle": "server/lib/kette.mjs (1 = Notfall-Rückfall)"
     },
     "CENTRIC_TESTRAUM_MAIL": {
       "klasse": "schalter-aus",
+      "werteform": "ja (getrimmt, Kleinschreibung; sonst aus)",
       "quelle": "server/lib/testraum.mjs (ja)"
+    },
+    "CENTRIC_PROBECONTAINER": {
+      "klasse": "schalter-aus",
+      "werteform": "genau ja (sonst aus)",
+      "quelle": "server/lib/gesund.mjs (ja; nur Kennung für werkzeug/mailprobe-funktionen.py, nie in der Produktion)"
     },
     "CENTRIC_ZUSTELL_SPERREN_AUFHEBEN": {
       "klasse": "schalter-aus",
+      "werteform": "ja (getrimmt, Kleinschreibung; sonst aus)",
       "quelle": "server.mjs (ja, einmalig)"
     },
     "CENTRIC_MAILBESTAETIGUNG": {
       "klasse": "schalter-aus",
+      "werteform": "aus | angebot | pflicht (Vorgabe aus)",
       "quelle": "server/lib/mailbestaetigung.mjs (angebot | pflicht)"
     },
     "CENTRIC_DATENSCHUTZLAUF": {
       "klasse": "schalter-aus",
+      "werteform": "aus | vorschau | an (Vorgabe vorschau)",
       "sicherWerte": [
         "vorschau"
       ],
       "quelle": "server/lib/aufbewahrung.mjs (Vorgabe vorschau; an löscht)"
     },
+    "CENTRIC_LOESCHBUCH": {
+      "klasse": "schalter-aus",
+      "quelle": "server/lib/widerrufbuchsicherung.mjs (S-4: Löschbuch; Anwenden nach Wiederherstellung folgt mit lib/loeschbuch.mjs)"
+    },
+    "CENTRIC_ABLOESEBUCH": {
+      "klasse": "schalter-aus",
+      "quelle": "server/lib/zweifaktor.mjs (E7-1: Prüfung des Ablösebuchs; eingetragen wird immer)"
+    },
+    "CENTRIC_LOESCHBUCH": {
+      "klasse": "schalter-aus",
+      "quelle": "server/lib/loeschbuch.mjs (S-4: Löschungen nach Wiederherstellung anwenden, Raum sonst nicht freigeben; eingetragen wird immer)"
+    },
     "CENTRIC_KONTOWIEDERHERSTELLUNG": {
       "klasse": "schalter-aus",
-      "quelle": "server/lib/kontowiederherstellung-zugang.mjs (1; WR-4…WR-9 offen)"
+      "werteform": "genau 1 (sonst aus)",
+      "quelle": "server/lib/kontowiederherstellung-zugang.mjs (1; nur mit CENTRIC_ABLOESEBUCH=true und prüfbarem Ablösebuch, sonst geschlossen; Betreiber ausgeschlossen, Z10-Nachweis WR-3-NACHWEIS §12)"
+    },
+    "CENTRIC_KONTOWIEDERHERSTELLUNG_VERTRETUNG": {
+      "klasse": "schalter-aus",
+      "quelle": "server/lib/schalter.mjs, kontowiederherstellung-zugang.mjs (E7-W: hinterlegte Vertretung, Rolle freigabe, /api/vertretung/*; nur genau true und nur mit CENTRIC_KONTOWIEDERHERSTELLUNG=1)"
     },
     "CENTRIC_AUFRAEUMEN": {
       "klasse": "standard-an",
+      "werteform": "an | aus (Vorgabe an; nur aus schaltet ab)",
       "sicherWerte": [
         "an"
       ],
@@ -86,6 +353,7 @@
     },
     "CENTRIC_UEBERWACHUNG": {
       "klasse": "standard-an",
+      "werteform": "an | aus (Vorgabe an; nur aus schaltet ab)",
       "sicherWerte": [
         "an"
       ],
@@ -93,6 +361,7 @@
     },
     "CENTRIC_ZUSTELL_TAKT": {
       "klasse": "standard-an",
+      "werteform": "an | aus (Vorgabe an; nur aus schaltet ab)",
       "sicherWerte": [
         "an"
       ],
@@ -104,14 +373,17 @@
     },
     "CENTRIC_ZWEIFAKTOR_PFLICHT": {
       "klasse": "sicher-aktiv",
+      "werteform": "genau 1 (getrimmt; sonst aus, in der Produktion immer an)",
       "quelle": "server/funktionen/einrichten.mjs"
     },
     "CENTRIC_ROLLEN_ZWEIFAKTOR_PFLICHT": {
       "klasse": "sicher-aktiv",
+      "werteform": "genau 1 (getrimmt; sonst aus)",
       "quelle": "SI-P4"
     },
     "CENTRIC_BETREIBER_ZWEIFAKTOR_PFLICHT": {
       "klasse": "sicher-aktiv",
+      "werteform": "genau 1 (getrimmt; sonst aus)",
       "quelle": "WP-32d"
     },
     "CENTRIC_ABDRUCK_SPEICHER_MAX": {
@@ -119,6 +391,10 @@
     },
     "CENTRIC_ABLAGE": {
       "klasse": "konfiguration"
+    },
+    "CENTRIC_LAUSCHADRESSE": {
+      "klasse": "konfiguration",
+      "quelle": "W247: server.mjs; leer = alle Schnittstellen (Container)"
     },
     "CENTRIC_ABSENDER": {
       "klasse": "konfiguration"
@@ -187,6 +463,27 @@
     "CENTRIC_PFEFFER": {
       "klasse": "konfiguration"
     },
+    "CENTRIC_KI_NOTSCHALTER": {
+      "klasse": "sicher-aktiv",
+      "werteform": "genau false, unbelegt oder leer = frei; Liste <raum>/<betrieb>, getrennt durch Komma oder Leerraum = diese Betriebe aus; jede andere Angabe = alle Betriebe aus (Vorgabe frei)",
+      "quelle": "server/lib/schalter.mjs (WP-I16: Betreiber-Notschalter, sperrt nur)"
+    },
+    "CENTRIC_PUSH_ANMELDUNG_SPERRE": {
+      "klasse": "standard-an",
+      "werteform": "unbelegt, leer oder false = erlaubt; jede andere Angabe sperrt neue Push-Anmeldungen (Vorgabe erlaubt)",
+      "sicherWerte": [
+        "false"
+      ],
+      "quelle": "server/lib/push-betrieb.mjs (PUSH-1: Notschalter, nur von Hand in der .env; jeder Wert außer unbelegt/leer/false sperrt, in Vorlagen nur false)"
+    },
+    "CENTRIC_PUSH_ZUSTELLUNG_SPERRE": {
+      "klasse": "standard-an",
+      "werteform": "unbelegt, leer oder false = aktiv; jede andere Angabe sperrt die Push-Zustellung und neue Anmeldungen (Vorgabe aktiv)",
+      "sicherWerte": [
+        "false"
+      ],
+      "quelle": "server/lib/push-betrieb.mjs (PUSH-1: Sicherheitsabschaltung, nur von Hand in der .env; jeder Wert außer unbelegt/leer/false sperrt, in Vorlagen nur false)"
+    },
     "CENTRIC_PUSH_HOSTS": {
       "klasse": "konfiguration"
     },
@@ -233,6 +530,12 @@
       "klasse": "konfiguration"
     },
     "CENTRIC_ZUSTAND": {
+      "klasse": "konfiguration"
+    },
+    "CENTRIC_UNBESTAETIGT_LOESCHEN_TAGE": {
+      "klasse": "konfiguration"
+    },
+    "CENTRIC_KONTO_TESTBETRIEBE_JE_TAG": {
       "klasse": "konfiguration"
     },
     "CENTRIC_ZUSTELLPROTOKOLL_TAGE": {

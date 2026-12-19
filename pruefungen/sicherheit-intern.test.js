@@ -263,7 +263,7 @@ describe("SI-02 CSV-Exporte gegen Formel-Injection", () => {
   const block = (anfang, laenge = 1600) => { const i = app.indexOf(anfang); expect(i, anfang).toBeGreaterThan(-1); return app.slice(i, i + laenge); };
 
   it("Zuschlags-Export: Namen, Personalnummer und Regelnamen über csvText", () => {
-    const b = block("exportZuschlaege:");
+    const b = block("exportZuschlaege:", 1800);   // 14.12.: Angaben für die Begleitdatei stehen vor der Zeilenschleife
     expect(b).toMatch(/csvText\(p\.nachname\)/);
     expect(b).toMatch(/csvText\(p\.vorname\)/);
     expect(b).toMatch(/kopf\.map\(csvText\)/);
@@ -275,9 +275,9 @@ describe("SI-02 CSV-Exporte gegen Formel-Injection", () => {
     expect(b).toMatch(/csvText\(e \? e\.name : ""\)/);
   });
   it("DATEV-CSV: Textfelder über csvText", () => {
-    const b = block("function datevCSV(", 1200);
+    const b = block("function datevCSV(", 1600);
     expect(b).toMatch(/csvText\(x\.nachname\)/);
-    expect(b).toMatch(/csvText\(x\.bezeichnung\)/);
+    expect(b).toMatch(/csvText\(marke \+ x\.bezeichnung\)/);
   });
   it("Tabellen-CSV (Datenmitnahme): Text über csvText, Zahlen über csvFeld", () => {
     const b = block("function tabelleCSV(", 700);
@@ -336,7 +336,10 @@ describe("SI-04 Push-Klick öffnet nur eigene Adressen", () => {
     expect(b).toMatch(/\.url\.startsWith\(self\.location\.origin \+ "\/"\)/);
     /* auch beim Anzeigen schon gefiltert */
     const p = sw.slice(sw.indexOf("addEventListener(\"push\""), i);
-    expect(p).toMatch(/ziel: eigenerPfad\(d\.ziel\)/);
+    /* W5 (2026-12-03, Klickziel): ein Stichwort wird zur Verknüpfungsadresse, alles andere geht weiter durch eigenerPfad
+       (klickziel in sw.js; pruefungen/push-klickziel-w5.test.js). */
+    expect(p).toMatch(/ziel: klickziel\(d\.ziel\)/);
+    expect(sw).toMatch(/const klickziel = \(z\) => \(typeof z === "string" && STICHWORT\.test\(z\) \? "\/\?ansicht=" \+ z : eigenerPfad\(z\)\);/);
   });
   it("die Prüfung selbst: //fremd, /\\fremd und Fremd-URLs fallen auf /", async () => {
     const sw = await quelle("public/sw.js");

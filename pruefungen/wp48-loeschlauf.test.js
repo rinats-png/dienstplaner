@@ -22,15 +22,15 @@
 
    Aufruf: npx vitest run pruefungen/wp48-loeschlauf.test.js
    ========================================================================== */
-// zeit-ok: Der Handler rechnet mit dem Berliner Tag der echten Uhr (heuteBerlin, Fristen, Sitzungen); alle Prüftage sind relativ zu diesem Tag gebaut und liegen mindestens Wochen von jeder Fristgrenze entfernt. Die Uhrzeit des Protokolleintrags der nachgebildeten Oberfläche wird im Vergleich maskiert.
+// zeit-ok: Feste Uhr (vi.useFakeTimers nur für Date + setSystemTime, siehe beforeAll): Handler (heuteBerlin, Fristen, Sitzungen) und Prüftage rechnen mit demselben eingefrorenen Berliner Tag 2026-06-15; alle Prüftage liegen relativ dazu mindestens Wochen von jeder Fristgrenze entfernt. Die Uhrzeit des Protokolleintrags der nachgebildeten Oberfläche wird im Vergleich maskiert.
 
-import { describe, it, expect, beforeAll, afterAll } from "vitest";
+import { describe, it, expect, beforeAll, afterAll, vi } from "vitest";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 
 const WIRT = "127.0.0.1:3000";
-let wurzel, laden, spur, daten, B, G, A, schutz, sitzungAnlegen, Z;
+let wurzel, laden, spur, daten, B, G, A, L, schutz, sitzungAnlegen, Z;
 const kopie = (x) => JSON.parse(JSON.stringify(x));
 
 let nr = 0;
@@ -111,7 +111,10 @@ function betrieb(id, name, { mitStandort = false } = {}) {
     monatsabschluss: { [alt]: { ...abschluss(`${alt}-28T08:00:00.000Z`), revision: 1,
       lohnexport: { am: `${alt}-28T09:00:00.000Z`, wer: "l1", abdruck: "0".repeat(32), revision: 1, stand: 1 } },
     [jung]: abschluss(`${jung}-28T08:00:00.000Z`) },
-    istEingefroren: { [`m0|${tag(-800)}`]: { d: "F", std: 7.5, e: 1 }, [`m0|${tag(-40)}`]: { d: "F", std: 7.5, e: 1 } },
+    /* W9-Lohn 1: Der Freeze des lohnexportierten Monats ist Lohnunterlage (bleibt bis zur Rechtsprüfung); tag(-860) liegt in
+       einem älteren Monat ohne Lohnexport und ist damit gewöhnliche Plandatenfrist. */
+    istEingefroren: { [`m0|${tag(-860)}`]: { d: "F", std: 7.5, e: 1 }, [`m0|${tag(-800)}`]: { d: "F", std: 7.5, e: 1 },
+      [`m0|${tag(-40)}`]: { d: "F", std: 7.5, e: 1 } },
     standorte: [], abwesenheiten: [
       { id: "abw1", personId: "a1", art: "krank", von: tag(-210), bis: tag(-200), notiz: "Grippe" },
       { id: "abw2", personId: "m0", art: "krank", von: tag(-10), bis: tag(-9), notiz: "Erkältung" }],
@@ -187,6 +190,10 @@ async function neuerWeg(token) {
 }
 
 beforeAll(async () => {
+  /* Feste Uhr (nur Date; Timer, Raumsperre und Dateisystem bleiben echt): HEUTE und das „heute“ des Handlers können nicht über
+     Berliner Mitternacht auseinanderlaufen. Mitte Juni, weit von jeder Zeitumstellung. */
+  vi.useFakeTimers({ toFake: ["Date"] });
+  vi.setSystemTime(new Date("2026-06-15T10:00:00Z"));
   wurzel = await mkdtemp(path.join(tmpdir(), "centric-wp48-loeschlauf-"));
   process.env.CENTRIC_DATEN = wurzel;
   process.env.CENTRIC_ABLAGE = "dateien";
@@ -201,12 +208,14 @@ beforeAll(async () => {
   B = await import("../server/lib/bestand.mjs");
   G = await import("../server/lib/gestalt.mjs");
   A = await import("../server/lib/aufbewahrung.mjs");
+  L = await import("../server/lib/loeschlauf.mjs");
   ({ sitzungAnlegen } = await import("../server/lib/sitzungen.mjs"));
   Z = await import("../server/lib/zeiterfassung.mjs");
   HEUTE = Z.heuteBerlin();
   tag = (n) => Z.tagePlus(HEUTE, n);
 });
 afterAll(async () => {
+  vi.useRealTimers();
   delete process.env.CENTRIC_TEILSPEICHERUNG;
   if (wurzel) await rm(wurzel, { recursive: true, force: true });
 });
@@ -419,8 +428,8 @@ describe("4. Form, Vorschau, Idempotenz, Konflikte", () => {
     expect(v2.zahlen.plandaten.erfassung).toBe(0);
     expect(v2.zahlen.plandaten.einstempeln).toBe(0);
     expect(v2.zahlen.personen).toBe(0);
-    /* Review M1: Die neue Vorschau ist (wegen des eingefrorenen Ists eines abgeschlossenen, lohnexportierten Monats
-       jenseits der Frist) noch „fällig". Dreimal ihre Bestätigung: kein Lauf, kein Schreiben, kein Protokolleintrag. */
+    /* Review M1: Die neue Vorschau ist (wegen des eingefrorenen Ists eines Monats ohne Lohnexport jenseits der Frist;
+       der lohnexportierte Monat ist seit W9-Lohn 1 Lohnunterlage und zurückgehalten) noch „fällig". Dreimal ihre Bestätigung: kein Lauf, kein Schreiben, kein Protokolleintrag. */
     expect(v2.faellig).toBe(true);
     expect(v2.zahlen.plandaten.istEingefroren).toBeGreaterThan(0);
     for (let i = 0; i < 3; i++) {
@@ -470,8 +479,11 @@ describe("4. Form, Vorschau, Idempotenz, Konflikte", () => {
     const g = await gespeichert(r.raum);
     const b = kopie(g.bestand);
     b.mandanten[0].abweichungen[`b1|${tag(-900)}`] = "F";
-    await B.bestandSchreiben(laden(), r.raum, b, { erwarteterStand: g.stand, durch: "Pruefung" });
+    /* W188 (F36): Ein gewöhnlicher Schreibweg übernimmt keinen Eintrag jenseits der Plandatenfrist mehr (plandaten-frist.mjs);
+       der einzige Weg, auf dem so einer neu in die Ablage kommt, ist das Wiederherstellen (neue Epoche, Datenrettung). */
+    await B.bestandSchreiben(laden(), r.raum, b, { erwarteterStand: g.stand, durch: "Pruefung", neueEpoche: true });
     const vorher = await gespeichert(r.raum);
+    expect(vorher.bestand.mandanten[0].abweichungen).toHaveProperty(`b1|${tag(-900)}`);
     const e = await loeschlauf(r.token.LT, { bestaetigt: v.kennung });
     expect(e.status).toBe(409);
     expect(e.code).toBe("LOESCHLAUF_VORSCHAU_VERALTET");
@@ -553,5 +565,251 @@ describe("4. Form, Vorschau, Idempotenz, Konflikte", () => {
     /* Wiederhergestellt: nichts wurde geschrieben, dieselbe Vorschau gilt noch. */
     const v2 = await loeschlauf(r.token.LT, { vorschau: true });
     expect(v2.kennung).toBe(v.kennung);
+  });
+});
+
+describe("W248 Frühere Personalnummern beim Löschlauf", () => {
+  const FRUEH = "frueherePersonalnummern";
+  const AM = "2024-01-01T00:00:00.000Z";
+  const personVon = async (raum, id) => (await gespeichert(raum)).bestand.mandanten[0].personen.find((p) => p.id === id);
+  const raumMit = (felder) => neuerRaum({ aendern: (b) => {
+    b.mandanten[0].personen = b.mandanten[0].personen.map((p) => (felder[p.id] ? { ...p, angelegtAm: AM, ...felder[p.id] } : p));
+  } });
+  const ausfuehren = async (token) => {
+    const v = await loeschlauf(token, { vorschau: true });
+    expect(v.status).toBe(200);
+    const a = await loeschlauf(token, { bestaetigt: v.kennung });
+    expect([a.status, a.ausgefuehrt]).toEqual([200, true]);
+  };
+  const speichernMit = async (token, id, aendern) => {
+    const g = await anfrage("/api/bestand", { token });
+    const b = kopie(g.bestand);
+    b.mandanten[0].personen = b.mandanten[0].personen.map((p) => (p.id === id ? aendern(p) : p));
+    const put = await anfrage("/api/bestand", { methode: "PUT", token, rumpf: { bestand: b, etag: g.etag, durch: "Pruefung" } });
+    expect(put.status).toBe(200);
+  };
+
+  it("der Löschlauf entfernt Nummer und Liste, angelegtAm bleibt; eine volle Liste hält ihn nicht auf", async () => {
+    const voll = Array.from({ length: 200 }, (_, i) => `alt-${i}`);
+    for (const liste of [["alt-1"], voll]) {
+      const { raum, token } = await raumMit({ z1: { personalnummer: "Z-9", [FRUEH]: liste } });
+      await ausfuehren(token.LT);
+      const z = await personVon(raum, "z1");
+      expect([z.anonym, z.personalnummer, FRUEH in z, z.angelegtAm]).toEqual([true, "", false, AM]);
+    }
+  });
+
+  it("Umgehung: anonym per Speichern (auch vollständig) leert nichts — auch nicht durch einen Löschlauf danach", async () => {
+    const { raum, token } = await raumMit({ a1: { personalnummer: "A-2", [FRUEH]: ["a-1"] } });
+    await speichernMit(token.LT, "a1", (p) => ({ ...A.anonymisiere(p), [FRUEH]: [] }));
+    let a = await personVon(raum, "a1");
+    expect([a.anonym, a[FRUEH]]).toEqual([true, ["a-1", "a-2"]]);
+    await ausfuehren(token.LT);   // z1 ist fällig, a1 (ohne Austritt) nicht
+    a = await personVon(raum, "a1");
+    expect(a[FRUEH]).toEqual(["a-1", "a-2"]);
+  });
+
+  it("gespeichert anonym mit Rest und nach Frist: der nächste Löschlauf entfernt ihn", async () => {
+    const { raum, token } = await raumMit({ z1: { ...A.anonymisiere({ id: "z1" }), anonymSeit: tag(-5), [FRUEH]: ["alt-1", "z-9"] } });
+    const am = (await personVon(raum, "z1")).angelegtAm;
+    await ausfuehren(token.LT);
+    const z = await personVon(raum, "z1");
+    expect([FRUEH in z, z.anonymSeit, z.angelegtAm]).toEqual([false, tag(-5), am]);
+    /* Dieselbe Rechnung nutzt der Datenschutzlauf; ohne Rest ist niemand mehr fällig. */
+    const m = (await gespeichert(raum)).bestand.mandanten[0];
+    expect(A.vorschau(m, HEUTE).personen).toEqual([]);
+  });
+
+  it("Teilausführung (CENTRIC_LOESCHWEG_KONTROLLIERT): auch dort entfällt die Liste", async () => {
+    const vorher = process.env.CENTRIC_LOESCHWEG_KONTROLLIERT;
+    process.env.CENTRIC_LOESCHWEG_KONTROLLIERT = "true";
+    try {
+      const { raum, token } = await neuerRaum({ mitStandort: true, aendern: (b) => {
+        b.mandanten[0].personen = b.mandanten[0].personen.map((p) => (p.id === "z1" ? { ...p, personalnummer: "Z-9", [FRUEH]: ["alt-1"] } : p));
+      } });
+      await ausfuehren(token.LT);
+      const z = await personVon(raum, "z1");
+      expect([z.anonym, z.personalnummer, FRUEH in z]).toEqual([true, "", false]);
+    } finally {
+      if (vorher === undefined) delete process.env.CENTRIC_LOESCHWEG_KONTROLLIERT; else process.env.CENTRIC_LOESCHWEG_KONTROLLIERT = vorher;
+    }
+  });
+
+  /* W248b: Speicherweg. z1 ist am gespeicherten Stand fällig (Austritt vor 400 Tagen). */
+  const anonymisieren = (p) => A.anonymisiere(p);
+  const teilSpeichern = async (token, id, aendern) => {
+    const g = await anfrage("/api/bestand", { token });
+    const alt = g.bestand.mandanten[0].personen;
+    const personen = alt.map((p) => (p.id === id ? aendern(kopie(p)) : p));
+    const a = await anfrage("/api/bestand/teile", { methode: "POST", token, rumpf: { format: g.teile.format, epoche: g.teile.epoche,
+      kern: { personen: { basis: g.teile.versionen["kern:personen"], wert: personen } } } });
+    expect(a.status).toBe(200);
+  };
+
+  it("W248b: Einzelanonymisierung der Leitung (PUT, Teilweg) und Kundenrolle entfernt die Liste bei Fälligen; angelegtAm bleibt", async () => {
+    const voll = Array.from({ length: 200 }, (_, i) => `alt-${i}`);
+    for (const [wer, weg, liste] of [["LT", speichernMit, ["alt-1"]], ["LT", teilSpeichern, ["alt-1"]], ["KU", speichernMit, ["alt-1"]], ["LT", speichernMit, voll]]) {
+      const { raum, token } = await raumMit({ z1: { personalnummer: "Z-9", [FRUEH]: liste } });
+      await weg(token[wer], "z1", anonymisieren);
+      const z = await personVon(raum, "z1");
+      expect([wer, z.anonym, z.personalnummer, FRUEH in z, z.angelegtAm]).toEqual([wer, true, "", false, AM]);
+    }
+  });
+
+  it("W248b Umgehung: andere Rolle, behaltene Nummer, ohne anonym, ungültige Fristen — die Liste bleibt", async () => {
+    const faelle = [
+      ["LT", (p) => ({ ...anonymisieren(p), personalnummer: "Z-9" }), ["alt-1"]],
+      ["LT", (p) => ({ ...p, personalnummer: "", [FRUEH]: [] }), ["alt-1", "z-9"]],
+    ];
+    for (const [wer, aendern, erwartet] of faelle) {
+      const { raum, token } = await raumMit({ z1: { personalnummer: "Z-9", [FRUEH]: ["alt-1"] } });
+      await speichernMit(token[wer], "z1", aendern);
+      expect([wer, (await personVon(raum, "z1"))[FRUEH]]).toEqual([wer, erwartet]);
+    }
+    expect(L.speicherwegAnonym({ id: "m1", aufbewahrung: { stammdatenMonate: "x" }, personen: [{ id: "z1", austritt: tag(-400) }] },
+      { rolle: "leitung" }, HEUTE)).toBe(null);
+    const m = { id: "m1", personen: [{ id: "z1", austritt: tag(-400) }] };
+    expect([...L.speicherwegAnonym(m, { rolle: "kunde" }, HEUTE).personen]).toEqual(["z1"]);
+    for (const s of [{ rolle: "planer" }, { rolle: "betreiber" }, { rolle: "leitung", nurSicherung: true }])
+      expect(L.speicherwegAnonym(m, s, HEUTE)).toBe(null);
+  });
+
+  it("W248b Umgehung: nicht fällig, selbstgesetztes anonym, mitgeschickter Austritt oder verkürzte Frist bewirken nichts", async () => {
+    for (const [austritt, mit] of [
+      [undefined, {}], [tag(-10), {}],
+      [undefined, { austritt: tag(-900), status: "ausgeschieden" }], [tag(-10), { austritt: tag(-900) }],
+    ]) {
+      const { raum, token } = await raumMit({ a1: { personalnummer: "A-2", [FRUEH]: ["a-1"], ...(austritt ? { austritt } : {}) } });
+      await speichernMit(token.LT, "a1", (p) => ({ ...anonymisieren(p), ...mit, [FRUEH]: ["x"], anonymSeit: tag(-900) }));
+      expect((await personVon(raum, "a1"))[FRUEH]).toEqual(["a-1", "a-2"]);
+    }
+    /* Frist in derselben Anfrage verkürzt: gerechnet wird mit der gespeicherten (6 Monate). */
+    const { raum, token } = await raumMit({ a1: { personalnummer: "A-2", [FRUEH]: ["a-1"], austritt: tag(-100) } });
+    const g = await anfrage("/api/bestand", { token: token.LT });
+    const b = kopie(g.bestand);
+    b.mandanten[0].aufbewahrung = { ...b.mandanten[0].aufbewahrung, stammdatenMonate: 1 };
+    b.mandanten[0].personen = b.mandanten[0].personen.map((p) => (p.id === "a1" ? anonymisieren(p) : p));
+    expect((await anfrage("/api/bestand", { methode: "PUT", token: token.LT, rumpf: { bestand: b, etag: g.etag, durch: "Pruefung" } })).status).toBe(200);
+    expect((await personVon(raum, "a1"))[FRUEH]).toEqual(["a-1", "a-2"]);
+  });
+
+  /* W248b Leistung: Der Speicherweg wählt nur Personen aus. Die Auswahl muss die von vorschau() sein. Fest 2026-06-15. */
+  it("W248b: Auswahl des Speicherwegs gleich vorschau() in jedem Fall, ohne die Plandaten anzufassen", () => {
+    expect(HEUTE).toBe("2026-06-15");
+    const personen = [
+      null,
+      { id: "ohne" },
+      { id: "leer", austritt: "" },
+      { id: "faellig", austritt: "2025-01-01" },
+      { id: "stichtag", austritt: "2025-12-15" },
+      { id: "stichtag-zeit", austritt: "2025-12-15T23:59:59Z" },
+      { id: "danach", austritt: "2025-12-16" },
+      { id: "kuenftig", austritt: "2027-01-01" },
+      { id: "anonym", anonym: true, austritt: "2025-01-01" },
+      { id: "anonym-leere-liste", anonym: true, austritt: "2025-01-01", [FRUEH]: [] },
+      { id: "anonym-rest", anonym: true, austritt: "2025-01-01", [FRUEH]: ["alt"] },
+      { id: "anonym-rest-in-frist", anonym: true, austritt: "2026-05-01", [FRUEH]: ["alt"] },
+      { id: "anonym-rest-ohne-austritt", anonym: true, [FRUEH]: ["alt"] },
+    ];
+    const grund = ["faellig", "stichtag", "stichtag-zeit", "anonym-rest"];
+    for (const [aufbewahrung, erwartet] of [
+      [undefined, grund],
+      [{ stammdatenMonate: 6 }, grund],
+      [{ stammdatenMonate: "6" }, grund],
+      [{ stammdatenMonate: 1 }, ["faellig", "stichtag", "stichtag-zeit", "danach", "anonym-rest", "anonym-rest-in-frist"]],
+      [{ stammdatenMonate: 18 }, []],
+      [{ stammdatenMonate: 6, plandatenMonate: 1, gruendeMonate: 1 }, grund],
+    ]) {
+      const m = { id: "m1", personen, ...(aufbewahrung ? { aufbewahrung } : {}) };
+      const aus = L.speicherwegAnonym(m, { rolle: "leitung" }, HEUTE);
+      expect(aus ? [...aus.personen] : [], JSON.stringify(aufbewahrung)).toEqual(erwartet);
+      expect(A.faelligePersonen(m, HEUTE)).toEqual(A.vorschau(m, HEUTE).personen);
+      if (aus) expect(aus.mandantId).toBe("m1");
+    }
+    for (const m of [{ id: "m1", personen: [] }, { id: "m1", personen: [{ id: "x" }] }])
+      expect(L.speicherwegAnonym(m, { rolle: "leitung" }, HEUTE)).toBe(null);
+    for (const m of [null, { id: "m1" }]) expect(L.speicherwegAnonym(m, { rolle: "leitung" }, HEUTE)).toBe(null);
+    /* Gelesen werden nur Kennung, Personen, Fristen und (F23) Abschlussmonate; das eingefrorene Ist nur je Schlüssel
+       „Person|Monat“ nachgeschlagen, nie durchlaufen — kein Durchlauf über ein Feld, das mit den Plandaten wächst. */
+    const gelesen = new Set();
+    const durchlaufen = [];
+    const ist = new Proxy({}, { ownKeys: (z) => { durchlaufen.push("istEingefroren"); return Reflect.ownKeys(z); } });
+    const spaeher = new Proxy({ id: "m1", personen, abweichungen: {}, erfassung: {}, einstempeln: {}, istEingefroren: ist,
+      monatsabschluss: { "2026-04": { abgeschlossen: true } } },
+    { get: (z, k) => { gelesen.add(k); return z[k]; }, has: (z, k) => { gelesen.add(k); return k in z; } });
+    expect(L.speicherwegAnonym(spaeher, { rolle: "leitung" }, HEUTE)).not.toBe(null);
+    expect([...gelesen].sort()).toEqual(["aufbewahrung", "id", "istEingefroren", "monatsabschluss", "personen"]);
+    expect(durchlaufen).toEqual([]);
+  });
+
+  it("W248b: erst wenn der Austritt gespeichert und fällig ist, entfernt das nächste Speichern die Liste", async () => {
+    const { raum, token } = await raumMit({ a1: { personalnummer: "A-2", [FRUEH]: ["a-1"] } });
+    await speichernMit(token.LT, "a1", (p) => ({ ...anonymisieren(p), austritt: tag(-900), status: "ausgeschieden" }));
+    expect((await personVon(raum, "a1"))[FRUEH]).toEqual(["a-1", "a-2"]);
+    await speichernMit(token.LT, "a1", (p) => p);
+    expect(FRUEH in (await personVon(raum, "a1"))).toBe(false);
+  });
+
+  it("W248b Umgehung: fremder Betrieb — weder dessen Fällige noch dessen Fälligkeit zählt", async () => {
+    const { raum, token } = await neuerRaum({ aendern: (b) => {
+      for (const [i, extra] of [[0, {}], [1, { austritt: tag(-400) }]])
+        b.mandanten[i].personen = b.mandanten[i].personen.map((p) => (p.id === "a1" ? { ...p, personalnummer: "A-2", [FRUEH]: ["a-1"], ...extra } : p));
+    } });
+    /* a1 ist nur im fremden Betrieb m2 fällig. */
+    await speichernMit(token.LT, "a1", anonymisieren);
+    const [m1, m2] = (await gespeichert(raum)).bestand.mandanten;
+    expect(m1.personen.find((p) => p.id === "a1")[FRUEH]).toEqual(["a-1", "a-2"]);
+    expect(m2.personen.find((p) => p.id === "a1")).toMatchObject({ personalnummer: "A-2", [FRUEH]: ["a-1"] });
+  });
+
+  /* F23 (b/c): Stehen Personalangaben `nm` einer fälligen Person im eingefrorenen Ist eines abgeschlossenen Monats, hält der
+     Löschlauf ihre Anonymisierung zurück (ohne Schalter: alles oder nichts, MONAT_ABGESCHLOSSEN; mit Teilausführung:
+     Kategorie `stamm`). Der Speicherweg darf dann die früheren Nummern ebenso wenig unwiderruflich entfernen. */
+  const mitNmImAbschluss = (b) => {
+    const m = b.mandanten[0];
+    m.personen = m.personen.map((p) => (p.id === "z1" ? { ...p, personalnummer: "Z-9", [FRUEH]: ["alt-1"] } : p));
+    /* Monatseintrag „Person|JJJJ-MM“ wie isteinfrieren.mjs; der Monat vor 40 Tagen ist abgeschlossen. */
+    m.istEingefroren = { ...m.istEingefroren, [`z1|${tag(-40).slice(0, 7)}`]: { s: 160, ig: 7.5, nm: ["Z-9", "Nz1", "V"] } };
+  };
+
+  it("F23: Sperre im abgeschlossenen Monat — die anderen Wege halten die Liste, der Speicherweg auch", async () => {
+    /* Rechnung: Teilplan sperrt `stamm`, der Speicherweg nennt z1 nicht. */
+    const b = { mandanten: [betrieb("m1", "Haus")] };
+    mitNmImAbschluss(b);
+    const m = G.personenAngleichen(b).mandanten[0];
+    const tp = L.loeschlaufTeilplan(m, HEUTE, { roh: m });
+    expect(tp.gesperrt && [...tp.gesperrt]).toEqual(["stamm"]);
+    const aus = L.speicherwegAnonym(m, { rolle: "leitung" }, HEUTE);
+    expect(aus).toBe(null);                                  // z1 ist die einzige Fällige
+    /* Keine Sperre, z1 bleibt fällig: ohne `nm` im abgeschlossenen Monat, `nm` schon anonym, `nm` nur im offenen Monat. */
+    const k = `z1|${tag(-40).slice(0, 7)}`;
+    const anonymNm = ["z1", A.anonymisiere({ id: "z1" }).nachname, ""];
+    for (const [fall, aendern] of [
+      ["ohne nm", (x) => { x.istEingefroren = { ...x.istEingefroren }; delete x.istEingefroren[k]; }],
+      ["nm anonym", (x) => { x.istEingefroren = { ...x.istEingefroren, [k]: { ...x.istEingefroren[k], nm: anonymNm } }; }],
+      ["Monat offen", (x) => { x.monatsabschluss = { ...x.monatsabschluss, [k.slice(3)]: { ...x.monatsabschluss[k.slice(3)], abgeschlossen: false } }; }],
+    ]) {
+      const x = kopie(m);
+      aendern(x);
+      expect([fall, [...(L.speicherwegAnonym(x, { rolle: "leitung" }, HEUTE)?.personen || [])]]).toEqual([fall, ["z1"]]);
+      if (fall !== "Monat offen") expect([fall, "nichtZuordenbar" in L.loeschlaufTeilplan(x, HEUTE, { roh: x }) ? null : [...L.loeschlaufTeilplan(x, HEUTE, { roh: x }).gesperrt]]).toEqual([fall, []]);
+    }
+
+    /* Löschlauf der Leitung ohne Schalter: alles oder nichts — die Liste bleibt. */
+    let r = await neuerRaum({ aendern: mitNmImAbschluss });
+    const v = await loeschlauf(r.token.LT, { vorschau: true });
+    expect(v.zahlen.gesperrt).toBe(1);
+    expect((await personVon(r.raum, "z1"))[FRUEH]).toEqual(["alt-1"]);
+    /* Speicherweg (Einzelanonymisierung der Leitung und der Kundenrolle, PUT): anonym ja, die Liste bleibt mit der bisherigen Nummer. */
+    for (const wer of ["LT", "KU"]) {
+      r = await neuerRaum({ aendern: mitNmImAbschluss });
+      await speichernMit(r.token[wer], "z1", anonymisieren);
+      const z = await personVon(r.raum, "z1");
+      expect([wer, z.anonym, z[FRUEH]]).toEqual([wer, true, ["alt-1", "z-9"]]);
+    }
+    /* Teilweg ebenso. */
+    r = await neuerRaum({ aendern: mitNmImAbschluss });
+    await teilSpeichern(r.token.LT, "z1", anonymisieren);
+    expect((await personVon(r.raum, "z1"))[FRUEH]).toEqual(["alt-1", "z-9"]);
   });
 });

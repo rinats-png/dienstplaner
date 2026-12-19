@@ -115,7 +115,7 @@ describe("Gerät: Grund der fehlenden Position (B4, B16 „Geo Gerät“)", () =
     expect([koordMitGrund(null), koordMitGrund(null, ""), koordMitGrund(null, 5)]).toEqual([null, null, null]);
     /* Beide Aufrufstellen (Stempeluhr, mobile Fläche) reichen den Grund weiter. */
     const app = appQuelle();
-    expect(app.match(/positionHolen\(geoAn, \((?:k|koord), grund\) => \{ const ort = koordMitGrund\(/g) || []).toHaveLength(2);
+    expect(app.match(/positionHolen\(geoAn, \((?:k|koord), grund\) =>\s*\{\s*const ort = koordMitGrund\(/g) || []).toHaveLength(2);
   });
   it("speicher.stempeln sendet den Grund, aber nie zusammen mit einer Koordinate", async () => {
     const SP = await import("../src/speicher.js");

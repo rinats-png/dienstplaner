@@ -1,3 +1,6 @@
+import { rechtstextStand } from "../lib/einwilligung.mjs";
+import { schichtmodellWirkungAn, schichtmodellWirkungAb, schichtmodellWirkungAbRoh, SCHICHTMODELL_WIRKUNG_FRUEHESTENS,
+  schichtmodellWirkungBetriebStichtag } from "../lib/schalter.mjs";
 import { smtpStatus } from "../lib/post-smtp.mjs";
 import { getStore } from "../lib/ablage.mjs";
 import { randomBytes } from "node:crypto";
@@ -6,19 +9,27 @@ import { mailbestaetigungWarnung } from "../lib/mailbestaetigung.mjs";
 import { rollenPflicht, rollenPflichtUnerwartet } from "../lib/betreiber-zweifaktor.mjs";
 import { bremse, entlasten, kennung, herkunftErlaubt, zuVielAntwort,
   protokoll, GRENZEN, xffOhneVertrauen } from "../lib/schutz.mjs";
-import { ablageSchluessel } from "../lib/codes.mjs";
+import { ablageSchluessel, erstanmeldefrist } from "../lib/codes.mjs";
 import { kontoSchreiben, kontoAendern, alleKonten, raumUebersicht } from "../lib/konten.mjs";
-import { bestandLesen } from "../lib/bestand.mjs";
+import { bestandLesen, raumBelegt } from "../lib/bestand.mjs";
+import { neueRaumKennung, expliziteKennungFehler } from "../lib/raumkennung.mjs";
+import { wirkungsbeginnUebersicht, wirkungsVorpruefungBetrieb, wirkungsfreigabeWarnungen } from "../lib/schichtmodell-sperre.mjs";
+import { kalenderUmstellungWarnungen } from "../lib/schalter.mjs";
+import { MARKE, datenrettungFreigeben, DATENRETTUNG_GRUND, DATENRETTUNG_WIRKUNG } from "../lib/sicherungen.mjs";
+import { betriebstag } from "../lib/betriebszeit.mjs";
 import { ROLLEN_VERGEBBAR, rolleVergebbar } from "../lib/rechte.mjs";
 import { betriebFuerNeuenCode, bindungsVorschau } from "../lib/erstbefuellung.mjs";
+import { aktivePerson } from "../lib/personengueltig.mjs";
+import { heuteBerlin } from "../lib/zeiterfassung.mjs";
 import { raumLage, ersteinrichtungVermerken, neueZugaengeErlaubt, KUNDENRAUM_TEXT } from "../lib/kundenraumschutz.mjs";
 import { zuTief, zuTiefRumpf } from "../lib/rumpftiefe.mjs";
 import { erstleitungAusstellen, erstleitungVermerk, erstleitungEingerichtet, erstleitungRegimeVermerken }
   from "../lib/erstleitung.mjs";
-import { verwalterPruefen, verwalterAnlegen, verwalterListe, verwalterSperren, verwalterAktiv,
+import { verwalterPruefen, verwalterAnlegen, verwalterListe, verwalterSperren, verwalterAktiv, verwalterAblaufLage,
   verwalterZweifaktorIrgendwo, VerwalterBuchFehler }
   from "../lib/verwalter.mjs";
-import { zweifaktorStand, zweifaktorBeginnen, zweifaktorBestaetigen, zweifaktorPruefen,
+import { z10Sicherungsnachweis } from "../lib/widerrufbuchsicherung.mjs";
+import { abloesebuchWirksam, zweifaktorStand, zweifaktorBeginnen, zweifaktorBestaetigen, zweifaktorPruefen,
   zweifaktorAbschalten, nachweisAusstellen, zweifaktorMoeglich, wiederherstellungNeu } from "../lib/zweifaktor.mjs";
 
 /* ==========================================================================
@@ -29,9 +40,11 @@ import { zweifaktorStand, zweifaktorBeginnen, zweifaktorBestaetigen, zweifaktorP
    Aufruf einmalig nach dem ersten Deployment:
      curl -X POST https://<site>/einrichten \
        -H "content-type: application/json" \
-       -d '{"verwaltung":"<CENTRIC_ADMIN>","name":"Nordwacht","bestand":"nordwacht"}'
+       -d '{"verwaltung":"<CENTRIC_ADMIN>","name":"Nordwacht","bestand":"neu"}'
    ========================================================================== */
 
+/* S-8 Nachtrag: in der Spur nur die Kennung des Verwalters (v:<8 Hex> oder „ursprung“), kein Name. */
+const verwalterKennung = (/** @type {any} */ wer) => (wer && wer.kennung ? `v:${wer.kennung}` : "v:unbekannt");
 const store = () => getStore({ name: "centric", consistency: "strong" });
 const antwort = (d, status = 200) => new Response(JSON.stringify(d, null, 2),
   { status, headers: { "content-type": "application/json; charset=utf-8", "cache-control": "no-store" } });
@@ -39,7 +52,7 @@ const antwort = (d, status = 200) => new Response(JSON.stringify(d, null, 2),
 export default async (req) => {
   const url = new URL(req.url);
   const pfad = url.pathname.replace(/^\/einrichten\/?/, "");
-  if (!["", "verwalter", "umgebung", "uebersicht", "bindung", "zweifaktor"].includes(pfad))
+  if (!["", "verwalter", "umgebung", "uebersicht", "wirkungsbeginn", "wirkungsvorpruefung", "bindung", "zweifaktor", "datenrettung"].includes(pfad))
     return antwort({ fehler: "Unbekannter Pfad." }, 404);
   if (pfad === "" && req.method !== "POST") return antwort({ fehler: "Nur POST." }, 405);
 
@@ -59,9 +72,12 @@ export default async (req) => {
 
   let body;
   try { body = req.method === "GET" ? {} : await req.json(); } catch { body = {}; }
+  /* Nur ein JSON-Objekt ist ein Rumpf; alles andere (null, Zahl, Liste, Text) zählt wie ein leerer —
+     dann fehlt der Schlüssel, und die Prüfung unten antwortet. */
+  if (!body || typeof body !== "object" || Array.isArray(body)) body = {};
   /* WP-19.5 Nachtrag (Review #505 A1): Tiefendeckel vor jeder Verwendung des Rumpfs. */
   if (zuTief(body)) return antwort(zuTiefRumpf(), 400);
-  const { name, bestand, rolle, person, betrieb, hinweis, demo, gruppe } = body || {};
+  const { name, bestand: bestandAngabe, rolle, person, betrieb, hinweis, demo, gruppe } = body || {};
 
   /* Der Schlüssel darf im Rumpf stehen (wie bisher) oder im Kopf. GET kennt
      keinen Rumpf — ohne den Kopf ließe sich die Liste gar nicht abrufen. */
@@ -113,7 +129,8 @@ export default async (req) => {
   /* WP-32d (Review 1): In der Auslieferung ist der zweite Faktor auch für Verwalterschlüssel Pflicht — sonst legte
      der Schlüssel allein einen Betreibercode an und richtete dessen Faktor selbst ein. */
   const zfPflichtUmgebung = istProduktion() || (process.env.CENTRIC_ZWEIFAKTOR_PFLICHT || "").trim() === "1";
-  const zfVerwalterAenderung = pfad === "verwalter" && (req.method === "POST" || req.method === "DELETE");
+  const zfVerwalterAenderung = (pfad === "verwalter" && (req.method === "POST" || req.method === "DELETE"))
+    || pfad === "datenrettung";                                             // W78 P6 (5): nur mit frischem Code, nie mit Nachweis
   const zfKennungen = [`v:${wer.zweifaktorId.slice(0, 16)}`, k];
   /** Bremse für Code-Versuche: je Schlüssel und je Herkunft, fail-closed. */
   const zfBremse = async () => {
@@ -143,7 +160,7 @@ export default async (req) => {
   if (zfStand.aktiv && !zfNeu) {
     const nurCode = zfAbschalten || zfAktion === "nachweis" || zfVerwalterAenderung;
     if (!zfCode && (nurCode || !zfNachweis)) {
-      await protokoll("zweifaktor", k, "abgewiesen", `fehlt · ${wer.name}`);
+      await protokoll("zweifaktor", k, "abgewiesen", `fehlt · ${verwalterKennung(wer)}`);
       return antwort({ fehler: nurCode
         ? "Dafür ist ein frischer Code aus der App nötig."
         : "Für diesen Schlüssel ist ein zweiter Faktor eingerichtet. Bitte den Code aus der App mitschicken.",
@@ -153,17 +170,23 @@ export default async (req) => {
     const p = await zweifaktorPruefen(s0, wer.zweifaktorId,
       { code: zfCode || undefined, nachweis: zfNachweis || undefined, nachweisErlaubt: !nurCode });
     if (!p.ok) {
+      /* W13 Low: Ablösebuch nicht prüfbar („buch“) oder Pfeffer fehlt („pfeffer“): nicht „falsch“, sondern 503 —
+         nichts ist entschieden, und der Faktor des Verwalters ist nicht schuld. */
+      if (p.grund === "buch" || p.grund === "pfeffer") {
+        await protokoll("zweifaktor", k, "fehler", `nicht prüfbar (${p.grund}) · ${verwalterKennung(wer)}`);
+        return antwort({ fehler: "Der zweite Faktor lässt sich gerade nicht prüfen. Bitte später erneut versuchen." }, 503);
+      }
       await new Promise((r) => setTimeout(r, 400));
-      await protokoll("zweifaktor", k, "abgewiesen", `${p.grund} · ${wer.name}`);
+      await protokoll("zweifaktor", k, "abgewiesen", `${p.grund} · ${verwalterKennung(wer)}`);
       return antwort({ fehler: p.grund === "wiederholt"
         ? "Dieser Code wurde schon verwendet. Bitte den nächsten abwarten."
         : "Der zweite Faktor stimmt nicht.", zweifaktor: "falsch" }, 401);
     }
     if (zfCode) await zfEntlasten();
     if (p.art === "wiederherstellung")
-      await protokoll("zweifaktor", k, "erfolg", `Wiederherstellungscode verbraucht · ${wer.name}`);
+      await protokoll("zweifaktor", k, "erfolg", `Wiederherstellungscode verbraucht · ${verwalterKennung(wer)}`);
   } else if (zfPflicht && pfad !== "zweifaktor") {
-    await protokoll("zweifaktor", k, "abgewiesen", `Pflicht, nicht eingerichtet · ${wer.name}`);
+    await protokoll("zweifaktor", k, "abgewiesen", `Pflicht, nicht eingerichtet · ${verwalterKennung(wer)}`);
     return antwort({ fehler: "Ein zweiter Faktor ist Pflicht und für diesen Schlüssel noch nicht "
       + "eingerichtet. Zuerst unter /einrichten/zweifaktor einrichten.", zweifaktor: "einrichten" }, 403);
   }
@@ -185,7 +208,7 @@ export default async (req) => {
         return antwort({ fehler: "Abschalten gerade nicht möglich — die Ablage antwortet nicht. "
           + "Der zweite Faktor bleibt eingerichtet." }, 503);
       }
-      await protokoll("zweifaktor", k, "erfolg", `abgeschaltet · ${wer.name}`);
+      await protokoll("zweifaktor", k, "erfolg", `abgeschaltet · ${verwalterKennung(wer)}`);
       return antwort({ ok: true, aktiv: false });
     }
 
@@ -198,7 +221,7 @@ export default async (req) => {
       if (erg.fehler === "pfeffer") return antwort({ fehler: "CENTRIC_PFEFFER fehlt. Ohne ihn lässt "
         + "sich das Geheimnis nicht verschlüsselt ablegen." }, 503);
       if (erg.fehler) return antwort({ fehler: "Der zweite Faktor ist schon eingerichtet." }, 409);
-      await protokoll("zweifaktor", k, "erfolg", `Einrichtung begonnen · ${wer.name}`);
+      await protokoll("zweifaktor", k, "erfolg", `Einrichtung begonnen · ${verwalterKennung(wer)}`);
       return antwort({ ok: true, geheimnis: erg.geheimnis, otpauth: erg.otpauth,
         hinweis: "Geheimnis und Adresse erscheinen genau einmal. In der App erfassen und "
           + "mit dem ersten Code bestätigen (aktion: bestaetigen)." });
@@ -212,15 +235,15 @@ export default async (req) => {
       const erg = await zweifaktorBestaetigen(s0, id, zfCode);
       if (erg.fehler === "pfeffer") return antwort({ fehler: "Das Geheimnis lässt sich nicht "
         + "entschlüsseln (CENTRIC_PFEFFER fehlt oder wurde geändert). Neu beginnen." }, 503);
-      if (erg.fehler === "epoche") return antwort({ fehler: "Der zweite Faktor lässt sich gerade nicht prüfen. "
+      if (erg.fehler === "epoche" || erg.fehler === "buch") return antwort({ fehler: "Der zweite Faktor lässt sich gerade nicht prüfen. "
         + "Bitte später erneut versuchen." }, 503);
       if (erg.fehler) {
         await new Promise((r) => setTimeout(r, 400));
-        await protokoll("zweifaktor", k, "abgewiesen", `Bestätigung · ${wer.name}`);
+        await protokoll("zweifaktor", k, "abgewiesen", `Bestätigung · ${verwalterKennung(wer)}`);
         return antwort({ fehler: "Der Code stimmt nicht.", zweifaktor: "falsch" }, 401);
       }
       await zfEntlasten();
-      await protokoll("zweifaktor", k, "erfolg", `eingerichtet · ${wer.name}`);
+      await protokoll("zweifaktor", k, "erfolg", `eingerichtet · ${verwalterKennung(wer)}`);
       return antwort({ ok: true, aktiv: true, wiederherstellung: erg.wiederherstellung,
         hinweis: "Die Wiederherstellungscodes erscheinen genau einmal. Jeder gilt einmal. "
           + "Gespeichert ist nur ihre Prüfsumme." });
@@ -251,7 +274,7 @@ export default async (req) => {
         return antwort({ fehler: "Der zweite Faktor lässt sich gerade nicht prüfen. "
           + "Bitte später erneut versuchen." }, 503);
       }
-      if (!r.ok && (r.fehler === "pfeffer" || r.fehler === "epoche"))
+      if (!r.ok && (r.fehler === "pfeffer" || r.fehler === "epoche" || r.fehler === "buch"))   // W13 Low: Ablösebuch nicht prüfbar
         return antwort({ fehler: "Der zweite Faktor lässt sich gerade nicht prüfen. "
           + "Bitte später erneut versuchen." }, 503);
       if (!r.ok) {
@@ -310,7 +333,7 @@ export default async (req) => {
         return antwort({ fehler: "Bitte einen Namen angeben." }, 400);
       const erg = await verwalterAnlegen(s0, {
         name: body.neuerName, email: body.email, tage: body.tage, durch: wer.name });
-      await protokoll("verwalter", k, "angelegt", `${body.neuerName} durch ${wer.name}`);
+      await protokoll("verwalter", k, "angelegt", `v:${erg.kennung} durch ${verwalterKennung(wer)}`);
       return antwort({ ok: true, ...erg, name: String(body.neuerName).trim(),
         hinweis: "Dieser Schlüssel erscheint genau einmal. Gespeichert ist nur seine "
           + "Prüfsumme." });
@@ -326,12 +349,12 @@ export default async (req) => {
       catch (e) {
         if (!(e instanceof VerwalterBuchFehler)) throw e;
         /* E-M6: Die Sperre wirkt (Ablage), nur das Widerrufbuch fehlt — laut melden, nie still. */
-        await protokoll("verwalter", k, "fehler", `Widerruf wirksam, Widerrufbuch nicht beschrieben: ${body.kennung} durch ${wer.name}`);
+        await protokoll("verwalter", k, "fehler", `Widerruf wirksam, Widerrufbuch nicht beschrieben: ${body.kennung} durch ${verwalterKennung(wer)}`);
         return antwort({ fehler: "Widerruf wirksam, Widerrufbuch nicht beschrieben.", widerrufWirksam: true, gesperrt: e.gesperrt,
           text: "Der Schlüssel ist gesperrt. Dass er nach dem Zurückspielen einer älteren Sicherung gesperrt bleibt, holt der "
             + "nächste Serverstart nach (BEREITSTELLUNG.md §5.4)." }, 503);
       }
-      await protokoll("verwalter", k, "gesperrt", `${body.kennung} durch ${wer.name}`);
+      await protokoll("verwalter", k, "gesperrt", `${body.kennung} durch ${verwalterKennung(wer)}`);
       return antwort({ ok: true, gesperrt: n });
     }
     return antwort({ fehler: "Nur GET, POST oder DELETE." }, 405);
@@ -384,6 +407,62 @@ export default async (req) => {
         + "(also über einen Proxy). Alle Nutzer zählen unter der Adresse des Proxys — die Bremse "
         + "je Herkunft träfe alle gemeinsam. Netz des Caddy-Containers eintragen.");
 
+    /* Betriebsbereitschaft der mailabhängigen öffentlichen Wege (Betreiberentscheidung 2026-12-02): „an“ heißt nicht „betriebsbereit“.
+       Registrierung und Kontowiederherstellung gelten erst mit funktionierendem Mailweg als bereit (SMTP konfiguriert, oder Resend-Schlüssel
+       mit eigener, nicht-Sandbox-Absenderadresse). Nie ein Wert, nur ja/nein. */
+    const mailweg = smtp === "konfiguriert" || (gesetzt("RESEND_API_KEY") && !!absender && !sandbox);
+    const schalterAn = { registrierung: process.env.CENTRIC_PUBLIC_REGISTRATION === "true",
+      kontowiederherstellung: (process.env.CENTRIC_KONTOWIEDERHERSTELLUNG || "").trim() === "1" };
+    /* Z10 (W27, Low-1): dieselbe Prüfung wie der Weg (kontowiederherstellung-zugang.mjs): Schalter UND wirksames
+       Ablösebuch (gebunden, jetzt prüfbar). Nur lesend — kein Fall, kein Bucheintrag. */
+    const abloesebuchAn = process.env.CENTRIC_ABLOESEBUCH === "true";
+    let z10Buch = "aus";
+    if (schalterAn.kontowiederherstellung && abloesebuchAn) {
+      try { z10Buch = await abloesebuchWirksam(s0); } catch { z10Buch = "buch"; }
+    }
+    /* W51: dieselbe Nachweisprüfung wie der Weg (geprüfte Widerrufbuch-Sicherung, fail-closed). */
+    let z10Nachweis = { ok: false, grund: "aus" };
+    if (schalterAn.kontowiederherstellung && abloesebuchAn && z10Buch === "ok") {
+      try { z10Nachweis = await z10Sicherungsnachweis(); } catch { z10Nachweis = { ok: false, grund: "status-fehlt" }; }
+    }
+    const betriebsbereit = {
+      mailweg,
+      registrierung: { schalterAn: schalterAn.registrierung, betriebsbereit: schalterAn.registrierung && mailweg && rechtstextStand() !== null },
+      /* Z10 (W27): ohne wirksames Ablösebuch (CENTRIC_ABLOESEBUCH=true) bleibt der Verlustweg geschlossen (fail-closed). */
+      kontowiederherstellung: { schalterAn: schalterAn.kontowiederherstellung,
+        betriebsbereit: schalterAn.kontowiederherstellung && mailweg && abloesebuchAn && z10Buch === "ok" && z10Nachweis.ok },
+    };
+    if (schalterAn.registrierung && !mailweg)
+      warnungen.push("Die öffentliche Registrierung ist eingeschaltet, aber der Mailweg funktioniert nicht (SMTP oder RESEND_API_KEY mit eigener Absenderadresse fehlt): nicht betriebsbereit.");
+    /* SELBSTSTART-1: Ohne freigegebenen Rechtstextstand bleibt die öffentliche Anlage geschlossen (lib/einwilligung.mjs). */
+    if ((schalterAn.registrierung || process.env.CENTRIC_SELBSTSTART === "true") && rechtstextStand() === null)
+      warnungen.push("Selbststart oder Registrierung ist eingeschaltet, aber kein Rechtstextstand ist freigegeben (FREIGEGEBENER_STAND, server/lib/einwilligung.mjs): die öffentliche Anlage bleibt geschlossen.");
+    if (schalterAn.kontowiederherstellung && !mailweg)
+      warnungen.push("Die Kontowiederherstellung ist eingeschaltet, aber der Mailweg funktioniert nicht: nicht betriebsbereit.");
+    if (schalterAn.kontowiederherstellung && !abloesebuchAn)
+      warnungen.push("Die Kontowiederherstellung ist eingeschaltet, aber CENTRIC_ABLOESEBUCH=true fehlt: der Verlustweg bleibt geschlossen.");
+    else if (schalterAn.kontowiederherstellung && z10Buch === "aus")
+      warnungen.push("Die Kontowiederherstellung ist eingeschaltet, aber das Ablösebuch ist nicht gebunden (NODE_ENV nicht production?): "
+        + "der Verlustweg bleibt geschlossen (403).");
+    else if (schalterAn.kontowiederherstellung && z10Buch === "buch")
+      warnungen.push("Die Kontowiederherstellung ist eingeschaltet, aber das Ablösebuch ist nicht prüfbar (Buch, Siegel, Rücksprung oder "
+        + "CENTRIC_WIDERRUFBUCH_SICHERUNG_STATUS): der Verlustweg antwortet 503.");
+    else if (schalterAn.kontowiederherstellung && !z10Nachweis.ok)
+      warnungen.push(`Die Kontowiederherstellung ist eingeschaltet, aber die Widerrufbuch-Sicherung nicht nachgewiesen (${
+        "grund" in z10Nachweis ? z10Nachweis.grund : "?"}): der Verlustweg antwortet 503 (docs/acc45/S6-WIDERRUFBUCH-BETREIBERSCHRITTE.md).`);
+    /* P2-27 (Variante B): Planwirkung nur mit gültigem Stichtag — sonst wirkt der Schalter nicht (fail-closed). */
+    if (schichtmodellWirkungAn() && schichtmodellWirkungAb() === null)
+      warnungen.push(schichtmodellWirkungAbRoh() === null
+        ? "CENTRIC_SCHICHTMODELL_WIRKUNG ist gesetzt, aber CENTRIC_SCHICHTMODELL_WIRKUNG_AB fehlt oder ist kein Kalendertag (JJJJ-MM-TT): die Planwirkung ist AUS."
+        /* E-9 (2026-12-03): nur der Erste eines Monats, frühestens SCHICHTMODELL_WIRKUNG_FRUEHESTENS. */
+        : `CENTRIC_SCHICHTMODELL_WIRKUNG_AB muss der Erste eines Monats sein, frühestens ${SCHICHTMODELL_WIRKUNG_FRUEHESTENS} (Betreiberentscheidung E-9): die Planwirkung ist AUS.`);
+    /* W71 P6 (1): Planwirkung an, aber kein Betrieb freigegeben bzw. ungültige Einträge der Freigabeliste. */
+    warnungen.push(...wirkungsfreigabeWarnungen());
+    /* W80 F6 Nacharbeit (1): Stichtage der Kalender-Umstellung — ungültig, zu früh, widersprüchlich, Schalter ohne Stichtag. */
+    warnungen.push(...kalenderUmstellungWarnungen());
+    /* W55: Ablauf des Verwalterzugangs (längster aktiver Schlüssel); ab 21 Tagen vorher ein Hinweis — nie ein Fehler. */
+    const verwalterablauf = verwalterAblaufLage(await verwalterListe(s0));
+    if (verwalterablauf.hinweis) warnungen.push(verwalterablauf.hinweis);
     /* SI-P4, Review-Auflage N4: Der Schalter kennt nur „1“. Ein anderer Wert schaltet die Pflicht NICHT ein. */
     if (rollenPflichtUnerwartet())
       warnungen.push("CENTRIC_ROLLEN_ZWEIFAKTOR_PFLICHT hat einen unerwarteten Wert. Nur „1“ schaltet die Pflicht "
@@ -406,6 +485,9 @@ export default async (req) => {
         rollenZweifaktorPflicht: rollenPflicht(),
       },
       verwalterkonten: await verwalterAktiv(s0),
+      verwalterablauf: { stufe: verwalterablauf.stufe, aktiv: verwalterablauf.aktiv, laeuftAb: verwalterablauf.laeuftAb,
+        tageBisAblauf: verwalterablauf.tageBisAblauf, schluessel: verwalterablauf.schluessel },
+      betriebsbereit,
       warnungen,
       /* Ein leeres `warnungen` ist die einzige Aussage, die zählt. */
       inOrdnung: warnungen.length === 0,
@@ -420,6 +502,66 @@ export default async (req) => {
 
      Hier stehen die Zugänge eines Raums und die Selbststarts — ohne Codes
      und ohne Prüfsummen. Die gekürzte Kennung genügt zum Sperren.        */
+  /* M-6 (E-9): Wirkungsbeginn der Schichtmodelle je Betrieb eines Raums — festgeschrieben, offen (noch nicht beobachtet,
+     mit Vorschau bei Wirkung) oder ungültig (gesperrt). Nur lesend: /einrichten beobachtet nicht und schreibt nichts fest. */
+  if (pfad === "wirkungsbeginn") {
+    if (req.method !== "GET") return antwort({ fehler: "Nur GET." }, 405);
+    const raum = url.searchParams.get("bestand") || "";
+    if (!/^[a-z0-9][a-z0-9_-]{2,79}$/i.test(raum))
+      return antwort({ fehler: "Kein gültiger Raumname." }, 400);
+    const gelesenW = await bestandLesen(s0, raum);
+    if (!gelesenW || !gelesenW.bestand) return antwort({ fehler: "Raum nicht gefunden." }, 404);
+    /* W71 P6 (1)/(2): mit dem Raum — Freigabe je Betrieb, Vorschau und Vorprüfung nur für freigegebene, offene Betriebe. */
+    return antwort({ bestand: raum, schalter: schichtmodellWirkungAn(), stichtag: schichtmodellWirkungAb(),
+      warnungen: wirkungsfreigabeWarnungen(), betriebe: wirkungsbeginnUebersicht(gelesenW.bestand, { raum }) });
+  }
+  /* W71 P6 (2) [S]: Vorprüfung je Betrieb vor dem Eintrag in CENTRIC_SCHICHTMODELL_WIRKUNG_BETRIEBE — nur lesend (kein
+     Festschreiben, keine Beobachtung), nur Zahlen und Monate. ?bestand=<raum>&betrieb=<kennung>[&ab=JJJJ-MM-01] */
+  if (pfad === "wirkungsvorpruefung") {
+    if (req.method !== "GET") return antwort({ fehler: "Nur GET." }, 405);
+    const raum = url.searchParams.get("bestand") || "";
+    if (!/^[a-z0-9][a-z0-9_-]{2,79}$/i.test(raum))
+      return antwort({ fehler: "Kein gültiger Raumname." }, 400);
+    const betriebId = url.searchParams.get("betrieb") || "";
+    const ab = url.searchParams.get("ab");
+    const gelesenV = await bestandLesen(s0, raum);
+    if (!gelesenV || !gelesenV.bestand) return antwort({ fehler: "Raum nicht gefunden." }, 404);
+    const m = (Array.isArray(gelesenV.bestand.mandanten) ? gelesenV.bestand.mandanten : [])
+      .find((/** @type {any} */ x) => x && typeof x === "object" && String(x.id) === betriebId);
+    if (!m) return antwort({ fehler: "Betrieb nicht gefunden." }, 404);
+    return antwort({ bestand: raum, betrieb: betriebId, freigabe: schichtmodellWirkungBetriebStichtag(raum, m.id),
+      vorpruefung: wirkungsVorpruefungBetrieb(m, { ab: ab || null, heute: betriebstag(new Date()) }) });
+  }
+  /* W78 P6 (5) [S]: Ausnahmeweg Datenrettung — gibt EINE Wiederherstellung frei, die die Schichtmodelle wie in der Sicherung
+     zurückspielt (sonst Variante B). Nur mit eingerichtetem zweiten Faktor und frischem Code (oben, zfVerwalterAenderung);
+     ohne eingerichteten Faktor nie, auch wenn er (noch) keine Pflicht ist. Grund Pflicht; in der Spur nur Raum, Betrieb, Marke,
+     Verwalterkennung und die Länge des Grunds (der Grund selbst steht im Betriebsprotokoll der Wiederherstellung). */
+  if (pfad === "datenrettung") {
+    if (req.method !== "POST") return antwort({ fehler: "Nur POST." }, 405);
+    if (!zfStand.aktiv) {
+      await protokoll("einrichten", k, "abgewiesen", `Datenrettung: ohne zweiten Faktor · ${verwalterKennung(wer)}`);
+      return antwort({ fehler: "Die Freigabe einer Datenrettung verlangt einen eingerichteten zweiten Faktor.", code: "ZWEIFAKTOR_NOETIG" }, 403);
+    }
+    const raumD = String(body.bestand || "");
+    const betriebD = String(body.betrieb || "");
+    const markeD = String(body.marke || "");
+    const grundD = typeof body.grund === "string" ? body.grund.trim() : "";
+    if (!/^[a-z0-9][a-z0-9_-]{2,79}$/i.test(raumD)) return antwort({ fehler: "Kein gültiger Raumname." }, 400);
+    if (!MARKE.test(markeD)) return antwort({ fehler: "Keine gültige Marke." }, 400);
+    if (grundD.length < DATENRETTUNG_GRUND.min || grundD.length > DATENRETTUNG_GRUND.max)
+      return antwort({ fehler: `Der Grund ist Pflicht (${DATENRETTUNG_GRUND.min} bis ${DATENRETTUNG_GRUND.max} Zeichen).` }, 400);
+    const gelesenD = await bestandLesen(s0, raumD);
+    const mD = gelesenD && gelesenD.bestand && Array.isArray(gelesenD.bestand.mandanten)
+      ? gelesenD.bestand.mandanten.find((/** @type {any} */ x) => x && typeof x === "object" && String(x.id) === betriebD) : null;
+    if (!mD) return antwort({ fehler: "Betrieb nicht gefunden." }, 404);
+    if (!(await s0.get(`sicherung:${raumD}:${markeD}`, { type: "json" }).catch(() => null)))
+      return antwort({ fehler: "Diese Sicherung gibt es nicht." }, 404);
+    const { bis } = await datenrettungFreigeben(s0, { raum: raumD, betrieb: betriebD, marke: markeD, grund: grundD, durch: verwalterKennung(wer) });
+    await protokoll("einrichten", k, "erfolg",
+      `Datenrettung freigegeben: ${raumD}/${betriebD} Marke ${markeD} bis ${bis} · ${DATENRETTUNG_WIRKUNG} · Grund ${grundD.length} Zeichen`
+      + ` · ${verwalterKennung(wer)}`);
+    return antwort({ ok: true, bestand: raumD, betrieb: betriebD, marke: markeD, bis, wirkung: DATENRETTUNG_WIRKUNG });
+  }
   if (pfad === "uebersicht") {
     if (req.method !== "GET") return antwort({ fehler: "Nur GET." }, 405);
     const raum = url.searchParams.get("bestand") || "";
@@ -461,21 +603,77 @@ export default async (req) => {
       if (kk.mandantId) { ergebnis.push({ kennung: z.kennung, gebunden: false, grund: "schon gebunden" }); continue; }
       const i = Number(kk.betrieb ?? 0);
       const m = Number.isInteger(i) ? (bestandB.mandanten || [])[i] : null;
-      if (!m || m.id !== z.mandantId) {
+      /* W225: Zeigt die Position auf einen anderen Betrieb als den genannten (Demoraum: Zugänge vertauscht), bindet nur
+         eine ausdrückliche Bestätigung `abweichend: true` — dann an die genannte Kennung UND ihre Stelle. Die Kennung
+         muss im Raum genau einmal vorkommen. Nichts wird geraten: Ohne die Bestätigung bleibt es bei der Absage. */
+      /* Die genannte Kennung muss im Raum genau einmal vorkommen — auch ohne Umbindung (doppelte Kennung: nichts). */
+      const stellen = typeof z.mandantId === "string" && z.mandantId
+        ? (bestandB.mandanten || []).map((x, j) => (x && x.id === z.mandantId ? j : -1)).filter((j) => j >= 0) : [];
+      if (stellen.length !== 1) {
+        ergebnis.push({ kennung: z.kennung, gebunden: false, grund: "Kennung im Raum nicht eindeutig" });
+        continue;
+      }
+      let ziel = m && stellen[0] === i ? { index: i, m } : null;
+      if (!ziel && z.abweichend === true) {
+        /* W225-Auflage 2: Eine Umbindung ist fachlich ein neuer Zugang zu diesem Betrieb. Dieselben Schranken wie beim
+           Anlegen (Kundenraumschutz, SI-P6) und: Rolle vergebbar, eine genannte Person im Zielbetrieb aktiv und mit
+           derselben Rolle. Nicht prüfbar: nichts. */
+        const zm = bestandB.mandanten[stellen[0]];
+        let lage = null;
+        try { lage = await raumLage(s0, raumB); } catch { lage = null; }
+        let grundU = null;
+        if (!lage) grundU = "Raum nicht prüfbar";
+        else if (!neueZugaengeErlaubt(lage, kk.demo === true)) grundU = "Kundenraum: neue Zugänge gesperrt";
+        else if (!rolleVergebbar(kk.rolle)) grundU = "Rolle nicht vergebbar";
+        else if (kk.person !== null && kk.person !== undefined && kk.person !== "") {
+          const p = aktivePerson(zm, kk.person, heuteBerlin());
+          if (!p) grundU = "Person im Zielbetrieb nicht aktiv";
+          else if ((p.rolle ?? "mitarbeiter") !== kk.rolle) grundU = "Rolle der Person im Zielbetrieb weicht ab";
+        }
+        if (grundU) {
+          ergebnis.push({ kennung: z.kennung, gebunden: false, grund: grundU });
+          continue;
+        }
+        ziel = { index: stellen[0], m: zm };
+      }
+      if (!ziel) {
         ergebnis.push({ kennung: z.kennung, gebunden: false, grund: "Position zeigt nicht auf diesen Betrieb" });
         continue;
       }
+      const zielM = ziel.m, zielI = ziel.index, umgebunden = zielI !== i;
       /* Merge-sicher am frischen Stand (konten.mjs, kontoAendern): eine gleichzeitige Sperre bleibt. */
       await kontoAendern(s0, h, (f) => { const b = f || kk;
-        return { ...b, mandantId: m.id, gebunden: new Date().toISOString(), gebundenDurch: wer.name }; });
-      ergebnis.push({ kennung: z.kennung, gebunden: true, mandantId: m.id });
+        return { ...b, mandantId: zielM.id, betrieb: zielI, gebunden: new Date().toISOString(), gebundenDurch: wer.name,
+          ...(umgebunden ? { umgebundenVon: i } : {}) }; });
+      ergebnis.push({ kennung: z.kennung, gebunden: true, mandantId: zielM.id, ...(umgebunden ? { betrieb: zielI, umgebundenVon: i } : {}) });
+      /* Alte und neue Stelle ins Protokoll — nur Kennungen, keine Namen. */
+      if (umgebunden) await protokoll("einrichten", k, "erfolg",
+        `Umbindung ${raumB} · Zugang …${String(z.kennung).slice(-8)} · Stelle ${i} → ${zielI} (${zielM.id}) durch ${verwalterKennung(wer)}`);
     }
     await protokoll("einrichten", k, "erfolg",
-      `Bindung ${raumB}: ${ergebnis.filter((x) => x.gebunden).length} von ${ergebnis.length} durch ${wer.name}`);
+      `Bindung ${raumB}: ${ergebnis.filter((x) => x.gebunden).length} von ${ergebnis.length} durch ${verwalterKennung(wer)}`);
     return antwort({ bestand: raumB, ergebnis });
   }
 
-  if (!name || !bestand) return antwort({ fehler: "name und bestand sind nötig." }, 400);
+  if (!name || !bestandAngabe) return antwort({ fehler: "name und bestand sind nötig." }, 400);
+  /* S-7 (Betreiberentscheidung 03.12.): „neu“ vergibt eine zufällige technische Kennung (r-…) für einen neuen Raum.
+     Eine ausdrücklich übergebene Kennung für einen Raum, den es noch nicht gibt, prüft expliziteKennungFehler
+     (Review W14: nie „t-“; außerhalb von development/test ohne Namensteil). Nur der Betreibercode kann einen
+     neuen Raum benennen; Kundenrollen verlangen unten einen eingerichteten Raum. Bestehende Räume behalten ihre
+     Kennung. */
+  const bestand = bestandAngabe === "neu" ? neueRaumKennung("r", name) : bestandAngabe;
+  if (typeof bestand !== "string" || !/^[a-z0-9][a-z0-9_-]{2,79}$/i.test(bestand))
+    return antwort({ fehler: "Kein gültiger Raumname." }, 400);
+  if (rolle === "betreiber" && bestandAngabe !== "neu") {
+    let vorhanden;
+    try { vorhanden = await raumBelegt(s0, bestand); }
+    catch { return antwort({ fehler: "Der Raum lässt sich gerade nicht prüfen. Bitte später erneut versuchen." }, 503); }
+    const kf = vorhanden ? null : expliziteKennungFehler(bestand, [name]);
+    if (kf) {
+      await protokoll("einrichten", k, "abgewiesen", `${bestand}: Kennung (S-7)`);
+      return antwort({ fehler: kf }, 400);
+    }
+  }
 
   /* Codes für Kundenrollen nur für einen eingerichteten Raum, gebunden an
      Position und Kennung des Betriebs. Bis Oktober 2026 entstand hier auch
@@ -573,7 +771,7 @@ export default async (req) => {
     /* Kennung aus dem Code selbst statt aus der Anzahl — die Anzahl war
        unter Nebenläufigkeit nicht eindeutig. */
     id: demo ? `d${ablageSchluessel(code).slice(-8)}` : null,
-    angelegt: new Date().toISOString(),
+    angelegt: new Date().toISOString(), ...(demo ? {} : erstanmeldefrist(rolle)),
     ...(erstE ? { erstleitung: erstleitungVermerk(bindungE.mandantId) } : {}) };
   /* Erster Vorgang der Ersteinrichtung: das Fenster vermerken, BEVOR ein Code entsteht (SI-P6). */
   if (lageE && lageE.art === "neu") {
@@ -597,7 +795,7 @@ export default async (req) => {
   /* Wer es war, steht jetzt im Protokoll — nicht mehr nur ein Hashwert
      der Netzadresse. */
   await protokoll("einrichten", k, "erfolg",
-    `${rolle} · ${bestand} · durch ${wer.name}`);
+    `${rolle} · ${bestand} · durch ${verwalterKennung(wer)}`);
   return antwort({ ok: true, zugangscode: code, name, bestand,
     hinweis: "Diesen Code sicher weitergeben. Er wird nur als Prüfsumme gespeichert "
       + "und lässt sich nicht wiederherstellen." });

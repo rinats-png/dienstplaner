@@ -1,5 +1,5 @@
 import {
-  V4_FARBEN, V4_GLAS, V4_VERLAUF, V4_SCHATTEN, V4_UEBERLAGERUNG, V4_RADIEN, V4_ABSTAND,
+  V4_FARBEN, V4_GLAS, V4_VERLAUF, V4_SCHATTEN, V4_UEBERLAGERUNG, V4_RADIEN, V4_RADIUS_KACHEL, V4_ABSTAND,
   V4_SCHRIFT, V4_FOKUS, V4_BEWEGUNG, V4_BREAKPOINTS,
 } from "./tokens.js";
 
@@ -31,7 +31,8 @@ const farbVariablen = (thema) => {
 
 /** Radiusstufen als --v4-r-…. V4-3a: auch im Grundstil der Anwendung (App.jsx :root), damit Querschnittsklassen
  *  sie vor dem ersten themaSetzen (ohne data-v4-app) und auf der Fehlerseite lesen können. */
-export const v4RadienVariablen = () => Object.entries(V4_RADIEN).map(([k, w]) => `--v4-r-${k}:${w};`).join("");
+export const v4RadienVariablen = () => Object.entries(V4_RADIEN).map(([k, w]) => `--v4-r-${k}:${w};`).join("")
+  + `--v4-r-kachel:${V4_RADIUS_KACHEL};`;
 
 const festeVariablen = () => {
   const z = [`--v4-glas-blur:${V4_GLAS.weichzeichner};`, v4RadienVariablen()];
@@ -72,7 +73,7 @@ html[data-v4-aktiv] :focus-visible,
 
 /* Karte. Glas nur als ausdrückliche Variante, sonst opake Fläche. */
 .v4-karte{background:var(--v4-flaeche); color:var(--v4-text); border:1px solid var(--v4-line);
-  border-radius:var(--v4-r-gross); box-shadow:var(--v4-schatten); padding:var(--v4-abstand-5);
+  border-radius:var(--v4-r-kachel); box-shadow:var(--v4-schatten); padding:var(--v4-abstand-5);
   font-family:var(--v4-schrift);}
 .v4-karte.v4-glas{background:var(--v4-glas); border-color:var(--v4-glas-rand);
   -webkit-backdrop-filter:blur(var(--v4-glas-blur)) saturate(140%);
@@ -104,6 +105,11 @@ html[data-v4-aktiv] :focus-visible,
 .v4-feld-eingabe[aria-invalid="true"]{border-color:var(--v4-danger); border-width:2px;}
 .v4-feld-eingabe:disabled{background:var(--v4-flaeche-still); color:var(--v4-aus);}
 .v4-feld-hinweis{margin-top:var(--v4-abstand-2); font-size:var(--v4-schrift-klein); color:var(--v4-dim);}
+
+/* Stufenhinweis am Betrag (App-Rechner, W14 M-2): klein und normal gewichtet, auch an großen, fetten Beträgen.
+   Unter der Summe (Flexzeile mit Umbruch) eine eigene, volle Zeile ohne Trennpunkt. */
+.preis-kennz{font-size:var(--v4-schrift-klein); font-weight:${V4_SCHRIFT.gewicht.normal};}
+.preis-kennz-zeile{flex-basis:100%;}
 .v4-feld-fehler{margin-top:var(--v4-abstand-2); font-size:var(--v4-schrift-klein); color:var(--v4-danger);
   display:flex; gap:var(--v4-abstand-2); align-items:flex-start;}
 
@@ -138,6 +144,14 @@ html[data-v4-aktiv] :focus-visible,
 @media (prefers-reduced-motion: reduce){
   .v4-knopf{transition:none;}
 }
+
+/* AB-3 (W9, WCAG 2.5.8): Die Textknöpfe der Anmeldeseite („Ich habe eine Einladung", „Mit E-Mail und Passwort
+   anmelden", „Konto registrieren", „Betreiberkonsole") tragen ihre Form inline (transparent, ohne Rand). Ihre
+   Trefferfläche wird hier auf mindestens 24 px gehoben, ohne main.jsx, konto.jsx oder einladungen.jsx anzufassen
+   (Byte-Pins v4-3b-einstieg/querschnitt). Gilt nur im Einstieg (data-v4-aktiv) und nur für Knöpfe ohne Klasse — das
+   sind dort genau die inline gestalteten; alle anderen sind ohnehin höher, min-height ändert sie nicht. Nicht über das
+   style-Attribut ausgewählt: Der Browser schreibt „background: transparent“ als „background: none“ um. */
+html[data-v4-aktiv] button:not([class]){min-height:24px;}
 `;
 
 export const v4Stil = () => v4Variablen() + v4Komponenten();

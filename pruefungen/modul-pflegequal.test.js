@@ -33,10 +33,10 @@ const gueltig = () => true;
 const V = (personen, m = M) => pflegeVerteilung(m, personen, { qualGueltig: gueltig, heute: "2026-11-06" });
 
 describe("Registry, Katalog und Felder", () => {
-  it("Modul „geplant“, Pflege, Sachfeld, keine Registerregel (Q3 offen)", () => {
-    expect(modulVon("pflegequal")).toMatchObject({ pakete: ["pflege"], status: "geplant", datenfelder: ["pflegeNiveaus"], sachfelder: ["pflegeNiveaus"] });
+  it("Modul „vorlaeufig“ (Live-Aktivierung), Pflege, Sachfeld, Registerregel nur als Mechanik (Q3 b, W21-P)", () => {
+    expect(modulVon("pflegequal")).toMatchObject({ pakete: ["pflege", "klinik"], status: "vorlaeufig", datenfelder: ["pflegeNiveaus"], sachfelder: ["pflegeNiveaus"] });
     expect(modulVon("pflegequal").personenfelder ?? []).toEqual([]);
-    expect(REGELN_BRANCHEN.some((r) => r.modul === "pflegequal")).toBe(false);
+    expect(REGELN_BRANCHEN.filter((r) => r.modul === "pflegequal").map((r) => r.id)).toEqual(["PFLEGEQUAL-BESETZUNG-01"]);
     expect(pruefeModulRegistry()).toEqual([]);
     expect(pruefeBranchenkatalog()).toEqual([]);
     expect(pruefeRegister()).toEqual([]);

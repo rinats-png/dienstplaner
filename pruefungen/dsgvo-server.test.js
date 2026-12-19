@@ -67,7 +67,7 @@ beforeAll(async () => {
   D = await import("../server/lib/datenschutzlauf.mjs");
   A = await import("../server/lib/aufbewahrung.mjs");
   await B.bestandSchreiben(laden(), RAUM, { version: 9, mandanten: [
-    betrieb("m1", [person("a1", "mitarbeiter", { notfallkontakt: "Mutter 0151", iban: "DE00 1234" }),
+    betrieb("m1", [person("a1", "mitarbeiter", { notfallkontakt: "Mutter 0151", iban: "DE00 1234", thema: "dunkel", weckzeit: { aktiv: true } }),
       person("b1"), person("l1", "leitung"), person("s1", "subplaner"), person("r1", "betriebsrat"), person("p1", "planer")], {
       abweichungen: { [`a1|${HEUTE}`]: "F", [`b1|${HEUTE}`]: "F" },
       erfassung: { "a1|2026-10-05": { start: "06:00", ende: "14:10", bestaetigt: true, grund: "" } },
@@ -121,7 +121,9 @@ describe("Art. 15: GET /api/auskunft", () => {
   it("M3: als Tauschpartner einen fremden Antrag nur im Gerüst — ohne Text, Antwort, Interessenten", async () => {
     const a = await anfrage("/api/auskunft", { token: await sitzung(RAUM, "a1", "mitarbeiter", "m1") });
     const q2 = a.antraege.find((x) => x.id === "q2");
-    expect(q2).toEqual({ id: "q2", typ: "tausch", von: "2026-12-05", bis: "2026-12-05", status: "offen", personId: "b1", partnerId: "a1" });
+    /* W57 (A5, Betreiberentscheidung 04.12. Nr. 7): Dritte nur in eigenen Anträgen und Mitteilungen — das Gerüst eines
+       fremden Antrags nennt die antragstellende Person nicht mehr (vorher personId: "b1"), sondern fremderAntrag: true. */
+    expect(q2).toEqual({ id: "q2", typ: "tausch", von: "2026-12-05", bis: "2026-12-05", status: "offen", partnerId: "a1", fremderAntrag: true });
     expect(JSON.stringify(a)).not.toContain("Arzttermin");
     expect(a.antraege.find((x) => x.id === "q1")).toMatchObject({ typ: "urlaub" });
   });
@@ -150,9 +152,14 @@ describe("Art. 15: GET /api/auskunft", () => {
     expect(a.person.id).toBe("a1");
     expect(a.stempel.length).toBeGreaterThan(0);
     for (const f of ["protokoll", "pushAnmeldung", "kalenderverweis", "konto"]) expect(a[f], f).toBeUndefined();
+    /* C1 (2026-12-01): persönliche Anzeige- und Benachrichtigungseinstellungen sieht die Leitung nicht (sicht.mjs
+       EIGENE_EINSTELLUNGEN) — sie fehlen und der Hinweis nennt sie; die eigene Auskunft enthält sie. */
+    for (const f of ["thema", "weckzeit"]) expect(a.person[f], f).toBeUndefined();
+    expect(a.hinweis).toMatch(/persönliche Anzeige- und Benachrichtigungseinstellungen/);
     expect((await anfrage("/api/auskunft?person=x1", { token: t })).status).toBe(404);
     /* Die Person sieht in ihrer eigenen Auskunft, dass die Leitung Auskunft erteilt hat (Empfänger). */
     const selbst = await anfrage("/api/auskunft", { token: await sitzung(RAUM, "a1", "mitarbeiter", "m1") });
+    expect([selbst.person.thema, selbst.person.weckzeit]).toEqual(["dunkel", { aktiv: true }]);
     /* N-2: nur Rolle, Zeit und Art — keine Kennung, keine Herkunft der Leitung. */
     const ueberMich = selbst.protokoll.filter((r) => r.art === "auskunft" && r.rolle === "leitung");
     expect(ueberMich.length).toBeGreaterThan(0);
@@ -281,6 +288,21 @@ describe("Löschlauf nach Aufbewahrungsfristen auf dem Server", () => {
     expect((await B.bestandLesen(laden(), R)).stand).toBe(vorher);
   });
 
+  it("WP-I24: Der Lauf räumt den Stand „zuletzt gesehen“ der Änderungsübersicht einer anonymisierten Person ab, nicht den anderer", async () => {
+    const R = "dsgvo-aenderungsstand";
+    await B.bestandSchreiben(laden(), R, alterBetrieb(), { durch: "Pruefung" });
+    const S = { ...(await import("../server/lib/aenderungsstand.mjs")), ...(await import("../server/lib/engine/aenderungen.mjs")) };
+    const zellen = { version: S.AENDERUNGEN_VERSION, von: "2026-10-05", bis: "2026-10-06", personen: ["p1"], zellen: { p1: ["F", "-"] }, dienste: { F: { kurz: "F", beginn: "06:00", ende: "14:00" } } };
+    const jetzt = FEST.getTime();
+    expect(await S.standSchreiben(laden(), { raum: R, person: "p1", betrieb: "m1", art: "eigen" }, zellen, jetzt)).toBe(true);
+    expect(await S.standSchreiben(laden(), { raum: R, person: "p2", betrieb: "m1", art: "eigen" }, { ...zellen, personen: ["p2"], zellen: { p2: ["F", "-"] } }, jetzt)).toBe(true);
+    const v = await D.datenschutzLauf(laden(), { jetzt: JETZT, spur: false, modus: "an" });
+    expect(v.fehler.filter((f) => f.raum === R)).toEqual([]);
+    expect((await B.bestandLesen(laden(), R)).bestand.mandanten[0].personen.find((p) => p.id === "p2").anonym).toBe(true);
+    expect(await laden().get(S.standSchluessel(R, "p2"), { type: "json" })).toBeNull();
+    expect(await laden().get(S.standSchluessel(R, "p1"), { type: "json" })).not.toBeNull();
+  });
+
   it("H2: Frist 1 Monat (in der Ablage) löscht trotzdem keine Plan-, Zeit- oder Stempeldaten unter 24 Monaten", async () => {
     const R = "dsgvo-untergrenze";
     await B.bestandSchreiben(laden(), R, alterBetrieb({ aufbewahrung: { plandatenMonate: 1 } }), { durch: "Pruefung" });
@@ -376,7 +398,12 @@ describe("In-App-Sicherungen nach festem Plan (F-26)", () => {
     await laden().setJSON(`sicherung:${R}:${alt}`, { x: 1 }, { metadata: { zeit: "2026-06-01T10:00:00.000Z", automatisch: "ja" } });
     await D.datenschutzLauf(laden(), { jetzt: JETZT, spur: false, modus: "vorschau" });
     expect(await laden().get(`sicherung:${R}:${alt}`, { type: "json" })).toEqual({ x: 1 });
-    await D.datenschutzLauf(laden(), { jetzt: JETZT, spur: false, modus: "an" });
+    /* S-8: die Regel der In-App-Sicherungen ist vorläufig — im Modus „an“ bleibt die Sicherung, nur gezählt. */
+    const an = await D.datenschutzLauf(laden(), { jetzt: JETZT, spur: false, modus: "an" });
+    expect(await laden().get(`sicherung:${R}:${alt}`, { type: "json" })).toEqual({ x: 1 });
+    expect(an.sicherungenZurueckgehalten).toBeGreaterThanOrEqual(1);
+    const { alleBestaetigt } = await import("../server/lib/loeschregeln.mjs");
+    await D.datenschutzLauf(laden(), { jetzt: JETZT, spur: false, modus: "an", regeln: alleBestaetigt() });
     expect(await laden().get(`sicherung:${R}:${alt}`, { type: "json" })).toBeNull();
   }, 30000);                 // zwei Läufe über alle Räume dieser Ablage, unter Windows-Last über 5 s
   it("T-15: der Plan zählt Sicherungen über 90 Tage — auch die, die als neueste behalten werden", () => {
@@ -408,7 +435,11 @@ describe("Spur und Zeitsteuerung", () => {
     await spur.setJSON("2020-01-01/schreiben/alt", { zeit: "2020-01-01T00:00:00Z" });
     await D.datenschutzLauf(laden(), { spur: true, modus: "vorschau" });
     expect(await spur.get("2020-01-01/schreiben/alt", { type: "json" })).toBeTruthy();
+    /* S-8: die Regel der Spur ist vorläufig — erst bestätigt wird gelöscht. */
     await D.datenschutzLauf(laden(), { spur: true, modus: "an" });
+    expect(await spur.get("2020-01-01/schreiben/alt", { type: "json" })).toBeTruthy();
+    const { alleBestaetigt } = await import("../server/lib/loeschregeln.mjs");
+    await D.datenschutzLauf(laden(), { spur: true, modus: "an", regeln: alleBestaetigt() });
     expect(await spur.get("2020-01-01/schreiben/alt", { type: "json" })).toBeNull();
   }, 30000);
   it("server.mjs führt den Datenschutzlauf täglich aus, gesteuert über CENTRIC_DATENSCHUTZLAUF", async () => {

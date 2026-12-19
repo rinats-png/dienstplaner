@@ -13,7 +13,7 @@
 import { describe, it, expect } from "vitest";
 import { readFileSync } from "node:fs";
 import { pilotImZeitraum, pilotNachServerregel, pilotAktiv, paketTag, paketAenderungen, vertragsstandVon,
-  preisgestaltungFuerKunde, zustimmungenBereinigen } from "../server/lib/paketstand.mjs";
+  preisgestaltungFuerKunde, zustimmungenBereinigen, paketBuchbar } from "../server/lib/paketstand.mjs";
 import { vertragsstandUebernehmen } from "../src/paketlogik.js";
 import { appQuelle } from "./app-quelle.js";
 import { demoOhneVertrag } from "../server/lib/erstbefuellung.mjs";
@@ -51,9 +51,10 @@ describe("N-A: normales Speichern verschiebt keine Zustimmung nach vorn", () => 
   });
 
   it("Rückdatieren bleibt ausgeschlossen: ein neuer Eintrag bekommt weiter den Servertag", () => {
-    const alt = bestand({ pakete: ["industrie", "pflege"], paketZustimmungen: [Z("industrie", "2026-12-01")] });
-    const m = put(alt, (x) => { x.paketZustimmungen = [Z("industrie", "2026-12-01"), Z("pflege", "2020-01-01")]; });
-    expect(m.paketZustimmungen).toEqual([Z("industrie", "2026-12-01"), Z("pflege", paketTag())]);
+    /* W59 (Entscheidung 04.12.2026 11:00 Nr. 2): neue Buchungen nur unter der aktuellen Preisversion — Vertrag auf 2026-12-03, Pflege 39. */
+    const alt = bestand({ pakete: ["industrie", "pflege"], paketZustimmungen: [Z("industrie", "2026-12-01")], preisversion: "2026-12-11" });
+    const m = put(alt, (x) => { x.paketZustimmungen = [Z("industrie", "2026-12-01"), Z("pflege", "2020-01-01", 39)]; });
+    expect(m.paketZustimmungen).toEqual([Z("industrie", "2026-12-01"), Z("pflege", paketTag(), 39)]);
   });
 
   it("zustimmungenBereinigen: gleicher Inhalt mit anderem Datum liefert den gespeicherten Eintrag", () => {
@@ -214,10 +215,14 @@ describe("Doku und Texte", () => {
   it("RECHTEMATRIX.md führt paketZustimmungen/paketGrundlage (nur Betreiber)", () => {
     expect(quelle("../RECHTEMATRIX.md")).toMatch(/Billing: Zustimmungen und Grundlagen zu Paketen \(`paketZustimmungen`, `paketGrundlage`\)/);
   });
-  it("Selbststart Pflege und Klinik: „im Pilot nach Freischaltung durch den Betreiber“", () => {
-    const zeilen = quelle("../src/main.jsx").split("\n").filter((x) => /^\s*\["(pflege|klinik)", "/.test(x));
+  it("Selbststart Pflege und Klinik (beide Z5 seit 2026-12-19): dynamischer Status über paketBuchbar", () => {
+    const main = quelle("../src/main.jsx");
+    const zeilen = main.split("\n").filter((x) => /^\s*\["(pflege|klinik)", "/.test(x));
     expect(zeilen).toHaveLength(2);
-    for (const z of zeilen) expect(z).toMatch(/im Pilot nach Freischaltung durch den Betreiber/);
+    expect(paketBuchbar("pflege")).toBe(true);
+    expect(paketBuchbar("klinik")).toBe(true);
+    expect(main).toMatch(/const paketHinweis = \(id\) => \(paketBuchbar\(id\)\s*\?\s*"– als Branchenpaket zubuchbar \(im Selbststart nicht automatisch gebucht\)"\s*:\s*"im Pilot nach Freischaltung durch den Betreiber"\);/);
+    expect(main).toMatch(/\.map\(\(\[id, titel, text\]\) => \[id, titel, id === "sonstige" \? text : `\$\{text\} \$\{paketHinweis\(id\)\}`\]\);/);
   });
   it("Nachweis §7.6 dokumentiert N-A bis N-F, die Grenzregel und dass nur der Betreiber-Client rechnet", () => {
     const d = quelle("../docs/acc45/wp19-0b-nachweis.md");

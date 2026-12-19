@@ -1,4 +1,5 @@
 /* WP-39: aus src/App.jsx herausgeloest (Text unveraendert). */
+import { zweiterZeiten } from "../lib/format.js";
 import { dim_, pISO, pad, dow } from "../regelwerk.js";
 import { heute, MON, DOW_LANG } from "../lib/datum.js";
 import { useState, useEffect } from "react";
@@ -9,6 +10,7 @@ import { NUM } from "../ui/thema.js";
 import { feiertag } from "../../server/lib/feiertage.mjs";
 import { Zelle } from "../ui/leisten.jsx";
 import { sollAnzeige, BEDARF_OFFEN_TEXT } from "../lib/fachlogik.js";
+import { dienstartAnzeige } from "../lib/dienstart-archiv.js";
 
 /* --------------------------------------------------------------------------
    WOCHENLISTE — der Monatsplan auf dem Telefon
@@ -25,8 +27,8 @@ export function Wochenliste({ sitz, ym, oeffneTag, bes, lage }) {
   const m = sitz.mandant;
   const [y, mo] = ym.split("-").map(Number);
   const n = dim_(y, mo - 1);
+  const dienstarten = Array.isArray(m.dienstarten) ? m.dienstarten : [];
   const d0 = heute();
-  const map = Object.fromEntries(m.dienstarten.map((d) => [d.id, d]));
 
   /* Die Woche, die den heutigen Tag enthält — sonst die erste des Monats. */
   const startTag = d0.slice(0, 7) === ym ? Math.max(1, pISO(d0).getDate() - 3) : 1;
@@ -35,6 +37,7 @@ export function Wochenliste({ sitz, ym, oeffneTag, bes, lage }) {
 
   const tage = [];
   for (let i = ab; i < ab + 7 && i <= n; i++) tage.push(`${ym}-${pad(i)}`);
+  if (!tage.length) return null;
 
   return (
     <div>
@@ -80,28 +83,28 @@ export function Wochenliste({ sitz, ym, oeffneTag, bes, lage }) {
                   color: t.stufe === 2 ? C.danger : C.warn }}>{t.text}</span>}
               </div>
               <div style={{ display: "flex", flexDirection: "column" }}>
-                {m.dienstarten.map((da) => {
+                {dienstarten.map((da) => {
                   const b = (bes[d] || {})[da.id];
                   if (!b) return null;
-                  const anteil = Math.min(100, Math.round((b.anzahl / Math.max(1, b.bedarfOffen ? 0 : b.soll)) * 100));
-                  const col = b.status === "ok" ? C.dim : b.status === "warn" ? C.warn : C.danger;
+                  const anteil = b.bedarfOffen === true ? 0 : Math.min(100, Math.round((b.anzahl / Math.max(1, b.soll)) * 100));
+                  const col = b.status === "ok" || b.status === "offen" ? C.dim : b.status === "warn" ? C.warn : C.danger;   // W79 F7: „offen“ grau
                   return (
                     <div key={da.id} style={{ display: "flex", alignItems: "center", gap: 11,
                       padding: "9px 14px", borderTop: `1px solid ${C.lineSoft}`, minHeight: 44 }}>
                       <Zelle da={da} size={26} />
                       <div style={{ flex: 1, minWidth: 0 }}>
-                        <div style={{ fontSize: 13.5 }}>{da.name}</div>
-                        <div style={{ fontSize: 11.5, color: C.dimmer, ...NUM }}>{da.start}–{da.ende}</div>
+                        <div style={{ fontSize: 13.5 }}>{dienstartAnzeige(da)}</div>
+                        <div style={{ fontSize: 11.5, color: C.dimmer, ...NUM }}>{da.start}–{da.ende}{zweiterZeiten(da)}</div>
                       </div>
                       <div style={{ textAlign: "right", flexShrink: 0, minWidth: 62 }}>
                         <div style={{ fontSize: 14, ...NUM }}>
                           <span style={{ color: col, fontWeight: b.status === "ok" ? 500 : 700 }}>{b.anzahl}</span>
                           <span style={{ color: C.dimmer, fontSize: 11.5 }}>/{sollAnzeige(b)}</span></div>
-                        {b.bedarfOffen && <div style={{ fontSize: 11, color: C.warn }}>{BEDARF_OFFEN_TEXT}</div>}
+                        {b.bedarfOffen && <div style={{ fontSize: 11, color: C.dim }}>{BEDARF_OFFEN_TEXT}</div>}
                         <div style={{ width: 58, height: 3, borderRadius: "var(--v4-r-pille)", background: C.lineSoft,
                           overflow: "hidden", marginLeft: "auto", marginTop: 3 }}>
                           <div style={{ width: `${anteil}%`, height: "100%",
-                            background: b.status === "ok" ? C.ok : b.status === "warn" ? C.warn : C.danger }} /></div>
+                            background: b.status === "offen" ? C.dim : b.status === "ok" ? C.ok : b.status === "warn" ? C.warn : C.danger }} /></div>
                       </div>
                       {b.qualFehlt && <span title="Fachkraftquote nicht erfüllt"
                         style={{ width: 7, height: 7, borderRadius: "var(--v4-r-pille)", background: C.danger, flexShrink: 0 }} />}

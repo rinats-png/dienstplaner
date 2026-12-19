@@ -17,12 +17,16 @@
    samt allem, was die Fristen längst gelöscht haben. Sie werden nach
    festem Plan ausgedünnt (sicherungsPlan): je Kontingent bleiben die
    zwanzig neuesten immer, danach eine je Tag für 14 Tage, eine je Woche
-   bis 90 Tage, nichts älter als 90 Tage. Die Langzeitsicherung außer Haus
+   bis 90 Tage, nichts älter als 90 Tage. Ausnahme S-3 (Betreiberentscheidung
+   Datensicherung 2026-12-03): Sicherungen vor dem Datenschutzlauf sind eine
+   eigene Kategorie, je betroffenem Betrieb nur dieser Betrieb, höchstens
+   7 Tage (VORLAUF_TAGE), ohne Verlängerung. Die Langzeitsicherung außer Haus
    regelt BETRIEB-SICHERUNG (restic), nicht diese Ablage.
 
    Die Spur (centric-spur, Protokoll) wird nach 30 Tagen gelöscht
-   (schutz.mjs, spurAufraeumen) — bisher nur nebenbei, wenn der Betreiber
-   zufällig die Lage ansah.
+   (schutz.mjs, spurAufraeumen). Durchgesetzt wird das täglich und
+   unabhängig vom Modus dieses Laufs in spurfrist.mjs (RECHT-1 R-06);
+   Schritt 4 unten bleibt, ist aber derselbe, idempotente Aufruf.
 
    Sicherheitsgurte (Review WP-26):
 
@@ -51,12 +55,23 @@
    datenschutzlauf:letzter.
    ========================================================================== */
 
-import { raeumen, vorschau, berichtstext, aufbewahrungFehler } from "./aufbewahrung.mjs";
+import { planhistorieNachfuehren } from "./planhistorie.mjs";
+import { rueckmeldungenNachfuehren } from "./rueckmeldung.mjs";
+import { nachweiseNachfuehren, nachweiseLesen } from "./einsatz-nachweis-ablage.mjs";
+import { vorschau, berichtstext, aufbewahrungFehler, stichtage } from "./aufbewahrung.mjs";
+/* F23 (a), W183: raeumen mit kontrolliertem Standort-Schritt (ohne Schalter dasselbe wie aufbewahrung.mjs). */
+import { raeumen } from "./standortloeschung.mjs";
+import { bereichsprotokollAnonymePseudonymisieren } from "./modulschreibwege.mjs";
 import { bestandLesenStreng, bestandSchreiben, unterRaumsperre } from "./bestand.mjs";
-import { kontingent, sicherungAnlegen } from "./sicherungen.mjs";
+import { kontingent, sicherungAnlegen, betriebsSicherung, VORLAUF_DURCH, VORLAUF_TAGE } from "./sicherungen.mjs";
 import { protokoll, spurAufraeumen } from "./schutz.mjs";
+import { LOESCHREGELN, loeschtRegel, gesperrteArten, vorlaeufigeRegeln, regelStatus, regelRegister } from "./loeschregeln.mjs";
 import { heuteBerlin } from "./zeiterfassung.mjs";
+import { altlinksBereinigen } from "./kalender-altlinks.mjs";
+import { testansprueche } from "./provisionierung.mjs";
 import { bestaetigungEntfernen } from "./mailbestaetigung.mjs";
+import { standEntfernen } from "./aenderungsstand.mjs";
+import { loeschwegKontrolliertAn } from "./schalter.mjs";
 
 export const VERMERK = "datenschutzlauf:letzter";
 const TAG_MS = 86400000;
@@ -64,6 +79,7 @@ const TAG_MS = 86400000;
    Sicherung (sicherungen.mjs) richtet sich danach (N-3), und sicherungen.mjs
    wird von hier eingebunden — kein Kreis. */
 import { DATENSCHUTZ_MODI, datenschutzModus } from "./aufbewahrung.mjs";
+import { vermerkBereinigen } from "./fehlertext.mjs";
 export const MODI = DATENSCHUTZ_MODI;
 export const modusAusUmgebung = datenschutzModus;
 
@@ -104,6 +120,12 @@ export function sicherungsPlan(eintraege, jetzt = new Date(), plan = SICHERUNGS_
     const zeit = zeitVon(e);
     if (!Number.isFinite(zeit)) { ohneAlter.push(e.key); continue; }
     const k = kontingent(e.meta);
+    /* S-3: Vorlaufkopien nur nach ihrer eigenen Frist — keine andere Regel hält sie länger. */
+    if (k === "vorlauf") {
+      const alterTage = (t - zeit) / TAG_MS;
+      if (alterTage > VORLAUF_TAGE) { weg.push(e.key); if (alterTage > plan.hoechstalterTage) aelterAlsHoechstalter.push(e.key); }
+      continue;
+    }
     if (!nachKontingent.has(k)) nachKontingent.set(k, []);
     nachKontingent.get(k).push({ ...e, zeit });
   }
@@ -137,26 +159,42 @@ let laeuft = false;
 /**
  * Der tägliche Lauf.
  * @param {object} store  Ablage „centric"
- * @param {{ jetzt?: Date, spur?: boolean, modus?: string }} [o]  modus: aus | vorschau | an
+ * S-8: Gelöscht wird nur, was an einer bestätigten Regel hängt (loeschregeln.mjs); Vorläufiges wird gezählt und als
+ * zurückgehalten vermerkt (`zurueckgehalten`, `sicherungenZurueckgehalten`, `regelnVorlaeufig`). `regeln` nur für Prüfungen.
+ * @param {{ jetzt?: Date, spur?: boolean, modus?: string, regeln?: Record<string, any> }} [o]  modus: aus | vorschau | an
  */
-export async function datenschutzLauf(store, { jetzt = new Date(), spur = true, modus = modusAusUmgebung() } = {}) {
+export async function datenschutzLauf(store, { jetzt = new Date(), spur = true, modus = modusAusUmgebung(), regeln = LOESCHREGELN } = {}) {
   const vermerk = { zeit: jetzt.toISOString(), modus, uebersprungen: false, raeume: 0, geaendert: [],
     faellig: [], sicherungenGeloescht: 0, sicherungenFaellig: 0, sicherungenOhneAlter: 0,
     /* T-15: In-App-Sicherungen älter als SICHERUNGS_PLAN.hoechstalterTage (90) — gezählt in jedem Modus;
        davon behalten, weil sie zu den neuesten ihres Kontingents gehören. Nur Anzeige. */
     sicherungenAelterHoechstalter: 0, sicherungenAelterHoechstalterBehalten: 0,
-    feeddatenGeloescht: 0, feeddatenFaellig: 0, fehler: [] };
+    feeddatenGeloescht: 0, feeddatenFaellig: 0, abbilderGeloescht: 0, abbilderFaellig: 0, fehler: [],
+    /* S-8: Regeln, die heute vorläufig sind; je Betrieb, was an ihnen hängt und deshalb bleibt. */
+    regelnVorlaeufig: vorlaeufigeRegeln(regeln, heuteBerlin(jetzt)), zurueckgehalten: [], sicherungenZurueckgehalten: 0,
+    /* W200 (A-8 „Nachweis … Regel“): je Regel der Tafel Name, Kennung und Status an diesem Tag — keine Personendaten. */
+    regelnStand: Object.entries(regeln || {}).map(([name, r]) => ({ name, regelId: r && r.regelId ? String(r.regelId) : null,
+      status: regelStatus(r, heuteBerlin(jetzt)) })),
+    /* W205 (A-8): Laufzeitregister der Regelfreigaben (Lesemodell, loeschregeln.mjs regelRegister). */
+    regelRegister: regelRegister(regeln, heuteBerlin(jetzt)),
+    feeddatenZurueckgehalten: 0, abbilderZurueckgehalten: 0,
+    /* W87 F16: gesperrte Kalender-Altlinks 90 Tage nach dem Stichtag (kalender-altlinks.mjs). */
+    kalenderAltlinksBereinigt: 0, kalenderAltlinksFaellig: 0, kalenderAltlinksZurueckgehalten: 0,
+    /* W205 (A-8): Anspruchsvermerke der Testbetriebe nach 12 Monaten (provisionierung.mjs). */
+    testanspruchGeloescht: 0, testanspruchFaellig: 0, testanspruchZurueckgehalten: 0 };
   if (modus === "aus") return { ...vermerk, uebersprungen: true };
   if (laeuft) return { ...vermerk, uebersprungen: true };
   laeuft = true;
   try {
-    return await lauf(store, { jetzt, spur, modus, vermerk });
+    return await lauf(store, { jetzt, spur, modus, vermerk, regeln });
   } finally { laeuft = false; }
 }
 
-async function lauf(store, { jetzt, spur, modus, vermerk }) {
+async function lauf(store, { jetzt, spur, modus, vermerk, regeln }) {
   const heute = heuteBerlin(jetzt);
   const loeschen = modus === "an";
+  const gesperrt = gesperrteArten(regeln, heute);
+  const darf = (/** @type {string} */ n) => loeschtRegel(regeln, n, heute);
   let kerne = [];
   try { kerne = (await store.list({ prefix: "kern:" })).blobs.map((b) => b.key.slice("kern:".length)); }
   catch (e) { vermerk.fehler.push({ raum: null, grund: `Kerne: ${String((e && e.message) || e).slice(0, 160)}` }); }
@@ -170,6 +208,7 @@ async function lauf(store, { jetzt, spur, modus, vermerk }) {
         if (g && g.bestand && Array.isArray(g.bestand.mandanten)) {
           const berichte = [];
           const mandanten = [];
+          const nachweisZiele = [];
           for (const m of g.bestand.mandanten) {
             if (!m || typeof m !== "object" || !Array.isArray(m.personen)) { mandanten.push(m); continue; }
             /* Ungültige Fristen: überspringen und melden — nie mit einem
@@ -181,7 +220,22 @@ async function lauf(store, { jetzt, spur, modus, vermerk }) {
               mandanten.push(m);
               continue;
             }
-            const plan = vorschau(m, heute);
+            /* N08C: Nachweise verlängerter Einsätze liegen neben dem Bestand — auch dran, wenn dort nichts fällig ist. */
+            nachweisZiele.push(m);
+            const plan = vorschau(m, heute, { gesperrt });
+            /* S-8: was nur an vorläufigen Regeln hängt — gezählt, nicht gelöscht. */
+            if (gesperrt.size) {
+              const frei = vorschau(m, heute);
+              const z = { raum, betrieb: m.id, planSumme: frei.planSumme - plan.planSumme, personen: frei.personen.length - plan.personen.length,
+                gruende: frei.gruende - plan.gruende, planerRueckgaengig: frei.planerRueckgaengig - plan.planerRueckgaengig };
+              if (z.planSumme + z.personen + z.gruende + z.planerRueckgaengig > 0) vermerk.zurueckgehalten.push(z);
+            }
+            if (plan.moduldatenZurueckgehalten || plan.modulprotokollZurueckgehalten)
+              vermerk.zurueckgehalten.push({ raum, betrieb: m.id, moduldaten: plan.moduldatenZurueckgehalten, modulprotokoll: plan.modulprotokollZurueckgehalten });
+            /* W200 (A-8): Übergaben und Dienstbuch an der vorläufigen Regel AUFB-UEBERGABE-01 — nur die Zahl. */
+            if (plan.uebergabenZurueckgehalten) vermerk.zurueckgehalten.push({ raum, betrieb: m.id, uebergaben: plan.uebergabenZurueckgehalten });
+            /* W200 (A-8): Lohnunterlagen an der vorläufigen Regel AUFB-LOHN-01 — nur die Zahl. */
+            if (plan.lohnunterlagenZurueckgehalten) vermerk.zurueckgehalten.push({ raum, betrieb: m.id, lohnunterlagenZurueckgehalten: plan.lohnunterlagenZurueckgehalten });
             if (plan.gesamt === 0) { mandanten.push(m); continue; }
             if (!loeschen) {
               const text = berichtstext(plan);
@@ -190,11 +244,33 @@ async function lauf(store, { jetzt, spur, modus, vermerk }) {
               mandanten.push(m);
               continue;
             }
-            const { mandant, bericht } = raeumen(m, heute);
+            /* F23 (d), W179: Mit CENTRIC_LOESCHWEG_KONTROLLIERT steht die Sperrmenge (S-8) am Betrieb und damit im Löschbuch
+               (`ohne`): Das Nachspielen nach einer Wiederherstellung löscht dann nicht mehr als dieser Lauf. */
+            /* F23 (a), W183: Standort-Ergebnisse mit Prüfvermerk und neu gebundener Prüfsumme abgeschlossener Monate (gleicher Schalter). */
+            const geraeumt = raeumen(m, heute, { gesperrt, sperrVermerk: loeschwegKontrolliertAn(), standortKontrolliert: loeschwegKontrolliertAn() });
+            /* Anonymisierte Personen: Personenbezug im Bereichsprotokoll nur noch pseudonym (Art. 17, A4 bleibt). */
+            const ps = bereichsprotokollAnonymePseudonymisieren(geraeumt.mandant);
+            const mandant = ps.mandant, bericht = geraeumt.bericht;
+            /* L-12: ohne Serverschlüssel kein Pseudonym (auflösbar) — nichts geändert, als Befund gemeldet (nur die Zahl). */
+            if (ps.offen) {
+              const grund = `Bereichsprotokoll: ${ps.offen} Stellen anonymisierter Personen nicht pseudonymisiert — CENTRIC_PFEFFER fehlt`;
+              vermerk.fehler.push({ raum, betrieb: m.id, grund });
+              await protokoll("loeschlauf", "system", "fehler", `${raum}/${m.id}: ${grund}`);
+            }
             berichte.push({ m, mandant, bericht });
             mandanten.push(mandant);
           }
-          if (berichte.length) {
+          /* N08C: Was bei den Nachweisen fällig ist (Stand dieses Laufs, neu Anonymisierte), steht vor dem Löschen fest —
+             der Betrieb wird dann gesichert, auch wenn am Bestand selbst nichts zu löschen ist. */
+          const nachweisArbeit = [];
+          for (const m of nachweisZiele) {
+            const stand = mandanten.find((x) => x && x.id === m.id) || m;
+            const fristTag = darf("plandaten") ? heute : null;
+            const r = await nachweiseNachfuehren(store, raum, stand, { fristTag, zaehlen: true });
+            if (r.entfernt || r.geleert) nachweisArbeit.push({ m, stand, fristTag, r });
+          }
+          const zuSichern = loeschen ? [...new Set([...berichte.map((x) => x.m), ...nachweisArbeit.map((x) => x.m)])] : [];
+          if (zuSichern.length) {
             /* Schutzsicherung vor dem löschenden Schreiben — wie im PUT-Pfad
                bei auffälligem Verlust (daten.mjs). Sie ist der Rückweg: Scheitert
                sie, wird in diesem Raum nichts gelöscht (Betreiberentscheidung
@@ -204,17 +280,23 @@ async function lauf(store, { jetzt, spur, modus, vermerk }) {
                Der Eintrag im Vermerk trägt art „sicherung“: /gesund (loeschlauf)
                warnt darauf — Fristfehler und andere Einträge nicht (Review #586 B-2).
                Nur der Fehlercode, keine Meldung mit Dateipfad. */
+            /* S-3: begrenzt — je betroffenem Betrieb nur dieser Betrieb (umfang „betrieb“, Rückweg über betriebAusSicherung),
+               nicht der ganze Raum; eigene Kategorie mit höchstens VORLAUF_TAGE Tagen (sicherungsPlan). */
             try {
-              await sicherungAnlegen(store, raum, g.bestand,
-                { jetzt, metadata: { zeit: jetzt.toISOString(), durch: "automatisch vor dem Datenschutzlauf",
-                  automatisch: "ja" } });
+              for (const m of zuSichern)
+                await sicherungAnlegen(store, raum, betriebsSicherung(g.bestand, { betrieb: m },
+                  { stand: g.stand, jetzt, einsatzNachweise: await nachweiseLesen(store, raum, m.id) }),
+                  { jetzt, metadata: { zeit: jetzt.toISOString(), durch: VORLAUF_DURCH, automatisch: "ja", vorlauf: "datenschutzlauf",
+                    mandantId: String(m.id) } });
             } catch (e) {
               const code = String((e && /** @type {any} */ (e).code) || "Fehler").slice(0, 40);
               await protokoll("fehler", "system", "datenschutzlauf", `${raum}: Sicherung fehlgeschlagen, Änderung nicht durchgeführt (${code})`);
               throw Object.assign(new Error(`Sicherung fehlgeschlagen, Änderung nicht durchgeführt (${code})`), { sicherung: true });
             }
+          }
+          if (berichte.length) {
             const erg = await bestandSchreiben(store, raum, { ...g.bestand, mandanten },
-              { erwarteterStand: g.stand, durch: "Löschlauf (Aufbewahrungsfristen)" });
+              { erwarteterStand: g.stand, durch: "Löschlauf (Aufbewahrungsfristen)", sperrVermerk: true });
             if (!erg.ok) throw new Error("Konflikt beim Schreiben");
             for (const { m, mandant, bericht } of berichte) {
               const text = berichtstext(bericht);
@@ -223,9 +305,34 @@ async function lauf(store, { jetzt, spur, modus, vermerk }) {
               /* E-9, Review-Folgepunkt N4: Bestätigung und offener Code anonymisierter Personen sofort weg. */
               const vorher = new Set(m.personen.filter((p) => p && p.anonym !== true).map((p) => String(p.id)));
               for (const p of Array.isArray(mandant && mandant.personen) ? mandant.personen : [])
-                if (p && p.anonym === true && vorher.has(String(p.id))) await bestaetigungEntfernen(store, raum, m.id, p.id);
+                if (p && p.anonym === true && vorher.has(String(p.id))) {
+                  await bestaetigungEntfernen(store, raum, m.id, p.id);
+                  await standEntfernen(store, raum, p.id, m.id);   // WP-I24: Stand „zuletzt gesehen“ der Änderungsübersicht
+                }
             }
           }
+          for (const { m, stand, fristTag, r } of nachweisArbeit) {
+            if (loeschen) await nachweiseNachfuehren(store, raum, stand, { fristTag });
+            const feld = loeschen ? "nachweiseGeraeumt" : "nachweiseFaellig";
+            vermerk[feld] = (vermerk[feld] || 0) + r.entfernt + r.geleert;
+            await protokoll("loeschlauf", "system", loeschen ? "erfolg" : "vorschau",
+              `${raum}/${m.id}: Einsatznachweise, ${r.entfernt} entfernt, ${r.geleert} Begründungen gelöscht${loeschen ? "" : " (fällig)"}`);
+          }
+          /* 1B: Historische Pläne nur mit der Anonymisierung nachziehen — ihre 24 Monate sind vorläufig und löschen nichts. */
+          if (loeschen) for (const m of mandanten) if (m && m.id !== undefined) {
+            await planhistorieNachfuehren(store, raum, m);
+            await rueckmeldungenNachfuehren(store, raum, m);
+          }
+        }
+        /* 1b. Abbilder veröffentlichter Planversionen (WP-23 Option C, P18-6): mit der Plandatenfrist ihres Betriebs (ganzer Monat
+              aus der Frist); Abbilder eines Betriebs, den es im Raum nicht mehr gibt, ebenfalls. Unlesbare Schlüssel und Betriebe
+              mit ungültiger Frist bleiben liegen (nie still löschen). Vorschau: nur zählen. */
+        /* Eigener Fehlerweg (Review W10 I-1): ein Fehler hier steht im Vermerk und hält die übrigen Schritte des Raums nicht auf. */
+        try {
+          await abbilderRaeumen(store, raum, g && g.bestand && Array.isArray(g.bestand.mandanten) ? g.bestand.mandanten : null,
+            heute, { loeschen, vermerk, darf: darf("plandaten") });
+        } catch (e) {
+          vermerk.fehler.push({ raum, grund: `abbilder: ${String((e && e.message) || e).slice(0, 160)}` });
         }
         /* 2. In-App-Sicherungen nach festem Plan */
         const { blobs } = await store.list({ prefix: `sicherung:${raum}:` });
@@ -234,7 +341,13 @@ async function lauf(store, { jetzt, spur, modus, vermerk }) {
           const meta = await store.getMetadata(b.key).catch(() => null);
           eintraege.push({ key: b.key, marke: b.key.split(":").pop(), meta: (meta && meta.metadata) || {} });
         }
-        const plan = sicherungsPlan(eintraege, jetzt);
+        const plan0 = sicherungsPlan(eintraege, jetzt);
+        /* S-8: Vorlaufkopien nach ihrer Regel (S-3), alle übrigen nach der Regel der In-App-Sicherungen. */
+        const istVorlauf = new Set(eintraege.filter((e) => kontingent(e.meta) === "vorlauf").map((e) => e.key));
+        const erlaubt = (/** @type {string} */ k) => darf(istVorlauf.has(k) ? "vorlauf" : "inAppSicherungen");
+        const zurueck = plan0.weg.filter((k) => !erlaubt(k));
+        vermerk.sicherungenZurueckgehalten += zurueck.length;
+        const plan = { ...plan0, weg: plan0.weg.filter(erlaubt) };
         vermerk.sicherungenOhneAlter += plan.ohneAlter.length;
         vermerk.sicherungenAelterHoechstalter += plan.aelterAlsHoechstalter.length;
         vermerk.sicherungenAelterHoechstalterBehalten += plan.behaltenTrotzAlter.length;
@@ -258,17 +371,47 @@ async function lauf(store, { jetzt, spur, modus, vermerk }) {
         Termine und legte sie hier ab — mit der Art der Abwesenheit im Klartext (auch „Krank“). Seit
         WP-24 rechnet der Feed live aus dem Bestand; diese Einträge liest und schreibt nichts mehr. Sie
         haben keinen Zweck mehr (Art. 5 Abs. 1 lit. c, e DSGVO). Vorschau: nur zählen; an: löschen. */
-  await feeddatenRaeumen(store, { loeschen, vermerk });
+  await feeddatenRaeumen(store, { loeschen: loeschen && darf("feeddaten"), vermerk, zurueckhalten: loeschen && !darf("feeddaten") });
 
-  /* 4. Spur nach 30 Tagen — nur, wenn der Lauf eingeschaltet ist. */
-  if (spur && loeschen) await spurAufraeumen();
+  /* 3b. W87 F16: gesperrte Kalender-Altlinks (W80 F6) 90 Tage nach wirksamer Sperrung — Sperrnachweis ins Widerrufbuch
+         (CENTRIC_ZUSTAND, nur Prüfsumme und Stichtag), dann Eintrag, Termine und Index weg. Vorschau: nur zählen. */
+  await altlinksBereinigen(store, { heute, loeschen: loeschen && darf("kalenderAltlinks"), vermerk,
+    zurueckhalten: loeschen && !darf("kalenderAltlinks") });
 
-  try { await store.setJSON(VERMERK, vermerk); } catch { /* der Lauf darf daran nicht scheitern */ }
+  /* 3c. W205 (A-8): Anspruchsvermerke der Testbetriebe nach 12 Monaten — Regel heute vorläufig (nur gezählt). */
+  await testansprueche(store, { jetzt, loeschen: loeschen && darf("testanspruch"), vermerk,
+    zurueckhalten: loeschen && !darf("testanspruch") });
+
+  /* 4. Spur nach 30 Tagen — nur, wenn der Lauf eingeschaltet und ihre Regel bestätigt ist (S-8). */
+  if (spur && loeschen && darf("spur")) await spurAufraeumen();
+
+  try { await store.setJSON(VERMERK, vermerkBereinigen(vermerk)); } catch { /* der Lauf darf daran nicht scheitern */ }   // I13: Fehlertexte ohne Inhaltsausschnitt
   return vermerk;
 }
 
 /** feeddaten:* zählen (Vorschau) oder löschen (an). Ein Fehler beim Auflisten oder Löschen wird gemeldet, nie verschluckt. */
-export async function feeddatenRaeumen(store, { loeschen, vermerk }) {
+/** Abbilder eines Raums nach Frist räumen (P18-6). Ohne lesbaren Bestand: nichts (fail-closed). */
+async function abbilderRaeumen(store, raum, mandanten, heute, { loeschen, vermerk, darf = true }) {
+  if (!mandanten) return;
+  const { blobs } = await store.list({ prefix: `veroeffentlicht:${raum}:` });
+  if (!blobs.length) return;
+  const weg = [];
+  for (const b of blobs) {
+    const teile = String(b.key).slice(`veroeffentlicht:${raum}:`.length).split(":");
+    if (teile.length !== 3 || !/^\d{4}-(0[1-9]|1[0-2])$/.test(teile[1])) continue;
+    const m = mandanten.find((x) => x && typeof x === "object" && String(x.id) === teile[0]);
+    if (!m) { weg.push(b.key); continue; }
+    if (aufbewahrungFehler(m.aufbewahrung)) continue;
+    const [j, mo] = teile[1].split("-").map(Number);
+    const ende = new Date(Date.UTC(j, mo, 0)).toISOString().slice(0, 10);
+    if (ende < stichtage(m, heute).plan) weg.push(b.key);
+  }
+  if (!loeschen || !darf) { vermerk.abbilderFaellig += weg.length; if (loeschen) vermerk.abbilderZurueckgehalten += weg.length; return; }
+  for (const k of weg) { await store.delete(k); vermerk.abbilderGeloescht += 1; }
+  if (weg.length) await protokoll("loeschlauf", "system", "erfolg", `${raum}: ${weg.length} Abbild(er) veröffentlichter Planversionen entfernt`);
+}
+
+export async function feeddatenRaeumen(store, { loeschen, vermerk, zurueckhalten = false }) {
   let schluessel = [];
   try { schluessel = (await store.list({ prefix: "feeddaten:" })).blobs.map((b) => b.key); }
   catch (e) {
@@ -278,6 +421,7 @@ export async function feeddatenRaeumen(store, { loeschen, vermerk }) {
   if (!schluessel.length) return;
   if (!loeschen) {
     vermerk.feeddatenFaellig += schluessel.length;
+    if (zurueckhalten) vermerk.feeddatenZurueckgehalten += schluessel.length;
     await protokoll("loeschlauf", "system", "vorschau", `${schluessel.length} alte Kalender-Termine (feeddaten) fällig`);
     return;
   }

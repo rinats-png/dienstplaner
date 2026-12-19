@@ -10,8 +10,8 @@
    Keine Wirkung auf die Planrechnung (P2-4 Punkt 6 offen): Diese Datei rechnet keinen Dienst in den Plan.
    ========================================================================== */
 import { schichtzuordnungZusammen, modellKuerzungFehler, anzuwendendesModell, modellVerzeichnis, plusTage,
-  BETRIEB_MODELL, ZUORDNUNG_FELD, MODELLE_FELD, SCHICHTMODELL_GRENZEN, MODELL_VERKUERZT_VERSATZ }
-  from "../../server/lib/schichtzuordnung.mjs";
+  BETRIEB_MODELL, ZUORDNUNG_FELD, MODELLE_FELD, SCHICHTMODELL_GRENZEN, MODELL_VERKUERZT_VERSATZ, FASSUNGEN_FELD,
+  SCHICHTMODELL_CODE_PRAEFIX, FASSUNGEN_JE_MODELL } from "../../server/lib/schichtzuordnung.mjs";
 
 import { MATRIX_STD } from "./rollen.js";
 
@@ -34,7 +34,8 @@ export function darfSchichtmodelle(sitz) {
   return r.includes("staff.edit") && (r.includes("org.edit") || r.includes("pattern.edit"));
 }
 
-export { BETRIEB_MODELL, ZUORDNUNG_FELD, MODELLE_FELD, SCHICHTMODELL_GRENZEN, MODELL_VERKUERZT_VERSATZ, plusTage };
+export { BETRIEB_MODELL, ZUORDNUNG_FELD, MODELLE_FELD, SCHICHTMODELL_GRENZEN, MODELL_VERKUERZT_VERSATZ, plusTage, FASSUNGEN_FELD,
+  FASSUNGEN_JE_MODELL };
 
 /** Zeichen für einen freien Zyklustag in der Folge. */
 export const FREI = "-";
@@ -181,3 +182,52 @@ export function zeitraumText(z) {
 
 /** Liegt eine Zuordnung schon ganz oder teilweise in der Vergangenheit (bis einschließlich heute)? Dann ist sie gesperrt. */
 export const zuordnungBegonnen = (z, heute) => !z.gueltigAb || z.gueltigAb <= heute;
+
+/* --------------------------------------------------------------------------
+   W202 (A-3 P2-24 (b), Entscheidung 03.12.2026): versionierte Fassungen eines Schichtmodells mit Gültigkeitsbeginn
+   (Server: schichtmodell-kern.mjs, schichtzuordnung.mjs pruefeFassungen). Eine Fassung beginnt an einem Monatsersten
+   nach heute; begonnene Fassungen bleiben, wie sie sind (Historie). Die Vorprüfung ist entwurfPruefen (oben).
+   -------------------------------------------------------------------------- */
+/** Die nächsten n Monatserste nach heute (ein Monatserster heute wirkte schon auf heute: rückwirkend). */
+export function fassungsMonate(heute, n = 24) {
+  const aus = [];
+  let y = Number(String(heute).slice(0, 4)), mo = Number(String(heute).slice(5, 7));
+  while (aus.length < n) {
+    mo += 1; if (mo > 12) { mo = 1; y += 1; }
+    aus.push(`${y}-${String(mo).padStart(2, "0")}-01`);
+  }
+  return aus;
+}
+/** Die gespeicherten Fassungen eines Modells, aufsteigend nach Beginn (roh, wie gespeichert). */
+export function fassungenDesModells(m, modellId) {
+  const alle = m && m[FASSUNGEN_FELD] && typeof m[FASSUNGEN_FELD] === "object" && Object.hasOwn(m[FASSUNGEN_FELD], modellId)
+    ? m[FASSUNGEN_FELD][modellId] : null;
+  return (Array.isArray(alle) ? alle : []).filter((f) => f && typeof f === "object" && typeof f.gueltigAb === "string")
+    .slice().sort((a, b) => (a.gueltigAb < b.gueltigAb ? -1 : a.gueltigAb > b.gueltigAb ? 1 : 0));
+}
+/** Stand einer Fassung am Tag: „geplant“ (Beginn nach heute), „gilt“ (letzte begonnene) oder „abgeloest“. */
+export function fassungStand(f, liste, heute) {
+  if (f.gueltigAb > heute) return "geplant";
+  const begonnen = liste.filter((x) => x.gueltigAb <= heute);
+  return begonnen.length && begonnen[begonnen.length - 1] === f ? "gilt" : "abgeloest";
+}
+/** Betrieb mit neuer Fassungsliste eines Modells (leer: Eintrag entfällt); die übrigen Modelle bleiben unberührt. */
+export function mitFassungen(m, modellId, liste) {
+  const alt = m && m[FASSUNGEN_FELD] && typeof m[FASSUNGEN_FELD] === "object" ? m[FASSUNGEN_FELD] : {};
+  const neu = { ...alt };
+  if (Array.isArray(liste) && liste.length) neu[modellId] = liste; else delete neu[modellId];
+  return { ...m, [FASSUNGEN_FELD]: neu };
+}
+const FASSUNG_TITEL = Object.freeze({ RUECKWIRKEND: "Nicht rückwirkend", MONAT_ABGESCHLOSSEN: "Monat abgeschlossen",
+  MONAT_FREIGEGEBEN: "Plan freigegeben", FASSUNG_LAENGE: "Andere Zykluslänge", DATUM: "Nur zum Monatsersten",
+  DOPPELT: "Beginn doppelt", DIENSTART: "Unbekannte Dienstart", DIENSTART_VERWENDET: "Dienstart noch verwendet",
+  ZU_VIELE: "Zu viele Fassungen" });
+/**
+ * Absage (Vorprüfung oder Server, Code mit oder ohne Präfix SCHICHTMODELL_) als Überschrift und Text des Servers.
+ * @param {{ code?: string, text?: string }} f
+ */
+export function fassungAbsage(f) {
+  const roh = f && typeof f.code === "string" ? f.code : "";
+  const code = roh.startsWith(SCHICHTMODELL_CODE_PRAEFIX) ? roh.slice(SCHICHTMODELL_CODE_PRAEFIX.length) : roh;
+  return { titel: Object.hasOwn(FASSUNG_TITEL, code) ? FASSUNG_TITEL[code] : "Nicht übernommen", text: f && f.text ? String(f.text) : "" };
+}

@@ -25,9 +25,15 @@ const rgb = (hex) => {
   return `rgb(${r}, ${g}, ${b})`;
 };
 
+/** Erste Karte ohne eigene Inline-Fläche (Hinweiskarten tragen ihre Warnfarbe inline). Seit der Startseite nach der
+    Designreferenz (W3, 3f96696) trägt die Startseite der Leitung Kacheln .st-k statt .karte; ihre Fläche ist dasselbe Token
+    (--st-kachel → --rahmen-kachel → --v4-flaeche). Die dunkle Heldenkachel (.st-held) zählt nicht, sie hat eine eigene Fläche.
+    Die Prüfung bleibt gleich streng: dieselbe Fläche, nur an der Kachel, die es auf der Seite gibt. */
+const KARTE = ".karte:not([style*=\"background\"]), .st-k:not(.st-held)";
+
 /** Zustand der Wurzel und Flächen der Befundklassen, so wie der Browser sie berechnet. */
 async function messen(page) {
-  return page.evaluate(() => {
+  return page.evaluate((KARTE) => {
     const w = document.documentElement;
     const cs = getComputedStyle(w);
     const flaeche = (sel) => { const e = document.querySelector(sel); return e ? getComputedStyle(e).backgroundColor : null; };
@@ -36,11 +42,10 @@ async function messen(page) {
       app: w.hasAttribute("data-v4-app"),
       v4Flaeche: cs.getPropertyValue("--v4-flaeche").trim(),
       seitenleiste: flaeche(".seitenleiste"),
-      /* Erste Karte ohne eigene Inline-Fläche (Hinweiskarten tragen ihre Warnfarbe inline). */
-      karte: flaeche(".karte:not([style*=\"background\"])"),
+      karte: flaeche(KARTE),
       primaer: flaeche(".btn-primary"),
     };
-  });
+  }, KARTE);
 }
 
 function pruefen(m, thema, wo) {
@@ -58,7 +63,18 @@ function pruefen(m, thema, wo) {
 
 async function bereit(page) {
   await page.waitForSelector(".m-tabs, .kopfleiste", { timeout: 30000 });
-  await page.waitForSelector(".karte:not([style*=\"background\"])", { timeout: 30000 });
+  await page.waitForSelector(KARTE, { timeout: 30000 });
+  /* Die Startseite nach Referenz 00 zeigt den Hauptknopf („Lücken schließen“) nur, wenn heute Plätze offen sind — im Seed
+     sind keine offen. Geprüft wird die Stilschicht, nicht der Seiteninhalt: Fehlt ein .btn-primary, kommt ein
+     unsichtbarer Messknopf mit denselben Klassen in die Seite. Fehlte <style id="v4-stil"> (der Befund), wäre auch er
+     transparent — die Prüfung bleibt gleich streng. */
+  await page.evaluate(() => {
+    if (document.querySelector(".btn-primary")) return;
+    const b = document.createElement("button");
+    b.type = "button"; b.className = "btn btn-primary"; b.id = "v4-messknopf"; b.tabIndex = -1;
+    b.setAttribute("aria-hidden", "true"); b.style.position = "absolute"; b.style.left = "-9999px"; b.textContent = "Messknopf";
+    document.body.appendChild(b);
+  });
   await page.waitForSelector(".btn-primary", { state: "attached", timeout: 30000 });
 }
 

@@ -1,15 +1,22 @@
 /* WP-39: Aktionen aus dem Aktionsobjekt `akt` in src/App.jsx (AppInnen), Text unveraendert.
    Der Kontext k kommt aus AppInnen (useMemo von akt) und traegt dieselben Werte wie vorher der Abschluss. */
+import { faelligePersonen, faelligeText } from "../../../server/lib/austritt.mjs";
 import { anonymisiere as anonymPerson, vorschau as loeschVorschau, berichtstext as loeschBericht, raeumen as loeschlaufAusfuehren } from "../../aufbewahrung.js";
 import { heute, fKurz } from "../../lib/datum.js";
-import { datenauskunft, lohnWarnung, zuschlagWert, aktive, personTag, abwArt } from "../../lib/fachlogik.js";
+import { datenauskunft, lohnWarnung, zuschlagRueckfrage, planAnteilHinweis, zuschlagWert, ungeprueftBegleitdatei, betriebMitKonten, aktiveImZeitraum, personTag, abwArt, kontoSichtbar } from "../../lib/fachlogik.js";
 import { lade } from "../../lib/download.js";
+import { dateiTeil } from "../../lib/dateiname.js";
+import { kalenderDatei } from "../../lib/kalenderdatei.js";
+import { auskunftVomServer } from "../../lib/auskunft-ausgabe.js";
 import { exportWarnung } from "../../istdaten.js";
-import { csvText } from "../../csvfeld.js";
+import { csvText, csvDatei } from "../../csvfeld.js";
 import { imDienst, einheitAm } from "../../../server/lib/fachpruefung.mjs";
-import { n1, n1Ist } from "../../lib/format.js";
+import { n1Ist } from "../../lib/format.js";
 import * as SP from "../../speicher.js";
-import { dim_, pad, toMin, addDays } from "../../regelwerk.js";
+import { loeschlaufSperre } from "../../../server/lib/loeschlauf-sperre.mjs";
+import { dim_, pad } from "../../regelwerk.js";
+import { kontoVerlaufZeilen, zeitkontenZeilen, grenzeVon, kontoVerlaufCSV, zeitkontenCSV, verlaufDateiname, uebersichtDateiname } from "../../lib/zeitkonten.js";
+import { zeitnachweisZeilen, zeitnachweisSichtbar, zeitnachweisCSV, nachweisDateiname } from "../../lib/zeitnachweis.js";
 
 /** Die Zuschlags-CSV ist eine Auswertung; die Zuschlagsbasis ist vorläufig (Betreiberanweisung 2026-11-29, WP16C-Q10 extern offen). */
 const ZUSCHLAG_HINWEIS = "Auswertung der Zuschläge – Zuschlagsbasis vorläufig: Prüfung durch das Lohnbüro steht aus";
@@ -28,7 +35,17 @@ async function loeschlaufUeberServer(o) {
   loeschlaufLaeuft = true;
   try { return await loeschlaufSchritte(o); } finally { loeschlaufLaeuft = false; }
 }
-async function loeschlaufSchritte({ melde, serverstandNachladen, bestaetigen = (t) => window.confirm(t) }) {
+/** W151: Eine Vorschau „Nicht ausführbar“ zeigt nur den Grund — keine Rückfrage, kein Bestätigen-Knopf. */
+function nichtAusfuehrbar(zeige, melde, bericht, warnung) {
+  if (typeof zeige === "function") zeige({ titel: "Löschlauf nicht ausführbar", hinweis: true, inhalt: [bericht, warnung].filter(Boolean).join("\n\n") });
+  melde("Löschlauf nicht ausführbar — es wurde nichts gelöscht. Den Grund zeigt das Fenster.");
+  return { ergebnis: "gesperrt" };
+}
+/** F23: Namen der wählbaren Kategorien (Rückfrage, Meldungen); die Codes kennt der Server (loeschlauf.mjs, WAHL_KATEGORIEN). */
+const KATEGORIE_TEXT = { plan: "Plan-, Zeit- und Stempeldaten", stamm: "Anonymisierung ausgeschiedener Personen", grund: "Abwesenheitsgründe und Standort-Ergebnisse" };
+async function loeschlaufSchritte({ melde, serverstandNachladen, zeige, bestaetigen = (t) => window.confirm(t), kategorien = null }) {
+  const wahl = kategorien ? { kategorien } : {};
+  const nurText = kategorien ? ` Nur gewählt: ${kategorien.map((k) => KATEGORIE_TEXT[k] || k).join("; ")}.` : "";
   /* Erst alles Ausstehende speichern: Der Server rechnet auf dem gespeicherten Stand. */
   await SP.schreibenAbschliessen();
   if (SP.schreibenAusstehend()) {
@@ -42,11 +59,13 @@ async function loeschlaufSchritte({ melde, serverstandNachladen, bestaetigen = (
     return { ergebnis: "ausstehend" };
   }
   let v;
-  try { v = await SP.loeschlaufServer({ vorschau: true }); }
+  try { v = await SP.loeschlaufServer({ vorschau: true, ...wahl }); }
   catch (e) { melde(String((e && e.message) || "Keine Verbindung.")); return { ergebnis: "fehler" }; }
   if (v.status !== 200) { melde(String(v.daten.text || v.daten.fehler || "Der Löschlauf ist gerade nicht möglich.")); return { ergebnis: "fehler", status: v.status }; }
-  if (!v.daten.faellig) { melde("Nichts fällig — alle Fristen eingehalten."); return { ergebnis: "nichts" }; }
-  if (!bestaetigen(`${v.daten.bericht}\n\n${v.daten.warnung ? `${v.daten.warnung}\n\n` : ""}Das lässt sich nicht rückgängig machen. `
+  if (!v.daten.faellig) { melde(kategorien ? "In der gewählten Auswahl ist nichts fällig." : "Nichts fällig — alle Fristen eingehalten."); return { ergebnis: "nichts" }; }
+  if (v.daten.zahlen && v.daten.zahlen.gesperrt > 0) return nichtAusfuehrbar(zeige, melde, v.daten.bericht, v.daten.warnung);
+  const namen = faelligeText(v.daten.personen);
+  if (!bestaetigen(`Noch ist nichts gelöscht. Nach der Bestätigung: ${v.daten.bericht}${nurText}\n\n${namen ? `${namen}\n\n` : ""}${v.daten.warnung ? `${v.daten.warnung}\n\n` : ""}Das lässt sich nicht rückgängig machen. `
     + "Bei Zweifel vorher eine Sicherung anlegen.")) return { ergebnis: "abgebrochen" };
   /* Review #350: Ab hier ist die Bestätigung hinausgegangen. Hat der Server gelöscht — oder ist das unklar (Netz,
      Zeitgrenze, 5xx) —, geht aus dieser Seite nichts mehr hinaus, bis sie neu geladen ist (SP.neuLadenPflichtSetzen):
@@ -57,7 +76,7 @@ async function loeschlaufSchritte({ melde, serverstandNachladen, bestaetigen = (
     return { ergebnis: "unklar" };
   };
   let a;
-  try { a = await SP.loeschlaufServer({ bestaetigt: v.daten.kennung }); }
+  try { a = await SP.loeschlaufServer({ bestaetigt: v.daten.kennung, ...wahl }); }
   catch (e) {
     /* Abgemeldet: abgewiesen, bevor etwas geschah. Sonst (Netz) ist der Ausgang unklar. */
     if (e && e.message === "nicht-angemeldet") { melde("Die Sitzung ist abgelaufen — es wurde nichts gelöscht."); return { ergebnis: "fehler" }; }
@@ -68,7 +87,7 @@ async function loeschlaufSchritte({ melde, serverstandNachladen, bestaetigen = (
     SP.neuLadenPflichtSetzen();
     /* Gespeicherten Stand nachladen, damit die Ansicht stimmt; gesendet wird bis zum Neuladen nichts mehr. */
     await serverstandNachladen((s) => s);
-    melde(`${String(a.daten.bericht || "Löschlauf ausgeführt.")} Bitte die Seite neu laden, bevor du weiterarbeitest.`);
+    melde(`${String(a.daten.bericht || "Löschlauf ausgeführt.")}${nurText} Das Protokoll steht unter Verwaltung > Datenschutz. Bitte die Seite neu laden, bevor du weiterarbeitest.`);
     return { ergebnis: "ausgefuehrt" };
   }
   melde(String(a.daten.text || a.daten.fehler || "Es wurde nichts gelöscht."));
@@ -80,7 +99,7 @@ export function aktionenAusgaben(k) {
   return {
       /* --- Datenschutz --- */
       anonymisiere: (pid) => mUpd((m) => {
-        if (!window.confirm("Name und Kontaktdaten werden unwiderruflich ersetzt. Planungsdaten bleiben als Statistik erhalten.")) return m;
+        if (!window.confirm("Name und Kontaktdaten werden ersetzt; das lässt sich nicht rückgängig machen. Frühere Personalnummern können noch bis zu einem Löschlauf gespeichert bleiben, alte Angaben auch in abgeschlossenen Monaten und Sicherungen. Planungsdaten bleiben als Statistik erhalten.")) return m;
         melde("Datensatz anonymisiert.");
         return { ...m, personen: m.personen.map((p) => p.id === pid
           ? { ...anonymPerson(p), anonymSeit: heute() } : p),
@@ -90,17 +109,29 @@ export function aktionenAusgaben(k) {
       /* Der Löschlauf über alle drei Fristen. Bis hierher standen die
          Fristen im Bestand und taten nichts — Artikel 17 DSGVO verlangt
          die Löschung, nicht die Absicht dazu. */
-      loeschlauf: () => {
+      loeschlauf: (kategorien) => {
+        /* F23: Eine Auswahl einzelner Kategorien (nur Array; der Klick reicht sonst ein Ereignis herein) gilt nur auf dem Weg über
+           den Server. Auf dem alten Weg (Speichern) nie stillschweigend alles löschen. */
+        const wahl = Array.isArray(kategorien) && kategorien.length && kategorien.length < 3 ? kategorien : null;
         /* WP-48.5 (3): Mit aktivem Teilweg löst die Leitung den Löschlauf über den eigenen Weg aus. Ohne Teilweg
            (Schalter aus) und für alle anderen Rollen (Kundenrolle) bleibt es beim heutigen Weg unten. */
         if (SP.teilwegAktiv() && (SP.zugangsdaten() || {}).rolle === "leitung")
-          return loeschlaufUeberServer({ melde, serverstandNachladen: k.serverstandNachladen });
+          return loeschlaufUeberServer({ melde, serverstandNachladen: k.serverstandNachladen, zeige: setAusgabe, ...(wahl ? { kategorien: wahl } : {}) });
+        if (wahl) { melde("Die Auswahl einzelner Kategorien ist hier nicht möglich. Es wurde nichts gelöscht."); return; }
         const s2 = ref.current;
         const m0 = s2.mandanten.find((x) => x.id === s2.session.mandantId);
         const vor = loeschVorschau(m0, heute());
         if (vor.gesamt === 0) { melde("Nichts fällig — alle Fristen eingehalten."); return; }
+        /* W151: Derselbe Grund wie auf dem Server (lib/loeschlauf-sperre.mjs) — die Schreibkette würde das Speichern
+           abweisen; dann keine Rückfrage, nichts gelöscht. Prüft Stempel, abgeschlossene Monate und die eigene Ist-Zeit
+           (eigene Person; Zweitidentität und „Sitzung zu neu“ prüft nur der Server, er weist dann ab). */
+        const ich = s2.session && s2.session.personId;
+        const sp = loeschlaufSperre(m0, loeschlaufAusfuehren(m0, heute()).mandant, heute(), vor, loeschBericht(vor),
+          { roh: m0, eigen: (pid) => ich !== null && ich !== undefined && String(pid) === String(ich) });
+        if (sp) { nichtAusfuehrbar(setAusgabe, melde, sp.bericht, sp.warnung); return; }
+        const namen = faelligeText(faelligePersonen(vor.personen));
         if (!window.confirm(
-          `${loeschBericht(vor)}\n\nDas lässt sich nicht rückgängig machen. `
+          `Noch ist nichts gelöscht. Nach der Bestätigung: ${loeschBericht(vor)}\n\n${namen ? `${namen}\n\n` : ""}Das lässt sich nicht rückgängig machen. `
           + "Bei Zweifel vorher eine Sicherung anlegen.")) return;
         let text = "";
         /* WP-48.5 (3): Bei aktivem Teilweg (Kundenrolle) geht dieser Schreibvorgang als Voll-PUT — Stempel stehen nie im
@@ -113,7 +144,13 @@ export function aktionenAusgaben(k) {
         }, `Löschlauf: ${loeschBericht(vor)}`);
         melde(text || "Löschlauf ausgeführt.");
       },
-      datenauskunft: (pid) => {
+      /* W5 (Exportwege): Die Auskunft nach Art. 15 kommt vom Server (GET /api/auskunft?person=…, lib/auskunft.mjs) —
+         vollständig (Stempel, Markierungen, eingefrorenes Ist) und protokolliert, damit die Person die Leitung als
+         Empfängerin in ihrer eigenen Auskunft findet. Vorher baute die Oberfläche einen Text aus dem Bestand im Browser,
+         ohne Protokoll und unvollständig. Lehnt der Server ab, gibt es keine Datei, nur seine Begründung. Ohne
+         Anmeldung (Vorführbestand im Browser) bleibt der Text aus dem Bestand. */
+      datenauskunft: async (pid) => {
+        if (SP.angemeldet()) { await auskunftVomServer(pid, pid, { melde, setAusgabe }); return; }
         const s2 = ref.current; const m = s2.mandanten.find((x) => x.id === s2.session.mandantId);
         const p = m.personen.find((x) => x.id === pid);
         const inhalt = datenauskunft(m, pid);
@@ -124,20 +161,79 @@ export function aktionenAusgaben(k) {
         const s2 = ref.current; const m = s2.mandanten.find((x) => x.id === s2.session.mandantId);
         /* Dieselbe Rückfrage wie bei der Lohnausgabe (Nachprüfung WP-17, A1):
            Auch hier zählen Ist-Zeiten zur Prüfung vorläufig mit der Planzeit. */
-        const warnung = lohnWarnung(m, ym2, exportWarnung(m, ym2));
+        /* Laufender oder künftiger Monat: Die Zahlen enthalten Planzeit — in Spaltenkopf, Rückfrage und Meldung. */
+        const plan = planAnteilHinweis(m, ym2);
+        /* Sichtumfang (K3-30): Rückfrage, Datei und Begleitdatei rechnen über dieselben Personen. */
+        const mk = betriebMitKonten(k.sitz, m);
+        const roh = lohnWarnung(mk, ym2, exportWarnung(mk, ym2));
+        const warnung = zuschlagRueckfrage(mk, ym2, roh, plan);
         if (warnung && !window.confirm(warnung)) return;
         const regeln = (m.zuschlaege || []).filter((z) => z.aktiv);
-        const kopf = ["Nachname", "Vorname", "Personalnummer", "Gearbeitet", "Nacht", "Sonntag", "Feiertag", "Samstag",
+        const kopf = ["Nachname", "Vorname", "Personalnummer", plan ? "Gearbeitet und geplant" : "Gearbeitet", "Nacht", "Sonntag", "Feiertag", "Samstag",
           ...regeln.map((z) => `${z.name} (${z.prozent}%)`), "Zuschlagswert gesamt"];
         const z = [kopf.map(csvText).join(";")];   // Freitext gegen Formel-Injection (SI-02)
-        for (const p of m.personen.filter((x) => imDienst(x, `${ym2}-28`))) {
+        /* ANW-T03-10: Die Spalte trägt die Personalnummer des Betriebs, nie die interne Kennung; ohne Nummer bleibt sie
+           leer (die Rückmeldung nennt die Anzahl). */
+        let ohneNummer = 0;
+        const genannt = new Map();   // wer in der CSV steht, mit deren Angaben — nur diese nennt die Begleitdatei
+        for (const p of m.personen.filter((x) => imDienst(x, `${ym2}-28`) && kontoSichtbar(k.sitz, x))) {
+          if (!p.personalnummer) ohneNummer += 1;
           const w = zuschlagWert(m, p, ym2);
-          z.push([csvText(p.nachname), csvText(p.vorname), csvText(p.id), n1(w.std.gesamt), n1(w.std.nacht), n1(w.std.sonntag),
-            n1(w.std.feiertag), n1(w.std.samstag), ...w.zeilen.map((l) => n1(l.wert)), n1Ist(w.summe)].join(";"));
+          z.push([csvText(p.nachname), csvText(p.vorname), csvText(p.personalnummer || ""), n1Ist(w.std.gesamt), n1Ist(w.std.nacht), n1Ist(w.std.sonntag),
+            n1Ist(w.std.feiertag), n1Ist(w.std.samstag), ...w.zeilen.map((l) => n1Ist(l.wert)), n1Ist(w.summe)].join(";"));
+          genannt.set(String(p.id), { personalnummer: p.personalnummer || "", nachname: p.nachname, vorname: p.vorname });
         }
-        const inhalt = "\uFEFF" + z.join("\n");
-        if (lade(`zuschlaege_${ym2}.csv`, inhalt, "text/csv;charset=utf-8")) melde(`${ZUSCHLAG_HINWEIS}. Datei erstellt.`);
-        else setAusgabe({ titel: `Zuschläge – ${ZUSCHLAG_HINWEIS}`, inhalt });
+        const inhalt = csvDatei(z);
+        const fehlt = ohneNummer ? ` Ohne Personalnummer: ${ohneNummer} (Spalte bleibt leer).` : "";
+        const name = `zuschlaege_${plan ? "VORLAEUFIG_mit_Planzeit_" : ""}${ym2}.csv`;
+        /* Entscheidung 14.12.2026 Nr. 6: Begleitdatei zuerst, gezählt nur im Sichtumfang der Ausgabe. */
+        const b = ungeprueftBegleitdatei(mk, ym2, name, genannt);
+        const bFehlt = !!b && !lade(b.name, b.inhalt, "text/plain;charset=utf-8");
+        if (lade(name, inhalt, "text/csv;charset=utf-8")) {
+          melde(`${ZUSCHLAG_HINWEIS}. Datei erstellt.${fehlt}${plan ? ` ${plan}` : ""}${b && !bFehlt ? ` Begleitdatei: ${b.name}.` : ""}`);
+          if (bFehlt) setAusgabe({ titel: "Begleitdatei: nicht geprüfte Ist-Zeiten", inhalt: b.inhalt });
+        } else setAusgabe({ titel: `Zuschläge – ${ZUSCHLAG_HINWEIS}${fehlt}`, inhalt, begleit: b ? b.inhalt : undefined });
+      },
+
+      /* --- Arbeitszeitkonten (Verlauf einer Person, Übersicht eines Monats) --- */
+      /* Nur Konten im Sichtumfang der Rolle (kontoSichtbar, dazu der Rollenschutz der Engine: ohne Zugang kein Wert); jede
+         Ausgabe sagt in der Meldung, was sie enthält — oder warum nichts ausgegeben wurde. */
+      exportKontoVerlauf: (pid, ym2) => {
+        const s2 = ref.current; const m = s2.mandanten.find((x) => x.id === s2.session.mandantId);
+        const p = m && m.personen.find((x) => String(x.id) === String(pid));
+        if (!p || !kontoSichtbar(k.sitz, p)) { melde("Das Stundenkonto dieser Person ist für dich nicht einsehbar. Es wurde keine Datei erstellt."); return; }
+        const zeilen = kontoVerlaufZeilen(m, p, ym2, 12);
+        if (!zeilen.some((z) => z.konto !== null)) { melde("Für diese Monate liegt kein Stundenkonto vor. Es wurde keine Datei erstellt."); return; }
+        const inhalt = kontoVerlaufCSV(p, zeilen);
+        const mitHinweis = zeilen.filter((z) => z.hinweis && /Prüfung|nicht geprüft|Planzeit/.test(z.hinweis)).length;
+        const name = verlaufDateiname(p, ym2);
+        const hinweis = mitHinweis ? ` In ${mitHinweis} ${mitHinweis === 1 ? "Monat" : "Monaten"} stehen Einschränkungen in der Spalte Hinweis.` : "";
+        if (lade(name, inhalt, "text/csv;charset=utf-8")) melde(`Stundenkonto von ${p.vorname} ${p.nachname}: ${zeilen.length} Monate als Datei ausgegeben.${hinweis}`);
+        else setAusgabe({ titel: `Stundenkonto ${p.vorname} ${p.nachname}`, inhalt });
+      },
+      exportZeitkonten: (ym2) => {
+        const s2 = ref.current; const m = s2.mandanten.find((x) => x.id === s2.session.mandantId);
+        const zeilen = zeitkontenZeilen(k.sitz, m, ym2);
+        if (!zeilen.length) { melde("Für diesen Monat gibt es keine Konten, die du sehen darfst. Es wurde keine Datei erstellt."); return; }
+        const inhalt = zeitkontenCSV(zeilen, ym2, grenzeVon(m));
+        const ohneKonto = zeilen.filter((z) => z.konto === null).length;
+        const hinweis = ohneKonto ? ` Ohne Konto: ${ohneKonto} (Zelle leer, Grund in der Spalte Hinweis).` : "";
+        if (lade(uebersichtDateiname(ym2), inhalt, "text/csv;charset=utf-8")) melde(`Zeitkonten ${ym2}: ${zeilen.length} ${zeilen.length === 1 ? "Person" : "Personen"} als Datei ausgegeben.${hinweis}`);
+        else setAusgabe({ titel: `Zeitkonten ${ym2}`, inhalt });
+      },
+
+      /* Zeitnachweis einer Person (Tag für Tag): Sichtumfang wie oben erneut geprüft. */
+      exportZeitnachweis: (pid, ym2) => {
+        const s2 = ref.current; const m = s2.mandanten.find((x) => x.id === s2.session.mandantId);
+        const p = m && m.personen.find((x) => String(x.id) === String(pid));
+        if (!p || !zeitnachweisSichtbar(k.sitz, p)) { melde("Der Zeitnachweis dieser Person ist für dich nicht einsehbar. Es wurde keine Datei erstellt."); return; }
+        const { zeilen } = zeitnachweisZeilen(m, p, ym2);
+        if (!zeilen.length) { melde("Für diesen Monat gibt es keine Dienste und keine Abwesenheiten. Es wurde keine Datei erstellt."); return; }
+        const inhalt = zeitnachweisCSV(p, zeilen);
+        const offen = zeilen.filter((z) => z.art === "dienst" && z.status !== "bestätigt").length;
+        const hinweis = offen ? ` ${offen} ${offen === 1 ? "Dienst ist" : "Dienste sind"} noch nicht bestätigt (Spalte Status, dort zählt die Planzeit).` : "";
+        if (lade(nachweisDateiname(p, ym2), inhalt, "text/csv;charset=utf-8")) melde(`Zeitnachweis ${ym2} von ${p.vorname} ${p.nachname}: ${zeilen.length} ${zeilen.length === 1 ? "Tag" : "Tage"} als Datei ausgegeben.${hinweis}`);
+        else setAusgabe({ titel: `Zeitnachweis ${p.vorname} ${p.nachname} ${ym2}`, inhalt });
       },
 
       /* --- Ausgaben --- */
@@ -146,32 +242,28 @@ export function aktionenAusgaben(k) {
         const [y, mo] = ym.split("-").map(Number); const n = dim_(y, mo - 1);
         const tage = Array.from({ length: n }, (_, i) => `${ym}-${pad(i + 1)}`);
         const z = [["Nachname", "Vorname", m.einheitLabel, ...tage.map(fKurz)].map(csvText).join(";")];
-        for (const p of aktive(m, tage[0])) {
-          const e = m.einheiten.find((x) => x.id === einheitAm(p, tage[0]));
+        /* Zelle wie im Plan: das Kürzel der Dienstart, nie ihre interne Kennung (bei doppeltem oder geändertem Kürzel weicht sie ab). */
+        const kurz = new Map((m.dienstarten || []).map((d) => [d.id, d.kurz || d.id]));
+        /* Wer an irgendeinem Tag des Monats beschäftigt ist (Eintritt/Austritt mitten im Monat); Einheit am ersten
+           Beschäftigungstag des Monats. */
+        for (const p of aktiveImZeitraum(m, tage[0], tage[tage.length - 1])) {
+          const e = m.einheiten.find((x) => x.id === einheitAm(p, p.eintritt && p.eintritt > tage[0] ? p.eintritt : tage[0]));
           /* Freitext gegen Formel-Injection und Trennzeichen (SI-02) */
           z.push([csvText(p.nachname), csvText(p.vorname), csvText(e ? e.name : ""), ...tage.map((d) => {
-            const t = personTag(m, p, d); return csvText(t.abwesenheit ? abwArt(t.abwesenheit.art).label : t.dienstId || ""); })].join(";"));
+            const t = personTag(m, p, d); return csvText(t.abwesenheit ? abwArt(t.abwesenheit.art).label : kurz.get(t.dienstId) || t.dienstId || ""); })].join(";"));
         }
-        const inhalt = "\uFEFF" + z.join("\n");
+        const inhalt = csvDatei(z);
         if (lade(`dienstplan_${ym}.csv`, inhalt, "text/csv;charset=utf-8")) melde("CSV erstellt."); else setAusgabe({ titel: "CSV", inhalt });
       },
       exportICS: (pid) => {
         const s = ref.current; const m = s.mandanten.find((x) => x.id === s.session.mandantId);
         const p = m.personen.find((x) => x.id === pid);
+        if (!p) return;
         const [y, mo] = ym.split("-").map(Number); const n = dim_(y, mo - 1);
-        const out = ["BEGIN:VCALENDAR", "VERSION:2.0", "PRODID:-//CENTRIC//DE", "CALSCALE:GREGORIAN"];
-        for (let i = 1; i <= n; i++) {
-          const d = `${ym}-${pad(i)}`, t = personTag(m, p, d); if (!t.dienstId) continue;
-          const da = m.dienstarten.find((x) => x.id === t.dienstId);
-          const endD = (toMin(da.ende) <= toMin(da.start) ? addDays(d, 1) : d).replace(/-/g, "");
-          out.push("BEGIN:VEVENT", `UID:${p.id}-${d}@centric`,
-            `DTSTART:${d.replace(/-/g, "")}T${da.start.replace(":", "")}00`,
-            `DTEND:${endD}T${(da.ende === "24:00" ? "2359" : da.ende.replace(":", ""))}00`,
-            `SUMMARY:${da.name}`, `LOCATION:${da.ort}`, "END:VEVENT");
-        }
-        out.push("END:VCALENDAR");
-        const inhalt = out.join("\r\n");
-        if (lade(`schichten_${p.nachname}_${ym}.ics`, inhalt, "text/calendar")) melde("Kalenderdatei erstellt."); else setAusgabe({ titel: "Kalender", inhalt });
+        /* W5 (Exportwege): dieselbe Kalenderdatei wie „Meine Schichten → Kalender“ (src/lib/kalenderdatei.js). Vorher
+           ungeschützte TEXT-Werte, „LOCATION:undefined“, kein DTSTAMP, 24:00 als 23:59, ungefaltete Zeilen. */
+        const inhalt = kalenderDatei(m, p, Array.from({ length: n }, (_, i) => `${ym}-${pad(i + 1)}`));
+        if (lade(`schichten_${dateiTeil(p.nachname)}_${ym}.ics`, inhalt, "text/calendar;charset=utf-8")) melde("Kalenderdatei erstellt."); else setAusgabe({ titel: "Kalender", inhalt });
       },
       exportJSON: () => { const s = ref.current; const inhalt = JSON.stringify(s, null, 2);
         if (lade(`centric_sicherung_${heute()}.json`, inhalt, "application/json")) melde("Sicherung erstellt."); else setAusgabe({ titel: "Sicherung", inhalt }); },

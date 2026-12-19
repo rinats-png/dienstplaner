@@ -310,14 +310,14 @@ describe("6. Oberfläche", () => {
   });
   it("Der Hinweis fehlt in der CSV-Datei, steht aber in der Rückfrage vor dem Download (immer) und in der Ersatzanzeige", async () => {
     const q = await lies("src/app/aktionen/stammdaten.js");
-    const d = q.slice(q.indexOf("exportDATEV: (ym) => {"), q.indexOf("exportLohnBlatt: (ym) => {"));
+    const d = q.slice(q.indexOf("exportDATEV: (ym, wahl) => {"), q.indexOf("exportLohnBlatt: (ym) => {"));
     /* Die Rückfrage entsteht immer (nicht nur bei einer Prüfwarnung) und beginnt mit dem Hinweis. */
     expect(d).toMatch(/const warnung = `\$\{ZUSCHLAGSBASIS_HINWEIS\}[^`]*\$\{roh \|\| "Jetzt ausgeben\?"\}`;/);
     expect(d).not.toMatch(/if \(warnung && !window\.confirm/);
     expect(d.indexOf("if (!window.confirm(warnung)) return;")).toBeGreaterThan(-1);
     expect(d.indexOf("if (!window.confirm(warnung)) return;")).toBeLessThan(d.indexOf("datevCSV("));
     /* Ersatzanzeige (Download nicht möglich): der Hinweis steht im Titel, der Inhalt bleibt die reine CSV. */
-    expect(d).toMatch(/setAusgabe\(\{ titel: `Lohnausgabe — \$\{ZUSCHLAGSBASIS_HINWEIS\}`, inhalt \}\)/);
+    expect(d).toMatch(/setAusgabe\(\{ titel: `Lohnausgabe — \$\{ZUSCHLAGSBASIS_HINWEIS\}`, inhalt, begleit: b \? b\.inhalt : undefined \}\)/);
   });
   it("Aktionen der Oberfläche senden wieder (kein Sperrtext mehr); die Bedienelemente hängen nicht mehr an LOHNEXPORT_AN", async () => {
     for (const d of ["src/app/aktionen/plan.js", "src/app/aktionen/stammdaten.js", "src/ansichten/lohnausgabe.jsx",
@@ -329,7 +329,7 @@ describe("6. Oberfläche", () => {
     const plan = await lies("src/app/aktionen/plan.js");
     expect(plan).toMatch(/lohnexportBestaetigen: async/);
     expect(plan).toMatch(/monatKorrektur: async/);
-    expect(await lies("src/app/aktionen/stammdaten.js")).toMatch(/exportDATEV: \(ym\) => \{/);
+    expect(await lies("src/app/aktionen/stammdaten.js")).toMatch(/exportDATEV: \(ym, wahl\) => \{/);
   });
   it("Monatsplan: die Planvorschlag-Fläche nur mit PLANER_AN; Anheftungen und Verteilung bleiben (Kernwirkung)", async () => {
     const q = await lies("src/ansichten/monatsplan.jsx");

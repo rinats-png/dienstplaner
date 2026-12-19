@@ -91,8 +91,8 @@ describe("Schalter, Freigabe, Sitzung", () => {
 });
 
 describe("Katalog: jede Abfrage, genaue Ausgabe (leitung)", () => {
-  it("der Katalog ist geschlossen: fünf Abfragen mit Kennung, Titel, Beispiel und Rollen", () => {
-    expect(FRAGEN_KATALOG.map((a) => a.id)).toEqual(["besetzung_tag", "frei_am_tag", "stundenkonto", "urlaub_uebersicht", "eigene_dienste"]);
+  it("der Katalog ist geschlossen: sechs Abfragen mit Kennung, Titel, Beispiel und Rollen", () => {
+    expect(FRAGEN_KATALOG.map((a) => a.id)).toEqual(["besetzung_tag", "frei_am_tag", "stundenkonto", "urlaub_uebersicht", "eigene_dienste", "qualifikation_ablauf"]);
     expect(Object.isFrozen(FRAGEN_KATALOG)).toBe(true);
     for (const a of FRAGEN_KATALOG) { expect(a.rollen.every((r) => ["leitung", "planer", "subplaner", "mitarbeiter"].includes(r))).toBe(true); expect(a.beispiel.length).toBeGreaterThan(5); }
   });
@@ -127,10 +127,12 @@ describe("Katalog: jede Abfrage, genaue Ausgabe (leitung)", () => {
   it("stundenkonto: Plus/Minus je Person (Engine), absteigend; wer keinen Stand hat: „nicht verfügbar“, nie ein Wert aus der Planzeit", async () => {
     const r = await frage(FRAGEN.stundenkonto);
     expect(r.parameter).toEqual({ monat: "2026-11" });
+    /* ANW-T01-1: der Stand am Fragetag (02.11., Eintritt 01.11.) — ein Werktag, nicht der ganze November. Vorher standen hier
+       die Werte zum Monatsende mit 28 künftigen Tagen Plan und Soll (+50 … −161,7). */
     expect(r.antwort.personen).toEqual([
-      { personId: "sv1", name: "Svetlana Iwanowa", verfuegbar: true, stunden: 50 }, { personId: "a1", name: "Anna Weberknecht", verfuegbar: true, stunden: 46 },
-      { personId: "l1", name: "Lena Brandt", verfuegbar: true, stunden: 8 }, { personId: "a2", name: "Jörg Müller-Lüdenscheidt", verfuegbar: true, stunden: -56.6 },
-      { personId: "a3", name: "Zoë Nguyen", verfuegbar: true, stunden: -76 }, { personId: "pl1", name: "Piotr Kowalski", verfuegbar: true, stunden: -161.7 },
+      { personId: "a1", name: "Anna Weberknecht", verfuegbar: true, stunden: 2 }, { personId: "sv1", name: "Svetlana Iwanowa", verfuegbar: true, stunden: 2 },
+      { personId: "a2", name: "Jörg Müller-Lüdenscheidt", verfuegbar: true, stunden: 0.2 }, { personId: "l1", name: "Lena Brandt", verfuegbar: true, stunden: 0 },
+      { personId: "a3", name: "Zoë Nguyen", verfuegbar: true, stunden: -4 }, { personId: "pl1", name: "Piotr Kowalski", verfuegbar: true, stunden: -7.7 },
       { personId: "alt1", name: "Kurt Ausgeschieden", verfuegbar: false, stunden: null }]);
     expect((await frage("Wie ist das Stundenkonto im Dezember 2026?")).parameter).toEqual({ monat: "2026-12" });
   });
@@ -218,7 +220,7 @@ describe("Zuordnung der Frage (Stichwörter, kein Modell)", () => {
   it("eine Frage ohne passende Abfrage: Liste der erlaubten Abfragen der Rolle, keine Daten", async () => {
     const r = await frage("Wie wird das Wetter?", "planer");
     expect(r.status).toBe("keine_passende_abfrage");
-    expect(r.verfuegbareAbfragen.map((a) => a.id)).toEqual(["besetzung_tag", "frei_am_tag", "stundenkonto", "urlaub_uebersicht", "eigene_dienste"]);
+    expect(r.verfuegbareAbfragen.map((a) => a.id)).toEqual(["besetzung_tag", "frei_am_tag", "stundenkonto", "urlaub_uebersicht", "eigene_dienste", "qualifikation_ablauf"]);
     expect(r.antwort).toBeUndefined();
   });
   it("ungültiges Datum: parameter_ungueltig, nichts berechnet", async () => {
@@ -313,6 +315,20 @@ describe("Kein Anbieter ohne Gateway, nur die bereinigte Frage, nie ein Ergebnis
       for (const v of ["@", "0151", "lena", "brandt", "weberknecht", "Früh", "Spät", "soll", "\"ist\""]) expect(roh, v).not.toContain(v);
       expect(r.modell).toEqual({ status: "fertig", text: "Die Besetzung ist knapp.", kennzeichnung: { kiGestuetzt: true, entwurf: true, geprueft: true } });
       expect(r.antwort.dienste.length).toBe(3);                   // die berechnete Antwort bleibt unverändert die Antwort
+    }
+  });
+  it("Klarname oder Geburtsdatum in der Frage: das Modell wird auch für den Erklärtext nicht gefragt (C-2); Planungsdaten sperren nicht", async () => {
+    for (const zusatz of ["für Lena Brandt", "Frau Weberknecht", "geboren 12.05.1984"]) {
+      const g = spion(FERTIG);
+      const r = await frage(`${FRAGEN.besetzung_tag} ${zusatz}`, "leitung", { gateway: g });
+      expect(g.ausfuehren, zusatz).not.toHaveBeenCalled();
+      expect(r.status, zusatz).toBe("ok");
+      expect(r.modell, zusatz).toEqual({ status: "nicht_verfuegbar", text: "nicht verfügbar" });
+    }
+    for (const datum of ["04.11.2026", "2026-11-04", "04.11."]) {
+      const g = spion(FERTIG);
+      await frage(`Wie ist die Besetzung am ${datum}?`, "leitung", { gateway: g });
+      expect(g.ausfuehren, datum).toHaveBeenCalledTimes(1);
     }
   });
   it("ohne Kennzeichnung, mit Fehler oder falscher Form: „nicht verfügbar“ — der Fehlertext (mit der Frage) verlässt das Modul nie", async () => {

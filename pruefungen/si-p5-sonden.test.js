@@ -23,6 +23,7 @@ import { describe, it, expect, beforeAll, afterAll } from "vitest";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
+import { mitEinw } from "./hilfen/einwilligung.mjs";
 
 const WIRT = "127.0.0.1:3000";
 const RAUM = "si-p5";
@@ -38,7 +39,7 @@ const anfrage = async (handler, pfad, { methode = "GET", rumpf, token, herkunft 
   if (methode !== "GET") kopf["content-type"] = "application/json";
   if (token) kopf.authorization = `Bearer ${token}`;
   const a = await handler(new Request(`http://${WIRT}${pfad}`, { method: methode, headers: kopf,
-    ...(methode === "GET" ? {} : { body: JSON.stringify(rumpf || {}) }) }), {});
+    ...(methode === "GET" ? {} : { body: JSON.stringify(["/starten", "/api/registrierung"].includes(pfad) ? mitEinw(rumpf || {}) : (rumpf || {})) }) }), {});
   const text = await a.text();
   let d = {}; try { d = JSON.parse(text); } catch { /* leer */ }
   return { status: a.status, roh: text, ...d };
@@ -160,8 +161,8 @@ describe("SI-P5 korrektur-antrag: fremder Stempel", () => {
 });
 
 describe("SI-P5 öffentliche Wege mit Schalter (Vorgabe aus)", () => {
-  const REG = ["/api/registrierung", "/api/registrierung/verifizieren", "/api/registrierung/passwort"];
-  it("Registrierung aus: jeder der drei Wege antwortet 404 nicht-verfuegbar, bei POST und GET, auch mit fremder Herkunft; Schalter nur bei genau true", async () => {
+  const REG = ["/api/registrierung", "/api/registrierung/verifizieren", "/api/registrierung/passwort", "/api/registrierung/angebot"];
+  it("Registrierung aus: jeder der vier Wege antwortet 404 nicht-verfuegbar, bei POST und GET, auch mit fremder Herkunft; Schalter nur bei genau true", async () => {
     for (const weg of REG) {
       for (const [methode, herkunft] of [["POST", true], ["GET", true], ["POST", false]]) {
         const r = await anfrage(registrierung, weg, { methode, herkunft, rumpf: { email: "x@example.org" } });

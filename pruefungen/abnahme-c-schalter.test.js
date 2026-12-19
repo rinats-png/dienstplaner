@@ -35,6 +35,7 @@
    ========================================================================== */
 
 import { describe, it, expect, beforeAll, afterAll } from "vitest";
+import { HILFE_ART } from "../server/lib/intelligence/hilfe/assistent.mjs";   // 18.12.: Kennzeichnung der regelbasierten Hilfe im Status
 import { spawn } from "node:child_process";
 import { mkdtemp, mkdir, rm, writeFile, readFile, readdir } from "node:fs/promises";
 import { tmpdir } from "node:os";
@@ -200,8 +201,8 @@ describe("A/B/C — Vorgabe gegen Verstümmelung, Gegenprobe mit genauen Werten"
     expect(vorgabe["bestand/teile LT"].status).toBe(404);
     expect(vorgabe["loeschlauf LT"].status).toBe(404);
     expect(vorgabe["bestand GET hat teile"]).toEqual({ status: 200, rumpf: false });
-    expect(vorgabe["hilfe/status MA"]).toEqual({ status: 200, rumpf: { modus: "aus", modell: false } });
-    expect(vorgabe["hilfe/frage MA"].status).toBe(404);
+    expect(vorgabe["hilfe/status MA"]).toEqual({ status: 200, rumpf: { modus: "suche", modell: false, art: HILFE_ART } });
+    expect(vorgabe["hilfe/frage MA"].status).toBe(200);
     expect(vorgabe["demos"]).toEqual({ status: 200, rumpf: { demos: [] } });
     expect(vorgabe["demo POST"].status).toBe(403);
     expect([403, 404]).toContain(vorgabe["registrierung"].status);
@@ -222,7 +223,12 @@ describe("A/B/C — Vorgabe gegen Verstümmelung, Gegenprobe mit genauen Werten"
       const s = await starten(Object.fromEntries(SCHALTER.map((n) => [n, wert])));
       try {
         const r = await proben(s);
-        for (const k of Object.keys(vorgabe)) expect(r[k], `${k} bei ${JSON.stringify(wert)}`).toEqual(vorgabe[k]);
+        for (const k of Object.keys(vorgabe)) {
+          /* CENTRIC_HILFE_ASSISTENT ist standardmäßig „suche“ (lokal, ohne Modell); verstümmelte Werte fallen fail-closed auf „aus“ (404). */
+          if (k === "hilfe/status MA") expect(r[k], `${k} bei ${JSON.stringify(wert)}`).toEqual({ status: 200, rumpf: { modus: "aus", modell: false, art: HILFE_ART } });
+          else if (k === "hilfe/frage MA") expect(r[k].status, `${k} bei ${JSON.stringify(wert)}`).toBe(404);
+          else expect(r[k], `${k} bei ${JSON.stringify(wert)}`).toEqual(vorgabe[k]);
+        }
         expect(s.log()).not.toMatch(/NETZWACHE/);
       } finally { await stoppen(s); }
     });
@@ -236,7 +242,7 @@ describe("A/B/C — Vorgabe gegen Verstümmelung, Gegenprobe mit genauen Werten"
       expect(r["bestand/teile LT"].status, "Teilweg an: nicht mehr 404").not.toBe(404);
       expect(r["loeschlauf LT"].status, "Löschlauf-Weg an: nicht mehr 404").not.toBe(404);
       expect(r["bestand GET hat teile"].rumpf, "Teilweg an: GET trägt teile").toBe(true);
-      expect(r["hilfe/status MA"].rumpf).toEqual({ modus: "suche", modell: false });
+      expect(r["hilfe/status MA"].rumpf).toEqual({ modus: "suche", modell: false, art: HILFE_ART });
       expect(r["hilfe/frage MA"].status).toBe(200);
       expect(r["demo POST"]).not.toEqual(vorgabe["demo POST"]);
       /* Auch eingeschaltet: kein Modell, kein KI-Weg, kein Netz — CENTRIC_KI_MODUS=an ist nirgends verdrahtet. */
@@ -250,7 +256,7 @@ describe("A/B/C — Vorgabe gegen Verstümmelung, Gegenprobe mit genauen Werten"
     const s = await starten({ CENTRIC_HILFE_ASSISTENT: "an", CENTRIC_KI_MODUS: "an" });
     try {
       const r = await proben(s);
-      expect(r["hilfe/status MA"].rumpf).toEqual({ modus: "an", modell: false });
+      expect(r["hilfe/status MA"].rumpf).toEqual({ modus: "an", modell: false, art: HILFE_ART });
       expect(r["hilfe/frage MA"].status).toBe(200);
       /* Ohne eingehängtes Gateway meldet die Antwort das Modell als nicht verfügbar — es gibt nur die Hilfetexte. */
       expect(r["hilfe/frage MA"].rumpf.modell).toEqual({ status: "nicht_verfuegbar", text: "nicht verfügbar" });
@@ -289,7 +295,10 @@ describe("D — statischer Importgraph: kein Gateway-Modul vom Server aus erreic
     const rel = [...gesehen].map((d) => path.relative(WURZEL, d).split(path.sep).join("/"));
     expect(rel.length, "Graph wurde tatsächlich durchlaufen").toBeGreaterThan(50);
     expect(rel).toContain("server/funktionen/hilfe.mjs");
-    expect(rel.filter((d) => d.startsWith("server/lib/intelligence/gateway/")), "Gateway-Module im Servergraph").toEqual([]);
+    /* Erlaubt sind allein die beiden Konstantenmodule, die die Nachrichten-Werkstatt (WP-I30, hinter ihrem Schalter, Standard aus)
+       einliest: die Fehlercodes und der Schalter selbst. Anbieter, Router, Gateway-Kern, Attrappe und Live-Anbieter bleiben unerreichbar. */
+    const ERLAUBT = ["server/lib/intelligence/gateway/codes.mjs", "server/lib/intelligence/gateway/schalter.mjs"];
+    expect(rel.filter((d) => d.startsWith("server/lib/intelligence/gateway/") && !ERLAUBT.includes(d)), "Gateway-Module im Servergraph").toEqual([]);
     expect(rel.filter((d) => /anbieter-live|attrappe/.test(d))).toEqual([]);
   });
 });
@@ -347,7 +356,7 @@ describe("E — produktionsähnlicher Start", { timeout: 300_000 }, () => {
   it("ungültige CENTRIC_VERTRAUTE_PROXYS: Start verweigert (Exit ≠ 0), kein Port", async () => {
     const { daten } = await ablageAnlegen();
     const port = await freierPort();
-    const env = { ...process.env, PORT: String(port), CENTRIC_DATEN: daten, CENTRIC_ABLAGE: "dateien", CENTRIC_STATIK: statik,
+    const env = { ...process.env, CENTRIC_LAUSCHADRESSE: "127.0.0.1", PORT: String(port), CENTRIC_DATEN: daten, CENTRIC_ABLAGE: "dateien", CENTRIC_STATIK: statik,
       NODE_ENV: "production", CENTRIC_VERTRAUTE_PROXYS: "kein-netz", CENTRIC_AUFRAEUMEN: "aus" };
     const kind = spawn(process.execPath, ["server.mjs"], { cwd: WURZEL, env, stdio: ["ignore", "pipe", "pipe"] });
     let log = ""; kind.stdout.on("data", (d) => { log += d; }); kind.stderr.on("data", (d) => { log += d; });

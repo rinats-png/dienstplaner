@@ -234,7 +234,7 @@ describe("H-2: Lohnexport bestätigen ist an die ausgegebene Datei gebunden", { 
     const app = appQuelle();
     expect(app).not.toMatch(/SP\.monatsabschluss\("lohnexport", monat, \{\}\)/);
     /* Seit dem vierten Review (A-2) zusätzlich die Überstimmung offener/geänderter Vormonate — der Stand bleibt Pflicht. */
-    expect(app).toMatch(/SP\.monatsabschluss\("lohnexport", monat, \{ exportStand, trotzVormonat \}\)/);
+    expect(app).toMatch(/SP\.monatsabschluss\("lohnexport", monat, \{ exportStand, trotzVormonat, ohneZweiteFreigabe \}\)/);
     expect(app).toMatch(/EXPORT_STAND\.set\(`\$\{sitz\.mandant\.id\}\|\$\{ym\}`, stand\)/);
     const sp = await readFile(path.join(process.cwd(), "src/speicher.js"), "utf8");
     expect(sp).toMatch(/abdruck: exportStand\.abdruck, stand: exportStand\.stand, revision: exportStand\.revision, zeilen: exportStand\.zeilen/);

@@ -21,7 +21,7 @@
      D7  Mandantentrennung: Die Leitung des Demo-Betriebs sieht keine der über die Datei importierten Personen.
    Nur Projekt 1024x768 (schreibt Daten). zeit-ok: kein eigener Uhrbezug, Laufkennung nur als eindeutiger Raumname. */
 import { test, expect, geheZu, schreibvorgaengeVerfolgen, axePruefen } from "./hilfen.mjs";
-import { BASIS, BETREIBER_VAR, ZUGAENGE_VAR } from "./umgebung.mjs";
+import { BASIS, BETREIBER_IMPORT_VAR, ZUGAENGE_VAR } from "./umgebung.mjs";
 import { mappe } from "../pruefungen/import-parser-hilfen.mjs";
 import { png, leer } from "../pruefungen/import-fixtures/erzeuge.mjs";
 
@@ -73,7 +73,7 @@ const C = {};
 test.describe.serial("Dateiimport Personal im Browser: CSV, XLSX, Vorschau, Übernahme, Fehlerfälle, Mandantentrennung", () => {
   test.beforeAll(async ({}, testInfo) => {
     if (testInfo.project.name !== PROJEKT) return;
-    const bcode = process.env[BETREIBER_VAR];
+    const bcode = process.env[BETREIBER_IMPORT_VAR];
     if (!bcode) throw new Error("Kein Betreibercode (global-setup.mjs gelaufen?)");
     const bt = await anmeldenApi(bcode);
     const raum = `datei-e2e-${Date.now().toString(36)}`;     // zeit-ok: nur eindeutiger Raumname je Lauf
@@ -229,7 +229,9 @@ test.describe.serial("Dateiimport Personal im Browser: CSV, XLSX, Vorschau, Übe
     await blatt.getByRole("checkbox", { name: /Ich habe die Vorschau geprüft/ }).check();
     await blatt.getByRole("button", { name: "Jetzt übernehmen" }).click();
     await expect(blatt.getByRole("status")).toContainText(/2 neu angelegt, 0 aktualisiert/);
-    await fertig(blatt);
+    /* Nach der Übernahme gibt es nichts mehr zu verwerfen: Escape schließt ohne Rückfrage. */
+    await page.keyboard.press("Escape");
+    await expect(page.getByRole("dialog", { name: "Eingaben verwerfen?" })).toBeHidden();
     await expect(blatt).toBeHidden();
     await expect.poll(async () => (await mandant(C.lT)).personen.length, { timeout: 20000 }).toBe(C.anzahl + 2);
     await seiteZu(page, v);
@@ -314,6 +316,10 @@ test.describe.serial("Dateiimport Personal im Browser: CSV, XLSX, Vorschau, Übe
     await hochladen(blatt, "abbruch.csv", csv(["Nachname;Vorname;Einheit", `Abbruch-${MK};Abe;${C.einheit.name}`]));
     await expect(zeile(blatt, `Abbruch-${MK}, Abe`)).toBeVisible();
     await blatt.getByRole("button", { name: "Vorschau erstellen" }).click();
+    await expect(kennzahl(blatt, "Neu")).toHaveText("Neu1");
+    /* Vor der Übernahme fragt Escape nach; „Weiter bearbeiten“ behält die Vorschau. */
+    await page.keyboard.press("Escape");
+    await page.getByRole("dialog", { name: "Eingaben verwerfen?" }).getByRole("button", { name: "Weiter bearbeiten" }).click();
     await expect(kennzahl(blatt, "Neu")).toHaveText("Neu1");
     await blatt.getByRole("button", { name: "Abbrechen" }).click();
     await expect(blatt).toBeHidden();

@@ -1,0 +1,7 @@
+[Unit]
+Description=CENTRIC: Sicherungsalarm (Lenovo), lokale Meldung und Toter-Mann-Prüfung
+
+[Service]
+Type=oneshot
+ExecStart=%h/.local/share/centric-alarm/lenovo-lauf.sh
+TimeoutStartSec=180

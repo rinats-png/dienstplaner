@@ -168,7 +168,7 @@ describe("WP-40 P2-11: sichtbarer Text im zugänglichen Namen (WCAG 2.5.3), kein
 
   it("Personal und Personaleinsatz: Personenzelle heißt, was sichtbar steht; Tageszelle beginnt mit dem Kürzel", () => {
     for (const q of [personal, einsatz]) {
-      expect(q).toContain("<td {...klickbar(() => oeffnePerson(p.id))}");
+      expect(q).toMatch(/<td (className="einsatz-name" )?\{\.\.\.klickbar\(\(\) => oeffnePerson\(p\.id\)\)\}/);   // WP-21 Teil 6: im Personaleinsatz trägt die Zelle eine Klasse für die Kartenform auf dem Telefon
       expect(q).not.toContain("${p.vorname} öffnen`");
     }
     expect(einsatz).toContain("`${zelleKurz(map[t.dienstId], t.abwesenheit)}${p.nachname}, ${p.vorname} am ${fKurz(d)}:");
@@ -273,6 +273,10 @@ describe("WP-40 1.4.10 bei 320 px: Überschrift bricht zu lange Wörter, Browser
     const { v4AppStil } = await import("../src/v4/app-stil.js");
     expect(v4AppStil()).toMatch(/html\[data-v4-app\] h1\.titel\{[^}]*overflow-wrap:break-word/);
   });
+  it("v4AppStil macht .scrollbereich zum Bezugsrahmen (sr-only-Spaltenkopf verbreiterte Personal um 676 px)", async () => {
+    const { v4AppStil } = await import("../src/v4/app-stil.js");
+    expect(v4AppStil()).toMatch(/:root\[data-v4-app\] \.scrollbereich\{[^}]*position:relative/);
+  });
   it("e2e/wcag-320.spec.mjs misst Reflow aller Leitungsansichten und Tab-Stopps der geschlossenen Schublade bei 320 px", () => {
     const spec = LIES("e2e/wcag-320.spec.mjs");
     expect(spec).toContain("const BREITE = 320");
@@ -280,5 +284,16 @@ describe("WP-40 1.4.10 bei 320 px: Überschrift bricht zu lange Wörter, Browser
     expect(spec).toContain("2.4.11");
     expect(spec).toMatch(/dok\.scrollWidth - vw/);
     expect(spec).toContain('closest(".seitenleiste")');
+  });
+});
+
+describe("WP-40: Absagen dunkler Wege lassen die Seite zur Ruhe kommen", () => {
+  it("main.jsx und speicher.js lesen den Rumpf auch bei 403/404", () => {
+    const main = LIES("src/main.jsx");
+    expect(main).not.toMatch(/a\.ok \? a\.json\(\) : null/);
+    expect(main.match(/a\.json\(\)\.then\(\(d\) => \(a\.ok \? d : null\)\)/g)).toHaveLength(2);
+    const sp = LIES("src/speicher.js");
+    const stelle = sp.indexOf('fetch("/kalender/umstellung"');
+    expect(sp.slice(stelle, stelle + 160)).toContain("await rumpfVerwerfen(a)");
   });
 });

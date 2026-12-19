@@ -6,8 +6,8 @@
 **Entwicklungsstand (automatisch):**
 <!-- AUTO:BEGIN entwicklung -->
 Stand der Entwicklung aus [`docs/acc45/work-packages.json`](acc45/work-packages.json) (erzeugt, nicht von Hand ändern):
-295 Pakete, davon 120 integriert und 3 produktiv; offener Entwicklungsaufwand 362,7–621,15 PT (ACC45 94,7–162,25, Folgepakete 39,5–69,4, WP-19 62,5–97,5, Intelligence 166–292). Kritischer Pfad gemeinsam 39–69 PT.
-Prognosen (optimistisch / realistisch / bei Problemen, Arbeitstage ab 2026-11-04): A ACC45-Backlog 2026-11-13 / 2026-12-01 / 2027-01-07; B technische Vollumsetzung 2026-11-20 / 2027-01-11 / 2027-04-16; C Produktionsreife 2027-01-21 / 2027-03-17 / 2027-05-21. Rechnung und Annahmen: [`docs/acc45/GESAMTPLAN.md`](acc45/GESAMTPLAN.md).
+336 Pakete, davon 139 integriert und 8 produktiv; offener Entwicklungsaufwand 370,53–645,75 PT (ACC45 104,43–190,65, Folgepakete 37,6–65,6, WP-19 62,5–97,5, Intelligence 166–292). Kritischer Pfad gemeinsam 39–69 PT.
+Prognosen (optimistisch / realistisch / bei Problemen, Arbeitstage ab 2026-11-04): A ACC45-Backlog 2026-11-16 / 2026-12-04 / 2027-01-18; B technische Vollumsetzung 2026-11-24 / 2027-01-14 / 2027-04-27; C Produktionsreife 2027-01-21 / 2027-03-17 / 2027-05-21. Rechnung und Annahmen: [`docs/acc45/GESAMTPLAN.md`](acc45/GESAMTPLAN.md).
 <!-- AUTO:END entwicklung -->
 
 ---
@@ -18,7 +18,7 @@ Prognosen (optimistisch / realistisch / bei Problemen, Arbeitstage ab 2026-11-04
 
 | Annahme | Wert | Status |
 |---|---|---|
-| Preis je Betrieb | Basis 89 €, Business 159 €, Enterprise 279 €; Branchenpaket +59 bis +129 € | im Code (`src/stufen.js`) |
+| Preis je Betrieb | Stand 11.10.: Basis 89 €, Business 159 €, Enterprise 279 €; Branchenpaket +59 bis +129 €. Seit 03.12.2026 (P-1 … P-7): Basis 69 €, Business 159 €, Enterprise 299 €; Branchenpaket +39 bis +129 € | im Code (`server/lib/preise.mjs`, aktuelle Preisversion 2026-12-11 mit den Rabatten und der Tarifzuordnung vom 11.12.2026; 2026-12-03 historisch) |
 | typischer Betrieb | Business + 1 Branchenpaket ≈ 240–290 € | Annahme |
 | Betriebe für 1.000–2.000 € MRR | 4–8 bei 250 €; 11–22, wenn nur Basis verkauft wird | Rechnung |
 | Gespräch → Test | 30 % | Annahme, in den ersten 10 Gesprächen messen |
@@ -27,7 +27,7 @@ Prognosen (optimistisch / realistisch / bei Problemen, Arbeitstage ab 2026-11-04
 | **Gespräche je zahlendem Betrieb** | ≈ 11 | Rechnung aus den Annahmen |
 | **Gespräche bis 2.000 € MRR** | ≈ 45–90 | Rechnung; nach 15 Gesprächen neu rechnen |
 
-**Abbruchkriterium:** Wenn nach 15 Gesprächen kein Segment eine Zahlungsbereitschaft von mindestens 89 € zeigt, ändern sich zuerst Segment oder Preis, nicht der Funktionsumfang.
+**Abbruchkriterium:** Wenn nach 15 Gesprächen kein Segment eine Zahlungsbereitschaft von mindestens dem Basispreis (seit 03.12.2026 69 €, vorher 89 €) zeigt, ändern sich zuerst Segment oder Preis, nicht der Funktionsumfang.
 
 ## 2. Regel für neue Funktionen
 
@@ -119,6 +119,17 @@ Eigenes Kapitel: [`intelligence/INTELLIGENCE.md`](intelligence/INTELLIGENCE.md).
   - Phase 2 (A und B mit Stufenkette Haiku 5.5 → Sonnet 5.5 → Opus 5.5, Wechsel selbstständig nach oben), sobald mindestens 2 Piloten wöchentlich nutzen und der Schmerzpunkt bestätigt ist
 - **Gesamtdokument** mit Modellkette und Kostenschutz: [`intelligence/CENTRIC-INTELLIGENCE.md`](intelligence/CENTRIC-INTELLIGENCE.md)
 
+### Werkzeuge
+
+Die Werkzeugstrategie für CENTRIC steht in [`acc45/WERKZEUG-ROADMAP.md`](acc45/WERKZEUG-ROADMAP.md) (Betreiberbeschluss 05.12.2026). Sie hat fünf Phasen:
+1. laufende Entwicklung mit unveränderter Kette;
+2. Prüfung von Werkzeugen für Browser, Dokumentation und Oberflächentests nach dem Kontingentreset;
+3. Vorbereitung der Markteinführung (SEO, GEO, Marketing);
+4. Vertriebsdashboard und Kundenpflege in der Betreiberumgebung;
+5. Produktvideos.
+
+Strikte Projekttrennung: CENTRIC übernimmt nichts aus anderen Eigenprojekten (kein Kordant, kein Shotloom, kein Idea-to-App, keine eigenen projektübergreifenden Skills oder Agentenframeworks) und teilt mit ihnen keine Abhängigkeiten oder Laufzeitkomponenten.
+
 ## 5. Bewusst nicht
 
 | Was | Warum |
@@ -134,7 +145,7 @@ Eigenes Kapitel: [`intelligence/INTELLIGENCE.md`](intelligence/INTELLIGENCE.md).
 ## 6. Offene Entscheidungen
 
 1. Segment (nach 10–15 Gesprächen)
-2. Preise: Code (89/159/279 €), Spezifikation D-07 (99/199/399 €), M8 (nach Mitarbeiterzahl). Bis zum Markttest gilt der Code.
+2. Preise: **entschieden am 03.12.2026** (P-1 … P-7: Basis 69 €, Business 159 €, Enterprise 299 €, bezahlt wird, wer plant); Spezifikation D-07 (99/199/399 €) und M8 (nach Mitarbeiterzahl) sind überholt.
 3. Intelligence-Kontingent: Spezifikation D-08/D-11/D-27 (sichtbares Kontingent, Warnungen, Zukauf durch die Leitung) gegen „Fair Use ohne Zahl“. Entscheidung erst in Phase 3.
 4. Repo öffentlich oder privat
 5. Marketing-Material auf Branch `marketing/material`: dort lassen oder in ein eigenes Repo verschieben

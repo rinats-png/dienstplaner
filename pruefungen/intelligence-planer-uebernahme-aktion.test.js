@@ -78,6 +78,7 @@ afterEach(() => {
   S.A._pruefhaken.ablage = null;
   S.A._pruefhaken.vorSchreiben = null;
   S.A._pruefhaken.hoechst = null;
+  S.A._pruefhaken.erklaerung = null;
   vi.setSystemTime(new Date(T0));
   frei(false);
 });
@@ -164,6 +165,22 @@ describe("0. Grundlage", { timeout: 300000 }, () => {
     expect(v.eintraege.length).toBeGreaterThan(3);
     expect(JSON.stringify(v)).not.toMatch(/Zuname|Stabname|Vorname/);
     for (const e of v.eintraege) expect(e.datum.slice(0, 7)).toBe(YM);
+  });
+});
+
+describe("0a. F13 Erklärtext (WP-I34)", { timeout: 300000 }, () => {
+  it("nur mit Freigabe im Code UND im Betrieb; sonst fehlt das Feld; keine Namen", async () => {
+    const mitF13 = { ...structuredClone(FREI), funktionen: { F13: { an: true, ...st } } };
+    frei(true);
+    const aus = await vorschlag(await raum({ steuerung: mitF13 }));
+    expect([aus.status, "erklaerung" in aus]).toEqual([201, false]);
+    S.A._pruefhaken.erklaerung = true;
+    const ohneBetrieb = await vorschlag(await raum());
+    expect([ohneBetrieb.status, "erklaerung" in ohneBetrieb]).toEqual([201, false]);
+    const an = await vorschlag(await raum({ steuerung: mitF13 }));
+    expect(an.erklaerung.length).toBeGreaterThan(2);
+    expect(an.erklaerung.join(" ")).toContain(`${an.eintraege.length} neue Einteilungen`);
+    expect(an.erklaerung.join(" ")).not.toMatch(/Zuname|Stabname|Vorname/);
   });
 });
 

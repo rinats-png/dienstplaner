@@ -668,6 +668,23 @@ Die Grenzen sind **Sicherheitsnetze**, keine Sparziele. Sie liegen weit über de
 
 ### 7.4 Ebene 3 – je Betrieb (Kontingent)
 
+> **Nachtrag Stufe 1 (Betreiberentscheidung 03.12.2026, I-2/I-3; Koordination „B4 streng“) — ersetzt die IE-Regeln dieses Abschnitts.**
+> Umgesetzt in `server/lib/intelligence/gateway/credits.mjs` und `limits.mjs`, geprüft in `pruefungen/intelligence-credits.test.js`.
+> - **Credits statt IE.** Tarife: Intelligence 19 € / 1.000 Credits / 8 € API-Budget, Plus 39 € / 2.500 / 20 €, Max 89 € / 5.000 / 35 €.
+>   Credits je Art: lokal 0, einfach 1 (Stufe 1), erweitert 8 (Stufe 2), Tiefenanalyse 40 (Stufe 3). Gezählt wird die höchste versuchte Stufe, einmal je Aktion.
+> - **Hartes €-Budget je Betrieb** zusätzlich zu den Credits (Mikroeuro; reserviert wird der Höchstbetrag, abgerechnet der tatsächliche).
+> - **Monatlich neu, kein Übertrag, keine Überziehung.** Die frühere Kulanzreserve (100–110 %) und die Ausnahme für Klasse A (bis 150 %)
+>   entfallen: **jedes Geschäftslimit sperrt jede Klasse**, frei bleiben nur lokale Funktionen (0 Credits, 0 €). Fällt die dauerhafte
+>   Zählung aus, wird ebenfalls jede Klasse abgelehnt (vor dem Anbieteraufruf).
+> - **Warnstufen 70 / 90 / 100 %** (Credits und Budget getrennt), je Stufe einmal im Monat; keine 110-%-Stufe mehr.
+> - **Vorabanzeige** (`gateway.vorab`): Credits der Aktion, Rest davor und danach, Warnstufe danach; ab 8 Credits ist eine ausdrückliche
+>   Bestätigung nötig (`creditsFreigabe` in der Anfrage, sonst `KI_BESTAETIGUNG`). Eskaliert wird nur bis zur freigegebenen Credit-Zahl.
+> - **Zusatzpaket** 500 Credits / 15 € (Budgeterhöhung +4 €, noch unbestätigt): nur vorbereitet, **nicht buchbar**; eine Buchung gibt es nur mit ausdrücklicher
+>   Zustimmung des Kunden, nie automatisch.
+> - **Überführung der Altzähler:** 1 IE = 1 Credit, Kosten 0 €; Rollup und Ereignisse v1 werden lesbar übernommen, keine zweite Währung.
+>
+> Die folgenden IE-Werte und die Kulanzregeln sind damit historisch.
+
 Grundlage sind die Werte der Spezifikation (D-08, D-10, D-27). Sie bleiben Hypothesen bis zum Markttest.
 
 **Intelligence-Einheiten (IE):**
@@ -820,7 +837,7 @@ Alle Werte stehen in der Konfiguration, nicht im Code, und werden nach dem erste
 
 ### 8.2 Voraussetzungen für „standardmäßig aktiv“ (E-1)
 
-1. **Auftragsverarbeitung:** Anthropic (bzw. AWS EMEA SARL bei Nutzung von AWS Bedrock Frankfurt) als Unterauftragsverarbeiter in AVV, Anlage 2, mit Verarbeitungsort (EU / Zero-Data-Retention), Drittlandgrundlage und der Zusage „kein Training“. Alle drei Modelle (Haiku, Sonnet, Opus) werden in der Anlage benannt. Datenschutzerklärung und Verarbeitungsverzeichnis werden angepasst.
+1. **Auftragsverarbeitung:** Der gewählte Anbieter (als Option genannt: Anthropic, bzw. AWS EMEA SARL bei Nutzung von AWS Bedrock Frankfurt) müsste vor jeder Anbindung als Unterauftragsverarbeiter in AVV, Anlage 2, stehen, mit Verarbeitungsort (EU / Zero-Data-Retention), Drittlandgrundlage und der Zusage „kein Training“. Die eingesetzten Modelle würden in der Anlage benannt. Datenschutzerklärung und Verarbeitungsverzeichnis würden angepasst. **Stand 15.12.2026:** Die Anbieterentscheidung ist offen; kein Anbieter ist genehmigt oder angebunden (`rechtliches/auftragsverarbeitung.md`, Anlage 2: „nicht aktiv, nicht genehmigt“; `rechtliches/ki-verordnung-intelligence.md`). Diese Voraussetzung ist Soll-Spezifikation, keine Entscheidung.
 2. **Mitbestimmung:** Bei der Einrichtung fragt CENTRIC: „Gibt es einen Betriebsrat, Personalrat oder eine MAV?“
    - **Ja:** Intelligence bleibt pausiert, bis die Leitung bestätigt, dass eine Vereinbarung vorliegt. Die Muster-Betriebsvereinbarung ist dort verlinkt.
    - **Nein:** Intelligence ist sofort aktiv.
@@ -869,7 +886,7 @@ Die Phasen haben keine festen Termine. Jede beginnt erst, wenn die vorige erfül
 ## 10. Preis und Kontingent
 
 **E-5:** Intelligence wird **vorerst nicht gesondert bepreist**.
-- Es gelten die Preise im Code: Basis 89 €, Business 159 €, Enterprise 279 € im Monat, zuzüglich Branchenpakete.
+- Es gelten die Preise im Code: Basis 69 €, Business 159 €, Enterprise 299 € im Monat, zuzüglich Branchenpakete.
 - Die Preise der Spezifikation (99 / 199 / 399 €, D-07) sind Hypothesen bis zum Markttest.
 
 **Im Pilot:** Intelligence ist ohne Aufpreis. Eine Zusage für die Zeit danach gibt es nicht.
@@ -942,7 +959,7 @@ Die Phasen haben keine festen Termine. Jede beginnt erst, wenn die vorige erfül
 | **E-18** | **15.10.2026 (Fassung 6)** | **Klasse A nur reine Satzbausteine; Model Registry; Architecture Freeze bis Ende Phase 1 (4.3, 5, 5.2, 9).** |
 | **E-19** | **16.10.2026 (Fassung 7)** | **Warnen statt sperren; interne Vorgaben mit Regelbaukasten; F16 Regel-Übersetzer und F17 Regel-Konflikte erklären in den Katalog, Bau ab Phase 2. Sub-Planung darf Rechtsverstöße bestätigen (Leitung wird benachrichtigt); Grund freiwillig mit „Überspringen“; Beschäftigte dürfen sich trotz Hinweis melden (4.4).** |
 | **E-20** | **16.10.2026 (Fassung 7)** | **F13 Planvorschlag und F18 Plan-Gutachten in den Katalog. Vorschlag automatisch bei Planungsreife, nie veröffentlicht; Einteilung durch den Planer-Kern ohne KI; optimierter Vorschlag oder eigener Plan trotzdem übernehmen. Ändert D-01 und D-24. Produktiv erst nach externer Einordnung (4.4, 8.3).** |
-| **E-21** | **16.10.2026 (Fassung 7)** | **Interne Vorgaben in allen Preisstufen: Basis bis 5 aktive Vorgaben, Business bis 25, Enterprise unbegrenzt. Planvorschlag und Gutachten in allen Stufen (wie E-5). Das Paket Sicherheitsdienst verliert die „harte Sperre“ und bekommt branchentypische Vorlagen für interne Vorgaben.** |
+| **E-21** | **16.10.2026 (Fassung 7)** | **Interne Vorgaben in allen Preisstufen: Basis bis 5 aktive Vorgaben, Business bis 25, Enterprise ~~unbegrenzt~~ bis 50 (F8, Betreiberentscheidung 05.12.2026: „Bis zu 50 gleichzeitig wirksame interne Vorgaben; erweiterter Umfang auf Anfrage.“ Keine Erhöhung auf 200). Planvorschlag und Gutachten in allen Stufen (wie E-5). Das Paket Sicherheitsdienst verliert die „harte Sperre“ und bekommt branchentypische Vorlagen für interne Vorgaben.** |
 
 Weiter gültig aus der Spezifikation: **D-01** (kein Sprachassistent, kein Scoring; „kein autonomer Planer“ seit E-20 gefasst als: Vorschlag ja, Veröffentlichung nein), **D-03** (Rechenkern als alleinige Faktenquelle), **D-04** (menschliche Bestätigung), **D-05/D-06** (Funktionen je Plan und Rolle), **D-12** (Verbrauch nie nach Person), **D-13** (abschaltbar), **D-14** (Interessenvertretung einstellbar), **D-15** (Import in zwei Stufen), **D-16** (keine Scheinpräzision), **D-17** (Decision Context ID), **D-18** (Engine-Extraktion), **D-19** (Hintergrundlauf und Batch), **D-20** (Anbieter hinter Schnittstelle mit Attrappe), **D-21** (Testbetriebe und Demo), **D-22** (eigener Speicher), **D-23** (Pilot kostenlos), **D-24** (F13 nicht Teil; aufgehoben durch E-20), **D-25** (Deutsch, Du-Form), **D-26** (Hilfe ohne Betriebsdaten), **D-27** (Fair Use statt Hard-Stop für Kunden).
 

@@ -1,0 +1,216 @@
+/* ==========================================================================
+   INTELLIGENCE — F18 PLAN-GUTACHTEN, SERVERSEITIGER KERN (WP-I34)
+
+   Gutachten zum eigenen Plan eines Monats: was gut aufgebaut ist, wo es Konflikte gibt, wo es eng werden kann.
+   Belastbarkeitsprobe (Plan 7.5): je Tag und Dienst, ob es bei einem Ausfall einen regelkonformen Ersatz gäbe — dieselbe
+   Rechnung wie tagesReserve/belastbarkeit (zusätzlich Eingeteilte, sonst ersatzVorschlaege), mit begrenztem Aufwand.
+   Deterministisch aus Satzbausteinen und Zählwerten der Planprüfung. Kein Modell, kein Gateway, kein Anbieter; nichts wird
+   geschrieben, eingeteilt oder versendet.
+
+   Bewertet wird der Plan, nie eine Person: keine Kennung, kein Name, kein Befundtext (damit auch keine frei eingegebene
+   Begründung), keine Werte je Person. Befunde außerhalb von MIT_WORTLAUT (Schutz, Einschränkung, Nachweise, Abwesenheit …)
+   werden je Stufe ohne Art zusammengefasst.
+   ========================================================================== */
+import { bestandFuerRolle } from "../../rechte.mjs";
+import { besetzung } from "../../engine/plan.mjs";
+import { mitTagesdatum } from "../../engine/zeit.mjs";
+import { pruefen, mitMerkmalen } from "../../engine/befunde.mjs";
+import { ersatzVorschlaege } from "../../engine/einsatz.mjs";
+import { neuesVorgabenBudget } from "../../vorgabenwirkung.mjs";
+import { verbesserungAnwenden } from "../../engine/planer-verbessern.mjs";
+import { dim_ } from "../../regelwerk.mjs";
+import { funktionEintrag, rolleDarf } from "../positivliste.mjs";
+import { betriebIndexAusSitzung } from "../alias.mjs";
+import { KiFehler } from "../fehler.mjs";
+import { befundErklaeren, MIT_WORTLAUT, ERKLAERER_PERSONEN } from "./erklaerer.mjs";
+
+/** Höchstzahl der genannten Tage je Konfliktgruppe; der Rest wird nur gezählt. */
+export const GUTACHTEN_TAGE_MAX = 10;
+/** Aufwandsgrenze der Belastbarkeitsprobe: höchstens so viele Personenprüfungen (Ersatzsuchen × Personen) je Gutachten. */
+export const GUTACHTEN_PROBE_AUFWAND = 40000;
+export const GUTACHTEN_HINWEIS = "Gegen die in CENTRIC hinterlegten Regeln geprüft und aus Zählwerten berechnet. Rechtlich nicht geprüft; kein Nachweis, dass der Plan allen rechtlichen Anforderungen genügt. Am Plan wurde nichts geändert.";
+
+const STUFEN = ["kritisch", "Warnung", "Hinweis"];
+const SONSTIGE = Object.freeze({ art: "weitere", thema: "Weitere Prüfungen zu einzelnen Einträgen. Art und Grund nennt das Gutachten nicht.",
+  naechsterSchritt: "Die genannten Tage in der Prüfung öffnen." });
+const GUT = Object.freeze([["ruhezeit", "Keine Befunde zu Ruhezeiten."], ["tagesgrenze", "Keine Befunde zur täglichen Arbeitszeit."],
+  ["pause", "Keine Befunde zu Pausen."], ["folge", "Keine Befunde zu Diensten in Folge."]]);
+
+const istObj = (w) => !!w && typeof w === "object" && !Array.isArray(w);
+const liste = (w) => (Array.isArray(w) ? w.filter(istObj) : []);
+const EINGABE = () => new KiFehler("KI_EINGABE", "Anfrage ungültig.");
+const stellenWort = (n) => (n === 1 ? "1 Stelle" : `${n} Stellen`);
+
+/** Zählwerte der Besetzung über die Tage des Monats. */
+function besetzungZaehlen(m, tage) {
+  const z = { eingeteilt: 0, stellen: 0, offen: 0, ohneReserve: 0, bedarfOffen: 0, qualStellen: 0, qualOffen: 0 };
+  for (const d of tage) {
+    for (const b of Object.values(besetzung(m, d))) {
+      z.eingeteilt += b.anzahl;
+      if (b.bedarfOffen || !Number.isFinite(b.soll)) z.bedarfOffen++;
+      else if (b.soll > 0) { z.stellen++; if (b.diff < 0) z.offen++; else if (b.diff === 0) z.ohneReserve++; }
+      if (b.qual.length) { z.qualStellen++; if (b.qualFehlt) z.qualOffen++; }
+    }
+  }
+  return z;
+}
+
+const tageTeil = (menge) => {
+  const alle = [...menge].sort();
+  return { tage: alle.slice(0, GUTACHTEN_TAGE_MAX), weitereTage: Math.max(0, alle.length - GUTACHTEN_TAGE_MAX) };
+};
+
+/**
+ * Belastbarkeitsprobe: je Tag und Dienst mit Bedarf und Einteilung (ohne Posten und Rufbereitschaft, wie belastbarkeit).
+ * Ist jemand zusätzlich eingeteilt, trägt der Dienst einen Ausfall ohne Ersatzsuche; sonst wird gesucht. Reicht der Aufwand
+ * nicht, zählt der Rest als „nicht geprüft“ (nie als gedeckt). Ergebnis: nur Dienstbezeichnung, Zählwerte und Tage.
+ */
+function belastbarkeitsProbe(m, tage, aufwand) {
+  const dienste = m.dienstarten.filter((d) => !d.posten && d.form !== "ruf");
+  /* Die Reihung der Ersatzsuche (Konten, Nächte) wird hier nicht gebraucht: leerer Kontext, sie ändert „möglich“ nicht. */
+  const ctx = { konten: new Map(), einspruenge: {}, nachtAnzahl: new Map(), median: 0, nachtMittel: 0, vorgabenBudget: neuesVorgabenBudget() };
+  const ohne = new Map();
+  let rest = aufwand, geprueft = 0, nichtGeprueft = 0;
+  for (const d of tage) {
+    const bes = besetzung(m, d);
+    for (const da of dienste) {
+      const b = bes[da.id];
+      if (!b || b.bedarfOffen || !(b.soll > 0) || !b.anzahl) continue;
+      if (b.anzahl > b.soll) { geprueft++; continue; }
+      if (rest < m.personen.length) { nichtGeprueft++; continue; }
+      rest -= m.personen.length;
+      geprueft++;
+      if (ersatzVorschlaege(m, d, da.id, ctx).some((x) => x.moeglich)) continue;
+      const g = ohne.get(da.id) || { dienst: String(da.name || da.kurz || da.id), tage: new Set() };
+      g.tage.add(d);
+      ohne.set(da.id, g);
+    }
+  }
+  return { geprueft, nichtGeprueft, unvollstaendig: ctx.vorgabenBudget.ausgeschoepft === true,
+    dienste: [...ohne.values()].sort((a, b) => b.tage.size - a.tage.size || a.dienst.localeCompare(b.dienst))
+      .map((g) => ({ dienst: g.dienst, anzahlTage: g.tage.size, ...tageTeil(g.tage) })) };
+}
+
+/** Befunde je Stufe und Art: Anzahl und Tage, nie Text oder Person. */
+function gruppieren(m, befunde) {
+  const gruppen = new Map();
+  for (const b of befunde) {
+    const e = befundErklaeren(m, b);
+    const kopf = MIT_WORTLAUT.includes(b.art) ? { art: e.art, thema: e.was, naechsterSchritt: e.naechsterSchritt } : SONSTIGE;
+    const k = `${e.stufe}|${kopf.art}`;
+    const g = gruppen.get(k) || { stufe: e.stufe, ...kopf, anzahl: 0, tage: new Set() };
+    g.anzahl++;
+    if (typeof b.datum === "string") g.tage.add(b.datum);
+    gruppen.set(k, g);
+  }
+  return [...gruppen.values()]
+    .sort((a, b) => STUFEN.indexOf(a.stufe) - STUFEN.indexOf(b.stufe) || b.anzahl - a.anzahl || a.art.localeCompare(b.art))
+    .map(({ tage, ...g }) => ({ ...g, ...tageTeil(tage) }));
+}
+
+/** Die drei Teile des Gutachtens und die Empfehlung zum Betrieb `m` (Rollensicht) und Monat. Rein bis auf den Merker der Engine. */
+export function gutachtenText(m, ym, probeAufwand = GUTACHTEN_PROBE_AUFWAND) {
+  const [j, mo] = ym.split("-").map(Number);
+  const tage = Array.from({ length: dim_(j, mo - 1) }, (_, i) => `${ym}-${String(i + 1).padStart(2, "0")}`);
+  const z = besetzungZaehlen(m, tage);
+  if (!z.eingeteilt) return { gut: [], konflikte: [], eng: [], empfehlung: "In diesem Monat ist noch kein Dienst eingetragen. Es gibt nichts zu begutachten.", leer: true };
+  const befunde = pruefen(m, tage[0], tage[tage.length - 1]);
+  const arten = new Set(befunde.map((b) => b.art));
+  const gut = GUT.filter(([art]) => !arten.has(art) && (art !== "folge" || Number.isFinite(m.einstellungen.maxFolge))).map(([, s]) => s);
+  if (z.stellen && !z.offen && !z.bedarfOffen && !arten.has("besetzung")) gut.push(`Alle Stellen mit festgelegtem Bedarf sind besetzt (${z.stellen}).`);
+  if (z.qualStellen && !z.qualOffen && !arten.has("qualifikation")) gut.push("Alle verlangten Qualifikationen sind in den Diensten vorhanden.");
+  const eng = [];
+  if (z.offen) eng.push(`An ${stellenWort(z.offen)} (Tag und Dienst) sind weniger Personen eingeteilt als festgelegt.`);
+  if (z.ohneReserve) eng.push(`An ${stellenWort(z.ohneReserve)} ist genau der Bedarf eingeteilt. Ein Ausfall führt dort zur Unterbesetzung.`);
+  if (z.bedarfOffen) eng.push(`An ${stellenWort(z.bedarfOffen)} ist kein Bedarf festgelegt; die Besetzung ist dort nicht bewertbar.`);
+  const probe = belastbarkeitsProbe(m, tage, probeAufwand);
+  for (const d of probe.dienste) eng.push(`Dienst „${d.dienst}“: An ${d.anzahlTage === 1 ? "1 Tag" : `${d.anzahlTage} Tagen`} gibt es bei einem Ausfall weder eine zusätzlich eingeteilte Person noch einen regelkonformen Ersatz.`);
+  if (probe.nichtGeprueft) eng.push(`Die Belastbarkeitsprobe ist unvollständig: ${stellenWort(probe.nichtGeprueft)} (Tag und Dienst) wurden wegen der Größe des Plans nicht geprüft.`);
+  if (probe.unvollstaendig) eng.push("Nicht alle internen Vorgaben konnten in der Belastbarkeitsprobe bewertet werden. Die Reserve kann zu hoch erscheinen.");
+  if (probe.geprueft && !probe.dienste.length && !probe.nichtGeprueft && !probe.unvollstaendig)
+    gut.push("Für jeden geprüften Dienst gibt es bei einem Ausfall eine zusätzlich eingeteilte Person oder einen regelkonformen Ersatz.");
+  const konflikte = gruppieren(m, befunde);
+  const empfehlung = konflikte.length || z.offen
+    ? "Die genannten Tage in der Prüfung öffnen. Ist der Planer freigeschaltet, zeigt „Plan verbessern“ einzelne Änderungen zur Auswahl."
+    : "Die Prüfung nennt für diesen Monat keine Konflikte.";
+  return { gut, konflikte, eng, probe, empfehlung };
+}
+
+/** Der Betrieb in der Sicht der Rolle, auf dem das Gutachten rechnet. */
+function gutachtenSicht(sitzung, bestand) {
+  const idx = betriebIndexAusSitzung(sitzung, bestand);
+  if (idx === null) throw new KiFehler("KI_NICHT_GEFUNDEN", "Nicht gefunden.");
+  const sb = bestandFuerRolle(bestand, { ...sitzung, betrieb: idx });
+  const sicht = sb && Array.isArray(sb.mandanten) ? sb.mandanten[0] : null;
+  if (!istObj(sicht)) throw new KiFehler("KI_NICHT_GEFUNDEN", "Nicht gefunden.");
+  if (liste(sicht.personen).length > ERKLAERER_PERSONEN) throw EINGABE();
+  return { ...sicht, personen: liste(sicht.personen), dienstarten: liste(sicht.dienstarten), abwesenheiten: liste(sicht.abwesenheiten),
+    abweichungen: istObj(sicht.abweichungen) ? sicht.abweichungen : {}, einspruenge: liste(sicht.einspruenge),
+    qualifikationen: liste(sicht.qualifikationen), einheiten: liste(sicht.einheiten),
+    einstellungen: istObj(sicht.einstellungen) ? sicht.einstellungen : {} };
+}
+
+const befundSchluessel = (b) => `${b.art}|${b.personId ?? ""}|${b.datum}|${b.ref ?? ""}`;
+const befundeZaehlen = (n) => (n === 1 ? "1 Befund" : `${n} Befunde`);
+
+/**
+ * Nachrechnung zur Liste des Verbessern-Modus: dieselbe Prüfung wie das Gutachten, einmal ohne und einmal mit den Änderungen.
+ * Gezählt werden die Befunde unter „Konflikte“. „Alle“ nur, wenn danach wirklich keiner übrig ist. Nur Zahlen und Sätze.
+ */
+export function verbesserungText(m, ym, r) {
+  const [j, mo] = ym.split("-").map(Number);
+  const von = `${ym}-01`, bis = `${ym}-${String(dim_(j, mo - 1)).padStart(2, "0")}`;
+  const offenNach = new Map();
+  const vorher = pruefen(m, von, bis);
+  for (const b of pruefen({ ...m, abweichungen: verbesserungAnwenden(m.abweichungen, r.aenderungen) }, von, bis)) {
+    const k = befundSchluessel(b);
+    offenNach.set(k, (offenNach.get(k) || 0) + 1);
+  }
+  let geloest = 0;
+  for (const b of vorher) {
+    const k = befundSchluessel(b), n = offenNach.get(k) || 0;
+    if (n) offenNach.set(k, n - 1); else geloest++;
+  }
+  const offen = vorher.length - geloest;
+  const neu = [...offenNach.values()].reduce((a, b) => a + b, 0);
+  const aenderungen = r.aenderungen.length;
+  const vorzeitig = r.ungeprueft > 0 || r.konflikteAbgeschnitten > 0 || r.aufwand.ausgeschoepft === true || r.nichtBewertbar > 0 || r.datenOffen === true;
+  const saetze = [];
+  if (!vorher.length) saetze.push("Die Prüfung nennt für diesen Monat keine Befunde.");
+  else if (!aenderungen) saetze.push(vorzeitig ? `„Plan verbessern“ nennt keine Änderung, hat aber nicht alles geprüft. Offen: ${befundeZaehlen(offen)}.`
+    : `„Plan verbessern“ findet keine Änderung. Offen: ${befundeZaehlen(offen)}.`);
+  else {
+    saetze.push(`${aenderungen === 1 ? "1 Änderung löst" : `${aenderungen} Änderungen lösen`} ${geloest} von ${vorher.length === 1 ? "1 Befund" : `${vorher.length} Befunden`}.`);
+    if (!offen && !neu) saetze.push("Damit sind alle Konflikte gelöst (nachgerechnet).");
+    else {
+      if (offen) saetze.push(`Offen bleiben ${befundeZaehlen(offen)}.`);
+      if (neu) saetze.push(`Dabei entstehen neu ${befundeZaehlen(neu)}.`);
+    }
+  }
+  if (vorzeitig) saetze.push("Die Suche wurde wegen der Größe des Plans nicht vollständig durchgeführt.");
+  return { aenderungen, befunde: vorher.length, geloest, offen, neu, vorzeitig, saetze };
+}
+
+/** Wie `verbesserungText`, auf der Rollensicht und mit dem Tagesdatum des Gutachtens. */
+export function verbesserungZaehlen({ sitzung, bestand, ym, heute, ergebnis }) {
+  const m = gutachtenSicht(sitzung, bestand);
+  return mitTagesdatum(heute, () => mitMerkmalen(() => false, () => verbesserungText(m, ym, ergebnis)));
+}
+
+/**
+ * @param {{ sitzung: { rolle: string, person: string, bestand: string, betrieb?: number|string }, anfrage: any, heute: string,
+ *   ladeBestand: (raum: string) => any|Promise<any>, freigegeben: boolean }} o  Die Schalter prüft der Aufrufer (`freigegeben`).
+ */
+export async function begutachten(o) {
+  const sitzung = o && o.sitzung;
+  if (!istObj(sitzung) || typeof sitzung.rolle !== "string" || typeof sitzung.person !== "string" || typeof sitzung.bestand !== "string"
+    || !sitzung.person || !sitzung.bestand) throw new KiFehler("KI_NICHT_ANGEMELDET", "Nicht angemeldet.");
+  if (!rolleDarf(funktionEintrag("F18"), sitzung.rolle)) throw new KiFehler("KI_ROLLE", "Diese Rolle darf die Funktion nicht auslösen.");
+  if (o.freigegeben !== true) throw new KiFehler("KI_FUNKTION", "Diese Funktion ist nicht freigeschaltet.");
+  const a = o.anfrage;
+  if (!istObj(a) || Object.keys(a).some((k) => k !== "ym") || typeof a.ym !== "string" || !/^20\d{2}-(0[1-9]|1[0-2])$/.test(a.ym)) throw EINGABE();
+
+  const m = gutachtenSicht(sitzung, await o.ladeBestand(sitzung.bestand));
+  return { funktion: "F18", quelle: "berechnet", ym: a.ym, hinweis: GUTACHTEN_HINWEIS,
+    ...mitTagesdatum(o.heute, () => mitMerkmalen(() => false, () => gutachtenText(m, a.ym))) };
+}

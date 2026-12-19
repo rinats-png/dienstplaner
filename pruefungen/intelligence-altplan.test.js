@@ -274,6 +274,7 @@ describe("Ausgabe, Determinismus, nichts geschrieben, nichts geloggt, kein Anbie
       funktion: "F7A", quelle: "berechnet", hinweis: F7A_HINWEIS, zeitraum: { von: T1, bis: T1 }, zusammenfassung: { verfuegbar: false, text: F7A_TEXT },
       zahlen: { gesamt: 1, zugeordnet: 1, abwesenheit: 0, unbekanntKuerzel: 0, mehrdeutigKuerzel: 0, unbekanntePerson: 0, mehrdeutigePerson: 0, doppelt: 0 },
       abwesenheit: null,
+      einstufung: { sicher: [1], bittePruefen: [], nichtErkannt: [] },
       nichtZugeordnet: { kuerzelUnbekannt: [], kuerzelMehrdeutig: [], zeilenOhnePerson: [], zeilenPersonMehrdeutig: [], zeilenAbwesenheit: [], zeilenDoppelt: [], zeitAbweichung: [] },
       unterschied: { summe: { gleich: 1, neu: 0, geaendert: 0, entfaellt: 0, nicht_vergleichbar: 0 }, zeilen: [{ zeile: 1, personId: "a1", datum: T1, status: "gleich", heute: "F", vorschlag: "F" }] },
       konflikte: [], konflikteStatus: "ok",

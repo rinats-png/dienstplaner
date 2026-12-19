@@ -4,9 +4,18 @@
 import { GERAETE_VIEWPORTS, GERAETE_VIEWPORTS_QUER } from "../src/ui/geraete.js";
 import { basisBestimmen } from "./echtserver.mjs";
 
-export const PORT = Number(process.env.E2E_PORT || 3231);
+/** Standard bleibt zwingend 3231; E2E_PORT=auto wird in playwright.config.mjs vor dem Import auf einen freien Block aufgelöst. */
+export const PORT = Number(process.env.E2E_PORT && process.env.E2E_PORT !== "auto" ? process.env.E2E_PORT : 3231);
 /** Modus („lokal“ Standard, „echtserver“ nur bestätigt) und Basisadresse; eine unbestätigte Echtserver-Adresse wirft hier. */
 export const { modus: E2E_MODUS, basis: BASIS } = basisBestimmen(process.env, PORT);
+
+/** W36-PLAYWRIGHT-ISOLATION: Konfigurierbare Ausgabepfade für parallele Läufe; Standard unverändert. */
+export function e2eAusgabePfade(umgebung = process.env) {
+  return {
+    outputDir: umgebung.E2E_OUTPUT_DIR || "./e2e/ergebnisse/artefakte",
+    ergebnisDatei: umgebung.E2E_ERGEBNIS || "e2e/ergebnisse/ergebnis.json",
+  };
+}
 
 /** Die acht Prüfviewports der Gerätematrix WP-21 (src/ui/geraete.js): fünf hoch bzw. Tablet, drei Telefone quer. */
 export const VIEWPORTS = Object.freeze([...GERAETE_VIEWPORTS, ...GERAETE_VIEWPORTS_QUER]);
@@ -44,6 +53,22 @@ export const ZUGAENGE_VAR = "CENTRIC_E2E_ZUGAENGE";
  *  nie ausgegeben). */
 export const BETREIBER_VAR = "CENTRIC_E2E_BETREIBER";
 
+/** Zweiter synthetischer Betreiber je Arbeiter-Raum, für die Import-Specs (import-datei, import-datei-breite, import-schichtzyklus)
+ *  und selbstauskunft-freigabe. Die Serverbremse „zugaenge“ zählt 10 Aufrufe je 600 s und Betreiberraum; mit nur einem Betreiber
+ *  liefen diese Specs in 429, sobald ein Arbeiter sie nach den übrigen abarbeitete (CI 12.12.2026). Die Bremse bleibt unverändert. */
+export const BETREIBER_IMPORT_VAR = "CENTRIC_E2E_BETREIBER_IMPORT";
+
+/** W238: eigener synthetischer Betreiber für die Specs, die je Lauf zwei Betriebe anlegen (abnahme-a-ablauf,
+ *  lokale-abnahme-luecken), auf einem eigenen Testserver mit eigenem Datenordner. Die Serverbremse „zugaenge“ zählt je
+ *  Betreiberraum (10 je 600 s) UND serverweit (40 je 600 s, alle Betreiber zusammen). Den serverweiten Zähler teilten
+ *  sich diese Specs mit dem Rest der Suite und bekamen in Gesamtläufen 429. Die Bremse selbst bleibt unverändert.
+ *  Gegen einen fremden Container (Staging-Gate) gibt es nur dessen Server. */
+export const BETREIBER_ABNAHME_VAR = "CENTRIC_E2E_BETREIBER_ABNAHME";
+export const ABNAHME_PORT = Number(process.env.E2E_ABNAHME_PORT || PORT + 8);
+export const ABNAHME_BASIS_VAR = "CENTRIC_E2E_ABNAHME_BASIS";
+/** Basisadresse dieser Specs; global-setup.mjs setzt die Variable, wenn es den eigenen Server gestartet hat. */
+export const abnahmeBasis = (umgebung = process.env) => umgebung[ABNAHME_BASIS_VAR] || BASIS;
+
 /** WP-48-GB: Zahl der Räume, die global-setup.mjs angelegt hat (je Arbeiter einer, höchstens RAEUME_HOECHSTENS). */
 export const RAEUME_VAR = "CENTRIC_E2E_RAEUME";
 export const RAEUME_HOECHSTENS = 4;
@@ -57,7 +82,7 @@ export const RAEUME_HOECHSTENS = 4;
 export function arbeiterRaumWaehlen(umgebung = process.env) {
   const index = umgebung.TEST_PARALLEL_INDEX;
   if (index === undefined || index === "" || umgebung[RAEUME_VAR] === undefined) return null;
-  for (const v of [ZUGAENGE_VAR, BETREIBER_VAR]) {
+  for (const v of [ZUGAENGE_VAR, BETREIBER_VAR, BETREIBER_IMPORT_VAR]) {
     const eigen = umgebung[`${v}_${index}`];
     if (eigen) umgebung[v] = eigen; else delete umgebung[v];
   }

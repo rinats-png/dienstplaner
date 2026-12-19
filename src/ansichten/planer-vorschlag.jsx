@@ -29,7 +29,7 @@ import { useState, useMemo, useEffect, useRef } from "react";
 import { Card, Btn, Feldfehler } from "../ui/bausteine.jsx";
 import { fKurz, DOW } from "../lib/datum.js";
 import { dow } from "../regelwerk.js";
-import { planerRechte, planerZustand, vorschlagErstellenGrund, vorschlagZeilen, ablehnungen, unterbesetztAnzeige, andererMonatHinweis, planerLaufText } from "../lib/planer-oberflaeche.js";
+import { planerRechte, planerZustand, vorschlagErstellenGrund, vorschlagZeilen, ablehnungen, unterbesetztAnzeige, andererMonatHinweis, planerLaufText, VORSCHLAG_SPRINGER_IN } from "../lib/planer-oberflaeche.js";
 import { berichtAnzeige, BERICHT_TEXTE } from "../lib/planer-bericht.js";
 import * as SP from "../speicher.js";
 
@@ -107,7 +107,7 @@ function Besetzung({ u, m }) {
   if (a.zustand === "keine") return <p>{T.keineLuecke}</p>;
   return <><p><strong>{T.luecken}:</strong></p>
     <ul aria-label={T.luecken}>
-      {a.zeilen.map((z) => <li key={`${z.datum}|${z.dienstName}`}>{tagText(z.datum)} · {z.dienstName}: {z.fehlt > 0 ? `${z.fehlt} ${T.fehlt}` : ""}{z.fehlt > 0 && z.qualFehlt ? ", " : ""}{z.qualFehlt ? T.qualFehlt : ""}</li>)}
+      {a.zeilen.map((z) => <li key={`${z.datum}|${z.dienstName}`}>{tagText(z.datum)} · {z.dienstName}: {[z.fehlt > 0 ? `${z.fehlt} ${T.fehlt}` : "", z.qualFehlt ? T.qualFehlt : "", z.quoteFehlt > 0 ? (z.quoteFehlt === 1 ? "1 Fachkraft fehlt zur Quote" : `${z.quoteFehlt} Fachkräfte fehlen zur Quote`) : ""].filter(Boolean).join(", ")}</li>)}
     </ul></>;
 }
 
@@ -117,7 +117,7 @@ function Erfuellungsbericht({ b }) {
   return <section aria-labelledby="planer-bericht-titel" data-testid="planer-bericht">
     <h3 id="planer-bericht-titel">{T.titel}</h3>
     {!b.verfuegbar ? <p>{b.text}</p> : <>
-      <p>{T.hinweis}</p>
+      <p>{T.hinweis}</p>{Array.isArray(b.erklaerung) && b.erklaerung.length > 0 && <ul data-testid="planer-erklaerung">{b.erklaerung.map((s, i) => <li key={i}>{String(s)}</li>)}</ul>}
       {b.massgeblich && <p><strong>{T.massgeblich}: {b.massgeblich.name} ({b.massgeblich.statusText})</strong></p>}
       <p><strong>{b.erstesProblem ? `${T.erstesProblem}: ${b.erstesProblem.name} (${b.erstesProblem.statusText})` : T.keinProblem}</strong></p>
       <h4>{T.kategorienTitel}</h4>
@@ -174,7 +174,7 @@ export function PlanerVorschlagAnsicht({ m, ym, offen = false, onOffen = () => {
     rueckPruefung: `${rueckPSatz} ${rueck ? besetzungSatz(rueck.unterbesetzt, m) : ""}`,
     rueckErgebnis: `Beschäftigte wurden dabei nicht benachrichtigt. ${rueckErgebnis ? besetzungSatz(rueckErgebnis.unterbesetzt, m) : ""}` })[ansageArt] || "";
   return (
-    <Card still data-testid="planer-vorschlag" role="region" aria-label={`${T.titel}, ${monat}`}>
+    <Card still className="planer-panel" data-testid="planer-vorschlag" role="region" aria-label={`${T.titel}, ${monat}`}>
       <h2 className="abschnitt-titel" id="planer-vorschlag-titel">{T.titel}</h2>
       <div className="nurLeser" role="status" aria-live="polite" aria-atomic="true" data-testid="planer-vorschlag-ansage">{ansage.replace(/\s+/g, " ").trim()}</div>
       <p>{T.hinweis}</p>
@@ -196,7 +196,7 @@ export function PlanerVorschlagAnsicht({ m, ym, offen = false, onOffen = () => {
             {auswahl.length} von {vorschlag.zeilen.length} ausgewählt</p>
           <ul aria-label={T.liste}>
             {vorschlag.zeilen.map((z) => <li key={z.index}>
-              {tagText(z.datum)} · {z.personName}: {z.dienstName}{" "}
+              {tagText(z.datum)} · {z.personName}: {z.dienstName}{z.einheitName ? ` (${VORSCHLAG_SPRINGER_IN} ${z.einheitName})` : ""}{" "}
               <Btn size="sm" kind={gewaehlt.has(z.index) ? "primary" : "quiet"} aria-pressed={gewaehlt.has(z.index)} disabled={beschaeftigt}
                 aria-label={`${gewaehlt.has(z.index) ? T.gewaehlt : T.waehlen} (${T.waehlenName}): ${z.personName}, ${tagText(z.datum)}, ${z.dienstName}`} onClick={() => onToggle(z.index)}>
                 {gewaehlt.has(z.index) ? T.gewaehlt : T.waehlen}</Btn>
@@ -318,7 +318,7 @@ export function PlanerVorschlag({ m, ym, sitz, akt, startOffen = false, freigege
 
   const zeilen = useMemo(() => (vorschlag ? vorschlagZeilen(m, vorschlag.eintraege) : []), [vorschlag, m]);
   const berichtRoh = vorschlag ? vorschlag.bericht : (status && status.bericht) || null;   // Bericht und Vorschlag haben dieselbe Lebensdauer
-  const berichtModell = useMemo(() => (berichtRoh ? berichtAnzeige(berichtRoh.bericht, berichtRoh.grund, m, ym) : null), [berichtRoh, m, ym]);
+  const berichtModell = useMemo(() => (berichtRoh ? berichtAnzeige(berichtRoh.bericht, berichtRoh.grund, m, ym, vorschlag ? vorschlag.eintraege : null) : null), [berichtRoh, m, ym, vorschlag]);
   if (!zeigen) return null;
   const sortiert = [...auswahl].sort((a, b) => a - b);
   const schluessel = sortiert.join(",");
@@ -348,7 +348,7 @@ export function PlanerVorschlag({ m, ym, sitz, akt, startOffen = false, freigege
     if (!r.ok) { setVorschlag(null); setAuswahl([]); setStatus(statusAus(r)); return; }
     const d = r.daten;
     const n = Array.isArray(d.eintraege) ? d.eintraege.length : 0;
-    const bericht = { bericht: d.bericht, grund: d.berichtGrund };   // gehört zu diesem Vorschlag und fällt mit ihm weg
+    const bericht = { bericht: d.bericht, grund: d.berichtGrund, erklaerung: d.erklaerung };   // gehört zu diesem Vorschlag und fällt mit ihm weg
     if (!d.vorschlag || n === 0) {
       setVorschlag(null); setAuswahl([]);
       setAnsageArt("status");
@@ -410,7 +410,7 @@ export function PlanerVorschlag({ m, ym, sitz, akt, startOffen = false, freigege
 
   const z = planerZustand(m.einstellungen, { freigegeben });
   return <PlanerVorschlagAnsicht m={m} ym={ym} offen={offen} onOffen={() => setOffen((o) => !o)} erstellenGrund={vorschlagErstellenGrund(z)} beschaeftigt={beschaeftigt}
-    vorschlag={vorschlag ? { zeilen, offen: vorschlag.offen } : null} bericht={berichtModell} auswahl={auswahl} geprueft={geprueft && geprueft.schluessel === schluessel ? geprueft : null}
+    vorschlag={vorschlag ? { zeilen, offen: vorschlag.offen } : null} bericht={berichtModell && { ...berichtModell, erklaerung: berichtRoh.erklaerung }} auswahl={auswahl} geprueft={geprueft && geprueft.schluessel === schluessel ? geprueft : null}
     abgelehnt={abgelehnt} ergebnis={ergebnis} rueckErgebnis={rueckErgebnis} liste={liste} rueck={rueck} status={status}
     ansageArt={ansageArt} ergebnisRef={ergebnisKopf} rueckRef={rueckKopf} lauf={lauf} onBerechnungAbbrechen={abbrechenHier}
     onErstellen={erstellen} onToggle={umschalten} onAlle={() => waehle(zeilen.map((x) => x.index))} onKeine={() => waehle([])} onPruefen={pruefen}

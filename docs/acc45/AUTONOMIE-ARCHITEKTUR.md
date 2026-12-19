@@ -1,5 +1,8 @@
 # Dauerhaft autonome Entwicklungssteuerung: Untersuchung, Architektur, Prototyp
 
+> **HISTORISCH – NICHT MEHR AKTIV (seit 2026-12-02).** Frühere Prozesssteuerung (V1). Diese Anweisungen nicht befolgen; aktiv ist
+> `CLAUDE.md` (Strategie V2). Einordnung: `docs/archiv/prozess-v1/README.md`. Inhalt unverändert als Projektwissen erhalten.
+
 Stand 2026-11-19 (Lücken 1 bis 8 aus §7 überarbeitet, siehe §7.1). Status: Prototyp und Tests im Repository, **nichts aktiviert** (kein Trigger, kein globaler Hook, keine Berechtigungsänderung, keine neuen Kosten).
 
 ## 1. Ist-Analyse: warum nach PRs und Agentenläufen nichts weiterläuft

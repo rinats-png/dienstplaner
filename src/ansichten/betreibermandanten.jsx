@@ -1,21 +1,108 @@
 /* WP-39: aus src/App.jsx herausgeloest (Text unveraendert). */
 import { useState } from "react";
 import { betreiberSicht, stat, BRANCHEN, STATUS } from "../lib/fachlogik.js";
-import { H1, Btn, KpiRow, Kpi, Card, Pill, Sel } from "../ui/bausteine.jsx";
+import { H1, Btn, KpiRow, Kpi, Card, CardHead, Pill, Sel, Field, Inp } from "../ui/bausteine.jsx";
 import { eur0, zahl, eur } from "../lib/format.js";
 import { C } from "../farben.js";
 import { fDatum } from "../lib/datum.js";
 import { ROLLEN } from "../lib/rollen.js";
 import { lesbar, NUM } from "../ui/thema.js";
 import { MandantAnlegen } from "../ansichten/mandantanlegen.jsx";
+import { stufenFuer, tarifAusserhalb } from "../stufen.js";
+import { preisversionFuer } from "../../server/lib/preise.mjs";
+import { AKTUELLE_PREISVERSION } from "../../server/lib/preise.mjs";
+import { betriebstag } from "../../server/lib/betriebszeit.mjs";
+import { CODEFELD } from "../lib/eingabefelder.js";
+import { RaumZugaenge } from "../komponenten/raum-zugaenge.jsx";
+import { paketKuendigung, paketGekuendigtZum, paketTag } from "../../server/lib/paketstand.mjs";
 
 /* ==========================================================================
    BETREIBERANSICHT
    Zeigt ausschließlich Zahlen. Keine Namen, keine E-Mail-Adressen, keine Pläne.
    ========================================================================== */
+/* W89 (F2, dunkel hinter CENTRIC_TARIFWECHSEL_ZUSTIMMUNG): Tarifwechsel über den eigenen Weg (POST /api/tarifwechsel) statt der
+   Tarifauswahl — nur wenn die Betreibersicht den Verlauf trägt (Schalter an). Vorhandene Bausteine, kein Radius, keine Farbe außer
+   C.*. Tarif aus der aktuellen Preisversion, Bezug auf die Zustimmung des Kunden, Wirkung nur ab dem Folgemonat (bis zwölf Monate
+   danach, Betriebstag Europe/Berlin wie der Server), frischer Code. Der Server prüft alles; jeder Code gilt einmal. */
+const monatPlus = (monat, n) => {
+  const z = Number(monat.slice(0, 4)) * 12 + Number(monat.slice(5, 7)) - 1 + n;
+  return `${Math.floor(z / 12)}-${String((z % 12) + 1).padStart(2, "0")}`;
+};
+export function TarifwechselFormular({ s, akt, offenVorgabe = false }) {
+  const laufend = betriebstag().slice(0, 7);
+  const monate = Array.from({ length: 13 }, (_, i) => monatPlus(laufend, i + 1));
+  const tarife = stufenFuer(AKTUELLE_PREISVERSION).filter((t) => t.id !== s.tarif);
+  const [offen, setOffen] = useState(offenVorgabe);
+  const [zu, setZu] = useState(tarife[0] ? tarife[0].id : "");
+  const [zustimmung, setZustimmung] = useState("");
+  const [ab, setAb] = useState(monate[0]);
+  const [code, setCode] = useState("");
+  const [fehler, setFehler] = useState(null);
+  const [laeuft, setLaeuft] = useState(false);
+  const vorgemerkt = (s.tarifVerlauf || []).find((e) => e && typeof e.ab === "string" && e.ab > laufend);
+  const name = (stufenFuer(preisversionFuer(s)).find((t) => t.id === s.tarif) || { name: s.tarif || "—" }).name;
+  const senden = async () => {
+    setFehler(null); setLaeuft(true);
+    try {
+      await akt.tarifWechseln(s.id, { zu, zustimmung: zustimmung.trim(), ab, zweifaktor: code.trim() });
+      setOffen(false); setZustimmung("");
+    } catch (e) { setFehler(e.message); } finally { setCode(""); setLaeuft(false); }
+  };
+  if (!offen) return (<>
+    <Pill size="sm">{vorgemerkt ? `${name} ab ${vorgemerkt.ab}` : name}</Pill>
+    <Btn size="sm" disabled={!!vorgemerkt} onClick={() => setOffen(true)}>Tarif wechseln</Btn>
+  </>);
+  return (
+    <section aria-label={`Tarifwechsel ${s.name}`} style={{ flexBasis: "100%", display: "grid", gap: 12, maxWidth: 460 }}>
+      <Field label="Neuer Tarif" hint={`Preisversion ${AKTUELLE_PREISVERSION}; vereinbart ist ${name}.`}>
+        <Sel value={zu} onChange={(e) => setZu(e.target.value)}>
+          {tarife.map((t) => <option key={t.id} value={t.id}>{t.name}</option>)}</Sel></Field>
+      <Field label="Bezug auf die Zustimmung des Kunden" hint="Freitext oder Aktenzeichen, keine weiteren Personendaten (höchstens 120 Zeichen).">
+        <Inp value={zustimmung} maxLength={120} onChange={(e) => setZustimmung(e.target.value)} /></Field>
+      <Field label="Wirkt ab" hint="Frühestens ab dem Folgemonat, nie rückwirkend.">
+        <Sel value={ab} onChange={(e) => setAb(e.target.value)}>
+          {monate.map((m) => <option key={m} value={m}>{m}</option>)}</Sel></Field>
+      <Field label="Code aus der Authenticator-App (zweiter Faktor)" hint="Jeder Code gilt nur einmal.">
+        <Inp {...CODEFELD} value={code} maxLength={16} onChange={(e) => setCode(e.target.value)} placeholder="6-stelliger Code" /></Field>
+      {fehler && <div role="alert" style={{ fontSize: 13.5, color: C.danger, lineHeight: 1.5 }}>{fehler}</div>}
+      <div style={{ display: "flex", gap: 10, justifyContent: "flex-end" }}>
+        <Btn kind="quiet" disabled={laeuft} onClick={() => { setOffen(false); setFehler(null); setCode(""); setZustimmung(""); setZu(tarife[0] ? tarife[0].id : ""); setAb(monate[0]); }}>Abbrechen</Btn>
+        <Btn kind="primary" disabled={laeuft || !zu || !zustimmung.trim() || !code.trim()} onClick={senden}>Tarif wechseln</Btn>
+      </div>
+    </section>);
+}
+
+/* Über „Neuer Mandant“ angelegte Betriebe liegen in eigenen Datenräumen, nicht in db.mandanten. */
+function EigeneDatenraeume({ protokoll }) {
+  const raeume = (protokoll || []).filter((p) => p && p.datenraum).map((p) => p.datenraum);
+  if (!raeume.length) return null;
+  return (
+    <Card style={{ marginTop: 20 }}>
+      <CardHead>Betriebe in eigenen Datenräumen</CardHead>
+      <div style={{ padding: "14px var(--pad-x)", fontSize: 13, color: C.dim, lineHeight: 1.55 }}>
+        Über „Neuer Mandant“ angelegt. Sie stehen nicht in der Liste oben und zählen nicht in die Kennzahlen.
+      </div>
+      {raeume.map((r) => (
+        <div key={r.raum} style={{ padding: "14px var(--pad-x)", borderTop: `1px solid ${C.lineSoft}` }}>
+          <div style={{ fontSize: 15, fontWeight: 620 }}>{r.name}</div>
+          <div style={{ fontSize: 12.5, color: C.dim, marginTop: 4 }}>
+            {(BRANCHEN.find((b) => b[0] === r.branche) || [])[1] || r.branche} · angelegt {fDatum(r.angelegt.slice(0, 10))} ·
+            {" "}{zahl(r.zugaenge)} Zugänge · Datenraum <code style={{ ...NUM }}>{r.raum}</code>
+          </div>
+          <RaumZugaenge raum={r.raum} />
+        </div>))}
+    </Card>);
+}
+
 export function BetreiberMandanten({ db, akt, oeffne }) {
   const [neu, setNeu] = useState(false);
   const [form, setForm] = useState({ name: "", branche: "sicherheit", tarif: "pro", kontakt: "", anschrift: "" });
+  const monat = paketTag().slice(0, 7);
+  const hatPaketKuendigung = (s) => {
+    const m = db.mandanten.find((x) => x.id === s.id);
+    return !!m && (Array.isArray(m.pakete) ? m.pakete : [])
+      .some((id) => paketKuendigung(m, id) !== null && !paketGekuendigtZum(m, id, monat));
+  };
   const sichten = db.mandanten.map((m) => betreiberSicht(db, m));
   const mrr = sichten.reduce((a, s) => a + s.preis.wirksam, 0);
   const zusatzPlaner = sichten.reduce((a, s) => a + (s.preis.zusatzPlaner || 0), 0);
@@ -23,7 +110,7 @@ export function BetreiberMandanten({ db, akt, oeffne }) {
 
   return (
     <div>
-      <H1 sub="Je Kunde ein Mandant und eine Stufe. Was den Preis bewegt, entscheidet der Kunde selbst — ein zusätzlicher Planer-Zugang oder ein Standort über dem Kontingent."
+      <H1 sub="Je Kunde ein Mandant und eine Stufe. Was den Preis bewegt, entscheidet der Kunde selbst — ein zusätzlicher Planer-Zugang oder ein Standort über dem Kontingent. Identitätsklärung der Leitungen: unter „Selbststarts“."
         right={<Btn kind="primary" onClick={() => setNeu(true)}>Mandant anlegen</Btn>}>Mandanten</H1>
 
       <KpiRow>
@@ -51,10 +138,13 @@ export function BetreiberMandanten({ db, akt, oeffne }) {
                   </div>
                 </div>
                 <div style={{ display: "flex", gap: 9, flexWrap: "wrap", alignItems: "center" }}>
-                  <Sel value={s.status} onChange={(e) => akt.setzeStatus(s.id, e.target.value)} style={{ width: 146 }}>
+                  <Sel value={s.status} aria-label={`Status für ${s.name}`} onChange={(e) => akt.setzeStatus(s.id, e.target.value)} style={{ width: 146 }}>
                     {STATUS.map((x) => <option key={x.id} value={x.id}>{x.label}</option>)}</Sel>
-                  <Sel value={s.tarif} onChange={(e) => akt.setzeTarif(s.id, e.target.value)} style={{ width: 152 }}>
-                    {db.tarife.map((t) => <option key={t.id} value={t.id}>{t.name}</option>)}</Sel>
+                  {/* W89 (F2, dunkel): trägt die Sicht den Tarifverlauf (Schalter an), ersetzt der eigene Weg die Tarifauswahl. */}
+                  {Array.isArray(s.tarifVerlauf) ? <TarifwechselFormular s={s} akt={akt} /> : <Sel value={s.tarif ?? ""} aria-label={`Tarif für ${s.name}`} onChange={(e) => akt.setzeTarif(s.id, e.target.value)} style={{ width: 152 }}>
+                    {tarifAusserhalb(s.tarif, preisversionFuer(s)) && <option value={tarifAusserhalb(s.tarif, preisversionFuer(s)).id} disabled>
+                      {tarifAusserhalb(s.tarif, preisversionFuer(s)).name}</option>}
+                    {stufenFuer(preisversionFuer(s)).map((t) => <option key={t.id} value={t.id}>{t.name}</option>)}</Sel>}
                   <Btn size="sm" onClick={() => oeffne(s.id)}>Details</Btn>
                 </div>
               </div>
@@ -92,12 +182,16 @@ export function BetreiberMandanten({ db, akt, oeffne }) {
                   <div style={{ fontSize: 10.5, color: C.dimmer, marginTop: 3, ...NUM }}>
                     {eur(s.preis.grund)} Grund
                     {s.preis.summePlaner > 0 ? ` + ${eur(s.preis.summePlaner)} Planer` : ""}
-                    {s.preis.summeStandorte > 0 ? ` + ${eur(s.preis.summeStandorte)} Standort` : ""}</div>
+                    {s.preis.summeStandorte > 0 ? ` + ${eur(s.preis.summeStandorte)} Standort` : ""}
+                    {s.preis.summePakete > 0 ? ` + ${eur(s.preis.summePakete)} Paket` : ""}
+                    {hatPaketKuendigung(s) ? " · Kündigung vorgemerkt" : ""}</div>
                 </div>
               </div>
             </Card>);
         })}
       </div>
+
+      <EigeneDatenraeume protokoll={db.protokoll} />
 
       <div style={{ fontSize: 12.5, color: C.dimmer, marginTop: 18, lineHeight: 1.55, maxWidth: 760 }}>
         Diese Ansicht enthält keine personenbezogenen Daten. Sichtbar sind Anzahl und Art der vergebenen

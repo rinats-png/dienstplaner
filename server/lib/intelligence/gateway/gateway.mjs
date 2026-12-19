@@ -12,7 +12,8 @@
      3  Funktion bekannt, Rolle berechtigt (Betriebsrat/Betreiber nie) → KI_FUNKTION/KI_ROLLE
      4  Funktion für den Betrieb freigegeben, Startstufe bekannt  → KI_FUNKTION
      5  Betrieb nicht pausiert (Mitbestimmung, WP-I16-Haken)      → KI_PAUSIERT
-     6  Limits: Rate, Parallelität, gleiche Anfrage, Kontingent   → KI_LIMIT/KI_KONTINGENT
+     5b Credits der Startstufe; ab 8 Credits ausdrückliche Freigabe  → KI_BESTAETIGUNG
+     6  Limits: Rate, Parallelität, gleiche Anfrage, Credits, Budget → KI_LIMIT/KI_KONTINGENT
      7  Faktenpaket aus der ROLLENSICHT ∩ Positivliste (nie Rohbestand), Alias, Leck-Prüfung
      8  Größe des Pakets → Kontingent angehoben/abgelehnt          → KI_GROESSE
      9  Protokoll-Pflichtereignis „start“ (sonst KEIN Aufruf)      → KI_AUDIT
@@ -59,6 +60,12 @@
        nicht_freigegeben) beendet die Stufenkette mit einem FESTEN Rückfall — nie eine teurere Stufe, nie
        Rohinhalte. Technische Wiederholungen nur innerhalb derselben Stufe. Eskaliert wird nur, wenn eine
        formal gelieferte Antwort den Prüfer nicht besteht (Router, nur aufwärts).
+   G23 (Stufe 1 Credits, credits.mjs) Gebucht werden die Credits der Startstufe, bei Eskalation angehoben auf die der
+       höchsten erreichten Stufe (limits.anheben, streng; einmal je Aktion). Eskaliert wird nur bis zur Freigabe der
+       Nutzerin (`anfrage.creditsFreigabe`, ohne Freigabe: nur die Startstufe) — kein heimliches Hochstufen. Kostet die
+       Startstufe 8 Credits oder mehr, ist die Freigabe Pflicht (KI_BESTAETIGUNG, ohne Buchung, ohne Aufruf).
+       Kontingent oder Budget erreicht: KI_KONTINGENT, für jede Klasse (keine Überschreitung).
+   G24 Die Zählerbuchung muss dauerhaft sein, bevor ein Aufruf möglich ist — für JEDE Klasse (Stufe 1, streng).
    ========================================================================== */
 
 import { randomBytes, createHash } from "node:crypto";
@@ -71,14 +78,15 @@ import { kapselnFuerPrompt } from "../kapsel.mjs";
 import { rueckuebersetzen, betriebIndexAusSitzung } from "../alias.mjs";
 import { anbieterPruefen, aufrufen, AnbieterFehler, alsAnbieterFehler } from "./anbieter.mjs";
 import { gatewayAn, SCHALTER_AUS } from "./schalter.mjs";
-import { Limits } from "./limits.mjs";
+import { Limits, eingabeTokenObergrenze } from "./limits.mjs";
 import { betriebKennung } from "./audit.mjs";
 import { ausgabePruefen } from "./pruefer.mjs";
 import { stufenKette } from "./router.mjs";
+import { creditsFuerStufe, BESTAETIGUNG_AB_CREDITS } from "./credits.mjs";
 import { GatewayFehler, RUECKFALL_TEXTE } from "./codes.mjs";
 import { kanonisch } from "./kanonisch.mjs";
 import { fingerprintBilden, paketHash } from "./ergebnis.mjs";
-import { alarmeBerechnen } from "./alarme.mjs";
+import { alarmeBerechnen, ALARMSTUFE } from "./alarme.mjs";
 import { namenspolitikPruefen } from "./namenspolitik.mjs";
 import { registryPruefen } from "./registry.mjs";
 import { schluesselbundPruefen } from "./schluessel.mjs";
@@ -93,6 +101,11 @@ const schlafenVorgabe = (ms) => new Promise((r) => { const t = setTimeout(r, ms)
 const zufallIdVorgabe = () => randomBytes(12).toString("base64url");
 
 /** Kanonische Anfrage-Prüfsumme (nur für die Wiederholungssperre; nie protokolliert). */
+/** L-26: die Anhebung auf eine höhere Stufe wurde im vorVersuch abgelehnt — kein Aufruf dieser Stufe, fester Rückfall. */
+class AnhebungAbgelehnt extends Error {
+  /** @param {string} code */
+  constructor(code) { super("Anhebung abgelehnt."); this.code = code; }
+}
 const fingerprint = (a) => createHash("sha256").update(kanonisch([a.funktion, a.eingabe, a.bezug ?? null])).digest("hex");
 
 /**
@@ -120,11 +133,17 @@ const fingerprint = (a) => createHash("sha256").update(kanonisch([a.funktion, a.
  *   ergebnisSpeicher?: ReturnType<typeof import("./ergebnis.mjs").erzeugeErgebnisSpeicher>,
  *   kiVersionen?: { prompt: string, pruefer: string, bausteinKatalog: string, routerRegistry: string },
  *   alarmHaken?: (alarme: { ebene: string, code: string, stufe: string }[]) => void,
+ *   kostenMaxJeStufe: (stufe: number) => number,    // Pflicht (I-a), B9: konservativer Höchstwert in Mikroeuro je Aufruf
+ *   kostenIst: (stufe: number, nutzung: { eingabeToken: number|null, ausgabeToken: number|null }) => number|null,   // Pflicht (I-a): Istkosten in Mikroeuro
  * }} o
  */
 export function erzeugeGateway(o) {
   const anbieter = anbieterPruefen(o && o.anbieter);
   if (!(o.limits instanceof Limits)) throw new GatewayFehler("KI_LIMIT", "Gateway ohne Limits.");
+  /* I-b (Review W10): ohne Zählersenke und geladenen Zählerstand (Rollup lesbar) startet kein Gateway. */
+  if (!o.limits.bereit()) throw new KiFehler("KI_INTERN", "Gateway ohne dauerhaften Zählerstand.");
+  /* I-a (Review W10): Kostenhöchstwert je Stufe und Istkostenrechner sind Pflicht (Kostenrechner aus dem Anbieterkatalog, außerhalb des Gateways). */
+  if (typeof o.kostenMaxJeStufe !== "function" || typeof o.kostenIst !== "function") throw new KiFehler("KI_INTERN", "Gateway ohne Kostenrechner.");
   if (!o.audit || typeof o.audit.pflicht !== "function" || typeof o.audit.melden !== "function")
     throw new GatewayFehler("KI_AUDIT", "Gateway ohne Protokoll.");
   if (typeof o.ladeBestand !== "function") throw new KiFehler("KI_INTERN", "Gateway ohne Bestandszugriff.");
@@ -168,12 +187,23 @@ export function erzeugeGateway(o) {
     /* G21: Speicher und Gateway aus demselben Schlüsselbund (gleicher aktiver MAC-Schlüssel). */
     if (speicher.macKennung !== bund.stand().mac.kennung) throw new KiFehler("KI_INTERN", "Ergebnis-Speicher mit anderem Schlüsselbund.");
   }
+  /* B9: Kostenhöchstwert je Stufe (ganze Mikroeuro ≥ 0, Pflicht) — der Kostenrechner (aus dem Anbieterkatalog, außerhalb des Gateways) liefert
+     ihn mit konservativen Preisen; ein unlesbarer Wert sperrt die Stufe (fail closed). */
+  const kostenMax = (stufe) => {
+    let v;
+    try { v = o.kostenMaxJeStufe(stufe); } catch { v = NaN; }
+    return Number.isInteger(v) && v >= 0 ? v : null;
+  };
   const alarmieren = (sitzungBetriebKey) => {
     if (typeof o.alarmHaken !== "function") return;
     try {
       const k = limits.konfig();
       const st = limits.stand(sitzungBetriebKey);
-      const alarme = alarmeBerechnen({ betrieb: { ieMonat: st.ieMonat, kontingentIE: k.kontingentIE }, gesamt: { ieTag: limits.gesamtStand().ieTag, tagesIE: k.tagesIE, hartTagesIE: k.hartTagesIE } });
+      /* B12: Betriebswarnungen 70/90/100 je Monat genau einmal; Plattform wie bisher. */
+      const neu = limits.warnungen(sitzungBetriebKey).map((w) => ({ ebene: "betrieb",
+        code: `${st.credits.anteil * 100 >= w - 1e-9 ? "CREDITS" : "BUDGET"}_${w}`, stufe: ALARMSTUFE[w] }));
+      const plattform = alarmeBerechnen({ gesamt: { creditsTag: limits.gesamtStand().creditsTag, tagesCredits: k.tagesCredits, hartTagesCredits: k.hartTagesCredits } });
+      const alarme = [...neu, ...plattform];
       if (alarme.length) o.alarmHaken(alarme);
     } catch { /* ein Alarmhaken stört nie */ }
   };
@@ -183,8 +213,8 @@ export function erzeugeGateway(o) {
       grund, betrieb: sitzung && typeof sitzung.bestand === "string" ? betriebKennung(sitzung.bestand, String(sitzung.betrieb ?? "")) : undefined });
   };
 
-  async function ausfuehren(sitzung, anfrage) {
-    const t0 = jetzt();
+  /** Schritte 1–4 (Schalter, Form, Funktion, Rolle, Freigabe): gemeinsam für Ausführung und Vorabanzeige. */
+  function vorpruefen(sitzung, anfrage, { ohneEingabe = false } = {}) {
     /* 1 — Notschalter: VOR allem anderen, auch vor dem Lesen der Anfrage. */
     if (!gatewayAn(schalter)) { abgelehnt(sitzung, undefined, "KI_AUS", "schalter"); throw new GatewayFehler("KI_AUS", "Intelligence ist ausgeschaltet."); }
 
@@ -194,7 +224,8 @@ export function erzeugeGateway(o) {
       abgelehnt(sitzung, undefined, "KI_NICHT_ANGEMELDET", "sitzung");
       throw new KiFehler("KI_NICHT_ANGEMELDET", "Nicht angemeldet.");
     }
-    const form = pruefeAnfrage(anfrage);
+    /* Die Vorabanzeige kennt nur die Funktion: dann genügt eine bekannte Funktionskennung (Schritt 3 prüft sie). */
+    const form = ohneEingabe ? { ok: !!anfrage && typeof anfrage.funktion === "string" } : pruefeAnfrage(anfrage);
     if (!form.ok) { abgelehnt(sitzung, undefined, "KI_EINGABE", "anfrage"); throw new KiFehler("KI_EINGABE", "Anfrage ungültig."); }
 
     /* 3 — Funktion und Rolle (vor Limits, Bestand und Kosten: G2). */
@@ -217,6 +248,28 @@ export function erzeugeGateway(o) {
       abgelehnt(sitzung, anfrage.funktion, "KI_FUNKTION", "namenspolitik");
       throw new KiFehler("KI_FUNKTION", "Diese Funktion ist nicht freigeschaltet.");
     }
+    return { eintrag, kette };
+  }
+
+  /** Credits der Startstufe und Freigabe (G23). Wirft KI_BESTAETIGUNG, wenn die Freigabe fehlt oder zu klein ist. */
+  function creditsPlanen(sitzung, anfrage, kette) {
+    const start = creditsFuerStufe(kette[0]);
+    const freigabe = anfrage.creditsFreigabe;
+    if (start === null || (start >= BESTAETIGUNG_AB_CREDITS && !(Number.isInteger(freigabe) && freigabe >= start))) {
+      abgelehnt(sitzung, anfrage.funktion, "KI_BESTAETIGUNG", "freigabe");
+      throw new GatewayFehler("KI_BESTAETIGUNG", "Diese Analyse braucht eine ausdrückliche Freigabe der Credits.");
+    }
+    const grenze = Number.isInteger(freigabe) && freigabe >= start ? freigabe : start;
+    /* Eskalation nur bis zur Freigabe: die Kette endet vor der ersten Stufe, die mehr kostet. */
+    const erlaubt = [];
+    for (const s of kette) { if (creditsFuerStufe(s) > grenze) break; erlaubt.push(s); }
+    return { start, kette: erlaubt };
+  }
+
+  async function ausfuehren(sitzung, anfrage) {
+    const t0 = jetzt();
+    const { eintrag, kette: volleKette } = vorpruefen(sitzung, anfrage);
+    const { start: startCredits, kette } = creditsPlanen(sitzung, anfrage, volleKette);
 
     /* 5 — Pausierung (Betriebsrat-Frage, Mitbestimmung): Haken für WP-I16, Vorgabe: gesperrt. */
     const betriebPruefen = async () => {
@@ -242,14 +295,23 @@ export function erzeugeGateway(o) {
     const auftragId = zufallId();
     const betriebId = betriebKennung(sitzung.bestand, String(sitzung.betrieb ?? ""));
     const betriebKey = `${sitzung.bestand}|${String(sitzung.betrieb ?? "")}`;
+    const kStart = kostenMax(kette[0]);
+    if (kStart === null) { abgelehnt(sitzung, anfrage.funktion, "KI_KONTINGENT", "kosten"); throw new GatewayFehler("KI_KONTINGENT", "Kosten nicht bestimmbar."); }
     const res = limits.reservieren({ betrieb: betriebKey, person: sitzung.person, rolle: sitzung.rolle, klasse: eintrag.klasse, tokens: 0,
-      fingerprint: fingerprint(anfrage) });
+      fingerprint: fingerprint(anfrage), credits: startCredits, kostenMaxMikroEuro: kStart });
     if (!res.ok) {
       abgelehnt(sitzung, anfrage.funktion, res.code, res.grund);
       throw new GatewayFehler(res.code, "Limit erreicht.");
     }
     const beleg = res.beleg;
     let verbraucht = false;
+    /* I-a: Istkosten aller tatsächlich gerufenen Stufen; unbekannt (Fehler, Wiederholung, unbrauchbarer Wert) → der
+       reservierte Höchstwert bleibt gebucht (abschliessen ohne kostenMikroEuro). */
+    let kostenIstSumme = 0;
+    let kostenUnbekannt = false;
+    /* L-29/L-30a: Zahl der tatsächlichen Anbieterversuche und was sie decken (Credits je Stufe, Höchstwert je Versuch). */
+    let aufrufeGesamt = 0;
+    let gedeckt = null;
     let gemeldet = false;
     /** Adapteraufrufe, die nach Frist/Abbruch noch laufen können (G13). */
     const ausstehend = [];
@@ -268,7 +330,8 @@ export function erzeugeGateway(o) {
       });
 
       /* 8 — Größe: Kontingent auf die wirkliche Klasse anheben. */
-      const tokens = Math.ceil(JSON.stringify(paket).length / 4);
+      /* L-30b: echte Obergrenze (UTF-8-Bytes des Pakets samt Fremdtext + fester Zuschlag für System/Schema), keine Schätzung. */
+      const tokens = eingabeTokenObergrenze(paket);
       const erw = limits.erweitern(beleg, tokens);
       if (!erw.ok) {
         gemeldet = true;
@@ -276,17 +339,14 @@ export function erzeugeGateway(o) {
         throw new GatewayFehler(erw.code, "Limit erreicht.");
       }
 
-      /* I15: die Buchung muss dauerhaft sein, bevor ein Aufruf möglich ist. Fehler: Klasse A läuft im Speicher weiter,
-         alle anderen werden abgelehnt (fail closed, Plan I15). */
+      /* G24: die Buchung muss dauerhaft sein, bevor ein Aufruf möglich ist — für jede Klasse (streng). */
       if (!(await limits.dauerhaft(beleg, zeiten.zaehlerMs))) {
-        if (eintrag.klasse !== "A") { gemeldet = true; abgelehnt(sitzung, anfrage.funktion, "KI_LIMIT", "zaehler_speicher"); throw new GatewayFehler("KI_LIMIT", "Zähler nicht verfügbar."); }
-        audit.melden({ art: "ki.abgelehnt", funktion: anfrage.funktion, rolle: sitzung.rolle, ergebnis: "KI_LIMIT", grund: "zaehler_speicher_a", betrieb: betriebId });
+        gemeldet = true; abgelehnt(sitzung, anfrage.funktion, "KI_LIMIT", "zaehler_speicher"); throw new GatewayFehler("KI_LIMIT", "Zähler nicht verfügbar.");
       }
 
       /* 9 — Pflichtprotokoll: kein Aufruf ohne Spur. */
       audit.pflicht({ art: "ki.start", funktion: anfrage.funktion, rolle: sitzung.rolle, auftrag: auftragId, betrieb: betriebId,
-        anbieter: anbieter.id, fakten: paket.fakten.length, tokensEin: tokens, ie: beleg.ie,
-        ueberKontingent: res.ueberKontingent === true ? true : undefined });
+        anbieter: anbieter.id, fakten: paket.fakten.length, tokensEin: tokens, credits: beleg.credits });
 
       /* Sperrliste und Bestand für Prüfer und Rückübersetzung (aus derselben Momentaufnahme). */
       const bestand = await lade(sitzung.bestand);
@@ -338,7 +398,22 @@ export function erzeugeGateway(o) {
       let versucheGesamt = 0;
       let tokensAus = null;
       for (const stufe of treffer ? [] : kette) {
-        stufeErreicht = stufe;
+        /* G23 / L-26 / L-30a: vor JEDEM tatsächlichen Anbieterversuch außer dem ersten (den deckt die Startreservierung)
+           wird streng und dauerhaft nachgebucht: Credits auf die Stufe angehoben, Kostenhöchstwert der Stufe zusätzlich
+           reserviert. Endet der Vorgang vorher (Pause, Frist, Notschalter, keine Kennung), wird nichts davon gebucht;
+           scheitert die Dauerhaftigkeit, nimmt abschliessen den ungedeckten Teil zurück (L-29). */
+        const nachbuchen = async () => {
+          if (aufrufeGesamt > 0) {
+            const kS = kostenMax(stufe);
+            const an = kS === null ? { ok: false, code: "KI_KONTINGENT" }
+              : limits.anheben(beleg, { credits: Math.max(beleg.credits, creditsFuerStufe(stufe)), kostenMaxMikroEuro: beleg.kostenMax + kS });
+            if (!an.ok || !(await limits.dauerhaft(beleg, zeiten.zaehlerMs))) {
+              throw new AnhebungAbgelehnt(an.ok ? "KI_LIMIT" : (an.code === "KI_KONTINGENT" ? "KI_KONTINGENT" : "KI_LIMIT"));
+            }
+          }
+          aufrufeGesamt++;
+          gedeckt = { credits: beleg.credits, kostenMax: beleg.kostenMax };
+        };
         await weiterDarf();
         const rest = deadline - jetzt();
         if (rest <= 0) { letzterCode = "KI_ZEIT"; break; }
@@ -353,13 +428,20 @@ export function erzeugeGateway(o) {
         const eingabe = { funktion: anfrage.funktion, stufe, schemaVersion: SCHEMA_VERSION, paket,
           fremdtext: kapsel ? { trenner: kapsel.trenner, text: kapsel.text } : null, modellKennung, maxAusgabeTokens: ausgabeTokenMax };
         let antwort;
+        let versucheStufe = 0;
         try {
           antwort = await aufrufen({ anbieter, eingabe, zeitJeVersuchMs: zeiten.stufeMs,
             maxWiederholungen: zeiten.maxWiederholungen, deadline: Math.min(deadline, sStart + zeiten.stufeMs),
             minRestMs: zeiten.minRestMs, jetzt, schlafen, ausstehend, signal: stopp.signal,
             /* Vor JEDEM Versuch neu prüfen; ab dem ersten tatsächlichen Versuch gilt die Aktion als verbraucht (B2/B7). */
-            vorVersuch: async () => { await weiterDarf(); verbraucht = true; } });
+            vorVersuch: async () => { await weiterDarf(); await nachbuchen(); stufeErreicht = stufe; verbraucht = true; versucheStufe++; } });
         } catch (e) {
+          if (versucheStufe > 0) kostenUnbekannt = true;
+          if (e instanceof AnhebungAbgelehnt) {
+            letzterCode = e.code;
+            audit.melden({ art: "ki.stufe", funktion: anfrage.funktion, auftrag: auftragId, stufe, ergebnis: letzterCode, dauerMs: 0 });
+            break;
+          }
           if (e instanceof GatewayFehler) throw e;
           const f = e instanceof AnbieterFehler ? e : alsAnbieterFehler(e);
           /* I15 (#158): Ausgabe über der Grenze (zu_gross, auch aus der Nachprüfung im Adapter-Rahmen) → KI_GROESSE. */
@@ -372,6 +454,13 @@ export function erzeugeGateway(o) {
         }
         versucheGesamt += antwort.versuche;
         tokensAus = antwort.nutzung.ausgabeToken;
+        /* I-a: Istkosten nur aus genau einem Versuch mit bekannter Nutzung; sonst bleibt der Höchstwert gebucht. */
+        if (versucheStufe !== 1) kostenUnbekannt = true;
+        else {
+          let ist;
+          try { ist = o.kostenIst(stufe, antwort.nutzung); } catch { ist = null; }
+          if (Number.isInteger(ist) && ist >= 0) kostenIstSumme += ist; else kostenUnbekannt = true;
+        }
         /* I15: zu lange Ausgabe wird nie gekürzt oder teilweise ausgegeben — verworfen, Rückfall. Unbekannte Nutzung (null):
            der Adapter-Rahmen (anbieter.mjs) prüft dann die Antwortlänge nach; die harten Größengrenzen des Prüfers gelten trotzdem. */
         if (Number.isFinite(tokensAus) && tokensAus > ausgabeTokenMax) {
@@ -407,13 +496,15 @@ export function erzeugeGateway(o) {
         if (!treffer) await speicher.schreiben({ raum: sitzung.bestand, fingerprint: fp, funktion: anfrage.funktion, ergebnis, sperrliste });
         ctxId = await speicher.kontextSchreiben({ raum: sitzung.bestand, betriebId: String(bestand.mandanten[idx].id), rolle: sitzung.rolle, funktion: anfrage.funktion, fingerprint: fp,
           versionen: { ...o.versionen, ...o.kiVersionen, schema: SCHEMA_VERSION }, stufen: treffer || !stufeErreicht ? [] : [stufeErreicht], pruefCodes: [], treffer, paket });
+        /* G12: auch das Ablegen dauert; „vor der Rückgabe“ heißt danach. */
+        await weiterDarf();
       }
 
       /* Rückfall: kein Fehler nach außen, Kernanwendung bleibt nutzbar. */
       const kennzeichnung = (geprueft) => ({ kiGestuetzt: true, entwurf: true, veroeffentlicht: false, geprueft });
       const ende = (code) => audit.melden({ art: "ki.ende", funktion: anfrage.funktion, rolle: sitzung.rolle, auftrag: auftragId,
         betrieb: betriebId, ergebnis: code, stufe: stufeErreicht || undefined, versuche: versucheGesamt || undefined,
-        dauerMs: Math.max(0, jetzt() - t0), tokensAus: tokensAus ?? undefined, ie: verbraucht ? beleg.ie : 0,
+        dauerMs: Math.max(0, jetzt() - t0), tokensAus: tokensAus ?? undefined, credits: verbraucht ? beleg.credits : 0,
         verworfenAusgabe: neutralisiert ? 1 : undefined, treffer: treffer ? true : undefined });
       if (!ergebnis) {
         const code = RUECKFALL_TEXTE[letzterCode] ? letzterCode : "KI_ANBIETER";
@@ -447,7 +538,8 @@ export function erzeugeGateway(o) {
       if (takt) clearInterval(takt);
       /* G13: ein Adapter, der Frist/Abbruch überlebt, hält seinen Platz, bis er wirklich endet. */
       const offen = ausstehend.filter((x) => !x.fertig).map((x) => x.p);
-      limits.abschliessen(beleg, { verbraucht, spaeter: offen.length ? Promise.allSettled(offen) : undefined });
+      limits.abschliessen(beleg, { verbraucht, spaeter: offen.length ? Promise.allSettled(offen) : undefined,
+        kostenMikroEuro: verbraucht && !kostenUnbekannt && !offen.length ? kostenIstSumme : undefined, gedeckt: verbraucht && gedeckt ? gedeckt : undefined });
       alarmieren(betriebKey);
     }
   }
@@ -465,7 +557,19 @@ export function erzeugeGateway(o) {
     }
   }
 
-  return Object.freeze({ ausfuehren, ausfuehrenDegradiert });
+  /**
+   * Vorabanzeige (I-3): was eine Funktion kostet (Startstufe, Höchstwert der Kette), was bleibt und ob eine Freigabe
+   * nötig ist. Prüft Schalter, Rolle und Freigabe der Funktion wie die Ausführung; bucht nichts, ruft nichts auf.
+   */
+  async function vorab(sitzung, { funktion } = /** @type {any} */ ({})) {
+    const { kette } = vorpruefen(sitzung, { funktion, eingabe: {} }, { ohneEingabe: true });
+    const credits = creditsFuerStufe(kette[0]);
+    const betriebKey = `${sitzung.bestand}|${String(sitzung.betrieb ?? "")}`;
+    const kStart = kostenMax(kette[0]);
+    return Object.freeze({ ...limits.vorab(betriebKey, credits, kStart ?? 0), creditsHoechstens: creditsFuerStufe(kette[kette.length - 1]) });
+  }
+
+  return Object.freeze({ ausfuehren, ausfuehrenDegradiert, vorab });
 }
 
 /** Letzte Absicherung: auch die Rückfall-Antwort besteht das Schema oder es gibt einen internen Fehler. */

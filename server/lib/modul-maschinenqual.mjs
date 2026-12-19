@@ -80,14 +80,45 @@ function kompetenzenJeAnlage(m) {
 const nachweiseBekannt = (p) => !!p && Array.isArray(p.kompetenzNachweise);
 const UNBEKANNT = Object.freeze({ stand: "unbekannt", bis: null, kompetenzId: null });
 
+/* M-MQ-1 (Betreiberentscheidung 2026-11-30): Ein fehlendes Feld `kompetenzNachweise` heißt zweierlei — bei eingeschränkter
+   Sicht „nicht ausgeliefert“ (unbekannt, bleibt „nicht bewertbar“), bei vollständiger Sicht „keine Nachweise“ (fehlt).
+   Vollständig ist die Sicht nur für die Rollen, denen der Server die Kompetenznachweise JEDER Person ungekürzt gibt
+   (server/lib/sicht.mjs: Planung und Leitung über VOLL_PERSON, Betriebsrat über FREMD_BETRIEBSRAT). Beschäftigte
+   (nur eigene), Schichtverantwortung (nur Bereich und Pool), Kundenrolle und Unbekanntes: nicht vollständig (fail-closed).
+   pruefungen/modul-maschinenqual.test.js gleicht die Liste mit bestandFuerRolle ab. Am Server liegt der gespeicherte
+   Stand vor; die Befunde (maschinenqualBefunde) bleiben unverändert vorsichtig. */
+export const NACHWEISE_VOLLSTAENDIG_ROLLEN = Object.freeze(["leitung", "planer", "betriebsrat"]);
+
+/** Bekommt die Rolle die Kompetenznachweise aller Personen vollständig? @param {any} rolle */
+export function nachweiseVollstaendigFuer(rolle) {
+  return typeof rolle === "string" && NACHWEISE_VOLLSTAENDIG_ROLLEN.includes(rolle);
+}
+
+/**
+ * Der Betrieb für Matrix und Merkmale bei vollständiger Sicht: Personen ohne Feld `kompetenzNachweise` tragen eine leere
+ * Liste (keine Nachweise ⇒ „fehlt“). Ohne vollständige Sicht unverändert (unbekannt ⇒ „nicht bewertbar“). Ein vorhandenes,
+ * aber unlesbares Feld bleibt unbekannt. Liefert keine weiteren Personendaten, nur die leere Liste.
+ * @param {any} m
+ * @param {boolean} vollstaendig
+ */
+export function mitVollstaendigenNachweisen(m, vollstaendig) {
+  if (vollstaendig !== true || !m || typeof m !== "object" || !Array.isArray(m.personen)) return m;
+  return { ...m, personen: m.personen.map((p) => (p && typeof p === "object" && !Array.isArray(p)
+    && !Object.prototype.hasOwnProperty.call(p, "kompetenzNachweise") ? { ...p, kompetenzNachweise: [] } : p)) };
+}
+
 /** Bester Stand einer Person über die Kompetenzen einer Anlage. */
 function besterStand(p, kompetenzen, datum, stand) {
   if (!nachweiseBekannt(p)) return { ...UNBEKANNT };
+  const nachweise = liste(p && p.kompetenzNachweise);
   let best = null;
   for (const k of kompetenzen) {
-    const n = liste(p && p.kompetenzNachweise).find((x) => x.kompetenzId === k.id) || null;
-    const s = stand(k, n, datum);
-    if (!best || (RANG[s.stand] || 0) > (RANG[best.stand] || 0)) best = { stand: s.stand, bis: s.bis || null, kompetenzId: k.id };
+    const treffer = nachweise.filter((x) => x.kompetenzId === k.id);
+    const kandidaten = treffer.length ? treffer : [null];
+    for (const n of kandidaten) {
+      const s = stand(k, n, datum);
+      if (!best || (RANG[s.stand] || 0) > (RANG[best.stand] || 0)) best = { stand: s.stand, bis: s.bis || null, kompetenzId: k.id };
+    }
   }
   return best;
 }
@@ -100,7 +131,7 @@ function besterStand(p, kompetenzen, datum, stand) {
  */
 export function qualifikationsMatrix(m, datum, stand) {
   const { anlagen, je } = kompetenzenJeAnlage(m);
-  const personen = liste(m && m.personen).filter((p) => p.status !== "ausgetreten");
+  const personen = liste(m && m.personen).filter((p) => !p.anonym && !(p.austritt && p.austritt < datum));
   return {
     anlagen: anlagen.map((a) => ({ id: a.id, name: a.name })),
     zeilen: personen.map((p) => ({ personId: p.id, name: `${p.vorname || ""} ${p.nachname || ""}`.trim(),

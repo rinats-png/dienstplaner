@@ -36,10 +36,21 @@
                  dazu Datenschutzlauf: Schutzsicherung gescheitert
                  (datenschutzlauf:letzter, art „sicherung“)            → warnung
      fehler      gleitende Fehlerzählung (gesund-zaehler.mjs)          → warnung
+     kapazitaet  Bestandsgröße, Heap, Containerspeicher nahe den gemessenen
+                 Grenzen (kapazitaet.mjs)                              → warnung/kritisch
+     anmeldebremse  nur mit CENTRIC_ALARM_ANMELDEBREMSE=true (ABN-S2 S2-d):
+                 Anmeldung oder Einlösen an der Gesamtgrenze abgewiesen → warnung
      widerrufbuch  E-M6: Buch nicht prüfbar oder Widerruf nicht im Buch
                  (widerrufbuch.mjs, widerrufbuchLage)                 → warnung
+     zugangseintraege  S1: Anzahl dauerhaft nicht lesbarer Zugangseinträge
+                 (fruehere-kennungen.mjs, seit dem letzten Erfassen)  → immer ok
      kontowiderrufbuch  BE-1: Konto-Widerrufbuch nicht prüfbar oder Sperre/
                  Entzug nicht im Buch (kontowiderrufbuch.mjs)          → warnung
+     loeschbuch  S-4 (loeschbuch.mjs): Löschbuch nicht prüfbar, Löschung nicht im Buch (Nachtrag), mit CENTRIC_LOESCHBUCH=true
+                 Raum nicht freigegeben oder nur durch eine Ausnahme frei → warnung (Alarm); aus: ok, in den
+                 Einzelheiten die Vorhersage „bereit“ für das Einschalten
+     verwalter   W55: Verwalterzugang läuft in höchstens 21 Tagen ab
+                 (verwalter.mjs, verwalterAblaufLage)                   → warnung
      widerrufbuchsicherung  BE-3: Sicherung der Widerrufbücher gescheitert,
                  veraltet oder Rücksprung erkannt (widerrufbuchsicherung.mjs;
                  Statusdatei des Jobs) — nur Warnung, sperrt keine Anmeldung
@@ -49,18 +60,27 @@
    ========================================================================== */
 
 import { statfs, readFile, writeFile, mkdir, unlink, open, readdir, stat } from "node:fs/promises";
-import { zustandPruefen } from "./schluesselepoche.mjs";
-import { widerrufbuchLage } from "./widerrufbuch.mjs";
-import { kontoWiderrufbuchLage } from "./kontowiderrufbuch.mjs";
+import { zustandPruefen, zustandsVerzeichnisPruefen } from "./schluesselepoche.mjs";
+import { widerrufbuchLage, widerrufbuchUnklar } from "./widerrufbuch.mjs";
+import { widerrufstandTorZu, widerrufstandRaeumeZahl, widerrufstandRuecksprung } from "./widerrufstand-tor.mjs";
+import { zugangseintraegeLage } from "./fruehere-kennungen.mjs";
+import { kontoWiderrufbuchLage, kontoWiderrufbuchUnklar } from "./kontowiderrufbuch.mjs";
 import { widerrufbuchSicherungPruefen } from "./widerrufbuchsicherung.mjs";
+import { loeschbuchGesund } from "./loeschbuch.mjs";
 import { randomBytes } from "node:crypto";
 import path from "node:path";
 import { getStore, ablageWurzel } from "./ablage.mjs";
 import { sperrZustand } from "./raumsperre.mjs";
-import { zaehlung, FENSTER_MS } from "./gesund-zaehler.mjs";
+import { zaehlung, anmeldeflutZahl, einloeseflutZahl, FENSTER_MS } from "./gesund-zaehler.mjs";
+import { anmeldebremseAlarmAn } from "./schalter.mjs";
 import { zustellZaehlung, ZAEHL_FENSTER_MS } from "./zustellzaehler.mjs";
 import { zustellKonfiguration } from "./versand.mjs";
-import { raeumeUeberSchwelle } from "./bestandgroesse.mjs";
+import { pushBetrieb } from "./push-betrieb.mjs";
+import { raeumeUeberSchwelle, groessterBestand } from "./bestandgroesse.mjs";
+import { kapazitaetPruefen } from "./kapazitaet.mjs";
+import { verwalterAblaufPruefen } from "./verwalter.mjs";
+import { historieAendern, historieFuehrer, eskalationen, tagesuebersicht } from "./alarm-historie.mjs";
+import { kanaeleSender } from "./alarm-kanaele.mjs";
 
 export const STUFEN = ["ok", "warnung", "kritisch"];
 const rang = (s) => STUFEN.indexOf(s);
@@ -198,9 +218,20 @@ async function loeschlaufPruefen(g, jetzt) {
 
 function fehlerPruefen(g, jetzt) {
   const z = zaehlung(jetzt);
-  const warn = z["5xx"] >= g.fehler5xxWarnung || z.unlesbar > 0 || z["bremse-ausfall"] > 0 || z.journal > 0
-    || z["429-last"] >= g.fehler429Warnung;
-  return { stufe: warn ? "warnung" : "ok", fensterMinuten: FENSTER_MS / 60000, ...z };
+  /* W174 (F24): die Ursachen der Warnung (nur Zählernamen) — der Alarm unterscheidet danach (alarmGeber, kennungen). */
+  const ursachen = [z["5xx"] >= g.fehler5xxWarnung && "5xx", z["429-last"] >= g.fehler429Warnung && "429-last",
+    z["bremse-ausfall"] > 0 && "bremse-ausfall", z.journal > 0 && "journal", z.unlesbar > 0 && "unlesbar"].filter(Boolean).sort();
+  return { stufe: ursachen.length ? "warnung" : "ok", fensterMinuten: FENSTER_MS / 60000, ...z, ursachen };
+}
+
+/* ABN-S2 S2-d: Warnung, solange in den letzten FENSTER_MS eine Anmeldung an der Gesamtgrenze abgewiesen wurde. Nur
+   die Anzahl — keine Herkunft, kein Code. Nie kritisch, nie eine Sperre. */
+function anmeldebremsePruefen(jetzt) {
+  const n = anmeldeflutZahl(jetzt);
+  /* ABN-S2-de: auch eine Einlöseflut an der Gesamtgrenze von `einladung-annehmen` (ABN-S2-b). */
+  const e = einloeseflutZahl(jetzt);
+  return { stufe: n > 0 || e > 0 ? "warnung" : "ok", fensterMinuten: FENSTER_MS / 60000, abweisungenGesamt: n,
+    abweisungenEinloesenGesamt: e };
 }
 
 /** Mail und Push (WP-30). Nur Ja/Nein und Zähler — nie ein Wert, nie ein
@@ -216,7 +247,9 @@ function zustellungPruefen(g, jetzt) {
     if (c.konfiguration > 0) warn = true;
     if (c.endgueltig >= g.zustellungEndgueltigWarnung && c.endgueltig > c.zugestellt) warn = true;
   }
-  return { stufe: warn ? "warnung" : "ok", konfiguriert: k, fensterMinuten: ZAEHL_FENSTER_MS / 60000, ...z };
+  /* PUSH-1: Betriebszustand von Web Push (normal | eingeschraenkt | sicherheitsabschaltung), nur im Betreiberdetail; die Stufe
+     bleibt unberührt (eine gewollte Sperre ist keine Störung und löst keinen Alarm aus), nie ein Wert der Umgebung. */
+  return { stufe: warn ? "warnung" : "ok", konfiguriert: k, pushBetrieb: pushBetrieb().zustand, fensterMinuten: ZAEHL_FENSTER_MS / 60000, ...z };
 }
 
 function bestandGroessePruefen() {
@@ -288,6 +321,33 @@ function mitZeitgrenze(g, jetzt) {
   return Promise.race([innen, grenze]).finally(() => clearTimeout(uhr));
 }
 
+/**
+ * BL-K1-15 (Erfolgskontrolle der Auslieferung): Ist die Zugangssperre geschlossen? Eine feste, maschinenlesbare Antwort
+ * statt einer Textsuche in den Prüftexten. Nur im Detail (?detail=1, nur von der eigenen Maschine, immer der aktuelle
+ * Stand, nicht der zwischengespeicherte); nach außen und für die Alarmstufen ändert sich nichts (das Feld liegt neben
+ * „pruefungen“, nicht darin, und nicht im zwischengespeicherten Ergebnis). „Hinweis ohne Sperre“ (Höchststand der
+ * Ablage fehlte beim Start) und „Nachtrag offen“ sind KEINE geschlossene Sperre.
+ *   arten: ruecksprung (Rücksprung des Widerrufstands erkannt/festgehalten), tor (Widerrufstand beim Start nicht angewandt),
+ *          raeume (einzelne Räume nicht abgeglichen), codebuch / kontobuch (Buch nicht prüfbar: kein Zugangscode bzw. kein Konto-Zugang)
+ * @returns {{geschlossen: boolean, arten: string[], raeume: number}}
+ */
+export function zugangssperreLage() {
+  /** @type {string[]} */
+  const arten = [];
+  if (widerrufstandRuecksprung()) arten.push("ruecksprung");
+  else if (widerrufstandTorZu()) arten.push("tor");
+  const raeume = widerrufstandRaeumeZahl();
+  if (raeume > 0) arten.push("raeume");
+  if (widerrufbuchUnklar()) arten.push("codebuch");
+  if (kontoWiderrufbuchUnklar()) arten.push("kontobuch");
+  return { geschlossen: arten.length > 0, arten, raeume };
+}
+
+/** Inhalt von /gesund?detail=1: das Prüfergebnis plus der aktuelle Stand der Zugangssperre (BL-K1-15). */
+export function detailInhalt(/** @type {object} */ ergebnis) {
+  return { ...ergebnis, zugangssperre: zugangssperreLage() };
+}
+
 async function pruefenAlle(g, jetzt) {
   const sp = sperrZustand();
   const pruefungen = {
@@ -298,25 +358,59 @@ async function pruefenAlle(g, jetzt) {
     sicherung: await sicherungPruefen(g, jetzt),
     loeschlauf: await loeschlaufPruefen(g, jetzt),
     fehler: fehlerPruefen(g, jetzt),
+    ...(anmeldebremseAlarmAn() ? { anmeldebremse: anmeldebremsePruefen(jetzt) } : {}),
     planer: planerLage(),
     zustellung: zustellungPruefen(g, jetzt),
     /* WP-48: Räume ab 4,5 MB (nur Zahl und Höchstwert, keine Raumnamen) — Warnung, nie eine Sperre. */
     bestandgroesse: bestandGroessePruefen(),
+    /* Nr. 50: Warnschwellen aus den Lasttests (lib/kapazitaet.mjs) — nur Zahlen, nie eine Sperre. */
+    kapazitaet: kapazitaetPruefen(groessterBestand()),
     /* Wiederherstellungsschutz der Sicherungsschlüssel: Warnung (nicht kritisch), wenn CENTRIC_ZUSTAND nicht nutzbar
        ist; dann gilt kein Sicherungsschlüssel, der übrige Dienst ist nicht gestört. */
     schluessel: await zustandPruefen().catch(() => ({ stufe: "warnung", text: "nicht prüfbar" })),
+    /* Befund 2026-12-03: Das Zustandsverzeichnis selbst (nicht schreibbar, fehlt und nicht anlegbar, in der Ablage) ist
+       kritisch und stört den Dienst — dort liegen die Widerrufbücher; ohne sie gilt kein Zugang (fail-closed). */
+    zustand: await zustandsVerzeichnisPruefen().catch(() => ({ stufe: "kritisch", text: "nicht prüfbar" })),
     /* E-M6 (widerrufbuch.mjs): Buch nicht prüfbar (kein Zugangscode gilt) oder ein Widerruf noch nicht im Buch. */
     widerrufbuch: widerrufbuchLage(),
+    /* S1: dauerhaft unlesbare Zugangseinträge (fruehere-kennungen.mjs) — nur die Anzahl. */
+    zugangseintraege: zugangseintraegeLage(),
     /* BE-1 (kontowiderrufbuch.mjs): Buch nicht prüfbar (kein Konto-Zugang) oder eine Sperre/ein Entzug nicht im Buch. */
     kontowiderrufbuch: kontoWiderrufbuchLage(),
     /* BE-3 (widerrufbuchsicherung.mjs): Sicherung der Bücher gescheitert, veraltet oder Rücksprung erkannt — Warnung,
-       nie eine Sperre (fail-closed bleibt Sache der Bücher selbst). */
-    widerrufbuchsicherung: await widerrufbuchSicherungPruefen({ jetzt }).catch(() => ({ stufe: "warnung", text: "nicht prüfbar" })),
+       nie eine Sperre (fail-closed bleibt Sache der Bücher selbst).
+       W13 B1/B2: mit CENTRIC_ABLOESEBUCH=true „kritisch“ (Alarm), wenn die Rücksprungprüfung nicht möglich ist; nach
+       außen weiter 200 (nicht in STOERT_DIENST: ein Neustart/R0 behebt eine fehlende Variable nicht). */
+    widerrufbuchsicherung: await widerrufbuchSicherungPruefen({ jetzt }).catch(() => ({
+      stufe: process.env.CENTRIC_ABLOESEBUCH === "true" ? "kritisch" : "warnung", text: "nicht prüfbar" })),
+    /* S-4: Löschbuch — Eintragen (immer) und, mit CENTRIC_LOESCHBUCH=true, Freigabe der Räume. Nur Warnung, nie eine Sperre: die
+       Sperre ist die Sache der Freigabe selbst (503 je Raum, INCIDENT-RUNBOOK.md §17); die Warnung macht sie dem Betreiber sichtbar. */
+    loeschbuch: await loeschbuchGesund(getStore({ name: "centric", consistency: "strong" }))
+      .catch(() => ({ stufe: "warnung", text: "nicht prüfbar" })),
+    /* W13 Info: NODE_ENV=development/test auf einer produktiven Ablage (Anker des Konto-Widerrufbuchs vorhanden) —
+       Ablösebuch und Schlüsselepoche wären nicht gebunden. Warnung, nie eine Sperre. */
+    umgebung: await umgebungPruefen().catch(() => ({ stufe: "ok", text: "nicht prüfbar" })),
+    /* W55: Der Verwalterzugang läuft in höchstens 21 Tagen ab (verwalter.mjs, verwalterAblaufLage) — Warnung, nie eine
+       Sperre; nur Stufe und Zahlen, keine Kennung. */
+    verwalter: await verwalterAblaufPruefen(getStore({ name: "centric", consistency: "strong" }), { jetzt })
+      .catch(() => ({ stufe: "warnung", text: "nicht prüfbar" })),
   };
   const stufe = Object.values(pruefungen).reduce((a, p) => schlimmer(a, p.stufe), "ok");
   const ergebnis = { stufe, pruefungen, zeit: new Date(jetzt).toISOString() };
   letzte = { zeit: jetzt, ergebnis };
   return ergebnis;
+}
+
+/** W13 Info: Entwicklungsumgebung auf produktiver Ablage? */
+export async function umgebungPruefen(env = process.env) {
+  const { ENTWICKLUNGSUMGEBUNGEN } = await import("./umgebung.mjs");
+  const ne = String(env.NODE_ENV || "").trim().toLowerCase();
+  if (!ENTWICKLUNGSUMGEBUNGEN.includes(ne)) return { stufe: "ok" };
+  const { getStore } = await import("./ablage.mjs");
+  const { KONTOBUCH_ANKER } = await import("./kontowiderrufbuch.mjs");
+  const a = await getStore({ name: "centric", consistency: "strong" }).get(KONTOBUCH_ANKER, { type: "json" }).catch(() => null);
+  return a ? { stufe: "warnung", text: `NODE_ENV=${ne} auf einer produktiven Ablage — Ablösebuch und Schlüsselepoche nicht gebunden` }
+    : { stufe: "ok" };
 }
 
 /** Nur für Prüfungen. */
@@ -326,15 +420,19 @@ export function zustandVergessen() { letzte = null; }
     /gesund 503 und den Container unhealthy (Review N1). Eine kritisch volle
     Platte alarmiert als „kritisch“, nach außen aber „warnung“ mit 200: ein
     Neustart schafft keinen Platz, und ein R0 im Deploy wäre die falsche
-    Antwort darauf. */
-const STOERT_DIENST = ["sperre", "ablage"];
+    Antwort darauf. Das Zustandsverzeichnis gehört dazu (2026-12-03): Ohne
+    es gilt kein Zugang, und ein falscher Mount ist mit Neustart/R0 behebbar. */
+const STOERT_DIENST = ["sperre", "ablage", "zustand"];
 
-/** Was nach außen geht: nur die Stufe. HTTP 503 nur bei kritischer Sperre oder Ablage. */
-export function oeffentlich(ergebnis) {
+/** Was nach außen geht: nur die Stufe. HTTP 503 nur bei kritischer Sperre, Ablage oder Zustandsverzeichnis.
+ *  Probecontainer (Review W14 M-1, werkzeug/mailprobe-funktionen.py): nur mit CENTRIC_PROBECONTAINER=ja zusätzlich
+ *  `probecontainer: true` — die Mailprobe läuft nur gegen einen Server, der das meldet, nie gegen die Produktion. */
+export function oeffentlich(ergebnis, env = process.env) {
   const p = ergebnis.pruefungen || {};
+  const probe = env && env.CENTRIC_PROBECONTAINER === "ja" ? { probecontainer: true } : {};
   const dienstKritisch = STOERT_DIENST.some((n) => p[n] && p[n].stufe === "kritisch");
-  if (dienstKritisch) return { status: 503, inhalt: { status: "kritisch" } };
-  return { status: 200, inhalt: { status: ergebnis.stufe === "ok" ? "ok" : "warnung" } };
+  if (dienstKritisch) return { status: 503, inhalt: { status: "kritisch", ...probe } };
+  return { status: 200, inhalt: { status: ergebnis.stufe === "ok" ? "ok" : "warnung", ...probe } };
 }
 
 /** Darf diese Anfrage die Einzelheiten sehen? Nur direkt von der eigenen Maschine. */
@@ -394,16 +492,34 @@ export function alarmGeber({ entprellungMs, wiederholungMs, senden }) {
   let schlimmste = "ok";        // schlimmste Stufe seit Beginn der Störung
   /** @type {Set<string>} */
   let betroffenAlle = new Set();
+  /* W174 (Betreiberentscheidung F24): Identität einer Warnung = Prüfung, Stufe und (wo die Prüfung sie nennt) Ursache.
+     Vorher alarmierte während einer laufenden Störung nur eine SCHLIMMERE Stufe: Eine Dauerwarnung (etwa eine beschädigte
+     Scherbe, fehler/unlesbar) verdeckte jede neue Warnung derselben Stufe bis zur Erinnerung nach wiederholungMs. Jetzt
+     löst jede in dieser Störung neue Identität sofort aus; dieselben Identitäten wiederholen sich nicht (nur die Erinnerung). */
+  /** @type {Set<string>} */
+  let gesehen = new Set();
+  /** @type {Set<string>} */
+  let gemeldeteKennungen = new Set();
+  const kennungen = (/** @type {Record<string, any>} */ pruefungen) => {
+    const aus = [];
+    for (const [n, p] of Object.entries(pruefungen || {})) {
+      if (!p || p.stufe === "ok") continue;
+      const u = Array.isArray(p.ursachen) && p.ursachen.length ? p.ursachen : [""];
+      for (const x of u) aus.push(`${n}:${p.stufe}:${x}`);
+    }
+    return aus;
+  };
 
   return {
     /** @param {{stufe: string, pruefungen: Record<string, {stufe: string}>}} e */
     async beobachten(e, jetzt = Date.now()) {
       const schlecht = e.stufe !== "ok";
       if (schlecht) {
-        if (stoerungSeit === null) { stoerungSeit = jetzt; schlimmste = "ok"; betroffenAlle = new Set(); }
+        if (stoerungSeit === null) { stoerungSeit = jetzt; schlimmste = "ok"; betroffenAlle = new Set(); gesehen = new Set(); gemeldeteKennungen = new Set(); }
         okSeit = null;
         schlimmste = schlimmer(schlimmste, e.stufe);
         for (const [n, p] of Object.entries(e.pruefungen || {})) if (p.stufe !== "ok") betroffenAlle.add(n);
+        for (const k of kennungen(e.pruefungen)) gesehen.add(k);
       } else if (stoerungSeit !== null) {
         if (okSeit === null) okSeit = jetzt;
         if (jetzt - okSeit >= entprellungMs) stoerungSeit = null;   // erholt
@@ -411,8 +527,9 @@ export function alarmGeber({ entprellungMs, wiederholungMs, senden }) {
       const nachricht = (art, stufe) => ({ dienst: "CENTRIC", art, stufe,
         betroffen: art === "entwarnung" ? [] : [...betroffenAlle].sort(), zeit: new Date(jetzt).toISOString() });
       const gestoert = stoerungSeit !== null && jetzt - stoerungSeit >= entprellungMs && schlecht;
-      if (gestoert && rang(schlimmste) > rang(gemeldet)) {
-        gemeldet = schlimmste; gemeldetUm = jetzt;
+      const neueUrsache = [...gesehen].some((k) => !gemeldeteKennungen.has(k));
+      if (gestoert && (rang(schlimmste) > rang(gemeldet) || neueUrsache)) {
+        gemeldet = schlimmer(gemeldet, schlimmste); gemeldetUm = jetzt; gemeldeteKennungen = new Set(gesehen);
         await senden(nachricht("alarm", schlimmste));
         return "alarm";
       }
@@ -446,20 +563,44 @@ export function webhookSender(url) {
   };
 }
 
+/** Abstand, nach dem eine unbestätigte kritische Meldung erneut gesendet wird. */
+export const ESKALATION_MS = 30 * 60 * 1000;
+
 /**
- * Startet die regelmäßige Prüfung mit Alarm (server.mjs). Ohne Webhook wird
- * nur geprüft und eine Stufe über „ok“ im Log vermerkt — kein Versand.
+ * Ein Takt nach der Prüfung: Ereignishistorie führen, Eskalationen und Tagesübersicht senden (Nr. 32/33,
+ * lib/alarm-historie.mjs). Gesendet wird erst, nachdem der Stand geschrieben ist.
+ */
+export function historienTakt({ store, fuehren, senden, eskalationMs }) {
+  return async (ergebnis, jetzt = Date.now()) => {
+    const faellig = await historieAendern(store, (h) => {
+      fuehren(h, ergebnis, jetzt);
+      const aus = eskalationen(h, jetzt, { nachMs: eskalationMs });
+      const u = tagesuebersicht(h, jetzt);
+      return u ? [...aus, u] : aus;
+    });
+    for (const n of faellig) await senden(n);
+  };
+}
+
+/**
+ * Startet die regelmäßige Prüfung mit Alarm (server.mjs). Kanäle: lib/alarm-kanaele.mjs; ohne eingerichteten Kanal
+ * bleiben Konsole (Historie) und Logzeile.
  */
 export function ueberwachungStarten() {
   const a = alarmEinstellungen();
   const kanalAn = /^https:\/\//i.test(a.webhook);
   if (a.webhook && !kanalAn) console.error("Alarm: CENTRIC_ALARM_WEBHOOK muss mit https:// beginnen — Kanal aus.");
-  const senden = kanalAn ? webhookSender(a.webhook)
-    : async (n) => { console.warn(`Zustand: ${n.art} ${n.stufe} (${n.betroffen.join(", ") || "—"}) — kein Alarmkanal eingerichtet`); };
+  const store = getStore({ name: "centric", consistency: "strong" });
+  const senden = kanaeleSender({ store, webhook: kanalAn ? webhookSender(a.webhook) : null });
   const geber = alarmGeber({ entprellungMs: a.entprellungMs, wiederholungMs: a.wiederholungMs, senden });
+  const historie = historienTakt({ store, fuehren: historieFuehrer({ entprellungMs: a.entprellungMs }), senden, eskalationMs: ESKALATION_MS });
   const takt = async () => {
-    try { await geber.beobachten(await zustand({ frisch: true })); }
-    catch (e) { console.error("Zustandsprüfung fehlgeschlagen:", e && /** @type {any} */ (e).message || e); }
+    try {
+      const e = await zustand({ frisch: true });
+      /* Die Historie darf den Alarm nicht aufhalten — auch dann nicht, wenn die Ablage gerade nicht schreibt. */
+      await geber.beobachten(e);
+      await historie(e);
+    } catch (e) { console.error("Zustandsprüfung fehlgeschlagen:", e && /** @type {any} */ (e).message || e); }
   };
   const t = setInterval(takt, a.taktMs);
   t.unref();

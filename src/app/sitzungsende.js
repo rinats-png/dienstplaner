@@ -15,6 +15,7 @@
      verworfen. */
 import * as SP from "../speicher.js";
 import { vergissSchutzkonflikte } from "../schutzkonflikte-hook.js";
+import { ANMELDEWEG_SCHLUESSEL } from "../lib/konto-api.js";
 
 /** Merker im Speicher des Reiters über das Neuladen hinweg (nur „ja", kein Inhalt). */
 export const SITZUNGSENDE_MERKER = "centric:sitzungsende";
@@ -50,6 +51,11 @@ export function sitzungsendeBehandeln({ sp = SP, neuLaden = () => window.locatio
 /** Einmal beim Start (src/main.jsx). @returns {() => void} */
 export function sitzungsendeBeobachten(abh) {
   return SP.beiSitzungsende(() => { sitzungsendeBehandeln(abh); });
+}
+
+/** Entstand die Sitzung dieses Reiters über E-Mail und Passwort? Dann gehört der Kontoweg nach vorn. */
+export function sitzungsendeKontoweg(ablage = ablageDesReiters()) {
+  try { return !!ablage && ablage.getItem(ANMELDEWEG_SCHLUESSEL) === "konto"; } catch { return false; }
 }
 
 /** Der Hinweis für die Anmeldung nach dem Neuladen — genau einmal, danach ist der Merker weg. */

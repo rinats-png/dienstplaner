@@ -23,7 +23,8 @@ export function Mandantenrechner({ db }) {
 
   const stufe = stufeVon(stufeId);
   const p = useMemo(() => preisFuer(stufe, planer, standorte), [stufeId, planer, standorte]);
-  const alle = useMemo(() => db.tarife.map((t) => preisFuer(t, planer, standorte)), [db, planer, standorte]);
+  /* Preisquelle (P-1): die Stufen der aktuellen Version, nicht die db.tarife-Kopie. */
+  const alle = useMemo(() => STUFEN.map((t) => preisFuer(t, planer, standorte)), [planer, standorte]);
 
   const aendereStandort = (i, wert) => setStandorte((s) => s.map((x, ix) => ix === i ? Math.max(0, wert) : x));
 
@@ -52,7 +53,7 @@ export function Mandantenrechner({ db }) {
             <Seg value={stufeId} onChange={setStufeId}
               options={STUFEN.map((s) => ({ id: s.id, label: s.name }))} />
             <div style={{ fontSize: 12.5, color: C.dimmer, marginTop: 10, lineHeight: 1.5 }}>
-              {zahl(stufe.planerInklusive)} Planer-Zugang{stufe.planerInklusive === 1 ? "" : "e"} und
+              {zahl(stufe.planerInklusive)} {stufe.planerInklusive === 1 ? "Planer-Zugang" : "Planer-Zugänge"} und
               {" "}{zahl(stufe.standorteInklusive)} Standort{stufe.standorteInklusive === 1 ? "" : "e"} beliebiger
               Größe sind enthalten.
             </div>

@@ -7,6 +7,7 @@ import { Icon } from "../gestalt/icons.jsx";
 import { Fortschritt, Checkliste, Erklaerkasten } from "../gestalt/bausteine.jsx";
 import { Seitenkarte, Hinweisband } from "../gestalt/ansichten.jsx";
 import { _handbuch, handbuchAbschnitte, handbuchKapitel, handbuchLaden } from "../lib/handbuch.js";
+import { HandbuchKacheln, HandbuchForm } from "../komponenten/uebersichten-3.jsx";
 
 
 /* ==========================================================================
@@ -32,13 +33,14 @@ export function Handbuch({ sitz, akt, gehZu }) {
   const kapitel = useMemo(() => handbuchKapitel(alle, m), [alle, m]);
   const [offen, setOffen] = useState(null);
   const [suche, setSuche] = useState("");
+  const [form, setForm] = useState("kacheln");   // W8: Kapitel als Kacheln (Designreferenz 02) oder als Liste
   const gelesen = (sitz.person.handbuch || []);
 
   const treffer = useMemo(() => {
     const s = suche.trim().toLowerCase();
     if (s.length < 2) return null;
     return handbuchAbschnitte(alle, m).filter((a) =>
-      `${a.titel} ${a.text} ${(a.schritte || []).join(" ")} ${a.merke || ""} ${a.kapitel}`
+      `${a.titel} ${a.text} ${(a.schritte || []).join(" ")} ${a.pruefen || ""} ${a.merke || ""} ${a.kapitel}`
         .toLowerCase().includes(s));
   }, [suche, alle, m]);
 
@@ -47,9 +49,10 @@ export function Handbuch({ sitz, akt, gehZu }) {
       <H1>Handbuch</H1>
       <Card>
         <Leer titel="Das Handbuch ließ sich nicht nachladen" symbol="offline"
-          text="Der Inhalt wird beim Öffnen geholt; dabei ist die Verbindung abgebrochen. Alles andere in der Anwendung ist davon nicht betroffen."
-          aktion={<Btn kind="primary" onClick={() => { setLadefehler(null); handbuchLaden()
-            .then(setAlle).catch(() => setLadefehler(true)); }}>Erneut versuchen</Btn>} />
+          text="Der Inhalt wird beim Öffnen geholt. Entweder ist die Verbindung abgebrochen, oder inzwischen gibt es eine neue Fassung der Anwendung – dann hilft „Seite neu laden“. Alles andere ist davon nicht betroffen."
+          aktion={<><Btn kind="primary" onClick={() => { setLadefehler(null); handbuchLaden()
+            .then(setAlle).catch(() => setLadefehler(true)); }}>Erneut versuchen</Btn>{" "}
+            <Btn onClick={() => window.location.reload()}>Seite neu laden</Btn></>} />
       </Card>
     </div>);
 
@@ -64,8 +67,8 @@ export function Handbuch({ sitz, akt, gehZu }) {
     </div>);
 
   const k = kapitel.find((x) => x.id === offen) || kapitel[0];
-  const anteil = Math.round((gelesen.length /
-    Math.max(1, kapitel.reduce((a, x) => a + x.abschnitte.length, 0))) * 100);
+  const erledigtSichtbar = kapitel.reduce((a, x) => a + x.abschnitte.filter((ab) => gelesen.includes(`${x.id}:${ab.titel}`)).length, 0);
+  const anteil = Math.round((erledigtSichtbar / Math.max(1, kapitel.reduce((a, x) => a + x.abschnitte.length, 0))) * 100);
 
   const Abschnitt = ({ a, kapId, kapZiel }) => {
     const schluessel = `${kapId}:${a.titel}`;
@@ -74,7 +77,7 @@ export function Handbuch({ sitz, akt, gehZu }) {
       <Card style={{ padding: 26, marginBottom: 16 }}>
         <div style={{ display: "flex", alignItems: "flex-start", gap: 14, marginBottom: 14 }}>
           <button type="button" onClick={() => akt.handbuchHaken(schluessel)}
-            aria-label={ok ? "Als ungelesen markieren" : "Als erledigt markieren"}
+            aria-label={`${ok ? "Als ungelesen markieren" : "Als erledigt markieren"}: ${a.titel}`} aria-pressed={ok}
             style={{ width: 26, height: 26, borderRadius: "var(--v4-r-klein)", flexShrink: 0, cursor: "pointer",
               marginTop: 2, border: `1.5px solid ${ok ? C.ok : C.steuer}`,
               background: ok ? C.ok : "transparent", color: C.aufAkzent, padding: 0,
@@ -122,6 +125,7 @@ export function Handbuch({ sitz, akt, gehZu }) {
       <H1 rubrik="Hilfe"
         sub="Ein durchgehender Weg von der leeren Anwendung bis zum laufenden Betrieb — und danach ein Nachschlagewerk. Jeder Schritt nennt, woran du merkst, dass es geklappt hat."
         right={<div style={{ display: "flex", gap: 10, flexWrap: "wrap" }}>
+          <HandbuchForm wert={form} setze={setForm} />
           <Btn onClick={akt.druckeHandbuch}>Als PDF drucken</Btn>
         </div>}>
         Handbuch</H1>
@@ -131,7 +135,7 @@ export function Handbuch({ sitz, akt, gehZu }) {
           {treffer && <span style={{ fontSize: 13, color: C.dim, ...NUM }}>
             {treffer.length} {treffer.length === 1 ? "Abschnitt" : "Abschnitte"}</span>}
           {suche && <Btn size="sm" kind="quiet" onClick={() => setSuche("")}>Zurücksetzen</Btn>}
-          {gelesen.length > 0 && (
+          {erledigtSichtbar > 0 && (
             <span style={{ display: "inline-flex", alignItems: "center", gap: 11 }}>
               <span style={{ width: 90 }}><Fortschritt wert={anteil} ton="ok" hoehe={6} label="Handbuch gelesen" /></span>
               <span style={{ fontSize: 12.5, color: C.dim, ...NUM }}>{anteil} % durch</span>
@@ -141,17 +145,18 @@ export function Handbuch({ sitz, akt, gehZu }) {
       {treffer ? (
         treffer.length === 0
           ? <Leer titel="Nichts gefunden" text="Versuch einen anderen Begriff — etwa „Ruhezeit“, „Urlaub“ oder „Zuschlag“." />
-          : treffer.map((a, i) => <Abschnitt key={i} a={a} kapId={a.kapitelId} kapZiel={a.ziel} />)
+          : treffer.map((a) => <Abschnitt key={`${a.kapitelId}:${a.titel}`} a={a} kapId={a.kapitelId} kapZiel={a.ziel} />)
       ) : (
-        <div className="handbuchraster">
+        <div className={`handbuchraster${form === "kacheln" ? " uv-hbraster" : ""}`}>
 
           {/* --------------------- Kapitelliste --------------------- */}
+          {form === "kacheln" ? <HandbuchKacheln kapitel={kapitel} offenId={k && k.id} gelesen={gelesen} waehle={setOffen} /> : (
           <Card className="kapitelliste">
             {kapitel.map((x, i) => {
               const fertig = x.abschnitte.every((a) => gelesen.includes(`${x.id}:${a.titel}`));
-              const an = x.id === offen;
+              const an = k && x.id === k.id;
               return (
-                <button key={x.id} onClick={() => setOffen(x.id)}
+                <button type="button" key={x.id} aria-current={an ? "true" : undefined} onClick={() => setOffen(x.id)}
                   style={{ display: "flex", alignItems: "flex-start", gap: 12, width: "100%",
                     padding: "14px 16px", border: "none", cursor: "pointer", textAlign: "left",
                     fontFamily: "inherit", color: C.text,
@@ -171,14 +176,14 @@ export function Handbuch({ sitz, akt, gehZu }) {
                   </span>
                 </button>);
             })}
-          </Card>
+          </Card>)}
 
           {/* ----------------------- Kapitel ------------------------ */}
           <div>
             {k && (<>
               <div style={{ marginBottom: 22 }}>
-                <Rubrik>{k.dauer}</Rubrik>
-                <h2 style={{ fontSize: 27, fontWeight: 300, letterSpacing: "-.035em",
+                <div className="uv-hb-kopf"><Rubrik>{`Kapitel ${kapitel.indexOf(k) + 1} · ${k.dauer}`}</Rubrik>{form === "kacheln" && <span className="uv-hb-stand">{`${k.abschnitte.filter((a) => gelesen.includes(`${k.id}:${a.titel}`)).length} von ${k.abschnitte.length} erledigt`}</span>}</div>
+                <h2 style={{ fontSize: 27, fontWeight: 640, letterSpacing: "-.03em",
                   margin: "10px 0 10px" }}>{k.titel}</h2>
                 <p style={{ fontSize: 15, color: C.dim, lineHeight: 1.6, margin: 0, maxWidth: 620 }}>
                   {k.einleitung}</p>

@@ -91,7 +91,7 @@ describe("Verknüpfung je Rolle (Navigation samt Rechten)", () => {
   it("die Mobilschale bekommt den Start-Reiter", async () => {
     const app = appQuelle();
     expect(app).toMatch(/<MobilSchale [^>]*startTab=\{mobilStart\}/);
-    expect(app).toMatch(/useState\(startTab \|\| "heute"\)/);
+    expect(app).toMatch(/useState\(\(\) => startTab \|\| mobilStartansichtFuer\(sitz\) \|\| "heute"\)/);
     /* die Mobilschale ist beim Eintreffen der Verknüpfung schon gezeichnet: der Reiter muss nachziehen */
     expect(app).toMatch(/useEffect\(\(\) => \{ if \(startTab\) setTab\(startTab\); \}, \[startTab\]\)/);
   });
@@ -177,7 +177,7 @@ async function dienstarbeiter({ netz }) {
     let p = null;
     const headers = new Headers(kennung ? { authorization: `Bearer ${kennung}` } : {});
     hoerer.fetch({ request: { method, url: `https://beispiel.invalid${pfad}`, mode, headers },
-      respondWith: (x) => { p = Promise.resolve(x); p.catch(() => {}); } });
+      waitUntil: () => {}, respondWith: (x) => { p = Promise.resolve(x); p.catch(() => {}); } });
     return p;
   };
   const nachricht = async (art) => { let w = null;

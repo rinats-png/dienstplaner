@@ -12,7 +12,7 @@
    die CI („Betrieb: Deploy-Skripte“) ist dann maßgeblich.
    ========================================================================== */
 
-import { describe, it, expect, beforeEach, afterEach } from "vitest";
+import { describe, it, expect, beforeEach, afterEach, beforeAll, afterAll } from "vitest";
 import { spawnSync, execFileSync } from "node:child_process";
 import { existsSync, mkdtempSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync, chmodSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -74,6 +74,11 @@ case "$1" in
       *) echo "stub: unbekanntes Format $fmt" >&2; exit 9 ;;
     esac ;;
   inspect)
+    if [[ "$2" != --format ]]; then  # W88 F14e: docker inspect <dienst> als JSON
+      if [[ -f "$z/haertung_container_abweichung" ]]; then ro=false; else ro=true; fi
+      printf '[{"Name":"/centric-dp-web","State":{"Running":true},"Config":{"User":"1000:1000","Env":["NODE_ENV=production"]},''"HostConfig":{"ReadonlyRootfs":%s,"CapDrop":["ALL"],"CapAdd":null,"Privileged":false,"SecurityOpt":["no-new-privileges:true"],''"Tmpfs":{"/tmp":""},"PortBindings":{}},"Mounts":[{"Type":"bind","Source":"%s/data","Destination":"/data","RW":true},''{"Type":"bind","Source":"%s/zustand","Destination":"/zustand","RW":true}]}]' "$ro" "$CENTRIC_VERZ" "$CENTRIC_VERZ"
+      exit 0
+    fi
     fmt="$3"; c="$z/container"
     if [[ -f "$z/inspect_fehler" ]]; then echo "permission denied while trying to connect" >&2; exit 1; fi
     [[ -f "$z/inspect_warnung" ]] && echo 'WARNING: Error loading config file: "/root/.docker/config.json"' >&2
@@ -118,6 +123,9 @@ case "$1" in
         [[ -f "$z/neustart_spaeter" ]] && echo 0 >"$z/spaet_zaehler"
         [[ -f "$z/verschwindet_nach_stop" ]] && rm -f "$c/status"
         true ;;
+      config)
+        if [[ -f "$z/haertung_abweichung" ]]; then ro=false; else ro=true; fi
+        printf '{"services":{"centric-dp-web":{"user":"1000:1000","read_only":%s,"tmpfs":["/tmp"],"cap_drop":["ALL"],''"security_opt":["no-new-privileges:true"],"environment":{"NODE_ENV":"production"},"volumes":[''{"type":"bind","source":"%s/data","target":"/data"},{"type":"bind","source":"%s/zustand","target":"/zustand"}]}}}' "$ro" "$CENTRIC_VERZ" "$CENTRIC_VERZ" ;;
       *) echo "stub: compose $1 nicht nachgebildet" >&2; exit 9 ;;
     esac ;;
   stop)
@@ -305,10 +313,11 @@ describe("FREIGEGEBENE-IMAGES.md (die echte Liste)", () => {
     .filter((z) => /^\|\s*`sha256:/.test(z))
     .map((z) => z.split("|").slice(1, 7).map((f) => f.replace(/`/g, "").trim()));
 
-  it("führt H8+ als aktiv, f03a8514 und 0861adee als gesperrt", () => {
+  it("führt H8+ (Abbild vor dem Rücksprungschutz), f03a8514 und 0861adee als gesperrt", () => {
     const nach = Object.fromEntries(zeilen.map((z) => [z[0], z]));
     expect(nach[H8][1]).toBe(H8_COMMIT);
-    expect(nach[H8][4]).toBe("aktiv");
+    expect(nach[H8][4]).toBe("gesperrt");   // K3-R: vorher aktiv; jedes Abbild vor dem Rücksprungschutz ist gesperrt
+    expect(nach[H8][5]).toMatch(/Rücksprungschutz/);
     expect(nach[P00][4]).toBe("gesperrt");
     expect(nach[P00][5]).toMatch(/P0-0/);
     expect(nach[ALT_PRAEFIX][4]).toBe("gesperrt");
@@ -317,14 +326,32 @@ describe("FREIGEGEBENE-IMAGES.md (die echte Liste)", () => {
   it("hat höchstens einen aktiv- und einen vorherig-Eintrag, nur gültige Status", () => {
     const status = zeilen.map((z) => z[4]);
     for (const s of status) expect(["aktiv", "vorherig", "gesperrt"]).toContain(s);
-    expect(status.filter((s) => s === "aktiv").length).toBe(1);
+    expect(status.filter((s) => s === "aktiv").length).toBeLessThanOrEqual(1);
     expect(status.filter((s) => s === "vorherig").length).toBeLessThanOrEqual(1);
   });
 });
 
 /* ------------------------------------------------------------------ */
 describe.skipIf(!BASH)("digest-pruefen.sh", { timeout: 60_000 }, () => {
-  const echt = path.join(DEPLOY, "FREIGEGEBENE-IMAGES.md");
+  /* K3-R: In der echten Liste steht H8+ auf gesperrt. Die Abläufe unten prüfen eine Kopie der echten Liste, in der nur die
+     Status-Zelle von H8+ auf aktiv steht (alle anderen Zeilen, auch die Sperren, unverändert). */
+  const echtOriginal = path.join(DEPLOY, "FREIGEGEBENE-IMAGES.md");
+  let echtVerz, echt;
+  beforeAll(() => {
+    echtVerz = mkdtempSync(path.join(tmpdir(), "centric-echteliste-"));
+    echt = path.join(echtVerz, "FREIGEGEBENE-IMAGES.md");
+    const text = readFileSync(echtOriginal, "utf8").split("\n").map((z) => (z.includes(H8) ? z.replace("| gesperrt |", "| aktiv |") : z)).join("\n");
+    expect(text).not.toBe(readFileSync(echtOriginal, "utf8"));
+    writeFileSync(echt, text);
+  });
+  afterAll(() => { rmSync(echtVerz, { recursive: true, force: true }); });
+
+  it("die echte Liste sperrt H8+: digest-pruefen.sh lehnt es ab (Exit 3)", () => {
+    bild(H8, ID_A, H8_COMMIT);
+    const r = lauf("digest-pruefen.sh", [H8], { freigaben: echtOriginal });
+    expect(r.code, r.alles).toBe(3);
+    expect(r.alles).toMatch(/GESPERRT/);
+  });
 
   it("lässt das aktive H8+-Bild mit passendem Label zu", () => {
     bild(H8, ID_A, H8_COMMIT);
@@ -484,6 +511,12 @@ describe.skipIf(!BASH)("ruecksprung.sh", { timeout: 60_000 }, () => {
     bild(A, ID_A, COMMIT_A);
     bild(B, ID_B, COMMIT_B);
     container({ image: ID_B });
+    // S3: Die Rücksprungsperre liest data/ und zustand/ (zustand/ leer = keine Spur des neueren Stands); fehlen sie, ist der Zustand
+    // nicht eindeutig und der Rücksprung wird verweigert (pruefungen/ruecksprungsperre.test.js).
+    mkdirSync(path.join(verz, "data", "centric"), { recursive: true });
+    mkdirSync(path.join(verz, "zustand"), { recursive: true });
+    // K2-Nachbesserung A2: Ein Datenverzeichnis ganz ohne Eintrag gilt als unklar (kein betriebener Stand, ggf. falscher Pfad); ein alter Stand hat Ablagedateien.
+    writeFileSync(path.join(verz, "data", "centric", "raum%3Aprobe%3A2026-08.json"), "{}");
   });
 
   it("springt auf vorherig: .env, compose up --pull never, healthy, Digest, Protokoll", () => {
@@ -500,9 +533,61 @@ describe.skipIf(!BASH)("ruecksprung.sh", { timeout: 60_000 }, () => {
     expect(readFileSync(path.join(stubDir, "container", "image"), "utf8").trim()).toBe(ID_A);
     expect(protokoll()).toMatch(new RegExp(`start von=${B} nach=${A}`));
     expect(protokoll()).toMatch(/erfolgreich/);
+    expect(protokoll()).toMatch(/haertung config ok[\s\S]*haertung container ok/);
   });
 
-  it("--trocken ändert nichts: keine .env-Änderung, kein compose, kein Protokoll", () => {
+  it("W88 F14e: Härtung der aufgelösten Konfiguration weicht ab → verweigert, .env und Container unverändert", () => {
+    writeFileSync(path.join(stubDir, "haertung_abweichung"), "");
+    const r = lauf("ruecksprung.sh");
+    expect(r.code, r.alles).toBe(3);
+    expect(r.alles).toMatch(/keine Umschaltung/);
+    expect(lesen(".env")).toContain(`IMAGE_DIGEST=${B}`);
+    expect(aufrufe()).not.toMatch(/ up -d /);
+    expect(readFileSync(path.join(stubDir, "container", "image"), "utf8").trim()).toBe(ID_B);
+    expect(protokoll()).toMatch(/verweigert: haertung config/);
+  });
+
+  it("W96: gestarteter Container weicht von der Härtung ab → selbst R0 (abschalten.sh), wie deploy.sh", () => {
+    writeFileSync(path.join(stubDir, "haertung_container_abweichung"), "");
+    const r = lauf("ruecksprung.sh");
+    expect(r.code, r.alles).toBe(1);
+    expect(r.alles).toMatch(/Härtung des gestarteten Containers weicht ab/);
+    expect(aufrufe()).toMatch(/ stop centric-dp-web$/m);
+    expect(readFileSync(path.join(stubDir, "container", "status"), "utf8").trim()).toBe("exited");
+    expect(protokoll()).toMatch(/haertung container ABWEICHUNG/);
+    expect(protokoll()).toMatch(/fehlgeschlagen: Härtung des gestarteten Containers weicht ab \(F14e\), R0 erreicht/);
+  });
+
+  it("W96: R0 nach der Abweichung scheitert → Exit 8, Protokoll „R0 NICHT sicher erreicht“", () => {
+    writeFileSync(path.join(stubDir, "haertung_container_abweichung"), "");
+    writeFileSync(path.join(stubDir, "neustart_nach_stop"), "");
+    const r = lauf("ruecksprung.sh");
+    expect(r.code, r.alles).toBe(8);
+    expect(protokoll()).toMatch(/R0 NICHT sicher erreicht/);
+  });
+
+  it("W96: andere Fehlschläge nach dem Start bleiben wie bisher (Exit 1, kein eigenes R0)", () => {
+    container({ image: ID_B });
+    writeFileSync(path.join(stubDir, "health_nach_up"), "unhealthy\n");
+    const r = lauf("ruecksprung.sh");
+    expect(r.code, r.alles).toBe(1);
+    expect(aufrufe()).not.toMatch(/ stop centric-dp-web$/m);
+  });
+
+  it("W96 --trocken prüft die Härtung der aufgelösten Konfiguration (nur lesend), Abweichung → verweigert", () => {
+    const r = lauf("ruecksprung.sh", ["--trocken"]);
+    expect(r.code, r.alles).toBe(0);
+    expect(r.alles).toMatch(/HAERTUNG OK/);
+    expect(aufrufe()).toMatch(/ config --format json$/m);
+    writeFileSync(path.join(stubDir, "haertung_abweichung"), "");
+    const ab = lauf("ruecksprung.sh", ["--trocken"]);
+    expect(ab.code, ab.alles).toBe(3);
+    expect(ab.alles).toMatch(/keine Umschaltung/);
+    expect(protokoll()).toBe("");
+    expect(aufrufe()).not.toMatch(/ up -d | stop /);
+  });
+
+  it("--trocken ändert nichts: keine .env-Änderung, kein compose außer dem lesenden config, kein Protokoll", () => {
     const vorher = lesen(".env");
     const r = lauf("ruecksprung.sh", ["--trocken"]);
     expect(r.code, r.alles).toBe(0);
@@ -510,7 +595,7 @@ describe.skipIf(!BASH)("ruecksprung.sh", { timeout: 60_000 }, () => {
     expect(r.out).toContain(A);
     expect(lesen(".env")).toBe(vorher);
     expect(readdirSync(verz).filter((f) => f.startsWith(".env."))).toEqual([]);
-    expect(aufrufe()).not.toMatch(/^compose/m);
+    expect(aufrufe().split("\n").filter((z) => /^compose/.test(z) && !/ config --format json$/.test(z))).toEqual([]);
     expect(aufrufe()).not.toMatch(/^stop/m);
     expect(protokoll()).toBe("");
     expect(readFileSync(path.join(stubDir, "container", "image"), "utf8").trim()).toBe(ID_B);

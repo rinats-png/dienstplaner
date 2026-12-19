@@ -50,7 +50,9 @@
    ========================================================================== */
 
 /** Kennzeichen, die nur der Server setzt; eine Kopie darf weniger tragen. */
-const KENNZEICHEN = new Set(["markierungen", "konfliktGrund"]);
+/* F23 (a), W183: `standortGeloescht` (Tag der Löschung der Standort-Ergebnisse) setzt nur der Löschweg des Servers
+   (standortloeschung.mjs, standortLoeschen; CENTRIC_LOESCHWEG_KONTROLLIERT). Ohne Schalter kommt er nicht vor. */
+const KENNZEICHEN = new Set(["markierungen", "konfliktGrund", "konfliktAb", "standortGeloescht"]);
 const KORREKTUREN = "korrekturen";
 /** Korrekturanträge (WP-14) liegen am Stempel; geschrieben werden sie nur von den Antrags-Wegen des Servers. */
 const ANTRAEGE = "antraege";
@@ -61,6 +63,11 @@ import { geplanterDienst, BEGINN_GLEICH_ENDE } from "./zeiterfassung.mjs";
 import { regelHinweise, pauseZuLang, uhrDauerAbweichend } from "./zeitregeln.mjs";
 import { gemesseneDauerMin, dauerMinText } from "./istdaten.mjs";
 import { ketteAn } from "./kette.mjs";
+import { zweiterAbschnittLage } from "./schutzpruefung.mjs";
+import { PRUEFSTAND } from "./pruefstand.mjs";
+import { geteilterPlanDienst, konfliktUngeklaert } from "./modul-stempelabschnitt.mjs";
+import { synchron, TAKT } from "./nachgeben.mjs";
+import { schreibwegPruefen } from "./zeitmodell.mjs";
 
 /** Ein Grund sagt, warum — „ok" oder „Test" ist keiner (WP-06, B4). */
 export const KORREKTUR_GRUND_MIN = 10;
@@ -79,6 +86,23 @@ const TAG = /^\d{4}-\d{2}-\d{2}$/;
 const gleich = (a, b) => JSON.stringify(a) === JSON.stringify(b);
 const objekt = (x) => !!x && typeof x === "object" && !Array.isArray(x);
 const ziffer = (c) => c >= 48 && c <= 57;
+/* W131 (Häppchen, lib/nachgeben.mjs): Die drei Prüfungen über alle Stempel und Ist-Zeiten sind als Schritte-Generator
+   geschrieben; `yield` (ohne Wert) bietet alle TAKT Einträge eine Pause an. Die bisherigen Funktionen laufen dieselben
+   Schritte ohne Pause (synchron). Statt Object.entries über die großen Sammlungen (ein langer Block bei großen Beständen) Object.keys und der Wert je Schlüssel — dieselben eigenen Schlüssel in derselben
+   Reihenfolge; während der Prüfung ändert niemand die Daten. */
+const MASKE = TAKT - 1;
+/** Kopie wie { ...quelle }, in Schritten: dieselben eigenen Schlüssel in derselben Reihenfolge, „__proto__“ als Datenfeld. */
+function* kopieSchritte(quelle) {
+  const ziel = {};
+  const ks = Object.keys(quelle);
+  for (let i = 0; i < ks.length; i++) {
+    if ((i & MASKE) === MASKE) yield;
+    const k = ks[i];
+    if (k === "__proto__") Object.defineProperty(ziel, k, { value: quelle[k], writable: true, enumerable: true, configurable: true });
+    else ziel[k] = quelle[k];
+  }
+  return ziel;
+}
 /** Der Tag „JJJJ-MM-TT“ aus „personId|JJJJ-MM-TT“ — null ohne gültige Form. WP-48.6: ohne split/RegExp,
     gleichwertig zu  t = String(k).split("|")[1] || "";  TAG.test(t) ? t : null
     (der Teil nach dem ersten Strich ist genau zehn Zeichen in dieser Form; danach Ende oder der nächste Strich).
@@ -133,6 +157,57 @@ function bekannteIstStaende(gespeichertE, stempel) {
 }
 
 /**
+ * W78 F4: Ändert die Übermittlung die Ist-Erfassung einer Person, die die handelnde Person selbst sein kann? Gilt für
+ * gestempelte und ungestempelte Tage (gewöhnliche Erfassung, Stapelbestätigung), über PUT und den Teilweg. Was die
+ * eigene Person ist, entscheidet der Aufrufer (`eigen`, mit Zweitidentität über die Personalnummer). Unverändert
+ * mitgeschickte Einträge und vom Datenschutzlauf gelöschte (Frist abgelaufen) sind kein Widerspruch.
+ * @param {object|null} altM gespeicherter Betrieb @param {object} neuM übermittelter Betrieb
+ * @param {(personId: string) => boolean} eigen @param {{heute?: string, loeschlauf?: boolean, unveraendert?: Set<string>}} [o]
+ * @returns {null | {grund: string, schluessel: string}}
+ */
+export function selbstErfassungWiderspruch(altM, neuM, eigen, o = {}) {
+  return synchron(selbstErfassungWiderspruchSchritte(altM, neuM, eigen, o));
+}
+
+/** Dieselbe Prüfung als Schritte (W131): für inHaeppchen (lib/nachgeben.mjs). */
+export function* selbstErfassungWiderspruchSchritte(altM, neuM, eigen, o = {}) {
+  if (!objekt(neuM) || !("erfassung" in neuM) || !objekt(neuM.erfassung) || typeof eigen !== "function") return null;
+  const altE = altM && objekt(altM.erfassung) ? altM.erfassung : {};
+  const stich = o.heute && altM ? loeschStichtag(altM, o.heute) : null;
+  const nE = neuM.erfassung;
+  const ksE = Object.keys(nE);
+  for (let i = 0; i < ksE.length; i++) {
+    if ((i & MASKE) === MASKE) yield;
+    const k = ksE[i], e = nE[k];
+    const pid = String(k).split("|")[0];
+    if (!eigen(pid)) continue;
+    const a = altE[k];
+    if (e === a || gleich(e, a)) continue;
+    if (!objekt(e)) {
+      if (a === undefined && (e === null || e === undefined)) continue;
+      if (stich && tagVon(k) && tagVon(k) < stich) continue;
+    }
+    return { grund: SELBSTKORREKTUR_TEXT, schluessel: k };
+  }
+  /* W204 (Opus R9, MITTEL): Weglassen ist Löschen — gespeicherte Einträge der eigenen Person, die im Voll-PUT fehlen, obwohl
+     der Monat seit dem Stand der Übermittlung unverändert ist (wie stempelWiderspruch, weggelassenErkennbar). Abgelaufene
+     (Datenschutzlauf) bleiben ausgenommen. */
+  if (o.unveraendert && altM) {
+    const ksA = Object.keys(altE);
+    for (let i = 0; i < ksA.length; i++) {
+      if ((i & MASKE) === MASKE) yield;
+      const k = ksA[i];
+      if (k in nE || altE[k] === null || altE[k] === undefined) continue;
+      const tag = tagVon(k);
+      if (!tag || (stich && tag < stich) || !o.unveraendert.has(`${altM.id}::${tag.slice(0, 7)}`)) continue;
+      if (!eigen(String(k).split("|")[0])) continue;
+      return { grund: SELBSTKORREKTUR_TEXT, schluessel: k };
+    }
+  }
+  return null;
+}
+
+/**
  * Widerspricht die Übermittlung eines Betriebs seinen gespeicherten Stempeln?
  * @param {object|null} altM  gespeicherter Betrieb (null: neu angelegt)
  * @param {object} neuM       übermittelter Betrieb, wie gesendet
@@ -143,6 +218,35 @@ function bekannteIstStaende(gespeichertE, stempel) {
  * @returns {null | {grund: string, schluessel: string|null}}
  */
 export function stempelWiderspruch(altM, neuM, o = {}) {
+  return synchron(stempelWiderspruchSchritte(altM, neuM, o));
+}
+
+/**
+ * WP-15: Ein Tag mit Selbstauskunft darf in der Übermittlung nicht ganz fehlen — sonst verschwände der Antrag ohne
+ * Entscheidung. Regel wie beim gestempelten Tag: nur wer alles sieht und den Monat unverändert kennt; verfallene Tage
+ * ausgenommen. Eigene Funktion, weil stempelWiderspruch gegen die Referenz von WP-48.6 verglichen wird.
+ * @param {any} altM @param {any} neuM
+ * @param {{heute?: string, vollSicht?: boolean, unveraendert?: Set<string>}} [o]
+ * @returns {Generator<undefined, null | {grund: string, schluessel: string}, any>}
+ */
+export function* antragTagFehltSchritte(altM, neuM, o = {}) {
+  if (!o.vollSicht || !o.unveraendert || !objekt(altM) || !objekt(altM.erfassung) || !objekt(neuM)) return null;
+  const n = neuM.erfassung;
+  if (n === undefined || n === altM.erfassung) return null;
+  const frist = o.heute ? loeschStichtag(altM, o.heute) : null;
+  const ks = Object.keys(altM.erfassung);
+  for (let i = 0; i < ks.length; i++) {
+    if ((i & MASKE) === MASKE) yield;
+    const k = ks[i], a = altM.erfassung[k], tag = tagVon(k);
+    if (!objekt(a) || a.selbstauskunft === undefined || !tag || (objekt(n) && k in n)) continue;
+    if ((frist && tag < frist) || !o.unveraendert.has(`${altM.id}::${tag.slice(0, 7)}`)) continue;
+    return { grund: "Selbstauskünfte (Anträge auf Ist-Zeit) lassen sich nicht über das Speichern entfernen.", schluessel: k };
+  }
+  return null;
+}
+
+/** Dieselbe Prüfung als Schritte (W131): für inHaeppchen (lib/nachgeben.mjs). */
+export function* stempelWiderspruchSchritte(altM, neuM, o = {}) {
   if (!objekt(neuM)) return null;
   const kurz = ketteAn();                                       // WP-48.6: Abkürzungen (Vorgabe an)
   /* Existenzorakel (Folgepaket #361): Wer nicht alles sieht (o.sichtbar, nur ohne vollSicht), prüft gegen den Stand,
@@ -152,9 +256,22 @@ export function stempelWiderspruch(altM, neuM, o = {}) {
      Rechteprüfung). */
   const sichtFilter = !o.vollSicht && typeof o.sichtbar === "function" && ("einstempeln" in neuM || "erfassung" in neuM)
     ? /** @type {(feld: string, k: string) => boolean} */ (o.sichtbar) : null;
-  const nurSichtbar = (obj, feld) => (sichtFilter ? Object.fromEntries(Object.entries(obj).filter(([k]) => sichtFilter(feld, k))) : obj);
-  const altS = nurSichtbar(altM && objekt(altM.einstempeln) ? altM.einstempeln : {}, "einstempeln");
-  const altE = nurSichtbar(altM && objekt(altM.erfassung) ? altM.erfassung : {}, "erfassung");
+  /* Wie Object.fromEntries(Object.entries(obj).filter(([k]) => sichtFilter(feld, k))), in Schritten. */
+  const nurSichtbar = function* (obj, feld) {
+    if (!sichtFilter) return obj;
+    const aus = {};
+    const ks = Object.keys(obj);
+    for (let i = 0; i < ks.length; i++) {
+      if ((i & MASKE) === MASKE) yield;
+      const k = ks[i];
+      if (!sichtFilter(feld, k)) continue;
+      if (k === "__proto__") Object.defineProperty(aus, k, { value: obj[k], writable: true, enumerable: true, configurable: true });
+      else aus[k] = obj[k];
+    }
+    return aus;
+  };
+  const altS = yield* nurSichtbar(altM && objekt(altM.einstempeln) ? altM.einstempeln : {}, "einstempeln");
+  const altE = yield* nurSichtbar(altM && objekt(altM.erfassung) ? altM.erfassung : {}, "erfassung");
   const stich = o.loeschlauf && o.heute && altM ? loeschStichtag(altM, o.heute) : null;
   const abgelaufen = (k) => !!stich && !!tagVon(k) && tagVon(k) < stich;
   /* Ein Stempel jenseits der Aufbewahrungsfrist, den der Datenschutzlauf schon
@@ -179,7 +296,10 @@ export function stempelWiderspruch(altM, neuM, o = {}) {
     if (!objekt(n)) {
       if (Object.keys(altS).length) return nein("einstempeln: Stempel lassen sich nicht ersetzen oder löschen.");
     } else {
-      for (const [k, e] of Object.entries(n)) {
+      const ksN = Object.keys(n);
+      for (let i = 0; i < ksN.length; i++) {
+        if ((i & MASKE) === MASKE) yield;
+        const k = ksN[i], e = n[k];
         const a = altS[k];
         if (stempelUnveraendert(kurz, e, a)) continue;               // WP-48.6: derselbe Eintrag, kein Widerspruch
         if (a === undefined) {
@@ -219,6 +339,9 @@ export function stempelWiderspruch(altM, neuM, o = {}) {
             continue;
           }
           if (!(f in a) && standortVerfallen(k, f)) continue;     // vom Datenschutzlauf gelöscht (A1)
+          /* Zweites Stempelpaar (W56 D-2): gelöschte Standort-Ergebnisse darin wie oben (A1, Review W56 Nr. 3). */
+          if (f === "abschnitt2" && objekt(v) && objekt(a.abschnitt2) && standortVerfallen(k, "geoStart")
+              && gleich(Object.fromEntries(Object.entries(v).filter(([g]) => !STANDORT_FELDER.includes(g) || g in a.abschnitt2)), a.abschnitt2)) continue;
           if (!(f in a) || !gleich(v, a[f]))
             return nein("Ein gestempelter Wert lässt sich nicht ändern. Korrekturen werden als eigenes Ereignis angehängt — das Original bleibt.", k);
         }
@@ -235,7 +358,10 @@ export function stempelWiderspruch(altM, neuM, o = {}) {
          den Monat unverändert kennt, hat einen fehlenden Stempel gelöscht. */
       /* WP-48.6: Ist die Übermittlung dasselbe Objekt wie der gespeicherte Stand, fehlt kein Schlüssel. */
       if (o.vollSicht && !(kurz && n === altS)) {
-        for (const k of Object.keys(altS)) {
+        const ksA = Object.keys(altS);
+        for (let i = 0; i < ksA.length; i++) {
+          if ((i & MASKE) === MASKE) yield;
+          const k = ksA[i];
           if (k in n || abgelaufen(k) || !weggelassenErkennbar(k)) continue;
           return nein("Ein Stempel ist ein Beleg und lässt sich nicht löschen.", k);
         }
@@ -252,7 +378,11 @@ export function stempelWiderspruch(altM, neuM, o = {}) {
     const saFest = (x) => (objekt(x) ? { id: x.id, von: x.von, gestellt: x.gestellt, vorschlag: x.vorschlag, grund: x.grund,
       wieGeplant: x.wieGeplant, abweichung: x.abweichung } : null);
     const SA_NEIN = "Selbstauskünfte (Anträge auf Ist-Zeit) entstehen nur über die Zeitbestätigung und werden nur über die Freigabe entschieden — nicht über das Speichern.";
-    for (const [k, e] of Object.entries(neuM.erfassung)) {
+    const nE = neuM.erfassung;
+    const ksE = Object.keys(nE);
+    for (let i = 0; i < ksE.length; i++) {
+      if ((i & MASKE) === MASKE) yield;
+      const k = ksE[i], e = nE[k];
       const a = altE[k];
       /* WP-48.6: derselbe Eintrag ohne Selbstauskunft — beide Teile fehlen, nichts zu prüfen (wie unten). */
       if (kurz && e === a && !(objekt(e) && e.selbstauskunft !== undefined)) continue;
@@ -272,7 +402,11 @@ export function stempelWiderspruch(altM, neuM, o = {}) {
 
   /* Ist-Zeit eines gestempelten Tages: nur über die Stempelkorrektur. */
   if ("erfassung" in neuM && objekt(neuM.erfassung)) {
-    for (const [k, e] of Object.entries(neuM.erfassung)) {
+    const nE = neuM.erfassung;
+    const ksE = Object.keys(nE);
+    for (let i = 0; i < ksE.length; i++) {
+      if ((i & MASKE) === MASKE) yield;
+      const k = ksE[i], e = nE[k];
       if (kurz && e === altE[k]) continue;                  // WP-48.6: derselbe Wert — gleich(e, a) gälte
       const stempel = altS[k];
       if (!objekt(stempel)) continue;                           // kein Stempel: gewöhnliche Erfassung
@@ -287,7 +421,10 @@ export function stempelWiderspruch(altM, neuM, o = {}) {
       return nein("Die Ist-Zeit eines gestempelten Tages ändert nur eine Stempelkorrektur (mit Grund) — das Original bleibt.", k);
     }
     if (o.vollSicht && !(kurz && neuM.erfassung === altE)) {
-      for (const k of Object.keys(altE)) {
+      const ksA = Object.keys(altE);
+      for (let i = 0; i < ksA.length; i++) {
+        if ((i & MASKE) === MASKE) yield;
+        const k = ksA[i];
         if (!objekt(altS[k]) || k in neuM.erfassung || abgelaufen(k) || !weggelassenErkennbar(k)) continue;
         return nein("Die Ist-Zeit eines gestempelten Tages lässt sich nicht löschen.", k);
       }
@@ -308,6 +445,11 @@ export function stempelWiderspruch(altM, neuM, o = {}) {
  *   die nicht mehr gespeichert sind und aus einer älteren Kopie nicht zurückkommen (B1) — Stempel und Ist-Zeiten
  */
 export function stempelSichern(altM, gesendetM, zielM, o = {}) {
+  return synchron(stempelSichernSchritte(altM, gesendetM, zielM, o));
+}
+
+/** Dieselbe Rechnung als Schritte (W131): für inHaeppchen (lib/nachgeben.mjs). */
+export function* stempelSichernSchritte(altM, gesendetM, zielM, o = {}) {
   if (!objekt(zielM)) return { mandant: zielM, geloescht: 0, verworfen: 0 };
   const altS = altM && objekt(altM.einstempeln) ? altM.einstempeln : {};
   const altE = altM && objekt(altM.erfassung) ? altM.erfassung : {};
@@ -344,7 +486,10 @@ export function stempelSichern(altM, gesendetM, zielM, o = {}) {
   const zielS = objekt(zielM.einstempeln) ? zielM.einstempeln : {};
   const einstempeln = {};
   let geloescht = 0;
-  for (const [k, v] of Object.entries(altS)) {
+  const ksS = Object.keys(altS);
+  for (let i = 0; i < ksS.length; i++) {
+    if ((i & MASKE) === MASKE) yield;
+    const k = ksS[i], v = altS[k];
     if (weg(gs, k)) { geloescht++; continue; }
     if (sicher(k)) einstempeln[k] = v;
     else if (k in zielS) einstempeln[k] = zielS[k];
@@ -353,16 +498,23 @@ export function stempelSichern(altM, gesendetM, zielM, o = {}) {
      veränderten Monat bringt sie nicht zurück. Was gespeichert noch da ist, bleibt bis zum nächsten Lauf. */
   const sStich = o.heute ? standortStichtag(altM, o.heute) : null;
   if (sStich) {
-    for (const [k, v] of Object.entries(einstempeln)) {
+    const ksN = Object.keys(einstempeln);
+    for (let i = 0; i < ksN.length; i++) {
+      if ((i & MASKE) === MASKE) yield;
+      const k = ksN[i], v = einstempeln[k];
       if (!objekt(v) || !tagVon(k) || tagVon(k) >= sStich) continue;
       const a = altS[k];
-      if (!STANDORT_FELDER.some((f) => f in v && !(objekt(a) && f in a))) continue;
+      const a2 = objekt(v.abschnitt2) ? v.abschnitt2 : null, aa2 = objekt(a) && objekt(a.abschnitt2) ? a.abschnitt2 : null;
+      const zuviel2 = !!a2 && STANDORT_FELDER.some((f) => f in a2 && !(aa2 && f in aa2));
+      if (!zuviel2 && !STANDORT_FELDER.some((f) => f in v && !(objekt(a) && f in a))) continue;
       const rest = { ...v };
       for (const f of STANDORT_FELDER) if (!(objekt(a) && f in a)) delete rest[f];
+      /* Zweites Stempelpaar (W56 D-2, Review W56 Nr. 3): ebenso. */
+      if (a2) { const r2 = { ...a2 }; for (const f of STANDORT_FELDER) if (!(aa2 && f in aa2)) delete r2[f]; rest.abschnitt2 = r2; }
       einstempeln[k] = rest;
     }
   }
-  const erfassung = objekt(zielM.erfassung) ? { ...zielM.erfassung } : {};
+  const erfassung = objekt(zielM.erfassung) ? yield* kopieSchritte(zielM.erfassung) : {};
   /* Was der Datenschutzlauf gelöscht hat (jenseits der Frist, gespeichert nicht
      mehr vorhanden), schreibt eine ältere Kopie nicht zurück (B1) — weder den
      Stempel (oben: es werden nur gespeicherte übernommen) noch seine Ist-Zeit. */
@@ -373,14 +525,22 @@ export function stempelSichern(altM, gesendetM, zielM, o = {}) {
        gespeichert nicht (mehr) da — gelöscht vom Lauf (Modus „an“) oder von der
        Leitung (Löschlauf in der Oberfläche) —, und die Kopie ist älter. Die
        Antwort sagt es der Leitung (hinweis in PUT /api/bestand). */
-    for (const k of Object.keys(erfassung)) {
+    const ksE = Object.keys(erfassung);
+    for (let i = 0; i < ksE.length; i++) {
+      if ((i & MASKE) === MASKE) yield;
+      const k = ksE[i];
       if (tagVon(k) && tagVon(k) < frist && !(k in altE) && !(k in altS)) { delete erfassung[k]; verworfen++; }
     }
-    for (const k of Object.keys(gs || {})) {
+    const ksG = Object.keys(gs || {});
+    for (let i = 0; i < ksG.length; i++) {
+      if ((i & MASKE) === MASKE) yield;
+      const k = ksG[i];
       if (tagVon(k) && tagVon(k) < frist && !(k in altS)) verworfen++;
     }
   }
-  for (const k of Object.keys(altS)) {
+  for (let i = 0; i < ksS.length; i++) {
+    if ((i & MASKE) === MASKE) yield;
+    const k = ksS[i];
     if (weg(ge, k)) { delete erfassung[k]; continue; }
     if (!sicher(k)) continue;
     if (k in altE) erfassung[k] = altE[k]; else delete erfassung[k];
@@ -446,15 +606,25 @@ export function zeitumstellungSperre(alt, start, ende, stempel, datum) {
   return null;
 }
 
+/* W78 F4 (ENTSCHEIDUNG-BETREIBER-2026-12-04-1500.md F4, R9 „sperren statt zählen“): Wer die eigene Zeit korrigiert oder
+   einen eigenen Antrag genehmigt — dieselbe Kennung, eine zweite Identität derselben Person (Personalnummer, vom Aufrufer
+   geprüft) oder ein Zugang ohne Person (kann die eigene Zeit sein) —, bekommt 403 SELBSTKORREKTUR. Den Antrag stellen
+   darf jede Person; genehmigt wird er von einer anderen Person, im Ein-Personen-Betrieb nur über die Betreiberfreigabe. */
+export const SELBSTKORREKTUR = "SELBSTKORREKTUR";
+export const SELBSTKORREKTUR_TEXT = "Die eigene Arbeitszeit korrigiert oder genehmigt eine andere Person. "
+  + "Bitte einen Korrekturantrag stellen; ihn entscheidet eine andere Person der Leitung oder Planung.";
+export const SELBSTKORREKTUR_OHNE_PERSON = "Dieser Zugang ist keiner Person zugeordnet und könnte die eigene Zeit korrigieren. "
+  + "Stempelkorrekturen und Genehmigungen nur aus einem persönlichen Zugang.";
+
 /**
  * Eine Korrektur prüfen und als Ereignis anhängen.
  * @param {object} m  gespeicherter Betrieb
- * @param {{personId: string, datum: string, start: string, ende: string, grund: string, pause?: number, zeitumstellungAusnahme?: boolean, zeitumstellungGrund?: string}} k
+ * @param {{personId: string, datum: string, start: string, ende: string, grund: string, pause?: number, zeitumstellungAusnahme?: boolean, zeitumstellungGrund?: string, zweiterAbschnitt?: {start: string, ende: string} | null}} k
  * @param {{personId: string|null, name: string|null, rolle: string}} wer
  * @param {Date} jetzt
  * @param {string} id
- * @param {{antrag?: {id: string, vonPersonId: (string|number|null)}, nachWiederoeffnung?: (string|null)}} [opt]  antrag: die Korrektur geht auf diesen Antrag zurück (WP-14); nachWiederoeffnung: Kennung der Wiederöffnung des Monats (WP-16)
- * @returns {{status: number, grund: string} | {mandant: object, eintrag: object, erfassung: object, ereignis: object, hinweis: (string|null), hinweise: Array<{code: string, text: string}>}}
+ * @param {{antrag?: {id: string, vonPersonId: (string|number|null)}, nachWiederoeffnung?: (string|null), gleicheIdentitaet?: boolean, betreiberFreigabe?: {grund: string, notweg?: string}}} [opt]  gleicheIdentitaet: handelnde und betroffene Person sind dieselbe (Personalnummer, vom Aufrufer geprüft; W67); antrag: die Korrektur geht auf diesen Antrag zurück (WP-14); nachWiederoeffnung: Kennung der Wiederöffnung des Monats (WP-16); betreiberFreigabe: W78 F4 — Genehmigung eines Antrags im Ein-Personen-Betrieb durch den Betreiber (frischer zweiter Faktor, Grund; nur vom Server gesetzt)
+ * @returns {{status: number, grund: string, code?: string} | {mandant: object, eintrag: object, erfassung: object, ereignis: object, hinweis: (string|null), hinweise: Array<{code: string, text: string}>}}
  */
 export function korrekturAnhaengen(m, k, wer, jetzt, id, opt = {}) {
   const { personId, datum, start, ende } = k || {};
@@ -466,17 +636,26 @@ export function korrekturAnhaengen(m, k, wer, jetzt, id, opt = {}) {
   const grund = typeof (k && k.grund) === "string" ? k.grund.trim() : "";
   if (typeof personId !== "string" && typeof personId !== "number") return { status: 400, grund: "Person fehlt." };
   if (!TAG.test(String(datum || ""))) return { status: 400, grund: "Tag fehlt oder ist ungültig (JJJJ-MM-TT)." };
-  if (!UHR.test(String(start || "")) || !UHR.test(String(ende || "")))
+  if (typeof start !== "string" || typeof ende !== "string" || !UHR.test(start) || !UHR.test(ende))
     return { status: 422, grund: "Beginn und Ende als Uhrzeit (HH:MM) angeben." };
   if (start === ende && !geplant24Stunden(m, personId, datum)) return { status: 422, grund: BEGINN_GLEICH_ENDE };
   if (grund.length < KORREKTUR_GRUND_MIN || grund.length > KORREKTUR_GRUND_MAX)
     return { status: 422, grund: `Eine Korrektur braucht einen Grund (${KORREKTUR_GRUND_MIN}–${KORREKTUR_GRUND_MAX} Zeichen).` };
   if (!(m.personen || []).some((p) => p && String(p.id) === String(personId)))
     return { status: 404, grund: "Person nicht gefunden." };
+  /* W78 F4: keine Korrektur und keine Genehmigung in eigener Sache — gesperrt, nicht mehr nur gezählt (vorher W67:
+     Kennzeichen selbstfreigabe/selbstfreigabeMoeglich). Ausnahme nur die Betreiberfreigabe (opt.betreiberFreigabe). */
+  const betreiberFreigabe = objekt(opt.betreiberFreigabe) && typeof opt.betreiberFreigabe.grund === "string" ? opt.betreiberFreigabe : null;
+  const werId = wer && wer.personId !== undefined && wer.personId !== null && String(wer.personId) !== "" ? String(wer.personId) : null;
+  if (!betreiberFreigabe && (werId === null || werId === String(personId) || opt.gleicheIdentitaet === true))
+    return { status: 403, code: SELBSTKORREKTUR, grund: werId === null ? SELBSTKORREKTUR_OHNE_PERSON : SELBSTKORREKTUR_TEXT };
   const schluessel = `${personId}|${datum}`;
   const stempel = (m.einstempeln || {})[schluessel];
   if (!objekt(stempel))
     return { status: 404, grund: "An diesem Tag gibt es keinen Stempel. Eine Zeit ohne Stempel trägt die Leitung in der Zeiterfassung ein." };
+  /* ZEIT-B Schritt 3 (fail-closed): ein Stempel mit einem Zeitmodell, das dieser Stand nicht kennt, wird nicht angehängt. */
+  const zm = schreibwegPruefen(stempel, String(datum));
+  if ("code" in zm) return { status: 409, code: zm.code, grund: zm.grund };
   const bisher = Array.isArray(stempel[KORREKTUREN]) ? stempel[KORREKTUREN] : [];
   if (bisher.length >= KORREKTUREN_MAX
       || bisher.reduce((a, x) => a + String((x && x.grund) || "").length, 0) + grund.length > KORREKTUREN_GRUENDE_MAX)
@@ -490,7 +669,33 @@ export function korrekturAnhaengen(m, k, wer, jetzt, id, opt = {}) {
   const ohnePlan = !planDienst && Array.isArray(stempel.markierungen) && stempel.markierungen.includes("UNGEPLANTER_DIENST");
   const altbestandUngeplant = ohnePlan && objekt(alt) && alt.bestaetigt === true && alt.ungeplant !== true;
   const gleichePause = !pauseGegeben || (objekt(alt) && alt.pause === pause);
-  if (objekt(alt) && alt.bestaetigt && alt.start === start && alt.ende === ende && gleichePause && !altbestandUngeplant)
+  /* W56 D-2: zweiter Abschnitt eines geteilten Dienstes (zweites Stempelpaar). Ohne Angabe bleibt der bisherige an der
+     Ist-Zeit — er muss hinter den neuen ersten passen; angegeben ersetzt er ihn, null entfernt ihn. Nie still verworfen. */
+  const z2Gegeben = !!k && Object.prototype.hasOwnProperty.call(k, "zweiterAbschnitt");
+  const z2Roh = z2Gegeben ? k.zweiterAbschnitt : (objekt(alt) && objekt(alt.zweiterAbschnitt) ? alt.zweiterAbschnitt : null);
+  let zweiterAbschnitt = null;
+  if (z2Roh !== null && z2Roh !== undefined) {
+    const z = objekt(z2Roh) ? { start: z2Roh.start, ende: z2Roh.ende } : null;
+    if (!z || !zweiterAbschnittLage({ start, ende, zweiterAbschnitt: z }))
+      return { status: 422, grund: z2Gegeben
+        ? "Der zweite Abschnitt muss als Beginn und Ende (HH:MM) hinter dem ersten liegen, ohne Überschneidung, höchstens 24 Stunden insgesamt."
+        : `Die Ist-Zeit hat einen zweiten Abschnitt (${String(z2Roh.start)}–${String(z2Roh.ende)}), der nicht hinter den ersten passt — `
+          + "bitte den zweiten Abschnitt mit angeben oder entfernen." };
+    /* Review W56 Nr. 5: Einen zweiten Abschnitt NEU angeben (oder ändern) nur bei wirkendem Modul und geplantem geteilten
+       Dienst — wie das Stempeln (dunkel). Ein schon gespeicherter bleibt, auch nach dem Abschalten; entfernen (null) geht immer. */
+    const wieBisher = objekt(alt) && objekt(alt.zweiterAbschnitt) && alt.zweiterAbschnitt.start === z.start && alt.zweiterAbschnitt.ende === z.ende;
+    if (z2Gegeben && !wieBisher && !geteilterPlanDienst(m, (m.personen || []).find((p) => p && String(p.id) === String(personId)), datum))
+      return { status: 422, grund: "Einen zweiten Abschnitt gibt es nur beim geteilten Dienst: Das Modul „Geteilte Dienste“ muss wirken und an dem Tag "
+        + "ein geteilter Dienst geplant sein." };
+    zweiterAbschnitt = z;
+  }
+  /* P1: Ein offener Antrag würde durch die Korrektur still verschwinden — erst entscheiden oder zurückziehen. */
+  const sa = objekt(alt) && objekt(alt.selbstauskunft) ? alt.selbstauskunft : null;
+  if (sa && sa.status === "offen")
+    return { status: 409, grund: "Für diesen Tag liegt ein offener Antrag vor. Bitte ihn zuerst ablehnen oder zurückziehen lassen." };
+  /* P1: Beim Konflikt „Ist-Zeit lag schon vor“ darf die Leitung genau diese Zeit bestätigen — sonst bliebe er stehen. */
+  const konfliktOffen = konfliktUngeklaert(stempel);
+  if (objekt(alt) && alt.bestaetigt && alt.start === start && alt.ende === ende && gleichePause && !altbestandUngeplant && !z2Gegeben && !konfliktOffen)
     return { status: 409, grund: "Diese Zeit ist schon so bestätigt — nichts zu korrigieren." };
   /* WP-14b (M2): Ein Stempel aus der Herbstnacht, dessen Uhrzeiten nicht zur gemessenen Dauer passen, lässt
      sich nicht „wie gestempelt" bestätigen — dieselben Uhrzeiten ergäben wieder die falsche Dauer. */
@@ -510,8 +715,8 @@ export function korrekturAnhaengen(m, k, wer, jetzt, id, opt = {}) {
   const ereignis = {
     id,
     vorher: objekt(alt) ? { start: alt.start || null, ende: alt.ende || null, bestaetigt: !!alt.bestaetigt,
-      ...(alt.pause !== undefined ? { pause: alt.pause } : {}) } : null,
-    nachher: { start, ende, ...(pauseGegeben ? { pause } : {}) },
+      ...(alt.pause !== undefined ? { pause: alt.pause } : {}), ...(objekt(alt.zweiterAbschnitt) ? { zweiterAbschnitt: alt.zweiterAbschnitt } : {}) } : null,
+    nachher: { start, ende, ...(pauseGegeben ? { pause } : {}), ...(zweiterAbschnitt ? { zweiterAbschnitt } : {}) },
     wer: { personId: wer && wer.personId !== undefined ? wer.personId : null,
       name: (wer && wer.name) || null, rolle: (wer && wer.rolle) || null },
     wann: jetzt.toISOString(),
@@ -519,18 +724,21 @@ export function korrekturAnhaengen(m, k, wer, jetzt, id, opt = {}) {
     ...(opt.antrag ? { antrag: opt.antrag } : {}),
     /* WP-16: im wiedergeöffneten Monat die Kennung der Wiederöffnung — nachvollziehbar, dass nach einem Abschluss korrigiert wurde. */
     ...(opt.nachWiederoeffnung ? { nachWiederoeffnung: String(opt.nachWiederoeffnung) } : {}),
-    /* N2 (WP-14b): Die handelnde Person korrigiert bzw. genehmigt die eigene Zeit. Nur ein Kennzeichen —
-       ob das ohne zweite Person zulässig ist (Vier-Augen), ist eine offene Entscheidung; das Recht bleibt. */
-    ...(wer && wer.personId !== undefined && wer.personId !== null && String(wer.personId) === String(personId) ? { selbstfreigabe: true } : {}),
+    /* N2 (WP-14b) / W67 R9: Kennzeichen selbstfreigabe und selbstfreigabeMoeglich tragen nur noch ältere Ereignisse
+       (W78 F4: gesperrt, oben). Die Identität (Personalnummer) prüft weiter der Aufrufer (opt.gleicheIdentitaet): Diese
+       Datei liegt im Importbaum des Planers, der Personalnummern nie liest (intelligence-planer-projektion.test.js). */
+    /* W78 F4: Genehmigung durch den Betreiber (Ein-Personen-Betrieb) — wer (Betreiber) und wann stehen am Ereignis. */
+    ...(betreiberFreigabe ? { betreiberFreigabe: { grund: String(betreiberFreigabe.grund),
+      ...(typeof betreiberFreigabe.notweg === "string" ? { notweg: betreiberFreigabe.notweg } : {}) } } : {}),
     ...(umstellungAusnahme ? { zeitumstellungAusnahme: true, zeitumstellungGrund: String(k.zeitumstellungGrund).trim() } : {}),
   };
   /* Die gültige Pause: die genannte, sonst die zuletzt erfasste, sonst die der geplanten Dienstart. */
   const gueltigePause = pauseFuerKorrektur(m, personId, datum, pauseGegeben ? pause : undefined);
   /* Auflage C1: auch die übernommene Pause (zuletzt erfasste oder der Dienstart) muss kleiner sein als die neue
      Anwesenheit — gemessen an der wirklichen Dauer des Tages (Zeitumstellung, WP-14b M2). */
-  if (pauseZuLang(start, ende, gueltigePause, datum))
+  if (pauseZuLang(start, ende, gueltigePause, datum, zweiterAbschnitt))
     return { status: 422, grund: `Die Pause (${gueltigePause} min) muss kürzer sein als die Anwesenheit von ${start} bis ${ende} Uhr.` };
-  const hinweise = regelHinweise(m, personId, datum, { start, ende, pause: gueltigePause });
+  const hinweise = regelHinweise(m, personId, datum, { start, ende, pause: gueltigePause, ...(zweiterAbschnitt ? { zweiterAbschnitt } : {}) });
   if (hinweise.length) ereignis.hinweise = hinweise;
   const eintrag = { ...stempel, [KORREKTUREN]: [...bisher, ereignis] };
   /* Die Marke eines ungeplanten Dienstes (WP-13) bleibt: Mit ihr zählt der
@@ -538,9 +746,12 @@ export function korrekturAnhaengen(m, k, wer, jetzt, id, opt = {}) {
      UNGEPLANTER_DIENST bekommt sie mit jeder Prüfung durch die Leitung —
      auch wenn die vorige Ist-Zeit sie nicht trug (DAUER_NULL, frühere
      Korrektur ohne Marke; WP-14b, M3): Sonst zählte der Tag nie. */
-  const erfassung = { start, ende, bestaetigt: true, grund: KORRIGIERT_TEXT, korrigiert: true,
+  const erfassung = { start, ende, bestaetigt: true, grund: KORRIGIERT_TEXT, korrigiert: true, pruefstand: PRUEFSTAND.PERSON,
     ...(pauseGegeben ? { pause } : (objekt(alt) && alt.pause !== undefined ? { pause: alt.pause } : {})),
-    ...((objekt(alt) && alt.ungeplant === true) || ohnePlan ? { ungeplant: true } : {}) };
+    ...((objekt(alt) && alt.ungeplant === true) || ohnePlan ? { ungeplant: true } : {}),
+    /* P1: Wer die Zeit vorher freigegeben hat, bleibt an der Ist-Zeit nachvollziehbar. */
+    ...(sa && sa.status === "genehmigt" ? { selbstauskunft: sa } : {}),
+    ...(zweiterAbschnitt ? { zweiterAbschnitt } : {}) };
   /* Auffällig oft korrigiert: Die Leitung bekommt es in der Antwort gesagt. */
   const hinweis = bisher.length + 1 >= KORREKTUR_HINWEIS_AB
     ? `Dieser Stempel wurde jetzt ${bisher.length + 1}-mal korrigiert — bitte prüfen, ob etwas nicht stimmt.` : null;

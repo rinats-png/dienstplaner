@@ -36,7 +36,7 @@ const ABDRUCK = {
     F5: { rollen: P, personenbezug: false, fremdtext: true, felder: [] },
     F6: { rollen: P, personenbezug: false, fremdtext: true, felder: ["kennzahl.wert"] },
     F7A: { rollen: P, personenbezug: false, fremdtext: true, felder: [...DA, "qualifikation.vorhanden"] },
-    F8: { rollen: P, personenbezug: false, fremdtext: false, felder: [...DA, "zyklus.tag", "kennzahl.wert", "einheit.vorhanden"] },
+    F8: { rollen: ["leitung"], personenbezug: false, fremdtext: false, felder: [...DA, "zyklus.tag", "kennzahl.wert", "einheit.vorhanden"] },
     F9: { rollen: ["leitung", "planer", "mitarbeiter"], personenbezug: false, fremdtext: true, felder: [] },
     F10: { rollen: P, personenbezug: false, fremdtext: false, felder: ["kennzahl.wert", ...BES, "einheit.vorhanden", "einheit.pool"] },
     F11: { rollen: P, personenbezug: false, fremdtext: false, felder: ["kennzahl.wert", ...BES, ...BEF, "einheit.vorhanden"] },

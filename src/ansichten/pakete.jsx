@@ -2,17 +2,19 @@
 import { useState } from "react";
 import { H1, Card, CardHead, klickbar, Pill, Schalter, Btn, Rubrik } from "../ui/bausteine.jsx";
 import { C } from "../farben.js";
-import { paketVon, PAKETE, paketZustand, pilotAktiv, merkmalNutzbar, PAKET_ZUSTAENDE, paketAnzeige } from "../stufen.js";
+import { paketVon, PAKETE, paketZustand, pilotAktiv, merkmalNutzbar, paketAnzeige, merkmalName, paketZustandText } from "../stufen.js";
 import { NUM } from "../ui/thema.js";
 import { eur0 } from "../lib/format.js";
-import { mandantPaketkosten, folgemonatsanfang, paketTag, paketAufpreisSumme } from "../paketlogik.js";
+import { mandantPaketkosten, folgemonatsanfang, paketTag } from "../paketlogik.js";
+import { paketKuendigung, paketGekuendigtZum } from "../../server/lib/paketstand.mjs";
+import { preisversion, preisversionImMonat, tarifImMonat, tarifVon } from "../../server/lib/preise.mjs";
 
 
 
 /** Welche Pakete schlägt eine Branche vor? */
 const paketeFuerBranche = (b) => ({
   sicherheit: ["sicherheit"], pflege: ["pflege"], klinik: ["klinik"],
-  produktion: ["industrie"], logistik: ["industrie"], rettung: ["klinik"],
+  produktion: ["industrie"], logistik: ["industrie"], rettung: ["pflege"],
 }[b] || []);
 
 /* ==========================================================================
@@ -21,6 +23,10 @@ const paketeFuerBranche = (b) => ({
 export function Pakete({ db, akt }) {
   const [gewaehlt, setGewaehlt] = useState(db.mandanten[0] ? db.mandanten[0].id : null);
   const m = db.mandanten.find((x) => x.id === gewaehlt);
+  const monat = m ? paketTag().slice(0, 7) : null;
+  const tarif = m && monat ? tarifVon(preisversion(preisversionImMonat(m, monat)), tarifImMonat(m, monat)) : null;
+  const tarifInklusive = tarif ? tarif.paketeInklusive || 0 : 0;
+  const kosten = m ? mandantPaketkosten(m, tarifInklusive) : null;
 
   return (
     <div>
@@ -32,7 +38,7 @@ export function Pakete({ db, akt }) {
         <Card>
           <CardHead>Betriebe</CardHead>
           {db.mandanten.map((x) => (
-            <div key={x.id} aria-pressed={x.id === gewaehlt} {...klickbar(() => setGewaehlt(x.id), x.name)}
+            <div key={x.id} aria-pressed={x.id === gewaehlt} {...klickbar(() => setGewaehlt(x.id))}
               style={{ padding: "12px 16px", cursor: "pointer", borderBottom: `1px solid ${C.lineSoft}`,
                 background: x.id === gewaehlt ? C.accentLight : "transparent",
                 borderLeft: x.id === gewaehlt ? `3px solid ${C.accent}` : "3px solid transparent" }}>
@@ -53,6 +59,8 @@ export function Pakete({ db, akt }) {
               const nutzbar = zustand === 5;
               const pilot = pilotAktiv(m);
               const empfohlen = nutzbar && paketeFuerBranche(m.branche).includes(p.id);
+              const kuendigung = !p.pflicht && an ? paketKuendigung(m, p.id) : null;
+              const kuendigungRuecknehmbar = !!kuendigung && !paketGekuendigtZum(m, p.id, paketTag());
               return (
                 <Card key={p.id} style={{ padding: 20, borderColor: an ? C.accent : C.line }}>
                   <div style={{ display: "flex", justifyContent: "space-between", gap: 16, flexWrap: "wrap",
@@ -67,24 +75,43 @@ export function Pakete({ db, akt }) {
                         {p.beschreibung}</div>
                       <div style={{ display: "flex", gap: 6, flexWrap: "wrap", marginTop: 11 }}>
                         {p.merkmale.map((x) => <Pill key={x} size="sm">
-                          {merkmalNutzbar(x) ? x : `${x} (in Vorbereitung)`}</Pill>)}
+                          {merkmalNutzbar(x) ? merkmalName(x) : `${merkmalName(x)} (in Vorbereitung)`}</Pill>)}
                       </div>
                     </div>
                     <div style={{ textAlign: "right", minWidth: 130 }}>
                       {!nutzbar
-                        ? <div style={{ fontSize: 13, color: C.dim }}>In Vorbereitung – Zustand {zustand}:
-                            {" "}{PAKET_ZUSTAENDE[zustand]}. Nicht buchbar, wird nicht berechnet.
+                        ? <div style={{ fontSize: 13, color: C.dim }}>{paketZustandText(zustand, { an, pilot })}
                             {an && pilot && <div>{paketAnzeige(p.id, { pilot: true })}</div>}</div>
                         : p.aufpreis
                         ? <div style={{ fontSize: 19, fontWeight: 650, ...NUM }}>+{eur0(p.aufpreis)}
                             <span style={{ fontSize: 12, color: C.dim, fontWeight: 400 }}> /Monat</span></div>
                         : <div style={{ fontSize: 13, color: C.dim }}>im Grundpreis</div>}
+                      {!p.pflicht && nutzbar && pilot && an && (
+                        <div style={{ fontSize: 12.5, color: C.dim, marginTop: 4 }}>
+                          Pilot – freigeschaltet, nicht berechnet.
+                        </div>)}
                       {/* Unter Zustand 5 lässt sich ein Paket nur im Pilot zubuchen („freigeschaltet, nicht berechnet");
                           ein gebuchtes lässt sich immer abschalten (der Bestand bleibt). */}
                       {!p.pflicht && (nutzbar || an || pilot) && (
                         <div style={{ marginTop: 12 }}>
                           <Schalter an={an} label={`Paket ${p.name}`}
                             onChange={() => akt.setzePaket(m.id, p.id, !an)} />
+                        </div>)}
+                      {!p.pflicht && an && nutzbar && !kuendigung && (
+                        <div style={{ marginTop: 10 }}>
+                          <Btn size="sm" kind="quiet" onClick={() => akt.paketKuendigenZumMonatsende(m.id, p.id)}>
+                            Zum Monatsende kündigen
+                          </Btn>
+                        </div>)}
+                      {kuendigung && (
+                        <div style={{ marginTop: 10, fontSize: 12.5, color: C.dim }}>
+                          gekündigt zum {kuendigung.zum} (aktiv bis {kuendigung.bis})
+                          {kuendigungRuecknehmbar && (
+                            <div style={{ marginTop: 6 }}>
+                              <Btn size="sm" kind="quiet" onClick={() => akt.paketKuendigungZuruecknehmen(m.id, p.id)}>
+                                Kündigung zurücknehmen
+                              </Btn>
+                            </div>)}
                         </div>)}
                       {/* Zustand 5, gebucht, aber ohne Abrechnungsgrund: nicht berechnet, bis der Kunde
                           ausdrücklich zugestimmt hat oder eine vertragliche Grundlage dokumentiert ist. */}
@@ -104,11 +131,17 @@ export function Pakete({ db, akt }) {
             <Card style={{ padding: 20 }}>
               <Rubrik style={{ marginBottom: 10 }}>Monatlicher Aufpreis</Rubrik>
               <div style={{ fontSize: 26, fontWeight: 300, letterSpacing: "-.03em", ...NUM }}>
-                {eur0(paketAufpreisSumme(m))}
+                {eur0(kosten.summe)}
               </div>
               <div style={{ fontSize: 12.5, color: C.dim, marginTop: 8, lineHeight: 1.55 }}>
-                Zusätzlich zur Grundgebühr und den Zugängen. Pakete lassen sich jederzeit zu- und
-                abschalten — abgerechnet wird tagesgenau. Pakete unter Zustand 5 werden nie berechnet.
+                Zusätzlich zur Grundgebühr und den Zugängen. Neue Buchungen werden ab dem Folgemonat
+                monatlich berechnet; Kündigungen wirken zum Monatsende. Im Pilotbetrieb und für noch
+                nicht regulär freigegebene Pakete werden keine Gebühren berechnet.
+                {tarifInklusive > 0 && (kosten.frei.length
+                  ? ` Im Tarif ${tarif.name} inklusive (bereits abgezogen): ${kosten.frei.map((x) => x.name).join(", ")}.`
+                  : ` Im Tarif ${tarif.name} ${tarifInklusive === 1
+                    ? "ist ein Branchenpaket inklusive (wird direkt abgezogen)."
+                    : `sind ${tarifInklusive} Branchenpakete inklusive (werden direkt abgezogen).`}`)}
               </div>
             </Card>
 
@@ -123,7 +156,7 @@ export function Pakete({ db, akt }) {
                     Vertrag weiter (Grundgebühr, Planer, Standorte — außer Status, Sonderpreis oder
                     Aussetzung greifen). Gebuchte Pakete erscheinen als „Pilot – freigeschaltet, nicht
                     berechnet“ mit nutzbaren und noch nicht nutzbaren Funktionen; im Pilot darf der
-                    Betreiber Pakete auch unter Zustand 5 zubuchen.
+                    Betreiber auch noch nicht regulär freigegebene Pakete zubuchen.
                     {pilotAktiv(m) && ` Aktiv seit ${m.preisgestaltung.pilot.seit}.`}
                   </div>
                 </div>

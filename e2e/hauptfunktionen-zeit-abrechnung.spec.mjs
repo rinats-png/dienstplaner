@@ -127,7 +127,7 @@ test.describe.serial("Lokale E2E-Abnahme Hauptfunktionen 2: Stempeln mit Pause, 
     expect([f && f.start, f && f.ende, f && f.pause], "Frühdienst der Vorlage „leer“").toEqual(["06:00", "14:00", 30]);
     const e = m0.einheiten[0].id;
     await schreiben(C.lT, (m) => {
-      m.personen = [...m.personen, person("a1", `Stempel-${MK}`, e, "Ada"), person("a2", `Gegen-${MK}`, e, "Gea")];
+      m.personen = [...m.personen, { ...person("a1", `Stempel-${MK}`, e, "Ada"), personalnummer: "PN-9001" }, person("a2", `Gegen-${MK}`, e, "Gea")];
       m.abweichungen = { ...(m.abweichungen || {}), [`a1|${heute}`]: "F", [`a1|${SONNTAG}`]: "F", [`a2|${VERGANGEN}`]: "F" };
     });
     const ein = await api("/api/einladung", { methode: "POST", token: C.lT, rumpf: { personId: "a1", bestaetigung: { zugangscode: C.l } } });
@@ -199,7 +199,7 @@ test.describe.serial("Lokale E2E-Abnahme Hauptfunktionen 2: Stempeln mit Pause, 
        Nach fachlicher Klärung ggf. umkehren (dann 7,5 hier und in Z4). */
     await expect(zelle(`Stempel-${MK}`, "Sonntag")).toHaveText("8,0");
     await expect(zelle(`Gegen-${MK}`, "Sonntag")).toHaveText("0,0");
-    await expect(zelle(`Gegen-${MK}`, "Gearbeitet"), "06:00–14:00 mit 60 min Pause").toHaveText("7,0");
+    await expect(zelle(`Gegen-${MK}`, "Gearbeitet und geplant"), "06:00–14:00 mit 60 min Pause").toHaveText("7,0");
     /* Prüffall von a1 ist sichtbar gekennzeichnet, nicht still mitgerechnet */
     await expect(page.getByText(/Ist-Zeit zur Prüfung · November 2026/).first()).toBeVisible();
     await seiteZu(page, v);
@@ -224,15 +224,23 @@ test.describe.serial("Lokale E2E-Abnahme Hauptfunktionen 2: Stempeln mit Pause, 
     expect(downloads, "abgebrochen: kein Download").toBe(0);
     /* bestätigen → CSV */
     rf.abbrechen(false);
-    const [datei] = await Promise.all([page.waitForEvent("download"), page.getByRole("button", { name: "Export", exact: true }).click()]);
-    expect(datei.suggestedFilename()).toBe(`zuschlaege_${YM}.csv`);
+    /* Mit ungeprüften Ist-Zeiten zuerst die Begleitdatei (Entscheidung 14.12.2026 Nr. 6), dann die CSV. */
+    const ladungen = (endung) => page.waitForEvent("download", (d) => d.suggestedFilename().endsWith(endung));
+    const [begleit, datei] = await Promise.all([ladungen("_ungeprueft.txt"), ladungen(".csv"),
+      page.getByRole("button", { name: "Export", exact: true }).click()]);
+    expect(datei.suggestedFilename()).toBe(`zuschlaege_VORLAEUFIG_mit_Planzeit_${YM}.csv`);
+    expect(begleit.suggestedFilename()).toBe(`zuschlaege_VORLAEUFIG_mit_Planzeit_${YM}_ungeprueft.txt`);
+    const liste = await readFile(await begleit.path(), "utf8");
+    expect(liste).toContain(`Begleitdatei zu ${datei.suggestedFilename()}`);
+    expect(liste).toContain("Personalnummer;Nachname;Vorname;Datum;Prüfstand");
+    console.log("Z4 Begleitdatei:\n" + liste);
     const csv = (await readFile(await datei.path(), "utf8")).replace(/^\uFEFF/, "").split("\n");
-    expect(csv[0].split(";").slice(0, 8)).toEqual(["Nachname", "Vorname", "Personalnummer", "Gearbeitet", "Nacht", "Sonntag", "Feiertag", "Samstag"]);
+    expect(csv[0].split(";").slice(0, 8)).toEqual(["Nachname", "Vorname", "Personalnummer", "Gearbeitet und geplant", "Nacht", "Sonntag", "Feiertag", "Samstag"]);
     const zeileVon = (n) => (csv.find((z) => z.startsWith(`${n};`)) || "").split(";");
     const a1 = zeileVon(`Stempel-${MK}`), a2 = zeileVon(`Gegen-${MK}`);
-    expect(a1.slice(0, 3)).toEqual([`Stempel-${MK}`, "Ada", "a1"]);
+    expect(a1.slice(0, 3), "Personalnummer, nicht die interne Kennung").toEqual([`Stempel-${MK}`, "Ada", "PN-9001"]);
     expect(a1[5], "Sonntag a1 (B-Z3: ohne Pausenabzug; nach fachlicher Klärung ggf. umkehren)").toBe("8,0");
-    expect(a2.slice(0, 6), "a2: 7,0 h, kein Sonntag").toEqual([`Gegen-${MK}`, "Gea", "a2", "7,0", "0,0", "0,0"]);
+    expect(a2.slice(0, 6), "a2: 7,0 h, kein Sonntag").toEqual([`Gegen-${MK}`, "Gea", "", "7,0", "0,0", "0,0"]);
     /* Blatt zum Gegenlesen: der offene Prüffall steht darin (Planzeit vorläufig), nichts als bestätigt ausgegeben */
     await reiter(page, "Lohnausgabe").click();
     const [blatt] = await Promise.all([page.waitForEvent("download"), page.getByRole("button", { name: "Blatt zum Gegenlesen" }).click()]);

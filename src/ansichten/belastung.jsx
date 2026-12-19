@@ -1,23 +1,25 @@
 /* WP-39: aus src/App.jsx herausgeloest (Text unveraendert). */
 import { useState, useMemo } from "react";
 import { C } from "../farben.js";
-import { Leer, Card, CardHead, Lab, Avatar, Seg, H1, Pill } from "../ui/bausteine.jsx";
+import { Leer, Card, Avatar, Seg, H1, Pill } from "../ui/bausteine.jsx";
 import { NUM } from "../ui/thema.js";
 import { zahl } from "../lib/format.js";
 import { Sparkline, Fortschritt, Erklaerkasten } from "../gestalt/bausteine.jsx";
-import { Kennzahlen, Leitraster, Seitenkarte, Punkt } from "../gestalt/ansichten.jsx";
-import { ERMUEDUNG_STUFEN, ermuedungsBild } from "../lib/belastung.js";
+import { Kennzahlen, Leitraster, Seitenkarte } from "../gestalt/ansichten.jsx";
+import { UebersichtStil } from "../komponenten/uebersichten.jsx";
+import { Icon } from "../gestalt/icons.jsx";
+import { ERMUEDUNG_STUFEN, belastungNurBereich, belastungsBildFuerSitz } from "../lib/belastung.js";
 
 
 /* ==========================================================================
-   BELASTUNG — Ansicht für Planung und Leitung
+   BELASTUNG — Ansicht für Planung und Leitung (und Schichtverantwortung für den eigenen Bereich)
    Wer trägt gerade zu viel? Nicht als Sperre, sondern als Hinweis vor der
    nächsten Planungsrunde.
    ========================================================================== */
 export function Belastung({ sitz, akt, gehZu }) {
-  const m = sitz.mandant;
+  const nurBereich = belastungNurBereich(sitz);
   const [tage, setTage] = useState(28);
-  const bild = useMemo(() => ermuedungsBild(m, tage), [m, tage]);
+  const bild = useMemo(() => belastungsBildFuerSitz(sitz, tage), [sitz, tage]);
   const [offen, setOffen] = useState(null);
 
   const zaehl = {
@@ -48,38 +50,37 @@ export function Belastung({ sitz, akt, gehZu }) {
           <Card><Leer titel="Keine Daten"
             text="Sobald Dienste geplant und gefahren wurden, entsteht hier das Bild." /></Card>
         ) : (
-          <Card>
-            <CardHead right={<Lab>nach Belastung geordnet</Lab>}>Personen</CardHead>
-            {bild.map(({ person: p, e }, i) => {
+          /* Referenz 32: je Person eine Karte (Kürzel, Name, Dienste · Nachtanteil · Serie, Stufe, Punktebalken mit Zahl);
+             ein Klick klappt die Gründe in der Karte auf. Leitung/Planung nach Belastung; Schichtverantwortung nach Namen (R-03). */
+          <div className="kartenraster" role="list" aria-label={nurBereich ? "Personen deines Bereichs, nach Namen geordnet" : "Personen, nach Belastung geordnet"}>
+            {bild.map(({ person: p, e }) => {
               const st = ERMUEDUNG_STUFEN[e.stufe];
               const auf = offen === p.id;
+              const ton = e.stufe === "hoch" ? "danger" : e.stufe === "erhoeht" ? "warn" : "ok";
               return (
-                <div key={p.id} style={{ borderBottom: i < bild.length - 1
-                  ? `1px solid ${C.lineSoft}` : "none" }}>
-                  <button onClick={() => setOffen(auf ? null : p.id)} aria-expanded={auf}
-                    style={{ display: "flex", alignItems: "center", gap: 14, width: "100%",
-                      padding: "13px var(--pad-x)", border: "none", cursor: "pointer",
-                      textAlign: "left", fontFamily: "inherit", color: C.text,
-                      background: e.stufe === "hoch" ? C.dangerLight
-                        : e.stufe === "erhoeht" ? C.warnLight : "transparent" }}>
-                    <Avatar person={p} size="sm" />
-                    <span style={{ flex: 1, minWidth: 0 }}>
-                      <span style={{ display: "block", fontSize: 14.5, fontWeight: 550 }}>
-                        {p.nachname}, {p.vorname}</span>
-                      <span style={{ display: "block", fontSize: 12.5, color: C.dim, marginTop: 3 }}>
-                        {zahl(e.dienste)} Dienste · {e.nachtanteil} % nachts
-                        {e.serie > 0 ? ` · längste Serie ${e.serie} Tage` : ""}</span>
+                <div key={p.id} role="listitem" className={`karte kachel-karte${auf ? " kachel-karte-breit" : ""}`}>
+                  <button type="button" className="kachel-karte-knopf" onClick={() => setOffen(auf ? null : p.id)} aria-expanded={auf}>
+                    <span className="kachel-karte-kopf">
+                      <Avatar person={p} size="sm" />
+                      <span style={{ flex: 1, minWidth: 0 }}>
+                        <span style={{ display: "block", fontSize: 14.5, fontWeight: 640 }}>
+                          {p.vorname} {p.nachname}</span>
+                        <span style={{ display: "block", fontSize: 12.5, color: C.dim, marginTop: 2 }}>
+                          {zahl(e.dienste)} Dienste · {e.nachtanteil} % nachts
+                          {e.serie > 0 ? ` · Serie ${e.serie}` : ""}</span>
+                      </span>
+                      <Pill size="sm" tone={st.ton}>{st.label}</Pill>
                     </span>
-                    {/* Ein Balken sagt mehr als eine Zahl */}
-                    <span style={{ width: 110, flexShrink: 0 }}>
-                      <Fortschritt wert={Math.min(100, e.punkte)} hoehe={7}
-                        ton={e.stufe === "hoch" ? "danger" : e.stufe === "erhoeht" ? "warn" : "ok"}
-                        label={`Belastung ${Math.round(e.punkte)} von 100 Punkten`} /></span>
-                    <Pill size="sm" tone={st.ton}>{st.label}</Pill>
+                    <span style={{ display: "flex", alignItems: "center", gap: 12 }}>
+                      <span style={{ flex: 1 }}>
+                        <Fortschritt wert={Math.min(100, e.punkte)} hoehe={8} ton={ton}
+                          label={`Belastung ${Math.round(e.punkte)} von 100 Punkten`} /></span>
+                      <span aria-hidden="true" style={{ fontSize: 13.5, fontWeight: 660, minWidth: 26, textAlign: "right", ...NUM }}>{Math.round(e.punkte)}</span>
+                    </span>
                   </button>
 
                   {auf && (
-                    <div style={{ padding: "0 var(--pad-x) 20px 62px" }}>
+                    <div>
                       <div style={{ fontSize: 13.5, color: C.dim, lineHeight: 1.6,
                         marginBottom: 14 }}>{st.text}</div>
                       {e.gruende.length === 0 ? (
@@ -89,8 +90,8 @@ export function Belastung({ sitz, akt, gehZu }) {
                         <div style={{ display: "grid", gap: 9 }}>
                           {e.gruende.map((g, gi) => (
                             <div key={gi} style={{ display: "flex", alignItems: "center", gap: 12,
-                              fontSize: 13.5 }}>
-                              <span style={{ minWidth: 200, fontWeight: 550 }}>{g.was}</span>
+                              fontSize: 13.5, flexWrap: "wrap" }}>
+                              <span style={{ minWidth: 180, fontWeight: 550 }}>{g.was}</span>
                               <span style={{ flex: 1, color: C.dim }}>{g.wert}</span>
                               <span style={{ color: C.dim, ...NUM }}>+{g.punkte}</span>
                             </div>))}
@@ -105,10 +106,10 @@ export function Belastung({ sitz, akt, gehZu }) {
                     </div>)}
                 </div>);
             })}
-          </Card>)}
+          </div>)}
         seite={<>
           {bild.length > 0 && (
-            <Seitenkarte titel="Verteilung im Betrieb" sub="Personen je Punktebereich, von 0 bis 100.">
+            <Seitenkarte titel={nurBereich ? "Verteilung im Bereich" : "Verteilung im Betrieb"} sub="Personen je Punktebereich, von 0 bis 100.">
               <Sparkline art="saeulen" hoehe={70} hervor={10}
                 daten={Array.from({ length: 10 }, (_, k) => bild.filter((x) =>
                   Math.min(99, Math.floor(x.e.punkte)) >= k * 10 && Math.min(99, Math.floor(x.e.punkte)) < (k + 1) * 10).length)}
@@ -116,15 +117,24 @@ export function Belastung({ sitz, akt, gehZu }) {
               <div style={{ display: "flex", justifyContent: "space-between", fontSize: 11.5, color: C.dim, marginTop: 6 }}>
                 <span>0 Punkte</span><span>100 Punkte</span></div>
             </Seitenkarte>)}
-          <Seitenkarte titel="Was die Stufen bedeuten">
-            {Object.entries(ERMUEDUNG_STUFEN).map(([id, st]) => (
-              <div key={id} style={{ marginBottom: 12 }}>
-                <div style={{ display: "flex", alignItems: "center", gap: 8, fontSize: 13.5 }}>
-                  <Punkt ton={st.ton || "ok"} /><b>{st.label}</b>
-                  <span style={{ fontSize: 12, color: C.dim }}>ab {st.ab} Punkte</span></div>
-                <div style={{ fontSize: 12.5, color: C.dim, lineHeight: 1.5, marginTop: 3, paddingLeft: 16 }}>{st.text}</div>
-              </div>))}
-          </Seitenkarte>
+          {/* Referenz 32: Legende als dunkle Karte (Bausteine aus komponenten/uebersichten.jsx), je Stufe eine Zeile mit Schwelle. */}
+          <UebersichtStil />
+          <section className="uv-k dunkel" aria-label="Was die Stufen bedeuten" style={{ marginBottom: 16 }}>
+            <div className="uv-kopf">
+              <span className="uv-chip" aria-hidden="true"><Icon n="saeulen" size={18} /></span>
+              <div><h2>Was die Stufen bedeuten</h2><small>Punkte 0 bis 100</small></div>
+            </div>
+            <div style={{ display: "grid", gap: 8 }}>
+              {Object.entries(ERMUEDUNG_STUFEN).map(([id, st]) => (
+                <div key={id} className="stufenzeile">
+                  <span className="uv-pill" style={{ flex: "none" }}>ab {st.ab}</span>
+                  <div style={{ minWidth: 0 }}>
+                    <b style={{ fontSize: 13.5 }}>{st.label}</b>
+                    <div className="uv-leise" style={{ fontSize: 12.5, lineHeight: 1.45, marginTop: 2 }}>{st.text}</div>
+                  </div>
+                </div>))}
+            </div>
+          </section>
           <Erklaerkasten>
             Die Bewertung sperrt niemanden. Wer sperrt, wo das Gesetz es nicht verlangt,
             erzeugt Umgehungen — und dann steht die Belastung nirgends mehr. Sie ist als

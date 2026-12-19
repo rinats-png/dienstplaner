@@ -1,5 +1,5 @@
 /* WP-39: aus src/App.jsx herausgeloest (Text unveraendert). */
-import { useState } from "react";
+import { useState, useEffect } from "react";
 import * as SP from "../speicher.js";
 import { C } from "../farben.js";
 import { Card, CardHead, Lab, Schalter, Btn, Inp, Sel, Seg, H1, Pill } from "../ui/bausteine.jsx";
@@ -12,13 +12,23 @@ import { darf } from "../lib/berechtigung.js";
 import { ROLLEN } from "../lib/rollen.js";
 import { ZUSTELLARTEN, zustellwege } from "../lib/zustellung.js";
 import { kommendeWeckzeiten } from "../lib/verfuegbarkeit.js";
-import { tourKapitel, tourStand } from "../lib/tour.js";
+import { tourKapitel, tourStand, ohnePersonenbezug } from "../lib/tour.js";
+
+/* W197 (B4): Zugang ohne Personenbezug — nichts, was sich der Schalter merken könnte. */
+export const TOUR_OHNE_PERSON_TEXT = "Dein Zugang ist keiner Person zugeordnet. Die Tour startet deshalb nicht von selbst; "
+  + "mit „Starten“ läuft sie jederzeit für diese Sitzung.";
 import { NAV_KUNDE, ansichtErlaubt } from "../app/navigation.js";
 import { useTour } from "./tourleiste.jsx";
 import { InterneVorgaben } from "./vorgaben.jsx";
+import { RuhezeitAbs2Karte } from "../app/ruhezeit-abs2.jsx";
 import { MailBestaetigung } from "./mailbestaetigung.jsx";
 import { KiSteuerung } from "./ki-steuerung.jsx";
+import { EntwurfsmodellSteuerung } from "./entwurfsmodell-steuerung.jsx";
+import { Governance } from "./intelligence/Governance.jsx";
 import { PlanerSteuerung } from "./planer-steuerung.jsx";
+import { UebersichtStil } from "../komponenten/uebersichten.jsx";
+import { KalenderUmstellung } from "../komponenten/kalender-umstellung.jsx";
+import { VertragsunterlagenKarte, SelbstbuchungKarte } from "./lohnfreigabe-freigaben.jsx";
 
 
 /* ==========================================================================
@@ -36,11 +46,14 @@ export function Einstellungen({ sitz, akt, gehZu }) {
   const st = tourStand(p, rolleId, tour);
   const t = (tour || {})[rolleId] || (tour || {}).mitarbeiter;
   const [gespeichert, setGespeichert] = useState(null);
+  const [mail, setMail] = useState(p.email || "");
+  useEffect(() => { setMail(p.email || ""); }, [p.id, p.email]);
   const melde = (was) => { setGespeichert(was); setTimeout(() => setGespeichert(null), 2200); };
   /* Sicherungen (WP-25): Was die Rolle darf, sagt der Server über den
      Zugang (rolle aus dem Zugangscode), nicht die Rolle der Person im Plan. */
   const serverRolle = (SP.zugangsdaten() || {}).rolle || null;
   const [sicherungsRunde, setSicherungsRunde] = useState(0);
+  const [sichert, setSichert] = useState(false);
   /* Eine schlichte Rückmeldung am oberen Rand — die Anwendung hat dafür
      keinen eigenen Baustein, und für zwei Zeilen lohnt keiner. */
   const Hinweis = ({ children }) => <div role="status" className="toast">{children}</div>;
@@ -52,12 +65,11 @@ export function Einstellungen({ sitz, akt, gehZu }) {
   const Zeile = ({ titel, text, children }) => {
     const kennung = `einst-${String(titel).replace(/[^a-zA-Z0-9]+/g, "-").toLowerCase()}`;
     return (
-      <div style={{ display: "flex", gap: 20, padding: "18px var(--pad-x)",
-        borderBottom: `1px solid ${C.lineSoft}`, alignItems: "flex-start", flexWrap: "wrap" }}>
-        <div style={{ flex: 1, minWidth: 220 }}>
-          <div id={kennung} style={{ fontSize: 14.5, fontWeight: 600 }}>{titel}</div>
-          {text && <div style={{ fontSize: 13, color: C.dim, marginTop: 4, lineHeight: 1.55 }}>
-            {text}</div>}
+      /* Designreferenz 39: jede Einstellung als getönte Kachel (uv-einst-zeile, uebersichten-stil.js). */
+      <div className="uv-einst-zeile">
+        <div style={{ flex: 1, minWidth: 180 }}>
+          <div id={kennung} className="titel">{titel}</div>
+          {text && <div className="text">{text}</div>}
         </div>
         <div role="group" aria-labelledby={kennung} style={{ flexShrink: 0, maxWidth: "100%" }}>{children}</div>
       </div>);
@@ -72,7 +84,9 @@ export function Einstellungen({ sitz, akt, gehZu }) {
 
       {gespeichert && <Hinweis>{gespeichert}</Hinweis>}
 
-      <div className="spalten2">
+      {/* Designreferenz 39: drei Spalten — Darstellung | Benachrichtigungen | CENTRIC Intelligence. */}
+      <UebersichtStil />
+      <div className="uv-spalten3">
       <div>
       {/* ------------------------- Darstellung ------------------------- */}
       <Card>
@@ -121,15 +135,17 @@ export function Einstellungen({ sitz, akt, gehZu }) {
         <Zeile titel="Anmeldeadresse"
           text="Unter dieser Adresse erreichen dich Mitteilungen. Eine Änderung wird dem Betreiber angezeigt.">
           <div style={{ display: "flex", gap: 9, alignItems: "center", flexWrap: "wrap" }}>
-            <Inp type="email" defaultValue={p.email || ""} id="ein-mail" aria-label="Anmeldeadresse"
+            <Inp type="email" value={mail} onChange={(e) => setMail(e.target.value)} id="ein-mail" aria-label="Anmeldeadresse"
               placeholder="name@betrieb.de" style={{ minWidth: 0, flex: "1 1 200px" }} />
-            <Btn size="sm" onClick={() => {
-              const el = document.getElementById("ein-mail");
-              if (!el) return;
-              const wert = el.value.trim();
+            <Btn size="sm" onClick={async () => {
+              const wert = mail.trim();
               if (wert && !wert.includes("@")) { melde("Das sieht nicht nach einer Adresse aus."); return; }
-              akt.setzeAnmeldeadresse(wert);
-              melde("Adresse geändert.");
+              if (wert === (p.email || "")) { melde("Keine Änderung."); return; }
+              try {
+                if ((await akt.setzeAnmeldeadresse(wert)) === true) melde("Adresse geändert.");
+              } catch {
+                melde("Adresse konnte nicht geändert werden.");
+              }
             }}>Übernehmen</Btn>
           </div>
         </Zeile>
@@ -161,12 +177,13 @@ export function Einstellungen({ sitz, akt, gehZu }) {
               {st.gesehen.length ? "Von vorn" : "Starten"}</Btn>
           </div>
         </Zeile>
+        {ohnePersonenbezug(sitz) ? <Zeile titel="Beim Anmelden anzeigen" text={TOUR_OHNE_PERSON_TEXT} /> : (
         <Zeile titel="Beim Anmelden anzeigen"
           text="Solange die Tour nicht abgeschlossen ist, startet sie beim Öffnen von selbst.">
           <Schalter an={!st.unterdrueckt} label="Tour beim Anmelden"
             onChange={(v) => { akt.setzeTourAnzeige(v);
               melde(v ? "Tour wird wieder angezeigt." : "Tour wird nicht mehr angezeigt."); }} />
-        </Zeile>
+        </Zeile>)}
         {st.fertig && (
           <Zeile titel="Abgeschlossen"
             text="Du hast die Tour vollständig durchlaufen. Sie lässt sich jederzeit erneut starten.">
@@ -195,6 +212,13 @@ export function Einstellungen({ sitz, akt, gehZu }) {
         </div>
       </Card>)}
 
+      {/* W80 F6: Leitung ohne eigene Kalenderkarte — Hinweis zu alten Kalender-Links im Betrieb (Zahl kommt nur für die Leitung; ohne Hinweis keine leere Karte). */}
+      {sitz.mandant && sitz.person && sitz.person.imSchichtdienst === false && serverRolle === "leitung" && (
+        <KalenderUmstellung titel="Kalender-Links" />)}
+
+      {sitz.mandant && serverRolle === "leitung" && SP.angemeldet() && <VertragsunterlagenKarte />}
+      {sitz.mandant && serverRolle === "leitung" && SP.angemeldet() && <SelbstbuchungKarte />}
+
       {/* ------------------- Kalender und Weckzeiten ------------------- */}
       {sitz.mandant && sitz.person && sitz.person.imSchichtdienst !== false && (
         <Card>
@@ -206,16 +230,18 @@ export function Einstellungen({ sitz, akt, gehZu }) {
               : "Abonniere deinen Plan in Apple, Google oder Outlook. Er aktualisiert sich dann von selbst — du musst nichts abtippen."}>
             <div style={{ display: "flex", gap: 9 }}>
               {p.kalenderVerweis && (
-                <Btn size="sm" onClick={() => {
-                  try { navigator.clipboard.writeText(p.kalenderVerweis); melde("Verweis kopiert."); }
+                <Btn size="sm" onClick={async () => {
+                  try { await navigator.clipboard.writeText(p.kalenderVerweis); melde("Verweis kopiert."); }
                   catch { melde("Kopieren nicht möglich."); }
                 }}>Verweis kopieren</Btn>)}
               <Btn size="sm" kind={p.kalenderVerweis ? undefined : "primary"}
-                onClick={async () => { await akt.kalenderEinrichten();
+                onClick={async () => { if (await akt.kalenderEinrichten() !== false)
                   melde(p.kalenderVerweis ? "Neuer Verweis erzeugt." : "Kalender eingerichtet."); }}>
                 {p.kalenderVerweis ? "Neu erzeugen" : "Einrichten"}</Btn>
             </div>
           </Zeile>
+          {/* W80 F6: Umstellung alter Kalender-Links — nur wenn der Server sie meldet (Schalter, eigener Altlink). */}
+          <KalenderUmstellung neuErzeugen={akt.kalenderEinrichten} melde={melde} />
 
           {p.kalenderVerweis && (<>
             <Zeile titel="Dein Verweis"
@@ -227,7 +253,7 @@ export function Einstellungen({ sitz, akt, gehZu }) {
             </Zeile>
             <Zeile titel="Abschalten"
               text="Der Verweis wird ungültig, abonnierte Kalender leeren sich.">
-              <Btn size="sm" onClick={async () => { await akt.kalenderLoeschen();
+              <Btn size="sm" onClick={async () => { if (await akt.kalenderLoeschen() !== false)
                 melde("Kalender abgeschaltet."); }}>Entfernen</Btn>
             </Zeile>
           </>)}
@@ -273,8 +299,7 @@ export function Einstellungen({ sitz, akt, gehZu }) {
 
           <Zeile titel="Verfügbarkeit teilen"
             text="Zeigt der Familie nur, wann du frei bist — keine Dienstart, kein Ort, kein Betriebsname.">
-            <Btn size="sm" onClick={() => { akt.verfuegbarkeitTeilen(14);
-              melde("Übersicht in die Zwischenablage kopiert."); }}>
+            <Btn size="sm" onClick={() => akt.verfuegbarkeitTeilen(14)}>
               Nächste 14 Tage</Btn>
           </Zeile>
         </Card>)}
@@ -285,7 +310,7 @@ export function Einstellungen({ sitz, akt, gehZu }) {
         <CardHead>Deine Daten</CardHead>
         <Zeile titel="Auskunft nach Artikel 15"
           text="Alles, was über dich gespeichert ist, als Datei.">
-          <Btn size="sm" onClick={() => { akt.auskunftErzeugen(p.id); melde("Auskunft erzeugt."); }}>
+          <Btn size="sm" onClick={() => akt.auskunftErzeugen(p.id)}>
             Erzeugen</Btn>
         </Zeile>
         <Zeile titel="Was gespeichert wird"
@@ -312,7 +337,7 @@ export function Einstellungen({ sitz, akt, gehZu }) {
           text={SP.pushMoeglich()
             ? "Bei kurzfristigen Änderungen wirst du sofort unterrichtet."
             : "Dieses Gerät unterstützt keine Mitteilungen. Auf dem iPhone muss CENTRIC dafür auf dem Startbildschirm liegen."}>
-          <Schalter an={SP.pushErlaubt()} label="Mitteilungen"
+          <Schalter an={SP.pushAktiv()} label="Mitteilungen"
             onChange={(v) => akt.pushUmschalten(v)} />
         </Zeile>
         {/* E-9: Bestätigung der eigenen E-Mail-Adresse (nur wenn der Server den Weg anbietet). */}
@@ -327,7 +352,7 @@ export function Einstellungen({ sitz, akt, gehZu }) {
             </Zeile>);
         })}
         {Object.entries(ZUSTELLARTEN).map(([id, a]) => {
-          const w = zustellwege(p, id);
+          const w = zustellwege(p, id, SP.pushAktiv());
           return (
             <Zeile key={id} titel={a.titel} text={a.text}>
               <div style={{ display: "flex", gap: 8 }}>
@@ -357,15 +382,23 @@ export function Einstellungen({ sitz, akt, gehZu }) {
           </Zeile>}
           <Zeile titel="Sicherung anlegen"
             text="Legt eine Kopie des heutigen Standes an. Zurückspielen kann die Leitung unten unter „Sicherungen“.">
-            <Btn size="sm" onClick={async () => { if (await akt.sicherungAnlegen()) melde("Sicherung angelegt."); setSicherungsRunde((n) => n + 1); }}>
-              Jetzt sichern</Btn>
+            <Btn size="sm" disabled={sichert} onClick={async () => { setSichert(true);
+              try { if (await akt.sicherungAnlegen()) melde("Sicherung angelegt."); } finally { setSichert(false); }
+              setSicherungsRunde((n) => n + 1); }}>
+              {sichert ? "Wird gesichert …" : "Jetzt sichern"}</Btn>
           </Zeile>
         </Card>)}
 
       {/* WP-I4: interne Vorgaben — verwalten nur org.edit (Leitung, Kundenrolle), lesen die Planung; die Komponente und der Server entscheiden ebenso. */}
       {sitz.mandant && <InterneVorgaben sitz={sitz} akt={akt} />}
+      {sitz.mandant && <RuhezeitAbs2Karte sitz={sitz} akt={akt} />}
       {/* WP-I16 Teil 1: Steuerung und Transparenz; ohne Prozessschalter nur „nicht verfügbar“, für Beschäftigte nichts. */}
+      </div>
+      <div>
       {sitz.mandant && sitz.rolle !== "betreiber" && <KiSteuerung sitz={sitz} akt={akt} />}
+      {/* WP-23 Option C (P18, A-4): Freigabemodell mit Entwurf je Betrieb — Nachweis, Einschalten, Migration; nur Leitung (schaltet) und Planung (sieht). */}
+      {sitz.mandant && sitz.rolle !== "betreiber" && <EntwurfsmodellSteuerung sitz={sitz} akt={akt} />}
+      {sitz.mandant && sitz.rolle !== "betreiber" && SP.angemeldet() && <Governance sitz={sitz} />}
       {sitz.mandant && sitz.rolle !== "betreiber" && <PlanerSteuerung sitz={sitz} akt={akt} />}
 
       {/* ------------- Sicherungen: Liste und Zurückspielen (WP-25) ------------- */}
