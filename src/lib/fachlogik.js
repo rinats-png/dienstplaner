@@ -4230,6 +4230,15 @@ export function freezeZeilen(m, ym) {
     + `Bitte prüfen, ob der eingefrorene Übertrag noch der des Jahres ${ym.slice(0, 4)} war; nichts umgerechnet.`, "");
   if (h.rechenstand !== undefined) aus.push(`HINWEIS: Abschluss mit Rechenstand ${h.rechenstand ?? "unbekannt"} — die Software rechnet heute anders. `
     + "Die eingefrorenen Werte gelten unverändert.", "");
+  /* W27-UI: Schema-3-Bereitschafts-Hinweise (nicht blockierend, CSV unverändert 8-spaltig). */
+  if (h.bereitschaftKontoOhneGrundlage && h.bereitschaftKontoOhneGrundlage.length) aus.push(
+    `HINWEIS: Bereitschaft im Stundenkonto ohne gültige Grundlage — nicht angerechnet (0 h) für `
+    + `${h.bereitschaftKontoOhneGrundlage.length === 1 ? "1 Person" : `${h.bereitschaftKontoOhneGrundlage.length} Personen`}:`,
+    ...h.bereitschaftKontoOhneGrundlage.map((x) => `${name(x)} (${x.anzahl} ${x.anzahl === 1 ? "Tag" : "Tage"})`), "");
+  if (h.bereitschaftUngeklaert && h.bereitschaftUngeklaert.length) aus.push(
+    `HINWEIS: Bereitschaft ungeklärt (Stufe oder Faktor fehlt — mit 0 h gewertet, bitte prüfen) für `
+    + `${h.bereitschaftUngeklaert.length === 1 ? "1 Person" : `${h.bereitschaftUngeklaert.length} Personen`}:`,
+    ...h.bereitschaftUngeklaert.map((x) => `${name(x)} (${x.anzahl} ${x.anzahl === 1 ? "Eintrag" : "Einträge"})`), "");
   return aus;
 }
 
