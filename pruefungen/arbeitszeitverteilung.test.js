@@ -221,10 +221,12 @@ describe("Wertform und Schreibweg", () => {
     expect(azvWertFehler(undefined)).toBeNull();
     expect(azvWertFehler(null)).toBeNull();
     expect(azvWertFehler([{ ab: "2026-01-01", tage: [0, 2], stunden: { 0: 8, 2: 4 } }])).toBeNull();
-    for (const w of [{}, [{ ab: "2026-13-01", tage: [0] }], [{ ab: "2026-01-01", tage: [] }], [{ ab: "2026-01-01", tage: [0, 0] }],
+    for (const w of [{}, [{ ab: "2026-13-01", tage: [0] }], [{ ab: "2026-02-31", tage: [0] }], [{ ab: "2026-02-29", tage: [0] }],
+      [{ ab: "2026-04-31", tage: [0] }], [{ ab: "2026-01-01", tage: [] }], [{ ab: "2026-01-01", tage: [0, 0] }],
       [{ ab: "2026-01-01", tage: [7] }], [{ ab: "2026-01-01", tage: [0], stunden: { 1: 8 } }], [{ ab: "2026-01-01", tage: [0], stunden: { 0: 0 } }],
       [{ ab: "2026-01-01", tage: [0], x: 1 }], [{ ab: "2026-01-01", tage: [0] }, { ab: "2026-01-01", tage: [1] }]])
       expect(azvWertFehler(w)).toBeTruthy();
+    expect(azvWertFehler([{ ab: "2024-02-29", tage: [0] }])).toBeNull();
     expect(azvWochensumme({ ab: "2026-01-01", tage: [0, 2, 4] }, 24)).toBe(24);
   });
 
