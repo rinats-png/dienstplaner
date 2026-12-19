@@ -42,6 +42,14 @@ const RL_CODES = [
   { id: "sonstige", label: "Sonstige" },
 ];
 
+const MAHN_LABEL = {
+  keine: "Kein Mahnstatus",
+  hinweis_entwurf: "Hinweis (Entwurf)",
+  mahnung_1_entwurf: "1. Mahnung (Entwurf)",
+  mahnung_2_entwurf: "2. Mahnung (Entwurf)",
+  geklaert: "Geklärt",
+};
+
 const MAHN_OPTIONS = [
   { id: "hinweis_entwurf", label: "Hinweis (Entwurf)" },
   { id: "mahnung_1_entwurf", label: "1. Mahnung (Entwurf)" },
@@ -329,7 +337,7 @@ export function ZahlungsstatusKarte({ modus = "kunde", mandanten = [], headers =
                   </span>
                   {rl && (
                     <div role="alert" className="c15-zahl-warnung">
-                      <strong>Rücklastschrift ({rl.grundcode})</strong> am {rl.datum} · Mahnstatus: {r.mahnstatus || rl.mahnstatus}
+                      <strong>Rücklastschrift ({rl.grundcode})</strong> am {rl.datum} · Mahnstatus: {MAHN_LABEL[r.mahnstatus || rl.mahnstatus] || r.mahnstatus || rl.mahnstatus || "Kein Mahnstatus"}
                       {rl.hinweis ? ` — ${rl.hinweis}` : ""}
                     </div>
                   )}
