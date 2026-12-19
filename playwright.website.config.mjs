@@ -8,8 +8,10 @@ import { WEBSITE_SPEC } from "./e2e/website.mjs";
 /* W247: Jeder Prüfserver dieser Suite lauscht nur auf loopback. */
 process.env.CENTRIC_LAUSCHADRESSE = "127.0.0.1";
 
-const OUTPUT_DIR = process.env.E2E_OUTPUT_DIR || `./e2e/ergebnisse/website-${process.pid}`;
-const ERGEBNIS_DATEI = process.env.E2E_ERGEBNIS || `e2e/ergebnisse/ergebnis-website-${process.pid}.json`;
+/* W37: Laufkennung einmalig im Hauptprozess setzen, damit JSON-Bericht und Worker-Fehlerartefakte übereinstimmen. */
+const LAUF_ID = (process.env.E2E_LAUF_ID ||= `${process.pid}-${Date.now()}`);
+const OUTPUT_DIR = process.env.E2E_OUTPUT_DIR || `./e2e/ergebnisse/website-${LAUF_ID}`;
+const ERGEBNIS_DATEI = process.env.E2E_ERGEBNIS || `e2e/ergebnisse/ergebnis-website-${LAUF_ID}.json`;
 
 export default defineConfig({
   testDir: "./e2e",

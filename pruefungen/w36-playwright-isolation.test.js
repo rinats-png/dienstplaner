@@ -108,40 +108,44 @@ describe("W36: e2e/eigenserver.mjs und Abgrenzung in playwright.config.mjs", () 
 });
 
 describe("W36: Dauerhafte Repo-Konfigurationen und package.json-Skripte", () => {
-  it("playwright.eigenserver.config.mjs: kein globalSetup, loopback, workers: 1, Projekte 1024x768 + 390x844, pid-isoliertes outputDir & ergebnis", () => {
+  it("playwright.eigenserver.config.mjs: kein globalSetup, loopback, workers: 1, Projekte 1024x768 + 390x844, lauf-id-isoliertes outputDir & ergebnis", () => {
     expect(eigenserverKonfig.globalSetup).toBeUndefined();
     expect(eigenserverKonfig.workers).toBe(1);
     expect(eigenserverKonfig.fullyParallel).toBe(false);
     expect(eigenserverKonfig.projects.map((p) => p.name)).toEqual(["1024x768", "390x844"]);
-    expect(eigenserverKonfig.outputDir).toBe(process.env.E2E_OUTPUT_DIR || `./e2e/ergebnisse/eigenserver-${process.pid}`);
+    expect(process.env.E2E_LAUF_ID).toBeTruthy();
+    expect(eigenserverKonfig.outputDir).toBe(process.env.E2E_OUTPUT_DIR || `./e2e/ergebnisse/eigenserver-${process.env.E2E_LAUF_ID}`);
     const jsonRep = eigenserverKonfig.reporter.find((r) => Array.isArray(r) && r[0] === "json");
-    expect(jsonRep?.[1]?.outputFile).toBe(process.env.E2E_ERGEBNIS || `e2e/ergebnisse/ergebnis-eigenserver-${process.pid}.json`);
+    expect(jsonRep?.[1]?.outputFile).toBe(process.env.E2E_ERGEBNIS || `e2e/ergebnisse/ergebnis-eigenserver-${process.env.E2E_LAUF_ID}.json`);
     expect(eigenserverKonfig.use).toMatchObject({ trace: "off", video: "off", screenshot: "off", serviceWorkers: "block" });
     const src = lies("playwright.eigenserver.config.mjs");
     expect(src).toContain('process.env.CENTRIC_LAUSCHADRESSE = "127.0.0.1";');
+    expect(src).toContain("process.env.E2E_LAUF_ID");
     expect(src).toContain("process.env.E2E_OUTPUT_DIR");
     expect(src).toContain("process.env.E2E_ERGEBNIS");
     expect(src).toContain("process.pid");
   });
 
-  it("playwright.website.config.mjs: kein globalSetup, loopback, workers: 1, Projekt website, pid-isoliertes outputDir & ergebnis", () => {
+  it("playwright.website.config.mjs: kein globalSetup, loopback, workers: 1, Projekt website, lauf-id-isoliertes outputDir & ergebnis", () => {
     expect(websiteKonfig.globalSetup).toBeUndefined();
     expect(websiteKonfig.workers).toBe(1);
     expect(websiteKonfig.fullyParallel).toBe(false);
     expect(websiteKonfig.projects.map((p) => p.name)).toEqual(["website"]);
     expect(websiteKonfig.projects[0].testMatch).toBe(WEBSITE_SPEC);
-    expect(websiteKonfig.outputDir).toBe(process.env.E2E_OUTPUT_DIR || `./e2e/ergebnisse/website-${process.pid}`);
+    expect(process.env.E2E_LAUF_ID).toBeTruthy();
+    expect(websiteKonfig.outputDir).toBe(process.env.E2E_OUTPUT_DIR || `./e2e/ergebnisse/website-${process.env.E2E_LAUF_ID}`);
     const jsonRep = websiteKonfig.reporter.find((r) => Array.isArray(r) && r[0] === "json");
-    expect(jsonRep?.[1]?.outputFile).toBe(process.env.E2E_ERGEBNIS || `e2e/ergebnisse/ergebnis-website-${process.pid}.json`);
+    expect(jsonRep?.[1]?.outputFile).toBe(process.env.E2E_ERGEBNIS || `e2e/ergebnisse/ergebnis-website-${process.env.E2E_LAUF_ID}.json`);
     expect(websiteKonfig.use).toMatchObject({ trace: "off", video: "off", screenshot: "off", serviceWorkers: "block" });
     const src = lies("playwright.website.config.mjs");
     expect(src).toContain('process.env.CENTRIC_LAUSCHADRESSE = "127.0.0.1";');
+    expect(src).toContain("process.env.E2E_LAUF_ID");
     expect(src).toContain("process.env.E2E_OUTPUT_DIR");
     expect(src).toContain("process.env.E2E_ERGEBNIS");
     expect(src).toContain("process.pid");
   });
 
-  it("eigenserver/website Configs erlauben Überschreibung per E2E_OUTPUT_DIR / E2E_ERGEBNIS und isolieren parallele Prozesse ohne Env", () => {
+  it("eigenserver/website Configs erlauben Überschreibung per E2E_OUTPUT_DIR / E2E_ERGEBNIS, isolieren parallele Prozesse und vererben E2E_LAUF_ID an Worker", () => {
     for (const [cfgDatei, praefix] of [
       ["./playwright.eigenserver.config.mjs", "eigenserver"],
       ["./playwright.website.config.mjs", "website"],
@@ -149,16 +153,18 @@ describe("W36: Dauerhafte Repo-Konfigurationen und package.json-Skripte", () => 
       const skript = [
         `const { default: cfg } = await import(${JSON.stringify(cfgDatei)});`,
         'const jsonRep = cfg.reporter.find((r) => Array.isArray(r) && r[0] === "json");',
-        'console.log(JSON.stringify({ pid: process.pid, outputDir: cfg.outputDir, ergebnis: jsonRep?.[1]?.outputFile }));',
+        'console.log(JSON.stringify({ pid: process.pid, laufId: process.env.E2E_LAUF_ID, outputDir: cfg.outputDir, ergebnis: jsonRep?.[1]?.outputFile }));',
       ].join("\n");
       const envOhne = { ...process.env };
+      delete envOhne.E2E_LAUF_ID;
       delete envOhne.E2E_OUTPUT_DIR;
       delete envOhne.E2E_ERGEBNIS;
       const r1 = spawnSync(process.execPath, ["--input-type=module", "-e", skript], { cwd: WURZEL, encoding: "utf8", env: envOhne, timeout: 30_000 });
       expect(r1.status, r1.stderr).toBe(0);
       const o1 = JSON.parse(r1.stdout.trim().split(/\r?\n/).pop());
-      expect(o1.outputDir).toBe(`./e2e/ergebnisse/${praefix}-${o1.pid}`);
-      expect(o1.ergebnis).toBe(`e2e/ergebnisse/ergebnis-${praefix}-${o1.pid}.json`);
+      expect(o1.laufId).toMatch(new RegExp(`^${o1.pid}-\\d+$`));
+      expect(o1.outputDir).toBe(`./e2e/ergebnisse/${praefix}-${o1.laufId}`);
+      expect(o1.ergebnis).toBe(`e2e/ergebnisse/ergebnis-${praefix}-${o1.laufId}.json`);
 
       const r2 = spawnSync(process.execPath, ["--input-type=module", "-e", skript], {
         cwd: WURZEL, encoding: "utf8",
@@ -169,6 +175,18 @@ describe("W36: Dauerhafte Repo-Konfigurationen und package.json-Skripte", () => 
       const o2 = JSON.parse(r2.stdout.trim().split(/\r?\n/).pop());
       expect(o2.outputDir).toBe(`/tmp/out-${praefix}`);
       expect(o2.ergebnis).toBe(`/tmp/res-${praefix}.json`);
+
+      const r3 = spawnSync(process.execPath, ["--input-type=module", "-e", skript], {
+        cwd: WURZEL, encoding: "utf8",
+        env: { ...envOhne, E2E_LAUF_ID: o1.laufId },
+        timeout: 30_000,
+      });
+      expect(r3.status, r3.stderr).toBe(0);
+      const o3 = JSON.parse(r3.stdout.trim().split(/\r?\n/).pop());
+      expect(o3.pid).not.toBe(o1.pid);
+      expect(o3.laufId).toBe(o1.laufId);
+      expect(o3.outputDir).toBe(o1.outputDir);
+      expect(o3.ergebnis).toBe(o1.ergebnis);
     }
   });
 

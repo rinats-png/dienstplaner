@@ -125,11 +125,10 @@ async function starteProduktionsServer(profilId) {
   if (!existsSync(path.join(DIST, "index.html"))) {
     throw new Error(`dist fehlt unter ${DIST} — zuerst npm run build ausführen.`);
   }
-  const port = process.env.E2E_W33_APP_PORT ? Number(process.env.E2E_W33_APP_PORT) : await freierPort();
-  if (istPortGesperrt(port)) {
-    throw new Error(`Verbotener oder gesperrter Port gewählt (E2E_W33_APP_PORT=${port}). Niemals 4189/4190/4299 oder Fetch-Sperrports verwenden!`);
+  const festerPort = process.env.E2E_W33_APP_PORT ? Number(process.env.E2E_W33_APP_PORT) : null;
+  if (festerPort !== null && istPortGesperrt(festerPort)) {
+    throw new Error(`Verbotener oder gesperrter Port gewählt (E2E_W33_APP_PORT=${festerPort}). Niemals 4189/4190/4299 oder Fetch-Sperrports verwenden!`);
   }
-  const basis = `http://127.0.0.1:${port}`;
   const daten = await mkdtemp(path.join(tmpdir(), `centric-w33-${profilId}-daten-`));
   const zustand = await mkdtemp(path.join(tmpdir(), `centric-w33-${profilId}-zustand-`));
   const pfeffer = `w33-pfeffer-${zufall()}-${zufall()}`;
@@ -148,7 +147,6 @@ async function starteProduktionsServer(profilId) {
     ...process.env,
     NODE_ENV: "production",
     CENTRIC_LAUSCHADRESSE: "127.0.0.1",
-    PORT: String(port),
     CENTRIC_STATIK: DIST,
     CENTRIC_DATEN: daten,
     CENTRIC_ZUSTAND: zustand,
@@ -194,14 +192,28 @@ async function starteProduktionsServer(profilId) {
   };
 
   let srv = null;
-  const stoppen = async () => {
-    if (srv && srv.exitCode === null) {
-      srv.kill("SIGTERM");
+  let srvClose = null;
+  const prozessBeenden = async () => {
+    const altSrv = srv;
+    const altClose = srvClose;
+    srv = null;
+    srvClose = null;
+    if (!altSrv) return;
+    if (altSrv.exitCode === null && altSrv.signalCode === null) {
+      try { altSrv.kill("SIGTERM"); } catch { /* weg */ }
       await new Promise((ok) => {
-        const t = setTimeout(() => { try { srv.kill("SIGKILL"); } catch { /* weg */ } ok(); }, 4000);
-        srv.once("exit", () => { clearTimeout(t); ok(); });
+        const t = setTimeout(() => { try { altSrv.kill("SIGKILL"); } catch { /* weg */ } ok(); }, 4000);
+        Promise.resolve(altClose).finally(() => { clearTimeout(t); ok(); });
+      });
+    } else if (altClose) {
+      await new Promise((ok) => {
+        const t = setTimeout(ok, 500);
+        altClose.finally(() => { clearTimeout(t); ok(); });
       });
     }
+  };
+  const stoppen = async () => {
+    await prozessBeenden();
     await rm(daten, { recursive: true, force: true }).catch(() => {});
     await rm(zustand, { recursive: true, force: true }).catch(() => {});
   };
@@ -389,15 +401,40 @@ async function starteProduktionsServer(profilId) {
     };
     restoreEnv();
 
+    const maxVersuche = festerPort !== null ? 1 : 5;
+    const versuchtePorts = new Set();
+    let port = 0;
+    let basis = "";
     let fehlerLog = "";
-    srv = spawn(process.execPath, ["server.mjs"], { cwd: WURZEL, env: serverEnv, stdio: ["ignore", "pipe", "pipe"] });
-    srv.stderr.on("data", (d) => { fehlerLog = (fehlerLog + d).slice(-3000); });
-    srv.stdout.on("data", (d) => { if (/FEHLER|ALARM/.test(String(d))) fehlerLog = (fehlerLog + d).slice(-3000); });
-    let da = false;
-    for (let i = 0; i < 120 && !da && srv.exitCode === null; i++) {
-      try { da = (await fetch(`${basis}/gesund`)).ok; } catch { await new Promise((r) => setTimeout(r, 200)); }
+    for (let versuch = 1; versuch <= maxVersuche; versuch++) {
+      port = festerPort !== null ? festerPort : await freierPort({ meiden: [...versuchtePorts] });
+      versuchtePorts.add(port);
+      basis = `http://127.0.0.1:${port}`;
+      fehlerLog = "";
+      const kind = spawn(process.execPath, ["server.mjs"], { cwd: WURZEL, env: { ...serverEnv, PORT: String(port) }, stdio: ["ignore", "pipe", "pipe"] });
+      srv = kind;
+      srvClose = new Promise((ok) => { kind.once("close", ok); });
+      let spawnFehler = null;
+      kind.once("error", (e) => { spawnFehler = e; fehlerLog = (fehlerLog + String(e)).slice(-3000); });
+      kind.stderr.on("data", (d) => { fehlerLog = (fehlerLog + d).slice(-3000); });
+      kind.stdout.on("data", (d) => { if (/FEHLER|ALARM/.test(String(d))) fehlerLog = (fehlerLog + d).slice(-3000); });
+      let da = false;
+      for (let i = 0; i < 120 && !da && !spawnFehler && kind.exitCode === null && kind.signalCode === null; i++) {
+        try {
+          const res = await fetch(`${basis}/gesund`);
+          if (res.ok && !spawnFehler && kind.exitCode === null && kind.signalCode === null) da = true;
+        } catch {
+          /* noch nicht bereit */
+        }
+        if (!da) await new Promise((r) => setTimeout(r, 200));
+      }
+      if (da) break;
+      await prozessBeenden();
+      const istPortKonflikt = /EADDRINUSE/i.test(fehlerLog) || spawnFehler?.code === "EADDRINUSE";
+      if (!istPortKonflikt || versuch === maxVersuche) {
+        throw new Error(`Produktions-Testserver startet nicht auf ${basis} (Versuch ${versuch}/${maxVersuche}). ${fehlerLog.slice(0, 600)}`);
+      }
     }
-    if (!da) throw new Error(`Produktions-Testserver startet nicht auf ${basis}. ${fehlerLog.slice(0, 600)}`);
 
     return { port, basis, daten, raum, heuteTag, laufenderMonat, vormonat, folgemonat, rotationBis, zugaenge, stoppen };
   } catch (err) {
