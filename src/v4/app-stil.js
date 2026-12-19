@@ -415,5 +415,17 @@ html[data-v4-app] nav.m-tabs button:active{transform:scale(.97); opacity:.85;}
 }
 html.weniger-bewegung[data-v4-app] div.m-schale :is([role="button"], button.uv-k, button.th-k, button.th-tag):active,
 html.weniger-bewegung[data-v4-app] nav.m-tabs button:active{transform:none;}
+
+/* W53: Schmale Bildschirme und WCAG 1.4.12 Textabstände — Aktionszeilen in Dienstart-Karten und Rechnungszeilen der
+   Betreiber-Detailansicht dürfen bei <= 480 px umbrechen, ohne die bestehenden Ansichten per Inline-Stil zu ändern. */
+@media (max-width: 480px){
+  :root[data-v4-app] main.bereich .karte-hover > div[style*="display: flex"][style*="gap: 9px"],
+  :root[data-v4-app] main.bereich .karte > div > .row[style*="display: flex"][style*="gap: 12px"]{
+    flex-wrap:wrap;
+  }
+  :root[data-v4-app] main.bereich .karte > div > .row[style*="display: flex"][style*="gap: 12px"] > div{
+    min-width:0;
+  }
+}
 `;
 
