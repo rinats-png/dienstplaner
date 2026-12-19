@@ -352,11 +352,10 @@ describe("W12-A 3. regelregister", () => {
     expect(falschHash.status).toBe(409);
     expect(falschHash.code).toBe("VORSCHAU_ABWEICHEND");
 
-    const c1 = b.code();
-    const c2 = b.code();
+    const b2 = await betreiber(raum);
     const [r1, r2] = await Promise.all([
-      anfrage("/api/regelregister-aendern", { methode: "POST", token: b.t, rumpf: { aktion: "aendern", antrag: ANTRAG, vorschauHash: v.vorschau.hash, zweifaktor: c1 } }),
-      anfrage("/api/regelregister-aendern", { methode: "POST", token: b.t, rumpf: { aktion: "aendern", antrag: ANTRAG, vorschauHash: v.vorschau.hash, zweifaktor: c2 } }),
+      anfrage("/api/regelregister-aendern", { methode: "POST", token: b.t, rumpf: { aktion: "aendern", antrag: ANTRAG, vorschauHash: v.vorschau.hash, zweifaktor: b.code() } }),
+      anfrage("/api/regelregister-aendern", { methode: "POST", token: b2.t, rumpf: { aktion: "aendern", antrag: ANTRAG, vorschauHash: v.vorschau.hash, zweifaktor: b2.code() } }),
     ]);
     const statusListe = [r1.status, r2.status].sort((x, y) => x - y);
     expect(statusListe).toEqual([200, 409]);
@@ -398,11 +397,10 @@ describe("W12-A 4. vertragsdaten", () => {
     expect(fehltErg.status).toBe(404);
     expect(fehltErg.code).toBe("BETRIEB_FEHLT");
 
-    const c1 = b.code();
-    const c2 = b.code();
+    const b2 = await betreiber(raumOk);
     const [a1, a2] = await Promise.all([
-      anfrage("/api/vertrag-aendern", { methode: "POST", token: b.t, rumpf: { aktion: "anlegen", raum: raumOk, mandantId: "m1", zweifaktor: c1 } }),
-      anfrage("/api/vertrag-aendern", { methode: "POST", token: b.t, rumpf: { aktion: "anlegen", raum: raumOk, mandantId: "m1", zweifaktor: c2 } }),
+      anfrage("/api/vertrag-aendern", { methode: "POST", token: b.t, rumpf: { aktion: "anlegen", raum: raumOk, mandantId: "m1", zweifaktor: b.code() } }),
+      anfrage("/api/vertrag-aendern", { methode: "POST", token: b2.t, rumpf: { aktion: "anlegen", raum: raumOk, mandantId: "m1", zweifaktor: b2.code() } }),
     ]);
     expect([a1.status, a2.status].sort((x, y) => x - y)).toEqual([200, 409]);
 

@@ -134,7 +134,7 @@ describe("A.1 — GrenzeEinstellung ohne gesetzMax (ausgleichsWochen)", () => {
     }));
     const text = html.replace(/<[^>]+>/g, " ").replace(/\s+/g, " ");
     expect(text).not.toContain("undefined");
-    expect(text).not.toContain(": .");
+    expect(text).not.toContain(": ."); // kollision-ok: festes Satzzeichen-Muster gegen fehlenden Wert, keine Zufalls-ID
     expect(text).toContain("Wert in Wochen (höchstens 26)");
     expect(text).toContain("4 Wochen · betriebliche Grenze nach Betriebsvereinbarung „BV Ausgleich“ (Nr. 4.2)");
     expect(text).not.toMatch(/gesetzliche[rs]? Schutzniveau/i);

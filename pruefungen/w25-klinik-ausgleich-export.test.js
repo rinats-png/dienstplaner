@@ -119,7 +119,7 @@ describe("Aufgabe 1 — Schema und E-3-Validierung von ausgleichsWochen", () => 
     expect(stand.zustand).toBe("ohneGrundlage");
     const txt = grenzeNichtWirksamText(stand, "2026-11-02");
     expect(txt).toContain("4 Wochen");
-    expect(txt).not.toContain("4 h");
+    expect(txt).not.toContain("4 h"); // kollision-ok: Einheitenangabe (Wochen statt Stunden), keine Zufalls-ID
   });
 });
 

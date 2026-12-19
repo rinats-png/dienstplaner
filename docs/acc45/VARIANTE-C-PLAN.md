@@ -382,7 +382,7 @@ selbst aufrufen, wird nicht verfolgt; dafür steht die Klasse der aufrufenden Fu
   `jugendschutzProtokollZeilen`, `kiSteuerungProtokollZeilen`, `kontobeginnProtokollZeilen`,
   `krankBenachrichtigungZeilen`, `krankProtokollZeilen`, `modellKuerzungFehlerBestand`, `modelleMitDienstartBetrieb`,
   `modulProtokollZeilen`, `neueBetriebsKennungen`, `personalnummerFristNeu`, `personalnummerKonflikt`,
-  `personalnummerVerlaufVoll`, `rechnungenPruefen`, `schichtzuordnungProtokollZeilen`, `startsaldoEintragProtokollZeilen` (nur Protokollzeilen aus
+  `personalnummerVerlaufVoll`, `paketKuendigungenFehler` (W26-CANCEL: prüft `preisgestaltung.paketKuendigungen` auf dem Mandantenkern), `rechnungenPruefen`, `schichtzuordnungProtokollZeilen`, `startsaldoEintragProtokollZeilen` (nur Protokollzeilen aus
   `personen[].startsaldo`, schreibt nichts in den Bestand), `startsaldoProtokollZeilen`,
   `uebertragProtokollZeilen`, `vertretungArtProtokollZeilen`, `kontobuchungProtokollZeilen`.
 - **M, Monatsdaten der Änderung** (Auswahl, I4): `abschlussWiderspruch`, `abweichungenTeilrollen`,
