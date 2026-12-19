@@ -106,7 +106,8 @@ describe("Q-C: Preis sichtbar als „nicht festgelegt“, nicht buchbar", () => 
     expect(zeilen).toHaveLength(4);
     for (const z of zeilen) {
       expect(z).not.toMatch(/in Vorbereitung/);
-      expect(z).toMatch(/nach Freischaltung/);
     }
+    expect(main).toMatch(/const paketHinweis = \(id\) => \(paketBuchbar\(id\)\s*\?\s*"– als Branchenpaket zubuchbar \(im Selbststart nicht automatisch gebucht\)"\s*:\s*"im Pilot nach Freischaltung durch den Betreiber"\);/);
+    expect(main).toMatch(/\.map\(\(\[id, titel, text\]\) => \[id, titel, id === "sonstige" \? text : `\$\{text\} \$\{paketHinweis\(id\)\}`\]\)/);
   });
 });
