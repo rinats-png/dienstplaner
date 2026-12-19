@@ -18,7 +18,8 @@ import { vertragSchluessel } from "./vertragsstatus-ablage.mjs";
 import { preisRechnen, preisversion, preisversionImMonat, tarifImMonat, tarifWechseln, rabattEingaben, AKTUELLE_PREISVERSION,
   PREISVERSION_CODE, TARIFWECHSEL_CODE } from "./preise.mjs";
 import { intelligenceBuchung, intelligenceImMonat, intelligenceRechnungsEingaben, intelligenceBuchungFehler } from "./intelligence-buchung.mjs";
-import { PAKET_FREIGABEN, paketBekannt, paketBuchbar } from "./paketstand.mjs";
+import { PAKET_FREIGABEN, ZUSTIMMUNG_INTERVALL, paketBekannt, paketBuchbar, pilotImZeitraum, abrechnungsGrund,
+  zustimmungenBereinigen, grundlageBereinigen } from "./paketstand.mjs";
 import { BRANCHENMODULE } from "./branchenmodule.mjs";
 import { einheitAm } from "./fachpruefung.mjs";
 
@@ -40,9 +41,22 @@ const monatNach = (monat) => {
 const objekt = (x) => !!x && typeof x === "object" && !Array.isArray(x);
 const liste = (x) => (Array.isArray(x) ? x.filter(objekt) : []);
 
-/** Monatsgesamtpreis (netto) eines Betriebs; Branchenpakete sind ohne Freigabe nie berechnet (siehe sonderfall). */
-export function monatsRechnung(m, monat, heute) {
+const PAKET_NAMEN = Object.freeze({ sicherheit: "Sicherheit", pflege: "Pflege", klinik: "Klinik", industrie: "Industrie" });
+
+/**
+ * Monatsgesamtpreis (netto) eines Betriebs einschließlich regulärer Zustand-5-Branchenpakete mit Abrechnungsgrund
+ * (dieselbe Arithmetik wie src/lib/fachlogik.js preis() und src/paketlogik.js mandantPaketkosten()).
+ * @param {any} m @param {string} monat @param {string} heute
+ * @param {{ freigaben?: any, registry?: readonly any[] }} [o]
+ */
+export function monatsRechnung(m, monat, heute, { freigaben = PAKET_FREIGABEN, registry = BRANCHENMODULE } = {}) {
   const versionId = preisversionImMonat(m, monat);
+  const v = preisversion(versionId);
+  const stichtag = `${monat}-01`;
+  const pilot = pilotImZeitraum(m, stichtag);
+  const pakete = Array.isArray(m.pakete)
+    ? m.pakete.filter((id) => typeof id === "string" && id !== "kern" && Object.hasOwn(v.pakete, id))
+    : [];
   const aktiv = liste(m.personen).filter((p) => p.status !== "inaktiv" && (!p.austritt || p.austritt > heute) && (!p.eintritt || p.eintritt <= heute));
   const standorte = liste(m.standorte).length ? liste(m.standorte) : [{ id: "s1" }];
   const einheiten = liste(m.einheiten);
@@ -52,24 +66,25 @@ export function monatsRechnung(m, monat, heute) {
   });
   return preisRechnen(versionId, {
     tarif: tarifImMonat(m, monat), planer: aktiv.filter((p) => p.rolle === "planer").length, standortPersonen,
+    pakete, ...(m.inklusivPaket ? { inklusivPaket: m.inklusivPaket } : {}),
+    berechenbar: (id) => !pilot && paketBuchbar(id, registry, freigaben) && abrechnungsGrund(m, id, stichtag, v.pakete[id]) !== null,
     ...rabattEingaben(versionId, m, monat), ...intelligenceRechnungsEingaben(versionId, m, monat),
   });
 }
 
 /** Warum dieser Betrieb nicht selbst buchen kann (Nr. 67 „Gesonderte Betreiberfreigabe“), sonst null. */
 export function sonderfall(m, heute, freigaben = PAKET_FREIGABEN, registry = BRANCHENMODULE) {
+  void freigaben; void registry;
   const pg = objekt(m.preisgestaltung) ? m.preisgestaltung : {};
   const monat = heute.slice(0, 7);
   if (pg.sonderpreis || Number(m.rabattGrund) > 0) return "Für diesen Vertrag gilt ein individueller Preis oder Rabatt.";
   if ((typeof pg.freiBis === "string" && pg.freiBis >= heute) || liste(pg.aussetzungen).some((a) => String(a.bis || a.von) >= monat))
     return "Für diesen Vertrag gilt eine Kulanzvereinbarung.";
   if (pg.pilot) return "Für diesen Vertrag läuft ein Pilotbetrieb.";
-  /* W20: Gesperrt wird nur, wo die Selbstbuchung einen falschen Preis zeigte: monatsRechnung kennt keine Paketpositionen.
-     Das trifft ein Paket, das berechnet wird (Zustand 5) — oder eine unbekannte Kennung (fail-closed), sobald überhaupt eine
-     Betreiberfreigabe besteht. Pakete unter Zustand 1–4 werden nicht berechnet (G9) und ändern den Gesamtpreis nicht; ohne
-     Freigabe (heute) bleibt es wie bisher unverändert. Die Gates (SELBSTBUCHUNG_FREIGEGEBEN, Vertragsdaten) bleiben davon unberührt. */
-  if (Array.isArray(m.pakete) && Object.keys(freigaben).length
-    && m.pakete.some((id) => !paketBekannt(id) || paketBuchbar(id, registry, freigaben))) return "Verträge mit berechneten Branchenpaketen bearbeitet der Betreiber.";
+  /* W20-A2: Reguläre Zustand-5-Branchenpakete werden in monatsRechnung identisch zu preis() mitberechnet —
+     keine pauschale Sperre mehr. Fail-closed nur noch bei unbekannten Paketkennungen. */
+  if (Array.isArray(m.pakete) && m.pakete.some((id) => id !== "kern" && !paketBekannt(id)))
+    return "Verträge mit unbekannten Branchenpaketen bearbeitet der Betreiber.";
   return null;
 }
 
@@ -80,14 +95,15 @@ const nein = (code, grund, sonder = false) => /** @type {any} */ ({ ok: false, c
 const sonderNein = (grund) => nein("BETREIBERFREIGABE", grund, true);
 
 /**
- * Rechnet eine Buchung, ohne zu schreiben. auftrag: { bereich: "tarif"|"intelligence"|"credits", zu? }
- * (zu: Tarifkennung; bei intelligence null = kündigen). Ergebnis ok: { felder (Änderung am Betrieb), ab, von, zu, preisAlt, preisNeu }.
+ * Rechnet eine Buchung, ohne zu schreiben. auftrag: { bereich: "tarif"|"intelligence"|"credits"|"paket", zu?, aktion? }
+ * (zu: Tarif- oder Paketkennung; bei intelligence null = kündigen; bei paket optional aktion: "buchen"|"abbestellen").
+ * Ergebnis ok: { felder (Änderung am Betrieb), ab, von, zu, preisAlt, preisNeu }.
  * @param {any} m @param {any} auftrag
  * @param {{ heute: string, von: string, tarifwechsel: boolean, freigaben?: any, registry?: readonly any[] }} k   freigaben/registry: Einspritzung für Prüfungen
  * @returns {any}
  */
 export function buchungRechnen(m, auftrag, { heute, von, tarifwechsel, freigaben = PAKET_FREIGABEN, registry = BRANCHENMODULE }) {
-  const { bereich, zu } = auftrag || {};
+  const { bereich, zu, aktion } = auftrag || {};
   const jetzt = heute.slice(0, 7);
   const ab = bereich === "credits" ? jetzt : monatNach(jetzt);
   const sonder = sonderfall(m, heute, freigaben, registry);
@@ -96,7 +112,7 @@ export function buchungRechnen(m, auftrag, { heute, von, tarifwechsel, freigaben
     return sonderNein("Dieser Vertrag hat noch eine ältere Preisversion. Den Umstieg bearbeitet der Betreiber.");
   const v = preisversion(AKTUELLE_PREISVERSION);
   const zustimmung = { von, datum: heute };
-  let felder, vorher;
+  let felder, vorher, zielWert = zu;
 
   if (bereich === "tarif") {
     if (!tarifwechsel) return nein("NICHT_FREIGEGEBEN", "Der Tarifwechsel ist zurzeit nicht möglich.");
@@ -135,35 +151,84 @@ export function buchungRechnen(m, auftrag, { heute, von, tarifwechsel, freigaben
     const f = intelligenceBuchungFehler(neu, AKTUELLE_PREISVERSION);
     if (f) return nein("BUCHUNG_UNGUELTIG", f);
     felder = { preisgestaltung: { ...pg, intelligence: neu } };
+  } else if (bereich === "paket") {
+    if (typeof zu !== "string" || !paketBekannt(zu) || zu === "kern" || !Object.hasOwn(v.pakete, zu))
+      return nein("PAKET_UNBEKANNT", "Unbekanntes Branchenpaket.");
+    if (aktion !== undefined && aktion !== "buchen" && aktion !== "abbestellen")
+      return nein("ANGABEN", "Unbekannte Paketaktion.");
+    const gebucht = Array.isArray(m.pakete) ? m.pakete.filter((x) => typeof x === "string") : [];
+    const hatPaket = gebucht.includes(zu);
+    const sollAbbestellen = aktion === "abbestellen" || (aktion === undefined && hatPaket);
+    if (sollAbbestellen) {
+      if (!hatPaket) return nein("UNVERAENDERT", "Dieses Branchenpaket ist nicht gebucht.");
+      if (imJahr(m, ab))
+        return sonderNein("Das Abbestellen eines Branchenpakets während der Jahresvorauszahlung bearbeitet der Betreiber.");
+      vorher = zu;
+      zielWert = null;
+      const neuPakete = gebucht.filter((x) => x !== zu);
+      const neuZust = zustimmungenBereinigen(m.paketZustimmungen, { pakete: neuPakete });
+      const neuGrund = grundlageBereinigen(m.paketGrundlage, { pakete: neuPakete });
+      felder = {
+        pakete: neuPakete,
+        paketZustimmungen: neuZust,
+        ...(Array.isArray(m.paketGrundlage) ? { paketGrundlage: neuGrund } : {}),
+      };
+    } else {
+      if (hatPaket) return nein("UNVERAENDERT", "Dieses Branchenpaket ist schon gebucht.");
+      if (!paketBuchbar(zu, registry, freigaben))
+        return nein("NICHT_FREIGEGEBEN", "Dieses Branchenpaket ist noch nicht buchbar.");
+      if (typeof von !== "string" || !von.trim())
+        return nein("ANGABEN", "Es fehlt, wer der Buchung zugestimmt hat.");
+      vorher = null;
+      zielWert = zu;
+      const neuPakete = [...new Set([...gebucht, zu])];
+      const eintrag = { paket: zu, datum: heute, preis: v.pakete[zu], intervall: ZUSTIMMUNG_INTERVALL, von: von.trim() };
+      const altZust = Array.isArray(m.paketZustimmungen) ? m.paketZustimmungen.filter((e) => !(objekt(e) && e.paket === zu)) : [];
+      felder = { pakete: neuPakete, paketZustimmungen: zustimmungenBereinigen([...altZust, eintrag], { pakete: neuPakete }) };
+    }
   } else return nein("ANGABEN", "Unbekannter Buchungsbereich.");
 
   /* Vergleich im Wirkungsmonat: ohne und mit der Buchung */
-  const alt = monatsRechnung(m, ab, heute);
-  const neu = monatsRechnung({ ...m, ...felder }, ab, heute);
-  if (bereich === "tarif" && (alt.individuellesAngebot || neu.individuellesAngebot))
+  const alt = monatsRechnung(m, ab, heute, { freigaben, registry });
+  const neu = monatsRechnung({ ...m, ...felder }, ab, heute, { freigaben, registry });
+  if ((bereich === "tarif" || bereich === "paket") && (alt.individuellesAngebot || neu.individuellesAngebot))
     return sonderNein("Ab 16 Planern oder neun zuschlagspflichtigen Standorten bearbeitet der Betreiber den Vertrag.");
-  return { ok: true, felder, ab, von: vorher, zu: bereich === "credits" ? vorher : zu, preisAlt: alt.gesamt, preisNeu: neu.gesamt };
+  return { ok: true, felder, ab, von: vorher, zu: bereich === "credits" ? vorher : zielWert, preisAlt: alt.gesamt, preisNeu: neu.gesamt };
 }
 
 /** Die Auswahl für die Oberfläche: je Möglichkeit neuer Gesamtpreis oder der Grund, warum nicht. */
 export function buchungsAngebot(m, k) {
   const v = preisversion(AKTUELLE_PREISVERSION);
   const jetzt = k.heute.slice(0, 7);
-  const option = (bereich, zu, name) => {
-    const r = buchungRechnen(m, { bereich, zu }, k);
-    return { bereich, zu, name, ...(r.ok ? { ab: r.ab, preisAlt: r.preisAlt, preisNeu: r.preisNeu } : { code: r.code, grund: r.grund, sonderfall: r.sonderfall }) };
+  const freigaben = k.freigaben ?? PAKET_FREIGABEN;
+  const registry = k.registry ?? BRANCHENMODULE;
+  const option = (bereich, zu, name, aktion = undefined) => {
+    const r = buchungRechnen(m, { bereich, zu, ...(aktion ? { aktion } : {}) }, k);
+    return { bereich, zu, name, ...(aktion ? { aktion } : {}),
+      ...(r.ok ? { ab: r.ab, preisAlt: r.preisAlt, preisNeu: r.preisNeu } : { code: r.code, grund: r.grund, sonderfall: r.sonderfall }) };
   };
   const g = intelligenceImMonat(preisversionImMonat(m, jetzt), m, jetzt);
   const b = intelligenceBuchung(m);
+  const gebucht = Array.isArray(m.pakete) ? m.pakete.filter((x) => typeof x === "string") : [];
+  const paketOptionen = [
+    ...Object.keys(v.pakete)
+      .filter((id) => id !== "kern" && paketBekannt(id) && !gebucht.includes(id) && paketBuchbar(id, registry, freigaben))
+      .map((id) => option("paket", id, `Branchenpaket ${PAKET_NAMEN[id] || id} buchen`, "buchen")),
+    ...gebucht
+      .filter((id) => id !== "kern" && paketBekannt(id) && Object.hasOwn(v.pakete, id))
+      .map((id) => option("paket", id, `Branchenpaket ${PAKET_NAMEN[id] || id} abbestellen`, "abbestellen")),
+  ];
   const optionen = [
     ...(k.tarifwechsel ? v.tarife.filter((t) => t.id !== tarifImMonat(m, monatNach(jetzt))).map((t) => option("tarif", t.id, `Tarif ${t.name}`)) : []),
     ...v.intelligence.filter((t) => !(b && b.tarif === t.id && b.bis === undefined)).map((t) => option("intelligence", t.id, `${t.name}, ${t.credits} Credits je Monat`)),
     ...(b && b.bis === undefined ? [option("intelligence", null, "Intelligence kündigen")] : []),
     ...(g && v.creditZusatzpaket ? [option("credits", undefined, `${v.creditZusatzpaket.credits} Zusatzcredits, einmalig ${v.creditZusatzpaket.preis} € für ${jetzt}`)] : []),
+    ...paketOptionen,
   ];
   const tarif = v.tarife.find((t) => t.id === tarifImMonat(m, jetzt));
   return { hinweis: SELBSTBUCHUNG_HINWEIS, optionen, stand: { monat: jetzt, tarif: tarif ? tarif.name : null,
-    intelligence: g ? { name: g.name, credits: g.creditsGesamt, zusatzCredits: g.zusatzCredits } : null } };
+    intelligence: g ? { name: g.name, credits: g.creditsGesamt, zusatzCredits: g.zusatzCredits } : null,
+    pakete: gebucht } };
 }
 
 /* ---- Historie ---- */

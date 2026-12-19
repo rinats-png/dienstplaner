@@ -133,16 +133,16 @@ describe("Monatswert der Bereitschaft (neben dem Ist, Konto unberührt)", () => 
     const m = betrieb({ an: false, bereitschaft: { "a1|2026-11-07": DIENST() } });
     expect(istStunden(m, a1(m), "2026-11")).not.toHaveProperty("bereitschaftArbeitszeit");
   });
-  it("Monatsgrenze: ein Dienst zählt zum Monat seines Beginns", () => {
+  it("Monatsgrenze: ein Dienst über Mitternacht teilt sich auf beide Monate", () => {
     const m = betrieb({ bereitschaft: { "a1|2026-10-31": DIENST(), "a1|2026-11-30": DIENST() } });
-    expect(bereitschaftMonatsMinuten(m, "a1", "2026-10").minuten).toBe(960);
-    expect(bereitschaftMonatsMinuten(m, "a1", "2026-11").minuten).toBe(960);
-    expect(bereitschaftMonatsMinuten(m, "a1", "2026-12").minuten).toBe(0);
+    expect(bereitschaftMonatsMinuten(m, "a1", "2026-10").minuten).toBe(480);   // 16:00–24:00 am 31.10.
+    expect(bereitschaftMonatsMinuten(m, "a1", "2026-11").minuten).toBe(960);   // 00:00–08:00 am 01.11. + 16:00–24:00 am 30.11.
+    expect(bereitschaftMonatsMinuten(m, "a1", "2026-12").minuten).toBe(480);   // 00:00–08:00 am 01.12.
   });
   it("Jahresgrenze und fremde Person", () => {
     const m = betrieb({ bereitschaft: { "a1|2026-12-31": DIENST(), "a1|2027-01-01": DIENST(), "p1|2027-01-01": DIENST() } });
-    expect(bereitschaftMonatsMinuten(m, "a1", "2026-12").minuten).toBe(960);
-    expect(bereitschaftMonatsMinuten(m, "a1", "2027-01").minuten).toBe(960);
+    expect(bereitschaftMonatsMinuten(m, "a1", "2026-12").minuten).toBe(480);   // 16:00–24:00 am 31.12.
+    expect(bereitschaftMonatsMinuten(m, "a1", "2027-01").minuten).toBe(1440);  // 00:00–08:00 am 01.01. + 16 h am 01.01.
   });
   it("fehlende Stufe: nicht still 0, sondern gezählt", () => {
     const m = betrieb({ bereitschaft: { "a1|2026-11-07": DIENST({ stufe: "X" }) } });

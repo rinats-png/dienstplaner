@@ -10,7 +10,7 @@ import { addDays, aufgabeGedeckt, aufgabeSchwere, ersatzruhetage, alterAm, pause
 import { kannMerkmal } from "../paketliste.mjs";
 import { geteiltInaktivZusammenfassung, geteiltSpanneBefund } from "../modul-geteilterdienst.mjs";
 import { regelwertAnwenden } from "../branchenmodule.mjs";
-import { bereitschaftWochenBefunde } from "../modul-bereitschaftsdienst.mjs";
+import { bereitschaftWochenBefunde, bereitschaftRuheBefunde } from "../modul-bereitschaftsdienst.mjs";
 import { anlagenPruefBefunde } from "../modul-anlagen.mjs";
 import { addMonate, pruefeRegel } from "../regelbaukasten.mjs";
 import { n1 } from "./textformat.mjs";
@@ -431,6 +431,18 @@ export function pruefen(m, von, bis) {
           push({ art: "bereitschaft", schwere: b.stufe === "achtung" ? "warn" : "info", datum: w.montag < von ? von : w.montag, ref: `${p.id}|bereit|${w.montag}`, personId: p.id,
             titel: `Höchstarbeitszeit ${w.zustand === "offen" ? "nicht geprüft" : "überschritten"} — ${p.nachname}`, text: b.text,
             quelle: w.zustand === "offen" ? null : w.befund.quelle, ebene: "betrieb" });
+        }
+        /* Ruhezeit nach Inanspruchnahme (R4, W20-A2): betrieblich konfigurierbarer Hinweis (0 = aus), nie Sperre. */
+        const dienstStart = (tag) => {
+          const tt = tagVon(tag);
+          if (tt.abwesenheit || !tt.dienstId) return null;
+          const xx = m.dienstarten.find((y) => y.id === tt.dienstId);
+          return xx && xx.form !== "ruf" && typeof xx.start === "string" ? xx.start : null;
+        };
+        for (const r of bereitschaftRuheBefunde(m, { personId: String(p.id), von, bis, dienstStart })) {
+          push({ art: "bereitschaft", schwere: "info", datum: r.tag, ref: `${p.id}|bereit-ruhe|${r.tag}`, personId: p.id,
+            titel: `Ruhezeit nach Inanspruchnahme unterschritten — ${p.nachname}`, text: r.text,
+            quelle: null, ebene: "betrieb" });
         }
       }
     }

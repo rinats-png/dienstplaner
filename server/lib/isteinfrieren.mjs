@@ -43,6 +43,7 @@ import { kontoAbAus, kontobasis, monatsende } from "./stundenkonto-beginn.mjs";
 import { neustartIm } from "./beschaeftigung.mjs";
 import { jahresAnfang, kontoImJahr, regelFuer, regelKurz, geraeumtVor, ERSTES_UEBERTRAG_JAHR } from "./stundenkonto-uebertrag.mjs";
 import { buchungenSumme } from "./stundenkonto-buchungen.mjs";
+import { bereitschaftKontoTage } from "./modul-bereitschaftsdienst.mjs";
 import { zuschlagsbasisRechnung, mitArbeitszeit, arbeitszeitAnteil } from "./zuschlagsbasis.mjs";
 import { azvEintraege } from "./arbeitszeitverteilung.mjs";
 import { sollMonat, sollZeitraum, gutschriftTag } from "./monatssoll.mjs";
@@ -568,14 +569,16 @@ export function* istEinfrierenSchritte(m, monat) {
   for (const p of liste(m.personen)) {
     const k = `${p.id}|${monat}`;
     if (!aus[k]) continue;
-    const t = summeAusTagen(w, monat, p.id);
+    const tRoh = summeAusTagen(w, monat, p.id);
+    const bkGesamt = bereitschaftKontoStd(m, p.id, `${monat}-01`, monatsende(monat));
+    const t = bkGesamt ? { ...tRoh, g: r2(tRoh.g + bkGesamt), ig: r2(tRoh.ig + bkGesamt) } : tRoh;
     /* Kontobeginn (ANW-T01-1, stundenkonto-beginn.mjs): Vor ihm gibt es kein Konto (vk, kein k/kz); beginnt es in diesem
        Monat nach dem Ersten, zählt nur der Teil ab dem Kontobeginn (ka, für spätere Monate festgehalten). */
     const basisAb = kontoAbAus(kb, monat.slice(0, 4));
     const neustart = neustartIm(p, basisAb, monatsende(monat)), ab = neustart || basisAb;
     const vorBeginn = ab.slice(0, 7) > monat;
     const ka = ab.slice(0, 7) === monat && ab !== `${monat}-01`
-      ? { ab, ig: summeAusTagen(w, monat, p.id, ab).ig, s: sollZeitraum(m, p, ab, monatsende(monat)) } : null;
+      ? { ab, ig: r2(summeAusTagen(w, monat, p.id, ab).ig + bereitschaftKontoStd(m, p.id, ab, monatsende(monat))), s: sollZeitraum(m, p, ab, monatsende(monat)) } : null;
     const dieser = ka ? { ig: ka.ig, s: ka.s } : { ig: t.ig, s: aus[k].s };
     /* Anfang des Jahres (E-KONTO-3 A, stundenkonto-uebertrag.mjs): bis 2026 und im ersten Kontojahr der Stundenübertrag,
        danach der Endsaldo des Vorjahres nach der Regel des Betriebs — abgeleitet, festgehalten in ue und uj. null: Der
@@ -733,6 +736,12 @@ function summeAusTagen(w, monat, pid, ab = null) {
   return { g: r2(g), gg: r2(gg), ig: r2(g + gg), br: [r2(ber), r2(ruf)] };
 }
 
+function bereitschaftKontoStd(m, pid, von, bis) {
+  const bk = bereitschaftKontoTage(m, pid, von, bis);
+  if (bk.modus === "aus") return 0;
+  return Object.values(bk.tage).reduce((a, x) => a + x, 0) / 60;
+}
+
 /**
  * Ist gesamt und Soll eines (anderen) Monats für das Konto: abgeschlossen aus dem Freeze, offen wie heute gerechnet.
  * null: nicht rechenbar (Freeze fehlt oder unbekannt) — dann ist auch das Konto unbekannt.
@@ -753,8 +762,10 @@ function monatFuerKonto(m, p, mon, merk, ctx, ab = null) {
   const lokal = {}; let n = 0;
   const pm = personMonat(m, p, mon, tageDes(mon), merk, ctx, (x) => { lokal[n] = dienstKopie(x); return n++; });
   const s = ab ? sollZeitraum(m, p, ab, monatsende(mon)) : sollMonat(m, p, mon);
-  if (!pm) return { ig: 0, s };
-  return { ig: summeAusTagen({ ...pm.tage, [betriebsSchluessel(mon)]: { da: lokal } }, mon, p.id, ab).ig, s };
+  const bk = bereitschaftKontoStd(m, p.id, ab || `${mon}-01`, monatsende(mon));
+  if (!pm && !bk) return { ig: 0, s };
+  const basisIg = pm ? summeAusTagen({ ...pm.tage, [betriebsSchluessel(mon)]: { da: lokal } }, mon, p.id, ab).ig : 0;
+  return { ig: r2(basisIg + bk), s };
 }
 
 /** Stundenkonto zum Ende des Monats wie kontoPrognose() der Oberfläche: Übertrag + Σ (Ist − Soll) ab Januar bzw. ab dem

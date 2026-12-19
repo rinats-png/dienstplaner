@@ -18,6 +18,7 @@ import { StartBereich, bereichsAuswahl, bereichAusWahl, KeinBereich } from "../k
 import { BefundErklaerung, useErklaerer } from "./intelligence/Erklaerer.jsx";
 import { pruefenEinheit } from "../../server/lib/engine/bereich.mjs";
 import { anlagenPruefFilter } from "../../server/lib/modul-anlagen.mjs";
+import { bereitschaftPruefFilter } from "../../server/lib/modul-bereitschaftsdienst.mjs";
 import { einteilungenImZeitraum, HINDERNIS_TEXT } from "../lib/abwesenheit-einteilungen.js";
 
 /** Befunde des Monats — mit Einheit (E-15) die Bereichsprüfung (Personen nach Einsatzbereich, Bedarf der Einheit);
@@ -56,7 +57,7 @@ export function Pruefung({ sitz, ym, setYm, oeffneTag, akt }) {
   const befunde = useMemo(() => pruefBefunde(sitz, bereich, von, bis, { ohneBereich }), [m, ym, sitz, bereich, ohneBereich]);
   const arten = [["alle", "Alle"], ["besetzung", "Besetzung"], ["qualifikation", "Qualifikation"], ["ruhezeit", "Ruhezeit"],
     ["aufgabe", "Vorbehaltene Aufgaben"], ["folge", "Dienstfolge"], ["nachtfolge", "Nachtfolge"], ["abwesend", "Abwesenheit"], ["ueberlappung", "Überlappung"], ["urlaub", "Urlaub"], ["schutz", "Schutzvorschriften"],
-    ...anlagenPruefFilter(m, darf(sitz, "plan.edit.all"))];
+    ...anlagenPruefFilter(m, darf(sitz, "plan.edit.all")), ...bereitschaftPruefFilter(m, darf(sitz, "plan.edit.all"))];
   const gez = befunde.filter((b) => f === "alle" || b.art === f);
   const krit = befunde.filter((b) => b.schwere === "danger").length;
 

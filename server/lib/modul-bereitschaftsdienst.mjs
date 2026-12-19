@@ -33,7 +33,7 @@
    Rein: keine Ablage, keine Uhr. Der Prüftag (heute, „JJJJ-MM-TT“) kommt vom
    Aufrufer (modul-wege.mjs: betriebstag der Serveruhr).
    ========================================================================== */
-import { modulAktiv, betrieblicheGrenzeStand, grenzeText, grenzeNichtWirksamText } from "./branchenmodule.mjs";
+import { modulAktiv, modulParameter, betrieblicheGrenzeStand, grenzeText, grenzeNichtWirksamText } from "./branchenmodule.mjs";
 import { REGELN_BRANCHEN, alsEinteilungsBefund } from "./branchenkatalog.mjs";
 import { monatAbgeschlossen, monatText, monatVon } from "./monatsabschluss.mjs";
 
@@ -175,8 +175,8 @@ export function bereitschaftHoechstBefunde(m, { module } = {}) {
 /**
  * Wie bereitschaftHoechstBefunde, aber je Person und Woche und mit Bezug (Prüfansicht, Planprüfung). Der Wochenwert ist die
  * Arbeitszeit der Bereitschaft (Vereinigung der Inanspruchnahmen, nie mit dem Stufenfaktor verkürzt) zuzüglich der regulären
- * Dienste der Woche, wenn der Aufrufer sie liefert (`regulaerMinuten(personId, montag)`; ohne: nur Bereitschaft). Ein Dienst
- * zählt zur Woche seines Beginns (auch über Mitternacht). Jede Woche mit Eintrag ist ein Eintrag; ohne wirksame Grenze mit
+ * Dienste der Woche, wenn der Aufrufer sie liefert (`regulaerMinuten(personId, montag)`; ohne: nur Bereitschaft). Die Minuten
+ * zählen je Kalendertag (ein Dienst über Mitternacht teilt sich auf die Wochen). Jede Woche mit Eintrag ist ein Eintrag; ohne wirksame Grenze mit
  * Grundlage (E-3) „offen“ (je Montag einmal, nur wenn ein Wert eingetragen ist), nie eine Prüfung.
  * @param {any} m
  * @param {{ module?: readonly any[], personId?: string, von?: string, bis?: string, regulaerMinuten?: (personId: string, montag: string) => number }} [o]
@@ -194,10 +194,14 @@ export function bereitschaftWochenBefunde(m, { module, personId, von, bis, regul
     if (personId !== undefined && pid !== personId) continue;
     const stufe = istObjekt(e) ? stufen.find((s) => istObjekt(s) && s.id === e.stufe) : null;
     if (!stufe || !echterTag(tag)) continue;
-    const mo = wochenSchluessel(tag);
-    if ((von !== undefined && addTage(mo, 6) < von) || (bis !== undefined && mo > bis)) continue;
-    const woche = `${pid}|${mo}`;
-    summen.set(woche, (summen.get(woche) || 0) + bereitschaftAnrechnung(e, stufe).arbeitszeitMinuten);
+    /* Wochengrenze über Mitternacht: die Arbeitszeit zählt je Kalendertag in die Woche, in der sie liegt (ein Dienst von Sonntag
+       16:00 bis Montag 08:00 teilt sich auf zwei Wochen). */
+    for (const [t, min] of bereitschaftTagesMinuten(tag, e, stufe, "arbeitszeit")) {
+      const mo = wochenSchluessel(t);
+      if ((von !== undefined && addTage(mo, 6) < von) || (bis !== undefined && mo > bis)) continue;
+      const woche = `${pid}|${mo}`;
+      summen.set(woche, (summen.get(woche) || 0) + min);
+    }
   }
   const regel = REGELN_BRANCHEN.find((r) => r.id === "BEREIT-HOECHST-01");
   if (!regel) throw new Error("BEREIT-HOECHST-01 fehlt im Branchenkatalog.");
@@ -228,10 +232,56 @@ export function bereitschaftWochenBefunde(m, { module, personId, von, bis, regul
   return aus;
 }
 
+/** Zusammengeführte Inanspruchnahmen eines Dienstes als Bereiche [von, bis) in Minuten ab Fensterbeginn, auf das Fenster beschnitten. */
+function inanspruchnahmeBereiche(e) {
+  const dauer = fensterMinuten(e.beginn, e.ende);
+  const l = (Array.isArray(e.inanspruchnahmen) ? e.inanspruchnahmen : [])
+    .map((i) => { const v = relativ(e.beginn, i.von); return [v, Math.min(dauer, v + inanspruchnahmeLaenge(i))]; })
+    .filter(([v, b]) => b > v).sort((a, b) => a[0] - b[0] || a[1] - b[1]);
+  const aus = [];
+  for (const [v, b] of l) { const z = aus[aus.length - 1]; if (z && v <= z[1]) z[1] = Math.max(z[1], b); else aus.push([v, b]); }
+  return aus;
+}
+
+/** Berechnungsgrundlagen der Konto-Wirkung (Parameter kontoModus): aus (Vorgabe, nichts), arbeitszeit (R2 c/R4 a), faktor. */
+export const KONTO_MODI = Object.freeze(["aus", "arbeitszeit", "faktor"]);
+
 /**
- * Arbeitszeit der Bereitschaft einer Person im Monat „JJJJ-MM“ in Minuten (Stundenkonto-Anzeige, getrennt vom Ist des Kontos):
- * Bereitschaft zählt voll, Rufbereitschaft nur die Inanspruchnahme (R2 c, R4 a), nie mit dem Stufenfaktor. Ein Dienst zählt zum
- * Monat seines Beginntags (Monatsgrenze: ein Fenster über Mitternacht wandert nicht in den Folgemonat). Ohne wirkendes Modul 0.
+ * Bewertete Abschnitte eines Dienstes in Minuten ab Mitternacht des Beginntags: [von, bis, Gewicht].
+ *   arbeitszeit  Bereitschaft: ganzes Fenster (Gewicht 1); Rufbereitschaft: nur die Inanspruchnahmen (1). Nie mit Faktor gekürzt.
+ *   faktor       Inanspruchnahmen voll (1), die übrige Zeit des Fensters mit dem Faktor der Stufe; ohne Faktor („ungeklärt“) Gewicht 0.
+ */
+function bereitschaftAbschnitte(e, stufe, modus) {
+  const b0 = minuten(e.beginn), dauer = fensterMinuten(e.beginn, e.ende);
+  const inan = inanspruchnahmeBereiche(e);
+  if (modus === "arbeitszeit") return stufe.art === "rufbereitschaft" ? inan.map(([v, b]) => [b0 + v, b0 + b, 1]) : [[b0, b0 + dauer, 1]];
+  const faktor = typeof stufe.faktor === "number" ? stufe.faktor : 0;
+  const aus = inan.map(([v, b]) => [b0 + v, b0 + b, 1]);
+  let pos = 0;
+  for (const [v, b] of [...inan, [dauer, dauer]]) { if (v > pos && faktor > 0) aus.push([b0 + pos, b0 + v, faktor]); pos = Math.max(pos, b); }
+  return aus;
+}
+
+/**
+ * Bewertete Minuten eines Dienstes je Kalendertag (Beginntag `tag`; über Mitternacht fällt der Rest auf den Folgetag).
+ * @param {string} tag @param {any} e @param {any} stufe @param {"arbeitszeit" | "faktor"} modus
+ * @returns {Map<string, number>} Tag → Minuten (ganze Minuten, je Tag gerundet)
+ */
+export function bereitschaftTagesMinuten(tag, e, stufe, modus) {
+  const roh = new Map();
+  for (const [a, b, w] of bereitschaftAbschnitte(e, stufe, modus)) {
+    for (let k = Math.floor(a / TAG_MIN); k * TAG_MIN < b; k++) {
+      const ueber = Math.min(b, (k + 1) * TAG_MIN) - Math.max(a, k * TAG_MIN);
+      if (ueber > 0) { const t = addTage(tag, k); roh.set(t, (roh.get(t) || 0) + ueber * w); }
+    }
+  }
+  return new Map([...roh].map(([t, x]) => [t, Math.round(x)]));
+}
+
+/**
+ * Arbeitszeit der Bereitschaft einer Person im Monat „JJJJ-MM“ in Minuten (Anzeige neben dem Ist, unabhängig vom Konto-Modus):
+ * Bereitschaft zählt voll, Rufbereitschaft nur die Inanspruchnahme (R2 c, R4 a), nie mit dem Stufenfaktor. Minuten zählen je
+ * Kalendertag (Monatsgrenze: ein Fenster über Mitternacht teilt sich auf). Ohne wirkendes Modul 0.
  * @param {any} m @param {string} personId @param {string} ym
  * @param {{ module?: readonly any[] }} [o]
  * @returns {{ minuten: number, ungeklaert: number, dienste: number }}
@@ -241,15 +291,116 @@ export function bereitschaftMonatsMinuten(m, personId, ym, { module } = {}) {
   if (!m || !modulAktiv(m, "bereitschaftsdienst", module) || !istObjekt(m.bereitschaft)) return leer;
   const stufen = Array.isArray(m.bereitschaftStufen) ? m.bereitschaftStufen : [];
   const aus = { ...leer };
+  const vorMonat = addTage(`${ym}-01`, -1);
   for (const [k, e] of Object.entries(m.bereitschaft)) {
-    const i = k.lastIndexOf("|");
-    if (k.slice(0, i) !== personId || k.slice(i + 1, i + 8) !== ym || !echterTag(k.slice(i + 1)) || !istObjekt(e)) continue;
+    const i = k.lastIndexOf("|"), tag = k.slice(i + 1);
+    if (k.slice(0, i) !== personId || !echterTag(tag) || !istObjekt(e)) continue;
+    if (tag.slice(0, 7) !== ym && tag !== vorMonat) continue;           // nur der Vortag des Monats kann hineinreichen
     const stufe = stufen.find((s) => istObjekt(s) && s.id === e.stufe);
-    if (!stufe) { aus.ungeklaert++; continue; }                  // fehlende Stufe: nicht still 0, gezählt
-    aus.minuten += bereitschaftAnrechnung(e, stufe).arbeitszeitMinuten;
-    aus.dienste++;
+    if (!stufe) { if (tag.slice(0, 7) === ym) aus.ungeklaert++; continue; }   // fehlende Stufe: nicht still 0, gezählt
+    let da = false;
+    for (const [t, min] of bereitschaftTagesMinuten(tag, e, stufe, "arbeitszeit")) if (t.slice(0, 7) === ym) { aus.minuten += min; da = true; }
+    if (da) aus.dienste++;
   }
   return aus;
+}
+
+/**
+ * Der Konto-Modus des Betriebs (Vorgabe „aus“; ohne wirkendes Modul immer „aus“).
+ * @param {any} m
+ * @param {{ module?: readonly any[] }} [o]
+ */
+export function bereitschaftKontoModus(m, { module } = {}) {
+  if (!m || !modulAktiv(m, "bereitschaftsdienst", module)) return "aus";
+  const w = modulParameter(m, "bereitschaftsdienst", module).kontoModus;
+  return KONTO_MODI.includes(w) ? w : "aus";
+}
+
+/**
+ * Konto-Wirkung der Bereitschaft: bewertete Minuten je Kalendertag zwischen von und bis (einschließlich) für eine Person,
+ * nach dem Modus des Betriebs (oder `modus`). Modus „aus“: leer (das Konto bleibt wie ohne Modul).
+ * Ohne explizit gesetztes `modus` prüft die Funktion je Kalendertag die E-3-Grundlage für `kontoModus`; Tage ohne
+ * wirksame Grundlage werden nicht angerechnet und in `ohneGrundlage` gezählt.
+ * @param {any} m @param {string} personId @param {string} von @param {string} bis
+ * @param {{ module?: readonly any[], modus?: string }} [o]
+ * @returns {{ modus: string, tage: Record<string, number>, ungeklaert: number, ohneGrundlage: number }}
+ */
+export function bereitschaftKontoTage(m, personId, von, bis, { module, modus } = {}) {
+  const md = modus || bereitschaftKontoModus(m, { module });
+  const pruefeGrundlage = modus === undefined;
+  const aus = { modus: md, tage: /** @type {Record<string, number>} */ ({}), ungeklaert: 0, ohneGrundlage: 0 };
+  if (md === "aus" || !istObjekt(m.bereitschaft)) return aus;
+  const stufen = Array.isArray(m.bereitschaftStufen) ? m.bereitschaftStufen : [];
+  const ab = addTage(von, -1);
+  for (const [k, e] of Object.entries(m.bereitschaft)) {
+    const i = k.lastIndexOf("|"), tag = k.slice(i + 1);
+    if (k.slice(0, i) !== personId || !echterTag(tag) || !istObjekt(e) || tag < ab || tag > bis) continue;
+    const stufe = stufen.find((s) => istObjekt(s) && s.id === e.stufe);
+    if (!stufe) { if (tag >= von) aus.ungeklaert++; continue; }
+    let faktorUngeklaertGezaehlt = false;
+    for (const [t, min] of bereitschaftTagesMinuten(tag, e, stufe, /** @type {any} */ (md))) {
+      if (t < von || t > bis || !min) continue;
+      if (pruefeGrundlage && betrieblicheGrenzeStand(m, "bereitschaftsdienst", "kontoModus", t, module).zustand !== "wirksam") {
+        aus.ohneGrundlage++;
+        continue;
+      }
+      if (md === "faktor" && typeof stufe.faktor !== "number" && !faktorUngeklaertGezaehlt) {
+        aus.ungeklaert++;
+        faktorUngeklaertGezaehlt = true;
+      }
+      aus.tage[t] = (aus.tage[t] || 0) + min;
+    }
+    if (md === "faktor" && typeof stufe.faktor !== "number" && !faktorUngeklaertGezaehlt && tag >= von) {
+      if (!pruefeGrundlage || betrieblicheGrenzeStand(m, "bereitschaftsdienst", "kontoModus", tag, module).zustand === "wirksam") aus.ungeklaert++;
+      else aus.ohneGrundlage++;
+    }
+  }
+  return aus;
+}
+
+/**
+ * Ruhezeit nach Inanspruchnahme (R4, Mechanik): Beginnt ein regulärer Dienst weniger als `ruhezeitNachEinsatzStunden` nach dem
+ * Ende einer Inanspruchnahme (oder währenddessen), ist das ein Hinweis (nie eine Sperre). Der Wert trägt der Betrieb ein; 0 = keine Prüfung.
+ * @param {any} m
+ * @param {{ module?: readonly any[], personId: string, von: string, bis: string, dienstStart: (tag: string) => string | null }} o
+ *   dienstStart: Beginn („HH:MM“) des regulären Dienstes der Person am Tag, sonst null.
+ * @returns {{ tag: string, text: string }[]} tag: Tag des Dienstbeginns
+ */
+export function bereitschaftRuheBefunde(m, { module, personId, von, bis, dienstStart }) {
+  if (!m || !modulAktiv(m, "bereitschaftsdienst", module) || !istObjekt(m.bereitschaft)) return [];
+  const ruhe = Number(modulParameter(m, "bereitschaftsdienst", module).ruhezeitNachEinsatzStunden);
+  if (!(ruhe > 0)) return [];
+  const aus = [];
+  const gemeldet = new Set();
+  for (const [k, e] of Object.entries(m.bereitschaft)) {
+    const i = k.lastIndexOf("|"), tag = k.slice(i + 1);
+    if (k.slice(0, i) !== personId || !echterTag(tag) || !istObjekt(e) || addTage(tag, 2) < von || tag > bis) continue;
+    for (const [v, b] of inanspruchnahmeBereiche(e)) {
+      const beginn = minuten(e.beginn) + v, ende = minuten(e.beginn) + b;           // Minuten ab Mitternacht des Beginntags
+      for (let d = 0; d <= 2; d++) {
+        const dt = addTage(tag, d), z = dienstStart(dt);
+        if (!z || !ZEIT.test(z) || dt < von || dt > bis) continue;
+        const s = d * TAG_MIN + minuten(z);
+        if (s > beginn && s - ende < ruhe * 60 && !gemeldet.has(dt)) {
+          gemeldet.add(dt);
+          const luecke = s - ende;
+          aus.push({ tag: dt, text: luecke < 0 ? `Der Dienst beginnt um ${z} während einer Inanspruchnahme der Bereitschaft (Beginn ${e.beginn}, Tag ${tag}).`
+            : `Nur ${Math.round(luecke / 6) / 10} Stunden zwischen dem Ende einer Inanspruchnahme (Bereitschaft vom ${tag}) und dem Dienst um ${z} — betriebliche Vorgabe: ${String(ruhe).replace(".", ",")} Stunden.` });
+        }
+      }
+    }
+  }
+  return aus.sort((a, b) => (a.tag < b.tag ? -1 : a.tag > b.tag ? 1 : 0));
+}
+
+/**
+ * Filterliste der Prüfansicht für die Befundart „bereitschaft“ (Hilfsfunktion; die Ansicht hängt sie nur an): [[art, Beschriftung]] oder [].
+ * @param {any} m
+ * @param {boolean} [darfAlle]
+ * @param {{ module?: readonly any[] }} [o]
+ */
+export function bereitschaftPruefFilter(m, darfAlle = true, { module } = {}) {
+  return darfAlle && m && modulAktiv(m, "bereitschaftsdienst", module) ? [["bereitschaft", "Bereitschaft: Höchstarbeitszeit und Ruhezeit"]] : [];
 }
 
 const addTage = (tag, n) => new Date(new Date(`${tag}T12:00:00Z`).getTime() + n * 86400000).toISOString().slice(0, 10);

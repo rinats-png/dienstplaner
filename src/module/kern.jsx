@@ -264,7 +264,7 @@ function ModulZeile({ m, mod, liste, darfSchalten, darfExport, setze, onAusnahme
           onClick={() => herunterladen(`${mod.id}-daten.json`, moduldatenExport(m, mod.id, liste))}>Daten exportieren (JSON)</button></div>)}
       {nurLesen && darfSchalten && onAusnahme && hatModuldaten(m, mod.id, liste) && (
         <AusnahmewegKarte m={m} mod={mod} onAusfuehren={onAusnahme} />)}
-      {an && !nurLesen && Object.entries(mod.parameter || {}).filter(([, s]) => s && s.grundlage).map(([k, s]) => (
+      {an && !nurLesen && Object.entries(mod.parameter || {}).filter(([, s]) => s && s.grundlage && s.typ === "zahl").map(([k, s]) => (
         <GrenzeEinstellung key={k} m={m} mod={mod} k={k} schema={s} e={e} liste={liste} darfAendern={schaltbar} setze={setze} />))}
       {schaltbar && an && (
         <div style={{ marginTop: 8 }}><button type="button" onClick={() => setze(mod.id, { ...e, an: false })}>Ausschalten</button></div>)}
