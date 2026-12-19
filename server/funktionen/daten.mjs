@@ -119,7 +119,7 @@ import { bestandRuhezeitFehler, RUHEZEIT_UNGUELTIG_CODE, bestandRufmerkerFehler,
 import { raumLoeschen } from "../lib/raumloeschung.mjs";
 import { loeschVorschau } from "../lib/loeschvorschau.mjs";
 import { stempelZiel, geplanterDienst, heuteBerlin, uhrzeitBerlin, startZuordenbar, tagePlus,
-  offenSeitMinuten, langerDienstGrenze, stempelEreignis, ereignisFinden, OFFLINE_PRUEF_MARKIERUNGEN,
+  offenSeitMinuten, offenerBeginn, langerDienstGrenze, stempelEreignis, ereignisFinden, OFFLINE_PRUEF_MARKIERUNGEN,
   offlineVerspaetet, offlineVertrauen, UHR_TOLERANZ_MS, pauseAngabe }
   from "../lib/zeiterfassung.mjs";
 import { arbeitssitzungLesen, sicherungsschluesselErsteller, sicherungsschluesselPruefen } from "../lib/arbeitssitzung.mjs";
@@ -3969,8 +3969,8 @@ async function behandeln(req, context, ctx) {
           let jetzt = jetzt0;
           if (art === "ende" && stEreignis.offline) {
             for (const tag of [heuteBerlin(jetzt0), tagePlus(heuteBerlin(jetzt0), -1)]) {
-              const e0 = (m.einstempeln || {})[`${person.id}|${tag}`];
-              const ab = e0 && e0.start && !e0.ende ? Date.parse(e0.startAm) : NaN;
+              const offen0 = offenerBeginn((m.einstempeln || {})[`${person.id}|${tag}`]);
+              const ab = offen0 ? Date.parse(offen0.startAm) : NaN;
               if (Number.isFinite(ab) && ab > jetzt0.getTime() && ab - jetzt0.getTime() <= UHR_TOLERANZ_MS) { jetzt = new Date(ab); break; }
             }
           }
@@ -3983,7 +3983,7 @@ async function behandeln(req, context, ctx) {
              ignoriert; weicht es ab, trägt der Eintrag GERAETEDATUM_ABWEICHEND —
              nie eine Absage (zeiterfassung.mjs, stempelZiel). Bestimmt am
              frischen Stand, unter der Sperre. */
-          const zweiterAbschnittOffen = art === "start" && !((m.stempel || {})[`${person.id}|${heute}`])
+          const zweiterAbschnittOffen = art === "start" && !((m.einstempeln || {})[`${person.id}|${heute}`])
             && !!geteilterPlanDienst(m, person, tagePlus(heute, -1));
           const ziel = stempelZiel(m, person, art, jetzt, geraeteDatum, { zweiterAbschnittOffen });
           if (ziel.status) {
