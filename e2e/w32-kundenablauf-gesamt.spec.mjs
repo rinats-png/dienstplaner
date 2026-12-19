@@ -1093,20 +1093,10 @@ for (const profil of PROFILE) {
       });
       expect(vtGet.status(), "GET /api/vertraege (CENTRIC_VERTRAGSDATEN aus)").toBe(404);
 
-      const { etag: etagK, bestand: bK } = await mandantLesen(btPage, "m-rechnung");
-      const kopieK = JSON.parse(JSON.stringify(bK));
-      const mRK = kopieK.mandanten.find((x) => x.id === "m-rechnung");
-      mRK.preisgestaltung = {
-        ...(mRK.preisgestaltung || {}),
-        paketKuendigungen: {
-          industrie: { bis: env.laufenderMonat, zum: env.folgemonat, von: "Leitung Abrechnungswerk (W32)", datum: env.heuteTag },
-        },
-      };
-      const putK = await btPage.request.put(`${env.basis}/api/bestand`, {
-        headers: { authorization: `Bearer ${btToken}`, "content-type": "application/json", "x-forwarded-for": naechsteIp() },
-        data: { bestand: kopieK, etag: etagK },
-      });
-      expect(putK.status(), "PUT /api/bestand (paketKuendigungen)").toBe(200);
+      // Monatsende-Kündigung über den regulären Button in BetreiberDetail vormerken (kein API-Workaround!)
+      const kBtn = btPage.getByRole("button", { name: "Zum Monatsende kündigen" }).first();
+      await expect(kBtn, "Button Zum Monatsende kündigen sichtbar").toBeVisible({ timeout: 15_000 });
+      await warteSpeichern(btPage, () => kBtn.click());
 
       const mNachK = (await mandantLesen(btPage, "m-rechnung")).m;
       expect(monatsRechnung(mNachK, env.laufenderMonat, env.heuteTag).gesamt).toBe(128);
@@ -1124,6 +1114,7 @@ for (const profil of PROFILE) {
       await expect(btPage.getByRole("heading", { name: "W32 Abrechnungswerk AG" })).toBeVisible({ timeout: 15_000 });
       await expect(btPage.locator(".karte").filter({ hasText: "Aktuelle Abrechnung" }).first())
         .toContainText(`gekündigt zum ${env.folgemonat} (aktiv bis ${env.laufenderMonat})`);
+      await expect(btPage.getByRole("button", { name: "Kündigung zurücknehmen" }).first()).toBeVisible({ timeout: 10_000 });
       await pruefeKeinUeberlauf(btPage, `${profil.label} BetreiberDetail nach Kündigung`);
 
       btPruefeFehler();

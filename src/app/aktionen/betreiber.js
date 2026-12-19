@@ -10,7 +10,7 @@ import * as SP from "../../speicher.js";
 import { loeschFrage } from "../../lib/raumloeschfrage.js";
 import { rechnungFaellig } from "../../preisgestaltung.js";
 import { eur } from "../../lib/format.js";
-import { tagGueltig, paketKuendigung, paketGekuendigtZum } from "../../../server/lib/paketstand.mjs";
+import { tagGueltig, paketKuendigung, paketGekuendigtZum, folgemonatsanfang } from "../../../server/lib/paketstand.mjs";
 import { lade } from "../../lib/download.js";
 
 /* Doppelklick: je Datenraum läuft höchstens eine Löschung. */
@@ -161,6 +161,23 @@ export function aktionenBetreiber(k) {
           return { ...x, pakete: r.pakete, ...grundEntziehen(x, paket), ...(hatK ? { preisgestaltung: paketKuendigungEntfernen(x, paket) } : {}) };
         }) },
         `Paket ${paketVon(paket).name} bei ${m.name} ${an ? "zugebucht" : "abgeschaltet"}`);
+      }),
+      /* W32-FULL-JOURNEY: Monatsende-Paketkündigung direkt in BetreiberDetail vormerken (kein sofortiges Abschalten;
+         laufender Monat bleibt berechnet, ab Folgemonat 0 €). */
+      paketKuendigenZumMonatsende: (mid, paket) => upd((s) => {
+        const m = s.mandanten.find((x) => x.id === mid);
+        if (!m || !(Array.isArray(m.pakete) && m.pakete.includes(paket))) return s;
+        if (paketKuendigung(m, paket)) return s;
+        const tag = paketTag();
+        const bis = tag.slice(0, 7);
+        const zum = folgemonatsanfang(tag).slice(0, 7);
+        if (!window.confirm(`Paket ${paketVon(paket).name} bei ${m.name} zum Monatsende kündigen?\n\nAktiv bis: ${bis}\nUnwirksam ab: ${zum} (0,00 €)\n\nDer laufende Monat wird noch berechnet; danach kann die Kündigung vor dem ${zum}-01 zurückgenommen werden.`)) return s;
+        const pg = m.preisgestaltung && typeof m.preisgestaltung === "object" && !Array.isArray(m.preisgestaltung) ? m.preisgestaltung : {};
+        const altK = pg.paketKuendigungen && typeof pg.paketKuendigungen === "object" && !Array.isArray(pg.paketKuendigungen) ? pg.paketKuendigungen : {};
+        melde(`Kündigung für Paket ${paketVon(paket).name} bei ${m.name} zum ${zum} vorgemerkt.`);
+        return bLog({ ...s, mandanten: s.mandanten.map((x) => (x.id === mid
+          ? { ...x, preisgestaltung: { ...pg, paketKuendigungen: { ...altK, [paket]: { bis, zum, von: "Betreiber", datum: tag } } } } : x)) },
+        `Kündigung für Paket ${paketVon(paket).name} bei ${m.name} zum ${zum} vorgemerkt`);
       }),
       /* W32-SELBST-FREIGABE: Vorgemerkte Paketkündigung vor Wirksamwerden zurücknehmen, ohne das Paket
          abzuschalten oder Zustimmung/Vertragsgrundlage zu verlieren. */

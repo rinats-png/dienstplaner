@@ -62,14 +62,35 @@ import { paketKuendigung, paketGekuendigtZum, paketTag } from "../../server/lib/
                   fontSize: 11, fontWeight: 700 }}>+</span>`,
   ],
   [
+    `          return t < 0 ? "Vertragsbeginn liegt in der Zukunft"
+            : mo < 1 ? \`\${t} \${t === 1 ? "Tag" : "Tage"}\`
+            : mo < 24 ? \`\${mo} \${mo === 1 ? "Monat" : "Monate"}\`
+            : \`\${Math.floor(mo / 12)} \${Math.floor(mo / 12) === 1 ? "Jahr" : "Jahre"} \${mo % 12} \${mo % 12 === 1 ? "Monat" : "Monate"}\`;
+        })()} />
+        <Kpi label="Bisheriger Umsatz" value={eur0(db.rechnungen.filter((r) => r.mandantId === s.id)
+          .reduce((a, r) => a + r.brutto, 0))} sub={(() => { const n = db.rechnungen.filter((r) => r.mandantId === s.id).length; return \`\${n} \${n === 1 ? "Rechnung" : "Rechnungen"}\`; })()} />
+        <Kpi label="Organisationseinheiten" value={s.einheiten} sub={\`\${s.dienstarten} \${s.dienstarten === 1 ? "Dienstart" : "Dienstarten"}\`} />
+        <Kpi label="Standorte" value={zahl(p.standorte)} sub={\`\${zahl(p.personen)} \${p.personen === 1 ? "Person" : "Personen"}\`} />`,
+    `          return t < 0 ? "Vertragsbeginn liegt in der Zukunft"
+            : mo < 1 ? \`\${t} Tage\` : mo < 24 ? \`\${mo} Monate\` : \`\${Math.floor(mo / 12)} Jahre \${mo % 12} Monate\`;
+        })()} />
+        <Kpi label="Bisheriger Umsatz" value={eur0(db.rechnungen.filter((r) => r.mandantId === s.id)
+          .reduce((a, r) => a + r.brutto, 0))} sub={\`\${db.rechnungen.filter((r) => r.mandantId === s.id).length} Rechnungen\`} />
+        <Kpi label="Organisationseinheiten" value={s.einheiten} sub={\`\${s.dienstarten} Dienstarten\`} />
+        <Kpi label="Standorte" value={zahl(p.standorte)} sub={\`\${zahl(p.personen)} Personen\`} />`,
+  ],
+  [
     `                  {nichtBerechnet
                     && <span style={{ color: C.dimmer }}> · {paketAnzeige(pk.id, { pilot: p.pilot,
                       zustimmungFehlt: (p.paketeOhneGrund || []).some((x) => x.id === pk.id) })} Nicht berechnet. Keine Zahlungsaufforderung.</span>}
                   {frei && <span style={{ color: C.dimmer }}> · in der Stufe enthalten</span>}
                   {enthalten && <span style={{ color: C.dimmer }}> · in anderem Paket enthalten</span>}
                   {kuendigung && \` · gekündigt zum \${kuendigung.zum} (aktiv bis \${kuendigung.bis})\`}</span>
-                {kuendigungRuecknehmbar && (
-                  <Btn size="sm" kind="quiet" onClick={() => akt.paketKuendigungZuruecknehmen(m.id, pk.id)}>Kündigung zurücknehmen</Btn>)}
+                {kuendigungRuecknehmbar ? (
+                  <Btn size="sm" kind="quiet" onClick={() => akt.paketKuendigungZuruecknehmen(m.id, pk.id)}>Kündigung zurücknehmen</Btn>
+                ) : !kuendigung && !pk.abgelaufen && Array.isArray(m.pakete) && m.pakete.includes(pk.id) ? (
+                  <Btn size="sm" kind="quiet" onClick={() => akt.paketKuendigenZumMonatsende(m.id, pk.id)}>Zum Monatsende kündigen</Btn>
+                ) : null}
                 <span style={{ fontSize: 13.5, width: 88, textAlign: "right", ...NUM }}>
                   {nichtBerechnet || frei || enthalten ? eur(0) : eur(pk.aufpreis)}</span>
               </div>);
