@@ -175,7 +175,8 @@ export function BetreiberMandanten({ db, akt, oeffne }) {
                   <div style={{ fontSize: 10.5, color: C.dimmer, marginTop: 3, ...NUM }}>
                     {eur(s.preis.grund)} Grund
                     {s.preis.summePlaner > 0 ? ` + ${eur(s.preis.summePlaner)} Planer` : ""}
-                    {s.preis.summeStandorte > 0 ? ` + ${eur(s.preis.summeStandorte)} Standort` : ""}</div>
+                    {s.preis.summeStandorte > 0 ? ` + ${eur(s.preis.summeStandorte)} Standort` : ""}
+                    {s.preis.summePakete > 0 ? ` + ${eur(s.preis.summePakete)} Paket` : ""}</div>
                 </div>
               </div>
             </Card>);
