@@ -134,15 +134,20 @@ function rangGrund(vorher, neu, vergeber, nurVonOben) {
  */
 export function pruefeRollenwechsel(alt, neu, vergeber, opt = {}) {
   const alteRollen = new Map((Array.isArray(alt) ? alt : [])
-    .filter(Boolean).map((p) => [p.id, p.rolle]));
-  const altePersonen = new Map((Array.isArray(alt) ? alt : []).filter(Boolean).map((p) => [p.id, p]));
+    .filter(Boolean).map((p) => [String(p.id), p.rolle]));
+  const altePersonen = new Map((Array.isArray(alt) ? alt : []).filter(Boolean).map((p) => [String(p.id), p]));
   const erlaubtFuerStatus = vergebbareRollen(vergeber);
+  const geseheneIds = new Set();
 
   for (const p of (Array.isArray(neu) ? neu : []).filter(Boolean)) {
-    const bisher = alteRollen.get(p.id);
+    const id = String(p.id);
+    if (geseheneIds.has(id))
+      return { ok: false, grund: "Doppelte Personenkennung in der Liste.", person: p.id };
+    geseheneIds.add(id);
+    const bisher = alteRollen.get(id);
     /* Mit den Lohnschaltern (W10 M-15): Austritt und Anonymisierung einer Person mit gleichem oder höherem Rang (auch der
        eigenen) ändert nur, wer über ihr steht. Immer: an einer Leitung ändert niemand mit niedrigerem Rang etwas daran. */
-    const vorher = altePersonen.get(p.id);
+    const vorher = altePersonen.get(id);
     if (vorher) {
       const grund = rangGrund(vorher, p, vergeber, opt.rangStatus === true && !erlaubtFuerStatus.includes(vorher.rolle));
       if (grund) return { ok: false, grund, person: p.id };
@@ -158,10 +163,9 @@ export function pruefeRollenwechsel(alt, neu, vergeber, opt = {}) {
 
   /* Entfernte Personen: Wer eine Rolle nicht vergeben darf, darf ihre
      Trägerin auch nicht löschen. */
-  const neueIds = new Set((Array.isArray(neu) ? neu : []).filter(Boolean).map((p) => p.id));
   const erlaubt = vergebbareRollen(vergeber);
   for (const [id, r] of alteRollen) {
-    if (neueIds.has(id)) continue;
+    if (geseheneIds.has(id)) continue;
     if (!erlaubt.includes(r))
       return { ok: false, grund: `${rolleText(r)} liegt nicht unterhalb der eigenen Rolle und lässt sich nicht entfernen.`,
         person: id };

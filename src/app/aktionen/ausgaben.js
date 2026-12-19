@@ -9,7 +9,7 @@ import { dateiTeil } from "../../lib/dateiname.js";
 import { kalenderDatei } from "../../lib/kalenderdatei.js";
 import { auskunftVomServer } from "../../lib/auskunft-ausgabe.js";
 import { exportWarnung } from "../../istdaten.js";
-import { csvText } from "../../csvfeld.js";
+import { csvText, csvDatei } from "../../csvfeld.js";
 import { imDienst, einheitAm } from "../../../server/lib/fachpruefung.mjs";
 import { n1Ist } from "../../lib/format.js";
 import * as SP from "../../speicher.js";
@@ -183,7 +183,7 @@ export function aktionenAusgaben(k) {
             n1Ist(w.std.feiertag), n1Ist(w.std.samstag), ...w.zeilen.map((l) => n1Ist(l.wert)), n1Ist(w.summe)].join(";"));
           genannt.set(String(p.id), { personalnummer: p.personalnummer || "", nachname: p.nachname, vorname: p.vorname });
         }
-        const inhalt = "\uFEFF" + z.join("\n");
+        const inhalt = csvDatei(z);
         const fehlt = ohneNummer ? ` Ohne Personalnummer: ${ohneNummer} (Spalte bleibt leer).` : "";
         const name = `zuschlaege_${plan ? "VORLAEUFIG_mit_Planzeit_" : ""}${ym2}.csv`;
         /* Entscheidung 14.12.2026 Nr. 6: Begleitdatei zuerst, gezählt nur im Sichtumfang der Ausgabe. */
@@ -252,7 +252,7 @@ export function aktionenAusgaben(k) {
           z.push([csvText(p.nachname), csvText(p.vorname), csvText(e ? e.name : ""), ...tage.map((d) => {
             const t = personTag(m, p, d); return csvText(t.abwesenheit ? abwArt(t.abwesenheit.art).label : kurz.get(t.dienstId) || t.dienstId || ""); })].join(";"));
         }
-        const inhalt = "\uFEFF" + z.join("\n");
+        const inhalt = csvDatei(z);
         if (lade(`dienstplan_${ym}.csv`, inhalt, "text/csv;charset=utf-8")) melde("CSV erstellt."); else setAusgabe({ titel: "CSV", inhalt });
       },
       exportICS: (pid) => {

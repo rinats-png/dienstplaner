@@ -31,7 +31,7 @@ export function TauschAnfragenAnDich({ sitz, akt, mobil = false }) {
   return (
     <div className="kartenraster" role="list" aria-label={`Tauschanfragen an dich, ${liste.length} offen`}>
       {liste.map((a) => {
-        const p = m.personen.find((x) => x.id === a.personId);
+        const p = m.personen.find((x) => String(x.id) === String(a.personId));
         const t = p ? personTag(m, p, a.von) : null;
         const da = t && map[t.dienstId];
         const mein = personTag(m, ich, a.von);
@@ -160,19 +160,19 @@ export function Tauschboerse({ sitz, akt }) {
   const [f, setF, leeren] = useEntwurf({ datum: "", partnerId: "", text: "" });
   const boerse = offeneGesuche(m.anfragen, heute());
   /* Wer über Anträge der Einheit entscheiden darf, sieht auch deren
-     Tauschvorgänge — nicht nur die eigenen (Entscheidung C7). Es ist eine
-     Frage der Anzeige: m.anfragen liefert der Server allen Rollen ohnehin
-     vollständig aus (bestandFuerRolle filtert Personen und Abwesenheiten,
-     nicht die Anfragen), und die Anträge-Ansicht filtert genauso. Alle
-     anderen sehen weiter nur ihre eigenen. */
+     Tauschvorgänge — nicht nur die eigenen (Entscheidung C7). Der Server
+     filtert m.anfragen bereits je Rolle (server/lib/sicht.mjs: anfragen
+     für Beschäftigte, schichtAnfragen für Schichtverantwortung, WEG für
+     Betriebsrat); diese Funktion grenzt die Anzeige im Betrieb weiter auf
+     eigene, an mich gerichtete und entscheidbare Vorgänge ein. */
   const imUmfang = (a) => {
-    if (a.personId === ich.id || (a.partnerId && String(a.partnerId) === String(ich.id))) return true;
-    const pp = m.personen.find((x) => x.id === a.personId);
+    if (String(a.personId) === String(ich.id) || (a.partnerId && String(a.partnerId) === String(ich.id))) return true;
+    const pp = m.personen.find((x) => String(x.id) === String(a.personId));
     return !!pp && darfEntscheiden(sitz, einheitAm(pp, a.von));
   };
   const meine = m.anfragen.filter((a) => a.typ === "tausch" && imUmfang(a))
     .sort((a, b) => (a.von < b.von ? 1 : a.von > b.von ? -1 : 0));
-  const fremde = meine.some((a) => a.personId !== ich.id);
+  const fremde = meine.some((a) => String(a.personId) !== String(ich.id));
   const eigeneDienste = Array.from({ length: 45 }, (_, i) => addDays(heute(), i))
     .filter((d) => personTag(m, ich, d).dienstId);
 
@@ -190,11 +190,11 @@ export function Tauschboerse({ sitz, akt }) {
         ? <Card><Leer titel="Keine offenen Gesuche" text="Sobald jemand einen Dienst zum Tausch anbietet, erscheint er hier für alle sichtbar." /></Card>
         : <div className="kartenraster" role="list" aria-label={`Offene Gesuche, ${boerse.length} offen`}>
           {boerse.map((a) => {
-            const p = m.personen.find((x) => x.id === a.personId);
+            const p = m.personen.find((x) => String(x.id) === String(a.personId));
             const t = p ? personTag(m, p, a.von) : null;
             const da = t && map[t.dienstId];
-            const eigen = a.personId === ich.id;
-            const schonGemeldet = (a.interessenten || []).includes(ich.id);
+            const eigen = String(a.personId) === String(ich.id);
+            const schonGemeldet = (a.interessenten || []).some((x) => String(x) === String(ich.id));
             const eigenerDienst = personTag(m, ich, a.von);
             /* Derselbe Dienst: es gäbe nichts zu tauschen (lib/veraltet.js) — dann keine Meldung anbieten. */
             const gleich = !!da && eigenerDienst.dienstId === da.id;
@@ -219,7 +219,7 @@ export function Tauschboerse({ sitz, akt }) {
                   {(a.interessenten || []).length > 0 && p && darfEntscheiden(sitz, einheitAm(p, a.von)) && (
                     <div style={{ display: "flex", gap: 7, flexWrap: "wrap", marginTop: 9 }}>
                       {a.interessenten.map((iid) => {
-                        const ip = m.personen.find((x) => x.id === iid);
+                        const ip = m.personen.find((x) => String(x.id) === String(iid));
                         if (!ip) return null;
                         const konflikt = da ? hindernisse(m, ip, a.von, da, { vorgabenBudget }).length > 0 : false;
                         return (
@@ -268,8 +268,8 @@ export function Tauschboerse({ sitz, akt }) {
             {fremde ? "Tauschvorgänge" : "Meine Tauschvorgänge"}</CardHead>
           <div className="zeilenkacheln">
           {meine.map((a) => {
-            const wer = a.personId === ich.id ? null : m.personen.find((x) => x.id === a.personId);
-            const partner = a.partnerId ? m.personen.find((x) => x.id === a.partnerId) : null;
+            const wer = String(a.personId) === String(ich.id) ? null : m.personen.find((x) => String(x.id) === String(a.personId));
+            const partner = a.partnerId ? m.personen.find((x) => String(x.id) === String(a.partnerId)) : null;
             const stand = gegenseiteStand(a, partner ? partner.nachname : "der Partner", String(a.partnerId) === String(ich.id));
             return (
               <div key={a.id} className="zeilenkachel">
@@ -301,9 +301,11 @@ export function Tauschboerse({ sitz, akt }) {
           <Field label="Tauschpartner" hint="Ohne Auswahl wird das Gesuch für alle sichtbar eingestellt.">
             <Sel value={f.partnerId} onChange={(e) => setF({ ...f, partnerId: e.target.value })}>
               <option value="">— offenes Gesuch für alle —</option>
-              {m.personen.filter((p) => p.id !== ich.id && imDienst(p, f.datum || heute()) && p.imSchichtdienst !== false)
+              {m.personen.filter((p) => String(p.id) !== String(ich.id) && imDienst(p, f.datum || heute()) && p.imSchichtdienst !== false)
                 .map((p) => <option key={p.id} value={p.id}>{p.nachname}, {p.vorname}</option>)}
             </Sel></Field>
+          {f.datum && hatId(f.partnerId) && (
+            <TauschVorwarnung m={m} ich={ich} a={{ typ: "tausch", personId: ich.id, partnerId: f.partnerId, von: f.datum }} />)}
           <Field label="Anmerkung"><Inp value={f.text} onChange={(e) => setF({ ...f, text: e.target.value })}
             placeholder="z. B. Familienfeier, tausche gern gegen einen Spätdienst" /></Field>
           <div style={{ display: "flex", gap: 10, justifyContent: "flex-end" }}>

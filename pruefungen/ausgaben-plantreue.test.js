@@ -21,7 +21,7 @@ describe("Ausgaben zeigen den Plan", () => {
   it("Monatsplan-CSV: Kürzel statt interner Kennung der Dienstart", () => {
     const m = betrieb();
     aktionenAusgaben({ ym: "2026-12", ref: { current: { mandanten: [m], session: { mandantId: "b1" } } }, melde: () => {}, setAusgabe: () => {} }).exportCSV();
-    const zeile = DOWNLOADS.at(-1).inhalt.split("\n")[1].split(";");
+    const zeile = DOWNLOADS.at(-1).inhalt.split("\r\n")[1].split(";");
     expect(zeile.slice(3)).toEqual(Array(31).fill("N"));
   });
 
