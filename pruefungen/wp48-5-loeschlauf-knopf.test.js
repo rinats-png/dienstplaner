@@ -129,6 +129,7 @@ describe("WP-48.5 (3) Löschlauf-Knopf", { timeout: 60000 }, () => {
     process.env.CENTRIC_DATEN = wurzel;
     process.env.CENTRIC_ABLAGE = "dateien";
     process.env.CENTRIC_PFEFFER = "pfeffer-nur-zum-pruefen-0123456789";
+    process.env.CENTRIC_BESTAND_FENSTER = "aus";
     const schutz = await import("../server/lib/schutz.mjs");
     for (const art of Object.keys(schutz.GRENZEN)) schutz.GRENZEN[art] = { ...schutz.GRENZEN[art], versuche: 100000 };
     const { getStore } = await import("../server/lib/ablage.mjs");
@@ -144,6 +145,7 @@ describe("WP-48.5 (3) Löschlauf-Knopf", { timeout: 60000 }, () => {
   afterEach(() => { vi.unstubAllGlobals(); aufrufe.length = 0; antwortErsetzen = null; nachAntwort = null; netzNach = null; });
   afterAll(async () => {
     delete process.env.CENTRIC_TEILSPEICHERUNG;
+    delete process.env.CENTRIC_BESTAND_FENSTER;
     if (wurzel) await rm(wurzel, { recursive: true, force: true });
   });
 

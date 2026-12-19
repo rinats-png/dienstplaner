@@ -61,7 +61,7 @@ const wege = () => aufrufe.map((a) => `${a.methode} ${a.url}`);
 beforeAll(async () => {
   wurzel = await mkdtemp(path.join(tmpdir(), "centric-f23u-"));
   Object.assign(process.env, { CENTRIC_DATEN: wurzel, CENTRIC_ZUSTAND: `${wurzel}-zustand`, CENTRIC_ABLAGE: "dateien",
-    CENTRIC_PFEFFER: "pfeffer-nur-zum-pruefen-0123456789", CENTRIC_TEILSPEICHERUNG: "true" });
+    CENTRIC_PFEFFER: "pfeffer-nur-zum-pruefen-0123456789", CENTRIC_TEILSPEICHERUNG: "true", CENTRIC_BESTAND_FENSTER: "aus" });
   const schutz = await import("../server/lib/schutz.mjs");
   for (const art of Object.keys(schutz.GRENZEN)) schutz.GRENZEN[art] = { ...schutz.GRENZEN[art], versuche: 100000 };
   const { getStore } = await import("../server/lib/ablage.mjs");
@@ -76,6 +76,7 @@ beforeAll(async () => {
 afterEach(() => { vi.unstubAllGlobals(); aufrufe.length = 0; delete process.env.CENTRIC_LOESCHWEG_KONTROLLIERT; });
 afterAll(async () => {
   delete process.env.CENTRIC_TEILSPEICHERUNG;
+  delete process.env.CENTRIC_BESTAND_FENSTER;
   for (const d of [wurzel, `${wurzel}-zustand`]) if (d) await rm(d, { recursive: true, force: true });
 });
 
