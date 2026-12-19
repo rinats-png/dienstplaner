@@ -207,12 +207,13 @@ const NACHTRAG_ANLEGEN = {
   ],
 };
 
-/* W65 Sammelintegration (19.12.2026): ZahlungsstatusKarte in betreiberrechnungen.jsx eingehängt (5 Zeilen, kein Radius, keine Farbe). */
+/* W65/W68 Sammelintegration (19.12.2026): ZahlungsstatusKarte + QaTestausgangKarte in betreiberrechnungen.jsx + Mobil-Monatsfeld (kein Radius, keine Farbe). */
 const NACHTRAG_W65_RECHNUNGEN = {
   datei: "src/ansichten/betreiberrechnungen.jsx",
   stellen: [
-    ['\nimport { ZahlungsstatusKarte } from "../komponenten/zahlungsstatus-karte.jsx";', ''],
-    ['\n\n      <div style={{ marginTop: 18 }}>\n        <ZahlungsstatusKarte modus="betreiber" mandanten={db.mandanten || []} />\n      </div>', ''],
+    ['\nimport { ZahlungsstatusKarte } from "../komponenten/zahlungsstatus-karte.jsx";\nimport { QaTestausgangKarte } from "../komponenten/qa-testausgang-karte.jsx";', ''],
+    ['style={{ minWidth: 185, maxWidth: "100%" }}', 'style={{ width: 168 }}'],
+    ['\n\n      <div style={{ marginTop: 18, display: "grid", gap: 18 }}>\n        <ZahlungsstatusKarte modus="betreiber" mandanten={db.mandanten || []} />\n        <QaTestausgangKarte />\n      </div>', ''],
   ],
 };
 

@@ -8,6 +8,7 @@ import { C } from "../farben.js";
 import { NUM } from "../ui/thema.js";
 import { Scrollbereich } from "../ui/scrollbereich.jsx";
 import { ZahlungsstatusKarte } from "../komponenten/zahlungsstatus-karte.jsx";
+import { QaTestausgangKarte } from "../komponenten/qa-testausgang-karte.jsx";
 
 export function BetreiberRechnungen({ db, akt }) {
   const [monat, setMonat] = useState(heute().slice(0, 7));
@@ -17,7 +18,7 @@ export function BetreiberRechnungen({ db, akt }) {
     <div>
       <H1 sub="Die Rechnung entsteht aus dem Zugangsbestand zum Zeitpunkt der Erstellung. Ausgabe als PDF oder als Word-Dokument."
         right={<div style={{ display: "flex", gap: 10, alignItems: "center", flexWrap: "wrap" }}>
-          <Inp type="month" value={monat} onChange={(e) => setMonat(e.target.value)} style={{ width: 168 }} />
+          <Inp type="month" value={monat} onChange={(e) => setMonat(e.target.value)} style={{ minWidth: 185, maxWidth: "100%" }} />
           <Btn kind="primary" onClick={() => akt.rechnungslauf(monat)}>Rechnungslauf starten</Btn>
         </div>}>Rechnungen</H1>
 
@@ -69,8 +70,9 @@ export function BetreiberRechnungen({ db, akt }) {
         </div>
       </Card>
 
-      <div style={{ marginTop: 18 }}>
+      <div style={{ marginTop: 18, display: "grid", gap: 18 }}>
         <ZahlungsstatusKarte modus="betreiber" mandanten={db.mandanten || []} />
+        <QaTestausgangKarte />
       </div>
     </div>);
 }

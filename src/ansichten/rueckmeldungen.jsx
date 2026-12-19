@@ -210,7 +210,7 @@ export function BetreiberRueckmeldungen({ holen = rueckmeldungenHolen, senden = 
   return (
     <div>
       <H1 rubrik="Betreiber" sub="Rückmeldungen und Supportanfragen der Pilotbetriebe.">Rückmeldungen</H1>
-      {d && <BetreiberListe d={d} senden={senden} neu={neu} />} {d && <KontaktEingang kontakt={d.kontakt} senden={senden} neu={neu} />}
+      {d && <div style={{ display: "grid", gap: 18 }}><BetreiberListe d={d} senden={senden} neu={neu} /><KontaktEingang kontakt={d.kontakt} senden={senden} neu={neu} /></div>}
     </div>);
 }
 

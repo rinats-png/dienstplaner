@@ -1020,6 +1020,12 @@ jobs:
       - name: W67 QA-Testausgang
         run: npm run pruefung:w67-qa-testausgang
 
+      - name: W68 QA-Testausgang-Karte
+        run: npm run pruefung:w68-qa-testausgang-karte
+
+      - name: W67 Performance Bereitschaft
+        run: npm run pruefung:w67-perf-bereitschaft
+
       - name: Rollenvergabe
         run: npm run pruefung:rollen
 
