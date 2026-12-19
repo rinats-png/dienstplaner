@@ -225,6 +225,37 @@ const NACHTRAG_RECHNER = {
   ],
 };
 
+/* W66-PERF-499MA (19.12.2026): Stufen-Segmente in mandantenrechner.jsx auf eigene Zeile mit overflowX: auto, damit „Enterprise“ auf 390px nicht abgeschnitten wird. Kein Radius, keine Farbe. */
+const NACHTRAG_W66_MANDANTENRECHNER = {
+  datei: "src/ansichten/mandantenrechner.jsx",
+  stellen: [[
+    `        <div style={{ marginBottom: 24, maxWidth: "100%" }}>
+          <Lab style={{ marginBottom: 9 }}>Stufe</Lab>
+          <div style={{ maxWidth: "100%", overflowX: "auto" }}>
+            <Seg value={stufeId} onChange={setStufeId}
+              options={STUFEN.map((s) => ({ id: s.id, label: s.name }))} />
+          </div>
+          <div style={{ fontSize: 12.5, color: C.dimmer, marginTop: 10, lineHeight: 1.5 }}>
+            {zahl(stufe.planerInklusive)} {stufe.planerInklusive === 1 ? "Planer-Zugang" : "Planer-Zugänge"} und
+            {" "}{zahl(stufe.standorteInklusive)} Standort{stufe.standorteInklusive === 1 ? "" : "e"} beliebiger
+            Größe sind enthalten.
+          </div>
+        </div>
+        <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit,minmax(210px,1fr))", gap: 26 }}>`,
+    `        <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit,minmax(230px,1fr))", gap: 26 }}>
+          <div>
+            <Lab style={{ marginBottom: 9 }}>Stufe</Lab>
+            <Seg value={stufeId} onChange={setStufeId}
+              options={STUFEN.map((s) => ({ id: s.id, label: s.name }))} />
+            <div style={{ fontSize: 12.5, color: C.dimmer, marginTop: 10, lineHeight: 1.5 }}>
+              {zahl(stufe.planerInklusive)} {stufe.planerInklusive === 1 ? "Planer-Zugang" : "Planer-Zugänge"} und
+              {" "}{zahl(stufe.standorteInklusive)} Standort{stufe.standorteInklusive === 1 ? "" : "e"} beliebiger
+              Größe sind enthalten.
+            </div>
+          </div>`,
+  ]],
+};
+
 /* Nachtrag Preisquelle in der Kundenverwaltung (Koordinator 03.12.: Vertragsversion nur lesend): eine Zeile mit der
    Preisversion des Monats und, falls schon ein Wechsel vereinbart ist, der vereinbarten Version. Kein Radius, keine Farbe. */
 const NACHTRAG_DETAIL = {
@@ -642,7 +673,7 @@ function rueckgerechnet(datei) {
     for (const [neu, alt] of NACHTRAG_W33_PAKETE.stellen) if (t.split(neu).length === 2) t = t.replace(neu, () => alt);
   if (datei === NACHTRAG_PILOT.datei)
     for (const [neu, alt] of NACHTRAG_PILOT.stellen) if (t.split(neu).length === 2) t = t.replace(neu, () => alt);
-  for (const n of [...NACHTRAG_W40_WCAG, NACHTRAG_W36_ANLEGEN, NACHTRAG_W36_RECHNER, NACHTRAG_W14, ...NACHTRAG_KONSOLE_1213, NACHTRAG_LISTE, NACHTRAG_S34A, NACHTRAG_EINMAL, ...NACHTRAG_STOER, NACHTRAG_TARIFTEXT, NACHTRAG_W38_INKLUSIV, NACHTRAG_ROLLENNAMEN, NACHTRAG_W89, NACHTRAG_S7, NACHTRAG_ANLEGEN, NACHTRAG_W65_RECHNUNGEN, NACHTRAG_RECHNER, NACHTRAG_DETAIL, NACHTRAG_MANDANTEN, NACHTRAG_W52_LAGE, NACHTRAG_W55, NACHTRAG_W71, NACHTRAG_W72, NACHTRAG_RECHNUNGSKNOPF, NACHTRAG_W44_PERSONEN, NACHTRAG_W45_DETAIL_PERSONEN, NACHTRAG_RETTUNG]) if (datei === n.datei)
+  for (const n of [...NACHTRAG_W40_WCAG, NACHTRAG_W36_ANLEGEN, NACHTRAG_W66_MANDANTENRECHNER, NACHTRAG_W36_RECHNER, NACHTRAG_W14, ...NACHTRAG_KONSOLE_1213, NACHTRAG_LISTE, NACHTRAG_S34A, NACHTRAG_EINMAL, ...NACHTRAG_STOER, NACHTRAG_TARIFTEXT, NACHTRAG_W38_INKLUSIV, NACHTRAG_ROLLENNAMEN, NACHTRAG_W89, NACHTRAG_S7, NACHTRAG_ANLEGEN, NACHTRAG_W65_RECHNUNGEN, NACHTRAG_RECHNER, NACHTRAG_DETAIL, NACHTRAG_MANDANTEN, NACHTRAG_W52_LAGE, NACHTRAG_W55, NACHTRAG_W71, NACHTRAG_W72, NACHTRAG_RECHNUNGSKNOPF, NACHTRAG_W44_PERSONEN, NACHTRAG_W45_DETAIL_PERSONEN, NACHTRAG_RETTUNG]) if (datei === n.datei)
     for (const [neu, alt] of n.stellen) if (t.split(neu).length === 2) t = t.replace(neu, () => alt);
   t = ohneW215(datei, t);   // W215: zuerst zurück, danach greifen die älteren Nachträge wie bisher
   return { text: t, ersetzt: i };

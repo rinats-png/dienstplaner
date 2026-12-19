@@ -247,6 +247,10 @@ export const INVENTAR = {
   "/api/grosskunden/angebote": ["w62-grosskunden-angebot.test.js"],
   "/api/grosskunden/angebote/druck": ["w62-grosskunden-angebot.test.js"],
   "/api/grosskunden/wiedervorlagen": ["w62-grosskunden-angebot.test.js"],
+  // W67-QA-TESTAUSGANG (3 Wege, hart fail-closed 404 ohne CENTRIC_QA_MODUS=1)
+  "/api/qa/testausgang": ["w67-qa-testausgang.test.js"],
+  "/api/qa/testausgang/test-eintrag": ["w67-qa-testausgang.test.js"],
+  "/api/qa/testausgang/leeren": ["w67-qa-testausgang.test.js"],
 };
 
 /** Wege ohne eigene Zeile in RECHTEMATRIX.md — bewusst, mit Grund. */

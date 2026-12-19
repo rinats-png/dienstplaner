@@ -1008,6 +1008,18 @@ jobs:
       - name: W63 QA-Dokumente
         run: npm run pruefung:w63-qa-doks
 
+      - name: W62 QA-Seed
+        run: npm run pruefung:w62-qa-seed
+
+      - name: W66 Performance 499 MA
+        run: npm run pruefung:w66-perf-499ma
+
+      - name: W66 Pilot-Fixtures
+        run: npm run pruefung:w66-pilot-fixtures
+
+      - name: W67 QA-Testausgang
+        run: npm run pruefung:w67-qa-testausgang
+
       - name: Rollenvergabe
         run: npm run pruefung:rollen
 

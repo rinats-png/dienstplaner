@@ -31,7 +31,7 @@ const WURZEL = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..", 
 const require = createRequire(path.join(WURZEL, "package.json"));
 const { chromium } = require("@playwright/test");
 
-const STANDARD_ZIP = "/home/p15/.local/share/centric-vertraulich/antigravity/qa-2026-12-20/CENTRIC-QA-SCREENSHOTS-2026-12-20.zip";
+const STANDARD_ZIP = process.env.CENTRIC_QA_ZIP || path.join(tmpdir(), "CENTRIC-QA-SCREENSHOTS-2026-12-20.zip");
 
 const VIEWPORTS = [
   { id: "1440x900", width: 1440, height: 900 },
