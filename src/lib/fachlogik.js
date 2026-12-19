@@ -1165,7 +1165,7 @@ export function betreiberSicht(db, m) {
    WinAnsi-Kodierung, damit Umlaute und das Eurozeichen stimmen.
    ========================================================================= */
 export const WINANSI = { "€": 0x80, "‚": 0x82, "„": 0x84, "…": 0x85, "‰": 0x89, "‘": 0x91, "’": 0x92,
-  "“": 0x93, "”": 0x94, "•": 0x95, "–": 0x96, "—": 0x97 };
+  "“": 0x93, "”": 0x94, "•": 0x95, "–": 0x96, "—": 0x97, "−": 0x2d };
 export function pdfText(s) {
   let out = "";
   for (const ch of String(s)) {
@@ -1264,33 +1264,40 @@ export function rechnungPDF(rg) {
   return bauePDF(T, L);
 }
 
+const escHtml = (s) => String(s ?? "")
+  .replace(/&/g, "&amp;")
+  .replace(/</g, "&lt;")
+  .replace(/>/g, "&gt;")
+  .replace(/"/g, "&quot;")
+  .replace(/'/g, "&#39;");
+
 /** Dieselbe Rechnung als Word-Dokument (HTML, das Word verlustfrei öffnet). */
 export function rechnungHTML(rg) {
-  const z = (p) => `<tr><td>${p.text}</td><td style="text-align:right">${p.menge || ""}</td>
-    <td style="text-align:right">${p.einzel || ""}</td><td style="text-align:right">${p.betrag}</td></tr>`;
+  const z = (p) => `<tr><td>${escHtml(p.text)}</td><td style="text-align:right">${escHtml(p.menge || "")}</td>
+    <td style="text-align:right">${escHtml(p.einzel || "")}</td><td style="text-align:right">${escHtml(p.betrag)}</td></tr>`;
   return `<html xmlns:o="urn:schemas-microsoft-com:office:office" xmlns:w="urn:schemas-microsoft-com:office:word">
-<head><meta charset="utf-8"><title>${rg.nummer}</title>
+<head><meta charset="utf-8"><title>${escHtml(rg.nummer)}</title>
 <style>body{font-family:Calibri,Arial,sans-serif;font-size:11pt;color:#111}
 h1{font-size:20pt;margin:0 0 4pt}table{width:100%;border-collapse:collapse;margin-top:14pt}
 th{text-align:left;font-size:9pt;color:#555;border-bottom:1px solid #999;padding:4pt 0}
 td{padding:5pt 0;border-bottom:1px solid #eee}
 .s td{border:none;padding:3pt 0}.r{text-align:right}</style></head><body>
-<table style="margin:0"><tr><td><h1>${rg.betreiber.firma}</h1>
-<div style="font-size:9pt;color:#555">${rg.betreiber.anschrift.replace(/\n/g, "<br>")}</div></td>
+<table style="margin:0"><tr><td><h1>${escHtml(rg.betreiber.firma)}</h1>
+<div style="font-size:9pt;color:#555">${escHtml(rg.betreiber.anschrift).replace(/\n/g, "<br>")}</div></td>
 <td class="r" style="vertical-align:top"><h1>RECHNUNG</h1>
-<div style="font-size:10pt">Nummer ${rg.nummer}<br>Datum ${fDatum(rg.datum)}<br>Zeitraum ${rg.zeitraum}<br>Fällig ${fDatum(rg.faellig)}</div>
+<div style="font-size:10pt">Nummer ${escHtml(rg.nummer)}<br>Datum ${escHtml(fDatum(rg.datum))}<br>Zeitraum ${escHtml(rg.zeitraum)}<br>Fällig ${escHtml(fDatum(rg.faellig))}</div>
 </td></tr></table>
 <p style="margin-top:22pt;font-size:9pt;color:#555">Rechnungsempfänger</p>
-<p style="margin:0"><b>${rg.mandant}</b><br><span style="font-size:10pt;color:#333">${(rg.anschrift || "").replace(/\n/g, "<br>")}</span></p>
+<p style="margin:0"><b>${escHtml(rg.mandant)}</b><br><span style="font-size:10pt;color:#333">${escHtml(rg.anschrift || "").replace(/\n/g, "<br>")}</span></p>
 <table><tr><th>Position</th><th class="r">Menge</th><th class="r">Einzel</th><th class="r">Betrag</th></tr>
 ${rg.positionen.map(z).join("")}</table>
-<table class="s" style="margin-top:12pt"><tr><td></td><td class="r" style="width:120pt">Zwischensumme</td><td class="r" style="width:90pt">${eur(rg.netto)}</td></tr>
-${rg.rabattBetrag > 0 ? `<tr><td></td><td class="r">Rabatt ${rg.rabattText}</td><td class="r">−${eur(rg.rabattBetrag)}</td></tr>` : ""}
-<tr><td></td><td class="r">Umsatzsteuer ${rg.steuersatz} %</td><td class="r">${eur(rg.steuer)}</td></tr>
-<tr><td></td><td class="r"><b>Gesamtbetrag</b></td><td class="r"><b>${eur(rg.brutto)}</b></td></tr></table>
-<p style="margin-top:20pt;font-size:10pt;color:#333">Zahlbar ohne Abzug bis ${fDatum(rg.faellig)}<br>
-IBAN ${rg.betreiber.iban}<br>Verwendungszweck ${rg.nummer}</p>
-<p style="font-size:8.5pt;color:#666">Umsatzsteuer-Identifikationsnummer ${rg.betreiber.ustId}<br>
+<table class="s" style="margin-top:12pt"><tr><td></td><td class="r" style="width:120pt">Zwischensumme</td><td class="r" style="width:90pt">${escHtml(eur(rg.netto))}</td></tr>
+${rg.rabattBetrag > 0 ? `<tr><td></td><td class="r">Rabatt ${escHtml(rg.rabattText)}</td><td class="r">−${escHtml(eur(rg.rabattBetrag))}</td></tr>` : ""}
+<tr><td></td><td class="r">Umsatzsteuer ${escHtml(rg.steuersatz)} %</td><td class="r">${escHtml(eur(rg.steuer))}</td></tr>
+<tr><td></td><td class="r"><b>Gesamtbetrag</b></td><td class="r"><b>${escHtml(eur(rg.brutto))}</b></td></tr></table>
+<p style="margin-top:20pt;font-size:10pt;color:#333">Zahlbar ohne Abzug bis ${escHtml(fDatum(rg.faellig))}<br>
+IBAN ${escHtml(rg.betreiber.iban)}<br>Verwendungszweck ${escHtml(rg.nummer)}</p>
+<p style="font-size:8.5pt;color:#666">Umsatzsteuer-Identifikationsnummer ${escHtml(rg.betreiber.ustId)}<br>
 Die Abrechnung erfolgt nach vergebenen Zugängen zum Stichtag der Rechnungsstellung.</p>
 </body></html>`;
 }
@@ -1329,7 +1336,7 @@ export function baueRechnung(db, m, monatISO) {
       menge: `${zahl(p.stufe.planerInklusive)} Planer, ${zahl(p.stufe.standorteInklusive)} Standort${p.stufe.standorteInklusive === 1 ? "" : "e"} inklusive`,
       einzel: eur(p.grund), betrag: eur(Math.round(p.grund * p.anteil * 100) / 100) });
     if (p.zusatzPlaner > 0)
-      positionen.push({ text: `${zahl(p.zusatzPlaner)} zusätzliche${p.zusatzPlaner === 1 ? "r" : ""} Planer-Zugang${p.zusatzPlaner === 1 ? "" : "änge"}`,
+      positionen.push({ text: `${zahl(p.zusatzPlaner)} zusätzliche${p.zusatzPlaner === 1 ? "r" : ""} Planer-Zug${p.zusatzPlaner === 1 ? "ang" : "änge"}`,
         menge: "", einzel: eur(p.zusatzPlanerPreis),
         betrag: eur(Math.round(p.summePlaner * p.anteil * 100) / 100) });
     /* Je zuschlagspflichtigem Standort eine Zeile — der Kunde sieht, wofür
