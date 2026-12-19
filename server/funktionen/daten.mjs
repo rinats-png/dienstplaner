@@ -65,7 +65,7 @@ import { demoAn, teilwegAn, teilputInkrementellAn, abschlussSegmentweiseAn, absc
   lohnartenEditorAn, lohnSchalterFuer, mehrarbeitWahlAn, zuschlagsbasisAn, klaerungAn,
   zweiteFreigabeAn, zweiteFreigabeFuer, stornoFuer, folgemonateFuer, lohnStichtagRoh, ausnahmeGesetzlichAn, lohnfreigabePersonAn,
   modulBerichtigungAn, tarifwechselAn, loeschwegKontrolliertAn, planNachtragAn, klaerungsfristAn, brGeltungServerAn, brZustaendigkeitVorbereitungAn, regelregisterSchreibenAn, klaerungsberichtAn, vertragsdatenAn, zeitmodellZwei, zeitPlausibilitaetAn, einsatzAuswertungAn, vorgabenProbelaufAn, leitstandHinweiseAn, altplanVorschauAn, importAn, planmusterAn } from "../lib/schalter.mjs";
-import { antragPruefen, auswirkungsvorschau, aenderungAnwenden, registerAnsicht, KARENZ_TAGE, LOESCHWIRKUNG_FREIGEGEBEN } from "../lib/regelregister.mjs";
+import { antragPruefen, auswirkungsvorschau, aenderungAnwenden, registerAnsicht, registerAnkerLesen, KARENZ_TAGE, LOESCHWIRKUNG_FREIGEGEBEN } from "../lib/regelregister.mjs";
 import { registerLesen, registerSchreiben } from "../lib/regelregister-ablage.mjs";
 import { vertragAnlegen, statusWechseln, folge as vertragFolge } from "../lib/vertragsstatus.mjs";
 import { vertragSchluessel, vertragLesen, vertragSchreiben, vertraegeAuflisten } from "../lib/vertragsstatus-ablage.mjs";
@@ -4059,7 +4059,12 @@ async function behandeln(req, context, ctx) {
             for (const x of [...ziel.markierungen, ...stEreignis.markierungen, ...(urteil.markierungen || [])]) mk2setzen(x);
             if (art === "ende" && !startZuordenbar(String(datum), a2alt.start, jetzt, a2alt.startAm)) mk2setzen("START_VERALTET");
             const min2 = art === "ende" ? offenSeitMinuten(String(datum), a2alt.start, jetzt, a2alt.startAm) : null;
-            if (min2 !== null && min2 <= 0) mk2setzen("DAUER_NULL");
+            const dauerNull2 = min2 !== null && min2 <= 0;
+            if (dauerNull2) mk2setzen("DAUER_NULL");
+            /* WP-14b (M2) analog zum ersten Paar: Herbst-Rückstellnacht im zweiten Abschnitt (maßgeblich ist der Kalendertag von a2alt.startAm). */
+            const a2Tag = a2alt.startAm && Number.isFinite(Date.parse(a2alt.startAm)) ? heuteBerlin(new Date(a2alt.startAm)) : String(datum);
+            const uhrAbweichend2 = art === "ende" && !dauerNull2 && min2 !== null && uhrDauerAbweichend(a2Tag, a2alt.start, zeit, min2);
+            if (uhrAbweichend2) mk2setzen("ZEITUMSTELLUNG");
             /* Review W56 Nr. 1: beide Paare zusammen über geplanter Dauer + 2 h (zweitesPaarGrenze) — Prüffall wie beim
                ersten Paar (LANGER_DIENST), nie still bestätigt. Gemessen an den eindeutigen Zeitpunkten (startAm/endeAm). */
             const min1 = art === "ende" && alt.endeAm ? offenSeitMinuten(String(datum), alt.start, new Date(alt.endeAm), alt.startAm) : null;
@@ -4095,9 +4100,9 @@ async function behandeln(req, context, ctx) {
             const erfAlt2 = (m.erfassung || {})[k];
             const planDa2 = (m.dienstarten || []).find((d) => d && String(d.id) === String(geplanterDienst(m, person, String(datum))));
             const pause2 = pauseMin2 !== undefined ? pauseMin2
-              : erfAlt2 && Number.isFinite(Number(erfAlt2.pause)) && erfAlt2.pause !== null ? Number(erfAlt2.pause)
+              : erfAlt2 && erfAlt2.pause !== "" && erfAlt2.pause !== null && erfAlt2.pause !== undefined && Number.isFinite(Number(erfAlt2.pause)) ? Number(erfAlt2.pause)
               : Number.isFinite(Number(alt.pause)) && alt.pause !== null && alt.pause !== undefined ? Number(alt.pause) : (planDa2 && Number(planDa2.pause)) || 0;
-            const hinweise2 = art === "ende" && min2 !== null && min2 > 0
+            const hinweise2 = art === "ende" && min2 !== null && min2 > 0 && !uhrAbweichend2
               ? regelHinweise(m, person.id, String(datum), { start: (erfAlt2 && erfAlt2.start) || alt.start, ende: (erfAlt2 && erfAlt2.ende) || alt.ende,
                 pause: pause2, zweiterAbschnitt: { start: a2.start, ende: zeit } }) : [];
             if (pauseMin2 !== undefined && hinweise2.some((x) => x.code === "PAUSE")) mk2setzen("PAUSE_ZU_KURZ");
@@ -4110,8 +4115,10 @@ async function behandeln(req, context, ctx) {
               if (brauchtMarke(p2)) mk2setzen(PLAUS_MARKE);
             }
             if (mk2.length) a2.markierungen = mk2;
-            let erf2 = art === "ende" ? erfassungZweiterAbschnitt(erfAlt2, alt, a2, { pruefen: spaet2, langMinuten: lang2 ? gesamt2 : null }) : null;
+            let erf2 = art === "ende" ? erfassungZweiterAbschnitt(erfAlt2, alt, a2, { pruefen: spaet2 || uhrAbweichend2, langMinuten: lang2 ? gesamt2 : null }) : null;
             if (erf2 && pauseMin2 !== undefined) erf2 = { ...erf2, pause: pauseMin2 };      // letzte Angabe ersetzt
+            if (erf2 && uhrAbweichend2 && erfAlt2 && erfAlt2.bestaetigt === true && erf2.bestaetigt === false)
+              erf2 = { ...erf2, grund: `ZEITUMSTELLUNG: ${Math.round(min2 / 6) / 10} Stunden gemessen im zweiten Abschnitt, die Uhrzeiten ergeben eine andere Dauer — Zeiten bitte über die Korrektur eintragen` };
             /* V09: Bleibt die bestätigte Ist-Zeit unverändert (Korrektur, früherer Konflikt) und nennt sie dieses Ende nicht,
                steht der Stempel wie beim ersten Paar zur Klärung (P1) — gebucht wird nichts. */
             const zIst = erfAlt2 && erfAlt2.zweiterAbschnitt;
@@ -5635,7 +5642,12 @@ async function behandeln(req, context, ctx) {
       const bR = await bremse(pfad === "regelregister" ? "bestandlesen" : "schreiben", kR);
       if (!bR.frei) return zuVielAntwort(bR.wartet);
       const heuteR = heuteBerlin();
-      const registerR = await registerLesen(store);
+      const registerAnkerOpt = async () => {
+        try { return (await registerAnkerLesen()) ? { mitAnker: true } : {}; }
+        catch { return { mitAnker: true }; }
+      };
+      const ankerOptR = await registerAnkerOpt();
+      const registerR = await registerLesen(store, ankerOptR);
       if (!registerR.ok) {
         await protokoll("schreiben", kR, "fehler", `Regelregister: nicht lesbar oder beschädigt (${registerR.grund})`, wer);
         return antwort({ fehler: "Das Regelregister ist nicht unversehrt. Nichts geändert.", code: "REGISTER_UNGUELTIG" }, 503);
@@ -5683,7 +5695,8 @@ async function behandeln(req, context, ctx) {
         return antwort({ fehler: "Die Auswirkungen haben sich seit der Vorschau geändert. Bitte neu ansehen.", code: "VORSCHAU_ABWEICHEND" }, 409);
       }
       return await unterRaumsperre("betreiber:regelregister", async () => {
-        const nochR = await registerLesen(store);
+        const ankerOptSchreibR = await registerAnkerOpt();
+        const nochR = await registerLesen(store, ankerOptSchreibR);
         if (!nochR.ok) return antwort({ fehler: "Das Regelregister ist nicht unversehrt. Nichts geändert.", code: "REGISTER_UNGUELTIG" }, 503);
         const ergR = aenderungAnwenden(nochR.register, pruefR.antrag, vorschauR,
           { regeln: LOESCHREGELN, heute: heuteR, durch: `betreiber-${betreiberZweifaktorId(String(s0.konto || "")).slice(0, 12)}` });
@@ -5691,7 +5704,7 @@ async function behandeln(req, context, ctx) {
           await protokoll("schreiben", kR, "abgewiesen", `Regelregister aendern: ${ergR.code}`, wer);
           return antwort({ fehler: ergR.grund, code: ergR.code }, ergR.status);
         }
-        try { await registerSchreiben(store, ergR.register); } catch {
+        try { await registerSchreiben(store, ergR.register, ankerOptSchreibR); } catch {
           await protokoll("schreiben", kR, "fehler", "Regelregister aendern: nicht schreibbar", wer);
           return antwort({ fehler: "Das Register ließ sich nicht schreiben. Nichts geändert." }, 503);
         }

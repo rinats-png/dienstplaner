@@ -48,10 +48,13 @@ function inderNacht(start, ende) {
  */
 export function pauseZuLang(start, ende, pause, datum, zweiter) {
   let min = Math.round((TAG.test(String(datum || "")) ? bruttoAm(datum, { start, ende }) : brutto({ start, ende })) * 60);
-  if (objekt(zweiter) && UHR.test(String(zweiter.start)) && UHR.test(String(zweiter.ende))
-      && zweiterAbschnittLage({ start, ende, zweiterAbschnitt: { start: zweiter.start, ende: zweiter.ende } })) {
+  const lage2 = objekt(zweiter) && UHR.test(String(zweiter.start)) && UHR.test(String(zweiter.ende))
+    ? zweiterAbschnittLage({ start, ende, zweiterAbschnitt: { start: zweiter.start, ende: zweiter.ende } }) : null;
+  if (lage2) {
     const z = { start: zweiter.start, ende: zweiter.ende };
-    min += Math.round((TAG.test(String(datum || "")) ? bruttoAm(datum, z) : brutto(z)) * 60);
+    const mitTag = TAG.test(String(datum || ""));
+    const zTag = mitTag && lage2.von >= 1440 ? tagPlus(datum, Math.floor(lage2.von / 1440)) : datum;
+    min += Math.round((mitTag ? bruttoAm(zTag, z) : brutto(z)) * 60);
   }
   return Number(pause) >= min;
 }
