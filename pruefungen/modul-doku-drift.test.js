@@ -83,9 +83,10 @@ describe("Registry-Beschreibungen", () => {
       expect(beschreibung(id)).toMatch(/betriebliche Grenze mit Grundlage \(Tarifvertrag oder Betriebsvereinbarung\)/);
       expect(beschreibung(id)).not.toMatch(/gesetzlich/i);
     }
-    /* W20: Die Wochenhöchstzeit ist an die Planprüfung angeschlossen (Hinweis); die Anrechnung fließt noch nicht ins Konto. */
+    /* W20/W24: Die Wochenhöchstzeit ist an die Planprüfung angeschlossen (Hinweis); die Anrechnung im Stundenkonto ist je Betrieb mit Grundlage konfigurierbar (Standard: aus). */
     expect(beschreibung("bereitschaftsdienst")).toMatch(/in der Planprüfung als Hinweis geprüft/);
-    expect(beschreibung("bereitschaftsdienst")).toMatch(/fließt aber noch nicht in das Stundenkonto/);
+    expect(beschreibung("bereitschaftsdienst")).toMatch(/eine Anrechnung im Stundenkonto ist je Betrieb mit Grundlage konfigurierbar \(Standard: aus\)/);
+    expect(beschreibung("bereitschaftsdienst")).not.toMatch(/fließt aber noch nicht in das Stundenkonto/);
     expect(beschreibung("bereitschaftsdienst")).not.toMatch(/noch nicht geprüft/);
   });
 });

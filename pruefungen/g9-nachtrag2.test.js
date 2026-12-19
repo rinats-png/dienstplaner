@@ -350,15 +350,15 @@ describe("N3: Array-Prüfungen und die Paketregel bei /api/bestand-anlegen", () 
     expect(paketfelderGeprueft([], null)).toEqual([]);
   });
 
-  it("paketfelderGeprueft für einen neuen Betrieb: Pakete unter Zustand 5 nur mit Pilot, Daten vom Server", () => {
+  it("paketfelderGeprueft für einen neuen Betrieb: Zustand-3-Pakete (klinik) nur mit Pilot, Zustand-5-Pakete (pflege) erlaubt, Daten vom Server", () => {
     const heute = paketTag();
-    const m = paketfelderGeprueft({ id: "n", pakete: ["pflege", "klinik"], paketZustimmungen: [Z("pflege", "2020-01-01")],
+    const m = paketfelderGeprueft({ id: "n", pakete: ["pflege", "klinik"], paketZustimmungen: [Z("pflege", "2020-01-01"), Z("klinik", "2020-01-01")],
       preisgestaltung: { pilotHistorie: [{ seit: "2020-01-01", bis: "2020-02-01", von: "B", grund: "g" }] } }, null);
-    expect(m.pakete).toEqual([]);
-    expect(m.paketZustimmungen).toEqual([]);
+    expect(m.pakete).toEqual(["pflege"]);
+    expect(m.paketZustimmungen).toEqual([{ ...Z("pflege", heute) }]);
     expect(m.preisgestaltung).toEqual({});
-    const p = paketfelderGeprueft({ id: "n", pakete: ["pflege"], preisgestaltung: { pilot: { ...PILOT, seit: "2020-01-01" } } }, null);
-    expect(p.pakete).toEqual(["pflege"]);
+    const p = paketfelderGeprueft({ id: "n", pakete: ["klinik"], preisgestaltung: { pilot: { ...PILOT, seit: "2020-01-01" } } }, null);
+    expect(p.pakete).toEqual(["klinik"]);
     expect(p.preisgestaltung.pilot.seit).toBe(heute);
   });
 

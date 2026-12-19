@@ -24,40 +24,51 @@ const preisIn = (text) => PAKETE.filter((p) => new RegExp(`(^|\\D)${p.aufpreis}(
 const FREI = Object.freeze({ sicherheit: { stufe: "buchbar", datum: "2026-12-01", von: "Betreiber (Gegenprobe)", nachweis: "Gegenprobe im Test" } });
 
 describe("aufpreis ist Platzhalter: keine Ausgabe als Preis vor Zustand 5", () => {
-  it("Zustand 5 setzt nur die Betreiberfreigabe im Code: PAKET_FREIGABEN ist leer und eingefroren, kein Paket buchbar", () => {
-    expect(PAKET_FREIGABEN).toEqual({});
+  it("Zustand 5 setzt nur die Betreiberfreigabe im Code: PAKET_FREIGABEN ist tief eingefroren (industrie, pflege buchbar; sicherheit, klinik Zustand 3)", () => {
+    expect(Object.keys(PAKET_FREIGABEN).sort()).toEqual(["industrie", "pflege"]);
     expect(Object.isFrozen(PAKET_FREIGABEN)).toBe(true);
-    for (const id of IDS) {
-      expect(paketZustand(id), id).toBeLessThan(5);
+    for (const f of Object.values(PAKET_FREIGABEN)) expect(Object.isFrozen(f)).toBe(true);
+    for (const id of ["sicherheit", "klinik"]) {
+      expect(paketZustand(id), id).toBe(3);
       expect(paketBuchbar(id), id).toBe(false);
+    }
+    for (const id of ["industrie", "pflege"]) {
+      expect(paketZustand(id), id).toBe(5);
+      expect(paketBuchbar(id), id).toBe(true);
+      expect(paketZustand(id, BRANCHENMODULE, {}), `${id} bei {}`).toBe(3);
     }
     /* Die Zustandsrechnung kennt keinen Betrieb: Es gibt keinen Weg, über Bestandsdaten Zustand 5 zu erreichen. */
     expect(paketZustand.length).toBeLessThanOrEqual(3);
   });
 
-  it("Angebot (Rechner): kein Aufpreis, Preistext „Preis nicht festgelegt“ ohne Zahl", () => {
-    for (const p of paketeAngebot()) {
+  it("Angebot (Rechner): Zustand 3 (sicherheit, klinik) und Gegenprobe {} ohne Aufpreis, Preistext „Preis nicht festgelegt“ ohne Zahl", () => {
+    for (const p of paketeAngebot(BRANCHENMODULE, {})) {
+      expect(p.aufpreis, `${p.id} bei {}`).toBeNull();
+      expect(p.preisText, `${p.id} bei {}`).toBe(PREIS_NICHT_FESTGELEGT);
+      expect(preisIn(p.preisText), `${p.id} bei {}`).toEqual([]);
+    }
+    for (const p of paketeAngebot().filter((x) => !x.buchbar)) {
       expect(p.aufpreis, p.id).toBeNull();
       expect(p.preisText, p.id).toBe(PREIS_NICHT_FESTGELEGT);
       expect(preisIn(p.preisText), p.id).toEqual([]);
     }
   });
 
-  it("Paketkosten und Preis: alle Pakete gewählt — Summe 0, keine zahlenden, alle „nicht berechnet“ (mit und ohne Pilot)", () => {
-    for (const pilot of [false, true]) {
-      const k = paketkosten(IDS, 0, BRANCHENMODULE, PAKET_FREIGABEN, pilot);
-      expect(k.summe).toBe(0);
-      expect(k.zahlend).toEqual([]);
-      expect(k.nichtBerechnet.map((p) => p.id).sort()).toEqual([...IDS].sort());
+  it("Paketkosten und Preis: bei {} und im Pilot Summe 0, keine zahlenden, alle „nicht berechnet“", () => {
+    for (const [label, fg, pilot] of [["ohne Freigabe {}", {}, false], ["Pilot {}", {}, true], ["Pilot echt", PAKET_FREIGABEN, true]]) {
+      const k = paketkosten(IDS, 0, BRANCHENMODULE, fg, pilot);
+      expect(k.summe, label).toBe(0);
+      expect(k.zahlend, label).toEqual([]);
+      expect(k.nichtBerechnet.map((p) => p.id).sort(), label).toEqual([...IDS].sort());
       const st = STUFEN.find((s) => s.id === "enterprise") || STUFEN[STUFEN.length - 1];
-      const ohne = preisFuer(st, 1, [20], [], BRANCHENMODULE, PAKET_FREIGABEN, pilot);
-      const mit = preisFuer(st, 1, [20], IDS, BRANCHENMODULE, PAKET_FREIGABEN, pilot);
-      expect(mit.gesamt, `pilot ${pilot}`).toBe(ohne.gesamt);
-      expect(mit.summePakete).toBe(0);
+      const ohne = preisFuer(st, 1, [20], [], BRANCHENMODULE, fg, pilot);
+      const mit = preisFuer(st, 1, [20], IDS, BRANCHENMODULE, fg, pilot);
+      expect(mit.gesamt, label).toBe(ohne.gesamt);
+      expect(mit.summePakete, label).toBe(0);
     }
   });
 
-  it("Betrieb mit gebuchten Paketen und Zustimmung im Bestand: nichts berechnet, keine Rechnungsposition, Zustimmung verweigert", () => {
+  it("Betrieb mit gebuchten Paketen und Zustimmung im Bestand: bei {} nichts berechnet; bei echt ohne gültigen Grund ebenfalls 0", () => {
     const m = { id: "m1", pakete: [...IDS],
       paketZustimmungen: IDS.map((id) => ({ paket: id, datum: "2026-11-01", preis: 1, intervall: "monatlich", von: "Kunde (synthetisch)" })) };
     const k = mandantPaketkosten(m, 0);
@@ -65,7 +76,8 @@ describe("aufpreis ist Platzhalter: keine Ausgabe als Preis vor Zustand 5", () =
     expect(k.zahlend).toEqual([]);
     const pos = paketPositionen({ pakete: k.gewaehlt, paketeFrei: k.frei, paketeNichtBerechnet: k.nichtBerechnet, anteil: 1 });
     expect(pos).toEqual([]);
-    for (const id of IDS) expect(zustimmungErfassen(m, id, "2026-12-03", "Kunde (synthetisch)").ok, id).toBe(false);
+    for (const id of ["sicherheit", "klinik"]) expect(zustimmungErfassen(m, id, "2026-12-03", "Kunde (synthetisch)").ok, id).toBe(false);
+    for (const id of IDS) expect(zustimmungErfassen(m, id, "2026-12-03", "Kunde (synthetisch)", BRANCHENMODULE, {}).ok, `${id} bei {}`).toBe(false);
   });
 
   it("Anzeigetexte (Betreiber, Paketseite, Pilot) nennen keinen Platzhalter", () => {

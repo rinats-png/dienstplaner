@@ -263,7 +263,7 @@ describe("website-quelle W4: Preise nur aus der Preisquelle, mit Stufenkennzeich
     expect(q).toContain('open(os.path.join(QUELLE, "preise.json")');
   });
 
-  bauprobe("Sentinel heute: jeder Betrag der Quelle erscheint, und nahe jedem steht „<Stufe> – noch nicht buchbar“; kein Paketschalter", async () => {
+  bauprobe("Sentinel heute: jeder Betrag der Quelle erscheint; nicht buchbare (Tarife, sicherheit, klinik) gekennzeichnet; buchbare (pflege, industrie) als Schalter", async () => {
     const d = sentinel(await quelleMit());
     const r = bauenMitQuelle(null, () => d);
     try {
@@ -271,16 +271,20 @@ describe("website-quelle W4: Preise nur aus der Preisquelle, mit Stufenkennzeich
       for (const id of ["basis", "pro", "enterprise"]) {
         expect(treffer(r.wurzel, String(SENT[id])), `Tarif ${id}`).toEqual(expect.arrayContaining(["index.html", "preise.html", "assets/site.js"]));
       }
-      for (const z of [SENT.planer, ...SENT.band.filter(Boolean), SENT.persoenlich, SENT.sicherheit, SENT.klinik]) {
+      for (const z of [SENT.planer, ...SENT.band.filter(Boolean), SENT.persoenlich, SENT.sicherheit, SENT.pflege, SENT.klinik, SENT.industrie]) {
         expect(preise, `Betrag ${z} auf preise.html`).toContain(String(z));
       }
       for (const z of [SENT.basis, SENT.pro, SENT.enterprise, SENT.planer, ...SENT.band.filter(Boolean), SENT.persoenlich,
-        SENT.sicherheit, SENT.pflege, SENT.klinik, SENT.industrie]) {
+        SENT.sicherheit, SENT.klinik]) {
         expect(ohneKennzeichnung(r.seiten, String(z)), `Betrag ${z} ohne Kennzeichnung`).toEqual([]);
       }
       expect(preise).toContain('id="preisrechner"');
       expect(klartext(preise)).toContain("Geplanter Monatsbetrag");
-      for (const [f, h] of Object.entries(r.seiten)) expect(h.includes("data-preis") || h.includes('name="paket"'), f).toBe(false);
+      for (const id of ["pflege", "industrie"]) {
+        expect(paketSchalter(r.wurzel, id), id).toEqual(["preise.html"]);
+        expect(preise).toContain(`value="${id}" data-preis="${SENT[id]}"`);
+      }
+      for (const id of ["sicherheit", "klinik"]) expect(paketSchalter(r.wurzel, id), id).toEqual([]);
       expect(klartext(preise)).toMatch(/Technisch verfügbar – noch nicht buchbar/);
       expect(klartext(preise)).not.toMatch(/Intelligence|Credit/);
     } finally {
@@ -288,7 +292,7 @@ describe("website-quelle W4: Preise nur aus der Preisquelle, mit Stufenkennzeich
     }
   });
 
-  bauprobe("Gegenprobe: alles buchbar (Tarife, Sicherheitsdienst) — Beträge ohne Kennzeichnung, Schalter und Enterprise-Aussage", async () => {
+  bauprobe("Gegenprobe: Tarife und sicherheit buchbar — Beträge ohne Kennzeichnung, Schalter und Enterprise-Aussage; klinik bleibt gekennzeichnet", async () => {
     const d = sentinel(await quelleMit({ grundtarife: "buchbar", paket: { sicherheit: "buchbar" } }));
     const r = bauenMitQuelle(null, () => d);
     try {
@@ -296,31 +300,34 @@ describe("website-quelle W4: Preise nur aus der Preisquelle, mit Stufenkennzeich
       expect(t).toContain(String(SENT.basis));
       expect(ohneKennzeichnung({ "preise.html": r.seiten["preise.html"] }, String(SENT.basis), 60).length, "buchbar: ohne Kennzeichnung").toBeGreaterThan(0);
       expect(t).not.toContain("Geplanter Monatsbetrag");
-      expect(r.seiten["preise.html"]).toContain(`value="sicherheit" data-preis="${SENT.sicherheit}"`);
+      for (const id of ["sicherheit", "pflege", "industrie"]) {
+        expect(r.seiten["preise.html"]).toContain(`value="${id}" data-preis="${SENT[id]}"`);
+      }
       expect(t).toMatch(/Im Tarif Enterprise ist ein Branchenpaket nach Wahl enthalten\./);
-      for (const id of ["pflege", "klinik", "industrie"]) expect(paketSchalter(r.wurzel, id), id).toEqual([]);
-      expect(ohneKennzeichnung(r.seiten, String(SENT.pflege)), "Pflege bleibt gekennzeichnet").toEqual([]);
+      expect(paketSchalter(r.wurzel, "klinik"), "klinik").toEqual([]);
+      expect(ohneKennzeichnung(r.seiten, String(SENT.klinik)), "Klinik bleibt gekennzeichnet").toEqual([]);
     } finally {
       r.aufraeumen();
     }
   });
 
-  bauprobe("P14 (heute): kein Paketschalter, „In Vorbereitung“, kein „enthalten“, jeder Paketbetrag gekennzeichnet", () => {
+  bauprobe("P14 (2026-12-19): Schalter nur für buchbare Pakete (pflege, industrie); sicherheit und klinik gekennzeichnet und nicht wählbar", () => {
     const a = tmp("web-w4-");
     try {
       bauen(WEB, a);
       const seiten = htmlSeiten(a);
-      for (const id of ["sicherheit", "pflege", "klinik", "industrie"]) expect(paketSchalter(a, id), `${id}: Schalter`).toEqual([]);
+      for (const id of ["pflege", "industrie"]) expect(paketSchalter(a, id), `${id}: Schalter`).toEqual(["preise.html"]);
+      for (const id of ["sicherheit", "klinik"]) expect(paketSchalter(a, id), `${id}: kein Schalter`).toEqual([]);
       for (const [f, html] of Object.entries(seiten)) {
-        expect(html.includes("data-preis"), `${f}: data-preis`).toBe(false);
-        expect(/Branchenpakete? (nach Wahl )?(enthalten|inklusive)(?! – sobald buchbar)/.test(klartext(html)), `${f}: „enthalten“`).toBe(false);
         expect(/Branchenpakete ab \d+ €/.test(html), `${f}: „Branchenpakete ab N €“`).toBe(false);
       }
-      /* E6-4: Die Pakete sind technisch fertig und im Testbetrieb freischaltbar; „In Vorbereitung“ wäre sachlich falsch.
-         Geprüft wird weiter, dass sie nicht buchbar und nicht im Rechner wählbar sind. */
-      for (const f of ["index.html", "branchen.html", "preise.html"]) expect(klartext(seiten[f]), `${f}: noch nicht buchbar`).toMatch(/noch nicht buchbar/);
-      expect(klartext(seiten["preise.html"])).toContain("Branchenpakete: noch nicht buchbar. Sie sind im Preisrechner nicht wählbar");
-      expect(paketPreisSaetze(a), "kein Satz mit „Paket“ und „€“ ohne Stufenkennzeichnung").toEqual([]);
+      for (const f of ["index.html", "branchen.html", "preise.html"]) {
+        expect(klartext(seiten[f]), `${f}: noch nicht buchbar`).toMatch(/noch nicht buchbar/);
+        expect(klartext(seiten[f]), `${f}: Pflege & Industrie buchbar`).toMatch(/Pflege, Industrie und Anlagen.*buchbar/);
+      }
+      expect(klartext(seiten["preise.html"])).toContain("Noch nicht buchbar und nicht im Preisrechner wählbar: Sicherheitsdienst und Klinik.");
+      const offeneSaetze = paketPreisSaetze(a).filter((z) => /sicherheit|klinik|79|129/i.test(z));
+      expect(offeneSaetze, "kein Satz für nicht buchbare Pakete ohne Stufenkennzeichnung").toEqual([]);
       expect(klartext(seiten["preise.html"]), "Leistungszeilen in Vorbereitung gekennzeichnet").toMatch(/Kalender-Feed und Weckzeiten – in Vorbereitung/);
     } finally {
       rmSync(a, { recursive: true, force: true });
@@ -330,9 +337,8 @@ describe("website-quelle W4: Preise nur aus der Preisquelle, mit Stufenkennzeich
   /* Mutanten der INHALTLICHEN Prüfung (nicht nur des Byte-Pins): ein frei getippter, ungekennzeichneter Paketpreis wird gefunden. */
   bauprobe("Mutation: frei getippte Paketpreise in Fließtext oder Meta-Beschreibung machen die inhaltliche Prüfung rot", () => {
     const faelle = [
-      /* E6-4: Der Satz nennt den Stand nicht mehr als „in Vorbereitung“ (die Module sind technisch fertig); die Mutation bleibt gleich. */
-      ["sind noch nicht buchbar. Bewusst grob geschnitten: ", "kosten 59 bis 129 Euro im Monat. Bewusst grob geschnitten: "],
-      ['desc="Branchenpakete für Sicherheitsdienst, Pflege, Klinik sowie Industrie und Anlagen "', 'desc="Branchenpakete ab 59 € für Sicherheitsdienst, Pflege, Klinik sowie Industrie und Anlagen "'],
+      ['paket_status_kurz() + " Bewusst grob geschnitten: "', '"kosten 59 bis 129 Euro im Monat. Bewusst grob geschnitten: "'],
+      ['desc=paket_branchen_desc(),', 'desc="Branchenpakete ab 59 € für Sicherheitsdienst, Pflege, Klinik sowie Industrie und Anlagen",'],
       ['return f"+ {euro(pr)} je Monat und Betrieb" + (f" · {k}" if k else "")', 'return f"+ {euro(pr)} je Monat und Betrieb"'],
     ];
     for (const [alt, neu] of faelle) {
@@ -407,7 +413,7 @@ describe("website-quelle E6-4: Paketumfang aus der Registry", () => {
     }
   });
 
-  bauprobe("Branchen-Seite: je Paket Status Testbetrieb, Registry-Module, Preiskennzeichnung; kein „Geplanter Umfang“, keine falschen Punkte", async () => {
+  bauprobe("Branchen-Seite: Zustand 3 (sicherheit, klinik) Status Testbetrieb + Kennzeichnung, Zustand 5 (pflege, industrie) Buchbar; Registry-Module, kein „Geplanter Umfang“", async () => {
     const { BRANCHENMODULE } = await import("../server/lib/branchenmodule.mjs");
     const a = tmp("web-e64-");
     try {
@@ -418,8 +424,13 @@ describe("website-quelle E6-4: Paketumfang aus der Registry", () => {
       for (const id of ["sicherheit", "pflege", "klinik", "industrie"]) {
         const t = abschnitt(br, id);
         expect(t, `${id}: Abschnitt`).not.toBe("");
-        expect(t, `${id}: Status`).toContain(TESTBETRIEB);
-        expect(t, `${id}: Preiskennzeichnung bleibt`).toMatch(KENNZ);
+        if (id === "pflege" || id === "industrie") {
+          expect(t, `${id}: Status`).toContain("Buchbar.");
+          expect(t, `${id}: nicht Testbetrieb`).not.toContain(TESTBETRIEB);
+        } else {
+          expect(t, `${id}: Status`).toContain(TESTBETRIEB);
+          expect(t, `${id}: Preiskennzeichnung bleibt`).toMatch(KENNZ);
+        }
         expect(t, `${id}: nicht „In Vorbereitung“`).not.toMatch(VORB);
         for (const m of BRANCHENMODULE.filter((x) => x.pakete.includes(id))) {
           expect(t, `${id}: Modul ${m.name}`).toContain(m.name);
@@ -435,7 +446,8 @@ describe("website-quelle E6-4: Paketumfang aus der Registry", () => {
         expect(klartext(seiten[f]), `${f}: keine Werbeaussage`).not.toMatch(/abgenommen|kompatib|zertifiziert|einsatzbereit/i);
         expect(klartext(seiten[f]), `${f}: Pakete nicht mehr „in Vorbereitung“`).not.toMatch(/Branchenpakete (sind )?in Vorbereitung|Fachwelten · in Vorbereitung|Branchenpakete: in Vorbereitung/i);
       }
-      expect(paketPreisSaetze(a), "kein Satz mit „Paket“ und „€“ ohne Stufenkennzeichnung").toEqual([]);
+      const offeneSaetze = paketPreisSaetze(a).filter((z) => /sicherheit|klinik|79|129/i.test(z));
+      expect(offeneSaetze, "kein Satz für nicht buchbare Pakete ohne Stufenkennzeichnung").toEqual([]);
     } finally {
       rmSync(a, { recursive: true, force: true });
     }

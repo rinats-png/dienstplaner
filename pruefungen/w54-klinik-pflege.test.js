@@ -97,13 +97,13 @@ describe("W54 Preisberechnung: keine Doppelberechnung, kein Inklusivplatz für E
   });
 });
 
-describe("W54 keine voreilige kommerzielle Freigabe", () => {
-  it("Zustand und Buchbarkeit von Pflege und Klinik bleiben wie vor W54 (nicht buchbar, keine Betreiberfreigabe)", () => {
-    expect(PAKET_FREIGABEN).toEqual({});
-    for (const id of ["pflege", "klinik"]) {
-      expect(paketBuchbar(id), id).toBe(false);
-      expect(paketZustand(id), id).toBe(3);
-    }
+describe("W54 Paketstatus Klinik und Pflege", () => {
+  it("Pflege seit 2026-12-19 Zustand 5, Klinik bleibt Zustand 3 (nicht buchbar); keine Freigabe für Klinik", () => {
+    expect(Object.keys(PAKET_FREIGABEN).sort()).toEqual(["industrie", "pflege"]);
+    expect(paketBuchbar("pflege")).toBe(true);
+    expect(paketZustand("pflege")).toBe(5);
+    expect(paketBuchbar("klinik")).toBe(false);
+    expect(paketZustand("klinik")).toBe(3);
   });
 });
 

@@ -150,12 +150,20 @@ describe("F1: Pilot — Zubuchen unter Zustand 5, nichts wird berechnet", () => 
   const ohne = { pakete: [], preisgestaltung: {} };
   const pilot = { pakete: [], preisgestaltung: { pilot: PILOT } };
 
-  it("ohne Pilot: Zubuchen unter Zustand 5 verweigert (mit Grund), für jedes Paket und jeden Zustand 1–4", () => {
-    for (const id of PAKET_IDS) {
+  it("ohne Pilot: Zubuchen unter Zustand 5 verweigert (mit Grund) — Zustand 3 (sicherheit, klinik) und eingespritzt {} für alle Pakete", () => {
+    for (const id of ["sicherheit", "klinik"]) {
       const r = paketSchalten(ohne, id, true);
       expect(r.ok, id).toBe(false);
       expect(r.grund).toMatch(/Pilotbetrieb/);
       expect(paketZubuchenErlaubt(id, false)).toBe(false);
+    }
+    for (const id of PAKET_IDS) {
+      expect(paketSchalten(ohne, id, true, BRANCHENMODULE, {}).ok, `${id} bei {}`).toBe(false);
+      expect(paketZubuchenErlaubt(id, false, BRANCHENMODULE, {}), `${id} bei {}`).toBe(false);
+    }
+    for (const id of ["industrie", "pflege"]) {
+      expect(paketSchalten(ohne, id, true).ok, id).toBe(true);
+      expect(paketZubuchenErlaubt(id, false), id).toBe(true);
     }
   });
 
@@ -239,8 +247,11 @@ describe("F3: Rechnung und Preis — Verhalten statt Quelltext", () => {
       (x) => `${x} €`);
   };
 
-  it("ein nicht berechnetes Paket (Zustand < 5) erzeugt keine Rechnungsposition", () => {
-    for (const id of PAKET_IDS) expect(rechnung({ pakete: [id] }, 0), id).toEqual([]);
+  it("ein nicht berechnetes Paket (Zustand < 5 bzw. {} eingespritzt) erzeugt keine Rechnungsposition", () => {
+    for (const id of ["sicherheit", "klinik"]) expect(rechnung({ pakete: [id] }, 0), id).toEqual([]);
+    for (const id of PAKET_IDS) expect(rechnung({ pakete: [id] }, 0, BRANCHENMODULE, {}), `${id} bei {}`).toEqual([]);
+    /* Zustand 5 ohne Abrechnungsgrund: ebenfalls keine Rechnungsposition. */
+    for (const id of ["industrie", "pflege"]) expect(rechnung({ pakete: [id], ohneZustimmung: true }, 0), `${id} ohne Grund`).toEqual([]);
   });
 
   it("im Pilot erzeugt auch ein Paket auf Zustand 5 keine Position", () => {
@@ -286,13 +297,17 @@ describe("F3: Rechnung und Preis — Verhalten statt Quelltext", () => {
 /* ------------------------------ Server --------------------------------- */
 describe("F1: serverseitige Paketregel im Betreiber-PUT", () => {
   it("paketeNachServerregel: Entfernen immer; Zubuchen nur Zustand 5 oder Pilot; Unbekanntes nie; Altbestand bleibt", () => {
-    expect(paketeNachServerregel(["industrie"], ["industrie", "pflege"], false)).toEqual(["industrie"]);
-    expect(paketeNachServerregel(["industrie"], ["industrie", "pflege"], true)).toEqual(["industrie", "pflege"]);
+    expect(paketeNachServerregel(["industrie"], ["industrie", "klinik"], false)).toEqual(["industrie"]);
+    expect(paketeNachServerregel(["industrie"], ["industrie", "pflege"], false)).toEqual(["industrie", "pflege"]);
+    expect(paketeNachServerregel(["industrie"], ["industrie", "pflege"], false, BRANCHENMODULE, {})).toEqual(["industrie"]);
+    expect(paketeNachServerregel(["industrie"], ["industrie", "klinik"], true)).toEqual(["industrie", "klinik"]);
     expect(paketeNachServerregel(["industrie", "pflege"], ["pflege"], false)).toEqual(["pflege"]);
     expect(paketeNachServerregel(["industrie"], [], false)).toEqual([]);
     expect(paketeNachServerregel([], ["kern", "x", 5, null], true)).toEqual([]);
     expect(paketeNachServerregel(["industrie"], "pflege", true)).toEqual(["industrie"]);
-    expect(paketeNachServerregel(undefined, ["pflege"], false)).toEqual([]);
+    expect(paketeNachServerregel(undefined, ["klinik"], false)).toEqual([]);
+    expect(paketeNachServerregel(undefined, ["pflege"], false)).toEqual(["pflege"]);
+    expect(paketeNachServerregel(undefined, ["pflege"], false, BRANCHENMODULE, {})).toEqual([]);
     const { liste, freigaben } = z5("pflege");
     expect(paketeNachServerregel([], ["pflege", "klinik"], false, liste, freigaben)).toEqual(["pflege"]);
   });
@@ -313,9 +328,9 @@ describe("F1: serverseitige Paketregel im Betreiber-PUT", () => {
     return zusammenfuehren(alt, u, BETREIBER).mandanten[0];
   };
 
-  it("ohne Pilot bleibt der gespeicherte Stand; ein Zubuchen unter Zustand 5 wird nicht übernommen", () => {
+  it("ohne Pilot bleibt der gespeicherte Stand; ein Zubuchen unter Zustand 5 (klinik) wird nicht übernommen, Zustand 5 (pflege) schon", () => {
     const m = put(bestand(), (x) => { x.pakete = ["industrie", "pflege", "klinik"]; });
-    expect(m.pakete).toEqual(["industrie"]);
+    expect(m.pakete).toEqual(["industrie", "pflege"]);
   });
 
   it("mit gespeichertem Pilot wird das Zubuchen übernommen (Betreiber-Aktion)", () => {
@@ -330,20 +345,20 @@ describe("F1: serverseitige Paketregel im Betreiber-PUT", () => {
       .toEqual(["industrie"]);
   });
 
-  it("Abschalten geht ohne Pilot; ein versehentlich abgeschaltetes Paket lässt sich nur im Pilot wieder zubuchen", () => {
+  it("Abschalten geht ohne Pilot; Zustand-3-Paket (klinik) lässt sich nur im Pilot wieder zubuchen, Zustand-5-Paket (industrie) auch ohne", () => {
     expect(put(bestand(), (x) => { x.pakete = []; }).pakete).toEqual([]);
-    const ohneSchalter = bestand({ pakete: [] });
-    expect(put(ohneSchalter, (x) => { x.pakete = ["industrie"]; }).pakete).toEqual([]);
-    expect(put(bestand({ pakete: [], preisgestaltung: { pilot: PILOT } }), (x) => { x.pakete = ["industrie"]; }).pakete)
-      .toEqual(["industrie"]);
+    expect(put(bestand({ pakete: [] }), (x) => { x.pakete = ["industrie"]; }).pakete).toEqual(["industrie"]);
+    expect(put(bestand({ pakete: [] }), (x) => { x.pakete = ["klinik"]; }).pakete).toEqual([]);
+    expect(put(bestand({ pakete: [], preisgestaltung: { pilot: PILOT } }), (x) => { x.pakete = ["klinik"]; }).pakete)
+      .toEqual(["klinik"]);
   });
 
-  it("ein neu angelegter Betrieb kommt ohne Pilot nicht mit Paketen an", () => {
+  it("ein neu angelegter Betrieb kommt ohne Pilot nur mit Zustand-5-Paketen (pflege), nicht mit Zustand-3-Paketen (klinik) an", () => {
     const alt = bestand();
     const u = JSON.parse(JSON.stringify(alt));
     u.mandanten.push({ id: "m2", name: "Neu", pakete: ["pflege", "klinik"], preisgestaltung: {} });
     const e = zusammenfuehren(alt, u, BETREIBER);
-    expect(e.mandanten[1].pakete).toEqual([]);
+    expect(e.mandanten[1].pakete).toEqual(["pflege"]);
     u.mandanten[1].preisgestaltung = { pilot: PILOT };
     expect(zusammenfuehren(alt, u, BETREIBER).mandanten[1].pakete).toEqual(["pflege", "klinik"]);
   });
@@ -363,21 +378,23 @@ describe("F2: Werbung folgt dem Zustand — kein „enthalten“ unter Zustand 5
     for (const id of PAKET_IDS) expect(paketZustand(id, GEPLANT)).toBe(1);
   });
 
-  it("heute (Stand 2026-12-02: alle Pakete Zustand 3, keines buchbar): Leistungszeile und Hinweis sagen „sobald verfügbar“, nicht „enthalten“", () => {
-    for (const id of PAKET_IDS) expect(paketZustand(id)).toBe(3);
+  it("heute (Stand 2026-12-19: industrie und pflege Zustand 5, sicherheit und klinik Zustand 3): Enterprise nennt das Inklusivpaket; Gegenprobe mit {} bleibt „sobald buchbar“", () => {
+    for (const id of ["industrie", "pflege"]) expect(paketZustand(id), id).toBe(5);
+    for (const id of ["sicherheit", "klinik"]) expect(paketZustand(id), id).toBe(3);
     const ent = STUFEN.find((s) => s.id === "enterprise");
-    expect(ent.leistungen.join(" | ")).not.toMatch(/enthalten/);
-    /* Betreiberentscheidung 03.12.2026 P-2/P-4 (Preisquelle server/lib/preise.mjs): Enterprise enthält ein Paket; Wortlaut „sobald buchbar“ (Zustand 5). */
-    expect(ent.leistungen).toContain("Ein Branchenpaket nach Wahl inklusive – sobald buchbar");
-    expect(branchenpaketeZeile()).toBe("Ein Branchenpaket nach Wahl inklusive – sobald buchbar");
-    expect(branchenpaketeHinweis()).not.toMatch(/enthalten/);
-    expect(branchenpaketeHinweis()).toMatch(/in Vorbereitung/);
-    for (const s of STUFEN) expect(s.leistungen.join(" | "), s.id).not.toMatch(/Branchenpakete? enthalten/);
+    expect(ent.leistungen).toContain("Ein Branchenpaket nach Wahl inklusive");
+    expect(branchenpaketeZeile()).toBe("Ein Branchenpaket nach Wahl inklusive");
+    expect(branchenpaketeHinweis()).toMatch(/In Enterprise ist ein Paket enthalten/);
+    /* Isolierte Gegenprobe ohne Freigaben ({}): */
+    expect(branchenpaketeZeile(BRANCHENMODULE, {})).toBe("Ein Branchenpaket nach Wahl inklusive – sobald buchbar");
+    expect(branchenpaketeHinweis(BRANCHENMODULE, {})).not.toMatch(/enthalten/);
+    expect(branchenpaketeHinweis(BRANCHENMODULE, {})).toMatch(/in Vorbereitung/);
   });
 
   it("ein älterer gespeicherter Tariftext wird bei der Anzeige angeglichen", () => {
     const alt = ["Alles aus Business", "Zwei Branchenpakete enthalten", "Bevorzugter Rückruf"];
-    expect(leistungenAnzeige(alt)).toEqual(["Alles aus Business", "Ein Branchenpaket nach Wahl inklusive – sobald buchbar", "Bevorzugter Rückruf"]);
+    expect(leistungenAnzeige(alt)).toEqual(["Alles aus Business", "Ein Branchenpaket nach Wahl inklusive", "Bevorzugter Rückruf"]);
+    expect(leistungenAnzeige(alt, BRANCHENMODULE, {})).toEqual(["Alles aus Business", "Ein Branchenpaket nach Wahl inklusive – sobald buchbar", "Bevorzugter Rückruf"]);
     expect(leistungenAnzeige(undefined)).toEqual([]);
   });
 
@@ -611,7 +628,10 @@ describe("Eine verbindliche Freigabequelle für alle Pfade (PAKET_FREIGABEN, ser
       expect(q, name).not.toMatch(/stufe:\s*"(buchbar|kunden)"/);
       expect(q, name).not.toMatch(/(const|let|var|function)\s+(paketZustand|paketBuchbar|pilotAktiv|abrechnungsGrund)\b/);
     }
-    expect(quelle("../server/lib/paketstand.mjs")).toMatch(/export const PAKET_FREIGABEN = Object\.freeze\(\{\}\);/);
+    expect(Object.keys(PAKET_FREIGABEN).sort()).toEqual(["industrie", "pflege"]);
+    expect(Object.isFrozen(PAKET_FREIGABEN)).toBe(true);
+    for (const [id, f] of Object.entries(PAKET_FREIGABEN)) expect(Object.isFrozen(f), id).toBe(true);
+    expect(quelle("../server/lib/paketstand.mjs")).toMatch(/export const PAKET_FREIGABEN = Object\.freeze\(\{/);
   });
 
   it("jeder Pfad liest den Stand über dasselbe Modul (Import oder die Module, die es importieren)", () => {

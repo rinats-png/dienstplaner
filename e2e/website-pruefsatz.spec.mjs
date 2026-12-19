@@ -245,7 +245,7 @@ test.describe("Website-Prüfsatz: Links, Pflichtseiten, Preise", () => {
   });
 
   /* WEBSITE-W4 (P2-39 Option A, G9): Schalter nur für buchbare Pakete; Betrag = Preis der App, gekennzeichnet bis „buchbar“. */
-  test("Preise: Branchenpakete folgen Paketzustand und Preisstufe der App (heute: Betrag gekennzeichnet, kein Schalter, „In Vorbereitung“)", () => {
+  test("Preise: Branchenpakete folgen Paketzustand und Preisstufe der App (pflege & industrie buchbar; sicherheit & klinik gekennzeichnet)", () => {
     const w = websitePreise(wurzel);
     const q = JSON.parse(readFileSync(path.join(HIER, "..", "website", "preise.json"), "utf8"));
     const ziele = Object.fromEntries(PAKETE_ROH.filter((p) => !p.pflicht).map((p) => [p.id, p.aufpreis]));
@@ -253,8 +253,7 @@ test.describe("Website-Prüfsatz: Links, Pflichtseiten, Preise", () => {
     const buchbar = paketeAngebot().filter((p) => p.buchbar).map((p) => p.id);
     expect(w.pakete, "Paketpreise der Website = Preis der App").toEqual(Object.fromEntries(mitPreis.map((id) => [id, ziele[id]])));
     expect(w.paketSchalter, "Rechner-Schalter nur für buchbare Pakete").toEqual(Object.fromEntries(buchbar.map((id) => [id, ziele[id]])));
-    expect(buchbar, "heute ist kein Paket buchbar (PAKET_FREIGABEN leer)").toEqual([]);
-    expect(w.paketeInVorbereitung, "preise.html sagt „In Vorbereitung“").toBe(true);
+    expect([...buchbar].sort(), "industrie und pflege sind buchbar (Zustand 5 seit 2026-12-19)").toEqual(["industrie", "pflege"]);
     const text = klartext(readFileSync(path.join(wurzel, "preise.html"), "utf8"));
     for (const p of q.pakete.liste.filter((x) => x.stufe !== "buchbar")) expect(text, p.id).toContain(p.hinweis);
   });
