@@ -20,6 +20,9 @@ import {
   monatsRechnung, sonderfall, buchungRechnen, buchungsAngebot,
 } from "../server/lib/selbstbuchung.mjs";
 import { VERSION } from "../src/migration.js";
+import { createElement as h } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
+import { SelbstbuchungKarte, selbstbuchungAnfrage, buchungText } from "../src/ansichten/lohnfreigabe-freigaben.jsx";
 
 const ABNAHME = { datum: "2026-12-01", nachweis: "docs/acc45/abnahme-test.md" };
 const LISTE = BRANCHENMODULE.map((m) => ({ ...m, status: "vorlaeufig", abnahme: ABNAHME, ausnahmeUi: true }));
@@ -219,5 +222,31 @@ describe("Server-Endpunkt /api/selbstbuchung akzeptiert Bereich „paket“", ()
 
     expect((await senden(token, { bereich: "paket", zu: "klinik", aktion: "buchen", gesamtpreis: 198, zugestimmt: true })).code).toBe("NICHT_FREIGEGEBEN");
     expect((await senden(token, { bereich: "paket", zu: "klinik", aktion: "falsch" })).status).toBe(400);
+  });
+});
+
+describe("SelbstbuchungKarte — aktion-Durchreichung und Zustand-5-Paketoptionen (W23-UI)", () => {
+  it("reicht aktion buchen/abbestellen explizit durch und rendert Zustand-5-Paketoptionen sauber", () => {
+    expect(selbstbuchungAnfrage({ bereich: "paket", zu: "klinik", aktion: "buchen" }, { gesamtpreis: 198, zugestimmt: true }))
+      .toEqual({ bereich: "paket", zu: "klinik", aktion: "buchen", gesamtpreis: 198, zugestimmt: true });
+    expect(selbstbuchungAnfrage({ bereich: "paket", zu: "pflege", aktion: "abbestellen" }, { gesamtpreis: 69, zugestimmt: true }))
+      .toEqual({ bereich: "paket", zu: "pflege", aktion: "abbestellen", gesamtpreis: 69, zugestimmt: true });
+    expect(selbstbuchungAnfrage({ bereich: "tarif", zu: "pro", aktion: "buchen" }, { gesamtpreis: 159, zugestimmt: true }))
+      .toEqual({ bereich: "tarif", zu: "pro", gesamtpreis: 159, zugestimmt: true });
+    expect(selbstbuchungAnfrage({ bereich: "paket", zu: "klinik", aktion: "falsch" }))
+      .toEqual({ bereich: "paket", zu: "klinik" });
+
+    expect(buchungText({ art: "paket", am: "2026-12-12T09:00:00Z", zu: "klinik", ab: "2027-01", preisNeu: 198 }))
+      .toBe("2026-12-12, Branchenpaket, klinik, ab 2027-01, 198,00 € netto je Monat");
+    expect(buchungText({ art: "paket", am: "2026-12-12T09:00:00Z", von: "pflege", zu: null, ab: "2027-01", preisNeu: 69 }))
+      .toBe("2026-12-12, Branchenpaket, Abbestellung pflege, ab 2027-01, 69,00 € netto je Monat");
+
+    const angebotZ5 = buchungsAngebot(vertrag({ pakete: ["pflege"] }), k());
+    const html = renderToStaticMarkup(h(SelbstbuchungKarte, { vorgabe: { ...angebotZ5, historie: [] } }));
+    expect(html).toContain("Branchenpakete: pflege.");
+    expect(html).toContain("Branchenpaket Klinik buchen");
+    expect(html).toContain("Branchenpaket Pflege abbestellen");
+    expect(html).toContain("Preis prüfen");
+    expect(html).toContain("Abbestellung prüfen");
   });
 });

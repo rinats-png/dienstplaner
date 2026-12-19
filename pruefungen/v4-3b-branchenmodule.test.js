@@ -32,7 +32,7 @@ import { MODUL_OBERFLAECHEN } from "../src/module/index.js";
 import { BRANCHENMODULE } from "../server/lib/branchenmodule.mjs";
 import { V4_RADIEN } from "../src/v4/tokens.js";
 import { ohneW2E3Nachtrag, W2_E3_KERN_STUECKE, W2_E3_KERN_ZEILEN } from "./w2-e3-nachtrag.mjs";
-import { ohneW20aNachtrag } from "./w20a-kern-nachtrag.mjs";
+import { ohneW20aNachtrag, W20A_KERN_ZEILEN, W20A_KERN_INLINE } from "./w20a-kern-nachtrag.mjs";
 import { ohneW7bW17aNachtrag, W7B_W17A_KERN_ZEILEN, W7B_W17A_KERN_INLINE } from "./w7b-w17a-nachtrag.mjs";
 import { ohneW205 } from "./w205-nachtrag.mjs";
 import { ohneModul1213 } from "./modul1213-nachtrag.mjs";
@@ -197,7 +197,7 @@ describe("V4-3b Branchenmodule: Messung", () => {
     const e = jeHauptansicht(inv)[SCHNITT];
     expect(e.dateien).toBe(13);
     expect(e.sichtbar).toBe(13);
-    expect(e.zeilen).toBe(876 + W2_E3_KERN_ZEILEN + W7B_W17A_KERN_ZEILEN);   // E-3: +70, W7-B: +7, W17-A: +2 Zeilen kern.jsx
+    expect(e.zeilen).toBe(876 + W2_E3_KERN_ZEILEN + W7B_W17A_KERN_ZEILEN + W20A_KERN_ZEILEN);   // E-3: +70, W7-B: +7, W17-A: +2, W23-UI: kontoModus-Auswahlmaske
     expect(e.formLiterale).toBe(0);
     expect(e.farbLiterale).toBe(0);
     expect(e.farbrein).toBe(13);
@@ -207,7 +207,7 @@ describe("V4-3b Branchenmodule: Messung", () => {
     expect(e.ohneForm).toEqual(OHNE_FORM);
     /* „voll V4“ = Form und Farbe ohne Literale; Inline-Stile zählen nicht (separat: 115, V4-3d). */
     expect(e.voll).toBe(8);
-    expect(e.inlineStil).toBe(115 + E3_INLINE + W7B_W17A_KERN_INLINE);   // E-3 + W7-B (margin: 0 im Nachtrag-Hinweis)
+    expect(e.inlineStil).toBe(115 + E3_INLINE + W7B_W17A_KERN_INLINE + W20A_KERN_INLINE);   // E-3 + W7-B (margin: 0 im Nachtrag-Hinweis) + W23-UI (0)
     expect(e.dialog).toBe(1);
     expect(inv.eintraege.filter((x) => hauptansicht(x) === SCHNITT).map((x) => x.datei).sort()).toEqual(DATEIEN);
   }, 60000);
@@ -302,8 +302,10 @@ describe("V4-3b Branchenmodule: Darstellung (echte Komponente BranchenModule)", 
        Nachtrag W56 W5-b (2026-12-04, Review Nr. 4): + 1 Rahmen der Moduleinstellungen in der Oberfläche des Wachbuchs
        (dieselbe Maske parameter-pflege.js, RAHMEN, var(--v4-r-klein); keine der 13 Basisdateien geändert).
        Nachtrag W21-P (2026-12-19, Q3 b): + 1 Rahmen der Moduleinstellungen in der Oberfläche der Pflegequalifikation
-       (dieselbe Maske parameter-pflege.js, RAHMEN, var(--v4-r-klein); keine der 13 Basisdateien geändert). */
-    expect(r.length).toBe(BRANCHENMODULE.length + MODUL_OBERFLAECHEN.length + 8 + 1 + 2 + 1 + 1);
+       (dieselbe Maske parameter-pflege.js, RAHMEN, var(--v4-r-klein); keine der 13 Basisdateien geändert).
+       Nachtrag W23-UI (2026-12-19): + 1 Rahmen der Auswahlmaske für kontoModus (AuswahlGrenzeEinstellung, RAHMEN,
+       var(--v4-r-klein), 0 neue Inline-Stile/Farbliterale; über w20a-kern-nachtrag.mjs exakt zurückgerechnet). */
+    expect(r.length).toBe(BRANCHENMODULE.length + MODUL_OBERFLAECHEN.length + 8 + 1 + 2 + 1 + 1 + 1);
     expect([...new Set(r)]).toEqual(["var(--v4-r-klein)"]);
     expect(s).not.toMatch(/border-radius:\d/);
     expect(s).toContain("border:1px solid currentColor;border-radius:var(--v4-r-klein);padding:12px");
