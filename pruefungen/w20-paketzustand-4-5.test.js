@@ -140,21 +140,22 @@ describe("Selbstbuchung: Sperre wegen Branchenpaketen nur für berechnete Pakete
     expect(sonderfall(vertrag(["klinik"]), HEUTE, Z4, LISTE)).toBeNull();
     expect(sonderfall(vertrag(["klinik"]), HEUTE, { industrie: Z5.klinik }, LISTE)).toBeNull();   // Freigabe ohne abgenommene Module: Zustand 1–3
   });
-  it("Zustand 5 (berechnet): Sperre — der Selbstbuchungspreis kennt keine Paketposition", () => {
-    expect(sonderfall(vertrag(["klinik"]), HEUTE, Z5, LISTE)).toMatch(/berechneten Branchenpaketen/);
-    expect(sonderfall(vertrag(["pflege", "klinik"]), HEUTE, Z5, LISTE)).toMatch(/Betreiber/);
-    expect(buchungRechnen(vertrag(["klinik"]), { bereich: "tarif", zu: "pro" }, k({ freigaben: Z5, registry: LISTE }))).toMatchObject({ ok: false, code: "BETREIBERFREIGABE", sonderfall: true });
+  it("Zustand 5 (regulär buchbar): keine pauschale Sperre mehr — monatsRechnung rechnet Pakete mit", () => {
+    expect(sonderfall(vertrag(["klinik"]), HEUTE, Z5, LISTE)).toBeNull();
+    expect(sonderfall(vertrag(["pflege", "klinik"]), HEUTE, Z5, LISTE)).toBeNull();
+    const r = buchungRechnen(vertrag(["klinik"]), { bereich: "tarif", zu: "pro" }, k({ freigaben: Z5, registry: LISTE }));
+    expect(r.ok).toBe(true);
   });
-  it("Verträge ohne Pakete und mit Zustand-5-Freigabe bleiben selbst buchbar; Zustand ≤ 4 rechnet normal", () => {
+  it("Verträge ohne Pakete und mit Zustand-5-Freigabe bleiben selbst buchbar; Zustand ≤ 4 und 5 rechnen normal", () => {
     expect(sonderfall(vertrag([]), HEUTE, Z5, LISTE)).toBeNull();
     const r = buchungRechnen(vertrag(["klinik"]), { bereich: "tarif", zu: "pro" }, k({ freigaben: Z4, registry: LISTE }));
     expect(r.ok).toBe(true);
     expect(buchungsAngebot(vertrag(["klinik"]), k({ freigaben: Z4, registry: LISTE })).optionen.some((o) => o.bereich === "tarif" && o.preisNeu > 0)).toBe(true);
-    expect(buchungsAngebot(vertrag(["klinik"]), k({ freigaben: Z5, registry: LISTE })).optionen.filter((o) => o.bereich === "tarif").every((o) => o.sonderfall === true)).toBe(true);
+    expect(buchungsAngebot(vertrag(["klinik"]), k({ freigaben: Z5, registry: LISTE })).optionen.filter((o) => o.bereich === "tarif").every((o) => o.preisNeu > 0 && !o.sonderfall)).toBe(true);
   });
-  it("unbekannte Paketkennung: bei bestehender Freigabe gesperrt (fail-closed)", () => {
+  it("unbekannte Paketkennung: immer gesperrt (fail-closed)", () => {
     expect(sonderfall(vertrag(["gibtsnicht"]), HEUTE, Z4, LISTE)).toMatch(/Betreiber/);
-    expect(sonderfall(vertrag(["gibtsnicht"]), HEUTE, {}, LISTE)).toBeNull();     // ohne Freigabe wie bisher
+    expect(sonderfall(vertrag(["gibtsnicht"]), HEUTE, {}, LISTE)).toMatch(/Betreiber/);
   });
   it("die übrigen Sonderfälle bleiben vorrangig", () => {
     expect(sonderfall({ ...vertrag([]), preisgestaltung: { pilot: { seit: "2026-12-01", von: "B", grund: "Pilot" } } }, HEUTE)).toMatch(/Pilot/);

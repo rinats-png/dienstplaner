@@ -32,6 +32,7 @@ import { MODUL_OBERFLAECHEN } from "../src/module/index.js";
 import { BRANCHENMODULE } from "../server/lib/branchenmodule.mjs";
 import { V4_RADIEN } from "../src/v4/tokens.js";
 import { ohneW2E3Nachtrag, W2_E3_KERN_STUECKE, W2_E3_KERN_ZEILEN } from "./w2-e3-nachtrag.mjs";
+import { ohneW20aNachtrag } from "./w20a-kern-nachtrag.mjs";
 import { ohneW7bW17aNachtrag, W7B_W17A_KERN_ZEILEN, W7B_W17A_KERN_INLINE } from "./w7b-w17a-nachtrag.mjs";
 import { ohneW205 } from "./w205-nachtrag.mjs";
 import { ohneModul1213 } from "./modul1213-nachtrag.mjs";
@@ -44,7 +45,7 @@ const WURZEL = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
    wird vor jedem Vergleich mit der Basis exakt zurückgerechnet — nur sie; fehlt sie oder steht sie anders da, wirft der Nachtrag. */
 /* W205 (P2-34 HI-1, w205-nachtrag.mjs): eindeutiger Key in pflegequal.jsx, vor dem Vergleich zurückgerechnet. */
 /* W7-B (6d9c7a2aa) und W17-A (w7b-w17a-nachtrag.mjs): Art.-16-Nachtrag-Hinweis und dienstId/einheitId-Rückfall in kern.jsx. */
-const lies = (d) => ohneW2E3Nachtrag(d, ohneW205(d, ohneModul1213(d, ohneW7bW17aNachtrag(d, readFileSync(path.join(WURZEL, d), "utf8").replace(/\r\n/g, "\n")))));
+const lies = (d) => ohneW2E3Nachtrag(d, ohneW20aNachtrag(d, ohneW205(d, ohneModul1213(d, ohneW7bW17aNachtrag(d, readFileSync(path.join(WURZEL, d), "utf8").replace(/\r\n/g, "\n"))))));
 /** Inline-Stile der E-3-Maske (für den Zähler des Inventars, das die Dateien selbst liest). */
 const E3_INLINE = W2_E3_KERN_STUECKE.reduce((n, [neu, alt]) => n + (neu.match(/style=\{\{/g) || []).length - (alt.match(/style=\{\{/g) || []).length, 0);
 

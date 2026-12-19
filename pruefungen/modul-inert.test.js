@@ -650,7 +650,7 @@ describe("P3/P4 — Regelwerte und Parameter zu Regeln und Modulen, die im Betri
   /* P4: Parameter */
   const MIT_PARAMETER = BRANCHENMODULE.filter((x) => Object.keys(x.parameter).length);
   it("die Registry führt Module mit Parametern (sonst prüft P4 nichts)", () => { expect(MIT_PARAMETER.length).toBeGreaterThan(0); });
-  const parameterAnders = (x) => Object.fromEntries(Object.entries(x.parameter).map(([k, s]) => [k, s.max]));
+  const parameterAnders = (x) => Object.fromEntries(Object.entries(x.parameter).map(([k, s]) => [k, s.typ === "auswahl" ? s.werte.find((w) => w !== s.standard) : s.max]));
 
   for (const k of ROLLEN_KURZ) it(`P4 Rolle ${k} (ungebucht): Parameter am gespeicherten Eintrag (an und aus) ändern — Stand gleich${MIT_ORGEDIT.includes(k) ? ", 403" : ""}`, async () => {
     const { name, t } = await neuerRaum({ daten: true, pakete: [] });
@@ -690,7 +690,7 @@ describe("P3/P4 — Regelwerte und Parameter zu Regeln und Modulen, die im Betri
       /* E-3: betriebliche Grenzen nur mit Grundlage und höchstens bis zur gesetzlichen Obergrenze — sonst wiese schon
          die Form ab; geprüft wird hier die Verfügbarkeit. */
       const grenzen = Object.entries(x.parameter).filter(([, s]) => s.grundlage);
-      const parameter = { ...parameterAnders(x), ...Object.fromEntries(grenzen.map(([k, s]) => [k, s.grundlage.gesetzMax])) };
+      const parameter = { ...parameterAnders(x), ...Object.fromEntries(grenzen.filter(([, s]) => typeof s.grundlage.gesetzMax === "number").map(([k, s]) => [k, s.grundlage.gesetzMax])) };
       neu.einstellungen.branchenmodule[x.id] = { ...neu.einstellungen.branchenmodule[x.id], parameter,
         ...(grenzen.length ? { grundlagen: Object.fromEntries(grenzen.map(([k]) => [k, { art: "tarifvertrag", bezeichnung: "TV Test", fundstelle: "§ 1", gueltigVon: "2026-01-01" }])) } : {}) };
       const r = branchenmoduleZusammen(m, neu, { person: "l1" }, true, GEPLANT);

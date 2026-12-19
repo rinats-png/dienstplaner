@@ -13,7 +13,7 @@ import { istEntwurfstag } from "../planfreigabe.mjs";
 import { dim_, pad, addDays, dow, istNachtdienst } from "../regelwerk.mjs";
 import { istVerfuegbar, zeitraumMonat, IST_NICHT_VERFUEGBAR, zeitraumBisMonat, istZeitFuer, ungeplanterDienst } from "../istdaten.mjs";
 import { gewertet } from "../lohnrechnung.mjs";
-import { bereitschaftMonatsMinuten } from "../modul-bereitschaftsdienst.mjs";
+import { bereitschaftMonatsMinuten, bereitschaftKontoTage } from "../modul-bereitschaftsdienst.mjs";
 import { heute } from "./zeit.mjs";
 import { kontoAbAus, kontobasis, kontobeginn, monatsende } from "../stundenkonto-beginn.mjs";
 import { jahresAnfang, geraeumtVor } from "../stundenkonto-uebertrag.mjs";
@@ -211,12 +211,20 @@ export function istStunden(m, p, ym) {
     const fm = eingefrorenerMonat(m, p, ym);
     /* Kennzeichen „Arbeitszeitverteilung ungeklärt“ (2026-12-12) nur, wo es Tage gibt — sonst bleibt das Ergebnis wie bisher. */
     const vo = /** @type {any} */ (verteilungOffen ? { verteilungOffen } : {});
-    /* Bereitschaft (Modul bereitschaftsdienst, W20): Arbeitszeit der Bereitschaft im Monat als eigene Angabe NEBEN dem Ist — nicht in
-       gesamt (Konto, Lohn und Export bleiben unberührt, bis der Betreiber die Anrechnung festlegt). Ohne Modul oder Einträge fehlt der Schlüssel. */
+    /* Bereitschaft (Modul bereitschaftsdienst, W20): Arbeitszeit der Bereitschaft im Monat als eigene Angabe NEBEN dem Ist.
+       Bei kontoModus „aus“ (Vorgabe) bleibt gesamt/geleistet unverändert. Bei „arbeitszeit“ oder „faktor“ (mit E-3-Grundlage)
+       fließen die bewerteten Bereitschaftsminuten in geleistet und gesamt ein (offener Monat; abgeschlossener Monat bleibt eingefroren). */
     const bd = bereitschaftMonatsMinuten(m, p.id, ym);
     if (bd.minuten || bd.ungeklaert) {
       vo.bereitschaftArbeitszeit = Math.round(bd.minuten / 60 * 100) / 100;
       if (bd.ungeklaert) vo.bereitschaftOhneStufe = bd.ungeklaert;
+    }
+    const bk = bereitschaftKontoTage(m, p.id, `${ym}-01`, `${ym}-${pad(n)}`);
+    const bkMin = bk.modus === "aus" ? 0 : Object.values(bk.tage).reduce((a, x) => a + x, 0);
+    if (bk.modus !== "aus" && (bkMin || bk.ungeklaert || bk.ohneGrundlage)) {
+      vo.bereitschaftKonto = Math.round(bkMin / 60 * 100) / 100;
+      vo.bereitschaftKontoModus = bk.modus;
+      if (bk.ohneGrundlage) vo.bereitschaftKontoOhneGrundlage = bk.ohneGrundlage;
     }
     if (fm && Array.isArray(fm.z)) { nacht = Number(fm.z[0]) || 0; naechte = Number(fm.nn) || 0; }
     /* Schema 3 (WP-16, Nachtrag dritter Review N-d): die Summen wie zum Abschluss gerechnet — eine spätere Änderung an
@@ -224,6 +232,7 @@ export function istStunden(m, p, ym) {
     if (fm && Number.isFinite(fm.g) && Number.isFinite(fm.gg) && Number.isFinite(fm.ig))
       return { ...vo, geleistet: fm.g, gutgeschrieben: fm.gg, gesamt: fm.ig, nacht: Math.round(nacht * 100) / 100, dienste, naechte, erfasst, ungeklaert,
         zurPruefung: pruefFaelle, ungeplant: ungeplantTage };
+    g += bkMin / 60;
     return { ...vo, geleistet: Math.round(g * 100) / 100, gutgeschrieben: Math.round(gg * 100) / 100,
       gesamt: Math.round((g + gg) * 100) / 100, nacht: Math.round(nacht * 100) / 100, dienste, naechte, erfasst, ungeklaert, zurPruefung: pruefFaelle, ungeplant: ungeplantTage };
   });
@@ -266,6 +275,8 @@ export function istZeitraum(m, p, von, bis) {
       if (t.abwesenheit) { if (entgeltStatus(abwArt(t.abwesenheit.art)) === "bezahlt") g += gutschriftStunden(t); continue; }
       if (t.da) g += gewertet(t.da, t.idn.std);
     }
+    const bk = bereitschaftKontoTage(m, p.id, von, bis);
+    if (bk.modus !== "aus") g += Object.values(bk.tage).reduce((a, x) => a + x, 0) / 60;
     return Math.round(g * 100) / 100;
   });
 }

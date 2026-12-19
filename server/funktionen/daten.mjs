@@ -5757,10 +5757,11 @@ async function behandeln(req, context, ctx) {
       if (schreibtS && !frisch(s)) return neuAnmelden();
       const bS = await bremse(schreibtS ? "schreiben" : "bestandlesen", kS);
       if (!bS.frei) return zuVielAntwort(bS.wartet);
-      const { bereich: bereichS, zu: zuS, anfrage: anfrageS, gesamtpreis: preisS, zugestimmt: jaS, ...restS } = rumpf && typeof rumpf === "object" && !Array.isArray(rumpf) ? rumpf : {};
-      if (schreibtS && (Object.keys(restS).length || !["tarif", "intelligence", "credits"].includes(bereichS)
-        || !(zuS === undefined || zuS === null || (typeof zuS === "string" && zuS.length <= 40))))
-        return antwort({ fehler: "Angaben: bereich (tarif, intelligence, credits), zu, gesamtpreis, zugestimmt oder anfrage." }, 400);
+      const { bereich: bereichS, zu: zuS, aktion: aktionS, anfrage: anfrageS, gesamtpreis: preisS, zugestimmt: jaS, ...restS } = rumpf && typeof rumpf === "object" && !Array.isArray(rumpf) ? rumpf : {};
+      if (schreibtS && (Object.keys(restS).length || !["tarif", "intelligence", "credits", "paket"].includes(bereichS)
+        || !(zuS === undefined || zuS === null || (typeof zuS === "string" && zuS.length <= 40))
+        || !(aktionS === undefined || aktionS === "buchen" || aktionS === "abbestellen")))
+        return antwort({ fehler: "Angaben: bereich (tarif, intelligence, credits, paket), zu, aktion, gesamtpreis, zugestimmt oder anfrage." }, 400);
       return await unterRaumsperre(s.bestand, async () => {
         const gS = await bestandLesenStreng(store, s.bestand).catch(() => null);
         const mS = gS && gS.bestand ? eigenerMandant(gS.bestand, s) : null;
@@ -5775,7 +5776,7 @@ async function behandeln(req, context, ctx) {
         const ansichtS = (m, kette) => ({ ...buchungsAngebot(m, kontextS),
           historie: kette.map(({ nr, art, am, zu, von, ab, preisAlt, preisNeu }) => ({ nr, art, am, zu, von, ab, preisAlt, preisNeu })) });
         if (!schreibtS) return antwort(ansichtS(mS, hS.kette));
-        const rS = buchungRechnen(mS, { bereich: bereichS, zu: zuS }, kontextS);
+        const rS = buchungRechnen(mS, { bereich: bereichS, zu: zuS, ...(aktionS === undefined ? {} : { aktion: aktionS }) }, kontextS);
         const eintragS = { am: new Date().toISOString(), person: String(s.person) };
         if (anfrageS === true) {
           if (rS.ok || !rS.sonderfall) return antwort({ fehler: "Dafür braucht es keine Anfrage beim Betreiber.", code: "KEINE_ANFRAGE" }, 409);

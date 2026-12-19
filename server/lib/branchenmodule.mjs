@@ -83,7 +83,7 @@ export const PARAMETER_TYPEN = Object.freeze(["boolean", "zahl", "text", "auswah
  *   maxLaenge?: number,
  *   vorlaeufig?: boolean,
  *   text?: string,
- *   grundlage?: { gesetzMax: number, gesetzText: string, bezeichnung: string, nichtGeprueft?: boolean },
+ *   grundlage?: { gesetzMax?: number, gesetzText?: string, bezeichnung: string, nichtGeprueft?: boolean },
  * }} ParameterSchema
  */
 
@@ -239,6 +239,11 @@ export const BRANCHENMODULE = Object.freeze([
         grundlage: { gesetzMax: 48, bezeichnung: "Höchstarbeitszeit je Woche einschließlich Bereitschaft",
           /* W20: angeschlossen — bereitschaftWochenBefunde in der Planprüfung (engine/befunde.mjs), Hinweis, nie Sperre. */
           gesetzText: "höchstens 48 h je Woche (§ 7 Abs. 8 ArbZG; ein Opt-out nach § 7 Abs. 2a ArbZG ist nicht abgebildet)" } },
+      kontoModus: { typ: "auswahl", standard: "aus", werte: ["aus", "arbeitszeit", "faktor"], vorlaeufig: true,
+        text: "Wirkung der Bereitschaft auf das Stundenkonto: „aus“ (Vorgabe, nur neben dem Ist angezeigt), „arbeitszeit“ (Bereitschaft voll, Rufbereitschaft nur Inanspruchnahme) oder „faktor“ (Inanspruchnahme voll, übrige Zeit mit Stufenfaktor; ohne Faktor 0). Eine Abweichung von „aus“ braucht eine Grundlage (Tarifvertrag oder Betriebsvereinbarung).",
+        grundlage: { bezeichnung: "Anrechnung der Bereitschaft im Stundenkonto" } },
+      ruhezeitNachEinsatzStunden: { typ: "zahl", standard: 0, min: 0, max: 24, ganzzahl: false, vorlaeufig: true,
+        text: "Ruhezeit nach dem Ende einer Inanspruchnahme bis zum Beginn eines regulären Dienstes (Hinweis, nie Sperre); 0 = keine Prüfung. Gesetzlicher Anhaltspunkt: 11 Stunden (§ 5 Abs. 1 ArbZG) — keine pauschale Tarifannahme, der Betrieb trägt seinen Wert ein." },
     } }),
   modul({ id: "geteilterdienst", merkmal: "geteilterdienst", name: "Geteilte Dienste", pakete: ["klinik"],
     beschreibung: "Dienste mit zwei Abschnitten: zweiter Abschnitt je Dienstart, Ruhezeit ab Ende des zweiten Abschnitts (Hinweis). Eine Höchstspanne stellt die Leitung als betriebliche Grenze mit Grundlage (Tarifvertrag oder Betriebsvereinbarung) ein.",
@@ -462,7 +467,7 @@ function grenzeFehler(mod, schema, wert, grundlage) {
      beliebiger Inhalt speichern. (Ein unveränderter Stand kommt hier nicht an.) */
   if (grundlage !== undefined) { const fg = pruefeGrenzGrundlage(grundlage); if (fg) return `${wo}: ${fg}`; }
   if (wert === undefined || Object.is(wert, schema.standard)) return null;
-  if (typeof wert === "number" && wert > gs.gesetzMax)
+  if (typeof gs.gesetzMax === "number" && typeof wert === "number" && wert > gs.gesetzMax)
     return `${wo}: Das gesetzliche Schutzniveau darf nicht unterschritten werden — ${gs.gesetzText}.`;
   if (grundlage === undefined) return `${wo}: Ohne Grundlage (Tarifvertrag oder Betriebsvereinbarung mit Fundstelle und Gültigkeit) keine Abweichung von der Vorgabe.`;
   const f = pruefeGrenzGrundlage(grundlage);
@@ -484,10 +489,13 @@ export function betrieblicheGrenzeStand(m, id, k, tag, liste = BRANCHENMODULE) {
   const schema = mod ? mod.parameter[k] : undefined;
   if (!mod || !schema || !schema.grundlage) return { zustand: "keine" };
   const wert = modulParameter(m, id, liste)[k];
-  if (typeof wert !== "number" || !(wert > 0) || Object.is(wert, schema.standard)) return { zustand: "keine" };
+  if (Object.is(wert, schema.standard)) return { zustand: "keine" };
   const e = modulEinstellung(m, id);
   const g = e && istObjekt(e.grundlagen) && hat(e.grundlagen, k) ? e.grundlagen[k] : undefined;
-  if (wert > schema.grundlage.gesetzMax) return { zustand: "ueberGesetz", wert, schema };
+  if (typeof wert === "number") {
+    if (!(wert > 0)) return { zustand: "keine" };
+    if (typeof schema.grundlage.gesetzMax === "number" && wert > schema.grundlage.gesetzMax) return { zustand: "ueberGesetz", wert, schema };
+  }
   if (pruefeGrenzGrundlage(g)) return { zustand: "ohneGrundlage", wert, schema };
   if (!tagFormOk(tag) || tag < g.gueltigVon || (g.gueltigBis && tag > g.gueltigBis)) return { zustand: "ausserhalb", wert, grundlage: g, schema };
   return { zustand: "wirksam", wert, grundlage: g, schema };
@@ -502,7 +510,9 @@ export function betrieblicheGrenze(m, id, k, tag, liste = BRANCHENMODULE) {
 /** Hinweistext, wenn ein eingetragener Wert am Tag nicht wirkt (sonst null): „… — nicht geprüft“. @param {any} stand @param {string} tag */
 export function grenzeNichtWirksamText(stand, tag) {
   if (!stand || stand.zustand === "keine" || stand.zustand === "wirksam") return null;
-  const was = `${stand.schema.grundlage.bezeichnung} ${String(stand.wert).replace(".", ",")} h`;
+  const was = typeof stand.wert === "number"
+    ? `${stand.schema.grundlage.bezeichnung} ${String(stand.wert).replace(".", ",")} h`
+    : `${stand.schema.grundlage.bezeichnung} („${String(stand.wert)}“)`;
   if (stand.zustand === "ohneGrundlage") return `${was} ohne gültige Grundlage eingetragen — es gilt keine betriebliche Grenze, nicht geprüft.`;
   if (stand.zustand === "ueberGesetz") return `${was} liegt über der gesetzlichen Obergrenze (${stand.schema.grundlage.gesetzText}) — wirkt nicht, nicht geprüft.`;
   return `${was}: Die ${grenzeText(stand.grundlage)} gilt am ${tagKurzDe(tag)} nicht (${grundlageGueltigText(stand.grundlage)}) — nicht geprüft.`;
