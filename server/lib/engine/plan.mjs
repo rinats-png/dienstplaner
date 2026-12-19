@@ -92,12 +92,13 @@ export function personTag(m, p, d) {
   const c = cache(m);
   const aktiv = imDienst(p, d);
   const sicht = m.sichtEntwuerfe || null;
-  const ab = aktiv && !sicht && m.abweichungen ? m.abweichungen[`${p.id}|${d}`] : undefined;
+  const entwurf = !!(aktiv && sicht && istEntwurfstag(m, d, sicht.heute));
+  const ab = aktiv && !entwurf && m.abweichungen ? m.abweichungen[`${p.id}|${d}`] : undefined;
   const abw = aktiv ? abwesenheitAm(m, p.id, d) : null;
   let jeTag = c.ptag.get(p);
   if (jeTag) {
     const hit = jeTag.get(d);
-    if (hit !== undefined && hit.aktiv === aktiv && hit.sicht === sicht && hit.ab === ab && hit.abw === abw) return hit.res;
+    if (hit !== undefined && hit.aktiv === aktiv && hit.entwurf === entwurf && hit.ab === ab && hit.abw === abw) return hit.res;
   } else {
     jeTag = new Map();
     c.ptag.set(p, jeTag);
@@ -105,7 +106,7 @@ export function personTag(m, p, d) {
   let res;
   if (!aktiv) {
     res = { dienstId: null, plan: null, abweichung: null, abwesenheit: null, quelle: "extern" };
-  } else if (sicht && istEntwurfstag(m, d, sicht.heute)) {
+  } else if (entwurf) {
     res = { dienstId: null, plan: null, abweichung: null, abwesenheit: abw, quelle: "entwurf" };
   } else {
     const eid = einheitAm(p, d);
@@ -128,7 +129,7 @@ export function personTag(m, p, d) {
     res = { dienstId: abw ? null : basis, plan, abweichung: ab !== undefined ? ab : null, abwesenheit: abw,
       quelle: ab !== undefined ? "abweichung" : "plan" };
   }
-  jeTag.set(d, { aktiv, sicht, ab, abw, res });
+  jeTag.set(d, { aktiv, entwurf, ab, abw, res });
   return res;
 }
 export function besetzung(m, d) {
