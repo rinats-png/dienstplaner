@@ -186,6 +186,7 @@ async function ladeZielModule(zielPfad, modul = "pflegequal") {
     return {
       modul,
       bereitschaftWochenBefunde: bd.bereitschaftWochenBefunde,
+      bereitschaftIndex: typeof bd.bereitschaftIndex === "function" ? bd.bereitschaftIndex : null,
       aktiv,
     };
   }
@@ -249,22 +250,38 @@ export function baueBereitschaftBestand(anzahlMA, anzahlTage = 31) {
 
 /** Führt eine einzelne Messung für Bereitschaftsdienst aus. */
 export function messeBereitschaftLauf(moduleApi, anzahlMA, anzahlTage) {
-  const { bereitschaftWochenBefunde, aktiv } = moduleApi;
+  const { bereitschaftWochenBefunde, bereitschaftIndex, aktiv } = moduleApi;
   const { mandant, personenIds } = baueBereitschaftBestand(anzahlMA, anzahlTage);
   const von = "2026-12-01";
   const bis = datumFuerTag(Math.min(30, anzahlTage - 1));
   const regulaerMinuten = () => 38 * 60;
 
   /* Warmup */
-  bereitschaftWochenBefunde(mandant, { module: aktiv, personId: personenIds[0], von, bis, regulaerMinuten });
+  const warmupIndex = bereitschaftIndex ? bereitschaftIndex(mandant) : undefined;
+  bereitschaftWochenBefunde(mandant, {
+    module: aktiv,
+    personId: personenIds[0],
+    von,
+    bis,
+    regulaerMinuten,
+    ...(warmupIndex ? { index: warmupIndex } : {}),
+  });
 
   const ergebnisse = [];
   const memStart = process.memoryUsage();
   const cpuStart = process.cpuUsage();
   const tStart = performance.now();
 
+  const bIndex = bereitschaftIndex ? bereitschaftIndex(mandant) : undefined;
   for (const pid of personenIds) {
-    const res = bereitschaftWochenBefunde(mandant, { module: aktiv, personId: pid, von, bis, regulaerMinuten });
+    const res = bereitschaftWochenBefunde(mandant, {
+      module: aktiv,
+      personId: pid,
+      von,
+      bis,
+      regulaerMinuten,
+      ...(bIndex ? { index: bIndex } : {}),
+    });
     for (const r of res) {
       ergebnisse.push({ personId: r.personId, montag: r.montag, zustand: r.zustand, minuten: r.minuten, grenze: r.grenze });
     }
