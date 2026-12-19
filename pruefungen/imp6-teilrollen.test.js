@@ -246,9 +246,9 @@ describe("G. Sicht: GET /api/bestand liefert den Teilrollen den gerechneten Dien
     }
   });
 
-  it("G4 AUS (Vorgabe) und jeder andere Wert: keine Angabe, die Antwort ist sonst gleich", async () => {
+  it("G4 AUS (explizit „aus“ oder ohne Stichtag): keine Angabe, die Antwort ist sonst gleich", async () => {
     const { token } = await neuerRaum([...VOLLE, ...TEIL]);
-    for (const w of [undefined, "TRUE", "1", " true"]) {
+    for (const w of [undefined, "aus"]) {
       umgebung(w);
       for (const k of [...VOLLE, ...TEIL]) expect((await anfrage("/api/bestand", { token: token[k] })).schichtfolgeServer, `${w} ${k}`).toBeUndefined();
     }
@@ -394,8 +394,8 @@ describe("W. Schreibweg: der Server vergleicht mit dem Modelldienst, nicht mit d
     }
   });
 
-  it("W6 Schalterprüfung: AUS (Vorgabe) — Schichtverantwortung schreibt wörtlich wie bisher", async () => {
-    for (const w of [undefined, "TRUE"]) {
+  it("W6 Schalterprüfung: AUS (explizit „aus“ oder ohne Stichtag) — Schichtverantwortung schreibt wörtlich wie bisher", async () => {
+    for (const w of [undefined, "aus"]) {
       const key = `a1|${TAG_F_FREI}`, key2 = `a1|${TAG_FREI_F}`;
       const { raum, token } = await neuerRaum(["SV"], { abweichungen: { [key]: "N" } });
       umgebung(w);

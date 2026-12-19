@@ -624,22 +624,22 @@ describe("F. Zufallsmuster gegen die Referenz (feste Startwerte)", () => {
 });
 
 /* ======================================================================== */
-describe("S. Schalter CENTRIC_SCHICHTMODELL_WIRKUNG (Vorgabe AUS; PR 2: verbunden, Wächter mit Positivliste)", () => {
+describe("S. Schalter CENTRIC_SCHICHTMODELL_WIRKUNG (Vorgabe AN § 7.3; nur aus schaltet ab; Wächter mit Positivliste)", () => {
   const wurzel = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
   const dateien = (rel) => readdirSync(path.join(wurzel, rel)).flatMap((n) => {
     const r = `${rel}/${n}`;
     return statSync(path.join(wurzel, r)).isDirectory() ? dateien(r) : /\.(mjs|js|jsx)$/.test(n) ? [r] : [];
   });
-  it("nur genau „true“ schaltet ein", async () => {
+  it("Vorgabe an; nur genau „aus“ schaltet ab", async () => {
     const S = await import("../server/lib/schalter.mjs");
     const vorher = process.env.CENTRIC_SCHICHTMODELL_WIRKUNG;
     try {
-      for (const w of [undefined, "", "1", "TRUE", "yes", " true", "true ", "an"]) {
+      for (const w of [undefined, "", "1", "TRUE", "yes", " true", "true ", "an", "true"]) {
         if (w === undefined) delete process.env.CENTRIC_SCHICHTMODELL_WIRKUNG; else process.env.CENTRIC_SCHICHTMODELL_WIRKUNG = w;
-        expect(S.schichtmodellWirkungAn(), String(w)).toBe(false);
+        expect(S.schichtmodellWirkungAn(), String(w)).toBe(true);
       }
-      process.env.CENTRIC_SCHICHTMODELL_WIRKUNG = "true";
-      expect(S.schichtmodellWirkungAn()).toBe(true);
+      process.env.CENTRIC_SCHICHTMODELL_WIRKUNG = "aus";
+      expect(S.schichtmodellWirkungAn()).toBe(false);
       /* Die Planrechnung liest die Umgebung nie selbst: ohne den Server-Einstieg (server/lib/schichtmodell-wirkung.mjs,
          geprüft in imp6-verdrahtung W) bleibt sie aus — diese Datei bindet ihn nicht ein. */
       expect(FP.schichtmodellWirkungAktiv()).toBe(false);
@@ -675,7 +675,7 @@ describe("S. Schalter CENTRIC_SCHICHTMODELL_WIRKUNG (Vorgabe AUS; PR 2: verbunde
     expect(mitPw.sort()).toEqual(["server/lib/fachpruefung.mjs", "server/lib/planer-rechenworker.mjs"]);
     expect(readFileSync(path.join(wurzel, "server/lib/planer-rechenworker.mjs"), "utf8").match(/mitPlanwirkung\(([^,)]*)/g)).toEqual(["mitPlanwirkung(a.wirkung"]);
     expect(readFileSync(path.join(wurzel, "server/lib/schichtmodell-sperre.mjs"), "utf8")).not.toMatch(/schichtmodellWirkungSetzen/);
-    expect(readFileSync(path.join(wurzel, "server/lib/schalter.mjs"), "utf8")).toContain("export const schichtmodellWirkungAn = () => process.env.CENTRIC_SCHICHTMODELL_WIRKUNG === \"true\"");
+    expect(readFileSync(path.join(wurzel, "server/lib/schalter.mjs"), "utf8")).toContain("export const schichtmodellWirkungAn = () => process.env.CENTRIC_SCHICHTMODELL_WIRKUNG !== \"aus\"");
     expect(readFileSync(path.join(wurzel, "server/lib/fachpruefung.mjs"), "utf8").match(/schichtmodellWirkungSetzen\(/g)).toHaveLength(1);
     expect(readFileSync(path.join(wurzel, "server/lib/schichtmodell-wirkung.mjs"), "utf8").match(/schichtmodellWirkungSetzen\(/g)).toEqual(["schichtmodellWirkungSetzen("]);
     expect(readFileSync(path.join(wurzel, "src/speicher.js"), "utf8")).toMatch(/schichtmodellWirkungSetzen\(daten\.schichtmodellWirkung === true && ab !== null\)/);
@@ -810,7 +810,7 @@ describe("ST. Stichtag der Planwirkung (P2-27 Variante B, Betreiberentscheidung 
       process.env.CENTRIC_SCHICHTMODELL_WIRKUNG_AB = " 2027-02-01\n";
       expect(S.schichtmodellWirkungAb()).toBe("2027-02-01");
       expect(S.schichtmodellWirkungWirksam()).toBe(true);
-      process.env.CENTRIC_SCHICHTMODELL_WIRKUNG = "TRUE";
+      process.env.CENTRIC_SCHICHTMODELL_WIRKUNG = "aus";
       expect(S.schichtmodellWirkungWirksam()).toBe(false);
     } finally {
       for (const [k, x] of [["CENTRIC_SCHICHTMODELL_WIRKUNG", v.w], ["CENTRIC_SCHICHTMODELL_WIRKUNG_AB", v.ab]])

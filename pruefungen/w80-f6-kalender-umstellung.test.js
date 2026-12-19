@@ -103,16 +103,17 @@ describe("Stichtag je Betrieb: Werteform", () => {
     expect([...l.eintraege.entries()]).toEqual([["raum1/m1", "2027-02-01"], ["raum2/m1", "2027-03-15"]]);
     expect(l.ungueltig).toBe(5);
   });
-  it("wirksam nur mit CENTRIC_KALENDER_UMSTELLUNG genau true", () => {
+  it("Vorgabe an (§ 7.4): nur genau „aus“ schaltet ab; Stichtag-Grenze 2027-02-01 bleibt streng", () => {
     env({ CENTRIC_KALENDER_UMSTELLUNG_BETRIEBE: "raum1/m1=2027-02-01" });
-    for (const w of [undefined, "", "1", "TRUE", " true", "ja"]) {
+    for (const w of [undefined, "", "1", "TRUE", " true", "ja", "true"]) {
       env({ CENTRIC_KALENDER_UMSTELLUNG: w });
-      expect(SCH.kalenderUmstellungStichtag("raum1", "m1"), String(w)).toBeNull();
+      expect(SCH.kalenderUmstellungStichtag("raum1", "m1"), String(w)).toBe("2027-02-01");
+      expect(SCH.kalenderUmstellungStichtag("raum1", "m2"), String(w)).toBeNull();
+      expect(SCH.kalenderUmstellungStichtag(undefined, "m1"), String(w)).toBeNull();
     }
-    env({ CENTRIC_KALENDER_UMSTELLUNG: "true" });
-    expect(SCH.kalenderUmstellungStichtag("raum1", "m1")).toBe("2027-02-01");
-    expect(SCH.kalenderUmstellungStichtag("raum1", "m2")).toBeNull();
-    expect(SCH.kalenderUmstellungStichtag(undefined, "m1")).toBeNull();
+    env({ CENTRIC_KALENDER_UMSTELLUNG: "aus" });
+    expect(SCH.kalenderUmstellungStichtag("raum1", "m1")).toBeNull();
+    expect(SCH.NICHT_BOOLESCHE_SCHALTER.CENTRIC_KALENDER_UMSTELLUNG).toMatch(/Vorgabe an/);
     expect(SCH.NICHT_BOOLESCHE_SCHALTER.CENTRIC_KALENDER_UMSTELLUNG_BETRIEBE).toMatch(/JJJJ-MM-TT/);
   });
   it("Nacharbeit (1): Warnungen für /einrichten/umgebung — ungültig, zu früh, widersprüchlich getrennt; sonst keine", async () => {
@@ -145,15 +146,22 @@ describe("Ablauf am Feed", () => {
     G.n1 = (await anfrage(kalender, "/kalender/einrichten", { token: t, rumpf: {} })).geheim;
   }, 60000);
 
-  it("1. Schalter aus: Altfeeds liefern wie bisher, kein Statusweg (404 wie ein unbekannter Pfad)", async () => {
-    env({ CENTRIC_KALENDER_UMSTELLUNG_BETRIEBE: `${RAUM}/m-a=2027-02-01` });
+  it("1. Schalter explizit aus: Altfeeds liefern wie bisher, kein Statusweg (404 wie ein unbekannter Pfad)", async () => {
+    env({ CENTRIC_KALENDER_UMSTELLUNG: "aus", CENTRIC_KALENDER_UMSTELLUNG_BETRIEBE: `${RAUM}/m-a=2027-02-01` });
     for (const k of ["a1", "b1", "n1"]) expect((await feed(G[k])).status, k).toBe(200);
     const s = await status(await anmelden("a1"));
     const unbekannt = await anfrage(kalender, "/kalender/gibtsnicht", { methode: "GET", token: await anmelden("a1") });
     expect([s.status, s.fehler]).toEqual([unbekannt.status, unbekannt.fehler]);
-    /* auch ab dem Stichtag ändert sich ohne Schalter nichts */
+    /* auch ab dem Stichtag ändert sich bei explizitem aus nichts */
     vi.useFakeTimers({ toFake: ["Date"], now: new Date("2027-02-02T10:00:00Z") });
     expect((await feed(G.a1)).status).toBe(200);
+  });
+  it("1b. Vorgabe an ohne Stichtagsliste: Statusweg aktiv (stichtag null, fruehestens 2027-02-01), Altfeeds liefern weiter", async () => {
+    env(AUS);
+    for (const k of ["a1", "b1", "n1"]) expect((await feed(G[k])).status, k).toBe(200);
+    const s = await status(await anmelden("a1"));
+    expect(s.status, s.text).toBe(200);
+    expect(s).toMatchObject({ stichtag: null, fruehestens: "2027-02-01", eigeneAltLinks: 1, neuerLink: false, gesperrt: false });
   });
 
   it("2. Schalter an, vor dem Stichtag: Altfeed liefert; Status mit Stichtag und Zahlen, ohne Geheimnis", async () => {
@@ -199,8 +207,8 @@ describe("Ablauf am Feed", () => {
     for (const k of ["n1", "a2neu", "b1"]) expect((await feed(G[k])).status, k).toBe(200);
     const s = await status(await anmelden("a1"));
     expect([s.gesperrt, s.eigeneAltLinks]).toEqual([true, 1]);
-    /* Schalter wieder aus: wie vorher (keine Rückwirkung, nichts verloren) */
-    env(AUS);
+    /* Schalter explizit aus: wie vorher (keine Rückwirkung, nichts verloren) */
+    env({ CENTRIC_KALENDER_UMSTELLUNG: "aus", CENTRIC_KALENDER_UMSTELLUNG_BETRIEBE: undefined });
     expect((await feed(G.a1)).status).toBe(200);
   });
 
