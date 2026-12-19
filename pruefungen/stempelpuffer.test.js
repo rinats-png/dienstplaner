@@ -438,4 +438,50 @@ describe("Review L6/A2: Speicherschicht — Quittungen gesammelt, Abmelden räum
     expect(rest.map((e) => e.zustand)).toEqual(["wartet"]);
     expect(SP.stempelWartendAnzahl()).toBe(0);                           // ohne Inhaber nichts angezeigt
   });
+
+  it("sofort: setzt naechsterVersuchAm erst innerhalb der Sperre zurück (überschreibt kein bestaetigt vom zweiten Tab)", async () => {
+    const ls = globalThis.localStorage;
+    const sp = PUF.speicherLokal(ls);
+    const ev = await PUF.erfassen(sp, { art: "start", inhaber: "i-lock" });
+    await sp.setzen({ ...ev, naechsterVersuchAm: Date.now() + 60000 });
+    const origNav = Object.getOwnPropertyDescriptor(globalThis, "navigator");
+    const origSetItem = ls.setItem.bind(ls);
+    const reihenfolge = [];
+    const gesendet = [];
+    const antwortVon = (status, d) => ({ status, ok: status < 400, json: async () => d, headers: { get: () => null } });
+    globalThis.fetch = async (url, opt = {}) => {
+      if (url === "/api/anmelden") return antwortVon(200, { token: "t-lock-test", name: "B", rolle: "mitarbeiter" });
+      if (url === "/api/bestand") return antwortVon(200, { bestand: null, etag: "e", rolle: "mitarbeiter", person: "a1", inhaber: "i-lock" });
+      if (url === "/api/stempeln") { gesendet.push(JSON.parse(opt.body).clientEventId); return antwortVon(200, { ok: true, datum: "2026-11-06", zeit: "06:00", markierungen: [], eintrag: {} }); }
+      return antwortVon(404, {});
+    };
+    const locks = {
+      request: async (name, fn) => {
+        expect(name).toBe("centric-stempelpuffer");
+        reihenfolge.push("lock-enter");
+        /* Zweiter Tab bestätigt das Ereignis, während Tab 1 noch auf die Sperre wartet. */
+        const aktuell = (await PUF.ereignisseVon(sp, "i-lock")).find((e) => e.id === ev.id);
+        await sp.setzen({ ...aktuell, zustand: "bestaetigt", bestaetigtAm: new Date().toISOString(), koord: null, naechsterVersuchAm: 0 });
+        return fn();
+      },
+    };
+    Object.defineProperty(globalThis, "navigator", { value: { locks, onLine: true }, configurable: true });
+    try {
+      const SP = await import("../src/speicher.js");
+      await SP.anmelden("code-lock-test", false);
+      await SP.lies();
+      ls.setItem = (k, v) => { if (String(v).includes(ev.id)) reihenfolge.push("write"); return origSetItem(k, v); };
+      reihenfolge.length = 0;
+      await SP.stempelSenden({ sofort: true });
+      /* Vor Eintritt in die Sperre darf das Ereignis nicht geschrieben worden sein. */
+      expect(reihenfolge[0]).toBe("lock-enter");
+      const nach = (await PUF.ereignisseVon(sp, "i-lock")).find((e) => e.id === ev.id);
+      expect(nach.zustand).toBe("bestaetigt");
+      expect(gesendet).not.toContain(ev.id);
+    } finally {
+      ls.setItem = origSetItem;
+      if (origNav) Object.defineProperty(globalThis, "navigator", origNav);
+      else delete globalThis.navigator;
+    }
+  });
 });

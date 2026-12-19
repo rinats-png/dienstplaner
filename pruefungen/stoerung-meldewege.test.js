@@ -150,3 +150,41 @@ describe("Antrag: Meldung erst nach bestätigtem Speichern", () => {
     expect(k.melde.mock.calls).toEqual([["Antrag abgesendet."]]);
   });
 });
+
+describe("Kernfixes: Tausch-Dedup, Pause-Durchreichen, Freigabe-Empfänger", () => {
+  it("stelleAntrag (tausch): anderer Partner oder anderer Dienst am selben Tag wird nicht still abgewiesen", async () => {
+    const anfragen = [{ id: "r-alt", personId: "p1", status: "offen", typ: "tausch", von: "2026-12-20", bis: "2026-12-20", partnerId: "p2", dienstId: "F" }];
+    const mandant = { id: "m1", personen: [], anfragen };
+    const k = { sitz: { rolle: "mitarbeiter", person: { id: "p1" }, mandant }, melde: vi.fn(), jetzt: () => "", wer: () => ({}),
+      ref: { current: { session: { mandantId: "m1" }, mandanten: [mandant] } },
+      mUpd: (fn) => { const n = fn(k.ref.current.mandanten[0]); k.ref.current.mandanten[0] = n; mandant.anfragen = n.anfragen; } };
+    k.akt = aktionenPlan(k);
+    k.akt.stelleAntrag({ typ: "tausch", von: "2026-12-20", bis: "2026-12-20", partnerId: "p2", dienstId: "F", text: "" });
+    k.akt.stelleAntrag({ typ: "tausch", von: "2026-12-20", bis: "2026-12-20", partnerId: "p3", dienstId: "F", text: "" });
+    k.akt.stelleAntrag({ typ: "tausch", von: "2026-12-20", bis: "2026-12-20", partnerId: "p2", dienstId: "S", text: "" });
+    expect(mandant.anfragen).toHaveLength(3);
+    expect(k.melde).toHaveBeenCalledWith("Dieser Antrag liegt bereits offen vor.");
+  });
+
+  it("bestaetigeZeit (eigene Person): reicht pause an /api/zeit-bestaetigen durch", async () => {
+    const bodies = [];
+    vi.stubGlobal("fetch", async (_u, o) => { bodies.push(JSON.parse(o.body)); return antwort(200, { ok: true, eintrag: {} }); });
+    const k = aktionen();
+    expect(await k.akt.bestaetigeZeit("p1", "2026-12-01", "06:00", "15:00", "Übergabe", undefined, 45)).toBe(true);
+    expect(bodies[0]).toMatchObject({ datum: "2026-12-01", start: "06:00", ende: "15:00", grund: "Übergabe", pause: 45 });
+  });
+
+  it("freigeben: schließt anonymisierte Personen als Empfänger aus", () => {
+    const m = { id: "m1", dienstarten: [], einheiten: [], abwesenheiten: [], abweichungen: {}, freigaben: {}, planstaende: {}, nachrichten: [],
+      personen: [
+        { id: "p1", vorname: "A", nachname: "Aktiv", rolle: "mitarbeiter" },
+        { id: "p2", vorname: "X", nachname: "Anon", rolle: "mitarbeiter", anonym: true },
+      ] };
+    let ergebnis = null;
+    const k = { sitz: { rolle: "leitung", person: { id: "p1", vorname: "A", nachname: "Aktiv" }, mandant: m },
+      melde: vi.fn(), jetzt: () => "", wer: () => ({}), ref: { current: { session: { mandantId: "m1" }, mandanten: [m] } },
+      mUpd: (fn) => { ergebnis = fn(m); } };
+    aktionenPlan(k).freigeben("2026-12");
+    expect(ergebnis.nachrichten.map((n) => n.personId)).toEqual(["p1"]);
+  });
+});
