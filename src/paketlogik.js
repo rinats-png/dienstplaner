@@ -17,7 +17,7 @@
    ========================================================================== */
 import { PAKETE, paketkosten } from "./stufen.js";
 import { BRANCHENMODULE } from "../server/lib/branchenmodule.mjs";
-import { preisversion, preisversionImMonat } from "../server/lib/preise.mjs";
+import { preisversion, preisversionImMonat, inklusivPaketVon } from "../server/lib/preise.mjs";
 import { kannMerkmal } from "../server/lib/paketliste.mjs";
 import { PAKET_FREIGABEN, ZUSTIMMUNG_INTERVALL, TEXT_GRENZE, paketBekannt, merkmalNutzbar, paketBuchbar, pilotAktiv, pilotImZeitraum,
   paketZubuchenErlaubt, abrechnungsGrund, paketGekuendigtZum, paketTag, folgemonatsanfang } from "../server/lib/paketstand.mjs";
@@ -50,8 +50,9 @@ export function mandantPaketkosten(m, paketeFrei = 0, liste = BRANCHENMODULE, fr
   const pilot = pilotImZeitraum(m, stichtag);
   const versionId = preisversionImMonat(m, String(stichtag).slice(0, 7));
   const aktivImMonat = gebucht(m).filter((id) => !paketGekuendigtZum(m, id, stichtag));
+  const inklusivPaket = inklusivPaketVon(m);
   const k = paketkosten(aktivImMonat, paketeFrei || 0, liste, freigaben, pilot,
-    (id) => abrechnungsGrund(m, id, stichtag, aufpreisVon(m, id, stichtag)) !== null, versionId);
+    (id) => abrechnungsGrund(m, id, stichtag, aufpreisVon(m, id, stichtag)) !== null, versionId, inklusivPaket);
   const ohneGrund = pilot ? [] : k.nichtBerechnet.filter((p) => paketBuchbar(p.id, liste, freigaben));
   return { ...k, ohneGrund, pilot };
 }

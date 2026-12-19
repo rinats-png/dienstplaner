@@ -1183,10 +1183,12 @@ function betreiberSicht(db, m) {
    WinAnsi-Kodierung, damit Umlaute und das Eurozeichen stimmen.
    ========================================================================= */
 const WINANSI = { "€": 0x80, "‚": 0x82, "„": 0x84, "…": 0x85, "‰": 0x89, "‘": 0x91, "’": 0x92,
-  "“": 0x93, "”": 0x94, "•": 0x95, "–": 0x96, "—": 0x97 };
+  "“": 0x93, "”": 0x94, "•": 0x95, "–": 0x96, "—": 0x97, "−": 0x2d };
+const PDF_ERSATZ = { "→": "->", "≥": ">=", "≤": "<=" };
 function pdfText(s) {
   let out = "";
   for (const ch of String(s)) {
+    if (PDF_ERSATZ[ch] !== undefined) { out += PDF_ERSATZ[ch]; continue; }
     const c = WINANSI[ch] !== undefined ? WINANSI[ch] : ch.charCodeAt(0);
     if (ch === "(" || ch === ")" || ch === "\\") out += "\\" + ch;
     else if (c < 256) out += String.fromCharCode(c);
@@ -1194,27 +1196,48 @@ function pdfText(s) {
   }
   return out;
 }
-/** zeilen: [{x, y, text, size, bold, grau}] — Koordinaten in Millimetern von links oben. */
-function bauePDF(zeilen, linien) {
+function bauePDFOps(zeilen, linien) {
   const mm = (v) => (v * 72) / 25.4;
   const H = 297;
   let ops = "";
   for (const l of linien || []) {
     ops += `q ${l.grau !== undefined ? l.grau : 0.75} G ${l.dicke || 0.4} w ${mm(l.x1).toFixed(2)} ${mm(H - l.y1).toFixed(2)} m ${mm(l.x2).toFixed(2)} ${mm(H - l.y2).toFixed(2)} l S Q\n`;
   }
-  for (const z of zeilen) {
+  for (const z of zeilen || []) {
     const font = z.bold ? "/F2" : "/F1";
     const g = z.grau !== undefined ? z.grau : 0;
     ops += `BT ${font} ${z.size || 10} Tf ${g} g ${mm(z.x).toFixed(2)} ${mm(H - z.y).toFixed(2)} Td (${pdfText(z.text)}) Tj ET\n`;
   }
-  const objs = [
-    "<< /Type /Catalog /Pages 2 0 R >>",
-    "<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
-    "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 595.28 841.89] /Resources << /Font << /F1 5 0 R /F2 6 0 R >> >> /Contents 4 0 R >>",
-    `<< /Length ${ops.length} >>\nstream\n${ops}endstream`,
-    "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /Encoding /WinAnsiEncoding >>",
-    "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica-Bold /Encoding /WinAnsiEncoding >>",
-  ];
+  return ops;
+}
+function bauePDFSeiten(seiten) {
+  const objs = [];
+  if (seiten.length === 1) {
+    const ops = bauePDFOps(seiten[0].zeilen, seiten[0].linien);
+    objs.push(
+      "<< /Type /Catalog /Pages 2 0 R >>",
+      "<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
+      "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 595.28 841.89] /Resources << /Font << /F1 5 0 R /F2 6 0 R >> >> /Contents 4 0 R >>",
+      `<< /Length ${ops.length} >>\nstream\n${ops}endstream`,
+      "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /Encoding /WinAnsiEncoding >>",
+      "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica-Bold /Encoding /WinAnsiEncoding >>",
+    );
+  } else {
+    const kids = seiten.map((_, i) => `${5 + i * 2} 0 R`).join(" ");
+    objs.push(
+      "<< /Type /Catalog /Pages 2 0 R >>",
+      `<< /Type /Pages /Kids [${kids}] /Count ${seiten.length} >>`,
+      "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /Encoding /WinAnsiEncoding >>",
+      "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica-Bold /Encoding /WinAnsiEncoding >>",
+    );
+    seiten.forEach((s, i) => {
+      const ops = bauePDFOps(s.zeilen, s.linien);
+      objs.push(
+        `<< /Type /Page /Parent 2 0 R /MediaBox [0 0 595.28 841.89] /Resources << /Font << /F1 3 0 R /F2 4 0 R >> >> /Contents ${6 + i * 2} 0 R >>`,
+        `<< /Length ${ops.length} >>\nstream\n${ops}endstream`,
+      );
+    });
+  }
   let pdf = "%PDF-1.4\n";
   const offs = [];
   objs.forEach((o, i) => { offs.push(pdf.length); pdf += `${i + 1} 0 obj\n${o}\nendobj\n`; });
@@ -1226,12 +1249,62 @@ function bauePDF(zeilen, linien) {
   for (let i = 0; i < pdf.length; i++) bytes[i] = pdf.charCodeAt(i) & 0xff;
   return bytes;
 }
+/** zeilen: [{x, y, text, size, bold, grau}] — Koordinaten in Millimetern von links oben. */
+function bauePDF(zeilen, linien) {
+  return bauePDFSeiten([{ zeilen, linien }]);
+}
 
-/** Baut die Rechnungsseite und liefert PDF-Bytes. */
+function pdfUmbruch(text, maxZeichen = 50) {
+  const s = String(text ?? "");
+  if (s.length <= maxZeichen) return [s];
+  const worte = s.split(/\s+/);
+  const out = [];
+  let zeile = "";
+  for (const w of worte) {
+    if (!zeile) {
+      if (w.length <= maxZeichen) zeile = w;
+      else {
+        for (let i = 0; i < w.length; i += maxZeichen) out.push(w.slice(i, i + maxZeichen));
+      }
+    } else if (zeile.length + 1 + w.length <= maxZeichen) {
+      zeile += " " + w;
+    } else {
+      out.push(zeile);
+      if (w.length <= maxZeichen) zeile = w;
+      else {
+        for (let i = 0; i < w.length; i += maxZeichen) out.push(w.slice(i, i + maxZeichen));
+        zeile = "";
+      }
+    }
+  }
+  if (zeile) out.push(zeile);
+  return out.length ? out : [""];
+}
+
+/** Baut die Rechnungsseite (mehrseitig bei Bedarf, ohne Fußzeilen-Überlauf) und liefert PDF-Bytes. */
 function rechnungPDF(rg) {
-  const T = [], L = [];
-  const rechts = (x, txt, size, bold) => T.push({ x: x - String(txt).length * (size || 9) * 0.5 * 0.55, y: 0, text: txt, size, bold });
-  let y = 24;
+  const SEITE_INHALT_MAX_Y = 262;
+  const FUSS_LINIE_Y = 272;
+  const FUSS_TEXT_Y = 278;
+  const seiten = [];
+  let T = [], L = [], y = 24;
+  const tabellenKopf = () => {
+    L.push({ x1: 20, y1: y, x2: 190, y2: y, grau: 0.55, dicke: 0.6 }); y += 6;
+    T.push({ x: 20, y, text: "Position", size: 8.5, bold: true, grau: 0.35 });
+    T.push({ x: 118, y, text: "Menge", size: 8.5, bold: true, grau: 0.35 });
+    T.push({ x: 140, y, text: "Einzel", size: 8.5, bold: true, grau: 0.35 });
+    T.push({ x: 170, y, text: "Betrag", size: 8.5, bold: true, grau: 0.35 });
+    y += 3; L.push({ x1: 20, y1: y, x2: 190, y2: y, grau: 0.75 }); y += 7;
+  };
+  const neueSeite = (mitKopf) => {
+    seiten.push({ zeilen: T, linien: L });
+    T = []; L = []; y = 24;
+    T.push({ x: 20, y, text: rg.betreiber.firma, size: 11, bold: true, grau: 0.35 });
+    T.push({ x: 140, y, text: `Rechnung ${rg.nummer}`, size: 9, grau: 0.35 });
+    y = 34;
+    if (mitKopf) tabellenKopf();
+  };
+
   T.push({ x: 20, y, text: rg.betreiber.firma, size: 16, bold: true });
   T.push({ x: 140, y: y - 2, text: "RECHNUNG", size: 18, bold: true });
   y += 6;
@@ -1241,26 +1314,29 @@ function rechnungPDF(rg) {
   T.push({ x: 140, y: 40, text: `Zeitraum ${rg.zeitraum}`, size: 9.5 });
   T.push({ x: 140, y: 45, text: `Fällig   ${fDatum(rg.faellig)}`, size: 9.5 });
 
-  y = 62;
+  y = Math.max(62, y + 6);
   T.push({ x: 20, y, text: "Rechnungsempfänger", size: 8.5, grau: 0.45 }); y += 6;
   T.push({ x: 20, y, text: rg.mandant, size: 11, bold: true }); y += 5;
   (rg.anschrift || "").split("\n").forEach((z) => { if (z) { T.push({ x: 20, y, text: z, size: 9.5, grau: 0.3 }); y += 4.5; } });
 
-  y = 96;
-  L.push({ x1: 20, y1: y, x2: 190, y2: y, grau: 0.55, dicke: 0.6 }); y += 6;
-  T.push({ x: 20, y, text: "Position", size: 8.5, bold: true, grau: 0.35 });
-  T.push({ x: 118, y, text: "Menge", size: 8.5, bold: true, grau: 0.35 });
-  T.push({ x: 140, y, text: "Einzel", size: 8.5, bold: true, grau: 0.35 });
-  T.push({ x: 170, y, text: "Betrag", size: 8.5, bold: true, grau: 0.35 });
-  y += 3; L.push({ x1: 20, y1: y, x2: 190, y2: y, grau: 0.75 }); y += 7;
+  y = Math.max(96, y + 6);
+  if (y + 24 > SEITE_INHALT_MAX_Y) neueSeite(true);
+  else tabellenKopf();
 
   for (const p of rg.positionen) {
-    T.push({ x: 20, y, text: p.text, size: 10 });
+    const posZeilen = pdfUmbruch(p.text, 50);
+    const zeilenHoehe = posZeilen.length === 1 ? 6.5 : posZeilen.length * 4.5 + 2;
+    if (y + zeilenHoehe > SEITE_INHALT_MAX_Y) neueSeite(true);
+    posZeilen.forEach((zl, idx) => {
+      T.push({ x: 20, y: y + idx * 4.5, text: zl, size: 10 });
+    });
     if (p.menge) T.push({ x: 118, y, text: String(p.menge), size: 10 });
     if (p.einzel) T.push({ x: 140, y, text: p.einzel, size: 10 });
     T.push({ x: 170, y, text: p.betrag, size: 10 });
-    y += 6.5;
+    y += zeilenHoehe;
   }
+  const summenHoehe = 2 + 7 + (rg.rabattBetrag > 0 ? 4 : 3) * 6.5 + 1;
+  if (y + summenHoehe > SEITE_INHALT_MAX_Y) neueSeite(false);
   y += 2; L.push({ x1: 20, y1: y, x2: 190, y2: y, grau: 0.75 }); y += 7;
   const summe = (label, wert, bold, size) => { T.push({ x: 118, y, text: label, size: size || 10, bold });
     T.push({ x: 170, y, text: wert, size: size || 10, bold }); y += 6.5; };
@@ -1270,6 +1346,7 @@ function rechnungPDF(rg) {
   y += 1; L.push({ x1: 118, y1: y - 4, x2: 190, y2: y - 4, grau: 0.55, dicke: 0.6 });
   summe("Gesamtbetrag", eur(rg.brutto), true, 12);
 
+  if (y + 12 + 5.5 + 5.5 + 10 + 4.5 > SEITE_INHALT_MAX_Y) neueSeite(false);
   y += 12;
   T.push({ x: 20, y, text: `Zahlbar ohne Abzug bis ${fDatum(rg.faellig)} auf folgendes Konto:`, size: 9.5, grau: 0.3 }); y += 5.5;
   T.push({ x: 20, y, text: `IBAN ${rg.betreiber.iban}`, size: 9.5, grau: 0.3 }); y += 5.5;
@@ -1277,38 +1354,52 @@ function rechnungPDF(rg) {
   T.push({ x: 20, y, text: `Umsatzsteuer-Identifikationsnummer ${rg.betreiber.ustId}`, size: 8.5, grau: 0.5 }); y += 4.5;
   T.push({ x: 20, y, text: "Die Abrechnung erfolgt nach vergebenen Zugängen zum Stichtag der Rechnungsstellung.", size: 8.5, grau: 0.5 });
 
-  L.push({ x1: 20, y1: 272, x2: 190, y2: 272, grau: 0.85 });
-  T.push({ x: 20, y: 278, text: `${rg.betreiber.firma} · ${rg.betreiber.anschrift.replace(/\n/g, " · ")}`, size: 7.5, grau: 0.55 });
-  return bauePDF(T, L);
+  seiten.push({ zeilen: T, linien: L });
+  const fussText = `${rg.betreiber.firma} · ${rg.betreiber.anschrift.replace(/\n/g, " · ")}`;
+  seiten.forEach((s, i) => {
+    s.linien.push({ x1: 20, y1: FUSS_LINIE_Y, x2: 190, y2: FUSS_LINIE_Y, grau: 0.85 });
+    s.zeilen.push({ x: 20, y: FUSS_TEXT_Y, text: fussText, size: 7.5, grau: 0.55 });
+    if (seiten.length > 1) {
+      s.zeilen.push({ x: 170, y: FUSS_TEXT_Y, text: `Seite ${i + 1} / ${seiten.length}`, size: 7.5, grau: 0.55 });
+    }
+  });
+  return bauePDFSeiten(seiten);
 }
+
+const escHtml = (s) => String(s ?? "")
+  .replace(/&/g, "&amp;")
+  .replace(/</g, "&lt;")
+  .replace(/>/g, "&gt;")
+  .replace(/"/g, "&quot;")
+  .replace(/'/g, "&#39;");
 
 /** Dieselbe Rechnung als Word-Dokument (HTML, das Word verlustfrei öffnet). */
 function rechnungHTML(rg) {
-  const z = (p) => `<tr><td>${p.text}</td><td style="text-align:right">${p.menge || ""}</td>
-    <td style="text-align:right">${p.einzel || ""}</td><td style="text-align:right">${p.betrag}</td></tr>`;
+  const z = (p) => `<tr><td>${escHtml(p.text)}</td><td style="text-align:right">${escHtml(p.menge || "")}</td>
+    <td style="text-align:right">${escHtml(p.einzel || "")}</td><td style="text-align:right">${escHtml(p.betrag)}</td></tr>`;
   return `<html xmlns:o="urn:schemas-microsoft-com:office:office" xmlns:w="urn:schemas-microsoft-com:office:word">
-<head><meta charset="utf-8"><title>${rg.nummer}</title>
+<head><meta charset="utf-8"><title>${escHtml(rg.nummer)}</title>
 <style>body{font-family:Calibri,Arial,sans-serif;font-size:11pt;color:#111}
 h1{font-size:20pt;margin:0 0 4pt}table{width:100%;border-collapse:collapse;margin-top:14pt}
 th{text-align:left;font-size:9pt;color:#555;border-bottom:1px solid #999;padding:4pt 0}
 td{padding:5pt 0;border-bottom:1px solid #eee}
 .s td{border:none;padding:3pt 0}.r{text-align:right}</style></head><body>
-<table style="margin:0"><tr><td><h1>${rg.betreiber.firma}</h1>
-<div style="font-size:9pt;color:#555">${rg.betreiber.anschrift.replace(/\n/g, "<br>")}</div></td>
+<table style="margin:0"><tr><td><h1>${escHtml(rg.betreiber.firma)}</h1>
+<div style="font-size:9pt;color:#555">${escHtml(rg.betreiber.anschrift).replace(/\n/g, "<br>")}</div></td>
 <td class="r" style="vertical-align:top"><h1>RECHNUNG</h1>
-<div style="font-size:10pt">Nummer ${rg.nummer}<br>Datum ${fDatum(rg.datum)}<br>Zeitraum ${rg.zeitraum}<br>Fällig ${fDatum(rg.faellig)}</div>
+<div style="font-size:10pt">Nummer ${escHtml(rg.nummer)}<br>Datum ${escHtml(fDatum(rg.datum))}<br>Zeitraum ${escHtml(rg.zeitraum)}<br>Fällig ${escHtml(fDatum(rg.faellig))}</div>
 </td></tr></table>
 <p style="margin-top:22pt;font-size:9pt;color:#555">Rechnungsempfänger</p>
-<p style="margin:0"><b>${rg.mandant}</b><br><span style="font-size:10pt;color:#333">${(rg.anschrift || "").replace(/\n/g, "<br>")}</span></p>
+<p style="margin:0"><b>${escHtml(rg.mandant)}</b><br><span style="font-size:10pt;color:#333">${escHtml(rg.anschrift || "").replace(/\n/g, "<br>")}</span></p>
 <table><tr><th>Position</th><th class="r">Menge</th><th class="r">Einzel</th><th class="r">Betrag</th></tr>
 ${rg.positionen.map(z).join("")}</table>
-<table class="s" style="margin-top:12pt"><tr><td></td><td class="r" style="width:120pt">Zwischensumme</td><td class="r" style="width:90pt">${eur(rg.netto)}</td></tr>
-${rg.rabattBetrag > 0 ? `<tr><td></td><td class="r">Rabatt ${rg.rabattText}</td><td class="r">−${eur(rg.rabattBetrag)}</td></tr>` : ""}
-<tr><td></td><td class="r">Umsatzsteuer ${rg.steuersatz} %</td><td class="r">${eur(rg.steuer)}</td></tr>
-<tr><td></td><td class="r"><b>Gesamtbetrag</b></td><td class="r"><b>${eur(rg.brutto)}</b></td></tr></table>
-<p style="margin-top:20pt;font-size:10pt;color:#333">Zahlbar ohne Abzug bis ${fDatum(rg.faellig)}<br>
-IBAN ${rg.betreiber.iban}<br>Verwendungszweck ${rg.nummer}</p>
-<p style="font-size:8.5pt;color:#666">Umsatzsteuer-Identifikationsnummer ${rg.betreiber.ustId}<br>
+<table class="s" style="margin-top:12pt"><tr><td></td><td class="r" style="width:120pt">Zwischensumme</td><td class="r" style="width:90pt">${escHtml(eur(rg.netto))}</td></tr>
+${rg.rabattBetrag > 0 ? `<tr><td></td><td class="r">Rabatt ${escHtml(rg.rabattText)}</td><td class="r">−${escHtml(eur(rg.rabattBetrag))}</td></tr>` : ""}
+<tr><td></td><td class="r">Umsatzsteuer ${escHtml(rg.steuersatz)} %</td><td class="r">${escHtml(eur(rg.steuer))}</td></tr>
+<tr><td></td><td class="r"><b>Gesamtbetrag</b></td><td class="r"><b>${escHtml(eur(rg.brutto))}</b></td></tr></table>
+<p style="margin-top:20pt;font-size:10pt;color:#333">Zahlbar ohne Abzug bis ${escHtml(fDatum(rg.faellig))}<br>
+IBAN ${escHtml(rg.betreiber.iban)}<br>Verwendungszweck ${escHtml(rg.nummer)}</p>
+<p style="font-size:8.5pt;color:#666">Umsatzsteuer-Identifikationsnummer ${escHtml(rg.betreiber.ustId)}<br>
 Die Abrechnung erfolgt nach vergebenen Zugängen zum Stichtag der Rechnungsstellung.</p>
 </body></html>`;
 }

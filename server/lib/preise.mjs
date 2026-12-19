@@ -430,6 +430,27 @@ export const rabattfaehig = (v, art) => (Array.isArray(v.rabatte && v.rabatte.gi
 /** Versionen ohne Angabe `gilt` (2026-11-24): der vereinbarte Nachlass wirkte auf den ganzen Tarifwert aus Grund, Planern, Standorten und Paketen. */
 const LEGACY_RABATTFAEHIG = Object.freeze(["grund", "planer", "standort", "paket"]);
 
+const PROTOTYP_SCHLUESSEL = new Set(["__proto__", "constructor", "prototype"]);
+const inklusivWert = (obj) => {
+  if (!obj || typeof obj !== "object" || Array.isArray(obj)) return null;
+  if (!Object.hasOwn(obj, "inklusivPaket")) return null;
+  const v = obj.inklusivPaket;
+  return typeof v === "string" && v !== "" && !PROTOTYP_SCHLUESSEL.has(v) ? v : null;
+};
+
+/**
+ * Das gewählte Inklusivpaket eines Betriebs (`preisgestaltung.inklusivPaket` vor Top-Level `inklusivPaket`).
+ * Schützt per `Object.hasOwn` und Schlüsselprüfung gegen Prototyp-Schlüssel (`__proto__`, `constructor`, `prototype`)
+ * sowie Fehlwerte (leerer Text, Zahl, Array).
+ * @param {any} m Betrieb
+ * @returns {string|null}
+ */
+export function inklusivPaketVon(m) {
+  if (!m || typeof m !== "object" || Array.isArray(m)) return null;
+  const pg = Object.hasOwn(m, "preisgestaltung") ? m.preisgestaltung : null;
+  return inklusivWert(pg) ?? inklusivWert(m);
+}
+
 /**
  * Die Posten der Branchenpakete eines Betriebs (EINE Rechnung für Rechner, Betreiberkonsole und Abrechnung).
  * In einem anderen gebuchten Paket enthalten → 0; ohne Abrechnungsgrund → nicht berechnet, belegt keinen Inklusivplatz;
@@ -450,6 +471,40 @@ export function paketPosten(v, gebucht, { inklusive = 0, berechenbar = () => tru
   for (const id of gebucht.filter((x) => enthaltenIn(x))) posten.push({ art: "paket", id, preis: v.pakete[id], status: `in ${enthaltenIn(id) === "klinik" ? "Klinik" : enthaltenIn(id)} enthalten`, betrag: 0 });
   for (const id of gebucht.filter((x) => !enthaltenIn(x) && !berechenbar(x))) posten.push({ art: "paket", id, preis: v.pakete[id], status: "nicht berechnet", betrag: 0 });
   return posten;
+}
+
+/**
+ * Die Pakete eines Betriebs im Monat für den Doppelberechnungsschutz (P-4 / L1).
+ * Nutzt `paketPosten` als einzige Quelle für berechenbare Pakete (inkl. gültigem `inklusivPaket`) und ergänzt
+ * gebuchte, nicht berechenbare enthaltende Pakete `g` genau dann, wenn die Vergabe eines freien Inklusivplatzes
+ * an `g` kein berechenbares eigenständiges Paket verdrängt.
+ * @param {any} v Preisversion @param {string[]} gebucht eindeutige Paketkennungen der Version
+ * @param {{ inklusive?: number, berechenbar?: (id: string) => boolean, inklusivPaket?: string|null }} [o]
+ * @returns {string[]}
+ */
+export function enthaltendePaketeImMonat(v, gebucht, { inklusive = 0, berechenbar = () => true, inklusivPaket = null } = {}) {
+  const eindeutig = [...new Set(gebucht || [])];
+  const maxFrei = Math.max(0, inklusive);
+  const posten = paketPosten(v, eindeutig, { inklusive: maxFrei, berechenbar, inklusivPaket });
+  const zaehlend = posten.filter((p) => p.status === "inklusive" || p.status === "berechnet").map((p) => p.id);
+  const ergebnis = [...zaehlend];
+  if (maxFrei <= 0) return ergebnis;
+  const enthaelt = v && v.paketEnthaelt && typeof v.paketEnthaelt === "object" ? v.paketEnthaelt : {};
+  const abgedeckt = new Set();
+  let belegtOhneGrund = 0;
+  const kandidaten = eindeutig
+    .filter((g) => !berechenbar(g) && Array.isArray(enthaelt[g]) && enthaelt[g].some((u) => u !== g && eindeutig.includes(u)))
+    .sort((a, b) => v.pakete[b] - v.pakete[a] || a.localeCompare(b));
+  for (const g of kandidaten) {
+    const unter = new Set(enthaelt[g].filter((u) => u !== g && eindeutig.includes(u)));
+    const eigenstaendig = zaehlend.filter((id) => !abgedeckt.has(id) && !unter.has(id));
+    if (eigenstaendig.length + belegtOhneGrund < maxFrei) {
+      ergebnis.push(g);
+      belegtOhneGrund++;
+      for (const u of unter) abgedeckt.add(u);
+    }
+  }
+  return ergebnis;
 }
 
 /**

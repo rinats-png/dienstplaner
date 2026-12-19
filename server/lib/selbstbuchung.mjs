@@ -15,7 +15,7 @@
    ========================================================================== */
 import { createHash } from "node:crypto";
 import { vertragSchluessel } from "./vertragsstatus-ablage.mjs";
-import { preisRechnen, preisversion, preisversionImMonat, tarifImMonat, tarifWechseln, rabattEingaben, AKTUELLE_PREISVERSION,
+import { preisRechnen, preisversion, preisversionImMonat, tarifImMonat, tarifWechseln, rabattEingaben, inklusivPaketVon, AKTUELLE_PREISVERSION,
   PREISVERSION_CODE, TARIFWECHSEL_CODE } from "./preise.mjs";
 import { intelligenceBuchung, intelligenceImMonat, intelligenceRechnungsEingaben, intelligenceBuchungFehler } from "./intelligence-buchung.mjs";
 import { PAKET_FREIGABEN, ZUSTIMMUNG_INTERVALL, paketBekannt, paketBuchbar, pilotImZeitraum, abrechnungsGrund,
@@ -64,9 +64,10 @@ export function monatsRechnung(m, monat, heute, { freigaben = PAKET_FREIGABEN, r
     const ids = new Set(einheiten.filter((e) => (e.standortId || standorte[0].id) === st.id).map((e) => e.id));
     return aktiv.filter((p) => ids.has(einheitAm(p, heute))).length;
   });
+  const inklusivPaket = inklusivPaketVon(m);
   return preisRechnen(versionId, {
     tarif: tarifImMonat(m, monat), planer: aktiv.filter((p) => p.rolle === "planer").length, standortPersonen,
-    pakete, ...(m.inklusivPaket ? { inklusivPaket: m.inklusivPaket } : {}),
+    pakete, ...(inklusivPaket ? { inklusivPaket } : {}),
     berechenbar: (id) => !pilot && paketBuchbar(id, registry, freigaben) && abrechnungsGrund(m, id, stichtag, v.pakete[id]) !== null,
     ...rabattEingaben(versionId, m, monat), ...intelligenceRechnungsEingaben(versionId, m, monat),
   });

@@ -199,7 +199,7 @@ export const buchbareAuswahl = (ids, liste = BRANCHENMODULE, freigaben = PAKET_F
  *                     Betriebs geht über mandantPaketkosten (paketlogik.js) und übergibt den Grund.
  */
 export function paketkosten(ids, paketeFrei = 0, liste = BRANCHENMODULE, freigaben = PAKET_FREIGABEN, pilot = false,
-  abrechenbar = () => true, versionId = AKTUELLE_PREISVERSION) {
+  abrechenbar = () => true, versionId = AKTUELLE_PREISVERSION, inklusivPaket = null) {
   const v = preisversion(versionId);
   /* Preis aus der Version (des Vertrags; im Angebot die aktuelle). */
   const alle = PAKETE_ROH.filter((p) => !p.pflicht && (ids || []).includes(p.id))
@@ -208,7 +208,7 @@ export function paketkosten(ids, paketeFrei = 0, liste = BRANCHENMODULE, freigab
   /* Die Rechnung der Pakete steht nur in server/lib/preise.mjs (paketPosten); hier wird sie in die Gruppen der Anzeige sortiert.
      P-4: ein Paket, das ein anderes BERECHNETES Paket enthält (Klinik → Pflege), kostet nichts und belegt keinen
      Inklusivplatz (W14 L-1: das enthaltende Paket muss selbst zählen). */
-  const posten = paketPosten(v, alle.map((p) => p.id), { inklusive: Math.max(0, paketeFrei), berechenbar: zaehlt });
+  const posten = paketPosten(v, alle.map((p) => p.id), { inklusive: Math.max(0, paketeFrei), berechenbar: zaehlt, inklusivPaket });
   const wahl = (f) => posten.filter(f).map((x) => alle.find((p) => p.id === x.id));
   const frei = wahl((x) => x.status === "inklusive");
   const zahlend = wahl((x) => x.status === "berechnet");
