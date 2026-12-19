@@ -108,6 +108,8 @@ export const FREIGABEN = [
      in zwei Fähigkeitsproben (kein echtes Geheimnis). Genau ZWEI Treffer der Länge 34. */
   { commit: "0c2fe0a02283ed65e703629d4007125541567681", datei: "pruefungen/w20-selbstbuchung-pakete-z5.test.js", regel: "Zuweisung Geheimnis-Variable", treffer: 1, laenge: 58, grund: "synthetischer Wortplatzhalter mit Ziffernfolge 012345 für die Pfeffer-Umgebungsvariable im Paket-Test, kein echtes Geheimnis; genau ein Treffer der Länge 58; Verlauf nicht umschreibbar" },
   { commit: "cb51e880b906cfec54856abcd0d63d1cf2ad5c15", datei: "pruefungen/ausliefern-vorlage.test.js", regel: "Zuweisung Geheimnis-Variable", treffer: 2, laenge: 34, grund: "synthetisches Testwort faehigkeitsprobe für die Pfeffer-Umgebungsvariable in zwei Fähigkeitsproben, kein echtes Geheimnis; genau zwei Treffer der Länge 34; Verlauf nicht umschreibbar" },
+  /* W33-MAIN-CI-FIX (19.12.2026): synthetischer Testplatzhalter in w32-selbst-freigabe-reife.test.js (03255dd8), genau 1× Länge 39, kein echtes Geheimnis. */
+  { commit: "03255dd8bc4f07c40b952c3d185f80955b661a2d", datei: "pruefungen/w32-selbst-freigabe-reife.test.js", regel: "Zuweisung Geheimnis-Variable", treffer: 1, laenge: 39, grund: "synthetischer 22-stelliger Testplatzhalter für RESEND_API_KEY im Freigabe-Reifetest, kein echtes Geheimnis; genau ein Treffer der Länge 39; Verlauf nicht umschreibbar" },
 ];
 
 /** Freigabe für einen einzelnen Treffer { commit, datei, regel } oder undefined.
