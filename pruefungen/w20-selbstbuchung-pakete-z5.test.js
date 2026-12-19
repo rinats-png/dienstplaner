@@ -133,7 +133,7 @@ describe("buchungRechnen & buchungsAngebot — Bereich „paket“", () => {
     expect(buchungRechnen(vertrag({ pakete: ["klinik"] }), { bereich: "paket", zu: "klinik", aktion: "buchen" }, k()).code).toBe("UNVERAENDERT");
   });
 
-  it("abbestellen entfernt Paket und bereinigt Zustimmung und Grundlage", () => {
+  it("abbestellen merkt Kündigung zum Monatsende vor und lässt Paket im laufenden Monat aktiv", () => {
     const m = vertrag({
       pakete: ["klinik", "sicherheit"],
       paketZustimmungen: [zust("klinik"), zust("sicherheit")],
@@ -142,9 +142,18 @@ describe("buchungRechnen & buchungsAngebot — Bereich „paket“", () => {
     const r = buchungRechnen(m, { bereich: "paket", zu: "klinik", aktion: "abbestellen" }, k());
     expect(r.ok).toBe(true);
     expect(r).toMatchObject({ ab: "2027-01", von: "klinik", zu: null, preisAlt: 69 + PREIS("klinik") + PREIS("sicherheit"), preisNeu: 69 + PREIS("sicherheit") });
-    expect(r.felder.pakete).toEqual(["sicherheit"]);
-    expect(r.felder.paketZustimmungen.map((e) => e.paket)).toEqual(["sicherheit"]);
-    expect(r.felder.paketGrundlage.map((e) => e.paket)).toEqual(["sicherheit"]);
+    expect(r.felder.pakete).toBeUndefined();
+    expect(r.felder.paketZustimmungen).toBeUndefined();
+    expect(r.felder.paketGrundlage).toBeUndefined();
+    expect(r.felder.preisgestaltung.paketKuendigungen).toEqual({
+      klinik: { bis: "2026-12", zum: "2027-01", von: "Lena Leitung", datum: HEUTE },
+    });
+    expect(monatsRechnung({ ...m, ...r.felder }, "2026-12", HEUTE, { freigaben: Z5, registry: LISTE }).gesamt).toBe(69 + PREIS("klinik") + PREIS("sicherheit"));
+    expect(monatsRechnung({ ...m, ...r.felder }, "2027-01", HEUTE, { freigaben: Z5, registry: LISTE }).gesamt).toBe(69 + PREIS("sicherheit"));
+
+    // Doppelte Kündigungsvormerkung desselben Pakets wird abgewiesen
+    const mVorgemerkt = { ...m, preisgestaltung: r.felder.preisgestaltung };
+    expect(buchungRechnen(mVorgemerkt, { bereich: "paket", zu: "klinik", aktion: "abbestellen" }, k()).code).toBe("VORGEMERKT");
 
     // Abbestellen in der Jahresvorauszahlung geht an den Betreiber
     const mJahr = { ...m, preisgestaltung: { jahresvorauszahlung: { ab: "2026-12-01" } } };
