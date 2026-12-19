@@ -106,7 +106,7 @@ export function tauschZustimmungFehler(altM, neuM, ich) {
     if (partnerAnders) {
       if (gleichId(x.partnerId, x.personId)) return "Ein Tausch braucht eine andere Person als Gegenseite.";
       if (personen.size && !personen.has(String(x.partnerId))) return "Die Gegenseite des Tauschs gehört nicht zu diesem Betrieb.";
-      if (vorher.partnerAntwort !== undefined && x.partnerAntwort !== undefined && x.partnerAntwort !== "offen")
+      if (x.partnerAntwort !== undefined && x.partnerAntwort !== "offen")
         return "Die Zustimmung der Gegenseite gibt nur die Gegenseite selbst — und nur einmal.";
     }
     /* Eine andere Gegenseite beginnt neu („offen“) — das setzt der Server mit dem Wechsel. */
@@ -116,9 +116,11 @@ export function tauschZustimmungFehler(altM, neuM, ich) {
         && (x.partnerAntwort === "zugestimmt" || x.partnerAntwort === "abgelehnt");
       if (!ok) return "Die Zustimmung der Gegenseite gibt nur die Gegenseite selbst — und nur einmal.";
     }
-    if (x.status === "genehmigt" && vorher.status !== "genehmigt" && (partnerGewechselt
+    if (x.status === "genehmigt" && vorher.status !== "genehmigt" && (partnerAnders
       || (hatPartner(vorher) && vorher.partnerAntwort !== undefined && vorher.partnerAntwort !== "zugestimmt")))
       return "Der Tausch ist erst nach der Zustimmung der Gegenseite möglich.";
+    if (partnerAnders && x.partnerAntwort === undefined)
+      return "Der Wechsel der Gegenseite braucht eine neue Zustimmung.";
   }
   return null;
 }
