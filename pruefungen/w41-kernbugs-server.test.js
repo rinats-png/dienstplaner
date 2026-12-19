@@ -79,6 +79,37 @@ describe("1. tausch-gegenseite: Partnerwechsel / offenes Gesuch ohne Zustimmung"
     expect(r.verweigert).toBeUndefined();
     expect(r.mandanten[0].anfragen[0].status).toBe("genehmigt");
   });
+
+  it("offenes Gesuch mit echtem Interessenten: Zuteilung an c mit status=genehmigt ohne partnerAntwort bleibt erlaubt", () => {
+    const alt = basis({ id: "t1", personId: "a", partnerId: null, typ: "tausch", status: "offen", von: "2027-03-10", bis: "2027-03-10", interessenten: ["c"], erstellt: "x" });
+    const r = putPlaner(alt, (t) => { t.partnerId = "c"; delete t.partnerAntwort; t.status = "genehmigt"; });
+    expect(r.verweigert).toBeUndefined();
+    expect(r.mandanten[0].anfragen[0]).toMatchObject({ partnerId: "c", status: "genehmigt" });
+  });
+
+  it("Planer darf keine fremde Person c nachträglich in interessenten eines offenen Gesuchs eintragen", () => {
+    const alt = basis({ id: "t1", personId: "a", partnerId: null, typ: "tausch", status: "offen", von: "2027-03-10", bis: "2027-03-10", interessenten: [], erstellt: "x" });
+    const r = putPlaner(alt, (t) => { t.interessenten = ["c"]; });
+    expect(r.verweigert).toMatch(/nur die Person selbst/);
+  });
+
+  it("Planer darf kein neues Tauschgesuch mit vorbelegten fremden interessenten anlegen", () => {
+    const alt = basis({ id: "t0", personId: "a", partnerId: null, typ: "tausch", status: "offen", von: "2027-03-10", bis: "2027-03-10", interessenten: [], erstellt: "x" });
+    const neu = JSON.parse(JSON.stringify(bestandFuerRolle(alt, PL)));
+    neu.mandanten[0].anfragen.push({ id: "t2", personId: "a", partnerId: null, typ: "tausch", status: "offen", von: "2027-03-11", bis: "2027-03-11", interessenten: ["c"], erstellt: "x" });
+    const r = zusammenfuehren(alt, neu, PL);
+    expect(r.verweigert).toMatch(/nur die Person selbst/);
+  });
+
+  it("Kollege c darf sich selbst weiter in interessenten eintragen", () => {
+    const alt = basis({ id: "t1", personId: "a", partnerId: null, typ: "tausch", status: "offen", von: "2027-03-10", bis: "2027-03-10", interessenten: [], erstellt: "x" });
+    const C = { rolle: "mitarbeiter", person: "c", betrieb: 0 };
+    const neu = JSON.parse(JSON.stringify(bestandFuerRolle(alt, C)));
+    neu.mandanten[0].anfragen[0].interessenten = ["c"];
+    const r = zusammenfuehren(alt, neu, C);
+    expect(r.verweigert).toBeUndefined();
+    expect(r.mandanten[0].anfragen[0].interessenten).toEqual(["c"]);
+  });
 });
 
 describe("2. urlaubskonto: anonymisierte Personen ausgeschlossen", () => {
