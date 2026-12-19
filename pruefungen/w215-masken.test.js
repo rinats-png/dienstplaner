@@ -7,7 +7,7 @@ import { readFileSync } from "node:fs";
 import path from "node:path";
 import { createElement as h } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
-import { VertragsdatenKarte, VertragsunterlagenKarte, RegelregisterKarte } from "../src/ansichten/lohnfreigabe-freigaben.jsx";
+import { VertragsdatenKarte, VertragsunterlagenKarte, RegelregisterKarte, vertragsunterlagenMeldung, selbstbuchungMeldung } from "../src/ansichten/lohnfreigabe-freigaben.jsx";
 import { preisankuendigungVorschau } from "../server/lib/vertragsankuendigung.mjs";
 
 const lies = (p) => readFileSync(path.join(import.meta.dirname, "..", p), "utf8");
@@ -137,5 +137,47 @@ describe("Nr. 69/73: Ankündigungen (nur Anzeige)", () => {
     expect(html).toContain("frühestens ab 2027-04-01");
     expect(html).toContain("Beispiel, geplant ab 2027-02-01");
     expect(renderToStaticMarkup(h(VertragsdatenKarte, { vorgabe: { ...liste, unterauftraege: { ankuendigungen: [] } } }))).not.toContain("Unterauftrag");
+  });
+});
+
+describe("W46: VertragsunterlagenKarte & SelbstbuchungKarte Bestätigungen und Status", () => {
+  it("zeigt Vertragsstatus, wirksamZum-Vorschau, sperrt doppelte Aktionen und formatiert Meldungen", () => {
+    const freigegeben = { fassung: "P1", dokumente: [{ id: "agb", sha256: "a".repeat(64) }, { id: "avv", sha256: "b".repeat(64) }] };
+    const html = renderToStaticMarkup(h(VertragsunterlagenKarte, {
+      vorgabe: {
+        freigegeben,
+        historie: [{ nr: 1, art: "annahme", am: "2026-12-06T09:00:00.000Z", fassung: "P1", dokumente: freigegeben.dokumente, wirksamZum: null }],
+        hinweis: "Ungeprüfter Entwurf.",
+        vertrag: { status: "aktiv", kuendigungMoeglich: true, kuendigungZum: "2026-12-31", kuendigungGrund: null, offeneKuendigung: false, offeneKuendigungZum: null },
+      },
+    }));
+    expect(html).toContain("Vertragsstatus: Aktiv.");
+    expect(html).toContain("Bei Kündigung heute rechnerisch zum 2026-12-31.");
+    expect(html).toMatch(/<button[^>]*disabled=""[^>]*>(?:<[^>]+>)*AGB und AVV zustimmen/);
+
+    const htmlGekuendigt = renderToStaticMarkup(h(VertragsunterlagenKarte, {
+      vorgabe: {
+        freigegeben,
+        historie: [{ nr: 1, art: "kuendigung", am: "2026-12-06T09:00:00.000Z", fassung: null, dokumente: [], wirksamZum: "2026-12-31" }],
+        hinweis: "Ungeprüfter Entwurf.",
+        vertrag: { status: "aktiv", kuendigungMoeglich: false, kuendigungZum: "2026-12-31", kuendigungGrund: null, offeneKuendigung: true, offeneKuendigungZum: "2026-12-31" },
+      },
+    }));
+    expect(htmlGekuendigt).toContain("Kündigungserklärung liegt vor (rechnerisch zum 2026-12-31).");
+    expect(htmlGekuendigt).toMatch(/<button[^>]*disabled=""[^>]*>(?:<[^>]+>)*Vertrag kündigen/);
+
+    expect(vertragsunterlagenMeldung("annehmen", { freigegeben, historie: [] }))
+      .toBe("Zustimmung zu AGB und AVV (Fassung P1) gespeichert.");
+    expect(vertragsunterlagenMeldung("kuendigen", { freigegeben, historie: [{ nr: 1, art: "kuendigung", wirksamZum: "2026-12-31" }] }))
+      .toContain("rechnerisch zum 2026-12-31");
+    expect(vertragsunterlagenMeldung("kuendigen", { freigegeben, historie: [{ nr: 1, art: "kuendigung", wirksamZum: null }] }))
+      .toContain("Ende noch offen");
+
+    expect(selbstbuchungMeldung({ bereich: "tarif", name: "Tarif Business", ab: "2027-01", preisNeu: 159 }, false))
+      .toBe("Gebucht: Tarif Business ab 2027-01 (159,00 € netto je Monat). Bitte lade die Seite neu, bevor du weiterarbeitest.");
+    expect(selbstbuchungMeldung({ bereich: "paket", aktion: "abbestellen", name: "Branchenpaket Pflege abbestellen", ab: "2027-01", preisNeu: 69 }, false))
+      .toBe("Abbestellt zum 2027-01 (69,00 € netto je Monat). Bitte lade die Seite neu, bevor du weiterarbeitest.");
+    expect(selbstbuchungMeldung({ bereich: "paket", aktion: "buchen", name: "Branchenpaket Pflege buchen", ab: "2027-01", preisNeu: 128 }, true))
+      .toBe("Kündigung zurückgenommen (128,00 € netto je Monat ab 2027-01). Bitte lade die Seite neu, bevor du weiterarbeitest.");
   });
 });

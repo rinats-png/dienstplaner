@@ -94,6 +94,15 @@ export function annehmen(kette, { person, am, fassung, dokumente, vertretungsber
   return { ok: true, kette: anhaengen(kette, { art: "annahme", am, person, fassung: frei.fassung, dokumente: frei.dokumente, wirksamZum: null }) };
 }
 
+/** Liefert eine noch offene, nicht vom Betreiber zurückgenommene Kündigungserklärung oder null. */
+export function offeneKuendigung(kette, vertrag, heute) {
+  if (!Array.isArray(kette)) return null;
+  const zurueck = vertrag && Array.isArray(vertrag.historie)
+    ? vertrag.historie.filter((e) => e && e.von === "gekuendigt" && e.nach === "aktiv")
+    : [];
+  return kette.find((e) => e && e.art === "kuendigung" && (e.wirksamZum === null || e.wirksamZum >= heute) && !istZurueckgenommen(e, zurueck)) || null;
+}
+
 /** Kündigungserklärung zum laufenden Vertrag. `wirksamZum` aus der Laufzeit (ohne Kündigungsfrist) oder null. */
 export function kuendigen(kette, { person, am, heute, vertrag, jahresAb, vertretungsberechtigt }) {
   if (!vertrag || vertrag.status !== "aktiv")
@@ -104,7 +113,7 @@ export function kuendigen(kette, { person, am, heute, vertrag, jahresAb, vertret
      wenn beide Seiten volle ISO-Zeitstempel tragen, wird zeitstempelgenau verglichen. Alt-Einträge fallen auf den Datumsvergleich zurück. */
   const zurueck = (Array.isArray(vertrag.historie) ? vertrag.historie : [])
     .filter((e) => e && e.von === "gekuendigt" && e.nach === "aktiv");
-  if (kette.some((e) => e.art === "kuendigung" && (e.wirksamZum === null || e.wirksamZum >= heute) && !istZurueckgenommen(e, zurueck)))
+  if (offeneKuendigung(kette, vertrag, heute))
     return absage("SCHON_GEKUENDIGT", "Die Kündigung ist schon erklärt.");
   const zurueckNrs = zurueck.map((z) => z.nr).filter((n) => Number.isInteger(n) && n > 0);
   const maxZurueckNr = zurueckNrs.length ? Math.max(...zurueckNrs) : 0;

@@ -160,4 +160,24 @@ describe("Nr. 75 Vertragsunterlagen", () => {
     expect((await senden(t, zustimmen)).status).toBe(503);
     expect(await laden().get("vertragsannahme:va-r:m1", { type: "json" })).toEqual(roh);
   });
+  it("W46: GET /api/vertragsunterlagen liefert non-PII vertrag-Zusammenfassung und offeneKuendigung", async () => {
+    offen(); await raumAnlegen("va-r");
+    const t = await leitung("va-r");
+    let v = VS.vertragAnlegen({ raum: "va-r", mandantId: "m1", heute: "2026-11-01", durch: "betreiber-x" }).vertrag;
+    v = VS.statusWechseln(v, { nach: "aktiv", am: "2026-11-01", heute: "2026-11-01", durch: "betreiber-x", vertragsbeginn: "2026-11-01" }).vertrag;
+    await VA.vertragSchreiben(laden(), v);
+    const vor = await holen(t);
+    expect(vor.status).toBe(200);
+    expect(vor.vertrag).toEqual({
+      status: "aktiv", kuendigungMoeglich: true, kuendigungZum: "2026-12-31", kuendigungGrund: null, offeneKuendigung: false, offeneKuendigungZum: null,
+    });
+    const nach = await senden(t, kuendigen);
+    expect(nach.vertrag).toEqual({
+      status: "aktiv", kuendigungMoeglich: false, kuendigungZum: "2026-12-31", kuendigungGrund: null, offeneKuendigung: true, offeneKuendigungZum: "2026-12-31",
+    });
+    expect(VM.offeneKuendigung(nach.historie, v, "2026-12-06")).toMatchObject({ art: "kuendigung", wirksamZum: "2026-12-31" });
+    expect(VM.offeneKuendigung(nach.historie, v, "2027-01-01")).toBeNull();
+    const vZurueck = { ...v, historie: [...v.historie, { nr: 3, von: "gekuendigt", nach: "aktiv", am: "2026-12-07T09:00:00.000Z" }] };
+    expect(VM.offeneKuendigung(nach.historie, vZurueck, "2026-12-08")).toBeNull();
+  });
 });
