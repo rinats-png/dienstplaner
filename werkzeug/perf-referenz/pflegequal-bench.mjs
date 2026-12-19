@@ -189,6 +189,17 @@ async function ladeZielModule(zielPfad, modul = "pflegequal") {
       aktiv,
     };
   }
+  if (modul === "geteilterdienst") {
+    const gd = await import(pathToFileURL(path.join(zielPfad, "server/lib/modul-geteilterdienst.mjs")).href);
+    const rb = await import(pathToFileURL(path.join(zielPfad, "server/lib/regelbaukasten.mjs")).href);
+    const aktiv = bm.BRANCHENMODULE.map((x) => (x.id === "geteilterdienst" ? { ...x, status: "vorlaeufig" } : x));
+    return {
+      modul,
+      geteilterdienstBefunde: gd.geteilterdienstBefunde,
+      auswerten: rb.pruefeRegel,
+      aktiv,
+    };
+  }
   const pf = await import(pathToFileURL(path.join(zielPfad, "server/lib/modul-pflegequal.mjs")).href);
   const rb = await import(pathToFileURL(path.join(zielPfad, "server/lib/regelbaukasten.mjs")).href);
   const aktiv = bm.BRANCHENMODULE.map((x) => (x.id === "pflegequal" ? { ...x, status: "vorlaeufig" } : x));
@@ -360,11 +371,107 @@ export function messeLauf(moduleApi, anzahlMA, anzahlTage) {
   };
 }
 
+/** Deterministischer synthetischer Betrieb mit geteilten Diensten (N MA, T Tage). */
+export function baueGeteilterDienstBestand(anzahlMA, anzahlTage = 31) {
+  const dienstarten = [
+    { id: "G1", name: "Geteilt Früh/Abend", start: "07:00", ende: "10:30", pause: 0, zweiterAbschnitt: { start: "16:30", ende: "21:30", pause: 0 } },
+    { id: "G2", name: "Geteilt Lang", start: "06:30", ende: "10:00", pause: 0, zweiterAbschnitt: { start: "17:00", ende: "22:00", pause: 0 } },
+    { id: "F", name: "Frühdienst", start: "06:00", ende: "14:00", pause: 30 },
+    { id: "S", name: "Spätdienst", start: "13:30", ende: "21:30", pause: 30 },
+  ];
+  const personen = Array.from({ length: anzahlMA }, (_, i) => ({ id: `p-${String(i + 1).padStart(5, "0")}` }));
+  const plan = new Map();
+  for (let i = 0; i < anzahlMA; i++) {
+    const pid = personen[i].id;
+    for (let t = 0; t < anzahlTage; t++) {
+      const dd = datumFuerTag(t);
+      const daId = dienstarten[(i + t) % dienstarten.length].id;
+      plan.set(`${pid}|${dd}`, daId);
+    }
+  }
+  const mandant = {
+    id: `bench-gd-${anzahlMA}`,
+    pakete: ["pflege"],
+    dienstarten,
+    einstellungen: {
+      branchenmodule: {
+        geteilterdienst: {
+          an: true,
+          parameter: { maxSpanneStunden: 14 },
+        },
+      },
+    },
+  };
+  const dienstAm = (p, tag) => plan.get(`${p.id}|${tag}`) || null;
+  return { mandant, personen, dienstarten, dienstAm };
+}
+
+/** Führt eine einzelne Messung für geteilte Dienste aus. */
+export function messeGeteilterDienstLauf(moduleApi, anzahlMA, anzahlTage) {
+  const { geteilterdienstBefunde, auswerten, aktiv } = moduleApi;
+  const { mandant, personen, dienstarten, dienstAm } = baueGeteilterDienstBestand(anzahlMA, anzahlTage);
+  const daNachId = new Map(dienstarten.map((d) => [d.id, d]));
+
+  /* Warmup */
+  geteilterdienstBefunde(mandant, dienstarten[0], "2026-12-01", { person: personen[0], dienstAm, auswerten, module: aktiv });
+
+  const ergebnisse = [];
+  let aufrufe = 0;
+  const memStart = process.memoryUsage();
+  const cpuStart = process.cpuUsage();
+  const tStart = performance.now();
+
+  for (let t = 0; t < anzahlTage; t++) {
+    const datum = datumFuerTag(t);
+    for (const person of personen) {
+      const daId = dienstAm(person, datum);
+      const da = daNachId.get(daId);
+      if (!da) continue;
+      aufrufe += 1;
+      const befunde = geteilterdienstBefunde(mandant, da, datum, { person, dienstAm, auswerten, module: aktiv });
+      if (befunde.length > 0) {
+        ergebnisse.push({
+          datum,
+          person: person.id,
+          dienst: da.id,
+          befunde: befunde.map((b) => ({ regel: b.regel || b.id || null, zustand: b.zustand || b.status || null, text: b.text || "" })),
+        });
+      }
+    }
+  }
+
+  const wandMs = performance.now() - tStart;
+  const cpuDiff = process.cpuUsage(cpuStart);
+  const memEnd = process.memoryUsage();
+
+  ergebnisse.sort((a, b) => a.datum.localeCompare(b.datum) || a.person.localeCompare(b.person));
+  const kanonisch = kanonischJson(ergebnisse);
+  return {
+    mitarbeiter: anzahlMA,
+    tage: anzahlTage,
+    aufrufe,
+    wandMs: runde(wandMs, 3),
+    cpuUserUs: cpuDiff.user,
+    cpuSystemUs: cpuDiff.system,
+    rssMb: runde(Math.max(memStart.rss, memEnd.rss) / (1024 * 1024), 2),
+    heapUsedMb: runde(Math.max(memStart.heapUsed, memEnd.heapUsed) / (1024 * 1024), 2),
+    befundeAnzahl: ergebnisse.length,
+    jsonBytes: Buffer.byteLength(kanonisch, "utf8"),
+    sha256: sha256(kanonisch),
+    schaetzung: false,
+    hinweis: null,
+  };
+}
+
 /** Erstellt den kompletten Bericht (ggf. mit Vergleich gegen Baseline JSON). */
 export async function benchmarkAusfuehren(cfg) {
   const modul = cfg.modul || "pflegequal";
   const moduleApi = await ladeZielModule(cfg.ziel, modul);
-  const laufFn = modul === "bereitschaft" ? messeBereitschaftLauf : messeLauf;
+  const laufFn = modul === "bereitschaft"
+    ? messeBereitschaftLauf
+    : modul === "geteilterdienst"
+      ? messeGeteilterDienstLauf
+      : messeLauf;
   const messungen = [];
 
   for (const ma of cfg.stufen) {
@@ -438,7 +545,11 @@ export async function benchmarkAusfuehren(cfg) {
 
 /** Formatiert den Bericht als lesbares Markdown. */
 export function berichtAlsMarkdown(bericht) {
-  const titel = bericht.modul === "bereitschaft" ? "Bereitschaftsdienst" : "Pflegequalifikation";
+  const titel = bericht.modul === "bereitschaft"
+    ? "Bereitschaftsdienst"
+    : bericht.modul === "geteilterdienst"
+      ? "Geteilte Dienste"
+      : "Pflegequalifikation";
   const zeilen = [
     `# Performance-Referenzwerte: ${titel} (${bericht.label})`,
     "",
