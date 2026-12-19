@@ -213,7 +213,9 @@ export function rotationUeberschneidungen(w) {
     const bis = a.bis < b.bis ? a.bis : b.bis;
     if (von <= bis) aus.push({ personId: a.personId, datum: von, einheiten: [a.einheitId, b.einheitId].sort() });
   }
-  return aus.sort((x, y) => (x.personId + x.datum < y.personId + y.datum ? -1 : x.personId + x.datum > y.personId + y.datum ? 1 : 0));
+  return aus.sort((x, y) => (x.personId < y.personId ? -1 : x.personId > y.personId ? 1
+    : x.datum < y.datum ? -1 : x.datum > y.datum ? 1
+    : x.einheiten.join("|") < y.einheiten.join("|") ? -1 : x.einheiten.join("|") > y.einheiten.join("|") ? 1 : 0));
 }
 
 /**
@@ -228,7 +230,10 @@ export function rotationBefunde(m, { module = BRANCHENMODULE } = {}) {
   const regel = REGELN_BRANCHEN.find((r) => r.id === "ROTATION-UEBERSCHNEIDUNG-01");
   if (!regel) throw new Error("ROTATION-UEBERSCHNEIDUNG-01 fehlt im Branchenkatalog.");
   return rotationUeberschneidungen(m.rotationen)
-    .map((u) => alsEinteilungsBefund(regel, { zustand: "verletzt", text: `Eine Person ist am ${u.datum} in zwei Einheiten eingesetzt` }))
+    .map((u) => alsEinteilungsBefund(regel, { zustand: "verletzt",
+      text: u.einheiten[0] === u.einheiten[1]
+        ? `Eine Person hat am ${u.datum} zwei sich überschneidende Einsätze in derselben Einheit`
+        : `Eine Person ist am ${u.datum} in zwei Einheiten eingesetzt` }))
     .filter(Boolean);
 }
 

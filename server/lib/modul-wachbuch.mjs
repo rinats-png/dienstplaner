@@ -206,6 +206,9 @@ export function wachbuchZusammen(altM, neuM, ktx) {
   }
   const objekte = Array.isArray(neuM.objekte) ? neuM.objekte : [];
   const liste = wachbuchListe(neu);
+  const bekannteIds = new Set();
+  for (const k of Object.keys(alt))
+    if (Object.prototype.hasOwnProperty.call(neu, k) && istObjekt(alt[k]) && typeof alt[k].id === "string") bekannteIds.add(alt[k].id);
   const ausgabe = {};
   for (const k of schluessel) {
     const e = neu[k];
@@ -230,11 +233,13 @@ export function wachbuchZusammen(altM, neuM, ktx) {
     if (k !== `${mit.id}|${mit.datum}`) return { grund: "Wachbuch: der Schlüssel passt nicht zu Kennung und Datum." };
     const f = pruefeWachbuchEintrag(mit, { objekte, liste });
     if (f) return { grund: f };
+    if (bekannteIds.has(mit.id)) return { grund: `Wachbuch ${String(mit.id).slice(0, 20)}: Kennung ist schon vergeben.` };
     if (Array.isArray(ktx.einheiten) && mit.einheitId !== undefined && mit.einheitId !== null
       && !ktx.einheiten.some((x) => istObjekt(x) && x.id === mit.einheitId)) return { grund: `Wachbuch ${String(mit.id).slice(0, 20)}: Einheit unbekannt.` };
     if (!wachbuchOhnePostenbindung(e, { rolle: ktx.rolle, demo: ktx.demo, personAktiv: ktx.personAktiv })
       && !ktx.darfEintragen(mit.objektId, mit.datum, ktx.person))
       return { grund: "Wachbuch: eintragen kann nur, wer an diesem Tag im Dienst für das Objekt steht." };
+    bekannteIds.add(mit.id);
     ausgabe[k] = mit;
   }
   return { mandant: { ...neuM, wachbuch: ausgabe } };
