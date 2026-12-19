@@ -48,23 +48,18 @@ describe("1. src/main.jsx: BRANCHEN folgt dynamisch paketBuchbar (Z5 vs Z3)", ()
     expect(zeilen.find((z) => /"sonstige"/.test(z))).toContain("Die Grundfunktionen ohne Branchenzusatz");
   });
 
-  it("ergibt für den heutigen Stand (pflege/industrie Z5, sicherheit/klinik Z3) die ehrlichen Texte", () => {
+  it("ergibt für den heutigen Stand (alle 4 Pakete Z5 seit 2026-12-19) die ehrlichen Texte", () => {
     expect(SELBSTSTART_BUCHT_PAKET).toBe(false);
-    expect(Object.keys(PAKET_FREIGABEN).sort()).toEqual(["industrie", "pflege"]);
+    expect(Object.keys(PAKET_FREIGABEN).sort()).toEqual(["industrie", "klinik", "pflege", "sicherheit"]);
 
     const paketHinweis = (id) => (paketBuchbar(id)
       ? "– als Branchenpaket zubuchbar (im Selbststart nicht automatisch gebucht)"
       : "im Pilot nach Freischaltung durch den Betreiber");
 
-    for (const id of ["pflege", "industrie"]) {
+    for (const id of ["pflege", "industrie", "sicherheit", "klinik"]) {
       expect(paketZustand(id), id).toBe(5);
       expect(paketBuchbar(id), id).toBe(true);
       expect(paketHinweis(id), id).toBe("– als Branchenpaket zubuchbar (im Selbststart nicht automatisch gebucht)");
-    }
-    for (const id of ["sicherheit", "klinik"]) {
-      expect(paketZustand(id), id).toBe(3);
-      expect(paketBuchbar(id), id).toBe(false);
-      expect(paketHinweis(id), id).toBe("im Pilot nach Freischaltung durch den Betreiber");
     }
   });
 });

@@ -272,9 +272,10 @@ const JETZT_HM = new Intl.DateTimeFormat("de-DE", { timeZone: "Europe/Berlin", h
 const person = (id, rolle) => ({ id, vorname: "ZZ", nachname: `Pruefung-${id}`, rolle,
   bereich: rolle === "mitarbeiter" ? "e1" : "ALLE", status: "aktiv", zugehoerigkeit: [{ ab: "2020-01-01", einheitId: "e1" }] });
 const QUALS = [{ id: "q-fk", name: "Fachkraft (synthetisch)", fachkraft: true }, { id: "q-op", name: "OP-Fortbildung (synthetisch)", fachkraft: false }];
+const OHNE_PAKET = PAKETE.find((id) => !paketBuchbar(id)) || "unbekannt";
 const betrieb = (paket, mitPilot) => ({
   id: `zzmp-${paket}`, name: `${MARKE} ${paket}`, status: "aktiv", einstellungen: { ruhezeit: 11 },
-  pakete: paket === "ohne" ? ["sicherheit"] : [paket],   // „ohne“: Paket ohne Pilot mitgeschickt → der Server bucht nichts
+  pakete: paket === "ohne" ? [OHNE_PAKET] : [paket],   // „ohne“: nicht buchbares Paket ohne Pilot mitgeschickt → der Server bucht nichts
   ...(mitPilot ? { preisgestaltung: { pilot: { seit: HEUTE, von: "Betreiber", grund: GRUND } } } : {}),
   einheitLabel: "Bereich", einheiten: [{ id: "e1", name: `${MARKE} Einheit` }],
   dienstarten: [{ id: "F", name: "Früh", start: "06:00", ende: "14:00", mindest: { mo_do: 0, fr: 0, sa: 0, so: 0 } }],

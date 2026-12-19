@@ -104,12 +104,10 @@ describe("E-6 Schreibweg je Paket (echte Handler)", () => {
         expect(PS.pilotAktiv(g), `${wer} pilot`).toBe(false);
       }
 
-      /* 2. Betreiber: Zustand 3 (sicherheit, klinik) ohne Pilot wirkungslos, mit Pilot (Grund) gebucht;
-         Zustand 5 (industrie, pflege seit 2026-12-19) auch ohne Pilot buchbar. */
+      /* 2. Betreiber: alle 4 Branchenpakete seit 2026-12-19 auf Zustand 5 (auch ohne Pilot buchbar). */
       const ohne = await schreiben("BE", p, (m) => { m.pakete = [p]; });
       expect(ohne.status, ohne.roh).toBe(200);
-      const erwartetOhne = p === "industrie" || p === "pflege" ? [p] : [];
-      expect((await gespeichert(p)).pakete).toEqual(erwartetOhne);
+      expect((await gespeichert(p)).pakete).toEqual([p]);
       const mit = await schreiben("BE", p, (m) => { m.pakete = [p]; mitPilot(m); });
       expect(mit.status, mit.roh).toBe(200);
       const gebucht = await gespeichert(p);
@@ -149,8 +147,8 @@ describe("E-6 Schreibweg je Paket (echte Handler)", () => {
         expect(ma.status, `${id} Sicht Beschäftigte`).toBe(200);
         expect(JSON.stringify(ma.bestand), `${id}: Grundlage nicht in der Sicht der Beschäftigten`).not.toMatch(/Betriebsvereinbarung \(synthetisch\)/);
       }
-      /* Nichts berechnet im Pilot; Buchbarkeit nach Paketstand (Zustand 5: industrie, pflege; Zustand 3: sicherheit, klinik). */
-      expect(PS.paketBuchbar(p)).toBe(p === "industrie" || p === "pflege");
+      /* Nichts berechnet im Pilot; Buchbarkeit nach Paketstand (alle 4 Pakete Zustand 5 seit 2026-12-19; Gegenprobe {} gesperrt). */
+      expect(PS.paketBuchbar(p)).toBe(true);
       expect(PS.paketBuchbar(p, BM.BRANCHENMODULE, {})).toBe(false);
     }, 120000);
   }

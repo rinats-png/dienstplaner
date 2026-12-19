@@ -306,8 +306,12 @@ describe("V4-3b Branchenmodule: Darstellung (echte Komponente BranchenModule)", 
        Nachtrag W23-UI (2026-12-19): + 1 Rahmen der Auswahlmaske für kontoModus (AuswahlGrenzeEinstellung, RAHMEN,
        var(--v4-r-klein), 0 neue Inline-Stile/Farbliterale; über w20a-kern-nachtrag.mjs exakt zurückgerechnet).
        Nachtrag W25-KLINIK/W26-KERN (2026-12-19): + 1 Rahmen der E-3-Maske für ausgleichsWochen (bereitschaftsdienst,
-       GrenzeEinstellung mit RAHMEN, var(--v4-r-klein), 0 neue Inline-Stile/Farbliterale). */
-    expect(r.length).toBe(BRANCHENMODULE.length + MODUL_OBERFLAECHEN.length + 8 + 1 + 2 + 1 + 1 + 1 + 1);
+       GrenzeEinstellung mit RAHMEN, var(--v4-r-klein), 0 neue Inline-Stile/Farbliterale).
+       Nachtrag W32-SK-Z5 (2026-12-19): + 1 Rahmen der Moduleinstellungen in der Oberfläche des Bereitschaftsdiensts
+       (ruhezeitNachEinsatzStunden über parameter-pflege.js, RAHMEN, var(--v4-r-klein); 0 neue Inline-Stile/Farbliterale)
+       + 1 Rahmen der E-3-Maske für ausgleichsKalendermonate (bereitschaftsdienst, GrenzeEinstellung mit RAHMEN,
+       var(--v4-r-klein); 0 neue Inline-Stile/Farbliterale; src/module/kern.jsx unverändert). */
+    expect(r.length).toBe(BRANCHENMODULE.length + MODUL_OBERFLAECHEN.length + 8 + 1 + 2 + 1 + 1 + 1 + 1 + 1 + 1);
     expect([...new Set(r)]).toEqual(["var(--v4-r-klein)"]);
     expect(s).not.toMatch(/border-radius:\d/);
     expect(s).toContain("border:1px solid currentColor;border-radius:var(--v4-r-klein);padding:12px");

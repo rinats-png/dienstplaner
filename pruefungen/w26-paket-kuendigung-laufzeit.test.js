@@ -89,9 +89,9 @@ describe("Schutzgrenzen bleiben unangetastet", () => {
     expect(SELBSTSTART_BUCHT_PAKET).toBe(false);
     expect(paketZustand("industrie")).toBe(5);
     expect(paketZustand("pflege")).toBe(5);
-    expect(paketZustand("sicherheit")).toBe(3);
-    expect(paketZustand("klinik")).toBe(3);
-    expect(Object.keys(PAKET_FREIGABEN).sort()).toEqual(["industrie", "pflege"]);
+    expect(paketZustand("sicherheit")).toBe(5);
+    expect(paketZustand("klinik")).toBe(5);
+    expect(Object.keys(PAKET_FREIGABEN).sort()).toEqual(["industrie", "klinik", "pflege", "sicherheit"]);
   });
 });
 
@@ -212,7 +212,7 @@ describe("Monatsende-Kündigung über selbstbuchung.mjs, paketlogik.js und rechn
     // buchungsAngebot zeigt gekündigte Pakete wieder als "buchen" und nicht doppelt als "abbestellen"
     const angebot = buchungsAngebot(mBeide, kProd());
     const pOpt = angebot.optionen.filter((o) => o.bereich === "paket");
-    expect(pOpt.filter((o) => o.aktion === "buchen").map((o) => o.zu).sort()).toEqual(["industrie", "pflege"]);
+    expect(pOpt.filter((o) => o.aktion === "buchen").map((o) => o.zu).sort()).toEqual(["industrie", "klinik", "pflege", "sicherheit"]);
     expect(pOpt.filter((o) => o.aktion === "abbestellen")).toEqual([]);
     expect(angebot.stand.paketKuendigungen).toEqual({
       industrie: { bis: "2027-01", zum: "2027-02", von: "Lena Leitung", datum: HEUTE },

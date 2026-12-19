@@ -60,9 +60,9 @@ describe("A  Server-Schreibweg und Entwurf der Maske", () => {
     expect(modulParameter(r.mandant, "kontimodelle")).toEqual({ sollWochenstunden: 39, stundenJeFreischicht: 8 });
   });
 
-  it("Maske für kontimodelle und (Nachtrag W56, W5-b) wachbuch; Felder aus der Registry", () => {
-    /* Nachtrag W56 (2026-12-04): das Kontrollintervall des Wachbuchs kam dazu (pruefungen/w56-w5b-kontrollgang.test.js). */
-    expect(PARAMETER_MASKE).toEqual(["kontimodelle", "wachbuch", "pflegequal"]);
+  it("Maske für kontimodelle, wachbuch, pflegequal und bereitschaftsdienst (W32-SK-Z5: ohne E-3-Duplikate); Felder aus der Registry", () => {
+    /* Nachtrag W56 (2026-12-04): Kontrollintervall des Wachbuchs. Nachtrag W32-SK-Z5: ruhezeitNachEinsatzStunden (ohne grundlage). */
+    expect(PARAMETER_MASKE).toEqual(["kontimodelle", "wachbuch", "pflegequal", "bereitschaftsdienst"]);
     expect(parameterFelder("kontimodelle").map((f) => f.schluessel)).toEqual(["sollWochenstunden", "stundenJeFreischicht"]);
     for (const f of parameterFelder("kontimodelle")) {
       expect(f.schema).toBe(BRANCHENMODULE.find((x) => x.id === "kontimodelle").parameter[f.schluessel]);
@@ -70,6 +70,7 @@ describe("A  Server-Schreibweg und Entwurf der Maske", () => {
     }
     expect(parameterFelder("geteilterdienst")).toEqual([]);
     expect(parameterFelder("wachbuch").map((f) => f.schluessel)).toEqual(["kontrollIntervallMinuten"]);
+    expect(parameterFelder("bereitschaftsdienst").map((f) => f.schluessel)).toEqual(["ruhezeitNachEinsatzStunden"]);
     expect(parameterFelder("unbekannt")).toEqual([]);
   });
 

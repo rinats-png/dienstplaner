@@ -96,13 +96,12 @@ const dbMit = (m) => ({ version: 9, stand: 1, betreiber, tarife: [], protokoll: 
 const pruefe = (rg, m, opt = {}) => rechnungenPruefen([rg], [], { mandanten: [m], heute: HEUTE, jetzt: JETZT, ...opt });
 
 describe("W25-COMM: End-to-End-Abrechnung unter echtem Zustand 5", () => {
-  it("Voraussetzung: produktive PAKET_FREIGABEN setzen industrie & pflege auf Zustand 5, sicherheit & klinik auf 3", () => {
-    expect(PAKET_FREIGABEN.industrie?.stufe).toBe("buchbar");
-    expect(PAKET_FREIGABEN.pflege?.stufe).toBe("buchbar");
-    expect(paketZustand("industrie")).toBe(5);
-    expect(paketZustand("pflege")).toBe(5);
-    expect(paketZustand("sicherheit")).toBe(3);
-    expect(paketZustand("klinik")).toBe(3);
+  it("Voraussetzung: produktive PAKET_FREIGABEN setzen alle 4 Branchenpakete auf Zustand 5", () => {
+    for (const id of ["industrie", "klinik", "pflege", "sicherheit"]) {
+      expect(PAKET_FREIGABEN[id]?.stufe, id).toBe("buchbar");
+      expect(paketZustand(id), id).toBe(5);
+      expect(paketZustand(id, undefined, {}), `${id} bei {}`).toBe(3);
+    }
   });
 
   it("1. Reguläre Rechnungen: Basis+Industrie (128 €), Basis+Pflege (108 €), Enterprise+Industrie+Pflege (338 €)", () => {
@@ -383,8 +382,8 @@ describe("W25-COMM: End-to-End-Abrechnung unter echtem Zustand 5", () => {
     expect(preisversionImMonat(mWechsel, "2027-02")).toBe(AKTUELLE_PREISVERSION);
   });
 
-  it("5. Zustand-3-Pakete (sicherheit, klinik) bleiben 0 € („nicht berechnet“)", () => {
-    const mZ3 = mandantBasis({
+  it("5. sicherheit (79 €) & klinik (129 €) auf Zustand 5 abrechenbar; Gegenprobe {} bleibt 0 € („nicht berechnet“)", () => {
+    const mZ5 = mandantBasis({
       tarif: "basis",
       pakete: ["sicherheit", "klinik"],
       paketZustimmungen: [zustimmung("sicherheit", 79), zustimmung("klinik", 129)],
@@ -395,22 +394,37 @@ describe("W25-COMM: End-to-End-Abrechnung unter echtem Zustand 5", () => {
       berechenbar: (id) => paketZustand(id) === 5,
     });
     expect(r.posten.filter((p) => p.art === "paket")).toEqual([
+      { art: "paket", id: "klinik", preis: 129, status: "berechnet", betrag: 129 },
+      { art: "paket", id: "sicherheit", preis: 79, status: "berechnet", betrag: 79 },
+    ]);
+    expect(r.gesamt).toBe(69 + 129 + 79);
+
+    const rg = baueRechnung(dbMit(mZ5), mZ5, MONAT);
+    expect(rg.netto).toBe(69 + 129 + 79);
+    expect("fehler" in pruefe(rg, mZ5)).toBe(false);
+
+    /* Gegenprobe ohne Freigaben ({}): nichts berechnet und geschmuggelte Positionen abgewiesen. */
+    const rLeer = preisRechnen(AKTUELLE_PREISVERSION, {
+      tarif: "basis", planer: 1, standortPersonen: [10],
+      pakete: ["sicherheit", "klinik"],
+      berechenbar: (id) => paketZustand(id, undefined, {}) === 5,
+    });
+    expect(rLeer.posten.filter((p) => p.art === "paket")).toEqual([
       { art: "paket", id: "sicherheit", preis: 79, status: "nicht berechnet", betrag: 0 },
       { art: "paket", id: "klinik", preis: 129, status: "nicht berechnet", betrag: 0 },
     ]);
-    expect(r.gesamt).toBe(69);
-
-    const rg = baueRechnung(dbMit(mZ3), mZ3, MONAT);
-    expect(rg.netto).toBe(69);
-    expect(rg.positionen.some((p) => p.paketId === "sicherheit" || p.paketId === "klinik")).toBe(false);
-    expect("fehler" in pruefe(rg, mZ3)).toBe(false);
+    expect(rLeer.gesamt).toBe(69);
 
     for (const id of ["sicherheit", "klinik"]) {
       const schmuggel = {
         ...rg,
-        positionen: [...rg.positionen, { text: `Branchenpaket ${id}`, menge: "", einzel: "0,00 €", betrag: "0,00 €", paketId: id, frei: true }],
+        positionen: [
+          { text: "Grundgebühr Basis", menge: "", einzel: "69,00 €", betrag: "69,00 €" },
+          { text: `Branchenpaket ${id}`, menge: "", einzel: "0,00 €", betrag: "0,00 €", paketId: id, frei: true },
+        ],
+        netto: 69, steuer: 13.11, brutto: 82.11,
       };
-      expect(pruefe(schmuggel, mZ3).fehler?.code, id).toBe(RECHNUNG_CODE.PAKET);
+      expect(pruefe(schmuggel, mZ5, { freigaben: {} }).fehler?.code, id).toBe(RECHNUNG_CODE.PAKET);
     }
   });
 

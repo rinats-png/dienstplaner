@@ -251,7 +251,7 @@ try {
           mZ.abweichungen = {};
           mZ.protokoll = [];
           if (mitZustimmung) {
-            const preise = { industrie: 59, pflege: 39 };
+            const preise = { industrie: 59, pflege: 39, sicherheit: 79, klinik: 129 };
             mZ.paketZustimmungen = pakete.map((p) => ({
               paket: p, datum: zDatum, preis: preise[p], intervall: "monatlich", von: "Kunde (W24-Z5 Test)",
             }));
@@ -262,7 +262,10 @@ try {
           z5("m-z5-basis", "W24 Basis Regulär", "produktion", "basis", [], false),
           z5("m-z5-basis-ind", "W24 Basis Industrie OK", "produktion", "basis", ["industrie"], true),
           z5("m-z5-basis-pfl", "W24 Basis Pflege OK", "pflege", "basis", ["pflege"], true),
+          z5("m-z5-basis-sich", "W32 Basis Sicherheit OK", "sicherheit", "basis", ["sicherheit"], true),
+          z5("m-z5-basis-klin-pfl", "W32 Basis Klinik+Pflege OK", "klinik", "basis", ["klinik", "pflege"], true),
           z5("m-z5-ent-ok", "W24 Enterprise Beide OK", "produktion", "enterprise", ["industrie", "pflege"], true),
+          z5("m-z5-ent-sk", "W32 Enterprise Klinik+Sicherheit OK", "klinik", "enterprise", ["klinik", "sicherheit"], true),
         ];
       })()
     : [];

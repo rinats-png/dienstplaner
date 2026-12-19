@@ -274,17 +274,15 @@ describe("website-quelle W4: Preise nur aus der Preisquelle, mit Stufenkennzeich
       for (const z of [SENT.planer, ...SENT.band.filter(Boolean), SENT.persoenlich, SENT.sicherheit, SENT.pflege, SENT.klinik, SENT.industrie]) {
         expect(preise, `Betrag ${z} auf preise.html`).toContain(String(z));
       }
-      for (const z of [SENT.basis, SENT.pro, SENT.enterprise, SENT.planer, ...SENT.band.filter(Boolean), SENT.persoenlich,
-        SENT.sicherheit, SENT.klinik]) {
+      for (const z of [SENT.basis, SENT.pro, SENT.enterprise, SENT.planer, ...SENT.band.filter(Boolean), SENT.persoenlich]) {
         expect(ohneKennzeichnung(r.seiten, String(z)), `Betrag ${z} ohne Kennzeichnung`).toEqual([]);
       }
       expect(preise).toContain('id="preisrechner"');
       expect(klartext(preise)).toContain("Geplanter Monatsbetrag");
-      for (const id of ["pflege", "industrie"]) {
+      for (const id of ["sicherheit", "pflege", "klinik", "industrie"]) {
         expect(paketSchalter(r.wurzel, id), id).toEqual(["preise.html"]);
         expect(preise).toContain(`value="${id}" data-preis="${SENT[id]}"`);
       }
-      for (const id of ["sicherheit", "klinik"]) expect(paketSchalter(r.wurzel, id), id).toEqual([]);
       expect(klartext(preise)).toMatch(/Technisch verfügbar – noch nicht buchbar/);
       expect(klartext(preise)).not.toMatch(/Intelligence|Credit/);
     } finally {
@@ -292,8 +290,8 @@ describe("website-quelle W4: Preise nur aus der Preisquelle, mit Stufenkennzeich
     }
   });
 
-  bauprobe("Gegenprobe: Tarife und sicherheit buchbar — Beträge ohne Kennzeichnung, Schalter und Enterprise-Aussage; klinik bleibt gekennzeichnet", async () => {
-    const d = sentinel(await quelleMit({ grundtarife: "buchbar", paket: { sicherheit: "buchbar" } }));
+  bauprobe("Gegenprobe: Tarife buchbar und klinik explizit nicht buchbar — Beträge ohne Kennzeichnung; klinik bleibt gekennzeichnet", async () => {
+    const d = sentinel(await quelleMit({ grundtarife: "buchbar", paket: { sicherheit: "buchbar", klinik: "technisch verfügbar" } }));
     const r = bauenMitQuelle(null, () => d);
     try {
       const t = klartext(r.seiten["preise.html"]);
@@ -311,23 +309,24 @@ describe("website-quelle W4: Preise nur aus der Preisquelle, mit Stufenkennzeich
     }
   });
 
-  bauprobe("P14 (2026-12-19): Schalter nur für buchbare Pakete (pflege, industrie); sicherheit und klinik gekennzeichnet und nicht wählbar", () => {
+  bauprobe("P14 (2026-12-19): Schalter für alle 4 buchbaren Branchenpakete (industrie, klinik, pflege, sicherheit); Grundtarife weiter gekennzeichnet", () => {
     const a = tmp("web-w4-");
     try {
       bauen(WEB, a);
       const seiten = htmlSeiten(a);
-      for (const id of ["pflege", "industrie"]) expect(paketSchalter(a, id), `${id}: Schalter`).toEqual(["preise.html"]);
-      for (const id of ["sicherheit", "klinik"]) expect(paketSchalter(a, id), `${id}: kein Schalter`).toEqual([]);
+      for (const id of ["sicherheit", "pflege", "klinik", "industrie"]) expect(paketSchalter(a, id), `${id}: Schalter`).toEqual(["preise.html"]);
       for (const [f, html] of Object.entries(seiten)) {
         expect(/Branchenpakete ab \d+ €/.test(html), `${f}: „Branchenpakete ab N €“`).toBe(false);
       }
       for (const f of ["index.html", "branchen.html", "preise.html"]) {
-        expect(klartext(seiten[f]), `${f}: noch nicht buchbar`).toMatch(/noch nicht buchbar/);
-        expect(klartext(seiten[f]), `${f}: Pflege & Industrie buchbar`).toMatch(/Pflege, Industrie und Anlagen.*buchbar/);
+        expect(klartext(seiten[f]), `${f}: Buchbar.`).toContain("Buchbar.");
       }
-      expect(klartext(seiten["preise.html"])).toContain("Noch nicht buchbar und nicht im Preisrechner wählbar: Sicherheitsdienst und Klinik.");
-      const offeneSaetze = paketPreisSaetze(a).filter((z) => /sicherheit|klinik|79|129/i.test(z));
-      expect(offeneSaetze, "kein Satz für nicht buchbare Pakete ohne Stufenkennzeichnung").toEqual([]);
+      for (const f of ["index.html", "preise.html"]) {
+        expect(klartext(seiten[f]), `${f}: Grundtarife noch nicht buchbar`).toMatch(/Technisch verfügbar – noch nicht buchbar/);
+      }
+      expect(klartext(seiten["index.html"])).toContain("Alle Branchenpakete sind buchbar.");
+      expect(klartext(seiten["branchen.html"])).toContain("Alle Branchenpakete sind buchbar.");
+      expect(klartext(seiten["preise.html"])).toContain("Buchbare Branchenpakete sind im Rechner wählbar");
       expect(klartext(seiten["preise.html"]), "Leistungszeilen in Vorbereitung gekennzeichnet").toMatch(/Kalender-Feed und Weckzeiten – in Vorbereitung/);
     } finally {
       rmSync(a, { recursive: true, force: true });
@@ -413,7 +412,7 @@ describe("website-quelle E6-4: Paketumfang aus der Registry", () => {
     }
   });
 
-  bauprobe("Branchen-Seite: Zustand 3 (sicherheit, klinik) Status Testbetrieb + Kennzeichnung, Zustand 5 (pflege, industrie) Buchbar; Registry-Module, kein „Geplanter Umfang“", async () => {
+  bauprobe("Branchen-Seite: alle 4 Branchenpakete Buchbar (Zustand 5); Registry-Module, kein „Geplanter Umfang“", async () => {
     const { BRANCHENMODULE } = await import("../server/lib/branchenmodule.mjs");
     const a = tmp("web-e64-");
     try {
@@ -424,13 +423,8 @@ describe("website-quelle E6-4: Paketumfang aus der Registry", () => {
       for (const id of ["sicherheit", "pflege", "klinik", "industrie"]) {
         const t = abschnitt(br, id);
         expect(t, `${id}: Abschnitt`).not.toBe("");
-        if (id === "pflege" || id === "industrie") {
-          expect(t, `${id}: Status`).toContain("Buchbar.");
-          expect(t, `${id}: nicht Testbetrieb`).not.toContain(TESTBETRIEB);
-        } else {
-          expect(t, `${id}: Status`).toContain(TESTBETRIEB);
-          expect(t, `${id}: Preiskennzeichnung bleibt`).toMatch(KENNZ);
-        }
+        expect(t, `${id}: Status`).toContain("Buchbar.");
+        expect(t, `${id}: nicht Testbetrieb`).not.toContain(TESTBETRIEB);
         expect(t, `${id}: nicht „In Vorbereitung“`).not.toMatch(VORB);
         for (const m of BRANCHENMODULE.filter((x) => x.pakete.includes(id))) {
           expect(t, `${id}: Modul ${m.name}`).toContain(m.name);
@@ -442,12 +436,10 @@ describe("website-quelle E6-4: Paketumfang aus der Registry", () => {
         for (const [f, html] of Object.entries(seiten)) expect(klartext(html), `${f}: ${falsch}`).not.toContain(falsch);
       }
       for (const f of ["index.html", "branchen.html", "preise.html"]) {
-        expect(klartext(seiten[f]), `${f}: Status`).toContain(TESTBETRIEB);
+        expect(klartext(seiten[f]), `${f}: Status`).toContain("Buchbar.");
         expect(klartext(seiten[f]), `${f}: keine Werbeaussage`).not.toMatch(/abgenommen|kompatib|zertifiziert|einsatzbereit/i);
         expect(klartext(seiten[f]), `${f}: Pakete nicht mehr „in Vorbereitung“`).not.toMatch(/Branchenpakete (sind )?in Vorbereitung|Fachwelten · in Vorbereitung|Branchenpakete: in Vorbereitung/i);
       }
-      const offeneSaetze = paketPreisSaetze(a).filter((z) => /sicherheit|klinik|79|129/i.test(z));
-      expect(offeneSaetze, "kein Satz für nicht buchbare Pakete ohne Stufenkennzeichnung").toEqual([]);
     } finally {
       rmSync(a, { recursive: true, force: true });
     }
@@ -464,6 +456,8 @@ describe("website-quelle E6-4: Paketumfang aus der Registry", () => {
       delete p("pflege").umfang;
       p("klinik").stufe = "geplant";
       p("industrie").umfang.module = [];
+      p("sicherheit").stufe = "technisch verfügbar";
+      p("sicherheit").alsPreis = false;
       return d;
     });
     try {

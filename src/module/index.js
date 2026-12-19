@@ -74,8 +74,11 @@ export const MODUL_OBERFLAECHEN = Object.freeze([
       h(ObjektberichtVorschau, { m: k.m, von: k.heute, bis: k.heute, zugriff: k.berichtZugriff || "keiner", dienstzeit: k.dienstzeit }),
       h(ObjektberichtAusgabe, { k })) },
   { modul: "bereitschaftsdienst", ort: "tag", titel: "Bereitschaft",
-    /* Übersicht (bereitschaftsdienst.jsx), Eintragen und Stufen (bereitschaft-pflege.js, M-UI-4). */
-    ansicht: (k) => h(BereitschaftErgaenzung, { k }) },
+    /* Übersicht (bereitschaftsdienst.jsx), Eintragen und Stufen (bereitschaft-pflege.js, M-UI-4).
+       W32-SK-Z5: darunter die Moduleinstellungen für ruhezeitNachEinsatzStunden (parameter-pflege.js; E-3-Grenzen bleiben in kern.jsx). */
+    ansicht: (k) => h(Fragment, null,
+      h(BereitschaftErgaenzung, { k }),
+      h(ModulParameterPflege, { k, modul: "bereitschaftsdienst" })) },
   { modul: "funktionsdienst", ort: "tag", titel: "Funktionsbereiche",
     /* Übersicht (funktionsdienst.jsx), Einteilung und Bereiche (funktionsdienst-pflege.js, M-UI-4). */
     ansicht: (k) => h(FunktionsErgaenzung, { k }) },

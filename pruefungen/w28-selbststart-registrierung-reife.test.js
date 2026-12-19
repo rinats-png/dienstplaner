@@ -121,10 +121,12 @@ describe("Harte Gates bleiben strikt geschlossen", () => {
     expect(PS.SELBSTSTART_BUCHT_PAKET).toBe(false);
     expect(PS.paketZustand("industrie")).toBe(5);
     expect(PS.paketZustand("pflege")).toBe(5);
-    expect(PS.paketZustand("sicherheit")).toBe(3);
-    expect(PS.paketZustand("klinik")).toBe(3);
+    expect(PS.paketZustand("sicherheit")).toBe(5);
+    expect(PS.paketZustand("klinik")).toBe(5);
     expect(PS.paketFuerNeubuchung("industrie")).toBe(null);
     expect(PS.paketFuerNeubuchung("pflege")).toBe(null);
+    expect(PS.paketFuerNeubuchung("sicherheit")).toBe(null);
+    expect(PS.paketFuerNeubuchung("klinik")).toBe(null);
   });
 
   it("Selbststart und Registrierung bleiben ohne freigegebenen Stand geschlossen", async () => {

@@ -24,18 +24,15 @@ const preisIn = (text) => PAKETE.filter((p) => new RegExp(`(^|\\D)${p.aufpreis}(
 const FREI = Object.freeze({ sicherheit: { stufe: "buchbar", datum: "2026-12-01", von: "Betreiber (Gegenprobe)", nachweis: "Gegenprobe im Test" } });
 
 describe("aufpreis ist Platzhalter: keine Ausgabe als Preis vor Zustand 5", () => {
-  it("Zustand 5 setzt nur die Betreiberfreigabe im Code: PAKET_FREIGABEN ist tief eingefroren (industrie, pflege buchbar; sicherheit, klinik Zustand 3)", () => {
-    expect(Object.keys(PAKET_FREIGABEN).sort()).toEqual(["industrie", "pflege"]);
+  it("Zustand 5 setzt nur die Betreiberfreigabe im Code: PAKET_FREIGABEN ist tief eingefroren (alle 4 Branchenpakete buchbar seit 2026-12-19)", () => {
+    expect(Object.keys(PAKET_FREIGABEN).sort()).toEqual(["industrie", "klinik", "pflege", "sicherheit"]);
     expect(Object.isFrozen(PAKET_FREIGABEN)).toBe(true);
     for (const f of Object.values(PAKET_FREIGABEN)) expect(Object.isFrozen(f)).toBe(true);
-    for (const id of ["sicherheit", "klinik"]) {
-      expect(paketZustand(id), id).toBe(3);
-      expect(paketBuchbar(id), id).toBe(false);
-    }
-    for (const id of ["industrie", "pflege"]) {
+    for (const id of ["industrie", "klinik", "pflege", "sicherheit"]) {
       expect(paketZustand(id), id).toBe(5);
       expect(paketBuchbar(id), id).toBe(true);
       expect(paketZustand(id, BRANCHENMODULE, {}), `${id} bei {}`).toBe(3);
+      expect(paketBuchbar(id, BRANCHENMODULE, {}), `${id} buchbar bei {}`).toBe(false);
     }
     /* Die Zustandsrechnung kennt keinen Betrieb: Es gibt keinen Weg, über Bestandsdaten Zustand 5 zu erreichen. */
     expect(paketZustand.length).toBeLessThanOrEqual(3);
@@ -76,7 +73,7 @@ describe("aufpreis ist Platzhalter: keine Ausgabe als Preis vor Zustand 5", () =
     expect(k.zahlend).toEqual([]);
     const pos = paketPositionen({ pakete: k.gewaehlt, paketeFrei: k.frei, paketeNichtBerechnet: k.nichtBerechnet, anteil: 1 });
     expect(pos).toEqual([]);
-    for (const id of ["sicherheit", "klinik"]) expect(zustimmungErfassen(m, id, "2026-12-03", "Kunde (synthetisch)").ok, id).toBe(false);
+    for (const id of IDS) expect(zustimmungErfassen(m, id, "2026-12-03", "Kunde (synthetisch)").ok, id).toBe(true);
     for (const id of IDS) expect(zustimmungErfassen(m, id, "2026-12-03", "Kunde (synthetisch)", BRANCHENMODULE, {}).ok, `${id} bei {}`).toBe(false);
   });
 

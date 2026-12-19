@@ -10,8 +10,9 @@
    Wann/Wer und das Modulprotokoll („parameter“) setzt er selbst. Andere Rollen sehen nur die wirksamen Werte;
    was sie schicken, verwirft der Server.
 
-   Für `kontimodelle` und (W56, W5-b) das Kontrollintervall des Wachbuchs (PARAMETER_MASKE). Die Grenzen des geteilten
-   Dienstes und der Bereitschaft brauchen eine Grundlage (TV/BV, Fundstelle) und haben eigene Masken (W2, E-3).
+   Für `kontimodelle`, das Kontrollintervall des Wachbuchs (W56, W5-b), die Mindestbesetzung der Pflegequalifikation
+   (W21-P) und die Ruhezeit nach Inanspruchnahme im Bereitschaftsdienst (W32-SK-Z5) — siehe PARAMETER_MASKE.
+   Parameter mit `grundlage` (E-3) haben eigene Masken in `src/module/kern.jsx` und werden hier herausgefiltert.
    ========================================================================== */
 import { createElement as h, useState } from "react";
 import { BRANCHENMODULE, modulVon, modulAktiv, modulParameter, pruefeModulEinstellung } from "../../server/lib/branchenmodule.mjs";
@@ -19,8 +20,9 @@ import { RAHMEN, FELD, EINGABE, ZEILE, UEBERSCHRIFT, istObjekt, knopf, meldungZe
 
 /** Module mit Parametermaske (Freigabe des Koordinators 03.12.2026: zuerst nur Kontimodelle; W56 04.12.2026: das
     Kontrollintervall des Wachbuchs, W5-b — ganze Minuten, Vorgabe 0 = aus; W21-P: die Mindestbesetzung
-    der Pflegequalifikation, Q3 b — Vorgabe 0 = keine Prüfung). */
-export const PARAMETER_MASKE = Object.freeze(["kontimodelle", "wachbuch", "pflegequal"]);
+    der Pflegequalifikation, Q3 b — Vorgabe 0 = keine Prüfung; W32-SK-Z5: Ruhezeit nach Inanspruchnahme
+    im Bereitschaftsdienst, ohne E-3-Grundlagenpflicht). */
+export const PARAMETER_MASKE = Object.freeze(["kontimodelle", "wachbuch", "pflegequal", "bereitschaftsdienst"]);
 
 /** Bezeichnungen der Felder; die Erläuterung kommt aus der Registry (`text`). */
 const NAMEN = Object.freeze({
@@ -35,6 +37,9 @@ const NAMEN = Object.freeze({
   wachbuch: Object.freeze({
     kontrollIntervallMinuten: "Längste Zeit zwischen zwei Kontrollgängen (Minuten, 0 = keine Meldung)",
   }),
+  bereitschaftsdienst: Object.freeze({
+    ruhezeitNachEinsatzStunden: "Ruhezeit nach Inanspruchnahme (Stunden, 0 = keine Prüfung)",
+  }),
 });
 
 /**
@@ -46,8 +51,10 @@ const NAMEN = Object.freeze({
 export function parameterFelder(id, liste = BRANCHENMODULE) {
   const mod = PARAMETER_MASKE.includes(id) ? modulVon(id, liste) : null;
   if (!mod || !istObjekt(mod.parameter)) return [];
-  return Object.entries(mod.parameter).map(([schluessel, schema]) => ({
-    schluessel, schema, name: (NAMEN[id] && NAMEN[id][schluessel]) || schluessel }));
+  return Object.entries(mod.parameter)
+    .filter(([, schema]) => schema && !schema.grundlage)
+    .map(([schluessel, schema]) => ({
+      schluessel, schema, name: (NAMEN[id] && NAMEN[id][schluessel]) || schluessel }));
 }
 
 /** Eine Eingabe als Zahl („38,5“ wie „38.5“); sonst NaN. */
@@ -71,15 +78,15 @@ export function parameterEntwurf(m, id, eingaben, liste = BRANCHENMODULE) {
   const alle = m && istObjekt(m.einstellungen) && istObjekt(m.einstellungen.branchenmodule) ? m.einstellungen.branchenmodule : {};
   const vorher = istObjekt(alle[id]) ? alle[id] : null;
   if (!vorher || vorher.an !== true) return { fehler: "Das Modul ist nicht eingeschaltet; Einstellungen sind erst danach änderbar." };
-  /** @type {Record<string, number>} */
-  const parameter = {};
+  /** @type {Record<string, any>} */
+  const parameter = { ...(istObjekt(vorher.parameter) ? vorher.parameter : {}) };
   for (const f of felder) {
     const w = alsZahl(eingaben && eingaben[f.schluessel]);
     if (!Number.isFinite(w)) return { fehler: `${f.name}: Bitte eine Zahl angeben.` };
     parameter[f.schluessel] = w;
   }
   const wert = { ...vorher, parameter };
-  const fehler = pruefeModulEinstellung(id, wert, liste);
+  const fehler = pruefeModulEinstellung(id, wert, liste, vorher);
   return fehler ? { fehler } : { branchenmodule: { ...alle, [id]: wert } };
 }
 

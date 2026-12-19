@@ -24,9 +24,9 @@ const Z4 = frei("kunden", "klinik", "pflege");
 const Z5 = frei("buchbar", "klinik", "pflege");
 const PREIS = (id) => preisversion(AKTUELLE_PREISVERSION).pakete[id];
 
-describe("Ausgangslage: echte Freigaben (industrie und pflege Zustand 5, sicherheit und klinik Zustand 3; harte Gates zu)", () => {
-  it("PAKET_FREIGABEN nur industrie und pflege, harte Gates zu", () => {
-    expect(Object.keys(PAKET_FREIGABEN).sort()).toEqual(["industrie", "pflege"]);
+describe("Ausgangslage: echte Freigaben (alle 4 Branchenpakete auf Zustand 5 seit 2026-12-19; harte Gates zu)", () => {
+  it("PAKET_FREIGABEN umfasst alle 4 Branchenpakete, harte Gates zu", () => {
+    expect(Object.keys(PAKET_FREIGABEN).sort()).toEqual(["industrie", "klinik", "pflege", "sicherheit"]);
     expect(Object.isFrozen(PAKET_FREIGABEN)).toBe(true);
     expect(pruefePaketFreigaben(PAKET_FREIGABEN, BRANCHENMODULE)).toEqual([]);
     expect(SELBSTBUCHUNG_FREIGEGEBEN).toBe(false);
@@ -35,9 +35,13 @@ describe("Ausgangslage: echte Freigaben (industrie und pflege Zustand 5, sicherh
     expect(freigegebeneUnterlagen()).toBeNull();
     expect(FREIGEGEBENER_STAND).toBeNull();
   });
-  it("mit der echten Registry: Klinik und Sicherheit sind Zustand 3, Pflege und Industrie sind Zustand 5", () => {
-    for (const id of ["klinik", "sicherheit"]) { expect(paketZustand(id), id).toBe(3); expect(paketBuchbar(id), id).toBe(false); }
-    for (const id of ["pflege", "industrie"]) { expect(paketZustand(id), id).toBe(5); expect(paketBuchbar(id), id).toBe(true); }
+  it("mit der echten Registry: alle 4 Branchenpakete sind Zustand 5 (Gegenprobe {} = Zustand 3)", () => {
+    for (const id of ["industrie", "klinik", "pflege", "sicherheit"]) {
+      expect(paketZustand(id), id).toBe(5);
+      expect(paketBuchbar(id), id).toBe(true);
+      expect(paketZustand(id, BRANCHENMODULE, {}), `${id} bei {}`).toBe(3);
+      expect(paketBuchbar(id, BRANCHENMODULE, {}), `${id} buchbar bei {}`).toBe(false);
+    }
   });
 });
 
@@ -87,7 +91,8 @@ describe("Zustand 5 — buchbar und abrechenbar", () => {
   it("Buchbarkeit und Beschreibung im selben Stand", () => {
     expect(buchbareAuswahl(["klinik", "pflege", "kern", "gibtsnicht"], LISTE, Z5)).toEqual(["klinik", "pflege"]);
     expect(mitModulstand(PAKETE_ROH.find((p) => p.id === "klinik"), LISTE, Z5)).toMatchObject({ zustand: 5, buchbar: true });
-    expect(mitModulstand(PAKETE_ROH.find((p) => p.id === "klinik"))).toMatchObject({ zustand: 3, buchbar: false });
+    expect(mitModulstand(PAKETE_ROH.find((p) => p.id === "klinik"))).toMatchObject({ zustand: 5, buchbar: true });
+    expect(mitModulstand(PAKETE_ROH.find((p) => p.id === "klinik"), BRANCHENMODULE, {})).toMatchObject({ zustand: 3, buchbar: false });
     expect(branchenpaketeZeile(LISTE, Z5)).not.toBe(branchenpaketeZeile(LISTE, {}));
   });
   it("Berechnung: Klinik zahlt, Pflege daneben ist enthalten und kostet nichts (kein Inklusivplatz belegt)", () => {
@@ -169,6 +174,6 @@ describe("Selbstbuchung: Sperre wegen Branchenpaketen nur für berechnete Pakete
     expect(selbstbuchungFreigegeben()).toBe(false);
     expect(FREIGEGEBENE_UNTERLAGEN).toBeNull();
     expect(FREIGEGEBENER_STAND).toBeNull();
-    expect(Object.keys(PAKET_FREIGABEN).sort()).toEqual(["industrie", "pflege"]);
+    expect(Object.keys(PAKET_FREIGABEN).sort()).toEqual(["industrie", "klinik", "pflege", "sicherheit"]);
   });
 });
