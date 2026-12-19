@@ -121,6 +121,23 @@ export function paketKuendigungEntfernen(m, paketId) {
 }
 
 /**
+ * Entfernt `preisgestaltung.inklusivPaket`, wenn es dem angegebenen Paket entspricht
+ * (ohne andere Felder der Preisgestaltung anzufassen).
+ * Null-Prototyp- und Prototyp-Schlüssel-sicher.
+ */
+export function inklusivPaketEntfernen(m, paketId) {
+  const pg0 = m && typeof m === "object" && !Array.isArray(m) && Object.hasOwn(m, "preisgestaltung") ? m.preisgestaltung : null;
+  const pg = pg0 && typeof pg0 === "object" && !Array.isArray(pg0) ? { ...pg0 } : {};
+  if (!pg0 || typeof pg0 !== "object" || Array.isArray(pg0)) return pg;
+  const proto = Object.getPrototypeOf(pg0);
+  if (proto !== Object.prototype && proto !== null) return pg;
+  if (typeof paketId !== "string" || paketId === "") return pg;
+  if (!Object.hasOwn(pg0, "inklusivPaket") || pg0.inklusivPaket !== paketId) return pg;
+  delete pg.inklusivPaket;
+  return pg;
+}
+
+/**
  * Die Rechnungspositionen für Branchenpakete. Ein nicht berechnetes Paket (Zustand < 5 oder Pilot)
  * erzeugt KEINE Position; ein in der Stufe enthaltenes steht mit null.
  *
