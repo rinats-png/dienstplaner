@@ -4,28 +4,67 @@
    1) Enterprise-Inklusivpaket / enthaltenes Paket zeigt 0,00 € mit Hinweis
       statt irreführendem Einzelpreis.
    2) Responsives Grid minmax(min(100%,340px),1fr) gegen Mobil-Überlauf.
+   3) W31-PAKET-OPS: Vorgemerkte Paketkündigungen (`paketKuendigungen`) klar
+      am Paket anzeigen und abgelaufene Pakete (`ym >= zum`) als 0,00 €
+      ausweisen; optionales `ym`-Prop für Folgemonatsprüfung.
    ========================================================================== */
 const PAARE = [
+  [
+    `import { betreiberSicht, BRANCHEN, preis, stat } from "../lib/fachlogik.js";`,
+    `import { betreiberSicht, BRANCHEN, stat } from "../lib/fachlogik.js";`,
+  ],
+  [
+    `import { Preisgestaltung } from "./preisgestaltung.jsx";
+import { paketVon } from "../stufen.js";
+import { paketKuendigung, paketGekuendigtZum, paketTag } from "../../server/lib/paketstand.mjs";`,
+    `import { Preisgestaltung } from "./preisgestaltung.jsx";`,
+  ],
+  [
+    `export function BetreiberDetail({ db, akt, mandantId, zurueck, ym = null }) {
+  const m = db.mandanten.find((x) => x.id === mandantId);
+  if (!m) return null;
+  const monat = ym || paketTag().slice(0, 7);
+  const s = betreiberSicht(db, m);
+  const p = ym ? preis(db, m, ym) : s.preis;
+  const abgelaufenePakete = (Array.isArray(m.pakete) ? m.pakete : [])
+    .filter((id) => id !== "kern" && !p.pakete.some((pk) => pk.id === id) && paketGekuendigtZum(m, id, monat))
+    .map((id) => ({ id, name: paketVon(id).name, aufpreis: 0, abgelaufen: true }));
+  const rgs = db.rechnungen.filter((r) => r.mandantId === m.id);`,
+    `export function BetreiberDetail({ db, akt, mandantId, zurueck }) {
+  const m = db.mandanten.find((x) => x.id === mandantId);
+  if (!m) return null;
+  const s = betreiberSicht(db, m);
+  const p = s.preis;
+  const rgs = db.rechnungen.filter((r) => r.mandantId === m.id);`,
+  ],
   [
     `<div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit,minmax(min(100%,340px),1fr))", gap: 18 }}>`,
     `<div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit,minmax(340px,1fr))", gap: 18 }}>`,
   ],
   [
-    `            {p.pakete.map((pk) => {
+    `            {[...p.pakete, ...abgelaufenePakete].map((pk) => {
               const nichtBerechnet = (p.paketeNichtBerechnet || []).some((x) => x.id === pk.id);
               const frei = !nichtBerechnet && (p.paketeFrei || []).some((x) => x.id === pk.id);
               const enthalten = !nichtBerechnet && !frei && (p.paketeEnthalten || []).some((x) => x.id === pk.id);
+              const kuendigung = paketKuendigung(m, pk.id);
               return (
-              <div key={pk.id} style={{ display: "flex", alignItems: "center", gap: 10, marginBottom: 9 }}>`,
+              <div key={pk.id} style={{ display: "flex", alignItems: "center", gap: 10, marginBottom: 9 }}>
+                <span style={{ width: 24, height: 24, borderRadius: 8, background: C.bg,
+                  color: C.dim, display: "flex", alignItems: "center", justifyContent: "center",
+                  fontSize: 11, fontWeight: 700 }}>{pk.abgelaufen ? "−" : "+"}</span>`,
     `            {p.pakete.map((pk) => (
-              <div key={pk.id} style={{ display: "flex", alignItems: "center", gap: 10, marginBottom: 9 }}>`,
+              <div key={pk.id} style={{ display: "flex", alignItems: "center", gap: 10, marginBottom: 9 }}>
+                <span style={{ width: 24, height: 24, borderRadius: 8, background: C.bg,
+                  color: C.dim, display: "flex", alignItems: "center", justifyContent: "center",
+                  fontSize: 11, fontWeight: 700 }}>+</span>`,
   ],
   [
     `                  {nichtBerechnet
                     && <span style={{ color: C.dimmer }}> · {paketAnzeige(pk.id, { pilot: p.pilot,
                       zustimmungFehlt: (p.paketeOhneGrund || []).some((x) => x.id === pk.id) })} Nicht berechnet. Keine Zahlungsaufforderung.</span>}
                   {frei && <span style={{ color: C.dimmer }}> · in der Stufe enthalten</span>}
-                  {enthalten && <span style={{ color: C.dimmer }}> · in anderem Paket enthalten</span>}</span>
+                  {enthalten && <span style={{ color: C.dimmer }}> · in anderem Paket enthalten</span>}
+                  {kuendigung && \` · gekündigt zum \${kuendigung.zum} (aktiv bis \${kuendigung.bis})\`}</span>
                 <span style={{ fontSize: 13.5, width: 88, textAlign: "right", ...NUM }}>
                   {nichtBerechnet || frei || enthalten ? eur(0) : eur(pk.aufpreis)}</span>
               </div>);
