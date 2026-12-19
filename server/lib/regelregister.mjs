@@ -28,17 +28,22 @@
    Regelfrist (`monate`): gilt als Untergrenze der Frist des Betriebs (die Vorschau rechnet mit dem Größeren), nie als Kürzung.
    Keine rechtliche Festlegung: Frist, Rechtsgrundlage und Prüftag stammen vom Betreiber und werden nur dokumentiert.
    ========================================================================== */
-import { createHash } from "node:crypto";
+import { createHash, createHmac, randomBytes, timingSafeEqual } from "node:crypto";
+import { mkdir, open, readFile, rename, rm } from "node:fs/promises";
+import path from "node:path";
 import { LOESCHREGELN, gesperrteArten, regelStatus } from "./loeschregeln.mjs";
 import { FRIST_GRENZEN, PLANDATEN_MINDEST, aufbewahrungFehler, fristen, vorschau } from "./aufbewahrung.mjs";
 
 export const REGISTER_FORMAT = 1;
+/** Dateiname des externen Hash-Ankers unter CENTRIC_ZUSTAND (W210 M1, Muster kontowiderrufbuch.mjs). */
+export const REGISTER_ANKER_DATEI = "regelregister-anker.json";
+export const REGISTER_ANKER_FORMAT = 1;
 /** Tage zwischen Beschluss und Gültigkeit: eine Regeländerung löscht nie am selben Tag (N-07 a). */
 export const KARENZ_TAGE = 30;
 /** Gesonderte Freigabe produktiver Löschwirkung (N-07 a, Produktivschaltung von Löschwirkungen: Freigabe des Betreibers). AUS. */
-/* Harte Bedingung vor „true“ (Review W210 M1): Anker der Hashkette außerhalb der Ablage (wie kontowiderrufbuch.mjs) und Test „2 Fassungen
-   schreiben, Stand mit 1 Fassung zurückspielen → 503 oder Anker weicht ab“; siehe docs/acc45/ABSCHLUSS-ABGLEICH.md, Abschnitt N-07. */
 export const LOESCHWIRKUNG_FREIGEGEBEN = false;
+/** Explizites dunkles Opt-In für die Überlagerung der Tafel in `wirksameRegeln` (W215 G4). Vorgabe AUS. */
+export const REGELREGISTER_WIRKSAM = false;
 export const REGEL_STATUS = Object.freeze(["bestaetigt", "vorlaeufig"]);
 export const BEGRUENDUNG_GRENZEN = Object.freeze({ min: 20, max: 500 });
 /** Regeln mit Frist des Betriebs: Name → Feld in `aufbewahrung`. */
@@ -270,10 +275,244 @@ export function registerAnsicht(register, regeln = LOESCHREGELN, heute) {
 }
 
 /**
- * Die Regeln, die der Löschlauf verwendet. Solange die produktive Löschwirkung nicht gesondert freigegeben ist (und eine
- * Überlagerung gebaut und geprüft wurde), IMMER die Tafel selbst — dasselbe Objekt.
+ * Die Regeln, die der Löschlauf verwendet.
+ * Vorgabe (`REGELREGISTER_WIRKSAM = false`): IMMER die Tafel selbst — exakt dasselbe Objekt.
+ * Mit explizitem Opt-In (`wirksam: true`, Vorbereitung W215 G4): nur ein unversehrtes, gültig gegen den externen
+ * Hash-Anker geprüftes Register wird überlagert; manipulierte, gekürzte, zurückgerollte oder (bei Einträgen) unverankerte
+ * Stände werden fail-closed abgewiesen (`RegelregisterAnkerFehler`). `LOESCHWIRKUNG_FREIGEGEBEN` bleibt `false`.
+ * @param {Record<string, any>} regeln
+ * @param {any} register
+ * @param {string} heute
+ * @param {{wirksam?: boolean, anker?: any, pfeffer?: string}} [optionen]
  */
-export function wirksameRegeln(regeln, register, heute) {
-  void register; void heute; void LOESCHWIRKUNG_FREIGEGEBEN;
-  return regeln;
+export function wirksameRegeln(regeln, register, heute, { wirksam = REGELREGISTER_WIRKSAM, anker = null, pfeffer } = {}) {
+  void LOESCHWIRKUNG_FREIGEGEBEN;
+  if (wirksam !== true) return regeln;
+  const prReg = registerPruefen(register);
+  if (prReg.ok !== true)
+    throw new RegelregisterAnkerFehler(`Regelregister nicht unversehrt (${prReg.grund}).`);
+  if (anker === null || anker === undefined) {
+    if (register.historie.length === 0) return regeln;
+    throw new RegelregisterAnkerFehler("Regelregister nicht verankert (externer Anker fehlt).");
+  }
+  const prAnker = registerAnkerPruefen(register, anker, { pfeffer });
+  if (prAnker.ok !== true)
+    throw new RegelregisterAnkerFehler(`Regelregister-Anker ungültig (${prAnker.grund}).`);
+  let geaendert = false;
+  let aktuell = { ...regeln };
+  for (const name of Object.keys(regeln || {})) {
+    const v = wirksameVersion(register, name, heute);
+    if (!v) continue;
+    if (v.status === "bestaetigt") {
+      const recht = rechtNormal(v.rechtsgrundlage);
+      if (!recht || recht.geprueftAm > v.beschlossenAm)
+        throw new RegelregisterAnkerFehler(`Bestätigte Regel ${name} ohne gültige Rechtsgrundlage.`);
+      aktuell = ueberlagert(aktuell, { name, status: "bestaetigt", rechtsgrundlage: recht, gueltigAb: v.gueltigAb });
+    } else {
+      aktuell = ueberlagert(aktuell, { name, status: "vorlaeufig", rechtsgrundlage: null, gueltigAb: v.gueltigAb });
+    }
+    const eintrag = v.monate !== null && hat(FRIST_FELDER, name)
+      ? { ...aktuell[name], regelfristMonate: v.monate }
+      : aktuell[name];
+    aktuell[name] = Object.freeze(eintrag);
+    geaendert = true;
+  }
+  return geaendert ? Object.freeze(aktuell) : regeln;
+}
+
+/* --------------------------------------------------------------------------
+   Externer Hash-Anker außerhalb der Ablage (W210 M1, Muster kontowiderrufbuch.mjs).
+   Optional über CENTRIC_ZUSTAND oder injizierten Pfad (`ankerPfad` / `zustandVerz`).
+   Ist weder ein Pfad injiziert noch CENTRIC_ZUSTAND gesetzt, bleibt alles strikt
+   rückwärtskompatibel (kein Dateizugriff, `registerAnkerPfad` liefert `null`).
+   -------------------------------------------------------------------------- */
+
+const ID_FORM = /^[0-9a-f]{32}$/;
+const HEX64 = /^[0-9a-f]{64}$/;
+const ANKER_BEKANNT = new Set(["fassung", "id", "ids", "anzahl", "kopfHash", "hashes", "aktualisiert", "siegel"]);
+const zufall = () => randomBytes(16).toString("hex");
+const pfefferJetzt = (p) => (p === undefined ? process.env.CENTRIC_PFEFFER || "" : p);
+const ankerSiegelSchluessel = (pfeffer) => createHash("sha256").update(`centric-regelregister-anker-v1:${pfefferJetzt(pfeffer)}`).digest();
+
+export class RegelregisterAnkerFehler extends Error {
+  /** @param {string} m */
+  constructor(m) {
+    super(m);
+    this.code = "BESTAND_UNLESBAR";
+    this.regelregisterAnker = true;
+  }
+}
+
+/** @param {any} anker @param {string} [pfeffer] */
+export function registerAnkerSiegel(anker, pfeffer) {
+  const rest = { ...anker };
+  delete rest.siegel;
+  return createHmac("sha256", ankerSiegelSchluessel(pfeffer)).update(kanonisch(rest)).digest("hex");
+}
+
+/**
+ * Gestalt und HMAC-Siegel eines Ankers prüfen. Wirft `RegelregisterAnkerFehler` bei jedem Befund.
+ * @param {any} o @param {{pfeffer?: string}} [opt]
+ */
+export function registerAnkerValidieren(o, { pfeffer } = {}) {
+  const kaputt = (w) => new RegelregisterAnkerFehler(`Regelregister-Anker ${REGISTER_ANKER_DATEI} ${w}.`);
+  if (!objekt(o) || Object.keys(o).some((k) => !ANKER_BEKANNT.has(k))
+    || o.fassung !== REGISTER_ANKER_FORMAT || !ID_FORM.test(o.id) || !Array.isArray(o.ids)
+    || !o.ids.every((i) => ID_FORM.test(i)) || !o.ids.includes(o.id)
+    || !Number.isInteger(o.anzahl) || o.anzahl < 0
+    || typeof o.kopfHash !== "string" || !HEX64.test(o.kopfHash)
+    || !Array.isArray(o.hashes) || o.hashes.length !== o.anzahl
+    || !o.hashes.every((h) => typeof h === "string" && HEX64.test(h))
+    || (o.aktualisiert !== null && typeof o.aktualisiert !== "string")
+    || typeof o.siegel !== "string" || !HEX64.test(o.siegel))
+    throw kaputt("ist beschädigt");
+  const erwarteterKopf = o.anzahl > 0 ? o.hashes[o.anzahl - 1] : NULL_HASH;
+  if (o.kopfHash !== erwarteterKopf) throw kaputt("hat einen inkonsistenten Kopf-Hash");
+  const soll = Buffer.from(registerAnkerSiegel(o, pfeffer), "hex");
+  if (!timingSafeEqual(soll, Buffer.from(o.siegel, "hex")))
+    throw kaputt("trägt ein falsches Siegel (verändert oder anderer Pfeffer)");
+  return o;
+}
+
+/**
+ * Neues, gesiegeltes Anker-Objekt aus einem gültigen Register erstellen. Bei vorhandenem `alt` wird Monotonie erzwungen
+ * (kein Kürzen, kein Zurückrollen, keine Hash-Abweichung in der bisherigen Kette).
+ * @param {any} register
+ * @param {{alt?: any, pfeffer?: string, am?: string}} [opt]
+ */
+export function registerAnkerErzeugen(register, { alt = null, pfeffer, am = new Date().toISOString() } = {}) {
+  const pr = registerPruefen(register);
+  if (pr.ok !== true) throw new RegelregisterAnkerFehler(`Regelregister nicht unversehrt (${pr.grund}).`);
+  let id = zufall();
+  let ids = [id];
+  if (alt !== null && alt !== undefined) {
+    const geprueftAlt = registerAnkerValidieren(alt, { pfeffer });
+    const abgleich = registerAnkerPruefen(register, geprueftAlt, { pfeffer });
+    if (abgleich.ok !== true) throw new RegelregisterAnkerFehler(`Regelregister-Anker lehnt Stand ab (${abgleich.grund}).`);
+    id = geprueftAlt.id;
+    ids = [...geprueftAlt.ids];
+  }
+  const hashes = register.historie.map((e) => e.hash);
+  const anzahl = hashes.length;
+  const kopfHash = anzahl > 0 ? hashes[anzahl - 1] : NULL_HASH;
+  const basis = { fassung: REGISTER_ANKER_FORMAT, id, ids, anzahl, kopfHash, hashes, aktualisiert: am, siegel: "" };
+  return { ...basis, siegel: registerAnkerSiegel(basis, pfeffer) };
+}
+
+/**
+ * Register gegen einen Anker prüfen (fail-closed gegen Manipulation, Kürzung, Zurückrollen, Hash-Abweichung, falsches Siegel).
+ * @param {any} register @param {any} anker @param {{pfeffer?: string}} [opt]
+ * @returns {{ok: true} | {ok: false, grund: string}}
+ */
+export function registerAnkerPruefen(register, anker, { pfeffer } = {}) {
+  const f = (/** @type {string} */ grund) => ({ ok: false, grund });
+  const pr = registerPruefen(register);
+  if (pr.ok !== true) return f(pr.grund);
+  if (anker === null || anker === undefined) return f("Anker fehlt");
+  let a;
+  try { a = registerAnkerValidieren(anker, { pfeffer }); }
+  catch (e) { return f(/** @type {Error} */ (e).message); }
+  if (register.historie.length < a.anzahl) return f("Anker weicht ab (Kürzung oder Rücksprung)");
+  for (let i = 0; i < a.anzahl; i++) {
+    if (register.historie[i].hash !== a.hashes[i]) return f(`Anker weicht ab (Hash-Abweichung bei Eintrag ${i + 1})`);
+  }
+  if (a.anzahl > 0 && register.historie[a.anzahl - 1].hash !== a.kopfHash)
+    return f("Anker weicht ab (Kopf-Hash)");
+  return { ok: true };
+}
+
+/**
+ * Zielpfad der Ankerdatei auflösen: `ankerPfad` > `zustandVerz` > `CENTRIC_ZUSTAND` (über `zustandsVerzeichnis()`).
+ * Ohne Pfad und ohne gesetztes `CENTRIC_ZUSTAND`: `null` (strikt rückwärtskompatibel).
+ * @param {{ankerPfad?: string, zustandVerz?: string}} [opt]
+ */
+export async function registerAnkerPfad({ ankerPfad, zustandVerz } = {}) {
+  if (typeof ankerPfad === "string" && ankerPfad.trim()) return path.resolve(ankerPfad);
+  if (typeof zustandVerz === "string" && zustandVerz.trim()) return path.join(path.resolve(zustandVerz), REGISTER_ANKER_DATEI);
+  if (typeof process.env.CENTRIC_ZUSTAND === "string" && process.env.CENTRIC_ZUSTAND.trim()) {
+    const { zustandsVerzeichnis } = await import("./schluesselepoche.mjs");
+    try { return path.join(zustandsVerzeichnis(), REGISTER_ANKER_DATEI); }
+    catch (e) { throw new RegelregisterAnkerFehler(/** @type {Error} */ (e).message); }
+  }
+  return null;
+}
+
+/** Externen Anker lesen. `null`: nicht konfiguriert oder Datei fehlt. Unlesbar/beschädigt/falsches Siegel: wirft.
+ * @param {{ankerPfad?: string, zustandVerz?: string, pfeffer?: string}} [opt] */
+export async function registerAnkerLesen(opt = {}) {
+  const ziel = await registerAnkerPfad(opt);
+  if (!ziel) return null;
+  let roh;
+  try { roh = await readFile(ziel, "utf8"); }
+  catch (e) {
+    if (/** @type {any} */ (e).code === "ENOENT") return null;
+    throw new RegelregisterAnkerFehler(`Regelregister-Anker nicht lesbar (${/** @type {any} */ (e).code || e}).`);
+  }
+  let o = null;
+  try { o = JSON.parse(roh); } catch { /* unten */ }
+  return registerAnkerValidieren(o, { pfeffer: opt.pfeffer });
+}
+
+/** @type {Promise<any>} */
+let ankerReihe = Promise.resolve();
+/** @template T @param {() => Promise<T>} fn @returns {Promise<T>} */
+function ankerNacheinander(fn) {
+  const r = ankerReihe.then(fn, fn);
+  ankerReihe = r.catch(() => {});
+  return r;
+}
+
+/**
+ * Externen Anker atomar schreiben (Zwischendatei 0600, fsync, Umbenennen, Verzeichnis-fsync).
+ * Prüft vorher den bestehenden Anker auf Monotonie (kein Kürzen, Zurückrollen oder Umschreiben).
+ * Ohne konfigurierten Pfad (`CENTRIC_ZUSTAND` leer und kein Pfad injiziert): No-Op (`null`).
+ * @param {any} register
+ * @param {{ankerPfad?: string, zustandVerz?: string, pfeffer?: string, am?: string}} [opt]
+ */
+export function registerAnkerSchreiben(register, opt = {}) {
+  return ankerNacheinander(async () => {
+    const ziel = await registerAnkerPfad(opt);
+    if (!ziel) return null;
+    const alt = await registerAnkerLesen({ ...opt, ankerPfad: ziel });
+    const fertig = registerAnkerErzeugen(register, { alt, pfeffer: opt.pfeffer, am: opt.am });
+    const verz = path.dirname(ziel);
+    try {
+      await mkdir(verz, { recursive: true, mode: 0o700 });
+      const tmp = `${ziel}.${process.pid}.${zufall()}.tmp`;
+      const fh = await open(tmp, "wx", 0o600);
+      try { await fh.writeFile(JSON.stringify(fertig)); await fh.sync(); } finally { await fh.close(); }
+      try { await rename(tmp, ziel); } catch (e) { await rm(tmp, { force: true }); throw e; }
+      try { const dh = await open(verz, "r"); try { await dh.sync(); } finally { await dh.close(); } } catch { /* Windows */ }
+    } catch (e) {
+      if (e instanceof RegelregisterAnkerFehler) throw e;
+      throw new RegelregisterAnkerFehler(`Regelregister-Anker nicht schreibbar (${/** @type {any} */ (e).code || e}).`);
+    }
+    return fertig;
+  });
+}
+
+/**
+ * Register gegen den externen Anker abgleichen.
+ * Ohne konfigurierten Pfad: `{ ok: true, verankert: false }` (rückwärtskompatibel).
+ * Mit konfiguriertem Pfad und fehlendem Anker: leer ok (`verankert: false`), nicht-leer fail-closed (`ok: false`).
+ * @param {any} register
+ * @param {{ankerPfad?: string, zustandVerz?: string, pfeffer?: string}} [opt]
+ * @returns {Promise<{ok: true, verankert: boolean} | {ok: false, grund: string, verankert: false}>}
+ */
+export async function registerAnkerAbgleichen(register, opt = {}) {
+  let ziel;
+  try { ziel = await registerAnkerPfad(opt); }
+  catch (e) { return { ok: false, grund: /** @type {Error} */ (e).message, verankert: false }; }
+  if (!ziel) return { ok: true, verankert: false };
+  let anker;
+  try { anker = await registerAnkerLesen({ ...opt, ankerPfad: ziel }); }
+  catch (e) { return { ok: false, grund: /** @type {Error} */ (e).message, verankert: false }; }
+  if (anker === null) {
+    const pr = registerPruefen(register);
+    if (pr.ok !== true) return { ok: false, grund: pr.grund, verankert: false };
+    if (register.historie.length === 0) return { ok: true, verankert: false };
+    return { ok: false, grund: "Anker fehlt (Register enthält Einträge ohne externen Anker)", verankert: false };
+  }
+  const p = registerAnkerPruefen(register, anker, { pfeffer: opt.pfeffer });
+  return p.ok === true ? { ok: true, verankert: true } : { ok: false, grund: p.grund, verankert: false };
 }
