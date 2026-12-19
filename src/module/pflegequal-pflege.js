@@ -11,12 +11,14 @@
    Qualifikationen, jede höchstens in einem Niveau, Fachkraft-Qualifikationen
    nur als Fachkraft, Betreuungsqualifikationen (§ 43b SGB XI) nur in der
    Gruppe Betreuung (Q2 a, FN-14). Der Server entscheidet (pflegeZusammen).
-   Offen (fachlich): Defekt M-PQ1 / Fachfrage Q2a und Besetzungswerte (Q3 b)
-   — die Verteilung bleibt eine Kennzahl, keine Prüfung.
+   Besetzungswerte (Q3 b, W21-P): Moduleinstellungen mit Vorgabe 0 = keine Prüfung
+   (parameter-pflege.js); die Werte sind fachlich offen und werden nie vorbelegt.
    ========================================================================== */
 import { createElement as h } from "react";
-import { pruefePflegeNiveaus, PFLEGE_GRUPPEN, PFLEGE_VERSORGUNG, PFLEGE_GRENZEN } from "../../server/lib/modul-pflegequal.mjs";
+import { pruefePflegeNiveaus, pflegequalBefunde, PFLEGE_GRUPPEN, PFLEGE_VERSORGUNG, PFLEGE_GRENZEN } from "../../server/lib/modul-pflegequal.mjs";
+import { pruefeRegel } from "../../server/lib/regelbaukasten.mjs";
 import { PflegeVerteilung } from "./pflegequal.jsx";
+import { ModulParameterPflege } from "./parameter-pflege.js";
 import { RAHMEN, FELD, EINGABE, ZEILE, UEBERSCHRIFT, knopf, liste, neueKennung, meldungZeile, statusZeile, modulSchreibeVon, NUR_LEITUNG, useSpeicherStatus, useEntwurf, VERALTET } from "./modul-pflege.js";
 
 const GRUPPE_TEXT = Object.freeze({ fachkraft: "Fachkraft", assistenz: "Assistenz", betreuung: "Betreuung (§ 43b SGB XI)", sonstige: "Sonstige" });
@@ -37,7 +39,7 @@ export function PflegeNiveausPflege({ m, schreibe }) {
   const setze = (id, patch) => setEntwurf(entwurf.map((n) => (n.id === id ? { ...n, ...patch } : n)));
   return h("section", { "aria-label": "Pflegeniveaus pflegen", style: { display: "grid", gap: 10, maxWidth: "100%" } },
     h("h4", { style: UEBERSCHRIFT }, "Pflegeniveaus pflegen"),
-    h("p", { style: { margin: 0 } }, "Niveaus als Gruppen von Qualifikationen. Betreuungskräfte (§ 43b SGB XI) zählen nie als Pflege- oder Fachkraft. Die Verteilung ist eine Kennzahl, keine Prüfung gegen Besetzungswerte."),
+    h("p", { style: { margin: 0 } }, "Niveaus als Gruppen von Qualifikationen. Betreuungskräfte (§ 43b SGB XI) zählen nie als Pflege- oder Fachkraft. Die Verteilung ist eine Kennzahl; geprüft wird nur gegen Mindestwerte, die der Betrieb in den Moduleinstellungen einträgt (0 = keine Prüfung, nur Hinweis)."),
     !quals.length && h("p", { style: { margin: 0 } }, "Der Betrieb hat noch keine Qualifikationen (Ansicht Betrieb, Qualifikationen)."),
     entwurf.map((n) => {
       const titel = n.name || "Neues Niveau";
@@ -69,9 +71,18 @@ export function PflegeNiveausPflege({ m, schreibe }) {
       knopf("Niveaus verwerfen", () => { verwerfen(); setStatus(""); }, { disabled: !geaendert })));
 }
 
-/** Die eine Oberfläche des Moduls am Ort „tag“: Verteilung (pflegequal.jsx) und Pflege der Niveaus (index.js). */
+/** Die eine Oberfläche des Moduls am Ort „tag“: Verteilung (pflegequal.jsx), Live-Hinweise (Q3 b), Pflege der Niveaus und Einstellungen (index.js). */
 export function PflegeQualErgaenzung({ k, register }) {
+  const personen = Array.isArray(k && k.personenImDienst) ? k.personenImDienst : [];
+  const da = k && Array.isArray(k.m && k.m.dienstarten) ? k.m.dienstarten.find((x) => x && x.id === k.dienstId) : null;
+  const daName = (da && da.name) || (k && k.dienstId) || "aktuell";
+  const befunde = k && typeof k.qualGueltig === "function" && personen.length > 0
+    ? pflegequalBefunde(k.m, { id: k.dienstId || "dienst", name: daName }, k.datum || k.heute || "",
+      personen[0], personen, { auswerten: pruefeRegel, qualGueltig: k.qualGueltig, heute: k.heute || k.datum || "" })
+    : [];
   return h("div", { style: { display: "grid", gap: 10 } },
-    h(PflegeVerteilung, { m: k.m, personenImDienst: k.personenImDienst || [], qualGueltig: k.qualGueltig, heute: k.heute }),
-    h(PflegeNiveausPflege, { m: k.m, schreibe: pflegeNiveausSchreibeVon(k, register) }));
+    h(PflegeVerteilung, { m: k.m, personenImDienst: personen, qualGueltig: k.qualGueltig, heute: k.heute }),
+    befunde.map((b, i) => h("p", { key: `${b.regelId || "pq"}-${i}`, role: "note", style: { margin: 0 } }, `Hinweis: ${b.text}`)),
+    h(PflegeNiveausPflege, { m: k.m, schreibe: pflegeNiveausSchreibeVon(k, register) }),
+    h(ModulParameterPflege, { k, modul: "pflegequal" }));
 }

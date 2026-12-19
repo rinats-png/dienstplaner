@@ -326,8 +326,8 @@ describe("PQ-1 Verteilung nach Niveau, Betreuung gesondert (Q1 a, Q2 a)", () => 
 });
 
 describe("PQ-2 Q3 b: ohne hinterlegten Besetzungswert nur Kennzahl, kein Befund", () => {
-  it("das Modul hat keine Registerregel; die Verteilung ist eine Kennzahl (Q3 b bleibt eine Fachfrage)", () => {
-    expect(REGELN_BRANCHEN.some((r) => r.modul === "pflegequal")).toBe(false);
+  it("die Registerregel ist nur Mechanik (W21-P): ohne eingetragenen Mindestwert (Vorgabe 0) kein Befund; die Werte bleiben Fachfrage", () => {
+    expect(REGELN_BRANCHEN.filter((r) => r.modul === "pflegequal").map((r) => r.id)).toEqual(["PFLEGEQUAL-BESETZUNG-01"]);
     expect(modulVon("pflegequal").status).toBe("vorlaeufig");
   });
 });

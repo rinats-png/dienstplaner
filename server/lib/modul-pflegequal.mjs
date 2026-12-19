@@ -20,7 +20,10 @@
              Qualifikationen (pflegeQualAenderung, Umbenennen/Grundlage/Löschen).
      Q3 b    Keine verbindliche Besetzungsprüfung: die Personalbemessungswerte
              sind nicht festgelegt (Fachnachweis offen). Die Verteilung ist eine
-             Kennzahl, kein Befund.
+             Kennzahl. W21-P: Die Mechanik steht (pflegequalBefunde, Registerregel
+             PFLEGEQUAL-BESETZUNG-01): Der Betrieb trägt Mindestwerte (Fachkräfte,
+             Pflegekräfte je Dienst) als Moduleinstellung ein; 0 (Vorgabe) = keine
+             Prüfung. Ergebnis höchstens Hinweis, nie eine Sperre; keine Zahl im Code.
 
    Betriebsfeld `pflegeNiveaus` (Sachfeld, Liste mit id): je Niveau Name, Gruppe
    (fachkraft | assistenz | betreuung | sonstige), Versorgungsform und die
@@ -30,7 +33,8 @@
 
 /* AU-3 (Review #491): Vergleich „unverändert“ unabhängig von der Schlüsselreihenfolge (kein Duplikat; rein, kein Zyklus:
    branchenmodule.mjs importiert dieses Modul nicht). */
-import { gleich } from "./branchenmodule.mjs";
+import { gleich, modulAktiv, modulParameter, BRANCHENMODULE } from "./branchenmodule.mjs";
+import { REGELN_BRANCHEN, alsEinteilungsBefund } from "./branchenkatalog.mjs";
 
 export const PFLEGE_GRUPPEN = Object.freeze(["fachkraft", "assistenz", "betreuung", "sonstige"]);
 export const PFLEGE_VERSORGUNG = Object.freeze([null, "vollstationaer", "ambulant", "beides"]);
@@ -252,4 +256,69 @@ export function pflegeZusammen(neuM, altM) {
   const gespeichert = altM && typeof altM === "object" && Array.isArray(altM.pflegeNiveaus) ? altM.pflegeNiveaus : [];
   const f = pruefePflegeNiveaus(neuM.pflegeNiveaus, Array.isArray(neuM.qualifikationen) ? neuM.qualifikationen : [], gespeichert);
   return f ? { grund: f } : {};
+}
+
+const regelNach = (id) => {
+  const r = REGELN_BRANCHEN.find((x) => x.id === id);
+  if (!r) throw new Error(`${id} fehlt im Branchenkatalog.`);
+  return r;
+};
+
+/**
+ * Befunde zur Besetzung eines Dienstes nach Qualifikationsniveau (Q3 b): Fachkräfte und Pflegekräfte (ohne Betreuung) gegen
+ * die Mindestwerte des Betriebs (Moduleinstellung). Wert 0 oder fehlend = keine Prüfung; inaktives Modul = keine Befunde.
+ * Die Person (Einteilung, Vertretung oder Ersatzkandidat) zählt mit; wer ausfällt, steht nicht in `personen` (Ausfall).
+ * Ohne eingerichtete Niveaus: „offen“ (nicht bewertbar), kein Verstoß. Nur Hinweis, sperrt nie.
+ * @param {any} m
+ * @param {any} da
+ * @param {string} d
+ * @param {any} person
+ * @param {any[]} personen alle im Dienst
+ * @param {{ auswerten: (r: any, k: any) => any, qualGueltig: (m: any, p: any, qid: string, heute: string) => boolean, heute: string, module?: readonly any[] }} o
+ */
+export function pflegequalBefunde(m, da, d, person, personen, { auswerten, qualGueltig, heute, module = BRANCHENMODULE }) {
+  if (!person || !da || !modulAktiv(m, "pflegequal", module)) return [];
+  const par = modulParameter(m, "pflegequal", module);
+  const minF = Number.isInteger(par.mindestFachkraefte) ? par.mindestFachkraefte : 0;
+  const minP = Number.isInteger(par.mindestPflegekraefte) ? par.mindestPflegekraefte : 0;
+  if (minF <= 0 && minP <= 0) return [];
+  if (typeof auswerten !== "function" || typeof qualGueltig !== "function") throw new Error("pflegequalBefunde: Auswertung oder Qualifikationsprüfung fehlt.");
+  const roh = (Array.isArray(personen) ? personen : []).filter(istObjekt);
+  if (!roh.some((x) => x.id === person.id)) roh.push(person);
+  /* Jede Person höchstens einmal zählen (falls ein Aufrufer dieselbe Person mehrfach liefert). */
+  const gesehen = new Set();
+  const ist = roh.filter((x) => {
+    if (x.id === undefined || x.id === null) return true;
+    const k = String(x.id);
+    if (gesehen.has(k)) return false;
+    gesehen.add(k);
+    return true;
+  });
+  const wo = `Dienst ${String(da.name || da.id).slice(0, 40)}`;
+  const aus = [];
+  const hatNiveaus = Array.isArray(m && m.pflegeNiveaus) && m.pflegeNiveaus.some(istObjekt);
+  const rb = regelNach("PFLEGEQUAL-BESETZUNG-01");
+  if (!hatNiveaus) {
+    const f = alsEinteilungsBefund(rb, { zustand: "offen", text: `${wo}: Pflegeniveaus sind nicht eingerichtet — Besetzung nach Qualifikation nicht bewertbar` });
+    return f ? [f] : [];
+  }
+  /* Je Person die Einordnung (eine Person zählt in genau einem Niveau, wie pflegeVerteilung). */
+  const fach = [], pfleg = [];
+  for (const p of ist) {
+    const v = pflegeVerteilung(m, [p], { qualGueltig, heute });
+    if (v.fachkraefte > 0) fach.push({ id: p.id });
+    if (v.pflegekraefte > 0) pfleg.push({ id: p.id });
+  }
+  const pruefe = (min, liste, was) => {
+    if (min <= 0) return;
+    const r = { ...rb, bezeichnung: `Mindestbesetzung ${was}`, parameter: { anforderungen: [{ art: "anzahl", min }] } };
+    const e = auswerten(r, { personen: liste, datum: d });
+    if (e.status === "verletzt") {
+      const f = alsEinteilungsBefund(r, { ...e, text: `${wo}: ${liste.length} von ${min} ${was} besetzt` });
+      if (f) aus.push(f);
+    }
+  };
+  pruefe(minF, fach, "Fachkräften");
+  pruefe(minP, pfleg, "Pflegekräften");
+  return aus;
 }

@@ -75,7 +75,7 @@ import { urlaubskontenBereinigen } from "./urlaubsfristen.mjs";
    und das Modulprotokoll hängen am selben Lauf — siehe moduldatenFaellig unten. */
 import { NACHTRAG_FELD, nachtraegeKuerzen, anonymeKennungen } from "./plan-nachtrag-daten.mjs";
 import { BRANCHENMODULE, modulprotokollFaellig, MODULPROTOKOLL_FRIST, MODULDATEN_AUFBEWAHRUNG,
-  BEWACHV_FRISTTYPEN_BERECHENBAR } from "./branchenmodule.mjs";
+  BEWACHV_FRISTTYPEN_BERECHENBAR, bewachvFristtypVon } from "./branchenmodule.mjs";
 import { regelGeprueft } from "./regelstatus.mjs";
 import { faelleFaellig, faelleRaeumen } from "./krankmeldung.mjs";
 /* Rückgängig-Daten der Planvorschlag-Übernahme (WP-I7 Stufe 2): nach Datum (Monatsende + Nachfrist), unabhängig von den Fristen
@@ -389,7 +389,7 @@ function moduldatenFaellig(m, heuteIso, module, regel) {
   const geprueft = regelGeprueft(regel, { heute: String(heuteIso).slice(0, 10) });
   const bewachvFelder = new Set((module || []).flatMap((x) => (x && x.bewachvFrist === true && Array.isArray(x.personenfelder) ? x.personenfelder : [])));
   /* Vorerst nie wahr (BEWACHV_FRISTTYPEN_BERECHENBAR leer, M1): Stichtag Jahresende + N erst nach fachlicher Festlegung. */
-  const bewachvLoeschbar = !!regel && BEWACHV_FRISTTYPEN_BERECHENBAR.includes(regel.bewachvFristtyp);
+  const bewachvLoeschbar = (f) => BEWACHV_FRISTTYPEN_BERECHENBAR.includes(bewachvFristtypVon(regel, f));
   /** @type {Record<string, Set<string>>} */
   const raus = {};
   let anzahl = 0;
@@ -403,7 +403,7 @@ function moduldatenFaellig(m, heuteIso, module, regel) {
       const wert = inhalt[k];
       const tag = f === "rotationen" && istObjekt(wert) ? (typeof wert.bis === "string" ? wert.bis.slice(0, 10) : null) : tagVon(k);
       if (!tag || tag >= stichtag) continue;                    // unerwartete Form oder in der Frist: bleibt liegen
-      if (bewachvFelder.has(f) && !bewachvLoeschbar) { bewachvZurueck++; continue; } // ohne BewachV-Fristtyp: bleibt (T-08)
+      if (bewachvFelder.has(f) && !bewachvLoeschbar(f)) { bewachvZurueck++; continue; } // ohne BewachV-Fristtyp: bleibt (T-08)
       (raus[f] = raus[f] || new Set()).add(k);
       anzahl++;
     }

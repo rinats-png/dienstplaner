@@ -213,8 +213,15 @@ export const BRANCHENMODULE = Object.freeze([
   modul({ id: "pflegequal", merkmal: "pflegequal", name: "Pflegequalifikationen", pakete: ["pflege", "klinik"],
     beschreibung: "Qualifikationsniveaus und Betreuungskräfte nach § 43b SGB XI in der Besetzung je Dienst.",
     /* server/lib/modul-pflegequal.mjs: Niveaus als Sachfeld (Konfiguration, keine Personendaten). Betreuung wird getrennt
-       gezählt (Q2 a). Keine Registerregel: die Besetzungswerte sind offen (Q3 b). */
-    datenfelder: ["pflegeNiveaus"], sachfelder: ["pflegeNiveaus"], ausnahmeUi: true }),
+       gezählt (Q2 a). Q3 b (W21-P): Registerregel PFLEGEQUAL-BESETZUNG-01 mit Mindestwerten je Betrieb als Moduleinstellung;
+       die Werte sind offen (Fachnachweis), Vorgabe 0 = keine Prüfung, höchstens Hinweis. */
+    datenfelder: ["pflegeNiveaus"], sachfelder: ["pflegeNiveaus"], ausnahmeUi: true, regelIds: ["PFLEGEQUAL-BESETZUNG-01"],
+    parameter: {
+      mindestFachkraefte: { typ: "zahl", standard: 0, min: 0, max: 200, ganzzahl: true, vorlaeufig: true,
+        text: "Mindestzahl Fachkräfte je Dienst; 0 = keine Prüfung. Den Wert legt der Betrieb nach seinem Versorgungsvertrag fest." },
+      mindestPflegekraefte: { typ: "zahl", standard: 0, min: 0, max: 200, ganzzahl: true, vorlaeufig: true,
+        text: "Mindestzahl Pflegekräfte (Fachkräfte und Assistenz, ohne Betreuungskräfte) je Dienst; 0 = keine Prüfung." },
+    } }),
   /* Klinik */
   modul({ id: "bereitschaftsdienst", merkmal: "bereitschaftsdienst", name: "Bereitschaftsdienst und Rufbereitschaft mit Anrechnung",
     pakete: ["klinik"],
@@ -815,6 +822,42 @@ export const BEWACHV_FRISTTYPEN = Object.freeze(["ereignis", "vertragsende", "be
 /** Fristtypen, die der Lauf berechnen kann — vorerst keiner (M1): nichts berechenbar, nichts gelöscht. */
 export const BEWACHV_FRISTTYPEN_BERECHENBAR = Object.freeze([]);
 
+/**
+ * Fristtyp-Zuordnung je Datenfeld (T-08, W21-P): Die Regel AUFB-MODULDATEN-01 kann den Typ je Feld nennen
+ * (`bewachvFristtypen: { wachbuch: "ereignis" }`); `bewachvFristtyp` bleibt der Typ für alle übrigen Felder. Nur die Zuordnung
+ * (Mechanik): Welcher Typ für welche Unterlage gilt, ist fachlich offen und wird hier nie vorbelegt. Unbekannte Typen und
+ * Typen für Felder ohne `bewachvFrist`-Modul gelten als nicht zugeordnet (null).
+ * @param {any} regel
+ * @param {string} feld
+ * @returns {string | null}
+ */
+export function bewachvFristtypVon(regel, feld) {
+  if (!istObjekt(regel)) return null;
+  const je = istObjekt(regel.bewachvFristtypen) && hat(regel.bewachvFristtypen, feld) ? regel.bewachvFristtypen[feld] : undefined;
+  const typ = je !== undefined ? je : regel.bewachvFristtyp;
+  return typeof typ === "string" && BEWACHV_FRISTTYPEN.includes(typ) ? typ : null;
+}
+
+/**
+ * Prüft die Zuordnung einer Regel (Leerliste = stimmig): nur bekannte Typen, nur Felder von Modulen mit `bewachvFrist`.
+ * @param {any} regel
+ * @param {readonly BranchenModul[]} [liste]
+ * @returns {string[]}
+ */
+export function pruefeBewachvZuordnung(regel, liste = BRANCHENMODULE) {
+  const m = [];
+  if (!istObjekt(regel)) return m;
+  if (regel.bewachvFristtyp !== undefined && !BEWACHV_FRISTTYPEN.includes(regel.bewachvFristtyp)) m.push(`bewachvFristtyp „${String(regel.bewachvFristtyp).slice(0, 30)}“ ist unbekannt`);
+  if (regel.bewachvFristtypen === undefined) return m;
+  if (!istObjekt(regel.bewachvFristtypen)) return [...m, "bewachvFristtypen ist keine Zuordnung Feld → Fristtyp"];
+  const felder = new Set((liste || []).filter((x) => x && x.bewachvFrist === true).flatMap((x) => x.personenfelder || []));
+  for (const [f, t] of Object.entries(regel.bewachvFristtypen)) {
+    if (!felder.has(f)) m.push(`Feld „${f.slice(0, 30)}“ gehört keinem Bewachungsmodul`);
+    if (!BEWACHV_FRISTTYPEN.includes(t)) m.push(`Fristtyp „${String(t).slice(0, 30)}“ für Feld „${f.slice(0, 30)}“ ist unbekannt`);
+  }
+  return m;
+}
+
 /** Die Frist des Modulprotokolls in Monaten — die Regel, keine Übersteuerung je Betrieb (M1). */
 export function modulprotokollMonate(_m, regel = MODULPROTOKOLL_FRIST) {
   void _m;
@@ -1341,6 +1384,7 @@ export function pruefeModulRegistry(liste = BRANCHENMODULE, { regelIds = null } 
     const bekannt = regelIds || REGELN_BRANCHEN.map((r) => r.id);
     for (const r of x.regelIds || []) if (!bekannt.includes(r)) m.push(`${wo}: Regel ${r} steht nicht im Branchenkatalog`);
   }
+  m.push(...pruefeBewachvZuordnung(MODULDATEN_AUFBEWAHRUNG, liste));
   return m;
 }
 

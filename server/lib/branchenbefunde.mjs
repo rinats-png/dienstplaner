@@ -30,6 +30,7 @@ import { geteilterdienstBefunde } from "./modul-geteilterdienst.mjs";
 import { postenBefunde } from "./modul-posten.mjs";
 import { bereichsplanBefunde } from "./modul-bereichsplan.mjs";
 import { funktionsBefunde } from "./modul-funktionsdienst.mjs";
+import { pflegequalBefunde } from "./modul-pflegequal.mjs";
 
 /**
  * Die Befunde aktiver Branchenmodule zu Dienstart `da` am Tag `d`.
@@ -58,5 +59,7 @@ export function branchenBefunde(m0, da, d, { personenImDienst, nachtraege, perso
     ...(typeof qualGueltig === "function" ? postenBefunde(m, da, d, person, personen, { auswerten, qualGueltig, heute: heute || d, module }) : []),
     /* WP-19.8 (F2 a): Besetzung und Qualifikation im Funktionsbereich der Person — Hinweis, sperrt nie; ohne Einteilung der Person nichts. */
     ...(typeof qualGueltig === "function" ? funktionsBefunde(m, da, d, person, personen, { auswerten, qualGueltig, heute: heute || d, module }) : []),
+    /* W21-P (Q3 b): Besetzung nach Qualifikationsniveau gegen die Mindestwerte des Betriebs — leer (0) = keine Prüfung, nur Hinweis. */
+    ...(typeof qualGueltig === "function" ? pflegequalBefunde(m, da, d, person, personen, { auswerten, qualGueltig, heute: heute || d, module }) : []),
   ].map((b) => regelwertAnwenden(m, b, d));
 }

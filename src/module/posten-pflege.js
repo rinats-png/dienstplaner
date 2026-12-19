@@ -113,7 +113,7 @@ function PostenFeld({ objekt, posten, dienstarten, qualifikationen, einheiten, s
     h("label", { style: FELD }, "Name des Postens",
       h("input", { value: posten.name, maxLength: POSTEN_GRENZEN.textMax, style: EINGABE, onChange: (e) => setze({ name: e.target.value }) })),
     dienstarten.map((d) => h("label", { key: d.id, style: FELD }, `Soll im Dienst ${d.name || d.id}`,
-      h("input", { type: "number", min: 0, max: POSTEN_GRENZEN.sollMax, step: 1, style: EINGABE,
+      h("input", { type: "number", inputMode: "numeric", min: 0, max: POSTEN_GRENZEN.sollMax, step: 1, style: EINGABE,
         value: posten.soll && posten.soll[d.id] !== undefined ? posten.soll[d.id] : "",
         onChange: (e) => setze({ soll: sollSetzen(posten.soll, d.id, e.target.value === "" ? undefined : Number(e.target.value)) }) }))),
     qualifikationen.length > 0 && h("fieldset", { style: { margin: 0, display: "grid", gap: 4 } },

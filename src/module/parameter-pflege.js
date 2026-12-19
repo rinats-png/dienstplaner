@@ -18,14 +18,19 @@ import { BRANCHENMODULE, modulVon, modulAktiv, modulParameter, pruefeModulEinste
 import { RAHMEN, FELD, EINGABE, ZEILE, UEBERSCHRIFT, istObjekt, knopf, meldungZeile, statusZeile, useEntwurf } from "./modul-pflege.js";
 
 /** Module mit Parametermaske (Freigabe des Koordinators 03.12.2026: zuerst nur Kontimodelle; W56 04.12.2026: das
-    Kontrollintervall des Wachbuchs, W5-b — ganze Minuten, Vorgabe 0 = aus). */
-export const PARAMETER_MASKE = Object.freeze(["kontimodelle", "wachbuch"]);
+    Kontrollintervall des Wachbuchs, W5-b — ganze Minuten, Vorgabe 0 = aus; W21-P: die Mindestbesetzung
+    der Pflegequalifikation, Q3 b — Vorgabe 0 = keine Prüfung). */
+export const PARAMETER_MASKE = Object.freeze(["kontimodelle", "wachbuch", "pflegequal"]);
 
 /** Bezeichnungen der Felder; die Erläuterung kommt aus der Registry (`text`). */
 const NAMEN = Object.freeze({
   kontimodelle: Object.freeze({
     sollWochenstunden: "Vertragliche Wochenarbeitszeit (Stunden)",
     stundenJeFreischicht: "Dauer einer Freischicht (Stunden)",
+  }),
+  pflegequal: Object.freeze({
+    mindestFachkraefte: "Mindestzahl Fachkräfte je Dienst (0 = keine Prüfung)",
+    mindestPflegekraefte: "Mindestzahl Pflegekräfte je Dienst (0 = keine Prüfung)",
   }),
   wachbuch: Object.freeze({
     kontrollIntervallMinuten: "Längste Zeit zwischen zwei Kontrollgängen (Minuten, 0 = keine Meldung)",
@@ -126,7 +131,7 @@ export function ModulParameterPflege({ k, modul, liste = BRANCHENMODULE }) {
     h("div", { style: { display: "grid", gap: 8, marginTop: 4 } },
       felder.map((f) => h("label", { key: f.schluessel, style: FELD },
         h("span", null, f.name),
-        h("input", { type: "number", inputMode: "decimal", value: eingaben[f.schluessel] ?? "",
+        h("input", { type: "number", inputMode: f.schema.ganzzahl === false ? "decimal" : "numeric", value: eingaben[f.schluessel] ?? "",
           min: f.schema.min, max: f.schema.max, step: f.schema.ganzzahl === false ? "any" : 1, style: EINGABE,
           onChange: (e) => { const v = e.target.value; setEingaben((x) => ({ ...x, [f.schluessel]: v })); setFehler(""); setStatus(""); } }),
         f.schema.text ? h("small", null, `${f.schema.text} Vorgabe ${anzeige(f.schema.standard)}, erlaubt ${anzeige(f.schema.min)} bis ${anzeige(f.schema.max)}.`) : null)),

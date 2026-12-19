@@ -126,7 +126,7 @@ export function BereichsPflege({ m, einheitId, schreibe }) {
         h("input", { value: b.name, maxLength: BEREICH_GRENZEN.textMax, style: EINGABE,
           onChange: (e) => setEntwurf(bereichAendern(entwurf, einheitId, b.id, { name: e.target.value })) })),
       dienstarten.map((d) => h("label", { key: d.id, style: FELD }, `Soll im Dienst ${d.name || d.id}`,
-        h("input", { type: "number", min: 0, max: BEREICH_GRENZEN.sollMax, step: 1, style: EINGABE,
+        h("input", { type: "number", inputMode: "numeric", min: 0, max: BEREICH_GRENZEN.sollMax, step: 1, style: EINGABE,
           value: b.soll && b.soll[d.id] !== undefined ? b.soll[d.id] : "",
           onChange: (e) => setEntwurf(bereichAendern(entwurf, einheitId, b.id, { soll: bereichSollSetzen(b.soll, d.id, e.target.value === "" ? undefined : Number(e.target.value)) })) }))),
       istRettungsprofil(m) && h(FunktionenPflege, { m, bereich: b,
