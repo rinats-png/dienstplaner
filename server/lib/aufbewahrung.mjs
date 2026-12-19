@@ -322,14 +322,39 @@ export function aufbewahrungGeaendert(vorher) {
 }
 
 /**
+ * Ist `s` ein echter Kalendertag `JJJJ-MM-TT` (1970–2999, Schaltjahr exakt, ohne Nachsatz)?
+ * @param {any} s @returns {boolean}
+ */
+export function kalenderTagGueltig(s) {
+  if (typeof s !== "string") return false;
+  const t = /^(\d{4})-(\d{2})-(\d{2})$/.exec(s);
+  if (!t) return false;
+  const j = Number(t[1]), mo = Number(t[2]), d = Number(t[3]);
+  if (j < 1970 || j > 2999) return false;
+  const dt = new Date(Date.UTC(j, mo - 1, d));
+  return dt.getUTCFullYear() === j && dt.getUTCMonth() === mo - 1 && dt.getUTCDate() === d;
+}
+
+/**
+ * Extrahiert einen echten Kalendertag `JJJJ-MM-TT` aus einem reinen Datum oder ISO-Zeitstempel (`JJJJ-MM-TTTHH:MM...`),
+ * sonst null. Nachsatz bei reinem Datum (z. B. `"2023-01-01abc"`) wird abgewiesen.
+ * @param {any} x @returns {string | null}
+ */
+const kalenderTagAus = (x) => {
+  if (typeof x !== "string") return null;
+  const t = /^(\d{4}-\d{2}-\d{2})(?:$|T(?:[01]\d|2[0-3]):[0-5]\d)/.exec(x);
+  return t && kalenderTagGueltig(t[1]) ? t[1] : null;
+};
+
+/**
  * A32 (nur Vorschau, ohne Löschwirkung): Der Tag, ab dem ein Eintrag des Bestätigungsprotokolls (`m.bestaetigungen`) aus
- * der Frist laufen könnte: der späteste der Tage, die er trägt (Zeit der Bestätigung, Einsatztag, Ende/Beginn des Zeitraums).
- * Ohne erkennbaren Tag null — solche Einträge zählen nicht (lieber mitschleppen als still löschen).
+ * der Frist laufen könnte: der späteste gültige Kalendertag, den er trägt (Zeit der Bestätigung, Einsatztag, Ende/Beginn
+ * des Zeitraums). Ohne erkennbaren Tag null — solche Einträge zählen nicht (lieber mitschleppen als still löschen).
  * @param {any} e @returns {string | null}
  */
 export function bestaetigungTag(e) {
   if (!e || typeof e !== "object") return null;
-  const tage = [e.zeit, e.datum, e.bis, e.von].map((x) => String(x || "").slice(0, 10)).filter((x) => /^\d{4}-\d{2}-\d{2}$/.test(x));
+  const tage = [e.zeit, e.datum, e.bis, e.von].map(kalenderTagAus).filter((x) => x !== null);
   return tage.length ? tage.sort().at(-1) ?? null : null;
 }
 
@@ -337,11 +362,14 @@ export function bestaetigungTag(e) {
  * A32 (nur Zählen): Wie viele Einträge des Bestätigungsprotokolls lägen vor dem Plandaten-Stichtag? Rein lesend und
  * bewusst NICHT Teil von `vorschau().gesamt`, `raeumen` oder des Berichtstexts: Die Frist des Protokolls (§ 16 Abs. 2 ArbZG
  * nennt zwei Jahre für Arbeitszeitnachweise) ist vom Betreiber/Recht noch nicht freigegeben; es wird nichts gelöscht.
+ * Ungültiges `heuteIso` liefert fail-closed 0 (kein RangeError in `minusMonate`).
  * @param {any} m @param {string} heuteIso @returns {number}
  */
 export function bestaetigungenFaellig(m, heuteIso) {
   if (!m || !Array.isArray(m.bestaetigungen)) return 0;
-  const grenze = stichtage(m, heuteIso).plan;
+  const heute = kalenderTagAus(heuteIso);
+  if (!heute) return 0;
+  const grenze = stichtage(m, heute).plan;
   return m.bestaetigungen.filter((e) => { const tag = bestaetigungTag(e); return tag !== null && tag < grenze; }).length;
 }
 

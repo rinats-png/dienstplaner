@@ -21,7 +21,7 @@ import path from "node:path";
 import { stat } from "node:fs/promises";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { bestandLesenStreng } from "../server/lib/bestand.mjs";
-import { vorschau, stichtage, aufbewahrungFehler, bestaetigungenFaellig } from "../server/lib/aufbewahrung.mjs";
+import { vorschau, stichtage, aufbewahrungFehler, bestaetigungenFaellig, kalenderTagGueltig } from "../server/lib/aufbewahrung.mjs";
 import { sicherungsPlan } from "../server/lib/datenschutzlauf.mjs";
 import { kontingent } from "../server/lib/sicherungen.mjs";
 import { LOESCHREGELN, regelStatus, loeschtRegel, gesperrteArten } from "../server/lib/loeschregeln.mjs";
@@ -132,8 +132,10 @@ export async function main(argv, { aus = (/** @type {string} */ s) => process.st
     let stichtag = null;
     const si = args.indexOf("--stichtag");
     if (si >= 0) { stichtag = args[si + 1]; args.splice(si, 2); }
-    if (args.length !== 1 || args[0].startsWith("--") || (stichtag !== null && !/^\d{4}-\d{2}-\d{2}$/.test(String(stichtag))))
+    if (args.length !== 1 || args[0].startsWith("--"))
       throw new ErkennungsFehler("Aufruf: node werkzeug/datenschutzlauf-zaehlvorschau.mjs <Sicherung oder Kopie> [--stichtag JJJJ-MM-TT]", AUSGANG.FEHLER);
+    if (stichtag !== null && !kalenderTagGueltig(stichtag))
+      throw new ErkennungsFehler("Ungültiger Stichtag (--stichtag): erwartet wird ein gültiger Kalendertag JJJJ-MM-TT (1970–2999).", AUSGANG.FEHLER);
     const istSicherung = await stat(path.join(path.resolve(args[0]), "MANIFEST.json")).then(() => true, () => false);
     let ein;
     try { ein = await eingabeBestimmen(istSicherung ? { sicherung: args[0], env } : { daten: args[0], kopie: true, env }); }
