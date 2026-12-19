@@ -48,6 +48,7 @@
    ========================================================================== */
 
 import { luecken, lueckeUeber } from "./beschaeftigung.mjs";
+import { gueltigesDatum } from "./schichtmodell-kern.mjs";
 
 export const KONTEN_FELD = "urlaubskonten";
 export const EINSTELLUNG_FELD = "urlaubsfristen";
@@ -65,8 +66,7 @@ export const HINWEIS_VORLAUF_STANDARD = 92;
 /** Ereignisse, die eine spätere Stornierung aufheben darf (Hinweise und Kenntnisnahmen bleiben als Nachweis stehen). */
 export const STORNIERBAR = Object.freeze(["aufteilung", "uebernahme", "korrektur", "uebertragungsgrund", "arbeitsunfaehigkeit", "verfall", "halbtag"]);
 
-const TAG = /^\d{4}-(0[1-9]|1[0-2])-(0[1-9]|[12]\d|3[01])$/;
-const istTag = (s) => typeof s === "string" && TAG.test(s);
+const istTag = gueltigesDatum;
 const istObjekt = (x) => !!x && typeof x === "object" && !Array.isArray(x);
 const r2 = (x) => Math.round(x * 100) / 100;
 const zahl = (x) => typeof x === "number" && Number.isFinite(x);
@@ -565,7 +565,7 @@ export function urlaubsfristenRechnen({ einstellung, stichtag, bisJahr, anspruec
                 : "Kein erfüllter Hinweis vor Beginn der Arbeitsunfähigkeit: kein Verfall nach 15 Monaten (BAG 9 AZR 401/19)."] };
           p.pruefen.push("Langandauernde Arbeitsunfähigkeit: Frist gesondert prüfen.");
           if (!moeglich) { kette.push({ ...s, ergebnis: "erhalten" }); naechste = null; break; }
-          if (d15 > stichtag) { kette.push({ ...s, ergebnis: "offen" }); naechste = { am: d15, regel: "arbeitsunfaehigkeit", fehlt: [], mitwirkungNoetig: false }; break; }
+          if (d15 >= stichtag) { kette.push({ ...s, ergebnis: "offen" }); naechste = { am: d15, regel: "arbeitsunfaehigkeit", fehlt: [], mitwirkungNoetig: false }; break; }
           kette.push({ ...s, ergebnis: "verfallReif", abgedeckt: restAm(d15, p.schluessel) }); break;
         }
         const ende = auEnde(D);

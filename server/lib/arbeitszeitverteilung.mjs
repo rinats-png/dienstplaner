@@ -29,18 +29,18 @@ import { zeitraumImJahr } from "./beschaeftigung.mjs";
 import { dow } from "./schutzpruefung.mjs";
 import { feiertag } from "./feiertage.mjs";
 import { einheitAm, landFuerEinheit, ohneSchichtfolge, schichtmodellWirkungAm, schichtmodellLageAm } from "./fachpruefung.mjs";
+import { gueltigesDatum } from "./schichtmodell-kern.mjs";
 
 export const AZV_FELD = "arbeitszeitverteilung";
 export const AZV_UNGUELTIG_CODE = "ARBEITSZEITVERTEILUNG_UNGUELTIG";
 export const AZV_MAX_EINTRAEGE = 60;
-const TAG_RE = /^\d{4}-(0[1-9]|1[0-2])-(0[1-9]|[12]\d|3[01])$/;
 const istObjekt = (x) => !!x && typeof x === "object" && !Array.isArray(x);
 
 /** Fehlertext für einen Eintrag, sonst null. @param {any} e @returns {string | null} */
 export function azvEintragFehler(e) {
   if (!istObjekt(e)) return "Ein Eintrag der Arbeitszeitverteilung hat keine gültige Form.";
   if (Object.keys(e).some((k) => !["ab", "tage", "stunden"].includes(k))) return "Die Arbeitszeitverteilung enthält ein unbekanntes Feld.";
-  if (typeof e.ab !== "string" || !TAG_RE.test(e.ab)) return "Die Arbeitszeitverteilung braucht ein gültiges Datum „gilt ab“.";
+  if (!gueltigesDatum(e.ab)) return "Die Arbeitszeitverteilung braucht ein gültiges Datum „gilt ab“.";
   const t = e.tage;
   if (!Array.isArray(t) || !t.length || t.length > 7 || t.some((x) => !Number.isInteger(x) || x < 0 || x > 6) || new Set(t).size !== t.length)
     return "Die Arbeitszeitverteilung braucht mindestens einen Arbeitstag (Montag bis Sonntag, jeder höchstens einmal).";

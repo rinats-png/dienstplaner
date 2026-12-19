@@ -1,7 +1,7 @@
 /* Urlaubsübertrag und Fristen (Betreiberauftrag 13.12.2026, 13 Uhr): reine Rechnung, feste Stichtage, keine Uhr. */
 import { describe, it, expect } from "vitest";
 import { urlaubsfristenRechnen, einstellungVon, einstellungFehler, wirksameEreignisse, verfallPruefen, hinweisEntwurf,
-  EREIGNIS_FORMEN, monatsende } from "../server/lib/urlaubsfristen.mjs";
+  verbrauchAusTagen, EREIGNIS_FORMEN, monatsende } from "../server/lib/urlaubsfristen.mjs";
 
 const EIN = { ab: 2027, tilgung: "fruehesteFrist", hinweisVorlaufTage: 92, regeln: {} };
 const tage = (von, n) => Array.from({ length: n }, (_, i) => ({ datum: new Date(Date.UTC(+von.slice(0, 4), +von.slice(5, 7) - 1, +von.slice(8, 10) + i)).toISOString().slice(0, 10), tage: 1 }));
@@ -169,6 +169,16 @@ describe("Langandauernde Arbeitsunfähigkeit", () => {
     expect(x.kette[0].ergebnis).toBe("uebertragen");
     expect(x.naechsteFrist.am).toBe("2028-12-31");
   });
+  it("15-Monats-Frist am Fristtag selbst noch offen, erst ab dem Folgetag verfallReif (wie reguläre Fristen)", () => {
+    const au = ev("arbeitsunfaehigkeit", "2027-02-01", { vonTag: "2026-11-01", bisTag: null, nachweis: true, langandauernd: true });
+    const amTag = p(rechne({ stichtag: "2029-03-31", bisJahr: 2029, ereignisse: [au] }), 2027, "unbestimmt");
+    expect(amTag.kette.at(-1)).toMatchObject({ frist: "2029-03-31", regel: "arbeitsunfaehigkeit", ergebnis: "offen" });
+    expect(amTag.verfallReif).toEqual([]);
+    expect(amTag.naechsteFrist).toMatchObject({ am: "2029-03-31", regel: "arbeitsunfaehigkeit" });
+    const danach = p(rechne({ stichtag: "2029-04-01", bisJahr: 2029, ereignisse: [au] }), 2027, "unbestimmt");
+    expect(danach.kette.at(-1)).toMatchObject({ frist: "2029-03-31", regel: "arbeitsunfaehigkeit", ergebnis: "verfallReif" });
+    expect(danach.verfallReif).toEqual([{ frist: "2029-03-31", tage: 30, regel: "arbeitsunfaehigkeit" }]);
+  });
 });
 
 describe("§ 9 BUrlG, Austritt, Arbeitszeitmodell", () => {
@@ -230,6 +240,14 @@ describe("Feststellung, Korrektur und Historie", () => {
     expect(EREIGNIS_FORMEN.kenntnisnahme({ hinweisId: "h1", weg: "unterschrift" })).toMatch(/Nachweis/);
     expect(EREIGNIS_FORMEN.kenntnisnahme({ hinweisId: "h1", weg: "app" })).toBe(null);
     expect(EREIGNIS_FORMEN.hinweis({ posten: [{ jahr: 2027, tage: 3, fristEnde: "2027-12-31" }], aufforderung: true, belehrung: true, kanal: "papier" })).toBe(null);
+    for (const d of ["2026-02-30", "2026-02-29", "2026-04-31"]) {
+      expect(EREIGNIS_FORMEN.halbtag({ datum: d })).toBeTruthy();
+      expect(EREIGNIS_FORMEN.arbeitsunfaehigkeit({ vonTag: d, bisTag: null, nachweis: true, langandauernd: false })).toBeTruthy();
+      expect(EREIGNIS_FORMEN.hinweis({ posten: [{ jahr: 2027, tage: 3, fristEnde: d }], aufforderung: true, belehrung: true, kanal: "papier" })).toBeTruthy();
+      expect(verbrauchAusTagen([d])).toEqual([]);
+    }
+    expect(EREIGNIS_FORMEN.halbtag({ datum: "2024-02-29" })).toBe(null);
+    expect(verbrauchAusTagen(["2024-02-29", "2026-02-30"])).toEqual([{ datum: "2024-02-29", tage: 1 }]);
     expect(monatsende(2027, 3)).toBe("2028-03-31");
   });
 });
