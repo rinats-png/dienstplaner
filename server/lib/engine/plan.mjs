@@ -13,6 +13,7 @@ import { istEntwurfstag } from "../planfreigabe.mjs";
 import { dim_, pad, addDays, dow, istNachtdienst } from "../regelwerk.mjs";
 import { istVerfuegbar, zeitraumMonat, IST_NICHT_VERFUEGBAR, zeitraumBisMonat, istZeitFuer, ungeplanterDienst } from "../istdaten.mjs";
 import { gewertet } from "../lohnrechnung.mjs";
+import { bereitschaftMonatsMinuten } from "../modul-bereitschaftsdienst.mjs";
 import { heute } from "./zeit.mjs";
 import { kontoAbAus, kontobasis, kontobeginn, monatsende } from "../stundenkonto-beginn.mjs";
 import { jahresAnfang, geraeumtVor } from "../stundenkonto-uebertrag.mjs";
@@ -209,7 +210,14 @@ export function istStunden(m, p, ym) {
     /* Abgeschlossener Monat: Nachtstunden und Nachtdienste wie zum Abschluss (Nachtfenster von damals, M-neu-2). */
     const fm = eingefrorenerMonat(m, p, ym);
     /* Kennzeichen „Arbeitszeitverteilung ungeklärt“ (2026-12-12) nur, wo es Tage gibt — sonst bleibt das Ergebnis wie bisher. */
-    const vo = verteilungOffen ? { verteilungOffen } : {};
+    const vo = /** @type {any} */ (verteilungOffen ? { verteilungOffen } : {});
+    /* Bereitschaft (Modul bereitschaftsdienst, W20): Arbeitszeit der Bereitschaft im Monat als eigene Angabe NEBEN dem Ist — nicht in
+       gesamt (Konto, Lohn und Export bleiben unberührt, bis der Betreiber die Anrechnung festlegt). Ohne Modul oder Einträge fehlt der Schlüssel. */
+    const bd = bereitschaftMonatsMinuten(m, p.id, ym);
+    if (bd.minuten || bd.ungeklaert) {
+      vo.bereitschaftArbeitszeit = Math.round(bd.minuten / 60 * 100) / 100;
+      if (bd.ungeklaert) vo.bereitschaftOhneStufe = bd.ungeklaert;
+    }
     if (fm && Array.isArray(fm.z)) { nacht = Number(fm.z[0]) || 0; naechte = Number(fm.nn) || 0; }
     /* Schema 3 (WP-16, Nachtrag dritter Review N-d): die Summen wie zum Abschluss gerechnet — eine spätere Änderung an
        Anrechnungsfaktor oder Entgeltstatus (Code-Konstanten) ändert den abgeschlossenen Monat nicht. */

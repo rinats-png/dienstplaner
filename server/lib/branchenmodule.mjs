@@ -218,7 +218,7 @@ export const BRANCHENMODULE = Object.freeze([
   /* Klinik */
   modul({ id: "bereitschaftsdienst", merkmal: "bereitschaftsdienst", name: "Bereitschaftsdienst und Rufbereitschaft mit Anrechnung",
     pakete: ["klinik"],
-    beschreibung: "Bereitschaftsstufen mit Anrechnungsfaktor und Inanspruchnahme. Eine wöchentliche Höchstarbeitszeit einschließlich Bereitschaft stellt die Leitung als betriebliche Grenze mit Grundlage (Tarifvertrag oder Betriebsvereinbarung) ein; sie wird erfasst, aber noch nicht geprüft. Die Anrechnung wird berechnet, fließt aber noch nicht ins Stundenkonto.",
+    beschreibung: "Bereitschaftsstufen mit Anrechnungsfaktor und Inanspruchnahme. Eine wöchentliche Höchstarbeitszeit einschließlich Bereitschaft stellt die Leitung als betriebliche Grenze mit Grundlage (Tarifvertrag oder Betriebsvereinbarung) ein; sie wird in der Planprüfung als Hinweis geprüft. Die Anrechnung wird berechnet und neben dem Ist angezeigt, fließt aber noch nicht in das Stundenkonto.",
     /* server/lib/modul-bereitschaftsdienst.mjs: Stufen (Sachfeld, R1 a) und Dienste je Person und Tag (Personenfeld,
        Verfasser- und Zeitbezug; Berichtigung gibt es nicht, nur Löschung). Keine Opt-out-Daten (R3 offen). */
     datenfelder: ["bereitschaftStufen", "bereitschaft"], sachfelder: ["bereitschaftStufen"], personenfelder: ["bereitschaft"],
@@ -226,12 +226,11 @@ export const BRANCHENMODULE = Object.freeze([
     regelIds: ["BEREIT-HOECHST-01"],
     parameter: {
       hoechstArbeitszeitStunden: { typ: "zahl", standard: 0, min: 0, max: 168, ganzzahl: false, vorlaeufig: true,
-        text: "Höchstarbeitszeit je Woche einschließlich Bereitschaft, wird erfasst, aber noch nicht geprüft; 0 = keine Grenze (Vorgabe des Betriebs, R4 offen).",
+        text: "Höchstarbeitszeit je Woche einschließlich Bereitschaft, wird als Hinweis geprüft; 0 = keine Grenze (Vorgabe des Betriebs, R4 offen).",
         /* E-3 (2026-12-03): nur mit Grundlage; nie über 48 h je Woche — § 7 Abs. 8 ArbZG (Durchschnitt), ein Opt-out nach § 7 Abs. 2a
            (schriftliche Einwilligung je Person) ist nicht abgebildet. */
         grundlage: { gesetzMax: 48, bezeichnung: "Höchstarbeitszeit je Woche einschließlich Bereitschaft",
-          /* W251: bereitschaftHoechstBefunde ist nirgends angeschlossen (Rechenregel offen). Beim Anschließen entfernen. */
-          nichtGeprueft: true,
+          /* W20: angeschlossen — bereitschaftWochenBefunde in der Planprüfung (engine/befunde.mjs), Hinweis, nie Sperre. */
           gesetzText: "höchstens 48 h je Woche (§ 7 Abs. 8 ArbZG; ein Opt-out nach § 7 Abs. 2a ArbZG ist nicht abgebildet)" } },
     } }),
   modul({ id: "geteilterdienst", merkmal: "geteilterdienst", name: "Geteilte Dienste", pakete: ["klinik"],

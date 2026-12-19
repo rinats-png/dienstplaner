@@ -203,7 +203,7 @@ export function paketkosten(ids, paketeFrei = 0, liste = BRANCHENMODULE, freigab
   const v = preisversion(versionId);
   /* Preis aus der Version (des Vertrags; im Angebot die aktuelle). */
   const alle = PAKETE_ROH.filter((p) => !p.pflicht && (ids || []).includes(p.id))
-    .map((p) => ({ ...mitModulstand(p), aufpreis: v.pakete[p.id] }));
+    .map((p) => ({ ...mitModulstand(p, liste, freigaben), aufpreis: v.pakete[p.id] }));
   const zaehlt = (id) => !pilot && paketBuchbar(id, liste, freigaben) && abrechenbar(id);
   /* Die Rechnung der Pakete steht nur in server/lib/preise.mjs (paketPosten); hier wird sie in die Gruppen der Anzeige sortiert.
      P-4: ein Paket, das ein anderes BERECHNETES Paket enthält (Klinik → Pflege), kostet nichts und belegt keinen

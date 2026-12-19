@@ -18,7 +18,8 @@ import { vertragSchluessel } from "./vertragsstatus-ablage.mjs";
 import { preisRechnen, preisversion, preisversionImMonat, tarifImMonat, tarifWechseln, rabattEingaben, AKTUELLE_PREISVERSION,
   PREISVERSION_CODE, TARIFWECHSEL_CODE } from "./preise.mjs";
 import { intelligenceBuchung, intelligenceImMonat, intelligenceRechnungsEingaben, intelligenceBuchungFehler } from "./intelligence-buchung.mjs";
-import { PAKET_FREIGABEN } from "./paketstand.mjs";
+import { PAKET_FREIGABEN, paketBekannt, paketBuchbar } from "./paketstand.mjs";
+import { BRANCHENMODULE } from "./branchenmodule.mjs";
 import { einheitAm } from "./fachpruefung.mjs";
 
 export const SELBSTBUCHUNG_FREIGEGEBEN = false;
@@ -56,14 +57,19 @@ export function monatsRechnung(m, monat, heute) {
 }
 
 /** Warum dieser Betrieb nicht selbst buchen kann (Nr. 67 „Gesonderte Betreiberfreigabe“), sonst null. */
-export function sonderfall(m, heute, freigaben = PAKET_FREIGABEN) {
+export function sonderfall(m, heute, freigaben = PAKET_FREIGABEN, registry = BRANCHENMODULE) {
   const pg = objekt(m.preisgestaltung) ? m.preisgestaltung : {};
   const monat = heute.slice(0, 7);
   if (pg.sonderpreis || Number(m.rabattGrund) > 0) return "Für diesen Vertrag gilt ein individueller Preis oder Rabatt.";
   if ((typeof pg.freiBis === "string" && pg.freiBis >= heute) || liste(pg.aussetzungen).some((a) => String(a.bis || a.von) >= monat))
     return "Für diesen Vertrag gilt eine Kulanzvereinbarung.";
   if (pg.pilot) return "Für diesen Vertrag läuft ein Pilotbetrieb.";
-  if (Array.isArray(m.pakete) && m.pakete.length && Object.keys(freigaben).length) return "Verträge mit Branchenpaketen bearbeitet der Betreiber.";
+  /* W20: Gesperrt wird nur, wo die Selbstbuchung einen falschen Preis zeigte: monatsRechnung kennt keine Paketpositionen.
+     Das trifft ein Paket, das berechnet wird (Zustand 5) — oder eine unbekannte Kennung (fail-closed), sobald überhaupt eine
+     Betreiberfreigabe besteht. Pakete unter Zustand 1–4 werden nicht berechnet (G9) und ändern den Gesamtpreis nicht; ohne
+     Freigabe (heute) bleibt es wie bisher unverändert. Die Gates (SELBSTBUCHUNG_FREIGEGEBEN, Vertragsdaten) bleiben davon unberührt. */
+  if (Array.isArray(m.pakete) && Object.keys(freigaben).length
+    && m.pakete.some((id) => !paketBekannt(id) || paketBuchbar(id, registry, freigaben))) return "Verträge mit berechneten Branchenpaketen bearbeitet der Betreiber.";
   return null;
 }
 
@@ -77,14 +83,14 @@ const sonderNein = (grund) => nein("BETREIBERFREIGABE", grund, true);
  * Rechnet eine Buchung, ohne zu schreiben. auftrag: { bereich: "tarif"|"intelligence"|"credits", zu? }
  * (zu: Tarifkennung; bei intelligence null = kündigen). Ergebnis ok: { felder (Änderung am Betrieb), ab, von, zu, preisAlt, preisNeu }.
  * @param {any} m @param {any} auftrag
- * @param {{ heute: string, von: string, tarifwechsel: boolean }} k
+ * @param {{ heute: string, von: string, tarifwechsel: boolean, freigaben?: any, registry?: readonly any[] }} k   freigaben/registry: Einspritzung für Prüfungen
  * @returns {any}
  */
-export function buchungRechnen(m, auftrag, { heute, von, tarifwechsel }) {
+export function buchungRechnen(m, auftrag, { heute, von, tarifwechsel, freigaben = PAKET_FREIGABEN, registry = BRANCHENMODULE }) {
   const { bereich, zu } = auftrag || {};
   const jetzt = heute.slice(0, 7);
   const ab = bereich === "credits" ? jetzt : monatNach(jetzt);
-  const sonder = sonderfall(m, heute);
+  const sonder = sonderfall(m, heute, freigaben, registry);
   if (sonder) return sonderNein(sonder);
   if (preisversionImMonat(m, ab) !== AKTUELLE_PREISVERSION)
     return sonderNein("Dieser Vertrag hat noch eine ältere Preisversion. Den Umstieg bearbeitet der Betreiber.");
