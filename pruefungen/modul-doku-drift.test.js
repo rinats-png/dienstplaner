@@ -83,8 +83,10 @@ describe("Registry-Beschreibungen", () => {
       expect(beschreibung(id)).toMatch(/betriebliche Grenze mit Grundlage \(Tarifvertrag oder Betriebsvereinbarung\)/);
       expect(beschreibung(id)).not.toMatch(/gesetzlich/i);
     }
-    /* W251: Die Wochenhöchstzeit ist nicht angeschlossen; die Beschreibung muss das sagen, solange das so ist. */
-    expect(beschreibung("bereitschaftsdienst")).toMatch(/noch nicht geprüft/);
+    /* W20: Die Wochenhöchstzeit ist an die Planprüfung angeschlossen (Hinweis); die Anrechnung fließt noch nicht ins Konto. */
+    expect(beschreibung("bereitschaftsdienst")).toMatch(/in der Planprüfung als Hinweis geprüft/);
+    expect(beschreibung("bereitschaftsdienst")).toMatch(/fließt aber noch nicht in das Stundenkonto/);
+    expect(beschreibung("bereitschaftsdienst")).not.toMatch(/noch nicht geprüft/);
   });
 });
 

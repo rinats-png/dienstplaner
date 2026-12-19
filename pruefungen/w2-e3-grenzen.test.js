@@ -321,13 +321,13 @@ describe("W251 Höchstspanne in der Planprüfung", () => {
     expect(spanne(betrieb({ ...geteilt(12, TV), an: false }))).toEqual([]);
     expect(spanne({ ...betrieb(geteilt(12, TV)), pakete: [] })).toEqual([]);
   });
-  it("Bereitschaft: die Maske sagt „noch nicht geprüft“, die Höchstspanne nicht", () => {
+  it("Bereitschaft (seit W20 angeschlossen) und Höchstspanne: die Maske sagt nirgends „noch nicht geprüft“", () => {
     const html = (id) => {
       const m = branchenbestand({ pakete: ["klinik"], branchenmodule: { [id]: { an: true } } }).mandanten[0];
       return renderToStaticMarkup(h(BranchenModule, { sitz: { mandant: m, person: m.personen[0], rolle: "leitung" },
         akt: new Proxy({}, { get: () => () => undefined }), darf: () => true }));
     };
-    expect(html("bereitschaftsdienst")).toContain("Wird erfasst, aber noch nicht geprüft");
+    expect(html("bereitschaftsdienst")).not.toContain("Wird erfasst, aber noch nicht geprüft");
     expect(html("geteilterdienst")).not.toContain("Wird erfasst, aber noch nicht geprüft");
   });
 });

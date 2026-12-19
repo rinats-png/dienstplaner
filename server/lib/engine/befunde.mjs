@@ -10,6 +10,7 @@ import { addDays, aufgabeGedeckt, aufgabeSchwere, ersatzruhetage, alterAm, pause
 import { kannMerkmal } from "../paketliste.mjs";
 import { geteiltInaktivZusammenfassung, geteiltSpanneBefund } from "../modul-geteilterdienst.mjs";
 import { regelwertAnwenden } from "../branchenmodule.mjs";
+import { bereitschaftWochenBefunde } from "../modul-bereitschaftsdienst.mjs";
 import { anlagenPruefBefunde } from "../modul-anlagen.mjs";
 import { addMonate, pruefeRegel } from "../regelbaukasten.mjs";
 import { n1 } from "./textformat.mjs";
@@ -104,6 +105,8 @@ export function pruefen(m, von, bis) {
     /* Grenze der Ruhezeit: nie unter 11 h, fehlend oder ungültig 11 h (ruhezeitLage, Betreiberentscheidung 2026-11-29). */
     const ruheLage = ruhezeitLage((m.einstellungen || {}).ruhezeit);
     const ruheHinweis = ruheLage.hinweis ? ` — ${ruheLage.hinweis}` : "";
+    /* Personen mit Bereitschaftseintrag (einmal gelesen; W20, Höchstarbeitszeit einschließlich Bereitschaft). */
+    const bereitschaftPersonen = new Set(m.bereitschaft && typeof m.bereitschaft === "object" ? Object.keys(m.bereitschaft).map((k) => k.slice(0, k.lastIndexOf("|"))) : []);
     for (const p of m.personen) {
       /* Je Person jeden Tag nur einmal rechnen: Ruhezeit, Folge, Pausen, Sonntage, Einschränkungen u. a. fragen dieselben
          Tage mehrfach. Gilt nur während dieses Aufrufs (m ändert sich darin nicht). */
@@ -414,6 +417,21 @@ export function pruefen(m, von, bis) {
         push({ art: "geteilt", schwere: b.stufe === "achtung" ? "warn" : "info", datum: d, ref: `${p.id}|spanne`, personId: p.id,
           titel: `Höchstspanne ${roh.offen ? "nicht geprüft" : "überschritten"} — ${p.nachname}`, text: `${da.name}: ${b.text}`,
           quelle: roh.offen ? null : roh.quelle, ebene: "betrieb" });
+      }
+      /* Höchstarbeitszeit je Woche einschließlich Bereitschaft (E-3, W20): nur bei wirkendem Modul und eingetragener Grenze mit
+         Grundlage; Hinweis, nie Sperre. Wochen mit Bereitschaftseintrag der Person, die den Zeitraum berühren; reguläre Dienste
+         (ohne Rufbereitschaft) der Woche zählen mit. */
+      if (bereitschaftPersonen.has(String(p.id))) {
+        const regulaer = (_pid, mo) => { let std = 0;
+          for (let i = 0; i < 7; i++) { const tt = tagVon(addDays(mo, i)); if (!tt.dienstId) continue;
+            const xx = m.dienstarten.find((y) => y.id === tt.dienstId); if (xx && xx.form !== "ruf") std += dauer(xx); }
+          return Math.round(std * 60); };
+        for (const w of bereitschaftWochenBefunde(m, { personId: String(p.id), von, bis, regulaerMinuten: regulaer })) {
+          const b = regelwertAnwenden(m, w.befund, w.montag);
+          push({ art: "bereitschaft", schwere: b.stufe === "achtung" ? "warn" : "info", datum: w.montag < von ? von : w.montag, ref: `${p.id}|bereit|${w.montag}`, personId: p.id,
+            titel: `Höchstarbeitszeit ${w.zustand === "offen" ? "nicht geprüft" : "überschritten"} — ${p.nachname}`, text: b.text,
+            quelle: w.zustand === "offen" ? null : w.befund.quelle, ebene: "betrieb" });
+        }
       }
     }
     /* --- Besondere Personengruppen ---

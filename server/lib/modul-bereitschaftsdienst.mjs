@@ -169,42 +169,90 @@ export function wochenSchluessel(datum) {
  */
 export function bereitschaftHoechstBefunde(m, { module } = {}) {
   if (!modulAktiv(m, "bereitschaftsdienst", module)) return [];
+  return bereitschaftWochenBefunde(m, { module }).map((w) => w.befund);
+}
+
+/**
+ * Wie bereitschaftHoechstBefunde, aber je Person und Woche und mit Bezug (Prüfansicht, Planprüfung). Der Wochenwert ist die
+ * Arbeitszeit der Bereitschaft (Vereinigung der Inanspruchnahmen, nie mit dem Stufenfaktor verkürzt) zuzüglich der regulären
+ * Dienste der Woche, wenn der Aufrufer sie liefert (`regulaerMinuten(personId, montag)`; ohne: nur Bereitschaft). Ein Dienst
+ * zählt zur Woche seines Beginns (auch über Mitternacht). Jede Woche mit Eintrag ist ein Eintrag; ohne wirksame Grenze mit
+ * Grundlage (E-3) „offen“ (je Montag einmal, nur wenn ein Wert eingetragen ist), nie eine Prüfung.
+ * @param {any} m
+ * @param {{ module?: readonly any[], personId?: string, von?: string, bis?: string, regulaerMinuten?: (personId: string, montag: string) => number }} [o]
+ *   personId: nur diese Person; von/bis: nur Wochen, die den Zeitraum berühren (Tage JJJJ-MM-TT).
+ * @returns {{ personId: string, montag: string, zustand: "offen" | "verletzt", minuten: number, grenze: number | null, befund: any }[]}
+ */
+export function bereitschaftWochenBefunde(m, { module, personId, von, bis, regulaerMinuten } = {}) {
+  if (!modulAktiv(m, "bereitschaftsdienst", module)) return [];
   const standAm = (tag) => betrieblicheGrenzeStand(m, "bereitschaftsdienst", "hoechstArbeitszeitStunden", tag, module);
   if (standAm("2000-01-03").zustand === "keine") return [];
   const stufen = Array.isArray(m.bereitschaftStufen) ? m.bereitschaftStufen : [];
   const summen = new Map();
   for (const [k, e] of Object.entries(m.bereitschaft && typeof m.bereitschaft === "object" ? m.bereitschaft : {})) {
     const [pid, tag] = [k.slice(0, k.lastIndexOf("|")), k.slice(k.lastIndexOf("|") + 1)];
-    const stufe = stufen.find((s) => istObjekt(s) && s.id === e.stufe);
+    if (personId !== undefined && pid !== personId) continue;
+    const stufe = istObjekt(e) ? stufen.find((s) => istObjekt(s) && s.id === e.stufe) : null;
     if (!stufe || !echterTag(tag)) continue;
-    const woche = `${pid}|${wochenSchluessel(tag)}`;
+    const mo = wochenSchluessel(tag);
+    if ((von !== undefined && addTage(mo, 6) < von) || (bis !== undefined && mo > bis)) continue;
+    const woche = `${pid}|${mo}`;
     summen.set(woche, (summen.get(woche) || 0) + bereitschaftAnrechnung(e, stufe).arbeitszeitMinuten);
   }
   const regel = REGELN_BRANCHEN.find((r) => r.id === "BEREIT-HOECHST-01");
   if (!regel) throw new Error("BEREIT-HOECHST-01 fehlt im Branchenkatalog.");
-  const aus = [];
+  const aus = /** @type {any[]} */ ([]);
   const offenGemeldet = new Set();
-  for (const [woche, min] of [...summen.entries()].sort((a, b) => (a[0] < b[0] ? -1 : a[0] > b[0] ? 1 : 0))) {
-    const montag = woche.split("|")[1];
+  for (const [woche, bereit] of [...summen.entries()].sort((a, b) => (a[0] < b[0] ? -1 : a[0] > b[0] ? 1 : 0))) {
+    const cut = woche.lastIndexOf("|");
+    const [pid, montag] = [woche.slice(0, cut), woche.slice(cut + 1)];
     const stand = standAm(montag);
     if (stand.zustand !== "wirksam") {
       const text = grenzeNichtWirksamText(stand, montag);
       if (text && !offenGemeldet.has(montag)) {
         offenGemeldet.add(montag);
         const b = alsEinteilungsBefund(regel, { zustand: "offen", text: `Woche ab ${montag}: ${text}` });
-        if (b) aus.push(b);
+        if (b) aus.push({ personId: pid, montag, zustand: "offen", minuten: bereit, grenze: null, befund: b });
       }
       continue;
     }
     const grenze = /** @type {number} */ (stand.wert);
+    const reg = typeof regulaerMinuten === "function" ? Math.max(0, Number(regulaerMinuten(pid, montag)) || 0) : 0;
+    const min = bereit + reg;
     if (min > grenze * 60) {
       const b = alsEinteilungsBefund(regel, { zustand: "verletzt",
-        text: `Woche ab ${montag}: ${Math.round(min / 60 * 10) / 10} Stunden Arbeitszeit (Bereitschaft), ${grenzeText(stand.grundlage)}: ${String(grenze).replace(".", ",")} Stunden` });
-      if (b) aus.push({ ...b, quelle: grenzeText(stand.grundlage) });
+        text: `Woche ab ${montag}: ${Math.round(min / 60 * 10) / 10} Stunden Arbeitszeit (${reg ? "Dienste und Bereitschaft" : "Bereitschaft"}), ${grenzeText(stand.grundlage)}: ${String(grenze).replace(".", ",")} Stunden` });
+      if (b) aus.push({ personId: pid, montag, zustand: "verletzt", minuten: min, grenze, befund: { ...b, quelle: grenzeText(stand.grundlage) } });
     }
   }
   return aus;
 }
+
+/**
+ * Arbeitszeit der Bereitschaft einer Person im Monat „JJJJ-MM“ in Minuten (Stundenkonto-Anzeige, getrennt vom Ist des Kontos):
+ * Bereitschaft zählt voll, Rufbereitschaft nur die Inanspruchnahme (R2 c, R4 a), nie mit dem Stufenfaktor. Ein Dienst zählt zum
+ * Monat seines Beginntags (Monatsgrenze: ein Fenster über Mitternacht wandert nicht in den Folgemonat). Ohne wirkendes Modul 0.
+ * @param {any} m @param {string} personId @param {string} ym
+ * @param {{ module?: readonly any[] }} [o]
+ * @returns {{ minuten: number, ungeklaert: number, dienste: number }}
+ */
+export function bereitschaftMonatsMinuten(m, personId, ym, { module } = {}) {
+  const leer = { minuten: 0, ungeklaert: 0, dienste: 0 };
+  if (!m || !modulAktiv(m, "bereitschaftsdienst", module) || !istObjekt(m.bereitschaft)) return leer;
+  const stufen = Array.isArray(m.bereitschaftStufen) ? m.bereitschaftStufen : [];
+  const aus = { ...leer };
+  for (const [k, e] of Object.entries(m.bereitschaft)) {
+    const i = k.lastIndexOf("|");
+    if (k.slice(0, i) !== personId || k.slice(i + 1, i + 8) !== ym || !echterTag(k.slice(i + 1)) || !istObjekt(e)) continue;
+    const stufe = stufen.find((s) => istObjekt(s) && s.id === e.stufe);
+    if (!stufe) { aus.ungeklaert++; continue; }                  // fehlende Stufe: nicht still 0, gezählt
+    aus.minuten += bereitschaftAnrechnung(e, stufe).arbeitszeitMinuten;
+    aus.dienste++;
+  }
+  return aus;
+}
+
+const addTage = (tag, n) => new Date(new Date(`${tag}T12:00:00Z`).getTime() + n * 86400000).toISOString().slice(0, 10);
 
 /* Zwei-Jahres-Fenster um den Prüftag (wie bisher: Abstand höchstens 731 Tage und 12 Stunden, gemessen von Tagesmitte zu Tagesmitte). */
 const FENSTER_MS = 731 * 86400000 + 43200000;

@@ -9,7 +9,7 @@
    ========================================================================== */
 import { BRANCHENMODULE } from "./branchenmodule.mjs";
 import { preisversion, AKTUELLE_PREISVERSION } from "./preise.mjs";
-import { PAKET_MERKMALE, merkmalNutzbar, merkmaleInVorbereitung, paketNutzbar, paketZustand, paketBuchbar } from "./paketstand.mjs";
+import { PAKET_MERKMALE, PAKET_FREIGABEN, merkmalNutzbar, merkmaleInVorbereitung, paketNutzbar, paketZustand, paketBuchbar } from "./paketstand.mjs";
 
 /* Paketpreise aus der Preisquelle (server/lib/preise.mjs, aktuelle Version; Betreiberentscheidung 03.12.2026 P-4).
    Ein Vertrag rechnet mit seiner eigenen Version (paketlogik.js mandantPaketkosten); `aufpreis` hier ist der Angebotspreis. */
@@ -57,11 +57,13 @@ export const PAKETE_ROH = [
    Registry-Status — keine zweite Liste, die driftet. `verfuegbar` ist der
    Text für das heute Nutzbare. Preise und Merkmale bleiben unverändert; über
    Zahlung und Buchbarkeit entscheidet diese Datei nicht. */
-export function mitModulstand(p) {
+/* W20: Registry-Stand und Betreiberfreigaben sind einspritzbar (Vorgabe: die echten), damit Zustand 4 und 5 ohne Änderung von
+   PAKET_FREIGABEN geprüft werden — Zustand, Buchbarkeit und Beschreibung kommen dann aus demselben Stand. */
+export function mitModulstand(p, liste = BRANCHENMODULE, freigaben = PAKET_FREIGABEN) {
   if (p.pflicht) return { ...p, inVorbereitung: [], nutzbar: true, buchbar: true, zustand: 5 };
-  const geplant = inVorbereitungModule(p);
-  return { ...p, inVorbereitung: geplant.map((x) => x.id), nutzbar: paketNutzbar(p.id),
-    zustand: paketZustand(p.id), buchbar: paketBuchbar(p.id), beschreibung: paketBeschreibung(p) };
+  const geplant = inVorbereitungModule(p, liste);
+  return { ...p, inVorbereitung: geplant.map((x) => x.id), nutzbar: paketNutzbar(p.id, liste),
+    zustand: paketZustand(p.id, liste, freigaben), buchbar: paketBuchbar(p.id, liste, freigaben), beschreibung: paketBeschreibung(p, liste) };
 }
 
 /* E-6 E6-2: Die Beschreibung nennt genau den Umfang, den es gibt — `verfuegbar` (Merkmale außerhalb der Registry) und die
@@ -86,7 +88,7 @@ export function inVorbereitungModule(p, liste = BRANCHENMODULE) {
   return liste.filter((x) => offen.has(x.merkmal) && p.merkmale.includes(x.merkmal));
 }
 
-export const PAKETE = PAKETE_ROH.map(mitModulstand);
+export const PAKETE = PAKETE_ROH.map((p) => mitModulstand(p));
 
 export const paketVon = (id) => PAKETE.find((p) => p.id === id) || PAKETE[0];
 
