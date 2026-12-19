@@ -202,6 +202,7 @@ export const KONFIG_STANDARD = Object.freeze({
     { pfad: "Dockerfile", art: "dockerfile", pflicht: true },
     { pfad: "deploy/staging-o2/env.staging.beispiel", art: "env", pflicht: false },
     { pfad: "deploy/staging-o2/compose.yml", art: "compose", pflicht: false },
+    { pfad: "deploy/qa-abnahme/compose.yml", art: "compose", pflicht: false },
   ],
   ausWerte: ["", "aus", "false", "0", "nein", "off"],
   unfertigDatei: "docs/acc45/RELEASE-UNFERTIG.json",
@@ -284,7 +285,7 @@ export const KONFIG_STANDARD = Object.freeze({
   composeSuche: ["deploy"],
   // Vorlagenbindung (G3): jede Datei dieser Art im Wurzelverzeichnis und unter deploy/ muss hier stehen; ihr
   // SHA-256 (Inhalt im Kandidaten) muss in der Freigabedatei unter vorlagenHashes stehen.
-  gebundeneVorlagen: [".env.example", "Dockerfile", "deploy/alarm/alarm.env.beispiel", "deploy/compose.yml", "deploy/sicherung/env.beispiel",
+  gebundeneVorlagen: [".env.example", "Dockerfile", "deploy/alarm/alarm.env.beispiel", "deploy/compose.yml", "deploy/qa-abnahme/compose.yml", "deploy/qa-abnahme/env.qa.beispiel", "deploy/sicherung/env.beispiel",
     "deploy/sicherung/widerrufbuch.env.beispiel", "deploy/staging-o2/compose.yml", "deploy/staging-o2/env.staging.beispiel",
     "deploy/staging-o2/sicherung.env.beispiel", "deploy/staging-o2/widerrufbuch.env.beispiel"],
   vorlagenArt: "^(Dockerfile.*|(docker-)?compose.*\\.ya?ml|.*\\.env.*|\\.env.*|env\\..*|.*env.*\\.beispiel)$",

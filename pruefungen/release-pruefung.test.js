@@ -1314,7 +1314,7 @@ describe("Delta-Review 6 #427: „\\“ und „$“ nur in benannten Formen", ()
   });
   it("N5: Repository-Stand — die gefundenen Compose-Dateien sind genau die geprüften", () => {
     const e = sammeln({ wurzel: WURZEL, offline: true, fixture: {}, jetztMs: JETZT_MS });
-    expect([...e.composeDateien].sort()).toEqual(["deploy/compose.yml", "deploy/staging-o2/compose.yml"]);
+    expect([...e.composeDateien].sort()).toEqual(["deploy/compose.yml", "deploy/qa-abnahme/compose.yml", "deploy/staging-o2/compose.yml"]);
   }, 60_000);
 
   // Eigenschaftstests: deterministischer Zufall (feste Saat), keine Uhr.
