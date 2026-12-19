@@ -503,7 +503,7 @@ Intelligence ordnet die Befunde und schreibt daraus das Gutachten, in Satzbauste
 
 ### 10.2 Interne Vorgaben in welchen Preisstufen (E-21, entschieden)
 
-Gemeint sind die **Preisstufen** von CENTRIC (Basis 89 €, Business 159 €, Enterprise 279 € im Monat) und die **Branchenpakete**. Tarifverträge sind hier nicht gemeint.
+Gemeint sind die **Preisstufen** von CENTRIC (Basis 69 €, Business 159 €, Enterprise 299 € im Monat) und die **Branchenpakete**. Tarifverträge sind hier nicht gemeint.
 
 **Heute:** Eigene Vorgaben als Sperre durchzusetzen (`sperreEigen`) ist ein bezahltes Merkmal im Paket **Sicherheitsdienst** (79 €). Gesetzliche Vorgaben (`sperreGesetz`) sind in jeder Stufe enthalten.
 
