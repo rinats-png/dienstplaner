@@ -327,6 +327,46 @@ const ohneW12cRechtStart = (datei, t) => {
   return t.replace(neu, () => alt);
 };
 
+/** W29-MAIN-Z5-COPY (19.12.2026): BRANCHEN-Hinweistexte in src/main.jsx dynamisch über paketBuchbar(id)
+ *  (Zustand 5 → zubuchbar, im Selbststart nicht automatisch gebucht; Zustand 3 → Pilot). Nur Text/Logik,
+ *  keine Stile, keine neuen Attribute. SHA-256-Basis unverändert. */
+const W29_MAIN_Z5 = [
+  [
+    '  oeffentlicherPreishinweis, TESTTAGE, preisKennzeichnung, paketBuchbar } from "./stufen.js";',
+    '  oeffentlicherPreishinweis, TESTTAGE, preisKennzeichnung } from "./stufen.js";',
+  ],
+  [
+    '  const paketHinweis = (id) => (paketBuchbar(id)\n'
+      + '    ? "– als Branchenpaket zubuchbar (im Selbststart nicht automatisch gebucht)"\n'
+      + '    : "im Pilot nach Freischaltung durch den Betreiber");\n'
+      + '  const BRANCHEN = [\n'
+      + '    /* G9: nur Nutzbares wird beschrieben. E-6 E6-2 / W29: Zustandstext wird unten dynamisch anhand paketBuchbar ergänzt\n'
+      + '       (Zustand 5 → zubuchbar, im Selbststart nicht automatisch gebucht; Zustand 3 → im Pilot nach Freischaltung). */\n'
+      + '    ["sicherheit", "Sicherheitsdienst", "Objektschutz, Sachkunde nach § 34a; Posten, Wachbuch, Objektbericht"],\n'
+      + '    ["pflege", "Pflege", "Fachkraftquote, Übergabe, Bereichsplanung, Pflegequalifikationen"],\n'
+      + '    ["klinik", "Klinik", "Enthält Pflege (Fachkraftquote, Übergabe, Bereichsplanung, Pflegequalifikationen), dazu Bereitschaft und Rufbereitschaft, geteilte Dienste, Funktionsdienste, Rotationen"],\n'
+      + '    ["industrie", "Produktion", "Die Grundfunktionen; Anlagen, Maschinenqualifikationen, Kontischicht"],\n'
+      + '    ["sonstige", "Etwas anderes", "Die Grundfunktionen ohne Branchenzusatz"],\n'
+      + '  ].map(([id, titel, text]) => [id, titel, id === "sonstige" ? text : `${text} ${paketHinweis(id)}`]);',
+    '  const BRANCHEN = [\n'
+      + '    /* G9: nur Nutzbares wird beschrieben. E-6 E6-2: alle Module sind technisch fertig und im Testbetrieb nach Freischaltung\n'
+      + '       durch den Betreiber nutzbar (Pilot, fachliche Abnahme offen) — nichts mehr „in Vorbereitung“. */\n'
+      + '    ["sicherheit", "Sicherheitsdienst", "Objektschutz, Sachkunde nach § 34a; Posten, Wachbuch, Objektbericht im Pilot nach Freischaltung durch den Betreiber"],\n'
+      + '    ["pflege", "Pflege", "Fachkraftquote, Übergabe, Bereichsplanung, Pflegequalifikationen im Pilot nach Freischaltung durch den Betreiber"],\n'
+      + '    ["klinik", "Klinik", "Enthält Pflege (Fachkraftquote, Übergabe, Bereichsplanung, Pflegequalifikationen), dazu Bereitschaft und Rufbereitschaft, geteilte Dienste, Funktionsdienste, Rotationen im Pilot nach Freischaltung durch den Betreiber"],\n'
+      + '    ["industrie", "Produktion", "Die Grundfunktionen; Anlagen, Maschinenqualifikationen, Kontischicht im Pilot nach Freischaltung durch den Betreiber"],\n'
+      + '    ["sonstige", "Etwas anderes", "Die Grundfunktionen ohne Branchenzusatz"],\n'
+      + '  ];',
+  ],
+];
+const ohneW29MainZ5 = (datei, t) => {
+  if (datei !== MAIN) return t;
+  return W29_MAIN_Z5.reduce((x, [neu, alt]) => {
+    if (x.split(neu).length !== 2) throw new Error("W29-MAIN-Z5-Nachtrag in main.jsx nicht genau einmal: " + neu.slice(0, 60));
+    return x.replace(neu, () => alt);
+  }, t);
+};
+
 /** Heutiger Quelltext einer Datei mit den alten Werten der Tabellen zurückgesetzt. Der Hinweis der Rollenwahl
  *  (anmeldung.jsx, vorher "0 8px 8px 0") trägt die Stufe in den zwei Langformen der rechten Ecken: Die Kurzform
  *  "0 var(…) var(…) 0" begänne nicht mit var( und zählte im Inventar weiter als Literal (RE_FORM_LITERAL). */
@@ -334,7 +374,7 @@ const RE_STUFE = /borderTopRightRadius: "var\(--v4-r-([a-z]+)\)", borderBottomRi
 function rueckgerechnet(datei, tabelle = EINSTIEG_ZUORDNUNG, farben = FARB_ZUORDNUNG) {
   const stellen = tabelle[datei] || [];
   let i = 0;
-  let text = ohneSchriftNachtrag(ohneImeNachtrag(datei, ohneAnwNachtrag(datei, ohneC3Landmarke(datei, ohneBlaetterbar(datei, ohneZugangstoer(datei, ohneLuecken1212(datei, ohneKleinkram1213(datei, ohneDemoHinweis1213(datei, ohneAnmeldefokus1218(datei, ohneW4bUxTeilweg(datei, ohneW7bVerlustweg(datei, ohneW12cRechtStart(datei, lies(datei)))))))))))))).replace(RE_STUFE, (m, oben, unten, inhalt) => {
+  let text = ohneSchriftNachtrag(ohneImeNachtrag(datei, ohneAnwNachtrag(datei, ohneC3Landmarke(datei, ohneBlaetterbar(datei, ohneZugangstoer(datei, ohneLuecken1212(datei, ohneKleinkram1213(datei, ohneDemoHinweis1213(datei, ohneAnmeldefokus1218(datei, ohneW4bUxTeilweg(datei, ohneW7bVerlustweg(datei, ohneW12cRechtStart(datei, ohneW29MainZ5(datei, lies(datei))))))))))))))).replace(RE_STUFE, (m, oben, unten, inhalt) => {
     if (oben) {
       const a = stellen[i++], b = stellen[i++];
       return a && b && a.stufe === oben && b.stufe === unten ? `borderRadius: "0 ${a.alt}px ${b.alt}px 0"` : m;
