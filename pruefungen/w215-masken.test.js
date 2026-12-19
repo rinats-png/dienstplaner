@@ -160,11 +160,26 @@ describe("W46: VertragsunterlagenKarte & SelbstbuchungKarte Bestätigungen und S
         freigegeben,
         historie: [{ nr: 1, art: "kuendigung", am: "2026-12-06T09:00:00.000Z", fassung: null, dokumente: [], wirksamZum: "2026-12-31" }],
         hinweis: "Ungeprüfter Entwurf.",
-        vertrag: { status: "aktiv", kuendigungMoeglich: false, kuendigungZum: "2026-12-31", kuendigungGrund: null, offeneKuendigung: true, offeneKuendigungZum: "2026-12-31" },
+        vertrag: { status: "aktiv", kuendigungMoeglich: false, ruecknahmeMoeglich: true, kuendigungZum: "2026-12-31", kuendigungGrund: null, offeneKuendigung: true, offeneKuendigungZum: "2026-12-31" },
       },
     }));
     expect(htmlGekuendigt).toContain("Kündigungserklärung liegt vor (rechnerisch zum 2026-12-31).");
     expect(htmlGekuendigt).toMatch(/<button[^>]*disabled=""[^>]*>(?:<[^>]+>)*Vertrag kündigen/);
+    expect(htmlGekuendigt).toMatch(/<button[^>]*disabled=""[^>]*>(?:<[^>]+>)*Kündigung zurücknehmen/);
+
+    const htmlOhneRuecknahme = renderToStaticMarkup(h(VertragsunterlagenKarte, {
+      vorgabe: {
+        freigegeben,
+        historie: [
+          { nr: 1, art: "kuendigung", am: "2026-12-06T09:00:00.000Z", fassung: null, dokumente: [], wirksamZum: "2026-12-31" },
+          { nr: 2, art: "kuendigungZuruecknehmen", am: "2026-12-07T09:00:00.000Z", fassung: null, dokumente: [], wirksamZum: null },
+        ],
+        hinweis: "Ungeprüfter Entwurf.",
+        vertrag: { status: "aktiv", kuendigungMoeglich: true, ruecknahmeMoeglich: false, kuendigungZum: "2026-12-31", kuendigungGrund: null, offeneKuendigung: false, offeneKuendigungZum: null },
+      },
+    }));
+    expect(htmlOhneRuecknahme).toContain("2026-12-07: Kündigung zurückgenommen");
+    expect(htmlOhneRuecknahme).not.toMatch(/<button[^>]*>(?:<[^>]+>)*Kündigung zurücknehmen/);
 
     expect(vertragsunterlagenMeldung("annehmen", { freigegeben, historie: [] }))
       .toBe("Zustimmung zu AGB und AVV (Fassung P1) gespeichert.");
@@ -172,6 +187,8 @@ describe("W46: VertragsunterlagenKarte & SelbstbuchungKarte Bestätigungen und S
       .toContain("rechnerisch zum 2026-12-31");
     expect(vertragsunterlagenMeldung("kuendigen", { freigegeben, historie: [{ nr: 1, art: "kuendigung", wirksamZum: null }] }))
       .toContain("Ende noch offen");
+    expect(vertragsunterlagenMeldung("kuendigungZuruecknehmen", { freigegeben, historie: [] }))
+      .toBe("Kündigungserklärung zurückgenommen. Der Betreiber bestätigt den Vertragsstatus.");
 
     expect(selbstbuchungMeldung({ bereich: "tarif", name: "Tarif Business", ab: "2027-01", preisNeu: 159 }, false))
       .toBe("Gebucht: Tarif Business ab 2027-01 (159,00 € netto je Monat). Bitte lade die Seite neu, bevor du weiterarbeitest.");
