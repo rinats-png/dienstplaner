@@ -149,6 +149,7 @@ export async function anmeldenMitCode(page, zugang) {
   await zugangEintragen(page.locator("input").first(), zugang, { timeout: 30000 });  // ohne Wert in Fehlertexten (echtserver.mjs)
   await page.getByRole("button", { name: /anmelden/i }).first().click();
   await page.waitForSelector(".m-tabs, .kopfleiste", { timeout: 30000 });
+  await page.locator('[aria-label="CENTRIC wird gestartet"]').waitFor({ state: "detached", timeout: 10000 }).catch(() => {});
   await ruhe(page);
   await tourZu(page);
 }

@@ -70,6 +70,7 @@ async function axeMatrix(page, testInfo, flaeche, da) {
   const befunde = [];
   for (const b of BREITEN) {
     await page.setViewportSize(b);
+    await page.evaluate(() => new Promise((r) => { window.scrollTo(0, 0); requestAnimationFrame(() => requestAnimationFrame(r)); }));
     await expect(da, `${flaeche} bei ${b.width} px sichtbar`).toBeVisible();
     for (const thema of ["hell", "dunkel"]) {
       await themaSetzen(page, thema);

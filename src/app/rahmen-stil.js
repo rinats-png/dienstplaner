@@ -76,7 +76,7 @@ export const rahmenStil = () => `
 html:has(.m-tabs){scroll-padding-bottom:calc(100px + env(safe-area-inset-bottom));}
 /* W35 (WCAG 2.4.11): Fokus per Tab nicht unter dem klebenden Kopfblock (Kopfzeile und Unterleiste); der Browser rollt das
    Fokusziel mit diesem Abstand ins Bild (gemessen: Planzellen im Personaleinsatz bei 320/390 px, „Monatsplan öffnen“ bei 1440 px). */
-html:has(.kopfblock){scroll-padding-top:calc(var(--kopf-hoehe) + var(--unter-hoehe) + 12px);}
+html:has(.kopfblock){scroll-padding-top:calc(var(--kopf-hoehe) + 96px);}
 
 /* ============================ Crystal 1.5: Schale ============================
    Nur Struktur und Variablen (--c15-…, --v4-…, --sl-…); kein Farbwert. Beide Varianten (Crystal Light = hell, Midnight
