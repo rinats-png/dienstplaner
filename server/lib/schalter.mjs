@@ -45,6 +45,7 @@ export const NICHT_BOOLESCHE_SCHALTER = Object.freeze({
   CENTRIC_KETTE_AUS: "genau 1 schaltet die Kette ab (sonst an)",
   CENTRIC_ZEITMODELL: "genau 2 (ohne Leerzeichen; sonst Zeitmodell 1, Vorgabe aus)",
   CENTRIC_AUFRAEUMEN: "an | aus (Vorgabe an; nur aus schaltet ab)",
+  CENTRIC_BESTAND_FENSTER: "an | aus (Vorgabe an; nur aus schaltet ab)",
   CENTRIC_UEBERWACHUNG: "an | aus (Vorgabe an; nur aus schaltet ab)",
   CENTRIC_ZUSTELL_TAKT: "an | aus (Vorgabe an; nur aus schaltet ab)",
   CENTRIC_ZUGANG_ZWEITE_LEITUNG: "an | aus (Vorgabe an; nur aus schaltet ab)",
@@ -305,7 +306,7 @@ export const planNachtragAn = () => process.env.CENTRIC_PLAN_NACHTRAG === "true"
 export const bestandStromAn = () => process.env.CENTRIC_BESTAND_STROM === "true";
 
 /* --------------------------------------------------------------------------
-   LESEFENSTER (WP-48.8, docs/acc45/WP48-TEILSPEICHERUNG.md 2.5 und 7.13) — Vorgabe AUS
+   LESEFENSTER (WP-48.8, docs/acc45/WP48-TEILSPEICHERUNG.md 2.5 und 7.13) — Vorgabe AN (19.12.2026, § 7.1)
 
    CENTRIC_BESTAND_FENSTER  GET /api/bestand?von=JJJJ-MM&bis=JJJJ-MM liefert den Kern und von den Monatsfeldern nur
                  die Monate im Fenster (dazu `fenster` und die Versionen ALLER Segmente in `teile`);
@@ -317,9 +318,9 @@ export const bestandStromAn = () => process.env.CENTRIC_BESTAND_STROM === "true"
                  der vollständigen Sicht.
                  Aus: von und bis werden ignoriert, /api/bestand/monat/… antwortet wie jeder unbekannte Pfad (404);
                  alles byte-gleich zum bisherigen Weg.
-   Nur genau `true` schaltet ein. Eingeschaltet wird erst nach Messung und Betreiberfreigabe.
+   Vorgabe AN (W46-Benchmark fenster-c auf realer Prod-Konfiguration); nur genau `aus` schaltet ab.
    -------------------------------------------------------------------------- */
-export const bestandFensterAn = () => process.env.CENTRIC_BESTAND_FENSTER === "true";
+export const bestandFensterAn = () => process.env.CENTRIC_BESTAND_FENSTER !== "aus";
 
 /* --------------------------------------------------------------------------
    PERSONALIMPORT (IMP-1…IMP-4) — Vorgabe AUS

@@ -25,15 +25,16 @@ const REGISTER = JSON.parse(lies("docs", "acc45", "RELEASE-SCHALTER.json")).vari
 /* W179: Schalter, die nach dem E-8-Bündel (Tag `e8-buendel-2026-12-05`) auf acc45/steuerung-archiv dazukamen. Sie gehören
    nicht zu E-8 (ENTSCHEIDUNG-BETREIBER-2026-12-05-0700.md, Zeile 33); §13.7 und §13.8 beschreiben den Stand des Bündels und
    zählen sie deshalb nicht. Jeder Name hier muss im Register stehen (geprüft unten), die Zahl bleibt genau. */
-const NACH_E8 = Object.freeze(["CENTRIC_ALARM_ANMELDEBREMSE", "CENTRIC_ALTPLAN_VORSCHAU", "CENTRIC_LOESCHWEG_KONTROLLIERT", "CENTRIC_BR_GELTUNG_SERVER", "CENTRIC_PLAN_NACHTRAG", "CENTRIC_KORREKTUR_KLAERUNGSFRIST", "CENTRIC_JARBSCHG13_HINWEIS", "CENTRIC_REGELREGISTER_SCHREIBEN", "CENTRIC_KLAERUNGSBERICHT", "CENTRIC_VERTRETUNG_AGGREGIERT", "CENTRIC_BR_ZUSTAENDIGKEIT_VORBEREITUNG", "CENTRIC_VERTRETUNG_ART", "CENTRIC_VERTRAGSDATEN", "CENTRIC_IMPORT_PLANMUSTER", "CENTRIC_BESTAND_FENSTER", "CENTRIC_ZEITMODELL", "CENTRIC_ZEIT_PLAUSIBILITAET", "CENTRIC_VORGABEN_PROBELAUF", "CENTRIC_BERICHT_WUNSCH", "CENTRIC_LEITSTAND_HINWEISE", "CENTRIC_EINSATZ_AUSWERTUNG", "CENTRIC_EINLADUNG_NACHWEIS_OHNE_GESAMT", "CENTRIC_TEILPUT_INKREMENTELL", "CENTRIC_ANTRAG_SEGMENTWEISE", "CENTRIC_DEMO_REGISTRIERUNG", "CENTRIC_EINLADUNG_STAPEL"]);
+const NACH_E8 = Object.freeze(["CENTRIC_ALARM_ANMELDEBREMSE", "CENTRIC_ALTPLAN_VORSCHAU", "CENTRIC_LOESCHWEG_KONTROLLIERT", "CENTRIC_BR_GELTUNG_SERVER", "CENTRIC_PLAN_NACHTRAG", "CENTRIC_JARBSCHG13_HINWEIS", "CENTRIC_REGELREGISTER_SCHREIBEN", "CENTRIC_VERTRETUNG_AGGREGIERT", "CENTRIC_BR_ZUSTAENDIGKEIT_VORBEREITUNG", "CENTRIC_VERTRETUNG_ART", "CENTRIC_VERTRAGSDATEN", "CENTRIC_IMPORT_PLANMUSTER", "CENTRIC_ZEITMODELL", "CENTRIC_ZEIT_PLAUSIBILITAET", "CENTRIC_VORGABEN_PROBELAUF", "CENTRIC_BERICHT_WUNSCH", "CENTRIC_LEITSTAND_HINWEISE", "CENTRIC_EINSATZ_AUSWERTUNG", "CENTRIC_EINLADUNG_NACHWEIS_OHNE_GESAMT", "CENTRIC_TEILPUT_INKREMENTELL", "CENTRIC_ANTRAG_SEGMENTWEISE", "CENTRIC_DEMO_REGISTRIERUNG", "CENTRIC_EINLADUNG_STAPEL"]);
 /* W247: Konfigurationsnamen (keine Schalter), die nach dem E-8-Bündel dazukamen. */
 const NACH_E8_KONFIGURATION = Object.freeze(["CENTRIC_LAUSCHADRESSE", "CENTRIC_ZEITMODELL_SEIT"]);
 /* WP-I16 (Betreiberfreigabe 13.12.2026): KI-Notschalter, nur Sperre (frei bei leer/false), Klasse sicher-aktiv. */
 const NACH_E8_SPERRE = Object.freeze(["CENTRIC_KI_NOTSCHALTER"]);
 /* PUSH-1 (11.12.2026): Notschalter mit Vorgabe „nicht gesperrt“, nur von Hand in der .env (Klasse standard-an, in Vorlagen nur false). */
 /* I.10 (Betreiberentscheidung 12.12.2026): die zweite Leitung beim neuen Zugang ist verbindlich, nur „aus“ schaltet ab. */
+/* 19.12.2026: CENTRIC_KORREKTUR_KLAERUNGSFRIST, CENTRIC_KLAERUNGSBERICHT (§ 6.6) und CENTRIC_BESTAND_FENSTER (§ 7.1) Vorgabe an, nur „aus“ schaltet ab. */
 const NACH_E8_STANDARD_AN = Object.freeze(["CENTRIC_PUSH_ANMELDUNG_SPERRE", "CENTRIC_PUSH_ZUSTELLUNG_SPERRE",
-  "CENTRIC_ZUGANG_ZWEITE_LEITUNG"]);
+  "CENTRIC_ZUGANG_ZWEITE_LEITUNG", "CENTRIC_KORREKTUR_KLAERUNGSFRIST", "CENTRIC_KLAERUNGSBERICHT", "CENTRIC_BESTAND_FENSTER"]);
 const E8_REGISTERZAHL = Object.keys(REGISTER).filter((n) => !NACH_E8.includes(n) && !NACH_E8_KONFIGURATION.includes(n) && !NACH_E8_STANDARD_AN.includes(n) && !NACH_E8_SPERRE.includes(n)).length;
 const FUNKTIONEN = JSON.parse(lies("docs", "kennzahlen", "funktionen.json")).funktionen;
 
@@ -81,17 +82,17 @@ afterEach(() => {
 });
 
 describe("W113 (1) neue Schalter seit live", () => {
-  it("stehen im Code und sind schalter-aus", () => {
+  it("stehen im Code und haben die erwartete Klasse (Kalender-Umstellung seit 19.12.2026 standard-an)", () => {
     for (const n of NEU_SEIT_LIVE) {
       expect(NAMEN_IM_CODE.has(n), n).toBe(true);
-      expect(REGISTER[n] && REGISTER[n].klasse, n).toBe("schalter-aus");
+      const erwartet = n === "CENTRIC_KALENDER_UMSTELLUNG" ? "standard-an" : "schalter-aus";
+      expect(REGISTER[n] && REGISTER[n].klasse, n).toBe(erwartet);
     }
   });
 
-  it("Berichtigung, Tarifwechsel und Kalender-Umstellung wirken nur bei genau „true“", async () => {
+  it("Berichtigung und Tarifwechsel wirken nur bei genau „true“; Kalender-Umstellung (§ 7.4) ist Vorgabe an, nur „aus“ schaltet ab", async () => {
     const S = await import("../server/lib/schalter.mjs");
-    const faelle = [["CENTRIC_BERICHTIGUNG_NACHTRAG", S.modulBerichtigungAn], ["CENTRIC_TARIFWECHSEL_ZUSTIMMUNG", S.tarifwechselAn],
-      ["CENTRIC_KALENDER_UMSTELLUNG", S.kalenderUmstellungAn]];
+    const faelle = [["CENTRIC_BERICHTIGUNG_NACHTRAG", S.modulBerichtigungAn], ["CENTRIC_TARIFWECHSEL_ZUSTIMMUNG", S.tarifwechselAn]];
     for (const [n, an] of faelle) {
       delete process.env[n];
       expect(an(), n).toBe(false);
@@ -102,6 +103,14 @@ describe("W113 (1) neue Schalter seit live", () => {
       process.env[n] = "true";
       expect(an(), n).toBe(true);
     }
+    delete process.env.CENTRIC_KALENDER_UMSTELLUNG;
+    expect(S.kalenderUmstellungAn(), "CENTRIC_KALENDER_UMSTELLUNG default").toBe(true);
+    for (const w of ["", "1", "TRUE", "true", "an", "false", "aus "]) {
+      process.env.CENTRIC_KALENDER_UMSTELLUNG = w;
+      expect(S.kalenderUmstellungAn(), `CENTRIC_KALENDER_UMSTELLUNG=${JSON.stringify(w)}`).toBe(true);
+    }
+    process.env.CENTRIC_KALENDER_UMSTELLUNG = "aus";
+    expect(S.kalenderUmstellungAn(), "CENTRIC_KALENDER_UMSTELLUNG=aus").toBe(false);
   });
 
   it("CENTRIC_KALENDER_UMSTELLUNG_BETRIEBE: leer, ungültig oder vor dem 01.02.2027 heißt kein Stichtag", async () => {
@@ -121,7 +130,8 @@ describe("W113 (1) neue Schalter seit live", () => {
     for (const n of NEU_SEIT_LIVE) {
       const z = zeilen.find((c) => c[0] === `\`${n}\``);
       expect(z, n).toBeTruthy();
-      expect(z.join(" | "), n).toContain(`\`${REGISTER[n].klasse}\``);
+      const standDamals = n === "CENTRIC_KALENDER_UMSTELLUNG" ? "schalter-aus" : REGISTER[n].klasse;
+      expect(z.join(" | "), n).toContain(`\`${standDamals}\``);
       expect(z.join(" | "), n).toMatch(/\*\*aus\*\*/);
     }
     expect(zeilen.length).toBe(NEU_SEIT_LIVE.length);

@@ -466,7 +466,7 @@ describe("src/speicher.js lies(): Schalter aus unverändert, an über das Fenste
 
   it("Schalter aus: ein Abruf GET /api/bestand ohne Parameter, kein Zugriff auf das Kennzeichen, Ergebnis wie bisher", async () => {
     const { token } = await neuerRaum({ rollen: ["PL"], aendern: langeHistorie });
-    delete process.env.CENTRIC_BESTAND_FENSTER;
+    process.env.CENTRIC_BESTAND_FENSTER = "aus";
     const voll = await anfrage("/api/bestand", { token: token.PL });
     const { SP, urls, lokal } = await oberflaeche(token.PL);
     const g = await SP.lies();
@@ -478,7 +478,7 @@ describe("src/speicher.js lies(): Schalter aus unverändert, an über das Fenste
 
   it("Schalter aus, aber Kennzeichen von früher: ein Abruf (Parameter wirkungslos), volle Antwort, Kennzeichen fällt weg", async () => {
     const { token } = await neuerRaum({ rollen: ["PL"], aendern: langeHistorie });
-    delete process.env.CENTRIC_BESTAND_FENSTER;
+    process.env.CENTRIC_BESTAND_FENSTER = "aus";
     const voll = await anfrage("/api/bestand", { token: token.PL });
     const { SP, urls, lokal } = await oberflaeche(token.PL, { "centric.lesefenster": "1" });
     const g = await SP.lies();
@@ -493,7 +493,7 @@ describe("src/speicher.js lies(): Schalter aus unverändert, an über das Fenste
      fremde Änderung dazwischen wäre überschrieben. Ohne Teilweg und ohne Fenster (Voll-PUT, Vorgabe). */
   for (const fenster of [false, true]) it(`nicht übernommenes Nachlesen schreibt den ETag nicht fort: fremde Änderung bleibt (409 statt Überschreiben)${fenster ? ", über das Fenster" : ""}`, async () => {
     process.env.CENTRIC_TEILSPEICHERUNG = fenster ? "true" : "false";
-    if (!fenster) delete process.env.CENTRIC_BESTAND_FENSTER;
+    if (!fenster) process.env.CENTRIC_BESTAND_FENSTER = "aus";
     const { raum, token } = await neuerRaum({ rollen: ["PL", "LT"], aendern: langeHistorie });
     const { SP } = await oberflaeche(token.PL, fenster ? { "centric.lesefenster": "1" } : {});
     const erst = await SP.lies();

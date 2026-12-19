@@ -779,7 +779,7 @@ describe("W177 Image-Wechsel: der Vorstand liest den unter C geschriebenen Stand
 const ALLE_DREI = Object.freeze({ name: "alle drei Lastschalter", umgebung: { CENTRIC_TEILSPEICHERUNG: "true", CENTRIC_TEILPUT_INKREMENTELL: "true",
   CENTRIC_STEMPEL_SEGMENTWEISE: "true", CENTRIC_BESTAND_FENSTER: "true" } });
 const KEINER = Object.freeze({ name: "keiner der drei", umgebung: { CENTRIC_TEILSPEICHERUNG: "true", CENTRIC_TEILPUT_INKREMENTELL: undefined,
-  CENTRIC_STEMPEL_SEGMENTWEISE: undefined, CENTRIC_BESTAND_FENSTER: undefined } });
+  CENTRIC_STEMPEL_SEGMENTWEISE: undefined, CENTRIC_BESTAND_FENSTER: "aus" } });
 const BILDER = Object.freeze(["f8adcaca", "658fb808"]);
 
 describe("W177 Rückweg: ältere Bilder lesen, was mit allen drei Lastschaltern geschrieben wurde", () => {
