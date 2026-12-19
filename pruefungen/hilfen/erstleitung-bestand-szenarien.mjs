@@ -444,7 +444,7 @@ export async function lauf({ wurzel, schalter, meldung = () => {} }) {
       CENTRIC_STATIK: statik, CENTRIC_DATEN: daten, CENTRIC_ABLAGE: "dateien", CENTRIC_ADMIN: VERWALTUNG,
       CENTRIC_PFEFFER: PFEFFER, CENTRIC_VERTRAUTE_PROXYS: "127.0.0.1,::1", NODE_ENV: "development",
       CENTRIC_DEMO: undefined, CENTRIC_SELBSTSTART: undefined, CENTRIC_IMPORT_AKTIV: undefined, CENTRIC_REGISTRIERUNG: undefined,
-      CENTRIC_ROLLEN_ZWEIFAKTOR_PFLICHT: undefined, CENTRIC_TEILSPEICHERUNG: "true",
+      CENTRIC_ROLLEN_ZWEIFAKTOR_PFLICHT: undefined, CENTRIC_TEILSPEICHERUNG: "true", CENTRIC_BESTAND_FENSTER: "aus",
       /* UHRGETRIEBEN 1.: Läufe nach der Uhr aus, damit kein Minutentakt ins Beobachtungsfenster fällt. */
       CENTRIC_AUFRAEUMEN: "aus", CENTRIC_ZUSTELL_TAKT: "aus",
       CENTRIC_ERSTLEITUNG_STRENG: schalter } });
