@@ -178,6 +178,29 @@ async function serverMandant(page, id) {
 
 const paketKarte = (page, titel) => page.locator(".karte").filter({ hasText: titel }).filter({ hasText: /\/Monat|Zustand 3|im Grundpreis|Im Pilot gebucht/ }).first();
 const aufpreisWert = (page) => page.locator(".karte").filter({ hasText: "Monatlicher Aufpreis" }).first();
+const mandantKarte = (page, name) => page.locator(".karte").filter({ hasText: name }).filter({ hasText: "Monatspreis" }).first();
+
+async function pruefeMandantenPaketzeile(page, label, { basisRegulaerOhnePaket = false } = {}) {
+  await geheZu(page, "Mandanten");
+  await expect(page.getByRole("heading", { name: "Mandanten" })).toBeVisible();
+  await pruefeKeinUeberlauf(page, label);
+  const kInd = mandantKarte(page, "W24 Basis Industrie OK");
+  const kPfl = mandantKarte(page, "W24 Basis Pflege OK");
+  const kEnt = mandantKarte(page, "W24 Enterprise Beide OK");
+  const kPil = mandantKarte(page, "W15 Pilotbetrieb Beta");
+  await expect(kInd).toContainText("128,00 €");
+  await expect(kInd).toContainText(/\+\s*59,00\s*€\s*Paket/);
+  await expect(kPfl).toContainText("108,00 €");
+  await expect(kPfl).toContainText(/\+\s*39,00\s*€\s*Paket/);
+  await expect(kEnt).toContainText("338,00 €");
+  await expect(kEnt).toContainText(/\+\s*39,00\s*€\s*Paket/);
+  await expect(kPil).toContainText("299,00 €");
+  await expect(kPil).not.toContainText(/\+\s*[\d.,]+\s*€\s*Paket/);
+  if (basisRegulaerOhnePaket) {
+    const kBasis = mandantKarte(page, "W24 Basis Regulär");
+    await expect(kBasis).not.toContainText(/\+\s*[\d.,]+\s*€\s*Paket/);
+  }
+}
 
 async function oeffneMandantDetail(page, name) {
   await geheZu(page, "Mandanten");
@@ -264,6 +287,9 @@ test("1. Desktop 1280x800: Z5 regulär zubuchbar (ohne Pilot), Z3 gesperrt, Zust
   await expect(page.getByText(/Im Pilot gebucht/)).toHaveCount(2);
   await expect(aufpreisWert(page)).toContainText(/Monatlicher Aufpreis\s*0\s*€/);
 
+  // ── B2) BetreiberMandanten-Übersicht (W25-COMM): + 59,00 € Paket / + 39,00 € Paket ──
+  await pruefeMandantenPaketzeile(page, "Desktop BetreiberMandanten", { basisRegulaerOhnePaket: true });
+
   // ── C) Mandanten-Detail (Aktuelle Abrechnung): Basis +59 / +39, Enterprise 1 inkl. (teuerstes zuerst = 0 €), Pilot = 0 € ──
   await oeffneMandantDetail(page, "W24 Basis Industrie OK");
   await pruefeKeinUeberlauf(page, "Desktop Detail Basis Industrie");
@@ -275,6 +301,9 @@ test("1. Desktop 1280x800: Z5 regulär zubuchbar (ohne Pilot), Z3 gesperrt, Zust
   const abrPfl = page.locator(".karte").filter({ hasText: "Aktuelle Abrechnung" }).first();
   await expect(abrPfl).toContainText("108,00 €");
   await expect(abrPfl).toContainText("39,00 €");
+
+  // W25-COMM: BetreiberMandanten-Übersicht auf Mobil (390x844) ohne Überlauf
+  await pruefeMandantenPaketzeile(page, "Mobil BetreiberMandanten", { basisRegulaerOhnePaket: true });
 
   await oeffneMandantDetail(page, "W24 Enterprise Beide OK");
   const abrEnt = page.locator(".karte").filter({ hasText: "Aktuelle Abrechnung" }).first();
@@ -319,6 +348,9 @@ test("2. Mobil 390x844: bt-pakete, Mandanten-Detail, bt-rechner und vertragsdate
   await expect(paketKarte(page, "Sicherheitsdienst")).toContainText("Zustand 3:");
   await expect(paketKarte(page, "Klinik")).toContainText("Zustand 3:");
   await pruefeKeinUeberlauf(page, "Mobil bt-pakete");
+
+  // W25-COMM: BetreiberMandanten-Übersicht auf Mobil (390x844) ohne Überlauf
+  await pruefeMandantenPaketzeile(page, "Mobil BetreiberMandanten", { basisRegulaerOhnePaket: true });
 
   await oeffneMandantDetail(page, "W24 Enterprise Beide OK");
   const abrEnt = page.locator(".karte").filter({ hasText: "Aktuelle Abrechnung" }).first();
