@@ -3,7 +3,7 @@
 
 .c15-zahl-karte {
   display: grid;
-  gap: 14px;
+  gap: 0;
   min-width: 0;
 }
 
@@ -14,7 +14,6 @@
   align-items: center;
   justify-content: space-between;
   padding: 12px var(--pad-x, 20px);
-  border-top: 1px solid var(--v4-line);
 }
 
 .c15-zahl-filter {
@@ -108,7 +107,7 @@
 
 .c15-zahl-ok {
   padding: 10px 14px;
-  margin: 0 var(--pad-x, 20px);
+  margin: 12px var(--pad-x, 20px) 0;
   border-radius: var(--c15-radius-klein, var(--v4-r-mittel));
   border: 1px solid var(--v4-ok);
   background: var(--v4-ok-light);
@@ -118,7 +117,7 @@
 
 .c15-zahl-fehler {
   padding: 10px 14px;
-  margin: 0 var(--pad-x, 20px);
+  margin: 12px var(--pad-x, 20px) 0;
   border-radius: var(--c15-radius-klein, var(--v4-r-mittel));
   border: 1px solid var(--v4-danger);
   background: var(--v4-danger-light);
