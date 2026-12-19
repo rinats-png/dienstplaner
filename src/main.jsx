@@ -11,7 +11,7 @@ import { ANWENDUNG_URL } from "./kontakt.js";
 import Ringregler from "./ringregler.jsx";
 import { Icon } from "./gestalt/icons.jsx";
 import { STUFEN, paketeAngebot, buchbareAuswahl, preisFuer, passendeStufe, branchenpaketeHinweis, leistungenAnzeige,
-  oeffentlicherPreishinweis, TESTTAGE, preisKennzeichnung } from "./stufen.js";
+  oeffentlicherPreishinweis, TESTTAGE, preisKennzeichnung, paketBuchbar } from "./stufen.js";
 import { STANDORT_BAENDER } from "./standorte.js";
 import { ZweifaktorFeld, ZugangZweifaktor, anmeldeFaktorLage, fehlerNachEinrichtung } from "./betreiber-2fa.jsx";
 import { CODEFELD } from "./lib/eingabefelder.js";
@@ -468,15 +468,18 @@ function SelbstStarten({ onZurueck, onFertig }) {
     return () => { weg = true; };
   }, []);
 
+  const paketHinweis = (id) => (paketBuchbar(id)
+    ? "– als Branchenpaket zubuchbar (im Selbststart nicht automatisch gebucht)"
+    : "im Pilot nach Freischaltung durch den Betreiber");
   const BRANCHEN = [
-    /* G9: nur Nutzbares wird beschrieben. E-6 E6-2: alle Module sind technisch fertig und im Testbetrieb nach Freischaltung
-       durch den Betreiber nutzbar (Pilot, fachliche Abnahme offen) — nichts mehr „in Vorbereitung“. */
-    ["sicherheit", "Sicherheitsdienst", "Objektschutz, Sachkunde nach § 34a; Posten, Wachbuch, Objektbericht im Pilot nach Freischaltung durch den Betreiber"],
-    ["pflege", "Pflege", "Fachkraftquote, Übergabe, Bereichsplanung, Pflegequalifikationen im Pilot nach Freischaltung durch den Betreiber"],
-    ["klinik", "Klinik", "Enthält Pflege (Fachkraftquote, Übergabe, Bereichsplanung, Pflegequalifikationen), dazu Bereitschaft und Rufbereitschaft, geteilte Dienste, Funktionsdienste, Rotationen im Pilot nach Freischaltung durch den Betreiber"],
-    ["industrie", "Produktion", "Die Grundfunktionen; Anlagen, Maschinenqualifikationen, Kontischicht im Pilot nach Freischaltung durch den Betreiber"],
+    /* G9: nur Nutzbares wird beschrieben. E-6 E6-2 / W29: Zustandstext wird unten dynamisch anhand paketBuchbar ergänzt
+       (Zustand 5 → zubuchbar, im Selbststart nicht automatisch gebucht; Zustand 3 → im Pilot nach Freischaltung). */
+    ["sicherheit", "Sicherheitsdienst", "Objektschutz, Sachkunde nach § 34a; Posten, Wachbuch, Objektbericht"],
+    ["pflege", "Pflege", "Fachkraftquote, Übergabe, Bereichsplanung, Pflegequalifikationen"],
+    ["klinik", "Klinik", "Enthält Pflege (Fachkraftquote, Übergabe, Bereichsplanung, Pflegequalifikationen), dazu Bereitschaft und Rufbereitschaft, geteilte Dienste, Funktionsdienste, Rotationen"],
+    ["industrie", "Produktion", "Die Grundfunktionen; Anlagen, Maschinenqualifikationen, Kontischicht"],
     ["sonstige", "Etwas anderes", "Die Grundfunktionen ohne Branchenzusatz"],
-  ];
+  ].map(([id, titel, text]) => [id, titel, id === "sonstige" ? text : `${text} ${paketHinweis(id)}`]);
   const ROLLENNAMEN = { leitung: "Organisationsleitung", planer: "Planung",
     subplaner: "Schichtverantwortung", mitarbeiter: "Beschäftigte", betriebsrat: "Betriebsrat" };
 

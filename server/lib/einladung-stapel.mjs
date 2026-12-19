@@ -355,6 +355,8 @@ export async function stapelSteuern(store, { aktion, sitzung: s, bestand, k = ""
       let n = 0;
       for (const p of e.posten) if (p.stand === "fehler") { p.stand = "wartet"; p.versuche = 0; delete p.grund; delete p.naechster; n += 1; }
       if (!n) return { ok: true, geaendert: 0 };
+      /* Die Berechtigung geht auf die wiederholende Leitung über (analog zu fortsetzen). */
+      e.sitzung = { rolle: s.rolle, person: s.person ?? null, mandantId: m.id, betrieb: Number(s.betrieb ?? 0), bestand: s.bestand };
       e.status = "laeuft"; e.aktualisiert = iso(nun); delete e.anhaltGrund; e.gestartet = e.gestartet || iso(nun);
       e.laufStart = nun;
       await schreiben(store, schluessel, e);
@@ -453,11 +455,42 @@ async function postenBearbeiten(store, e, p, { jetzt, mail = mailWeg }) {
     /* Budget: erst lesend fragen, dann erst zählen. Die Bremse löst die Schlange nie aus. */
     const b = await bremseVorschau("einladung", k, { reserve: RESERVE });
     if (!b.frei) { await zurueck(b.wartet); return { warte: b.wartet }; }
+  }
+
+  /* Test- und Demoräume mit Freigabe (CENTRIC_TESTRAUM_MAIL=ja): dieselben Tagesgrenzen wie jede Mail von dort (SI-P3).
+     VOR dem Ausstellen prüfen/beanspruchen, damit bei erschöpfter Quote keine verwaiste Einladung entsteht. */
+  /** @type {Array<{ schluessel: string }>} */
+  const testraumPlaetze = [];
+  const plaetzeFrei = async () => {
+    for (const q of testraumPlaetze) await store.delete(q.schluessel).catch(() => {});
+  };
+  if (istTestOderDemoraum(e.raum, m)) {
+    try {
+      const tag = kontingentTag(nun);
+      const pl = await platzBeanspruchen(store, `zustellquote:${e.raum}:raum:${tag}:mail:testraum:`, testraumMailTagMax());
+      if (pl) testraumPlaetze.push(pl);
+      const gesamt = pl ? await platzBeanspruchen(store, `zustellquote:_testraeume:alle:${tag}:mail:testraum:`, testraumMailGesamtMax()) : null;
+      if (gesamt) testraumPlaetze.push(gesamt);
+      if (!pl || !gesamt) {
+        await plaetzeFrei();
+        tokenVergessen(e.id, p.person);
+        await fehler("testraum-grenze");
+        return { weiter: true };
+      }
+    } catch {
+      await plaetzeFrei();
+      await zurueck(60);
+      return { warte: 60 };
+    }
+  }
+
+  if (!token) {
     const z = await bremse("einladung", k);
-    if (!z.frei) { await zurueck(z.wartet); return { warte: z.wartet }; }
+    if (!z.frei) { await plaetzeFrei(); await zurueck(z.wartet); return { warte: z.wartet }; }
     /** @type {any} */
     const r = await einladungAusstellen(store, { sitzung: s, bestand, personId: String(p.person), k, jetzt });
     if (!r.ok) {
+      await plaetzeFrei();
       const code = r.status === 409 && /schon einen Zugang/.test(r.fehler) ? "hat-zugang"
         : r.status === 404 ? "person-weg" : r.status === 403 && "zweiteLeitung" in r ? "zweite-leitung" : null;
       if (code === "hat-zugang" || code === "person-weg") { await setzen({ stand: "uebersprungen", grund: code, am: iso(nun) }); return { weiter: true }; }
@@ -471,16 +504,6 @@ async function postenBearbeiten(store, e, p, { jetzt, mail = mailWeg }) {
     ausgestellt = r;
     tokenMerken(e.id, p.person, token, nun);
     await protokoll("einladung", k, "erfolg", `ausgestellt (${r.rolle}) · ${r.id} · Stapel`, wer);
-  }
-
-  /* Test- und Demoräume mit Freigabe: dieselben Tagesgrenzen wie jede Mail von dort (SI-P3). */
-  if (istTestOderDemoraum(e.raum, m)) {
-    try {
-      const tag = kontingentTag(nun);
-      const pl = await platzBeanspruchen(store, `zustellquote:${e.raum}:raum:${tag}:mail:testraum:`, testraumMailTagMax());
-      const gesamt = pl ? await platzBeanspruchen(store, `zustellquote:_testraeume:alle:${tag}:mail:testraum:`, testraumMailGesamtMax()) : null;
-      if (!pl || !gesamt) { tokenVergessen(e.id, p.person); await fehler("testraum-grenze"); return { weiter: true }; }
-    } catch { await zurueck(60); return { warte: 60 }; }
   }
 
   const link = `${anwendungsAdresse()}/einladung#einladung=${encodeURIComponent(token)}`;

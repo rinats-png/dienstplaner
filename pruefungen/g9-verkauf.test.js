@@ -342,13 +342,16 @@ describe("Pfadliste: jede Stelle prüft den Zustand (Quelltext)", () => {
   it("Selbststart-Texte bewerben kein Geplantes als verfügbar", () => {
     const zeilen = main.split("\n").filter((z) => /^\s*\["(sicherheit|pflege|klinik|industrie|sonstige)", "/.test(z));
     expect(zeilen.length).toBe(5);
-    /* E-6 E6-2: Seit 2026-12-02 ist kein Modul mehr „geplant“ — kein Text nennt Nutzbares „in Vorbereitung“, jedes Modul
-       steht „im Pilot nach Freischaltung durch den Betreiber“. Mit einem geplanten Modul müsste es wieder dort stehen. */
+    /* W29: Die Zustandskennung folgt dynamisch dem echten Paketzustand (paketBuchbar):
+       Zustand 5 (pflege, industrie) → als Branchenpaket zubuchbar (im Selbststart nicht automatisch gebucht);
+       Zustand 3 (sicherheit, klinik) → im Pilot nach Freischaltung durch den Betreiber. */
+    expect(main).toMatch(/const paketHinweis = \(id\) => \(paketBuchbar\(id\)\s*\?\s*"– als Branchenpaket zubuchbar \(im Selbststart nicht automatisch gebucht\)"\s*:\s*"im Pilot nach Freischaltung durch den Betreiber"\);/);
+    expect(main).toMatch(/\.map\(\(\[id, titel, text\]\) => \[id, titel, id === "sonstige" \? text : `\$\{text\} \$\{paketHinweis\(id\)\}`\]\);/);
     const [sich, pfl, kli, ind] = zeilen;
-    for (const [z, p] of [[sich, "sicherheit"], [pfl, "pflege"], [kli, "klinik"], [ind, "industrie"]]) {
+    for (const [z, p, buchbar] of [[sich, "sicherheit", false], [pfl, "pflege", true], [kli, "klinik", false], [ind, "industrie", true]]) {
       expect(merkmaleInVorbereitung(p), p).toEqual([]);
+      expect(paketBuchbar(p), p).toBe(buchbar);
       expect(z, p).not.toMatch(/in Vorbereitung/);
-      expect(z, p).toMatch(/im Pilot nach Freischaltung durch den Betreiber/);
     }
     expect(sich).toMatch(/Wachbuch/);
     expect(kli).toMatch(/Bereitschaft und Rufbereitschaft, geteilte Dienste/);
