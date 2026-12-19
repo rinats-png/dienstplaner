@@ -36,6 +36,7 @@ import { pruefeGestalt } from "./gestalt.mjs";
 import { betriebstag, zeitpunktAusWanduhr } from "./betriebszeit.mjs";
 import { entwurfMarke, MARKE } from "./entwurfsmarke.mjs";
 import { personDerSitzung } from "./platzhalter.mjs";
+import { aktivePerson as aktivePersonBasis } from "./personengueltig.mjs";
 
 /** Codes und ihr Status. */
 export const ENTWURF_SCHREIBEN_STATUS = Object.freeze({
@@ -67,12 +68,9 @@ export function umfangDer(sitzung) {
   return null;
 }
 
-/** Aktive Person des Betriebs (I-1) oder null. Auch P18-8. */
+/** Aktive Person des Betriebs (I-1, SI-P2) oder null. Auch P18-8. */
 export function aktivePerson(m, id, heute) {
-  if (typeof id !== "string") return null;
-  const p = (Array.isArray(m.personen) ? m.personen : []).find((x) => istObjekt(x) && x.id === id);
-  if (!p || p.anonym === true) return null;
-  return typeof p.austritt === "string" && p.austritt.slice(0, 10) < heute ? null : p;
+  return typeof id === "string" ? aktivePersonBasis(m, id, heute) : null;
 }
 
 function rumpfOk(r) {

@@ -201,4 +201,15 @@ describe("P18-3 Aktion mit Ablage", () => {
     expect(d).toMatch(/veroeffentlichenAktion\(\{ store, sitzung: s, rumpf, jetzt: new Date\(\) \}\)/);
     expect(d).not.toMatch(/veroeffentlichenAktion\([^)]*\}\s*,/);
   });
+
+  it("W44: aktivePerson über personengueltig.mjs — inaktiv, ruhender Zugang, doppelte ID und Nicht-String-ID werden abgewiesen", () => {
+    const mInaktiv = betrieb({ extra: { personen: [person("a1"), person("b1"), { ...person("p1", "planer"), status: "inaktiv" }, person("l1", "leitung")] } });
+    expect(pruefen(mInaktiv, rumpf(mInaktiv))).toMatchObject({ status: 409, daten: { ok: false, code: "benutzerkennung-fehlt" } });
+    const mRuht = betrieb({ extra: { personen: [person("a1"), person("b1"), { ...person("p1", "planer"), zugangRuht: true }, person("l1", "leitung")] } });
+    expect(pruefen(mRuht, rumpf(mRuht))).toMatchObject({ status: 409, daten: { ok: false, code: "benutzerkennung-fehlt" } });
+    const mDoppelt = betrieb({ extra: { personen: [person("a1"), person("p1", "planer"), person("p1", "planer"), person("l1", "leitung")] } });
+    expect(pruefen(mDoppelt, rumpf(mDoppelt))).toMatchObject({ status: 409, daten: { ok: false, code: "benutzerkennung-fehlt" } });
+    const mNullId = betrieb({ extra: { personen: [person("a1"), person("null", "planer"), person("l1", "leitung")] } });
+    expect(pruefen(mNullId, rumpf(mNullId), { ...PL, person: null })).toMatchObject({ status: 409, daten: { ok: false, code: "benutzerkennung-fehlt" } });
+  });
 });

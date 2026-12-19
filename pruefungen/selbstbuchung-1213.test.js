@@ -198,4 +198,49 @@ describe("Selbstbuchung", () => {
     for (const x of ["Preis prüfen", "Beim Betreiber anfragen", "Keine Intelligence gebucht.", "Kündigung, ab 2027-01, 69,00 € netto je Monat"]) expect(html).toContain(x);
     expect(renderToStaticMarkup(createElement(FL.SelbstbuchungKarte, {}))).toBe("");
   });
+  it("W44: fehlgeschlagener Historie-Rollback nach bestandSchreiben-Fehler loggt kritischen Hashketten-Konflikt ohne PII/Token und liefert 409", async () => {
+    offen(); await haus("sb-rb");
+    const t = await sitzung("sb-rb");
+    const errSpy = vi.spyOn(console, "error").mockImplementation(() => {});
+    try {
+      vi.resetModules();
+      const origBestand = await import("../server/lib/bestand.mjs");
+      const origSB = await import("../server/lib/selbstbuchung.mjs");
+      origSB.selbstbuchungFuerPruefungen(true);
+      vi.doMock("../server/lib/bestand.mjs", () => ({
+        ...origBestand,
+        bestandSchreiben: vi.fn().mockRejectedValue(new Error("DISK_WRITE_FAILED")),
+      }));
+      let histAufrufe = 0;
+      vi.doMock("../server/lib/selbstbuchung.mjs", () => ({
+        ...origSB,
+        historieSchreiben: vi.fn(async (...args) => {
+          histAufrufe += 1;
+          if (histAufrufe === 1) return origSB.historieSchreiben(...args);
+          throw new Error("ROLLBACK_IO_ERROR");
+        }),
+      }));
+      const datenMock = (await import("../server/funktionen/daten.mjs")).default;
+      const a = await datenMock(new Request(`http://${WIRT}/api/selbstbuchung`, {
+        method: "POST",
+        headers: { host: WIRT, origin: `http://${WIRT}`, "content-type": "application/json", authorization: `Bearer ${t}`, "x-forwarded-for": "10.216.99.1" },
+        body: JSON.stringify({ bereich: "intelligence", zu: "intelligence", gesamtpreis: 88, zugestimmt: true }),
+      }), {});
+      expect(a.status).toBe(409);
+      const body = await a.json();
+      expect(body.fehler).toContain("Nichts gebucht");
+      expect(histAufrufe).toBe(2);
+      const logs = errSpy.mock.calls.map((c) => c.join(" ")).join("\n");
+      expect(logs).toContain("Hashketten-Konflikt");
+      expect(logs).toContain("sb-rb");
+      expect(logs).toContain("bereich=intelligence");
+      expect(logs).toContain("ROLLBACK_IO_ERROR");
+      expect(logs).not.toContain(t);
+      origSB.selbstbuchungFuerPruefungen(false);
+    } finally {
+      vi.doUnmock("../server/lib/bestand.mjs");
+      vi.doUnmock("../server/lib/selbstbuchung.mjs");
+      errSpy.mockRestore();
+    }
+  });
 });

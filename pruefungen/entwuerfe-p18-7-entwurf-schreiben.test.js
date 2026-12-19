@@ -390,4 +390,21 @@ describe("P18-7 Quelltext", () => {
     expect(q).toMatch(/bestandLesenStreng\(/);
     expect(q).toMatch(/erwarteterStand: mit\.stand/);
   });
+
+  it("W44: aktivePerson über personengueltig.mjs — inaktiv, ruhender Zugang, doppelte ID und Nicht-String-ID werden abgewiesen", async () => {
+    const faelle = [
+      ["status inaktiv", [person("a1"), person("p1", "planer", { status: "inaktiv" }), person("l1", "leitung")], "p1"],
+      ["zugangRuht", [person("a1"), person("p1", "planer", { zugangRuht: true }), person("l1", "leitung")], "p1"],
+      ["doppelte ID", [person("a1"), person("p1", "planer"), person("p1", "planer"), person("l1", "leitung")], "p1"],
+      ["Nicht-String-ID", [person("a1"), person("null", "planer"), person("l1", "leitung")], null],
+    ];
+    for (const [name, personen, personId] of faelle) {
+      const m0 = betrieb({ mitEntwurf: false, personen });
+      const r = await raum([m0]);
+      const vorher = await lesen(r);
+      const e = await schreiben(r, m0, [{ person: "a1", tag: "2099-05-12", wert: "S" }], { sitz: PL(r, { person: personId }) });
+      expect(e, name).toMatchObject({ status: 409, daten: { ok: false, code: "benutzerkennung-fehlt" } });
+      expect((await lesen(r)).stand, name).toBe(vorher.stand);
+    }
+  });
 });
