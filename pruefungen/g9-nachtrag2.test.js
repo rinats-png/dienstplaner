@@ -403,7 +403,7 @@ describe("N4: ein Stichtag (Monatsanfang), ein Datumsformat", () => {
     expect(app).toMatch(/zustimmungErfassen\(m0, paket, paketTag\(\), /);
     expect(app).toMatch(/grundlageErfassen\(m0, paket, paketTag\(\), notizRoh, "Betreiber"\)/);
     expect(app).toMatch(/mandantPaketkosten\(m, 0, undefined, undefined, folgemonatsanfang\(paketTag\(\)\)\)\.ohneGrund/);
-    expect(app).toMatch(/\.\.\.\(an \? \{\} : grundEntziehen\(x, paket\)\)/);
+    expect(app).toMatch(/if \(an\) return \{ \.\.\.x, pakete: r\.pakete \};[\s\S]{0,400}return \{ \.\.\.x, pakete: r\.pakete, \.\.\.grundEntziehen\(x, paket\), \.\.\.\(hatK \? \{ preisgestaltung: paketKuendigungEntfernen\(x, paket\) \} : \{\}\) \};/);
     const pl = quelle("../src/paketlogik.js");
     expect(pl).not.toMatch(/toISOString\(\)/);
     expect(pl).toMatch(/stichtag = monatsanfang\(paketTag\(\)\)/);
