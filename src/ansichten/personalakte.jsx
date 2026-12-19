@@ -52,7 +52,7 @@ function Wiedereintritt({ sitz, m, p, akt }) {
   const [einheitId, setEinheit] = useState("");
   const [fehler, setFehler] = useState(/** @type {string | null} */ (null));
   const [laeuft, setLaeuft] = useState(false);
-  if (!sitz || !sitz.person || !["leitung", "kunde"].includes(sitz.person.rolle) || p.anonym) return null;
+  if (!sitz || !["leitung", "kunde"].includes(krankRolle(sitz)) || p.anonym) return null;
   const perioden = luecken(p).length ? zeitraeume(p) : null;
   const ausgetreten = !!p.austritt && p.austritt < heute() && !!akt.wiedereintritt && darf(sitz, "staff.edit");
   if (!perioden && !ausgetreten) return null;
@@ -419,9 +419,12 @@ export function Personalakte({ sitz, personId, ym, onClose, akt }) {
                   onChange={(e) => akt.setzeEinschraenkung(p.id, "maxDiensteWoche", e.target.value ? Number(e.target.value) : null)} /></Field>
               {darf(sitz, "staff.edit") && <Field label="Wiedereingliederung bis" hint="Leer beendet die Stufenregelung.">
                 <Inp type="date" value={((p.einschraenkungen || {}).wiedereingliederung || {}).bis || ""}
-                  onChange={(e) => akt.setzeEinschraenkung(p.id, "wiedereingliederung", e.target.value
-                    ? { von: heute(), bis: e.target.value, maxStundenWoche: ((p.einschraenkungen || {}).wiedereingliederung || {}).maxStundenWoche || 20 }
-                    : null)} /></Field>}
+                  onChange={(e) => {
+                    const alt = (p.einschraenkungen || {}).wiedereingliederung || {};
+                    akt.setzeEinschraenkung(p.id, "wiedereingliederung", e.target.value
+                      ? { von: alt.von || heute(), bis: e.target.value, maxStundenWoche: alt.maxStundenWoche ?? 20 }
+                      : null);
+                  }} /></Field>}
             </div>
             {(p.einschraenkungen || {}).maxDiensteWoche > 0 && (
               <label style={{ display: "flex", alignItems: "flex-start", gap: 11, cursor: "pointer" }}>

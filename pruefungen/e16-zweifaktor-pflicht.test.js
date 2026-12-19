@@ -439,6 +439,29 @@ describe("E-16 D: Bereitschaftsnachweis", () => {
     expect(r.daten.fehler).toMatch(/weicht/);
     expect(r.daten.code).toBeUndefined();
   });
+
+  it("W45: Lesefehler am Bestand erhöht unklar und setzt einschaltbar auf false (kein stiller Fallback auf null)", async () => {
+    const L = await leitungMitFaktor("lesefehler");
+    const M = await mitglied(L, "p_lesefehler", "planer");
+    const real = laden();
+    const fehlerStore = new Proxy(real, {
+      get(ziel, prop) {
+        if (prop === "get") {
+          return async (schluessel, opt) => {
+            if (typeof schluessel === "string" && schluessel.includes(M.raum) && !schluessel.startsWith("mitglied:")) {
+              throw new Error("Lesefehler Bestand");
+            }
+            return ziel.get(schluessel, opt);
+          };
+        }
+        const v = ziel[prop];
+        return typeof v === "function" ? v.bind(ziel) : v;
+      },
+    });
+    const erg = await ZB.zweifaktorBereitschaft(fehlerStore);
+    expect(erg.unklar).toBeGreaterThan(0);
+    expect(erg.einschaltbar).toBe(false);
+  });
 });
 
 /* --------------------------------------------------------------------------

@@ -728,9 +728,20 @@ export function vorschau(m, heuteIso, { module = BRANCHENMODULE, regeln = {}, ge
    Ausführen
    -------------------------------------------------------------------------- */
 
+/* Personenfelder, die beim Anonymisieren vollständig entfernt werden
+   (Art.-9-/Schutzangaben, Kontakt-, Lohn-ID- und Geheimnisfelder sowie
+   bereits bisher gelöschte Alt-/Schutzfelder). */
+const ANONYM_ENTFERNEN = [
+  "mutterschutz", "mutterschutzEinwilligungen", "schwerbehindert", "nachtvorsorge",
+  "mobil", "geburtsdatum", "emailVorher", "emailGeaendert", "notfallkontakt", "notfall", "notizen",
+  "iban", "steuerId", "sozialversicherung",
+  "pushSchluessel", "kalenderVerweis", "kalenderGeheim", "kalenderStand", "zustellung",
+  "frueherePersonalnummern", "schutz", "zusatzurlaubSbv", "urlaubVorarbeitgeber", "anonymSeit",
+];
+
 /** Eine Person anonymisieren — Kennung bleibt, damit der Plan hält. */
 export function anonymisiere(p) {
-  return {
+  const aus = {
     ...p,
     vorname: "",
     /* Ein lesbarer Platzhalter statt einer leeren Zeile: In alten Plänen
@@ -739,22 +750,18 @@ export function anonymisiere(p) {
     email: "",
     telefon: "",
     personalnummer: "",
-    /* W204-Nachprüfung: auch die früheren Nummern (personalnummer.mjs) — ohne Rest. */
-    frueherePersonalnummern: undefined,
     geburtstag: null,
     anschrift: "",
     notiz: "",
     /* Schutzangaben sind besonders schützenswert und für einen
        ausgeschiedenen Menschen ohne jeden Zweck. */
     einschraenkungen: {},
-    schutz: undefined,
-    zusatzurlaubSbv: undefined,
-    urlaubVorarbeitgeber: undefined,
     /* Buchungen im Stundenkonto bleiben (Saldo), ihr Freitext nicht. */
     ...(Array.isArray(p.kontobuchungen) ? { kontobuchungen: p.kontobuchungen.map((b) => ({ ...b, grund: "" })) } : {}),
     anonym: true,
-    anonymSeit: undefined,
   };
+  for (const k of ANONYM_ENTFERNEN) delete aus[k];
+  return aus;
 }
 
 /**

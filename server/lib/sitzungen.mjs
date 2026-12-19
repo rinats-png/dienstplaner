@@ -66,6 +66,39 @@ export const sitzungsSpeicher = () =>
 
 const hash = (s) => createHash("sha256").update(String(s)).digest("hex");
 
+/** @type {Map<string, {hoechst: number, kette: Promise<void>}>} */
+const aktivitaetsReihen = new Map();
+
+/** Schreibt `ta:<id>` je Sitzung der Reihe nach und nie rückwärts (wie accountsitzungen.mjs). */
+function aktivitaetFortschreiben(speicher, id, nun) {
+  let lauf = aktivitaetsReihen.get(id);
+  if (!lauf) {
+    lauf = { hoechst: 0, kette: Promise.resolve() };
+    aktivitaetsReihen.set(id, lauf);
+  }
+  if (nun <= lauf.hoechst) return;
+  lauf.hoechst = nun;
+  const eintrag = lauf;
+  const kette = eintrag.kette
+    .then(() => {
+      if (eintrag.hoechst !== nun) return undefined;
+      return speicher.setJSON(`ta:${id}`, { zuletzt: nun });
+    })
+    .catch(() => {});
+  eintrag.kette = kette;
+  kette.then(() => {
+    if (eintrag.kette === kette && aktivitaetsReihen.get(id) === eintrag) {
+      aktivitaetsReihen.delete(id);
+    }
+  });
+}
+
+/** Verhindert, dass ein noch wartender `ta:`-Schreibvorgang nach dem Beenden losläuft. */
+function aktivitaetStoppen(id) {
+  const lauf = aktivitaetsReihen.get(id);
+  if (lauf) lauf.hoechst = Infinity;
+}
+
 /** Zwölf Stunden für alle, zwei für den Betreiber. */
 export const DAUER_STANDARD = 1000 * 60 * 60 * 12;
 export const DAUER_BETREIBER = 1000 * 60 * 60 * 2;
@@ -109,7 +142,7 @@ export async function sitzungsRaum(koepfe, jetzt = Date.now()) {
     if (urteil.abgelaufen) return null;
   } else {
     s = await lesen(`sk:${id}`);
-    if (!s || s.bis < jetzt) return null;
+    if (!s || !(Number.isFinite(s.bis) && s.bis >= jetzt)) return null;
   }
   const raum = String(s.bestand ?? "");
   return { sitzung: id.slice(0, 32), raum, betrieb: `${raum}|${s.mandantId ?? s.betrieb ?? ""}` };
@@ -137,7 +170,7 @@ export async function sitzungLesen(req, { jetzt = Date.now } = {}) {
      nurSicherung. */
   const sk = await sitzungen.get(`sk:${hash(token)}`, { type: "json" }).catch(() => null);
   if (sk) {
-    if (sk.bis < jetzt()) { await sitzungen.delete(`sk:${hash(token)}`); return null; }
+    if (!(Number.isFinite(sk.bis) && sk.bis >= jetzt())) { await sitzungen.delete(`sk:${hash(token)}`).catch(() => {}); return null; }
     /* SI-P1: Für einen widerrufenen Schlüssel besteht ein Vermerk (skw:), der ihn endgültig ausschließt, auch wenn
        sein Datensatz wieder da ist (zurückgespieltes Konto, nicht gelöschter Rest). Ein Lesefehler am Vermerk ist
        keine Erlaubnis: im Zweifel nicht anmelden. */
@@ -187,7 +220,7 @@ export async function sitzungLesen(req, { jetzt = Date.now } = {}) {
      Käme dieser Schreibvorgang nach einer Sperre an, legte er höchstens ein
      `ta:` an, das nichts erlaubt — nie die Sitzung selbst. */
   if (!gebunden && verlaengernFaellig(s, aktiv, nun)) {
-    sitzungen.setJSON(`ta:${id}`, { zuletzt: nun }).catch(() => {});
+    aktivitaetFortschreiben(sitzungen, id, nun);
   }
   return s;
 }
@@ -222,11 +255,13 @@ export async function sitzungAnlegen(felder, dauerMs, { jetzt = Date.now } = {})
  */
 export async function sitzungBeenden(token) {
   if (!token) return false;
+  const id = hash(token);
+  aktivitaetStoppen(id);
   try {
-    await sitzungsSpeicher().delete(`t:${hash(token)}`);
+    await sitzungsSpeicher().delete(`t:${id}`);
     /* Die Autorität ist weg — das ist der Widerruf. Die Aktivität räumt der
        Rest nach; bleibt sie liegen, ist sie eine Waise, die nichts erlaubt. */
-    await sitzungsSpeicher().delete(`ta:${hash(token)}`).catch(() => {});
+    await sitzungsSpeicher().delete(`ta:${id}`).catch(() => {});
     return true;
   } catch { return false; }
 }
@@ -239,6 +274,7 @@ export async function sicherungsschluesselEntfernen(token) {
 
 /** Autorität zuerst, dann Aktivität; Fehler stören den Aufrufer nicht. */
 async function sitzungWeg(speicher, id) {
+  aktivitaetStoppen(id);
   try { await speicher.delete(`t:${id}`); } catch { /* bleibt liegen, läuft ab */ }
   try { await speicher.delete(`ta:${id}`); } catch { /* Waise, harmlos */ }
 }
@@ -274,6 +310,7 @@ export async function sitzungenBeendenWenn(passt, { beschaedigteUebergehen = fal
     /* Ebenso die bekannten Leitungsherkünfte des Codes (je Code vermerkt; ohne Code nichts, kein Widerruf fremder). */
     else if (typeof satz.konto === "string" && satz.konto) leitungHerkunftWiderrufen([satz.konto]);
     try {
+      aktivitaetStoppen(b.key.slice(2));
       await speicher.delete(b.key);
       beendet++;
       await speicher.delete(`ta:${b.key.slice(2)}`).catch(() => {});
@@ -291,6 +328,7 @@ export async function sitzungenBeendenWenn(passt, { beschaedigteUebergehen = fal
  */
 export async function sitzungBeendenPerId(id) {
   if (typeof id !== "string" || !/^[0-9a-f]{64}$/.test(id)) return false;
+  aktivitaetStoppen(id);
   try {
     await sitzungsSpeicher().delete(`t:${id}`);
     await sitzungsSpeicher().delete(`ta:${id}`).catch(() => {});
