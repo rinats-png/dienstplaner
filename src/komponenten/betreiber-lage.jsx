@@ -14,6 +14,7 @@ import { Btn, Card, CardHead, Leer, Pill, Sel } from "../ui/bausteine.jsx";
 import { C } from "../farben.js";
 
 const NAMEN = { sperre: "Raumsperre", ablage: "Ablage", platz: "Plattenplatz", sicherung: "Sicherung", loeschlauf: "Löschlauf",
+  loeschbuch: "Löschbuch",
   fehler: "Fehlerhäufung", anmeldebremse: "Anmeldeflut", planer: "Planungsrechnung", zustellung: "Zustellung",
   bestandgroesse: "Bestandsgröße", kapazitaet: "Kapazität", schluessel: "Schlüsselepoche", zustand: "Zustandsverzeichnis",
   widerrufbuch: "Widerrufbuch", kontowiderrufbuch: "Konto-Widerrufbuch", widerrufbuchsicherung: "Sicherung der Widerrufbücher",

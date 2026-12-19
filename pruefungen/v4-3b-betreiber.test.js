@@ -49,6 +49,7 @@ import { ohneW215 } from "./w215-nachtrag.mjs";
 import { ohneDemoRegistrierung } from "./demo-registrierung-nachtrag.mjs";   // 18.12. (B1): Kennzeichen „Demo“ in selbststarts.jsx   // W215: Karten Vertragsdaten und Aufbewahrungsregister (Betreiber › Selbststarts)
 import { ohneW24Z5Betreiberdetail } from "./w24-z5-betreiberdetail-nachtrag.mjs";   // 19.12. (W24-Z5-E2E): Enterprise-Inklusivpaket 0,00 € & Grid min(100%,340px)
 import { ohneW25Betreibermandanten } from "./w25-betreibermandanten-nachtrag.mjs";   // 19.12. (W25-COMM): + Paket in Monatspreis-Unterzeile
+import { ohneW61Betreibermandanten } from "./w61-betreibermandanten-nachtrag.mjs";   // 19.12. (W61-C15-POLISH): Rollen-Minikarten Umbruch & Mindestbreite
 
 const WURZEL = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const lies = (d) => readFileSync(path.join(WURZEL, d), "utf8").replace(/\r\n/g, "\n");
@@ -688,7 +689,7 @@ describe("V4-3b Betreiberkonsole: Messung", () => {
         expect(sha256(r.text), `${datei}: Stand des Nachtrags Preisquelle`).toBe(NACHTRAG_PREISQUELLE.neu);
         continue;
       }
-      expect(sha256(ohneDemoRegistrierung(datei, ohneW24Z5Betreiberdetail(datei, ohneW25Betreibermandanten(datei, r.text)))), `${datei}: zurückgerechnet = Basis`).toBe(fx.dateien[datei].sha256);
+      expect(sha256(ohneDemoRegistrierung(datei, ohneW24Z5Betreiberdetail(datei, ohneW25Betreibermandanten(datei, ohneW61Betreibermandanten(datei, r.text))))), `${datei}: zurückgerechnet = Basis`).toBe(fx.dateien[datei].sha256);
     }
   });
 

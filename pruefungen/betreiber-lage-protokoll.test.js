@@ -8,7 +8,7 @@ import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { betriebZustand, protokollAuswahl, filterWert, protokollMenge, PROTOKOLL_HOECHST } from "../server/lib/betrieb-lage.mjs";
-import { BetriebszustandKarte, ProtokollInhalt, filterOptionen, pruefDetail, artName } from "../src/komponenten/betreiber-lage.jsx";
+import { BetriebszustandKarte, ProtokollInhalt, filterOptionen, pruefDetail, artName, pruefName } from "../src/komponenten/betreiber-lage.jsx";
 import { MeldungenInhalt } from "../src/ansichten/betreibermeldungen.jsx";
 
 const WIRT = "pruef.invalid";
@@ -147,6 +147,7 @@ describe("Anzeige", () => {
     expect(bild).toContain("12,5 % frei, 800 MB frei");
     expect(renderToStaticMarkup(React.createElement(BetriebszustandKarte, { b: null }))).toBe("");
     expect(pruefDetail({ kennung: "sicherung", stufe: "warnung" })).toBe("Kein Sicherungsstand bekannt");
+    expect(pruefName("loeschbuch")).toBe("Löschbuch");
   });
 
   it("die Meldungen zeigen den Betriebszustand, auch ohne das neue Feld", () => {

@@ -149,16 +149,16 @@ export function BetreiberMandanten({ db, akt, oeffne }) {
                 </div>
               </div>
 
-              <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit,minmax(128px,1fr))", gap: 14, marginTop: 20 }}>
+              <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit,minmax(min(100%, 154px),1fr))", gap: 14, marginTop: 20 }}>
                 {ROLLEN.filter((r) => !r.extern).map((r) => {
                   const z = s.zugaenge[r.id] || 0;
                   const planerZeile = r.id === "planer";
                   return (
-                    <div key={r.id} className="karte" style={{ padding: "12px 14px" }}>
-                      <div style={{ display: "flex", alignItems: "center", gap: 7, marginBottom: 7 }}>
-                        <span style={{ width: 21, height: 21, borderRadius: "var(--v4-r-klein)", background: `${r.farbe}1E`, color: lesbar(r.farbe),
+                    <div key={r.id} className="karte" style={{ padding: "12px 11px" }}>
+                      <div style={{ display: "flex", alignItems: "center", gap: 6, marginBottom: 7 }}>
+                        <span style={{ width: 21, height: 21, flexShrink: 0, borderRadius: "var(--v4-r-klein)", background: `${r.farbe}1E`, color: lesbar(r.farbe),
                           display: "flex", alignItems: "center", justifyContent: "center", fontSize: 10, fontWeight: 700 }}>{r.kurz}</span>
-                        <span style={{ fontSize: 11.5, color: C.dim }}>{r.label}</span>
+                        <span style={{ fontSize: 11.5, color: C.dim, minWidth: 0, overflowWrap: "anywhere", hyphens: "auto", lineHeight: 1.25 }}>{r.label}</span>
                       </div>
                       <div style={{ display: "flex", alignItems: "baseline", gap: 5 }}>
                         <span style={{ fontSize: 22, fontWeight: 650, ...NUM }}>{z}</span>

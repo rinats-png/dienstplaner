@@ -147,5 +147,7 @@ describe("Konsole", () => {
     expect(bild).toContain("17 MB");
     expect(bild).not.toContain("Push auf diesem Gerät");
     expect(meldungName("fehler:5xx")).toBe("Fehlerhäufung (5xx)");
+    expect(meldungName("loeschbuch")).toBe("Löschbuch");
+    expect(meldungName("loeschbuch:nachtrag")).toBe("Löschbuch (nachtrag)");
   });
 });

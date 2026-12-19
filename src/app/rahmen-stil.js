@@ -63,8 +63,8 @@ export const rahmenStil = () => `
 .bpille .bzahl{background:var(--v4-danger, var(--c-danger)); color:var(--v4-flaeche, var(--c-flaeche));}
 
 /* ----------------------------- Unterreiter ------------------------------ */
-.unterleiste{height:calc(var(--unter-hoehe) + 4px);}
-.unterleiste nav{gap:4px; align-items:center; padding-left:calc(var(--luft) - 14px);}
+.unterleiste{height:auto; min-height:calc(var(--unter-hoehe) + 4px); padding-block:4px;}
+.unterleiste nav{gap:4px; row-gap:4px; align-items:center; flex-wrap:wrap; overflow-x:visible; padding-left:calc(var(--luft) - 14px); padding-right:var(--luft); -webkit-mask-image:none; mask-image:none;}
 .utab{height:36px; padding:0 14px; border-bottom:0; border-radius:var(--r-pille); font-size:13px; font-weight:500;}
 .utab.on{background:var(--rahmen-kachel); color:var(--c-text); box-shadow:var(--schatten);}
 

@@ -27,6 +27,12 @@ html[data-v4-aktiv] body {
   background-size: cover;
 }
 
+/* Grundschrift im angemeldeten App-Teil: Geist (aus --v4-schrift) statt Instrument Sans aus src/schrift.css / src/App.jsx. */
+:root[data-v4-app] body,
+:root[data-v4-app] .sw-root {
+  font-family: var(--v4-schrift);
+}
+
 /* Glasfläche. Aufbau von oben nach unten: zwei dünne Lichtstreifen (Winkel und Lage je Variante), zwei Reflexe, dann die Glasfüllung
    (Transparenzverlauf, siehe V4_CRYSTAL). Die Lage der Reflexe kommt aus
    data-c15-reflex (deterministisch je Fläche, nicht zufällig); die Kante trägt ein 1-px-Ring als Lichtbrechung. */
@@ -154,6 +160,13 @@ html[data-v4-aktiv] body {
   filter: none;
   cursor: not-allowed;
 }
+:root[data-v4-app] .btn:disabled:not(.btn-primary):not(.btn-ok) {
+  background-color: var(--v4-flaeche-still);
+  color: var(--v4-dim);
+  border-color: var(--v4-line-stark);
+  opacity: 0.72;
+  cursor: not-allowed;
+}
 :root[data-v4-app] .btn-primary:focus-visible,
 :root[data-v4-app] .btn-ok:focus-visible,
 :root .v4-knopf-primaer:focus-visible {
@@ -235,6 +248,9 @@ html[data-v4-aktiv] body {
   :root[data-v4-app] .blatt,
   :root .v4-dialog,
   :root[data-v4-app] .toast { -webkit-backdrop-filter: none; backdrop-filter: none; background-color: var(--v4-glas-grund); background-image: none; }
+  :root[data-v4-app] .btn-primary,
+  :root[data-v4-app] .btn-ok,
+  :root .v4-knopf-primaer { background-image: none; color: var(--v4-auf-akzent); }
 }
 
 /* Erhöhter Kontrast (System): opak, ohne Weichzeichner und ohne Schatten. */
@@ -247,6 +263,9 @@ html[data-v4-aktiv] body {
   :root[data-v4-app] .blatt,
   :root .v4-dialog,
   :root[data-v4-app] .toast { -webkit-backdrop-filter: none; backdrop-filter: none; background-color: var(--v4-flaeche); background-image: none; border-color: var(--v4-line-stark); box-shadow: none; }
+  :root[data-v4-app] .btn-primary,
+  :root[data-v4-app] .btn-ok,
+  :root .v4-knopf-primaer { background-image: none; color: var(--v4-auf-akzent); border-color: var(--v4-line-stark); box-shadow: none; }
   .c15-hintergrund, html[data-v4-aktiv] body { background-image: none; }
 }
 
@@ -297,6 +316,6 @@ html[data-v4-aktiv] body {
   .c15-glas::before { display: none; }
   :root[data-v4-app] .btn-primary,
   :root[data-v4-app] .btn-ok,
-  :root .v4-knopf-primaer { box-shadow: none; }
+  :root .v4-knopf-primaer { background-image: none; color: var(--v4-auf-akzent); box-shadow: none; }
   .c15-hintergrund, html[data-v4-aktiv] body { background: none; }
 }
