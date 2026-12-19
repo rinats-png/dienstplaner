@@ -2,7 +2,7 @@
    TARIFWECHSEL-SERVER (W64)
 
    Auto-geladenes Routenmodul (keine Änderung an server/server.mjs nötig):
-     GET  /api/tarifwechsel
+     GET  /api/tarifwechsel/status
      POST /api/tarifwechsel/vorschau
      POST /api/tarifwechsel/vormerken
      POST /api/tarifwechsel/zuruecknehmen
@@ -46,7 +46,7 @@ const HISTORIE_MAX = 100;
 const ERLAUBTE_KUNDENROLLEN = new Set(["leitung", "kunde"]);
 const NUR_KENNUNG = /^[A-Za-z0-9_.:-]{1,120}$/;
 const PFADE = new Set([
-  "/api/tarifwechsel",
+  "/api/tarifwechsel/status",
   "/api/tarifwechsel/vorschau",
   "/api/tarifwechsel/vormerken",
   "/api/tarifwechsel/zuruecknehmen",
@@ -259,8 +259,8 @@ export async function tarifwechselBehandeln(req, deps = {}) {
       }
     }
 
-    /* GET /api/tarifwechsel */
-    if (pfad === "/api/tarifwechsel") {
+    /* GET /api/tarifwechsel/status */
+    if (pfad === "/api/tarifwechsel/status") {
       if (req.method !== "GET") return antwort({ fehler: "Methode nicht erlaubt." }, 405);
       const qMandant = url.searchParams.get("mandantId") || undefined;
       const qBestand = url.searchParams.get("bestand") || undefined;
@@ -638,7 +638,7 @@ export default (req) => tarifwechselBehandeln(req);
 
 export const config = {
   path: [
-    "/api/tarifwechsel",
+    "/api/tarifwechsel/status",
     "/api/tarifwechsel/vorschau",
     "/api/tarifwechsel/vormerken",
     "/api/tarifwechsel/zuruecknehmen",

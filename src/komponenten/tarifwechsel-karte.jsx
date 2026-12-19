@@ -16,7 +16,7 @@
      import { TarifwechselKarte } from "../komponenten/tarifwechsel-karte.jsx";
      <TarifwechselKarte mandant={m} kennzahlen={{ aktiveMitarbeiter, standorte, planer }} stichtag={heute()} />
    ========================================================================== */
-import { useState } from "react";
+import { useState, useEffect, useCallback } from "react";
 import { C } from "../farben.js";
 import { Card, CardHead, Pill, Btn } from "../ui/bausteine.jsx";
 import { NUM } from "../ui/thema.js";
@@ -129,11 +129,20 @@ function AuslastungsZeile({ label, wert, grenze, einheit = "", zusatz = null }) 
   );
 }
 
+const EREIGNIS_LABEL = Object.freeze({
+  vorgemerkt: "Hochstufung vorgemerkt",
+  grosskundengrenze_vorgemerkt: "Großkundengrenze vorgemerkt",
+  zurueckgenommen: "Vormerkung zurückgenommen",
+  angewendet: "Tarifwechsel angewendet",
+  rueckgang_hinweis: "Rückgangs-Hinweis erfasst",
+  klaerung_faellig: "Großkunden-Klärung fällig",
+});
+
 /**
  * Eigenständige Tarifwechsel- und Kapazitätskarte (Crystal 1.5 Light & Midnight Amber).
  *
  * @param {{
- *   mandant?: { tarif?: string, preisversion?: string },
+ *   mandant?: { id?: string, tarif?: string, preisversion?: string },
  *   kennzahlen?: { aktiveMitarbeiter?: number, standorte?: number, planer?: number },
  *   stichtag?: string,
  *   pakete?: string[],
@@ -142,6 +151,10 @@ function AuslastungsZeile({ label, wert, grenze, einheit = "", zusatz = null }) 
  *   jahresvorauszahlungProzent?: number,
  *   proMaxMitarbeiter?: number|null,
  *   onWechselVorschlag?: (vorschau: object) => void,
+ *   mitServer?: boolean,
+ *   serverBasis?: string,
+ *   fetchFn?: typeof fetch,
+ *   authToken?: string,
  * }} props
  */
 export function TarifwechselKarte({
@@ -154,9 +167,126 @@ export function TarifwechselKarte({
   jahresvorauszahlungProzent = undefined,
   proMaxMitarbeiter = undefined,
   onWechselVorschlag = undefined,
+  mitServer = false,
+  serverBasis = "",
+  fetchFn = undefined,
+  authToken = undefined,
 }) {
   const [deltaMA, setDeltaMA] = useState(0);
   const [deltaStandorte, setDeltaStandorte] = useState(0);
+  const [serverStand, setServerStand] = useState(null);
+  const [laedt, setLaedt] = useState(false);
+  const [aktionLaeuft, setAktionLaeuft] = useState(false);
+  const [serverFehler, setServerFehler] = useState(null);
+  const [serverMeldung, setServerMeldung] = useState(null);
+
+  const mandantId = mandant && mandant.id ? mandant.id : undefined;
+
+  const kopf = useCallback((mitJson = false) => {
+    const h = {};
+    if (mitJson) h["content-type"] = "application/json";
+    if (authToken) h.authorization = `Bearer ${authToken}`;
+    return h;
+  }, [authToken]);
+
+  const laden = useCallback(async () => {
+    if (!mitServer) return;
+    const f = fetchFn || (typeof fetch === "function" ? fetch : null);
+    if (!f) return;
+    setLaedt(true);
+    setServerFehler(null);
+    try {
+      const q = mandantId ? `?mandantId=${encodeURIComponent(mandantId)}` : "";
+      const res = await f(`${serverBasis}/api/tarifwechsel/status${q}`, { method: "GET", headers: kopf(false) });
+      const daten = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        setServerFehler(daten.fehler || `Fehler beim Laden (${res.status}).`);
+        return;
+      }
+      setServerStand(daten);
+    } catch {
+      setServerFehler("Tarifwechsel-Status konnte nicht geladen werden.");
+    } finally {
+      setLaedt(false);
+    }
+  }, [mitServer, fetchFn, serverBasis, mandantId, kopf]);
+
+  useEffect(() => {
+    if (mitServer) laden();
+  }, [mitServer, laden]);
+
+  const serverVormerken = async (zielKennzahlen) => {
+    const f = fetchFn || (typeof fetch === "function" ? fetch : null);
+    if (!f) return;
+    setAktionLaeuft(true);
+    setServerFehler(null);
+    setServerMeldung(null);
+    try {
+      const res = await f(`${serverBasis}/api/tarifwechsel/vormerken`, {
+        method: "POST",
+        headers: kopf(true),
+        body: JSON.stringify({
+          ...(mandantId ? { mandantId } : {}),
+          tarif: aktuell.id,
+          preisversion: versionId,
+          kennzahlen: zielKennzahlen,
+          stichtag,
+          ...(proMaxMitarbeiter !== undefined ? { proMaxMitarbeiter } : {}),
+        }),
+      });
+      const daten = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        setServerFehler(daten.fehler || `Vormerkung fehlgeschlagen (${res.status}).`);
+        return;
+      }
+      setServerMeldung(
+        daten.status === "bereits_vorgemerkt"
+          ? "Diese Hochstufung ist bereits vorgemerkt (idempotent)."
+          : daten.status === "grosskundengrenze_vorgemerkt"
+            ? "Großkundengrenze zur Klärung vorgemerkt."
+            : daten.status === "rueckgang_hinweis"
+              ? "Rückgangs-Hinweis gespeichert (keine automatische Rückstufung)."
+              : daten.status === "vorgemerkt"
+                ? "Hochstufung zum 1. des Folgemonats vorgemerkt."
+                : "Tarifstatus geprüft und gespeichert.",
+      );
+      await laden();
+    } catch {
+      setServerFehler("Vormerkung konnte nicht gespeichert werden.");
+    } finally {
+      setAktionLaeuft(false);
+    }
+  };
+
+  const serverZuruecknehmen = async () => {
+    const f = fetchFn || (typeof fetch === "function" ? fetch : null);
+    if (!f) return;
+    setAktionLaeuft(true);
+    setServerFehler(null);
+    setServerMeldung(null);
+    try {
+      const res = await f(`${serverBasis}/api/tarifwechsel/zuruecknehmen`, {
+        method: "POST",
+        headers: kopf(true),
+        body: JSON.stringify({
+          ...(mandantId ? { mandantId } : {}),
+          stichtag,
+          grund: "Über Tarifwechsel-Karte zurückgenommen",
+        }),
+      });
+      const daten = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        setServerFehler(daten.fehler || `Rücknahme fehlgeschlagen (${res.status}).`);
+        return;
+      }
+      setServerMeldung("Vormerkung erfolgreich zurückgenommen.");
+      await laden();
+    } catch {
+      setServerFehler("Vormerkung konnte nicht zurückgenommen werden.");
+    } finally {
+      setAktionLaeuft(false);
+    }
+  };
 
   const versionId = mandant && mandant.preisversion ? mandant.preisversion : PREISVERSION_1219;
   const v = preisversion(versionId);
@@ -249,6 +379,16 @@ export function TarifwechselKarte({
         : C.ok;
 
   const istHistorisch = versionId !== PREISVERSION_1219;
+  const serverEintrag = serverStand && Array.isArray(serverStand.eintraege) && serverStand.eintraege.length
+    ? serverStand.eintraege[0]
+    : null;
+  const gespeicherteVormerkung = serverEintrag && serverEintrag.vorgemerkt ? serverEintrag.vorgemerkt : null;
+  const gespeicherterRueckgang = serverEintrag && serverEintrag.rueckgangHinweis ? serverEintrag.rueckgangHinweis : null;
+  const auditVerlauf = serverStand && Array.isArray(serverStand.audit) ? serverStand.audit.slice(-5).reverse() : [];
+  const vormerkungIdentisch = !!gespeicherteVormerkung
+    && gespeicherteVormerkung.zielTarif === hochstufung.zielTarif
+    && gespeicherteVormerkung.wirksamAb === hochstufung.wirksamAb
+    && gespeicherteVormerkung.grund === hochstufung.grund;
 
   return (
     <Card style={{ minWidth: 0, overflow: "hidden" }} data-testid="tarifwechsel-karte">
@@ -416,8 +556,147 @@ export function TarifwechselKarte({
                 Wechsel anfragen
               </Btn>
             )}
+            {mitServer && hochstufung.hochstufung && !vormerkungIdentisch && (
+              <Btn
+                size="sm"
+                kind="primary"
+                disabled={aktionLaeuft || laedt}
+                onClick={() => serverVormerken(simKennzahlen)}
+              >
+                Hochstufung zum Folgemonat vormerken
+              </Btn>
+            )}
+            {mitServer && gespeicherteVormerkung && (
+              <Btn
+                size="sm"
+                kind="quiet"
+                disabled={aktionLaeuft || laedt}
+                onClick={serverZuruecknehmen}
+              >
+                Vormerkung zurücknehmen
+              </Btn>
+            )}
           </div>
         </section>
+
+        {/* Persistenter Server-Status (nur wenn mitServer={true}) */}
+        {mitServer && (
+          <section
+            aria-label="Gespeicherter Tarifwechsel-Status"
+            aria-busy={laedt || aktionLaeuft}
+            style={{
+              padding: "14px 16px",
+              borderRadius: "var(--v4-r-mittel)",
+              background: C.flaecheStill,
+              border: `1px solid ${C.lineSoft}`,
+              display: "flex",
+              flexDirection: "column",
+              gap: 10,
+              minWidth: 0,
+            }}
+          >
+            <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
+              <h3 style={{ margin: 0, fontSize: 13.5, fontWeight: 620, color: C.text }}>Gespeicherter Status &amp; Verlauf</h3>
+              {(laedt || aktionLaeuft) && (
+                <Pill ton="neutral" size="sm">Aktualisiere …</Pill>
+              )}
+            </div>
+
+            {serverFehler && (
+              <div
+                role="alert"
+                style={{
+                  padding: "8px 12px",
+                  borderRadius: "var(--v4-r-klein)",
+                  background: C.dangerLight,
+                  border: `1px solid ${C.danger}`,
+                  color: C.danger,
+                  fontSize: 12.5,
+                  lineHeight: 1.45,
+                  overflowWrap: "anywhere",
+                }}
+              >
+                {serverFehler}
+              </div>
+            )}
+
+            {serverMeldung && (
+              <div
+                role="status"
+                aria-live="polite"
+                style={{
+                  padding: "8px 12px",
+                  borderRadius: "var(--v4-r-klein)",
+                  background: C.okLight,
+                  border: `1px solid ${C.ok}`,
+                  color: C.ok,
+                  fontSize: 12.5,
+                  lineHeight: 1.45,
+                  overflowWrap: "anywhere",
+                }}
+              >
+                {serverMeldung}
+              </div>
+            )}
+
+            {gespeicherteVormerkung && (
+              <div style={{ fontSize: 12.5, color: C.text, lineHeight: 1.5, overflowWrap: "anywhere" }}>
+                <Pill ton={gespeicherteVormerkung.istGrosskunde ? "danger" : "warn"} size="sm" style={{ marginRight: 8 }}>
+                  {gespeicherteVormerkung.istGrosskunde ? "Klärung vorgemerkt" : "Vorgemerkt"}
+                </Pill>
+                {gespeicherteVormerkung.istGrosskunde ? (
+                  <>
+                    Großkundengrenze erreicht — Klärung ab <strong style={NUM}>{datumKurz(gespeicherteVormerkung.wirksamAb)}</strong> erforderlich.
+                  </>
+                ) : (
+                  <>
+                    {tarifLabel(gespeicherteVormerkung.vonTarif, stufen)} →{" "}
+                    <strong>{tarifLabel(gespeicherteVormerkung.zielTarif, stufen)}</strong> ab{" "}
+                    <strong style={NUM}>{datumKurz(gespeicherteVormerkung.wirksamAb)}</strong>.
+                  </>
+                )}
+              </div>
+            )}
+
+            {gespeicherterRueckgang && (
+              <div style={{ fontSize: 12.5, color: C.dim, lineHeight: 1.5, overflowWrap: "anywhere" }}>
+                <Pill ton="accent" size="sm" style={{ marginRight: 8 }}>Rückgangs-Hinweis</Pill>
+                Empfehlung: <strong>{tarifLabel(gespeicherterRueckgang.empfohlenerTarif, stufen)}</strong> ab{" "}
+                <strong style={NUM}>{datumKurz(gespeicherterRueckgang.wirksamAb)}</strong> (keine automatische Rückstufung).
+              </div>
+            )}
+
+            {!gespeicherteVormerkung && !gespeicherterRueckgang && !laedt && !serverFehler && (
+              <div style={{ fontSize: 12.5, color: C.dim }}>
+                Keine vorgemerkten Änderungen oder offenen Hinweise gespeichert.
+              </div>
+            )}
+
+            {auditVerlauf.length > 0 && (
+              <ul style={{ listStyle: "none", margin: 0, padding: 0, display: "flex", flexDirection: "column", gap: 4 }}>
+                {auditVerlauf.map((a) => (
+                  <li
+                    key={a.id}
+                    style={{
+                      display: "flex",
+                      justifyContent: "space-between",
+                      gap: 8,
+                      flexWrap: "wrap",
+                      fontSize: 12,
+                      color: C.dim,
+                    }}
+                  >
+                    <span>
+                      <strong style={{ color: C.text }}>{EREIGNIS_LABEL[a.ereignis] || a.ereignis}</strong>
+                      {a.vonTarif && a.zuTarif ? ` (${a.vonTarif} → ${a.zuTarif})` : ""}
+                    </span>
+                    <span style={NUM}>{datumKurz(a.zeit)}</span>
+                  </li>
+                ))}
+              </ul>
+            )}
+          </section>
+        )}
 
         {/* Inklusivpakete */}
         {paketAuswahl && (

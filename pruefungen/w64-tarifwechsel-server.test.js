@@ -75,7 +75,7 @@ function umgebung(bestaende = BESTAENDE) {
 describe("W64 Konfiguration & Routenliste", () => {
   it("exportiert alle 5 Endpunkte für Auto-Loading ohne server.mjs-Änderung", () => {
     expect(config.path).toEqual([
-      "/api/tarifwechsel",
+      "/api/tarifwechsel/status",
       "/api/tarifwechsel/vorschau",
       "/api/tarifwechsel/vormerken",
       "/api/tarifwechsel/zuruecknehmen",
@@ -177,7 +177,7 @@ describe("W64 Basis-Lebenszyklus: 99 → 100 → 101 → Folgemonat → Rückgan
       wirksamAb: "2027-02-01",
     });
 
-    const stand = await aufruf("GET", "/api/tarifwechsel", { session: "leitungA" });
+    const stand = await aufruf("GET", "/api/tarifwechsel/status", { session: "leitungA" });
     expect(stand.status).toBe(200);
     expect(stand.daten.eintraege[0].tarif).toBe("pro"); // bleibt pro!
     expect(stand.daten.rueckgangHinweise).toHaveLength(1);
@@ -215,7 +215,7 @@ describe("W64 Basis-Lebenszyklus: 99 → 100 → 101 → Folgemonat → Rückgan
     expect(ok.status).toBe(200);
     expect(ok.daten.status).toBe("zurueckgenommen");
 
-    const stand = await aufruf("GET", "/api/tarifwechsel", { session: "leitungA" });
+    const stand = await aufruf("GET", "/api/tarifwechsel/status", { session: "leitungA" });
     expect(stand.daten.geplant).toEqual([]);
     expect(stand.daten.eintraege[0].historie[0].ereignis).toBe("zurueckgenommen");
   });
@@ -260,7 +260,7 @@ describe("W64 Enterprise-Lebenszyklus: 499 → 500 → 501 & 5. Standort → Gro
     expect(st.daten.klaerungErforderlich).toHaveLength(1);
     expect(st.daten.klaerungErforderlich[0]).toMatchObject({ mandantId: "mB", grund: "grosskundengrenze" });
 
-    const stand = await aufruf("GET", "/api/tarifwechsel?mandantId=mB", { session: "betreiber" });
+    const stand = await aufruf("GET", "/api/tarifwechsel/status?mandantId=mB", { session: "betreiber" });
     expect(stand.daten.eintraege[0]).toMatchObject({ tarif: "enterprise", klaerungOffen: true });
 
     /* 5. Standort löst ebenfalls Großkundengrenze aus */
@@ -280,9 +280,9 @@ describe("W64 Rollen-, Mandanten-, Herkunftsschutz & Bestandsschutz 2026-12-11",
   it("weist unberechtigte Rollen (401/403) und fremde Herkunft (403) ab", async () => {
     const { aufruf } = umgebung();
 
-    expect((await aufruf("GET", "/api/tarifwechsel")).status).toBe(401);
+    expect((await aufruf("GET", "/api/tarifwechsel/status")).status).toBe(401);
     for (const s of ["planerA", "mitarbeiterA", "betriebsratA", "demoA"]) {
-      expect((await aufruf("GET", "/api/tarifwechsel", { session: s })).status, s).toBe(403);
+      expect((await aufruf("GET", "/api/tarifwechsel/status", { session: s })).status, s).toBe(403);
       expect((await aufruf("POST", "/api/tarifwechsel/vorschau", {
         session: s,
         body: { kennzahlen: { aktiveMitarbeiter: 101, standorte: 1 }, stichtag: "2026-12-15" },
@@ -303,7 +303,7 @@ describe("W64 Rollen-, Mandanten-, Herkunftsschutz & Bestandsschutz 2026-12-11",
       body: { kennzahlen: { aktiveMitarbeiter: 501, standorte: 4 }, stichtag: "2026-12-18" },
     });
 
-    expect((await aufruf("GET", "/api/tarifwechsel?mandantId=mB", { session: "leitungA" })).status).toBe(403);
+    expect((await aufruf("GET", "/api/tarifwechsel/status?mandantId=mB", { session: "leitungA" })).status).toBe(403);
     expect((await aufruf("POST", "/api/tarifwechsel/vorschau", {
       session: "leitungA",
       body: { mandantId: "mB", kennzahlen: { aktiveMitarbeiter: 10, standorte: 1 }, stichtag: "2026-12-18" },
@@ -318,7 +318,7 @@ describe("W64 Rollen-, Mandanten-, Herkunftsschutz & Bestandsschutz 2026-12-11",
     })).status).toBe(403);
 
     /* Leitung A sieht nur ihren eigenen (leeren) Zustand */
-    const eigen = await aufruf("GET", "/api/tarifwechsel", { session: "leitungA" });
+    const eigen = await aufruf("GET", "/api/tarifwechsel/status", { session: "leitungA" });
     expect(eigen.daten.eintraege).toEqual([]);
   });
 

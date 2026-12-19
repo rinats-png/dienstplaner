@@ -25,7 +25,9 @@ vi.mock("react", async (echt) => {
     if (!(i in haken.werte)) haken.werte[i] = typeof start === "function" ? start() : start;
     return [haken.werte[i], (x) => { haken.werte[i] = typeof x === "function" ? x(haken.werte[i]) : x; }];
   };
-  return { ...o, useState, default: { ...o, useState } };
+  const useCallback = (fn, deps) => (haken.aktiv ? fn : o.useCallback(fn, deps));
+  const useEffect = (fn, deps) => (haken.aktiv ? undefined : o.useEffect(fn, deps));
+  return { ...o, useState, useCallback, useEffect, default: { ...o, useState, useCallback, useEffect } };
 });
 
 import { TarifwechselKarte } from "../src/komponenten/tarifwechsel-karte.jsx";
