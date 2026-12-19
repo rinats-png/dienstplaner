@@ -15,7 +15,7 @@ import { alleKontenStreng } from "./konten.mjs";
 import { zweifaktorStand } from "./zweifaktor.mjs";
 import { betreiberZweifaktorId, betreiberPflicht } from "./betreiber-zweifaktor.mjs";
 import { kontoTestbetriebeJeTag, KONTO_TESTBETRIEBE_JE_TAG } from "./provisionierung.mjs";
-import { rechtstextStand, demoStandAktiv } from "./einwilligung.mjs";
+import { freigegebenerStand } from "./einwilligung.mjs";
 import { unbestaetigtLoeschenTage, UNBESTAETIGT_LOESCHEN_TAGE } from "./accounts.mjs";
 
 /** Höchstalter aktiver Verwalterschlüssel und Betreibercodes (Tage seit `angelegt`) — sonst erneuern. */
@@ -59,11 +59,14 @@ export async function registrierungBereit(store, { env = process.env, jetzt = Da
   p("grenze-testbetriebe", g >= 0 && g <= KONTO_TESTBETRIEBE_JE_TAG,
     `Konto-Testbetriebe je Tag wirksam ${g} (höchstens ${KONTO_TESTBETRIEBE_JE_TAG}; CENTRIC_KONTO_TESTBETRIEBE_JE_TAG `
     + `${gesetzt(env, "CENTRIC_KONTO_TESTBETRIEBE_JE_TAG") ? "gesetzt" : "ungesetzt"})`);
-  /* SELBSTSTART-1: Ohne freigegebenen Rechtstextstand ist die öffentliche Anlage geschlossen (einwilligung.mjs). */
-  p("rechtstexte", rechtstextStand() !== null,
+  const freiStand = freigegebenerStand();
+  /* SELBSTSTART-1: Ohne freigegebenen Rechtstextstand ist die öffentliche Anlage geschlossen (einwilligung.mjs).
+     W28: Ein vorläufiger Demo-Stand ist keine Rechtsfreigabe und wird an `env` statt globalem `process.env` gemessen. */
+  p("rechtstexte", freiStand !== null,
     "Rechtstextstand freigegeben (FREIGEGEBENER_STAND in server/lib/einwilligung.mjs; ohne ihn bleibt die öffentliche Anlage geschlossen)");
   /* Auskunft, kein Hindernis (B1): gilt der vorläufige Demo-Stand statt eines freigegebenen Rechtstextstands? */
-  p("demo-stand", true, `Demo-Registrierung (CENTRIC_DEMO_REGISTRIERUNG) ${demoStandAktiv() ? "an: es gelten die vorläufigen Demotexte, keine Rechtsfreigabe" : "aus"} (Auskunft)`);
+  const demoAktiv = freiStand === null && env.CENTRIC_DEMO_REGISTRIERUNG === "true";
+  p("demo-stand", true, `Demo-Registrierung (CENTRIC_DEMO_REGISTRIERUNG) ${demoAktiv ? "an: es gelten die vorläufigen Demotexte, keine Rechtsfreigabe" : "aus"} (Auskunft)`);
   const f = unbestaetigtLoeschenTage(env);
   p("frist-unbestaetigt", f >= 1 && f <= UNBESTAETIGT_LOESCHEN_TAGE,
     `Unbestätigte Konten werden nach ${f} Tagen gelöscht (höchstens ${UNBESTAETIGT_LOESCHEN_TAGE}; `

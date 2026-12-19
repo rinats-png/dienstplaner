@@ -126,12 +126,16 @@ export default async (req) => {
     if (Object.hasOwn(rumpf, "preisversion") && rumpf.preisversion !== AKTUELLE_PREISVERSION)
       return antwort({ fehler: `Neue Buchungen nur unter der aktuell freigegebenen Preisversion ${AKTUELLE_PREISVERSION}.`,
         code: PREISVERSION_CODE }, 422);
-    if (!name || String(name).trim().length < 3)
+    /* W28: Nur echte Zeichenketten; keine Arrays/Objekte via String() und keine Steuerzeichen in der E-Mail. */
+    if (typeof name !== "string" || name.trim().length < 3)
       return antwort({ fehler: "Bitte einen Betriebsnamen mit mindestens drei Zeichen." }, 400);
-    if (String(name).length > 80)
+    if (name.length > 80)
       return antwort({ fehler: "Der Name ist zu lang." }, 400);
-    if (email && !String(email).includes("@"))
-      return antwort({ fehler: "Das sieht nicht nach einer E-Mail-Adresse aus." }, 400);
+    if (email !== undefined && email !== null && email !== "") {
+      const hatSteuerzeichen = (s) => [...s].some((c) => { const n = c.charCodeAt(0); return n < 32 || n === 127; });
+      if (typeof email !== "string" || email.length > 254 || hatSteuerzeichen(email) || !email.includes("@"))
+        return antwort({ fehler: "Das sieht nicht nach einer E-Mail-Adresse aus." }, 400);
+    }
 
     /* SELBSTSTART-1: Die Zustimmung zu den freigegebenen Rechtstexten kommt nach der Prüfung der Angaben, vor der Tagesgrenze
        und vor jeder Anlage — ohne sie entsteht nichts, auch kein Zähler der Tagesgrenze. */
