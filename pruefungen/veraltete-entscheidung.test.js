@@ -57,12 +57,47 @@ describe("Tausch", () => {
     aktionenAssistenz(k).tauschZuteilen("t", "b", null);
     expect(k.stand.abweichungen).toEqual({ [`a|${TAG}`]: "S", [`b|${TAG}`]: "F" });
     expect(k.stand.aenderungen.map((x) => [x.personId, x.datum, x.von, x.nach])).toEqual([["a", TAG, "F", "S"], ["b", TAG, "S", "F"]]);
+    expect(k.stand.anfragen[0]).toMatchObject({
+      status: "genehmigt",
+      partnerId: "b",
+      entschieden: new Date().toLocaleString("de-DE", { timeZone: "Europe/Berlin" }),
+      durch: "Planung",
+    });
+  });
+  it("Auditfelder: durch nutzt Vor- und Nachname aus sitz.person wie plan.js", () => {
+    const m = betrieb(), k = kontext(m);
+    k.sitz = { person: { id: "p", vorname: "Paula", nachname: "Plan", rolle: "planer" }, rolle: "planer" };
+    aktionenAssistenz(k).tauschZuteilen("t", "b", null);
+    expect(k.stand.anfragen[0]).toMatchObject({
+      status: "genehmigt",
+      entschieden: new Date().toLocaleString("de-DE", { timeZone: "Europe/Berlin" }),
+      durch: "Paula Plan",
+    });
   });
   it("Abwesenheit ausdrücklich aufgehoben: getauscht, die Abwesenheit ist weg", () => {
     const k = kontext(betrieb({ abwesenheiten: [krank("b")] }));
     aktionenAssistenz(k).tauschZuteilen("t", "b", { abwesenheitAufheben: true, eintraege: [] });
     expect(k.stand.abwesenheiten).toEqual([]);
     expect(k.stand.abweichungen).toEqual({ [`a|${TAG}`]: "S", [`b|${TAG}`]: "F" });
+  });
+  it("defensiv: verschwindet das Gesuch vor dem Schreiben, wird m0 unverändert zurückgegeben (Abwesenheit bleibt)", () => {
+    const anfragen = [gesuch()];
+    const originalFind = Array.prototype.find;
+    let inUpd = false, updAufrufe = 0;
+    Object.defineProperty(anfragen, "find", {
+      value(...args) {
+        if (!inUpd) return originalFind.apply(this, args);
+        updAufrufe += 1;
+        return updAufrufe <= 2 ? originalFind.apply(this, args) : undefined;
+      },
+    });
+    const m = betrieb({ anfragen, abwesenheiten: [krank("b")] }), k = kontext(m);
+    k.mUpd = (fn) => { inUpd = true; try { k.stand = fn(k.stand); } finally { inUpd = false; } };
+    aktionenAssistenz(k).tauschZuteilen("t", "b", { abwesenheitAufheben: true, eintraege: [] });
+    expect(updAufrufe).toBe(3);
+    expect(k.stand).toBe(m);
+    expect(k.stand.abwesenheiten).toEqual([krank("b")]);
+    expect(k.melde).not.toHaveBeenCalled();
   });
 });
 

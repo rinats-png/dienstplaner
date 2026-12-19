@@ -72,20 +72,23 @@ export function aktionenAssistenz(k) {
         let m = bestaetigungVermerken(m0, best, wer(), "tausch");
         if (abwesenheitAm(m, interessentId, a0.von))
           m = { ...m, abwesenheiten: abwesenheitTagAufheben(m, interessentId, a0.von).abwesenheiten };
-        const a = m.anfragen.find((x) => x.id === id); if (!a) return m;
+        const a = m.anfragen.find((x) => x.id === id); if (!a) return m0;
         const t1 = personTag(m, m.personen.find((x) => x.id === a.personId), a.von);
         const t2 = personTag(m, m.personen.find((x) => x.id === interessentId), a.von);
         const ab = { ...m.abweichungen };
         ab[`${a.personId}|${a.von}`] = t2.dienstId || "-";
         ab[`${interessentId}|${a.von}`] = t1.dienstId || "-";
         const jetzt = new Date().toLocaleString("de-DE", { timeZone: "Europe/Berlin" });
+        const durch = (sitz && sitz.person && (sitz.person.vorname || sitz.person.nachname))
+          ? [sitz.person.vorname, sitz.person.nachname].filter(Boolean).join(" ")
+          : ((w) => (typeof w === "string" ? w : (w && w.name) || ""))(typeof wer === "function" ? wer() : null);
         const namen = (x) => { const p = m.personen.find((y) => y.id === x); return p ? `${p.vorname} ${p.nachname}` : "?"; };
         melde(`Tausch bestätigt: ${namen(a.personId)} und ${namen(interessentId)}.`);
         return { ...m, abweichungen: ab,
           aenderungen: [...tauschEintraege(a.von, [[a.personId, t1.dienstId || "-", t2.dienstId || "-"], [interessentId, t2.dienstId || "-", t1.dienstId || "-"]]),
             ...(m.aenderungen || [])].slice(0, 800),
           anfragen: m.anfragen.map((x) => x.id === id
-            ? { ...x, status: "genehmigt", partnerId: interessentId, antwort: `getauscht mit ${namen(interessentId)}` } : x),
+            ? { ...x, status: "genehmigt", partnerId: interessentId, antwort: `getauscht mit ${namen(interessentId)}`, entschieden: jetzt, durch } : x),
           nachrichten: [
             baueMitteilung(m, a.personId, "antragEntschieden", `Tausch am ${fKurz(a.von)} bestätigt`, `Getauscht mit ${namen(interessentId)}.`, "meine"),
             baueMitteilung(m, interessentId, "planGeaendert", `Tausch am ${fKurz(a.von)} bestätigt`, `Du übernimmst den Dienst von ${namen(a.personId)}.`, "meine", a.von),
