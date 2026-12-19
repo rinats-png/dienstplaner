@@ -257,12 +257,19 @@ const erklaerungText = (e) => (e.art === "kuendigung"
   : `${e.am.slice(0, 10)}: Zustimmung zu AGB und AVV, Fassung ${e.fassung}`);
 
 /* ---- Nr. 67 / WP-I35: Selbstbuchung (Leitung), dunkel ---- */
-const BUCHUNGSART = { tarif: "Tarifwechsel", intelligence: "Intelligence", credits: "Zusatzcredits",
-  "anfrage-tarif": "Anfrage Tarif", "anfrage-intelligence": "Anfrage Intelligence", "anfrage-credits": "Anfrage Zusatzcredits" };
+const BUCHUNGSART = { tarif: "Tarifwechsel", intelligence: "Intelligence", credits: "Zusatzcredits", paket: "Branchenpaket",
+  "anfrage-tarif": "Anfrage Tarif", "anfrage-intelligence": "Anfrage Intelligence", "anfrage-credits": "Anfrage Zusatzcredits", "anfrage-paket": "Anfrage Branchenpaket" };
 const euroNetto = (n) => `${Number(n).toFixed(2).replace(".", ",")} € netto`;
 export const buchungText = (e) => [e.am.slice(0, 10), BUCHUNGSART[e.art] || e.art,
-  e.art.endsWith("intelligence") && e.zu === null ? "Kündigung" : e.art.endsWith("credits") ? null : e.zu,
+  e.art.endsWith("intelligence") && e.zu === null ? "Kündigung" : e.art.endsWith("paket") && e.zu === null ? `Abbestellung${e.von ? ` ${e.von}` : ""}` : e.art.endsWith("credits") ? null : e.zu,
   e.ab ? `ab ${e.ab}` : null, e.preisNeu === null || e.preisNeu === undefined ? null : `${euroNetto(e.preisNeu)} je Monat`].filter(Boolean).join(", ");
+/** Baut den Anfragekörper für POST /api/selbstbuchung; bei bereich: "paket" wird aktion ("buchen" | "abbestellen") explizit durchgereicht. */
+export const selbstbuchungAnfrage = (o, extra = {}) => ({
+  bereich: o.bereich,
+  ...(o.zu === undefined ? {} : { zu: o.zu }),
+  ...(o.bereich === "paket" && (o.aktion === "buchen" || o.aktion === "abbestellen") ? { aktion: o.aktion } : {}),
+  ...extra,
+});
 
 function Buchungen({ liste, label }) {
   if (!Array.isArray(liste) || !liste.length) return null;
@@ -285,11 +292,12 @@ export function SelbstbuchungKarte({ vorgabe } = {}) {
   }, []); // eslint-disable-line react-hooks/exhaustive-deps
   if (!daten) return null;
   const { stand } = daten;
+  const pakete = Array.isArray(stand.pakete) ? stand.pakete : [];
   const waehlen = (o) => { setWahl(o); setZugestimmt(false); setFehler(null); setMeldung(null); };
   const senden = async (o, extra, text) => {
     setFehler(null); setMeldung(null); setLaeuft(true);
     try {
-      setDaten(await SP.selbstbuchungSenden({ bereich: o.bereich, ...(o.zu === undefined ? {} : { zu: o.zu }), ...extra }));
+      setDaten(await SP.selbstbuchungSenden(selbstbuchungAnfrage(o, extra)));
       waehlen(null); setMeldung(text);
     } catch (e) { setFehler(e.message); }
     finally { setLaeuft(false); }
@@ -301,23 +309,23 @@ export function SelbstbuchungKarte({ vorgabe } = {}) {
         <div style={{ color: C.dim }}>{daten.hinweis}</div>
         <div>Laufender Monat {stand.monat}: Tarif {stand.tarif || "unbekannt"}. {stand.intelligence
           ? `${stand.intelligence.name}, Kontingent ${stand.intelligence.credits} Credits (davon Zusatz ${stand.intelligence.zusatzCredits}).`
-          : "Keine Intelligence gebucht."}</div>
+          : "Keine Intelligence gebucht."}{pakete.length ? ` Branchenpakete: ${pakete.join(", ")}.` : ""}</div>
         <ul aria-label="Buchungsmöglichkeiten" style={{ margin: 0, padding: 0, listStyle: "none", display: "grid", gap: 8 }}>
-          {daten.optionen.map((o) => <li key={`${o.bereich}:${o.zu}`} style={{ display: "flex", gap: 10, flexWrap: "wrap", alignItems: "center", justifyContent: "space-between" }}>
+          {daten.optionen.map((o) => <li key={`${o.bereich}:${o.zu}:${o.aktion || ""}`} style={{ display: "flex", gap: 10, flexWrap: "wrap", alignItems: "center", justifyContent: "space-between" }}>
             <span>{o.name}{o.grund ? <span style={{ display: "block", color: C.dim }}>{o.grund}</span> : null}</span>
             {o.grund
               ? (o.sonderfall ? <Btn kind="quiet" disabled={laeuft} onClick={() => senden(o, { anfrage: true }, "Die Anfrage ist vermerkt.")}>Beim Betreiber anfragen</Btn> : null)
-              : <Btn disabled={laeuft} onClick={() => waehlen(o)}>Preis prüfen</Btn>}
+              : <Btn disabled={laeuft} onClick={() => waehlen(o)}>{o.bereich === "paket" && o.aktion === "abbestellen" ? "Abbestellung prüfen" : "Preis prüfen"}</Btn>}
           </li>)}
         </ul>
         {wahl && <div role="group" aria-label="Buchung bestätigen" style={{ display: "grid", gap: 8 }}>
-          <div><strong>{wahl.name}</strong>: neuer Gesamtpreis {euroNetto(wahl.preisNeu)} für {wahl.bereich === "credits" ? `den Monat ${wahl.ab}` : `jeden Monat ab ${wahl.ab}`} (ohne diese Buchung {euroNetto(wahl.preisAlt)}).</div>
+          <div><strong>{wahl.name}</strong>: neuer Gesamtpreis {euroNetto(wahl.preisNeu)} für {wahl.bereich === "credits" ? `den Monat ${wahl.ab}` : `jeden Monat ab ${wahl.ab}`} (ohne diese {wahl.bereich === "paket" && wahl.aktion === "abbestellen" ? "Abbestellung" : "Buchung"} {euroNetto(wahl.preisAlt)}).</div>
           <label style={{ display: "flex", gap: 8, alignItems: "flex-start" }}>
             <input type="checkbox" checked={zugestimmt} onChange={(e) => setZugestimmt(e.target.checked)} />
             <span>Ich stimme diesem Gesamtpreis ausdrücklich zu.</span></label>
           <div style={{ display: "flex", justifyContent: "flex-end", gap: 10, flexWrap: "wrap" }}>
             <Btn kind="quiet" onClick={() => waehlen(null)}>Abbrechen</Btn>
-            <Btn kind="primary" disabled={laeuft || !zugestimmt} onClick={() => senden(wahl, { gesamtpreis: wahl.preisNeu, zugestimmt }, "Gebucht. Bitte lade die Seite neu, bevor du weiterarbeitest.")}>Kostenpflichtig buchen</Btn>
+            <Btn kind="primary" disabled={laeuft || !zugestimmt} onClick={() => senden(wahl, { gesamtpreis: wahl.preisNeu, zugestimmt }, wahl.bereich === "paket" && wahl.aktion === "abbestellen" ? "Abbestellt. Bitte lade die Seite neu, bevor du weiterarbeitest." : "Gebucht. Bitte lade die Seite neu, bevor du weiterarbeitest.")}>{wahl.bereich === "paket" && wahl.aktion === "abbestellen" ? "Abbestellen bestätigen" : "Kostenpflichtig buchen"}</Btn>
           </div>
         </div>}
         {meldung && <div role="status">{meldung}</div>}

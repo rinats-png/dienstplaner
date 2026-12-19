@@ -62,11 +62,36 @@ describe("Parameter kontoModus und E-3-Grundlagenpflicht", () => {
     expect(pruefeModulEinstellung("bereitschaftsdienst", { an: true, parameter: { kontoModus: "unbekannt" }, grundlagen: { kontoModus: BV_KONTO } })).toMatch(/erlaubt/);
   });
 
-  it("BranchenModule rendert kontoModus nicht als numerisches Stundenfeld", () => {
+  it("BranchenModule rendert kontoModus als E-3-Auswahlmaske statt als Stundenfeld (0 Inline-Stil-Literale, fail-closed)", () => {
     const m = betrieb({ kontoModus: "arbeitszeit" });
     const html = renderToStaticMarkup(h(BranchenModule, { sitz: { mandant: m, person: { id: "l1", rolle: "leitung" } }, akt: {}, darf: () => true }));
     expect(html).not.toContain("grenze-bereitschaftsdienst-kontoModus-wert");
-    expect(html).toContain("Bereitschaftsdienst");
+    expect(html).toContain("auswahl-bereitschaftsdienst-kontoModus-wert");
+    expect(html).toContain("Anrechnung der Bereitschaft im Stundenkonto");
+    for (const v of ['value="aus"', 'value="arbeitszeit"', 'value="faktor"']) expect(html, v).toContain(v);
+    for (const label of ["Art der Grundlage", "Bezeichnung", "Fundstelle", "Gültig ab", "Gültig bis", "Auswahl speichern"])
+      expect(html, label).toContain(label);
+    expect(html).toContain("BV Bereitschaftskonto");
+    expect(html).toContain("Auf Vorgabe zurücksetzen");
+
+    // Vorgabe „aus“: keine E-3-Grundlagenfelder eingeblendet
+    const htmlAus = renderToStaticMarkup(h(BranchenModule, { sitz: { mandant: betrieb({ kontoModus: "aus" }), person: { id: "l1", rolle: "leitung" } }, akt: {}, darf: () => true }));
+    const abschnittAus = htmlAus.slice(htmlAus.indexOf("Anrechnung der Bereitschaft im Stundenkonto"));
+    const endeAus = abschnittAus.indexOf("</section>");
+    expect(abschnittAus.slice(0, endeAus)).toContain("Vorgabe „aus“");
+    expect(abschnittAus.slice(0, endeAus)).not.toContain("Art der Grundlage");
+
+    // Ohne Grundlage: ehrlicher Hinweis „ohne gültige Grundlage“, Speichern gesperrt
+    const htmlOhneG = renderToStaticMarkup(h(BranchenModule, { sitz: { mandant: betrieb({ kontoModus: "faktor", kontoGrundlage: null }), person: { id: "l1", rolle: "leitung" } }, akt: {}, darf: () => true }));
+    const abschnittOhneG = htmlOhneG.slice(htmlOhneG.indexOf("Anrechnung der Bereitschaft im Stundenkonto"));
+    expect(abschnittOhneG.slice(0, abschnittOhneG.indexOf("</section>"))).toContain("ohne gültige Grundlage");
+    expect(abschnittOhneG.slice(0, abschnittOhneG.indexOf("</section>"))).toContain("disabled=\"\"");
+
+    // Ohne org.edit (nur lesend): keine Auswahl- oder Grundlagenfelder
+    const htmlLesen = renderToStaticMarkup(h(BranchenModule, { sitz: { mandant: m, person: { id: "p1", rolle: "planer" } }, akt: {}, darf: (r) => r !== "org.edit" }));
+    const abschnittLesen = htmlLesen.slice(htmlLesen.indexOf("Anrechnung der Bereitschaft im Stundenkonto"));
+    expect(abschnittLesen.slice(0, abschnittLesen.indexOf("</section>"))).toContain("BV Bereitschaftskonto");
+    expect(abschnittLesen.slice(0, abschnittLesen.indexOf("</section>"))).not.toContain("auswahl-bereitschaftsdienst-kontoModus-wert");
   });
 });
 

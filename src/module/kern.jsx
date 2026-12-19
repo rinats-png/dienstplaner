@@ -236,6 +236,81 @@ export function GrenzeEinstellung({ m, mod, k, schema, e, liste, darfAendern, se
     </section>);
 }
 
+/**
+ * Einstellungsmaske eines Auswahlparameters mit E-3-Grundlagenpflicht (z. B. bereitschaftsdienst.kontoModus).
+ * Dieselbe Prüfung wie der Server (pruefeModulEinstellung); gespeichert wird über setze.
+ * @param {{ m: any, mod: any, k: string, schema: any, e: any, liste: readonly any[], darfAendern: boolean, setze: (id: string, wert: any) => void }} props
+ */
+export function AuswahlGrenzeEinstellung({ m, mod, k, schema, e, liste, darfAendern, setze }) {
+  const gespeichert = e && e.grundlagen && typeof e.grundlagen === "object" ? e.grundlagen[k] : undefined;
+  const wertGespeichert = e && e.parameter && typeof e.parameter === "object" ? e.parameter[k] : undefined;
+  const standard = schema.standard;
+  const werte = Array.isArray(schema.werte) ? schema.werte : [];
+  const [f, setF] = useState(() => ({
+    wert: typeof wertGespeichert === "string" && werte.includes(wertGespeichert) ? wertGespeichert : standard,
+    art: (gespeichert && gespeichert.art) || "tarifvertrag", bezeichnung: (gespeichert && gespeichert.bezeichnung) || "",
+    fundstelle: (gespeichert && gespeichert.fundstelle) || "", gueltigVon: (gespeichert && gespeichert.gueltigVon) || "",
+    gueltigBis: (gespeichert && gespeichert.gueltigBis) || "" }));
+  const feld = (x) => (ev) => setF((y) => ({ ...y, [x]: ev.target.value }));
+  const stand = betrieblicheGrenzeStand(m, mod.id, k, heuteTag(), liste);
+  const gs = schema.grundlage;
+  const weichtAb = f.wert !== standard;
+  const grundlage = { art: f.art, bezeichnung: f.bezeichnung.trim(), fundstelle: f.fundstelle.trim(), gueltigVon: f.gueltigVon,
+    ...(f.gueltigBis ? { gueltigBis: f.gueltigBis } : {}) };
+  const basis = e && typeof e === "object" ? e : { an: false };
+  const { [k]: _gAlt, ...grundlagenOhne } = basis.grundlagen || {}; void _gAlt;
+  const neuGrundlagen = weichtAb ? { ...grundlagenOhne, [k]: grundlage } : grundlagenOhne;
+  const { parameter: _pAlt, grundlagen: _ggAlt, ...basisRest } = basis; void _pAlt; void _ggAlt;
+  const neu = { ...basisRest, parameter: { ...(basis.parameter || {}), [k]: f.wert },
+    ...(Object.keys(neuGrundlagen).length ? { grundlagen: neuGrundlagen } : {}) };
+  const fehler = pruefeModulEinstellung(mod.id, neu, liste);
+  const entfernen = () => {
+    const { [k]: _w, ...parameter } = basis.parameter || {}; void _w;
+    setze(mod.id, { ...basisRest, ...(Object.keys(parameter).length ? { parameter } : {}),
+      ...(Object.keys(grundlagenOhne).length ? { grundlagen: grundlagenOhne } : {}) });
+  };
+  const id = `auswahl-${mod.id}-${k}`;
+  const aktuellerWert = stand.wert !== undefined ? String(stand.wert) : (typeof wertGespeichert === "string" ? wertGespeichert : String(standard));
+  const wertLabel = (w) => (w === "aus" ? "aus (Vorgabe, nur neben dem Ist)"
+    : w === "arbeitszeit" ? "arbeitszeit (Bereitschaft voll, Rufbereitschaft nur Inanspruchnahme)"
+    : w === "faktor" ? "faktor (Inanspruchnahme voll, übrige Zeit mit Stufenfaktor)"
+    : w);
+  return (
+    <section aria-label={gs.bezeichnung} style={RAHMEN}>
+      <h4>{gs.bezeichnung}</h4>
+      <p>
+        {stand.zustand === "keine" && `Vorgabe „${aktuellerWert}“ — keine Abweichung eingetragen.`}
+        {stand.zustand === "wirksam" && `„${aktuellerWert}“ · ${grenzeText(stand.grundlage)}, ${grundlageGueltigText(stand.grundlage)}.`}
+        {stand.zustand === "ausserhalb" && `„${aktuellerWert}“ · ${grenzeText(stand.grundlage)}, ${grundlageGueltigText(stand.grundlage)} — gilt heute nicht, nicht wirksam.`}
+        {(stand.zustand === "ohneGrundlage" || stand.zustand === "ueberGesetz") && grenzeNichtWirksamText(stand, heuteTag())}
+      </p>
+      {schema.text && <p>{schema.text}</p>}
+      <p>Ohne Grundlage gilt keine Abweichung von „{standard}“.</p>
+      {darfAendern && (
+        <div style={FELD}>
+          <label style={FELD} htmlFor={`${id}-wert`}>Auswahl
+            <select id={`${id}-wert`} value={f.wert} onChange={feld("wert")} style={EINGABE}>
+              {werte.map((w) => <option key={w} value={w}>{wertLabel(w)}</option>)}
+            </select></label>
+          {weichtAb && (<>
+            <label style={FELD}>Art der Grundlage<select value={f.art} onChange={feld("art")} style={EINGABE}>
+              {Object.entries(GRENZE_GRUNDLAGE_ARTEN).map(([w, n]) => <option key={w} value={w}>{n}</option>)}</select></label>
+            <label style={FELD}>Bezeichnung (z. B. Name und Stand des Tarifvertrags)
+              <input value={f.bezeichnung} maxLength={GRENZ_TEXT_MAX} onChange={feld("bezeichnung")} style={EINGABE} /></label>
+            <label style={FELD}>Fundstelle (z. B. § oder Abschnitt)
+              <input value={f.fundstelle} maxLength={GRENZ_TEXT_MAX} onChange={feld("fundstelle")} style={EINGABE} /></label>
+            <label style={FELD}>Gültig ab<input type="date" value={f.gueltigVon} onChange={feld("gueltigVon")} style={EINGABE} /></label>
+            <label style={FELD}>Gültig bis (optional)<input type="date" value={f.gueltigBis} onChange={feld("gueltigBis")} style={EINGABE} /></label>
+          </>)}
+          {fehler && <p role="alert">{fehler}</p>}
+          <div style={FELD}>
+            <button type="button" disabled={!!fehler} onClick={() => setze(mod.id, neu)}>Auswahl speichern</button>
+            {(wertGespeichert !== undefined || gespeichert !== undefined) && <button type="button" onClick={entfernen}>Auf Vorgabe zurücksetzen</button>}
+          </div>
+        </div>)}
+    </section>);
+}
+
 /** Eine Zeile je Modul. */
 function ModulZeile({ m, mod, liste, darfSchalten, darfExport, setze, onAusnahme }) {
   const zustand = modulZustand(m, mod.id, liste);
@@ -264,8 +339,10 @@ function ModulZeile({ m, mod, liste, darfSchalten, darfExport, setze, onAusnahme
           onClick={() => herunterladen(`${mod.id}-daten.json`, moduldatenExport(m, mod.id, liste))}>Daten exportieren (JSON)</button></div>)}
       {nurLesen && darfSchalten && onAusnahme && hatModuldaten(m, mod.id, liste) && (
         <AusnahmewegKarte m={m} mod={mod} onAusfuehren={onAusnahme} />)}
-      {an && !nurLesen && Object.entries(mod.parameter || {}).filter(([, s]) => s && s.grundlage && s.typ === "zahl").map(([k, s]) => (
-        <GrenzeEinstellung key={k} m={m} mod={mod} k={k} schema={s} e={e} liste={liste} darfAendern={schaltbar} setze={setze} />))}
+      {an && !nurLesen && Object.entries(mod.parameter || {}).filter(([, s]) => s && s.grundlage && (s.typ === "zahl" || s.typ === "auswahl")).map(([k, s]) => (
+        s.typ === "auswahl"
+          ? <AuswahlGrenzeEinstellung key={k} m={m} mod={mod} k={k} schema={s} e={e} liste={liste} darfAendern={schaltbar} setze={setze} />
+          : <GrenzeEinstellung key={k} m={m} mod={mod} k={k} schema={s} e={e} liste={liste} darfAendern={schaltbar} setze={setze} />))}
       {schaltbar && an && (
         <div style={{ marginTop: 8 }}><button type="button" onClick={() => setze(mod.id, { ...e, an: false })}>Ausschalten</button></div>)}
       {schaltbar && !an && mod.mitbestimmung && (
