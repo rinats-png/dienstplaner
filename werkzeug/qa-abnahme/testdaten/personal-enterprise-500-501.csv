@@ -1,0 +1,3 @@
+Nachname;Vorname;Personalnummer;Email;Funktion;Wochenstunden;Urlaubsanspruch;Eintritt;Einheit;Standort;Qualifikationen
+Grosskunde;Fuenfhundert;QAE-0500;qae-0500@example.invalid;Fachkraft OP / Pflege;40;30;2026-12-20;Klinik West 1;Standort West (QA);Pflegefachkraft
+Grosskunde;Fuenfhunderteins;QAE-0501;qae-0501@example.invalid;Mitarbeiter Schichtbetrieb;38.5;30;2026-12-20;Fertigung Süd 2;Standort Süd (QA);Erste Hilfe
