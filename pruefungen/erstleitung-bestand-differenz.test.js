@@ -253,6 +253,19 @@ function planhistorieAngebot(x) {
   gehe(x.schritte);
 }
 
+/** 19.12.2026 (W69/W212, CENTRIC_KLAERUNGSBERICHT Vorgabe an): Die Sitzungsantwort meldet das Angebotsfeld
+ *  klaerungsbericht (nur mit Wert true) statt HTTP-400-Probe. Genau dieses Feld fällt aus dem Vergleich mit dem Altbestand;
+ *  jeder andere Unterschied bleibt Befund. */
+function klaerungsberichtAngebot(x) {
+  const gehe = (o) => {
+    if (!o || typeof o !== "object") return;
+    if (Array.isArray(o)) { o.forEach(gehe); return; }
+    if ("klaerungsbericht" in o) { expect(o.klaerungsbericht, "Angebotsfeld nur mit true").toBe(true); delete o.klaerungsbericht; }
+    Object.values(o).forEach(gehe);
+  };
+  gehe(x.schritte);
+}
+
 /** 18.12.2026 (T-04/T-05, server/lib/teilweg.mjs + daten.mjs): Die Teilweg-Fähigkeiten melden `eintraege: ["personen"]`
  *  und (für Rollen mit Vollschreibrecht) `anhaengen: ["protokoll"]`. Genau diese beiden neuen Felder in `rumpf.teile` fallen
  *  aus dem Vergleich mit dem Altbestand; jeder andere Unterschied bleibt Befund. */
@@ -276,6 +289,7 @@ function teilwegFaehigkeiten(szenario, x) {
 function bereinigt(szenario, ist) {
   const x = kopie(ist);
   planhistorieAngebot(x);
+  klaerungsberichtAngebot(x);
   teilwegFaehigkeiten(szenario, x);
   personenstempel(szenario, x);
   preisfelder(szenario, x);

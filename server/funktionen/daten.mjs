@@ -2554,6 +2554,9 @@ async function behandeln(req, context, ctx) {
            ohne Teilweg 404 liefert und die Oberfläche Einzelkategorien sonst abweist) — Angebot der Oberfläche. */
         ...(s.rolle === "leitung" && s.demo !== true && s.person !== null && s.person !== undefined && loeschwegKontrolliertAn() && teilwegAn()
           ? { loeschlaufKategorien: true } : {}),
+        /* W212/W69: Klärungsbericht-Angebot über GET /api/bestand statt HTTP-400-Probe auf /api/klaerungsbericht ohne Monat. */
+        ...(s.demo !== true && s.nurSicherung !== true && s.rolle !== "betreiber" && s.person !== null && s.person !== undefined && klaerungsberichtAn()
+          ? { klaerungsbericht: true } : {}),
         /* W9-Lohn: eingeschaltete Lohnschalter (Vorgabe aus); fehlt die Angabe, bleibt die Oberfläche wie bisher. */
         /* W52: der Standard gilt je Betrieb — die Angabe sieht nur den eigenen Betrieb der Sitzung. */
         ...(lohnSchalterFuer(s.rolle, eigenerMandant(angeglichenG, s)) ? { lohn: lohnSchalterFuer(s.rolle, eigenerMandant(angeglichenG, s)) } : {}),

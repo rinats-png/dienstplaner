@@ -8,30 +8,30 @@ import { readFileSync } from "node:fs";
 import { createElement as h } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { Klaerungsbericht } from "../src/ansichten/lohnausgabe.jsx";
-import { klaerungsberichtDa, klaerungsberichtLesen } from "../src/speicher.js";
+import { klaerungsberichtLesen } from "../src/speicher.js";
+import { auswertungAn, auswertungSchalterSetzen } from "../src/lib/auswertung-schalter.js";
 import { klaerungsbericht } from "../server/lib/klaerungsbericht.mjs";
 
 const m = { id: "m1", personen: [{ id: "p1", personalnummer: "4711", vorname: "Vera", nachname: "Geheim" }] };
 const zeige = (p) => renderToStaticMarkup(h(Klaerungsbericht, { m, ym: "2026-11", ...p }));
 const antwortet = (status, rumpf = {}) => vi.fn(async () => new Response(JSON.stringify(rumpf), { status }));
-afterEach(() => vi.unstubAllGlobals());
+afterEach(() => { auswertungSchalterSetzen(null); vi.unstubAllGlobals(); });
 
 describe("W223: dunkel", () => {
-  it("D1 ohne Antwort der Probe steht nichts da (auch kein Platzhalter vor ihr)", () => {
+  it("D1 ohne Serverangabe steht nichts da (auch kein Platzhalter vor ihr)", () => {
     expect(zeige({})).toBe("");
     expect(zeige({ daVorgabe: false })).toBe("");
   });
-  it("D2 Probe: 404 (Schalter aus), 403, 401, 500 und Netzfehler → nichts; nur 400 (Monat fehlt) → da", async () => {
-    for (const status of [404, 403, 401, 500, 200]) {
-      vi.stubGlobal("fetch", antwortet(status));
-      expect(await klaerungsberichtDa(), String(status)).toBe(false);
+  it("D2 Angebot über GET /api/bestand (auswertung-schalter) statt HTTP-400-Probe; fail-closed", () => {
+    for (const wert of [undefined, null, false, "true", 1]) {
+      auswertungSchalterSetzen({ klaerungsbericht: wert });
+      expect(auswertungAn("klaerungsbericht"), JSON.stringify(wert)).toBe(false);
+      expect(zeige({}), JSON.stringify(wert)).toBe("");
     }
-    vi.stubGlobal("fetch", vi.fn(async () => { throw new Error("offline"); }));
-    expect(await klaerungsberichtDa()).toBe(false);
-    const f = antwortet(400);
-    vi.stubGlobal("fetch", f);
-    expect(await klaerungsberichtDa()).toBe(true);
-    expect(f.mock.calls[0][0]).toBe("/api/klaerungsbericht");   // ohne Monat: nie ein Bericht
+    auswertungSchalterSetzen({ klaerungsbericht: true });
+    expect(auswertungAn("klaerungsbericht")).toBe(true);
+    expect(zeige({})).toContain("Klärungsbericht November 2026");
+    expect(readFileSync(new URL("../src/ansichten/lohnausgabe.jsx", import.meta.url), "utf8")).not.toMatch(/klaerungsberichtDa/);
   });
   it("D3 die Karte steht nur in der Lohnausgabe, ohne eigene Rechteprüfung; die DATEV-Ausgabe kennt sie nicht", () => {
     const q = readFileSync(new URL("../src/ansichten/lohnausgabe.jsx", import.meta.url), "utf8");

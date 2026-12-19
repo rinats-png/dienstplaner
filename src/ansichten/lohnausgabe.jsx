@@ -1,5 +1,5 @@
 /* WP-39: aus src/App.jsx herausgeloest (Text unveraendert). */
-import { useState, useEffect, useMemo } from "react";
+import { useState, useMemo } from "react";
 import * as SP from "../speicher.js";
 import { Scrollbereich } from "../ui/scrollbereich.jsx";
 import { monatText } from "../../server/lib/monatsabschluss.mjs";
@@ -19,6 +19,7 @@ import { LohnDateiformat } from "../komponenten/lohn-dateiformat.jsx";
 import { MonatsKlaerungZugang } from "../komponenten/monatsklaerung-zugang.jsx";
 import { darf } from "../lib/berechtigung.js";
 import { lohnSchalter } from "../lib/lohn-schalter.js";
+import { auswertungAn } from "../lib/auswertung-schalter.js";
 
 
 
@@ -31,16 +32,10 @@ const FALLART = { korrektur: "Korrekturantrag", selbstauskunft: "Selbstauskunft"
  * @param {{ m: any, ym: string, daVorgabe?: boolean, berichtVorgabe?: any, fehlerVorgabe?: string }} p Vorgaben nur für die Prüfung
  */
 export function Klaerungsbericht({ m, ym, daVorgabe, berichtVorgabe, fehlerVorgabe }) {
-  const [da, setDa] = useState(daVorgabe === true);
+  const da = daVorgabe !== undefined ? daVorgabe === true : auswertungAn("klaerungsbericht");
   const [bericht, setBericht] = useState(berichtVorgabe || null);
   const [fehler, setFehler] = useState(fehlerVorgabe || null);
   const [laeuft, setLaeuft] = useState(false);
-  useEffect(() => {
-    if (daVorgabe !== undefined) return undefined;
-    let aktiv = true;
-    SP.klaerungsberichtDa().then((v) => { if (aktiv) setDa(v); }).catch(() => {});
-    return () => { aktiv = false; };
-  }, [daVorgabe]);
   if (!da) return null;
   const abschluss = m.monatsabschluss && m.monatsabschluss[ym];
   const abdruck = abschluss && abschluss.abgeschlossen === true && typeof abschluss.abdruck === "string" ? abschluss.abdruck : null;

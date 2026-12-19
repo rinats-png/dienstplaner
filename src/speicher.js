@@ -3325,11 +3325,8 @@ export async function einladungAnnehmen(einladung) {
     "Die Einladung konnte nicht eingelöst werden.", EINLADUNG_OHNE_ANTWORT);
 }
 
-/* W223 (N-05 a): Klärungsbericht der Lohnbuchhaltung (dunkel hinter CENTRIC_KLAERUNGSBERICHT). Die Probe fragt ohne Monat: Es kommt
-   nie ein Bericht zurück; 404 (Schalter aus), 403 oder keine Verbindung → die Oberfläche zeigt nichts. Rechte prüft allein der Server. */
-export async function klaerungsberichtDa() {
-  try { return (await fetch("/api/klaerungsbericht", { headers: kopf() })).status === 400; } catch { return false; }
-}
+/* W223 (N-05 a): Klärungsbericht der Lohnbuchhaltung (CENTRIC_KLAERUNGSBERICHT; Angebot kommt über GET /api/bestand).
+   Rechte prüft allein der Server. */
 /** @param {string} monat JJJJ-MM @param {string|null} [abdruck] Exportstand, den die Oberfläche zeigt (anderer: 409) */
 export async function klaerungsberichtLesen(monat, abdruck) {
   const q = `monat=${encodeURIComponent(monat)}${abdruck ? `&abdruck=${encodeURIComponent(abdruck)}` : ""}`;
