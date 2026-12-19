@@ -1,0 +1,60 @@
+/* ==========================================================================
+   W24-Z5-E2E Nachtrag: Rückrechnung für die beiden minimalen Fixes in
+   src/ansichten/betreiberdetail.jsx (Commit 608f8b36a):
+   1) Enterprise-Inklusivpaket / enthaltenes Paket zeigt 0,00 € mit Hinweis
+      statt irreführendem Einzelpreis.
+   2) Responsives Grid minmax(min(100%,340px),1fr) gegen Mobil-Überlauf.
+   ========================================================================== */
+const PAARE = [
+  [
+    `<div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit,minmax(min(100%,340px),1fr))", gap: 18 }}>`,
+    `<div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit,minmax(340px,1fr))", gap: 18 }}>`,
+  ],
+  [
+    `            {p.pakete.map((pk) => {
+              const nichtBerechnet = (p.paketeNichtBerechnet || []).some((x) => x.id === pk.id);
+              const frei = !nichtBerechnet && (p.paketeFrei || []).some((x) => x.id === pk.id);
+              const enthalten = !nichtBerechnet && !frei && (p.paketeEnthalten || []).some((x) => x.id === pk.id);
+              return (
+              <div key={pk.id} style={{ display: "flex", alignItems: "center", gap: 10, marginBottom: 9 }}>`,
+    `            {p.pakete.map((pk) => (
+              <div key={pk.id} style={{ display: "flex", alignItems: "center", gap: 10, marginBottom: 9 }}>`,
+  ],
+  [
+    `                  {nichtBerechnet
+                    && <span style={{ color: C.dimmer }}> · {paketAnzeige(pk.id, { pilot: p.pilot,
+                      zustimmungFehlt: (p.paketeOhneGrund || []).some((x) => x.id === pk.id) })} Nicht berechnet. Keine Zahlungsaufforderung.</span>}
+                  {frei && <span style={{ color: C.dimmer }}> · in der Stufe enthalten</span>}
+                  {enthalten && <span style={{ color: C.dimmer }}> · in anderem Paket enthalten</span>}</span>
+                <span style={{ fontSize: 13.5, width: 88, textAlign: "right", ...NUM }}>
+                  {nichtBerechnet || frei || enthalten ? eur(0) : eur(pk.aufpreis)}</span>
+              </div>);
+            })}`,
+    `                  {(p.paketeNichtBerechnet || []).some((x) => x.id === pk.id)
+                    && <span style={{ color: C.dimmer }}> · {paketAnzeige(pk.id, { pilot: p.pilot,
+                      zustimmungFehlt: (p.paketeOhneGrund || []).some((x) => x.id === pk.id) })} Nicht berechnet. Keine Zahlungsaufforderung.</span>}</span>
+                <span style={{ fontSize: 13.5, width: 88, textAlign: "right", ...NUM }}>
+                  {(p.paketeNichtBerechnet || []).some((x) => x.id === pk.id) ? eur(0) : eur(pk.aufpreis)}</span>
+              </div>))}`,
+  ],
+];
+
+const PREISGESTALTUNG_PAAR = [
+  `<div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit,minmax(min(100%,180px),1fr))", gap: 10 }}>`,
+  `<div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 10 }}>`,
+];
+
+export function ohneW24Z5Betreiberdetail(datei, text) {
+  if (datei === "src/ansichten/preisgestaltung.jsx") {
+    const [neu, alt] = PREISGESTALTUNG_PAAR;
+    if (!text.includes(neu)) throw new Error("w24-z5-betreiberdetail-nachtrag: preisgestaltung-Stelle fehlt");
+    return text.replace(neu, alt);
+  }
+  if (datei !== "src/ansichten/betreiberdetail.jsx") return text;
+  let aus = text;
+  for (const [neu, alt] of PAARE) {
+    if (!aus.includes(neu)) throw new Error("w24-z5-betreiberdetail-nachtrag: erwartete Stelle fehlt");
+    aus = aus.replace(neu, alt);
+  }
+  return aus;
+}
