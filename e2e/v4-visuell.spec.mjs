@@ -49,11 +49,13 @@ async function kontrastFunde(page) {
 /** Alle Prüfungen einer Fläche; liefert die Funde je Prüfung (leer = bestanden). */
 /* Übergänge für die Messung aus (zusätzliches Stilelement nur im Test, wie e2e/v4-seitenleiste-kontrast.spec.mjs): Der Umriss
    blendet von currentColor zur Fokusfarbe über; ein Zwischenbild gäbe falsche Werte. */
-/* Verlauf aus für die Messung: Die Hintergrundverläufe der Seitenflächen (.inhalt::before, .m-schale::before) sind
-   Pseudoelemente; axe kann dann die Hintergrundfarbe nicht bestimmen und bewertet den Knoten nicht („incomplete“). Die App
-   hat denselben Zustand als Einstellung (kein-verlauf, Feldmodus). Gemessen wird gegen die Grundfläche, nicht gegen den Verlauf. */
+/* Verlauf aus für die Messung: Die Hintergrundverläufe der Seitenflächen (.inhalt::before, .m-schale::before sowie der
+   Crystal-1.5-Seitenhintergrund .c15-hintergrund und html[data-v4-aktiv] body) sind dekorative Verläufe; axe kann dann die
+   Hintergrundfarbe nicht bestimmen und bewertet den Knoten nicht („incomplete“). Die App hat denselben Zustand als Einstellung
+   (kein-verlauf, Feldmodus). Gemessen wird gegen die Grundfläche (--v4-bg), nicht gegen den Verlauf. */
 const OHNE_UEBERGANG = "*,*::before,*::after{transition:none !important;animation:none !important;}"
-  + ".inhalt::before,.m-schale::before{display:none !important;}";
+  + ".inhalt::before,.m-schale::before{display:none !important;}"
+  + ".c15-hintergrund,html[data-v4-aktiv] body{background-image:none !important;}";
 
 async function flaechePruefen(page, { mitFokus = true } = {}) {
   if (!(await page.locator("#v4-visuell-ruhe").count())) await page.evaluate((css) => { const st = document.createElement("style"); st.id = "v4-visuell-ruhe"; st.textContent = css; document.head.appendChild(st); }, OHNE_UEBERGANG);

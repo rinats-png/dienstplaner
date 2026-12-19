@@ -447,5 +447,15 @@ html.weniger-bewegung[data-v4-app] nav.m-tabs button:active{transform:none;}
     min-width:0;
   }
 }
+/* W59: Qualifikationen (WCAG 1.4.12 Textabstände) — Einheiten-Kacheln in .qa-karte erhalten Mindestbreite 144 px,
+   damit „Schichtgruppe 2/3/4“ bei 0,12 em Buchstaben- und 0,16 em Wortabstand nicht über Nachbarkacheln läuft.
+   Bei sehr langen Namen darf der Titel umbrechen (kein Range-Überlappen trotz text-overflow: ellipsis). */
+:root[data-v4-app] .qa-karte > div:nth-child(2){
+  grid-template-columns:repeat(auto-fit, minmax(min(100%, 144px), 1fr)) !important;
+}
+:root[data-v4-app] .qa-karte .karte-still > div:first-child{
+  white-space:normal !important;
+  overflow-wrap:anywhere;
+}
 `;
 

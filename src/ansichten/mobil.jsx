@@ -1319,10 +1319,10 @@ export function MWuensche({ sitz, akt }) {
             {...(vergangen ? {} : klickbar(() => akt.setzeWunsch(ich.id, d),
               `${w || !da ? "" : kachelSicht(d, da.kurz)}${fLang(d)}${w ? `, ${w.art === "moechte" ? "möchte arbeiten" : "lieber nicht"}` : ""}`))}
             style={{ aspectRatio: "1", borderRadius: "var(--v4-r-mittel)", display: "flex", flexDirection: "column",
-              alignItems: "center", justifyContent: "center", gap: 1, opacity: vergangen ? .4 : 1,
+              alignItems: "center", justifyContent: "center", gap: 1,
               background: w ? (w.art === "moechte" ? C.okLight : C.warnLight)
-                : C.bg }}>
-            <span style={{ fontSize: 12, color: C.dim, ...NUM }}>{Number(d.slice(8))}</span>{" "}
+                : vergangen ? "transparent" : C.bg }}>
+            <span style={{ fontSize: 12, color: vergangen ? C.aus : C.dim, ...NUM }}>{Number(d.slice(8))}</span>{" "}
             {w ? <span style={{ fontSize: 13, fontWeight: 700, display: "flex", alignItems: "center", color: w.art === "moechte" ? C.ok : C.warn }}>
               {w.art === "moechte" ? <><Icon n="haken" size={13} strokeWidth={2.4} /><span className="nurLeser">möchte arbeiten</span></> : <><Icon n="x" size={13} strokeWidth={2.4} /><span className="nurLeser">lieber nicht</span></>}</span>
               : da && <span style={{ fontSize: 9.5, color: lesbar(da.farbe), fontWeight: 700 }}>{da.kurz}</span>}

@@ -465,10 +465,30 @@ const NACHTRAG_C15_GLAS = [
     ''],
 ];
 
+/** Bewusste Abweichung (W59-C15-BROWSER-FIX, Crystal 1.5 WCAG 1.4.3): Vergangene Tage im Blatt „Wunschdienste“
+ *  ohne pauschales opacity: .4 (sank in Hell auf 1,77:1, in Dunkel auf 2,99:1); stattdessen transparente Kachel
+ *  und gedämpfte Zahlfarbe C.aus (beide Paletten >= 4,5:1). Keine Farb-/Form-Literale, Inline-Stil-Anzahl unverändert. */
+const NACHTRAG_C15_WUENSCHE_KONTRAST = [
+  ['            style={{ aspectRatio: "1", borderRadius: "var(--v4-r-mittel)", display: "flex", flexDirection: "column",\n'
+    + '              alignItems: "center", justifyContent: "center", gap: 1,\n'
+    + '              background: w ? (w.art === "moechte" ? C.okLight : C.warnLight)\n'
+    + '                : vergangen ? "transparent" : C.bg }}>\n'
+    + '            <span style={{ fontSize: 12, color: vergangen ? C.aus : C.dim, ...NUM }}>{Number(d.slice(8))}</span>{" "}',
+    '            style={{ aspectRatio: "1", borderRadius: "var(--v4-r-mittel)", display: "flex", flexDirection: "column",\n'
+    + '              alignItems: "center", justifyContent: "center", gap: 1, opacity: vergangen ? .4 : 1,\n'
+    + '              background: w ? (w.art === "moechte" ? C.okLight : C.warnLight)\n'
+    + '                : C.bg }}>\n'
+    + '            <span style={{ fontSize: 12, color: C.dim, ...NUM }}>{Number(d.slice(8))}</span>{" "}'],
+];
+
 function rueckgerechnetMobil() {
   const stellen = TELEFON_ZUORDNUNG[MOBIL];
   let i = 0;
   let rohAktuell = lies(MOBIL);
+  for (const [neu, alt] of NACHTRAG_C15_WUENSCHE_KONTRAST) {
+    if (rohAktuell.split(neu).length !== 2) throw new Error("Nachtrag C15 Wuensche Kontrast nicht genau einmal: " + neu.slice(0, 60));
+    rohAktuell = rohAktuell.replace(neu, () => alt);
+  }
   for (const [neu, alt] of NACHTRAG_C15_GLAS) {
     if (rohAktuell.split(neu).length !== 2) throw new Error("Nachtrag C15 Glas nicht genau einmal: " + neu.slice(0, 60));
     rohAktuell = rohAktuell.replace(neu, () => alt);

@@ -127,7 +127,8 @@ html[data-v4-aktiv] body {
 :root[data-v4-app] .btn-primary,
 :root[data-v4-app] .btn-ok,
 :root .v4-knopf-primaer {
-  background: var(--c15-akzent-flaeche);
+  background-color: var(--v4-accent);
+  background-image: var(--c15-akzent-flaeche);
   color: var(--c15-knopf);
   border-color: var(--c15-licht);
   box-shadow: var(--c15-kante), var(--c15-tiefe);
@@ -135,7 +136,8 @@ html[data-v4-aktiv] body {
 :root[data-v4-app] .btn-primary:hover:not(:disabled),
 :root[data-v4-app] .btn-ok:hover:not(:disabled),
 :root .v4-knopf-primaer:hover:not(:disabled) {
-  background: var(--c15-akzent-flaeche);
+  background-color: var(--v4-accent);
+  background-image: var(--c15-akzent-flaeche);
   color: var(--c15-knopf);
   border-color: var(--c15-licht);
   filter: brightness(1.06);
@@ -143,7 +145,7 @@ html[data-v4-aktiv] body {
 :root[data-v4-app] .btn-primary:disabled,
 :root[data-v4-app] .btn-ok:disabled,
 :root .v4-knopf-primaer:disabled {
-  background: var(--v4-flaeche-still);
+  background-color: var(--v4-flaeche-still);
   background-image: none;
   color: var(--v4-dim);
   border-color: var(--v4-line);
