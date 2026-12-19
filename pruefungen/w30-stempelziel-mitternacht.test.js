@@ -25,7 +25,10 @@ import { describe, it, expect, beforeAll, afterAll, vi } from "vitest";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { stempelZiel, heuteBerlin } from "../server/lib/zeiterfassung.mjs";
+import { stempelZiel as stempelZielRoh, heuteBerlin, tagePlus } from "../server/lib/zeiterfassung.mjs";
+import { geteilterPlanDienst } from "../server/lib/modul-stempelabschnitt.mjs";
+const stempelZiel = (m, person, art, jetzt, geraeteDatum = null) => stempelZielRoh(m, person, art, jetzt, geraeteDatum,
+  { zweiterAbschnittOffen: !!geteilterPlanDienst(m, person, tagePlus(heuteBerlin(jetzt), -1)) });
 import { istZeitFuer } from "../server/lib/istdaten.mjs";
 import { VERSION } from "../src/migration.js";
 
@@ -137,6 +140,9 @@ describe("W30 stempelZiel: abschnitt2 nach Mitternacht (Unit)", () => {
     expect(stempelZiel(betrieb({ modul: false }), P, "start", t))
       .toEqual({ datum: TAG_H, markierungen: [], konfliktAm: null });
     expect(stempelZiel(betrieb({ modul: true, pakete: [] }), P, "start", t))
+      .toEqual({ datum: TAG_H, markierungen: [], konfliktAm: null });
+    // Ohne Aufrufer-Option zweiterAbschnittOffen bleibt stempelZiel strikt fail-closed (G10)
+    expect(stempelZielRoh(betrieb(), P, "start", t))
       .toEqual({ datum: TAG_H, markierungen: [], konfliktAm: null });
   });
 

@@ -169,7 +169,7 @@ import { bestandKontoregelnFehler, kontoGrenzeHartFehler, KONTOGRENZE_HART_FELD,
 import { feiertagsregelFehler, FEIERTAGSREGEL_FELD } from "../lib/monatssoll.mjs";
 import { wachbuchAnhaengen, wachbuchEintragRolle, WACHBUCH_RUMPF_MAX, WB } from "../lib/modul-wachbuchweg.mjs";
 import { objektberichtAbfrage, objektberichtErzeugen, objektberichtRolle, OB } from "../lib/modul-objektberichtweg.mjs";
-import { zweitesPaar, zweitesPaarFehltPruefer, zweitesPaarGrenze, erfassungZweiterAbschnitt, paarUeberLuecke, GETEILT_PRUEFEN, IST_VORHANDEN } from "../lib/modul-stempelabschnitt.mjs";
+import { zweitesPaar, zweitesPaarFehltPruefer, zweitesPaarGrenze, erfassungZweiterAbschnitt, paarUeberLuecke, geteilterPlanDienst, GETEILT_PRUEFEN, IST_VORHANDEN } from "../lib/modul-stempelabschnitt.mjs";
 import { vomStempel } from "../lib/pruefstand.mjs";
 import { bereichsprotokollArchivieren, bereichsprotokollArchivierbar, ARCHIV_ENTFERNEN_FREIGEGEBEN, ARCHIV_ENTFERNEN_GESPERRT,
   bereichsArchivBeantragen, bereichsArchivBestaetigen, bereichsArchivZurueckziehen, ARCHIV_VIER_AUGEN_PFLICHT } from "../lib/modul-bereichsplan.mjs";
@@ -3983,7 +3983,9 @@ async function behandeln(req, context, ctx) {
              ignoriert; weicht es ab, trägt der Eintrag GERAETEDATUM_ABWEICHEND —
              nie eine Absage (zeiterfassung.mjs, stempelZiel). Bestimmt am
              frischen Stand, unter der Sperre. */
-          const ziel = stempelZiel(m, person, art, jetzt, geraeteDatum);
+          const zweiterAbschnittOffen = art === "start" && !((m.stempel || {})[`${person.id}|${heute}`])
+            && !!geteilterPlanDienst(m, person, tagePlus(heute, -1));
+          const ziel = stempelZiel(m, person, art, jetzt, geraeteDatum, { zweiterAbschnittOffen });
           if (ziel.status) {
             await spur("schreiben", kSt, "abgewiesen",
               `stempeln ${art}: ${ziel.code}`, { ...wer, tag: geraeteDatum });

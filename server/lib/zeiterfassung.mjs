@@ -37,7 +37,6 @@ import { pauseZuLang } from "./zeitregeln.mjs";
 import { dienstAm, imDienst } from "./fachpruefung.mjs";
 import { betriebstag, wanduhr, zeitpunktAusWanduhr, kalendertagEcht, BETRIEBSZONE } from "./betriebszeit.mjs";
 import { zweiterAbschnittLage, geteilteAbschnitte } from "./schutzpruefung.mjs";
-import { modulAktiv } from "./branchenmodule.mjs";
 
 const TAG_MS = 86400000;
 const TAG = /^\d{4}-\d{2}-\d{2}$/;
@@ -286,14 +285,14 @@ export function erfassungZusammen(m, geschickt, ich) {
    - Beginn: das heutige Datum. Ein Beginn nach Mitternacht gehört zum neuen
      Tag — die Leitung kann die Zuordnung korrigieren (B7). Läuft noch ein
      offener Beginn von gestern innerhalb der 20-Stunden-Grenze (Nachtdienst),
-     ist ein neuer Beginn ein doppelter Start: 409 (B5). Ausnahme (W30): Ist
-     das Modul `geteilterdienst` aktiv, gestern ein gültiger geteilter Dienst
-     geplant dessen zweiter Abschnitt erst nach Mitternacht beginnt
-     (`z2.von >= 1440`), liegt für gestern ein klares, geschlossenes erstes
-     Paar ohne `abschnitt2` / `endeDatum` vor, gibt es heute noch keinen
-     Eintrag (und keinen vorrangigen geplanten Dienst) und liegt `jetzt` noch
-     bis `z2.ende` + NACHT_TOLERANZ_MS, gehört ein `start` zum Vortag als
-     zweites Paar (`paar2: true`).
+     ist ein neuer Beginn ein doppelter Start: 409 (B5). Ausnahme (W30): Meldet der
+     Aufrufer über `zweiterAbschnittOffen` einen aktiven geteilten Dienst für
+     gestern (G10: Modulabfrage bleibt außerhalb dieser Datei), dessen zweiter
+     Abschnitt erst nach Mitternacht beginnt (`z2.von >= 1440`), liegt für gestern
+     ein klares, geschlossenes erstes Paar ohne `abschnitt2` / `endeDatum` vor,
+     gibt es heute noch keinen Eintrag (und keinen vorrangigen geplanten Dienst)
+     und liegt `jetzt` noch bis `z2.ende` + NACHT_TOLERANZ_MS, gehört ein `start`
+     zum Vortag als zweites Paar (`paar2: true`).
    - Ende, in dieser Reihenfolge:
        1. Es gibt einen Eintrag von heute → dorthin.
        2. Offener Beginn von gestern, höchstens 20 Stunden alt → dorthin
@@ -334,12 +333,12 @@ const UHRZEIT_STUNDE = /^([01]\d|2[0-3]):[0-5]\d$/;
  * Gehört ein `start` auf `heute` zum zweiten Abschnitt eines geplanten geteilten Dienstes von `gestern`,
  * dessen zweiter Abschnitt erst nach Mitternacht beginnt (`z2.von >= 1440`)?
  */
-function abschnitt2NachMitternacht(m, person, heute, gestern, eGestern, jetzt) {
+function abschnitt2NachMitternacht(m, person, heute, gestern, eGestern, jetzt, zweiterAbschnittOffen) {
+  if (!zweiterAbschnittOffen) return false;
   if (!eGestern || typeof eGestern !== "object" || Array.isArray(eGestern)) return false;
   if (!eGestern.start || !eGestern.ende || eGestern.abschnitt2 || eGestern.endeDatum) return false;
   const mk = Array.isArray(eGestern.markierungen) ? eGestern.markierungen : [];
   if (ERSTES_PAAR_UNKLAR.some((x) => mk.includes(x) && !(x === "KONFLIKT" && eGestern.konfliktGrund === IST_VORHANDEN))) return false;
-  if (!modulAktiv(m, "geteilterdienst")) return false;
   const dienstGestern = geplanterDienst(m, person, gestern);
   const daGestern = dienstGestern ? (m.dienstarten || []).find((x) => x && String(x.id) === String(dienstGestern)) : null;
   const g = daGestern ? geteilteAbschnitte(daGestern) : null;
@@ -374,10 +373,11 @@ function abschnitt2NachMitternacht(m, person, heute, gestern, eGestern, jetzt) {
  * @param {"start"|"ende"} art
  * @param {Date} jetzt  Serverzeit
  * @param {any} geraeteDatum  das mitgeschickte `datum` — wird ignoriert, nur verglichen
+ * @param {{ zweiterAbschnittOffen?: boolean }} [opt]  vom Aufrufer gemeldete Freigabe für gestern (G10)
  * @returns {{ datum: string, markierungen: string[], konfliktAm: string|null, paar2?: true }
  *   | { status: 409, code: string, grund: string, datum: string }}
  */
-export function stempelZiel(m, person, art, jetzt = new Date(), geraeteDatum = null) {
+export function stempelZiel(m, person, art, jetzt = new Date(), geraeteDatum = null, { zweiterAbschnittOffen = false } = {}) {
   const heute = heuteBerlin(jetzt);
   const gestern = tagePlus(heute, -1);
   const tab = (m && m.einstempeln) || {};
@@ -396,7 +396,7 @@ export function stempelZiel(m, person, art, jetzt = new Date(), geraeteDatum = n
       return { status: 409, code: "STEMPEL_SCHON_EINGESTEMPELT", datum: gestern,
         grund: `Du bist seit gestern ${vonGestern.start} Uhr eingestempelt — bitte zuerst ausstempeln.` };
     }
-    if (!eintrag(heute) && abschnitt2NachMitternacht(m, person, heute, gestern, eintrag(gestern), jetzt)) {
+    if (!eintrag(heute) && abschnitt2NachMitternacht(m, person, heute, gestern, eintrag(gestern), jetzt, zweiterAbschnittOffen)) {
       datum = gestern;
       paar2 = true;
     } else {
