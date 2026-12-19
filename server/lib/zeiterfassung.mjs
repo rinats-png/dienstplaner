@@ -36,7 +36,8 @@
 import { pauseZuLang } from "./zeitregeln.mjs";
 import { dienstAm, imDienst } from "./fachpruefung.mjs";
 import { betriebstag, wanduhr, zeitpunktAusWanduhr, kalendertagEcht, BETRIEBSZONE } from "./betriebszeit.mjs";
-import { zweiterAbschnittLage } from "./schutzpruefung.mjs";
+import { zweiterAbschnittLage, geteilteAbschnitte } from "./schutzpruefung.mjs";
+import { modulAktiv } from "./branchenmodule.mjs";
 
 const TAG_MS = 86400000;
 const TAG = /^\d{4}-\d{2}-\d{2}$/;
@@ -285,7 +286,14 @@ export function erfassungZusammen(m, geschickt, ich) {
    - Beginn: das heutige Datum. Ein Beginn nach Mitternacht gehört zum neuen
      Tag — die Leitung kann die Zuordnung korrigieren (B7). Läuft noch ein
      offener Beginn von gestern innerhalb der 20-Stunden-Grenze (Nachtdienst),
-     ist ein neuer Beginn ein doppelter Start: 409 (B5).
+     ist ein neuer Beginn ein doppelter Start: 409 (B5). Ausnahme (W30): Ist
+     das Modul `geteilterdienst` aktiv, gestern ein gültiger geteilter Dienst
+     geplant dessen zweiter Abschnitt erst nach Mitternacht beginnt
+     (`z2.von >= 1440`), liegt für gestern ein klares, geschlossenes erstes
+     Paar ohne `abschnitt2` / `endeDatum` vor, gibt es heute noch keinen
+     Eintrag (und keinen vorrangigen geplanten Dienst) und liegt `jetzt` noch
+     bis `z2.ende` + NACHT_TOLERANZ_MS, gehört ein `start` zum Vortag als
+     zweites Paar (`paar2: true`).
    - Ende, in dieser Reihenfolge:
        1. Es gibt einen Eintrag von heute → dorthin.
        2. Offener Beginn von gestern, höchstens 20 Stunden alt → dorthin
@@ -317,6 +325,48 @@ export const GERAETE_TOLERANZ_MS = 2 * 60 * 1000;
 /** Ein Ende ohne Beginn gehört noch bis so lange nach dem geplanten Ende des Nachtdiensts zu gestern. */
 export const NACHT_TOLERANZ_MS = 4 * 60 * 60 * 1000;
 
+/** Kennzeichen eines ersten Paars, nach dem kein zweites beginnt (vgl. modul-stempelabschnitt.mjs, ohne Importzyklus). */
+const ERSTES_PAAR_UNKLAR = ["START_FEHLT", "START_VERALTET", "KONFLIKT", "DAUER_NULL"];
+const IST_VORHANDEN = "ist_vorhanden";
+const UHRZEIT_STUNDE = /^([01]\d|2[0-3]):[0-5]\d$/;
+
+/**
+ * Gehört ein `start` auf `heute` zum zweiten Abschnitt eines geplanten geteilten Dienstes von `gestern`,
+ * dessen zweiter Abschnitt erst nach Mitternacht beginnt (`z2.von >= 1440`)?
+ */
+function abschnitt2NachMitternacht(m, person, heute, gestern, eGestern, jetzt) {
+  if (!eGestern || typeof eGestern !== "object" || Array.isArray(eGestern)) return false;
+  if (!eGestern.start || !eGestern.ende || eGestern.abschnitt2 || eGestern.endeDatum) return false;
+  const mk = Array.isArray(eGestern.markierungen) ? eGestern.markierungen : [];
+  if (ERSTES_PAAR_UNKLAR.some((x) => mk.includes(x) && !(x === "KONFLIKT" && eGestern.konfliktGrund === IST_VORHANDEN))) return false;
+  if (!modulAktiv(m, "geteilterdienst")) return false;
+  const dienstGestern = geplanterDienst(m, person, gestern);
+  const daGestern = dienstGestern ? (m.dienstarten || []).find((x) => x && String(x.id) === String(dienstGestern)) : null;
+  const g = daGestern ? geteilteAbschnitte(daGestern) : null;
+  if (!g || !("abschnitte" in g)) return false;
+  const [a1, z2] = g.abschnitte;
+  if (z2.von < 1440) return false;
+  if (UHRZEIT_STUNDE.test(String(eGestern.start)) && UHRZEIT_STUNDE.test(String(eGestern.ende))) {
+    const s1 = minuten(eGestern.start);
+    let e1 = minuten(eGestern.ende);
+    if (e1 <= s1) e1 += 1440;
+    if (s1 <= a1.bis && e1 >= z2.von) return false;
+  }
+  const z2EndeMs = berlinZeitpunkt(heute, daGestern.zweiterAbschnitt.ende);
+  const jetztMs = jetzt.getTime();
+  if (z2EndeMs === null || jetztMs > z2EndeMs + NACHT_TOLERANZ_MS) return false;
+  /* Hat heute ein eigener geplanter Dienst Vorrang (früherer Beginn als z2, oder nach z2.ende näher an / ab heutigem Beginn)? */
+  const dienstHeute = geplanterDienst(m, person, heute);
+  const daHeute = dienstHeute ? (m.dienstarten || []).find((x) => x && String(x.id) === String(dienstHeute)) : null;
+  if (daHeute && typeof daHeute.start === "string" && UHRZEIT_STUNDE.test(daHeute.start)) {
+    const heuteStartMin = minuten(daHeute.start);
+    if (heuteStartMin < z2.von - 1440) return false;
+    const heuteStartMs = berlinZeitpunkt(heute, daHeute.start);
+    if (heuteStartMs !== null && jetztMs > z2EndeMs && (jetztMs - z2EndeMs) >= (heuteStartMs - jetztMs)) return false;
+  }
+  return true;
+}
+
 /**
  * Bestimmt den Tag eines Stempels und die Markierungen, die sich daraus ergeben.
  * @param {object} m  der Betrieb
@@ -324,7 +374,7 @@ export const NACHT_TOLERANZ_MS = 4 * 60 * 60 * 1000;
  * @param {"start"|"ende"} art
  * @param {Date} jetzt  Serverzeit
  * @param {any} geraeteDatum  das mitgeschickte `datum` — wird ignoriert, nur verglichen
- * @returns {{ datum: string, markierungen: string[], konfliktAm: string|null }
+ * @returns {{ datum: string, markierungen: string[], konfliktAm: string|null, paar2?: true }
  *   | { status: 409, code: string, grund: string, datum: string }}
  */
 export function stempelZiel(m, person, art, jetzt = new Date(), geraeteDatum = null) {
@@ -339,13 +389,19 @@ export function stempelZiel(m, person, art, jetzt = new Date(), geraeteDatum = n
 
   const markierungen = [];
   let konfliktAm = null;
+  let paar2 = false;
   let datum;
   if (art === "start") {
     if (!eintrag(heute) && gesternZuordenbar) {
       return { status: 409, code: "STEMPEL_SCHON_EINGESTEMPELT", datum: gestern,
         grund: `Du bist seit gestern ${vonGestern.start} Uhr eingestempelt — bitte zuerst ausstempeln.` };
     }
-    datum = heute;
+    if (!eintrag(heute) && abschnitt2NachMitternacht(m, person, heute, gestern, eintrag(gestern), jetzt)) {
+      datum = gestern;
+      paar2 = true;
+    } else {
+      datum = heute;
+    }
   } else if (eintrag(heute)) {
     datum = heute;
   } else if (gesternZuordenbar) {
@@ -365,7 +421,7 @@ export function stempelZiel(m, person, art, jetzt = new Date(), geraeteDatum = n
       heuteBerlin(new Date(jetzt.getTime() + GERAETE_TOLERANZ_MS))]);
     if (!TAG.test(g) || (!heuteRund.has(g) && g !== datum)) markierungen.push("GERAETEDATUM_ABWEICHEND");
   }
-  return { datum, markierungen, konfliktAm };
+  return paar2 ? { datum, markierungen, konfliktAm, paar2: true } : { datum, markierungen, konfliktAm };
 }
 
 /**
