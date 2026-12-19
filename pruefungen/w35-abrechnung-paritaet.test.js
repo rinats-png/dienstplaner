@@ -1,0 +1,454 @@
+/* ==========================================================================
+   W35-ABRECHNUNG-PARITAET — Kommerzielle Paritätsprüfung & PDF-Mehrseitenfestigkeit
+
+   Prüft ohne Mocks gegen den produktiven Zustand-5- und Preisquellen-Stand:
+     1. Roundtrip baueRechnung -> rechnungenPruefen über Basis/Pro/Enterprise
+        × alle 16 Paketkombinationen (48 Läufe), Klinik+Pflege-Inklusion,
+        untermonatiger Anteil, paketKuendigungen (Folgemonat), tarifWechseln,
+        preisversionImMonat (2026-11-24 / 2026-12-03 / 2026-12-11),
+        15 % Jahres- vs. 20 % Pilotrabatt (nicht kumulierbar) und Sonderpreis.
+     2. Beweis der offenen Betreiberentscheidung (G9/P-4 Client-/Server-Spannung):
+        a) Enterprise + klinik (ohne abrechnungsGrund) + industrie & pflege
+           (mit abrechnungsGrund): baueRechnung erzeugt 338 € (industrie frei,
+           pflege 39 €), rechnungenPruefen weist mit RECHNUNG_PAKET ab (L1,
+           abgesichert in pruefungen/preise-verdrahtung.test.js).
+        b) Enterprise + genau ein Z5-Paket (0 € inkl., ohne abrechnungsGrund):
+           mandantPaketkosten setzt es in ohneGrund (keine Position), während
+           rechnungsausgang.mjs frei:true mit 0 € ohne Grund annimmt und
+           positive Beträge mit RECHNUNG_PAKET abweist.
+     3. rechnungPDF / pdfText: Mehrpositions-Überlauf (Enterprise + 4 Pakete +
+        10 Zusatzstandorte + Zusatzplaner + Intelligence + Credits + Rabatt +
+        anteilig) bricht sauber auf mehrere Seiten um, keine Zeile kollidiert mit
+        Fußzeile (y = 272 mm) oder Seitenrand (y = 297 mm), korrekte XRef-Offsets,
+        Zeilenumbruch langer Positionstexte und mehrzeiliger Anschriften,
+        Ersatzabbildung für →, ≥, ≤ sowie WinAnsi für –, —, €, −.
+     4. rechnungHTML: exakt 9 Hex-Farbliterale (kompatibel mit v4-3b-selbsttest)
+        und vollständige Ausgabe aller Positionen.
+   ========================================================================== */
+import { describe, it, expect } from "vitest";
+import { readFileSync } from "node:fs";
+import {
+  baueRechnung,
+  rechnungPDF,
+  rechnungHTML,
+  pdfText,
+  WINANSI,
+  BETREIBER_LEER,
+} from "../src/lib/fachlogik.js";
+import { mandantPaketkosten } from "../src/paketlogik.js";
+import { rechnungenPruefen, RECHNUNG_CODE } from "../server/lib/rechnungsausgang.mjs";
+import {
+  AKTUELLE_PREISVERSION,
+  ALTE_PREISVERSION,
+  PREISVERSION_1203,
+  tarifWechseln,
+  versionWechseln,
+} from "../server/lib/preise.mjs";
+import { eur } from "../src/lib/format.js";
+
+const HEUTE = "2027-03-10";
+const JETZT = "2027-03-10T09:00:00.000Z";
+
+const betreiber = {
+  ...BETREIBER_LEER,
+  firma: "Synth Betreiber GmbH",
+  anschrift: "Musterstraße 1\n00000 Prüfstadt",
+  ustId: "DE000000000",
+  iban: "DE00000000000000000000",
+  steuersatz: 19,
+  zahlungsziel: 14,
+};
+
+function person(id, rolle = "mitarbeiter", einheitId = "e1") {
+  return {
+    id,
+    vorname: "V",
+    nachname: `N${id}`,
+    rolle,
+    bereich: "ALLE",
+    status: "aktiv",
+    geburtstag: "1985-01-01",
+    qualifikationen: [],
+    zugehoerigkeit: [{ ab: "2020-01-01", einheitId }],
+  };
+}
+
+function mandantBasis(extra = {}) {
+  const standorte = extra.standorte || [{ id: "s1", name: "Hauptsitz" }];
+  const einheiten = extra.einheiten || [{ id: "e1", name: "Bereich 1", standortId: standorte[0].id, versatzTage: 0 }];
+  return {
+    id: "m-w35-0001",
+    name: "W35 Testbetrieb",
+    branche: "industrie",
+    status: "aktiv",
+    seit: "2026-10-01",
+    kontakt: "kontakt@example.invalid",
+    anschrift: "Testweg 1\n00000 Prüfstadt",
+    tarif: "basis",
+    preisversion: AKTUELLE_PREISVERSION,
+    preisversionZustimmungen: [],
+    rabattGrund: 0,
+    pakete: [],
+    paketZustimmungen: [],
+    paketGrundlage: [],
+    preisgestaltung: {},
+    standorte,
+    einheiten,
+    dienstarten: [{ id: "F", name: "Früh", start: "06:00", ende: "14:00", pause: 30, mindest: { mo_do: 0, fr: 0, sa: 0, so: 0 } }],
+    qualifikationen: [],
+    zyklus: { tage: ["F", "-", "-", "-", "-", "-", "-"] },
+    anker: "2026-01-05",
+    einstellungen: { ruhezeit: 11, maxFolge: 6 },
+    personen: [person("p1", "leitung"), person("pl1", "planer")],
+    abweichungen: {},
+    abwesenheiten: [],
+    erfassung: {},
+    einstempeln: {},
+    anfragen: [],
+    nachrichten: [],
+    bestaetigungen: [],
+    protokoll: [],
+    ...extra,
+  };
+}
+
+const zustimmung = (paket, preisEuro, datum = "2027-01-10") => ({
+  paket,
+  datum,
+  preis: preisEuro,
+  intervall: "monatlich",
+  von: "Leitung Synth",
+});
+
+const dbMit = (m, b = betreiber) => ({
+  version: 9,
+  stand: 1,
+  betreiber: b,
+  tarife: [],
+  protokoll: [],
+  rechnungen: [],
+  mandanten: [m],
+});
+
+const pruefe = (rg, m) => rechnungenPruefen([rg], [], { mandanten: [m], heute: HEUTE, jetzt: JETZT });
+
+function zerlegePDFSeiten(bytes) {
+  const s = Buffer.from(bytes).toString("latin1");
+  const streams = [...s.matchAll(/stream\n([\s\S]*?)endstream/g)].map((m) => m[1]);
+  const seiten = streams.map((st) =>
+    [...st.matchAll(/([0-9.-]+) ([0-9.-]+) Td \(([^)]*)\) Tj/g)].map((m) => ({
+      xMm: (+m[1] * 25.4) / 72,
+      yMm: 297 - (+m[2] * 25.4) / 72,
+      text: m[3],
+    }))
+  );
+  return { raw: s, seiten };
+}
+
+function pruefeXRef(raw) {
+  const m = raw.match(/startxref\n(\d+)\n%%EOF$/);
+  expect(m).not.toBeNull();
+  const xrefPos = Number(m[1]);
+  expect(raw.slice(xrefPos, xrefPos + 4)).toBe("xref");
+  const eintraege = [...raw.slice(xrefPos).matchAll(/(\d{10}) (\d{5}) ([fn]) /g)];
+  expect(eintraege.length).toBeGreaterThanOrEqual(7);
+  for (let i = 1; i < eintraege.length; i++) {
+    const off = Number(eintraege[i][1]);
+    expect(raw.slice(off, off + String(i).length + 6), `obj ${i}`).toBe(`${i} 0 obj`);
+  }
+}
+
+describe("W35-PARITÄT 1: Roundtrip baueRechnung -> rechnungenPruefen", () => {
+  const ALLE_PAKETE = [
+    ["industrie", 59],
+    ["pflege", 39],
+    ["sicherheit", 79],
+    ["klinik", 129],
+  ];
+
+  it("alle 48 Kombinationen: Basis/Pro/Enterprise × 1–4 (inkl. 0) Z5-Pakete mit Zustimmung", () => {
+    for (const tarif of ["basis", "pro", "enterprise"]) {
+      for (let mask = 0; mask < 16; mask++) {
+        const auswahl = ALLE_PAKETE.filter((_, i) => (mask >> i) & 1);
+        const m = mandantBasis({
+          tarif,
+          pakete: auswahl.map((x) => x[0]),
+          paketZustimmungen: auswahl.map(([id, pr]) => zustimmung(id, pr)),
+        });
+        const rg = baueRechnung(dbMit(m), m, "2027-02");
+        const erg = pruefe(rg, m);
+        expect("fehler" in erg ? erg.fehler : "ok", `${tarif} [${auswahl.map((x) => x[0]).join(",")}]`).toBe("ok");
+
+        // Klinik + Pflege: Pflege wird niemals doppelt berechnet
+        if (auswahl.some((x) => x[0] === "klinik") && auswahl.some((x) => x[0] === "pflege")) {
+          expect(rg.positionen.some((p) => p.paketId === "pflege")).toBe(false);
+        }
+      }
+    }
+  });
+
+  it("untermonatiger Anteil (seit / bis), paketKuendigungen (Folgemonat), tarifWechseln und preisversionImMonat", () => {
+    // Untermonatiger Start und Ende
+    const mStart = mandantBasis({
+      tarif: "enterprise",
+      seit: "2027-02-15",
+      pakete: ["klinik", "industrie", "sicherheit", "pflege"],
+      paketZustimmungen: ALLE_PAKETE.map(([id, pr]) => zustimmung(id, pr)),
+    });
+    expect("fehler" in pruefe(baueRechnung(dbMit(mStart), mStart, "2027-02"), mStart)).toBe(false);
+
+    const mEnde = mandantBasis({
+      tarif: "basis",
+      seit: "2026-10-01",
+      bis: "2027-02-10",
+      pakete: ["industrie"],
+      paketZustimmungen: [zustimmung("industrie", 59)],
+    });
+    expect("fehler" in pruefe(baueRechnung(dbMit(mEnde), mEnde, "2027-02"), mEnde)).toBe(false);
+
+    // paketKuendigungen: im Kündigungsmonat aktiv (klinik frei, pflege enthalten), ab Folgemonat klinik raus (industrie frei, pflege 39 €)
+    const mK = mandantBasis({
+      tarif: "enterprise",
+      pakete: ["klinik", "industrie", "pflege"],
+      paketZustimmungen: ALLE_PAKETE.map(([id, pr]) => zustimmung(id, pr)),
+      preisgestaltung: {
+        paketKuendigungen: {
+          klinik: { bis: "2027-02", zum: "2027-03", von: "Betreiber", datum: "2027-02-05" },
+        },
+      },
+    });
+    const rgFeb = baueRechnung(dbMit(mK), mK, "2027-02");
+    const rgMrz = baueRechnung(dbMit(mK), mK, "2027-03");
+    expect(rgFeb.netto).toBe(299 + 59); // klinik frei, pflege enthalten, industrie 59
+    expect(rgMrz.netto).toBe(299 + 39); // klinik gekündigt, industrie frei, pflege 39
+    expect("fehler" in pruefe(rgFeb, mK)).toBe(false);
+    expect("fehler" in pruefe(rgMrz, mK)).toBe(false);
+
+    // preisversionImMonat (2026-11-24 -> 2026-12-11)
+    const mAlt = mandantBasis({
+      tarif: "basis",
+      preisversion: ALTE_PREISVERSION,
+      pakete: ["pflege"],
+      paketZustimmungen: [zustimmung("pflege", 89, "2026-12-01")],
+    });
+    const vw = versionWechseln(mAlt, "GF", "2027-01-10");
+    expect(vw.ok).toBe(true);
+    const mVW = { ...mAlt, ...vw.felder };
+    expect(baueRechnung(dbMit(mVW), mVW, "2027-01").netto).toBe(178); // 89 + 89 (Wechselmonat)
+    expect(baueRechnung(dbMit(mVW), mVW, "2027-02").netto).toBe(69); // neue Version, alte 89-€-Zustimmung trägt 39 € nicht
+    expect("fehler" in pruefe(baueRechnung(dbMit(mVW), mVW, "2027-01"), mVW)).toBe(false);
+    expect("fehler" in pruefe(baueRechnung(dbMit(mVW), mVW, "2027-02"), mVW)).toBe(false);
+
+    // 2026-12-03 mit 10 % Jahresrabatt
+    const m1203 = mandantBasis({
+      tarif: "enterprise",
+      preisversion: PREISVERSION_1203,
+      pakete: ["klinik", "pflege", "industrie"],
+      paketZustimmungen: [zustimmung("klinik", 129), zustimmung("pflege", 39), zustimmung("industrie", 59)],
+      preisgestaltung: { jahresvorauszahlung: { ab: "2027-01-01" } },
+    });
+    const rg1203 = baueRechnung(dbMit(m1203), m1203, "2027-02");
+    expect(rg1203.netto).toBe(Math.round((299 + 59) * 0.9 * 100) / 100);
+    expect("fehler" in pruefe(rg1203, m1203)).toBe(false);
+
+    // tarifWechseln Basis -> Enterprise ab 2027-02
+    const mTW0 = mandantBasis({
+      tarif: "basis",
+      pakete: ["klinik", "pflege"],
+      paketZustimmungen: [zustimmung("klinik", 129, "2026-12-10"), zustimmung("pflege", 39, "2026-12-10")],
+    });
+    const tw = tarifWechseln(mTW0, { zu: "enterprise", zustimmung: "AZ-W35", ab: "2027-02" }, { heute: "2027-01-10", von: "Betreiber" });
+    expect(tw.ok).toBe(true);
+    const mTW = { ...mTW0, ...tw.felder };
+    expect(baueRechnung(dbMit(mTW), mTW, "2027-01").netto).toBe(69 + 129);
+    expect(baueRechnung(dbMit(mTW), mTW, "2027-02").netto).toBe(299);
+    expect("fehler" in pruefe(baueRechnung(dbMit(mTW), mTW, "2027-01"), mTW)).toBe(false);
+    expect("fehler" in pruefe(baueRechnung(dbMit(mTW), mTW, "2027-02"), mTW)).toBe(false);
+  });
+
+  it("15 % Jahres- vs. 20 % Pilotrabatt (nicht kumulierbar) und Sonderpreis + Intelligence", () => {
+    const grund = {
+      tarif: "enterprise",
+      pakete: ["industrie", "sicherheit"],
+      paketZustimmungen: [zustimmung("industrie", 59), zustimmung("sicherheit", 79)],
+    };
+    const mJahr = mandantBasis({ ...grund, preisgestaltung: { jahresvorauszahlung: { ab: "2027-01-01" } } });
+    const mPilot = mandantBasis({ ...grund, preisgestaltung: { pilotrabatt: { nummer: 1, seit: "2027-01-15" } } });
+    const mBeide = mandantBasis({
+      ...grund,
+      preisgestaltung: { jahresvorauszahlung: { ab: "2027-01-01" }, pilotrabatt: { nummer: 1, seit: "2027-01-15" } },
+    });
+    // Enterprise 299 + industrie 59 (sicherheit 79 inkl.) = 358
+    const rgJahr = baueRechnung(dbMit(mJahr), mJahr, "2027-02");
+    const rgPilot = baueRechnung(dbMit(mPilot), mPilot, "2027-02");
+    const rgBeide = baueRechnung(dbMit(mBeide), mBeide, "2027-02");
+    expect(rgJahr.netto).toBe(Math.round(358 * 0.85 * 100) / 100);
+    expect(rgPilot.netto).toBe(Math.round(358 * 0.8 * 100) / 100);
+    expect(rgBeide.netto).toBe(rgPilot.netto);
+    expect("fehler" in pruefe(rgJahr, mJahr)).toBe(false);
+    expect("fehler" in pruefe(rgPilot, mPilot)).toBe(false);
+    expect("fehler" in pruefe(rgBeide, mBeide)).toBe(false);
+
+    const mSonder = mandantBasis({
+      tarif: "basis",
+      preisgestaltung: {
+        sonderpreis: { betrag: 100, bezeichnung: "Rahmenvertrag" },
+        intelligence: { tarif: "intelligence", ab: "2027-01", zustimmung: { von: "Leitung", datum: "2026-12-15" } },
+      },
+    });
+    const rgSonder = baueRechnung(dbMit(mSonder), mSonder, "2027-02");
+    expect(rgSonder.netto).toBe(119);
+    expect("fehler" in pruefe(rgSonder, mSonder)).toBe(false);
+  });
+});
+
+describe("W35-PARITÄT 2: Bewiesener G9/P-4-Spannungsfall (Betreiberentscheidung offen, nicht umgangen)", () => {
+  it("2a: Enterprise + klinik (ohne Grund) + industrie & pflege (mit Grund) -> baueRechnung 338 €, rechnungenPruefen weist mit RECHNUNG_PAKET ab (L1)", () => {
+    const m = mandantBasis({
+      tarif: "enterprise",
+      pakete: ["klinik", "industrie", "pflege"],
+      paketZustimmungen: [zustimmung("industrie", 59), zustimmung("pflege", 39)],
+    });
+    const rg = baueRechnung(dbMit(m), m, "2027-02");
+    expect(rg.netto).toBe(338);
+    expect(rg.positionen.find((p) => p.paketId === "industrie")).toMatchObject({ frei: true, betrag: eur(0) });
+    expect(rg.positionen.find((p) => p.paketId === "pflege")).toMatchObject({ betrag: eur(39) });
+    expect(rg.positionen.some((p) => p.paketId === "klinik")).toBe(false);
+
+    const erg = pruefe(rg, m);
+    expect(erg.fehler?.code).toBe(RECHNUNG_CODE.PAKET);
+    expect(erg.fehler?.grund).toMatch(/enthalten/);
+  });
+
+  it("2b: Enterprise + genau 1 Z5-Paket (0 € inkl., ohne Grund) -> ohneGrund im Client, frei:true im Server erlaubt, Preis > 0 gesperrt", () => {
+    const m = mandantBasis({
+      tarif: "enterprise",
+      pakete: ["industrie"],
+      paketZustimmungen: [],
+    });
+    const pk = mandantPaketkosten(m, 1, undefined, undefined, "2027-02-01");
+    expect(pk.frei).toEqual([]);
+    expect(pk.ohneGrund.map((p) => p.id)).toEqual(["industrie"]);
+
+    const rg = baueRechnung(dbMit(m), m, "2027-02");
+    expect(rg.netto).toBe(299);
+    expect(rg.positionen.some((p) => p.paketId === "industrie")).toBe(false);
+    expect("fehler" in pruefe(rg, m)).toBe(false);
+
+    const rgFrei = {
+      ...rg,
+      positionen: [
+        ...rg.positionen,
+        { text: "Branchenpaket Industrie (in der Stufe enthalten)", menge: "", einzel: "0,00 €", betrag: "0,00 €", paketId: "industrie", frei: true },
+      ],
+    };
+    expect("fehler" in pruefe(rgFrei, m)).toBe(false);
+
+    const rgZahlend = {
+      ...rg,
+      positionen: [
+        ...rg.positionen,
+        { text: "Branchenpaket Industrie", menge: "", einzel: "59,00 €", betrag: "59,00 €", paketId: "industrie" },
+      ],
+      netto: 358,
+      steuer: 68.02,
+      brutto: 426.02,
+    };
+    expect(pruefe(rgZahlend, m).fehler?.code).toBe(RECHNUNG_CODE.PAKET);
+  });
+});
+
+describe("W35-PARITÄT 3: rechnungPDF (Mehrseitigkeit, Umbruch, WinAnsi) & rechnungHTML", () => {
+  it("pdfText bildet →, ≥, ≤ sauber als ASCII ab und behält WinAnsi für –, —, €, −", () => {
+    expect(pdfText("A → B")).toBe("A -> B");
+    expect(pdfText("≥ 15 und ≤ 40")).toBe(">= 15 und <= 40");
+    expect(WINANSI["–"]).toBe(0x96);
+    expect(WINANSI["—"]).toBe(0x97);
+    expect(WINANSI["€"]).toBe(0x80);
+    expect(WINANSI["−"]).toBe(0x2d);
+    expect(pdfText("– — € −")).toBe(`${String.fromCharCode(0x96)} ${String.fromCharCode(0x97)} ${String.fromCharCode(0x80)} -`);
+    expect(pdfText("→ ≥ ≤ – — € −")).not.toContain("?");
+  });
+
+  it("einfache Rechnung bleibt 1 Seite ohne Seitennummer im Fuß", () => {
+    const m = mandantBasis({ tarif: "basis", pakete: ["industrie"], paketZustimmungen: [zustimmung("industrie", 59)] });
+    const rg = baueRechnung(dbMit(m), m, "2027-02");
+    const { raw, seiten } = zerlegePDFSeiten(rechnungPDF(rg));
+    expect(seiten).toHaveLength(1);
+    expect(raw).not.toContain("Seite 1 /");
+    pruefeXRef(raw);
+    const inhalt = seiten[0].filter((z) => z.yMm < 272);
+    expect(inhalt.length).toBeGreaterThan(10);
+  });
+
+  it("Mehrpositions-Rechnung (Enterprise + 4 Pakete + 10 Zusatzstandorte + Rabatt + anteilig) bricht sauber ohne Überlauf/Clipping um", () => {
+    const standorte = Array.from({ length: 14 }, (_, i) => ({ id: `s${i + 1}`, name: `Standort ${i + 1}` }));
+    const einheiten = standorte.map((s, i) => ({ id: `e${i + 1}`, name: `E${i + 1}`, standortId: s.id, versatzTage: 0 }));
+    const personen = [
+      person("l1", "leitung", "e1"),
+      ...Array.from({ length: 10 }, (_, i) => person(`pl${i + 1}`, "planer", "e1")),
+      ...standorte.flatMap((_, i) => Array.from({ length: 20 + i * 2 }, (_, j) => person(`p_${i}_${j}`, "mitarbeiter", `e${i + 1}`))),
+    ];
+    const mBig = mandantBasis({
+      tarif: "enterprise",
+      standorte,
+      einheiten,
+      personen,
+      seit: "2027-02-15",
+      anschrift: "Zeile 1\nZeile 2\nZeile 3\nZeile 4\nZeile 5\nZeile 6\nZeile 7",
+      pakete: ["klinik", "pflege", "industrie", "sicherheit"],
+      paketZustimmungen: [
+        zustimmung("klinik", 129),
+        zustimmung("pflege", 39),
+        zustimmung("industrie", 59),
+        zustimmung("sicherheit", 79),
+      ],
+      preisgestaltung: {
+        jahresvorauszahlung: { ab: "2027-01-01" },
+        pilotrabatt: { nummer: 1, seit: "2027-01-01" },
+        intelligence: {
+          tarif: "max",
+          ab: "2027-01",
+          zustimmung: { von: "Leitung", datum: "2026-12-20" },
+          zusatzpakete: [{ monat: "2027-02", anzahl: 2, zustimmung: { von: "Leitung", datum: "2027-02-01" } }],
+        },
+      },
+    });
+    const rgBig = baueRechnung(dbMit(mBig), mBig, "2027-02");
+    expect("fehler" in pruefe(rgBig, mBig)).toBe(false);
+    expect(rgBig.positionen.length).toBeGreaterThanOrEqual(18);
+
+    const { raw, seiten } = zerlegePDFSeiten(rechnungPDF(rgBig));
+    expect(seiten.length).toBeGreaterThanOrEqual(2);
+    pruefeXRef(raw);
+
+    // Keine Inhaltszeile berührt Fußzeile (y = 272 mm) oder fällt unter A4 (297 mm)
+    seiten.forEach((zeilen, idx) => {
+      const fuss = zeilen.filter((z) => Math.abs(z.yMm - 278) < 0.1);
+      expect(fuss.some((z) => z.text.includes(`Seite ${idx + 1} / ${seiten.length}`))).toBe(true);
+      const koerper = zeilen.filter((z) => Math.abs(z.yMm - 278) > 0.1);
+      for (const z of koerper) {
+        expect(z.yMm, `Seite ${idx + 1}: ${z.text}`).toBeLessThan(272);
+        expect(z.yMm, `Seite ${idx + 1}: ${z.text}`).toBeGreaterThan(0);
+      }
+    });
+
+    // Pflichtangaben sind vorhanden (nicht abgeschnitten)
+    const alleTexte = seiten.flat().map((z) => z.text).join("\n");
+    expect(alleTexte).toContain("Gesamtbetrag");
+    expect(alleTexte).toContain("Umsatzsteuer-Identifikationsnummer DE000000000");
+    expect(alleTexte).toContain(`Verwendungszweck ${rgBig.nummer}`);
+
+    // Lange Positionstexte sind auf <= 50 Zeichen je Zeile umbrochen (kein Überlappen in Menge/Einzel)
+    const posCol = seiten.flat().filter((z) => Math.abs(z.xMm - 20) < 0.2 && z.yMm > 96 && z.yMm < 265 && z.text.includes("Branchenpaket"));
+    for (const z of posCol) expect(z.text.length, z.text).toBeLessThanOrEqual(50);
+
+    // rechnungHTML: exakt 9 Hex-Literale im Quelltext (v4-3b-selbsttest-Vertrag) und alle Positionen enthalten
+    const src = readFileSync(new URL("../src/lib/fachlogik.js", import.meta.url), "utf8");
+    const htmlFn = src.slice(src.indexOf("export function rechnungHTML(rg)"), src.indexOf("/** Rechnungszeilen der gebuchten"));
+    expect((htmlFn.match(/#[0-9a-fA-F]{3,8}\b/g) || []).length).toBe(9);
+    const html = rechnungHTML(rgBig);
+    expect(html).toContain(eur(rgBig.brutto));
+    expect(html).toContain("Branchenpaket Industrie, Technik und Anlagen");
+  });
+});
