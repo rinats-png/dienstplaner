@@ -68,13 +68,14 @@ describe("W36: e2e/freie-ports.mjs", () => {
 });
 
 describe("W36: e2e/eigenserver.mjs und Abgrenzung in playwright.config.mjs", () => {
-  it("enthält alle fünf echten Eigenserver-Specs ohne global-setup-Abhängigkeit", () => {
+  it("enthält alle sechs echten Eigenserver-Specs ohne global-setup-Abhängigkeit", () => {
     expect(EIGENSERVER_DATEIEN).toEqual([
       "w32-kundenablauf-gesamt.spec.mjs",
       "w33-sicherheit-klinik-z5-ablauf.spec.mjs",
       "w34-pakete-kanten-pflege-industrie.spec.mjs",
       "w39-enterprise-inklusiv-ui.spec.mjs",
       "w40-betreiber-wcag.spec.mjs",
+      "w47-neuaktiviert-mobil.spec.mjs",
     ]);
     for (const datei of EIGENSERVER_DATEIEN) {
       expect(existsSync(path.join(WURZEL, "e2e", datei)), datei).toBe(true);

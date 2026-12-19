@@ -15,7 +15,8 @@ export const EIGENSERVER_DATEIEN = Object.freeze([
   "w34-pakete-kanten-pflege-industrie.spec.mjs",
   "w39-enterprise-inklusiv-ui.spec.mjs",
   "w40-betreiber-wcag.spec.mjs",
+  "w47-neuaktiviert-mobil.spec.mjs",
 ]);
 
 /** Muster für testIgnore der globalSetup-gebundenen VIEWPORTS-Projekte in playwright.config.mjs. */
-export const EIGENSERVER_SPECS = /(?:w32-kundenablauf-gesamt|w33-sicherheit-klinik-z5-ablauf|w34-pakete-kanten-pflege-industrie|w39-enterprise-inklusiv-ui|w40-betreiber-wcag)\.spec\.mjs$/;
+export const EIGENSERVER_SPECS = /(?:w32-kundenablauf-gesamt|w33-sicherheit-klinik-z5-ablauf|w34-pakete-kanten-pflege-industrie|w39-enterprise-inklusiv-ui|w40-betreiber-wcag|w47-neuaktiviert-mobil)\.spec\.mjs$/;
