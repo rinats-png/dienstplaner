@@ -420,15 +420,18 @@ describe("F2: Werbung folgt dem Zustand — kein „enthalten“ unter Zustand 5
     expect(quelle("../src/pruefung.jsx")).not.toMatch(/"Zwei Branchenpakete enthalten"/);
   });
 
-  it("Selbststart-Texte: Pflege und Klinik bewerben nur Nutzbares, Geplantes steht „in Vorbereitung“", () => {
-    const zeilen = quelle("../src/main.jsx").split("\n").filter((z) => /^\s*\["(sicherheit|pflege|klinik|industrie|sonstige)", "/.test(z));
+  it("Selbststart-Texte: Pflege und Klinik bewerben nur Nutzbares, Status folgt dynamisch paketBuchbar", () => {
+    const main = quelle("../src/main.jsx");
+    const zeilen = main.split("\n").filter((z) => /^\s*\["(sicherheit|pflege|klinik|industrie|sonstige)", "/.test(z));
     const pflege = zeilen.find((z) => /"pflege"/.test(z));
     /* E-6 E6-2: Bereichsplanung ist technisch fertig (Pilot) — nicht mehr „in Vorbereitung“. */
     expect(pflege).toMatch(/Bereichsplanung/);
     expect(pflege).not.toMatch(/in Vorbereitung/);
     expect(pflege).not.toMatch(/Wohnbereiche"/);
     expect(pflege).toMatch(/Fachkraftquote/);
-    expect(zeilen.find((z) => /"klinik"/.test(z))).toMatch(/Bereitschaft und Rufbereitschaft, geteilte Dienste, .* im Pilot nach Freischaltung/);
+    expect(zeilen.find((z) => /"klinik"/.test(z))).toMatch(/Bereitschaft und Rufbereitschaft, geteilte Dienste/);
+    expect(main).toMatch(/const paketHinweis = \(id\) => \(paketBuchbar\(id\)\s*\?\s*"– als Branchenpaket zubuchbar \(im Selbststart nicht automatisch gebucht\)"\s*:\s*"im Pilot nach Freischaltung durch den Betreiber"\);/);
+    expect(main).toMatch(/\.map\(\(\[id, titel, text\]\) => \[id, titel, id === "sonstige" \? text : `\$\{text\} \$\{paketHinweis\(id\)\}`\]\);/);
   });
 });
 
