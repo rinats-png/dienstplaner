@@ -90,26 +90,29 @@ export function abwesenheitAm(m, pid, d) {
 export const postenBesatzung = (m, eid, d, pid) => postenBesatzungRechnen(m, eid, d, pid, cache(m).posten);
 export function personTag(m, p, d) {
   const c = cache(m);
+  const aktiv = imDienst(p, d);
+  const sicht = m.sichtEntwuerfe || null;
+  const ab = aktiv && !sicht && m.abweichungen ? m.abweichungen[`${p.id}|${d}`] : undefined;
+  const abw = aktiv ? abwesenheitAm(m, p.id, d) : null;
   let jeTag = c.ptag.get(p);
   if (jeTag) {
     const hit = jeTag.get(d);
-    if (hit !== undefined) return hit;
+    if (hit !== undefined && hit.aktiv === aktiv && hit.sicht === sicht && hit.ab === ab && hit.abw === abw) return hit.res;
   } else {
     jeTag = new Map();
     c.ptag.set(p, jeTag);
   }
   let res;
-  if (!imDienst(p, d)) {
+  if (!aktiv) {
     res = { dienstId: null, plan: null, abweichung: null, abwesenheit: null, quelle: "extern" };
-  } else if (m.sichtEntwuerfe && istEntwurfstag(m, d, m.sichtEntwuerfe.heute)) {
-    res = { dienstId: null, plan: null, abweichung: null, abwesenheit: abwesenheitAm(m, p.id, d), quelle: "entwurf" };
+  } else if (sicht && istEntwurfstag(m, d, sicht.heute)) {
+    res = { dienstId: null, plan: null, abweichung: null, abwesenheit: abw, quelle: "entwurf" };
   } else {
     const eid = einheitAm(p, d);
     // Geschäftszimmer: Planung und Leitung fahren keine Rotation mit.
     // Sie erscheinen im Plan nur durch ausdrückliche Zuweisung.
     /* Schichtfolge mit Teilzeit (IMP-6: bei eingeschalteter Planwirkung das zugeordnete Modell; aus: wörtlich wie bisher). */
     const plan = planDienst(m, p, d, eid);
-    const ab = m.abweichungen[`${p.id}|${d}`];
     let basis = ab !== undefined ? (ab === "-" ? null : ab) : plan;
     if (ab === undefined && plan) {
       if (c.postenQuelle === undefined) {
@@ -122,11 +125,10 @@ export function personTag(m, p, d) {
       const po = c.postenQuelle.get(plan);
       if (po && postenBesatzung(m, eid, d, po.id).has(p.id)) basis = po.id;
     }
-    const abw = abwesenheitAm(m, p.id, d);
     res = { dienstId: abw ? null : basis, plan, abweichung: ab !== undefined ? ab : null, abwesenheit: abw,
       quelle: ab !== undefined ? "abweichung" : "plan" };
   }
-  jeTag.set(d, res);
+  jeTag.set(d, { aktiv, sicht, ab, abw, res });
   return res;
 }
 export function besetzung(m, d) {

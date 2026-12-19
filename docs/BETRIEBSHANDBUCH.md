@@ -265,6 +265,7 @@ Schalter gelten nur bei genau `true`. Ausnahmen lesen eine andere Werteform. Die
 | `CENTRIC_MAILBESTAETIGUNG` | aus | angebot | pflicht (Vorgabe aus) |
 | `CENTRIC_DATENSCHUTZLAUF` | aus | vorschau | an (Vorgabe vorschau) |
 | `CENTRIC_PRUEFLINK` | genau ja (sonst aus) |
+| `CENTRIC_QA_MODUS` | genau 1 (isoliertes QA-Opt-In; Vorgabe aus, niemals in Produktion) |
 | `CENTRIC_TESTRAUM_MAIL` | ja (getrimmt, Kleinschreibung; sonst aus) |
 | `CENTRIC_PROBECONTAINER` | genau ja (sonst aus) |
 | `CENTRIC_ZUSTELL_SPERREN_AUFHEBEN` | ja (getrimmt, Kleinschreibung; sonst aus) |

@@ -289,6 +289,11 @@
       "werteform": "genau ja (sonst aus)",
       "quelle": "server/lib/post.mjs (ja)"
     },
+    "CENTRIC_QA_MODUS": {
+      "klasse": "schalter-aus",
+      "werteform": "genau 1 (isoliertes QA-Opt-In; Vorgabe aus, niemals in Produktion)",
+      "quelle": "server/funktionen/qa-testausgang.mjs (W67: isolierter QA-Testausgang; nur genau 1; niemals in Produktion)"
+    },
     "CENTRIC_KETTE_AUS": {
       "klasse": "schalter-aus",
       "werteform": "genau 1 schaltet die Kette ab (sonst an)",
