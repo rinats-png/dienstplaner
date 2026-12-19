@@ -101,6 +101,13 @@ export const FREIGABEN = [
      genau ein Treffer (`treffer`) dieser Länge (`laenge`). Jeder weitere Treffer, jede andere Länge bleibt ein Fund. */
   { commit: "ce2834902cfc1badc367ce5a6122a2f5707c6eb9", datei: "pruefungen/sicherung-alarm-skripte.test.js", regel: "Zuweisung Geheimnis-Variable", treffer: 1, laenge: 53, grund: "erfundener Wortplatzhalter eines Negativtests, per SHA-256 ≠ produktiver Pfeffer; genau ein Treffer der Länge 53; Verlauf nicht umschreibbar" },
   { commit: "a6eba9c874394052dc93aba70766f583b577fb58", datei: "pruefungen/tor-abbild-laufzeit.test.js", regel: "Zuweisung Geheimnis-Variable", treffer: 1, laenge: 36, grund: "Code-Verweis auf Umgebungsvariablen eines Kindprozesses (env.CENTRIC_ADMIN), kein Literal; genau ein Treffer der Länge 36; Verlauf nicht umschreibbar" },
+  /* W31-MAIN-CI-FIX (19.12.2026): zwei synthetische Testfunde in HEAD, je Commit × Datei × Regel × Trefferzahl × Länge gepinnt:
+     (1) pruefungen/w20-selbstbuchung-pakete-z5.test.js (0c2fe0a0): erfundener Wortplatzhalter mit Ziffernfolge 012345 für die
+     Pfeffer-Umgebungsvariable im Paket-Test (kein echtes Geheimnis). Genau EIN Treffer der Länge 58.
+     (2) pruefungen/ausliefern-vorlage.test.js (cb51e880): erfundenes Testwort faehigkeitsprobe für die Pfeffer-Umgebungsvariable
+     in zwei Fähigkeitsproben (kein echtes Geheimnis). Genau ZWEI Treffer der Länge 34. */
+  { commit: "0c2fe0a02283ed65e703629d4007125541567681", datei: "pruefungen/w20-selbstbuchung-pakete-z5.test.js", regel: "Zuweisung Geheimnis-Variable", treffer: 1, laenge: 58, grund: "synthetischer Wortplatzhalter mit Ziffernfolge 012345 für die Pfeffer-Umgebungsvariable im Paket-Test, kein echtes Geheimnis; genau ein Treffer der Länge 58; Verlauf nicht umschreibbar" },
+  { commit: "cb51e880b906cfec54856abcd0d63d1cf2ad5c15", datei: "pruefungen/ausliefern-vorlage.test.js", regel: "Zuweisung Geheimnis-Variable", treffer: 2, laenge: 34, grund: "synthetisches Testwort faehigkeitsprobe für die Pfeffer-Umgebungsvariable in zwei Fähigkeitsproben, kein echtes Geheimnis; genau zwei Treffer der Länge 34; Verlauf nicht umschreibbar" },
 ];
 
 /** Freigabe für einen einzelnen Treffer { commit, datei, regel } oder undefined.
