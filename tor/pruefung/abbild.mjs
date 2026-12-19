@@ -84,10 +84,10 @@ setTimeout(() => { console.log(`FEHLER  Zeitgrenze (${GESAMTZEIT / 1000} s) übe
 /* Der unveränderte fetch: der Vorlauf (Punkt 6) ersetzt globalThis.fetch; Proben „ohne zweiten Faktor“ brauchen das Original. */
 const rohFetch = globalThis.fetch;
 
-async function http(f, pfad, { methode = "GET", token, rumpf, kopf = {} } = {}) {
+async function http(f, pfad, { methode = "GET", token, rumpf, kopf = {}, zeit = ZEIT } = {}) {
   try {
     const a = await f(BASIS + pfad, {
-      method: methode, redirect: "manual", signal: AbortSignal.timeout(ZEIT),
+      method: methode, redirect: "manual", signal: AbortSignal.timeout(zeit),
       headers: { ...(rumpf === undefined ? {} : { "content-type": "application/json" }), ...(token ? { authorization: `Bearer ${token}` } : {}), ...kopf },
       body: rumpf === undefined ? undefined : JSON.stringify(rumpf),
     });
@@ -256,7 +256,9 @@ else {
     const anB = btB.d.token ? await anlegen(btB.d.token, betrieb(`${RAUM_B}-m`, "Erfundenes Haus B")) : { status: 0, text: "kein Token" };
     pruef(`zweiter Raum angelegt: ${anB.status}`, anB.status === 200, anB.text);
 
-    const z = await api("/api/zugaenge", { methode: "POST", token: bt.d.token, rumpf: { bestand: RAUM, eintraege: [{ rolle: "leitung", personId: "l", name: "Probe Leitung" }] } });
+    /* POST /api/zugaenge verlangt nach bestätigtem Login (s, s+1) ggf. bis zu 30 s Wartezeit auf den nächsten TOTP-Schritt (SI-P6);
+       30 s AbortSignal erzeugte am Fensterrand deterministisch Code 23 (Timeout). */
+    const z = await api("/api/zugaenge", { methode: "POST", token: bt.d.token, zeit: 45_000, rumpf: { bestand: RAUM, eintraege: [{ rolle: "leitung", personId: "l", name: "Probe Leitung" }] } });
     pruef(`Zugang der Leitung angelegt: ${z.status}`, z.status === 200 && !!z.d.zugaenge?.[0]?.code, z.text);
     const code = z.d.zugaenge?.[0]?.code;
     const l = code ? await api("/api/anmelden", { methode: "POST", rumpf: { zugangscode: code } }) : { status: 0, d: {}, text: "kein Code" };
