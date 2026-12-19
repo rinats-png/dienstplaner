@@ -80,6 +80,7 @@ export const NUR_SERVER = Object.freeze([
   /* Wirkungsbeginn der Schichtmodelle je Betrieb (E-9): nur der Server schreibt ihn fest (schichtmodell-sperre.mjs) */
   "schichtmodellWirkungAb",
   "zuschlaegeVerlauf",   // W71 S6: Verlauf der Zuschlagsregeln (nur POST /api/zuschlagsregeln)
+  "lohnfreigabeVerlauf", // W8-A (S7): Verlauf der Lohnfreigabe-Rechte (nur Server)
   "schichtmodellWirkungNachweis",
 ]);
 

@@ -230,7 +230,7 @@ describe("(3) Nachweis-Erinnerung", () => {
 
   it("Liste Nachweise: Erinnern nur mit staff.edit, nie für die eigene Zeile und nicht für gültige Nachweise", () => {
     const q = lies("src/ansichten/nachweise.jsx");
-    expect(q).toContain('darf(sitz, "staff.edit") && x.stand !== "gueltig" && x.person.id !== sitz.person.id');
+    expect(q).toContain('darf(sitz, "staff.edit") && x.stand !== "gueltig" && !(sitz.person && x.person.id === sitz.person.id)');
     expect(q).toContain("akt.erinnereNachweis(x.person.id, x.qual.id)");
   });
 });

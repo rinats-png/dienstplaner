@@ -219,7 +219,7 @@ describe("1. br-geltung-server (CENTRIC_BR_GELTUNG_SERVER=true)", () => {
     expect(m.sichtGeltung).toEqual({ einheit: "e1" });
     const ids = m.personen.map((p) => p.id);
     expect(ids).toContain("a1");
-    expect(ids).not.toContain("a2");
+    expect(ids).not.toContain("a2"); // kollision-ok: Personen-ID-Array, exakter Elementvergleich
     expect(m.unterschreitungen[0]).toMatchObject({ grund: "", grundVerborgen: true });
     expect(sicht.roh).not.toContain("Muster");
   });

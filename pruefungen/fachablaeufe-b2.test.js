@@ -201,7 +201,7 @@ describe("1. br-geltung-server: Mehrdeutigkeit ALLE, Client-Option, Fehlertext, 
     const m = bestand.bestand.mandanten[0];
     expect(m.sichtGeltung).toEqual({ einheit: "e1" });
     expect(m.personen.map((p) => p.id)).toContain("a1");
-    expect(m.personen.map((p) => p.id)).not.toContain("a2");
+    expect(m.personen.map((p) => p.id)).not.toContain("a2"); // kollision-ok: Personen-ID-Array, exakter Elementvergleich
     expect(Object.keys(m.abweichungen)).toEqual(["a1|2027-04-07"]);
   });
 });

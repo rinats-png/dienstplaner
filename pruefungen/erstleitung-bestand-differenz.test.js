@@ -253,9 +253,30 @@ function planhistorieAngebot(x) {
   gehe(x.schritte);
 }
 
+/** 18.12.2026 (T-04/T-05, server/lib/teilweg.mjs + daten.mjs): Die Teilweg-Fähigkeiten melden `eintraege: ["personen"]`
+ *  und (für Rollen mit Vollschreibrecht) `anhaengen: ["protokoll"]`. Genau diese beiden neuen Felder in `rumpf.teile` fallen
+ *  aus dem Vergleich mit dem Altbestand; jeder andere Unterschied bleibt Befund. */
+const TEILE_ANHANG_ROLLEN = new Set(["leitung", "planer", "kunde"]);
+function teilwegFaehigkeiten(szenario, x) {
+  for (const s of x.schritte || []) {
+    const r = s && s.rumpf;
+    if (!r || !r.teile || typeof r.teile !== "object") continue;
+    if ("eintraege" in r.teile) {
+      expect(r.teile.eintraege, `${szenario}: T-05 eintraege`).toEqual(["personen"]);
+      delete r.teile.eintraege;
+    }
+    if ("anhaengen" in r.teile) {
+      expect(TEILE_ANHANG_ROLLEN.has(r.rolle), `${szenario}: T-04 Rolle ${r.rolle}`).toBe(true);
+      expect(r.teile.anhaengen, `${szenario}: T-04 anhaengen`).toEqual(["protokoll"]);
+      delete r.teile.anhaengen;
+    }
+  }
+}
+
 function bereinigt(szenario, ist) {
   const x = kopie(ist);
   planhistorieAngebot(x);
+  teilwegFaehigkeiten(szenario, x);
   personenstempel(szenario, x);
   preisfelder(szenario, x);
   ohneStrengAngabe(szenario, x);

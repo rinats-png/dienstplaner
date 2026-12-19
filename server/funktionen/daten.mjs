@@ -7682,7 +7682,9 @@ async function behandeln(req, context, ctx) {
         }
         /* Sichtbar für die Leitung: im Eintrag „wiederhergestellt" des Betriebsprotokolls (nur neuer Eintrag). */
         w.bestand = { ...w.bestand, mandanten: w.bestand.mandanten.map((m) => (m && m.id === ortNeuW.betrieb.id
-          && Array.isArray(m.protokoll) && m.protokoll[0] && m.protokoll[0].id === `w-${marke}`
+          && Array.isArray(m.protokoll) && m.protokoll[0]
+          && typeof m.protokoll[0].id === "string"
+          && (m.protokoll[0].id === `w-${marke}` || (m.protokoll[0].id.startsWith(`w-${marke}-`) && /^\d+$/.test(m.protokoll[0].id.slice(`w-${marke}-`.length))))
           ? { ...m, protokoll: [{ ...m.protokoll[0], text: `${m.protokoll[0].text} · ${berichtZeileW}${zuordZeileW}`.slice(0, 600) }, ...m.protokoll.slice(1)] }
           : m)) };
         /* Auditierbar, bevor getauscht wird: Bericht im Serverprotokoll. */

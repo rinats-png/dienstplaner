@@ -136,7 +136,7 @@ describe("1. bereitschaft-kern", () => {
 
     const html = renderToStaticMarkup(h(Bereitschaft, { sitz: { mandant: m, person: personen[0] }, akt: {}, oeffneTag: () => {} }));
     expect(html).toContain("RBA");
-    expect(html).not.toContain("RBX");
+    expect(html).not.toContain("RBX"); // kollision-ok: fester Testname einer archivierten Bereitschaftsbezeichnung
   });
 
   it("speichert Zuweisung/Entfernung per PUT /api/bestand, lädt sie neu und sperrt unberechtigte Rollen", async () => {

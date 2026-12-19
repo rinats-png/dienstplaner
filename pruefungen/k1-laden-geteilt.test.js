@@ -93,7 +93,11 @@ describe("Antwort = Sicht der Rolle auf den gespeicherten Stand", () => {
         expect(a.d.etag).toBe(streng.stand);
         expect(a.d.rolle).toBe(rolle);
         expect(JSON.stringify(a.d.bestand)).toBe(JSON.stringify(sicht));
-        if (rolle !== "betriebsrat") expect(a.d.teile).toEqual({ format: T.TEILWEG_FORMAT, epoche: streng.epoche, versionen: T.teileVersionen(sicht, "m-k") });
+        if (rolle !== "betriebsrat") expect(a.d.teile).toEqual({
+          format: T.TEILWEG_FORMAT, epoche: streng.epoche, versionen: T.teileVersionen(sicht, "m-k"),
+          ...(T.erlaubteEintragFelder().length ? { eintraege: [...T.erlaubteEintragFelder()] } : {}),
+          ...(T.ANHANG_ROLLEN.includes(rolle) ? { anhaengen: [...T.ANHANG_FELDER] } : {}),
+        });
         else expect(a.d.teile).toBe(undefined);
       }
     });

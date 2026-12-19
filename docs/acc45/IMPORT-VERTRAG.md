@@ -322,6 +322,7 @@ auch ohne Sitzung mit **404** und `{ "fehler": "Gibt es nicht." }` (ohne `code`)
 | 422 | `NICHTS_ZU_UEBERNEHMEN`, `STANDORT_UNGUELTIG`, `GESTALT` | uebernahme | nichts übrig, ungültiger Standort, unvollständiger neuer Stand |
 | 500 | `UEBERNAHME_ABGEBROCHEN`, `INTERNE_PRUEFUNG`, `SCHREIBEN_UNKLAR` | uebernahme | Übernahme nicht ausgeführt; `SCHREIBEN_UNKLAR`: Bestand vor erneutem Versuch prüfen |
 | 503 | `SCHREIBEN_FEHLGESCHLAGEN` | uebernahme | Schreiben fehlgeschlagen, nichts geändert |
+| 503 | `WIEDERHOLSCHUTZ_UNLESBAR` | uebernahme | Wiederholschutz nicht lesbar, nichts übernommen (Personal- und Schichtmodellimport) |
 | 200 | – | analyse, vorschau, uebernahme | Erfolg (Übernahme: `{ ok, zaehler, etag }`) |
 | 503 | `VORUEBERGEHEND` | alle | Speicher vorübergehend nicht verfügbar |
 | 500 | `INTERNER_FEHLER` | alle | unerwarteter Fehler, nichts übernommen, kein Stacktrace |
