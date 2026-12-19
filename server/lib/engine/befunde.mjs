@@ -428,8 +428,10 @@ export function pruefen(m, von, bis) {
           return Math.round(std * 60); };
         for (const w of bereitschaftWochenBefunde(m, { personId: String(p.id), von, bis, regulaerMinuten: regulaer })) {
           const b = regelwertAnwenden(m, w.befund, w.montag);
-          push({ art: "bereitschaft", schwere: b.stufe === "achtung" ? "warn" : "info", datum: w.montag < von ? von : w.montag, ref: `${p.id}|bereit|${w.montag}`, personId: p.id,
-            titel: `Höchstarbeitszeit ${w.zustand === "offen" ? "nicht geprüft" : "überschritten"} — ${p.nachname}`, text: b.text,
+          push({ art: "bereitschaft", schwere: b.stufe === "achtung" ? "warn" : "info", datum: w.montag < von ? von : w.montag,
+            ref: w.ausgleichsOffen ? `${p.id}|bereit-ausgleich|${w.montag}` : `${p.id}|bereit|${w.montag}`, personId: p.id,
+            titel: w.ausgleichsOffen ? `Ausgleichszeitraum nicht angewendet — ${p.nachname}`
+              : `Höchstarbeitszeit ${w.zustand === "offen" ? "nicht geprüft" : "überschritten"} — ${p.nachname}`, text: b.text,
             quelle: w.zustand === "offen" ? null : w.befund.quelle, ebene: "betrieb" });
         }
         /* Ruhezeit nach Inanspruchnahme (R4, W20-A2): betrieblich konfigurierbarer Hinweis (0 = aus), nie Sperre. */

@@ -83,7 +83,7 @@ export const PARAMETER_TYPEN = Object.freeze(["boolean", "zahl", "text", "auswah
  *   maxLaenge?: number,
  *   vorlaeufig?: boolean,
  *   text?: string,
- *   grundlage?: { gesetzMax?: number, gesetzText?: string, bezeichnung: string, nichtGeprueft?: boolean },
+ *   grundlage?: { gesetzMax?: number, gesetzText?: string, bezeichnung: string, einheit?: string, nichtGeprueft?: boolean },
  * }} ParameterSchema
  */
 
@@ -239,6 +239,9 @@ export const BRANCHENMODULE = Object.freeze([
         grundlage: { gesetzMax: 48, bezeichnung: "Höchstarbeitszeit je Woche einschließlich Bereitschaft",
           /* W20: angeschlossen — bereitschaftWochenBefunde in der Planprüfung (engine/befunde.mjs), Hinweis, nie Sperre. */
           gesetzText: "höchstens 48 h je Woche (§ 7 Abs. 8 ArbZG; ein Opt-out nach § 7 Abs. 2a ArbZG ist nicht abgebildet)" } },
+      ausgleichsWochen: { typ: "zahl", standard: 1, min: 1, max: 26, ganzzahl: true, vorlaeufig: true,
+        text: "Ausgleichszeitraum in Wochen für den rollierenden Wochendurchschnitt der Höchstarbeitszeit einschließlich Bereitschaft (Hinweis, nie Sperre); 1 = Einzelwoche (Vorgabe). Eine Abweichung größer als 1 braucht eine Grundlage (Tarifvertrag oder Betriebsvereinbarung).",
+        grundlage: { bezeichnung: "Ausgleichszeitraum der wöchentlichen Höchstarbeitszeit", einheit: "Wochen" } },
       kontoModus: { typ: "auswahl", standard: "aus", werte: ["aus", "arbeitszeit", "faktor"], vorlaeufig: true,
         text: "Wirkung der Bereitschaft auf das Stundenkonto: „aus“ (Vorgabe, nur neben dem Ist angezeigt), „arbeitszeit“ (Bereitschaft voll, Rufbereitschaft nur Inanspruchnahme) oder „faktor“ (Inanspruchnahme voll, übrige Zeit mit Stufenfaktor; ohne Faktor 0). Eine Abweichung von „aus“ braucht eine Grundlage (Tarifvertrag oder Betriebsvereinbarung).",
         grundlage: { bezeichnung: "Anrechnung der Bereitschaft im Stundenkonto" } },
@@ -510,8 +513,9 @@ export function betrieblicheGrenze(m, id, k, tag, liste = BRANCHENMODULE) {
 /** Hinweistext, wenn ein eingetragener Wert am Tag nicht wirkt (sonst null): „… — nicht geprüft“. @param {any} stand @param {string} tag */
 export function grenzeNichtWirksamText(stand, tag) {
   if (!stand || stand.zustand === "keine" || stand.zustand === "wirksam") return null;
+  const einheit = stand.schema && stand.schema.grundlage && stand.schema.grundlage.einheit ? stand.schema.grundlage.einheit : "h";
   const was = typeof stand.wert === "number"
-    ? `${stand.schema.grundlage.bezeichnung} ${String(stand.wert).replace(".", ",")} h`
+    ? `${stand.schema.grundlage.bezeichnung} ${String(stand.wert).replace(".", ",")} ${einheit}`
     : `${stand.schema.grundlage.bezeichnung} („${String(stand.wert)}“)`;
   if (stand.zustand === "ohneGrundlage") return `${was} ohne gültige Grundlage eingetragen — es gilt keine betriebliche Grenze, nicht geprüft.`;
   if (stand.zustand === "ueberGesetz") return `${was} liegt über der gesetzlichen Obergrenze (${stand.schema.grundlage.gesetzText}) — wirkt nicht, nicht geprüft.`;

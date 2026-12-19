@@ -184,24 +184,29 @@ export function bereitschaftHoechstBefunde(m, { module } = {}) {
  * @param {any} m
  * @param {{ module?: readonly any[], personId?: string, von?: string, bis?: string, regulaerMinuten?: (personId: string, montag: string) => number }} [o]
  *   personId: nur diese Person; von/bis: nur Wochen, die den Zeitraum berühren (Tage JJJJ-MM-TT).
- * @returns {{ personId: string, montag: string, zustand: "offen" | "verletzt", minuten: number, grenze: number | null, befund: any }[]}
+ * @returns {{ personId: string, montag: string, zustand: "offen" | "verletzt", minuten: number, grenze: number | null, ausgleichsWochen?: number, ausgleichsOffen?: boolean, befund: any }[]}
  */
 export function bereitschaftWochenBefunde(m, { module, personId, von, bis, regulaerMinuten } = {}) {
   if (!modulAktiv(m, "bereitschaftsdienst", module)) return [];
   const standAm = (tag) => betrieblicheGrenzeStand(m, "bereitschaftsdienst", "hoechstArbeitszeitStunden", tag, module);
   if (standAm("2000-01-03").zustand === "keine") return [];
+  const ausgleichStandAm = (tag) => betrieblicheGrenzeStand(m, "bereitschaftsdienst", "ausgleichsWochen", tag, module);
+  const ausgleichRoh = Number(modulParameter(m, "bereitschaftsdienst", module).ausgleichsWochen);
+  const lookbackWochen = Number.isInteger(ausgleichRoh) && ausgleichRoh > 1 ? ausgleichRoh - 1 : 0;
+  const minMo = von !== undefined ? addTage(wochenSchluessel(von), -lookbackWochen * 7) : undefined;
+  const pidGesucht = personId !== undefined ? String(personId) : undefined;
   const stufen = Array.isArray(m.bereitschaftStufen) ? m.bereitschaftStufen : [];
   const summen = new Map();
   for (const [k, e] of Object.entries(m.bereitschaft && typeof m.bereitschaft === "object" ? m.bereitschaft : {})) {
     const [pid, tag] = [k.slice(0, k.lastIndexOf("|")), k.slice(k.lastIndexOf("|") + 1)];
-    if (personId !== undefined && pid !== personId) continue;
+    if (pidGesucht !== undefined && pid !== pidGesucht) continue;
     const stufe = istObjekt(e) ? stufen.find((s) => istObjekt(s) && s.id === e.stufe) : null;
     if (!stufe || !echterTag(tag)) continue;
     /* Wochengrenze über Mitternacht: die Arbeitszeit zählt je Kalendertag in die Woche, in der sie liegt (ein Dienst von Sonntag
-       16:00 bis Montag 08:00 teilt sich auf zwei Wochen). */
+       16:00 bis Montag 08:00 teilt sich auf zwei Wochen). Vorlaufwochen für den Ausgleichszeitraum bleiben in `summen`. */
     for (const [t, min] of bereitschaftTagesMinuten(tag, e, stufe, "arbeitszeit")) {
       const mo = wochenSchluessel(t);
-      if ((von !== undefined && addTage(mo, 6) < von) || (bis !== undefined && mo > bis)) continue;
+      if ((minMo !== undefined && mo < minMo) || (bis !== undefined && mo > bis)) continue;
       const woche = `${pid}|${mo}`;
       summen.set(woche, (summen.get(woche) || 0) + min);
     }
@@ -210,9 +215,11 @@ export function bereitschaftWochenBefunde(m, { module, personId, von, bis, regul
   if (!regel) throw new Error("BEREIT-HOECHST-01 fehlt im Branchenkatalog.");
   const aus = /** @type {any[]} */ ([]);
   const offenGemeldet = new Set();
+  const ausgleichOffenGemeldet = new Set();
   for (const [woche, bereit] of [...summen.entries()].sort((a, b) => (a[0] < b[0] ? -1 : a[0] > b[0] ? 1 : 0))) {
     const cut = woche.lastIndexOf("|");
     const [pid, montag] = [woche.slice(0, cut), woche.slice(cut + 1)];
+    if ((von !== undefined && addTage(montag, 6) < von) || (bis !== undefined && montag > bis)) continue;
     const stand = standAm(montag);
     if (stand.zustand !== "wirksam") {
       const text = grenzeNichtWirksamText(stand, montag);
@@ -223,7 +230,41 @@ export function bereitschaftWochenBefunde(m, { module, personId, von, bis, regul
       }
       continue;
     }
+    const ausgleichStand = ausgleichStandAm(montag);
+    const wochen = ausgleichStand.zustand === "wirksam" && typeof ausgleichStand.wert === "number" && Number.isInteger(ausgleichStand.wert) && ausgleichStand.wert > 1
+      ? ausgleichStand.wert : 1;
+    if (wochen === 1 && ausgleichStand.zustand !== "keine" && ausgleichStand.zustand !== "wirksam") {
+      const text = grenzeNichtWirksamText(ausgleichStand, montag);
+      if (text && !ausgleichOffenGemeldet.has(montag)) {
+        ausgleichOffenGemeldet.add(montag);
+        const meldung = text
+          .replace(/es gilt keine betriebliche Grenze, nicht geprüft\.$/, "Ausgleichszeitraum nicht angewendet, Einzelwoche wird geprüft.")
+          .replace(/— nicht geprüft\.$/, "— Ausgleichszeitraum nicht angewendet, Einzelwoche wird geprüft.");
+        const b = alsEinteilungsBefund(regel, { zustand: "offen", text: `Woche ab ${montag}: ${meldung}` });
+        if (b) aus.push({ personId: pid, montag, zustand: "offen", minuten: bereit, grenze: null, ausgleichsOffen: true, befund: b });
+      }
+    }
     const grenze = /** @type {number} */ (stand.wert);
+    if (wochen > 1) {
+      let fensterMin = 0;
+      let regGesamt = 0;
+      for (let w = 0; w < wochen; w++) {
+        const wm = addTage(montag, -w * 7);
+        const bMin = summen.get(`${pid}|${wm}`) || 0;
+        const rMin = typeof regulaerMinuten === "function" ? Math.max(0, Number(regulaerMinuten(pid, wm)) || 0) : 0;
+        fensterMin += bMin + rMin;
+        regGesamt += rMin;
+      }
+      if (fensterMin > grenze * 60 * wochen) {
+        const durchschnittMin = fensterMin / wochen;
+        const startMontag = addTage(montag, -(wochen - 1) * 7);
+        const quelle = `${grenzeText(stand.grundlage)}; Ausgleichszeitraum: ${grenzeText(ausgleichStand.grundlage)}`;
+        const b = alsEinteilungsBefund(regel, { zustand: "verletzt",
+          text: `Woche ab ${montag} (${wochen}-Wochen-Durchschnitt ab ${startMontag}): ${Math.round(durchschnittMin / 60 * 10) / 10} Stunden je Woche (${regGesamt ? "Dienste und Bereitschaft" : "Bereitschaft"}), ${grenzeText(stand.grundlage)}: ${String(grenze).replace(".", ",")} Stunden (${grenzeText(ausgleichStand.grundlage)})` });
+        if (b) aus.push({ personId: pid, montag, zustand: "verletzt", minuten: Math.round(durchschnittMin), grenze, ausgleichsWochen: wochen, befund: { ...b, quelle } });
+      }
+      continue;
+    }
     const reg = typeof regulaerMinuten === "function" ? Math.max(0, Number(regulaerMinuten(pid, montag)) || 0) : 0;
     const min = bereit + reg;
     if (min > grenze * 60) {
@@ -294,10 +335,11 @@ export function bereitschaftMonatsMinuten(m, personId, ym, { module } = {}) {
   if (!m || !modulAktiv(m, "bereitschaftsdienst", module) || !istObjekt(m.bereitschaft)) return leer;
   const stufen = Array.isArray(m.bereitschaftStufen) ? m.bereitschaftStufen : [];
   const aus = { ...leer };
+  const pidGesucht = String(personId);
   const vorMonat = addTage(`${ym}-01`, -1);
   for (const [k, e] of Object.entries(m.bereitschaft)) {
     const i = k.lastIndexOf("|"), tag = k.slice(i + 1);
-    if (k.slice(0, i) !== personId || !echterTag(tag) || !istObjekt(e)) continue;
+    if (k.slice(0, i) !== pidGesucht || !echterTag(tag) || !istObjekt(e)) continue;
     if (tag.slice(0, 7) !== ym && tag !== vorMonat) continue;           // nur der Vortag des Monats kann hineinreichen
     const stufe = stufen.find((s) => istObjekt(s) && s.id === e.stufe);
     if (!stufe) { if (tag.slice(0, 7) === ym) aus.ungeklaert++; continue; }   // fehlende Stufe: nicht still 0, gezählt
@@ -329,15 +371,16 @@ export function bereitschaftKontoModus(m, { module } = {}) {
  * @returns {{ modus: string, tage: Record<string, number>, ungeklaert: number, ohneGrundlage: number }}
  */
 export function bereitschaftKontoTage(m, personId, von, bis, { module, modus } = {}) {
-  const md = modus || bereitschaftKontoModus(m, { module });
+  const md = modus !== undefined ? (KONTO_MODI.includes(modus) ? modus : "aus") : bereitschaftKontoModus(m, { module });
   const pruefeGrundlage = modus === undefined;
   const aus = { modus: md, tage: /** @type {Record<string, number>} */ ({}), ungeklaert: 0, ohneGrundlage: 0 };
-  if (md === "aus" || !istObjekt(m.bereitschaft)) return aus;
+  if (!m || md === "aus" || !istObjekt(m.bereitschaft)) return aus;
+  const pidGesucht = String(personId);
   const stufen = Array.isArray(m.bereitschaftStufen) ? m.bereitschaftStufen : [];
   const ab = addTage(von, -1);
   for (const [k, e] of Object.entries(m.bereitschaft)) {
     const i = k.lastIndexOf("|"), tag = k.slice(i + 1);
-    if (k.slice(0, i) !== personId || !echterTag(tag) || !istObjekt(e) || tag < ab || tag > bis) continue;
+    if (k.slice(0, i) !== pidGesucht || !echterTag(tag) || !istObjekt(e) || tag < ab || tag > bis) continue;
     const stufe = stufen.find((s) => istObjekt(s) && s.id === e.stufe);
     if (!stufe) { if (tag >= von) aus.ungeklaert++; continue; }
     let faktorUngeklaertGezaehlt = false;
@@ -375,9 +418,10 @@ export function bereitschaftRuheBefunde(m, { module, personId, von, bis, dienstS
   if (!(ruhe > 0)) return [];
   const aus = [];
   const gemeldet = new Set();
+  const pidGesucht = String(personId);
   for (const [k, e] of Object.entries(m.bereitschaft)) {
     const i = k.lastIndexOf("|"), tag = k.slice(i + 1);
-    if (k.slice(0, i) !== personId || !echterTag(tag) || !istObjekt(e) || addTage(tag, 2) < von || tag > bis) continue;
+    if (k.slice(0, i) !== pidGesucht || !echterTag(tag) || !istObjekt(e) || addTage(tag, 2) < von || tag > bis) continue;
     for (const [v, b] of inanspruchnahmeBereiche(e)) {
       const beginn = minuten(e.beginn) + v, ende = minuten(e.beginn) + b;           // Minuten ab Mitternacht des Beginntags
       for (let d = 0; d <= 2; d++) {
