@@ -383,7 +383,11 @@ export function betriebWiederherstellen(jetzt, sicherung, sitzung,
 
   /* Interne Vorgaben (WP-I4, Review #561 Befund 2): gelten weiter, wie sie heute sind (unten). Weicht die Sicherung ab, steht das im Protokoll. */
   const vorgabenAbweichend = JSON.stringify(aus.vorgaben) !== JSON.stringify(alt.vorgaben);
-  const eintrag = { id: `w-${marke || "?"}`, zeit: heute.toLocaleString("de-DE", { timeZone: "Europe/Berlin" }),
+  const basisId = `w-${marke || "?"}`;
+  const vorhandeneIds = new Set((Array.isArray(alt.protokoll) ? alt.protokoll : []).map((e) => (e && typeof e === "object" ? String(e.id ?? "") : "")));
+  let eintragId = basisId;
+  for (let nr = 2; vorhandeneIds.has(eintragId); nr++) eintragId = `${basisId}-${nr}`;
+  const eintrag = { id: eintragId, zeit: heute.toLocaleString("de-DE", { timeZone: "Europe/Berlin" }),
     text: `Betrieb aus der Sicherung ${marke || "?"} wiederhergestellt${vorgabenAbweichend ? " · interne Vorgaben aus dem aktuellen Stand behalten (nicht aus der Sicherung)" : ""}` };
   const zurueck = { ...aus, id: alt.id, personen,
     protokoll: [eintrag, ...(Array.isArray(alt.protokoll) ? alt.protokoll : [])],

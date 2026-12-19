@@ -122,8 +122,8 @@ describe("R-03: Belastung — Bereichsfilter und alphabetische Sortierung für S
     const bild = belastungsBildFuerSitz(sitz, 28);
     const ids = bild.map((x) => x.person.id);
     expect(ids).toEqual(["a1", "s1", "z1"]);
-    expect(ids).not.toContain("f1");
-    expect(ids).not.toContain("u1");
+    expect(ids).not.toContain("f1"); // kollision-ok: Personen-ID-Array, exakter Elementvergleich
+    expect(ids).not.toContain("u1"); // kollision-ok: Personen-ID-Array, exakter Elementvergleich
     const html = renderToStaticMarkup(h(Belastung, { sitz, akt, gehZu: () => {} }));
     expect(html).toContain('aria-label="Personen deines Bereichs, nach Namen geordnet"');
     expect(html).toContain("Verteilung im Bereich");

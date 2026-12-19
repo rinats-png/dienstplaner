@@ -976,6 +976,8 @@ export const BETRIEB = {
   /* W71 S6: Verlauf der Zuschlagsregeln (wer, wann, alt → neu) — für Leitung und Planung (VOLL_BETRIEB), nicht für
      Beschäftigte, Betriebsrat und Schichtverantwortung. */
   zuschlaegeVerlauf: [WEG, WEG],
+  /* W8-A (S7): Verlauf der Lohnfreigabe-Rechte — nur Leitung über betriebSichtVoll (hinter CENTRIC_LOHN_FREIGABE_PERSON). */
+  lohnfreigabeVerlauf: [WEG, WEG],
 
   /* Altnamen aus früheren Fassungen, von keiner Ansicht gelesen. */
   aushaenge: [WEG, WEG], checklisten: [WEG, WEG], listeneintraege: [WEG, WEG],
@@ -1696,7 +1698,9 @@ export const VOLL_PERSON = PERSONENFELDER.filter((f) => !VOLL_PERSON_WEG.include
 export const VOLL_BETRIEB_WEG = ["tarif", "preisgestaltung", "preisversion", "preisversionZustimmungen", "rabattGrund", "seit", "bis", "testTage",
   "selbstAngelegt", "kontakt", "kontaktName", "anschrift", "ustId", "notiz", "raum",
   /* Kein Bestandsfeld (Commit D1c) — auch nicht in Vollausgabe und Sicherung. */
-  "session"];
+  "session",
+  /* W8-A (S7): nur in betriebSichtVoll hinter CENTRIC_LOHN_FREIGABE_PERSON && siehtLeitungsfelder — nie pauschal für Planung/Sicherung. */
+  "lohnfreigabeVerlauf"];
 /** Der Betrieb: alle Felder des Katalogs ohne die obigen. lohnarten bleibt
     (Lohnexport), adressAenderungen vorerst ebenfalls (die Oberfläche schreibt
     sie beim Ändern der eigenen Anmeldeadresse fort). */

@@ -152,8 +152,9 @@ describe("1. Basis-Fingerprint", () => {
       for (const x of t.matchAll(/(?:import|export)[^"';]*?from\s*["'](\.{1,2}\/[^"']+)["']/g)) offen.push(new URL(x[1], new URL(f, wurzel)).href.slice(wurzel.href.length));
     }
     expect(gesehen.size).toBeGreaterThan(30);
-    /* Bekannte Namensgleichheit ohne Personenbezug: „notfall“ ist dort ein Abweichungsgrund der Zeitbestätigung (ABWEICHUNG_GRUENDE). */
-    const KEIN_PERSONENFELD = new Set(["server/lib/bestaetigungen.mjs: notfall"]);
+    /* Bekannte Namensgleichheiten ohne Personenbezug: „notfall“ ist dort ein Abweichungsgrund der Zeitbestätigung (ABWEICHUNG_GRUENDE);
+       „anschrift“ in teilweg.mjs (NUR_SERVER) ist das gesperrte Betriebsfeld (wie „notiz“ in W20-R). */
+    const KEIN_PERSONENFELD = new Set(["server/lib/bestaetigungen.mjs: notfall", "server/lib/teilweg.mjs: anschrift"]);
     const treffer = [];
     for (const f of [...gesehen].filter((x) => !OHNE_REGEL.has(x))) {
       let t = readFileSync(new URL(f, wurzel), "utf8").replace(/\/\*[\s\S]*?\*\//g, "").replace(/\/\/.*$/gm, "");

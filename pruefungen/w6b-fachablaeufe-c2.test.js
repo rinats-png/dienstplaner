@@ -96,8 +96,8 @@ describe("2. hilfe (Suche & Anzeige; Antwortdienst bleibt aus)", () => {
   it("HilfeWege nennt nur die aktuell freigegebenen Rechtstexte (kein AVV, solange zurückgehalten)", () => {
     const html = renderToStaticMarkup(h(HilfeWege, { gehZu() {} }));
     expect(html).toContain("Impressum, Datenschutz");
-    if (!RECHTSTEXTE_ANGEZEIGT.includes("avv")) expect(html).not.toContain("AVV");
-    if (!RECHTSTEXTE_ANGEZEIGT.includes("agb")) expect(html).not.toContain("AGB");
+    if (!RECHTSTEXTE_ANGEZEIGT.includes("avv")) expect(html).not.toContain("AVV"); // kollision-ok: fester Rechtstext-Titel
+    if (!RECHTSTEXTE_ANGEZEIGT.includes("agb")) expect(html).not.toContain("AGB"); // kollision-ok: fester Rechtstext-Titel
   });
 
   it("hilfeBeantworten im Modus suche: regelbasiert, ohne Gateway, rollengefiltert und ohne wiederholte Kontaktdaten", async () => {

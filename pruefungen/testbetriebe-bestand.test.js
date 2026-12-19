@@ -300,9 +300,15 @@ describe("Branchenmodule", () => {
 
   it("mit Modulen bleiben die Befunde der Betriebe dieselben (Moduldaten erzeugen keinen Massenbefund)", () => {
     const hinweisArt = new Set(ENGINE_HINWEISE.map((h) => h.art));
+    const istPresse3Info = (b) => b.art === "branche" && b.schwere === "info" && b.modul === "anlagen"
+      && b.regelId === "ANLAGEN-BESETZUNG-01" && b.text === "Laufzeit unbekannt (Presse 3) — Anlagenbesetzung nicht bewertbar";
     for (const k of BETRIEBE) {
       const ohne = pruefen(ERWARTUNG[k].erzeuge(), PLAN_VON, PLAN_BIS).filter((b) => !hinweisArt.has(b.art));
-      const mit = pruefen(ERWARTUNG[k].erzeuge({ mitModulen: true }), PLAN_VON, PLAN_BIS).filter((b) => !hinweisArt.has(b.art));
+      const mitRoh = pruefen(ERWARTUNG[k].erzeuge({ mitModulen: true }), PLAN_VON, PLAN_BIS).filter((b) => !hinweisArt.has(b.art));
+      /* W4-A (4a2188633) verdrahtet ANLAGEN-BESETZUNG-01 in pruefen(); testwerkOst lässt Presse 3 bewusst ohne Laufzeitkalender. */
+      const presse3 = mitRoh.filter(istPresse3Info);
+      expect(presse3.length, `${k}: Presse 3 Info-Hinweise`).toBe(k === "industrie" ? 62 : 0);
+      const mit = mitRoh.filter((b) => !istPresse3Info(b));
       expect(mit.length, k).toBeLessThanOrEqual(ohne.length + 3);
     }
   });

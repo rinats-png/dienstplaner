@@ -42,8 +42,10 @@ describe("Tempo 1212: gleiche Ergebnisse", () => {
     expect(ruheWarnungen(ohne, zellen(ohne))).toEqual([]);
   });
   it("Planprüfung eines Monats unverändert (Befundtexte mit Zahlen)", () => {
-    /* Sollwerte vor der Arbeitszeitverteilung (12.12.2026): deren neue Befunde gehören nicht zum Vergleich. */
+    /* Sollwerte vor der Arbeitszeitverteilung (12.12.2026): deren neue Befunde gehören nicht zum Vergleich.
+       Nach W5-A (ff0f248e1) setzt werkzeug/wp48-messung.mjs den Freistellungscode "-" statt "frei", wodurch 10
+       fehlpositive `abwesend`- und 3 `folge`-Befunde entfallen (keine Änderung an der Prüfengine). */
     const b = pruefen(betrieb(true), "2026-11-01", "2026-11-30").filter((x) => x.art !== "arbeitszeitverteilung");
-    expect([b.length, summe(b)]).toEqual([860, "f3195215ab4bffc5"]);
+    expect([b.length, summe(b)]).toEqual([847, "8b95dc9b74b9b0a6"]);
   });
 });
