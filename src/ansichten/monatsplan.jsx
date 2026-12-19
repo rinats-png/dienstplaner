@@ -204,7 +204,7 @@ export function Monatsplan({ sitz, ym, setYm, oeffneTag, akt, schmal,
                 {tage.map((d) => { const b = (bes[d] || {})[da.id];
                   if (!b) return <td key={d} />;
                   const col = b.status === "ok" || b.status === "offen" ? C.dim : b.status === "warn" ? C.warn : C.danger;   // W79 F7: „offen“ grau
-                  const anteil = Math.min(100, Math.round((b.anzahl / Math.max(1, b.bedarfOffen ? 0 : b.soll)) * 100));
+                  const anteil = b.bedarfOffen === true ? 0 : Math.min(100, Math.round((b.anzahl / Math.max(1, b.soll)) * 100));
                   const kalender = dow(d) >= 5 || feiertag(d, m.bundesland);
                   return (<td key={d}
                     {...zelleBedienbar(() => oeffneTag(d),

@@ -5830,11 +5830,18 @@ async function behandeln(req, context, ctx) {
         const ketteS = historieAnhaengen(hS.kette, { ...eintragS, art: bereichS, zu: rS.zu, von: rS.von, ab: rS.ab, preisAlt: rS.preisAlt, preisNeu: rS.preisNeu });
         await historieSchreiben(store, s.bestand, betriebS, ketteS);
         const neuS = { ...mS, ...rS.felder };
+        let schreibFehlerS = null;
         const ergS = await bestandSchreiben(store, s.bestand,
           { ...gS.bestand, mandanten: gS.bestand.mandanten.map((x) => (x === mS ? neuS : x)) },
-          { erwarteterStand: gS.stand, durch: s.name || "Selbstbuchung" }).catch(() => ({ ok: false }));
+          { erwarteterStand: gS.stand, durch: s.name || "Selbstbuchung" }).catch((e) => { schreibFehlerS = e; return { ok: false }; });
         if (!ergS.ok) {
-          await historieSchreiben(store, s.bestand, betriebS, hS.kette);
+          try {
+            await historieSchreiben(store, s.bestand, betriebS, hS.kette);
+          } catch (rollbackFehlerS) {
+            const ursprungS = schreibFehlerS ? (/** @type {any} */ (schreibFehlerS).name || "Error") : "stand-konflikt";
+            const grundS = String(rollbackFehlerS && /** @type {any} */ (rollbackFehlerS).message || rollbackFehlerS).slice(0, 200);
+            console.error(`Selbstbuchung: Kritischer Hashketten-Konflikt (${s.bestand}, bereich=${bereichS}, ursprung=${ursprungS}) — Historie-Rollback fehlgeschlagen: ${grundS}`);
+          }
           await protokoll("schreiben", kS, "konflikt", "Selbstbuchung", wer);
           return antwort({ fehler: "Gerade wurde gleichzeitig gespeichert. Nichts gebucht. Bitte neu laden." }, 409);
         }

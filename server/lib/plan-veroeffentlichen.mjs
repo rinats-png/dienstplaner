@@ -43,6 +43,7 @@ import { betriebstag } from "./betriebszeit.mjs";
 import { veroeffentlichungsMitteilungen, mitteilungenAnhaengen } from "./plan-mitteilungen.mjs";
 import { angeboteVerfallen } from "./einsatzangebot.mjs";
 import { personDerSitzung } from "./platzhalter.mjs";
+import { aktivePerson } from "./personengueltig.mjs";
 import { ruhezeitVermerk } from "./ruhezeit-freigabe.mjs";
 import { zuordnungenBereinigen } from "./einsatz-waisen.mjs";
 
@@ -78,14 +79,6 @@ function sitzungDarf(sitzung) {
     && darfPlanFreigeben(sitzung.rolle);
 }
 
-/** Aktive Person des Betriebs (I-1, I-7): vorhanden, nicht anonymisiert, kein Austritt vor heute. */
-function aktivePerson(m, id, heute) {
-  if (typeof id !== "string") return false;
-  const p = (Array.isArray(m.personen) ? m.personen : []).find((x) => istObjekt(x) && x.id === id);
-  if (!p || p.anonym === true) return false;
-  return !(typeof p.austritt === "string" && p.austritt.slice(0, 10) < heute);
-}
-
 /** Rumpf in Form? */
 function rumpfOk(r) {
   if (!istObjekt(r) || !Object.keys(r).every((k) => RUMPF_FELDER.includes(k))) return false;
@@ -105,7 +98,8 @@ function berechnen(m, r, { sitzung, heute }, an) {
   if (!sitzungDarf(sitzung)) return { absage: nein("keine-berechtigung") };
   if (!istObjekt(m)) return { absage: nein("betrieb-unbekannt") };
   if (typeof heute !== "string" || !TAG.test(heute)) return { absage: nein("vergangen") };
-  if (!aktivePerson(m, personDerSitzung(sitzung), heute)) return { absage: nein("benutzerkennung-fehlt") };   // B-3: Platzhalter = keine Person
+  const personId = personDerSitzung(sitzung);
+  if (typeof personId !== "string" || !aktivePerson(m, personId, heute)) return { absage: nein("benutzerkennung-fehlt") };   // B-3: Platzhalter = keine Person
   if (!rumpfOk(r)) return { absage: nein("anfrage-ungueltig") };
   if (!betriebMarkiert(m)) return { absage: nein("entwurfsmodell-aus") };
   const ym = r.ym;

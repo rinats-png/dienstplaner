@@ -175,6 +175,18 @@ describe("F7: Dashboard und Ansichten", () => {
     const stellen = [...html.matchAll(/<[^>]*style="([^"]*)"[^>]*>[^<]*Bedarf nicht festgelegt/g)].map((x) => x[1].toLowerCase());
     for (const s of stellen) expect(s).not.toContain(String(C.warn).toLowerCase());
   });
+  it("W44 Monatsplan (Desktop): bei bedarfOffen ist der Besetzungsbalken 0% breit", async () => {
+    const { Monatsplan } = await import("../src/ansichten/monatsplan.jsx");
+    const m = betrieb("fehlt");
+    const daId = m.dienstarten[0].id;
+    m.abweichungen[`mitarbeiter|${FREITAG}`] = daId;
+    const html = renderToStaticMarkup(h(Monatsplan, { sitz: sitzFuer(m), ym: MONAT, setYm: () => {}, oeffneTag: () => {}, akt, schmal: false }));
+    const zeileMatch = html.match(/<tr[^>]*>[\s\S]*?Besetzung[\s\S]*?<\/tr>/);
+    expect(zeileMatch).toBeTruthy();
+    const balken = [...zeileMatch[0].matchAll(/height:3px[^>]*><div style="width:([^;]+);/g)].map((x) => x[1]);
+    expect(balken.length).toBeGreaterThan(0);
+    expect(balken.every((w) => w === "0%")).toBe(true);
+  });
 });
 
 describe("F7: Intelligence (F6 besetzung_tag)", () => {
