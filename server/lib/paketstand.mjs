@@ -168,6 +168,7 @@ export const PAKET_FREIGABEN = Object.freeze({
    notiz, nachweis) sind höchstens TEXT_GRENZE Zeichen lang.
    ------------------------------------------------------------------------ */
 const TAGFORM = /^\d{4}-\d{2}-\d{2}$/;
+const MONATFORM = /^\d{4}-(0[1-9]|1[0-2])$/;
 export const TEXT_GRENZE = 500;
 
 /** Ist das ein echter Kalendertag JJJJ-MM-TT (Jahr 2000–2999)? */
@@ -178,12 +179,16 @@ export function tagGueltig(s) {
   return t <= new Date(Date.UTC(j, m, 0)).getUTCDate();
 }
 
+/** Ist das ein gültiger Kalendermonat JJJJ-MM (Jahr 2000–2999)? */
+const monatGueltig = (s) => typeof s === "string" && MONATFORM.test(s) && tagGueltig(`${s}-01`);
+
 /** Der heutige Kalendertag in Europe/Berlin (Servertag) — zentrale Zeitbasis betriebszeit.mjs (WP-ZEIT). */
 export const paketTag = (jetzt = new Date()) => betriebstag(jetzt);
 
 /** Pflichttext: nicht leer, höchstens TEXT_GRENZE Zeichen. */
 const text = (x) => typeof x === "string" && x.trim() !== "" && x.length <= TEXT_GRENZE;
 const istObjekt = (x) => !!x && typeof x === "object" && !Array.isArray(x);
+const schlicht = (x) => istObjekt(x) && (Object.getPrototypeOf(x) === Object.prototype || Object.getPrototypeOf(x) === null);
 
 const freigabeGueltig = (f) => istObjekt(f) && (f.stufe === "kunden" || f.stufe === "buchbar")
   && tagGueltig(f.datum) && text(f.von) && text(f.nachweis);
@@ -306,12 +311,110 @@ export const grundlageGueltig = (g, paketId) => grundBasis(g, paketId) && text(g
 
 const liste_ = (x) => (Array.isArray(x) ? x : []);
 
+/* --------------------------------------------------------------------------
+   VORGEMERKTE PAKETKÜNDIGUNGEN (W26-CANCEL — Monatsende-Kündigung)
+
+   Gespeichert in m.preisgestaltung.paketKuendigungen = {
+     [paketId]: { bis: "JJJJ-MM", zum: "JJJJ-MM", von: "Name", datum: "JJJJ-MM-TT" }
+   }.
+   Kein neues Top-Level-Mandantenfeld (sicht.mjs bleibt unverändert).
+   - Im laufenden Monat (monat <= bis) bleibt das Paket in m.pakete aktiv und abrechenbar.
+   - Ab `zum` (monat >= zum) wird es nicht mehr berechnet.
+   -------------------------------------------------------------------------- */
+const KUENDIGUNG_FELDER = new Set(["bis", "zum", "von", "datum"]);
+
+/** Ist ein Eintrag in preisgestaltung.paketKuendigungen formgültig (ohne Prototyp-Schlüssel)? */
+export const paketKuendigungEintragGueltig = (e) => schlicht(e)
+  && Object.keys(e).every((k) => KUENDIGUNG_FELDER.has(k))
+  && monatGueltig(e.bis) && monatGueltig(e.zum) && e.zum > e.bis
+  && text(e.von) && tagGueltig(e.datum) && e.datum.slice(0, 7) <= e.bis;
+
+const kuendigungGleich = (a, b) => schlicht(a) && schlicht(b)
+  && Object.keys(a).length === Object.keys(b).length
+  && ["bis", "zum", "von", "datum"].every((k) => a[k] === b[k]);
+
+/** Die gültige vorgemerkte Kündigung eines Pakets oder null. */
+export function paketKuendigung(m, paketId) {
+  if (!paketBekannt(paketId) || paketId === "kern") return null;
+  const pk = m && istObjekt(m.preisgestaltung) ? m.preisgestaltung.paketKuendigungen : null;
+  if (!schlicht(pk) || !Object.hasOwn(pk, paketId)) return null;
+  const e = pk[paketId];
+  return paketKuendigungEintragGueltig(e) ? e : null;
+}
+
+/** Ist das Paket zum Stichtag (JJJJ-MM-TT oder JJJJ-MM) bereits gekündigt (monat >= zum)? */
+export function paketGekuendigtZum(m, paketId, stichtag) {
+  const e = paketKuendigung(m, paketId);
+  if (!e || typeof stichtag !== "string") return false;
+  const monat = stichtag.slice(0, 7);
+  if (!monatGueltig(monat)) return false;
+  return monat >= e.zum;
+}
+
+/**
+ * Validierung für `preisgestaltung.paketKuendigungen` im direkten Betreiber-PUT und bei bestand-anlegen.
+ * Unveränderte gespeicherte Einträge bleiben unberührt; neue oder geänderte dürfen nicht rückwirkend enden.
+ * @returns {string|null} Fehlermeldung oder null
+ */
+export function paketKuendigungenFehler(m, alt, heute) {
+  const pg = istObjekt(m) && istObjekt(m.preisgestaltung) ? m.preisgestaltung : null;
+  if (!pg || !Object.hasOwn(pg, "paketKuendigungen") || pg.paketKuendigungen === undefined || pg.paketKuendigungen === null) return null;
+  const pk = pg.paketKuendigungen;
+  if (!schlicht(pk)) return "Paketkündigungen: Die Angabe muss ein Objekt je Paket sein.";
+  const apg = istObjekt(alt) && istObjekt(alt.preisgestaltung) && schlicht(alt.preisgestaltung.paketKuendigungen)
+    ? alt.preisgestaltung.paketKuendigungen : {};
+  const laufend = typeof heute === "string" && tagGueltig(heute) ? heute.slice(0, 7) : null;
+  for (const id of Object.keys(pk)) {
+    if (!paketBekannt(id) || id === "kern") return "Paketkündigungen: Unbekannte Paketkennung.";
+    const e = pk[id];
+    if (!paketKuendigungEintragGueltig(e))
+      return "Paketkündigungen: Jeder Eintrag braucht bis, zum (JJJJ-MM, zum > bis), von und datum (JJJJ-MM-TT, nicht nach bis).";
+    if (Object.hasOwn(apg, id) && kuendigungGleich(apg[id], e)) continue;
+    if (laufend && e.bis < laufend)
+      return "Paketkündigungen: Eine neue oder geänderte Kündigung darf nicht rückwirkend vor dem laufenden Monat enden.";
+  }
+  return null;
+}
+
+/**
+ * Serverregel für `preisgestaltung.paketKuendigungen`: nur bekannte gebuchte Pakete, keine Prototyp-Schlüssel,
+ * unveränderte gespeicherte Einträge behalten ihr Datum, neue bekommen den Servertag (nie rückwirkend vor laufendem Monat).
+ * Ein leeres Objekt wird entfernt.
+ */
+export function paketKuendigungenNachServerregel(neuPg0, altPg, pakete, heute = paketTag()) {
+  if (!istObjekt(neuPg0)) return neuPg0;
+  const aus = { ...neuPg0 };
+  if (!Object.hasOwn(aus, "paketKuendigungen")) return aus;
+  const roh = aus.paketKuendigungen;
+  delete aus.paketKuendigungen;
+  if (!schlicht(roh)) return aus;
+  const altK = istObjekt(altPg) && schlicht(altPg.paketKuendigungen) ? altPg.paketKuendigungen : {};
+  const laufend = typeof heute === "string" && tagGueltig(heute) ? heute.slice(0, 7) : null;
+  const gebucht = Array.isArray(pakete) ? pakete : [];
+  const bereinigt = {};
+  for (const id of Object.keys(roh)) {
+    if (!paketBekannt(id) || id === "kern" || !gebucht.includes(id)) continue;
+    const e = roh[id];
+    if (!paketKuendigungEintragGueltig(e)) continue;
+    if (Object.hasOwn(altK, id) && kuendigungGleich(altK[id], e)) {
+      const a = altK[id];
+      bereinigt[id] = { bis: a.bis, zum: a.zum, von: a.von, datum: a.datum };
+    } else if (!laufend || e.bis >= laufend) {
+      bereinigt[id] = { bis: e.bis, zum: e.zum, von: e.von.trim(), datum: heute };
+    }
+  }
+  if (Object.keys(bereinigt).length) aus.paketKuendigungen = bereinigt;
+  return aus;
+}
+
 /**
  * Warum darf dieses Paket berechnet werden — "zustimmung", "vertrag" oder null? Nur ein Grund zum
  * aktuellen Preis (`preis` = Aufpreis des Pakets heute), dessen Datum VOR dem Stichtag liegt, zählt.
+ * Ab dem Kündigungsmonat (`monat >= zum`) gibt es keinen Abrechnungsgrund mehr.
  */
 export function abrechnungsGrund(m, paketId, stichtag, preis) {
   if (typeof preis !== "number" || !Number.isFinite(preis) || preis <= 0) return null;
+  if (paketGekuendigtZum(m, paketId, stichtag)) return null;
   const zaehlt = (x) => x.preis === preis && typeof stichtag === "string" && x.datum < stichtag;
   if (liste_(m && m.paketZustimmungen).some((x) => zustimmungGueltig(x, paketId) && zaehlt(x))) return "zustimmung";
   if (liste_(m && m.paketGrundlage).some((x) => grundlageGueltig(x, paketId) && zaehlt(x))) return "vertrag";
@@ -406,6 +509,8 @@ export function paketfelderGeprueft(m0, altM, heute = paketTag()) {
   if (Object.hasOwn(m, "pakete"))
     m = { ...m, pakete: paketeNachServerregel(altM ? altM.pakete : [], m.pakete, pilotAktiv(m)) };
   const pakete = liste_(m.pakete);
+  if (Object.hasOwn(m, "preisgestaltung") && istObjekt(m.preisgestaltung) && Object.hasOwn(m.preisgestaltung, "paketKuendigungen"))
+    m = { ...m, preisgestaltung: paketKuendigungenNachServerregel(m.preisgestaltung, alt.preisgestaltung, pakete, heute) };
   /* Review R1: „unverändert“ gilt nur für gespeicherte Einträge zu Paketen, die schon gebucht waren. */
   const altGebucht = (l) => liste_(l).filter((e) => istObjekt(e) && liste_(alt.pakete).includes(e.paket));
   if (Object.hasOwn(m, "paketZustimmungen"))

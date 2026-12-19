@@ -135,7 +135,7 @@ import { PREISGESTALTUNG_UNGUELTIG_CODE } from "../lib/intelligence-buchung.mjs"
 import { preisfelderNeu, versionWechseln, buchungPreisversionPruefen, PREISVERSION_CODE, tarifWechseln, tarifwechselAngabenFehler,
   TARIFWECHSEL_CODE } from "../lib/preise.mjs";
 import { rechnungenPruefen, rechnungAltform, altformFehler } from "../lib/rechnungsausgang.mjs";
-import { vertragsstandVon, paketAenderungen } from "../lib/paketstand.mjs";
+import { vertragsstandVon, paketAenderungen, paketKuendigungenFehler } from "../lib/paketstand.mjs";
 import { auswertungHolen } from "../lib/br-auswertung.mjs";
 import { bestandKleingruppeFehler, KLEINGRUPPE_UNGUELTIG_CODE } from "../lib/kleingruppe.mjs";
 import { korrekturAnhaengen, SELBSTKORREKTUR,
@@ -1588,6 +1588,12 @@ async function behandeln(req, context, ctx) {
       /* G9 (Review N3): eigener Inhalt durchläuft dieselbe Paketregel wie der Betreiber-PUT —
          Pakete unter Zustand 5 nur mit Pilot, Pilot/Zustimmungen/Grundlagen mit Servertag.
          Die Demo bringt ihre Beispielpakete mit (demoGestaltPruefen). */
+      if (vorlage === undefined && Array.isArray(neuerBestand.mandanten)) {
+        for (const m of neuerBestand.mandanten) {
+          const kf = paketKuendigungenFehler(m, null, heuteBerlin());
+          if (kf) return antwort({ fehler: "Die Preisgestaltung ist ungültig.", text: kf, code: PREISGESTALTUNG_UNGUELTIG_CODE }, 400);
+        }
+      }
       if (vorlage === undefined && Array.isArray(neuerBestand.mandanten))
         neuerBestand.mandanten = neuerBestand.mandanten.map((m) => paketfelderGeprueft(m, null));
       /* Preisversion (W14 M-2): jeder neue Raum (Vorlage, Demo, eigener Inhalt/Import) beginnt mit der aktuellen Version. */
@@ -3014,6 +3020,18 @@ async function behandeln(req, context, ctx) {
             }
             bestand = abweichungenTeilrollen(bestand, { roh: rohA, sicht: sichtA,
               rolle: s.rolle, person: s.person ?? null, heute: heuteBerlin(), basisServer: req.headers.get("x-centric-schichtfolge") === "server" });
+          }
+        }
+        /* W26-CANCEL: direkter Betreiber-PUT darf preisgestaltung.paketKuendigungen nicht manipulieren oder rückdatieren. */
+        if (s.rolle === "betreiber" && Array.isArray(bestand && bestand.mandanten)) {
+          const altListeK = jetzt && jetzt.bestand && Array.isArray(jetzt.bestand.mandanten) ? jetzt.bestand.mandanten : [];
+          for (const mK of bestand.mandanten) {
+            const altK = mK && typeof mK === "object" ? altListeK.find((a) => a && a.id === mK.id) || null : null;
+            const kf = paketKuendigungenFehler(mK, altK, heuteBerlin());
+            if (kf) {
+              await protokoll("schreiben", ks, "abgewiesen", "Preisgestaltung: Paketkündigung ungültig", wer);
+              return antwort({ fehler: "Die Preisgestaltung ist ungültig.", text: kf, code: PREISGESTALTUNG_UNGUELTIG_CODE }, 400);
+            }
           }
         }
         /* loeschlauf: Fristablauf ist keine Zuordnungsänderung — kein Eintrag im Änderungsprotokoll des Bereichsplans (E1, rechte.mjs). */
