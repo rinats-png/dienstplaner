@@ -27,7 +27,7 @@ import path from "node:path";
 const WIRT = "127.0.0.1:3000";
 const RA = "w78-f4-a", RB = "w78-f4-b", RC = "w78-f4-c";
 const T0 = Date.UTC(2026, 11, 4, 9, 0, 0);
-let wurzel, zustand, laden, daten, B, S, K, ZF, BZ, sitzungAnlegen;
+let wurzel, zustand, laden, daten, B, S, K, ZF, BZ, sitzungAnlegen, vorherKlaerungsfrist;
 let nr = 0, jetzt = T0;
 const setzeZeit = (ms) => { jetzt = ms; vi.setSystemTime(new Date(ms)); };
 
@@ -107,6 +107,8 @@ beforeAll(async () => {
   process.env.CENTRIC_ZUSTAND = zustand;
   process.env.CENTRIC_ABLAGE = "dateien";
   process.env.CENTRIC_PFEFFER = "pfeffer-nur-zum-pruefen-w78-f4-0123456789";
+  vorherKlaerungsfrist = process.env.CENTRIC_KORREKTUR_KLAERUNGSFRIST;
+  process.env.CENTRIC_KORREKTUR_KLAERUNGSFRIST = "aus";
   const { getStore } = await import("../server/lib/ablage.mjs");
   laden = () => getStore({ name: "centric", consistency: "strong" });
   const schutz = await import("../server/lib/schutz.mjs");
@@ -144,6 +146,8 @@ beforeAll(async () => {
 }, 60000);
 afterAll(async () => {
   delete process.env.CENTRIC_TEILSPEICHERUNG;
+  if (vorherKlaerungsfrist === undefined) delete process.env.CENTRIC_KORREKTUR_KLAERUNGSFRIST;
+  else process.env.CENTRIC_KORREKTUR_KLAERUNGSFRIST = vorherKlaerungsfrist;
   vi.useRealTimers();
   if (wurzel) await rm(wurzel, { recursive: true, force: true });
   if (zustand) await rm(zustand, { recursive: true, force: true });
