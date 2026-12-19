@@ -375,7 +375,8 @@ describe("Pfadliste: jede Stelle prüft den Zustand (Quelltext)", () => {
     expect(app).toMatch(/const paketkosten_ = mandantPaketkosten\(m, gewaehlt\.paketeFrei \|\| 0, undefined, undefined, ym \? [\s\S]*?const pilot = paketkosten_\.pilot;/);
     expect(app).toMatch(/positionen\.push\(\.\.\.paketPositionen\(p, eur\)\);/);
     expect(app).toMatch(/paketAnzeige\(pk\.id, \{ pilot: p\.pilot,/);
-    expect(app).toMatch(/\.some\(\(x\) => x\.id === pk\.id\) \? eur\(0\) : eur\(pk\.aufpreis\)/);
+    expect(app).toMatch(/const nichtBerechnet = \(p\.paketeNichtBerechnet \|\| \[\]\)\.some\(\(x\) => x\.id === pk\.id\);/);
+    expect(app).toMatch(/nichtBerechnet \|\| frei \|\| enthalten \? eur\(0\) : eur\(pk\.aufpreis\)/);
   });
 
   it("Prüfanzeige (pruefung.jsx): eine Paketliste, Summe nur Zustand 5", () => {

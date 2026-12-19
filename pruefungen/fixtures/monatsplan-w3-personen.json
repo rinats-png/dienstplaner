@@ -16,7 +16,7 @@
   "      <Filterleiste suche={suche} setSuche={setSuche} platzhalter={`${m.einheitLabel} oder Dienstart …`}\n"
  ],
  [
-  "            <span style={{ fontSize: 13, color: C.dim }}>nur knappe Tage</span></label>\n          <label style={{ display: \"flex\", alignItems: \"center\", gap: 9, cursor: \"pointer\" }}>\n            <Schalter an={personen} onChange={() => setPersonen(!personen)} />\n            <span style={{ fontSize: 13, color: C.dim }}>Personen zeigen</span></label>\n",
+  "            <span style={{ fontSize: 13, color: C.dim }}>nur knappe Tage</span></label>\n          <label style={{ display: \"flex\", alignItems: \"center\", gap: 9, cursor: \"pointer\" }}>\n            <Schalter an={personen} label=\"Personen zeigen\" onChange={() => setPersonen(!personen)} />\n            <span style={{ fontSize: 13, color: C.dim }}>Personen zeigen</span></label>\n",
   "            <span style={{ fontSize: 13, color: C.dim }}>nur knappe Tage</span></label>\n"
  ],
  [
@@ -24,8 +24,8 @@
   "              </th>); })}\n          </tr></thead>"
  ],
  [
-  "            {einheiten.map((e) => ({ e, gruppeTrifft: e.name.toLowerCase().includes(suche.trim().toLowerCase()) }))\n              .map(({ e, gruppeTrifft }) => ({ e, gruppeTrifft, leute: personen ? personenDerEinheit(m, sitz, e, tage, gruppeTrifft ? \"\" : suche) : [] }))\n              .filter(({ gruppeTrifft, leute }) => !suche.trim() || gruppeTrifft || leute.length).map(({ e, leute }) => (<Fragment key={e.id}>\n              <tr className=\"row\">",
-  "            {einheiten.filter((e) => !suche.trim()\n              || e.name.toLowerCase().includes(suche.trim().toLowerCase())).map((e) => (\n              <tr key={e.id} className=\"row\">"
+  "  const sichtbareEinheiten = einheiten.map((e) => ({ e, gruppeTrifft: e.name.toLowerCase().includes(suchbegriff) }))\n    .map(({ e, gruppeTrifft }) => ({ e, gruppeTrifft, leute: personen ? personenDerEinheit(m, sitz, e, tage, gruppeTrifft ? \"\" : suche) : [] }))\n    .filter(({ gruppeTrifft, leute }) => !suchbegriff || gruppeTrifft || leute.length);",
+  "  const sichtbareEinheiten = einheiten.filter((e) => !suchbegriff\n    || e.name.toLowerCase().includes(suchbegriff));"
  ],
  [
   "                    <Planzelle da={da} unten={fehlt > 0 ? `${fehlt} ab` : null} aktiv={d === d0} />\n                  </td>); })}\n              </tr>\n              <Personenzeilen m={m} e={e} personen={leute} tage={tage} map={map} d0={d0} oeffneTag={oeffneTag} ym={ym}\n                stunden={personen && stundenSichtbar(sitz)} /></Fragment>))}",
