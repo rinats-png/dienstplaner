@@ -133,7 +133,8 @@ export function BereichsPflege({ m, einheitId, schreibe }) {
         aendere: (funktionen) => setEntwurf(bereichAendern(entwurf, einheitId, b.id, { funktionen })) }),
       h("div", null, knopf(`Bereich ${b.name} entfernen`, () => entferne(b.id))))),
     h("div", { style: ZEILE }, knopf("Bereich hinzufügen", () => setEntwurf(bereichHinzufuegen(entwurf, einheitId, "", m.bereichsPlan)))),
-    (veraltet || meldung || fehler) && h("p", { role: "alert", style: { margin: 0 } }, veraltet ? VERALTET : fehler || meldung),
+    (veraltet || fehler) ? h("p", { role: "alert", style: { margin: 0 } }, veraltet ? VERALTET : fehler)
+      : meldung ? h("p", { role: "status", "aria-live": "polite", style: { margin: 0 } }, meldung) : null,
     statusZeile(geaendert ? "" : status),
     h("div", { style: ZEILE },
       knopf("Änderungen übernehmen", () => { schreibe("einheiten", entwurf); setMeldung(""); warte("Übernommen — wird gespeichert.", m, "einheiten", entwurf); }, { disabled: !geaendert || !!fehler || veraltet }),

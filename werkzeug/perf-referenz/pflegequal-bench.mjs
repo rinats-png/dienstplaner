@@ -204,7 +204,13 @@ async function ladeZielModule(zielPfad, modul = "pflegequal") {
   const pf = await import(pathToFileURL(path.join(zielPfad, "server/lib/modul-pflegequal.mjs")).href);
   const rb = await import(pathToFileURL(path.join(zielPfad, "server/lib/regelbaukasten.mjs")).href);
   const aktiv = bm.BRANCHENMODULE.map((x) => (x.id === "pflegequal" ? { ...x, status: "vorlaeufig" } : x));
-  return { modul: "pflegequal", pflegequalBefunde: pf.pflegequalBefunde, auswerten: rb.pruefeRegel, aktiv };
+  return {
+    modul: "pflegequal",
+    pflegequalBefunde: pf.pflegequalBefunde,
+    pflegequalIndex: typeof pf.pflegequalIndex === "function" ? pf.pflegequalIndex : null,
+    auswerten: rb.pruefeRegel,
+    aktiv,
+  };
 }
 
 /** Deterministischer synthetischer Bereitschaftsbetrieb mit N Mitarbeitenden und T Tagen. */
@@ -312,7 +318,7 @@ export function messeBereitschaftLauf(moduleApi, anzahlMA, anzahlTage) {
 
 /** Führt eine einzelne Messung exakt für (anzahlMA, anzahlTage) aus. */
 export function messeLauf(moduleApi, anzahlMA, anzahlTage) {
-  const { pflegequalBefunde, auswerten, aktiv } = moduleApi;
+  const { pflegequalBefunde, pflegequalIndex, auswerten, aktiv } = moduleApi;
   const { mandant, personen, dienstarten } = bauePflegeBestand(anzahlMA);
   const qualGueltig = (_m, p, qid) => (p.qualifikationen || []).includes(qid);
 
@@ -323,8 +329,9 @@ export function messeLauf(moduleApi, anzahlMA, anzahlTage) {
   }));
 
   /* Kurzer Warmup außerhalb der Messung (nur 1 Aufruf). */
+  const warmupIdx = pflegequalIndex ? pflegequalIndex(mandant) : null;
   pflegequalBefunde(mandant, schichten[0].da, "2026-12-01", schichten[0].leute[0], schichten[0].leute, {
-    auswerten, qualGueltig, heute: "2026-12-01", module: aktiv,
+    auswerten, qualGueltig, heute: "2026-12-01", module: aktiv, ...(warmupIdx ? { index: warmupIdx } : {}),
   });
 
   const ergebnisse = [];
@@ -334,13 +341,14 @@ export function messeLauf(moduleApi, anzahlMA, anzahlTage) {
   const cpuStart = process.cpuUsage();
   const tStart = performance.now();
 
+  const pIndex = pflegequalIndex ? pflegequalIndex(mandant) : null;
   for (let t = 0; t < anzahlTage; t++) {
     const datum = datumFuerTag(t);
     for (const { da, leute } of schichten) {
       for (const person of leute) {
         aufrufe += 1;
         const befunde = pflegequalBefunde(mandant, da, datum, person, leute, {
-          auswerten, qualGueltig, heute: datum, module: aktiv,
+          auswerten, qualGueltig, heute: datum, module: aktiv, ...(pIndex ? { index: pIndex } : {}),
         });
         if (befunde.length > 0) {
           ergebnisse.push({

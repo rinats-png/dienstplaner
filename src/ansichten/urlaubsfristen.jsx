@@ -6,7 +6,7 @@
    der Server. Hier wird nichts gebucht, versendet oder automatisch als verfallen festgestellt; einen Verfall stellt nur die Leitung
    ausdrücklich je Posten fest (VerfallFeststellen), und nur, wenn der Server die Voraussetzungen bestätigt.
    ========================================================================== */
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { heute, fDatum } from "../lib/datum.js";
 import { darf } from "../lib/berechtigung.js";
 import { urlaubsfristen } from "../lib/fachlogik.js";
@@ -45,12 +45,21 @@ const felder = { display: "grid", gridTemplateColumns: "repeat(auto-fit,minmax(1
 /** Senden mit Rückmeldung; `fertig` nur nach Erfolg. */
 function useSenden(akt) {
   const [stand, setStand] = useState(/** @type {{fehler?: string, meldung?: string, laeuft?: boolean}} */ ({}));
+  const laeuftRef = useRef(false);
   const senden = async (aktion, angaben, fertig) => {
+    if (laeuftRef.current) return;
+    laeuftRef.current = true;
     setStand({ laeuft: true });
-    const r = await akt.urlaubskonto(aktion, angaben);
-    if (r.fehler) { setStand({ fehler: r.fehler }); return; }
-    setStand({ meldung: r.neu ? "Gespeichert." : "Gespeichert. Bitte die Seite neu laden, um den neuen Stand zu sehen." });
-    if (fertig) fertig();
+    try {
+      const r = await akt.urlaubskonto(aktion, angaben);
+      if (r && r.fehler) { setStand({ fehler: r.fehler }); return; }
+      setStand({ meldung: r && r.neu ? "Gespeichert." : "Gespeichert. Bitte die Seite neu laden, um den neuen Stand zu sehen." });
+      if (fertig) fertig();
+    } catch (err) {
+      setStand({ fehler: (err && err.message) || "Speichern fehlgeschlagen." });
+    } finally {
+      laeuftRef.current = false;
+    }
   };
   const anzeige = stand.fehler ? <div role="alert" style={{ color: C.danger, fontSize: 13, fontWeight: 600 }}>{stand.fehler}</div>
     : stand.meldung ? <div role="status" style={{ ...text(), color: C.ok }}>{stand.meldung}</div> : null;
@@ -272,6 +281,7 @@ function Erfassen({ p, akt, onOffen, halbeTage }) {
   const zu = () => { setF(LEER); onOffen(false); };
   const speichern = () => {
     const e = ereignisAus(f);
+    if (!e || !EREIGNIS_FORMEN[e.typ]) return;
     const fehler = EREIGNIS_FORMEN[e.typ](e);
     if (fehler) { fehlerSetzen(fehler); return; }
     senden("ereignis", { personId: p.id, ereignis: e }, zu);

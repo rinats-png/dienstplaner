@@ -137,7 +137,7 @@ export function EinladungsListe({ liste, neu = 0, onWiderrufen, onSperren = null
       <Scrollbereich label="Einladungen dieses Betriebs, Tabelle">
       <table style={{ width: "100%", marginTop: 8, fontSize: 13, borderCollapse: "collapse" }}>
         <thead><tr style={{ textAlign: "left", color: C.dim }}>
-          <th>Person</th><th>Rolle</th><th>Ausgestellt</th><th>Gültig bis</th><th>Status</th><th /></tr></thead>
+          <th scope="col">Person</th><th scope="col">Rolle</th><th scope="col">Ausgestellt</th><th scope="col">Gültig bis</th><th scope="col">Status</th><th scope="col" aria-label="Aktion" /></tr></thead>
         <tbody>
           {liste.map((e) => (
             <tr key={e.id} data-status={e.status} style={{ borderTop: `1px solid ${C.line}` }}>
@@ -234,6 +234,7 @@ export function Einladungen({ sitz, api = SP, personId = null }) {
   const [wahl, setWahl] = useState(einzeln ? String(personId) : "");
   const [zugaenge, setZugaenge] = useState(null);       // nur einzeln: Zugangsstand dieser Person
   const [laeuft, setLaeuft] = useState(false);
+  const laeuftRef = useRef(false);
   const [fehler, setFehler] = useState(null);
   const [ergebnis, setErgebnis] = useState(null);
   const [frage, setFrage] = useState(null);          // B1: welche Bestätigung der Server verlangt
@@ -291,7 +292,8 @@ export function Einladungen({ sitz, api = SP, personId = null }) {
 
   /* Einladung oder (E-16) Code für den zweiten Faktor: derselbe Bestätigungsweg (B1). */
   const ausstellen = async (art = "einladung") => {
-    if (!wahl || laeuft) return;
+    if (!wahl || laeuftRef.current || laeuft) return;
+    laeuftRef.current = true;
     setLaeuft(true); setFehler(null);
     try {
       const best = frage && antwort.trim() ? { [frage]: antwort.trim() } : undefined;
@@ -309,23 +311,25 @@ export function Einladungen({ sitz, api = SP, personId = null }) {
       setFehler(String((e && e.message) || e));
       (art === "faktor" ? setFaktorcode : setErgebnis)((gezeigt) => nachFehlschlag(gezeigt, wahl, e));
       if (e && e.offen) laden();
-    } finally { setLaeuft(false); setAntwort(""); }
+    } finally { laeuftRef.current = false; setLaeuft(false); setAntwort(""); }
   };
 
   const widerrufen = async (id) => {
-    if (laeuft) return;
+    if (laeuftRef.current || laeuft) return;
+    laeuftRef.current = true;
     setLaeuft(true); setFehler(null);
     try { await api.einladungWiderrufen(id); await laden(); }
     catch (e) { setFehler(String((e && e.message) || e)); await laden(); }
-    finally { setLaeuft(false); }
+    finally { laeuftRef.current = false; setLaeuft(false); }
   };
 
   /* Auch für den Fall, dass der Code beim Einlösen nie ankam: sperren, dann neu einladen. */
   const sperren = async (e) => {
-    if (laeuft) return;
+    if (laeuftRef.current || laeuft) return;
     if (typeof window !== "undefined" && window.confirm && !window.confirm(`Den Zugang sperren, der mit der Einladung für ${
       (e.person && e.person.name) || "diese Person"} entstanden ist? Der Code gilt danach nie wieder und die Person wird `
       + "abgemeldet. Anschließend kannst du sie neu einladen.")) return;
+    laeuftRef.current = true;
     setLaeuft(true); setFehler(null); setHinweis(null);
     try {
       const r = await api.zugangSperren({ einladung: e.id });
@@ -333,7 +337,7 @@ export function Einladungen({ sitz, api = SP, personId = null }) {
         : "Kein Zugang gesperrt — vielleicht war er schon gesperrt.");
       if (einzeln) laden();
     } catch (x) { setFehler(String((x && x.message) || x)); }
-    finally { setLaeuft(false); }
+    finally { laeuftRef.current = false; setLaeuft(false); }
   };
 
   const link = ergebnis && typeof window !== "undefined" ? einladungsLink(window.location.origin, ergebnis.einladung) : null;
@@ -442,7 +446,7 @@ export function ZugangslisteTabelle({ zugaenge }) {
   return (
     <table data-zugangsliste="" className="raster-stapel" style={{ width: "100%", marginTop: 8, fontSize: 13, borderCollapse: "collapse" }}>
       <thead><tr style={{ textAlign: "left", color: C.dim }}>
-        <th>Person</th><th>Rolle</th><th>Art</th><th>Stand</th><th>Seit</th></tr></thead>
+        <th scope="col">Person</th><th scope="col">Rolle</th><th scope="col">Art</th><th scope="col">Stand</th><th scope="col">Seit</th></tr></thead>
       <tbody>
         {zugaenge.map((z, i) => (
           <tr key={i} data-stand={z.stand} data-art={z.art} style={{ borderTop: `1px solid ${C.line}` }}>
@@ -471,8 +475,10 @@ export function Zugangsliste({ api = SP }) {
   const [fehler, setFehler] = useState(null);
   const [laeuft, setLaeuft] = useState(false);
   const aktiv = useRef(true);
+  const laeuftRef = useRef(false);
   const laden = async () => {
-    if (!api.zugangsliste || laeuft) return;
+    if (!api.zugangsliste || laeuftRef.current || laeuft) return;
+    laeuftRef.current = true;
     setLaeuft(true);
     setFehler(null);
     try {
@@ -481,6 +487,7 @@ export function Zugangsliste({ api = SP }) {
     } catch (e) {
       if (aktiv.current) setFehler(String((e && e.message) || e));
     } finally {
+      laeuftRef.current = false;
       if (aktiv.current) setLaeuft(false);
     }
   };
@@ -599,16 +606,18 @@ export function CodeAktionen({ code, F = C, onAnmelden = null }) {
 export function EinladungAnnehmen({ api = SP, F = C, vorgabe = "", onLage = (_lage) => {}, onAnmelden = null }) {
   const [einladung, setEinladung] = useState(vorgabe);
   const [laeuft, setLaeuft] = useState(false);
+  const laeuftRef = useRef(false);
   const [fehler, setFehler] = useState(null);
   const [ergebnis, setErgebnis] = useState(null);
 
   const annehmen = async () => {
     const e = einladungAusEingabe(einladung);
-    if (!e || laeuft) return;
+    if (!e || laeuftRef.current || laeuft) return;
+    laeuftRef.current = true;
     setLaeuft(true); setFehler(null); onLage("laeuft");
     try { setErgebnis(await api.einladungAnnehmen(e)); setEinladung(""); onLage("code"); }
     catch (x) { setFehler(String((x && x.message) || x) + (x && x.erklaert503 !== true && vielleichtVerbraucht(x) ? VERLORENE_ANTWORT : "")); onLage(null); }
-    finally { setLaeuft(false); }
+    finally { laeuftRef.current = false; setLaeuft(false); }
   };
 
   if (ergebnis) return (

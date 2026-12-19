@@ -2,7 +2,7 @@
 import { useState, useMemo } from "react";
 import { addDays } from "../regelwerk.js";
 import { C } from "../farben.js";
-import { Card, CardHead, Lab, Btn, Inp, Sel, Field, H1 } from "../ui/bausteine.jsx";
+import { Card, CardHead, Lab, Btn, Inp, Sel, Field, H1, Leer } from "../ui/bausteine.jsx";
 import { heute, fLang, fKurz } from "../lib/datum.js";
 import { zahl } from "../lib/format.js";
 import { Erklaerkasten } from "../gestalt/bausteine.jsx";
@@ -102,6 +102,10 @@ export function Auftraggeberbericht({ sitz, akt }) {
             <Btn kind="primary" onClick={herunterladen}><Icon n="export" size={16} />Herunterladen</Btn></>}</div>}
         sub="Ein Blatt zum Weitergeben an den Auftraggeber: Wie zuverlässig war die Besetzung im Zeitraum, und was ist vorgefallen? Ohne Namen, ohne interne Aufgaben, ohne Krankmeldungen — ein Auftraggeber bekommt Nachweis, keine Personalakte.">
         Leistungsnachweis</H1>
+
+      {!b && (
+        <Card><Leer titel="Keine Einheit verfügbar"
+          text="Für diesen Zugang ist keine Einheit freigegeben oder angelegt — deshalb lässt sich kein Leistungsnachweis erstellen." /></Card>)}
 
       {b && (<>
         <Kennzahlen min={180} kacheln={[

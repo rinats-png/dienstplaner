@@ -78,6 +78,7 @@ export function Stempeluhr({ sitz, akt, vorgang }) {
 
   /* Position nur bei eingeschalteter Geo-Prüfung; die Stempelzeit hängt nie davon ab. */
   const stempeln = (art, tag = datum) => {
+    if (laeuft) return;
     setLaeuft(true);
     /* Gesperrt bis zum Ende — auch der Wiederholungen nach 429 (WP-47,
        Review-Auflage N1); sonst tippt man währenddessen ein zweites Mal. */
@@ -110,7 +111,7 @@ export function Stempeluhr({ sitz, akt, vorgang }) {
   /* Wie MStempel: ein veralteter Beginn ist kein normaler Abschluss. */
   if (!st.ende && veraltet) return (
     <div style={{ textAlign: "right", maxWidth: 280 }}>
-      <div style={{ fontSize: 13, color: C.warn, marginBottom: 8, lineHeight: 1.4, ...NUM }}>
+      <div role="status" style={{ fontSize: 13, color: C.warn, marginBottom: 8, lineHeight: 1.4, ...NUM }}>
         {MARKIERUNG_TEXT.START_VERALTET} (Beginn {st.start}). Die Arbeitszeit ergänzt die Leitung.</div>
       <Btn kind="quiet" disabled={laeuft} onClick={() => stempeln("ende")}>
         {laeuft ? wartet : "Ende trotzdem erfassen"}</Btn>

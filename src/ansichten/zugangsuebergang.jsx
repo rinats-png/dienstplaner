@@ -42,18 +42,20 @@ function useFokusZurueck(laeuft) {
    (CENTRIC_BR_GELTUNG_SERVER). Die Leitung wählt je Code eine Einheit oder „Alle Einheiten“; der Server prüft und protokolliert. */
 function BrGeltung({ br, api, nachher, alleErlaubt = true }) {
   const [laeuft, setLaeuft] = useState(false);
+  const laeuftRef = useRef(false);
   const [fehler, setFehler] = useState(null);
   const ziel = useFokusZurueck(laeuft);
   const setzen = async (c, wert, auswahl) => {
-    if (laeuft || !wert || !c.kennung) return;
+    if (laeuftRef.current || !wert || !c.kennung) return;
     if (typeof window !== "undefined" && window.confirm
       && !window.confirm(`Geltungsbereich des Betriebsratszugangs …${c.kennung} festlegen? Wer ihn gerade nutzt, wird abgemeldet.`)) return;
     /* Die Auswahl ist während des Laufs deaktiviert: danach geht der Fokus an sie zurück. */
     ziel.current = () => (auswahl.isConnected ? auswahl : null);
+    laeuftRef.current = true;
     setLaeuft(true); setFehler(null);
     try { await api.brEinheitSetzen({ kennung: c.kennung, einheit: wert }); if (nachher) await nachher(); }
     catch (e) { setFehler(String((e && e.message) || e)); }
-    finally { setLaeuft(false); }
+    finally { laeuftRef.current = false; setLaeuft(false); }
   };
   /* Ohne neue Inline-Stile (W109: Zuwachs ist rot): vorhandene Bausteine und die Tabellenklasse `raster`. */
   return (
@@ -95,15 +97,17 @@ const umfangText = (z, einheitName) => (z.art === "einheit" || z.art === "alle"
 function BrVorbereitung({ v, einheiten, api, nachher }) {
   const [wahl, setWahl] = useState({});
   const [laeuft, setLaeuft] = useState(false);
+  const laeuftRef = useRef(false);
   const [fehler, setFehler] = useState(null);
   const [meldung, setMeldung] = useState("");
   const ziel = useFokusZurueck(laeuft);
   const statusRef = useRef(null);
   const einheitName = (id) => (id === "ALLE" ? BR_ART.alle : (einheiten.find((e) => e.id === id) || {}).name || "unbekannte Einheit");
   const speichern = async (z, wert, knopf) => {
-    if (laeuft) return;
+    if (laeuftRef.current) return;
     /* Nach Erfolg bleibt der Knopf gesperrt (nichts geändert): dann die Auswahl derselben Zeile. */
     ziel.current = () => (knopf.isConnected ? (knopf.disabled ? knopf.closest("tr").querySelector("select") : knopf) : statusRef.current);
+    laeuftRef.current = true;
     setLaeuft(true); setFehler(null); setMeldung("");
     try {
       await api.brZustaendigkeitSetzen({ kennung: z.kennung, einheit: wert === "" ? null : wert });
@@ -111,7 +115,7 @@ function BrVorbereitung({ v, einheiten, api, nachher }) {
       setWahl((w) => { const { [z.kennung]: _weg, ...rest } = w; return rest; });
       setMeldung(wert === "" ? `Vorbereitung für …${z.kennung} entfernt.` : `Vorbereitung für …${z.kennung} gespeichert.`);
     } catch (e) { setFehler(String((e && e.message) || e)); }
-    finally { setLaeuft(false); }
+    finally { laeuftRef.current = false; setLaeuft(false); }
   };
   const unklarePersonen = (v.personengebunden || []).filter((p) => p.einheitFehlt || p.mehrdeutig).length;
   return (
@@ -194,6 +198,7 @@ export function VertretungBenennungen({ api = SP, vorgabe = null }) {
   const [fehler, setFehler] = useState(null);
   const [aus, setAus] = useState(false);
   const [laeuft, setLaeuft] = useState(false);
+  const laeuftRef = useRef(false);
   const [meldung, setMeldung] = useState("");
   const [frage, setFrage] = useState(null);       // { art, aktion, id }: der Server verlangt eine frische Bestätigung
   const [antwort, setAntwort] = useState("");
@@ -213,11 +218,12 @@ export function VertretungBenennungen({ api = SP, vorgabe = null }) {
   useEffect(() => { if (!vorgabe) laden(); }, []);   // eslint-disable-line react-hooks/exhaustive-deps
 
   const ausfuehren = async (aktion, id = null) => {
-    if (laeuft) return;
+    if (laeuftRef.current) return;
     if (aktion === "widersprechen" && typeof window !== "undefined" && window.confirm
       && !window.confirm(`Der Benennung ${id} widersprechen? Sie zählt danach nie mehr, ihr Zugangscode wird gesperrt.`)) return;
     const best = frage && frage.aktion === aktion && frage.id === id && antwort.trim() ? { [frage.art]: antwort.trim() } : undefined;
     ziel.current = () => statusRef.current;
+    laeuftRef.current = true;
     setLaeuft(true); setFehler(null); setMeldung("");
     try {
       if (aktion === "benennen") { setNeu(await api.vertretungBenennen(best)); setMeldung("Vertretung benannt."); }
@@ -236,10 +242,10 @@ export function VertretungBenennungen({ api = SP, vorgabe = null }) {
       setFrage(art ? { art, aktion, id } : null);
       if (aktion === "widersprechen" && e && (e.offen || e.status === 503)) setNachholen(id);
       setFehler(String((e && e.message) || e));
+    } finally {
+      setAntwort("");
+      try { await laden(); } finally { laeuftRef.current = false; setLaeuft(false); }
     }
-    setAntwort("");
-    await laden();
-    setLaeuft(false);
   };
 
   if (aus) return null;
@@ -324,6 +330,7 @@ export function ZugangsUebergang({ sitz, api = SP, oeffnePerson, vorgabe = null 
   const [stand, setStand] = useState(vorgabe);
   const [fehler, setFehler] = useState(null);
   const [laeuft, setLaeuft] = useState(false);
+  const laeuftRef = useRef(false);
   const [meldung, setMeldung] = useState("");
   const ziel = useFokusZurueck(laeuft);
   const statusRef = useRef(null);
@@ -358,16 +365,17 @@ export function ZugangsUebergang({ sitz, api = SP, oeffnePerson, vorgabe = null 
   const name = (id) => { const p = personVon(id); return p ? `${p.vorname || ""} ${p.nachname || ""}`.trim() : null; };
 
   const sperren = async (c, knopf) => {
-    if (laeuft) return;
+    if (laeuftRef.current) return;
     /* Mit der Zeile verschwindet der Knopf: dann die Meldung (nicht der nächste „Sperren“-Knopf). */
     ziel.current = () => (knopf.isConnected ? knopf : statusRef.current);
     const rolle = ROLLENBEZEICHNUNG[c.rolle] || c.rolle;
     if (typeof window !== "undefined" && window.confirm
       && !window.confirm(`Gemeinsamen Code (${rolle}, Kennung …${c.kennung}) jetzt sperren? Wer ihn noch nutzt, ist danach abgemeldet.`)) return;
+    laeuftRef.current = true;
     setLaeuft(true); setFehler(null); setMeldung("");
     try { await api.zugangSperren({ kennung: c.kennung }); await laden(); setMeldung(`Gemeinsamer Code …${c.kennung} gesperrt.`); }
     catch (e) { setFehler(String((e && e.message) || e)); }
-    finally { setLaeuft(false); }
+    finally { laeuftRef.current = false; setLaeuft(false); }
   };
 
   return (<>

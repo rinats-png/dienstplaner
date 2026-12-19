@@ -47,7 +47,7 @@ export function Kontoblatt({ m, p, verlauf: roh }) {
     <div style={{ background: C.flaeche, borderRadius: "var(--v4-r-gross)", padding: "30px 26px 26px",
       border: `1px solid ${C.line}`, marginBottom: 12 }}>
       {/* Die Zahl trägt alles */}
-      <div style={{ display: "flex", alignItems: "flex-start", justifyContent: "space-between", gap: 16 }}>
+      <div style={{ display: "flex", alignItems: "flex-start", justifyContent: "space-between", gap: 16, flexWrap: "wrap" }}>
         <div>
           <div style={{ fontSize: 44, fontWeight: 300, letterSpacing: "-.045em", lineHeight: 1,
             color: hartUeber ? C.danger : ueber ? C.warn : C.text, ...NUM }}>

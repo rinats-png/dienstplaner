@@ -100,8 +100,9 @@ export function Schichtuebergabe({ sitz, akt }) {
                   <div style={{ fontSize: 13.5, lineHeight: 1.5 }}>{e.text}</div>
                 </div>))}
               {darfSchreiben && (
-                <div style={{ display: "flex", gap: 10 }}>
-                  <Inp placeholder="Ergänzung anhängen …" value={f.nachtrag || ""}
+                <div style={{ display: "flex", gap: 10, flexWrap: "wrap" }}>
+                  <Inp placeholder="Ergänzung anhängen …" aria-label="Ergänzung zur Übergabe" value={f.nachtrag || ""}
+                    style={{ flex: "1 1 min(100%, 180px)", minWidth: 0 }}
                     onChange={(e) => setF({ ...f, nachtrag: e.target.value })} />
                   <Btn disabled={!(f.nachtrag || "").trim()}
                     onClick={() => { akt.uebergabeErgaenzen(datum, dienstId, f.nachtrag, einheitId);

@@ -65,16 +65,17 @@ export function mailNormieren(email) {
  * @param {unknown} email  rohe oder normalisierte Adresse
  */
 export function mailBrauchbar(email) {
+  if (typeof email !== "string") return false;
   const m = mailNormieren(email);
   if (!m || m.length > MAIL_MAX) return false;
-  if (/\s/.test(m)) return false;
+  // eslint-disable-next-line no-control-regex
+  if (/[\u0000-\u001F\u007F]/.test(m) || /\s/.test(m)) return false;
   const teile = m.split("@");
   if (teile.length !== 2) return false;
   const [oertlich, domain] = teile;
   if (!oertlich.length || !domain.length) return false;
-  /* Ein Punkt in der Domäne, und nicht am Rand: „max@localhost" ist
-     gültiges SMTP, aber keine Adresse, an die ein Dienst zustellt. */
-  if (!domain.includes(".") || domain.startsWith(".") || domain.endsWith(".")) return false;
+  /* Ein Punkt in der Domäne, und nicht am Rand oder doppelt: „max@localhost" und „max@a..de" sind keine zustellbaren Ziele. */
+  if (!domain.includes(".") || domain.startsWith(".") || domain.endsWith(".") || domain.includes("..")) return false;
   return true;
 }
 

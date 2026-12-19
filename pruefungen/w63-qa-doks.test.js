@@ -5,7 +5,10 @@ import { join } from "node:path";
 import { spawnSync } from "node:child_process";
 import {
   ERLAUBTE_STATUS,
+  KONSOLIDIERTE_REVISION,
   MATRIX_DATEI,
+  NEUE_ROUTEN_W62_W68,
+  NEUE_UI_BEREICHE_W62_W68,
   baueFunktionsmatrix,
   klasseZuStatus,
   pruefeKeineGeheimnisse,
@@ -32,7 +35,19 @@ function beispielDaten() {
         H: [],
       },
     },
-    status: { stand: "2026-12-19T15:28+01:00", crystal_1_5: { w60_w61_nachzug: "PR #752 offen" } },
+    status: {
+      stand: "2026-12-19T19:19+01:00",
+      crystal_1_5: { w60_w61_nachzug: "PR #753 offen" },
+      qualitaetssteuerung: {
+        inventar_139_sechs_kennzahlen: {
+          vollstaendig_live: "125 von 139",
+          tatsaechlich_kundenseitig_nutzbar: "121 von 139 (erweitert 124/135 = 91,85 % streng)",
+          teilweise_nutzbar: "4 von 139",
+          deaktiviert: "6 von 139",
+          unvollstaendig: "2 von 139",
+        },
+      },
+    },
     produktion: {
       gemessen_am: "2026-12-19T19:10+01:00",
       app: {
@@ -73,15 +88,42 @@ describe("w63-qa-doks: Funktionsmatrix und Übergabepaket", () => {
       expect(ERLAUBTE_STATUS).toContain(p.status);
     }
     expect(m.basis_inventar.find((e) => e.id === "rechtliches")?.teilweise_nutzbar).toBe(true);
+    expect(m.quellen.referenz_revision).toBe(KONSOLIDIERTE_REVISION);
+    expect(m.zusammenfassung.altbasis_135_139_status_json?.tatsaechlich_kundenseitig_nutzbar).toContain("124/135");
   });
 
-  it("erkennt Geheimnismuster fail-closed", () => {
+  it("führt alle 36 neuen W62–W68-Routen, 5 UI-Bereiche + QA-Testausgang und Performance-Sprünge auf", () => {
+    const { inventar, status, produktion } = beispielDaten();
+    const m = baueFunktionsmatrix({ inventar, status, produktion, erzeugtAm: "2026-12-20T00:00:00Z" });
+    expect(NEUE_ROUTEN_W62_W68).toHaveLength(36);
+    expect(new Set(NEUE_ROUTEN_W62_W68.map((r) => r.pfad)).size).toBe(36);
+    const paketIds = new Set(m.neue_funktionen_p1_bis_p4.map((p) => p.id));
+    for (const r of NEUE_ROUTEN_W62_W68) {
+      expect(paketIds.has(r.paket_id), `Unbekannte paket_id ${r.paket_id} für ${r.pfad}`).toBe(true);
+      expect(r.methoden.length).toBeGreaterThan(0);
+    }
+    expect(NEUE_UI_BEREICHE_W62_W68).toHaveLength(6);
+    const summeRouten = NEUE_UI_BEREICHE_W62_W68.reduce((s, u) => s + u.routen_anzahl, 0);
+    expect(summeRouten).toBe(36);
+    const pflege = m.performance_messwerte_w66_w67.module.find((x) => x.modul === "modul-pflegequal.mjs");
+    const bereit = m.performance_messwerte_w66_w67.module.find((x) => x.modul === "modul-bereitschaftsdienst.mjs");
+    expect(pflege?.faktor).toBe(100.61);
+    expect(bereit?.faktor).toBe(37.95);
+    expect(m.performance_messwerte_w66_w67.enterprise_499ma_browser_start.warm_nachher_ms).toBe(5592);
+    const blockerIds = m.externe_blocker.map((b) => b.id);
+    expect(blockerIds).toContain("drive-tarifdokument");
+    expect(blockerIds).toContain("dns-qa-subdomain");
+  });
+
+  it("erkennt Geheimnismuster und lokale Pfade fail-closed", () => {
     expect(pruefeKeineGeheimnisse("Alles sauber mit <QA_URL>", "Probe")).toBe(true);
     expect(() => pruefeKeineGeheimnisse("Authorization: Bearer abcdefghijklmnopqrstuvwxyz", "Probe")).toThrow(/bearer-token/);
     expect(() => pruefeKeineGeheimnisse(["key=sk", "1234567890abcdefghijklmnop"].join("-"), "Probe")).toThrow(/openai-key/);
     expect(() => pruefeKeineGeheimnisse(["token=ghp", "1234567890abcdefghijklmnop"].join("_"), "Probe")).toThrow(/github-token/);
     expect(() => pruefeKeineGeheimnisse(["-----BEGIN", "RSA PRIVATE KEY-----"].join(" "), "Probe")).toThrow(/private-key/);
-    expect(() => pruefeKeineGeheimnisse("passwort=GeheimWert123", "Probe")).toThrow(/hardcoded-secret/);
+    expect(() => pruefeKeineGeheimnisse(["passwort", "GeheimWert123"].join("="), "Probe")).toThrow(/hardcoded-secret/);
+    expect(() => pruefeKeineGeheimnisse(["totp", "seed=JBSWY3DPEHPK3PXP"].join("_"), "Probe")).toThrow(/totp-seed/);
+    expect(() => pruefeKeineGeheimnisse("Pfad: " + ["", "home", "beispiel", "datei.txt"].join("/"), "Probe")).toThrow(/lokaler-pfad/);
   });
 
   it("erzeugt beide Markdown-Entwürfe mit expliziten Platzhaltern, ohne Geheimnisse und ohne erfundene Werte", () => {
@@ -96,6 +138,13 @@ describe("w63-qa-doks: Funktionsmatrix und Übergabepaket", () => {
     }
     expect(uebergabe).toContain("Offen bis vollständiges Tarif-/Drive-Dokument vorliegt");
     expect(uebergabe).toContain("deaktiviert");
+    expect(uebergabe).toContain("2d8f6051d");
+    expect(uebergabe).toContain("100.61×");
+    expect(uebergabe).toContain("37.95×");
+    expect(uebergabe).toContain("5592 ms");
+    expect(uebergabe).toContain("qa.centric-dienstplanung.de");
+    expect(uebergabe).toContain("CENTRIC-Betreiberauftrag-2026-12-19.md");
+    expect(ergebnisse).toContain("36 neue Routen");
     expect(pruefeKeineGeheimnisse(uebergabe, UEBERGABE_DATEI)).toBe(true);
     expect(pruefeKeineGeheimnisse(ergebnisse, PRUEFERGEBNISSE_DATEI)).toBe(true);
   });

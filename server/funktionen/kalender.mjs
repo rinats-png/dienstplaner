@@ -493,6 +493,7 @@ async function behandeln(req, anteil) {
       return new Response(ics, { status: 200, headers: {
         "content-type": "text/calendar; charset=utf-8",
         "content-disposition": `inline; filename="dienstplan.ics"`,
+        "x-content-type-options": "nosniff",
         /* Kurz zwischenspeichern: Kalender fragen oft, der Plan ändert sich selten. */
         /* private: Der Verweis trägt ein Geheimnis, und der Inhalt ist ein
            persönlicher Dienstplan — ein gemeinsamer Zwischenspeicher hat

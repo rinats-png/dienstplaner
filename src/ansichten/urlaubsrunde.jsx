@@ -56,13 +56,13 @@ export function Urlaubsrunde({ sitz, akt }) {
       {r.phase === "offen" && darf(sitz, "req.create") && (
         <Card style={{ marginBottom: 20 }}>
           <CardHead right={<Lab>{meine.length} eigene Wünsche</Lab>}>Wunsch eintragen</CardHead>
-          <div style={{ padding: 22, display: "grid", gridTemplateColumns: "1fr 1fr auto auto", gap: 12, alignItems: "end" }}>
+          <div style={{ padding: 22, display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(140px, 1fr))", gap: 12, alignItems: "end" }}>
             <Field label="Von"><Inp type="date" value={w.von} onChange={(e) => setW({ ...w, von: e.target.value })} /></Field>
             <Field label="Bis"><Inp type="date" value={w.bis} onChange={(e) => setW({ ...w, bis: e.target.value })} /></Field>
             <Field label="Priorität" hint="1 ist der wichtigste Wunsch.">
               <Sel value={w.prio} onChange={(e) => setW({ ...w, prio: Number(e.target.value) })} style={{ width: 96 }}>
                 {[1, 2, 3].map((x) => <option key={x} value={x}>{x}</option>)}</Sel></Field>
-            <Btn kind="primary" onClick={eintragen}>Eintragen</Btn>
+            <Btn kind="primary" onClick={(ev) => { if (!(ev && ev.detail > 1)) eintragen(); }}>Eintragen</Btn>
           </div>
           {fehler && <Fehlerband style={{ margin: "0 22px 16px" }}>{fehler}</Fehlerband>}
           {meine.length > 0 && <div style={{ padding: "0 22px 20px" }}>
@@ -84,7 +84,7 @@ export function Urlaubsrunde({ sitz, akt }) {
           <div style={{ maxHeight: 240, overflowY: "auto" }}>
             {konflikte.slice(0, 30).map((k, i) => {
               const e = m.einheiten.find((x) => x.id === k.einheitId);
-              return (<div key={i} style={{ display: "flex", gap: 14, padding: "10px 22px", borderBottom: `1px solid ${C.lineSoft}` }}>
+              return (<div key={i} style={{ display: "flex", gap: 14, flexWrap: "wrap", padding: "10px 22px", borderBottom: `1px solid ${C.lineSoft}` }}>
                 <span style={{ fontSize: 13, color: C.dim, minWidth: 90, ...NUM }}>{fDatum(k.datum)}</span>
                 <span style={{ fontSize: 13, color: e ? lesbar(e.farbe) : C.dim, minWidth: 130 }}>{e ? e.name : k.einheitId}</span>
                 <span style={{ fontSize: 13, color: C.danger, ...NUM }}>{k.anzahl} Wünsche bei {k.grenze} Plätzen</span>

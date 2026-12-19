@@ -64,14 +64,14 @@ export function UrlaubsanspruchKarte({ sitz, m, p, akt, jahr, onOffen = null }) 
         <div style={text}>Nur für die Leitung. Gesetzlicher Mindesturlaub (BUrlG), Zusatzurlaub (§ 208 SGB IX) und Mehrurlaub getrennt.
           Nichts wird von selbst geändert.</div>
         {zr.weitere && <Hinweisband role="note">In {jahr} gibt es zwei Beschäftigungszeiträume. Gerechnet ist nur der neue; den Anspruch aus dem früheren bitte getrennt prüfen.</Hinweisband>}
-        <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 12 }}>
+        <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(min(100%, 140px), 1fr))", gap: 12 }}>
           <Field label="Arbeitstage je Woche" hint={vs ? `Leer: ${vs.tage} nach der Arbeitszeitverteilung.` : "Keine Verteilung hinterlegt."}>
             <Inp inputMode="decimal" value={arbeitstage} onChange={(e) => setArbeitstage(e.target.value)} /></Field>
           <Field label="Mehrurlaub in diesem Jahr (Tage)" hint="Nach Vertrag oder Tarif. Leer: nur im ungekürzten Jahr vorbelegt.">
             <Inp inputMode="decimal" value={mehr} onChange={(e) => setMehr(e.target.value)} /></Field>
         </div>
         {(imJahrEingetreten || typeof vorher === "number") && (
-          <div data-entwurf="" style={{ display: "grid", gridTemplateColumns: "1fr auto", gap: 12, alignItems: "end" }}>
+          <div data-entwurf="" style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(min(100%, 160px), 1fr))", gap: 12, alignItems: "end" }}>
             <Field label={`Urlaub ${jahr} vom früheren Arbeitgeber (Tage)`} hint="Laut Urlaubsbescheinigung, in Tagen der hiesigen Arbeitswoche (§ 6 BUrlG).">
               <Inp inputMode="decimal" value={vor} onChange={(e) => setVor(e.target.value)} /></Field>
             <Btn size="sm" onClick={vorSpeichern}>Angabe speichern</Btn>

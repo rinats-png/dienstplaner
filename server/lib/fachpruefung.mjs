@@ -505,6 +505,7 @@ export function schichtfolgeServerAktiv() {
 const OFFEN = Object.freeze({ roh: null, plan: null, offen: true });
 const ohneStrich = (v) => (v === "-" ? null : v);
 /** Dienst des Servers für Person und Tag: undefined = keine Angabe (bisheriger Ausdruck). */
+export const hatServerFolge = (p) => !!(serverFolge !== null && p && serverFolge.personen.has(String(p.id)));
 function serverFolgeAm(p, d) {
   if (serverFolge === null || !p) return undefined;
   const reihe = serverFolge.personen.get(String(p.id));

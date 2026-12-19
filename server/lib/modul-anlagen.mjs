@@ -34,6 +34,14 @@ import { REGELN_BRANCHEN, alsEinteilungsBefund } from "./branchenkatalog.mjs";
 export const ANLAGE_ART = "anlage";
 export const ANLAGEN_GRENZEN = Object.freeze({ besetzungMax: 99, ausnahmenMax: 366, dienstartenMax: 50, grundlageMax: 200, grundlageMin: 3 });
 const REGEL_ID = "ANLAGEN-BESETZUNG-01";
+let BASIS_REGEL = null;
+const basisRegel = () => {
+  if (!BASIS_REGEL) {
+    BASIS_REGEL = REGELN_BRANCHEN.find((r) => r.id === REGEL_ID) || null;
+    if (!BASIS_REGEL) throw new Error(`${REGEL_ID} fehlt im Branchenkatalog.`);
+  }
+  return BASIS_REGEL;
+};
 
 const istObjekt = (x) => !!x && typeof x === "object" && !Array.isArray(x);
 const TAG = /^\d{4}-\d{2}-\d{2}$/;
@@ -78,8 +86,50 @@ export function pruefeAnlage(bm) {
   return null;
 }
 
-/** Wochentag eines Tages, Montag = 0. */
-const wochentag = (datum) => (new Date(`${datum}T12:00:00Z`).getUTCDay() + 6) % 7;
+/** Wochentag eines Tages, Montag = 0 (mit begrenztem reinem String-Cache). */
+const WOCHENTAG_CACHE = new Map();
+const wochentag = (datum) => {
+  const hit = WOCHENTAG_CACHE.get(datum);
+  if (hit !== undefined) return hit;
+  const wt = (new Date(`${datum}T12:00:00Z`).getUTCDay() + 6) % 7;
+  if (WOCHENTAG_CACHE.size > 4096) WOCHENTAG_CACHE.clear();
+  WOCHENTAG_CACHE.set(datum, wt);
+  return wt;
+};
+
+/**
+ * Einmaliger Index der Anlagen eines Betriebs (wie bereitschaftIndex in W67).
+ * Nur für unveränderte Bestands-Schnappschüsse verwenden.
+ * @param {any} m
+ */
+export function anlagenIndex(m) {
+  const anlagen = [];
+  const raw = Array.isArray(m && m.betriebsmittel) ? m.betriebsmittel : [];
+  for (let i = 0; i < raw.length; i += 1) {
+    const a = raw[i];
+    if (!istAnlage(a) || !istObjekt(a.mindestBesetzung)) continue;
+    const l = a.laufzeit;
+    const hatLaufzeit = istObjekt(l) && Array.isArray(l.wochentage) && l.wochentage.length === 7;
+    let ausnahmenMap = null;
+    if (hatLaufzeit && Array.isArray(l.ausnahmen) && l.ausnahmen.length > 0) {
+      ausnahmenMap = new Map();
+      for (let j = 0; j < l.ausnahmen.length; j += 1) {
+        const x = l.ausnahmen[j];
+        if (x && !ausnahmenMap.has(x.datum)) ausnahmenMap.set(x.datum, x.laeuft === true);
+      }
+    }
+    anlagen.push({
+      id: a.id,
+      name: a.name,
+      mindestBesetzung: a.mindestBesetzung,
+      grundlage: typeof a.grundlage === "string" ? a.grundlage.trim() : "",
+      hatLaufzeit,
+      wochentage: hatLaufzeit ? l.wochentage : null,
+      ausnahmenMap,
+    });
+  }
+  return { anlagen, bedarfCache: new Map(), quelleCache: new Map() };
+}
 
 /**
  * Läuft die Anlage an diesem Tag? Ohne Laufzeitkalender: nicht bewertbar.
@@ -90,7 +140,12 @@ const wochentag = (datum) => (new Date(`${datum}T12:00:00Z`).getUTCDay() + 6) % 
 export function anlageLaeuft(anlage, datum) {
   const l = anlage && anlage.laufzeit;
   if (!istObjekt(l) || !Array.isArray(l.wochentage) || l.wochentage.length !== 7) return { laeuft: null, offen: true };
-  for (const a of Array.isArray(l.ausnahmen) ? l.ausnahmen : []) if (a && a.datum === datum) return { laeuft: a.laeuft === true, offen: false };
+  if (Array.isArray(l.ausnahmen)) {
+    for (let i = 0; i < l.ausnahmen.length; i += 1) {
+      const a = l.ausnahmen[i];
+      if (a && a.datum === datum) return { laeuft: a.laeuft === true, offen: false };
+    }
+  }
   return { laeuft: l.wochentage[wochentag(datum)] === true, offen: false };
 }
 
@@ -101,11 +156,47 @@ export function anlageLaeuft(anlage, datum) {
  * @param {any} m Betrieb
  * @param {string} datum
  * @param {string} dienstId
+ * @param {ReturnType<typeof anlagenIndex> | null} [index]
  */
-export function anlagenBedarf(m, datum, dienstId) {
+export function anlagenBedarf(m, datum, dienstId, index = null) {
+  if (index) {
+    const key = `${datum}|${dienstId}`;
+    const hit = index.bedarfCache.get(key);
+    if (hit) return hit;
+    const anlagen = [];
+    let summe = 0, offen = false;
+    const wt = wochentag(datum);
+    const listeA = index.anlagen;
+    for (let i = 0; i < listeA.length; i += 1) {
+      const a = listeA[i];
+      const soll = Number.isInteger(a.mindestBesetzung[dienstId]) ? a.mindestBesetzung[dienstId] : 0;
+      if (soll <= 0) continue;
+      let laeuft;
+      let aOffen;
+      if (!a.hatLaufzeit) {
+        laeuft = null;
+        aOffen = true;
+      } else if (a.ausnahmenMap && a.ausnahmenMap.has(datum)) {
+        laeuft = a.ausnahmenMap.get(datum);
+        aOffen = false;
+      } else {
+        laeuft = a.wochentage[wt] === true;
+        aOffen = false;
+      }
+      if (laeuft === false) continue;
+      anlagen.push({ id: a.id, name: a.name, soll, laeuft, offen: aOffen, grundlage: a.grundlage });
+      summe += soll;
+      offen = offen || aOffen;
+    }
+    const res = { summe, offen, anlagen };
+    index.bedarfCache.set(key, res);
+    return res;
+  }
   const anlagen = [];
   let summe = 0, offen = false;
-  for (const a of Array.isArray(m && m.betriebsmittel) ? m.betriebsmittel : []) {
+  const raw = Array.isArray(m && m.betriebsmittel) ? m.betriebsmittel : [];
+  for (let i = 0; i < raw.length; i += 1) {
+    const a = raw[i];
     if (!istAnlage(a) || !istObjekt(a.mindestBesetzung)) continue;
     const soll = Number.isInteger(a.mindestBesetzung[dienstId]) ? a.mindestBesetzung[dienstId] : 0;
     if (soll <= 0) continue;
@@ -125,9 +216,7 @@ export function anlagenBedarf(m, datum, dienstId) {
  * @param {number} bedarf
  */
 export function anlagenRegel(bedarf) {
-  const basis = REGELN_BRANCHEN.find((r) => r.id === REGEL_ID);
-  if (!basis) throw new Error(`${REGEL_ID} fehlt im Branchenkatalog.`);
-  return { ...basis, parameter: { anforderungen: [{ art: "anzahl", min: bedarf }] } };
+  return { ...basisRegel(), parameter: { anforderungen: [{ art: "anzahl", min: bedarf }] } };
 }
 
 /**
@@ -136,8 +225,17 @@ export function anlagenRegel(bedarf) {
  * @param {{ name: any, grundlage: string }[]} anlagen
  */
 function quelleMitGrundlage(anlagen) {
-  if (anlagen.some((a) => !a.grundlage)) return "Vorgabe des Betriebs, Grundlage nicht hinterlegt (vorläufig)";
-  const g = [...new Set(anlagen.map((a) => a.grundlage))].join("; ");
+  for (let i = 0; i < anlagen.length; i += 1) {
+    if (!anlagen[i].grundlage) return "Vorgabe des Betriebs, Grundlage nicht hinterlegt (vorläufig)";
+  }
+  const gesehen = new Set();
+  let g = "";
+  for (let i = 0; i < anlagen.length; i += 1) {
+    const gl = anlagen[i].grundlage;
+    if (gesehen.has(gl)) continue;
+    gesehen.add(gl);
+    g = g ? `${g}; ${gl}` : gl;
+  }
   return `Vorgabe des Betriebs, Grundlage: ${g}`.slice(0, 240) + " (vorläufig)";
 }
 
@@ -149,24 +247,35 @@ function quelleMitGrundlage(anlagen) {
  * @param {string} datum
  * @param {string} dienstId
  * @param {{ id: any, merkmale?: string[] }[]} personen die im Dienst Eingeteilten
- * @param {{ auswerten: (regel: any, kontext: any) => any, module?: readonly any[] }} o
+ * @param {{ auswerten: (regel: any, kontext: any) => any, module?: readonly any[], index?: ReturnType<typeof anlagenIndex> | null }} o
  */
-export function anlagenBefunde(m, datum, dienstId, personen, { auswerten, module = BRANCHENMODULE }) {
+export function anlagenBefunde(m, datum, dienstId, personen, { auswerten, module = BRANCHENMODULE, index = null }) {
   if (!modulAktiv(m, "anlagen", module)) return [];
   if (typeof auswerten !== "function") throw new Error("anlagenBefunde: Auswertung (Regelbaukasten) fehlt.");
-  const bedarf = anlagenBedarf(m, datum, dienstId);
+  const bedarf = anlagenBedarf(m, datum, dienstId, index);
   if (bedarf.summe <= 0) return [];
   const r = anlagenRegel(bedarf.summe);
   const erg = auswerten(r, { personen, datum });
   const status = erg && (erg.status || erg.zustand);
+  let quelle;
+  if (index) {
+    const qk = `${datum}|${dienstId}`;
+    quelle = index.quelleCache.get(qk);
+    if (quelle === undefined) {
+      quelle = quelleMitGrundlage(bedarf.anlagen);
+      index.quelleCache.set(qk, quelle);
+    }
+  } else {
+    quelle = quelleMitGrundlage(bedarf.anlagen);
+  }
   if (status === "erfuellt" && bedarf.offen) {
     const namen = bedarf.anlagen.filter((a) => a.offen).map((a) => a.name).join(", ");
     const b = alsEinteilungsBefund(r, { zustand: "offen", text: `Laufzeit unbekannt (${namen}) — Anlagenbesetzung nicht bewertbar` });
-    if (b) b.quelle = quelleMitGrundlage(bedarf.anlagen);
+    if (b) b.quelle = quelle;
     return b ? [b] : [];
   }
   const b = alsEinteilungsBefund(r, erg);
-  if (b) b.quelle = quelleMitGrundlage(bedarf.anlagen);
+  if (b) b.quelle = quelle;
   return b ? [b] : [];
 }
 
@@ -178,12 +287,12 @@ export function anlagenBefunde(m, datum, dienstId, personen, { auswerten, module
  * @param {string} dienstId
  * @param {string} dienstName
  * @param {{ id: any }[]} personen die im Dienst Eingeteilten
- * @param {{ auswerten: (regel: any, kontext: any) => any, module?: readonly any[] }} o
+ * @param {{ auswerten: (regel: any, kontext: any) => any, module?: readonly any[], index?: ReturnType<typeof anlagenIndex> | null }} o
  */
-export function anlagenPruefBefunde(m, datum, dienstId, dienstName, personen, { auswerten, module = BRANCHENMODULE }) {
+export function anlagenPruefBefunde(m, datum, dienstId, dienstName, personen, { auswerten, module = BRANCHENMODULE, index = null }) {
   if (!modulAktiv(m, "anlagen", module)) return [];
   const teilnehmer = (Array.isArray(personen) ? personen : []).map((p) => ({ id: p.id, merkmale: [] }));
-  return anlagenBefunde(m, datum, dienstId, teilnehmer, { auswerten, module }).map((roh) => {
+  return anlagenBefunde(m, datum, dienstId, teilnehmer, { auswerten, module, index }).map((roh) => {
     const ab = regelwertAnwenden(m, roh, datum);
     return {
       art: "branche",

@@ -1,6 +1,6 @@
 # Offene Betreiberangaben in den Rechtstexten
 
-**Status: ENTWURF — wird in der Anwendung nicht angezeigt, liegt aber im öffentlichen Repository.** Revision R3.2, Stand 2026-12-11 (R3: 2026-12-09, R2: 2026-11-07). KI-gestützt vorbereitet. Keine Rechtsberatung, kein Kanzleigutachten, keine anwaltliche Prüfung.
+**Status: ENTWURF — wird in der Anwendung nicht angezeigt, liegt aber im öffentlichen Repository.** Revision R3.3, Stand 2026-12-19 (R3.2: 2026-12-11, R3: 2026-12-09, R2: 2026-11-07). KI-gestützt vorbereitet. Keine Rechtsberatung, kein Kanzleigutachten, keine anwaltliche Prüfung.
 
 Alle Dateien in diesem Ordner sind Arbeitsentwürfe. Seit Revision R2 gilt: Offene Punkte stehen als `[ZU_KLAEREN: …]` (früher `[BEISPIEL-…]`). Ein Platzhalter heißt: Die Tatsache ist nicht belegt; sie wird nicht erfunden und nicht aus dem Quelltext geraten. Suchen mit:
 
@@ -112,7 +112,7 @@ Die Marken in den fünf angezeigten Texten tragen eine Kennung. Sie bezeichnen n
 | B-12 | IONOS-Vertragsunterlagen (Version, Datum, Anhänge, Unterauftragnehmer, E-Mail-Produkt, Webmail, TOM, Drittlandzugriffe) | Datenschutz § 10, AVV, VVT, TOM T-23 |
 | B-13 | Acronis-Sicherung (Region, Plan, Aufbewahrung, Verschlüsselung, Wiederherstellungsprobe); Roh-IP-Protokolle von Caddy und Hoster | Datenschutz § 3, § 10, AVV, VVT, Löschkonzept, Einzelvertrag |
 | B-14 | Betriebsmodus des Datenschutzlaufs in der Produktion | Löschkonzept |
-| B-15 bis B-22 | Vertragsparameter: Preise, Zahlungsziel und Sperrschwelle, Kündigung, Haftung, Preisänderung, Fristen nach Vertragsende, Gerichtsstand, Betriebszusagen | AGB, AVV § 11, Einzelvertrag |
+| B-15 bis B-22 | Vertragsparameter: Preise (einschließlich offener Werte der opt-in Preisversion `2026-12-19` unter `TODO_BETREIBERAUFTRAG_2026_12_19`: Business/Pro-Neupreis, Business/Pro-MA-Grenze, Zusatz-Planer-Aufpreis, Standortstaffel, Jahresvorauszahlungs-Rabatt-%), Zahlungsziel, Rücklastschrift-Behandlung und Sperrschwelle, Kündigung, Haftung, Preisänderung, Fristen nach Vertragsende, Gerichtsstand, Betriebszusagen | AGB, AVV § 11, Einzelvertrag |
 | B-23 | Fristen im AVV (Ankündigung Unterauftragsverarbeiter, Prüfungen) | AVV § 6, § 10 |
 | B-24 | Aggregierte Kennzahlen aus Kundendaten (findet nicht statt?) | AGB § 12, AVV § 1 |
 | B-25 | Form des Vertragsschlusses | Einzelvertrag |

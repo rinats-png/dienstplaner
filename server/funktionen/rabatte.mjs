@@ -32,7 +32,9 @@ import { sitzungsRaumTor } from "../lib/loeschbuch.mjs";
 import { wirksameRolle, sitzungsRolleBekannt } from "../lib/rechte.mjs";
 import { rollenSitzungOhneFaktor } from "../lib/betreiber-zweifaktor.mjs";
 import { sitzungBeenden, merkmalAus } from "../lib/sitzungen.mjs";
-import { bremse, kennungPerson, zuVielAntwort, protokoll } from "../lib/schutz.mjs";
+import { bremse, kennungPerson, herkunftErlaubt, zuVielAntwort, protokoll } from "../lib/schutz.mjs";
+import { zuTief, zuTiefRumpf } from "../lib/rumpftiefe.mjs";
+import { qaBetreiberRaum, qaRaumMandanten } from "../lib/qa-raum.mjs";
 
 export const RABATTE_SCHLUESSEL = "rabatte:zustand";
 export const RABATTE_VERSION = 1;
@@ -63,8 +65,30 @@ const TAG_MS = 86_400_000;
 
 const antwort = (d, status = 200) => new Response(JSON.stringify(d), {
   status,
-  headers: { "content-type": "application/json; charset=utf-8", "cache-control": "no-store" },
+  headers: {
+    "content-type": "application/json; charset=utf-8",
+    "cache-control": "no-store",
+    "x-content-type-options": "nosniff",
+  },
 });
+const VERBOTENE_SCHLUESSEL = new Set(["__proto__", "constructor", "prototype"]);
+function hatVerbotenenSchluessel(wert) {
+  if (!wert || typeof wert !== "object") return false;
+  const stapel = [wert];
+  while (stapel.length) {
+    const x = stapel.pop();
+    if (Array.isArray(x)) {
+      for (const k of x) if (k && typeof k === "object") stapel.push(k);
+    } else {
+      for (const k of Object.keys(x)) {
+        if (VERBOTENE_SCHLUESSEL.has(k)) return true;
+        const v = x[k];
+        if (v && typeof v === "object") stapel.push(v);
+      }
+    }
+  }
+  return false;
+}
 
 const storeStandard = () => getStore({ name: "centric", consistency: "strong" });
 const neueId = (prefix) => `${prefix}_${randomBytes(6).toString("hex")}`;
@@ -745,12 +769,16 @@ function kundenKonditionBereinigen(k) {
 }
 
 async function rumpfLesen(req) {
+  const cl = Number(req.headers.get("content-length"));
+  if (Number.isFinite(cl) && cl > RUMPF_MAX_BYTES) return { zuGross: true };
   const roh = await req.text();
   if (Buffer.byteLength(roh, "utf8") > RUMPF_MAX_BYTES) return { zuGross: true };
   if (!roh.trim()) return { daten: {} };
   try {
     const daten = JSON.parse(roh);
+    if (zuTief(daten)) return { fehlerAntwort: antwort(zuTiefRumpf(), 400) };
     if (!istObjekt(daten)) return { fehler: "JSON-Objekt erwartet." };
+    if (hatVerbotenenSchluessel(daten)) return { fehler: "Unzulässiger Schlüssel." };
     return { daten };
   } catch {
     return { fehler: "Ungültiges JSON." };
@@ -761,7 +789,12 @@ async function sitzungAufloesen(req, store) {
   const s = (await arbeitssitzungLesen(req, { store })).sitzung;
   if (!s) return { fehler: antwort({ fehler: "Nicht angemeldet." }, 401) };
   if (s.rolle === "betreiber") {
-    return { sitzung: s, istBetreiber: true, mandantId: null, rolle: "betreiber" };
+    if (s.demo === true || s.nurSicherung === true || s.intelligence === true || s.platzhalter === true) {
+      return { fehler: antwort({ fehler: "Keine Berechtigung." }, 403) };
+    }
+    const qaRaum = qaBetreiberRaum(s);
+    const qaMandanten = qaRaum ? await qaRaumMandanten(store, qaRaum) : null;
+    return { sitzung: s, istBetreiber: true, mandantId: null, rolle: "betreiber", qaRaum, qaMandanten };
   }
   const tor = await sitzungsRaumTor(store, s);
   if (tor) return { fehler: tor };
@@ -801,14 +834,18 @@ export async function rabatteBehandeln(req, optionen = {}) {
     "/api/rabatte/vorschau",
   ]);
   if (!bekanntePfade.has(pfad)) return antwort({ fehler: "Unbekannter Pfad." }, 404);
+  if (req.method !== "GET" && !herkunftErlaubt(req)) {
+    return antwort({ fehler: "Diese Anfrage kommt nicht von der Anwendung." }, 403);
+  }
 
   try {
     const auth = await sitzungAufloesen(req, store);
     if (auth.fehler) return auth.fehler;
-    const { sitzung: s, istBetreiber, mandantId: eigeneMandantId } = auth;
+    const { sitzung: s, istBetreiber, mandantId: eigeneMandantId, qaRaum = null, qaMandanten = null } = auth;
     const urheber = benutzerBezeichner(s);
+    const mandantErlaubt = (id) => !qaMandanten || qaMandanten.has(id);
 
-    const bz = await bremse("rabatte", kennungPerson(s));
+    const bz = await bremse(req.method === "GET" ? "rabatte" : "schreiben", kennungPerson(s));
     if (!bz.frei) return zuVielAntwort(bz.wartet);
 
     /* ---------- GET /api/rabatte ---------- */
@@ -833,16 +870,19 @@ export async function rabatteBehandeln(req, optionen = {}) {
         return antwort({ mandantId: eigeneMandantId, konditionen, benachrichtigungen });
       }
 
+      if (angefragt && qaMandanten && !qaMandanten.has(angefragt)) {
+        return antwort({ fehler: "Zugriff auf fremden Mandanten nicht erlaubt." }, 403);
+      }
       const konditionen = angefragt
         ? depot.konditionen.filter((k) => k.mandantId === angefragt)
-        : depot.konditionen;
+        : depot.konditionen.filter((k) => mandantErlaubt(k.mandantId));
       const benachrichtigungen = (angefragt
         ? depot.benachrichtigungen.filter((b) => b.mandantId === angefragt)
-        : depot.benachrichtigungen
+        : depot.benachrichtigungen.filter((b) => mandantErlaubt(b.mandantId))
       ).slice().sort((a, b) => String(b.erzeugtAm).localeCompare(String(a.erzeugtAm)));
       const audit = (angefragt
         ? depot.audit.filter((a) => a.mandantId === angefragt)
-        : depot.audit
+        : depot.audit.filter((a) => !a.mandantId || mandantErlaubt(a.mandantId))
       ).slice(-200).reverse();
       return antwort({ konditionen, benachrichtigungen, audit });
     }
@@ -852,10 +892,14 @@ export async function rabatteBehandeln(req, optionen = {}) {
       if (req.method !== "POST") return antwort({ fehler: "Methode nicht erlaubt." }, 405);
       if (s.demo === true) return antwort({ fehler: "In der Demo nicht möglich." }, 403);
       const r = await rumpfLesen(req);
+      if (r.fehlerAntwort) return r.fehlerAntwort;
       if (r.zuGross) return antwort({ fehler: "Anfrage zu groß." }, 413);
       if (r.fehler) return antwort({ fehler: r.fehler }, 400);
       const zielMandant = istBetreiber ? r.daten.mandantId : eigeneMandantId;
       if (!istBetreiber && r.daten.mandantId && r.daten.mandantId !== eigeneMandantId) {
+        return antwort({ fehler: "Zugriff auf fremden Mandanten nicht erlaubt." }, 403);
+      }
+      if (istBetreiber && qaMandanten && (!zielMandant || !qaMandanten.has(zielMandant))) {
         return antwort({ fehler: "Zugriff auf fremden Mandanten nicht erlaubt." }, 403);
       }
       const erg = await kiGuthabenVerbrauchen(store, {
@@ -876,10 +920,17 @@ export async function rabatteBehandeln(req, optionen = {}) {
     /* ---------- POST /api/rabatte (Anlage) ---------- */
     if (pfad === "/api/rabatte" && req.method === "POST") {
       const r = await rumpfLesen(req);
+      if (r.fehlerAntwort) return r.fehlerAntwort;
       if (r.zuGross) return antwort({ fehler: "Anfrage zu groß." }, 413);
       if (r.fehler) return antwort({ fehler: r.fehler }, 400);
+      if (qaMandanten && typeof r.daten.mandantId === "string" && r.daten.mandantId.trim() && !qaMandanten.has(r.daten.mandantId.trim())) {
+        return antwort({ fehler: "Zugriff auf fremden Mandanten nicht erlaubt." }, 403);
+      }
       const v = konditionValidieren(r.daten, { urheber, jetztIso });
       if (!v.ok) return antwort({ fehler: v.fehler }, 422);
+      if (qaMandanten && !qaMandanten.has(v.kondition.mandantId)) {
+        return antwort({ fehler: "Zugriff auf fremden Mandanten nicht erlaubt." }, 403);
+      }
       const neu = await rabatteAendern(store, (depot) => {
         depot.konditionen.unshift(v.kondition);
         auditAnhaengen(depot, {
@@ -898,6 +949,7 @@ export async function rabatteBehandeln(req, optionen = {}) {
     /* ---------- PATCH /api/rabatte (Änderung / KI-Nachbuchung) ---------- */
     if (pfad === "/api/rabatte" && req.method === "PATCH") {
       const r = await rumpfLesen(req);
+      if (r.fehlerAntwort) return r.fehlerAntwort;
       if (r.zuGross) return antwort({ fehler: "Anfrage zu groß." }, 413);
       if (r.fehler) return antwort({ fehler: r.fehler }, 400);
       const id = textSauber(r.daten.id, 80);
@@ -905,6 +957,9 @@ export async function rabatteBehandeln(req, optionen = {}) {
       const erg = await rabatteAendern(store, (depot) => {
         const ziel = depot.konditionen.find((k) => k.id === id);
         if (!ziel) return { ok: false, status: 404, fehler: "Kondition nicht gefunden." };
+        if (qaMandanten && !qaMandanten.has(ziel.mandantId)) {
+          return { ok: false, status: 403, fehler: "Zugriff auf fremden Mandanten nicht erlaubt." };
+        }
         if (ziel.status !== "aktiv") return { ok: false, status: 409, fehler: "Beendete Konditionen können nicht geändert werden." };
         const aenderungen = {};
 
@@ -972,6 +1027,7 @@ export async function rabatteBehandeln(req, optionen = {}) {
     if (pfad === "/api/rabatte/beenden") {
       if (req.method !== "POST") return antwort({ fehler: "Methode nicht erlaubt." }, 405);
       const r = await rumpfLesen(req);
+      if (r.fehlerAntwort) return r.fehlerAntwort;
       if (r.zuGross) return antwort({ fehler: "Anfrage zu groß." }, 413);
       if (r.fehler) return antwort({ fehler: r.fehler }, 400);
       const id = textSauber(r.daten.id, 80);
@@ -984,6 +1040,9 @@ export async function rabatteBehandeln(req, optionen = {}) {
       const erg = await rabatteAendern(store, (depot) => {
         const ziel = depot.konditionen.find((k) => k.id === id);
         if (!ziel) return { ok: false, status: 404, fehler: "Kondition nicht gefunden." };
+        if (qaMandanten && !qaMandanten.has(ziel.mandantId)) {
+          return { ok: false, status: 403, fehler: "Zugriff auf fremden Mandanten nicht erlaubt." };
+        }
         if (ziel.status === "beendet") return { ok: false, status: 409, fehler: "Kondition ist bereits beendet." };
         ziel.status = "beendet";
         ziel.beendetAm = jetztIso;
@@ -1008,12 +1067,17 @@ export async function rabatteBehandeln(req, optionen = {}) {
     if (pfad === "/api/rabatte/ablauf-pruefen") {
       if (req.method !== "POST") return antwort({ fehler: "Methode nicht erlaubt." }, 405);
       const r = await rumpfLesen(req);
+      if (r.fehlerAntwort) return r.fehlerAntwort;
       if (r.zuGross) return antwort({ fehler: "Anfrage zu groß." }, 413);
       if (r.fehler) return antwort({ fehler: r.fehler }, 400);
       const pruefIso = typeof r.daten.jetztIso === "string" && datumGueltig(r.daten.jetztIso.slice(0, 10))
         ? r.daten.jetztIso
         : jetztIso;
       const erg = await ablaufBenachrichtigungenPruefen(pruefIso, { store, urheber });
+      if (qaRaum && qaMandanten && Array.isArray(erg.neueBenachrichtigungen)) {
+        const eigene = erg.neueBenachrichtigungen.filter((n) => mandantErlaubt(n.mandantId));
+        return antwort({ ...erg, neuErzeugt: eigene.length, neueBenachrichtigungen: eigene }, 200);
+      }
       return antwort(erg, 200);
     }
 
@@ -1021,6 +1085,7 @@ export async function rabatteBehandeln(req, optionen = {}) {
     if (pfad === "/api/rabatte/vorschau") {
       if (req.method !== "POST") return antwort({ fehler: "Methode nicht erlaubt." }, 405);
       const r = await rumpfLesen(req);
+      if (r.fehlerAntwort) return r.fehlerAntwort;
       if (r.zuGross) return antwort({ fehler: "Anfrage zu groß." }, 413);
       if (r.fehler) return antwort({ fehler: r.fehler }, 400);
       const mandantId = textSauber(r.daten.mandantId, MANDANT_ID_MAX);
@@ -1028,6 +1093,9 @@ export async function rabatteBehandeln(req, optionen = {}) {
         ? r.daten.abrechnungsMonat
         : jetztIso.slice(0, 7);
       if (!mandantId) return antwort({ fehler: "Mandant-ID fehlt." }, 400);
+      if (qaMandanten && !qaMandanten.has(mandantId)) {
+        return antwort({ fehler: "Zugriff auf fremden Mandanten nicht erlaubt." }, 403);
+      }
       const depot = await rabatteLesen(store);
       const aktive = depot.konditionen.filter((k) => k.mandantId === mandantId && k.status === "aktiv");
       const posten = Array.isArray(r.daten.posten) ? r.daten.posten : [];

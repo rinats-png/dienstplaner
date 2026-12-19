@@ -24,7 +24,7 @@ describe("W205 Diagnosehinweis in der Anmerkung der Krankmeldung", () => {
   it("D3 nur Hinweis in der Oberfläche: im Feld, keine Sperre des Knopfs", () => {
     const q = readFileSync(new URL("../src/ansichten/krankmeldung.jsx", import.meta.url), "utf8");
     expect(q).toMatch(/hint=\{diagnoseHinweis\(f\.notiz\) \|\| "Kein Grund, keine Diagnose/);
-    expect(q).toContain('<Btn kind="primary" disabled={!f.personId} onClick={melden}>Krank melden</Btn>');
+    expect(q).toContain('<Btn kind="primary" disabled={!f.personId || sendet} onClick={melden}>Krank melden</Btn>');
     expect(DIAGNOSE_HINWEIS_TEXT).toMatch(/Hinweis/);
   });
 });

@@ -1,7 +1,8 @@
 /* WP-16c: Korrekturrevision nach bestätigtem Lohnexport — Oberfläche (Leitung). Eigene Datei; eingehängt wird sie in den
    Stempelbefunden hinter <Monatsabschluss …/> (Snippet: docs/acc45/wp16c-nachweis.md). Alle Entscheidungen trifft der Server
    (lib/monatsabschluss.mjs); die Oberfläche zeigt den Stand und löst die Schritte aus. */
-import { useState } from "react";
+import { useState, useRef } from "react";
+import { Scrollbereich } from "../ui/scrollbereich.jsx";
 import { darf } from "../lib/berechtigung.js";
 import { C } from "../farben.js";
 import { monatText, KORREKTUR_ANLAESSE, EXPORTFORMEN, UEBERTRAG_FOLGEJAHR_TEXT } from "../../server/lib/monatsabschluss.mjs";
@@ -37,6 +38,8 @@ export function MonatsKorrektur({ sitz, ym, akt }) {
   /* W9-Lohn 6: Exportform (Differenz oder Storno und Neubuchung) — nur mit dem Lohnschalter wählbar. */
   const [exportform, setExportform] = useState("differenz");
   const [differenz, setDifferenz] = useState(null);
+  const [sendet, setSendet] = useState(false);
+  const sperre = useRef(false);
   if (!ym || !akt || !akt.monatKorrektur) return null;
   const e = m.monatsabschluss && typeof m.monatsabschluss[ym] === "object" ? m.monatsabschluss[ym] : null;
   if (!e) return null;
@@ -57,17 +60,32 @@ export function MonatsKorrektur({ sitz, ym, akt }) {
   const letzterAbschluss = (Array.isArray(e.verlauf) ? e.verlauf : []).filter((x) => x && x.art === "abschluss").slice(-1)[0];
   const uebertrag = !laeuft && letzterAbschluss && letzterAbschluss.uebertragFolgejahr && typeof letzterAbschluss.uebertragFolgejahr === "object"
     ? letzterAbschluss.uebertragFolgejahr : null;
-  const beginnen = async () => { const r = await akt.monatKorrektur("korrektur-beginnen", ym,
-    { anlass, grund, ...(lohnSchalter("storno") && exportform === "storno" ? { exportform } : {}) }); if (r && r.ok) { setOffen(false); setGrund(""); setAnlass(""); } };
+  const beginnen = async () => {
+    if (sperre.current) return;
+    sperre.current = true; setSendet(true);
+    try {
+      const r = await akt.monatKorrektur("korrektur-beginnen", ym,
+        { anlass, grund, ...(lohnSchalter("storno") && exportform === "storno" ? { exportform } : {}) });
+      if (r && r.ok) { setOffen(false); setGrund(""); setAnlass(""); }
+    } finally { sperre.current = false; setSendet(false); }
+  };
   const freigeben = async () => {
-    /* Erst die Differenz ansehen (der Server liefert sie mit 409), dann mit ihrer Prüfsumme freigeben. */
-    const erg = await akt.monatKorrektur("korrektur-freigeben", ym, differenz ? { differenz: differenz.abdruck } : {});
-    if (erg && erg.differenz && !erg.ok) setDifferenz(erg.differenz); else if (erg && erg.ok) setDifferenz(null);
+    if (sperre.current) return;
+    sperre.current = true; setSendet(true);
+    try {
+      /* Erst die Differenz ansehen (der Server liefert sie mit 409), dann mit ihrer Prüfsumme freigeben. */
+      const erg = await akt.monatKorrektur("korrektur-freigeben", ym, differenz ? { differenz: differenz.abdruck } : {});
+      if (erg && erg.differenz && !erg.ok) setDifferenz(erg.differenz); else if (erg && erg.ok) setDifferenz(null);
+    } finally { sperre.current = false; setSendet(false); }
   };
   /* Ausweg bei hängender Korrektur (nur Leitung, Grund Pflicht, keine zweite Person): Sperren fallen, Revision N bleibt. */
   const verwerfen = async () => {
+    if (sperre.current) return;
     const g = grundErfragen((text, vorher) => window.prompt(text, vorher));
-    if (g !== null) await akt.monatKorrektur("korrektur-verwerfen", ym, { grund: g });
+    if (g === null) return;
+    sperre.current = true; setSendet(true);
+    try { await akt.monatKorrektur("korrektur-verwerfen", ym, { grund: g }); }
+    finally { sperre.current = false; setSendet(false); }
   };
   return (
     <div style={{ padding: "10px 18px", borderBottom: `1px solid ${C.lineSoft}` }}>
@@ -76,8 +94,8 @@ export function MonatsKorrektur({ sitz, ym, akt }) {
         <span style={{ fontSize: 12.5, color: C.dim, ...NUM }}>Revision {revision}{revisionen.length ? ` · ${revisionen.length} abgelegt` : ""}</span>
         {darfOrg && (exportiert || verworfen) && !offen && <Btn size="sm" onClick={() => setOffen(true)}>{verworfen ? "Korrektur neu beginnen" : "Korrektur beginnen"}</Btn>}
         {laeuft && <span style={{ fontSize: 12.5, color: C.warn }}>Korrektur läuft seit {zeitpunktText(kor.am)} — {KORREKTUR_ANLAESSE[kor.anlass] || kor.anlass}{kor.exportform === "storno" ? ` · ${EXPORTFORMEN.storno}` : ""}</span>}
-        {darfOrg && laeuft && <Btn size="sm" onClick={verwerfen}>Korrektur verwerfen</Btn>}
-        {laeuft && (darfOrg || darfEinzel) && <Btn size="sm" onClick={freigeben}>{differenz ? "Differenz freigeben" : "Differenz ansehen / freigeben"}</Btn>}
+        {darfOrg && laeuft && <Btn size="sm" disabled={sendet} onClick={verwerfen}>Korrektur verwerfen</Btn>}
+        {laeuft && (darfOrg || darfEinzel) && <Btn size="sm" disabled={sendet} onClick={freigeben}>{differenz ? "Differenz freigeben" : "Differenz ansehen / freigeben"}</Btn>}
       </div>
       {verworfen && <div data-vermerk="korrektur-verworfen" style={{ fontSize: 12.5, color: C.warn, marginTop: 4 }}>
         Korrektur verworfen. Geänderte Ist-Zeiten bleiben stehen. Ein Neubeginn setzt die Freigabe zurück; die Mitwirkenden nur, wenn
@@ -95,11 +113,13 @@ export function MonatsKorrektur({ sitz, ym, akt }) {
           <div style={{ fontSize: 12.5, color: C.warn }}>
             Die Korrektur ändert {differenz.n} Lohnzeilen (Summe {differenz.summe} h). Zweite Person: bitte prüfen und „Differenz freigeben“.</div>
           {/* Die Freigabe sieht, was sie freigibt: Personalnummer, Lohnart, Stunden (nur für org.edit). */}
+          <Scrollbereich label="Differenz der Lohnzeilen">
           <table style={{ fontSize: 12.5, marginTop: 4, borderCollapse: "collapse", ...NUM }}>
             <tbody>{(Array.isArray(differenz.zeilen) ? differenz.zeilen : []).map((z, i) => (
               <tr key={i}><td style={{ padding: "1px 10px 1px 0" }}>{z.personalnummer}</td><td style={{ padding: "1px 10px 1px 0" }}>{z.lohnart}</td>
                 <td style={{ padding: "1px 10px 1px 0" }}>{z.bezeichnung}</td><td style={{ textAlign: "right" }}>{z.stunden > 0 ? "+" : ""}{z.stunden} h</td></tr>))}</tbody>
           </table>
+          </Scrollbereich>
         </div>)}
       <AusnahmeGesetzlichAbschluss sitz={sitz} ym={ym} akt={akt} />
       {darfOrg && offen && (
@@ -111,8 +131,8 @@ export function MonatsKorrektur({ sitz, ym, akt }) {
           {lohnSchalter("storno") && <Sel value={exportform} aria-label="Exportform der Korrektur" onChange={(x) => setExportform(x.target.value)}>
             {Object.entries(EXPORTFORMEN).map(([k, t]) => <option key={k} value={k}>{t}</option>)}
           </Sel>}
-          <Inp value={grund} onChange={(x) => setGrund(x.target.value)} aria-label="Grund der Korrektur" placeholder="Grund (mindestens 10 Zeichen)" style={{ flex: 1, minWidth: 240 }} />
-          <Btn size="sm" kind="primary" disabled={!anlass || grund.trim().length < 10} onClick={beginnen}>Korrektur beginnen</Btn>
+          <Inp value={grund} onChange={(x) => setGrund(x.target.value)} aria-label="Grund der Korrektur" placeholder="Grund (mindestens 10 Zeichen)" style={{ flex: 1, minWidth: "min(240px, 100%)" }} />
+          <Btn size="sm" kind="primary" disabled={sendet || !anlass || grund.trim().length < 10} onClick={beginnen}>Korrektur beginnen</Btn>
           <Btn size="sm" onClick={() => setOffen(false)}>Abbrechen</Btn>
         </div>)}
     </div>);

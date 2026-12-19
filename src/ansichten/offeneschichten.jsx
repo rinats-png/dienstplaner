@@ -68,7 +68,7 @@ export function OffeneSchichten({ sitz, akt, gehZu }) {
               const da = m.dienstarten.find((x) => x.id === l.dienstId);
               const tage = between(heute(), l.datum);
               return (
-                <div key={i} style={{ display: "flex", alignItems: "center", gap: 14,
+                <div key={i} style={{ display: "flex", alignItems: "center", gap: 14, flexWrap: "wrap",
                   padding: "13px var(--pad-x)",
                   borderBottom: i < Math.min(5, luecken.length - 1) ? `1px solid ${C.lineSoft}` : "none" }}>
                   <span style={{ width: 4, alignSelf: "stretch", borderRadius: "var(--v4-r-pille)",
@@ -104,7 +104,7 @@ export function OffeneSchichten({ sitz, akt, gehZu }) {
               return (
                 <button key={x.id} type="button" onClick={() => setGewaehlt(x.id)} aria-pressed={!!an}
                   className={`karte kachel-karte auswahlkarte${an ? " an" : ""}`}>
-                  <span style={{ display: "flex", alignItems: "center", gap: 10 }}>
+                  <span style={{ display: "flex", alignItems: "center", gap: 10, flexWrap: "wrap" }}>
                     <span aria-hidden="true" style={{ width: 4, alignSelf: "stretch", minHeight: 34, borderRadius: "var(--v4-r-pille)",
                       background: da ? lesbar(da.farbe) : C.line, flexShrink: 0 }} />
                     <span style={{ flex: 1, minWidth: 0, fontSize: 14.5, fontWeight: 640 }}>
@@ -224,7 +224,7 @@ export function OffeneSchichten({ sitz, akt, gehZu }) {
               const p = x.vergebenAn ? m.personen.find((y) => y.id === x.vergebenAn) : null;
               const st = OFFEN_STATUS[x.status] || OFFEN_STATUS.offen;
               return (
-                <div key={x.id} style={{ display: "flex", alignItems: "center", gap: 14,
+                <div key={x.id} style={{ display: "flex", alignItems: "center", gap: 14, flexWrap: "wrap",
                   padding: "12px var(--pad-x)",
                   borderBottom: i < erledigt.length - 1 ? `1px solid ${C.lineSoft}` : "none" }}>
                   <div style={{ flex: 1, minWidth: 0 }}>

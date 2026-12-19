@@ -1,5 +1,5 @@
 /* WP-39: aus src/App.jsx herausgeloest (Text unveraendert). */
-import { useState } from "react";
+import { useState, useRef } from "react";
 
 import { darf } from "../lib/berechtigung.js";
 import { C } from "../farben.js";
@@ -25,16 +25,26 @@ export function KorrekturAntraege({ sitz, akt }) {
   const [auftragGrund, setAuftragGrund] = useState("");
   const [auftragFehler, setAuftragFehler] = useState("");
   const [auftragLaeuft, setAuftragLaeuft] = useState(false);
+  const [entscheidet, setEntscheidet] = useState(false);
+  const sperre = useRef(false);
   const kannDatenrettung = (pid, a) => !!a.klaerungBis && !!akt && !!akt.datenrettungBeauftragen
     && !!sitz && !!sitz.person && sitz.person.rolle === "leitung"
     && sitz.person.id !== null && sitz.person.id !== undefined
     && String(sitz.person.id) !== String(pid);
   /** Entscheiden; meldet der Server KLAERUNGSFRIST_ABGELAUFEN, öffnet sich das Begründungsfeld. true nur bei Erfolg. */
   const entscheiden = async (pid, datum, a, entscheidung, begruendung, nachklaerung) => {
-    const r = await akt.korrekturEntscheiden(pid, datum, a.id, entscheidung, begruendung, nachklaerung);
-    if (r && r.nachklaerung) { setNach({ id: a.id, entscheidung, begruendung }); setNachText(""); return false; }
-    if (r === true) setNach(null);
-    return r === true;
+    if (sperre.current) return false;
+    sperre.current = true;
+    setEntscheidet(true);
+    try {
+      const r = await akt.korrekturEntscheiden(pid, datum, a.id, entscheidung, begruendung, nachklaerung);
+      if (r && r.nachklaerung) { setNach({ id: a.id, entscheidung, begruendung }); setNachText(""); return false; }
+      if (r === true) setNach(null);
+      return r === true;
+    } finally {
+      sperre.current = false;
+      setEntscheidet(false);
+    }
   };
   const darfEntscheiden = darf(sitz, "staff.edit");
   const name = (pid) => { const x = m.personen.find((q) => String(q.id) === String(pid)); return x ? `${x.vorname} ${x.nachname}` : pid; };
@@ -63,9 +73,9 @@ export function KorrekturAntraege({ sitz, akt }) {
             {ueberholt && <span style={{ color: C.warn, fontWeight: 600 }}>überholt — die Ist-Zeit wurde nach dem Antrag geändert</span>}
             <b style={{ ...NUM }}>beantragt {a.vorschlag.start}–{a.vorschlag.ende}{a.vorschlag.pause !== undefined ? ` · Pause ${a.vorschlag.pause} min` : ""}</b>
             {darfEntscheiden && akt && <>
-              <Btn size="sm" kind="ok" disabled={ueberholt} title={ueberholt ? "Überholt: bitte ablehnen und einen neuen Antrag stellen lassen" : undefined}
+              <Btn size="sm" kind="ok" disabled={ueberholt || entscheidet} title={ueberholt ? "Überholt: bitte ablehnen und einen neuen Antrag stellen lassen" : undefined}
                 onClick={() => entscheiden(pid, datum, a, "genehmigt")}>Genehmigen</Btn>
-              <Btn size="sm" kind="danger" onClick={() => { setAblehnen(a.id); setText(""); }}>Ablehnen</Btn></>}
+              <Btn size="sm" kind="danger" disabled={entscheidet} onClick={() => { setAblehnen(a.id); setText(""); }}>Ablehnen</Btn></>}
           </div>
           <div style={{ fontSize: 12.5, color: C.dim, marginTop: 3 }}>Grund: {a.grund}</div>
           {a.klaerungBis && <div style={{ fontSize: 12.5, color: C.dim, marginTop: 3 }}>Klärungsfall: Es zählt der Originalwert. Klärungsfrist bis zum
@@ -80,19 +90,25 @@ export function KorrekturAntraege({ sitz, akt }) {
                 aria-label="Begründung des Datenrettungsauftrags" placeholder="Begründung (40–300 Zeichen)" />
               <Btn size="sm" disabled={auftragLaeuft || auftragGrund.trim().length < 40 || auftragGrund.trim().length > 300}
                 onClick={async () => {
+                  if (auftragLaeuft) return;
                   setAuftragLaeuft(true);
-                  const r = await akt.datenrettungBeauftragen({ art: "antrag", personId: pid, datum, antragId: a.id, grund: auftragGrund.trim() });
-                  setAuftragLaeuft(false);
-                  if (r && r.ok) { setAuftrag(null); setAuftragGrund(""); setAuftragFehler(""); }
-                  else setAuftragFehler((r && r.fehler) || "Der Datenrettungsauftrag ließ sich nicht speichern.");
+                  try {
+                    const r = await akt.datenrettungBeauftragen({ art: "antrag", personId: pid, datum, antragId: a.id, grund: auftragGrund.trim() });
+                    if (r && r.ok) { setAuftrag(null); setAuftragGrund(""); setAuftragFehler(""); }
+                    else setAuftragFehler((r && r.fehler) || "Der Datenrettungsauftrag ließ sich nicht speichern.");
+                  } catch (e) {
+                    setAuftragFehler((e && e.message) || "Der Datenrettungsauftrag ließ sich nicht speichern.");
+                  } finally {
+                    setAuftragLaeuft(false);
+                  }
                 }}>Auftrag speichern</Btn>
               <Btn size="sm" onClick={() => { setAuftrag(null); setAuftragFehler(""); }}>Abbrechen</Btn>
               {auftragFehler && <p className="leise" role="alert">{auftragFehler}</p>}
             </div>)}
           {ablehnen === a.id && darfEntscheiden && akt && (
             <div style={{ display: "flex", gap: 10, alignItems: "center", marginTop: 6, flexWrap: "wrap" }}>
-              <Inp value={text} onChange={(e) => setText(e.target.value)} aria-label="Begründung der Ablehnung" placeholder="Begründung (mindestens 10 Zeichen)" style={{ flex: 1, minWidth: 240 }} />
-              <Btn size="sm" kind="danger" disabled={text.trim().length < 10}
+              <Inp value={text} onChange={(e) => setText(e.target.value)} aria-label="Begründung der Ablehnung" placeholder="Begründung (mindestens 10 Zeichen)" style={{ flex: 1, minWidth: "min(240px, 100%)" }} />
+              <Btn size="sm" kind="danger" disabled={entscheidet || text.trim().length < 10}
                 onClick={async () => { if (await entscheiden(pid, datum, a, "abgelehnt", text)) setAblehnen(null); }}>Ablehnung speichern</Btn>
               <Btn size="sm" onClick={() => setAblehnen(null)}>Abbrechen</Btn>
             </div>)}
@@ -101,8 +117,8 @@ export function KorrekturAntraege({ sitz, akt }) {
               <span style={{ color: C.warn, fontWeight: 600 }}>Klärungsfrist abgelaufen — {nach.entscheidung === "genehmigt" ? "Genehmigen" : "Ablehnen"} nur
                 noch als nachträgliche Klärung mit Begründung.</span>
               <Inp value={nachText} onChange={(e) => setNachText(e.target.value)} aria-label="Begründung der nachträglichen Klärung"
-                placeholder="Begründung (mindestens 20 Zeichen)" style={{ flex: 1, minWidth: 240 }} />
-              <Btn size="sm" kind={nach.entscheidung === "genehmigt" ? "ok" : "danger"} disabled={nachText.trim().length < 20}
+                placeholder="Begründung (mindestens 20 Zeichen)" style={{ flex: 1, minWidth: "min(240px, 100%)" }} />
+              <Btn size="sm" kind={nach.entscheidung === "genehmigt" ? "ok" : "danger"} disabled={entscheidet || nachText.trim().length < 20}
                 onClick={async () => { if (await entscheiden(pid, datum, a, nach.entscheidung, nach.begruendung, nachText.trim())) setAblehnen(null); }}>Nachträglich klären</Btn>
               <Btn size="sm" onClick={() => setNach(null)}>Abbrechen</Btn>
             </div>)}

@@ -5,6 +5,14 @@
   display: grid;
   gap: 0;
   min-width: 0;
+  max-width: 100%;
+}
+
+.c15-zahl-karte .sel,
+.c15-zahl-karte .inp {
+  max-width: 100%;
+  min-width: 0;
+  box-sizing: border-box;
 }
 
 .c15-zahl-kopf {
@@ -14,6 +22,13 @@
   align-items: center;
   justify-content: space-between;
   padding: 12px var(--pad-x, 20px);
+}
+
+.c15-zahl-kopf > *,
+.c15-zahl-filter > *,
+.c15-zahl-form-reihe > * {
+  min-width: 0;
+  max-width: 100%;
 }
 
 .c15-zahl-filter {
@@ -29,12 +44,14 @@
   gap: 12px;
   padding: 14px var(--pad-x, 20px) 18px;
   border-top: 1px solid var(--v4-line);
+  min-width: 0;
 }
 
 .c15-zahl-form-reihe {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(160px, 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 160px), 1fr));
   gap: 12px;
+  min-width: 0;
 }
 
 .c15-zahl-aktionen {
@@ -64,7 +81,7 @@
   display: grid;
   gap: 4px;
   min-width: 0;
-  flex: 1 1 240px;
+  flex: 1 1 min(100%, 240px);
 }
 
 .c15-zahl-zeile-kopf {
@@ -103,6 +120,7 @@
   color: var(--v4-danger);
   font-size: 12.5px;
   line-height: 1.4;
+  overflow-wrap: anywhere;
 }
 
 .c15-zahl-ok {
@@ -113,6 +131,7 @@
   background: var(--v4-ok-light);
   color: var(--v4-ok);
   font-size: 13.5px;
+  overflow-wrap: anywhere;
 }
 
 .c15-zahl-fehler {
@@ -123,6 +142,7 @@
   background: var(--v4-danger-light);
   color: var(--v4-danger);
   font-size: 13.5px;
+  overflow-wrap: anywhere;
 }
 
 .c15-zahl-leer {
@@ -132,6 +152,7 @@
 }
 
 .c15-zahl-rl-box {
+  box-sizing: border-box;
   display: grid;
   gap: 10px;
   padding: 12px;
@@ -140,6 +161,8 @@
   border-radius: var(--c15-radius-klein, var(--v4-r-mittel));
   background: var(--v4-flaeche-still);
   width: 100%;
+  box-sizing: border-box;
+  min-width: 0;
 }
 
 .c15-zahl-steuern {
@@ -157,7 +180,37 @@
   color: var(--v4-text);
 }
 
+@media (max-width: 768px) {
+  .c15-zahl-filter {
+    width: 100%;
+  }
+
+  .c15-zahl-filter > div {
+    flex: 1 1 min(100%, 220px);
+  }
+}
+
 @media (max-width: 560px) {
+  .c15-zahl-karte .btn,
+  .c15-zahl-karte .btn-sm,
+  .c15-zahl-check {
+    min-height: 44px;
+  }
+
+  .c15-zahl-filter > div {
+    flex: 1 1 100%;
+  }
+
+  .c15-zahl-kopf .btn,
+  .c15-zahl-steuern .btn,
+  .c15-zahl-aktionen .btn {
+    flex: 1 1 auto;
+  }
+
+  .c15-zahl-betrag {
+    flex: 1 1 100%;
+  }
+
   .c15-zahl-kopf,
   .c15-zahl-form,
   .c15-zahl-zeile {

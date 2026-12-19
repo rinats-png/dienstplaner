@@ -251,9 +251,10 @@ html[data-v4-aktiv] body {
   :root[data-v4-app] .blatt,
   :root .v4-dialog,
   :root[data-v4-app] .toast { -webkit-backdrop-filter: none; backdrop-filter: none; background-color: var(--v4-glas-grund); background-image: none; }
+  .c15-knopf,
   :root[data-v4-app] .btn-primary,
   :root[data-v4-app] .btn-ok,
-  :root .v4-knopf-primaer { background-image: none; color: var(--v4-auf-akzent); }
+  :root .v4-knopf-primaer { background-color: var(--v4-accent); background-image: none; color: var(--v4-auf-akzent); }
 }
 
 /* Erhöhter Kontrast (System): opak, ohne Weichzeichner und ohne Schatten. */
@@ -266,9 +267,10 @@ html[data-v4-aktiv] body {
   :root[data-v4-app] .blatt,
   :root .v4-dialog,
   :root[data-v4-app] .toast { -webkit-backdrop-filter: none; backdrop-filter: none; background-color: var(--v4-flaeche); background-image: none; border-color: var(--v4-line-stark); box-shadow: none; }
+  .c15-knopf,
   :root[data-v4-app] .btn-primary,
   :root[data-v4-app] .btn-ok,
-  :root .v4-knopf-primaer { background-image: none; color: var(--v4-auf-akzent); border-color: var(--v4-line-stark); box-shadow: none; }
+  :root .v4-knopf-primaer { background-color: var(--v4-accent); background-image: none; color: var(--v4-auf-akzent); border-color: var(--v4-line-stark); box-shadow: none; }
   .c15-hintergrund, html[data-v4-aktiv] body { background-image: none; }
 }
 

@@ -7,7 +7,7 @@
    Das Tagesdatum kommt aus ./zeit.mjs (heute) und ist für Gegenrechnungen festlegbar.
    ========================================================================== */
 import { ABW_WEITERE, entgeltStatus } from "./abwesenheitsarten.mjs";
-import { imDienst, imDienstZeitraum, einheitAm, planDienst, nachtschwelle, schichtmodellWirkungAm, nachweisStand as fpNachweisStand, qualGueltig as fpQualGueltig } from "../fachpruefung.mjs";
+import { imDienst, imDienstZeitraum, einheitAm, planDienst, nachtschwelle, nachweisStand as fpNachweisStand, qualGueltig as fpQualGueltig, schichtmodellWirkungAm, hatServerFolge } from "../fachpruefung.mjs";
 import { postenBesatzung as postenBesatzungRechnen, mindestFuer, mindestTagOffen, eingefrorenerMonat, abschlussLuecke, freezeStatus, sollMonat, sollZeitraum, nachtAnteilAm, eingefrorenerTag, eingefrorenerDienst, feiertagFuer } from "../isteinfrieren.mjs";
 import { istEntwurfstag } from "../planfreigabe.mjs";
 import { dim_, pad, addDays, dow, istNachtdienst } from "../regelwerk.mjs";
@@ -38,7 +38,44 @@ export const abwArt = (id) => ABW.find((a) => a.id === id) || (id === "abwesend"
    ENGINE — arbeitet immer auf genau einem Mandanten
    ========================================================================== */
 export const _c = new WeakMap();
-export function cache(m) { let c = _c.get(m); if (!c) { c = { map: new Map(), abs: null, posten: new Map(), ptag: new WeakMap(), postenQuelle: undefined, bdIndex: null }; _c.set(m, c); } return c; }
+export function cache(m) { let c = _c.get(m); if (!c) { c = { map: new Map(), abs: null, posten: new Map(), ptag: new WeakMap(), postenQuelle: undefined, bdIndex: null, daById: null, nachtIds: null }; _c.set(m, c); } return c; }
+export const daByIdFuer = (m) => {
+  const c = cache(m);
+  if (!c.daById) {
+    const map = new Map();
+    const list = Array.isArray(m && m.dienstarten) ? m.dienstarten : [];
+    for (let i = 0; i < list.length; i += 1) {
+      const x = list[i];
+      if (x && !map.has(x.id)) map.set(x.id, x);
+    }
+    c.daById = map;
+  }
+  return c.daById;
+};
+const postenQuelleFuer = (m) => {
+  const c = cache(m);
+  if (c.postenQuelle === undefined) {
+    const pq = new Map();
+    const list = Array.isArray(m && m.dienstarten) ? m.dienstarten : [];
+    for (let i = 0; i < list.length; i += 1) {
+      const x = list[i];
+      if (x && x.posten && x.quelle && !pq.has(x.quelle)) pq.set(x.quelle, x);
+    }
+    c.postenQuelle = pq;
+  }
+  return c.postenQuelle;
+};
+const EXTERN_RES = Object.freeze({ dienstId: null, plan: null, abweichung: null, abwesenheit: null, quelle: "extern" });
+const PLAN_FLYWEIGHT = new Map();
+const planFlyweight = (plan) => {
+  let r = PLAN_FLYWEIGHT.get(plan);
+  if (!r) {
+    r = Object.freeze({ dienstId: plan, plan, abweichung: null, abwesenheit: null, quelle: "plan" });
+    if (PLAN_FLYWEIGHT.size > 512) PLAN_FLYWEIGHT.clear();
+    PLAN_FLYWEIGHT.set(plan, r);
+  }
+  return r;
+};
 const bdIndexFuer = (m) => { const c = cache(m); if (!c.bdIndex) c.bdIndex = bereitschaftIndex(m); return c.bdIndex; };
 export function memo(m, k, fn) { const c = cache(m); if (c.map.has(k)) return c.map.get(k); const v = fn(); c.map.set(k, v); return v; }
 /**
@@ -94,8 +131,18 @@ export function personTag(m, p, d) {
   const sicht = m.sichtEntwuerfe || null;
   const entwurf = !!(aktiv && sicht && istEntwurfstag(m, d, sicht.heute));
   const sm = aktiv && !entwurf ? schichtmodellWirkungAm(d, m) : false;
-  const ab = aktiv && !entwurf && m.abweichungen ? m.abweichungen[`${p.id}|${d}`] : undefined;
-  const abw = aktiv ? abwesenheitAm(m, p.id, d) : null;
+  const abMap = m.abweichungen;
+  const ab = aktiv && !entwurf && abMap ? abMap[`${p.id}|${d}`] : undefined;
+  let abw = null;
+  if (aktiv) {
+    const l = absIdx(m).get(p.id);
+    if (l) {
+      for (let i = 0; i < l.length; i += 1) {
+        const a = l[i];
+        if (a.von <= d && a.bis >= d && (!abw || abwArt(a.art).rang > abwArt(abw.art).rang)) abw = a;
+      }
+    }
+  }
   let jeTag = c.ptag.get(p);
   if (jeTag) {
     const hit = jeTag.get(d);
@@ -106,7 +153,7 @@ export function personTag(m, p, d) {
   }
   let res;
   if (!aktiv) {
-    res = { dienstId: null, plan: null, abweichung: null, abwesenheit: null, quelle: "extern" };
+    res = EXTERN_RES;
   } else if (entwurf) {
     res = { dienstId: null, plan: null, abweichung: null, abwesenheit: abw, quelle: "entwurf" };
   } else {
@@ -117,18 +164,13 @@ export function personTag(m, p, d) {
     const plan = planDienst(m, p, d, eid);
     let basis = ab !== undefined ? (ab === "-" ? null : ab) : plan;
     if (ab === undefined && plan) {
-      if (c.postenQuelle === undefined) {
-        const pq = new Map();
-        for (const x of Array.isArray(m.dienstarten) ? m.dienstarten : []) {
-          if (x && x.posten && x.quelle && !pq.has(x.quelle)) pq.set(x.quelle, x);
-        }
-        c.postenQuelle = pq;
-      }
-      const po = c.postenQuelle.get(plan);
+      const po = postenQuelleFuer(m).get(plan);
       if (po && postenBesatzung(m, eid, d, po.id).has(p.id)) basis = po.id;
     }
-    res = { dienstId: abw ? null : basis, plan, abweichung: ab !== undefined ? ab : null, abwesenheit: abw,
-      quelle: ab !== undefined ? "abweichung" : "plan" };
+    res = ab === undefined && !abw && basis === plan
+      ? planFlyweight(plan)
+      : { dienstId: abw ? null : basis, plan, abweichung: ab !== undefined ? ab : null, abwesenheit: abw,
+        quelle: ab !== undefined ? "abweichung" : "plan" };
   }
   jeTag.set(d, { aktiv, entwurf, sm, ab, abw, res });
   return res;
@@ -282,14 +324,70 @@ export function istStunden(m, p, ym) {
    anderes und gilt hier ausdrücklich nicht.
    -------------------------------------------------------------------------- */
 /** `genug`: höchstens bis zu dieser Zahl zählen (die Vorsorgeprüfung fragt nur, ob die Schwelle erreicht ist). */
-export function nachtTageImJahr(m, p, jahr, genug = Infinity) {
+export function nachtTageImJahr(m, p, jahr, genug = Infinity, abwVonPerson = undefined) {
   return memo(m, `nt|${p.id}|${jahr}|${genug}`, () => {
+    const c = cache(m);
+    if (!c.nachtIds) {
+      const s = new Set();
+      const list = Array.isArray(m && m.dienstarten) ? m.dienstarten : [];
+      for (let i = 0; i < list.length; i += 1) {
+        const da = list[i];
+        if (da && da.form !== "ruf" && istNachtdienst(da)) s.add(da.id);
+      }
+      c.nachtIds = s;
+    }
+    const nachtIds = c.nachtIds;
+    if (nachtIds.size === 0) return 0;
+    const hatPosten = postenQuelleFuer(m).size > 0;
+    const abMap = m.abweichungen;
+    const abwListe = absIdx(m).get(p.id);
+    const sicht = m.sichtEntwuerfe || null;
+    const start = `${jahr}-01-01`;
+    const ende = `${jahr}-12-31`;
+    const hatFolge = !!(m.zyklus && Array.isArray(m.zyklus.tage) && m.zyklus.tage.length && typeof m.anker === "string");
+    const hatWirkung = schichtmodellWirkungAm(start, m) || schichtmodellWirkungAm(ende, m);
+    /* Schneller Exaktpfad: ohne Posten, ohne Schichtfolge, ohne Planwirkung und ohne Server-Folge können
+       Nachtdienste ausschließlich aus den Abweichungen dieser Person stammen (kein 365-Tage-Scan nötig). */
+    if (!hatPosten && !hatFolge && !hatWirkung && !hatServerFolge(p) && abwVonPerson !== undefined) {
+      if (!abwVonPerson || abwVonPerson.size === 0) return 0;
+      let n = 0;
+      for (const [d, ab] of abwVonPerson) {
+        if (n >= genug) break;
+        if (d < start || d > ende || !ab || ab === "-" || !nachtIds.has(ab)) continue;
+        if (!imDienst(p, d)) continue;
+        if (sicht && istEntwurfstag(m, d, sicht.heute)) continue;
+        if (abwListe) {
+          let abwesend = false;
+          for (let i = 0; i < abwListe.length; i += 1) {
+            const a = abwListe[i];
+            if (a.von <= d && a.bis >= d) { abwesend = true; break; }
+          }
+          if (abwesend) continue;
+        }
+        n++;
+      }
+      return n;
+    }
     let n = 0;
-    for (let d = `${jahr}-01-01`; d <= `${jahr}-12-31` && n < genug; d = addDays(d, 1)) {
-      const t = personTag(m, p, d);
-      if (t.abwesenheit || !t.dienstId) continue;
-      const da = m.dienstarten.find((x) => x.id === t.dienstId);
-      if (da && da.form !== "ruf" && istNachtdienst(da)) n++;
+    for (let d = start; d <= ende && n < genug; d = addDays(d, 1)) {
+      if (hatPosten) {
+        const t = personTag(m, p, d);
+        if (!t.abwesenheit && t.dienstId && nachtIds.has(t.dienstId)) n++;
+        continue;
+      }
+      if (!imDienst(p, d)) continue;
+      if (sicht && istEntwurfstag(m, d, sicht.heute)) continue;
+      if (abwListe) {
+        let abwesend = false;
+        for (let i = 0; i < abwListe.length; i += 1) {
+          const a = abwListe[i];
+          if (a.von <= d && a.bis >= d) { abwesend = true; break; }
+        }
+        if (abwesend) continue;
+      }
+      const ab = abwVonPerson !== undefined ? (abwVonPerson ? abwVonPerson.get(d) : undefined) : (abMap ? abMap[`${p.id}|${d}`] : undefined);
+      const did = ab !== undefined ? (ab === "-" ? null : ab) : planDienst(m, p, d, einheitAm(p, d));
+      if (did && nachtIds.has(did)) n++;
     }
     return n;
   });

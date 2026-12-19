@@ -1,4 +1,5 @@
 /* WP-39: aus src/App.jsx herausgeloest (Text unveraendert). */
+import { useRef, useState } from "react";
 import { Sheet } from "../ui/leisten.jsx";
 import { Leer, Btn } from "../ui/bausteine.jsx";
 import { C } from "../farben.js";
@@ -32,6 +33,21 @@ export function bestaetigungsInhalt(n, m) {
 export function Nachrichten({ sitz, akt, onClose }) {
   const m = sitz.mandant;
   const meine = meineMitteilungen(m, sitz.person.id);
+  const [entscheideId, setEntscheideId] = useState(null);
+  const entscheideRef = useRef(null);
+  const entscheiden = async (id, ausfuehren) => {
+    if (entscheideRef.current !== null) return;
+    entscheideRef.current = id;
+    setEntscheideId(id);
+    try {
+      await ausfuehren();
+    } catch {
+      /* Fehler meldet akt.planMitteilungEntscheiden; Sperre im finally sicher freigeben. */
+    } finally {
+      entscheideRef.current = null;
+      setEntscheideId(null);
+    }
+  };
   return (
     <Sheet open onClose={onClose} titel="Mitteilungen" width={600}>
       {meine.length === 0
@@ -42,7 +58,7 @@ export function Nachrichten({ sitz, akt, onClose }) {
           {meine.map((n) => (
             <div key={n.id} className="karte" style={{ padding: 14, marginBottom: 9,
               borderLeft: `3px solid ${n.gelesen ? "transparent" : n.art === "warn" ? C.warn : C.accent}` }}>
-              <div style={{ display: "flex", justifyContent: "space-between", gap: 10, alignItems: "flex-start" }}>
+              <div style={{ display: "flex", justifyContent: "space-between", gap: 10, alignItems: "flex-start", flexWrap: "wrap" }}>
                 <div style={{ fontSize: 14, fontWeight: n.gelesen ? 500 : 650 }}>{n.titel}</div>
                 <span style={{ fontSize: 11.5, color: C.dimmer, whiteSpace: "nowrap", ...NUM }}>{n.zeit}</span>
               </div>
@@ -68,8 +84,8 @@ export function Nachrichten({ sitz, akt, onClose }) {
               })()}
               {aufgabeOffen(n, m) && akt.planMitteilungEntscheiden && (
                 <div style={{ display: "flex", gap: 8, flexWrap: "wrap", marginTop: 10, alignItems: "center" }}>
-                  <Btn size="sm" onClick={() => akt.planMitteilungEntscheiden(n.id, "bestaetigen")}>Bestätigen und verbindlich mitteilen</Btn>
-                  <Btn size="sm" kind="quiet" title={VERWERFEN_HINWEIS} onClick={() => akt.planMitteilungEntscheiden(n.id, "verwerfen")}>Mitteilung verwerfen</Btn>
+                  <Btn size="sm" disabled={entscheideId !== null} onClick={() => entscheiden(n.id, () => akt.planMitteilungEntscheiden(n.id, "bestaetigen"))}>Bestätigen und verbindlich mitteilen</Btn>
+                  <Btn size="sm" kind="quiet" disabled={entscheideId !== null} title={VERWERFEN_HINWEIS} onClick={() => entscheiden(n.id, () => akt.planMitteilungEntscheiden(n.id, "verwerfen"))}>Mitteilung verwerfen</Btn>
                   <span style={{ fontSize: 12, color: C.dimmer }}>{VERWERFEN_HINWEIS}</span>
                 </div>)}
             </div>))}

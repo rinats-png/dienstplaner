@@ -226,8 +226,10 @@ input:not([type=checkbox]):not([type=radio]),select,textarea{background:var(--fe
 .zyklus-box{display:grid; gap:12px; align-content:center}
 .zyklus{margin:0; padding:20px 22px}
 .zyklus-leiste{list-style:none; margin:0; padding:0; display:flex; flex-wrap:wrap; gap:6px; min-height:48px}
-.zyklus-leiste li{flex:var(--n) 1 4.6rem; display:grid; place-items:center; min-width:0; border-radius:12px; font-weight:600; font-size:.8125rem; padding:6px 2px;
+.zyklus-leiste li{flex:1 1 4.6rem; display:grid; place-items:center; min-width:0; border-radius:12px; font-weight:600; font-size:.8125rem; padding:6px 2px;
   text-align:center; line-height:1.2}
+.zyklus-leiste .n2{flex-grow:2}
+.zyklus-leiste .n5{flex-grow:5}
 .zyklus-leiste .zF{background:var(--fruh-flaeche); color:var(--fruh-text)}
 .zyklus-leiste .zS{background:var(--spat-flaeche); color:var(--spat-text)}
 .zyklus-leiste .zN{background:var(--nacht-flaeche); color:var(--nacht-text)}

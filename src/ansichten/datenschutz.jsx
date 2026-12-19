@@ -1,5 +1,5 @@
 /* WP-39: aus src/App.jsx herausgeloest (Text unveraendert). */
-import { useState, useMemo } from "react";
+import { useState, useMemo, useRef } from "react";
 import { LoeschlaufNachweise } from "../komponenten/einsatz-auswertung.jsx";
 import { vorschau as loeschVorschau, FRIST_GRENZEN, PLANDATEN_MINDEST, LOHNUNTERLAGEN_RECHTSSTATUS } from "../aufbewahrung.js";
 import { heute, fDatum } from "../lib/datum.js";
@@ -66,6 +66,8 @@ function LohnFrist({ wert, zurueck, akt }) {
 export function Datenschutz({ sitz, akt }) {
   const m = sitz.mandant;
   const [pid, setPid] = useState("");
+  const [sichert, setSichert] = useState(false);
+  const sichertRef = useRef(false);
   /* F23: Löschlauf je Kategorie (nur, wenn der Server es anbietet); Vorgabe: alle. */
   const [wahl, setWahl] = useState([...WAHL_KATEGORIEN]);
   const kategorien = auswertungAn("loeschlaufKategorien");
@@ -75,7 +77,7 @@ export function Datenschutz({ sitz, akt }) {
   const f = v.stichtage.fristen;
 
   const Posten = ({ zahl, was, ab }) => (
-    <div style={{ display: "flex", alignItems: "baseline", gap: 10, padding: "7px 0",
+    <div style={{ display: "flex", alignItems: "baseline", gap: 10, flexWrap: "wrap", padding: "7px 0",
       borderBottom: `1px solid ${C.lineSoft}` }}>
       <span style={{ fontSize: 15, fontWeight: 640, minWidth: 44, textAlign: "right",
         color: zahl ? C.text : C.dim, ...NUM }}>{zahl}</span>
@@ -126,7 +128,14 @@ export function Datenschutz({ sitz, akt }) {
                 <div style={{ display: "flex", gap: 10, flexWrap: "wrap", marginTop: 14 }}>
                   <Btn kind="danger" disabled={kategorien && wahl.length === 0}
                     onClick={() => akt.loeschlauf(kategorien ? wahl : undefined)}>Löschlauf ausführen</Btn>
-                  <Btn kind="quiet" onClick={async () => { await akt.sicherungAnlegen(); }}>Vorher sichern</Btn>
+                  <Btn kind="quiet" disabled={sichert} onClick={async () => {
+                    if (sichertRef.current) return;
+                    sichertRef.current = true;
+                    setSichert(true);
+                    try { await akt.sicherungAnlegen(); }
+                    catch { /* Fehler meldet akt.sicherungAnlegen über Toast/Banner */ }
+                    finally { sichertRef.current = false; setSichert(false); }
+                  }}>Vorher sichern</Btn>
                 </div>
               </div>)}
           </div>
@@ -135,7 +144,7 @@ export function Datenschutz({ sitz, akt }) {
             <div>
               <Lab style={{ marginBottom: 8 }}>Einzeln anonymisieren</Lab>
               {v.personen.map((p) => (
-                <div key={p.id} className="karte-still" style={{ display: "flex", alignItems: "center", gap: 12,
+                <div key={p.id} className="karte-still" style={{ display: "flex", alignItems: "center", gap: 12, flexWrap: "wrap",
                   padding: "10px 13px", marginBottom: 7, borderRadius: "var(--r)" }}>
                   <span style={{ fontSize: 13.5, flex: 1 }}>{p.nachname}, {p.vorname}</span>
                   <span style={{ fontSize: 12, color: C.dim, ...NUM }}>ausgetreten {fDatum(p.austritt)}</span>

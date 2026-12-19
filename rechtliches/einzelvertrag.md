@@ -1,6 +1,6 @@
 # Einzelvertrag (Bestellformular) mit Anlage S — Service- und Supportbeschreibung
 
-**Status: ENTWURF — nicht unterzeichnen; wird in der Anwendung nicht angezeigt und Kunden nicht angeboten, liegt aber im öffentlichen Repository.** Revision R3.2, Stand 2026-12-11 (R3: 2026-12-09). KI-gestützt vorbereiteter Arbeitsentwurf: keine Rechtsberatung, kein Kanzleigutachten, keine anwaltliche Prüfung, keine Rechtsfreigabe. Der Entwurf ergänzt die AGB (`agb.md` § 1 Abs. 3, § 3 Abs. 2) nur so weit, wie diese einen Einzelvertrag voraussetzen. Preise, Laufzeiten und Konditionen werden nicht erfunden; sie stehen als `[ZU_KLAEREN: …]` (Kennungen B-nn wie in `agb.md`), Angaben des Kunden als `[vom Kunden auszufüllen: …]`. Solange eine `[ZU_KLAEREN`-Marke steht, ist der Entwurf nicht verwendbar. Die Website kündigt an, dass Konditionen im Einzelvertrag vereinbart werden.
+**Status: ENTWURF — nicht unterzeichnen; wird in der Anwendung nicht angezeigt und Kunden nicht angeboten, liegt aber im öffentlichen Repository.** Revision R3.3, Stand 2026-12-19 (R3.2: 2026-12-11, R3: 2026-12-09). KI-gestützt vorbereiteter Arbeitsentwurf: keine Rechtsberatung, kein Kanzleigutachten, keine anwaltliche Prüfung, keine Rechtsfreigabe. Der Entwurf ergänzt die AGB (`agb.md` § 1 Abs. 3, § 3 Abs. 2) nur so weit, wie diese einen Einzelvertrag voraussetzen. Preise, Laufzeiten und Konditionen werden nicht erfunden; sie stehen als `[ZU_KLAEREN: …]` (Kennungen B-nn wie in `agb.md`), unbestätigte Werte der opt-in Preisversion `2026-12-19` als `TODO_BETREIBERAUFTRAG_2026_12_19`, Angaben des Kunden als `[vom Kunden auszufüllen: …]`. Solange eine `[ZU_KLAEREN`-Marke steht, ist der Entwurf nicht verwendbar. Die Website kündigt an, dass Konditionen im Einzelvertrag vereinbart werden.
 
 ## Teil 1 — Bestellformular
 
@@ -11,9 +11,11 @@
 | Punkt | Vereinbarung |
 |---|---|
 | Vertragsbeginn | [vom Kunden auszufüllen: Datum] |
-| Gebuchter Tarif und Standorte | [vom Kunden auszufüllen: Tarif, Zahl der Standorte] nach Preisblatt [ZU_KLAEREN: B-15] |
-| Branchenpakete und Module | [vom Kunden auszufüllen: nur Module, deren Fachabnahme vorliegt (AVV Anlage 3)] |
-| Entgelt und Zahlungsziel | [ZU_KLAEREN: B-15 Preisblatt; B-16 Zahlungsziel (AGB § 4)] |
+| Gebuchter Tarif und Standorte | [vom Kunden auszufüllen: Tarif, Zahl der Standorte, gewählte Preisversion] nach Preisblatt [ZU_KLAEREN: B-15]. Opt-in `2026-12-19`: Basis 79 € (1 Standort, bis 100 aktive MA, 2 Planer), Enterprise 379 € (4 Standorte, bis 500 aktive MA, 6 Planer, 2 Inklusivpakete); Business/Pro, MA-Grenze Business/Pro, Zusatz-Planer, Standortstaffel, Jahresrabatt-%: `TODO_BETREIBERAUFTRAG_2026_12_19`. Großkunden (> 500 aktive MA oder > 4 Standorte): individuelles Angebot. |
+| Branchenpakete und Module | [vom Kunden auszufüllen: nur Module, deren Fachabnahme vorliegt (AVV Anlage 3)]; Paket Klinik enthält Pflege ohne Doppelberechnung (0,00 €). |
+| Individuelle Rabatte / Aktionen / KI-Guthaben | [vom Kunden auszufüllen, falls vereinbart: Prozentnachlass, Freimonate, befristetes Aktionspaket, Erweiterung oder KI-Guthaben — nicht rückwirkend, Aktionspaket verdrängt keinen Enterprise-Inklusivplatz (AGB § 4 Abs. 5)]. |
+| Entgelt und Zahlungsziel | [ZU_KLAEREN: B-15 Preisblatt; B-16 Zahlungsziel und ggf. Rücklastschriftregelung (AGB § 4 Abs. 7–8)]. |
+| Einrichtungshilfe (optional) | kundengenehmigter Einrichtungszugriff max. 4 Stunden, jederzeit widerrufbar, Übernahme nur nach Bestätigung (AGB § 7 Abs. 8): ☐ nicht beantragt / ☐ gesondert über CENTRIC genehmigen. |
 | Laufzeit und Kündigung | [ZU_KLAEREN: B-17 (AGB § 5 Abs. 2)] |
 | Ansprechperson des Kunden (AGB § 7 Abs. 1) | [vom Kunden auszufüllen] |
 | Meldeweg für Sicherheitsvorfälle (AGB § 7 Abs. 6, AVV § 9) | [ZU_KLAEREN: B-11] |

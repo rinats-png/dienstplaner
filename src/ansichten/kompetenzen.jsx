@@ -216,7 +216,7 @@ export function Kompetenzen({ sitz, akt, liste: register = BRANCHENMODULE, start
             <Field label="Grundlage" hint="Woraus folgt der Vorbehalt?">
               <Inp value={aufgabe.grundlage || ""}
                 onChange={(e) => setAufgabe({ ...aufgabe, grundlage: e.target.value })} /></Field>
-            <div style={{ display: "grid", gridTemplateColumns: "2fr 1fr", gap: 13 }}>
+            <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(140px, 1fr))", gap: 13 }}>
               <Field label="Wer darf sie ausüben?"
                 hint="Ohne Qualifikation lässt sich nicht prüfen, ob jemand im Dienst ist, der es darf.">
                 <Sel value={aufgabe.qualifikationId || ""}
@@ -241,7 +241,7 @@ export function Kompetenzen({ sitz, akt, liste: register = BRANCHENMODULE, start
                 })}
               </div>
             </div>
-            <div style={{ display: "flex", gap: 10, justifyContent: "space-between", marginTop: 6 }}>
+            <div style={{ display: "flex", gap: 10, justifyContent: "space-between", flexWrap: "wrap", marginTop: 6 }}>
               <Btn kind="danger" onClick={() => { akt.loescheAufgabe(aufgabe.id); setAufgabe(null); }}>Löschen</Btn>
               <div style={{ display: "flex", gap: 10 }}>
                 <Btn kind="quiet" onClick={() => setAufgabe(null)}>Abbrechen</Btn>
@@ -275,7 +275,7 @@ export function Kompetenzen({ sitz, akt, liste: register = BRANCHENMODULE, start
                     <option key={x.id} value={x.id}>{x.name}{x.kennung ? ` (${x.kennung})` : ""}</option>))}
                 </Sel></Field>)}
 
-            <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 13 }}>
+            <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(150px, 1fr))", gap: 13 }}>
               <Field label="Freigebende Stelle" hint="Wer darf sie erteilen?">
                 <Inp value={neu.freigabeStelle || ""}
                   onChange={(e) => setNeu({ ...neu, freigabeStelle: e.target.value })}

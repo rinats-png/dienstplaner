@@ -151,7 +151,7 @@ export function BedarfJeEinheit({ sitz, akt }) {
                   {m.dienstarten.map((d) => (
                     <div key={d.id}>
                       <Lab style={{ marginBottom: 6 }}>{d.name}</Lab>
-                      <div style={{ display: "grid", gridTemplateColumns: "repeat(4,1fr)", gap: 8 }}>
+                      <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit,minmax(min(100%,72px),1fr))", gap: 8 }}>
                         {MINDEST_TAGE.map(([k, l]) => (
                           <Field key={k} label={l}><Inp type="number" min={0} max={BEDARF_MAX} value={(werte[d.id] || {})[k] || ""}
                             aria-label={`${e.name || e.id}, ${d.name}, ${l}`}
@@ -273,7 +273,7 @@ export function Dienstarten({ sitz, akt }) {
                   {Object.entries(d.mindestQual).filter(([, n]) => n > 0).map(([qid, n]) => {
                     const q = m.qualifikationen.find((x) => x.id === qid);
                     return <Pill key={qid} size="sm" tone="accent">davon {n} × {q ? q.kurz : qid}</Pill>; })}</div>)}
-              <div style={{ display: "flex", gap: 9, marginTop: 18, alignItems: "center" }}>
+              <div style={{ display: "flex", gap: 9, marginTop: 18, alignItems: "center", flexWrap: "wrap" }}>
                 <span style={{ fontSize: 11.5, color: C.dimmer, ...NUM }}>
                   {verwendet > 0 ? `${verwendet}× verwendet` : "nicht verwendet"}</span>
                 {/* Löschen bleibt (in der Referenz nicht gezeigt, Abweichung in design.json), aber leise: Text in der
@@ -303,7 +303,7 @@ export function Dienstarten({ sitz, akt }) {
             <Field label="Kürzel" hint="Erscheint im Plan."><Inp value={f.kurz} maxLength={3}
               onChange={(e) => setF({ ...f, kurz: e.target.value.toUpperCase() })} /></Field>
           </div>
-          <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr 1fr", gap: 13 }}>
+          <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit,minmax(min(100%,110px),1fr))", gap: 13 }}>
             <Field label="Beginn"><Inp type="time" value={f.start} onChange={(e) => setF({ ...f, start: e.target.value })} /></Field>
             <Field label="Ende" hint="Früher als der Beginn bedeutet Folgetag."><Inp type="time" value={f.ende} onChange={(e) => setF({ ...f, ende: e.target.value })} /></Field>
             <Field label="Pause in Minuten"><Inp type="number" min={0} value={f.pause || 0} onChange={(e) => setF({ ...f, pause: Number(e.target.value) })} /></Field>
@@ -362,7 +362,7 @@ export function Dienstarten({ sitz, akt }) {
           {(f.form === "ruf" || f.form === "bereitschaft") && (
             <div className="karte-still" style={{ padding: 16, borderRadius: "var(--r)" }}>
               <Lab style={{ marginBottom: 12 }}>Ausgestaltung der Bereitschaft</Lab>
-              <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr 1fr", gap: 13 }}>
+              <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit,minmax(min(100%,140px),1fr))", gap: 13 }}>
                 <Field label="Aufenthalt" hint={aufenthaltVon(f.aufenthalt).text}>
                   <Sel value={f.aufenthalt || dienstform(f.form).aufenthalt || "frei"}
                     onChange={(e) => setF({ ...f, aufenthalt: e.target.value })}>

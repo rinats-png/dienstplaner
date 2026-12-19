@@ -9,6 +9,7 @@ import { BEREICHE as PPUGV_BEREICHE, bereichVon as ppugvBereich } from "../ppugv
 import { darf } from "../lib/berechtigung.js";
 import { ppugvZeilen } from "../lib/planhilfen.js";
 import { Therapieminuten } from "./therapieminuten.jsx";
+import { Scrollbereich } from "../ui/scrollbereich.jsx";
 import { UntergrenzenUebersicht } from "../komponenten/uebersichten.jsx";
 
 
@@ -70,11 +71,11 @@ export function Untergrenzen({ sitz, akt, ym }) {
         <Card>
           <CardHead right={<Lab>Belegung eintragen, auch nachträglich</Lab>}>
             {MON[Number(ym.slice(5)) - 1]} {ym.slice(0, 4)}</CardHead>
-          <div style={{ overflowX: "auto" }}>
+          <Scrollbereich label="Pflegepersonaluntergrenzen, Tabelle je Tag und Schicht">
             <table className="raster" style={{ minWidth: 640 }}>
               <thead><tr>
                 {["Tag", "Schicht", "Patienten", "Fachkräfte", "Hilfskräfte", "Nötig", "Urteil"].map((h) => (
-                  <th key={h} style={{ whiteSpace: "nowrap" }}>{h}</th>))}
+                  <th key={h} scope="col" style={{ whiteSpace: "nowrap" }}>{h}</th>))}
               </tr></thead>
               <tbody>
                 {zeilen.map((z) => (
@@ -107,7 +108,7 @@ export function Untergrenzen({ sitz, akt, ym }) {
                   </tr>))}
               </tbody>
             </table>
-          </div>
+          </Scrollbereich>
         </Card>
       </>))}
     </div>);

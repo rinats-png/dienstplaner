@@ -48,7 +48,7 @@ export function Wunschdienste({ sitz, akt, personId, onClose }) {
 
       <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 16 }}>
         <Btn size="sm" onClick={() => shift(-1)} aria-label="Vorheriger Monat"><Icon n="chevron-links" size={16} /></Btn>
-        <span style={{ fontSize: 16, fontWeight: 620 }}>{MON[mo - 1]} {y}</span>
+        <span style={{ fontSize: 16, fontWeight: 620 }} aria-live="polite">{MON[mo - 1]} {y}</span>
         <Btn size="sm" onClick={() => shift(1)} aria-label="Nächster Monat"><Icon n="chevron-rechts" size={16} /></Btn>
       </div></>)}
 

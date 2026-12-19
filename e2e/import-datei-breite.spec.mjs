@@ -558,11 +558,11 @@ test.describe.serial("Dateiimport im Browser: Breite der IMP-8-Fälle (1024x768)
       `BR-0701;Tel-Eins-${MK};Tea;${E};${t1.de};19,5`, `BR-0702;Tel-Zwei-${MK};Tim;${E};;30`]));
     await expect(zeile(blatt, `Tel-Eins-${MK}, Tea`)).toBeVisible();
     expect(await ueberlauf(), "Prüfen: kein waagrechtes Scrollen").toBeLessThanOrEqual(1);
-    await axePruefen(page, testInfo, "import-datei-pruefen");
+    await axePruefen(page, testInfo, "import-datei-breite-pruefen");
     await blatt.getByRole("button", { name: "Vorschau erstellen" }).click();
     await expect(blatt.getByText("Wird neu angelegt")).toBeVisible();
     expect(await ueberlauf(), "Vorschau: kein waagrechtes Scrollen").toBeLessThanOrEqual(1);
-    await axePruefen(page, testInfo, "import-datei-vorschau");
+    await axePruefen(page, testInfo, "import-datei-breite-vorschau");
     await expect(kennzahl(blatt, "Neu")).toHaveText("Neu2");
     await blatt.getByRole("checkbox", { name: /Ich habe die Vorschau geprüft/ }).check();
     await blatt.getByRole("button", { name: "Jetzt übernehmen" }).click();

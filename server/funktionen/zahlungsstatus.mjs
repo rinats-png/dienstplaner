@@ -27,8 +27,10 @@ import { sitzungsRaumTor } from "../lib/loeschbuch.mjs";
 import { wirksameRolle, sitzungsRolleBekannt } from "../lib/rechte.mjs";
 import { rollenSitzungOhneFaktor } from "../lib/betreiber-zweifaktor.mjs";
 import { sitzungBeenden, merkmalAus } from "../lib/sitzungen.mjs";
-import { bremse, kennungPerson, zuVielAntwort, protokoll } from "../lib/schutz.mjs";
+import { bremse, kennungPerson, herkunftErlaubt, zuVielAntwort, protokoll } from "../lib/schutz.mjs";
+import { zuTief, zuTiefRumpf } from "../lib/rumpftiefe.mjs";
 import { testrechnungSummenBerechnen, testrechnungHtmlErzeugen } from "../lib/testrechnung-html.mjs";
+import { qaBetreiberRaum, qaRaumMandanten } from "../lib/qa-raum.mjs";
 
 export const ZAHLUNG_SCHLUESSEL = "zahlung:zustand";
 export const ZAHLUNG_VERSION = 1;
@@ -71,8 +73,30 @@ const STEUERZEICHEN_RE = /[\u0000-\u0008\u000B\u000C\u000E-\u001F\u007F]/; // es
 
 const jsonAntwort = (d, status = 200) => new Response(JSON.stringify(d), {
   status,
-  headers: { "content-type": "application/json; charset=utf-8", "cache-control": "no-store" },
+  headers: {
+    "content-type": "application/json; charset=utf-8",
+    "cache-control": "no-store",
+    "x-content-type-options": "nosniff",
+  },
 });
+const VERBOTENE_SCHLUESSEL = new Set(["__proto__", "constructor", "prototype"]);
+function hatVerbotenenSchluessel(wert) {
+  if (!wert || typeof wert !== "object") return false;
+  const stapel = [wert];
+  while (stapel.length) {
+    const x = stapel.pop();
+    if (Array.isArray(x)) {
+      for (const k of x) if (k && typeof k === "object") stapel.push(k);
+    } else {
+      for (const k of Object.keys(x)) {
+        if (VERBOTENE_SCHLUESSEL.has(k)) return true;
+        const v = x[k];
+        if (v && typeof v === "object") stapel.push(v);
+      }
+    }
+  }
+  return false;
+}
 
 const storeStandard = () => getStore({ name: "centric", consistency: "strong" });
 const neueId = (prefix) => `${prefix}_${randomBytes(6).toString("hex")}`;
@@ -222,6 +246,7 @@ export function rechnungValidieren(eingabe, { urheber = "betreiber", jetztIso = 
   if (!datumGueltig(datum)) return { ok: false, fehler: "Rechnungsdatum muss JJJJ-MM-TT sein." };
   const faelligAm = eingabe.faelligAm ? String(eingabe.faelligAm).trim() : datum;
   if (!datumGueltig(faelligAm)) return { ok: false, fehler: "Fälligkeitsdatum muss JJJJ-MM-TT sein." };
+  if (faelligAm < datum) return { ok: false, fehler: "Fälligkeitsdatum darf nicht vor dem Rechnungsdatum liegen." };
   const abrechnungsMonat = eingabe.abrechnungsMonat ? String(eingabe.abrechnungsMonat).trim() : datum.slice(0, 7);
   if (!monatGueltig(abrechnungsMonat)) return { ok: false, fehler: "abrechnungsMonat muss JJJJ-MM sein." };
 
@@ -278,12 +303,16 @@ export function rechnungValidieren(eingabe, { urheber = "betreiber", jetztIso = 
 }
 
 async function rumpfLesen(req) {
+  const cl = Number(req.headers.get("content-length"));
+  if (Number.isFinite(cl) && cl > RUMPF_MAX_BYTES) return { zuGross: true };
   const roh = await req.text();
   if (Buffer.byteLength(roh, "utf8") > RUMPF_MAX_BYTES) return { zuGross: true };
   if (!roh.trim()) return { daten: {} };
   try {
     const daten = JSON.parse(roh);
+    if (zuTief(daten)) return { fehlerAntwort: jsonAntwort(zuTiefRumpf(), 400) };
     if (!istObjekt(daten)) return { fehler: "JSON-Objekt erwartet." };
+    if (hatVerbotenenSchluessel(daten)) return { fehler: "Unzulässiger Schlüssel." };
     return { daten };
   } catch {
     return { fehler: "Ungültiges JSON." };
@@ -294,7 +323,12 @@ async function sitzungAufloesen(req, store) {
   const s = (await arbeitssitzungLesen(req, { store })).sitzung;
   if (!s) return { fehler: jsonAntwort({ fehler: "Nicht angemeldet." }, 401) };
   if (s.rolle === "betreiber") {
-    return { sitzung: s, istBetreiber: true, mandantId: null, rolle: "betreiber" };
+    if (s.demo === true || s.nurSicherung === true || s.intelligence === true || s.platzhalter === true) {
+      return { fehler: jsonAntwort({ fehler: "Keine Berechtigung." }, 403) };
+    }
+    const qaRaum = qaBetreiberRaum(s);
+    const qaMandanten = qaRaum ? await qaRaumMandanten(store, qaRaum) : null;
+    return { sitzung: s, istBetreiber: true, mandantId: null, rolle: "betreiber", qaRaum, qaMandanten };
   }
   const tor = await sitzungsRaumTor(store, s);
   if (tor) return { fehler: tor };
@@ -332,14 +366,18 @@ export async function zahlungsstatusBehandeln(req, optionen = {}) {
     "/api/zahlungsstatus/rechnung-html",
   ]);
   if (!bekanntePfade.has(pfad)) return jsonAntwort({ fehler: "Unbekannter Pfad." }, 404);
+  if (req.method !== "GET" && !herkunftErlaubt(req)) {
+    return jsonAntwort({ fehler: "Diese Anfrage kommt nicht von der Anwendung." }, 403);
+  }
 
   try {
     const auth = await sitzungAufloesen(req, store);
     if (auth.fehler) return auth.fehler;
-    const { sitzung: s, istBetreiber, mandantId: eigeneMandantId } = auth;
+    const { sitzung: s, istBetreiber, mandantId: eigeneMandantId, qaMandanten = null } = auth;
     const urheber = benutzerBezeichner(s);
+    const mandantErlaubt = (id) => !qaMandanten || qaMandanten.has(id);
 
-    const bz = await bremse("zahlungsstatus", kennungPerson(s));
+    const bz = await bremse(req.method === "GET" ? "zahlungsstatus" : "schreiben", kennungPerson(s));
     if (!bz.frei) return zuVielAntwort(bz.wartet);
 
     /* ---------- GET /api/zahlungsstatus ---------- */
@@ -363,13 +401,17 @@ export async function zahlungsstatusBehandeln(req, optionen = {}) {
         return jsonAntwort({ mandantId: eigeneMandantId, rechnungen });
       }
 
+      if (filterMandant && qaMandanten && !qaMandanten.has(filterMandant)) {
+        return jsonAntwort({ fehler: "Zugriff auf fremden Mandanten nicht erlaubt." }, 403);
+      }
       const rechnungen = depot.rechnungen
+        .filter((r) => mandantErlaubt(r.mandantId))
         .filter((r) => !filterMandant || r.mandantId === filterMandant)
         .filter((r) => !filterStatus || r.status === filterStatus);
       return jsonAntwort({
         rechnungen,
         erlaubteAnbieter: ANBIETER,
-        audit: depot.audit.slice(-200).reverse(),
+        audit: depot.audit.filter((a) => !a.mandantId || mandantErlaubt(a.mandantId)).slice(-200).reverse(),
       });
     }
 
@@ -381,6 +423,9 @@ export async function zahlungsstatusBehandeln(req, optionen = {}) {
       const ziel = depot.rechnungen.find((r) => r.id === id || r.rechnungsNummer === id);
       if (!ziel) return jsonAntwort({ fehler: "Rechnung nicht gefunden." }, 404);
       if (!istBetreiber && ziel.mandantId !== eigeneMandantId) {
+        return jsonAntwort({ fehler: "Zugriff auf fremden Mandanten nicht erlaubt." }, 403);
+      }
+      if (istBetreiber && qaMandanten && !qaMandanten.has(ziel.mandantId)) {
         return jsonAntwort({ fehler: "Zugriff auf fremden Mandanten nicht erlaubt." }, 403);
       }
       const html = testrechnungHtmlErzeugen(ziel);
@@ -404,6 +449,7 @@ export async function zahlungsstatusBehandeln(req, optionen = {}) {
     /* ---------- POST /api/zahlungsstatus (Anlage oder Statuswechsel) ---------- */
     if (pfad === "/api/zahlungsstatus" && req.method === "POST") {
       const r = await rumpfLesen(req);
+      if (r.fehlerAntwort) return r.fehlerAntwort;
       if (r.zuGross) return jsonAntwort({ fehler: "Anfrage zu groß." }, 413);
       if (r.fehler) return jsonAntwort({ fehler: r.fehler }, 400);
 
@@ -419,9 +465,18 @@ export async function zahlungsstatusBehandeln(req, optionen = {}) {
         const hinweis = r.daten.hinweis !== undefined && String(r.daten.hinweis).trim() !== ""
           ? textSauber(String(r.daten.hinweis), 500)
           : null;
+        if (r.daten.hinweis !== undefined && String(r.daten.hinweis).trim() !== "" && hinweis === null) {
+          return jsonAntwort({ fehler: "Hinweis ist ungültig (max. 500 Zeichen)." }, 422);
+        }
+        if (r.daten.mahnstatus !== undefined && !MAHNSTATUS.includes(r.daten.mahnstatus)) {
+          return jsonAntwort({ fehler: `Ungültiger Mahnstatus. Erlaubt: ${MAHNSTATUS.join(", ")}.` }, 422);
+        }
         const erg = await zahlungAendern(store, (depot) => {
           const ziel = depot.rechnungen.find((x) => x.id === id);
           if (!ziel) return { ok: false, status: 404, fehler: "Rechnung nicht gefunden." };
+          if (qaMandanten && !qaMandanten.has(ziel.mandantId)) {
+            return { ok: false, status: 403, fehler: "Zugriff auf fremden Mandanten nicht erlaubt." };
+          }
           if (!statusUebergangErlaubt(ziel.status, neuerStatus)) {
             return {
               ok: false,
@@ -455,8 +510,14 @@ export async function zahlungsstatusBehandeln(req, optionen = {}) {
       }
 
       if (aktion === "anlegen") {
+        if (qaMandanten && typeof r.daten.mandantId === "string" && r.daten.mandantId.trim() && !qaMandanten.has(r.daten.mandantId.trim())) {
+          return jsonAntwort({ fehler: "Zugriff auf fremden Mandanten nicht erlaubt." }, 403);
+        }
         const v = rechnungValidieren(r.daten, { urheber, jetztIso });
         if (!v.ok) return jsonAntwort({ fehler: v.fehler }, 422);
+        if (qaMandanten && !qaMandanten.has(v.rechnung.mandantId)) {
+          return jsonAntwort({ fehler: "Zugriff auf fremden Mandanten nicht erlaubt." }, 403);
+        }
         const gespeichert = await zahlungAendern(store, (depot) => {
           depot.rechnungen.unshift(v.rechnung);
           auditAnhaengen(depot, {
@@ -483,6 +544,7 @@ export async function zahlungsstatusBehandeln(req, optionen = {}) {
     /* ---------- POST /api/zahlungsstatus/ruecklastschrift ---------- */
     if (pfad === "/api/zahlungsstatus/ruecklastschrift" && req.method === "POST") {
       const r = await rumpfLesen(req);
+      if (r.fehlerAntwort) return r.fehlerAntwort;
       if (r.zuGross) return jsonAntwort({ fehler: "Anfrage zu groß." }, 413);
       if (r.fehler) return jsonAntwort({ fehler: r.fehler }, 400);
 
@@ -506,6 +568,9 @@ export async function zahlungsstatusBehandeln(req, optionen = {}) {
       const erg = await zahlungAendern(store, (depot) => {
         const ziel = depot.rechnungen.find((x) => x.id === id);
         if (!ziel) return { ok: false, status: 404, fehler: "Rechnung nicht gefunden." };
+        if (qaMandanten && !qaMandanten.has(ziel.mandantId)) {
+          return { ok: false, status: 403, fehler: "Zugriff auf fremden Mandanten nicht erlaubt." };
+        }
         if (!statusUebergangErlaubt(ziel.status, "ruecklastschrift")) {
           return {
             ok: false,

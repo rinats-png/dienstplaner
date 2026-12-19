@@ -28,7 +28,10 @@ const KNOPF = `${B} button:not([class])`;
 export const MODUL_STIL = `
 /* Region als Kachel der Designreferenz */
 ${B}{background:var(--v4-flaeche); color:var(--v4-text); border:1px solid var(--v4-line);
-  border-radius:var(--v4-r-kachel); box-shadow:var(--v4-schatten); padding:var(--v4-abstand-5); box-sizing:border-box;}
+  border-radius:var(--v4-r-kachel); box-shadow:var(--v4-schatten); padding:var(--v4-abstand-5); box-sizing:border-box;
+  overflow-wrap:anywhere; max-width:100%; min-width:0;}
+${B} section, ${B} article, ${B} fieldset{min-width:0; max-width:100%; box-sizing:border-box;}
+${B} table{max-width:100%;}
 /* Rahmen der Modulzeilen und Oberflächen: Linie und eingelassene Fläche statt Textfarbe */
 ${RAHMEN}{border-color:var(--v4-line) !important; background:var(--v4-flaeche-still);}
 ${RAHMEN} ${RAHMEN.slice(B.length + 1)}{background:var(--v4-flaeche);}
@@ -43,7 +46,7 @@ ${KNOPF}:focus-visible{outline:var(--v4-fokus-breite) solid var(--v4-focus); out
 /* Eingabe- und Auswahlfelder: Steuerrand (>= 3:1), Feldradius */
 ${FELD}{min-height:var(--v4-ziel); padding:0 var(--v4-abstand-3); border:1px solid var(--v4-steuer);
   border-radius:var(--v4-r-mittel); background:var(--v4-flaeche); color:var(--v4-text);
-  font-family:inherit; font-size:var(--v4-schrift-text); box-sizing:border-box; max-width:100%;}
+  font-family:inherit; font-size:var(--v4-schrift-text); box-sizing:border-box; max-width:100%; min-width:0;}
 ${B} textarea:not([class]){padding:var(--v4-abstand-2) var(--v4-abstand-3);}
 ${FELD}:focus-visible{outline:var(--v4-fokus-breite) solid var(--v4-focus); outline-offset:var(--v4-fokus-abstand);}
 ${FELD}:disabled{background:var(--v4-flaeche-still); color:var(--v4-aus);}

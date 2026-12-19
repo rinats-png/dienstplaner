@@ -66,7 +66,7 @@ describe("L2 Verdrahtung (Pins)", () => {
     expect(q).toContain(`if (r && r.nachklaerung) { setNach({ id: a.id, entscheidung, begruendung }); setNachText(""); return false; }`);
     expect(q).toContain("return r === true;");
     expect(q).toContain(`aria-label="Begründung der nachträglichen Klärung"`);
-    expect(q).toContain("disabled={nachText.trim().length < 20}");
+    expect(q).toContain("disabled={entscheidet || nachText.trim().length < 20}");
     expect(q).toContain("entscheiden(pid, datum, a, nach.entscheidung, nach.begruendung, nachText.trim())");
     expect(q).not.toContain("akt.korrekturEntscheiden(pid, datum, a.id, \"genehmigt\")");
   });

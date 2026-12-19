@@ -1,5 +1,5 @@
 /* WP-39: aus src/App.jsx herausgeloest (Text unveraendert). */
-import { useState } from "react";
+import { useState, useRef } from "react";
 import { betreiberSicht, stat, BRANCHEN, STATUS } from "../lib/fachlogik.js";
 import { H1, Btn, KpiRow, Kpi, Card, CardHead, Pill, Sel, Field, Inp } from "../ui/bausteine.jsx";
 import { eur0, zahl, eur } from "../lib/format.js";
@@ -39,14 +39,17 @@ export function TarifwechselFormular({ s, akt, offenVorgabe = false }) {
   const [code, setCode] = useState("");
   const [fehler, setFehler] = useState(null);
   const [laeuft, setLaeuft] = useState(false);
+  const sperreRef = useRef(false);
   const vorgemerkt = (s.tarifVerlauf || []).find((e) => e && typeof e.ab === "string" && e.ab > laufend);
   const name = (stufenFuer(preisversionFuer(s)).find((t) => t.id === s.tarif) || { name: s.tarif || "—" }).name;
   const senden = async () => {
+    if (sperreRef.current) return;
+    sperreRef.current = true;
     setFehler(null); setLaeuft(true);
     try {
       await akt.tarifWechseln(s.id, { zu, zustimmung: zustimmung.trim(), ab, zweifaktor: code.trim() });
       setOffen(false); setZustimmung("");
-    } catch (e) { setFehler(e.message); } finally { setCode(""); setLaeuft(false); }
+    } catch (e) { setFehler(e.message); } finally { sperreRef.current = false; setCode(""); setLaeuft(false); }
   };
   if (!offen) return (<>
     <Pill size="sm">{vorgemerkt ? `${name} ab ${vorgemerkt.ab}` : name}</Pill>

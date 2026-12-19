@@ -120,7 +120,7 @@ export function Abrechnungsdaten({ sitz, ym, setYm, akt }) {
           <Scrollbereich label="Abrechnungsdaten, Zuschläge je Person">
           <table className="raster raster-stapel" style={{ minWidth: 760 }}>
             <thead><tr>{["Person", stundenKopf, "Nacht", "Sonntag", "Feiertag", "Samstag", "Zuschlagswert"].map((h, i) => (
-              <th key={i} style={{ textAlign: i ? "right" : "left" }}>{h}</th>))}</tr></thead>
+              <th key={i} scope="col" style={{ textAlign: i ? "right" : "left" }}>{h}</th>))}</tr></thead>
             <tbody>{zeilen.map(({ p, z }) => (
               <tr key={p.id}>
                 <td style={{ fontSize: 13.5, fontWeight: 600 }}>
@@ -176,7 +176,7 @@ export function Abrechnungsdaten({ sitz, ym, setYm, akt }) {
                   {Object.entries(ZUSCHLAG_ANLASS).map(([v, l]) => <option key={v} value={v}>{l}</option>)}</Sel>
                 <Inp type="number" value={z.prozent} disabled={!darf(sitz, "org.edit")} style={{ width: 96 }}
                   aria-label={`Zuschlag ${z.name} in Prozent`}
-                  onChange={(e) => akt.setzeZuschlag(z.id, "prozent", Number(e.target.value))} />
+                  onChange={(e) => { if (Number.isFinite(Number(e.target.value))) akt.setzeZuschlag(z.id, "prozent", Number(e.target.value)); }} />
                 <span style={{ fontSize: 13, color: C.dimmer }}>%</span>
                 {darf(sitz, "org.edit") && <Btn size="sm" kind="danger" onClick={() => akt.loescheZuschlag(z.id)} aria-label="Entfernen" title="Entfernen"><Icon n="x" size={14} strokeWidth={2.2} /></Btn>}
               </div>))}

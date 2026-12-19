@@ -27,7 +27,7 @@
 ## 4. Variante C — Endgültige Preisversion (sobald Drive-Dokument vorliegt)
 1. **Neue** Preisversion an `server/lib/preise.mjs` anhängen (niemals `2026-12-11` rückwirkend ändern!):
    - `AKTUELLE_PREISVERSION` in `server/lib/preise.mjs` Zeile `37` erhöhen.
-   - Tarifwerte (`basis: 79`, `pro: <aus Drive>`, `enterprise: 379`) und `rabatte.jahresvorauszahlungProzent` (`server/lib/preise.mjs` Zeile `123`) aus dem bestätigten Drive-Dokument übernehmen.
+   - Tarifwerte (`basis: 79`, `pro: <aus Drive>`, `enterprise: 379`) und `rabatte.jahresvorauszahlungProzent` (`TODO_BETREIBERAUFTRAG_2026_12_19` in `server/lib/preise.mjs`, Zeilen `47–55` / `194`; historisch `2026-12-11` Zeile `143`) aus dem bestätigten Drive-Dokument übernehmen.
 2. `website/preise.json` neu ableiten:
    ```bash
    node werkzeug/website-preise.mjs

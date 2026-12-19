@@ -28,8 +28,30 @@ const hat = (o, k) => Object.prototype.hasOwnProperty.call(o, k);
 const TAG = /^\d{4}-\d{2}-\d{2}$/;
 const ZEIT = /^([01]\d|2[0-3]):[0-5]\d$/;
 const uhrMin = (s) => Number(s.slice(0, 2)) * 60 + Number(s.slice(3, 5));
-const tagPlus = (s, n) => new Date(new Date(`${s}T12:00:00Z`).getTime() + n * 86400000).toISOString().slice(0, 10);
-const echterTag = (s) => { if (!TAG.test(s)) return false; const t = new Date(`${s}T12:00:00Z`); return !Number.isNaN(t.getTime()) && t.toISOString().slice(0, 10) === s; };
+const TAG_PLUS_CACHE = new Map();
+const tagPlus = (s, n) => {
+  const k = `${s}|${n}`;
+  const hit = TAG_PLUS_CACHE.get(k);
+  if (hit !== undefined) return hit;
+  const v = new Date(new Date(`${s}T12:00:00Z`).getTime() + n * 86400000).toISOString().slice(0, 10);
+  if (TAG_PLUS_CACHE.size > 4096) TAG_PLUS_CACHE.clear();
+  TAG_PLUS_CACHE.set(k, v);
+  return v;
+};
+const ECHTER_TAG_CACHE = new Map();
+const echterTag = (s) => {
+  if (typeof s !== "string") return false;
+  const hit = ECHTER_TAG_CACHE.get(s);
+  if (hit !== undefined) return hit;
+  let ok = false;
+  if (TAG.test(s)) {
+    const t = new Date(`${s}T12:00:00Z`);
+    ok = !Number.isNaN(t.getTime()) && t.toISOString().slice(0, 10) === s;
+  }
+  if (ECHTER_TAG_CACHE.size > 4096) ECHTER_TAG_CACHE.clear();
+  ECHTER_TAG_CACHE.set(s, ok);
+  return ok;
+};
 const imFenster = (s, jetzt = Date.now()) => Math.abs(new Date(`${s}T12:00:00Z`).getTime() - jetzt) <= FUNKTION_GRENZEN.tageSpanne * 86400000 + 43200000;
 const idOk = (s) => typeof s === "string" && s.length >= 1 && s.length <= FUNKTION_GRENZEN.idMax;
 
@@ -89,7 +111,106 @@ export function pruefeFunktionsPlan(plan, alt) {
 
 /** Alle Funktionsbereiche eines Betriebs nach Kennung. @param {any} m */
 export function funktionsIndex(m) {
-  return new Map(liste(m && m.funktionsbereiche).map((b) => [b.id, b]));
+  const ix = new Map();
+  const raw = Array.isArray(m && m.funktionsbereiche) ? m.funktionsbereiche : [];
+  for (let i = 0; i < raw.length; i += 1) {
+    const b = raw[i];
+    if (istObjekt(b)) ix.set(b.id, b);
+  }
+  return ix;
+}
+
+/**
+ * Einmaliger Index für Funktionsdienst-Prüfungen (wie bereitschaftIndex in W67).
+ * Nur für unveränderte Bestands-Schnappschüsse verwenden.
+ * @param {any} m
+ */
+export function funktionsdienstIndex(m) {
+  const bereiche = funktionsIndex(m);
+  const qualifikationen = new Map();
+  const rawQ = Array.isArray(m && m.qualifikationen) ? m.qualifikationen : [];
+  for (let i = 0; i < rawQ.length; i += 1) {
+    const q = rawQ[i];
+    if (istObjekt(q)) qualifikationen.set(q.id, q);
+  }
+  const stufenMap = new Map();
+  const rawS = Array.isArray(m && m.bereitschaftStufen) ? m.bereitschaftStufen : [];
+  for (let i = 0; i < rawS.length; i += 1) {
+    const s = rawS[i];
+    if (istObjekt(s)) stufenMap.set(String(s.id), s);
+  }
+  const personenMap = new Map();
+  const rawP = Array.isArray(m && m.personen) ? m.personen : [];
+  for (let i = 0; i < rawP.length; i += 1) {
+    const p = rawP[i];
+    if (istObjekt(p)) personenMap.set(String(p.id), p);
+  }
+  const abwesenheiten = new Map();
+  const rawA = Array.isArray(m && m.abwesenheiten) ? m.abwesenheiten : [];
+  for (let i = 0; i < rawA.length; i += 1) {
+    const a = rawA[i];
+    if (!istObjekt(a) || a.personId === undefined || a.personId === null || typeof a.von !== "string" || typeof a.bis !== "string") continue;
+    const pid = String(a.personId);
+    let l = abwesenheiten.get(pid);
+    if (!l) { l = []; abwesenheiten.set(pid, l); }
+    l.push(a);
+  }
+  const plan = istObjekt(m && m.funktionsPlan) ? m.funktionsPlan : null;
+  /** @type {Map<string, { unbekannt: number, nichtImDienst: number, abwesend: number }>} */
+  const unstimmigkeitenCache = new Map();
+  if (plan && Array.isArray(m && m.personen)) {
+    for (const k in plan) {
+      if (!hat(plan, k)) continue;
+      const bid = plan[k];
+      const sep = k.lastIndexOf("|");
+      if (sep <= 0) continue;
+      const pid = k.slice(0, sep);
+      const d = k.slice(sep + 1);
+      if (!echterTag(d)) continue;
+      const uk = `${d}|${bid}`;
+      let u = unstimmigkeitenCache.get(uk);
+      if (!u) {
+        u = { unbekannt: 0, nichtImDienst: 0, abwesend: 0 };
+        unstimmigkeitenCache.set(uk, u);
+      }
+      const p = personenMap.get(pid);
+      if (!p) u.unbekannt += 1;
+      else if (personNichtImDienst(p, d)) u.nichtImDienst += 1;
+      else {
+        const abws = abwesenheiten.get(pid);
+        if (abws) {
+          for (let j = 0; j < abws.length; j += 1) {
+            if (abws[j].von <= d && abws[j].bis >= d) {
+              u.abwesend += 1;
+              break;
+            }
+          }
+        }
+      }
+    }
+  }
+  const bereitschaftPersonen = new Set();
+  if (istObjekt(m && m.bereitschaft)) {
+    const bd = m.bereitschaft;
+    for (const k in bd) {
+      if (!hat(bd, k)) continue;
+      const sep = k.lastIndexOf("|");
+      if (sep > 0) bereitschaftPersonen.add(k.slice(0, sep));
+    }
+  }
+  return {
+    bereiche,
+    qualifikationen,
+    stufenMap,
+    personenMap,
+    plan,
+    bereitschaftPersonen,
+    unstimmigkeitenCache,
+    unstimmigkeitBefundCache: new Map(),
+    dienstFensterCache: new WeakMap(),
+    schichtCache: new WeakMap(),
+    besetzungBefundCache: new WeakMap(),
+  };
 }
 
 const bereichDerPerson = (m, pid, d) => (istObjekt(m && m.funktionsPlan) ? m.funktionsPlan[`${pid}|${d}`] : undefined);
@@ -123,9 +244,14 @@ export function funktionsLage(m, datum, dienstId, personenImDienst) {
   return aus;
 }
 
+const REGEL_CACHE = new Map();
 const regelNach = (id) => {
-  const r = REGELN_BRANCHEN.find((x) => x.id === id);
-  if (!r) throw new Error(`${id} fehlt im Branchenkatalog.`);
+  let r = REGEL_CACHE.get(id);
+  if (!r) {
+    r = REGELN_BRANCHEN.find((x) => x.id === id);
+    if (!r) throw new Error(`${id} fehlt im Branchenkatalog.`);
+    REGEL_CACHE.set(id, r);
+  }
   return r;
 };
 
@@ -145,9 +271,14 @@ const personNichtImDienst = (p, d) => {
  * @param {any} m
  * @param {string} d
  * @param {string} bereichId
+ * @param {ReturnType<typeof funktionsdienstIndex> | null} [index]
  * @returns {{ unbekannt: number, nichtImDienst: number, abwesend: number }}
  */
-export function funktionsPlanUnstimmigkeiten(m, d, bereichId) {
+export function funktionsPlanUnstimmigkeiten(m, d, bereichId, index = null) {
+  if (index) {
+    if (!index.plan || !echterTag(d) || !Array.isArray(m && m.personen)) return { unbekannt: 0, nichtImDienst: 0, abwesend: 0 };
+    return index.unstimmigkeitenCache.get(`${d}|${bereichId}`) || { unbekannt: 0, nichtImDienst: 0, abwesend: 0 };
+  }
   const aus = { unbekannt: 0, nichtImDienst: 0, abwesend: 0 };
   if (!m || !istObjekt(m.funktionsPlan) || !echterTag(d) || !Array.isArray(m.personen)) return aus;
   const personen = new Map(liste(m.personen).map((p) => [String(p.id), p]));
@@ -190,21 +321,26 @@ function dienstFenster(da) {
  * @param {any} da
  * @param {string} d
  * @param {any} person
- * @param {{ module?: readonly any[] }} [o]
+ * @param {{ module?: readonly any[], index?: ReturnType<typeof funktionsdienstIndex> | null }} [o]
  */
-export function funktionsBereitschaftBefunde(m, da, d, person, { module = BRANCHENMODULE } = {}) {
+export function funktionsBereitschaftBefunde(m, da, d, person, { module = BRANCHENMODULE, index = null } = {}) {
   if (!m || !person || !da || !echterTag(d) || !modulAktiv(m, "funktionsdienst", module) || !modulAktiv(m, "bereitschaftsdienst", module)) return [];
   if (!istObjekt(m.bereitschaft)) return [];
-  const bid = bereichDerPerson(m, person.id, d);
-  const b = bid ? funktionsIndex(m).get(bid) : null;
+  const plan = index ? index.plan : (istObjekt(m.funktionsPlan) ? m.funktionsPlan : null);
+  const bid = plan ? plan[`${person.id}|${d}`] : undefined;
+  const b = bid ? (index ? index.bereiche.get(bid) : funktionsIndex(m).get(bid)) : null;
   if (!b) return [];
   const pid = String(person.id);
-  const stufen = new Map(liste(m.bereitschaftStufen).map((s) => [String(s.id), s]));
+  const stufen = index ? index.stufenMap : new Map(liste(m.bereitschaftStufen).map((s) => [String(s.id), s]));
   const fenster = dienstFenster(da);
   const rb = regelNach("FUNKTION-BESETZUNG-01");
   const wo = `Funktionsbereich ${b.name}`;
   const aus = [];
-  for (const { tag, offset } of [{ tag: tagPlus(d, -1), offset: -1440 }, { tag: d, offset: 0 }]) {
+  const tags = [tagPlus(d, -1), d];
+  const offsets = [-1440, 0];
+  for (let ti = 0; ti < 2; ti += 1) {
+    const tag = tags[ti];
+    const offset = offsets[ti];
     const e = m.bereitschaft[`${pid}|${tag}`];
     if (!istObjekt(e) || typeof e.beginn !== "string" || typeof e.ende !== "string" || !ZEIT.test(e.beginn) || !ZEIT.test(e.ende)) continue;
     const dauer = fensterMinuten(e.beginn, e.ende);
@@ -240,12 +376,13 @@ export function funktionsBereitschaftBefunde(m, da, d, person, { module = BRANCH
  * @param {string} d Tag
  * @param {any} person
  * @param {any[]} personen alle im Dienst
- * @param {{ auswerten: (r: any, k: any) => any, qualGueltig: (m: any, p: any, qid: string, heute: string) => boolean, heute: string, module?: readonly any[] }} o
+ * @param {{ auswerten: (r: any, k: any) => any, qualGueltig: (m: any, p: any, qid: string, heute: string) => boolean, heute: string, module?: readonly any[], index?: ReturnType<typeof funktionsdienstIndex> | null }} o
  */
-export function funktionsBefunde(m, da, d, person, personen, { auswerten, qualGueltig, heute, module = BRANCHENMODULE }) {
+export function funktionsBefunde(m, da, d, person, personen, { auswerten, qualGueltig, heute, module = BRANCHENMODULE, index = null }) {
   if (!person || !da || !modulAktiv(m, "funktionsdienst", module)) return [];
-  const bid = bereichDerPerson(m, person.id, d);
-  const b = bid ? funktionsIndex(m).get(bid) : null;
+  const plan = index ? index.plan : (istObjekt(m && m.funktionsPlan) ? m.funktionsPlan : null);
+  const bid = plan ? plan[`${person.id}|${d}`] : undefined;
+  const b = bid ? (index ? index.bereiche.get(bid) : funktionsIndex(m).get(bid)) : null;
   if (!b) return [];
   if (typeof auswerten !== "function" || typeof qualGueltig !== "function") throw new Error("funktionsBefunde: Auswertung oder Qualifikationsprüfung fehlt.");
   const wo = `Funktionsbereich ${b.name}`;
@@ -253,54 +390,175 @@ export function funktionsBefunde(m, da, d, person, personen, { auswerten, qualGu
   const rbBasis = regelNach("FUNKTION-BESETZUNG-01");
 
   /* Kreuzprüfung Funktionsdienst ↔ Bereitschaftsdienst (nur wenn beide Module aktiv sind). */
-  aus.push(...funktionsBereitschaftBefunde(m, da, d, person, { module }));
+  if (index) {
+    const pidCheck = String(person.id);
+    if (index.bereitschaftPersonen.has(pidCheck) && modulAktiv(m, "bereitschaftsdienst", module)) {
+      let fenster = index.dienstFensterCache.get(da);
+      if (fenster === undefined) {
+        fenster = dienstFenster(da);
+        index.dienstFensterCache.set(da, fenster);
+      }
+      const stufen = index.stufenMap;
+      const tags = [tagPlus(d, -1), d];
+      const offsets = [-1440, 0];
+      for (let ti = 0; ti < 2; ti += 1) {
+        const e = m.bereitschaft[`${pidCheck}|${tags[ti]}`];
+        if (!istObjekt(e) || typeof e.beginn !== "string" || typeof e.ende !== "string" || !ZEIT.test(e.beginn) || !ZEIT.test(e.ende)) continue;
+        const dauer = fensterMinuten(e.beginn, e.ende);
+        if (dauer <= 0) continue;
+        const bVon = offsets[ti] + uhrMin(e.beginn);
+        const bBis = bVon + dauer;
+        if (offsets[ti] < 0 && bBis <= 0) continue;
+        const stufe = e.stufe !== undefined && e.stufe !== null ? stufen.get(String(e.stufe)) : null;
+        const art = stufe && stufe.art === "rufbereitschaft" ? "Rufbereitschaft"
+          : stufe && stufe.art === "bereitschaft" ? "Bereitschaftsdienst" : "Bereitschaftseintrag (Stufe unbekannt)";
+        const vortag = offsets[ti] < 0;
+        if (!fenster) {
+          const f = alsEinteilungsBefund(rbBasis, { zustand: "offen",
+            text: `${wo}: ${art} ${e.beginn}–${e.ende}${vortag ? " (Vortag)" : ""} am selben Tag — zeitliche Überschneidung nicht bewertbar (Dienstzeiten fehlen)` });
+          if (f) aus.push(f);
+          continue;
+        }
+        if (!fenster.some(([v, bis]) => Math.min(bis, bBis) > Math.max(v, bVon))) continue;
+        const f = alsEinteilungsBefund(rbBasis, { zustand: stufe ? "verletzt" : "offen",
+          text: `${wo}: zeitliche Überschneidung mit ${art} (${e.beginn}–${e.ende}${vortag ? ", Vortag" : ""}) — bitte prüfen` });
+        if (f) aus.push(f);
+      }
+    }
+  } else {
+    const fb = funktionsBereitschaftBefunde(m, da, d, person, { module });
+    for (let i = 0; i < fb.length; i += 1) aus.push(fb[i]);
+  }
 
   /* Nicht-blockierender Hinweis auf verwaiste, nicht im Dienst befindliche oder abwesende Einteilungen im selben Bereich. */
-  const u = funktionsPlanUnstimmigkeiten(m, d, bid);
-  const teile = [];
-  if (u.unbekannt) teile.push(u.unbekannt === 1 ? "1 unbekannte Person" : `${u.unbekannt} unbekannte Personen`);
-  if (u.nichtImDienst) teile.push(u.nichtImDienst === 1 ? "1 Person nicht im Dienst" : `${u.nichtImDienst} Personen nicht im Dienst`);
-  if (u.abwesend) teile.push(u.abwesend === 1 ? "1 abwesende Person" : `${u.abwesend} abwesende Personen`);
-  if (teile.length) {
-    const f = alsEinteilungsBefund(rbBasis, { zustand: "offen", text: `${wo}: ${teile.join(", ")} im Funktionsplan am ${d} — bitte prüfen` });
-    if (f) aus.push(f);
+  if (index) {
+    const uk = `${d}|${bid}`;
+    let ub = index.unstimmigkeitBefundCache.get(uk);
+    if (ub === undefined) {
+      const u = funktionsPlanUnstimmigkeiten(m, d, bid, index);
+      const teile = [];
+      if (u.unbekannt) teile.push(u.unbekannt === 1 ? "1 unbekannte Person" : `${u.unbekannt} unbekannte Personen`);
+      if (u.nichtImDienst) teile.push(u.nichtImDienst === 1 ? "1 Person nicht im Dienst" : `${u.nichtImDienst} Personen nicht im Dienst`);
+      if (u.abwesend) teile.push(u.abwesend === 1 ? "1 abwesende Person" : `${u.abwesend} abwesende Personen`);
+      ub = teile.length
+        ? alsEinteilungsBefund(rbBasis, { zustand: "offen", text: `${wo}: ${teile.join(", ")} im Funktionsplan am ${d} — bitte prüfen` })
+        : null;
+      index.unstimmigkeitBefundCache.set(uk, ub);
+    }
+    if (ub) aus.push(ub);
+  } else {
+    const u = funktionsPlanUnstimmigkeiten(m, d, bid);
+    const teile = [];
+    if (u.unbekannt) teile.push(u.unbekannt === 1 ? "1 unbekannte Person" : `${u.unbekannt} unbekannte Personen`);
+    if (u.nichtImDienst) teile.push(u.nichtImDienst === 1 ? "1 Person nicht im Dienst" : `${u.nichtImDienst} Personen nicht im Dienst`);
+    if (u.abwesend) teile.push(u.abwesend === 1 ? "1 abwesende Person" : `${u.abwesend} abwesende Personen`);
+    if (teile.length) {
+      const f = alsEinteilungsBefund(rbBasis, { zustand: "offen", text: `${wo}: ${teile.join(", ")} im Funktionsplan am ${d} — bitte prüfen` });
+      if (f) aus.push(f);
+    }
   }
 
   const soll = b.soll && Number.isInteger(b.soll[da.id]) ? b.soll[da.id] : 0;
   if (soll <= 0) return aus;
 
-  const gesehen = new Set();
-  const ist = [];
-  for (const x of liste(personen)) {
-    if (x.id === undefined || x.id === null) continue;
-    const id = String(x.id);
-    if (gesehen.has(id) || bereichDerPerson(m, x.id, d) !== bid) continue;
-    gesehen.add(id);
-    ist.push(x);
-  }
-  if (!gesehen.has(String(person.id))) ist.push(person);
-  const rb = { ...rbBasis, parameter: { anforderungen: [{ art: "anzahl", min: soll }] } };
-  const eb = auswerten(rb, { personen: ist.map((x) => ({ id: x.id })), datum: d });
-  if (eb.status === "verletzt") {
-    const f = alsEinteilungsBefund(rb, { ...eb, text: `${wo}: ${ist.length} von ${soll} besetzt` });
-    if (f) aus.push(f);
+  const pidStr = String(person.id);
+  if (index && Array.isArray(personen)) {
+    let tagMap = index.schichtCache.get(personen);
+    if (!tagMap) {
+      tagMap = new Map();
+      index.schichtCache.set(personen, tagMap);
+    }
+    let gruppen = tagMap.get(d);
+    if (!gruppen) {
+      gruppen = new Map();
+      for (let i = 0; i < personen.length; i += 1) {
+        const x = personen[i];
+        if (!istObjekt(x) || x.id === undefined || x.id === null) continue;
+        const xb = plan ? plan[`${x.id}|${d}`] : undefined;
+        if (!xb) continue;
+        let g = gruppen.get(xb);
+        if (!g) {
+          g = { ids: [], set: new Set() };
+          gruppen.set(xb, g);
+        }
+        const xid = String(x.id);
+        if (!g.set.has(xid)) {
+          g.set.add(xid);
+          g.ids.push({ id: x.id });
+        }
+      }
+      tagMap.set(d, gruppen);
+    }
+    const g = gruppen.get(bid);
+    const istIds = g ? (g.set.has(pidStr) ? g.ids : [...g.ids, { id: person.id }]) : [{ id: person.id }];
+    const hatPerson = !!g && g.set.has(pidStr);
+    if (hatPerson) {
+      let bTag = index.besetzungBefundCache.get(personen);
+      if (!bTag) { bTag = new Map(); index.besetzungBefundCache.set(personen, bTag); }
+      const bKey = `${d}|${da.id}|${bid}`;
+      const hit = bTag.get(bKey);
+      if (hit && hit.auswerten === auswerten) {
+        if (hit.befund) aus.push(hit.befund);
+      } else {
+        const rb = { ...rbBasis, parameter: { anforderungen: [{ art: "anzahl", min: soll }] } };
+        const eb = auswerten(rb, { personen: istIds, datum: d });
+        let f = null;
+        if (eb.status === "verletzt") {
+          f = alsEinteilungsBefund(rb, { ...eb, text: `${wo}: ${istIds.length} von ${soll} besetzt` });
+          if (f) aus.push(f);
+        }
+        bTag.set(bKey, { auswerten, befund: f });
+      }
+    } else {
+      const rb = { ...rbBasis, parameter: { anforderungen: [{ art: "anzahl", min: soll }] } };
+      const eb = auswerten(rb, { personen: istIds, datum: d });
+      if (eb.status === "verletzt") {
+        const f = alsEinteilungsBefund(rb, { ...eb, text: `${wo}: ${istIds.length} von ${soll} besetzt` });
+        if (f) aus.push(f);
+      }
+    }
+  } else {
+    const gesehen = new Set();
+    const istIds = [];
+    const rawP = Array.isArray(personen) ? personen : [];
+    for (let i = 0; i < rawP.length; i += 1) {
+      const x = rawP[i];
+      if (!istObjekt(x) || x.id === undefined || x.id === null) continue;
+      const id = String(x.id);
+      if (gesehen.has(id) || (plan ? plan[`${x.id}|${d}`] : undefined) !== bid) continue;
+      gesehen.add(id);
+      istIds.push({ id: x.id });
+    }
+    if (!gesehen.has(pidStr)) istIds.push({ id: person.id });
+    const rb = { ...rbBasis, parameter: { anforderungen: [{ art: "anzahl", min: soll }] } };
+    const eb = auswerten(rb, { personen: istIds, datum: d });
+    if (eb.status === "verletzt") {
+      const f = alsEinteilungsBefund(rb, { ...eb, text: `${wo}: ${istIds.length} von ${soll} besetzt` });
+      if (f) aus.push(f);
+    }
   }
 
   const quals = Array.isArray(b.qualifikationen) ? b.qualifikationen : [];
-  for (const qid of quals) {
-    const q = liste(m.qualifikationen).find((x) => x.id === qid);
-    const rq = { ...regelNach("FUNKTION-QUAL-01"), bezeichnung: `Qualifikation für ${wo}`,
-      parameter: { anforderungen: [{ art: "anzahlMit", merkmal: `qual:${qid}`, min: 1 }] } };
-    if (!q) {
-      const f = alsEinteilungsBefund(rq, { zustand: "offen", text: `${wo}: Qualifikation „${String(qid).slice(0, 30)}" ist nicht bekannt — nicht bewertbar` });
-      if (f) aus.push(f);
-      continue;
-    }
-    const merkmale = qualGueltig(m, person, qid, heute) ? [`qual:${qid}`] : [];
-    const eq = auswerten(rq, { personen: [{ id: person.id, merkmale }], datum: d });
-    if (eq.status === "verletzt") {
-      const f = alsEinteilungsBefund(rq, { ...eq, text: `${q.name} fehlt oder ist abgelaufen — verlangt für ${wo}` });
-      if (f) aus.push(f);
+  if (quals.length) {
+    const rqBasis = regelNach("FUNKTION-QUAL-01");
+    const qualMap = index ? index.qualifikationen : null;
+    const rawQuals = qualMap ? null : liste(m.qualifikationen);
+    for (let i = 0; i < quals.length; i += 1) {
+      const qid = quals[i];
+      const q = qualMap ? qualMap.get(qid) : rawQuals.find((x) => x.id === qid);
+      const rq = { ...rqBasis, bezeichnung: `Qualifikation für ${wo}`,
+        parameter: { anforderungen: [{ art: "anzahlMit", merkmal: `qual:${qid}`, min: 1 }] } };
+      if (!q) {
+        const f = alsEinteilungsBefund(rq, { zustand: "offen", text: `${wo}: Qualifikation „${String(qid).slice(0, 30)}" ist nicht bekannt — nicht bewertbar` });
+        if (f) aus.push(f);
+        continue;
+      }
+      const merkmale = qualGueltig(m, person, qid, heute) ? [`qual:${qid}`] : [];
+      const eq = auswerten(rq, { personen: [{ id: person.id, merkmale }], datum: d });
+      if (eq.status === "verletzt") {
+        const f = alsEinteilungsBefund(rq, { ...eq, text: `${q.name} fehlt oder ist abgelaufen — verlangt für ${wo}` });
+        if (f) aus.push(f);
+      }
     }
   }
   return aus;

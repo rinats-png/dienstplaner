@@ -449,10 +449,10 @@ Gemessen mit `pruefungen/browser/geraete-wp21-ablaeufe.mjs` (Aufgaben `tel-b2-�
 | `pakete` | Pakete | Betrieb wählen, Paket schalten und zurück, Pilotbetrieb mit Grund schalten und zurück | 11 von 11 |
 | `meldungen` | Meldungen | Vorfall erfassen, Stand vermerken, Adresse für Alarmmails speichern | 11 von 11 |
 | `rueckmeldungen` | Rückmeldungen | Status wählen, Antwort schreiben, speichern | 11 von 11 |
-| `grosskunden` | Großkunden | Übersicht, Preisliste, Angebotsrechner, Druckvorschau, Wiedervorlagen (W63 Chromium 1440x900 + 390x844 Light/Midnight Amber: 0 Überlauf) | 2 Breiten geprüft (11er-Lauf offen) |
-| `rabatte` | Rabatte | Individuelle Rabattkonditionen & Ablaufprüfung (W62-W65 Sammelintegration) | integriert (11er-Lauf offen) |
-| `einrichtungszugriff` | Einrichtungszugriff | Betreiber-Seite 16-Schritte-Einrichtungszugriff (W62-W65 Sammelintegration) | integriert (11er-Lauf offen) |
-| `einrichtung` | Einrichtung | Kundenseite 16-Schritte-Einrichtungszugriff (`org.edit`, W62-W65 Sammelintegration) | integriert (11er-Lauf offen) |
+| `grosskunden` | Großkunden | Tabs, Übersicht, Preisliste, Angebotsrechner & Angebote, Wiedervorlagen (`tel-b2-grosskunden`; W69: 19.12.2026 in echtem Chromium über alle 11 Breiten, 0 Überlauf, 0 Ziele <24 px, 0 Innenscroll, <=430 px >=44 px) | 11 von 11 |
+| `rabatte` | Rabatte | Filter, Formular, Ablaufprüfung (`tel-b2-rabatte`; W69: 19.12.2026 in echtem Chromium über alle 11 Breiten, 0 Überlauf, 0 Ziele <24 px, 0 Innenscroll, <=430 px >=44 px) | 11 von 11 |
+| `einrichtungszugriff` | Einrichtungszugriff | Betreiber-Seite 16-Schritte-Einrichtungszugriff (`tel-b2-einrichtungszugriff`; W69: 19.12.2026 in echtem Chromium über alle 11 Breiten, 0 Überlauf, 0 Ziele <24 px, 0 Innenscroll, <=430 px >=44 px) | 11 von 11 |
+| `einrichtung` | Einrichtung | Kundenseite 16-Schritte-Einrichtungszugriff (`tel-einrichtung`, Rolle Leitung; W69: 19.12.2026 in echtem Chromium über alle 11 Breiten, 0 Überlauf, 0 Ziele <24 px, 0 Innenscroll, <=430 px >=44 px) | 11 von 11 |
 
 | Nr | Befund | Behandlung |
 |---|---|---|
@@ -462,3 +462,5 @@ Gemessen mit `pruefungen/browser/geraete-wp21-ablaeufe.mjs` (Aufgaben `tel-b2-�
 | T16 | Aufklappbare „Standorte einzeln angeben“ (Rechner) 32 px hoch | behoben: Zusammenfassungen bis 560 px mindestens 44 px hoch (gilt für alle Ansichten mit Zusammenfassungen) |
 
 Die Messung ersetzt den Öffnen-und-Lesen-Lauf aus Teil 2 (96 von 96) durch Läufe mit Aktionen. Zur Messung: Der Wegwerf-Bestand erhält einen Betrieb im Pilot (über die Oberfläche der Pakete gesetzt), Rückmeldungen einer Leitung, Adressänderungen und Selbststarts (die Antwort des Servers auf `/lage` wird im Browser um erfundene Einträge ergänzt, weil die öffentliche Anlage gesperrt ist). „Datenraum löschen“ wird bis zur Eingabeaufforderung ausgeführt und abgebrochen. Der Server verlangt dort für die Vorschau den zweiten Faktor (Meldung erscheint, nichts gelöscht). Bekannt und unverändert: Am Tablet (ab 561 px) bleiben die Einzelschritte der Regler 34 px (Mindestmaß 24 px, 12.5); bei 844x390 scrollt die Stufenwahl des Rechners (drei Reiter, 261 in 237 px) innen. Nicht gemessen: echte Geräte (12.5).
+
+**Nachtrag W69 (19.12.2026):** Die vier neuen Aufgaben `tel-b2-grosskunden`, `tel-b2-rabatte`, `tel-b2-einrichtungszugriff` (Betreiber) und `tel-einrichtung` (Leitung) wurden in echtem Chromium über alle **11 Breiten** gemessen (**44 von 44 bestanden**, 0 Überlauf, 0 Clipping, 0 Ziele < 24 px, 0 Innenscroll; an allen sechs Hochformat-Telefonbreiten 320–430 px jedes getippte Ziel 48×44 px ohne Meldung unter 44 px). Ab 740 px (Querformat/Tablet) bleiben Eingabefelder/Auswahlen 40 px hoch und Schaltflächen bei 1024×768 34 px hoch (über WCAG 2.5.8 24 px; `kleinstes getipptes Ziel` 48×40 bei Rabatte `select` quer bzw. 48×34 bei 1024×768). Ein gemeinsamer Mehrfachlauf aller Breiten im selben Serverprozess stößt nach dem 19. Betreiber-Task an die 20-Login-Bremse; deshalb liefen `320x700`, `375x812`, `414x896`, `844x390` und `932x430` jeweils isoliert mit frischem Wegwerf-Server.

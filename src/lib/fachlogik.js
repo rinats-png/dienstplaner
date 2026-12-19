@@ -1283,16 +1283,20 @@ export function rechnungPDF(rg) {
   const neueSeite = (mitKopf) => {
     seiten.push({ zeilen: T, linien: L });
     T = []; L = []; y = 24;
-    T.push({ x: 20, y, text: rg.betreiber.firma, size: 11, bold: true, grau: 0.35 });
+    const firmaKurz = pdfUmbruch(rg.betreiber.firma, 44);
+    firmaKurz.forEach((zl, idx) => { T.push({ x: 20, y: y + idx * 4.5, text: zl, size: 11, bold: true, grau: 0.35 }); });
     T.push({ x: 140, y, text: `Rechnung ${rg.nummer}`, size: 9, grau: 0.35 });
-    y = 34;
+    y = Math.max(34, y + firmaKurz.length * 4.5 + 5.5);
     if (mitKopf) tabellenKopf();
   };
 
-  T.push({ x: 20, y, text: rg.betreiber.firma, size: 16, bold: true });
+  const firmaZeilen = pdfUmbruch(rg.betreiber.firma, 30);
+  firmaZeilen.forEach((zl, idx) => { T.push({ x: 20, y: y + idx * 6, text: zl, size: 16, bold: true }); });
   T.push({ x: 140, y: y - 2, text: "RECHNUNG", size: 18, bold: true });
-  y += 6;
-  (rg.betreiber.anschrift || "").split("\n").forEach((z) => { T.push({ x: 20, y, text: z, size: 9, grau: 0.35 }); y += 4.5; });
+  y += firmaZeilen.length * 6;
+  (rg.betreiber.anschrift || "").split("\n").forEach((z) => {
+    pdfUmbruch(z, 52).forEach((zl) => { T.push({ x: 20, y, text: zl, size: 9, grau: 0.35 }); y += 4.5; });
+  });
   T.push({ x: 140, y: 30, text: `Nummer   ${rg.nummer}`, size: 9.5 });
   T.push({ x: 140, y: 35, text: `Datum    ${fDatum(rg.datum)}`, size: 9.5 });
   T.push({ x: 140, y: 40, text: `Zeitraum ${rg.zeitraum}`, size: 9.5 });
@@ -1300,8 +1304,10 @@ export function rechnungPDF(rg) {
 
   y = Math.max(62, y + 6);
   T.push({ x: 20, y, text: "Rechnungsempfänger", size: 8.5, grau: 0.45 }); y += 6;
-  T.push({ x: 20, y, text: rg.mandant, size: 11, bold: true }); y += 5;
-  (rg.anschrift || "").split("\n").forEach((z) => { if (z) { T.push({ x: 20, y, text: z, size: 9.5, grau: 0.3 }); y += 4.5; } });
+  pdfUmbruch(rg.mandant, 60).forEach((zl) => { T.push({ x: 20, y, text: zl, size: 11, bold: true }); y += 5; });
+  (rg.anschrift || "").split("\n").forEach((z) => {
+    if (z) pdfUmbruch(z, 70).forEach((zl) => { T.push({ x: 20, y, text: zl, size: 9.5, grau: 0.3 }); y += 4.5; });
+  });
 
   y = Math.max(96, y + 6);
   if (y + 24 > SEITE_INHALT_MAX_Y) neueSeite(true);
@@ -1339,7 +1345,9 @@ export function rechnungPDF(rg) {
   T.push({ x: 20, y, text: "Die Abrechnung erfolgt nach vergebenen Zugängen zum Stichtag der Rechnungsstellung.", size: 8.5, grau: 0.5 });
 
   seiten.push({ zeilen: T, linien: L });
-  const fussText = `${rg.betreiber.firma} · ${(rg.betreiber.anschrift || "").replace(/\n/g, " · ")}`;
+  const fussRoh = `${rg.betreiber.firma} · ${(rg.betreiber.anschrift || "").replace(/\n/g, " · ")}`;
+  const fussMax = seiten.length > 1 ? 88 : 105;
+  const fussText = fussRoh.length > fussMax ? `${fussRoh.slice(0, fussMax - 1).trimEnd()}…` : fussRoh;
   seiten.forEach((s, i) => {
     s.linien.push({ x1: 20, y1: FUSS_LINIE_Y, x2: 190, y2: FUSS_LINIE_Y, grau: 0.85 });
     s.zeilen.push({ x: 20, y: FUSS_TEXT_Y, text: fussText, size: 7.5, grau: 0.55 });

@@ -72,6 +72,7 @@ import { bestandLesenStreng } from "../server/lib/bestand.mjs";
 import { alleKontenStreng } from "../server/lib/konten.mjs";
 import { aktivePerson } from "../server/lib/personengueltig.mjs";
 import { SPERRDATEI, VERALTET_MS } from "../server/lib/prozesssperre.mjs";
+import { kalenderTagGueltig } from "../server/lib/aufbewahrung.mjs";
 import { pruefen as sicherungPruefen, WIEDERHERSTELL_VERMERK } from "./ablage-sicherung.mjs";
 
 export const FORMAT = "erkennung-gestrandete-betriebe/1";
@@ -679,8 +680,8 @@ export async function main(argv, { aus = (s) => process.stdout.write(s), fehler 
     if (o.hilfe) { aus(HILFE + "\n"); return 0; }
     const jetzt = typeof o.jetzt === "string" ? Date.parse(o.jetzt) : Date.now();
     if (!Number.isFinite(jetzt)) throw new ErkennungsFehler("--jetzt: ISO-Zeitpunkt erwartet.", AUSGANG.ABGELEHNT);
-    if (o.stichtag !== undefined && !/^\d{4}-\d{2}-\d{2}$/.test(String(o.stichtag)))
-      throw new ErkennungsFehler("--stichtag: JJJJ-MM-TT erwartet.", AUSGANG.ABGELEHNT);
+    if (o.stichtag !== undefined && !kalenderTagGueltig(String(o.stichtag)))
+      throw new ErkennungsFehler("--stichtag: gültiger Kalendertag JJJJ-MM-TT (1970–2999) erwartet.", AUSGANG.ABGELEHNT);
     const schluesselText = env.ERKENNUNG_LAUFSCHLUESSEL || undefined;
     if (schluesselText !== undefined && !/^[0-9a-fA-F]{32,128}$/.test(schluesselText))
       throw new ErkennungsFehler("ERKENNUNG_LAUFSCHLUESSEL: 32 bis 128 Hex-Zeichen erwartet.", AUSGANG.ABGELEHNT);

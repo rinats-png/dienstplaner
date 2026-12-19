@@ -2,7 +2,7 @@
 import { betreiberSicht, BRANCHEN, preis, stat } from "../lib/fachlogik.js";
 import { Btn, H1, Card, Kpi, CardHead, Lab, Pill, Field } from "../ui/bausteine.jsx";
 import { Icon } from "../gestalt/icons.jsx";
-import { fDatum, heute, MON } from "../lib/datum.js";
+import { fDatum, heute } from "../lib/datum.js";
 import { between } from "../regelwerk.js";
 import { eur0, zahl, eur } from "../lib/format.js";
 import { LinienDiagramm } from "../ui/diagramme.jsx";
@@ -66,19 +66,6 @@ export function BetreiberDetail({ db, akt, mandantId, zurueck, ym = null }) {
                 format={(x) => eur(x)} nulllinie={false} />
             </div>
           </Card>); })()}
-
-      {(() => {
-        const rg = db.rechnungen.filter((r) => r.mandantId === s.id)
-          .sort((a, b) => (a.monat < b.monat ? -1 : 1)).slice(-12);
-        if (rg.length < 2) return null;
-        return (
-          <Card style={{ padding: 24, marginBottom: 18 }}>
-            <CardHead style={{ padding: 0, border: "none", marginBottom: 16 }}
-              right={<Lab>{rg.length} Monate</Lab>}>Umsatzentwicklung</CardHead>
-            <LinienDiagramm farbe={C.ok} nulllinie={false} einheit=" €"
-              daten={rg.map((r) => ({ label: MON[Number(r.monat.slice(5, 7)) - 1].slice(0, 3), y: r.brutto }))} />
-          </Card>);
-      })()}
 
       <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit,minmax(min(100%,340px),1fr))", gap: 18 }}>
         <Card>
@@ -178,7 +165,6 @@ export function BetreiberDetail({ db, akt, mandantId, zurueck, ym = null }) {
               {[["Planer-Zugänge", p.planerGesamt, p.stufe.planerInklusive],
                 ["Standorte", s.standorte, p.stufe.standorteInklusive]].map(([l, ist, inkl]) => {
                 const zusatz = Math.max(0, ist - inkl);
-                const pct = Math.min(100, (Math.min(ist, inkl) / Math.max(1, inkl)) * 100);
                 return (<div key={l} style={{ marginBottom: 18 }}>
                   <div style={{ display: "flex", justifyContent: "space-between", fontSize: 13.5, marginBottom: 8 }}>
                     <span style={{ color: C.dim }}>{l}</span>

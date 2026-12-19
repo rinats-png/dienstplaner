@@ -58,10 +58,12 @@ function weiter() {
  */
 export function rumpfPlatz({ betrieb, abbruch }) {
   let da = 0, kosten = 0, rechnend = false, zu = false;
+  /** @type {(() => void) | null} */
+  let warteAbbruch = null;
   return {
-    /** Angekommene Bytes vermerken; falsch = kein Platz mehr. @param {number} n */
+    /** Angekommene Bytes vermerken; falsch = kein Platz mehr oder ungültige Länge. @param {number} n */
     empfangen(n) {
-      if (zu) return false;
+      if (zu || !Number.isFinite(n) || n < 0) return false;
       if (bytesGesamt > da && (bytesGesamt + n > RUMPFGRENZE.gesamtBytes
         || (bytesBetrieb.get(betrieb) || 0) + n > RUMPFGRENZE.betriebBytes)) return false;
       da += n;
@@ -75,6 +77,7 @@ export function rumpfPlatz({ betrieb, abbruch }) {
         if (zu || abbruch?.aborted) { fertig(false); return; }
         let uhr = null;
         const ende = (ok) => {
+          warteAbbruch = null;
           clearTimeout(uhr);
           abbruch?.removeEventListener("abort", aufgeben);
           fertig(ok);
@@ -91,6 +94,7 @@ export function rumpfPlatz({ betrieb, abbruch }) {
           ende(false);
           weiter();
         }
+        warteAbbruch = aufgeben;
         abbruch?.addEventListener("abort", aufgeben, { once: true });
         reihe.push(e);
         weiter();
@@ -103,6 +107,7 @@ export function rumpfPlatz({ betrieb, abbruch }) {
     frei() {
       if (zu) return;
       zu = true;
+      if (warteAbbruch) warteAbbruch();
       bytesGesamt -= da;
       zaehlen(betrieb, -da);
       if (rechnend) { rechnet -= kosten; laufend -= 1; weiter(); }

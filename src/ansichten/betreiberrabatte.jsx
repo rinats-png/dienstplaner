@@ -250,7 +250,7 @@ export function BetreiberRabatte({ db }) {
       </div>
 
       {fehler && <div role="alert" className="c15-rab-fehler">{fehler}</div>}
-      {meldung && <div role="status" className="c15-rab-erfolg">{meldung}</div>}
+      {meldung && <div role="status" aria-live="polite" className="c15-rab-erfolg">{meldung}</div>}
 
       <div className="c15-rab-grid">
         {/* Anlageformular */}

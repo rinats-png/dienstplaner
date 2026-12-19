@@ -899,7 +899,7 @@ function waehleTrenner(text, ext) {
   if (ext === "tsv" && zaehl["\t"] > 0) return "\t";
   /* Trägt die erste Zeile (Kopf) nur EINE Art Trennzeichen mehrfach, gilt diese: Kommas in den Datenzeilen
      („Ersthelfer, Brandschutz“, Dezimalkomma) überstimmen sonst das Semikolon aus Excel/LibreOffice. */
-  const kopf = probe.replace(/^[\r\n]+/, "").replace(/"[^"]*"/g, "").split(/[\r\n]/, 1)[0];
+  const kopf = probe.replace(/^(?:[ \t]*[\r\n])+/, "").replace(/"[^"]*"/g, "").split(/[\r\n]/, 1)[0];
   const imKopf = Object.keys(zaehl).filter((t) => kopf.includes(t));
   if (imKopf.length === 1 && kopf.split(imKopf[0]).length > 2) return imKopf[0];
   let best = ";", max = 0;

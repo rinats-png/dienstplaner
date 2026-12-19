@@ -1,5 +1,5 @@
 /* WP-39: aus src/App.jsx herausgeloest (Text unveraendert). */
-import { useState, useMemo } from "react";
+import { useState, useMemo, useRef } from "react";
 import { vorlagenFuer as tarifVorlagen, tarifwerk, FELDNAME as TARIF_FELD, wertText as tarifWert } from "../tarifwerke.js";
 
 import { Card, CardHead, Lab, Pill, Btn } from "../ui/bausteine.jsx";
@@ -28,11 +28,25 @@ import { heute } from "../lib/datum.js";
 export function Tarifwerk({ sitz, akt }) {
   const m = sitz.mandant;
   const [gewaehlt, setGewaehlt] = useState(null);
+  const sperreRef = useRef(false);
   const vorlagen = useMemo(() => tarifVorlagen(m.branche), [m.branche]);
   const t = gewaehlt ? tarifwerk(gewaehlt) : null;
   const vorschau = useMemo(
     () => (t ? tarifAnwenden(m, t.id, heute()) : null), [m, t]);
   const aktuell = m.tarifwerk || null;
+  const anwenden = () => {
+    if (sperreRef.current || !t) return;
+    sperreRef.current = true;
+    try {
+      const r = akt.tarifwerkAnwenden(t.id);
+      setGewaehlt(null);
+      if (r && typeof r.finally === "function") r.finally(() => { sperreRef.current = false; });
+      else sperreRef.current = false;
+    } catch (e) {
+      sperreRef.current = false;
+      throw e;
+    }
+  };
 
   return (
     <Card style={{ marginBottom: 16 }}>
@@ -111,7 +125,7 @@ export function Tarifwerk({ sitz, akt }) {
 
             <div style={{ display: "flex", gap: 10, flexWrap: "wrap", alignItems: "center" }}>
               <Btn kind="primary" disabled={vorschau.geaendert.length === 0}
-                onClick={() => { akt.tarifwerkAnwenden(t.id); setGewaehlt(null); }}>
+                onClick={anwenden}>
                 {t.name} anwenden</Btn>
               <Btn kind="quiet" onClick={() => setGewaehlt(null)}>Abbrechen</Btn>
               <a href={t.quelle} target="_blank" rel="noreferrer"

@@ -1,5 +1,5 @@
 /* WP-39: aus src/App.jsx herausgeloest (Text unveraendert). */
-import { useState } from "react";
+import { useState, useRef } from "react";
 import { darf } from "../lib/berechtigung.js";
 import { OHNE_ZWEITE_FREIGABE_TEXT, KONTO_VERALTET_TEXT, freezeGeloescht, lohnexportRueckfrage, VORMONAT_KATEGORIEN, freezeZeilen, pauseAnwesenheitFaelle, ungepruefteIstZeiten } from "../lib/fachlogik.js";
 import { abschlussLuecken, abschlussLueckeText, ohneEintrittPrueffaelle, ohneEintrittFallText, OHNE_EINTRITT_TEXT } from "../../server/lib/isteinfrieren.mjs";
@@ -40,6 +40,14 @@ export function Monatsabschluss({ sitz, ym, akt }) {
   const [oeffnen, setOeffnen] = useState(false);
   /* Überstimmung offener/geänderter Vormonate beim Lohnexport (WP-16, Nachtrag vierter Review A-2): Kategorie und Begründung. */
   const [trotz, setTrotz] = useState(null);
+  const [sendet, setSendet] = useState(false);
+  const sperre = useRef(false);
+  const ausfuehren = async (fn) => {
+    if (sperre.current) return false;
+    sperre.current = true; setSendet(true);
+    try { return await fn(); }
+    finally { sperre.current = false; setSendet(false); }
+  };
   if (!darf(sitz, "staff.edit") || !ym) return null;
   const e = m.monatsabschluss && m.monatsabschluss[ym] && typeof m.monatsabschluss[ym] === "object" ? m.monatsabschluss[ym] : null;
   const zu = !!e && e.abgeschlossen === true;
@@ -53,7 +61,7 @@ export function Monatsabschluss({ sitz, ym, akt }) {
   /* Entscheidung 14.12.2026 Nr. 6: Abschluss und Lohnexport übernehmen auch ungeprüfte Ist-Zeiten — sichtbar, nicht still. */
   const ungeprueft = ungepruefteIstZeiten(m, ym);
   const rueckfrage = zu && !exportiert ? lohnexportRueckfrage(m, ym) : null;
-  const bestaetigen = () => { if (rueckfrage && rueckfrage.vormonate) setTrotz({ kategorie: "", grund: "" }); else akt.lohnexportBestaetigen(ym); };
+  const bestaetigen = () => { if (rueckfrage && rueckfrage.vormonate) setTrotz({ kategorie: "", grund: "" }); else ausfuehren(() => akt.lohnexportBestaetigen(ym)); };
   const laufend = ym >= heute().slice(0, 7);
   const name = (pid) => { const x = m.personen.find((q) => String(q.id) === String(pid)); return x ? `${x.vorname} ${x.nachname}` : pid; };
   const verlauf = e && Array.isArray(e.verlauf) ? e.verlauf : [];
@@ -71,15 +79,15 @@ export function Monatsabschluss({ sitz, ym, akt }) {
       <div style={{ display: "flex", gap: 12, alignItems: "center", flexWrap: "wrap" }}>
         <b style={{ fontSize: 13.5 }}>{zu ? `${monatText(ym)} abgeschlossen` : laufend ? `${monatText(ym)} läuft` : `${monatText(ym)} ist offen`}</b>
         {zu && <span style={{ fontSize: 12.5, color: C.dim, ...NUM }}>am {zeitpunktText(e.am)}{werName(m, e.wer) ? ` von ${werName(m, e.wer)}` : ""}</span>}
-        {!zu && !laufend && akt && <Btn size="sm" kind="primary" onClick={() => akt.monatAbschliessen(ym)}>Monat abschließen</Btn>}
+        {!zu && !laufend && akt && <Btn size="sm" kind="primary" disabled={sendet} onClick={() => ausfuehren(() => akt.monatAbschliessen(ym))}>Monat abschließen</Btn>}
         {zu && akt && darf(sitz, "org.edit") && !oeffnen && !exportiert && <Btn size="sm" onClick={() => { setOeffnen(true); setGrund(""); }}>Wiederöffnen</Btn>}
         {/* Lohnexport bestätigen (Betreiberentscheidung 2026-11-03): danach kein einfaches Wiederöffnen mehr. */}
         {zu && akt && akt.lohnexportBestaetigen && darf(sitz, "org.edit") && !exportiert && !oeffnen && !trotz
-          && <Btn size="sm" onClick={bestaetigen}>Lohnexport bestätigen</Btn>}
+          && <Btn size="sm" disabled={sendet} onClick={bestaetigen}>Lohnexport bestätigen</Btn>}
         {/* W9-Lohn 5: zweite Freigabe beim ersten Lohnexport (nur mit Schalter; prüfen tut der Server). */}
         {zu && akt && akt.lohnexportFreigeben && lohnSchalter("zweiteFreigabe") && (darf(sitz, "org.edit") || hatLohnfreigabeEinzelrecht(sitz)) && !exportiert && !oeffnen && !trotz
           && !(e.exportFreigabe && e.exportFreigabe.abdruck === e.abdruck)
-          && <Btn size="sm" onClick={() => akt.lohnexportFreigeben(ym)}>Lohnexport freigeben</Btn>}
+          && <Btn size="sm" disabled={sendet} onClick={() => ausfuehren(() => akt.lohnexportFreigeben(ym))}>Lohnexport freigeben</Btn>}
         {/* Nr. 8 (04.12.2026): beim ersten Export kein Ausnahmeweg „ohne zweite Freigabe“ — nur bei gesetzlicher Berichtigung. */}
         {zu && !exportiert && e.exportFreigabe && e.exportFreigabe.abdruck === e.abdruck
           && <span style={{ fontSize: 12.5, color: C.dim, ...NUM }}>freigegeben am {zeitpunktText(e.exportFreigabe.am)}{werName(m, e.exportFreigabe.wer) ? ` von ${werName(m, e.exportFreigabe.wer)}` : ""} — bestätigen muss eine andere Person</span>}
@@ -121,9 +129,9 @@ export function Monatsabschluss({ sitz, ym, akt }) {
               <option value="">— Kategorie wählen —</option>
               {VORMONAT_KATEGORIEN.map((k) => <option key={k.id} value={k.id}>{k.text}</option>)}</Sel>
             <Inp value={trotz.grund} maxLength={500} onChange={(x) => setTrotz({ ...trotz, grund: x.target.value })} aria-label="Begründung für den Lohnexport trotz Vormonat"
-              placeholder="Begründung (10–500 Zeichen)" style={{ flex: 1, minWidth: 240 }} />
-            <Btn size="sm" kind="danger" disabled={!trotz.kategorie || trotz.grund.trim().length < 10 || trotz.grund.trim().length > 500}
-              onClick={async () => { if (await akt.lohnexportBestaetigen(ym, { kategorie: trotz.kategorie, grund: trotz.grund.trim() })) setTrotz(null); }}>Trotz Vormonat bestätigen</Btn>
+              placeholder="Begründung (10–500 Zeichen)" style={{ flex: 1, minWidth: "min(240px, 100%)" }} />
+            <Btn size="sm" kind="danger" disabled={sendet || !trotz.kategorie || trotz.grund.trim().length < 10 || trotz.grund.trim().length > 500}
+              onClick={async () => { if (await ausfuehren(() => akt.lohnexportBestaetigen(ym, { kategorie: trotz.kategorie, grund: trotz.grund.trim() }))) setTrotz(null); }}>Trotz Vormonat bestätigen</Btn>
             <Btn size="sm" onClick={() => setTrotz(null)}>Abbrechen</Btn>
           </div>
         </div>)}
@@ -135,9 +143,9 @@ export function Monatsabschluss({ sitz, ym, akt }) {
             : "Mit dem Abschluss werden Ist-Zeiten, Stempel, Korrekturen, Anträge und Selbstauskunft dieses Monats gesperrt."}</div>
       {oeffnen && zu && (
         <div style={{ display: "flex", gap: 10, alignItems: "center", marginTop: 8, flexWrap: "wrap" }}>
-          <Inp value={grund} onChange={(x) => setGrund(x.target.value)} aria-label="Grund für das Wiederöffnen" placeholder="Grund (mindestens 10 Zeichen)" style={{ flex: 1, minWidth: 240 }} />
-          <Btn size="sm" kind="danger" disabled={grund.trim().length < 10}
-            onClick={async () => { if (await akt.monatWiederoeffnen(ym, grund)) setOeffnen(false); }}>Monat wiederöffnen</Btn>
+          <Inp value={grund} onChange={(x) => setGrund(x.target.value)} aria-label="Grund für das Wiederöffnen" placeholder="Grund (mindestens 10 Zeichen)" style={{ flex: 1, minWidth: "min(240px, 100%)" }} />
+          <Btn size="sm" kind="danger" disabled={sendet || grund.trim().length < 10}
+            onClick={async () => { if (await ausfuehren(() => akt.monatWiederoeffnen(ym, grund))) setOeffnen(false); }}>Monat wiederöffnen</Btn>
           <Btn size="sm" onClick={() => setOeffnen(false)}>Abbrechen</Btn>
         </div>)}
       {anzahlAbgewiesen > 0 && (

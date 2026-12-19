@@ -10,5 +10,17 @@
   {
     "datei": "ausliefern-vorlage.test.js",
     "grund": "Hülle um den Attrappentest der Auslieferungsvorlage (werkzeug/ausliefern/, nur lokaler Zweig); ruft ein Bash-Skript mit Attrappen auf und läuft im lokalen Volllauf (npx vitest run), nicht in der CI."
+  },
+  {
+    "datei": "w70-komponenten-ui-audit-verhalten.test.js",
+    "grund": "CI-BytePin-Batch2 Parallel-Prototyp (§ 8): läuft parallel zum unveränderten Alt-Pin w70-komponenten-ui-audit.test.js; Verdrahtung in package.json folgt gebündelt bei der Integration."
+  },
+  {
+    "datei": "w70-berichte-hilfe-audit-verhalten.test.js",
+    "grund": "CI-BytePin-Batch2 Parallel-Prototyp (§ 8): läuft parallel zum unveränderten Alt-Pin w70-berichte-hilfe-audit.test.js; Verdrahtung in package.json folgt gebündelt bei der Integration."
+  },
+  {
+    "datei": "w71-betreiber-abrechnung-fixes-verhalten.test.js",
+    "grund": "CI-BytePin-Batch2 Parallel-Prototyp (§ 8): läuft parallel zum unveränderten Alt-Pin w71-betreiber-abrechnung-fixes.test.js; Verdrahtung in package.json folgt gebündelt bei der Integration."
   }
 ]

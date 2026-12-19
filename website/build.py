@@ -627,7 +627,7 @@ def zyklusleiste(vorsatz=""):
     """Der Zyklus von 24 Tagen als Leiste: fünf Tage Früh, zwei frei, fünf Spät, zwei frei, fünf Nacht, fünf frei.
     Text statt Ring; jede Strecke trägt Zahl und Name, die Farbe unterscheidet nichts allein."""
     teile = [("F", 5, "Früh"), ("-", 2, "frei"), ("S", 5, "Spät"), ("-", 2, "frei"), ("N", 5, "Nacht"), ("-", 5, "frei")]
-    li = "".join(f'<li class="z{c}" style="--n:{n}"><span>{n} × {t}</span></li>' for c, n, t in teile)
+    li = "".join(f'<li class="z{c} n{n}"><span>{n} × {t}</span></li>' for c, n, t in teile)
     return (f'<figure class="zyklus"><ol class="zyklus-leiste" aria-label="Zyklus von 24 Tagen">{li}</ol>'
             f'<figcaption>{vorsatz}Zyklus von 24 Tagen; sechs Gruppen beginnen je vier Tage später. '
             f'F steht für Frühdienst, S für Spätdienst und N für Nachtdienst.</figcaption></figure>')
@@ -923,6 +923,9 @@ def layout(slug, title, desc, body, hero_dark=False):
 <meta property="og:type" content="website">
 <meta property="og:locale" content="de_DE">
 <meta property="og:site_name" content="CENTRIC">
+<meta name="twitter:card" content="summary">
+<meta name="twitter:title" content="{title}">
+<meta name="twitter:description" content="{desc}">
 {kopf_adressen(slug)}
 <link rel="icon" href="assets/marke/centric-bildmarke.svg" type="image/svg+xml">
 <link rel="stylesheet" href="assets/style.css">
@@ -1375,7 +1378,7 @@ seiten["funktionen.html"] = dict(
 {sect(f'''{kopfzeile("Zugriff", "Sechs Rollen, gestaffelte Tiefe",
       "Jeder sieht genau so viel, wie er zu verantworten hat. Die Betreibersicht der Anwendung "
       "zeigt derzeit keine Namen, Dienstpläne, Zeiten oder Abwesenheiten der Beschäftigten.")}
-<div class="tabelle-w" tabindex="0" role="region" aria-label="Tabelle, seitlich verschiebbar"><table class="tab">
+<div class="tabelle-w" tabindex="0" role="region" aria-label="Rollenübersicht, seitlich verschiebbar"><table class="tab">
 <thead><tr><th>Rolle</th><th>Kürzel</th><th>Was diese Rolle darf</th></tr></thead>
 <tbody>{"".join(f"<tr><td><strong>{n}</strong></td><td><span class='kurz'>{k}</span></td>"
                 f"<td>{t}</td></tr>" for n, k, t in ROLLEN)}</tbody>
@@ -1529,25 +1532,29 @@ eingestuft. Wenn für Ihren Betrieb eine andere Stufe günstiger ist, sagen wir 
 das — auch wenn es die kleinere ist.</p>''', "sect-hell", "rechner")
 
 def tarif_vorschau_abschnitt():
-    """Vorbereitete neue Tarifstruktur aus tarife-vorschau.json (nur mit CENTRIC_TARIFVORSCHAU=1).
+    """Vorbereitete neue Tarifstruktur aus tarife-vorschau.json (CENTRIC_TARIFVORSCHAU=1 oder --tarifvorschau).
 
     Die aktive Preisquelle bleibt website/preise.json (gebunden an server/lib/preise.mjs, Version 2026-12-11).
     """
-    if os.environ.get("CENTRIC_TARIFVORSCHAU") != "1":
+    if os.environ.get("CENTRIC_TARIFVORSCHAU") != "1" and "--tarifvorschau" not in sys.argv:
         return ""
     pfad = os.path.join(QUELLE, "tarife-vorschau.json")
     if not os.path.exists(pfad):
         return ""
-    daten = json.load(open(pfad, encoding="utf-8"))
+    with open(pfad, encoding="utf-8") as _tv:
+        daten = json.load(_tv)
+    if daten.get("buchungAktiv") is not False:
+        raise SystemExit("tarife-vorschau.json: buchungAktiv muss false sein (kostenpflichtige Online-Buchung ist deaktiviert)")
+    esc = lambda t: str(t).replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;").replace('"', "&quot;")
     karten_html = []
     for t in daten.get("tarife", []):
         preis = zahl(t.get("grund"))
         if t.get("preisStatus") == "bestaetigt" and preis is not None:
-            preis_zeile = f'<p class="vorschau-preis">{euro(preis)}<span>netto je Monat (bestätigt)</span></p>'
+            preis_zeile = f'<p class="vorschau-preis">{euro(preis)} <span>netto je Monat (bestätigt)</span></p>'
         elif preis is not None:
-            preis_zeile = f'<p class="vorschau-preis">{euro(preis)}<span>Bestandswert — endgültiger Tarif noch offen</span></p>'
+            preis_zeile = f'<p class="vorschau-preis">{euro(preis)} <span>Bestandswert — endgültiger Tarif noch offen</span></p>'
         else:
-            preis_zeile = '<p class="vorschau-preis">offen<span>noch nicht festgelegt</span></p>'
+            preis_zeile = '<p class="vorschau-preis">offen <span>noch nicht festgelegt</span></p>'
         punkte = []
         if zahl(t.get("standorte")) is not None:
             punkte.append(mehrzahl(int(t["standorte"]), "Standort", "Standorte"))
@@ -1562,14 +1569,34 @@ def tarif_vorschau_abschnitt():
             punkte.append(f'{int(t["paketeInklusive"])} frei wählbare Inklusivpakete')
         if t.get("hinweis"):
             punkte.append(t["hinweis"])
-        li = "".join(f"<li>{p}</li>" for p in punkte)
-        karten_html.append(f'<article class="vorschau-karte"><h3>{t["name"]}</h3>{preis_zeile}<ul class="vorschau-liste">{li}</ul></article>')
-    buchung_text = daten.get("buchungHinweis", "Kostenpflichtige Online-Buchung ist deaktiviert.")
+        li = "".join(f"<li>{esc(p)}</li>" for p in punkte)
+        karten_html.append(f'<article class="vorschau-karte"><h3>{esc(t["name"])}</h3>{preis_zeile}<ul class="vorschau-liste">{li}</ul></article>')
+    buchung_text = esc(daten.get("buchungHinweis", "Kostenpflichtige Online-Buchung ist deaktiviert."))
+    zp = zahl(daten.get("zusatzPlanerNetto"))
+    zp_text = f"{euro(zp)} netto je zusätzlichem Planer und Monat" if zp is not None else ""
+    staffel = daten.get("standortStaffel")
+    staffel_text = ""
+    if isinstance(staffel, list) and staffel:
+        teile = []
+        for s in staffel:
+            z = zahl(s.get("zuschlag"))
+            if z is not None and s.get("label"):
+                teile.append(f'{s["label"]}: {euro(z)}')
+        staffel_text = ", ".join(teile)
+    jv_prozent = zahl(daten.get("jahresvorauszahlungProzent"))
     jv_text = daten.get("jahresvorauszahlungHinweis", "")
+    if jv_prozent is not None and not jv_text:
+        jv_text = f"{jv_prozent:g} % Nachlass bei Jahresvorauszahlung"
     gk_text = daten.get("grosskundenHinweis", "")
+    meta_eintraege = (
+        ("Zusatz-Planer", zp_text),
+        ("Standortzuschläge", staffel_text),
+        ("Jahresvorauszahlung", jv_text),
+        ("Großkunden", gk_text),
+    )
     meta = "".join(
-        f"<p><strong>{lab}:</strong> {txt}</p>"
-        for lab, txt in (("Jahresvorauszahlung", jv_text), ("Großkunden", gk_text)) if txt
+        f"<p><strong>{lab}:</strong> {esc(txt)}</p>"
+        for lab, txt in meta_eintraege if txt
     )
     return (
         '<section class="sect" id="tarifstruktur-vorschau" aria-labelledby="tv-titel">'
@@ -1614,7 +1641,7 @@ seiten["preise.html"] = dict(
       "Die größten Standorte zählen automatisch ins Kontingent; ausgewählt werden muss "
       "nichts. Was darüber hinausgeht, wird nach der Personenzahl dieses einen Standorts "
       "eingestuft, nicht nach der des ganzen Betriebs.")}
-<div class="tabelle-w" tabindex="0" role="region" aria-label="Tabelle, seitlich verschiebbar"><table class="tab">
+<div class="tabelle-w" tabindex="0" role="region" aria-label="Standortzuschlag, seitlich verschiebbar"><table class="tab">
 <thead><tr><th>Größe des zusätzlichen Standorts</th><th>Zuschlag je Monat</th><th>Stufe</th></tr></thead>
 <tbody>{"".join(
     f"<tr><td>{lab}</td><td><strong>"
@@ -1631,7 +1658,7 @@ Einrichtung — eine Patientenadresse, eine kleine Außenstelle, ein Notfallquar
 {kennz_html(PLANER_BLOCK)}''')}
 
 {sect(f'''{kopfzeile("Konditionen", "Nachlässe, Einrichtung und Testbetrieb")}
-<div class="tabelle-w" tabindex="0" role="region" aria-label="Tabelle, seitlich verschiebbar"><table class="tab tab-werte">
+<div class="tabelle-w" tabindex="0" role="region" aria-label="Konditionen, seitlich verschiebbar"><table class="tab tab-werte">
 <thead><tr><th>Posten</th><th>Kondition</th><th>Stufe</th></tr></thead>
 <tbody>{"".join(f"<tr><td>{was}</td><td><strong>{wert}</strong></td><td>{kennzeichnung(b) or 'buchbar'}</td></tr>"
                for b, was, wert in konditionen_zeilen())}</tbody>
@@ -3773,9 +3800,10 @@ def einzeldatei():
 HILFE = """CENTRIC — Website-Generator
 
   python build.py                 die Website nach dist/ — das, was ausgeliefert wird
+  python build.py --tarifvorschau zusätzlich die Tarifstruktur-Vorschau auf preise.html
   python build.py --einzeldatei   zusätzlich die ganze Website in einer Datei
 
-Umgebung: CENTRIC_APP, CENTRIC_WEBSITE, CENTRIC_OUT (siehe README.md).
+Umgebung: CENTRIC_APP, CENTRIC_WEBSITE, CENTRIC_OUT, CENTRIC_TARIFVORSCHAU (siehe README.md).
 """
 
 

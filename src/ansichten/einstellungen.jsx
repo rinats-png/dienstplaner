@@ -61,9 +61,15 @@ export function Einstellungen({ sitz, akt, gehZu }) {
   const serverRolle = (SP.zugangsdaten() || {}).rolle || null;
   const [sicherungsRunde, setSicherungsRunde] = useState(0);
   const [sichert, setSichert] = useState(false);
+  const [laeuftAktion, setLaeuftAktion] = useState(false);
+  const aktionAusfuehren = async (fn, fehlerText) => {
+    if (laeuftAktion) return;
+    setLaeuftAktion(true);
+    try { await fn(); } catch { melde(fehlerText); } finally { setLaeuftAktion(false); }
+  };
   /* Eine schlichte Rückmeldung am oberen Rand — die Anwendung hat dafür
      keinen eigenen Baustein, und für zwei Zeilen lohnt keiner. */
-  const Hinweis = ({ children }) => <div role="status" className="toast">{children}</div>;
+  const Hinweis = ({ children }) => <div role="status" aria-live="polite" className="toast">{children}</div>;
 
   /* Die Beschriftung steht links, das Bedienelement rechts — für das Auge
      eindeutig, für eine Vorlesesoftware zunächst nicht: Sie liest den Titel
@@ -157,16 +163,12 @@ export function Einstellungen({ sitz, akt, gehZu }) {
           <div style={{ display: "flex", gap: 9, alignItems: "center", flexWrap: "wrap" }}>
             <Inp type="email" value={mail} onChange={(e) => setMail(e.target.value)} id="ein-mail" aria-label="Anmeldeadresse"
               placeholder="name@betrieb.de" style={{ minWidth: 0, flex: "1 1 200px" }} />
-            <Btn size="sm" onClick={async () => {
+            <Btn size="sm" disabled={laeuftAktion} onClick={() => aktionAusfuehren(async () => {
               const wert = mail.trim();
               if (wert && !wert.includes("@")) { melde("Das sieht nicht nach einer Adresse aus."); return; }
               if (wert === (p.email || "")) { melde("Keine Änderung."); return; }
-              try {
-                if ((await akt.setzeAnmeldeadresse(wert)) === true) melde("Adresse geändert.");
-              } catch {
-                melde("Adresse konnte nicht geändert werden.");
-              }
-            }}>Übernehmen</Btn>
+              if ((await akt.setzeAnmeldeadresse(wert)) === true) melde("Adresse geändert.");
+            }, "Adresse konnte nicht geändert werden.")}>Übernehmen</Btn>
           </div>
         </Zeile>
         {p.emailGeaendert && (
@@ -188,7 +190,7 @@ export function Einstellungen({ sitz, akt, gehZu }) {
           Geführte Tour</CardHead>
         <Zeile titel={t.titel}
           text={`${t.einleitung} Dauer: ${t.dauer}, ${st.gesamt} Schritte.`}>
-          <div style={{ display: "flex", gap: 9 }}>
+          <div style={{ display: "flex", gap: 9, flexWrap: "wrap" }}>
             {st.gesehen.length > 0 && !st.fertig && (
               <Btn size="sm" onClick={() => { akt.tourStarten(false); melde("Tour fortgesetzt."); }}>
                 Fortsetzen</Btn>)}
@@ -248,15 +250,17 @@ export function Einstellungen({ sitz, akt, gehZu }) {
             text={p.kalenderVerweis
               ? "Der Verweis ist eingerichtet. Er aktualisiert sich von selbst, wenn sich dein Plan ändert."
               : "Abonniere deinen Plan in Apple, Google oder Outlook. Er aktualisiert sich dann von selbst — du musst nichts abtippen."}>
-            <div style={{ display: "flex", gap: 9 }}>
+            <div style={{ display: "flex", gap: 9, flexWrap: "wrap" }}>
               {p.kalenderVerweis && (
                 <Btn size="sm" onClick={async () => {
                   try { await navigator.clipboard.writeText(p.kalenderVerweis); melde("Verweis kopiert."); }
                   catch { melde("Kopieren nicht möglich."); }
                 }}>Verweis kopieren</Btn>)}
-              <Btn size="sm" kind={p.kalenderVerweis ? undefined : "primary"}
-                onClick={async () => { if (await akt.kalenderEinrichten() !== false)
-                  melde(p.kalenderVerweis ? "Neuer Verweis erzeugt." : "Kalender eingerichtet."); }}>
+              <Btn size="sm" disabled={laeuftAktion} kind={p.kalenderVerweis ? undefined : "primary"}
+                onClick={() => aktionAusfuehren(async () => {
+                  if (await akt.kalenderEinrichten() !== false)
+                    melde(p.kalenderVerweis ? "Neuer Verweis erzeugt." : "Kalender eingerichtet.");
+                }, "Kalender konnte nicht eingerichtet werden.")}>
                 {p.kalenderVerweis ? "Neu erzeugen" : "Einrichten"}</Btn>
             </div>
           </Zeile>
@@ -267,14 +271,15 @@ export function Einstellungen({ sitz, akt, gehZu }) {
             <Zeile titel="Dein Verweis"
               text="Wer ihn hat, sieht deine Dienste. Nicht öffentlich teilen — bei Verdacht neu erzeugen.">
               <code style={{ fontSize: 11.5, padding: "7px 11px", borderRadius: "var(--v4-r-klein)",
-                background: C.bg, border: `1px solid ${C.line}`, maxWidth: 300,
+                background: C.bg, border: `1px solid ${C.line}`, maxWidth: "min(300px, 100%)",
                 display: "block", overflow: "hidden", textOverflow: "ellipsis",
                 whiteSpace: "nowrap", ...NUM }}>{p.kalenderVerweis}</code>
             </Zeile>
             <Zeile titel="Abschalten"
               text="Der Verweis wird ungültig, abonnierte Kalender leeren sich.">
-              <Btn size="sm" onClick={async () => { if (await akt.kalenderLoeschen() !== false)
-                melde("Kalender abgeschaltet."); }}>Entfernen</Btn>
+              <Btn size="sm" disabled={laeuftAktion} onClick={() => aktionAusfuehren(async () => {
+                if (await akt.kalenderLoeschen() !== false) melde("Kalender abgeschaltet.");
+              }, "Kalender konnte nicht entfernt werden.")}>Entfernen</Btn>
             </Zeile>
           </>)}
 
@@ -287,14 +292,14 @@ export function Einstellungen({ sitz, akt, gehZu }) {
           {(p.weckzeit || {}).aktiv && (<>
             <Zeile titel="Vorlauf zum Aufstehen"
               text="Wie lange du vom Wecken bis zum Losfahren brauchst.">
-              <Sel value={(p.weckzeit || {}).vorlauf || 75}
+              <Sel value={(p.weckzeit || {}).vorlauf || 75} aria-label="Vorlauf zum Aufstehen"
                 onChange={(e) => akt.setzeWeckzeit({ vorlauf: Number(e.target.value) })}>
                 {[30, 45, 60, 75, 90, 120].map((v) => (
                   <option key={v} value={v}>{v} Minuten</option>))}</Sel>
             </Zeile>
             <Zeile titel="Anfahrt"
               text="Wird zum Vorlauf addiert.">
-              <Sel value={(p.weckzeit || {}).anfahrt ?? 20}
+              <Sel value={(p.weckzeit || {}).anfahrt ?? 20} aria-label="Anfahrt"
                 onChange={(e) => akt.setzeWeckzeit({ anfahrt: Number(e.target.value) })}>
                 {[0, 10, 15, 20, 30, 45, 60].map((v) => (
                   <option key={v} value={v}>{v === 0 ? "keine" : `${v} Minuten`}</option>))}</Sel>
@@ -375,7 +380,7 @@ export function Einstellungen({ sitz, akt, gehZu }) {
           const w = zustellwege(p, id, SP.pushAktiv());
           return (
             <Zeile key={id} titel={a.titel} text={a.text}>
-              <div style={{ display: "flex", gap: 8 }}>
+              <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
                 {[["mail", "E-Mail", w.mail], ["push", "Gerät", w.push]].map(([weg, label, an]) => (
                   <button key={weg} type="button" className="chip" aria-pressed={!!an}
                     onClick={() => akt.setzeZustellung(p.id, id, weg, !an)}

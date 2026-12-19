@@ -1,5 +1,5 @@
 /* WP-39: aus src/App.jsx herausgeloest (Text unveraendert). */
-import { useState, useMemo } from "react";
+import { useState, useMemo, useRef } from "react";
 import * as SP from "../speicher.js";
 import { Scrollbereich } from "../ui/scrollbereich.jsx";
 import { monatText } from "../../server/lib/monatsabschluss.mjs";
@@ -36,15 +36,18 @@ export function Klaerungsbericht({ m, ym, daVorgabe, berichtVorgabe, fehlerVorga
   const [bericht, setBericht] = useState(berichtVorgabe || null);
   const [fehler, setFehler] = useState(fehlerVorgabe || null);
   const [laeuft, setLaeuft] = useState(false);
+  const sperreRef = useRef(false);
   if (!da) return null;
   const abschluss = m.monatsabschluss && m.monatsabschluss[ym];
   const abdruck = abschluss && abschluss.abgeschlossen === true && typeof abschluss.abdruck === "string" ? abschluss.abdruck : null;
 
   const laden = async () => {
+    if (sperreRef.current) return;
+    sperreRef.current = true;
     setLaeuft(true); setFehler(null); setBericht(null);
     try { setBericht(await SP.klaerungsberichtLesen(ym, abdruck)); }
     catch (e) { setFehler(e.message); }
-    finally { setLaeuft(false); }
+    finally { sperreRef.current = false; setLaeuft(false); }
   };
   const b = bericht && bericht.exportBezug;
 
@@ -175,7 +178,7 @@ export function Lohnausgabe({ sitz, ym, akt, onOeffneKlaerung }) {
           <table className="raster">
             <thead><tr>{["Lohnart", "Bezeichnung", "Personen", stundenKopf,
               ...(unvollendet ? ["Mit Planzeit (vorläufig)"] : [])].map((h, i) => (
-              <th key={i} style={{ textAlign: i >= 2 ? "right" : "left" }}>{h}</th>))}</tr></thead>
+              <th key={i} scope="col" style={{ textAlign: i >= 2 ? "right" : "left" }}>{h}</th>))}</tr></thead>
             <tbody>
               {nachLohnart.map((l) => (
                 <tr key={l.nr}>

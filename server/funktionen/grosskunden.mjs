@@ -5,6 +5,7 @@ import { bestandLesenStreng, bestandKernLesenStreng } from "../lib/bestand.mjs";
 import { rollenSitzungOhneFaktor } from "../lib/betreiber-zweifaktor.mjs";
 import { sitzungBeenden, merkmalAus } from "../lib/sitzungen.mjs";
 import { fremdeKlaerraeume, KLAERRAEUME_MAX } from "../lib/klaerraeume.mjs";
+import { qaBetreiberRaum, qaRaumMandanten } from "../lib/qa-raum.mjs";
 import { bremse, kennungPerson, herkunftErlaubt, zuVielAntwort, protokoll } from "../lib/schutz.mjs";
 import { zuTief, zuTiefRumpf } from "../lib/rumpftiefe.mjs";
 import { heuteBerlin } from "../lib/zeiterfassung.mjs";
@@ -103,6 +104,26 @@ const MAX_BETRAG = 10_000_000;
 const MAX_MENGE = 100_000;
 const MAX_PLANER = 10_000;
 const MAX_STANDORTE = 5_000;
+export const RUMPF_MAX_BYTES = 128 * 1024;
+const VERBOTENE_SCHLUESSEL = new Set(["__proto__", "constructor", "prototype"]);
+
+function hatVerbotenenSchluessel(wert) {
+  if (!wert || typeof wert !== "object") return false;
+  const stapel = [wert];
+  while (stapel.length) {
+    const x = stapel.pop();
+    if (Array.isArray(x)) {
+      for (const k of x) if (k && typeof k === "object") stapel.push(k);
+    } else {
+      for (const k of Object.keys(x)) {
+        if (VERBOTENE_SCHLUESSEL.has(k)) return true;
+        const v = x[k];
+        if (v && typeof v === "object") stapel.push(v);
+      }
+    }
+  }
+  return false;
+}
 
 export const config = {
   path: [
@@ -114,6 +135,7 @@ export const config = {
     "/api/grosskunden/angebote/druck",
     "/api/grosskunden/wiedervorlagen",
   ],
+  rumpfMax: RUMPF_MAX_BYTES,
 };
 
 const store = () => getStore({ name: "centric", consistency: "strong" });
@@ -221,6 +243,19 @@ export function mandantGrenzpruefung(mandant, heute) {
 }
 
 const mandantSchluessel = (raum, mandantId) => `${String(raum || "")}::${String(mandantId || "")}`;
+
+const ketten = new WeakMap();
+function mutexFuer(s) {
+  let k = ketten.get(s);
+  if (!k) { k = { p: Promise.resolve() }; ketten.set(s, k); }
+  return k;
+}
+function serialisiert(s, fn) {
+  const k = mutexFuer(s);
+  const lauf = k.p.then(fn);
+  k.p = lauf.then(() => {}, () => {});
+  return lauf;
+}
 
 async function jsonLesen(s, schluessel, vorgabe) {
   const wert = await s.get(schluessel, { type: "json" }).catch(() => null);
@@ -680,23 +715,25 @@ export function angebotHtmlRendern(angebot) {
  * Liest alle Mandate (eigener Raum + fremde Räume aus selbststarts) datensparsam
  * ohne Personennamen oder E-Mails — ausschließlich Kennzahlen & Schwellenstatus.
  */
-async function mandantenUebersichtLesen(s, eigenRaum, heute, statusMap) {
+async function mandantenUebersichtLesen(s, eigenRaum, heute, statusMap, qaRaum = null) {
   /** @type {Array<any>} */
   const alleMandanten = [];
   /** @type {Array<any>} */
   const nichtPruefbar = [];
 
   const raeume = [{ raum: eigenRaum, fremd: false, listenName: "" }];
-  try {
-    const fremde = await fremdeKlaerraeume(s, eigenRaum);
-    for (const r of fremde.slice(0, KLAERRAEUME_MAX)) {
-      raeume.push({ raum: r.raum, fremd: true, listenName: r.name });
+  if (!qaRaum) {
+    try {
+      const fremde = await fremdeKlaerraeume(s, eigenRaum);
+      for (const r of fremde.slice(0, KLAERRAEUME_MAX)) {
+        raeume.push({ raum: r.raum, fremd: true, listenName: r.name });
+      }
+      if (fremde.length > KLAERRAEUME_MAX) {
+        nichtPruefbar.push({ grund: `Weitere ${fremde.length - KLAERRAEUME_MAX} Räume nicht geprüft.` });
+      }
+    } catch {
+      nichtPruefbar.push({ grund: "Liste eigener Räume (Selbststarts) derzeit nicht lesbar." });
     }
-    if (fremde.length > KLAERRAEUME_MAX) {
-      nichtPruefbar.push({ grund: `Weitere ${fremde.length - KLAERRAEUME_MAX} Räume nicht geprüft.` });
-    }
-  } catch {
-    nichtPruefbar.push({ grund: "Liste eigener Räume (Selbststarts) derzeit nicht lesbar." });
   }
 
   for (const r of raeume) {
@@ -760,10 +797,27 @@ async function idAusAnfrage(req, rumpf) {
 }
 
 async function rumpfLesen(req) {
-  const r = await req.json().catch(() => null);
+  const cl = Number(req.headers.get("content-length"));
+  if (Number.isFinite(cl) && cl > RUMPF_MAX_BYTES) {
+    return { fehlerAntwort: fehler(413, "ZU_GROSS", "Die Anfrage ist zu groß.") };
+  }
+  const roh = await req.text().catch(() => null);
+  if (roh === null) return { fehlerAntwort: fehler(400, "RUMPF_UNGUELTIG", "Die Anfrage konnte nicht gelesen werden.") };
+  if (Buffer.byteLength(roh, "utf8") > RUMPF_MAX_BYTES) {
+    return { fehlerAntwort: fehler(413, "ZU_GROSS", "Die Anfrage ist zu groß.") };
+  }
+  let r;
+  try {
+    r = JSON.parse(roh);
+  } catch {
+    return { fehlerAntwort: fehler(400, "RUMPF_UNGUELTIG", "Die Anfrage enthält kein gültiges JSON-Objekt.") };
+  }
   if (zuTief(r)) return { fehlerAntwort: antwort(zuTiefRumpf(), 400) };
   if (!r || typeof r !== "object" || Array.isArray(r)) {
     return { fehlerAntwort: fehler(400, "RUMPF_UNGUELTIG", "Die Anfrage enthält kein gültiges JSON-Objekt.") };
+  }
+  if (hatVerbotenenSchluessel(r)) {
+    return { fehlerAntwort: fehler(400, "SCHLUESSEL_VERBOTEN", "Die Anfrage enthält unzulässige Schlüssel.") };
   }
   return { daten: r };
 }
@@ -810,6 +864,9 @@ export default async function grosskundenBehandeln(req) {
     const heute = heuteBerlin();
     const jahr = Number(heute.slice(0, 4));
     const wer = betreiberKennung(sitzung);
+    const qaRaum = qaBetreiberRaum(sitzung);
+    const qaMandanten = qaRaum ? await qaRaumMandanten(s, qaRaum) : null;
+    const mandantErlaubt = (id) => !qaMandanten || !id || qaMandanten.has(id);
 
     /* ---------- 1. Übersicht & Grenzüberschreitungshinweise ---------- */
     if (pfad === "/api/grosskunden") {
@@ -818,7 +875,7 @@ export default async function grosskundenBehandeln(req) {
       const preisliste = preislisteDatenNormalisieren(await jsonLesen(s, SCHLUESSEL_PREISLISTE, {}));
       const angebote = angeboteDatenNormalisieren(await jsonLesen(s, SCHLUESSEL_ANGEBOTE, {}), jahr);
       const wiedervorlagen = wiedervorlagenDatenNormalisieren(await jsonLesen(s, SCHLUESSEL_WIEDERVORLAGEN, {}));
-      const { alleMandanten, nichtPruefbar } = await mandantenUebersichtLesen(s, sitzung.bestand, heute, statusMap);
+      const { alleMandanten, nichtPruefbar } = await mandantenUebersichtLesen(s, sitzung.bestand, heute, statusMap, qaRaum);
 
       const hinweise = alleMandanten
         .filter((m) => m.schwellenUeberschritten)
@@ -859,6 +916,12 @@ export default async function grosskundenBehandeln(req) {
       const mandantId = saubererText(daten.mandantId, 120, { erlaubtLeer: false });
       if (!mandantId) return fehler(422, "MANDANT_FEHLT", "Mandanten-ID fehlt.");
       const raum = saubererText(daten.raum ?? sitzung.bestand, 120, { erlaubtLeer: false }) || sitzung.bestand;
+      if (qaRaum && raum !== qaRaum) {
+        return fehler(403, "RAUM_GESPERRT", "Dieser Betreiberzugang ist auf seinen eigenen Datenraum begrenzt.");
+      }
+      if (qaMandanten && !qaMandanten.has(mandantId)) {
+        return fehler(403, "RAUM_GESPERRT", "Kein Zugriff auf einen fremden Mandanten.");
+      }
       const status = typeof daten.status === "string" ? daten.status : "";
       if (!GROSSKUNDE_STATUS.includes(status)) {
         return fehler(422, "STATUS_UNGUELTIG", `Status muss einer von ${GROSSKUNDE_STATUS.join(", ")} sein.`);
@@ -866,20 +929,22 @@ export default async function grosskundenBehandeln(req) {
       const notiz = saubererText(daten.notiz ?? "", 1000, { erlaubtLeer: true });
       if (notiz === null) return fehler(422, "NOTIZ_UNGUELTIG", "Notiz darf höchstens 1000 Zeichen lang sein.");
 
-      const statusMap = { ...(await jsonLesen(s, SCHLUESSEL_STATUS, {})) };
-      const key = mandantSchluessel(raum, mandantId);
-      const eintrag = {
-        mandantId,
-        raum,
-        status,
-        notiz,
-        aktualisiertAm: zeitstempel(),
-        aktualisiertVon: wer,
-      };
-      statusMap[key] = eintrag;
-      await s.setJSON(SCHLUESSEL_STATUS, statusMap);
-      await audit(sitzung, pfad, "ok", "status", mandantId, status);
-      return antwort({ ok: true, eintrag: { ...eintrag, key } });
+      return serialisiert(s, async () => {
+        const statusMap = { ...(await jsonLesen(s, SCHLUESSEL_STATUS, {})) };
+        const key = mandantSchluessel(raum, mandantId);
+        const eintrag = {
+          mandantId,
+          raum,
+          status,
+          notiz,
+          aktualisiertAm: zeitstempel(),
+          aktualisiertVon: wer,
+        };
+        statusMap[key] = eintrag;
+        await s.setJSON(SCHLUESSEL_STATUS, statusMap);
+        await audit(sitzung, pfad, "ok", "status", mandantId, status);
+        return antwort({ ok: true, eintrag: { ...eintrag, key } });
+      });
     }
 
     /* ---------- 3. Großkundenpreisliste CRUD + Versionsverlauf ---------- */
@@ -1069,114 +1134,174 @@ export default async function grosskundenBehandeln(req) {
         if (id) {
           const einzeln = angeboteDaten.items.find((a) => a.id === id);
           if (!einzeln) return fehler(404, "NICHT_GEFUNDEN", "Angebot wurde nicht gefunden.");
+          if (qaRaum && ((einzeln.mandantRaum && einzeln.mandantRaum !== qaRaum) || !mandantErlaubt(einzeln.mandantId))) {
+            return fehler(403, "RAUM_GESPERRT", "Kein Zugriff auf einen fremden Mandanten.");
+          }
           return antwort({ ok: true, angebot: einzeln });
         }
         return antwort({
           heute,
           statusListe: ANGEBOT_STATUS,
           uebergaenge: ANGEBOT_UEBERGAENGE,
-          items: angeboteDaten.items,
+          items: qaRaum ? angeboteDaten.items.filter((a) => (!a.mandantRaum || a.mandantRaum === qaRaum) && mandantErlaubt(a.mandantId)) : angeboteDaten.items,
         });
       }
 
       const { daten, fehlerAntwort } = await rumpfLesen(req);
       if (fehlerAntwort) return fehlerAntwort;
-      const preisliste = preislisteDatenNormalisieren(await jsonLesen(s, SCHLUESSEL_PREISLISTE, {}));
 
-      if (methode === "POST") {
-        if (angeboteDaten.items.length >= MAX_LISTEN_LAENGE) {
-          return fehler(409, "LIMIT_ERREICHT", "Maximale Anzahl von Angeboten erreicht.");
+      return serialisiert(s, async () => {
+        const angeboteDaten = angeboteDatenNormalisieren(await jsonLesen(s, SCHLUESSEL_ANGEBOTE, {}), jahr);
+        const preisliste = preislisteDatenNormalisieren(await jsonLesen(s, SCHLUESSEL_PREISLISTE, {}));
+
+        if (methode === "POST") {
+          if (angeboteDaten.items.length >= MAX_LISTEN_LAENGE) {
+            return fehler(409, "LIMIT_ERREICHT", "Maximale Anzahl von Angeboten erreicht.");
+          }
+          const mandantId = saubererText(daten.mandantId, 120, { erlaubtLeer: false });
+          const mandantName = saubererText(daten.mandantName ?? mandantId, 160, { erlaubtLeer: false });
+          const mandantRaum = saubererText(daten.mandantRaum ?? sitzung.bestand, 120, { erlaubtLeer: true }) ?? sitzung.bestand;
+          const titel = saubererText(daten.titel, 180, { erlaubtLeer: false });
+          if (!mandantId || !mandantName) return fehler(422, "MANDANT_FEHLT", "Mandant ist erforderlich.");
+          if (qaRaum && (mandantRaum !== qaRaum || (qaMandanten && !qaMandanten.has(mandantId)))) {
+            return fehler(403, "RAUM_GESPERRT", "Dieser Betreiberzugang ist auf seinen eigenen Datenraum begrenzt.");
+          }
+          if (!titel) return fehler(422, "TITEL_FEHLT", "Angebotstitel ist erforderlich (1–180 Zeichen).");
+          const gueltigBis = typeof daten.gueltigBis === "string" ? daten.gueltigBis.trim() : "";
+          if (!datumGueltig(gueltigBis)) {
+            return fehler(422, "DATUM_UNGUELTIG", "Gültig-bis-Datum fehlt oder ist ungültig (JJJJ-MM-TT).");
+          }
+          const notiz = saubererText(daten.notiz ?? "", 2000, { erlaubtLeer: true });
+          if (notiz === null) return fehler(422, "TEXT_ZU_LANG", "Notiz darf höchstens 2000 Zeichen lang sein.");
+
+          const gerechnet = angebotRechnen(daten.konfiguration || daten, preisliste.items);
+          if (!gerechnet.ok) return fehler(422, "ANGEBOT_UNGUELTIG", gerechnet.fehler);
+
+          const { jahr: nrJahr, laufendeNr, nummer } = naechsteAngebotsnummer(angeboteDaten, jahr);
+          const jetzt = zeitstempel();
+          const angebot = {
+            id: neueId("ang"),
+            nummer,
+            version: 1,
+            mandantId,
+            mandantRaum,
+            mandantName,
+            titel,
+            status: "entwurf",
+            gueltigBis,
+            notiz,
+            konfiguration: gerechnet.konfiguration,
+            berechnung: gerechnet.berechnung,
+            erstelltAm: jetzt,
+            aktualisiertAm: jetzt,
+            verlauf: [
+              {
+                version: 1,
+                zeit: jetzt,
+                aktion: "erstellt",
+                status: "entwurf",
+                gesamtNetto: gerechnet.berechnung.gesamtNetto,
+                aenderer: wer,
+                notiz: "",
+              },
+            ],
+          };
+
+          const items = [angebot, ...angeboteDaten.items];
+          await s.setJSON(SCHLUESSEL_ANGEBOTE, { jahr: nrJahr, laufendeNr, items });
+          await audit(sitzung, pfad, "ok", "angebot-erstellen", mandantId, nummer);
+          return antwort({ ok: true, angebot, items }, 201);
         }
-        const mandantId = saubererText(daten.mandantId, 120, { erlaubtLeer: false });
-        const mandantName = saubererText(daten.mandantName ?? mandantId, 160, { erlaubtLeer: false });
-        const mandantRaum = saubererText(daten.mandantRaum ?? sitzung.bestand, 120, { erlaubtLeer: true }) ?? sitzung.bestand;
-        const titel = saubererText(daten.titel, 180, { erlaubtLeer: false });
-        if (!mandantId || !mandantName) return fehler(422, "MANDANT_FEHLT", "Mandant ist erforderlich.");
-        if (!titel) return fehler(422, "TITEL_FEHLT", "Angebotstitel ist erforderlich (1–180 Zeichen).");
-        const gueltigBis = typeof daten.gueltigBis === "string" ? daten.gueltigBis.trim() : "";
-        if (!datumGueltig(gueltigBis)) {
-          return fehler(422, "DATUM_UNGUELTIG", "Gültig-bis-Datum fehlt oder ist ungültig (JJJJ-MM-TT).");
+
+        /* PUT: Statusübergang oder Entwurf aktualisieren */
+        const id = saubererText(daten.id, 120, { erlaubtLeer: false });
+        if (!id) return fehler(400, "ID_FEHLT", "Angebots-ID fehlt.");
+        const idx = angeboteDaten.items.findIndex((a) => a.id === id);
+        if (idx === -1) return fehler(404, "NICHT_GEFUNDEN", "Angebot wurde nicht gefunden.");
+        const alt = angeboteDaten.items[idx];
+        if (qaRaum && ((alt.mandantRaum && alt.mandantRaum !== qaRaum) || !mandantErlaubt(alt.mandantId))) {
+          return fehler(403, "RAUM_GESPERRT", "Kein Zugriff auf einen fremden Mandanten.");
         }
-        const notiz = saubererText(daten.notiz ?? "", 2000, { erlaubtLeer: true });
-        if (notiz === null) return fehler(422, "TEXT_ZU_LANG", "Notiz darf höchstens 2000 Zeichen lang sein.");
-
-        const gerechnet = angebotRechnen(daten.konfiguration || daten, preisliste.items);
-        if (!gerechnet.ok) return fehler(422, "ANGEBOT_UNGUELTIG", gerechnet.fehler);
-
-        const { jahr: nrJahr, laufendeNr, nummer } = naechsteAngebotsnummer(angeboteDaten, jahr);
         const jetzt = zeitstempel();
-        const angebot = {
-          id: neueId("ang"),
-          nummer,
-          version: 1,
-          mandantId,
-          mandantRaum,
-          mandantName,
-          titel,
-          status: "entwurf",
-          gueltigBis,
-          notiz,
-          konfiguration: gerechnet.konfiguration,
-          berechnung: gerechnet.berechnung,
-          erstelltAm: jetzt,
-          aktualisiertAm: jetzt,
-          verlauf: [
-            {
-              version: 1,
-              zeit: jetzt,
-              aktion: "erstellt",
-              status: "entwurf",
-              gesamtNetto: gerechnet.berechnung.gesamtNetto,
-              aenderer: wer,
-              notiz: "",
-            },
-          ],
-        };
 
-        const items = [angebot, ...angeboteDaten.items];
-        await s.setJSON(SCHLUESSEL_ANGEBOTE, { jahr: nrJahr, laufendeNr, items });
-        await audit(sitzung, pfad, "ok", "angebot-erstellen", mandantId, nummer);
-        return antwort({ ok: true, angebot, items }, 201);
-      }
-
-      /* PUT: Statusübergang oder Entwurf aktualisieren */
-      const id = saubererText(daten.id, 120, { erlaubtLeer: false });
-      if (!id) return fehler(400, "ID_FEHLT", "Angebots-ID fehlt.");
-      const idx = angeboteDaten.items.findIndex((a) => a.id === id);
-      if (idx === -1) return fehler(404, "NICHT_GEFUNDEN", "Angebot wurde nicht gefunden.");
-      const alt = angeboteDaten.items[idx];
-      const jetzt = zeitstempel();
-
-      if (daten.aktion === "status") {
-        const ziel = typeof daten.status === "string" ? daten.status : "";
-        if (!ANGEBOT_STATUS.includes(ziel)) {
-          return fehler(422, "STATUS_UNGUELTIG", `Unbekannter Angebotsstatus: ${ziel}.`);
+        if (daten.aktion === "status") {
+          const ziel = typeof daten.status === "string" ? daten.status : "";
+          if (!ANGEBOT_STATUS.includes(ziel)) {
+            return fehler(422, "STATUS_UNGUELTIG", `Unbekannter Angebotsstatus: ${ziel}.`);
+          }
+          const erlaubt = ANGEBOT_UEBERGAENGE[alt.status] || [];
+          if (!erlaubt.includes(ziel)) {
+            return fehler(
+              409,
+              "STATUS_UEBERGANG",
+              `Übergang von "${alt.status}" nach "${ziel}" ist nicht zulässig.`
+            );
+          }
+          const kommentar = saubererText(daten.notiz ?? "", 500, { erlaubtLeer: true });
+          if (kommentar === null) return fehler(422, "TEXT_ZU_LANG", "Kommentar ist zu lang.");
+          const neueVersion = (alt.version || 1) + 1;
+          const aktualisiert = {
+            ...alt,
+            status: ziel,
+            version: neueVersion,
+            aktualisiertAm: jetzt,
+            verlauf: [
+              {
+                version: neueVersion,
+                zeit: jetzt,
+                aktion: `status:${ziel}`,
+                status: ziel,
+                gesamtNetto: alt.berechnung.gesamtNetto,
+                aenderer: wer,
+                notiz: kommentar,
+              },
+              ...(Array.isArray(alt.verlauf) ? alt.verlauf : []),
+            ].slice(0, 50),
+          };
+          const items = [...angeboteDaten.items];
+          items[idx] = aktualisiert;
+          await s.setJSON(SCHLUESSEL_ANGEBOTE, { ...angeboteDaten, items });
+          await audit(sitzung, pfad, "ok", `angebot-status-${ziel}`, alt.mandantId, alt.nummer);
+          return antwort({ ok: true, angebot: aktualisiert, items });
         }
-        const erlaubt = ANGEBOT_UEBERGAENGE[alt.status] || [];
-        if (!erlaubt.includes(ziel)) {
+
+        /* Bearbeiten nur im Status entwurf */
+        if (alt.status !== "entwurf") {
           return fehler(
             409,
-            "STATUS_UEBERGANG",
-            `Übergang von "${alt.status}" nach "${ziel}" ist nicht zulässig.`
+            "ANGEBOT_GESPERRT",
+            `Ein Angebot im Status "${alt.status}" kann nicht mehr bearbeitet werden. Bitte als neuen Entwurf anlegen.`
           );
         }
-        const kommentar = saubererText(daten.notiz ?? "", 500, { erlaubtLeer: true });
-        if (kommentar === null) return fehler(422, "TEXT_ZU_LANG", "Kommentar ist zu lang.");
+
+        const titel = daten.titel !== undefined ? saubererText(daten.titel, 180, { erlaubtLeer: false }) : alt.titel;
+        if (!titel) return fehler(422, "TITEL_FEHLT", "Angebotstitel ist ungültig.");
+        const gueltigBis = daten.gueltigBis !== undefined ? String(daten.gueltigBis).trim() : alt.gueltigBis;
+        if (!datumGueltig(gueltigBis)) return fehler(422, "DATUM_UNGUELTIG", "Gültig-bis-Datum ist ungültig.");
+        const notiz = daten.notiz !== undefined ? saubererText(daten.notiz, 2000, { erlaubtLeer: true }) : alt.notiz;
+        if (notiz === null) return fehler(422, "TEXT_ZU_LANG", "Notiz ist zu lang.");
+        const gerechnet = angebotRechnen(daten.konfiguration || alt.konfiguration, preisliste.items);
+        if (!gerechnet.ok) return fehler(422, "ANGEBOT_UNGUELTIG", gerechnet.fehler);
+
         const neueVersion = (alt.version || 1) + 1;
         const aktualisiert = {
           ...alt,
-          status: ziel,
+          titel,
+          gueltigBis,
+          notiz,
           version: neueVersion,
+          konfiguration: gerechnet.konfiguration,
+          berechnung: gerechnet.berechnung,
           aktualisiertAm: jetzt,
           verlauf: [
             {
               version: neueVersion,
               zeit: jetzt,
-              aktion: `status:${ziel}`,
-              status: ziel,
-              gesamtNetto: alt.berechnung.gesamtNetto,
+              aktion: "aktualisiert",
+              status: alt.status,
+              gesamtNetto: gerechnet.berechnung.gesamtNetto,
               aenderer: wer,
-              notiz: kommentar,
+              notiz: "",
             },
             ...(Array.isArray(alt.verlauf) ? alt.verlauf : []),
           ].slice(0, 50),
@@ -1184,56 +1309,9 @@ export default async function grosskundenBehandeln(req) {
         const items = [...angeboteDaten.items];
         items[idx] = aktualisiert;
         await s.setJSON(SCHLUESSEL_ANGEBOTE, { ...angeboteDaten, items });
-        await audit(sitzung, pfad, "ok", `angebot-status-${ziel}`, alt.mandantId, alt.nummer);
+        await audit(sitzung, pfad, "ok", "angebot-aktualisieren", alt.mandantId, alt.nummer);
         return antwort({ ok: true, angebot: aktualisiert, items });
-      }
-
-      /* Bearbeiten nur im Status entwurf */
-      if (alt.status !== "entwurf") {
-        return fehler(
-          409,
-          "ANGEBOT_GESPERRT",
-          `Ein Angebot im Status "${alt.status}" kann nicht mehr bearbeitet werden. Bitte als neuen Entwurf anlegen.`
-        );
-      }
-
-      const titel = daten.titel !== undefined ? saubererText(daten.titel, 180, { erlaubtLeer: false }) : alt.titel;
-      if (!titel) return fehler(422, "TITEL_FEHLT", "Angebotstitel ist ungültig.");
-      const gueltigBis = daten.gueltigBis !== undefined ? String(daten.gueltigBis).trim() : alt.gueltigBis;
-      if (!datumGueltig(gueltigBis)) return fehler(422, "DATUM_UNGUELTIG", "Gültig-bis-Datum ist ungültig.");
-      const notiz = daten.notiz !== undefined ? saubererText(daten.notiz, 2000, { erlaubtLeer: true }) : alt.notiz;
-      if (notiz === null) return fehler(422, "TEXT_ZU_LANG", "Notiz ist zu lang.");
-      const gerechnet = angebotRechnen(daten.konfiguration || alt.konfiguration, preisliste.items);
-      if (!gerechnet.ok) return fehler(422, "ANGEBOT_UNGUELTIG", gerechnet.fehler);
-
-      const neueVersion = (alt.version || 1) + 1;
-      const aktualisiert = {
-        ...alt,
-        titel,
-        gueltigBis,
-        notiz,
-        version: neueVersion,
-        konfiguration: gerechnet.konfiguration,
-        berechnung: gerechnet.berechnung,
-        aktualisiertAm: jetzt,
-        verlauf: [
-          {
-            version: neueVersion,
-            zeit: jetzt,
-            aktion: "aktualisiert",
-            status: alt.status,
-            gesamtNetto: gerechnet.berechnung.gesamtNetto,
-            aenderer: wer,
-            notiz: "",
-          },
-          ...(Array.isArray(alt.verlauf) ? alt.verlauf : []),
-        ].slice(0, 50),
-      };
-      const items = [...angeboteDaten.items];
-      items[idx] = aktualisiert;
-      await s.setJSON(SCHLUESSEL_ANGEBOTE, { ...angeboteDaten, items });
-      await audit(sitzung, pfad, "ok", "angebot-aktualisieren", alt.mandantId, alt.nummer);
-      return antwort({ ok: true, angebot: aktualisiert, items });
+      });
     }
 
     /* ---------- 6. Sichere Druckvorschau (HTML-escaped) ---------- */
@@ -1244,6 +1322,9 @@ export default async function grosskundenBehandeln(req) {
       const angeboteDaten = angeboteDatenNormalisieren(await jsonLesen(s, SCHLUESSEL_ANGEBOTE, {}), jahr);
       const angebot = angeboteDaten.items.find((a) => a.id === id);
       if (!angebot) return fehler(404, "NICHT_GEFUNDEN", "Angebot wurde nicht gefunden.");
+      if (qaRaum && ((angebot.mandantRaum && angebot.mandantRaum !== qaRaum) || !mandantErlaubt(angebot.mandantId))) {
+        return fehler(403, "RAUM_GESPERRT", "Kein Zugriff auf einen fremden Mandanten.");
+      }
       const html = angebotHtmlRendern(angebot);
       return new Response(html, {
         status: 200,
@@ -1265,7 +1346,7 @@ export default async function grosskundenBehandeln(req) {
           .sort((a, b) => Number(a.erledigt) - Number(b.erledigt) || String(a.faelligAm).localeCompare(String(b.faelligAm)));
 
       if (methode === "GET") {
-        const items = mitUeberfaellig(wvDaten.items);
+        const items = mitUeberfaellig(qaRaum ? wvDaten.items.filter((w) => mandantErlaubt(w.mandantId)) : wvDaten.items);
         return antwort({
           heute,
           prioritaeten: WIEDERVORLAGE_PRIORITAETEN,
@@ -1281,6 +1362,9 @@ export default async function grosskundenBehandeln(req) {
         if (!id) return fehler(400, "ID_FEHLT", "ID der Wiedervorlage fehlt.");
         const alt = wvDaten.items.find((x) => x.id === id);
         if (!alt) return fehler(404, "NICHT_GEFUNDEN", "Wiedervorlage wurde nicht gefunden.");
+        if (qaRaum && !mandantErlaubt(alt.mandantId)) {
+          return fehler(403, "RAUM_GESPERRT", "Kein Zugriff auf einen fremden Mandanten.");
+        }
         const items = wvDaten.items.filter((x) => x.id !== id);
         await s.setJSON(SCHLUESSEL_WIEDERVORLAGEN, { items });
         await audit(sitzung, pfad, "ok", "wiedervorlage-loeschen", alt.mandantId || null, alt.id);
@@ -1305,6 +1389,9 @@ export default async function grosskundenBehandeln(req) {
         }
         const prioritaet = WIEDERVORLAGE_PRIORITAETEN.includes(daten.prioritaet) ? daten.prioritaet : "normal";
         const mandantId = saubererText(daten.mandantId ?? "", 120, { erlaubtLeer: true }) || null;
+        if (qaRaum && mandantId && qaMandanten && !qaMandanten.has(mandantId)) {
+          return fehler(403, "RAUM_GESPERRT", "Kein Zugriff auf einen fremden Mandanten.");
+        }
         const mandantName = saubererText(daten.mandantName ?? "", 160, { erlaubtLeer: true }) || null;
         const angebotId = saubererText(daten.angebotId ?? "", 120, { erlaubtLeer: true }) || null;
         const angebotNummer = saubererText(daten.angebotNummer ?? "", 60, { erlaubtLeer: true }) || null;
@@ -1343,6 +1430,9 @@ export default async function grosskundenBehandeln(req) {
       const idx = wvDaten.items.findIndex((x) => x.id === id);
       if (idx === -1) return fehler(404, "NICHT_GEFUNDEN", "Wiedervorlage wurde nicht gefunden.");
       const alt = wvDaten.items[idx];
+      if (qaRaum && !mandantErlaubt(alt.mandantId)) {
+        return fehler(403, "RAUM_GESPERRT", "Kein Zugriff auf einen fremden Mandanten.");
+      }
 
       const titel = daten.titel !== undefined ? saubererText(daten.titel, 160, { erlaubtLeer: false }) : alt.titel;
       if (!titel) return fehler(422, "TITEL_FEHLT", "Titel der Wiedervorlage ist ungültig.");

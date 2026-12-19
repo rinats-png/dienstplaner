@@ -2,7 +2,7 @@
    Betreiber-Modus (modus="betreiber"): Status setzen, Rücklastschrift erfassen, Testrechnung anlegen/herunterladen, Filter inkl. Rücklastschrift.
    Kunden-Modus (modus="kunde"): lesende Sicht auf eigene Rechnungen, Zahlungsstatus, Rücklastschrift-Hinweis & HTML-Download.
    Keine Inline-Stile, keine Farb-Literale (src/crystal15/zahlungsstatus.css & --v4-* / --c15-*). */
-import { useState, useEffect, useCallback } from "react";
+import { useState, useEffect, useCallback, useRef } from "react";
 import { Card, CardHead, Btn, Pill, Inp, Sel, Field, Leer } from "../ui/bausteine.jsx";
 import { euroFormat, testrechnungHtmlErzeugen } from "../lib/testrechnung-html.js";
 import { sitzungsKopf } from "../speicher.js";
@@ -89,6 +89,23 @@ export function ZahlungsstatusKarte({ modus = "kunde", mandanten = [], headers =
   const [meldung, setMeldung] = useState(null);
   const [laeuft, setLaeuft] = useState(false);
   const [rlOffenId, setRlOffenId] = useState(null);
+  const rlBoxRef = useRef(null);
+  const rlAusloeserRef = useRef(null);
+
+  const rlSchliessen = useCallback(() => {
+    setRlOffenId(null);
+    const ziel = rlAusloeserRef.current;
+    rlAusloeserRef.current = null;
+    if (ziel && typeof ziel.focus === "function") {
+      setTimeout(() => ziel.focus(), 0);
+    }
+  }, []);
+
+  useEffect(() => {
+    if (!rlOffenId) return;
+    const erstesFeld = rlBoxRef.current?.querySelector("input, select, button");
+    if (erstesFeld && typeof erstesFeld.focus === "function") erstesFeld.focus();
+  }, [rlOffenId]);
 
   const [rlForm, setRlForm] = useState({
     datum: aktuellesDatum(),
@@ -210,7 +227,7 @@ export function ZahlungsstatusKarte({ modus = "kunde", mandanten = [], headers =
       });
       const data = await res.json();
       if (!res.ok) throw new Error(data.fehler || "Rücklastschrift konnte nicht erfasst werden.");
-      setRlOffenId(null);
+      rlSchliessen();
       setRlForm((f) => ({ ...f, hinweis: "" }));
       zeigeMeldung("Rücklastschrift erfasst (kein automatischer E-Mail- oder Inkassoversand).");
       await laden();
@@ -230,7 +247,7 @@ export function ZahlungsstatusKarte({ modus = "kunde", mandanten = [], headers =
       </CardHead>
 
       {fehler && <div role="alert" className="c15-zahl-fehler">{fehler}</div>}
-      {meldung && <div role="status" className="c15-zahl-ok">{meldung}</div>}
+      {meldung && <div role="status" aria-live="polite" className="c15-zahl-ok">{meldung}</div>}
 
       <div className="c15-zahl-kopf">
         <div className="c15-zahl-filter">
@@ -345,14 +362,37 @@ export function ZahlungsstatusKarte({ modus = "kunde", mandanten = [], headers =
                     </Btn>
                   ))}
                   {istBetreiber && ziele.includes("ruecklastschrift") && (
-                    <Btn size="sm" disabled={laeuft} onClick={() => setRlOffenId(rlOffenId === r.id ? null : r.id)}>
+                    <Btn
+                      size="sm"
+                      disabled={laeuft}
+                      aria-expanded={rlOffenId === r.id}
+                      onClick={(e) => {
+                        if (rlOffenId === r.id) {
+                          rlSchliessen();
+                        } else {
+                          rlAusloeserRef.current = e.currentTarget;
+                          setRlOffenId(r.id);
+                        }
+                      }}
+                    >
                       Rücklastschrift
                     </Btn>
                   )}
                 </div>
 
                 {istBetreiber && rlOffenId === r.id && (
-                  <div className="c15-zahl-rl-box">
+                  <div
+                    ref={rlBoxRef}
+                    role="region"
+                    aria-label={`Rücklastschrift erfassen für ${r.rechnungsNummer}`}
+                    className="c15-zahl-rl-box"
+                    onKeyDown={(e) => {
+                      if (e.key === "Escape") {
+                        e.stopPropagation();
+                        rlSchliessen();
+                      }
+                    }}
+                  >
                     <div className="c15-zahl-form-reihe">
                       <Field label="Datum">
                         <Inp type="date" aria-label="Rücklastschrift Datum" value={rlForm.datum}
@@ -379,7 +419,7 @@ export function ZahlungsstatusKarte({ modus = "kunde", mandanten = [], headers =
                       <Btn kind="primary" size="sm" disabled={laeuft} onClick={() => ruecklastschriftSpeichern(r.id)}>
                         Rücklastschrift speichern
                       </Btn>
-                      <Btn size="sm" disabled={laeuft} onClick={() => setRlOffenId(null)}>Abbrechen</Btn>
+                      <Btn size="sm" disabled={laeuft} onClick={rlSchliessen}>Abbrechen</Btn>
                     </div>
                   </div>
                 )}

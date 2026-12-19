@@ -14,6 +14,9 @@ import { toMin, dauer, addDays } from "../regelwerk.js";
 import { zweiterAbschnittLage } from "../../server/lib/schutzpruefung.mjs";
 import { n1, ohneUhrzeit } from "./format.js";
 
+/** Sicheres UID-Segment nach RFC 5545 (verhindert Zeilen-/Eigenschaftsinjektion). */
+const uidTeil = (s) => String(s == null ? "" : s).replace(/[^A-Za-z0-9_.:-]/g, "_").slice(0, 80);
+
 /** TEXT-Wert nach RFC 5545 §3.3.11: Rückstrich, Semikolon, Komma und Umbruch maskiert. */
 export const icsText = (s) => String(s == null ? "" : s)
   .replace(/\\/g, "\\\\").replace(/;/g, "\\;").replace(/,/g, "\\,").replace(/\r\n|\r|\n/g, "\\n")
@@ -74,7 +77,7 @@ export function kalenderDatei(m, p, tage, { stempel = new Date() } = {}) {
     if (!da) continue;
     /* Ohne Uhrzeit: Ganztagstermin wie im Serverfeed, nie erfundene Zeiten. */
     if (ohneUhrzeit(da)) {
-      z.push("BEGIN:VEVENT", `UID:${p.id}-${d}@centric`, `DTSTAMP:${utc(stempel)}`,
+      z.push("BEGIN:VEVENT", `UID:${uidTeil(p.id)}-${d}@centric`, `DTSTAMP:${utc(stempel)}`,
         `DTSTART;VALUE=DATE:${d.replace(/-/g, "")}`, `DTEND;VALUE=DATE:${addDays(d, 1).replace(/-/g, "")}`,
         `SUMMARY:${icsText(`${da.name} (ohne Uhrzeit)`)}`, ...(da.ort ? [`LOCATION:${icsText(da.ort)}`] : []),
         `DESCRIPTION:${icsText(`${m.name} · ohne Uhrzeit`)}`, "END:VEVENT");
@@ -84,7 +87,7 @@ export function kalenderDatei(m, p, tage, { stempel = new Date() } = {}) {
     const ms = toMin(da.start); let me = toMin(da.ende);
     if (me <= ms) me += 1440;
     const um = (min) => utc(berlinZeit(d, min));
-    const termin = (uid, von, bis) => z.push("BEGIN:VEVENT", `UID:${uid}@centric`, `DTSTAMP:${utc(stempel)}`,
+    const termin = (uid, von, bis) => z.push("BEGIN:VEVENT", `UID:${uidTeil(uid)}@centric`, `DTSTAMP:${utc(stempel)}`,
       `DTSTART:${um(von)}`, `DTEND:${um(bis)}`, `SUMMARY:${icsText(da.name)}`,
       ...(da.ort ? [`LOCATION:${icsText(da.ort)}`] : []),
       `DESCRIPTION:${icsText(`${m.name} · ${n1(dauer(da))} h`)}`, "END:VEVENT");

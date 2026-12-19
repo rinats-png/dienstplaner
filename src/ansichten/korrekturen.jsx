@@ -1,7 +1,7 @@
 /* WP-39: aus src/App.jsx herausgeloest (Text unveraendert). */
 import { monatAbgeschlossen } from "../../server/lib/monatsabschluss.mjs";
 import { ENDE_ZUKUNFT, endeInZukunft } from "../../server/lib/korrekturworkflow.mjs";
-import { useState, useId } from "react";
+import { useState, useId, useRef } from "react";
 import { C } from "../farben.js";
 import { Inp, Btn, Card, Rubrik, Pill, CardHead, Lab } from "../ui/bausteine.jsx";
 import { heute, fKurz } from "../lib/datum.js";
@@ -104,13 +104,26 @@ export function ZeitFormular({ datum, start = "", ende = "", pause = "", zweiter
   const [v, setV] = useState({ start, ende, pause: pause === undefined || pause === null ? "" : String(pause), grund: "",
     z2start: (zweiter && zweiter.start) || "", z2ende: (zweiter && zweiter.ende) || "" });
   const [fehler, setFehler] = useState(fehlerVorgabe);
+  const [sendet, setSendet] = useState(false);
+  const sperre = useRef(false);
   const id = useId();
   const hinweisId = `${id}-grund-hinweis`, fehlerId = `${id}-fehler`;
   const set = (f) => (e) => { setFehler(null); setV((x) => ({ ...x, [f]: e.target.value })); };
   const senden = async () => {
+    if (sperre.current) return;
     const z2 = zweiterAusFormular(v, mitZweitem);
     if (z2 && "fehler" in z2) { setFehler(z2.fehler); return; }
-    const f = await sendenGeprueft(mitZweitem ? { ...v, zweiterAbschnitt: z2 } : v, onSenden, { datum }); if (f) setFehler(f);
+    sperre.current = true;
+    setSendet(true);
+    try {
+      const f = await sendenGeprueft(mitZweitem ? { ...v, zweiterAbschnitt: z2 } : v, onSenden, { datum });
+      if (f) setFehler(f);
+    } catch (e) {
+      setFehler((e && e.message) || "Die Angabe konnte nicht gespeichert werden.");
+    } finally {
+      sperre.current = false;
+      setSendet(false);
+    }
   };
   const feld = fehlerFeld(fehler);
   const zeitFehler = feld === "zeit", endeFehler = zeitFehler || feld === "ende", grundFehler = feld === "grund";
@@ -126,10 +139,10 @@ export function ZeitFormular({ datum, start = "", ende = "", pause = "", zweiter
         <label style={{ fontSize: 12, color: C.dim }}>2. Abschnitt Beginn<br /><Inp type="time" value={v.z2start} onChange={set("z2start")} aria-label="2. Abschnitt Beginn" style={{ width: 110 }} {...z2Feld(v.z2start)} /></label>
         <label style={{ fontSize: 12, color: C.dim }}>2. Abschnitt Ende<br /><Inp type="time" value={v.z2ende} onChange={set("z2ende")} aria-label="2. Abschnitt Ende" style={{ width: 110 }} {...z2Feld(v.z2ende)} /></label>
       </>}
-      <label style={{ fontSize: 12, color: C.dim, flex: 1, minWidth: 220 }}>Grund<br /><Inp value={v.grund} onChange={set("grund")} aria-label="Grund" placeholder={grundHilfe} style={{ width: "100%" }}
+      <label style={{ fontSize: 12, color: C.dim, flex: 1, minWidth: "min(220px, 100%)" }}>Grund<br /><Inp value={v.grund} onChange={set("grund")} aria-label="Grund" placeholder={grundHilfe} style={{ width: "100%" }}
         aria-invalid={grundFehler ? "true" : undefined} aria-describedby={grundFehler ? `${hinweisId} ${fehlerId}` : hinweisId} />
         <span id={hinweisId} style={{ display: "block", marginTop: 4 }}>Grund mit mindestens 10 Zeichen.</span></label>
-      <Btn size="sm" kind="primary" onClick={senden}>{knopf}</Btn>
+      <Btn size="sm" kind="primary" disabled={sendet} onClick={senden}>{knopf}</Btn>
       {onAbbrechen && <Btn size="sm" onClick={onAbbrechen}>Abbrechen</Btn>}
       {fehler && <div id={fehlerId} role="alert" style={{ flexBasis: "100%", fontSize: 13, color: C.danger }}>{fehler}</div>}
     </div>);

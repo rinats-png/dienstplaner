@@ -187,5 +187,5 @@ export function WachbuchEintrag({ k }) {
     h("p", { style: { margin: 0 } }, "Ein gespeicherter Eintrag lässt sich nicht ändern; eine Korrektur oder Ergänzung trägst du als Nachtrag zum Eintrag ein (Bezug). Verfasser, Zeit der Erfassung und Einheit setzt der Server."),
     h("div", null, h("button", { type: "submit", disabled: !bereit }, laeuft ? "Wird gespeichert …" : "Eintragen")),
     fehler ? h("p", { role: "alert", style: { margin: 0 } }, fehler) : null,
-    meldung ? h("p", { role: "status", style: { margin: 0 } }, meldung) : null);
+    meldung ? h("p", { role: "status", "aria-live": "polite", style: { margin: 0 } }, meldung) : null);
 }

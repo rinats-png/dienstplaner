@@ -50,6 +50,7 @@ import { ohneDemoRegistrierung } from "./demo-registrierung-nachtrag.mjs";   // 
 import { ohneW24Z5Betreiberdetail } from "./w24-z5-betreiberdetail-nachtrag.mjs";   // 19.12. (W24-Z5-E2E): Enterprise-Inklusivpaket 0,00 € & Grid min(100%,340px)
 import { ohneW25Betreibermandanten } from "./w25-betreibermandanten-nachtrag.mjs";   // 19.12. (W25-COMM): + Paket in Monatspreis-Unterzeile
 import { ohneW61Betreibermandanten } from "./w61-betreibermandanten-nachtrag.mjs";   // 19.12. (W61-C15-POLISH): Rollen-Minikarten Umbruch & Mindestbreite
+import { ohneW71Nachtrag } from "./w71-nachtrag.mjs";   // 19.12. (W71): Betreiber-/Abrechnungs-Härtungen (innerste Schicht)
 
 const WURZEL = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const lies = (d) => readFileSync(path.join(WURZEL, d), "utf8").replace(/\r\n/g, "\n");
@@ -175,11 +176,53 @@ const NACHTRAG_S7 = {
    Farbstellen, daher nicht als Einzelersetzung zurückrechenbar. Gepinnt wird stattdessen der neue Stand per Prüfsumme;
    die Basis-Prüfsumme der Fixture bleibt unverändert und wird mitgeprüft. Jede weitere Änderung braucht einen neuen Nachtrag.
    Nachtrag W14 L-1: KOPIE_FELDER um paketeFrei ergänzt (eine Kommentarzeile, ein Feld) — neuer Stand neu gepinnt. */
+/* Nachtrag W69-KUNDENWEG-TARIF-AUDIT (19.12.2026): betreiber-tarife.jsx liest v.standortStaffel und zeigt opt-in 2026-12-19 (0 Farb-/Formliterale). */
 const NACHTRAG_PREISQUELLE = {
   datei: "src/ansichten/betreiber-tarife.jsx",
   basis: "687503d0f43b3639706872606c85c3154a51ccc3605db7f0bed53654382199ac",
-  neu: "0fd333151d1082ddd200926a0fcc002335fe872e03b68ce7a4083369f89ccb4a",
+  neu: "a090624eb95127affa1084cda3a1718df8a49911bba7fc71deced838b9c7cb16",
 };
+
+/* Nachtrag W69-KUNDENWEG-TARIF-AUDIT (19.12.2026): NaN-Schutz, role="status"/aria-live, Singular/Plural und Preisversionshinweis in mandantenrechner.jsx; doppeltes Umsatzdiagramm/ungenutztes pct in betreiberdetail.jsx; Leerzustand in pakete.jsx. Kein Radius, keine Farbe. */
+const NACHTRAG_W69_AUDIT = [
+  {
+    datei: "src/ansichten/mandantenrechner.jsx",
+    stellen: [
+      ['import { NUM } from "../ui/thema.js";\nimport { AKTUELLE_PREISVERSION, PREISVERSION_1219 } from "../../server/lib/preise.mjs";',
+        'import { NUM } from "../ui/thema.js";'],
+      ['  const aendereStandort = (i, wert) => setStandorte((s) => s.map((x, ix) => (ix === i ? (Number.isFinite(wert) ? Math.max(0, Math.round(wert)) : 0) : x)));',
+        '  const aendereStandort = (i, wert) => setStandorte((s) => s.map((x, ix) => ix === i ? Math.max(0, wert) : x));'],
+      ['          <div role="status">\n          <div style={{ fontSize: 15.5, fontWeight: 650, color: C.warn, marginBottom: 8 }}>',
+        '          <div style={{ fontSize: 15.5, fontWeight: 650, color: C.warn, marginBottom: 8 }}>'],
+      ['          </div>\n          </div>\n        </Card>)}',
+        '          </div>\n        </Card>)}'],
+      ['      <div aria-live="polite" style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit,minmax(250px,1fr))", gap: 14 }}>',
+        '      <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit,minmax(250px,1fr))", gap: 14 }}>'],
+      ['                  <span style={{ color: C.dimmer }}>{zahl(a.zuschlaege.posten.length)} zuschlagspflichtige{a.zuschlaege.posten.length === 1 ? "r Standort" : " Standorte"}</span>',
+        '                  <span style={{ color: C.dimmer }}>{zahl(a.zuschlaege.posten.length)} zuschlagspflichtige Standorte</span>'],
+      ['          Zuzüglich Umsatzsteuer. Berechnung auf Basis der aktuellen Preisversion {AKTUELLE_PREISVERSION}\n          {" "}(Quelle: <code>server/lib/preise.mjs</code>; opt-in Preisversion {PREISVERSION_1219} mit Basis 79 € / Enterprise 379 € und 2 Inklusivpaketen wird separat in der Tarifübersicht gezeigt).',
+        '          Zuzüglich Umsatzsteuer. Die Bänder für Standortzuschläge stehen in\n          {" "}<code>src/standorte.js</code>, die Stufen in <code>STUFEN</code> hier.'],
+    ],
+  },
+  {
+    datei: "src/ansichten/betreiberdetail.jsx",
+    stellen: [
+      ['import { fDatum, heute } from "../lib/datum.js";',
+        'import { fDatum, heute, MON } from "../lib/datum.js";'],
+      ['      <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit,minmax(min(100%,340px),1fr))", gap: 18 }}>',
+        '      {(() => {\n        const rg = db.rechnungen.filter((r) => r.mandantId === s.id)\n          .sort((a, b) => (a.monat < b.monat ? -1 : 1)).slice(-12);\n        if (rg.length < 2) return null;\n        return (\n          <Card style={{ padding: 24, marginBottom: 18 }}>\n            <CardHead style={{ padding: 0, border: "none", marginBottom: 16 }}\n              right={<Lab>{rg.length} Monate</Lab>}>Umsatzentwicklung</CardHead>\n            <LinienDiagramm farbe={C.ok} nulllinie={false} einheit=" €"\n              daten={rg.map((r) => ({ label: MON[Number(r.monat.slice(5, 7)) - 1].slice(0, 3), y: r.brutto }))} />\n          </Card>);\n      })()}\n\n      <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit,minmax(min(100%,340px),1fr))", gap: 18 }}>'],
+      ['                const zusatz = Math.max(0, ist - inkl);\n                return (<div key={l} style={{ marginBottom: 18 }}>',
+        '                const zusatz = Math.max(0, ist - inkl);\n                const pct = Math.min(100, (Math.min(ist, inkl) / Math.max(1, inkl)) * 100);\n                return (<div key={l} style={{ marginBottom: 18 }}>'],
+    ],
+  },
+  {
+    datei: "src/ansichten/pakete.jsx",
+    stellen: [
+      ['        {!m && <Card style={{ padding: 20, fontSize: 13.5, color: C.dim }}>Kein Betrieb ausgewählt.</Card>}\n        {m && (',
+        '        {m && ('],
+    ],
+  },
+];
 
 /* Nachtrag Preisquelle in der Mandantenanlage (P-1, P-6): Tarifliste aus der Preisquelle statt db.tarife, Testbetrieb
    höchstens 30 Tage. Einzelersetzungen, rückwärts angewandt (wie NACHTRAG_PILOT). */
@@ -660,7 +703,7 @@ const NACHTRAG_W45_DETAIL_PERSONEN = { datei: "src/ansichten/betreiberdetail.jsx
 function rueckgerechnet(datei) {
   const stellen = BETREIBER_ZUORDNUNG[datei];
   let i = 0;
-  let t = ohneRaumZugaenge(datei, ohneNutzerablaeufe2(datei, ohneTelefonTeil7(datei, lies(datei)))).replace(/borderRadius: "var\(--v4-r-([a-z]+)\)"/g, (m, stufe) => {
+  let t = ohneRaumZugaenge(datei, ohneNutzerablaeufe2(datei, ohneTelefonTeil7(datei, ohneW71Nachtrag(datei, lies(datei))))).replace(/borderRadius: "var\(--v4-r-([a-z]+)\)"/g, (m, stufe) => {
     const s = stellen[i++];
     if (!s || s.stufe !== stufe) return m;          // fällt unten über die Prüfsumme auf
     return `borderRadius: ${s.alt}`;
@@ -674,7 +717,7 @@ function rueckgerechnet(datei) {
     for (const [neu, alt] of NACHTRAG_W33_PAKETE.stellen) if (t.split(neu).length === 2) t = t.replace(neu, () => alt);
   if (datei === NACHTRAG_PILOT.datei)
     for (const [neu, alt] of NACHTRAG_PILOT.stellen) if (t.split(neu).length === 2) t = t.replace(neu, () => alt);
-  for (const n of [...NACHTRAG_W40_WCAG, NACHTRAG_W36_ANLEGEN, NACHTRAG_W66_MANDANTENRECHNER, NACHTRAG_W36_RECHNER, NACHTRAG_W14, ...NACHTRAG_KONSOLE_1213, NACHTRAG_LISTE, NACHTRAG_S34A, NACHTRAG_EINMAL, ...NACHTRAG_STOER, NACHTRAG_TARIFTEXT, NACHTRAG_W38_INKLUSIV, NACHTRAG_ROLLENNAMEN, NACHTRAG_W89, NACHTRAG_S7, NACHTRAG_ANLEGEN, NACHTRAG_W65_RECHNUNGEN, NACHTRAG_RECHNER, NACHTRAG_DETAIL, NACHTRAG_MANDANTEN, NACHTRAG_W52_LAGE, NACHTRAG_W55, NACHTRAG_W71, NACHTRAG_W72, NACHTRAG_RECHNUNGSKNOPF, NACHTRAG_W44_PERSONEN, NACHTRAG_W45_DETAIL_PERSONEN, NACHTRAG_RETTUNG]) if (datei === n.datei)
+  for (const n of [...NACHTRAG_W69_AUDIT, ...NACHTRAG_W40_WCAG, NACHTRAG_W36_ANLEGEN, NACHTRAG_W66_MANDANTENRECHNER, NACHTRAG_W36_RECHNER, NACHTRAG_W14, ...NACHTRAG_KONSOLE_1213, NACHTRAG_LISTE, NACHTRAG_S34A, NACHTRAG_EINMAL, ...NACHTRAG_STOER, NACHTRAG_TARIFTEXT, NACHTRAG_W38_INKLUSIV, NACHTRAG_ROLLENNAMEN, NACHTRAG_W89, NACHTRAG_S7, NACHTRAG_ANLEGEN, NACHTRAG_W65_RECHNUNGEN, NACHTRAG_RECHNER, NACHTRAG_DETAIL, NACHTRAG_MANDANTEN, NACHTRAG_W52_LAGE, NACHTRAG_W55, NACHTRAG_W71, NACHTRAG_W72, NACHTRAG_RECHNUNGSKNOPF, NACHTRAG_W44_PERSONEN, NACHTRAG_W45_DETAIL_PERSONEN, NACHTRAG_RETTUNG]) if (datei === n.datei)
     for (const [neu, alt] of n.stellen) if (t.split(neu).length === 2) t = t.replace(neu, () => alt);
   t = ohneW215(datei, t);   // W215: zuerst zurück, danach greifen die älteren Nachträge wie bisher
   return { text: t, ersetzt: i };

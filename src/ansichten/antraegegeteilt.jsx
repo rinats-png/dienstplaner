@@ -139,7 +139,7 @@ export function AntraegeGeteilt({ sitz, akt }) {
                 { id: "alle", label: "Alle" }]} /></div>
               <div style={{ flex: 1 }} />
               {gewaehlt.length > 0 ? (
-                <div style={{ display: "flex", gap: 8, alignItems: "center" }}>
+                <div style={{ display: "flex", gap: 8, alignItems: "center", flexWrap: "wrap" }}>
                   <span role="status" style={{ fontSize: 12.5, color: C.dim, ...NUM }}>{gewaehlt.length} gewählt</span>
                   <Btn size="sm" kind="ok" onClick={() => { gewaehlt.forEach((id) => entscheide(id, true)); setGewaehlt([]); }}>
                     Alle genehmigen</Btn>
@@ -148,7 +148,7 @@ export function AntraegeGeteilt({ sitz, akt }) {
                   <Btn size="sm" kind="quiet" onClick={() => setGewaehlt([])}>Auswahl leeren</Btn>
                 </div>
               ) : (
-                <div style={{ display: "flex", gap: 12, alignItems: "center", fontSize: 11.5, color: C.dim }}>
+                <div style={{ display: "flex", gap: 12, alignItems: "center", flexWrap: "wrap", fontSize: 11.5, color: C.dim }}>
                   <span><kbd className="taste">J</kbd> <kbd className="taste">K</kbd> blättern</span>
                   <span><kbd className="taste">G</kbd> genehmigen</span>
                   <span><kbd className="taste">A</kbd> ablehnen</span>

@@ -40,7 +40,7 @@ import { fileURLToPath } from "node:url";
 import { baueLeerenBetrieb, VERSION as BESTAND_VERSION } from "../../server/lib/leerbetrieb.mjs";
 import { MATRIX } from "../../server/lib/rechte.mjs";
 import { qualifikationenFuer, dienstartenFuer, quoteFuer } from "../../server/lib/branchen.mjs";
-import { AKTUELLE_PREISVERSION } from "../../server/lib/preise.mjs";
+import { AKTUELLE_PREISVERSION, PREISVERSION_1219 } from "../../server/lib/preise.mjs";
 import { BRANCHENMODULE } from "../../server/lib/branchenmodule.mjs";
 import { addDays, dow } from "../../server/lib/schutzpruefung.mjs";
 
@@ -52,8 +52,8 @@ export const QA_STICHTAG_STANDARD = "2026-12-20";
 export const QA_SEED = 20261220;
 
 export const QA_PREISVORBEREITUNG = Object.freeze({
-  version: "2026-12-19",
-  hinweis: "Zielpreise laut Abnahmeplan; server/lib/preise.mjs bleibt unverändert auf AKTUELLE_PREISVERSION=" + AKTUELLE_PREISVERSION,
+  version: PREISVERSION_1219,
+  hinweis: "QA-Mandanten nutzen opt-in Preisversion 2026-12-19; server/lib/preise.mjs bleibt unverändert auf AKTUELLE_PREISVERSION=" + AKTUELLE_PREISVERSION,
   basisNettoMonat: 79,
   proNettoMonat: 179,
   enterpriseNettoMonat: 379,
@@ -361,7 +361,7 @@ export function baueBasisMandant({ stichtag = QA_STICHTAG_STANDARD, rnd = mulber
 
   roh.id = cfg.id;
   roh.tarif = cfg.tarif;
-  roh.preisversion = AKTUELLE_PREISVERSION;
+  roh.preisversion = PREISVERSION_1219;
   roh.preisversionZustimmungen = [];
   roh.status = "aktiv";
   roh.seit = "2026-01-01";
@@ -499,7 +499,7 @@ export function baueEnterpriseMandant({ stichtag = QA_STICHTAG_STANDARD, rnd = m
 
   roh.id = cfg.id;
   roh.tarif = cfg.tarif;
-  roh.preisversion = AKTUELLE_PREISVERSION;
+  roh.preisversion = PREISVERSION_1219;
   roh.preisversionZustimmungen = [];
   roh.status = "aktiv";
   roh.seit = "2025-07-01";

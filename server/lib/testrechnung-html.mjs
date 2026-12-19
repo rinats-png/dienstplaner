@@ -37,6 +37,8 @@ const MAHNSTATUS_LABEL = Object.freeze({
   geklaert: "Geklärt",
 });
 
+const labelVon = (map, key, fallback = key) => (typeof key === "string" && Object.hasOwn(map, key) ? map[key] : fallback);
+
 /** Strenges HTML-Escaping gegen XSS in sämtlichen Feldern. */
 export function htmlEscape(wert) {
   return String(wert ?? "")
@@ -153,9 +155,9 @@ export function testrechnungHtmlErzeugen(rechnung) {
   const datum = htmlEscape(r.datum || "—");
   const faellig = htmlEscape(r.faelligAm || "—");
   const statusKey = typeof r.status === "string" ? r.status : "entwurf";
-  const statusText = htmlEscape(STATUS_LABEL[statusKey] || statusKey);
+  const statusText = htmlEscape(labelVon(STATUS_LABEL, statusKey, statusKey));
   const anbieterKey = typeof r.anbieter === "string" ? r.anbieter : "rechnung";
-  const anbieterText = htmlEscape(ANBIETER_LABEL[anbieterKey] || anbieterKey);
+  const anbieterText = htmlEscape(labelVon(ANBIETER_LABEL, anbieterKey, anbieterKey));
   const referenz = r.zahlungsreferenz ? htmlEscape(r.zahlungsreferenz) : "—";
   const rabattHinweis = r.rabattText ? ` (${htmlEscape(String(r.rabattText).replaceAll(" %", "\u00a0%"))})` : "";
 
@@ -166,7 +168,7 @@ export function testrechnungHtmlErzeugen(rechnung) {
   const rlBlock = rl
     ? `<section class="warnbox" role="alert">
         <h2>Rücklastschrift erfasst</h2>
-        <p><strong>Datum:</strong> ${htmlEscape(rl.datum || "—")} · <strong>Grundcode:</strong> ${htmlEscape(rl.grundcode || "sonstige")} · <strong>Mahnstatus:</strong> ${htmlEscape(MAHNSTATUS_LABEL[r.mahnstatus || rl.mahnstatus] || r.mahnstatus || rl.mahnstatus || "keine")}</p>
+        <p><strong>Datum:</strong> ${htmlEscape(rl.datum || "—")} · <strong>Grundcode:</strong> ${htmlEscape(rl.grundcode || "sonstige")} · <strong>Mahnstatus:</strong> ${htmlEscape(labelVon(MAHNSTATUS_LABEL, r.mahnstatus || rl.mahnstatus, r.mahnstatus || rl.mahnstatus || "keine"))}</p>
         ${rl.hinweis ? `<p>${htmlEscape(rl.hinweis)}</p>` : ""}
       </section>`
     : "";

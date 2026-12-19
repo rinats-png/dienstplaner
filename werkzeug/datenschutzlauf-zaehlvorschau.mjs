@@ -166,7 +166,7 @@ export async function main(argv, { aus = (/** @type {string} */ s) => process.st
     let stichtag = null;
     const si = args.indexOf("--stichtag");
     if (si >= 0) { stichtag = args[si + 1]; args.splice(si, 2); }
-    if (args.length !== 1 || args[0].startsWith("--"))
+    if (args.length !== 1 || !args[0].trim() || args[0].startsWith("--"))
       throw new ErkennungsFehler("Aufruf: node werkzeug/datenschutzlauf-zaehlvorschau.mjs <Sicherung oder Kopie> [--stichtag JJJJ-MM-TT]", AUSGANG.FEHLER);
     if (stichtag !== null && !kalenderTagGueltig(stichtag))
       throw new ErkennungsFehler("Ungültiger Stichtag (--stichtag): erwartet wird ein gültiger Kalendertag JJJJ-MM-TT (1970–2999).", AUSGANG.FEHLER);

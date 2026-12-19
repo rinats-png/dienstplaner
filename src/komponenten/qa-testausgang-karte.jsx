@@ -14,6 +14,8 @@ import { C } from "../farben.js";
 import { Card, CardHead, Pill, Btn, Leer } from "../ui/bausteine.jsx";
 import { NUM } from "../ui/thema.js";
 import { sitzungsKopf } from "../speicher.js";
+import { Scrollbereich } from "../ui/scrollbereich.jsx";
+import "../crystal15/betreiber-mobil.css";
 
 export const QA_FILTER_OPTIONEN = Object.freeze(["alle", "mail", "rechnung", "zahlung", "benachrichtigung"]);
 
@@ -162,7 +164,7 @@ export function QaTestausgangKarte({ fetchImpl = fetch, initialState = null }) {
   };
 
   return (
-    <Card>
+    <Card className="c15-qa-karte">
       <CardHead right={<Pill size="sm" tone="warn">{eintraege.length} / {maxEintraege}</Pill>}>
         QA-Testausgang
       </CardHead>
@@ -200,6 +202,7 @@ export function QaTestausgangKarte({ fetchImpl = fetch, initialState = null }) {
         {meldung && (
           <div
             role="status"
+            aria-live="polite"
             style={{
               padding: "10px 14px",
               borderRadius: "var(--v4-r-mittel)",
@@ -243,15 +246,15 @@ export function QaTestausgangKarte({ fetchImpl = fetch, initialState = null }) {
           text="Erzeugen Sie oben einen Test-Eintrag oder lösen Sie einen Ablauf im QA-System aus."
         />
       ) : (
-        <div style={{ overflowX: "auto" }}>
-          <table style={{ width: "100%", borderCollapse: "collapse", fontSize: 13 }}>
+        <Scrollbereich label="QA-Testausgang, abgefangene Test-Ereignisse">
+          <table className="c15-qa-tabelle" style={{ width: "100%", borderCollapse: "collapse", fontSize: 13 }}>
             <thead>
               <tr style={{ borderBottom: `1px solid ${C.lineSoft}`, textAlign: "left", color: C.dim }}>
-                <th style={{ padding: "10px 16px" }}>Zeitpunkt</th>
-                <th style={{ padding: "10px 10px" }}>Art</th>
-                <th style={{ padding: "10px 10px" }}>Empfänger</th>
-                <th style={{ padding: "10px 10px" }}>Betreff</th>
-                <th style={{ padding: "10px 16px" }}>Raum</th>
+                <th scope="col" style={{ padding: "10px 16px" }}>Zeitpunkt</th>
+                <th scope="col" style={{ padding: "10px 10px" }}>Art</th>
+                <th scope="col" style={{ padding: "10px 10px" }}>Empfänger</th>
+                <th scope="col" style={{ padding: "10px 10px" }}>Betreff</th>
+                <th scope="col" style={{ padding: "10px 16px" }}>Raum</th>
               </tr>
             </thead>
             <tbody>
@@ -268,7 +271,7 @@ export function QaTestausgangKarte({ fetchImpl = fetch, initialState = null }) {
               ))}
             </tbody>
           </table>
-        </div>
+        </Scrollbereich>
       )}
     </Card>
   );

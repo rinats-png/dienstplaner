@@ -1,5 +1,5 @@
 /* WP-39: aus src/App.jsx herausgeloest (Text unveraendert). */
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { positionsUebernahme, POSITION_OPTIONEN, koordinatenFelder } from "../stempelvorgang.js";
 import { preis, LAENDER } from "../lib/fachlogik.js";
 import { darf } from "../lib/berechtigung.js";
@@ -17,17 +17,21 @@ import { KoordinatenStatus } from "./einsatzorte.jsx";
 export function Standorte({ sitz, akt }) {
   const m = sitz.mandant;
   const [ortung, setOrtung] = useState(null);
+  const ortungRef = useRef(null);
   /* „Aktuelle Position übernehmen": Positionsabfrage nur nach diesem Klick. */
   const positionUebernehmen = (st) => {
+    if (ortungRef.current !== null) return;
     if (!navigator.geolocation) { akt.melde("Dieses Gerät gibt keine Position heraus."); return; }
+    ortungRef.current = st.id;
     setOrtung(st.id);
     navigator.geolocation.getCurrentPosition((pos) => {
+      ortungRef.current = null;
       setOrtung(null);
       const u = positionsUebernahme(pos);
       if (!u.ok) { akt.melde(u.meldung); return; }
       akt.setzeStandortFelder(st.id, u.felder);
       akt.melde(u.meldung);
-    }, () => { setOrtung(null); akt.melde("Keine Position erhalten — Standortfreigabe prüfen oder Werte eintragen."); },
+    }, () => { ortungRef.current = null; setOrtung(null); akt.melde("Keine Position erhalten — Standortfreigabe prüfen oder Werte eintragen."); },
     POSITION_OPTIONEN);
   };
   const p = preis(sitz.db, m);
@@ -100,7 +104,7 @@ export function Standorte({ sitz, akt }) {
                   gueltig={radiusGueltig} onCommit={(x) => akt.setzeStandort(st.id, "radius", x)} />
               </div>
               <div style={{ display: "flex", alignItems: "center", gap: 12, marginTop: 10, flexWrap: "wrap" }}>
-                <Btn size="sm" disabled={ortung === st.id} onClick={() => positionUebernehmen(st)}>
+                <Btn size="sm" disabled={ortung !== null} onClick={() => positionUebernehmen(st)}>
                   {ortung === st.id ? "Position wird ermittelt …" : "Aktuelle Position übernehmen"}</Btn>
                 {koordinateGueltig(st.lat, st.lon) && radiusGueltig(st.radius ?? RADIUS_VORGABE)
                   ? <Pill size="sm" tone="ok">Standortprüfung möglich</Pill>

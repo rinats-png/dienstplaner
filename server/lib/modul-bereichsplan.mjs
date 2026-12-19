@@ -32,7 +32,28 @@ const liste = (w) => (Array.isArray(w) ? w.filter((x) => x && typeof x === "obje
 const werte = (w) => (Array.isArray(w) ? w : []);
 const hat = (o, k) => Object.prototype.hasOwnProperty.call(o, k);
 const TAG = /^\d{4}-\d{2}-\d{2}$/;
-const echterTag = (s) => { if (!TAG.test(s)) return false; const t = new Date(`${s}T12:00:00Z`); return !Number.isNaN(t.getTime()) && t.toISOString().slice(0, 10) === s; };
+const ECHTER_TAG_CACHE = new Map();
+const echterTag = (s) => {
+  if (typeof s !== "string") return false;
+  const hit = ECHTER_TAG_CACHE.get(s);
+  if (hit !== undefined) return hit;
+  let ok = false;
+  if (TAG.test(s)) {
+    const t = new Date(`${s}T12:00:00Z`);
+    ok = !Number.isNaN(t.getTime()) && t.toISOString().slice(0, 10) === s;
+  }
+  if (ECHTER_TAG_CACHE.size > 4096) ECHTER_TAG_CACHE.clear();
+  ECHTER_TAG_CACHE.set(s, ok);
+  return ok;
+};
+let BEREICH_BASIS_REGEL = null;
+const bereichBasisRegel = () => {
+  if (!BEREICH_BASIS_REGEL) {
+    BEREICH_BASIS_REGEL = REGELN_BRANCHEN.find((r) => r.id === "BEREICH-BESETZUNG-01") || null;
+    if (!BEREICH_BASIS_REGEL) throw new Error("BEREICH-BESETZUNG-01 fehlt im Branchenkatalog.");
+  }
+  return BEREICH_BASIS_REGEL;
+};
 /** Liegt der Tag im plausiblen Bereich (zwei Jahre vor und nach heute)? */
 const imFenster = (s, jetzt = Date.now()) => Math.abs(new Date(`${s}T12:00:00Z`).getTime() - jetzt) <= BEREICH_GRENZEN.tageSpanne * 86400000 + 43200000;
 const idOk = (s) => typeof s === "string" && s.length >= 1 && s.length <= BEREICH_GRENZEN.idMax;
@@ -140,8 +161,45 @@ export function pruefeBereichsPlan(plan, alt) {
 /** Alle Bereiche eines Betriebs nach Kennung. @param {any} m @returns {Map<string, { einheitId: any, bereich: any }>} */
 export function bereichsIndex(m) {
   const ix = new Map();
-  for (const e of liste(m && m.einheiten)) for (const b of liste(e.bereiche)) ix.set(b.id, { einheitId: e.id, bereich: b });
+  const einheiten = Array.isArray(m && m.einheiten) ? m.einheiten : [];
+  for (let i = 0; i < einheiten.length; i += 1) {
+    const e = einheiten[i];
+    if (!e || typeof e !== "object" || !Array.isArray(e.bereiche)) continue;
+    const bs = e.bereiche;
+    for (let j = 0; j < bs.length; j += 1) {
+      const b = bs[j];
+      if (b && typeof b === "object") ix.set(b.id, { einheitId: e.id, bereich: b });
+    }
+  }
   return ix;
+}
+
+/** Sucht genau einen Bereich ohne vollständige Map-Allokation (Frühausstieg). */
+function findeBereich(m, bid) {
+  const einheiten = Array.isArray(m && m.einheiten) ? m.einheiten : [];
+  for (let i = 0; i < einheiten.length; i += 1) {
+    const e = einheiten[i];
+    if (!e || typeof e !== "object" || !Array.isArray(e.bereiche)) continue;
+    const bs = e.bereiche;
+    for (let j = 0; j < bs.length; j += 1) {
+      const b = bs[j];
+      if (b && typeof b === "object" && b.id === bid) return { einheitId: e.id, bereich: b };
+    }
+  }
+  return null;
+}
+
+/**
+ * Einmaliger Index für Bereichsplan-Prüfungen (wie bereitschaftIndex in W67).
+ * Nur für unveränderte Bestands-Schnappschüsse verwenden.
+ * @param {any} m
+ */
+export function bereichsplanIndex(m) {
+  return {
+    bereiche: bereichsIndex(m),
+    plan: istObjekt(m && m.bereichsPlan) ? m.bereichsPlan : null,
+    schichtCache: new WeakMap(),
+  };
 }
 
 const bereichDerPerson = (m, pid, d) => (istObjekt(m && m.bereichsPlan) ? m.bereichsPlan[`${pid}|${d}`] : undefined);
@@ -159,14 +217,29 @@ const bereichDerPerson = (m, pid, d) => (istObjekt(m && m.bereichsPlan) ? m.bere
 export function bereichsLage(m, einheitId, datum, dienstId, personenImDienst) {
   const imDienst = liste(personenImDienst);
   const einheit = liste(m && m.einheiten).find((e) => String(e.id) === String(einheitId));
+  const plan = istObjekt(m && m.bereichsPlan) ? m.bereichsPlan : null;
+  /** @type {Map<any, any[]>} */
+  const jeBereich = new Map();
+  const nichtZugeordnet = [];
+  for (let i = 0; i < imDienst.length; i += 1) {
+    const pid = imDienst[i].id;
+    const bid = plan ? plan[`${pid}|${datum}`] : undefined;
+    if (!bid) {
+      nichtZugeordnet.push(pid);
+    } else {
+      let arr = jeBereich.get(bid);
+      if (!arr) { arr = []; jeBereich.set(bid, arr); }
+      arr.push(pid);
+    }
+  }
   const bereiche = [];
   for (const b of liste(einheit && einheit.bereiche)) {
     const soll = b.soll && Number.isInteger(b.soll[dienstId]) ? b.soll[dienstId] : 0;
     if (soll <= 0) continue;
-    const ist = imDienst.filter((x) => bereichDerPerson(m, x.id, datum) === b.id).map((x) => x.id);
+    const ist = jeBereich.get(b.id) || [];
     bereiche.push({ bereich: b.id, name: b.name, soll, ist, fehlt: Math.max(0, soll - ist.length) });
   }
-  return { bereiche, nichtZugeordnet: imDienst.filter((x) => !bereichDerPerson(m, x.id, datum)).map((x) => x.id) };
+  return { bereiche, nichtZugeordnet };
 }
 
 /**
@@ -176,15 +249,15 @@ export function bereichsLage(m, einheitId, datum, dienstId, personenImDienst) {
  * @param {string} d
  * @param {any} person
  * @param {any[]} personen alle im Dienst (mit der geprüften)
- * @param {{ auswerten: (r: any, k: any) => any, einheitAm: (p: any, d: string) => any, module?: readonly any[] }} o
+ * @param {{ auswerten: (r: any, k: any) => any, einheitAm: (p: any, d: string) => any, module?: readonly any[], index?: ReturnType<typeof bereichsplanIndex> | null }} o
  */
-export function bereichsplanBefunde(m, da, d, person, personen, { auswerten, einheitAm, module = BRANCHENMODULE }) {
+export function bereichsplanBefunde(m, da, d, person, personen, { auswerten, einheitAm, module = BRANCHENMODULE, index = null }) {
   if (!person || !da || !modulAktiv(m, "bereichsplan", module)) return [];
-  const bid = bereichDerPerson(m, person.id, d);
-  const eintrag = bid ? bereichsIndex(m).get(bid) : null;
+  const plan = index ? index.plan : (istObjekt(m && m.bereichsPlan) ? m.bereichsPlan : null);
+  const bid = plan ? plan[`${person.id}|${d}`] : undefined;
+  const eintrag = bid ? (index ? index.bereiche.get(bid) : findeBereich(m, bid)) : null;
   if (!eintrag) return [];
-  const basis = REGELN_BRANCHEN.find((r) => r.id === "BEREICH-BESETZUNG-01");
-  if (!basis) throw new Error("BEREICH-BESETZUNG-01 fehlt im Branchenkatalog.");
+  const basis = bereichBasisRegel();
   const wo = `Bereich ${eintrag.bereich.name}`;
   if (typeof einheitAm === "function" && String(einheitAm(person, d)) !== String(eintrag.einheitId)) {
     const b = alsEinteilungsBefund(basis, { zustand: "offen", text: `${wo} gehört nicht zur Einheit der Person an diesem Tag — nicht bewertbar` });
@@ -193,11 +266,57 @@ export function bereichsplanBefunde(m, da, d, person, personen, { auswerten, ein
   const soll = eintrag.bereich.soll && Number.isInteger(eintrag.bereich.soll[da.id]) ? eintrag.bereich.soll[da.id] : 0;
   if (soll <= 0) return [];
   if (typeof auswerten !== "function") throw new Error("bereichsplanBefunde: Auswertung (Regelbaukasten) fehlt.");
-  const ist = liste(personen).filter((x) => bereichDerPerson(m, x.id, d) === bid);
-  if (!ist.some((x) => x.id === person.id)) ist.push(person);
+  let istIds;
+  let hatPerson;
+  if (index && Array.isArray(personen)) {
+    let tagMap = index.schichtCache.get(personen);
+    if (!tagMap) {
+      tagMap = new Map();
+      index.schichtCache.set(personen, tagMap);
+    }
+    let gruppen = tagMap.get(d);
+    if (!gruppen) {
+      gruppen = new Map();
+      const rawP = personen;
+      for (let i = 0; i < rawP.length; i += 1) {
+        const x = rawP[i];
+        if (!x || typeof x !== "object") continue;
+        const xb = plan ? plan[`${x.id}|${d}`] : undefined;
+        if (!xb) continue;
+        let g = gruppen.get(xb);
+        if (!g) {
+          g = { ids: [], set: new Set() };
+          gruppen.set(xb, g);
+        }
+        g.ids.push({ id: x.id });
+        g.set.add(x.id);
+      }
+      tagMap.set(d, gruppen);
+    }
+    const g = gruppen.get(bid);
+    if (g) {
+      hatPerson = g.set.has(person.id);
+      istIds = hatPerson ? g.ids : [...g.ids, { id: person.id }];
+    } else {
+      istIds = [{ id: person.id }];
+    }
+  } else {
+    istIds = [];
+    hatPerson = false;
+    const rawP = Array.isArray(personen) ? personen : [];
+    for (let i = 0; i < rawP.length; i += 1) {
+      const x = rawP[i];
+      if (!x || typeof x !== "object") continue;
+      if ((plan ? plan[`${x.id}|${d}`] : undefined) === bid) {
+        istIds.push({ id: x.id });
+        if (x.id === person.id) hatPerson = true;
+      }
+    }
+    if (!hatPerson) istIds.push({ id: person.id });
+  }
   const r = { ...basis, bezeichnung: `Sollbesetzung ${wo}`, parameter: { anforderungen: [{ art: "anzahl", min: soll }] } };
-  const erg = auswerten(r, { personen: ist.map((x) => ({ id: x.id })), datum: d });
-  const b = erg.status === "verletzt" ? alsEinteilungsBefund(r, { ...erg, text: `${wo}: ${ist.length} von ${soll} besetzt` }) : null;
+  const erg = auswerten(r, { personen: istIds, datum: d });
+  const b = erg.status === "verletzt" ? alsEinteilungsBefund(r, { ...erg, text: `${wo}: ${istIds.length} von ${soll} besetzt` }) : null;
   return b ? [b] : [];
 }
 

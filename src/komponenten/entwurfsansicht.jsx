@@ -28,6 +28,13 @@ export function EntwurfAnsicht({ sitz, ym, kontext }) {
   /* Review W10 L-40: ändert sich der Stand (Basisversion oder Entwurf), gilt die Prüfung nicht mehr — Dialog und Bestätigungsfrage zu. */
   const gilt = pruefungGilt(pruefung, m, ym);
   useEffect(() => { if (pruefung && !gilt) { setPruefung(null); setLage(null); } }, [pruefung, gilt]);
+  /* W70: Escape schließt den Prüf-Dialog (nur solange keine Bestätigungsfrage darüber liegt). */
+  useEffect(() => {
+    if (!pruefung || !gilt || lage) return;
+    const onTaste = (e) => { if (e.key === "Escape" && !e.defaultPrevented) { e.preventDefault(); setPruefung(null); } };
+    window.addEventListener("keydown", onTaste);
+    return () => window.removeEventListener("keydown", onTaste);
+  }, [pruefung, gilt, lage]);
   if (!entwurfAktiv(m) || !darf(sitz, "plan.publish")) return null;
   const d = differenzListe(m, ym, new Date());
   const dienst = (id) => { if (id === "-") return "frei"; const x = (m.dienstarten || []).find((y) => y.id === id); return x ? x.name : String(id ?? "—"); };

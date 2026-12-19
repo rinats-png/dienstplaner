@@ -39,7 +39,7 @@ export function BereichsVerlauf({ m, einheit, d0, tage = 14 }) {
   return (
     <Seitenkarte titel={`Besetzungsverlauf ${name}`} sub="Nur Bedarf und Besetzung dieses Bereichs, Einsatzbereich am Tag.">
       <table aria-label={`Besetzungsverlauf ${name}`} style={{ width: "100%", borderCollapse: "collapse", fontSize: 13.5, ...NUM }}>
-        <thead><tr><th style={{ textAlign: "left" }}>Tag</th><th style={{ textAlign: "left" }}>Besetzt</th><th style={{ textAlign: "left" }}>Lücken</th></tr></thead>
+        <thead><tr><th scope="col" style={{ textAlign: "left" }}>Tag</th><th scope="col" style={{ textAlign: "left" }}>Besetzt</th><th scope="col" style={{ textAlign: "left" }}>Lücken</th></tr></thead>
         <tbody>
           {v.map((x) => (
             <tr key={x.datum}>
@@ -186,8 +186,8 @@ export function Lagebild({ sitz, oeffneTag, akt }) {
             <CardHead>Schichtfolge der kommenden zwei Wochen</CardHead>
             <Scrollbereich label="Schichtfolge der kommenden zwei Wochen" style={{ padding: 22 }}>
               <table style={{ borderCollapse: "collapse" }}>
-                <thead><tr><th><span className="nurLeser">Einheit</span></th>{woche.map((d) => (
-                  <th key={d} style={{ padding: "0 4px 11px", minWidth: 40 }}>
+                <thead><tr><th scope="col"><span className="nurLeser">Einheit</span></th>{woche.map((d) => (
+                  <th key={d} scope="col" style={{ padding: "0 4px 11px", minWidth: 40 }}>
                     <div style={{ fontSize: 10.5, color: feiertag(d, m.bundesland) ? C.danger : C.dim }}>{DOW[dow(d)]}</div>
                     <div style={{ fontSize: 12, color: d === d0 ? C.accent : C.dim, fontWeight: 500, ...NUM }}>{pad(pISO(d).getDate())}</div>
                   </th>))}</tr></thead>

@@ -38,7 +38,7 @@ export function SchwarzesBrett({ sitz, akt }) {
               const laeuftAb = !abgelaufen && x.bis && x.bis <= addDays(heute(), 3);
               return (
                 <div key={x.id} className={`karte kachel-karte aushang${x.wichtig ? " wichtig" : ""}`} style={{ opacity: abgelaufen ? .6 : 1 }}>
-                  <div style={{ display: "flex", justifyContent: "space-between", gap: 12, alignItems: "center" }}>
+                  <div style={{ display: "flex", justifyContent: "space-between", gap: 12, alignItems: "center", flexWrap: "wrap" }}>
                     {x.wichtig ? <Pill size="sm" tone="danger">wichtig</Pill>
                       : abgelaufen ? <Pill size="sm">abgelaufen</Pill>
                       : laeuftAb ? <Pill size="sm" tone="warn">läuft ab</Pill>
@@ -65,7 +65,7 @@ export function SchwarzesBrett({ sitz, akt }) {
           <Field label="Überschrift"><Inp value={f.titel} onChange={(e) => setF({ ...f, titel: e.target.value })} /></Field>
           <Field label="Text"><textarea className="inp" rows={6} value={f.text}
             onChange={(e) => setF({ ...f, text: e.target.value })} /></Field>
-          <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 13, alignItems: "end" }}>
+          <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(150px, 1fr))", gap: 13, alignItems: "end" }}>
             <Field label="Aushängen bis" hint="Leer bedeutet unbefristet.">
               <Inp type="date" value={f.bis} onChange={(e) => setF({ ...f, bis: e.target.value })} /></Field>
             <label style={{ display: "flex", alignItems: "center", gap: 11, cursor: "pointer", paddingBottom: 10 }}>

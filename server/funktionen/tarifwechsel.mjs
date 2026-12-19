@@ -29,7 +29,9 @@ import { sitzungsRaumTor } from "../lib/loeschbuch.mjs";
 import { wirksameRolle, sitzungsRolleBekannt, eigenerMandant } from "../lib/rechte.mjs";
 import { rollenSitzungOhneFaktor } from "../lib/betreiber-zweifaktor.mjs";
 import { sitzungBeenden, merkmalAus } from "../lib/sitzungen.mjs";
-import { herkunftErlaubt, kennungPerson, protokoll } from "../lib/schutz.mjs";
+import { bremse, herkunftErlaubt, kennungPerson, zuVielAntwort, protokoll } from "../lib/schutz.mjs";
+import { zuTief, zuTiefRumpf } from "../lib/rumpftiefe.mjs";
+import { qaBetreiberRaum, qaRaumMandanten } from "../lib/qa-raum.mjs";
 import {
   PREISVERSION_1219,
   datumGueltig,
@@ -55,8 +57,30 @@ const PFADE = new Set([
 
 const antwort = (d, status = 200) => new Response(JSON.stringify(d), {
   status,
-  headers: { "content-type": "application/json; charset=utf-8", "cache-control": "no-store" },
+  headers: {
+    "content-type": "application/json; charset=utf-8",
+    "cache-control": "no-store",
+    "x-content-type-options": "nosniff",
+  },
 });
+const VERBOTENE_SCHLUESSEL = new Set(["__proto__", "constructor", "prototype"]);
+function hatVerbotenenSchluessel(wert) {
+  if (!wert || typeof wert !== "object") return false;
+  const stapel = [wert];
+  while (stapel.length) {
+    const x = stapel.pop();
+    if (Array.isArray(x)) {
+      for (const k of x) if (k && typeof k === "object") stapel.push(k);
+    } else {
+      for (const k of Object.keys(x)) {
+        if (VERBOTENE_SCHLUESSEL.has(k)) return true;
+        const v = x[k];
+        if (v && typeof v === "object") stapel.push(v);
+      }
+    }
+  }
+  return false;
+}
 
 const defaultStore = () => getStore({ name: "centric", consistency: "strong" });
 const heutigerTag = () => new Date().toISOString().slice(0, 10);
@@ -97,8 +121,10 @@ function zustandAendern(store, fn) {
 const zustandLesen = async (store) => zustandNormal(await store.get(TARIFWECHSEL_ZUSTAND_KEY, { type: "json" }));
 
 async function rumpfLesen(req) {
+  const cl = Number(req.headers.get("content-length"));
+  if (Number.isFinite(cl) && cl > RUMPF_MAX) return { fehler: "Anfrage zu groß.", status: 413 };
   const text = await req.text();
-  if (text.length > RUMPF_MAX) return { fehler: "Anfrage zu groß.", status: 413 };
+  if (Buffer.byteLength(text, "utf8") > RUMPF_MAX) return { fehler: "Anfrage zu groß.", status: 413 };
   if (!text.trim()) return { daten: {} };
   let daten;
   try {
@@ -106,9 +132,11 @@ async function rumpfLesen(req) {
   } catch {
     return { fehler: "Ungültiges JSON.", status: 422 };
   }
+  if (zuTief(daten)) return { koerper: zuTiefRumpf(), status: 400 };
   if (!daten || typeof daten !== "object" || Array.isArray(daten)) {
     return { fehler: "JSON-Objekt erwartet.", status: 422 };
   }
+  if (hatVerbotenenSchluessel(daten)) return { fehler: "Unzulässiger Schlüssel.", status: 400 };
   return { daten };
 }
 
@@ -172,7 +200,7 @@ function auditEintragen(z, eintrag) {
   if (z.audit.length > AUDIT_MAX) z.audit.splice(0, z.audit.length - AUDIT_MAX);
 }
 
-async function zielMandantAufloesen(s, bestandDaten, requestedMandantId, requestedBestand) {
+async function zielMandantAufloesen(s, bestandDaten, requestedMandantId, requestedBestand, qaRaum = null, qaMandanten = null) {
   if (requestedMandantId !== undefined && requestedMandantId !== null && requestedMandantId !== "") {
     if (typeof requestedMandantId !== "string" || !NUR_KENNUNG.test(requestedMandantId)) {
       return { ok: false, status: 422, fehler: "Ungültige mandantId." };
@@ -185,6 +213,15 @@ async function zielMandantAufloesen(s, bestandDaten, requestedMandantId, request
   }
 
   if (s.rolle === "betreiber") {
+    if (qaRaum) {
+      if (requestedBestand && requestedBestand !== qaRaum) {
+        return { ok: false, status: 403, fehler: "Dieser Betreiberzugang ist auf seinen eigenen Datenraum begrenzt." };
+      }
+      if (requestedMandantId && qaMandanten && !qaMandanten.has(requestedMandantId)) {
+        return { ok: false, status: 403, fehler: "Kein Zugriff auf einen fremden Mandanten." };
+      }
+      return { ok: true, bestand: qaRaum, mandantId: requestedMandantId || null, mandant: null };
+    }
     const b = requestedBestand || s.bestand || null;
     const mId = requestedMandantId || null;
     return { ok: true, bestand: b, mandantId: mId, mandant: null };
@@ -244,6 +281,8 @@ export async function tarifwechselBehandeln(req, deps = {}) {
 
     let bestandDaten = null;
     let rolle = s.rolle;
+    const qaRaum = qaBetreiberRaum(s);
+    const qaMandanten = qaRaum ? await qaRaumMandanten(store, qaRaum) : null;
     if (s.rolle !== "betreiber") {
       const tor = await sitzungsRaumTor(store, s);
       if (tor) return tor;
@@ -264,11 +303,11 @@ export async function tarifwechselBehandeln(req, deps = {}) {
       if (req.method !== "GET") return antwort({ fehler: "Methode nicht erlaubt." }, 405);
       const qMandant = url.searchParams.get("mandantId") || undefined;
       const qBestand = url.searchParams.get("bestand") || undefined;
-      const ziel = await zielMandantAufloesen(s, bestandDaten, qMandant, qBestand);
+      const ziel = await zielMandantAufloesen(s, bestandDaten, qMandant, qBestand, qaRaum, qaMandanten);
       if (!ziel.ok) return antwort({ fehler: ziel.fehler }, ziel.status);
 
       const z = await zustandLesen(store);
-      const eintraege = s.rolle === "betreiber" && !qMandant && !qBestand
+      const eintraege = s.rolle === "betreiber" && !qMandant && !qBestand && !qaRaum
         ? Object.values(z.mandanten)
         : sichtbareEintraege(z, s, ziel);
       const geplant = eintraege.filter((e) => e.vorgemerkt).map((e) => ({
@@ -282,17 +321,20 @@ export async function tarifwechselBehandeln(req, deps = {}) {
         ...e.rueckgangHinweis,
       }));
       const audit = s.rolle === "betreiber"
-        ? z.audit.filter((a) => (!qMandant || a.mandantId === qMandant) && (!qBestand || a.bestand === qBestand))
+        ? z.audit.filter((a) => (!qMandant || a.mandantId === qMandant) && (!qaRaum || a.bestand === qaRaum) && (!qBestand || a.bestand === qBestand))
         : z.audit.filter((a) => a.bestand === ziel.bestand && a.mandantId === ziel.mandantId);
       return antwort({ ok: true, eintraege, geplant, rueckgangHinweise, audit });
     }
 
     if (req.method !== "POST") return antwort({ fehler: "Methode nicht erlaubt." }, 405);
+    const bz = await bremse("schreiben", kennungPerson(s));
+    if (!bz.frei) return zuVielAntwort(bz.wartet);
     const parsed = await rumpfLesen(req);
+    if ("koerper" in parsed) return antwort(parsed.koerper, parsed.status);
     if ("fehler" in parsed) return antwort({ fehler: parsed.fehler }, parsed.status);
     const body = parsed.daten;
 
-    const ziel = await zielMandantAufloesen(s, bestandDaten, body.mandantId, body.bestand);
+    const ziel = await zielMandantAufloesen(s, bestandDaten, body.mandantId, body.bestand, qaRaum, qaMandanten);
     if (!ziel.ok) return antwort({ fehler: ziel.fehler }, ziel.status);
 
     const stPr = stichtagPruefen(body.stichtag);
@@ -537,7 +579,7 @@ export async function tarifwechselBehandeln(req, deps = {}) {
         const angewendet = [];
         const klaerungErforderlich = [];
         const unveraendert = [];
-        const kandidaten = s.rolle === "betreiber" && !ziel.mandantId
+        const kandidaten = s.rolle === "betreiber" && !ziel.mandantId && !qaRaum
           ? Object.values(z.mandanten)
           : sichtbareEintraege(z, s, ziel);
 

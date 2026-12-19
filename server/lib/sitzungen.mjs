@@ -106,9 +106,18 @@ export const DAUER_BETREIBER = 1000 * 60 * 60 * 2;
 export const RUHE = 30 * 60 * 1000;
 /** Das Merkmal aus dem Kopf `authorization`, oder null. */
 export function merkmalAus(req) {
-  const kopf = (req && req.headers && req.headers.get("authorization")) || "";
-  return kopf.startsWith("Bearer ") ? kopf.slice(7) : null;
+  const kopf = req && req.headers && req.headers.get("authorization");
+  return typeof kopf === "string" && kopf.startsWith("Bearer ") ? kopf.slice(7) : null;
 }
+
+const kopfWert = (koepfe, name) => {
+  if (!koepfe || typeof koepfe !== "object") return null;
+  const direkt = koepfe[name];
+  if (typeof direkt === "string") return direkt;
+  const schluessel = Object.keys(koepfe).find((k) => k.toLowerCase() === name);
+  const v = schluessel ? koepfe[schluessel] : null;
+  return typeof v === "string" ? v : null;
+};
 
 /**
  * Gibt es zum Merkmal der Anfrage überhaupt einen Sitzungseintrag? Keine Anmeldung: nur die Vorfrage, ob ein großer
@@ -116,7 +125,7 @@ export function merkmalAus(req) {
  * @param {Record<string, string|string[]|undefined>} koepfe  Kopfzeilen der Anfrage (Node)
  */
 export async function sitzungBekannt(koepfe) {
-  const token = merkmalAus({ headers: { get: (n) => koepfe[n] || null } });
+  const token = merkmalAus({ headers: { get: (n) => kopfWert(koepfe, n) } });
   if (!token) return false;
   const s = sitzungsSpeicher();
   return !!(await s.getMetadata(`t:${hash(token)}`)) || !!(await s.getMetadata(`sk:${hash(token)}`));
@@ -130,7 +139,7 @@ export async function sitzungBekannt(koepfe) {
  * @throws bei einem Lesefehler
  */
 export async function sitzungsRaum(koepfe, jetzt = Date.now()) {
-  const token = merkmalAus({ headers: { get: (n) => koepfe[n] || null } });
+  const token = merkmalAus({ headers: { get: (n) => kopfWert(koepfe, n) } });
   if (!token) return null;
   const id = hash(token);
   const lesen = (k) => sitzungsSpeicher().get(k, { type: "json" });   // Lesefehler wirft: nicht „unbekannt“
@@ -239,7 +248,8 @@ export async function sitzungLesen(req, { jetzt = Date.now } = {}) {
  */
 export async function sitzungAnlegen(felder, dauerMs, { jetzt = Date.now } = {}) {
   const token = randomBytes(32).toString("base64url");
-  const dauer = Number(dauerMs) > 0 ? Number(dauerMs) : dauerFuer(felder && felder.rolle);
+  const dauerZahl = Number(dauerMs);
+  const dauer = Number.isFinite(dauerZahl) && dauerZahl > 0 ? dauerZahl : dauerFuer(felder && felder.rolle);
   const nun = jetzt();
   const gueltigBis = nun + dauer;
   await sitzungsSpeicher().setJSON(`t:${hash(token)}`, {

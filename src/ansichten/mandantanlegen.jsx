@@ -59,7 +59,7 @@ export function MandantAnlegen({ db, akt, onClose }) {
           <Field label="Name des Betriebs">
             <Inp value={f.name} onChange={(e) => setz("name", e.target.value)}
               placeholder="z. B. Wachdienst Süd GmbH" autoFocus /></Field>
-          <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 13 }}>
+          <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit,minmax(min(100%, 220px), 1fr))", gap: 13 }}>
             <Field label="Branche" hint="Bestimmt die Vorschläge für Modell und Bezeichnungen.">
               <Sel value={f.branche} onChange={(e) => {
                 const neueBranche = e.target.value;
@@ -78,7 +78,7 @@ export function MandantAnlegen({ db, akt, onClose }) {
             <Field label="Wie heißen die Einheiten?" hint="Erscheint überall in der Anwendung.">
               <Inp value={f.einheitLabel} onChange={(e) => setz("einheitLabel", e.target.value)} /></Field>
           </div>
-          <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 13 }}>
+          <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit,minmax(min(100%, 220px), 1fr))", gap: 13 }}>
             <Field label="Ansprechpartner">
               <Inp value={f.kontaktName} onChange={(e) => setz("kontaktName", e.target.value)}
                 placeholder="Vor- und Nachname" /></Field>
@@ -86,7 +86,7 @@ export function MandantAnlegen({ db, akt, onClose }) {
               <Inp value={f.kontakt} onChange={(e) => setz("kontakt", e.target.value)}
                 placeholder="leitung@kunde.de" /></Field>
           </div>
-          <div style={{ display: "grid", gridTemplateColumns: "2fr 1fr", gap: 13 }}>
+          <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit,minmax(min(100%, 200px), 1fr))", gap: 13 }}>
             <Field label="Rechnungsanschrift"><textarea className="inp" rows={3} value={f.anschrift}
               onChange={(e) => setz("anschrift", e.target.value)} placeholder={"Straße 1\n12345 Ort"} /></Field>
             <Field label="Umsatzsteuer-Ident" hint="Optional, erscheint auf der Rechnung.">
@@ -112,7 +112,7 @@ export function MandantAnlegen({ db, akt, onClose }) {
                   onChange={(e) => setz("standorte", f.standorte.map((x, k) => k === i ? { ...x, land: e.target.value } : x))}>
                   {LAENDER.map(([id, n]) => <option key={id} value={id}>{n}</option>)}</Sel></Field>
                 <Field label="Umkreis in Metern"><Inp type="number" value={s.radius}
-                  onChange={(e) => setz("standorte", f.standorte.map((x, k) => k === i ? { ...x, radius: Number(e.target.value) } : x))} /></Field>
+                  onChange={(e) => { const v = Number(e.target.value); if (Number.isFinite(v)) setz("standorte", f.standorte.map((x, k) => k === i ? { ...x, radius: v } : x)); }} /></Field>
                 {f.standorte.length > 1 && <Btn size="sm" kind="danger" style={{ marginBottom: 8 }}
                   onClick={() => setz("standorte", f.standorte.filter((_, k) => k !== i))} aria-label="Entfernen" title="Entfernen"><Icon n="x" size={14} strokeWidth={2.2} /></Btn>}
               </div>
@@ -177,7 +177,7 @@ export function MandantAnlegen({ db, akt, onClose }) {
                 ["maxFolge", "Dienste in Folge höchstens", ""], ["ausgleichGrenze", "Stundenkonto Ausgleichsgrenze", "h"]]
                 .map(([k, l, e]) => (
                 <Field key={k} label={l}>
-                  <Inp type="number" step="0.5" value={f[k]} onChange={(ev) => setz(k, Number(ev.target.value))} />
+                  <Inp type="number" step="0.5" value={f[k]} onChange={(ev) => { const v = Number(ev.target.value); if (Number.isFinite(v)) setz(k, v); }} />
                 </Field>))}
             </div>
           </Card>
@@ -187,11 +187,11 @@ export function MandantAnlegen({ db, akt, onClose }) {
             {f.qualifikationen.map((q, i) => (
               <div key={i} style={{ display: "flex", flexWrap: "wrap", gap: 11,
                 alignItems: "center", marginBottom: 10 }}>
-                <Inp value={q.name} placeholder="Bezeichnung" style={{ flex: "1 1 200px", width: "auto" }}
+                <Inp value={q.name} placeholder="Bezeichnung" aria-label={`Bezeichnung der Qualifikation ${i + 1}`} style={{ flex: "1 1 200px", width: "auto" }}
                   onChange={(e) => setz("qualifikationen", f.qualifikationen.map((x, k) => k === i ? { ...x, name: e.target.value } : x))} />
-                <Inp value={q.kurz} maxLength={4} placeholder="Kürzel" style={{ width: 90 }}
+                <Inp value={q.kurz} maxLength={4} placeholder="Kürzel" aria-label={`Kürzel der Qualifikation ${q.name || i + 1}`} style={{ width: 90 }}
                   onChange={(e) => setz("qualifikationen", f.qualifikationen.map((x, k) => k === i ? { ...x, kurz: e.target.value.toUpperCase() } : x))} />
-                <Sel value={q.gueltigMonate === null ? "" : q.gueltigMonate} style={{ width: 140 }}
+                <Sel value={q.gueltigMonate === null ? "" : q.gueltigMonate} aria-label={`Gültigkeit der Qualifikation ${q.name || i + 1}`} style={{ width: 140 }}
                   onChange={(e) => setz("qualifikationen", f.qualifikationen.map((x, k) => k === i
                     ? { ...x, gueltigMonate: e.target.value === "" ? null : Number(e.target.value) } : x))}>
                   <option value="">unbefristet</option>
@@ -218,6 +218,7 @@ export function MandantAnlegen({ db, akt, onClose }) {
                 <div style={{ flexBasis: "100%", marginTop: -4, marginBottom: 4,
                   display: "flex", flexWrap: "wrap", gap: 8 }}>
                   <Inp value={q.grundlage || ""}
+                    aria-label={`Rechtsgrundlage der Qualifikation ${q.name || i + 1}`}
                     placeholder="Rechtsgrundlage — z. B. § 23 IfSG, oder: betrieblich nach Gefährdungsbeurteilung"
                     onChange={(e) => setz("qualifikationen", f.qualifikationen.map((x, k) => k === i
                       ? { ...x, grundlage: e.target.value } : x))}
@@ -227,12 +228,12 @@ export function MandantAnlegen({ db, akt, onClose }) {
                       Tätigkeiten — „gesetzlich" und „für alle" ist nicht
                       dasselbe, und die Anwendung darf beides nicht
                       verwechseln. */}
-                  <Sel value={q.ebene || "betrieb"} style={{ fontSize: 12.5, width: 190, maxWidth: "100%" }}
+                  <Sel value={q.ebene || "betrieb"} aria-label={`Ebene der Qualifikation ${q.name || i + 1}`} style={{ fontSize: 12.5, width: 190, maxWidth: "100%" }}
                     onChange={(e) => setz("qualifikationen", f.qualifikationen.map((x, k) => k === i
                       ? { ...x, ebene: e.target.value } : x))}>
                     {Object.entries(EBENEN).map(([k, v]) =>
                       <option key={k} value={k}>{v.label}</option>)}</Sel>
-                  <Sel value={q.bezug || "person"} style={{ fontSize: 12.5, width: 190, maxWidth: "100%" }}
+                  <Sel value={q.bezug || "person"} aria-label={`Bezug der Qualifikation ${q.name || i + 1}`} style={{ fontSize: 12.5, width: 190, maxWidth: "100%" }}
                     onChange={(e) => setz("qualifikationen", f.qualifikationen.map((x, k) => k === i
                       ? { ...x, bezug: e.target.value } : x))}>
                     {Object.entries(BEZUEGE).map(([k, v]) =>
@@ -263,7 +264,7 @@ export function MandantAnlegen({ db, akt, onClose }) {
                     .map(([v, l]) => <option key={v} value={v}>{l}</option>)}</Sel>
                 <Inp type="number" value={z.prozent} style={{ width: 92 }}
                   aria-label={`Zuschlag ${z.name} in Prozent`}
-                  onChange={(e) => setz("zuschlaege", f.zuschlaege.map((x, k) => k === i ? { ...x, prozent: Number(e.target.value) } : x))} />
+                  onChange={(e) => { const v = Number(e.target.value); if (Number.isFinite(v)) setz("zuschlaege", f.zuschlaege.map((x, k) => k === i ? { ...x, prozent: v } : x)); }} />
                 <span style={{ fontSize: 13, color: C.dimmer }}>%</span>
                 <Btn size="sm" kind="danger" onClick={() => setz("zuschlaege", f.zuschlaege.filter((_, k) => k !== i))} aria-label="Entfernen" title="Entfernen"><Icon n="x" size={14} strokeWidth={2.2} /></Btn>
               </div>))}
@@ -287,7 +288,7 @@ export function MandantAnlegen({ db, akt, onClose }) {
                 <option value="test">Testphase</option><option value="aktiv">Aktiv</option></Sel></Field>
               {f.status === "test" && (
                 <Field label="Testphase in Tagen" hint={`Höchstens ${testbetriebRegeln().tage} Tage. Keine Kosten, keine Zahlungsdaten, keine automatische Verlängerung.`}>
-                  <Inp type="number" min={1} max={testbetriebRegeln().tage} value={f.testTage} onChange={(e) => setz("testTage", Number(e.target.value))} /></Field>)}
+                  <Inp type="number" min={1} max={testbetriebRegeln().tage} value={f.testTage} onChange={(e) => { const v = Number(e.target.value); if (Number.isFinite(v)) setz("testTage", v); }} /></Field>)}
             </div>
             <div style={{ marginTop: 16, paddingTop: 14, borderTop: `1px solid ${C.lineSoft}` }}>
               <Lab style={{ marginBottom: 9 }}>Was der Betrieb zahlen wird</Lab>

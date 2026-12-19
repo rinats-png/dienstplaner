@@ -107,9 +107,14 @@ export function KrankmeldungenOffen({ sitz, akt, oeffneTag }) {
   };
   const schritt = async (fall, s) => {
     setFehler(null); setLaeuft(`${fall.id}|${s}`);
-    const ok = await akt.krankBestaetigen(fall.id, s);
-    setLaeuft(null);
-    if (!ok) setFehler({ id: fall.id, text: "Der Schritt wurde nicht gespeichert. Die Meldung oben nennt den Grund." });
+    try {
+      const ok = await akt.krankBestaetigen(fall.id, s);
+      if (!ok) setFehler({ id: fall.id, text: "Der Schritt wurde nicht gespeichert. Die Meldung oben nennt den Grund." });
+    } catch (e) {
+      setFehler({ id: fall.id, text: (e && e.message) || "Der Schritt wurde nicht gespeichert. Die Meldung oben nennt den Grund." });
+    } finally {
+      setLaeuft(null);
+    }
   };
   return (
     <Card style={{ marginBottom: 18 }} aria-labelledby="km-offen-kopf">

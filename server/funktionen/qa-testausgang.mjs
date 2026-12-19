@@ -24,6 +24,7 @@ import { sitzungsRaumTor } from "../lib/loeschbuch.mjs";
 import { eigenerMandant, darf, wirksameRolle } from "../lib/rechte.mjs";
 import { herkunftErlaubt } from "../lib/schutz.mjs";
 import { zuTief, zuTiefRumpf } from "../lib/rumpftiefe.mjs";
+import { qaModusAktiv, qaBetreiberRaum } from "../lib/qa-raum.mjs";
 
 export const QA_ARTEN = Object.freeze(["mail", "rechnung", "zahlung", "benachrichtigung"]);
 export const QA_RING_MAX = 200;
@@ -34,8 +35,8 @@ const MAX_TIEFE = 3;
 const VERBOTENE_SCHLUESSEL = new Set(["__proto__", "constructor", "prototype"]);
 const GEHEIM_MUSTER = new RegExp(`(passwort|password|token|secret|geheim|zugangscode|zweifaktor|totp|pfeffer|auth${"orization"}|cookie|api.?key|private.?key|schluessel)`, "i");
 
-/** Hartes Opt-In: ausschließlich genau "1" schaltet den QA-Testausgang ein. */
-export const qaModusAktiv = () => process.env.CENTRIC_QA_MODUS === "1";
+/** Re-Export für bestehende Importeure (Quelle: server/lib/qa-raum.mjs). */
+export { qaModusAktiv };
 
 const storeLaden = () => getStore({ name: "centric", consistency: "strong" });
 
@@ -118,7 +119,7 @@ async function sitzungPruefen(req, store) {
   const s = gelesen && gelesen.sitzung;
   if (!s) return { ok: false, antwort: fehlerAntwort(401, "NICHT_ANGEMELDET", "Bitte zuerst anmelden.") };
   if (s.rolle === "betreiber") {
-    return { ok: true, istBetreiber: true, raum: null, mandantId: null };
+    return { ok: true, istBetreiber: true, raum: qaBetreiberRaum(s), mandantId: null };
   }
   const tor = await sitzungsRaumTor(store, s);
   if (tor) return { ok: false, antwort: tor };
@@ -169,7 +170,11 @@ export default async function handler(req) {
     if (artFilter && !QA_ARTEN.includes(artFilter)) {
       return fehlerAntwort(422, "ART_UNGUELTIG", `Erlaubte Arten: ${QA_ARTEN.join(", ")}.`);
     }
-    const raumFilter = auth.istBetreiber ? textKuerzen(url.searchParams.get("raum") || "", 120) : auth.raum;
+    const angefragterRaum = textKuerzen(url.searchParams.get("raum") || "", 120);
+    if (auth.istBetreiber && auth.raum && angefragterRaum && angefragterRaum !== auth.raum) {
+      return fehlerAntwort(403, "RAUM_GESPERRT", "Dieser Betreiberzugang ist auf seinen eigenen Datenraum begrenzt.");
+    }
+    const raumFilter = auth.istBetreiber ? (auth.raum || angefragterRaum) : auth.raum;
     const alle = await ringLesen(store);
     const gefiltert = alle.filter((e) => {
       if (artFilter && e.art !== artFilter) return false;
@@ -193,7 +198,11 @@ export default async function handler(req) {
     if (!QA_ARTEN.includes(art)) {
       return fehlerAntwort(422, "ART_UNGUELTIG", `Erlaubte Arten: ${QA_ARTEN.join(", ")}.`);
     }
-    const raum = auth.istBetreiber ? textKuerzen(parsed.daten.raum || "global", 120) : auth.raum;
+    const angefragterRaum = textKuerzen(parsed.daten.raum || "", 120);
+    if (auth.istBetreiber && auth.raum && angefragterRaum && angefragterRaum !== auth.raum) {
+      return fehlerAntwort(403, "RAUM_GESPERRT", "Dieser Betreiberzugang ist auf seinen eigenen Datenraum begrenzt.");
+    }
+    const raum = auth.istBetreiber ? (auth.raum || angefragterRaum || "global") : auth.raum;
     const mandantId = auth.istBetreiber ? (textKuerzen(parsed.daten.mandantId || "", 80) || null) : auth.mandantId;
     const eintrag = await qaTestausgangVermerken(art, parsed.daten, { store, raum, mandantId });
     return jsonAntwort({ ok: true, eintrag }, 201);
@@ -204,7 +213,11 @@ export default async function handler(req) {
     if (req.method !== "POST") return fehlerAntwort(405, "METHODE", "Nur POST erlaubt.");
     const parsed = await jsonLesen(req, 16 * 1024);
     if (parsed.fehler) return parsed.fehler;
-    const zielRaum = auth.istBetreiber ? textKuerzen(parsed.daten.raum || "", 120) : auth.raum;
+    const angefragterRaum = textKuerzen(parsed.daten.raum || "", 120);
+    if (auth.istBetreiber && auth.raum && angefragterRaum && angefragterRaum !== auth.raum) {
+      return fehlerAntwort(403, "RAUM_GESPERRT", "Dieser Betreiberzugang ist auf seinen eigenen Datenraum begrenzt.");
+    }
+    const zielRaum = auth.istBetreiber ? (auth.raum || angefragterRaum) : auth.raum;
     const ergebnis = await unterRaumsperre(LOCK_KEY, async () => {
       const alt = await ringLesen(store);
       const behalten = alt.filter((e) => {

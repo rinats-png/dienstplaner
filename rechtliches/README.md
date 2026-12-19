@@ -1,6 +1,6 @@
 # Rechtstexte CENTRIC — Index
 
-**Status: ENTWURF — nicht veröffentlichen.** Revision R3.2, Stand 2026-12-11 (R3.1: 2026-12-10, R3: 2026-12-09, R2: 2026-11-07). Alle Dateien sind KI-gestützt vorbereitete Arbeitsentwürfe ohne anwaltliche Prüfung: keine Rechtsberatung, kein Kanzleigutachten, keine Rechtsfreigabe, keine Aussage über DSGVO-Konformität oder Sicherheit des Produkts. Offene Tatsachen stehen als `[ZU_KLAEREN: …]`; sie dürfen nicht erraten werden. Seit R3.2 kennzeichnet die Marke nur noch Angaben, die der Betreiber liefern oder entscheiden muss (Kennungen B-nn in `PLATZHALTER.md`); offene Rechtsfragen stehen gesammelt in `docs/legal/RECHTSTEXTE-PRUEFPUNKTE.md`.
+**Status: ENTWURF — nicht veröffentlichen.** Revision R3.3, Stand 2026-12-19 (R3.2: 2026-12-11, R3.1: 2026-12-10, R3: 2026-12-09, R2: 2026-11-07). Alle Dateien sind KI-gestützt vorbereitete Arbeitsentwürfe ohne anwaltliche Prüfung: keine Rechtsberatung, kein Kanzleigutachten, keine Rechtsfreigabe, keine Aussage über DSGVO-Konformität oder Sicherheit des Produkts. Offene Tatsachen stehen als `[ZU_KLAEREN: …]`; sie dürfen nicht erraten werden. Seit R3.2 kennzeichnet die Marke nur noch Angaben, die der Betreiber liefern oder entscheiden muss (Kennungen B-nn in `PLATZHALTER.md`); offene Rechtsfragen stehen gesammelt in `docs/legal/RECHTSTEXTE-PRUEFPUNKTE.md`. Fehlende Werte der opt-in Preisversion `2026-12-19` stehen als `TODO_BETREIBERAUFTRAG_2026_12_19`.
 
 Der Ordner `docs/legal/` enthält Prüf- und Abgleichsunterlagen (u. a. `DATENFLUSSBERICHT.md` mit dem Abgleich vom 09.12.2026).
 
@@ -22,6 +22,14 @@ Der Ordner `docs/legal/` enthält Prüf- und Abgleichsunterlagen (u. a. `DATENFL
 | `branchen-arbeitszeitrecht.md` | Arbeitszeit- und Branchenmatrix, Fachtests | nein | R1 (neu) |
 | `data-act-wechsel-export.md` | Exportfunktionen, Lücken | nein | R1 (neu) |
 | `rechtsquellen.md` | Normen, Fundstellen, Prüfstatus | nein | R3 (Ergänzung GmbHG) |
+
+## Revision R3.3 (2026-12-19): Abgleich P1–P4 (W62–W64)
+
+- **Tarifstruktur (opt-in `2026-12-19`) & Tarifwechsel-Motor:** `agb.md` § 4, `einzelvertrag.md`, `PLATZHALTER.md` unterscheiden die freigegebene Preisversion `2026-12-11` (Bestandsschutz, keine Rückwirkung) und die neue opt-in Preisversion `2026-12-19` (Basis 79 € / 100 aktive MA, Enterprise 379 € / 500 aktive MA / 2 Inklusivpakete); nicht abgelesene Werte (Business/Pro, Aufpreise, Jahresrabatt-%) stehen ausdrücklich als `TODO_BETREIBERAUFTRAG_2026_12_19`.
+- **Großkundenverwaltung, Rabatte/Aktionen/KI-Guthaben, Zahlungsstatus/Rücklastschrift-Entwurf:** `agb.md` § 4, `datenschutz.md` § 7, `verarbeitungsverzeichnis.md` A5/A6, `einzelvertrag.md` bilden die internen Betreibermodule ohne externen CRM-/Zahlungsdienstleister ehrlich ab (inkl. SEPA-Grundcodes, Mahnstatus-Entwurf, `TESTRECHNUNG`, Aktionspaket ohne Verdrängung eines Enterprise-Inklusivplatzes, interne Ablaufhinweise ohne externen E-Mail-Versand).
+- **Kundengenehmigter Einrichtungszugriff (max. 4 h):** `agb.md` § 7 Abs. 8, `auftragsverarbeitung.md` § 3 / Anlage 1 Nr. 2, `datenschutz.md` § 8, `verarbeitungsverzeichnis.md` B1, `einzelvertrag.md`, `tom-register.md` T-25.
+- **Darstellungseinstellungen:** `datenschutz.md` § 5 um Glasintensität (`centric.glas`) und Seitenleistenzustand ergänzt (`docs/legal/ENDGERAETE-SPEICHER.md` ohne Drift).
+- **Freigabeschalter unverändert:** `FREIGEGEBENER_STAND` bleibt `null`, `LOESCHWIRKUNG_FREIGEGEBEN` bleibt `false`, alle Texte bleiben `Status: ENTWURF`.
 
 ## Revision R3.2 (2026-12-11): Betreiberentscheidung REGEL-1 B und A1-G B
 

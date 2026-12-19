@@ -33,8 +33,10 @@ const reiter = (page, name) => page.getByRole("radio", { name }).or(page.getByRo
 
 const AUSGABE = path.join(path.dirname(fileURLToPath(import.meta.url)), "ergebnisse", "bedienbarkeit");
 /* Der Zustand der Einrichtung (Zugangscodes des Wegwerf-Betriebs, Tokens) geht über eine Datei im Wegwerf-Temp des isolierten Laufs, weil Playwright
-   nach einem fehlgeschlagenen Test den Arbeiter neu startet; so laufen die übrigen Messungen weiter und die Funde kommen in einem Lauf zusammen. */
-const ZUSTAND = path.join(tmpdir(), "centric-bedienbarkeit-zustand.json");
+   nach einem fehlgeschlagenen Test den Arbeiter neu startet; so laufen die übrigen Messungen weiter und die Funde kommen in einem Lauf zusammen.
+   CI-2: Kennung über E2E_LAUF_ID / E2E_SHARD_ID / process.ppid isoliert parallele Läufe & Shards, bleibt aber bei Arbeiter-Neustart innerhalb eines Laufs stabil. */
+const ZUSTAND_KENNUNG = String(process.env.E2E_LAUF_ID || process.env.E2E_SHARD_ID || process.ppid).replace(/[^a-zA-Z0-9._-]+/g, "-");
+const ZUSTAND = path.join(tmpdir(), `centric-bedienbarkeit-zustand-${ZUSTAND_KENNUNG}.json`);
 const C = new Proxy({}, {
   get: (_, k) => { try { return JSON.parse(readFileSync(ZUSTAND, "utf8"))[k]; } catch { return undefined; } },
   set: (_, k, v) => { let z = {}; try { z = JSON.parse(readFileSync(ZUSTAND, "utf8")); } catch { /* neu */ } z[k] = v; writeFileSync(ZUSTAND, JSON.stringify(z), { mode: 0o600 }); return true; },

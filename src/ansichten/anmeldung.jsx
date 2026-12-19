@@ -118,7 +118,7 @@ export function Anmeldung({ db, onLogin }) {
           <Card style={{ padding: 26 }}>
             <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: 12, marginBottom: 18 }}>
               <div style={{ fontSize: 15.5, fontWeight: 600 }}>Sicht einer Rolle im Betrieb</div>
-              <Sel value={mid} onChange={(e) => setMid(e.target.value)} style={{ width: 280 }}>
+              <Sel aria-label="Betrieb auswählen" value={mid} onChange={(e) => setMid(e.target.value)} style={{ width: 280 }}>
                 {db.mandanten.map((x) => <option key={x.id} value={x.id}>{x.name}</option>)}
               </Sel>
             </div>

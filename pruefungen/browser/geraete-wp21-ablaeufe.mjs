@@ -671,6 +671,26 @@ AUFG.betreiber.push(
     await c.tippe(knopf(pg, /^Speichern$/).first(), "Speichern"); await c.sicht(`Wegwerf-Antwort ${n} der Messung`, { warte: 8000 });
     await ansichtPruefen(c, "beantwortet");
   }],
+  ["tel-b2-grosskunden", "Betreiber: Großkunden (Tabs, Übersicht, Preisliste, Angebotsrechner, Wiedervorlagen; WP-21)", async (c) => {
+    const { pg } = c; await geheZu(c, "Großkunden"); await c.sicht("Grenzüberschreitungshinweise", { warte: 8000 });
+    await ansichtPruefen(c, "uebersicht");
+    for (const tab of ["Preisliste", "Angebotsrechner & Angebote", "Wiedervorlagen"]) {
+      await c.tippe(pg.locator('main [role="tab"]').filter({ hasText: tab }).first(), tab);
+      await pg.waitForTimeout(250);
+      await ansichtPruefen(c, tab.toLowerCase());
+    }
+  }],
+  ["tel-b2-rabatte", "Betreiber: Rabatte (Filter, Formular, Ablaufprüfung; WP-21)", async (c) => {
+    const { pg } = c; await geheZu(c, "Rabatte"); await c.sicht("Rabatte & Aktionen", { warte: 8000 });
+    await ansichtPruefen(c, "rabatte");
+    await zielPruefen(c, pg.getByLabel("Mandant filtern"), "Mandant filtern");
+    await zielPruefen(c, knopf(pg, /^Jetzt prüfen$/), "Jetzt prüfen");
+  }],
+  ["tel-b2-einrichtungszugriff", "Betreiber: Einrichtungszugriff (Anfrageformular, Übersicht; WP-21)", async (c) => {
+    const { pg } = c; await geheZu(c, "Einrichtungszugriff"); await c.sicht("1. Einrichtung anfragen", { warte: 8000 });
+    await ansichtPruefen(c, "einrichtungszugriff");
+    await zielPruefen(c, knopf(pg, /^Aktualisieren$/), "Aktualisieren");
+  }],
 );
 /* WP-21 Teil 7: Kernaufgaben der zwölf Branchenmodule am Telefon (Leitung in „Planen → Branchenmodule“; Einschalten in „Betrieb“; Beschäftigte im Telefon-Wachbuch;
    Schichtverantwortung ordnet zu; Betriebsrat liest). Je Modul: Eingabe, Speichern, Rückprüfung am Serverstand. Die Module sind eingeschaltet (moduleEinschalten). */
@@ -874,6 +894,11 @@ const stillAus = async (c, was) => {
   if (bleibt.length) c.hind.push(`Innenscroll bleibt (${was}): ${bleibt.slice(0, 2).join(", ")}`);
 };
 AUFG.leitung.push(
+  ["tel-einrichtung", "Leitung: Einrichtung & Freigabe (Ablauf 1-16, Anfragen; WP-21)", async (c) => {
+    const { pg } = c; await geheZu(c, "Einrichtung"); await c.sicht("Einrichtung & Freigabe", { warte: 8000 });
+    await ansichtPruefen(c, "einrichtung");
+    await zielPruefen(c, knopf(pg, /^Aktualisieren$/), "Aktualisieren");
+  }],
   ["tel-betrieb-recht", "Betrieb: Recht einer Rolle umschalten (Telefonfreigabe)", async (c) => {
     const { pg } = c; await geheZu(c, "Betrieb"); await pg.waitForTimeout(500);
     const matrix = karteMit(pg, "Rollen und Rechte"); await matrix.scrollIntoViewIfNeeded();

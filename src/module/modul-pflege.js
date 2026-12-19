@@ -40,7 +40,7 @@ export function neueKennung(praefix, vorhanden = []) {
 /** Die Meldungszeile einer Maske (role=alert nur mit Inhalt). */
 export const meldungZeile = (text) => (text ? h("p", { role: "alert", style: { margin: 0 } }, text) : null);
 /** Die Statuszeile nach einer Bedienung (role=status, höflich angesagt). */
-export const statusZeile = (text) => (text ? h("p", { role: "status", style: { margin: 0 } }, text) : null);
+export const statusZeile = (text) => (text ? h("p", { role: "status", "aria-live": "polite", style: { margin: 0 } }, text) : null);
 
 export const NICHT_GESPEICHERT = "Noch nicht gespeichert — siehe die Anzeige „Nicht gespeichert“.";
 

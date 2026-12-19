@@ -1,5 +1,5 @@
 /* WP-39: aus src/App.jsx herausgeloest (Text unveraendert). */
-import { useState } from "react";
+import { useState, useRef } from "react";
 import { heute } from "../lib/datum.js";
 import { darf, krankRolle } from "../lib/berechtigung.js";
 import { darfEinheit, personTag } from "../lib/fachlogik.js";
@@ -26,8 +26,11 @@ export function Krankmeldung({ sitz, akt, onClose, vorauswahl }) {
      eingegangen — keine Lücke, keine Ersatzsuche, bis Planung oder Leitung sie endgültig bestätigt. */
   const vorlaeufig = !krankSchrittErlaubt(krankRolle(sitz), "endgueltig");
   const [fehler, setFehler] = useState(null);
+  const [sendet, setSendet] = useState(false);
+  const sperre = useRef(false);
 
   const melden = async () => {
+    if (sperre.current) return;
     const p = m.personen.find((x) => x.id === f.personId);
     setFehler(null);
     if (!p) return;
@@ -37,8 +40,19 @@ export function Krankmeldung({ sitz, akt, onClose, vorauswahl }) {
       const t = personTag(m, p, d);
       if (t.dienstId) offen.push({ datum: d, dienstId: t.dienstId });
     }
-    const ok = await akt.krankmelden(f.personId, f.von, f.bis, f.notiz);
-    if (vorlaeufig && ok === false) { setFehler("Die Krankmeldung ist nicht bestätigt. Die Meldung oben nennt den Grund."); return; }
+    sperre.current = true;
+    setSendet(true);
+    let ok;
+    try {
+      ok = await akt.krankmelden(f.personId, f.von, f.bis, f.notiz);
+    } catch (e) {
+      setFehler((e && e.message) || "Die Krankmeldung konnte nicht gespeichert werden.");
+      return;
+    } finally {
+      sperre.current = false;
+      setSendet(false);
+    }
+    if (ok === false) { setFehler("Die Krankmeldung ist nicht bestätigt. Die Meldung oben nennt den Grund."); return; }
     /* Wer nur die eigene Abwesenheit melden darf, teilt keinen Ersatz ein —
        das ist Sache der Planung, und der Server nähme es ohnehin nicht an. */
     setLuecken(offen); setIdx(0); setSchritt(offen.length && !eigene ? 3 : 4);
@@ -55,7 +69,7 @@ export function Krankmeldung({ sitz, akt, onClose, vorauswahl }) {
             <Sel value={f.personId} onChange={(e) => setF({ ...f, personId: e.target.value })}>
               <option value="">— wählen —</option>
               {kandidaten.map((p) => <option key={p.id} value={p.id}>{p.nachname}, {p.vorname}</option>)}</Sel></Field>
-          <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 13 }}>
+          <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(min(100%, 140px), 1fr))", gap: 13 }}>
             <Field label="Von"><Inp type="date" value={f.von} aria-describedby={fehler ? "krank-fehler" : undefined} onChange={(e) => setF({ ...f, von: e.target.value })} /></Field>
             <Field label="Voraussichtlich bis"><Inp type="date" value={f.bis} aria-invalid={fehler ? "true" : undefined} aria-describedby={fehler ? "krank-fehler" : undefined} onChange={(e) => setF({ ...f, bis: e.target.value })} /></Field>
           </div>
@@ -73,7 +87,7 @@ export function Krankmeldung({ sitz, akt, onClose, vorauswahl }) {
           {fehler && <div id="krank-fehler" role="alert" style={{ fontSize: 13, color: C.danger }}>{fehler}</div>}
           <div style={{ display: "flex", gap: 10, justifyContent: "flex-end" }}>
             <Btn kind="quiet" onClick={onClose}>Abbrechen</Btn>
-            <Btn kind="primary" disabled={!f.personId} onClick={melden}>Krank melden</Btn>
+            <Btn kind="primary" disabled={!f.personId || sendet} onClick={melden}>Krank melden</Btn>
           </div>
         </div>)}
 

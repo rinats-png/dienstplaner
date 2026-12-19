@@ -118,6 +118,7 @@ export function HilfeFrage({ status = hilfeStatus, fragen = hilfeFrage, gehZu = 
   }, [status]);
 
   const senden = async () => {
+    if (zustand === "laedt") return;
     const t = frage.trim();
     if (!t) { setFehler(HILFE_TEXTE.fehlerLeer); return; }
     if ([...t].length > HILFE_FRAGE_MAX) { setFehler(HILFE_TEXTE.fehlerLang); return; }

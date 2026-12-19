@@ -49,7 +49,20 @@ const liste = (w) => (Array.isArray(w) ? w.filter((x) => x && typeof x === "obje
 const gleich = (a, b) => JSON.stringify(a) === JSON.stringify(b);
 const hat = (o, k) => Object.prototype.hasOwnProperty.call(o, k);
 const TAG = /^\d{4}-\d{2}-\d{2}$/;
-const echterTag = (s) => { if (!TAG.test(s)) return false; const t = new Date(`${s}T12:00:00Z`); return !Number.isNaN(t.getTime()) && t.toISOString().slice(0, 10) === s; };
+const ECHTER_TAG_CACHE = new Map();
+const echterTag = (s) => {
+  if (typeof s !== "string") return false;
+  const hit = ECHTER_TAG_CACHE.get(s);
+  if (hit !== undefined) return hit;
+  let ok = false;
+  if (TAG.test(s)) {
+    const t = new Date(`${s}T12:00:00Z`);
+    ok = !Number.isNaN(t.getTime()) && t.toISOString().slice(0, 10) === s;
+  }
+  if (ECHTER_TAG_CACHE.size > 4096) ECHTER_TAG_CACHE.clear();
+  ECHTER_TAG_CACHE.set(s, ok);
+  return ok;
+};
 /** Liegt der Tag im plausiblen Bereich (zwei Jahre vor und nach heute)? */
 const imFenster = (s, jetzt = Date.now()) => Math.abs(new Date(`${s}T12:00:00Z`).getTime() - jetzt) <= POSTEN_GRENZEN.tageSpanne * 86400000 + 43200000;
 const idOk = (s) => typeof s === "string" && s.length >= 1 && s.length <= POSTEN_GRENZEN.idMax;
@@ -313,8 +326,47 @@ export function pruefePostenPlan(plan, alt, bekannt = null) {
 /** Alle Posten eines Betriebs nach Kennung. @param {any} m @returns {Map<string, { objekt: any, posten: any }>} */
 export function postenIndex(m) {
   const ix = new Map();
-  for (const o of liste(m && m.objekte)) for (const p of liste(o.posten)) ix.set(p.id, { objekt: o, posten: p });
+  const objs = Array.isArray(m && m.objekte) ? m.objekte : [];
+  for (let i = 0; i < objs.length; i += 1) {
+    const o = objs[i];
+    if (!istObjekt(o) || !Array.isArray(o.posten)) continue;
+    const ps = o.posten;
+    for (let j = 0; j < ps.length; j += 1) {
+      const p = ps[j];
+      if (istObjekt(p)) ix.set(p.id, { objekt: o, posten: p });
+    }
+  }
   return ix;
+}
+
+/**
+ * Einmaliger Index für Posten-Prüfungen (wie bereitschaftIndex in W67).
+ * Nur für unveränderte Bestands-Schnappschüsse verwenden.
+ * @param {any} m
+ */
+export function postenPlanIndex(m) {
+  const posten = postenIndex(m);
+  const dienstarten = new Map();
+  const rawDa = Array.isArray(m && m.dienstarten) ? m.dienstarten : [];
+  for (let i = 0; i < rawDa.length; i += 1) {
+    const d = rawDa[i];
+    if (istObjekt(d)) dienstarten.set(d.id, d);
+  }
+  const qualifikationen = new Map();
+  const rawQ = Array.isArray(m && m.qualifikationen) ? m.qualifikationen : [];
+  for (let i = 0; i < rawQ.length; i += 1) {
+    const q = rawQ[i];
+    if (istObjekt(q)) qualifikationen.set(q.id, q);
+  }
+  return {
+    posten,
+    dienstarten,
+    qualifikationen,
+    plan: istObjekt(m && m.postenPlan) ? m.postenPlan : null,
+    besetzungCache: new WeakMap(),
+    besetzungBefundCache: new WeakMap(),
+    wechselCache: new WeakMap(),
+  };
 }
 
 const postenDerPerson = (m, pid, d) => (istObjekt(m && m.postenPlan) ? m.postenPlan[`${pid}|${d}`] : undefined);
@@ -417,9 +469,14 @@ export function alleinarbeitHinweis(posten, anzahl) {
   return `Alleinarbeit: eine Person allein auf dem Posten. Schutzanforderungen laut Gefährdungsbeurteilung des Betriebs prüfen${ref}.`;
 }
 
+const REGEL_CACHE = new Map();
 const regelNach = (id) => {
-  const r = REGELN_BRANCHEN.find((x) => x.id === id);
-  if (!r) throw new Error(`${id} fehlt im Branchenkatalog.`);
+  let r = REGEL_CACHE.get(id);
+  if (!r) {
+    r = REGELN_BRANCHEN.find((x) => x.id === id);
+    if (!r) throw new Error(`${id} fehlt im Branchenkatalog.`);
+    REGEL_CACHE.set(id, r);
+  }
   return r;
 };
 
@@ -427,54 +484,154 @@ const regelNach = (id) => {
  * Befunde zur Einteilung einer Person auf einen Posten: Unterbesetzung des
  * Postens und fehlende Qualifikation der Person. Inaktives Modul → keine.
  * @param {any} m
- * @param {{ id: any }} da Dienstart
+ * @param {{ id: any, start?: string, ende?: string, zweiterAbschnitt?: any }} da Dienstart
  * @param {string} d Tag
  * @param {any} person die geprüfte Person
  * @param {any[]} personen alle im Dienst (mit der geprüften)
- * @param {{ auswerten: (r: any, k: any) => any, qualGueltig: (m: any, p: any, qid: string, heute: string) => boolean, heute: string, module?: readonly any[] }} o
+ * @param {{ auswerten: (r: any, k: any) => any, qualGueltig: (m: any, p: any, qid: string, heute: string) => boolean, heute: string, module?: readonly any[], index?: ReturnType<typeof postenPlanIndex> | null }} o
  */
-export function postenBefunde(m, da, d, person, personen, { auswerten, qualGueltig, heute, module = BRANCHENMODULE }) {
+export function postenBefunde(m, da, d, person, personen, { auswerten, qualGueltig, heute, module = BRANCHENMODULE, index = null }) {
   if (!person || !da || !modulAktiv(m, "posten", module)) return [];
-  const wert = postenDerPerson(m, person.id, d);
+  const plan = index ? index.plan : (istObjekt(m && m.postenPlan) ? m.postenPlan : null);
+  const wert = plan ? plan[`${person.id}|${d}`] : undefined;
   if (wert === undefined) return [];
-  const ix = postenIndex(m);
+  const ix = index ? index.posten : postenIndex(m);
   const sollVon = (e) => (e && e.posten.soll && Number.isInteger(e.posten.soll[da.id]) ? e.posten.soll[da.id] : 0);
-  const dienst = dienstartVon(m, da);
-  const eigene = postenZeitraeume(wert, dienst);
+  const dienst = istObjekt(da) && typeof da.start === "string"
+    ? da
+    : (index ? (index.dienstarten.get(istObjekt(da) ? da.id : da) || null) : dienstartVon(m, da));
+  let eigeneOk;
+  let pids;
+  if (typeof wert === "string") {
+    eigeneOk = idOk(wert);
+    pids = eigeneOk ? [wert] : [];
+  } else if (index && Array.isArray(wert)) {
+    let byDienst = index.wechselCache.get(wert);
+    if (!byDienst) {
+      byDienst = new Map();
+      index.wechselCache.set(wert, byDienst);
+    }
+    let hit = byDienst.get(da.id);
+    if (!hit) {
+      hit = { ok: !!postenZeitraeume(wert, dienst), pids: postenIdsVon(wert) };
+      byDienst.set(da.id, hit);
+    }
+    eigeneOk = hit.ok;
+    pids = hit.pids;
+  } else {
+    eigeneOk = !!postenZeitraeume(wert, dienst);
+    pids = postenIdsVon(wert);
+  }
   /* Posten der Person mit Soll in diesem Dienst (beim Wechsel jeder Abschnitt einmal, W6). */
-  const betroffen = postenIdsVon(wert).map((pid) => ix.get(pid)).filter((e) => sollVon(e) > 0);
+  const betroffen = [];
+  for (let i = 0; i < pids.length; i += 1) {
+    const e = ix.get(pids[i]);
+    if (sollVon(e) > 0) betroffen.push(e);
+  }
   if (!betroffen.length) return [];
   if (typeof auswerten !== "function" || typeof qualGueltig !== "function") throw new Error("postenBefunde: Auswertung oder Qualifikationsprüfung fehlt.");
   const aus = [];
   const rbBasis = regelNach("POSTEN-BESETZUNG-01");
   /* W5: Ein Postenwechsel, der sich nicht dem Dienst zuordnen lässt, ist nicht bewertbar — nie „besetzt“, nie still. */
-  if (!eigene) {
-    for (const e of betroffen) {
+  if (!eigeneOk) {
+    for (let i = 0; i < betroffen.length; i += 1) {
+      const e = betroffen[i];
       const b = alsEinteilungsBefund({ ...rbBasis, parameter: { anforderungen: [{ art: "anzahl", min: sollVon(e) }] } },
         { zustand: "offen", text: `Posten ${e.posten.name} (${e.objekt.name}): Postenwechsel passt nicht zu den Zeiten des Dienstes — nicht bewertbar` });
       if (b) aus.push(b);
     }
     return aus;
   }
-  const mitPerson = liste(personen).some((x) => x.id === person.id) ? liste(personen) : [...liste(personen), person];
-  const { nachPosten } = postenBesetzung(m, d, dienst || da, mitPerson);
-  for (const eintrag of betroffen) {
+  let besetzungsErgebnis;
+  let besCacheKey = null;
+  let bBefundMap = null;
+  if (index && Array.isArray(personen)) {
+    let nachTagDienst = index.besetzungCache.get(personen);
+    if (!nachTagDienst) {
+      nachTagDienst = new Map();
+      index.besetzungCache.set(personen, nachTagDienst);
+    }
+    besCacheKey = `${d}|${da.id}`;
+    let cached = nachTagDienst.get(besCacheKey);
+    if (!cached) {
+      const idSet = new Set();
+      for (let i = 0; i < personen.length; i += 1) {
+        const x = personen[i];
+        if (istObjekt(x)) idSet.add(x.id);
+      }
+      cached = { idSet, bes: postenBesetzung(m, d, dienst || da, personen) };
+      nachTagDienst.set(besCacheKey, cached);
+    }
+    if (cached.idSet.has(person.id)) {
+      besetzungsErgebnis = cached.bes;
+      let nachTag = index.besetzungBefundCache.get(personen);
+      if (!nachTag) {
+        nachTag = new Map();
+        index.besetzungBefundCache.set(personen, nachTag);
+      }
+      bBefundMap = nachTag.get(besCacheKey);
+      if (!bBefundMap) {
+        bBefundMap = new Map();
+        nachTag.set(besCacheKey, bBefundMap);
+      }
+    } else {
+      besetzungsErgebnis = postenBesetzung(m, d, dienst || da, [...liste(personen), person]);
+    }
+  } else {
+    const pListe = liste(personen);
+    let hatPerson = false;
+    for (let i = 0; i < pListe.length; i += 1) {
+      if (pListe[i].id === person.id) { hatPerson = true; break; }
+    }
+    const mitPerson = hatPerson ? pListe : [...pListe, person];
+    besetzungsErgebnis = postenBesetzung(m, d, dienst || da, mitPerson);
+  }
+  const { nachPosten } = besetzungsErgebnis;
+  const rqBasis = regelNach("POSTEN-QUAL-01");
+  const qualMap = index ? index.qualifikationen : null;
+  const rawQuals = qualMap ? null : liste(m.qualifikationen);
+  for (let i = 0; i < betroffen.length; i += 1) {
+    const eintrag = betroffen[i];
     const soll = sollVon(eintrag);
     const wo = `Posten ${eintrag.posten.name} (${eintrag.objekt.name})`;
-    const bes = nachPosten.get(eintrag.posten.id);
-    const ist = bes ? bes.ist : [];
-    const rb = { ...rbBasis, parameter: { anforderungen: [{ art: "anzahl", min: soll }] } };
-    const eb = auswerten(rb, { personen: ist.map((id) => ({ id })), datum: d });
-    if (eb.status === "verletzt") {
-      const zeit = bes && bes.abschnitte.length ? " (knappster Zeitpunkt)" : "";
-      const b = alsEinteilungsBefund(rb, { ...eb, text: `${wo}: ${ist.length} von ${soll} besetzt${zeit}` });
-      if (b) aus.push(b);
+    if (bBefundMap) {
+      const bHit = bBefundMap.get(eintrag.posten.id);
+      if (bHit && bHit.auswerten === auswerten) {
+        if (bHit.befund) aus.push(bHit.befund);
+      } else {
+        const bes = nachPosten.get(eintrag.posten.id);
+        const ist = bes ? bes.ist : [];
+        const rb = { ...rbBasis, parameter: { anforderungen: [{ art: "anzahl", min: soll }] } };
+        const istObjs = new Array(ist.length);
+        for (let k = 0; k < ist.length; k += 1) istObjs[k] = { id: ist[k] };
+        const eb = auswerten(rb, { personen: istObjs, datum: d });
+        let b = null;
+        if (eb.status === "verletzt") {
+          const zeit = bes && bes.abschnitte.length ? " (knappster Zeitpunkt)" : "";
+          b = alsEinteilungsBefund(rb, { ...eb, text: `${wo}: ${ist.length} von ${soll} besetzt${zeit}` });
+          if (b) aus.push(b);
+        }
+        bBefundMap.set(eintrag.posten.id, { auswerten, befund: b });
+      }
+    } else {
+      const bes = nachPosten.get(eintrag.posten.id);
+      const ist = bes ? bes.ist : [];
+      const rb = { ...rbBasis, parameter: { anforderungen: [{ art: "anzahl", min: soll }] } };
+      const istObjs = new Array(ist.length);
+      for (let k = 0; k < ist.length; k += 1) istObjs[k] = { id: ist[k] };
+      const eb = auswerten(rb, { personen: istObjs, datum: d });
+      if (eb.status === "verletzt") {
+        const zeit = bes && bes.abschnitte.length ? " (knappster Zeitpunkt)" : "";
+        const b = alsEinteilungsBefund(rb, { ...eb, text: `${wo}: ${ist.length} von ${soll} besetzt${zeit}` });
+        if (b) aus.push(b);
+      }
     }
 
     const quals = Array.isArray(eintrag.posten.qualifikationen) ? eintrag.posten.qualifikationen : [];
-    for (const qid of quals) {
-      const q = liste(m.qualifikationen).find((x) => x.id === qid);
-      const rq = { ...regelNach("POSTEN-QUAL-01"), bezeichnung: `Qualifikation für ${wo}`,
+    for (let j = 0; j < quals.length; j += 1) {
+      const qid = quals[j];
+      const q = qualMap ? qualMap.get(qid) : rawQuals.find((x) => x.id === qid);
+      const rq = { ...rqBasis, bezeichnung: `Qualifikation für ${wo}`,
         parameter: { anforderungen: [{ art: "anzahlMit", merkmal: `qual:${qid}`, min: 1 }] } };
       if (!q) {
         const b = alsEinteilungsBefund(rq, { zustand: "offen", text: `${wo}: Qualifikation „${String(qid).slice(0, 30)}" ist nicht bekannt — nicht bewertbar` });

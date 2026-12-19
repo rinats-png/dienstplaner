@@ -112,9 +112,12 @@ const ABLAUF = "src/ansichten/testablauf.jsx";
  *  Sechzehnte bewusste Abweichung (W54-CRYSTAL15-CORE-PORT, Crystal 1.5 Designsystem Stufe b): die Soll-Grundfläche der Prüfung
  *  „Die helle Grundflaeche ist die V4-Grundflaeche“ ist der neue Token V4_FARBEN.hell.bg (#f0ece5 statt #d9e4e8; ein Farbliteral in
  *  src/pruefung.jsx, Zeilenzahl unverändert 7858, zeilenMehr 85 bleibt; die Prüfung bleibt gleich streng); Prüfsumme 5a3f6a02… → 58965995….
+ *  Siebzehnte bewusste Abweichung (W69-DATEV-UND-RECHNUNG-AUDIT, 19.12.2026): rechnungPDF bricht lange Firmen-, Mandanten- und
+ *  Anschriftenzeilen über pdfUmbruch um und kürzt die Fußzeile vor „Seite i / n“ mit Auslassungspunkten (Parität mit
+ *  src/lib/fachlogik.js, 0 neue Farb-/Formliterale). +8 Zeilen (7858 → 7866), zeilenMehr 85 → 93; Prüfsumme 58965995… → b26d52e8….
  *  Die Datei bleibt byte-genau festgelegt: Prüfsumme der Datei mit diesen Änderungen. Jede weitere
  *  Änderung an der Datei macht die Prüfung rot, wie zuvor gegen die Basis. */
-const NACHTRAG_QS2 = { [PRUEF]: { sha256: "58965995dcb269088e8445054af40049f03c2d90c0b4a82b7ee802b223de2498", zeilenMehr: 85 } };
+const NACHTRAG_QS2 = { [PRUEF]: { sha256: "b26d52e829c902156b56756c6963becd164a41435195ad1a384028a53f56645b", zeilenMehr: 93 } };
 const erwartetSha = (fx, d) => (NACHTRAG_QS2[d] ? NACHTRAG_QS2[d].sha256 : fx.dateien[d].sha256);
 
 /** Feste Zuordnung je Stelle (Quelltextreihenfolge). alt = Radius vorher (px); keine feste Kante (Höhe aus Inhalt). */

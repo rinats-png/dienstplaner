@@ -24,7 +24,28 @@ import { REGELN_BRANCHEN, alsEinteilungsBefund } from "./branchenkatalog.mjs";
 
 const istObjekt = (x) => !!x && typeof x === "object" && !Array.isArray(x);
 const TAG = /^\d{4}-\d{2}-\d{2}$/;
-const echterTag = (s) => { if (typeof s !== "string" || !TAG.test(s)) return false; const t = new Date(`${s}T12:00:00Z`); return !Number.isNaN(t.getTime()) && t.toISOString().slice(0, 10) === s; };
+const ECHTER_TAG_CACHE = new Map();
+const echterTag = (s) => {
+  if (typeof s !== "string") return false;
+  const hit = ECHTER_TAG_CACHE.get(s);
+  if (hit !== undefined) return hit;
+  let ok = false;
+  if (TAG.test(s)) {
+    const t = new Date(`${s}T12:00:00Z`);
+    ok = !Number.isNaN(t.getTime()) && t.toISOString().slice(0, 10) === s;
+  }
+  if (ECHTER_TAG_CACHE.size > 4096) ECHTER_TAG_CACHE.clear();
+  ECHTER_TAG_CACHE.set(s, ok);
+  return ok;
+};
+let ROTATION_BASIS_REGEL = null;
+const rotationBasisRegel = () => {
+  if (!ROTATION_BASIS_REGEL) {
+    ROTATION_BASIS_REGEL = REGELN_BRANCHEN.find((r) => r.id === "ROTATION-UEBERSCHNEIDUNG-01") || null;
+    if (!ROTATION_BASIS_REGEL) throw new Error("ROTATION-UEBERSCHNEIDUNG-01 fehlt im Branchenkatalog.");
+  }
+  return ROTATION_BASIS_REGEL;
+};
 const idOk = (s) => typeof s === "string" && s.length >= 1 && s.length <= 60;
 
 export const ROTATION_ARTEN = Object.freeze(["einsatz", "zugehoerigkeit", "ziel"]);
@@ -89,14 +110,48 @@ export function rotationWirksam(e) {
 }
 
 /**
+ * Einmaliger O(E)-Index der Rotationen je Person (wie bereitschaftIndex in W67).
+ * Nur für unveränderte Bestands-Schnappschüsse verwenden.
+ * @param {any} w
+ */
+export function rotationIndex(w) {
+  /** @type {Map<any, { einsaetze: any[], wirksamZug: any[], ziele: any[] }>} */
+  const nachPerson = new Map();
+  if (!istObjekt(w)) return { nachPerson };
+  const werte = Object.values(w);
+  for (let i = 0; i < werte.length; i += 1) {
+    const e = werte[i];
+    if (!istObjekt(e)) continue;
+    let entry = nachPerson.get(e.personId);
+    if (!entry) {
+      entry = { einsaetze: [], wirksamZug: [], ziele: [] };
+      nachPerson.set(e.personId, entry);
+    }
+    if (e.art === "einsatz") entry.einsaetze.push(e);
+    else if (e.art === "ziel") entry.ziele.push(e);
+    else if (rotationWirksam(e)) entry.wirksamZug.push(e);
+  }
+  return { nachPerson };
+}
+
+/**
  * Wechsel der Zugehörigkeit, die ab dem Stichtag gelten sollen, aber nicht bestätigt sind (Hinweis an die Leitung, RO-3):
  * sie wirken nicht, die Zugehörigkeit bleibt unverändert, bis die Leitung bestätigt.
  * @param {any} w @param {string} heute
  * @returns {any[]}
  */
 export function rotationUnbestaetigt(w, heute) {
-  return rotationListe(w).filter((e) => e.art === "zugehoerigkeit" && !echterTag(e.bestaetigt) && typeof e.von === "string" && e.von <= heute)
-    .sort((a, b) => (a.von + a.id < b.von + b.id ? -1 : 1));
+  const aus = [];
+  if (istObjekt(w)) {
+    const werte = Object.values(w);
+    for (let i = 0; i < werte.length; i += 1) {
+      const e = werte[i];
+      if (istObjekt(e) && e.art === "zugehoerigkeit" && !echterTag(e.bestaetigt) && typeof e.von === "string" && e.von <= heute) {
+        aus.push(e);
+      }
+    }
+  }
+  return aus.sort((a, b) => (a.von + a.id < b.von + b.id ? -1 : 1));
 }
 
 /**
@@ -110,11 +165,14 @@ export function rotationZusammen(neuM) {
   if (!istObjekt(w)) return { grund: "Rotation: erwartet wird { \"Kennung|von\": Eintrag }." };
   const keys = Object.keys(w);
   if (keys.length > ROTATION_GRENZEN.eintraege) return { grund: `Rotation: höchstens ${ROTATION_GRENZEN.eintraege} Einträge.` };
+  const personenIds = Array.isArray(neuM.personen)
+    ? new Set(neuM.personen.filter(istObjekt).map((p) => String(p.id)))
+    : null;
   for (const k of keys) {
     const e = w[k];
     const f = pruefeRotationEintrag(e, { einheiten: neuM.einheiten });
     if (f) return { grund: f };
-    if (Array.isArray(neuM.personen) && !neuM.personen.some((p) => istObjekt(p) && String(p.id) === e.personId)) return { grund: "Rotation: die Person gehört nicht zum Betrieb." };
+    if (personenIds && !personenIds.has(e.personId)) return { grund: "Rotation: die Person gehört nicht zum Betrieb." };
     if (k !== `${e.id}|${e.von}`) return { grund: "Rotation: der Schlüssel passt nicht zu Kennung und Beginn." };
   }
   return {};
@@ -155,13 +213,49 @@ export function rotationVerweise(w, einheitId) {
   return l.filter((e) => e.einheitId !== undefined && e.einheitId !== null && String(e.einheitId) === String(einheitId)).length;
 }
 
-/** Die Einheit, in der eine Person an einem Tag eingesetzt ist (Einsatz vor bestätigter Zugehörigkeit), oder null. */
-export function einheitAm(w, personId, tag) {
-  const liste = rotationListe(w).filter((e) => e.personId === personId && e.art !== "ziel" && e.von <= tag);
-  const einsatz = liste.filter((e) => e.art === "einsatz" && e.bis >= tag);
-  if (einsatz.length) return einsatz.sort((a, b) => (a.von < b.von ? -1 : a.von > b.von ? 1 : 0))[einsatz.length - 1].einheitId;
-  const zug = liste.filter((e) => rotationWirksam(e) && (e.bis === undefined || e.bis === null || e.bis >= tag));
-  return zug.length ? zug.sort((a, b) => (a.von < b.von ? -1 : a.von > b.von ? 1 : 0))[zug.length - 1].einheitId : null;
+/**
+ * Die Einheit, in der eine Person an einem Tag eingesetzt ist (Einsatz vor bestätigter Zugehörigkeit), oder null.
+ * @param {any} w
+ * @param {string} personId
+ * @param {string} tag
+ * @param {ReturnType<typeof rotationIndex> | null} [index]
+ */
+export function einheitAm(w, personId, tag, index = null) {
+  let bestEinsatz = null;
+  let bestZug = null;
+  if (index) {
+    const entry = index.nachPerson.get(personId);
+    if (!entry) return null;
+    const es = entry.einsaetze;
+    for (let i = 0; i < es.length; i += 1) {
+      const e = es[i];
+      if (e.von <= tag && e.bis >= tag) {
+        if (!bestEinsatz || e.von >= bestEinsatz.von) bestEinsatz = e;
+      }
+    }
+    if (bestEinsatz) return bestEinsatz.einheitId;
+    const zs = entry.wirksamZug;
+    for (let i = 0; i < zs.length; i += 1) {
+      const e = zs[i];
+      if (e.von <= tag && (e.bis === undefined || e.bis === null || e.bis >= tag)) {
+        if (!bestZug || e.von >= bestZug.von) bestZug = e;
+      }
+    }
+    return bestZug ? bestZug.einheitId : null;
+  }
+  if (!istObjekt(w)) return null;
+  const werte = Object.values(w);
+  for (let i = 0; i < werte.length; i += 1) {
+    const e = werte[i];
+    if (!istObjekt(e) || e.personId !== personId || e.art === "ziel" || !(e.von <= tag)) continue;
+    if (e.art === "einsatz") {
+      if (e.bis >= tag && (!bestEinsatz || e.von >= bestEinsatz.von)) bestEinsatz = e;
+    } else if (!bestEinsatz && rotationWirksam(e) && (e.bis === undefined || e.bis === null || e.bis >= tag)) {
+      if (!bestZug || e.von >= bestZug.von) bestZug = e;
+    }
+  }
+  if (bestEinsatz) return bestEinsatz.einheitId;
+  return bestZug ? bestZug.einheitId : null;
 }
 
 /**
@@ -199,19 +293,43 @@ export function einsatzSegmente(m, { module = BRANCHENMODULE } = {}) {
 
 /**
  * Überschneidungen: je Person zwei Einsätze, die sich an einem Tag überlappen.
+ * Gruppiert nach Person und sortiert nach Beginn: O(E log k) statt O(E²).
  * @param {any} w
  * @returns {{ personId: string, datum: string, einheiten: string[] }[]}
  */
 export function rotationUeberschneidungen(w) {
-  const einsaetze = rotationListe(w).filter((e) => e.art === "einsatz");
+  if (!istObjekt(w)) return [];
+  /** @type {Map<any, any[]>} */
+  const jePerson = new Map();
+  const werte = Object.values(w);
+  for (let i = 0; i < werte.length; i += 1) {
+    const e = werte[i];
+    if (!istObjekt(e) || e.art !== "einsatz") continue;
+    let l = jePerson.get(e.personId);
+    if (!l) {
+      l = [];
+      jePerson.set(e.personId, l);
+    }
+    l.push(e);
+  }
   const aus = [];
-  for (let i = 0; i < einsaetze.length; i++) for (let j = i + 1; j < einsaetze.length; j++) {
-    const a = einsaetze[i];
-    const b = einsaetze[j];
-    if (a.personId !== b.personId) continue;
-    const von = a.von > b.von ? a.von : b.von;
-    const bis = a.bis < b.bis ? a.bis : b.bis;
-    if (von <= bis) aus.push({ personId: a.personId, datum: von, einheiten: [a.einheitId, b.einheitId].sort() });
+  for (const einsaetze of jePerson.values()) {
+    if (einsaetze.length < 2) continue;
+    einsaetze.sort((a, b) => (a.von < b.von ? -1 : a.von > b.von ? 1 : 0));
+    for (let i = 0; i < einsaetze.length; i += 1) {
+      const a = einsaetze[i];
+      for (let j = i + 1; j < einsaetze.length; j += 1) {
+        const b = einsaetze[j];
+        if (typeof a.bis === "string" && typeof b.von === "string" && b.von > a.bis) break;
+        const von = a.von > b.von ? a.von : b.von;
+        const bis = a.bis < b.bis ? a.bis : b.bis;
+        if (von <= bis) {
+          const e0 = a.einheitId;
+          const e1 = b.einheitId;
+          aus.push({ personId: a.personId, datum: von, einheiten: e0 <= e1 ? [e0, e1] : [e1, e0] });
+        }
+      }
+    }
   }
   return aus.sort((x, y) => (x.personId < y.personId ? -1 : x.personId > y.personId ? 1
     : x.datum < y.datum ? -1 : x.datum > y.datum ? 1
@@ -227,8 +345,7 @@ export function rotationUeberschneidungen(w) {
  */
 export function rotationBefunde(m, { module = BRANCHENMODULE } = {}) {
   if (!modulAktiv(m, "rotation", module)) return [];
-  const regel = REGELN_BRANCHEN.find((r) => r.id === "ROTATION-UEBERSCHNEIDUNG-01");
-  if (!regel) throw new Error("ROTATION-UEBERSCHNEIDUNG-01 fehlt im Branchenkatalog.");
+  const regel = rotationBasisRegel();
   return rotationUeberschneidungen(m.rotationen)
     .map((u) => alsEinteilungsBefund(regel, { zustand: "verletzt",
       text: u.einheiten[0] === u.einheiten[1]
@@ -243,12 +360,38 @@ export function rotationBefunde(m, { module = BRANCHENMODULE } = {}) {
  * @param {any} w
  * @param {string} personId
  * @param {string} heute
+ * @param {ReturnType<typeof rotationIndex> | null} [index]
  * @returns {{ id: string, einheitId: string, pflicht: boolean, erfuellt: boolean }[]}
  */
-export function rotationZiele(w, personId, heute) {
-  const einsaetze = rotationListe(w).filter((e) => e.art === "einsatz" && e.personId === personId);
-  return rotationListe(w).filter((e) => e.art === "ziel" && e.personId === personId)
+export function rotationZiele(w, personId, heute, index = null) {
+  let einsaetze;
+  let ziele;
+  if (index) {
+    const entry = index.nachPerson.get(personId);
+    if (!entry || !entry.ziele.length) return [];
+    einsaetze = entry.einsaetze;
+    ziele = entry.ziele.slice();
+  } else {
+    einsaetze = [];
+    ziele = [];
+    if (istObjekt(w)) {
+      const werte = Object.values(w);
+      for (let i = 0; i < werte.length; i += 1) {
+        const e = werte[i];
+        if (!istObjekt(e) || e.personId !== personId) continue;
+        if (e.art === "einsatz") einsaetze.push(e);
+        else if (e.art === "ziel") ziele.push(e);
+      }
+    }
+    if (!ziele.length) return [];
+  }
+  const erfuellteEinheiten = new Set();
+  for (let i = 0; i < einsaetze.length; i += 1) {
+    const e = einsaetze[i];
+    if (e.bis < heute) erfuellteEinheiten.add(e.einheitId);
+  }
+  return ziele
     .sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0))
     .map((z) => ({ id: z.id, einheitId: z.einheitId, pflicht: z.pflicht !== false,
-      erfuellt: einsaetze.some((e) => e.einheitId === z.einheitId && e.bis < heute) }));
+      erfuellt: erfuellteEinheiten.has(z.einheitId) }));
 }

@@ -1,6 +1,6 @@
 # Verzeichnis von Verarbeitungstätigkeiten
 
-**Status: ENTWURF — in der Anwendung öffentlich einsehbar, keine abschließende Fassung.** Funktion: internes Verzeichnis nach Art. 30 DSGVO; keine Datenschutzinformation nach Art. 13 und kein Vertragsbestandteil. Revision R3.2, Stand 2026-12-11 (R3.1: 2026-12-10, R3: 2026-12-09, R2: 2026-11-07). KI-gestützt vorbereiteter Arbeitsentwurf: keine Rechtsberatung, kein Kanzleigutachten, keine anwaltliche Prüfung, keine Rechtsfreigabe. Teil A ist das eigene Verzeichnis des Anbieters (Art. 30 Abs. 1), vervollständigt nach den Betreiberangaben vom 09.12.2026. Das Verzeichnis nach Art. 30 DSGVO ist ein internes Dokument des Anbieters; die Anzeige in der Anwendung ist eine Arbeitsfassung. Eine eckig geklammerte Marke „ZU_KLAEREN“ kennzeichnet nur noch Angaben, die der Betreiber liefern oder entscheiden muss; solange eine solche Marke steht, ist der Text nicht veröffentlichungsreif. Offene Rechtsfragen für die externe Prüfung stehen gesammelt in `docs/legal/RECHTSTEXTE-PRUEFPUNKTE.md`.
+**Status: ENTWURF — in der Anwendung öffentlich einsehbar, keine abschließende Fassung.** Funktion: internes Verzeichnis nach Art. 30 DSGVO; keine Datenschutzinformation nach Art. 13 und kein Vertragsbestandteil. Revision R3.3, Stand 2026-12-19 (R3.2: 2026-12-11, R3.1: 2026-12-10, R3: 2026-12-09, R2: 2026-11-07). KI-gestützt vorbereiteter Arbeitsentwurf: keine Rechtsberatung, kein Kanzleigutachten, keine anwaltliche Prüfung, keine Rechtsfreigabe. Teil A ist das eigene Verzeichnis des Anbieters (Art. 30 Abs. 1), vervollständigt nach den Betreiberangaben vom 09.12.2026. Das Verzeichnis nach Art. 30 DSGVO ist ein internes Dokument des Anbieters; die Anzeige in der Anwendung ist eine Arbeitsfassung. Eine eckig geklammerte Marke „ZU_KLAEREN“ kennzeichnet nur noch Angaben, die der Betreiber liefern oder entscheiden muss; solange eine solche Marke steht, ist der Text nicht veröffentlichungsreif. Offene Rechtsfragen für die externe Prüfung stehen gesammelt in `docs/legal/RECHTSTEXTE-PRUEFPUNKTE.md`.
 
 Der Anbieter tritt in zwei Rollen auf:
 
@@ -13,7 +13,7 @@ Kunden führen für ihre Verarbeitung ein eigenes Verzeichnis. Ein Ausgangspunkt
 
     Rinat Schmidt, Berliner Straße 49, 64839 Münster (die Gründung der CENTRIC UG (haftungsbeschränkt) ist in Vorbereitung)
     E-Mail: info@centric-dienstplanung.de
-    Datenschutzbeauftragte Person: [ZU_KLAEREN: B-06 bestellt (Name, Kontakt) oder nicht bestellt?]
+    Datenschutzbeauftragte Person: nicht bestellt; Ansprechpartner ist der Verantwortliche (Betreiberangabe 11.12.2026; rechtliche Prüfung der Benennungspflicht offen, P-08)
     Die Gesellschaft besteht noch nicht und ist nicht Verantwortliche (`impressum.md`).
 
 **Derzeitiger Stand (Betreiberangabe 09.12.2026):** keine echten Beschäftigtendaten (Angaben aus Testzugängen und Eingaben im öffentlichen Demozugang können von Interessenten stammen, siehe A4); kein Kundenvertrag nach Art. 28 DSGVO; keine Reichweitenmessung, kein Zahlungsdienst, keine Kundenverwaltungssoftware (CRM), kein Newsletterdienst. Mit IONOS besteht nach Betreiberangabe seit dem 09.12.2026 ein Vertrag zur Auftragsverarbeitung (Version 1.4, Stand 10/2026; Unterauftragnehmer siehe AVV Anlage 2). [ZU_KLAEREN: B-12 Abgleich mit den IONOS-Vertragsunterlagen.]
@@ -74,22 +74,22 @@ Zuständig für jeden Eintrag ist der Anbieter selbst (natürliche Person); dies
 
 | | |
 |---|---|
-| **Zweck** | Vertragsverwaltung, Kundenkommunikation |
-| **Betroffene** | Ansprechpersonen der Kunden |
-| **Daten** | Firma, Anschrift, Ansprechpersonen, Tarif, Standorte, Vertragsstatus |
+| **Zweck** | Vertragsverwaltung, Großkundenangebote, individuelle Rabatte/Aktionen/KI-Guthaben, Wiedervorlagen, Kundenkommunikation |
+| **Betroffene** | Ansprechpersonen der Kunden und Interessenten |
+| **Daten** | Firma, Anschrift, Ansprechpersonen, Tarif, Preisversion (`2026-12-11` oder opt-in `2026-12-19`), Standorte, Vertragsstatus; in internen Betreibermodulen zusätzlich Großkundenstatus/-notizen (> 500 aktive Mitarbeitende oder > 4 Standorte), Angebots- und Preislistenversionen, Wiedervorlagen, Sonderkonditionen (Prozentnachlass, Freimonate, Aktionspaket, KI-Guthaben, Erweiterung), interne Ablaufhinweise (14/7/1/0 Tage, kein externer E-Mail-Versand) und Audit-Protokoll |
 | **Rechtsgrundlage** | Art. 6 Abs. 1 lit. b oder lit. f |
-| **Empfänger** | keine Kundenverwaltungssoftware (Betreiberangabe 09.12.2026); [ZU_KLAEREN: B-05 Steuerberatung] |
+| **Empfänger** | keine externe Kundenverwaltungssoftware (Betreiberangabe 09.12.2026; interne Verwaltung ausschließlich in der Anwendung für den Betreiber); [ZU_KLAEREN: B-05 Steuerberatung] |
 | **Löschfrist** | Vertragsende plus gesetzliche Fristen; siehe A6 |
 
 ## A6 Rechnungsstellung und Buchführung
 
 | | |
 |---|---|
-| **Zweck** | Rechnungen, Buchführung, steuerliche Pflichten |
+| **Zweck** | Rechnungen, Zahlungsstatus, Rücklastschrift-Erfassung (Entwurf), Buchführung, steuerliche Pflichten |
 | **Betroffene** | Ansprechpersonen und Vertragspartner |
-| **Daten** | Rechnungsdaten, Zahlungsvorgänge |
+| **Daten** | Rechnungsdaten, Zahlungsvorgänge; im internen Modul `server/funktionen/zahlungsstatus.mjs` zusätzlich Zahlungsstatus (`entwurf`, `offen`, `bezahlt`, `ueberfaellig`, `ruecklastschrift`, `storniert`), SEPA-Rücklastschrift-Grundcode (`AC01`/`AC04`/`AM04`/`MD01`/`sonstige`), Datum, Hinweis, Mahnstatus-Entwurf und Testrechnungs-Vorschau (`TESTRECHNUNG`, keine verbindliche Rechnung) |
 | **Rechtsgrundlage** | Art. 6 Abs. 1 lit. c i. V. m. Aufbewahrungsvorschriften der AO und des HGB; daneben lit. b oder f |
-| **Empfänger** | kein Zahlungsdienst (Betreiberangabe 09.12.2026); [ZU_KLAEREN: B-05 Steuerberatung]. Derzeit keine entgeltlichen Verträge belegt |
+| **Empfänger** | kein externer Zahlungsdienst (Betreiberangabe 09.12.2026); [ZU_KLAEREN: B-05 Steuerberatung]. Derzeit keine entgeltlichen Verträge belegt |
 | **Löschfrist** | nach § 147 Abs. 3 AO: Bücher, Aufzeichnungen und Jahresabschlüsse 10 Jahre, Buchungsbelege (Rechnungen) 8 Jahre, sonstige Unterlagen (Geschäftsbriefe) 6 Jahre; Beginn mit dem Schluss des Kalenderjahres (§ 147 Abs. 4 AO; § 257 HGB entsprechend, soweit Kaufmann); Fundstellen am 2026-12-11 abgerufen (`rechtsquellen.md`) |
 
 ## A7 Betrieb, Überwachung, Sicherheitsvorfälle
@@ -122,7 +122,7 @@ Verantwortliche: die jeweiligen Kunden. Derzeit gibt es keine Kunden (kein Kunde
 
 | | |
 |---|---|
-| **Kategorien der Verarbeitung** | Speichern, Auslesen, Verändern, Auswerten, Exportieren, Löschen |
+| **Kategorien der Verarbeitung** | Speichern, Auslesen, Verändern, Auswerten, Exportieren, Löschen; optional kundengenehmigter Einrichtungszugriff (`server/funktionen/einrichtungszugriff.mjs`: Entwurfs-Upload CSV/JSON max. 2 MB / 5.000 Zeilen, Rollenentwurf, Konflikt-/Dublettenprüfung, max. 4 Stunden ab Genehmigung, atomares Ende bei Übergabe oder Widerruf, unveränderliches Audit-Protokoll) |
 | **Datenkategorien** | Stamm-, Vertrags-, Planungs-, Qualifikations- und Schutzdaten laut AVV § 2 |
 | **Besondere Kategorien** | möglich (Abwesenheitsgründe, Schutzangaben), je Kunde zu klären |
 | **Unterauftrag, Drittland** | IONOS SE und Arsys Internet S.L.U. laut Anlage 2 des AVV; Drittland keines belegt (Support- und Konzernzugriffe von IONOS: siehe A1) |

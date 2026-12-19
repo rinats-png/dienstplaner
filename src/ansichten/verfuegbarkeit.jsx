@@ -12,7 +12,7 @@ import { NUM } from "../ui/thema.js";
 export function Verfuegbarkeit({ sitz, akt, personId, onClose }) {
   const m = sitz.mandant;
   const p = m.personen.find((x) => x.id === (personId || sitz.person.id));
-  const [v, setV] = useState(() => p.verfuegbarkeit && p.verfuegbarkeit.raster
+  const [v, setV] = useState(() => p && p.verfuegbarkeit && p.verfuegbarkeit.raster
     ? { ...p.verfuegbarkeit, raster: [...p.verfuegbarkeit.raster] }
     : { aktiv: false, raster: Array(21).fill(true) });
   const [anfang] = useState(() => JSON.stringify(v));
@@ -50,12 +50,12 @@ export function Verfuegbarkeit({ sitz, akt, personId, onClose }) {
         </div>
         {FENSTER.map((f) => (
           <div key={f.id} className="vf-raster" style={{ marginBottom: 7 }}>
-            <button data-aendert="" onClick={() => zeile(f.id)} className="btn btn-sm btn-quiet vf-zeile"
+            <button data-aendert="" disabled={!v.aktiv} onClick={() => zeile(f.id)} className="btn btn-sm btn-quiet vf-zeile"
               style={{ justifyContent: "flex-start", textAlign: "left" }}>{f.name}</button>
             {DOW.map((_, d) => {
               const i = d * 3 + f.id, an = v.raster[i];
               return (
-                <button key={d} data-aendert="" onClick={() => um(i)} aria-label={`${DOW[d]}, ${f.name}`} aria-pressed={!!an}
+                <button key={d} data-aendert="" disabled={!v.aktiv} onClick={() => um(i)} aria-label={`${DOW[d]}, ${f.name}`} aria-pressed={!!an}
                   style={{ height: 46, minWidth: 0, padding: 0, borderRadius: "var(--v4-r-mittel)", border: "none", cursor: "pointer",
                     background: an ? C.okLight : C.bg,
                     color: C.ok, display: "flex", alignItems: "center", justifyContent: "center" }}>

@@ -56,23 +56,35 @@ export function MeineSchichten({ sitz, akt, ym }) {
 
   const [sendet, setSendet] = useState(false);
   const sendeUrlaub = async () => {
+    if (sendet) return;
     setFehler(null);
     const fe = urlaubAntragFehler(m, ich.id, form);
     if (fe) return setFehler(fe);
     setSendet(true);
-    const r = await akt.stelleAntrag({ typ: "abwesenheit", art: form.art, von: form.von, bis: form.bis, text: form.text });
-    setSendet(false);
-    if (r && r.fehler) return setFehler(r.fehler);
-    setAntrag((x) => (x === "abwesenheit" ? null : x)); setForm({ art: "urlaub", von: heute(), bis: heute(), text: "" });
+    try {
+      const r = await akt.stelleAntrag({ typ: "abwesenheit", art: form.art, von: form.von, bis: form.bis, text: form.text });
+      if (r && r.fehler) return setFehler(r.fehler);
+      setAntrag((x) => (x === "abwesenheit" ? null : x)); setForm({ art: "urlaub", von: heute(), bis: heute(), text: "" });
+    } catch (e) {
+      setFehler((e && e.message) || "Der Antrag konnte nicht gesendet werden.");
+    } finally {
+      setSendet(false);
+    }
   };
   const sendeTausch = async () => {
+    if (sendet) return;
     setFehler(null);
     if (!tausch.datum || !tausch.partnerId) return setFehler("Datum und Tauschpartner werden benötigt.");
     setSendet(true);
-    const r = await akt.stelleAntrag({ typ: "tausch", von: tausch.datum, bis: tausch.datum, partnerId: tausch.partnerId, text: tausch.text });
-    setSendet(false);
-    if (r && r.fehler) return setFehler(r.fehler);
-    setAntrag((x) => (x === "tausch" ? null : x)); setTausch({ datum: "", partnerId: "", text: "" });
+    try {
+      const r = await akt.stelleAntrag({ typ: "tausch", von: tausch.datum, bis: tausch.datum, partnerId: tausch.partnerId, text: tausch.text });
+      if (r && r.fehler) return setFehler(r.fehler);
+      setAntrag((x) => (x === "tausch" ? null : x)); setTausch({ datum: "", partnerId: "", text: "" });
+    } catch (e) {
+      setFehler((e && e.message) || "Die Tauschanfrage konnte nicht gesendet werden.");
+    } finally {
+      setSendet(false);
+    }
   };
 
   return (
@@ -177,7 +189,7 @@ export function MeineSchichten({ sitz, akt, ym }) {
         <Card style={{ marginBottom: 16 }}>
           <CardHead>Meine Anträge</CardHead>
           <div>{meine.slice(0, 6).map((a) => (
-            <div key={a.id} className="row" style={{ display: "flex", alignItems: "center", gap: 14, padding: "13px 22px", borderBottom: `1px solid ${C.lineSoft}` }}>
+            <div key={a.id} className="row" style={{ display: "flex", alignItems: "center", gap: 14, flexWrap: "wrap", padding: "13px 22px", borderBottom: `1px solid ${C.lineSoft}` }}>
               <Pill size="sm" tone={a.status === "offen" ? "warn" : a.status === "genehmigt" ? "ok" : "danger"}>
                 {a.status === "offen" ? "offen" : a.status === "genehmigt" ? "genehmigt" : "abgelehnt"}</Pill>
               <div style={{ flex: 1, minWidth: 0 }}>
@@ -230,7 +242,7 @@ export function MeineSchichten({ sitz, akt, ym }) {
       <Sheet open={!!korrektur} onClose={() => setKorrektur(null)} titel="Tatsächliche Zeit" width={520}>
         {korrektur && (<div style={{ display: "grid", gap: 15 }}>
           <div style={{ fontSize: 13.5, color: C.dim }}>{fLang(korrektur.datum)}</div>
-          <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 13 }}>
+          <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(min(100%, 140px), 1fr))", gap: 13 }}>
             <Field label="Beginn"><Inp type="time" value={korrektur.start}
               onChange={(e) => setKorrektur({ ...korrektur, start: e.target.value })} /></Field>
             <Field label="Ende"><Inp type="time" value={korrektur.ende}
@@ -256,7 +268,7 @@ export function MeineSchichten({ sitz, akt, ym }) {
           <div style={{ display: "grid", gap: 15 }}>
             <Field label="Art"><Sel value={form.art} onChange={(e) => setForm({ ...form, art: e.target.value })}>
               {ABW.filter((a) => a.id !== "krank" && a.selbst !== false).map((a) => <option key={a.id} value={a.id}>{a.label}</option>)}</Sel></Field>
-            <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 13 }}>
+            <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(min(100%, 140px), 1fr))", gap: 13 }}>
               <Field label="Von"><Inp type="date" value={form.von} onChange={(e) => setForm({ ...form, von: e.target.value })} /></Field>
               <Field label="Bis"><Inp type="date" value={form.bis} onChange={(e) => setForm({ ...form, bis: e.target.value })} /></Field>
             </div>

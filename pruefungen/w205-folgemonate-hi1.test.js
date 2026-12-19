@@ -18,6 +18,7 @@ import { ohneNutzerablaeufe2 } from "./nutzerablaeufe-2-nachtrag.mjs";   // 17.1
 import { ohneGdB3 } from "./wp19-gdb3-nachtrag.mjs";   // WP-19.7 GD-B3: nach W205 geändert, zuerst zurückgerechnet
 import { ohneW15bAusnahmeGrund } from "./w15b-ausnahme-grund-nachtrag.mjs";
 import { ohneW8aMonatsabschluss } from "./w8a-monatsabschluss-nachtrag.mjs";
+import { ohneW70Nachtrag } from "./w70-nachtrag.mjs";   // W70: Doppel-Submit-Sperre in monatsabschluss.jsx
 
 const mit = (ma) => ({ id: "m1", monatsabschluss: ma });
 
@@ -56,7 +57,7 @@ describe("W205 Nachtrag: Rückrechnung ergibt die Basis byte-gleich", () => {
   it("N1 je Datei", () => {
     for (const d of W205_DATEIEN) {
       const jetzt = readFileSync(new URL(`../${d}`, import.meta.url), "utf8");
-      const rueck = ohneW205(d, ohneGdB3(d, ohneUngeprueftKennzeichnung(d, ohneNutzerablaeufe2(d, ohneW15bAusnahmeGrund(d, ohneW8aMonatsabschluss(d, jetzt))))));
+      const rueck = ohneW205(d, ohneGdB3(d, ohneUngeprueftKennzeichnung(d, ohneNutzerablaeufe2(d, ohneW15bAusnahmeGrund(d, ohneW8aMonatsabschluss(d, ohneW70Nachtrag(d, jetzt)))))));
       expect(blobKennung(rueck), d).toBe(W205_BASIS_BLOBS[d]);                 // byte-gleich, ohne Verlauf prüfbar
       const basis = basisAusVerlauf(W205_BASIS, d);                              // mit Verlauf zusätzlich: Pin = Basis
       if (basis !== null) { expect(blobKennung(basis), d).toBe(W205_BASIS_BLOBS[d]); expect(rueck, d).toBe(basis); }

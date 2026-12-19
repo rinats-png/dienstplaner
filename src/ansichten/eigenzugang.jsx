@@ -18,6 +18,7 @@ export function EigenenZugangSperren({ api = SP, onAbmelden, vorgabeOffen = fals
   const [offen, setOffen] = useState(vorgabeOffen);
   const [wort, setWort] = useState("");
   const [laeuft, setLaeuft] = useState(false);
+  const laeuftRef = useRef(false);
   const [fehler, setFehler] = useState(null);
   const [fertig, setFertig] = useState(false);
 
@@ -33,11 +34,12 @@ export function EigenenZugangSperren({ api = SP, onAbmelden, vorgabeOffen = fals
   }, [offen, fertig]);
 
   const sperren = async () => {
-    if (laeuft || wort.trim() !== SPERRWORT) return;
+    if (laeuftRef.current || wort.trim() !== SPERRWORT) return;
+    laeuftRef.current = true;
     setLaeuft(true); setFehler(null);
     try { await api.zugangSperren({ eigenenSperren: true }); setFertig(true); }
     catch (e) { setFehler(e instanceof TypeError ? UNKLAR : String((e && e.message) || e)); }
-    finally { setLaeuft(false); setWort(""); }
+    finally { laeuftRef.current = false; setLaeuft(false); setWort(""); }
   };
 
   return (

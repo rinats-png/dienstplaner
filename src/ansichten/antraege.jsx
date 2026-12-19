@@ -101,7 +101,7 @@ export function Antraege({ sitz, akt }) {
                 {a.status === "offen" && einsatz ? (
                   <Btn size="sm" kind="quiet" onClick={() => akt.einsatzanfrageZurueckziehen(a.id)}>Anfrage zurückziehen</Btn>
                 ) : a.status === "offen" ? (
-                  <div style={{ display: "flex", gap: 9 }}>
+                  <div style={{ display: "flex", gap: 9, flexWrap: "wrap" }}>
                     <Btn size="sm" kind="ok" disabled={a.typ === "tausch" && !!a.partnerId && (a.partnerAntwort === "offen" || a.partnerAntwort === "abgelehnt" || !!(konflikte && konflikte.sperre))}
                       title={a.typ === "tausch" && a.partnerAntwort === "offen" ? "Erst nach der Zustimmung der Gegenseite" : konflikte && konflikte.sperre ? "Ein harter Schutzbefund sperrt den Tausch" : undefined}
                       onClick={() => akt.entscheideAntrag(a.id, true)}>Genehmigen</Btn>

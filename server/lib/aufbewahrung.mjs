@@ -247,7 +247,7 @@ export function aufbewahrungFehler(a) {
       return `Aufbewahrung: ${f} muss eine ganze Zahl von ${FRIST_GRENZEN.min} bis ${FRIST_GRENZEN.max} Monaten sein.`;
   }
   if (a.zuletztGeraeumt !== undefined && a.zuletztGeraeumt !== null
-      && !/^\d{4}-\d{2}-\d{2}$/.test(String(a.zuletztGeraeumt)))
+      && !kalenderTagGueltig(a.zuletztGeraeumt))
     return "Aufbewahrung: zuletztGeraeumt ist kein Datum.";
   return null;
 }

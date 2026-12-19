@@ -1,6 +1,6 @@
 # TOM-Register nach Art. 32 DSGVO
 
-**Status: ENTWURF — wird in der Anwendung nicht angezeigt, liegt aber im öffentlichen Repository.** Revision R3.2, Stand 2026-12-11 (R3.1: 2026-12-10, R3: 2026-12-09, R2: 2026-11-07). KI-gestützt vorbereitet. Keine Rechtsberatung, kein Kanzleigutachten, keine Bescheinigung, dass eine Maßnahme produktiv wirkt. Das Register ist ein Nachweiskatalog: Es trennt, was der Quelltext oder die Betreiberdokumentation beschreibt (Ist), was Ziel ist (Soll) und welcher Nachweis noch fehlt. Zertifizierungen des Anbieters werden nicht behauptet; eine ISO-27001-Zertifizierung des Hosters ist keine des Anbieters.
+**Status: ENTWURF — wird in der Anwendung nicht angezeigt, liegt aber im öffentlichen Repository.** Revision R3.3, Stand 2026-12-19 (R3.2: 2026-12-11, R3.1: 2026-12-10, R3: 2026-12-09, R2: 2026-11-07). KI-gestützt vorbereitet. Keine Rechtsberatung, kein Kanzleigutachten, keine Bescheinigung, dass eine Maßnahme produktiv wirkt. Das Register ist ein Nachweiskatalog: Es trennt, was der Quelltext oder die Betreiberdokumentation beschreibt (Ist), was Ziel ist (Soll) und welcher Nachweis noch fehlt. Zertifizierungen des Anbieters werden nicht behauptet; eine ISO-27001-Zertifizierung des Hosters ist keine des Anbieters.
 
 Statusstufen:
 
@@ -35,6 +35,7 @@ Statusstufen:
 | T-22 | Datenportabilität | Auskunft je Person (JSON), Vollausgabe (JSON), CSV-Mitnahme | siehe `data-act-wechsel-export.md` | QUELLTEXT |
 | T-23 | Maßnahmen des Hosters | Vertrag zur Auftragsverarbeitung mit IONOS geschlossen 09.12.2026 (V1.4, Anhänge 1 und 2); Unterlagen beim Betreiber, nicht im Repository | [ZU_KLAEREN: B-12 TOM-Dokumentation von IONOS: liegt sie vor? Dann hier ergänzen und gegen dieses Register abgleichen] | OFFEN |
 | T-24 | Entwicklungszugriffe | Entwicklung mit Claude Code (Anthropic), nur synthetische Daten (Betreiberangabe); belegt sind lesende Wartungszugriffe aus Entwicklungssitzungen auf den Produktionsserver | vor echten Beschäftigtendaten: Zugriffe unterbinden oder als Auftragsverarbeitung regeln | OFFEN |
+| T-25 | Kundengenehmigter Einrichtungszugriff | `server/funktionen/einrichtungszugriff.mjs`: Genehmigung nur durch Kundenleitung, strikte Mandantentrennung, harte Maximaldauer 4 Stunden serverseitig geprüft, CSV/JSON-Uploads max. 2 MB / 5.000 Zeilen mit CSV-Formelschutz, atomares Zugriffsende bei Übergabe oder jederzeit durch Widerruf, idempotente Übernahme erst nach Kundenbestätigung, unveränderliches Audit-Protokoll ohne Geheimnisse | Laufzeitnachweis in der Abnahmeumgebung sowie Einbeziehung in den ersten AVV-Abschluss | QUELLTEXT |
 
 ## Nachweis je Maßnahme
 

@@ -1,4 +1,4 @@
-import { useState, useEffect, useCallback, useRef } from "react";
+import { useState, useEffect, useCallback, useRef, useId } from "react";
 import * as SP from "../speicher.js";
 import {
   H1,
@@ -21,6 +21,7 @@ import { eur, eur0, zahl } from "../lib/format.js";
 import { fDatum, heute } from "../lib/datum.js";
 import { NUM } from "../ui/thema.js";
 import { AKTUELLE_PREISVERSION, preisversion } from "../../server/lib/preise.mjs";
+import "../crystal15/betreiber-mobil.css";
 
 /* ==========================================================================
    BETREIBER-ANSICHT: GROSSKUNDEN, PREISLISTE, ANGEBOTSRECHNER & WIEDERVORLAGEN
@@ -142,13 +143,22 @@ const zeileStyle = {
 
 function DruckModal({ titel, html, onSchliessen }) {
   const frameRef = useRef(null);
+  const dialogRef = useRef(null);
+  const vorherRef = useRef(null);
+  const titelId = useId();
 
   useEffect(() => {
+    vorherRef.current = document.activeElement;
+    const schliessenBtn = dialogRef.current?.querySelector('button[data-modal-schliessen="1"]');
+    if (schliessenBtn && typeof schliessenBtn.focus === "function") schliessenBtn.focus();
     const beiTaste = (e) => {
       if (e.key === "Escape") onSchliessen();
     };
     window.addEventListener("keydown", beiTaste);
-    return () => window.removeEventListener("keydown", beiTaste);
+    return () => {
+      window.removeEventListener("keydown", beiTaste);
+      if (vorherRef.current && typeof vorherRef.current.focus === "function") vorherRef.current.focus();
+    };
   }, [onSchliessen]);
 
   const herunterladen = () => {
@@ -171,9 +181,10 @@ function DruckModal({ titel, html, onSchliessen }) {
 
   return (
     <div
+      ref={dialogRef}
       role="dialog"
       aria-modal="true"
-      aria-label={`Druckvorschau ${titel}`}
+      aria-labelledby={titelId}
       style={{
         position: "fixed",
         inset: 0,
@@ -202,13 +213,13 @@ function DruckModal({ titel, html, onSchliessen }) {
             <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
               <Btn size="sm" onClick={herunterladen}>HTML laden</Btn>
               <Btn size="sm" kind="primary" onClick={drucken}>Drucken</Btn>
-              <Btn size="sm" kind="quiet" onClick={onSchliessen}>Schließen</Btn>
+              <Btn size="sm" kind="quiet" data-modal-schliessen="1" onClick={onSchliessen}>Schließen</Btn>
             </div>
           }
         >
-          Druckvorschau: {titel}
+          <span id={titelId}>Druckvorschau: {titel}</span>
         </CardHead>
-        <div style={{ flex: 1, minHeight: 420, background: C.bg, padding: 12 }}>
+        <div className="c15-gk-modal-body">
           <iframe
             ref={frameRef}
             title={`Angebotsvorschau ${titel}`}
@@ -1083,7 +1094,7 @@ function AngeboteTab({
                     <Btn
                       size="sm"
                       kind="quiet"
-                      style={{ padding: "4px 8px", minWidth: 28 }}
+                      className="c15-gk-btn-icon"
                       aria-label={`Standort ${idx + 1} entfernen`}
                       onClick={() =>
                         setKonfig((k) => ({
@@ -1106,7 +1117,7 @@ function AngeboteTab({
               <div style={{ display: "flex", gap: 8, flexWrap: "wrap", alignItems: "center" }}>
                 {aktivePreisliste.length > 0 && (
                   <>
-                    <Sel value={neuPosId} onChange={(e) => setNeuPosId(e.target.value)} style={{ maxWidth: 240 }}>
+                    <Sel value={neuPosId} aria-label="Position aus Preisliste wählen" onChange={(e) => setNeuPosId(e.target.value)} className="c15-gk-sel-pos">
                       <option value="">Aus Preisliste wählen …</option>
                       {aktivePreisliste.map((it) => (
                         <option key={it.id} value={it.id}>{it.name} ({eur(it.preis)})</option>
@@ -1161,7 +1172,7 @@ function AngeboteTab({
                     }
                   />
                 </Field>
-                <div style={{ display: "flex", gap: 10, alignItems: "center", justifyContent: "space-between" }}>
+                <div className="c15-gk-pos-aktionen">
                   <label style={{ display: "inline-flex", alignItems: "center", gap: 6, fontSize: 12.5 }}>
                     <input
                       type="checkbox"
@@ -1211,7 +1222,7 @@ function AngeboteTab({
               </div>
               <div style={{ display: "grid", gap: 6, fontSize: 13.5 }}>
                 {(berechnung.standardPosten || []).map((p, i) => (
-                  <div key={`st-${i}`} style={{ display: "flex", justifyContent: "space-between", gap: 12 }}>
+                  <div key={`st-${i}`} className="c15-gk-calc-zeile">
                     <span style={{ color: C.dim }}>
                       {p.text || `Paket ${paketTitel(p.id)}`}
                       {p.status && p.status !== "berechnet" ? ` (${p.status})` : ""}
@@ -1221,7 +1232,7 @@ function AngeboteTab({
                   </div>
                 ))}
                 {(berechnung.sonderPosten || []).map((p, i) => (
-                  <div key={`so-${i}`} style={{ display: "flex", justifyContent: "space-between", gap: 12 }}>
+                  <div key={`so-${i}`} className="c15-gk-calc-zeile">
                     <span style={{ color: C.dim }}>{p.text} ({p.menge} {p.einheit})</span>
                     <span style={NUM}>{eur(p.betrag)}</span>
                   </div>
@@ -1235,20 +1246,20 @@ function AngeboteTab({
                   </div>
                 )}
                 {berechnung.rabatt && (
-                  <div style={{ display: "flex", justifyContent: "space-between", gap: 12, color: C.ok }}>
+                  <div className="c15-gk-calc-zeile" style={{ color: C.ok }}>
                     <span>Rabatt ({berechnung.rabatt.art}, {berechnung.rabatt.prozent} %)</span>
                     <span style={NUM}>−{eur(berechnung.rabatt.betrag)}</span>
                   </div>
                 )}
-                <div style={{ display: "flex", justifyContent: "space-between", gap: 12, borderTop: `1px solid ${C.lineSoft}`, paddingTop: 8, fontWeight: 700, fontSize: 16 }}>
+                <div className="c15-gk-calc-zeile" style={{ borderTop: `1px solid ${C.lineSoft}`, paddingTop: 8, fontWeight: 700, fontSize: 16 }}>
                   <span>Monatspreis netto</span>
                   <span style={{ color: C.accent, ...NUM }}>{eur(berechnung.gesamtNetto)}</span>
                 </div>
-                <div style={{ display: "flex", justifyContent: "space-between", gap: 12, fontSize: 13, color: C.dim }}>
+                <div className="c15-gk-calc-zeile" style={{ fontSize: 13, color: C.dim }}>
                   <span>zzgl. {berechnung.umsatzsteuerProzent} % USt ({eur(berechnung.steuerBetrag)})</span>
                   <span style={NUM}>Brutto: {eur(berechnung.gesamtBrutto)}</span>
                 </div>
-                <div style={{ display: "flex", justifyContent: "space-between", gap: 12, fontSize: 12.5, color: C.dimmer }}>
+                <div className="c15-gk-calc-zeile" style={{ fontSize: 12.5, color: C.dimmer }}>
                   <span>Jahreswert (12 Monate)</span>
                   <span style={NUM}>{eur0(berechnung.jahreswertNetto)} netto / {eur0(berechnung.jahreswertBrutto)} brutto</span>
                 </div>
@@ -1650,7 +1661,7 @@ export function BetreiberGrosskunden() {
   const heuteTag = uebersicht?.heute || heute();
 
   return (
-    <div style={{ display: "grid", gap: 18 }}>
+    <div className="c15-gk-seite">
       <H1
         rubrik="Betreiber"
         sub="Grenzüberschreitungshinweise (> 500 aktive MA oder > 4 Standorte), individuelle Großkundenpreisliste, Angebotsrechner mit Druckvorschau und Wiedervorlagen."
@@ -1717,7 +1728,7 @@ export function BetreiberGrosskunden() {
         </div>
       )}
 
-      <div style={{ overflowX: "auto", maxWidth: "100%" }}>
+      <div className="c15-gk-seg-wrap">
         <Seg
           value={tab}
           onChange={(t) => {

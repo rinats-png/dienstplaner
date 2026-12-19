@@ -74,7 +74,16 @@ const EPS = 1e-9;
    -------------------------------------------------------------------------- */
 const ISO_TAG = /^\d{4}-\d{2}-\d{2}$/;
 /* Ein Tag, den es nicht gibt (30.02.), ist kein Tag: pISO würde ihn auf den 02.03. weiterrollen. */
-const istTag = (s) => typeof s === "string" && ISO_TAG.test(s) && iso(pISO(s)) === s;
+const IST_TAG_CACHE = new Map();
+const istTag = (s) => {
+  if (typeof s !== "string") return false;
+  const hit = IST_TAG_CACHE.get(s);
+  if (hit !== undefined) return hit;
+  const ok = ISO_TAG.test(s) && iso(pISO(s)) === s;
+  if (IST_TAG_CACHE.size > 4096) IST_TAG_CACHE.clear();
+  IST_TAG_CACHE.set(s, ok);
+  return ok;
+};
 
 /** n Monate vor oder nach einem Tag; ein Tag, den der Zielmonat nicht hat, rückt auf dessen letzten. */
 export function addMonate(tag, n) {
@@ -248,14 +257,25 @@ export function grenzregel(regelOderId, { wert, datum } = {}) {
    abgezogen, sondern macht den Fall nur dann offen, wenn er davon abhängt.
    -------------------------------------------------------------------------- */
 function pruefeAnforderung(a, personen) {
-  const bekannt = personen.filter((p) => Array.isArray(p && p.merkmale));
-  const unbekannt = personen.length - bekannt.length;
-  const mit = (m) => bekannt.filter((p) => p.merkmale.includes(m)).length;
   const gesamt = personen.length;
+  if (a.art === "anzahl") {
+    return gesamt >= a.min ? { ok: true } : { ok: false, text: `${gesamt} von mindestens ${a.min} Personen`, fakten: { gesamt, min: a.min } };
+  }
+  let unbekannt = 0;
+  for (let i = 0; i < gesamt; i++) {
+    const p = personen[i];
+    if (!p || !Array.isArray(p.merkmale)) unbekannt += 1;
+  }
+  const mit = (m) => {
+    let c = 0;
+    for (let i = 0; i < gesamt; i++) {
+      const p = personen[i];
+      if (p && Array.isArray(p.merkmale) && p.merkmale.includes(m)) c += 1;
+    }
+    return c;
+  };
 
   switch (a.art) {
-    case "anzahl":
-      return gesamt >= a.min ? { ok: true } : { ok: false, text: `${gesamt} von mindestens ${a.min} Personen`, fakten: { gesamt, min: a.min } };
     case "anzahlMit": {
       const k = mit(a.merkmal);
       const fakten = { merkmal: a.merkmal, anzahl: k, unbekannt, min: a.min };

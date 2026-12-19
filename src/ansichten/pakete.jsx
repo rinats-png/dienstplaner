@@ -49,6 +49,7 @@ export function Pakete({ db, akt }) {
             </div>))}
         </Card>
 
+        {!m && <Card style={{ padding: 20, fontSize: 13.5, color: C.dim }}>Kein Betrieb ausgewählt.</Card>}
         {m && (
           <div style={{ display: "grid", gap: 14 }}>
             {PAKETE.map((p) => {

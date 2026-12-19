@@ -33,6 +33,7 @@ import {
   jahresVorauszahlungBerechnen,
 } from "../preisgestaltung.js";
 import { preisversion } from "../../server/lib/preise.mjs";
+import "../crystal15/betreiber-mobil.css";
 
 const PAKET_NAMEN = Object.freeze({
   sicherheit: "Sicherheit",
@@ -391,7 +392,7 @@ export function TarifwechselKarte({
     && gespeicherteVormerkung.grund === hochstufung.grund;
 
   return (
-    <Card style={{ minWidth: 0, overflow: "hidden" }} data-testid="tarifwechsel-karte">
+    <Card className="c15-tw-karte" style={{ minWidth: 0, overflow: "hidden" }} data-testid="tarifwechsel-karte">
       <CardHead
         right={
           <div style={{ display: "flex", gap: 8, alignItems: "center", flexWrap: "wrap", maxWidth: "100%" }}>
@@ -407,7 +408,7 @@ export function TarifwechselKarte({
         <span>Tarif &amp; Kapazität · {aktuell.name}</span>
       </CardHead>
 
-      <div style={{ padding: "20px 24px", display: "flex", flexDirection: "column", gap: 20, minWidth: 0 }}>
+      <div className="c15-tw-body">
         {istHistorisch && (
           <div
             style={{
@@ -428,14 +429,7 @@ export function TarifwechselKarte({
 
         {/* Auslastung & Kontingente */}
         <section aria-label="Aktuelle Auslastung">
-          <div
-            style={{
-              display: "grid",
-              gridTemplateColumns: "repeat(auto-fit, minmax(210px, 1fr))",
-              gap: 16,
-              minWidth: 0,
-            }}
-          >
+          <div className="c15-tw-grid-ausl">
             <AuslastungsZeile
               label="Aktive Mitarbeitende"
               wert={simMA}
@@ -784,14 +778,7 @@ export function TarifwechselKarte({
             </Pill>
           </div>
 
-          <div
-            style={{
-              display: "grid",
-              gridTemplateColumns: "repeat(auto-fit, minmax(150px, 1fr))",
-              gap: 10,
-              minWidth: 0,
-            }}
-          >
+          <div className="c15-tw-grid-jahr">
             <div style={{ minWidth: 0 }}>
               <div style={{ fontSize: 12, color: C.dim }}>12 × Monatsnetto</div>
               <div style={{ ...NUM, fontSize: 13.5, fontWeight: 600, color: C.text }}>

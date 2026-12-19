@@ -16,7 +16,7 @@ Zweck: Vorbereitung, kontrollierter Start, Betrieb und sichere Abschaltung der i
 ## 2. DNS- und Betriebs-Hinweise für `srv-prod-01`
 
 - **`qa.centric-dienstplanung.de`:** Der DNS-A-Record auf `31.70.142.71` **fehlt derzeit noch**. Vor dem Start über Caddy anlegen und propagieren prüfen (`dig +short qa.centric-dienstplanung.de`).
-- **Ausweichweg:** `staging.centric-dienstplanung.de` löst bereits auf `31.70.142.71` auf und kann für die QA-Abnahme vorübergehend verwendet werden, sofern nicht parallel für Staging belegt.
+- **Ausweichweg:** `staging.centric-dienstplanung.de` löst bereits auf `31.70.142.71` auf, darf aber **NICHT ohne ausdrückliche Betreiberfreigabe überschrieben** werden.
 - **Schutz:** Caddy setzt `X-Robots-Tag: noindex, nofollow, noarchive`, `Cache-Control: no-store` und beschränkt Zugriffe über `{$QA_ERLAUBT}` (CIDR-Allowlist).
 
 ## 3. Daten und Testrollen (100 % synthetisch)
@@ -47,8 +47,8 @@ Import-Testdaten (`werkzeug/qa-abnahme/testdaten/` / `CENTRIC-QA-TESTDATEN-2026-
 | --- | --- | --- |
 | Docker-Image & Laufzeit | Identisches Release-Image per `sha256`-Digest, `NODE_ENV=production`, `read_only: true`, `cap_drop: ALL`, `no-new-privileges`, `user: 1000:1000` | Eigenes Compose-Projekt `centric-qa`, eigenes Netz `172.31.0.0/24`, eigenes Datenverzeichnis `/opt/apps/centric-qa/data`, Ressourcenlimit `1g / 1.5 CPU` |
 | Geheimnisse & Pfeffer | Kein Code-Bypass, HMAC-SHA256-Hashing aktiv | Eigener synthetischer QA-`CENTRIC_PFEFFER` & QA-`CENTRIC_ADMIN` (nie Produktionswerte) |
-| Externe Kanäle | Keine Produktivkonten | Isolierter Testausgang: `SMTP_HOST`, `VAPID_*`, `STRIPE_*` leer, `CENTRIC_TESTRAUM_MAIL=nein` |
-| Preisversion | `server/lib/preise.mjs` unverändert (`AKTUELLE_PREISVERSION=2026-12-11`) | Zielpreise `2026-12-19` (`79 €` / `379 €`) nur als vorbereitete QA-Tarif-/Rechnungsdaten dokumentiert |
+| Externe Kanäle | Keine Produktivkonten | Isolierter Testausgang: `CENTRIC_QA_MODUS=1`, `SMTP_HOST`, `VAPID_*`, `STRIPE_*` leer, `CENTRIC_TESTRAUM_MAIL=nein` (ohne `CENTRIC_QA_MODUS=1` liefern alle `/api/qa/testausgang`-Endpunkte 404) |
+| Preisversion | `server/lib/preise.mjs` unverändert (`AKTUELLE_PREISVERSION=2026-12-11`) | `seed-qa.mjs` setzt auf beiden synthetischen QA-Mandanten opt-in `preisversion: "2026-12-19"` (`79 €` / `379 €`, 100/500 MA-Grenzen) |
 | Import-Schalter | Standardmäßig aus, nur per Betreiber-Env | `CENTRIC_IMPORT_AKTIV=true` und `CENTRIC_IMPORT_PLANMUSTER=true` für Abnahmetests |
 | 2FA (TOTP) | Pflicht in `NODE_ENV=production` unverändert | Einrichtung im Vorbereitungsfenster `06:00–06:45 CET`, keinerlei Abschaltung im Code |
 | Demo / Selbststart | AUS (wie Produktion) | AUS (synthetischer Bestand kommt deterministisch aus `seed-qa.mjs`) |

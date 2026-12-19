@@ -9,12 +9,25 @@ export const PORT = Number(process.env.E2E_PORT && process.env.E2E_PORT !== "aut
 /** Modus („lokal“ Standard, „echtserver“ nur bestätigt) und Basisadresse; eine unbestätigte Echtserver-Adresse wirft hier. */
 export const { modus: E2E_MODUS, basis: BASIS } = basisBestimmen(process.env, PORT);
 
-/** W36-PLAYWRIGHT-ISOLATION: Konfigurierbare Ausgabepfade für parallele Läufe; Standard unverändert. */
+/** W36-PLAYWRIGHT-ISOLATION / CI-2: Konfigurierbare Ausgabepfade für parallele Läufe & Shards.
+ *  Bei ungesetztem E2E_LAUF_ID/E2E_OUTPUT_DIR/E2E_ERGEBNIS bleiben alle Standardpfade unverändert. */
 export function e2eAusgabePfade(umgebung = process.env) {
+  const laufId = umgebung.E2E_LAUF_ID
+    ? String(umgebung.E2E_LAUF_ID).replace(/[^a-zA-Z0-9._-]+/g, "-")
+    : "";
   return {
-    outputDir: umgebung.E2E_OUTPUT_DIR || "./e2e/ergebnisse/artefakte",
-    ergebnisDatei: umgebung.E2E_ERGEBNIS || "e2e/ergebnisse/ergebnis.json",
+    outputDir: umgebung.E2E_OUTPUT_DIR || (laufId ? `./e2e/ergebnisse/artefakte-${laufId}` : "./e2e/ergebnisse/artefakte"),
+    ergebnisDatei: umgebung.E2E_ERGEBNIS || (laufId ? `e2e/ergebnisse/ergebnis-${laufId}.json` : "e2e/ergebnisse/ergebnis.json"),
   };
+}
+
+/** CI-2: Ausgabeverzeichnis für axe-JSON-Befunde (E2E_AXE_DIR > E2E_LAUF_ID > Standard e2e/ergebnisse/axe). */
+export function e2eAxeDir(umgebung = process.env) {
+  if (umgebung.E2E_AXE_DIR) return umgebung.E2E_AXE_DIR;
+  const laufId = umgebung.E2E_LAUF_ID
+    ? String(umgebung.E2E_LAUF_ID).replace(/[^a-zA-Z0-9._-]+/g, "-")
+    : "";
+  return laufId ? `e2e/ergebnisse/axe-${laufId}` : "e2e/ergebnisse/axe";
 }
 
 /** Die acht Prüfviewports der Gerätematrix WP-21 (src/ui/geraete.js): fünf hoch bzw. Tablet, drei Telefone quer. */

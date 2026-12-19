@@ -56,7 +56,11 @@ class Fehlerauffang extends Component {
               Zurück versuchen</button>
             <button className="btn btn-quiet" onClick={() => {
               const t = `CENTRIC Fehlerbericht\n${new Date().toLocaleString("de-DE")}\n\n${meldung}\n\n${this.state.stelle || ""}`;
-              try { navigator.clipboard.writeText(t); } catch (e) { window.prompt("Text kopieren:", t); }
+              try {
+                const p = navigator.clipboard && navigator.clipboard.writeText ? navigator.clipboard.writeText(t) : null;
+                if (p && typeof p.catch === "function") p.catch(() => window.prompt("Text kopieren:", t));
+                else if (!p) window.prompt("Text kopieren:", t);
+              } catch (e) { window.prompt("Text kopieren:", t); }
             }}>Bericht kopieren</button>
           </div>
         </div>
@@ -1962,6 +1966,7 @@ function AppInnen() {
             {istBetreiber
               ? nav.map(([id, label]) => (
                 <button key={id} className={`slink${aktiveView === id ? " on" : ""}`}
+                  aria-current={aktiveView === id ? "page" : undefined}
                   onClick={() => { setView(id); setDetail(null); setSeiteOffen(false); }}>{label}</button>))
               : bereiche.map((b) => (
                 <div key={b.id}>
@@ -2297,7 +2302,10 @@ function AppInnen() {
               {nachtragFrage.zellen.length > 0 && (
                 <Btn kind="primary" disabled={nachtragFrage.zellen.some((z) => !String((nachtragFrage.gruende || {})[z] || "").trim())}
                   onClick={() => { const g = nachtragFrage.gruende || {}; setNachtragFrage(null);
-                    SP.nachtragSenden(g).then((r) => { if (r && r.ok) melde("Gespeichert — mit Plan-Nachtrag."); }); }}>Mit Grund speichern</Btn>)}
+                    SP.nachtragSenden(g).then(
+                      (r) => { if (r && r.ok) melde("Gespeichert — mit Plan-Nachtrag."); },
+                      (e) => melde(`Speichern fehlgeschlagen: ${String((e && e.message) || e)}`),
+                    ); }}>Mit Grund speichern</Btn>)}
             </div>
           </div>
         </Fenster>)}

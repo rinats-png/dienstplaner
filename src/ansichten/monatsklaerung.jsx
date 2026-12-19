@@ -64,7 +64,7 @@ export function MonatsKlaerung({ sitz, ym, akt }) {
         <div style={{ display: "flex", gap: 10, alignItems: "center", marginTop: 8, flexWrap: "wrap" }}>
           <Field label="Beschreibung des Klärungsvorgangs (Begründung)"
             hint={`Pflicht, ${KLAERUNG_TEXT.min}–${KLAERUNG_TEXT.max} Zeichen (jetzt ${laenge}). Der Text steht mit Datum im Verlauf des Monats.`}>
-            <Inp value={text} disabled={laeuft} onChange={(x) => setText(x.target.value)} maxLength={KLAERUNG_TEXT.max} style={{ flex: 1, minWidth: 260 }} />
+            <Inp value={text} disabled={laeuft} onChange={(x) => setText(x.target.value)} maxLength={KLAERUNG_TEXT.max} style={{ flex: 1, minWidth: "min(260px, 100%)" }} />
           </Field>
           {!vorgangOffen && <Btn size="sm" kind="primary" disabled={laeuft || !textOk} onClick={() => senden("klaerung-oeffnen")}>Eröffnen</Btn>}
           {vorgangOffen && <Btn size="sm" disabled={laeuft || !textOk} onClick={() => senden("klaerung-vermerken")}>Vermerk speichern</Btn>}

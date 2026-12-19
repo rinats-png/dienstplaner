@@ -305,11 +305,30 @@ export function pflegeZusammen(neuM, altM) {
   return f ? { grund: f } : {};
 }
 
+const REGEL_CACHE = new Map();
 const regelNach = (id) => {
-  const r = REGELN_BRANCHEN.find((x) => x.id === id);
-  if (!r) throw new Error(`${id} fehlt im Branchenkatalog.`);
+  let r = REGEL_CACHE.get(id);
+  if (!r) {
+    r = REGELN_BRANCHEN.find((x) => x.id === id);
+    if (!r) throw new Error(`${id} fehlt im Branchenkatalog.`);
+    REGEL_CACHE.set(id, r);
+  }
   return r;
 };
+
+/**
+ * Einmaliger O(Q + N)-Index der Pflegeniveaus und Qualifikationen eines Betriebs (wie bereitschaftIndex in W67).
+ * Nur für unveränderte Bestands-Schnappschüsse verwenden.
+ * @param {any} m
+ */
+export function pflegequalIndex(m) {
+  const ix = pflegeIndexBauen(m);
+  return {
+    ix,
+    hatNiveaus: ix.niveaus.length > 0,
+    schichtCache: new WeakMap(),
+  };
+}
 
 /**
  * Befunde zur Besetzung eines Dienstes nach Qualifikationsniveau (Q3 b): Fachkräfte und Pflegekräfte (ohne Betreuung) gegen
@@ -321,63 +340,167 @@ const regelNach = (id) => {
  * @param {string} d
  * @param {any} person
  * @param {any[]} personen alle im Dienst
- * @param {{ auswerten: (r: any, k: any) => any, qualGueltig: (m: any, p: any, qid: string, heute: string) => boolean, heute: string, module?: readonly any[] }} o
+ * @param {{ auswerten: (r: any, k: any) => any, qualGueltig: (m: any, p: any, qid: string, heute: string) => boolean, heute: string, module?: readonly any[], index?: ReturnType<typeof pflegequalIndex> | null }} o
  */
-export function pflegequalBefunde(m, da, d, person, personen, { auswerten, qualGueltig, heute, module = BRANCHENMODULE }) {
+export function pflegequalBefunde(m, da, d, person, personen, { auswerten, qualGueltig, heute, module = BRANCHENMODULE, index = null }) {
   if (!person || !da || !modulAktiv(m, "pflegequal", module)) return [];
   const par = modulParameter(m, "pflegequal", module);
   const minF = Number.isInteger(par.mindestFachkraefte) ? par.mindestFachkraefte : 0;
   const minP = Number.isInteger(par.mindestPflegekraefte) ? par.mindestPflegekraefte : 0;
   if (minF <= 0 && minP <= 0) return [];
   if (typeof auswerten !== "function" || typeof qualGueltig !== "function") throw new Error("pflegequalBefunde: Auswertung oder Qualifikationsprüfung fehlt.");
-  const roh = (Array.isArray(personen) ? personen : []).filter(istObjekt);
-  if (!roh.some((x) => x.id === person.id)) roh.push(person);
-  /* Jede Person höchstens einmal zählen (falls ein Aufrufer dieselbe Person mehrfach liefert). */
-  const gesehen = new Set();
-  const ist = roh.filter((x) => {
-    if (x.id === undefined || x.id === null) return true;
-    const k = String(x.id);
-    if (gesehen.has(k)) return false;
-    gesehen.add(k);
-    return true;
-  });
   const wo = `Dienst ${String(da.name || da.id).slice(0, 40)}`;
-  const aus = [];
-  const hatNiveaus = Array.isArray(m && m.pflegeNiveaus) && m.pflegeNiveaus.some(istObjekt);
   const rb = regelNach("PFLEGEQUAL-BESETZUNG-01");
+  const hatNiveaus = index ? index.hatNiveaus : (Array.isArray(m && m.pflegeNiveaus) && m.pflegeNiveaus.some(istObjekt));
   if (!hatNiveaus) {
     const f = alsEinteilungsBefund(rb, { zustand: "offen", text: `${wo}: Pflegeniveaus sind nicht eingerichtet — Besetzung nach Qualifikation nicht bewertbar` });
     return f ? [f] : [];
   }
-  /* Einmaliger Index je Aufruf statt pflegeVerteilung(m, [p]) je Person (vermeidet O(N·Q) NFKC-/Regex-Arbeit). */
-  const ix = pflegeIndexBauen(m);
-  const fach = [], pfleg = [];
-  for (const p of ist) {
-    const pQuals = Array.isArray(p.qualifikationen) ? p.qualifikationen : null;
-    if (!pQuals || !pQuals.length) continue;
-    let istFach = false;
-    let istPfleg = false;
-    if (minF > 0 || minP > 0) {
-      for (const q of pQuals) {
-        if (ix.qualFach.has(q) && qualGueltig(m, p, q, heute)) {
-          istFach = true;
-          istPfleg = true;
+
+  /* O(1)-Schicht-Cache bei explizitem Bestands-Index (wie bereitschaftIndex in W67):
+     gilt nur, wenn `person` bereits in derselben `personen`-Referenz enthalten ist. */
+  if (index && Array.isArray(personen)) {
+    let nachSchluessel = index.schichtCache.get(personen);
+    if (!nachSchluessel) {
+      nachSchluessel = new Map();
+      index.schichtCache.set(personen, nachSchluessel);
+    }
+    const cacheKey = `${d}|${da.id}|${heute}|${minF}|${minP}`;
+    let cached = nachSchluessel.get(cacheKey);
+    if (!cached || cached.qualGueltig !== qualGueltig || cached.auswerten !== auswerten) {
+      const ix = index.ix;
+      const qualFach = ix.qualFach;
+      const qualAssist = ix.qualAssist;
+      const idSet = new Set();
+      const fach = [];
+      const pfleg = [];
+      for (let i = 0; i < personen.length; i += 1) {
+        const p = personen[i];
+        if (!istObjekt(p)) continue;
+        if (p.id !== undefined && p.id !== null) {
+          const k = String(p.id);
+          if (idSet.has(k)) continue;
+          idSet.add(k);
+        }
+        const pQuals = Array.isArray(p.qualifikationen) ? p.qualifikationen : null;
+        if (!pQuals || !pQuals.length) continue;
+        let istFach = false;
+        let istPfleg = false;
+        for (let j = 0; j < pQuals.length; j += 1) {
+          const q = pQuals[j];
+          if (qualFach.has(q) && qualGueltig(m, p, q, heute)) {
+            istFach = true;
+            istPfleg = true;
+            break;
+          }
+          if (!istPfleg && qualAssist.has(q) && qualGueltig(m, p, q, heute)) {
+            istPfleg = true;
+          }
+        }
+        if (istFach) fach.push({ id: p.id });
+        if (istPfleg) pfleg.push({ id: p.id });
+      }
+      const befunde = [];
+      const pruefeCached = (min, l, was) => {
+        if (min <= 0) return;
+        const r = { ...rb, bezeichnung: `Mindestbesetzung ${was}`, parameter: { anforderungen: [{ art: "anzahl", min }] } };
+        const e = auswerten(r, { personen: l, datum: d });
+        if (e.status === "verletzt") {
+          const f = alsEinteilungsBefund(r, { ...e, text: `${wo}: ${l.length} von ${min} ${was} besetzt` });
+          if (f) befunde.push(f);
+        }
+      };
+      pruefeCached(minF, fach, "Fachkräften");
+      pruefeCached(minP, pfleg, "Pflegekräften");
+      cached = { qualGueltig, auswerten, idSet, fach, pfleg, befunde };
+      nachSchluessel.set(cacheKey, cached);
+    }
+    const pKey = person.id !== undefined && person.id !== null ? String(person.id) : null;
+    if (pKey === null || cached.idSet.has(pKey)) return cached.befunde;
+    /* Person ist noch nicht in `personen` (z. B. Einteilungs-Vorschau): nur die eine Person ergänzen (O(Q)). */
+    const pQuals = Array.isArray(person.qualifikationen) ? person.qualifikationen : null;
+    let pFach = false;
+    let pPfleg = false;
+    if (pQuals && pQuals.length) {
+      const ix = index.ix;
+      for (let j = 0; j < pQuals.length; j += 1) {
+        const q = pQuals[j];
+        if (ix.qualFach.has(q) && qualGueltig(m, person, q, heute)) {
+          pFach = true;
+          pPfleg = true;
           break;
         }
-        if (!istPfleg && ix.qualAssist.has(q) && qualGueltig(m, p, q, heute)) {
-          istPfleg = true;
-        }
+        if (!pPfleg && ix.qualAssist.has(q) && qualGueltig(m, person, q, heute)) pPfleg = true;
+      }
+    }
+    if (!pFach && !pPfleg) return cached.befunde;
+    const fachMit = pFach ? [...cached.fach, { id: person.id }] : cached.fach;
+    const pflegMit = pPfleg ? [...cached.pfleg, { id: person.id }] : cached.pfleg;
+    const ausMit = [];
+    const pruefeMit = (min, l, was) => {
+      if (min <= 0) return;
+      const r = { ...rb, bezeichnung: `Mindestbesetzung ${was}`, parameter: { anforderungen: [{ art: "anzahl", min }] } };
+      const e = auswerten(r, { personen: l, datum: d });
+      if (e.status === "verletzt") {
+        const f = alsEinteilungsBefund(r, { ...e, text: `${wo}: ${l.length} von ${min} ${was} besetzt` });
+        if (f) ausMit.push(f);
+      }
+    };
+    pruefeMit(minF, fachMit, "Fachkräften");
+    pruefeMit(minP, pflegMit, "Pflegekräften");
+    return ausMit;
+  }
+
+  /* Pfad ohne Index (einzelner Aufruf): ein einziger Durchlauf ohne mehrfache Zwischenlisten. */
+  const raw = Array.isArray(personen) ? personen : [];
+  const gesehen = new Set();
+  const ix = pflegeIndexBauen(m);
+  const qualFach = ix.qualFach;
+  const qualAssist = ix.qualAssist;
+  const fach = [];
+  const pfleg = [];
+  let hatPerson = false;
+  const zaehlePerson = (p) => {
+    const pQuals = Array.isArray(p.qualifikationen) ? p.qualifikationen : null;
+    if (!pQuals || !pQuals.length) return;
+    let istFach = false;
+    let istPfleg = false;
+    for (let j = 0; j < pQuals.length; j += 1) {
+      const q = pQuals[j];
+      if (qualFach.has(q) && qualGueltig(m, p, q, heute)) {
+        istFach = true;
+        istPfleg = true;
+        break;
+      }
+      if (!istPfleg && qualAssist.has(q) && qualGueltig(m, p, q, heute)) {
+        istPfleg = true;
       }
     }
     if (istFach) fach.push({ id: p.id });
     if (istPfleg) pfleg.push({ id: p.id });
+  };
+  for (let i = 0; i < raw.length; i += 1) {
+    const x = raw[i];
+    if (!istObjekt(x)) continue;
+    if (x.id === person.id) hatPerson = true;
+    if (x.id !== undefined && x.id !== null) {
+      const k = String(x.id);
+      if (gesehen.has(k)) continue;
+      gesehen.add(k);
+    }
+    zaehlePerson(x);
   }
-  const pruefe = (min, liste, was) => {
+  if (!hatPerson) {
+    const pk = person.id !== undefined && person.id !== null ? String(person.id) : null;
+    if (pk === null || !gesehen.has(pk)) zaehlePerson(person);
+  }
+  const aus = [];
+  const pruefe = (min, l, was) => {
     if (min <= 0) return;
     const r = { ...rb, bezeichnung: `Mindestbesetzung ${was}`, parameter: { anforderungen: [{ art: "anzahl", min }] } };
-    const e = auswerten(r, { personen: liste, datum: d });
+    const e = auswerten(r, { personen: l, datum: d });
     if (e.status === "verletzt") {
-      const f = alsEinteilungsBefund(r, { ...e, text: `${wo}: ${liste.length} von ${min} ${was} besetzt` });
+      const f = alsEinteilungsBefund(r, { ...e, text: `${wo}: ${l.length} von ${min} ${was} besetzt` });
       if (f) aus.push(f);
     }
   };

@@ -463,7 +463,7 @@ export function Personalakte({ sitz, personId, ym, onClose, akt }) {
       {editierbar && (<>
         <div style={{ paddingTop: 20, marginTop: 14, borderTop: `1px solid ${C.lineSoft}` }}>
           <Lab style={{ marginBottom: 13 }}>Abwesenheit eintragen</Lab>
-          <div data-entwurf="" style={{ display: "grid", gridTemplateColumns: "1.2fr 1fr 1fr auto", gap: 11, alignItems: "end" }}>
+          <div data-entwurf="" style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(140px, 1fr))", gap: 11, alignItems: "end" }}>
             <Field label="Art" hint={entgeltHinweis(abwArt(form.art)) || undefined}><Sel value={form.art} onChange={(e2) => setForm({ ...form, art: e2.target.value })}>
               {ABW.map((a) => <option key={a.id} value={a.id}>{a.label}{entgeltZusatz(a)}</option>)}</Sel></Field>
             <Field label="Von"><Inp type="date" value={form.von} onChange={(e2) => setForm({ ...form, von: e2.target.value })} /></Field>
@@ -475,7 +475,7 @@ export function Personalakte({ sitz, personId, ym, onClose, akt }) {
         </div>
         <div style={{ paddingTop: 20, marginTop: 20, borderTop: `1px solid ${C.lineSoft}` }}>
           <Lab style={{ marginBottom: 13 }}>Versetzung und Austritt</Lab>
-          <div data-entwurf="" style={{ display: "grid", gridTemplateColumns: "1.4fr 1fr auto", gap: 11, alignItems: "end", marginBottom: 12 }}>
+          <div data-entwurf="" style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(150px, 1fr))", gap: 11, alignItems: "end", marginBottom: 12 }}>
             <Field label={`Neue ${m.einheitLabel}`}><Sel value={vers.einheitId} onChange={(e2) => setVers({ ...vers, einheitId: e2.target.value })}>
               <option value="">— wählen —</option>
               {m.einheiten.filter((x) => x.id !== einheitAm(p, st)).map((x) => <option key={x.id} value={x.id}>{x.name}</option>)}</Sel></Field>

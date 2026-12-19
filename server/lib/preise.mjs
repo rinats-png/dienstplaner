@@ -862,6 +862,24 @@ export function tarifWechselVorschau(mandant, kennzahlen, options = {}) {
     : (proTarif && proTarif.maxMitarbeiter !== undefined ? proTarif.maxMitarbeiter : null);
 
   const maxMAVon = (t) => (t.id === "pro" ? proMaxMA : (t.maxMitarbeiter !== undefined ? t.maxMitarbeiter : null));
+  const hatTarifGrenzen = v.tarife.some((t) => typeof t.maxMitarbeiter === "number")
+    || typeof (options && options.proMaxMitarbeiter) === "number";
+  if (!hatTarifGrenzen) {
+    /* Bestandsschutz: Altversionen (z. B. 2026-12-11) rechnen Zusatzstandorte über standortStaffel ab
+       und kennen keine harten MA-/Standort-Zwangsgrenzen in tarifWechselVorschau. */
+    return {
+      version: v.id,
+      aktuellerTarif: aktuell.id,
+      zielTarif: aktuell.id,
+      wechselErforderlich: false,
+      grund: null,
+      wirksamAb,
+      monatlichePreisdifferenz: 0,
+      istGrosskunde: false,
+      kennzahlen: { aktiveMitarbeiter, standorte },
+      hinweis: null,
+    };
+  }
   const passtIn = (t) => {
     const maxMA = maxMAVon(t);
     const maOk = maxMA === null || maxMA === undefined || aktiveMitarbeiter <= maxMA;

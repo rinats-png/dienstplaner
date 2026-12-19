@@ -80,7 +80,7 @@ export function StapelAnzeige({ stapel, laeuft = false, onSteuern = () => {}, on
       {posten.length > 0 && (
         <table data-stapel-fehler="" className="raster-stapel">
           <caption>Übersicht je Person (ohne die, die ohne Besonderheit eingeladen wurden)</caption>
-          <thead><tr><th>Person</th><th>Stand</th><th>Grund</th></tr></thead>
+          <thead><tr><th scope="col">Person</th><th scope="col">Stand</th><th scope="col">Grund</th></tr></thead>
           <tbody>
             {posten.map((p, i) => (
               <tr key={(p && p.person && p.person.id) || i} data-stand={p && p.stand}>
@@ -115,7 +115,7 @@ export function StapelAuswahl({ vorschau, gewaehlt, ersetzen, frage = null, antw
       </div>
       <table className="raster-stapel" data-stapel-personen="">
         <caption>{n} von {waehlbar.length} wählbaren Personen ausgewählt</caption>
-        <thead><tr><th>Wählen</th><th>Person</th><th>Rolle</th><th>Stand</th></tr></thead>
+        <thead><tr><th scope="col">Wählen</th><th scope="col">Person</th><th scope="col">Rolle</th><th scope="col">Stand</th></tr></thead>
         <tbody>
           {personen.map((p) => {
             const frei = waehlbar.includes(p);
@@ -154,6 +154,7 @@ export function EinladungenStapel({ api = SP }) {
   const [antwort, setAntwort] = useState("");
   const [fehler, setFehler] = useState(null);
   const [laeuft, setLaeuft] = useState(false);
+  const laeuftRef = useRef(false);
   const aktiv = useRef(true);
   const sichtbarRef = useRef(false);
 
@@ -187,13 +188,14 @@ export function EinladungenStapel({ api = SP }) {
   if (!api.einladungStapel || !sichtbar) return null;
 
   const senden = async (rumpf, wennGut) => {
-    if (laeuft) return;
+    if (laeuftRef.current || laeuft) return;
+    laeuftRef.current = true;
     setLaeuft(true); setFehler(null);
     try { const d = await api.einladungStapel(rumpf); await wennGut(d); }
     catch (e) {
       if (e && e.status === 403 && e.bestaetigung && BESTAETIGUNG[e.bestaetigung]) setFrage(e.bestaetigung);
       setFehler(String((e && e.message) || e));
-    } finally { setLaeuft(false); setAntwort(""); }
+    } finally { laeuftRef.current = false; setLaeuft(false); setAntwort(""); }
   };
 
   const vorbereiten = () => senden({ aktion: "vorschau" }, (d) => {

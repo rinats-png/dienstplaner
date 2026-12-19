@@ -1,0 +1,244 @@
+/* Crystal 1.5 Struktur-CSS für Mobil-/Telefon-Optimierung der Betreiber- und
+   Einrichtungsansichten (W69-TELEFON-BETREIBER-WP21: grosskunden,
+   einrichtungszugriff, einrichtung).
+   0 Farb-Literale: ausschließlich --v4-* und --c15-* Tokens. */
+
+.c15-gk-seite,
+.c15-einr-seite {
+  display: grid;
+  gap: 18px;
+  min-width: 0;
+  max-width: 100%;
+}
+
+.c15-gk-seite .karte,
+.c15-einr-seite .karte,
+.c15-gk-seite .karte-still,
+.c15-einr-seite .karte-still {
+  min-width: 0;
+  max-width: 100%;
+}
+
+.c15-gk-seite .sel,
+.c15-gk-seite .inp,
+.c15-einr-seite .sel,
+.c15-einr-seite .inp {
+  max-width: 100%;
+  min-width: 0;
+  box-sizing: border-box;
+}
+
+/* Einrichtungszugriff (Betreiber & Kunde) */
+.c15-einr-seite input[type="file"] {
+  max-width: 100%;
+  min-width: 0;
+  width: 100%;
+  box-sizing: border-box;
+}
+
+.c15-einr-anfrage-grid {
+  padding: 18px 24px;
+  display: grid;
+  gap: 12px;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 220px), 1fr));
+}
+
+.c15-einr-anfrage-grid > * {
+  min-width: 0;
+}
+
+.c15-einr-uploads {
+  display: grid;
+  gap: 18px;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 300px), 1fr));
+}
+
+.c15-einr-uploads > * {
+  min-width: 0;
+}
+
+.c15-einr-flex {
+  flex: 1 1 min(100%, 240px);
+  min-width: 0;
+  max-width: 100%;
+}
+
+.c15-einr-schritte {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  min-width: 0;
+}
+
+.c15-einr-tabelle td,
+.c15-einr-tabelle th {
+  overflow-wrap: anywhere;
+}
+
+.c15-einr-tabelle .sel {
+  min-width: 128px;
+}
+
+/* Großkunden & Angebote */
+.c15-gk-seg-wrap {
+  max-width: 100%;
+  min-width: 0;
+  overflow-x: visible;
+}
+
+.c15-gk-sel-pos {
+  max-width: 240px;
+}
+
+.c15-gk-btn-icon {
+  padding: 4px 8px;
+  min-width: 28px;
+}
+
+.c15-gk-pos-aktionen {
+  display: flex;
+  gap: 10px;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+}
+
+.c15-gk-calc-zeile {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+  min-width: 0;
+}
+
+.c15-gk-calc-zeile > :first-child {
+  min-width: 0;
+  overflow-wrap: anywhere;
+  flex: 1 1 min(100%, 180px);
+}
+
+.c15-gk-calc-zeile > :last-child {
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+
+.c15-gk-modal-body {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+  background: var(--v4-bg);
+  padding: 12px;
+}
+
+.c15-gk-seite label:has(> input[type="checkbox"]),
+.c15-einr-seite label:has(> input[type="checkbox"]) {
+  min-width: 0;
+}
+
+@media (max-width: 768px) {
+  .c15-gk-seite .seg,
+  .c15-einr-seite .seg {
+    flex-wrap: wrap;
+    overflow-x: visible;
+  }
+
+  .c15-gk-sel-pos {
+    max-width: 100%;
+    width: 100%;
+  }
+
+  .c15-einr-anfrage-grid {
+    padding: 14px 16px;
+  }
+}
+
+@media (max-width: 560px) {
+  .c15-gk-seite .btn,
+  .c15-gk-seite .btn-sm,
+  .c15-gk-seite .seg button,
+  .c15-einr-seite .btn,
+  .c15-einr-seite .btn-sm {
+    min-height: 44px;
+  }
+
+  .c15-gk-btn-icon {
+    min-width: 44px;
+    min-height: 44px;
+    padding: 4px 10px;
+  }
+
+  .c15-gk-seite label:has(> input[type="checkbox"]),
+  .c15-einr-seite label:has(> input[type="checkbox"]) {
+    min-height: 44px;
+  }
+
+  .c15-einr-anfrage-grid {
+    padding: 14px;
+    grid-template-columns: 1fr;
+  }
+
+  .c15-einr-uploads {
+    grid-template-columns: 1fr;
+  }
+}
+
+/* Tarifwechsel-Karte (W63) & QA-Testausgang-Karte (W68) */
+.c15-tw-karte,
+.c15-qa-karte {
+  min-width: 0;
+  max-width: 100%;
+}
+
+.c15-tw-body {
+  padding: 20px 24px;
+  display: flex;
+  flex-direction: column;
+  gap: 20px;
+  min-width: 0;
+}
+
+.c15-tw-grid-ausl {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 210px), 1fr));
+  gap: 16px;
+  min-width: 0;
+}
+
+.c15-tw-grid-jahr {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 150px), 1fr));
+  gap: 10px;
+  min-width: 0;
+}
+
+.c15-tw-grid-ausl > *,
+.c15-tw-grid-jahr > * {
+  min-width: 0;
+}
+
+.c15-tw-karte li > span,
+.c15-qa-karte [role="alert"],
+.c15-qa-karte [role="status"],
+.c15-qa-tabelle td,
+.c15-qa-tabelle th {
+  overflow-wrap: anywhere;
+}
+
+@media (max-width: 560px) {
+  .c15-tw-karte .btn,
+  .c15-tw-karte .btn-sm,
+  .c15-qa-karte .btn,
+  .c15-qa-karte .btn-sm {
+    min-height: 44px;
+  }
+
+  .c15-tw-body {
+    padding: 14px;
+    gap: 16px;
+  }
+
+  .c15-tw-grid-ausl,
+  .c15-tw-grid-jahr {
+    grid-template-columns: 1fr;
+  }
+}

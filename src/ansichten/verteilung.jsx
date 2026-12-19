@@ -82,12 +82,12 @@ export function Verteilung({ sitz, ym }) {
       <Card role="region" aria-label="Verteilung je Person, blätterbar" tabIndex={0} style={{ overflowX: "auto" }}>
         <table className="raster-stapel" style={{ borderCollapse: "collapse", width: "100%", minWidth: 880 }}>
           <thead><tr>
-            <th style={{ textAlign: "left", padding: "14px 20px", borderBottom: `1px solid ${C.lineSoft}`, minWidth: 200 }}>
+              <th scope="col" style={{ textAlign: "left", padding: "14px 20px", borderBottom: `1px solid ${C.lineSoft}`, minWidth: 200 }}>
               <Lab>Person</Lab></th>
             {spalten.map(([f, l]) => (
-              <th key={f} style={{ textAlign: "right", padding: "14px 16px", borderBottom: `1px solid ${C.lineSoft}` }}>
+              <th scope="col" key={f} style={{ textAlign: "right", padding: "14px 16px", borderBottom: `1px solid ${C.lineSoft}` }}>
                 <Lab>{l}</Lab></th>))}
-            <th style={{ textAlign: "right", padding: "14px 20px", borderBottom: `1px solid ${C.lineSoft}` }}><Lab>Dienste</Lab></th>
+            <th scope="col" style={{ textAlign: "right", padding: "14px 20px", borderBottom: `1px solid ${C.lineSoft}` }}><Lab>Dienste</Lab></th>
           </tr></thead>
           <tbody>{v.zeilen.map((z) => {
             const e = m.einheiten.find((x) => x.id === einheitAm(z.person, bis));
@@ -148,7 +148,7 @@ export function Verteilung({ sitz, ym }) {
         </>} />
       {!sv && <div style={{ marginTop: 16 }}>
       <Card style={{ padding: 24 }}>
-        <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit,minmax(280px,1fr))", gap: 28 }}>
+        <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit,minmax(min(280px,100%),1fr))", gap: 28 }}>
           {spalten.slice(0, 4).map(([f, l]) => (
             <div key={f}>
               <Lab style={{ marginBottom: 10 }}>{l}</Lab>

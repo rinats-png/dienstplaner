@@ -133,11 +133,11 @@ export function Belastbarkeit({ sitz, akt, oeffneTag }) {
               </div>
 
               {gewaehlt === w.kw && (
-                <div style={{ padding: "4px 12px 14px" }}>
+                <div style={{ padding: "4px 12px 14px", overflowX: "auto" }}>
                   <table className="raster" style={{ background: C.flaeche, borderRadius: "var(--v4-r-klein)" }}>
                     <thead><tr>{["Dienst", "verkraftet am schwächsten Tag", "im Wochenschnitt",
                       "schwächster Tag"].map((h, i) => (
-                      <th key={i} style={{ textAlign: i ? "right" : "left" }}>{h}</th>))}</tr></thead>
+                      <th scope="col" key={i} style={{ textAlign: i ? "right" : "left" }}>{h}</th>))}</tr></thead>
                     <tbody>
                       {w.zeilen.slice().sort((a, b) => a.min - b.min).map((z) => (
                         <tr key={z.da.id}>

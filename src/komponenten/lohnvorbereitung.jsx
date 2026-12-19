@@ -49,7 +49,7 @@ export function LohnartenEditor({ m, akt, darf }) {
       </div>
       <Scrollbereich label="Lohnarten des Betriebs, Tabelle">
       <table className="raster raster-stapel" aria-label="Lohnarten des Betriebs">
-        <thead><tr>{["Lohnart", ...FELDER.map(([, t]) => t), "Verlauf"].map((t) => <th key={t} style={{ textAlign: "left" }}>{t}</th>)}</tr></thead>
+        <thead><tr>{["Lohnart", ...FELDER.map(([, t]) => t), "Verlauf"].map((t) => <th key={t} scope="col" style={{ textAlign: "left" }}>{t}</th>)}</tr></thead>
         <tbody>
           {LOHNART_SCHLUESSEL.map((k) => {
             const e = wirksam[k];
@@ -118,7 +118,7 @@ export function ZuschlagsbasisEditor({ m, akt, darf }) {
       </div>
       <Scrollbereich label="Zuschlagsbasis je Zuschlagsart, Tabelle">
       <table className="raster">
-        <thead><tr>{["Zuschlag", "Basis", "Tarif schreibt vor", "Quelle", "Fundstelle"].map((t) => <th key={t} style={{ textAlign: "left" }}>{t}</th>)}</tr></thead>
+        <thead><tr>{["Zuschlag", "Basis", "Tarif schreibt vor", "Quelle", "Fundstelle"].map((t) => <th key={t} scope="col" style={{ textAlign: "left" }}>{t}</th>)}</tr></thead>
         <tbody>
           {ZUSCHLAGSARTEN.map((k) => {
             const e = entwurf[k];
@@ -188,7 +188,7 @@ export function ZuschlagsregelnEditor({ m, akt, darf }) {
       </div>
       <Scrollbereich label="Zuschlagsregeln mit Quelle, Tabelle">
       <table className="raster raster-stapel">
-        <thead><tr>{["aktiv", "Bezeichnung", "Anlass", "Prozent", "Quelle", "gültig ab", ""].map((t, i) => <th key={i} style={{ textAlign: "left" }}>{t}</th>)}</tr></thead>
+        <thead><tr>{["aktiv", "Bezeichnung", "Anlass", "Prozent", "Quelle", "gültig ab", ""].map((t, i) => <th key={i} scope="col" style={{ textAlign: "left" }}>{t}</th>)}</tr></thead>
         <tbody>
           {entwurf.map((z, i) => (
             <tr key={z.id}>

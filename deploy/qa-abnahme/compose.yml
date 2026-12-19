@@ -30,6 +30,9 @@ services:
       CENTRIC_ZUSTAND: /zustand
       CENTRIC_VERTRAUTE_PROXYS: 172.31.0.0/24
       # Isolierter Testausgang: niemals echte Mails/Pushs/Zahlungen auslösen.
+      # CENTRIC_QA_MODUS=1 schaltet ausschließlich im isolierten QA-Container
+      # /api/qa/testausgang frei (NIEMALS in der Produktion setzen!).
+      CENTRIC_QA_MODUS: "1"
       CENTRIC_TESTRAUM_MAIL: "nein"
       SMTP_HOST: ""
       VAPID_PUBLIC_KEY: ""

@@ -669,6 +669,7 @@ export function VerifizierenSeite({ F = C, api = K, onFertig }) {
   const [fehler, setFehler] = useState(null);
 
   const bestaetigen = async () => {
+    if (laeuft) return;
     setLaeuft(true); setFehler(null);
     try {
       const d = await api.verifizieren(token);

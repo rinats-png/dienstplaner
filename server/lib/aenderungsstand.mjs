@@ -63,7 +63,7 @@ export async function standLesen(store, k, jetzt = Date.now()) {
  * @returns {Promise<boolean>}
  */
 export async function standSchreiben(store, k, zellen, jetzt = Date.now()) {
-  if (!kopfOk(k) || !zellenGueltig(zellen)) return false;
+  if (!kopfOk(k) || !zellenGueltig(zellen) || !Number.isFinite(jetzt)) return false;
   if (zellen.personen.length > AENDERUNGEN_GRENZEN.personen || zellenAnzahl(zellen) > STAND_ZELLEN_MAX) return false;
   if (k.art === "eigen" && !(zellen.personen.length <= 1 && zellen.personen.every((id) => id === String(k.person)))) return false;
   await store.setJSON(standSchluessel(k.raum, k.person), {
@@ -84,7 +84,7 @@ export async function standFuerAuskunft(store, raum, person, betrieb, jetzt = Da
   catch (e) { if (e && (e.name === "SyntaxError")) return null; throw e; }
   if (!istObj(d) || d.v !== STAND_VERSION || d.raum !== raum || d.person !== String(person) || String(d.betrieb) !== String(betrieb) || !STAND_ARTEN.includes(d.art)) return null;
   const am = typeof d.am === "string" ? Date.parse(d.am) : NaN;
-  if (!Number.isFinite(am) || jetzt - am > STAND_FRIST_TAGE * TAG_MS) return null;
+  if (!Number.isFinite(am) || am > jetzt + TAG_MS || jetzt - am > STAND_FRIST_TAGE * TAG_MS) return null;
   return { art: d.art, gemerktAm: new Date(am).toISOString(), loeschtSpaetestensAm: new Date(am + STAND_FRIST_TAGE * TAG_MS).toISOString() };
 }
 

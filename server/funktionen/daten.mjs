@@ -131,7 +131,7 @@ import { SK_HOECHST_TAGE, SK_HOECHSTZAHL, SK_STANDARD_TAGE, SK_WARNUNG_PASSWORT,
 import { pexportMeldet, pexportMitteilungen } from "../lib/sk-exportmeldung.mjs";
 import { paketfelderGeprueft } from "../lib/paketstand.mjs";
 import { paketTag } from "../lib/paketstand.mjs";
-import { PREISGESTALTUNG_UNGUELTIG_CODE } from "../lib/intelligence-buchung.mjs";
+import { PREISGESTALTUNG_UNGUELTIG_CODE, preisgestaltungVertragFehler } from "../lib/intelligence-buchung.mjs";
 import { preisfelderNeu, versionWechseln, buchungPreisversionPruefen, PREISVERSION_CODE, tarifWechseln, tarifwechselAngabenFehler,
   TARIFWECHSEL_CODE } from "../lib/preise.mjs";
 import { rechnungenPruefen, rechnungAltform, altformFehler } from "../lib/rechnungsausgang.mjs";
@@ -1602,6 +1602,10 @@ async function behandeln(req, context, ctx) {
       for (const m of Array.isArray(neuerBestand.mandanten) ? neuerBestand.mandanten : []) {
         const b = buchungPreisversionPruefen(m, null);
         if (b) return antwort({ fehler: "Neue Buchungen nur unter der aktuell freigegebenen Preisversion.", text: b.grund, code: b.code }, 422);
+        if (vorlage === undefined) {
+          const pf = preisgestaltungVertragFehler(m, null);
+          if (pf) return antwort({ fehler: "Die Vertragsangaben sind ungültig.", text: pf, code: PREISGESTALTUNG_UNGUELTIG_CODE }, 400);
+        }
       }
       const anonymA = anonymWertFehler(null, neuerBestand);
       if (anonymA) return antwort({ fehler: "Der Bestand ist ungültig.", text: anonymA, code: ANONYM_UNGUELTIG_CODE }, 422);
@@ -7158,7 +7162,7 @@ async function behandeln(req, context, ctx) {
         bestand: { version: mit.bestand.version, stand: mit.bestand.stand, mandanten: [va.betrieb] },
         ...(nachweiseV.length ? { einsatzNachweise: nachweiseV } : {}),
         ...(historieV.length ? { planhistorie: historieV } : {}),
-      }, 200, { "content-disposition": `attachment; filename="centric-${s.bestand}-${marke}.json"` });
+      }, 200, { "content-disposition": `attachment; filename="centric-${String(s.bestand).replace(/[^A-Za-z0-9_-]/g, "_")}-${marke}.json"` });
     }
 
     /* --------------------- Sicherungsschlüssel ----------------------

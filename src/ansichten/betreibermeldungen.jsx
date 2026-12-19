@@ -1,6 +1,6 @@
 /* Nr. 32/33/50: Meldungen der Überwachung in der Betreiberkonsole — Ereignisse mit Quittung, Kapazität,
    Datenschutzvorfälle und Push für dieses Gerät. Der Server liefert nur Prüfungsnamen, Stufen, Zeiten und Zahlen. */
-import { useState, useEffect } from "react";
+import { useState, useEffect, useRef } from "react";
 import * as SP from "../speicher.js";
 import { H1, Btn, Card, CardHead, Leer, Pill, Inp } from "../ui/bausteine.jsx";
 import { C } from "../farben.js";
@@ -21,7 +21,10 @@ export const meldungName = (kennung) => {
   const [p, ursache] = String(kennung).split(":");
   return ursache ? `${PRUEFUNG[p] || p} (${ursache})` : PRUEFUNG[p] || p;
 };
-const zeit = (iso) => new Date(iso).toLocaleString("de-DE", { dateStyle: "short", timeStyle: "short", timeZone: "Europe/Berlin" });
+const zeit = (iso) => {
+  const d = new Date(iso);
+  return Number.isNaN(d.getTime()) ? "—" : d.toLocaleString("de-DE", { dateStyle: "short", timeStyle: "short", timeZone: "Europe/Berlin" });
+};
 const ton = (stufe) => (stufe === "kritisch" ? "danger" : "warn");
 const zeile = () => ({ display: "flex", gap: 9, flexWrap: "wrap", alignItems: "center", padding: "10px var(--pad-x)",
   borderTop: `1px solid ${C.line}`, fontSize: 13.5 });
@@ -97,6 +100,7 @@ export function BetreiberMeldungen() {
   const [m, setM] = useState(null);
   const [fehler, setFehler] = useState(null);
   const [laeuft, setLaeuft] = useState(false);
+  const sperreRef = useRef(false);
   const laden = async () => {
     try {
       const d = await SP.lage(1);
@@ -106,10 +110,12 @@ export function BetreiberMeldungen() {
   };
   useEffect(() => { laden(); }, []);
   const tun = async (f) => {
+    if (sperreRef.current) return;
+    sperreRef.current = true;
     setLaeuft(true); setFehler(null);
     try { await f(); await laden(); }
     catch (e) { setFehler(e.message); }
-    finally { setLaeuft(false); }
+    finally { sperreRef.current = false; setLaeuft(false); }
   };
   return (<div>
     <H1 rubrik="Betreiber" sub="Ereignisse der Überwachung. Unbestätigte kritische Meldungen werden erneut gesendet.">Meldungen</H1>

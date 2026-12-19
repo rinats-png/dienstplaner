@@ -1,6 +1,7 @@
 import { getStore } from "../lib/ablage.mjs";
 import { randomUUID } from "node:crypto";
 import { bremse, kennung, kennungPerson, herkunftErlaubt, zuVielAntwort, protokoll } from "../lib/schutz.mjs";
+import { zuTief, zuTiefRumpf } from "../lib/rumpftiefe.mjs";
 import { bestandLesen, voruebergehend } from "../lib/bestand.mjs";
 import { arbeitssitzungLesen } from "../lib/arbeitssitzung.mjs";
 import { sitzungsRaumTor } from "../lib/loeschbuch.mjs";
@@ -33,7 +34,7 @@ import { nachweisSchluessel, nachweisErfassen, nachweisEntscheiden, entscheidung
 
 const store = () => getStore({ name: "centric", consistency: "strong" });
 const antwort = (d, status = 200) => new Response(JSON.stringify(d), {
-  status, headers: { "content-type": "application/json; charset=utf-8", "cache-control": "no-store" } });
+  status, headers: { "content-type": "application/json; charset=utf-8", "cache-control": "no-store", "x-content-type-options": "nosniff" } });
 const gibtEsNicht = () => antwort({ fehler: "Gibt es nicht." }, 404);
 const verboten = () => antwort({ fehler: "Keine Berechtigung." }, 403);
 const RUMPF_MAX = 4000;
@@ -126,6 +127,7 @@ export default async function einsatzauswertung(req) {
       let rumpf = null;
       try { rumpf = roh.length <= RUMPF_MAX ? JSON.parse(roh) : null; } catch { /* ungültig */ }
       if (!rumpf || typeof rumpf !== "object" || Array.isArray(rumpf)) return antwort({ fehler: "Ungültig." }, 400);
+      if (zuTief(rumpf)) return antwort(zuTiefRumpf(), 400);
       return await nachweise(req, s, rumpf);
     }
     if (nachweisWeg) return await nachweise(req, s, null);

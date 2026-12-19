@@ -132,7 +132,7 @@ export async function bereichsArchivExportieren(einstellungen, { am, aktenzeiche
  * @param {{ m: any, aktenzeichen?: string, meldung?: { fehler: boolean, text: string } | null, paket?: any,
  *   aufAktenzeichen?: (w: string) => void, aufExport?: () => void, aufEntfernen?: () => void }} props
  */
-export function BereichsArchivAnsicht({ m, aktenzeichen = "", meldung = null, paket = null, aufAktenzeichen, aufExport, aufEntfernen }) {
+export function BereichsArchivAnsicht({ m, aktenzeichen = "", meldung = null, paket = null, laeuft = false, aufAktenzeichen, aufExport, aufEntfernen }) {
   const mm = istObjekt(m) ? m : {};
   const st = bereichsArchivStatus(mm.einstellungen);
   const personen = new Map((Array.isArray(mm.personen) ? mm.personen : []).filter(istObjekt).map((p) => [String(p.id), p]));
@@ -157,8 +157,8 @@ export function BereichsArchivAnsicht({ m, aktenzeichen = "", meldung = null, pa
       h("input", { value: aktenzeichen, maxLength: 20, style: { maxWidth: "100%", boxSizing: "border-box", width: "100%" }, autoComplete: "off",
         onChange: (ev) => aufAktenzeichen && aufAktenzeichen(ev.target.value) })),
     h("div", { style: ZEILE },
-      h("button", { type: "button", onClick: aufExport, disabled: !st.lesbar || st.vorhanden < 1 }, "Änderungsprotokoll exportieren (herunterladen)"),
-      h("button", { type: "button", onClick: aufEntfernen, disabled: !ARCHIV_ENTFERNEN_FREIGEGEBEN, "aria-disabled": !ARCHIV_ENTFERNEN_FREIGEGEBEN },
+      h("button", { type: "button", onClick: aufExport, disabled: laeuft || !st.lesbar || st.vorhanden < 1 }, laeuft ? "Wird ausgeführt …" : "Änderungsprotokoll exportieren (herunterladen)"),
+      h("button", { type: "button", onClick: aufEntfernen, disabled: laeuft || !ARCHIV_ENTFERNEN_FREIGEGEBEN, "aria-disabled": laeuft || !ARCHIV_ENTFERNEN_FREIGEGEBEN },
         "Archivieren und aus dem Protokoll entfernen")),
     !ARCHIV_ENTFERNEN_FREIGEGEBEN && h("p", { role: "note", style: { margin: 0 } },
       "Das Entfernen aus dem Änderungsprotokoll ist gesperrt: Der Ablauf der Archivierung (Ablage, Auskunft und Löschung, Aufbewahrungsfrist) "
@@ -183,22 +183,35 @@ export function BereichsArchiv({ k }) {
   const [aktenzeichen, setAktenzeichen] = useState("");
   const [paket, setPaket] = useState(/** @type {any} */ (null));
   const [meldung, setMeldung] = useState(/** @type {{ fehler: boolean, text: string } | null} */ (null));
+  const [laeuft, setLaeuft] = useState(false);
   if (!k || k.protokollArchiv !== true) return null;
   const m = istObjekt(k.m) ? k.m : {};
   const exportiere = async () => {
+    if (laeuft) return;
+    setLaeuft(true);
     setMeldung(null);
-    const r = await bereichsArchivExportieren(m.einstellungen, { am: new Date().toISOString(), aktenzeichen });
-    setPaket(r.paket);
-    setMeldung(r.meldung);
+    try {
+      const r = await bereichsArchivExportieren(m.einstellungen, { am: new Date().toISOString(), aktenzeichen });
+      setPaket(r.paket);
+      setMeldung(r.meldung);
+    } finally {
+      setLaeuft(false);
+    }
   };
   const entfernen = async () => {
+    if (laeuft) return;
     /* E-2: Nach einer Freigabe gilt Vier-Augen-Pflicht — dann über Antrag und Bestätigung (BereichsArchivVierAugen), nicht einstufig. */
     if (ARCHIV_VIER_AUGEN_PFLICHT) { setMeldung({ fehler: true, text: "Das Entfernen braucht einen Antrag und die Bestätigung durch eine zweite Person (unten)." }); return; }
-    const r = await bereichsArchivEntfernen(paket);
-    setMeldung({ fehler: !r.ok, text: r.ok ? `${r.archiviert} Einträge archiviert. Bitte die Ansicht neu laden.` : r.grund });
+    setLaeuft(true);
+    try {
+      const r = await bereichsArchivEntfernen(paket);
+      setMeldung({ fehler: !r.ok, text: r.ok ? `${r.archiviert} Einträge archiviert. Bitte die Ansicht neu laden.` : r.grund });
+    } finally {
+      setLaeuft(false);
+    }
   };
   return h("div", { style: { display: "grid", gap: 8 } },
-    h(BereichsArchivAnsicht, { m, aktenzeichen, meldung, paket, aufAktenzeichen: setAktenzeichen, aufExport: exportiere, aufEntfernen: entfernen }),
+    h(BereichsArchivAnsicht, { m, aktenzeichen, meldung, paket, laeuft, aufAktenzeichen: setAktenzeichen, aufExport: exportiere, aufEntfernen: entfernen }),
     h(BereichsArchivVierAugenMitZustand, { m, ich: k.person ?? null, paket }));
 }
 
@@ -256,7 +269,7 @@ export async function bereichsArchivAntragBestaetigen(antrag, { freigegeben = AR
  *   aufPruefung?: (b: boolean) => void, aufAntrag?: () => void, aufBestaetigen?: () => void, aufZurueckziehen?: () => void }} props
  */
 export function BereichsArchivVierAugen({ m, ich, paket = null, freigegeben = ARCHIV_ENTFERNEN_FREIGEGEBEN, grund = "", ablageBestaetigt = false,
-  pruefungBestaetigt = false, meldung = null, aufGrund, aufAblage, aufPruefung, aufAntrag, aufBestaetigen, aufZurueckziehen }) {
+  pruefungBestaetigt = false, laeuft = false, meldung = null, aufGrund, aufAblage, aufPruefung, aufAntrag, aufBestaetigen, aufZurueckziehen }) {
   if (freigegeben !== true) return null;
   const mm = istObjekt(m) ? m : {};
   const e = istObjekt(mm.einstellungen) ? mm.einstellungen : {};
@@ -277,8 +290,8 @@ export function BereichsArchivVierAugen({ m, ich, paket = null, freigegeben = AR
         h("label", { style: ZEILE }, h("input", { type: "checkbox", checked: pruefungBestaetigt, disabled: selbst,
           onChange: (ev) => aufPruefung && aufPruefung(ev.target.checked) }), "Ich habe den Export geprüft; er ist an einem geeigneten Ort abgelegt."),
         h("div", { style: ZEILE },
-          h("button", { type: "button", onClick: aufBestaetigen, disabled: selbst || !pruefungBestaetigt }, "Entfernen bestätigen"),
-          h("button", { type: "button", onClick: aufZurueckziehen }, "Antrag zurückziehen")))
+          h("button", { type: "button", onClick: aufBestaetigen, disabled: laeuft || selbst || !pruefungBestaetigt }, "Entfernen bestätigen"),
+          h("button", { type: "button", onClick: aufZurueckziehen, disabled: laeuft }, "Antrag zurückziehen")))
       : h("div", { style: { display: "grid", gap: 6 } },
         h("label", { style: { display: "grid", gap: 4 } }, "Begründung",
           h("select", { value: grund, onChange: (ev) => aufGrund && aufGrund(ev.target.value) },
@@ -286,8 +299,8 @@ export function BereichsArchivVierAugen({ m, ich, paket = null, freigegeben = AR
             Object.entries(ARCHIV_ENTFERNEN_GRUENDE).map(([k, t]) => h("option", { key: k, value: k }, t)))),
         h("label", { style: ZEILE }, h("input", { type: "checkbox", checked: ablageBestaetigt, onChange: (ev) => aufAblage && aufAblage(ev.target.checked) }),
           "Der Export ist an einem geeigneten Ort des Betriebs abgelegt."),
-        h("button", { type: "button", onClick: aufAntrag, disabled: !paket || !grund || !ablageBestaetigt }, "Antrag stellen")),
-    meldung && h("p", { role: meldung.fehler ? "alert" : "status", style: { margin: 0 } }, meldung.text));
+        h("button", { type: "button", onClick: aufAntrag, disabled: laeuft || !paket || !grund || !ablageBestaetigt }, "Antrag stellen")),
+    meldung && h("p", meldung.fehler ? { role: "alert", style: { margin: 0 } } : { role: "status", "aria-live": "polite", style: { margin: 0 } }, meldung.text));
 }
 
 /** Zustand zum Dialog-Entwurf; gesperrt nichts. @param {{ m: any, ich: any, paket: any }} props */
@@ -295,23 +308,29 @@ function BereichsArchivVierAugenMitZustand({ m, ich, paket }) {
   const [grund, setGrund] = useState("");
   const [ablage, setAblage] = useState(false);
   const [pruefung, setPruefung] = useState(false);
+  const [laeuft, setLaeuft] = useState(false);
   const [meldung, setMeldung] = useState(/** @type {{ fehler: boolean, text: string } | null} */ (null));
   if (ARCHIV_ENTFERNEN_FREIGEGEBEN !== true) return null;
   const antrag = istObjekt(m.einstellungen) && istObjekt(m.einstellungen[ARCHIV_ANTRAG_FELD]) ? m.einstellungen[ARCHIV_ANTRAG_FELD] : null;
-  return h(BereichsArchivVierAugen, { m, ich, paket, grund, ablageBestaetigt: ablage, pruefungBestaetigt: pruefung, meldung,
+  const schrittAusfuehren = async (fn) => {
+    if (laeuft) return;
+    setLaeuft(true);
+    try { await fn(); } finally { setLaeuft(false); }
+  };
+  return h(BereichsArchivVierAugen, { m, ich, paket, grund, ablageBestaetigt: ablage, pruefungBestaetigt: pruefung, laeuft, meldung,
     aufGrund: setGrund, aufAblage: setAblage, aufPruefung: setPruefung,
-    aufAntrag: async () => {
+    aufAntrag: () => schrittAusfuehren(async () => {
       const r = await bereichsArchivAntragStellen(paket, { grund, bestaetigt: ablage });
       setMeldung(r.ok ? { fehler: false, text: "Antrag gestellt. Bitte die Ansicht neu laden." } : { fehler: true, text: r.grund });
-    },
-    aufBestaetigen: async () => {
+    }),
+    aufBestaetigen: () => schrittAusfuehren(async () => {
       const r = await bereichsArchivAntragBestaetigen(antrag, { bestaetigt: pruefung });
       setMeldung(r.ok ? { fehler: false, text: `${r.archiviert} Einträge entfernt. Bitte die Ansicht neu laden.` } : { fehler: true, text: r.grund });
-    },
-    aufZurueckziehen: async () => {
+    }),
+    aufZurueckziehen: () => schrittAusfuehren(async () => {
       try {
         await bereichsArchivSchrittSenden({ schritt: "zurueckziehen", antragId: antrag && antrag.id });
         setMeldung({ fehler: false, text: "Antrag zurückgezogen. Bitte die Ansicht neu laden." });
       } catch (x) { setMeldung({ fehler: true, text: (x && x.message) || "Zurückziehen fehlgeschlagen." }); }
-    } });
+    }) });
 }

@@ -39,6 +39,7 @@ import { sitzungsRaumTor } from "../lib/loeschbuch.mjs";
 import { eigenerMandant, darf, wirksameRolle } from "../lib/rechte.mjs";
 import { herkunftErlaubt } from "../lib/schutz.mjs";
 import { zuTief, zuTiefRumpf } from "../lib/rumpftiefe.mjs";
+import { qaBetreiberRaum } from "../lib/qa-raum.mjs";
 import {
   AKTUELLE_PREISVERSION,
   preisversion,
@@ -68,7 +69,39 @@ const LOCK_KEY = (id) => `einrichtungszugriff:lock:${id}`;
 const VERBOTENE_SCHLUESSEL = new Set(["__proto__", "constructor", "prototype"]);
 const ID_MUSTER = /^ez-[a-f0-9]{16,32}$/;
 const DATUM_MUSTER = /^\d{4}-\d{2}-\d{2}$/;
+const DATUM_DE_MUSTER = /^(\d{2})\.(\d{2})\.(\d{4})$/;
 const EMAIL_MUSTER = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+
+/**
+ * Validiert ein ISO-Kalenderdatum (`YYYY-MM-DD`) echt kalendarisch (inkl. Schaltjahre).
+ * @param {string} s
+ * @returns {boolean}
+ */
+export function istGueltigesDatum(s) {
+  if (typeof s !== "string" || !DATUM_MUSTER.test(s)) return false;
+  const [y, m, d] = s.split("-").map(Number);
+  if (m < 1 || m > 12 || d < 1 || d > 31) return false;
+  const dt = new Date(Date.UTC(y, m - 1, d));
+  return dt.getUTCFullYear() === y && dt.getUTCMonth() === m - 1 && dt.getUTCDate() === d;
+}
+
+/**
+ * Normalisiert `YYYY-MM-DD` oder deutsches `DD.MM.YYYY` auf kanonisches `YYYY-MM-DD`.
+ * Liefert `""` bei ungültigem Format oder nicht existierendem Kalenderdatum (z. B. `2025-02-29`).
+ * @param {string} roh
+ * @returns {string}
+ */
+export function datumNormalisieren(roh) {
+  const s = String(roh || "").trim();
+  if (!s) return "";
+  if (DATUM_MUSTER.test(s)) return istGueltigesDatum(s) ? s : "";
+  const de = DATUM_DE_MUSTER.exec(s);
+  if (de) {
+    const iso = `${de[3]}-${de[2]}-${de[1]}`;
+    return istGueltigesDatum(iso) ? iso : "";
+  }
+  return "";
+}
 
 /* Injizierbare Uhr für deterministische Tests — niemals über HTTP veränderbar. */
 let uhrFn = () => Date.now();
@@ -106,26 +139,27 @@ const normSchluessel = (s) =>
     .replace(/[^a-z0-9äöüß]+/g, "")
     .trim();
 
-const normWert = (s) => String(s || "").trim().toLowerCase().replace(/\s+/g, " ");
+const normWert = (s) =>
+  String(s || "").normalize("NFC").replaceAll("\u00A0", " ").trim().toLowerCase().replace(/\s+/g, " ");
 
 /**
- * CSV-/Tabellen-Formelschutz: neutralisiert gefährliche Präfixe (=, +, -, @, Tab, CR),
- * damit importierte oder exportierte Zellen in Excel/LibreOffice niemals als Formel
- * ausgeführt werden können.
+ * CSV-/Tabellen-Formelschutz: neutralisiert gefährliche Präfixe (=, +, -, @, Tab, CR, LF)
+ * auch nach führenden Leer-/Steuer-/NBSP-Zeichen, damit importierte oder exportierte Zellen
+ * in Excel/LibreOffice niemals als Formel ausgeführt werden können.
  * Gibt { wert, neutralisiert } zurück.
  */
 export function formelSchuetzen(roh, { negativZahlErlaubt = false } = {}) {
   const s = roh === null || roh === undefined ? "" : String(roh).replaceAll("\0", "");
   if (!s) return { wert: "", neutralisiert: false };
-  const trimLinks = s.replace(/^ +/, "");
+  const trimLinks = s.replace(/^[ \t\r\n\u00A0]+/, "");
   const erstes = trimLinks[0];
   if (!erstes) return { wert: s.trim(), neutralisiert: false };
   if (negativZahlErlaubt && /^-\d+(?:[.,]\d+)?$/.test(trimLinks.trim())) {
     return { wert: trimLinks.trim(), neutralisiert: false };
   }
-  if (erstes === "=" || erstes === "+" || erstes === "-" || erstes === "@" || erstes === "\t" || erstes === "\r"
-    || s[0] === "\t" || s[0] === "\r") {
-    return { wert: `'${trimLinks.trim()}`, neutralisiert: true };
+  if (erstes === "=" || erstes === "+" || erstes === "-" || erstes === "@"
+    || s[0] === "\t" || s[0] === "\r" || s[0] === "\n") {
+    return { wert: `'${textBereinigen(trimLinks)}`, neutralisiert: true };
   }
   return { wert: textBereinigen(s), neutralisiert: false };
 }
@@ -141,42 +175,38 @@ function sauberesObjekt(roh) {
   return aus;
 }
 
-/** RFC-4180-naher CSV-Parser mit automatischer Trennzeichenerkennung (;, ,, \t). */
+/** RFC-4180-konformer Ein-Pass-CSV-Parser mit automatischer Trennzeichenerkennung (;, ,, \t). */
 export function csvParsen(rohText) {
   const text = String(rohText || "").replace(/^\uFEFF/, "");
-  const zeilenText = [];
-  let aktuell = "";
-  let inAnf = false;
+
+  // Erste nicht-leere Kopfzeile bestimmen, um das Trennzeichen sicher zu erkennen.
+  let ersteZeile = "";
+  let anfScan = false;
   for (let i = 0; i < text.length; i++) {
     const ch = text[i];
     if (ch === "\"") {
-      if (inAnf && text[i + 1] === "\"") {
-        aktuell += "\"";
-        i++;
-      } else {
-        inAnf = !inAnf;
-      }
+      if (anfScan && text[i + 1] === "\"") i++;
+      else anfScan = !anfScan;
+      ersteZeile += ch;
       continue;
     }
-    if ((ch === "\n" || ch === "\r") && !inAnf) {
+    if ((ch === "\n" || ch === "\r") && !anfScan) {
       if (ch === "\r" && text[i + 1] === "\n") i++;
-      if (aktuell.trim().length > 0) zeilenText.push(aktuell);
-      aktuell = "";
-      if (zeilenText.length > MAX_ZEILEN + 1) throw new Error(`Maximale Zeilenanzahl (${MAX_ZEILEN}) überschritten.`);
+      if (ersteZeile.trim().length > 0) break;
+      ersteZeile = "";
       continue;
     }
-    aktuell += ch;
+    ersteZeile += ch;
   }
-  if (aktuell.trim().length > 0) zeilenText.push(aktuell);
-  if (zeilenText.length < 2) throw new Error("CSV-Datei benötigt eine Kopfzeile und mindestens eine Datenzeile.");
-
-  const erste = zeilenText[0];
   const zaehle = (t) => {
     let n = 0;
     let anf = false;
-    for (let i = 0; i < erste.length; i++) {
-      if (erste[i] === "\"") anf = !anf;
-      else if (erste[i] === t && !anf) n++;
+    for (let i = 0; i < ersteZeile.length; i++) {
+      const ch = ersteZeile[i];
+      if (ch === "\"") {
+        if (anf && ersteZeile[i + 1] === "\"") i++;
+        else anf = !anf;
+      } else if (ch === t && !anf) n++;
     }
     return n;
   };
@@ -187,36 +217,61 @@ export function csvParsen(rohText) {
   ].sort((a, b) => b[1] - a[1]);
   const trenner = kandidaten[0][1] > 0 ? kandidaten[0][0] : ";";
 
-  const spaltenTeilen = (zeile) => {
-    const felder = [];
-    let feld = "";
-    let anf = false;
-    for (let i = 0; i < zeile.length; i++) {
-      const ch = zeile[i];
-      if (ch === "\"") {
-        if (anf && zeile[i + 1] === "\"") {
-          feld += "\"";
-          i++;
-        } else {
-          anf = !anf;
-        }
-        continue;
-      }
-      if (ch === trenner && !anf) {
-        felder.push(feld);
-        feld = "";
-        continue;
-      }
-      feld += ch;
-    }
+  // Ein-Pass-Parsing bewahrt zitierte Trennzeichen, Zeilenumbrüche und ""-Escapes verlustfrei.
+  const rohZeilen = [];
+  let felder = [];
+  let feld = "";
+  let inAnf = false;
+  let feldZitiert = false;
+
+  const zeileAbschliessen = () => {
     felder.push(feld);
-    return felder;
+    if (felder.some((f) => String(f || "").trim().length > 0)) {
+      rohZeilen.push(felder);
+    }
+    felder = [];
+    feld = "";
+    feldZitiert = false;
+    if (rohZeilen.length > MAX_ZEILEN + 1) {
+      throw new Error(`Maximale Zeilenanzahl (${MAX_ZEILEN}) überschritten.`);
+    }
   };
 
-  const kopf = spaltenTeilen(zeilenText[0]).map((k) => normSchluessel(k));
+  for (let i = 0; i < text.length; i++) {
+    const ch = text[i];
+    if (ch === "\"") {
+      if (inAnf && text[i + 1] === "\"") {
+        feld += "\"";
+        i++;
+      } else {
+        inAnf = !inAnf;
+        feldZitiert = true;
+      }
+      continue;
+    }
+    if (ch === trenner && !inAnf) {
+      felder.push(feld);
+      feld = "";
+      feldZitiert = false;
+      continue;
+    }
+    if ((ch === "\n" || ch === "\r") && !inAnf) {
+      if (ch === "\r" && text[i + 1] === "\n") i++;
+      zeileAbschliessen();
+      continue;
+    }
+    feld += ch;
+  }
+  if (inAnf) throw new Error("CSV-Datei enthält ein nicht geschlossenes Anführungszeichen.");
+  if (feld.length > 0 || felder.length > 0 || feldZitiert) {
+    zeileAbschliessen();
+  }
+  if (rohZeilen.length < 2) throw new Error("CSV-Datei benötigt eine Kopfzeile und mindestens eine Datenzeile.");
+
+  const kopf = rohZeilen[0].map((k) => normSchluessel(k));
   const daten = [];
-  for (let i = 1; i < zeilenText.length; i++) {
-    const zellen = spaltenTeilen(zeilenText[i]);
+  for (let i = 1; i < rohZeilen.length; i++) {
+    const zellen = rohZeilen[i];
     const eintrag = {};
     for (let j = 0; j < kopf.length; j++) {
       const k = kopf[j];
@@ -225,6 +280,7 @@ export function csvParsen(rohText) {
     }
     daten.push(eintrag);
   }
+  if (!daten.length) throw new Error("CSV-Datei enthält keine Datenzeilen.");
   return daten;
 }
 
@@ -242,7 +298,7 @@ function feldAus(obj, aliasse) {
 }
 
 /** Roh-Upload (CSV oder JSON) sicher parsen und als Roh-Objektliste liefern. */
-function uploadParsen(body) {
+export function uploadParsen(body) {
   const formatRaw = textBereinigen(body.format || "", 16).toLowerCase();
   const inhalt = body.inhalt;
   const dateiname = formelSchuetzen(textBereinigen(body.dateiname || "upload", 120)).wert;
@@ -269,7 +325,7 @@ function uploadParsen(body) {
     if (Buffer.byteLength(rohBytes, "utf8") > MAX_UPLOAD_BYTES) {
       throw new Error(`Dateigröße überschreitet das Limit von ${MAX_UPLOAD_BYTES} Bytes.`);
     }
-    const trim = inhalt.trim();
+    const trim = inhalt.replace(/^\uFEFF/, "").trim();
     if (!format) format = trim.startsWith("[") || trim.startsWith("{") ? "json" : "csv";
     if (format === "json") {
       let parsed;
@@ -285,8 +341,12 @@ function uploadParsen(body) {
           ? parsed.daten
           : parsed && typeof parsed === "object" && Array.isArray(parsed.zeilen)
             ? parsed.zeilen
-            : null;
-      if (!liste) throw new Error("JSON muss ein Array von Datensätzen sein (oder { daten: [...] }).");
+            : parsed && typeof parsed === "object" && Array.isArray(parsed.datensaetze)
+              ? parsed.datensaetze
+              : parsed && typeof parsed === "object" && Array.isArray(parsed.eintraege)
+                ? parsed.eintraege
+                : null;
+      if (!liste) throw new Error("JSON muss ein Array von Datensätzen sein (oder { daten|zeilen|datensaetze|eintraege: [...] }).");
       if (liste.length > MAX_ZEILEN) throw new Error(`Maximale Zeilenanzahl (${MAX_ZEILEN}) überschritten.`);
       daten = liste.map((x) => {
         const o = sauberesObjekt(x);
@@ -334,7 +394,7 @@ function personalNormalisieren(daten) {
       ? Number(stundenRoh)
       : 40;
     const eintrittRoh = s(["eintritt", "eintrittsdatum", "start"]);
-    const eintritt = DATUM_MUSTER.test(eintrittRoh) ? eintrittRoh : "";
+    const eintritt = datumNormalisieren(eintrittRoh);
 
     return {
       key: `p${idx + 1}`,
@@ -349,6 +409,7 @@ function personalNormalisieren(daten) {
       schichtmodell,
       wochenstunden,
       eintritt,
+      ...(eintrittRoh && !eintritt ? { eintrittUngueltig: eintrittRoh } : {}),
       ausgeschlossen: false,
       formelWarnung: warnung,
       korrigiert: false,
@@ -374,6 +435,7 @@ function schichtplanNormalisieren(daten) {
     const email = s(["email", "mail", "e-mail"]);
     const name = s(["name", "mitarbeiter", "person", "nachname"]);
     const datumRoh = s(["datum", "tag", "date"]);
+    const datum = datumNormalisieren(datumRoh) || datumRoh;
     const dienst = s(["dienst", "schicht", "schichtcode", "code", "typ"]);
     const schichtmodell = s(["schichtmodell", "modell", "zyklus"]);
     const einheit = s(["einheit", "abteilung", "team", "bereich"]);
@@ -383,7 +445,7 @@ function schichtplanNormalisieren(daten) {
       personalnummer: pnr,
       email,
       name,
-      datum: datumRoh,
+      datum,
       dienst,
       schichtmodell,
       einheit,
@@ -490,6 +552,15 @@ export function konflikteErkennen(vorgang, mandant) {
       }
     }
 
+    if (!normWert(p.vorname) || !normWert(p.nachname)) {
+      konflikte.push({
+        typ: "fehlende_zuordnung",
+        schwere: "fehler",
+        quelle: "personal",
+        key: p.key,
+        nachricht: `Zeile ${p.key}: Vor- oder Nachname fehlt.`,
+      });
+    }
     if (vollname) {
       if (nameMap.has(vollname)) {
         konflikte.push({
@@ -512,13 +583,15 @@ export function konflikteErkennen(vorgang, mandant) {
           nachricht: `Name „${p.vorname} ${p.nachname}“ existiert bereits im Betrieb.`,
         });
       }
-    } else {
+    }
+
+    if (p.eintrittUngueltig) {
       konflikte.push({
-        typ: "fehlende_zuordnung",
-        schwere: "fehler",
+        typ: "ungueltiges_datum",
+        schwere: "warnung",
         quelle: "personal",
         key: p.key,
-        nachricht: `Zeile ${p.key}: Vor- oder Nachname fehlt.`,
+        nachricht: `Zeile ${p.key}: Ungültiges Eintrittsdatum „${p.eintrittUngueltig}“ (erwartet JJJJ-MM-TT oder TT.MM.JJJJ).`,
       });
     }
 
@@ -590,13 +663,13 @@ export function konflikteErkennen(vorgang, mandant) {
         nachricht: `Schichtzeile ${s.key}: Schichtmodell fehlt.`,
       });
     }
-    if (!DATUM_MUSTER.test(s.datum)) {
+    if (!istGueltigesDatum(s.datum)) {
       konflikte.push({
         typ: "fehlende_zuordnung",
         schwere: "fehler",
         quelle: "schichtplan",
         key: s.key,
-        nachricht: `Schichtzeile ${s.key}: Ungültiges oder fehlendes Datum (erwartet JJJJ-MM-TT).`,
+        nachricht: `Schichtzeile ${s.key}: Ungültiges oder fehlendes Datum „${s.datum || "leer"}“ (erwartet JJJJ-MM-TT oder TT.MM.JJJJ).`,
       });
     }
   }
@@ -900,6 +973,7 @@ async function sitzungPruefen(req, store) {
       ok: true,
       sitzung: s,
       istBetreiber: true,
+      raum: qaBetreiberRaum(s),
       wer: { art: "betreiber", name: textBereinigen(s.name || "Betreiber", 80), rolle: "betreiber" },
     };
   }
@@ -929,7 +1003,9 @@ async function sitzungPruefen(req, store) {
 
 /** Strikte Mandantentrennung: Kunde sieht/ändert ausschließlich Anfragen des eigenen Mandanten. */
 function darfVorgangSehen(auth, vorgang) {
-  if (auth.istBetreiber) return true;
+  if (auth.istBetreiber) {
+    return !auth.raum || String(vorgang.raum) === String(auth.raum);
+  }
   return String(vorgang.raum) === String(auth.raum) && String(vorgang.mandantId) === String(auth.mandantId);
 }
 
@@ -998,6 +1074,9 @@ export default async function handler(req) {
     const umfangSauber = textBereinigen(umfang || "Personal, Schichtplan, Rollenentwurf", 300);
     if (!zielRaum || !zielMandantId || grundSauber.length < 3) {
       return fehlerAntwort(422, "ANGABEN_FEHLEN", "Bitte Mandant, Raum und einen Grund (mind. 3 Zeichen) angeben.");
+    }
+    if (auth.istBetreiber && auth.raum && zielRaum !== auth.raum) {
+      return fehlerAntwort(403, "RAUM_GESPERRT", "Dieser Betreiberzugang ist auf seinen eigenen Datenraum begrenzt.");
     }
     const { mandant } = await mandantAusRaum(store, zielRaum, zielMandantId);
     if (!mandant) return fehlerAntwort(404, "MANDANT_NICHT_GEFUNDEN", "Mandant wurde in diesem Datenraum nicht gefunden.");
@@ -1171,6 +1250,9 @@ export default async function handler(req) {
     return unterRaumsperre(LOCK_KEY(id), async () => {
       let v = await vorgangLesen(store, id);
       if (!v) return fehlerAntwort(404, "NICHT_GEFUNDEN", "Einrichtungsvorgang nicht gefunden.");
+      if (auth.raum && String(v.raum) !== auth.raum) {
+        return fehlerAntwort(403, "RAUM_GESPERRT", "Dieser Betreiberzugang ist auf seinen eigenen Datenraum begrenzt.");
+      }
       v = await ablaufPruefen(store, v);
       const sperre = betreiberZugriffPruefen(v);
       if (sperre) return sperre;
@@ -1220,6 +1302,9 @@ export default async function handler(req) {
     return unterRaumsperre(LOCK_KEY(id), async () => {
       let v = await vorgangLesen(store, id);
       if (!v) return fehlerAntwort(404, "NICHT_GEFUNDEN", "Einrichtungsvorgang nicht gefunden.");
+      if (auth.raum && String(v.raum) !== auth.raum) {
+        return fehlerAntwort(403, "RAUM_GESPERRT", "Dieser Betreiberzugang ist auf seinen eigenen Datenraum begrenzt.");
+      }
       v = await ablaufPruefen(store, v);
       const sperre = betreiberZugriffPruefen(v);
       if (sperre) return sperre;
@@ -1266,6 +1351,9 @@ export default async function handler(req) {
     return unterRaumsperre(LOCK_KEY(id), async () => {
       let v = await vorgangLesen(store, id);
       if (!v) return fehlerAntwort(404, "NICHT_GEFUNDEN", "Einrichtungsvorgang nicht gefunden.");
+      if (auth.raum && String(v.raum) !== auth.raum) {
+        return fehlerAntwort(403, "RAUM_GESPERRT", "Dieser Betreiberzugang ist auf seinen eigenen Datenraum begrenzt.");
+      }
       v = await ablaufPruefen(store, v);
       const sperre = betreiberZugriffPruefen(v);
       if (sperre) return sperre;
@@ -1306,6 +1394,9 @@ export default async function handler(req) {
     return unterRaumsperre(LOCK_KEY(id), async () => {
       let v = await vorgangLesen(store, id);
       if (!v) return fehlerAntwort(404, "NICHT_GEFUNDEN", "Einrichtungsvorgang nicht gefunden.");
+      if (auth.raum && String(v.raum) !== auth.raum) {
+        return fehlerAntwort(403, "RAUM_GESPERRT", "Dieser Betreiberzugang ist auf seinen eigenen Datenraum begrenzt.");
+      }
       v = await ablaufPruefen(store, v);
       const sperre = betreiberZugriffPruefen(v);
       if (sperre) return sperre;

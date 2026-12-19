@@ -15,6 +15,8 @@ import { C } from "../farben.js";
 import { H1, Card, CardHead, Pill, Btn, Inp, Sel, Field, Leer, Kpi, KpiRow } from "../ui/bausteine.jsx";
 import { eur } from "../lib/format.js";
 import { NUM } from "../ui/thema.js";
+import { Scrollbereich } from "../ui/scrollbereich.jsx";
+import "../crystal15/betreiber-mobil.css";
 import {
   einrichtungszugriffListe,
   einrichtungszugriffDetail,
@@ -230,7 +232,7 @@ export function Einrichtungszugriff({ modus = "kunde", sitz, db }) {
   const fehlerAnzahl = konflikte.filter((k) => k.schwere === "fehler").length;
 
   return (
-    <div style={{ display: "grid", gap: 18 }}>
+    <div className="c15-einr-seite">
       <H1
         rubrik={istBetreiber ? "Betreiber" : "Verwaltung"}
         sub={
@@ -251,7 +253,7 @@ export function Einrichtungszugriff({ modus = "kunde", sitz, db }) {
         </Card>
       )}
       {meldung && (
-        <Card role="status" style={{ padding: "14px 20px", borderColor: C.ok, background: C.okLight }}>
+        <Card role="status" aria-live="polite" style={{ padding: "14px 20px", borderColor: C.ok, background: C.okLight }}>
           <div style={{ fontSize: 13.5, color: C.ok, fontWeight: 600 }}>{meldung}</div>
         </Card>
       )}
@@ -261,7 +263,7 @@ export function Einrichtungszugriff({ modus = "kunde", sitz, db }) {
         <div style={{ fontSize: 12, fontWeight: 600, color: C.dim, marginBottom: 10 }}>
           Ablauf (Schritte 1–16)
         </div>
-        <div style={{ display: "flex", flexWrap: "wrap", gap: 6 }}>
+        <div className="c15-einr-schritte">
           {SCHRITTE.map((name, idx) => {
             const nr = idx + 1;
             const erledigt = detail && nr < aktiverSchritt;
@@ -290,7 +292,7 @@ export function Einrichtungszugriff({ modus = "kunde", sitz, db }) {
       {istBetreiber && (
         <Card>
           <CardHead>1. Einrichtung anfragen</CardHead>
-          <div style={{ padding: "18px 24px", display: "grid", gap: 12, gridTemplateColumns: "repeat(auto-fit, minmax(220px, 1fr))" }}>
+          <div className="c15-einr-anfrage-grid">
             <Field label="Datenraum">
               <Inp
                 aria-label="Datenraum"
@@ -373,15 +375,15 @@ export function Einrichtungszugriff({ modus = "kunde", sitz, db }) {
             }
           />
         ) : (
-          <div style={{ overflowX: "auto" }}>
-            <table style={{ width: "100%", borderCollapse: "collapse", fontSize: 13.5 }}>
+          <Scrollbereich label="Einrichtungsanfragen, Übersicht der Vorgänge">
+            <table className="c15-einr-tabelle" style={{ width: "100%", borderCollapse: "collapse", fontSize: 13.5 }}>
               <thead>
                 <tr style={{ borderBottom: `1px solid ${C.lineSoft}`, textAlign: "left", color: C.dim }}>
-                  <th style={{ padding: "12px 20px" }}>Mandant</th>
-                  <th style={{ padding: "12px 12px" }}>Grund</th>
-                  <th style={{ padding: "12px 12px" }}>Status</th>
-                  <th style={{ padding: "12px 12px" }}>Restzeit</th>
-                  <th style={{ padding: "12px 20px", textAlign: "right" }}>Aktion</th>
+                  <th scope="col" style={{ padding: "12px 20px" }}>Mandant</th>
+                  <th scope="col" style={{ padding: "12px 12px" }}>Grund</th>
+                  <th scope="col" style={{ padding: "12px 12px" }}>Status</th>
+                  <th scope="col" style={{ padding: "12px 12px" }}>Restzeit</th>
+                  <th scope="col" style={{ padding: "12px 20px", textAlign: "right" }}>Aktion</th>
                 </tr>
               </thead>
               <tbody>
@@ -415,7 +417,7 @@ export function Einrichtungszugriff({ modus = "kunde", sitz, db }) {
                 })}
               </tbody>
             </table>
-          </div>
+          </Scrollbereich>
         )}
       </Card>
 
@@ -492,7 +494,7 @@ export function Einrichtungszugriff({ modus = "kunde", sitz, db }) {
                   </div>
                 )}
                 <div style={{ display: "flex", gap: 12, flexWrap: "wrap", alignItems: "flex-end" }}>
-                  <div style={{ flex: "1 1 240px" }}>
+                  <div className="c15-einr-flex">
                     <Field label="Grund für Widerruf (optional)">
                       <Inp
                         aria-label="Widerrufsgrund"
@@ -520,7 +522,7 @@ export function Einrichtungszugriff({ modus = "kunde", sitz, db }) {
 
           {/* Betreiber: Uploads (Schritte 6 & 7) */}
           {istBetreiber && detail.zugriffAktiv && (
-            <div style={{ display: "grid", gap: 18, gridTemplateColumns: "repeat(auto-fit, minmax(300px, 1fr))" }}>
+            <div className="c15-einr-uploads">
               <Card>
                 <CardHead right={<Pill size="sm">CSV / JSON</Pill>}>6. Personaldatei hochladen</CardHead>
                 <div style={{ padding: "16px 24px", display: "grid", gap: 12 }}>
@@ -637,18 +639,18 @@ export function Einrichtungszugriff({ modus = "kunde", sitz, db }) {
               >
                 {istBetreiber ? "8. Rollenentwurf" : "12. Entwurf prüfen & bearbeiten"}
               </CardHead>
-              <div style={{ overflowX: "auto" }}>
-                <table style={{ width: "100%", borderCollapse: "collapse", fontSize: 13 }}>
+              <Scrollbereich label="Einrichtungszugriff, Personal- und Rollenentwurf">
+                <table className="c15-einr-tabelle" style={{ width: "100%", borderCollapse: "collapse", fontSize: 13 }}>
                   <thead>
                     <tr style={{ borderBottom: `1px solid ${C.lineSoft}`, textAlign: "left", color: C.dim }}>
-                      <th style={{ padding: "10px 16px" }}>Key</th>
-                      <th style={{ padding: "10px 10px" }}>PNr</th>
-                      <th style={{ padding: "10px 10px" }}>Name</th>
-                      <th style={{ padding: "10px 10px" }}>E-Mail</th>
-                      <th style={{ padding: "10px 10px" }}>Einheit</th>
-                      <th style={{ padding: "10px 10px" }}>Modell</th>
-                      <th style={{ padding: "10px 10px" }}>Rolle</th>
-                      {!istBetreiber && detail.status !== "uebernommen" && <th style={{ padding: "10px 16px" }}>Status</th>}
+                      <th scope="col" style={{ padding: "10px 16px" }}>Key</th>
+                      <th scope="col" style={{ padding: "10px 10px" }}>PNr</th>
+                      <th scope="col" style={{ padding: "10px 10px" }}>Name</th>
+                      <th scope="col" style={{ padding: "10px 10px" }}>E-Mail</th>
+                      <th scope="col" style={{ padding: "10px 10px" }}>Einheit</th>
+                      <th scope="col" style={{ padding: "10px 10px" }}>Modell</th>
+                      <th scope="col" style={{ padding: "10px 10px" }}>Rolle</th>
+                      {!istBetreiber && detail.status !== "uebernommen" && <th scope="col" style={{ padding: "10px 16px" }}>Status</th>}
                     </tr>
                   </thead>
                   <tbody>
@@ -725,7 +727,7 @@ export function Einrichtungszugriff({ modus = "kunde", sitz, db }) {
                     ))}
                   </tbody>
                 </table>
-              </div>
+              </Scrollbereich>
             </Card>
           )}
 
@@ -740,14 +742,14 @@ export function Einrichtungszugriff({ modus = "kunde", sitz, db }) {
                   Keine Konflikte oder Dubletten erkannt.
                 </div>
               ) : (
-                <div style={{ overflowX: "auto" }}>
-                  <table style={{ width: "100%", borderCollapse: "collapse", fontSize: 13 }}>
+                <Scrollbereich label="Einrichtungszugriff, Konflikte und Dubletten">
+                  <table className="c15-einr-tabelle" style={{ width: "100%", borderCollapse: "collapse", fontSize: 13 }}>
                     <thead>
                       <tr style={{ borderBottom: `1px solid ${C.lineSoft}`, textAlign: "left", color: C.dim }}>
-                        <th style={{ padding: "10px 20px" }}>Typ</th>
-                        <th style={{ padding: "10px 12px" }}>Schwere</th>
-                        <th style={{ padding: "10px 12px" }}>Quelle</th>
-                        <th style={{ padding: "10px 20px" }}>Hinweis</th>
+                        <th scope="col" style={{ padding: "10px 20px" }}>Typ</th>
+                        <th scope="col" style={{ padding: "10px 12px" }}>Schwere</th>
+                        <th scope="col" style={{ padding: "10px 12px" }}>Quelle</th>
+                        <th scope="col" style={{ padding: "10px 20px" }}>Hinweis</th>
                       </tr>
                     </thead>
                     <tbody>
@@ -763,7 +765,7 @@ export function Einrichtungszugriff({ modus = "kunde", sitz, db }) {
                       ))}
                     </tbody>
                   </table>
-                </div>
+                </Scrollbereich>
               )}
             </Card>
           )}
@@ -885,16 +887,16 @@ export function Einrichtungszugriff({ modus = "kunde", sitz, db }) {
             {(!detail.audit || detail.audit.length === 0) ? (
               <div style={{ padding: "16px 24px", fontSize: 13, color: C.dim }}>Noch keine Einträge.</div>
             ) : (
-              <div style={{ overflowX: "auto" }}>
-                <table style={{ width: "100%", borderCollapse: "collapse", fontSize: 13 }}>
+              <Scrollbereich label="Einrichtungszugriff, unveränderliches Audit-Protokoll">
+                <table className="c15-einr-tabelle" style={{ width: "100%", borderCollapse: "collapse", fontSize: 13 }}>
                   <thead>
                     <tr style={{ borderBottom: `1px solid ${C.lineSoft}`, textAlign: "left", color: C.dim }}>
-                      <th style={{ padding: "10px 16px" }}>Nr.</th>
-                      <th style={{ padding: "10px 12px" }}>Zeitpunkt</th>
-                      <th style={{ padding: "10px 12px" }}>Wer</th>
-                      <th style={{ padding: "10px 12px" }}>Aktion</th>
-                      <th style={{ padding: "10px 12px" }}>Anzahl</th>
-                      <th style={{ padding: "10px 16px" }}>Hinweis</th>
+                      <th scope="col" style={{ padding: "10px 16px" }}>Nr.</th>
+                      <th scope="col" style={{ padding: "10px 12px" }}>Zeitpunkt</th>
+                      <th scope="col" style={{ padding: "10px 12px" }}>Wer</th>
+                      <th scope="col" style={{ padding: "10px 12px" }}>Aktion</th>
+                      <th scope="col" style={{ padding: "10px 12px" }}>Anzahl</th>
+                      <th scope="col" style={{ padding: "10px 16px" }}>Hinweis</th>
                     </tr>
                   </thead>
                   <tbody>
@@ -910,7 +912,7 @@ export function Einrichtungszugriff({ modus = "kunde", sitz, db }) {
                     ))}
                   </tbody>
                 </table>
-              </div>
+              </Scrollbereich>
             )}
           </Card>
         </>

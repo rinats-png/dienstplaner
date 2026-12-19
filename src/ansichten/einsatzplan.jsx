@@ -107,7 +107,7 @@ export function Einsatzplan({ sitz, ym, setYm, akt, oeffnePerson }) {
 
       {sperre && (
         <div style={{ display: "flex", gap: 10, alignItems: "baseline", flexWrap: "wrap", marginBottom: 14 }}>
-          <p id={SPERRE_HINWEIS} style={{ margin: 0, fontSize: 13.5, lineHeight: 1.55, color: C.danger, maxWidth: "80ch" }}>
+          <p id={SPERRE_HINWEIS} role="alert" style={{ margin: 0, fontSize: 13.5, lineHeight: 1.55, color: C.danger, maxWidth: "80ch" }}>
             <strong>Nicht gespeichert{sperrPerson ? ` — ${sperrPerson.nachname}, ${sperrPerson.vorname}` : ""}
               {sperrZiel ? ` am ${fKurz(sperrZiel.datum)}` : ""}:</strong> {sperre.text} Ändere {sperrSchluessel ? "die markierte" : "diese"} Einteilung
             oder nimm sie zurück. Deine übrigen Eingaben bleiben erhalten und werden beim nächsten Speichern mitgenommen.</p>
@@ -122,14 +122,14 @@ export function Einsatzplan({ sitz, ym, setYm, akt, oeffnePerson }) {
         <Scrollbereich label="Personaleinsatz, Tabelle mit allen Tagen des Monats">
         <table className="einsatz-stapel" style={{ borderCollapse: "collapse", width: "100%", minWidth: 1060, "--einsatz-versatz": dow(planVon) }}>
           <thead><tr>
-            <th style={{ position: "sticky", left: 0, background: C.flaeche, zIndex: 2, textAlign: "left",
+            <th scope="col" style={{ position: "sticky", left: 0, background: C.flaeche, zIndex: 2, textAlign: "left",
               padding: "15px 20px", borderBottom: `1px solid ${C.lineSoft}`, minWidth: 200 }}><Lab>Person</Lab></th>
             {tage.map((d) => { const fei = feiertag(d, m.bundesland);
-              return (<th key={d} style={{ padding: "9px 0 8px", borderBottom: `1px solid ${C.lineSoft}`, minWidth: 29,
+              return (<th key={d} scope="col" style={{ padding: "9px 0 8px", borderBottom: `1px solid ${C.lineSoft}`, minWidth: 29,
                 background: d === d0 ? C.accentLight : fei ? C.dangerLight : dow(d) >= 5 ? C.flaecheStill : "transparent" }}>
                 <div style={{ fontSize: 9.5, color: C.dimmer }}>{DOW[dow(d)]}</div>
                 <div style={{ fontSize: 12, color: d === d0 ? C.accent : C.dim, fontWeight: 500, ...NUM }}>{pad(pISO(d).getDate())}</div></th>); })}
-            <th style={{ padding: "9px 16px", borderBottom: `1px solid ${C.lineSoft}`, borderLeft: `1px solid ${C.lineSoft}` }}><Lab>Ist/Soll</Lab></th>
+            <th scope="col" style={{ padding: "9px 16px", borderBottom: `1px solid ${C.lineSoft}`, borderLeft: `1px solid ${C.lineSoft}` }}><Lab>Ist/Soll</Lab></th>
           </tr></thead>
           <tbody>{leute.map((p) => {
             const ist = istStunden(m, p, ym), soll = sollStunden(m, p, ym);

@@ -55,10 +55,10 @@ export const NEU_SEIT_BASIS_W107 = Object.freeze({
  *  Summe der zehn ohne konto.jsx ist 120. Ein Abbau senkt den Wert hier mit Begründung, ein Zuwachs ist rot. */
 export const INLINE_STIL_W107 = Object.freeze({
   "src/ansichten/anheftungen.jsx": 0,
-  "src/ansichten/betreibergrosskunden.jsx": 111,   // W62-W65 Sammelintegration (19.12.2026): 0 Farb-/Formliterale, nur C.*/var(--v4-*)
+  "src/ansichten/betreibergrosskunden.jsx": 103,   // W69-TELEFON-BETREIBER-WP21 (19.12.2026): −8, Mobil-/Strukturregeln in src/crystal15/betreiber-mobil.css (vorher 111)
   "src/ansichten/betreibermeldungen.jsx": 13,   // Nr. 32/33 (13.12.2026): Ansicht „Meldungen“, nur vorhandene Bausteine und C.*
   "src/ansichten/betreiberrabatte.jsx": 0,   // W62-W65 Sammelintegration (19.12.2026): Styles in src/crystal15/rabatte.css
-  "src/ansichten/einrichtungszugriff.jsx": 100,   // W62-W65 Sammelintegration (19.12.2026): 0 Farb-/Formliterale, nur C.*/var(--v4-*)
+  "src/ansichten/einrichtungszugriff.jsx": 91,   // W69-TELEFON-BETREIBER-WP21 (19.12.2026): −9, 4× Scrollbereich & src/crystal15/betreiber-mobil.css (vorher 100)
   "src/ansichten/arbeitszeitverteilung.jsx": 17,   // Arbeitszeitverteilung (12.12.2026), neue Karte der Personalakte; +2 Vorschlag Urlaubsanspruch; +1 Hinweis „Keine Gutschrift“
   "src/ansichten/import-schicht.jsx": 0,
   "src/ansichten/eigenzugang.jsx": 3,   // Eigensperre 12.12.: Kartenrumpf, Feldbeschriftung, Knopfzeile

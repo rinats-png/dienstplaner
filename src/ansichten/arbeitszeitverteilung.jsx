@@ -85,7 +85,7 @@ export function ArbeitszeitverteilungKarte({ m, p, akt, jahr = Number(heute().sl
         <ul style={{ listStyle: "none", padding: 0, margin: "0 0 12px", display: "grid", gap: 6 }}>
           {liste.map((x) => (
             <li key={x.ab} style={{ display: "flex", gap: 10, alignItems: "center", flexWrap: "wrap", fontSize: 13.5 }}>
-              <span style={{ flex: 1, minWidth: 220 }}>ab {fKurz(x.ab)}: {azvText(x, p.wochenstunden)}{x === jetzt ? " (gilt heute)" : ""}</span>
+              <span style={{ flex: 1, minWidth: "min(220px, 100%)" }}>ab {fKurz(x.ab)}: {azvText(x, p.wochenstunden)}{x === jetzt ? " (gilt heute)" : ""}</span>
               <Btn size="sm" kind="quiet" onClick={() => entfernen(x)}>Entfernen</Btn>
             </li>))}
         </ul>)}
@@ -100,7 +100,7 @@ export function ArbeitszeitverteilungKarte({ m, p, akt, jahr = Number(heute().sl
         const gleich = typeof p.urlaubsanspruch === "number" && Math.abs(p.urlaubsanspruch - vs.anspruch) < 0.005;
         return (
           <div role="status" style={{ fontSize: 12.5, color: gleich ? C.dim : C.warn, lineHeight: 1.5, marginBottom: 10, display: "flex", gap: 10, alignItems: "center", flexWrap: "wrap" }}>
-            <span style={{ flex: 1, minWidth: 220 }}>
+            <span style={{ flex: 1, minWidth: "min(220px, 100%)" }}>
               Urlaubsanspruch {jahr} nach Arbeitstagen: {n1(vs.anspruch)} Tage ({vs.tage} Tage je Woche; Referenz {n1(urlaubsReferenz(m))} Tage bei fünf Tagen).
               {" "}Hinterlegt: {typeof p.urlaubsanspruch === "number" ? `${n1(p.urlaubsanspruch)} Tage` : "nichts"}.
               {!Number.isInteger(vs.anspruch) && " Bruchteil: eine Rundungsregel ist nicht festgelegt — bitte selbst entscheiden."}
@@ -128,7 +128,7 @@ export function ArbeitszeitverteilungKarte({ m, p, akt, jahr = Number(heute().sl
                 <Inp type="number" step="0.25" min="0" value={stunden[String(t)] ?? ""}
                   onChange={(e) => { setFehler(null); setStunden({ ...stunden, [String(t)]: e.target.value }); }} /></Field>))}
           </div>)}
-        <div style={{ display: "grid", gridTemplateColumns: "1fr auto", gap: 12, alignItems: "end" }}>
+        <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(min(100%, 160px), 1fr))", gap: 12, alignItems: "end" }}>
           <Field label="Gilt ab" hint="Ein späterer Eintrag löst den früheren ab. Abgeschlossene Monate bleiben unverändert.">
             <Inp type="date" value={ab} onChange={(e) => { setFehler(null); setAb(e.target.value); }} /></Field>
           <Btn onClick={hinterlegen} disabled={!tage.length}>Hinterlegen</Btn>

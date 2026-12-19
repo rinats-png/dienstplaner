@@ -13,13 +13,13 @@ import { readFileSync, mkdirSync, writeFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { AXE_GATE, AXE_TAGS, ZUGAENGE_VAR, ZUGANG_POOL, E2E_MODUS, BASIS } from "./umgebung.mjs";
+import { AXE_GATE, AXE_TAGS, ZUGAENGE_VAR, ZUGANG_POOL, E2E_MODUS, BASIS, e2eAxeDir } from "./umgebung.mjs";
 import { uhrVersetzen, versatzMs } from "./zeitbasis.mjs";
 
 const HIER = path.dirname(fileURLToPath(import.meta.url));
 const AXE_QUELLE = readFileSync(createRequire(import.meta.url).resolve("axe-core/axe.min.js"), "utf8");
 export const AUSNAHMEN = JSON.parse(readFileSync(path.join(HIER, "axe-ausnahmen.json"), "utf8")).ausnahmen;
-const ERGEBNISSE = path.join(HIER, "ergebnisse", "axe");
+const ERGEBNISSE = path.resolve(HIER, "..", e2eAxeDir(process.env));
 
 /** Läuft in der Seite vor jedem Skript der Anwendung (addInitScript, vom CSP nicht erfasst): axe-Kette und Streifenbeobachter. */
 function seitenBeobachter(tags) {

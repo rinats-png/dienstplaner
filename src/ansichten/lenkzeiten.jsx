@@ -78,7 +78,7 @@ export function Lenkzeiten({ sitz, akt }) {
     <div>
       <H1 rubrik="Auswertung"
         sub="Lenkzeit, Unterbrechung und Ruhezeit nach der Verordnung (EG) 561/2006 und der FPersV. Erfasst wird, was der Tachograf aufgezeichnet hat — aus dem Dienstplan lässt sich keine Lenkzeit ableiten."
-        right={(<div style={{ display: "flex", gap: 9 }} className="noprint">
+        right={(<div style={{ display: "flex", gap: 9, flexWrap: "wrap" }} className="noprint">
           <Btn onClick={() => setWoche(addDays(woche, -7))} aria-label="Woche zurück"><Icon n="chevron-links" size={16} /></Btn>
           <Btn onClick={() => setWoche(montag(heute()))}>Diese Woche</Btn>
           <Btn onClick={() => setWoche(addDays(woche, 7))} aria-label="Woche vor"><Icon n="chevron-rechts" size={16} /></Btn>
@@ -133,7 +133,7 @@ export function Lenkzeiten({ sitz, akt }) {
                 <table className="raster raster-stapel" style={{ minWidth: 820 }}>
                   <thead><tr>
                     {["Tag", "Kennzeichen", "Lenkzeit", "Unterbrechungen", "Ruhe davor", "Urteil"].map((h) => (
-                      <th key={h} style={{ whiteSpace: "nowrap" }}>{h}</th>))}
+                      <th key={h} scope="col" style={{ whiteSpace: "nowrap" }}>{h}</th>))}
                   </tr></thead>
                   <tbody>
                     {tage.map((d, i) => {

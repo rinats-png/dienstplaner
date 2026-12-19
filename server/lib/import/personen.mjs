@@ -60,10 +60,10 @@ export const FELD_SYNONYME = Object.freeze(Object.fromEntries(Object.entries(MUS
 
 /** Normalform einer Spaltenüberschrift (Kleinbuchstaben, Umlaute aufgelöst, nur a-z0-9). */
 export const kopfNormalisieren = (s) => norm(s);
-const norm = (s) => String(s ?? "").toLowerCase()
+const norm = (s) => String(s ?? "").normalize("NFC").toLowerCase()
   .replace(/ä/g, "ae").replace(/ö/g, "oe").replace(/ü/g, "ue").replace(/ß/g, "ss")
   .replace(/[^a-z0-9]/g, "");
-const vergleich = (s) => String(s ?? "").trim().toLowerCase();
+const vergleich = (s) => String(s ?? "").normalize("NFC").replace(/\u00a0/g, " ").trim().toLowerCase();
 /** Vergleichsform für Namen (Delta-Review 1b): wie bei den Spalten Umlaute aufgelöst (ä→ae, ö→oe, ü→ue, ß→ss) und
     Groß-/Kleinschreibung gleich; dazu Leerraum zusammengefasst und Bindestrich = Leerzeichen. Andere Schriftzeichen
     bleiben erhalten (anders als `norm`), sonst fielen etwa kyrillische Namen alle auf denselben leeren Schlüssel.

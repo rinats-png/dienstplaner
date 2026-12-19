@@ -90,7 +90,7 @@ export function GeoZahl({ label, wert, gueltig, hinweis, onCommit }) {
   const ok = zahl === undefined || gueltig(zahl);
   return (
     <Field label={label} hint={ok ? hinweis : "Ungültig — wird nicht gespeichert."}>
-      <Inp value={text} inputMode="decimal" onChange={(e) => setText(e.target.value)}
+      <Inp value={text} inputMode="decimal" aria-invalid={!ok ? "true" : undefined} onChange={(e) => setText(e.target.value)}
         onBlur={() => { if (ok && zahl !== wert) onCommit(zahl); }}
         style={ok ? undefined : { borderColor: C.danger }} /></Field>);
 }

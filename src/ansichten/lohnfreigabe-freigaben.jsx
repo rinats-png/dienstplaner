@@ -313,7 +313,11 @@ export function SelbstbuchungKarte({ vorgabe } = {}) {
   const kuendigungEintrag = (id) => (typeof id === "string" && Object.hasOwn(PAKET_NAMEN, id) && Object.hasOwn(paketKuendigungen, id) && paketKuendigungen[id] && typeof paketKuendigungen[id] === "object"
     ? paketKuendigungen[id] : null);
   const gekuendigtePakete = Object.keys(paketKuendigungen).filter((id) => kuendigungEintrag(id));
-  const istRuecknahme = (o) => !!o && o.bereich === "paket" && o.aktion === "buchen" && kuendigungEintrag(o.zu) !== null;
+  const istRuecknahme = (o) => {
+    if (!o || o.bereich !== "paket" || o.aktion !== "buchen") return false;
+    const k = kuendigungEintrag(o.zu);
+    return k !== null && typeof k.zum === "string" && typeof stand.monat === "string" && k.zum > stand.monat;
+  };
   const waehlen = (o) => { setWahl(o); setZugestimmt(false); setFehler(null); setMeldung(null); };
   const senden = async (o, extra, text) => {
     setFehler(null); setMeldung(null); setLaeuft(true);

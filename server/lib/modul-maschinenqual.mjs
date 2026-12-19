@@ -25,12 +25,20 @@
    ========================================================================== */
 import { modulAktiv, BRANCHENMODULE } from "./branchenmodule.mjs";
 import { REGELN_BRANCHEN, alsEinteilungsBefund } from "./branchenkatalog.mjs";
-import { istAnlage, anlagenBedarf } from "./modul-anlagen.mjs";
+import { istAnlage, anlagenBedarf, anlagenIndex } from "./modul-anlagen.mjs";
 
 /** Vorgabe der Wiederholung in Monaten (M2 a, vorläufig). */
 export const MASCHQUAL_WIEDERHOLUNG_MONATE = 12;
 const REGEL_ID = "MASCHQUAL-BESETZUNG-01";
 const RANG = { gueltig: 3, laeuft_ab: 2, abgelaufen: 1, fehlt: 0 };
+let BASIS_REGEL = null;
+const basisRegel = () => {
+  if (!BASIS_REGEL) {
+    BASIS_REGEL = REGELN_BRANCHEN.find((r) => r.id === REGEL_ID) || null;
+    if (!BASIS_REGEL) throw new Error(`${REGEL_ID} fehlt im Branchenkatalog.`);
+  }
+  return BASIS_REGEL;
+};
 
 /** @typedef {(kompetenz: any, nachweis: any, datum: string) => { stand: string, bis?: string|null }} StandFn */
 
@@ -66,13 +74,57 @@ export function pruefeMaschinenKompetenz(k) {
 
 /** Bedienungskompetenzen je Anlage (ohne befähigte Person). */
 function kompetenzenJeAnlage(m) {
-  const anlagen = liste(m && m.betriebsmittel).filter(istAnlage);
-  const ids = new Set(anlagen.map((a) => a.id));
+  const anlagen = [];
   /** @type {Map<any, any[]>} */
-  const je = new Map(anlagen.map((a) => [a.id, []]));
-  for (const k of liste(m && m.kompetenzen))
-    if (k.art === "geraet" && ids.has(k.betriebsmittelId) && k.befaehigtePerson !== true) je.get(k.betriebsmittelId).push(k);
+  const je = new Map();
+  const bm = Array.isArray(m && m.betriebsmittel) ? m.betriebsmittel : [];
+  for (let i = 0; i < bm.length; i += 1) {
+    const a = bm[i];
+    if (!istAnlage(a)) continue;
+    anlagen.push(a);
+    je.set(a.id, []);
+  }
+  const komps = Array.isArray(m && m.kompetenzen) ? m.kompetenzen : [];
+  for (let i = 0; i < komps.length; i += 1) {
+    const k = komps[i];
+    if (!k || typeof k !== "object" || k.art !== "geraet" || k.befaehigtePerson === true) continue;
+    const arr = je.get(k.betriebsmittelId);
+    if (arr) arr.push(k);
+  }
   return { anlagen, je };
+}
+
+/**
+ * Einmaliger Index der Maschinenqualifikationen eines Betriebs (wie bereitschaftIndex in W67).
+ * Nur für unveränderte Bestands-Schnappschüsse verwenden.
+ * @param {any} m
+ */
+export function maschinenqualIndex(m) {
+  const { anlagen, je } = kompetenzenJeAnlage(m);
+  /** @type {Map<any, any[]>} */
+  const kompZuAnlage = new Map();
+  for (let i = 0; i < anlagen.length; i += 1) {
+    const a = anlagen[i];
+    const ks = je.get(a.id);
+    for (let j = 0; j < ks.length; j += 1) {
+      const k = ks[j];
+      let arr = kompZuAnlage.get(k.id);
+      if (!arr) {
+        arr = [];
+        kompZuAnlage.set(k.id, arr);
+      }
+      arr.push({ k, anlageId: a.id });
+    }
+  }
+  return {
+    anlagen,
+    je,
+    kompZuAnlage,
+    anlagenIdx: anlagenIndex(m),
+    leerCacheJeStand: new WeakMap(),
+    merkmaleJeStand: new WeakMap(),
+    befundCacheJePersonen: new WeakMap(),
+  };
 }
 
 /** Hat die Rolle die Kompetenznachweise dieser Person bekommen? Beschäftigte und Schichtverantwortung bekommen
@@ -153,11 +205,84 @@ function besterStand(p, kompetenzen, datum, stand, leerCache = null) {
 export function qualifikationsMatrix(m, datum, stand) {
   const { anlagen, je } = kompetenzenJeAnlage(m);
   const personen = liste(m && m.personen).filter((p) => !p.anonym && !(p.austritt && p.austritt < datum));
+  const leerCache = new Map();
   return {
     anlagen: anlagen.map((a) => ({ id: a.id, name: a.name })),
     zeilen: personen.map((p) => ({ personId: p.id, name: `${p.vorname || ""} ${p.nachname || ""}`.trim(),
-      zellen: Object.fromEntries(anlagen.map((a) => [a.id, je.get(a.id).length ? besterStand(p, je.get(a.id), datum, stand) : null])) })),
+      zellen: Object.fromEntries(anlagen.map((a) => [a.id, je.get(a.id).length ? besterStand(p, je.get(a.id), datum, stand, leerCache) : null])) })),
   };
+}
+
+/** Hilfsfunktion: Single-pass-Berechnung der Anlagen-Merkmale einer Person. */
+function anlagenMerkmaleEinmal(anlagen, je, kompZuAnlage, p, datum, stand, leerCache, immerGueltig) {
+  if (!nachweiseBekannt(p)) return null;
+  const nachweise = p.kompetenzNachweise;
+  if (nachweise.length === 0) {
+    if (immerGueltig && immerGueltig.size === 0) return [];
+    const aus = [];
+    for (let i = 0; i < anlagen.length; i += 1) {
+      const a = anlagen[i];
+      if (immerGueltig ? immerGueltig.has(a.id) : false) {
+        aus.push(`anlage:${a.id}`);
+        continue;
+      }
+      const ks = je.get(a.id);
+      if (!ks || !ks.length) continue;
+      for (let j = 0; j < ks.length; j += 1) {
+        const k = ks[j];
+        let s = leerCache ? leerCache.get(k) : undefined;
+        if (s === undefined) {
+          s = stand(k, null, datum);
+          if (leerCache) leerCache.set(k, s);
+        }
+        if (s && (s.stand === "gueltig" || s.stand === "laeuft_ab")) {
+          aus.push(`anlage:${a.id}`);
+          break;
+        }
+      }
+    }
+    return aus;
+  }
+  const treffer = immerGueltig && immerGueltig.size ? new Set(immerGueltig) : new Set();
+  for (let i = 0; i < nachweise.length; i += 1) {
+    const n = nachweise[i];
+    if (!n || typeof n !== "object") continue;
+    const eintraege = kompZuAnlage.get(n.kompetenzId);
+    if (!eintraege) continue;
+    for (let j = 0; j < eintraege.length; j += 1) {
+      const { k, anlageId } = eintraege[j];
+      if (treffer.has(anlageId)) continue;
+      const s = stand(k, n, datum);
+      if (s && (s.stand === "gueltig" || s.stand === "laeuft_ab")) treffer.add(anlageId);
+    }
+  }
+  if (!immerGueltig) {
+    for (let i = 0; i < anlagen.length; i += 1) {
+      const a = anlagen[i];
+      if (treffer.has(a.id)) continue;
+      const ks = je.get(a.id);
+      if (!ks || !ks.length) continue;
+      for (let j = 0; j < ks.length; j += 1) {
+        const k = ks[j];
+        let s = leerCache ? leerCache.get(k) : undefined;
+        if (s === undefined) {
+          s = stand(k, null, datum);
+          if (leerCache) leerCache.set(k, s);
+        }
+        if (s && (s.stand === "gueltig" || s.stand === "laeuft_ab")) {
+          treffer.add(a.id);
+          break;
+        }
+      }
+    }
+  }
+  if (treffer.size === 0) return [];
+  const aus = [];
+  for (let i = 0; i < anlagen.length; i += 1) {
+    const a = anlagen[i];
+    if (treffer.has(a.id)) aus.push(`anlage:${a.id}`);
+  }
+  return aus;
 }
 
 /* Vorberechneter Anlagen-Index für eine Person (gleiche Logik wie anlagenMerkmale). */
@@ -193,23 +318,86 @@ export function anlagenMerkmale(m, p, datum, stand) {
  * @param {string} datum
  * @param {string} dienstId
  * @param {any[]} personen die im Dienst Eingeteilten (Personen des Betriebs)
- * @param {{ auswerten: (regel: any, kontext: any) => any, stand: StandFn, module?: readonly any[] }} o
+ * @param {{ auswerten: (regel: any, kontext: any) => any, stand: StandFn, module?: readonly any[], index?: ReturnType<typeof maschinenqualIndex> | null }} o
  */
-export function maschinenqualBefunde(m, datum, dienstId, personen, { auswerten, stand, module = BRANCHENMODULE }) {
+export function maschinenqualBefunde(m, datum, dienstId, personen, { auswerten, stand, module = BRANCHENMODULE, index = null }) {
   if (!modulAktiv(m, "maschinenqual", module)) return [];
   if (typeof auswerten !== "function" || typeof stand !== "function")
     throw new Error("maschinenqualBefunde: Auswertung oder Kompetenzstand fehlt.");
-  const basis = REGELN_BRANCHEN.find((r) => r.id === REGEL_ID);
-  if (!basis) throw new Error(`${REGEL_ID} fehlt im Branchenkatalog.`);
-  const { anlagen, je } = kompetenzenJeAnlage(m);
-  const leerCache = new Map();
-  const imDienst = liste(personen).map((p) => ({ id: p.id, merkmale: anlagenMerkmaleAusIndex(anlagen, je, p, datum, stand, leerCache) }));   // null: unbekannt → „nicht bewertbar"
+  const basis = basisRegel();
+  if (index && Array.isArray(personen)) {
+    let nachDienst = index.befundCacheJePersonen.get(personen);
+    if (!nachDienst) {
+      nachDienst = new Map();
+      index.befundCacheJePersonen.set(personen, nachDienst);
+    }
+    const cacheKey = `${datum}|${dienstId}`;
+    const hit = nachDienst.get(cacheKey);
+    if (hit && hit.stand === stand && hit.auswerten === auswerten) return hit.befunde;
+  }
+  const anlagen = index ? index.anlagen : null;
+  const je = index ? index.je : null;
+  const idxDaten = index || (() => {
+    const kja = kompetenzenJeAnlage(m);
+    /** @type {Map<any, any[]>} */
+    const kza = new Map();
+    for (let i = 0; i < kja.anlagen.length; i += 1) {
+      const a = kja.anlagen[i];
+      const ks = kja.je.get(a.id);
+      for (let j = 0; j < ks.length; j += 1) {
+        const k = ks[j];
+        let arr = kza.get(k.id);
+        if (!arr) { arr = []; kza.set(k.id, arr); }
+        arr.push({ k, anlageId: a.id });
+      }
+    }
+    return { anlagen: kja.anlagen, je: kja.je, kompZuAnlage: kza, anlagenIdx: null };
+  })();
+  const anlListe = anlagen || idxDaten.anlagen;
+  const jeMap = je || idxDaten.je;
+  const bedarfAnlagen = anlagenBedarf(m, datum, dienstId, index ? index.anlagenIdx : null).anlagen;
+  if (!bedarfAnlagen.length) return [];
+
+  let hatBewertbare = false;
+  for (let i = 0; i < bedarfAnlagen.length; i += 1) {
+    if ((jeMap.get(bedarfAnlagen[i].id) || []).length) { hatBewertbare = true; break; }
+  }
+
+  let imDienst = [];
+  if (hatBewertbare) {
+    const leerCache = new Map();
+    const immerGueltig = new Set();
+    for (let i = 0; i < anlListe.length; i += 1) {
+      const a = anlListe[i];
+      const ks = jeMap.get(a.id);
+      if (!ks || !ks.length) continue;
+      for (let j = 0; j < ks.length; j += 1) {
+        const k = ks[j];
+        const s = stand(k, null, datum);
+        leerCache.set(k, s);
+        if (s && (s.stand === "gueltig" || s.stand === "laeuft_ab")) {
+          immerGueltig.add(a.id);
+          break;
+        }
+      }
+    }
+    const rawP = Array.isArray(personen) ? personen : [];
+    for (let i = 0; i < rawP.length; i += 1) {
+      const p = rawP[i];
+      if (!p || typeof p !== "object") continue;
+      imDienst.push({
+        id: p.id,
+        merkmale: anlagenMerkmaleEinmal(anlListe, jeMap, idxDaten.kompZuAnlage, p, datum, stand, leerCache, immerGueltig),
+      });
+    }
+  }
   const aus = [];
-  for (const a of anlagenBedarf(m, datum, dienstId).anlagen) {
+  for (let i = 0; i < bedarfAnlagen.length; i += 1) {
+    const a = bedarfAnlagen[i];
     const r = { ...basis, bezeichnung: `Qualifizierte Besetzung ${a.name}`,
       parameter: { anforderungen: [{ art: "anzahlMit", merkmal: `anlage:${a.id}`, min: a.soll }] } };
     let b;
-    if (!(je.get(a.id) || []).length)
+    if (!(jeMap.get(a.id) || []).length)
       b = alsEinteilungsBefund(r, { zustand: "offen", text: `${a.name}: keine Qualifikation hinterlegt — nicht bewertbar` });
     else {
       const erg = auswerten(r, { personen: imDienst, datum });
@@ -219,6 +407,9 @@ export function maschinenqualBefunde(m, datum, dienstId, personen, { auswerten, 
         : alsEinteilungsBefund(r, erg);
     }
     if (b) aus.push(b);
+  }
+  if (index && Array.isArray(personen)) {
+    index.befundCacheJePersonen.get(personen).set(`${datum}|${dienstId}`, { stand, auswerten, befunde: aus });
   }
   return aus;
 }

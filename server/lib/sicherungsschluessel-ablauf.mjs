@@ -160,7 +160,7 @@ async function betriebBewerten(bt, { t, epocheWert, pruefen }) {
   for (const { hashHex, sk } of bt.keys) {
     /* Ein Ablauf, der keine Zeit ist (Text, Unendlich, weit jenseits jeder erlaubten Laufzeit): beschädigt, nicht „ok". */
     const roh = sk.bis;
-    const bis = Number(roh);
+    const bis = typeof roh === "number" ? roh : NaN;
     if (roh !== undefined && roh !== null && (!Number.isFinite(bis) || bis > t + 400 * TAG || bis > 8.64e15)) {
       defekt.push(hashHex.slice(0, 8));
       continue;

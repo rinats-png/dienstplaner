@@ -57,14 +57,14 @@ export const ablageSchluessel = (code) => neuHash(code) || altHash(code);
  * fort. So wandert der Bestand ohne Sammelvorgang hinüber.
  */
 export function findeKonto(konten, code) {
-  if (!code) return { eintrag: null, schluessel: null, umschluesseln: false };
+  if (!code || !konten || typeof konten !== "object") return { eintrag: null, schluessel: null, umschluesseln: false };
 
   const neu = neuHash(code);
-  if (neu && konten[neu])
+  if (neu && Object.hasOwn(konten, neu) && konten[neu])
     return { eintrag: konten[neu], schluessel: neu, umschluesseln: false };
 
   const alt = altHash(code);
-  if (konten[alt])
+  if (Object.hasOwn(konten, alt) && konten[alt])
     return { eintrag: konten[alt], schluessel: alt, umschluesseln: !!neu };
 
   return { eintrag: null, schluessel: null, umschluesseln: false };
@@ -76,7 +76,8 @@ export function findeKonto(konten, code) {
  */
 export function umschluesseln(konten, code, altSchluessel) {
   const neu = neuHash(code);
-  if (!neu || !konten[altSchluessel]) return false;
+  if (!neu || !konten || typeof konten !== "object" || typeof altSchluessel !== "string") return false;
+  if (!Object.hasOwn(konten, altSchluessel) || !konten[altSchluessel]) return false;
   konten[neu] = { ...konten[altSchluessel], umgeschluesselt: new Date().toISOString() };
   delete konten[altSchluessel];
   return true;

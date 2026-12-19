@@ -233,6 +233,39 @@ describe("W67 QA-Testausgang — Fail-Closed, Auth, Ringpuffer & Geheimnisschutz
     expect(clrAll.verbleibend).toBe(0);
   });
 
+  it("begrenzt raumgebundene Testbetreiber-Sitzungen strikt auf ihren eigenen Raum", async () => {
+    process.env.CENTRIC_QA_MODUS = "1";
+    const tBetreiberA = await tokenFuer({ raum: RAUM_A, rolle: "betreiber", name: "QA Testbetreiber A" });
+    const tBetreiberGlobal = await tokenFuer({ rolle: "betreiber", name: "QA Betreiber Global" });
+
+    await QA.qaTestausgangVermerken("mail", { betreff: "Nur A" }, { store, raum: RAUM_A });
+    await QA.qaTestausgangVermerken("mail", { betreff: "Nur B" }, { store, raum: RAUM_B });
+
+    const listA = await anfrage("/api/qa/testausgang", { token: tBetreiberA });
+    expect(listA.status).toBe(200);
+    expect(listA.eintraege.every((e) => e.raum === RAUM_A)).toBe(true);
+    expect(listA.eintraege.some((e) => e.betreff === "Nur B")).toBe(false);
+
+    expect((await anfrage(`/api/qa/testausgang?raum=${RAUM_B}`, { token: tBetreiberA })).status).toBe(403);
+    expect((await anfrage("/api/qa/testausgang/test-eintrag", {
+      methode: "POST",
+      token: tBetreiberA,
+      rumpf: { art: "mail", raum: RAUM_B, betreff: "Verboten" },
+    })).status).toBe(403);
+    expect((await anfrage("/api/qa/testausgang/leeren", {
+      methode: "POST",
+      token: tBetreiberA,
+      rumpf: { raum: RAUM_B },
+    })).status).toBe(403);
+
+    const clrA = await anfrage("/api/qa/testausgang/leeren", { methode: "POST", token: tBetreiberA, rumpf: {} });
+    expect(clrA.status).toBe(200);
+    expect(clrA.verbleibend).toBeGreaterThanOrEqual(1);
+
+    const listGlobal = await anfrage("/api/qa/testausgang", { token: tBetreiberGlobal });
+    expect(listGlobal.eintraege.some((e) => e.betreff === "Nur B")).toBe(true);
+  });
+
   it("begrenzt den Ringpuffer strikt auf 200 Einträge (FIFO)", async () => {
     process.env.CENTRIC_QA_MODUS = "1";
     const tBetreiber = await tokenFuer({ rolle: "betreiber", name: "QA Betreiber Ring" });

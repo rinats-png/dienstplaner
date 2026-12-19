@@ -170,7 +170,8 @@ export function PostenPflege({ m, schreibe }) {
         setEntwurf(r.objekte);
         setMeldung(r.neu ? `${r.neu} Posten aus den Posten-Dienstarten vorgeschlagen — bitte prüfen und übernehmen.` : "Keine neuen Posten-Dienstarten zum Übernehmen.");
       })),
-    (veraltet || meldung || fehler) && h("p", { role: "alert", style: { margin: 0 } }, veraltet ? VERALTET : fehler || meldung),
+    (veraltet || fehler) ? h("p", { role: "alert", style: { margin: 0 } }, veraltet ? VERALTET : fehler)
+      : meldung ? h("p", { role: "status", "aria-live": "polite", style: { margin: 0 } }, meldung) : null,
     statusZeile(geaendert ? "" : status),
     h("div", { style: ZEILE },
       knopf("Änderungen übernehmen", () => { schreibe("objekte", entwurf); setMeldung(""); warte("Übernommen — wird gespeichert.", m, "objekte", entwurf); }, { disabled: !geaendert || !!fehler || veraltet }),

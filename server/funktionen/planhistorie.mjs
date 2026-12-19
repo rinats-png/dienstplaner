@@ -1,6 +1,7 @@
 import { randomBytes } from "node:crypto";
 import { getStore } from "../lib/ablage.mjs";
 import { bremse, kennungPerson, herkunft, herkunftErlaubt, zuVielAntwort, protokoll } from "../lib/schutz.mjs";
+import { zuTief, zuTiefRumpf } from "../lib/rumpftiefe.mjs";
 import { bestandLesenStreng, voruebergehend } from "../lib/bestand.mjs";
 import { arbeitssitzungLesen } from "../lib/arbeitssitzung.mjs";
 import { wirksameRolle, sitzungsRolleBekannt, eigenerMandant } from "../lib/rechte.mjs";
@@ -66,8 +67,13 @@ export default async function planhistorieBehandeln(req) {
 
     const b = await bremse("schreiben", kennungPerson(s));
     if (!b.frei) return zuVielAntwort(b.wartet);
-    const rumpf = await req.json().catch(() => null);
-    if (!rumpf || typeof rumpf !== "object") return fehler(400, "RUMPF_UNGUELTIG", "Die Anfrage ist ungültig.");
+    let roh = "";
+    try { roh = await req.text(); } catch { return fehler(400, "RUMPF_UNGUELTIG", "Die Anfrage ist ungültig."); }
+    if (roh.length > 8192) return fehler(413, "ZU_GROSS", "Die Anfrage ist zu groß.");
+    let rumpf = null;
+    try { rumpf = JSON.parse(roh || "null"); } catch { return fehler(400, "RUMPF_UNGUELTIG", "Die Anfrage ist ungültig."); }
+    if (!rumpf || typeof rumpf !== "object" || Array.isArray(rumpf)) return fehler(400, "RUMPF_UNGUELTIG", "Die Anfrage ist ungültig.");
+    if (zuTief(rumpf)) return antwort(zuTiefRumpf(), 400);
     const wer = { weg: "planhistorie", verfahren: req.method, herkunft: herkunft(req), rolle, person: s.person, mandantId: m.id };
 
     if (rumpf.aktion === "loeschen") {

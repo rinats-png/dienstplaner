@@ -15,8 +15,16 @@ import { EIGENSERVER_SPECS } from "./e2e/eigenserver.mjs";
 if (process.env.E2E_PORT === "auto") {
   process.env.E2E_PORT = String(await freierPortBlock(10));
 }
-const { BASIS, E2E_MODUS, VIEWPORTS, RAEUME_HOECHSTENS, e2eAusgabePfade } = await import("./e2e/umgebung.mjs");
+/* CI-2: Optionale E2E_LAUF_ID vor umgebung.mjs normieren und an Kindprozesse/Worker vererben.
+   Bei ungesetzter E2E_LAUF_ID bleiben alle lokalen Standardpfade (artefakte, ergebnis.json, axe) unverändert. */
+if (process.env.E2E_LAUF_ID) {
+  process.env.E2E_LAUF_ID = String(process.env.E2E_LAUF_ID).replace(/[^a-zA-Z0-9._-]+/g, "-");
+}
+const { BASIS, E2E_MODUS, VIEWPORTS, RAEUME_HOECHSTENS, e2eAusgabePfade, e2eAxeDir } = await import("./e2e/umgebung.mjs");
 const { outputDir, ergebnisDatei } = e2eAusgabePfade(process.env);
+if (process.env.E2E_LAUF_ID && !process.env.E2E_AXE_DIR) {
+  process.env.E2E_AXE_DIR = e2eAxeDir(process.env);
+}
 
 /* Der Standard bleibt lokal. Der Echtserver-Modus (E2E_BASIS_URL, bestätigt) läuft nur über `npm run e2e:echtserver`
    (playwright.echtserver.config.mjs); hier verweigert, damit die volle Suite nie gegen einen echten Server startet. */

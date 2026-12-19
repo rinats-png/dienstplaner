@@ -6,6 +6,7 @@ import { C } from "../farben.js";
 import { zahl, eur0, eur } from "../lib/format.js";
 import Ringregler from "../ringregler.jsx";
 import { NUM } from "../ui/thema.js";
+import { AKTUELLE_PREISVERSION, PREISVERSION_1219 } from "../../server/lib/preise.mjs";
 
 
 
@@ -26,7 +27,7 @@ export function Mandantenrechner({ db }) {
   /* Preisquelle (P-1): die Stufen der aktuellen Version, nicht die db.tarife-Kopie. */
   const alle = useMemo(() => STUFEN.map((t) => preisFuer(t, planer, standorte)), [planer, standorte]);
 
-  const aendereStandort = (i, wert) => setStandorte((s) => s.map((x, ix) => ix === i ? Math.max(0, wert) : x));
+  const aendereStandort = (i, wert) => setStandorte((s) => s.map((x, ix) => (ix === i ? (Number.isFinite(wert) ? Math.max(0, Math.round(wert)) : 0) : x)));
 
   /* Die beiden Standort-Ringe fassen die Liste zu ihren zwei Kennzahlen
      zusammen: wie viele, und wie groß. Ungleiche Standorte bleiben in der
@@ -87,7 +88,7 @@ export function Mandantenrechner({ db }) {
               <div key={i} style={{ display: "flex", alignItems: "center", gap: 8 }}>
                 <Inp type="number" min={0} value={n} style={{ width: 90 }}
                   aria-label={`Personen an Standort ${i + 1}`}
-                  onChange={(ev) => aendereStandort(i, Number(ev.target.value))} />
+                  onChange={(ev) => { const v = Number(ev.target.value); if (Number.isFinite(v)) aendereStandort(i, v); }} />
                 <span style={{ fontSize: 12.5, color: C.dimmer }}>Personen</span>
                 <span style={{ flex: 1 }} />
                 {standorte.length > 1 && (
@@ -102,6 +103,7 @@ export function Mandantenrechner({ db }) {
 
       {p.kontaktEmpfohlen && (
         <Card style={{ padding: 22, marginBottom: 16, background: C.warnLight }}>
+          <div role="status">
           <div style={{ fontSize: 15.5, fontWeight: 650, color: C.warn, marginBottom: 8 }}>
             Sprich uns an</div>
           <div style={{ fontSize: 14, color: C.dim, lineHeight: 1.6, maxWidth: 720 }}>
@@ -110,10 +112,11 @@ export function Mandantenrechner({ db }) {
             richtige Antwort ist. Die Zahl unten ist eine <b>Hochrechnung</b> — ein Betrieb dieser Größe
             bekommt ein eigenes Angebot mit verhandelter Grundgebühr.
           </div>
+          </div>
         </Card>)}
 
       <Lab style={{ marginBottom: 12 }}>Was es monatlich kostet</Lab>
-      <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit,minmax(250px,1fr))", gap: 14 }}>
+      <div aria-live="polite" style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit,minmax(min(100%, 250px), 1fr))", gap: 14 }}>
         {alle.map((a) => {
           const best = a.stufe.id === stufe.id;
           return (
@@ -135,7 +138,7 @@ export function Mandantenrechner({ db }) {
                   <span style={{ color: C.dimmer }}>{zahl(a.zusatzPlaner)} zusätzliche{a.zusatzPlaner === 1 ? "r" : ""} Planer</span>
                   <span style={NUM}>{eur(a.summePlaner)}</span></div>
                 <div style={{ display: "flex", justifyContent: "space-between" }}>
-                  <span style={{ color: C.dimmer }}>{zahl(a.zuschlaege.posten.length)} zuschlagspflichtige Standorte</span>
+                  <span style={{ color: C.dimmer }}>{zahl(a.zuschlaege.posten.length)} zuschlagspflichtige{a.zuschlaege.posten.length === 1 ? "r Standort" : " Standorte"}</span>
                   <span style={NUM}>{eur(a.zuschlaege.summe)}</span></div>
               </div>
               <div style={{ fontSize: 12, color: C.dimmer, marginTop: 12, lineHeight: 1.5 }}>
@@ -154,8 +157,8 @@ export function Mandantenrechner({ db }) {
           "Mitarbeiter, Sub-Planer, Betriebsrat und Organisationsleitung sind in jeder Stufe unbegrenzt und kostenfrei.",
         ]} />
         <div style={{ fontSize: 12.5, color: C.dimmer, marginTop: 14, lineHeight: 1.55 }}>
-          Zuzüglich Umsatzsteuer. Die Bänder für Standortzuschläge stehen in
-          {" "}<code>src/standorte.js</code>, die Stufen in <code>STUFEN</code> hier.
+          Zuzüglich Umsatzsteuer. Berechnung auf Basis der aktuellen Preisversion {AKTUELLE_PREISVERSION}
+          {" "}(Quelle: <code>server/lib/preise.mjs</code>; opt-in Preisversion {PREISVERSION_1219} mit Basis 79 € / Enterprise 379 € und 2 Inklusivpaketen wird separat in der Tarifübersicht gezeigt).
         </div>
       </Card>
     </div>);

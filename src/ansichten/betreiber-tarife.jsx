@@ -8,8 +8,7 @@ import { leistungenAnzeige, stufenFuer } from "../stufen.js";
 import { Icon } from "../gestalt/icons.jsx";
 import { NUM } from "../ui/thema.js";
 import { eur } from "../lib/format.js";
-import { STANDORT_BAENDER } from "../standorte.js";
-import { AKTUELLE_PREISVERSION, ALTE_PREISVERSION, preisversion } from "../../server/lib/preise.mjs";
+import { AKTUELLE_PREISVERSION, ALTE_PREISVERSION, PREISVERSION_1219, preisversion } from "../../server/lib/preise.mjs";
 
 /* W14 L-1: auch paketeFrei (Enterprise: Altversion 2, aktuell 1) — gleiche Felder wie werkzeug/tarifkopie-pruefen.mjs. */
 const KOPIE_FELDER = ["grund", "planerInklusive", "standorteInklusive", "paketeFrei"];
@@ -25,8 +24,11 @@ const kopieWeichtAb = (tarife) => {
 
 export function BetreiberTarife({ db }) {
   const v = preisversion(AKTUELLE_PREISVERSION);
+  const v1219 = preisversion(PREISVERSION_1219);
   const stufen = stufenFuer(AKTUELLE_PREISVERSION);
   const alt = stufenFuer(ALTE_PREISVERSION);
+  const b1219 = v1219.tarife.find((x) => x.id === "basis");
+  const e1219 = v1219.tarife.find((x) => x.id === "enterprise");
   return (
     <div>
       <H1 sub={`Preisversion ${v.id} (gültig ab ${v.gueltigAb}) — nur lesbar. Neue Verträge rechnen mit dieser Version, bestehende mit ihrer eigenen.`}>Tarife</H1>
@@ -74,7 +76,7 @@ export function BetreiberTarife({ db }) {
             <div style={{ fontSize: 12, color: C.dimmer }}>je zusätzlichem Planer</div>
             <div style={{ fontSize: 21, fontWeight: 650, ...NUM }}>{eur(v.zusatzPlaner)}</div>
           </div>
-          {STANDORT_BAENDER.filter((b) => b.zuschlag > 0).map((b) => (
+          {v.standortStaffel.filter((b) => b.zuschlag > 0).map((b) => (
             <div key={b.label} className="karte" style={{ padding: "14px 18px", minWidth: 170 }}>
               <div style={{ fontSize: 12, color: C.dimmer, ...NUM }}>Standort, {b.label}</div>
               <div style={{ fontSize: 21, fontWeight: 650, ...NUM }}>{eur(b.zuschlag)}</div>
@@ -84,6 +86,15 @@ export function BetreiberTarife({ db }) {
           Gilt nur für Standorte über dem Kontingent einer Stufe — die größten zählen
           immer zum Kontingent, unabhängig von ihrer Größe. Ab {v.individuellAb.planer} Planern oder
           {" "}{v.individuellAb.zuschlagspflichtigeStandorte} zuschlagspflichtigen Zusatzstandorten empfiehlt der Rechner ein individuelles Angebot.
+        </div>
+      </Card>
+      <Card style={{ marginTop: 18 }}>
+        <CardHead>Vorbereitete opt-in Preisversion {v1219.id} (nicht Standard)</CardHead>
+        <div style={{ padding: "16px 22px", fontSize: 13, color: C.dim, lineHeight: 1.55 }}>
+          Bestätigter Kern (Opt-in; Standard für neue Verträge bleibt {AKTUELLE_PREISVERSION}):
+          {" "}Basis {eur(b1219.grund)} ({b1219.standorteInklusive} Standort, {b1219.maxMitarbeiter} aktive MA, {b1219.planerInklusive} Planer, {b1219.kostenloseBetriebsleiter} kostenloser Betriebsleiter),
+          {" "}Enterprise {eur(e1219.grund)} ({e1219.standorteInklusive} Standorte, {e1219.maxMitarbeiter} aktive MA, {e1219.planerInklusive} Planer, {e1219.kostenloseBetriebsleiter} kostenloser Betriebsleiter, {e1219.paketeInklusive} frei wählbare Inklusivpakete).
+          {" "}Offen bis zur vollständigen Betreiberfreigabe (<code>TODO_BETREIBERAUFTRAG_2026_12_19</code>): Business/Pro-Neupreis und Grenzen, Zusatz-Planer, Standortstaffel und Jahresvorauszahlungs-Nachlass (%).
         </div>
       </Card>
     </div>);

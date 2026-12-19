@@ -13,12 +13,15 @@ import { QaTestausgangKarte } from "../komponenten/qa-testausgang-karte.jsx";
 export function BetreiberRechnungen({ db, akt }) {
   const [monat, setMonat] = useState(heute().slice(0, 7));
   const offen = db.mandanten.filter((m) => stat(m.status).zahlt);
-  const summe = db.rechnungen.reduce((a, r) => a + r.brutto, 0);
+  const summe = db.rechnungen.reduce((a, r) => a + (Number.isFinite(Number(r?.brutto)) ? Number(r.brutto) : 0), 0);
+  const betreiber = db.betreiber || BETREIBER_LEER;
+  const steuersatz = Number.isFinite(Number(betreiber.steuersatz)) ? Number(betreiber.steuersatz) : 0;
+  const zahlungsziel = Number.isFinite(Number(betreiber.zahlungsziel)) ? Number(betreiber.zahlungsziel) : 0;
   return (
     <div>
       <H1 sub="Die Rechnung entsteht aus dem Zugangsbestand zum Zeitpunkt der Erstellung. Ausgabe als PDF oder als Word-Dokument."
         right={<div style={{ display: "flex", gap: 10, alignItems: "center", flexWrap: "wrap" }}>
-          <Inp type="month" value={monat} onChange={(e) => setMonat(e.target.value)} style={{ minWidth: 185, maxWidth: "100%" }} />
+          <Inp type="month" aria-label="Rechnungsmonat" value={monat} onChange={(e) => setMonat(e.target.value)} style={{ minWidth: 185, maxWidth: "100%" }} />
           <Btn kind="primary" onClick={() => akt.rechnungslauf(monat)}>Rechnungslauf starten</Btn>
         </div>}>Rechnungen</H1>
 
@@ -26,7 +29,7 @@ export function BetreiberRechnungen({ db, akt }) {
         <Kpi label="Erzeugte Rechnungen" value={db.rechnungen.length} />
         <Kpi label="Gesamtbetrag brutto" value={eur0(summe)} tone="accent" />
         <Kpi label="Abzurechnende Mandanten" value={offen.length} sub="Status aktiv oder gekündigt" />
-        <Kpi label="Umsatzsteuer" value={`${(db.betreiber || BETREIBER_LEER).steuersatz} %`} sub={`Zahlungsziel ${(db.betreiber || BETREIBER_LEER).zahlungsziel} Tage`} />
+        <Kpi label="Umsatzsteuer" value={`${steuersatz} %`} sub={`Zahlungsziel ${zahlungsziel} Tage`} />
       </KpiRow>
 
       <Card style={{ marginTop: 20 }}>
@@ -36,7 +39,7 @@ export function BetreiberRechnungen({ db, akt }) {
           : <Scrollbereich label="Rechnungsausgang, Tabelle der Rechnungen">
             <table className="raster-stapel" style={{ borderCollapse: "collapse", width: "100%", minWidth: 860 }}>
               <thead><tr>{["Nummer", "Mandant", "Zeitraum", "Zugänge", "Netto", "USt", "Brutto", "Fällig", ""].map((h, i) => (
-                <th key={i} style={{ textAlign: i > 2 ? "right" : "left", padding: "13px 18px", borderBottom: `1px solid ${C.lineSoft}` }}>
+                <th key={i} scope="col" style={{ textAlign: i > 2 ? "right" : "left", padding: "13px 18px", borderBottom: `1px solid ${C.lineSoft}` }}>
                   <Lab>{h}</Lab></th>))}</tr></thead>
               <tbody>{db.rechnungen.map((r) => (
                 <tr key={r.nummer} className="row">
@@ -57,14 +60,14 @@ export function BetreiberRechnungen({ db, akt }) {
 
       <Card style={{ marginTop: 18 }}>
         <CardHead>Angaben auf der Rechnung</CardHead>
-        <div style={{ padding: 22, display: "grid", gridTemplateColumns: "repeat(auto-fit,minmax(230px,1fr))", gap: 15 }}>
+        <div style={{ padding: 22, display: "grid", gridTemplateColumns: "repeat(auto-fit,minmax(min(100%, 230px), 1fr))", gap: 15 }}>
           <Field label="Firma"><Inp value={(db.betreiber || BETREIBER_LEER).firma} onChange={(e) => akt.setzeBetreiber("firma", e.target.value)} /></Field>
           <Field label="Umsatzsteuer-Identifikationsnummer"><Inp value={(db.betreiber || BETREIBER_LEER).ustId} onChange={(e) => akt.setzeBetreiber("ustId", e.target.value)} /></Field>
           <Field label="IBAN"><Inp value={(db.betreiber || BETREIBER_LEER).iban} onChange={(e) => akt.setzeBetreiber("iban", e.target.value)} /></Field>
           <Field label="Umsatzsteuersatz in Prozent"><Inp type="number" value={(db.betreiber || BETREIBER_LEER).steuersatz}
-            onChange={(e) => akt.setzeBetreiber("steuersatz", Number(e.target.value))} /></Field>
+            onChange={(e) => { const v = Number(e.target.value); if (Number.isFinite(v)) akt.setzeBetreiber("steuersatz", v); }} /></Field>
           <Field label="Zahlungsziel in Tagen"><Inp type="number" value={(db.betreiber || BETREIBER_LEER).zahlungsziel}
-            onChange={(e) => akt.setzeBetreiber("zahlungsziel", Number(e.target.value))} /></Field>
+            onChange={(e) => { const v = Number(e.target.value); if (Number.isFinite(v)) akt.setzeBetreiber("zahlungsziel", v); }} /></Field>
           <Field label="Anschrift"><textarea className="inp" rows={3} value={(db.betreiber || BETREIBER_LEER).anschrift}
             onChange={(e) => akt.setzeBetreiber("anschrift", e.target.value)} /></Field>
         </div>

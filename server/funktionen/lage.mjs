@@ -1,5 +1,6 @@
 import { getStore } from "../lib/ablage.mjs";
-import { spurLesen, spurFuerBetreiber, GRENZEN } from "../lib/schutz.mjs";
+import { spurLesen, spurFuerBetreiber, GRENZEN, herkunftErlaubt, bremse, kennungPerson, zuVielAntwort } from "../lib/schutz.mjs";
+import { zuTief, zuTiefRumpf } from "../lib/rumpftiefe.mjs";
 import { spurGelegentlichAufraeumen } from "../lib/spurfrist.mjs";
 import { arbeitssitzungLesen } from "../lib/arbeitssitzung.mjs";
 import { registrierungLage } from "../lib/registrierung-lage.mjs";
@@ -22,7 +23,7 @@ import { betriebZustand, protokollAuswahl, filterWert, protokollMenge } from "..
    ========================================================================== */
 
 const antwort = (d, status = 200) => new Response(JSON.stringify(d),
-  { status, headers: { "content-type": "application/json; charset=utf-8", "cache-control": "no-store" } });
+  { status, headers: { "content-type": "application/json; charset=utf-8", "cache-control": "no-store", "x-content-type-options": "nosniff" } });
 
 /* Nr. 32/33/50: Meldungen der Überwachung für die Konsole. Nur Prüfungsnamen, Stufen, Zeiten und Zahlen. */
 async function meldungen(store) {
@@ -79,6 +80,8 @@ async function handeln(store, rumpf, jetzt) {
 }
 
 export default async (req) => {
+  if (req.method === "POST" && !herkunftErlaubt(req))
+    return antwort({ fehler: "Diese Anfrage kommt nicht von der Anwendung." }, 403);
   /* Die Sitzung kommt aus dem einen Prüfpunkt (lib/arbeitssitzung.mjs): Merkmal,
      Frist, Untätigkeit und — bei einer Sitzung aus einem Konto — der Anker. */
   const s = (await arbeitssitzungLesen(req,
@@ -88,8 +91,13 @@ export default async (req) => {
 
   if (req.method === "POST") {
     if (s.demo === true) return antwort({ fehler: "In der Demo nicht möglich." }, 403);
+    const b = await bremse("schreiben", kennungPerson(s));
+    if (!b.frei) return zuVielAntwort(b.wartet);
     let rumpf = null;
     try { const t = await req.text(); if (t.length <= 4000) rumpf = JSON.parse(t); } catch { /* ungültig */ }
+    if (!rumpf || typeof rumpf !== "object" || Array.isArray(rumpf))
+      return antwort({ fehler: "Unbekannte Handlung." }, 400);
+    if (zuTief(rumpf)) return antwort(zuTiefRumpf(), 400);
     return handeln(getStore({ name: "centric", consistency: "strong" }), rumpf, Date.now());
   }
 

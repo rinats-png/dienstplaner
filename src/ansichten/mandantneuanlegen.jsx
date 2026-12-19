@@ -33,9 +33,11 @@ export function MandantNeuAnlegen({ db, akt, onFertig }) {
   /* Wiederholschutz: Ein neuer Versuch mit denselben Angaben schickt denselben Inhalt unter derselben Vorgangskennung. */
   const raumVorgang = useRef(null);
   const zugangVorgang = useRef(null);
+  const anlegenRef = useRef(false);
 
   const anlegen = async () => {
-    if (!name.trim() || laeuft) return;
+    if (!name.trim() || laeuft || anlegenRef.current) return;
+    anlegenRef.current = true;
     setLaeuft(true); setFehler(null);
     try {
       const angaben = JSON.stringify([name.trim(), branche, anschrift, kontakt, extra]);
@@ -71,7 +73,7 @@ export function MandantNeuAnlegen({ db, akt, onFertig }) {
         ? `${e.message} Ein weiterer Klick erzeugt zusätzliche Codes — die früheren bleiben bestehen, bis sie gesperrt werden.`
         : e.message);
     }
-    finally { setLaeuft(false); }
+    finally { anlegenRef.current = false; setLaeuft(false); }
   };
 
   if (ergebnis) return (

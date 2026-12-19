@@ -89,12 +89,14 @@ describe("W62 QA-Seed & isolierte Testumgebung", () => {
       if (a.typ === "tausch") expect(a.partnerAntwort).toBeTruthy();
     }
     expect(new Set(basis.abwesenheiten.map((a) => a.art)).size).toBeGreaterThanOrEqual(4);
+    expect(basis.preisversion).toBe("2026-12-19");
     expect(basis.qaHinweis.preisversionVorbereitet).toBe("2026-12-19");
     expect(basis.qaHinweis.nettoMonatVorbereitet).toBe(79);
 
     /* Testbetrieb B — Enterprisebetrieb */
     expect(enterprise.name).toBe("CENTRIC QA – Enterprisebetrieb");
     expect(enterprise.tarif).toBe("enterprise");
+    expect(enterprise.preisversion).toBe("2026-12-19");
     expect(enterprise.standorte).toHaveLength(4);
     expect(enterprise.personen).toHaveLength(499);
     expect(enterprise.personen.every((p) => p.status === "aktiv")).toBe(true);
@@ -285,7 +287,7 @@ describe("W62 QA-Seed & isolierte Testumgebung", () => {
   });
 
   it("deploy/qa-abnahme enthält keine echten Secrets oder Produktions-URLs", () => {
-    const dateien = ["compose.yml", "Caddyfile.vorlage", "env.qa.beispiel", "qa-starten.sh", "qa-abschalten.sh", "RUNBOOK.md"];
+    const dateien = ["compose.yml", "Caddyfile.vorlage", "env.qa.beispiel", "qa-starten.sh", "qa-abschalten.sh", "RUNBOOK.md", "README.md"];
     const secretMuster = [
       /sk_live_[A-Za-z0-9]+/,
       /ghp_[A-Za-z0-9]{20,}/,
@@ -302,9 +304,17 @@ describe("W62 QA-Seed & isolierte Testumgebung", () => {
     const compose = readFileSync(path.join(DEPLOY_QA, "compose.yml"), "utf8");
     expect(compose).toContain("centric-qa-web");
     expect(compose).toContain("/opt/apps/centric-qa/data:/data");
+    expect(compose).toContain('CENTRIC_QA_MODUS: "1"');
     expect(compose).not.toMatch(/-\s*\/opt\/apps\/centric-dienstplanung/);
     const caddy = readFileSync(path.join(DEPLOY_QA, "Caddyfile.vorlage"), "utf8");
     expect(caddy).toContain("noindex, nofollow");
     expect(caddy).toContain("31.70.142.71");
+    const readme = readFileSync(path.join(DEPLOY_QA, "README.md"), "utf8");
+    expect(readme).toContain("qa.centric-dienstplanung.de");
+    expect(readme).toContain("staging.centric-dienstplanung.de");
+    expect(readme).toContain("Betreiberfreigabe");
+    const runbook = readFileSync(path.join(DEPLOY_QA, "RUNBOOK.md"), "utf8");
+    expect(runbook).toContain("staging.centric-dienstplanung.de");
+    expect(runbook).toContain("Betreiberfreigabe");
   });
 });
