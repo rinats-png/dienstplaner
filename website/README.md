@@ -14,7 +14,9 @@ Dieser Ordner aendert die Live-Seite nicht. Es gibt hier keine Auslieferung.
 | Pfad | Zweck |
 |---|---|
 | `build.py` | Generator: Seiten, Preise, V4-Tokens, CSS, JS in einer Datei (nur Python-Standardbibliothek) |
-| `assets/fonts/` | Instrument Sans (variabel, woff2, Lateinisch und Lateinisch erweitert; OFL 1.1, Lizenztext `InstrumentSans-OFL.txt`), byte-gleich zu `src/schrift/` der Anwendung (seit 2026-12-03, Designreferenz; vorher Inter) |
+| `assets/fonts/` | Geist (variabel, woff2, Lateinisch; OFL 1.1, Lizenztext `Geist-OFL.txt`), byte-gleich zu `src/crystal15/Geist.woff2` der Anwendung |
+| `quelle/crystal.css`, `quelle/demo.js` | Crystal-1.5-Schicht (Glas, Lichtkanten, reiner CSS-Verlauf, Formen; keine Farbwerte, nur Variablen) und die Beispielansichten (Wochenplan, Besetzung, Antraege; kleines eigenes Skript, ohne Skript bleibt der statische Inhalt) |
+| `tarife-vorschau.json` | Vorbereitete neue Tarifstruktur (Basis 79 €, Business/Pro offen, Enterprise 379 € mit 2 Inklusivpaketen; Buchung deaktiviert), nur sichtbar mit `CENTRIC_TARIFVORSCHAU=1`; aktive Quelle bleibt `preise.json` (gebunden an `server/lib/preise.mjs`, Version 2026-12-11) |
 | `assets/marke/` | C-Bildmarke und Wortmarke (hell/dunkel), byte-gleich zu `public/*.svg` der Anwendung |
 | `DIST-SHA256` | SHA-256 jeder erzeugten Datei (26 Dateien, Pfade relativ zu `dist/`) |
 | `README-QUELLE.md` | Original-README der Quelle (V3-Gestaltung, historisch), nur LF-Zeilenenden angepasst |
@@ -218,4 +220,15 @@ Marke, deutlich weniger Glas als die App). Umgesetzt:
   `deploy/website/DIST-SHA256.txt`, Einspielen per `website-konsole.sh`): eigener
   Freigabeschritt des Betreibers (P2-44). `deploy/website/dist-bauen.md` nennt noch
   `three.min.js` im Archivinhalt.
-- Kopfzeilen (Caddy-Site-Datei) und Auslieferung: Paket W3; der Pruefsatz W2 liegt in `e2e/website-pruefsatz.spec.mjs`.
+## Crystal 1.5 (reiner CSS-Verlauf ohne Hintergrundbilder)
+
+Gestaltung Crystal Light und Midnight Amber nach dem Website-Designpaket und der App-Palette (`src/v4/tokens.js`).
+
+- Farben: eine Tabelle `CRYSTAL` in `build.py` (beide Themen); `quelle/crystal.css` enthaelt keinen Farbwert (Pruefung
+  `pruefungen/website-crystal.test.js`). Die frueheren Bloecke `V4_FARBEN`/`V4_GLAS`/`V4_VERLAUF` bleiben als Referenz der Anwendung
+  im Quelltext und sind an `src/v4/tokens.js` gebunden.
+- Hintergrund: reiner Crystal-1.5-CSS-Verlauf (`radial-gradient` + `linear-gradient`) ohne Rasterbilder (`see-*.webp` entfernt) plus Lesefaeche fuer Kontrast ≥ 4,5:1.
+- Schrift Geist (`assets/fonts/Geist.woff2`, OFL 1.1), Glas mit Rueckfaellen (ohne `backdrop-filter`,
+  `prefers-reduced-transparency`, `prefers-contrast: more`, `forced-colors`), keine selbstlaufende Animation.
+- Preise: aktive Quelle bleibt `preise.json` (Version 2026-12-11, `server/lib/preise.mjs`). Mit `CENTRIC_TARIFVORSCHAU=1` wird auf `preise.html` zusaetzlich die vorbereitete Tarifstruktur aus `tarife-vorschau.json` angezeigt (kostenpflichtige Online-Buchung deaktiviert).
+- `demo.html`: eigenstaendige Beispielansicht mit erfundenen Daten, `noindex`, nicht in `sitemap.xml`, Verweis nur von `funktionen.html`.

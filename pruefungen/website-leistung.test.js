@@ -30,8 +30,7 @@ describe("website-leistung: Gewicht und Kopfangaben im Bau", () => {
       gross("assets/style.css", GRENZE.stil);
       gross("assets/site.js", GRENZE.skript);
       gross("assets/thema.js", 4 * KB);
-      gross("assets/fonts/instrument-sans-latin-wght-normal.woff2", GRENZE.schrift);
-      gross("assets/fonts/instrument-sans-latin-ext-wght-normal.woff2", GRENZE.schrift);
+      gross("assets/fonts/Geist.woff2", GRENZE.schrift);
       expect(gesamt, `gesamt ${gesamt} Byte`).toBeLessThan(GRENZE.gesamt);
       expect(gzipSync(readFileSync(join(wurzel, "index.html"))).length).toBeLessThan(GRENZE.startseiteGz);
     } finally {

@@ -1,0 +1,459 @@
+// Website Crystal 1.5 (Betreiberauftrag 16.12.2026), lokal, nichts veröffentlicht. Hält fest, was beim Wechsel der Gestaltung
+// gleich bleiben muss und was die neue Gestaltung zusagt:
+//  - Preisrechner rechnet logisch identisch (144 000 Eingaben, Hash aus dem unveränderten Stand 09b7ec13) und alle Beträge
+//    kommen aus website/preise.json (kein Hardcode: geänderte Quelle ändert Seite und Rechner);
+//  - je Seite gleiche SEO-Merkmale, Linkziele und Bild-Alternativtexte wie im eingefrorenen Kandidaten; Rechtstexte und alle
+//    nicht umgestalteten Seiten haben denselben sichtbaren Text (Hash);
+//  - keine fremden Adressen, keine selbstlaufenden Animationen, keine Farbwerte in crystal.css (alle über Variablen aus der
+//    einen Tabelle CRYSTAL in build.py), Kontraste beider Themen, Geist lokal.
+import { describe, it, expect } from "vitest";
+import { cpSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync, existsSync } from "node:fs";
+import { spawnSync } from "node:child_process";
+import { createHash } from "node:crypto";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { pythonFinden, bauModus, PYTHON_FEHLT_TEXT, websiteBauen, seitenDateien, WEBSITE_QUELLE } from "../e2e/website.mjs";
+import { V4_FARBEN, V4_CRYSTAL } from "../src/v4/tokens.js";
+
+const entitaeten = { "&amp;": "&", "&lt;": "<", "&gt;": ">", "&quot;": '"', "&#39;": "'", "&nbsp;": " ", "&#x27;": "'" };
+const ent = (s) => s.replace(/&(amp|lt|gt|quot|nbsp|#39|#x27);/g, (m) => entitaeten[m]);
+const sha = (s) => createHash("sha256").update(s).digest("hex");
+function sichtbarText(html) {
+  let t = html.replace(/<(script|style|svg)\b[\s\S]*?<\/\1>/g, "").replace(/<head>[\s\S]*?<\/head>/, "");
+  t = t.replace(/<\/?(p|div|section|li|h[1-6]|tr|header|footer|article|details|summary|table|ul|ol|form|aside|figure|figcaption|nav|main|label|dt|dd|br)\b[^>]*>/g, "\n");
+  t = ent(t.replace(/<[^>]+>/g, " "));
+  return t.split("\n").map((z) => z.replace(/\s+/g, " ").trim()).filter(Boolean).join("\n");
+}
+const attr = (tag, name) => { const m = tag.match(new RegExp(`\\b${name}="([^"]*)"`)); return m ? ent(m[1]) : null; };
+function seitenInventar(html) {
+  const kopf = (html.match(/<head>([\s\S]*?)<\/head>/) ?? ["", ""])[1];
+  const m = [...kopf.matchAll(/<meta\b[^>]*>/g)].map((x) => x[0]);
+  const nach = (s, w) => m.filter((t) => attr(t, s) === w).map((t) => attr(t, "content"));
+  const og = {}; const tw = {};
+  for (const t of m) {
+    const p = attr(t, "property") ?? "";
+    const n = attr(t, "name") ?? "";
+    if (p.startsWith("og:")) og[p] = attr(t, "content");
+    if (n.startsWith("twitter:")) tw[n] = attr(t, "content");
+  }
+  const kanonisch = [...kopf.matchAll(/<link\b[^>]*>/g)].map((x) => x[0]).filter((t) => attr(t, "rel") === "canonical").map((t) => attr(t, "href"));
+  const jsonld = [...html.matchAll(/<script type="application\/ld\+json">([\s\S]*?)<\/script>/g)].map((x) => sha(JSON.stringify(JSON.parse(x[1]))));
+  const h1 = [...html.matchAll(/<h1\b[^>]*>([\s\S]*?)<\/h1>/g)].map((x) => ent(x[1].replace(/<[^>]+>/g, "").replace(/\s+/g, " ").trim()));
+  const bilder = [...html.matchAll(/<img\b[^>]*>/g)].map((x) => `${attr(x[0], "src")}|${attr(x[0], "alt")}`).sort();
+  const links = [...new Set([...html.matchAll(/<a\b[^>]*\bhref="([^"]*)"/g)].map((x) => ent(x[1])))].sort();
+  return {
+    lang: (html.match(/<html[^>]*\blang="([^"]*)"/) || [])[1] ?? null,
+    title: ent((kopf.match(/<title>([\s\S]*?)<\/title>/) ?? ["", ""])[1]),
+    description: nach("name", "description"),
+    robots: nach("name", "robots"),
+    kanonisch, og, twitter: tw, jsonld, h1, bilder, links,
+    textSha: sha(sichtbarText(html)),
+  };
+}
+
+const MODUS = bauModus(pythonFinden());
+const bauprobe = MODUS === "lauf" ? it
+  : MODUS === "fehler" ? (name) => it(name, () => { throw new Error(PYTHON_FEHLT_TEXT); })
+    : it.skip;
+/* Live-Z5-Stand (Basis c4c45830e): unveränderte sichtbare Texte der 11 nicht ergänzten Seiten (inkl. Rechtstexte). */
+const Z5_TEXT_SHA = {
+  "impressum.html": "f441ac1a81d928a24e68acd0a98fe8a41db9d1d2f00e92ef83bf08cc0b3a775d",
+  "datenschutz.html": "30fd246b8656c2513883576157d0fdef8b8592648a6d38228bb7c5e50adbe8cb",
+  "agb.html": "9d626152b695c2414e85689f15d27f2b2bde77dea83a187b5c7f5f5dc0aa3a13",
+  "barrierefreiheit.html": "e5543c0e37269b3a36a64b3480066a816a0f1c64da1c72ed548ccc80fbe7f00d",
+  "kontakt.html": "69836865f5c97588aa12fb3c1d6e272f99f66f48642534004d1e4cbf5f64162d",
+  "sicherheit.html": "b480be2147a986d8388c13926ebb25b86688366b75c68c874e58ec039a118278",
+  "wissen.html": "270f4e819dd49d3b6d49b3087637f5d3d3eb1474887aad2e850a83c59ca2bf1e",
+  "preise.html": "3127031b9b9c03b7123c2060c326fa09dcfb3dc2fd8ea684450e0531d068cfd5",
+  "branchen.html": "88109c30b6afe86d8317f7291aea58b99a8eeabf8b1ef530bb3740d432467bcd",
+  "faq.html": "1fa579bd6e8230833ab20ca88981af512dcd910783168291d23edfb5405e7720",
+  "404.html": "65983b07babec3e0e56e119ee13d4d6369c68946e38d25d344a6ba79fe64ca9e",
+};
+const RECHNER = {
+  anzahl: 144000,
+  sha256: "09e2dbec24cbfe99e3c1635c7dbe1f687742aa7817fe212cfad2558c75ddaa66",
+  stufen: [
+    { id: "basis", name: "Basis", grund: 69, planerInkl: 1, standorteInkl: 1, paketeFrei: 0 },
+    { id: "pro", name: "Business", grund: 159, planerInkl: 3, standorteInkl: 2, paketeFrei: 0 },
+    { id: "enterprise", name: "Enterprise", grund: 299, planerInkl: 8, standorteInkl: 4, paketeFrei: 1 },
+  ],
+  baender: [
+    { bis: 14, zuschlag: 0 }, { bis: 40, zuschlag: 29 }, { bis: 80, zuschlag: 49 },
+    { bis: 150, zuschlag: 79 }, { bis: null, zuschlag: 119 },
+  ],
+};
+
+const RECHTSSEITEN = ["impressum.html", "datenschutz.html", "agb.html", "barrierefreiheit.html"];
+/* Diese Seiten sind umgestaltet UND inhaltlich ergänzt (Beispielansichten, Wochenplan, Zyklusleiste); alle anderen behalten
+   den sichtbaren Text Zeichen für Zeichen. */
+const ERGAENZT = ["index.html", "funktionen.html", "ueber-uns.html", "wissen-rotation.html"];
+
+const lesen = (wurzel, rel) => readFileSync(join(wurzel, rel), "utf8");
+
+/** Rechenfunktionen aus site.js (Block von STUFEN bis zum Formular) und das Raster der Basis. */
+export function rechnerHash(js) {
+  const a = js.indexOf("  var STUFEN = ");
+  const b = js.indexOf('  var form = document.getElementById("preisrechner");');
+  if (a < 0 || b < 0) throw new Error("Rechenblock in site.js nicht gefunden");
+  const R = new Function(`${js.slice(a, b)}\nreturn {STUFEN, BAENDER, ZUSATZ_PLANER, preisFuer, passendeStufe, eur, standortZuschlag};`)();
+  const pakete = [[], [{ id: "sicherheit", preis: 79 }], [{ id: "pflege", preis: 39 }, { id: "klinik", preis: 129 }],
+    [{ id: "sicherheit", preis: 79 }, { id: "pflege", preis: 39 }, { id: "klinik", preis: 129 }, { id: "industrie", preis: 59 }]];
+  const h = createHash("sha256"); let n = 0;
+  for (let planer = 1; planer <= 20; planer++) for (let st = 1; st <= 30; st++) for (let p = 5; p <= 300; p += 5) for (let pi = 0; pi < pakete.length; pi++) {
+    const stufe = R.passendeStufe(planer);
+    const r = R.preisFuer(stufe, planer, Array(st).fill(p), pakete[pi]);
+    h.update(`${JSON.stringify([stufe.id, r.zusatzPlaner, r.summePlaner, r.posten.length, r.summeStandorte, r.pakete.summe, r.pakete.frei.length, r.gesamt, r.kontakt, R.eur(r.gesamt), r.kontakt ? null : R.eur(r.gesamt / (st * p))])}\n`);
+    n++;
+  }
+  return { n, sha256: h.digest("hex"), stufen: R.STUFEN, baender: R.BAENDER };
+}
+
+/* Kontrast nach WCAG 2.x */
+const lin = (c) => { const s = c / 255; return s <= 0.03928 ? s / 12.92 : ((s + 0.055) / 1.055) ** 2.4; };
+const lum = (h) => { const v = [1, 3, 5].map((i) => lin(parseInt(h.slice(i, i + 2), 16))); return 0.2126 * v[0] + 0.7152 * v[1] + 0.0722 * v[2]; };
+export const kontrast = (a, b) => { const [x, y] = [lum(a), lum(b)].sort((p, q) => q - p); return (x + 0.05) / (y + 0.05); };
+
+describe("website-crystal: Preisrechner und Preisquelle", () => {
+  it("Basis-Fixture ist stimmig (Stufen aus der Preisquelle der Website)", () => {
+    const preise = JSON.parse(readFileSync(join(WEBSITE_QUELLE, "preise.json"), "utf8"));
+    expect(RECHNER.anzahl).toBe(144000);
+    expect(JSON.stringify(RECHNER.stufen.map((s) => s.grund))).toBe(JSON.stringify(preise.tarife.liste.map((t) => t.grund)));
+  });
+
+  bauprobe("Rechner: 144 000 Eingaben rechnen wie im eingefrorenen Kandidaten (Hash), Stufen und Bänder gleich", { timeout: 60000 }, () => {
+    const w = websiteBauen(pythonFinden());
+    try {
+      const r = rechnerHash(lesen(w, "assets/site.js"));
+      expect(r.n).toBe(RECHNER.anzahl);
+      expect(r.sha256).toBe(RECHNER.sha256);
+      expect(r.stufen).toEqual(RECHNER.stufen);
+      expect(r.baender).toEqual(RECHNER.baender);
+    } finally { rmSync(w, { recursive: true, force: true }); }
+  });
+
+  bauprobe("Beträge nur aus preise.json: geänderter Grundpreis ändert Seite und Rechner (kein Hardcode)", { timeout: 60000 }, () => {
+    const q = mkdtempSync(join(tmpdir(), "web-crystal-q-"));
+    let w;
+    try {
+      cpSync(WEBSITE_QUELLE, join(q, "website"), { recursive: true, filter: (s) => !/[\\/]website[\\/]dist(?:[\\/]|$)/.test(s) });
+      const pj = join(q, "website", "preise.json");
+      const j = JSON.parse(readFileSync(pj, "utf8"));
+      const alt = j.tarife.liste[0].grund;
+      j.tarife.liste[0].grund = 777;
+      writeFileSync(pj, JSON.stringify(j, null, 2));
+      w = websiteBauen(pythonFinden(), join(q, "website"));
+      expect(lesen(w, "preise.html")).toContain("777");
+      expect(lesen(w, "assets/site.js")).toContain("777");
+      expect(rechnerHash(lesen(w, "assets/site.js")).sha256).not.toBe(RECHNER.sha256);
+      expect(alt).toBe(RECHNER.stufen[0].grund);
+    } finally { rmSync(q, { recursive: true, force: true }); if (w) rmSync(w, { recursive: true, force: true }); }
+  });
+});
+
+describe("website-crystal: SEO, Linkziele, Rechtstexte und Z5-Inhalt gleich wie im Live-Z5-Stand (c4c45830e)", () => {
+  bauprobe("11 nicht ergänzte Seiten (inkl. aller 4 Rechtstexte) behalten denselben sichtbaren Text; Sitemap/Seitenanzahl stimmen", () => {
+    const w = websiteBauen(pythonFinden());
+    try {
+      const alle = seitenDateien(w).filter((f) => f.endsWith(".html")).sort();
+      const jetzt = alle.filter((f) => f !== "demo.html");
+      expect(jetzt).toEqual([...Object.keys(Z5_TEXT_SHA), ...ERGAENZT].sort());
+      for (const [f, erwartSha] of Object.entries(Z5_TEXT_SHA)) {
+        expect(seitenInventar(lesen(w, f)).textSha, `${f}: sichtbarer Text (Z5)`).toBe(erwartSha);
+      }
+      for (const f of RECHTSSEITEN) {
+        expect(seitenInventar(lesen(w, f)).textSha, `${f}: Rechtstext unverändert (Z5)`).toBe(Z5_TEXT_SHA[f]);
+      }
+      /* Sitemap und Seitenzahl unverändert (demo.html ist noindex und nicht in sitemap.xml) */
+      expect(readdirSync(w).filter((x) => x.endsWith(".html")).length).toBe(16);
+      const sm = lesen(w, "sitemap.xml");
+      expect([...sm.matchAll(/<loc>([^<]+)<\/loc>/g)].length).toBe(14);
+      /* Nicht-Regressions-Stichprobe Z5 (Live-Deploy #16) */
+      const preise = lesen(w, "preise.html");
+      for (const re of [/Basis[\s\S]*?69\s*€/, /Business[\s\S]*?159\s*€/, /Enterprise[\s\S]*?299\s*€/,
+        /Sicherheitsdienst[\s\S]*?\+\s*79\s*€/, /Pflege[\s\S]*?\+\s*39\s*€/, /Klinik[\s\S]*?\+\s*129\s*€/, /Industrie[\s\S]*?\+\s*59\s*€/]) {
+        expect(preise, `preise.html enthält ${re}`).toMatch(re);
+      }
+      expect(preise).toContain("Ein Branchenpaket nach Wahl inklusive");
+      expect(preise).toContain("?anliegen=angebot");
+      expect((lesen(w, "branchen.html").match(/\bBuchbar\b/g) ?? []).length).toBe(4);
+      expect(lesen(w, "index.html")).toContain("Echtgeräte-Abnahme");
+      expect(lesen(w, "faq.html")).toContain("Echtgeräte-Abnahme");
+      expect(lesen(w, "impressum.html")).toContain("vorläufig");
+      expect(lesen(w, "assets/style.css")).not.toMatch(/see-(hell|dunkel)\.webp|url\(bild\//);
+      expect(lesen(w, "assets/style.css")).toContain("radial-gradient(ellipse 48% 58% at 86% 20%");
+      expect(lesen(w, "assets/style.css")).toContain("data-thema=\"dunkel\"");
+    } finally { rmSync(w, { recursive: true, force: true }); }
+  });
+
+  bauprobe("demo.html: noindex, ohne canonical/Open Graph/Daten, nicht in sitemap.xml und robots.txt, als Beispiel gekennzeichnet, ohne Anmeldung und Buchung", () => {
+    const w = websiteBauen(pythonFinden());
+    try {
+      const html = lesen(w, "demo.html");
+      expect(html).toContain('<meta name="robots" content="noindex">');
+      expect(html).not.toMatch(/rel="canonical"|og:url|application\/ld\+json/);
+      expect(lesen(w, "sitemap.xml")).not.toContain("demo");
+      expect(lesen(w, "robots.txt")).not.toContain("demo");
+      const inv = seitenInventar(html);
+      expect(inv.h1.length).toBe(1);
+      expect(sichtbarText(html)).toMatch(/Beispiel, keine Anwendung/);
+      expect(sichtbarText(html)).toMatch(/erfunden/);
+      /* kein Weg zu Anmeldung, Registrierung oder Buchung außer den Kopf- und Fußverweisen aller Seiten */
+      expect(sichtbarText(html)).not.toMatch(/Jetzt (buchen|registrieren)|Konto anlegen|Kostenlos testen/i);
+      expect(inv.links).toContain("funktionen.html");
+      /* Verweis von der Funktionsseite; sonst keine Verlinkung im Bestand (Navigation, Fußzeile) */
+      expect(seitenInventar(lesen(w, "funktionen.html")).links).toContain("demo.html");
+      for (const f of seitenDateien(w).filter((x) => x.endsWith(".html") && x !== "funktionen.html")) {
+        expect(seitenInventar(lesen(w, f)).links, `${f} verlinkt demo.html nicht`).not.toContain("demo.html");
+      }
+    } finally { rmSync(w, { recursive: true, force: true }); }
+  });
+
+  bauprobe("Linkziele: jede interne Adresse und jeder Anker existiert", () => {
+    const w = websiteBauen(pythonFinden());
+    try {
+      const seiten = seitenDateien(w).filter((f) => f.endsWith(".html"));
+      const ids = Object.fromEntries(seiten.map((f) => [f, new Set([...lesen(w, f).matchAll(/\bid="([^"]+)"/g)].map((m) => m[1]))]));
+      for (const f of seiten) {
+        for (const l of seitenInventar(lesen(w, f)).links) {
+          if (/^(https?:|mailto:|tel:)/.test(l)) continue;
+          const [pfad0, anker] = l.split("#");
+          const pfad = pfad0.split("?")[0];
+          const ziel = pfad === "" ? f : pfad;
+          if (ziel === "" || ziel === "/") continue;
+          expect(existsSync(join(w, ziel)), `${f}: ${l}`).toBe(true);
+          if (anker) expect(ids[ziel]?.has(anker), `${f}: Anker ${l}`).toBe(true);
+        }
+      }
+    } finally { rmSync(w, { recursive: true, force: true }); }
+  });
+});
+
+describe("website-crystal: Farbtabelle folgt den Werten der Anwendung", () => {
+  /* Die Anwendung (src/v4/tokens.js) ist die verbindliche Referenz; die Website führt die Werte in der EINEN Tabelle CRYSTAL
+     (build.py). Ändert die App ihre Palette, wird dieser Test rot, bis die Tabelle nachgezogen ist. */
+  bauprobe("CRYSTAL (hell, dunkel) = V4_FARBEN und V4_CRYSTAL der Anwendung für alle gemeinsamen Schlüssel", () => {
+    const w = websiteBauen(pythonFinden());
+    try {
+      const roh = lesen(w, "assets/style.css").match(/:root\{([\s\S]*?)\n\}/)[1];
+      const tok = { h: {}, d: {} };
+      for (const m of roh.matchAll(/--([hd])-([a-z-]+):([^;]+);/g)) tok[m[1]][m[2]] = m[3].trim();
+      const eins = (v) => v.replace(/, /g, ",");
+      for (const [t, n] of [["h", "hell"], ["d", "dunkel"]]) {
+        const f = V4_FARBEN[n], c = V4_CRYSTAL[n], d = tok[t];
+        const erwartet = {
+          grund: f.bg, flaeche: f.flaeche, still: f.flaecheStill, text: f.text, "text-dim": f.dim, "text-schwach": f.aus,
+          "linie-weich": f.line, steuer: f.steuer, akzent: f.accent, "akzent-hell": f.accentHi, "akzent-tief": f.accentDeep,
+          "akzent-flaeche": f.accentLight, "auf-akzent": f.aufAkzent, warn: f.warn, "warn-flaeche": f.warnLight, fokus: f.focus,
+          "fokus-innen": f.focusInnen, ok: f.ok, "ok-flaeche": f.okLight, kritisch: f.danger, "kritisch-flaeche": f.dangerLight,
+          fruh: f.frueh, spat: f.spaet, nachtm: f.nacht, "fruh-flaeche": f.fruehFlaeche, "spat-flaeche": f.spaetFlaeche,
+          "nacht-flaeche": f.nachtFlaeche, glas: eins(c.glasLeicht), "glas-karte": eins(c.glas), "glas-stark": eins(c.glasStark),
+          kante: c.licht, "kante-innen": eins(c.kante), tiefe: eins(c.tiefe), knopf: eins(c.akzentFlaeche), "knopf-text": c.knopf,
+          "glanz-a": c.glanzHell, "glanz-c": c.glanz,
+        };
+        for (const [k, v] of Object.entries(erwartet)) expect(d[k], `${n}: ${k}`).toBe(v);
+      }
+    } finally { rmSync(w, { recursive: true, force: true }); }
+  });
+});
+
+describe("website-crystal: nur lokal, ohne Animation, Farben aus einer Tabelle", () => {
+  bauprobe("keine fremden Adressen in Seiten, Stil und Skripten; Schrift und Bilder lokal", () => {
+    const w = websiteBauen(pythonFinden());
+    try {
+      for (const f of ["assets/style.css", "assets/site.js", "assets/thema.js"]) {
+        expect(lesen(w, f), `${f}: Adressen`).not.toMatch(/https?:\/\/(?!app\.centric-dienstplanung\.de|centric-dienstplanung\.de|www\.w3\.org\/2000\/svg)/);
+        expect(lesen(w, f), `${f}: @import`).not.toMatch(/@import/);
+      }
+      for (const f of seitenDateien(w).filter((x) => x.endsWith(".html"))) {
+        const html = lesen(w, f);
+        for (const m of html.matchAll(/\b(?:src|srcset|data|poster)="(https?:)?\/\/[^"]*"/g)) throw new Error(`${f}: fremde Unterressource ${m[0]}`);
+        const fremdLink = [...html.matchAll(/<link\b[^>]*>/g)].map((m) => m[0]).filter((t) => /href="https?:/.test(t) && !/rel="canonical"/.test(t));
+        expect(fremdLink, `${f}: link-Elemente (außer canonical) lokal`).toEqual([]);
+      }
+      expect(existsSync(join(w, "assets/fonts/Geist.woff2"))).toBe(true);
+      expect(existsSync(join(w, "assets/bild"))).toBe(false);
+      expect(lesen(w, "assets/style.css")).not.toMatch(/see-(hell|dunkel)\.webp|url\(bild\//);
+      expect(lesen(w, "assets/style.css")).toContain("--h-bild:radial-gradient(");
+      expect(lesen(w, "assets/style.css")).toContain("--d-bild:radial-gradient(");
+    } finally { rmSync(w, { recursive: true, force: true }); }
+  });
+
+  bauprobe("keine selbstlaufende Animation: kein @keyframes, keine unendliche Animation, Übergänge nur mit Bewegungsvorbehalt", () => {
+    const w = websiteBauen(pythonFinden());
+    try {
+      const css = lesen(w, "assets/style.css");
+      expect(css).not.toMatch(/@keyframes/);
+      expect(css).not.toMatch(/animation(-iteration-count)?\s*:[^;}]*infinite/);
+      expect(css).toMatch(/@media \(prefers-reduced-motion:reduce\)\{\s*html\{scroll-behavior:auto\}\s*\*,\*::before,\*::after\{animation:none!important; transition:none!important\}/);
+      const js = lesen(w, "assets/site.js");
+      expect(js, "kein setInterval (selbstlaufend)").not.toMatch(/setInterval/);
+      expect(js, "kein requestAnimationFrame-Lauf").not.toMatch(/requestAnimationFrame/);
+    } finally { rmSync(w, { recursive: true, force: true }); }
+  });
+
+  it("crystal.css enthält keinen Farbwert (alle Farben über Variablen aus der Tabelle CRYSTAL in build.py)", () => {
+    const css = readFileSync(join(WEBSITE_QUELLE, "quelle", "crystal.css"), "utf8").replace(/\/\*[\s\S]*?\*\//g, "");
+    expect(css.match(/#[0-9a-fA-F]{3,8}\b/g) ?? [], "Hexwerte").toEqual([]);
+    expect(css.match(/\b(?:rgba?|hsla?|hwb|oklch|oklab|lab|lch)\(/g) ?? [], "Farbfunktionen").toEqual([]);
+  });
+
+  bauprobe("Farbtabelle: beide Themen vollständig, Kontrast Text ≥ 4,5, Grafik ≥ 3, Chips und Knopf lesbar", () => {
+    const w = websiteBauen(pythonFinden());
+    try {
+      const css = lesen(w, "assets/style.css");
+      const roh = css.match(/:root\{([\s\S]*?)\n\}/)[1];
+      const tok = { h: {}, d: {} };
+      for (const m of roh.matchAll(/--([hd])-([a-z-]+):([^;]+);/g)) tok[m[1]][m[2]] = m[3].trim();
+      const hex = (v) => /^#[0-9a-f]{6}$/.test(v);
+      expect(Object.keys(tok.h).sort(), "gleiche Schlüssel in Hell und Dunkel").toEqual(Object.keys(tok.d).sort());
+      expect(tok.h.grund).toBe("#f0ece5");
+      expect(tok.h.akzent).toBe("#97462f");
+      for (const [t, n] of [["h", "hell"], ["d", "dunkel"]]) {
+        const d = tok[t];
+        for (const f of [d.flaeche, d.grund]) {
+          for (const k of ["text", "text-dim", "text-schwach", "akzent", "warn", "ok", "kritisch", "fokus"]) {
+            expect(hex(d[k]), `${n}.${k} ist Volltonfarbe`).toBe(true);
+            expect(kontrast(d[k], f), `${n}: ${k} auf ${f}`).toBeGreaterThanOrEqual(4.5);
+          }
+          for (const k of ["fruh", "spat", "nachtm", "frei", "steuer"]) expect(kontrast(d[k], f), `${n}: ${k} auf ${f}`).toBeGreaterThanOrEqual(3);
+        }
+        for (const s of ["fruh", "spat", "nacht"]) expect(kontrast(d[`${s}-text`], d[`${s}-flaeche`]), `${n}: Chip ${s}`).toBeGreaterThanOrEqual(4.5);
+        for (const [a, b] of [["warn", "warn-flaeche"], ["ok", "ok-flaeche"], ["kritisch", "kritisch-flaeche"]]) expect(kontrast(d[a], d[b]), `${n}: ${a} auf ${b}`).toBeGreaterThanOrEqual(4.5);
+        expect(kontrast(d.fokus, d["fokus-innen"]), `${n}: Fokus gegen Innenring`).toBeGreaterThanOrEqual(3);
+        for (const k of ["akzent-hell", "akzent-tief"]) expect(kontrast(d[k], d.flaeche), `${n}: ${k} auf Fläche`).toBeGreaterThanOrEqual(4.5);
+        const stuetzen = (d.knopf.match(/#[0-9a-f]{6}(?![0-9a-f])/g) ?? []);
+        expect(stuetzen.length, `${n}: Knopf hat Stützpunkte`).toBeGreaterThan(1);
+        for (const st of stuetzen) expect(kontrast(d["knopf-text"], st), `${n}: Knopftext auf ${st}`).toBeGreaterThanOrEqual(4.5);
+      }
+    } finally { rmSync(w, { recursive: true, force: true }); }
+  });
+});
+
+// Auflagen der Prüfung (QS 16.12.2026): Quelltextwächter, die Gestaltungsabweichungen festhalten, die axe nicht sieht.
+describe("website-crystal: Wächter (Zeitgeber, Speicher, Fokus, Lesefläche, erzwungene Farben, Marke)", () => {
+  const demoQuelle = () => readFileSync(join(WEBSITE_QUELLE, "quelle", "demo.js"), "utf8");
+  const buildQuelle = () => readFileSync(join(WEBSITE_QUELLE, "build.py"), "utf8");
+
+  it("M1: kein Zeitgeber in der Beispielansicht und im Seitenskript; im Formular genau einer, ausgelöst durch das Absenden", () => {
+    expect(demoQuelle(), "demo.js: Wechsel und Zustandsänderung nur durch Eingabe").not.toMatch(/\b(setTimeout|setInterval|requestAnimationFrame|requestIdleCallback)\b/);
+    const b = buildQuelle();
+    expect(b.match(/\b(setInterval|requestAnimationFrame|requestIdleCallback)\b/g) ?? [], "build.py: keine Dauerläufer").toEqual([]);
+    const treffer = [...b.matchAll(/\bsetTimeout\(/g)].map((m) => b.slice(Math.max(0, m.index - 220), m.index));
+    expect(treffer.length, "setTimeout nur im Formular (Wartezeit der Marke)").toBeLessThanOrEqual(1);
+    for (const v of treffer) expect(v, "setTimeout nur nach dem Absenden").toMatch(/Marke gilt erst nach wenigen Sekunden/);
+  });
+  bauprobe("M1: gebaute Skripte ohne Zeitgeber", () => {
+    const w = websiteBauen(pythonFinden());
+    try {
+      for (const f of ["assets/site.js", "assets/thema.js"]) expect(lesen(w, f), f).not.toMatch(/\b(setTimeout|setInterval|requestAnimationFrame)\b/);
+    } finally { rmSync(w, { recursive: true, force: true }); }
+  });
+
+  bauprobe("M2: Speicher im Browser nur für centric.thema; keine Cookies, kein sessionStorage, kein IndexedDB", () => {
+    const w = websiteBauen(pythonFinden());
+    try {
+      const js = ["assets/site.js", "assets/thema.js"].map((f) => lesen(w, f)).join("\n");
+      expect(js.match(/\bsessionStorage\b|\bindexedDB\b|document\.cookie|\bcaches\b|serviceWorker/g) ?? []).toEqual([]);
+      const schluessel = new Set(js.match(/["']centric\.[a-z0-9.\-_]+["']/gi) ?? []);
+      expect([...schluessel], "Positivliste der Schlüssel").toEqual(["\"centric.thema\""]);
+      /* Jeder Zugriff auf localStorage geht über diese eine Konstante. */
+      for (const m of js.matchAll(/localStorage\.(getItem|setItem|removeItem)\(([^)]*)\)/g)) expect(m[2].trim().split(",")[0], m[0]).toBe("SCHLUESSEL");
+      expect(demoQuelle()).not.toMatch(/localStorage|sessionStorage|cookie|indexedDB/);
+    } finally { rmSync(w, { recursive: true, force: true }); }
+  });
+
+  bauprobe("M3: Fokusring bleibt: kein outline:none/0 außer der Rückfallregel, Breite ≥ 2 px, Innenring", () => {
+    const w = websiteBauen(pythonFinden());
+    try {
+      const css = lesen(w, "assets/style.css");
+      expect(css.match(/outline(-style|-width)?\s*:\s*(none|0|0px|hidden)\b[^;}]*/g) ?? [], "Fokus nie abschalten").toEqual([]);
+      for (const m of css.matchAll(/([^{}]*:focus-visible[^{}]*)\{([^{}]*outline\s*:[^{}]*)\}/g)) {
+        const breite = m[2].match(/outline\s*:\s*(\d+(?:\.\d+)?)px\s+solid/);
+        if (breite) expect(Number(breite[1]), m[1]).toBeGreaterThanOrEqual(2);
+      }
+      expect(css).toMatch(/:focus-visible\{outline:3px solid var\(--fokus\); outline-offset:2px; box-shadow:0 0 0 2px var\(--fokus-innen\)\}/);
+      expect(css, "keine !important-Regel auf dem Fokus").not.toMatch(/:focus(-visible)?[^{}]*\{[^{}]*!important/);
+    } finally { rmSync(w, { recursive: true, force: true }); }
+  });
+
+  bauprobe("M4: Lesefläche über dem Bild vorhanden und deckend genug (Tönung unter 1024 px voll, auf Unterseiten ≥ 90 %)", () => {
+    const w = websiteBauen(pythonFinden());
+    try {
+      const css = lesen(w, "assets/style.css");
+      const regel = css.match(/\.horizont::after\{([^{}]*)\}/);
+      expect(regel, "Regel .horizont::after").not.toBeNull();
+      expect(regel[1]).toMatch(/content:""/);
+      expect(regel[1]).toMatch(/linear-gradient\(90deg/);
+      const anteile = (s) => [...s.matchAll(/var\(--grund\) (\d+)%/g)].map((m) => Number(m[1]));
+      expect(anteile(regel[1]).slice(0, 2).every((a) => a >= 85), "Tönung hinter der Textspalte (erste zwei Stützpunkte)").toBe(true);
+      const klein = css.match(/@media \(max-width:1023\.98px\)\{\.horizont::after\{background:color-mix\(in srgb, var\(--grund\) (\d+)%/);
+      expect(klein, "volle Tönung unter 1024 px").not.toBeNull();
+      expect(Number(klein[1])).toBeGreaterThanOrEqual(90);
+      const sub = css.match(/body:not\(\.start\) \.horizont::after\{background:color-mix\(in srgb, var\(--grund\) (\d+)%/);
+      expect(sub, "Tönung der Unterseiten").not.toBeNull();
+      expect(Number(sub[1])).toBeGreaterThanOrEqual(90);
+      expect(css, "die Unterseiten dimmen das Bild nicht über opacity (das würde die Tönung schwächen)").not.toMatch(/body:not\(\.start\) \.horizont\{[^}]*opacity/);
+    } finally { rmSync(w, { recursive: true, force: true }); }
+  });
+
+  it("M5: Aussparung und Absatz fallen unter erzwungenen Farben weg (Quelltext)", () => {
+    const d = demoQuelle();
+    expect(d).toMatch(/function kerbeErlaubt[\s\S]*?\(forced-colors: active\)[\s\S]*?return false/);
+    expect(d, "Plan: kein Absatz unter erzwungenen Farben").toMatch(/istPlan && medium\("\(forced-colors: active\)"\)\) \{ platte\.style\.clipPath = ""/);
+    expect(d, "Änderungen der Einstellung zeichnen neu").toMatch(/"\(forced-colors: active\)"[^\]]*\]\.forEach/);
+  });
+
+  bauprobe("B6: Bildmarke byte-gleich zur Anwendung; der Rand auf dunklem Grund kommt aus der Fläche (marke-kante)", () => {
+    const w = websiteBauen(pythonFinden());
+    try {
+      const css = lesen(w, "assets/style.css");
+      expect(css).toMatch(/\.wortmarke \.bildmarke\{[^}]*box-shadow:0 0 0 1px var\(--marke-kante\)/);
+      expect(css, "hell: kein Rand").toMatch(/--marke-kante:var\(--h-marke-kante\)/);
+      expect(css, "dunkel: Rand in text-schwach").toMatch(/--d-marke-kante:#adbed4/);
+      expect(readFileSync(join(w, "assets/marke/centric-bildmarke.svg"))).toEqual(readFileSync(new URL("../public/centric-bildmarke.svg", import.meta.url)));
+    } finally { rmSync(w, { recursive: true, force: true }); }
+  });
+
+  /* Auflage Zielgrößen (WCAG 2.5.8, 24 x 24 px): die Quelltextseite der Messung im Browser (e2e/website-pruefsatz.spec.mjs). */
+  bauprobe("Z1: Zielgrößen im Quelltext: Auswahlfelder mindestens 24 px, Karten-Verweis und E-Mail/Telefon-Verweise mit Klickfläche (Auffüllung 2 px, Außenabstand -2 px)", () => {
+    const w = websiteBauen(pythonFinden());
+    try {
+      const css = lesen(w, "assets/style.css");
+      const m = css.match(/(?:^|[}\n])\.check input\{[^}]*\}/);
+      expect(m, "Regel .check input").not.toBeNull();
+      expect(Number(m[0].match(/width:(\d+)px/)[1]), "Breite des Auswahlfelds").toBeGreaterThanOrEqual(24);
+      expect(Number(m[0].match(/height:(\d+)px/)[1]), "Höhe des Auswahlfelds").toBeGreaterThanOrEqual(24);
+      const r = css.match(/\.karte>a\.paket-verweis,main p>a\[href\^="mailto:"\],main p>a\[href\^="tel:"\]\{([^}]*)\}/);
+      expect(r, "Regel für Karten-Verweis, E-Mail und Telefon").not.toBeNull();
+      expect(r[1]).toMatch(/display:inline-block/);
+      expect(r[1]).toMatch(/padding-block:2px/);
+      expect(r[1], "die Auffüllung verschiebt das Layout nicht").toMatch(/margin-block:-2px/);
+      expect(lesen(w, "preise.html"), "Verweis „Zum Paket“ trägt die Klasse").toMatch(/<a class="paket-verweis" href="branchen\.html#[^"]+">Zum Paket<\/a>/);
+    } finally { rmSync(w, { recursive: true, force: true }); }
+  });
+
+  bauprobe("Tarifstruktur-Vorschau (CENTRIC_TARIFVORSCHAU=1): Basis 79 €, Business offen (159 € Bestandswert), Enterprise 379 € mit 2 Inklusivpaketen, Online-Buchung deaktiviert", () => {
+    const out = mkdtempSync(join(tmpdir(), "web-crystal-tv-"));
+    try {
+      const r = spawnSync(pythonFinden(), ["-B", "-I", join(WEBSITE_QUELLE, "build.py")], {
+        env: { ...process.env, CENTRIC_OUT: out, CENTRIC_TARIFVORSCHAU: "1", PYTHONDONTWRITEBYTECODE: "1" },
+        encoding: "utf8",
+      });
+      expect(r.status, r.stderr).toBe(0);
+      const html = readFileSync(join(out, "preise.html"), "utf8");
+      expect(html).toContain('id="tarifstruktur-vorschau"');
+      expect(html).toContain("79 €");
+      expect(html).toContain("100 aktive Mitarbeitende");
+      expect(html).toContain("2 Planer inklusive");
+      expect(html).toContain("1 zusätzlicher Betriebsleiter inklusive (ohne Aufpreis)");
+      expect(html).toContain("379 €");
+      expect(html).toContain("500 aktive Mitarbeitende");
+      expect(html).toContain("6 Planer inklusive");
+      expect(html).toContain("2 frei wählbare Inklusivpakete");
+      expect(html).toContain("159 €");
+      expect(html).toContain("offen bis das vollständige Tarifdokument vorliegt");
+      expect(html).toContain("Kostenpflichtige Online-Buchung ist deaktiviert");
+      expect(html).toContain("Ab mehr als 500 aktiven Mitarbeitenden oder mehr als 4 Standorten");
+    } finally { rmSync(out, { recursive: true, force: true }); }
+  });
+});

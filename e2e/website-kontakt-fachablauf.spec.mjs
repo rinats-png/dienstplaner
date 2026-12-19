@@ -53,7 +53,7 @@ async function ausfuellen(page, { name = "Rina Probe", mail = "rina@example.org"
 
 test.describe.serial("Website und Kontaktweg", () => {
   test("W0 Seiten: Titel, Beschreibung, Canonical, Überschrift; Navigation ohne Querscroll und Fehler", async ({ page }) => {
-    const dateien = seitenDateien(wurzel).filter((f) => f !== "404.html");
+    const dateien = seitenDateien(wurzel).filter((f) => f !== "404.html" && f !== "demo.html");
     const fehler = [];
     page.on("console", (n) => { if (n.type() === "error" && !/^Failed to load resource/.test(n.text())) fehler.push(n.text()); });
     page.on("pageerror", (e) => fehler.push(String(e.message)));

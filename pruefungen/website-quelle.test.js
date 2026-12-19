@@ -74,8 +74,8 @@ function tmp(pre) {
 describe("website-quelle: Dateien", () => {
   it("website/ ist da und enthaelt Generator, Schrift, Marke und Pruefsummenliste", () => {
     /* Seit 2026-12-03 (V4-Tokens Version 2, Designreferenz): Instrument Sans statt Inter. */
-    for (const f of ["build.py", "README.md", "README-QUELLE.md", "DIST-SHA256", "assets/fonts/instrument-sans-latin-wght-normal.woff2",
-      "assets/fonts/InstrumentSans-OFL.txt", "assets/marke/centric-bildmarke.svg"]) {
+    for (const f of ["build.py", "README.md", "README-QUELLE.md", "DIST-SHA256", "assets/fonts/Geist.woff2",
+      "assets/fonts/Geist-OFL.txt", "assets/marke/centric-bildmarke.svg"]) {
       expect(existsSync(join(WEB, f)), f).toBe(true);
     }
   });
@@ -86,7 +86,7 @@ describe("website-quelle: Dateien", () => {
     for (const f of alle) expect(statSync(join(WEB, f)).size, f).toBeLessThan(5 * 1024 * 1024);
   });
 
-  it("DIST-SHA256 ist gueltig: 26 Dateien (V4, W5), sortiert, LF, keine Pfade nach draussen", () => {
+  it("DIST-SHA256 ist gueltig: 26 Dateien (Crystal 1.5: Geist statt Instrument Sans, reiner CSS-Verlauf ohne Hintergrundbilder, Beispielseite demo.html), sortiert, LF, keine Pfade nach draussen", () => {
     const roh = readFileSync(LISTE, "utf8");
     expect(roh.includes("\r")).toBe(false);
     const m = liste();
@@ -143,11 +143,11 @@ describe("website-quelle: Bau", () => {
       expect(Object.keys(s1).filter((f) => s1[f] !== l[f]).length).toBeGreaterThan(0);
 
       writeFileSync(bp, roh);
-      const lic = join(q, "assets", "fonts", "InstrumentSans-OFL.txt");
+      const lic = join(q, "assets", "fonts", "Geist-OFL.txt");
       writeFileSync(lic, `${readFileSync(lic, "utf8")}x`);
       bauen(q, o2);
       const s2 = summen(o2);
-      expect(s2["assets/fonts/InstrumentSans-OFL.txt"]).not.toBe(l["assets/fonts/InstrumentSans-OFL.txt"]);
+      expect(s2["assets/fonts/Geist-OFL.txt"]).not.toBe(l["assets/fonts/Geist-OFL.txt"]);
     } finally {
       for (const d of [q, o1, o2]) rmSync(d, { recursive: true, force: true });
     }
@@ -528,14 +528,13 @@ describe("website-quelle W5: V4-Marke, Tokens und Schrift = Anwendung", () => {
     expect(q()).not.toMatch(/class="logo"|class="lb"|wortmarke-text/);
   });
 
-  /* V4-Tokens Version 2 (Designreferenz 2026-12-03): Instrument Sans statt Inter; Quelle der Anwendung ist src/schrift/. */
-  it("Schrift: Instrument-Sans-Dateien byte-gleich zur Anwendung (src/schrift/), mit Lizenztext (OFL 1.1)", () => {
-    const anw = join(WURZEL, "src", "schrift");
-    for (const f of ["instrument-sans-latin-wght-normal.woff2", "instrument-sans-latin-ext-wght-normal.woff2", "InstrumentSans-OFL.txt"]) {
-      expect(sha(join(WEB, "assets", "fonts", f)), f).toBe(sha(join(anw, f)));
+  /* Crystal 1.5: Geist als einzige Schrift der Website, selbst gehostet, byte-gleich zu src/crystal15/Geist.woff2. */
+  it("Schrift: Geist byte-gleich zur Anwendung (src/crystal15/), mit Lizenztext (OFL 1.1); keine alte Schrift", () => {
+    expect(sha(join(WEB, "assets", "fonts", "Geist.woff2"))).toBe("19f9c92546aa300c312235e3125af1b81394d8db9a4bc4a425cd5b641d2d54e1");
+    expect(readFileSync(join(WEB, "assets", "fonts", "Geist-OFL.txt"), "utf8")).toMatch(/^Copyright 2024 The Geist Project Authors[\s\S]*SIL Open Font License, Version 1\.1/);
+    for (const alt of ["Inter-OFL.txt", "InstrumentSans-OFL.txt", "instrument-sans-latin-wght-normal.woff2", "instrument-sans-latin-ext-wght-normal.woff2"]) {
+      expect(existsSync(join(WEB, "assets", "fonts", alt)), `${alt} entfernt`).toBe(false);
     }
-    expect(readFileSync(join(anw, "InstrumentSans-OFL.txt"), "utf8")).toMatch(/^Copyright 2022 The Instrument Sans Project Authors[\s\S]*SIL OPEN FONT LICENSE Version 1\.1/);
-    expect(existsSync(join(WEB, "assets", "fonts", "Inter-OFL.txt")), "Inter entfernt").toBe(false);
     expect(existsSync(join(WEB, "assets", "vendor")), "kein Drei.js mehr").toBe(false);
   });
 
@@ -548,9 +547,9 @@ describe("website-quelle W5: V4-Marke, Tokens und Schrift = Anwendung", () => {
       const css = readFileSync(join(a, "assets", "style.css"), "utf8");
       expect(css).toMatch(/@media \(prefers-color-scheme:dark\)\{\s*:root:not\(\[data-thema="hell"\]\)/);
       expect(css).toContain(':root[data-thema="dunkel"]');
-      /* Seit 2026-12-03 (Designreferenz) ist Instrument Sans wieder die Schrift; Jura, Geist, Halle, Drei.js bleiben weg. */
-      expect(css).not.toMatch(/Jura|Geist|\.halle|three/i);
-      expect(css).toContain("font-family:'Instrument Sans'");
+      /* Crystal 1.5: Geist ist die Schrift; Jura, Instrument Sans, Halle, Drei.js bleiben weg. */
+      expect(css).not.toMatch(/Jura|Instrument|\.halle|three/i);
+      expect(css).toContain("font-family:Geist");
       for (const [f, html] of Object.entries(seiten)) {
         const appZiele = [...html.matchAll(/href="(https:\/\/app\.[^"]*)"/g)].map((m) => m[1]);
         expect(appZiele.length, `${f}: Verweis zur Anmeldung`).toBeGreaterThan(0);
