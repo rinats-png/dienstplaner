@@ -1,6 +1,6 @@
 # CENTRIC – Sachlicher Stand
 
-Aktueller Stand: Deploy #23 (`1f6d83a80`, live 19.12.2026 07:40 CET, Restore-Probe `2625/2625`) · Deploy #24-Kandidat (`d7ba0bad8`, **Stand in Integration / Deploy #24 vorbereitet**, noch nicht produktiv ausgeliefert; historisch: Deploy #16 `49301903f`, Deploy #17 `aafe25375`, Übergabe `docs/UEBERGABE-REL-2026-12-11.md`). Die frühere Arbeitssteuerung ist archiviert; diese Datei enthält den Schalter- und Aktualitätsstand (von Tests gepinnt).
+Aktueller Stand: Deploy #24 (`8cc2852a3`, live 19.12.2026 08:08 CET, Restore-Probe `2626/2626`; vorher Deploy #23 `1f6d83a80`, live 19.12.2026 07:40 CET, Probe `2625/2625`; historisch: Deploy #16 `49301903f`, Deploy #17 `aafe25375`, Übergabe `docs/UEBERGABE-REL-2026-12-11.md`). Die frühere Arbeitssteuerung ist archiviert; diese Datei enthält den Schalter- und Aktualitätsstand (von Tests gepinnt).
 
 ## Schalter live
 An: `CENTRIC_DEMO`, `CENTRIC_SELBSTSTART`, `CENTRIC_TEILSPEICHERUNG`, `CENTRIC_ABSCHLUSS_SEGMENTWEISE`, `CENTRIC_ABSCHLUSS_OHNE_SPERRE`, `CENTRIC_IMPORT_AKTIV`, `CENTRIC_SCHICHTMODELL_PFLEGE`, `CENTRIC_HILFE_ASSISTENT=suche`, `CENTRIC_LOHNARTEN_EDITOR`, `CENTRIC_LOHN_MEHRARBEIT_WAHL`, `CENTRIC_LOHN_ZUSCHLAGSBASIS`, `CENTRIC_LOHN_KLAERUNG`, `CENTRIC_TARIFWECHSEL_ZUSTIMMUNG`, `CENTRIC_SELBSTSTART_PERSONENGEBUNDEN`, `CENTRIC_IMPORT_PLANMUSTER`, `CENTRIC_ALTPLAN_VORSCHAU`, `CENTRIC_VORGABEN_PROBELAUF`, `CENTRIC_BERICHT_WUNSCH`, `CENTRIC_LEITSTAND_HINWEISE`, `CENTRIC_REGELREGISTER_SCHREIBEN`, `CENTRIC_VERTRAGSDATEN`, `CENTRIC_JARBSCHG13_HINWEIS`, `CENTRIC_VERTRETUNG_AGGREGIERT`, `CENTRIC_BR_ZUSTAENDIGKEIT_VORBEREITUNG`, `CENTRIC_VERTRETUNG_ART`, `CENTRIC_PLAN_NACHTRAG`; VAPID gesetzt.
@@ -16,18 +16,18 @@ Zusätzlich zu `An:` oben in Produktion gesetzt (alle `true`, sofern nicht ander
 Aus: `CENTRIC_SELBSTSTART=false` (wirksam aus), `CENTRIC_BESTAND_FENSTER`, `CENTRIC_ERSTLEITUNG_STRENG`.
 Anmerkung: Die Zeile `An:` oben bleibt bewusst mit `LIVE_SCHALTER` in `werkzeug/datenvertraeglichkeit.mjs` abgeglichen (`pruefungen/w68-datenvertraeglichkeit.test.js`).
 
-## Aktualitätsabgleich Produktion & Integration (19.12.2026, Deploy #23 / `1f6d83a80` + Deploy #24-Kandidat / `d7ba0bad8`)
+## Aktualitätsabgleich Produktion (19.12.2026, Deploy #23 / `1f6d83a80` + Deploy #24 / `8cc2852a3`)
 - **Produktiv live — Deploy #23 (`1f6d83a80`, 19.12.2026 07:40 CET, Restore-Probe `2625/2625`):**
   - `br-rechte` aktiv (`f9b43785e`): `VORGABEN_BETRIEBSRAT_LESEN = true` (`server/lib/vorgaben.mjs`), `MITWIRKUNG_HINWEIS_AUSGEBEN = true` (`server/lib/plan-mitteilungen.mjs`), `entwurfVerbergenFuer` mit betriebsbezogenem Opt-in `einstellungen.brEntwurfVerbergen === true` (`server/lib/planfreigabe.mjs`).
   - `ki-br-pause` (`f9b43785e`): `CENTRIC_KI_BR_PAUSE` standardmäßig an (`!== "aus"`, `RELEASE-SCHALTER.json` `standard-an`).
   - `klaerung-zeitablauf` (`f9b43785e`): `CENTRIC_KORREKTUR_KLAERUNGSFRIST` und `CENTRIC_KLAERUNGSBERICHT` standardmäßig an (`!== "aus"`, `standard-an`) bei `GENEHMIGT_DURCH_ZEITABLAUF = false` (`server/lib/klaerungsbericht.mjs`).
   - `R8` / `WP-07b` (Betreiberbeschluss 19.12.2026, Option B2): in `docs/acc45/work-packages.json` als `INTEGRATED` geführt (Direkt-Merge `594f32c3`, ohne erfundene PR-Nummer; `N-07b-1` Last-500 auf Staging/VPS weiter offen).
   - Außerdem enthalten: 37/37 Hilfe-Handbuchverweise lokal (`e3f5a32c6`, inkl. `maschinenqual`/`selbstauskunft`/`auskunft`), P0-Security-/DSGVO-High-Fixes (`4072dcea7`), Paritäts-Cleanup (`56ffdc620`).
-- **Stand in Integration / Deploy #24 vorbereitet (`d7ba0bad8`, noch NICHT produktiv ausgeliefert):**
+- **Produktiv live — Deploy #24 (`8cc2852a3`, 19.12.2026 08:08 CET, Restore-Probe `2626/2626`):**
   - `CENTRIC_HILFE_ASSISTENT=suche` (`1d9d24ac4`): Vorgabe `suche` (lokal, ohne Antwortdienst/Gateway; explizites `aus` schaltet ab).
   - `CENTRIC_BESTAND_FENSTER` (`9e28730c8`): standardmäßig an (`!== "aus"`, `standard-an`, nur mit `CENTRIC_TEILSPEICHERUNG=true` und Teilweg-Rollen); `wp48`-Benchmark `fenster-c` (`-94,6 %`, `438d22691`).
   - `CENTRIC_SCHICHTMODELL_WIRKUNG` und `CENTRIC_KALENDER_UMSTELLUNG` (`1d9d24ac4`): standardmäßig an (`!== "aus"`, `standard-an`) mit **fail-closed** Mandantenstichtagen (`CENTRIC_SCHICHTMODELL_WIRKUNG_AB >= 2027-01-01` plus `CENTRIC_SCHICHTMODELL_WIRKUNG_BETRIEBE`; `CENTRIC_KALENDER_UMSTELLUNG_BETRIEBE >= 2027-02-01`).
-  - Self-Service Rücknahme einer Vertragskündigung `kuendigungZuruecknehmen` (`7ad7a9f80`), BR-Vorgaben-Lesesicht UI-Fix (`src/ansichten/vorgaben.jsx`) plus Desktop/Mobil-E2E `e2e/w47-neuaktiviert-mobil.spec.mjs` (`27ff9c99b`), vollständige 15/15 Datenschutz-Zählvorschau inkl. `lohnunterlagen` (`438d22691`), `RELEASE-UNFERTIG.json`- & PR #750-CI-Nachzug (`bf3620bd3`, `80afe0d36`).
+  - Self-Service Rücknahme einer Vertragskündigung `kuendigungZuruecknehmen` (`7ad7a9f80`), BR-Vorgaben-Lesesicht UI-Fix (`src/ansichten/vorgaben.jsx`) plus Desktop/Mobil-E2E `e2e/w47-neuaktiviert-mobil.spec.mjs` (`27ff9c99b`), vollständige 15/15 Datenschutz-Zählvorschau inkl. `lohnunterlagen` (`438d22691`), `RELEASE-UNFERTIG.json`- & PR #750-CI-Nachzug (`bf3620bd3`, `80afe0d36`, `8cc2852a3`).
 - **Weiterhin offen / gesperrt:**
   - Prod-`.env`: `P0-E1` doppelter Eintrag `CENTRIC_SCHICHTMODELL_WIRKUNG` (erst `false`, dann `true`) — Bereinigung offen.
   - `erstleitung-streng`: Offline-Backup-Scan offen (`CENTRIC_ERSTLEITUNG_STRENG` aus).
