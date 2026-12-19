@@ -408,24 +408,33 @@ async function uiPruefen(basis, codeMap) {
         const page = await context.newPage();
         const pageErrors = [];
         page.on("pageerror", (e) => pageErrors.push(String(e && e.message ? e.message : e)));
+        const timings = [];
+        const miss = async (name, fn) => {
+          const t0 = Date.now();
+          await fn();
+          const dauerMs = Date.now() - t0;
+          timings.push({ schritt: name, dauerMs, langsam: dauerMs > 3000 });
+          return dauerMs;
+        };
         try {
-          await anmeldenUi(page, basis, codeMap[r.key]);
+          await miss("login+start", () => anmeldenUi(page, basis, codeMap[r.key]));
           const hell = await ueberlaufMessen(page);
-          messungen.push({ rolle: r.label, vp: vp.name, thema: "light", ...hell });
+          messungen.push({ rolle: r.label, vp: vp.name, thema: "light", ...hell, timings: [...timings] });
           if (hell.ueberlauf) {
             befunde.push(`${r.label} ${vp.name} light: Überlauf ${hell.scrollWidth} > ${hell.clientWidth}`);
           }
           if (r.pruefeModule) {
-            await geheZuAnsicht(page, "Planen", "Branchenmodule");
+            await miss("branchenmodule", () => geheZuAnsicht(page, "Planen", "Branchenmodule"));
             const modText = await page.evaluate(() => document.body.innerText);
             if (!/Posten|Wachbuch|Bereitschaft|Anlagen/i.test(modText)) {
               befunde.push(`${r.label} ${vp.name}: Branchenmodule-Ansicht wirkt leer`);
             }
           }
           if (!r.istBetreiber) {
-            const gesetztesThema = await themaSetzen(page, true);
+            let gesetztesThema = null;
+            await miss("thema-dunkel", async () => { gesetztesThema = await themaSetzen(page, true); });
             const dunkel = await ueberlaufMessen(page);
-            messungen.push({ rolle: r.label, vp: vp.name, thema: "midnight", gesetztesThema, ...dunkel });
+            messungen.push({ rolle: r.label, vp: vp.name, thema: "midnight", gesetztesThema, ...dunkel, timings: [...timings] });
             if (dunkel.ueberlauf) {
               befunde.push(`${r.label} ${vp.name} midnight: Überlauf ${dunkel.scrollWidth} > ${dunkel.clientWidth}`);
             }

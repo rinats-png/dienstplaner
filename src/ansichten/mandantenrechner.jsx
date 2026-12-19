@@ -47,17 +47,19 @@ export function Mandantenrechner({ db }) {
 
       {/* Eingaben */}
       <Card style={{ padding: 26, marginBottom: 20 }}>
-        <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit,minmax(230px,1fr))", gap: 26 }}>
-          <div>
-            <Lab style={{ marginBottom: 9 }}>Stufe</Lab>
+        <div style={{ marginBottom: 24, maxWidth: "100%" }}>
+          <Lab style={{ marginBottom: 9 }}>Stufe</Lab>
+          <div style={{ maxWidth: "100%", overflowX: "auto" }}>
             <Seg value={stufeId} onChange={setStufeId}
               options={STUFEN.map((s) => ({ id: s.id, label: s.name }))} />
-            <div style={{ fontSize: 12.5, color: C.dimmer, marginTop: 10, lineHeight: 1.5 }}>
-              {zahl(stufe.planerInklusive)} {stufe.planerInklusive === 1 ? "Planer-Zugang" : "Planer-Zugänge"} und
-              {" "}{zahl(stufe.standorteInklusive)} Standort{stufe.standorteInklusive === 1 ? "" : "e"} beliebiger
-              Größe sind enthalten.
-            </div>
           </div>
+          <div style={{ fontSize: 12.5, color: C.dimmer, marginTop: 10, lineHeight: 1.5 }}>
+            {zahl(stufe.planerInklusive)} {stufe.planerInklusive === 1 ? "Planer-Zugang" : "Planer-Zugänge"} und
+            {" "}{zahl(stufe.standorteInklusive)} Standort{stufe.standorteInklusive === 1 ? "" : "e"} beliebiger
+            Größe sind enthalten.
+          </div>
+        </div>
+        <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit,minmax(210px,1fr))", gap: 26 }}>
           {/* Ringe statt Zählwerk und Zahlenfeldern — dieselbe Darstellung
               wie im Preisrechner der Website. Der Ring zeigt Wert und Skala
               in einem Bild, und jede Raste ist einzeln antippbar. */}
