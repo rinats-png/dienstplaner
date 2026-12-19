@@ -157,7 +157,7 @@ export function testrechnungHtmlErzeugen(rechnung) {
   const anbieterKey = typeof r.anbieter === "string" ? r.anbieter : "rechnung";
   const anbieterText = htmlEscape(ANBIETER_LABEL[anbieterKey] || anbieterKey);
   const referenz = r.zahlungsreferenz ? htmlEscape(r.zahlungsreferenz) : "—";
-  const rabattHinweis = r.rabattText ? ` (${htmlEscape(r.rabattText)})` : "";
+  const rabattHinweis = r.rabattText ? ` (${htmlEscape(String(r.rabattText).replaceAll(" %", "\u00a0%"))})` : "";
 
   const rl = r.letzteRuecklastschrift && typeof r.letzteRuecklastschrift === "object"
     ? r.letzteRuecklastschrift
@@ -204,8 +204,9 @@ export function testrechnungHtmlErzeugen(rechnung) {
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>${istTest ? "Testrechnung" : "Rechnung"} ${nr}</title>
   <style>
+    * { box-sizing: border-box; }
     body { font-family: system-ui, -apple-system, Segoe UI, Roboto, sans-serif; color: #181a1f; background: #f6f7f9; margin: 0; padding: 24px; line-height: 1.45; }
-    .blatt { max-width: 820px; margin: 0 auto; background: #ffffff; border: 1px solid #d9dde5; border-radius: 10px; padding: 32px; }
+    .blatt { max-width: 820px; margin: 0 auto; background: #ffffff; border: 1px solid #d9dde5; border-radius: 10px; padding: 32px; overflow-wrap: anywhere; }
     .testbanner { border: 2px solid #b45309; background: #fef3c7; color: #78350f; font-weight: 700; text-align: center; padding: 12px 16px; border-radius: 8px; margin-bottom: 20px; letter-spacing: 0.04em; }
     .warnbox { border: 1px solid #b91c1c; background: #fef2f2; color: #7f1d1d; padding: 12px 16px; border-radius: 8px; margin: 18px 0; }
     .warnbox h2 { margin: 0 0 6px; font-size: 15px; }
@@ -215,6 +216,7 @@ export function testrechnungHtmlErzeugen(rechnung) {
     .meta { font-size: 13px; color: #4b5563; }
     .empfaenger { margin-bottom: 18px; }
     .anschrift { font-size: 13px; color: #374151; margin-top: 4px; }
+    .tabelle-rahmen { width: 100%; overflow-x: auto; }
     table { width: 100%; border-collapse: collapse; margin-top: 12px; }
     th, td { padding: 10px 8px; border-bottom: 1px solid #e5e7eb; text-align: left; vertical-align: top; font-size: 14px; }
     th { font-size: 12px; text-transform: uppercase; letter-spacing: 0.04em; color: #4b5563; }
@@ -227,6 +229,16 @@ export function testrechnungHtmlErzeugen(rechnung) {
     .summen .brutto th, .summen .brutto td { font-weight: 700; font-size: 16px; border-top: 2px solid #181a1f; border-bottom: none; }
     .leer { color: #6b7280; font-style: italic; }
     .fuss { margin-top: 24px; padding-top: 14px; border-top: 1px solid #e5e7eb; font-size: 12px; color: #4b5563; }
+    @media (max-width: 560px) {
+      body { padding: 12px; }
+      .blatt { padding: 18px 14px; }
+      h1 { font-size: 20px; }
+      th, td { padding: 8px 4px; font-size: 13px; }
+      th { overflow-wrap: normal; word-break: keep-all; }
+      th.num-betrag { white-space: normal; }
+      .badge { margin-left: 0; margin-top: 3px; }
+      .summen { max-width: none; }
+    }
     @media print {
       body { background: #ffffff; padding: 0; }
       .blatt { border: none; border-radius: 0; padding: 0; max-width: none; }
@@ -257,14 +269,16 @@ export function testrechnungHtmlErzeugen(rechnung) {
     </section>
     ${rlBlock}
     <section>
+      <div class="tabelle-rahmen">
       <table>
         <thead>
-          <tr><th>Position</th><th class="num">Menge</th><th class="num">Betrag (netto)</th></tr>
+          <tr><th>Position</th><th class="num">Menge</th><th class="num num-betrag">Betrag (netto)</th></tr>
         </thead>
         <tbody>
           ${zeilenHtml}
         </tbody>
       </table>
+      </div>
       <table class="summen">
         <tbody>
           <tr><th>Zwischensumme (netto)</th><td class="num">${htmlEscape(euroFormat(summen.zwischensummeEuro))}</td></tr>
