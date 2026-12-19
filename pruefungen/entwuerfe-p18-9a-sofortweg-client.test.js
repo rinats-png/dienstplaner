@@ -118,13 +118,30 @@ describe("P18-9a Tausch über den Sofortweg", () => {
     expect(k.serverstandNachladen).toHaveBeenCalledTimes(1);
     const m = mand(k);
     expect(m.abweichungen).toEqual({ "a1|2099-05-14": "S", "b1|2099-05-14": "F" });
-    expect(m.anfragen.find((x) => x.id === "t1")).toMatchObject({ status: "genehmigt", partnerId: "b1" });
+    expect(m.anfragen.find((x) => x.id === "t1")).toMatchObject({
+      status: "genehmigt",
+      partnerId: "b1",
+      entschieden: new Date().toLocaleString("de-DE", { timeZone: "Europe/Berlin" }),
+      durch: "Vp1 Np1",
+    });
     /* Die Änderungshistorie schreibt der Server im selben Schreiben (entwuerfe-p18-8a-sofort.test.js); die Oberfläche keine zweite. */
     expect(m.aenderungen).toEqual([]);
     /* Die Mitteilung „sofort wirksam“ an beide schickt der Server; die Oberfläche nur die Entscheidung an die Antragstellerin. */
     expect(m.nachrichten.map((n) => [n.personId, n.art])).toEqual([["a1", "antragEntschieden"]]);
     expect(k.mUpd).toHaveBeenCalledTimes(1);
     expect(k.melde).toHaveBeenCalledWith("Tausch bestätigt: Va1 Na1 und Vb1 Nb1.");
+  });
+
+  it("Auditfelder im Sofortweg: durch nutzt Vor- und Nachname aus sitz.person wie plan.js", async () => {
+    const k = kontext(betrieb());
+    k.sitz = { ...k.sitz, person: { ...k.sitz.person, vorname: "Paula", nachname: "Plan" } };
+    SPM.planSofortSenden.mockResolvedValue(ok());
+    await W.sofortOderKlassisch(k, "tausch", { id: "t1", interessentId: "b1", best: null }, vi.fn(), true);
+    expect(mand(k).anfragen.find((x) => x.id === "t1")).toMatchObject({
+      status: "genehmigt",
+      entschieden: new Date().toLocaleString("de-DE", { timeZone: "Europe/Berlin" }),
+      durch: "Paula Plan",
+    });
   });
 
   for (const code of ["keine-version", "vergangen"])

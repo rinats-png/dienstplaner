@@ -46,6 +46,13 @@ export function sofortwegFuer(m, zellen, jetzt, an = ENTWURFSMODELL_AN) {
 
 const name = (m, id) => { const p = m.personen.find((y) => y.id === id); return p ? `${p.vorname} ${p.nachname}` : "?"; };
 const jetztText = () => new Date().toLocaleString("de-DE", { timeZone: "Europe/Berlin" });
+const durchText = (k) => {
+  const p = k && k.sitz && k.sitz.person;
+  const n = p ? [p.vorname, p.nachname].filter(Boolean).join(" ") : "";
+  if (n) return n;
+  const w = k && typeof k.wer === "function" ? k.wer() : null;
+  return typeof w === "string" ? w : (w && w.name) || "";
+};
 
 /* Plan je Art (rein, auf dem Stand der Oberfläche): null = bisheriger Weg (er meldet seine Fälle selbst). */
 function tauschPlan(m, { id, interessentId }) {
@@ -107,11 +114,13 @@ function einsprungPlan(m, { pid, d, dienstId, best }) {
 function tauschDanach(k, { id, interessentId }) {
   k.mUpd((m) => {
     const a = (m.anfragen || []).find((x) => x.id === id); if (!a) return m;
+    const jetzt = jetztText();
+    const durch = durchText(k);
     k.melde(`Tausch bestätigt: ${name(m, a.personId)} und ${name(m, interessentId)}.`);
     /* Die Änderungshistorie schreibt der Server im selben Schreiben wie den Tausch (`tausch: true`). */
     return { ...m,
       anfragen: m.anfragen.map((x) => (x.id === id
-        ? { ...x, status: "genehmigt", partnerId: interessentId, antwort: `getauscht mit ${name(m, interessentId)}` } : x)),
+        ? { ...x, status: "genehmigt", partnerId: interessentId, antwort: `getauscht mit ${name(m, interessentId)}`, entschieden: jetzt, durch } : x)),
       nachrichten: [
         baueMitteilung(m, a.personId, "antragEntschieden", `Tausch am ${fKurz(a.von)} bestätigt`, `Getauscht mit ${name(m, interessentId)}.`, "meine"),
         ...(m.nachrichten || [])].filter(Boolean).filter(behalten) };
