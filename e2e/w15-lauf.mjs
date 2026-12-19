@@ -231,9 +231,45 @@ try {
   };
   mP.protokoll = [];
 
+  const z5Mandanten = (process.env.E2E_W15_Z5 === "1" || process.env.E2E_W15_SPEC === "w24-z5-app.spec.mjs")
+    ? (() => {
+        const zDatum = `${vormonat}-15`;
+        const z5 = (id, name, branche, tarif, pakete, mitZustimmung) => {
+          const gZ = baueLeerenBetrieb({ name, branche, email: `${id}@example.invalid`, land: "BY", raum: RAUM });
+          const mZ = gZ.mandanten[0];
+          mZ.id = id;
+          mZ.status = "aktiv";
+          mZ.name = name;
+          mZ.tarif = tarif;
+          mZ.preisversion = AKTUELLE_PREISVERSION;
+          mZ.pakete = pakete;
+          mZ.preisgestaltung = {};
+          mZ.einheiten = [{ id: `e-${id}`, name: "Bereich Eins", farbe: "#0F62FE", versatzTage: 0 }];
+          mZ.personen = [
+            person(`p-${id}-1`, "Klara", "Plan", "planer", `e-${id}`, { personalnummer: `PN-${id}-1`, imSchichtdienst: false, angelegtAm: alt }),
+          ];
+          mZ.abweichungen = {};
+          mZ.protokoll = [];
+          if (mitZustimmung) {
+            const preise = { industrie: 59, pflege: 39 };
+            mZ.paketZustimmungen = pakete.map((p) => ({
+              paket: p, datum: zDatum, preis: preise[p], intervall: "monatlich", von: "Kunde (W24-Z5 Test)",
+            }));
+          }
+          return mZ;
+        };
+        return [
+          z5("m-z5-basis", "W24 Basis Regulär", "produktion", "basis", [], false),
+          z5("m-z5-basis-ind", "W24 Basis Industrie OK", "produktion", "basis", ["industrie"], true),
+          z5("m-z5-basis-pfl", "W24 Basis Pflege OK", "pflege", "basis", ["pflege"], true),
+          z5("m-z5-ent-ok", "W24 Enterprise Beide OK", "produktion", "enterprise", ["industrie", "pflege"], true),
+        ];
+      })()
+    : [];
+
   const gesamt = G.personenAngleichen({
     version: 9,
-    mandanten: [mL, mP],
+    mandanten: [mL, mP, ...z5Mandanten],
     rechnungen: [],
     betreiber: { firma: "W15 Betreiber GmbH", ustId: "DE000000002", iban: "DE00000000000000000000", steuersatz: 19, zahlungsziel: 14, anschrift: "Musterweg 1\n80000 Musterstadt" },
   });

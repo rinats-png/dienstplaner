@@ -1,0 +1,337 @@
+/* W24-Z5-E2E: Echte Chromium-Playwright Browser-E2E für Zustand 5 (industrie + pflege buchbar)
+   und Zustand 3 (sicherheit + klinik nicht regulär ohne Pilot buchbar) im Betreiberbereich
+   (bt-pakete, bt-rechner, Mandanten-Detail/Abrechnung, vertragsdaten) auf Desktop (1280x800)
+   UND Mobil (390x844).
+
+   Aufruf:
+     E2E_W15_SPEC=w24-z5-app.spec.mjs E2E_W15_BETREIBER=1 CENTRIC_VERTRAGSDATEN=true node e2e/w15-lauf.mjs */
+import { test, expect } from "@playwright/test";
+import { readFileSync } from "node:fs";
+import { hotp, base32Dekodieren, schrittZu } from "../server/lib/zweifaktor.mjs";
+
+const META_PFAD = process.env.E2E_W15_META;
+const META = META_PFAD ? JSON.parse(readFileSync(META_PFAD, "utf8")) : null;
+
+const DESKTOP = { width: 1280, height: 800 };
+const MOBIL = { width: 390, height: 844 };
+
+test.describe.configure({ mode: "serial", timeout: 180_000 });
+test.beforeEach(() => {
+  test.skip(!META, "Nur über E2E_W15_SPEC=w24-z5-app.spec.mjs E2E_W15_BETREIBER=1 node e2e/w15-lauf.mjs ausführbar.");
+});
+
+const letzteSchritte = new Map();
+async function frischerCode(schluessel) {
+  const z = META.zugaenge[schluessel];
+  if (!z) throw new Error(`Unbekannter Zugang: ${schluessel}`);
+  const b = base32Dekodieren(z.geheimnis);
+  const alt = letzteSchritte.get(schluessel) ?? z.letzterSchritt ?? (schrittZu(Date.now()) - 1);
+  const s = Math.max(alt + 1, schrittZu(Date.now()));
+  while (s > schrittZu(Date.now()) + 1) await new Promise((r) => setTimeout(r, 1000));
+  letzteSchritte.set(schluessel, s);
+  return hotp(b, s);
+}
+
+let ipNr = 90;
+async function neueHerkunft(page) {
+  ipNr += 1;
+  await page.context().setExtraHTTPHeaders({ "x-forwarded-for": `10.224.5.${ipNr}` });
+}
+
+const ERLAUBTE_404 = new Set([
+  "/api/registrierung/angebot",
+  "/api/lohnfreigabe-wartend",
+  "/api/regelregister",
+]);
+
+function fehlerUeberwachen(page, label) {
+  const pageErrors = [];
+  const consoleErrors = [];
+  const unerwartete404 = [];
+  page.on("pageerror", (e) => pageErrors.push(String(e.message || e)));
+  page.on("response", (r) => {
+    if (r.status() === 404) {
+      const pfad = new URL(r.url()).pathname;
+      if (!ERLAUBTE_404.has(pfad)) unerwartete404.push(pfad);
+    }
+  });
+  page.on("console", (m) => {
+    if (m.type() !== "error") return;
+    const t = m.text();
+    const loc = m.location()?.url || "";
+    // 401 auf den ersten /api/anmelden-Schritt vor 2FA ist der erwartete 2FA-Challenge-Weg.
+    if (/Failed to load resource.*401/i.test(t) && loc.includes("/api/anmelden")) return;
+    // Dokumentierte dunkle Endpunkte liefern 404, solange ihr Schalter aus ist.
+    if (/Failed to load resource.*404/i.test(t) && [...ERLAUBTE_404].some((p) => loc.endsWith(p))) return;
+    consoleErrors.push(`${t}${loc ? ` (${loc})` : ""}`);
+  });
+  return () => {
+    expect(pageErrors, `${label}: pageerror`).toEqual([]);
+    expect(unerwartete404, `${label}: unerwartete 404`).toEqual([]);
+    expect(consoleErrors, `${label}: console.error`).toEqual([]);
+  };
+}
+
+async function pruefeKeinUeberlauf(page, label) {
+  const mass = await page.evaluate(() => {
+    const cw = document.documentElement.clientWidth;
+    const sw = document.documentElement.scrollWidth;
+    const offenders = sw <= cw + 2 ? [] : [...document.body.querySelectorAll("*")]
+      .filter((e) => {
+        const r = e.getBoundingClientRect();
+        return r.width > 0 && r.right > cw + 2 && getComputedStyle(e).position !== "fixed";
+      })
+      .slice(0, 6)
+      .map((e) => `${e.tagName.toLowerCase()}${e.className && typeof e.className === "string" ? `.${e.className.trim().split(/\s+/)[0]}` : ""}(r=${Math.round(e.getBoundingClientRect().right)},w=${Math.round(e.getBoundingClientRect().width)},txt=${(e.textContent || "").trim().slice(0, 30)})`);
+    return { scrollWidth: sw, clientWidth: cw, offenders };
+  });
+  expect(mass.scrollWidth, `${label}: horizontaler Überlauf (${mass.scrollWidth} > ${mass.clientWidth} + 2) [${mass.offenders.join(" | ")}]`)
+    .toBeLessThanOrEqual(mass.clientWidth + 2);
+}
+
+async function anmelden(page, schluessel = "bt") {
+  const z = META.zugaenge[schluessel];
+  if (!z) throw new Error(`Zugang ${schluessel} fehlt in META (E2E_W15_BETREIBER=1 setzen!).`);
+  await neueHerkunft(page);
+  await page.goto("/", { waitUntil: "load" });
+  const codeFeld = page.locator("#code");
+  await page.waitForSelector('#code, button:has-text("Ich habe einen Zugangscode")', { timeout: 20_000 });
+  if (!(await codeFeld.isVisible().catch(() => false))) {
+    await page.getByRole("button", { name: "Ich habe einen Zugangscode" }).click();
+  }
+  await expect(codeFeld).toBeVisible({ timeout: 20_000 });
+  await codeFeld.fill(z.code);
+  const r1P = page.waitForResponse((r) => r.url().includes("/api/anmelden"), { timeout: 20_000 });
+  await page.getByRole("button", { name: /anmelden/i }).first().click();
+  const r1 = await r1P;
+  if (r1.status() === 401) {
+    await expect(page.locator("#zweifaktor")).toBeVisible({ timeout: 20_000 });
+    await page.locator("#zweifaktor").fill(await frischerCode(schluessel));
+    const r2P = page.waitForResponse((r) => r.url().includes("/api/anmelden"), { timeout: 20_000 });
+    await page.getByRole("button", { name: /anmelden/i }).first().click();
+    const r2 = await r2P;
+    expect(r2.status(), "Betreiber 2FA Anmeldung").toBe(200);
+  } else {
+    expect(r1.status(), "Betreiber Anmeldung").toBe(200);
+  }
+  await page.waitForSelector(".kopfleiste, .m-tabs", { timeout: 30_000 });
+  await page.waitForLoadState("networkidle", { timeout: 15_000 }).catch(() => {});
+}
+
+async function geheZu(page, name) {
+  await page.waitForSelector(".m-tabs, .kopfleiste", { timeout: 30_000 });
+  const re = new RegExp(`^\\s*${name.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}(?:\\s*\\d+(?:\\s+ungelesen)?)?\\s*$`);
+  const kopf = page.getByRole("navigation", { name: "Bereiche" });
+  if (await kopf.isVisible().catch(() => false) && !(await page.locator(".seitenleiste .slink:visible").count())) {
+    const anzahl = await kopf.getByRole("button").count();
+    let gefunden = false;
+    for (let i = 0; i < anzahl && !gefunden; i++) {
+      await kopf.getByRole("button").nth(i).click();
+      const unter = page.getByRole("navigation", { name: /^Ansichten in/ });
+      await unter.waitFor({ state: "visible", timeout: 5000 }).catch(() => {});
+      const ziel = unter.getByRole("button").filter({ hasText: re });
+      if (await ziel.count()) { await ziel.first().click(); gefunden = true; }
+    }
+    expect(gefunden, `Navigationseintrag ${name} (Kopfzeile)`).toBe(true);
+  } else {
+    const menue = page.locator(".kopf-menue:visible").first();
+    if (await menue.count() && !(await page.locator(".seitenleiste.offen").count())) {
+      await menue.click();
+      await page.waitForTimeout(250);
+    }
+    const ziel = page.locator(".seitenleiste .slink").filter({ hasText: re }).first();
+    await expect(ziel, `Navigationseintrag ${name}`).toHaveCount(1);
+    await ziel.click();
+  }
+  await page.waitForTimeout(300);
+}
+
+async function warteSpeichern(page, aktion) {
+  const resP = page.waitForResponse(
+    (r) => ((r.url().includes("/api/bestand/teile") && r.request().method() === "POST")
+      || (r.url().includes("/api/bestand") && ["PUT", "PATCH"].includes(r.request().method()))),
+    { timeout: 20_000 },
+  );
+  await aktion();
+  const res = await resP;
+  expect(res.status(), "Bestand speichern").toBe(200);
+  await page.waitForTimeout(300);
+}
+
+async function tokenVon(page) {
+  return page.evaluate(() => {
+    try { return sessionStorage.getItem("centric:token") || localStorage.getItem("centric:token"); } catch { return null; }
+  });
+}
+
+async function serverMandant(page, id) {
+  const token = await tokenVon(page);
+  const res = await page.request.get(`/api/bestand?raum=${encodeURIComponent(META.raum)}`, {
+    headers: token ? { authorization: `Bearer ${token}` } : {},
+  });
+  expect(res.status(), "GET /api/bestand").toBe(200);
+  const body = await res.json();
+  const m = (body.bestand.mandanten || []).find((x) => x.id === id);
+  expect(m, `Mandant ${id} im Serverbestand`).toBeTruthy();
+  return m;
+}
+
+const paketKarte = (page, titel) => page.locator(".karte").filter({ hasText: titel }).filter({ hasText: /\/Monat|Zustand 3|im Grundpreis|Im Pilot gebucht/ }).first();
+const aufpreisWert = (page) => page.locator(".karte").filter({ hasText: "Monatlicher Aufpreis" }).first();
+
+async function oeffneMandantDetail(page, name) {
+  await geheZu(page, "Mandanten");
+  await expect(page.getByRole("heading", { name: "Mandanten" })).toBeVisible();
+  const karte = page.locator(".karte").filter({ hasText: name }).first();
+  await karte.getByRole("button", { name: "Details" }).click();
+  await expect(page.getByRole("heading", { name })).toBeVisible({ timeout: 15_000 });
+}
+
+test("1. Desktop 1280x800: Z5 regulär zubuchbar (ohne Pilot), Z3 gesperrt, Zustimmung & Enterprise inkl., Pilot = 0 €", async ({ page }) => {
+  await page.setViewportSize(DESKTOP);
+  const pruefeFehler = fehlerUeberwachen(page, "Desktop");
+  await anmelden(page, "bt");
+
+  // ── A) bt-pakete: W24 Basis Regulär (OHNE Pilot!) ──
+  await geheZu(page, "Pakete");
+  await expect(page.getByRole("heading", { name: "Branchenpakete" })).toBeVisible();
+  await page.getByRole("button", { name: /W24 Basis Regulär/ }).click();
+  await pruefeKeinUeberlauf(page, "Desktop bt-pakete Basis Regulär");
+
+  // Industrie (+59 €) und Pflege (+39 €): Zustand 5, regulär ohne Pilot buchbar.
+  const kInd = paketKarte(page, "Industrie, Technik und Anlagen");
+  const kPfl = paketKarte(page, "Pflege und Rettungsdienst");
+  const kSich = paketKarte(page, "Sicherheitsdienst");
+  const kKlin = paketKarte(page, "Klinik");
+  await expect(kInd).toContainText("+59");
+  await expect(kPfl).toContainText("+39");
+  await expect(kInd.getByRole("switch", { name: "Paket Industrie, Technik und Anlagen" })).toBeEnabled();
+  await expect(kPfl.getByRole("switch", { name: "Paket Pflege und Rettungsdienst" })).toBeEnabled();
+
+  // Sicherheit und Klinik: Zustand 3, OHNE Schalter (nicht regulär ohne Pilot buchbar).
+  await expect(kSich).toContainText("Zustand 3:");
+  await expect(kSich).toContainText("Nicht buchbar, wird nicht berechnet.");
+  await expect(kSich.getByRole("switch", { name: "Paket Sicherheitsdienst" })).toHaveCount(0);
+  await expect(kKlin).toContainText("Zustand 3:");
+  await expect(kKlin).toContainText("Nicht buchbar, wird nicht berechnet.");
+  await expect(kKlin.getByRole("switch", { name: "Paket Klinik" })).toHaveCount(0);
+
+  // Regulär (OHNE Pilot!) Industrie zubuchen -> 0 € ("Zustimmung erforderlich").
+  await warteSpeichern(page, async () => {
+    await kInd.getByRole("switch", { name: "Paket Industrie, Technik und Anlagen" }).click();
+  });
+  await expect(kInd).toContainText("Zustimmung erforderlich – nicht berechnet.");
+  await expect(aufpreisWert(page)).toContainText(/Monatlicher Aufpreis\s*0\s*€/);
+
+  // Regulär (OHNE Pilot!) Pflege zubuchen -> weiterhin 0 € ("Zustimmung erforderlich").
+  await warteSpeichern(page, async () => {
+    await kPfl.getByRole("switch", { name: "Paket Pflege und Rettungsdienst" }).click();
+  });
+  await expect(kPfl).toContainText("Zustimmung erforderlich – nicht berechnet.");
+  await expect(aufpreisWert(page)).toContainText(/Monatlicher Aufpreis\s*0\s*€/);
+
+  // Zustimmung heute festhalten (Server setzt Datum = heute -> nicht vor Stichtag -> laufender Monat 0 €!).
+  page.once("dialog", (d) => d.accept());
+  await warteSpeichern(page, async () => {
+    await kInd.getByRole("button", { name: "Zustimmung festhalten" }).click();
+  });
+  await expect(aufpreisWert(page)).toContainText(/Monatlicher Aufpreis\s*0\s*€/);
+  const mBasisSrv = await serverMandant(page, "m-z5-basis");
+  expect(mBasisSrv.pakete.sort()).toEqual(["industrie", "pflege"]);
+  expect(mBasisSrv.paketZustimmungen).toHaveLength(1);
+  expect(mBasisSrv.paketZustimmungen[0]).toMatchObject({
+    paket: "industrie", preis: 59, intervall: "monatlich", datum: META.heuteTag,
+  });
+
+  // Reload bestätigt Persistenz.
+  await page.reload({ waitUntil: "load" });
+  await page.waitForSelector(".kopfleiste, .m-tabs", { timeout: 30_000 });
+  await geheZu(page, "Pakete");
+  await page.getByRole("button", { name: /W24 Basis Regulär/ }).click();
+  await expect(paketKarte(page, "Pflege und Rettungsdienst")).toContainText("Zustimmung erforderlich – nicht berechnet.");
+  await expect(aufpreisWert(page)).toContainText(/Monatlicher Aufpreis\s*0\s*€/);
+
+  // ── B) bt-pakete: Gültige Zustimmung (Datum vor Stichtag) & Pilotbetrieb ──
+  await page.getByRole("button", { name: /W24 Basis Industrie OK/ }).click();
+  await expect(aufpreisWert(page)).toContainText(/Monatlicher Aufpreis\s*59\s*€/);
+  await expect(page.getByText("Zustimmung erforderlich")).toHaveCount(0);
+
+  await page.getByRole("button", { name: /W24 Basis Pflege OK/ }).click();
+  await expect(aufpreisWert(page)).toContainText(/Monatlicher Aufpreis\s*39\s*€/);
+  await expect(page.getByText("Zustimmung erforderlich")).toHaveCount(0);
+
+  await page.getByRole("button", { name: /W15 Pilotbetrieb Beta/ }).click();
+  await expect(page.getByText(/Im Pilot gebucht/)).toHaveCount(2);
+  await expect(aufpreisWert(page)).toContainText(/Monatlicher Aufpreis\s*0\s*€/);
+
+  // ── C) Mandanten-Detail (Aktuelle Abrechnung): Basis +59 / +39, Enterprise 1 inkl. (teuerstes zuerst = 0 €), Pilot = 0 € ──
+  await oeffneMandantDetail(page, "W24 Basis Industrie OK");
+  await pruefeKeinUeberlauf(page, "Desktop Detail Basis Industrie");
+  const abrInd = page.locator(".karte").filter({ hasText: "Aktuelle Abrechnung" }).first();
+  await expect(abrInd).toContainText("128,00 €");
+  await expect(abrInd).toContainText("59,00 €");
+
+  await oeffneMandantDetail(page, "W24 Basis Pflege OK");
+  const abrPfl = page.locator(".karte").filter({ hasText: "Aktuelle Abrechnung" }).first();
+  await expect(abrPfl).toContainText("108,00 €");
+  await expect(abrPfl).toContainText("39,00 €");
+
+  await oeffneMandantDetail(page, "W24 Enterprise Beide OK");
+  const abrEnt = page.locator(".karte").filter({ hasText: "Aktuelle Abrechnung" }).first();
+  // Enterprise 299 + Industrie (59, teuerstes zuerst -> inklusive = 0 €) + Pflege (39) = 338,00 €
+  await expect(abrEnt).toContainText("338,00 €");
+  const zeileEntInd = abrEnt.locator("div").filter({ hasText: /Paket Industrie, Technik und Anlagen/ }).last();
+  await expect(zeileEntInd).toContainText("0,00 €");
+  await expect(zeileEntInd).toContainText(/enthalten|inklusive/i);
+
+  await oeffneMandantDetail(page, "W15 Pilotbetrieb Beta");
+  const abrPil = page.locator(".karte").filter({ hasText: "Aktuelle Abrechnung" }).first();
+  await expect(abrPil).toContainText("299,00 €");
+  await expect(abrPil).toContainText("Nicht berechnet.");
+
+  // ── D) bt-rechner ──
+  await geheZu(page, "Rechner");
+  await expect(page.getByRole("heading", { name: "Mandantenrechner" })).toBeVisible();
+  await pruefeKeinUeberlauf(page, "Desktop bt-rechner");
+  const basisR = page.locator(".karte").filter({ hasText: "Basis" }).filter({ hasText: "je Monat, netto" }).first();
+  const entR = page.locator(".karte").filter({ hasText: "Enterprise" }).filter({ hasText: "je Monat, netto" }).first();
+  await expect(basisR).toContainText("69");
+  await expect(entR).toContainText("299");
+
+  // ── E) vertragsdaten (Selbststarts) ──
+  await geheZu(page, "Selbststarts");
+  await expect(page.locator("[data-vertragsdaten]")).toBeVisible({ timeout: 15_000 });
+  await pruefeKeinUeberlauf(page, "Desktop vertragsdaten");
+
+  pruefeFehler();
+});
+
+test("2. Mobil 390x844: bt-pakete, Mandanten-Detail, bt-rechner und vertragsdaten ohne Überlauf & 0 Fehler", async ({ page }) => {
+  await page.setViewportSize(MOBIL);
+  const pruefeFehler = fehlerUeberwachen(page, "Mobil");
+  await anmelden(page, "bt");
+
+  await geheZu(page, "Pakete");
+  await expect(page.getByRole("heading", { name: "Branchenpakete" })).toBeVisible();
+  await page.getByRole("button", { name: /W24 Basis Regulär/ }).click();
+  await expect(paketKarte(page, "Industrie, Technik und Anlagen")).toContainText("+59");
+  await expect(paketKarte(page, "Pflege und Rettungsdienst")).toContainText("+39");
+  await expect(paketKarte(page, "Sicherheitsdienst")).toContainText("Zustand 3:");
+  await expect(paketKarte(page, "Klinik")).toContainText("Zustand 3:");
+  await pruefeKeinUeberlauf(page, "Mobil bt-pakete");
+
+  await oeffneMandantDetail(page, "W24 Enterprise Beide OK");
+  const abrEnt = page.locator(".karte").filter({ hasText: "Aktuelle Abrechnung" }).first();
+  await expect(abrEnt).toContainText("338,00 €");
+  await pruefeKeinUeberlauf(page, "Mobil Mandanten-Detail");
+
+  await geheZu(page, "Rechner");
+  await expect(page.getByRole("heading", { name: "Mandantenrechner" })).toBeVisible();
+  await pruefeKeinUeberlauf(page, "Mobil bt-rechner");
+
+  await geheZu(page, "Selbststarts");
+  await expect(page.locator("[data-vertragsdaten]")).toBeVisible({ timeout: 15_000 });
+  await pruefeKeinUeberlauf(page, "Mobil vertragsdaten");
+
+  pruefeFehler();
+});

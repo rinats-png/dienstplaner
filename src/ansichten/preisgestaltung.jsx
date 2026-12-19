@@ -135,7 +135,7 @@ export function Preisgestaltung({ m, p, akt }) {
                     <Btn size="sm" kind="danger" onClick={() => akt.aussetzungWeg(m.id, i)}>Zurücknehmen</Btn>
                   </div>))}
               </div>)}
-            <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 10 }}>
+            <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit,minmax(min(100%,180px),1fr))", gap: 10 }}>
               <Field label="Von (JJJJ-MM)">
                 <Inp type="month" value={von} onChange={(e) => setVon(e.target.value)} /></Field>
               <Field label="Bis (leer = ein Monat)">

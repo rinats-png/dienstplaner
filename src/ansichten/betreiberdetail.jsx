@@ -72,7 +72,7 @@ export function BetreiberDetail({ db, akt, mandantId, zurueck }) {
           </Card>);
       })()}
 
-      <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit,minmax(340px,1fr))", gap: 18 }}>
+      <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit,minmax(min(100%,340px),1fr))", gap: 18 }}>
         <Card>
           <CardHead>Aktuelle Abrechnung</CardHead>
           <div style={{ padding: 22 }}>
@@ -102,18 +102,25 @@ export function BetreiberDetail({ db, akt, mandantId, zurueck }) {
                   <span style={{ color: C.dimmer, ...NUM }}> · {zahl(posten.personen)} Personen</span></span>
                 <span style={{ fontSize: 13.5, width: 88, textAlign: "right", ...NUM }}>{eur(posten.zuschlag)}</span>
               </div>))}
-            {p.pakete.map((pk) => (
+            {p.pakete.map((pk) => {
+              const nichtBerechnet = (p.paketeNichtBerechnet || []).some((x) => x.id === pk.id);
+              const frei = !nichtBerechnet && (p.paketeFrei || []).some((x) => x.id === pk.id);
+              const enthalten = !nichtBerechnet && !frei && (p.paketeEnthalten || []).some((x) => x.id === pk.id);
+              return (
               <div key={pk.id} style={{ display: "flex", alignItems: "center", gap: 10, marginBottom: 9 }}>
                 <span style={{ width: 24, height: 24, borderRadius: "var(--v4-r-klein)", background: C.bg,
                   color: C.dim, display: "flex", alignItems: "center", justifyContent: "center",
                   fontSize: 11, fontWeight: 700 }}>+</span>
                 <span style={{ fontSize: 13.5, color: C.dim, flex: 1 }}>Paket {pk.name}
-                  {(p.paketeNichtBerechnet || []).some((x) => x.id === pk.id)
+                  {nichtBerechnet
                     && <span style={{ color: C.dimmer }}> · {paketAnzeige(pk.id, { pilot: p.pilot,
-                      zustimmungFehlt: (p.paketeOhneGrund || []).some((x) => x.id === pk.id) })} Nicht berechnet. Keine Zahlungsaufforderung.</span>}</span>
+                      zustimmungFehlt: (p.paketeOhneGrund || []).some((x) => x.id === pk.id) })} Nicht berechnet. Keine Zahlungsaufforderung.</span>}
+                  {frei && <span style={{ color: C.dimmer }}> · in der Stufe enthalten</span>}
+                  {enthalten && <span style={{ color: C.dimmer }}> · in anderem Paket enthalten</span>}</span>
                 <span style={{ fontSize: 13.5, width: 88, textAlign: "right", ...NUM }}>
-                  {(p.paketeNichtBerechnet || []).some((x) => x.id === pk.id) ? eur(0) : eur(pk.aufpreis)}</span>
-              </div>))}
+                  {nichtBerechnet || frei || enthalten ? eur(0) : eur(pk.aufpreis)}</span>
+              </div>);
+            })}
             <div style={{ marginTop: 16, paddingTop: 15, borderTop: `1px solid ${C.lineSoft}` }}>
               {/* Weicht die Vereinbarung vom Tarif ab, steht beides da.
                   Nur den Endbetrag zu zeigen hieße, in einem Jahr nicht mehr

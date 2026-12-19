@@ -508,4 +508,82 @@ test.describe("Formular und Rechner: Vorgabebau", () => {
     await page.locator("#ring-planer [role=slider]").press("End");
     await expect(page.locator("#zeilen")).toContainText("Planer-Zugänge über dem Kontingent");
   });
+
+  test("Z5/Z3: index, branchen und preise zeigen Industrie (+59 €) & Pflege (+39 €) buchbar und Sicherheit (+79 €) & Klinik (+129 €) noch nicht buchbar (Desktop & Mobil)", async ({ page }) => {
+    const fehler = [];
+    page.on("pageerror", (e) => fehler.push(`pageerror: ${e.message}`));
+    page.on("console", (m) => { if (m.type() === "error") fehler.push(m.text()); });
+    for (const [label, vp] of [["Desktop", { width: 1280, height: 800 }], ["Mobil", { width: 390, height: 844 }]]) {
+      await page.setViewportSize(vp);
+      for (const seite of ["index.html", "branchen.html", "preise.html"]) {
+        await page.goto(`${server.url}/${seite}`, { waitUntil: "load" });
+        const text = await page.locator("main").innerText();
+        expect(text, `${seite} (${label}): Industrie +59 €`).toMatch(/59\s*€/);
+        expect(text, `${seite} (${label}): Pflege +39 €`).toMatch(/39\s*€/);
+        expect(text, `${seite} (${label}): Sicherheit +79 €`).toMatch(/79\s*€/);
+        expect(text, `${seite} (${label}): Klinik +129 €`).toMatch(/129\s*€/);
+        expect(text, `${seite} (${label}): Buchbar`).toMatch(/\bBuchbar\b/);
+        expect(text, `${seite} (${label}): Technisch verfügbar – noch nicht buchbar`).toContain("Technisch verfügbar – noch nicht buchbar");
+        const ueber = await page.evaluate(() => ({ s: document.documentElement.scrollWidth, c: document.documentElement.clientWidth }));
+        expect(ueber.s, `${seite} (${label}): kein horizontaler Überlauf`).toBeLessThanOrEqual(ueber.c + 2);
+      }
+    }
+    expect(fehler, "0 pageerror / console.error").toEqual([]);
+  });
+
+  test("Rechner Z5: Schalter & Summen für Basis und Enterprise inkl. teuerstes Paket zuerst (Desktop & Mobil)", async ({ browser }) => {
+    const fehler = [];
+    for (const [label, vp] of [["Desktop", { width: 1280, height: 800 }], ["Mobil", { width: 390, height: 844 }]]) {
+      const ctx = await browser.newContext({ viewport: vp });
+      const page = await ctx.newPage();
+      page.on("pageerror", (e) => fehler.push(`${label} pageerror: ${e.message}`));
+      page.on("console", (m) => { if (m.type() === "error") fehler.push(`${label}: ${m.text()}`); });
+      await page.goto(`${server.url}/preise.html`, { waitUntil: "load" });
+
+      // Nur Industrie & Pflege sind als Rechner-Schalter wählbar; Sicherheit & Klinik nicht.
+      const schalter = page.locator('#preisrechner input[name="paket"]');
+      await expect(schalter).toHaveCount(2);
+      const cbInd = page.locator('#preisrechner input[name="paket"][value="industrie"]');
+      const cbPfl = page.locator('#preisrechner input[name="paket"][value="pflege"]');
+      await expect(cbInd).toHaveAttribute("data-preis", "59");
+      await expect(cbPfl).toHaveAttribute("data-preis", "39");
+
+      // Standorte auf 1 (Vorgabe ist 3 Standorte à 45 Personen), damit reine Grundgebühr + Pakete geprüft werden.
+      const stSlider = page.locator("#ring-standorte [role=slider]");
+      await stSlider.focus();
+      await stSlider.press("Home");
+
+      // Basis (Vorgabe: 1 Planer, 1 Standort): 69 € -> + Industrie = 128 € -> + Pflege = 167 €
+      await expect(page.locator("#stufe")).toHaveText("Basis");
+      await expect(page.locator("#summe")).toHaveText("69,00");
+      await cbInd.check();
+      await expect(page.locator("#summe")).toHaveText("128,00");
+      await expect(page.locator("#zeilen")).toContainText("59,00 €");
+      await cbPfl.check();
+      await expect(page.locator("#summe")).toHaveText("167,00");
+      await expect(page.locator("#zeilen")).toContainText("39,00 €");
+
+      // Auf Enterprise (4 Planer) schalten: 1 Paket inklusive (teuerstes zuerst = Industrie 0 €), Pflege 39 € -> 338 €
+      const slider = page.locator("#ring-planer [role=slider]");
+      await slider.focus();
+      for (let i = 0; i < 6 && (await page.locator("#stufe").textContent()) !== "Enterprise"; i++) {
+        await slider.press("ArrowRight");
+      }
+      await expect(page.locator("#stufe")).toHaveText("Enterprise");
+      await expect(page.locator("#summe")).toHaveText("338,00");
+      await expect(page.locator("#zeilen")).toContainText("Paket Industrie und Anlagen — in Enterprise enthalten");
+      await expect(page.locator("#zeilen")).toContainText("0,00 €");
+      await expect(page.locator("#zeilen")).toContainText("39,00 €");
+
+      // Nur Industrie in Enterprise -> 299 € inklusiv!
+      await cbPfl.uncheck();
+      await expect(page.locator("#summe")).toHaveText("299,00");
+      await expect(page.locator("#zeilen")).toContainText("Paket Industrie und Anlagen — in Enterprise enthalten");
+
+      const ueber = await page.evaluate(() => ({ s: document.documentElement.scrollWidth, c: document.documentElement.clientWidth }));
+      expect(ueber.s, `preise.html Rechner (${label}): kein horizontaler Überlauf`).toBeLessThanOrEqual(ueber.c + 2);
+      await ctx.close();
+    }
+    expect(fehler, "0 pageerror / console.error").toEqual([]);
+  });
 });
