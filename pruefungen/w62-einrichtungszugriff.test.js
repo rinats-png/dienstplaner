@@ -406,6 +406,15 @@ describe("W62 Einrichtungszugriff — 16 Schritte & Sicherheit", () => {
     const bestandNach2 = await B.bestandLesenStreng(store, RAUM_A);
     expect(bestandNach2.bestand.mandanten[0].personen.length).toBe(5); // 0 Dubletten!
 
+    // Nach Übernahme bleiben Konflikte und Preisvorschau als Snapshot eingefroren (kein Doppelzählen!)
+    const detailNach = await anfrage(`/api/einrichtungszugriff/detail?id=${id}`, { token: tKundeA });
+    expect(detailNach.status).toBe(200);
+    expect(detailNach.vorgang.konflikte.filter((k) => k.schwere === "fehler")).toEqual([]);
+    expect(detailNach.vorgang.preisVorschau.nachher.gesamt).toBe(erwarteteNachher.gesamt);
+    const preiseNach = await anfrage(`/api/einrichtungszugriff/preise?id=${id}`, { token: tKundeA });
+    expect(preiseNach.status).toBe(200);
+    expect(preiseNach.preisVorschau.nachher.gesamt).toBe(erwarteteNachher.gesamt);
+
     // Schritt 16: Audit-Protokoll für Kunde UND Betreiber einsehbar, unveränderlich, ohne Geheimnisse
     const aKunde = await anfrage(`/api/einrichtungszugriff/audit?id=${id}`, { token: tKundeA });
     const aBetreiber = await anfrage(`/api/einrichtungszugriff/audit?id=${id}`, { token: tBetreiber });

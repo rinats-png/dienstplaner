@@ -1068,7 +1068,7 @@ export default async function handler(req) {
       if (!v || !darfVorgangSehen(auth, v)) return fehlerAntwort(404, "NICHT_GEFUNDEN", "Einrichtungsvorgang nicht gefunden.");
       v = await ablaufPruefen(store, v);
       const { mandant } = await mandantAusRaum(store, v.raum, v.mandantId);
-      if (mandant) {
+      if (mandant && v.status !== "uebernommen") {
         v.konflikte = konflikteErkennen(v, mandant);
         v.preisVorschau = preisAuswirkungBerechnen(v, mandant);
       }
@@ -1087,7 +1087,9 @@ export default async function handler(req) {
       v = await ablaufPruefen(store, v);
       const { mandant } = await mandantAusRaum(store, v.raum, v.mandantId);
       if (!mandant) return fehlerAntwort(404, "MANDANT_NICHT_GEFUNDEN", "Mandant nicht gefunden.");
-      const preisVorschau = preisAuswirkungBerechnen(v, mandant);
+      const preisVorschau = v.status === "uebernommen" && v.preisVorschau
+        ? v.preisVorschau
+        : preisAuswirkungBerechnen(v, mandant);
       return jsonAntwort({ ok: true, preisVorschau, zugriffAktiv: !!v.zugriffAktiv, status: v.status });
     });
   }

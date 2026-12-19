@@ -66,6 +66,14 @@ const STATUS_META = {
   abgelaufen: { label: "Abgelaufen", ton: "danger" },
 };
 
+const BEENDET_LABEL = {
+  uebergeben: "Übergeben",
+  uebernommen: "Übernommen",
+  widerrufen: "Widerrufen",
+  abgelaufen: "Abgelaufen",
+  abgelehnt: "Abgelehnt",
+};
+
 function statusTon(status) {
   const m = STATUS_META[status] || { label: status || "Unbekannt", ton: "neutral" };
   return m;
@@ -390,12 +398,12 @@ export function Einrichtungszugriff({ modus = "kunde", sitz, db }) {
                     >
                       <td style={{ padding: "12px 20px", fontWeight: 600 }}>
                         {item.mandantName}
-                        <div style={{ fontSize: 12, color: C.dim, ...NUM }}>{item.id}</div>
+                        <div style={{ fontSize: 12, color: C.dim, wordBreak: "break-all", ...NUM }}>{item.id}</div>
                       </td>
                       <td style={{ padding: "12px 12px", color: C.dim }}>{item.grund}</td>
                       <td style={{ padding: "12px 12px" }}><Pill size="sm" tone={meta.ton}>{meta.label}</Pill></td>
                       <td style={{ padding: "12px 12px", ...NUM }}>
-                        {item.zugriffAktiv ? restzeitText(item.restMs) : item.beendetGrund || "—"}
+                        {item.zugriffAktiv ? restzeitText(item.restMs) : BEENDET_LABEL[item.beendetGrund] || item.beendetGrund || "—"}
                       </td>
                       <td style={{ padding: "12px 20px", textAlign: "right" }}>
                         <Btn size="sm" onClick={() => oeffneVorgang(item.id)}>
@@ -477,185 +485,132 @@ export function Einrichtungszugriff({ modus = "kunde", sitz, db }) {
               <CardHead right={<Pill size="sm" tone={detail.zugriffAktiv ? "ok" : "neutral"}>{detail.zugriffAktiv ? "Zugriff aktiv" : "Zugriff beendet"}</Pill>}>
                 15. Sofortiger Widerruf
               </CardHead>
-              <div style={{ padding: "16px 24px", display: "flex", gap: 12, flexWrap: "wrap", alignItems: "flex-end" }}>
-                <div style={{ flex: "1 1 240px" }}>
-                  <Field label="Grund für Widerruf (optional)">
-                    <Inp
-                      aria-label="Widerrufsgrund"
-                      value={widerrufGrund}
-                      onChange={(e) => setWiderrufGrund(e.target.value)}
-                      placeholder="z. B. Einrichtung wird selbst fortgeführt"
-                    />
-                  </Field>
-                </div>
-                <Btn
-                  disabled={laedt}
-                  onClick={() =>
-                    ausfuehren(
-                      () => einrichtungszugriffWiderrufen(detail.id, widerrufGrund || "Widerruf durch Kunden"),
-                      "Betreiberzugriff sofort atomar widerrufen."
-                    )
-                  }
-                >
-                  Zugriff sofort widerrufen
-                </Btn>
-              </div>
-            </Card>
-          )}
-
-          {/* Betreiber: Uploads & Übergabe (Schritte 6, 7, 10, 11) */}
-          {istBetreiber && detail.zugriffAktiv && (
-            <>
-              <div style={{ display: "grid", gap: 18, gridTemplateColumns: "repeat(auto-fit, minmax(320px, 1fr))" }}>
-                <Card>
-                  <CardHead right={<Pill size="sm">CSV / JSON</Pill>}>6. Personaldatei hochladen</CardHead>
-                  <div style={{ padding: "16px 24px", display: "grid", gap: 12 }}>
-                    <input
-                      type="file"
-                      accept=".csv,.json,.txt"
-                      aria-label="Personaldatei auswählen"
-                      onChange={(e) => dateiEinlesen(e, "personal")}
-                    />
-                    <Field label="Format">
-                      <Sel aria-label="Personalformat" value={personalFormat} onChange={(e) => setPersonalFormat(e.target.value)}>
-                        <option value="csv">CSV</option>
-                        <option value="json">JSON</option>
-                      </Sel>
-                    </Field>
-                    <textarea
-                      className="inp"
-                      rows={5}
-                      aria-label="Personaldaten Inhalt"
-                      value={personalText}
-                      onChange={(e) => setPersonalText(e.target.value)}
-                      placeholder="personalnummer;vorname;nachname;email;einheit;rolle;schichtmodell"
-                    />
-                    <Btn
-                      kind="primary"
-                      disabled={laedt || !personalText.trim()}
-                      onClick={() =>
-                        ausfuehren(
-                          () =>
-                            einrichtungszugriffPersonalUpload({
-                              id: detail.id,
-                              format: personalFormat,
-                              dateiname: personalDateiname,
-                              inhalt: personalText,
-                            }),
-                          "Personaldatei sicher geprüft und gespeichert."
-                        )
-                      }
-                    >
-                      Personal hochladen
-                    </Btn>
+              <div style={{ padding: "16px 24px", display: "grid", gap: 12 }}>
+                {!detail.zugriffAktiv && (
+                  <div style={{ fontSize: 13, color: C.dim }}>
+                    Der Betreiberzugriff wurde bereits bei Übergabe atomar beendet. Sie können den Vorgang hier optional endgültig als widerrufen markieren.
                   </div>
-                </Card>
-
-                <Card>
-                  <CardHead right={<Pill size="sm">CSV / JSON</Pill>}>7. Schichtplandatei hochladen</CardHead>
-                  <div style={{ padding: "16px 24px", display: "grid", gap: 12 }}>
-                    <input
-                      type="file"
-                      accept=".csv,.json,.txt"
-                      aria-label="Schichtplandatei auswählen"
-                      onChange={(e) => dateiEinlesen(e, "schichtplan")}
-                    />
-                    <Field label="Format">
-                      <Sel aria-label="Schichtplanformat" value={schichtFormat} onChange={(e) => setSchichtFormat(e.target.value)}>
-                        <option value="csv">CSV</option>
-                        <option value="json">JSON</option>
-                      </Sel>
+                )}
+                <div style={{ display: "flex", gap: 12, flexWrap: "wrap", alignItems: "flex-end" }}>
+                  <div style={{ flex: "1 1 240px" }}>
+                    <Field label="Grund für Widerruf (optional)">
+                      <Inp
+                        aria-label="Widerrufsgrund"
+                        value={widerrufGrund}
+                        onChange={(e) => setWiderrufGrund(e.target.value)}
+                        placeholder="z. B. Einrichtung wird selbst fortgeführt"
+                      />
                     </Field>
-                    <textarea
-                      className="inp"
-                      rows={5}
-                      aria-label="Schichtplandaten Inhalt"
-                      value={schichtText}
-                      onChange={(e) => setSchichtText(e.target.value)}
-                      placeholder="personalnummer;datum;dienst;schichtmodell"
-                    />
-                    <Btn
-                      kind="primary"
-                      disabled={laedt || !schichtText.trim()}
-                      onClick={() =>
-                        ausfuehren(
-                          () =>
-                            einrichtungszugriffSchichtplanUpload({
-                              id: detail.id,
-                              format: schichtFormat,
-                              dateiname: schichtDateiname,
-                              inhalt: schichtText,
-                            }),
-                          "Schichtplan sicher geprüft und gespeichert."
-                        )
-                      }
-                    >
-                      Schichtplan hochladen
-                    </Btn>
-                  </div>
-                </Card>
-              </div>
-
-              <Card>
-                <CardHead>10. Übergabe an Kunden (beendet Zugriff sofort)</CardHead>
-                <div style={{ padding: "16px 24px", display: "flex", justifyContent: "space-between", alignItems: "center", gap: 12, flexWrap: "wrap" }}>
-                  <div style={{ fontSize: 13.5, color: C.dim, maxWidth: 620 }}>
-                    Mit der Übergabe wird Ihr Schreibzugriff atomar beendet. Weitere Änderungen sind nur noch durch den Kunden möglich.
                   </div>
                   <Btn
-                    kind="primary"
                     disabled={laedt}
                     onClick={() =>
                       ausfuehren(
-                        () => einrichtungszugriffUebergeben(detail.id),
-                        "Entwurf übergeben — Betreiberzugriff sofort atomar beendet."
+                        () => einrichtungszugriffWiderrufen(detail.id, widerrufGrund || "Widerruf durch Kunden"),
+                        "Betreiberzugriff sofort atomar widerrufen."
                       )
                     }
                   >
-                    Entwurf übergeben & Zugriff beenden
+                    {detail.zugriffAktiv ? "Zugriff sofort widerrufen" : "Vorgang als widerrufen markieren"}
+                  </Btn>
+                </div>
+              </div>
+            </Card>
+          )}
+
+          {/* Betreiber: Uploads (Schritte 6 & 7) */}
+          {istBetreiber && detail.zugriffAktiv && (
+            <div style={{ display: "grid", gap: 18, gridTemplateColumns: "repeat(auto-fit, minmax(300px, 1fr))" }}>
+              <Card>
+                <CardHead right={<Pill size="sm">CSV / JSON</Pill>}>6. Personaldatei hochladen</CardHead>
+                <div style={{ padding: "16px 24px", display: "grid", gap: 12 }}>
+                  <input
+                    type="file"
+                    accept=".csv,.json,.txt"
+                    aria-label="Personaldatei auswählen"
+                    onChange={(e) => dateiEinlesen(e, "personal")}
+                  />
+                  <Field label="Format">
+                    <Sel aria-label="Personalformat" value={personalFormat} onChange={(e) => setPersonalFormat(e.target.value)}>
+                      <option value="csv">CSV</option>
+                      <option value="json">JSON</option>
+                    </Sel>
+                  </Field>
+                  <textarea
+                    className="inp"
+                    rows={5}
+                    aria-label="Personaldaten Inhalt"
+                    style={{ width: "100%", boxSizing: "border-box", minHeight: 112, resize: "vertical" }}
+                    value={personalText}
+                    onChange={(e) => setPersonalText(e.target.value)}
+                    placeholder="personalnummer;vorname;nachname;email;einheit;rolle;schichtmodell"
+                  />
+                  <Btn
+                    kind="primary"
+                    disabled={laedt || !personalText.trim()}
+                    onClick={() =>
+                      ausfuehren(
+                        () =>
+                          einrichtungszugriffPersonalUpload({
+                            id: detail.id,
+                            format: personalFormat,
+                            dateiname: personalDateiname,
+                            inhalt: personalText,
+                          }),
+                        "Personaldatei sicher geprüft und gespeichert."
+                      )
+                    }
+                  >
+                    Personal hochladen
                   </Btn>
                 </div>
               </Card>
-            </>
-          )}
 
-          {/* Konflikte & Dubletten (Schritt 9) */}
-          {!detail.rohdatenVerborgen && (
-            <Card>
-              <CardHead right={<Pill size="sm" tone={fehlerAnzahl > 0 ? "danger" : "ok"}>{konflikte.length} Befund(e)</Pill>}>
-                9. Konflikte & Dubletten
-              </CardHead>
-              {konflikte.length === 0 ? (
-                <div style={{ padding: "18px 24px", fontSize: 13.5, color: C.ok }}>
-                  Keine Konflikte oder Dubletten erkannt.
+              <Card>
+                <CardHead right={<Pill size="sm">CSV / JSON</Pill>}>7. Schichtplandatei hochladen</CardHead>
+                <div style={{ padding: "16px 24px", display: "grid", gap: 12 }}>
+                  <input
+                    type="file"
+                    accept=".csv,.json,.txt"
+                    aria-label="Schichtplandatei auswählen"
+                    onChange={(e) => dateiEinlesen(e, "schichtplan")}
+                  />
+                  <Field label="Format">
+                    <Sel aria-label="Schichtplanformat" value={schichtFormat} onChange={(e) => setSchichtFormat(e.target.value)}>
+                      <option value="csv">CSV</option>
+                      <option value="json">JSON</option>
+                    </Sel>
+                  </Field>
+                  <textarea
+                    className="inp"
+                    rows={5}
+                    aria-label="Schichtplandaten Inhalt"
+                    style={{ width: "100%", boxSizing: "border-box", minHeight: 112, resize: "vertical" }}
+                    value={schichtText}
+                    onChange={(e) => setSchichtText(e.target.value)}
+                    placeholder="personalnummer;datum;dienst;schichtmodell"
+                  />
+                  <Btn
+                    kind="primary"
+                    disabled={laedt || !schichtText.trim()}
+                    onClick={() =>
+                      ausfuehren(
+                        () =>
+                          einrichtungszugriffSchichtplanUpload({
+                            id: detail.id,
+                            format: schichtFormat,
+                            dateiname: schichtDateiname,
+                            inhalt: schichtText,
+                          }),
+                        "Schichtplan sicher geprüft und gespeichert."
+                      )
+                    }
+                  >
+                    Schichtplan hochladen
+                  </Btn>
                 </div>
-              ) : (
-                <div style={{ overflowX: "auto" }}>
-                  <table style={{ width: "100%", borderCollapse: "collapse", fontSize: 13 }}>
-                    <thead>
-                      <tr style={{ borderBottom: `1px solid ${C.lineSoft}`, textAlign: "left", color: C.dim }}>
-                        <th style={{ padding: "10px 20px" }}>Typ</th>
-                        <th style={{ padding: "10px 12px" }}>Schwere</th>
-                        <th style={{ padding: "10px 12px" }}>Quelle</th>
-                        <th style={{ padding: "10px 20px" }}>Hinweis</th>
-                      </tr>
-                    </thead>
-                    <tbody>
-                      {konflikte.map((k, idx) => (
-                        <tr key={`${k.typ}-${k.key}-${idx}`} style={{ borderBottom: `1px solid ${C.lineSoft}` }}>
-                          <td style={{ padding: "10px 20px", fontWeight: 600 }}>{k.typ}</td>
-                          <td style={{ padding: "10px 12px" }}>
-                            <Pill size="sm" tone={k.schwere === "fehler" ? "danger" : "warn"}>{k.schwere}</Pill>
-                          </td>
-                          <td style={{ padding: "10px 12px", ...NUM }}>{k.quelle}:{k.key}</td>
-                          <td style={{ padding: "10px 20px" }}>{k.nachricht}</td>
-                        </tr>
-                      ))}
-                    </tbody>
-                  </table>
-                </div>
-              )}
-            </Card>
+              </Card>
+            </div>
           )}
 
           {/* Rollenentwurf & Kundenbearbeitung (Schritte 8 & 12) */}
@@ -774,6 +729,69 @@ export function Einrichtungszugriff({ modus = "kunde", sitz, db }) {
             </Card>
           )}
 
+          {/* Konflikte & Dubletten (Schritt 9) */}
+          {!detail.rohdatenVerborgen && (
+            <Card>
+              <CardHead right={<Pill size="sm" tone={fehlerAnzahl > 0 ? "danger" : "ok"}>{konflikte.length} Befund(e)</Pill>}>
+                9. Konflikte & Dubletten
+              </CardHead>
+              {konflikte.length === 0 ? (
+                <div style={{ padding: "18px 24px", fontSize: 13.5, color: C.ok }}>
+                  Keine Konflikte oder Dubletten erkannt.
+                </div>
+              ) : (
+                <div style={{ overflowX: "auto" }}>
+                  <table style={{ width: "100%", borderCollapse: "collapse", fontSize: 13 }}>
+                    <thead>
+                      <tr style={{ borderBottom: `1px solid ${C.lineSoft}`, textAlign: "left", color: C.dim }}>
+                        <th style={{ padding: "10px 20px" }}>Typ</th>
+                        <th style={{ padding: "10px 12px" }}>Schwere</th>
+                        <th style={{ padding: "10px 12px" }}>Quelle</th>
+                        <th style={{ padding: "10px 20px" }}>Hinweis</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {konflikte.map((k, idx) => (
+                        <tr key={`${k.typ}-${k.key}-${idx}`} style={{ borderBottom: `1px solid ${C.lineSoft}` }}>
+                          <td style={{ padding: "10px 20px", fontWeight: 600 }}>{k.typ}</td>
+                          <td style={{ padding: "10px 12px" }}>
+                            <Pill size="sm" tone={k.schwere === "fehler" ? "danger" : "warn"}>{k.schwere}</Pill>
+                          </td>
+                          <td style={{ padding: "10px 12px", ...NUM }}>{k.quelle}:{k.key}</td>
+                          <td style={{ padding: "10px 20px" }}>{k.nachricht}</td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              )}
+            </Card>
+          )}
+
+          {/* Betreiber: Übergabe an Kunden (Schritte 10 & 11) */}
+          {istBetreiber && detail.zugriffAktiv && (
+            <Card>
+              <CardHead>10. Übergabe an Kunden (beendet Zugriff sofort)</CardHead>
+              <div style={{ padding: "16px 24px", display: "flex", justifyContent: "space-between", alignItems: "center", gap: 12, flexWrap: "wrap" }}>
+                <div style={{ fontSize: 13.5, color: C.dim, maxWidth: 620 }}>
+                  Mit der Übergabe wird Ihr Schreibzugriff atomar beendet. Weitere Änderungen sind nur noch durch den Kunden möglich.
+                </div>
+                <Btn
+                  kind="primary"
+                  disabled={laedt}
+                  onClick={() =>
+                    ausfuehren(
+                      () => einrichtungszugriffUebergeben(detail.id),
+                      "Entwurf übergeben — Betreiberzugriff sofort atomar beendet."
+                    )
+                  }
+                >
+                  Entwurf übergeben & Zugriff beenden
+                </Btn>
+              </div>
+            </Card>
+          )}
+
           {/* Preis- und Tarifauswirkungen (Schritt 13) */}
           {preis && (
             <Card>
@@ -812,6 +830,23 @@ export function Einrichtungszugriff({ modus = "kunde", sitz, db }) {
                     ))}
                   </div>
                 )}
+              </div>
+            </Card>
+          )}
+
+          {/* Übernahme abgeschlossen (Schritt 14 Ergebnis) */}
+          {detail.status === "uebernommen" && detail.uebernahmeErgebnis && (
+            <Card style={{ borderColor: C.ok, background: C.okLight }}>
+              <CardHead right={<Pill size="sm" tone="ok">Abgeschlossen</Pill>}>
+                14. Übernahme abgeschlossen
+              </CardHead>
+              <div style={{ padding: "16px 24px", fontSize: 13.5, lineHeight: 1.55 }}>
+                <strong>{detail.uebernahmeErgebnis.personenAngelegt}</strong> Person(en),{" "}
+                <strong>{detail.uebernahmeErgebnis.schichtplaeneAngelegt}</strong> Schicht(en) und{" "}
+                <strong>{detail.uebernahmeErgebnis.einheitenAngelegt}</strong> Einheit(en) wurden atomar und idempotent übernommen
+                {detail.uebernahmeErgebnis.uebersprungen > 0
+                  ? ` (${detail.uebernahmeErgebnis.uebersprungen} ausgeschlossene Zeile(n) übersprungen).`
+                  : "."}
               </div>
             </Card>
           )}
