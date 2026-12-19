@@ -19,7 +19,7 @@ import { PAKETE, paketkosten } from "./stufen.js";
 import { BRANCHENMODULE } from "../server/lib/branchenmodule.mjs";
 import { preisversion, preisversionImMonat } from "../server/lib/preise.mjs";
 import { kannMerkmal } from "../server/lib/paketliste.mjs";
-import { PAKET_FREIGABEN, ZUSTIMMUNG_INTERVALL, TEXT_GRENZE, merkmalNutzbar, paketBuchbar, pilotAktiv, pilotImZeitraum,
+import { PAKET_FREIGABEN, ZUSTIMMUNG_INTERVALL, TEXT_GRENZE, paketBekannt, merkmalNutzbar, paketBuchbar, pilotAktiv, pilotImZeitraum,
   paketZubuchenErlaubt, abrechnungsGrund, paketGekuendigtZum, paketTag, folgemonatsanfang } from "../server/lib/paketstand.mjs";
 
 export { paketTag, folgemonatsanfang };
@@ -95,6 +95,28 @@ export function grundlageErfassen(m, paketId, tag, notiz, von, liste = BRANCHENM
 export function grundEntziehen(m, paketId) {
   const ohne = (x) => (Array.isArray(x) ? x : []).filter((e) => !(e && e.paket === paketId));
   return { paketZustimmungen: ohne(m && m.paketZustimmungen), paketGrundlage: ohne(m && m.paketGrundlage) };
+}
+
+/**
+ * Entfernt einen vorgemerkten Kündigungseintrag eines Pakets aus `preisgestaltung.paketKuendigungen`
+ * (ohne andere Felder der Preisgestaltung anzufassen; löscht das Objekt, wenn es leer wird).
+ * Null-Prototyp- und Prototyp-Schlüssel-sicher.
+ */
+export function paketKuendigungEntfernen(m, paketId) {
+  const pg0 = m && typeof m === "object" && !Array.isArray(m) ? m.preisgestaltung : null;
+  const pg = pg0 && typeof pg0 === "object" && !Array.isArray(pg0) ? { ...pg0 } : {};
+  const pk = pg.paketKuendigungen;
+  if (!pk || typeof pk !== "object" || Array.isArray(pk)) return pg;
+  const proto = Object.getPrototypeOf(pk);
+  if (proto !== Object.prototype && proto !== null) return pg;
+  if (!Object.hasOwn(pk, paketId)) return pg;
+  const rest = {};
+  for (const id of Object.keys(pk)) {
+    if (id !== paketId && paketBekannt(id) && id !== "kern") rest[id] = pk[id];
+  }
+  if (Object.keys(rest).length) pg.paketKuendigungen = rest;
+  else delete pg.paketKuendigungen;
+  return pg;
 }
 
 /**

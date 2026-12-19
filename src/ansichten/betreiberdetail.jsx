@@ -113,8 +113,9 @@ export function BetreiberDetail({ db, akt, mandantId, zurueck, ym = null }) {
               const frei = !nichtBerechnet && (p.paketeFrei || []).some((x) => x.id === pk.id);
               const enthalten = !nichtBerechnet && !frei && (p.paketeEnthalten || []).some((x) => x.id === pk.id);
               const kuendigung = paketKuendigung(m, pk.id);
+              const kuendigungRuecknehmbar = !!kuendigung && !pk.abgelaufen && !paketGekuendigtZum(m, pk.id, monat);
               return (
-              <div key={pk.id} style={{ display: "flex", alignItems: "center", gap: 10, marginBottom: 9 }}>
+              <div key={pk.id} style={{ display: "flex", alignItems: "center", gap: 10, flexWrap: "wrap", marginBottom: 9 }}>
                 <span style={{ width: 24, height: 24, borderRadius: "var(--v4-r-klein)", background: C.bg,
                   color: C.dim, display: "flex", alignItems: "center", justifyContent: "center",
                   fontSize: 11, fontWeight: 700 }}>{pk.abgelaufen ? "−" : "+"}</span>
@@ -125,6 +126,8 @@ export function BetreiberDetail({ db, akt, mandantId, zurueck, ym = null }) {
                   {frei && <span style={{ color: C.dimmer }}> · in der Stufe enthalten</span>}
                   {enthalten && <span style={{ color: C.dimmer }}> · in anderem Paket enthalten</span>}
                   {kuendigung && ` · gekündigt zum ${kuendigung.zum} (aktiv bis ${kuendigung.bis})`}</span>
+                {kuendigungRuecknehmbar && (
+                  <Btn size="sm" kind="quiet" onClick={() => akt.paketKuendigungZuruecknehmen(m.id, pk.id)}>Kündigung zurücknehmen</Btn>)}
                 <span style={{ fontSize: 13.5, width: 88, textAlign: "right", ...NUM }}>
                   {nichtBerechnet || frei || enthalten ? eur(0) : eur(pk.aufpreis)}</span>
               </div>);

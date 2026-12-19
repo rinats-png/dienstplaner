@@ -7,6 +7,8 @@
    3) W31-PAKET-OPS: Vorgemerkte Paketkündigungen (`paketKuendigungen`) klar
       am Paket anzeigen und abgelaufene Pakete (`ym >= zum`) als 0,00 €
       ausweisen; optionales `ym`-Prop für Folgemonatsprüfung.
+   4) W32-SELBST-FREIGABE: Knopf „Kündigung zurücknehmen“ bei laufender, noch
+      nicht wirksamer Paketkündigung (`!pk.abgelaufen && !paketGekuendigtZum`).
    ========================================================================== */
 const PAARE = [
   [
@@ -47,8 +49,9 @@ import { paketKuendigung, paketGekuendigtZum, paketTag } from "../../server/lib/
               const frei = !nichtBerechnet && (p.paketeFrei || []).some((x) => x.id === pk.id);
               const enthalten = !nichtBerechnet && !frei && (p.paketeEnthalten || []).some((x) => x.id === pk.id);
               const kuendigung = paketKuendigung(m, pk.id);
+              const kuendigungRuecknehmbar = !!kuendigung && !pk.abgelaufen && !paketGekuendigtZum(m, pk.id, monat);
               return (
-              <div key={pk.id} style={{ display: "flex", alignItems: "center", gap: 10, marginBottom: 9 }}>
+              <div key={pk.id} style={{ display: "flex", alignItems: "center", gap: 10, flexWrap: "wrap", marginBottom: 9 }}>
                 <span style={{ width: 24, height: 24, borderRadius: 8, background: C.bg,
                   color: C.dim, display: "flex", alignItems: "center", justifyContent: "center",
                   fontSize: 11, fontWeight: 700 }}>{pk.abgelaufen ? "−" : "+"}</span>`,
@@ -65,6 +68,8 @@ import { paketKuendigung, paketGekuendigtZum, paketTag } from "../../server/lib/
                   {frei && <span style={{ color: C.dimmer }}> · in der Stufe enthalten</span>}
                   {enthalten && <span style={{ color: C.dimmer }}> · in anderem Paket enthalten</span>}
                   {kuendigung && \` · gekündigt zum \${kuendigung.zum} (aktiv bis \${kuendigung.bis})\`}</span>
+                {kuendigungRuecknehmbar && (
+                  <Btn size="sm" kind="quiet" onClick={() => akt.paketKuendigungZuruecknehmen(m.id, pk.id)}>Kündigung zurücknehmen</Btn>)}
                 <span style={{ fontSize: 13.5, width: 88, textAlign: "right", ...NUM }}>
                   {nichtBerechnet || frei || enthalten ? eur(0) : eur(pk.aufpreis)}</span>
               </div>);
