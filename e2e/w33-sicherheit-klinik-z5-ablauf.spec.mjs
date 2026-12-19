@@ -358,9 +358,49 @@ async function starteProduktionsServer(profilId) {
     };
     mK.protokoll = [];
 
+    // 4. Referenzmandant Klinik für direkten bt-pakete-Nachweis „0 €“ + „Im Tarif Enterprise inklusive (bereits abgezogen): Klinik.“ (Zustimmung vor Stichtag, OHNE Pilot).
+    const gKB = baueLeerenBetrieb({
+      name: "W33 Klinikum Bestand GmbH",
+      branche: "klinik",
+      email: "w33-klinik-bestand@example.invalid",
+      land: "HE",
+      raum,
+    });
+    const mKB = gKB.mandanten[0];
+    mKB.id = "m-klinik-bill";
+    mKB.status = "aktiv";
+    mKB.seit = `${vormonat}-01`;
+    mKB.name = "W33 Klinikum Bestand GmbH";
+    mKB.branche = "klinik";
+    mKB.tarif = "enterprise";
+    mKB.preisversion = AKTUELLE_PREISVERSION;
+    mKB.pakete = ["klinik", "pflege"];
+    mKB.paketZustimmungen = [
+      {
+        paket: "klinik",
+        datum: zDatumVorStichtag,
+        preis: preisversion(AKTUELLE_PREISVERSION).pakete.klinik,
+        intervall: "monatlich",
+        von: "Leitung Klinikum Bestand (W33)",
+      },
+      {
+        paket: "pflege",
+        datum: zDatumVorStichtag,
+        preis: preisversion(AKTUELLE_PREISVERSION).pakete.pflege,
+        intervall: "monatlich",
+        von: "Leitung Klinikum Bestand (W33)",
+      },
+    ];
+    mKB.preisgestaltung = {}; // ausdrücklich KEIN Pilot!
+    mKB.standorte = [{ id: "skb1", name: "Bestandsklinik", bundesland: "HE" }];
+    mKB.einheiten = [{ id: "ekb1", name: "Station B", standortId: "skb1", farbe: "#6929C4", versatzTage: 0 }];
+    mKB.personen = [bauePerson("l-klin-b", "Eva", "Planung", "planer", "KB-001", "ekb1", false)];
+    mKB.abweichungen = {};
+    mKB.protokoll = [];
+
     const gesamt = G.personenAngleichen({
       version: 9,
-      mandanten: [mS, mSB, mK],
+      mandanten: [mS, mSB, mK, mKB],
       rechnungen: [],
       betreiber: {
         firma: "W33 Betreiber GmbH",
@@ -765,6 +805,18 @@ for (const profil of PROFILE) {
       await warteSpeichern(btPage, () => kPfl.getByRole("switch", { name: "Paket Pflege und Rettungsdienst" }).click());
       await expect(kPfl).toContainText("Zustimmung erforderlich – nicht berechnet.");
       await warteSpeichern(btPage, () => kPfl.getByRole("button", { name: "Zustimmung festhalten" }).click());
+
+      // Monatlicher Aufpreis in bt-pakete nach Freiplatzabzug: frische Zustimmung zählt ab Folgemonat → 0 €.
+      const aufpreisKarte = btPage.locator(".karte").filter({ hasText: "Monatlicher Aufpreis" }).first();
+      await expect(aufpreisKarte).toContainText(/Monatlicher Aufpreis\s*0(?:,00)?[\s\u00a0]€/);
+      await expect(aufpreisKarte).toContainText("Im Tarif Enterprise ist ein Branchenpaket inklusive (wird direkt abgezogen).");
+
+      // Referenzmandant m-klinik-bill (Zustimmung vor Stichtag, klinik + pflege aktiv): 0 € & Paket namentlich als abgezogen ausgewiesen.
+      await btPage.getByRole("button", { name: /W33 Klinikum Bestand GmbH/ }).click();
+      await pruefeKeinUeberlauf(btPage, `${profil.label} bt-pakete Klinik Bestand`);
+      await expect(aufpreisKarte).toContainText(/Monatlicher Aufpreis\s*0(?:,00)?[\s\u00a0]€/);
+      await expect(aufpreisKarte).toContainText("Im Tarif Enterprise inklusive (bereits abgezogen): Klinik.");
+      await expect(aufpreisKarte).not.toContainText("Pflege und Rettungsdienst");
 
       await neuLaden(btPage);
       const mKNachBuchung = await mandantLesen(btPage, "m-klinik");
