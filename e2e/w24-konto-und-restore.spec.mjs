@@ -285,7 +285,12 @@ test("1. AuswahlGrenzeEinstellung kontoModus (Desktop + Mobil): Gegenprobe, arbe
   expect(istBasis.bereitschaftArbeitszeit, "Basis: bereitschaftArbeitszeit neben Ist").toBe(10);
   expect(istBasis.bereitschaftKonto, "Basis: kontoModus=aus ohne Kontowirkung").toBeUndefined();
 
-  // AuswahlGrenzeEinstellung prüfen
+  // AuswahlGrenzeEinstellung + ausgleichsWochen prüfen
+  const ausgleichMaske = zeile(dPage, modulName).getByRole("region", { name: "Ausgleichszeitraum der wöchentlichen Höchstarbeitszeit" });
+  await expect(ausgleichMaske).toBeVisible();
+  await expect(ausgleichMaske).not.toContainText("undefined");
+  await expect(ausgleichMaske).toContainText("Vorgabe: 1");
+
   const maske = zeile(dPage, modulName).getByRole("region", { name: "Anrechnung der Bereitschaft im Stundenkonto" });
   await expect(maske).toBeVisible();
   await expect(maske).toContainText("Vorgabe „aus“ — keine Abweichung eingetragen.");
@@ -361,8 +366,11 @@ test("1. AuswahlGrenzeEinstellung kontoModus (Desktop + Mobil): Gegenprobe, arbe
 
   const mZurueck = await serverMandant(mPage, "m-pilot");
   expect(mZurueck.einstellungen?.branchenmodule?.bereitschaftsdienst?.parameter?.kontoModus).toBe("aus");
-  // Hinweis: branchenmoduleZusammen (server/lib/branchenmodule.mjs) behält eine fehlende `grundlagen`-Eigenschaft
-  // bei; im Rechenkern wirkt `kontoModus: "aus"` trotzdem als "keine" (keine Kontowirkung).
+  expect(mZurueck.einstellungen?.branchenmodule?.bereitschaftsdienst?.grundlagen?.kontoModus,
+    "grundlagen.kontoModus nach Rückstellung auf aus entfernt").toBeUndefined();
+  const ausgleichMobil = zeile(mPage, modulName).getByRole("region", { name: "Ausgleichszeitraum der wöchentlichen Höchstarbeitszeit" });
+  await expect(ausgleichMobil).toBeVisible();
+  await expect(ausgleichMobil).not.toContainText("undefined");
 
   const mp1Zurueck = mZurueck.personen.find((p) => p.id === "mp1");
   const istZurueck = istStunden(mZurueck, mp1Zurueck, ym);
@@ -525,16 +533,37 @@ for (const [label, viewport] of [["Desktop", DESKTOP], ["Mobil", MOBIL]]) {
       if (req.method() === "POST") {
         const body = req.postDataJSON();
         gesendet.push(body);
-        if (body.bereich === "paket" && body.aktion === "buchen") {
+        if (body.bereich === "paket" && body.aktion === "buchen" && daten.stand.paketKuendigungen && Object.hasOwn(daten.stand.paketKuendigungen, body.zu)) {
+          const rest = { ...daten.stand.paketKuendigungen };
+          delete rest[body.zu];
+          const opt = daten.optionen.filter((o) => !(o.bereich === "paket" && o.zu === body.zu));
+          const standNeu = { ...daten.stand };
+          if (Object.keys(rest).length) standNeu.paketKuendigungen = rest;
+          else delete standNeu.paketKuendigungen;
+          daten = {
+            ...daten,
+            stand: standNeu,
+            optionen: [...opt, { bereich: "paket", zu: body.zu, aktion: "abbestellen", name: `Branchenpaket ${body.zu === "pflege" ? "Pflege" : body.zu} abbestellen`, ab: folge, preisAlt: body.gesamtpreis, preisNeu: 69, sonderfall: false }],
+            historie: [...daten.historie, { nr: daten.historie.length + 1, art: "paket", am: `${monat}-12T09:10:00.000Z`, von: null, zu: body.zu, ab: folge, preisNeu: body.gesamtpreis }],
+          };
+        } else if (body.bereich === "paket" && body.aktion === "buchen") {
           daten = {
             ...daten,
             stand: { ...daten.stand, pakete: [...new Set([...daten.stand.pakete, body.zu])] },
             historie: [...daten.historie, { nr: daten.historie.length + 1, art: "paket", am: `${monat}-12T09:00:00.000Z`, von: null, zu: body.zu, ab: folge, preisNeu: body.gesamtpreis }],
           };
         } else if (body.bereich === "paket" && body.aktion === "abbestellen") {
+          const restOpt = daten.optionen.filter((o) => !(o.bereich === "paket" && o.zu === body.zu));
           daten = {
             ...daten,
-            stand: { ...daten.stand, pakete: daten.stand.pakete.filter((p) => p !== body.zu) },
+            stand: {
+              ...daten.stand,
+              paketKuendigungen: {
+                ...(daten.stand.paketKuendigungen || {}),
+                [body.zu]: { bis: monat, zum: folge, von: "Lena Leitung", datum: META.heuteTag },
+              },
+            },
+            optionen: [...restOpt, { bereich: "paket", zu: body.zu, aktion: "buchen", name: `Branchenpaket ${body.zu === "pflege" ? "Pflege" : body.zu} buchen`, ab: folge, preisAlt: body.gesamtpreis, preisNeu: 108, sonderfall: false }],
             historie: [...daten.historie, { nr: daten.historie.length + 1, art: "paket", am: `${monat}-12T09:05:00.000Z`, von: body.zu, zu: null, ab: folge, preisNeu: body.gesamtpreis }],
           };
         }
@@ -577,6 +606,21 @@ for (const [label, viewport] of [["Desktop", DESKTOP], ["Mobil", MOBIL]]) {
     expect(gesendet[1]).toEqual({ bereich: "paket", zu: "pflege", aktion: "abbestellen", gesamtpreis: 69, zugestimmt: true });
 
     await expect(karte.getByRole("list", { name: "Buchungshistorie" })).toContainText("Abbestellung pflege");
+    await expect(karte).toContainText(`Pflege (gekündigt zum ${folge}, aktiv bis ${monat})`);
+    await keinUeberlauf(page, `SelbstbuchungKarte ${label} mit vorgemerkter Kündigung`);
+
+    // Rücknahme-Flow prüfen (vorgemerkte Kündigung zurücknehmen -> Wire-Payload bleibt aktion: "buchen")
+    const rueckZeile = karte.locator("li", { hasText: "Branchenpaket Pflege buchen" });
+    await expect(rueckZeile.getByRole("button", { name: "Kündigung zurücknehmen" })).toBeVisible();
+    await rueckZeile.getByRole("button", { name: "Kündigung zurücknehmen" }).click();
+    const dialogR = karte.getByRole("group", { name: "Buchung bestätigen" });
+    await expect(dialogR).toBeVisible();
+    await keinUeberlauf(page, `SelbstbuchungKarte ${label} Kündigung zurücknehmen bestätigen`);
+    await dialogR.getByRole("checkbox").check();
+    await dialogR.getByRole("button", { name: "Kündigung zurücknehmen" }).click();
+    await expect(karte.getByRole("status")).toContainText("Kündigung zurückgenommen.");
+    expect(gesendet[2]).toEqual({ bereich: "paket", zu: "pflege", aktion: "buchen", gesamtpreis: 108, zugestimmt: true });
+    await expect(karte).not.toContainText("gekündigt zum");
     await keinUeberlauf(page, `SelbstbuchungKarte ${label} nach Buchungen`);
     expect(fehler, `${label}-Fehler SelbstbuchungKarte: ${fehler.join("; ")}`).toEqual([]);
     await ctx.close();

@@ -257,6 +257,7 @@ const erklaerungText = (e) => (e.art === "kuendigung"
   : `${e.am.slice(0, 10)}: Zustimmung zu AGB und AVV, Fassung ${e.fassung}`);
 
 /* ---- Nr. 67 / WP-I35: Selbstbuchung (Leitung), dunkel ---- */
+const PAKET_NAMEN = { sicherheit: "Sicherheit", pflege: "Pflege", klinik: "Klinik", industrie: "Industrie" };
 const BUCHUNGSART = { tarif: "Tarifwechsel", intelligence: "Intelligence", credits: "Zusatzcredits", paket: "Branchenpaket",
   "anfrage-tarif": "Anfrage Tarif", "anfrage-intelligence": "Anfrage Intelligence", "anfrage-credits": "Anfrage Zusatzcredits", "anfrage-paket": "Anfrage Branchenpaket" };
 const euroNetto = (n) => `${Number(n).toFixed(2).replace(".", ",")} € netto`;
@@ -293,6 +294,12 @@ export function SelbstbuchungKarte({ vorgabe } = {}) {
   if (!daten) return null;
   const { stand } = daten;
   const pakete = Array.isArray(stand.pakete) ? stand.pakete : [];
+  const paketKuendigungen = stand.paketKuendigungen && typeof stand.paketKuendigungen === "object" && !Array.isArray(stand.paketKuendigungen)
+    ? stand.paketKuendigungen : {};
+  const kuendigungEintrag = (id) => (typeof id === "string" && Object.hasOwn(PAKET_NAMEN, id) && Object.hasOwn(paketKuendigungen, id) && paketKuendigungen[id] && typeof paketKuendigungen[id] === "object"
+    ? paketKuendigungen[id] : null);
+  const gekuendigtePakete = Object.keys(paketKuendigungen).filter((id) => kuendigungEintrag(id));
+  const istRuecknahme = (o) => !!o && o.bereich === "paket" && o.aktion === "buchen" && kuendigungEintrag(o.zu) !== null;
   const waehlen = (o) => { setWahl(o); setZugestimmt(false); setFehler(null); setMeldung(null); };
   const senden = async (o, extra, text) => {
     setFehler(null); setMeldung(null); setLaeuft(true);
@@ -309,23 +316,26 @@ export function SelbstbuchungKarte({ vorgabe } = {}) {
         <div style={{ color: C.dim }}>{daten.hinweis}</div>
         <div>Laufender Monat {stand.monat}: Tarif {stand.tarif || "unbekannt"}. {stand.intelligence
           ? `${stand.intelligence.name}, Kontingent ${stand.intelligence.credits} Credits (davon Zusatz ${stand.intelligence.zusatzCredits}).`
-          : "Keine Intelligence gebucht."}{pakete.length ? ` Branchenpakete: ${pakete.join(", ")}.` : ""}</div>
+          : "Keine Intelligence gebucht."}{pakete.length ? ` Branchenpakete: ${pakete.join(", ")}.` : ""}{gekuendigtePakete.length ? ` Gekündigte Branchenpakete: ${gekuendigtePakete.map((id) => {
+          const k = kuendigungEintrag(id);
+          return `${PAKET_NAMEN[id] || id} (gekündigt zum ${k.zum}, aktiv bis ${k.bis})`;
+        }).join(", ")}.` : ""}</div>
         <ul aria-label="Buchungsmöglichkeiten" style={{ margin: 0, padding: 0, listStyle: "none", display: "grid", gap: 8 }}>
           {daten.optionen.map((o) => <li key={`${o.bereich}:${o.zu}:${o.aktion || ""}`} style={{ display: "flex", gap: 10, flexWrap: "wrap", alignItems: "center", justifyContent: "space-between" }}>
             <span>{o.name}{o.grund ? <span style={{ display: "block", color: C.dim }}>{o.grund}</span> : null}</span>
             {o.grund
               ? (o.sonderfall ? <Btn kind="quiet" disabled={laeuft} onClick={() => senden(o, { anfrage: true }, "Die Anfrage ist vermerkt.")}>Beim Betreiber anfragen</Btn> : null)
-              : <Btn disabled={laeuft} onClick={() => waehlen(o)}>{o.bereich === "paket" && o.aktion === "abbestellen" ? "Abbestellung prüfen" : "Preis prüfen"}</Btn>}
+              : <Btn disabled={laeuft} onClick={() => waehlen(o)}>{o.bereich === "paket" && o.aktion === "abbestellen" ? "Abbestellung prüfen" : istRuecknahme(o) ? "Kündigung zurücknehmen" : "Preis prüfen"}</Btn>}
           </li>)}
         </ul>
         {wahl && <div role="group" aria-label="Buchung bestätigen" style={{ display: "grid", gap: 8 }}>
-          <div><strong>{wahl.name}</strong>: neuer Gesamtpreis {euroNetto(wahl.preisNeu)} für {wahl.bereich === "credits" ? `den Monat ${wahl.ab}` : `jeden Monat ab ${wahl.ab}`} (ohne diese {wahl.bereich === "paket" && wahl.aktion === "abbestellen" ? "Abbestellung" : "Buchung"} {euroNetto(wahl.preisAlt)}).</div>
+          <div><strong>{wahl.name}</strong>: neuer Gesamtpreis {euroNetto(wahl.preisNeu)} für {wahl.bereich === "credits" ? `den Monat ${wahl.ab}` : `jeden Monat ab ${wahl.ab}`} (ohne diese {wahl.bereich === "paket" && wahl.aktion === "abbestellen" ? "Abbestellung" : istRuecknahme(wahl) ? "Rücknahme der Kündigung" : "Buchung"} {euroNetto(wahl.preisAlt)}).</div>
           <label style={{ display: "flex", gap: 8, alignItems: "flex-start" }}>
             <input type="checkbox" checked={zugestimmt} onChange={(e) => setZugestimmt(e.target.checked)} />
             <span>Ich stimme diesem Gesamtpreis ausdrücklich zu.</span></label>
           <div style={{ display: "flex", justifyContent: "flex-end", gap: 10, flexWrap: "wrap" }}>
             <Btn kind="quiet" onClick={() => waehlen(null)}>Abbrechen</Btn>
-            <Btn kind="primary" disabled={laeuft || !zugestimmt} onClick={() => senden(wahl, { gesamtpreis: wahl.preisNeu, zugestimmt }, wahl.bereich === "paket" && wahl.aktion === "abbestellen" ? "Abbestellt. Bitte lade die Seite neu, bevor du weiterarbeitest." : "Gebucht. Bitte lade die Seite neu, bevor du weiterarbeitest.")}>{wahl.bereich === "paket" && wahl.aktion === "abbestellen" ? "Abbestellen bestätigen" : "Kostenpflichtig buchen"}</Btn>
+            <Btn kind="primary" disabled={laeuft || !zugestimmt} onClick={() => senden(wahl, { gesamtpreis: wahl.preisNeu, zugestimmt }, wahl.bereich === "paket" && wahl.aktion === "abbestellen" ? "Abbestellt. Bitte lade die Seite neu, bevor du weiterarbeitest." : istRuecknahme(wahl) ? "Kündigung zurückgenommen. Bitte lade die Seite neu, bevor du weiterarbeitest." : "Gebucht. Bitte lade die Seite neu, bevor du weiterarbeitest.")}>{wahl.bereich === "paket" && wahl.aktion === "abbestellen" ? "Abbestellen bestätigen" : istRuecknahme(wahl) ? "Kündigung zurücknehmen" : "Kostenpflichtig buchen"}</Btn>
           </div>
         </div>}
         {meldung && <div role="status">{meldung}</div>}
