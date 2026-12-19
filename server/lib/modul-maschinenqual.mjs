@@ -148,15 +148,20 @@ export function qualifikationsMatrix(m, datum, stand) {
  * @param {StandFn} stand
  * @returns {string[] | null}
  */
-export function anlagenMerkmale(m, p, datum, stand) {
+function anlagenMerkmaleAusIndex(anlagen, je, p, datum, stand) {
   if (!nachweiseBekannt(p)) return null;
-  const { anlagen, je } = kompetenzenJeAnlage(m);
   const aus = [];
   for (const a of anlagen) {
     const s = besterStand(p, je.get(a.id), datum, stand);
     if (s && (s.stand === "gueltig" || s.stand === "laeuft_ab")) aus.push(`anlage:${a.id}`);
   }
   return aus;
+}
+
+export function anlagenMerkmale(m, p, datum, stand) {
+  if (!nachweiseBekannt(p)) return null;
+  const { anlagen, je } = kompetenzenJeAnlage(m);
+  return anlagenMerkmaleAusIndex(anlagen, je, p, datum, stand);
 }
 
 /**
@@ -174,8 +179,8 @@ export function maschinenqualBefunde(m, datum, dienstId, personen, { auswerten, 
     throw new Error("maschinenqualBefunde: Auswertung oder Kompetenzstand fehlt.");
   const basis = REGELN_BRANCHEN.find((r) => r.id === REGEL_ID);
   if (!basis) throw new Error(`${REGEL_ID} fehlt im Branchenkatalog.`);
-  const { je } = kompetenzenJeAnlage(m);
-  const imDienst = liste(personen).map((p) => ({ id: p.id, merkmale: anlagenMerkmale(m, p, datum, stand) }));   // null: unbekannt → „nicht bewertbar"
+  const { anlagen, je } = kompetenzenJeAnlage(m);
+  const imDienst = liste(personen).map((p) => ({ id: p.id, merkmale: anlagenMerkmaleAusIndex(anlagen, je, p, datum, stand) }));   // null: unbekannt → „nicht bewertbar"
   const aus = [];
   for (const a of anlagenBedarf(m, datum, dienstId).anlagen) {
     const r = { ...basis, bezeichnung: `Qualifizierte Besetzung ${a.name}`,

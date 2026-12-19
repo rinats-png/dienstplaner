@@ -142,34 +142,71 @@ function unveraendert(n, gespeichert) {
  * @param {any[]} personenImDienst
  * @param {{ qualGueltig: (m: any, p: any, qid: string, heute: string) => boolean, heute: string }} o
  */
+const RANG_GRUPPE = Object.freeze({ fachkraft: 0, assistenz: 1, betreuung: 2, sonstige: 3 });
+
+/** Indiziert Niveaus und Qualifikationen eines Betriebs einmalig (vermeidet wiederholte NFKC-/Regex-Läufe je Person). */
+function pflegeIndexBauen(m) {
+  const niveaus = Array.isArray(m && m.pflegeNiveaus) ? m.pflegeNiveaus.filter(istObjekt) : [];
+  const quals = Array.isArray(m && m.qualifikationen) ? m.qualifikationen : [];
+  const qualsById = new Map();
+  const betreuungsQ = new Set();
+  const flagGegenName = new Set();
+  for (const q of quals) {
+    if (!istObjekt(q)) continue;
+    qualsById.set(q.id, q);
+    const istBetreu = istBetreuungsQualifikation(q);
+    if (istBetreu) betreuungsQ.add(q.id);
+    else if (q.fachkraft === true && (erkannt(q.grundlage) || erkannt(q.name))) flagGegenName.add(q.id);
+  }
+  const niveauSortiert = niveaus.slice().sort((a, b) => RANG_GRUPPE[a.gruppe] - RANG_GRUPPE[b.gruppe] || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
+  const niveauQuals = new Map();
+  const qualFach = new Set();
+  const qualAssist = new Set();
+  for (const n of niveauSortiert) {
+    const liste = Array.isArray(n.qualifikationen) ? n.qualifikationen : [];
+    const gueltige = [];
+    for (const q of liste) {
+      if (n.gruppe !== "betreuung" && betreuungsQ.has(q)) continue;
+      gueltige.push(q);
+      if (n.gruppe === "fachkraft") qualFach.add(q);
+      else if (n.gruppe === "assistenz") qualAssist.add(q);
+    }
+    niveauQuals.set(n.id, gueltige);
+  }
+  return { niveaus, niveauSortiert, niveauQuals, qualsById, betreuungsQ, flagGegenName, qualFach, qualAssist };
+}
+
 export function pflegeVerteilung(m, personenImDienst, { qualGueltig, heute }) {
   if (typeof qualGueltig !== "function") throw new Error("pflegeVerteilung: Qualifikationsprüfung fehlt.");
-  const niveaus = Array.isArray(m && m.pflegeNiveaus) ? m.pflegeNiveaus.filter(istObjekt) : [];
-  const rang = { fachkraft: 0, assistenz: 1, betreuung: 2, sonstige: 3 };
-  const zaehl = new Map(niveaus.map((n) => [n.id, 0]));
-  const quals = Array.isArray(m && m.qualifikationen) ? m.qualifikationen : [];
-  const betreuungsQ = new Set(quals.filter(istBetreuungsQualifikation).map((q) => q.id));
+  const ix = pflegeIndexBauen(m);
+  const { niveauSortiert, niveauQuals, qualsById, betreuungsQ, flagGegenName } = ix;
   const fehl = (n, q) => n.gruppe !== "betreuung" && betreuungsQ.has(q);
+  const zaehl = new Map(niveauSortiert.map((n) => [n.id, 0]));
   let ohne = 0;
   for (const p of Array.isArray(personenImDienst) ? personenImDienst : []) {
-    const passend = niveaus
-      .filter((n) => n.qualifikationen.some((q) => !fehl(n, q) && (p.qualifikationen || []).includes(q) && qualGueltig(m, p, q, heute)))
-      .sort((a, b) => rang[a.gruppe] - rang[b.gruppe] || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
-    if (passend.length) zaehl.set(passend[0].id, zaehl.get(passend[0].id) + 1);
+    const pQuals = Array.isArray(p && p.qualifikationen) ? new Set(p.qualifikationen) : null;
+    let gefunden = null;
+    if (pQuals && pQuals.size) {
+      /* niveauSortiert ist bereits nach (rang, id) sortiert — der erste Treffer entspricht sort()[0]. */
+      for (const n of niveauSortiert) {
+        const nq = niveauQuals.get(n.id);
+        if (nq && nq.some((q) => pQuals.has(q) && qualGueltig(m, p, q, heute))) {
+          gefunden = n;
+          break;
+        }
+      }
+    }
+    if (gefunden) zaehl.set(gefunden.id, zaehl.get(gefunden.id) + 1);
     else ohne++;
   }
-  const niveauListe = niveaus.map((n) => ({ id: n.id, name: n.name, gruppe: n.gruppe, versorgung: n.versorgung ?? null, anzahl: zaehl.get(n.id) }))
-    .sort((a, b) => rang[a.gruppe] - rang[b.gruppe] || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
+  const niveauListe = niveauSortiert.map((n) => ({ id: n.id, name: n.name, gruppe: n.gruppe, versorgung: n.versorgung ?? null, anzahl: zaehl.get(n.id) }));
   const summe = (g) => niveauListe.filter((n) => n.gruppe === g).reduce((s, n) => s + n.anzahl, 0);
   /* A-1 (Folgereview 2026-11-22): fachkraft === true hat Vorrang (wie die Kernquote fachkraftLage); deutet Name oder
      Grundlage dennoch auf eine Betreuungskraft, zählt sie als Fachkraft, aber nicht still — weicher Hinweis (art
      „fachkraftflag“), keine Abweisung. Mit Merkmal „betreuung“ gilt die Betreuungsregel oben (dort kein Flag-Hinweis). */
-  const flagGegenName = new Set(quals.filter((q) => istObjekt(q) && q.fachkraft === true && !istBetreuungsQualifikation(q)
-    && (erkannt(q.grundlage) || erkannt(q.name))).map((q) => q.id));
-  const qName = (id) => { const q = quals.find((x) => istObjekt(x) && x.id === id); return String((q && q.name) || id).slice(0, 40); };
-  const hinweise = niveauListe.flatMap((nl) => {
-    const n = niveaus.find((x) => x.id === nl.id);
-    const liste = n && Array.isArray(n.qualifikationen) ? n.qualifikationen : [];
+  const qName = (id) => { const q = qualsById.get(id); return String((q && q.name) || id).slice(0, 40); };
+  const hinweise = niveauSortiert.flatMap((n) => {
+    const liste = Array.isArray(n.qualifikationen) ? n.qualifikationen : [];
     const falsch = liste.filter((q) => fehl(n, q));
     const flag = liste.filter((q) => flagGegenName.has(q));
     return [
@@ -302,12 +339,28 @@ export function pflegequalBefunde(m, da, d, person, personen, { auswerten, qualG
     const f = alsEinteilungsBefund(rb, { zustand: "offen", text: `${wo}: Pflegeniveaus sind nicht eingerichtet — Besetzung nach Qualifikation nicht bewertbar` });
     return f ? [f] : [];
   }
-  /* Je Person die Einordnung (eine Person zählt in genau einem Niveau, wie pflegeVerteilung). */
+  /* Einmaliger Index je Aufruf statt pflegeVerteilung(m, [p]) je Person (vermeidet O(N·Q) NFKC-/Regex-Arbeit). */
+  const ix = pflegeIndexBauen(m);
   const fach = [], pfleg = [];
   for (const p of ist) {
-    const v = pflegeVerteilung(m, [p], { qualGueltig, heute });
-    if (v.fachkraefte > 0) fach.push({ id: p.id });
-    if (v.pflegekraefte > 0) pfleg.push({ id: p.id });
+    const pQuals = Array.isArray(p.qualifikationen) ? p.qualifikationen : null;
+    if (!pQuals || !pQuals.length) continue;
+    let istFach = false;
+    let istPfleg = false;
+    if (minF > 0 || minP > 0) {
+      for (const q of pQuals) {
+        if (ix.qualFach.has(q) && qualGueltig(m, p, q, heute)) {
+          istFach = true;
+          istPfleg = true;
+          break;
+        }
+        if (!istPfleg && ix.qualAssist.has(q) && qualGueltig(m, p, q, heute)) {
+          istPfleg = true;
+        }
+      }
+    }
+    if (istFach) fach.push({ id: p.id });
+    if (istPfleg) pfleg.push({ id: p.id });
   }
   const pruefe = (min, liste, was) => {
     if (min <= 0) return;

@@ -1,0 +1,36 @@
+{
+  "hinweis": "100 % synthetische QA-Testdaten für die Basis-Grenze (99 bestehend -> +100. erlaubt, +101. Grenzfall).",
+  "betrieb": "CENTRIC QA – Basisbetrieb",
+  "ausgangsbestandMitarbeiter": 99,
+  "tarifGrenze": 100,
+  "datensaetze": [
+    {
+      "nachname": "Grenzfall",
+      "vorname": "Hundert",
+      "personalnummer": "QAB-0100",
+      "email": "qab-0100@example.invalid",
+      "funktion": "Pflegefachkraft",
+      "wochenstunden": 40,
+      "urlaubsanspruch": 30,
+      "eintritt": "2026-12-20",
+      "einheit": "Wohnbereich A",
+      "standort": "Standort Mitte (QA Basis)",
+      "qualifikationen": ["Pflegefachkraft"],
+      "erwartung": "100. aktiver Mitarbeiter — im Basis-Tarif (bis 100) noch zulässig."
+    },
+    {
+      "nachname": "Grenzfall",
+      "vorname": "Hunderteins",
+      "personalnummer": "QAB-0101",
+      "email": "qab-0101@example.invalid",
+      "funktion": "Pflegeassistenz",
+      "wochenstunden": 30,
+      "urlaubsanspruch": 24,
+      "eintritt": "2026-12-20",
+      "einheit": "Wohnbereich B",
+      "standort": "Standort Mitte (QA Basis)",
+      "qualifikationen": ["Erste Hilfe"],
+      "erwartung": "101. aktiver Mitarbeiter — Überschreitung der Basis-Grenze (100), Tarifwechsel/Hinweis erwartet."
+    }
+  ]
+}

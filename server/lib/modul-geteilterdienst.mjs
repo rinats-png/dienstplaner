@@ -204,24 +204,33 @@ export function geteilterdienstBefunde(m, da, d, { person, dienstAm, auswerten, 
   const spanne = geteiltSpanneBefund(m, da, d, { auswerten, module });
   if (spanne) aus.push(spanne);
 
-  /* Ruhezeit (T1 a): ab Ende des zweiten Abschnitts, die Lücke zählt nicht. */
-  if (typeof dienstAm === "function" && UHRZEIT.test(da.start || "") && UHRZEIT.test(da.ende || "") && !rufbereitschaft(da) && (eigenGeteilt || dienstarten.some(istGeteilt))) {
-    const [von, bis] = absFenster(da, d);
-    for (const off of [-2, -1, 1, 2]) {
-      const dd = addTage(d, off);
-      const id = dienstAm(person, dd);
-      if (!id) continue;
-      const anderer = dienstarten.find((x) => x && String(x.id) === String(id));
-      if (!anderer || !anderer.start || !anderer.ende || rufbereitschaft(anderer)) continue;
-      if (!eigenGeteilt && !(istGeteilt(anderer) && !pruefeGeteiltenDienst(anderer))) continue;
-      const [oVon, oBis] = absFenster(anderer, dd);
-      const ruhe = oVon > von ? (oVon - bis) / 60 : (von - oBis) / 60;
+  /* Ruhezeit (T1 a): ab Ende des zweiten Abschnitts, die Lücke zählt nicht. Dienstarten einmalig indizieren. */
+  if (typeof dienstAm === "function" && UHRZEIT.test(da.start || "") && UHRZEIT.test(da.ende || "") && !rufbereitschaft(da)) {
+    const nachId = new Map();
+    let hatGeteilt = eigenGeteilt;
+    for (const x of dienstarten) {
+      if (!x) continue;
+      nachId.set(String(x.id), x);
+      if (!hatGeteilt && istGeteilt(x)) hatGeteilt = true;
+    }
+    if (hatGeteilt) {
+      const [von, bis] = absFenster(da, d);
       const r = regelNach("GETEILT-RUHE-01");
-      const erg = auswerten(r, { wert: Math.max(0, r2(ruhe)), datum: d });
-      if (erg.status !== "verletzt") continue;
-      const b = alsEinteilungsBefund(r, { ...erg,
-        text: `Ruhezeit ${n1(Math.max(0, ruhe))} h zum Dienst am ${tagKurz(dd)} — gerechnet ab Ende des zweiten Abschnitts, die Lücke zählt nicht` });
-      if (b) { aus.push(b); break; }
+      for (const off of [-2, -1, 1, 2]) {
+        const dd = addTage(d, off);
+        const id = dienstAm(person, dd);
+        if (!id) continue;
+        const anderer = nachId.get(String(id));
+        if (!anderer || !anderer.start || !anderer.ende || rufbereitschaft(anderer)) continue;
+        if (!eigenGeteilt && !(istGeteilt(anderer) && !pruefeGeteiltenDienst(anderer))) continue;
+        const [oVon, oBis] = absFenster(anderer, dd);
+        const ruhe = oVon > von ? (oVon - bis) / 60 : (von - oBis) / 60;
+        const erg = auswerten(r, { wert: Math.max(0, r2(ruhe)), datum: d });
+        if (erg.status !== "verletzt") continue;
+        const b = alsEinteilungsBefund(r, { ...erg,
+          text: `Ruhezeit ${n1(Math.max(0, ruhe))} h zum Dienst am ${tagKurz(dd)} — gerechnet ab Ende des zweiten Abschnitts, die Lücke zählt nicht` });
+        if (b) { aus.push(b); break; }
+      }
     }
   }
   return aus;
