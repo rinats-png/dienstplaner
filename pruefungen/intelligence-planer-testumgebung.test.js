@@ -58,6 +58,8 @@ const ERLAUBTE_VORLAEUFE = Object.freeze({
   "entwurf-testumgebung.mjs": ["uhr-vorlauf.mjs", "entwurf-testfreigabe.mjs"],
   /* 17.12.2026: Rundlauf aller Ansichten (nur Einzelaufruf, eigener Wegwerfserver) — nur der Uhr-Vorlauf wie die übrigen Testumgebungen, kein Haken. */
   "ansichten-rundlauf-200.spec.mjs": ["uhr-vorlauf.mjs"],
+  /* 19.12.2026 (W49): Schichtmodell- & Kalender-Mobil-E2E (eigener Wegwerfserver für Stichtag >= 2027-02-01) — nur der Uhr-Vorlauf, kein Haken. */
+  "w49-schicht-kalender-mobil.spec.mjs": ["uhr-vorlauf.mjs"],
 });
 /** Was aus node:module benannt geladen werden darf: überall createRequire; register nur in den Dateien aus ERLAUBTE_HAKEN. */
 const MODUL_NAMEN = Object.freeze(["createRequire"]);
