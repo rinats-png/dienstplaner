@@ -1,0 +1,297 @@
+/* ==========================================================================
+   TESTRECHNUNG & RECHNUNGS-HTML (W63-ZAHLUNG-RECHNUNG)
+
+   Reine, XSS-sichere HTML- und Summenberechnung für Rechnungen & Testrechnungen.
+   - Keine externen Abhängigkeiten, kein Netz, keine PSP-Aufrufe.
+   - Klinik enthält Pflege ohne Doppelberechnung (0,00 €).
+   - Kompatibel mit Rabatt-/Freimonat-Ergebnissen aus server/funktionen/rabatte.mjs.
+   - Prominentes Banner „TESTRECHNUNG — KEINE ZAHLUNGSFORDERUNG“ bei istTestrechnung.
+   ========================================================================== */
+
+const EURO_DE = new Intl.NumberFormat("de-DE", {
+  style: "currency",
+  currency: "EUR",
+  minimumFractionDigits: 2,
+  maximumFractionDigits: 2,
+});
+
+const STATUS_LABEL = Object.freeze({
+  entwurf: "Entwurf",
+  offen: "Offen",
+  bezahlt: "Bezahlt",
+  ueberfaellig: "Überfällig",
+  ruecklastschrift: "Rücklastschrift",
+  storniert: "Storniert",
+});
+
+const ANBIETER_LABEL = Object.freeze({
+  rechnung: "Rechnung (manuelle Überweisung / SEPA)",
+  testausgang: "Testausgang (isolierte QA-Umgebung)",
+});
+
+const MAHNSTATUS_LABEL = Object.freeze({
+  keine: "Kein Mahnstatus",
+  hinweis_entwurf: "Hinweis (Entwurf — nicht versendet)",
+  mahnung_1_entwurf: "1. Mahnung (Entwurf — nicht versendet)",
+  mahnung_2_entwurf: "2. Mahnung (Entwurf — nicht versendet)",
+  geklaert: "Geklärt",
+});
+
+/** Strenges HTML-Escaping gegen XSS in sämtlichen Feldern. */
+export function htmlEscape(wert) {
+  return String(wert ?? "")
+    .replaceAll("&", "&amp;")
+    .replaceAll("<", "&lt;")
+    .replaceAll(">", "&gt;")
+    .replaceAll('"', "&quot;")
+    .replaceAll("'", "&#39;");
+}
+
+function euroZuCent(euro) {
+  if (typeof euro !== "number" || !Number.isFinite(euro)) return 0;
+  return Math.max(0, Math.round(euro * 100));
+}
+
+function centZuEuro(cent) {
+  return Math.round(cent) / 100;
+}
+
+export function euroFormat(euro) {
+  const wert = typeof euro === "number" && Number.isFinite(euro) ? euro : 0;
+  return EURO_DE.format(wert);
+}
+
+/**
+ * Normalisiert Rechnungspositionen inkl. Regel „Klinik enthält Pflege — 0,00 €“
+ * (verhindert Doppelberechnung). Verändert Eingaben niemals.
+ */
+export function testrechnungPositionenNormalisieren(positionen) {
+  const liste = Array.isArray(positionen) ? positionen : [];
+  const hatKlinik = liste.some((p) => p && p.paketId === "klinik");
+  let hatPflege = false;
+
+  const aus = liste.map((p) => {
+    const zeile = {
+      text: typeof (p && p.text) === "string" ? p.text : "",
+      art: typeof (p && p.art) === "string" ? p.art : "sonstige",
+      menge: typeof (p && p.menge) === "string" || typeof (p && p.menge) === "number" ? String(p.menge) : "1",
+      ...(p && p.paketId ? { paketId: p.paketId } : {}),
+      ...(p && p.inklusiv === true ? { inklusiv: true } : {}),
+      betragEuro: centZuEuro(euroZuCent(Number(p && (p.endbetragEuro ?? p.betragEuro)))),
+      ...(p && Array.isArray(p.hinweise) && p.hinweise.length ? { hinweise: [...p.hinweise] } : {}),
+    };
+    if (zeile.paketId === "pflege") {
+      hatPflege = true;
+      if (hatKlinik && zeile.betragEuro > 0) {
+        zeile.betragEuro = 0;
+        zeile.inklusiv = true;
+        zeile.text = zeile.text || "Branchenpaket Pflege";
+        zeile.hinweise = [...(zeile.hinweise || []), "Klinik enthält Pflege — 0,00 € (keine Doppelberechnung)"];
+      } else if (hatKlinik && zeile.betragEuro === 0) {
+        zeile.inklusiv = true;
+        if (!zeile.hinweise || !zeile.hinweise.some((h) => /klinik/i.test(h))) {
+          zeile.hinweise = [...(zeile.hinweise || []), "Klinik enthält Pflege — 0,00 €"];
+        }
+      }
+    }
+    return zeile;
+  });
+
+  if (hatKlinik && !hatPflege) {
+    aus.push({
+      text: "Branchenpaket Pflege (enthalten in Klinik)",
+      art: "paket",
+      menge: "1",
+      paketId: "pflege",
+      inklusiv: true,
+      betragEuro: 0,
+      hinweise: ["Klinik enthält Pflege — 0,00 €"],
+    });
+  }
+  return aus;
+}
+
+/**
+ * Berechnet Zwischensumme, Rabatt, Netto, USt (Standard 19 %, konfigurierbar) und Brutto Cent-sicher.
+ * Kompatibel mit `rabatteAufPostenAnwenden`-Ausgaben (`rabattBetragEuro`, `rabattText`).
+ */
+export function testrechnungSummenBerechnen(rechnung) {
+  const r = rechnung && typeof rechnung === "object" ? rechnung : {};
+  const positionen = testrechnungPositionenNormalisieren(r.positionen);
+  const zwischensummeCent = positionen.reduce((s, p) => s + euroZuCent(p.betragEuro), 0);
+  const rabattCent = Math.min(zwischensummeCent, euroZuCent(Number(r.rabattBetragEuro || 0)));
+  const nettoCent = Math.max(0, zwischensummeCent - rabattCent);
+  const rohSteuer = typeof r.steuersatz === "number" && Number.isFinite(r.steuersatz) ? r.steuersatz : 19;
+  const steuersatz = Math.max(0, Math.min(100, Math.round(rohSteuer * 100) / 100));
+  const steuerCent = Math.round((nettoCent * steuersatz) / 100);
+  const bruttoCent = nettoCent + steuerCent;
+
+  return {
+    positionen,
+    zwischensummeEuro: centZuEuro(zwischensummeCent),
+    rabattBetragEuro: centZuEuro(rabattCent),
+    nettoEuro: centZuEuro(nettoCent),
+    steuersatz,
+    steuerEuro: centZuEuro(steuerCent),
+    bruttoEuro: centZuEuro(bruttoCent),
+  };
+}
+
+/**
+ * Erzeugt ein eigenständiges, druckbares und vollständig XSS-escaped HTML-Dokument
+ * für eine Rechnung oder Testrechnung.
+ */
+export function testrechnungHtmlErzeugen(rechnung) {
+  const r = rechnung && typeof rechnung === "object" ? rechnung : {};
+  const summen = testrechnungSummenBerechnen(r);
+  const istTest = r.istTestrechnung === true;
+  const nr = htmlEscape(r.rechnungsNummer || r.id || "ENTWURF");
+  const mandant = htmlEscape(r.mandantName || r.mandantId || "—");
+  const anschrift = r.mandantAnschrift ? `<div class="anschrift">${htmlEscape(r.mandantAnschrift).replaceAll("\n", "<br>")}</div>` : "";
+  const betreiberFirma = htmlEscape(r.betreiberFirma || "CENTRIC Dienstplanung (Platzhalter)");
+  const monat = htmlEscape(r.abrechnungsMonat || "—");
+  const datum = htmlEscape(r.datum || "—");
+  const faellig = htmlEscape(r.faelligAm || "—");
+  const statusKey = typeof r.status === "string" ? r.status : "entwurf";
+  const statusText = htmlEscape(STATUS_LABEL[statusKey] || statusKey);
+  const anbieterKey = typeof r.anbieter === "string" ? r.anbieter : "rechnung";
+  const anbieterText = htmlEscape(ANBIETER_LABEL[anbieterKey] || anbieterKey);
+  const referenz = r.zahlungsreferenz ? htmlEscape(r.zahlungsreferenz) : "—";
+  const rabattHinweis = r.rabattText ? ` (${htmlEscape(String(r.rabattText).replaceAll(" %", "\u00a0%"))})` : "";
+
+  const rl = r.letzteRuecklastschrift && typeof r.letzteRuecklastschrift === "object"
+    ? r.letzteRuecklastschrift
+    : null;
+
+  const rlBlock = rl
+    ? `<section class="warnbox" role="alert">
+        <h2>Rücklastschrift erfasst</h2>
+        <p><strong>Datum:</strong> ${htmlEscape(rl.datum || "—")} · <strong>Grundcode:</strong> ${htmlEscape(rl.grundcode || "sonstige")} · <strong>Mahnstatus:</strong> ${htmlEscape(MAHNSTATUS_LABEL[r.mahnstatus || rl.mahnstatus] || r.mahnstatus || rl.mahnstatus || "keine")}</p>
+        ${rl.hinweis ? `<p>${htmlEscape(rl.hinweis)}</p>` : ""}
+      </section>`
+    : "";
+
+  const testBanner = istTest
+    ? `<div class="testbanner" role="banner">TESTRECHNUNG — KEINE ZAHLUNGSFORDERUNG</div>`
+    : "";
+
+  const zeilenHtml = summen.positionen.length
+    ? summen.positionen.map((p) => {
+      const hinweisHtml = p.hinweise && p.hinweise.length
+        ? `<div class="pos-hinweis">${p.hinweise.map((h) => htmlEscape(h)).join(" · ")}</div>`
+        : "";
+      const inklusivTag = p.inklusiv ? ` <span class="badge">inklusive</span>` : "";
+      return `<tr>
+          <td><div class="pos-titel">${htmlEscape(p.text || "Position")}${inklusivTag}</div>${hinweisHtml}</td>
+          <td class="num">${htmlEscape(p.menge)}</td>
+          <td class="num">${htmlEscape(euroFormat(p.betragEuro))}</td>
+        </tr>`;
+    }).join("\n")
+    : `<tr><td colspan="3" class="leer">Keine Positionen hinterlegt.</td></tr>`;
+
+  const rabattZeile = summen.rabattBetragEuro > 0
+    ? `<tr><th>Rabatt / Freimonate${rabattHinweis}</th><td class="num">−${htmlEscape(euroFormat(summen.rabattBetragEuro))}</td></tr>`
+    : "";
+
+  const steuerHinweis = r.steuerHinweis
+    ? `<p class="fuss">${htmlEscape(r.steuerHinweis)}</p>`
+    : `<p class="fuss">Hinweis: USt.-Satz (${htmlEscape(String(summen.steuersatz).replace(".", ","))} %) ist konfigurierbar und dient als Platzhalter bis zur finalen steuerlichen Prüfung.</p>`;
+
+  return `<!doctype html>
+<html lang="de">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>${istTest ? "Testrechnung" : "Rechnung"} ${nr}</title>
+  <style>
+    * { box-sizing: border-box; }
+    body { font-family: system-ui, -apple-system, Segoe UI, Roboto, sans-serif; color: #181a1f; background: #f6f7f9; margin: 0; padding: 24px; line-height: 1.45; }
+    .blatt { max-width: 820px; margin: 0 auto; background: #ffffff; border: 1px solid #d9dde5; border-radius: 10px; padding: 32px; overflow-wrap: anywhere; }
+    .testbanner { border: 2px solid #b45309; background: #fef3c7; color: #78350f; font-weight: 700; text-align: center; padding: 12px 16px; border-radius: 8px; margin-bottom: 20px; letter-spacing: 0.04em; }
+    .warnbox { border: 1px solid #b91c1c; background: #fef2f2; color: #7f1d1d; padding: 12px 16px; border-radius: 8px; margin: 18px 0; }
+    .warnbox h2 { margin: 0 0 6px; font-size: 15px; }
+    .warnbox p { margin: 4px 0; font-size: 13px; }
+    .kopf { display: flex; justify-content: space-between; gap: 20px; flex-wrap: wrap; border-bottom: 1px solid #d9dde5; padding-bottom: 18px; margin-bottom: 20px; }
+    h1 { margin: 0 0 4px; font-size: 24px; }
+    .meta { font-size: 13px; color: #4b5563; }
+    .empfaenger { margin-bottom: 18px; }
+    .anschrift { font-size: 13px; color: #374151; margin-top: 4px; }
+    .tabelle-rahmen { width: 100%; overflow-x: auto; }
+    table { width: 100%; border-collapse: collapse; margin-top: 12px; }
+    th, td { padding: 10px 8px; border-bottom: 1px solid #e5e7eb; text-align: left; vertical-align: top; font-size: 14px; }
+    th { font-size: 12px; text-transform: uppercase; letter-spacing: 0.04em; color: #4b5563; }
+    .num { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
+    .pos-titel { font-weight: 600; }
+    .pos-hinweis { font-size: 12px; color: #4b5563; margin-top: 2px; }
+    .badge { display: inline-block; font-size: 11px; font-weight: 600; padding: 1px 6px; border-radius: 99px; border: 1px solid #9ca3af; color: #374151; margin-left: 6px; }
+    .summen { max-width: 380px; margin: 20px 0 0 auto; }
+    .summen th { text-transform: none; letter-spacing: 0; font-size: 14px; color: #181a1f; font-weight: 500; }
+    .summen .brutto th, .summen .brutto td { font-weight: 700; font-size: 16px; border-top: 2px solid #181a1f; border-bottom: none; }
+    .leer { color: #6b7280; font-style: italic; }
+    .fuss { margin-top: 24px; padding-top: 14px; border-top: 1px solid #e5e7eb; font-size: 12px; color: #4b5563; }
+    @media (max-width: 560px) {
+      body { padding: 12px; }
+      .blatt { padding: 18px 14px; }
+      h1 { font-size: 20px; }
+      th, td { padding: 8px 4px; font-size: 13px; }
+      th { overflow-wrap: normal; word-break: keep-all; }
+      th.num-betrag { white-space: normal; }
+      .badge { margin-left: 0; margin-top: 3px; }
+      .summen { max-width: none; }
+    }
+    @media print {
+      body { background: #ffffff; padding: 0; }
+      .blatt { border: none; border-radius: 0; padding: 0; max-width: none; }
+    }
+  </style>
+</head>
+<body>
+  <main class="blatt">
+    ${testBanner}
+    <header class="kopf">
+      <div>
+        <h1>${istTest ? "Testrechnung" : "Rechnung"} ${nr}</h1>
+        <div class="meta">Aussteller: ${betreiberFirma}</div>
+        <div class="meta">Zahlungsweg: ${anbieterText}</div>
+      </div>
+      <div class="meta">
+        <div><strong>Status:</strong> ${statusText}</div>
+        <div><strong>Abrechnungsmonat:</strong> ${monat}</div>
+        <div><strong>Rechnungsdatum:</strong> ${datum}</div>
+        <div><strong>Fällig am:</strong> ${faellig}</div>
+        <div><strong>Referenz:</strong> ${referenz}</div>
+      </div>
+    </header>
+    <section class="empfaenger">
+      <div class="meta">Rechnungsempfänger</div>
+      <strong>${mandant}</strong>
+      ${anschrift}
+    </section>
+    ${rlBlock}
+    <section>
+      <div class="tabelle-rahmen">
+      <table>
+        <thead>
+          <tr><th>Position</th><th class="num">Menge</th><th class="num num-betrag">Betrag (netto)</th></tr>
+        </thead>
+        <tbody>
+          ${zeilenHtml}
+        </tbody>
+      </table>
+      </div>
+      <table class="summen">
+        <tbody>
+          <tr><th>Zwischensumme (netto)</th><td class="num">${htmlEscape(euroFormat(summen.zwischensummeEuro))}</td></tr>
+          ${rabattZeile}
+          <tr><th>Nettobetrag</th><td class="num">${htmlEscape(euroFormat(summen.nettoEuro))}</td></tr>
+          <tr><th>USt. (${htmlEscape(String(summen.steuersatz).replace(".", ","))} %)</th><td class="num">${htmlEscape(euroFormat(summen.steuerEuro))}</td></tr>
+          <tr class="brutto"><th>Bruttobetrag</th><td class="num">${htmlEscape(euroFormat(summen.bruttoEuro))}</td></tr>
+        </tbody>
+      </table>
+    </section>
+    ${steuerHinweis}
+    <p class="fuss">Es wurde kein externer Zahlungsdienstleister aufgerufen. ${istTest ? "Dieses Dokument ist eine unverbindliche Testrechnung ohne Zahlungsforderung." : "Bitte überweisen Sie unter Angabe der Rechnungsnummer."}</p>
+  </main>
+</body>
+</html>`;
+}

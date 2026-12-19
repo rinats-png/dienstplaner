@@ -1,0 +1,1061 @@
+/* ==========================================================================
+   RABATTE & AKTIONEN (W62-RABATTE-AKTIONEN)
+
+   Individuelle Rabattverwaltung pro Mandant:
+     - prozentnachlass (0..100 %, Anwendungsbereich grundtarif/gesamt/paket)
+     - freimonate      (Anzahl Monate ab startMonat)
+     - aktionspaket    (zeitlich kostenloses Branchenpaket; verdrängt NIEMALS
+                        einen berechenbaren Enterprise-Inklusivplatz!)
+     - kiGuthaben      (Kontingent-Einheiten, atomarer Verbrauch, nie < 0)
+     - erweiterung     (zeitlich begrenzte Zusatz-Planer / Zusatz-Standorte)
+
+   Dazu:
+     - rabatteAufPostenAnwenden(posten, aktiveKonditionen, abrechnungsMonat, optionen)
+       (rein funktional, idempotent, Cent-genau, nie negativ, nie rückwirkend)
+     - ablaufBenachrichtigungenPruefen(jetztIso, optionen)
+       (idempotent über dedupKey = konditionId:stufe für 14, 7, 1 und 0 Tage;
+        sichtbar für Betreiber & betroffenen Kunden, kein externer E-Mail-Versand)
+     - vollständiges Audit-Protokoll bei Anlage, Änderung, Beendigung,
+       KI-Verbrauch, KI-Nachbuchung und Ablaufprüfung.
+
+   Zugriffsschutz:
+     - Schreibend ausschließlich Betreiber (sonst 401/403).
+     - Lesende Kunden-Übersicht (Leitung / Kunde) strikt auf eigenen Mandanten
+       begrenzt; fremder mandantId-Parameter liefert 403.
+   ========================================================================== */
+
+import { randomBytes } from "node:crypto";
+import { getStore } from "../lib/ablage.mjs";
+import { arbeitssitzungLesen } from "../lib/arbeitssitzung.mjs";
+import { bestandLesen, voruebergehend } from "../lib/bestand.mjs";
+import { sitzungsRaumTor } from "../lib/loeschbuch.mjs";
+import { wirksameRolle, sitzungsRolleBekannt } from "../lib/rechte.mjs";
+import { rollenSitzungOhneFaktor } from "../lib/betreiber-zweifaktor.mjs";
+import { sitzungBeenden, merkmalAus } from "../lib/sitzungen.mjs";
+import { bremse, kennungPerson, zuVielAntwort, protokoll } from "../lib/schutz.mjs";
+
+export const RABATTE_SCHLUESSEL = "rabatte:zustand";
+export const RABATTE_VERSION = 1;
+
+export const ARTEN = Object.freeze([
+  "prozentnachlass",
+  "freimonate",
+  "aktionspaket",
+  "kiGuthaben",
+  "erweiterung",
+]);
+
+export const ANWENDUNGSBEREICHE = Object.freeze(["grundtarif", "gesamt", "paket"]);
+export const PAKET_IDS = Object.freeze(["sicherheit", "pflege", "klinik", "industrie"]);
+export const ABLAUF_STUFEN = Object.freeze([14, 7, 1, 0]);
+export const AUDIT_MAX = 1000;
+export const BENACHRICHTIGUNGEN_MAX = 2000;
+export const BEGRUENDUNG_MAX = 500;
+export const MANDANT_ID_MAX = 120;
+export const RUMPF_MAX_BYTES = 32 * 1024;
+
+const RABATTFAEHIGE_ARTEN = new Set(["grundtarif", "paket", "planer", "standort"]);
+const KUNDEN_LESEROLLEN = new Set(["leitung", "kunde"]);
+const TAG_RE = /^(\d{4})-(\d{2})-(\d{2})$/;
+const MONAT_RE = /^(\d{4})-(\d{2})$/;
+const STEUERZEICHEN_RE = /[\u0000-\u0008\u000B\u000C\u000E-\u001F\u007F]/; // eslint-disable-line no-control-regex
+const TAG_MS = 86_400_000;
+
+const antwort = (d, status = 200) => new Response(JSON.stringify(d), {
+  status,
+  headers: { "content-type": "application/json; charset=utf-8", "cache-control": "no-store" },
+});
+
+const storeStandard = () => getStore({ name: "centric", consistency: "strong" });
+const neueId = (prefix) => `${prefix}_${randomBytes(6).toString("hex")}`;
+const jetztIsoStandard = () => new Date().toISOString(); // zeit-ok: Serverzeitstempel für Audit und Ablaufprüfung
+
+/** Echtes Kalenderdatum JJJJ-MM-TT. */
+export function datumGueltig(s) {
+  if (typeof s !== "string") return false;
+  const m = TAG_RE.exec(s);
+  if (!m) return false;
+  const j = Number(m[1]), mo = Number(m[2]), t = Number(m[3]);
+  const d = new Date(Date.UTC(j, mo - 1, t));
+  return d.getUTCFullYear() === j && d.getUTCMonth() === mo - 1 && d.getUTCDate() === t;
+}
+
+/** Gültiger Abrechnungsmonat JJJJ-MM. */
+export function monatGueltig(s) {
+  if (typeof s !== "string") return false;
+  const m = MONAT_RE.exec(s);
+  if (!m) return false;
+  const mo = Number(m[2]);
+  return mo >= 1 && mo <= 12;
+}
+
+function monatIndex(ym) {
+  const [j, m] = ym.split("-").map(Number);
+  return j * 12 + (m - 1);
+}
+
+function monatEndeTag(ym) {
+  const [j, m] = ym.split("-").map(Number);
+  const letzter = new Date(Date.UTC(j, m, 0)).getUTCDate();
+  return `${ym}-${String(letzter).padStart(2, "0")}`;
+}
+
+function textSauber(v, max) {
+  if (typeof v !== "string") return null;
+  const t = v.trim();
+  if (!t || t.length > max || STEUERZEICHEN_RE.test(t)) return null;
+  return t;
+}
+
+function tageBisDatum(vonIso, bisTag) {
+  const vonTag = typeof vonIso === "string" && vonIso.length >= 10 ? vonIso.slice(0, 10) : "";
+  if (!datumGueltig(vonTag) || !datumGueltig(bisTag)) return null;
+  const a = Date.UTC(Number(vonTag.slice(0, 4)), Number(vonTag.slice(5, 7)) - 1, Number(vonTag.slice(8, 10)));
+  const b = Date.UTC(Number(bisTag.slice(0, 4)), Number(bisTag.slice(5, 7)) - 1, Number(bisTag.slice(8, 10)));
+  return Math.round((b - a) / TAG_MS);
+}
+
+function euroZuCent(euro) {
+  if (typeof euro !== "number" || !Number.isFinite(euro)) return 0;
+  return Math.max(0, Math.round(euro * 100));
+}
+
+function centZuEuro(cent) {
+  return Math.round(cent) / 100;
+}
+
+function istObjekt(x) {
+  return !!x && typeof x === "object" && !Array.isArray(x);
+}
+
+function leeresDepot() {
+  return { version: RABATTE_VERSION, konditionen: [], benachrichtigungen: [], audit: [] };
+}
+
+/** Normalisiert gespeicherte Struktur; erzwingt harte Invarianten. */
+export function depotNormalisieren(roh) {
+  if (!istObjekt(roh)) return leeresDepot();
+  const konditionen = Array.isArray(roh.konditionen)
+    ? roh.konditionen.filter(istObjekt).map((k) => {
+      const copy = { ...k };
+      if (copy.art === "aktionspaket") copy["verdrängtInklusivplatz"] = false;
+      if (copy.art === "kiGuthaben") {
+        const kontingent = Number.isInteger(copy.kontingent) && copy.kontingent >= 0 ? copy.kontingent : 0;
+        const verbraucht = Number.isInteger(copy.verbraucht) && copy.verbraucht >= 0
+          ? Math.min(copy.verbraucht, kontingent)
+          : 0;
+        copy.kontingent = kontingent;
+        copy.verbraucht = verbraucht;
+        copy.verbleibend = Math.max(0, kontingent - verbraucht);
+      }
+      if (copy.art === "freimonate") {
+        const anzahl = Number.isInteger(copy.anzahlMonate) && copy.anzahlMonate >= 0 ? copy.anzahlMonate : 0;
+        const verbrauchte = Array.isArray(copy.verbrauchteMonate) ? copy.verbrauchteMonate.filter(monatGueltig) : [];
+        copy.anzahlMonate = anzahl;
+        copy.verbrauchteMonate = [...new Set(verbrauchte)].sort();
+        copy.verbleibend = Number.isInteger(copy.verbleibend)
+          ? Math.max(0, Math.min(anzahl, copy.verbleibend))
+          : Math.max(0, anzahl - copy.verbrauchteMonate.length);
+      }
+      return copy;
+    })
+    : [];
+  const benachrichtigungen = Array.isArray(roh.benachrichtigungen) ? roh.benachrichtigungen.filter(istObjekt) : [];
+  const audit = Array.isArray(roh.audit) ? roh.audit.filter(istObjekt) : [];
+  return { version: RABATTE_VERSION, konditionen, benachrichtigungen, audit };
+}
+
+/* Serialisierte Read-Modify-Write-Kette (analog alarm-historie.mjs):
+   Verhindert Rennbedingungen bei parallelem KI-Verbrauch und Konditionsänderungen. */
+const ketten = new WeakMap();
+function mutexFuer(store) {
+  let k = ketten.get(store);
+  if (!k) { k = { p: Promise.resolve() }; ketten.set(store, k); }
+  return k;
+}
+
+export async function rabatteLesen(store = storeStandard()) {
+  const roh = await store.get(RABATTE_SCHLUESSEL, { type: "json" });
+  return depotNormalisieren(roh);
+}
+
+export function rabatteAendern(store, fn) {
+  const k = mutexFuer(store);
+  const lauf = k.p.then(async () => {
+    const depot = await rabatteLesen(store);
+    const vorher = JSON.stringify(depot);
+    const ergebnis = await fn(depot);
+    if (depot.audit.length > AUDIT_MAX) depot.audit = depot.audit.slice(-AUDIT_MAX);
+    if (depot.benachrichtigungen.length > BENACHRICHTIGUNGEN_MAX) {
+      depot.benachrichtigungen = depot.benachrichtigungen.slice(-BENACHRICHTIGUNGEN_MAX);
+    }
+    if (JSON.stringify(depot) !== vorher) {
+      await store.setJSON(RABATTE_SCHLUESSEL, depot);
+    }
+    return ergebnis;
+  });
+  k.p = lauf.then(() => {}, () => {});
+  return lauf;
+}
+
+function auditAnhaengen(depot, { aktion, konditionId = null, mandantId = null, urheber, details = {}, zeit }) {
+  depot.audit.push({
+    id: neueId("ra"),
+    zeit: zeit || jetztIsoStandard(),
+    aktion,
+    konditionId,
+    mandantId,
+    urheber: urheber || "system",
+    details,
+  });
+}
+
+function artName(art) {
+  return ({
+    prozentnachlass: "Prozentnachlass",
+    freimonate: "Freimonate",
+    aktionspaket: "Aktionspaket",
+    kiGuthaben: "KI-Guthaben",
+    erweiterung: "Zeitliche Erweiterung",
+  })[art] || art;
+}
+
+function konditionAktivImMonat(k, abrechnungsMonat) {
+  if (!istObjekt(k) || k.status !== "aktiv") return false;
+  if (!monatGueltig(abrechnungsMonat)) return false;
+  const monatsStart = `${abrechnungsMonat}-01`;
+  const monatsEnde = monatEndeTag(abrechnungsMonat);
+  if (datumGueltig(k.gueltigAb) && k.gueltigAb > monatsEnde) return false;
+  if (k.gueltigBis && datumGueltig(k.gueltigBis) && k.gueltigBis < monatsStart) return false;
+  return true;
+}
+
+function konditionAktivAmTag(k, tag) {
+  if (!istObjekt(k) || k.status !== "aktiv") return false;
+  if (!datumGueltig(tag)) return false;
+  if (datumGueltig(k.gueltigAb) && k.gueltigAb > tag) return false;
+  if (k.gueltigBis && datumGueltig(k.gueltigBis) && k.gueltigBis < tag) return false;
+  return true;
+}
+
+function freimonatGiltImMonat(k, abrechnungsMonat) {
+  if (!istObjekt(k) || k.status !== "aktiv" || k.art !== "freimonate") return false;
+  if (!monatGueltig(abrechnungsMonat) || !monatGueltig(k.startMonat)) return false;
+  const anzahl = Number.isInteger(k.anzahlMonate) ? k.anzahlMonate : 0;
+  if (anzahl <= 0) return false;
+  const diff = monatIndex(abrechnungsMonat) - monatIndex(k.startMonat);
+  if (diff < 0 || diff >= anzahl) return false;
+  if (k.gueltigBis && datumGueltig(k.gueltigBis) && k.gueltigBis < `${abrechnungsMonat}-01`) return false;
+  return true;
+}
+
+/**
+ * Validiert Anlage oder Änderung einer Kondition.
+ * Erzwingt harte Invariante `verdrängtInklusivplatz: false` für Aktionspakete.
+ */
+export function konditionValidieren(eingabe, { urheber = "betreiber", jetztIso = jetztIsoStandard() } = {}) {
+  if (!istObjekt(eingabe)) return { ok: false, fehler: "Ungültige Eingabe (Objekt erwartet)." };
+  if (Object.hasOwn(eingabe, "__proto__") || Object.hasOwn(eingabe, "constructor")) {
+    return { ok: false, fehler: "Unzulässiges Feld." };
+  }
+  const mandantId = textSauber(eingabe.mandantId, MANDANT_ID_MAX);
+  if (!mandantId) return { ok: false, fehler: "Mandant-ID fehlt oder ist ungültig." };
+  const art = eingabe.art;
+  if (!ARTEN.includes(art)) return { ok: false, fehler: `Unbekannte Konditionsart. Erlaubt: ${ARTEN.join(", ")}.` };
+  const begruendung = textSauber(eingabe.begruendung, BEGRUENDUNG_MAX);
+  if (!begruendung) return { ok: false, fehler: "Eine Begründung ist Pflicht (max. 500 Zeichen)." };
+
+  const mandantName = eingabe.mandantName !== undefined && eingabe.mandantName !== null && eingabe.mandantName !== ""
+    ? textSauber(String(eingabe.mandantName), 200)
+    : mandantId;
+  if (!mandantName) return { ok: false, fehler: "Mandantenname ist ungültig." };
+
+  const basisTag = typeof eingabe.gueltigAb === "string" && eingabe.gueltigAb.trim() !== ""
+    ? eingabe.gueltigAb.trim()
+    : (art === "freimonate" && monatGueltig(eingabe.startMonat) ? `${eingabe.startMonat}-01` : jetztIso.slice(0, 10));
+  if (!datumGueltig(basisTag)) return { ok: false, fehler: "gueltigAb muss ein gültiges Datum (JJJJ-MM-TT) sein." };
+
+  let gueltigBis = null;
+  if (eingabe.gueltigBis !== undefined && eingabe.gueltigBis !== null && String(eingabe.gueltigBis).trim() !== "") {
+    gueltigBis = String(eingabe.gueltigBis).trim();
+    if (!datumGueltig(gueltigBis)) return { ok: false, fehler: "gueltigBis muss ein gültiges Datum (JJJJ-MM-TT) sein." };
+    if (gueltigBis < basisTag) return { ok: false, fehler: "gueltigBis darf nicht vor gueltigAb liegen." };
+  }
+
+  const base = {
+    id: neueId("rk"),
+    mandantId,
+    mandantName,
+    art,
+    status: "aktiv",
+    gueltigAb: basisTag,
+    gueltigBis,
+    begruendung,
+    urheber: textSauber(urheber, 160) || "betreiber",
+    erstelltAm: jetztIso,
+    geaendertAm: jetztIso,
+    beendetAm: null,
+    beendetVon: null,
+    beendetGrund: null,
+  };
+
+  if (art === "prozentnachlass") {
+    const prozent = eingabe.prozent;
+    if (typeof prozent !== "number" || !Number.isFinite(prozent) || prozent < 0 || prozent > 100) {
+      return { ok: false, fehler: "Prozentnachlass muss eine Zahl zwischen 0 und 100 sein." };
+    }
+    const bereich = eingabe.anwendungsbereich;
+    if (!ANWENDUNGSBEREICHE.includes(bereich)) {
+      return { ok: false, fehler: `Anwendungsbereich muss einer von ${ANWENDUNGSBEREICHE.join(", ")} sein.` };
+    }
+    return {
+      ok: true,
+      kondition: {
+        ...base,
+        prozent: Math.round(prozent * 100) / 100,
+        anwendungsbereich: bereich,
+      },
+    };
+  }
+
+  if (art === "freimonate") {
+    const anzahl = eingabe.anzahlMonate;
+    if (!Number.isInteger(anzahl) || anzahl < 1 || anzahl > 60) {
+      return { ok: false, fehler: "Anzahl Freimonate muss eine ganze Zahl zwischen 1 und 60 sein." };
+    }
+    const startMonat = typeof eingabe.startMonat === "string" ? eingabe.startMonat.trim() : "";
+    if (!monatGueltig(startMonat)) return { ok: false, fehler: "startMonat muss das Format JJJJ-MM haben." };
+    const endIdx = monatIndex(startMonat) + anzahl - 1;
+    const endJahr = Math.floor(endIdx / 12);
+    const endMonat = (endIdx % 12) + 1;
+    const endTag = monatEndeTag(`${endJahr}-${String(endMonat).padStart(2, "0")}`);
+    return {
+      ok: true,
+      kondition: {
+        ...base,
+        gueltigAb: `${startMonat}-01`,
+        gueltigBis: gueltigBis || endTag,
+        anzahlMonate: anzahl,
+        startMonat,
+        verbrauchteMonate: [],
+        verbleibend: anzahl,
+      },
+    };
+  }
+
+  if (art === "aktionspaket") {
+    const paketId = eingabe.paketId;
+    if (!PAKET_IDS.includes(paketId)) {
+      return { ok: false, fehler: `paketId muss eines von ${PAKET_IDS.join(", ")} sein.` };
+    }
+    if (!gueltigBis) return { ok: false, fehler: "Aktionspakete müssen zeitlich begrenzt sein (gueltigBis erforderlich)." };
+    return {
+      ok: true,
+      kondition: {
+        ...base,
+        paketId,
+        /* Harte Invariante: Aktionspaket verdrängt NIEMALS einen berechenbaren Enterprise-Inklusivplatz! */
+        verdrängtInklusivplatz: false,
+      },
+    };
+  }
+
+  if (art === "kiGuthaben") {
+    const kontingent = eingabe.kontingent;
+    if (!Number.isInteger(kontingent) || kontingent < 1 || kontingent > 1_000_000) {
+      return { ok: false, fehler: "KI-Guthaben Kontingent muss eine ganze Zahl zwischen 1 und 1.000.000 sein." };
+    }
+    if (!gueltigBis) return { ok: false, fehler: "KI-Guthaben muss ein Ablaufdatum (gueltigBis) haben." };
+    return {
+      ok: true,
+      kondition: {
+        ...base,
+        kontingent,
+        verbraucht: 0,
+        verbleibend: kontingent,
+      },
+    };
+  }
+
+  /* art === "erweiterung" */
+  const zusatzPlaner = eingabe.zusatzPlaner === undefined ? 0 : eingabe.zusatzPlaner;
+  const zusatzStandorte = eingabe.zusatzStandorte === undefined ? 0 : eingabe.zusatzStandorte;
+  if (!Number.isInteger(zusatzPlaner) || zusatzPlaner < 0 || zusatzPlaner > 1000) {
+    return { ok: false, fehler: "zusatzPlaner muss eine ganze Zahl zwischen 0 und 1000 sein." };
+  }
+  if (!Number.isInteger(zusatzStandorte) || zusatzStandorte < 0 || zusatzStandorte > 1000) {
+    return { ok: false, fehler: "zusatzStandorte muss eine ganze Zahl zwischen 0 und 1000 sein." };
+  }
+  if (zusatzPlaner === 0 && zusatzStandorte === 0) {
+    return { ok: false, fehler: "Mindestens zusatzPlaner oder zusatzStandorte muss größer als 0 sein." };
+  }
+  if (!gueltigBis) return { ok: false, fehler: "Zeitlich begrenzte Erweiterungen erfordern gueltigBis." };
+  return {
+    ok: true,
+    kondition: {
+      ...base,
+      zusatzPlaner,
+      zusatzStandorte,
+    },
+  };
+}
+
+/**
+ * Rein funktionaler, idempotenter, Cent-genauer Berechnungs-Hook.
+ * - Verändert Eingaben niemals (deep clone der Positionen).
+ * - Nie negativ (jede Zeile und Gesamtsumme >= 0).
+ * - Nie rückwirkend auf abgeschlossene Rechnungen / Monate.
+ * - Aktionspakete verdrängen niemals einen Enterprise-Inklusivplatz.
+ */
+export function rabatteAufPostenAnwenden(posten, aktiveKonditionen, abrechnungsMonat, optionen = {}) {
+  const eingabePosten = Array.isArray(posten) ? posten : [];
+  const konditionen = Array.isArray(aktiveKonditionen) ? aktiveKonditionen : [];
+  const abgeschlossene = new Set(Array.isArray(optionen.abgeschlosseneMonate) ? optionen.abgeschlosseneMonate : []);
+  const istAbgeschlossen = optionen.rechnungAbgeschlossen === true || abgeschlossene.has(abrechnungsMonat);
+
+  const zeilen = eingabePosten.map((p) => {
+    const betragCent = euroZuCent(Number(p && p.betragEuro));
+    return {
+      text: typeof (p && p.text) === "string" ? p.text : "",
+      art: typeof (p && p.art) === "string" ? p.art : "sonstige",
+      ...(p && p.paketId ? { paketId: p.paketId } : {}),
+      ...(p && p.inklusiv === true ? { inklusiv: true } : {}),
+      ...(p && p.abgeschlossen === true ? { abgeschlossen: true } : {}),
+      originalCent: betragCent,
+      rabattCent: 0,
+      restCent: betragCent,
+      originalEuro: centZuEuro(betragCent),
+      rabattEuro: 0,
+      endbetragEuro: centZuEuro(betragCent),
+      hinweise: [],
+    };
+  });
+
+  const zwischensummeCent = zeilen.reduce((s, z) => s + z.originalCent, 0);
+
+  if (istAbgeschlossen) {
+    return {
+      abrechnungsMonat,
+      rueckwirkendGesperrt: true,
+      hinweis: "Abgeschlossene Rechnung bzw. abgeschlossener Abrechnungsmonat wird nicht rückwirkend geändert.",
+      posten: zeilen.map(({ originalCent: _o, rabattCent: _r, restCent: _e, ...rest }) => rest),
+      zwischensummeEuro: centZuEuro(zwischensummeCent),
+      rabattBetragEuro: 0,
+      endsummeEuro: centZuEuro(zwischensummeCent),
+      angewendet: [],
+      aktionspaketeAktiv: [],
+      kiGuthabenAktiv: [],
+      erweiterungenAktiv: [],
+    };
+  }
+
+  const angewendet = [];
+  const aktionspaketeAktiv = [];
+  const kiGuthabenAktiv = [];
+  const erweiterungenAktiv = [];
+
+  /* 1. Aktionspakete: niemals Enterprise-Inklusivplatz verdrängen! */
+  const aktiveAktionen = konditionen.filter((k) => k && k.art === "aktionspaket" && konditionAktivImMonat(k, abrechnungsMonat));
+  const aktionsPaketSet = new Set();
+  for (const k of aktiveAktionen) {
+    aktionsPaketSet.add(k.paketId);
+    aktionspaketeAktiv.push({
+      id: k.id,
+      paketId: k.paketId,
+      gueltigAb: k.gueltigAb,
+      gueltigBis: k.gueltigBis,
+      verdrängtInklusivplatz: false,
+    });
+  }
+  for (const z of zeilen) {
+    if (z.abgeschlossen || z.art !== "paket" || !z.paketId) continue;
+    /* Harte Invariante: eine bereits als inklusiv markierte Enterprise-Position bleibt unberührt inklusiv. */
+    if (z.inklusiv === true) {
+      if (aktionsPaketSet.has(z.paketId)) {
+        z.hinweise.push("Enterprise-Inklusivplatz bleibt unverdrängt; Aktionspaket belegt keinen Inklusivplatz.");
+      }
+      continue;
+    }
+    if (aktionsPaketSet.has(z.paketId) && z.restCent > 0) {
+      const abzug = z.restCent;
+      z.rabattCent += abzug;
+      z.restCent = 0;
+      z.hinweise.push(`Aktionspaket ${z.paketId} (100 % frei)`);
+      const k = aktiveAktionen.find((a) => a.paketId === z.paketId);
+      angewendet.push({
+        konditionId: k ? k.id : null,
+        art: "aktionspaket",
+        paketId: z.paketId,
+        abzugEuro: centZuEuro(abzug),
+        verdrängtInklusivplatz: false,
+      });
+    }
+  }
+
+  /* 2. Freimonate: setzt rabattfähige wiederkehrende Positionen auf 0 Cent */
+  const aktiveFreimonate = konditionen.filter((k) => freimonatGiltImMonat(k, abrechnungsMonat));
+  if (aktiveFreimonate.length > 0) {
+    const fm = aktiveFreimonate[0];
+    let fmAbzug = 0;
+    for (const z of zeilen) {
+      if (z.abgeschlossen || !RABATTFAEHIGE_ARTEN.has(z.art) || z.inklusiv === true || z.restCent <= 0) continue;
+      fmAbzug += z.restCent;
+      z.rabattCent += z.restCent;
+      z.restCent = 0;
+      z.hinweise.push(`Freimonat (${abrechnungsMonat})`);
+    }
+    if (fmAbzug > 0) {
+      angewendet.push({
+        konditionId: fm.id,
+        art: "freimonate",
+        startMonat: fm.startMonat,
+        abzugEuro: centZuEuro(fmAbzug),
+      });
+    }
+  }
+
+  /* 3. Prozentnachlässe: je Anwendungsbereich gilt der höchste aktive Nachlass (nicht kumulativ, nie negativ). */
+  const aktiveProzente = konditionen.filter((k) => k && k.art === "prozentnachlass"
+    && konditionAktivImMonat(k, abrechnungsMonat)
+    && typeof k.prozent === "number" && Number.isFinite(k.prozent) && k.prozent > 0 && k.prozent <= 100);
+
+  const besteJeBereich = new Map();
+  for (const k of aktiveProzente) {
+    const alt = besteJeBereich.get(k.anwendungsbereich);
+    if (!alt || k.prozent > alt.prozent) besteJeBereich.set(k.anwendungsbereich, k);
+  }
+
+  /* Reihenfolge: spezifische Bereiche zuerst (grundtarif, paket), danach gesamt — jede Zeile höchstens einmal bis 0 Cent. */
+  const reihenfolge = ["grundtarif", "paket", "gesamt"];
+  for (const bereich of reihenfolge) {
+    const k = besteJeBereich.get(bereich);
+    if (!k) continue;
+    let abzugGesamt = 0;
+    for (const z of zeilen) {
+      if (z.abgeschlossen || z.inklusiv === true || z.restCent <= 0) continue;
+      if (bereich === "grundtarif" && z.art !== "grundtarif") continue;
+      if (bereich === "paket" && z.art !== "paket") continue;
+      if (bereich === "gesamt" && !RABATTFAEHIGE_ARTEN.has(z.art)) continue;
+      const abzug = Math.min(z.restCent, Math.round((z.restCent * k.prozent) / 100));
+      if (abzug <= 0) continue;
+      z.rabattCent += abzug;
+      z.restCent -= abzug;
+      abzugGesamt += abzug;
+      z.hinweise.push(`${k.prozent} % Nachlass (${bereich})`);
+    }
+    if (abzugGesamt > 0) {
+      angewendet.push({
+        konditionId: k.id,
+        art: "prozentnachlass",
+        anwendungsbereich: bereich,
+        prozent: k.prozent,
+        abzugEuro: centZuEuro(abzugGesamt),
+      });
+    }
+  }
+
+  /* 4. Begleitende aktive KI-Guthaben & zeitliche Erweiterungen ausweisen (keine direkte Euro-Änderung). */
+  for (const k of konditionen) {
+    if (!k || k.status !== "aktiv") continue;
+    if (k.art === "kiGuthaben" && konditionAktivImMonat(k, abrechnungsMonat)) {
+      const kontingent = Number.isInteger(k.kontingent) ? k.kontingent : 0;
+      const verbraucht = Number.isInteger(k.verbraucht) ? k.verbraucht : 0;
+      kiGuthabenAktiv.push({
+        id: k.id,
+        kontingent,
+        verbraucht,
+        verbleibend: Math.max(0, kontingent - verbraucht),
+        gueltigBis: k.gueltigBis,
+      });
+    } else if (k.art === "erweiterung" && konditionAktivImMonat(k, abrechnungsMonat)) {
+      erweiterungenAktiv.push({
+        id: k.id,
+        zusatzPlaner: k.zusatzPlaner || 0,
+        zusatzStandorte: k.zusatzStandorte || 0,
+        gueltigAb: k.gueltigAb,
+        gueltigBis: k.gueltigBis,
+      });
+    }
+  }
+
+  const rabattCent = zeilen.reduce((s, z) => s + z.rabattCent, 0);
+  const endsummeCent = Math.max(0, zwischensummeCent - rabattCent);
+
+  return {
+    abrechnungsMonat,
+    rueckwirkendGesperrt: false,
+    posten: zeilen.map(({ originalCent, rabattCent: _r, restCent: e, ...rest }) => ({
+      ...rest,
+      rabattEuro: centZuEuro(originalCent - e),
+      endbetragEuro: centZuEuro(e),
+    })),
+    zwischensummeEuro: centZuEuro(zwischensummeCent),
+    rabattBetragEuro: centZuEuro(rabattCent),
+    endsummeEuro: centZuEuro(endsummeCent),
+    angewendet,
+    aktionspaketeAktiv,
+    kiGuthabenAktiv,
+    erweiterungenAktiv,
+  };
+}
+
+/** Reine Berechnung neuer Ablaufbenachrichtigungen (idempotent über dedupKey = konditionId:stufe). */
+export function ablaufBenachrichtigungenBerechnen(konditionen, vorhandene, jetztIso = jetztIsoStandard()) {
+  const existierend = new Set(
+    (Array.isArray(vorhandene) ? vorhandene : [])
+      .filter((b) => b && typeof b.dedupKey === "string")
+      .map((b) => b.dedupKey),
+  );
+  const neu = [];
+  for (const k of Array.isArray(konditionen) ? konditionen : []) {
+    if (!istObjekt(k) || k.status !== "aktiv" || !k.gueltigBis || !datumGueltig(k.gueltigBis)) continue;
+    const tage = tageBisDatum(jetztIso, k.gueltigBis);
+    if (tage === null || tage > 14) continue;
+    const stufe = tage <= 0 ? 0 : tage <= 1 ? 1 : tage <= 7 ? 7 : 14;
+    const dedupKey = `${k.id}:${stufe}`;
+    if (existierend.has(dedupKey)) continue;
+    existierend.add(dedupKey);
+    const label = artName(k.art);
+    const titel = stufe === 0
+      ? `${label} abgelaufen`
+      : stufe === 1
+        ? `${label} läuft morgen ab`
+        : `${label} läuft in ${tage} Tagen ab`;
+    const text = stufe === 0
+      ? `Die Kondition „${label}“ (${k.mandantName || k.mandantId}) ist am ${k.gueltigBis} abgelaufen.`
+      : `Die Kondition „${label}“ (${k.mandantName || k.mandantId}) endet am ${k.gueltigBis} (noch ${tage} Tag${tage === 1 ? "" : "e"}).`;
+    neu.push({
+      id: neueId("rn"),
+      dedupKey,
+      konditionId: k.id,
+      mandantId: k.mandantId,
+      art: k.art,
+      stufe,
+      titel,
+      text,
+      gueltigBis: k.gueltigBis,
+      tageVerbleibend: tage,
+      empfaenger: ["betreiber", "kunde"],
+      erzeugtAm: jetztIso,
+    });
+  }
+  return neu;
+}
+
+/**
+ * Prüft alle aktiven Konditionen auf bevorstehenden/erfolgten Ablauf (14, 7, 1, 0 Tage)
+ * und persistiert neue Benachrichtigungen idempotent (keine externen E-Mails).
+ */
+export async function ablaufBenachrichtigungenPruefen(jetztIso = jetztIsoStandard(), optionen = {}) {
+  const store = optionen.store || storeStandard();
+  const urheber = optionen.urheber || "system";
+  return rabatteAendern(store, (depot) => {
+    const neu = ablaufBenachrichtigungenBerechnen(depot.konditionen, depot.benachrichtigungen, jetztIso);
+    if (neu.length > 0) {
+      depot.benachrichtigungen.push(...neu);
+      auditAnhaengen(depot, {
+        aktion: "ablauf_pruefung",
+        urheber,
+        zeit: jetztIso,
+        details: { neuErzeugt: neu.length, schluessel: neu.map((n) => n.dedupKey) },
+      });
+    }
+    return {
+      ok: true,
+      geprueftAm: jetztIso,
+      neuErzeugt: neu.length,
+      neueBenachrichtigungen: neu,
+      gesamt: depot.benachrichtigungen.length,
+    };
+  });
+}
+
+/** Atomarer, fail-closed Verbrauch von KI-Guthaben (nie unter 0). */
+export async function kiGuthabenVerbrauchen(store, { mandantId, konditionId = null, einheiten, urheber = "system", jetztIso = jetztIsoStandard() }) {
+  if (!textSauber(mandantId, MANDANT_ID_MAX)) {
+    return { ok: false, status: 400, fehler: "Mandant-ID fehlt oder ist ungültig." };
+  }
+  if (!Number.isInteger(einheiten) || einheiten <= 0) {
+    return { ok: false, status: 400, fehler: "Einheiten müssen eine positive ganze Zahl sein." };
+  }
+  const tag = jetztIso.slice(0, 10);
+  return rabatteAendern(store, (depot) => {
+    const kandidaten = depot.konditionen.filter((k) => k.art === "kiGuthaben"
+      && k.mandantId === mandantId
+      && k.status === "aktiv"
+      && konditionAktivAmTag(k, tag)
+      && (!konditionId || k.id === konditionId));
+
+    if (!kandidaten.length) {
+      return { ok: false, status: 404, fehler: "Kein aktives KI-Guthaben für diesen Mandanten gefunden." };
+    }
+    /* Frühestes Ablaufdatum zuerst (FIFO nach gueltigBis). */
+    kandidaten.sort((a, b) => String(a.gueltigBis || "9999-12-31").localeCompare(String(b.gueltigBis || "9999-12-31")));
+    const ziel = kandidaten[0];
+    const kontingent = Number.isInteger(ziel.kontingent) ? ziel.kontingent : 0;
+    const verbraucht = Number.isInteger(ziel.verbraucht) ? ziel.verbraucht : 0;
+    const verbleibend = Math.max(0, kontingent - verbraucht);
+    if (verbleibend < einheiten) {
+      return {
+        ok: false,
+        status: 409,
+        fehler: `Nicht genügend KI-Guthaben verfügbar (Rest: ${verbleibend}, angefragt: ${einheiten}).`,
+        verbleibend,
+        kontingent,
+      };
+    }
+    ziel.verbraucht = verbraucht + einheiten;
+    ziel.verbleibend = Math.max(0, kontingent - ziel.verbraucht);
+    ziel.geaendertAm = jetztIso;
+    auditAnhaengen(depot, {
+      aktion: "ki_verbrauch",
+      konditionId: ziel.id,
+      mandantId,
+      urheber,
+      zeit: jetztIso,
+      details: { einheiten, verbrauchtNeu: ziel.verbraucht, verbleibend: ziel.verbleibend },
+    });
+    return {
+      ok: true,
+      status: 200,
+      id: ziel.id,
+      mandantId,
+      kontingent,
+      verbraucht: ziel.verbraucht,
+      verbleibend: ziel.verbleibend,
+    };
+  });
+}
+
+function kundenKonditionBereinigen(k) {
+  const basis = {
+    id: k.id,
+    mandantId: k.mandantId,
+    art: k.art,
+    status: k.status,
+    gueltigAb: k.gueltigAb,
+    gueltigBis: k.gueltigBis,
+  };
+  if (k.art === "prozentnachlass") return { ...basis, prozent: k.prozent, anwendungsbereich: k.anwendungsbereich };
+  if (k.art === "freimonate") return { ...basis, anzahlMonate: k.anzahlMonate, startMonat: k.startMonat, verbleibend: k.verbleibend };
+  if (k.art === "aktionspaket") return { ...basis, paketId: k.paketId, verdrängtInklusivplatz: false };
+  if (k.art === "kiGuthaben") return { ...basis, kontingent: k.kontingent, verbraucht: k.verbraucht, verbleibend: k.verbleibend };
+  if (k.art === "erweiterung") return { ...basis, zusatzPlaner: k.zusatzPlaner, zusatzStandorte: k.zusatzStandorte };
+  return basis;
+}
+
+async function rumpfLesen(req) {
+  const roh = await req.text();
+  if (Buffer.byteLength(roh, "utf8") > RUMPF_MAX_BYTES) return { zuGross: true };
+  if (!roh.trim()) return { daten: {} };
+  try {
+    const daten = JSON.parse(roh);
+    if (!istObjekt(daten)) return { fehler: "JSON-Objekt erwartet." };
+    return { daten };
+  } catch {
+    return { fehler: "Ungültiges JSON." };
+  }
+}
+
+async function sitzungAufloesen(req, store) {
+  const s = (await arbeitssitzungLesen(req, { store })).sitzung;
+  if (!s) return { fehler: antwort({ fehler: "Nicht angemeldet." }, 401) };
+  if (s.rolle === "betreiber") {
+    return { sitzung: s, istBetreiber: true, mandantId: null, rolle: "betreiber" };
+  }
+  const tor = await sitzungsRaumTor(store, s);
+  if (tor) return { fehler: tor };
+  if (!sitzungsRolleBekannt(s.rolle) || s.demo === true || s.nurSicherung === true
+    || s.intelligence === true || s.platzhalter === true) {
+    return { fehler: antwort({ fehler: "Keine Berechtigung." }, 403) };
+  }
+  const gelesen = await bestandLesen(store, s.bestand);
+  const bestand = gelesen && gelesen.bestand;
+  const rolle = wirksameRolle(s, bestand);
+  if (rollenSitzungOhneFaktor(s, rolle)) {
+    await sitzungBeenden(merkmalAus(req));
+    return { fehler: antwort({ fehler: "Für diese Rolle ist ein zweiter Faktor Pflicht. Bitte neu anmelden.", zweifaktor: "neu-anmelden" }, 401) };
+  }
+  if (!KUNDEN_LESEROLLEN.has(rolle) || !s.mandantId) {
+    return { fehler: antwort({ fehler: "Keine Berechtigung." }, 403) };
+  }
+  return { sitzung: s, istBetreiber: false, mandantId: s.mandantId, rolle };
+}
+
+function benutzerBezeichner(s) {
+  if (s.rolle === "betreiber") return s.name ? `betreiber:${s.name}` : "betreiber";
+  return `${s.mandantId}:${s.person || s.rolle}`;
+}
+
+export async function rabatteBehandeln(req, optionen = {}) {
+  const url = new URL(req.url);
+  const pfad = url.pathname;
+  const store = optionen.store || storeStandard();
+  const jetztIso = optionen.jetztIso || jetztIsoStandard();
+
+  const bekanntePfade = new Set([
+    "/api/rabatte",
+    "/api/rabatte/beenden",
+    "/api/rabatte/ki-verbrauch",
+    "/api/rabatte/ablauf-pruefen",
+    "/api/rabatte/vorschau",
+  ]);
+  if (!bekanntePfade.has(pfad)) return antwort({ fehler: "Unbekannter Pfad." }, 404);
+
+  try {
+    const auth = await sitzungAufloesen(req, store);
+    if (auth.fehler) return auth.fehler;
+    const { sitzung: s, istBetreiber, mandantId: eigeneMandantId } = auth;
+    const urheber = benutzerBezeichner(s);
+
+    const bz = await bremse("rabatte", kennungPerson(s));
+    if (!bz.frei) return zuVielAntwort(bz.wartet);
+
+    /* ---------- GET /api/rabatte ---------- */
+    if (pfad === "/api/rabatte" && req.method === "GET") {
+      const angefragt = url.searchParams.get("mandantId");
+      const depot = await rabatteLesen(store);
+
+      if (!istBetreiber) {
+        /* Strikte Mandantentrennung: Kunde darf niemals einen fremden Mandanten abfragen! */
+        if (angefragt && angefragt !== eigeneMandantId) {
+          return antwort({ fehler: "Zugriff auf fremden Mandanten nicht erlaubt." }, 403);
+        }
+        const konditionen = depot.konditionen
+          .filter((k) => k.mandantId === eigeneMandantId && k.status === "aktiv")
+          .map(kundenKonditionBereinigen);
+        const benachrichtigungen = depot.benachrichtigungen
+          .filter((b) => b.mandantId === eigeneMandantId)
+          .map(({ id, konditionId, art, stufe, titel, text, gueltigBis, tageVerbleibend, erzeugtAm }) => ({
+            id, konditionId, art, stufe, titel, text, gueltigBis, tageVerbleibend, erzeugtAm,
+          }))
+          .sort((a, b) => String(b.erzeugtAm).localeCompare(String(a.erzeugtAm)));
+        return antwort({ mandantId: eigeneMandantId, konditionen, benachrichtigungen });
+      }
+
+      const konditionen = angefragt
+        ? depot.konditionen.filter((k) => k.mandantId === angefragt)
+        : depot.konditionen;
+      const benachrichtigungen = (angefragt
+        ? depot.benachrichtigungen.filter((b) => b.mandantId === angefragt)
+        : depot.benachrichtigungen
+      ).slice().sort((a, b) => String(b.erzeugtAm).localeCompare(String(a.erzeugtAm)));
+      const audit = (angefragt
+        ? depot.audit.filter((a) => a.mandantId === angefragt)
+        : depot.audit
+      ).slice(-200).reverse();
+      return antwort({ konditionen, benachrichtigungen, audit });
+    }
+
+    /* Alle schreibenden Wege (außer KI-Verbrauch für eigenen Mandanten) sind ausschließlich Betreiber! */
+    if (pfad === "/api/rabatte/ki-verbrauch") {
+      if (req.method !== "POST") return antwort({ fehler: "Methode nicht erlaubt." }, 405);
+      if (s.demo === true) return antwort({ fehler: "In der Demo nicht möglich." }, 403);
+      const r = await rumpfLesen(req);
+      if (r.zuGross) return antwort({ fehler: "Anfrage zu groß." }, 413);
+      if (r.fehler) return antwort({ fehler: r.fehler }, 400);
+      const zielMandant = istBetreiber ? r.daten.mandantId : eigeneMandantId;
+      if (!istBetreiber && r.daten.mandantId && r.daten.mandantId !== eigeneMandantId) {
+        return antwort({ fehler: "Zugriff auf fremden Mandanten nicht erlaubt." }, 403);
+      }
+      const erg = await kiGuthabenVerbrauchen(store, {
+        mandantId: zielMandant,
+        konditionId: typeof r.daten.konditionId === "string" ? r.daten.konditionId : null,
+        einheiten: r.daten.einheiten,
+        urheber,
+        jetztIso,
+      });
+      const { status, ...rest } = erg;
+      return antwort(rest, status);
+    }
+
+    /* Ab hier: strikt Betreiber (nicht Demo)! */
+    if (!istBetreiber) return antwort({ fehler: "Nur für den Betreiber." }, 403);
+    if (s.demo === true) return antwort({ fehler: "In der Demo nicht möglich." }, 403);
+
+    /* ---------- POST /api/rabatte (Anlage) ---------- */
+    if (pfad === "/api/rabatte" && req.method === "POST") {
+      const r = await rumpfLesen(req);
+      if (r.zuGross) return antwort({ fehler: "Anfrage zu groß." }, 413);
+      if (r.fehler) return antwort({ fehler: r.fehler }, 400);
+      const v = konditionValidieren(r.daten, { urheber, jetztIso });
+      if (!v.ok) return antwort({ fehler: v.fehler }, 422);
+      const neu = await rabatteAendern(store, (depot) => {
+        depot.konditionen.unshift(v.kondition);
+        auditAnhaengen(depot, {
+          aktion: "anlage",
+          konditionId: v.kondition.id,
+          mandantId: v.kondition.mandantId,
+          urheber,
+          zeit: jetztIso,
+          details: { art: v.kondition.art, begruendung: v.kondition.begruendung },
+        });
+        return v.kondition;
+      });
+      return antwort({ ok: true, kondition: neu }, 201);
+    }
+
+    /* ---------- PATCH /api/rabatte (Änderung / KI-Nachbuchung) ---------- */
+    if (pfad === "/api/rabatte" && req.method === "PATCH") {
+      const r = await rumpfLesen(req);
+      if (r.zuGross) return antwort({ fehler: "Anfrage zu groß." }, 413);
+      if (r.fehler) return antwort({ fehler: r.fehler }, 400);
+      const id = textSauber(r.daten.id, 80);
+      if (!id) return antwort({ fehler: "Konditions-ID fehlt." }, 400);
+      const erg = await rabatteAendern(store, (depot) => {
+        const ziel = depot.konditionen.find((k) => k.id === id);
+        if (!ziel) return { ok: false, status: 404, fehler: "Kondition nicht gefunden." };
+        if (ziel.status !== "aktiv") return { ok: false, status: 409, fehler: "Beendete Konditionen können nicht geändert werden." };
+        const aenderungen = {};
+
+        if (r.daten.begruendung !== undefined) {
+          const b = textSauber(r.daten.begruendung, BEGRUENDUNG_MAX);
+          if (!b) return { ok: false, status: 422, fehler: "Begründung ist ungültig." };
+          ziel.begruendung = b;
+          aenderungen.begruendung = b;
+        }
+        if (r.daten.gueltigBis !== undefined) {
+          if (r.daten.gueltigBis === null || r.daten.gueltigBis === "") {
+            if (["aktionspaket", "kiGuthaben", "erweiterung"].includes(ziel.art)) {
+              return { ok: false, status: 422, fehler: "Ablaufdatum darf bei dieser Art nicht entfernt werden." };
+            }
+            ziel.gueltigBis = null;
+            aenderungen.gueltigBis = null;
+          } else {
+            const g = String(r.daten.gueltigBis).trim();
+            if (!datumGueltig(g) || g < ziel.gueltigAb) {
+              return { ok: false, status: 422, fehler: "gueltigBis ist ungültig oder liegt vor gueltigAb." };
+            }
+            ziel.gueltigBis = g;
+            aenderungen.gueltigBis = g;
+          }
+        }
+        if (ziel.art === "prozentnachlass" && r.daten.prozent !== undefined) {
+          if (typeof r.daten.prozent !== "number" || !Number.isFinite(r.daten.prozent) || r.daten.prozent < 0 || r.daten.prozent > 100) {
+            return { ok: false, status: 422, fehler: "Prozentnachlass muss zwischen 0 und 100 liegen." };
+          }
+          ziel.prozent = Math.round(r.daten.prozent * 100) / 100;
+          aenderungen.prozent = ziel.prozent;
+        }
+        if (ziel.art === "aktionspaket") {
+          ziel["verdrängtInklusivplatz"] = false;
+        }
+        let aktion = "aenderung";
+        if (ziel.art === "kiGuthaben" && r.daten.nachbuchen !== undefined) {
+          const n = r.daten.nachbuchen;
+          if (!Number.isInteger(n) || n <= 0 || n > 1_000_000) {
+            return { ok: false, status: 422, fehler: "Nachbuchung muss eine positive ganze Zahl sein." };
+          }
+          ziel.kontingent = (ziel.kontingent || 0) + n;
+          ziel.verbleibend = Math.max(0, ziel.kontingent - (ziel.verbraucht || 0));
+          aenderungen.nachbuchen = n;
+          aenderungen.kontingent = ziel.kontingent;
+          aktion = "ki_nachbuchung";
+        }
+
+        ziel.geaendertAm = jetztIso;
+        auditAnhaengen(depot, {
+          aktion,
+          konditionId: ziel.id,
+          mandantId: ziel.mandantId,
+          urheber,
+          zeit: jetztIso,
+          details: aenderungen,
+        });
+        return { ok: true, status: 200, kondition: ziel };
+      });
+      const { status, ...rest } = erg;
+      return antwort(rest, status);
+    }
+
+    /* ---------- POST /api/rabatte/beenden ---------- */
+    if (pfad === "/api/rabatte/beenden") {
+      if (req.method !== "POST") return antwort({ fehler: "Methode nicht erlaubt." }, 405);
+      const r = await rumpfLesen(req);
+      if (r.zuGross) return antwort({ fehler: "Anfrage zu groß." }, 413);
+      if (r.fehler) return antwort({ fehler: r.fehler }, 400);
+      const id = textSauber(r.daten.id, 80);
+      if (!id) return antwort({ fehler: "Konditions-ID fehlt." }, 400);
+      const grund = r.daten.begruendung !== undefined && String(r.daten.begruendung).trim() !== ""
+        ? textSauber(String(r.daten.begruendung), BEGRUENDUNG_MAX)
+        : "Manuell durch Betreiber beendet";
+      if (!grund) return antwort({ fehler: "Begründung ist ungültig." }, 422);
+
+      const erg = await rabatteAendern(store, (depot) => {
+        const ziel = depot.konditionen.find((k) => k.id === id);
+        if (!ziel) return { ok: false, status: 404, fehler: "Kondition nicht gefunden." };
+        if (ziel.status === "beendet") return { ok: false, status: 409, fehler: "Kondition ist bereits beendet." };
+        ziel.status = "beendet";
+        ziel.beendetAm = jetztIso;
+        ziel.beendetVon = urheber;
+        ziel.beendetGrund = grund;
+        ziel.geaendertAm = jetztIso;
+        auditAnhaengen(depot, {
+          aktion: "beendigung",
+          konditionId: ziel.id,
+          mandantId: ziel.mandantId,
+          urheber,
+          zeit: jetztIso,
+          details: { grund },
+        });
+        return { ok: true, status: 200, kondition: ziel };
+      });
+      const { status, ...rest } = erg;
+      return antwort(rest, status);
+    }
+
+    /* ---------- POST /api/rabatte/ablauf-pruefen ---------- */
+    if (pfad === "/api/rabatte/ablauf-pruefen") {
+      if (req.method !== "POST") return antwort({ fehler: "Methode nicht erlaubt." }, 405);
+      const r = await rumpfLesen(req);
+      if (r.zuGross) return antwort({ fehler: "Anfrage zu groß." }, 413);
+      if (r.fehler) return antwort({ fehler: r.fehler }, 400);
+      const pruefIso = typeof r.daten.jetztIso === "string" && datumGueltig(r.daten.jetztIso.slice(0, 10))
+        ? r.daten.jetztIso
+        : jetztIso;
+      const erg = await ablaufBenachrichtigungenPruefen(pruefIso, { store, urheber });
+      return antwort(erg, 200);
+    }
+
+    /* ---------- POST /api/rabatte/vorschau ---------- */
+    if (pfad === "/api/rabatte/vorschau") {
+      if (req.method !== "POST") return antwort({ fehler: "Methode nicht erlaubt." }, 405);
+      const r = await rumpfLesen(req);
+      if (r.zuGross) return antwort({ fehler: "Anfrage zu groß." }, 413);
+      if (r.fehler) return antwort({ fehler: r.fehler }, 400);
+      const mandantId = textSauber(r.daten.mandantId, MANDANT_ID_MAX);
+      const monat = typeof r.daten.abrechnungsMonat === "string" && monatGueltig(r.daten.abrechnungsMonat)
+        ? r.daten.abrechnungsMonat
+        : jetztIso.slice(0, 7);
+      if (!mandantId) return antwort({ fehler: "Mandant-ID fehlt." }, 400);
+      const depot = await rabatteLesen(store);
+      const aktive = depot.konditionen.filter((k) => k.mandantId === mandantId && k.status === "aktiv");
+      const posten = Array.isArray(r.daten.posten) ? r.daten.posten : [];
+      const ergebnis = rabatteAufPostenAnwenden(posten, aktive, monat, {
+        abgeschlosseneMonate: Array.isArray(r.daten.abgeschlosseneMonate) ? r.daten.abgeschlosseneMonate : [],
+        rechnungAbgeschlossen: r.daten.rechnungAbgeschlossen === true,
+      });
+      return antwort({ ok: true, mandantId, ...ergebnis }, 200);
+    }
+
+    return antwort({ fehler: "Methode nicht erlaubt." }, 405);
+  } catch (e) {
+    if (voruebergehend(e)) {
+      return antwort({ fehler: "Gerade nicht verfügbar.", text: "Bitte in einigen Sekunden noch einmal versuchen." }, 503);
+    }
+    await protokoll("fehler", kennungPerson(null), "rabatte", "Fehler in der Rabattverwaltung").catch(() => {});
+    return antwort({ fehler: "Serverfehler", text: "Das hat nicht geklappt. Bitte noch einmal versuchen." }, 500);
+  }
+}
+
+export default (req) => rabatteBehandeln(req);
+
+export const config = {
+  path: [
+    "/api/rabatte",
+    "/api/rabatte/beenden",
+    "/api/rabatte/ki-verbrauch",
+    "/api/rabatte/ablauf-pruefen",
+    "/api/rabatte/vorschau",
+  ],
+};

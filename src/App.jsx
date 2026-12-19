@@ -213,6 +213,7 @@ import { Einsatzplan } from "./ansichten/einsatzplan.jsx";
 import { Lagebild } from "./ansichten/lagebild.jsx";
 import { MeineSchichten } from "./ansichten/meineschichten.jsx";
 import { BetreiberRechnungen } from "./ansichten/betreiberrechnungen.jsx";
+import { BetreiberRabatte } from "./ansichten/betreiberrabatte.jsx";
 import { BetreiberDetail } from "./ansichten/betreiberdetail.jsx";
 
 import { BetreiberMandanten } from "./ansichten/betreibermandanten.jsx";
@@ -2070,6 +2071,7 @@ function AppInnen() {
                   <Adressaenderungen db={db} />
                 </div>)}
               {aktiveView === "rechnungen" && <BetreiberRechnungen db={db} akt={akt} />}
+              {aktiveView === "rabatte" && <BetreiberRabatte db={db} />}
               {aktiveView === "rechner" && <Mandantenrechner db={db} />}
               {aktiveView === "grosskunden" && <BetreiberGrosskunden />}
             {aktiveView === "pakete" && <Pakete db={db} akt={akt} />}
