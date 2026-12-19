@@ -43,19 +43,37 @@ export function unterlagenFuerPruefungen(wert) {
   wirksam = wert;
 }
 
-/* Feste Feldfolge: Der Hash hängt nicht von der Reihenfolge der Schlüssel in der Ablage ab. */
-const hashEintrag = (e) => createHash("sha256").update(JSON.stringify([e.nr, e.art, e.am, e.person, e.fassung,
-  (e.dokumente || []).map((d) => [d.id, d.sha256]), e.wirksamZum, e.vertretung, e.vorher])).digest("hex");
+/* Feste Feldfolge: Der Hash hängt nicht von der Reihenfolge der Schlüssel in der Ablage ab.
+   Optionale `nachRuecknahmeNr` wird nur angehängt, wenn sie gesetzt ist — Alt-Einträge ohne sie behalten exakt denselben SHA-256-Hash. */
+const hashEintrag = (e) => {
+  const felder = [e.nr, e.art, e.am, e.person, e.fassung,
+    (e.dokumente || []).map((d) => [d.id, d.sha256]), e.wirksamZum, e.vertretung, e.vorher];
+  if (e.nachRuecknahmeNr !== undefined) felder.push(e.nachRuecknahmeNr);
+  return createHash("sha256").update(JSON.stringify(felder)).digest("hex");
+};
 
 export function kettePruefen(kette) {
   if (!Array.isArray(kette)) return false;
   let vorher = NULL_HASH;
   return kette.every((e, i) => {
-    if (!e || e.nr !== i + 1 || e.vorher !== vorher || e.hash !== hashEintrag(e)) return false;
+    if (!e || e.nr !== i + 1 || e.vorher !== vorher
+      || (e.nachRuecknahmeNr !== undefined && (!Number.isInteger(e.nachRuecknahmeNr) || e.nachRuecknahmeNr < 0))
+      || e.hash !== hashEintrag(e)) return false;
     vorher = e.hash;
     return true;
   });
 }
+
+const hatZeit = (s) => typeof s === "string" && s.includes("T") && !Number.isNaN(Date.parse(s));
+const istZurueckgenommen = (e, zurueck) => zurueck.some((z) => {
+  if (e.nachRuecknahmeNr !== undefined && !(Number.isInteger(z.nr) && z.nr > e.nachRuecknahmeNr)) return false;
+  if (hatZeit(z.am) && hatZeit(e.am)) {
+    const zMs = Date.parse(z.am);
+    const eMs = Date.parse(e.am);
+    return e.nachRuecknahmeNr !== undefined ? zMs >= eMs : zMs > eMs;
+  }
+  return typeof z.am === "string" && typeof e.am === "string" && z.am.slice(0, 10) >= e.am.slice(0, 10);
+});
 
 const anhaengen = (kette, felder) => {
   const e = { nr: kette.length + 1, ...felder, vertretung: true, vorher: kette.length ? kette[kette.length - 1].hash : NULL_HASH };
@@ -81,12 +99,19 @@ export function kuendigen(kette, { person, am, heute, vertrag, jahresAb, vertret
   if (!vertrag || vertrag.status !== "aktiv")
     return absage("KEIN_LAUFENDER_VERTRAG", "Für diesen Betrieb ist kein laufender, ungekündigter Vertrag erfasst.");
   if (vertretungsberechtigt !== true) return ERKLAERUNG_FEHLT();
-  /* Offen ist eine frühere Erklärung, solange ihr Ende nicht vorbei ist und der Betreiber sie nicht zurückgenommen hat. */
-  const zurueck = vertrag.historie.filter((e) => e.von === "gekuendigt" && e.nach === "aktiv").map((e) => e.am);
-  if (kette.some((e) => e.art === "kuendigung" && (e.wirksamZum === null || e.wirksamZum >= heute) && !zurueck.some((t) => t >= e.am.slice(0, 10))))
+  /* Offen ist eine frühere Erklärung, solange ihr Ende nicht vorbei ist und der Betreiber sie nicht danach zurückgenommen hat.
+     Bei mehreren Übergängen am selben Kalendertag schützt `nachRuecknahmeNr` neue Erklärungen vor bereits früheren Rücknahmen;
+     wenn beide Seiten volle ISO-Zeitstempel tragen, wird zeitstempelgenau verglichen. Alt-Einträge fallen auf den Datumsvergleich zurück. */
+  const zurueck = (Array.isArray(vertrag.historie) ? vertrag.historie : [])
+    .filter((e) => e && e.von === "gekuendigt" && e.nach === "aktiv");
+  if (kette.some((e) => e.art === "kuendigung" && (e.wirksamZum === null || e.wirksamZum >= heute) && !istZurueckgenommen(e, zurueck)))
     return absage("SCHON_GEKUENDIGT", "Die Kündigung ist schon erklärt.");
+  const zurueckNrs = zurueck.map((z) => z.nr).filter((n) => Number.isInteger(n) && n > 0);
+  const maxZurueckNr = zurueckNrs.length ? Math.max(...zurueckNrs) : 0;
   const k = vertrag.vertragsbeginn ? kuendigungZum({ vertragsbeginn: vertrag.vertragsbeginn, jahresAb }, heute) : null;
-  return { ok: true, kette: anhaengen(kette, { art: "kuendigung", am, person, fassung: null, dokumente: [], wirksamZum: k && k.ok ? k.wirksamZum : null }) };
+  const eintrag = { art: "kuendigung", am, person, fassung: null, dokumente: [], wirksamZum: k && k.ok ? k.wirksamZum : null };
+  if (maxZurueckNr > 0) eintrag.nachRuecknahmeNr = maxZurueckNr;
+  return { ok: true, kette: anhaengen(kette, eintrag) };
 }
 
 const schluessel = (raum, mandantId) => `vertragsannahme:${vertragSchluessel(raum, mandantId).slice("vertrag:".length)}`;
