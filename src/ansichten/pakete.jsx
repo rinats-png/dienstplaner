@@ -6,6 +6,7 @@ import { paketVon, PAKETE, paketZustand, pilotAktiv, merkmalNutzbar, paketAnzeig
 import { NUM } from "../ui/thema.js";
 import { eur0 } from "../lib/format.js";
 import { mandantPaketkosten, folgemonatsanfang, paketTag, paketAufpreisSumme } from "../paketlogik.js";
+import { paketKuendigung, paketGekuendigtZum } from "../../server/lib/paketstand.mjs";
 
 
 
@@ -53,6 +54,8 @@ export function Pakete({ db, akt }) {
               const nutzbar = zustand === 5;
               const pilot = pilotAktiv(m);
               const empfohlen = nutzbar && paketeFuerBranche(m.branche).includes(p.id);
+              const kuendigung = !p.pflicht && an ? paketKuendigung(m, p.id) : null;
+              const kuendigungRuecknehmbar = !!kuendigung && !paketGekuendigtZum(m, p.id, paketTag());
               return (
                 <Card key={p.id} style={{ padding: 20, borderColor: an ? C.accent : C.line }}>
                   <div style={{ display: "flex", justifyContent: "space-between", gap: 16, flexWrap: "wrap",
@@ -78,12 +81,32 @@ export function Pakete({ db, akt }) {
                         ? <div style={{ fontSize: 19, fontWeight: 650, ...NUM }}>+{eur0(p.aufpreis)}
                             <span style={{ fontSize: 12, color: C.dim, fontWeight: 400 }}> /Monat</span></div>
                         : <div style={{ fontSize: 13, color: C.dim }}>im Grundpreis</div>}
+                      {!p.pflicht && nutzbar && pilot && an && (
+                        <div style={{ fontSize: 12.5, color: C.dim, marginTop: 4 }}>
+                          Pilot – freigeschaltet, nicht berechnet.
+                        </div>)}
                       {/* Unter Zustand 5 lässt sich ein Paket nur im Pilot zubuchen („freigeschaltet, nicht berechnet");
                           ein gebuchtes lässt sich immer abschalten (der Bestand bleibt). */}
                       {!p.pflicht && (nutzbar || an || pilot) && (
                         <div style={{ marginTop: 12 }}>
                           <Schalter an={an} label={`Paket ${p.name}`}
                             onChange={() => akt.setzePaket(m.id, p.id, !an)} />
+                        </div>)}
+                      {!p.pflicht && an && nutzbar && !kuendigung && (
+                        <div style={{ marginTop: 10 }}>
+                          <Btn size="sm" kind="quiet" onClick={() => akt.paketKuendigenZumMonatsende(m.id, p.id)}>
+                            Zum Monatsende kündigen
+                          </Btn>
+                        </div>)}
+                      {kuendigung && (
+                        <div style={{ marginTop: 10, fontSize: 12.5, color: C.dim }}>
+                          gekündigt zum {kuendigung.zum} (aktiv bis {kuendigung.bis})
+                          {kuendigungRuecknehmbar && (
+                            <div style={{ marginTop: 6 }}>
+                              <Btn size="sm" kind="quiet" onClick={() => akt.paketKuendigungZuruecknehmen(m.id, p.id)}>
+                                Kündigung zurücknehmen
+                              </Btn>
+                            </div>)}
                         </div>)}
                       {/* Zustand 5, gebucht, aber ohne Abrechnungsgrund: nicht berechnet, bis der Kunde
                           ausdrücklich zugestimmt hat oder eine vertragliche Grundlage dokumentiert ist. */}
@@ -106,8 +129,9 @@ export function Pakete({ db, akt }) {
                 {eur0(paketAufpreisSumme(m))}
               </div>
               <div style={{ fontSize: 12.5, color: C.dim, marginTop: 8, lineHeight: 1.55 }}>
-                Zusätzlich zur Grundgebühr und den Zugängen. Pakete lassen sich jederzeit zu- und
-                abschalten — abgerechnet wird tagesgenau. Pakete unter Zustand 5 werden nie berechnet.
+                Zusätzlich zur Grundgebühr und den Zugängen. Neue Buchungen werden ab dem Folgemonat
+                monatlich berechnet; Kündigungen wirken zum Monatsende. Im Pilotbetrieb und unter
+                Zustand 5 werden Pakete nie berechnet.
               </div>
             </Card>
 

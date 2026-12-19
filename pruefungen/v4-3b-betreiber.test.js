@@ -420,6 +420,60 @@ const NACHTRAG_KONSOLE_1213 = [
 /* WP-19.R (13.12.2026): Branchenempfehlung Rettungsdienst wie der Server (branchen.mjs: Paket „pflege“); nur eine Zeichenkette. */
 const NACHTRAG_RETTUNG = { datei: "src/ansichten/pakete.jsx", stellen: [['rettung: ["pflege"],', 'rettung: ["klinik"],']] };
 
+/* W33-PAKETE-BILLING-UX (19.12.2026): Abrechnungstext korrigiert, Pilot-Hinweis unter Zustand 5 sowie
+   Monatsende-Kündigung/Rücknahme in pakete.jsx. Nur Logik, Text und bestehende Bausteine (Btn), kein Radius,
+   keine neue Farbe (nur C.dim), kein Übergang. Rückwärts angewandt ergibt sich die Basis byte-gleich.
+   Prüfung des Inhalts: pruefungen/w33-pakete-ux-konsistenz.test.js. */
+const NACHTRAG_W33_PAKETE = {
+  datei: "src/ansichten/pakete.jsx",
+  stellen: [
+    ["import { mandantPaketkosten, folgemonatsanfang, paketTag, paketAufpreisSumme } from \"../paketlogik.js\";\n"
+      + "import { paketKuendigung, paketGekuendigtZum } from \"../../server/lib/paketstand.mjs\";\n",
+      "import { mandantPaketkosten, folgemonatsanfang, paketTag, paketAufpreisSumme } from \"../paketlogik.js\";\n"],
+    ["              const empfohlen = nutzbar && paketeFuerBranche(m.branche).includes(p.id);\n"
+      + "              const kuendigung = !p.pflicht && an ? paketKuendigung(m, p.id) : null;\n"
+      + "              const kuendigungRuecknehmbar = !!kuendigung && !paketGekuendigtZum(m, p.id, paketTag());\n",
+      "              const empfohlen = nutzbar && paketeFuerBranche(m.branche).includes(p.id);\n"],
+    ["                        : <div style={{ fontSize: 13, color: C.dim }}>im Grundpreis</div>}\n"
+      + "                      {!p.pflicht && nutzbar && pilot && an && (\n"
+      + "                        <div style={{ fontSize: 12.5, color: C.dim, marginTop: 4 }}>\n"
+      + "                          Pilot – freigeschaltet, nicht berechnet.\n"
+      + "                        </div>)}\n",
+      "                        : <div style={{ fontSize: 13, color: C.dim }}>im Grundpreis</div>}\n"],
+    ["                      {!p.pflicht && (nutzbar || an || pilot) && (\n"
+      + "                        <div style={{ marginTop: 12 }}>\n"
+      + "                          <Schalter an={an} label={`Paket ${p.name}`}\n"
+      + "                            onChange={() => akt.setzePaket(m.id, p.id, !an)} />\n"
+      + "                        </div>)}\n"
+      + "                      {!p.pflicht && an && nutzbar && !kuendigung && (\n"
+      + "                        <div style={{ marginTop: 10 }}>\n"
+      + "                          <Btn size=\"sm\" kind=\"quiet\" onClick={() => akt.paketKuendigenZumMonatsende(m.id, p.id)}>\n"
+      + "                            Zum Monatsende kündigen\n"
+      + "                          </Btn>\n"
+      + "                        </div>)}\n"
+      + "                      {kuendigung && (\n"
+      + "                        <div style={{ marginTop: 10, fontSize: 12.5, color: C.dim }}>\n"
+      + "                          gekündigt zum {kuendigung.zum} (aktiv bis {kuendigung.bis})\n"
+      + "                          {kuendigungRuecknehmbar && (\n"
+      + "                            <div style={{ marginTop: 6 }}>\n"
+      + "                              <Btn size=\"sm\" kind=\"quiet\" onClick={() => akt.paketKuendigungZuruecknehmen(m.id, p.id)}>\n"
+      + "                                Kündigung zurücknehmen\n"
+      + "                              </Btn>\n"
+      + "                            </div>)}\n"
+      + "                        </div>)}\n",
+      "                      {!p.pflicht && (nutzbar || an || pilot) && (\n"
+      + "                        <div style={{ marginTop: 12 }}>\n"
+      + "                          <Schalter an={an} label={`Paket ${p.name}`}\n"
+      + "                            onChange={() => akt.setzePaket(m.id, p.id, !an)} />\n"
+      + "                        </div>)}\n"],
+    ["                Zusätzlich zur Grundgebühr und den Zugängen. Neue Buchungen werden ab dem Folgemonat\n"
+      + "                monatlich berechnet; Kündigungen wirken zum Monatsende. Im Pilotbetrieb und unter\n"
+      + "                Zustand 5 werden Pakete nie berechnet.\n",
+      "                Zusätzlich zur Grundgebühr und den Zugängen. Pakete lassen sich jederzeit zu- und\n"
+      + "                abschalten — abgerechnet wird tagesgenau. Pakete unter Zustand 5 werden nie berechnet.\n"],
+  ],
+};
+
 /* Nachtrag W14 (Stabilisierung 14.12.2026): Löschen aus „Selbststarts“ erst nach der Vorschau des Servers und mit der darin
    verlangten Eingabe (src/lib/raumloeschfrage.js). Nur Ablauf und Text, kein Radius, keine Farbe.
    Prüfung des Inhalts: pruefungen/w14-loeschvorschau.test.js und betreiber-stoerungen.test.js. */
@@ -445,6 +499,8 @@ function rueckgerechnet(datei) {
     return `borderRadius: ${s.alt}`;
   });
   if (datei === FARBE.datei) t = t.replace(FARBE.nachher, FARBE.vorher);
+  if (datei === NACHTRAG_W33_PAKETE.datei)
+    for (const [neu, alt] of NACHTRAG_W33_PAKETE.stellen) if (t.split(neu).length === 2) t = t.replace(neu, () => alt);
   if (datei === NACHTRAG_PILOT.datei)
     for (const [neu, alt] of NACHTRAG_PILOT.stellen) if (t.split(neu).length === 2) t = t.replace(neu, () => alt);
   for (const n of [NACHTRAG_W14, ...NACHTRAG_KONSOLE_1213, NACHTRAG_LISTE, NACHTRAG_S34A, NACHTRAG_EINMAL, ...NACHTRAG_STOER, NACHTRAG_TARIFTEXT, NACHTRAG_ROLLENNAMEN, NACHTRAG_W89, NACHTRAG_S7, NACHTRAG_ANLEGEN, NACHTRAG_RECHNER, NACHTRAG_DETAIL, NACHTRAG_MANDANTEN, NACHTRAG_W52_LAGE, NACHTRAG_W55, NACHTRAG_W71, NACHTRAG_W72, NACHTRAG_RECHNUNGSKNOPF, NACHTRAG_RETTUNG]) if (datei === n.datei)
