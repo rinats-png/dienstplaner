@@ -85,11 +85,26 @@ function abgedeckt(z, von, bis) {
   return false;
 }
 
-const letzterTag = (j, mo) => new Date(Date.UTC(j, mo, 0)).toISOString().slice(0, 10);
+const TAGE_IM_MONAT = [0, 31, 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31];
+const letzterTag = (j, mo) => {
+  if (!Number.isInteger(j) || !Number.isInteger(mo) || mo < 1 || mo > 12) {
+    return new Date(Date.UTC(j, mo, 0)).toISOString().slice(0, 10);
+  }
+  const schalt = mo === 2 && ((j % 4 === 0 && j % 100 !== 0) || j % 400 === 0);
+  const tage = TAGE_IM_MONAT[mo] + (schalt ? 1 : 0);
+  return `${String(j).padStart(4, "0")}-${String(mo).padStart(2, "0")}-${String(tage).padStart(2, "0")}`;
+};
+const ZEITRAUM_MONAT_SPEICHER = new Map();
 /** Der Zeitraum eines Monats „JJJJ-MM". */
 export function zeitraumMonat(ym) {
-  const [j, mo] = String(ym).split("-").map(Number);
-  return { von: `${ym}-01`, bis: letzterTag(j, mo) };
+  const key = String(ym);
+  const hit = ZEITRAUM_MONAT_SPEICHER.get(key);
+  if (hit) return { von: hit.von, bis: hit.bis };
+  const [j, mo] = key.split("-").map(Number);
+  const wert = { von: `${key}-01`, bis: letzterTag(j, mo) };
+  if (ZEITRAUM_MONAT_SPEICHER.size > 4000) ZEITRAUM_MONAT_SPEICHER.clear();
+  ZEITRAUM_MONAT_SPEICHER.set(key, wert);
+  return { von: wert.von, bis: wert.bis };
 }
 /** Vom 1. Januar bis zum Ende des Monats „JJJJ-MM" (Stundenkonto des Jahres). */
 export function zeitraumBisMonat(ym) {

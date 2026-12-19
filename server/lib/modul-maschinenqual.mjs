@@ -107,16 +107,37 @@ export function mitVollstaendigenNachweisen(m, vollstaendig) {
     && !Object.prototype.hasOwnProperty.call(p, "kompetenzNachweise") ? { ...p, kompetenzNachweise: [] } : p)) };
 }
 
-/** Bester Stand einer Person über die Kompetenzen einer Anlage. */
-function besterStand(p, kompetenzen, datum, stand) {
+/** Bester Stand einer Person über die Kompetenzen einer Anlage (ohne unnötige Zwischenlisten). */
+function besterStand(p, kompetenzen, datum, stand, leerCache = null) {
   if (!nachweiseBekannt(p)) return { ...UNBEKANNT };
-  const nachweise = liste(p && p.kompetenzNachweise);
+  const nachweise = p && Array.isArray(p.kompetenzNachweise) ? p.kompetenzNachweise : [];
   let best = null;
+  if (nachweise.length === 0) {
+    for (const k of kompetenzen) {
+      let s = leerCache ? leerCache.get(k) : undefined;
+      if (s === undefined) {
+        s = stand(k, null, datum);
+        if (leerCache) leerCache.set(k, s);
+      }
+      if (!best || (RANG[s.stand] || 0) > (RANG[best.stand] || 0)) best = { stand: s.stand, bis: s.bis || null, kompetenzId: k.id };
+    }
+    return best;
+  }
   for (const k of kompetenzen) {
-    const treffer = nachweise.filter((x) => x.kompetenzId === k.id);
-    const kandidaten = treffer.length ? treffer : [null];
-    for (const n of kandidaten) {
+    let treffer = 0;
+    for (let i = 0; i < nachweise.length; i += 1) {
+      const n = nachweise[i];
+      if (!n || typeof n !== "object" || n.kompetenzId !== k.id) continue;
+      treffer += 1;
       const s = stand(k, n, datum);
+      if (!best || (RANG[s.stand] || 0) > (RANG[best.stand] || 0)) best = { stand: s.stand, bis: s.bis || null, kompetenzId: k.id };
+    }
+    if (treffer === 0) {
+      let s = leerCache ? leerCache.get(k) : undefined;
+      if (s === undefined) {
+        s = stand(k, null, datum);
+        if (leerCache) leerCache.set(k, s);
+      }
       if (!best || (RANG[s.stand] || 0) > (RANG[best.stand] || 0)) best = { stand: s.stand, bis: s.bis || null, kompetenzId: k.id };
     }
   }
@@ -148,11 +169,11 @@ export function qualifikationsMatrix(m, datum, stand) {
  * @param {StandFn} stand
  * @returns {string[] | null}
  */
-function anlagenMerkmaleAusIndex(anlagen, je, p, datum, stand) {
+function anlagenMerkmaleAusIndex(anlagen, je, p, datum, stand, leerCache = null) {
   if (!nachweiseBekannt(p)) return null;
   const aus = [];
   for (const a of anlagen) {
-    const s = besterStand(p, je.get(a.id), datum, stand);
+    const s = besterStand(p, je.get(a.id), datum, stand, leerCache);
     if (s && (s.stand === "gueltig" || s.stand === "laeuft_ab")) aus.push(`anlage:${a.id}`);
   }
   return aus;
@@ -180,7 +201,8 @@ export function maschinenqualBefunde(m, datum, dienstId, personen, { auswerten, 
   const basis = REGELN_BRANCHEN.find((r) => r.id === REGEL_ID);
   if (!basis) throw new Error(`${REGEL_ID} fehlt im Branchenkatalog.`);
   const { anlagen, je } = kompetenzenJeAnlage(m);
-  const imDienst = liste(personen).map((p) => ({ id: p.id, merkmale: anlagenMerkmaleAusIndex(anlagen, je, p, datum, stand) }));   // null: unbekannt → „nicht bewertbar"
+  const leerCache = new Map();
+  const imDienst = liste(personen).map((p) => ({ id: p.id, merkmale: anlagenMerkmaleAusIndex(anlagen, je, p, datum, stand, leerCache) }));   // null: unbekannt → „nicht bewertbar"
   const aus = [];
   for (const a of anlagenBedarf(m, datum, dienstId).anlagen) {
     const r = { ...basis, bezeichnung: `Qualifizierte Besetzung ${a.name}`,

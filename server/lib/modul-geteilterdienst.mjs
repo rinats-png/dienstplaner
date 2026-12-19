@@ -25,12 +25,13 @@
 import { modulAktiv, modulParameter, BRANCHENMODULE, betrieblicheGrenzeStand, grenzeText, grenzeNichtWirksamText } from "./branchenmodule.mjs";
 import { REGELN_BRANCHEN, alsEinteilungsBefund } from "./branchenkatalog.mjs";
 import { between, fenster, ruhezeitAusgenommen } from "./regelwerk.mjs";
-import { geteilteAbschnitte } from "./schutzpruefung.mjs";
+import { addDays, geteilteAbschnitte } from "./schutzpruefung.mjs";
 
 const UHRZEIT = /^([01]\d|2[0-3]):[0-5]\d$/;
 const min = (s) => { const [h, m] = s.split(":").map(Number); return h * 60 + m; };
 const r2 = (x) => Math.round(x * 100) / 100;
-const n1 = (v) => Number(v).toLocaleString("de-DE", { minimumFractionDigits: 1, maximumFractionDigits: 1 });
+const N1_FMT = new Intl.NumberFormat("de-DE", { minimumFractionDigits: 1, maximumFractionDigits: 1 });
+const n1 = (v) => N1_FMT.format(Number(v));
 const istObjekt = (x) => !!x && typeof x === "object" && !Array.isArray(x);
 const rufbereitschaft = ruhezeitAusgenommen;   // dieselbe Funktion wie jede Ruhezeitprüfung (regelwerk.mjs)
 
@@ -137,7 +138,7 @@ function absFenster(da, tag) {
   return fenster(tag, da);
 }
 
-const addTage = (tag, n) => new Date(new Date(`${tag}T12:00:00Z`).getTime() + n * 86400000).toISOString().slice(0, 10);
+const addTage = addDays;
 
 /**
  * Höchstspanne (T2 b) eines geteilten Dienstes am Tag: nur bei wirkendem Modul und gültigem zweitem Abschnitt, gegen die

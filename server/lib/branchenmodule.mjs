@@ -308,6 +308,8 @@ export const BRANCHENMODULE = Object.freeze([
 const hat = (o, k) => !!o && typeof o === "object" && Object.prototype.hasOwnProperty.call(o, k);
 const istObjekt = (x) => !!x && typeof x === "object" && !Array.isArray(x);
 
+const BRANCHENMODULE_BY_ID = new Map(BRANCHENMODULE.map((m) => [m.id, m]));
+
 /**
  * Das Modul zu einer Kennung, sonst null.
  * @param {string} id
@@ -315,6 +317,7 @@ const istObjekt = (x) => !!x && typeof x === "object" && !Array.isArray(x);
  * @returns {BranchenModul | null}
  */
 export function modulVon(id, liste = BRANCHENMODULE) {
+  if (liste === BRANCHENMODULE) return BRANCHENMODULE_BY_ID.get(id) || null;
   for (const x of liste) if (x.id === id) return x;
   return null;
 }

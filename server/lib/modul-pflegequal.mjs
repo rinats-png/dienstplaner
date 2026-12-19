@@ -64,7 +64,17 @@ const normal = (s) => s.normalize("NFKC").toLowerCase().replace(/\s+/gu, " ").re
 const NORM_MIT_ZEICHEN = /§\s*(?:43|87)\s*b(?![a-z0-9])/;
 const NORM_OHNE_ZEICHEN = /(?<![a-z0-9§])(?:43|87)\s*b(?:\s*abs\.?\s*\d+)?\s*sgb\s*xi(?![a-z0-9])/;
 const BEZEICHNUNG = /betreuungs(?:kr(?:a|ä|ae)ft|assist)|alltagsbegleit/;
-const erkannt = (s) => typeof s === "string" && (() => { const n = normal(s); return NORM_MIT_ZEICHEN.test(n) || NORM_OHNE_ZEICHEN.test(n) || BEZEICHNUNG.test(n); })();
+const ERKANNT_SPEICHER = new Map();
+const erkannt = (s) => {
+  if (typeof s !== "string") return false;
+  const hit = ERKANNT_SPEICHER.get(s);
+  if (hit !== undefined) return hit;
+  const n = normal(s);
+  const res = NORM_MIT_ZEICHEN.test(n) || NORM_OHNE_ZEICHEN.test(n) || BEZEICHNUNG.test(n);
+  if (ERKANNT_SPEICHER.size > 4000) ERKANNT_SPEICHER.clear();
+  ERKANNT_SPEICHER.set(s, res);
+  return res;
+};
 
 /**
  * Ist die Qualifikation eine Betreuungsqualifikation (§ 43b SGB XI, früher § 87b)? Erkannt an Grundlage oder Name
