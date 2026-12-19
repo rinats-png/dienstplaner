@@ -137,7 +137,8 @@ const gleich = (a, b) => JSON.stringify(a) === JSON.stringify(b);
 const vorhanden = (x) => x !== undefined && x !== null;
 
 /**
- * Prüft `preisgestaltung.jahresvorauszahlung`, `.pilotrabatt` und `.intelligence` eines Betriebs gegen den gespeicherten Stand.
+ * Prüft `preisgestaltung.jahresvorauszahlung`, `.pilotrabatt`, `.intelligence` und `.inklusivPaket` eines Betriebs
+ * gegen den gespeicherten Stand.
  * @param {any} m Betrieb wie übermittelt @param {any} alt gespeicherter Betrieb oder null
  * @returns {string|null} verständliche Meldung oder null
  */
@@ -160,6 +161,13 @@ export function preisgestaltungVertragFehler(m, alt) {
   if (neu("intelligence")) {
     const f = intelligenceBuchungFehler(pg.intelligence, preisversionFuer(m));
     if (f) return `Intelligence-Buchung: ${f}`;
+  }
+  if (neu("inklusivPaket")) {
+    const ip = pg.inklusivPaket;
+    const v = preisversion(preisversionFuer(m));
+    if (typeof ip !== "string" || ip === "kern" || !Object.hasOwn(v.pakete, ip)) {
+      return `Inklusivpaket: Es muss ein bekanntes Branchenpaket (nicht „kern“) der Preisversion ${v.id} sein.`;
+    }
   }
   return null;
 }

@@ -134,6 +134,7 @@ describe("W36-KUNDEN-UX-FIX: pakete.jsx Verständlichkeit & Enterprise-Hinweis",
 
     const htmlEnt = renderToStaticMarkup(h(Pakete, { db: dbMit(mandant({ tarif: "enterprise" })), akt: {} }));
     expect(htmlEnt).not.toContain("unter Zustand 5");
-    expect(htmlEnt).toContain("Im Tarif Enterprise ist ein Branchenpaket inklusive (Summe oben vor Freiplatzabzug).");
+    expect(htmlEnt).not.toContain("vor Freiplatzabzug");
+    expect(htmlEnt).toContain("Im Tarif Enterprise ist ein Branchenpaket inklusive (wird direkt abgezogen).");
   });
 });

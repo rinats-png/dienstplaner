@@ -371,7 +371,8 @@ describe("Pfadliste: jede Stelle prüft den Zustand (Quelltext)", () => {
     expect(app).toMatch(/const zustand = p\.pflicht \? 5 : paketZustand\(p\.id\);/);
     expect(app).toMatch(/const empfohlen = nutzbar && paketeFuerBranche/);
     expect(app).toMatch(/\{!p\.pflicht && \(nutzbar \|\| an \|\| pilot\) && \(/);
-    expect(app).toMatch(/eur0\(paketAufpreisSumme\(m\)\)/);
+    expect(app).toMatch(/mandantPaketkosten\(m, tarifInklusive\)/);
+    expect(app).toMatch(/eur0\(kosten\.summe\)/);
     expect(app).toMatch(/paketSchalten\(m, paket, an\)/);
     expect(app).toMatch(/setzePilot: \(mid, an\)/);
     /* W3 (2026-12-03): Merkmale mit Namen (merkmalName), Kennzeichnung „in Vorbereitung“ unverändert. */

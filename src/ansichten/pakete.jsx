@@ -5,8 +5,9 @@ import { C } from "../farben.js";
 import { paketVon, PAKETE, paketZustand, pilotAktiv, merkmalNutzbar, paketAnzeige, merkmalName, paketZustandText } from "../stufen.js";
 import { NUM } from "../ui/thema.js";
 import { eur0 } from "../lib/format.js";
-import { mandantPaketkosten, folgemonatsanfang, paketTag, paketAufpreisSumme } from "../paketlogik.js";
+import { mandantPaketkosten, folgemonatsanfang, paketTag } from "../paketlogik.js";
 import { paketKuendigung, paketGekuendigtZum } from "../../server/lib/paketstand.mjs";
+import { preisversion, preisversionImMonat, tarifImMonat, tarifVon } from "../../server/lib/preise.mjs";
 
 
 
@@ -22,6 +23,10 @@ const paketeFuerBranche = (b) => ({
 export function Pakete({ db, akt }) {
   const [gewaehlt, setGewaehlt] = useState(db.mandanten[0] ? db.mandanten[0].id : null);
   const m = db.mandanten.find((x) => x.id === gewaehlt);
+  const monat = m ? paketTag().slice(0, 7) : null;
+  const tarif = m && monat ? tarifVon(preisversion(preisversionImMonat(m, monat)), tarifImMonat(m, monat)) : null;
+  const tarifInklusive = tarif ? tarif.paketeInklusive || 0 : 0;
+  const kosten = m ? mandantPaketkosten(m, tarifInklusive) : null;
 
   return (
     <div>
@@ -126,13 +131,17 @@ export function Pakete({ db, akt }) {
             <Card style={{ padding: 20 }}>
               <Rubrik style={{ marginBottom: 10 }}>Monatlicher Aufpreis</Rubrik>
               <div style={{ fontSize: 26, fontWeight: 300, letterSpacing: "-.03em", ...NUM }}>
-                {eur0(paketAufpreisSumme(m))}
+                {eur0(kosten.summe)}
               </div>
               <div style={{ fontSize: 12.5, color: C.dim, marginTop: 8, lineHeight: 1.55 }}>
                 Zusätzlich zur Grundgebühr und den Zugängen. Neue Buchungen werden ab dem Folgemonat
                 monatlich berechnet; Kündigungen wirken zum Monatsende. Im Pilotbetrieb und für noch
                 nicht regulär freigegebene Pakete werden keine Gebühren berechnet.
-                {m.tarif === "enterprise" && " Im Tarif Enterprise ist ein Branchenpaket inklusive (Summe oben vor Freiplatzabzug)."}
+                {tarifInklusive > 0 && (kosten.frei.length
+                  ? ` Im Tarif ${tarif.name} inklusive (bereits abgezogen): ${kosten.frei.map((x) => x.name).join(", ")}.`
+                  : ` Im Tarif ${tarif.name} ${tarifInklusive === 1
+                    ? "ist ein Branchenpaket inklusive (wird direkt abgezogen)."
+                    : `sind ${tarifInklusive} Branchenpakete inklusive (werden direkt abgezogen).`}`)}
               </div>
             </Card>
 

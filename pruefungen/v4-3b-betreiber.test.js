@@ -420,6 +420,50 @@ const NACHTRAG_KONSOLE_1213 = [
 /* WP-19.R (13.12.2026): Branchenempfehlung Rettungsdienst wie der Server (branchen.mjs: Paket „pflege“); nur eine Zeichenkette. */
 const NACHTRAG_RETTUNG = { datei: "src/ansichten/pakete.jsx", stellen: [['rettung: ["pflege"],', 'rettung: ["klinik"],']] };
 
+/* W37-INKLUSIV-GUARD-UND-PAKETE-NETTO (19.12.2026): tarifangepasster monatlicher Paketaufpreis (inkl.
+   Enterprise-Freiplatzabzug) und konkreter Inklusivpaket-Hinweis in pakete.jsx. Nur Logik und Text, kein Stil,
+   kein Radius, keine Farbe, kein Übergang. Rückwärts angewandt ergibt sich byte-gleich der Vorzustand vor W36. */
+const NACHTRAG_W37_PAKETE = {
+  datei: "src/ansichten/pakete.jsx",
+  stellen: [
+    [
+      'import { mandantPaketkosten, folgemonatsanfang, paketTag } from "../paketlogik.js";\n'
+      + 'import { paketKuendigung, paketGekuendigtZum } from "../../server/lib/paketstand.mjs";\n'
+      + 'import { preisversion, preisversionImMonat, tarifImMonat, tarifVon } from "../../server/lib/preise.mjs";\n',
+      'import { mandantPaketkosten, folgemonatsanfang, paketTag, paketAufpreisSumme } from "../paketlogik.js";\n'
+      + 'import { paketKuendigung, paketGekuendigtZum } from "../../server/lib/paketstand.mjs";\n',
+    ],
+    [
+      "  const m = db.mandanten.find((x) => x.id === gewaehlt);\n"
+      + "  const monat = m ? paketTag().slice(0, 7) : null;\n"
+      + "  const tarif = m && monat ? tarifVon(preisversion(preisversionImMonat(m, monat)), tarifImMonat(m, monat)) : null;\n"
+      + "  const tarifInklusive = tarif ? tarif.paketeInklusive || 0 : 0;\n"
+      + "  const kosten = m ? mandantPaketkosten(m, tarifInklusive) : null;\n",
+      "  const m = db.mandanten.find((x) => x.id === gewaehlt);\n",
+    ],
+    [
+      "                {eur0(kosten.summe)}\n"
+      + "              </div>\n"
+      + "              <div style={{ fontSize: 12.5, color: C.dim, marginTop: 8, lineHeight: 1.55 }}>\n"
+      + "                Zusätzlich zur Grundgebühr und den Zugängen. Neue Buchungen werden ab dem Folgemonat\n"
+      + "                monatlich berechnet; Kündigungen wirken zum Monatsende. Im Pilotbetrieb und für noch\n"
+      + "                nicht regulär freigegebene Pakete werden keine Gebühren berechnet.\n"
+      + "                {tarifInklusive > 0 && (kosten.frei.length\n"
+      + '                  ? ` Im Tarif ${tarif.name} inklusive (bereits abgezogen): ${kosten.frei.map((x) => x.name).join(", ")}.`\n'
+      + "                  : ` Im Tarif ${tarif.name} ${tarifInklusive === 1\n"
+      + '                    ? "ist ein Branchenpaket inklusive (wird direkt abgezogen)."\n'
+      + '                    : `sind ${tarifInklusive} Branchenpakete inklusive (werden direkt abgezogen).`}`)}\n',
+      "                {eur0(paketAufpreisSumme(m))}\n"
+      + "              </div>\n"
+      + "              <div style={{ fontSize: 12.5, color: C.dim, marginTop: 8, lineHeight: 1.55 }}>\n"
+      + "                Zusätzlich zur Grundgebühr und den Zugängen. Neue Buchungen werden ab dem Folgemonat\n"
+      + "                monatlich berechnet; Kündigungen wirken zum Monatsende. Im Pilotbetrieb und für noch\n"
+      + "                nicht regulär freigegebene Pakete werden keine Gebühren berechnet.\n"
+      + '                {m.tarif === "enterprise" && " Im Tarif Enterprise ist ein Branchenpaket inklusive (Summe oben vor Freiplatzabzug)."}\n',
+    ],
+  ],
+};
+
 /* W36-KUNDEN-UX-FIX (19.12.2026): Planer-Zugänge-Umlaut in mandantanlegen.jsx/mandantenrechner.jsx
    sowie eindeutiger Kundentext (statt „unter Zustand 5“) + Enterprise-Inklusivpaket-Hinweis in pakete.jsx.
    Nur Text, kein Stil, kein Radius, keine Farbe, kein Übergang. Rückwärts angewandt ergibt sich byte-gleich
@@ -538,6 +582,8 @@ function rueckgerechnet(datei) {
     return `borderRadius: ${s.alt}`;
   });
   if (datei === FARBE.datei) t = t.replace(FARBE.nachher, FARBE.vorher);
+  if (datei === NACHTRAG_W37_PAKETE.datei)
+    for (const [neu, alt] of NACHTRAG_W37_PAKETE.stellen) if (t.split(neu).length === 2) t = t.replace(neu, () => alt);
   if (datei === NACHTRAG_W36_PAKETE.datei)
     for (const [neu, alt] of NACHTRAG_W36_PAKETE.stellen) if (t.split(neu).length === 2) t = t.replace(neu, () => alt);
   if (datei === NACHTRAG_W33_PAKETE.datei)
