@@ -32,6 +32,7 @@
    ========================================================================== */
 import { modulAktiv, modulNurLesen, BRANCHENMODULE } from "./branchenmodule.mjs";
 import { REGELN_BRANCHEN, alsEinteilungsBefund } from "./branchenkatalog.mjs";
+import { pruefeRegel } from "./regelbaukasten.mjs";
 
 export const POSTEN_GRENZEN = Object.freeze({ objekte: 500, postenJeObjekt: 100, planEintraege: 200_000, tageSpanne: 731, sollMax: 99, textMax: 120, idMax: 60,
   /* Postenwechsel: höchstens so viele Abschnitte je Person und Tag (W13). */
@@ -85,8 +86,10 @@ function wechselFehler(w) {
   for (let i = 0; i < w.length; i += 1) {
     const a = w[i];
     if (!istObjekt(a)) return "Postenwechsel: jeder Abschnitt ist ein Datensatz.";
-    const felder = Object.keys(a).sort().join(",");
-    if (i === 0 ? felder !== "posten" : felder !== "ab,posten") return i === 0
+    const keys = Object.keys(a);
+    const ok = i === 0 ? (keys.length === 1 && keys[0] === "posten")
+      : (keys.length === 2 && ((keys[0] === "ab" && keys[1] === "posten") || (keys[0] === "posten" && keys[1] === "ab")));
+    if (!ok) return i === 0
       ? "Postenwechsel: der erste Abschnitt beginnt mit dem Dienst und hat nur einen Posten."
       : "Postenwechsel: jeder weitere Abschnitt hat genau Beginn (ab) und Posten.";
     if (!idOk(a.posten)) return "Postenwechsel: der Posten ist eine Kennung.";
@@ -363,13 +366,17 @@ export function postenPlanIndex(m) {
     dienstarten,
     qualifikationen,
     plan: istObjekt(m && m.postenPlan) ? m.postenPlan : null,
+    idSetCache: new WeakMap(),
     besetzungCache: new WeakMap(),
     besetzungBefundCache: new WeakMap(),
     wechselCache: new WeakMap(),
+    zeitraeumeCache: new WeakMap(),
+    rbCache: new Map(),
+    qualRegelCache: new Map(),
+    qualEvalCache: new Map(),
+    qualMissingCache: new Map(),
   };
 }
-
-const postenDerPerson = (m, pid, d) => (istObjekt(m && m.postenPlan) ? m.postenPlan[`${pid}|${d}`] : undefined);
 
 /**
  * Besetzung je Posten in einem Dienst an einem Tag, zeitanteilig ohne Doppelzählung (W6): Jede Person zählt zu jedem
@@ -383,46 +390,113 @@ const postenDerPerson = (m, pid, d) => (istObjekt(m && m.postenPlan) ? m.postenP
  * @param {any} da Dienstart oder deren Kennung
  * @param {any[]} personenImDienst
  */
-export function postenBesetzung(m, datum, da, personenImDienst) {
+export function postenBesetzung(m, datum, da, personenImDienst, zeitraeumeCache = null) {
   const dienst = dienstartVon(m, da);
   const f = dienstFenster(dienst);
   const ende = f ? f.dauer : 1;
-  /** @type {Map<string, { person: any, von: number, bis: number, teil: boolean }[]>} */
+  const dienstId = dienst && dienst.id !== undefined ? dienst.id : (istObjekt(da) ? da.id : da);
+  const plan = istObjekt(m && m.postenPlan) ? m.postenPlan : null;
+  /** @type {Map<string, { person: any, rang: number, von: number, bis: number, teil: boolean }[]>} */
   const segmente = new Map();
-  const personen = [];
+  /** @type {Map<string, boolean>} */
+  const hatTeilMap = new Map();
+  let pIdx = 0;
   const nichtBewertbar = [];
-  for (const x of liste(personenImDienst)) {
-    const w = postenDerPerson(m, x.id, datum);
-    if (w === undefined) continue;
-    personen.push(x.id);
-    const z = postenZeitraeume(w, dienst);
-    if (!z) { nichtBewertbar.push({ person: x.id, posten: postenIdsVon(w) }); continue; }
-    const teil = z.length > 1;
-    for (const s of z) {
-      const l = segmente.get(s.posten);
-      const e = { person: x.id, von: s.von, bis: Math.min(s.bis, ende), teil };
-      if (l) l.push(e); else segmente.set(s.posten, [e]);
+  if (plan && Array.isArray(personenImDienst)) {
+    for (let i = 0; i < personenImDienst.length; i += 1) {
+      const x = personenImDienst[i];
+      if (!istObjekt(x)) continue;
+      const w = plan[`${x.id}|${datum}`];
+      if (w === undefined) continue;
+      const rang = pIdx++;
+      if (typeof w === "string") {
+        if (!idOk(w)) { nichtBewertbar.push({ person: x.id, posten: [] }); continue; }
+        let l = segmente.get(w);
+        const e = { person: x.id, rang, von: 0, bis: ende, teil: false };
+        if (l) l.push(e); else { segmente.set(w, [e]); hatTeilMap.set(w, false); }
+        continue;
+      }
+      let z;
+      if (zeitraeumeCache && Array.isArray(w)) {
+        let byDienst = zeitraeumeCache.get(w);
+        if (!byDienst) { byDienst = new Map(); zeitraeumeCache.set(w, byDienst); }
+        z = byDienst.get(dienstId);
+        if (z === undefined) { z = postenZeitraeume(w, dienst); byDienst.set(dienstId, z); }
+      } else {
+        z = postenZeitraeume(w, dienst);
+      }
+      if (!z) { nichtBewertbar.push({ person: x.id, posten: postenIdsVon(w) }); continue; }
+      const teil = z.length > 1;
+      for (let j = 0; j < z.length; j += 1) {
+        const s = z[j];
+        const bis = s.bis < ende ? s.bis : ende;
+        let l = segmente.get(s.posten);
+        const e = { person: x.id, rang, von: s.von, bis, teil };
+        if (l) { l.push(e); if (teil) hatTeilMap.set(s.posten, true); }
+        else { segmente.set(s.posten, [e]); hatTeilMap.set(s.posten, teil); }
+      }
     }
   }
-  const rang = new Map(personen.map((p, i) => [p, i]));
-  const nachRang = (a, b) => rang.get(a) - rang.get(b);
   /** @type {Map<string, { ist: any[], min: number, alle: any[], einzeln: boolean, abschnitte: { person: any, von: string, bis: string }[] }>} */
   const aus = new Map();
   for (const [posten, segs] of segmente) {
-    const grenzen = [...new Set([0, ende, ...segs.flatMap((s) => [s.von, s.bis])])].filter((t) => t >= 0 && t <= ende).sort((a, b) => a - b);
+    if (!hatTeilMap.get(posten)) {
+      /* Schneller Exaktpfad: kein Postenwechsel auf diesem Posten — jeder Abschnitt deckt [0, ende). */
+      const ist = [];
+      const seen = segs.length > 8 ? new Set() : null;
+      for (let i = 0; i < segs.length; i += 1) {
+        const pid = segs[i].person;
+        if (seen) {
+          if (seen.has(pid)) continue;
+          seen.add(pid);
+          ist.push(pid);
+        } else {
+          let dup = false;
+          for (let j = 0; j < ist.length; j += 1) if (ist[j] === pid) { dup = true; break; }
+          if (!dup) ist.push(pid);
+        }
+      }
+      aus.set(posten, { ist, min: ist.length, alle: ist.slice(), einzeln: ist.length === 1, abschnitte: [] });
+      continue;
+    }
+    const gRaw = [0, ende];
     const delta = new Map();
-    for (const s of segs) { delta.set(s.von, (delta.get(s.von) || 0) + 1); delta.set(s.bis, (delta.get(s.bis) || 0) - 1); }
+    for (let i = 0; i < segs.length; i += 1) {
+      const s = segs[i];
+      if (s.von >= 0 && s.von <= ende) gRaw.push(s.von);
+      if (s.bis >= 0 && s.bis <= ende) gRaw.push(s.bis);
+      delta.set(s.von, (delta.get(s.von) || 0) + 1);
+      delta.set(s.bis, (delta.get(s.bis) || 0) - 1);
+    }
+    gRaw.sort((a, b) => a - b);
+    let gLen = 1;
+    for (let i = 1; i < gRaw.length; i += 1) {
+      if (gRaw[i] !== gRaw[gLen - 1]) gRaw[gLen++] = gRaw[i];
+    }
     let n = 0, min = Infinity, wo = 0, einzeln = false;
-    for (let i = 0; i + 1 < grenzen.length; i += 1) {
-      n += delta.get(grenzen[i]) || 0;
-      if (n < min) { min = n; wo = grenzen[i]; }
+    for (let i = 0; i + 1 < gLen; i += 1) {
+      n += delta.get(gRaw[i]) || 0;
+      if (n < min) { min = n; wo = gRaw[i]; }
       if (n === 1) einzeln = true;
     }
-    if (!Number.isFinite(min)) min = 0;
-    const ist = [...new Set(segs.filter((s) => s.von <= wo && s.bis > wo).map((s) => s.person))].sort(nachRang);
-    const alle = [...new Set(segs.map((s) => s.person))].sort(nachRang);
-    const abschnitte = segs.filter((s) => s.teil).sort((a, b) => a.von - b.von || nachRang(a.person, b.person))
-      .map((s) => ({ person: s.person, von: uhr(/** @type {any} */ (f).start + s.von), bis: uhr(/** @type {any} */ (f).start + s.bis) }));
+    const istSet = new Map();
+    const alleSet = new Map();
+    const teilSegs = [];
+    for (let i = 0; i < segs.length; i += 1) {
+      const s = segs[i];
+      if (!alleSet.has(s.person)) alleSet.set(s.person, s.rang);
+      if (s.von <= wo && s.bis > wo && !istSet.has(s.person)) istSet.set(s.person, s.rang);
+      if (s.teil) teilSegs.push(s);
+    }
+    const ist = [...istSet.keys()];
+    const alle = [...alleSet.keys()];
+    teilSegs.sort((a, b) => a.von - b.von || a.rang - b.rang);
+    const fStart = /** @type {any} */ (f).start;
+    const abschnitte = new Array(teilSegs.length);
+    for (let i = 0; i < teilSegs.length; i += 1) {
+      const s = teilSegs[i];
+      abschnitte[i] = { person: s.person, von: uhr(fStart + s.von), bis: uhr(fStart + s.bis) };
+    }
     aus.set(posten, { ist, min: ist.length, alle, einzeln, abschnitte });
   }
   return { nachPosten: aus, nichtBewertbar };
@@ -552,14 +626,18 @@ export function postenBefunde(m, da, d, person, personen, { auswerten, qualGuelt
       index.besetzungCache.set(personen, nachTagDienst);
     }
     besCacheKey = `${d}|${da.id}`;
-    let cached = nachTagDienst.get(besCacheKey);
-    if (!cached) {
-      const idSet = new Set();
+    let idSet = index.idSetCache.get(personen);
+    if (!idSet) {
+      idSet = new Set();
       for (let i = 0; i < personen.length; i += 1) {
         const x = personen[i];
         if (istObjekt(x)) idSet.add(x.id);
       }
-      cached = { idSet, bes: postenBesetzung(m, d, dienst || da, personen) };
+      index.idSetCache.set(personen, idSet);
+    }
+    let cached = nachTagDienst.get(besCacheKey);
+    if (!cached) {
+      cached = { idSet, bes: postenBesetzung(m, d, dienst || da, personen, index.zeitraeumeCache) };
       nachTagDienst.set(besCacheKey, cached);
     }
     if (cached.idSet.has(person.id)) {
@@ -601,7 +679,8 @@ export function postenBefunde(m, da, d, person, personen, { auswerten, qualGuelt
       } else {
         const bes = nachPosten.get(eintrag.posten.id);
         const ist = bes ? bes.ist : [];
-        const rb = { ...rbBasis, parameter: { anforderungen: [{ art: "anzahl", min: soll }] } };
+        let rb = index.rbCache.get(soll);
+        if (!rb) { rb = { ...rbBasis, parameter: { anforderungen: [{ art: "anzahl", min: soll }] } }; index.rbCache.set(soll, rb); }
         const istObjs = new Array(ist.length);
         for (let k = 0; k < ist.length; k += 1) istObjs[k] = { id: ist[k] };
         const eb = auswerten(rb, { personen: istObjs, datum: d });
@@ -628,21 +707,57 @@ export function postenBefunde(m, da, d, person, personen, { auswerten, qualGuelt
     }
 
     const quals = Array.isArray(eintrag.posten.qualifikationen) ? eintrag.posten.qualifikationen : [];
+    const istStandardAuswerten = index && auswerten === pruefeRegel;
     for (let j = 0; j < quals.length; j += 1) {
       const qid = quals[j];
       const q = qualMap ? qualMap.get(qid) : rawQuals.find((x) => x.id === qid);
-      const rq = { ...rqBasis, bezeichnung: `Qualifikation für ${wo}`,
-        parameter: { anforderungen: [{ art: "anzahlMit", merkmal: `qual:${qid}`, min: 1 }] } };
+      let rq;
+      const rk = index ? `${eintrag.posten.id}|${qid}` : "";
+      if (index) {
+        rq = index.qualRegelCache.get(rk);
+        if (!rq) {
+          rq = { ...rqBasis, bezeichnung: `Qualifikation für ${wo}`,
+            parameter: { anforderungen: [{ art: "anzahlMit", merkmal: `qual:${qid}`, min: 1 }] } };
+          index.qualRegelCache.set(rk, rq);
+        }
+      } else {
+        rq = { ...rqBasis, bezeichnung: `Qualifikation für ${wo}`,
+          parameter: { anforderungen: [{ art: "anzahlMit", merkmal: `qual:${qid}`, min: 1 }] } };
+      }
       if (!q) {
-        const b = alsEinteilungsBefund(rq, { zustand: "offen", text: `${wo}: Qualifikation „${String(qid).slice(0, 30)}" ist nicht bekannt — nicht bewertbar` });
-        if (b) aus.push(b);
+        if (index) {
+          let mb = index.qualMissingCache.get(rk);
+          if (mb === undefined) {
+            mb = alsEinteilungsBefund(rq, { zustand: "offen", text: `${wo}: Qualifikation „${String(qid).slice(0, 30)}" ist nicht bekannt — nicht bewertbar` });
+            index.qualMissingCache.set(rk, mb);
+          }
+          if (mb) aus.push(mb);
+        } else {
+          const b = alsEinteilungsBefund(rq, { zustand: "offen", text: `${wo}: Qualifikation „${String(qid).slice(0, 30)}" ist nicht bekannt — nicht bewertbar` });
+          if (b) aus.push(b);
+        }
         continue;
       }
-      const merkmale = qualGueltig(m, person, qid, heute) ? [`qual:${qid}`] : [];
-      const eq = auswerten(rq, { personen: [{ id: person.id, merkmale }], datum: d });
-      if (eq.status === "verletzt") {
-        const b = alsEinteilungsBefund(rq, { ...eq, text: `${q.name} fehlt oder ist abgelaufen — verlangt für ${wo}` });
-        if (b) aus.push(b);
+      const hatQual = !!qualGueltig(m, person, qid, heute);
+      if (istStandardAuswerten) {
+        const ek = `${rk}|${d}|${hatQual ? 1 : 0}`;
+        let eb = index.qualEvalCache.get(ek);
+        if (eb === undefined) {
+          const merkmale = hatQual ? [`qual:${qid}`] : [];
+          const eq = auswerten(rq, { personen: [{ id: person.id, merkmale }], datum: d });
+          eb = eq.status === "verletzt"
+            ? alsEinteilungsBefund(rq, { ...eq, text: `${q.name} fehlt oder ist abgelaufen — verlangt für ${wo}` })
+            : null;
+          index.qualEvalCache.set(ek, eb);
+        }
+        if (eb) aus.push(eb);
+      } else {
+        const merkmale = hatQual ? [`qual:${qid}`] : [];
+        const eq = auswerten(rq, { personen: [{ id: person.id, merkmale }], datum: d });
+        if (eq.status === "verletzt") {
+          const b = alsEinteilungsBefund(rq, { ...eq, text: `${q.name} fehlt oder ist abgelaufen — verlangt für ${wo}` });
+          if (b) aus.push(b);
+        }
       }
     }
   }

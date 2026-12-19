@@ -3,7 +3,8 @@ import { kuenftigerBeginn } from "../../server/lib/beschaeftigung.mjs";
 import { ALLE_STANDORTE, einheitenAmStandort, personAmStandort, urlaubskonto, stundenkonto, nachtJahr, mehrereStandorte, kontoSichtbar, sollStunden, abwesenheitAm, abwArt, nachweisLage } from "../lib/fachlogik.js";
 import { Kennzahlen } from "../gestalt/ansichten.jsx";
 import { KontobeginnHinweis } from "../komponenten/kontobeginn-hinweis.jsx";
-import { useState, useEffect, useMemo } from "react";
+import { useState, useEffect, useMemo, useCallback } from "react";
+import { useListenFenster, ListenFensterLeiste, LISTEN_SCHWELLE } from "../lib/listenfenster.js";
 import { heute, fKurz, MON as MONATE } from "../lib/datum.js";
 import { darf, krankRolle } from "../lib/berechtigung.js";
 /* W5: „Importieren“ nach derselben Regel wie /api/import (server/lib/import-recht.mjs), nicht nach der Betriebsmatrix. */
@@ -58,19 +59,38 @@ export function Personal({ sitz, ym, akt, oeffnePerson, standortId = ALLE_STANDO
 
   /* ANW-T03-2: Wer erst später eintritt, steht schon in der Liste (sonst wirkt er nicht angelegt und wird doppelt
      erfasst); Einheit und Standort gelten dann am Eintrittstag. */
-  const kuenftig = (p) => !eintrittFehlt(p) && !!kuenftigerBeginn(p, d0) && !p.austritt && p.status !== "gesperrt";
-  const stichtag = (p) => (kuenftig(p) ? kuenftigerBeginn(p, d0) : d0);
-  const gelistet = (p) => imDienst(p, d0) || !!p.austritt || eintrittFehlt(p) || kuenftig(p);
-  const eintrittText = (p) => (kuenftig(p) ? `Eintritt am ${kuenftigerBeginn(p, d0).split("-").reverse().join(".")}` : "");
+  const kuenftig = useCallback((p) => !eintrittFehlt(p) && !!kuenftigerBeginn(p, d0) && !p.austritt && p.status !== "gesperrt", [d0]);
+  const stichtag = useCallback((p) => (kuenftig(p) ? kuenftigerBeginn(p, d0) : d0), [kuenftig, d0]);
+  const gelistet = useCallback((p) => imDienst(p, d0) || !!p.austritt || eintrittFehlt(p) || kuenftig(p), [d0, kuenftig]);
+  const eintrittText = useCallback((p) => (kuenftig(p) ? `Eintritt am ${kuenftigerBeginn(p, d0).split("-").reverse().join(".")}` : ""), [kuenftig, d0]);
+
+  /* O(1)-Nachschlage-Maps statt O(N·E) / O(N·Q) inside Render-Schleifen. */
+  const einheitMap = useMemo(() => new Map((m.einheiten || []).map((x) => [x.id, x])), [m.einheiten]);
+  const qualiMap = useMemo(() => new Map((m.qualifikationen || []).map((x) => [x.id, x])), [m.qualifikationen]);
+  const meineVergebbaren = useMemo(
+    () => (darf(sitz, "staff.edit") ? vergebbareRollen(krankRolle(sitz) === "kunde" ? "leitung" : krankRolle(sitz)) : []),
+    [sitz]
+  );
+
+  /* Bestandskennzahlen einmalig memoisieren (statt mehrfachem Filter auf 500–5000 MA je Render). */
+  const anzahlImDienst = useMemo(() => m.personen.filter((p) => imDienst(p, d0)).length, [m.personen, d0]);
+  const gelistetePersonen = useMemo(() => m.personen.filter(gelistet), [m.personen, gelistet]);
+  const anzahlAktiveGelistet = useMemo(() => gelistetePersonen.filter((p) => !p.austritt).length, [gelistetePersonen]);
 
   /* Datenreview PR #130 (1): Ohne Eintritt ist eine Person an keinem Tag im Dienst — sie bleibt trotzdem in
-     der Liste (sonst wäre sie unauffindbar und ihr Eintritt nicht nachzutragen). */
-  const zeilen = useMemo(() => m.personen
-    .filter(gelistet)
-    .filter((p) => personAmStandort(m, p, standortId, stichtag(p)))
-    .filter((p) => filter === "alle" ? true : filter === "aus" ? !!p.austritt : einheitAm(p, stichtag(p)) === filter)
-    .filter((p) => such ? `${p.vorname} ${p.nachname}`.toLowerCase().includes(such.toLowerCase()) : true)
-    .map((p) => ({ p, url: urlaubskonto(m, p, jahr), kto: stundenkonto(m, p, ym), nacht: nachtJahr(m, p, jahr) })), [m, filter, such, ym, standortId]);
+     der Liste (sonst wäre sie unauffindbar und ihr Eintritt nicht nachzutragen).
+     Performance 2027: Filtern zuerst, teure Kontenberechnung (urlaubskonto/stundenkonto/nachtJahr) nur für das sichtbare Fenster. */
+  const gefiltert = useMemo(() => {
+    const s = such.trim().toLowerCase();
+    return gelistetePersonen
+      .filter((p) => personAmStandort(m, p, standortId, stichtag(p)))
+      .filter((p) => filter === "alle" ? true : filter === "aus" ? !!p.austritt : einheitAm(p, stichtag(p)) === filter)
+      .filter((p) => (s ? `${p.vorname} ${p.nachname}`.toLowerCase().includes(s) : true));
+  }, [m, gelistetePersonen, filter, such, standortId, stichtag]);
+  const fenster = useListenFenster(gefiltert.length, LISTEN_SCHWELLE, `${standortId}|${filter}|${such}`);
+  const zeilen = useMemo(() => gefiltert.slice(0, fenster.zeigen)
+    .map((p) => ({ p, url: urlaubskonto(m, p, jahr), kto: stundenkonto(m, p, ym), nacht: nachtJahr(m, p, jahr) })),
+  [m, gefiltert, fenster.zeigen, jahr, ym]);
 
   /* Kennzahlreihe (Referenz 22) — nur aus vorhandenen Daten, über die Personen im Bestand am gewählten Standort.
      Stunden nur, wo die Konten sichtbar sind (kontoSichtbar, wie in der Tabelle); sonst fehlen die Karten. */
@@ -83,8 +103,9 @@ export function Personal({ sitz, ym, akt, oeffnePerson, standortId = ALLE_STANDO
     const arten = {};
     for (const a of abw) { const l = abwArt(a.art).label; arten[l] = (arten[l] || 0) + 1; }
     const ids = new Set(bestand.map((p) => p.id));
-    const bald = nachweisLage(m).bald.filter((x) => ids.has(x.person.id)).length;
-    const ab = nachweisLage(m).abgelaufen.filter((x) => ids.has(x.person.id)).length;
+    const nl = nachweisLage(m);
+    const bald = nl.bald.filter((x) => ids.has(x.person.id)).length;
+    const ab = nl.abgelaufen.filter((x) => ids.has(x.person.id)).length;
     return { mitKonto: mitKonto.length, soll, plus, abw: abw.length, arten, bald, ab };
   }, [m, ym, standortId, zeigt, sitz, d0]);
 
@@ -100,7 +121,7 @@ export function Personal({ sitz, ym, akt, oeffnePerson, standortId = ALLE_STANDO
           seit der Umstellung auf den Standortpreis nicht mehr — zwei
           Zeilen tiefer steht `preisWirkung = () => 0`. Eine Oberfläche,
           die Kosten androht, die es nicht gibt, kostet Vertrauen. */}
-      <H1 sub={`${zahl(m.personen.filter((p) => imDienst(p, d0)).length)} Personen im Bestand.`
+      <H1 sub={`${zahl(anzahlImDienst)} Personen im Bestand.`
         + (mehrereStandorte(m) && standortId !== ALLE_STANDORTE
           ? ` Angezeigt wird ${((m.standorte || []).find((s) => s.id === standortId) || {}).name}.` : "")}
         right={<div style={{ display: "flex", gap: 10, alignItems: "center", flexWrap: "wrap" }}>
@@ -125,9 +146,9 @@ export function Personal({ sitz, ym, akt, oeffnePerson, standortId = ALLE_STANDO
           sub: `auf ${kennzahlen.plus.length} Personen` },
       ]} />
       {kennzahlen.mitKonto > 0 && <KontobeginnHinweis sitz={sitz} akt={akt} ym={ym} />}
-      <UrlaubsfristenUebersicht sitz={sitz} m={m} personen={zeilen.map((z) => z.p)} akt={akt} oeffnePerson={oeffnePerson} />
+      <UrlaubsfristenUebersicht sitz={sitz} m={m} personen={gefiltert} akt={akt} oeffnePerson={oeffnePerson} />
 
-      {darf(sitz, "staff.edit") && m.personen.filter((p) => !p.austritt && gelistet(p)).length <= 1 && (
+      {darf(sitz, "staff.edit") && anzahlAktiveGelistet <= 1 && (
         <Card style={{ padding: 28, marginBottom: 22 }}>
           <Rubrik>Erster Schritt</Rubrik>
           <div style={{ fontSize: 23, fontWeight: 300, letterSpacing: "-.03em", margin: "10px 0 8px" }}>
@@ -168,10 +189,10 @@ export function Personal({ sitz, ym, akt, oeffnePerson, standortId = ALLE_STANDO
           { id: "aus", label: "Ausgetreten" }]} /></div>
       </Filterleiste>
 
-      {ansicht === "karten" ? (
+      {ansicht === "karten" ? (<>
         <div className="personenraster">
           {zeilen.map(({ p, url, kto }) => {
-            const e = m.einheiten.find((x) => x.id === einheitAm(p, stichtag(p)));
+            const e = einheitMap.get(einheitAm(p, stichtag(p)));
             const konto = zeigt && kontoSichtbar(sitz, p);
             return (
               <div key={p.id} className="karte kachel-karte karte-hover" {...klickbar(() => oeffnePerson(p.id))} style={{ cursor: "pointer" }}>
@@ -185,7 +206,7 @@ export function Personal({ sitz, ym, akt, oeffnePerson, standortId = ALLE_STANDO
                 </div>
                 <div style={{ fontSize: 13, color: e ? lesbar(e.farbe) : C.dimmer }}>{e ? e.name : "—"}</div>
                 <div style={{ display: "flex", gap: 5, flexWrap: "wrap" }}>
-                  {(p.qualifikationen || []).map((qid) => { const qq = (m.qualifikationen || []).find((x) => x.id === qid);
+                  {(p.qualifikationen || []).map((qid) => { const qq = qualiMap.get(qid);
                     return qq ? <Pill key={qid} size="sm">{qq.kurz}</Pill> : null; })}</div>
                 {konto && (
                   <div className="kachel-karte-werte">
@@ -195,14 +216,15 @@ export function Personal({ sitz, ym, akt, oeffnePerson, standortId = ALLE_STANDO
               </div>);
           })}
         </div>
-      ) : (
+        <ListenFensterLeiste fenster={fenster} gesamt={gefiltert.length} einheit="Personen" />
+      </>) : (
       <Card>
         <Scrollbereich label="Personal, Tabelle mit Zugangsart, Qualifikationen und Konten">
         <table style={{ borderCollapse: "collapse", width: "100%", minWidth: 980 }}>
           <thead><tr>{["Person", m.einheitLabel, "Zugangsart", "Qualifikationen", "Resturlaub", "Stundenkonto", `Nacht ${jahr}`, ""].map((h, i) => (
             <th key={i} scope="col" style={{ textAlign: i > 3 ? "right" : "left", padding: "14px 18px", borderBottom: `1px solid ${C.lineSoft}` }}><Lab>{h || <span className="nurLeser">Aktionen</span>}</Lab></th>))}</tr></thead>
           <tbody>{zeilen.map(({ p, url, kto, nacht }) => {
-            const e = m.einheiten.find((x) => x.id === einheitAm(p, stichtag(p)));
+            const e = einheitMap.get(einheitAm(p, stichtag(p)));
             const r = rolle(p.rolle);
             return (<tr key={p.id} className="row">
               {/* WP-40 (WCAG 2.5.3): kein eigener Name; die Zelle heißt, was sichtbar in ihr steht (Name, Funktion). */}
@@ -224,8 +246,7 @@ export function Personal({ sitz, ym, akt, oeffnePerson, standortId = ALLE_STANDO
                     hier steht es, damit niemand eine Auswahl trifft, die
                     danach mit einer Fehlermeldung zurückkommt. */}
                 {(() => {
-                  const meine = darf(sitz, "staff.edit") ? vergebbareRollen(krankRolle(sitz) === "kunde" ? "leitung" : krankRolle(sitz)) : [];
-                  const darfIch = meine.includes(p.rolle) || !meine.length ? meine : [];
+                  const darfIch = meineVergebbaren.includes(p.rolle) || !meineVergebbaren.length ? meineVergebbaren : [];
                   return darfIch.length ? (
                     <Sel value={p.rolle} onChange={(ev) => akt.setzeRolle(p.id, ev.target.value)} style={{ width: 180 }}
                       aria-label={`Rolle von ${[p.vorname, p.nachname].filter(Boolean).join(" ")}`}>
@@ -233,7 +254,7 @@ export function Personal({ sitz, ym, akt, oeffnePerson, standortId = ALLE_STANDO
                         .map((x) => <option key={x.id} value={x.id}>{rollenName(m, x.id)}</option>)}</Sel>
                   ) : (<>
                     <Pill size="sm">{rollenName(m, p.rolle)}</Pill>
-                    {meine.length > 0 && (
+                    {meineVergebbaren.length > 0 && (
                       <div style={{ fontSize: 11, color: C.dimmer, marginTop: 4 }}>
                         Diese Rolle liegt nicht unterhalb deiner eigenen.</div>)}
                   </>);
@@ -242,7 +263,7 @@ export function Personal({ sitz, ym, akt, oeffnePerson, standortId = ALLE_STANDO
                   {r.berechnet ? (preisWirkung(p.rolle) === 0 ? "im Tarif enthalten" : `${eur(preisWirkung(p.rolle))} je Monat`) : "kostenfrei"}</div></td>
               <td style={{ padding: "13px 18px", borderBottom: `1px solid ${C.lineSoft}` }}>
                 <div style={{ display: "flex", gap: 5, flexWrap: "wrap" }}>
-                  {(p.qualifikationen || []).map((qid) => { const qq = (m.qualifikationen || []).find((x) => x.id === qid);
+                  {(p.qualifikationen || []).map((qid) => { const qq = qualiMap.get(qid);
                     return qq ? <Pill key={qid} size="sm">{qq.kurz}</Pill> : null; })}</div></td>
               {zeigt && kontoSichtbar(sitz, p) ? (<>
                 <td style={{ padding: "13px 18px", borderBottom: `1px solid ${C.lineSoft}`, textAlign: "right" }}>
@@ -260,12 +281,13 @@ export function Personal({ sitz, ym, akt, oeffnePerson, standortId = ALLE_STANDO
             </tr>); })}</tbody>
         </table>
         </Scrollbereich>
+        <ListenFensterLeiste fenster={fenster} gesamt={gefiltert.length} einheit="Personen" />
       </Card>)}
 
       {darf(sitz, "staff.edit") && (
         <Fussleiste>
           <span style={{ fontSize: 13.5, color: C.dim, flex: 1, minWidth: 130 }}>
-            {zeilen.length} von {m.personen.filter(gelistet).length} angezeigt</span>
+            {zeilen.length} von {gelistetePersonen.length} angezeigt</span>
           {importErlaubt(sitz) && <Btn onClick={akt.oeffneImport}>Importieren</Btn>}
           <Btn kind="primary" onClick={() => setNeu(true)}>Person hinzufügen</Btn>
         </Fussleiste>)}

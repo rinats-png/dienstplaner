@@ -422,6 +422,182 @@ export function planbefundeNeu(vorher, p, d, da, leisten, stand, merk) {
   return null;
 }
 
+/** Erstellt einmaligen Schnappschuss-Index für schnelle wiederholte ersatzZaehlen()-Läufe (z. B. belastbarkeit). */
+export function erstelleErsatzIndex(m) {
+  const abwMap = m && m.abweichungen;
+  const abwByPerson = new Map();
+  if (abwMap && typeof abwMap === "object") {
+    for (const k in abwMap) {
+      if (!Object.prototype.hasOwnProperty.call(abwMap, k)) continue;
+      const sep = k.lastIndexOf("|");
+      if (sep <= 0) continue;
+      const pid = k.slice(0, sep);
+      const tag = k.slice(sep + 1);
+      let pm = abwByPerson.get(pid);
+      if (!pm) { pm = new Map(); abwByPerson.set(pid, pm); }
+      pm.set(tag, abwMap[k]);
+    }
+  }
+  const absByPerson = new Map();
+  const abws = Array.isArray(m && m.abwesenheiten) ? m.abwesenheiten : [];
+  for (let i = 0; i < abws.length; i += 1) {
+    const a = abws[i];
+    if (!a) continue;
+    let l = absByPerson.get(a.personId);
+    if (!l) { l = []; absByPerson.set(a.personId, l); }
+    l.push(a);
+  }
+  const hatPosten = Array.isArray(m && m.dienstarten) && m.dienstarten.some((x) => x && x.posten && x.quelle);
+  const hatFolge = !!(m && m.zyklus && Array.isArray(m.zyklus.tage) && m.zyklus.tage.length && typeof m.anker === "string");
+  const rw = m && m.einstellungen && m.einstellungen.regelwerte;
+  const hatBranchenRegelwerte = !!(rw && typeof rw === "object" && Object.keys(rw).length > 0);
+  const hatVorgaben = vorgabenUeberGrenze(m).wirkend > 0;
+  const sicht = (m && m.sichtEntwuerfe) || null;
+  const anh = anheftungenLesen(m);
+  const daById = new Map();
+  const das = Array.isArray(m && m.dienstarten) ? m.dienstarten : [];
+  for (let i = 0; i < das.length; i += 1) if (das[i]) daById.set(das[i].id, das[i]);
+  return { abwByPerson, absByPerson, hatPosten, hatFolge, hatBranchenRegelwerte, hatVorgaben, sicht, anh, daById,
+    hatFreeze: !!(m && m.istEingefroren && typeof m.istEingefroren === "object" && Object.keys(m.istEingefroren).length > 0) };
+}
+
+export function ersatzZaehlen(m, d, dienstId, opt) {
+  const vorgabenBudget = (opt && opt.vorgabenBudget) || neuesVorgabenBudget();
+  const vorgabenAutomatisch = !!(opt && opt.vorgabenAutomatisch);
+  const nachtraege = (opt && opt.nachtraege) || undefined;
+  const idx = (opt && opt.idx) || null;
+  const da = idx ? idx.daById.get(dienstId) : m.dienstarten.find((x) => x.id === dienstId);
+  if (!da) return 0;
+  const anh = idx ? idx.anh : anheftungenLesen(m);
+  const rw = !idx && m.einstellungen && m.einstellungen.regelwerte;
+  const hatBranchenRegelwerte = idx ? idx.hatBranchenRegelwerte : !!(rw && typeof rw === "object" && Object.keys(rw).length > 0);
+  const hatVorgaben = idx ? idx.hatVorgaben : vorgabenUeberGrenze(m).wirkend > 0;
+  const hatPosten = idx ? idx.hatPosten : (Array.isArray(m.dienstarten) && m.dienstarten.some((x) => x && x.posten && x.quelle));
+  const sicht = idx ? idx.sicht : (m.sichtEntwuerfe || null);
+  const hatFreeze = idx ? idx.hatFreeze : !!(m && m.istEingefroren && typeof m.istEingefroren === "object" && Object.keys(m.istEingefroren).length > 0);
+  const abwByPerson = idx ? idx.abwByPerson : null;
+  const absByPerson = idx ? idx.absByPerson : null;
+  const hatWirkung = schichtmodellWirkungAm(d, m);
+  const maxFolge = m.einstellungen.maxFolge;
+  const personenListe = m.personen;
+  const vorTage = new Array(maxFolge + 1);
+  for (let k = 0; k <= maxFolge; k += 1) vorTage[k] = addDays(d, -(k + 1));
+  const dienstAmPerson = (x, t) => personTag(m, x, t).dienstId || null;
+  const alleinOhnePartner = (x, t, daId) => {
+    const b = besetzung(m, t)[daId];
+    return !(b ? b.personen : []).some((y) => y.id !== x.id && !einschr(y).keinAlleindienst);
+  };
+  const eingefroren = hatFreeze ? (x, t) => eingefrorenerTag(m, x, t) !== undefined : () => false;
+  const heuteTag = heute();
+  const wt = dow(d);
+  let anzahl = 0;
+  for (let i = 0; i < personenListe.length; i += 1) {
+    const p = personenListe[i];
+    const pid = String(p.id);
+    const abwVonP = abwByPerson ? (abwByPerson.get(pid) || null) : null;
+    const hatZug = Array.isArray(p.zugehoerigkeit) && p.zugehoerigkeit.length > 0;
+    const kannFast = !!(abwByPerson && !hatPosten && !hatWirkung && !sicht && !hatZug && !p.sichtEntwuerfe);
+    if (kannFast) {
+      if (p.imSchichtdienst === false) continue;
+      if (anheftungSperrt(anh, p.id, d)) continue;
+      if (!imDienst(p, d)) continue;
+      const pAbs = absByPerson.get(p.id);
+      if (pAbs) {
+        let abwesend = false;
+        for (let aIdx = 0; aIdx < pAbs.length; aIdx += 1) {
+          const a = pAbs[aIdx];
+          if (a.von <= d && a.bis >= d) { abwesend = true; break; }
+        }
+        if (abwesend) continue;
+      }
+      if (abwVonP) {
+        const ab = abwVonP.get(d);
+        if (ab !== undefined && ab !== "-") continue;
+      }
+      if (!hatVorgaben) {
+        if (!verfuegbarFuer(p, d, da)) continue;
+        const tz = p.teilzeit;
+        if (tz && tz.aktiv && tz.modus === "wochentage" && !(tz.wochentage || []).includes(wt)) continue;
+        if (abwVonP) {
+          let lauf = 0;
+          for (let k = 0; k <= maxFolge; k += 1) {
+            const ab = abwVonP.get(vorTage[k]);
+            if (ab !== undefined && ab !== "-") lauf += 1; else break;
+          }
+          if (lauf >= maxFolge) continue;
+        }
+        const fastDienstAm = (_x, t) => {
+          if (!abwVonP) return null;
+          const ab = abwVonP.get(t);
+          if (ab === undefined || ab === "-") return null;
+          if (pAbs) {
+            for (let aIdx = 0; aIdx < pAbs.length; aIdx += 1) {
+              const a = pAbs[aIdx];
+              if (a.von <= t && a.bis >= t) return null;
+            }
+          }
+          return ab;
+        };
+        const fachOpt = {
+          dienstAm: fastDienstAm,
+          alleinOhnePartner,
+          heute: heuteTag,
+          eingefroren,
+          ...(hatBranchenRegelwerte ? { branchen: { personenImDienst: (t, daId) => {
+            const l = ((besetzung(m, t) || {})[daId] || { personen: [] }).personen;
+            return l.some((y) => y.id === p.id) ? l : [...l, p];
+          }, ...(nachtraege ? { nachtraege } : {}) } } : {}),
+        };
+        const fach = einteilungsBefunde(m, p, da, d, fachOpt);
+        let blockiert = false;
+        for (let j = 0; j < fach.length; j += 1) {
+          if (hindertVorschlag(fach[j])) { blockiert = true; break; }
+        }
+        if (!blockiert) anzahl += 1;
+        continue;
+      }
+    }
+    if (personTag(m, p, d).dienstId) continue;
+    if (!hatVorgaben) {
+      if (p.imSchichtdienst === false) continue;
+      if (anheftungSperrt(anh, p.id, d)) continue;
+      if (!imDienst(p, d)) continue;
+      if (abwesenheitAm(m, p.id, d)) continue;
+      if (!verfuegbarFuer(p, d, da)) continue;
+      const tz = p.teilzeit;
+      if (tz && tz.aktiv && tz.modus === "wochentage" && !(tz.wochentage || []).includes(wt)) continue;
+      let lauf = 0;
+      for (let k = 0; k <= maxFolge; k += 1) {
+        if (personTag(m, p, vorTage[k]).dienstId) lauf += 1; else break;
+      }
+      if (lauf >= maxFolge) continue;
+      const fachOpt = {
+        dienstAm: dienstAmPerson,
+        alleinOhnePartner,
+        heute: heuteTag,
+        eingefroren,
+        ...(hatBranchenRegelwerte ? { branchen: { personenImDienst: (t, daId) => {
+          const l = ((besetzung(m, t) || {})[daId] || { personen: [] }).personen;
+          return l.some((y) => y.id === p.id) ? l : [...l, p];
+        }, ...(nachtraege ? { nachtraege } : {}) } } : {}),
+      };
+      const fach = einteilungsBefunde(m, p, da, d, fachOpt);
+      let blockiert = false;
+      for (let j = 0; j < fach.length; j += 1) {
+        if (hindertVorschlag(fach[j])) { blockiert = true; break; }
+      }
+      if (!blockiert) anzahl += 1;
+      continue;
+    }
+    const bef = hindernisBefunde(m, p, d, da, { vorgabenBudget, vorgabenAutomatisch, nachtraege });
+    if (bef.some(hindertVorschlag)) continue;
+    if (anheftungSperrt(anh, p.id, d)) continue;
+    if (p.imSchichtdienst === false) continue;
+    anzahl += 1;
+  }
+  return anzahl;
+}
+
 /**
  * Ersatzsuche für einen unterbesetzten Dienst.
  * Sortiert nach Eignung: Qualifikation, Stundenkonto im Minus, Belastungsausgleich.

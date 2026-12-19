@@ -1,6 +1,6 @@
 /* WP-39: aus src/App.jsx herausgeloest (Text unveraendert). */
 import { useState, useMemo, Fragment } from "react";
-import { einheitAm, einheitenImZeitraum, einheitDienst, abweichendVomBetriebsmodell } from "../../server/lib/fachpruefung.mjs";
+import { einheitAm, einheitenImZeitraum, einheitDienst, abweichendVomBetriebsmodell, imDienst, schichtmodellWirkungAm } from "../../server/lib/fachpruefung.mjs";
 import { schichtmodellHinweis } from "../lib/schichtmodell-schalter.js";
 import { pad, pISO, dow, dim_, dauer } from "../regelwerk.js";
 import { C } from "../farben.js";
@@ -20,10 +20,11 @@ import { Anheftungen } from "./anheftungen.jsx";
 import { PlanerVerteilung } from "./planer-steuerung.jsx";
 import { PlanerVorschlag } from "./planer-vorschlag.jsx"; import { PlanGutachten } from "./intelligence/Gutachten.jsx";
 import { PlanerVerbessern } from "../komponenten/planer-verbessern.jsx";
-import { Personenzeilen, personenDerEinheit, stundenSichtbar } from "./monatsplan-personen.jsx";
+import { Personenzeilen, personenSichtbar, stundenSichtbar } from "./monatsplan-personen.jsx";
+import { useListenFenster, ListenFensterLeiste } from "../lib/listenfenster.js";
 import { PLANER_AN } from "../../server/lib/engine/planer.mjs";
 import { Standortwahl, Standortleiste } from "../ui/leisten.jsx"; import { PlanGlas, SchichtChip } from "../crystal15/PlanGlas.jsx";
-import { aktive, aktiveImZeitraum, abwesenheitAm, besetzung, teamAuslastung, ALLE_STANDORTE, einheitenAmStandort, sollAnzeige, besetztText, BEDARF_OFFEN_TEXT } from "../lib/fachlogik.js";
+import { aktiveImZeitraum, besetzung, teamAuslastung, ALLE_STANDORTE, einheitenAmStandort, sollAnzeige, besetztText, BEDARF_OFFEN_TEXT } from "../lib/fachlogik.js";
 import { darf } from "../lib/berechtigung.js";
 import { anzahlWort } from "../lib/rollen.js";
 import { zelleBedienbar } from "../ui/raster.js";
@@ -47,27 +48,102 @@ export function Monatsplan({ sitz, ym, setYm, oeffneTag, akt, schmal,
   /* Design-Abgleich 08 (W3): Personenzeilen unter den Gruppenzeilen, ab 1440 px an (monatsplan-personen.jsx). */
   const [personen, setPersonen] = useState(() => typeof window !== "undefined" && !!window.matchMedia && window.matchMedia("(min-width: 1440px)").matches);
   const m = sitz.mandant;
-  const dienstarten = Array.isArray(m.dienstarten) ? m.dienstarten : [];
+  const dienstarten = useMemo(() => (Array.isArray(m.dienstarten) ? m.dienstarten : []), [m.dienstarten]);
   const [y, mo] = ym.split("-").map(Number);
   const n = dim_(y, mo - 1);
-  const tage = Array.from({ length: n }, (_, i) => `${ym}-${pad(i + 1)}`);
-  const map = Object.fromEntries(dienstarten.map((d) => [d.id, d]));
+  const tage = useMemo(() => Array.from({ length: n }, (_, i) => `${ym}-${pad(i + 1)}`), [ym, n]);
+  const map = useMemo(() => Object.fromEntries(dienstarten.map((d) => [d.id, d])), [dienstarten]);
   const d0 = heute();
-  const bes = useMemo(() => Object.fromEntries(tage.map((d) => [d, besetzung(m, d)])), [m, ym]);
+  const bes = useMemo(() => Object.fromEntries(tage.map((d) => [d, besetzung(m, d)])), [m, tage]);
   const shift = (k) => { const d = new Date(y, mo - 1 + k, 1); setYm(`${d.getFullYear()}-${pad(d.getMonth() + 1)}`); };
-  const lage = useMemo(() => monatsLage(m, tage, bes), [m, ym, bes]);
-  const ta = useMemo(() => teamAuslastung(m, ym, tage[0], standortId), [m, ym, standortId]);
+  const lage = useMemo(() => monatsLage(m, tage, bes), [m, tage, bes]);
+  const lageMap = useMemo(() => new Map(lage.tage.map((x) => [x.datum, x])), [lage.tage]);
+  const ta = useMemo(() => teamAuslastung(m, ym, tage[0], standortId), [m, ym, tage, standortId]);
   /* Nur die Einheiten des gewählten Standorts erscheinen im Raster. Die
      Besetzungszeilen darunter bleiben, wie sie sind — eine Dienstart ist
      eine Eigenschaft des Betriebs, nicht eines Hauses. */
-  const einheiten = einheitenAmStandort(m, standortId) || [];
+  const einheiten = useMemo(() => einheitenAmStandort(m, standortId) || [], [m, standortId]);
+  /* Performance 2027: Personenanzahl, Personengruppierung je Einheit und Abwesende je Tag/Einheit
+     in einem einzigen Durchlauf (O(N + A) statt O(E × 31 × N)). */
+  const { personenJeEinheit, leuteJeEinheit, abwesendJeTagEinheit } = useMemo(() => {
+    const von = tage[0], bis = tage[tage.length - 1];
+    const pje = new Map();
+    const lje = new Map();
+    const aktMonat = aktiveImZeitraum(m, von, bis);
+    for (let i = 0; i < aktMonat.length; i += 1) {
+      const p = aktMonat[i];
+      const eids = einheitenImZeitraum(p, von, bis);
+      for (let j = 0; j < eids.length; j += 1) {
+        const id = eids[j];
+        pje.set(id, (pje.get(id) || 0) + 1);
+        if (p.sichtbereich !== "fremd" && personenSichtbar(sitz, id)) {
+          let l = lje.get(id);
+          if (!l) { l = []; lje.set(id, l); }
+          l.push(p);
+        }
+      }
+    }
+    const ate = new Map();
+    const abws = Array.isArray(m.abwesenheiten) ? m.abwesenheiten : [];
+    if (abws.length) {
+      const personById = new Map();
+      const alleP = Array.isArray(m.personen) ? m.personen : [];
+      for (let i = 0; i < alleP.length; i += 1) {
+        const p = alleP[i];
+        if (p && !personById.has(p.id)) personById.set(p.id, p);
+      }
+      const gesehen = new Set();
+      for (let i = 0; i < abws.length; i += 1) {
+        const a = abws[i];
+        if (!a || !a.von || !a.bis || a.bis < von || a.von > bis) continue;
+        const p = personById.get(a.personId);
+        if (!p) continue;
+        for (let ti = 0; ti < tage.length; ti += 1) {
+          const d = tage[ti];
+          if (d < a.von || d > a.bis || !imDienst(p, d)) continue;
+          const pk = `${p.id}|${d}`;
+          if (gesehen.has(pk)) continue;
+          gesehen.add(pk);
+          const eid = einheitAm(p, d);
+          if (!eid) continue;
+          const key = `${eid}|${d}`;
+          ate.set(key, (ate.get(key) || 0) + 1);
+        }
+      }
+    }
+    return { personenJeEinheit: pje, leuteJeEinheit: lje, abwesendJeTagEinheit: ate };
+  }, [m, sitz, tage]);
   const suchbegriff = suche.trim().toLowerCase();
-  const sichtbareEinheiten = einheiten.map((e) => ({ e, gruppeTrifft: e.name.toLowerCase().includes(suchbegriff) }))
-    .map(({ e, gruppeTrifft }) => ({ e, gruppeTrifft, leute: personen ? personenDerEinheit(m, sitz, e, tage, gruppeTrifft ? "" : suche) : [] }))
-    .filter(({ gruppeTrifft, leute }) => !suchbegriff || gruppeTrifft || leute.length);
-  const sichtbareDienstarten = dienstarten.filter((da) => (!filterDienst || da.id === filterDienst)
+  const sichtbareEinheiten = useMemo(() => einheiten.map((e) => ({ e, gruppeTrifft: e.name.toLowerCase().includes(suchbegriff) }))
+    .map(({ e, gruppeTrifft }) => {
+      if (!personen) return { e, gruppeTrifft, leute: [] };
+      const basis = leuteJeEinheit.get(e.id) || [];
+      if (!suchbegriff || gruppeTrifft) return { e, gruppeTrifft, leute: basis };
+      const leute = basis.filter((p) => `${p.vorname} ${p.nachname} ${p.funktion || ""}`.toLowerCase().includes(suchbegriff));
+      return { e, gruppeTrifft, leute };
+    })
+    .filter(({ gruppeTrifft, leute }) => !suchbegriff || gruppeTrifft || leute.length),
+  [einheiten, suchbegriff, personen, leuteJeEinheit]);
+  const gesamtPersonenzeilen = useMemo(() => (personen ? sichtbareEinheiten.reduce((s, x) => s + x.leute.length, 0) : 0), [personen, sichtbareEinheiten]);
+  const zeilenFenster = useListenFenster(gesamtPersonenzeilen, 60, `${ym}|${standortId}|${suche}|${personen}`);
+  const gerenderteEinheiten = useMemo(() => {
+    if (!personen || !zeilenFenster.hatMehr) return sichtbareEinheiten;
+    let rest = zeilenFenster.zeigen;
+    return sichtbareEinheiten.map((x) => {
+      if (rest <= 0) return { ...x, leute: [] };
+      if (x.leute.length <= rest) { rest -= x.leute.length; return x; }
+      const teil = x.leute.slice(0, rest);
+      rest = 0;
+      return { ...x, leute: teil };
+    });
+  }, [personen, zeilenFenster.hatMehr, zeilenFenster.zeigen, sichtbareEinheiten]);
+  const hatSchichtmodellWirkung = useMemo(
+    () => !!(tage.length && (schichtmodellWirkungAm(tage[0], m) || schichtmodellWirkungAm(tage[tage.length - 1], m))),
+    [m, tage],
+  );
+  const sichtbareDienstarten = useMemo(() => dienstarten.filter((da) => (!filterDienst || da.id === filterDienst)
     && (!suchbegriff || da.name.toLowerCase().includes(suchbegriff)
-      || da.kurz.toLowerCase().includes(suchbegriff)));
+      || da.kurz.toLowerCase().includes(suchbegriff))), [dienstarten, filterDienst, suchbegriff]);
   const stName = standortId === ALLE_STANDORTE ? null
     : ((m.standorte || []).find((s) => s.id === standortId) || {}).name;
 
@@ -120,7 +196,7 @@ export function Monatsplan({ sitz, ym, setYm, oeffneTag, akt, schmal,
             <tr className="noprint">
               <th style={{ position: "sticky", left: 0, zIndex: 2, background: "var(--c15-plan-fix, var(--v4-flaeche))", textAlign: "left",
                 padding: "10px 20px 4px", minWidth: 160 }}><Lab>Aufmerksamkeit</Lab></th>
-              {tage.map((d) => { const t = lage.tage.find((x) => x.datum === d);
+              {tage.map((d) => { const t = lageMap.get(d);
                 return (<th key={d}
                   {...zelleBedienbar(() => oeffneTag(d),
                     `Aufmerksamkeit · ${fLang(d)}${t ? ` · ${t.text}` : " · unauffällig"}`, d === tage[0])}
@@ -158,7 +234,7 @@ export function Monatsplan({ sitz, ym, setYm, oeffneTag, akt, schmal,
               <tr><td colSpan={tage.length + 1 + (personen && stundenSichtbar(sitz) ? 1 : 0)}>
                 <Leer titel="Keine Einträge" text="Mit diesem Filter wurden keine Einträge gefunden." />
               </td></tr>)}
-            {sichtbareEinheiten.map(({ e, leute }) => (<Fragment key={e.id}>
+            {gerenderteEinheiten.map(({ e, leute }) => (<Fragment key={e.id}>
               <tr className="row">
                 <td style={{ position: "sticky", left: 0, zIndex: 1, background: "var(--c15-plan-fix, var(--v4-flaeche))", padding: "11px 20px",
                   borderBottom: `1px solid ${C.lineSoft}` }}>
@@ -166,15 +242,15 @@ export function Monatsplan({ sitz, ym, setYm, oeffneTag, akt, schmal,
                     <span style={{ width: 8, height: 8, borderRadius: "var(--v4-r-pille)", background: lesbar(e.farbe, 3), flexShrink: 0 }} />
                     <div><div style={{ fontSize: 14, fontWeight: 500 }}>{e.name}</div>
                       <div style={{ fontSize: 11.5, color: C.dimmer, ...NUM }}>
-                        {aktiveImZeitraum(m, tage[0], tage[tage.length - 1]).filter((p) => einheitenImZeitraum(p, tage[0], tage[tage.length - 1]).includes(e.id)).length} Pers. · Versatz {e.versatz}</div>
+                        {personenJeEinheit.get(e.id) || 0} Pers. · Versatz {e.versatz}</div>
                       {/* IMP-6 Planwirkung (Vorgabe aus): die Zeile ist die Folge der Einheit (Betriebsmodell); bei AN nennt ein
                           Hinweis die Zahl der Personen mit eigenem Modell. AUS: nichts (Markup wie bisher). */}
-                      {(() => { const t = schichtmodellHinweis(abweichendVomBetriebsmodell(m, e.id, tage));
+                      {hatSchichtmodellWirkung && (() => { const t = schichtmodellHinweis(abweichendVomBetriebsmodell(m, e.id, tage));
                         return t && <div style={{ fontSize: 11.5, color: C.warn, maxWidth: 240, whiteSpace: "normal" }}>{t}</div>; })()}</div>
                   </div></td>
                 {tage.map((d) => {
                   const da = map[einheitDienst(m, e.id, d)];
-                  const fehlt = aktive(m, d).filter((p) => einheitAm(p, d) === e.id && abwesenheitAm(m, p.id, d)).length;
+                  const fehlt = abwesendJeTagEinheit.get(`${e.id}|${d}`) || 0;
                   return (<td key={d}
                     {...zelleBedienbar(() => oeffneTag(d),
                       `${da ? `${da.kurz}${fehlt > 0 ? ` ${fehlt} ab` : ""} · ` : ""}${fLang(d)} · ${e.name}${da ? ` · ${da.name}` : " · frei"}${fehlt > 0 ? ` · ${fehlt} abwesend` : ""}`)}
@@ -230,6 +306,7 @@ export function Monatsplan({ sitz, ym, setYm, oeffneTag, akt, schmal,
           </tbody>
         </table>
         </Scrollbereich>
+        {personen && <ListenFensterLeiste fenster={zeilenFenster} gesamt={gesamtPersonenzeilen} schwelle={60} einheit="Personen" />}
       </Card></PlanGlas>
       <div style={{ display: "flex", gap: 22, flexWrap: "wrap", marginTop: 18 }}>
         {dienstarten.map((d) => (

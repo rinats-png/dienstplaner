@@ -480,9 +480,9 @@ export function rabatteAufPostenAnwenden(posten, aktiveKonditionen, abrechnungsM
 
   /* 1. Aktionspakete: niemals Enterprise-Inklusivplatz verdrängen! */
   const aktiveAktionen = konditionen.filter((k) => k && k.art === "aktionspaket" && konditionAktivImMonat(k, abrechnungsMonat));
-  const aktionsPaketSet = new Set();
+  const aktionsPaketMap = new Map();
   for (const k of aktiveAktionen) {
-    aktionsPaketSet.add(k.paketId);
+    if (!aktionsPaketMap.has(k.paketId)) aktionsPaketMap.set(k.paketId, k);
     aktionspaketeAktiv.push({
       id: k.id,
       paketId: k.paketId,
@@ -495,17 +495,17 @@ export function rabatteAufPostenAnwenden(posten, aktiveKonditionen, abrechnungsM
     if (z.abgeschlossen || z.art !== "paket" || !z.paketId) continue;
     /* Harte Invariante: eine bereits als inklusiv markierte Enterprise-Position bleibt unberührt inklusiv. */
     if (z.inklusiv === true) {
-      if (aktionsPaketSet.has(z.paketId)) {
+      if (aktionsPaketMap.has(z.paketId)) {
         z.hinweise.push("Enterprise-Inklusivplatz bleibt unverdrängt; Aktionspaket belegt keinen Inklusivplatz.");
       }
       continue;
     }
-    if (aktionsPaketSet.has(z.paketId) && z.restCent > 0) {
+    if (aktionsPaketMap.has(z.paketId) && z.restCent > 0) {
       const abzug = z.restCent;
       z.rabattCent += abzug;
       z.restCent = 0;
       z.hinweise.push(`Aktionspaket ${z.paketId} (100 % frei)`);
-      const k = aktiveAktionen.find((a) => a.paketId === z.paketId);
+      const k = aktionsPaketMap.get(z.paketId);
       angewendet.push({
         konditionId: k ? k.id : null,
         art: "aktionspaket",
@@ -866,7 +866,11 @@ export async function rabatteBehandeln(req, optionen = {}) {
           .map(({ id, konditionId, art, stufe, titel, text, gueltigBis, tageVerbleibend, erzeugtAm }) => ({
             id, konditionId, art, stufe, titel, text, gueltigBis, tageVerbleibend, erzeugtAm,
           }))
-          .sort((a, b) => String(b.erzeugtAm).localeCompare(String(a.erzeugtAm)));
+          .sort((a, b) => {
+            const sa = String(a.erzeugtAm || "");
+            const sb = String(b.erzeugtAm || "");
+            return sa < sb ? 1 : sa > sb ? -1 : 0;
+          });
         return antwort({ mandantId: eigeneMandantId, konditionen, benachrichtigungen });
       }
 
@@ -879,7 +883,11 @@ export async function rabatteBehandeln(req, optionen = {}) {
       const benachrichtigungen = (angefragt
         ? depot.benachrichtigungen.filter((b) => b.mandantId === angefragt)
         : depot.benachrichtigungen.filter((b) => mandantErlaubt(b.mandantId))
-      ).slice().sort((a, b) => String(b.erzeugtAm).localeCompare(String(a.erzeugtAm)));
+      ).slice().sort((a, b) => {
+        const sa = String(a.erzeugtAm || "");
+        const sb = String(b.erzeugtAm || "");
+        return sa < sb ? 1 : sa > sb ? -1 : 0;
+      });
       const audit = (angefragt
         ? depot.audit.filter((a) => a.mandantId === angefragt)
         : depot.audit.filter((a) => !a.mandantId || mandantErlaubt(a.mandantId))

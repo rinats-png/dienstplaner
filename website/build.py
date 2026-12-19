@@ -705,23 +705,40 @@ def antraege_karte(demo=False):
   </div>
 </section>"""
 
+def _svg_n(v):
+    """Kompakte SVG-Zahl ohne unnötige Nachkommastellen."""
+    s = f"{v:.2f}".rstrip("0").rstrip(".")
+    return "0" if s == "-0" else s
+
+
 def plan_strip(days=28, w=520, dark=False):
     """Der ausgerollte Plan: sechs Gruppen, ein Versatz von vier Tagen.
 
     Die Marken tragen Klassen statt fester Farben — so nimmt der Bogen die
     Werte der Fläche an, auf der er liegt (Nacht oder Papier).
+    Je Klasse wird ein einzelnes <path>-Element erzeugt statt 144 <rect>-Knoten.
     """
     pitch, rp, mh, mw = w / days, 22.0, 15.0, 9.2
+    r = mw / 2
+    s = mh - mw
     h = rp * GROUPS + 8
-    o = [f'<svg class="plan-svg" viewBox="0 0 {w} {h:.0f}" width="100%" role="img" '
-         f'aria-label="Schichtplan: sechs Gruppen, jede um vier Tage versetzt">']
+    pfade = {}
+    reihenfolge = []
+    rs, mws, ss = _svg_n(r), _svg_n(mw), _svg_n(s)
     for g in range(GROUPS):
         y = 12 + g * rp
+        ys = _svg_n(y - mh / 2 + r)
         for d in range(days):
             k = KLASSE[zustand(d, g * STEP)]
-            x = d * pitch + (pitch - mw) / 2
-            o.append(f'<rect class="{k}" x="{x:.2f}" y="{y-mh/2:.2f}" '
-                     f'width="{mw:.2f}" height="{mh:.2f}" rx="{mw/2:.2f}"/>')
+            if k not in pfade:
+                pfade[k] = []
+                reihenfolge.append(k)
+            xs = _svg_n(d * pitch + (pitch - mw) / 2)
+            pfade[k].append(f"M{xs} {ys}a{rs} {rs} 0 0 1 {mws} 0v{ss}a{rs} {rs} 0 0 1 -{mws} 0z")
+    o = [f'<svg class="plan-svg" viewBox="0 0 {w} {h:.0f}" width="100%" role="img" '
+         f'aria-label="Schichtplan: sechs Gruppen, jede um vier Tage versetzt">']
+    for k in reihenfolge:
+        o.append(f'<path class="{k}" d="{"".join(pfade[k])}"/>')
     o.append("</svg>")
     return "".join(o)
 
@@ -928,6 +945,7 @@ def layout(slug, title, desc, body, hero_dark=False):
 <meta name="twitter:description" content="{desc}">
 {kopf_adressen(slug)}
 <link rel="icon" href="assets/marke/centric-bildmarke.svg" type="image/svg+xml">
+<link rel="preload" href="assets/fonts/Geist.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="stylesheet" href="assets/style.css">
 <script src="assets/thema.js"></script>
 </head>
@@ -4124,6 +4142,22 @@ def kontakt_seiten_anwenden():
 kontakt_seiten_anwenden()
 
 
+def _kompaktiere_css(text):
+    """Entfernt Blockkommentare, Einrückung und Leerzeilen; Zeilenumbrüche vor `}` bleiben für Tests erhalten."""
+    import re
+    ohne = re.sub(r"/\*[\s\S]*?\*/", "", text)
+    zeilen = [z.strip() for z in ohne.splitlines()]
+    return "\n".join(z for z in zeilen if z)
+
+
+def _kompaktiere_js(text):
+    """Entfernt reine Blockkommentare und Leerzeilen; Einrückung bleibt für bestehende Prüfanker erhalten."""
+    import re
+    ohne = re.sub(r"/\*[\s\S]*?\*/", "", text)
+    zeilen = [z.rstrip() for z in ohne.splitlines()]
+    return "\n".join(z for z in zeilen if z.strip()) + "\n"
+
+
 def main():
     """Ohne Argument die Website — und nichts weiter.
 
@@ -4144,9 +4178,9 @@ def main():
                         os.path.join(ASSETS, ordner), dirs_exist_ok=True)
 
     schreibe(os.path.join(ASSETS, "style.css"),
-             schrift_css(False) + "\n" + css_bauen().strip() + "\n")
-    schreibe(os.path.join(ASSETS, "site.js"), js_daten())
-    schreibe(os.path.join(ASSETS, "thema.js"), THEMA_JS)
+             schrift_css(False) + "\n" + _kompaktiere_css(css_bauen()) + "\n")
+    schreibe(os.path.join(ASSETS, "site.js"), _kompaktiere_js(js_daten()))
+    schreibe(os.path.join(ASSETS, "thema.js"), _kompaktiere_js(THEMA_JS))
 
     for slug, s in seiten.items():
         html = layout(slug, s["title"], s["desc"], s["body"])

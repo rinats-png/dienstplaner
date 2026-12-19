@@ -192,7 +192,19 @@ export function uhrversatz(von, bis) {
  * Bezahlte Stunden eines Dienstes an einem bestimmten Tag — mit der
  * Sommerzeit. Für alle Tage außer zweien im Jahr dasselbe wie dauer().
  */
+const DAUER_AM_CACHE = new Map();
 export function dauerAm(datum, d) {
+  if (d && !d.zweiterAbschnitt && typeof d.start === "string" && typeof d.ende === "string") {
+    const k = `${datum}|${d.start}|${d.ende}|${d.pause || 0}`;
+    const hit = DAUER_AM_CACHE.get(k);
+    if (hit !== undefined) return hit;
+    const [von, bis] = fenster(datum, d);
+    const versatz = uhrversatz(von, bis);
+    const res = !versatz ? dauer(d) : Math.round((dauer(d) + versatz / 60) * 100) / 100;
+    if (DAUER_AM_CACHE.size > 4096) DAUER_AM_CACHE.clear();
+    DAUER_AM_CACHE.set(k, res);
+    return res;
+  }
   const [von, bis] = fenster(datum, d);
   /* Geteilter Dienst (E-6 D-1): auch ein Uhrsprung im zweiten Abschnitt zählt. */
   const z = zweiterAbschnittLage(d);

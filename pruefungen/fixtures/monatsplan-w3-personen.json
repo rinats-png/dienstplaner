@@ -4,7 +4,7 @@
   "import { useState, useMemo } from \"react\";\n"
  ],
  [
-  "import { PlanerVerbessern } from \"../komponenten/planer-verbessern.jsx\";\nimport { Personenzeilen, personenDerEinheit, stundenSichtbar } from \"./monatsplan-personen.jsx\";\n",
+  "import { PlanerVerbessern } from \"../komponenten/planer-verbessern.jsx\";\nimport { Personenzeilen, personenSichtbar, stundenSichtbar } from \"./monatsplan-personen.jsx\";\n",
   "import { PlanerVerbessern } from \"../komponenten/planer-verbessern.jsx\";\n"
  ],
  [
@@ -24,7 +24,7 @@
   "              </th>); })}\n          </tr></thead>"
  ],
  [
-  "  const sichtbareEinheiten = einheiten.map((e) => ({ e, gruppeTrifft: e.name.toLowerCase().includes(suchbegriff) }))\n    .map(({ e, gruppeTrifft }) => ({ e, gruppeTrifft, leute: personen ? personenDerEinheit(m, sitz, e, tage, gruppeTrifft ? \"\" : suche) : [] }))\n    .filter(({ gruppeTrifft, leute }) => !suchbegriff || gruppeTrifft || leute.length);",
+  "  const sichtbareEinheiten = useMemo(() => einheiten.map((e) => ({ e, gruppeTrifft: e.name.toLowerCase().includes(suchbegriff) }))\n    .map(({ e, gruppeTrifft }) => {\n      if (!personen) return { e, gruppeTrifft, leute: [] };\n      const basis = leuteJeEinheit.get(e.id) || [];\n      if (!suchbegriff || gruppeTrifft) return { e, gruppeTrifft, leute: basis };\n      const leute = basis.filter((p) => `${p.vorname} ${p.nachname} ${p.funktion || \"\"}`.toLowerCase().includes(suchbegriff));\n      return { e, gruppeTrifft, leute };\n    })\n    .filter(({ gruppeTrifft, leute }) => !suchbegriff || gruppeTrifft || leute.length),\n  [einheiten, suchbegriff, personen, leuteJeEinheit]);",
   "  const sichtbareEinheiten = einheiten.filter((e) => !suchbegriff\n    || e.name.toLowerCase().includes(suchbegriff));"
  ],
  [

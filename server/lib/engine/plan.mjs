@@ -7,10 +7,10 @@
    Das Tagesdatum kommt aus ./zeit.mjs (heute) und ist für Gegenrechnungen festlegbar.
    ========================================================================== */
 import { ABW_WEITERE, entgeltStatus } from "./abwesenheitsarten.mjs";
-import { imDienst, imDienstZeitraum, einheitAm, planDienst, nachtschwelle, nachweisStand as fpNachweisStand, qualGueltig as fpQualGueltig, schichtmodellWirkungAm, hatServerFolge } from "../fachpruefung.mjs";
+import { imDienst, imDienstZeitraum, einheitAm, planDienst, nachtschwelle, nachweisStand as fpNachweisStand, qualGueltig as fpQualGueltig, schichtmodellWirkungAm, hatServerFolge, versatzTageVon } from "../fachpruefung.mjs";
 import { postenBesatzung as postenBesatzungRechnen, mindestFuer, mindestTagOffen, eingefrorenerMonat, abschlussLuecke, freezeStatus, sollMonat, sollZeitraum, nachtAnteilAm, eingefrorenerTag, eingefrorenerDienst, feiertagFuer } from "../isteinfrieren.mjs";
 import { istEntwurfstag } from "../planfreigabe.mjs";
-import { dim_, pad, addDays, dow, istNachtdienst } from "../regelwerk.mjs";
+import { dim_, pad, addDays, dow, istNachtdienst, between, dauerAm } from "../regelwerk.mjs";
 import { istVerfuegbar, zeitraumMonat, IST_NICHT_VERFUEGBAR, zeitraumBisMonat, istZeitFuer, ungeplanterDienst } from "../istdaten.mjs";
 import { gewertet } from "../lohnrechnung.mjs";
 import { bereitschaftIndex, bereitschaftMonatsMinuten, bereitschaftKontoTage } from "../modul-bereitschaftsdienst.mjs";
@@ -172,6 +172,10 @@ export function personTag(m, p, d) {
       : { dienstId: abw ? null : basis, plan, abweichung: ab !== undefined ? ab : null, abwesenheit: abw,
         quelle: ab !== undefined ? "abweichung" : "plan" };
   }
+  if (!jeTag.has(d) && jeTag.size >= 64) {
+    const aeltester = jeTag.keys().next().value;
+    if (aeltester !== undefined) jeTag.delete(aeltester);
+  }
   jeTag.set(d, { aktiv, entwurf, sm, ab, abw, res });
   return res;
 }
@@ -227,7 +231,7 @@ export function sollStunden(m, p, ym) {
        verantwortung ohne den ganzen Monat im Bereich). Nur wer im Monat gar nicht im Dienst war, hat Soll 0. */
     const st = freezeStatus(m, ym);
     if (st && (st.unbekannt || st.schema >= 2) && !(fm && !Number.isFinite(fm.s) && !abschlussLuecke(m, p, ym))) {
-      const [y, mo] = ym.split("-").map(Number);
+      const y = Number(ym.slice(0, 4)), mo = Number(ym.slice(5, 7));
       let im = false;
       for (let i = 1; i <= dim_(y, mo - 1) && !im; i++) im = imDienst(p, `${ym}-${pad(i)}`);
       return im ? null : 0;
@@ -235,45 +239,154 @@ export function sollStunden(m, p, ym) {
     return sollMonat(m, p, ym);
   });
 }
-export function istStunden(m, p, ym) {
+const MONAT_TAGE_PLAN = new Map();
+function monatTagePlan(ym, y, mo) {
+  let tage = MONAT_TAGE_PLAN.get(ym);
+  if (!tage) {
+    const n = dim_(y, mo - 1);
+    tage = new Array(n);
+    for (let i = 1; i <= n; i += 1) tage[i - 1] = `${ym}-${pad(i)}`;
+    if (MONAT_TAGE_PLAN.size > 4096) MONAT_TAGE_PLAN.clear();
+    MONAT_TAGE_PLAN.set(ym, tage);
+  }
+  return tage;
+}
+export function istStunden(m, p, ym, opt) {
   /* Ohne Zugang zu den Ist-Daten (Rollenschutz, src/istdaten.js) gibt es keine
      Ist-Stunden — auch nicht aus dem Plan. */
   if (!istVerfuegbar(m, p, zeitraumMonat(ym))) return IST_NICHT_VERFUEGBAR;
   /* Abgeschlossener Monat ohne Freeze dieser Person (WP-16, Nachtrag N3): nicht 0 h, sondern Prüffall. */
   if (abschlussLuecke(m, p, ym)) return { ...IST_NICHT_VERFUEGBAR, abschlussLuecke: true };
+  const abwMonate = opt && opt.abwMonate ? opt.abwMonate : null;
   return memo(m, `ist|${p.id}|${ym}`, () => {
-    const [y, mo] = ym.split("-").map(Number); const n = dim_(y, mo - 1);
+    const y = Number(ym.slice(0, 4)), mo = Number(ym.slice(5, 7));
+    const tage = monatTagePlan(ym, y, mo);
+    const n = tage.length;
+    const tag1 = tage[0];
+    const tagN = tage[n - 1];
+    const fm = eingefrorenerMonat(m, p, ym);
+    const erfassung = m.erfassung && typeof m.erfassung === "object" ? m.erfassung : null;
+    const hatPosten = postenQuelleFuer(m).size > 0;
+    const sicht = m.sichtEntwuerfe || null;
+    const kannFast = !fm && !freezeStatus(m, ym) && !erfassung && !hatPosten && !sicht
+      && !hatServerFolge(p)
+      && !schichtmodellWirkungAm(tag1, m) && !schichtmodellWirkungAm(tagN, m)
+      && !(p.teilzeit && p.teilzeit.aktiv)
+      && (!Array.isArray(p.unterbrechungen) || p.unterbrechungen.length === 0)
+      && (!p.schichtdienstAb || tag1 >= p.schichtdienstAb || tagN < p.schichtdienstAb);
     let g = 0, gg = 0, nacht = 0, dienste = 0, naechte = 0, erfasst = 0, ungeklaert = 0, pruefFaelle = 0, ungeplantTage = 0, verteilungOffen = 0;
-    for (let i = 1; i <= n; i++) {
-      /* istTag: im abgeschlossenen Monat nur das eingefrorene Ist (WP-16, Review H1). */
-      const d = `${ym}-${pad(i)}`; const t = /** @type {any} */ (istTag(m, p, d));
-      if (t.abwesenheit) {
-        /* Ungeklärt ist nicht unbezahlt: nichts gutschreiben, aber zählen, damit
-           die Prüfansicht sagen kann, dass das Konto dort unvollständig ist. */
-        const es = entgeltStatus(abwArt(t.abwesenheit.art));
-        const h = gutschriftStunden(t);
-        if (es === "bezahlt" && h > 0) gg += h;
-        else if (es === "ungeklaert" && (t.plan || h > 0)) ungeklaert++;
-        /* Ohne Schichtfolge und ohne Arbeitszeitverteilung (Entscheidung 2026-12-12 Nr. 1): nicht still 0 h — gezählt. */
-        /* Wochenende und Feiertag zählen nicht mit: Das Soll kennt dort keine Stunden. */
-        if (es !== "unbezahlt" && t.verteilungOffen && dow(d) < 5 && !feiertagFuer(m, d, p)) verteilungOffen++;
-        continue;
+    let nutztFast = false;
+    if (kannFast) {
+      let konstEid = true;
+      let eid = null;
+      const z = p.zugehoerigkeit;
+      if (Array.isArray(z)) {
+        for (let i = 0; i < z.length; i += 1) {
+          const e = z[i];
+          if (!e || typeof e !== "object") continue;
+          if (!e.ab || e.ab <= tag1) eid = e.einheitId;
+          else if (e.ab <= tagN) { konstEid = false; break; }
+        }
       }
-      /* Ohne geplanten Dienst zählt nur ein gestempelter und von der Leitung
-         bestätigter ungeplanter Dienst (WP-13) — mit seiner Ist-Dauer. */
-      const da = t.da;
-      if (!da) continue;
-      if (da.ungeplant) ungeplantTage++;
-      const idn = t.idn;
-      g += gewertet(da, idn.std); if (idn.erfasst) erfasst++;
-      /* Ist-Zeit zur Prüfung (WP-17, W1): vorläufig die Planzeit — gezählt,
-         damit Konto und Lohnausgabe es sagen können, statt still zu rechnen. */
-      if (idn.zurPruefung) pruefFaelle++;
-      const na = nachtAnteilAm(d, da, m.einstellungen); nacht += na; dienste++;
-      if (na >= nachtschwelle(m.einstellungen)) naechte++;
+      if (konstEid) {
+        nutztFast = true;
+        const daById = daByIdFuer(m);
+        const abMap = m.abweichungen;
+        const abPrefix = abMap ? `${p.id}|` : "";
+        const abwListe = absIdx(m).get(p.id) || null;
+        const eintritt = p.eintritt;
+        const austritt = p.austritt;
+        const gesperrt = eintritt === null || eintritt === "" || p.status === "gesperrt";
+        const einheitList = Array.isArray(m.einheiten) ? m.einheiten : null;
+        let einheit = null;
+        if (eid && einheitList) {
+          for (let i = 0; i < einheitList.length; i += 1) {
+            const x = einheitList[i];
+            if (x && x.id === eid) { einheit = x; break; }
+          }
+        }
+        const zTage = einheit && !einheit.pool && m.zyklus && Array.isArray(m.zyklus.tage) && m.zyklus.tage.length
+          && typeof m.anker === "string" && !p.springer && p.imSchichtdienst !== false
+          && (!p.schichtdienstAb || tag1 >= p.schichtdienstAb) ? m.zyklus.tage : null;
+        const zLen = zTage ? zTage.length : 0;
+        const baseDiff = zTage ? between(m.anker, tag1) + versatzTageVon(einheit) : 0;
+        const startIdx = zTage ? (((baseDiff % zLen) + zLen) % zLen) : 0;
+        const schwelle = nachtschwelle(m.einstellungen);
+        const einst = m.einstellungen;
+        if (!gesperrt) {
+          const skipAbw = !!(abwMonate && !abwMonate.has(`${p.id}|${ym}`));
+          if (!skipAbw || abwListe || zTage) {
+            for (let i = 0; i < n; i += 1) {
+              const d = tage[i];
+              if (eintritt && d < eintritt) continue;
+              if (austritt && d > austritt) break;
+              let abw = null;
+              if (abwListe) {
+                for (let j = 0; j < abwListe.length; j += 1) {
+                  const a = abwListe[j];
+                  if (a.von <= d && a.bis >= d && (!abw || abwArt(a.art).rang > abwArt(abw.art).rang)) abw = a;
+                }
+              }
+              if (abw) {
+                const es = entgeltStatus(abwArt(abw.art));
+                const gr = gutschriftTag(m, p, d);
+                const h = typeof gr.stunden === "number" ? gr.stunden : ((zTage && zTage[(startIdx + i) % zLen] && zTage[(startIdx + i) % zLen] !== "-") ? p.wochenstunden / 5 : 0);
+                if (es === "bezahlt" && h > 0) gg += h;
+                else if (es === "ungeklaert" && ((zTage && zTage[(startIdx + i) % zLen] && zTage[(startIdx + i) % zLen] !== "-") || h > 0)) ungeklaert++;
+                if (es !== "unbezahlt" && gr.offen && dow(d) < 5 && !feiertagFuer(m, d, p)) verteilungOffen++;
+                continue;
+              }
+              const ab = (!skipAbw && abMap) ? abMap[abPrefix + d] : undefined;
+              let did;
+              if (ab !== undefined) did = ab === "-" ? null : ab;
+              else if (zTage) {
+                const zt = zTage[(startIdx + i) % zLen];
+                did = zt && zt !== "-" ? zt : null;
+              } else did = null;
+              if (!did) continue;
+              const da = daById.get(did);
+              if (!da) continue;
+              g += gewertet(da, dauerAm(d, da));
+              const na = nachtAnteilAm(d, da, einst);
+              nacht += na;
+              dienste++;
+              if (na >= schwelle) naechte++;
+            }
+          }
+        }
+      }
+    }
+    if (!nutztFast) {
+      for (let i = 0; i < n; i++) {
+        /* istTag: im abgeschlossenen Monat nur das eingefrorene Ist (WP-16, Review H1). */
+        const d = tage[i]; const t = /** @type {any} */ (istTag(m, p, d));
+        if (t.abwesenheit) {
+          /* Ungeklärt ist nicht unbezahlt: nichts gutschreiben, aber zählen, damit
+             die Prüfansicht sagen kann, dass das Konto dort unvollständig ist. */
+          const es = entgeltStatus(abwArt(t.abwesenheit.art));
+          const h = gutschriftStunden(t);
+          if (es === "bezahlt" && h > 0) gg += h;
+          else if (es === "ungeklaert" && (t.plan || h > 0)) ungeklaert++;
+          /* Ohne Schichtfolge und ohne Arbeitszeitverteilung (Entscheidung 2026-12-12 Nr. 1): nicht still 0 h — gezählt. */
+          /* Wochenende und Feiertag zählen nicht mit: Das Soll kennt dort keine Stunden. */
+          if (es !== "unbezahlt" && t.verteilungOffen && dow(d) < 5 && !feiertagFuer(m, d, p)) verteilungOffen++;
+          continue;
+        }
+        /* Ohne geplanten Dienst zählt nur ein gestempelter und von der Leitung
+           bestätigter ungeplanter Dienst (WP-13) — mit seiner Ist-Dauer. */
+        const da = t.da;
+        if (!da) continue;
+        if (da.ungeplant) ungeplantTage++;
+        const idn = t.idn;
+        g += gewertet(da, idn.std); if (idn.erfasst) erfasst++;
+        /* Ist-Zeit zur Prüfung (WP-17, W1): vorläufig die Planzeit — gezählt,
+           damit Konto und Lohnausgabe es sagen können, statt still zu rechnen. */
+        if (idn.zurPruefung) pruefFaelle++;
+        const na = nachtAnteilAm(d, da, m.einstellungen); nacht += na; dienste++;
+        if (na >= nachtschwelle(m.einstellungen)) naechte++;
+      }
     }
     /* Abgeschlossener Monat: Nachtstunden und Nachtdienste wie zum Abschluss (Nachtfenster von damals, M-neu-2). */
-    const fm = eingefrorenerMonat(m, p, ym);
     /* Kennzeichen „Arbeitszeitverteilung ungeklärt“ (2026-12-12) nur, wo es Tage gibt — sonst bleibt das Ergebnis wie bisher. */
     const vo = /** @type {any} */ (verteilungOffen ? { verteilungOffen } : {});
     if (fm && Array.isArray(fm.z)) { nacht = Number(fm.z[0]) || 0; naechte = Number(fm.nn) || 0; }
@@ -295,17 +408,20 @@ export function istStunden(m, p, ym) {
        Bei kontoModus „aus“ (Vorgabe) bleibt gesamt/geleistet unverändert. Bei „arbeitszeit“ oder „faktor“ (mit E-3-Grundlage)
        fließen die bewerteten Bereitschaftsminuten in geleistet und gesamt ein (offener Monat; abgeschlossener Monat bleibt eingefroren). */
     const bdIndex = bdIndexFuer(m);
-    const bd = bereitschaftMonatsMinuten(m, p.id, ym, { index: bdIndex });
-    if (bd.minuten || bd.ungeklaert) {
-      vo.bereitschaftArbeitszeit = Math.round(bd.minuten / 60 * 100) / 100;
-      if (bd.ungeklaert) vo.bereitschaftOhneStufe = bd.ungeklaert;
-    }
-    const bk = bereitschaftKontoTage(m, p.id, `${ym}-01`, `${ym}-${pad(n)}`, { index: bdIndex });
-    const bkMin = bk.modus === "aus" ? 0 : Object.values(bk.tage).reduce((a, x) => a + x, 0);
-    if (bk.modus !== "aus" && (bkMin || bk.ungeklaert || bk.ohneGrundlage)) {
-      vo.bereitschaftKonto = Math.round(bkMin / 60 * 100) / 100;
-      vo.bereitschaftKontoModus = bk.modus;
-      if (bk.ohneGrundlage) vo.bereitschaftKontoOhneGrundlage = bk.ohneGrundlage;
+    let bkMin = 0;
+    if (bdIndex.nachPerson.has(String(p.id))) {
+      const bd = bereitschaftMonatsMinuten(m, p.id, ym, { index: bdIndex });
+      if (bd.minuten || bd.ungeklaert) {
+        vo.bereitschaftArbeitszeit = Math.round(bd.minuten / 60 * 100) / 100;
+        if (bd.ungeklaert) vo.bereitschaftOhneStufe = bd.ungeklaert;
+      }
+      const bk = bereitschaftKontoTage(m, p.id, `${ym}-01`, `${ym}-${pad(n)}`, { index: bdIndex });
+      bkMin = bk.modus === "aus" ? 0 : Object.values(bk.tage).reduce((a, x) => a + x, 0);
+      if (bk.modus !== "aus" && (bkMin || bk.ungeklaert || bk.ohneGrundlage)) {
+        vo.bereitschaftKonto = Math.round(bkMin / 60 * 100) / 100;
+        vo.bereitschaftKontoModus = bk.modus;
+        if (bk.ohneGrundlage) vo.bereitschaftKontoOhneGrundlage = bk.ohneGrundlage;
+      }
     }
     g += bkMin / 60;
     return { ...vo, geleistet: Math.round(g * 100) / 100, gutgeschrieben: Math.round(gg * 100) / 100,
@@ -323,6 +439,21 @@ export function istStunden(m, p, ym) {
    kennt. Die betriebliche Nachtschwelle aus den Einstellungen ist etwas
    anderes und gilt hier ausdrücklich nicht.
    -------------------------------------------------------------------------- */
+const JAHRES_TAGE_CACHE = new Map();
+function jahresTage(jahr) {
+  let tage = JAHRES_TAGE_CACHE.get(jahr);
+  if (!tage) {
+    tage = [];
+    for (let mo = 1; mo <= 12; mo++) {
+      const ym = `${jahr}-${pad(mo)}`;
+      const dm = dim_(jahr, mo - 1);
+      for (let d = 1; d <= dm; d++) tage.push(`${ym}-${pad(d)}`);
+    }
+    if (JAHRES_TAGE_CACHE.size > 64) JAHRES_TAGE_CACHE.clear();
+    JAHRES_TAGE_CACHE.set(jahr, tage);
+  }
+  return tage;
+}
 /** `genug`: höchstens bis zu dieser Zahl zählen (die Vorsorgeprüfung fragt nur, ob die Schwelle erreicht ist). */
 export function nachtTageImJahr(m, p, jahr, genug = Infinity, abwVonPerson = undefined) {
   return memo(m, `nt|${p.id}|${jahr}|${genug}`, () => {
@@ -368,8 +499,60 @@ export function nachtTageImJahr(m, p, jahr, genug = Infinity, abwVonPerson = und
       }
       return n;
     }
+    const tage = jahresTage(Number(jahr));
+    /* Schneller Exaktpfad mit konstanter Einheit, ohne Teilzeit, ohne Posten, ohne Entwurfssicht, ohne Unterbrechungen. */
+    if (!hatPosten && !sicht && !hatWirkung && !hatServerFolge(p)
+      && !(p.teilzeit && p.teilzeit.aktiv)
+      && (!Array.isArray(p.unterbrechungen) || p.unterbrechungen.length === 0)
+      && (!p.schichtdienstAb || start >= p.schichtdienstAb || ende < p.schichtdienstAb)) {
+      if (p.eintritt === null || p.eintritt === "" || p.status === "gesperrt") return 0;
+      const z = p.zugehoerigkeit;
+      let konstEid = true;
+      let eid = null;
+      if (Array.isArray(z)) {
+        for (let i = 0; i < z.length; i += 1) {
+          const e = z[i];
+          if (!e || typeof e !== "object") continue;
+          if (!e.ab || e.ab <= start) eid = e.einheitId;
+          else if (e.ab <= ende) { konstEid = false; break; }
+        }
+      }
+      if (konstEid) {
+        const einheit = eid && Array.isArray(m.einheiten) ? m.einheiten.find((x) => x && x.id === eid) : null;
+        const zTage = hatFolge && einheit && !einheit.pool && !p.springer && p.imSchichtdienst !== false && (!p.schichtdienstAb || start >= p.schichtdienstAb) ? m.zyklus.tage : null;
+        const zLen = zTage ? zTage.length : 0;
+        const baseDiff = zTage ? between(m.anker, start) + versatzTageVon(einheit) : 0;
+        const startIdx = zTage ? (((baseDiff % zLen) + zLen) % zLen) : 0;
+        const prefix = abwVonPerson === undefined && abMap ? `${p.id}|` : "";
+        let n = 0;
+        const eintritt = p.eintritt || "";
+        const austritt = p.austritt || "";
+        for (let i = 0; i < tage.length && n < genug; i += 1) {
+          const d = tage[i];
+          if (eintritt && d < eintritt) continue;
+          if (austritt && d > austritt) break;
+          if (abwListe) {
+            let abwesend = false;
+            for (let j = 0; j < abwListe.length; j += 1) {
+              const a = abwListe[j];
+              if (a.von <= d && a.bis >= d) { abwesend = true; break; }
+            }
+            if (abwesend) continue;
+          }
+          const ab = abwVonPerson !== undefined ? (abwVonPerson ? abwVonPerson.get(d) : undefined) : (abMap ? abMap[prefix + d] : undefined);
+          if (ab !== undefined) {
+            if (ab !== "-" && nachtIds.has(ab)) n++;
+          } else if (zTage) {
+            const did = zTage[(startIdx + i) % zLen];
+            if (did && did !== "-" && nachtIds.has(did)) n++;
+          }
+        }
+        return n;
+      }
+    }
     let n = 0;
-    for (let d = start; d <= ende && n < genug; d = addDays(d, 1)) {
+    for (let i = 0; i < tage.length && n < genug; i += 1) {
+      const d = tage[i];
       if (hatPosten) {
         const t = personTag(m, p, d);
         if (!t.abwesenheit && t.dienstId && nachtIds.has(t.dienstId)) n++;
@@ -379,8 +562,8 @@ export function nachtTageImJahr(m, p, jahr, genug = Infinity, abwVonPerson = und
       if (sicht && istEntwurfstag(m, d, sicht.heute)) continue;
       if (abwListe) {
         let abwesend = false;
-        for (let i = 0; i < abwListe.length; i += 1) {
-          const a = abwListe[i];
+        for (let j = 0; j < abwListe.length; j += 1) {
+          const a = abwListe[j];
           if (a.von <= d && a.bis >= d) { abwesend = true; break; }
         }
         if (abwesend) continue;
@@ -422,13 +605,13 @@ export function istZeitraum(m, p, von, bis) {
  *   kontoPrognose bis zum Monatsende, mit dem Plan der restlichen Tage (Ausgleich, Reihung, Planer).
  * Ein abgeschlossener Monat liefert in beiden das Konto, wie der Abschluss es rechnete (unverändert).
  */
-export function stundenkonto(m, p, ym) {
+export function stundenkonto(m, p, ym, opt) {
   if (!istVerfuegbar(m, p, zeitraumBisMonat(ym))) return null;
-  return kontoRechnen(m, p, ym, heute());
+  return kontoRechnen(m, p, ym, heute(), opt);
 }
-export function kontoPrognose(m, p, ym) {
+export function kontoPrognose(m, p, ym, opt) {
   if (!istVerfuegbar(m, p, zeitraumBisMonat(ym))) return null;
-  return kontoRechnen(m, p, ym, null);
+  return kontoRechnen(m, p, ym, null, opt);
 }
 /**
  * Deckt das Guthaben die Auszahlungen, wenn `eintrag` (stunden < 0) dazukommt? Geprüft wird nicht nur heute: am Buchungstag, an
@@ -481,7 +664,7 @@ export function kontoJahresAnfang(m, p, jahr) {
     return kontoRechnen(m, p, dez, null);
   }));
 }
-function kontoRechnen(m, p, ym, stichtag) {
+function kontoRechnen(m, p, ym, stichtag, opt) {
   if (!istVerfuegbar(m, p, zeitraumBisMonat(ym))) return null;
   return memo(m, `kto|${p.id}|${ym}|${stichtag || ""}`, () => {
     /* Abgeschlossener Monat (WP-16, Nachtrag dritter Review H-1): das Konto zum Monatsende, wie der Abschluss es
@@ -497,7 +680,7 @@ function kontoRechnen(m, p, ym, stichtag) {
        Monatsende — ein später gesetzter Kontobeginn nimmt ihm weder Konto noch Mehrarbeitszeile. */
     const stich = st ? null : stichtag;
     /* Ein Monat ganz nach dem Stichtag (Review F3): der Stand am Stichtag, nicht „beginnt am“ oder „–“. */
-    if (stich && `${ym}-01` > stich) return kontoRechnen(m, p, stich.slice(0, 7), stich);
+    if (stich && `${ym}-01` > stich) return kontoRechnen(m, p, stich.slice(0, 7), stich, opt);
     /* N1: kontobasis auch für den wiedergeöffneten Monat (nicht der heutige Kontobeginn). */
     const basisAb = kontoAbAus(kontobasis(m, ym), ym.slice(0, 4)), ende = monatsende(ym);
     const bis = stich && stich < ende ? stich : ende;
@@ -511,7 +694,7 @@ function kontoRechnen(m, p, ym, stichtag) {
       const von = k === ab.slice(0, 7) ? ab : `${k}-01`, b = k === bis.slice(0, 7) ? bis : monatsende(k);
       let ist, soll;
       if (von === `${k}-01` && b === monatsende(k)) {
-        ist = istStunden(m, p, k).gesamt;
+        ist = istStunden(m, p, k, opt).gesamt;
         /* Ein abgeschlossener Monat ohne Freeze (N3): Konto unbekannt, nicht geschätzt. */
         if (ist === null || ist === undefined) return null;
         soll = sollStunden(m, p, k);
@@ -577,7 +760,7 @@ export function istTag(m, p, d) {
       idn: da ? { std: Number(fz.std), erfasst: fz.e === 1, abweichung: 0, ...(fz.p === 1 ? { zurPruefung: true } : {}) } : null };
   }
   const t = personTag(m, p, d);
-  const da = t.dienstId ? m.dienstarten.find((x) => x.id === t.dienstId) : ungeplantAm(m, p, d);
+  const da = t.dienstId ? daByIdFuer(m).get(t.dienstId) : ungeplantAm(m, p, d);
   /* Gutschrift (Entscheidung 15.12.2026): das Tagessoll des Tags nach dem Modell der Person (gutschriftTag, ../monatssoll.mjs) —
      Schichtfolge und Arbeitszeitverteilung; ohne Modell Kennzeichen „ungeklärt“ (2026-12-12 Nr. 1) bzw. die Altregel. */
   const gr = t.abwesenheit ? gutschriftTag(m, p, d) : null;

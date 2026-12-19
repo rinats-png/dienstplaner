@@ -1,5 +1,6 @@
 /* WP-39: aus src/App.jsx herausgeloest (Text unveraendert). */
-import { useState } from "react";
+import { useState, useMemo } from "react";
+import { useListenFenster, ListenFensterLeiste } from "../lib/listenfenster.js";
 import { aktiveImZeitraum, istStunden, sollStunden, teilzeitProfil, personTag } from "../lib/fachlogik.js";
 import { einheitenImZeitraum } from "../../server/lib/fachpruefung.mjs";
 import { H1, Seg, Card, klickbar, Pill } from "../ui/bausteine.jsx";
@@ -19,6 +20,8 @@ import { JahresUebersicht } from "../komponenten/jahresuebersicht.jsx";
 /* W197 (Befund B3, Regel F26/W171): derselbe Hinweis wie im Personaleinsatz, mit dem Namen dieser Ansicht. */
 export const GELTUNG_UNKLAR_JAHR_TEXT = GELTUNG_UNKLAR_TEXT.replace("der Personaleinsatz", "die Jahresansicht");
 
+const MONATE_INDIZES = Array.from({ length: 12 }, (_, i) => i);
+
 /* =============================== JAHRESANSICHT ========================== */
 export function Jahresansicht({ sitz, ym, oeffnePerson }) {
   const m = sitz.mandant;
@@ -30,14 +33,17 @@ export function Jahresansicht({ sitz, ym, oeffnePerson }) {
   /* W197: „ALLE“ (ausdrücklich betriebsweit eingeräumt): alle Einheiten wählbar, Start bei der ersten. */
   const [eid, setEid] = useState(geltung && geltung.einheit !== "ALLE" ? geltung.einheit
     : !geltung && sitz.person && sitz.person.bereich !== "ALLE" ? sitz.person.bereich : (m.einheiten[0] && m.einheiten[0].id) || "");
-  const map = Object.fromEntries(m.dienstarten.map((d) => [d.id, d]));
   /* Wer an irgendeinem Tag des Jahres beschäftigt ist und dabei der Einheit angehört (W1-Livelauf 2026-12-03: vorher
      Stichtag 15.06., ein Eintritt danach fehlte im ganzen laufenden Jahr). */
-  const leute = aktiveImZeitraum(m, `${jahr}-01-01`, `${jahr}-12-31`)
-    .filter((p) => einheitenImZeitraum(p, `${jahr}-01-01`, `${jahr}-12-31`).includes(eid));
-  const monate = Array.from({ length: 12 }, (_, i) => i);
+  const leute = useMemo(() => {
+    const von = `${jahr}-01-01`, bis = `${jahr}-12-31`;
+    return aktiveImZeitraum(m, von, bis).filter((p) => einheitenImZeitraum(p, von, bis).includes(eid));
+  }, [m, jahr, eid]);
+  const monate = MONATE_INDIZES;
   /* Designreferenz 10: Karten mit Säulen (Stunden je Monat). Die bisherige Abweichung vom Soll bleibt wählbar. */
   const [form, setForm] = useState("saeulen");
+  const fenster = useListenFenster(leute.length, 60, `${eid}|${jahr}|${form}`);
+  const sichtbareLeute = useMemo(() => leute.slice(0, fenster.zeigen), [leute, fenster.zeigen]);
 
   return (
     <div>
@@ -55,14 +61,15 @@ export function Jahresansicht({ sitz, ym, oeffnePerson }) {
       ) : form === "tabelle" ? (
       <JahresUebersicht sitz={sitz} m={m} jahr={jahr} einheitId={eid} />
       ) : form === "saeulen" ? (<>
-      <JahresKarten m={m} leute={leute} jahr={jahr} ymHeute={heute().slice(0, 7)} oeffnePerson={oeffnePerson} />
+      <JahresKarten m={m} leute={sichtbareLeute} jahr={jahr} ymHeute={heute().slice(0, 7)} oeffnePerson={oeffnePerson} />
+      <ListenFensterLeiste fenster={fenster} gesamt={leute.length} schwelle={60} einheit="Personen" />
       <div style={{ fontSize: 12.5, color: C.dimmer, marginTop: 8 }}>
         Säule: Stunden je Monat · grün: Monat mit Urlaub · blass: geplant. Karte antippen öffnet die Person.</div>
       </>) : (<>
       <Card style={{ overflowX: "auto" }}>
         <div style={{ padding: 20, display: "grid", gap: "22px 40px",
           gridTemplateColumns: "repeat(auto-fill,minmax(min(100%,540px),1fr))" }}>
-          {leute.map((p) => {
+          {sichtbareLeute.map((p) => {
             const ohneIst = !istVerfuegbar(m, p, zeitraumJahr(jahr));
             const istJe = ohneIst ? null : monate.map((i) => istStunden(m, p, `${jahr}-${pad(i + 1)}`).gesamt);
             const jahresIst = !istJe || istJe.some((x) => x === null || x === undefined) ? null : istJe.reduce((a, x) => a + x, 0);
@@ -153,6 +160,7 @@ export function Jahresansicht({ sitz, ym, oeffnePerson }) {
               </div>);
           })}
         </div>
+        <ListenFensterLeiste fenster={fenster} gesamt={leute.length} schwelle={60} einheit="Personen" />
       </Card>
       <Legende style={{ marginTop: 16 }} punkte={[
         { ton: "accent", label: "im Rahmen", farbig: false },

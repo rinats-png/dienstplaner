@@ -181,6 +181,8 @@ FREMD_MITARBEITER.qualNachweise = nachweiseFremd;
    Kompetenzen zeigen — dieselben Nachweise wie Beschäftigte, dazu die
    Freigaben je Gerät. */
 const FREMD_BETRIEBSRAT = { ...FREMD_MITARBEITER, kompetenzNachweise: VOLL };
+const FREMD_MITARBEITER_EINTRAEGE = Object.entries(FREMD_MITARBEITER);
+const FREMD_BETRIEBSRAT_EINTRAEGE = Object.entries(FREMD_BETRIEBSRAT);
 
 /** Alle bekannten Personenfelder — für die Katalogprüfung. Was hier steht
     und weder in EIGENE_PERSON noch in den Fremd-Listen, geht an niemanden
@@ -428,9 +430,10 @@ function personSicht(p, ctx) {
   /* IMP-6 Q4: Beschäftigte sehen ihre eigenen Zuordnungen ohne Stempel; der Betriebsrat nicht (keine neuen Leserechte). */
   if (gleich(p.id, ctx.ich))
     return ctx.rolle === "mitarbeiter" ? mitEigenenZuordnungen(nimm(p, EIGENE_PERSON), p) : nimm(p, EIGENE_PERSON);
-  const katalog = ctx.rolle === "betriebsrat" ? FREMD_BETRIEBSRAT : FREMD_MITARBEITER;
+  const eintraege = ctx.rolle === "betriebsrat" ? FREMD_BETRIEBSRAT_EINTRAEGE : FREMD_MITARBEITER_EINTRAEGE;
   const aus = {};
-  for (const [feld, regel] of Object.entries(katalog)) {
+  for (let i = 0; i < eintraege.length; i++) {
+    const [feld, regel] = eintraege[i];
     if (!Object.prototype.hasOwnProperty.call(p, feld)) continue;
     aus[feld] = typeof regel === "function" ? regel(p, ctx) : p[feld];
   }
@@ -776,7 +779,20 @@ function planOhneEntwurf(w, ctx) {
     const g = PLAN_OHNE_ENTWURF.get(w);
     if (g && g.kennung === kennung) return g.erg;
   }
-  const erg = Object.fromEntries(Object.entries(w).filter(([k]) => !regel.istEntwurf(schluesselTag(k))));
+  /* P2027-W2: Ohne Zwischen-Arrays (Object.entries/filter/fromEntries) und mit kleinem Tages-Cache,
+     da viele Einträge dasselbe Datum teilen (100 % ergebnisgleich). */
+  const tagCache = new Map();
+  const erg = {};
+  for (const k in w) {
+    if (!Object.prototype.hasOwnProperty.call(w, k)) continue;
+    const t = schluesselTag(k);
+    let istE = tagCache.get(t);
+    if (istE === undefined) {
+      istE = regel.istEntwurf(t);
+      tagCache.set(t, istE);
+    }
+    if (!istE) erg[k] = w[k];
+  }
   if (kennung !== null) PLAN_OHNE_ENTWURF.set(w, { kennung, erg: festMerken(Object.freeze(erg)) });
   return erg;
 }
@@ -1264,8 +1280,18 @@ export function festEingeplantEigene(roh, sichtBetrieb, ich) {
    ------------------------------------------------------------------------ */
 const umfangDer = (ctx, pid) => (gleich(pid, ctx.ich) ? "eigen" : (ctx.umfang.get(String(pid)) || "fremd"));
 const imScope = (ctx, pid, erlaubt) => erlaubt.includes(umfangDer(ctx, pid));
-const schluesselPerson = (k) => String(k).split("|")[0];
-const schluesselTag = (k) => String(k).split("|")[1];
+const schluesselPerson = (k) => {
+  const s = String(k);
+  const i = s.indexOf("|");
+  return i < 0 ? s : s.slice(0, i);
+};
+const schluesselTag = (k) => {
+  const s = String(k);
+  const i = s.indexOf("|");
+  if (i < 0) return undefined;
+  const j = s.indexOf("|", i + 1);
+  return j < 0 ? s.slice(i + 1) : s.slice(i + 1, j);
+};
 
 /* TAGESGENAU (WP-43). Das Sichtfenster entscheidet, welche Personen die
    Schichtverantwortung überhaupt im Bereich führt (Personenliste, Telefon,

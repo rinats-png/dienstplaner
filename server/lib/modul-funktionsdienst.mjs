@@ -15,6 +15,7 @@
    ========================================================================== */
 import { modulAktiv, BRANCHENMODULE } from "./branchenmodule.mjs";
 import { REGELN_BRANCHEN, alsEinteilungsBefund } from "./branchenkatalog.mjs";
+import { pruefeRegel } from "./regelbaukasten.mjs";
 import { inLuecke } from "./beschaeftigung.mjs";
 import { geteilteAbschnitte } from "./schutzpruefung.mjs";
 import { fensterMinuten } from "./modul-bereitschaftsdienst.mjs";
@@ -210,6 +211,9 @@ export function funktionsdienstIndex(m) {
     dienstFensterCache: new WeakMap(),
     schichtCache: new WeakMap(),
     besetzungBefundCache: new WeakMap(),
+    qualRegelCache: new Map(),
+    qualEvalCache: new Map(),
+    qualMissingCache: new Map(),
   };
 }
 
@@ -399,20 +403,19 @@ export function funktionsBefunde(m, da, d, person, personen, { auswerten, qualGu
         index.dienstFensterCache.set(da, fenster);
       }
       const stufen = index.stufenMap;
-      const tags = [tagPlus(d, -1), d];
-      const offsets = [-1440, 0];
       for (let ti = 0; ti < 2; ti += 1) {
-        const e = m.bereitschaft[`${pidCheck}|${tags[ti]}`];
+        const vortag = ti === 0;
+        const offset = vortag ? -1440 : 0;
+        const e = m.bereitschaft[`${pidCheck}|${vortag ? tagPlus(d, -1) : d}`];
         if (!istObjekt(e) || typeof e.beginn !== "string" || typeof e.ende !== "string" || !ZEIT.test(e.beginn) || !ZEIT.test(e.ende)) continue;
         const dauer = fensterMinuten(e.beginn, e.ende);
         if (dauer <= 0) continue;
-        const bVon = offsets[ti] + uhrMin(e.beginn);
+        const bVon = offset + uhrMin(e.beginn);
         const bBis = bVon + dauer;
-        if (offsets[ti] < 0 && bBis <= 0) continue;
+        if (vortag && bBis <= 0) continue;
         const stufe = e.stufe !== undefined && e.stufe !== null ? stufen.get(String(e.stufe)) : null;
         const art = stufe && stufe.art === "rufbereitschaft" ? "Rufbereitschaft"
           : stufe && stufe.art === "bereitschaft" ? "Bereitschaftsdienst" : "Bereitschaftseintrag (Stufe unbekannt)";
-        const vortag = offsets[ti] < 0;
         if (!fenster) {
           const f = alsEinteilungsBefund(rbBasis, { zustand: "offen",
             text: `${wo}: ${art} ${e.beginn}–${e.ende}${vortag ? " (Vortag)" : ""} am selben Tag — zeitliche Überschneidung nicht bewertbar (Dienstzeiten fehlen)` });
@@ -543,21 +546,57 @@ export function funktionsBefunde(m, da, d, person, personen, { auswerten, qualGu
     const rqBasis = regelNach("FUNKTION-QUAL-01");
     const qualMap = index ? index.qualifikationen : null;
     const rawQuals = qualMap ? null : liste(m.qualifikationen);
+    const istStandardAuswerten = index && auswerten === pruefeRegel;
     for (let i = 0; i < quals.length; i += 1) {
       const qid = quals[i];
       const q = qualMap ? qualMap.get(qid) : rawQuals.find((x) => x.id === qid);
-      const rq = { ...rqBasis, bezeichnung: `Qualifikation für ${wo}`,
-        parameter: { anforderungen: [{ art: "anzahlMit", merkmal: `qual:${qid}`, min: 1 }] } };
+      const rk = index ? `${bid}|${qid}` : "";
+      let rq;
+      if (index) {
+        rq = index.qualRegelCache.get(rk);
+        if (!rq) {
+          rq = { ...rqBasis, bezeichnung: `Qualifikation für ${wo}`,
+            parameter: { anforderungen: [{ art: "anzahlMit", merkmal: `qual:${qid}`, min: 1 }] } };
+          index.qualRegelCache.set(rk, rq);
+        }
+      } else {
+        rq = { ...rqBasis, bezeichnung: `Qualifikation für ${wo}`,
+          parameter: { anforderungen: [{ art: "anzahlMit", merkmal: `qual:${qid}`, min: 1 }] } };
+      }
       if (!q) {
-        const f = alsEinteilungsBefund(rq, { zustand: "offen", text: `${wo}: Qualifikation „${String(qid).slice(0, 30)}" ist nicht bekannt — nicht bewertbar` });
-        if (f) aus.push(f);
+        if (index) {
+          let mb = index.qualMissingCache.get(rk);
+          if (mb === undefined) {
+            mb = alsEinteilungsBefund(rq, { zustand: "offen", text: `${wo}: Qualifikation „${String(qid).slice(0, 30)}" ist nicht bekannt — nicht bewertbar` });
+            index.qualMissingCache.set(rk, mb);
+          }
+          if (mb) aus.push(mb);
+        } else {
+          const f = alsEinteilungsBefund(rq, { zustand: "offen", text: `${wo}: Qualifikation „${String(qid).slice(0, 30)}" ist nicht bekannt — nicht bewertbar` });
+          if (f) aus.push(f);
+        }
         continue;
       }
-      const merkmale = qualGueltig(m, person, qid, heute) ? [`qual:${qid}`] : [];
-      const eq = auswerten(rq, { personen: [{ id: person.id, merkmale }], datum: d });
-      if (eq.status === "verletzt") {
-        const f = alsEinteilungsBefund(rq, { ...eq, text: `${q.name} fehlt oder ist abgelaufen — verlangt für ${wo}` });
-        if (f) aus.push(f);
+      const hatQual = !!qualGueltig(m, person, qid, heute);
+      if (istStandardAuswerten) {
+        const ek = `${rk}|${d}|${hatQual ? 1 : 0}`;
+        let eb = index.qualEvalCache.get(ek);
+        if (eb === undefined) {
+          const merkmale = hatQual ? [`qual:${qid}`] : [];
+          const eq = auswerten(rq, { personen: [{ id: person.id, merkmale }], datum: d });
+          eb = eq.status === "verletzt"
+            ? alsEinteilungsBefund(rq, { ...eq, text: `${q.name} fehlt oder ist abgelaufen — verlangt für ${wo}` })
+            : null;
+          index.qualEvalCache.set(ek, eb);
+        }
+        if (eb) aus.push(eb);
+      } else {
+        const merkmale = hatQual ? [`qual:${qid}`] : [];
+        const eq = auswerten(rq, { personen: [{ id: person.id, merkmale }], datum: d });
+        if (eq.status === "verletzt") {
+          const f = alsEinteilungsBefund(rq, { ...eq, text: `${q.name} fehlt oder ist abgelaufen — verlangt für ${wo}` });
+          if (f) aus.push(f);
+        }
       }
     }
   }

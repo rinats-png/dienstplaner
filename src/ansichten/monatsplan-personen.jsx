@@ -16,6 +16,7 @@
    Bedienung: Die Tageszellen sind Rasterzellen (zelleBedienbar) — Pfeiltasten, Pos1/Ende, Bild auf/ab und Eingabe
    (öffnet den Tag) wie in den übrigen Zeilen. Der zugängliche Name beginnt mit dem sichtbaren Kürzel (WCAG 2.5.3).
    ========================================================================== */
+import { memo } from "react";
 import { einheitAm, einheitenImZeitraum } from "../../server/lib/fachpruefung.mjs";
 import { aktiveImZeitraum, personTag, istStunden, abwArt } from "../lib/fachlogik.js";
 import { darf } from "../lib/berechtigung.js";
@@ -58,7 +59,12 @@ export function personenDerEinheit(m, sitz, e, tage, suche = "") {
 }
 
 /** Zeilen je Person unter dem Kopf einer Einheit. `stunden`: Spalte „Std.“ am Ende. */
-export function Personenzeilen({ m, e, personen, tage, map, d0, oeffneTag, stunden, ym }) {
+export const Personenzeilen = memo(function Personenzeilen({ m, e, personen, tage, map, d0, oeffneTag, stunden, ym }) {
+  const tagMeta = tage.map((d) => ({
+    d,
+    kurz: fKurz(d),
+    ruhig: dow(d) >= 5 || !!feiertag(d, m.bundesland),
+  }));
   return (<>{personen.map((p) => {
     const ist = stunden ? istStunden(m, p, ym) : null;
     return (
@@ -73,7 +79,7 @@ export function Personenzeilen({ m, e, personen, tage, map, d0, oeffneTag, stund
               <div style={{ fontSize: 11, color: C.dimmer, whiteSpace: "nowrap" }}>
                 {[p.funktion, rolle(p.rolle).kurz].filter(Boolean).join(" · ")}</div></div>
           </div></th>
-        {tage.map((d) => {
+        {tagMeta.map(({ d, kurz: tagKurz, ruhig }) => {
           const t = personTag(m, p, d);
           const hier = t.quelle !== "extern" && String(einheitAm(p, d)) === String(e.id);
           const da = hier ? map[t.dienstId] : null;
@@ -83,9 +89,9 @@ export function Personenzeilen({ m, e, personen, tage, map, d0, oeffneTag, stund
               : abw ? abwArt(abw.art).label : da ? da.name : "frei";
           const kurz = abw ? abwArt(abw.art).kurz : da ? da.kurz : "";
           return (
-            <td key={d} {...zelleBedienbar(() => oeffneTag(d), `${kurz ? `${kurz} · ` : ""}${nameVon(p)} am ${fKurz(d)}: ${was}`)}
+            <td key={d} {...zelleBedienbar(() => oeffneTag(d), `${kurz ? `${kurz} · ` : ""}${nameVon(p)} am ${tagKurz}: ${was}`)}
               style={{ padding: "3px 1px", textAlign: "center", cursor: "pointer", borderBottom: `1px solid ${C.lineSoft}`,
-                background: d === d0 ? C.accentLight : (dow(d) >= 5 || feiertag(d, m.bundesland)) ? C.flaecheStill : "transparent" }}>
+                background: d === d0 ? C.accentLight : ruhig ? C.flaecheStill : "transparent" }}>
               <div style={{ display: "flex", justifyContent: "center" }}>
                 {hier ? <SchichtChip da={da} abw={abw} size={23} /> : <span style={{ width: 23, height: 23 }} />}</div>
             </td>);
@@ -96,4 +102,4 @@ export function Personenzeilen({ m, e, personen, tage, map, d0, oeffneTag, stund
             {ist.nichtVerfuegbar ? <span style={{ color: C.dimmer, fontWeight: 400 }}>–</span> : `${n1(ist.gesamt)} h`}</td>)}
       </tr>);
   })}</>);
-}
+});

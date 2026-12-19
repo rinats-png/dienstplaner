@@ -1343,7 +1343,13 @@ export default async function grosskundenBehandeln(req) {
       const mitUeberfaellig = (items) =>
         items
           .map((w) => ({ ...w, ueberfaellig: !w.erledigt && Boolean(w.faelligAm) && w.faelligAm < heute }))
-          .sort((a, b) => Number(a.erledigt) - Number(b.erledigt) || String(a.faelligAm).localeCompare(String(b.faelligAm)));
+          .sort((a, b) => {
+            const de = Number(a.erledigt) - Number(b.erledigt);
+            if (de !== 0) return de;
+            const fa = String(a.faelligAm || "");
+            const fb = String(b.faelligAm || "");
+            return fa < fb ? -1 : fa > fb ? 1 : 0;
+          });
 
       if (methode === "GET") {
         const items = mitUeberfaellig(qaRaum ? wvDaten.items.filter((w) => mandantErlaubt(w.mandantId)) : wvDaten.items);

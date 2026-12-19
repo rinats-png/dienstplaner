@@ -1,6 +1,9 @@
 import React, { useState, useEffect } from "react";
 import { createRoot } from "react-dom/client";
-import App from "./App.jsx";
+const appLaden = () => import("./App.jsx");
+const App = React.lazy(appLaden);
+if (SP.angemeldet()) appLaden();
+else if (typeof window !== "undefined") setTimeout(() => { appLaden().catch(() => {}); }, 600);
 import * as SP from "./speicher.js";
 import "./schrift.css";
 import "./crystal15/index.js";
@@ -785,7 +788,7 @@ function Einstieg() {
      Sie ist damit fertig, sobald die Sequenz hochfährt — der Sinn der
      Übung: die zwei Sekunden gehören der Marke, nicht dem Warten. */
   const seite = (() => {
-  if (an && !verifizieren) return <><App />{EINLADUNG_BEIM_ANGEMELDETEN && <EinladungWaehrendAnmeldung F={C} />}</>;
+  if (an && !verifizieren) return <><React.Suspense fallback={null}><App /></React.Suspense>{EINLADUNG_BEIM_ANGEMELDETEN && <EinladungWaehrendAnmeldung F={C} />}</>;
 
   if (preise) return (
     <div className="c15-hintergrund" style={SEITE}>
@@ -1054,7 +1057,7 @@ function Einstieg() {
      Ende. Sie soll auf einer fertigen Seite ankommen und sich dort auf die
      Marke des Seitenkopfs legen, statt über eine leere Fläche zu fliegen,
      die hinterher aufpoppt. */
-  const reise = enthuellung || 1200;
+  const reise = enthuellung || 180;
   return (<>
     <div style={{ opacity: enthuellung ? 1 : 0,
       transition: `opacity ${Math.round(reise * 0.45)}ms cubic-bezier(.33,0,.67,1)`

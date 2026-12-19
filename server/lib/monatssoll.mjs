@@ -80,10 +80,10 @@
 
    Rein: keine Uhr, keine Ablage.
    ========================================================================== */
-import { einheitAm, imDienst, planDienst, landFuerEinheit, versatzTageVon, schichtmodellWirkungAm, schichtmodellLageAm } from "./fachpruefung.mjs";
+import { einheitAm, imDienst, planDienst, landFuerEinheit, versatzTageVon, schichtmodellWirkungAm, schichtmodellLageAm, hatServerFolge } from "./fachpruefung.mjs";
 import { modellTageAm, modellVerzeichnisGemerkt } from "./schichtmodell-kern.mjs";
-import { verteilungStattFolge, azvAm } from "./arbeitszeitverteilung.mjs";
-import { feiertag } from "./feiertage.mjs";
+import { verteilungStattFolge, azvAm, AZV_FELD } from "./arbeitszeitverteilung.mjs";
+import { feiertag, feiertage } from "./feiertage.mjs";
 import { between, dow, addDays, dim_, pad } from "./regelwerk.mjs";
 
 /* Soll der eigenen Person vom Server (Teilrollen bei Planwirkung): { person, von, bis, h } mit h[i] = Tagessoll des Tags von + i
@@ -141,6 +141,40 @@ export function feiertagsregelVon(m) {
 const dienstTag = (t) => !!t && t !== "-";
 const ggT = (a, b) => { while (b) { [a, b] = [b, a % b]; } return a; };
 const mod = (a, n) => ((a % n) + n) % n;
+const findeEinheit = (m, eid) => {
+  const list = m && m.einheiten;
+  if (!Array.isArray(list)) return null;
+  for (let i = 0; i < list.length; i++) {
+    const x = list[i];
+    if (x && x.id === eid) return x;
+  }
+  return null;
+};
+const MONAT_TAGE_CACHE = new Map();
+function monatTage(ym, y, mo) {
+  let list = MONAT_TAGE_CACHE.get(ym);
+  if (!list) {
+    const n = dim_(y, mo - 1);
+    list = new Array(n);
+    for (let i = 1; i <= n; i++) list[i - 1] = `${ym}-${pad(i)}`;
+    if (MONAT_TAGE_CACHE.size > 4096) MONAT_TAGE_CACHE.clear();
+    MONAT_TAGE_CACHE.set(ym, list);
+  }
+  return list;
+}
+/** Liefert { ok: true, eid } falls die Einheit im ganzen Zeitraum [von, bis] konstant ist, sonst { ok: false }. */
+function konstanteEinheit(p, von, bis) {
+  const z = p && p.zugehoerigkeit;
+  if (!Array.isArray(z) || z.length === 0) return { ok: true, eid: null };
+  let eid = null;
+  for (let i = 0; i < z.length; i++) {
+    const e = z[i];
+    if (!e || typeof e !== "object") continue;
+    if (!e.ab || e.ab <= von) eid = e.einheitId;
+    else if (e.ab <= bis) return { ok: false, eid: null };
+  }
+  return { ok: true, eid };
+}
 
 /**
  * Das Muster der Schichtfolge einer Person an einem Tag (vor Abweichung, Posten und Abwesenheit): Zyklustage, Lage im Zyklus und die
@@ -160,7 +194,7 @@ function folgeMuster(m, p, d, eid) {
       return Array.isArray(tage) && tage.length ? { tage, index: mod(l.index, tage.length), wochentage, quote: 1 } : null;
     }
   }
-  const e = Array.isArray(m.einheiten) ? m.einheiten.find((x) => x && x.id === eid) : null;
+  const e = findeEinheit(m, eid);
   const tage = (m.zyklus && m.zyklus.tage) || null;
   if (!e || e.pool || !Array.isArray(tage) || !tage.length || typeof m.anker !== "string") return null;
   const index = mod(between(m.anker, d) + versatzTageVon(e), tage.length);
@@ -285,8 +319,74 @@ function summe(m, p, tage) {
 
 /** Soll eines Monats nach dem Arbeitszeit- und Schichtmodell der Person (Kopf); ohne Modell Wochenstunden / 5 je Werktag ohne Feiertag. */
 export function sollMonat(m, p, ym) {
-  const [y, mo] = ym.split("-").map(Number); const n = dim_(y, mo - 1);
-  const tage = []; for (let i = 1; i <= n; i++) tage.push(`${ym}-${pad(i)}`);
+  const y = Number(ym.slice(0, 4));
+  const mo = Number(ym.slice(5, 7));
+  const tage = monatTage(ym, y, mo);
+  const n = tage.length;
+  const tag1 = tage[0];
+  const tagN = tage[n - 1];
+  /* Schneller Exaktpfad: kein Server-Soll, keine Unterbrechungen, keine AZV, keine Planwirkung im Monat, konstante Einheit. */
+  if (serverSoll === null && p && !hatServerFolge(p)
+    && (!Array.isArray(p.unterbrechungen) || p.unterbrechungen.length === 0)
+    && (!Array.isArray(p[AZV_FELD]) || p[AZV_FELD].length === 0)
+    && !schichtmodellWirkungAm(tag1, m) && !schichtmodellWirkungAm(tagN, m)) {
+    if (p.eintritt === null || p.eintritt === "" || p.status === "gesperrt") return 0;
+    if (p.eintritt && p.eintritt > tagN) return 0;
+    if (p.austritt && p.austritt < tag1) return 0;
+    const ke = konstanteEinheit(p, tag1, tagN);
+    if (ke.ok && (!p.eintritt || tag1 >= p.eintritt) && (!p.austritt || tagN <= p.austritt)
+      && (!p.schichtdienstAb || tag1 >= p.schichtdienstAb || tagN < p.schichtdienstAb)) {
+      const eid = ke.eid;
+      const ftMap = feiertage(y, landFuerEinheit(m, eid));
+      const baseWt = dow(tag1);
+      const w = Number(p.wochenstunden);
+      const e = eid ? findeEinheit(m, eid) : null;
+      const zTage = m && m.zyklus && Array.isArray(m.zyklus.tage) && m.zyklus.tage.length ? m.zyklus.tage : null;
+      const hatBetriebsFolge = !!(e && !e.pool && zTage && typeof m.anker === "string" && !p.springer
+        && p.imSchichtdienst !== false && (!p.schichtdienstAb || tag1 >= p.schichtdienstAb));
+      if (!hatBetriebsFolge || !(Number.isFinite(w) && w > 0)) {
+        /* Grundlage „werktage“ für den gesamten Monat. */
+        let werktage = 0;
+        for (let i = 0; i < n; i++) {
+          if ((baseWt + i) % 7 < 5 && !ftMap[tage[i]]) werktage++;
+        }
+        return Math.round((p.wochenstunden / 5 * werktage) * 100) / 100;
+      }
+      const tz = p.teilzeit && p.teilzeit.aktiv ? p.teilzeit : null;
+      const wochentage = tz && tz.modus === "wochentage" ? (Array.isArray(tz.wochentage) ? tz.wochentage : []) : null;
+      if (!tz || wochentage) {
+        const len = zTage.length;
+        const baseDiff = between(m.anker, tag1) + versatzTageVon(e);
+        const startIdx = mod(baseDiff, len);
+        const at = arbeitstageJeWoche({ tage: zTage, index: startIdx, wochentage, quote: 1 }, baseWt);
+        if (at > 0) {
+          const tagSoll = w / at;
+          let sonst = 0;
+          let regel = null;
+          let entfaellt = false;
+          for (let i = 0; i < n; i++) {
+            const wt = (baseWt + i) % 7;
+            const frei = !!ftMap[tage[i]];
+            if (frei && regel === null) {
+              regel = feiertagsregelVon(m);
+              entfaellt = regel.diensttag !== "soll-bleibt";
+            }
+            const t = zTage[(startIdx + i) % len];
+            const arbeitstag = !!t && t !== "-" && (!wochentage || wochentage.includes(wt));
+            if (frei && !arbeitstag && regel.freierTag === "minderung" && wt < 6) sonst += -tagSoll;
+            else if (arbeitstag && !(frei && entfaellt)) sonst += tagSoll;
+          }
+          return Math.round(sonst * 100) / 100;
+        }
+        /* at === 0: alle Tage fallen auf Grundlage „werktage“. */
+        let werktage = 0;
+        for (let i = 0; i < n; i++) {
+          if ((baseWt + i) % 7 < 5 && !ftMap[tage[i]]) werktage++;
+        }
+        return Math.round((p.wochenstunden / 5 * werktage) * 100) / 100;
+      }
+    }
+  }
   return summe(m, p, tage);
 }
 
@@ -297,17 +397,29 @@ export function sollMonat(m, p, ym) {
  * @param {any} m @param {any} p @param {string} ym @returns {number}
  */
 export function vertragsstundenMonat(m, p, ym) {
-  const [y, mo] = ym.split("-").map(Number); const n = dim_(y, mo - 1);
+  const y = Number(ym.slice(0, 4)), mo = Number(ym.slice(5, 7));
+  const tage = monatTage(ym, y, mo);
+  const ke = konstanteEinheit(p, tage[0], tage[tage.length - 1]);
+  const baseWt = dow(tage[0]);
   let werktage = 0;
-  for (let i = 1; i <= n; i++) { const d = `${ym}-${pad(i)}`; if (dow(d) < 5 && !feiertag(d, landFuerEinheit(m, einheitAm(p, d)))) werktage++; }
+  if (ke.ok) {
+    const ftMap = feiertage(y, landFuerEinheit(m, ke.eid));
+    for (let i = 0; i < tage.length; i++) if ((baseWt + i) % 7 < 5 && !ftMap[tage[i]]) werktage++;
+  } else {
+    for (let i = 0; i < tage.length; i++) { const d = tage[i]; if ((baseWt + i) % 7 < 5 && !feiertag(d, landFuerEinheit(m, einheitAm(p, d)))) werktage++; }
+  }
   const w = Number(p && p.wochenstunden);
   return Number.isFinite(w) && w > 0 ? Math.round(w / 5 * werktage * 100) / 100 : 0;
 }
 
 /** Soll der Tage von–bis (beide einschließlich, JJJJ-MM-TT) — dieselbe Regel wie sollMonat (Teilmonat des Kontos). */
 export function sollZeitraum(m, p, von, bis) {
-  const tage = []; for (let d = von; d <= bis; d = addDays(d, 1)) tage.push(d);
-  return summe(m, p, tage);
+  let werktage = 0, sonst = 0;
+  for (let d = von; d <= bis; d = addDays(d, 1)) {
+    const t = sollTag(m, p, d);
+    if (t.grundlage === "werktage") { if (t.arbeitstag && !t.feiertag) werktage++; } else sonst += t.stunden;
+  }
+  return Math.round((p.wochenstunden / 5 * werktage + sonst) * 100) / 100;
 }
 
 /**
@@ -315,8 +427,9 @@ export function sollZeitraum(m, p, von, bis) {
  * @returns {{ folge: number, verteilung: number, werktage: number }}
  */
 export function sollGrundlagen(m, p, ym) {
-  const [y, mo] = ym.split("-").map(Number); const n = dim_(y, mo - 1);
+  const y = Number(ym.slice(0, 4)), mo = Number(ym.slice(5, 7));
+  const tage = monatTage(ym, y, mo);
   const aus = { folge: 0, verteilung: 0, werktage: 0 };
-  for (let i = 1; i <= n; i++) { const d = `${ym}-${pad(i)}`; if (imDienst(p, d)) aus[sollTag(m, p, d).grundlage]++; }
+  for (let i = 0; i < tage.length; i++) { const d = tage[i]; if (imDienst(p, d)) aus[sollTag(m, p, d).grundlage]++; }
   return aus;
 }

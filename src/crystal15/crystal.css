@@ -43,6 +43,7 @@ html[data-v4-aktiv] body {
   --c15-glasfuellung: var(--c15-glas);
   position: relative;
   isolation: isolate;
+  contain: style;
   box-sizing: border-box;
   min-width: 0;
   color: var(--v4-text);
@@ -326,3 +327,27 @@ html[data-v4-aktiv] body {
 }
 
 .c15-stack-18 { display: grid; gap: 18px; }
+
+/* Performance 2027 (W1): Bei sehr großen Personal-/Befundlisten (500–5000 MA) würden hunderte gleichzeitige
+   backdrop-filter-Blur-Ebenen das GPU-Compositing überlasten. Die Crystal-1.5-Oberfläche (Verlauf, Kante, Schatten)
+   bleibt vollständig erhalten; nur der Weichzeichner entfällt auf sich wiederholenden Rasterkarten, kombiniert mit
+   content-visibility für Offscreen-Bereiche. */
+:root[data-v4-app] .personenraster .kachel-karte:not(.c15-glas) {
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
+  content-visibility: auto;
+  contain-intrinsic-size: auto 168px;
+}
+:root[data-v4-app] .befund-zeile,
+:root[data-v4-app] .mk-person {
+  content-visibility: auto;
+  contain-intrinsic-size: auto 56px;
+}
+:root[data-v4-app] .listenfenster-leiste {
+  border-top: 1px solid var(--v4-line-soft);
+}
+:root[data-v4-app] .listenfenster-text {
+  font-size: 13px;
+  color: var(--v4-dim);
+  font-variant-numeric: tabular-nums;
+}

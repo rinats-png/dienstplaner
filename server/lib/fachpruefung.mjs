@@ -40,6 +40,40 @@ import { istAbs2Verkuerzung, abs2Lage, abs2Heute, abs2PersonAusgeschlossen, ABS2
 const liste = (w) => (Array.isArray(w) ? w : []).filter((x) => x && typeof x === "object");
 /** Das erste Objekt einer Liste, das passt — ohne Zwischenliste (Laufzeit, WP-22). */
 const finde = (w, f) => { if (!Array.isArray(w)) return undefined; for (const x of w) if (x && typeof x === "object" && f(x)) return x; return undefined; };
+/** Mutationssicherer O(1)-Lookup nach `id` (fällt bei In-Place-Änderung von Länge/Endpunkten/ID auf Neuaufbau zurück). */
+const ID_MAP_CACHE = new WeakMap();
+function findeNachId(list, id) {
+  if (!Array.isArray(list)) return undefined;
+  const len = list.length;
+  if (len === 0) return undefined;
+  if (len < 6) {
+    for (let i = 0; i < len; i += 1) {
+      const x = list[i];
+      if (x && typeof x === "object" && x.id === id) return x;
+    }
+    return undefined;
+  }
+  const first = list[0];
+  const last = list[len - 1];
+  let cached = ID_MAP_CACHE.get(list);
+  if (!cached || cached.len !== len || cached.first !== first || cached.last !== last) {
+    const map = new Map();
+    for (let i = 0; i < len; i += 1) {
+      const x = list[i];
+      if (x && typeof x === "object" && !map.has(x.id)) map.set(x.id, x);
+    }
+    cached = { len, first, last, map };
+    ID_MAP_CACHE.set(list, cached);
+  }
+  const hit = cached.map.get(id);
+  if (hit && hit.id === id) return hit;
+  /* Sicherheitsnetz gegen In-Place-Umbennenung von `x.id`. */
+  if (hit !== undefined) {
+    ID_MAP_CACHE.delete(list);
+    return finde(list, (x) => x.id === id);
+  }
+  return undefined;
+}
 const N1_FMT = new Intl.NumberFormat("de-DE", { minimumFractionDigits: 1, maximumFractionDigits: 1 });
 const n1 = (v) => N1_FMT.format(Number(v));
 const fKurz = (s) => (s ? `${pad(pISO(s).getDate())}.${pad(pISO(s).getMonth() + 1)}.` : "—");
@@ -75,8 +109,8 @@ export { nachtFenster, nachtschwelle, nachtAnteil };
 export const NACHWEIS_VORLAUF = 60;   // Tage, ab denen gewarnt wird
 /** Gültigkeitsstand eines einzelnen Nachweises (am Tag `heute`). */
 export function nachweisStand(m, p, qualId, heute) {
-  const n = liste(p.qualNachweise).find((x) => x.qualId === qualId);
-  const q = liste(m.qualifikationen).find((x) => x.id === qualId);
+  const n = finde(p.qualNachweise, (x) => x.qualId === qualId);
+  const q = finde(m.qualifikationen, (x) => x.id === qualId);
   if (!q) return { stand: "unbekannt" };
   /* Nur-Status-Nachweise (etwa der Masernschutz nach § 20 IfSG): Erfasst
      wird allein, ob er vorliegt — kein Datum, keine Datei, kein Grund. */
@@ -92,7 +126,7 @@ export function nachweisStand(m, p, qualId, heute) {
 }
 /** Gilt eine Qualifikation an der Person (Nachweis gültig oder läuft ab)? */
 export function qualGueltig(m, p, qualId, heute) {
-  if (!(Array.isArray(p.qualifikationen) ? p.qualifikationen : []).includes(qualId)) return false;
+  if (!Array.isArray(p.qualifikationen) || !p.qualifikationen.includes(qualId)) return false;
   const s = nachweisStand(m, p, qualId, heute);
   return s.stand === "gueltig" || s.stand === "laeuft_ab";
 }
@@ -114,9 +148,9 @@ export function einheitAm(p, d) {
 }
 /** Bundesland einer Einheit — Betriebe mit mehreren Standorten rechnen sonst falsch. */
 export function landFuerEinheit(m, einheitId) {
-  const e = finde(m.einheiten, (x) => x.id === einheitId);
+  const e = findeNachId(m.einheiten, einheitId);
   if (e && e.standortId && m.standorte) {
-    const st = finde(m.standorte, (s) => s.id === e.standortId);
+    const st = findeNachId(m.standorte, e.standortId);
     if (st && st.bundesland) return st.bundesland;
   }
   return m.bundesland;
@@ -131,10 +165,10 @@ export function zyklusLaenge(m) {
 }
 /** Der Dienst der Schichtfolge einer Einheit an einem Tag (oder null). */
 export function einheitDienst(m, eid, d) {
-  const e = finde(m.einheiten, (x) => x.id === eid); if (!e || e.pool) return null;
+  const e = findeNachId(m.einheiten, eid); if (!e || e.pool) return null;
   const tage = (m.zyklus && m.zyklus.tage) || null;
   if (!tage || !tage.length || typeof m.anker !== "string") return null;
-  const len = zyklusLaenge(m);
+  const len = tage.length;
   const i = (((between(m.anker, d) + versatzTageVon(e)) % len) + len) % len;
   const id = tage[i];
   return id && id !== "-" ? id : null;
@@ -161,7 +195,7 @@ export function teilzeitDienst(m, p, datum, plan) {
   if (quote >= 0.999) return plan;
   const len = zyklusLaenge(m);
   const eid = einheitAm(p, datum);
-  const e = finde(m.einheiten, (x) => x.id === eid);
+  const e = findeNachId(m.einheiten, eid);
   if (!e || !len) return plan;
   /* Fortlaufende Nummer dieses Dienstes seit dem Ankerdatum — nur so lässt
      sich ein Anteil wie 50 % über mehrere Zyklen exakt einhalten. */

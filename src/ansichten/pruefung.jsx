@@ -1,6 +1,7 @@
 /* WP-39: aus src/App.jsx herausgeloest (Text unveraendert). */
 import { pad, dim_, AUSGLEICH_WOCHEN, addDays, uhrsprung, DURCHSCHNITT_TAG, dow, REGELSTAND, ruhezeitWirksam } from "../regelwerk.js";
 import { useState, useMemo, Fragment } from "react";
+import { useListenFenster, ListenFensterLeiste, LISTEN_SCHWELLE } from "../lib/listenfenster.js";
 import { befundeFuer, pruefen, ausgleichListe, rechtsquelle } from "../lib/fachlogik.js";
 import { H1, Btn, Card, Pill, CardHead, klickbar, Leer } from "../ui/bausteine.jsx";
 import { Icon } from "../gestalt/icons.jsx";
@@ -55,11 +56,28 @@ export function Pruefung({ sitz, ym, setYm, oeffneTag, akt }) {
   const bereich = bereichAusWahl(auswahl, bereichWahl);
   const ohneBereich = !!(auswahl && auswahl.ohneBereich);
   const befunde = useMemo(() => pruefBefunde(sitz, bereich, von, bis, { ohneBereich }), [m, ym, sitz, bereich, ohneBereich]);
-  const arten = [["alle", "Alle"], ["besetzung", "Besetzung"], ["qualifikation", "Qualifikation"], ["ruhezeit", "Ruhezeit"],
+  const arten = useMemo(() => [["alle", "Alle"], ["besetzung", "Besetzung"], ["qualifikation", "Qualifikation"], ["ruhezeit", "Ruhezeit"],
     ["aufgabe", "Vorbehaltene Aufgaben"], ["folge", "Dienstfolge"], ["nachtfolge", "Nachtfolge"], ["abwesend", "Abwesenheit"], ["ueberlappung", "Überlappung"], ["urlaub", "Urlaub"], ["schutz", "Schutzvorschriften"],
-    ...anlagenPruefFilter(m, darf(sitz, "plan.edit.all")), ...bereitschaftPruefFilter(m, darf(sitz, "plan.edit.all"))];
-  const gez = befunde.filter((b) => f === "alle" || b.art === f);
-  const krit = befunde.filter((b) => b.schwere === "danger").length;
+    ...anlagenPruefFilter(m, darf(sitz, "plan.edit.all")), ...bereitschaftPruefFilter(m, darf(sitz, "plan.edit.all"))], [m, sitz]);
+  /* Performance 2027: Befund-Zähler und -Stufen in einem Durchlauf statt 28× filter()/some() je Render. */
+  const { befundAnzahl, befundHart, krit, betroffeneTage } = useMemo(() => {
+    const anzahl = new Map();
+    const hart = new Map();
+    const tage = new Set();
+    let k = 0;
+    for (const b of befunde) {
+      anzahl.set(b.art, (anzahl.get(b.art) || 0) + 1);
+      if (b.schwere === "danger") { hart.set(b.art, true); k++; }
+      tage.add(b.datum);
+    }
+    return { befundAnzahl: anzahl, befundHart: hart, krit: k, betroffeneTage: tage.size };
+  }, [befunde]);
+  const gez = useMemo(() => befunde.filter((b) => f === "alle" || b.art === f), [befunde, f]);
+  const fenster = useListenFenster(gez.length, LISTEN_SCHWELLE, `${ym}|${bereich || ""}|${f}`);
+  const sichtbareBefunde = useMemo(() => gez.slice(0, fenster.zeigen), [gez, fenster.zeigen]);
+  const personenMap = useMemo(() => new Map((m.personen || []).map((y) => [y.id, y])), [m.personen]);
+  const dienstartMap = useMemo(() => new Map((m.dienstarten || []).map((y) => [y.id, y])), [m.dienstarten]);
+  const grundMap = useMemo(() => new Map(ABWEICHUNG_GRUENDE.map((y) => [y.id, y])), []);
 
   /* § 3 ArbZG wird über den Monat hinaus geprüft — der Ausgleichszeitraum
      ist gleitend und reicht weit zurück. Deshalb steht er über den
@@ -213,9 +231,9 @@ export function Pruefung({ sitz, ym, setYm, oeffneTag, akt }) {
               Bewusst bestätigte Abweichungen</CardHead>
             <div style={{ padding: "0 var(--pad-x) 16px" }}>
               {best.slice(0, 40).map((x) => {
-                const pp = m.personen.find((y) => y.id === x.personId);
-                const da = m.dienstarten.find((y) => y.id === x.dienstId);
-                const g = ABWEICHUNG_GRUENDE.find((y) => y.id === x.grundArt);
+                const pp = personenMap.get(x.personId);
+                const da = dienstartMap.get(x.dienstId);
+                const g = grundMap.get(x.grundArt);
                 return (
                   <div key={x.id} className={x.datum ? "klick" : undefined} {...(x.datum ? klickbar(() => oeffneTag(x.datum)) : {})}
                     style={{ display: "flex", gap: 12, padding: "10px 0", borderTop: `1px solid ${C.lineSoft}`, alignItems: "flex-start", flexWrap: "wrap" }}>
@@ -238,14 +256,14 @@ export function Pruefung({ sitz, ym, setYm, oeffneTag, akt }) {
       <Kennzahlen kacheln={[
         { label: "Befunde", wert: befunde.length, ton: befunde.length ? "warn" : "ok" },
         { label: "Kritisch", wert: krit, ton: krit ? "danger" : "ok", hervor: krit ? "danger" : undefined, sub: "sofort klären" },
-        { label: "Betroffene Tage", wert: new Set(befunde.map((b) => b.datum)).size, sub: `von ${dim_(y, mo - 1)}` }]} />
+        { label: "Betroffene Tage", wert: betroffeneTage, sub: `von ${dim_(y, mo - 1)}` }]} />
       <Leitraster seiteBreite={340}
         haupt={<>
           {/* W58: umbrochen kein eigener Rollbereich (.seg-umbruch: overflow-x visible) — als Rollbereich traf Chromium die
               umbrochenen Knöpfe nach wachsender Beschriftung nicht mehr (2.4.11 Fokus verdeckt, Klick daneben; e2e/wcag-320.spec.mjs). */}
           <div className="seg-umbruch">
           <div id="pruef-befunde" className="seg" role="group" aria-label="Befunde filtern" style={{ flexWrap: "wrap" }}>
-            {arten.map(([id, l]) => { const n = id === "alle" ? befunde.length : befunde.filter((b) => b.art === id).length;
+            {arten.map(([id, l]) => { const n = id === "alle" ? befunde.length : (befundAnzahl.get(id) || 0);
               return <button key={id} type="button" className={f === id ? "on" : ""} aria-pressed={f === id}
                 onClick={() => setF(id)}>{l}{n > 0 ? ` · ${n}` : ""}</button>; })}
           </div>
@@ -253,7 +271,7 @@ export function Pruefung({ sitz, ym, setYm, oeffneTag, akt }) {
           <Card>
             {gez.length === 0
               ? <Leer titel="Keine Befunde" text="Der Monat erfüllt in dieser Kategorie alle hinterlegten Regeln." />
-              : gez.map((b, i) => (<Fragment key={b.id + i}>
+              : sichtbareBefunde.map((b, i) => (<Fragment key={b.id + i}>
                 <div className="listenzeile klick befund-zeile" {...klickbar(() => oeffneTag(b.datum))}
                   style={{ alignItems: "flex-start", gap: 15 }}>
                   <span style={{ paddingTop: 5 }}><Punkt ton={b.schwere === "danger" ? "danger" : "warn"} gross /></span>
@@ -284,13 +302,14 @@ export function Pruefung({ sitz, ym, setYm, oeffneTag, akt }) {
                 <FreigebenAmBefund sitz={sitz} befund={b} akt={akt} />
                 <BefundErklaerung frei={erklaerbar} befund={b} einheit={bereich} />
               </Fragment>))}
+            <ListenFensterLeiste fenster={fenster} gesamt={gez.length} einheit="Befunde" />
           </Card>
         </>}
         seite={<>
           <Seitenkarte titel="Was geprüft wurde">
             {arten.filter(([id]) => id !== "alle").map(([id, l]) => {
-              const n = befunde.filter((b) => b.art === id).length;
-              const hart = befunde.some((b) => b.art === id && b.schwere === "danger");
+              const n = befundAnzahl.get(id) || 0;
+              const hart = !!befundHart.get(id);
               return (
                 <div key={id} style={{ display: "flex", alignItems: "center", gap: 10, padding: "6px 0", fontSize: 13.5 }}>
                   <Punkt ton={n ? (hart ? "danger" : "warn") : "ok"} gross />

@@ -1766,6 +1766,22 @@ function AppInnen() {
 
   /* Zähler an den Navigationspunkten — was Aufmerksamkeit braucht, ist sofort sichtbar.
      Muss vor jedem bedingten Return stehen: Hooks laufen in fester Reihenfolge. */
+  const zaehlerGross = typeof window !== "undefined" && !!sitz && sitz.rolle !== "betreiber"
+    && Array.isArray(sitz.mandant && sitz.mandant.personen) && sitz.mandant.personen.length > 250;
+  const zaehlerKey = zaehlerGross ? `${sitz.mandant.id}|${sitz.person && sitz.person.id}|${heute()}` : null;
+  const [pruefZaehlerAsync, setPruefZaehlerAsync] = useState(() => ({ key: null, n: 0 }));
+  useEffect(() => {
+    if (!zaehlerGross || !sitz || !sitz.mandant) return undefined;
+    let aktiv = true;
+    const t = setTimeout(() => {
+      if (!aktiv) return;
+      try {
+        const n = befundeFuer(sitz, pruefen(sitz.mandant, heute(), addDays(heute(), 13))).filter((b) => b.schwere === "danger").length;
+        setPruefZaehlerAsync({ key: zaehlerKey, n });
+      } catch { /* Zähler sind Beiwerk */ }
+    }, 350);
+    return () => { aktiv = false; clearTimeout(t); };
+  }, [zaehlerGross, zaehlerKey, sitz]);
   const { zaehler, zaehlerWarn } = useMemo(() => {
     if (!sitz || sitz.rolle === "betreiber" || !sitz.mandant) return { zaehler: {}, zaehlerWarn: {} };
     const m = sitz.mandant, p = sitz.person, z = {}, w = {};
@@ -1779,7 +1795,9 @@ function AppInnen() {
       if (vergaben) z.offene = vergaben;
       const nl = nachweisLage(m);
       if (nl.abgelaufen.length) { z.nachweise = nl.abgelaufen.length; w.nachweise = true; }
-      const bef = befundeFuer(sitz, pruefen(m, heute(), addDays(heute(), 13))).filter((b) => b.schwere === "danger").length;
+      const bef = zaehlerGross
+        ? (pruefZaehlerAsync.key === zaehlerKey ? pruefZaehlerAsync.n : 0)
+        : befundeFuer(sitz, pruefen(m, heute(), addDays(heute(), 13))).filter((b) => b.schwere === "danger").length;
       if (bef) { z.pruef = bef; w.pruef = true; }
       const heuteOffen = Object.values(besetzung(m, heute())).filter((b) => b.diff < 0).length;
       if (heuteOffen) { z.lage = heuteOffen; w.lage = true; }
@@ -1791,7 +1809,7 @@ function AppInnen() {
       if (!es.fertig && darf(sitz, "org.edit")) z.ablauf = es.offen.length;
     } catch (e) { /* Zähler sind Beiwerk — ein Fehler darf die Ansicht nicht verhindern */ }
     return { zaehler: z, zaehlerWarn: w };
-  }, [sitz]);
+  }, [sitz, zaehlerGross, zaehlerKey, pruefZaehlerAsync]);
 
   /* Ladefehler wurden bisher in einen Zustand geschrieben, den niemand
      rendert — sie verschwanden stumm, und die Anwendung blieb beim

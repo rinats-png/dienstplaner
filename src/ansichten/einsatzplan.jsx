@@ -1,5 +1,6 @@
 /* WP-39: aus src/App.jsx herausgeloest (Text unveraendert). */
 import { useState, useMemo, useSyncExternalStore } from "react";
+import { useListenFenster, ListenFensterLeiste } from "../lib/listenfenster.js";
 import { dim_, pad, dow, pISO } from "../regelwerk.js";
 import { heute, MON, DOW, fKurz } from "../lib/datum.js";
 import { darfEinheit, offeneAbweichungen, useSchutzkonflikte, aktiveImZeitraum, abwesenheitAm, istStunden, sollStunden, personTag, abwArt } from "../lib/fachlogik.js";
@@ -48,8 +49,8 @@ export function Einsatzplan({ sitz, ym, setYm, akt, oeffnePerson }) {
   const [pinsel, setPinsel] = useState((waehlbareDienstarten(m.dienstarten)[0] || m.dienstarten[0]).id);
   const [y, mo] = ym.split("-").map(Number);
   const n = dim_(y, mo - 1);
-  const tage = Array.from({ length: n }, (_, i) => `${ym}-${pad(i + 1)}`);
-  const map = Object.fromEntries(m.dienstarten.map((d) => [d.id, d]));
+  const tage = useMemo(() => Array.from({ length: n }, (_, i) => `${ym}-${pad(i + 1)}`), [ym, n]);
+  const map = useMemo(() => Object.fromEntries(m.dienstarten.map((d) => [d.id, d])), [m.dienstarten]);
   const d0 = heute();
   const editierbar = darfEinheit(sitz, eid);
   const [suche, setSuche] = useState("");
@@ -62,7 +63,10 @@ export function Einsatzplan({ sitz, ym, setYm, akt, oeffnePerson }) {
      Speichern alle mit (speicher.js regelSperre). */
   const sperre = useSyncExternalStore(regelSperreBeobachten, regelSperre, regelSperre);
   const sperrZiel = sperre && sperre.ziel;
-  const sperrPerson = sperrZiel ? m.personen.find((p) => String(p.id) === sperrZiel.personId) : null;
+  const sperrPerson = useMemo(
+    () => (sperrZiel ? m.personen.find((p) => String(p.id) === sperrZiel.personId) : null),
+    [sperrZiel, m.personen]
+  );
   const sperrMonat = sperrZiel ? sperrZiel.datum.slice(0, 7) : null;
   const sperrSchluessel = sperrZiel && sperrMonat === ym ? `${sperrZiel.personId}|${sperrZiel.datum}` : null;
   const leute = useMemo(() => {
@@ -75,6 +79,8 @@ export function Einsatzplan({ sitz, ym, setYm, akt, oeffnePerson }) {
       || abwesenheitAm(m, p.id, d)));
     return l;
   }, [m, eid, tage, planVon, planBis, suche, nurAbw]);
+  const fenster = useListenFenster(leute.length, 60, `${eid}|${ym}|${suche}|${nurAbw}`);
+  const sichtbareLeute = useMemo(() => leute.slice(0, fenster.zeigen), [leute, fenster.zeigen]);
 
   const klick = (p, d) => {
     if (!editierbar) return;
@@ -131,7 +137,7 @@ export function Einsatzplan({ sitz, ym, setYm, akt, oeffnePerson }) {
                 <div style={{ fontSize: 12, color: d === d0 ? C.accent : C.dim, fontWeight: 500, ...NUM }}>{pad(pISO(d).getDate())}</div></th>); })}
             <th scope="col" style={{ padding: "9px 16px", borderBottom: `1px solid ${C.lineSoft}`, borderLeft: `1px solid ${C.lineSoft}` }}><Lab>Ist/Soll</Lab></th>
           </tr></thead>
-          <tbody>{leute.map((p) => {
+          <tbody>{sichtbareLeute.map((p) => {
             const ist = istStunden(m, p, ym), soll = sollStunden(m, p, ym);
             const diff = ist.nichtVerfuegbar ? null : ist.gesamt - soll;
             return (<tr key={p.id} className="row">
@@ -181,6 +187,7 @@ export function Einsatzplan({ sitz, ym, setYm, akt, oeffnePerson }) {
             </tr>); })}</tbody>
         </table>
         </Scrollbereich>
+        <ListenFensterLeiste fenster={fenster} gesamt={leute.length} schwelle={60} einheit="Personen" />
       </Card>}
       <div style={{ fontSize: 12.5, color: C.dimmer, marginTop: 14 }}>Bernsteinfarben hinterlegte Felder weichen vom Sollplan ab.</div>
     </div>);

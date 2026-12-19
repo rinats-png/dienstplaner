@@ -271,12 +271,27 @@ export function aktionenBetreiber(k) {
         }
         const neu = [];
         let uebersprungen = 0;
+        const vorhandenNummern = new Set();
+        const vorhandenSchluessel = new Set();
+        for (const r of s.rechnungen) {
+          if (!r) continue;
+          if (r.nummer !== undefined) vorhandenNummern.add(r.nummer);
+          if (r.art !== "storno") {
+            const k = r.monat ? `m:${r.mandantId}|${r.monat}` : `z:${r.mandantId}|${r.zeitraum}`;
+            vorhandenSchluessel.add(k);
+          }
+        }
         for (const m of s.mandanten) {
           if (!stat(m.status).zahlt) continue;
           const f = rechnungFaellig(m, monat);
           if (!f.faellig) { uebersprungen++; continue; }
           const rg = baueRechnung(s, m, monat);
-          if (rechnungVorhanden(s.rechnungen, rg)) continue;
+          const km = `m:${rg.mandantId}|${rg.monat}`;
+          const kz = `z:${rg.mandantId}|${rg.zeitraum}`;
+          if (vorhandenNummern.has(rg.nummer) || vorhandenSchluessel.has(km) || vorhandenSchluessel.has(kz)) continue;
+          vorhandenNummern.add(rg.nummer);
+          vorhandenSchluessel.add(km);
+          vorhandenSchluessel.add(kz);
           neu.push(rg);
         }
         /* Übersprungene werden genannt, nicht verschwiegen. Ein Lauf, der

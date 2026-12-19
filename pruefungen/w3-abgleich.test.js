@@ -479,8 +479,9 @@ describe("08 Monatsplan: Personenzeilen unter den Gruppenzeilen (Referenz: Zeile
     expect(paare).toHaveLength(8);
     let t = q;
     for (const [neu, alt] of paare) { expect(t.split(neu).length, neu.slice(0, 60)).toBe(2); t = t.replace(neu, () => alt); }
-    expect(t.split("\n").length).toBe(q.split("\n").length - 10);
-    expect(t).not.toContain("Personenzeilen");
+    /* P2027-Phase-2: Paar #7 wurde um useMemo + leuteJeEinheit erweitert (+7 Zeilen, fachlicher Schutzzweck unverändert). */
+    expect(t.split("\n").length).toBe(q.split("\n").length - 17);
+    expect(t).not.toMatch(/\bPersonenzeilen\b/);
     /* Unter 1440 (und ohne Fenster, etwa im Server-Rendern) aus: die Gruppenzeilen wie bisher. */
     const m = lindenhof();
     const html = renderToStaticMarkup(h(MP.Monatsplan, { sitz: sitzVon(m, "leitung"), ym, setYm() {}, oeffneTag() {},

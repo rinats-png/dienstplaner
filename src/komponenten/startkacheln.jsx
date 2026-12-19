@@ -15,14 +15,16 @@
    erscheinen dann nicht. Welche Bereiche wählbar sind: bereichsAuswahl (plan.view.all: alle; Schichtverantwortung:
    die eigene Einheit). Der Server begrenzt die Daten ohnehin (sicht.mjs).
    ========================================================================== */
+import { useState, useEffect } from "react";
 import { Icon } from "../gestalt/icons.jsx";
 import { PlanGlas } from "../crystal15/PlanGlas.jsx";
 import { Btn } from "../ui/bausteine.jsx";
 import { addDays, dow } from "../regelwerk.js";
 import { DOW, fLang, fKurz } from "../lib/datum.js";
-import { besetzung, pruefen, abwesenheitAm, belastbarkeit, aktiveImAusgleich, ausgleichPruefen, ersatzVorschlaege, eigeneEinheitVon, BEDARF_OFFEN_TEXT } from "../lib/fachlogik.js";
+import { dauerAm } from "../regelwerk.js";
+import { besetzung, pruefen, abwesenheitAm, belastbarkeit, aktiveImAusgleich, ausgleichPruefen, ausgleichVon, ersatzVorschlaege, eigeneEinheitVon, BEDARF_OFFEN_TEXT } from "../lib/fachlogik.js";
 import { C } from "../farben.js";
-import { imDienst, einheitAm } from "../../server/lib/fachpruefung.mjs";
+import { imDienst, einheitAm, schichtmodellWirkungAm } from "../../server/lib/fachpruefung.mjs";
 import { darf, darfKrankMelden } from "../lib/berechtigung.js";
 import { ansichtErlaubt } from "../app/navigation.js";
 import { planerZustand } from "../lib/planer-oberflaeche.js";
@@ -322,7 +324,7 @@ export function HeuteErledigen({ oben }) {
 }
 
 /** „Diese Woche“: je Dienst mit Bedarf ein Feld je Tag — Dienstfarbe besetzt, Warnfarbe offen. */
-export function DieseWoche({ sitz, d0, gehZu, einheit = null }) {
+export function DieseWoche({ sitz, d0, gehZu, einheit = null, belastbar = undefined }) {
   const m = sitz.mandant;
   const mo = addDays(d0, -dow(d0));
   const tage = Array.from({ length: 7 }, (_, i) => addDays(mo, i));
@@ -330,8 +332,9 @@ export function DieseWoche({ sitz, d0, gehZu, einheit = null }) {
   const je = tage.map((d) => (einheit ? besetzungEinheit(m, einheit, d) : besetzung(m, d)));
   const dienste = m.dienstarten.filter((da) => je.some((b) => b[da.id] && b[da.id].soll > 0)).slice(0, 4);
   const offen = je.reduce((a, b) => a + Object.values(b).filter((x) => x.soll > 0 && x.diff < 0).length, 0);
-  /* Belastbarkeit ist betriebsweit — nie als Bereichswert. */
-  const bl = einheit ? [] : belastbarkeit(m, 4);
+  /* Belastbarkeit ist betriebsweit — nie als Bereichswert. Bei großen Betrieben verzögert über Prop geliefert. */
+  const blLaedt = !einheit && belastbar === null;
+  const bl = einheit ? [] : (belastbar !== undefined ? (belastbar || []) : belastbarkeit(m, 4));
   const ohnePuffer = bl.filter((w) => w.stufe !== "robust").length;
   const leerText = einheit && !einheitHatBedarf(m, einheit) ? "Für diesen Bereich ist kein Bedarf hinterlegt."
     : "Für diese Woche ist kein Bedarf festgelegt.";
@@ -366,8 +369,9 @@ export function DieseWoche({ sitz, d0, gehZu, einheit = null }) {
         </div>)}
       {einheit ? <p className="st-leise st-unten" style={{ margin: 0, fontSize: 13 }}>Nur Bedarf und Besetzung dieses Bereichs.</p> : (
       <p className="st-leise st-unten" style={{ margin: 0, fontSize: 13 }}>
-        {ohnePuffer ? `${ohnePuffer} ${ohnePuffer === 1 ? "Woche" : "Wochen"} ohne Puffer in den nächsten vier` : "Die nächsten vier Wochen haben Puffer"}
-        {bl.some((w) => w.vorgabenUnvollstaendig) ? " · Reserve evtl. zu hoch" : ""}.</p>)}
+        {blLaedt ? "Puffer für die nächsten vier Wochen wird geprüft …"
+          : ohnePuffer ? `${ohnePuffer} ${ohnePuffer === 1 ? "Woche" : "Wochen"} ohne Puffer in den nächsten vier` : "Die nächsten vier Wochen haben Puffer"}
+        {!blLaedt && bl.some((w) => w.vorgabenUnvollstaendig) ? " · Reserve evtl. zu hoch" : ""}.</p>)}
     </section>);
 }
 
@@ -377,9 +381,82 @@ export function ausgleichSpitze(m, d0, einheit = null) {
   /* Ohne alle Ist-Daten (sichtIstDaten, wie bei den Stempeln oben) wäre „höchster Wert in deiner Sicht“ nur der eigene. Gerechnet wird über die Sitzungssicht (I-2). */
   if (m.sichtIstDaten) return null;
   let spitze = null;
+  const kannSchnell = !m.erfassung && !m.sichtEntwuerfe
+    && !(m.istEingefroren && typeof m.istEingefroren === "object" && Object.keys(m.istEingefroren).length > 0)
+    && !(Array.isArray(m.dienstarten) && m.dienstarten.some((x) => x && x.posten && x.quelle))
+    && !schichtmodellWirkungAm(d0, m);
+  let abwByPerson = null;
+  let absByPerson = null;
+  let daById = null;
+  let vonTag = "";
+  let werktageGesamt = 0;
+  if (kannSchnell) {
+    vonTag = ausgleichVon(m, d0);
+    if (!schichtmodellWirkungAm(vonTag, m)) {
+      abwByPerson = new Map();
+      const abw = m.abweichungen;
+      if (abw && typeof abw === "object") {
+        for (const k in abw) {
+          if (!Object.prototype.hasOwnProperty.call(abw, k)) continue;
+          const sep = k.lastIndexOf("|");
+          if (sep <= 0) continue;
+          const tag = k.slice(sep + 1);
+          if (tag < vonTag || tag > d0) continue;
+          const pid = k.slice(0, sep);
+          let l = abwByPerson.get(pid);
+          if (!l) { l = []; abwByPerson.set(pid, l); }
+          l.push([tag, abw[k]]);
+        }
+      }
+      absByPerson = new Map();
+      const abws = Array.isArray(m.abwesenheiten) ? m.abwesenheiten : [];
+      for (let i = 0; i < abws.length; i += 1) {
+        const a = abws[i];
+        if (!a || a.bis < vonTag || a.von > d0) continue;
+        let l = absByPerson.get(a.personId);
+        if (!l) { l = []; absByPerson.set(a.personId, l); }
+        l.push(a);
+      }
+      daById = new Map();
+      const das = Array.isArray(m.dienstarten) ? m.dienstarten : [];
+      for (let i = 0; i < das.length; i += 1) if (das[i]) daById.set(das[i].id, das[i]);
+      const wochen = (m.einstellungen || {}).ausgleichWochen || 24;
+      werktageGesamt = wochen * 6;
+    }
+  }
   /* Auch wer im Zeitraum ausgetreten ist (Folgeauftrag zu Befund 3/4); mit Einheit (E-15) nur, wer am Tag dort eingesetzt ist. */
-  for (const p of aktiveImAusgleich(m, d0).filter((x) => !einheit || einsatzEinheitAm(m, x, d0) === einheit)) {
+  const kandidaten = aktiveImAusgleich(m, d0);
+  for (let i = 0; i < kandidaten.length; i += 1) {
+    const p = kandidaten[i];
     if (p.imSchichtdienst === false) continue;
+    if (einheit && einsatzEinheitAm(m, p, d0) !== einheit) continue;
+    if (abwByPerson && werktageGesamt > 0
+      && !(Array.isArray(p.zugehoerigkeit) && p.zugehoerigkeit.length > 0)
+      && (!Array.isArray(p.unterbrechungen) || p.unterbrechungen.length === 0)) {
+      const eintraege = abwByPerson.get(String(p.id));
+      let summe = 0;
+      if (eintraege) {
+        const pAbs = absByPerson.get(p.id);
+        for (let j = 0; j < eintraege.length; j += 1) {
+          const [tag, did] = eintraege[j];
+          if (!did || did === "-" || !imDienst(p, tag)) continue;
+          let abwesend = false;
+          if (pAbs) {
+            for (let aIdx = 0; aIdx < pAbs.length; aIdx += 1) {
+              const a = pAbs[aIdx];
+              if (a.von <= tag && a.bis >= tag) { abwesend = true; break; }
+            }
+          }
+          if (abwesend) continue;
+          const da = daById.get(did);
+          if (da) summe += dauerAm(tag, da);
+        }
+      }
+      const durchschnitt = Math.round((summe / werktageGesamt) * 100) / 100;
+      const eingehalten = summe <= werktageGesamt * 8;
+      if (!spitze || durchschnitt > spitze.durchschnitt) spitze = { durchschnitt, eingehalten };
+      continue;
+    }
     const e = ausgleichPruefen(m, p, d0);
     if (!e || e.nichtVerfuegbar || typeof e.durchschnitt !== "number") continue;
     if (!spitze || e.durchschnitt > spitze.durchschnitt) spitze = { durchschnitt: e.durchschnitt, eingehalten: e.eingehalten };
@@ -406,27 +483,53 @@ function Halbkreis({ wert, grenze, warn }) {
  *  sonst die Ruhezeit gegen die 28 Tage davor. */
 export function PruefungKachel({ sitz, d0, gehZu, einheit = null }) {
   const m = sitz.mandant;
-  /* E-15: mit Einheit die Bereichsprüfung (Personen nach Einsatzbereich, Besetzung gegen den Einheitsbedarf). */
-  const pr = (von, bis) => (einheit ? pruefenEinheit(m, einheit, von, bis) : pruefen(m, von, bis));
-  const befunde = pr(`${d0.slice(0, 7)}-01`, d0);
-  const verstoesse = befunde.filter((x) => x.schwere === "danger").length;
-  const hinweise = befunde.filter((x) => x.schwere === "warn").length;
-  const ruheJetzt = pr(addDays(d0, -27), d0).filter((x) => x.art === "ruhezeit").length;
-  const ruheVorher = pr(addDays(d0, -55), addDays(d0, -28)).filter((x) => x.art === "ruhezeit").length;
   const darfPruef = ansichtErlaubt(sitz, "plan.view.all");
-  const ausgl = ausgleichSpitze(m, d0, einheit);
+  const gross = typeof window !== "undefined" && Array.isArray(m && m.personen) && m.personen.length > 250;
+  const schluessel = `${m && m.id}|${d0}|${einheit || ""}`;
+  const rechnePruefung = () => {
+    const pr = (von, bis) => (einheit ? pruefenEinheit(m, einheit, von, bis) : pruefen(m, von, bis));
+    const befunde = pr(`${d0.slice(0, 7)}-01`, d0);
+    return {
+      anzahl: befunde.length,
+      verstoesse: befunde.filter((x) => x.schwere === "danger").length,
+      hinweise: befunde.filter((x) => x.schwere === "warn").length,
+      ruheJetzt: pr(addDays(d0, -27), d0).filter((x) => x.art === "ruhezeit").length,
+      ruheVorher: pr(addDays(d0, -55), addDays(d0, -28)).filter((x) => x.art === "ruhezeit").length,
+      ausgl: ausgleichSpitze(m, d0, einheit),
+    };
+  };
+  const [asyncDaten, setAsyncDaten] = useState(() => ({ key: null, data: null }));
+  useEffect(() => {
+    if (!gross) return undefined;
+    let aktiv = true;
+    const t = setTimeout(() => {
+      if (!aktiv) return;
+      setAsyncDaten({ key: schluessel, data: rechnePruefung() });
+    }, 200);
+    return () => { aktiv = false; clearTimeout(t); };
+  }, [gross, m, schluessel]);
+  const daten = gross ? (asyncDaten.key === schluessel ? asyncDaten.data : null) : rechnePruefung();
+  if (!daten) {
+    return (
+      <section className="st-k st-pruefung" aria-label="Prüfung">
+        <Kopf icon="schild" ton="orange" titel="Prüfung" sub="Dieser Monat bis heute"
+          weg={darfPruef ? () => gehZu("pruef") : undefined} wegName="Prüfung öffnen" />
+        <p className="st-leise st-unten" style={{ margin: 0, fontSize: 13 }}>Befunde werden geprüft …</p>
+      </section>);
+  }
+  const { anzahl, verstoesse, hinweise, ruheJetzt, ruheVorher, ausgl } = daten;
   return (
     <section className="st-k st-pruefung" aria-label="Prüfung">
       <Kopf icon="schild" ton="orange" titel="Prüfung" sub={ausgl ? "Ausgleichszeitraum, höchster Wert in deiner Sicht" : "Dieser Monat bis heute"}
         weg={darfPruef ? () => gehZu("pruef") : undefined} wegName="Prüfung öffnen" />
       {ausgl ? <Halbkreis wert={ausgl.woche} grenze={ausgl.grenze} warn={!ausgl.eingehalten} /> : (
       <div style={{ display: "flex", alignItems: "baseline", gap: 10 }}>
-        <span className="st-gross">{befunde.length}</span><span className="st-leise">{befunde.length === 1 ? "Befund" : "Befunde"}</span>
+        <span className="st-gross">{anzahl}</span><span className="st-leise">{anzahl === 1 ? "Befund" : "Befunde"}</span>
       </div>)}
       <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
         {verstoesse > 0 && <span className="st-pill rot">{verstoesse} {verstoesse === 1 ? "Verstoß" : "Verstöße"}</span>}
         {hinweise > 0 && <span className="st-pill gelb">{hinweise} {hinweise === 1 ? "Hinweis" : "Hinweise"}</span>}
-        {befunde.length === 0 && <span className="st-pill gruen"><Icon n="haken" size={12} strokeWidth={2.6} />keine Befunde</span>}
+        {anzahl === 0 && <span className="st-pill gruen"><Icon n="haken" size={12} strokeWidth={2.6} />keine Befunde</span>}
       </div>
       <p className="st-leise st-unten" style={{ margin: 0, fontSize: 13 }}>
         {ausgl ? "Befunde: dieser Monat bis heute. " : ""}Ruhezeit: {ruheJetzt} in den letzten 28 Tagen{ruheJetzt + ruheVorher > 0 ? `, davor ${ruheVorher}` : ""}.</p>
@@ -466,7 +569,28 @@ export function intelligenceSichtbar(sitz) {
   try { return planerZustand((sitz.mandant || {}).einstellungen).wirksam !== "aus"; } catch { return false; }
 }
 export function IntelligenceKachel({ sitz, d0, oeffneTag, gehZu, einheit = vorschlagEinheit(sitz), bereich = null }) {
-  const v = naechsterVorschlag(sitz.mandant, d0, einheit, bereich);
+  const m = sitz.mandant;
+  const gross = typeof window !== "undefined" && Array.isArray(m && m.personen) && m.personen.length > 250;
+  const schluessel = `${m && m.id}|${d0}|${einheit || ""}|${bereich || ""}`;
+  const [asyncV, setAsyncV] = useState(() => ({ key: null, data: null }));
+  useEffect(() => {
+    if (!gross) return undefined;
+    let aktiv = true;
+    const t = setTimeout(() => {
+      if (!aktiv) return;
+      setAsyncV({ key: schluessel, data: naechsterVorschlag(m, d0, einheit, bereich) });
+    }, 280);
+    return () => { aktiv = false; clearTimeout(t); };
+  }, [gross, m, schluessel]);
+  const v = gross ? (asyncV.key === schluessel ? asyncV.data : undefined) : naechsterVorschlag(m, d0, einheit, bereich);
+  if (v === undefined) {
+    return (
+      <section className="st-k st-intelligence" aria-label="Intelligence">
+        <Kopf icon="stern" ton="gruen" titel="Intelligence" sub="Vorschläge werden geprüft …"
+          weg={() => gehZu("plan")} wegName="Monatsplan öffnen" />
+        <p className="st-leise st-unten" style={{ margin: 0, fontSize: 13 }}>Begründung nur aus deinen Regeln</p>
+      </section>);
+  }
   return (
     <section className="st-k st-intelligence" aria-label="Intelligence">
       <Kopf icon="stern" ton="gruen" titel="Intelligence" sub={v ? `Vorschlag für ${DOW[dow(v.d)]}, ${v.da.name}` : "Keine Lücke in den nächsten sieben Tagen"}
@@ -487,7 +611,7 @@ export function IntelligenceKachel({ sitz, d0, oeffneTag, gehZu, einheit = vorsc
 }
 
 /** Das Raster. Ohne Planansicht (plan.view.unit) nur „Heute zu erledigen“. `einheit`: gewählter Bereich (E-15), null = alle. */
-export function StartBento({ sitz, oben, d0, gehZu, oeffneTag, einheit = null, ohneBereich = false }) {
+export function StartBento({ sitz, oben, d0, gehZu, oeffneTag, einheit = null, ohneBereich = false, belastbar = undefined }) {
   /* W14 L-1: ohne eigene Einheit keine Kacheln für Bedarf und Besetzung (auch nicht betriebsweit). */
   if (ohneBereich) return (
     <div className="st-bento">
@@ -505,7 +629,7 @@ export function StartBento({ sitz, oben, d0, gehZu, oeffneTag, einheit = null, o
     <div className={`st-bento${lageRecht ? "" : " ohne-held"}${intelligence ? " mit-intelligence" : ""}`}>
       {lageRecht && <HeuteImDienst sitz={sitz} lage={lage} d0={d0} oeffneTag={oeffneTag} />}
       <HeuteErledigen oben={oben} />
-      {lageRecht && <DieseWoche sitz={sitz} d0={d0} gehZu={gehZu} einheit={einheit} />}
+      {lageRecht && <DieseWoche sitz={sitz} d0={d0} gehZu={gehZu} einheit={einheit} belastbar={belastbar} />}
       {intelligence && <IntelligenceKachel sitz={sitz} d0={d0} oeffneTag={oeffneTag} gehZu={gehZu} bereich={einheit} />}
       {lageRecht && <PruefungKachel sitz={sitz} d0={d0} gehZu={gehZu} einheit={einheit} />}
     </div>);

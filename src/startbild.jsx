@@ -32,23 +32,22 @@ import { Marke, markeAufCanvas } from "./marke.jsx";
    0,44 Sekunden. Die erste Fassung schob die Marke in 0,44 s um eine volle
    Bildhöhe nach oben — das war kein Weg, das war ein Verschwinden. */
 const T = {
-  auf: 220,           // Bildpunkte werden auf dem Ring sichtbar
-  wanderVon: 180,     // frühester Start einer Wanderung
-  wanderBis: 780,     // spätester Start
-  flug: 980,          // Dauer je Bildpunkt
-  ruhe: 1760,         // ab hier steht alles still  (wanderBis + flug)
-  blendeVon: 1840,    // Kreuzblende Canvas → Vektor
-  blendeBis: 2140,
-  wortVon: 2140, wortBis: 2500,
-  zaesur: 2700,       // Ende des Zusammensetzens, die Marke steht fertig
-  fahrt: 1200,        // Reise auf die Kopfposition
-  hinweisAb: 3300,    // erst ab hier ein Ladehinweis
+  auf: 100,           // Bildpunkte werden sofort sichtbar
+  wanderVon: 0,       // frühester Start einer Wanderung
+  wanderBis: 120,     // spätester Start
+  flug: 220,          // Dauer je Bildpunkt
+  ruhe: 340,          // ab hier steht alles still  (wanderBis + flug)
+  blendeVon: 200,     // Kreuzblende Canvas → Vektor
+  blendeBis: 320,
+  wortVon: 160, wortBis: 300,
+  zaesur: 0,          // Keine künstliche Mindestwartezeit — sobald Daten bereit sind, sofort Abgang
+  fahrt: 180,         // Kurze, weiche Reise/Blende auf die Kopfposition
+  hinweisAb: 1200,    // Echter Ladehinweis, falls Daten länger brauchen
   aufgeben: 9000,     // danach gilt der Start als gescheitert
 };
 
-/* Reduzierte Bewegung: keine Wanderung, nur Aufblenden. Das Zeitfenster
-   fürs Laden bleibt dasselbe, verkürzt wird nur, was sich bewegt. */
-const T_RUHIG = { auf: 180, halten: 400, fahrt: 260 };
+/* Reduzierte Bewegung: keine Wanderung, nur kurzes Aufblenden ohne Mindestwartezeit. */
+const T_RUHIG = { auf: 60, halten: 0, fahrt: 100 };
 
 /** Kubische Bezierkurve als Funktion, Newton auf der x-Komponente. */
 function bez(x1, y1, x2, y2) {
@@ -320,6 +319,8 @@ export default function Startbild({ bereit, onAbgang, onFertig }) {
     function abgang() {
       if (beendet) return;
       beendet = true;
+      if (!canvasWeg) { canvasWeg = true; setOhneCanvas(true); }
+      if (markeRef.current) markeRef.current.style.opacity = "1";
 
       masse();
       const vonL = mx - GROESSE / 2, vonO = my - GROESSE / 2, vonB = GROESSE;

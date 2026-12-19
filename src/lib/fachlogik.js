@@ -62,7 +62,7 @@ import { kontobasis, kontobeginn as kontobeginnDes, monateMitAbschlussGeschichte
 export { verteilung, planKennzahlen } from "../../server/lib/engine/kennzahlen.mjs";
 /* WP-I12a: Einsatzprüfung und Ersatzsuche stehen ebenfalls im Rechenkern. Der Client hängt die Regelkennung des Regelregisters ein (Frage 6). */
 export { SCHUTZ_QUELLE_NEUTRAL, SCHUTZ_QUELLE_EINSCHRAENKUNG, einschr, nachtJahr, FENSTER, fensterVon, verfuegbarFuer, wochenStundenGeplant, hindernisBefunde, ersatzVorschlaege } from "../../server/lib/engine/einsatz.mjs";
-import { SCHUTZ_QUELLE_NEUTRAL, nachtJahr, wochenStundenGeplant, hindernisBefunde, ersatzVorschlaege, regelIdHakenSetzen, verdraengt, folgeVorwaerts, planbefundeNeu, PLANBEFUND_GRENZE, hindertVorschlag } from "../../server/lib/engine/einsatz.mjs";
+import { SCHUTZ_QUELLE_NEUTRAL, nachtJahr, wochenStundenGeplant, hindernisBefunde, ersatzVorschlaege, ersatzZaehlen, erstelleErsatzIndex, regelIdHakenSetzen, verdraengt, folgeVorwaerts, planbefundeNeu, PLANBEFUND_GRENZE, hindertVorschlag } from "../../server/lib/engine/einsatz.mjs";
 import { tageswunschVorbereiten, tageswunschReihung, tageswunschZaehlwerte } from "../../server/lib/engine/wunsch.mjs";
 import { kleingruppeK } from "../../server/lib/kleingruppe.mjs";
 import { neuesVorgabenBudget, vorgabenPlanFortschreiben } from "../../server/lib/vorgabenwirkung.mjs";
@@ -3067,11 +3067,25 @@ export function tagesaufgaben(sitz) {
 
   if (darf(sitz, "account.view.all")) {
     const grenze = m.einstellungen.ausgleichGrenze || 40;
-    const ueber = m.personen.filter((x) => imDienst(x, d0) && kontoSichtbar(sitz, x) && stundenkonto(m, x, ym) > grenze);
     /* Harte Grenze (server/lib/kontogrenzen.mjs): eine Überschreitung ist dringend und wird eigens genannt; die Warnschwelle bleibt Hinweis. */
     const hart = kontoGrenzen(m).hart;
-    const ueberHart = hart === null ? [] : m.personen.filter((x) => imDienst(x, d0) && kontoSichtbar(sitz, x) && stundenkonto(m, x, ym) > hart);
-    const nurWarn = ueber.filter((x) => !ueberHart.includes(x));
+    const abwMonate = new Set();
+    const abwMap = m && m.abweichungen;
+    if (abwMap && typeof abwMap === "object") {
+      for (const k in abwMap) {
+        if (!Object.prototype.hasOwnProperty.call(abwMap, k)) continue;
+        const sep = k.lastIndexOf("|");
+        if (sep > 0) abwMonate.add(`${k.slice(0, sep)}|${k.slice(sep + 1, sep + 8)}`);
+      }
+    }
+    const kontoOpt = { abwMonate };
+    const ueberHart = [], nurWarn = [];
+    for (const x of m.personen) {
+      if (!imDienst(x, d0) || !kontoSichtbar(sitz, x)) continue;
+      const k = stundenkonto(m, x, ym, kontoOpt);
+      if (hart !== null && k > hart) ueberHart.push(x);
+      else if (k > grenze) nurWarn.push(x);
+    }
     if (ueberHart.length) push({ art: "konto", dringend: true, ziel: "abrechnung",
       titel: `${ueberHart.length}× Stundenkonto über der harten Grenze`,
       text: `Ausgleich einplanen · harte Grenze ${n1(hart)} h`, anzahl: ueberHart.length });
@@ -4510,7 +4524,7 @@ export function tagesReserve(m, datum, dienstId, opt) {
   const da = b.da;
   const puffer = b.anzahl - b.soll;                       // schon eingeteilte Reserve
   // Wer könnte einspringen, ohne gegen harte Regeln zu verstoßen?
-  const ersatz = ersatzVorschlaege(m, datum, dienstId, undefined, { vorgabenBudget }).filter((x) => x.moeglich).length;
+  const ersatz = ersatzZaehlen(m, datum, dienstId, { vorgabenBudget, idx: opt && opt.ersatzIdx });
   const traegt = Math.max(0, puffer) + ersatz;
   /* vorgabenUnvollstaendig: Das Vorgaben-Budget war aufgebraucht — weitere Personen zählen mit Hinweis als möglich, die Reserve kann zu hoch sein. */
   return { datum, dienstId, da, ist: b.anzahl, soll: b.soll, puffer, ersatz, traegt, vorgabenUnvollstaendig: vorgabenBudget.ausgeschoepft,
@@ -4522,33 +4536,38 @@ export function tagesReserve(m, datum, dienstId, opt) {
  * zuerst. Bewusst als Wochenbild — der Planer denkt in Wochen, nicht in Tagen.
  */
 export function belastbarkeit(m, wochen = 8, opt) {
-  /* EIN Vorgaben-Budget je Aufruf (nicht je Tag und Dienst); wer eines übergibt (Test), bekommt kein neues. */
-  const vorgabenBudget = (opt && opt.vorgabenBudget) || neuesVorgabenBudget();
-  const start = montag(heute());
-  const dienste = m.dienstarten.filter((d) => !d.posten && d.form !== "ruf");
-  const out = [];
-  for (let w = 0; w < wochen; w++) {
-    const von = addDays(start, w * 7);
-    const zeilen = [];
-    for (const da of dienste) {
-      let min = 99, minTag = null, summe = 0, tage = 0, unvollstaendig = false;
-      for (let i = 0; i < 7; i++) {
-        const d = addDays(von, i);
-        const r = tagesReserve(m, d, da.id, { vorgabenBudget });
-        if (!r || r.soll === 0) continue;
-        tage++; summe += r.traegt; unvollstaendig = unvollstaendig || r.vorgabenUnvollstaendig === true;
-        if (r.traegt < min) { min = r.traegt; minTag = d; }
+  const rechne = () => {
+    /* EIN Vorgaben-Budget und EIN Schnappschuss-Index je Aufruf (nicht je Tag und Dienst); wer eines übergibt (Test), bekommt kein neues. */
+    const vorgabenBudget = (opt && opt.vorgabenBudget) || neuesVorgabenBudget();
+    const ersatzIdx = erstelleErsatzIndex(m);
+    const start = montag(heute());
+    const dienste = m.dienstarten.filter((d) => !d.posten && d.form !== "ruf");
+    const out = [];
+    for (let w = 0; w < wochen; w++) {
+      const von = addDays(start, w * 7);
+      const zeilen = [];
+      for (const da of dienste) {
+        let min = 99, minTag = null, summe = 0, tage = 0, unvollstaendig = false;
+        for (let i = 0; i < 7; i++) {
+          const d = addDays(von, i);
+          const r = tagesReserve(m, d, da.id, { vorgabenBudget, ersatzIdx });
+          if (!r || r.soll === 0) continue;
+          tage++; summe += r.traegt; unvollstaendig = unvollstaendig || r.vorgabenUnvollstaendig === true;
+          if (r.traegt < min) { min = r.traegt; minTag = d; }
+        }
+        if (!tage) continue;
+        zeilen.push({ da, min: min === 99 ? 0 : min, minTag,
+          schnitt: Math.round((summe / tage) * 10) / 10, vorgabenUnvollstaendig: unvollstaendig,
+          stufe: min >= 3 ? "robust" : min >= 1 ? "knapp" : "ohne Reserve" });
       }
-      if (!tage) continue;
-      zeilen.push({ da, min: min === 99 ? 0 : min, minTag,
-        schnitt: Math.round((summe / tage) * 10) / 10, vorgabenUnvollstaendig: unvollstaendig,
-        stufe: min >= 3 ? "robust" : min >= 1 ? "knapp" : "ohne Reserve" });
+      const schwaechste = zeilen.slice().sort((a, b) => a.min - b.min)[0] || null;
+      out.push({ kw: w, von, bis: addDays(von, 6), zeilen, schwaechste, vorgabenUnvollstaendig: zeilen.some((z) => z.vorgabenUnvollstaendig),
+        stufe: schwaechste ? schwaechste.stufe : "robust" });
     }
-    const schwaechste = zeilen.slice().sort((a, b) => a.min - b.min)[0] || null;
-    out.push({ kw: w, von, bis: addDays(von, 6), zeilen, schwaechste, vorgabenUnvollstaendig: zeilen.some((z) => z.vorgabenUnvollstaendig),
-      stufe: schwaechste ? schwaechste.stufe : "robust" });
-  }
-  return out;
+    return out;
+  };
+  if (opt) return rechne();
+  return memo(m, `bel|${wochen}|${heute()}`, rechne);
 }
 
 /* Die Schwellen, ab denen eine Woche robust, knapp oder ohne Reserve heißt.

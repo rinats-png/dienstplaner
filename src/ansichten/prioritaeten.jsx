@@ -1,5 +1,5 @@
 /* WP-39: aus src/App.jsx herausgeloest (Text unveraendert). */
-import { useState, useMemo } from "react";
+import { useState, useMemo, useEffect } from "react";
 import { stempelVorgang } from "../stempelvorgang.js";
 import { pad, addDays, dim_ } from "../regelwerk.js";
 import { C } from "../farben.js";
@@ -40,7 +40,27 @@ export function Prioritaeten({ sitz, akt, gehZu, oeffneTag }) {
   const auswahl = bereichsAuswahl(sitz);
   const [bereichWahl, setBereich] = useState(null);
   const bereich = bereichAusWahl(auswahl, bereichWahl);
-  const aufgaben = useMemo(() => tagesaufgaben(sitz), [m, p.id]);
+  const gross = typeof window !== "undefined" && Array.isArray(m && m.personen) && m.personen.length > 250;
+  const [aufgabenAsync, setAufgabenAsync] = useState(() => ({ key: null, data: null }));
+  const [belastbarAsync, setBelastbarAsync] = useState(() => ({ key: null, data: null }));
+  const sitzKey = `${m && m.id}|${p.id}|${d0}`;
+  const aufgabenSync = useMemo(() => (gross ? null : tagesaufgaben(sitz)), [gross, m, p.id]);
+  const belastbarSync = useMemo(() => (gross || !darf(sitz, "plan.view.unit") ? null : belastbarkeit(m, 4)), [gross, m, sitz]);
+  useEffect(() => {
+    if (!gross) return undefined;
+    let aktiv = true;
+    const t1 = setTimeout(() => {
+      if (!aktiv) return;
+      setAufgabenAsync({ key: sitzKey, data: tagesaufgaben(sitz) });
+    }, 40);
+    const t2 = darf(sitz, "plan.view.unit") ? setTimeout(() => {
+      if (!aktiv) return;
+      setBelastbarAsync({ key: sitzKey, data: belastbarkeit(m, 4) });
+    }, 120) : null;
+    return () => { aktiv = false; clearTimeout(t1); if (t2 !== null) clearTimeout(t2); };
+  }, [gross, m, sitzKey]);
+  const aufgaben = gross ? (aufgabenAsync.key === sitzKey && aufgabenAsync.data ? aufgabenAsync.data : []) : aufgabenSync;
+  const belastbarDaten = gross ? (belastbarAsync.key === sitzKey ? belastbarAsync.data : null) : belastbarSync;
   const map = Object.fromEntries(m.dienstarten.map((d) => [d.id, d]));
   const meinDienst = p.imSchichtdienst !== false ? personTag(m, p, d0) : null;
   const meineDa = meinDienst && meinDienst.dienstId ? map[meinDienst.dienstId] : null;
@@ -85,8 +105,8 @@ export function Prioritaeten({ sitz, akt, gehZu, oeffneTag }) {
           ton: "danger", weg: () => gehZu("nachweise"), knopf: "Nachweise prüfen" });
     }
 
-    if (darf(sitz, "plan.view.unit")) {
-      const bl = belastbarkeit(m, 4).filter((w) => w.stufe === "ohne Reserve");
+    if (darf(sitz, "plan.view.unit") && belastbarDaten) {
+      const bl = belastbarDaten.filter((w) => w.stufe === "ohne Reserve");
       if (bl.length)
         l.push({ id: "reserve", zahl: bl.length, einheit: bl.length === 1 ? "Woche" : "Wochen",
           titel: "Ohne jede Reserve",
@@ -121,7 +141,7 @@ export function Prioritaeten({ sitz, akt, gehZu, oeffneTag }) {
     }
     const rang = { danger: 0, warn: 1, accent: 2 };
     return l.sort((a, b) => rang[a.ton] - rang[b.ton]).slice(0, 3);
-  }, [m, p.id, sitz, schutzkonflikte]);
+  }, [m, p.id, sitz, schutzkonflikte, aufgaben, belastbarDaten]);
 
   const rest = aufgaben.filter((a) => !oben.some((o) => o.id === a.art || o.id === a.ziel));
 
@@ -136,7 +156,7 @@ export function Prioritaeten({ sitz, akt, gehZu, oeffneTag }) {
         rechts={<StartBereich auswahl={auswahl} wert={bereich} setWert={setBereich} />} />
       <StartAktionen wege={schnellwege(sitz, akt, gehZu)} />
       <StartBento sitz={sitz} oben={oben} d0={d0} gehZu={gehZu} oeffneTag={oeffneTag} einheit={bereich}
-        ohneBereich={!!(auswahl && auswahl.ohneBereich)} />
+        ohneBereich={!!(auswahl && auswahl.ohneBereich)} belastbar={belastbarDaten} />
 
       {/* Einrichtung und Untergrenzen: nur, wo es etwas zu zeigen gibt. */}
       {(() => {

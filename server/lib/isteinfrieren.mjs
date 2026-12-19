@@ -228,7 +228,19 @@ export { sollMonat, sollZeitraum };
  * Nachtstunden an einem bestimmten Tag — mit der Sommerzeit. Der Sprungpunkt
  * liegt um 02:00 Ortszeit und damit immer innerhalb des Nachtfensters.
  */
+const NACHT_ANTEIL_AM_CACHE = new Map();
 export function nachtAnteilAm(datum, d, einst) {
+  if (d && !d.zweiterAbschnitt && typeof d.start === "string" && typeof d.ende === "string") {
+    const k = `${datum}|${d.start}|${d.ende}|${(einst && einst.nachtVon) || ""}|${(einst && einst.nachtBis) || ""}`;
+    const hit = NACHT_ANTEIL_AM_CACHE.get(k);
+    if (hit !== undefined) return hit;
+    const [von, bis] = fenster(datum, d);
+    const versatz = uhrversatz(von, bis);
+    const res = !versatz ? nachtAnteil(d, einst) : Math.max(0, Math.round((nachtAnteil(d, einst) + versatz / 60) * 100) / 100);
+    if (NACHT_ANTEIL_AM_CACHE.size > 4096) NACHT_ANTEIL_AM_CACHE.clear();
+    NACHT_ANTEIL_AM_CACHE.set(k, res);
+    return res;
+  }
   const [von, bis] = fenster(datum, d);
   /* Geteilter Dienst: auch ein Uhrsprung im zweiten Abschnitt zählt (wie dauerAm) — nachtAnteil rechnet ihn mit. */
   const z = zweiterAbschnittLage(d), basis = von - toMin(d.start);

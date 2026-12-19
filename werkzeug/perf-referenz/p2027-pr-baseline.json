@@ -1,0 +1,97 @@
+{
+  "schemaVersion": 1,
+  "modus": "schnell",
+  "zeitpunkt": "2026-12-19T21:52:00.291Z",
+  "seed": 20270101,
+  "dauerGesamtMs": 2042.27,
+  "umgebung": {
+    "nodeVersion": "v22.23.5",
+    "plattform": "linux-x64"
+  },
+  "messungen": [
+    {
+      "mitarbeiter": 100,
+      "standorte": 2,
+      "einheiten": 6,
+      "funktionen": {
+        "personTag": {
+          "art": "gemessen",
+          "laeufe": 7,
+          "p50Ms": 0.07,
+          "p95Ms": 0.094,
+          "maxMs": 0.094
+        },
+        "besetzung": {
+          "art": "gemessen",
+          "laeufe": 7,
+          "p50Ms": 0.001,
+          "p95Ms": 0.03,
+          "maxMs": 0.03
+        },
+        "istSollStunden": {
+          "art": "gemessen",
+          "laeufe": 5,
+          "p50Ms": 0.092,
+          "p95Ms": 0.245,
+          "maxMs": 0.245
+        },
+        "preise": {
+          "art": "gemessen",
+          "laeufe": 9,
+          "p50Ms": 0.017,
+          "p95Ms": 0.163,
+          "maxMs": 0.163
+        },
+        "pruefen": {
+          "art": "gemessen",
+          "laeufe": 7,
+          "p50Ms": 44.037,
+          "p95Ms": 58.101,
+          "maxMs": 58.101
+        }
+      }
+    },
+    {
+      "mitarbeiter": 500,
+      "standorte": 4,
+      "einheiten": 12,
+      "funktionen": {
+        "personTag": {
+          "art": "gemessen",
+          "laeufe": 7,
+          "p50Ms": 0.115,
+          "p95Ms": 0.184,
+          "maxMs": 0.184
+        },
+        "besetzung": {
+          "art": "gemessen",
+          "laeufe": 7,
+          "p50Ms": 0.001,
+          "p95Ms": 0.004,
+          "maxMs": 0.004
+        },
+        "istSollStunden": {
+          "art": "gemessen",
+          "laeufe": 5,
+          "p50Ms": 0.059,
+          "p95Ms": 0.099,
+          "maxMs": 0.099
+        },
+        "preise": {
+          "art": "gemessen",
+          "laeufe": 9,
+          "p50Ms": 0.004,
+          "p95Ms": 0.006,
+          "maxMs": 0.006
+        },
+        "pruefen": {
+          "art": "gemessen",
+          "laeufe": 7,
+          "p50Ms": 190.145,
+          "p95Ms": 215.877,
+          "maxMs": 215.877
+        }
+      }
+    }
+  ]
+}

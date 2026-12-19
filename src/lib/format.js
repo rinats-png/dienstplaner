@@ -6,15 +6,19 @@ import { stundenText } from "../istdaten.js";
    Mobilansicht). Zahlen als Text werden gewandelt; null/undefined/NaN bleiben leer. */
 import { zahlOder, n1 } from "../../server/lib/engine/textformat.mjs";
 export { zahlOder, n1 };
-export const n2 = (v) => zahlOder(v, (x) => x.toLocaleString("de-DE", { minimumFractionDigits: 2, maximumFractionDigits: 2 }));
+const ZWEI_STELLEN = new Intl.NumberFormat("de-DE", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+const EUR_FORMAT = new Intl.NumberFormat("de-DE", { style: "currency", currency: "EUR", minimumFractionDigits: 2 });
+const EUR0_FORMAT = new Intl.NumberFormat("de-DE", { style: "currency", currency: "EUR", maximumFractionDigits: 0 });
+const ZAHL_FORMAT = new Intl.NumberFormat("de-DE");
+export const n2 = (v) => zahlOder(v, (x) => ZWEI_STELLEN.format(x));
 export const sgn = (v) => (Number.isFinite(Number(v)) && v !== null && v !== "" ? (v >= 0 || !/[1-9]/.test(n1(Math.abs(v))) ? "+" : "−") + n1(Math.abs(v)) : "–");   // nie „−0,0“
 /* Ist-Stunden, Stundenkonto und Nachtstunden dürfen aus Datenschutzgründen
    fehlen (E1, src/istdaten.js): null wird „–", nie 0 und nie ein Absturz. */
 export const n1Ist = (v) => stundenText(v, n1);
 export const sgnIst = (v) => stundenText(v, sgn);
-export const eur = (v) => zahlOder(v, (x) => x.toLocaleString("de-DE", { style: "currency", currency: "EUR", minimumFractionDigits: 2 }));
-export const eur0 = (v) => zahlOder(v, (x) => x.toLocaleString("de-DE", { style: "currency", currency: "EUR", maximumFractionDigits: 0 }));
-export const zahl = (v) => zahlOder(v, (x) => x.toLocaleString("de-DE"));
+export const eur = (v) => zahlOder(v, (x) => EUR_FORMAT.format(x));
+export const eur0 = (v) => zahlOder(v, (x) => EUR0_FORMAT.format(x));
+export const zahl = (v) => zahlOder(v, (x) => ZAHL_FORMAT.format(x));
 /** Lage eines Dienstes zum Lesen: „06:00–10:00“, mit gespeichertem zweiten Abschnitt „06:00–10:00 · 15:00–19:00“ —
     immer, auch ohne wirkendes Modul „Geteilte Dienste“ (E-6, W13 M-1: der Abschnitt zählt weiter und darf nicht unsichtbar sein). */
 export const dienstZeiten = (da) => `${da.start}–${da.ende}${zweiterZeiten(da)}`;

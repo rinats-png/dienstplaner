@@ -219,6 +219,11 @@ function paketeImMonat(mandant, monat, o) {
 
 /** Paketpositionen (G9): nur buchbar, mit Abrechnungsgrund, ohne Pilot im Monat. */
 function paketFehler(r, feld, mandant, o) {
+  let posIndex = null;
+  let enthaelt = null;
+  let enthaltend = null;
+  let pvMonat = null;
+  let oPaketeMap = null;
   for (let j = 0; j < r.positionen.length; j++) {
     const p = r.positionen[j];
     const pf = `${feld}.positionen[${j}]`;
@@ -238,21 +243,36 @@ function paketFehler(r, feld, mandant, o) {
         return fehler(RECHNUNG_CODE.PAKET, "Eine als enthalten markierte Paketposition nennt keinen Betrag.", pf);
       continue;
     }
+    if (posIndex === null) {
+      posIndex = new Map();
+      for (let k = 0; k < r.positionen.length; k++) {
+        const q = r.positionen[k];
+        if (!q || q.paketId === undefined) continue;
+        let info = posIndex.get(q.paketId);
+        if (!info) { info = { ersteNichtFrei: Infinity, hatFrei: false }; posIndex.set(q.paketId, info); }
+        if (q.frei === true) info.hatFrei = true;
+        else if (k < info.ersteNichtFrei) info.ersteNichtFrei = k;
+      }
+      pvMonat = preisversion(preisversionImMonat(mandant, r.monat));
+      enthaelt = pvMonat.paketEnthaelt || {};
+      enthaltend = [...new Set([...posIndex.keys(), ...paketeImMonat(mandant, r.monat, o)])];
+      if (Array.isArray(o.pakete)) {
+        oPaketeMap = new Map();
+        for (const x of o.pakete) if (x && !oPaketeMap.has(x.id)) oPaketeMap.set(x.id, x.aufpreis);
+      }
+    }
     /* Doppelte Paketposition in derselben Rechnung (nicht-frei gegen früheres nicht-frei oder beliebiges frei). */
-    if (r.positionen.some((q, k) => k !== j && q.paketId === p.paketId && (q.frei === true || k < j)))
+    const info = posIndex.get(p.paketId);
+    if (info && (info.hatFrei || info.ersteNichtFrei < j))
       return fehler(RECHNUNG_CODE.PAKET, "Dieses Paket steht mehrfach in der Rechnung und wird nicht doppelt berechnet.", pf);
     /* P-4 serverseitig (W14 M-1, Review L1): ein Paket, das ein anderes Paket nach der Version im Monat enthält (Klinik
        enthält Pflege), wird nicht zusätzlich berechnet — geprüft gegen die Pakete derselben Rechnung UND gegen die Pakete
        des Betriebs im Monat (in der Stufe frei enthalten oder mit Abrechnungsgrund), nicht nur gegen diese Rechnung. */
-    const enthaelt = preisversion(preisversionImMonat(mandant, r.monat)).paketEnthaelt || {};
-    const enthaltend = new Set([...r.positionen.filter((q, k) => k !== j).map((q) => q.paketId),
-      ...paketeImMonat(mandant, r.monat, o)]);
-    if ([...enthaltend].some((g) => typeof g === "string" && g !== p.paketId
+    if (enthaltend.some((g) => typeof g === "string" && g !== p.paketId
       && Array.isArray(enthaelt[g]) && enthaelt[g].includes(p.paketId)))
       return fehler(RECHNUNG_CODE.PAKET, "Dieses Paket ist in einem anderen Paket des Betriebs enthalten und wird nicht zusätzlich berechnet.", pf);
     /* Preis aus der Preisversion des Vertrags im Rechnungsmonat (P-7, W14 L-4); eine übergebene Liste (Prüfung) geht vor. */
-    const preis = Array.isArray(o.pakete) ? (o.pakete.find((x) => x.id === p.paketId) || {}).aufpreis
-      : preisversion(preisversionImMonat(mandant, r.monat)).pakete[p.paketId];
+    const preis = oPaketeMap ? oPaketeMap.get(p.paketId) : preisversion(preisversionImMonat(mandant, r.monat)).pakete[p.paketId];
     if (!abrechnungsGrund(mandant, p.paketId, stichtag, preis))
       return fehler(RECHNUNG_CODE.PAKET, "Für dieses Paket liegt kein Abrechnungsgrund vor.", pf);
   }
@@ -318,14 +338,28 @@ export function rechnungenPruefen(neu, alt, o) {
     vorhanden.add(treffer.shift());
   }
 
-  /* 2. Neue Einträge: Schema, Eindeutigkeit, Betrieb, Pakete, Storno. */
-  const nummern = new Set(gespeichert.filter(istObjekt).map((x) => x.nummer).filter((x) => typeof x === "string"));
-  const storniert = new Set(gespeichert.filter((x) => istObjekt(x) && x.art === "storno").map((x) => x.bezug));
-  const nachNummer = new Map(gespeichert.filter(istObjekt).filter((x) => typeof x.nummer === "string").map((x) => [x.nummer, x]));
-  const betriebe = new Map((Array.isArray(opt.mandanten) ? opt.mandanten : []).filter(istObjekt).map((m) => [m.id, m]));
-  /* Review #542 A1: der Zähler nur aus Rechnungen in Schemaform (nummer und positionen) mit sicherer ganzer Zahl —
-     eine Altform mit lfd (Lücke) oder lfd 2^53 (immer dieselbe Nummer) zählt nicht. */
-  let lfd = gespeichert.reduce((a, x) => (schemaform(x) && Number.isSafeInteger(x.lfd) && x.lfd > a && x.lfd <= LFD_MAX ? x.lfd : a), 0);
+  /* 2. Neue Einträge: Schema, Eindeutigkeit, Betrieb, Pakete, Storno (ein Durchlauf über gespeichert). */
+  const nummern = new Set();
+  const storniert = new Set();
+  const nachNummer = new Map();
+  let lfd = 0;
+  for (let i = 0; i < gespeichert.length; i++) {
+    const x = gespeichert[i];
+    if (!istObjekt(x)) continue;
+    if (typeof x.nummer === "string") {
+      nummern.add(x.nummer);
+      nachNummer.set(x.nummer, x);
+    }
+    if (x.art === "storno") storniert.add(x.bezug);
+    if (schemaform(x) && Number.isSafeInteger(x.lfd) && x.lfd > lfd && x.lfd <= LFD_MAX) lfd = x.lfd;
+  }
+  const betriebe = new Map();
+  if (Array.isArray(opt.mandanten)) {
+    for (let i = 0; i < opt.mandanten.length; i++) {
+      const m = opt.mandanten[i];
+      if (istObjekt(m)) betriebe.set(m.id, m);
+    }
+  }
   const lfdVon = lfd + 1;
   const angehaengt = [];
   for (let i = 0; i < neu.length; i++) {

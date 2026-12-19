@@ -411,9 +411,11 @@ function dateiStore(name) {
     const metadata = opts && opts.metadata && typeof opts.metadata === "object" ? opts.metadata : {};
     const serialisiert = typ === "json" ? JSON.stringify(daten) : String(daten);
     if (serialisiert === undefined) throw new TypeError("Ablage: Wert lässt sich nicht als JSON ablegen");
-    const umschlag = { fassung: FASSUNG, etag: etagFuer(serialisiert), typ, metadata,
-      daten: typ === "json" ? daten : serialisiert };
-    const inhalt = JSON.stringify(umschlag);
+    const etag = etagFuer(serialisiert);
+    /* P2027-W2: Doppeltes JSON.stringify(daten) vermeiden — byte-identischer Umschlag. */
+    const inhalt = typ === "json"
+      ? `{"fassung":${FASSUNG},"etag":${JSON.stringify(etag)},"typ":"json","metadata":${JSON.stringify(metadata)},"daten":${serialisiert}}`
+      : JSON.stringify({ fassung: FASSUNG, etag, typ, metadata, daten: serialisiert });
     try {
       return await art(pfad(schluessel), inhalt);
     } catch (e) {

@@ -17,11 +17,11 @@ import { n1 } from "./textformat.mjs";
 import { jugendfreizeitAn, JUGEND_FREIZEIT_STUNDEN } from "../jarbschg13.mjs";
 import { fKurz } from "./textformat.mjs";
 import { imDienst, landFuerEinheit, einheitAm, nachtAnteil, nachtschwelle, sperreWirkt, qualGueltig as qualGueltigAm, schichtmodellWirkungAm, hatServerFolge } from "../fachpruefung.mjs";
-import { eingefrorenerTag, feiertagFuer } from "../isteinfrieren.mjs";
+import { eingefrorenerTag, feiertagFuer, freezeStatus } from "../isteinfrieren.mjs";
 import { pruefZeitFuer, ISTDATEN_TEXT } from "../istdaten.mjs";
 import { sperrtBefund as sperrtArt } from "../bestaetigungen.mjs";
 import { s34aAktiv, s34aFehlt } from "../s34a.mjs";
-import { cache, daByIdFuer, memo, besetzung, qualGueltig, istStunden, absIdx, personTag, abwesenheitAm, abwArt, istTag, istDauer, nachtTageImJahr, nachweisStand, aktive } from "./plan.mjs";
+import { cache, daByIdFuer, memo, besetzung, qualGueltig, istStunden, absIdx, personTag, abwesenheitAm, abwArt, istTag, istDauer, nachtTageImJahr, nachweisStand } from "./plan.mjs";
 
 /* Merkmalsprüfung (Pakete): Ist ein Merkmal für diesen Betrieb gebucht und nutzbar? Die Paketliste und die
    Prüfung stehen seit WP-I12b in server/lib/paketliste.mjs (gemeinsame Quelle mit dem Client); Vorgabe ist
@@ -86,16 +86,34 @@ export function pruefen(m, von, bis) {
     }
     /* Abwesenheiten, deren Entgeltstatus nicht geklärt ist: Das Stundenkonto
        schreibt dafür nichts gut — und sagt es, statt still zu kürzen. */
+    const abwMap = m.abweichungen;
+    const abwByPerson = new Map();
+    const abwMonate = new Set();
+    if (abwMap && typeof abwMap === "object") {
+      for (const k in abwMap) {
+        if (!Object.prototype.hasOwnProperty.call(abwMap, k)) continue;
+        const sep = k.lastIndexOf("|");
+        if (sep <= 0) continue;
+        const pid = k.slice(0, sep);
+        const tag = k.slice(sep + 1);
+        let pm = abwByPerson.get(pid);
+        if (!pm) { pm = new Map(); abwByPerson.set(pid, pm); }
+        pm.set(tag, abwMap[k]);
+        abwMonate.add(`${pid}|${tag.slice(0, 7)}`);
+      }
+    }
+    const istOpt = { abwMonate };
     for (const p of m.personen) {
       for (let ym = von.slice(0, 7); ym <= bis.slice(0, 7); ym = addMonate(ym + "-01", 1).slice(0, 7)) {
-        const n = istStunden(m, p, ym).ungeklaert;
+        const istRes = istStunden(m, p, ym, istOpt);
+        const n = istRes.ungeklaert;
         if (n > 0)
           push({ art: "entgelt", schwere: "warn", datum: `${ym}-01`, ref: `${p.id}|${ym}`, personId: p.id,
             titel: `${p.nachname}: Entgeltstatus der Abwesenheit nicht geklärt`,
             text: `${n} geplante Abwesenheitstag(e) im ${ym} haben keinen geprüften Entgeltstatus. Das Stundenkonto schreibt dafür nichts gut; bitte Lohnbuchhaltung oder Tarif klären.` });
         /* Entscheidung 2026-12-12 Nr. 1: ohne Schichtfolge und ohne Arbeitszeitverteilung keine stillen 0 h, sondern ein Befund
            mit dem Konfigurationsweg (Personalakte → Arbeitszeitverteilung). */
-        const vo = istStunden(m, p, ym).verteilungOffen;
+        const vo = istRes.verteilungOffen;
         if (vo > 0)
           push({ art: "arbeitszeitverteilung", schwere: "warn", datum: `${ym}-01`, ref: `${p.id}|${ym}|verteilung`, personId: p.id,
             titel: `${p.nachname}: Arbeitszeitverteilung nicht hinterlegt`,
@@ -119,20 +137,6 @@ export function pruefen(m, von, bis) {
     const vorBis2Tage = [];
     for (let d = vor; d <= bisPlus2; d = addDays(d, 1)) vorBis2Tage.push(d);
     const absMap = absIdx(m);
-    const abwMap = m.abweichungen;
-    const abwByPerson = new Map();
-    if (abwMap && typeof abwMap === "object") {
-      for (const k in abwMap) {
-        if (!Object.prototype.hasOwnProperty.call(abwMap, k)) continue;
-        const sep = k.lastIndexOf("|");
-        if (sep <= 0) continue;
-        const pid = k.slice(0, sep);
-        const tag = k.slice(sep + 1);
-        let pm = abwByPerson.get(pid);
-        if (!pm) { pm = new Map(); abwByPerson.set(pid, pm); }
-        pm.set(tag, abwMap[k]);
-      }
-    }
     const quals = Array.isArray(m.qualifikationen) ? m.qualifikationen : [];
     const qualById = new Map();
     const harteSperren = [];
@@ -145,6 +149,14 @@ export function pruefen(m, von, bis) {
     const hatFolge = !!(m.zyklus && Array.isArray(m.zyklus.tage) && m.zyklus.tage.length && typeof m.anker === "string");
     const hatWirkung = schichtmodellWirkungAm(`${addDays(von, -60).slice(0, 4)}-01-01`, m) || schichtmodellWirkungAm(`${addDays(bis, 60).slice(0, 4)}-12-31`, m);
     const sichtEntwurf = m.sichtEntwuerfe || null;
+    let hatGeteilteDA = false;
+    for (const da of daById.values()) if (da && da.zweiterAbschnitt) { hatGeteilteDA = true; break; }
+    const hatFreezeIn = new Map();
+    for (let ti = 0; ti < vorBis2Tage.length; ti += 1) {
+      const mon = vorBis2Tage[ti].slice(0, 7);
+      if (!hatFreezeIn.has(mon)) hatFreezeIn.set(mon, !!freezeStatus(m, mon));
+    }
+    const hatEingefroren = (p, d) => (hatFreezeIn.get(d.slice(0, 7)) ? eingefrorenerTag(m, p, d) : undefined);
     const EXTERN_FAST = Object.freeze({ dienstId: null, plan: null, abweichung: null, abwesenheit: null, quelle: "extern" });
     const LEER_FAST = Object.freeze({ dienstId: null, plan: null, abweichung: null, abwesenheit: null, quelle: "plan" });
     const fastOhneFolge = !hatPosten && !hatFolge && !hatWirkung && !sichtEntwurf;
@@ -154,7 +166,8 @@ export function pruefen(m, von, bis) {
       const tage = new Map();
       const abwVonP = abwByPerson.get(String(p.id)) || null;
       const pAbsAlle = absMap.get(p.id) || null;
-      const kannFast = fastOhneFolge && !hatServerFolge(p);
+      const hatZug = Array.isArray(p.zugehoerigkeit) && p.zugehoerigkeit.length > 0;
+      const kannFast = !hatPosten && !sichtEntwurf && !hatServerFolge(p) && (fastOhneFolge || (!hatWirkung && !hatZug));
       const tagVon = (d) => {
         let t = tage.get(d);
         if (!t) {
@@ -200,7 +213,7 @@ export function pruefen(m, von, bis) {
            oder länger, als die Uhr zeigt. Im März wurden aus elf Stunden auf
            dem Plan zehn in Wirklichkeit — ein Verstoß gegen § 5 Abs. 1 ArbZG,
            den die Prüfung nicht sah. */
-        const davor = eingefrorenerTag(m, p, reihe[i].d) === undefined ? reihe[i - 1].da : { ...reihe[i - 1].da, zweiterAbschnitt: null };
+        const davor = hatEingefroren(p, reihe[i].d) === undefined ? reihe[i - 1].da : { ...reihe[i - 1].da, zweiterAbschnitt: null };
         const ruhe = ruhezeitStunden(reihe[i - 1].d, davor, reihe[i].da, between(reihe[i - 1].d, reihe[i].d));
         if (ruhe < ruheLage.stunden && reihe[i].d >= von && reihe[i].d <= bis)
           /* Schwere = Rechtsstufe der Einsatzprüfung (ruhezeitStufe): unter 11 h gesetzlich → „danger" (die Einteilung sperrt,
@@ -262,7 +275,7 @@ export function pruefen(m, von, bis) {
         const d = fensterTage[ti];
         /* Abgeschlossener Monat (WP-16, Review H1): der eingefrorene Dienst und seine Ist-Dauer. Geprüft
            werden wie bisher nur geplante Dienste, kein ungeplanter. */
-        const tz = eingefrorenerTag(m, p, d) !== undefined ? istTag(m, p, d) : null;
+        const tz = hatEingefroren(p, d) !== undefined ? istTag(m, p, d) : null;
         let da;
         if (tz) da = tz.da && !tz.da.ungeplant ? tz.da : null;
         else {
@@ -475,23 +488,25 @@ export function pruefen(m, von, bis) {
         titel: `Geteilter Dienst ohne wirkendes Modul — ${p.nachname}`, text: gi.text });
       /* Höchstspanne geteilter Dienste (W251): derselbe Befund wie bei der Einteilung, Hinweis, nie Sperre; nur bei wirkendem
          Modul. Überschreitungen je Tag, „nicht geprüft“ einmal je Person und Zeitraum. */
-      let spanneOffen = false;
-      for (let ti = 0; ti < fensterTage.length; ti += 1) {
-        const d = fensterTage[ti];
-        const tz = eingefrorenerTag(m, p, d) !== undefined ? istTag(m, p, d) : null;
-        let da = null;
-        if (tz) da = tz.da && !tz.da.ungeplant ? tz.da : null;
-        else {
-          const t = tagVon(d);
-          if (!t.abwesenheit && t.dienstId) da = daById.get(t.dienstId);
+      if (hatGeteilteDA) {
+        let spanneOffen = false;
+        for (let ti = 0; ti < fensterTage.length; ti += 1) {
+          const d = fensterTage[ti];
+          const tz = hatEingefroren(p, d) !== undefined ? istTag(m, p, d) : null;
+          let da = null;
+          if (tz) da = tz.da && !tz.da.ungeplant ? tz.da : null;
+          else {
+            const t = tagVon(d);
+            if (!t.abwesenheit && t.dienstId) da = daById.get(t.dienstId);
+          }
+          const roh = da && geteiltSpanneBefund(m, da, d, { auswerten: pruefeRegel });
+          if (!roh || (roh.offen && spanneOffen)) continue;
+          if (roh.offen) spanneOffen = true;
+          const b = regelwertAnwenden(m, roh, d);
+          push({ art: "geteilt", schwere: b.stufe === "achtung" ? "warn" : "info", datum: d, ref: `${p.id}|spanne`, personId: p.id,
+            titel: `Höchstspanne ${roh.offen ? "nicht geprüft" : "überschritten"} — ${p.nachname}`, text: `${da.name}: ${b.text}`,
+            quelle: roh.offen ? null : roh.quelle, ebene: "betrieb" });
         }
-        const roh = da && geteiltSpanneBefund(m, da, d, { auswerten: pruefeRegel });
-        if (!roh || (roh.offen && spanneOffen)) continue;
-        if (roh.offen) spanneOffen = true;
-        const b = regelwertAnwenden(m, roh, d);
-        push({ art: "geteilt", schwere: b.stufe === "achtung" ? "warn" : "info", datum: d, ref: `${p.id}|spanne`, personId: p.id,
-          titel: `Höchstspanne ${roh.offen ? "nicht geprüft" : "überschritten"} — ${p.nachname}`, text: `${da.name}: ${b.text}`,
-          quelle: roh.offen ? null : roh.quelle, ebene: "betrieb" });
       }
       /* Höchstarbeitszeit je Woche einschließlich Bereitschaft (E-3, W20): nur bei wirkendem Modul und eingetragener Grenze mit
          Grundlage; Hinweis, nie Sperre. Wochen mit Bereitschaftseintrag der Person, die den Zeitraum berühren; reguläre Dienste
@@ -563,7 +578,7 @@ export function pruefen(m, von, bis) {
       for (let d = von; d <= bis; d = addDays(d, 1)) {
         const t = personTag(m, p, d);
         if (t.abwesenheit || !t.dienstId) continue;
-        const da = m.dienstarten.find((x) => x.id === t.dienstId);
+        const da = daById.get(t.dienstId);
         if (!da) continue;
         /* Die eine Schutzprüfung (schutzEinsatz), wie im Warndialog. */
         for (const b of schutzEinsatz(p, da, d, m.einstellungen)) {
@@ -594,12 +609,13 @@ export function pruefen(m, von, bis) {
       }
     }
 
+    const personenMitAbw = m.personen.filter((p) => absMap.has(p.id));
     for (let ti = 0; ti < fensterTage.length; ti += 1) {
       const d = fensterTage[ti];
       const urlaubJeEinheit = new Map();
-      const akt = aktive(m, d);
-      for (let pi = 0; pi < akt.length; pi += 1) {
-        const p = akt[pi];
+      for (let pi = 0; pi < personenMitAbw.length; pi += 1) {
+        const p = personenMitAbw[pi];
+        if (!imDienst(p, d)) continue;
         const abw = abwesenheitAm(m, p.id, d);
         if (abw && abw.art === "urlaub") {
           const eid = einheitAm(p, d);
