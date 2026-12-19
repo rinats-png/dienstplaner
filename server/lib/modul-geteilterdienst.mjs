@@ -16,8 +16,8 @@
            trägt die Grenze ein; Vorgabe 0 = keine Grenze.
      T3 a  Kommen und Gehen je Abschnitt: istJeAbschnitt ordnet zwei
            Stempelpaare den Abschnitten zu. Die Ablage von zwei Paaren je Tag
-           im Stempelmodell ist noch nicht angebunden (zeiterfassung.mjs
-           kennt ein Paar je Tag) und kommt mit der Freigabe des Moduls.
+           im Stempelmodell ist seit W56 D-2 über `abschnitt2` / `zweiterAbschnitt`
+           angebunden (zeiterfassung.mjs, modul-stempelabschnitt.mjs, istdaten.mjs).
 
    Befunde sind vorläufige Registerregeln (GETEILT-RUHE-01, GETEILT-SPANNE-01),
    höchstens Hinweis, nur bei aktivem Modul. Rein: keine Ablage, keine Uhr.
@@ -101,7 +101,7 @@ export function istJeAbschnitt(da, paare) {
   const ist = [0, 0];
   let ausserhalb = false, durchgehend = false;
   for (const p of Array.isArray(paare) ? paare : []) {
-    if (!p || !UHRZEIT.test(p.start || "") || !UHRZEIT.test(p.ende || "")) { ausserhalb = true; continue; }
+    if (!p || !UHRZEIT.test(p.start || "") || !UHRZEIT.test(p.ende || "") || p.start === p.ende) { ausserhalb = true; continue; }
     let s = min(p.start); if (s < z.abschnitte[0].von - 720) s += 1440;
     let e = min(p.ende); if (e <= s) e += 1440;
     let treffer = z.abschnitte.map((ab) => Math.max(0, Math.min(e, ab.bis) - Math.max(s, ab.von)));
