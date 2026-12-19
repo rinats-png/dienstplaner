@@ -104,7 +104,12 @@ export function istJeAbschnitt(da, paare) {
     if (!p || !UHRZEIT.test(p.start || "") || !UHRZEIT.test(p.ende || "")) { ausserhalb = true; continue; }
     let s = min(p.start); if (s < z.abschnitte[0].von - 720) s += 1440;
     let e = min(p.ende); if (e <= s) e += 1440;
-    const treffer = z.abschnitte.map((ab) => Math.max(0, Math.min(e, ab.bis) - Math.max(s, ab.von)));
+    let treffer = z.abschnitte.map((ab) => Math.max(0, Math.min(e, ab.bis) - Math.max(s, ab.von)));
+    if (!treffer[0] && !treffer[1] && s < z.abschnitte[0].von) {
+      const s2 = s + 1440, e2 = e + 1440;
+      const t2 = z.abschnitte.map((ab) => Math.max(0, Math.min(e2, ab.bis) - Math.max(s2, ab.von)));
+      if (t2[0] || t2[1]) { s = s2; e = e2; treffer = t2; }
+    }
     if (!treffer[0] && !treffer[1]) ausserhalb = true;
     if (treffer[0] && treffer[1]) durchgehend = true;
     /* Überschneidet das Paar nur einen Abschnitt, zählt seine ganze Dauer dorthin (auch Mehrarbeit über das
@@ -200,7 +205,7 @@ export function geteilterdienstBefunde(m, da, d, { person, dienstAm, auswerten, 
   if (spanne) aus.push(spanne);
 
   /* Ruhezeit (T1 a): ab Ende des zweiten Abschnitts, die Lücke zählt nicht. */
-  if (typeof dienstAm === "function" && !rufbereitschaft(da) && (eigenGeteilt || dienstarten.some(istGeteilt))) {
+  if (typeof dienstAm === "function" && UHRZEIT.test(da.start || "") && UHRZEIT.test(da.ende || "") && !rufbereitschaft(da) && (eigenGeteilt || dienstarten.some(istGeteilt))) {
     const [von, bis] = absFenster(da, d);
     for (const off of [-2, -1, 1, 2]) {
       const dd = addTage(d, off);
