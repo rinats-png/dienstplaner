@@ -160,8 +160,8 @@ const STATUS_TEXT = { testbetrieb: "Testbetrieb", aktiv: "Aktiv", gekuendigt: "G
 const S9 = "Das Vertragsende löst keine Löschung aus. Welche Frist danach gilt (S-9), ist eine rechtliche Prüfung und wird hier nicht festgelegt.";
 const heute = () => new Date().toISOString().slice(0, 10);   // zeit-ok: Vorbelegung eines Datumsfelds, der Server prüft
 
-const Fehler = ({ text }) => (text ? <div role="alert" style={{ padding: "13px 16px", borderRadius: "var(--v4-r-mittel)", background: C.dangerLight,
-  color: C.danger, fontSize: 13.5, lineHeight: 1.5 }}>{text}</div> : null);
+const Fehler = ({ text, aussen }) => (text ? <div role="alert" style={{ padding: "13px 16px", borderRadius: "var(--v4-r-mittel)", background: C.dangerLight,
+  color: C.danger, fontSize: 13.5, lineHeight: 1.5, ...(aussen ? { margin: "0 var(--pad-x) 18px" } : null) }}>{text}</div> : null);
 
 /** Code, Fehler, Hinweis und laufende Anfrage für beide Karten. */
 function useMitCode() {
@@ -305,7 +305,7 @@ export function SelbstbuchungKarte({ vorgabe } = {}) {
       if (e && (e.status === 503 || e.status === 409)) setLadeFehler(e.message);
     });
   }, []); // eslint-disable-line react-hooks/exhaustive-deps
-  if (!daten) return ladeFehler ? <Card data-selbstbuchung=""><CardHead>Tarif und Intelligence buchen</CardHead><Fehler text={ladeFehler} /></Card> : null;
+  if (!daten) return ladeFehler ? <Card data-selbstbuchung=""><CardHead>Tarif und Intelligence buchen</CardHead><Fehler text={ladeFehler} aussen /></Card> : null;
   const { stand } = daten;
   const pakete = Array.isArray(stand.pakete) ? stand.pakete : [];
   const paketKuendigungen = stand.paketKuendigungen && typeof stand.paketKuendigungen === "object" && !Array.isArray(stand.paketKuendigungen)
@@ -393,7 +393,7 @@ export function VertragsunterlagenKarte({ vorgabe } = {}) {
       if (e && (e.status === 503 || e.status === 409)) setLadeFehler(e.message);
     });
   }, []); // eslint-disable-line react-hooks/exhaustive-deps
-  if (!daten) return ladeFehler ? <Card data-vertragsunterlagen=""><CardHead>Vertragsunterlagen</CardHead><Fehler text={ladeFehler} /></Card> : null;
+  if (!daten) return ladeFehler ? <Card data-vertragsunterlagen=""><CardHead>Vertragsunterlagen</CardHead><Fehler text={ladeFehler} aussen /></Card> : null;
   if (!daten.freigegeben) return null;
   const frei = daten.freigegeben;
   const historie = Array.isArray(daten.historie) ? daten.historie : [];

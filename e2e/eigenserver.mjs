@@ -19,7 +19,8 @@ export const EIGENSERVER_DATEIEN = Object.freeze([
   "w49-self-service-vollweg.spec.mjs",
   "w49-schicht-kalender-mobil.spec.mjs",
   "w50-z22-konto-2fa-mobil.spec.mjs",
+  "w50-wcag-1412-zoom.spec.mjs",
 ]);
 
 /** Muster für testIgnore der globalSetup-gebundenen VIEWPORTS-Projekte in playwright.config.mjs. */
-export const EIGENSERVER_SPECS = /(?:w32-kundenablauf-gesamt|w33-sicherheit-klinik-z5-ablauf|w34-pakete-kanten-pflege-industrie|w39-enterprise-inklusiv-ui|w40-betreiber-wcag|w47-neuaktiviert-mobil|w49-self-service-vollweg|w49-schicht-kalender-mobil|w50-z22-konto-2fa-mobil)\.spec\.mjs$/;
+export const EIGENSERVER_SPECS = /(?:w32-kundenablauf-gesamt|w33-sicherheit-klinik-z5-ablauf|w34-pakete-kanten-pflege-industrie|w39-enterprise-inklusiv-ui|w40-betreiber-wcag|w47-neuaktiviert-mobil|w49-self-service-vollweg|w49-schicht-kalender-mobil|w50-z22-konto-2fa-mobil|w50-wcag-1412-zoom)\.spec\.mjs$/;
