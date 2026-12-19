@@ -65,6 +65,9 @@ describe("Geheimnis-Werkzeug: Freigabe für Commit b8e67edd ist eng", () => {
       // Betreiberanweisung 17.12.2026: zwei Altfunde der GitHub-Prüfung, je ein Commit (Pins Länge 53 bzw. 36, Gründe im Eintrag).
       "ce2834902cfc1badc367ce5a6122a2f5707c6eb9|pruefungen/sicherung-alarm-skripte.test.js|Zuweisung Geheimnis-Variable",
       "a6eba9c874394052dc93aba70766f583b577fb58|pruefungen/tor-abbild-laufzeit.test.js|Zuweisung Geheimnis-Variable",
+      // W31-MAIN-CI-FIX (19.12.2026): zwei synthetische Testfunde in HEAD, je Commit-gebunden mit Trefferzahl- und Längen-Pin.
+      "0c2fe0a02283ed65e703629d4007125541567681|pruefungen/w20-selbstbuchung-pakete-z5.test.js|Zuweisung Geheimnis-Variable",
+      "cb51e880b906cfec54856abcd0d63d1cf2ad5c15|pruefungen/ausliefern-vorlage.test.js|Zuweisung Geheimnis-Variable",
     ]);
     const e = FREIGABEN.filter((g) => g.commit === SHA);
     expect(e).toHaveLength(1);
@@ -223,6 +226,8 @@ describe("Geheimnis-Werkzeug: CI-SCAN-2 – Ausnahme für a969f45a ist auf genau
     expect(gepinnt.slice(1).map((g) => `${g.commit.slice(0, 8)}|${g.datei}|${g.treffer}|${g.laenge}`)).toEqual([
       "ce283490|pruefungen/sicherung-alarm-skripte.test.js|1|53",
       "a6eba9c8|pruefungen/tor-abbild-laufzeit.test.js|1|36",
+      "0c2fe0a0|pruefungen/w20-selbstbuchung-pakete-z5.test.js|1|58",
+      "cb51e880|pruefungen/ausliefern-vorlage.test.js|2|34",
     ]);
   });
   it("der gemeldete Fall (ein Treffer, Länge 34) ist frei, nicht offen", async () => {
