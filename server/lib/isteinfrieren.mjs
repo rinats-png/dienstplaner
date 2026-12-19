@@ -43,7 +43,7 @@ import { kontoAbAus, kontobasis, monatsende } from "./stundenkonto-beginn.mjs";
 import { neustartIm } from "./beschaeftigung.mjs";
 import { jahresAnfang, kontoImJahr, regelFuer, regelKurz, geraeumtVor, ERSTES_UEBERTRAG_JAHR } from "./stundenkonto-uebertrag.mjs";
 import { buchungenSumme } from "./stundenkonto-buchungen.mjs";
-import { bereitschaftKontoTage } from "./modul-bereitschaftsdienst.mjs";
+import { bereitschaftKontoTage, bereitschaftMonatsMinuten } from "./modul-bereitschaftsdienst.mjs";
 import { zuschlagsbasisRechnung, mitArbeitszeit, arbeitszeitAnteil } from "./zuschlagsbasis.mjs";
 import { azvEintraege } from "./arbeitszeitverteilung.mjs";
 import { sollMonat, sollZeitraum, gutschriftTag } from "./monatssoll.mjs";
@@ -570,8 +570,21 @@ export function* istEinfrierenSchritte(m, monat) {
     const k = `${p.id}|${monat}`;
     if (!aus[k]) continue;
     const tRoh = summeAusTagen(w, monat, p.id);
-    const bkGesamt = bereitschaftKontoStd(m, p.id, `${monat}-01`, monatsende(monat));
+    const bd = bereitschaftMonatsMinuten(m, p.id, monat);
+    const bk = bereitschaftKontoTage(m, p.id, `${monat}-01`, monatsende(monat));
+    const bkMin = bk.modus === "aus" ? 0 : Object.values(bk.tage).reduce((a, x) => a + x, 0);
+    const bkGesamt = bkMin / 60;
     const t = bkGesamt ? { ...tRoh, g: r2(tRoh.g + bkGesamt), ig: r2(tRoh.ig + bkGesamt) } : tRoh;
+    const bdUngeklaert = bk.modus !== "aus" ? bk.ungeklaert : bd.ungeklaert;
+    const bereitschaftFelder = {
+      ...(bd.minuten || bd.ungeklaert ? { bereitschaftArbeitszeit: r2(bd.minuten / 60) } : {}),
+      ...(bk.modus !== "aus" && (bkMin || bk.ungeklaert || bk.ohneGrundlage) ? {
+        bereitschaftKonto: r2(bkMin / 60),
+        bereitschaftKontoModus: bk.modus,
+      } : {}),
+      ...(bdUngeklaert > 0 ? { bereitschaftUngeklaert: bdUngeklaert } : {}),
+      ...(bk.modus !== "aus" && bk.ohneGrundlage > 0 ? { bereitschaftOhneGrundlage: bk.ohneGrundlage } : {}),
+    };
     /* Kontobeginn (ANW-T01-1, stundenkonto-beginn.mjs): Vor ihm gibt es kein Konto (vk, kein k/kz); beginnt es in diesem
        Monat nach dem Ersten, zählt nur der Teil ab dem Kontobeginn (ka, für spätere Monate festgehalten). */
     const basisAb = kontoAbAus(kb, monat.slice(0, 4));
@@ -595,6 +608,7 @@ export function* istEinfrierenSchritte(m, monat) {
       ...(ja && ja.startsaldo && !vorBeginn ? { sa: { ab: ja.startsaldo.ab, h: ja.startsaldo.stunden } } : {}),
       ...(vorBeginn ? { vk: ab } : {}), ...(ka ? { ka } : {}),
       ...(zuwachs ? { kz: vorBeginn ? null : kontoZuwachs(dieser.ig, dieser.s) } : {}),
+      ...bereitschaftFelder,
       nm: [p.personalnummer || p.id, p.nachname ?? null, p.vorname ?? null] };
     yield;
   }
@@ -1089,7 +1103,8 @@ export function datevHinweise(m, mon) {
   const w = objekt(m[IST_EINGEFROREN]) ? m[IST_EINGEFROREN] : {};
   const b = w[betriebsSchluessel(mon)];
   const stamm = new Map(liste(m.personen).map((p) => [String(p.id), p]));
-  const entfernt = [], kontoFehlt = [], ausgetreten = [], uebertragGeaendert = [], zuwachsFehlt = [];
+  const entfernt = [], kontoFehlt = [], ausgetreten = [], uebertragGeaendert = [], zuwachsFehlt = [],
+    bereitschaftKontoOhneGrundlage = [], bereitschaftUngeklaert = [];
   const zuwachs = objekt(b) && objekt(b.la) && objekt(b.la.mehrarbeit) && b.la.mehrarbeit.form === "zuwachs";
   /* Die abgeschlossenen Vormonate des Jahres, jüngster zuerst — für den Übertrag (A-4). */
   const frueher = vormonate(mon).filter((x) => abgeschlossenerEintrag(m, x)).reverse();
@@ -1110,6 +1125,10 @@ export function datevHinweise(m, mon) {
     if (typeof e.vk === "string") { /* nichts */ }
     else if (zuwachs && !Number.isFinite(e.kz)) zuwachsFehlt.push(wer);
     else if (!Number.isFinite(e.k)) kontoFehlt.push(wer);
+    if (Number.isFinite(e.bereitschaftOhneGrundlage) && e.bereitschaftOhneGrundlage > 0)
+      bereitschaftKontoOhneGrundlage.push({ ...wer, anzahl: e.bereitschaftOhneGrundlage });
+    if (Number.isFinite(e.bereitschaftUngeklaert) && e.bereitschaftUngeklaert > 0)
+      bereitschaftUngeklaert.push({ ...wer, anzahl: e.bereitschaftUngeklaert });
     if (Number.isFinite(e.ue)) for (const x of frueher) {
       const v = w[`${pid}|${x}`];
       if (!objekt(v) || !Number.isFinite(v.ue)) continue;
@@ -1141,6 +1160,8 @@ export function datevHinweise(m, mon) {
     ohneJahresbezug: !!st.reproduzierbar && Number(mon.slice(0, 4)) >= ERSTES_UEBERTRAG_JAHR && !(objekt(b) && b.ja !== undefined),
     /* W9-Lohn 3: nur mit der Wahl Zuwachs — Personen ohne Konto des Vormonats (keine Mehrarbeitszeile). */
     ...(zuwachs ? { zuwachsFehlt } : {}),
+    ...(bereitschaftKontoOhneGrundlage.length ? { bereitschaftKontoOhneGrundlage } : {}),
+    ...(bereitschaftUngeklaert.length ? { bereitschaftUngeklaert } : {}),
     rechenstand: st.reproduzierbar && objekt(b) && b.rv !== RECHEN_STAND ? (b.rv ?? null) : undefined };
 }
 
