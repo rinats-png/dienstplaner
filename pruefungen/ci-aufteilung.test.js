@@ -21,6 +21,7 @@ const ORDNER = path.join(WURZEL, ".github", "workflows");
 const lesen = (f) => yaml.load(readFileSync(path.join(ORDNER, f), "utf8"));
 
 export const TEILE = ["pruefen-a", "pruefen-b", "pruefen-c"];
+const ERWARTETE_ZEITLIMITS = { "pruefen-a": 40, "pruefen-b": 75, "pruefen-c": 40 };
 const CONTAINER = "$RUNNER_TEMP/container-neu.sh"; // YAML: run: "$RUNNER_TEMP/container-neu.sh"
 // Schritte außerhalb der Sammelkette `pruefung` (ci-abdeckung sieht sie nicht): jeder genau einmal in den Teilen.
 export const PFLICHT_AUSSERHALB_KETTE = [
@@ -51,7 +52,7 @@ export function aufteilungPruefen(wf) {
   const teile = TEILE.filter((t) => jobs[t]);
   for (const t of teile) {
     const j = jobs[t];
-    if (j["runs-on"] !== "ubuntu-latest" || j["timeout-minutes"] !== 40) b.push(`${t}: runs-on/timeout-minutes abweichend`);
+    if (j["runs-on"] !== "ubuntu-latest" || j["timeout-minutes"] !== ERWARTETE_ZEITLIMITS[t]) b.push(`${t}: runs-on/timeout-minutes abweichend`);
     if (!einstiegOk(j.steps || [])) b.push(`${t}: Einstieg nicht checkout/setup-node/npm ci`);
   }
   // 3. jeder Prüfschritt in genau einem Teil
@@ -197,6 +198,14 @@ describe("Mutationsproben: die Prüfung schlägt an", () => {
     expect(aufteilungPruefen(b).length).toBeGreaterThan(0);
     const c = kopie(); c.jobs["pruefen-a"].name = "Prüfen A";
     expect(aufteilungPruefen(c).join("\n")).toMatch(/Check-Run-Namen/);
+  });
+  it("abweichendes timeout-minutes → rot", () => {
+    const wf = kopie();
+    wf.jobs["pruefen-b"]["timeout-minutes"] = 40;
+    expect(aufteilungPruefen(wf).join("\n")).toMatch(/pruefen-b: runs-on\/timeout-minutes abweichend/);
+    const wf2 = kopie();
+    wf2.jobs["pruefen-a"]["timeout-minutes"] = 75;
+    expect(aufteilungPruefen(wf2).join("\n")).toMatch(/pruefen-a: runs-on\/timeout-minutes abweichend/);
   });
   it("der alte Einzeljob `pruefen` (Stand vor dem Pilot) → rot", () => {
     const wf = kopie();
