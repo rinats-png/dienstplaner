@@ -95,6 +95,9 @@ export function tauschZustimmungFehler(altM, neuM, ich) {
   for (const x of neuM.anfragen) {
     if (!objekt(x) || x.typ !== "tausch") continue;
     const vorher = alt.get(String(x.id));
+    const altInteressenten = new Set((vorher && Array.isArray(vorher.interessenten) ? vorher.interessenten : []).map(String));
+    if ((Array.isArray(x.interessenten) ? x.interessenten : []).some((p) => !altInteressenten.has(String(p)) && !gleichId(p, ich)))
+      return "Eine Meldung auf ein Tauschgesuch gibt nur die Person selbst.";
     if (!vorher) {
       if (hatPartner(x) && gleichId(x.partnerId, x.personId)) return "Ein Tausch braucht eine andere Person als Gegenseite.";
       if (hatPartner(x) && personen.size && !personen.has(String(x.partnerId))) return "Die Gegenseite des Tauschs gehört nicht zu diesem Betrieb.";
@@ -106,7 +109,7 @@ export function tauschZustimmungFehler(altM, neuM, ich) {
     if (partnerAnders) {
       if (gleichId(x.partnerId, x.personId)) return "Ein Tausch braucht eine andere Person als Gegenseite.";
       if (personen.size && !personen.has(String(x.partnerId))) return "Die Gegenseite des Tauschs gehört nicht zu diesem Betrieb.";
-      if (vorher.partnerAntwort !== undefined && x.partnerAntwort !== undefined && x.partnerAntwort !== "offen")
+      if (x.partnerAntwort !== undefined && x.partnerAntwort !== "offen")
         return "Die Zustimmung der Gegenseite gibt nur die Gegenseite selbst — und nur einmal.";
     }
     /* Eine andere Gegenseite beginnt neu („offen“) — das setzt der Server mit dem Wechsel. */
@@ -116,9 +119,14 @@ export function tauschZustimmungFehler(altM, neuM, ich) {
         && (x.partnerAntwort === "zugestimmt" || x.partnerAntwort === "abgelehnt");
       if (!ok) return "Die Zustimmung der Gegenseite gibt nur die Gegenseite selbst — und nur einmal.";
     }
-    if (x.status === "genehmigt" && vorher.status !== "genehmigt" && (partnerGewechselt
+    const zuteilungAnInteressent = !hatPartner(vorher) && hatPartner(x)
+      && Array.isArray(vorher.interessenten)
+      && vorher.interessenten.some((p) => gleichId(p, x.partnerId));
+    if (x.status === "genehmigt" && vorher.status !== "genehmigt" && ((partnerAnders && !zuteilungAnInteressent)
       || (hatPartner(vorher) && vorher.partnerAntwort !== undefined && vorher.partnerAntwort !== "zugestimmt")))
       return "Der Tausch ist erst nach der Zustimmung der Gegenseite möglich.";
+    if (partnerAnders && !zuteilungAnInteressent && x.partnerAntwort === undefined)
+      return "Der Wechsel der Gegenseite braucht eine neue Zustimmung.";
   }
   return null;
 }

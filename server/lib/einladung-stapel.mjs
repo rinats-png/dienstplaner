@@ -39,7 +39,7 @@
 import { createHash, randomBytes } from "node:crypto";
 import { unterRaumsperre } from "./raumsperre.mjs";
 import { bestandLesenStreng } from "./bestand.mjs";
-import { einladungAusstellen, einladungRechtePruefen, personenMitZugang, personenMitOffenerEinladung } from "./einladungen.mjs";
+import { einladungAusstellen, einladungRechtePruefen, personenMitZugang, personenMitOffenerEinladung, offeneEinladungen } from "./einladungen.mjs";
 import { bremse, bremseVorschau, kennung as bremsKennung, protokoll } from "./schutz.mjs";
 import { sendeMail, anwendungsAdresse } from "./post.mjs";
 import { smtpKonfig } from "./post-smtp.mjs";
@@ -452,6 +452,19 @@ async function postenBearbeiten(store, e, p, { jetzt, mail = mailWeg }) {
   let token = tokenHolen(e.id, p.person, nun);
   let ausgestellt = null;
   if (!token) {
+    /* Ohne ausdrückliches „ersetzen“ darf keine fremde/inzwischen ausgestellte offene Einladung still widerrufen werden
+       (auch nach wiederholen); eine nur von diesem Posten selbst zuvor ausgestellte, noch unversendete Einladung
+       (p.einladung, z. B. nach RAM-Token-Ablauf oder Adresswiderruf) darf derselbe Stapel erneuern. */
+    if (e.ersetzen !== true) {
+      let offen;
+      try { offen = await offeneEinladungen(store, { raum: e.raum, mandantId: m.id, personId: String(p.person), jetzt }); }
+      catch { await zurueck(60); return { warte: 60 }; }
+      const fremd = p.einladung ? offen.some((x) => x.id !== p.einladung) : offen.length > 0;
+      if (fremd) {
+        await setzen({ stand: "uebersprungen", grund: "offene-einladung", am: iso(nun) });
+        return { weiter: true };
+      }
+    }
     /* Budget: erst lesend fragen, dann erst zählen. Die Bremse löst die Schlange nie aus. */
     const b = await bremseVorschau("einladung", k, { reserve: RESERVE });
     if (!b.frei) { await zurueck(b.wartet); return { warte: b.wartet }; }
