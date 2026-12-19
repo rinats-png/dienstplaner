@@ -528,7 +528,7 @@ test.describe.serial("Schicht-Dialog: Fehlerzustände im Browser (1024x768, dazu
     const s = await api("/api/import/vorschau", { methode: "POST", token: C.lT, rumpf: { vorgang: vorgang.id, von: VON, bis: BIS, modelle: { 1: "ueberspringen" } } });
     expect(s, JSON.stringify(s).slice(0, 200)).toMatchObject({ status: 200, nurVorschau: false });
     await uebernehmen(blatt).click();
-    await expect(meldung(blatt)).toHaveText("Die Bestätigung gehört nicht zur aktuellen Vorschau. Bitte die Vorschau erneut prüfen. Es wurde nichts geändert.");
+    await expect(meldung(blatt)).toHaveText("Der Bestand hat sich geändert. Bitte die Vorschau neu erstellen und prüfen.");
     /* Veraltete Vorschau (93324123): zurück zum Prüfzeitraum, die alte Bestätigung wird nicht erneut angeboten. */
     await expect(pruefen(blatt)).toBeVisible();
     await expect(blatt.getByRole("checkbox")).toHaveCount(0);
@@ -552,7 +552,7 @@ test.describe.serial("Schicht-Dialog: Fehlerzustände im Browser (1024x768, dazu
     await schreiben(C.lT, (m) => { m.personen.find((p) => p.id === "sf1").wochenstunden = 30; });
     const vorher = [await schichtmodelle(C), await zuordnungen(C)];
     await uebernehmen(blatt).click();
-    await expect(meldung(blatt)).toHaveText("Der Betrieb hat sich seit der Vorschau geändert. Bitte die Vorschau neu erstellen. Es wurde nichts geändert.");
+    await expect(meldung(blatt)).toHaveText("Der Bestand hat sich geändert. Bitte die Vorschau neu erstellen und prüfen.");
     /* Veraltete Vorschau (93324123): zurück zum Prüfzeitraum, die alte Bestätigung wird nicht erneut angeboten. */
     await expect(pruefen(blatt)).toBeVisible();
     await expect(blatt.getByRole("checkbox")).toHaveCount(0);
@@ -621,7 +621,7 @@ test.describe.serial("Schicht-Dialog: Fehlerzustände im Browser (1024x768, dazu
     const blatt = await bisZeitraum(page, C, modell);
     await zeitraum(blatt, VON, BIS);
     await pruefen(blatt).click();
-    await expect(meldung(blatt)).toHaveText("Schichtmodelle übernehmen nur Leitung und Planung.");
+    await expect(meldung(blatt)).toHaveText("Den Import dürfen nur Leitung und Planung verwenden.");
     await expect(vorschau(blatt)).toHaveCount(0);
     await ohnePersonendaten(blatt, [modell]);
     expect([await schichtmodelle(C), await zuordnungen(C)], "nichts geschrieben").toEqual(vorher);
@@ -640,7 +640,7 @@ test.describe.serial("Schicht-Dialog: Fehlerzustände im Browser (1024x768, dazu
     expect((await api("/api/import/verwerfen", { methode: "POST", token: C.lT, rumpf: { vorgang: vorgang.id } })).status).toBe(200);
     await zeitraum(blatt, VON, BIS);
     await pruefen(blatt).click();
-    await expect(meldung(blatt)).toHaveText("Importvorgang nicht gefunden.");
+    await expect(meldung(blatt)).toHaveText("Der Importvorgang ist abgelaufen. Bitte die Datei erneut hochladen.");
     await expect(blatt.getByRole("region", { name: "Datei wählen" }), "zurück zur Dateiwahl").toBeVisible();
     await ohnePersonendaten(blatt, [modell]);
     await axeBeide(page, testInfo, "vorgang-unbekannt");
