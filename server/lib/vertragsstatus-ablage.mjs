@@ -2,43 +2,282 @@
    VERTRAGSSTATUS — Ablage (W210, N-07 c). Betreiberablage, Schlüssel `vertrag:<raum>:<betrieb>` (nur Kennungen), NICHT unter
    `kern:` und nicht im Betriebsbestand: kein Weg des Betriebs liest oder schreibt ihn, Löschlauf und Wiederherstellung eines
    Betriebs berühren ihn nicht. Ein beschädigter Eintrag wird gemeldet und nie überschrieben.
+   W215 G4: Optionaler externer Hash-Anker außerhalb der Ablage (über `mitAnker: true` mit CENTRIC_ZUSTAND oder injizierten
+   `ankerPfad`/`zustandVerz`). Im Anker stehen nur HMAC-Kennungen (kein Raum-/Betriebsname im Klartext). Ohne gesetztes
+   CENTRIC_ZUSTAND und ohne injizierten Pfad strikt rückwärtskompatibel.
    ========================================================================== */
+import { createHash, createHmac, randomBytes, timingSafeEqual } from "node:crypto";
+import { mkdir, open, readFile, rename, rm } from "node:fs/promises";
+import path from "node:path";
 import { vertragPruefen } from "./vertragsstatus.mjs";
 
 const TEIL = /^[A-Za-z0-9._-]{1,120}$/;
 const PRAEFIX = "vertrag:";
+const ID_FORM = /^[0-9a-f]{32}$/;
+const HEX64 = /^[0-9a-f]{64}$/;
+const ANKER_BEKANNT = new Set(["fassung", "id", "ids", "vertraege", "aktualisiert", "siegel"]);
+const zufall = () => randomBytes(16).toString("hex");
+const objekt = (x) => !!x && typeof x === "object" && !Array.isArray(x);
+const pfefferJetzt = (p) => (p === undefined ? process.env.CENTRIC_PFEFFER || "" : p);
+const ankerSiegelSchluessel = (pfeffer) => createHash("sha256").update(`centric-vertragsstatus-anker-v1:${pfefferJetzt(pfeffer)}`).digest();
+const kennungsSchluessel = (pfeffer) => createHash("sha256").update(`centric-vertragsstatus-kennung-v1:${pfefferJetzt(pfeffer)}`).digest();
+
+export const VERTRAG_ANKER_DATEI = "vertragsstatus-anker.json";
+export const VERTRAG_ANKER_FORMAT = 1;
+
+export class VertragAnkerFehler extends Error {
+  /** @param {string} m */
+  constructor(m) {
+    super(m);
+    this.code = "BESTAND_UNLESBAR";
+    this.vertragAnker = true;
+  }
+}
+
+function kanonisch(x) {
+  if (x === undefined) return "null";
+  if (x === null || typeof x !== "object") return JSON.stringify(x);
+  if (Array.isArray(x)) return `[${x.map(kanonisch).join(",")}]`;
+  return `{${Object.keys(x).filter((k) => x[k] !== undefined).sort().map((k) => `${JSON.stringify(k)}:${kanonisch(x[k])}`).join(",")}}`;
+}
+
+/** HMAC-Kennung für Raum×Betrieb im externen Anker (kein Klartext im Zustandsverzeichnis). */
+export const vertragAnkerKennung = (raum, mandantId, pfeffer) =>
+  createHmac("sha256", kennungsSchluessel(pfeffer)).update(`vertrag|${String(raum)}|${String(mandantId)}`).digest("hex");
+
+/** @param {any} anker @param {string} [pfeffer] */
+export function vertragAnkerSiegel(anker, pfeffer) {
+  const rest = { ...anker };
+  delete rest.siegel;
+  return createHmac("sha256", ankerSiegelSchluessel(pfeffer)).update(kanonisch(rest)).digest("hex");
+}
+
+/** @param {any} o @param {{pfeffer?: string}} [opt] */
+export function vertragAnkerValidieren(o, { pfeffer } = {}) {
+  const kaputt = (w) => new VertragAnkerFehler(`Vertragsstatus-Anker ${VERTRAG_ANKER_DATEI} ${w}.`);
+  if (!objekt(o) || Object.keys(o).some((k) => !ANKER_BEKANNT.has(k))
+    || o.fassung !== VERTRAG_ANKER_FORMAT || !ID_FORM.test(o.id) || !Array.isArray(o.ids)
+    || !o.ids.every((i) => ID_FORM.test(i)) || !o.ids.includes(o.id)
+    || !objekt(o.vertraege)
+    || (o.aktualisiert !== null && typeof o.aktualisiert !== "string")
+    || typeof o.siegel !== "string" || !HEX64.test(o.siegel))
+    throw kaputt("ist beschädigt");
+  for (const [k, e] of Object.entries(o.vertraege)) {
+    if (!HEX64.test(k) || !objekt(e) || !Number.isInteger(e.anzahl) || e.anzahl < 1
+      || typeof e.kopfHash !== "string" || !HEX64.test(e.kopfHash)
+      || !Array.isArray(e.hashes) || e.hashes.length !== e.anzahl
+      || !e.hashes.every((h) => typeof h === "string" && HEX64.test(h))
+      || e.kopfHash !== e.hashes[e.anzahl - 1])
+      throw kaputt("ist beschädigt");
+  }
+  const soll = Buffer.from(vertragAnkerSiegel(o, pfeffer), "hex");
+  if (!timingSafeEqual(soll, Buffer.from(o.siegel, "hex")))
+    throw kaputt("trägt ein falsches Siegel (verändert oder anderer Pfeffer)");
+  return o;
+}
+
+/**
+ * Einzelnen Vertragsdatensatz gegen den externen Anker prüfen (fail-closed gegen fehlenden Anker, Kürzung, Zurückrollen,
+ * Hash-Abweichung und falsches Siegel).
+ * @param {any} vertrag @param {any} anker @param {{pfeffer?: string}} [opt]
+ * @returns {{ok: true} | {ok: false, grund: string}}
+ */
+export function vertragAnkerPruefen(vertrag, anker, { pfeffer } = {}) {
+  const f = (/** @type {string} */ grund) => ({ ok: false, grund });
+  const pv = vertragPruefen(vertrag);
+  if (pv.ok !== true) return f(pv.grund);
+  if (anker === null || anker === undefined) return f("Anker fehlt");
+  let a;
+  try { a = vertragAnkerValidieren(anker, { pfeffer }); }
+  catch (e) { return f(/** @type {Error} */ (e).message); }
+  const k = vertragAnkerKennung(vertrag.raum, vertrag.mandantId, pfeffer);
+  const eintrag = a.vertraege[k];
+  if (!eintrag) return f("Anker fehlt für diesen Vertrag");
+  if (vertrag.historie.length < eintrag.anzahl) return f("Anker weicht ab (Kürzung oder Rücksprung)");
+  for (let i = 0; i < eintrag.anzahl; i++) {
+    if (vertrag.historie[i].hash !== eintrag.hashes[i])
+      return f(`Anker weicht ab (Hash-Abweichung bei Übergang ${i + 1})`);
+  }
+  if (vertrag.historie[eintrag.anzahl - 1].hash !== eintrag.kopfHash)
+    return f("Anker weicht ab (Kopf-Hash)");
+  return { ok: true };
+}
+
+/** @param {{ankerPfad?: string, zustandVerz?: string}} [opt] */
+export async function vertragAnkerPfad({ ankerPfad, zustandVerz } = {}) {
+  if (typeof ankerPfad === "string" && ankerPfad.trim()) return path.resolve(ankerPfad);
+  if (typeof zustandVerz === "string" && zustandVerz.trim()) return path.join(path.resolve(zustandVerz), VERTRAG_ANKER_DATEI);
+  if (typeof process.env.CENTRIC_ZUSTAND === "string" && process.env.CENTRIC_ZUSTAND.trim()) {
+    const { zustandsVerzeichnis } = await import("./schluesselepoche.mjs");
+    try { return path.join(zustandsVerzeichnis(), VERTRAG_ANKER_DATEI); }
+    catch (e) { throw new VertragAnkerFehler(/** @type {Error} */ (e).message); }
+  }
+  return null;
+}
+
+/** @param {{ankerPfad?: string, zustandVerz?: string, pfeffer?: string}} [opt] */
+export async function vertragAnkerLesen(opt = {}) {
+  const ziel = await vertragAnkerPfad(opt);
+  if (!ziel) return null;
+  let roh;
+  try { roh = await readFile(ziel, "utf8"); }
+  catch (e) {
+    if (/** @type {any} */ (e).code === "ENOENT") return null;
+    throw new VertragAnkerFehler(`Vertragsstatus-Anker nicht lesbar (${/** @type {any} */ (e).code || e}).`);
+  }
+  let o = null;
+  try { o = JSON.parse(roh); } catch { /* unten */ }
+  return vertragAnkerValidieren(o, { pfeffer: opt.pfeffer });
+}
+
+/** @type {Promise<any>} */
+let ankerReihe = Promise.resolve();
+/** @template T @param {() => Promise<T>} fn @returns {Promise<T>} */
+function ankerNacheinander(fn) {
+  const r = ankerReihe.then(fn, fn);
+  ankerReihe = r.catch(() => {});
+  return r;
+}
+
+/**
+ * Vertragsdatensatz atomar und monoton im externen Anker vermerken.
+ * @param {any} vertrag
+ * @param {{ankerPfad?: string, zustandVerz?: string, pfeffer?: string, am?: string}} [opt]
+ */
+export function vertragAnkerSchreiben(vertrag, opt = {}) {
+  return ankerNacheinander(async () => {
+    if (!vertragPruefen(vertrag).ok) throw new VertragAnkerFehler("Vertrag: nicht unversehrt, nicht verankert");
+    const ziel = await vertragAnkerPfad(opt);
+    if (!ziel) return null;
+    const alt = await vertragAnkerLesen({ ...opt, ankerPfad: ziel });
+    const k = vertragAnkerKennung(vertrag.raum, vertrag.mandantId, opt.pfeffer);
+    let id = zufall();
+    let ids = [id];
+    /** @type {Record<string, any>} */
+    let vertraege = {};
+    if (alt !== null) {
+      id = alt.id;
+      ids = [...alt.ids];
+      vertraege = { ...alt.vertraege };
+      if (Object.hasOwn(alt.vertraege, k)) {
+        const abgleich = vertragAnkerPruefen(vertrag, alt, { pfeffer: opt.pfeffer });
+        if (abgleich.ok !== true) throw new VertragAnkerFehler(`Vertragsstatus-Anker lehnt Stand ab (${abgleich.grund}).`);
+      }
+    }
+    const hashes = vertrag.historie.map((e) => e.hash);
+    const anzahl = hashes.length;
+    vertraege[k] = { anzahl, kopfHash: hashes[anzahl - 1], hashes };
+    const basis = {
+      fassung: VERTRAG_ANKER_FORMAT,
+      id,
+      ids,
+      vertraege,
+      aktualisiert: opt.am || new Date().toISOString(),
+      siegel: "",
+    };
+    const fertig = { ...basis, siegel: vertragAnkerSiegel(basis, opt.pfeffer) };
+    const verz = path.dirname(ziel);
+    try {
+      await mkdir(verz, { recursive: true, mode: 0o700 });
+      const tmp = `${ziel}.${process.pid}.${zufall()}.tmp`;
+      const fh = await open(tmp, "wx", 0o600);
+      try { await fh.writeFile(JSON.stringify(fertig)); await fh.sync(); } finally { await fh.close(); }
+      try { await rename(tmp, ziel); } catch (e) { await rm(tmp, { force: true }); throw e; }
+      try { const dh = await open(verz, "r"); try { await dh.sync(); } finally { await dh.close(); } } catch { /* Windows */ }
+    } catch (e) {
+      if (e instanceof VertragAnkerFehler) throw e;
+      throw new VertragAnkerFehler(`Vertragsstatus-Anker nicht schreibbar (${/** @type {any} */ (e).code || e}).`);
+    }
+    return fertig;
+  });
+}
+
+const ankerGewuenscht = (opt) => Boolean(opt && (opt.mitAnker === true || opt.ankerPfad || opt.zustandVerz));
 
 export function vertragSchluessel(raum, mandantId) {
   for (const t of [raum, mandantId]) if (typeof t !== "string" || !TEIL.test(t) || /^\.+$/.test(t)) throw new Error("Vertrag: Raum und Betrieb nur als Kennung");
   return `${PRAEFIX}${raum}:${mandantId}`;
 }
 
-/** @returns {Promise<{ok: true, vertrag: any} | {ok: false, grund: string}>} vertrag null: es gibt keinen */
-export async function vertragLesen(store, raum, mandantId) {
+/**
+ * @param {any} store @param {string} raum @param {string} mandantId
+ * @param {{mitAnker?: boolean, ankerPfad?: string, zustandVerz?: string, pfeffer?: string}} [opt]
+ * @returns {Promise<{ok: true, vertrag: any, verankert?: boolean} | {ok: false, grund: string}>} vertrag null: es gibt keinen
+ */
+export async function vertragLesen(store, raum, mandantId, opt = {}) {
   let roh;
   try { roh = await store.get(vertragSchluessel(raum, mandantId), { type: "json" }); } catch { return { ok: false, grund: "Ablage" }; }
-  if (roh === null || roh === undefined) return { ok: true, vertrag: null };
+  const pruefeAnker = ankerGewuenscht(opt);
+  if (roh === null || roh === undefined) {
+    if (pruefeAnker) {
+      try {
+        const ziel = await vertragAnkerPfad(opt);
+        if (ziel) {
+          const anker = await vertragAnkerLesen({ ...opt, ankerPfad: ziel });
+          const k = vertragAnkerKennung(raum, mandantId, opt.pfeffer);
+          if (anker && Object.hasOwn(anker.vertraege, k))
+            return { ok: false, grund: "Anker weicht ab (Vertrag fehlt, obwohl externer Anker einen Stand kennt)" };
+        }
+      } catch (e) { return { ok: false, grund: /** @type {Error} */ (e).message }; }
+    }
+    return { ok: true, vertrag: null };
+  }
   const p = vertragPruefen(roh);
-  return p.ok === true && roh.raum === raum && roh.mandantId === mandantId ? { ok: true, vertrag: roh } : { ok: false, grund: p.ok === true ? "Kennung" : p.grund };
+  if (p.ok !== true || roh.raum !== raum || roh.mandantId !== mandantId)
+    return { ok: false, grund: p.ok === true ? "Kennung" : p.grund };
+  if (pruefeAnker) {
+    try {
+      const ziel = await vertragAnkerPfad(opt);
+      if (!ziel) return { ok: true, vertrag: roh, verankert: false };
+      const anker = await vertragAnkerLesen({ ...opt, ankerPfad: ziel });
+      const ab = vertragAnkerPruefen(roh, anker, { pfeffer: opt.pfeffer });
+      if (ab.ok !== true) return { ok: false, grund: ab.grund };
+      return { ok: true, vertrag: roh, verankert: true };
+    } catch (e) { return { ok: false, grund: /** @type {Error} */ (e).message }; }
+  }
+  return { ok: true, vertrag: roh };
 }
 
-/** Schreibt nur einen unversehrten Datensatz. */
-export async function vertragSchreiben(store, vertrag) {
+/**
+ * Schreibt nur einen unversehrten Datensatz. Mit `mitAnker`/`ankerPfad`/`zustandVerz` wird zuvor der externe Hash-Anker
+ * monoton und atomar fortgeschrieben.
+ * @param {any} store @param {any} vertrag
+ * @param {{mitAnker?: boolean, ankerPfad?: string, zustandVerz?: string, pfeffer?: string, am?: string}} [opt]
+ */
+export async function vertragSchreiben(store, vertrag, opt = {}) {
   if (!vertragPruefen(vertrag).ok) throw new Error("Vertrag: nicht unversehrt, nicht geschrieben");
+  if (ankerGewuenscht(opt)) await vertragAnkerSchreiben(vertrag, opt);
   await store.setJSON(vertragSchluessel(vertrag.raum, vertrag.mandantId), vertrag);
 }
 
-/** Alle Verträge: Kennungen und Status; Beschädigte nur gezählt. */
-export async function vertraegeAuflisten(store) {
+/**
+ * Alle Verträge: Kennungen und Status; Beschädigte (bzw. bei aktiviertem Anker unverankerte/zurückgerollte) nur gezählt.
+ * @param {any} store
+ * @param {{mitAnker?: boolean, ankerPfad?: string, zustandVerz?: string, pfeffer?: string}} [opt]
+ */
+export async function vertraegeAuflisten(store, opt = {}) {
   const vertraege = [];
   let unlesbar = 0;
+  const pruefeAnker = ankerGewuenscht(opt);
+  let ziel = null;
+  let anker = null;
+  let ankerFehler = false;
+  if (pruefeAnker) {
+    try {
+      ziel = await vertragAnkerPfad(opt);
+      if (ziel) anker = await vertragAnkerLesen({ ...opt, ankerPfad: ziel });
+    } catch { ankerFehler = true; }
+  }
   const liste = await store.list({ prefix: PRAEFIX });
   for (const b of liste.blobs) {
     let roh = null;
     try { roh = await store.get(b.key, { type: "json" }); } catch { /* unlesbar */ }
-    if (roh && vertragPruefen(roh).ok === true && b.key === vertragSchluessel(roh.raum, roh.mandantId))
-      vertraege.push({ raum: roh.raum, mandantId: roh.mandantId, status: roh.status });
-    else unlesbar++;
+    const g = roh && vertragPruefen(roh).ok === true && b.key === vertragSchluessel(roh.raum, roh.mandantId);
+    if (!g) { unlesbar++; continue; }
+    if (pruefeAnker && ziel) {
+      if (ankerFehler || !vertragAnkerPruefen(roh, anker, { pfeffer: opt.pfeffer }).ok) { unlesbar++; continue; }
+    }
+    vertraege.push({ raum: roh.raum, mandantId: roh.mandantId, status: roh.status });
   }
   return { vertraege: vertraege.sort((a, b) => `${a.raum}/${a.mandantId}`.localeCompare(`${b.raum}/${b.mandantId}`)), unlesbar };
 }
