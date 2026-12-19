@@ -256,7 +256,7 @@ export function aktionenPlan(k) {
         const alt = freigabeStand(m, ym2);
         const stand = (alt ? alt.stand : 0) + 1;
         const wer = `${sitz.person.vorname} ${sitz.person.nachname}`;
-        const nachr = m.personen.filter((p) => imDienst(p, heute())).map((p) =>
+        const nachr = m.personen.filter((p) => imDienst(p, heute()) && !p.anonym).map((p) =>
           baueMitteilung(m, p.id, "planFreigegeben",
             `Dienstplan ${MON[Number(ym2.slice(5)) - 1]} ${ym2.slice(0, 4)} freigegeben`,
             stand === 1 ? "Der Plan ist ab sofort verbindlich."
@@ -534,7 +534,7 @@ export function aktionenPlan(k) {
           return;
         }
         try {
-          const erg = await SP.zeitBestaetigen(d, start, ende, grund, undefined, zweiterAbschnitt);
+          const erg = await SP.zeitBestaetigen(d, start, ende, grund, pause, zweiterAbschnitt);
           await serverstandNachladen((s2) => ({ ...s2, mandanten: s2.mandanten.map((m) => m.id !== (s2.session || {}).mandantId ? m
             : { ...m, erfassung: { ...(m.erfassung || {}), [`${pid}|${d}`]: erg.eintrag } }) }));
           /* W193 Nacharbeit: den Hinweis des Servers zeigen (Klärungsfall, Frist), sonst den festen Text. */
@@ -772,10 +772,16 @@ export function aktionenPlan(k) {
          Erneutes Senden eines noch nicht gespeicherten Antrags legt keinen zweiten an, sondern sendet ihn noch einmal. */
       stelleAntrag: (a) => {
         const mid = sitz.mandant.id;
-        const schluessel = JSON.stringify([mid, sitz.person.id, a.typ || "abwesenheit", a.art, a.von, a.bis]);
+        const typ = a.typ || "abwesenheit";
+        const tauschPartner = (x) => (x.partnerId === null || x.partnerId === undefined || x.partnerId === "" ? "" : String(x.partnerId));
+        const tauschDienst = (x) => (x.dienstId === null || x.dienstId === undefined || x.dienstId === "" ? "" : String(x.dienstId));
+        const schluessel = JSON.stringify(typ === "tausch"
+          ? [mid, sitz.person.id, typ, a.art, a.von, a.bis, tauschPartner(a), tauschDienst(a)]
+          : [mid, sitz.person.id, typ, a.art, a.von, a.bis]);
         const schonDa = (stand().anfragen || []).find((x) => x.personId === sitz.person.id
-          && x.status === "offen" && (x.typ || "abwesenheit") === (a.typ || "abwesenheit")
-          && x.art === a.art && x.von === a.von && x.bis === a.bis);
+          && x.status === "offen" && (x.typ || "abwesenheit") === typ
+          && x.art === a.art && x.von === a.von && x.bis === a.bis
+          && (typ !== "tausch" || (tauschPartner(x) === tauschPartner(a) && tauschDienst(x) === tauschDienst(a))));
         const wartend = antragLaeufe.get(schluessel);
         if (schonDa) {
           if (!wartend || wartend.id !== schonDa.id) { melde("Dieser Antrag liegt bereits offen vor."); return Promise.resolve(true); }

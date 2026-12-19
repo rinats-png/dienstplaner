@@ -1166,14 +1166,16 @@ export function stempelSenden({ sofort = false } = {}) {
     if (!inhaber) return { ergebnisse: {}, angehalten: "ohne-inhaber" };
     const sp = await pufferSpeicher();
     const wartetHier = new Set(PUF.vorlaeufige().filter((e) => e && e.zustand === "wartet").map((e) => e.id));
-    if (sofort)
-      for (const e of await PUF.ereignisseVon(sp, inhaber))
-        if (e.zustand === "wartet" && e.naechsterVersuchAm) await sp.setzen({ ...e, naechsterVersuchAm: 0 });
     /* Quittungen eines Laufs gesammelt an die Oberfläche — ein Nachladen
        statt eines je Stempel (Review L6). */
     const quittungen = [];
-    const arbeit = () => PUF.abarbeiten(sp, inhaber, ereignisSenden,
-      { beiQuittung: (ev, daten) => { selbstBestaetigt.add(ev.id); quittungen.push({ ev, daten }); } });
+    const arbeit = async () => {
+      if (sofort)
+        for (const e of await PUF.ereignisseVon(sp, inhaber))
+          if (e.zustand === "wartet" && e.naechsterVersuchAm) await sp.setzen({ ...e, naechsterVersuchAm: 0 });
+      return PUF.abarbeiten(sp, inhaber, ereignisSenden,
+        { beiQuittung: (ev, daten) => { selbstBestaetigt.add(ev.id); quittungen.push({ ev, daten }); } });
+    };
     const locks = typeof navigator !== "undefined" && navigator.locks;
     const erg = locks && typeof locks.request === "function"
       ? await locks.request("centric-stempelpuffer", arbeit) : await arbeit();

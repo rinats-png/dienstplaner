@@ -214,6 +214,57 @@ describe("Ablauf gegen das Testdouble", () => {
     expect(a.zustand()).toMatchObject({ schritt: "wahl", vorgang: null });
     expect(a.zustand().fehler).toMatch(/10 MB/);
   });
+  it("A13 Verwerfen während Upload/Analyse/Vorschau: verspätete Antwort schreibt nichts zurück, Upload wird verworfen", async () => {
+    let freiUpload;
+    const s1 = erzeugeAttrappe();
+    const verworfen = [];
+    s1.upload = () => new Promise((ok) => { freiUpload = ok; });
+    s1.verwerfen = async (arg) => { verworfen.push(arg); return { ok: true }; };
+    const a1 = erzeugeAblauf(s1);
+    const laufUpload = a1.hochladen(DATEI);
+    expect(a1.beenden()).toEqual({ zu: true, neuLaden: false });
+    freiUpload({ ok: true, daten: { vorgang: "v-spaet", art: "personal", format: "csv", blaetter: [] } });
+    expect(await laufUpload).toBe(false);
+    expect(verworfen).toEqual([{ vorgang: "v-spaet" }]);
+    expect(a1.zustand()).toMatchObject({ schritt: "wahl", vorgang: null, datensaetze: [], vorschau: null, laeuft: false });
+
+    let freiZuordnung;
+    const { s: s2, a: a2 } = await bereit();
+    s2.analyse = () => new Promise((ok) => { freiZuordnung = ok; });
+    const laufZuordnung = a2.zuordnen("einheit", "");
+    await a2.verwerfen();
+    freiZuordnung({ ok: true, daten: { spalten: [], zuordnung: {}, fehlendePflicht: [], datensaetze: [{ datensatz: 99, erlaubt: ["neu"] }], zaehler: {} } });
+    expect(await laufZuordnung).toBe(false);
+    expect(a2.zustand()).toMatchObject({ schritt: "wahl", vorgang: null, datensaetze: [], vorschau: null, laeuft: false });
+
+    let freiVorschau;
+    const { s: s3, a: a3 } = await bereit();
+    a3.entscheiden(5, "ueberspringen");
+    s3.vorschau = () => new Promise((ok) => { freiVorschau = ok; });
+    const laufVorschau = a3.vorschauErstellen();
+    await a3.verwerfen();
+    freiVorschau({ ok: true, daten: { vorschau: { neu: [] }, bestaetigung: "c", bereit: true, zaehler: {} } });
+    expect(await laufVorschau).toBe(false);
+    expect(a3.zustand()).toMatchObject({ schritt: "wahl", vorgang: null, datensaetze: [], vorschau: null, laeuft: false });
+
+    let freiFehler;
+    const s4 = erzeugeAttrappe();
+    const origWarn = console.warn;
+    const warnungen = [];
+    console.warn = (...args) => warnungen.push(args);
+    try {
+      s4.upload = () => new Promise((ok) => { freiFehler = ok; });
+      s4.verwerfen = async () => ({ ok: false, status: 500, code: "FEHLER", fehler: "boom" });
+      const a4 = erzeugeAblauf(s4);
+      const lauf4 = a4.hochladen(DATEI);
+      await a4.verwerfen();
+      freiFehler({ ok: true, daten: { vorgang: "v-warn", art: "personal", format: "csv", blaetter: [] } });
+      expect(await lauf4).toBe(false);
+      expect(warnungen.length).toBe(1);
+    } finally {
+      console.warn = origWarn;
+    }
+  });
 });
 
 describe("Anzeige (statisch gerendert)", () => {

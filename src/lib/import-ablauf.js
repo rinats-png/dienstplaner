@@ -152,19 +152,32 @@ const anfang = () => ({
 
 export function erzeugeAblauf(schnittstelle) {
   let z = anfang();
+  let gen = 0;
   const hoerer = new Set();
   const setze = (teil) => { z = { ...z, ...teil }; for (const h of hoerer) h(z); };
+  const serverVerwerfen = async (v) => {
+    if (!v || typeof schnittstelle.verwerfen !== "function") return;
+    try {
+      const r = await schnittstelle.verwerfen({ vorgang: v });
+      if (r && r.ok === false && r.code !== "NICHT_GEFUNDEN")
+        console.warn("Importvorgang konnte nicht verworfen werden (Frist räumt auf).", r.code || r.status || "");
+    } catch (e) {
+      console.warn("Importvorgang konnte nicht verworfen werden (Frist räumt auf).", (e && e.name) || "");
+    }
+  };
   /* Ein laufender Schritt sperrt alle anderen (Doppelklick). */
   const exklusiv = async (fn) => {
     if (z.laeuft) return false;
+    const g = gen;
     setze({ laeuft: true, fehler: null });
-    try { return await fn(); } finally { setze({ laeuft: false }); }
+    try { return await fn(g); } finally { if (g === gen) setze({ laeuft: false }); }
   };
   /* Jede inhaltliche Änderung nach der Vorschau macht Vorschau und Bestätigung ungültig. */
   const verwerfeVorschau = () => ({ vorschau: null, bestaetigungscode: null, bereit: false, bestaetigt: false, schritt: z.schritt === "vorschau" ? "pruefen" : z.schritt });
 
-  const analysieren = async (blatt, zuordnung) => {
+  const analysieren = async (blatt, zuordnung, g = gen) => {
     const r = await schnittstelle.analyse({ vorgang: z.vorgang, blatt, zuordnung });
+    if (g !== gen) return false;
     if (!r.ok) {
       setze({ fehler: fehlerText(r), fehlercode: r.code, ...(r.code === "NICHT_GEFUNDEN" ? { ...verwerfeVorschau(), schritt: "wahl", vorgang: null } : {}) });
       return false;
@@ -181,9 +194,13 @@ export function erzeugeAblauf(schnittstelle) {
     abonnieren: (f) => { hoerer.add(f); return () => hoerer.delete(f); },
 
     /** Datei wählen → Upload → Analyse des vorgeschlagenen Blatts. */
-    hochladen: (datei, art = "personal") => exklusiv(async () => {
+    hochladen: (datei, art = "personal") => exklusiv(async (g) => {
       if (!datei) return false;
       const r = await schnittstelle.upload(datei, art);
+      if (g !== gen) {
+        if (r && r.ok && r.daten && r.daten.vorgang) await serverVerwerfen(r.daten.vorgang);
+        return false;
+      }
       if (!r.ok) {
         setze({ fehler: fehlerText(r), fehlercode: r.code, ...(r.code === "NICHT_GEFUNDEN" ? { ...verwerfeVorschau(), schritt: "wahl", vorgang: null } : {}) });
         return false;
@@ -191,16 +208,16 @@ export function erzeugeAblauf(schnittstelle) {
       const d = r.daten;
       setze({ ...anfang(), laeuft: true, vorgang: d.vorgang, art: d.art, format: d.format, blaetter: d.blaetter || [],
         dateiHinweise: d.hinweise || [] });
-      return analysieren(Number.isInteger(d.vorgabeBlatt) ? d.vorgabeBlatt : 0, undefined);
+      return analysieren(Number.isInteger(d.vorgabeBlatt) ? d.vorgabeBlatt : 0, undefined, g);
     }),
 
-    blattWaehlen: (blatt) => exklusiv(() => analysieren(blatt, undefined)),
+    blattWaehlen: (blatt) => exklusiv((g) => analysieren(blatt, undefined, g)),
 
     /** Spaltenzuordnung von Hand ändern; leer ("") entfernt die Zuordnung. */
-    zuordnen: (feld, index) => exklusiv(() => {
+    zuordnen: (feld, index) => exklusiv((g) => {
       const neu = { ...z.zuordnung };
       if (index === "" || index === null || index === undefined) delete neu[feld]; else neu[feld] = Number(index);
-      return analysieren(z.blatt, neu);
+      return analysieren(z.blatt, neu, g);
     }),
 
     /** Eine Wahl je Datensatz; nicht erlaubte Wahlen werden abgelehnt (false). */
@@ -222,11 +239,12 @@ export function erzeugeAblauf(schnittstelle) {
     },
     einheitenAnlegen: (wert) => { if (z.laeuft) return false; setze({ einheitenAnlegen: wert === true, ...verwerfeVorschau() }); return true; },
 
-    vorschauErstellen: () => exklusiv(async () => {
+    vorschauErstellen: () => exklusiv(async (g) => {
       const offen = unbestaetigteAktualisierungen(z.entscheidungen, z.bestaetigungen);
       if (offen.length) { setze({ fehler: fehlerText({ code: "AKTUALISIERUNG_OHNE_BESTAETIGUNG" }), fehlercode: "AKTUALISIERUNG_OHNE_BESTAETIGUNG" }); return false; }
       const r = await schnittstelle.vorschau(vorschauAnfrage({ vorgang: z.vorgang, entscheidungen: z.entscheidungen,
         bestaetigungen: z.bestaetigungen, einheitenAnlegen: z.einheitenAnlegen }));
+      if (g !== gen) return false;
       if (!r.ok) {
         setze({ fehler: fehlerText(r), fehlercode: r.code, ...(r.code === "NICHT_GEFUNDEN" ? { ...verwerfeVorschau(), schritt: "wahl", vorgang: null } : {}) });
         return false;
@@ -241,12 +259,13 @@ export function erzeugeAblauf(schnittstelle) {
     zurueck: () => { if (z.laeuft || z.schritt !== "vorschau") return false; setze({ ...verwerfeVorschau(), schritt: "pruefen" }); return true; },
 
     /** Nur mit Vorschau, deren Code und ausdrücklichem Häkchen. */
-    uebernehmen: () => exklusiv(async () => {
+    uebernehmen: () => exklusiv(async (g) => {
       if (z.schritt !== "vorschau" || !z.bereit || !z.bestaetigungscode || !z.bestaetigt) return false;
       setze({ uebernimmt: true });
       let r;
       try { r = await schnittstelle.uebernahme({ vorgang: z.vorgang, bestaetigung: z.bestaetigungscode }); }
-      finally { setze({ uebernimmt: false }); }
+      finally { if (g === gen) setze({ uebernimmt: false }); }
+      if (g !== gen) return false;
       /* Antwort verloren (Netz, Proxy, unlesbarer Rumpf): Der Server kann schon geschrieben haben. */
       if (r.ok ? !r.daten.zaehler : uebernahmeOffen(r)) {
         setze({ fehler: fehlerText({ code: "UEBERNAHME_OFFEN" }), fehlercode: "UEBERNAHME_OFFEN", ausgangOffen: true });
@@ -265,13 +284,14 @@ export function erzeugeAblauf(schnittstelle) {
       return true;
     }),
 
-    /** Vorgang serverseitig verwerfen (Abbrechen/Schließen); Fehler dabei sind unkritisch (Frist 30 min). */
+    /** Vorgang serverseitig verwerfen (Abbrechen/Schließen); Fehler dabei werden protokolliert, bleiben aber unkritisch (Frist 30 min). */
     verwerfen: async () => {
       const v = z.vorgang;
       const beendet = z.schritt === "fertig";
+      gen += 1;
       z = anfang();
       for (const h of hoerer) h(z);
-      if (v && !beendet) { try { await schnittstelle.verwerfen({ vorgang: v }); } catch { /* Frist räumt auf */ } }
+      if (v && !beendet) await serverVerwerfen(v);
       return true;
     },
     /** Blatt schließen. Eine laufende Übernahme stoppt nichts: dann bleibt es offen ({ zu: false }). `neuLaden`: Der Server
