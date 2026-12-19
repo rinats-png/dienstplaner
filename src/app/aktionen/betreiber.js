@@ -16,6 +16,13 @@ import { lade } from "../../lib/download.js";
 /* Doppelklick: je Datenraum läuft höchstens eine Löschung. */
 const loeschtGerade = new Set();
 
+/* Bestandsrechnungen (altes Format YYYYMM-XXXX, ggf. ohne Feld monat) werden ebenso erkannt wie neue Hash-Nummern. */
+const rechnungVorhanden = (liste, rg) => liste.some((r) => r && (
+  r.nummer === rg.nummer
+  || (r.art !== "storno" && r.mandantId === rg.mandantId
+    && (r.monat ? r.monat === rg.monat : r.zeitraum === rg.zeitraum))
+));
+
 export function aktionenBetreiber(k) {
   const { bLog, db, melde, setAusgabe, setDetail, upd, ym } = k;
   return {
@@ -251,7 +258,7 @@ export function aktionenBetreiber(k) {
           return s;
         }
         const rg = baueRechnung(s, m, ym);
-        if (s.rechnungen.some((r) => r.nummer === rg.nummer)) { melde("Für diesen Zeitraum liegt bereits eine Rechnung vor."); return s; }
+        if (rechnungVorhanden(s.rechnungen, rg)) { melde("Für diesen Zeitraum liegt bereits eine Rechnung vor."); return s; }
         melde(`Rechnung ${rg.nummer} erzeugt.`);
         return bLog({ ...s, rechnungen: [rg, ...s.rechnungen] }, `Rechnung ${rg.nummer} für ${m.name} über ${eur(rg.brutto)}`);
       }),
@@ -269,7 +276,7 @@ export function aktionenBetreiber(k) {
           const f = rechnungFaellig(m, monat);
           if (!f.faellig) { uebersprungen++; continue; }
           const rg = baueRechnung(s, m, monat);
-          if (s.rechnungen.some((r) => r.nummer === rg.nummer)) continue;
+          if (rechnungVorhanden(s.rechnungen, rg)) continue;
           neu.push(rg);
         }
         /* Übersprungene werden genannt, nicht verschwiegen. Ein Lauf, der

@@ -22,7 +22,7 @@ import { orgSchluessel, orgAnzeigeName, orgNameMerken } from "../server/lib/impo
 /* WP-I12c: Den Szenarienvergleich (planKennzahlen) gibt es nur einmal, im Rechenkern
    (server/lib/engine/kennzahlen.mjs, weitergereicht über src/lib/fachlogik.js). Die frühere
    Kopie hier rief verteilung mit einem Monat statt von/bis auf (spanne undefined, wochenenden NaN). */
-import { planKennzahlen, planeMonat } from "./lib/fachlogik.js";
+import { planKennzahlen, planeMonat, rechnungsIdHash } from "./lib/fachlogik.js";
 /* W80 F7: das Urteil über die Besetzung und die Erkennung „Bedarf nicht festgelegt“ gibt es nur einmal. */
 import { besetzungUrteil } from "../server/lib/engine/plan.mjs";
 import { mindestTagOffen } from "../server/lib/isteinfrieren.mjs";
@@ -1308,7 +1308,7 @@ function rechnungPDF(rg) {
   T.push({ x: 20, y, text: rg.betreiber.firma, size: 16, bold: true });
   T.push({ x: 140, y: y - 2, text: "RECHNUNG", size: 18, bold: true });
   y += 6;
-  rg.betreiber.anschrift.split("\n").forEach((z) => { T.push({ x: 20, y, text: z, size: 9, grau: 0.35 }); y += 4.5; });
+  (rg.betreiber.anschrift || "").split("\n").forEach((z) => { T.push({ x: 20, y, text: z, size: 9, grau: 0.35 }); y += 4.5; });
   T.push({ x: 140, y: 30, text: `Nummer   ${rg.nummer}`, size: 9.5 });
   T.push({ x: 140, y: 35, text: `Datum    ${fDatum(rg.datum)}`, size: 9.5 });
   T.push({ x: 140, y: 40, text: `Zeitraum ${rg.zeitraum}`, size: 9.5 });
@@ -1355,7 +1355,7 @@ function rechnungPDF(rg) {
   T.push({ x: 20, y, text: "Die Abrechnung erfolgt nach vergebenen Zugängen zum Stichtag der Rechnungsstellung.", size: 8.5, grau: 0.5 });
 
   seiten.push({ zeilen: T, linien: L });
-  const fussText = `${rg.betreiber.firma} · ${rg.betreiber.anschrift.replace(/\n/g, " · ")}`;
+  const fussText = `${rg.betreiber.firma} · ${(rg.betreiber.anschrift || "").replace(/\n/g, " · ")}`;
   seiten.forEach((s, i) => {
     s.linien.push({ x1: 20, y1: FUSS_LINIE_Y, x2: 190, y2: FUSS_LINIE_Y, grau: 0.85 });
     s.zeilen.push({ x: 20, y: FUSS_TEXT_Y, text: fussText, size: 7.5, grau: 0.55 });
@@ -1407,7 +1407,7 @@ Die Abrechnung erfolgt nach vergebenen Zugängen zum Stichtag der Rechnungsstell
 /** Stellt die Rechnungsdaten aus dem aktuellen Bestand zusammen. */
 function baueRechnung(db, m, monatISO) {
   const p = preisAnteilig(db, m, monatISO);
-  const nr = `${monatISO.replace("-", "")}-${m.id.slice(-4).toUpperCase()}`;
+  const nr = `${monatISO.replace("-", "")}-${rechnungsIdHash(m.id)}`;
   const positionen = [];
   /* Je Standort eine Zeile — der Kunde sieht, wofür er zahlt. */
   for (const z of p.zeilen) {

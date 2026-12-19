@@ -30,6 +30,7 @@ import {
   BETREIBER_LEER,
 } from "../src/lib/fachlogik.js";
 import { eur } from "../src/lib/format.js";
+import { aktionenBetreiber } from "../src/app/aktionen/betreiber.js";
 import { paketPositionen } from "../src/paketlogik.js";
 import { AKTUELLE_PREISVERSION } from "../server/lib/preise.mjs";
 import { paketZustand } from "../server/lib/paketstand.mjs";
@@ -551,5 +552,64 @@ describe("W44-ABRECHNUNG-FIX: rechnungPDF ohne Betreiber-Anschrift & kollisionsf
       expect(nr).toMatch(/^202702-/);
       expect(nr).toMatch(nummerMuster);
     }
+  });
+});
+
+describe("W45-PARITAET-CLEANUP: Deduplizierung über (mandantId, monat) bei Altformat YYYYMM-XXXX", () => {
+  function baueAktionen(initialDb, ym) {
+    let s = initialDb;
+    const meldungen = [];
+    const akt = aktionenBetreiber({
+      db: s,
+      ym,
+      melde: (t) => meldungen.push(t),
+      setAusgabe() {},
+      setDetail() {},
+      bLog: (x) => x,
+      upd: (fn) => { s = fn(s); },
+    });
+    return { akt, meldungen, stand: () => s };
+  }
+
+  it("rechnungslauf und rechnungStellen erzeugen keine Zweitrechnung für Altformat-Rechnung mit gleichem mandantId und monat", () => {
+    const mA = mandantBasis({ id: "mandant-alpha-0001", name: "Alpha GmbH", seit: "2026-10-01" });
+    const mB = mandantBasis({ id: "mandant-beta-0001", name: "Beta GmbH", seit: "2026-10-01" });
+    const altRg = {
+      nummer: "202611-0001",
+      mandantId: mA.id,
+      mandant: mA.name,
+      zeitraum: "November 2026",
+      monat: "2026-11",
+      brutto: 82.11,
+    };
+    const db = { ...dbMit(mA), mandanten: [mA, mB], rechnungen: [altRg] };
+    const a = baueAktionen(db, "2026-11");
+
+    a.akt.rechnungStellen(mA.id);
+    expect(a.stand().rechnungen).toHaveLength(1);
+    expect(a.meldungen.at(-1)).toMatch(/bereits eine Rechnung/);
+
+    a.akt.rechnungslauf("2026-11");
+    expect(a.stand().rechnungen).toHaveLength(2);
+    expect(a.stand().rechnungen.filter((r) => r.mandantId === mA.id)).toHaveLength(1);
+    expect(a.stand().rechnungen.filter((r) => r.mandantId === mB.id)).toHaveLength(1);
+  });
+
+  it("erkennt Bestandsrechnungen auch ohne Feld monat anhand von mandantId und zeitraum", () => {
+    const mA = mandantBasis({ id: "mandant-alpha-0001", name: "Alpha GmbH", seit: "2026-10-01" });
+    const altOhneMonat = {
+      nummer: "202611-0001",
+      mandantId: mA.id,
+      mandant: mA.name,
+      zeitraum: "November 2026",
+      brutto: 82.11,
+    };
+    const a = baueAktionen({ ...dbMit(mA), rechnungen: [altOhneMonat] }, "2026-11");
+
+    a.akt.rechnungslauf("2026-11");
+    expect(a.stand().rechnungen).toHaveLength(1);
+
+    a.akt.rechnungStellen(mA.id);
+    expect(a.stand().rechnungen).toHaveLength(1);
   });
 });

@@ -86,7 +86,7 @@ export function Wochenliste({ sitz, ym, oeffneTag, bes, lage }) {
                 {dienstarten.map((da) => {
                   const b = (bes[d] || {})[da.id];
                   if (!b) return null;
-                  const anteil = Math.min(100, Math.round((b.anzahl / Math.max(1, b.bedarfOffen ? 0 : b.soll)) * 100));
+                  const anteil = b.bedarfOffen === true ? 0 : Math.min(100, Math.round((b.anzahl / Math.max(1, b.soll)) * 100));
                   const col = b.status === "ok" || b.status === "offen" ? C.dim : b.status === "warn" ? C.warn : C.danger;   // W79 F7: „offen“ grau
                   return (
                     <div key={da.id} style={{ display: "flex", alignItems: "center", gap: 11,
