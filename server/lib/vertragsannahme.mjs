@@ -17,6 +17,7 @@
 import { createHash } from "node:crypto";
 import { vertragSchluessel } from "./vertragsstatus-ablage.mjs";
 import { kuendigungZum } from "./vertragslaufzeit.mjs";
+import { vertragPruefen } from "./vertragsstatus.mjs";
 
 export const ANNAHME_HINWEIS = "Ungeprüfter Entwurf: Vertragsbestätigung per E-Mail, Fristen und Prüfung der Vertretungsberechtigung sind noch nicht festgelegt. Nichts wird versendet.";
 
@@ -94,13 +95,41 @@ export function annehmen(kette, { person, am, fassung, dokumente, vertretungsber
   return { ok: true, kette: anhaengen(kette, { art: "annahme", am, person, fassung: frei.fassung, dokumente: frei.dokumente, wirksamZum: null }) };
 }
 
-/** Liefert eine noch offene, nicht vom Betreiber zurückgenommene Kündigungserklärung oder null. */
+/** Liefert eine noch offene, weder von der Leitung noch vom Betreiber zurückgenommene Kündigungserklärung oder null. */
 export function offeneKuendigung(kette, vertrag, heute) {
   if (!Array.isArray(kette)) return null;
+  let letzter = null;
+  for (let i = kette.length - 1; i >= 0; i -= 1) {
+    const e = kette[i];
+    if (e && (e.art === "kuendigung" || e.art === "kuendigungZuruecknehmen")) {
+      letzter = e;
+      break;
+    }
+  }
+  if (!letzter || letzter.art !== "kuendigung") return null;
+  if (letzter.wirksamZum !== null && letzter.wirksamZum < heute) return null;
   const zurueck = vertrag && Array.isArray(vertrag.historie)
     ? vertrag.historie.filter((e) => e && e.von === "gekuendigt" && e.nach === "aktiv")
     : [];
-  return kette.find((e) => e && e.art === "kuendigung" && (e.wirksamZum === null || e.wirksamZum >= heute) && !istZurueckgenommen(e, zurueck)) || null;
+  return istZurueckgenommen(letzter, zurueck) ? null : letzter;
+}
+
+/** Rücknahme einer offenen Kündigungserklärung (nur angehängt). Der Vertragsstatus bleibt beim Betreiber. */
+export function kuendigungZuruecknehmen(kette, { person, am, heute, vertrag, vertretungsberechtigt }) {
+  if (!vertrag)
+    return absage("KEIN_LAUFENDER_VERTRAG", "Für diesen Betrieb ist kein laufender Vertrag erfasst.");
+  if (!vertragPruefen(vertrag).ok)
+    return absage("VERTRAG_UNGUELTIG", "Der Vertragsdatensatz ist nicht unversehrt.", 503);
+  if (vertrag.status !== "aktiv" && vertrag.status !== "gekuendigt")
+    return absage("KEIN_LAUFENDER_VERTRAG", "Die Kündigung kann in diesem Vertragsstatus nicht mehr zurückgenommen werden.");
+  if (vertretungsberechtigt !== true) return ERKLAERUNG_FEHLT();
+  const offen = offeneKuendigung(kette, vertrag, heute);
+  if (!offen)
+    return absage("KEINE_OFFENE_KUENDIGUNG", "Es liegt keine offene Kündigungserklärung vor.");
+  if ((offen.wirksamZum !== null && heute >= offen.wirksamZum)
+    || (typeof vertrag.vertragsendeAm === "string" && heute >= vertrag.vertragsendeAm))
+    return absage("STICHTAG_ERREICHT", "Das Vertragsende ist bereits erreicht; die Kündigung kann nicht mehr zurückgenommen werden.");
+  return { ok: true, kette: anhaengen(kette, { art: "kuendigungZuruecknehmen", am, person, fassung: null, dokumente: [], wirksamZum: null }) };
 }
 
 /** Kündigungserklärung zum laufenden Vertrag. `wirksamZum` aus der Laufzeit (ohne Kündigungsfrist) oder null. */

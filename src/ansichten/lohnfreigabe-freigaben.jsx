@@ -254,7 +254,9 @@ function Zahlung({ z }) {
 /* ---- Nr. 75: Vertragsunterlagen (Leitung) ---- */
 const erklaerungText = (e) => (e.art === "kuendigung"
   ? `${e.am.slice(0, 10)}: Kündigung erklärt${e.wirksamZum ? `, rechnerisch zum ${e.wirksamZum}` : ", Ende noch offen"}`
-  : `${e.am.slice(0, 10)}: Zustimmung zu AGB und AVV, Fassung ${e.fassung}`);
+  : e.art === "kuendigungZuruecknehmen"
+    ? `${e.am.slice(0, 10)}: Kündigung zurückgenommen`
+    : `${e.am.slice(0, 10)}: Zustimmung zu AGB und AVV, Fassung ${e.fassung}`);
 
 /* ---- Nr. 67 / WP-I35: Selbstbuchung (Leitung), dunkel ---- */
 const PAKET_NAMEN = { sicherheit: "Sicherheit", pflege: "Pflege", klinik: "Klinik", industrie: "Industrie" };
@@ -369,6 +371,8 @@ export const vertragsunterlagenMeldung = (aktion, daten) => {
   if (!daten) return "";
   if (aktion === "annehmen")
     return `Zustimmung zu AGB und AVV (Fassung ${daten.freigegeben && daten.freigegeben.fassung}) gespeichert.`;
+  if (aktion === "kuendigungZuruecknehmen")
+    return "Kündigungserklärung zurückgenommen. Der Betreiber bestätigt den Vertragsstatus.";
   const liste = Array.isArray(daten.historie) ? daten.historie : [];
   const letzter = liste.length ? liste[liste.length - 1] : null;
   const ende = letzter && letzter.art === "kuendigung" && letzter.wirksamZum
@@ -398,6 +402,7 @@ export function VertragsunterlagenKarte({ vorgabe } = {}) {
     && Array.isArray(e.dokumente) && e.dokumente.length === frei.dokumente.length
     && e.dokumente.every((d, i) => d && d.id === frei.dokumente[i].id && d.sha256 === frei.dokumente[i].sha256));
   const kuendigungGesperrt = !!(vertragInfo && vertragInfo.kuendigungMoeglich === false);
+  const ruecknahmeMoeglich = !!(vertragInfo && vertragInfo.ruecknahmeMoeglich === true);
   const senden = async (rumpf) => {
     setFehler(null); setMeldung(null); setLaeuft(true);
     try {
@@ -432,6 +437,7 @@ export function VertragsunterlagenKarte({ vorgabe } = {}) {
           {historie.length > 0 && <Btn kind="quiet" onClick={() => lade("vertragsnachweis.json", JSON.stringify({ historie }, null, 2), "application/json")}>Nachweis herunterladen</Btn>}
           <Btn kind="primary" disabled={laeuft || !erklaert || schonAngenommen} onClick={() => senden({ aktion: "annehmen", fassung: frei.fassung, dokumente: frei.dokumente })}>AGB und AVV zustimmen</Btn>
           <Btn disabled={laeuft || !erklaert || kuendigungGesperrt} onClick={() => senden({ aktion: "kuendigen" })}>Vertrag kündigen</Btn>
+          {ruecknahmeMoeglich && <Btn disabled={laeuft || !erklaert} onClick={() => senden({ aktion: "kuendigungZuruecknehmen" })}>Kündigung zurücknehmen</Btn>}
         </div>
       </div>
     </Card>);

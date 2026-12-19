@@ -73,7 +73,7 @@ import { laufzeitAm, kuendigungZum, LAUFZEIT_HINWEIS } from "../lib/vertragslauf
 import { vertragsendeFristen } from "../lib/vertragsfristen.mjs";
 import { preisankuendigungVorschau, unterauftragAnkuendigungen, UNTERAUFTRAG_ANKUENDIGUNGEN, UNTERAUFTRAG_HINWEIS } from "../lib/vertragsankuendigung.mjs";
 import { zahlungsTermine } from "../lib/zahlungsverzug.mjs";
-import { ANNAHME_HINWEIS, freigegebeneUnterlagen, annehmen, kuendigen, offeneKuendigung, annahmeLesen, annahmeSchreiben } from "../lib/vertragsannahme.mjs";
+import { ANNAHME_HINWEIS, freigegebeneUnterlagen, annehmen, kuendigen, kuendigungZuruecknehmen, offeneKuendigung, annahmeLesen, annahmeSchreiben } from "../lib/vertragsannahme.mjs";
 import { selbstbuchungFreigegeben, buchungRechnen, buchungsAngebot, historieAnhaengen, historieLesen, historieSchreiben } from "../lib/selbstbuchung.mjs";
 import { LOESCHREGELN, gesperrteArten } from "../lib/loeschregeln.mjs";
 import { planNachtragPruefen, nachtragFormFehler, nachtragsfeldSetzen, NACHTRAG_FELD } from "../lib/plan-nachtrag.mjs";
@@ -5747,9 +5747,13 @@ async function behandeln(req, context, ctx) {
         const jahrU = mU.preisgestaltung && mU.preisgestaltung.jahresvorauszahlung ? mU.preisgestaltung.jahresvorauszahlung.ab : null;
         const k = v.status === "aktiv" && v.vertragsbeginn ? kuendigungZum({ vertragsbeginn: v.vertragsbeginn, jahresAb: jahrU || null }, heuteU) : null;
         const offen = offeneKuendigung(kette, v, heuteU);
+        const ruecknahmeMoeglich = !!(offen && (v.status === "aktiv" || v.status === "gekuendigt")
+          && (offen.wirksamZum === null || heuteU < offen.wirksamZum)
+          && (typeof v.vertragsendeAm !== "string" || heuteU < v.vertragsendeAm));
         return {
           status: v.status,
           kuendigungMoeglich: v.status === "aktiv" && !offen,
+          ruecknahmeMoeglich,
           kuendigungZum: k && k.ok ? k.wirksamZum : null,
           kuendigungGrund: k && !k.ok ? k.grund : null,
           offeneKuendigung: !!offen,
@@ -5763,8 +5767,8 @@ async function behandeln(req, context, ctx) {
         return lU.ok && vU.ok ? antwort(ansichtU(lU.kette, vU.vertrag)) : unversehrtU();
       }
       const { aktion: aktionU, fassung: fassungU, dokumente: dokumenteU, vertretungsberechtigt: vertretungU, ...restU } = rumpf && typeof rumpf === "object" && !Array.isArray(rumpf) ? rumpf : {};
-      if ((aktionU !== "annehmen" && aktionU !== "kuendigen") || Object.keys(restU).length)
-        return antwort({ fehler: "Angaben: aktion (annehmen oder kuendigen), vertretungsberechtigt, beim Annehmen fassung und dokumente." }, 400);
+      if ((aktionU !== "annehmen" && aktionU !== "kuendigen" && aktionU !== "kuendigungZuruecknehmen") || Object.keys(restU).length)
+        return antwort({ fehler: "Angaben: aktion (annehmen, kuendigen oder kuendigungZuruecknehmen), vertretungsberechtigt, beim Annehmen fassung und dokumente." }, 400);
       return await unterRaumsperre("betreiber:vertrag", async () => {
         const lU = await annahmeLesen(store, s.bestand, betriebU);
         const vU = await vertragLesen(store, s.bestand, betriebU);
@@ -5772,9 +5776,11 @@ async function behandeln(req, context, ctx) {
         const amU = new Date().toISOString();
         let rU;
         if (aktionU === "annehmen") rU = annehmen(lU.kette, { person: String(s.person), am: amU, fassung: fassungU, dokumente: dokumenteU, vertretungsberechtigt: vertretungU });
-        else {
+        else if (aktionU === "kuendigen") {
           const jahrU = mU.preisgestaltung && mU.preisgestaltung.jahresvorauszahlung ? mU.preisgestaltung.jahresvorauszahlung.ab : null;
           rU = kuendigen(lU.kette, { person: String(s.person), am: amU, heute: heuteBerlin(), vertrag: vU.vertrag, jahresAb: jahrU || null, vertretungsberechtigt: vertretungU });
+        } else {
+          rU = kuendigungZuruecknehmen(lU.kette, { person: String(s.person), am: amU, heute: heuteBerlin(), vertrag: vU.vertrag, vertretungsberechtigt: vertretungU });
         }
         if (rU.ok !== true) {
           await protokoll("schreiben", kU, "abgewiesen", `Vertragsunterlagen ${aktionU}: ${rU.code}`, wer);

@@ -98,6 +98,7 @@ const holen = (t) => anfrage("/api/vertragsunterlagen", { methode: "GET", token:
 const senden = (t, rumpf) => anfrage("/api/vertragsunterlagen", { token: t, rumpf });
 const zustimmen = { aktion: "annehmen", ...FREI, vertretungsberechtigt: true };
 const kuendigen = { aktion: "kuendigen", vertretungsberechtigt: true };
+const zuruecknehmen = { aktion: "kuendigungZuruecknehmen", vertretungsberechtigt: true };
 
 describe("Nr. 75 Vertragsunterlagen", () => {
   it("Stand im Code: keine Fassung freigegeben", () => expect(VM.FREIGEGEBENE_UNTERLAGEN).toBe(null));
@@ -169,15 +170,97 @@ describe("Nr. 75 Vertragsunterlagen", () => {
     const vor = await holen(t);
     expect(vor.status).toBe(200);
     expect(vor.vertrag).toEqual({
-      status: "aktiv", kuendigungMoeglich: true, kuendigungZum: "2026-12-31", kuendigungGrund: null, offeneKuendigung: false, offeneKuendigungZum: null,
+      status: "aktiv", kuendigungMoeglich: true, ruecknahmeMoeglich: false, kuendigungZum: "2026-12-31", kuendigungGrund: null, offeneKuendigung: false, offeneKuendigungZum: null,
     });
     const nach = await senden(t, kuendigen);
     expect(nach.vertrag).toEqual({
-      status: "aktiv", kuendigungMoeglich: false, kuendigungZum: "2026-12-31", kuendigungGrund: null, offeneKuendigung: true, offeneKuendigungZum: "2026-12-31",
+      status: "aktiv", kuendigungMoeglich: false, ruecknahmeMoeglich: true, kuendigungZum: "2026-12-31", kuendigungGrund: null, offeneKuendigung: true, offeneKuendigungZum: "2026-12-31",
     });
     expect(VM.offeneKuendigung(nach.historie, v, "2026-12-06")).toMatchObject({ art: "kuendigung", wirksamZum: "2026-12-31" });
     expect(VM.offeneKuendigung(nach.historie, v, "2027-01-01")).toBeNull();
     const vZurueck = { ...v, historie: [...v.historie, { nr: 3, von: "gekuendigt", nach: "aktiv", am: "2026-12-07T09:00:00.000Z" }] };
     expect(VM.offeneKuendigung(nach.historie, vZurueck, "2026-12-08")).toBeNull();
+  });
+  it("W47: Kündigungsrücknahme — Kündigen → Zurücknehmen → erneut Kündigen, Hashkette intakt, Vertragsstatus unverändert", async () => {
+    offen(); await raumAnlegen("va-r");
+    const t = await leitung("va-r");
+    let v = VS.vertragAnlegen({ raum: "va-r", mandantId: "m1", heute: "2026-11-01", durch: "betreiber-x" }).vertrag;
+    v = VS.statusWechseln(v, { nach: "aktiv", am: "2026-11-01", heute: "2026-11-01", durch: "betreiber-x", vertragsbeginn: "2026-11-01" }).vertrag;
+    await VA.vertragSchreiben(laden(), v);
+
+    // Ohne offene Kündigung: 409
+    const ohne = await senden(t, zuruecknehmen);
+    expect(ohne.status).toBe(409);
+    expect(ohne.code).toBe("KEINE_OFFENE_KUENDIGUNG");
+
+    // Kündigen
+    const k1 = await senden(t, kuendigen);
+    expect(k1.status, k1.roh).toBe(200);
+    expect(k1.vertrag.offeneKuendigung).toBe(true);
+    expect(k1.vertrag.ruecknahmeMoeglich).toBe(true);
+
+    // Falsche Rolle: 403; ohne Vertretungserklärung: 422
+    expect((await senden((await betreiber("va-r")).t, zuruecknehmen)).status).toBe(403);
+    const ohne2fa = (await sitzungAnlegen({ bestand: "va-r", name: "Leitung", rolle: "leitung", person: "l1", betrieb: 0, mandantId: "m1", einheit: null,
+      konto: "pruef-ohne-w47", zweifaktor: false }, 3600000)).token;
+    expect((await senden(ohne2fa, zuruecknehmen)).status).toBe(403);
+    expect((await senden(t, { ...zuruecknehmen, vertretungsberechtigt: false })).code).toBe("VERTRETUNG");
+
+    // Zurücknehmen (selber Kalendertag & sogar identischer Zeitstempel -> Reihenfolge in Hashkette entscheidet)
+    const r1 = await senden(t, zuruecknehmen);
+    expect(r1.status, r1.roh).toBe(200);
+    expect(r1.historie).toHaveLength(2);
+    expect(r1.historie[1]).toMatchObject({ nr: 2, art: "kuendigungZuruecknehmen", person: "l1", fassung: null, dokumente: [], wirksamZum: null, vertretung: true });
+    expect(r1.vertrag).toEqual({
+      status: "aktiv", kuendigungMoeglich: true, ruecknahmeMoeglich: false, kuendigungZum: "2026-12-31", kuendigungGrund: null, offeneKuendigung: false, offeneKuendigungZum: null,
+    });
+    expect(VM.kettePruefen(r1.historie)).toBe(true);
+    expect((await VA.vertragLesen(laden(), "va-r", "m1")).vertrag.status).toBe("aktiv");
+
+    // Zweite Rücknahme ohne offene Kündigung: 409
+    const r2 = await senden(t, zuruecknehmen);
+    expect(r2.status).toBe(409);
+    expect(r2.code).toBe("KEINE_OFFENE_KUENDIGUNG");
+
+    // Erneute Kündigung möglich
+    const k2 = await senden(t, kuendigen);
+    expect(k2.status, k2.roh).toBe(200);
+    expect(k2.historie).toHaveLength(3);
+    expect(k2.historie[2]).toMatchObject({ nr: 3, art: "kuendigung", wirksamZum: "2026-12-31" });
+    expect(k2.vertrag.offeneKuendigung).toBe(true);
+    expect(k2.vertrag.ruecknahmeMoeglich).toBe(true);
+    expect(VM.kettePruefen(k2.historie)).toBe(true);
+
+    // Betreiber sieht alle drei Erklärungen ohne Personenkennung
+    const b = await betreiber("va-r");
+    const e = await anfrage("/api/vertraege?raum=va-r&mandantId=m1", { methode: "GET", token: b.t });
+    expect(e.erklaerungen.map((x) => [x.nr, x.art, x.wirksamZum])).toEqual([
+      [1, "kuendigung", "2026-12-31"],
+      [2, "kuendigungZuruecknehmen", null],
+      [3, "kuendigung", "2026-12-31"],
+    ]);
+    expect(e.erklaerungen.every((x) => !("person" in x))).toBe(true);
+
+    // Am Stichtag (2026-12-31) und nach Stichtag (2027-01-01): 409 (frische Sitzung nach Zeitsprung)
+    vi.setSystemTime(new Date("2026-12-31T09:00:00Z"));
+    const tStichtag = await leitung("va-r");
+    const stichtag = await senden(tStichtag, zuruecknehmen);
+    expect(stichtag.status).toBe(409);
+    expect(stichtag.code).toBe("STICHTAG_ERREICHT");
+    const gStichtag = await holen(tStichtag);
+    expect(gStichtag.vertrag.ruecknahmeMoeglich).toBe(false);
+    vi.setSystemTime(new Date("2027-01-01T09:00:00Z"));
+    const tNachStichtag = await leitung("va-r");
+    const nachStichtag = await senden(tNachStichtag, zuruecknehmen);
+    expect(nachStichtag.status).toBe(409);
+    expect(nachStichtag.code).toBe("KEINE_OFFENE_KUENDIGUNG");
+
+    // Manipulierter Vertrag / falscher Status direkt in kuendigungZuruecknehmen: fail-closed
+    expect(VM.kuendigungZuruecknehmen(k2.historie, { person: "l1", am: JETZT, heute: "2026-12-06", vertrag: { ...v, status: "abgeschlossen" }, vertretungsberechtigt: true }).status).toBe(503);
+    let vEnde = VS.statusWechseln(v, { nach: "gekuendigt", am: "2026-12-06", heute: "2026-12-06", durch: "betreiber-x", vertragsendeAm: "2026-12-31" }).vertrag;
+    expect(VM.kuendigungZuruecknehmen(k2.historie, { person: "l1", am: JETZT, heute: "2026-12-06", vertrag: vEnde, vertretungsberechtigt: true }).ok).toBe(true);
+    expect(VM.kuendigungZuruecknehmen(k2.historie, { person: "l1", am: JETZT, heute: "2026-12-31", vertrag: vEnde, vertretungsberechtigt: true }).status).toBe(409);
+    vEnde = VS.statusWechseln(vEnde, { nach: "vertragsende", am: "2026-12-31", heute: "2026-12-31", durch: "betreiber-x" }).vertrag;
+    expect(VM.kuendigungZuruecknehmen(k2.historie, { person: "l1", am: JETZT, heute: "2026-12-31", vertrag: vEnde, vertretungsberechtigt: true }).status).toBe(409);
   });
 });
