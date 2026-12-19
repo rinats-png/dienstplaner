@@ -15,6 +15,9 @@
    ========================================================================== */
 import { modulAktiv, BRANCHENMODULE } from "./branchenmodule.mjs";
 import { REGELN_BRANCHEN, alsEinteilungsBefund } from "./branchenkatalog.mjs";
+import { inLuecke } from "./beschaeftigung.mjs";
+import { geteilteAbschnitte } from "./schutzpruefung.mjs";
+import { fensterMinuten } from "./modul-bereitschaftsdienst.mjs";
 
 export const FUNKTION_GRENZEN = Object.freeze({ bereiche: 100, sollMax: 99, planEintraege: 200_000, tageSpanne: 731, qualifikationen: 50, textMax: 120, idMax: 60 });
 
@@ -23,6 +26,9 @@ const liste = (w) => (Array.isArray(w) ? w.filter(istObjekt) : []);
 const gleich = (a, b) => JSON.stringify(a) === JSON.stringify(b);
 const hat = (o, k) => Object.prototype.hasOwnProperty.call(o, k);
 const TAG = /^\d{4}-\d{2}-\d{2}$/;
+const ZEIT = /^([01]\d|2[0-3]):[0-5]\d$/;
+const uhrMin = (s) => Number(s.slice(0, 2)) * 60 + Number(s.slice(3, 5));
+const tagPlus = (s, n) => new Date(new Date(`${s}T12:00:00Z`).getTime() + n * 86400000).toISOString().slice(0, 10);
 const echterTag = (s) => { if (!TAG.test(s)) return false; const t = new Date(`${s}T12:00:00Z`); return !Number.isNaN(t.getTime()) && t.toISOString().slice(0, 10) === s; };
 const imFenster = (s, jetzt = Date.now()) => Math.abs(new Date(`${s}T12:00:00Z`).getTime() - jetzt) <= FUNKTION_GRENZEN.tageSpanne * 86400000 + 43200000;
 const idOk = (s) => typeof s === "string" && s.length >= 1 && s.length <= FUNKTION_GRENZEN.idMax;
@@ -103,7 +109,15 @@ export function funktionsLage(m, datum, dienstId, personenImDienst) {
     const soll = b.soll && Number.isInteger(b.soll[dienstId]) ? b.soll[dienstId] : 0;
     if (soll <= 0) continue;
     if (personenImDienst === null || personenImDienst === undefined) { aus.push({ bereich: b.id, name: b.name, soll, ist: null, fehlt: null, status: "ungeklaert" }); continue; }
-    const ist = liste(personenImDienst).filter((x) => bereichDerPerson(m, x.id, datum) === b.id).map((x) => x.id);
+    const gesehen = new Set();
+    const ist = [];
+    for (const x of liste(personenImDienst)) {
+      if (x.id === undefined || x.id === null) continue;
+      const id = String(x.id);
+      if (gesehen.has(id) || bereichDerPerson(m, x.id, datum) !== b.id) continue;
+      gesehen.add(id);
+      ist.push(x.id);
+    }
     aus.push({ bereich: b.id, name: b.name, soll, ist, fehlt: Math.max(0, soll - ist.length), status: "ok" });
   }
   return aus;
@@ -115,11 +129,114 @@ const regelNach = (id) => {
   return r;
 };
 
+const personNichtImDienst = (p, d) => {
+  if (p.eintritt === null || p.eintritt === "") return true;
+  if (typeof p.eintritt === "string" && p.eintritt && d < p.eintritt) return true;
+  if (typeof p.austritt === "string" && p.austritt && d > p.austritt) return true;
+  if (inLuecke(p, d)) return true;
+  return p.status === "gesperrt" || p.status === "archiviert" || p.status === "inaktiv";
+};
+
 /**
- * Befunde zur Einteilung einer Person auf einen Funktionsbereich: Unterbesetzung
- * und fehlende Qualifikation (F2 a: nur Hinweise). Inaktives Modul → keine.
+ * Zählt Einteilungen in `funktionsPlan` für einen Bereich am Tag `d`, deren
+ * Person unbekannt (gelöscht), nicht im Dienst (archiviert/inaktiv/ausgetreten)
+ * oder am Tag `d` abwesend ist. Ohne Personenliste oder ohne `funktionsPlan`
+ * nur Nullen. Liefert bewusst keine Namen, Kennungen oder Abwesenheitsarten.
  * @param {any} m
- * @param {{ id: any }} da Dienstart
+ * @param {string} d
+ * @param {string} bereichId
+ * @returns {{ unbekannt: number, nichtImDienst: number, abwesend: number }}
+ */
+export function funktionsPlanUnstimmigkeiten(m, d, bereichId) {
+  const aus = { unbekannt: 0, nichtImDienst: 0, abwesend: 0 };
+  if (!m || !istObjekt(m.funktionsPlan) || !echterTag(d) || !Array.isArray(m.personen)) return aus;
+  const personen = new Map(liste(m.personen).map((p) => [String(p.id), p]));
+  const abwesend = new Set();
+  for (const a of liste(m.abwesenheiten)) {
+    if (a.personId !== undefined && a.personId !== null && typeof a.von === "string" && typeof a.bis === "string" && a.von <= d && a.bis >= d)
+      abwesend.add(String(a.personId));
+  }
+  const suffix = `|${d}`;
+  for (const [k, v] of Object.entries(m.funktionsPlan)) {
+    if (v !== bereichId || !k.endsWith(suffix)) continue;
+    const pid = k.slice(0, -suffix.length);
+    if (!pid) continue;
+    const p = personen.get(pid);
+    if (!p) aus.unbekannt++;
+    else if (personNichtImDienst(p, d)) aus.nichtImDienst++;
+    else if (abwesend.has(pid)) aus.abwesend++;
+  }
+  return aus;
+}
+
+/** Zeitfenster einer Dienstart in Minuten ab Mitternacht des Tages `d`; geteilte Dienste als zwei Abschnitte. null: Zeiten fehlen. */
+function dienstFenster(da) {
+  if (!istObjekt(da)) return null;
+  const g = geteilteAbschnitte(da);
+  if (g && "abschnitte" in g) return g.abschnitte.map((a) => [a.von, a.bis]);
+  if (typeof da.start !== "string" || typeof da.ende !== "string" || !ZEIT.test(da.start) || !ZEIT.test(da.ende)) return null;
+  const s = uhrMin(da.start);
+  let e = uhrMin(da.ende);
+  if (e <= s) e += 1440;
+  return [[s, e]];
+}
+
+/**
+ * Kreuzprüfung Funktionsdienst ↔ Bereitschaftsdienst am selben Tag `d` (inkl.
+ * über Mitternacht laufender Bereitschaft vom Vortag). Nur wenn beide Module
+ * aktiv sind; erzeugt ausschließlich nicht-blockierende Hinweise (nie Sperren,
+ * keine Personennamen, keine erfundenen gesetzlichen Grenzwerte).
+ * @param {any} m
+ * @param {any} da
+ * @param {string} d
+ * @param {any} person
+ * @param {{ module?: readonly any[] }} [o]
+ */
+export function funktionsBereitschaftBefunde(m, da, d, person, { module = BRANCHENMODULE } = {}) {
+  if (!m || !person || !da || !echterTag(d) || !modulAktiv(m, "funktionsdienst", module) || !modulAktiv(m, "bereitschaftsdienst", module)) return [];
+  if (!istObjekt(m.bereitschaft)) return [];
+  const bid = bereichDerPerson(m, person.id, d);
+  const b = bid ? funktionsIndex(m).get(bid) : null;
+  if (!b) return [];
+  const pid = String(person.id);
+  const stufen = new Map(liste(m.bereitschaftStufen).map((s) => [String(s.id), s]));
+  const fenster = dienstFenster(da);
+  const rb = regelNach("FUNKTION-BESETZUNG-01");
+  const wo = `Funktionsbereich ${b.name}`;
+  const aus = [];
+  for (const { tag, offset } of [{ tag: tagPlus(d, -1), offset: -1440 }, { tag: d, offset: 0 }]) {
+    const e = m.bereitschaft[`${pid}|${tag}`];
+    if (!istObjekt(e) || typeof e.beginn !== "string" || typeof e.ende !== "string" || !ZEIT.test(e.beginn) || !ZEIT.test(e.ende)) continue;
+    const dauer = fensterMinuten(e.beginn, e.ende);
+    if (dauer <= 0) continue;
+    const bVon = offset + uhrMin(e.beginn);
+    const bBis = bVon + dauer;
+    if (offset < 0 && bBis <= 0) continue;
+    const stufe = e.stufe !== undefined && e.stufe !== null ? stufen.get(String(e.stufe)) : null;
+    const art = stufe && stufe.art === "rufbereitschaft" ? "Rufbereitschaft"
+      : stufe && stufe.art === "bereitschaft" ? "Bereitschaftsdienst" : "Bereitschaftseintrag (Stufe unbekannt)";
+    const vortag = offset < 0;
+    if (!fenster) {
+      const f = alsEinteilungsBefund(rb, { zustand: "offen",
+        text: `${wo}: ${art} ${e.beginn}–${e.ende}${vortag ? " (Vortag)" : ""} am selben Tag — zeitliche Überschneidung nicht bewertbar (Dienstzeiten fehlen)` });
+      if (f) aus.push(f);
+      continue;
+    }
+    if (!fenster.some(([v, bis]) => Math.min(bis, bBis) > Math.max(v, bVon))) continue;
+    const f = alsEinteilungsBefund(rb, { zustand: stufe ? "verletzt" : "offen",
+      text: `${wo}: zeitliche Überschneidung mit ${art} (${e.beginn}–${e.ende}${vortag ? ", Vortag" : ""}) — bitte prüfen` });
+    if (f) aus.push(f);
+  }
+  return aus;
+}
+
+/**
+ * Befunde zur Einteilung einer Person auf einen Funktionsbereich: Unterbesetzung,
+ * fehlende Qualifikation, Kreuzprüfung mit Bereitschaftsdienst sowie Hinweise auf
+ * unbekannte, nicht im Dienst befindliche oder abwesende Personen im Funktionsplan
+ * (F2 a: nur Hinweise, nie Sperren). Inaktives Modul → keine.
+ * @param {any} m
+ * @param {{ id: any, start?: string, ende?: string, zweiterAbschnitt?: any }} da Dienstart
  * @param {string} d Tag
  * @param {any} person
  * @param {any[]} personen alle im Dienst
@@ -130,15 +247,39 @@ export function funktionsBefunde(m, da, d, person, personen, { auswerten, qualGu
   const bid = bereichDerPerson(m, person.id, d);
   const b = bid ? funktionsIndex(m).get(bid) : null;
   if (!b) return [];
-  const soll = b.soll && Number.isInteger(b.soll[da.id]) ? b.soll[da.id] : 0;
-  if (soll <= 0) return [];
   if (typeof auswerten !== "function" || typeof qualGueltig !== "function") throw new Error("funktionsBefunde: Auswertung oder Qualifikationsprüfung fehlt.");
   const wo = `Funktionsbereich ${b.name}`;
   const aus = [];
+  const rbBasis = regelNach("FUNKTION-BESETZUNG-01");
 
-  const ist = liste(personen).filter((x) => bereichDerPerson(m, x.id, d) === bid);
-  if (!ist.some((x) => x.id === person.id)) ist.push(person);
-  const rb = { ...regelNach("FUNKTION-BESETZUNG-01"), parameter: { anforderungen: [{ art: "anzahl", min: soll }] } };
+  /* Kreuzprüfung Funktionsdienst ↔ Bereitschaftsdienst (nur wenn beide Module aktiv sind). */
+  aus.push(...funktionsBereitschaftBefunde(m, da, d, person, { module }));
+
+  /* Nicht-blockierender Hinweis auf verwaiste, nicht im Dienst befindliche oder abwesende Einteilungen im selben Bereich. */
+  const u = funktionsPlanUnstimmigkeiten(m, d, bid);
+  const teile = [];
+  if (u.unbekannt) teile.push(u.unbekannt === 1 ? "1 unbekannte Person" : `${u.unbekannt} unbekannte Personen`);
+  if (u.nichtImDienst) teile.push(u.nichtImDienst === 1 ? "1 Person nicht im Dienst" : `${u.nichtImDienst} Personen nicht im Dienst`);
+  if (u.abwesend) teile.push(u.abwesend === 1 ? "1 abwesende Person" : `${u.abwesend} abwesende Personen`);
+  if (teile.length) {
+    const f = alsEinteilungsBefund(rbBasis, { zustand: "offen", text: `${wo}: ${teile.join(", ")} im Funktionsplan am ${d} — bitte prüfen` });
+    if (f) aus.push(f);
+  }
+
+  const soll = b.soll && Number.isInteger(b.soll[da.id]) ? b.soll[da.id] : 0;
+  if (soll <= 0) return aus;
+
+  const gesehen = new Set();
+  const ist = [];
+  for (const x of liste(personen)) {
+    if (x.id === undefined || x.id === null) continue;
+    const id = String(x.id);
+    if (gesehen.has(id) || bereichDerPerson(m, x.id, d) !== bid) continue;
+    gesehen.add(id);
+    ist.push(x);
+  }
+  if (!gesehen.has(String(person.id))) ist.push(person);
+  const rb = { ...rbBasis, parameter: { anforderungen: [{ art: "anzahl", min: soll }] } };
   const eb = auswerten(rb, { personen: ist.map((x) => ({ id: x.id })), datum: d });
   if (eb.status === "verletzt") {
     const f = alsEinteilungsBefund(rb, { ...eb, text: `${wo}: ${ist.length} von ${soll} besetzt` });
