@@ -5,7 +5,8 @@
    Rein: baut die Mitteilungen einer Veröffentlichung; plan-veroeffentlichen.mjs hängt sie im selben Schreiben an
    und nennt dem Aufrufer die neuen Kennungen, daten.mjs stellt sie nach dem Schreiben über versand.mjs zu.
    - Empfänger: nur Personen mit eigener Änderung an einem Tag nach heute (Differenz der veröffentlichten Fassung),
-     aktiv (nicht anonymisiert, kein Austritt vor heute). Erste Version: die im Monat Eingeplanten (mindestens ein
+     aktiv (personengueltig.mjs aktivePerson: eindeutig, nicht anonymisiert, Status aktiv, kein Austritt vor heute,
+     Zugänge ruhen nicht). Erste Version: die im Monat Eingeplanten (mindestens ein
      künftiger Dienst), ohne Tagesliste.
    - Inhalt: Tag, Dienst alt → neu, Zeitpunkt der Veröffentlichung, Verweis auf den eigenen Plan. Keine Gründe, keine
      anderen Personen, nicht die veröffentlichende Person im Text (sie steht in `quelle.von`). Mail und Push sind
@@ -20,6 +21,7 @@
    ========================================================================== */
 import { sha256Hex } from "./monatsabschluss.mjs";
 import { servermitteilung } from "./mitteilungen.mjs";
+import { aktivePerson } from "./personengueltig.mjs";
 
 /** Satz zur CENTRIC-Mitwirkung (MITTEILUNG-E-2, BETREIBERAUFGABEN 8a): liegt bereit, wird NICHT ausgegeben, bis die
     externe rechtliche Bestätigung vorliegt. Wortlaut vorläufig. */
@@ -44,9 +46,6 @@ const tagText = (d) => `${WOCHENTAGE[new Date(`${d}T12:00:00Z`).getUTCDay()]} ${
 const zeitText = (am) => new Date(am).toLocaleString("de-DE", { timeZone: "Europe/Berlin", day: "2-digit", month: "2-digit",
   year: "numeric", hour: "2-digit", minute: "2-digit" });
 
-function aktiv(p, heute) {
-  return istObjekt(p) && p.anonym !== true && !(typeof p.austritt === "string" && p.austritt.slice(0, 10) < heute);
-}
 /* Dieselbe Regel wie die Fachprüfung (fachpruefung.mjs): eine Abwesenheit, die den Tag umfasst. */
 function abwesend(m, pid, d) {
   return (Array.isArray(m.abwesenheiten) ? m.abwesenheiten : [])
@@ -70,7 +69,6 @@ export function veroeffentlichungsMitteilungen(m, { ym, version, diff, heute, am
   mitwirkung = null, hinweisAusgeben = MITWIRKUNG_HINWEIS_AUSGEBEN }) {
   const sofort = quelleArt === "sofortaenderung";
   if (!istObjekt(m) || !Array.isArray(diff)) return [];
-  const personen = new Map((Array.isArray(m.personen) ? m.personen : []).filter(istObjekt).map((p) => [String(p.id), p]));
   const vorhanden = new Set((Array.isArray(m.nachrichten) ? m.nachrichten : [])
     .filter((n) => istObjekt(n) && istObjekt(n.quelle) && QUELLEN.includes(n.quelle.art)).map((n) => String(n.id)));
   /** @type {Map<string, any[]>} */
@@ -80,7 +78,7 @@ export function veroeffentlichungsMitteilungen(m, { ym, version, diff, heute, am
     if (!istObjekt(d) || typeof d.tag !== "string" || !TAG.test(d.tag) || (sofort ? d.tag < abTag : d.tag <= heute)
       || !d.tag.startsWith(`${ym}-`)) continue;
     const pid = String(d.person);
-    if (!aktiv(personen.get(pid), heute) || abwesend(m, pid, d.tag)) continue;
+    if (!aktivePerson(m, pid, heute) || abwesend(m, pid, d.tag)) continue;
     if (erste && (typeof d.nachher !== "string" || d.nachher === "-")) continue;   // erste Version: nur Eingeplante
     if (!je.has(pid)) je.set(pid, []);
     je.get(pid).push(d);

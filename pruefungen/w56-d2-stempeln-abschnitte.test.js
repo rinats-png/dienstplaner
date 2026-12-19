@@ -308,6 +308,31 @@ describe("D-2 /api/stempeln: zwei Paare am geteilten Dienst", () => {
     expect(e.erfassung).toMatchObject({ bestaetigt: true, zweiterAbschnitt: { start: "17:00", ende: "22:00" } });
     expect(e.hinweise.map((x) => x.code)).toContain("RUHEZEIT");
   });
+
+  it("W43: Offline-Ende am zweiten Abschnitt 2 min vor startAm wird auf abschnitt2.startAm geklemmt (kein START_VERALTET)", async () => {
+    await raum("d2-offline-klemme", betrieb());
+    zeitAuf("2026-11-03T05:00:00Z");
+    await stempeln("d2-offline-klemme", { art: "start", clientEventId: id(81) });
+    zeitAuf("2026-11-03T09:00:00Z");
+    await stempeln("d2-offline-klemme", { art: "ende", clientEventId: id(82) });
+    zeitAuf("2026-11-03T14:00:00Z");
+    const s2 = await stempeln("d2-offline-klemme", { art: "start", clientEventId: id(83) });
+    expect(s2).toMatchObject({ status: 200, abschnitt: 2, zeit: "15:00" });
+
+    zeitAuf("2026-11-03T14:05:00Z");
+    const e2 = await stempeln("d2-offline-klemme", {
+      art: "ende", offline: true, clientEventId: id(84),
+      erfasstAm: "2026-11-03T13:58:00.000Z", gesendetAm: "2026-11-03T14:05:00.000Z",
+    });
+    expect(e2.status, JSON.stringify(e2)).toBe(200);
+    expect(e2).toMatchObject({ datum: TAG, abschnitt: 2, zeit: "15:00" });
+    const a2 = (await stand("d2-offline-klemme")).einstempeln[`a1|${TAG}`].abschnitt2;
+    expect(a2.startAm).toBe("2026-11-03T14:00:00.000Z");
+    expect(a2.endeAm).toBe("2026-11-03T14:00:00.000Z");
+    expect(a2.markierungen).toContain("DAUER_NULL");
+    expect(a2.markierungen).not.toContain("START_VERALTET");
+    expect(e2.erfassung.bestaetigt).toBe(false);
+  });
 });
 
 /* Betreiberentscheidung 04.12.2026 11:00 Nr. 3: Ein einzelnes Stempelpaar über die Unterbrechung eines geteilten Dienstes wird

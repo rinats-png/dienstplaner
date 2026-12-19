@@ -216,6 +216,30 @@ describe("P18-5 Mitteilungen im selben Schreiben", () => {
       nachher: {}, heute: "2099-05-10", am: JETZT.toISOString(), von: "p1", erste: false })).toEqual([]);
   });
 
+  it("W43: gesperrte, inaktive, ruhende oder mehrdeutige Personen bekommen weder planGeaendert noch planFreigegeben", () => {
+    const diffGeaendert = [{ person: "a1", tag: "2099-05-12", vorher: "-", nachher: "S" }];
+    const diffErste = [{ person: "a1", tag: "2099-05-12", vorher: null, nachher: "S" }];
+    for (const a1 of [
+      { status: "gesperrt" },
+      { status: "inaktiv" },
+      { status: "aktiv", zugangRuht: true },
+      { zugangRuht: true },
+    ]) {
+      const m = betrieb({ a1 });
+      expect(veroeffentlichungsMitteilungen(m, { ym: YM, version: 4, diff: diffGeaendert, nachher: {},
+        heute: "2099-05-10", am: JETZT.toISOString(), von: "p1", erste: false }), JSON.stringify(a1)).toEqual([]);
+      expect(veroeffentlichungsMitteilungen(m, { ym: YM, version: 1, diff: diffErste, nachher: {},
+        heute: "2099-05-10", am: JETZT.toISOString(), von: "p1", erste: true }), JSON.stringify(a1)).toEqual([]);
+    }
+    const mDup = betrieb();
+    mDup.personen = [...mDup.personen, person("a1")];
+    expect(veroeffentlichungsMitteilungen(mDup, { ym: YM, version: 4, diff: diffGeaendert, nachher: {},
+      heute: "2099-05-10", am: JETZT.toISOString(), von: "p1", erste: false })).toEqual([]);
+    const mAktiv = betrieb({ a1: { status: "aktiv" } });
+    expect(veroeffentlichungsMitteilungen(mAktiv, { ym: YM, version: 4, diff: diffGeaendert, nachher: {},
+      heute: "2099-05-10", am: JETZT.toISOString(), von: "p1", erste: false }).map((x) => x.personId)).toEqual(["a1"]);
+  });
+
   it("veröffentlichte Tage sind keine Entwurfstage: die Zustellregel hält die Mitteilung nicht zurück", async () => {
     const m0 = betrieb();
     const r = await raum([m0]);

@@ -372,4 +372,23 @@ describe("W30 /api/stempeln: zweiter Abschnitt nach Mitternacht ohne datum (Inte
     expect(s).toMatchObject({ datum: TAG_H, zeit: "01:00" });
     expect(s.abschnitt).toBeUndefined();
   });
+
+  it("W43: bereits vorhandener Eintrag in m.einstempeln auf heute schließt zweiterAbschnittOffen aus (kein m.stempel-Tippfehler)", async () => {
+    await raumSetzen("w30-heute-belegt", betrieb({
+      einstempeln: {
+        ...paar1Zu(TAG_G),
+        [`a1|${TAG_H}`]: { start: "00:10", startAm: "2026-11-03T23:10:00Z" },
+      },
+    }));
+    zeitAuf("2026-11-04T00:00:00Z");
+    const s = await stempeln("w30-heute-belegt", { art: "start", clientEventId: evId(32) });
+    expect(s.status, s.roh).toBe(409);
+    expect(s).toMatchObject({ code: "STEMPEL_SCHON_EINGESTEMPELT", fehler: "Für diesen Tag ist schon eingestempelt." });
+    const m = await raumStand("w30-heute-belegt");
+    expect(m.einstempeln[`a1|${TAG_G}`]).not.toHaveProperty("abschnitt2");
+    const { readFileSync } = await import("node:fs");
+    const datenQ = readFileSync(path.join(path.resolve(import.meta.dirname, ".."), "server/funktionen/daten.mjs"), "utf8");
+    expect(datenQ).not.toContain("m.stempel");
+    expect(datenQ).toContain('const zweiterAbschnittOffen = art === "start" && !((m.einstempeln || {})[`${person.id}|${heute}`])');
+  });
 });
