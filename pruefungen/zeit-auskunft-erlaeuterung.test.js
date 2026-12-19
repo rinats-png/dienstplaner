@@ -41,4 +41,14 @@ describe("Auskunftserläuterung der Zeitfelder", () => {
     expect(text).not.toMatch(/Manipulation|Verdacht|Verstoß|Vorwurf gegen/i);
     expect(text).toMatch(/keine Bewertung von Verhalten oder Leistung/);
   });
+  it("W45: Planzeitraum nutzt das Berliner Datum von erstellt statt UTC-Schnitt (23:30Z → Folgetag)", () => {
+    /* 2027-02-01T23:30:00Z ist in Europe/Berlin bereits 2027-02-02: +62 Tage endet am 2027-04-05 (nicht 2027-04-04). */
+    const m = {
+      ...betrieb({ start: "06:00", ende: "14:00" }),
+      dienstarten: [{ id: "F", name: "Früh", start: "06:00", ende: "14:00" }],
+      abweichungen: { [`${ICH}|2027-04-05`]: "F" },
+    };
+    const a = auskunftBauen(m, m.personen[0], { raum: "r1", erstellt: "2027-02-01T23:30:00Z", umfang: "selbst", eigeneSicht: m });
+    expect(a.plan.map((e) => e.datum)).toContain("2027-04-05");
+  });
 });

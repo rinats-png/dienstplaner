@@ -83,6 +83,19 @@ describe("Wege zu den Ansichten", () => {
     expect(wegZu("gibt-es-nicht")).toBeNull();
     expect(wegZu("toString")).toBeNull();
   });
+  it("jeder Hilfetext hat einen Weg mit gültigem Handbuch-Verweis (vollständige lokale Abdeckung)", async () => {
+    const { HANDBUCH } = await import("../src/handbuch-inhalt.js");
+    const titel = new Set(HANDBUCH.flatMap((k) => [k.titel, ...k.abschnitte.map((a) => a.titel)]));
+    for (const t of HILFE_KORPUS) {
+      const w = HILFE_WEGE[t.id];
+      expect(w, `fehlender Weg für ${t.id}`).toBeTruthy();
+      expect(ansichten.has(w.ansicht), `${t.id}: Ansicht ${w.ansicht}`).toBe(true);
+      expect(typeof w.handbuch, `${t.id}: handbuch`).toBe("string");
+      const teile = w.handbuch.split(" → ");
+      expect(teile[0], `${t.id}: Handbuch-Präfix`).toBe("Handbuch");
+      for (const teil of teile.slice(1)) expect(titel.has(teil), `${t.id}: Handbuch-Titel „${teil}“`).toBe(true);
+    }
+  });
   it("die Antwort trägt art „regelbasiert“, Passagen mit Weg und keinen Modellhinweis", async () => {
     const r = await frage("leitung", "Wie lege ich einen neuen Mitarbeiter an?");
     expect(r.art).toBe(HILFE_ART);
@@ -121,9 +134,13 @@ describe("Oberfläche", () => {
     const ohne = html({ modus: "suche" });
     expect(ohne).toContain("Team → Personal");
     expect(ohne).not.toContain(`>${HILFE_TEXTE.oeffnen}<`);
-    /* Ohne Recht auf die Ansicht kein Knopf (Beschäftigte öffnen „Personal“ nicht). */
+    /* Ohne Recht auf die Ansicht kein Knopf (Beschäftigte öffnen „Personal“ nicht), aber das Handbuch bleibt erreichbar. */
     const ma = { rolle: "mitarbeiter", person: { rolle: "mitarbeiter", id: "p2" }, mandant: {} };
-    expect(html({ modus: "suche", gehZu() {}, sitz: ma })).not.toContain(`>${HILFE_TEXTE.oeffnen}<`);
+    const maHtml = html({ modus: "suche", gehZu() {}, sitz: ma });
+    expect(maHtml).not.toContain(`>${HILFE_TEXTE.oeffnen}<`);
+    expect(maHtml).toContain(HILFE_TEXTE.handbuch);
+    expect(maHtml).toContain(`>${HILFE_TEXTE.handbuchOeffnen}<`);
+    expect(maHtml).not.toMatch(/\bKI\b|künstliche|Sprachmodell/i);
   });
 });
 

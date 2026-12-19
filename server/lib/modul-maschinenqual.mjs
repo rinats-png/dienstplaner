@@ -110,11 +110,15 @@ export function mitVollstaendigenNachweisen(m, vollstaendig) {
 /** Bester Stand einer Person über die Kompetenzen einer Anlage. */
 function besterStand(p, kompetenzen, datum, stand) {
   if (!nachweiseBekannt(p)) return { ...UNBEKANNT };
+  const nachweise = liste(p && p.kompetenzNachweise);
   let best = null;
   for (const k of kompetenzen) {
-    const n = liste(p && p.kompetenzNachweise).find((x) => x.kompetenzId === k.id) || null;
-    const s = stand(k, n, datum);
-    if (!best || (RANG[s.stand] || 0) > (RANG[best.stand] || 0)) best = { stand: s.stand, bis: s.bis || null, kompetenzId: k.id };
+    const treffer = nachweise.filter((x) => x.kompetenzId === k.id);
+    const kandidaten = treffer.length ? treffer : [null];
+    for (const n of kandidaten) {
+      const s = stand(k, n, datum);
+      if (!best || (RANG[s.stand] || 0) > (RANG[best.stand] || 0)) best = { stand: s.stand, bis: s.bis || null, kompetenzId: k.id };
+    }
   }
   return best;
 }
@@ -127,7 +131,7 @@ function besterStand(p, kompetenzen, datum, stand) {
  */
 export function qualifikationsMatrix(m, datum, stand) {
   const { anlagen, je } = kompetenzenJeAnlage(m);
-  const personen = liste(m && m.personen).filter((p) => p.status !== "ausgetreten");
+  const personen = liste(m && m.personen).filter((p) => !p.anonym && !(p.austritt && p.austritt < datum));
   return {
     anlagen: anlagen.map((a) => ({ id: a.id, name: a.name })),
     zeilen: personen.map((p) => ({ personId: p.id, name: `${p.vorname || ""} ${p.nachname || ""}`.trim(),

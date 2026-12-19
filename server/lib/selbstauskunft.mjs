@@ -101,9 +101,9 @@ export function abweichungVomPlan(m, person, datum, eintrag) {
   const start = eintrag.start || da.start, ende = eintrag.ende || da.ende;
   const anw = (s, e) => ((min(e) - min(s) + 1440) % 1440) || 1440;
   const beginnMin = diff(start, da.start), endeMin = diff(ende, da.ende);
-  /* GD2: Am geteilten Dienst zählt die Dauer beide Abschnitte; „wie geplant“ (beide leer) übernimmt auch den zweiten. */
+  /* GD2: Am geteilten Dienst zählt die Dauer beide Abschnitte; „wie geplant“ (ohne zweiterAbschnitt) übernimmt auch den zweiten. */
   const dz = zweiterAbschnittLage(da) ? da.zweiterAbschnitt : null;
-  const iz = dz && (eintrag.start || eintrag.ende ? eintrag.zweiterAbschnitt : dz);
+  const iz = dz && (eintrag.zweiterAbschnitt !== undefined ? eintrag.zweiterAbschnitt : dz);
   const dauerMin = anw(start, ende) - anw(da.start, da.ende) + (dz ? (iz ? anw(iz.start, iz.ende) : 0) - anw(dz.start, dz.ende) : 0);
   const pauseMin = eintrag.pause === undefined ? null : Number(eintrag.pause) - planPause;
   const marken = [];
@@ -234,9 +234,12 @@ export function selbstauskunftEntscheiden(m, r, durch, jetzt, opt = {}) {
   /* Der Plan, an dem die Abweichung markiert wurde, muss noch derselbe sein — auch bei „wie geplant“, wo sonst
      still der heutige Plan übernommen würde (Review 7). */
   const planJetzt = abweichungVomPlan(m, person, String(datum), u.eintrag);
-  /* GD2: Vor GD2 gestellte Anträge haben den zweiten Abschnitt nicht am Plan — dort wird wie bisher nur der erste verglichen. */
+  /* GD2: Ein nachträglich zum geteilten Dienst umgebauter Plan darf eine neue „wie geplant“-Anfrage nicht still
+     mit dem ungesehenen zweiten Abschnitt genehmigen (fail-closed: PLAN_GEAENDERT). Nur das Alt-Schema ohne
+     `dauerMin` (vor GD2, ohne zweiten Abschnitt am Plan) vergleicht wie bisher nur den ersten Abschnitt. */
   const { zweiterAbschnitt: planZweiter, ...planErster } = planJetzt ? planJetzt.plan : {};
-  const planVergleich = planZweiter && sa.abweichung?.plan?.zweiterAbschnitt ? planJetzt.plan : planErster;
+  const istAltOhneZweiten = !sa.abweichung?.plan?.zweiterAbschnitt && sa.abweichung?.dauerMin === undefined;
+  const planVergleich = planZweiter && !istAltOhneZweiten ? planJetzt.plan : planErster;
   if (!sa.abweichung || !planJetzt || JSON.stringify(sa.abweichung.plan) !== JSON.stringify(planVergleich))
     return { status: 409, grund: "Der Antrag passt nicht mehr zum Plan: Der Plan dieses Tages hat sich seit dem Antrag geändert.", art: "PLAN_GEAENDERT" };
   /* „Nicht gearbeitet“ (null) steht nur am Antrag — an der Ist-Zeit fehlt das Feld, wie bei Stempel und Korrektur. */

@@ -13,7 +13,7 @@ import path from "node:path";
 import { createElement as h } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { ALT_ANGELEGT, alterZugang } from "./entscheidende-alt.mjs";
-import { selbstauskunftStellen, selbstauskunftEntscheiden } from "../server/lib/selbstauskunft.mjs";
+import { selbstauskunftStellen, selbstauskunftEntscheiden, abweichungVomPlan } from "../server/lib/selbstauskunft.mjs";
 import { istZeitFuer } from "../server/lib/istdaten.mjs";
 import { SelbstauskunftStatus, SelbstauskunftFreigabe } from "../src/ansichten/selbstauskunft.jsx";
 
@@ -148,6 +148,28 @@ describe("GD2 alte gespeicherte Einträge", () => {
     const e = { start: "06:00", ende: "12:15", bestaetigt: true, grund: "Übergabe" };
     expect(stellen(mit(e), beide()).status).toBe(409);
     expect(ist(mit(e)).std).toBe(5.75);
+  });
+
+  it("W45: abweichungVomPlan wertet zweiterAbschnitt unabhängig von start/ende aus", () => {
+    const m = betrieb();
+    const p = m.personen.find((x) => x.id === "a1");
+    expect(abweichungVomPlan(m, p, TAG, { start: null, ende: null, zweiterAbschnitt: null }))
+      .toMatchObject({ abweichend: true, marken: ["ABSCHNITT2", "DAUER"], dauerMin: -240 });
+    expect(abweichungVomPlan(m, p, TAG, { start: null, ende: null, zweiterAbschnitt: { start: "15:00", ende: "19:00" } }))
+      .toMatchObject({ abweichend: true, marken: ["ABSCHNITT2"], dauerMin: 0 });
+    expect(abweichungVomPlan(m, p, TAG, { start: null, ende: null }))
+      .toMatchObject({ abweichend: false, marken: [], dauerMin: 0 });
+  });
+
+  it("W45: nachträglich zum geteilten Dienst umgebauter Plan weist neue „wie geplant“-Anfrage ab (409 PLAN_GEAENDERT)", () => {
+    const r = stellen(betrieb(), { start: null, ende: null }, "a2");
+    expect(r.antrag.abweichung.dauerMin).toBe(0);
+    const umgebaut = {
+      ...r.mandant,
+      dienstarten: [GET, { ...FRUEH, zweiterAbschnitt: { start: "16:00", ende: "20:00" } }],
+    };
+    const f = freigeben(umgebaut, "a2");
+    expect(f).toMatchObject({ status: 409, art: "PLAN_GEAENDERT" });
   });
 });
 
