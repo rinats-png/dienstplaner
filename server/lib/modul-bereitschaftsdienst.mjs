@@ -35,7 +35,10 @@
    ========================================================================== */
 import { modulAktiv, modulParameter, betrieblicheGrenzeStand, grenzeText, grenzeNichtWirksamText } from "./branchenmodule.mjs";
 import { REGELN_BRANCHEN, alsEinteilungsBefund } from "./branchenkatalog.mjs";
-import { monatAbgeschlossen, monatText, monatVon } from "./monatsabschluss.mjs";
+import { MONAT, monatAbgeschlossen, monatVon } from "./monatsabschluss-stand.mjs";
+const MONATSNAMEN = ["Januar", "Februar", "März", "April", "Mai", "Juni", "Juli", "August", "September", "Oktober", "November", "Dezember"];
+const monatText = (monat) => (MONAT.test(String(monat))
+  ? `${MONATSNAMEN[Number(monat.slice(5, 7)) - 1]} ${monat.slice(0, 4)}` : String(monat));
 
 const istObjekt = (x) => !!x && typeof x === "object" && !Array.isArray(x);
 const TAG = /^\d{4}-\d{2}-\d{2}$/;
