@@ -25,6 +25,8 @@ import { vorschau, stichtage, aufbewahrungFehler, bestaetigungenFaellig, kalende
 import { sicherungsPlan } from "../server/lib/datenschutzlauf.mjs";
 import { kontingent } from "../server/lib/sicherungen.mjs";
 import { LOESCHREGELN, regelStatus, loeschtRegel, gesperrteArten } from "../server/lib/loeschregeln.mjs";
+import { altlinkBereinigenAb } from "../server/lib/kalender-altlinks.mjs";
+import { TESTANSPRUCH_MONATE } from "../server/lib/provisionierung.mjs";
 import { abdruck, eingabeBestimmen, ErkennungsFehler, lesendeAblage } from "./erkennung-gestrandete-betriebe.mjs";
 
 export const AUSGANG = { GERECHNET: 0, FEHLER: 1 };
@@ -69,6 +71,8 @@ export async function zaehlen(wurzel, { heute, jetzt, regeln = LOESCHREGELN }) {
         { "Abwesenheitsgründe": f.gruende, "Standort-Ergebnisse": f.standort, "Krankmeldungsfälle": f.krankmeldungen, "abgewiesene Stempel/Lohnzeilen": f.abgewiesen });
       add("moduldaten", f.moduldaten + f.moduldatenZurueckgehalten, f.moduldaten);
       add("modulprotokoll", f.modulprotokoll + f.modulprotokollZurueckgehalten, f.modulprotokoll);
+      add("lohnunterlagen", f.lohnunterlagenZurueckgehalten || 0, 0);
+      add("uebergaben", (f.uebergaben || 0) + (f.uebergabenZurueckgehalten || 0), f.uebergaben || 0);
       add("planerRueckgaengig", f.planerRueckgaengig, w.planerRueckgaengig);
     }
     /* Abbilder veröffentlichter Planversionen (wie datenschutzlauf.mjs abbilderRaeumen). */
@@ -99,6 +103,36 @@ export async function zaehlen(wurzel, { heute, jetzt, regeln = LOESCHREGELN }) {
   }
   const feed = (await store.list({ prefix: "feeddaten:" })).blobs.length;
   add("feeddaten", feed, darf("feeddaten") ? feed : 0);
+  /* W87 F16: gesperrte Kalender-Altlinks (nur lesend, wie kalender-altlinks.mjs). */
+  let altlinks = 0;
+  for (const b of (await store.list({ prefix: "feed:" })).blobs) {
+    const eintrag = await store.get(b.key, { type: "json" }).catch(() => null);
+    const f = altlinkBereinigenAb(eintrag);
+    if (f && heute >= f.ab) altlinks++;
+  }
+  add("kalenderAltlinks", altlinks, darf("kalenderAltlinks") ? altlinks : 0);
+  /* W205 (A-8): Anspruchsvermerke der Testbetriebe (nur lesend, wie provisionierung.mjs testansprueche). */
+  const testGrenze = new Date(jetzt.getTime());
+  testGrenze.setUTCMonth(testGrenze.getUTCMonth() - TESTANSPRUCH_MONATE);
+  let testanspruch = 0;
+  for (const b of (await store.list({ prefix: "testanspruch:" })).blobs) {
+    const v = await store.get(b.key, { type: "json" }).catch(() => null);
+    const t = v && typeof v.zeit === "string" ? Date.parse(v.zeit) : NaN;
+    if (Number.isFinite(t) && t < testGrenze.getTime()) testanspruch++;
+  }
+  add("testanspruch", testanspruch, darf("testanspruch") ? testanspruch : 0);
+  /* RECHT-1 R-06: Kürzel `herkunft` in selbststarts (nur lesend, wie spurfrist.mjs herkunftKuerzen — ohne Raumsperre). */
+  const herkunftGrenze = jetzt.getTime() - SPUR_TAGE * 86400000;
+  const selbststarts = await store.get("selbststarts", { type: "json" }).catch(() => null);
+  let selbststartHerkunft = 0;
+  if (Array.isArray(selbststarts)) {
+    for (const e of selbststarts) {
+      if (!objekt(e) || !Object.prototype.hasOwnProperty.call(e, "herkunft")) continue;
+      const t = new Date(e.angelegt).getTime();
+      if (Number.isFinite(t) && t < herkunftGrenze) selbststartHerkunft++;
+    }
+  }
+  add("selbststartHerkunft", selbststartHerkunft, darf("selbststartHerkunft") ? selbststartHerkunft : 0);
   const grenze = new Date(jetzt.getTime() - SPUR_TAGE * 86400000).toISOString().slice(0, 10);
   const spur = (await lesendeAblage(path.join(wurzel, "centric-spur")).list({})).blobs
     .filter((/** @type {{key: string}} */ b) => b.key.split("/")[0] < grenze).length;
