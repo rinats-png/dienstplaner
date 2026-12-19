@@ -288,14 +288,21 @@ async function starten(req, k) {
     }
   }
 
-  const e = await registrierungStarten(store(), {
-    einwilligung: ew.nachweis,
-    email: feld(email), vorname: feld(vorname), nachname: feld(nachname),
-    betriebsname: feld(betriebsname),
-    /* R1: Versand nach der Antwort; ein Fehlschlag steht nur im Protokoll. */
-    versand: versandNachAntwort((f) => protokoll("registrierung", k, "fehler",
-      `Versand: ${String((f && (f.klasse || f.fehler)) || "unbekannt").slice(0, 40)}`)),
-  });
+  let e;
+  try {
+    e = await registrierungStarten(store(), {
+      einwilligung: ew.nachweis,
+      email: feld(email), vorname: feld(vorname), nachname: feld(nachname),
+      betriebsname: feld(betriebsname),
+      /* R1: Versand nach der Antwort; ein Fehlschlag steht nur im Protokoll. */
+      versand: versandNachAntwort((f) => protokoll("registrierung", k, "fehler",
+        `Versand: ${String((f && (f.klasse || f.fehler)) || "unbekannt").slice(0, 40)}`)),
+    });
+  } catch (err) {
+    /* W28: Bei einer Ausnahme nach der Reservierung Marke und Tagesplatz zurückgeben, sonst lecken beide. */
+    if (demo) { markeFreigeben(marke); await demoTagesplatzZurueck(store()); }
+    throw err;
+  }
 
   if (!e.ok && demo) { markeFreigeben(marke); await demoTagesplatzZurueck(store()); }
   if (!e.ok) {

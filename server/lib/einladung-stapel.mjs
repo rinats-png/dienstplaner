@@ -116,8 +116,11 @@ function tokenMerken(stapelId, person, token, jetzt) {
   if (offeneToken.size > 2000) for (const [k, v] of offeneToken) if (v.bis < jetzt) offeneToken.delete(k);
 }
 function tokenHolen(stapelId, person, jetzt) {
-  const t = offeneToken.get(tokenSchluessel(stapelId, person));
-  return t && t.bis >= jetzt ? t.token : null;
+  const k = tokenSchluessel(stapelId, person);
+  const t = offeneToken.get(k);
+  if (!t) return null;
+  if (t.bis < jetzt) { offeneToken.delete(k); return null; }
+  return t.token;
 }
 const tokenVergessen = (stapelId, person) => offeneToken.delete(tokenSchluessel(stapelId, person));
 /** Nur für Prüfungen: Arbeitsspeicher leeren (Neustart simulieren). */
@@ -419,24 +422,25 @@ async function postenBearbeiten(store, e, p, { jetzt, mail = mailWeg }) {
   try { gelesen = await bestandLesenStreng(store, e.raum); } catch { await zurueck(60); return { warte: 60 }; }
   const bestand = gelesen && gelesen.bestand;
   const m = bestand ? eigenerMandant(bestand, s) : null;
-  if (!m || m.id !== e.mandantId) return { halt: "bestaetigung-aufgehoben" };
+  if (!m || m.id !== e.mandantId) { tokenVergessen(e.id, p.person); return { halt: "bestaetigung-aufgehoben" }; }
   const heute = heuteBerlin(new Date(nun));
   /* Die startende Person: aktiv, Leitung mit Rollenvergabe (dieselbe Prüfung wie beim Einzeleinladen). */
   const rechte = einladungRechtePruefen(s, bestand);
-  if (!rechte.ok || !s.person || !geltendePerson(m, s.person, heute)) return { halt: "leitung-weg" };
+  if (!rechte.ok || !s.person || !geltendePerson(m, s.person, heute)) { tokenVergessen(e.id, p.person); return { halt: "leitung-weg" }; }
 
   const person = geltendePerson(m, p.person, heute);
-  if (!person) { await setzen({ stand: "uebersprungen", grund: "person-weg", am: iso(nun) }); return { weiter: true }; }
-  if (!darfVergeben(rechte.vergeber, person.rolle, null).ok) { await setzen({ stand: "uebersprungen", grund: "rolle-nicht-vergebbar", am: iso(nun) }); return { weiter: true }; }
+  if (!person) { tokenVergessen(e.id, p.person); await setzen({ stand: "uebersprungen", grund: "person-weg", am: iso(nun) }); return { weiter: true }; }
+  if (!darfVergeben(rechte.vergeber, person.rolle, null).ok) { tokenVergessen(e.id, p.person); await setzen({ stand: "uebersprungen", grund: "rolle-nicht-vergebbar", am: iso(nun) }); return { weiter: true }; }
   let adresseProblem;
   try { adresseProblem = await adressePruefen(store, { raum: e.raum, m, p: person }); }
   catch { await zurueck(60); return { warte: 60 }; }
-  if (adresseProblem) { await fehler(adresseProblem); return { weiter: true }; }
+  if (adresseProblem) { tokenVergessen(e.id, p.person); await fehler(adresseProblem); return { weiter: true }; }
   const an = personAdresse(person);
 
   /* Vorschau: prüfen und zeigen, nichts ausstellen, kein Budget. */
   const vorschau = vorschauGrund(e.raum, m);
   if (vorschau) {
+    tokenVergessen(e.id, p.person);
     await setzen({ stand: "vorschau", an: adresseVerkuerzt(an), am: iso(nun) }, { vorschauGrund: vorschau });
     return { weiter: true };
   }
