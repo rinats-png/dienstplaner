@@ -3340,3 +3340,74 @@ export const regelregisterLesen = () => dunkelLesen("/api/regelregister");
 export async function regelregisterAendern(rumpf) {
   return lohnfreigabeAntwort(await fetch("/api/regelregister-aendern", { method: "POST", headers: kopf(), body: JSON.stringify(rumpf) }));
 }
+
+/* W62: Großkundenverwaltung, Preisliste, Angebotsrechner, Angebote & Wiedervorlagen (nur Betreiber). */
+async function grosskundenRuf(pfad, opt = {}) {
+  const gesendet = token;
+  let a;
+  try {
+    a = await fetch(pfad, { ...opt, headers: { ...kopf(), ...(opt.headers || {}) } });
+  } catch {
+    throw Object.assign(new Error(KEIN_NETZ), { status: 0 });
+  }
+  if (a.status === 401) {
+    const d401 = await a.json().catch(() => ({}));
+    if (d401 && (d401.zweifaktor === "erforderlich" || d401.zweifaktor === "falsch")) {
+      throw Object.assign(new Error(d401.fehler || "Zweiter Faktor erforderlich."), { status: 401 });
+    }
+    sitzungEndet(gesendet);
+    throw Object.assign(new Error(d401.fehler || "Nicht angemeldet."), { status: 401 });
+  }
+  const d = await a.json().catch(() => ({}));
+  if (!a.ok) {
+    const f = new Error(satzBei503(a.status, d) || d.fehler || "Anfrage fehlgeschlagen.");
+    f.status = a.status;
+    f.code = d.code;
+    throw f;
+  }
+  return d;
+}
+export const grosskundenUebersicht = () => grosskundenRuf("/api/grosskunden");
+export const grosskundenStatusSetzen = (rumpf) =>
+  grosskundenRuf("/api/grosskunden/status", { method: "POST", body: JSON.stringify(rumpf) });
+export const grosskundenPreislisteLesen = () => grosskundenRuf("/api/grosskunden/preisliste");
+export const grosskundenPreislisteAnlegen = (rumpf) =>
+  grosskundenRuf("/api/grosskunden/preisliste", { method: "POST", body: JSON.stringify(rumpf) });
+export const grosskundenPreislisteAktualisieren = (rumpf) =>
+  grosskundenRuf("/api/grosskunden/preisliste", { method: "PUT", body: JSON.stringify(rumpf) });
+export const grosskundenPreislisteLoeschen = (id) =>
+  grosskundenRuf(`/api/grosskunden/preisliste?id=${encodeURIComponent(id)}`, { method: "DELETE" });
+export const grosskundenRechner = (rumpf) =>
+  grosskundenRuf("/api/grosskunden/rechner", { method: "POST", body: JSON.stringify(rumpf) });
+export const grosskundenAngeboteLesen = () => grosskundenRuf("/api/grosskunden/angebote");
+export const grosskundenAngebotAnlegen = (rumpf) =>
+  grosskundenRuf("/api/grosskunden/angebote", { method: "POST", body: JSON.stringify(rumpf) });
+export const grosskundenAngebotAktualisieren = (rumpf) =>
+  grosskundenRuf("/api/grosskunden/angebote", { method: "PUT", body: JSON.stringify(rumpf) });
+export const grosskundenAngebotStatus = (id, status, notiz = "") =>
+  grosskundenRuf("/api/grosskunden/angebote", { method: "PUT", body: JSON.stringify({ id, aktion: "status", status, notiz }) });
+export async function grosskundenAngebotDruckHtml(id) {
+  const gesendet = token;
+  let a;
+  try {
+    a = await fetch(`/api/grosskunden/angebote/druck?id=${encodeURIComponent(id)}`, { headers: kopf() });
+  } catch {
+    throw Object.assign(new Error(KEIN_NETZ), { status: 0 });
+  }
+  if (a.status === 401) {
+    sitzungEndet(gesendet);
+    throw Object.assign(new Error("Nicht angemeldet."), { status: 401 });
+  }
+  if (!a.ok) {
+    const d = await a.json().catch(() => ({}));
+    throw Object.assign(new Error(d.fehler || "Druckvorschau konnte nicht geladen werden."), { status: a.status });
+  }
+  return a.text();
+}
+export const grosskundenWiedervorlagenLesen = () => grosskundenRuf("/api/grosskunden/wiedervorlagen");
+export const grosskundenWiedervorlageAnlegen = (rumpf) =>
+  grosskundenRuf("/api/grosskunden/wiedervorlagen", { method: "POST", body: JSON.stringify(rumpf) });
+export const grosskundenWiedervorlageAktualisieren = (rumpf) =>
+  grosskundenRuf("/api/grosskunden/wiedervorlagen", { method: "PUT", body: JSON.stringify(rumpf) });
+export const grosskundenWiedervorlageLoeschen = (id) =>
+  grosskundenRuf(`/api/grosskunden/wiedervorlagen?id=${encodeURIComponent(id)}`, { method: "DELETE" });

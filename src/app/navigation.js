@@ -9,7 +9,7 @@ export const SPEICHER = "schichtwerk:v5";
 export const NAV_BETREIBER = [
   ["mandanten", "Mandanten"], ["selbststarts", "Selbststarts"], ["demos", "Demozugänge"],
   ["neu", "Neuer Mandant"], ["adressen", "Adressänderungen"],
-  ["rechnungen", "Rechnungen"], ["tarife", "Tarife"], ["rechner", "Rechner"], ["pakete", "Pakete"],
+  ["rechnungen", "Rechnungen"], ["tarife", "Tarife"], ["rechner", "Rechner"], ["grosskunden", "Großkunden"], ["pakete", "Pakete"],
   ["meldungen", "Meldungen"], ["rueckmeldungen", "Rückmeldungen"],
   ["zweifaktor", "Zwei-Faktor"]];
 /**
