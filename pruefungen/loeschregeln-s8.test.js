@@ -163,4 +163,50 @@ describe("L3/L4 — Datenschutzlauf und Zurückspielen mit der Tafel", () => {
       expect(await Z.main([wurzel], { aus: () => {}, fehler: () => {}, env: { ...process.env, CENTRIC_DATEN: wurzel } })).not.toBe(0);
     } finally { await rm(kopie, { recursive: true, force: true }); }
   });
+
+  it("L5b: Zählvorschau erfasst auch übrige Tafelregeln (uebergaben, testanspruch, selbststartHerkunft, kalenderAltlinks) und datenschutzLauf meldet lohnunterlagen", async () => {
+    const R = "s8-vollstaendig";
+    const altTag = "2020-01-15";
+    const bVoll = betrieb({
+      uebergaben: [{ id: "u1", datum: altTag, text: "Geheime Übergabe" }],
+      erfassung: { [`p2|${altTag}`]: { start: "06:00", ende: "14:00", bestaetigt: true } },
+      istEingefroren: { "p2|2020-01": { soll: 160, ist: 160 } },
+      monatsabschluss: { "2020-01": { abgeschlossen: true, am: "2020-02-01T10:00:00.000Z", lohnexportiert: true } },
+    });
+    await B.bestandSchreiben(laden(), R, { version: 9, mandanten: [bVoll] }, { durch: "Pruefung" });
+    await laden().setJSON("testanspruch:abc123", { zeit: "2025-01-01T00:00:00.000Z", konto: "k-geheim" });
+    await laden().setJSON("selbststarts", [{ raum: "t-geheim", angelegt: "2026-01-01T00:00:00.000Z", herkunft: "h-geheim" }]);
+    await laden().setJSON("feed:altfeed123", { bestand: R, mandantId: "m1" });
+
+    const origUmstellung = process.env.CENTRIC_KALENDER_UMSTELLUNG;
+    const origBetriebe = process.env.CENTRIC_KALENDER_UMSTELLUNG_BETRIEBE;
+    process.env.CENTRIC_KALENDER_UMSTELLUNG = "true";
+    process.env.CENTRIC_KALENDER_UMSTELLUNG_BETRIEBE = `${R}/m1=2027-02-01`;
+    const kopie = await mkdtemp(path.join(tmpdir(), "centric-s8-voll-kopie-"));
+    try {
+      const v = await D.datenschutzLauf(laden(), { jetzt: JETZT, spur: false, modus: "vorschau" });
+      expect(v.zurueckgehalten).toEqual(expect.arrayContaining([
+        expect.objectContaining({ raum: R, betrieb: "m1", uebergaben: 1 }),
+        expect.objectContaining({ raum: R, betrieb: "m1", lohnunterlagen: 1 }),
+      ]));
+      await cp(wurzel, kopie, { recursive: true });
+      await rm(path.join(kopie, ".prozess"), { force: true, recursive: true });
+      const Z = await import("../werkzeug/datenschutzlauf-zaehlvorschau.mjs");
+      let aus = "";
+      const fehler = [];
+      const code = await Z.main([kopie, "--stichtag", "2027-05-03"], { aus: (s) => { aus += s; }, fehler: (s) => fehler.push(s),
+        env: { ...process.env, CENTRIC_DATEN: wurzel } });
+      expect(code, fehler.join("\n")).toBe(0);
+      expect(aus).toMatch(/AUFB-LOHN-01 · vorlaeufig[\s\S]*fällig 1 · würde löschen 0 · zurückgehalten 1/);
+      expect(aus).toMatch(/AUFB-UEBERGABE-01 · vorlaeufig[\s\S]*fällig 1 · würde löschen 0 · zurückgehalten 1/);
+      expect(aus).toMatch(/AUFB-TESTANSPRUCH-01 · vorlaeufig[\s\S]*fällig 1 · würde löschen 0 · zurückgehalten 1/);
+      expect(aus).toMatch(/AUFB-SELBSTSTART-HERKUNFT-01 · vorlaeufig[\s\S]*fällig 1 · würde löschen 0 · zurückgehalten 1/);
+      expect(aus).toMatch(/AUFB-KALENDER-ALTLINK-01 · bestaetigt[\s\S]*fällig 1 · würde löschen 1 · zurückgehalten 0/);
+      for (const geheim of ["Geheime Übergabe", "k-geheim", "t-geheim", "h-geheim"]) expect(aus).not.toContain(geheim);
+    } finally {
+      if (origUmstellung === undefined) delete process.env.CENTRIC_KALENDER_UMSTELLUNG; else process.env.CENTRIC_KALENDER_UMSTELLUNG = origUmstellung;
+      if (origBetriebe === undefined) delete process.env.CENTRIC_KALENDER_UMSTELLUNG_BETRIEBE; else process.env.CENTRIC_KALENDER_UMSTELLUNG_BETRIEBE = origBetriebe;
+      await rm(kopie, { recursive: true, force: true });
+    }
+  });
 });

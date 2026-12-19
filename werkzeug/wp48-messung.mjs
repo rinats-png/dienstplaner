@@ -963,7 +963,8 @@ export async function serverMessen(n, anzahlMonate) {
     ...(liste.some((r) => r.status !== 200) ? { absage: JSON.stringify(liste.find((r) => r.status !== 200).daten).slice(0, 200) } : {}) }; };
   for (const [stand, schalter] of /** @type {[string, Record<string, string>][]} */ ([["heute", {}], ["teil", { CENTRIC_TEILSPEICHERUNG: "true" }],
     ["fenster", { CENTRIC_TEILSPEICHERUNG: "true", CENTRIC_BESTAND_FENSTER: "true" }],
-    ["c", { CENTRIC_TEILSPEICHERUNG: "true", CENTRIC_TEILPUT_INKREMENTELL: "true" }]]).filter(([st]) => (MESS_STAENDE ? MESS_STAENDE.includes(st) : st !== "c"))) {
+    ["fenster-c", { CENTRIC_TEILSPEICHERUNG: "true", CENTRIC_BESTAND_FENSTER: "true", CENTRIC_TEILPUT_INKREMENTELL: "true" }],
+    ["c", { CENTRIC_TEILSPEICHERUNG: "true", CENTRIC_TEILPUT_INKREMENTELL: "true" }]]).filter(([st]) => (MESS_STAENDE ? MESS_STAENDE.includes(st) : st !== "c" && st !== "fenster-c"))) {
     const ort0 = path.join(wurzel, stand);
     await cp(path.join(wurzel, "saat"), ort0, { recursive: true });
     let srv, log = "";
@@ -1011,7 +1012,7 @@ export async function serverMessen(n, anzahlMonate) {
       e.leerlaufMB = await rss("VmRSS");
       const get = (s, q = "") => anfrage(`/api/bestand${q}`, { token: s.token });
       let g = null;
-      if (stand === "fenster") {
+      if (stand === "fenster" || stand === "fenster-c") {
         const v = fensterVorgabe(HEUTE);
         await schritt("lesenFenster", async () => { const l = []; for (let i = 0; i < 3; i++) l.push(await get(leitung, `?von=${v.von}&bis=${v.bis}`)); return kurz(l); });
         await schritt("lesenKomplett", async () => {
@@ -1059,7 +1060,7 @@ export async function serverMessen(n, anzahlMonate) {
       /* Gleichzeitige Nutzer: erst 20 stempeln, dann 5/10/20/30 Beschäftigte und 3 bzw. 10 Leitungsansichten zugleich
          (nach einem Absturz startet der Server vor dem nächsten Schritt neu). */
       const stempeln = MESS_M1M2 ? 50 : 20;
-      if (stand !== "fenster") await schritt(`stempel${stempeln}gleichzeitig`, async () => { const l = await Promise.all(ma.slice(0, stempeln).map((s) =>
+      if (stand !== "fenster" && stand !== "fenster-c") await schritt(`stempel${stempeln}gleichzeitig`, async () => { const l = await Promise.all(ma.slice(0, stempeln).map((s) =>
         anfrage("/api/stempeln", { methode: "POST", token: s.token, rumpf: { art: "start", lat: ort.lat, lon: ort.lon, accuracy: 20 } })));
         return { ...kurz(l), haltMs: haltAbstand(l) }; });
       if (MESS_M1M2) continue;

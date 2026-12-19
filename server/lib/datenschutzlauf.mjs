@@ -234,6 +234,8 @@ async function lauf(store, { jetzt, spur, modus, vermerk, regeln }) {
               vermerk.zurueckgehalten.push({ raum, betrieb: m.id, moduldaten: plan.moduldatenZurueckgehalten, modulprotokoll: plan.modulprotokollZurueckgehalten });
             /* W200 (A-8): Übergaben und Dienstbuch an der vorläufigen Regel AUFB-UEBERGABE-01 — nur die Zahl. */
             if (plan.uebergabenZurueckgehalten) vermerk.zurueckgehalten.push({ raum, betrieb: m.id, uebergaben: plan.uebergabenZurueckgehalten });
+            /* W200 (A-8): Lohnunterlagen an der vorläufigen Regel AUFB-LOHN-01 — nur die Zahl. */
+            if (plan.lohnunterlagenZurueckgehalten) vermerk.zurueckgehalten.push({ raum, betrieb: m.id, lohnunterlagen: plan.lohnunterlagenZurueckgehalten });
             if (plan.gesamt === 0) { mandanten.push(m); continue; }
             if (!loeschen) {
               const text = berichtstext(plan);
