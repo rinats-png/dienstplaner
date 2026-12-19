@@ -211,6 +211,21 @@ export function istStunden(m, p, ym) {
     const fm = eingefrorenerMonat(m, p, ym);
     /* Kennzeichen „Arbeitszeitverteilung ungeklärt“ (2026-12-12) nur, wo es Tage gibt — sonst bleibt das Ergebnis wie bisher. */
     const vo = /** @type {any} */ (verteilungOffen ? { verteilungOffen } : {});
+    if (fm && Array.isArray(fm.z)) { nacht = Number(fm.z[0]) || 0; naechte = Number(fm.nn) || 0; }
+    /* Schema 3 (WP-16, Nachtrag dritter Review N-d): die Summen wie zum Abschluss gerechnet — eine spätere Änderung an
+       Anrechnungsfaktor, Entgeltstatus oder kontoModus ändert den abgeschlossenen Monat nicht. */
+    if (fm && Number.isFinite(fm.g) && Number.isFinite(fm.gg) && Number.isFinite(fm.ig)) {
+      if (Number.isFinite(fm.bereitschaftArbeitszeit)) vo.bereitschaftArbeitszeit = fm.bereitschaftArbeitszeit;
+      if (Number.isFinite(fm.bereitschaftUngeklaert) && fm.bereitschaftUngeklaert > 0) vo.bereitschaftUngeklaert = fm.bereitschaftUngeklaert;
+      if (typeof fm.bereitschaftKontoModus === "string" && fm.bereitschaftKontoModus !== "aus") {
+        if (Number.isFinite(fm.bereitschaftKonto)) vo.bereitschaftKonto = fm.bereitschaftKonto;
+        vo.bereitschaftKontoModus = fm.bereitschaftKontoModus;
+        if (Number.isFinite(fm.bereitschaftOhneGrundlage) && fm.bereitschaftOhneGrundlage > 0)
+          vo.bereitschaftKontoOhneGrundlage = fm.bereitschaftOhneGrundlage;
+      }
+      return { ...vo, geleistet: fm.g, gutgeschrieben: fm.gg, gesamt: fm.ig, nacht: Math.round(nacht * 100) / 100, dienste, naechte, erfasst, ungeklaert,
+        zurPruefung: pruefFaelle, ungeplant: ungeplantTage };
+    }
     /* Bereitschaft (Modul bereitschaftsdienst, W20): Arbeitszeit der Bereitschaft im Monat als eigene Angabe NEBEN dem Ist.
        Bei kontoModus „aus“ (Vorgabe) bleibt gesamt/geleistet unverändert. Bei „arbeitszeit“ oder „faktor“ (mit E-3-Grundlage)
        fließen die bewerteten Bereitschaftsminuten in geleistet und gesamt ein (offener Monat; abgeschlossener Monat bleibt eingefroren). */
@@ -226,12 +241,6 @@ export function istStunden(m, p, ym) {
       vo.bereitschaftKontoModus = bk.modus;
       if (bk.ohneGrundlage) vo.bereitschaftKontoOhneGrundlage = bk.ohneGrundlage;
     }
-    if (fm && Array.isArray(fm.z)) { nacht = Number(fm.z[0]) || 0; naechte = Number(fm.nn) || 0; }
-    /* Schema 3 (WP-16, Nachtrag dritter Review N-d): die Summen wie zum Abschluss gerechnet — eine spätere Änderung an
-       Anrechnungsfaktor oder Entgeltstatus (Code-Konstanten) ändert den abgeschlossenen Monat nicht. */
-    if (fm && Number.isFinite(fm.g) && Number.isFinite(fm.gg) && Number.isFinite(fm.ig))
-      return { ...vo, geleistet: fm.g, gutgeschrieben: fm.gg, gesamt: fm.ig, nacht: Math.round(nacht * 100) / 100, dienste, naechte, erfasst, ungeklaert,
-        zurPruefung: pruefFaelle, ungeplant: ungeplantTage };
     g += bkMin / 60;
     return { ...vo, geleistet: Math.round(g * 100) / 100, gutgeschrieben: Math.round(gg * 100) / 100,
       gesamt: Math.round((g + gg) * 100) / 100, nacht: Math.round(nacht * 100) / 100, dienste, naechte, erfasst, ungeklaert, zurPruefung: pruefFaelle, ungeplant: ungeplantTage };

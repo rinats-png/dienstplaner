@@ -189,13 +189,16 @@ export function GrenzeEinstellung({ m, mod, k, schema, e, liste, darfAendern, se
   const feld = (x) => (ev) => setF((y) => ({ ...y, [x]: ev.target.value }));
   const stand = betrieblicheGrenzeStand(m, mod.id, k, heuteTag(), liste);
   const gs = schema.grundlage;
+  const einheit = gs.einheit || "h";
+  const maxWert = typeof gs.gesetzMax === "number" ? gs.gesetzMax : schema.max;
+  const feldLabel = einheit === "h" ? "Grenze in Stunden" : `Wert in ${einheit}`;
   const t = f.wert.trim().replace(",", ".");
   const wert = /^\d+(?:\.\d+)?$/.test(t) ? Number(t) : NaN;
   const grundlage = { art: f.art, bezeichnung: f.bezeichnung.trim(), fundstelle: f.fundstelle.trim(), gueltigVon: f.gueltigVon,
     ...(f.gueltigBis ? { gueltigBis: f.gueltigBis } : {}) };
   const basis = e && typeof e === "object" ? e : { an: false };
   const neu = { ...basis, parameter: { ...(basis.parameter || {}), [k]: wert }, grundlagen: { ...(basis.grundlagen || {}), [k]: grundlage } };
-  const fehler = !t ? "Grenze in Stunden fehlt." : Number.isNaN(wert) || !(wert > 0) ? "Grenze in Stunden: eine Zahl größer 0." : pruefeModulEinstellung(mod.id, neu, liste);
+  const fehler = !t ? `${feldLabel} fehlt.` : Number.isNaN(wert) || !(wert > 0) ? `${feldLabel}: eine Zahl größer 0.` : pruefeModulEinstellung(mod.id, neu, liste);
   const entfernen = () => {
     const { [k]: _w, ...parameter } = basis.parameter || {}; void _w;
     const { [k]: _g, ...grundlagen } = basis.grundlagen || {}; void _g;
@@ -207,17 +210,18 @@ export function GrenzeEinstellung({ m, mod, k, schema, e, liste, darfAendern, se
     <section aria-label={gs.bezeichnung} style={{ ...RAHMEN, marginTop: 8, display: "grid", gap: 6 }}>
       <h4 style={{ margin: 0, fontSize: 14 }}>{gs.bezeichnung}</h4>
       <p style={{ margin: 0 }}>
-        {stand.zustand === "keine" && "Keine betriebliche Grenze eingetragen — keine Prüfung."}
-        {stand.zustand === "wirksam" && `${zahlText(stand.wert)} h · ${grenzeText(stand.grundlage)}, ${grundlageGueltigText(stand.grundlage)}.`}
-        {stand.zustand === "ausserhalb" && `${zahlText(stand.wert)} h · ${grenzeText(stand.grundlage)}, ${grundlageGueltigText(stand.grundlage)} — gilt heute nicht, nicht geprüft.`}
+        {stand.zustand === "keine" && (einheit === "h" ? "Keine betriebliche Grenze eingetragen — keine Prüfung." : `Keine Abweichung eingetragen (Vorgabe: ${zahlText(schema.standard)}).`)}
+        {stand.zustand === "wirksam" && `${zahlText(stand.wert)} ${einheit} · ${grenzeText(stand.grundlage)}, ${grundlageGueltigText(stand.grundlage)}.`}
+        {stand.zustand === "ausserhalb" && `${zahlText(stand.wert)} ${einheit} · ${grenzeText(stand.grundlage)}, ${grundlageGueltigText(stand.grundlage)} — gilt heute nicht, nicht geprüft.`}
         {(stand.zustand === "ohneGrundlage" || stand.zustand === "ueberGesetz") && grenzeNichtWirksamText(stand, heuteTag())}
       </p>
       {gs.nichtGeprueft && <p style={{ margin: 0 }}><strong>Wird erfasst, aber noch nicht geprüft:</strong> CENTRIC meldet eine Überschreitung derzeit nirgends.</p>}
-      <p style={{ margin: 0 }}>Ohne Grundlage gilt keine betriebliche Grenze. Das gesetzliche Schutzniveau darf nicht unterschritten werden: {gs.gesetzText}.
-        Die gesetzlichen Prüfungen der Arbeitszeit bleiben unverändert.</p>
+      <p style={{ margin: 0 }}>{gs.gesetzText
+        ? `Ohne Grundlage gilt keine betriebliche Grenze. Das gesetzliche Schutzniveau darf nicht unterschritten werden: ${gs.gesetzText}. Die gesetzlichen Prüfungen der Arbeitszeit bleiben unverändert.`
+        : `Ohne Grundlage gilt keine betriebliche Abweichung.${schema.text ? ` ${schema.text}` : ""}`}</p>
       {darfAendern && (
         <div style={{ display: "grid", gap: 6 }}>
-          <label style={FELD}>Grenze in Stunden (höchstens {zahlText(gs.gesetzMax)})
+          <label style={FELD}>{feldLabel}{typeof maxWert === "number" ? ` (höchstens ${zahlText(maxWert)})` : ""}
             <input id={`${id}-wert`} value={f.wert} inputMode="decimal" onChange={feld("wert")} style={EINGABE} /></label>
           <label style={FELD}>Art der Grundlage<select value={f.art} onChange={feld("art")} style={EINGABE}>
             {Object.entries(GRENZE_GRUNDLAGE_ARTEN).map(([w, n]) => <option key={w} value={w}>{n}</option>)}</select></label>
@@ -261,13 +265,15 @@ export function AuswahlGrenzeEinstellung({ m, mod, k, schema, e, liste, darfAend
   const { [k]: _gAlt, ...grundlagenOhne } = basis.grundlagen || {}; void _gAlt;
   const neuGrundlagen = weichtAb ? { ...grundlagenOhne, [k]: grundlage } : grundlagenOhne;
   const { parameter: _pAlt, grundlagen: _ggAlt, ...basisRest } = basis; void _pAlt; void _ggAlt;
+  const hatGrundlageAlt = !!(basis.grundlagen && typeof basis.grundlagen === "object" && Object.prototype.hasOwnProperty.call(basis.grundlagen, k));
   const neu = { ...basisRest, parameter: { ...(basis.parameter || {}), [k]: f.wert },
-    ...(Object.keys(neuGrundlagen).length ? { grundlagen: neuGrundlagen } : {}) };
+    ...(Object.keys(neuGrundlagen).length || hatGrundlageAlt ? { grundlagen: neuGrundlagen } : {}) };
   const fehler = pruefeModulEinstellung(mod.id, neu, liste);
   const entfernen = () => {
     const { [k]: _w, ...parameter } = basis.parameter || {}; void _w;
-    setze(mod.id, { ...basisRest, ...(Object.keys(parameter).length ? { parameter } : {}),
-      ...(Object.keys(grundlagenOhne).length ? { grundlagen: grundlagenOhne } : {}) });
+    setze(mod.id, { ...basisRest,
+      ...(Object.keys(parameter).length || wertGespeichert !== undefined ? { parameter } : {}),
+      ...(Object.keys(grundlagenOhne).length || gespeichert !== undefined ? { grundlagen: grundlagenOhne } : {}) });
   };
   const id = `auswahl-${mod.id}-${k}`;
   const aktuellerWert = stand.wert !== undefined ? String(stand.wert) : (typeof wertGespeichert === "string" ? wertGespeichert : String(standard));
