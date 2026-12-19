@@ -426,7 +426,7 @@ function Preise({ onZurueck, onStarten }) {
 
       {/* SELBSTSTART-1: Knopf und Zusage nur, wenn der Server den Selbststart anbietet (onStarten ist sonst null). */}
       {onStarten && (<>
-      <button className="v4-knopf-primaer" onClick={onStarten}
+      <button onClick={onStarten} className="v4-knopf-primaer"
         style={{ width: "100%", padding: 15, fontSize: 15.5, fontWeight: 600, borderRadius: "var(--v4-r-pille)",
           borderStyle: "solid", borderWidth: 1, fontFamily: "inherit",
           cursor: "pointer", marginBottom: 14 }}>
@@ -552,7 +552,7 @@ function SelbstStarten({ onZurueck, onFertig }) {
           : "Du hast keine E-Mail-Adresse angegeben: Melde dich, wenn es passt."}
       </div>
 
-      <button className="v4-knopf-primaer" onClick={() => onFertig(fertig.zugaenge[0].code)}
+      <button onClick={() => onFertig(fertig.zugaenge[0].code)} className="v4-knopf-primaer"
         style={{ width: "100%", padding: 15, fontSize: 15.5, fontWeight: 600, borderRadius: "var(--v4-r-pille)",
           borderStyle: "solid", borderWidth: 1, fontFamily: "inherit",
           cursor: "pointer" }}>
@@ -590,7 +590,7 @@ function SelbstStarten({ onZurueck, onFertig }) {
         <div>
           <label htmlFor="betrieb-name" style={{ display: "block", fontSize: 12.5, fontWeight: 600,
             color: C.dim, marginBottom: 7 }}>Wie heißt dein Betrieb?</label>
-          <input className="v4-feld-eingabe" id="betrieb-name" value={name} autoFocus onChange={(e) => setName(e.target.value)}
+          <input id="betrieb-name" className="v4-feld-eingabe" value={name} autoFocus onChange={(e) => setName(e.target.value)}
             placeholder="z. B. Nordwacht Sicherheitsdienste"
             style={{ width: "100%", padding: "13px 15px", fontSize: 16, borderRadius: "var(--v4-r-mittel)",
               border: `1px solid ${C.steuer}`, fontFamily: "inherit", boxSizing: "border-box",
@@ -648,7 +648,7 @@ function SelbstStarten({ onZurueck, onFertig }) {
         <div>
           <label htmlFor="betrieb-email" style={{ display: "block", fontSize: 12.5, fontWeight: 600,
             color: C.dim, marginBottom: 7 }}>E-Mail (freiwillig)</label>
-          <input className="v4-feld-eingabe" id="betrieb-email" type="email" value={email} onChange={(e) => setEmail(e.target.value)}
+          <input id="betrieb-email" className="v4-feld-eingabe" type="email" value={email} onChange={(e) => setEmail(e.target.value)}
             placeholder="damit wir dich erreichen können"
             style={{ width: "100%", padding: "13px 15px", fontSize: 16, borderRadius: "var(--v4-r-mittel)",
               border: `1px solid ${C.steuer}`, fontFamily: "inherit", boxSizing: "border-box",
@@ -663,7 +663,7 @@ function SelbstStarten({ onZurueck, onFertig }) {
             background: C.dangerLight, color: C.danger, fontSize: 13.5, lineHeight: 1.5 }}>
             {fehler}</div>)}
 
-        <button className="v4-knopf-primaer" onClick={starten} disabled={!name.trim() || !branche || laeuft}
+        <button onClick={starten} className="v4-knopf-primaer" disabled={!name.trim() || !branche || laeuft}
           style={{ width: "100%", padding: 15, fontSize: 15.5, fontWeight: 600, borderRadius: "var(--v4-r-pille)",
             borderStyle: "solid", borderWidth: 1, fontFamily: "inherit",
             cursor: name.trim() && branche && !laeuft ? "pointer" : "default" }}>
@@ -860,7 +860,7 @@ function Einstieg() {
                 in einer Viertelstunde steht deine erste Schichtfolge.
               </p>
               {selbstOffen ? (<>
-              <button className="v4-knopf-primaer" onClick={() => setSelbst(true)}
+              <button onClick={() => setSelbst(true)} className="v4-knopf-primaer"
                 style={{ width: "100%", padding: 14, fontSize: 15.5, fontWeight: 600,
                   borderRadius: "var(--v4-r-pille)", borderStyle: "solid", borderWidth: 1,
                   fontFamily: "inherit", cursor: "pointer" }}>
@@ -956,7 +956,7 @@ function Einstieg() {
                   {SITZUNGSENDE_BEIM_START}</p>)}
               <label htmlFor="code" style={{ display: "block", fontSize: 12.5, fontWeight: 600,
                 color: C.dim, marginBottom: 7 }}>Zugangscode</label>
-              <input className="v4-feld-eingabe" id="code" {...CODEFELD} value={code} autoFocus autoCapitalize="characters"
+              <input id="code" className="v4-feld-eingabe" {...CODEFELD} value={code} autoFocus autoCapitalize="characters"
                 aria-describedby={SITZUNGSENDE_BEIM_START ? "sitzungsende-hinweis" : undefined}
                 onChange={(e) => setCode(e.target.value.toUpperCase())}
                 onKeyDown={(e) => e.key === "Enter" && !e.nativeEvent.isComposing && e.keyCode !== 229 && senden()}
@@ -976,7 +976,7 @@ function Einstieg() {
                 <div role="alert" style={{ display: "flex", gap: 8, marginTop: 10, fontSize: 13,
                   color: C.danger, lineHeight: 1.45 }}>
                   <span style={{ display: "flex", flexShrink: 0, marginTop: 1 }}><Icon n="warnung" size={16} /></span><span>{fehler}</span></div>)}
-              <button className="v4-knopf-primaer" onClick={senden} disabled={!code.trim() || laeuft}
+              <button onClick={senden} className="v4-knopf-primaer" disabled={!code.trim() || laeuft}
                 style={{ width: "100%", marginTop: 22, padding: 14, fontSize: 15, fontWeight: 600,
                   borderRadius: "var(--v4-r-pille)", borderStyle: "solid", borderWidth: 1, fontFamily: "inherit",
                   cursor: code.trim() && !laeuft ? "pointer" : "default" }}>
