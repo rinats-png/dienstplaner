@@ -107,10 +107,11 @@ export function bauePflegeBestand(anzahlMA) {
     });
   }
 
-  /* Schwellwerte so gewählt, dass reale Hinweise (verletzt) entstehen und in die Prüfsumme eingehen. */
+  /* Schwellwerte so gewählt, dass reale Hinweise (verletzt) entstehen und in die Prüfsumme eingehen.
+     Deckel max: 200 aus server/lib/branchenmodule.mjs, damit 1000/5000 MA keinen Early-Return auf min=0 auslösen. */
   const schichtGroesse = Math.ceil(anzahlMA / dienstarten.length);
-  const mindestFachkraefte = Math.max(2, Math.floor(schichtGroesse * 0.45));
-  const mindestPflegekraefte = Math.max(4, Math.floor(schichtGroesse * 0.78));
+  const mindestFachkraefte = Math.min(200, Math.max(2, Math.floor(schichtGroesse * 0.45)));
+  const mindestPflegekraefte = Math.min(200, Math.max(4, Math.floor(schichtGroesse * 0.78)));
 
   const mandant = {
     id: `bench-${anzahlMA}`,
@@ -151,6 +152,7 @@ export function argLesen(argv) {
   const cfg = {
     ziel: STANDARD_WURZEL,
     label: "lokal",
+    modul: "pflegequal",
     stufen: STANDARD_STUFEN,
     tage: STANDARD_TAGE,
     vergleich: null,
@@ -162,6 +164,7 @@ export function argLesen(argv) {
     const a = argv[i];
     if (a === "--ziel" && argv[i + 1]) cfg.ziel = path.resolve(argv[++i]);
     else if (a === "--label" && argv[i + 1]) cfg.label = argv[++i];
+    else if (a === "--modul" && argv[i + 1]) cfg.modul = argv[++i];
     else if (a === "--stufen" && argv[i + 1]) {
       cfg.stufen = argv[++i].split(",").map((s) => Number(s.trim())).filter((n) => Number.isInteger(n) && n > 0);
     } else if (a === "--tage" && argv[i + 1]) {
@@ -175,12 +178,108 @@ export function argLesen(argv) {
 }
 
 /** Lädt die zu messenden Module dynamisch aus dem angegebenen Worktree. */
-async function ladeZielModule(zielPfad) {
-  const pf = await import(pathToFileURL(path.join(zielPfad, "server/lib/modul-pflegequal.mjs")).href);
+async function ladeZielModule(zielPfad, modul = "pflegequal") {
   const bm = await import(pathToFileURL(path.join(zielPfad, "server/lib/branchenmodule.mjs")).href);
+  if (modul === "bereitschaft") {
+    const bd = await import(pathToFileURL(path.join(zielPfad, "server/lib/modul-bereitschaftsdienst.mjs")).href);
+    const aktiv = bm.BRANCHENMODULE.map((x) => (x.id === "bereitschaftsdienst" ? { ...x, status: "vorlaeufig" } : x));
+    return {
+      modul,
+      bereitschaftWochenBefunde: bd.bereitschaftWochenBefunde,
+      aktiv,
+    };
+  }
+  const pf = await import(pathToFileURL(path.join(zielPfad, "server/lib/modul-pflegequal.mjs")).href);
   const rb = await import(pathToFileURL(path.join(zielPfad, "server/lib/regelbaukasten.mjs")).href);
   const aktiv = bm.BRANCHENMODULE.map((x) => (x.id === "pflegequal" ? { ...x, status: "vorlaeufig" } : x));
-  return { pflegequalBefunde: pf.pflegequalBefunde, auswerten: rb.pruefeRegel, aktiv };
+  return { modul: "pflegequal", pflegequalBefunde: pf.pflegequalBefunde, auswerten: rb.pruefeRegel, aktiv };
+}
+
+/** Deterministischer synthetischer Bereitschaftsbetrieb mit N Mitarbeitenden und T Tagen. */
+export function baueBereitschaftBestand(anzahlMA, anzahlTage = 31) {
+  const rand = prng(20261219 + anzahlMA * 17 + anzahlTage);
+  const stufen = [
+    { id: "bd-1", name: "Stufe I", art: "bereitschaft", faktor: 0.25, quelle: "TV-Referenz (synthetisch)" },
+    { id: "bd-2", name: "Stufe II", art: "bereitschaft", faktor: 0.4, quelle: "TV-Referenz (synthetisch)" },
+    { id: "rb-1", name: "Rufbereitschaft", art: "rufbereitschaft", faktor: 0.125, quelle: "TV-Referenz (synthetisch)" },
+  ];
+  const bereitschaft = {};
+  const personenIds = [];
+  for (let i = 0; i < anzahlMA; i++) {
+    const pid = `p-${String(i + 1).padStart(5, "0")}`;
+    personenIds.push(pid);
+    for (let t = 0; t < anzahlTage; t++) {
+      if ((i + t) % 2 !== 0) continue; // ~50 % der Tage mit Bereitschaftsdienst
+      const tag = datumFuerTag(t);
+      const stufe = stufen[(i + t) % stufen.length].id;
+      const inanspr = rand() < 0.7 ? [{ von: "20:00", bis: "22:30" }] : [{ von: "22:00", bis: "01:30" }];
+      bereitschaft[`${pid}|${tag}`] = { stufe, beginn: "18:00", ende: "06:00", inanspruchnahmen: inanspr };
+    }
+  }
+  const mandant = {
+    id: `bench-bd-${anzahlMA}`,
+    pakete: ["klinik"],
+    bereitschaftStufen: stufen,
+    bereitschaft,
+    einstellungen: {
+      branchenmodule: {
+        bereitschaftsdienst: {
+          an: true,
+          parameter: {
+            hoechstArbeitszeitStunden: 48,
+            hoechstArbeitszeitGrundlage: "TV-Referenz (synthetisch)",
+          },
+        },
+      },
+    },
+  };
+  return { mandant, personenIds };
+}
+
+/** Führt eine einzelne Messung für Bereitschaftsdienst aus. */
+export function messeBereitschaftLauf(moduleApi, anzahlMA, anzahlTage) {
+  const { bereitschaftWochenBefunde, aktiv } = moduleApi;
+  const { mandant, personenIds } = baueBereitschaftBestand(anzahlMA, anzahlTage);
+  const von = "2026-12-01";
+  const bis = datumFuerTag(Math.min(30, anzahlTage - 1));
+  const regulaerMinuten = () => 38 * 60;
+
+  /* Warmup */
+  bereitschaftWochenBefunde(mandant, { module: aktiv, personId: personenIds[0], von, bis, regulaerMinuten });
+
+  const ergebnisse = [];
+  const memStart = process.memoryUsage();
+  const cpuStart = process.cpuUsage();
+  const tStart = performance.now();
+
+  for (const pid of personenIds) {
+    const res = bereitschaftWochenBefunde(mandant, { module: aktiv, personId: pid, von, bis, regulaerMinuten });
+    for (const r of res) {
+      ergebnisse.push({ personId: r.personId, montag: r.montag, zustand: r.zustand, minuten: r.minuten, grenze: r.grenze });
+    }
+  }
+
+  const wandMs = performance.now() - tStart;
+  const cpuDiff = process.cpuUsage(cpuStart);
+  const memEnd = process.memoryUsage();
+
+  ergebnisse.sort((a, b) => a.personId.localeCompare(b.personId) || a.montag.localeCompare(b.montag));
+  const kanonisch = kanonischJson(ergebnisse);
+  return {
+    mitarbeiter: anzahlMA,
+    tage: anzahlTage,
+    aufrufe: personenIds.length,
+    wandMs: runde(wandMs, 3),
+    cpuUserUs: cpuDiff.user,
+    cpuSystemUs: cpuDiff.system,
+    rssMb: runde(Math.max(memStart.rss, memEnd.rss) / (1024 * 1024), 2),
+    heapUsedMb: runde(Math.max(memStart.heapUsed, memEnd.heapUsed) / (1024 * 1024), 2),
+    befundeAnzahl: ergebnisse.length,
+    jsonBytes: Buffer.byteLength(kanonisch, "utf8"),
+    sha256: sha256(kanonisch),
+    schaetzung: false,
+    hinweis: null,
+  };
 }
 
 /** Führt eine einzelne Messung exakt für (anzahlMA, anzahlTage) aus. */
@@ -263,7 +362,9 @@ export function messeLauf(moduleApi, anzahlMA, anzahlTage) {
 
 /** Erstellt den kompletten Bericht (ggf. mit Vergleich gegen Baseline JSON). */
 export async function benchmarkAusfuehren(cfg) {
-  const moduleApi = await ladeZielModule(cfg.ziel);
+  const modul = cfg.modul || "pflegequal";
+  const moduleApi = await ladeZielModule(cfg.ziel, modul);
+  const laufFn = modul === "bereitschaft" ? messeBereitschaftLauf : messeLauf;
   const messungen = [];
 
   for (const ma of cfg.stufen) {
@@ -287,7 +388,7 @@ export async function benchmarkAusfuehren(cfg) {
         });
         continue;
       }
-      const m = messeLauf(moduleApi, ma, tage);
+      const m = laufFn(moduleApi, ma, tage);
       if (tage === 1) eintagReferenz = m;
       messungen.push(m);
     }
@@ -319,6 +420,7 @@ export async function benchmarkAusfuehren(cfg) {
   return {
     schemaVersion: 1,
     zeitpunkt: new Date().toISOString(),
+    modul,
     label: cfg.label,
     ziel: cfg.ziel,
     commit: gitCommitKurz(cfg.ziel),
@@ -336,8 +438,9 @@ export async function benchmarkAusfuehren(cfg) {
 
 /** Formatiert den Bericht als lesbares Markdown. */
 export function berichtAlsMarkdown(bericht) {
+  const titel = bericht.modul === "bereitschaft" ? "Bereitschaftsdienst" : "Pflegequalifikation";
   const zeilen = [
-    `# Performance-Referenzwerte: Pflegequalifikation (${bericht.label})`,
+    `# Performance-Referenzwerte: ${titel} (${bericht.label})`,
     "",
     `- **Commit:** \`${bericht.commit}\``,
     `- **Zeitpunkt:** \`${bericht.zeitpunkt}\``,
