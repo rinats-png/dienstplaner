@@ -32,9 +32,9 @@ const SCROLL_AUSNAHMEN = scrollAusnahmenLaden();
 const PFLICHT = ["impressum.html", "datenschutz.html", "agb.html", "barrierefreiheit.html"];
 const ERLAUBTE_EXTERNE_HOSTS = new Set(["app.centric-dienstplanung.de", "centric-dienstplanung.de"]);
 
-/* Die Seitenliste ist fest (15 Seiten, Stand V3). Kommt eine Seite dazu oder fällt eine weg, schlägt "Dateiliste" fehl
+/* Die Seitenliste ist fest (16 Seiten: 15 des Kandidaten und die Beispielseite demo.html, Crystal 1.5). Kommt eine Seite dazu oder fällt eine weg, schlägt "Dateiliste" fehl
    und die Liste wird bewusst angepasst; so braucht das Laden der Spec keinen Bau (Playwright lädt sie in jedem Prozess). */
-const SEITEN = ["404.html", "agb.html", "barrierefreiheit.html", "branchen.html", "datenschutz.html", "faq.html", "funktionen.html",
+const SEITEN = ["404.html", "agb.html", "barrierefreiheit.html", "branchen.html", "datenschutz.html", "demo.html", "faq.html", "funktionen.html",
   "impressum.html", "index.html", "kontakt.html", "preise.html", "sicherheit.html", "ueber-uns.html", "wissen-rotation.html", "wissen.html"];
 const PY = pythonFinden();
 const MODUS = bauModus(PY);
@@ -58,10 +58,10 @@ test.afterAll(async () => {
 });
 
 test.describe("Website-Prüfsatz: Bestand", () => {
-  test("Dateiliste und sitemap.xml stimmen überein (außer 404.html)", () => {
+  test("Dateiliste und sitemap.xml stimmen überein (außer 404.html und der Beispielseite demo.html, beide noindex)", () => {
     const karte = sitemapSeiten(wurzel);
     expect(seitenDateien(wurzel), "Dateiliste des Baus = feste Liste der Spec").toEqual(SEITEN);
-    expect(SEITEN.filter((s) => !karte.includes(s)), "Seiten ohne Eintrag in sitemap.xml").toEqual(["404.html"]);
+    expect(SEITEN.filter((s) => !karte.includes(s)), "Seiten ohne Eintrag in sitemap.xml").toEqual(["404.html", "demo.html"]);
     expect(karte.filter((s) => !SEITEN.includes(s)), "sitemap.xml nennt fehlende Seiten").toEqual([]);
   });
 
@@ -269,7 +269,8 @@ test("Hell/Dunkel V4: System bestimmt, feste Wahl hat Vorrang und bleibt gemerkt
   expect(css, "style.css kennt prefers-color-scheme").toMatch(/prefers-color-scheme:dark/);
   const HELL = rgb(V4_FARBEN.hell.bg);
   const DUNKEL = rgb(V4_FARBEN.dunkel.bg);
-  const grund = () => page.evaluate(() => getComputedStyle(document.body).backgroundColor);
+  /* Crystal 1.5: Die Seitenfarbe liegt auf html (body ist durchsichtig, damit der gezeichnete Hintergrund dahinter liegt). */
+  const grund = () => page.evaluate(() => getComputedStyle(document.documentElement).backgroundColor);
   await page.emulateMedia({ colorScheme: "light" });
   /* Genau eine Wortmarke im Kopf sichtbar: die dunkle auf hellem Grund, die helle auf dunklem. */
   const wortmarke = () => page.evaluate(() => [...document.querySelectorAll(".kopf .wm")]

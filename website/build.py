@@ -537,50 +537,173 @@ MONATE = ["Januar", "Februar", "März", "April", "Mai", "Juni", "Juli",
           "August", "September", "Oktober", "November", "Dezember"]
 
 
-WELLE = 9000        # Dauer der Helligkeitswelle in Millisekunden
+# ── Crystal-Bausteine: Wochenplan, Zyklusleiste, Besetzung, Anträge (Beispieldaten) ────────────────────────────
+# Alle Zahlen sind Beispieldaten und als solche gekennzeichnet; die Schichtfolge rechnet dieselbe Arithmetik wie die
+# Anwendung (Zyklus 24 Tage, sechs Gruppen, Versatz vier Tage, Epoche 2026-01-01). Das Skript (assets/site.js) rechnet
+# dieselben Tage nach, wenn die Woche gewechselt wird; ohne Skript steht die Woche über Silvester fertig im HTML.
+
+IKONEN = {
+    "kalender": '<rect x="3" y="5" width="18" height="16" rx="3"/><path d="M7 3v4m10-4v4M3 10h18M8 14h2m4 0h2m-8 3h2"/>',
+    "zurueck": '<path d="m15 6-6 6 6 6"/>',
+    "weiter": '<path d="m9 6 6 6-6 6"/>',
+    "pfeil": '<path d="M4 12h16m-7-7 7 7-7 7"/>',
+    "rotation": '<path d="M3 10a9 9 0 0 1 15-5l3 3m0-5v5h-5m5 6a9 9 0 0 1-15 5l-3-3m0 5v-5h5"/>',
+    "team": '<circle cx="9" cy="8" r="3.5"/><path d="M2.5 20v-1a6.5 5 0 0 1 13 0v1M16 5a3.5 3.5 0 0 1 0 6.5M18 15a5 5 0 0 1 3.5 5"/>',
+    "antrag": '<rect x="5" y="4.5" width="14" height="17" rx="2.5"/><rect x="9" y="2.5" width="6" height="4" rx="1"/><path d="m9 14 2 2 4-5"/>',
+    "haken": '<path d="m5 12 4 4L19 6"/>',
+    "warnung": '<path d="M12 3 2.5 20h19L12 3Z"/><path d="M12 10v4m0 3v.2"/>',
+}
 
 
-def plan_zellen(start, spalten):
-    """Die laufenden Spalten: Tagesköpfe und darunter sechs Gruppenzeilen.
-
-    Die Phase der Helligkeitswelle hängt am absoluten Tag, nicht an der
-    Spalte. Deshalb behält eine Marke ihren Takt, während der Plan unter ihr
-    nach links rückt — die Welle wandert mit dem Plan statt mit dem Bild.
-    """
-    o = []
-    for i in range(spalten):
-        d = start + datetime.timedelta(days=i)
-        we = " we" if d.weekday() >= 5 else ""
-        o.append(f'<span class="p-tag{we}" style="--i:{i}">'
-                 f'<i>{WOCHENTAG[d.weekday()]}</i><b>{d.day:02d}</b></span>')
-    for g in range(GROUPS):
-        for i in range(spalten):
-            tag = (start - EPOCHE).days + i
-            st = CYCLE[(tag - g * STEP) % 24]
-            ph = (tag * 90 + g * 420) % WELLE
-            o.append(f'<span class="p-z" style="--i:{i}">'
-                     f'<i class="m {KLASSE[st]}" style="--ph:{ph}"></i></span>')
-    return "".join(o)
+def ikone(name, n=20):
+    return (f'<svg width="{n}" height="{n}" aria-hidden="true" focusable="false" viewBox="0 0 24 24" fill="none" '
+            f'stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round">{IKONEN[name]}</svg>')
 
 
-def hero_plan(start=datetime.date(2026, 8, 1), spalten=46):
-    """Der Plan als Instrument: Beschriftung fest, Tage laufen.
+SCHICHT_NAME = {"F": "Frühdienst", "S": "Spätdienst", "N": "Nachtdienst", "-": "Frei"}
+PLAN_GRUPPEN = 6
+PLAN_START = datetime.date(2026, 12, 28)   # Montag; die Woche über Silvester
+KURZ_MONAT = ["Jan.", "Feb.", "März", "Apr.", "Mai", "Juni", "Juli", "Aug.", "Sep.", "Okt.", "Nov.", "Dez."]
 
-    Dieselbe Arithmetik wie in der Anwendung — aus Zyklus und Versatz wird
-    jeder Tag gerechnet. Das Gitter rückt gleichmäßig um je einen Tag nach
-    links und läuft rechts aus dem Bild: der Plan hört nicht auf, er wird
-    nur nicht mehr gezeigt.
-    """
-    marken = "".join(f'<span class="p-lab">G{g + 1}</span>' for g in range(GROUPS))
-    return (f'<div class="plan-buehne frisch" id="p-buehne">'
-            f'<div class="p-marken" aria-hidden="true">'
-            f'<span class="p-ecke"></span>{marken}</div>'
-            f'<div class="p-lauf" tabindex="0" role="group" '
-            f'aria-label="Gerechneter Dienstplan, sechs Gruppen; seitlich scrollbar">'
-            f'<div class="p-gitter" id="p-gitter" '
-            f'style="--spalten:{spalten}">{plan_zellen(start, spalten)}'
-            f'</div></div></div>')
 
+def plan_bereich(start):
+    """Wochenbereich als Text, z. B. „28. Dez. 2026 – 3. Jan. 2027“ (gleich dem Skript)."""
+    ende = start + datetime.timedelta(days=6)
+    if start.month == ende.month and start.year == ende.year:
+        return f"{start.day}. \u2013 {ende.day}. {MONATE[ende.month - 1]} {ende.year}"
+    von = f"{start.day}. {KURZ_MONAT[start.month - 1]}" + ("" if start.year == ende.year else f" {start.year}")
+    return f"{von} \u2013 {ende.day}. {KURZ_MONAT[ende.month - 1]} {ende.year}"
+
+
+def chip(code):
+    zeichen = "\u2013" if code == "-" else code
+    return (f'<span class="chip s{code}" title="{SCHICHT_NAME[code]}"><span aria-hidden="true">'
+            f'{zeichen}</span><b class="sr">{SCHICHT_NAME[code]}</b></span>')
+
+
+def plan_tabelle(start=PLAN_START):
+    tage = [start + datetime.timedelta(days=i) for i in range(7)]
+    kopf = "".join(f'<th scope="col"><span>{WOCHENTAG[d.weekday()]}</span>{d.day}</th>' for d in tage)
+    zeilen = []
+    for g in range(PLAN_GRUPPEN):
+        zellen = "".join(
+            f'<td>{chip(CYCLE[((d - EPOCHE).days - g * STEP) % 24])}</td>' for d in tage)
+        zeilen.append(f'<tr><th scope="row"><i class="g g{g + 1}"></i>Gruppe {g + 1}</th>{zellen}</tr>')
+    return (f'<table aria-label="Beispiel für einen rotierenden Dienstplan, sechs Gruppen">'
+            f'<thead><tr><th scope="col">Gruppe</th>{kopf}</tr></thead><tbody>{"".join(zeilen)}</tbody></table>')
+
+
+def plan_legende():
+    return ('<ul class="legende" aria-label="Legende">' +
+            "".join(f'<li>{chip(c)}{n}</li>' for c, n in (("F", "Früh"), ("S", "Spät"), ("N", "Nacht"), ("-", "Frei"))) +
+            '</ul>')
+
+
+def plan_karte():
+    """Die Karte „Wochenplan“ mit dem Absatz oben rechts (eine der beiden vereinbarten Asymmetrien).
+    Ohne Skript: fertige Woche als Tabelle, ohne Bedienknöpfe; das Skript blendet die Knöpfe ein und formt den Absatz."""
+    sprung = "".join(
+        f'<button type="button" class="btn btn-glas btn-klein" data-sprung="{w}">{t}</button>'
+        for w, t in (("-3650", "−10 Jahre"), ("-28", "−4 Wochen"), ("jahreswechsel", "Zum Jahreswechsel"),
+                     ("28", "+4 Wochen"), ("3650", "+10 Jahre"), ("heute", "Heute")))
+    return f"""<section class="plan formkarte" id="wochenplan" data-plan="{PLAN_START.isoformat()}" aria-label="Wochenplan, Beispieldaten">
+  <div class="platte" aria-hidden="true"></div>
+  <div class="plan-kopf">
+    <span class="medaille">{ikone("kalender", 22)}</span>
+    <div class="plan-titel"><p class="plan-name">Wochenplan</p><p class="plan-bereich" id="plan-bereich" aria-live="polite">{plan_bereich(PLAN_START)}</p></div>
+    <div class="plan-wechsel" hidden>
+      <button type="button" class="rund" data-woche="-1" aria-label="Vorherige Woche">{ikone("zurueck")}</button>
+      <button type="button" class="rund" data-woche="1" aria-label="Nächste Woche">{ikone("weiter")}</button>
+    </div>
+  </div>
+  <div class="plan-tab" id="plan-tab" tabindex="0" role="group" aria-label="Wochenplan, bei Bedarf seitlich scrollbar">{plan_tabelle()}</div>
+  {plan_legende()}
+  <p class="klein plan-hinweis">Beispieldaten, erfunden. Rechenbeispiel: Zyklus 24 Tage, sechs Gruppen, Versatz vier Tage. Die Woche wechselt nur auf Ihre Eingabe.</p>
+  <div class="plan-sprung" role="group" aria-label="Zeitraum wählen" hidden>{sprung}</div>
+</section>"""
+
+
+def zyklusleiste(vorsatz=""):
+    """Der Zyklus von 24 Tagen als Leiste: fünf Tage Früh, zwei frei, fünf Spät, zwei frei, fünf Nacht, fünf frei.
+    Text statt Ring; jede Strecke trägt Zahl und Name, die Farbe unterscheidet nichts allein."""
+    teile = [("F", 5, "Früh"), ("-", 2, "frei"), ("S", 5, "Spät"), ("-", 2, "frei"), ("N", 5, "Nacht"), ("-", 5, "frei")]
+    li = "".join(f'<li class="z{c}" style="--n:{n}"><span>{n} × {t}</span></li>' for c, n, t in teile)
+    return (f'<figure class="zyklus"><ol class="zyklus-leiste" aria-label="Zyklus von 24 Tagen">{li}</ol>'
+            f'<figcaption>{vorsatz}Zyklus von 24 Tagen; sechs Gruppen beginnen je vier Tage später. '
+            f'F steht für Frühdienst, S für Spätdienst und N für Nachtdienst.</figcaption></figure>')
+
+
+# Beispieldaten Besetzung: Standort -> (Früh, Spät, Nacht) als (Ist, Soll)
+BESETZUNG = [("Standort Nord", [(3, 3), (2, 2), (2, 2)]),
+             ("Standort Mitte", [(3, 3), (1, 2), (2, 2)]),
+             ("Standort Süd", [(3, 3), (2, 2), (1, 2)])]
+
+
+def besetzung_karte(demo=False):
+    ist = sum(i for _, z in BESETZUNG for i, _ in z)
+    soll = sum(s for _, z in BESETZUNG for _, s in z)
+    zeilen = []
+    for ort, z in BESETZUNG:
+        zellen = []
+        for (i, s), schicht in zip(z, ("Früh", "Spät", "Nacht")):
+            if i >= s:
+                status = f'<span class="status ok">{ikone("haken", 14)}besetzt</span>'
+            else:
+                status = f'<span class="status kritisch">{ikone("warnung", 14)}unterbesetzt, {s - i} fehlt</span>'
+            zellen.append(f'<td data-label="{schicht}"><span class="zahl">{i} von {s}</span>{status}</td>')
+        luecke = " data-luecke" if any(i < s for i, s in z) else ""
+        zeilen.append(f'<tr{luecke}><th scope="row">{ort}</th>{"".join(zellen)}</tr>')
+    filter_ = ('<p class="besetzung-filter" hidden><label><input type="checkbox" id="nur-luecken"> Nur Standorte mit offenen Plätzen zeigen</label></p>'
+               if demo else "")
+    return f"""<section class="besetzung formkarte" id="besetzung" aria-labelledby="bes-titel">
+  <div class="platte" aria-hidden="true"></div>
+  <h3 id="bes-titel">{ist} von {soll} Plätzen besetzt</h3>
+  <p class="klein">Beispieldaten, erfunden: Dienstag, 29. Dezember 2026, Soll und Ist je Schicht.</p>
+  {filter_}
+  <div class="tabelle-w" tabindex="0" role="group" aria-label="Besetzung, bei Bedarf seitlich scrollbar"><table class="besetzung-tab">
+    <thead><tr><th scope="col">Standort</th><th scope="col">Früh</th><th scope="col">Spät</th><th scope="col">Nacht</th></tr></thead>
+    <tbody>{"".join(zeilen)}</tbody></table></div>
+  <p class="klein">{soll - ist} Plätze sind offen. Eine Unterbesetzung zeigt CENTRIC mit Zahl und Text, nicht nur mit Farbe.</p>
+</section>"""
+
+
+# Beispieldaten Anträge (erfundene Personen): Kurzname, Name, Art und Datum, Text, Hinweis
+ANTRAEGE = [("AB", "Anna Beispiel", "Urlaub · 23.–24. Dez.", "Anna Beispiel beantragt zwei freie Tage am 23. und 24. Dezember.",
+             "Prüfen Sie die verbleibende Besetzung im Frühdienst."),
+            ("BM", "Ben Muster", "Diensttausch · 19. Dez.", "Ben Muster möchte am 19. Dezember den Frühdienst mit Clara Probe tauschen.",
+             "Prüfen Sie vorher Ruhezeiten und Qualifikationen beider Personen."),
+            ("CP", "Clara Probe", "Freiwunsch · 30. Dez.", "Clara Probe wünscht sich den 30. Dezember dienstfrei.",
+             "Prüfen Sie die bereits geplanten Spät- und Nachtdienste.")]
+
+
+def antrag_aktion(i):
+    """Nur auf der Beispielseite: Entscheidung im Beispiel, rein im Browser, nichts wird gespeichert oder gesendet.
+    Ohne Skript bleibt der Block verborgen."""
+    return (f'<div class="antrag-aktion" hidden><button type="button" class="btn btn-primary btn-klein" data-entscheid="genehmigt" data-nr="{i}">Im Beispiel genehmigen</button> '
+            f'<button type="button" class="btn btn-glas btn-klein" data-entscheid="abgelehnt" data-nr="{i}">Im Beispiel ablehnen</button> '
+            f'<button type="button" class="btn btn-glas btn-klein" data-entscheid="offen" data-nr="{i}">Zurücksetzen</button></div>'
+            f'<p class="antrag-status klein" role="status" data-status="{i}"></p>')
+
+
+def antraege_karte(demo=False):
+    liste = "".join(
+        f'<li><button type="button" class="antrag" data-antrag="{i}" aria-pressed="{"true" if i == 0 else "false"}" '
+        f'aria-controls="antrag-detail-{i}"><span class="avatar" aria-hidden="true">{k}</span>'
+        f'<span class="antrag-text"><b>{n}</b><small>{a}</small></span>{ikone("weiter", 18)}</button></li>'
+        for i, (k, n, a, _, _) in enumerate(ANTRAEGE))
+    detail = "".join(
+        f'<article class="antrag-detail" id="antrag-detail-{i}"{"" if i == 0 else " data-spaeter"}>'
+        f'<h4>{n}</h4><p>{t}</p><p>{h}</p>{antrag_aktion(i) if demo else ""}</article>'
+        for i, (_, n, _, t, h) in enumerate(ANTRAEGE))
+    return f"""<section class="antraege" id="antraege" aria-labelledby="antr-titel" data-antraege>
+  <h3 id="antr-titel">Anträge: {len(ANTRAEGE)} offen</h3>
+  <p class="klein">Beispieldaten, erfundene Personen. Wählen Sie einen Antrag mit Maus, Tastatur oder Berührung.</p>
+  <div class="antr-raster">
+    <div class="antr-liste formkarte"><div class="platte" aria-hidden="true"></div>
+      <ul>{liste}</ul><span class="antr-pfeil" aria-hidden="true">{ikone("pfeil", 22)}</span></div>
+    <div class="antr-details" aria-live="polite">{detail}</div>
+  </div>
+</section>"""
 
 def plan_strip(days=28, w=520, dark=False):
     """Der ausgerollte Plan: sechs Gruppen, ein Versatz von vier Tagen.
@@ -599,54 +722,6 @@ def plan_strip(days=28, w=520, dark=False):
             x = d * pitch + (pitch - mw) / 2
             o.append(f'<rect class="{k}" x="{x:.2f}" y="{y-mh/2:.2f}" '
                      f'width="{mw:.2f}" height="{mh:.2f}" rx="{mw/2:.2f}"/>')
-    o.append("</svg>")
-    return "".join(o)
-
-
-def rotation_ring(size=420, dark=True):
-    """Die gewickelte Regel: ein Zyklus, sechs Ringe, ein Versatz.
-
-    Wie der Bogen trägt auch der Ring Klassen statt fester Farben.
-    """
-    c = size / 2
-    r0 = size * 0.115
-    dr = size * 0.062
-    sw = size * 0.021
-    radii = [r0 + i * dr for i in range(GROUPS)]
-    secw = 15.0
-    foot = secw * 0.66
-
-    def pol(r, deg):
-        t = math.radians(deg)
-        return c + r * math.cos(t), c + r * math.sin(t)
-
-    o = [f'<svg class="ring-svg" viewBox="0 0 {size} {size}" width="100%" role="img" '
-         f'aria-label="Sechs Gruppen laufen denselben Zyklus von 24 Tagen, '
-         f'jede zu ihrer eigenen Zeit">']
-    # Jeder Ring ist eine eigene Gruppe — dadurch kann er für sich laufen.
-    # Nach außen wird der Gang langsamer, benachbarte Ringe laufen gegenläufig.
-    for i, r in enumerate(radii):
-        cap = (sw / 2 / r) * 180 / math.pi
-        half = max(foot / 2 - cap, 0.5)
-        dauer = 92 + i * 26
-        richtung = 1 if i % 2 == 0 else -1
-        o.append(f'<g class="rg" style="transform-origin:{c}px {c}px;'
-                 f'--dauer:{dauer}s;--richtung:{richtung}">')
-        for k in range(24):
-            st = zustand(k, i * STEP)
-            a0 = -90 + k * secw
-            hs = foot / 2 if st == "-" else half
-            x1, y1 = pol(r, a0 - hs)
-            x2, y2 = pol(r, a0 + hs)
-            o.append(f'<path class="b {KLASSE[st]}" style="--sw:{sw:.1f}" '
-                     f'd="M {x1:.1f} {y1:.1f} A {r:.1f} {r:.1f} 0 0 1 '
-                     f'{x2:.1f} {y2:.1f}"/>')
-        o.append("</g>")
-    o.append(f'<circle class="mitte-ring" cx="{c}" cy="{c}" r="{r0*0.62:.1f}"/>')
-    o.append(f'<text class="mitte" x="{c}" y="{c+size*0.012:.1f}" '
-             f'text-anchor="middle" font-size="{size*0.075:.0f}">24</text>')
-    o.append(f'<text class="mitte-lab" x="{c}" y="{c+size*0.062:.1f}" '
-             f'text-anchor="middle" font-size="{size*0.026:.0f}">TAGE</text>')
     o.append("</svg>")
     return "".join(o)
 
@@ -677,34 +752,25 @@ def marke(size=26, alt="CENTRIC"):
             f'width="{b}" height="{h}"></span>')
 
 
-# ── Schrift (V4) ───────────────────────────────────────────────────────────
-# Instrument Sans, wie in der Anwendung (src/schrift.css, Dateien byte-gleich
-# zu src/schrift/, aus der Designreferenz; OFL 1.1): eine variable Datei je
-# Zeichensatz, Gewicht 400 bis 700. Nur Lateinisch und Lateinisch erweitert —
-# die Seite ist deutschsprachig.
-SCHRIFTEN = [
-    ("instrument-sans-latin-wght-normal.woff2",
-     "U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, "
-     "U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD"),
-    ("instrument-sans-latin-ext-wght-normal.woff2",
-     "U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+02CE-02D7, U+02DD-02FF, U+0304, U+0308, U+0329, "
-     "U+1D00-1DBF, U+1E00-1E9F, U+1EF2-1EFF, U+2020, U+20A0-20AB, U+20AD-20C4, U+2113, "
-     "U+2C60-2C7F, U+A720-A7FF"),
-]
+# ── Schrift (Crystal 1.5) ──────────────────────────────────────────────────
+# Geist (OFL 1.1), lokal: eine variable Datei, Gewicht 100 bis 900; byte-gleich zur Schrift der App
+# (src/crystal15/Geist.woff2 auf dem Crystal-Zweig der App) und zum Designpaket. Der Lizenztext reist mit
+# (assets/fonts/Geist-OFL.txt). Rückfall: Systemschrift (--schrift).
+SCHRIFTEN = [("Geist.woff2", "100 900")]
 
 
 def schrift_css(einbetten=False):
     import base64
     o = []
-    for datei, bereich in SCHRIFTEN:
+    for datei, gewicht in SCHRIFTEN:
         if einbetten:
             roh = open(os.path.join(ASSETS_QUELLE, "fonts", datei), "rb").read()
             src = ("url(data:font/woff2;base64,%s) format('woff2')"
                    % base64.b64encode(roh).decode())
         else:
             src = f"url(fonts/{datei}) format('woff2')"
-        o.append(f"@font-face{{font-family:'Instrument Sans';src:{src};font-weight:400 700;"
-                 f"font-style:normal;font-display:swap;unicode-range:{bereich}}}")
+        o.append(f"@font-face{{font-family:Geist;src:{src};font-weight:{gewicht};"
+                 f"font-style:normal;font-display:swap}}")
     return "\n".join(o)
 
 
@@ -823,7 +889,7 @@ def kopf_adressen(slug):
     Sprache — nur Angaben, die ohnehin auf der Seite stehen. Der Block ist
     reine Datenauszeichnung und wird nicht ausgeführt.
     """
-    if slug == "404.html":
+    if slug in ("404.html", "demo.html"):
         return '<meta name="robots" content="noindex">'
     adresse = seiten_adresse(slug)
     zeilen = [f'<link rel="canonical" href="{adresse}">',
@@ -841,7 +907,7 @@ def layout(slug, title, desc, body, hero_dark=False):
     nav = "".join(
         '<a href="%s"%s>%s</a>' % (h, aktiv if h == slug else "", t)
         for h, t in NAV)
-    farbe = V4_FARBEN
+    farbe = CRYSTAL
     return f"""<!doctype html>
 <html lang="de">
 <head>
@@ -850,8 +916,8 @@ def layout(slug, title, desc, body, hero_dark=False):
 <title>{title}</title>
 <meta name="description" content="{desc}">
 <meta name="color-scheme" content="light dark">
-<meta name="theme-color" content="{farbe["hell"]["bg"]}" media="(prefers-color-scheme: light)">
-<meta name="theme-color" content="{farbe["dunkel"]["bg"]}" media="(prefers-color-scheme: dark)">
+<meta name="theme-color" content="{farbe["hell"]["grund"]}" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="{farbe["dunkel"]["grund"]}" media="(prefers-color-scheme: dark)">
 <meta property="og:title" content="{title}">
 <meta property="og:description" content="{desc}">
 <meta property="og:type" content="website">
@@ -862,7 +928,8 @@ def layout(slug, title, desc, body, hero_dark=False):
 <link rel="stylesheet" href="assets/style.css">
 <script src="assets/thema.js"></script>
 </head>
-<body>
+<body{' class="start"' if slug == "index.html" else ""}>
+<div class="horizont" aria-hidden="true"></div>
 <a class="skip" href="#inhalt">Zum Inhalt springen</a>
 
 {kopf_markup(nav)}
@@ -1053,31 +1120,13 @@ seiten["index.html"] = dict(
       <ul>{"".join(f'<li><a href="branchen.html#{p["id"]}">{p["name"]}</a><span>{p["kurz"].split(";")[0].split(",")[0]}</span></li>' for p in PAKETE)}</ul>
       <p class="hb-fuss">{paket_status_kurz()}</p>
     </div>
-    <div class="instrument" data-loop>
-      <div class="instrument-leiste">
-        <div class="i-stand">
-          <p class="i-lab" id="p-datum-lab">Gerechnet für</p>
-          <p class="i-datum" id="p-datum" aria-live="polite">August 2026</p>
-        </div>
-        <div class="i-steuer" role="group" aria-label="Zeitraum wählen">
-          <button type="button" data-spring="-3650">−10 Jahre</button>
-          <button type="button" data-spring="-28">−28 Tage</button>
-          <button type="button" data-spring="heute">Heute</button>
-          <button type="button" data-spring="28">+28 Tage</button>
-          <button type="button" data-spring="3650">+10 Jahre</button>
-        </div>
-      </div>
-      <p class="i-wisch" aria-hidden="true">Seitlich wischen für weitere Tage <span>→</span></p>
-      {hero_plan()}
-      <div class="i-fuss">
-        <ul class="i-legende" aria-label="Legende">
-          <li><i class="m f"></i> Früh</li><li><i class="m s"></i> Spät</li>
-          <li><i class="m n"></i> Nacht</li><li><i class="m o"></i> frei</li>
-        </ul>
-        <p class="i-regel">Rechenbeispiel: Zyklus 24 Tage, sechs Gruppen, Versatz vier Tage.</p>
-        <button class="i-pause" type="button" data-loop-toggle aria-pressed="false">Anhalten</button>
-      </div>
-    </div>
+    {plan_karte()}
+    <nav class="streifen formkarte" aria-label="Beispielansichten">
+      <div class="platte" aria-hidden="true"></div>
+      <a href="wissen-rotation.html"><span class="medaille">{ikone("rotation", 24)}</span><span><b>Schichtrotation</b><small>Zyklen über Jahre fortführen</small></span>{ikone("weiter", 17)}</a>
+      <a href="funktionen.html#besetzung"><span class="medaille">{ikone("team", 24)}</span><span><b>Besetzung</b><small>Lücken frühzeitig erkennen</small></span>{ikone("weiter", 17)}</a>
+      <a href="funktionen.html#antraege"><span class="medaille">{ikone("antrag", 24)}</span><span><b>Anträge</b><small>Urlaub und Tausch verwalten</small></span>{ikone("weiter", 17)}</a>
+    </nav>
   </div>
 </section>
 
@@ -1112,7 +1161,7 @@ seiten["index.html"] = dict(
     </ul>
     <a class="btn btn-ghost" href="wissen-rotation.html">Wie das genau funktioniert</a>
   </div>
-  <div class="ring">{rotation_ring(420)}
+  <div class="zyklus-box">{zyklusleiste()}
     <p class="bild-lab">Sechs Gruppen, ein Zyklus von 24 Tagen;
        jede Gruppe an ihrem eigenen Punkt darin.</p>
   </div>
@@ -1299,6 +1348,12 @@ seiten["funktionen.html"] = dict(
                  "Tagen führt."),
       ]))}
 
+{sect(kopfzeile("Beispielansichten", "So sehen Besetzung und Anträge aus",
+                "Zwei Darstellungen mit erfundenen Beispieldaten: keine echten Personen, kein Zugang "
+                "zur Anwendung, keine Anmeldung nötig.") +
+      f'''<div class="beispiele">{besetzung_karte()}{antraege_karte()}</div>
+<p class="beispiele-link"><a class="link-pfeil" href="demo.html">Als eigene Beispielseite öffnen</a></p>''', "", "beispiele")}
+
 {sect(kopfzeile("Auswertung", "Zahlen, die eine Entscheidung tragen") +
       karten([
           dict(icon="diagramm", h="Belastbarkeit",
@@ -1473,6 +1528,60 @@ jeder einzeln erfasst und zuschlagspflichtige Standorte werden nach ihrer eigene
 eingestuft. Wenn für Ihren Betrieb eine andere Stufe günstiger ist, sagen wir Ihnen
 das — auch wenn es die kleinere ist.</p>''', "sect-hell", "rechner")
 
+def tarif_vorschau_abschnitt():
+    """Vorbereitete neue Tarifstruktur aus tarife-vorschau.json (nur mit CENTRIC_TARIFVORSCHAU=1).
+
+    Die aktive Preisquelle bleibt website/preise.json (gebunden an server/lib/preise.mjs, Version 2026-12-11).
+    """
+    if os.environ.get("CENTRIC_TARIFVORSCHAU") != "1":
+        return ""
+    pfad = os.path.join(QUELLE, "tarife-vorschau.json")
+    if not os.path.exists(pfad):
+        return ""
+    daten = json.load(open(pfad, encoding="utf-8"))
+    karten_html = []
+    for t in daten.get("tarife", []):
+        preis = zahl(t.get("grund"))
+        if t.get("preisStatus") == "bestaetigt" and preis is not None:
+            preis_zeile = f'<p class="vorschau-preis">{euro(preis)}<span>netto je Monat (bestätigt)</span></p>'
+        elif preis is not None:
+            preis_zeile = f'<p class="vorschau-preis">{euro(preis)}<span>Bestandswert — endgültiger Tarif noch offen</span></p>'
+        else:
+            preis_zeile = '<p class="vorschau-preis">offen<span>noch nicht festgelegt</span></p>'
+        punkte = []
+        if zahl(t.get("standorte")) is not None:
+            punkte.append(mehrzahl(int(t["standorte"]), "Standort", "Standorte"))
+        if zahl(t.get("aktiveMaMax")) is not None:
+            punkte.append(f'bis {int(t["aktiveMaMax"])} aktive Mitarbeitende')
+        if zahl(t.get("planerInklusive")) is not None:
+            punkte.append(f'{int(t["planerInklusive"])} Planer inklusive')
+        if zahl(t.get("betriebsleiterInklusive")) is not None:
+            n_bl = int(t["betriebsleiterInklusive"])
+            punkte.append(f'{mehrzahl(n_bl, "zusätzlicher Betriebsleiter", "zusätzliche Betriebsleiter")} inklusive (ohne Aufpreis)')
+        if zahl(t.get("paketeInklusive")) is not None and int(t["paketeInklusive"]) > 0:
+            punkte.append(f'{int(t["paketeInklusive"])} frei wählbare Inklusivpakete')
+        if t.get("hinweis"):
+            punkte.append(t["hinweis"])
+        li = "".join(f"<li>{p}</li>" for p in punkte)
+        karten_html.append(f'<article class="vorschau-karte"><h3>{t["name"]}</h3>{preis_zeile}<ul class="vorschau-liste">{li}</ul></article>')
+    buchung_text = daten.get("buchungHinweis", "Kostenpflichtige Online-Buchung ist deaktiviert.")
+    jv_text = daten.get("jahresvorauszahlungHinweis", "")
+    gk_text = daten.get("grosskundenHinweis", "")
+    meta = "".join(
+        f"<p><strong>{lab}:</strong> {txt}</p>"
+        for lab, txt in (("Jahresvorauszahlung", jv_text), ("Großkunden", gk_text)) if txt
+    )
+    return (
+        '<section class="sect" id="tarifstruktur-vorschau" aria-labelledby="tv-titel">'
+        '<div class="wrap"><div class="vorschau-band">'
+        '<h2 id="tv-titel">Vorbereitete neue Tarifstruktur (Vorschau)</h2>'
+        f'<p class="vorschau-hinweis" role="note">{buchung_text}</p>'
+        f'<div class="vorschau-grid">{"".join(karten_html)}</div>'
+        f'<div class="vorschau-meta">{meta}</div>'
+        '</div></div></section>'
+    )
+
+
 seiten["preise.html"] = dict(
     title="Preise — CENTRIC",
     desc=f"Bezahlt wird, wer plant: {TEASER_STUFEN}. "
@@ -1496,6 +1605,8 @@ seiten["preise.html"] = dict(
       '<p class="klein mitte">Innerhalb des Kontingents kostet ein Standort nichts, '
       'unabhängig von seiner Größe. Wer an einem Ort wächst, zahlt dafür nie mehr — '
       'erst ein <em>weiterer</em>, eigenständiger Standort macht einen Unterschied.</p>')}
+
+{tarif_vorschau_abschnitt()}
 
 {rechner_abschnitt()}
 
@@ -1536,7 +1647,7 @@ Einrichtung — eine Patientenadresse, eine kleine Außenstelle, ein Notfallquar
        else f'<p class="preis-mini">{PAKET_VORB}</p>')
     + (kennz_html(paket_info(p["id"])) if not paket_buchbar(p) else "")
     + f'<p>{p["kurz"]}</p>'
-    f'<a href="branchen.html#{p["id"]}">Zum Paket</a></article>' for p in PAKETE)}</div>
+    f'<a class="paket-verweis" href="branchen.html#{p["id"]}">Zum Paket</a></article>' for p in PAKETE)}</div>
 <p class="klein">{paket_hinweis_enterprise()}</p>''', "sect-hell")}
 
 {sect(kopfzeile("Leistungsumfang", "Was die Anwendung mitbringt") +
@@ -1729,7 +1840,7 @@ seiten["ueber-uns.html"] = dict(
     <p>Diese Entscheidung ist unbequem, weil sie mehr Arithmetik verlangt. Sie ist der
       Grund, warum CENTRIC an der Stelle einfach ist, an der es darauf ankommt.</p>
   </div>
-  <div class="ring">{rotation_ring(380)}</div>
+  <div class="zyklus-box">{zyklusleiste()}</div>
 </div>''', "sect-dunkel")}
 
 {sect(kopfzeile("Haltung", "Woran wir uns halten") +
@@ -1854,9 +1965,7 @@ ihr folgt unmittelbar:</p>
 <li>Es existiert kein Zustand, der nachgepflegt werden müsste</li>
 </ul>
 
-<figure class="art-bild">{rotation_ring(400, dark=False)}
-<figcaption>Derselbe Zyklus, sechs Gruppen. Gespeichert ist nur, wo jede Gruppe
-darin steht — aus diesen beiden Angaben entsteht jeder Tag.</figcaption></figure>
+{zyklusleiste("Derselbe Zyklus, sechs Gruppen. Gespeichert ist nur, wo jede Gruppe darin steht — aus diesen beiden Angaben entsteht jeder Tag. ")}
 
 <h2>Wo die Abweichung bleibt</h2>
 <p>Kein Betrieb läuft ein Jahr lang nach Modell. Es gibt Krankmeldungen, Einsprünge,
@@ -2348,6 +2457,33 @@ Vielleicht hilft einer dieser Wege weiter.</p>
 </div>''', "sect-titel"))
 
 
+# ── Beispielseite (lokal, Crystal 1.5) ────────────────────
+# demo.html: eigenständige Beispielansicht mit erfundenen Daten. Nicht in sitemap.xml, noindex (kopf_adressen), nicht in der
+# Navigation; ohne Skript stehen Woche, Besetzung und alle Anträge im Text.
+seiten["demo.html"] = dict(
+    title="Beispielansicht — CENTRIC",
+    desc="Beispielansicht mit erfundenen Daten: Wochenplan, Besetzung und Anträge. Keine Anwendung, keine Anmeldung, keine Buchung.",
+    body=f"""
+{sect(kopfzeile("Beispielansicht", "Plan, Besetzung und Anträge, an einem Beispiel",
+                "So sehen die drei Ansichten aus. Alle Namen, Zahlen und Anträge sind erfunden.", tag="h1") +
+      '<p class="demo-hinweis" role="note"><b>Beispiel, keine Anwendung.</b> Es gibt hier keine Anmeldung, keine Registrierung und keine '
+      'Buchung. Eingaben und Entscheidungen bleiben in diesem Browserfenster und werden weder gespeichert noch gesendet.</p>', "sect-titel")}
+
+{sect(kopfzeile("Wochenplan", "Der Plan wird gerechnet",
+                "Aus Zyklus und Startpunkt jeder Gruppe wird jeder Tag berechnet, vorwärts wie rückwärts. Wechseln Sie die Woche mit "
+                "den Knöpfen oder springen Sie um Jahre.") + plan_karte(), "", "plan")}
+
+{sect(kopfzeile("Besetzung", "Lücken frühzeitig erkennen") + besetzung_karte(demo=True), "", "besetzung-demo")}
+
+{sect(kopfzeile("Anträge", "Urlaub und Tausch an einer Stelle",
+                "Wählen Sie einen Antrag mit Maus, Tastatur oder Berührung. Die Entscheidung gilt nur im Beispiel.") +
+      antraege_karte(demo=True), "", "antraege-demo")}
+
+{sect('<p>Mehr zu den Funktionen: <a class="link-pfeil" href="funktionen.html">Funktionen im Detail</a> · '
+      '<a class="link-pfeil" href="kontakt.html#demo">Vorführung anfragen</a></p>', "")}
+""")
+
+
 # ════════════════════════════════════════════════════════════════════════════
 # CSS
 # ════════════════════════════════════════════════════════════════════════════
@@ -2391,7 +2527,7 @@ __TOKENS_HELL__
   --abschnitt:clamp(64px,8vw,112px);
   --r-klein:4px; --r-mittel:8px; --r-gross:12px;
   --ziel:44px;
-  --schrift:"Instrument Sans",-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,system-ui,sans-serif;
+  --schrift:Geist,-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,system-ui,sans-serif;
   color-scheme:light;
 }
 @media (prefers-color-scheme:dark){
@@ -2410,7 +2546,6 @@ html{-webkit-text-size-adjust:100%; scroll-behavior:smooth; scroll-padding-top:8
 @media (prefers-reduced-motion:reduce){
   html{scroll-behavior:auto}
   *,*::before,*::after{animation:none!important; transition:none!important}
-  .p-gitter{transform:none!important}
 }
 
 body{margin:0; overflow-x:clip; background:var(--grund); color:var(--text); font-family:var(--schrift);
@@ -2486,7 +2621,7 @@ main p a:not(.btn),main li a:not(.btn),main dd a:not(.btn),main label a,.fuss-ad
 .btn-kopf{padding:0 16px}
 .link-pfeil{display:inline-flex; align-items:center; min-height:var(--ziel); font-weight:600; color:var(--text);
   text-decoration:underline; text-underline-offset:.25em; text-decoration-thickness:1px}
-.link-pfeil::after{content:"\\2192"; margin-left:8px; color:var(--akzent)}
+.link-pfeil::after{content:""; margin-left:8px}
 .link-pfeil:hover{color:var(--akzent)}
 
 /* Darstellung: ein Zeichen je Zustand (Halbkreis = wie System, Sonne = hell, Mond = dunkel) */
@@ -2511,9 +2646,7 @@ main p a:not(.btn),main li a:not(.btn),main dd a:not(.btn),main label a,.fuss-ad
 .sect-kopf>h1,.sect-kopf>h2{margin-bottom:.3em}
 .sect-kopf>.lead{margin-top:.6em}
 .sect-hell{background:var(--still); --text-schwach:var(--text-dim)}
-.dunkel{
-__TOKENS_BAND__
-}
+.dunkel{}
 .sect-titel{padding:clamp(48px,6vw,96px) 0 clamp(40px,4vw,64px)}
 .sect-titel h1{font-size:clamp(2.25rem,1.6rem + 2.4vw,3.25rem)}
 .sect-titel .sect-kopf{margin-bottom:0}
@@ -2527,7 +2660,6 @@ __TOKENS_BAND__
 .hero-branchen{display:none}
 @media (min-width:60rem){
   .hero>.wrap{grid-template-columns:minmax(0,1.4fr) minmax(0,1fr); align-items:end}
-  .instrument{grid-column:1/-1}
   .hero-branchen{display:block; border-top:1px solid var(--linie-stark); padding-top:16px}
 }
 .hb-titel{font-size:.9375rem; font-weight:600; margin:0 0 4px}
@@ -2536,7 +2668,7 @@ __TOKENS_BAND__
   padding:8px 0; border-bottom:1px solid var(--linie)}
 main .hero-branchen a{font-weight:600; color:var(--text); text-decoration:none; min-height:var(--ziel); display:inline-flex;
   align-items:center}
-.hero-branchen a::after{content:"\\2192"; margin-left:8px; color:var(--akzent)}
+.hero-branchen a::after{content:""; margin-left:8px}
 .hero-branchen a:hover{color:var(--akzent)}
 .hero-branchen span{font-size:.875rem; color:var(--text-dim); text-align:right}
 .hb-fuss{font-size:.8125rem; color:var(--text-dim); margin:12px 0 0}
@@ -2544,70 +2676,6 @@ main .hero-branchen a{font-weight:600; color:var(--text); text-decoration:none; 
 .hero .lead{max-width:40ch; color:var(--text-dim)}
 .hero-akt{display:flex; gap:16px 24px; flex-wrap:wrap; align-items:center; margin-top:32px}
 .vier .hero-akt{margin-top:28px}
-
-/* Der Plan als Instrument: eine gerahmte Probe der Anwendung */
-.instrument{margin-top:clamp(40px,5vw,72px); border-block:1px solid var(--linie-stark); overflow:hidden}
-.instrument .plan-buehne,.instrument .p-marken{background:var(--flaeche)}
-.instrument-leiste{display:flex; flex-wrap:wrap; justify-content:space-between; align-items:end; gap:16px 24px;
-  padding:20px 20px 16px; border-bottom:1px solid var(--linie)}
-.i-lab{font-size:.875rem; color:var(--text-schwach); margin:0 0 4px}
-.i-datum{font-weight:600; font-size:clamp(1.5rem,1.2rem + 1.2vw,2rem); letter-spacing:-.02em; line-height:1.1; margin:0}
-.i-steuer{display:grid; grid-template-columns:repeat(5,minmax(0,auto)); gap:4px}
-.i-steuer button{font-family:var(--schrift); font-size:.875rem; font-weight:600; min-height:var(--ziel);
-  min-width:var(--ziel); padding:0 12px; background:transparent; color:var(--text); border:1px solid var(--steuer);
-  border-radius:var(--r-mittel); cursor:pointer; white-space:nowrap}
-.i-steuer button:hover{background:var(--akzent-flaeche)}
-.i-steuer button[data-spring="heute"]{border-color:var(--akzent); color:var(--akzent)}
-
-.plan-buehne{--pitch:28px; --zh:20px; --kh:36px; --luecke:4px; --takt:2.4s;
-  display:grid; grid-template-columns:48px minmax(0,1fr); padding:12px 0 12px 16px}
-.p-marken,.p-gitter{display:grid; grid-template-rows:var(--kh) repeat(6,var(--zh)); row-gap:var(--luecke);
-  align-items:center}
-.p-marken{position:relative; z-index:1; background:var(--flaeche)}
-.p-lauf{overflow-x:auto; overscroll-behavior-x:contain; scrollbar-width:thin;
-  scrollbar-color:var(--linie-stark) transparent; padding-bottom:8px; border-radius:var(--r-klein)}
-.p-lauf{-webkit-mask-image:linear-gradient(to right,var(--text) calc(100% - 40px),transparent);
-  mask-image:linear-gradient(to right,var(--text) calc(100% - 40px),transparent)}
-.p-lauf:focus-visible{outline:3px solid var(--fokus); outline-offset:-3px}
-.p-gitter{grid-template-columns:repeat(var(--spalten),var(--pitch)); width:max-content}
-@keyframes laufen{from{transform:translateX(0)} to{transform:translateX(calc(-1 * var(--pitch)))}}
-.p-tag{display:flex; flex-direction:column; align-items:center; gap:0; font-size:.6875rem; line-height:1.2;
-  color:var(--text-schwach)}
-.p-tag i{font-style:normal}
-.p-tag b{font-weight:600; font-size:.8125rem; color:var(--text-dim)}
-.p-tag.we b,.p-tag.we i{color:var(--akzent)}
-.p-lab{font-size:.8125rem; font-weight:600; color:var(--text-dim)}
-.p-z{display:flex; justify-content:center}
-.m{display:block; width:14px; height:20px; border-radius:4px; background:var(--frei)}
-.m.f{background:var(--fruh)}
-.m.s{background:var(--spat)}
-.m.n{background:var(--nachtm)}
-.m.o{background:none; box-shadow:inset 0 0 0 1px var(--frei)}
-@keyframes rechnen{from{opacity:0; transform:translateY(8px)} to{opacity:1; transform:none}}
-.frisch .p-gitter>*{animation:rechnen .4s cubic-bezier(.2,.75,.3,1) both; animation-delay:calc(var(--i,0) * 12ms)}
-
-.i-fuss{display:flex; flex-wrap:wrap; align-items:center; gap:12px 24px; padding:16px 20px;
-  border-top:1px solid var(--linie); font-size:.875rem; color:var(--text-dim)}
-.i-legende{list-style:none; display:flex; flex-wrap:wrap; gap:8px 20px; margin:0; padding:0}
-.i-legende li{display:inline-flex; align-items:center; gap:8px}
-.i-legende .m{width:10px; height:16px}
-.i-regel{margin:0; color:var(--text-schwach)}
-.i-wisch{display:block; margin:0; padding:12px 16px 0; font-size:.8125rem; color:var(--text-dim)}
-.i-wisch span{color:var(--akzent); font-weight:600}
-.i-pause{display:none; margin-left:auto; font-family:var(--schrift); font-size:.875rem; font-weight:600;
-  min-height:var(--ziel); padding:0 16px; border:1px solid var(--steuer); border-radius:var(--r-mittel);
-  background:transparent; color:var(--text); cursor:pointer}
-.i-pause:hover{background:var(--still)}
-
-/* Ab 60rem läuft der Plan, solange er sichtbar ist und niemand zeigt oder anhält (WCAG 2.2.2). */
-@media (min-width:60rem){
-  .p-lauf{overflow:hidden; padding-bottom:0}
-  .p-gitter{will-change:transform; animation:laufen var(--takt) linear infinite; animation-play-state:paused}
-  [data-loop].is-running .p-gitter{animation-play-state:running}
-  .i-wisch{display:none}
-  .i-pause{display:inline-flex; align-items:center}
-}
-@media (prefers-reduced-motion:reduce){ .i-pause{display:none!important} }
 
 /* ══ Listen mit Linien statt Karten ═══════════════════════════════════ */
 .feld-3,.grid-3,.grid-4,.grid-2,.zahlen,.pruef-liste,.artikel-liste{display:grid;
@@ -2622,6 +2690,7 @@ main .hero-branchen a{font-weight:600; color:var(--text); text-decoration:none; 
 .artikel-eintrag .klein{font-size:.875rem; color:var(--text-schwach)}
 .karte-link a{display:inline-flex; align-items:center; min-height:var(--ziel); margin-top:8px; font-weight:600;
   text-decoration:underline; text-underline-offset:.2em}
+.karte>a.paket-verweis,main p>a[href^="mailto:"],main p>a[href^="tel:"]{display:inline-block; padding-block:2px; margin-block:-2px}
 .artikel-eintrag h2 a{color:var(--text); text-decoration:none}
 .artikel-eintrag h2 a:hover{color:var(--akzent); text-decoration:underline}
 .preis-mini{font-size:.875rem; font-weight:600; color:var(--text)!important; margin-top:12px!important}
@@ -2647,7 +2716,7 @@ main .hero-branchen a{font-weight:600; color:var(--text); text-decoration:none; 
   align-items:baseline; padding:20px 0; border-bottom:1px solid var(--linie)}
 .pakete-liste h3{margin:0; font-size:1.1875rem}
 main .pakete-liste h3 a{color:var(--text); text-decoration:none}
-.pakete-liste h3 a::after{content:"\\2192"; margin-left:8px; color:var(--akzent)}
+.pakete-liste h3 a::after{content:""; margin-left:8px}
 main .pakete-liste h3 a:hover{color:var(--akzent)}
 .pakete-liste p{margin:0; color:var(--text-dim)}
 .pakete-liste .pl-preis{display:grid; gap:4px; justify-items:end; text-align:right; min-width:14rem}
@@ -2774,7 +2843,7 @@ input:focus-visible,select:focus-visible,textarea:focus-visible{outline:3px soli
 .checks .check input:checked + .check-feld{border-color:var(--akzent); background:var(--akzent-flaeche)}
 .feld .check,.check{display:flex; align-items:flex-start; gap:12px; font-size:.9375rem; line-height:1.45;
   color:var(--text); cursor:pointer}
-.check input{margin-top:.25em; accent-color:var(--akzent); width:18px; height:18px; flex-shrink:0}
+.check input{margin-top:-1px; accent-color:var(--akzent); width:24px; height:24px; flex-shrink:0}
 
 .rechner-aus{background:var(--grund); color:var(--text); padding:28px 24px; margin-top:28px; align-self:start}
 .ra-lab{font-size:.9375rem; font-weight:600; color:var(--text); margin:0}
@@ -2938,15 +3007,7 @@ input:focus-visible,select:focus-visible,textarea:focus-visible{outline:3px soli
   .cta{grid-template-columns:minmax(0,1fr); align-items:start}
 }
 @media (max-width:600px){
-  .instrument{margin-inline:calc(-1 * var(--pad))}
-  .instrument-leiste{display:grid; grid-template-columns:minmax(0,1fr); padding:16px}
-  .i-steuer{grid-template-columns:repeat(4,minmax(0,1fr))}
-  .i-steuer button{padding:0 4px; font-size:.8125rem}
-  .i-steuer button[data-spring="heute"]{grid-column:1/-1; grid-row:2}
-  .plan-buehne{--pitch:28px; grid-template-columns:40px minmax(0,1fr); padding-left:12px}
-  .i-fuss{padding:16px}
   .hero-akt .btn{width:100%}
-  .plan-buehne{--pitch:30px}
   /* Rechner: je Wert eine Zeile, Bezeichnung links, Stepper rechts */
   .rechner-ein{padding:8px 0 24px; gap:0}
   .ringfeld{grid-template-columns:minmax(0,1fr) var(--ziel) 56px var(--ziel); align-items:center; gap:0 4px;
@@ -3025,7 +3086,7 @@ V4_VERLAUF = {
     "dunkel": {"a": "rgba(116,172,255,.12)", "b": "rgba(255,161,66,.08)", "c": "rgba(48,86,138,.20)"},
 }
 V4_SCHATTEN_KARTE = {
-    "hell": "0 1px 2px rgba(7,19,23,.04), 0 8px 22px rgba(7,19,23,.05)",
+    "hell": "0 1px 2px rgba(60,28,12,.05), 0 8px 22px rgba(60,28,12,.07)",
     "dunkel": "0 0 0 1px rgba(255,255,255,.05)",
 }
 
@@ -3041,32 +3102,80 @@ SCHICHT_TOENE = {
 }
 
 
-def _token_werte(thema, grund=None):
-    """Die Rohwerte der Website-Variablen für ein Erscheinungsbild (Liste aus Name und Wert).
+# ═════════════════════════════════════════════════════════════════════════
+# CRYSTAL 1.5 — die EINE Quelle aller Farben der Website (Crystal Light, Midnight Amber)
+#
+# Die Farb-, Signal-, Fokus- und Schichtwerte folgen src/v4/tokens.js der Anwendung (V4_FARBEN, V4_CRYSTAL; gebunden in
+# pruefungen/website-crystal.test.js); nur Himmel, Bild, Knopfschatten, Haarlinie, Randtöne und die Markenkante sind Website-eigen.
+# Alle Regeln der Gestaltung verwenden nur Variablen; die Rohwerte stehen genau einmal im Token-Block :root. Wer die Palette
+# ändert, ändert nur diese Tabelle. Abgleich Website/App: web-app-palette-abgleich.md (lokal, vertraulich).
+# ═════════════════════════════════════════════════════════════════════════
+CRYSTAL = {
+    # Crystal Light: Werte aus src/v4/tokens.js (V4_FARBEN.hell, V4_CRYSTAL.hell; Light bg #f0ece5, Primär #97462f, Signal, Fokus, Schicht).
+    # Hintergrund (himmel, bild) und knopf-schatten sind Website-eigen.
+    "hell": {
+        "grund": "#f0ece5", "flaeche": "#fffbf5", "still": "#f5f1e9", "feld": "#fffbf5",
+        "text": "#302721", "text-dim": "#625950", "text-schwach": "#716459",
+        "linie": "#927763", "linie-weich": "#d7cdc0", "linie-stark": "#927763", "steuer": "#927763",
+        "akzent": "#97462f", "akzent-hell": "#823b2a", "akzent-tief": "#5c2a1d",
+        "akzent-flaeche": "#f7dece", "auf-akzent": "#fffcf8",
+        "warn": "#69580d", "warn-flaeche": "#fff1cd", "fokus": "#006d91", "fokus-innen": "#fffbf5",
+        "ok": "#397659", "ok-flaeche": "#e6f2e8", "kritisch": "#a6204b", "kritisch-flaeche": "#ffeaec",
+        "fruh": "#1f4e99", "spat": "#854078", "nachtm": "#6049a3", "frei": "#716459",
+        "fruh-flaeche": "#dfeafb", "fruh-text": "#1f4e99", "spat-flaeche": "#f7e3f0", "spat-text": "#854078",
+        "nacht-flaeche": "#e8e2fa", "nacht-text": "#6049a3",
+        "glas": "linear-gradient(138deg,#eef4ff8c,#fffcf84a 52%,#ffefe3b8)",
+        "glas-karte": "radial-gradient(ellipse 52% 64% at 92% 6%,#fffef866,transparent),linear-gradient(138deg,#eef4ff7a,#fffcf8b4 46%,#ffeee0e6)",
+        "glas-stark": "linear-gradient(138deg,#f1f6ffa8,#fffcf8d8 46%,#fff0e4ee)",
+        "kante": "#fffffff0", "kante-innen": "inset 1px 1.5px 1px #ffffff,inset 3px 3px 5px -2px #ffffffe6,inset 1.5px 1.5px 0 -0.5px #b9d3ffd9,inset -1.5px -1.5px 0 -0.5px #ffb98fd9,inset 0 0 16px #ffffff80,inset 0 -12px 20px -14px #ffa874a6",
+        "haarlinie": "#572a122e", "tiefe": "0 0 0 1px #c9a58e3d,0 1px 2px #69320e14,0 6px 14px -4px #95462026,0 22px 44px -12px #95462033",
+        "rand-1": "#ffffffe6", "rand-2": "#ffffff00", "rand-3": "#ffc9a4b3", "rand-4": "#ffffffe6",
+        "glanz-a": "#8fc2ff4d", "glanz-c": "#ffa66a52",
+        "knopf": "linear-gradient(154deg,#ab471f,#822f0f 61%,#60230f)", "knopf-text": "#fffaf6",
+        "knopf-schatten": "inset 0 1px 1px #ffffff55,0 5px 14px #95462038",
+        "himmel": "linear-gradient(180deg,#f9e1d0 0%,#f6e6da 55%,#f0ece5 100%)",
+        "bild": "radial-gradient(ellipse 48% 58% at 86% 20%,#ffd6b894,transparent 72%),radial-gradient(ellipse 44% 52% at 70% 78%,#cbd9ee88,transparent 74%),radial-gradient(ellipse 72% 44% at 94% 98%,#f4c9ae78,transparent 70%),linear-gradient(158deg,#e1e6f4 0%,#f8eae1 52%,#f0ece5 100%)",
+        "marke-kante": "transparent",
+    },
+    # Midnight Amber: Werte aus src/v4/tokens.js (V4_FARBEN.dunkel, V4_CRYSTAL.dunkel), Amber nur Marke und Interaktion.
+    "dunkel": {
+        "grund": "#060b13", "flaeche": "#101b2c", "still": "#18263c", "feld": "#101b2c",
+        "text": "#f7f9ff", "text-dim": "#c2cede", "text-schwach": "#adbed4",
+        "linie": "#8199bb", "linie-weich": "#34455d", "linie-stark": "#8199bb", "steuer": "#8199bb",
+        "akzent": "#ffd88c", "akzent-hell": "#ffe4b4", "akzent-tief": "#ffb56a",
+        "akzent-flaeche": "#33241a", "auf-akzent": "#101520",
+        "warn": "#ecee55", "warn-flaeche": "#3b3611", "fokus": "#75caf2", "fokus-innen": "#060b13",
+        "ok": "#9df6c3", "ok-flaeche": "#082419", "kritisch": "#ffacaa", "kritisch-flaeche": "#521f29",
+        "fruh": "#a2c3f6", "spat": "#f08cc4", "nachtm": "#beb2f6", "frei": "#adbed4",
+        "fruh-flaeche": "#16243a", "fruh-text": "#a2c3f6", "spat-flaeche": "#3a1b31", "spat-text": "#f08cc4",
+        "nacht-flaeche": "#231e3c", "nacht-text": "#beb2f6",
+        "glas": "linear-gradient(142deg,#1d3047bc,#0b142370 48%,#182b42b8)",
+        "glas-karte": "radial-gradient(ellipse 54% 46% at 1% 0%,#9ccdff22,transparent),linear-gradient(142deg,#1d3047a0,#0b1423cc 46%,#182b42e6)",
+        "glas-stark": "linear-gradient(142deg,#1d3047a8,#0b1423e0 46%,#182b42f0)",
+        "kante": "#d5e6ff7a", "kante-innen": "inset 1px 1.5px 1px #e4f0ffa6,inset 3px 3px 5px -2px #cde7ff66,inset 1.5px 1.5px 0 -0.5px #8fb8ff8c,inset -1.5px -1.5px 0 -0.5px #ffb86799,inset 0 0 18px #94bcff26,inset 0 -14px 22px -16px #ffb86752",
+        "haarlinie": "#d5e6ff47", "tiefe": "0 2px 4px #01061359,0 12px 26px -6px #00081766,0 28px 54px -14px #00040d80",
+        "rand-1": "#e4f0ffa6", "rand-2": "#cde7ff00", "rand-3": "#ffb867a6", "rand-4": "#cde7ff80",
+        "glanz-a": "#cde7ff26", "glanz-c": "#ff974b3d",
+        "knopf": "radial-gradient(ellipse 44% 55% at 9% 123%,#ffb86784,transparent),linear-gradient(158deg,#544039,#253044 38%,#0b111d 72%,#35445c)",
+        "knopf-text": "#fffaf1", "knopf-schatten": "inset 1px 1.5px 2px #dceaff95,inset -1px -1px 2px #ffcd937d,0 3px 9px #00072059",
+        "himmel": "linear-gradient(180deg,#0a1a38 0%,#0b1426 55%,#060b13 100%)",
+        "bild": "radial-gradient(ellipse 44% 54% at 88% 22%,#f7894945,transparent 72%),radial-gradient(ellipse 50% 54% at 68% 82%,#37548c78,transparent 74%),radial-gradient(ellipse 64% 40% at 24% 12%,#29395499,transparent 72%),linear-gradient(152deg,#111d31 0%,#0b1426 52%,#060b13 100%)",
+        "marke-kante": "#adbed4",
+    },
+}
 
-    `grund` ersetzt die Grundfläche — die dunklen Bänder tragen die Fläche der Seitenleiste."""
-    f = V4_FARBEN[thema]
-    werte = [
-        ("grund", grund or f["bg"]), ("flaeche", f["flaeche"]), ("still", f["flaecheStill"]),
-        # Auf den dunklen Bändern trägt `aus` nicht 4,5:1; dort steht die leise Schrift in `dim`.
-        ("text", f["text"]), ("text-dim", f["dim"]), ("text-schwach", f["dim"] if grund else f["aus"]),
-        # Trennlinien tragen 3:1 gegen den Grund (WCAG 1.4.11): der Steuer-Ton statt der feinen V4-Linie.
-        ("linie", f["steuer"]), ("linie-weich", f["line"]), ("linie-stark", f["steuer"]),
-        ("steuer", f["steuer"]),
-        ("akzent", f["accent"]), ("akzent-hell", f["accentHi"]), ("akzent-tief", f["accentDeep"]),
-        ("akzent-flaeche", f["accentLight"]), ("auf-akzent", f["aufAkzent"]),
-        ("warn", f["warn"]), ("warn-flaeche", f["warnLight"]), ("fokus", f["focus"]),
-    ]
-    werte += [(k, f[s]) for k, s in SCHICHT_TOENE[thema].items()]
+
+def _token_werte(thema):
+    """Die Rohwerte der Website-Variablen für ein Erscheinungsbild (Liste aus Name und Wert)."""
+    werte = list(CRYSTAL[thema].items())
     # Wortmarke: dunkle Schrift auf hellen Flächen, helle Schrift auf dunklen
     werte += [("wm-dunkel", "block" if thema == "hell" else "none"),
               ("wm-hell", "none" if thema == "hell" else "block")]
     return werte
 
 
-# Präfixe der Rohwerte im Token-Block :root (h = hell, d = dunkel, b = dunkles Band).
-_ROH = (("h", dict(thema="hell")), ("d", dict(thema="dunkel")),
-        ("b", dict(thema="dunkel", grund=V4_FARBEN["dunkel"]["sidebar"])))
+# Präfixe der Rohwerte im Token-Block :root (h = hell, d = dunkel).
+_ROH = (("h", dict(thema="hell")), ("d", dict(thema="dunkel")))
 
 
 def token_roh(einzug="  "):
@@ -3078,7 +3187,7 @@ def token_roh(einzug="  "):
 
 
 def token_css(praefix, thema="hell", einzug="  "):
-    """Die Website-Variablen eines Erscheinungsbilds als Verweise auf die Rohwerte (`praefix` h, d oder b)."""
+    """Die Website-Variablen eines Erscheinungsbilds als Verweise auf die Rohwerte (`praefix` h oder d)."""
     kw = dict(_ROH)[praefix]
     return "\n".join(f"{einzug}--{k}:var(--{praefix}-{k});" for k, _ in _token_werte(**kw))
 
@@ -3087,10 +3196,13 @@ def css_bauen():
     """Das Stylesheet mit eingesetzten Tokens."""
     css = (CSS.replace("__TOKENS_ROH__", token_roh())
               .replace("__TOKENS_HELL__", token_css("h"))
-              .replace("__TOKENS_DUNKEL__", token_css("d", einzug="    "))
-              .replace("__TOKENS_BAND__", token_css("b")))
-    # Die Bänder tragen in beiden Erscheinungsbildern Petrol (Seitenleiste der Anwendung).
-    return kontakt_css(css)
+              .replace("__TOKENS_DUNKEL__", token_css("d", einzug="    ")))
+    # Crystal 1.5: Die früheren dunklen Bänder tragen die Fläche der Seite (Klasse .dunkel bleibt als Auszeichnung).
+    css += "\n" + open(os.path.join(QUELLE, "quelle", "crystal.css"), encoding="utf-8").read()
+    css = kontakt_css(css)
+    # Kommentare sind Quelltext-Dokumentation; die Auslieferung bleibt klein (Grenze website-leistung).
+    css = re.sub(r"/\*.*?\*/", "", css, flags=re.S)
+    return re.sub(r"\n{2,}", "\n", css)
 
 
 JS = """/* CENTRIC — Website. Ohne Abhängigkeiten, ohne Tracking. */
@@ -3117,136 +3229,7 @@ JS = """/* CENTRIC — Website. Ohne Abhängigkeiten, ohne Tracking. */
     });
   }
 
-  /* ── Der Plan im Kopf der Startseite ──
-     Dieselbe Arithmetik wie in der Anwendung: aus Zyklus und Versatz wird
-     jeder Tag gerechnet. Deshalb kostet ein Sprung über zehn Jahre auch
-     nichts — es gibt nichts auszurollen. */
-  var buehne = document.getElementById("p-buehne");
-  var gitter = document.getElementById("p-gitter");
-  if (buehne && gitter) {
-    var ZYKLUS = __ZYKLUS__;
-    var GRUPPEN = 6, VERSATZ = 4, WELLE = 9000;
-    var EPOCHE = Date.UTC(2026, 0, 1);
-    var TAG = 86400000;
-    var WT = ["So", "Mo", "Di", "Mi", "Do", "Fr", "Sa"];
-    var MON = ["Januar", "Februar", "März", "April", "Mai", "Juni", "Juli",
-               "August", "September", "Oktober", "November", "Dezember"];
-    var KL = { F: "f", S: "s", N: "n", "-": "o" };
-    var anzeige = document.getElementById("p-datum");
-    var start = Date.UTC(2026, 7, 1);
-    var n = 0;
-
-    /* Eine Spalte mehr, als sichtbar ist — sonst reißt beim Weiterrücken
-       am rechten Rand eine Lücke auf. */
-    function spaltenzahl() {
-      var breit = buehne.getBoundingClientRect().width;
-      var pitch = parseFloat(getComputedStyle(buehne).getPropertyValue("--pitch")) || 26;
-      var lab = window.innerWidth <= 820 ? 44 : 56;
-      /* Unter 60rem läuft nichts; dort scrollt der Plan seitlich über 28 Tage (mehr als ein Zyklus). */
-      var mindest = window.innerWidth < 960 ? 28 : 12;
-      return Math.max(mindest, Math.ceil((breit - lab) / pitch) + 2);
-    }
-
-    function zellen() {
-      var teile = [], i, g, d, wt, tag, ph;
-      for (i = 0; i < n; i++) {
-        d = new Date(start + i * TAG);
-        wt = d.getUTCDay();
-        teile.push('<span class="p-tag' + (wt === 0 || wt === 6 ? " we" : "") +
-          '" style="--i:' + i + '"><i>' + WT[wt] + "</i><b>" +
-          ("0" + d.getUTCDate()).slice(-2) + "</b></span>");
-      }
-      for (g = 0; g < GRUPPEN; g++) {
-        for (i = 0; i < n; i++) {
-          tag = Math.round((start + i * TAG - EPOCHE) / TAG);
-          ph = (((tag * 90 + g * 420) % WELLE) + WELLE) % WELLE;
-          var st = ZYKLUS[(((tag - g * VERSATZ) % 24) + 24) % 24];
-          teile.push('<span class="p-z" style="--i:' + i + '"><i class="m ' +
-            KL[st] + '" style="--ph:' + ph + '"></i></span>');
-        }
-      }
-      return teile.join("");
-    }
-
-    function datum() {
-      var d = new Date(start);
-      anzeige.textContent = MON[d.getUTCMonth()] + " " + d.getUTCFullYear();
-    }
-
-    /* Neu rechnen: mit Einlauf, weil hier eine Entscheidung sichtbar wird. */
-    var weg;
-    function rechne() {
-      n = spaltenzahl();
-      gitter.style.setProperty("--spalten", n);
-      gitter.innerHTML = zellen();
-      datum();
-      buehne.classList.add("frisch");
-      clearTimeout(weg);
-      weg = setTimeout(function () { buehne.classList.remove("frisch"); }, 1200);
-    }
-
-    /* Weiterrücken: ohne Einlauf, exakt dann, wenn der Schub bei null
-       wieder anfängt — dadurch bleibt der Lauf ohne sichtbaren Sprung. */
-    gitter.addEventListener("animationstart", function (e) {
-      if (e.animationName !== "laufen") return;
-      buehne.classList.remove("frisch");
-    });
-    gitter.addEventListener("animationiteration", function (e) {
-      if (e.animationName !== "laufen") return;
-      start += TAG;
-      gitter.innerHTML = zellen();
-      datum();
-    });
-
-    document.querySelectorAll("[data-spring]").forEach(function (b) {
-      b.addEventListener("click", function () {
-        var v = b.dataset.spring;
-        if (v === "heute") {
-          var h = new Date();
-          start = Date.UTC(h.getFullYear(), h.getMonth(), 1);
-        } else {
-          start += Number(v) * TAG;
-        }
-        rechne();
-      });
-    });
-
-    var t;
-    window.addEventListener("resize", function () {
-      clearTimeout(t); t = setTimeout(rechne, 180);
-    });
-
-    /* Der Lauf ist eine Schleife: er wartet, bis der Plan sichtbar ist, hält bei Zeiger und Fokus, unter
-       „Bewegung reduzieren“ und auf Knopfdruck (WCAG 2.2.2). Ohne Skript steht der Plan still. */
-    var schleife = buehne.closest("[data-loop]");
-    var halt = schleife && schleife.querySelector("[data-loop-toggle]");
-    if (schleife && halt) {
-      var z = { sichtbar: false, zeiger: false, fokus: false,
-        gehalten: !!(window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches) };
-      var abgleich = function () {
-        var lauf = z.sichtbar && !z.zeiger && !z.fokus && !z.gehalten;
-        schleife.classList.toggle("is-running", lauf);
-        halt.textContent = z.gehalten ? "Weiterlaufen" : "Anhalten";
-        halt.setAttribute("aria-pressed", z.gehalten ? "true" : "false");
-      };
-      halt.addEventListener("click", function () { z.gehalten = !z.gehalten; abgleich(); });
-      [["pointerenter", "zeiger", true], ["pointerleave", "zeiger", false],
-       ["focusin", "fokus", true], ["focusout", "fokus", false]].forEach(function (a) {
-        schleife.addEventListener(a[0], function (e) {
-          if (a[1] === "fokus" && e.target === halt) return;
-          z[a[1]] = a[2]; abgleich();
-        });
-      });
-      if ("IntersectionObserver" in window) {
-        new IntersectionObserver(function (es) { z.sichtbar = es[0].isIntersecting; abgleich(); }).observe(schleife);
-      } else { z.sichtbar = true; }
-      abgleich();
-    }
-    var heute = new Date();
-    start = Date.UTC(heute.getFullYear(), heute.getMonth(), 1);
-    rechne();
-  }
-
+__DEMO_JS__
   /* ── Ringregler ──
      Derselbe Aufbau wie das Bauteil für die Anwendung: der Ring ist unten
      offen, damit das Kleinste und das Größte nicht aneinanderstoßen; jede
@@ -3584,7 +3567,7 @@ def js_daten():
     HTML und müssen nicht zweimal ausgeliefert werden.
     """
     zyklus = "[" + ",".join('"%s"' % x for x in CYCLE) + "]"
-    js = JS
+    js = JS.replace("__DEMO_JS__", open(os.path.join(QUELLE, "quelle", "demo.js"), encoding="utf-8").read())
     if not RECHNER_AN:
         # Ohne Freigabe kein Rechner und keine Beträge im Skript (Koordinator 03.12.2026).
         a = js.index("  /* \u2500\u2500 Preisrechner \u2500\u2500")
@@ -3763,7 +3746,8 @@ def einzeldatei():
 {THEMA_JS}
 </script>
 </head>
-<body>
+<body{' class="start"' if slug == "index.html" else ""}>
+<div class="horizont" aria-hidden="true"></div>
 <a class="skip" href="#inhalt">Zum Inhalt springen</a>
 
 {kopf_markup(nav)}
@@ -4131,10 +4115,8 @@ def main():
         shutil.copytree(os.path.join(ASSETS_QUELLE, ordner),
                         os.path.join(ASSETS, ordner), dirs_exist_ok=True)
 
-    # Der Hallmark-Stempel ist die erste Zeile der Datei, vor den Schriftschnitten.
-    stempel, _, rest = css_bauen().strip().partition("\n")
     schreibe(os.path.join(ASSETS, "style.css"),
-             stempel + "\n" + schrift_css(False) + "\n\n" + rest + "\n")
+             schrift_css(False) + "\n" + css_bauen().strip() + "\n")
     schreibe(os.path.join(ASSETS, "site.js"), js_daten())
     schreibe(os.path.join(ASSETS, "thema.js"), THEMA_JS)
 
@@ -4144,7 +4126,7 @@ def main():
 
     # Sitemap und robots
     urls = "".join(f"  <url><loc>{seiten_adresse(s)}</loc></url>\n"
-                   for s in seiten if s != "404.html")
+                   for s in seiten if s not in ("404.html", "demo.html"))
     schreibe(os.path.join(OUT, "sitemap.xml"),
              '<?xml version="1.0" encoding="UTF-8"?>\n'
              '<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n'

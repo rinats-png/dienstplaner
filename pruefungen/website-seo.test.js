@@ -12,18 +12,19 @@ const BASIS = "https://centric-dienstplanung.de";
 const adresse = (f) => (f === "index.html" ? `${BASIS}/` : `${BASIS}/${f}`);
 
 describe("website-seo: Kopfangaben im Bau", () => {
-  bauprobe("canonical = og:url = Sitemap-Adresse je Seite; 404 mit noindex; WebSite-Auszeichnung nur auf der Startseite", () => {
+  bauprobe("canonical = og:url = Sitemap-Adresse je Seite; 404 und Beispielseite mit noindex, ohne Sitemap-Eintrag; WebSite-Auszeichnung nur auf der Startseite", () => {
     const wurzel = websiteBauen(pythonFinden());
     try {
       const karte = readFileSync(join(wurzel, "sitemap.xml"), "utf8");
-      expect(sitemapSeiten(wurzel)).toEqual(seitenDateien(wurzel).filter((f) => f !== "404.html"));
+      expect(sitemapSeiten(wurzel)).toEqual(seitenDateien(wurzel).filter((f) => f !== "404.html" && f !== "demo.html"));
       for (const f of seitenDateien(wurzel)) {
         const html = readFileSync(join(wurzel, f), "utf8");
         const canonical = [...html.matchAll(/<link rel="canonical" href="([^"]*)">/g)].map((m) => m[1]);
         const og = [...html.matchAll(/<meta property="og:url" content="([^"]*)">/g)].map((m) => m[1]);
         const daten = [...html.matchAll(/<script type="application\/ld\+json">(.*?)<\/script>/g)].map((m) => JSON.parse(m[1]));
         const noindex = html.includes('<meta name="robots" content="noindex">');
-        if (f === "404.html") {
+        if (f === "404.html" || f === "demo.html") {
+          expect(karte, `${f} steht nicht in der Sitemap`).not.toContain(f);
           expect([canonical, og, noindex]).toEqual([[], [], true]);
         } else {
           expect([canonical, og, noindex], f).toEqual([[adresse(f)], [adresse(f)], false]);

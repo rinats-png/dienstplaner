@@ -1,0 +1,46 @@
+{
+  "_hinweis": "Vorbereitete neue Tarifstruktur (Vorschau, nur aktiv mit CENTRIC_TARIFVORSCHAU=1). Die aktive Preisquelle der Website bleibt website/preise.json (Ableitung aus server/lib/preise.mjs, Version 2026-12-11), bis das vollständige Tarifdokument vorliegt und server/lib/preise.mjs per neuer Preisversion aktualisiert wird.",
+  "status": "vorschau",
+  "buchungAktiv": false,
+  "buchungHinweis": "Kostenpflichtige Online-Buchung ist deaktiviert. Es erfolgt keine verbindliche Online-Bestellung; die Preisangaben dienen der Vorabinformation vor Vertragsschluss.",
+  "tarife": [
+    {
+      "id": "basis",
+      "name": "Basis",
+      "grund": 79,
+      "preisStatus": "bestaetigt",
+      "standorte": 1,
+      "aktiveMaMax": 100,
+      "planerInklusive": 2,
+      "betriebsleiterInklusive": 1,
+      "paketeInklusive": 0,
+      "hinweis": ""
+    },
+    {
+      "id": "pro",
+      "name": "Business",
+      "grund": 159,
+      "preisStatus": "offen",
+      "standorte": null,
+      "aktiveMaMax": null,
+      "planerInklusive": null,
+      "betriebsleiterInklusive": null,
+      "paketeInklusive": 0,
+      "hinweis": "Bestandswert aus 2026-12-11; endgültiger Preis und Grenzen sind offen bis das vollständige Tarifdokument vorliegt."
+    },
+    {
+      "id": "enterprise",
+      "name": "Enterprise",
+      "grund": 379,
+      "preisStatus": "bestaetigt",
+      "standorte": 4,
+      "aktiveMaMax": 500,
+      "planerInklusive": 6,
+      "betriebsleiterInklusive": 1,
+      "paketeInklusive": 2,
+      "hinweis": ""
+    }
+  ],
+  "jahresvorauszahlungHinweis": "Jahresvorauszahlung vorgesehen; konkreter Nachlass in Prozent ist noch offen bis das vollständige Tarifdokument vorliegt.",
+  "grosskundenHinweis": "Ab mehr als 500 aktiven Mitarbeitenden oder mehr als 4 Standorten: individuelles Angebot auf Anfrage."
+}
