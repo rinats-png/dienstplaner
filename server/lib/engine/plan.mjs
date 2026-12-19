@@ -13,7 +13,7 @@ import { istEntwurfstag } from "../planfreigabe.mjs";
 import { dim_, pad, addDays, dow, istNachtdienst } from "../regelwerk.mjs";
 import { istVerfuegbar, zeitraumMonat, IST_NICHT_VERFUEGBAR, zeitraumBisMonat, istZeitFuer, ungeplanterDienst } from "../istdaten.mjs";
 import { gewertet } from "../lohnrechnung.mjs";
-import { bereitschaftMonatsMinuten, bereitschaftKontoTage } from "../modul-bereitschaftsdienst.mjs";
+import { bereitschaftIndex, bereitschaftMonatsMinuten, bereitschaftKontoTage } from "../modul-bereitschaftsdienst.mjs";
 import { heute } from "./zeit.mjs";
 import { kontoAbAus, kontobasis, kontobeginn, monatsende } from "../stundenkonto-beginn.mjs";
 import { jahresAnfang, geraeumtVor } from "../stundenkonto-uebertrag.mjs";
@@ -38,7 +38,8 @@ export const abwArt = (id) => ABW.find((a) => a.id === id) || (id === "abwesend"
    ENGINE — arbeitet immer auf genau einem Mandanten
    ========================================================================== */
 export const _c = new WeakMap();
-export function cache(m) { let c = _c.get(m); if (!c) { c = { map: new Map(), abs: null, posten: new Map() }; _c.set(m, c); } return c; }
+export function cache(m) { let c = _c.get(m); if (!c) { c = { map: new Map(), abs: null, posten: new Map(), bdIndex: null }; _c.set(m, c); } return c; }
+const bdIndexFuer = (m) => { const c = cache(m); if (!c.bdIndex) c.bdIndex = bereitschaftIndex(m); return c.bdIndex; };
 export function memo(m, k, fn) { const c = cache(m); if (c.map.has(k)) return c.map.get(k); const v = fn(); c.map.set(k, v); return v; }
 /**
  * Zwischenergebnisse JE PERSON (Soll, Ist, Nächte, Konto) von einem Stand `von` auf einen Stand `nach` übernehmen, der sich von `von` nur in
@@ -229,12 +230,13 @@ export function istStunden(m, p, ym) {
     /* Bereitschaft (Modul bereitschaftsdienst, W20): Arbeitszeit der Bereitschaft im Monat als eigene Angabe NEBEN dem Ist.
        Bei kontoModus „aus“ (Vorgabe) bleibt gesamt/geleistet unverändert. Bei „arbeitszeit“ oder „faktor“ (mit E-3-Grundlage)
        fließen die bewerteten Bereitschaftsminuten in geleistet und gesamt ein (offener Monat; abgeschlossener Monat bleibt eingefroren). */
-    const bd = bereitschaftMonatsMinuten(m, p.id, ym);
+    const bdIndex = bdIndexFuer(m);
+    const bd = bereitschaftMonatsMinuten(m, p.id, ym, { index: bdIndex });
     if (bd.minuten || bd.ungeklaert) {
       vo.bereitschaftArbeitszeit = Math.round(bd.minuten / 60 * 100) / 100;
       if (bd.ungeklaert) vo.bereitschaftOhneStufe = bd.ungeklaert;
     }
-    const bk = bereitschaftKontoTage(m, p.id, `${ym}-01`, `${ym}-${pad(n)}`);
+    const bk = bereitschaftKontoTage(m, p.id, `${ym}-01`, `${ym}-${pad(n)}`, { index: bdIndex });
     const bkMin = bk.modus === "aus" ? 0 : Object.values(bk.tage).reduce((a, x) => a + x, 0);
     if (bk.modus !== "aus" && (bkMin || bk.ungeklaert || bk.ohneGrundlage)) {
       vo.bereitschaftKonto = Math.round(bkMin / 60 * 100) / 100;
@@ -284,7 +286,7 @@ export function istZeitraum(m, p, von, bis) {
       if (t.abwesenheit) { if (entgeltStatus(abwArt(t.abwesenheit.art)) === "bezahlt") g += gutschriftStunden(t); continue; }
       if (t.da) g += gewertet(t.da, t.idn.std);
     }
-    const bk = bereitschaftKontoTage(m, p.id, von, bis);
+    const bk = bereitschaftKontoTage(m, p.id, von, bis, { index: bdIndexFuer(m) });
     if (bk.modus !== "aus") g += Object.values(bk.tage).reduce((a, x) => a + x, 0) / 60;
     return Math.round(g * 100) / 100;
   });

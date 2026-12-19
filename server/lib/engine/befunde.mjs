@@ -10,7 +10,7 @@ import { addDays, aufgabeGedeckt, aufgabeSchwere, ersatzruhetage, alterAm, pause
 import { kannMerkmal } from "../paketliste.mjs";
 import { geteiltInaktivZusammenfassung, geteiltSpanneBefund } from "../modul-geteilterdienst.mjs";
 import { regelwertAnwenden } from "../branchenmodule.mjs";
-import { bereitschaftWochenBefunde, bereitschaftRuheBefunde } from "../modul-bereitschaftsdienst.mjs";
+import { bereitschaftIndex, bereitschaftWochenBefunde, bereitschaftRuheBefunde } from "../modul-bereitschaftsdienst.mjs";
 import { anlagenPruefBefunde } from "../modul-anlagen.mjs";
 import { addMonate, pruefeRegel } from "../regelbaukasten.mjs";
 import { n1 } from "./textformat.mjs";
@@ -105,8 +105,9 @@ export function pruefen(m, von, bis) {
     /* Grenze der Ruhezeit: nie unter 11 h, fehlend oder ungültig 11 h (ruhezeitLage, Betreiberentscheidung 2026-11-29). */
     const ruheLage = ruhezeitLage((m.einstellungen || {}).ruhezeit);
     const ruheHinweis = ruheLage.hinweis ? ` — ${ruheLage.hinweis}` : "";
-    /* Personen mit Bereitschaftseintrag (einmal gelesen; W20, Höchstarbeitszeit einschließlich Bereitschaft). */
-    const bereitschaftPersonen = new Set(m.bereitschaft && typeof m.bereitschaft === "object" ? Object.keys(m.bereitschaft).map((k) => k.slice(0, k.lastIndexOf("|"))) : []);
+    /* Personen mit Bereitschaftseintrag und einmaliger O(E)-Index (W20, Höchstarbeitszeit & Ruhezeit). */
+    const bIndex = bereitschaftIndex(m);
+    const bereitschaftPersonen = bIndex.nachPerson;
     for (const p of m.personen) {
       /* Je Person jeden Tag nur einmal rechnen: Ruhezeit, Folge, Pausen, Sonntage, Einschränkungen u. a. fragen dieselben
          Tage mehrfach. Gilt nur während dieses Aufrufs (m ändert sich darin nicht). */
@@ -431,7 +432,7 @@ export function pruefen(m, von, bis) {
         const regulaer = (_pid, mo) => { let min = 0;
           for (let i = 0; i < 7; i++) min += regulaerTag(_pid, addDays(mo, i));
           return min; };
-        for (const w of bereitschaftWochenBefunde(m, { personId: String(p.id), von, bis, regulaerMinuten: regulaer, regulaerTagMinuten: regulaerTag })) {
+        for (const w of bereitschaftWochenBefunde(m, { personId: String(p.id), von, bis, regulaerMinuten: regulaer, regulaerTagMinuten: regulaerTag, index: bIndex })) {
           const b = regelwertAnwenden(m, w.befund, w.montag);
           push({ art: "bereitschaft", schwere: b.stufe === "achtung" ? "warn" : "info", datum: w.montag < von ? von : w.montag,
             ref: w.ausgleichsOffen ? `${p.id}|bereit-ausgleich|${w.montag}` : `${p.id}|bereit|${w.montag}`, personId: p.id,
@@ -446,7 +447,7 @@ export function pruefen(m, von, bis) {
           const xx = m.dienstarten.find((y) => y.id === tt.dienstId);
           return xx && xx.form !== "ruf" && typeof xx.start === "string" ? xx.start : null;
         };
-        for (const r of bereitschaftRuheBefunde(m, { personId: String(p.id), von, bis, dienstStart })) {
+        for (const r of bereitschaftRuheBefunde(m, { personId: String(p.id), von, bis, dienstStart, index: bIndex })) {
           push({ art: "bereitschaft", schwere: "info", datum: r.tag, ref: `${p.id}|bereit-ruhe|${r.tag}`, personId: p.id,
             titel: `Ruhezeit nach Inanspruchnahme unterschritten — ${p.nachname}`, text: r.text,
             quelle: null, ebene: "betrieb" });
