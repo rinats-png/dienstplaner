@@ -29,7 +29,12 @@ import { zeitraumImJahr } from "./beschaeftigung.mjs";
 import { dow } from "./schutzpruefung.mjs";
 import { feiertag } from "./feiertage.mjs";
 import { einheitAm, landFuerEinheit, ohneSchichtfolge, schichtmodellWirkungAm, schichtmodellLageAm } from "./fachpruefung.mjs";
-import { gueltigesDatum } from "./schichtmodell-kern.mjs";
+const TAG_DATUM = /^(\d{4})-(\d{2})-(\d{2})$/;
+function gueltigesDatum(s) {
+  const t = typeof s === "string" ? TAG_DATUM.exec(s) : null;
+  if (!t) return false;
+  return new Date(Date.UTC(Number(t[1]), Number(t[2]) - 1, Number(t[3]))).toISOString().slice(0, 10) === s;
+}
 
 export const AZV_FELD = "arbeitszeitverteilung";
 export const AZV_UNGUELTIG_CODE = "ARBEITSZEITVERTEILUNG_UNGUELTIG";

@@ -48,7 +48,12 @@
    ========================================================================== */
 
 import { luecken, lueckeUeber } from "./beschaeftigung.mjs";
-import { gueltigesDatum } from "./schichtmodell-kern.mjs";
+const TAG_DATUM = /^(\d{4})-(\d{2})-(\d{2})$/;
+function gueltigesDatum(s) {
+  const t = typeof s === "string" ? TAG_DATUM.exec(s) : null;
+  if (!t) return false;
+  return new Date(Date.UTC(Number(t[1]), Number(t[2]) - 1, Number(t[3]))).toISOString().slice(0, 10) === s;
+}
 
 export const KONTEN_FELD = "urlaubskonten";
 export const EINSTELLUNG_FELD = "urlaubsfristen";

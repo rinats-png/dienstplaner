@@ -251,8 +251,8 @@ describe("N. Ruhezeit-Nebenkanal: außerhalb des Sichtfensters einheitlich abgew
     expect(key in (await gespeichertAb(raum))).toBe(false);
   });
 
-  it("N3 AUS (Vorgabe) und jeder andere Wert: außerhalb des Fensters wie bisher gespeichert", async () => {
-    for (const w of [undefined, "TRUE"]) {
+  it("N3 genau „aus“ (Opt-out): außerhalb des Fensters wie bisher gespeichert", async () => {
+    for (const w of ["aus"]) {
       const key = `a1|${TAG_SPAET}`;
       const { raum, token } = await neuerRaum(["SV"]);
       umgebung(w);
