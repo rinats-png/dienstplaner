@@ -169,13 +169,14 @@ export function Formular({ m, start, onSpeichern, onAbbruch }) {
 
 /**
  * @param {{ sitz: any, akt: any }} props
- * org.edit (Leitung, Kundenrolle): verwalten. Planung (staff.edit, ohne org.edit): nur lesen, und nur wenn der Server das Feld liefert.
+ * org.edit (Leitung, Kundenrolle): verwalten. Planung (staff.edit, ohne org.edit) und Betriebsrat (seit br-rechte=JA, ohne Personenbezug): nur lesen, und nur wenn der Server das Feld liefert.
  * Für alle anderen Rollen entsteht nichts (der Server liefert ihnen das Feld ohnehin nicht). Die Hooks stehen in der inneren Komponente.
  */
 export function InterneVorgaben({ sitz, akt }) {
   if (!sitz || !sitz.mandant) return null;
   if (darf(sitz, "org.edit")) return <><VorgabenInnen sitz={sitz} akt={akt} lesend={false} /><VorgabenProbelauf sitz={sitz} /></>;
-  if (darf(sitz, "staff.edit") && Array.isArray(sitz.mandant.vorgaben)) return <VorgabenInnen sitz={sitz} akt={akt} lesend />;
+  const rolle = sitz.person && sitz.person.rolle;
+  if (sitz.rolle !== "betreiber" && (darf(sitz, "staff.edit") || rolle === "betriebsrat") && Array.isArray(sitz.mandant.vorgaben)) return <VorgabenInnen sitz={sitz} akt={akt} lesend />;
   return null;
 }
 
@@ -185,6 +186,7 @@ const loeschbar = (v) => v.status === "entwurf" && !v.aktiviertAm;
 function VorgabenInnen({ sitz, akt, lesend }) {
   const m = sitz.mandant;
   const liste = Array.isArray(m.vorgaben) ? m.vorgaben : [];
+  const tarifBekannt = typeof vorgabenTarifHeute(m) === "string" && vorgabenTarifHeute(m).length > 0;
   const grenze = vorgabenGrenze(vorgabenTarifHeute(m)); /* W89: Tarif des laufenden Monats, gleiche Quelle wie der Server */
   /* W192 (Nachbesserung): Enterprise zählt wie der Server gleichzeitig wirksame Vorgaben; Basis und Business alle aktiven. */
   const nachWirkung = vorgabenZaehltWirksam(vorgabenTarifHeute(m));
@@ -193,7 +195,7 @@ function VorgabenInnen({ sitz, akt, lesend }) {
   const [test, setTest] = useState({});
   const voll = aktiv >= grenze;
   const zaehltMit = (v) => !nachWirkung || vorgabeWirksamFuerGrenze({ ...v, status: "aktiv" });
-  const grenzeText = Number.isFinite(grenze) ? `${aktiv} von ${grenze} ${nachWirkung ? "wirksam" : "aktiv"}` : `${aktiv} aktiv`;
+  const grenzeText = tarifBekannt && Number.isFinite(grenze) ? `${aktiv} von ${grenze} ${nachWirkung ? "wirksam" : "aktiv"}` : `${aktiv} aktiv`;
   /* W192 = F8: über der Wirkgrenze die Vorgaben, die je Prüfung nicht bewertet werden (dieselbe Auswahl wie die Wirkung). */
   const ueber = vorgabenUeberGrenze(m);
   const nb = ueber.nichtBewertet;
@@ -217,7 +219,7 @@ function VorgabenInnen({ sitz, akt, lesend }) {
             ? "Du kannst die Vorgaben einsehen; anlegen, testen, aktivieren und ändern darf nur die Leitung. "
             : "Eine Vorgabe wird angelegt, getestet und erst dann aktiviert; eine aktive Vorgabe wird deaktiviert, nicht gelöscht. "}Sie ersetzt nie ein Gesetz. Aktive Vorgaben gelten im Planungsassistenten, in der Ersatzsuche und in der Selbstplanung: Ein Muss ist eine Achtung mit Bestätigung, ein Soll ein Hinweis; gesperrt wird nie.
           Der Test rechnet Beispielfälle durch, nicht den echten Plan.
-          {Number.isFinite(grenze) && ` In dieser Preisstufe sind bis zu ${grenze} ${nachWirkung ? "gleichzeitig wirksame" : "aktive"} Vorgaben möglich.`}
+          {tarifBekannt && Number.isFinite(grenze) && ` In dieser Preisstufe sind bis zu ${grenze} ${nachWirkung ? "gleichzeitig wirksame" : "aktive"} Vorgaben möglich.`}
         </div>
         <div style={{ fontSize: 13.5, color: C.dim, lineHeight: 1.55, maxWidth: 760 }}>
           {VORGABEN_GRENZE_TEXT} Auch mit weniger Vorgaben kann eine Prüfung unvollständig bleiben, wenn das Rechenbudget nicht reicht; das steht dann als Hinweis „nicht vollständig geprüft“ an der Einteilung und im Bericht des Planungsassistenten.
