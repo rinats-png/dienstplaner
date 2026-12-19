@@ -1,0 +1,182 @@
+/* Crystal 1.5 Struktur-CSS für Zahlungsstatus, Rücklastschrift & Testrechnung (W63-ZAHLUNG-RECHNUNG).
+   0 Farb-Literale: ausschließlich --v4-* und --c15-* Tokens (Crystal Light + Midnight Amber). */
+
+.c15-zahl-karte {
+  display: grid;
+  gap: 14px;
+  min-width: 0;
+}
+
+.c15-zahl-kopf {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  align-items: center;
+  justify-content: space-between;
+  padding: 12px var(--pad-x, 20px);
+  border-top: 1px solid var(--v4-line);
+}
+
+.c15-zahl-filter {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  align-items: center;
+  min-width: 0;
+}
+
+.c15-zahl-form {
+  display: grid;
+  gap: 12px;
+  padding: 14px var(--pad-x, 20px) 18px;
+  border-top: 1px solid var(--v4-line);
+}
+
+.c15-zahl-form-reihe {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(160px, 1fr));
+  gap: 12px;
+}
+
+.c15-zahl-aktionen {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  align-items: center;
+}
+
+.c15-zahl-liste {
+  display: grid;
+}
+
+.c15-zahl-zeile {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px;
+  align-items: flex-start;
+  justify-content: space-between;
+  padding: 14px var(--pad-x, 20px);
+  border-top: 1px solid var(--v4-line);
+  font-size: 13.5px;
+  min-width: 0;
+}
+
+.c15-zahl-info {
+  display: grid;
+  gap: 4px;
+  min-width: 0;
+  flex: 1 1 240px;
+}
+
+.c15-zahl-zeile-kopf {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  align-items: center;
+}
+
+.c15-zahl-titel {
+  font-weight: 600;
+  color: var(--v4-text);
+  overflow-wrap: anywhere;
+}
+
+.c15-zahl-meta {
+  font-size: 12.5px;
+  color: var(--v4-dim);
+  line-height: 1.45;
+  overflow-wrap: anywhere;
+}
+
+.c15-zahl-betrag {
+  font-size: 16px;
+  font-weight: 650;
+  color: var(--v4-text);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.c15-zahl-warnung {
+  padding: 8px 12px;
+  border-radius: var(--c15-radius-klein, var(--v4-r-mittel));
+  border: 1px solid var(--v4-danger);
+  background: var(--v4-danger-light);
+  color: var(--v4-danger);
+  font-size: 12.5px;
+  line-height: 1.4;
+}
+
+.c15-zahl-ok {
+  padding: 10px 14px;
+  margin: 0 var(--pad-x, 20px);
+  border-radius: var(--c15-radius-klein, var(--v4-r-mittel));
+  border: 1px solid var(--v4-ok);
+  background: var(--v4-ok-light);
+  color: var(--v4-ok);
+  font-size: 13.5px;
+}
+
+.c15-zahl-fehler {
+  padding: 10px 14px;
+  margin: 0 var(--pad-x, 20px);
+  border-radius: var(--c15-radius-klein, var(--v4-r-mittel));
+  border: 1px solid var(--v4-danger);
+  background: var(--v4-danger-light);
+  color: var(--v4-danger);
+  font-size: 13.5px;
+}
+
+.c15-zahl-leer {
+  padding: 16px var(--pad-x, 20px);
+  color: var(--v4-dim);
+  font-size: 13.5px;
+}
+
+.c15-zahl-rl-box {
+  display: grid;
+  gap: 10px;
+  padding: 12px;
+  margin-top: 8px;
+  border: 1px solid var(--v4-line-stark);
+  border-radius: var(--c15-radius-klein, var(--v4-r-mittel));
+  background: var(--v4-flaeche-still);
+  width: 100%;
+}
+
+.c15-zahl-steuern {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  align-items: center;
+}
+
+.c15-zahl-check {
+  display: inline-flex;
+  gap: 8px;
+  align-items: center;
+  font-size: 13.5px;
+  color: var(--v4-text);
+}
+
+@media (max-width: 560px) {
+  .c15-zahl-kopf,
+  .c15-zahl-form,
+  .c15-zahl-zeile {
+    padding-left: 14px;
+    padding-right: 14px;
+  }
+
+  .c15-zahl-ok,
+  .c15-zahl-fehler {
+    margin-left: 14px;
+    margin-right: 14px;
+  }
+
+  .c15-zahl-form-reihe {
+    grid-template-columns: 1fr;
+  }
+
+  .c15-zahl-steuern {
+    width: 100%;
+  }
+}

@@ -1,0 +1,566 @@
+/* ==========================================================================
+   ZAHLUNGSSTATUS, RÜCKLASTSCHRIFT & TESTRECHNUNG (W63-ZAHLUNG-RECHNUNG)
+
+   Persistiert unter `zahlung:zustand` (Mutex-serialisiert, ohne externe DB).
+   Strikt ehrlich:
+     - anbieter: "rechnung" (Standard) oder "testausgang" (isolierte QA)
+     - KEINE externen PSP-API-Aufrufe, KEIN echter E-Mail-/Inkasso-Versand.
+
+   Lebenszyklus je Rechnung (fail-closed):
+     entwurf → offen | storniert
+     offen   → bezahlt | ueberfaellig | ruecklastschrift | storniert
+     ueberfaellig → bezahlt | ruecklastschrift | storniert
+     ruecklastschrift → offen | bezahlt | ueberfaellig | storniert
+     bezahlt → ruecklastschrift | storniert
+     storniert → (terminal, keine weiteren Übergänge)
+
+   Zugriffsschutz:
+     - Schreiben ausschließlich Betreiber (sonst 401/403).
+     - Kunden-GET und HTML-Download strikt auf eigenen Mandanten begrenzt.
+   ========================================================================== */
+
+import { randomBytes } from "node:crypto";
+import { getStore } from "../lib/ablage.mjs";
+import { arbeitssitzungLesen } from "../lib/arbeitssitzung.mjs";
+import { bestandLesen, voruebergehend } from "../lib/bestand.mjs";
+import { sitzungsRaumTor } from "../lib/loeschbuch.mjs";
+import { wirksameRolle, sitzungsRolleBekannt } from "../lib/rechte.mjs";
+import { rollenSitzungOhneFaktor } from "../lib/betreiber-zweifaktor.mjs";
+import { sitzungBeenden, merkmalAus } from "../lib/sitzungen.mjs";
+import { bremse, kennungPerson, zuVielAntwort, protokoll } from "../lib/schutz.mjs";
+import { testrechnungSummenBerechnen, testrechnungHtmlErzeugen } from "../lib/testrechnung-html.mjs";
+
+export const ZAHLUNG_SCHLUESSEL = "zahlung:zustand";
+export const ZAHLUNG_VERSION = 1;
+
+export const ZAHLUNG_STATUS = Object.freeze([
+  "entwurf",
+  "offen",
+  "bezahlt",
+  "ueberfaellig",
+  "ruecklastschrift",
+  "storniert",
+]);
+
+export const ERLAUBTE_UEBERGAENGE = Object.freeze({
+  entwurf: Object.freeze(["offen", "storniert"]),
+  offen: Object.freeze(["bezahlt", "ueberfaellig", "ruecklastschrift", "storniert"]),
+  ueberfaellig: Object.freeze(["bezahlt", "ruecklastschrift", "storniert"]),
+  ruecklastschrift: Object.freeze(["offen", "bezahlt", "ueberfaellig", "storniert"]),
+  bezahlt: Object.freeze(["ruecklastschrift", "storniert"]),
+  storniert: Object.freeze([]),
+});
+
+export const RUECKLASTSCHRIFT_CODES = Object.freeze(["AC01", "AC04", "AM04", "MD01", "sonstige"]);
+export const MAHNSTATUS = Object.freeze([
+  "keine",
+  "hinweis_entwurf",
+  "mahnung_1_entwurf",
+  "mahnung_2_entwurf",
+  "geklaert",
+]);
+export const ANBIETER = Object.freeze(["rechnung", "testausgang"]);
+export const AUDIT_MAX = 1000;
+export const RUMPF_MAX_BYTES = 64 * 1024;
+
+const KUNDEN_LESEROLLEN = new Set(["leitung", "kunde"]);
+const TAG_RE = /^(\d{4})-(\d{2})-(\d{2})$/;
+const MONAT_RE = /^(\d{4})-(\d{2})$/;
+const DATEINAME_SAFE_RE = /[^A-Za-z0-9._-]/g;
+const STEUERZEICHEN_RE = /[\u0000-\u0008\u000B\u000C\u000E-\u001F\u007F]/; // eslint-disable-line no-control-regex
+
+const jsonAntwort = (d, status = 200) => new Response(JSON.stringify(d), {
+  status,
+  headers: { "content-type": "application/json; charset=utf-8", "cache-control": "no-store" },
+});
+
+const storeStandard = () => getStore({ name: "centric", consistency: "strong" });
+const neueId = (prefix) => `${prefix}_${randomBytes(6).toString("hex")}`;
+const jetztIsoStandard = () => new Date().toISOString(); // zeit-ok: Serverzeitstempel für Audit und Statusverlauf
+
+const istObjekt = (x) => !!x && typeof x === "object" && !Array.isArray(x);
+
+function datumGueltig(s) {
+  if (typeof s !== "string") return false;
+  const m = TAG_RE.exec(s);
+  if (!m) return false;
+  const j = Number(m[1]), mo = Number(m[2]), t = Number(m[3]);
+  const d = new Date(Date.UTC(j, mo - 1, t));
+  return d.getUTCFullYear() === j && d.getUTCMonth() === mo - 1 && d.getUTCDate() === t;
+}
+
+function monatGueltig(s) {
+  if (typeof s !== "string") return false;
+  const m = MONAT_RE.exec(s);
+  if (!m) return false;
+  const mo = Number(m[2]);
+  return mo >= 1 && mo <= 12;
+}
+
+function textSauber(v, max, leerOk = false) {
+  if (typeof v !== "string") return null;
+  const t = v.trim();
+  if (!t && !leerOk) return null;
+  if (t.length > max || STEUERZEICHEN_RE.test(t)) return null;
+  return t;
+}
+
+export function statusUebergangErlaubt(von, zu) {
+  if (!ZAHLUNG_STATUS.includes(von) || !ZAHLUNG_STATUS.includes(zu)) return false;
+  if (von === zu) return false;
+  return (ERLAUBTE_UEBERGAENGE[von] || []).includes(zu);
+}
+
+function leeresDepot() {
+  return { version: ZAHLUNG_VERSION, rechnungen: [], audit: [] };
+}
+
+function depotNormalisieren(roh) {
+  if (!istObjekt(roh)) return leeresDepot();
+  return {
+    version: ZAHLUNG_VERSION,
+    rechnungen: Array.isArray(roh.rechnungen) ? roh.rechnungen.filter(istObjekt) : [],
+    audit: Array.isArray(roh.audit) ? roh.audit.filter(istObjekt) : [],
+  };
+}
+
+/* Serialisierte Read-Modify-Write-Kette je Store (analog rabatte.mjs). */
+const ketten = new WeakMap();
+function mutexFuer(store) {
+  let k = ketten.get(store);
+  if (!k) { k = { p: Promise.resolve() }; ketten.set(store, k); }
+  return k;
+}
+
+export async function zahlungLesen(store = storeStandard()) {
+  const roh = await store.get(ZAHLUNG_SCHLUESSEL, { type: "json" });
+  return depotNormalisieren(roh);
+}
+
+export function zahlungAendern(store, fn) {
+  const k = mutexFuer(store);
+  const lauf = k.p.then(async () => {
+    const depot = await zahlungLesen(store);
+    const vorher = JSON.stringify(depot);
+    const ergebnis = await fn(depot);
+    if (depot.audit.length > AUDIT_MAX) depot.audit = depot.audit.slice(-AUDIT_MAX);
+    if (JSON.stringify(depot) !== vorher) {
+      await store.setJSON(ZAHLUNG_SCHLUESSEL, depot);
+    }
+    return ergebnis;
+  });
+  k.p = lauf.then(() => {}, () => {});
+  return lauf;
+}
+
+function auditAnhaengen(depot, { aktion, rechnungId = null, mandantId = null, urheber, details = {}, zeit }) {
+  depot.audit.push({
+    id: neueId("za"),
+    zeit: zeit || jetztIsoStandard(),
+    aktion,
+    rechnungId,
+    mandantId,
+    urheber: urheber || "system",
+    details,
+  });
+}
+
+function kundenRechnungBereinigen(r) {
+  return {
+    id: r.id,
+    rechnungsNummer: r.rechnungsNummer,
+    mandantId: r.mandantId,
+    mandantName: r.mandantName,
+    abrechnungsMonat: r.abrechnungsMonat,
+    datum: r.datum,
+    faelligAm: r.faelligAm,
+    status: r.status,
+    istTestrechnung: r.istTestrechnung === true,
+    anbieter: r.anbieter,
+    mahnstatus: r.mahnstatus || "keine",
+    letzteRuecklastschrift: r.letzteRuecklastschrift || null,
+    positionen: r.positionen,
+    zwischensummeEuro: r.zwischensummeEuro,
+    rabattBetragEuro: r.rabattBetragEuro,
+    rabattText: r.rabattText || null,
+    nettoEuro: r.nettoEuro,
+    steuersatz: r.steuersatz,
+    steuerEuro: r.steuerEuro,
+    bruttoEuro: r.bruttoEuro,
+  };
+}
+
+export function rechnungValidieren(eingabe, { urheber = "betreiber", jetztIso = jetztIsoStandard() } = {}) {
+  if (!istObjekt(eingabe)) return { ok: false, fehler: "Ungültige Eingabe (Objekt erwartet)." };
+  if (Object.hasOwn(eingabe, "__proto__") || Object.hasOwn(eingabe, "constructor")) {
+    return { ok: false, fehler: "Unzulässiges Feld." };
+  }
+  const mandantId = textSauber(eingabe.mandantId, 120);
+  if (!mandantId) return { ok: false, fehler: "Mandant-ID fehlt oder ist ungültig." };
+  const mandantName = eingabe.mandantName !== undefined && String(eingabe.mandantName).trim() !== ""
+    ? textSauber(String(eingabe.mandantName), 200)
+    : mandantId;
+  if (!mandantName) return { ok: false, fehler: "Mandantenname ist ungültig." };
+
+  const rechnungsNummer = eingabe.rechnungsNummer !== undefined && String(eingabe.rechnungsNummer).trim() !== ""
+    ? textSauber(String(eingabe.rechnungsNummer), 60)
+    : `RE-${jetztIso.slice(0, 7).replace("-", "")}-${randomBytes(2).toString("hex").toUpperCase()}`;
+  if (!rechnungsNummer) return { ok: false, fehler: "Rechnungsnummer ist ungültig." };
+
+  const istTestrechnung = eingabe.istTestrechnung === true;
+  const anbieter = eingabe.anbieter === undefined ? (istTestrechnung ? "testausgang" : "rechnung") : eingabe.anbieter;
+  if (!ANBIETER.includes(anbieter)) {
+    return { ok: false, fehler: `Ungültiger Zahlungsweg. Erlaubt: ${ANBIETER.join(", ")}.` };
+  }
+
+  const startStatus = eingabe.status === undefined ? "entwurf" : eingabe.status;
+  if (!["entwurf", "offen"].includes(startStatus)) {
+    return { ok: false, fehler: "Neue Rechnungen dürfen nur im Status „entwurf“ oder „offen“ angelegt werden." };
+  }
+
+  const datum = eingabe.datum ? String(eingabe.datum).trim() : jetztIso.slice(0, 10);
+  if (!datumGueltig(datum)) return { ok: false, fehler: "Rechnungsdatum muss JJJJ-MM-TT sein." };
+  const faelligAm = eingabe.faelligAm ? String(eingabe.faelligAm).trim() : datum;
+  if (!datumGueltig(faelligAm)) return { ok: false, fehler: "Fälligkeitsdatum muss JJJJ-MM-TT sein." };
+  const abrechnungsMonat = eingabe.abrechnungsMonat ? String(eingabe.abrechnungsMonat).trim() : datum.slice(0, 7);
+  if (!monatGueltig(abrechnungsMonat)) return { ok: false, fehler: "abrechnungsMonat muss JJJJ-MM sein." };
+
+  const positionen = Array.isArray(eingabe.positionen) ? eingabe.positionen : [];
+  if (positionen.length > 60) return { ok: false, fehler: "Zu viele Rechnungspositionen (max. 60)." };
+
+  const rohSteuer = eingabe.steuersatz === undefined ? 19 : eingabe.steuersatz;
+  if (typeof rohSteuer !== "number" || !Number.isFinite(rohSteuer) || rohSteuer < 0 || rohSteuer > 100) {
+    return { ok: false, fehler: "Steuersatz muss zwischen 0 und 100 liegen." };
+  }
+
+  const rabattBetragEuro = eingabe.rabattBetragEuro === undefined ? 0 : eingabe.rabattBetragEuro;
+  if (typeof rabattBetragEuro !== "number" || !Number.isFinite(rabattBetragEuro) || rabattBetragEuro < 0) {
+    return { ok: false, fehler: "rabattBetragEuro muss eine nicht-negative Zahl sein." };
+  }
+
+  const rabattText = eingabe.rabattText ? textSauber(String(eingabe.rabattText), 160, true) : null;
+  const mandantAnschrift = eingabe.mandantAnschrift ? textSauber(String(eingabe.mandantAnschrift), 500, true) : null;
+  const zahlungsreferenz = eingabe.zahlungsreferenz ? textSauber(String(eingabe.zahlungsreferenz), 120, true) : null;
+
+  const summen = testrechnungSummenBerechnen({ positionen, rabattBetragEuro, steuersatz: rohSteuer });
+
+  return {
+    ok: true,
+    rechnung: {
+      id: neueId("zr"),
+      rechnungsNummer,
+      mandantId,
+      mandantName,
+      mandantAnschrift,
+      abrechnungsMonat,
+      datum,
+      faelligAm,
+      status: startStatus,
+      istTestrechnung,
+      anbieter,
+      zahlungsreferenz,
+      mahnstatus: "keine",
+      ruecklastschriften: [],
+      letzteRuecklastschrift: null,
+      positionen: summen.positionen,
+      zwischensummeEuro: summen.zwischensummeEuro,
+      rabattBetragEuro: summen.rabattBetragEuro,
+      rabattText,
+      nettoEuro: summen.nettoEuro,
+      steuersatz: summen.steuersatz,
+      steuerEuro: summen.steuerEuro,
+      bruttoEuro: summen.bruttoEuro,
+      verlauf: [{ status: startStatus, zeit: jetztIso, urheber }],
+      erstelltAm: jetztIso,
+      geaendertAm: jetztIso,
+    },
+  };
+}
+
+async function rumpfLesen(req) {
+  const roh = await req.text();
+  if (Buffer.byteLength(roh, "utf8") > RUMPF_MAX_BYTES) return { zuGross: true };
+  if (!roh.trim()) return { daten: {} };
+  try {
+    const daten = JSON.parse(roh);
+    if (!istObjekt(daten)) return { fehler: "JSON-Objekt erwartet." };
+    return { daten };
+  } catch {
+    return { fehler: "Ungültiges JSON." };
+  }
+}
+
+async function sitzungAufloesen(req, store) {
+  const s = (await arbeitssitzungLesen(req, { store })).sitzung;
+  if (!s) return { fehler: jsonAntwort({ fehler: "Nicht angemeldet." }, 401) };
+  if (s.rolle === "betreiber") {
+    return { sitzung: s, istBetreiber: true, mandantId: null, rolle: "betreiber" };
+  }
+  const tor = await sitzungsRaumTor(store, s);
+  if (tor) return { fehler: tor };
+  if (!sitzungsRolleBekannt(s.rolle) || s.demo === true || s.nurSicherung === true
+    || s.intelligence === true || s.platzhalter === true) {
+    return { fehler: jsonAntwort({ fehler: "Keine Berechtigung." }, 403) };
+  }
+  const gelesen = await bestandLesen(store, s.bestand);
+  const bestand = gelesen && gelesen.bestand;
+  const rolle = wirksameRolle(s, bestand);
+  if (rollenSitzungOhneFaktor(s, rolle)) {
+    await sitzungBeenden(merkmalAus(req));
+    return { fehler: jsonAntwort({ fehler: "Für diese Rolle ist ein zweiter Faktor Pflicht. Bitte neu anmelden.", zweifaktor: "neu-anmelden" }, 401) };
+  }
+  if (!KUNDEN_LESEROLLEN.has(rolle) || !s.mandantId) {
+    return { fehler: jsonAntwort({ fehler: "Keine Berechtigung." }, 403) };
+  }
+  return { sitzung: s, istBetreiber: false, mandantId: s.mandantId, rolle };
+}
+
+function benutzerBezeichner(s) {
+  if (s.rolle === "betreiber") return s.name ? `betreiber:${s.name}` : "betreiber";
+  return `${s.mandantId}:${s.person || s.rolle}`;
+}
+
+export async function zahlungsstatusBehandeln(req, optionen = {}) {
+  const url = new URL(req.url);
+  const pfad = url.pathname;
+  const store = optionen.store || storeStandard();
+  const jetztIso = optionen.jetztIso || jetztIsoStandard();
+
+  const bekanntePfade = new Set([
+    "/api/zahlungsstatus",
+    "/api/zahlungsstatus/ruecklastschrift",
+    "/api/zahlungsstatus/rechnung-html",
+  ]);
+  if (!bekanntePfade.has(pfad)) return jsonAntwort({ fehler: "Unbekannter Pfad." }, 404);
+
+  try {
+    const auth = await sitzungAufloesen(req, store);
+    if (auth.fehler) return auth.fehler;
+    const { sitzung: s, istBetreiber, mandantId: eigeneMandantId } = auth;
+    const urheber = benutzerBezeichner(s);
+
+    const bz = await bremse("zahlungsstatus", kennungPerson(s));
+    if (!bz.frei) return zuVielAntwort(bz.wartet);
+
+    /* ---------- GET /api/zahlungsstatus ---------- */
+    if (pfad === "/api/zahlungsstatus" && req.method === "GET") {
+      const filterStatus = url.searchParams.get("status");
+      const filterMandant = url.searchParams.get("mandantId");
+      if (filterStatus && !ZAHLUNG_STATUS.includes(filterStatus)) {
+        return jsonAntwort({ fehler: "Unbekannter Status-Filter." }, 400);
+      }
+
+      const depot = await zahlungLesen(store);
+
+      if (!istBetreiber) {
+        if (filterMandant && filterMandant !== eigeneMandantId) {
+          return jsonAntwort({ fehler: "Zugriff auf fremden Mandanten nicht erlaubt." }, 403);
+        }
+        const rechnungen = depot.rechnungen
+          .filter((r) => r.mandantId === eigeneMandantId)
+          .filter((r) => !filterStatus || r.status === filterStatus)
+          .map(kundenRechnungBereinigen);
+        return jsonAntwort({ mandantId: eigeneMandantId, rechnungen });
+      }
+
+      const rechnungen = depot.rechnungen
+        .filter((r) => !filterMandant || r.mandantId === filterMandant)
+        .filter((r) => !filterStatus || r.status === filterStatus);
+      return jsonAntwort({
+        rechnungen,
+        erlaubteAnbieter: ANBIETER,
+        audit: depot.audit.slice(-200).reverse(),
+      });
+    }
+
+    /* ---------- GET /api/zahlungsstatus/rechnung-html ---------- */
+    if (pfad === "/api/zahlungsstatus/rechnung-html" && req.method === "GET") {
+      const id = textSauber(url.searchParams.get("id") || "", 80);
+      if (!id) return jsonAntwort({ fehler: "Rechnungs-ID fehlt." }, 400);
+      const depot = await zahlungLesen(store);
+      const ziel = depot.rechnungen.find((r) => r.id === id || r.rechnungsNummer === id);
+      if (!ziel) return jsonAntwort({ fehler: "Rechnung nicht gefunden." }, 404);
+      if (!istBetreiber && ziel.mandantId !== eigeneMandantId) {
+        return jsonAntwort({ fehler: "Zugriff auf fremden Mandanten nicht erlaubt." }, 403);
+      }
+      const html = testrechnungHtmlErzeugen(ziel);
+      const datei = `${ziel.istTestrechnung ? "testrechnung" : "rechnung"}-${String(ziel.rechnungsNummer || ziel.id).replace(DATEINAME_SAFE_RE, "_")}.html`;
+      return new Response(html, {
+        status: 200,
+        headers: {
+          "content-type": "text/html; charset=utf-8",
+          "content-disposition": `attachment; filename="${datei}"`,
+          "cache-control": "no-store",
+          "x-content-type-options": "nosniff",
+          "content-security-policy": "default-src 'none'; style-src 'unsafe-inline'",
+        },
+      });
+    }
+
+    /* Ab hier ausschließlich schreibend → strikt Betreiber (nicht Demo)! */
+    if (!istBetreiber) return jsonAntwort({ fehler: "Nur für den Betreiber." }, 403);
+    if (s.demo === true) return jsonAntwort({ fehler: "In der Demo nicht möglich." }, 403);
+
+    /* ---------- POST /api/zahlungsstatus (Anlage oder Statuswechsel) ---------- */
+    if (pfad === "/api/zahlungsstatus" && req.method === "POST") {
+      const r = await rumpfLesen(req);
+      if (r.zuGross) return jsonAntwort({ fehler: "Anfrage zu groß." }, 413);
+      if (r.fehler) return jsonAntwort({ fehler: r.fehler }, 400);
+
+      const aktion = r.daten.aktion || (r.daten.id && r.daten.status ? "status" : "anlegen");
+
+      if (aktion === "status") {
+        const id = textSauber(r.daten.id, 80);
+        const neuerStatus = r.daten.status;
+        if (!id) return jsonAntwort({ fehler: "Rechnungs-ID fehlt." }, 400);
+        if (!ZAHLUNG_STATUS.includes(neuerStatus)) {
+          return jsonAntwort({ fehler: `Ungültiger Zahlungsstatus. Erlaubt: ${ZAHLUNG_STATUS.join(", ")}.` }, 422);
+        }
+        const hinweis = r.daten.hinweis !== undefined && String(r.daten.hinweis).trim() !== ""
+          ? textSauber(String(r.daten.hinweis), 500)
+          : null;
+        const erg = await zahlungAendern(store, (depot) => {
+          const ziel = depot.rechnungen.find((x) => x.id === id);
+          if (!ziel) return { ok: false, status: 404, fehler: "Rechnung nicht gefunden." };
+          if (!statusUebergangErlaubt(ziel.status, neuerStatus)) {
+            return {
+              ok: false,
+              status: 409,
+              fehler: `Statusübergang von „${ziel.status}“ zu „${neuerStatus}“ ist nicht erlaubt.`,
+            };
+          }
+          const alterStatus = ziel.status;
+          ziel.status = neuerStatus;
+          ziel.geaendertAm = jetztIso;
+          if (neuerStatus === "bezahlt" && ziel.mahnstatus && ziel.mahnstatus !== "keine") {
+            ziel.mahnstatus = "geklaert";
+          }
+          if (r.daten.mahnstatus && MAHNSTATUS.includes(r.daten.mahnstatus)) {
+            ziel.mahnstatus = r.daten.mahnstatus;
+          }
+          ziel.verlauf = Array.isArray(ziel.verlauf) ? ziel.verlauf : [];
+          ziel.verlauf.push({ status: neuerStatus, von: alterStatus, zeit: jetztIso, urheber, ...(hinweis ? { hinweis } : {}) });
+          auditAnhaengen(depot, {
+            aktion: "statuswechsel",
+            rechnungId: ziel.id,
+            mandantId: ziel.mandantId,
+            urheber,
+            zeit: jetztIso,
+            details: { von: alterStatus, zu: neuerStatus, ...(hinweis ? { hinweis } : {}) },
+          });
+          return { ok: true, status: 200, rechnung: ziel };
+        });
+        const { status, ...rest } = erg;
+        return jsonAntwort(rest, status);
+      }
+
+      if (aktion === "anlegen") {
+        const v = rechnungValidieren(r.daten, { urheber, jetztIso });
+        if (!v.ok) return jsonAntwort({ fehler: v.fehler }, 422);
+        const gespeichert = await zahlungAendern(store, (depot) => {
+          depot.rechnungen.unshift(v.rechnung);
+          auditAnhaengen(depot, {
+            aktion: "anlage",
+            rechnungId: v.rechnung.id,
+            mandantId: v.rechnung.mandantId,
+            urheber,
+            zeit: jetztIso,
+            details: {
+              rechnungsNummer: v.rechnung.rechnungsNummer,
+              istTestrechnung: v.rechnung.istTestrechnung,
+              anbieter: v.rechnung.anbieter,
+              bruttoEuro: v.rechnung.bruttoEuro,
+            },
+          });
+          return v.rechnung;
+        });
+        return jsonAntwort({ ok: true, rechnung: gespeichert }, 201);
+      }
+
+      return jsonAntwort({ fehler: "Unbekannte Aktion." }, 400);
+    }
+
+    /* ---------- POST /api/zahlungsstatus/ruecklastschrift ---------- */
+    if (pfad === "/api/zahlungsstatus/ruecklastschrift" && req.method === "POST") {
+      const r = await rumpfLesen(req);
+      if (r.zuGross) return jsonAntwort({ fehler: "Anfrage zu groß." }, 413);
+      if (r.fehler) return jsonAntwort({ fehler: r.fehler }, 400);
+
+      const id = textSauber(r.daten.id, 80);
+      if (!id) return jsonAntwort({ fehler: "Rechnungs-ID fehlt." }, 400);
+      const datum = r.daten.datum ? String(r.daten.datum).trim() : jetztIso.slice(0, 10);
+      if (!datumGueltig(datum)) return jsonAntwort({ fehler: "Datum muss JJJJ-MM-TT sein." }, 422);
+      const grundcode = r.daten.grundcode;
+      if (!RUECKLASTSCHRIFT_CODES.includes(grundcode)) {
+        return jsonAntwort({ fehler: `Ungültiger Rücklastschrift-Grundcode. Erlaubt: ${RUECKLASTSCHRIFT_CODES.join(", ")}.` }, 422);
+      }
+      const hinweis = r.daten.hinweis !== undefined && String(r.daten.hinweis).trim() !== ""
+        ? textSauber(String(r.daten.hinweis), 500)
+        : "";
+      if (hinweis === null) return jsonAntwort({ fehler: "Hinweis ist ungültig (max. 500 Zeichen)." }, 422);
+      const mahnstatus = r.daten.mahnstatus === undefined ? "hinweis_entwurf" : r.daten.mahnstatus;
+      if (!MAHNSTATUS.includes(mahnstatus)) {
+        return jsonAntwort({ fehler: `Ungültiger Mahnstatus. Erlaubt: ${MAHNSTATUS.join(", ")}.` }, 422);
+      }
+
+      const erg = await zahlungAendern(store, (depot) => {
+        const ziel = depot.rechnungen.find((x) => x.id === id);
+        if (!ziel) return { ok: false, status: 404, fehler: "Rechnung nicht gefunden." };
+        if (!statusUebergangErlaubt(ziel.status, "ruecklastschrift")) {
+          return {
+            ok: false,
+            status: 409,
+            fehler: `Rücklastschrift im Status „${ziel.status}“ ist nicht erlaubt.`,
+          };
+        }
+        const eintrag = {
+          id: neueId("rl"),
+          datum,
+          grundcode,
+          hinweis,
+          mahnstatus,
+          erfasstAm: jetztIso,
+          erfasstVon: urheber,
+        };
+        const alterStatus = ziel.status;
+        ziel.status = "ruecklastschrift";
+        ziel.mahnstatus = mahnstatus;
+        ziel.letzteRuecklastschrift = eintrag;
+        ziel.ruecklastschriften = Array.isArray(ziel.ruecklastschriften) ? ziel.ruecklastschriften : [];
+        ziel.ruecklastschriften.unshift(eintrag);
+        ziel.verlauf = Array.isArray(ziel.verlauf) ? ziel.verlauf : [];
+        ziel.verlauf.push({ status: "ruecklastschrift", von: alterStatus, zeit: jetztIso, urheber, grundcode });
+        ziel.geaendertAm = jetztIso;
+        auditAnhaengen(depot, {
+          aktion: "ruecklastschrift",
+          rechnungId: ziel.id,
+          mandantId: ziel.mandantId,
+          urheber,
+          zeit: jetztIso,
+          details: { grundcode, datum, mahnstatus, von: alterStatus },
+        });
+        return { ok: true, status: 200, rechnung: ziel, ruecklastschrift: eintrag };
+      });
+      const { status, ...rest } = erg;
+      return jsonAntwort(rest, status);
+    }
+
+    return jsonAntwort({ fehler: "Methode nicht erlaubt." }, 405);
+  } catch (e) {
+    if (voruebergehend(e)) {
+      return jsonAntwort({ fehler: "Gerade nicht verfügbar.", text: "Bitte in einigen Sekunden noch einmal versuchen." }, 503);
+    }
+    await protokoll("fehler", kennungPerson(null), "zahlungsstatus", "Fehler im Zahlungsstatus").catch(() => {});
+    return jsonAntwort({ fehler: "Serverfehler", text: "Das hat nicht geklappt. Bitte noch einmal versuchen." }, 500);
+  }
+}
+
+export default (req) => zahlungsstatusBehandeln(req);
+
+export const config = {
+  path: [
+    "/api/zahlungsstatus",
+    "/api/zahlungsstatus/ruecklastschrift",
+    "/api/zahlungsstatus/rechnung-html",
+  ],
+};
