@@ -7,7 +7,7 @@
    Das Tagesdatum kommt aus ./zeit.mjs (heute) und ist für Gegenrechnungen festlegbar.
    ========================================================================== */
 import { ABW_WEITERE, entgeltStatus } from "./abwesenheitsarten.mjs";
-import { imDienst, imDienstZeitraum, einheitAm, planDienst, nachtschwelle, nachweisStand as fpNachweisStand, qualGueltig as fpQualGueltig } from "../fachpruefung.mjs";
+import { imDienst, imDienstZeitraum, einheitAm, planDienst, nachtschwelle, schichtmodellWirkungAm, nachweisStand as fpNachweisStand, qualGueltig as fpQualGueltig } from "../fachpruefung.mjs";
 import { postenBesatzung as postenBesatzungRechnen, mindestFuer, mindestTagOffen, eingefrorenerMonat, abschlussLuecke, freezeStatus, sollMonat, sollZeitraum, nachtAnteilAm, eingefrorenerTag, eingefrorenerDienst, feiertagFuer } from "../isteinfrieren.mjs";
 import { istEntwurfstag } from "../planfreigabe.mjs";
 import { dim_, pad, addDays, dow, istNachtdienst } from "../regelwerk.mjs";
@@ -93,12 +93,13 @@ export function personTag(m, p, d) {
   const aktiv = imDienst(p, d);
   const sicht = m.sichtEntwuerfe || null;
   const entwurf = !!(aktiv && sicht && istEntwurfstag(m, d, sicht.heute));
+  const sm = aktiv && !entwurf ? schichtmodellWirkungAm(d, m) : false;
   const ab = aktiv && !entwurf && m.abweichungen ? m.abweichungen[`${p.id}|${d}`] : undefined;
   const abw = aktiv ? abwesenheitAm(m, p.id, d) : null;
   let jeTag = c.ptag.get(p);
   if (jeTag) {
     const hit = jeTag.get(d);
-    if (hit !== undefined && hit.aktiv === aktiv && hit.entwurf === entwurf && hit.ab === ab && hit.abw === abw) return hit.res;
+    if (hit !== undefined && hit.aktiv === aktiv && hit.entwurf === entwurf && hit.sm === sm && hit.ab === ab && hit.abw === abw) return hit.res;
   } else {
     jeTag = new Map();
     c.ptag.set(p, jeTag);
@@ -129,7 +130,7 @@ export function personTag(m, p, d) {
     res = { dienstId: abw ? null : basis, plan, abweichung: ab !== undefined ? ab : null, abwesenheit: abw,
       quelle: ab !== undefined ? "abweichung" : "plan" };
   }
-  jeTag.set(d, { aktiv, entwurf, ab, abw, res });
+  jeTag.set(d, { aktiv, entwurf, sm, ab, abw, res });
   return res;
 }
 export function besetzung(m, d) {

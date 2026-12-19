@@ -1457,7 +1457,6 @@ export default async function handler(req) {
         if (!Array.isArray(ziel.einheiten)) ziel.einheiten = [];
         if (!Array.isArray(ziel.personen)) ziel.personen = [];
         if (!ziel.plan || typeof ziel.plan !== "object" || Array.isArray(ziel.plan)) ziel.plan = {};
-        if (!Array.isArray(ziel.schichtmodelle)) ziel.schichtmodelle = [];
 
         const einheitNachName = new Map(ziel.einheiten.filter(Boolean).map((e) => [normWert(e.name), e]));
         let einheitenAngelegt = 0;
