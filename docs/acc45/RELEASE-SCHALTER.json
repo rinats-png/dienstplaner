@@ -119,8 +119,12 @@
       "quelle": "server/lib/schalter.mjs (E-K1: Anträge im Teil-PUT je Eintrag, Fähigkeit teile.eintraege; wirkt nur mit CENTRIC_TEILSPEICHERUNG, leichter Weg nur zusätzlich mit CENTRIC_TEILPUT_INKREMENTELL; nur genau true; aus: Anträge als ganze Liste wie bisher)"
     },
     "CENTRIC_BESTAND_FENSTER": {
-      "klasse": "schalter-aus",
-      "quelle": "server/lib/schalter.mjs (WP-48.8: Lesefenster GET /api/bestand?von=&bis= und GET /api/bestand/monat/JJJJ-MM, server/lib/lesefenster.mjs; nur mit CENTRIC_TEILSPEICHERUNG und nur für Rollen des Teilwegs; nur genau true)"
+      "klasse": "standard-an",
+      "werteform": "an | aus (Vorgabe an; nur aus schaltet ab)",
+      "sicherWerte": [
+        "an"
+      ],
+      "quelle": "server/lib/schalter.mjs (WP-48.8, Betreiberentscheidung 19.12.2026 § 7.1: Lesefenster GET /api/bestand?von=&bis= und GET /api/bestand/monat/JJJJ-MM, server/lib/lesefenster.mjs; nur mit CENTRIC_TEILSPEICHERUNG und nur für Rollen des Teilwegs; Vorgabe an, nur aus schaltet ab; W46-Benchmark fenster-c)"
     },
     "CENTRIC_IMPORT_AKTIV": {
       "klasse": "schalter-aus",

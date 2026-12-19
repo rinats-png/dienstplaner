@@ -240,9 +240,9 @@ describe("lesefenster.mjs: reine Logik", () => {
 
 /* ----------------------------------------------------------------------- */
 describe("Schalter AUS: bisheriges Ergebnis, byte-gleich", { timeout: 300000 }, () => {
-  for (const wert of [undefined, "false", "1", "TRUE", "yes", " true", "true "]) {
+  for (const wert of ["aus"]) {
     it(`CENTRIC_BESTAND_FENSTER=${JSON.stringify(wert)}: von/bis und Monatspfad ohne Wirkung`, async () => {
-      if (wert === undefined) delete process.env.CENTRIC_BESTAND_FENSTER; else process.env.CENTRIC_BESTAND_FENSTER = wert;
+      process.env.CENTRIC_BESTAND_FENSTER = wert;
       const f = FENSTER();
       const { raum, token } = await neuerRaum({ rollen: ["LT", "MA", "BT"] });
       const vorher = await gespeichert(raum);
@@ -271,9 +271,9 @@ describe("Schalter AUS: bisheriges Ergebnis, byte-gleich", { timeout: 300000 }, 
   it("Schalter an, aber ohne Parameter: dieselbe Antwort wie bei Schalter aus (Status, Kopfzeilen, Bytes; Teilweg-Rollen nur + fensterAngebot)", async () => {
     const { token } = await neuerRaum({ rollen: SCHREIBER.concat(["BR", "BT"]) });
     for (const k of SCHREIBER.concat(["BR", "BT"])) {
-      delete process.env.CENTRIC_BESTAND_FENSTER;
+      process.env.CENTRIC_BESTAND_FENSTER = "aus";
       const aus = await roh("/api/bestand", token[k]);
-      process.env.CENTRIC_BESTAND_FENSTER = "true";
+      delete process.env.CENTRIC_BESTAND_FENSTER;
       const an = await roh("/api/bestand", token[k]);
       expect(an.status, k).toBe(aus.status);
       if (SCHREIBER.includes(k)) {
@@ -285,9 +285,9 @@ describe("Schalter AUS: bisheriges Ergebnis, byte-gleich", { timeout: 300000 }, 
       } else { expect(an.kopf, k).toEqual(aus.kopf); expect(an.text, k).toBe(aus.text); }
     }
   });
-  it("Die Vorgabe steht nirgends auf an: Schalterfunktion nur bei genau true", async () => {
+  it("Vorgabe an (§ 7.1, 19.12.2026): Schalterfunktion an, nur genau aus schaltet ab", async () => {
     const S = await import("../server/lib/schalter.mjs");
-    for (const [w, soll] of [[undefined, false], ["", false], ["false", false], ["1", false], ["TRUE", false], ["true ", false], ["true", true]]) {
+    for (const [w, soll] of [[undefined, true], ["", true], ["false", true], ["1", true], ["TRUE", true], ["true ", true], ["aus ", true], ["true", true], ["an", true], ["aus", false]]) {
       if (w === undefined) delete process.env.CENTRIC_BESTAND_FENSTER; else process.env.CENTRIC_BESTAND_FENSTER = w;
       expect(S.bestandFensterAn(), String(w)).toBe(soll);
     }
@@ -303,9 +303,9 @@ describe("Schalter AN: Fenster", { timeout: 300000 }, () => {
     const vorher = await gespeichert(raum);
     for (const k of rollen) {
       const mid = ROLLEN[k].mandant || "m1";
-      delete process.env.CENTRIC_BESTAND_FENSTER;
+      process.env.CENTRIC_BESTAND_FENSTER = "aus";
       const voll = await anfrage("/api/bestand", { token: token[k] });
-      process.env.CENTRIC_BESTAND_FENSTER = "true";
+      delete process.env.CENTRIC_BESTAND_FENSTER;
       const fe = await anfrage(`/api/bestand?von=${f.von}&bis=${f.bis}`, { token: token[k] });
       expect(fe.status, k).toBe(200);
       /* Nachtrag 13.12. (Oberfläche, 7.14): `fenster.monate` nennt alle Monate der vollen Sicht (Orakel), `fensterAngebot` ist gesetzt. */
@@ -390,7 +390,7 @@ describe("Schalter AN: Fenster", { timeout: 300000 }, () => {
       expect(nachher.stand, k).toBe(vorher.stand);
       expect(vergleichbar(nachher.bestand), k).toEqual(vergleichbar(vorher.bestand));
       /* Ein Voll-PUT desselben Inhalts mit dem Stand des vollen GET bleibt erlaubt und unverändert (Rückfall). */
-      delete process.env.CENTRIC_BESTAND_FENSTER;
+      process.env.CENTRIC_BESTAND_FENSTER = "aus";
       const voll = await anfrage("/api/bestand", { token: token[k] });
       expect(String(voll.etag)).toMatch(/^[0-9]+$/);
       const v = kopie(voll.bestand); v.mandanten[0].abweichungen[`a1|${tag(1)}`] = "N";
@@ -408,7 +408,7 @@ describe("Schalter AN: Fenster", { timeout: 300000 }, () => {
     const Bv = await neuerRaum({ rollen: ["PL"] });
     process.env.CENTRIC_BESTAND_FENSTER = "true";
     const gA = await anfrage(`/api/bestand?von=${f.von}&bis=${f.bis}`, { token: A.token.PL });
-    delete process.env.CENTRIC_BESTAND_FENSTER;
+    process.env.CENTRIC_BESTAND_FENSTER = "aus";
     const gB = await anfrage("/api/bestand", { token: Bv.token.PL });
     expect(gA.fenster).toMatchObject(f);
     expect(gA.bestand.mandanten[0].abweichungen[`a1|${tag(35)}`], "die Zelle liegt außerhalb des Fensters").toBeUndefined();
@@ -454,9 +454,9 @@ describe("Schalter AN: Monat nachladen", { timeout: 300000 }, () => {
     for (const k of rollen) {
       const mid = ROLLEN[k].mandant || "m1";
       for (const monat of [tag(-40).slice(0, 7), tag(-3).slice(0, 7), tag(40).slice(0, 7), "2031-05"]) {
-        delete process.env.CENTRIC_BESTAND_FENSTER;
+        process.env.CENTRIC_BESTAND_FENSTER = "aus";
         const voll = await anfrage("/api/bestand", { token: token[k] });
-        process.env.CENTRIC_BESTAND_FENSTER = "true";
+        delete process.env.CENTRIC_BESTAND_FENSTER;
         const r = await anfrage(`/api/bestand/monat/${monat}`, { token: token[k] });
         expect(r.status, `${k} ${monat}`).toBe(200);
         expect(r.monat).toBe(monat); expect(r.mandantId, k).toBe(mid); expect(r.epoche, k).toBe(voll.teile.epoche);

@@ -13,6 +13,7 @@ const lies = (rel) => fs.readFileSync(path.join(WURZEL, rel), "utf8");
 
 const GEPINNT = [
   "CENTRIC_AUFRAEUMEN",
+  "CENTRIC_BESTAND_FENSTER",                 // § 7.1 (Entscheidung 19.12.2026): Vorgabe an, nur aus schaltet ab
   "CENTRIC_BETREIBER_ZWEIFAKTOR_PFLICHT",
   "CENTRIC_DATENSCHUTZLAUF",
   "CENTRIC_HILFE_ASSISTENT",
