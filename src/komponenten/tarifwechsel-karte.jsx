@@ -493,7 +493,7 @@ export function TarifwechselKarte({
         >
           <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 10, flexWrap: "wrap" }}>
             <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap", minWidth: 0 }}>
-              <Pill ton={statusTon} size="sm">{statusText}</Pill>
+              <Pill ton={statusTon} size="sm" style={{ border: `1px solid ${boxRahmen}` }}>{statusText}</Pill>
               <span style={{ fontSize: 13, fontWeight: 600, color: C.text }}>
                 {simAktiv ? "Was-wäre-wenn-Vorschau" : "Aktuelle Bewertung"}
               </span>
@@ -563,7 +563,7 @@ export function TarifwechselKarte({
                 disabled={aktionLaeuft || laedt}
                 onClick={() => serverVormerken(simKennzahlen)}
               >
-                Hochstufung zum Folgemonat vormerken
+                {istGrosskunde ? "Großkunden-Klärung vormerken" : "Hochstufung zum Folgemonat vormerken"}
               </Btn>
             )}
             {mitServer && gespeicherteVormerkung && (
@@ -688,7 +688,7 @@ export function TarifwechselKarte({
                   >
                     <span>
                       <strong style={{ color: C.text }}>{EREIGNIS_LABEL[a.ereignis] || a.ereignis}</strong>
-                      {a.vonTarif && a.zuTarif ? ` (${a.vonTarif} → ${a.zuTarif})` : ""}
+                      {a.vonTarif && a.zuTarif ? ` (${tarifLabel(a.vonTarif, stufen)} → ${tarifLabel(a.zuTarif, stufen)})` : ""}
                     </span>
                     <span style={NUM}>{datumKurz(a.zeit)}</span>
                   </li>
