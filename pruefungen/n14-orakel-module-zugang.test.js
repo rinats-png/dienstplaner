@@ -537,7 +537,7 @@ describe("N14 Module: fachliche 409-Konflikte schreiben nichts", () => {
     const za = await zugang(an.raum, "LT", "code");
     await abgewiesen(an, () => api("modul-berichtigung", za.token, { mandantId: "m1", modul: "posten", feld: "postenPlan", schluessel: "a1|2026-11-05", wert: "po2",
       grund: "art16", aktenzeichen: "DS-2026-7", zweifaktor: za.code() }), "BERICHTIGUNG_MODUL_NICHT_AUS");
-    delete process.env.CENTRIC_KORREKTUR_KLAERUNGSFRIST;
+    process.env.CENTRIC_KORREKTUR_KLAERUNGSFRIST = "aus";
     try { await abgewiesen(an, () => api(`klaerungsbericht?monat=${M}`, za.token, null, "GET"), "KLAERUNGSFRIST_AUS"); }
     finally { process.env.CENTRIC_KORREKTUR_KLAERUNGSFRIST = "true"; }
   }, LIMIT);
@@ -545,7 +545,7 @@ describe("N14 Module: fachliche 409-Konflikte schreiben nichts", () => {
   /* Betreiberfreigabe zum Klärungsfall (nur wenn niemand im Betrieb entscheiden darf): Schreibweg, Konflikt, Wiederholung. */
   for (const frist of [false, true]) {
     it(`korrektur-betreiberfreigabe${frist ? " (Notweg mit Klärungsfrist)" : ""}: 200, verlorenes Schreiben 409`, async () => {
-      if (!frist) delete process.env.CENTRIC_KORREKTUR_KLAERUNGSFRIST;
+      if (!frist) process.env.CENTRIC_KORREKTUR_KLAERUNGSFRIST = "aus";
       try {
         for (const art of ["sitzung", "code"]) {
           const r = await raumNeu();

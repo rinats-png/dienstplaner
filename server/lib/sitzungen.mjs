@@ -69,7 +69,7 @@ const hash = (s) => createHash("sha256").update(String(s)).digest("hex");
 /** @type {Map<string, {hoechst: number, kette: Promise<void>}>} */
 const aktivitaetsReihen = new Map();
 
-/** Schreibt `ta:<id>` je Sitzung der Reihe nach und nie rückwärts (wie accountsitzungen.mjs). */
+/** Schreibt `ta:<id>` je Sitzung der Reihe nach und nie rückwärts (monoton und ohne Rücksprung). */
 function aktivitaetFortschreiben(speicher, id, nun) {
   let lauf = aktivitaetsReihen.get(id);
   if (!lauf) {
