@@ -100,7 +100,7 @@
         "inVorbereitung": false
       },
       {
-        "text": "Ein Branchenpaket nach Wahl inklusive – sobald buchbar",
+        "text": "Ein Branchenpaket nach Wahl inklusive",
         "inVorbereitung": false
       },
       {
@@ -147,9 +147,8 @@
         }
       },
       {
-        "stufe": "technisch verfügbar",
-        "alsPreis": false,
-        "hinweis": "Technisch verfügbar, Preis noch nicht freigegeben — nicht buchbar.",
+        "stufe": "buchbar",
+        "alsPreis": true,
         "id": "pflege",
         "preis": 39,
         "enthaelt": [],
@@ -198,7 +197,7 @@
             {
               "id": "bereitschaftsdienst",
               "name": "Bereitschaftsdienst und Rufbereitschaft mit Anrechnung",
-              "beschreibung": "Bereitschaftsstufen mit Anrechnungsfaktor und Inanspruchnahme. Eine wöchentliche Höchstarbeitszeit einschließlich Bereitschaft stellt die Leitung als betriebliche Grenze mit Grundlage (Tarifvertrag oder Betriebsvereinbarung) ein; sie wird in der Planprüfung als Hinweis geprüft. Die Anrechnung wird berechnet und neben dem Ist angezeigt, fließt aber noch nicht in das Stundenkonto.",
+              "beschreibung": "Bereitschaftsstufen mit Anrechnungsfaktor und Inanspruchnahme. Eine wöchentliche Höchstarbeitszeit einschließlich Bereitschaft stellt die Leitung als betriebliche Grenze mit Grundlage (Tarifvertrag oder Betriebsvereinbarung) ein; sie wird in der Planprüfung als Hinweis geprüft. Die Anrechnung wird berechnet und neben dem Ist angezeigt; eine Anrechnung im Stundenkonto ist je Betrieb mit Grundlage konfigurierbar (Standard: aus).",
               "status": "vorlaeufig"
             },
             {
@@ -223,9 +222,8 @@
         }
       },
       {
-        "stufe": "technisch verfügbar",
-        "alsPreis": false,
-        "hinweis": "Technisch verfügbar, Preis noch nicht freigegeben — nicht buchbar.",
+        "stufe": "buchbar",
+        "alsPreis": true,
         "id": "industrie",
         "preis": 59,
         "enthaelt": [],

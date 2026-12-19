@@ -35,9 +35,13 @@ describe("Q-A: Zustand 3 täuscht keine Abnahme vor", () => {
     /* Zustand 1/2: weiterhin „In Vorbereitung“ */
     expect(paketZustandText(1)).toMatch(/^In Vorbereitung – Zustand 1: geplant\./);
   });
-  it("Paketanzeige ohne Pilot: Zustand, Preis nicht festgelegt, Berechnung ausgesetzt", () => {
-    for (const p of PAKET_IDS)
-      expect(paketAnzeige(p)).toBe(`Zustand 3: ${ZUSTAND_3}. Preis nicht festgelegt. Berechnung ausgesetzt, bis das Paket freigegeben ist.`);
+  it("Paketanzeige ohne Pilot: Zustand 3 (sicherheit, klinik) und Gegenprobe {}; Zustand 5 (industrie, pflege) leer", () => {
+    for (const p of ["sicherheit", "klinik"])
+      expect(paketAnzeige(p), p).toBe(`Zustand 3: ${ZUSTAND_3}. Preis nicht festgelegt. Berechnung ausgesetzt, bis das Paket freigegeben ist.`);
+    for (const p of ["industrie", "pflege"]) {
+      expect(paketAnzeige(p), p).toBe("");
+      expect(paketAnzeige(p, { freigaben: {} }), `${p} bei {}`).toBe(`Zustand 3: ${ZUSTAND_3}. Preis nicht festgelegt. Berechnung ausgesetzt, bis das Paket freigegeben ist.`);
+    }
     expect(paketAnzeige("industrie", { liste: GEPLANT })).toBe("In Vorbereitung (Zustand 1: geplant). Berechnung ausgesetzt, bis das Paket freigegeben ist.");
   });
   it("Pilotanzeige: „eingeschränkter Umfang“ nur, wenn etwas in Vorbereitung ist", () => {
@@ -79,11 +83,19 @@ describe("Q-B: Paketbeschreibung aus der Registry — genau der Umfang, den es g
 });
 
 describe("Q-C: Preis sichtbar als „nicht festgelegt“, nicht buchbar", () => {
-  it("Angebot: kein Preis, Preistext „Preis nicht festgelegt“", () => {
+  it("Angebot: Zustand 3 (sicherheit, klinik) und Gegenprobe {} ohne Preis, Preistext „Preis nicht festgelegt“; Zustand 5 (industrie, pflege) buchbar", () => {
+    for (const p of paketeAngebot(BRANCHENMODULE, {})) {
+      expect(p.aufpreis, `${p.id} bei {}`).toBeNull();
+      expect(p.preisText, `${p.id} bei {}`).toBe("Preis nicht festgelegt");
+      expect(p.buchbar, `${p.id} bei {}`).toBe(false);
+    }
     for (const p of paketeAngebot()) {
-      expect(p.aufpreis, p.id).toBeNull();
-      expect(p.preisText, p.id).toBe("Preis nicht festgelegt");
-      expect(p.buchbar).toBe(false);
+      const frei = p.id === "industrie" || p.id === "pflege";
+      expect(p.buchbar, p.id).toBe(frei);
+      if (!frei) {
+        expect(p.aufpreis, p.id).toBeNull();
+        expect(p.preisText, p.id).toBe("Preis nicht festgelegt");
+      }
     }
   });
   it("Rechner (main.jsx) zeigt den Preistext statt eines Betrags, Selbststart nennt nichts Nutzbares als „in Vorbereitung“", () => {

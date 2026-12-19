@@ -221,7 +221,7 @@ def paket_preis(p):
 
 
 def paket_buchbar(p):
-    return buchbar(paket_info(p["id"])) and paket_preis(p) is not None
+    return buchbar(paket_info(p["id"])) and paket_preis(p) is not None and paket_im_testbetrieb(p)
 
 
 def paket_kennz(p):
@@ -376,6 +376,136 @@ PAKETE = [
     dict(id="industrie", name="Industrie und Anlagen",
          kurz="Anlagenbindung, Maschinenqualifikationen, Kontischichtmodelle mit Stufenversatz."),
 ]
+
+
+def _namen_liste(namen):
+    """Lesbare Aufzählung; vermeidet doppeltes „und“, wenn ein Name bereits „und“ enthält."""
+    if not namen:
+        return ""
+    if len(namen) == 1:
+        return namen[0]
+    if any(" und " in n for n in namen):
+        return ", ".join(namen)
+    return ", ".join(namen[:-1]) + " und " + namen[-1]
+
+
+def _paket_gruppen():
+    frei = [p for p in PAKETE if paket_buchbar(p)]
+    offen = [p for p in PAKETE if not paket_buchbar(p)]
+    return frei, offen
+
+
+def paket_status_kurz():
+    """Kurzer Satz für Übersichten, Hero, Metadaten und Zahl-Karten."""
+    frei, offen = _paket_gruppen()
+    if not frei:
+        return "Die Branchenpakete sind noch nicht buchbar."
+    if not offen:
+        return "Alle Branchenpakete sind buchbar."
+    fn = _namen_liste([p["name"] for p in frei])
+    on = _namen_liste([p["name"] for p in offen])
+    fv = "ist" if len(frei) == 1 else "sind"
+    ov = "ist" if len(offen) == 1 else "sind"
+    return f"{fn} {fv} buchbar; {on} {ov} noch nicht buchbar."
+
+
+def paket_status_meta():
+    """Kompakter Statussatz für Meta-Beschreibungen (≤ 300 Zeichen)."""
+    frei, offen = _paket_gruppen()
+    if not frei:
+        return "Branchenpakete sind noch nicht buchbar."
+    if not offen:
+        return "Alle Branchenpakete sind buchbar."
+    return f"Pakete: {len(frei)} buchbar ({_namen_liste([p['name'] for p in frei])}), {len(offen)} noch nicht buchbar."
+
+
+def paket_stand_satz():
+    """Stand aller Pakete in einem Satz für Übersichten; bei Teilfreigabe klar getrennt."""
+    staende = {paket_stand(p) for p in PAKETE} or {PAKET_VORB}
+    if len(staende) == 1:
+        return staende.pop()
+    frei, offen = _paket_gruppen()
+    if frei and offen:
+        fn = _namen_liste([p["name"] for p in frei])
+        on = _namen_liste([p["name"] for p in offen])
+        offen_staende = {paket_stand(p) for p in offen}
+        osatz = offen_staende.pop() if len(offen_staende) == 1 else PAKET_VORB
+        return f"Buchbar: {fn}. {osatz}: {on}"
+    return PAKET_VORB
+
+
+def paket_hinweis_enterprise():
+    frei, offen = _paket_gruppen()
+    if not (frei and _N_INKL):
+        return PAKET_HINWEIS_ENTERPRISE
+    satz = (f"Im Tarif Enterprise {'ist ein Branchenpaket' if _N_INKL == 1 else f'sind {_N_INKL} Branchenpakete'} "
+            "nach Wahl enthalten.")
+    if not offen:
+        return satz
+    return (f"{satz} Aktuell buchbar: {_namen_liste([p['name'] for p in frei])}; "
+            f"noch nicht buchbar: {_namen_liste([p['name'] for p in offen])}.")
+
+
+def paket_branchen_einleitung():
+    frei, offen = _paket_gruppen()
+    if not frei:
+        return ("Die Branchenpakete sind noch nicht buchbar: "
+                "Ein genannter Betrag ist der Preis der Anwendung mit seiner Stufe, kein Angebot; gebucht "
+                "werden kann ein Paket erst, wenn es freigegeben und buchbar ist.")
+    if not offen:
+        return "Alle Branchenpakete sind buchbar."
+    return (f"{paket_status_kurz()} Für noch nicht buchbare Pakete gilt: "
+            "Ein genannter Betrag ist der Preis der Anwendung mit seiner Stufe, kein Angebot; gebucht "
+            "werden kann ein Paket erst, wenn es freigegeben und buchbar ist.")
+
+
+def paket_branchen_preise_vorne():
+    frei, offen = _paket_gruppen()
+    if frei and offen:
+        return "Stand der Paketpreise (noch nicht buchbare Pakete):"
+    return "Stand der Paketpreise:"
+
+
+def paket_branchen_desc():
+    frei, offen = _paket_gruppen()
+    if not frei:
+        return ("Branchenpakete für Sicherheitsdienst, Pflege, Klinik sowie Industrie und Anlagen "
+                "sind noch nicht buchbar. Ein Rechenkern, fachliche Erweiterungen darüber.")
+    if not offen:
+        return ("Branchenpakete für Sicherheitsdienst, Pflege, Klinik sowie Industrie und Anlagen. "
+                "Ein Rechenkern, fachliche Erweiterungen darüber.")
+    return (f"Branchenpakete für Sicherheitsdienst, Pflege, Klinik sowie Industrie und Anlagen: "
+            f"{paket_status_kurz()} Ein Rechenkern, fachliche Erweiterungen darüber.")
+
+
+def paket_rechner_satz():
+    frei, offen = _paket_gruppen()
+    if not frei:
+        return "Branchenpakete sind noch nicht buchbar und nicht Teil der Rechnung."
+    if not offen:
+        return "Buchbare Branchenpakete sind im Rechner wählbar und werden je Betrieb hinzugerechnet."
+    return (f"Buchbar und im Rechner wählbar: {_namen_liste([p['name'] for p in frei])}. "
+            f"Noch nicht buchbar und nicht Teil der Rechnung: {_namen_liste([p['name'] for p in offen])}.")
+
+
+def paket_abrechnung_zusatz():
+    frei, offen = _paket_gruppen()
+    if not frei:
+        return "noch nicht buchbar"
+    if not offen:
+        return "sofern gebucht"
+    return (f"buchbar: {_namen_liste([p['name'] for p in frei])}; "
+            f"noch nicht buchbar: {_namen_liste([p['name'] for p in offen])}")
+
+
+def paket_zahlen_text():
+    frei, offen = _paket_gruppen()
+    if not frei:
+        return "Branchenpakete auf einem gemeinsamen Rechenkern, noch nicht buchbar"
+    if not offen:
+        return "Branchenpakete auf einem gemeinsamen Rechenkern"
+    return (f"Branchenpakete auf einem gemeinsamen Rechenkern "
+            f"({len(frei)} buchbar, {len(offen)} noch nicht buchbar)")
 
 ROLLEN = [
     ("Organisationsleitung", "OL", "Richtet Betrieb, Einheiten, Dienstarten und Zugänge ein. "
@@ -873,13 +1003,14 @@ def ring_felder():
 
 
 def paket_schalter():
-    """Branchenpakete als Schalter — nur Pakete im Zustand 5. Heute gibt es keinen:
-    dann steht an dieser Stelle der Hinweis „In Vorbereitung", kein Schalter, kein Preis.
-    Das Ankreuzfeld bleibt darunter liegen — sichtbar ist der Schalter, bedienbar
-    bleibt das Formularelement."""
+    """Branchenpakete als Schalter — nur Pakete im Zustand 5. Wenn keines buchbar ist,
+    steht an dieser Stelle der Hinweis „noch nicht buchbar“, kein Schalter, kein Preis.
+    Bei Teilfreigabe erscheinen die buchbaren Pakete als Schalter und die übrigen als Hinweis."""
     o = []
+    offen = []
     for p in PAKETE:
         if not paket_buchbar(p):
+            offen.append(p["name"])
             continue
         o.append(
             f'<label class="check"><input type="checkbox" name="paket" '
@@ -889,7 +1020,9 @@ def paket_schalter():
     if not o:
         return ('<p class="klein">Branchenpakete: noch nicht buchbar. '
                 'Sie sind im Preisrechner nicht w\u00e4hlbar und nicht Teil der Rechnung.</p>')
-    return f'<div class="checks">{"".join(o)}</div>'
+    rest = (f'<p class="klein">Noch nicht buchbar und nicht im Preisrechner w\u00e4hlbar: '
+            f'{_namen_liste(offen)}.</p>' if offen else "")
+    return f'<div class="checks">{"".join(o)}</div>{rest}'
 
 
 TEASER_STUFEN = (" · ".join(f'{x["name"]} {euro(x["grund"])}' for x in STUFEN if x["grund"] is not None)
@@ -918,7 +1051,7 @@ seiten["index.html"] = dict(
     <div class="hero-branchen">
       <p class="hb-titel">Ein Rechenkern, vier Branchenpakete</p>
       <ul>{"".join(f'<li><a href="branchen.html#{p["id"]}">{p["name"]}</a><span>{p["kurz"].split(";")[0].split(",")[0]}</span></li>' for p in PAKETE)}</ul>
-      <p class="hb-fuss">Die Branchenpakete sind noch nicht buchbar.</p>
+      <p class="hb-fuss">{paket_status_kurz()}</p>
     </div>
     <div class="instrument" data-loop>
       <div class="instrument-leiste">
@@ -1034,8 +1167,8 @@ seiten["index.html"] = dict(
 </ol>''', "sect-hell")}
 
 {sect(kopfzeile("Branchen", "Ein Rechenkern, vier Fachpakete",
-                "Was eine Branche zusätzlich braucht, kommt als Paket. Die Branchenpakete "
-                "sind noch nicht buchbar. Bewusst grob geschnitten: "
+                "Was eine Branche zusätzlich braucht, kommt als Paket. "
+                + paket_status_kurz() + " Bewusst grob geschnitten: "
                 f"{len(PAKETE)} Pakete statt fünfzig einzelner Schalter.") +
       '<ul class="pakete-liste">' + "".join(
           f'<li><h3><a href="branchen.html#{p["id"]}">{p["name"]}</a></h3><p>{p["kurz"]}</p>'
@@ -1044,7 +1177,7 @@ seiten["index.html"] = dict(
              f'<span class="pl-kennz pl-stufe">{paket_kennz(p) or "Buchbar"}</span></p>'
              if paket_preis(p) is not None else f'<p class="pl-preis"><span class="pl-kennz">{PAKET_VORB}</span></p>')
           + '</li>'
-          for p in PAKETE) + "</ul>" + f'<p class="pl-stand">Stand der Pakete: {PAKET_STAND_SATZ}.</p>',
+          for p in PAKETE) + "</ul>" + f'<p class="pl-stand">Stand der Pakete: {paket_stand_satz()}.</p>',
       "", "branchen-start")}
 
 {sect(f'''<div class="split split-preis">
@@ -1099,7 +1232,7 @@ seiten["funktionen.html"] = dict(
          "Stundenkonten, Auswertungen und Rollen — alle Funktionen von CENTRIC im Detail.",
     body=f"""
 {sect(kopfzeile("Funktionen", "Was CENTRIC kann — und warum es so gebaut ist",
-                "Ein Kern für alle Betriebe; Branchenpakete darüber sind noch nicht buchbar. Diese Seite geht "
+                f"Ein Kern für alle Betriebe. {paket_status_kurz()} Diese Seite geht "
                 "die Bereiche der Anwendung der Reihe nach durch.", tag="h1"), "sect-titel")}
 
 {sect(kopfzeile("Planung", "Der Plan wird gerechnet") +
@@ -1218,10 +1351,8 @@ branchen_body = [sect(kopfzeile(
     "Branchen", "Ein Rechenkern, vier Fachpakete",
     "Der Kern ist für alle Betriebe derselbe: Schichtplanung, Anträge, Zeiten, "
     "Stundenkonten, Qualifikationen, Auswertungen. Was darüber hinaus fachlich nötig ist, "
-    "kommt als Paket. Die Branchenpakete sind noch nicht buchbar: "
-    "Ein genannter Betrag ist der Preis der Anwendung mit seiner Stufe, kein Angebot; gebucht "
-    "werden kann ein Paket erst, wenn es freigegeben und buchbar ist.", tag="h1")
-    + hinweis_satz(*[paket_info(p["id"]) for p in PAKETE], vorne="Stand der Paketpreise:"), "sect-titel")]
+    "kommt als Paket. " + paket_branchen_einleitung(), tag="h1")
+    + hinweis_satz(*[paket_info(p["id"]) for p in PAKETE], vorne=paket_branchen_preise_vorne()), "sect-titel")]
 
 
 def paket_preis_html(p):
@@ -1272,11 +1403,10 @@ branchen_body.append(sect(kopfzeile(
     '<li>Konten</li><li>Qualifikationen</li><li>Export</li></ul>'))
 branchen_body.append(cta("Nicht sicher, was Ihr Betrieb braucht?",
                          "Beschreiben Sie uns Ihren Betrieb in drei Sätzen. Wenn der Kern "
-                         "reicht, sagen wir das. Branchenpakete sind noch nicht buchbar."))
+                         f"reicht, sagen wir das. {paket_status_kurz()}"))
 seiten["branchen.html"] = dict(
     title="Branchen — CENTRIC",
-    desc="Branchenpakete für Sicherheitsdienst, Pflege, Klinik sowie Industrie und Anlagen "
-         "sind noch nicht buchbar. Ein Rechenkern, fachliche Erweiterungen darüber.",
+    desc=paket_branchen_desc(),
     body="\n".join(branchen_body))
 
 # ── Preise ──────────────────────────────────────────────────────────────────
@@ -1314,7 +1444,7 @@ def rechner_abschnitt():
     return sect(f'''{kopfzeile("Rechner", "Was kostet CENTRIC für Ihren Betrieb?",
       "Dieselbe Rechnung wie in der Anwendung: Grundgebühr der Stufe, Pauschale je "
       "Planer-Zugang über dem Kontingent, Zuschlag je Standort über dem Kontingent. "
-      "Branchenpakete sind noch nicht buchbar und nicht Teil der Rechnung.")}
+      + paket_rechner_satz())}
 <div class="rechner">
   <form class="rechner-ein" id="preisrechner">
     <noscript><p class="klein">Der Preisrechner braucht JavaScript. Die Beträge stehen auf dieser Seite auch ohne ihn.</p></noscript>
@@ -1345,7 +1475,7 @@ seiten["preise.html"] = dict(
     title="Preise — CENTRIC",
     desc=f"Bezahlt wird, wer plant: {TEASER_STUFEN}. "
          + "Nachlässe, Einrichtung und Testbetrieb nach der Konditionentabelle. "
-         "Branchenpakete sind noch nicht buchbar.",
+         + paket_status_meta(),
     body=f"""
 {sect(kopfzeile("Preise", "Bezahlt wird, wer plant.",
                 "Die Zahl der Beschäftigten geht nicht in den Preis ein; Nachlässe, "
@@ -1396,7 +1526,7 @@ Einrichtung — eine Patientenadresse, eine kleine Außenstelle, ein Notfallquar
 <p class="klein">Was im Einzelfall gilt, steht im Vertrag.</p>''')}
 
 {sect(f'''{kopfzeile("Pakete", "Branchenpakete: Preis je Paket",
-      f"Stand der Pakete: {PAKET_STAND_SATZ}.")}
+      f"Stand der Pakete: {paket_stand_satz()}.")}
 <div class="grid-4">{"".join(
     f'<article class="karte"><h3>{p["name"]}</h3>'
     + (f'<p class="tarif-preis klein-preis"><strong>+ {euro(paket_preis(p))}</strong>'
@@ -1405,7 +1535,7 @@ Einrichtung — eine Patientenadresse, eine kleine Außenstelle, ein Notfallquar
     + (kennz_html(paket_info(p["id"])) if not paket_buchbar(p) else "")
     + f'<p>{p["kurz"]}</p>'
     f'<a href="branchen.html#{p["id"]}">Zum Paket</a></article>' for p in PAKETE)}</div>
-<p class="klein">{PAKET_HINWEIS_ENTERPRISE}</p>''', "sect-hell")}
+<p class="klein">{paket_hinweis_enterprise()}</p>''', "sect-hell")}
 
 {sect(kopfzeile("Leistungsumfang", "Was die Anwendung mitbringt") +
       '''<div class="grid-3">
@@ -1446,7 +1576,7 @@ Einrichtung — eine Patientenadresse, eine kleine Außenstelle, ein Notfallquar
            "Vorveröffentlichung gelten keine Zusagen."),
           ("Wie wird abgerechnet?",
            "Monatlich per Rechnung an den Betrieb, mit getrennt ausgewiesenen Posten für "
-           "Grundgebühr, zusätzliche Planer-Zugänge, Standortzuschläge und Branchenpakete (noch nicht buchbar). "
+           f"Grundgebühr, zusätzliche Planer-Zugänge, Standortzuschläge und Branchenpakete ({paket_abrechnung_zusatz()}). "
            "Abrechnungszeiträume werden individuell vereinbart."),
           ("Gibt es einen Zugang für den Betriebsrat?",
            "Ja, einen rein lesenden Prüfzugang auf Pläne und Modulprotokoll. Die Konditionen "
@@ -1626,7 +1756,7 @@ seiten["ueber-uns.html"] = dict(
 <div class="zahlen">
   <div><strong>24</strong><span>Tage im gezeigten Rechenbeispiel</span></div>
   <div><strong>6</strong><span>Rollen vom Betreiber bis zum Betriebsrat</span></div>
-  <div><strong>{len(PAKETE)}</strong><span>Branchenpakete auf einem gemeinsamen Rechenkern, noch nicht buchbar</span></div>
+  <div><strong>{len(PAKETE)}</strong><span>{paket_zahlen_text()}</span></div>
 </div>''')}
 
 {sect(kopfzeile("Arbeiten bei CENTRIC", "Kleines Team, lange Entscheidungen",

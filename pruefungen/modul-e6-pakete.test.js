@@ -59,15 +59,20 @@ describe("E-6 Umfang: vier Pakete, zwölf Module, jedes Modul seinem Paket zugeo
 });
 
 describe("E-6 Freischaltung getrennt von der Buchung", () => {
-  it("ohne Betreiberfreigabe ist kein Paket buchbar (Zustand < 5), aber jedes ist technisch fertig (Zustand 3)", () => {
-    expect(PAKET_FREIGABEN).toEqual({});
-    for (const p of PAKETE) {
+  it("ohne Betreiberfreigabe ist kein Paket buchbar (sicherheit, klinik Zustand 3; industrie, pflege Zustand 5 seit 2026-12-19)", () => {
+    expect(Object.keys(PAKET_FREIGABEN).sort()).toEqual(["industrie", "pflege"]);
+    for (const p of ["sicherheit", "klinik"]) {
       expect(paketZustand(p), p).toBe(3);
       expect(paketBuchbar(p), p).toBe(false);
     }
+    for (const p of ["industrie", "pflege"]) {
+      expect(paketZustand(p), p).toBe(5);
+      expect(paketBuchbar(p), p).toBe(true);
+      expect(paketZustand(p, BRANCHENMODULE, {}), `${p} bei {}`).toBe(3);
+    }
   });
-  it("Zubuchen geht nur im Pilot; der Betreiber-Schreibweg nimmt das Paket ohne Pilot nicht an", () => {
-    for (const p of PAKETE) {
+  it("Zubuchen bei Zustand 3 (sicherheit, klinik) geht nur im Pilot; Zustand 5 (industrie, pflege) auch ohne Pilot", () => {
+    for (const p of ["sicherheit", "klinik"]) {
       expect(paketZubuchenErlaubt(p, false), p).toBe(false);
       expect(paketZubuchenErlaubt(p, true), p).toBe(true);
       const ohne = paketfelderGeprueft({ id: "m1", pakete: [p] }, { id: "m1", pakete: [] }, HEUTE);
@@ -76,18 +81,23 @@ describe("E-6 Freischaltung getrennt von der Buchung", () => {
       expect(mit.pakete, `${p} im Pilot`).toEqual([p]);
       expect(pilotAktiv(mit)).toBe(true);
     }
+    for (const p of ["industrie", "pflege"]) {
+      expect(paketZubuchenErlaubt(p, false), p).toBe(true);
+      expect(paketZubuchenErlaubt(p, false, BRANCHENMODULE, {}), `${p} bei {}`).toBe(false);
+    }
   });
   it("ein Pilot ohne Grund zählt nicht", () => {
     const m = paketfelderGeprueft({ id: "m1", pakete: ["sicherheit"], preisgestaltung: { pilot: { seit: HEUTE, von: "B", grund: " " } } },
       { id: "m1", pakete: [] }, HEUTE);
     expect(m.pakete).toEqual([]);
   });
-  it("nichts wird automatisch gebucht, nichts im Pilot berechnet", () => {
+  it("nichts wird automatisch gebucht, nichts im Pilot berechnet (Zustand 3 auch ohne Pilot 0 €)", () => {
     expect(SELBSTSTART_BUCHT_PAKET).toBe(false);
     for (const p of PAKETE) expect(paketFuerNeubuchung(p), p).toBeNull();
     const ent = STUFEN.find((s) => s.id === "enterprise");
     expect(preisFuer(ent, 1, [10], PAKETE, undefined, undefined, true).summePakete).toBe(0);
-    expect(preisFuer(ent, 1, [10], PAKETE).summePakete).toBe(0);         // Zustand 3: auch ohne Pilot nie berechnet
+    expect(preisFuer(ent, 1, [10], ["sicherheit", "klinik"]).summePakete).toBe(0);
+    expect(preisFuer(ent, 1, [10], PAKETE, BRANCHENMODULE, {}).summePakete).toBe(0);
   });
 });
 

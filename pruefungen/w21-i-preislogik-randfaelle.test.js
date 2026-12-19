@@ -39,9 +39,14 @@ describe("W21-I Preise 2026-12-11 stimmen mit dem Betreiberbeschluss überein", 
     expect(PREISVERSIONEN["2026-12-03"].tarife.map((t) => t.grund)).toEqual([69, 159, 299]);
     expect(PREISVERSIONEN["2026-12-03"].rabatte.jahresvorauszahlungProzent).toBe(10);
   });
-  it("Der Betreiber hat heute keine Paketfreigabe im Code (PAKET_FREIGABEN bleibt leer: kein Paket ist faktisch buchbar)", () => {
-    expect(PAKET_FREIGABEN).toEqual({});
-    for (const id of IDS) expect(paketBuchbar(id, BRANCHENMODULE, PAKET_FREIGABEN)).toBe(false);
+  it("PAKET_FREIGABEN gibt nur industrie und pflege frei (Zustand 5); sicherheit und klinik bleiben Zustand 3", () => {
+    expect(Object.keys(PAKET_FREIGABEN).sort()).toEqual(["industrie", "pflege"]);
+    expect(Object.isFrozen(PAKET_FREIGABEN)).toBe(true);
+    for (const id of ["industrie", "pflege"]) {
+      expect(paketBuchbar(id, BRANCHENMODULE, PAKET_FREIGABEN), id).toBe(true);
+      expect(paketBuchbar(id, BRANCHENMODULE, {}), `${id} bei {}`).toBe(false);
+    }
+    for (const id of ["sicherheit", "klinik"]) expect(paketBuchbar(id, BRANCHENMODULE, PAKET_FREIGABEN), id).toBe(false);
   });
 });
 

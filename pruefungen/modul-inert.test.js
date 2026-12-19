@@ -438,8 +438,18 @@ describe("P2 — PUT: Schalter, Status und eingeschaltetAm lassen im Betrieb ohn
         expect(r.status, wo).toBeLessThan(500);
         if (variante === "frisch" && MIT_ORGEDIT.includes(k)) expect(r.status, wo).toBe(403);
         const nach = await gespeichertM(name);
-        expect(modulSicht(nach), wo).toEqual(vorher);
-        nichtsWirkt(nach, wo);
+        /* Betreiber (BT) darf Zustand-5-Pakete (pflege, industrie) buchen; Zustand-3-Pakete (sicherheit, klinik) und alle Moduldaten bleiben blockiert. */
+        const erwartet = k === "BT" ? { ...vorher, pakete: ["pflege", "industrie"] } : vorher;
+        expect(modulSicht(nach), wo).toEqual(erwartet);
+        if (variante === "daten" && k === "BT") {
+          /* Bei „daten“ sind Modulschalter bereits angelegt; nach Betreiber-Buchung von pflege/industrie bleiben alle Module der nicht gebuchten Pakete (sicherheit, klinik) inert. */
+          for (const x of BRANCHENMODULE.filter((y) => !y.pakete.some((pid) => nach.pakete.includes(pid)))) {
+            expect(modulAktiv(nach, x.id), `${wo}: ${x.id} wirkt`).toBe(false);
+            expect(modulZustand(nach, x.id), `${wo}: ${x.id} Zustand`).toBe("nicht-gebucht");
+          }
+        } else {
+          nichtsWirkt(nach, wo);
+        }
       }
     });
   }
@@ -829,7 +839,7 @@ describe("P6/P7 — Betreiber: neu angelegter oder bestehender Betrieb bekommt k
     keineModuldaten(neu, "m9");
     nichtsWirkt(neu, "m9");
   });
-  it("P7 Betreiber-PUT, bestehender Betrieb: Modulfelder, Schalter, Regelwerte und Paket „sicherheit“ ohne Pilot — nichts übernommen", async () => {
+  it("P7 Betreiber-PUT, bestehender Betrieb: Modulfelder, Schalter, Regelwerte und Paket „sicherheit“/„klinik“ (Zustand 3) ohne Pilot nicht übernommen; Zustand 5 (pflege, industrie) ohne Modulschalter", async () => {
     const { name, token } = await betreiberRaum({ daten: false, pakete: [] });
     const vorher = modulSicht(await gespeichertM(name));
     const r = await putAendern(token, (m) => {
@@ -838,8 +848,8 @@ describe("P6/P7 — Betreiber: neu angelegter oder bestehender Betrieb bekommt k
     });
     expect(r.status, String(r.text || r.fehler)).toBeLessThan(500);
     const nach = await gespeichertM(name);
-    expect(modulSicht(nach)).toEqual(vorher);
-    expect(nach.pakete).toEqual([]);
+    expect(modulSicht(nach)).toEqual({ ...vorher, pakete: ["pflege", "industrie"] });
+    expect(nach.pakete).toEqual(["pflege", "industrie"]);
     nichtsWirkt(nach, "bestehend");
   });
   /* L-4 behoben (MODINERT-L4, server/lib/rechnungsausgang.mjs; volle Angriffsliste: rechnungsausgang-l4.test.js). */

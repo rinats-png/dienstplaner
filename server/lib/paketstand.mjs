@@ -140,9 +140,23 @@ export const PAKET_ZUSTAENDE = Object.freeze({
 
 /**
  * Betreiberfreigaben je Paket: { [paketId]: { stufe: "kunden"|"buchbar", datum, von, nachweis } }.
- * Heute leer: kein Paket ist freigegeben.
+ * Zustand 5 seit 2026-12-19: industrie und pflege. sicherheit und klinik bleiben Zustand 3.
+ * @type {Readonly<Record<string, Readonly<{ stufe: "kunden"|"buchbar", datum: string, von: string, nachweis: string }>>>}
  */
-export const PAKET_FREIGABEN = Object.freeze({});
+export const PAKET_FREIGABEN = Object.freeze({
+  industrie: Object.freeze({
+    stufe: "buchbar",
+    datum: "2026-12-19",
+    von: "Betreiber (Beschluss 2026-12-19)",
+    nachweis: "Betreiberentscheidung 19.12.2026 01:01 CET (B-05 Zustand 5, Preise 2026-12-11) + W21-I/W22-E2E Desktop+Mobil",
+  }),
+  pflege: Object.freeze({
+    stufe: "buchbar",
+    datum: "2026-12-19",
+    von: "Betreiber (Beschluss 2026-12-19)",
+    nachweis: "Betreiberentscheidung 19.12.2026 01:01 CET (B-05 Zustand 5, Preise 2026-12-11) + W21-P2/W22-E2E Desktop+Mobil",
+  }),
+});
 
 /* --------------------------------------------------------------------------
    DATUM UND TEXT (Review M4, N2, N4)

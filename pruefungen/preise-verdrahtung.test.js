@@ -58,10 +58,12 @@ describe("Zahlen der Anwendung kommen aus der Preisquelle", () => {
     const ent = stufeVon("enterprise").leistungen.join(" | ");
     expect(ent).not.toMatch(/Zwei Branchenpakete|Auftragsverarbeitung/);
     expect(branchenpaketeZeile(BRANCHENMODULE, FREI)).toBe("Ein Branchenpaket nach Wahl inklusive");
-    expect(branchenpaketeZeile()).toBe("Ein Branchenpaket nach Wahl inklusive – sobald buchbar");
+    expect(branchenpaketeZeile()).toBe("Ein Branchenpaket nach Wahl inklusive");
+    expect(branchenpaketeZeile(BRANCHENMODULE, {})).toBe("Ein Branchenpaket nach Wahl inklusive – sobald buchbar");
     expect(stufenFuer(ALTE_PREISVERSION).find((s) => s.id === "enterprise").leistungen.join(" | ")).toMatch(/Zwei Branchenpakete nach Wahl/);
     /* ein gespeicherter Alttext folgt der Anzeige */
-    expect(leistungenAnzeige(["Zwei Branchenpakete enthalten"])).toEqual(["Ein Branchenpaket nach Wahl inklusive – sobald buchbar"]);
+    expect(leistungenAnzeige(["Zwei Branchenpakete enthalten"])).toEqual(["Ein Branchenpaket nach Wahl inklusive"]);
+    expect(leistungenAnzeige(["Zwei Branchenpakete enthalten"], BRANCHENMODULE, {})).toEqual(["Ein Branchenpaket nach Wahl inklusive – sobald buchbar"]);
   });
 });
 

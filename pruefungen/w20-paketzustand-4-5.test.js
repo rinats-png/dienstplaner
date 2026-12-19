@@ -24,17 +24,20 @@ const Z4 = frei("kunden", "klinik", "pflege");
 const Z5 = frei("buchbar", "klinik", "pflege");
 const PREIS = (id) => preisversion(AKTUELLE_PREISVERSION).pakete[id];
 
-describe("Ausgangslage: echte Freigaben bleiben leer", () => {
-  it("PAKET_FREIGABEN leer, Gates zu", () => {
-    expect(PAKET_FREIGABEN).toEqual({});
+describe("Ausgangslage: echte Freigaben (industrie und pflege Zustand 5, sicherheit und klinik Zustand 3; harte Gates zu)", () => {
+  it("PAKET_FREIGABEN nur industrie und pflege, harte Gates zu", () => {
+    expect(Object.keys(PAKET_FREIGABEN).sort()).toEqual(["industrie", "pflege"]);
+    expect(Object.isFrozen(PAKET_FREIGABEN)).toBe(true);
+    expect(pruefePaketFreigaben(PAKET_FREIGABEN, BRANCHENMODULE)).toEqual([]);
     expect(SELBSTBUCHUNG_FREIGEGEBEN).toBe(false);
     expect(selbstbuchungFreigegeben()).toBe(false);
     expect(FREIGEGEBENE_UNTERLAGEN).toBeNull();
     expect(freigegebeneUnterlagen()).toBeNull();
     expect(FREIGEGEBENER_STAND).toBeNull();
   });
-  it("mit der echten Registry: Klinik und Pflege sind Zustand 3, nichts buchbar", () => {
-    for (const id of ["klinik", "pflege"]) { expect(paketZustand(id)).toBe(3); expect(paketBuchbar(id)).toBe(false); }
+  it("mit der echten Registry: Klinik und Sicherheit sind Zustand 3, Pflege und Industrie sind Zustand 5", () => {
+    for (const id of ["klinik", "sicherheit"]) { expect(paketZustand(id), id).toBe(3); expect(paketBuchbar(id), id).toBe(false); }
+    for (const id of ["pflege", "industrie"]) { expect(paketZustand(id), id).toBe(5); expect(paketBuchbar(id), id).toBe(true); }
   });
 });
 
@@ -166,6 +169,6 @@ describe("Selbstbuchung: Sperre wegen Branchenpaketen nur für berechnete Pakete
     expect(selbstbuchungFreigegeben()).toBe(false);
     expect(FREIGEGEBENE_UNTERLAGEN).toBeNull();
     expect(FREIGEGEBENER_STAND).toBeNull();
-    expect(PAKET_FREIGABEN).toEqual({});
+    expect(Object.keys(PAKET_FREIGABEN).sort()).toEqual(["industrie", "pflege"]);
   });
 });
