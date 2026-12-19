@@ -239,15 +239,41 @@ export async function vertragLesen(store, raum, mandantId, opt = {}) {
 }
 
 /**
- * Schreibt nur einen unversehrten Datensatz. Mit `mitAnker`/`ankerPfad`/`zustandVerz` wird zuvor der externe Hash-Anker
- * monoton und atomar fortgeschrieben.
+ * Schreibt nur einen unversehrten Datensatz. Mit `mitAnker`/`ankerPfad`/`zustandVerz` wird der externe Hash-Anker zuerst
+ * lesend geprüft, dann die Ablage geschrieben und anschließend der Anker monoton und atomar fortgeschrieben. Scheitert
+ * das Fortschreiben des Ankers, wird die Ablage best-effort auf den vorherigen Stand zurückgesetzt.
  * @param {any} store @param {any} vertrag
  * @param {{mitAnker?: boolean, ankerPfad?: string, zustandVerz?: string, pfeffer?: string, am?: string}} [opt]
  */
 export async function vertragSchreiben(store, vertrag, opt = {}) {
   if (!vertragPruefen(vertrag).ok) throw new Error("Vertrag: nicht unversehrt, nicht geschrieben");
-  if (ankerGewuenscht(opt)) await vertragAnkerSchreiben(vertrag, opt);
-  await store.setJSON(vertragSchluessel(vertrag.raum, vertrag.mandantId), vertrag);
+  const schluessel = vertragSchluessel(vertrag.raum, vertrag.mandantId);
+  const mitAnker = ankerGewuenscht(opt);
+  let vorher = undefined;
+  if (mitAnker) {
+    const ziel = await vertragAnkerPfad(opt);
+    if (ziel) {
+      const anker = await vertragAnkerLesen({ ...opt, ankerPfad: ziel });
+      const k = vertragAnkerKennung(vertrag.raum, vertrag.mandantId, opt.pfeffer);
+      if (anker !== null && Object.hasOwn(anker.vertraege, k)) {
+        const abgleich = vertragAnkerPruefen(vertrag, anker, { pfeffer: opt.pfeffer });
+        if (abgleich.ok !== true) throw new VertragAnkerFehler(`Vertragsstatus-Anker lehnt Stand ab (${abgleich.grund}).`);
+      }
+    }
+    vorher = await store.get(schluessel, { type: "json" });
+  }
+  await store.setJSON(schluessel, vertrag);
+  if (mitAnker) {
+    try {
+      await vertragAnkerSchreiben(vertrag, opt);
+    } catch (e) {
+      try {
+        if (vorher === null || vorher === undefined) await store.delete(schluessel);
+        else await store.setJSON(schluessel, vorher);
+      } catch { /* Rollback best-effort; ursprünglichen Fehler nicht verschlucken */ }
+      throw e;
+    }
+  }
 }
 
 /**

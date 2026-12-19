@@ -175,4 +175,11 @@ describe("POST /api/wiedereintritt", () => {
     expect(a.daten.code).toBe("ANONYM");
     expect((await Z.K.kontoLesen(Z.laden(), ablageSchluessel(l.code))).gesperrt).toBeFalsy();
   }, LIMIT);
+
+  it("W45 Personalakte: Wiedereintritt prüft krankRolle(sitz) und Wiedereingliederung bewahrt von sowie 0 Wochenstunden", async () => {
+    const { readFileSync } = await import("node:fs");
+    const quelle = readFileSync(new URL("../src/ansichten/personalakte.jsx", import.meta.url), "utf8");
+    expect(quelle).toContain('!["leitung", "kunde"].includes(krankRolle(sitz))');
+    expect(quelle).toContain("von: alt.von || heute(), bis: e.target.value, maxStundenWoche: alt.maxStundenWoche ?? 20");
+  });
 });

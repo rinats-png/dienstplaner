@@ -244,4 +244,43 @@ describe("W210 Vertragsmodell: Ablage getrennt vom Betriebsbestand", () => {
     expect((await AB.vertragLesen(store, BETRIEB.raum, BETRIEB.mandantId)).vertrag).toEqual(v);
     await store.delete("vertrag:raum-erfunden-1:m1");
   });
+  it("A4 W45: Anker wird erst nach store.setJSON fortgeschrieben; Fehler rollen den Store zurück", async () => {
+    const tmpAnker = await mkdtemp(path.join(tmpdir(), "centric-w210-a4-"));
+    try {
+      const ankerPfad = path.join(tmpAnker, "vertrag-anker.json");
+      const v1 = ok(neu());
+      const v2 = ok(schritt(v1, "aktiv", { vertragsbeginn: "2027-01-01" }));
+      const schluessel = AB.vertragSchluessel(BETRIEB.raum, BETRIEB.mandantId);
+
+      // 1) store.setJSON scheitert → Anker bleibt unangefasst (nicht erstellt)
+      const kaputtStore = {
+        get: async (k, o) => store.get(k, o),
+        setJSON: async () => { throw new Error("Store-Schreibfehler"); },
+        delete: async (k) => store.delete(k),
+      };
+      await expect(AB.vertragSchreiben(kaputtStore, v1, { ankerPfad })).rejects.toThrow("Store-Schreibfehler");
+      expect(await AB.vertragAnkerLesen({ ankerPfad })).toBeNull();
+
+      // 2) Reguläres Erstschreiben: Store + Anker synchron
+      await AB.vertragSchreiben(store, v1, { ankerPfad });
+      expect((await AB.vertragLesen(store, BETRIEB.raum, BETRIEB.mandantId, { ankerPfad })).ok).toBe(true);
+
+      // 3) Anker-Schreiben scheitert (Ankerpfad ist Verzeichnis) → Store wird auf v1 zurückgesetzt, VertragAnkerFehler wird geworfen
+      const dirAnker = await mkdtemp(path.join(tmpdir(), "centric-w210-dir-"));
+      try {
+        await expect(AB.vertragSchreiben(store, v2, { ankerPfad: dirAnker })).rejects.toThrow(AB.VertragAnkerFehler);
+        expect((await store.get(schluessel, { type: "json" })).status).toBe(v1.status);
+      } finally {
+        await rm(dirAnker, { recursive: true, force: true });
+      }
+
+      // 4) Lesende Vorabprüfung lehnt Rücksprung ab, ohne den Store zu überschreiben
+      await AB.vertragSchreiben(store, v2, { ankerPfad });
+      await expect(AB.vertragSchreiben(store, v1, { ankerPfad })).rejects.toThrow(AB.VertragAnkerFehler);
+      expect((await store.get(schluessel, { type: "json" })).status).toBe(v2.status);
+      await store.delete(schluessel);
+    } finally {
+      await rm(tmpAnker, { recursive: true, force: true });
+    }
+  });
 });

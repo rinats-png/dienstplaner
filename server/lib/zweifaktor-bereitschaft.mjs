@@ -77,8 +77,9 @@ export async function zweifaktorBereitschaft(store, { jetzt = Date.now() } = {})
     if (e.gesperrt || e.demo === true || e.rolle === "betreiber" || e.ersetztDurch) continue;
     if (e.laeuftAb && Number.isFinite(Date.parse(e.laeuftAb)) && Date.parse(e.laeuftAb) <= jetzt) continue;
     const b = typeof e.bestand === "string" ? await bestandVon(e.bestand) : null;
+    if (b === undefined) { unklar += 1; continue; }
     const rolle = wirksameRolle({ rolle: e.rolle || "kunde", person: e.person, mandantId: e.mandantId,
-      betrieb: e.betrieb, bestand: e.bestand }, b || null);
+      betrieb: e.betrieb, bestand: e.bestand }, b);
     if (!pflichtig(rolle)) continue;
     let aktiv;
     try { aktiv = (await zweifaktorStand(store, rollenZweifaktorId(schluessel))).aktiv === true; }
@@ -105,7 +106,8 @@ export async function zweifaktorBereitschaft(store, { jetzt = Date.now() } = {})
   const faelle = [];
   for (const m of mitglieder) {
     const b = await bestandVon(m.raum);
-    const wirksam = wirksameRolle({ rolle: m.rolle, person: m.person, mandantId: m.mandantId, bestand: m.raum }, b || null);
+    if (b === undefined) { unklar += 1; continue; }
+    const wirksam = wirksameRolle({ rolle: m.rolle, person: m.person, mandantId: m.mandantId, bestand: m.raum }, b);
     if (!pflichtig(wirksam) && !pflichtig(m.rolle)) continue;
     const st = await standVon(m.accountId);
     if (!st) { unklar += 1; continue; }

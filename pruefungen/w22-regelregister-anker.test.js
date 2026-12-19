@@ -237,6 +237,30 @@ describe("W22-M1: Regelregister externer Hash-Anker (W210 M1)", () => {
     await expect(RR.registerAnkerPfad()).rejects.toThrow(/liegt in der Ablage/);
     expect((await RRA.registerLesen(store, { mitAnker: true })).ok).toBe(false);
   });
+
+  it("W45: Anker wird erst nach store.setJSON fortgeschrieben; Fehler rollen den Store zurück", async () => {
+    const verz = await neuesVerz("rr-order");
+    const ankerPfad = path.join(verz, "anker.json");
+    const store = speicherAttrappe();
+    const { r1, r2 } = registerMitZweiFassungen();
+
+    // 1) store.setJSON scheitert → Anker wird nicht vorab angelegt
+    const kaputtStore = {
+      get: async (k) => store.get(k),
+      setJSON: async () => { throw new Error("Store-Schreibfehler"); },
+      delete: async (k) => store.delete(k),
+    };
+    await expect(RRA.registerSchreiben(kaputtStore, r1, { ankerPfad, pfeffer: PFEFFER })).rejects.toThrow("Store-Schreibfehler");
+    expect(await RR.registerAnkerLesen({ ankerPfad, pfeffer: PFEFFER })).toBeNull();
+
+    // 2) Reguläres Erstschreiben
+    await RRA.registerSchreiben(store, r1, { ankerPfad, pfeffer: PFEFFER });
+    expect((await RRA.registerLesen(store, { ankerPfad, pfeffer: PFEFFER })).ok).toBe(true);
+
+    // 3) Anker-Schreiben scheitert → Store wird auf r1 zurückgesetzt, RegelregisterAnkerFehler wird geworfen
+    await expect(RRA.registerSchreiben(store, r2, { ankerPfad: verz, pfeffer: PFEFFER })).rejects.toThrow(RR.RegelregisterAnkerFehler);
+    expect((await store.get(RRA.REGISTER_SCHLUESSEL)).historie).toHaveLength(1);
+  });
 });
 
 describe("W22-M1: wirksameRegeln() dunkles Opt-In (W215 G4)", () => {

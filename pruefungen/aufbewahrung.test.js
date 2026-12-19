@@ -179,6 +179,38 @@ describe("anonymisiere", () => {
     expect(p.rolle).toBe("mitarbeiter");
   });
   it("setzt das Kennzeichen", () => { expect(p.anonym).toBe(true); });
+  it("entfernt Art.-9-, Kontakt-, Lohn-ID- und Geheimnisfelder vollständig, erhält Plan-/Buchungsstruktur", () => {
+    const voll = anonymisiere({
+      id: "p42", vorname: "Eva", nachname: "Muster", email: "e@m.de", emailVorher: "alt@m.de",
+      emailGeaendert: "2026-01-01", telefon: "0171", mobil: "0172", anschrift: "Weg 1",
+      geburtstag: "1990-01-01", geburtsdatum: "1990-01-01", personalnummer: "42",
+      frueherePersonalnummern: ["41"], notiz: "intern", notizen: [{ text: "geheim" }],
+      notfallkontakt: { name: "A" }, notfall: "0173",
+      mutterschutz: { bis: "2026-06-01" }, mutterschutzEinwilligungen: [{ art: "nacht" }],
+      schwerbehindert: true, nachtvorsorge: "2026-05-01",
+      iban: "DE00123", steuerId: "12345678901", sozialversicherung: "12010190M123",
+      pushSchluessel: { endpoint: "https://p" }, kalenderVerweis: "kv", kalenderGeheim: "kg",
+      kalenderStand: "2026-01-02", zustellung: { kanal: "email" },
+      schutz: { aktiv: true }, zusatzurlaubSbv: 5, urlaubVorarbeitgeber: 3,
+      einschraenkungen: { keineNacht: true },
+      wochenstunden: 38.5, rolle: "mitarbeiter", bereich: "A",
+      kontobuchungen: [{ id: "b1", wert: 2, grund: "Sonderleistung" }],
+    });
+    for (const k of [
+      "mutterschutz", "mutterschutzEinwilligungen", "schwerbehindert", "nachtvorsorge",
+      "mobil", "geburtsdatum", "emailVorher", "emailGeaendert", "notfallkontakt", "notfall", "notizen",
+      "iban", "steuerId", "sozialversicherung",
+      "pushSchluessel", "kalenderVerweis", "kalenderGeheim", "kalenderStand", "zustellung",
+      "frueherePersonalnummern", "schutz", "zusatzurlaubSbv", "urlaubVorarbeitgeber",
+    ]) {
+      expect(k in voll, `Feld ${k} muss fehlen`).toBe(false);
+    }
+    expect(voll.wochenstunden).toBe(38.5);
+    expect(voll.bereich).toBe("A");
+    expect(voll.kontobuchungen).toEqual([{ id: "b1", wert: 2, grund: "" }]);
+    expect(voll.anonym).toBe(true);
+    expect(voll.nachname).toBe("Ausgeschieden p42");
+  });
 });
 
 describe("raeumen", () => {
