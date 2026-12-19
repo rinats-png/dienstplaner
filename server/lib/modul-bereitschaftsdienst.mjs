@@ -140,7 +140,7 @@ export function pruefeBereitschaftStufe(s, andere = []) {
  * Prüft einen Eintrag „Bereitschaft je Person und Tag“. Inanspruchnahmen liegen
  * im Fenster; das Fenster darf über Mitternacht gehen.
  * @param {any} e
- * @param {any[]} stufen
+ * @param {(id: string) => boolean} stufenHat
  * @returns {string | null}
  */
 function pruefeBereitschaftEintragIntern(e, stufenHat) {

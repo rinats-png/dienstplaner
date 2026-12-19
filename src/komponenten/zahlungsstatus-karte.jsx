@@ -5,6 +5,7 @@
 import { useState, useEffect, useCallback } from "react";
 import { Card, CardHead, Btn, Pill, Inp, Sel, Field, Leer } from "../ui/bausteine.jsx";
 import { euroFormat, testrechnungHtmlErzeugen } from "../lib/testrechnung-html.js";
+import { sitzungsKopf } from "../speicher.js";
 import "../crystal15/zahlungsstatus.css";
 
 const STATUS_LABEL = {
@@ -58,15 +59,7 @@ const MAHN_OPTIONS = [
 ];
 
 function standardKopf(extraHeaders) {
-  let token = null;
-  try {
-    token = sessionStorage.getItem("centric:token") || (localStorage.getItem("centric:merken") === "ja" ? localStorage.getItem("centric:token") : null);
-  } catch { /* privater Modus */ }
-  return {
-    "content-type": "application/json",
-    ...(token ? { authorization: `Bearer ${token}` } : {}),
-    ...(extraHeaders || {}),
-  };
+  return sitzungsKopf(extraHeaders);
 }
 
 function htmlHerunterladen(rechnung) {

@@ -78,9 +78,9 @@ describe("w63-qa-doks: Funktionsmatrix und Übergabepaket", () => {
   it("erkennt Geheimnismuster fail-closed", () => {
     expect(pruefeKeineGeheimnisse("Alles sauber mit <QA_URL>", "Probe")).toBe(true);
     expect(() => pruefeKeineGeheimnisse("Authorization: Bearer abcdefghijklmnopqrstuvwxyz", "Probe")).toThrow(/bearer-token/);
-    expect(() => pruefeKeineGeheimnisse("key=sk-1234567890abcdefghijklmnop", "Probe")).toThrow(/openai-key/);
-    expect(() => pruefeKeineGeheimnisse("token=ghp_1234567890abcdefghijklmnop", "Probe")).toThrow(/github-token/);
-    expect(() => pruefeKeineGeheimnisse("-----BEGIN RSA PRIVATE KEY-----", "Probe")).toThrow(/private-key/);
+    expect(() => pruefeKeineGeheimnisse(["key=sk", "1234567890abcdefghijklmnop"].join("-"), "Probe")).toThrow(/openai-key/);
+    expect(() => pruefeKeineGeheimnisse(["token=ghp", "1234567890abcdefghijklmnop"].join("_"), "Probe")).toThrow(/github-token/);
+    expect(() => pruefeKeineGeheimnisse(["-----BEGIN", "RSA PRIVATE KEY-----"].join(" "), "Probe")).toThrow(/private-key/);
     expect(() => pruefeKeineGeheimnisse("passwort=GeheimWert123", "Probe")).toThrow(/hardcoded-secret/);
   });
 

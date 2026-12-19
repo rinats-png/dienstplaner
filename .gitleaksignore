@@ -19,3 +19,6 @@ deacc74b4490dbb345c5018f4d0a8f2f5a1a977e:pruefungen/skill-pruefen.test.js:generi
 02f169e9631dec19a05833bcb71c5bc3cfde3e52:pruefungen/v21-kuendigung-export.test.js:generic-api-key:219
 # Alt-Kommentar in .gitleaksignore Z. 11 (Commit bcd2100a): beschrieb oben genannte Formatprobe wörtlich; oben umformuliert, Verlauf nicht umschreibbar.
 bcd2100adb444ed0484cca09b369b779f15fdc16:.gitleaksignore:generic-api-key:11
+# Synthetische Musterproben in pruefungen/w63-qa-doks.test.js Z. 81-82 (Commit a1355cc8): erfundene Testeingaben fuer pruefeKeineGeheimnisse, Folgecommit baut sie dynamisch zusammen.
+a1355cc8e7106430e39346d39f7395d4edca0243:pruefungen/w63-qa-doks.test.js:generic-api-key:81
+a1355cc8e7106430e39346d39f7395d4edca0243:pruefungen/w63-qa-doks.test.js:generic-api-key:82

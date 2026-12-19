@@ -70,6 +70,8 @@ describe("Geheimnis-Werkzeug: Freigabe für Commit b8e67edd ist eng", () => {
       "cb51e880b906cfec54856abcd0d63d1cf2ad5c15|pruefungen/ausliefern-vorlage.test.js|Zuweisung Geheimnis-Variable",
       // W33-MAIN-CI-FIX (19.12.2026): synthetischer Testplatzhalter in w32-selbst-freigabe-reife.test.js (1×39).
       "03255dd8bc4f07c40b952c3d185f80955b661a2d|pruefungen/w32-selbst-freigabe-reife.test.js|Zuweisung Geheimnis-Variable",
+      // W68-CI-FIX (19.12.2026): synthetische PEM-Kopfzeile im Negativtest w63-qa-doks.test.js (1×31).
+      "a1355cc8e7106430e39346d39f7395d4edca0243|pruefungen/w63-qa-doks.test.js|privater Schlüssel (PEM)",
     ]);
     const e = FREIGABEN.filter((g) => g.commit === SHA);
     expect(e).toHaveLength(1);
@@ -231,6 +233,7 @@ describe("Geheimnis-Werkzeug: CI-SCAN-2 – Ausnahme für a969f45a ist auf genau
       "0c2fe0a0|pruefungen/w20-selbstbuchung-pakete-z5.test.js|1|58",
       "cb51e880|pruefungen/ausliefern-vorlage.test.js|2|34",
       "03255dd8|pruefungen/w32-selbst-freigabe-reife.test.js|1|39",
+      "a1355cc8|pruefungen/w63-qa-doks.test.js|1|31",
     ]);
   });
   it("der gemeldete Fall (ein Treffer, Länge 34) ist frei, nicht offen", async () => {

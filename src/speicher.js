@@ -137,6 +137,27 @@ if (!token) offlineCacheLeeren();
 const kopf = () => ({ "content-type": "application/json",
   ...(token ? { authorization: `Bearer ${token}` } : {}) });
 
+/** Aktuelles Sitzungsmerkmal (Speicherpuffer oder Web Storage; ohne direkten Speicherzugriff in Ansichten/Karten). */
+export function sitzungsToken() {
+  if (token) return token;
+  try {
+    const t = sessionStorage.getItem(SCHLUESSEL);
+    if (t) return t;
+    if (localStorage.getItem(GEMERKT) === "ja") return localStorage.getItem(SCHLUESSEL);
+  } catch { /* privater Modus */ }
+  return null;
+}
+
+/** JSON-Anfragekopf inkl. Bearer-Token, falls vorhanden. */
+export function sitzungsKopf(extra = null) {
+  const t = sitzungsToken();
+  return {
+    "content-type": "application/json",
+    ...(t ? { authorization: `Bearer ${t}` } : {}),
+    ...(extra || {}),
+  };
+}
+
 /* Befund B-L4 (lokale E2E-Abnahme 2026-11-19): Bei 401 räumte ruf() das Merkmal (abmelden(true)), sagte der Oberfläche
    aber nichts — nach dem Neuladen blieb die Seite auf dem Ladegerüst stehen. Jetzt erfahren angemeldete Hörer
    (src/app/sitzungsende.js) vom Ende der Sitzung; nur wenn bis dahin ein Merkmal galt, damit kein Kreislauf entsteht. */

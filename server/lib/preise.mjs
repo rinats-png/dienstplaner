@@ -527,7 +527,7 @@ export function inklusivPaketVon(m) {
  * In einem anderen gebuchten Paket enthalten → 0; ohne Abrechnungsgrund → nicht berechnet, belegt keinen Inklusivplatz;
  * sonst nach Preis absteigend, die ersten `inklusive` (Vorgabe: das teuerste, auf Wunsch ein anderes gebuchtes) frei.
  * @param {any} v Preisversion @param {string[]} gebucht eindeutige Paketkennungen der Version
- * @param {{ inklusive?: number, berechenbar?: (id: string) => boolean, inklusivPaket?: string|null }} [o]
+ * @param {{ inklusive?: number, inklPakete?: number, berechenbar?: (id: string) => boolean, inklusivPaket?: string|null }} [o]
  */
 export function paketPosten(v, gebucht, { inklusive = 0, inklPakete, berechenbar = () => true, inklusivPaket = null } = {}) {
   /** @type {any[]} */
@@ -829,7 +829,7 @@ const zahlNichtNegativGanz = (wert) => {
  *
  * @param {{ tarif: string, preisversion?: string }} mandant
  * @param {{ aktiveMitarbeiter?: number, standorte?: number }} kennzahlen
- * @param {{ stichtag: string, versionId?: string, proMaxMitarbeiter?: number|null }} options
+ * @param {{ stichtag?: string, versionId?: string, proMaxMitarbeiter?: number|null }} [options]
  * @returns {{
  *   version: string,
  *   aktuellerTarif: string,

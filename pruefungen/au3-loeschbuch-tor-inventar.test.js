@@ -25,10 +25,11 @@ const ZENTRAL_MUSTER = /\bsitzungsRaumTor\b/;
 /** Mit eigener Freigabe-Prüfung (Löschbuch). */
 const TOR = ["daten", "einladung", "kalender", "planhistorie", "rueckmeldung", "zustellung"];
 /** BE-E7b: mit der zentralen Prüfung `sitzungsRaumTor` (seit der Betreiberentscheidung 16.12.2026, Variante B). */
-const ZENTRAL = ["altplan", "ausfallvorschlag", "einsatzauswertung", "erklaerer", "fragendaten", "governance", "gutachten", "hilfe",
-  "import", "nachrichtenwerkstatt", "planaenderungen", "vertretung"];
+const ZENTRAL = ["altplan", "ausfallvorschlag", "einrichtungszugriff", "einsatzauswertung", "erklaerer", "fragendaten", "governance", "gutachten", "hilfe",
+  "import", "nachrichtenwerkstatt", "planaenderungen", "qa-testausgang", "rabatte", "tarifwechsel", "vertretung", "zahlungsstatus"];
 /** Ohne Prüfung; je Eintrag der Grund. */
 const OFFEN = {
+  grosskunden: "Betreiber-Großkundenverwaltung, liest keinen Kunden-Sitzungsraum (nur Betreiber, sonst 403)",
   lage: "Betreiberlage, liest keinen Raum der Sitzung (nur Betreiber, sonst 403)",
 };
 

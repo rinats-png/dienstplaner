@@ -160,15 +160,7 @@ export function qualifikationsMatrix(m, datum, stand) {
   };
 }
 
-/**
- * Merkmale „anlage:<id>" einer Person: gültige (auch bald ablaufende) Bedienungskompetenz.
- * Sind die Kompetenznachweise der Person nicht ausgeliefert, ist die Antwort null (unbekannt).
- * @param {any} m
- * @param {any} p
- * @param {string} datum
- * @param {StandFn} stand
- * @returns {string[] | null}
- */
+/* Vorberechneter Anlagen-Index für eine Person (gleiche Logik wie anlagenMerkmale). */
 function anlagenMerkmaleAusIndex(anlagen, je, p, datum, stand, leerCache = null) {
   if (!nachweiseBekannt(p)) return null;
   const aus = [];
@@ -179,6 +171,15 @@ function anlagenMerkmaleAusIndex(anlagen, je, p, datum, stand, leerCache = null)
   return aus;
 }
 
+/**
+ * Merkmale „anlage:<id>" einer Person: gültige (auch bald ablaufende) Bedienungskompetenz.
+ * Sind die Kompetenznachweise der Person nicht ausgeliefert, ist die Antwort null (unbekannt).
+ * @param {any} m
+ * @param {any} p
+ * @param {string} datum
+ * @param {StandFn} stand
+ * @returns {string[] | null}
+ */
 export function anlagenMerkmale(m, p, datum, stand) {
   if (!nachweiseBekannt(p)) return null;
   const { anlagen, je } = kompetenzenJeAnlage(m);

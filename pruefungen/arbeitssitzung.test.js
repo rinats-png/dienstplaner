@@ -661,8 +661,13 @@ describe("Jeder produktive Zugriffspfad prüft mit", () => {
        Rumpf, kein alter Weg (Sonde: planhistorie-1b.test.js). */
     /* rueckmeldung.mjs (Beschlüsse 106/107, nur Pilotbetriebe): liest die Sitzung über arbeitssitzungLesen vor dem Rumpf, kein alter Weg
        (Sonde: rueckmeldungen-106-107.test.js). */
-    expect(leser.sort()).toEqual(["altplan.mjs", "ausfallvorschlag.mjs", "daten.mjs", "einladung-stapel.mjs", "einladung.mjs", "einsatzauswertung.mjs", "erklaerer.mjs", "fragendaten.mjs", "governance.mjs", "gutachten.mjs", "hilfe.mjs", "import.mjs", "kalender.mjs", "lage.mjs",
-      "nachrichtenwerkstatt.mjs", "planaenderungen.mjs", "planhistorie.mjs", "rueckmeldung.mjs", "vertretung.mjs", "zustellung.mjs"]);
+    /* W62-W68 (19.12.2026): einrichtungszugriff.mjs, grosskunden.mjs, qa-testausgang.mjs, rabatte.mjs, tarifwechsel.mjs, zahlungsstatus.mjs
+       lesen alle über arbeitssitzungLesen (kein sitzungLesen, kein t:-Schlüssel). */
+    expect(leser.sort()).toEqual(["altplan.mjs", "ausfallvorschlag.mjs", "daten.mjs", "einladung-stapel.mjs", "einladung.mjs",
+      "einrichtungszugriff.mjs", "einsatzauswertung.mjs", "erklaerer.mjs", "fragendaten.mjs", "governance.mjs", "grosskunden.mjs",
+      "gutachten.mjs", "hilfe.mjs", "import.mjs", "kalender.mjs", "lage.mjs", "nachrichtenwerkstatt.mjs", "planaenderungen.mjs",
+      "planhistorie.mjs", "qa-testausgang.mjs", "rabatte.mjs", "rueckmeldung.mjs", "tarifwechsel.mjs", "vertretung.mjs",
+      "zahlungsstatus.mjs", "zustellung.mjs"]);
     expect(roh, "Dateien, die eine Sitzung auf dem alten Weg lesen").toEqual([]);
     /* Und die Primitive gibt es genau einmal. */
     const modul = await readFile(new URL("../server/lib/arbeitssitzung.mjs",

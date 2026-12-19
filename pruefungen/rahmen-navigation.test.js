@@ -52,9 +52,10 @@ describe("Obere Navigation: sechs Bereiche nach der Designreferenz", () => {
   });
   /* W7 (Koordinator 2026-12-03): dazu die Betriebsrat-Modulsicht „brmodule“ (nur lesen, src/module/betriebsrat-sicht.js). */
   /* 17.12.2026: dazu „modulplan“ (Branchenmodule in „Planen“ für Leitung und Planung, src/module/planung-ansicht.js; nur mit wirkendem Modul). */
+  /* W62-W65 (19.12.2026): dazu „einrichtung“ (kundengenehmigter Einrichtungszugriff, Verwaltung, org.edit). */
   it("über die Referenz hinaus nur die vier rollengebundenen Ansichten (Branchenmodule, Branchenmodule der Planung, Auswertung Betriebsrat, Branchenmodule Betriebsrat)", () => {
     const referenz = new Set(REFERENZ.filter((r) => r.nr <= 42).map((r) => r.name));
-    expect(NAV_KUNDE.filter((v) => !referenz.has(v[1])).map((v) => v[0])).toEqual(["module", "modulplan", "brauswertung", "brmodule"]);
+    expect(NAV_KUNDE.filter((v) => !referenz.has(v[1])).map((v) => v[0])).toEqual(["module", "modulplan", "brauswertung", "brmodule", "einrichtung"]);
   });
   it("Symbole der Pillen wie in der Referenz: Haus, Kalender, Haken, Personen, Schild, Regler", () => {
     for (const n of ["haus", "regler"]) expect(ICON_NAMEN).toContain(n);
@@ -73,7 +74,7 @@ describe("Obere Navigation: sechs Bereiche nach der Designreferenz", () => {
 /* R-03: „belastung“ und „nachweis“ erst ab plan.edit.unit (ohne Beschäftigte und Betriebsrat). */
 const VORHER = {
   mit: {
-    LT: "start ablauf handbuch hilfe uebergabe meine lage zeitachse plan einsatz jahr bereitschaft selbstplan sonder folge modulplan notrufe offene antraege boerse wuensche aushang buch personal quals nachweise kompetenzen einarbeitung verteilung mittel pruef untergrenzen lenkzeiten belastung belastbarkeit planstand nachweis abrechnung betrieb dienste einstellungen mitnahme datenschutz rechtliches",
+    LT: "start ablauf handbuch hilfe uebergabe meine lage zeitachse plan einsatz jahr bereitschaft selbstplan sonder folge modulplan notrufe offene antraege boerse wuensche aushang buch personal quals nachweise kompetenzen einarbeitung verteilung mittel pruef untergrenzen lenkzeiten belastung belastbarkeit planstand nachweis abrechnung betrieb dienste einstellungen einrichtung mitnahme datenschutz rechtliches",
     KD: "start ablauf handbuch hilfe meine offene wuensche aushang einstellungen rechtliches",
     PL: "start ablauf handbuch hilfe uebergabe meine lage zeitachse plan einsatz jahr bereitschaft selbstplan sonder folge modulplan notrufe offene antraege boerse wuensche aushang buch personal quals nachweise kompetenzen einarbeitung verteilung mittel pruef untergrenzen lenkzeiten belastung belastbarkeit planstand nachweis abrechnung betrieb einstellungen rechtliches",
     SV: "start ablauf handbuch hilfe uebergabe meine lage zeitachse module einsatz jahr bereitschaft selbstplan sonder notrufe offene antraege boerse wuensche aushang buch personal quals nachweise kompetenzen einarbeitung verteilung mittel untergrenzen lenkzeiten belastung belastbarkeit planstand nachweis abrechnung einstellungen rechtliches",
@@ -81,7 +82,7 @@ const VORHER = {
     BR: "start ablauf handbuch hilfe meine lage zeitachse plan einsatz jahr bereitschaft notrufe offene aushang personal quals nachweise kompetenzen einarbeitung pruef brauswertung brmodule untergrenzen planstand einstellungen rechtliches",
   },
   ohne: {
-    LT: "start ablauf handbuch hilfe meine lage zeitachse plan einsatz jahr bereitschaft selbstplan sonder folge notrufe offene antraege boerse wuensche aushang buch personal quals nachweise kompetenzen einarbeitung verteilung mittel pruef untergrenzen lenkzeiten belastung belastbarkeit planstand nachweis abrechnung betrieb dienste einstellungen mitnahme datenschutz rechtliches",
+    LT: "start ablauf handbuch hilfe meine lage zeitachse plan einsatz jahr bereitschaft selbstplan sonder folge notrufe offene antraege boerse wuensche aushang buch personal quals nachweise kompetenzen einarbeitung verteilung mittel pruef untergrenzen lenkzeiten belastung belastbarkeit planstand nachweis abrechnung betrieb dienste einstellungen einrichtung mitnahme datenschutz rechtliches",
     KD: "start ablauf handbuch hilfe meine offene wuensche aushang einstellungen rechtliches",
     PL: "start ablauf handbuch hilfe meine lage zeitachse plan einsatz jahr bereitschaft selbstplan sonder folge notrufe offene antraege boerse wuensche aushang buch personal quals nachweise kompetenzen einarbeitung verteilung mittel pruef untergrenzen lenkzeiten belastung belastbarkeit planstand nachweis abrechnung betrieb einstellungen rechtliches",
     SV: "start ablauf handbuch hilfe meine lage zeitachse einsatz jahr bereitschaft selbstplan sonder notrufe offene antraege boerse wuensche aushang buch personal quals nachweise kompetenzen einarbeitung verteilung mittel untergrenzen lenkzeiten belastung belastbarkeit planstand nachweis abrechnung einstellungen rechtliches",
@@ -115,7 +116,7 @@ describe("Rechte je Rolle unverändert", () => {
       + " einarbeitung=staff.view verteilung=OHNE_BR_KUNDE:staff.view mittel=OHNE_BR:plan.view.unit pruef=plan.view.all"
       + " brauswertung=BR:audit.view brmodule=BR_MODULE untergrenzen=plan.view.unit lenkzeiten=OHNE_BR:plan.view.unit belastung=plan.edit.unit"
       + " belastbarkeit=plan.edit.unit planstand=plan.view.unit nachweis=plan.edit.unit abrechnung=account.view.all"
-      + " betrieb=BETRIEB dienste=org.edit einstellungen=null mitnahme=org.edit datenschutz=org.edit rechtliches=null");
+      + " betrieb=BETRIEB dienste=org.edit einstellungen=null einrichtung=org.edit mitnahme=org.edit datenschutz=org.edit rechtliches=null");
   });
 });
 

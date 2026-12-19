@@ -35,6 +35,7 @@ import { createHash, randomBytes } from "node:crypto";
 import { getStore } from "../lib/ablage.mjs";
 import { arbeitssitzungLesen } from "../lib/arbeitssitzung.mjs";
 import { bestandLesenStreng, bestandSchreiben, unterRaumsperre } from "../lib/bestand.mjs";
+import { sitzungsRaumTor } from "../lib/loeschbuch.mjs";
 import { eigenerMandant, darf, wirksameRolle } from "../lib/rechte.mjs";
 import { herkunftErlaubt } from "../lib/schutz.mjs";
 import { zuTief, zuTiefRumpf } from "../lib/rumpftiefe.mjs";
@@ -902,6 +903,8 @@ async function sitzungPruefen(req, store) {
       wer: { art: "betreiber", name: textBereinigen(s.name || "Betreiber", 80), rolle: "betreiber" },
     };
   }
+  const tor = await sitzungsRaumTor(store, s);
+  if (tor) return { ok: false, antwort: tor };
   const g = await bestandLesenStreng(store, s.bestand);
   const m = g && g.bestand ? eigenerMandant(g.bestand, s) : null;
   if (!m) return { ok: false, antwort: fehlerAntwort(403, "KEIN_MANDANT", "Kein gültiger Mandant in dieser Sitzung.") };

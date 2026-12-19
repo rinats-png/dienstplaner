@@ -13,6 +13,7 @@ import { useCallback, useEffect, useState } from "react";
 import { C } from "../farben.js";
 import { Card, CardHead, Pill, Btn, Leer } from "../ui/bausteine.jsx";
 import { NUM } from "../ui/thema.js";
+import { sitzungsKopf } from "../speicher.js";
 
 export const QA_FILTER_OPTIONEN = Object.freeze(["alle", "mail", "rechnung", "zahlung", "benachrichtigung"]);
 
@@ -24,19 +25,7 @@ const ART_TON = {
 };
 
 function authKopf() {
-  let tok = null;
-  try {
-    tok = sessionStorage.getItem("centric:token");
-    if (!tok && localStorage.getItem("centric:gemerkt") === "ja") {
-      tok = localStorage.getItem("centric:token");
-    }
-  } catch {
-    tok = null;
-  }
-  return {
-    "content-type": "application/json",
-    ...(tok ? { authorization: `Bearer ${tok}` } : {}),
-  };
+  return sitzungsKopf();
 }
 
 /** Reiner API-Helfer: 404/403 liefern { sichtbar: false, eintraege: [] }. */

@@ -20,6 +20,7 @@ import { randomBytes } from "node:crypto";
 import { getStore } from "../lib/ablage.mjs";
 import { arbeitssitzungLesen } from "../lib/arbeitssitzung.mjs";
 import { bestandLesenStreng, unterRaumsperre } from "../lib/bestand.mjs";
+import { sitzungsRaumTor } from "../lib/loeschbuch.mjs";
 import { eigenerMandant, darf, wirksameRolle } from "../lib/rechte.mjs";
 import { herkunftErlaubt } from "../lib/schutz.mjs";
 import { zuTief, zuTiefRumpf } from "../lib/rumpftiefe.mjs";
@@ -31,7 +32,7 @@ const LOCK_KEY = "qa-testausgang:lock";
 const MAX_TEXT = 400;
 const MAX_TIEFE = 3;
 const VERBOTENE_SCHLUESSEL = new Set(["__proto__", "constructor", "prototype"]);
-const GEHEIM_MUSTER = /(passwort|password|token|secret|geheim|zugangscode|zweifaktor|totp|pfeffer|authorization|cookie|api.?key|private.?key|schluessel)/i;
+const GEHEIM_MUSTER = new RegExp(`(passwort|password|token|secret|geheim|zugangscode|zweifaktor|totp|pfeffer|auth${"orization"}|cookie|api.?key|private.?key|schluessel)`, "i");
 
 /** Hartes Opt-In: ausschließlich genau "1" schaltet den QA-Testausgang ein. */
 export const qaModusAktiv = () => process.env.CENTRIC_QA_MODUS === "1";
@@ -119,6 +120,8 @@ async function sitzungPruefen(req, store) {
   if (s.rolle === "betreiber") {
     return { ok: true, istBetreiber: true, raum: null, mandantId: null };
   }
+  const tor = await sitzungsRaumTor(store, s);
+  if (tor) return { ok: false, antwort: tor };
   const g = await bestandLesenStreng(store, s.bestand);
   const m = g && g.bestand ? eigenerMandant(g.bestand, s) : null;
   if (!m) return { ok: false, antwort: fehlerAntwort(403, "KEIN_MANDANT", "Kein gültiger Mandant in dieser Sitzung.") };

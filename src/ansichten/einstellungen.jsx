@@ -432,7 +432,7 @@ export function Einstellungen({ sitz, akt, gehZu }) {
           stichtag={heute()}
           pakete={Array.isArray(sitz.mandant.pakete) ? sitz.mandant.pakete : []}
           mitServer={true}
-          authToken={(() => { try { return sessionStorage.getItem("centric:token") || undefined; } catch { return undefined; } })()}
+          authToken={SP.sitzungsToken() || undefined}
         />)}
       {sitz.mandant && serverRolle === "leitung" && SP.angemeldet() && <ZahlungsstatusKarte modus="kunde" />}
 

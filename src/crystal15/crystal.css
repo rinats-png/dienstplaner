@@ -322,3 +322,5 @@ html[data-v4-aktiv] body {
   :root .v4-knopf-primaer { background-image: none; color: var(--v4-auf-akzent); box-shadow: none; }
   .c15-hintergrund, html[data-v4-aktiv] body { background: none; }
 }
+
+.c15-stack-18 { display: grid; gap: 18px; }
