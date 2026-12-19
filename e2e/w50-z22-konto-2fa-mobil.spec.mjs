@@ -19,7 +19,7 @@ import { test, expect } from "@playwright/test";
 import { spawn } from "node:child_process";
 import { randomBytes } from "node:crypto";
 import { mkdtemp, rm } from "node:fs/promises";
-import { existsSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
@@ -391,6 +391,7 @@ for (const profil of PROFILE) {
 
     test("Z22 Vollablauf: zweifaktor-pflicht → FaktorEinrichten → Reload & TOTP-Anmeldung → WiederherstellungNeu → Einmalcode-Anmeldung", async ({ browser }) => {
       const ctx = await neuerKontext(browser);
+      await ctx.grantPermissions(["clipboard-read", "clipboard-write"], { origin: env.basis }).catch(() => {});
       const page = await ctx.newPage();
       const pruefeFehler = fehlerUeberwachen(page, `Z22 ${profil.id}`);
 
@@ -438,6 +439,16 @@ for (const profil of PROFILE) {
         await themaSetzen(page, "dunkel");
         await pruefeKeinUeberlauf(page, `FaktorEinrichten Schritt 1 dunkel (${profil.id})`);
         await themaSetzen(page, "hell");
+
+        /* Abbrechen aus EinrichtungsWeg führt zurück zur vorherigen Sicht (ohne Ersteinrichtungscode zu verlieren) */
+        const abbrechenBtn = faktorBox.getByRole("button", { name: "Abbrechen", exact: true });
+        await pruefeInnerhalbViewport(abbrechenBtn, `FaktorEinrichten Abbrechen (${profil.id})`);
+        await abbrechenBtn.click();
+        await expect(einrichtungsWeg).toBeVisible({ timeout: 10_000 });
+        await expect(faktorBox).toBeHidden();
+        await pruefeKeinUeberlauf(page, `Nach Abbrechen zurück zu EinrichtungsWeg (${profil.id})`);
+        await startBtn.click();
+        await expect(faktorBox).toBeVisible({ timeout: 10_000 });
 
         await page.locator("#konto-ecode").fill(env.ersteinrichtungscode);
         await page.locator("#konto-faktor-passwort").fill(env.passwort);
@@ -554,6 +565,24 @@ for (const profil of PROFILE) {
         const neueCodesEl = page.locator("[data-konto-wh-neu-codes]");
         await expect(neueCodesEl).toBeVisible({ timeout: 10_000 });
         await expect(neueCodesEl.locator("span")).toHaveCount(neueCodes.length);
+        await expect(whBox.locator("[data-faktor-verwahren]")).toBeVisible();
+        await expect(whBox.locator("[data-faktor-verwahrung]")).toBeVisible();
+
+        const whDateiBtn = whBox.locator("[data-faktor-codes-datei]");
+        const whKopieBtn = whBox.locator("[data-faktor-codes-kopieren]");
+        await pruefeInnerhalbViewport(whDateiBtn, `WiederherstellungNeu Speichern (${profil.id})`);
+        await pruefeInnerhalbViewport(whKopieBtn, `WiederherstellungNeu Kopieren (${profil.id})`);
+
+        const [whDownload] = await Promise.all([page.waitForEvent("download"), whDateiBtn.click()]);
+        expect(whDownload.suggestedFilename()).toBe("centric-wiederherstellungscodes.txt");
+        const whPfad = await whDownload.path();
+        const whInhalt = readFileSync(whPfad, "utf8");
+        for (const c of neueCodes) expect(whInhalt).toContain(c);
+        await expect(whBox.getByText("Datei gespeichert")).toBeVisible();
+
+        await whKopieBtn.click();
+        await expect(whBox.getByText(/Kopiert\.|Kopieren ist hier nicht möglich\./)).toBeVisible();
+
         await pruefeKeinUeberlauf(page, `WiederherstellungNeu Codes hell (${profil.id})`);
         await themaSetzen(page, "dunkel");
         await pruefeKeinUeberlauf(page, `WiederherstellungNeu Codes dunkel (${profil.id})`);

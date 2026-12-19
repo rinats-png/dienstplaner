@@ -66,7 +66,7 @@ export const INLINE_STIL_W107 = Object.freeze({
   "src/ansichten/urlaubsanspruch.jsx": 13,   // Urlaubsanspruch (12.12.2026), neue Karte der Personalakte (nur Leitung)
   "src/ansichten/urlaubsfristen.jsx": 47,   // Resturlaub und Fristen (Betreiberauftrag 13.12.2026), Karten für Personal, Personalakte und Beschäftigte
   "src/ansichten/zugangsuebergang.jsx": 16,   // +1 (12.12.2026): Innenabstand der Texte in den Vertretungskarten
-  "src/konto.jsx": 45,   // Nr. 47 (11.12.2026): −12, Schlüssel- und Codeanzeige des zweiten Faktors stehen im Baustein src/komponenten/faktor-assistent.jsx
+  "src/konto.jsx": 43,   // W52 (19.12.2026): −2, WiederherstellungNeu nutzt FaktorCodesVerwahren statt Inline-Raster/Checkbox; vorher 45 (Nr. 47: −12)
 });
 
 /** Auf der Basis vorhanden und byte-gleich: von den Querschnitt-Schnitten nach Plan/Dienstplan verschoben. */

@@ -359,8 +359,11 @@ describe("Schmale Fenster (WCAG 1.4.10): keine festen Breiten in den Bausteinen"
     expect(html("FaktorEinfuehrung", {})).toContain("overflow-wrap:anywhere");
   });
 
-  it("die Codes der Konto-Ansicht „Neue Wiederherstellungscodes“ nutzen dasselbe Raster", () => {
-    expect(lies("src/konto.jsx")).toContain("...MONO, ...CODES_RASTER");
+  it("die Codes der Konto-Ansicht „Neue Wiederherstellungscodes“ nutzen denselben Baustein und dasselbe Raster", () => {
+    const wh = lies("src/konto.jsx").slice(lies("src/konto.jsx").indexOf("export function WiederherstellungNeu"));
+    expect(wh).toContain("<FaktorCodesVerwahren");
+    expect(wh).toContain('attrCodes={{ "data-konto-wh-neu-codes": "" }}');
+    expect(quelle).toContain("...MONO, ...CODES_RASTER");
     expect(lies("src/konto.jsx")).not.toContain("max-content");
   });
 });
