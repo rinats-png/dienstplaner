@@ -1099,9 +1099,13 @@ export function preis(db, m, ym = null) {
 
   /* EINE Rechnung: Grundtarif, Planer, Standortstaffel, Pakete, Intelligence und die Rabatte (Jahres-, Pilot-, vereinbarter
      Nachlass; nie kombiniert, nur auf rabattfähige Posten) kommen aus preisRechnen der Version des Vertrags im Monat. */
+  const inklusivPaket = m && typeof m === "object" && m.preisgestaltung && typeof m.preisgestaltung === "object"
+    ? m.preisgestaltung.inklusivPaket || null
+    : null;
   const rechnung = preisRechnen(versionId, {
     tarif: st.id, planer: planerGesamt, standortPersonen, pakete: pakete.map((p) => p.id),
     berechenbar: (id) => !nichtBerechnet.has(id),
+    inklusivPaket,
     individuellerRabattProzent: Math.min(1, Math.max(0, Number(m.rabattGrund) || 0)) * 100,
     ...rabattEingaben(versionId, m, monat),
     ...intelligenceRechnungsEingaben(versionId, m, monat),

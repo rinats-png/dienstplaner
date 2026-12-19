@@ -50,8 +50,11 @@ export function mandantPaketkosten(m, paketeFrei = 0, liste = BRANCHENMODULE, fr
   const pilot = pilotImZeitraum(m, stichtag);
   const versionId = preisversionImMonat(m, String(stichtag).slice(0, 7));
   const aktivImMonat = gebucht(m).filter((id) => !paketGekuendigtZum(m, id, stichtag));
+  const inklusivPaket = m && typeof m === "object" && m.preisgestaltung && typeof m.preisgestaltung === "object"
+    ? m.preisgestaltung.inklusivPaket || null
+    : null;
   const k = paketkosten(aktivImMonat, paketeFrei || 0, liste, freigaben, pilot,
-    (id) => abrechnungsGrund(m, id, stichtag, aufpreisVon(m, id, stichtag)) !== null, versionId);
+    (id) => abrechnungsGrund(m, id, stichtag, aufpreisVon(m, id, stichtag)) !== null, versionId, inklusivPaket);
   const ohneGrund = pilot ? [] : k.nichtBerechnet.filter((p) => paketBuchbar(p.id, liste, freigaben));
   return { ...k, ohneGrund, pilot };
 }

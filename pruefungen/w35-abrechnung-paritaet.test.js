@@ -7,15 +7,21 @@
         untermonatiger Anteil, paketKuendigungen (Folgemonat), tarifWechseln,
         preisversionImMonat (2026-11-24 / 2026-12-03 / 2026-12-11),
         15 % Jahres- vs. 20 % Pilotrabatt (nicht kumulierbar) und Sonderpreis.
-     2. Beweis der offenen Betreiberentscheidung (G9/P-4 Client-/Server-Spannung):
+     2. Verbindliche Betreiberentscheidung 2026-12-19 05:57:57 CET (Enterprise-Einheit):
         a) Enterprise + klinik (ohne abrechnungsGrund) + industrie & pflege
-           (mit abrechnungsGrund): baueRechnung erzeugt 338 € (industrie frei,
-           pflege 39 €), rechnungenPruefen weist mit RECHNUNG_PAKET ab (L1,
-           abgesichert in pruefungen/preise-verdrahtung.test.js).
-        b) Enterprise + genau ein Z5-Paket (0 € inkl., ohne abrechnungsGrund):
-           mandantPaketkosten setzt es in ohneGrund (keine Position), während
-           rechnungsausgang.mjs frei:true mit 0 € ohne Grund annimmt und
-           positive Beträge mit RECHNUNG_PAKET abweist.
+           (mit abrechnungsGrund): klinik verdrängt industrie nicht,
+           baueRechnung erzeugt 338 € (industrie frei 0 €, pflege 39 €),
+           rechnungenPruefen nimmt an ("ok").
+        b) Enterprise + klinik (ohne Grund) + pflege (mit Grund): kein
+           eigenständiges berechenbares Paket wird verdrängt -> L1 lehnt
+           pflege@39 mit RECHNUNG_PAKET ("enthalten") ab; frei:true 0 € erlaubt.
+        c) Enterprise + genau ein Z5-Paket (0 € inkl., ohne Grund):
+           mandantPaketkosten setzt es in ohneGrund, frei:true im Server erlaubt,
+           positive Beträge mit RECHNUNG_PAKET abgewiesen.
+        d) explizites inklusivPaket (gültig vs. nicht berechenbar vs. enthalten),
+           paketeInklusive: 2 (Edge-Case 1 vs. 2 eigenständige Pakete), Pilot,
+           paketKuendigungen, Tarifverlauf, Altversion 2026-11-24.
+        e) src/pruefung.jsx-Parität (WINANSI, PDF_ERSATZ, bauePDFSeiten, escHtml, 9 Hex-Farben).
      3. rechnungPDF / pdfText: Mehrpositions-Überlauf (Enterprise + 4 Pakete +
         10 Zusatzstandorte + Zusatzplaner + Intelligence + Credits + Rabatt +
         anteilig) bricht sauber auf mehrere Seiten um, keine Zeile kollidiert mit
@@ -41,6 +47,9 @@ import {
   AKTUELLE_PREISVERSION,
   ALTE_PREISVERSION,
   PREISVERSION_1203,
+  enthaltendePaketeImMonat,
+  paketPosten,
+  preisversion,
   tarifWechseln,
   versionWechseln,
 } from "../server/lib/preise.mjs";
@@ -302,8 +311,8 @@ describe("W35-PARITÄT 1: Roundtrip baueRechnung -> rechnungenPruefen", () => {
   });
 });
 
-describe("W35-PARITÄT 2: Bewiesener G9/P-4-Spannungsfall (Betreiberentscheidung offen, nicht umgangen)", () => {
-  it("2a: Enterprise + klinik (ohne Grund) + industrie & pflege (mit Grund) -> baueRechnung 338 €, rechnungenPruefen weist mit RECHNUNG_PAKET ab (L1)", () => {
+describe("W35-PARITÄT 2: Enterprise-Abrechnungseinheit (Betreiberentscheidung 2026-12-19)", () => {
+  it("2a: Enterprise + klinik (ohne Grund) + industrie & pflege (mit Grund) -> baueRechnung 338 €, rechnungenPruefen = ok", () => {
     const m = mandantBasis({
       tarif: "enterprise",
       pakete: ["klinik", "industrie", "pflege"],
@@ -316,6 +325,31 @@ describe("W35-PARITÄT 2: Bewiesener G9/P-4-Spannungsfall (Betreiberentscheidung
     expect(rg.positionen.some((p) => p.paketId === "klinik")).toBe(false);
 
     const erg = pruefe(rg, m);
+    expect("fehler" in erg ? erg.fehler : "ok").toBe("ok");
+  });
+
+  it("2a-L1: Enterprise + klinik (ohne Grund) + pflege (mit Grund) -> kein eigenständiges Paket verdrängt, pflege@39 abgelehnt, baueRechnung (frei:true) ok", () => {
+    const m = mandantBasis({
+      tarif: "enterprise",
+      pakete: ["klinik", "pflege"],
+      paketZustimmungen: [zustimmung("pflege", 39)],
+    });
+    const rg = baueRechnung(dbMit(m), m, "2027-02");
+    expect(rg.netto).toBe(299);
+    expect(rg.positionen.find((p) => p.paketId === "pflege")).toMatchObject({ frei: true, betrag: eur(0) });
+    expect("fehler" in pruefe(rg, m)).toBe(false);
+
+    const rgPflegeBezahlt = {
+      ...rg,
+      positionen: [
+        ...rg.positionen.filter((p) => !p.paketId),
+        { text: "Branchenpaket Pflege", menge: "", einzel: "39,00 €", betrag: "39,00 €", paketId: "pflege" },
+      ],
+      netto: 338,
+      steuer: 64.22,
+      brutto: 402.22,
+    };
+    const erg = pruefe(rgPflegeBezahlt, m);
     expect(erg.fehler?.code).toBe(RECHNUNG_CODE.PAKET);
     expect(erg.fehler?.grund).toMatch(/enthalten/);
   });
@@ -355,6 +389,108 @@ describe("W35-PARITÄT 2: Bewiesener G9/P-4-Spannungsfall (Betreiberentscheidung
       brutto: 426.02,
     };
     expect(pruefe(rgZahlend, m).fehler?.code).toBe(RECHNUNG_CODE.PAKET);
+  });
+
+  it("2c: inklusivPaket (gültig berechenbar vs. ohne Grund vs. bereits enthalten) in Client & Server konsistent", () => {
+    // Gültiges berechenbares inklusivPaket ("industrie" statt teurerem "klinik")
+    const mGueltig = mandantBasis({
+      tarif: "enterprise",
+      pakete: ["klinik", "industrie", "pflege"],
+      paketZustimmungen: [zustimmung("klinik", 129), zustimmung("industrie", 59), zustimmung("pflege", 39)],
+      preisgestaltung: { inklusivPaket: "industrie" },
+    });
+    const rgGueltig = baueRechnung(dbMit(mGueltig), mGueltig, "2027-02");
+    expect(rgGueltig.netto).toBe(299 + 129);
+    expect(rgGueltig.positionen.find((p) => p.paketId === "industrie")).toMatchObject({ frei: true, betrag: eur(0) });
+    expect(rgGueltig.positionen.find((p) => p.paketId === "klinik")).toMatchObject({ betrag: eur(129) });
+    expect(rgGueltig.positionen.some((p) => p.paketId === "pflege")).toBe(false);
+    expect("fehler" in pruefe(rgGueltig, mGueltig)).toBe(false);
+
+    // Ungültiges inklusivPaket (klinik ohne Grund): wird ignoriert, teuerstes berechenbares (industrie) erhält Platz
+    const mUngueltig = mandantBasis({
+      tarif: "enterprise",
+      pakete: ["klinik", "industrie", "pflege"],
+      paketZustimmungen: [zustimmung("industrie", 59), zustimmung("pflege", 39)],
+      preisgestaltung: { inklusivPaket: "klinik" },
+    });
+    const rgUngueltig = baueRechnung(dbMit(mUngueltig), mUngueltig, "2027-02");
+    expect(rgUngueltig.netto).toBe(338);
+    expect(rgUngueltig.positionen.find((p) => p.paketId === "industrie")).toMatchObject({ frei: true, betrag: eur(0) });
+    expect(rgUngueltig.positionen.find((p) => p.paketId === "pflege")).toMatchObject({ betrag: eur(39) });
+    expect("fehler" in pruefe(rgUngueltig, mUngueltig)).toBe(false);
+
+    // Enthaltenes inklusivPaket ("pflege" ist in berechenbarem "klinik" enthalten): Fallback auf teuerstes ("klinik")
+    const mEnthalten = mandantBasis({
+      tarif: "enterprise",
+      pakete: ["klinik", "industrie", "pflege"],
+      paketZustimmungen: [zustimmung("klinik", 129), zustimmung("industrie", 59), zustimmung("pflege", 39)],
+      preisgestaltung: { inklusivPaket: "pflege" },
+    });
+    const rgEnthalten = baueRechnung(dbMit(mEnthalten), mEnthalten, "2027-02");
+    expect(rgEnthalten.netto).toBe(299 + 59);
+    expect(rgEnthalten.positionen.find((p) => p.paketId === "klinik")).toMatchObject({ frei: true, betrag: eur(0) });
+    expect("fehler" in pruefe(rgEnthalten, mEnthalten)).toBe(false);
+  });
+
+  it("2d: enthaltendePaketeImMonat Edge-Cases: paketeInklusive: 2 (mit/ohne Verdrängung), Pilot, Altversion 2026-11-24", () => {
+    const v12 = preisversion(AKTUELLE_PREISVERSION);
+    // 2 Inklusivplätze, 1 eigenständiges berechenbares Paket (industrie) -> klinik verdrängt nichts (1 < 2)
+    expect(enthaltendePaketeImMonat(v12, ["klinik", "industrie", "pflege"], {
+      inklusive: 2,
+      berechenbar: (id) => id !== "klinik",
+    })).toContain("klinik");
+    // 2 Inklusivplätze, 2 eigenständige berechenbare Pakete (industrie, sicherheit) -> klinik würde verdrängen (2 < 2 false)
+    expect(enthaltendePaketeImMonat(v12, ["klinik", "industrie", "sicherheit", "pflege"], {
+      inklusive: 2,
+      berechenbar: (id) => id !== "klinik",
+    })).not.toContain("klinik");
+    // Altversion 2026-11-24: paketeInklusive: 2, kein paketEnthaelt
+    const vAlt = preisversion(ALTE_PREISVERSION);
+    expect(vAlt.tarife.find((t) => t.id === "enterprise")?.paketeInklusive).toBe(2);
+    expect(vAlt.paketEnthaelt).toEqual({});
+    expect(enthaltendePaketeImMonat(vAlt, ["klinik", "industrie", "pflege"], {
+      inklusive: 2,
+      berechenbar: (id) => id !== "klinik",
+    })).not.toContain("klinik");
+    // paketPosten: kein Inklusivplatz an nicht berechenbares Paket
+    const pp = paketPosten(v12, ["klinik", "industrie"], { inklusive: 1, berechenbar: (id) => id !== "klinik" });
+    expect(pp.find((x) => x.id === "klinik")).toMatchObject({ status: "nicht berechnet", betrag: 0 });
+    expect(pp.find((x) => x.id === "industrie")).toMatchObject({ status: "inklusive", betrag: 0 });
+
+    // Pilotzeitraum: keine Paketkosten, keine Paketposition, bezahlte Paketposition serverseitig abgewiesen
+    const mPilot = mandantBasis({
+      tarif: "enterprise",
+      pakete: ["klinik", "industrie", "pflege"],
+      paketZustimmungen: [zustimmung("klinik", 129), zustimmung("industrie", 59), zustimmung("pflege", 39)],
+      preisgestaltung: { pilot: { seit: "2027-01-15", von: "Betreiber", grund: "Pilotphase" } },
+    });
+    const rgPilot = baueRechnung(dbMit(mPilot), mPilot, "2027-02");
+    expect(rgPilot.netto).toBe(299);
+    expect(rgPilot.positionen.filter((p) => p.paketId)).toEqual([]);
+    expect("fehler" in pruefe(rgPilot, mPilot)).toBe(false);
+    const rgPilotMitPaket = {
+      ...rgPilot,
+      positionen: [...rgPilot.positionen, { text: "Branchenpaket Industrie", menge: "", einzel: "59,00 €", betrag: "59,00 €", paketId: "industrie" }],
+      netto: 358,
+      steuer: 68.02,
+      brutto: 426.02,
+    };
+    expect(pruefe(rgPilotMitPaket, mPilot).fehler?.code).toBe(RECHNUNG_CODE.PAKET);
+  });
+
+  it("2e: Altversion 2026-11-24 Enterprise (2 Inklusivpakete, ohne paketEnthaelt): klinik + pflege inkl., industrie berechnet", () => {
+    const mAlt = mandantBasis({
+      tarif: "enterprise",
+      preisversion: ALTE_PREISVERSION,
+      pakete: ["klinik", "industrie", "pflege"],
+      paketZustimmungen: [zustimmung("klinik", 129), zustimmung("industrie", 59), zustimmung("pflege", 89)],
+    });
+    const rg = baueRechnung(dbMit(mAlt), mAlt, "2027-02");
+    expect(rg.netto).toBe(279 + 59); // klinik (129) + pflege (89) inkl., industrie (59) berechnet
+    expect(rg.positionen.find((p) => p.paketId === "klinik")).toMatchObject({ frei: true, betrag: eur(0) });
+    expect(rg.positionen.find((p) => p.paketId === "pflege")).toMatchObject({ frei: true, betrag: eur(0) });
+    expect(rg.positionen.find((p) => p.paketId === "industrie")).toMatchObject({ betrag: eur(59) });
+    expect("fehler" in pruefe(rg, mAlt)).toBe(false);
   });
 });
 
@@ -450,5 +586,17 @@ describe("W35-PARITÄT 3: rechnungPDF (Mehrseitigkeit, Umbruch, WinAnsi) & rechn
     const html = rechnungHTML(rgBig);
     expect(html).toContain(eur(rgBig.brutto));
     expect(html).toContain("Branchenpaket Industrie, Technik und Anlagen");
+  });
+
+  it("src/pruefung.jsx ist bei WINANSI, PDF_ERSATZ, bauePDFSeiten, pdfUmbruch, escHtml und 9 Hex-Farben mit src/lib/fachlogik.js paritätisch", () => {
+    const pruef = readFileSync(new URL("../src/pruefung.jsx", import.meta.url), "utf8");
+    expect(pruef).toContain('"−": 0x2d');
+    expect(pruef).toContain('const PDF_ERSATZ = { "→": "->", "≥": ">=", "≤": "<=" };');
+    expect(pruef).toContain("function bauePDFSeiten(seiten)");
+    expect(pruef).toContain("function pdfUmbruch(text, maxZeichen = 50)");
+    expect(pruef).toContain("const escHtml = (s) =>");
+    expect(pruef).toContain("mandantPaketkosten(m, (t && t.paketeFrei) || 0)");
+    const htmlFn = pruef.slice(pruef.indexOf("function rechnungHTML(rg)"), pruef.indexOf("/** Stellt die Rechnungsdaten"));
+    expect((htmlFn.match(/#[0-9a-fA-F]{3,8}\b/g) || []).length).toBe(9);
   });
 });

@@ -453,6 +453,40 @@ export function paketPosten(v, gebucht, { inklusive = 0, berechenbar = () => tru
 }
 
 /**
+ * Die Pakete eines Betriebs im Monat für den Doppelberechnungsschutz (P-4 / L1).
+ * Nutzt `paketPosten` als einzige Quelle für berechenbare Pakete (inkl. gültigem `inklusivPaket`) und ergänzt
+ * gebuchte, nicht berechenbare enthaltende Pakete `g` genau dann, wenn die Vergabe eines freien Inklusivplatzes
+ * an `g` kein berechenbares eigenständiges Paket verdrängt.
+ * @param {any} v Preisversion @param {string[]} gebucht eindeutige Paketkennungen der Version
+ * @param {{ inklusive?: number, berechenbar?: (id: string) => boolean, inklusivPaket?: string|null }} [o]
+ * @returns {string[]}
+ */
+export function enthaltendePaketeImMonat(v, gebucht, { inklusive = 0, berechenbar = () => true, inklusivPaket = null } = {}) {
+  const eindeutig = [...new Set(gebucht || [])];
+  const maxFrei = Math.max(0, inklusive);
+  const posten = paketPosten(v, eindeutig, { inklusive: maxFrei, berechenbar, inklusivPaket });
+  const zaehlend = posten.filter((p) => p.status === "inklusive" || p.status === "berechnet").map((p) => p.id);
+  const ergebnis = [...zaehlend];
+  if (maxFrei <= 0) return ergebnis;
+  const enthaelt = v && v.paketEnthaelt && typeof v.paketEnthaelt === "object" ? v.paketEnthaelt : {};
+  const abgedeckt = new Set();
+  let belegtOhneGrund = 0;
+  const kandidaten = eindeutig
+    .filter((g) => !berechenbar(g) && Array.isArray(enthaelt[g]) && enthaelt[g].some((u) => u !== g && eindeutig.includes(u)))
+    .sort((a, b) => v.pakete[b] - v.pakete[a] || a.localeCompare(b));
+  for (const g of kandidaten) {
+    const unter = new Set(enthaelt[g].filter((u) => u !== g && eindeutig.includes(u)));
+    const eigenstaendig = zaehlend.filter((id) => !abgedeckt.has(id) && !unter.has(id));
+    if (eigenstaendig.length + belegtOhneGrund < maxFrei) {
+      ergebnis.push(g);
+      belegtOhneGrund++;
+      for (const u of unter) abgedeckt.add(u);
+    }
+  }
+  return ergebnis;
+}
+
+/**
  * Die zulässigen Rabatte eines Monats (Betreiberbeschluss 11.12.2026 Nr. 58): Jahresvorauszahlung, Pilotrabatt und ein
  * individuell vereinbarter Nachlass. Sie werden NIE kombiniert; der Aufrufer nimmt den höchsten.
  */
