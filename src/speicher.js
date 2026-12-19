@@ -3350,6 +3350,7 @@ async function grosskundenRuf(pfad, opt = {}) {
   } catch {
     throw Object.assign(new Error(KEIN_NETZ), { status: 0 });
   }
+  kontaktMerken(a);
   if (a.status === 401) {
     const d401 = await a.json().catch(() => ({}));
     if (d401 && (d401.zweifaktor === "erforderlich" || d401.zweifaktor === "falsch")) {
@@ -3394,6 +3395,7 @@ export async function grosskundenAngebotDruckHtml(id) {
   } catch {
     throw Object.assign(new Error(KEIN_NETZ), { status: 0 });
   }
+  kontaktMerken(a);
   if (a.status === 401) {
     sitzungEndet(gesendet);
     throw Object.assign(new Error("Nicht angemeldet."), { status: 401 });
