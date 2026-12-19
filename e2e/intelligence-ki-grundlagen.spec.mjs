@@ -99,6 +99,7 @@ test.describe("Intelligence-Steuerung: Voraussetzungen des Planers in der Oberfl
     await expect(eintraege.first()).toHaveText(/^\d{1,2}\.\d{1,2}\.\d{4}: Pause der Leitung aufgehoben \(Leitung\)$/);
     await expect(eintraege.last()).toHaveText(/^\d{1,2}\.\d{1,2}\.\d{4}: Frage nach der Vertretung beantwortet: Nein \(Leitung\)$/);
     await expect(karte(page)).not.toContainText("l1");
+    await page.evaluate(() => new Promise((r) => { window.scrollTo(0, 0); requestAnimationFrame(() => requestAnimationFrame(r)); }));
     await axePruefen(page, testInfo, "ki-grundlagen-eingerichtet");
   });
 
