@@ -522,7 +522,14 @@ const ZEILEN = {
       "nur die eigene Person": (s) => { expect(mk("ROTATION-S1")(s), "eigene").toBe(true); for (const x of ["M0", "A1", "B1"]) expect(mk(`ROTATION-${x}`)(s), x).toBe(false); },
     } },
   "Interne Vorgaben (`vorgaben`: Name, Beschreibung, Regelart und Parameter, Geltung, Zeitraum, Stärke, Priorität, Grundlage, Ausnahmen, Status, Wann/Wer/Version; WP-I4)": {
-    sonden: [mk("VORGABE-NAME"), mk("VORGABE-PERSON"), mk("VORGABE-PARAMETER"), mk("VORGABE-AUSNAHME"), mk("VORGABE-VON")] },
+    sonden: [mk("VORGABE-NAME"), mk("VORGABE-PERSON"), mk("VORGABE-PARAMETER"), mk("VORGABE-AUSNAHME"), mk("VORGABE-VON")],
+    bedingt: {
+      "ohne Personenbezug und Wer": (s) => {
+        expect(mk("VORGABE-NAME")(s), "Name").toBe(true);
+        expect(mk("VORGABE-PARAMETER")(s), "Parameter").toBe(true);
+        for (const x of ["PERSON", "AUSNAHME", "VON"]) expect(mk(`VORGABE-${x}`)(s), x).toBe(false);
+      },
+    } },
   "Anheftungen (`angeheftet`: Einteilung je Person und Tag, Wann, Rolle, Aufhebe-Vermerk; WP-I7)": {
     sonden: [mk("ANH-AM-M0"), mk("ANH-ROLLE-M0"), mk("ANH-AM-B1"), mk("ANH-ROLLE-B1")],
     bedingt: {

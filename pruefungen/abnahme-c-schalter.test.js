@@ -201,8 +201,8 @@ describe("A/B/C — Vorgabe gegen Verstümmelung, Gegenprobe mit genauen Werten"
     expect(vorgabe["bestand/teile LT"].status).toBe(404);
     expect(vorgabe["loeschlauf LT"].status).toBe(404);
     expect(vorgabe["bestand GET hat teile"]).toEqual({ status: 200, rumpf: false });
-    expect(vorgabe["hilfe/status MA"]).toEqual({ status: 200, rumpf: { modus: "aus", modell: false, art: HILFE_ART } });
-    expect(vorgabe["hilfe/frage MA"].status).toBe(404);
+    expect(vorgabe["hilfe/status MA"]).toEqual({ status: 200, rumpf: { modus: "suche", modell: false, art: HILFE_ART } });
+    expect(vorgabe["hilfe/frage MA"].status).toBe(200);
     expect(vorgabe["demos"]).toEqual({ status: 200, rumpf: { demos: [] } });
     expect(vorgabe["demo POST"].status).toBe(403);
     expect([403, 404]).toContain(vorgabe["registrierung"].status);
@@ -223,7 +223,12 @@ describe("A/B/C — Vorgabe gegen Verstümmelung, Gegenprobe mit genauen Werten"
       const s = await starten(Object.fromEntries(SCHALTER.map((n) => [n, wert])));
       try {
         const r = await proben(s);
-        for (const k of Object.keys(vorgabe)) expect(r[k], `${k} bei ${JSON.stringify(wert)}`).toEqual(vorgabe[k]);
+        for (const k of Object.keys(vorgabe)) {
+          /* CENTRIC_HILFE_ASSISTENT ist standardmäßig „suche“ (lokal, ohne Modell); verstümmelte Werte fallen fail-closed auf „aus“ (404). */
+          if (k === "hilfe/status MA") expect(r[k], `${k} bei ${JSON.stringify(wert)}`).toEqual({ status: 200, rumpf: { modus: "aus", modell: false, art: HILFE_ART } });
+          else if (k === "hilfe/frage MA") expect(r[k].status, `${k} bei ${JSON.stringify(wert)}`).toBe(404);
+          else expect(r[k], `${k} bei ${JSON.stringify(wert)}`).toEqual(vorgabe[k]);
+        }
         expect(s.log()).not.toMatch(/NETZWACHE/);
       } finally { await stoppen(s); }
     });

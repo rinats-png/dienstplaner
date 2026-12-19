@@ -97,8 +97,10 @@ describe("W68 Schalter der Auslieferung", () => {
     const getter = Object.entries(s).filter(([k, f]) => /An$/.test(k) && typeof f === "function" && f.length === 0);
     expect(getter.length).toBeGreaterThan(15);
     const an = getter.filter(([, f]) => f() !== false).map(([k]) => k);
-    /* Einzige Ausnahme (Betreiberentscheidung 12.12.2026): die zweite Leitung beim neuen Zugang ist verbindlich (nur „aus“). */
-    expect(an).toEqual(["zugangZweiteLeitungAn"]);
+    /* Ausnahmen (Betreiberentscheidungen 12.12.2026 & Final Release 19.12.2026, RELEASE-SCHALTER.json standard-an):
+       nur explizites „aus“ schaltet ab; Stichtag-/Freigabelisten bleiben fail-closed. */
+    expect(an).toEqual(["zugangZweiteLeitungAn", "kiBetriebsratPauseAn", "klaerungsfristAn", "klaerungsberichtAn",
+      "bestandFensterAn", "schichtmodellWirkungAn", "kalenderUmstellungAn"]);
     expect(s.lohnStichtagRoh()).toBe(null);
   });
 
