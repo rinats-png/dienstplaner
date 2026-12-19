@@ -24,9 +24,9 @@
         Betreiber setzt Monatsende-Paketkündigung paketKuendigungen -> laufender Monat voll,
         Folgemonat 0,00 € + UI-Kennzeichnung nach Reload)
 
-   Aufruf (mit isolierter Einzel-Config auf Port 4293 + 4294, nie 4189/4190):
-     E2E_PORT=4293 npx playwright test --config <tmp-config> e2e/w32-kundenablauf-gesamt.spec.mjs
-   (auch kompatibel mit playwright.config.mjs über --project=1024x768 --project=390x844). */
+   Aufruf:
+     npm run e2e:eigenserver -- e2e/w32-kundenablauf-gesamt.spec.mjs
+   (Ports automatisch frei über e2e/freie-ports.mjs, optional E2E_W32_APP_PORT / E2E_W32_SITE_PORT). */
 import { test, expect } from "@playwright/test";
 import { spawn, execFileSync } from "node:child_process";
 import { randomBytes } from "node:crypto";
@@ -53,15 +53,16 @@ import * as BZ from "../server/lib/betreiber-zweifaktor.mjs";
 import { heuteBerlin, tagePlus } from "../server/lib/zeiterfassung.mjs";
 import { erstleitungRegimeVermerken, erstleitungMarkeSchluessel } from "../server/lib/erstleitung.mjs";
 import { datevCSV } from "../src/lib/fachlogik.js";
+import { freierPort, istPortGesperrt } from "./freie-ports.mjs";
 
 const WURZEL = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const DIST = path.resolve(process.env.E2E_DIST || path.join(WURZEL, "dist"));
-const APP_PORT = Number(process.env.E2E_W32_APP_PORT || 4293);
-const SITE_PORT = Number(process.env.E2E_W32_SITE_PORT || 4294);
-const SITE_OUT = "/tmp/centric-site-w32e2e";
 
-if ([4189, 4190].includes(APP_PORT) || [4189, 4190].includes(SITE_PORT)) {
-  throw new Error(`Verbotener Port gewählt (${APP_PORT} / ${SITE_PORT}). Niemals 4189/4190 verwenden!`);
+function portAufloesen(envName, port, meiden = []) {
+  if (istPortGesperrt(port, meiden)) {
+    throw new Error(`Verbotener oder gesperrter Port gewählt (${envName}=${port}). Niemals 4189/4190/4299 oder Fetch-Sperrports verwenden!`);
+  }
+  return port;
 }
 
 const PROFILE = [
@@ -110,53 +111,92 @@ function neuerCode(prefix = "W32") {
   return `${prefix}-${s.slice(0, 4)}-${s.slice(4, 8)}-${s.slice(8, 12)}`;
 }
 
-async function starteWebsiteServer() {
-  if (!existsSync(path.join(SITE_OUT, "index.html"))) {
+async function starteWebsiteServer(meiden = []) {
+  const festerSitePort = process.env.E2E_W32_SITE_PORT
+    ? portAufloesen("E2E_W32_SITE_PORT", Number(process.env.E2E_W32_SITE_PORT), meiden)
+    : null;
+  const siteOut = await mkdtemp(path.join(tmpdir(), "centric-site-w32e2e-"));
+  let server = null;
+  const stoppen = async () => {
+    if (server) {
+      const s = server;
+      server = null;
+      await new Promise((resolve) => {
+        try { s.close(() => resolve()); } catch { resolve(); }
+      });
+    }
+    await rm(siteOut, { recursive: true, force: true }).catch(() => {});
+  };
+  try {
     execFileSync("python3", ["website/build.py"], {
       cwd: WURZEL,
-      env: { ...process.env, CENTRIC_OUT: SITE_OUT, PYTHONDONTWRITEBYTECODE: "1" },
+      env: { ...process.env, CENTRIC_OUT: siteOut, PYTHONDONTWRITEBYTECODE: "1" },
       stdio: "inherit",
     });
-  }
-  const server = http.createServer(async (req, res) => {
-    try {
-      const reqUrl = new URL(req.url || "/", `http://127.0.0.1:${SITE_PORT}`);
-      let rel = decodeURIComponent(reqUrl.pathname);
-      if (rel === "/") rel = "/index.html";
-      const ziel = path.resolve(SITE_OUT, `.${rel}`);
-      if (!ziel.startsWith(path.resolve(SITE_OUT))) {
-        res.writeHead(403); res.end("Verboten"); return;
+    const maxVersuche = festerSitePort !== null ? 1 : 5;
+    const versuchtePorts = new Set(meiden);
+    let sitePort = 0;
+    for (let versuch = 1; versuch <= maxVersuche; versuch++) {
+      sitePort = festerSitePort !== null ? festerSitePort : await freierPort({ meiden: [...versuchtePorts] });
+      versuchtePorts.add(sitePort);
+      const srv = http.createServer(async (req, res) => {
+        try {
+          const reqUrl = new URL(req.url || "/", `http://127.0.0.1:${sitePort}`);
+          let rel = decodeURIComponent(reqUrl.pathname);
+          if (rel === "/") rel = "/index.html";
+          const ziel = path.resolve(siteOut, `.${rel}`);
+          if (!ziel.startsWith(path.resolve(siteOut))) {
+            res.writeHead(403); res.end("Verboten"); return;
+          }
+          const st = await stat(ziel).catch(() => null);
+          if (!st || !st.isFile()) {
+            res.writeHead(404, { "content-type": "text/plain; charset=utf-8" });
+            res.end("Nicht gefunden");
+            return;
+          }
+          const body = await readFile(ziel);
+          const ext = path.extname(ziel).toLowerCase();
+          res.writeHead(200, { "content-type": MIME[ext] || "application/octet-stream", "cache-control": "no-store" });
+          res.end(body);
+        } catch {
+          res.writeHead(500); res.end("Serverfehler");
+        }
+      });
+      server = srv;
+      try {
+        await new Promise((resolve, reject) => {
+          srv.once("error", reject);
+          srv.listen(sitePort, "127.0.0.1", resolve);
+        });
+        break;
+      } catch (err) {
+        server = null;
+        if (srv.listening) {
+          await new Promise((resolve) => {
+            try { srv.close(() => resolve()); } catch { resolve(); }
+          });
+        }
+        if (err?.code !== "EADDRINUSE" || versuch === maxVersuche) throw err;
       }
-      const st = await stat(ziel).catch(() => null);
-      if (!st || !st.isFile()) {
-        res.writeHead(404, { "content-type": "text/plain; charset=utf-8" });
-        res.end("Nicht gefunden");
-        return;
-      }
-      const body = await readFile(ziel);
-      const ext = path.extname(ziel).toLowerCase();
-      res.writeHead(200, { "content-type": MIME[ext] || "application/octet-stream", "cache-control": "no-store" });
-      res.end(body);
-    } catch {
-      res.writeHead(500); res.end("Serverfehler");
     }
-  });
-  await new Promise((resolve, reject) => {
-    server.once("error", reject);
-    server.listen(SITE_PORT, "127.0.0.1", resolve);
-  });
-  return {
-    basis: `http://127.0.0.1:${SITE_PORT}`,
-    stoppen: () => new Promise((resolve) => server.close(() => resolve())),
-  };
+    return {
+      port: sitePort,
+      basis: `http://127.0.0.1:${sitePort}`,
+      stoppen,
+    };
+  } catch (err) {
+    await stoppen();
+    throw err;
+  }
 }
 
-async function starteProduktionsServer(profilId) {
+async function starteProduktionsServer(profilId, meiden = []) {
   if (!existsSync(path.join(DIST, "index.html"))) {
     throw new Error(`dist fehlt unter ${DIST} — zuerst npm run build ausführen.`);
   }
-  const port = APP_PORT;
-  const basis = `http://127.0.0.1:${port}`;
+  const festerPort = process.env.E2E_W32_APP_PORT
+    ? portAufloesen("E2E_W32_APP_PORT", Number(process.env.E2E_W32_APP_PORT), meiden)
+    : null;
   const daten = await mkdtemp(path.join(tmpdir(), `centric-w32-${profilId}-daten-`));
   const zustand = await mkdtemp(path.join(tmpdir(), `centric-w32-${profilId}-zustand-`));
   const pfeffer = `w32-pfeffer-${zufall()}-${zufall()}`;
@@ -176,7 +216,6 @@ async function starteProduktionsServer(profilId) {
     ...process.env,
     NODE_ENV: "production",
     CENTRIC_LAUSCHADRESSE: "127.0.0.1",
-    PORT: String(port),
     CENTRIC_STATIK: DIST,
     CENTRIC_DATEN: daten,
     CENTRIC_ZUSTAND: zustand,
@@ -222,14 +261,28 @@ async function starteProduktionsServer(profilId) {
   };
 
   let srv = null;
-  const stoppen = async () => {
-    if (srv && srv.exitCode === null) {
-      srv.kill("SIGTERM");
+  let srvClose = null;
+  const prozessBeenden = async () => {
+    const altSrv = srv;
+    const altClose = srvClose;
+    srv = null;
+    srvClose = null;
+    if (!altSrv) return;
+    if (altSrv.exitCode === null && altSrv.signalCode === null) {
+      try { altSrv.kill("SIGTERM"); } catch { /* weg */ }
       await new Promise((ok) => {
-        const t = setTimeout(() => { try { srv.kill("SIGKILL"); } catch { /* weg */ } ok(); }, 4000);
-        srv.once("exit", () => { clearTimeout(t); ok(); });
+        const t = setTimeout(() => { try { altSrv.kill("SIGKILL"); } catch { /* weg */ } ok(); }, 4000);
+        Promise.resolve(altClose).finally(() => { clearTimeout(t); ok(); });
+      });
+    } else if (altClose) {
+      await new Promise((ok) => {
+        const t = setTimeout(ok, 500);
+        altClose.finally(() => { clearTimeout(t); ok(); });
       });
     }
+  };
+  const stoppen = async () => {
+    await prozessBeenden();
     await rm(daten, { recursive: true, force: true }).catch(() => {});
     await rm(zustand, { recursive: true, force: true }).catch(() => {});
   };
@@ -383,15 +436,40 @@ async function starteProduktionsServer(profilId) {
     };
     restoreEnv();
 
+    const maxVersuche = festerPort !== null ? 1 : 5;
+    const versuchtePorts = new Set(meiden);
+    let port = 0;
+    let basis = "";
     let fehlerLog = "";
-    srv = spawn(process.execPath, ["server.mjs"], { cwd: WURZEL, env: serverEnv, stdio: ["ignore", "pipe", "pipe"] });
-    srv.stderr.on("data", (d) => { fehlerLog = (fehlerLog + d).slice(-3000); });
-    srv.stdout.on("data", (d) => { if (/FEHLER|ALARM/.test(String(d))) fehlerLog = (fehlerLog + d).slice(-3000); });
-    let da = false;
-    for (let i = 0; i < 120 && !da && srv.exitCode === null; i++) {
-      try { da = (await fetch(`${basis}/gesund`)).ok; } catch { await new Promise((r) => setTimeout(r, 200)); }
+    for (let versuch = 1; versuch <= maxVersuche; versuch++) {
+      port = festerPort !== null ? festerPort : await freierPort({ meiden: [...versuchtePorts] });
+      versuchtePorts.add(port);
+      basis = `http://127.0.0.1:${port}`;
+      fehlerLog = "";
+      const kind = spawn(process.execPath, ["server.mjs"], { cwd: WURZEL, env: { ...serverEnv, PORT: String(port) }, stdio: ["ignore", "pipe", "pipe"] });
+      srv = kind;
+      srvClose = new Promise((ok) => { kind.once("close", ok); });
+      let spawnFehler = null;
+      kind.once("error", (e) => { spawnFehler = e; fehlerLog = (fehlerLog + String(e)).slice(-3000); });
+      kind.stderr.on("data", (d) => { fehlerLog = (fehlerLog + d).slice(-3000); });
+      kind.stdout.on("data", (d) => { if (/FEHLER|ALARM/.test(String(d))) fehlerLog = (fehlerLog + d).slice(-3000); });
+      let da = false;
+      for (let i = 0; i < 120 && !da && !spawnFehler && kind.exitCode === null && kind.signalCode === null; i++) {
+        try {
+          const res = await fetch(`${basis}/gesund`);
+          if (res.ok && !spawnFehler && kind.exitCode === null && kind.signalCode === null) da = true;
+        } catch {
+          /* noch nicht bereit */
+        }
+        if (!da) await new Promise((r) => setTimeout(r, 200));
+      }
+      if (da) break;
+      await prozessBeenden();
+      const istPortKonflikt = /EADDRINUSE/i.test(fehlerLog) || spawnFehler?.code === "EADDRINUSE";
+      if (!istPortKonflikt || versuch === maxVersuche) {
+        throw new Error(`Produktions-Testserver startet nicht auf ${basis} (Versuch ${versuch}/${maxVersuche}). ${fehlerLog.slice(0, 600)}`);
+      }
     }
-    if (!da) throw new Error(`Produktions-Testserver startet nicht auf ${basis}. ${fehlerLog.slice(0, 600)}`);
 
     return { port, basis, daten, raum, heuteTag, laufenderMonat, vormonat, folgemonat, zugaenge, stoppen };
   } catch (err) {
@@ -485,7 +563,7 @@ for (const profil of PROFILE) {
     test.beforeAll(async ({}, testInfo) => {
       if (testInfo.project.name !== profil.project) return;
       site = await starteWebsiteServer();
-      env = await starteProduktionsServer(profil.id);
+      env = await starteProduktionsServer(profil.id, [site.port]);
     });
 
     test.afterAll(async () => {

@@ -61,7 +61,7 @@ export const MUSTER = [
    weitere Fundstelle über die Anzahl hinaus gilt als unbegründet und fällt auf. */
 export const FREIGABEN = [
   { datei: "src/app/aktionen/begleitung.js", muster: "document.write", anzahl: 1,
-    grund: "schreibt das Ergebnis von handbuchDruck in about:blank derselben Herkunft; einziger Bestandswert ist m.name, im Textinhalt mit esc maskiert (& < >); alle übrigen Texte sind statischer Code aus src/handbuch-inhalt.js; Server-CSP mit script-src 'self' gilt über Vererbung, zusätzlich Meta-CSP im Kopf" },
+    grund: "schreibt das Ergebnis von handbuchDruck in about:blank derselben Herkunft; m.name, Datum (fLang(heute())) und alle Handbuch-Felder aus src/handbuch-inhalt.js laufen in src/lib/handbuch.js:48 über esc (& < > \" ' inkl. null/undefined-Guard); Server-CSP mit script-src 'self' gilt über Vererbung, zusätzlich Meta-CSP im Kopf" },
   { datei: "src/app/aktionen/assistenz.js", muster: "document.write", anzahl: 1,
     grund: "Bestandswerte mit h maskiert (& < > \" '); das einzige Attribut (style color) läuft über farbeSicher (^#[0-9a-f]{3,8}$); sonst nur Zahlen und Konstanten; CSP wie oben (HTML-Aufbau in src/lib/aushang.js)" },
   { datei: "server/lib/import/parser-prozess.mjs", muster: "child_process", anzahl: 1,

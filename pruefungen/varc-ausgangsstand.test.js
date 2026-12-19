@@ -90,7 +90,7 @@ const KETTE = Object.freeze({
   einwilligungsAenderungen: "K", freigabeRuecknahmen: "K", gleicheIdentitaet: "K", jugendschutzProtokollZeilen: "K",
   kiSteuerungProtokollZeilen: "K", kontobeginnProtokollZeilen: "K", kontobuchungProtokollZeilen: "K", krankBenachrichtigungZeilen: "K",
   krankProtokollZeilen: "K", modellKuerzungFehlerBestand: "K", modelleMitDienstartBetrieb: "K", modulProtokollZeilen: "K",
-  neueBetriebsKennungen: "K", personalnummerFristNeu: "K", personalnummerKonflikt: "K", personalnummerVerlaufVoll: "K",
+  neueBetriebsKennungen: "K", personalnummerFristNeu: "K", personalnummerKonflikt: "K", personalnummerVerlaufVoll: "K", paketKuendigungenFehler: "K",
   rechnungenPruefen: "K", schichtzuordnungProtokollZeilen: "K", startsaldoEintragProtokollZeilen: "K", startsaldoProtokollZeilen: "K",
   uebertragProtokollZeilen: "K", vertretungArtProtokollZeilen: "K",
   /* M */

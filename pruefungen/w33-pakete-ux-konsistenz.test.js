@@ -75,7 +75,7 @@ describe("W33-PAKETE-BILLING-UX: Pakete-Ansicht", () => {
     const html = renderToStaticMarkup(h(Pakete, { db: dbMit(mandant()), akt: {} }));
     expect(html).not.toMatch(/tagesgenau/i);
     expect(html).toContain(
-      "Zusätzlich zur Grundgebühr und den Zugängen. Neue Buchungen werden ab dem Folgemonat monatlich berechnet; Kündigungen wirken zum Monatsende. Im Pilotbetrieb und unter Zustand 5 werden Pakete nie berechnet."
+      "Zusätzlich zur Grundgebühr und den Zugängen. Neue Buchungen werden ab dem Folgemonat monatlich berechnet; Kündigungen wirken zum Monatsende. Im Pilotbetrieb und für noch nicht regulär freigegebene Pakete werden keine Gebühren berechnet."
     );
   });
 

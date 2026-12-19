@@ -55,7 +55,7 @@ describe("M2a handbuchDruck maskiert den Betriebsnamen", () => {
     const html = handbuchDruck({ name: GIFT }, alle);
     expect(html).not.toContain("<img");
     expect(html).not.toMatch(/<[^>]*onerror=/i);
-    expect(html).toContain("&lt;img src=x onerror=alert(1)&gt;\"'&amp;");
+    expect(html).toContain("&lt;img src=x onerror=alert(1)&gt;&quot;&#39;&amp;");
   });
 
   it("jede Fundstelle des Namens ist maskiert (Titel und Deckel)", () => {

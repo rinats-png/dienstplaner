@@ -4,9 +4,18 @@
 import { GERAETE_VIEWPORTS, GERAETE_VIEWPORTS_QUER } from "../src/ui/geraete.js";
 import { basisBestimmen } from "./echtserver.mjs";
 
-export const PORT = Number(process.env.E2E_PORT || 3231);
+/** Standard bleibt zwingend 3231; E2E_PORT=auto wird in playwright.config.mjs vor dem Import auf einen freien Block aufgelöst. */
+export const PORT = Number(process.env.E2E_PORT && process.env.E2E_PORT !== "auto" ? process.env.E2E_PORT : 3231);
 /** Modus („lokal“ Standard, „echtserver“ nur bestätigt) und Basisadresse; eine unbestätigte Echtserver-Adresse wirft hier. */
 export const { modus: E2E_MODUS, basis: BASIS } = basisBestimmen(process.env, PORT);
+
+/** W36-PLAYWRIGHT-ISOLATION: Konfigurierbare Ausgabepfade für parallele Läufe; Standard unverändert. */
+export function e2eAusgabePfade(umgebung = process.env) {
+  return {
+    outputDir: umgebung.E2E_OUTPUT_DIR || "./e2e/ergebnisse/artefakte",
+    ergebnisDatei: umgebung.E2E_ERGEBNIS || "e2e/ergebnisse/ergebnis.json",
+  };
+}
 
 /** Die acht Prüfviewports der Gerätematrix WP-21 (src/ui/geraete.js): fünf hoch bzw. Tablet, drei Telefone quer. */
 export const VIEWPORTS = Object.freeze([...GERAETE_VIEWPORTS, ...GERAETE_VIEWPORTS_QUER]);

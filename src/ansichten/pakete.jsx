@@ -130,8 +130,9 @@ export function Pakete({ db, akt }) {
               </div>
               <div style={{ fontSize: 12.5, color: C.dim, marginTop: 8, lineHeight: 1.55 }}>
                 Zusätzlich zur Grundgebühr und den Zugängen. Neue Buchungen werden ab dem Folgemonat
-                monatlich berechnet; Kündigungen wirken zum Monatsende. Im Pilotbetrieb und unter
-                Zustand 5 werden Pakete nie berechnet.
+                monatlich berechnet; Kündigungen wirken zum Monatsende. Im Pilotbetrieb und für noch
+                nicht regulär freigegebene Pakete werden keine Gebühren berechnet.
+                {m.tarif === "enterprise" && " Im Tarif Enterprise ist ein Branchenpaket inklusive (Summe oben vor Freiplatzabzug)."}
               </div>
             </Card>
 
@@ -146,7 +147,7 @@ export function Pakete({ db, akt }) {
                     Vertrag weiter (Grundgebühr, Planer, Standorte — außer Status, Sonderpreis oder
                     Aussetzung greifen). Gebuchte Pakete erscheinen als „Pilot – freigeschaltet, nicht
                     berechnet“ mit nutzbaren und noch nicht nutzbaren Funktionen; im Pilot darf der
-                    Betreiber Pakete auch unter Zustand 5 zubuchen.
+                    Betreiber auch noch nicht regulär freigegebene Pakete zubuchen.
                     {pilotAktiv(m) && ` Aktiv seit ${m.preisgestaltung.pilot.seit}.`}
                   </div>
                 </div>

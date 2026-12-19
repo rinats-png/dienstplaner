@@ -134,6 +134,11 @@ describe("Schichtmodellimport: veraltete Vorschau", () => {
   it("führt zurück zum Prüfzeitraum statt dieselbe Bestätigung erneut anzubieten", async () => {
     const { a } = await schicht([async () => antwort(409, { code: "VORSCHAU_VERALTET", fehler: "Der Betrieb hat sich geändert." })]);
     await a.uebernehmen();
-    expect(a.zustand()).toMatchObject({ schritt: "zeitraum", vorschau: null, bestaetigt: false, fehler: "Der Betrieb hat sich geändert." });
+    expect(a.zustand()).toMatchObject({
+      schritt: "zeitraum",
+      vorschau: null,
+      bestaetigt: false,
+      fehler: "Der Bestand hat sich geändert. Bitte die Vorschau neu erstellen und prüfen.",
+    });
   });
 });

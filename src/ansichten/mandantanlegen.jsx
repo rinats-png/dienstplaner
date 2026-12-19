@@ -295,7 +295,7 @@ export function MandantAnlegen({ db, akt, onClose }) {
                 {eur0(tarif.grund)} <span style={{ fontSize: 14, color: C.dimmer, fontWeight: 500 }}>/ Monat</span>
               </div>
               <div style={{ fontSize: 12.5, color: C.dimmer, marginTop: 9, lineHeight: 1.6, maxWidth: 480 }}>
-                Enthält {zahl(tarif.planerInklusive)} Planer-Zugang{tarif.planerInklusive === 1 ? "" : "e"} und
+                Enthält {zahl(tarif.planerInklusive)} {tarif.planerInklusive === 1 ? "Planer-Zugang" : "Planer-Zugänge"} und
                 {" "}{zahl(tarif.standorteInklusive)} Standort{tarif.standorteInklusive === 1 ? "" : "e"} beliebiger Größe.
                 Mitarbeiter, Sub-Planer, Betriebsrat und Organisationsleitung sind unbegrenzt und kostenfrei —
                 die Zahl der Beschäftigten ändert diesen Preis nicht.

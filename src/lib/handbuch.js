@@ -45,14 +45,14 @@ export const handbuchAbschnitte = (alle, m) => handbuchKapitel(alle, m)
 /** Handbuch als druckbare Seite — zum Mitgeben nach der Einrichtung. */
 export function handbuchDruck(m, alle) {
   const kapitel = handbuchKapitel(alle, m);
-  const esc = (s) => String(s).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+  const esc = (s) => String(s ?? "").replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;").replace(/'/g, "&#39;");
   const teile = [];
   teile.push(`<div class="deckel">
     <div class="rub">Handbuch</div>
     <h1>CENTRIC</h1>
     <div class="unter">Dienstplanung im Schichtbetrieb</div>
     <div class="betrieb">${esc(m.name)}</div>
-    <div class="stand">Stand ${fLang(heute())}</div>
+    <div class="stand">Stand ${esc(fLang(heute()))}</div>
   </div>`);
 
   teile.push(`<div class="inhalt"><h2>Inhalt</h2><ol>`);
@@ -83,22 +83,22 @@ export function handbuchDruck(m, alle) {
 *{box-sizing:border-box}
 body{font-family:'Instrument Sans',-apple-system,'Segoe UI',Roboto,sans-serif;color:#1C1917;font-size:10.5pt;
   line-height:1.6;margin:0}
-.deckel{page-break-after:always;padding-top:70mm}
+.deckel{break-after:page;padding-top:70mm}
 .deckel h1{font-size:44pt;font-weight:300;letter-spacing:-2px;margin:6px 0 4px}
 .deckel .unter{font-size:13pt;color:#57534E}
 .deckel .betrieb{font-size:15pt;font-weight:600;margin-top:34mm}
 .deckel .stand{font-size:9.5pt;color:#57534E;margin-top:4px}
 .rub{font-size:8pt;font-weight:700;letter-spacing:.16em;text-transform:uppercase;color:#0F766E}
-.inhalt{page-break-after:always}
+.inhalt{break-after:page}
 .inhalt ol{padding-left:18px}
 .inhalt li{padding:5px 0;font-size:11pt}
 .inhalt .d{color:#57534E;font-size:9pt}
 h2{font-size:19pt;font-weight:600;letter-spacing:-.5px;margin:6px 0 8px}
-section{page-break-before:always}
+section + section{break-before:page}
 .ein{color:#57534E;margin:0 0 16px;font-size:11pt}
 .ab{break-inside:avoid;margin-bottom:16px;padding-bottom:14px;border-bottom:1px solid #E5E7EB}
 .ab:last-child{border-bottom:none}
-h3{font-size:12.5pt;font-weight:650;margin:0 0 6px}
+h3{font-size:12.5pt;font-weight:600;margin:0 0 6px}
 p{margin:0 0 10px}
 ol.s{padding-left:20px;margin:0 0 12px}
 ol.s li{padding:3px 0}

@@ -53,7 +53,7 @@ export function Mandantenrechner({ db }) {
             <Seg value={stufeId} onChange={setStufeId}
               options={STUFEN.map((s) => ({ id: s.id, label: s.name }))} />
             <div style={{ fontSize: 12.5, color: C.dimmer, marginTop: 10, lineHeight: 1.5 }}>
-              {zahl(stufe.planerInklusive)} Planer-Zugang{stufe.planerInklusive === 1 ? "" : "e"} und
+              {zahl(stufe.planerInklusive)} {stufe.planerInklusive === 1 ? "Planer-Zugang" : "Planer-Zugänge"} und
               {" "}{zahl(stufe.standorteInklusive)} Standort{stufe.standorteInklusive === 1 ? "" : "e"} beliebiger
               Größe sind enthalten.
             </div>

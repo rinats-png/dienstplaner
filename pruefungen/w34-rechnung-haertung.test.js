@@ -205,7 +205,7 @@ describe("W34-RECHNUNG-FIX 2: WINANSI Unicode-Minus (kein ?15 % / ?20 % im PDF)"
     const text = pdfAscii(rechnungPDF(rg));
     expect(text).toContain("(-15 %)");
     expect(text).not.toContain("?15 %");
-    expect(text).not.toContain("?15");
+    expect(text).not.toContain("?15"); // kollision-ok: festes PDF-Ersatzzeichen-Muster, keine Zufalls-ID
   });
 
   it("erzeugt PDF-Bytes ohne ?20 % bei 20 % Pilotrabatt", () => {
@@ -216,7 +216,7 @@ describe("W34-RECHNUNG-FIX 2: WINANSI Unicode-Minus (kein ?15 % / ?20 % im PDF)"
     const text = pdfAscii(rechnungPDF(rg));
     expect(text).toContain("(-20 %)");
     expect(text).not.toContain("?20 %");
-    expect(text).not.toContain("?20");
+    expect(text).not.toContain("?20"); // kollision-ok: festes PDF-Ersatzzeichen-Muster, keine Zufalls-ID
   });
 
   it("erzeugt PDF-Bytes ohne ? vor dem Minusbetrag bei rabattBetrag > 0", () => {

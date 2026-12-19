@@ -58,11 +58,12 @@ describe("Einhängepunkt Schichtmodelle aus Datei", () => {
     expect(mit("planer", [])).toContain(KNOPF);
   });
 
-  it("Quelltext: Knopf nur mit schnittstelle und der Regel des Servers; Dialog nur mit schnittstelle; Zeilenzahl 199 (Pin)", () => {
+  it("Quelltext: Knopf nur mit schnittstelle und der Regel des Servers; Dialog nur mit schnittstelle; Zeilenzahl 203 (Pin)", () => {
     expect(quelle).toContain('import { ImportSchicht } from "./import-schicht.jsx";');
     expect(quelle).toContain('{schnittstelle && schichtImportErlaubt(sitz) && <Btn kind="quiet" onClick={() => setSchicht(true)}>Schichtmodelle aus Datei</Btn>}');
     expect(quelle).toContain("if (schicht && schnittstelle) return <ImportSchicht schnittstelle={schnittstelle}");
-    /* W5: 195 → 199 (zwei Importzeilen, Kommentar und nachUebernahme — Landepunkt „Personal“, v4-3b-import LANDEPUNKT_W5). */
-    expect(quelle.replace(/\r\n/g, "\n").split("\n").length - 1).toBe(199);
+    /* W5: 195 → 199 (zwei Importzeilen, Kommentar und nachUebernahme — Landepunkt „Personal“, v4-3b-import LANDEPUNKT_W5).
+       W19-A (6cf1c8d04): 199 → 203 (+4 Zeilen für leerHinweis-Warnung und aria-label). */
+    expect(quelle.replace(/\r\n/g, "\n").split("\n").length - 1).toBe(203);
   });
 });
