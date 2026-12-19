@@ -353,6 +353,22 @@ const NACHTRAG_TARIFTEXT = {
   ],
 };
 
+/* Nachtrag W38 (Inklusivpaket-Auswahl bei Enterprise-Tarif mit paketeInklusive > 0): nutzt bestehende Bausteine Field/Sel und
+   C.lineSoft; keine neuen Farben, Radien, Schatten oder Übergänge. Rückwärts angewandt byte-gleich. */
+const NACHTRAG_W38_INKLUSIV = {
+  datei: "src/ansichten/preisgestaltung.jsx",
+  stellen: [
+    ["import { Card, CardHead, Lab, Field, Inp, Btn, Sel } from \"../ui/bausteine.jsx\";\n",
+      "import { Card, CardHead, Lab, Field, Inp, Btn } from \"../ui/bausteine.jsx\";\n"],
+    ["import { ROLLEN, ROLLEN_VORGABE } from \"../lib/rollen.js\";\nimport { preisversion, preisversionFuer, tarifVon, inklusivPaketVon } from \"../../server/lib/preise.mjs\";\nimport { paketVon } from \"../stufen.js\";\n",
+      "import { ROLLEN, ROLLEN_VORGABE } from \"../lib/rollen.js\";\n"],
+    ["  const sonder = !!g.sonderpreis;\n  const pv = preisversion(preisversionFuer(m));\n  const tarifInfo = tarifVon(pv, m && m.tarif);\n  const hatInklusiv = !!(tarifInfo && tarifInfo.paketeInklusive > 0);\n  const buchbarePakete = Array.isArray(m && m.pakete)\n    ? [...new Set(m.pakete.filter((id) => typeof id === \"string\" && id !== \"\" && id !== \"kern\"))]\n    : [];\n",
+      "  const sonder = !!g.sonderpreis;\n"],
+    ["\n          {/* ------------------------- Inklusivpaket -------------------- */}\n          {hatInklusiv && (\n            <div style={{ paddingTop: 16, borderTop: `1px solid ${C.lineSoft}` }}>\n              <Field label=\"Inklusivpaket (Enterprise)\"\n                hint={buchbarePakete.length > 0\n                  ? `Enthält ${tarifInfo.paketeInklusive} ${tarifInfo.paketeInklusive === 1 ? \"Branchenpaket\" : \"Branchenpakete\"} nach Wahl.`\n                  : \"Derzeit sind keine zusätzlichen Branchenpakete gebucht.\"}>\n                <Sel value={inklusivPaketVon(m) || \"\"}\n                  onChange={(e) => akt.setzeGestaltung(m.id, \"inklusivPaket\", e.target.value || null)}>\n                  <option value=\"\">Automatisch (teuerstes berechenbares Paket)</option>\n                  {buchbarePakete.map((id) => (\n                    <option key={id} value={id}>{paketVon(id)?.name || id}</option>))}\n                </Sel></Field>\n            </div>)}\n",
+      ""],
+  ],
+};
+
 /* Nachtrag W9-B (Rollennamen-Eingabe): `.trim()` erst auf onBlur statt während onChange, damit mehrteilige Rollenbezeichnungen
    mit Leerzeichen tippbar sind. Keine Änderung an Radius, Farbe, Inline-Stil oder Übergängen. Rückwärts angewandt byte-gleich. */
 const NACHTRAG_ROLLENNAMEN = {
@@ -590,7 +606,7 @@ function rueckgerechnet(datei) {
     for (const [neu, alt] of NACHTRAG_W33_PAKETE.stellen) if (t.split(neu).length === 2) t = t.replace(neu, () => alt);
   if (datei === NACHTRAG_PILOT.datei)
     for (const [neu, alt] of NACHTRAG_PILOT.stellen) if (t.split(neu).length === 2) t = t.replace(neu, () => alt);
-  for (const n of [NACHTRAG_W36_ANLEGEN, NACHTRAG_W36_RECHNER, NACHTRAG_W14, ...NACHTRAG_KONSOLE_1213, NACHTRAG_LISTE, NACHTRAG_S34A, NACHTRAG_EINMAL, ...NACHTRAG_STOER, NACHTRAG_TARIFTEXT, NACHTRAG_ROLLENNAMEN, NACHTRAG_W89, NACHTRAG_S7, NACHTRAG_ANLEGEN, NACHTRAG_RECHNER, NACHTRAG_DETAIL, NACHTRAG_MANDANTEN, NACHTRAG_W52_LAGE, NACHTRAG_W55, NACHTRAG_W71, NACHTRAG_W72, NACHTRAG_RECHNUNGSKNOPF, NACHTRAG_RETTUNG]) if (datei === n.datei)
+  for (const n of [NACHTRAG_W36_ANLEGEN, NACHTRAG_W36_RECHNER, NACHTRAG_W14, ...NACHTRAG_KONSOLE_1213, NACHTRAG_LISTE, NACHTRAG_S34A, NACHTRAG_EINMAL, ...NACHTRAG_STOER, NACHTRAG_TARIFTEXT, NACHTRAG_W38_INKLUSIV, NACHTRAG_ROLLENNAMEN, NACHTRAG_W89, NACHTRAG_S7, NACHTRAG_ANLEGEN, NACHTRAG_RECHNER, NACHTRAG_DETAIL, NACHTRAG_MANDANTEN, NACHTRAG_W52_LAGE, NACHTRAG_W55, NACHTRAG_W71, NACHTRAG_W72, NACHTRAG_RECHNUNGSKNOPF, NACHTRAG_RETTUNG]) if (datei === n.datei)
     for (const [neu, alt] of n.stellen) if (t.split(neu).length === 2) t = t.replace(neu, () => alt);
   t = ohneW215(datei, t);   // W215: zuerst zurück, danach greifen die älteren Nachträge wie bisher
   return { text: t, ersetzt: i };

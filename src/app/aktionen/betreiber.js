@@ -4,7 +4,7 @@ import { heute } from "../../lib/datum.js";
 import { stat, baueRechnung, rechnungPDF, rechnungHTML } from "../../lib/fachlogik.js";
 import { baueAusAnlage, anlageRuhezeitFehler } from "../../lib/mandant-anlage.js";
 import { mehrzahl } from "../../lib/rollen.js";
-import { pilotSetzen, paketTag, zustimmungErfassen, grundlageErfassen, paketSchalten, grundEntziehen, paketKuendigungEntfernen } from "../../paketlogik.js";
+import { pilotSetzen, paketTag, zustimmungErfassen, grundlageErfassen, paketSchalten, grundEntziehen, paketKuendigungEntfernen, inklusivPaketEntfernen } from "../../paketlogik.js";
 import { paketVon } from "../../stufen.js";
 import * as SP from "../../speicher.js";
 import { loeschFrage } from "../../lib/raumloeschfrage.js";
@@ -155,10 +155,15 @@ export function aktionenBetreiber(k) {
           if (x.id !== mid) return x;
           if (an) return { ...x, pakete: r.pakete };
           const pg = x.preisgestaltung;
-          const hatK = pg && typeof pg === "object" && !Array.isArray(pg)
+          const pgObj = pg && typeof pg === "object" && !Array.isArray(pg);
+          const hatK = pgObj
             && pg.paketKuendigungen && typeof pg.paketKuendigungen === "object" && !Array.isArray(pg.paketKuendigungen)
             && Object.hasOwn(pg.paketKuendigungen, paket);
-          return { ...x, pakete: r.pakete, ...grundEntziehen(x, paket), ...(hatK ? { preisgestaltung: paketKuendigungEntfernen(x, paket) } : {}) };
+          const hatI = pgObj && Object.hasOwn(pg, "inklusivPaket") && pg.inklusivPaket === paket;
+          let neuPg = pg;
+          if (hatK) neuPg = paketKuendigungEntfernen({ ...x, preisgestaltung: neuPg }, paket);
+          if (hatI) neuPg = inklusivPaketEntfernen({ ...x, preisgestaltung: neuPg }, paket);
+          return { ...x, pakete: r.pakete, ...grundEntziehen(x, paket), ...(hatK || hatI ? { preisgestaltung: neuPg } : {}) };
         }) },
         `Paket ${paketVon(paket).name} bei ${m.name} ${an ? "zugebucht" : "abgeschaltet"}`);
       }),
