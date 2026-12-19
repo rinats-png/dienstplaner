@@ -24,9 +24,9 @@
         Betreiber setzt Monatsende-Paketkündigung paketKuendigungen -> laufender Monat voll,
         Folgemonat 0,00 € + UI-Kennzeichnung nach Reload)
 
-   Aufruf (mit isolierter Einzel-Config auf Port 4293 + 4294, nie 4189/4190):
-     E2E_PORT=4293 npx playwright test --config <tmp-config> e2e/w32-kundenablauf-gesamt.spec.mjs
-   (auch kompatibel mit playwright.config.mjs über --project=1024x768 --project=390x844). */
+   Aufruf:
+     npm run e2e:eigenserver -- e2e/w32-kundenablauf-gesamt.spec.mjs
+   (Ports automatisch frei über e2e/freie-ports.mjs, optional E2E_W32_APP_PORT / E2E_W32_SITE_PORT). */
 import { test, expect } from "@playwright/test";
 import { spawn, execFileSync } from "node:child_process";
 import { randomBytes } from "node:crypto";
@@ -53,15 +53,16 @@ import * as BZ from "../server/lib/betreiber-zweifaktor.mjs";
 import { heuteBerlin, tagePlus } from "../server/lib/zeiterfassung.mjs";
 import { erstleitungRegimeVermerken, erstleitungMarkeSchluessel } from "../server/lib/erstleitung.mjs";
 import { datevCSV } from "../src/lib/fachlogik.js";
+import { freierPort, istPortGesperrt } from "./freie-ports.mjs";
 
 const WURZEL = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const DIST = path.resolve(process.env.E2E_DIST || path.join(WURZEL, "dist"));
-const APP_PORT = Number(process.env.E2E_W32_APP_PORT || 4293);
-const SITE_PORT = Number(process.env.E2E_W32_SITE_PORT || 4294);
-const SITE_OUT = "/tmp/centric-site-w32e2e";
 
-if ([4189, 4190].includes(APP_PORT) || [4189, 4190].includes(SITE_PORT)) {
-  throw new Error(`Verbotener Port gewählt (${APP_PORT} / ${SITE_PORT}). Niemals 4189/4190 verwenden!`);
+function portAufloesen(envName, port, meiden = []) {
+  if (istPortGesperrt(port, meiden)) {
+    throw new Error(`Verbotener oder gesperrter Port gewählt (${envName}=${port}). Niemals 4189/4190/4299 oder Fetch-Sperrports verwenden!`);
+  }
+  return port;
 }
 
 const PROFILE = [
@@ -110,52 +111,72 @@ function neuerCode(prefix = "W32") {
   return `${prefix}-${s.slice(0, 4)}-${s.slice(4, 8)}-${s.slice(8, 12)}`;
 }
 
-async function starteWebsiteServer() {
-  if (!existsSync(path.join(SITE_OUT, "index.html"))) {
+async function starteWebsiteServer(meiden = []) {
+  const sitePort = process.env.E2E_W32_SITE_PORT
+    ? portAufloesen("E2E_W32_SITE_PORT", Number(process.env.E2E_W32_SITE_PORT), meiden)
+    : await freierPort({ meiden });
+  const siteOut = await mkdtemp(path.join(tmpdir(), "centric-site-w32e2e-"));
+  let server = null;
+  const stoppen = async () => {
+    if (server) {
+      await new Promise((resolve) => {
+        try { server.close(() => resolve()); } catch { resolve(); }
+      });
+      server = null;
+    }
+    await rm(siteOut, { recursive: true, force: true }).catch(() => {});
+  };
+  try {
     execFileSync("python3", ["website/build.py"], {
       cwd: WURZEL,
-      env: { ...process.env, CENTRIC_OUT: SITE_OUT, PYTHONDONTWRITEBYTECODE: "1" },
+      env: { ...process.env, CENTRIC_OUT: siteOut, PYTHONDONTWRITEBYTECODE: "1" },
       stdio: "inherit",
     });
+    server = http.createServer(async (req, res) => {
+      try {
+        const reqUrl = new URL(req.url || "/", `http://127.0.0.1:${sitePort}`);
+        let rel = decodeURIComponent(reqUrl.pathname);
+        if (rel === "/") rel = "/index.html";
+        const ziel = path.resolve(siteOut, `.${rel}`);
+        if (!ziel.startsWith(path.resolve(siteOut))) {
+          res.writeHead(403); res.end("Verboten"); return;
+        }
+        const st = await stat(ziel).catch(() => null);
+        if (!st || !st.isFile()) {
+          res.writeHead(404, { "content-type": "text/plain; charset=utf-8" });
+          res.end("Nicht gefunden");
+          return;
+        }
+        const body = await readFile(ziel);
+        const ext = path.extname(ziel).toLowerCase();
+        res.writeHead(200, { "content-type": MIME[ext] || "application/octet-stream", "cache-control": "no-store" });
+        res.end(body);
+      } catch {
+        res.writeHead(500); res.end("Serverfehler");
+      }
+    });
+    await new Promise((resolve, reject) => {
+      server.once("error", reject);
+      server.listen(sitePort, "127.0.0.1", resolve);
+    });
+    return {
+      port: sitePort,
+      basis: `http://127.0.0.1:${sitePort}`,
+      stoppen,
+    };
+  } catch (err) {
+    await stoppen();
+    throw err;
   }
-  const server = http.createServer(async (req, res) => {
-    try {
-      const reqUrl = new URL(req.url || "/", `http://127.0.0.1:${SITE_PORT}`);
-      let rel = decodeURIComponent(reqUrl.pathname);
-      if (rel === "/") rel = "/index.html";
-      const ziel = path.resolve(SITE_OUT, `.${rel}`);
-      if (!ziel.startsWith(path.resolve(SITE_OUT))) {
-        res.writeHead(403); res.end("Verboten"); return;
-      }
-      const st = await stat(ziel).catch(() => null);
-      if (!st || !st.isFile()) {
-        res.writeHead(404, { "content-type": "text/plain; charset=utf-8" });
-        res.end("Nicht gefunden");
-        return;
-      }
-      const body = await readFile(ziel);
-      const ext = path.extname(ziel).toLowerCase();
-      res.writeHead(200, { "content-type": MIME[ext] || "application/octet-stream", "cache-control": "no-store" });
-      res.end(body);
-    } catch {
-      res.writeHead(500); res.end("Serverfehler");
-    }
-  });
-  await new Promise((resolve, reject) => {
-    server.once("error", reject);
-    server.listen(SITE_PORT, "127.0.0.1", resolve);
-  });
-  return {
-    basis: `http://127.0.0.1:${SITE_PORT}`,
-    stoppen: () => new Promise((resolve) => server.close(() => resolve())),
-  };
 }
 
-async function starteProduktionsServer(profilId) {
+async function starteProduktionsServer(profilId, meiden = []) {
   if (!existsSync(path.join(DIST, "index.html"))) {
     throw new Error(`dist fehlt unter ${DIST} — zuerst npm run build ausführen.`);
   }
-  const port = APP_PORT;
+  const port = process.env.E2E_W32_APP_PORT
+    ? portAufloesen("E2E_W32_APP_PORT", Number(process.env.E2E_W32_APP_PORT), meiden)
+    : await freierPort({ meiden });
   const basis = `http://127.0.0.1:${port}`;
   const daten = await mkdtemp(path.join(tmpdir(), `centric-w32-${profilId}-daten-`));
   const zustand = await mkdtemp(path.join(tmpdir(), `centric-w32-${profilId}-zustand-`));
@@ -485,7 +506,7 @@ for (const profil of PROFILE) {
     test.beforeAll(async ({}, testInfo) => {
       if (testInfo.project.name !== profil.project) return;
       site = await starteWebsiteServer();
-      env = await starteProduktionsServer(profil.id);
+      env = await starteProduktionsServer(profil.id, [site.port]);
     });
 
     test.afterAll(async () => {

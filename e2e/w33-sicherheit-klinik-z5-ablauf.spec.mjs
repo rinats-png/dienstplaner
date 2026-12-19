@@ -28,8 +28,9 @@
      - Leitung aktiviert `geteilterdienst`, `funktionsdienst` und `rotation` → prüft, dass alle
        4 Klinik-Moduloberflächen auf Desktop & Mobil laden & sauber persistieren.
 
-   Aufruf (mit isolierter temporärer Config auf Port 4321, nie 4189/4190):
-     npx playwright test --config /tmp/centric-w33-pw.config.mjs e2e/w33-sicherheit-klinik-z5-ablauf.spec.mjs */
+   Aufruf:
+     npm run e2e:eigenserver -- e2e/w33-sicherheit-klinik-z5-ablauf.spec.mjs
+   (Port automatisch frei über e2e/freie-ports.mjs, optional E2E_W33_APP_PORT). */
 import { test, expect } from "@playwright/test";
 import { spawn } from "node:child_process";
 import { randomBytes } from "node:crypto";
@@ -54,14 +55,10 @@ import * as ZF from "../server/lib/zweifaktor.mjs";
 import * as BZ from "../server/lib/betreiber-zweifaktor.mjs";
 import { heuteBerlin, tagePlus } from "../server/lib/zeiterfassung.mjs";
 import { erstleitungRegimeVermerken, erstleitungMarkeSchluessel } from "../server/lib/erstleitung.mjs";
+import { freierPort, istPortGesperrt } from "./freie-ports.mjs";
 
 const WURZEL = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const DIST = path.resolve(process.env.E2E_DIST || path.join(WURZEL, "dist"));
-const APP_PORT = Number(process.env.E2E_W33_APP_PORT || 4321);
-
-if ([4189, 4190].includes(APP_PORT)) {
-  throw new Error(`Verbotener Port gewählt (${APP_PORT}). Niemals 4189/4190 verwenden!`);
-}
 
 const PROFILE = [
   { id: "desktop", project: "1024x768", label: "Desktop 1280×800", viewport: { width: 1280, height: 800 }, hasTouch: false },
@@ -128,7 +125,10 @@ async function starteProduktionsServer(profilId) {
   if (!existsSync(path.join(DIST, "index.html"))) {
     throw new Error(`dist fehlt unter ${DIST} — zuerst npm run build ausführen.`);
   }
-  const port = APP_PORT;
+  const port = process.env.E2E_W33_APP_PORT ? Number(process.env.E2E_W33_APP_PORT) : await freierPort();
+  if (istPortGesperrt(port)) {
+    throw new Error(`Verbotener oder gesperrter Port gewählt (E2E_W33_APP_PORT=${port}). Niemals 4189/4190/4299 oder Fetch-Sperrports verwenden!`);
+  }
   const basis = `http://127.0.0.1:${port}`;
   const daten = await mkdtemp(path.join(tmpdir(), `centric-w33-${profilId}-daten-`));
   const zustand = await mkdtemp(path.join(tmpdir(), `centric-w33-${profilId}-zustand-`));

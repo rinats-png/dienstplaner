@@ -1,0 +1,19 @@
+/* W36-PLAYWRIGHT-ISOLATION: Kanonische Liste der selbst-startenden E2E-Specs ohne global-setup-Abhängigkeit.
+   Diese Specs starten ihren eigenen Produktions-Testserver (server.mjs auf 127.0.0.1 mit Wegwerfdaten und
+   kollisionsfreiem Port aus e2e/freie-ports.mjs) und laufen über `npm run e2e:eigenserver`
+   (playwright.eigenserver.config.mjs) statt über die globalSetup-gebundenen VIEWPORTS-Projekte.
+
+   Bewusst NICHT enthalten:
+   - w9/w13/w14/w15/w22/w24/w28-*.spec.mjs: erwarten E2E_W*_META aus ihren eigenen e2e/w*-lauf.mjs-Skripten
+     und überspringen sich ohne diese selbst.
+   - ansichten-rundlauf-200.spec.mjs: läuft über playwright.rundlauf.config.mjs (E2E_RUNDLAUF_200=1). */
+
+/** Dateinamen (relativ zu e2e/) aller echten Eigenserver-Specs ohne global-setup-Abhängigkeit. */
+export const EIGENSERVER_DATEIEN = Object.freeze([
+  "w32-kundenablauf-gesamt.spec.mjs",
+  "w33-sicherheit-klinik-z5-ablauf.spec.mjs",
+  "w34-pakete-kanten-pflege-industrie.spec.mjs",
+]);
+
+/** Muster für testIgnore der globalSetup-gebundenen VIEWPORTS-Projekte in playwright.config.mjs. */
+export const EIGENSERVER_SPECS = /(?:w32-kundenablauf-gesamt|w33-sicherheit-klinik-z5-ablauf|w34-pakete-kanten-pflege-industrie)\.spec\.mjs$/;
