@@ -113,7 +113,23 @@ const leereWiedervorlage = (heuteTag) => ({
   angebotNummer: "",
 });
 
+const anzahlText = (n, einzahl, mehrzahl) => `${zahl(n)} ${n === 1 ? einzahl : mehrzahl}`;
+
+const paketTitel = (id) => PAKET_LABELS[id] || (id ? id.charAt(0).toUpperCase() + id.slice(1) : "");
+
 const gridForm = {
+  display: "grid",
+  gridTemplateColumns: "repeat(auto-fit, minmax(min(100%, 220px), 1fr))",
+  gap: 14,
+};
+
+const gridZwei = {
+  display: "grid",
+  gridTemplateColumns: "repeat(auto-fit, minmax(min(100%, 260px), 1fr))",
+  gap: 14,
+};
+
+const gridDrei = {
   display: "grid",
   gridTemplateColumns: "repeat(auto-fit, minmax(min(100%, 210px), 1fr))",
   gap: 14,
@@ -563,7 +579,7 @@ function PreislisteTab({ preisliste, onAktualisiert, onInRechner, setFehler, set
       </Card>
 
       <Card>
-        <CardHead right={<Pill size="sm" tone="dim">{items.length} Einträge</Pill>}>
+        <CardHead right={<Pill size="sm" tone="dim">{anzahlText(items.length, "Eintrag", "Einträge")}</Pill>}>
           Gespeicherte Großkundenpreisliste
         </CardHead>
         {items.length === 0 ? (
@@ -644,7 +660,7 @@ function PreislisteTab({ preisliste, onAktualisiert, onInRechner, setFehler, set
 
       {versionen.length > 0 && (
         <Card>
-          <CardHead right={<Pill size="sm" tone="dim">{versionen.length} Änderungen</Pill>}>
+          <CardHead right={<Pill size="sm" tone="dim">{anzahlText(versionen.length, "Änderung", "Änderungen")}</Pill>}>
             Versionsverlauf Preisliste
           </CardHead>
           {versionen.slice(0, 15).map((v) => (
@@ -890,52 +906,56 @@ function AngeboteTab({
           {editId ? "Angebotsentwurf bearbeiten" : "Individueller Angebotsrechner"}
         </CardHead>
         <div style={{ padding: "18px var(--pad-x)", display: "grid", gap: 16 }}>
-          <div style={gridForm}>
-            {alleMandanten.length > 0 && (
-              <Field label="Mandant wählen">
-                <Sel
-                  value={alleMandanten.find((m) => m.id === mandantId && (!mandantRaum || m.raum === mandantRaum))?.key || ""}
-                  onChange={(e) => mandantWaehlen(e.target.value)}
-                >
-                  <option value="">— manuell / auswählen —</option>
-                  {alleMandanten.map((m) => (
-                    <option key={m.key} value={m.key}>
-                      {m.name} ({zahl(m.aktiveMa)} MA · {zahl(m.standorte)} St.)
-                    </option>
-                  ))}
-                </Sel>
+          <div style={{ display: "grid", gap: 14 }}>
+            <div style={gridDrei}>
+              {alleMandanten.length > 0 && (
+                <Field label="Mandant wählen">
+                  <Sel
+                    value={alleMandanten.find((m) => m.id === mandantId && (!mandantRaum || m.raum === mandantRaum))?.key || ""}
+                    onChange={(e) => mandantWaehlen(e.target.value)}
+                  >
+                    <option value="">— manuell / auswählen —</option>
+                    {alleMandanten.map((m) => (
+                      <option key={m.key} value={m.key}>
+                        {m.name} ({zahl(m.aktiveMa)} MA · {zahl(m.standorte)} St.)
+                      </option>
+                    ))}
+                  </Sel>
+                </Field>
+              )}
+              <Field label="Mandant-ID *">
+                <Inp
+                  value={mandantId}
+                  maxLength={120}
+                  placeholder="z. B. m-klinik-nord"
+                  onChange={(e) => setMandantId(e.target.value)}
+                />
               </Field>
-            )}
-            <Field label="Mandant-ID *">
-              <Inp
-                value={mandantId}
-                maxLength={120}
-                placeholder="z. B. m-klinik-nord"
-                onChange={(e) => setMandantId(e.target.value)}
-              />
-            </Field>
-            <Field label="Mandantenname *">
-              <Inp
-                value={mandantName}
-                maxLength={160}
-                placeholder="Kundenbezeichnung"
-                onChange={(e) => setMandantName(e.target.value)}
-              />
-            </Field>
-            <Field label="Angebotstitel *">
-              <Inp
-                value={titel}
-                maxLength={180}
-                onChange={(e) => setTitel(e.target.value)}
-              />
-            </Field>
-            <Field label="Gültig bis *">
-              <Inp
-                type="date"
-                value={gueltigBis}
-                onChange={(e) => setGueltigBis(e.target.value)}
-              />
-            </Field>
+              <Field label="Mandantenname *">
+                <Inp
+                  value={mandantName}
+                  maxLength={160}
+                  placeholder="Kundenbezeichnung"
+                  onChange={(e) => setMandantName(e.target.value)}
+                />
+              </Field>
+            </div>
+            <div style={gridZwei}>
+              <Field label="Angebotstitel *">
+                <Inp
+                  value={titel}
+                  maxLength={180}
+                  onChange={(e) => setTitel(e.target.value)}
+                />
+              </Field>
+              <Field label="Gültig bis *">
+                <Inp
+                  type="date"
+                  value={gueltigBis}
+                  onChange={(e) => setGueltigBis(e.target.value)}
+                />
+              </Field>
+            </div>
           </div>
 
           <div style={{ borderTop: `1px solid ${C.lineSoft}`, paddingTop: 14, display: "grid", gap: 14 }}>
@@ -1043,14 +1063,14 @@ function AngeboteTab({
               </div>
               <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
                 {konfig.standortPersonen.map((n, idx) => (
-                  <div key={idx} className="karte" style={{ padding: "8px 10px", display: "flex", alignItems: "center", gap: 6 }}>
-                    <span style={{ fontSize: 12, color: C.dim }}>#{idx + 1}</span>
+                  <div key={idx} className="karte" style={{ padding: "6px 8px", display: "inline-flex", alignItems: "center", gap: 6, maxWidth: "100%" }}>
+                    <span style={{ fontSize: 12, color: C.dim, paddingLeft: 2 }}>#{idx + 1}</span>
                     <Inp
                       type="number"
                       min={0}
                       value={n}
                       aria-label={`Personen Standort ${idx + 1}`}
-                      style={{ width: 76 }}
+                      style={{ width: 74 }}
                       onChange={(e) =>
                         setKonfig((k) => ({
                           ...k,
@@ -1063,6 +1083,7 @@ function AngeboteTab({
                     <Btn
                       size="sm"
                       kind="quiet"
+                      style={{ padding: "4px 8px", minWidth: 28 }}
                       aria-label={`Standort ${idx + 1} entfernen`}
                       onClick={() =>
                         setKonfig((k) => ({
@@ -1192,7 +1213,7 @@ function AngeboteTab({
                 {(berechnung.standardPosten || []).map((p, i) => (
                   <div key={`st-${i}`} style={{ display: "flex", justifyContent: "space-between", gap: 12 }}>
                     <span style={{ color: C.dim }}>
-                      {p.text || `Paket ${p.id}`}
+                      {p.text || `Paket ${paketTitel(p.id)}`}
                       {p.status && p.status !== "berechnet" ? ` (${p.status})` : ""}
                       {p.menge ? ` × ${p.menge}` : ""}
                     </span>
@@ -1244,7 +1265,7 @@ function AngeboteTab({
       </Card>
 
       <Card>
-        <CardHead right={<Pill size="sm" tone="dim">{angebotItems.length} Angebote</Pill>}>
+        <CardHead right={<Pill size="sm" tone="dim">{anzahlText(angebotItems.length, "Angebot", "Angebote")}</Pill>}>
           Gespeicherte Angebote
         </CardHead>
         {angebotItems.length === 0 ? (
@@ -1423,62 +1444,66 @@ function WiedervorlagenTab({
       <Card>
         <CardHead>{form.id ? "Wiedervorlage bearbeiten" : "Neue Wiedervorlage anlegen"}</CardHead>
         <div style={{ padding: "18px var(--pad-x)", display: "grid", gap: 14 }}>
-          <div style={gridForm}>
-            <Field label="Titel *">
-              <Inp
-                value={form.titel}
-                maxLength={160}
-                placeholder="z. B. Nachfassen Angebot"
-                onChange={(e) => setForm((f) => ({ ...f, titel: e.target.value }))}
-              />
-            </Field>
-            <Field label="Fällig am *">
-              <Inp
-                type="date"
-                value={form.faelligAm}
-                onChange={(e) => setForm((f) => ({ ...f, faelligAm: e.target.value }))}
-              />
-            </Field>
-            <Field label="Priorität">
-              <Sel value={form.prioritaet} onChange={(e) => setForm((f) => ({ ...f, prioritaet: e.target.value }))}>
-                {Object.entries(PRIO_META).map(([k, v]) => (
-                  <option key={k} value={k}>{v.label}</option>
-                ))}
-              </Sel>
-            </Field>
-            <Field label="Mandant (optional)">
-              <Sel
-                value={form.mandantId}
-                onChange={(e) => {
-                  const m = mandanten.find((x) => x.id === e.target.value);
-                  setForm((f) => ({ ...f, mandantId: m ? m.id : "", mandantName: m ? m.name : "" }));
-                }}
-              >
-                <option value="">— keiner —</option>
-                {mandanten.map((m) => (
-                  <option key={m.key} value={m.id}>{m.name}</option>
-                ))}
-              </Sel>
-            </Field>
-            <Field label="Angebot (optional)">
-              <Sel
-                value={form.angebotId}
-                onChange={(e) => {
-                  const a = angebotItems.find((x) => x.id === e.target.value);
-                  setForm((f) => ({
-                    ...f,
-                    angebotId: a ? a.id : "",
-                    angebotNummer: a ? a.nummer : "",
-                    ...(a && !f.mandantId ? { mandantId: a.mandantId, mandantName: a.mandantName } : {}),
-                  }));
-                }}
-              >
-                <option value="">— keines —</option>
-                {angebotItems.map((a) => (
-                  <option key={a.id} value={a.id}>{a.nummer} — {a.mandantName}</option>
-                ))}
-              </Sel>
-            </Field>
+          <div style={{ display: "grid", gap: 14 }}>
+            <div style={gridDrei}>
+              <Field label="Titel *">
+                <Inp
+                  value={form.titel}
+                  maxLength={160}
+                  placeholder="z. B. Nachfassen Angebot"
+                  onChange={(e) => setForm((f) => ({ ...f, titel: e.target.value }))}
+                />
+              </Field>
+              <Field label="Fällig am *">
+                <Inp
+                  type="date"
+                  value={form.faelligAm}
+                  onChange={(e) => setForm((f) => ({ ...f, faelligAm: e.target.value }))}
+                />
+              </Field>
+              <Field label="Priorität">
+                <Sel value={form.prioritaet} onChange={(e) => setForm((f) => ({ ...f, prioritaet: e.target.value }))}>
+                  {Object.entries(PRIO_META).map(([k, v]) => (
+                    <option key={k} value={k}>{v.label}</option>
+                  ))}
+                </Sel>
+              </Field>
+            </div>
+            <div style={gridZwei}>
+              <Field label="Mandant (optional)">
+                <Sel
+                  value={form.mandantId}
+                  onChange={(e) => {
+                    const m = mandanten.find((x) => x.id === e.target.value);
+                    setForm((f) => ({ ...f, mandantId: m ? m.id : "", mandantName: m ? m.name : "" }));
+                  }}
+                >
+                  <option value="">— keiner —</option>
+                  {mandanten.map((m) => (
+                    <option key={m.key} value={m.id}>{m.name}</option>
+                  ))}
+                </Sel>
+              </Field>
+              <Field label="Angebot (optional)">
+                <Sel
+                  value={form.angebotId}
+                  onChange={(e) => {
+                    const a = angebotItems.find((x) => x.id === e.target.value);
+                    setForm((f) => ({
+                      ...f,
+                      angebotId: a ? a.id : "",
+                      angebotNummer: a ? a.nummer : "",
+                      ...(a && !f.mandantId ? { mandantId: a.mandantId, mandantName: a.mandantName } : {}),
+                    }));
+                  }}
+                >
+                  <option value="">— keines —</option>
+                  {angebotItems.map((a) => (
+                    <option key={a.id} value={a.id}>{a.nummer} — {a.mandantName}</option>
+                  ))}
+                </Sel>
+              </Field>
+            </div>
           </div>
           <Field label="Notiz">
             <Inp
