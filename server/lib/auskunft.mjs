@@ -37,7 +37,7 @@
 
 import { fristen } from "./aufbewahrung.mjs";
 import { nachweiseFuerAuskunft, NACHWEIS_AUSKUNFT_HINWEIS } from "./einsatz-nachweis.mjs";
-import { geplanterDienst, tagePlus } from "./zeiterfassung.mjs";
+import { geplanterDienst, heuteBerlin, tagePlus } from "./zeiterfassung.mjs";
 import { accountLesenPerId } from "./accounts.mjs";
 import { BESTAETIGUNG_FELDER, wachbuchEigene, MODELL_FELDER_EIGEN, entwurfLesesicht } from "./sicht.mjs";
 import { modulprotokollPositiv } from "./branchenmodule.mjs";
@@ -311,7 +311,7 @@ export function auskunftBauen(m, person, { raum, erstellt, umfang, protokoll = [
     .filter((x) => x && typeof x === "object" && gleich(x.von, pid)));
   /* Der Plan, wie er sich aus Schichtfolge, Teilzeit, Abweichungen und
      Abwesenheiten ergibt — vom vorletzten bis zum übernächsten Monat. */
-  const heute = String(erstellt).slice(0, 10);
+  const heute = heuteBerlin(new Date(erstellt));
   const plan = [];
   for (let d = tagePlus(heute, -62); d <= tagePlus(heute, 62); d = tagePlus(d, 1)) {
     const dienst = geplanterDienst(m, person, d);

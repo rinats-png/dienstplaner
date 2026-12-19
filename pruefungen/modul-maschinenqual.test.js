@@ -88,6 +88,27 @@ describe("Matrix Person × Anlage", () => {
     expect(anlagenMerkmale(m, P_GUELTIG, MO, kompetenzStand)).toEqual(["anlage:bm1"]);
     expect(anlagenMerkmale(m, P_ALT, MO, kompetenzStand)).toEqual([]);
   });
+  it("W45: mehrfache Nachweise derselben Kompetenz wählen den höchsten Rang (gültig schlägt abgelaufen)", () => {
+    const doppelt = person("d", [
+      { kompetenzId: "k1", ab: "2024-01-01" },
+      { kompetenzId: "k1", ab: "2026-06-01" },
+    ]);
+    const mx = qualifikationsMatrix({ ...betrieb(), personen: [doppelt] }, MO, kompetenzStand);
+    expect(mx.zeilen[0].zellen.bm1.stand).toBe("gueltig");
+    expect(anlagenMerkmale(betrieb(), doppelt, MO, kompetenzStand)).toEqual(["anlage:bm1"]);
+  });
+  it("W45: Matrix filtert nach anonym und austritt < datum statt status !== „ausgetreten“", () => {
+    const personen = [
+      { ...person("aktiv"), austritt: null },
+      { ...person("am-tag"), austritt: MO },
+      { ...person("spaeter"), austritt: "2026-11-03" },
+      { ...person("weg"), austritt: "2026-11-01" },
+      { ...person("anon"), anonym: true, austritt: null },
+      { ...person("status-only"), status: "ausgetreten", austritt: null },
+    ];
+    const mx = qualifikationsMatrix({ ...betrieb(), personen }, MO, kompetenzStand);
+    expect(mx.zeilen.map((z) => z.personId)).toEqual(["aktiv", "am-tag", "spaeter", "status-only"]);
+  });
 });
 
 describe("Befunde (Hinweis, sperrt nie; inaktiv: keine)", () => {
