@@ -78,14 +78,21 @@ const ohneModelle = (m) => { const n = kopie(m); delete n.schichtmodelle; n.pers
 
 /* ======================================================================== */
 describe("W. Server-Einstieg: die Quelle der Planwirkung ist CENTRIC_SCHICHTMODELL_WIRKUNG", () => {
-  it("W1 schichtmodellWirkungVerbinden liest die Umgebung bei jedem Aufruf; nur genau „true“ schaltet ein", async () => {
+  it("W1 schichtmodellWirkungVerbinden liest die Umgebung bei jedem Aufruf; Vorgabe an (§ 7.3), nur genau „aus“ schaltet ab, _AB bleibt fail-closed", async () => {
     const W = await import("../server/lib/schichtmodell-wirkung.mjs");
     const vorher = process.env.CENTRIC_SCHICHTMODELL_WIRKUNG;
     try {
       W.schichtmodellWirkungVerbinden();
+      /* Ohne gültigen Stichtag bleibt auch die Vorgabe AN fail-closed aus. */
+      delete process.env.CENTRIC_SCHICHTMODELL_WIRKUNG;
+      delete process.env.CENTRIC_SCHICHTMODELL_WIRKUNG_AB;
+      expect(FP.schichtmodellWirkungAktiv()).toBe(false);
+      process.env.CENTRIC_SCHICHTMODELL_WIRKUNG = "aus";
+      process.env.CENTRIC_SCHICHTMODELL_WIRKUNG_AB = "2027-02-01";
+      expect(FP.schichtmodellWirkungAktiv()).toBe(false);
       for (const w of [undefined, "", "1", "TRUE", "yes", " true", "true ", "an"]) {
         if (w === undefined) delete process.env.CENTRIC_SCHICHTMODELL_WIRKUNG; else process.env.CENTRIC_SCHICHTMODELL_WIRKUNG = w;
-        expect(FP.schichtmodellWirkungAktiv(), String(w)).toBe(false);
+        expect(FP.schichtmodellWirkungAktiv(), String(w)).toBe(true);
       }
       process.env.CENTRIC_SCHICHTMODELL_WIRKUNG = "true";
       /* P2-27 (Variante B): ohne gültigen Stichtag wirkt „true“ nicht (fail-closed). */
@@ -117,7 +124,7 @@ describe("W. Server-Einstieg: die Quelle der Planwirkung ist CENTRIC_SCHICHTMODE
       } finally {
         if (vorherB === undefined) delete process.env.CENTRIC_SCHICHTMODELL_WIRKUNG_BETRIEBE; else process.env.CENTRIC_SCHICHTMODELL_WIRKUNG_BETRIEBE = vorherB;
       }
-      delete process.env.CENTRIC_SCHICHTMODELL_WIRKUNG;
+      process.env.CENTRIC_SCHICHTMODELL_WIRKUNG = "aus";
       expect(FP.schichtmodellWirkungAktiv()).toBe(false);                   // ohne Neustart wieder aus
     } finally {
       if (vorher === undefined) delete process.env.CENTRIC_SCHICHTMODELL_WIRKUNG; else process.env.CENTRIC_SCHICHTMODELL_WIRKUNG = vorher;

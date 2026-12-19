@@ -131,17 +131,24 @@
       "quelle": "server/lib/schalter.mjs (IMP-7: Analyse historischer Dienstpläne, nur lesend; nur zusammen mit CENTRIC_IMPORT_AKTIV; nur genau true)"
     },
     "CENTRIC_HILFE_ASSISTENT": {
-      "klasse": "schalter-aus",
-      "werteform": "aus | suche | an (Vorgabe aus)",
-      "quelle": "server/lib/schalter.mjs (aus | suche | an)"
+      "klasse": "standard-an",
+      "werteform": "aus | suche | an (Vorgabe suche)",
+      "sicherWerte": [
+        "suche"
+      ],
+      "quelle": "server/lib/schalter.mjs (aus | suche | an; Betreiberentscheidung 19.12.2026 § 6.7: Vorgabe suche, explizites aus schaltet ab)"
     },
     "CENTRIC_SCHICHTMODELL_PFLEGE": {
       "klasse": "schalter-aus",
       "quelle": "server/lib/schalter.mjs (IMP-6, #423)"
     },
     "CENTRIC_SCHICHTMODELL_WIRKUNG": {
-      "klasse": "schalter-aus",
-      "quelle": "server/lib/schalter.mjs (IMP-6-Planwirkung, #429; nur genau true)"
+      "klasse": "standard-an",
+      "werteform": "an | aus (Vorgabe an; nur aus schaltet ab)",
+      "sicherWerte": [
+        "an"
+      ],
+      "quelle": "server/lib/schalter.mjs (IMP-6-Planwirkung, #429, Betreiberentscheidung 19.12.2026 § 7.3: Vorgabe an, nur aus schaltet ab; wirkt erst mit gültigem CENTRIC_SCHICHTMODELL_WIRKUNG_AB ab 2027-01-01 und betriebsbezogener Freigabe in CENTRIC_SCHICHTMODELL_WIRKUNG_BETRIEBE, fail-closed)"
     },
     "CENTRIC_LOHNARTEN_EDITOR": {
       "klasse": "schalter-aus",
@@ -241,8 +248,12 @@
       "quelle": "server/lib/schalter.mjs (W81 F9 [S], Entscheidung 04.12.2026 15:00 F9: Berichtigung nach Art. 16 DSGVO für Daten ausgeschalteter Branchenmodule als Nachtrag, Original bleibt; POST /api/modul-berichtigung nur Leitung mit zweitem Faktor und frischem Code; produktive Freigabe erst nach Datenschutzprüfung; nur genau true)"
     },
     "CENTRIC_KALENDER_UMSTELLUNG": {
-      "klasse": "schalter-aus",
-      "quelle": "server/lib/schalter.mjs (W80 F6 [S], Entscheidung 04.12.2026 15:00 F6: Umstellung der Kalender-Altfeeds ohne Herkunft; GET /kalender/umstellung und Sperre der Altfeeds ab dem Stichtag ihres Betriebs, nichts gelöscht; nur genau true)"
+      "klasse": "standard-an",
+      "werteform": "an | aus (Vorgabe an; nur aus schaltet ab)",
+      "sicherWerte": [
+        "an"
+      ],
+      "quelle": "server/lib/schalter.mjs (W80 F6 [S], Entscheidung 04.12.2026 15:00 F6, Betreiberentscheidung 19.12.2026 § 7.4: Umstellung der Kalender-Altfeeds ohne Herkunft; GET /kalender/umstellung und Warnhinweis aktiv, Vorgabe an, nur aus schaltet ab; Sperre der Altfeeds erst ab dem Stichtag je Betrieb in CENTRIC_KALENDER_UMSTELLUNG_BETRIEBE, frühestens 2027-02-01)"
     },
     "CENTRIC_KALENDER_UMSTELLUNG_BETRIEBE": {
       "klasse": "schalter-aus",

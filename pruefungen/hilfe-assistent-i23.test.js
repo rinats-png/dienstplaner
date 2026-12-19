@@ -112,8 +112,21 @@ afterAll(async () => { await rm(wurzel, { recursive: true, force: true }); });
 beforeEach(() => { gw.gateway = null; delete process.env.CENTRIC_HILFE_ASSISTENT; });
 afterEach(() => { delete process.env.CENTRIC_HILFE_ASSISTENT; vi.restoreAllMocks(); });
 
-describe("S1 Schalter aus (Vorgabe)", () => {
-  it("/frage antwortet 404, /status meldet aus; kein Treffer, kein Gateway-Aufruf", async () => {
+describe("S1 Schalter-Vorgabe suche (§ 6.7) und explizites aus", () => {
+  it("Vorgabe (unbelegt): /status meldet suche ohne Modell, /frage liefert feste Hilfetexte ohne Gateway-Aufruf", async () => {
+    const g = gw.gateway = spion(FERTIG);
+    const s = await status(T.ma);
+    expect(s.status).toBe(200);
+    expect(s.modus).toBe("suche");
+    expect(s.modell).toBe(false);
+    const r = await frage(T.ma, "Wie stemple ich ein?");
+    expect(r.status).toBe(200);
+    expect(ids(r)).toContain("h-stempeln");
+    expect(r.modell).toEqual({ status: "aus" });
+    expect(g.aufrufe).toHaveLength(0);
+  });
+  it("explizites aus: /frage antwortet 404, /status meldet aus; kein Treffer, kein Gateway-Aufruf", async () => {
+    process.env.CENTRIC_HILFE_ASSISTENT = "aus";
     const g = gw.gateway = spion(FERTIG);
     const r = await frage(T.ma, "Wie stemple ich ein?");
     expect(r.status).toBe(404);

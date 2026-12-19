@@ -29,9 +29,11 @@
    sonst schlägt die Prüfung fehl. Neu in W71: CENTRIC_SCHICHTMODELL_WIRKUNG_BETRIEBE (Liste, P6 (1)).
    -------------------------------------------------------------------------- */
 export const NICHT_BOOLESCHE_SCHALTER = Object.freeze({
-  CENTRIC_HILFE_ASSISTENT: "aus | suche | an (Vorgabe aus)",
+  CENTRIC_HILFE_ASSISTENT: "aus | suche | an (Vorgabe suche)",
+  CENTRIC_KALENDER_UMSTELLUNG: "an | aus (Vorgabe an; nur aus schaltet ab)",
   CENTRIC_KI_NOTSCHALTER: "genau false, unbelegt oder leer = frei; Liste <raum>/<betrieb>, getrennt durch Komma oder Leerraum = diese Betriebe aus; jede andere Angabe = alle Betriebe aus (Vorgabe frei)",
   CENTRIC_KONTOWIEDERHERSTELLUNG: "genau 1 (sonst aus)",
+  CENTRIC_SCHICHTMODELL_WIRKUNG: "an | aus (Vorgabe an; nur aus schaltet ab)",
   CENTRIC_SCHICHTMODELL_WIRKUNG_BETRIEBE: "Liste <raum>/<betrieb>=JJJJ-MM-01, getrennt durch Komma oder Leerraum; leer, unbelegt oder ungültig = kein Betrieb",
   CENTRIC_KALENDER_UMSTELLUNG_BETRIEBE: "Liste <raum>/<betrieb>=JJJJ-MM-TT (frühestens 2027-02-01), getrennt durch Komma oder Leerraum; leer, unbelegt oder ungültig = kein Stichtag",
   CENTRIC_MAILBESTAETIGUNG: "aus | angebot | pflicht (Vorgabe aus)",
@@ -348,19 +350,20 @@ export const importAn = () => process.env.CENTRIC_IMPORT_AKTIV === "true";
 export const planmusterAn = () => process.env.CENTRIC_IMPORT_PLANMUSTER === "true";
 
 /* --------------------------------------------------------------------------
-   HILFE-ASSISTENT (WP-I23, F9) — Vorgabe AUS
+   HILFE-ASSISTENT (WP-I23, F9) — Vorgabe SUCHE (19.12.2026, § 6.7)
 
-   CENTRIC_HILFE_ASSISTENT  aus (Vorgabe) | suche | an
+   CENTRIC_HILFE_ASSISTENT  aus | suche (Vorgabe bei nicht gesetzter Variable) | an
      aus    der Weg /api/hilfe/frage antwortet 404, die Oberfläche zeigt nichts
      suche  die Hilfe-Suche über den festen Hilfekorpus; es wird nie ein Modell
             gefragt und nirgends von „KI“ gesprochen
      an     wie suche; zusätzlich darf das Gateway (WP-I13) eine Antwort aus
             genau diesen Hilfetexten formulieren — nur, wenn dort ein Gateway
             eingehängt ist (Einhängepunkt im Hilfe-Modul der Intelligence; heute keines)
-   Gelesen wird bei jeder Anfrage; jeder andere Wert bedeutet aus.
+   Gelesen wird bei jeder Anfrage; jeder andere ausdrücklich gesetzte Wert bedeutet aus.
    -------------------------------------------------------------------------- */
 export const hilfeModus = () => {
   const w = process.env.CENTRIC_HILFE_ASSISTENT;
+  if (w === undefined) return "suche";
   return w === "suche" || w === "an" ? w : "aus";
 };
 
@@ -380,9 +383,9 @@ export const hilfeModus = () => {
 export const schichtmodellPflegeAn = () => process.env.CENTRIC_SCHICHTMODELL_PFLEGE === "true";
 
 /* --------------------------------------------------------------------------
-   PLANWIRKUNG DER SCHICHTMODELLE JE PERSON (IMP-6, ENTSCHEIDUNGSLISTE P2-4 Punkt 6) — Vorgabe AUS
+   PLANWIRKUNG DER SCHICHTMODELLE JE PERSON (IMP-6, ENTSCHEIDUNGSLISTE P2-4 Punkt 6) — Vorgabe AN (19.12.2026, § 7.3 schichtmodell-wirkung=JA)
 
-   CENTRIC_SCHICHTMODELL_WIRKUNG  Ist er an, rechnet die Planrechnung je Person und Tag
+   CENTRIC_SCHICHTMODELL_WIRKUNG  Ist er an (Vorgabe; nur genau `aus` schaltet ab), rechnet die Planrechnung je Person und Tag
                  mit dem zugeordneten Schichtmodell (server/lib/fachpruefung.mjs,
                  planDienst): Wechsel am Folgetag mit eigener Zykluslänge und eigenem
                  Versatz, Lücke = kein Dienst aus einem Modell (Q5), Überschneidung =
@@ -404,10 +407,10 @@ export const schichtmodellPflegeAn = () => process.env.CENTRIC_SCHICHTMODELL_PFL
                  P2-29 mit dem Datenschutzbeauftragten. Je Betrieb gilt die Freigabeliste (CENTRIC_SCHICHTMODELL_WIRKUNG_BETRIEBE):
                  Ein Betrieb ohne Freigabe oder ohne festgeschriebenen Beginn rechnet in allen Wegen wie bei AUS, auch für
                  Teilrollen (schichtfolge-teilrollen.mjs). Liste: docs/acc45/RELEASE-UNFERTIG.json, Eintrag schichtmodell-wirkung.
-                 Einschalten nur mit Betreiberfreigabe; Deploy-Hinweis „Clients neu laden“.
-   Nur genau `true` schaltet ein.
+                 Deploy-Hinweis „Clients neu laden“.
+   Vorgabe AN; nur genau `aus` schaltet ab. Stichtag (_AB >= 2027-01-01) und Freigabeliste (_BETRIEBE) bleiben fail-closed.
    -------------------------------------------------------------------------- */
-export const schichtmodellWirkungAn = () => process.env.CENTRIC_SCHICHTMODELL_WIRKUNG === "true";
+export const schichtmodellWirkungAn = () => process.env.CENTRIC_SCHICHTMODELL_WIRKUNG !== "aus";
 
 /* --------------------------------------------------------------------------
    STICHTAG DER PLANWIRKUNG (ENTSCHEIDUNGSLISTE P2-27, Betreiberentscheidung 2026-11-25: Variante B)
@@ -478,11 +481,11 @@ export const schichtmodellWirkungBetriebStichtag = (/** @type {any} */ raum, /**
   (typeof raum === "string" && betrieb !== undefined && betrieb !== null
     ? schichtmodellWirkungBetriebe().eintraege.get(`${raum}/${String(betrieb)}`) ?? null : null);
 /* --------------------------------------------------------------------------
-   KALENDER-FEEDS: UMSTELLUNG DER ALTFEEDS (W80 F6 [S]; Betreiberentscheidung 04.12.2026 15:00, F6) — Vorgabe AUS
+   KALENDER-FEEDS: UMSTELLUNG DER ALTFEEDS (W80 F6 [S]; Betreiberentscheidung 04.12.2026 15:00, F6) — Vorgabe AN (19.12.2026, § 7.4 kalender-umstellung=JA)
 
-   CENTRIC_KALENDER_UMSTELLUNG  genau `true`: Statusweg GET /kalender/umstellung (Stichtag, Zahl der Altlinks — Hinweis
-                 in den Einstellungen mit Wechselweg) und die Sperre der Altfeeds (Feed ohne Herkunft, vor WP-24) ab dem
-                 Stichtag ihres Betriebs. Aus: alles wie bisher.
+   CENTRIC_KALENDER_UMSTELLUNG  Vorgabe AN (nur genau `aus` schaltet ab): Statusweg GET /kalender/umstellung (Stichtag,
+                 Zahl der Altlinks — Hinweis in den Einstellungen mit Wechselweg) und die Sperre der Altfeeds (Feed ohne
+                 Herkunft, vor WP-24) ab dem Stichtag ihres Betriebs. Aus: alles wie bisher.
    CENTRIC_KALENDER_UMSTELLUNG_BETRIEBE  Einträge „<raum>/<betrieb>=JJJJ-MM-TT“, getrennt durch Komma oder Leerraum. Ein
                  Stichtag vor KALENDER_UMSTELLUNG_FRUEHESTENS (01.02.2027), ein ungültiger Tag und widersprüchliche
                  Doppelnennungen zählen nicht. Ohne Eintrag hat der Betrieb keinen Stichtag (Altfeeds liefern weiter).
@@ -494,7 +497,7 @@ export const schichtmodellWirkungBetriebStichtag = (/** @type {any} */ raum, /**
 export const modulBerichtigungAn = () => process.env.CENTRIC_BERICHTIGUNG_NACHTRAG === "true";
 
 export const KALENDER_UMSTELLUNG_FRUEHESTENS = "2027-02-01";
-export const kalenderUmstellungAn = () => process.env.CENTRIC_KALENDER_UMSTELLUNG === "true";
+export const kalenderUmstellungAn = () => process.env.CENTRIC_KALENDER_UMSTELLUNG !== "aus";
 const kalenderTagGueltig = (/** @type {string} */ v) => {
   const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(v);
   if (!m) return false;

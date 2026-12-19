@@ -51,7 +51,8 @@ const ausk = (m, pid, umfang = "selbst") => auskunftBauen(m, m.personen.find((p)
   { raum: "r1", erstellt: "2026-12-06T08:00:00.000Z", umfang });
 
 describe("W209 N-10: Fassungen der eigenen Schichtmodelle in der Auskunft", () => {
-  it("F1 Schalter aus: kein Feld, übrige Auskunft gleich", () => {
+  it("F1 beide Schalter aus: kein Feld, übrige Auskunft gleich; Vorgabe CENTRIC_SCHICHTMODELL_WIRKUNG an liefert eigene Fassungen", () => {
+    process.env.CENTRIC_SCHICHTMODELL_WIRKUNG = "aus";
     const aus = ausk(betrieb(), "p1");
     expect(aus).not.toHaveProperty("schichtmodellFassungen");
     expect(aus.schichtmodelle.map((x) => x.id)).toEqual(["A"]);
@@ -60,8 +61,12 @@ describe("W209 N-10: Fassungen der eigenen Schichtmodelle in der Auskunft", () =
     const { schichtmodellFassungen, ...rest } = an;
     expect(schichtmodellFassungen).toBeTruthy();
     expect(rest).toEqual(aus);
+    delete process.env.CENTRIC_SCHICHTMODELL_PFLEGE;
+    delete process.env.CENTRIC_SCHICHTMODELL_WIRKUNG;
+    expect(ausk(betrieb(), "p1")).toHaveProperty("schichtmodellFassungen");
   });
-  it("F1b nur genau true schaltet: andere Werte lassen die Auskunft unverändert", () => {
+  it("F1b nur genau true schaltet PFLEGE ein: bei WIRKUNG=aus lassen andere Werte die Auskunft unverändert", () => {
+    process.env.CENTRIC_SCHICHTMODELL_WIRKUNG = "aus";
     for (const w of ["1", "TRUE", "ja", ""]) {
       process.env.CENTRIC_SCHICHTMODELL_PFLEGE = w;
       expect(ausk(betrieb(), "p1"), w).not.toHaveProperty("schichtmodellFassungen");

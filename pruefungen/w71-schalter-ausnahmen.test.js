@@ -16,6 +16,7 @@ const GEPINNT = [
   "CENTRIC_BETREIBER_ZWEIFAKTOR_PFLICHT",
   "CENTRIC_DATENSCHUTZLAUF",
   "CENTRIC_HILFE_ASSISTENT",
+  "CENTRIC_KALENDER_UMSTELLUNG",             // § 7.4 (Entscheidung 19.12.2026): Vorgabe an, nur aus schaltet ab
   "CENTRIC_KALENDER_UMSTELLUNG_BETRIEBE",   // W80 F6 (Entscheidung 04.12.2026 15:00): Stichtag der Altfeed-Sperre je Betrieb
   "CENTRIC_KETTE_AUS",
   "CENTRIC_KI_BR_PAUSE",                    // § 6.5 (Entscheidung 19.12.2026): Vorgabe an, nur aus schaltet ab
@@ -29,6 +30,7 @@ const GEPINNT = [
   "CENTRIC_PUSH_ANMELDUNG_SPERRE",   // PUSH-1 (11.12.2026): Notschalter, jede Angabe außer unbelegt/leer/false sperrt
   "CENTRIC_PUSH_ZUSTELLUNG_SPERRE",
   "CENTRIC_ROLLEN_ZWEIFAKTOR_PFLICHT",
+  "CENTRIC_SCHICHTMODELL_WIRKUNG",           // § 7.3 (Entscheidung 19.12.2026): Vorgabe an, nur aus schaltet ab
   "CENTRIC_SCHICHTMODELL_WIRKUNG_BETRIEBE",
   "CENTRIC_TESTRAUM_MAIL",
   "CENTRIC_UEBERWACHUNG",

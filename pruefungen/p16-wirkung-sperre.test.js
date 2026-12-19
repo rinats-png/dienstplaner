@@ -24,22 +24,26 @@ const betrieb = (id, extra = {}) => ({ id, name: "Probe", einheiten: [], persone
 /** Die Planrechnung fragt in der Anfrage eines Raums; hier mit festgeschriebenem Wirkungsbeginn am Betrieb. */
 const wirkt = (raum, m, tag = TAG) => imWirkungsRaum(raum, () => schichtmodellWirkungAm(tag, m));
 
-describe("P16: Voreinstellung und Schalter (nur genau `true`)", () => {
-  it("ohne jede Umgebung: Wirkung aus, kein Betrieb wirkt, auch nicht mit festgeschriebenem Beginn", () => {
+describe("P16: Voreinstellung (§ 7.3: an, nur `aus` schaltet ab) und Stichtag/Freigabe fail-closed", () => {
+  it("ohne jede Umgebung: Schalter ist an, aber ohne Stichtag/Freigabe wirkt kein Betrieb (fail-closed)", () => {
     const m = betrieb("b1", { [WIRKUNG_AB_FELD]: "2027-02-01" });
-    expect(schichtmodellWirkungAn()).toBe(false);
+    expect(schichtmodellWirkungAn()).toBe(true);
     expect(schichtmodellWirkungWirksam()).toBe(false);
     expect(schichtmodellWirkungAktiv()).toBe(false);
     expect(wirkt("raum-a", m)).toBe(false);
     expect(wirkungsbeginnServer(m)).toBeNull();
   });
 
-  it("jeder andere Wert als `true` schaltet nicht ein (Schreibweise, Leerraum, Zahl, ja/an)", () => {
+  it("nur genau `aus` schaltet ab; andere Werte sind an (geschützt durch Stichtag und Freigabeliste)", () => {
     const m = betrieb("b1", { [WIRKUNG_AB_FELD]: "2027-02-01" });
+    umgebung("aus", "2027-01-01", "raum-a/b1=2027-02-01");
+    expect(schichtmodellWirkungAn()).toBe(false);
+    expect(schichtmodellWirkungWirksam()).toBe(false);
+    expect(wirkt("raum-a", m)).toBe(false);
     for (const w of ["", " ", "TRUE", "True", " true", "true ", "1", "yes", "ja", "an", "on", "false"]) {
       umgebung(w, "2027-01-01", "raum-a/b1=2027-02-01");
-      expect(schichtmodellWirkungWirksam(), JSON.stringify(w)).toBe(false);
-      expect(wirkt("raum-a", m), JSON.stringify(w)).toBe(false);
+      expect(schichtmodellWirkungWirksam(), JSON.stringify(w)).toBe(true);
+      expect(wirkt("raum-a", m), JSON.stringify(w)).toBe(true);
     }
   });
 
