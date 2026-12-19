@@ -886,7 +886,7 @@ Die Phasen haben keine festen Termine. Jede beginnt erst, wenn die vorige erfül
 ## 10. Preis und Kontingent
 
 **E-5:** Intelligence wird **vorerst nicht gesondert bepreist**.
-- Es gelten die Preise im Code: Basis 89 €, Business 159 €, Enterprise 279 € im Monat, zuzüglich Branchenpakete.
+- Es gelten die Preise im Code: Basis 69 €, Business 159 €, Enterprise 299 € im Monat, zuzüglich Branchenpakete.
 - Die Preise der Spezifikation (99 / 199 / 399 €, D-07) sind Hypothesen bis zum Markttest.
 
 **Im Pilot:** Intelligence ist ohne Aufpreis. Eine Zusage für die Zeit danach gibt es nicht.

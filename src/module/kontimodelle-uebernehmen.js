@@ -30,7 +30,8 @@ import { createElement as h, useState } from "react";
 import { KontiAssistent } from "./kontimodelle.jsx";
 import { BRANCHENMODULE, modulAktiv, modulParameter } from "../../server/lib/branchenmodule.mjs";
 import { schichtmodellPflegeAn } from "../lib/schichtmodell-schalter.js";
-import { SCHICHTMODELL_GRENZEN, neueKennung, entwurfPruefen, mitModellen, modelleVon } from "../lib/schichtmodelle-pflege.js";
+import { SCHICHTMODELL_GRENZEN, BETRIEB_MODELL, neueKennung, entwurfPruefen, mitModellen, mitZuordnungen, modelleVon, plusTage,
+  alleZuordnungsKennungen, zuordnungenDerPerson, personName } from "../lib/schichtmodelle-pflege.js";
 
 const RAHMEN = { border: "1px solid currentColor", borderRadius: "var(--v4-r-klein)", padding: 12, overflowWrap: "anywhere", display: "grid", gap: 8 };
 const mod = (a, n) => ((a % n) + n) % n;
@@ -71,6 +72,53 @@ export function kontiAlsSchichtmodell(m, modell, name, heute, zufall) {
   return f ? { fehler: f.text } : { liste, neu };
 }
 
+/**
+ * Gruppen den Personen zuordnen: je Person eine Zuordnung zum Kontimodell mit dem Versatz ihrer Gruppe (gruppenVersatz),
+ * gültig ab `ab` (frühestens morgen — nie rückwirkend). Hat eine Person noch keine eigene Zuordnung, gilt bisher das
+ * Betriebsmodell unbefristet; es bleibt bis zum Vortag von `ab` erhalten (sichtbar, nichts rückwirkend). Geprüft wie am
+ * Server über die ganze Änderung (entwurfPruefen, auch Überschneidungen mit bestehenden Zuordnungen: keine stille Auflösung).
+ * @param {any} m Betrieb @param {{ id: string }} modellRef Kennung des angelegten Modells
+ * @param {{ gruppen: number, versatzTage: number }} vorlage
+ * @param {string[][]} personenJeGruppe Personenkennungen je Gruppe (Index = Gruppe − 1)
+ * @param {string} ab JJJJ-MM-TT @param {string} heute JJJJ-MM-TT @param {() => number} [zufall]
+ * @returns {{ aenderungen: { pid: string, liste: any[] }[], zahl: number } | { fehler: string }}
+ */
+export function kontiGruppenZuordnen(m, modellRef, vorlage, personenJeGruppe, ab, heute, zufall) {
+  const modell = modelleVon(m).find((x) => x && x.id === (modellRef && modellRef.id));
+  if (!modell) return { fehler: "Das Schichtmodell ist noch nicht gespeichert oder wurde entfernt." };
+  if (typeof ab !== "string" || !/^\d{4}-\d{2}-\d{2}$/.test(ab) || ab < plusTage(heute, 1))
+    return { fehler: "Der Beginn liegt frühestens morgen (keine rückwirkende Zuordnung)." };
+  const versatz = gruppenVersatz({ tage: modell.tage, gruppen: vorlage.gruppen, versatzTage: vorlage.versatzTage });
+  if (!versatz.length) return { fehler: "Gruppen und Versatz passen nicht zum Schichtmodell." };
+  const gewaehlt = new Map();
+  for (let g = 0; g < personenJeGruppe.length && g < versatz.length; g++)
+    for (const pid of personenJeGruppe[g] || []) {
+      if (gewaehlt.has(pid)) return { fehler: "Eine Person kann nur in einer Gruppe sein." };
+      if (!(m.personen || []).some((p) => p && p.id === pid)) return { fehler: "Eine gewählte Person gibt es nicht." };
+      gewaehlt.set(pid, g);
+    }
+  if (!gewaehlt.size) return { fehler: "Bitte mindestens eine Person einer Gruppe zuordnen." };
+  const ids = new Set(alleZuordnungsKennungen(m));
+  let stand = m;
+  /** @type {{ pid: string, liste: any[] }[]} */
+  const aenderungen = [];
+  for (const [pid, g] of gewaehlt) {
+    const person = (m.personen || []).find((p) => p && p.id === pid);
+    const bisher = zuordnungenDerPerson(person).map((z) => ({ ...z }));
+    const liste = [...bisher];
+    if (!bisher.length) {
+      const f = { id: neueKennung("sz", ids, zufall), modellId: BETRIEB_MODELL, gueltigAb: null, gueltigBis: plusTage(ab, -1) };
+      ids.add(f.id); liste.push(f);
+    }
+    const z = { id: neueKennung("sz", ids, zufall), modellId: modell.id, gueltigAb: ab, gueltigBis: null, versatz: versatz[g] };
+    ids.add(z.id); liste.push(z);
+    stand = mitZuordnungen(stand, pid, liste);
+    aenderungen.push({ pid, liste });
+  }
+  const f = entwurfPruefen(m, stand, heute);
+  return f ? { fehler: `${f.text} Es wurde nichts geändert.` } : { aenderungen, zahl: aenderungen.length };
+}
+
 /** Darf die Rolle Schichtmodelle schreiben? Wie der Server (rechte.mjs): (org.edit oder pattern.edit) und staff.edit. */
 export const darfKontiUebernehmen = (darf) => typeof darf === "function" && (darf("org.edit") || darf("pattern.edit")) && darf("staff.edit");
 
@@ -98,6 +146,7 @@ export function KontiErgaenzung({ k, dienstarten, pflegeAn = schichtmodellPflege
   const [vorlage, setVorlage] = useState(/** @type {any} */ (null));
   const [name, setName] = useState("");
   const [meldung, setMeldung] = useState(/** @type {null | { art: string, text: string, versatz?: number[] }} */ (null));
+  const [angelegt, setAngelegt] = useState(/** @type {null | { id: string, gruppen: number, versatzTage: number }} */ (null));
   const p = modulParameter(k.m, "kontimodelle", liste);
   const kann = modulAktiv(k.m, "kontimodelle", liste) && darfKontiUebernehmen(k.darf) && pflegeAn === true
     && !!k.akt && typeof k.akt.setzeSchichtmodelle === "function";
@@ -115,6 +164,7 @@ export function KontiErgaenzung({ k, dienstarten, pflegeAn = schichtmodellPflege
        eine Absage zeigt dort „Nicht gespeichert“ mit dem Text des Servers (Lage „schichtmodell“). */
     setMeldung({ art: "ok", text: `Schichtmodell „${r.neu.name}“ wird gespeichert. Ob der Server es übernommen hat, zeigt die Speicheranzeige; eine Absage erscheint dort als „Nicht gespeichert“. Das Modell gilt für niemanden, bis du Personen in „Schichtmodelle“ zuordnest (frühestens ab morgen).`,
       versatz: gruppenVersatz(vorlage) });
+    setAngelegt({ id: r.neu.id, gruppen: vorlage.gruppen, versatzTage: vorlage.versatzTage });
     setVorlage(null);
   };
   return h("div", { style: { display: "grid", gap: 12 } },
@@ -130,5 +180,41 @@ export function KontiErgaenzung({ k, dienstarten, pflegeAn = schichtmodellPflege
     meldung && h("div", { role: meldung.art === "fehler" ? "alert" : "status", style: RAHMEN },
       h("p", { style: { margin: 0 } }, meldung.text),
       meldung.versatz && meldung.versatz.length > 0 && h("ul", { style: { margin: 0, paddingLeft: 18 } },
-        meldung.versatz.map((v, g) => h("li", { key: g }, `Gruppe ${g + 1}: Versatz ${v} (Zyklustag ${v + 1}) bei gemeinsamem Beginn`)))));
+        meldung.versatz.map((v, g) => h("li", { key: g }, `Gruppe ${g + 1}: Versatz ${v} (Zyklustag ${v + 1}) bei gemeinsamem Beginn`)))),
+    angelegt && h(KontiGruppenZuordnung, { k, angelegt, onFertig: (text) => { setAngelegt(null); setMeldung({ art: "ok", text }); } }));
+}
+
+/**
+ * Zweiter Schritt nach „Schichtmodell anlegen“: die Gruppen den Personen zuordnen (Versatz je Gruppe, gültig ab einem Tag
+ * frühestens morgen). Schreibt über den gewöhnlichen Zuordnungsweg (akt.setzeSchichtmodellZuordnungen); der Server bleibt maßgeblich.
+ * @param {{ k: any, angelegt: { id: string, gruppen: number, versatzTage: number }, onFertig: (text: string) => void }} props
+ */
+export function KontiGruppenZuordnung({ k, angelegt, onFertig }) {
+  const m = k.m;
+  const morgen = plusTage(k.heute, 1);
+  const [ab, setAb] = useState(morgen);
+  const [wahl, setWahl] = useState(/** @type {string[][]} */ (Array.from({ length: angelegt.gruppen }, () => [])));
+  const [fehler, setFehler] = useState(/** @type {string | null} */ (null));
+  const personen = (m.personen || []).filter((p) => p && p.id);
+  const schalten = (g, pid) => { setFehler(null); setWahl(wahl.map((l, i) => (i !== g ? l.filter((x) => x !== pid) : l.includes(pid) ? l.filter((x) => x !== pid) : [...l, pid]))); };
+  const versatz = gruppenVersatz({ tage: (modelleVon(m).find((x) => x.id === angelegt.id) || { tage: [] }).tage, gruppen: angelegt.gruppen, versatzTage: angelegt.versatzTage });
+  const zuordnen = () => {
+    const r = kontiGruppenZuordnen(m, angelegt, angelegt, wahl, ab, k.heute);
+    if ("fehler" in r) { setFehler(r.fehler); return; }
+    for (const a of r.aenderungen) k.akt.setzeSchichtmodellZuordnungen(a.pid, a.liste, `Kontischicht-Gruppe zugeordnet (${personName(personen.find((p) => p.id === a.pid))})`);
+    onFertig(`${r.zahl} Zuordnung${r.zahl === 1 ? "" : "en"} ab ${ab} wird gespeichert. Ob der Server sie übernommen hat, zeigt die Speicheranzeige.`);
+  };
+  return h("div", { style: RAHMEN, "data-testid": "konti-gruppen" },
+    h("p", { style: { margin: 0, fontWeight: 600 } }, "Gruppen zuordnen"),
+    h("p", { style: { margin: 0 } }, "Wähle je Gruppe die Personen. Jede Gruppe startet mit ihrem Versatz im Zyklus; vorher gilt weiter das bisherige Modell. Nichts gilt rückwirkend."),
+    h("label", { style: { display: "grid", gap: 4 } }, "Gilt ab (frühestens morgen)",
+      h("input", { type: "date", value: ab, min: morgen, onChange: (e) => { setAb(e.target.value); setFehler(null); } })),
+    wahl.map((l, g) => h("fieldset", { key: g, style: { margin: 0, minWidth: 0, display: "grid", gap: 4 } },
+      h("legend", null, `Gruppe ${g + 1} (Versatz ${versatz[g] === undefined ? "?" : versatz[g]})`),
+      personen.map((p) => h("label", { key: p.id, style: { display: "flex", gap: 6, alignItems: "center", minHeight: 44 } },
+        h("input", { type: "checkbox", checked: l.includes(p.id), onChange: () => schalten(g, p.id) }), personName(p))))),
+    fehler && h("p", { role: "alert", style: { margin: 0 } }, fehler),
+    h("div", { style: { display: "flex", gap: 8, flexWrap: "wrap" } },
+      h("button", { type: "button", onClick: zuordnen }, "Gruppen zuordnen"),
+      h("button", { type: "button", onClick: () => onFertig("Die Zuordnung der Gruppen bleibt offen; du kannst sie jederzeit in „Schichtmodelle“ vornehmen.") }, "Später in „Schichtmodelle“")));
 }
