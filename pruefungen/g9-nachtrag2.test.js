@@ -411,9 +411,11 @@ describe("N4: ein Stichtag (Monatsanfang), ein Datumsformat", () => {
 
 /* ------------------------------ N5/N6 ---------------------------------- */
 describe("N5/N6: Texte und Nachweis", () => {
-  it("N5: Selbststart Sicherheit bewirbt Nutzbares „nach Freischaltung“ wie Pflege und Klinik", () => {
-    const z = quelle("../src/main.jsx").split("\n").find((x) => /^\s*\["sicherheit", "/.test(x));
-    expect(z).toMatch(/nach Freischaltung/);
+  it("N5: Selbststart Sicherheit bewirbt Nutzbares „nach Freischaltung“ dynamisch über paketHinweis", () => {
+    const src = quelle("../src/main.jsx");
+    const z = src.split("\n").find((x) => /^\s*\["sicherheit", "/.test(x));
+    expect(src).toMatch(/const paketHinweis = \(id\) => \(paketBuchbar\(id\)[\s\S]*?: "im Pilot nach Freischaltung durch den Betreiber"\);/);
+    expect(src).toMatch(/\.map\(\(\[id, titel, text\]\) => \[id, titel, id === "sonstige" \? text : `\$\{text\} \$\{paketHinweis\(id\)\}`\]\)/);
     /* E-6 E6-2: das Wachbuch ist technisch fertig (Pilot) — nicht mehr „in Vorbereitung“. */
     expect(z).toMatch(/Wachbuch/);
     expect(z).not.toMatch(/in Vorbereitung/);
