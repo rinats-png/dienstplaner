@@ -263,6 +263,7 @@
     "pruefung:rb4-krankmeldung-benachrichtigung": "vitest run pruefungen/rb4-krankmeldung-benachrichtigung.test.js --testTimeout=120000",
     "pruefung:rb5-klaerung": "vitest run pruefungen/rb5-klaerung.test.js --testTimeout=120000",
     "pruefung:w63-qa-doks": "vitest run pruefungen/w63-qa-doks.test.js",
+    "pruefung:w66-pilot-fixtures": "vitest run pruefungen/w66-pilot-fixtures.test.js",
     "pruefung:betreiber-passwortfelder": "vitest run pruefungen/betreiber-passwortfelder.test.js",
     "pruefung:smoke-tageswechsel": "vitest run pruefungen/smoke-tageswechsel.test.js pruefungen/website-quelle.test.js pruefungen/w4-lohn-werbung.test.js pruefungen/website-pruefsatz.test.js pruefungen/website-kopfzeilen.test.js pruefungen/website-ausliefern.test.js pruefungen/website-konsole.test.js pruefungen/website-archiv.test.js pruefungen/website-seo.test.js pruefungen/website-fristen.test.js pruefungen/website-leistung.test.js pruefungen/website-crystal.test.js",
     "pruefung:import-planmuster": "vitest run pruefungen/import-planmuster-imp7.test.js pruefungen/import-planhistorie-ui-imp7.test.js pruefungen/planhistorie-1b.test.js pruefungen/rueckmeldungen-106-107.test.js --testTimeout=120000",
