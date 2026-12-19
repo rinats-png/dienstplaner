@@ -3340,3 +3340,35 @@ export const regelregisterLesen = () => dunkelLesen("/api/regelregister");
 export async function regelregisterAendern(rumpf) {
   return lohnfreigabeAntwort(await fetch("/api/regelregister-aendern", { method: "POST", headers: kopf(), body: JSON.stringify(rumpf) }));
 }
+
+/* W62: Kundengenehmigter Einrichtungszugriff (16-Schritte-Ablauf). */
+async function ezAnfrage(pfad, init = {}) {
+  const gesendet = token;
+  const headers = { ...kopf(), ...(init.headers || {}) };
+  if (init.body && !headers["content-type"]) headers["content-type"] = "application/json";
+  const a = await fetch(`/api/einrichtungszugriff/${pfad}`, { ...init, headers });
+  if (a.status === 401) sitzungEndet(gesendet);
+  let daten = {};
+  try { daten = await a.json(); } catch { daten = {}; }
+  if (!a.ok) {
+    const err = new Error(daten.fehler || `Fehler ${a.status}`);
+    err.status = a.status;
+    err.code = daten.code;
+    err.daten = daten;
+    throw err;
+  }
+  return daten;
+}
+export const einrichtungszugriffListe = () => ezAnfrage("liste");
+export const einrichtungszugriffDetail = (id) => ezAnfrage(`detail?id=${encodeURIComponent(id)}`);
+export const einrichtungszugriffPreise = (id) => ezAnfrage(`preise?id=${encodeURIComponent(id)}`);
+export const einrichtungszugriffAudit = (id) => ezAnfrage(`audit?id=${encodeURIComponent(id)}`);
+export const einrichtungszugriffAnfragen = (rumpf) => ezAnfrage("anfragen", { method: "POST", body: JSON.stringify(rumpf) });
+export const einrichtungszugriffEntscheiden = (rumpf) => ezAnfrage("entscheiden", { method: "POST", body: JSON.stringify(rumpf) });
+export const einrichtungszugriffPersonalUpload = (rumpf) => ezAnfrage("personal", { method: "POST", body: JSON.stringify(rumpf) });
+export const einrichtungszugriffSchichtplanUpload = (rumpf) => ezAnfrage("schichtplan", { method: "POST", body: JSON.stringify(rumpf) });
+export const einrichtungszugriffRollen = (rumpf) => ezAnfrage("rollen", { method: "POST", body: JSON.stringify(rumpf) });
+export const einrichtungszugriffUebergeben = (id) => ezAnfrage("uebergeben", { method: "POST", body: JSON.stringify({ id }) });
+export const einrichtungszugriffBearbeiten = (rumpf) => ezAnfrage("bearbeiten", { method: "POST", body: JSON.stringify(rumpf) });
+export const einrichtungszugriffUebernehmen = (id) => ezAnfrage("uebernehmen", { method: "POST", body: JSON.stringify({ id }) });
+export const einrichtungszugriffWiderrufen = (id, grund) => ezAnfrage("widerrufen", { method: "POST", body: JSON.stringify({ id, grund }) });
