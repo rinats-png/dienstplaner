@@ -49,7 +49,7 @@ function hindernis(sitz, m, p, tag) {
  * @returns {Array<{ pid: string, tag: string, dienstId: string, danach: string, hindernis: string | null }>}
  */
 export function einteilungenImZeitraum(sitz, m, pid, von, bis, { amBefund = false } = {}) {
-  const p = (m.personen || []).find((x) => x.id === pid);
+  const p = (m.personen || []).find((x) => String(x.id) === String(pid));
   if (!p) return [];
   const vorne = `${pid}|`;
   return Object.entries(m.abweichungen || {})
@@ -90,7 +90,7 @@ function freigebenMitProtokoll(sitz, m, zellen, text) {
   const zahl = n === m ? 0 : zellen.filter((z) => n.abweichungen[`${z.pid}|${z.tag}`] === undefined
     && m.abweichungen[`${z.pid}|${z.tag}`] !== undefined).length;
   const eintrag = text(zahl);
-  return eintrag ? { ...n, protokoll: [{ id: uid("l"), zeit: new Date().toLocaleString("de-DE"), text: eintrag }, ...(n.protokoll || [])].slice(0, 200) } : n;
+  return eintrag ? { ...n, protokoll: [{ id: uid("l"), zeit: new Date().toLocaleString("de-DE", { timeZone: "Europe/Berlin" }), text: eintrag }, ...(n.protokoll || [])].slice(0, 200) } : n;
 }
 const anzahl = (n) => (n === 1 ? "1 Einteilung" : `${n} Einteilungen`);
 
