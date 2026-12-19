@@ -457,19 +457,19 @@ export function baueBasisMandant({ stichtag = QA_STICHTAG_STANDARD, rnd = mulber
   const planTage = tageBereich("2026-11-01", "2027-01-31");
   roh.abweichungen = schichtModellZuweisen(roh, planTage, rnd);
   roh.freigaben = {
-    "2026-11": { am: "2026-10-25T10:00:00.000Z", von: roh.personen[0].id, kommentar: "QA Basis veröffentlicht (November)" },
-    "2026-12": { am: "2026-11-25T10:00:00.000Z", von: roh.personen[0].id, kommentar: "QA Basis veröffentlicht (Dezember)" },
+    "2026-11": { stand: 1, zeit: "2026-10-25T10:00:00.000Z", durch: `${roh.personen[0].vorname} ${roh.personen[0].nachname}` },
+    "2026-12": { stand: 1, zeit: "2026-11-25T10:00:00.000Z", durch: `${roh.personen[0].vorname} ${roh.personen[0].nachname}` },
   };
   roh.planstaende = {};
 
-  /* Offene Anträge */
+  /* Offene Anträge (exaktes Schema aus src/ansichten/antraege.jsx: typ, art, von, bis, partnerAntwort, text) */
   const ma1 = roh.personen.find((p) => p.rolle === "mitarbeiter");
   const ma2 = roh.personen.filter((p) => p.rolle === "mitarbeiter")[1];
   const ma3 = roh.personen.filter((p) => p.rolle === "mitarbeiter")[2];
   roh.anfragen = [
-    { id: "anf-b1", personId: ma1.id, typ: "urlaub", von: "2027-01-11", bis: "2027-01-15", grund: "Synthetischer Urlaubsantrag", status: "offen", erstellt: `${stichtag}T08:15:00.000Z` },
-    { id: "anf-b2", personId: ma2.id, typ: "wunsch", datum: "2027-01-08", dienst: "F", grund: "Synthetischer Schichtwunsch", status: "offen", erstellt: `${stichtag}T08:20:00.000Z` },
-    { id: "anf-b3", personId: ma3.id, typ: "tausch", datum: "2026-12-28", partnerId: ma1.id, grund: "Synthetischer Tauschwunsch", status: "offen", erstellt: `${stichtag}T08:25:00.000Z` },
+    { id: "anf-b1", personId: ma1.id, typ: "abwesenheit", art: "urlaub", von: "2027-01-11", bis: "2027-01-15", text: "Synthetischer Urlaubsantrag", status: "offen", erstellt: `${stichtag}T08:15:00.000Z` },
+    { id: "anf-b2", personId: ma2.id, typ: "abwesenheit", art: "ausgleich", von: "2027-01-08", bis: "2027-01-08", text: "Synthetischer Freizeitausgleich", status: "offen", erstellt: `${stichtag}T08:20:00.000Z` },
+    { id: "anf-b3", personId: ma3.id, typ: "tausch", von: "2026-12-28", partnerId: ma1.id, partnerAntwort: "offen", text: "Synthetischer Tauschwunsch", status: "offen", erstellt: `${stichtag}T08:25:00.000Z` },
   ];
   roh.nachrichten = [
     { id: "msg-b1", von: roh.personen[0].id, titel: "QA-Hinweis Basisbetrieb", text: "Dezemberplan ist veröffentlicht, Januar liegt als Entwurf vor.", am: `${stichtag}T07:00:00.000Z` },
@@ -659,8 +659,8 @@ export function baueEnterpriseMandant({ stichtag = QA_STICHTAG_STANDARD, rnd = m
   const planTage = tageBereich("2026-11-01", "2027-03-31");
   roh.abweichungen = schichtModellZuweisen(roh, planTage, rnd, { geteilterDienst: true });
   roh.freigaben = {
-    "2026-11": { am: "2026-10-25T10:00:00.000Z", von: roh.personen[0].id, kommentar: "Enterprise veröffentlicht (November 2026)" },
-    "2026-12": { am: "2026-11-25T10:00:00.000Z", von: roh.personen[0].id, kommentar: "Enterprise veröffentlicht (Dezember 2026)" },
+    "2026-11": { stand: 1, zeit: "2026-10-25T10:00:00.000Z", durch: `${roh.personen[0].vorname} ${roh.personen[0].nachname}` },
+    "2026-12": { stand: 1, zeit: "2026-11-25T10:00:00.000Z", durch: `${roh.personen[0].vorname} ${roh.personen[0].nachname}` },
   };
 
   /* Abgeschlossene Monate: Oktober & November 2026 */
@@ -862,8 +862,8 @@ export function baueEnterpriseMandant({ stichtag = QA_STICHTAG_STANDARD, rnd = m
   ];
 
   roh.anfragen = [
-    { id: "anf-e1", personId: klinikLeute[0].id, typ: "urlaub", von: "2027-02-01", bis: "2027-02-05", grund: "Synthetischer Urlaubsantrag Enterprise", status: "offen", erstellt: `${stichtag}T09:00:00.000Z` },
-    { id: "anf-e2", personId: indLeute[0].id, typ: "wunsch", datum: "2027-01-19", dienst: "F", grund: "Synthetischer Schichtwunsch Anlage", status: "offen", erstellt: `${stichtag}T09:05:00.000Z` },
+    { id: "anf-e1", personId: klinikLeute[0].id, typ: "abwesenheit", art: "urlaub", von: "2027-02-01", bis: "2027-02-05", text: "Synthetischer Urlaubsantrag Enterprise", status: "offen", erstellt: `${stichtag}T09:00:00.000Z` },
+    { id: "anf-e2", personId: indLeute[0].id, typ: "tausch", von: "2027-01-19", partnerId: indLeute[1].id, partnerAntwort: "offen", text: "Synthetischer Schichtwunsch Anlage", status: "offen", erstellt: `${stichtag}T09:05:00.000Z` },
   ];
   roh.nachrichten = [
     { id: "msg-e1", von: roh.personen[0].id, titel: "QA-Hinweis Enterprisebetrieb", text: "Alle 12 Branchenmodule sind aktiv und mit synthetischen Testdaten befüllt.", am: `${stichtag}T07:05:00.000Z` },

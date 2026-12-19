@@ -76,9 +76,18 @@ describe("W62 QA-Seed & isolierte Testumgebung", () => {
     expect(basis.personen.some((p) => p.kontobuchungen.length > 0)).toBe(true);
     expect(basis.schichtmodelle.length).toBeGreaterThanOrEqual(3);
     expect(Object.keys(basis.freigaben)).toContain("2026-12");
+    expect(basis.freigaben["2026-12"].stand).toBeTypeOf("number");
+    expect(basis.freigaben["2026-12"].zeit).toBeTruthy();
+    expect(basis.freigaben["2026-12"].durch).toBeTruthy();
     expect(Object.keys(basis.freigaben)).not.toContain("2027-01");
     expect(Object.keys(basis.abweichungen).some((k) => k.endsWith("|2027-01-15"))).toBe(true);
     expect(basis.anfragen.filter((a) => a.status === "offen").length).toBeGreaterThanOrEqual(3);
+    for (const a of [...basis.anfragen, ...enterprise.anfragen]) {
+      expect(["abwesenheit", "tausch", "einsatz"]).toContain(a.typ);
+      expect(a.von).toMatch(/^\d{4}-\d{2}-\d{2}$/);
+      if (a.typ === "abwesenheit") expect(a.bis).toMatch(/^\d{4}-\d{2}-\d{2}$/);
+      if (a.typ === "tausch") expect(a.partnerAntwort).toBeTruthy();
+    }
     expect(new Set(basis.abwesenheiten.map((a) => a.art)).size).toBeGreaterThanOrEqual(4);
     expect(basis.qaHinweis.preisversionVorbereitet).toBe("2026-12-19");
     expect(basis.qaHinweis.nettoMonatVorbereitet).toBe(79);
