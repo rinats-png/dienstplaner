@@ -163,6 +163,117 @@ describe("Rückfrage vor dem Schreiben", () => {
     expect(z.m).toBe(vorher);
   });
 
+  it("Entwurfsmodell: verzögerter Macrotask-Updater — Freigabe läuft erst nach Änderung", async () => {
+    const z = aufbau();
+    z.k.ref = { current: { session: { mandantId: z.m.id }, get mandanten() { return [z.m]; } } };
+    const zellen = E.einteilungenImZeitraum(z.k.sitz, z.m, "ma", "2026-12-20", "2026-12-22");
+    const reihenfolge = [];
+    const sofort = z.k.mUpd;
+    let freigabeAufrufe = 0;
+    z.k.mUpd = (f, t) => {
+      if (t === "Abwesenheit eingetragen") {
+        setTimeout(() => {
+          reihenfolge.push("davor");
+          sofort(f, t);
+        }, 25);
+        return;
+      }
+      freigabeAufrufe += 1;
+      reihenfolge.push("freigabe");
+      sofort(f, t);
+    };
+    const p = E.mitFreigabeSchreiben(z.k, (m) => ({ ...m, abwesenheiten: [{ id: "u" }] }), zellen, "Abwesenheit eingetragen", true);
+    await new Promise((ok) => setTimeout(ok, 5));
+    expect(reihenfolge).toEqual([]);
+    expect(z.m.abwesenheiten).toEqual([]);
+    expect(z.m.abweichungen["ma|2026-12-22"]).toBe("S");
+    await p;
+    expect(reihenfolge).toEqual(["davor", "freigabe"]);
+    expect(freigabeAufrufe).toBe(1);
+    expect(z.m.abwesenheiten).toEqual([{ id: "u" }]);
+    expect(z.m.protokoll[0].text).toBe("2 Einteilungen freigegeben");
+    expect(z.m.abweichungen["ma|2026-12-22"]).toBeUndefined();
+  });
+
+  it("Entwurfsmodell: Macrotask-Updater ohne Änderung oder ohne Stand (!s) — kein Senden, kein Hängen", async () => {
+    const z = aufbau();
+    z.k.ref = { current: { session: { mandantId: z.m.id }, get mandanten() { return [z.m]; } } };
+    const zellen = E.einteilungenImZeitraum(z.k.sitz, z.m, "ma", "2026-12-20", "2026-12-22");
+    const vorher = z.m;
+    let aufrufe = 0;
+    const sofort = z.k.mUpd;
+    z.k.mUpd = (f, t) => { aufrufe += 1; setTimeout(() => sofort(f, t), 20); };
+    expect(await E.mitFreigabeSchreiben(z.k, (m) => m, zellen, "Antrag entschieden", true)).toBeUndefined();
+    expect(aufrufe).toBe(1);
+    expect(z.m).toBe(vorher);
+
+    /* Updater bekommt falsy Mandant (!m) */
+    let davorGelaufen = false;
+    z.k.mUpd = (f) => { aufrufe += 1; setTimeout(() => f(null), 10); };
+    expect(await E.mitFreigabeSchreiben(z.k, (m) => { davorGelaufen = true; return m; }, zellen, "Abwesenheit eingetragen", true)).toBeUndefined();
+    expect(davorGelaufen).toBe(false);
+    expect(aufrufe).toBe(2);
+
+    /* Fehlender Sitzungsstand in ref (!s) */
+    z.k.ref = { current: null };
+    z.k.mUpd = () => { throw new Error("darf bei !s nicht aufgerufen werden"); };
+    expect(await E.mitFreigabeSchreiben(z.k, (m) => ({ ...m, abwesenheiten: [{ id: "u" }] }), zellen, "Abwesenheit eingetragen", true)).toBeUndefined();
+  });
+
+  it("Entwurfsmodell: Exception in davor wird nicht still verschluckt und blockiert keine Freigabe", async () => {
+    const z = aufbau();
+    z.k.ref = { current: { session: { mandantId: z.m.id }, get mandanten() { return [z.m]; } } };
+    const zellen = E.einteilungenImZeitraum(z.k.sitz, z.m, "ma", "2026-12-20", "2026-12-22");
+    const vorher = z.m;
+    const boom = new Error("kaputt");
+    expect(() => E.mitFreigabeSchreiben(z.k, () => { throw boom; }, zellen, "Abwesenheit eingetragen", true)).toThrow(boom);
+    expect(z.m).toBe(vorher);
+
+    let freigabe = 0;
+    const sofort = z.k.mUpd;
+    z.k.mUpd = (f, t) => {
+      if (t === "Abwesenheit eingetragen") { setTimeout(() => sofort(f, t), 10); return; }
+      freigabe += 1;
+      sofort(f, t);
+    };
+    await expect(E.mitFreigabeSchreiben(z.k, () => { throw boom; }, zellen, "Abwesenheit eingetragen", true)).rejects.toThrow(boom);
+    expect(freigabe).toBe(0);
+    expect(z.m).toBe(vorher);
+  });
+
+  it("Entwurfsmodell: StrictMode-Doppelaufruf des Updaters ist idempotent und verliert die Änderung nicht", async () => {
+    const z = aufbau();
+    z.k.ref = { current: { session: { mandantId: z.m.id }, get mandanten() { return [z.m]; } } };
+    const zellen = E.einteilungenImZeitraum(z.k.sitz, z.m, "ma", "2026-12-20", "2026-12-22");
+    const ausgang = z.m;
+    const ergebnisse = [];
+    let freigabeAufrufe = 0;
+    const sofort = z.k.mUpd;
+    z.k.mUpd = (f, t) => {
+      if (t === "Abwesenheit eingetragen") {
+        setTimeout(() => {
+          const r1 = f(ausgang);
+          const r2 = f(ausgang);
+          ergebnisse.push(r1, r2);
+          z.m = r2;
+          z.k.sitz.mandant = r2;
+          z.texte.push(t);
+        }, 15);
+        return;
+      }
+      freigabeAufrufe += 1;
+      sofort(f, t);
+    };
+    await E.mitFreigabeSchreiben(z.k, (m) => ({ ...m, abwesenheiten: [{ id: "u" }] }), zellen, "Abwesenheit eingetragen", true);
+    expect(ergebnisse).toHaveLength(2);
+    expect(ergebnisse[0]).not.toBe(ausgang);
+    expect(ergebnisse[1]).not.toBe(ausgang);
+    expect(freigabeAufrufe).toBe(1);
+    expect(z.m.abwesenheiten).toEqual([{ id: "u" }]);
+    expect(z.m.protokoll[0].text).toBe("2 Einteilungen freigegeben");
+    expect(z.m.abweichungen["ma|2026-12-22"]).toBeUndefined();
+  });
+
   it("die Warteschlange zeigt keine Frage eines anderen Betriebs", () => {
     const z = aufbau();
     z.akt.neueAbwesenheit("ma", "urlaub", "2026-12-20", "2026-12-22");

@@ -116,9 +116,51 @@ export function mitFreigabeSchreiben(k, davor, zellen, text, an = ENTWURFSMODELL
       (zahl) => (zahl ? `${anzahl(zahl)} freigegeben` : null)), null),
     { folge: () => true, titel: "Dienst freigeben" }, an);
   if (!davor) return zellenSenden();
-  /* Nur freigeben, wenn `davor` wirklich etwas geändert hat. Der Updater kann aufgeschoben laufen — dann erst danach. */
-  let gelaufen = false, geaendert = false;
-  k.mUpd((m) => { const n = davor(m); gelaufen = true; geaendert = n !== m; return n; }, text);
-  const weiter = () => (geaendert ? zellenSenden() : undefined);
-  return gelaufen ? weiter() : new Promise((ok) => setTimeout(ok, 0)).then(weiter);
+  /* Nur freigeben, wenn `davor` wirklich etwas geändert hat. Der Updater kann aufgeschoben laufen (und in React StrictMode doppelt) —
+     deshalb wird direkt im Updater genau einmal aufgelöst statt über setTimeout(0). */
+  if (k.ref && (!k.ref.current || !k.ref.current.session || !Array.isArray(k.ref.current.mandanten)
+    || !k.ref.current.mandanten.some((x) => x.id === k.ref.current.session.mandantId))) {
+    return undefined;
+  }
+  let aufgeloest = false;
+  let geaendert = false;
+  let hatFehler = false;
+  /** @type {any} */
+  let fehler;
+  /** @type {((g: boolean) => void) | null} */
+  let ok = null;
+  /** @type {((e: any) => void) | null} */
+  let fail = null;
+  const abschliessen = (g) => {
+    if (aufgeloest) return;
+    aufgeloest = true;
+    geaendert = g;
+    if (ok) ok(g);
+  };
+  const abbrechen = (e) => {
+    if (aufgeloest) return;
+    aufgeloest = true;
+    hatFehler = true;
+    fehler = e;
+    if (fail) fail(e);
+  };
+  k.mUpd((m) => {
+    if (!m) { abschliessen(false); return m; }
+    try {
+      const n = davor(m);
+      abschliessen(n !== m);
+      return n;
+    } catch (e) {
+      abbrechen(e);
+      return m;
+    }
+  }, text);
+  if (aufgeloest) {
+    if (hatFehler) throw fehler;
+    return geaendert ? zellenSenden() : undefined;
+  }
+  return new Promise((resolve, reject) => {
+    ok = resolve;
+    fail = reject;
+  }).then((g) => (g ? zellenSenden() : undefined));
 }
