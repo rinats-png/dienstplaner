@@ -3732,7 +3732,7 @@ export function genehmigungsStand(m, a) {
   const noetig = stufenFuer(m, a.art || a.typ);
   const erteilt = (a.freigaben || []).length;
   return { noetig, erteilt, offen: Math.max(0, noetig - erteilt), fertig: erteilt >= noetig,
-    naechste: erteilt === 0 ? "Schichtverantwortung oder Planung" : "Organisationsleitung" };
+    naechste: erteilt === 0 ? "Schichtverantwortung, Planung oder Organisationsleitung" : "Planung oder Organisationsleitung" };
 }
 /** Darf diese Person die nächste Stufe erteilen? */
 export function darfStufe(sitz, a, stand) {
