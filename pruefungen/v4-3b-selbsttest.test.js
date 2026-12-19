@@ -106,9 +106,12 @@ const ABLAUF = "src/ansichten/testablauf.jsx";
  *  (WINANSI mit „−“, PDF_ERSATZ für →/≥/≤, bauePDFOps/bauePDFSeiten, pdfUmbruch, mehrseitiges rechnungPDF, escHtml in rechnungHTML;
  *  exakt 9 Hex-Farben unverändert, mandantPaketkosten-Aufruf für g9-verkauf.test.js unverändert) mit src/lib/fachlogik.js abgeglichen.
  *  +91 Zeilen (7767 → 7858), zeilenMehr -6 → 85; Prüfsumme b5c66863… → 9a892d39….
+ *  Fünfzehnte bewusste Abweichung (W45-PARITAET-CLEANUP, 19.12.2026): rechnungPDF sichert rg.betreiber.anschrift mit
+ *  `|| ""` ab (2 Stellen), baueRechnung nutzt exportiertes rechnungsIdHash aus src/lib/fachlogik.js statt m.id.slice(-4).
+ *  Zeilenzahl unverändert (7858), zeilenMehr 85 bleibt; Prüfsumme 9a892d39… → 5a3f6a02….
  *  Die Datei bleibt byte-genau festgelegt: Prüfsumme der Datei mit diesen Änderungen. Jede weitere
  *  Änderung an der Datei macht die Prüfung rot, wie zuvor gegen die Basis. */
-const NACHTRAG_QS2 = { [PRUEF]: { sha256: "9a892d39675723f79e0bb18b7b17a2a2b59a40874403c03ada3c62eb5a260d0c", zeilenMehr: 85 } };
+const NACHTRAG_QS2 = { [PRUEF]: { sha256: "5a3f6a029f7e9346dd730575e4e502c4c6cd138fd26d959bf5a800dfe7342c33", zeilenMehr: 85 } };
 const erwartetSha = (fx, d) => (NACHTRAG_QS2[d] ? NACHTRAG_QS2[d].sha256 : fx.dateien[d].sha256);
 
 /** Feste Zuordnung je Stelle (Quelltextreihenfolge). alt = Radius vorher (px); keine feste Kante (Höhe aus Inhalt). */

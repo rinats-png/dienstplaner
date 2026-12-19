@@ -206,7 +206,7 @@ export function BetreiberDetail({ db, akt, mandantId, zurueck, ym = null }) {
                   borderBottom: `1px solid ${C.lineSoft}` }}>
                   <div style={{ flex: 1 }}>
                     <div style={{ fontSize: 13.5, fontWeight: 500, ...NUM }}>{r.nummer}</div>
-                    <div style={{ fontSize: 11.5, color: C.dimmer }}>{r.zeitraum} · {zahl(r.zugaenge)} Zugänge</div>
+                    <div style={{ fontSize: 11.5, color: C.dimmer }}>{r.zeitraum} · {zahl(r.personen)} Zugänge</div>
                   </div>
                   <span style={{ fontSize: 14, fontWeight: 600, ...NUM }}>{eur(r.brutto)}</span>
                   <Btn size="sm" onClick={() => akt.rechnungPDF(r)}>PDF</Btn>

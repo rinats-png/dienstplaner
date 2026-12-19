@@ -187,6 +187,16 @@ describe("F7: Dashboard und Ansichten", () => {
     expect(balken.length).toBeGreaterThan(0);
     expect(balken.every((w) => w === "0%")).toBe(true);
   });
+  it("W45 Wochenliste (Mobil): bei bedarfOffen ist der Besetzungsbalken 0% breit", async () => {
+    const { Monatsplan } = await import("../src/ansichten/monatsplan.jsx");
+    const m = betrieb("fehlt");
+    const daId = m.dienstarten[0].id;
+    m.abweichungen[`mitarbeiter|${FREITAG}`] = daId;
+    const html = renderToStaticMarkup(h(Monatsplan, { sitz: sitzFuer(m), ym: MONAT, setYm: () => {}, oeffneTag: () => {}, akt, schmal: true }));
+    const offenBalken = [...html.matchAll(/Bedarf nicht festgelegt<\/div><div style="[^"]*height:3px[^>]*><div style="width:([^;]+);/g)].map((x) => x[1]);
+    expect(offenBalken.length).toBeGreaterThan(0);
+    expect(offenBalken.every((w) => w === "0%")).toBe(true);
+  });
 });
 
 describe("F7: Intelligence (F6 besetzung_tag)", () => {

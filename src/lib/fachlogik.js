@@ -1397,7 +1397,7 @@ function intelligencePositionen(p) {
 }
 
 /** Deterministische 48-Bit-Kurzkennung (12 Hex-Zeichen) aus der vollen Mandanten-ID für eindeutige Rechnungsnummern. */
-function rechnungsIdHash(id) {
+export function rechnungsIdHash(id) {
   const s = String(id ?? "");
   let h1 = 0x811c9dc5;
   let h2 = 0x9e3779b9;
