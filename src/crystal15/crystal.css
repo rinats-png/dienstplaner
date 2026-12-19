@@ -1,0 +1,300 @@
+/* ==========================================================================
+   CRYSTAL 1.5 — Struktur der Glasflächen (Paket „Designsystem“, Pilot 2026-12-16)
+
+   NUR STRUKTUR: Diese Datei enthält keinen Farbwert (kein Hex, kein rgb()/hsl(), keine Farbnamen außer transparent,
+   currentColor und den Systemfarben der Medienabfrage forced-colors). Alle Farben, Verläufe und Schatten kommen als
+   Variablen --c15-… und --v4-… aus src/v4/tokens.js (V4_CRYSTAL, V4_FARBEN), erzeugt in src/v4/stil.js. Beide Varianten
+   (Crystal Light = Palette hell, Midnight Amber = Palette dunkel) laufen durch dieselben Regeln; es gibt keinen zweiten
+   CSS-Pfad. Die Modi (Erhöhter Kontrast, Dichte, weniger Bewegung, Systemmodi) wirken über Variablen (V4_MODI) und die
+   Abschnitte „Rückfälle“ unten. pruefungen/crystal15-designsystem.test.js sichert das.
+
+   Klassen (Liste der Namen in der lokalen Datei api-designsystem.md, nicht im Repository):
+     .c15-hintergrund  feststehender Seitenhintergrund (Grund hinter dem Glas)
+     .c15-glas         Glasfläche; Stufen --leicht, --stark; data-c15-reflex="1…8" legt die Lage der Reflexe fest
+     .c15-kopf         Fläche der Kopf- und Tableiste
+     .c15-knopf        Akzentknopf (Verlauf mit Kante)
+     .c15-squircle     kontinuierliche Rundung (corner-shape) mit border-radius als Rückfall
+     .c15-titel, .c15-zahl  Typografie
+   ========================================================================== */
+
+/* Seitenhintergrund: räumliche Trennung zwischen Hintergrund (fest) und Glas (davor). Die Grundfarbe bleibt der Rückfall. */
+.c15-hintergrund,
+html[data-v4-aktiv] body {
+  background-color: var(--v4-bg);
+  background-image: var(--c15-grund);
+  background-attachment: fixed;
+  background-repeat: no-repeat;
+  background-size: cover;
+}
+
+/* Glasfläche. Aufbau von oben nach unten: zwei dünne Lichtstreifen (Winkel und Lage je Variante), zwei Reflexe, dann die Glasfüllung
+   (Transparenzverlauf, siehe V4_CRYSTAL). Die Lage der Reflexe kommt aus
+   data-c15-reflex (deterministisch je Fläche, nicht zufällig); die Kante trägt ein 1-px-Ring als Lichtbrechung. */
+.c15-glas {
+  --c15-glasfuellung: var(--c15-glas);
+  position: relative;
+  isolation: isolate;
+  box-sizing: border-box;
+  min-width: 0;
+  color: var(--v4-text);
+  border: var(--c15-kantenbreite) solid var(--c15-licht);
+  border-radius: var(--c15-radius);
+  background-image:
+    linear-gradient(var(--c15-ra, 112deg), transparent calc(var(--c15-rp, 34%) - 0.7%), var(--c15-streifen) var(--c15-rp, 34%), transparent calc(var(--c15-rp, 34%) + 3%)),
+    linear-gradient(var(--c15-ra, 112deg), transparent calc(var(--c15-rq, 71%) - 0.4%), var(--c15-streifen) var(--c15-rq, 71%), transparent calc(var(--c15-rq, 71%) + 1.2%)),
+    radial-gradient(ellipse var(--c15-rb1, 128px) var(--c15-rh1, 70px) at var(--c15-rx1, 88%) var(--c15-ry1, 0%), var(--c15-glanz), transparent),
+    radial-gradient(ellipse var(--c15-rb2, 93px) var(--c15-rh2, 56px) at var(--c15-rx2, 0%) var(--c15-ry2, 98%), var(--c15-glanz-hell), transparent),
+    var(--c15-glasfuellung);
+  box-shadow: var(--c15-kante), var(--c15-tiefe);
+  -webkit-backdrop-filter: var(--c15-filter);
+  backdrop-filter: var(--c15-filter);
+}
+.c15-glas--leicht { --c15-glasfuellung: var(--c15-glas-leicht); }
+.c15-glas--stark { --c15-glasfuellung: var(--c15-glas-stark); }
+
+/* Lichtbrechung an der Außenkante: ein Ring aus dem Kantenverlauf, nur auf dem Rand sichtbar (Maske). */
+.c15-glas::before {
+  content: "";
+  position: absolute;
+  inset: calc(-1 * var(--c15-kantenbreite));
+  z-index: 1;
+  padding: var(--c15-kantenbreite);
+  border-radius: inherit;
+  background: var(--c15-kantenverlauf);
+  -webkit-mask: linear-gradient(currentColor 0 0) content-box, linear-gradient(currentColor 0 0);
+  -webkit-mask-composite: xor;
+  mask: linear-gradient(currentColor 0 0) content-box, linear-gradient(currentColor 0 0);
+  mask-composite: exclude;
+  pointer-events: none;
+}
+
+/* Reflexe: acht feste, ungleichmäßige Lagen (Mitte x/y in Prozent der Fläche, Größe in px). Dieselbe Fläche zeigt immer
+   dieselbe Lage (Auswahl über reflexNr in src/crystal15/reflex.js, Hash des Schlüssels). */
+.c15-glas[data-c15-reflex="1"] { --c15-rx1: 88%; --c15-ry1: 0%; --c15-rb1: 128px; --c15-rh1: 70px; --c15-rx2: 0%; --c15-ry2: 98%; --c15-rb2: 93px; --c15-rh2: 56px; --c15-ra: 112deg; --c15-rp: 34%; --c15-rq: 71%; }
+.c15-glas[data-c15-reflex="2"] { --c15-rx1: 14%; --c15-ry1: -2%; --c15-rb1: 110px; --c15-rh1: 60px; --c15-rx2: 96%; --c15-ry2: 90%; --c15-rb2: 140px; --c15-rh2: 80px; --c15-ra: 98deg; --c15-rp: 22%; --c15-rq: 63%; }
+.c15-glas[data-c15-reflex="3"] { --c15-rx1: 70%; --c15-ry1: 100%; --c15-rb1: 150px; --c15-rh1: 64px; --c15-rx2: 4%; --c15-ry2: 20%; --c15-rb2: 80px; --c15-rh2: 90px; --c15-ra: 124deg; --c15-rp: 46%; --c15-rq: 82%; }
+.c15-glas[data-c15-reflex="4"] { --c15-rx1: 100%; --c15-ry1: 38%; --c15-rb1: 90px; --c15-rh1: 110px; --c15-rx2: 30%; --c15-ry2: 104%; --c15-rb2: 120px; --c15-rh2: 54px; --c15-ra: 105deg; --c15-rp: 58%; --c15-rq: 27%; }
+.c15-glas[data-c15-reflex="5"] { --c15-rx1: 52%; --c15-ry1: -4%; --c15-rb1: 170px; --c15-rh1: 58px; --c15-rx2: 100%; --c15-ry2: 82%; --c15-rb2: 70px; --c15-rh2: 70px; --c15-ra: 131deg; --c15-rp: 29%; --c15-rq: 76%; }
+.c15-glas[data-c15-reflex="6"] { --c15-rx1: 8%; --c15-ry1: 6%; --c15-rb1: 100px; --c15-rh1: 100px; --c15-rx2: 78%; --c15-ry2: 96%; --c15-rb2: 130px; --c15-rh2: 60px; --c15-ra: 94deg; --c15-rp: 41%; --c15-rq: 88%; }
+.c15-glas[data-c15-reflex="7"] { --c15-rx1: 94%; --c15-ry1: 60%; --c15-rb1: 60px; --c15-rh1: 120px; --c15-rx2: 24%; --c15-ry2: 0%; --c15-rb2: 160px; --c15-rh2: 66px; --c15-ra: 118deg; --c15-rp: 67%; --c15-rq: 19%; }
+.c15-glas[data-c15-reflex="8"] { --c15-rx1: 36%; --c15-ry1: 100%; --c15-rb1: 140px; --c15-rh1: 74px; --c15-rx2: 100%; --c15-ry2: 8%; --c15-rb2: 96px; --c15-rh2: 84px; --c15-ra: 108deg; --c15-rp: 52%; --c15-rq: 91%; }
+
+/* Kopf- und Tableiste: eigene Fläche, Kante nur oben/unten durch den Aufrufer. */
+.c15-kopf {
+  background: var(--c15-kopf);
+  color: var(--v4-text);
+  -webkit-backdrop-filter: var(--c15-filter);
+  backdrop-filter: var(--c15-filter);
+}
+
+/* Akzentknopf: Verlauf aus V4_CRYSTAL.akzentFlaeche; Schrift --c15-knopf (Kontrast gegen jeden Stützpunkt geprüft). */
+.c15-knopf {
+  position: relative;
+  box-sizing: border-box;
+  min-height: var(--v4-ziel);
+  border: var(--c15-kantenbreite) solid var(--c15-licht);
+  border-radius: var(--v4-r-pille);
+  background: var(--c15-akzent-flaeche);
+  color: var(--c15-knopf);
+  box-shadow: var(--c15-kante), var(--c15-tiefe);
+  font-family: var(--v4-schrift);
+  cursor: pointer;
+}
+.c15-knopf:hover:not(:disabled) { filter: brightness(1.06); }
+.c15-knopf:disabled { cursor: not-allowed; filter: saturate(.4); }
+.c15-knopf:focus-visible { outline: var(--v4-fokus-breite) solid var(--v4-focus); outline-offset: var(--v4-fokus-abstand);
+  box-shadow: 0 0 0 var(--v4-fokus-abstand) var(--v4-focus-innen); }
+
+/* Durchgängige Crystal-1.5-Flächenschicht (Phase 2, Track 2A): zentrale Schicht ohne View-Änderungen.
+   Karten, Dialoge, Blätter und Toasts erhalten hochlesbares Glas (--c15-glas-stark); Eingabefelder und Tabellen
+   bleiben ausdrücklich opak. */
+:root[data-v4-app] .karte:not(.c15-glas),
+:root[data-v4-app] .kachel-karte:not(.c15-glas),
+:root[data-v4-app] .planer-panel:not(.c15-glas),
+:root .v4-karte:not(.c15-glas),
+:root[data-v4-app] .blatt,
+:root .v4-dialog,
+:root[data-v4-app] .toast {
+  background-color: transparent;
+  background-image: var(--c15-glas-stark);
+  border-color: var(--c15-licht);
+  box-shadow: var(--c15-kante), var(--c15-tiefe);
+  -webkit-backdrop-filter: var(--c15-filter);
+  backdrop-filter: var(--c15-filter);
+}
+
+/* Primärknöpfe in App und Einstieg: Crystal-1.5-Akzentverlauf mit Kante, Hover, Disabled und doppeltem Fokusring. */
+:root[data-v4-app] .btn-primary,
+:root[data-v4-app] .btn-ok,
+:root .v4-knopf-primaer {
+  background: var(--c15-akzent-flaeche);
+  color: var(--c15-knopf);
+  border-color: var(--c15-licht);
+  box-shadow: var(--c15-kante), var(--c15-tiefe);
+}
+:root[data-v4-app] .btn-primary:hover:not(:disabled),
+:root[data-v4-app] .btn-ok:hover:not(:disabled),
+:root .v4-knopf-primaer:hover:not(:disabled) {
+  background: var(--c15-akzent-flaeche);
+  color: var(--c15-knopf);
+  border-color: var(--c15-licht);
+  filter: brightness(1.06);
+}
+:root[data-v4-app] .btn-primary:disabled,
+:root[data-v4-app] .btn-ok:disabled,
+:root .v4-knopf-primaer:disabled {
+  background: var(--v4-flaeche-still);
+  background-image: none;
+  color: var(--v4-dim);
+  border-color: var(--v4-line);
+  opacity: 1;
+  box-shadow: none;
+  filter: none;
+  cursor: not-allowed;
+}
+:root[data-v4-app] .btn-primary:focus-visible,
+:root[data-v4-app] .btn-ok:focus-visible,
+:root .v4-knopf-primaer:focus-visible {
+  outline: var(--v4-fokus-breite) solid var(--v4-focus);
+  outline-offset: var(--v4-fokus-abstand);
+  box-shadow: 0 0 0 var(--v4-fokus-abstand) var(--v4-focus-innen);
+}
+
+/* Ruhige, opake Eingabefelder und dichte Tabellen (kein Glas, kein Durchscheinen). */
+:root[data-v4-app] .inp:not(:disabled),
+:root[data-v4-app] .sel:not(:disabled),
+:root[data-v4-app] textarea.inp:not(:disabled),
+:root .v4-feld-eingabe:not(:disabled) {
+  background-color: var(--v4-flaeche);
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
+}
+:root[data-v4-app] table,
+:root[data-v4-app] .plan-tabelle {
+  background-color: var(--v4-flaeche);
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
+}
+:root[data-v4-app] th {
+  background-color: var(--v4-flaeche-still);
+}
+
+/* Kontinuierliche Rundung: border-radius bleibt der Rückfall (und die Maske des Kantenrings erbt ihn). */
+@supports (corner-shape: squircle) {
+  .c15-glas, .c15-glas::before, .c15-knopf, .c15-squircle, :root[data-v4-app] .karte:not(.c15-glas), :root[data-v4-app] .kachel-karte:not(.c15-glas), :root[data-v4-app] .planer-panel:not(.c15-glas), :root .v4-karte:not(.c15-glas), :root[data-v4-app] .blatt, :root .v4-dialog, :root[data-v4-app] .toast, :root[data-v4-app] .btn-primary, :root[data-v4-app] .btn-ok, :root .v4-knopf-primaer { corner-shape: squircle; }
+}
+.c15-squircle { border-radius: var(--c15-radius); }
+
+/* Typografie */
+.c15-titel { letter-spacing: -.03em; text-wrap: balance; }
+.c15-zahl { font-variant-numeric: tabular-nums; }
+
+/* Rückfälle ------------------------------------------------------------------------------------------------------- */
+
+/* Persönlicher Kontrastmodus (Feldmodus): sofort opake Flächen ohne Weichzeichner und Schatten. */
+:root[data-v4-app] .sw-root.feldmodus .c15-glas,
+:root[data-v4-app] .sw-root.feldmodus .c15-kopf,
+:root[data-v4-app] .sw-root.feldmodus .karte:not(.c15-glas),
+:root[data-v4-app] .sw-root.feldmodus .kachel-karte:not(.c15-glas),
+:root[data-v4-app] .sw-root.feldmodus .planer-panel:not(.c15-glas),
+:root[data-v4-app] .sw-root.feldmodus .blatt,
+:root[data-v4-app] .sw-root.feldmodus .toast {
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
+  background-color: var(--v4-flaeche);
+  background-image: none;
+  border-color: var(--v4-line-stark);
+  box-shadow: none;
+}
+:root[data-v4-app] .sw-root.feldmodus .c15-hintergrund { background-image: none; }
+
+/* Browser ohne backdrop-filter: opake Fläche statt Glas (kein halbdurchsichtiger Text über unscharfem Grund). */
+@supports not ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
+  .c15-glas { --c15-glasfuellung: linear-gradient(var(--v4-glas-grund), var(--v4-glas-grund)); background-image: var(--c15-glasfuellung); }
+  .c15-kopf { background: var(--v4-glas-grund); }
+  :root[data-v4-app] .karte:not(.c15-glas),
+  :root[data-v4-app] .kachel-karte:not(.c15-glas),
+  :root[data-v4-app] .planer-panel:not(.c15-glas),
+  :root .v4-karte:not(.c15-glas),
+  :root[data-v4-app] .blatt,
+  :root .v4-dialog,
+  :root[data-v4-app] .toast { background-color: var(--v4-glas-grund); background-image: none; }
+}
+
+/* Reduzierte Transparenz (System): opak, ohne Weichzeichner und ohne Reflexe. */
+@media (prefers-reduced-transparency: reduce) {
+  .c15-glas { -webkit-backdrop-filter: none; backdrop-filter: none; background-image: linear-gradient(var(--v4-glas-grund), var(--v4-glas-grund)); }
+  .c15-kopf { -webkit-backdrop-filter: none; backdrop-filter: none; background: var(--v4-glas-grund); }
+  .c15-hintergrund, html[data-v4-aktiv] body { background-image: none; }
+  :root[data-v4-app] .karte:not(.c15-glas),
+  :root[data-v4-app] .kachel-karte:not(.c15-glas),
+  :root[data-v4-app] .planer-panel:not(.c15-glas),
+  :root .v4-karte:not(.c15-glas),
+  :root[data-v4-app] .blatt,
+  :root .v4-dialog,
+  :root[data-v4-app] .toast { -webkit-backdrop-filter: none; backdrop-filter: none; background-color: var(--v4-glas-grund); background-image: none; }
+}
+
+/* Erhöhter Kontrast (System): opak, ohne Weichzeichner und ohne Schatten. */
+@media (prefers-contrast: more) {
+  .c15-glas, .c15-kopf,
+  :root[data-v4-app] .karte:not(.c15-glas),
+  :root[data-v4-app] .kachel-karte:not(.c15-glas),
+  :root[data-v4-app] .planer-panel:not(.c15-glas),
+  :root .v4-karte:not(.c15-glas),
+  :root[data-v4-app] .blatt,
+  :root .v4-dialog,
+  :root[data-v4-app] .toast { -webkit-backdrop-filter: none; backdrop-filter: none; background-color: var(--v4-flaeche); background-image: none; border-color: var(--v4-line-stark); box-shadow: none; }
+  .c15-hintergrund, html[data-v4-aktiv] body { background-image: none; }
+}
+
+/* Windows-Kontrastfarben: Systemfarben, kein Glas, keine Kante aus Verläufen. */
+@media (forced-colors: active) {
+  .c15-glas, .c15-kopf,
+  :root[data-v4-app] .karte:not(.c15-glas),
+  :root[data-v4-app] .kachel-karte:not(.c15-glas),
+  :root[data-v4-app] .planer-panel:not(.c15-glas),
+  :root .v4-karte:not(.c15-glas),
+  :root[data-v4-app] .blatt,
+  :root .v4-dialog,
+  :root[data-v4-app] .toast { -webkit-backdrop-filter: none; backdrop-filter: none; background: Canvas; color: CanvasText; border-color: CanvasText; box-shadow: none; forced-color-adjust: auto; }
+  .c15-glas,
+  :root[data-v4-app] .karte:not(.c15-glas),
+  :root[data-v4-app] .kachel-karte:not(.c15-glas),
+  :root[data-v4-app] .planer-panel:not(.c15-glas),
+  :root .v4-karte:not(.c15-glas),
+  :root[data-v4-app] .blatt,
+  :root .v4-dialog,
+  :root[data-v4-app] .toast { background-image: none; }
+  .c15-glas::before { display: none; }
+  .c15-knopf,
+  :root[data-v4-app] .btn-primary,
+  :root[data-v4-app] .btn-ok,
+  :root .v4-knopf-primaer { background: ButtonFace; color: ButtonText; border-color: ButtonText; box-shadow: none; }
+  .c15-hintergrund, html[data-v4-aktiv] body { background-image: none; }
+}
+
+/* Druck: keine Glasfläche, keine Kante, keine Hintergrundgrafik. */
+@media print {
+  .c15-glas, .c15-kopf,
+  :root[data-v4-app] .karte:not(.c15-glas),
+  :root[data-v4-app] .kachel-karte:not(.c15-glas),
+  :root[data-v4-app] .planer-panel:not(.c15-glas),
+  :root .v4-karte:not(.c15-glas),
+  :root[data-v4-app] .blatt,
+  :root .v4-dialog,
+  :root[data-v4-app] .toast { -webkit-backdrop-filter: none; backdrop-filter: none; background: none; box-shadow: none; }
+  .c15-glas,
+  :root[data-v4-app] .karte:not(.c15-glas),
+  :root[data-v4-app] .kachel-karte:not(.c15-glas),
+  :root[data-v4-app] .planer-panel:not(.c15-glas),
+  :root .v4-karte:not(.c15-glas),
+  :root[data-v4-app] .blatt,
+  :root .v4-dialog,
+  :root[data-v4-app] .toast { background-image: none; }
+  .c15-glas::before { display: none; }
+  :root[data-v4-app] .btn-primary,
+  :root[data-v4-app] .btn-ok,
+  :root .v4-knopf-primaer { box-shadow: none; }
+  .c15-hintergrund, html[data-v4-aktiv] body { background: none; }
+}

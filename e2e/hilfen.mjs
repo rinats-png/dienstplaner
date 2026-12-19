@@ -119,10 +119,15 @@ export function zugangscode(rolle) {
 }
 const code = zugangscode;
 
-async function tourZu(page) {
+export async function tourZu(page) {
+  let geklickt = false;
   for (const zu of ['[aria-label="Tour schließen"]', 'button:has-text("Später")', 'button:has-text("Tour überspringen")']) {
     const t = page.locator(zu).first();
-    if (await t.count()) await t.click().catch(() => {});
+    if (await t.count()) { await t.click().catch(() => {}); geklickt = true; }
+  }
+  if (geklickt) {
+    await page.locator(".tourleiste").waitFor({ state: "detached", timeout: 5000 }).catch(() => {});
+    await page.waitForLoadState("networkidle", { timeout: 15000 }).catch(() => {});
   }
 }
 

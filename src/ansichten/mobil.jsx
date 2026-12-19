@@ -48,6 +48,7 @@ import { KrankmeldungenOffen } from "./krankmeldungen-offen.jsx";
 import { festEingeplant, FEST_EINGEPLANT_TEXT } from "./anheftungen.jsx";
 import { TelefonKopf, TelefonWoche, TelefonKacheln, naechsterDienst, heldOrt, pauseText, dauerText } from "../komponenten/telefon-heute.jsx";
 import { MehrListe } from "../komponenten/uebersichten-2.jsx";
+import { v4GlasGemerkt, v4GlasMerken, v4GlasAufloesen, v4GlasAnwenden } from "../v4/thema.js";
 import { KalenderAbo, kalenderAboErlaubt } from "../komponenten/kalender-abo.jsx";
 import { ZustellStatus } from "../komponenten/zustellstatus.jsx";
 import { MeineDaten, meineDatenErlaubt } from "../komponenten/meine-daten.jsx";
@@ -683,6 +684,15 @@ export function MMehr({ sitz, akt, oeffnen, aufRechner }) {
           <div style={{ marginTop: 10 }}>
             <Seg value={p.thema || "auto"} onChange={(v) => akt.setzeMeineEinstellung("thema", v)}
               options={[{ id: "hell", label: "Hell" }, { id: "dunkel", label: "Dunkel" }, { id: "auto", label: "Wie das Gerät" }]} />
+          </div>
+        </div>
+        <div style={{ padding: "15px 4px", borderBottom: `1px solid ${C.lineSoft}` }}>
+          <div style={{ fontSize: 15.5, fontWeight: 500 }}>Glasintensität</div>
+          <div style={{ fontSize: 13, color: C.dimmer, marginTop: 3, lineHeight: 1.4 }}>Legt fest, wie stark Glasflächen durchscheinen. Bei erhöhtem Kontrast oder reduzierter Transparenz bleiben Flächen deckend.</div>
+          <div style={{ marginTop: 10 }}>
+            <Seg value={v4GlasAufloesen(p.glasIntensitaet || v4GlasGemerkt())}
+              onChange={(v) => { v4GlasMerken(v); v4GlasAnwenden(v); akt.setzeMeineEinstellung("glasIntensitaet", v); }}
+              options={[{ id: "dezent", label: "Dezent" }, { id: "standard", label: "Standard" }, { id: "intensiv", label: "Intensiv" }]} />
           </div>
         </div>
         <MZeile links="Rundgang wiederholen" unten="Wie CENTRIC funktioniert, in fünf Schritten"

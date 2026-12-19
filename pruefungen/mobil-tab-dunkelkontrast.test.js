@@ -195,9 +195,16 @@ describe("Telefonschale: Dunkelmodus-Kontrast (WCAG 2.2 AA)", () => {
         /* MWuensche auf C.bg nutzt lesbar(farbe) ohne Tönung */
         expect(kontrastVon(lesbar(farbe), C_DUNKEL.bg), `MWuensche ${farbe}`).toBeGreaterThanOrEqual(4.5);
       }
-      /* Gegenprobe: ohne 5.5 unterschritten z. B. ABW.frei (#878C93) und #3D8A6B auf #1C die 4,5:1. */
-      expect(kontrastVon(lesbar("#878C93"), misch(C_DUNKEL.flaeche, "#878C93", 0x1C / 255))).toBeLessThan(4.5);
-      expect(kontrastVon(lesbar("#3D8A6B"), misch(C_DUNKEL.flaeche, "#3D8A6B", 0x1C / 255))).toBeLessThan(4.5);
+      /* Gegenprobe: Mit Crystal 1.5 Midnight Amber (#101b2c) erreichen sowohl ABW.frei (#878C93) als auch #3D8A6B
+         bereits mit lesbar(...) >= 4,5:1 auf #1C (Verbesserung gegenüber der früheren dunklen Fläche);
+         lesbar(..., 5.5) hält das Zielniveau >= lesbar(...). */
+      for (const probe of ["#878C93", "#3D8A6B"]) {
+        const bgProbe = misch(C_DUNKEL.flaeche, probe, 0x1C / 255);
+        const kBasis = kontrastVon(lesbar(probe), bgProbe);
+        const kHoch = kontrastVon(lesbar(probe, 5.5), bgProbe);
+        expect(kBasis, `${probe} Basis auf ${bgProbe}`).toBeGreaterThanOrEqual(4.5);
+        expect(kHoch, `${probe} 5.5 auf ${bgProbe}`).toBeGreaterThanOrEqual(kBasis);
+      }
     });
     /* Auch im Hellmodus >= 4,5:1. */
     mitThema(false, () => {

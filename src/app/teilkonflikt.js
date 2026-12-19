@@ -142,7 +142,7 @@ const eintragId = (feld, id) => `e:${feld}:${id}`;
 
 /** Persönliche Anzeigeeinstellungen einer Person (Teilmenge von EIGENE_PERSON und SELBST_FELDER des Servers; der
     Gleichlauftest erzwingt das). Getrennt benannt von Stammdaten; entschieden wird trotzdem nie still. */
-export const PERSOENLICHE_EINSTELLUNGEN = Object.freeze(["kontrastmodus", "feldmodus", "thema", "dichte", "tour",
+export const PERSOENLICHE_EINSTELLUNGEN = Object.freeze(["kontrastmodus", "feldmodus", "thema", "glasIntensitaet", "dichte", "tour",
   "einfuehrung", "handbuch", "startansicht", "wenigerBewegung"]);
 /** Persönliche Benachrichtigungseinstellungen (Weckruf, Hinweise): ebenfalls nur der Person selbst (SELBST_FELDER), getrennt
     von Stammdaten und Darstellung benannt. Zusammen mit PERSOENLICHE_EINSTELLUNGEN genau sicht.mjs EIGENE_EINSTELLUNGEN. */

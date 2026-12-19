@@ -130,7 +130,7 @@ export const BASIS_OHNE_PERSONENFELDER = Object.freeze([
   /* Zustellung, Push, Kalender */
   "zustellung", "pushSchluessel", "kalenderVerweis", "kalenderGeheim", "kalenderStand", "weckzeit", "benachrichtigung",
   /* Darstellung der Anwendung */
-  "kontrastmodus", "feldmodus", "thema", "dichte", "tour", "einfuehrung", "handbuch", "startansicht", "wenigerBewegung",
+  "kontrastmodus", "feldmodus", "thema", "glasIntensitaet", "dichte", "tour", "einfuehrung", "handbuch", "startansicht", "wenigerBewegung",
 ]);
 /**
  * Personenfelder, die nie an den Planer gehen und nie in die Planungsgrundlage einfließen (Betreiberentscheidung 29.11., Checkpoint 22:44:

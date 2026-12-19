@@ -18,9 +18,10 @@
    vorn und schickt die Verknüpfungsadresse; hier wird daraus die Ansicht — mit Navigation und Rechten wie beim Öffnen
    (src/verknuepfung.js), ohne Neuladen. Auf dem Telefon wechselt die Schale den Reiter (reiterMelden → mobil.jsx).
    ========================================================================== */
-import { useEffect, useRef } from "react";
+import { useEffect, useLayoutEffect, useRef } from "react";
 import { NAV_KUNDE, ansichtErlaubt } from "./navigation.js";
 import { zielAusNachricht, verknuepfungFuerKunde, reiterMelden } from "../verknuepfung.js";
+import { v4GlasGemerkt, v4GlasMerken, v4GlasAufloesen, v4GlasAnwenden } from "../v4/thema.js";
 
 export const WENIGER_BEWEGUNG_KLASSE = "weniger-bewegung";
 
@@ -64,6 +65,11 @@ export function wenigerBewegungSetzen(an, wurzel = typeof document !== "undefine
   wurzel.classList.toggle(WENIGER_BEWEGUNG_KLASSE, !!an);
 }
 
+/** Glasintensität am Wurzelelement setzen (ohne Dokument: nur Auflösung). */
+export function glasIntensitaetSetzen(stufe) {
+  return v4GlasAnwenden(stufe);
+}
+
 /**
  * In AppInnen vor dem Effekt der Manifest-Verknüpfungen aufrufen.
  * @param {any} sitz  Sitzung (mit person und mandant) oder null
@@ -98,4 +104,19 @@ export function usePersoenlicheWirkung(sitz, setView) {
     wenigerBewegungSetzen(an);
     return () => wenigerBewegungSetzen(false);
   }, [an]);
+  const personGlas = sitz && sitz.person ? sitz.person.glasIntensitaet : undefined;
+  const useGlasEffekt = typeof window !== "undefined" ? useLayoutEffect : useEffect;
+  useGlasEffekt(() => {
+    if (sitz && sitz.person) {
+      if (personGlas) {
+        const g = v4GlasAufloesen(personGlas);
+        v4GlasMerken(g);
+        glasIntensitaetSetzen(g);
+      } else {
+        glasIntensitaetSetzen(v4GlasGemerkt() || "standard");
+      }
+      return;
+    }
+    glasIntensitaetSetzen(v4GlasGemerkt() || "standard");
+  }, [sitz && !!sitz.person, personGlas]);
 }

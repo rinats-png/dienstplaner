@@ -3,6 +3,7 @@ import { createRoot } from "react-dom/client";
 import App from "./App.jsx";
 import * as SP from "./speicher.js";
 import "./schrift.css";
+import "./crystal15/index.js";
 import { C, dunkelAktiv } from "./farben.js";
 import { RechtFenster, RechtLeiste } from "./rechtstexte.jsx";
 import { Marke, Wortmarke } from "./marke.jsx";
@@ -17,7 +18,7 @@ import { ZweifaktorFeld, ZugangZweifaktor, anmeldeFaktorLage, fehlerNachEinricht
 import { CODEFELD } from "./lib/eingabefelder.js";
 import { useVerlustSperre } from "./verlustweg.jsx";
 import { halter as verlustHalter } from "./lib/verlustweg-halter.js";
-import { v4EinstiegAnwenden, v4EinstiegVerlassen, v4ThemaGemerkt, v4SystemthemaBeobachten } from "./v4/thema.js";
+import { v4EinstiegAnwenden, v4EinstiegVerlassen, v4ThemaGemerkt, v4SystemthemaBeobachten, v4GlasAnwenden } from "./v4/thema.js";
 import { sitzungsendeBeobachten, sitzungsendeHinweisAbholen, sitzungsendeKontoweg } from "./app/sitzungsende.js";
 
 /* Befund B-L4: der Hinweis nach dem Neuladen wegen Sitzungsende — einmal je Laden gelesen (nicht im Zustand, StrictMode). */
@@ -50,7 +51,7 @@ const ROLLENTEXT = {
 /* Rahmen der öffentlichen Seiten: Grund, Verlauf hinter der Titelzone (dieselben Tokens
    wie in der Anwendung; nur text und dim liegen darauf) und die Markenzeile. Die Klassen
    der Anwendung sind hier noch nicht geladen — alles läuft über Inline-Werte und C. */
-const SEITE = { minHeight: "100vh", position: "relative", isolation: "isolate", background: "var(--v4-bg)",
+const SEITE = { minHeight: "100vh", position: "relative", isolation: "isolate", backgroundColor: "var(--v4-bg)",
   padding: "5vh 20px 8vh", fontFamily: "'Instrument Sans', -apple-system, system-ui, sans-serif", color: "var(--v4-text)" };
 const VERLAUF = { position: "absolute", left: 0, right: 0, top: 0, height: 440, zIndex: -1,
   pointerEvents: "none",
@@ -58,6 +59,7 @@ const VERLAUF = { position: "absolute", left: 0, right: 0, top: 0, height: 440, 
     + " radial-gradient(ellipse 28% 44% at 82% 14%, var(--v4-verlauf-c), transparent 74%)" };
 const KARTE = { background: "var(--v4-flaeche)", border: "1px solid var(--v4-line)", borderRadius: "var(--v4-r-gross)",
   boxShadow: "var(--v4-schatten)" };
+const GLAS_KARTE = { borderStyle: "solid", borderWidth: 1, borderRadius: KARTE.borderRadius };
 const Markenzeile = () => (
   <div style={{ display: "flex", alignItems: "center", gap: 14, marginBottom: 36 }}>
     <Marke data-marke-ziel="" />
@@ -85,7 +87,7 @@ const Markenzeile = () => (
 /* V4: Erscheinungsbild des Einstiegs noch vor dem ersten Bild setzen (Startbild,
    Anmeldung, Registrierung, Fehlermeldungen). Wer schon angemeldet ist, bekommt
    gleich die Anwendung mit ihrem eigenen Thema. */
-if (!SP.angemeldet()) v4EinstiegAnwenden();
+if (!SP.angemeldet()) v4EinstiegAnwenden(); else v4GlasAnwenden();
 
 const schriftenBereit = (() => {
   try {
@@ -238,7 +240,7 @@ function Preise({ onZurueck, onStarten }) {
           <div style={{ display: "grid", gap: 8, marginTop: 12 }}>
             {standorte.map((n, i) => (
               <div key={i} style={{ display: "flex", alignItems: "center", gap: 8 }}>
-                <input type="number" min={0} value={n}
+                <input className="v4-feld-eingabe" type="number" min={0} value={n}
                   aria-label={`Personen an Standort ${i + 1}`}
                   onChange={(e) => aendereStandort(i, Number(e.target.value))}
                   style={{ width: 76, padding: "8px 10px", borderRadius: "var(--v4-r-klein)",
@@ -424,9 +426,9 @@ function Preise({ onZurueck, onStarten }) {
 
       {/* SELBSTSTART-1: Knopf und Zusage nur, wenn der Server den Selbststart anbietet (onStarten ist sonst null). */}
       {onStarten && (<>
-      <button onClick={onStarten}
+      <button className="v4-knopf-primaer" onClick={onStarten}
         style={{ width: "100%", padding: 15, fontSize: 15.5, fontWeight: 600, borderRadius: "var(--v4-r-pille)",
-          border: "none", background: C.accent, color: C.aufAkzent, fontFamily: "inherit",
+          borderStyle: "solid", borderWidth: 1, fontFamily: "inherit",
           cursor: "pointer", marginBottom: 14 }}>
         Betrieb anlegen und testen</button>
       <div style={{ fontSize: 12, color: C.dim, textAlign: "center", marginBottom: 24 }}>
@@ -514,7 +516,7 @@ function SelbstStarten({ onZurueck, onFertig }) {
           <div style={{ fontSize: 14.5, color: C.dim, lineHeight: 1.6, marginTop: 7 }}>{fertig.hinweis}</div>)}
       </div>
 
-      <div style={{ ...KARTE, padding: 24, marginBottom: 20 }}>
+      <div className="v4-karte" style={{ ...GLAS_KARTE, padding: 24, marginBottom: 20 }}>
         <div style={{ fontSize: 13.5, color: C.danger, lineHeight: 1.55, marginBottom: 18,
           fontWeight: 550 }}>
           Notier dir die Codes jetzt. Sie werden nur als Prüfsumme gespeichert
@@ -550,9 +552,9 @@ function SelbstStarten({ onZurueck, onFertig }) {
           : "Du hast keine E-Mail-Adresse angegeben: Melde dich, wenn es passt."}
       </div>
 
-      <button onClick={() => onFertig(fertig.zugaenge[0].code)}
+      <button className="v4-knopf-primaer" onClick={() => onFertig(fertig.zugaenge[0].code)}
         style={{ width: "100%", padding: 15, fontSize: 15.5, fontWeight: 600, borderRadius: "var(--v4-r-pille)",
-          border: "none", background: C.accent, color: C.aufAkzent, fontFamily: "inherit",
+          borderStyle: "solid", borderWidth: 1, fontFamily: "inherit",
           cursor: "pointer" }}>
         Mit der Organisationsleitung anmelden</button>
     </div>);
@@ -584,15 +586,15 @@ function SelbstStarten({ onZurueck, onFertig }) {
         <Hinweis F={C}><span data-selbststart-zu="">{modus === undefined ? "Wird geladen …"
           : "Der Selbststart ist derzeit nicht verfügbar. Zugang gibt es nur mit Zugangscode."}</span></Hinweis>
       ) : (
-      <div style={{ ...KARTE, padding: 26, display: "grid", gap: 20 }}>
+      <div className="v4-karte" style={{ ...GLAS_KARTE, padding: 26, display: "grid", gap: 20 }}>
         <div>
           <label htmlFor="betrieb-name" style={{ display: "block", fontSize: 12.5, fontWeight: 600,
             color: C.dim, marginBottom: 7 }}>Wie heißt dein Betrieb?</label>
-          <input id="betrieb-name" value={name} autoFocus onChange={(e) => setName(e.target.value)}
+          <input className="v4-feld-eingabe" id="betrieb-name" value={name} autoFocus onChange={(e) => setName(e.target.value)}
             placeholder="z. B. Nordwacht Sicherheitsdienste"
             style={{ width: "100%", padding: "13px 15px", fontSize: 16, borderRadius: "var(--v4-r-mittel)",
               border: `1px solid ${C.steuer}`, fontFamily: "inherit", boxSizing: "border-box",
-              background: C.bg, color: C.text }} />
+              color: C.text }} />
         </div>
 
         <div>
@@ -646,11 +648,11 @@ function SelbstStarten({ onZurueck, onFertig }) {
         <div>
           <label htmlFor="betrieb-email" style={{ display: "block", fontSize: 12.5, fontWeight: 600,
             color: C.dim, marginBottom: 7 }}>E-Mail (freiwillig)</label>
-          <input id="betrieb-email" type="email" value={email} onChange={(e) => setEmail(e.target.value)}
+          <input className="v4-feld-eingabe" id="betrieb-email" type="email" value={email} onChange={(e) => setEmail(e.target.value)}
             placeholder="damit wir dich erreichen können"
             style={{ width: "100%", padding: "13px 15px", fontSize: 16, borderRadius: "var(--v4-r-mittel)",
               border: `1px solid ${C.steuer}`, fontFamily: "inherit", boxSizing: "border-box",
-              background: C.bg, color: C.text }} />
+              color: C.text }} />
         </div>
 
         <EinwilligungFeld F={C} id="selbst-einwilligung" angenommen={angenommen}
@@ -661,11 +663,10 @@ function SelbstStarten({ onZurueck, onFertig }) {
             background: C.dangerLight, color: C.danger, fontSize: 13.5, lineHeight: 1.5 }}>
             {fehler}</div>)}
 
-        <button onClick={starten} disabled={!name.trim() || !branche || laeuft}
+        <button className="v4-knopf-primaer" onClick={starten} disabled={!name.trim() || !branche || laeuft}
           style={{ width: "100%", padding: 15, fontSize: 15.5, fontWeight: 600, borderRadius: "var(--v4-r-pille)",
-            border: "none", fontFamily: "inherit",
-            cursor: name.trim() && branche && !laeuft ? "pointer" : "default",
-            background: name.trim() && branche && !laeuft ? C.accent : C.lineStark, color: C.aufAkzent }}>
+            borderStyle: "solid", borderWidth: 1, fontFamily: "inherit",
+            cursor: name.trim() && branche && !laeuft ? "pointer" : "default" }}>
           {laeuft ? "Wird angelegt …" : "Betrieb anlegen"}</button>
 
         <div style={{ fontSize: 12, color: C.dim, textAlign: "center", lineHeight: 1.5 }}>
@@ -787,7 +788,7 @@ function Einstieg() {
   if (an && !verifizieren) return <><App />{EINLADUNG_BEIM_ANGEMELDETEN && <EinladungWaehrendAnmeldung F={C} />}</>;
 
   if (preise) return (
-    <div style={SEITE}>
+    <div className="c15-hintergrund" style={SEITE}>
       <div aria-hidden="true" style={VERLAUF} />
       <div style={{ width: "min(760px, 100%)", margin: "0 auto" }}>
         <Markenzeile />
@@ -798,7 +799,7 @@ function Einstieg() {
     </div>);
 
   if (selbst) return (
-    <div style={SEITE}>
+    <div className="c15-hintergrund" style={SEITE}>
       <div aria-hidden="true" style={VERLAUF} />
       <div style={{ width: "min(680px, 100%)", margin: "0 auto" }}>
         <Markenzeile />
@@ -816,7 +817,7 @@ function Einstieg() {
   }
 
   return (
-    <div style={SEITE}>
+    <div className="c15-hintergrund" style={SEITE}>
       <div aria-hidden="true" style={VERLAUF} />
       <main style={{ width: "min(680px, 100%)", margin: "0 auto" }}>
 
@@ -831,7 +832,7 @@ function Einstieg() {
             try { window.history.replaceState(null, "", "/"); } catch { /* egal */ }
             setVerifizieren(false); setKontoStart("anmelden"); }} />)
         ) : begruessung ? (
-          <div style={{ ...KARTE, padding: "48px 32px", textAlign: "center" }}>
+          <div className="v4-karte" style={{ ...GLAS_KARTE, padding: "48px 32px", textAlign: "center" }}>
             <div style={{ color: C.ok, marginBottom: 14, display: "flex", justifyContent: "center" }}><Icon n="kreis-haken" size={40} /></div>
             <div style={{ fontSize: 19, fontWeight: 640, marginBottom: 7 }}>{begruessung.name}</div>
             <div style={{ fontSize: 14.5, color: C.dim }}>
@@ -843,7 +844,7 @@ function Einstieg() {
 
           {/* ---------------------- Testzugänge ---------------------- */}
           {demos === null ? (
-            <div style={{ ...KARTE, padding: 28 }} aria-busy="true">
+            <div className="v4-karte" style={{ ...GLAS_KARTE, padding: 28 }} aria-busy="true">
               {[0, 1, 2].map((i) => (
                 <div key={i} style={{ height: 15, borderRadius: 6, background: C.bg, marginBottom: 12,
                   width: `${92 - i * 16}%` }} />))}
@@ -851,7 +852,7 @@ function Einstieg() {
           ) : demos.length > 0 && !mitCode ? (<>
             {/* Zuerst der eigene Betrieb, dann die fertigen Beispiele. Wer
                 selbst einrichten will, soll nicht erst durch eine Demoliste. */}
-            <div style={{ ...KARTE, border: `1px solid ${C.accent}`, padding: 26, marginBottom: 34 }}>
+            <div className="v4-karte" style={{ ...GLAS_KARTE, border: `1px solid ${C.accent}`, padding: 26, marginBottom: 34 }}>
               <h1 style={{ fontSize: 26, fontWeight: 300, letterSpacing: "-.04em",
                 margin: "0 0 10px" }}>Eigenen Betrieb anlegen</h1>
               <p style={{ fontSize: 14.5, color: C.dim, lineHeight: 1.6, margin: "0 0 18px" }}>
@@ -859,9 +860,9 @@ function Einstieg() {
                 in einer Viertelstunde steht deine erste Schichtfolge.
               </p>
               {selbstOffen ? (<>
-              <button onClick={() => setSelbst(true)}
+              <button className="v4-knopf-primaer" onClick={() => setSelbst(true)}
                 style={{ width: "100%", padding: 14, fontSize: 15.5, fontWeight: 600,
-                  borderRadius: "var(--v4-r-pille)", border: "none", background: C.accent, color: C.aufAkzent,
+                  borderRadius: "var(--v4-r-pille)", borderStyle: "solid", borderWidth: 1,
                   fontFamily: "inherit", cursor: "pointer" }}>
                 Selbst starten</button>
               <div style={{ fontSize: 12, color: C.dim, textAlign: "center", marginTop: 11 }}>
@@ -942,7 +943,7 @@ function Einstieg() {
           </>) : (<>
 
             {/* ------------------- Anmeldung mit Code ------------------- */}
-            <div style={{ ...KARTE, padding: 32, maxWidth: 430 }}>
+            <div className="v4-karte" style={{ ...GLAS_KARTE, padding: 32, maxWidth: 430 }}>
               <h1 style={{ fontSize: 26, fontWeight: 300, letterSpacing: "-.04em", margin: "0 0 10px" }}>
                 {betreiber ? "Betreiberkonsole" : "Anmelden"}</h1>
               <p style={{ fontSize: 14, color: C.dim, lineHeight: 1.6, margin: "0 0 24px" }}>
@@ -955,7 +956,7 @@ function Einstieg() {
                   {SITZUNGSENDE_BEIM_START}</p>)}
               <label htmlFor="code" style={{ display: "block", fontSize: 12.5, fontWeight: 600,
                 color: C.dim, marginBottom: 7 }}>Zugangscode</label>
-              <input id="code" {...CODEFELD} value={code} autoFocus autoCapitalize="characters"
+              <input className="v4-feld-eingabe" id="code" {...CODEFELD} value={code} autoFocus autoCapitalize="characters"
                 aria-describedby={SITZUNGSENDE_BEIM_START ? "sitzungsende-hinweis" : undefined}
                 onChange={(e) => setCode(e.target.value.toUpperCase())}
                 onKeyDown={(e) => e.key === "Enter" && !e.nativeEvent.isComposing && e.keyCode !== 229 && senden()}
@@ -963,7 +964,7 @@ function Einstieg() {
                 style={{ width: "100%", padding: "13px 15px", fontSize: 17, borderRadius: "var(--v4-r-mittel)",
                   border: `1px solid ${fehler ? C.danger : C.line}`, fontFamily: "inherit",
                   letterSpacing: ".06em", fontVariantNumeric: "tabular-nums", boxSizing: "border-box",
-                  background: C.bg, color: C.text }} />
+                  color: C.text }} />
               {zfNoetig && <ZweifaktorFeld wert={zfCode} setWert={setZfCode} senden={senden} F={C} />}
               {zfNoetig && !betreiber && (
                 <button type="button" onClick={() => { setZfVerwalten(true); if (!verlustSperre) setZfVerlust((n) => n + 1); }}
@@ -975,11 +976,10 @@ function Einstieg() {
                 <div role="alert" style={{ display: "flex", gap: 8, marginTop: 10, fontSize: 13,
                   color: C.danger, lineHeight: 1.45 }}>
                   <span style={{ display: "flex", flexShrink: 0, marginTop: 1 }}><Icon n="warnung" size={16} /></span><span>{fehler}</span></div>)}
-              <button onClick={senden} disabled={!code.trim() || laeuft}
+              <button className="v4-knopf-primaer" onClick={senden} disabled={!code.trim() || laeuft}
                 style={{ width: "100%", marginTop: 22, padding: 14, fontSize: 15, fontWeight: 600,
-                  borderRadius: "var(--v4-r-pille)", border: "none", fontFamily: "inherit",
-                  cursor: code.trim() && !laeuft ? "pointer" : "default",
-                  background: code.trim() && !laeuft ? C.accent : C.lineStark, color: C.aufAkzent }}>
+                  borderRadius: "var(--v4-r-pille)", borderStyle: "solid", borderWidth: 1, fontFamily: "inherit",
+                  cursor: code.trim() && !laeuft ? "pointer" : "default" }}>
                 {laeuft ? "Wird geprüft …" : "Anmelden"}</button>
 
               {/* Ohne dieses Häkchen endet der Zugang mit dem Schließen des

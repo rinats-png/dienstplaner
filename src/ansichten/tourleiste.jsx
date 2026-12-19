@@ -232,7 +232,7 @@ export function TourLeiste({ sitz, akt, gehZu }) {
           <label style={{ display: "flex", alignItems: "center", gap: 8, fontSize: 12.5, minHeight: 24,
             color: C.dim, cursor: "pointer" }}>
             <input type="checkbox" onChange={(e) => { if (e.target.checked) akt.tourSchliessen(true); }}
-              style={{ width: 16, height: 16, accentColor: C.accent, cursor: "pointer" }} />
+              style={{ width: 24, height: 24, accentColor: C.accent, cursor: "pointer" }} />
             Nächstes Mal nicht mehr anzeigen
           </label>
         </div>

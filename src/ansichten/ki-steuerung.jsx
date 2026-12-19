@@ -76,7 +76,7 @@ const wer = (s, m = null) => {
   const r = s.vonRolle && Object.hasOwn(ROLLENNAME, s.vonRolle) ? ` (${ROLLENNAME[s.vonRolle]})` : "";
   return vertretungText(`${KI_STEUERUNG_TEXTE.geaendert} ${d}${r}`, m);   // W203 (A-6): Rollenname der Vertretung
 };
-const ZIEL = { minWidth: 24, minHeight: 24 };
+const ZIEL = { minWidth: 24, minHeight: 24, maxWidth: "100%", whiteSpace: "normal", textAlign: "center", paddingTop: 8, paddingBottom: 8 };
 
 /**
  * @param {{ sitz: any, akt: any, prozess?: string }} p

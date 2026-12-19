@@ -31,7 +31,7 @@ describe("Dichte", () => {
     expect(app).toContain('akt.setzeMeineEinstellung("dichte", an ? "kompakt" : "komfortabel")');
   });
   it("die Klasse dicht hängt am Zustand", () => {
-    expect(app).toContain('`sw-root${dicht ? " dicht" : ""}');
+    expect(app).toContain('`sw-root c15-hintergrund${dicht ? " dicht" : ""}');
   });
 });
 

@@ -24,7 +24,7 @@ import { BASIS_OHNE_PERSONENFELDER, PLANER_PERSONENFELDER, PLANER_NIE_PERSONENFE
 const kopie = (x) => JSON.parse(JSON.stringify(x));
 /** Werte je Person unterscheidbar, damit jede Sonde genau eine Person meint. */
 const einstellungen = (pid) => ({
-  kontrastmodus: `K-${pid}`, feldmodus: `F-${pid}`, thema: `T-${pid}`, dichte: `D-${pid}`, tour: { schritt: `TOUR-${pid}` },
+  kontrastmodus: `K-${pid}`, feldmodus: `F-${pid}`, thema: `T-${pid}`, glasIntensitaet: `G-${pid}`, dichte: `D-${pid}`, tour: { schritt: `TOUR-${pid}` },
   einfuehrung: { schritt: `EINF-${pid}` }, handbuch: [`HB-${pid}`], startansicht: `S-${pid}`, wenigerBewegung: `W-${pid}`,
   weckzeit: { aktiv: `WECK-${pid}` }, benachrichtigung: { briefingZeit: `BN-${pid}` },
 });
@@ -61,7 +61,7 @@ const gesetzt = (p) => EIGENE_EINSTELLUNGEN.filter((f) => hat(p, f));
 
 describe("Katalog und Gleichlauf", () => {
   it("EIGENE_EINSTELLUNGEN: genau die persönlichen Anzeige- und Benachrichtigungseinstellungen, alle in PERSONENFELDER", () => {
-    expect([...EIGENE_EINSTELLUNGEN].sort()).toEqual(["benachrichtigung", "dichte", "einfuehrung", "feldmodus", "handbuch",
+    expect([...EIGENE_EINSTELLUNGEN].sort()).toEqual(["benachrichtigung", "dichte", "einfuehrung", "feldmodus", "glasIntensitaet", "handbuch",
       "kontrastmodus", "startansicht", "thema", "tour", "weckzeit", "wenigerBewegung"]);
     for (const f of EIGENE_EINSTELLUNGEN) expect(PERSONENFELDER, f).toContain(f);
   });
@@ -144,7 +144,7 @@ describe("Schreiben je Rolle", () => {
       const g = bestand();
       const s = ROLLEN[name];
       const sicht = kopie(bestandFuerRolle(g, s));
-      setzen(sicht, "a1", { thema: "ANGRIFF", wenigerBewegung: "ANGRIFF", weckzeit: { aktiv: "ANGRIFF" }, benachrichtigung: { push: "ANGRIFF" } });
+      setzen(sicht, "a1", { thema: "ANGRIFF", glasIntensitaet: "ANGRIFF", wenigerBewegung: "ANGRIFF", weckzeit: { aktiv: "ANGRIFF" }, benachrichtigung: { push: "ANGRIFF" } });
       const e = zusammenfuehren(g, sicht, s);
       if (e && e.verweigert) return;
       expect(JSON.stringify(e), name).not.toMatch(/ANGRIFF/);

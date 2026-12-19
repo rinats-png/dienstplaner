@@ -104,7 +104,7 @@ const B1 = () => person("b1", "mitarbeiter", "e2", {
   beschaeftigungsmodell: M("MODELL-B1"), stundenGrenzeMonat: M("MONATSGRENZE-B1"),
   /* IMP-6 Teil 2: Zuordnungen zu Schichtmodellen (Kennungen als Marker). */
   schichtmodellZuordnungen: [{ id: "z1", modellId: "sm1", gueltigAb: "2026-01-01", gueltigBis: null, geaendertVon: M("SMZ-VON-B1") }],
-  ...Object.fromEntries(["weckzeit", "benachrichtigung", "thema", "dichte", "kontrastmodus", "feldmodus", "tour",
+  ...Object.fromEntries(["weckzeit", "benachrichtigung", "thema", "glasIntensitaet", "dichte", "kontrastmodus", "feldmodus", "tour",
     "einfuehrung", "handbuch", "startansicht", "wenigerBewegung"].map((f) => [f, M(`EINSTELLUNG-${f}-B1`)])),
 });
 /* a1 im Bereich der Schichtverantwortung (e1): echte Schutzmerkmale, aus denen Einsatzregeln entstehen. */
@@ -391,8 +391,8 @@ const ZEILEN = {
   "Zuschläge an der Person (`personen[].zuschlaege`) — fachliche Entscheidung offen (Lohnbestandteil?); nicht die Zuschlagsregeln des Betriebs (`zuschlaege` am Betrieb; schreiben nur mit `org.edit`, sonst 403 — `pruefungen/client-sperren-server.test.js`)": { sonden: [mk("ZUSCHLAG-B1")] },
   "Verwaltungsangaben zur Person (`nachweise`, `urlaubshinweis`, `neuerZugang`, `anonymSeit`, `s34aRuht`)": {
     sonden: [mk("NACHWEISE-B1"), mk("URLAUBSHINWEIS-B1"), mk("NEUERZUGANG-B1"), mk("ANONYMSEIT-B1"), mk("S34ARUHT-B1")] },
-  "Einstellungen der Anwendung an der Person (`weckzeit`, `benachrichtigung`, `thema`, `dichte`, `kontrastmodus`, `feldmodus`, `tour`, `einfuehrung`, `handbuch`, `startansicht`, `wenigerBewegung`)": {
-    sonden: [mk("EINSTELLUNG-weckzeit-B1"), mk("EINSTELLUNG-wenigerBewegung-B1")] },
+  "Einstellungen der Anwendung an der Person (`weckzeit`, `benachrichtigung`, `thema`, `glasIntensitaet`, `dichte`, `kontrastmodus`, `feldmodus`, `tour`, `einfuehrung`, `handbuch`, `startansicht`, `wenigerBewegung`)": {
+    sonden: [mk("EINSTELLUNG-weckzeit-B1"), mk("EINSTELLUNG-glasIntensitaet-B1"), mk("EINSTELLUNG-wenigerBewegung-B1")] },
   "Zeiterfassung (fremd; Grund)": { sonden: [mk("ERF-ZEIT-B1"), mk("ERF-GRUND-B1")] },
   "Stempeldaten, Ortsurteil (seit Geo V1 `geoStart`/`geoEnde`: Status, gerundete Entfernung, Genauigkeit, Referenzstandort; nie Koordinaten)": {
     sonden: [mk("ORTSURTEIL-B1"), mk("GEO-B1")] },
@@ -736,8 +736,8 @@ const FELD_ZEILE = {
   "Zuschläge an der Person (`personen[].zuschlaege`) — fachliche Entscheidung offen (Lohnbestandteil?); nicht die Zuschlagsregeln des Betriebs (`zuschlaege` am Betrieb; schreiben nur mit `org.edit`, sonst 403 — `pruefungen/client-sperren-server.test.js`)": ["zuschlaege"],
   "Verwaltungsangaben zur Person (`nachweise`, `urlaubshinweis`, `neuerZugang`, `anonymSeit`, `s34aRuht`)":
     ["nachweise", "urlaubshinweis", "neuerZugang", "anonymSeit", "s34aRuht"],
-  "Einstellungen der Anwendung an der Person (`weckzeit`, `benachrichtigung`, `thema`, `dichte`, `kontrastmodus`, `feldmodus`, `tour`, `einfuehrung`, `handbuch`, `startansicht`, `wenigerBewegung`)":
-    ["weckzeit", "benachrichtigung", "thema", "dichte", "kontrastmodus", "feldmodus", "tour", "einfuehrung", "handbuch",
+  "Einstellungen der Anwendung an der Person (`weckzeit`, `benachrichtigung`, `thema`, `glasIntensitaet`, `dichte`, `kontrastmodus`, `feldmodus`, `tour`, `einfuehrung`, `handbuch`, `startansicht`, `wenigerBewegung`)":
+    ["weckzeit", "benachrichtigung", "thema", "glasIntensitaet", "dichte", "kontrastmodus", "feldmodus", "tour", "einfuehrung", "handbuch",
       "startansicht", "wenigerBewegung"],
   "Personennotizen (`notizen` „person|…\"; Notiz der Leitung `notiz` an der Person)": ["notiz", "notizen"],
   "Kalendergeheimnis, -verweis, -stand": ["kalenderGeheim", "kalenderVerweis", "kalenderStand"],
@@ -870,7 +870,7 @@ describe("RECHTEMATRIX.md, Fußnoten", () => {
     expect(sichten.MA.betrieb.sichtIstDaten).toEqual({ umfang: "eigene", person: "m0" });
   });
   it("³³ persönliche Einstellungen: an fremden Personen nur in der Vollausgabe mit Sicherungsschlüssel; die eigene Person sieht ihre in jeder Rolle", () => {
-    const felder = ["weckzeit", "benachrichtigung", "thema", "dichte", "kontrastmodus", "feldmodus", "tour", "einfuehrung", "handbuch",
+    const felder = ["weckzeit", "benachrichtigung", "thema", "glasIntensitaet", "dichte", "kontrastmodus", "feldmodus", "tour", "einfuehrung", "handbuch",
       "startansicht", "wenigerBewegung"];
     for (const k of ["MA", "BR", "SV", "PL", "LT", "KU", "BT", "VA-LT"])
       for (const f of felder) expect(mk(`EINSTELLUNG-${f}-B1`)(sichten[k]), `${k} b1.${f}`).toBe(false);

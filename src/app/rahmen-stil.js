@@ -78,6 +78,116 @@ html:has(.m-tabs){scroll-padding-bottom:calc(100px + env(safe-area-inset-bottom)
    Fokusziel mit diesem Abstand ins Bild (gemessen: Planzellen im Personaleinsatz bei 320/390 px, „Monatsplan öffnen“ bei 1440 px). */
 html:has(.kopfblock){scroll-padding-top:calc(var(--kopf-hoehe) + var(--unter-hoehe) + 12px);}
 
+/* ============================ Crystal 1.5: Schale ============================
+   Nur Struktur und Variablen (--c15-…, --v4-…, --sl-…); kein Farbwert. Beide Varianten (Crystal Light = hell, Midnight
+   Amber = dunkel) laufen durch dieselben Regeln. */
+
+/* Hintergrund: der feste Crystal-Grund hinter dem Glas ersetzt den Verlauf der Titelzone. Die Regeln stehen hier, weil
+   .sw-root (App.jsx) background als Kurzschreibweise setzt und die Klasse allein es nicht überstimmt. */
+.sw-root.c15-hintergrund{background-color:var(--v4-bg); background-image:var(--c15-grund); background-attachment:fixed;
+  background-repeat:no-repeat; background-size:cover;}
+.c15-hintergrund .inhalt::before, .c15-hintergrund .m-schale::before{display:none;}
+/* Erhöhter Kontrast, reduzierte Transparenz, Windows-Kontrastfarben, Druck: ruhiger Grund ohne Bild. */
+.sw-root.c15-hintergrund.feldmodus{background-image:none;}
+@media (prefers-reduced-transparency: reduce), (prefers-contrast: more){ .sw-root.c15-hintergrund{background-image:none;} }
+@media (forced-colors: active){ .sw-root.c15-hintergrund{background-image:none; background-color:Canvas;} }
+@media print{ .sw-root.c15-hintergrund{background:none;} }
+
+/* Kopf- und Tableisten: Crystal-Fläche (--c15-kopf) und -Weichzeichner statt des alten Glases. Der Kopf bleibt am Seitenanfang
+   durchsichtig und trägt das Glas erst beim Scrollen (gestalt/stil.js, W110); die Farbe dafür liefert --c-kopf-grund. */
+.kopfblock, .m-tabs, .tabbar, .m-kopf{--c-kopf-grund:var(--c15-kopf);}
+.kopfblock.c15-kopf, .m-tabs, .tabbar, .m-kopf{-webkit-backdrop-filter:var(--c15-filter); backdrop-filter:var(--c15-filter);}
+/* Opake Rückfälle: Erhöhter Kontrast (feldmodus), reduzierte Transparenz, mehr Kontrast, Windows-Kontrastfarben, kein backdrop-filter. */
+.feldmodus .kopfblock, .feldmodus .m-tabs, .feldmodus .tabbar, .feldmodus .m-kopf{--c-kopf-grund:var(--v4-bg);
+  -webkit-backdrop-filter:none; backdrop-filter:none;}
+@media (prefers-reduced-transparency: reduce), (prefers-contrast: more){
+  .kopfblock, .m-tabs, .tabbar, .m-kopf{--c-kopf-grund:var(--v4-glas-grund); -webkit-backdrop-filter:none; backdrop-filter:none;}
+}
+@media (forced-colors: active){
+  .kopfblock, .m-tabs, .tabbar, .m-kopf{--c-kopf-grund:Canvas; -webkit-backdrop-filter:none; backdrop-filter:none;}
+  .kopfblock{border-bottom:1px solid CanvasText;}
+}
+@supports not ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))){
+  .kopfblock, .m-tabs, .tabbar, .m-kopf{--c-kopf-grund:var(--v4-glas-grund);}
+}
+
+/* Die Marke (C mit Punkt, marke.jsx): In der Seitenleiste (dunkel in beiden Varianten) trägt sie einen feinen Rand (kante),
+   damit sich das dunkle Quadrat abhebt (ohne Rand 1,2:1 gegen die Leiste). In der Kopfzeile braucht es ihn nicht: hell steht
+   das dunkle Quadrat auf hellem Grund, dunkel zeigt der Seitenkopf das helle Quadrat mit dunklem C (start-stil.js, E-12).
+   Die Markenfarben und die Form bleiben fest; der Rand folgt der Form im SVG. */
+.marke-ring{fill:none; stroke:var(--marke-kante, transparent); stroke-width:4;}
+.seitenleiste{--marke-kante:var(--sl-schrift-leise);}
+
+/* Tastaturfokus der Schale: eigenständig erkennbar, nicht nur über die Akzentfarbe. Doppelring: außen der Fokusring (Breite
+   und Abstand aus V4_FOKUS, Farbe --v4-focus bzw. --v4-akzent-auf-dunkel), im Abstand ein innerer Ring in Schrift- bzw.
+   Leistenschriftfarbe. Einer der beiden Ringe hebt sich von jeder Fläche durch Helligkeit ab, auch ohne Farbwahrnehmung. */
+.kopfblock :focus-visible, .m-tabs :focus-visible, .tabbar :focus-visible, .m-kopf :focus-visible{
+  box-shadow:0 0 0 var(--v4-fokus-abstand) var(--v4-text);}
+.seitenleiste :focus-visible{box-shadow:0 0 0 var(--v4-fokus-abstand) var(--sl-schrift);}
+@media (forced-colors: active){
+  .kopfblock :focus-visible, .m-tabs :focus-visible, .tabbar :focus-visible, .m-kopf :focus-visible, .seitenleiste :focus-visible{
+    box-shadow:none; outline:var(--v4-fokus-breite) solid Highlight;}
+}
+
+/* --------------------------- Seitenleiste fest --------------------------- */
+/* Ab 1025 px steht die Seitenleiste fest links (Bereiche, einmal; die Ansichten stehen in der Unterleiste der Kopfzeile).
+   Der Knopf der Kopfzeile klappt sie ein (72 px, nur Symbole) und aus (--sidebar-breite). Darunter bleibt sie die
+   Schublade (App.jsx, ui/geraete.js). Der Zustand liegt nur auf diesem Gerät (app/leistenzustand.js). */
+@media (min-width: 1025px){
+  .sw-root{--leiste-b:var(--sidebar-breite); --leiste-rand:12px;}
+  .sw-root.leiste-zu{--leiste-b:72px;}
+  html[data-v4-app] .sw-root .seitenleiste{display:flex; top:var(--leiste-rand); left:var(--leiste-rand); bottom:var(--leiste-rand);
+    width:var(--leiste-b); border:var(--c15-kantenbreite) solid var(--v4-glas-rand); border-radius:var(--rahmen-r-kachel);
+    box-shadow:var(--c15-kante), var(--c15-tiefe); overflow:hidden;
+    transition:width .2s var(--v4-kurve), transform .24s cubic-bezier(.4,0,.2,1), visibility 0s;}
+  .sw-root .inhalt{margin-left:calc(var(--leiste-b) + 2 * var(--leiste-rand)); transition:margin-left .2s var(--v4-kurve);}
+  /* Fokusmodus: Navigation ganz weg, auch aus Tastaturreihenfolge und Vorlesesoftware. */
+  .sw-root.fokus .inhalt{margin-left:0;}
+  .sw-root.fokus .seitenleiste{transform:translateX(calc(-100% - 2 * var(--leiste-rand))); visibility:hidden;
+    transition:transform .24s cubic-bezier(.4,0,.2,1), visibility 0s linear .24s;}
+  .sw-root.fokus .leiste-knopf{display:none;}
+  .seitenleiste .snav{padding:14px 12px 20px;}
+  .seitenleiste .bereiche{display:flex; flex-direction:column; align-items:stretch; gap:4px; padding:0; border:0; background:transparent;
+    box-shadow:none; overflow:visible;}
+  /* Farben und Fläche der Einträge wie .slink (Schublade): Schrift auf der dunklen Leiste >= 4,5:1, Fokusring >= 3:1
+     (pruefungen/v4-app-stil.test.js, V4-2c, beide Layouts). */
+  html[data-v4-app] .seitenleiste .bereiche .bpille{width:100%; min-height:44px; height:auto; padding:6px 14px; gap:12px;
+    justify-content:flex-start; position:relative; font-size:var(--schrift); font-weight:500; color:var(--sl-schrift-leise);
+    background:transparent; text-align:left; white-space:normal;}
+  html[data-v4-app] .seitenleiste .bereiche .bpille:hover{background:var(--sl-hover); color:var(--sl-schrift);}
+  html[data-v4-app] .seitenleiste .bereiche .bpille[aria-current="page"]{background:var(--sl-an); color:var(--sl-schrift); font-weight:620;}
+  html[data-v4-app] .seitenleiste .bereiche .bpille:focus-visible{outline-color:var(--v4-akzent-auf-dunkel);}
+  /* Form und Übergang getrennt von den Querschnittsklassen (.bpille bekommt hier weder Radius noch Übergang). */
+  .seitenleiste .bereiche > button{border-radius:var(--v4-r-mittel); transition:background .14s, color .14s;}
+  .seitenleiste .bereiche > button[aria-current="page"]::before{content:""; position:absolute; left:0; top:9px; bottom:9px; width:3px;
+    border-radius:var(--v4-r-pille); background:var(--v4-akzent-auf-dunkel);}
+  html[data-v4-app] .dicht .seitenleiste .bereiche .bpille{min-height:38px;}
+  .seitenleiste .bereiche .bpille .bzahl{margin-left:auto; background:var(--sl-zahl); color:var(--sl-schrift);}
+  .seitenleiste .bereiche .bpille .bzahl.warn{background:var(--v4-danger); color:var(--v4-flaeche);}
+
+  /* Eingeklappt: nur Symbole. Der Name bleibt als unsichtbarer Text (zugänglicher Name) und als Tooltip (title). */
+  .leiste-zu .seitenleiste .marke{padding:20px 0 16px; justify-content:center;}
+  .leiste-zu .seitenleiste .marke-text, .leiste-zu .seitenleiste .sfuss-name{display:none;}
+  .leiste-zu .seitenleiste .snav{padding:14px 11px 20px;}
+  html[data-v4-app] .leiste-zu .seitenleiste .bereiche .bpille{width:48px; min-height:48px; padding:0; justify-content:center; margin:0 auto;}
+  .leiste-zu .seitenleiste .bereiche .bpille .bname{position:absolute; width:1px; height:1px; padding:0; margin:-1px; overflow:hidden;
+    clip:rect(0,0,0,0); white-space:nowrap; border:0;}
+  /* Abzeichen in der oberen rechten Ecke der Pille, klein und außerhalb des Symbols (Symbol 18 px mittig, Pille 48 px). */
+  .leiste-zu .seitenleiste .bereiche .bpille .bzahl{position:absolute; top:-3px; right:-5px; margin:0; min-width:16px; height:16px;
+    font-size:10px; line-height:16px; padding:0 4px; pointer-events:none;}
+  .leiste-zu .seitenleiste .bereiche .bpille[aria-current="page"]::before{top:12px; bottom:12px;}
+  .leiste-zu .seitenleiste .sfuss{padding:12px 0;}
+  .leiste-zu .seitenleiste .sfuss-zeile{flex-direction:column !important; gap:6px !important;}
+}
+@media print{ .sw-root .inhalt{margin-left:0;} }
+@media (max-width: 1024px){ .leiste-knopf{display:none;} }
+.leiste-knopf{width:44px; height:44px; padding:0; flex-shrink:0;}
+@media (prefers-reduced-motion: reduce){ .seitenleiste, .inhalt{transition:none !important;} }
+@media (forced-colors: active){
+  .seitenleiste{border:1px solid CanvasText;}
+  .seitenleiste .bereiche .bpille[aria-current="page"]{border:2px solid CanvasText;}
+}
+
 /* ---------------------------- Seitenkopf ------------------------------- */
 /* Referenz: über der Seitenüberschrift steht keine Rubrik („PLANUNG“, „PERSONAL“ …) — der Bereich steht schon in der
    Pille und im Unterreiter. Ausgeblendet wird nur die Rubrik, die H1 (ui/bausteine.jsx) unmittelbar vor h1.titel setzt;

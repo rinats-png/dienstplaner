@@ -109,9 +109,12 @@ const ABLAUF = "src/ansichten/testablauf.jsx";
  *  Fünfzehnte bewusste Abweichung (W45-PARITAET-CLEANUP, 19.12.2026): rechnungPDF sichert rg.betreiber.anschrift mit
  *  `|| ""` ab (2 Stellen), baueRechnung nutzt exportiertes rechnungsIdHash aus src/lib/fachlogik.js statt m.id.slice(-4).
  *  Zeilenzahl unverändert (7858), zeilenMehr 85 bleibt; Prüfsumme 9a892d39… → 5a3f6a02….
+ *  Sechzehnte bewusste Abweichung (W54-CRYSTAL15-CORE-PORT, Crystal 1.5 Designsystem Stufe b): die Soll-Grundfläche der Prüfung
+ *  „Die helle Grundflaeche ist die V4-Grundflaeche“ ist der neue Token V4_FARBEN.hell.bg (#f0ece5 statt #d9e4e8; ein Farbliteral in
+ *  src/pruefung.jsx, Zeilenzahl unverändert 7858, zeilenMehr 85 bleibt; die Prüfung bleibt gleich streng); Prüfsumme 5a3f6a02… → 58965995….
  *  Die Datei bleibt byte-genau festgelegt: Prüfsumme der Datei mit diesen Änderungen. Jede weitere
  *  Änderung an der Datei macht die Prüfung rot, wie zuvor gegen die Basis. */
-const NACHTRAG_QS2 = { [PRUEF]: { sha256: "5a3f6a029f7e9346dd730575e4e502c4c6cd138fd26d959bf5a800dfe7342c33", zeilenMehr: 85 } };
+const NACHTRAG_QS2 = { [PRUEF]: { sha256: "58965995dcb269088e8445054af40049f03c2d90c0b4a82b7ee802b223de2498", zeilenMehr: 85 } };
 const erwartetSha = (fx, d) => (NACHTRAG_QS2[d] ? NACHTRAG_QS2[d].sha256 : fx.dateien[d].sha256);
 
 /** Feste Zuordnung je Stelle (Quelltextreihenfolge). alt = Radius vorher (px); keine feste Kante (Höhe aus Inhalt). */
@@ -387,7 +390,8 @@ describe("V4-3b Selbsttest: Farbliterale (Messgrenze/Referenzpalette, keine Umst
     const sel = deklaration(lies(PRUEF), "selbsttest");
     expect(sel).toContain('ok("Weisser Text auf Akzentflaeche", true, kon("#FFFFFF", C.accent) >= 4.5);');
     /* V4-Tokens Version 2 (Designreferenz 2026-12-03): Soll-Grundfläche #d9e4e8 (vorher #f0f3ed), Fünfte Abweichung oben. */
-    expect(sel).toContain('ok("Die helle Grundflaeche ist die V4-Grundflaeche", "#d9e4e8", C_HELL.bg);');
+    /* Version 4 (Crystal 1.5): Soll-Grundfläche #f0ece5 (V4_FARBEN.hell.bg); dieselbe Prüfung gegen denselben Token. */
+    expect(sel).toContain('ok("Die helle Grundflaeche ist die V4-Grundflaeche", "#f0ece5", C_HELL.bg);');
   });
 });
 

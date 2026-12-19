@@ -448,10 +448,31 @@ const NACHTRAG_MOBIL_A11Y = [
     "<button key={weg} onClick={() => akt.setzeZustellung(p.id, id, weg, !an)}"],
 ];
 
+/** Bewusste Abweichung (W55-C15-GLAS-UND-FLAECHEN, Crystal 1.5 Phase 2 Track 2A): Einstellung „Glasintensität“
+ *  unter Darstellung (analog zu „Erscheinungsbild“ direkt darüber; keine Farb-/Form-Literale, +4 Inline-Stile). */
+const NACHTRAG_C15_GLAS = [
+  ['import { MehrListe } from "../komponenten/uebersichten-2.jsx";\nimport { v4GlasGemerkt, v4GlasMerken, v4GlasAufloesen, v4GlasAnwenden } from "../v4/thema.js";',
+    'import { MehrListe } from "../komponenten/uebersichten-2.jsx";'],
+  ['        <div style={{ padding: "15px 4px", borderBottom: `1px solid ${C.lineSoft}` }}>\n'
+    + '          <div style={{ fontSize: 15.5, fontWeight: 500 }}>Glasintensität</div>\n'
+    + '          <div style={{ fontSize: 13, color: C.dimmer, marginTop: 3, lineHeight: 1.4 }}>Legt fest, wie stark Glasflächen durchscheinen. Bei erhöhtem Kontrast oder reduzierter Transparenz bleiben Flächen deckend.</div>\n'
+    + '          <div style={{ marginTop: 10 }}>\n'
+    + '            <Seg value={v4GlasAufloesen(p.glasIntensitaet || v4GlasGemerkt())}\n'
+    + '              onChange={(v) => { v4GlasMerken(v); v4GlasAnwenden(v); akt.setzeMeineEinstellung("glasIntensitaet", v); }}\n'
+    + '              options={[{ id: "dezent", label: "Dezent" }, { id: "standard", label: "Standard" }, { id: "intensiv", label: "Intensiv" }]} />\n'
+    + '          </div>\n'
+    + '        </div>\n',
+    ''],
+];
+
 function rueckgerechnetMobil() {
   const stellen = TELEFON_ZUORDNUNG[MOBIL];
   let i = 0;
   let rohAktuell = lies(MOBIL);
+  for (const [neu, alt] of NACHTRAG_C15_GLAS) {
+    if (rohAktuell.split(neu).length !== 2) throw new Error("Nachtrag C15 Glas nicht genau einmal: " + neu.slice(0, 60));
+    rohAktuell = rohAktuell.replace(neu, () => alt);
+  }
   for (const [neu, alt] of NACHTRAG_MOBIL_A11Y) {
     if (rohAktuell.split(neu).length !== 2) throw new Error("Nachtrag Mobil-A11y nicht genau einmal: " + neu.slice(0, 60));
     rohAktuell = rohAktuell.replace(neu, () => alt);
@@ -560,7 +581,7 @@ describe("V4-3b Telefonschale: Messung", () => {
     expect(e.farbrein).toBe(1);
     /* „voll V4“ = Form und Farbe ohne Literale; Inline-Stile zählen nicht (separat: 241, V4-3d). */
     expect(e.voll).toBe(1);
-    expect(e.inlineStil).toBe(228);  /* Tausch-Gegenseite (pruefungen/tausch-gegenseite-nachtrag.mjs): +1 (Überschrift „Tauschanfragen an dich“ unter Anliegen); vorher 227. */ /* Tausch-1212 (pruefungen/tausch-1212-nachtrag.mjs): +1 (Außenabstand der Hinweisfläche in der Tauschbörse); vorher 226. */ /* W38 (NACHTRAG_W38_HEUTE): −3 Inline-Stile („Heute frei“ jetzt dunkle Heldenkachel th-held th-frei); vorher 229. W3 (NACHTRAG_W3_ABNAHME): −1 Inline-Stil (Filterpillen in „Mein Plan“, jetzt Klasse m-filter); vorher 230. W8 (NACHTRAG_W8_MEHR): −2 Inline-Stile unter „Mehr“ (Kartenrahmen, Haken der Checkliste), jetzt MehrListe; vorher 232. W3 vierter Auftrag (NACHTRAG_HEUTE): −9 Inline-Stile in MHeute (Gruß 3, Dienstkarte 6), jetzt Klassen th-… in start-stil.js; vorher 241 */
+    expect(e.inlineStil).toBe(232);  /* W55-C15-GLAS-UND-FLAECHEN (NACHTRAG_C15_GLAS): +4 Inline-Stile (Abschnitt „Glasintensität“ analog „Erscheinungsbild“); vorher 228. */ /* Tausch-Gegenseite (pruefungen/tausch-gegenseite-nachtrag.mjs): +1 (Überschrift „Tauschanfragen an dich“ unter Anliegen); vorher 227. */ /* Tausch-1212 (pruefungen/tausch-1212-nachtrag.mjs): +1 (Außenabstand der Hinweisfläche in der Tauschbörse); vorher 226. */ /* W38 (NACHTRAG_W38_HEUTE): −3 Inline-Stile („Heute frei“ jetzt dunkle Heldenkachel th-held th-frei); vorher 229. W3 (NACHTRAG_W3_ABNAHME): −1 Inline-Stil (Filterpillen in „Mein Plan“, jetzt Klasse m-filter); vorher 230. W8 (NACHTRAG_W8_MEHR): −2 Inline-Stile unter „Mehr“ (Kartenrahmen, Haken der Checkliste), jetzt MehrListe; vorher 232. W3 vierter Auftrag (NACHTRAG_HEUTE): −9 Inline-Stile in MHeute (Gruß 3, Dienstkarte 6), jetzt Klassen th-… in start-stil.js; vorher 241 */
     expect(e.dialog).toBe(16);   /* Meine Daten (pruefungen/meine-daten-nachtrag.mjs): +1 Blatt „Meine Daten“; vorher 15. W9-B2 (2026-12-03): +1 Blatt „Kalender abonnieren“ (NACHTRAG_W9_KALENDER); vorher 14. W3 (2026-12-03): +1 Blatt „Wachbuch“ (NACHTRAG_WACHBUCH); vorher 13 */
     expect(inv.eintraege.filter((x) => hauptansicht(x) === SCHNITT).map((x) => x.datei)).toEqual([MOBIL]);
   }, 60000);

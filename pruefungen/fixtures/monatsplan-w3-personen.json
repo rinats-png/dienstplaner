@@ -12,8 +12,8 @@
   "  const [woche, setWoche] = useState(false);   // Referenz 08: Woche (Wochenliste) oder Monat (Raster)\n"
  ],
  [
-  "      <Filterleiste suche={suche} setSuche={setSuche} platzhalter={personen ? `${m.einheitLabel}, Person oder Dienstart …` : `${m.einheitLabel} oder Dienstart …`}\n",
-  "      <Filterleiste suche={suche} setSuche={setSuche} platzhalter={`${m.einheitLabel} oder Dienstart …`}\n"
+  "      <PlanGlas filter={<Filterleiste suche={suche} setSuche={setSuche} platzhalter={personen ? `${m.einheitLabel}, Person oder Dienstart …` : `${m.einheitLabel} oder Dienstart …`}\n",
+  "      <PlanGlas filter={<Filterleiste suche={suche} setSuche={setSuche} platzhalter={`${m.einheitLabel} oder Dienstart …`}\n"
  ],
  [
   "            <span style={{ fontSize: 13, color: C.dim }}>nur knappe Tage</span></label>\n          <label style={{ display: \"flex\", alignItems: \"center\", gap: 9, cursor: \"pointer\" }}>\n            <Schalter an={personen} label=\"Personen zeigen\" onChange={() => setPersonen(!personen)} />\n            <span style={{ fontSize: 13, color: C.dim }}>Personen zeigen</span></label>\n",

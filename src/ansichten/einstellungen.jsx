@@ -29,6 +29,7 @@ import { PlanerSteuerung } from "./planer-steuerung.jsx";
 import { UebersichtStil } from "../komponenten/uebersichten.jsx";
 import { KalenderUmstellung } from "../komponenten/kalender-umstellung.jsx";
 import { VertragsunterlagenKarte, SelbstbuchungKarte } from "./lohnfreigabe-freigaben.jsx";
+import { v4GlasGemerkt, v4GlasMerken, v4GlasAufloesen, v4GlasAnwenden } from "../v4/thema.js";
 
 
 /* ==========================================================================
@@ -46,6 +47,9 @@ export function Einstellungen({ sitz, akt, gehZu }) {
   const st = tourStand(p, rolleId, tour);
   const t = (tour || {})[rolleId] || (tour || {}).mitarbeiter;
   const [gespeichert, setGespeichert] = useState(null);
+  const istBetreiber = !sitz.person || sitz.rolle === "betreiber";
+  const [betreiberGlas, setBetreiberGlas] = useState(() => v4GlasAufloesen(v4GlasGemerkt()));
+  const glasWert = istBetreiber ? betreiberGlas : v4GlasAufloesen(p.glasIntensitaet || v4GlasGemerkt());
   const [mail, setMail] = useState(p.email || "");
   useEffect(() => { setMail(p.email || ""); }, [p.id, p.email]);
   const melde = (was) => { setGespeichert(was); setTimeout(() => setGespeichert(null), 2200); };
@@ -105,6 +109,19 @@ export function Einstellungen({ sitz, akt, gehZu }) {
                 : "Folgt dem Gerät."); }}
             options={[{ id: "hell", label: "Hell" }, { id: "dunkel", label: "Dunkel" },
               { id: "auto", label: "Wie das Gerät" }]} />
+        </Zeile>
+        <Zeile titel="Glasintensität"
+          text="Legt fest, wie stark Glasflächen durchscheinen. Bei erhöhtem Kontrast oder reduzierter Transparenz bleiben Flächen deckend.">
+          <Seg value={glasWert}
+            onChange={(v) => {
+              v4GlasMerken(v);
+              v4GlasAnwenden(v);
+              if (istBetreiber) setBetreiberGlas(v);
+              else akt.setzeMeineEinstellung("glasIntensitaet", v);
+              melde("Glasintensität geändert.");
+            }}
+            options={[{ id: "dezent", label: "Dezent" }, { id: "standard", label: "Standard" },
+              { id: "intensiv", label: "Intensiv" }]} />
         </Zeile>
         <Zeile titel="Erhöhter Kontrast"
           text="Verstärkt Ränder und Schrift. Hilft bei hellem Umgebungslicht und schwacher Sicht.">

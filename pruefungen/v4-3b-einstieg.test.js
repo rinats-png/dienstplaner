@@ -39,6 +39,7 @@ import { ohneAnmeldefokus1218 } from "./anmeldefokus-1218-nachtrag.mjs";   // 18
 import { ohneW4bUxTeilweg } from "./w4b-ux-teilweg-1218-nachtrag.mjs";   // 18.12.: GET /starten/modus erst bei freigegebenen Rechtstexten
 import { ohneDemoHinweis1213 } from "./demo-hinweis-1213-nachtrag.mjs";   // 13.12.: 2A, Kommentar dort
 import { neuW107, ohneNeuW107, befundeNeuW107 } from "./w107-nachtrag.mjs";   // W107: Zuordnung nach dem ersten Navigationsweg
+import { ohneCrystalSchale } from "./crystal-schale-nachtrag.mjs";   // Crystal 1.5 Schale (16.12.): main.jsx, Kommentar dort
 
 const WURZEL = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const lies = (d) => readFileSync(path.join(WURZEL, d), "utf8").replace(/\r\n/g, "\n");
@@ -374,7 +375,7 @@ const RE_STUFE = /borderTopRightRadius: "var\(--v4-r-([a-z]+)\)", borderBottomRi
 function rueckgerechnet(datei, tabelle = EINSTIEG_ZUORDNUNG, farben = FARB_ZUORDNUNG) {
   const stellen = tabelle[datei] || [];
   let i = 0;
-  let text = ohneSchriftNachtrag(ohneImeNachtrag(datei, ohneAnwNachtrag(datei, ohneC3Landmarke(datei, ohneBlaetterbar(datei, ohneZugangstoer(datei, ohneLuecken1212(datei, ohneKleinkram1213(datei, ohneDemoHinweis1213(datei, ohneAnmeldefokus1218(datei, ohneW4bUxTeilweg(datei, ohneW7bVerlustweg(datei, ohneW12cRechtStart(datei, ohneW29MainZ5(datei, lies(datei))))))))))))))).replace(RE_STUFE, (m, oben, unten, inhalt) => {
+  let text = ohneSchriftNachtrag(ohneImeNachtrag(datei, ohneAnwNachtrag(datei, ohneC3Landmarke(datei, ohneBlaetterbar(datei, ohneZugangstoer(datei, ohneLuecken1212(datei, ohneKleinkram1213(datei, ohneDemoHinweis1213(datei, ohneAnmeldefokus1218(datei, ohneW4bUxTeilweg(datei, ohneW7bVerlustweg(datei, ohneW12cRechtStart(datei, ohneW29MainZ5(datei, ohneCrystalSchale(datei, lies(datei)))))))))))))))).replace(RE_STUFE, (m, oben, unten, inhalt) => {
     if (oben) {
       const a = stellen[i++], b = stellen[i++];
       return a && b && a.stufe === oben && b.stufe === unten ? `borderRadius: "0 ${a.alt}px ${b.alt}px 0"` : m;
@@ -540,8 +541,8 @@ describe("V4-3b Einstieg: Messung", () => {
 });
 
 /* Festgeschriebene Messwerte [vorher, nachher] mit den V4-Tokens Version 2 (Designreferenz 2026-12-03). */
-const UEBERLAGERUNG_PIN = { hell: [2.926, 3.108], dunkel: [1.097, 1.183] };
-const SCHATTEN_PIN = { blatt: { hell: [1.899, 1.949], dunkel: [1.097, 1.176] }, hoch: { hell: [1.652, 1.711], dunkel: [1.095, 1.143] } };
+const UEBERLAGERUNG_PIN = { hell: [2.619, 2.721], dunkel: [1.124, 1.187] };   // Version 4 (Crystal 1.5); Version 3: hell 2,926/3,108, dunkel 1,097/1,183
+const SCHATTEN_PIN = { blatt: { hell: [1.677, 1.779], dunkel: [1.135, 1.18] }, hoch: { hell: [1.463, 1.525], dunkel: [1.134, 1.162] } };   // Version 4 (Crystal 1.5); Version 3: blatt hell 1,899/1,949, dunkel 1,097/1,176; hoch hell 1,652/1,711, dunkel 1,095/1,143
 describe("V4-3b Einstieg: Farbe (Kontrast hell und dunkel nicht schlechter)", () => {
   /* V4-Tokens Version 2 (Designreferenz 2026-12-03): Flächen und Schatten der Referenz ändern die Messwerte; die
      Anforderung bleibt (Token mindestens so kräftig wie das alte Literal, gemessen auf der heutigen Palette) und die

@@ -13,7 +13,7 @@
    Bremsen-Bilanz: eine Anmeldung je Rolle; Breitenwechsel über Neuladen der Seite (Sitzung bleibt).
    Gate: axe serious/critical wie e2e/hilfen.mjs (axePruefen, Ausnahmen nur begründet in e2e/axe-ausnahmen.json); die drei
    Proben ohne Ausnahmen. Alle Funde einer Rolle werden gesammelt und am Ende gemeinsam gemeldet. */
-import { test, expect, anmelden, geheZu, axePruefen } from "./hilfen.mjs";
+import { test, expect, anmelden, geheZu, axePruefen, tourZu } from "./hilfen.mjs";
 
 const PROJEKT = "1024x768";
 export const MATRIX_BREITEN = Object.freeze([
@@ -144,6 +144,7 @@ test.describe("W35: WCAG 2.2 AA je Rolle × Breite × Thema (axe, 2.5.8, 2.4.11,
         await page.setViewportSize(breite);
         await page.reload({ waitUntil: "load" });
         await page.waitForSelector(".m-tabs, .kopfleiste", { timeout: 30000 });
+        await tourZu(page);
         const schmal = (await page.locator(".m-tabs button:visible").count()) > 0;
         const ansichten = MATRIX_ANSICHTEN[rolle][schmal ? "schmal" : "breit"];
         for (const ansicht of ansichten) {

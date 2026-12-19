@@ -16,6 +16,7 @@
    die eigene Einheit). Der Server begrenzt die Daten ohnehin (sicht.mjs).
    ========================================================================== */
 import { Icon } from "../gestalt/icons.jsx";
+import { PlanGlas } from "../crystal15/PlanGlas.jsx";
 import { Btn } from "../ui/bausteine.jsx";
 import { addDays, dow } from "../regelwerk.js";
 import { DOW, fLang, fKurz } from "../lib/datum.js";
@@ -193,21 +194,36 @@ const Kopf = ({ icon, ton, titel, sub, weg, wegName }) => (
     {weg && <button type="button" className="st-pfeil" onClick={weg} aria-label={wegName}><Icon n="pfeil-rechts" size={17} /></button>}
   </div>);
 
-function Ring({ ist, soll }) {
-  const r = 66, u = 2 * Math.PI * r;
-  const anteil = soll > 0 ? Math.min(1, ist / soll) : 0;
+/** Zustand der Besetzung für „Heute im Dienst“ (Crystal 1.5: statt des Rings Zahl, Balken und Statusbaustein, nie nur Farbe).
+ *  Rot = Unterbesetzung (kritisch), Gelb = Prüfbedarf (Bedarf nicht überall festgelegt), Grün = erfüllt. Jeder Zustand trägt
+ *  ein eigenes Zeichen und ein Wort; die Farbe verdoppelt es nur.
+ *  @param {{ ist: number, soll: number, offen?: number, ohneBedarf?: number }} lage */
+export function besetzungStatus({ ist, soll, offen = 0, ohneBedarf = 0 }) {
+  if (offen > 0) return { ton: "danger", klasse: "rot", zeichen: "▲", wort: "Unterbesetzt",
+    detail: `${offen} ${offen === 1 ? "Platz" : "Plätze"} offen` };
+  if (ohneBedarf > 0) return { ton: "warn", klasse: "gelb", zeichen: "◆", wort: "Prüfbedarf",
+    detail: `${ohneBedarf === 1 ? "ein Dienst" : `${ohneBedarf} Dienste`} ohne festgelegten Bedarf` };
+  return { ton: "ok", klasse: "gruen", icon: "haken", wort: "Erfüllt", detail: `${ist} von ${soll} besetzt` };
+}
+
+/** Besetzung als Zahl „ist/soll“, Balken (role=meter mit Beschriftung) und Statusbaustein. Ersetzt den früheren Ring;
+ *  jede Angabe des Rings (ist, soll, Anteil) steht weiter da, dazu der Zustand als Wort. */
+export function BesetzungStand({ ist, soll, offen = 0, ohneBedarf = 0 }) {
+  const st = besetzungStatus({ ist, soll, offen, ohneBedarf });
+  const anteil = soll > 0 ? Math.max(0, Math.min(100, Math.round((ist / soll) * 100))) : 0;
+  const text = `${ist} von ${soll} Plätzen besetzt`;
   return (
-    <div className="st-ring" role="img" aria-label={`${ist} von ${soll} Plätzen besetzt`}>
-      <svg width="150" height="150" viewBox="0 0 150 150" aria-hidden="true">
-        <circle className="spur" cx="75" cy="75" r={r} fill="none" strokeWidth="12" />
-        <circle className="wert" cx="75" cy="75" r={r} fill="none" strokeWidth="12" strokeLinecap="round"
-          strokeDasharray={`${u * anteil} ${u}`} />
-      </svg>
-      <div aria-hidden="true"><b>{ist}/{soll}</b><small className="leise">besetzt</small></div>
+    <div className="st-bes" data-ton={st.ton}>
+      <div className="st-bes-zahl"><b>{ist}/{soll}</b><span>besetzt</span></div>
+      <div className="st-bes-balken" role="meter" aria-label={text} aria-valuemin={0} aria-valuemax={soll}
+        aria-valuenow={Math.min(ist, soll)} aria-valuetext={`${text} (${anteil} Prozent)`}>
+        <i style={{ width: `${anteil}%` }} /></div>
+      <span className={`st-pill ${st.klasse} st-bes-pille`}>{st.icon ? <Icon n={st.icon} size={12} strokeWidth={2.6} className="zeichen" /> : <span aria-hidden="true" className="zeichen">{st.zeichen}</span>}
+        <span>{st.wort}<span className="st-bes-detail">: {st.detail}</span></span></span>
     </div>);
 }
 
-/** Heldenkachel „Heute im Dienst“ (Referenz: Ring, Status, Zeilen je Dienst, drei Werte, zwei Knöpfe). */
+/** Heldenkachel „Heute im Dienst“ (Crystal 1.5: Besetzung als Zahl, Balken und Statusbaustein statt Ring; Status, Zeilen je Dienst, drei Werte, zwei Knöpfe). */
 /**
  * W80 F7: Text „Nächste 7 Tage“ — Tage ohne festgelegten Bedarf gelten nie als gedeckt.
  * @param {{ kommend: number, kommendOhneBedarf?: number }} lage
@@ -222,7 +238,7 @@ export function naechsteTageText(lage) {
 export function HeuteImDienst({ sitz, lage, d0, oeffneTag }) {
   const m = sitz.mandant;
   const { soll, ist, luecken, offen, zeilen } = lage;
-  /* E-15: Einheit ohne Bedarf — nichts erfinden, kein Ring. */
+  /* E-15: Einheit ohne Bedarf — nichts erfinden, keine Besetzungsanzeige. */
   const ohneB = lage.ohneBedarf || 0;
   const status = soll === null ? "Für diesen Bereich ist kein Bedarf hinterlegt."
     : soll === 0 ? (ohneB ? "Bedarf nicht festgelegt." : "Heute ist kein Bedarf festgelegt.")
@@ -231,19 +247,16 @@ export function HeuteImDienst({ sitz, lage, d0, oeffneTag }) {
         : `${offen} Plätze sind noch offen.`;
   const unter = luecken.length ? luecken.map((b) => `${b.da.name} ${b.anzahl}/${b.soll}`).join(" · ")
     : lage.stempelSicht ? `${lage.eingestempelt} von ${lage.eingeteilt} eingestempelt.` : `${lage.eingeteilt} eingeteilt.`;
-  return (
+  const karte = (
     <section className="st-k st-held" aria-label="Heute im Dienst">
       <Kopf icon="haus" titel="Heute im Dienst" sub={`${fLang(d0)} · ${(lage.einheit && lage.einheit.name) || m.name || ""}`.replace(/ · $/, "")}
         weg={() => oeffneTag(d0)} wegName="Tagesplan öffnen" />
-      {soll > 0 && (
-        <div className="st-ringzeile">
-          <Ring ist={ist} soll={soll} />
-          <div className="st-status" style={{ minWidth: 0, flex: 1 }}>
-            <small>Status</small><b>{status}</b>
-            <p className="leise" style={{ margin: "8px 0 0" }}>{unter}</p>
-          </div>
-        </div>)}
-      {!(soll > 0) && <div className="st-status"><small>Status</small><b>{status}</b></div>}
+      {soll > 0 ? (
+        <div className="st-status">
+          <small>Status</small><b>{status}</b>
+          <p className="leise" style={{ margin: "8px 0 0" }}>{unter}</p>
+        </div>)
+        : <div className="st-status"><small>Status</small><b>{status}</b></div>}
       {zeilen.length > 0 && (
         <div className="st-zeilen">
           {zeilen.slice(0, 4).map((b) => (
@@ -271,6 +284,11 @@ export function HeuteImDienst({ sitz, lage, d0, oeffneTag }) {
         <Btn className="st-glas" onClick={() => oeffneTag(d0)}>Tagesplan öffnen</Btn>
       </div>
     </section>);
+  /* Der geschwungene Absatz (Crystal 1.5) trägt die Besetzung: Zahl, Balken, Statusbaustein. Derselbe Baustein wie in Monats- und
+     Wochenplan (PlanGlas, eine Form); ohne Bedarf gibt es keine Besetzungsanzeige und damit keinen Absatz. */
+  return soll > 0
+    ? <PlanGlas kompakt className="st-held-wrap" label="Besetzung heute" filter={<BesetzungStand ist={ist} soll={soll} offen={offen} ohneBedarf={ohneB} />}>{karte}</PlanGlas>
+    : karte;
 }
 
 const TON_PILL = { danger: ["rot", "dringend"], warn: ["gelb", "offen"], accent: ["", "Schritt"] };
@@ -328,7 +346,7 @@ export function DieseWoche({ sitz, d0, gehZu, einheit = null }) {
             {tage.map((d, i) => <span key={d} role="columnheader" className="kopf">{DOW[i]}</span>)}
           </div>
           <div role="row" style={{ display: "contents" }}>
-            {tage.map((d) => <span key={d} role="cell" className={`tag${d === d0 ? " heute" : ""}`}>{Number(d.slice(8))}</span>)}
+            {tage.map((d) => <span key={d} role="cell" className={`tag${d === d0 ? " heute" : ""}`}>{d === d0 && <><Icon n="heute" size={11} strokeWidth={2.2} className="st-heute-zeichen" /><span className="nurLeser">heute </span></>}{Number(d.slice(8))}</span>)}
           </div>
           {dienste.map((da) => (
             <div key={da.id} role="row" style={{ display: "contents" }}>
@@ -408,7 +426,7 @@ export function PruefungKachel({ sitz, d0, gehZu, einheit = null }) {
       <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
         {verstoesse > 0 && <span className="st-pill rot">{verstoesse} {verstoesse === 1 ? "Verstoß" : "Verstöße"}</span>}
         {hinweise > 0 && <span className="st-pill gelb">{hinweise} {hinweise === 1 ? "Hinweis" : "Hinweise"}</span>}
-        {befunde.length === 0 && <span className="st-pill gruen">keine Befunde</span>}
+        {befunde.length === 0 && <span className="st-pill gruen"><Icon n="haken" size={12} strokeWidth={2.6} />keine Befunde</span>}
       </div>
       <p className="st-leise st-unten" style={{ margin: 0, fontSize: 13 }}>
         {ausgl ? "Befunde: dieser Monat bis heute. " : ""}Ruhezeit: {ruheJetzt} in den letzten 28 Tagen{ruheJetzt + ruheVorher > 0 ? `, davor ${ruheVorher}` : ""}.</p>
@@ -460,7 +478,7 @@ export function IntelligenceKachel({ sitz, d0, oeffneTag, gehZu, einheit = vorsc
             <button key={x.person.id} type="button" className="st-eintrag" onClick={() => oeffneTag(v.d)}>
               <span className="st-ava" aria-hidden="true">{kuerzel(x.person)}</span>
               <span style={{ minWidth: 0 }}><b>{x.person.vorname} {x.person.nachname}</b><small>{(x.gruende || []).slice(0, 2).join(" · ")}</small></span>
-              <span className={`st-pill${i === 0 ? " gruen" : ""}`}>Vorschlag {i + 1}</span>
+              <span className="st-pill">Vorschlag {i + 1}</span>
             </button>))}
         </div></>)}
       {v && v.personen.length === 0 && <p className="st-leise" style={{ margin: 0 }}>{einheit ? "Niemand aus deiner Einheit verfügbar" : "Niemand verfügbar"}, der Ruhezeit und Einschränkungen einhält.</p>}

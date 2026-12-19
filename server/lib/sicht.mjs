@@ -157,7 +157,7 @@ const EIGENE_PERSON = [...PLAN, "bereich", "qualNachweise", "kompetenzNachweise"
   "urlaubsanspruch", "urlaubsanspruchJahr", "urlaubsuebertrag", "urlaubFrueher", "arbeitszeitverteilung", "email", "telefon", "mobil", "anschrift",
   "notfallkontakt", "zustellung", "pushSchluessel", "kalenderVerweis",
   "kalenderGeheim", "kalenderStand", "weckzeit", "benachrichtigung",
-  "kontrastmodus", "feldmodus", "thema", "dichte", "tour", "einfuehrung",
+  "kontrastmodus", "feldmodus", "thema", "glasIntensitaet", "dichte", "tour", "einfuehrung",
   "handbuch", "startansicht", "wenigerBewegung",
   /* Beschäftigungsmodell und Monatsstundengrenze (Kette A; WP-10 d.2,
      RECHTEMATRIX.md ²³): die eigene Person sieht sie, ändern kann sie sie
@@ -1679,7 +1679,7 @@ export function bestandSichtBetreiber(bestand) {
     bekommen sie an fremden Personen nicht mehr — weder lesend noch schreibend (vollRueckfuellen füllt sie aus
     dem gespeicherten Stand), auch nicht im Datenexport der Leitung. Kontrast und „Bewegung reduzieren“ können
     Rückschlüsse auf Bedürfnisse der Barrierefreiheit zulassen. */
-export const EIGENE_EINSTELLUNGEN = Object.freeze(["kontrastmodus", "feldmodus", "thema", "dichte", "tour", "einfuehrung",
+export const EIGENE_EINSTELLUNGEN = Object.freeze(["kontrastmodus", "feldmodus", "thema", "glasIntensitaet", "dichte", "tour", "einfuehrung",
   "handbuch", "startansicht", "wenigerBewegung", "weckzeit", "benachrichtigung"]);
 
 /** Was Planung und Leitung an fremden Personen nicht bekommen. */

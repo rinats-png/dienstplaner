@@ -70,7 +70,7 @@ const vollePerson = (id, einheit) => person(id, "mitarbeiter", einheit, {
   verfuegbarkeit: {}, wunschfrei: [], stundenuebertrag: 0, startsaldo: null, kontobuchungen: [], urlaubsanspruch: 30, urlaubsanspruchJahr: {}, urlaubsuebertrag: 0, urlaubFrueher: null, arbeitszeitverteilung: null, mobil: "0",
   anschrift: "Weg 2", notfallkontakt: "Kontakt", zustellung: { mail: true }, pushSchluessel: null,
   kalenderVerweis: `kv-${id}`, kalenderGeheim: `kg-${id}`, kalenderStand: 1, weckzeit: null, benachrichtigung: {},
-  kontrastmodus: false, feldmodus: false, thema: "hell", dichte: "normal", tour: null, einfuehrung: null,
+  kontrastmodus: false, feldmodus: false, thema: "hell", glasIntensitaet: "standard", dichte: "normal", tour: null, einfuehrung: null,
   handbuch: null, startansicht: null, wenigerBewegung: false, beschaeftigungsmodell: "vollzeit",
   stundenGrenzeMonat: null, mutterschutzEinwilligungen: [{ art: "nacht", ab: "2026-01-01", bis: "2027-12-31", genehmigung: true,
     geaendertAm: "2026-01-01T00:00:00.000Z", geaendertVon: "l1" }],

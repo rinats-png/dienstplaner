@@ -22,7 +22,7 @@ import { PlanerVorschlag } from "./planer-vorschlag.jsx"; import { PlanGutachten
 import { PlanerVerbessern } from "../komponenten/planer-verbessern.jsx";
 import { Personenzeilen, personenDerEinheit, stundenSichtbar } from "./monatsplan-personen.jsx";
 import { PLANER_AN } from "../../server/lib/engine/planer.mjs";
-import { Standortwahl, Standortleiste, Zelle } from "../ui/leisten.jsx";
+import { Standortwahl, Standortleiste } from "../ui/leisten.jsx"; import { PlanGlas, SchichtChip } from "../crystal15/PlanGlas.jsx";
 import { aktive, aktiveImZeitraum, abwesenheitAm, besetzung, teamAuslastung, ALLE_STANDORTE, einheitenAmStandort, sollAnzeige, besetztText, BEDARF_OFFEN_TEXT } from "../lib/fachlogik.js";
 import { darf } from "../lib/berechtigung.js";
 import { anzahlWort } from "../lib/rollen.js";
@@ -93,10 +93,9 @@ export function Monatsplan({ sitz, ym, setYm, oeffneTag, akt, schmal,
       {/* Referenz 08: das Planraster steht direkt unter Kennzahlen und Freigabestand, über der Falz; Tagesfazit und die
           Planer-Flächen (W4) folgen darunter. Auf dem Telefon tritt die Liste an die Stelle des Rasters — eine eigene Form,
           am Rechner wählbar über „Woche“. Team-Auslastung steht als Kachel oben (monatskopf.jsx). */}
-      {schmal || woche ? <Wochenliste sitz={sitz} ym={ym} oeffneTag={oeffneTag} bes={bes} lage={lage} /> : <>
-      <Card className="mk-raster">
-      {/* Filterleiste in der Karte über dem Raster, wie die Kopfzeile der Planfläche der Referenz. */}
-      <Filterleiste suche={suche} setSuche={setSuche} platzhalter={personen ? `${m.einheitLabel}, Person oder Dienstart …` : `${m.einheitLabel} oder Dienstart …`}
+      {schmal || woche ? <Wochenliste sitz={sitz} ym={ym} oeffneTag={oeffneTag} bes={bes} lage={lage} stufe={!schmal} /> : <>
+      {/* Crystal 1.5: PlanGlas legt die Filterleiste in die Stufe über der Karte; das Raster bleibt (Tastaturgitter). */}
+      <PlanGlas filter={<Filterleiste suche={suche} setSuche={setSuche} platzhalter={personen ? `${m.einheitLabel}, Person oder Dienstart …` : `${m.einheitLabel} oder Dienstart …`}
         rechts={<>
           <Sel value={filterDienst} aria-label="Nach Dienstart filtern"
             onChange={(ev) => setFilterDienst(ev.target.value)} style={{ minWidth: 150 }}>
@@ -110,7 +109,8 @@ export function Monatsplan({ sitz, ym, setYm, oeffneTag, akt, schmal,
             <span style={{ fontSize: 13, color: C.dim }}>Personen zeigen</span></label>
           <Btn size="sm" kind="quiet" onClick={() => { setSuche(""); setFilterDienst(""); setNurKnapp(false); }}>
             Zurücksetzen</Btn>
-        </>} />
+        </>} />}>
+      <Card className="mk-raster">
         <Scrollbereich label="Monatsplan, Tabelle mit allen Tagen des Monats">
         <table role="grid" aria-label="Monatsplan — mit den Pfeiltasten bewegen, Eingabetaste öffnet den Tag"
           style={{ borderCollapse: "collapse", width: "100%", minWidth: 1040 }}>
@@ -118,7 +118,7 @@ export function Monatsplan({ sitz, ym, setYm, oeffneTag, akt, schmal,
             {/* Eine Zeile, die den ganzen Monat beantwortet: Höhe des Strichs
                 ist die Dringlichkeit. Wer nur hier hinsieht, weiß Bescheid. */}
             <tr className="noprint">
-              <th style={{ position: "sticky", left: 0, zIndex: 2, background: C.flaeche, textAlign: "left",
+              <th style={{ position: "sticky", left: 0, zIndex: 2, background: "var(--c15-plan-fix, var(--v4-flaeche))", textAlign: "left",
                 padding: "10px 20px 4px", minWidth: 160 }}><Lab>Aufmerksamkeit</Lab></th>
               {tage.map((d) => { const t = lage.tage.find((x) => x.datum === d);
                 return (<th key={d}
@@ -132,7 +132,7 @@ export function Monatsplan({ sitz, ym, setYm, oeffneTag, akt, schmal,
                       opacity: t ? 1 : .55 }} /></div></th>); })}
             </tr>
             <tr>
-            <th style={{ position: "sticky", left: 0, zIndex: 2, background: C.flaeche, textAlign: "left",
+            <th style={{ position: "sticky", left: 0, zIndex: 2, background: "var(--c15-plan-fix, var(--v4-flaeche))", textAlign: "left",
               padding: "15px 20px", borderBottom: `1px solid ${C.lineSoft}`, minWidth: 160 }}><Lab>{m.einheitLabel}</Lab></th>
             {tage.map((d) => { const fei = feiertag(d, m.bundesland), we = dow(d) >= 5;
               const eng = Object.values(bes[d]).some((x) => x.status !== "ok");
@@ -160,7 +160,7 @@ export function Monatsplan({ sitz, ym, setYm, oeffneTag, akt, schmal,
               </td></tr>)}
             {sichtbareEinheiten.map(({ e, leute }) => (<Fragment key={e.id}>
               <tr className="row">
-                <td style={{ position: "sticky", left: 0, zIndex: 1, background: C.flaeche, padding: "11px 20px",
+                <td style={{ position: "sticky", left: 0, zIndex: 1, background: "var(--c15-plan-fix, var(--v4-flaeche))", padding: "11px 20px",
                   borderBottom: `1px solid ${C.lineSoft}` }}>
                   <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
                     <span style={{ width: 8, height: 8, borderRadius: "var(--v4-r-pille)", background: lesbar(e.farbe, 3), flexShrink: 0 }} />
@@ -193,9 +193,9 @@ export function Monatsplan({ sitz, ym, setYm, oeffneTag, akt, schmal,
                 stunden={personen && stundenSichtbar(sitz)} /></Fragment>))}
             {sichtbareDienstarten.map((da, i) => (
               <tr key={da.id}>
-                <td style={{ position: "sticky", left: 0, zIndex: 1, background: C.flaeche, padding: "9px 20px",
+                <td style={{ position: "sticky", left: 0, zIndex: 1, background: "var(--c15-plan-fix, var(--v4-flaeche))", padding: "9px 20px",
                   borderTop: i === 0 ? `2px solid ${C.line}` : `1px solid ${C.lineSoft}` }}>
-                  <div style={{ display: "flex", alignItems: "center", gap: 10 }}><Zelle da={da} size={21} />
+                  <div style={{ display: "flex", alignItems: "center", gap: 10 }}><SchichtChip da={da} size={21} />
                     {/* Referenz 08: Zeile „Besetzung Spät“ unter den Einheiten — hier je Dienstart, mit Zahl und Füllstand
                         je Tag (der Zustand steht in Zahl und Balken, nicht in der Fläche). */}
                     <div><div style={{ fontSize: 12.5 }}>
@@ -230,11 +230,11 @@ export function Monatsplan({ sitz, ym, setYm, oeffneTag, akt, schmal,
           </tbody>
         </table>
         </Scrollbereich>
-      </Card>
+      </Card></PlanGlas>
       <div style={{ display: "flex", gap: 22, flexWrap: "wrap", marginTop: 18 }}>
         {dienstarten.map((d) => (
           <div key={d.id} style={{ display: "flex", alignItems: "center", gap: 9 }}>
-            <Zelle da={d} size={21} />
+            <SchichtChip da={d} size={21} />
             <span style={{ fontSize: 13, color: C.dim, ...NUM }}>{d.name} · {dienstZeiten(d)} · {n1(dauer(d))} h</span>
           </div>))}
       </div>

@@ -26,9 +26,17 @@ vi.mock("react", () => ({
     if (alt && typeof alt.aufraeumen === "function") alt.aufraeumen();
     haken.effekte[k] = { deps: deps || [], aufraeumen: f() };
   },
+  useLayoutEffect: (f, deps) => {
+    const k = haken.j++;
+    const alt = haken.effekte[k];
+    if (alt && deps && alt.deps.length === deps.length && deps.every((d, n) => Object.is(d, alt.deps[n]))) return;
+    if (alt && typeof alt.aufraeumen === "function") alt.aufraeumen();
+    haken.effekte[k] = { deps: deps || [], aufraeumen: f() };
+  },
 }));
 
 const W = await import("../src/app/persoenliche-wirkung.js");
+const T = await import("../src/v4/thema.js");
 const { NAV_KUNDE } = await import("../src/app/navigation.js");
 
 /** Sitzung wie in App.jsx: Rolle der Person, Betrieb mit Standardrechten (keine eigene Matrix). */
@@ -148,5 +156,72 @@ describe("D App.jsx: genau die genehmigten zwei Zeilen", () => {
     expect(app.split(ruf).length).toBe(2);
     expect(app.indexOf(ruf)).toBeLessThan(app.indexOf("const verknuepfungErledigt = useRef(false);"));
     expect(app.indexOf(ruf)).toBeGreaterThan(app.indexOf("const sitz = useMemo("));
+  });
+});
+
+describe("E Glasintensität (thema.js und persoenliche-wirkung.js)", () => {
+  let speicher;
+  let attrs;
+  let dok;
+  beforeEach(() => {
+    speicher = new Map();
+    attrs = new Map();
+    dok = {
+      documentElement: {
+        setAttribute: (k, v) => attrs.set(k, v),
+        removeAttribute: (k) => attrs.delete(k),
+        getAttribute: (k) => (attrs.has(k) ? attrs.get(k) : null),
+        classList: { toggle: () => {} },
+      },
+    };
+    vi.stubGlobal("document", dok);
+    vi.stubGlobal("localStorage", {
+      getItem: (k) => (speicher.has(k) ? speicher.get(k) : null),
+      setItem: (k, v) => speicher.set(k, String(v)),
+    });
+    haken.refs = []; haken.effekte = []; haken.i = 0; haken.j = 0;
+  });
+
+  it("v4GlasAufloesen: gültige Werte bleiben, Unbekanntes/Fehlendes fällt auf standard zurück", () => {
+    expect(T.v4GlasAufloesen("dezent")).toBe("dezent");
+    expect(T.v4GlasAufloesen("standard")).toBe("standard");
+    expect(T.v4GlasAufloesen("intensiv")).toBe("intensiv");
+    for (const x of [null, undefined, "", "stark", 42]) expect(T.v4GlasAufloesen(x)).toBe("standard");
+  });
+
+  it("v4GlasMerken/v4GlasGemerkt: speichert unter centric.glas, ignoriert Unbekanntes", () => {
+    expect(T.v4GlasGemerkt()).toBeNull();
+    T.v4GlasMerken("intensiv");
+    expect(speicher.get("centric.glas")).toBe("intensiv");
+    expect(T.v4GlasGemerkt()).toBe("intensiv");
+    T.v4GlasMerken("ungueltig");
+    expect(T.v4GlasGemerkt()).toBe("intensiv");
+    T.v4GlasMerken("standard");
+    expect(T.v4GlasGemerkt()).toBe("standard");
+  });
+
+  it("v4GlasAnwenden & glasIntensitaetSetzen: Attribut für dezent/intensiv, entfernt für standard", () => {
+    expect(T.v4GlasAnwenden("dezent")).toBe("dezent");
+    expect(attrs.get("data-c15-glas")).toBe("dezent");
+    expect(W.glasIntensitaetSetzen("intensiv")).toBe("intensiv");
+    expect(attrs.get("data-c15-glas")).toBe("intensiv");
+    expect(T.v4GlasAnwenden("standard")).toBe("standard");
+    expect(attrs.has("data-c15-glas")).toBe(false);
+    // Ohne Argument liest es den Gerätespeicher
+    T.v4GlasMerken("dezent");
+    expect(T.v4GlasAnwenden()).toBe("dezent");
+    expect(attrs.get("data-c15-glas")).toBe("dezent");
+  });
+
+  it("usePersoenlicheWirkung: wendet Personeneinstellung an und behält beim Betreiber die Gerätewahl", () => {
+    const zeichnen = (sitz) => { haken.i = 0; haken.j = 0; W.usePersoenlicheWirkung(sitz, () => {}); };
+    zeichnen({ ...ROLLEN.Beschaeftigte, person: { ...ROLLEN.Beschaeftigte.person, glasIntensitaet: "intensiv" } });
+    expect(attrs.get("data-c15-glas")).toBe("intensiv");
+    expect(T.v4GlasGemerkt()).toBe("intensiv");
+    // Betreiber ohne sitz.person behält Gerätewahl
+    T.v4GlasMerken("dezent");
+    zeichnen({ ...ROLLEN.Betreiber, person: null });
+    expect(attrs.get("data-c15-glas")).toBe("dezent");
+    expect(T.v4GlasGemerkt()).toBe("dezent");
   });
 });

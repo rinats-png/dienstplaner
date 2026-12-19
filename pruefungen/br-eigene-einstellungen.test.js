@@ -43,7 +43,7 @@ async function schreibe(aendere) {
 }
 const eigene = (m) => m.personen.find((p) => p.id === "r1");
 
-const ERLAUBT = { kontrastmodus: true, feldmodus: true, thema: "dunkel", dichte: "kompakt", tour: { nichtMehr: true },
+const ERLAUBT = { kontrastmodus: true, feldmodus: true, thema: "dunkel", glasIntensitaet: "intensiv", dichte: "kompakt", tour: { nichtMehr: true },
   einfuehrung: { gesehen: true }, handbuch: { seite: "plan" }, startansicht: "plan", wenigerBewegung: true };
 const VERBOTEN_EIGEN = { vorname: "X", nachname: "X", rolle: "leitung", bereich: "ALLE", status: "inaktiv", telefon: "0",
   mobil: "0", email: "x@example.org", anschrift: "X", notfallkontakt: "X", zustellung: { mail: true }, pushSchluessel: ["x"],

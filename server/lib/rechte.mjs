@@ -708,7 +708,7 @@ const SELBST_FELDER = [
   /* Wie die Anwendung für sie aussieht. startansicht und wenigerBewegung (Einstellungen → Darstellung) fehlten bis
      2026-11-30: Beschäftigte konnten sie umstellen, der Server verwarf sie still, die Schichtverantwortung bekam 403
      (docs/acc45/WP48-KONFLIKT-ARCHITEKTUR.md 12.1). Reine Darstellung der eigenen Person, kein Personaldatum. */
-  "kontrastmodus", "feldmodus", "thema", "dichte", "tour", "einfuehrung", "handbuch", "startansicht", "wenigerBewegung",
+  "kontrastmodus", "feldmodus", "thema", "glasIntensitaet", "dichte", "tour", "einfuehrung", "handbuch", "startansicht", "wenigerBewegung",
   /* Wann und wie sie selbst erinnert werden möchte (Betreiberentscheidung 2026-12-01): Weckruf zur Schicht und
      Hinweiseinstellungen der eigenen Person. Fehlten bis dahin wie startansicht/wenigerBewegung (Beschäftigte still
      verworfen, Schichtverantwortung 403). Kein Versandweg: der Server liest beide Felder nicht (Mail/Push bleiben
@@ -718,7 +718,7 @@ const SELBST_FELDER = [
 
 /** Betreiberentscheidung 13.12. (4B): die einzigen Felder, die der Betriebsrat an der EIGENEN Person speichert — Darstellung
     und Bedienung. Keine Kontakt-, Stamm- oder Planungsangaben, auch keine Erinnerungen (weckzeit, benachrichtigung). */
-export const BETRIEBSRAT_EIGENE_FELDER = Object.freeze(["kontrastmodus", "feldmodus", "thema", "dichte", "tour", "einfuehrung",
+export const BETRIEBSRAT_EIGENE_FELDER = Object.freeze(["kontrastmodus", "feldmodus", "thema", "glasIntensitaet", "dichte", "tour", "einfuehrung",
   "handbuch", "startansicht", "wenigerBewegung"]);
 
 /* Felder des Gesamtbestands, die jede Rolle setzen darf: der Zählerstand
