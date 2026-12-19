@@ -304,7 +304,8 @@
     "pruefung:fachablaeufe-b2": "vitest run pruefungen/fachablaeufe-b2.test.js pruefungen/w12a-loesch-abloese-vertrag-c.test.js pruefungen/w14b-planung-kern.test.js",
     "pruefung:w8b-betreiber-notwege": "vitest run pruefungen/w8b-betreiber-notwege.test.js",
     "pruefung:w62-einrichtungszugriff": "vitest run pruefungen/w62-einrichtungszugriff.test.js",
-    "pruefung:w67-qa-testausgang": "vitest run pruefungen/w67-qa-testausgang.test.js"
+    "pruefung:w67-qa-testausgang": "vitest run pruefungen/w67-qa-testausgang.test.js",
+    "pruefung:w68-qa-testausgang-karte": "vitest run pruefungen/w68-qa-testausgang-karte.test.js"
   },
   "dependencies": {
     "react": "^19.3.1",
