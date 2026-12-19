@@ -11,9 +11,8 @@ import { readFileSync, writeFileSync, mkdirSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 import {
-  STANDARD_QUELLE,
-  STANDARD_ZIEL,
   MATRIX_DATEI,
+  standardPfade,
   baueFunktionsmatrix,
   pruefeKeineGeheimnisse,
 } from "./funktionsmatrix.mjs";
@@ -128,10 +127,13 @@ export function bauePruefergebnisseMd({ matrix, produktion }) {
 }
 
 function parseArgs(argv) {
-  const opts = { quelle: STANDARD_QUELLE, ziel: STANDARD_ZIEL };
+  const opts = standardPfade();
   for (let i = 0; i < argv.length; i += 1) {
     if (argv[i] === "--quelle" && argv[i + 1]) opts.quelle = resolve(argv[++i]);
     else if (argv[i] === "--ziel" && argv[i + 1]) opts.ziel = resolve(argv[++i]);
+  }
+  if (!opts.quelle || !opts.ziel) {
+    throw new Error("Bitte --quelle <ordner> und --ziel <ordner> angeben (oder CENTRIC_QA_QUELLE / CENTRIC_QA_ZIEL setzen).");
   }
   return opts;
 }

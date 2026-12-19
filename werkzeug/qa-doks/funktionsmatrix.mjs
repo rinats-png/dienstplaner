@@ -14,9 +14,15 @@ import { readFileSync, writeFileSync, mkdirSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 
-export const STANDARD_QUELLE = "/home/p15/.local/share/centric-vertraulich/antigravity";
-export const STANDARD_ZIEL = "/home/p15/.local/share/centric-vertraulich/antigravity/qa-2026-12-20";
 export const MATRIX_DATEI = "CENTRIC-QA-FUNKTIONEN-2026-12-20.json";
+
+/** Standard-Pfad nur aus Umgebungsvariablen (keine harten Heimat-/Ablagepfade im öffentlichen Repo). */
+export function standardPfade() {
+  return {
+    quelle: process.env.CENTRIC_QA_QUELLE ? resolve(process.env.CENTRIC_QA_QUELLE) : null,
+    ziel: process.env.CENTRIC_QA_ZIEL ? resolve(process.env.CENTRIC_QA_ZIEL) : null,
+  };
+}
 
 export const ERLAUBTE_STATUS = Object.freeze([
   "implementiert",
@@ -260,10 +266,13 @@ export function baueFunktionsmatrix({ inventar, status, produktion, erzeugtAm = 
 }
 
 function parseArgs(argv) {
-  const opts = { quelle: STANDARD_QUELLE, ziel: STANDARD_ZIEL };
+  const opts = standardPfade();
   for (let i = 0; i < argv.length; i += 1) {
     if (argv[i] === "--quelle" && argv[i + 1]) opts.quelle = resolve(argv[++i]);
     else if (argv[i] === "--ziel" && argv[i + 1]) opts.ziel = resolve(argv[++i]);
+  }
+  if (!opts.quelle || !opts.ziel) {
+    throw new Error("Bitte --quelle <ordner> und --ziel <ordner> angeben (oder CENTRIC_QA_QUELLE / CENTRIC_QA_ZIEL setzen).");
   }
   return opts;
 }
