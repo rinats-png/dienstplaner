@@ -76,14 +76,16 @@ export const BR_ENTWURF_VERBERGEN = false;
 
 /**
  * Gilt für diese Rolle der Entwurfsfilter? Die EINE Entscheidung für Sicht, Kalender-Feed und den vom Server gerechneten
- * Dienst: Beschäftigte immer (wenn der Betrieb die Freigabe benutzt), der Betriebsrat nur mit BR_ENTWURF_VERBERGEN.
+ * Dienst: Beschäftigte immer (wenn der Betrieb die Freigabe benutzt), der Betriebsrat mit BR_ENTWURF_VERBERGEN oder
+ * betriebsbezogenem Opt-in (`einstellungen.brEntwurfVerbergen === true`, Betreiberentscheidung 2026-12-19, § 6.4 br-rechte=JA).
  * Planung, Leitung, Schichtverantwortung und die Altrolle „kunde“ planen selbst und sehen den Entwurf.
  * @param {any} m  der Betrieb
  * @param {string} rolle
  * @param {boolean} [brVerbergen]  nur für Prüfungen (Vorgabe BR_ENTWURF_VERBERGEN)
  */
 export function entwurfVerbergenFuer(m, rolle, brVerbergen = BR_ENTWURF_VERBERGEN) {
-  if (rolle !== "mitarbeiter" && !(rolle === "betriebsrat" && brVerbergen === true)) return false;
+  const brAktiv = brVerbergen === true || !!(m && istObj(m.einstellungen) && m.einstellungen.brEntwurfVerbergen === true);
+  if (rolle !== "mitarbeiter" && !(rolle === "betriebsrat" && brAktiv)) return false;
   return planFreigabeAktiv(m);
 }
 

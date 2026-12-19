@@ -71,10 +71,9 @@ export function vorgabenGrenze(tarifId) {
 export const VORGABEN_ZAEHLT_WIRKSAM = Object.freeze(["enterprise"]);
 export const vorgabenZaehltWirksam = (/** @type {any} */ tarifId) => typeof tarifId === "string" && VORGABEN_ZAEHLT_WIRKSAM.includes(tarifId);
 
-/** Betriebsrat (Betreiberentscheidung 2026-11-25, 1.2): vorläufig keine Sicht (Variante A). Die Lesesicht ohne Personenbezug (Ziel B)
- *  ist gebaut und getestet, aber AUS, bis die rechtliche Rückmeldung vorliegt; sie ist NICHT rechtlich freigegeben. Einschalten ist
- *  eine bewusste Codeänderung dieser einen Konstante (kein Betriebs- oder Umgebungsschalter, den jemand versehentlich setzt). */
-export const VORGABEN_BETRIEBSRAT_LESEN = false;
+/** Betriebsrat (Betreiberentscheidung 2026-12-19 07:26 CET, § 6.4 br-rechte=JA): Lesesicht ohne Personenbezug (Ziel B) ist
+ *  eingeschaltet. Bewusste Codeänderung dieser einen Konstante (kein Betriebs- oder Umgebungsschalter). */
+export const VORGABEN_BETRIEBSRAT_LESEN = true;
 
 const FELDER = ["id", "name", "beschreibung", "regelart", "parameter", "geltung", "gueltigAb", "gueltigBis", "bezug", "staerke",
   "prioritaet", "grundlage", "ausnahmen", "status"];

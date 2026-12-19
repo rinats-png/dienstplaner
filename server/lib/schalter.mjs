@@ -46,6 +46,9 @@ export const NICHT_BOOLESCHE_SCHALTER = Object.freeze({
   CENTRIC_UEBERWACHUNG: "an | aus (Vorgabe an; nur aus schaltet ab)",
   CENTRIC_ZUSTELL_TAKT: "an | aus (Vorgabe an; nur aus schaltet ab)",
   CENTRIC_ZUGANG_ZWEITE_LEITUNG: "an | aus (Vorgabe an; nur aus schaltet ab)",
+  CENTRIC_KI_BR_PAUSE: "an | aus (Vorgabe an; nur aus schaltet ab)",
+  CENTRIC_KORREKTUR_KLAERUNGSFRIST: "an | aus (Vorgabe an; nur aus schaltet ab)",
+  CENTRIC_KLAERUNGSBERICHT: "an | aus (Vorgabe an; nur aus schaltet ab)",
   CENTRIC_ZWEIFAKTOR_PFLICHT: "genau 1 (getrimmt; sonst aus, in der Produktion immer an)",
   CENTRIC_ROLLEN_ZWEIFAKTOR_PFLICHT: "genau 1 (getrimmt; sonst aus)",
   CENTRIC_BETREIBER_ZWEIFAKTOR_PFLICHT: "genau 1 (getrimmt; sonst aus)",
@@ -132,15 +135,13 @@ export const einladungStapelAn = () => process.env.CENTRIC_EINLADUNG_STAPEL === 
 export const zugangZweiteLeitungAn = () => process.env.CENTRIC_ZUGANG_ZWEITE_LEITUNG !== "aus";
 
 /* --------------------------------------------------------------------------
-   BETRIEBSRAT-PAUSE DER INTELLIGENCE (WP-I16, Betreiberentscheidung P2-8 Variante A) — Vorgabe AUS
+   BETRIEBSRAT-PAUSE DER INTELLIGENCE (WP-I16, Betreiberentscheidung P2-8 Variante A) — Vorgabe AN (19.12.2026, § 6.5 ki-br-pause=JA)
 
    CENTRIC_KI_BR_PAUSE  Schreibrecht des Betriebsrats, die Intelligence-Funktionen seines Betriebs zu PAUSIEREN
-                 (nur setzen, nie aufheben; Aufheben hat nur die Leitung). Aus: der Betriebsrat schreibt nirgends,
-                 wie bisher (403). Nur genau `true` schaltet ein. Rechtlich noch nicht freigegeben — die
-                 produktiven Rechte und die Wiederaktivierungsregeln folgen nach der rechtlichen Prüfung; bis dahin
-                 bleibt der Schalter AUS (nirgends gesetzt, auch nicht in CI).
+                 (nur setzen, nie aufheben; Aufheben hat nur die Leitung). Vorgabe AN; nur genau `aus` schaltet ab
+                 (dann 403 wie früher).
    -------------------------------------------------------------------------- */
-export const kiBetriebsratPauseAn = () => process.env.CENTRIC_KI_BR_PAUSE === "true";
+export const kiBetriebsratPauseAn = () => process.env.CENTRIC_KI_BR_PAUSE !== "aus";
 
 /* --------------------------------------------------------------------------
    MONATSABSCHLUSS SEGMENTWEISE (WP-48.7, Stufe a) — Vorgabe AUS
@@ -203,20 +204,19 @@ export const stempelSegmentweiseAn = () => process.env.CENTRIC_STEMPEL_SEGMENTWE
 export const loeschwegKontrolliertAn = () => process.env.CENTRIC_LOESCHWEG_KONTROLLIERT === "true";
 
 /* --------------------------------------------------------------------------
-   KLÄRUNGSFRIST FÜR KORREKTURANTRÄGE IN EIGENER SACHE (W193 = F12 Variante C) — Vorgabe AUS
+   KLÄRUNGSFRIST FÜR KORREKTURANTRÄGE IN EIGENER SACHE (W193 = F12 Variante C) — Vorgabe AN (19.12.2026, § 6.6 klaerung-zeitablauf=JA)
 
    CENTRIC_KORREKTUR_KLAERUNGSFRIST  Ein Antrag „offen – Klärung“ (W78 F4) trägt eine
                  Frist bis zum dritten Monatsabschluss ab dem betroffenen Monat; danach
                  nur der nachträgliche Klärungsweg mit Begründung. Kein Zeitablauf
-                 genehmigt. Der Betreiberweg (/api/korrektur-betreiberfreigabe) ist für
-                 gewöhnliche Fälle gesperrt (409 BETREIBERWEG_GESPERRT); es bleibt der
-                 Notweg „datenrettung“. Hinweise im Antrag, im Monatsabschluss und bei
-                 Lohnexport/Lohnfreigabe (lib/korrektur-klaerungsfrist.mjs).
-                 Aus: alles wie W78 F4. Eingeschaltet erst nach fachlicher und
-                 rechtlicher Prüfung (docs/acc45/F12-KLAERUNGSFRIST.md).
-   Nur genau `true` schaltet ein.
+                 genehmigt (GENEHMIGT_DURCH_ZEITABLAUF = false). Der Betreiberweg
+                 (/api/korrektur-betreiberfreigabe) ist für gewöhnliche Fälle gesperrt
+                 (409 BETREIBERWEG_GESPERRT); es bleibt der Notweg „datenrettung“. Hinweise
+                 im Antrag, im Monatsabschluss und bei Lohnexport/Lohnfreigabe
+                 (lib/korrektur-klaerungsfrist.mjs).
+                 Vorgabe AN; nur genau `aus` schaltet ab (dann alles wie W78 F4).
    -------------------------------------------------------------------------- */
-export const klaerungsfristAn = () => process.env.CENTRIC_KORREKTUR_KLAERUNGSFRIST === "true";
+export const klaerungsfristAn = () => process.env.CENTRIC_KORREKTUR_KLAERUNGSFRIST !== "aus";
 
 /* --------------------------------------------------------------------------
    JArbSchG § 13 — FREIZEIT DER JUGENDLICHEN (W205, A-7) — Vorgabe AUS
@@ -245,16 +245,15 @@ export { jugendfreizeitAn } from "./jarbschg13.mjs";
 export const regelregisterSchreibenAn = () => process.env.CENTRIC_REGELREGISTER_SCHREIBEN === "true";
 
 /* --------------------------------------------------------------------------
-   KLÄRUNGSBERICHT FÜR DIE LOHNBUCHHALTUNG (W212, N-05 a) — Vorgabe AUS
+   KLÄRUNGSBERICHT FÜR DIE LOHNBUCHHALTUNG (W212, N-05 a) — Vorgabe AN (19.12.2026, § 6.6 klaerung-zeitablauf=JA)
 
    CENTRIC_KLAERUNGSBERICHT  Öffnet GET /api/klaerungsbericht?monat=JJJJ-MM (lib/klaerungsbericht.mjs): ein eigener, datensparsamer
                  Bericht der ungeklärten Fälle in eigener Sache (F12 Variante C), dem Exportstand des Monats zugeordnet (Revision,
                  Abdruck, Hash). Nur lesend; nur Personen, die den Lohnexport freigeben dürfen (freigabeBerechtigte, wie die
                  bestehende Lohnfreigabe — keine neuen Rechte); nur der eigene Betrieb. Das DATEV-Exportformat bleibt unverändert.
-                 Aus: 404.
-   Nur genau `true` schaltet ein.
+                 Vorgabe AN; nur genau `aus` schaltet ab (dann 404).
    -------------------------------------------------------------------------- */
-export const klaerungsberichtAn = () => process.env.CENTRIC_KLAERUNGSBERICHT === "true";
+export const klaerungsberichtAn = () => process.env.CENTRIC_KLAERUNGSBERICHT !== "aus";
 
 /* --------------------------------------------------------------------------
    VERTRAGSDATEN IN DER BETREIBERKONSOLE (W215, N-07 c) — Vorgabe AUS

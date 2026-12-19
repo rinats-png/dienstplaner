@@ -4,7 +4,7 @@ Erzeugt von `werkzeug/acc45-backlog.mjs` aus `docs/acc45/work-packages.json` (ni
 
 **Kritischer Pfad gemeinsam** (offener Entwicklungsaufwand, ohne extern): WP-I4 → WP-I7 → WP-I8 → WP-I9 → WP-I34 → WP-I37 = **39–69 PT**
 **Ohne Intelligence:** WP-23 = **21–36 PT**
-**Offener Entwicklungsaufwand:** 370,93–646,55 PT in 157 Paketen (zuzüglich 32 externe Abnahmen/Entscheidungen)
+**Offener Entwicklungsaufwand:** 370,53–645,75 PT in 156 Paketen (zuzüglich 32 externe Abnahmen/Entscheidungen)
 
 WP-09 ist nur Livegang-Reihenfolge und zählt im Pfad nicht als Abhängigkeit. Der Graph zeigt nur offene Pakete.
 
@@ -138,7 +138,6 @@ flowchart LR
     WP_14c["WP-14c<br/>REVIEW"]
     WP_16b["WP-16b<br/>REVIEW"]
     WP_28b["WP-28b<br/>IN_PROGRESS"]
-    WP_07b["WP-07b<br/>REVIEW"]
     WP_PILOT["WP-PILOT<br/>IN_PROGRESS"]
     RB_P217["RB-P217<br/>BLOCKED"]
     V4_1["V4-1<br/>IN_PROGRESS"]
@@ -244,13 +243,11 @@ flowchart LR
   WP_14c --> WP_42a
   WP_16b --> WP_42a
   WP_28b --> WP_42a
-  WP_07b --> WP_42a
   WP_16c --> WP_42a
   WP_30 --> WP_42a
   WP_16 --> WP_48
   WP_16 --> WP_14c
   WP_16 --> WP_16b
-  WP_16 --> WP_07b
   WP_19_1 --> WP_19_2
   WP_19_1 --> WP_19_3
   WP_19_2 --> WP_19_3
@@ -342,7 +339,6 @@ flowchart LR
   E_19 --> WP_PILOT
   WP_16 --> WP_42R1
   WP_16c --> WP_42R1
-  WP_07b --> WP_42R1
   WP_44 --> WP_42R1
   WP_42R1 --> WP_42R2
   WP_19_R --> WP_42R2
@@ -455,7 +451,7 @@ flowchart LR
 | WP-24b | folge | P2 | 1,5–3 | 0 | WP-24, E-21 | – | opus | INTEGRATED |
 | WP-28b | folge | P2 | 1,5–3 | 0,5–1 | WP-28, WP-47 | – | sonnet | IN_PROGRESS |
 | WP-28c | folge | P2 | 3–5 | 0 | – | daten.mjs | opus | INTEGRATED |
-| WP-07b | folge | P1 | 2–4 | 0,4–0,8 | WP-07, WP-16 | daten.mjs, stempelintegritaet.mjs | opus | REVIEW |
+| WP-07b | folge | P1 | 2–4 | 0 | WP-07, WP-16 | daten.mjs, stempelintegritaet.mjs | opus | INTEGRATED |
 | WP-S1 | folge | P1 | 1–2 | 0 | WP-12 | – | sonnet | INTEGRATED |
 | WP-19.0 | wp19 | P1 | 4–6 | 0 | WP-11, WP-22 | App.jsx, rechte.mjs, sicht.mjs | opus | INTEGRATED |
 | WP-19.1 | wp19 | P1 | 4–6 | 2–3 | WP-19.0 | rechte.mjs, sicht.mjs | sonnet + opus-review | IN_PROGRESS |

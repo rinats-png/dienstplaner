@@ -104,6 +104,7 @@ const antrag = async (raum, id, datum) => {
 const entscheiden = (t, datum, antragId, extra = {}) => anfrage("korrektur-entscheiden", { token: t,
   rumpf: { personId: "l9", datum, antragId, entscheidung: "genehmigt", ...extra } });
 const mitSchalter = async (fn) => { process.env[SCHALTER] = "true"; try { return await fn(); } finally { delete process.env[SCHALTER]; } };
+const mitAus = async (fn) => { process.env[SCHALTER] = "aus"; try { return await fn(); } finally { delete process.env[SCHALTER]; } };
 
 beforeAll(async () => {
   vi.useFakeTimers({ toFake: ["Date"] });
@@ -145,45 +146,53 @@ afterAll(async () => {
   if (zustand) await rm(zustand, { recursive: true, force: true });
 });
 
-describe("O ohne Schalter: wie vorher (W78 F4)", { timeout: 120000 }, () => {
+describe("O mit Schalter explizit aus: wie vorher (W78 F4)", { timeout: 120000 }, () => {
   it("O1 Antrag: Klärung ohne Frist, alter Hinweis (Betreiber)", async () => {
-    const a = await antrag(RO, "l9", "2026-11-21");
-    expect(a.antrag.selbstKlaerung).toBe(true);
-    expect(a.antrag).not.toHaveProperty("klaerungBis");
-    expect(a.hinweis).toBe("Im Betrieb kann niemand außer dir diesen Antrag entscheiden. Er bleibt offen (Klärung); bis dahin zählt die bisherige Zeit. "
-      + "Genehmigen kann nur der Betreiber.");
+    await mitAus(async () => {
+      const a = await antrag(RO, "l9", "2026-11-21");
+      expect(a.antrag.selbstKlaerung).toBe(true);
+      expect(a.antrag).not.toHaveProperty("klaerungBis");
+      expect(a.hinweis).toBe("Im Betrieb kann niemand außer dir diesen Antrag entscheiden. Er bleibt offen (Klärung); bis dahin zählt die bisherige Zeit. "
+        + "Genehmigen kann nur der Betreiber.");
+    });
   });
   it("O2 Betreiberfreigabe ohne Notweg wie bisher (200); ein Feld „notweg“ ist unbekannt (400)", async () => {
-    const m = await mandant(RO);
-    const id = m.einstempeln["l9|2026-11-21"].antraege.at(-1).id;
-    const { t, code } = await betreiberMitFaktor(RO);
-    const rumpf = { mandantId: "m1", personId: "l9", datum: "2026-11-21", antragId: id, grund: GRUND_B };
-    const mitNot = await anfrage("/api/korrektur-betreiberfreigabe", { token: t, rumpf: { ...rumpf, notweg: "datenrettung", zweifaktor: code() } });
-    expect(mitNot.status, mitNot.roh).toBe(400);
-    const r = await anfrage("/api/korrektur-betreiberfreigabe", { token: t, rumpf: { ...rumpf, zweifaktor: code() } });
-    expect(r.status, r.roh).toBe(200);
-    expect(r.antrag.entschieden.betreiberFreigabe).toEqual({ grund: GRUND_B });
+    await mitAus(async () => {
+      const m = await mandant(RO);
+      const id = m.einstempeln["l9|2026-11-21"].antraege.at(-1).id;
+      const { t, code } = await betreiberMitFaktor(RO);
+      const rumpf = { mandantId: "m1", personId: "l9", datum: "2026-11-21", antragId: id, grund: GRUND_B };
+      const mitNot = await anfrage("/api/korrektur-betreiberfreigabe", { token: t, rumpf: { ...rumpf, notweg: "datenrettung", zweifaktor: code() } });
+      expect(mitNot.status, mitNot.roh).toBe(400);
+      const r = await anfrage("/api/korrektur-betreiberfreigabe", { token: t, rumpf: { ...rumpf, zweifaktor: code() } });
+      expect(r.status, r.roh).toBe(200);
+      expect(r.antrag.entschieden.betreiberFreigabe).toEqual({ grund: GRUND_B });
+    });
   });
   it("O3 Monatsabschluss: Hinweis wie bisher", async () => {
-    await antrag(RO, "l9", "2026-11-20");
-    const r = await anfrage("monatsabschluss", { token: await token(RO, "l9"), rumpf: { aktion: "abschliessen", monat: "2026-11" } });
-    expect([r.status, r.code], r.roh).toEqual([409, "ABSCHLUSS_PRUEFFAELLE"]);
-    expect(r.fehler).toMatch(/genehmigen kann nur der Betreiber/);
-    expect(r.fehler).not.toMatch(/Klärungsfrist/);
+    await mitAus(async () => {
+      await antrag(RO, "l9", "2026-11-20");
+      const r = await anfrage("monatsabschluss", { token: await token(RO, "l9"), rumpf: { aktion: "abschliessen", monat: "2026-11" } });
+      expect([r.status, r.code], r.roh).toEqual([409, "ABSCHLUSS_PRUEFFAELLE"]);
+      expect(r.fehler).toMatch(/genehmigen kann nur der Betreiber/);
+      expect(r.fehler).not.toMatch(/Klärungsfrist/);
+    });
   });
 });
 
-describe("O4 Selbstauskunft ohne Schalter", { timeout: 120000 }, () => {
+describe("O4 Selbstauskunft mit Schalter explizit aus", { timeout: 120000 }, () => {
   it("O4 Selbstauskunft in eigener Sache: kein Klärungsfall, sperrt den Abschluss wie bisher", async () => {
-    const t = await token(RS, "l9");
-    const r = await anfrage("zeit-bestaetigen", { token: t, rumpf: { datum: "2026-11-24", start: null, ende: null, grund: "" } });
-    expect(r.status, r.roh).toBe(200);
-    expect(r.antrag).not.toHaveProperty("selbstKlaerung");
-    expect(r).not.toHaveProperty("hinweis");
-    const ab = await anfrage("monatsabschluss", { token: t, rumpf: { aktion: "abschliessen", monat: "2026-11", trotzPrueffaellen: true } });
-    expect([ab.status, ab.code, ab.offen && ab.offen.antraege], ab.roh).toEqual([409, "ABSCHLUSS_ANTRAEGE_OFFEN", 1]);
-    const z = await anfrage("selbstauskunft-entscheiden", { token: t, rumpf: { personId: "l9", datum: "2026-11-24", antragId: r.antrag.id, entscheidung: "zurueckgezogen" } });
-    expect(z.status, z.roh).toBe(200);
+    await mitAus(async () => {
+      const t = await token(RS, "l9");
+      const r = await anfrage("zeit-bestaetigen", { token: t, rumpf: { datum: "2026-11-24", start: null, ende: null, grund: "" } });
+      expect(r.status, r.roh).toBe(200);
+      expect(r.antrag).not.toHaveProperty("selbstKlaerung");
+      expect(r).not.toHaveProperty("hinweis");
+      const ab = await anfrage("monatsabschluss", { token: t, rumpf: { aktion: "abschliessen", monat: "2026-11", trotzPrueffaellen: true } });
+      expect([ab.status, ab.code, ab.offen && ab.offen.antraege], ab.roh).toEqual([409, "ABSCHLUSS_ANTRAEGE_OFFEN", 1]);
+      const z = await anfrage("selbstauskunft-entscheiden", { token: t, rumpf: { personId: "l9", datum: "2026-11-24", antragId: r.antrag.id, entscheidung: "zurueckgezogen" } });
+      expect(z.status, z.roh).toBe(200);
+    });
   });
 });
 
