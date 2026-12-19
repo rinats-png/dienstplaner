@@ -1,5 +1,5 @@
 /* WP-39: aus src/App.jsx herausgeloest (Text unveraendert). */
-import { betreiberSicht, BRANCHEN, stat } from "../lib/fachlogik.js";
+import { betreiberSicht, BRANCHEN, preis, stat } from "../lib/fachlogik.js";
 import { Btn, H1, Card, Kpi, CardHead, Lab, Pill, Field } from "../ui/bausteine.jsx";
 import { Icon } from "../gestalt/icons.jsx";
 import { fDatum, heute, MON } from "../lib/datum.js";
@@ -14,12 +14,18 @@ import { nachlassProzentText } from "../preisgestaltung.js";
 import { StandorteSpiegel } from "../ansichten/standortespiegel.jsx";
 import { Balken } from "../ui/leisten.jsx";
 import { Preisgestaltung } from "./preisgestaltung.jsx";
+import { paketVon } from "../stufen.js";
+import { paketKuendigung, paketGekuendigtZum, paketTag } from "../../server/lib/paketstand.mjs";
 
-export function BetreiberDetail({ db, akt, mandantId, zurueck }) {
+export function BetreiberDetail({ db, akt, mandantId, zurueck, ym = null }) {
   const m = db.mandanten.find((x) => x.id === mandantId);
   if (!m) return null;
+  const monat = ym || paketTag().slice(0, 7);
   const s = betreiberSicht(db, m);
-  const p = s.preis;
+  const p = ym ? preis(db, m, ym) : s.preis;
+  const abgelaufenePakete = (Array.isArray(m.pakete) ? m.pakete : [])
+    .filter((id) => id !== "kern" && !p.pakete.some((pk) => pk.id === id) && paketGekuendigtZum(m, id, monat))
+    .map((id) => ({ id, name: paketVon(id).name, aufpreis: 0, abgelaufen: true }));
   const rgs = db.rechnungen.filter((r) => r.mandantId === m.id);
   return (
     <div>
@@ -102,21 +108,23 @@ export function BetreiberDetail({ db, akt, mandantId, zurueck }) {
                   <span style={{ color: C.dimmer, ...NUM }}> · {zahl(posten.personen)} Personen</span></span>
                 <span style={{ fontSize: 13.5, width: 88, textAlign: "right", ...NUM }}>{eur(posten.zuschlag)}</span>
               </div>))}
-            {p.pakete.map((pk) => {
+            {[...p.pakete, ...abgelaufenePakete].map((pk) => {
               const nichtBerechnet = (p.paketeNichtBerechnet || []).some((x) => x.id === pk.id);
               const frei = !nichtBerechnet && (p.paketeFrei || []).some((x) => x.id === pk.id);
               const enthalten = !nichtBerechnet && !frei && (p.paketeEnthalten || []).some((x) => x.id === pk.id);
+              const kuendigung = paketKuendigung(m, pk.id);
               return (
               <div key={pk.id} style={{ display: "flex", alignItems: "center", gap: 10, marginBottom: 9 }}>
                 <span style={{ width: 24, height: 24, borderRadius: "var(--v4-r-klein)", background: C.bg,
                   color: C.dim, display: "flex", alignItems: "center", justifyContent: "center",
-                  fontSize: 11, fontWeight: 700 }}>+</span>
+                  fontSize: 11, fontWeight: 700 }}>{pk.abgelaufen ? "−" : "+"}</span>
                 <span style={{ fontSize: 13.5, color: C.dim, flex: 1 }}>Paket {pk.name}
                   {nichtBerechnet
                     && <span style={{ color: C.dimmer }}> · {paketAnzeige(pk.id, { pilot: p.pilot,
                       zustimmungFehlt: (p.paketeOhneGrund || []).some((x) => x.id === pk.id) })} Nicht berechnet. Keine Zahlungsaufforderung.</span>}
                   {frei && <span style={{ color: C.dimmer }}> · in der Stufe enthalten</span>}
-                  {enthalten && <span style={{ color: C.dimmer }}> · in anderem Paket enthalten</span>}</span>
+                  {enthalten && <span style={{ color: C.dimmer }}> · in anderem Paket enthalten</span>}
+                  {kuendigung && ` · gekündigt zum ${kuendigung.zum} (aktiv bis ${kuendigung.bis})`}</span>
                 <span style={{ fontSize: 13.5, width: 88, textAlign: "right", ...NUM }}>
                   {nichtBerechnet || frei || enthalten ? eur(0) : eur(pk.aufpreis)}</span>
               </div>);

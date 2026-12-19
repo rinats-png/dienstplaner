@@ -14,6 +14,7 @@ import { AKTUELLE_PREISVERSION } from "../../server/lib/preise.mjs";
 import { betriebstag } from "../../server/lib/betriebszeit.mjs";
 import { CODEFELD } from "../lib/eingabefelder.js";
 import { RaumZugaenge } from "../komponenten/raum-zugaenge.jsx";
+import { paketKuendigung, paketGekuendigtZum, paketTag } from "../../server/lib/paketstand.mjs";
 
 /* ==========================================================================
    BETREIBERANSICHT
@@ -96,6 +97,12 @@ function EigeneDatenraeume({ protokoll }) {
 export function BetreiberMandanten({ db, akt, oeffne }) {
   const [neu, setNeu] = useState(false);
   const [form, setForm] = useState({ name: "", branche: "sicherheit", tarif: "pro", kontakt: "", anschrift: "" });
+  const monat = paketTag().slice(0, 7);
+  const hatPaketKuendigung = (s) => {
+    const m = db.mandanten.find((x) => x.id === s.id);
+    return !!m && (Array.isArray(m.pakete) ? m.pakete : [])
+      .some((id) => paketKuendigung(m, id) !== null && !paketGekuendigtZum(m, id, monat));
+  };
   const sichten = db.mandanten.map((m) => betreiberSicht(db, m));
   const mrr = sichten.reduce((a, s) => a + s.preis.wirksam, 0);
   const zusatzPlaner = sichten.reduce((a, s) => a + (s.preis.zusatzPlaner || 0), 0);
@@ -176,7 +183,8 @@ export function BetreiberMandanten({ db, akt, oeffne }) {
                     {eur(s.preis.grund)} Grund
                     {s.preis.summePlaner > 0 ? ` + ${eur(s.preis.summePlaner)} Planer` : ""}
                     {s.preis.summeStandorte > 0 ? ` + ${eur(s.preis.summeStandorte)} Standort` : ""}
-                    {s.preis.summePakete > 0 ? ` + ${eur(s.preis.summePakete)} Paket` : ""}</div>
+                    {s.preis.summePakete > 0 ? ` + ${eur(s.preis.summePakete)} Paket` : ""}
+                    {hatPaketKuendigung(s) ? " · Kündigung vorgemerkt" : ""}</div>
                 </div>
               </div>
             </Card>);
