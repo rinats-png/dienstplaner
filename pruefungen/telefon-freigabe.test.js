@@ -147,9 +147,9 @@ describe("Telefonfreigabe: Belege in der Gerätematrix", () => {
 describe("Telefonfreigabe Teil 8: Betreiberkonsole, übrige acht Ansichten", () => {
   const tel = block.match(new RegExp(`@media \\(max-width: ${UMBRUCH.telefon}px\\)\\{([\\s\\S]*?)\\n\\}`))[1];
   const schmal = block.split(`@media (max-width: ${UMBRUCH.schmal}px){`).slice(1).map((t) => t.split("\n}")[0]).join("\n");
-  it("alle zwölf Ansichten der Betreiberkonsole sind freigegeben und in der Navigation bekannt", () => {
+  it("alle fünfzehn Ansichten der Betreiberkonsole sind freigegeben und in der Navigation bekannt", () => {
     const nav = NAV_BETREIBER.map(([id]) => id);
-    expect(nav.length).toBe(12);
+    expect(nav.length).toBe(15);
     expect([...TELEFON_ANSICHTEN_BETREIBER].sort()).toEqual([...nav].sort());
   });
   it("Einzelschritte der Regler (Rechner) 44 px, E-Mail-Verweis der Selbststarts und Zusammenfassungen mindestens 44 px hoch (bis 560 px)", () => {

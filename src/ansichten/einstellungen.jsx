@@ -4,7 +4,7 @@ import * as SP from "../speicher.js";
 import { C } from "../farben.js";
 import { Card, CardHead, Lab, Schalter, Btn, Inp, Sel, Seg, H1, Pill } from "../ui/bausteine.jsx";
 import { NUM } from "../ui/thema.js";
-import { fLang, fKurz } from "../lib/datum.js";
+import { fLang, fKurz, heute } from "../lib/datum.js";
 import { Icon } from "../gestalt/icons.jsx";
 import { darfSicherungenSehen } from "../sicherungen-ui.js";
 import { SicherungenVerwalten } from "./sicherungenverwalten.jsx";
@@ -29,6 +29,8 @@ import { PlanerSteuerung } from "./planer-steuerung.jsx";
 import { UebersichtStil } from "../komponenten/uebersichten.jsx";
 import { KalenderUmstellung } from "../komponenten/kalender-umstellung.jsx";
 import { KundenKonditionenKarte } from "../komponenten/kundenkonditionen-karte.jsx";
+import { TarifwechselKarte } from "../komponenten/tarifwechsel-karte.jsx";
+import { ZahlungsstatusKarte } from "../komponenten/zahlungsstatus-karte.jsx";
 import { VertragsunterlagenKarte, SelbstbuchungKarte } from "./lohnfreigabe-freigaben.jsx";
 import { v4GlasGemerkt, v4GlasMerken, v4GlasAufloesen, v4GlasAnwenden } from "../v4/thema.js";
 
@@ -419,6 +421,20 @@ export function Einstellungen({ sitz, akt, gehZu }) {
       {sitz.mandant && sitz.rolle !== "betreiber" && SP.angemeldet() && <Governance sitz={sitz} />}
       {sitz.mandant && sitz.rolle !== "betreiber" && <PlanerSteuerung sitz={sitz} akt={akt} />}
       {sitz.mandant && sitz.rolle !== "betreiber" && <KundenKonditionenKarte sitz={sitz} />}
+      {sitz.mandant && serverRolle === "leitung" && SP.angemeldet() && (
+        <TarifwechselKarte
+          mandant={sitz.mandant}
+          kennzahlen={{
+            aktiveMitarbeiter: (sitz.mandant.personen || []).filter((x) => x && !x.anonym && x.status !== "inaktiv" && x.status !== "gesperrt" && (!x.austritt || String(x.austritt) >= heute())).length,
+            standorte: Math.max(1, (sitz.mandant.standorte || []).length),
+            planer: Math.max(0, (sitz.mandant.personen || []).filter((x) => x && !x.anonym && x.rolle === "planer" && x.status !== "inaktiv" && x.status !== "gesperrt" && (!x.austritt || String(x.austritt) >= heute())).length),
+          }}
+          stichtag={heute()}
+          pakete={Array.isArray(sitz.mandant.pakete) ? sitz.mandant.pakete : []}
+          mitServer={true}
+          authToken={(() => { try { return sessionStorage.getItem("centric:token") || undefined; } catch { return undefined; } })()}
+        />)}
+      {sitz.mandant && serverRolle === "leitung" && SP.angemeldet() && <ZahlungsstatusKarte modus="kunde" />}
 
       {/* ------------- Sicherungen: Liste und Zurückspielen (WP-25) ------------- */}
       {sitz.mandant && SP.angemeldet() && darfSicherungenSehen(serverRolle) && (

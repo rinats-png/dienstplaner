@@ -39,11 +39,11 @@ export const TELEFON_ANSICHTEN = Object.freeze(["meine", "plan", "antraege", "la
   "personal", "kompetenzen", "einarbeitung", "verteilung", "abrechnung", "dienste", "datenschutz", "mitnahme", "nachweis", "belastbarkeit",
   "start", "ablauf", "handbuch", "folge", "lenkzeiten", "brauswertung",
   /* WP-21 Teil 7 (Abschnitt 12.7 der Matrix): Betrieb und die drei Ansichten der Branchenmodule */
-  "betrieb", "module", "modulplan", "brmodule"]);
+  "betrieb", "module", "modulplan", "brmodule", "einrichtung"]);
 /** Dasselbe für die Betreiberkonsole (eigene Kennungen). */
 export const TELEFON_ANSICHTEN_BETREIBER = Object.freeze(["mandanten", "neu", "rechnungen", "zweifaktor",
   /* WP-21 Teil 8 (Abschnitt 12.8 der Matrix): die übrigen acht Ansichten der Betreiberkonsole */
-  "selbststarts", "demos", "adressen", "tarife", "rechner", "grosskunden", "pakete", "meldungen", "rueckmeldungen"]);
+  "selbststarts", "demos", "adressen", "tarife", "rechner", "grosskunden", "rabatte", "einrichtungszugriff", "pakete", "meldungen", "rueckmeldungen"]);
 /** Zeigt die Ansicht ohne den Hinweis „Für Tablet und Rechner ausgelegt“? */
 export function telefonTauglich(ansicht, istBetreiber) {
   return (istBetreiber ? TELEFON_ANSICHTEN_BETREIBER : TELEFON_ANSICHTEN).includes(ansicht);

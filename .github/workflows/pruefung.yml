@@ -996,6 +996,18 @@ jobs:
       - name: Betreiberrechte
         run: npm run pruefung:betreiber
 
+      - name: W62 Rabatte & Aktionen
+        run: npm run pruefung:w62-rabatte-aktionen
+
+      - name: W63 Zahlungsstatus & Testrechnung
+        run: npm run pruefung:w63-zahlung-rechnung
+
+      - name: W62 Einrichtungszugriff
+        run: npm run pruefung:w62-einrichtungszugriff
+
+      - name: W63 QA-Dokumente
+        run: npm run pruefung:w63-qa-doks
+
       - name: Rollenvergabe
         run: npm run pruefung:rollen
 

@@ -270,7 +270,7 @@ export function Pruefung({ sitz, ym, setYm, oeffneTag, akt }) {
                       if (!q || !q.norm) return null;
                       return (
                         <div style={{ fontSize: 11.5, color: C.dim, marginTop: 5,
-                          display: "flex", gap: 7, alignItems: "baseline", flexWrap: "wrap" }}>
+                          display: "flex", gap: 7, alignItems: "baseline", flexWrap: "wrap", lineHeight: 1.35 }}>
                           <span style={{ padding: "1px 7px", borderRadius: 5,
                             background: q.betrieblich ? "transparent" : C.flaecheStill,
                             border: q.betrieblich ? `1px solid ${C.lineSoft}` : "none",

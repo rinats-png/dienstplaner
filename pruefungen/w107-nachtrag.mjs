@@ -40,7 +40,13 @@ export const NEU_SEIT_BASIS_W107 = Object.freeze({
   }),
   /* W215 (06.12.2026): +eine Radiusstelle (Fehlerkasten der Karten Vertragsdaten und Aufbewahrungsregister, wie die der Betreiberfreigabe). */
   /* Variante A (12.12.2026 19:00 Nr. 6): +1 „mittel“ (Fehlerhinweis der Karte Identitätsklärung, wie die Lohnfreigabe-Karte). */
-  Betreiberkonsole: Object.freeze({ "src/ansichten/betreibermeldungen.jsx": Object.freeze([]), "src/ansichten/lohnfreigabe-freigaben.jsx": Object.freeze(["mittel", "mittel", "mittel"]) }),
+  Betreiberkonsole: Object.freeze({
+    "src/ansichten/betreibergrosskunden.jsx": Object.freeze(["klein", "klein", "klein"]),   // W62-W65 Sammelintegration (19.12.2026)
+    "src/ansichten/betreibermeldungen.jsx": Object.freeze([]),
+    "src/ansichten/betreiberrabatte.jsx": Object.freeze([]),   // W62-W65 Sammelintegration (19.12.2026)
+    "src/ansichten/einrichtungszugriff.jsx": Object.freeze(["pille", "mittel"]),   // W62-W65 Sammelintegration (19.12.2026)
+    "src/ansichten/lohnfreigabe-freigaben.jsx": Object.freeze(["mittel", "mittel", "mittel"]),
+  }),
 });
 
 /** W109 (Opus, niedrig): Inline-Stile (style={{…}}, Zählung von werkzeug/v4-inventar.mjs) je W107-Datei, festgehalten zum
@@ -49,7 +55,10 @@ export const NEU_SEIT_BASIS_W107 = Object.freeze({
  *  Summe der zehn ohne konto.jsx ist 120. Ein Abbau senkt den Wert hier mit Begründung, ein Zuwachs ist rot. */
 export const INLINE_STIL_W107 = Object.freeze({
   "src/ansichten/anheftungen.jsx": 0,
+  "src/ansichten/betreibergrosskunden.jsx": 111,   // W62-W65 Sammelintegration (19.12.2026): 0 Farb-/Formliterale, nur C.*/var(--v4-*)
   "src/ansichten/betreibermeldungen.jsx": 13,   // Nr. 32/33 (13.12.2026): Ansicht „Meldungen“, nur vorhandene Bausteine und C.*
+  "src/ansichten/betreiberrabatte.jsx": 0,   // W62-W65 Sammelintegration (19.12.2026): Styles in src/crystal15/rabatte.css
+  "src/ansichten/einrichtungszugriff.jsx": 100,   // W62-W65 Sammelintegration (19.12.2026): 0 Farb-/Formliterale, nur C.*/var(--v4-*)
   "src/ansichten/arbeitszeitverteilung.jsx": 17,   // Arbeitszeitverteilung (12.12.2026), neue Karte der Personalakte; +2 Vorschlag Urlaubsanspruch; +1 Hinweis „Keine Gutschrift“
   "src/ansichten/import-schicht.jsx": 0,
   "src/ansichten/eigenzugang.jsx": 3,   // Eigensperre 12.12.: Kartenrumpf, Feldbeschriftung, Knopfzeile

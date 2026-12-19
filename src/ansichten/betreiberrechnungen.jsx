@@ -7,6 +7,7 @@ import { eur0, zahl, eur } from "../lib/format.js";
 import { C } from "../farben.js";
 import { NUM } from "../ui/thema.js";
 import { Scrollbereich } from "../ui/scrollbereich.jsx";
+import { ZahlungsstatusKarte } from "../komponenten/zahlungsstatus-karte.jsx";
 
 export function BetreiberRechnungen({ db, akt }) {
   const [monat, setMonat] = useState(heute().slice(0, 7));
@@ -67,5 +68,9 @@ export function BetreiberRechnungen({ db, akt }) {
             onChange={(e) => akt.setzeBetreiber("anschrift", e.target.value)} /></Field>
         </div>
       </Card>
+
+      <div style={{ marginTop: 18 }}>
+        <ZahlungsstatusKarte modus="betreiber" mandanten={db.mandanten || []} />
+      </div>
     </div>);
 }

@@ -530,13 +530,13 @@ export function TarifwechselKarte({
           </div>
 
           <div style={{ display: "flex", gap: 8, flexWrap: "wrap", alignItems: "center" }}>
-            <Btn size="sm" kind="plain" onClick={() => setDeltaMA((x) => x + 1)} aria-label="Einen Mitarbeitenden simulieren">
+            <Btn size="sm" kind="plain" onClick={() => setDeltaMA((x) => x + 1)} aria-label="+1 MA simulieren">
               +1 MA
             </Btn>
-            <Btn size="sm" kind="plain" onClick={() => setDeltaMA((x) => x + 2)} aria-label="Zwei Mitarbeitende simulieren">
+            <Btn size="sm" kind="plain" onClick={() => setDeltaMA((x) => x + 2)} aria-label="+2 MA simulieren">
               +2 MA
             </Btn>
-            <Btn size="sm" kind="plain" onClick={() => setDeltaStandorte((x) => x + 1)} aria-label="Einen Standort simulieren">
+            <Btn size="sm" kind="plain" onClick={() => setDeltaStandorte((x) => x + 1)} aria-label="+1 Standort simulieren">
               +1 Standort
             </Btn>
             {simAktiv && (

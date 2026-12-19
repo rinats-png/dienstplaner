@@ -302,8 +302,8 @@ Die Zielregel des Repositorys ist `ZIEL_MINDEST` = 24 px (WCAG 2.5.8); 44 px gil
 
 Keine neue Ansicht wird zurückgenommen: Der Hinweis fällt nur nach einer bestandenen Browsermessung an allen acht Viewports (Abschnitt 9.6), und die erneute Messung liegt nicht vor. Die gerenderte Prüfung allein genügt dafür nicht. Ein Test hält die Liste in `TELEFON_ANSICHTEN` und diesen Beleg gleich:
 
-<!-- TELEFON_ANSICHTEN: meine, plan, antraege, lage, hilfe, rechtliches, boerse, pruef, uebergabe, zeitachse, einsatz, jahr, bereitschaft, notrufe, offene, aushang, wuensche, selbstplan, sonder, planstand, untergrenzen, belastung, mittel, buch, einstellungen, quals, nachweise, personal, kompetenzen, einarbeitung, verteilung, abrechnung, dienste, datenschutz, mitnahme, nachweis, belastbarkeit, start, ablauf, handbuch, folge, lenkzeiten, brauswertung, betrieb, module, modulplan, brmodule -->
-<!-- TELEFON_ANSICHTEN_BETREIBER: mandanten, neu, rechnungen, zweifaktor, selbststarts, demos, adressen, tarife, rechner, pakete, meldungen, rueckmeldungen -->
+<!-- TELEFON_ANSICHTEN: meine, plan, antraege, lage, hilfe, rechtliches, boerse, pruef, uebergabe, zeitachse, einsatz, jahr, bereitschaft, notrufe, offene, aushang, wuensche, selbstplan, sonder, planstand, untergrenzen, belastung, mittel, buch, einstellungen, quals, nachweise, personal, kompetenzen, einarbeitung, verteilung, abrechnung, dienste, datenschutz, mitnahme, nachweis, belastbarkeit, start, ablauf, handbuch, folge, lenkzeiten, brauswertung, betrieb, module, modulplan, brmodule, einrichtung -->
+<!-- TELEFON_ANSICHTEN_BETREIBER: mandanten, neu, rechnungen, zweifaktor, selbststarts, demos, adressen, tarife, rechner, grosskunden, rabatte, einrichtungszugriff, pakete, meldungen, rueckmeldungen -->
 
 Ansichten ohne Hinweis: `meine`, `plan`, `antraege`, `lage`, `hilfe`, `rechtliches`, `boerse`, `pruef` (Belege Abschnitt 9.6). Betreiberkonsole: keine.
 
@@ -449,6 +449,10 @@ Gemessen mit `pruefungen/browser/geraete-wp21-ablaeufe.mjs` (Aufgaben `tel-b2-�
 | `pakete` | Pakete | Betrieb wählen, Paket schalten und zurück, Pilotbetrieb mit Grund schalten und zurück | 11 von 11 |
 | `meldungen` | Meldungen | Vorfall erfassen, Stand vermerken, Adresse für Alarmmails speichern | 11 von 11 |
 | `rueckmeldungen` | Rückmeldungen | Status wählen, Antwort schreiben, speichern | 11 von 11 |
+| `grosskunden` | Großkunden | Übersicht, Preisliste, Angebotsrechner, Druckvorschau, Wiedervorlagen (W63 Chromium 1440x900 + 390x844 Light/Midnight Amber: 0 Überlauf) | 2 Breiten geprüft (11er-Lauf offen) |
+| `rabatte` | Rabatte | Individuelle Rabattkonditionen & Ablaufprüfung (W62-W65 Sammelintegration) | integriert (11er-Lauf offen) |
+| `einrichtungszugriff` | Einrichtungszugriff | Betreiber-Seite 16-Schritte-Einrichtungszugriff (W62-W65 Sammelintegration) | integriert (11er-Lauf offen) |
+| `einrichtung` | Einrichtung | Kundenseite 16-Schritte-Einrichtungszugriff (`org.edit`, W62-W65 Sammelintegration) | integriert (11er-Lauf offen) |
 
 | Nr | Befund | Behandlung |
 |---|---|---|

@@ -209,6 +209,44 @@ export const INVENTAR = {
   "/api/nachrichtenwerkstatt": ["intelligence-werkstatt-http.test.js"],          // WP-I30: Entwurf nur gerechnet, nichts gesendet; andere Rollen 403; Betrieb ohne F5 404
   "/api/fragendaten/status": ["intelligence-werkstatt-http.test.js"],            // WP-I31: nur Leitung, Planung; Konstante FRAGENDATEN_AN aus: 404
   "/api/fragendaten": ["intelligence-werkstatt-http.test.js"],                   // WP-I31: Antwort nur gerechnet; andere Rollen 403; Betrieb ohne F6 404; Frage nie wiederholt
+  // W62-RABATTE-AKTIONEN (5 Wege)
+  "/api/rabatte": ["w62-rabatte-aktionen.test.js"],
+  "/api/rabatte/beenden": ["w62-rabatte-aktionen.test.js"],
+  "/api/rabatte/ki-verbrauch": ["w62-rabatte-aktionen.test.js"],
+  "/api/rabatte/ablauf-pruefen": ["w62-rabatte-aktionen.test.js"],
+  "/api/rabatte/vorschau": ["w62-rabatte-aktionen.test.js"],
+  // W62-EINRICHTUNGSZUGRIFF (13 Wege)
+  "/api/einrichtungszugriff/anfragen": ["w62-einrichtungszugriff.test.js"],
+  "/api/einrichtungszugriff/liste": ["w62-einrichtungszugriff.test.js"],
+  "/api/einrichtungszugriff/detail": ["w62-einrichtungszugriff.test.js"],
+  "/api/einrichtungszugriff/entscheiden": ["w62-einrichtungszugriff.test.js"],
+  "/api/einrichtungszugriff/personal": ["w62-einrichtungszugriff.test.js"],
+  "/api/einrichtungszugriff/schichtplan": ["w62-einrichtungszugriff.test.js"],
+  "/api/einrichtungszugriff/rollen": ["w62-einrichtungszugriff.test.js"],
+  "/api/einrichtungszugriff/uebergeben": ["w62-einrichtungszugriff.test.js"],
+  "/api/einrichtungszugriff/bearbeiten": ["w62-einrichtungszugriff.test.js"],
+  "/api/einrichtungszugriff/preise": ["w62-einrichtungszugriff.test.js"],
+  "/api/einrichtungszugriff/uebernehmen": ["w62-einrichtungszugriff.test.js"],
+  "/api/einrichtungszugriff/widerrufen": ["w62-einrichtungszugriff.test.js"],
+  "/api/einrichtungszugriff/audit": ["w62-einrichtungszugriff.test.js"],
+  // W63-ZAHLUNG-RECHNUNG (3 Wege)
+  "/api/zahlungsstatus": ["w63-zahlung-rechnung.test.js"],
+  "/api/zahlungsstatus/ruecklastschrift": ["w63-zahlung-rechnung.test.js"],
+  "/api/zahlungsstatus/rechnung-html": ["w63-zahlung-rechnung.test.js"],
+  // W64-TARIFWECHSEL-SERVER (5 neue Wege; /api/tarifwechsel bleibt in Z. 109 für W85 F2!)
+  "/api/tarifwechsel/status": ["w64-tarifwechsel-server.test.js"],
+  "/api/tarifwechsel/vorschau": ["w64-tarifwechsel-server.test.js"],
+  "/api/tarifwechsel/vormerken": ["w64-tarifwechsel-server.test.js"],
+  "/api/tarifwechsel/zuruecknehmen": ["w64-tarifwechsel-server.test.js"],
+  "/api/tarifwechsel/stichtag-pruefen": ["w64-tarifwechsel-server.test.js"],
+  // W62-GROSSKUNDEN-ANGEBOT (7 Wege)
+  "/api/grosskunden": ["w62-grosskunden-angebot.test.js"],
+  "/api/grosskunden/status": ["w62-grosskunden-angebot.test.js"],
+  "/api/grosskunden/preisliste": ["w62-grosskunden-angebot.test.js"],
+  "/api/grosskunden/rechner": ["w62-grosskunden-angebot.test.js"],
+  "/api/grosskunden/angebote": ["w62-grosskunden-angebot.test.js"],
+  "/api/grosskunden/angebote/druck": ["w62-grosskunden-angebot.test.js"],
+  "/api/grosskunden/wiedervorlagen": ["w62-grosskunden-angebot.test.js"],
 };
 
 /** Wege ohne eigene Zeile in RECHTEMATRIX.md — bewusst, mit Grund. */
