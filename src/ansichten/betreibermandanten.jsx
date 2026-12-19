@@ -138,10 +138,10 @@ export function BetreiberMandanten({ db, akt, oeffne }) {
                   </div>
                 </div>
                 <div style={{ display: "flex", gap: 9, flexWrap: "wrap", alignItems: "center" }}>
-                  <Sel value={s.status} onChange={(e) => akt.setzeStatus(s.id, e.target.value)} style={{ width: 146 }}>
+                  <Sel value={s.status} aria-label={`Status für ${s.name}`} onChange={(e) => akt.setzeStatus(s.id, e.target.value)} style={{ width: 146 }}>
                     {STATUS.map((x) => <option key={x.id} value={x.id}>{x.label}</option>)}</Sel>
                   {/* W89 (F2, dunkel): trägt die Sicht den Tarifverlauf (Schalter an), ersetzt der eigene Weg die Tarifauswahl. */}
-                  {Array.isArray(s.tarifVerlauf) ? <TarifwechselFormular s={s} akt={akt} /> : <Sel value={s.tarif ?? ""} onChange={(e) => akt.setzeTarif(s.id, e.target.value)} style={{ width: 152 }}>
+                  {Array.isArray(s.tarifVerlauf) ? <TarifwechselFormular s={s} akt={akt} /> : <Sel value={s.tarif ?? ""} aria-label={`Tarif für ${s.name}`} onChange={(e) => akt.setzeTarif(s.id, e.target.value)} style={{ width: 152 }}>
                     {tarifAusserhalb(s.tarif, preisversionFuer(s)) && <option value={tarifAusserhalb(s.tarif, preisversionFuer(s)).id} disabled>
                       {tarifAusserhalb(s.tarif, preisversionFuer(s)).name}</option>}
                     {stufenFuer(preisversionFuer(s)).map((t) => <option key={t.id} value={t.id}>{t.name}</option>)}</Sel>}

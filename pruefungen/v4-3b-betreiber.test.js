@@ -582,6 +582,23 @@ const NACHTRAG_W14 = { datei: "src/ansichten/selbststarts.jsx", stellen: [
     "  /* Einen Testbetrieb endgültig löschen — Bestand, Monate, Sicherungen,\n     Zugangscodes, Sitzungen und der Vermerk in dieser Liste. Bis hierher\n     gab es dafür keinen Knopf: Selbststarts sind keine Mandanten der\n     Konsole, und nur für die gab es einen. Der Server verlangt den Namen\n     noch einmal; deshalb wird er hier abgefragt und nicht nur bestätigt. */\n  const raumLoeschen = async (s) => {\n    const eingabe = window.prompt(`Löscht den Testbetrieb „${s.name}\" unwiderruflich — `\n      + \"Personal, Pläne, Sicherungen und alle Zugangscodes.\\n\\n\"\n      + `Zur Bestätigung den Raumnamen eingeben:\\n\\n${s.raum}`);\n    if (eingabe === null) return;\n    if (eingabe.trim() !== s.raum) { setFehler(\"Löschung abgebrochen — der Raumname stimmte nicht.\"); return; }\n    setLoescht(s.raum); setFehler(null); setHinweis(null);\n    try {\n      const r = await SP.raumLoeschen(s.raum);\n      setHinweis(`Datenraum „${s.raum}\" gelöscht (${r.geloescht} Einträge).`);\n      await laden();\n    } catch (e) { await laden(); setFehler(e.message); }\n    finally { setLoescht(null); }\n  };\n\n"],
 ] };
 
+/* W40-BETREIBER-WCAG-FIX (19.12.2026): fehlende aria-label-Namen für Status-/Tarif-Auswahl in
+   betreibermandanten.jsx (select-name) sowie Verzicht auf überlagerndes aria-label in pakete.jsx
+   (label-content-name-mismatch). Kein Radius, keine Farbe, kein neuer Stil, kein Übergang.
+   Rückwärts angewandt ergibt sich byte-gleich die Basis. */
+const NACHTRAG_W40_WCAG = [
+  { datei: "src/ansichten/betreibermandanten.jsx", stellen: [
+    ['<Sel value={s.status} aria-label={`Status für ${s.name}`} onChange={(e) => akt.setzeStatus(s.id, e.target.value)} style={{ width: 146 }}>',
+      '<Sel value={s.status} onChange={(e) => akt.setzeStatus(s.id, e.target.value)} style={{ width: 146 }}>'],
+    ['<Sel value={s.tarif ?? ""} aria-label={`Tarif für ${s.name}`} onChange={(e) => akt.setzeTarif(s.id, e.target.value)} style={{ width: 152 }}>',
+      '<Sel value={s.tarif ?? ""} onChange={(e) => akt.setzeTarif(s.id, e.target.value)} style={{ width: 152 }}>'],
+  ] },
+  { datei: "src/ansichten/pakete.jsx", stellen: [
+    ['<div key={x.id} aria-pressed={x.id === gewaehlt} {...klickbar(() => setGewaehlt(x.id))}',
+      '<div key={x.id} aria-pressed={x.id === gewaehlt} {...klickbar(() => setGewaehlt(x.id), x.name)}'],
+  ] },
+];
+
 /** Heutiger Quelltext mit den alten Werten der Tabelle (und dem alten Farbliteral) zurückgesetzt. */
 /* Restkonsole 13.12.: der wirkungslose Knopf „Alle löschen“ im Rechnungsausgang ist entfernt (Aufbewahrungspflicht). */
 const NACHTRAG_RECHNUNGSKNOPF = { datei: "src/ansichten/betreiberrechnungen.jsx", stellen: [
@@ -606,7 +623,7 @@ function rueckgerechnet(datei) {
     for (const [neu, alt] of NACHTRAG_W33_PAKETE.stellen) if (t.split(neu).length === 2) t = t.replace(neu, () => alt);
   if (datei === NACHTRAG_PILOT.datei)
     for (const [neu, alt] of NACHTRAG_PILOT.stellen) if (t.split(neu).length === 2) t = t.replace(neu, () => alt);
-  for (const n of [NACHTRAG_W36_ANLEGEN, NACHTRAG_W36_RECHNER, NACHTRAG_W14, ...NACHTRAG_KONSOLE_1213, NACHTRAG_LISTE, NACHTRAG_S34A, NACHTRAG_EINMAL, ...NACHTRAG_STOER, NACHTRAG_TARIFTEXT, NACHTRAG_W38_INKLUSIV, NACHTRAG_ROLLENNAMEN, NACHTRAG_W89, NACHTRAG_S7, NACHTRAG_ANLEGEN, NACHTRAG_RECHNER, NACHTRAG_DETAIL, NACHTRAG_MANDANTEN, NACHTRAG_W52_LAGE, NACHTRAG_W55, NACHTRAG_W71, NACHTRAG_W72, NACHTRAG_RECHNUNGSKNOPF, NACHTRAG_RETTUNG]) if (datei === n.datei)
+  for (const n of [...NACHTRAG_W40_WCAG, NACHTRAG_W36_ANLEGEN, NACHTRAG_W36_RECHNER, NACHTRAG_W14, ...NACHTRAG_KONSOLE_1213, NACHTRAG_LISTE, NACHTRAG_S34A, NACHTRAG_EINMAL, ...NACHTRAG_STOER, NACHTRAG_TARIFTEXT, NACHTRAG_W38_INKLUSIV, NACHTRAG_ROLLENNAMEN, NACHTRAG_W89, NACHTRAG_S7, NACHTRAG_ANLEGEN, NACHTRAG_RECHNER, NACHTRAG_DETAIL, NACHTRAG_MANDANTEN, NACHTRAG_W52_LAGE, NACHTRAG_W55, NACHTRAG_W71, NACHTRAG_W72, NACHTRAG_RECHNUNGSKNOPF, NACHTRAG_RETTUNG]) if (datei === n.datei)
     for (const [neu, alt] of n.stellen) if (t.split(neu).length === 2) t = t.replace(neu, () => alt);
   t = ohneW215(datei, t);   // W215: zuerst zurück, danach greifen die älteren Nachträge wie bisher
   return { text: t, ersetzt: i };

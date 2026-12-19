@@ -38,7 +38,7 @@ export function Pakete({ db, akt }) {
         <Card>
           <CardHead>Betriebe</CardHead>
           {db.mandanten.map((x) => (
-            <div key={x.id} aria-pressed={x.id === gewaehlt} {...klickbar(() => setGewaehlt(x.id), x.name)}
+            <div key={x.id} aria-pressed={x.id === gewaehlt} {...klickbar(() => setGewaehlt(x.id))}
               style={{ padding: "12px 16px", cursor: "pointer", borderBottom: `1px solid ${C.lineSoft}`,
                 background: x.id === gewaehlt ? C.accentLight : "transparent",
                 borderLeft: x.id === gewaehlt ? `3px solid ${C.accent}` : "3px solid transparent" }}>
