@@ -3340,3 +3340,34 @@ export const regelregisterLesen = () => dunkelLesen("/api/regelregister");
 export async function regelregisterAendern(rumpf) {
   return lohnfreigabeAntwort(await fetch("/api/regelregister-aendern", { method: "POST", headers: kopf(), body: JSON.stringify(rumpf) }));
 }
+
+/* W62-RABATTE-AKTIONEN: Individuelle Rabattverwaltung, Aktionen, KI-Guthaben & Ablaufbenachrichtigungen. */
+export async function rabatteLesen(mandantId) {
+  const q = mandantId ? `?mandantId=${encodeURIComponent(mandantId)}` : "";
+  return lohnfreigabeAntwort(await fetch(`/api/rabatte${q}`, { headers: kopf() }));
+}
+export async function kundenKonditionenLesen() {
+  const a = await fetch("/api/rabatte", { headers: kopf() });
+  if (a.status === 404 || a.status === 403) { await rumpfVerwerfen(a); return null; }
+  return lohnfreigabeAntwort(a);
+}
+export async function rabattAnlegen(rumpf) {
+  return lohnfreigabeAntwort(await fetch("/api/rabatte", { method: "POST", headers: kopf(), body: JSON.stringify(rumpf) }));
+}
+export async function rabattAendern(rumpf) {
+  return lohnfreigabeAntwort(await fetch("/api/rabatte", { method: "PATCH", headers: kopf(), body: JSON.stringify(rumpf) }));
+}
+export async function rabattBeenden(rumpf) {
+  return lohnfreigabeAntwort(await fetch("/api/rabatte/beenden", { method: "POST", headers: kopf(), body: JSON.stringify(rumpf) }));
+}
+export async function rabattKiVerbrauch(rumpf) {
+  return lohnfreigabeAntwort(await fetch("/api/rabatte/ki-verbrauch", { method: "POST", headers: kopf(), body: JSON.stringify(rumpf) }));
+}
+export async function rabatteAblaufPruefen(jetztIso) {
+  return lohnfreigabeAntwort(await fetch("/api/rabatte/ablauf-pruefen", {
+    method: "POST", headers: kopf(), body: JSON.stringify(jetztIso ? { jetztIso } : {}),
+  }));
+}
+export async function rabatteVorschau(rumpf) {
+  return lohnfreigabeAntwort(await fetch("/api/rabatte/vorschau", { method: "POST", headers: kopf(), body: JSON.stringify(rumpf) }));
+}
