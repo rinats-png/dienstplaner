@@ -238,6 +238,9 @@ function paketFehler(r, feld, mandant, o) {
         return fehler(RECHNUNG_CODE.PAKET, "Eine als enthalten markierte Paketposition nennt keinen Betrag.", pf);
       continue;
     }
+    /* Doppelte Paketposition in derselben Rechnung (nicht-frei gegen früheres nicht-frei oder beliebiges frei). */
+    if (r.positionen.some((q, k) => k !== j && q.paketId === p.paketId && (q.frei === true || k < j)))
+      return fehler(RECHNUNG_CODE.PAKET, "Dieses Paket steht mehrfach in der Rechnung und wird nicht doppelt berechnet.", pf);
     /* P-4 serverseitig (W14 M-1, Review L1): ein Paket, das ein anderes Paket nach der Version im Monat enthält (Klinik
        enthält Pflege), wird nicht zusätzlich berechnet — geprüft gegen die Pakete derselben Rechnung UND gegen die Pakete
        des Betriebs im Monat (in der Stufe frei enthalten oder mit Abrechnungsgrund), nicht nur gegen diese Rechnung. */

@@ -518,3 +518,38 @@ describe("W34-PARITÄT: 4 Z5-Branchenpakete, Enterprise, Kündigung, Rabatte", (
     expect(rg.positionen.some((x) => x.text === "Anteilig 14 von 28 Tagen")).toBe(true);
   });
 });
+
+describe("W44-ABRECHNUNG-FIX: rechnungPDF ohne Betreiber-Anschrift & kollisionsfreie Rechnungsnummer", () => {
+  it("rechnungPDF wirft keinen TypeError bei fehlender betreiber.anschrift (undefined oder null)", () => {
+    const m = mandantBasis();
+    for (const anschrift of [undefined, null, ""]) {
+      const rg = baueRechnung(dbMit(m, { ...betreiber, anschrift }), m, "2027-02");
+      const bytes = rechnungPDF(rg);
+      expect(bytes).toBeInstanceOf(Uint8Array);
+      expect(pdfAscii(bytes).startsWith("%PDF-")).toBe(true);
+      expect(pdfAscii(bytes)).toContain(betreiber.firma);
+    }
+  });
+
+  it("baueRechnung erzeugt eindeutige, deterministische, NUMMER-konforme Nummern auch bei identischen letzten 4 Zeichen", () => {
+    const nummerMuster = /^[A-Za-z0-9][A-Za-z0-9-]{0,39}$/;
+    const mA = mandantBasis({ id: "mandant-alpha-0001" });
+    const mB = mandantBasis({ id: "mandant-beta-0001" });
+    const mLower = mandantBasis({ id: "m-a" });
+    const mUpper = mandantBasis({ id: "m-A" });
+
+    const nrA1 = baueRechnung(dbMit(mA), mA, "2027-02").nummer;
+    const nrA2 = baueRechnung(dbMit(mA), mA, "2027-02").nummer;
+    const nrB = baueRechnung(dbMit(mB), mB, "2027-02").nummer;
+    const nrLower = baueRechnung(dbMit(mLower), mLower, "2027-02").nummer;
+    const nrUpper = baueRechnung(dbMit(mUpper), mUpper, "2027-02").nummer;
+
+    expect(nrA1).toBe(nrA2);
+    expect(nrA1).not.toBe(nrB);
+    expect(nrLower).not.toBe(nrUpper);
+    for (const nr of [nrA1, nrB, nrLower, nrUpper]) {
+      expect(nr).toMatch(/^202702-/);
+      expect(nr).toMatch(nummerMuster);
+    }
+  });
+});

@@ -36,6 +36,7 @@ import { v4AlsAltePalette } from "../src/v4/tokens.js";
 import { kontrastVon } from "../src/gestalt/lesbar.js";
 import { BetreiberMandanten } from "../src/ansichten/betreibermandanten.jsx";
 import { BetreiberDetail } from "../src/ansichten/betreiberdetail.jsx";
+import { BetreiberRechnungen } from "../src/ansichten/betreiberrechnungen.jsx";
 import { MandantNeuAnlegen } from "../src/ansichten/mandantneuanlegen.jsx";
 import { demobestand } from "../src/lib/fachlogik.js";
 import { C } from "../src/farben.js";
@@ -605,6 +606,10 @@ const NACHTRAG_RECHNUNGSKNOPF = { datei: "src/ansichten/betreiberrechnungen.jsx"
   ["        <CardHead>Rechnungsausgang</CardHead>\n",
     "        <CardHead right={db.rechnungen.length > 0 && <Btn size=\"sm\" kind=\"danger\" onClick={akt.rechnungenLeeren}>Alle löschen</Btn>}>\n          Rechnungsausgang</CardHead>\n"],
 ] };
+/* W44 (Abrechnung-Fix): Rechnungsausgang liest r.personen statt des von RECHNUNG_FELDER verbotenen r.zugaenge. */
+const NACHTRAG_W44_PERSONEN = { datei: "src/ansichten/betreiberrechnungen.jsx", stellen: [
+  ["{zahl(r.personen)}</td>", "{zahl(r.zugaenge)}</td>"],
+] };
 
 function rueckgerechnet(datei) {
   const stellen = BETREIBER_ZUORDNUNG[datei];
@@ -623,7 +628,7 @@ function rueckgerechnet(datei) {
     for (const [neu, alt] of NACHTRAG_W33_PAKETE.stellen) if (t.split(neu).length === 2) t = t.replace(neu, () => alt);
   if (datei === NACHTRAG_PILOT.datei)
     for (const [neu, alt] of NACHTRAG_PILOT.stellen) if (t.split(neu).length === 2) t = t.replace(neu, () => alt);
-  for (const n of [...NACHTRAG_W40_WCAG, NACHTRAG_W36_ANLEGEN, NACHTRAG_W36_RECHNER, NACHTRAG_W14, ...NACHTRAG_KONSOLE_1213, NACHTRAG_LISTE, NACHTRAG_S34A, NACHTRAG_EINMAL, ...NACHTRAG_STOER, NACHTRAG_TARIFTEXT, NACHTRAG_W38_INKLUSIV, NACHTRAG_ROLLENNAMEN, NACHTRAG_W89, NACHTRAG_S7, NACHTRAG_ANLEGEN, NACHTRAG_RECHNER, NACHTRAG_DETAIL, NACHTRAG_MANDANTEN, NACHTRAG_W52_LAGE, NACHTRAG_W55, NACHTRAG_W71, NACHTRAG_W72, NACHTRAG_RECHNUNGSKNOPF, NACHTRAG_RETTUNG]) if (datei === n.datei)
+  for (const n of [...NACHTRAG_W40_WCAG, NACHTRAG_W36_ANLEGEN, NACHTRAG_W36_RECHNER, NACHTRAG_W14, ...NACHTRAG_KONSOLE_1213, NACHTRAG_LISTE, NACHTRAG_S34A, NACHTRAG_EINMAL, ...NACHTRAG_STOER, NACHTRAG_TARIFTEXT, NACHTRAG_W38_INKLUSIV, NACHTRAG_ROLLENNAMEN, NACHTRAG_W89, NACHTRAG_S7, NACHTRAG_ANLEGEN, NACHTRAG_RECHNER, NACHTRAG_DETAIL, NACHTRAG_MANDANTEN, NACHTRAG_W52_LAGE, NACHTRAG_W55, NACHTRAG_W71, NACHTRAG_W72, NACHTRAG_RECHNUNGSKNOPF, NACHTRAG_W44_PERSONEN, NACHTRAG_RETTUNG]) if (datei === n.datei)
     for (const [neu, alt] of n.stellen) if (t.split(neu).length === 2) t = t.replace(neu, () => alt);
   t = ohneW215(datei, t);   // W215: zuerst zurück, danach greifen die älteren Nachträge wie bisher
   return { text: t, ersetzt: i };
@@ -764,5 +769,23 @@ describe("V4-3b Betreiberkonsole: Darstellung", () => {
     expect(x).toContain("Abbrechen");
     expect(x).toContain("border-radius:var(--v4-r-mittel)");
     expect(x).not.toMatch(/border-radius:10px/);
+  });
+
+  it("Rechnungen: Spalte Zugänge zeigt r.personen (kein „–“ bei fehlendem r.zugaenge)", () => {
+    const b = db();
+    const rg = {
+      nummer: "202702-AABBCCDD1122",
+      mandant: "Synth GmbH",
+      zeitraum: "Februar 2027",
+      personen: 14,
+      netto: 69,
+      steuer: 13.11,
+      brutto: 82.11,
+      faellig: "2027-02-15",
+    };
+    const x = renderToStaticMarkup(h(BetreiberRechnungen, { db: { ...b, rechnungen: [rg] }, akt: {} }));
+    expect(x).toContain('data-label="Zugänge"');
+    expect(x).toMatch(/data-label="Zugänge"[^>]*>14<\/td>/);
+    expect(x).not.toMatch(/data-label="Zugänge"[^>]*>–<\/td>/);
   });
 });
