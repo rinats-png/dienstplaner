@@ -226,6 +226,7 @@ import { gemeindeHinweis, LAENDER, BRANCHEN, ABW, demobestand, demoAnlage, aktiv
 import { Mandantenrechner } from "./ansichten/mandantenrechner.jsx";
 import { BetreiberGrosskunden } from "./ansichten/betreibergrosskunden.jsx";
 import { BetreiberTarife } from "./ansichten/betreiber-tarife.jsx";
+import { Einrichtungszugriff } from "./ansichten/einrichtungszugriff.jsx";
 import { Pakete } from "./ansichten/pakete.jsx";
 import { Hilfe } from "./ansichten/hilfe.jsx";
 import { BetreiberRueckmeldungen, RueckmeldungErinnerung } from "./ansichten/rueckmeldungen.jsx";
@@ -2062,6 +2063,7 @@ function AppInnen() {
                   </Card>
                 </div>)}
               {aktiveView === "selbststarts" && <Selbststarts db={db} akt={akt} />}
+              {aktiveView === "einrichtungszugriff" && <Einrichtungszugriff modus="betreiber" db={db} />}
               {aktiveView === "demos" && <Demozugaenge />}
               {aktiveView === "adressen" && (
                 <div>
@@ -2116,6 +2118,7 @@ function AppInnen() {
             {aktiveView === "handbuch" && <Handbuch sitz={sitz} akt={akt} gehZu={setView} />}
             {aktiveView === "offene" && <OffeneSchichten sitz={sitz} akt={akt} gehZu={setView} />}
             {aktiveView === "einstellungen" && <Einstellungen sitz={sitz} akt={akt} gehZu={setView} />}
+            {aktiveView === "einrichtung" && <Einrichtungszugriff modus="kunde" sitz={sitz} />}
             {aktiveView === "hilfe" && <Hilfe sitz={sitz} gehZu={setView} />}
             {aktiveView === "datenschutz" && <div>
               <H1 sub="Aufbewahrungsfristen, Löschlauf und Auskunft nach Artikel 15.">

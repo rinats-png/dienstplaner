@@ -1,0 +1,1609 @@
+/* ==========================================================================
+   W62 — KUNDENGENEHMIGTER EINRICHTUNGSZUGRIFF (16-Schritte-Ablauf)
+
+   Server-seitige Durchsetzung aller 16 Schritte ohne Mockups:
+     1. Betreiber beantragt Einrichtung (Mandant, Grund, Umfang)
+     2. Kunde (Leitung / org.edit) sieht Anfrage in CENTRIC
+     3. Kunde stimmt zu oder lehnt ab (strikte Mandantentrennung)
+     4. Nach Zustimmung wird Betreiberzugriff freigeschaltet
+     5. Harte Maximaldauer 4 Stunden (gueltigBis = genehmigtAm + 4 * 3600_000),
+        bei JEDEM Betreiber-Aufruf serverseitig geprüft (injizierbare Uhr für Tests)
+     6. Betreiber lädt Personaldatei (CSV oder JSON, sicher geparst, größenbegrenzt,
+        CSV-Formelschutz) hoch
+     7. Betreiber lädt Schichtplandatei (CSV oder JSON, sicher geparst, Formelschutz)
+     8. Betreiber bereitet Rollenzuordnung als Entwurf vor
+     9. Server erkennt Konflikte & Dubletten (Personalnummer, E-Mail, Name,
+        ungültige Rolle, fehlendes Schichtmodell, fehlende Zuordnung, Formelwarnung)
+    10. Betreiber übergibt Entwurf an Kunden
+    11. Übergabe beendet Betreiberzugriff SOFORT atomar (403 bei jedem weiteren
+        Schreibaufruf des Betreibers)
+    12. Kunde bearbeitet den Entwurf (korrigieren, Dubletten auflösen/ausschließen,
+        Rollen anpassen, Schichtmodelle zuordnen)
+    13. Exakte Preis- und Tarifauswirkungen über server/lib/preise.mjs
+        (inkl. 100/500 MA-Schwellen & Zusatzplaner)
+    14. Kunde bestätigt Entwurf → atomare, idempotente Übernahme in den Mandantenbestand
+        (zweiter Aufruf → 409 BEREITS_UEBERNOMMEN, 0 Dubletten)
+    15. Sofortiger Widerruf durch Kunden jederzeit möglich (atomar → 403)
+    16. Unveränderliches Audit-Protokoll (wer, wann, Aktion, Anzahl — ohne Geheimnisse)
+        für Kunde und Betreiber einsehbar
+
+   Registrierung: exakte Pfade in `config.path` (server.mjs lädt alle Dateien aus
+   server/funktionen/ automatisch und prüft exakte Pfade vor dem Präfix „/api/*“).
+   ========================================================================== */
+
+import { createHash, randomBytes } from "node:crypto";
+import { getStore } from "../lib/ablage.mjs";
+import { arbeitssitzungLesen } from "../lib/arbeitssitzung.mjs";
+import { bestandLesenStreng, bestandSchreiben, unterRaumsperre } from "../lib/bestand.mjs";
+import { eigenerMandant, darf, wirksameRolle } from "../lib/rechte.mjs";
+import { herkunftErlaubt } from "../lib/schutz.mjs";
+import { zuTief, zuTiefRumpf } from "../lib/rumpftiefe.mjs";
+import {
+  AKTUELLE_PREISVERSION,
+  preisversion,
+  preisversionImMonat,
+  tarifImMonat,
+  preisRechnen,
+  rabattEingaben,
+  inklusivPaketVon,
+  tarifVon,
+} from "../lib/preise.mjs";
+
+/** Harte Maximaldauer eines kundengenehmigten Einrichtungszugriffs: exakt 4 Stunden. */
+export const MAX_DAUER_MS = 4 * 3600_000;
+/** Maximale Dateigröße für CSV/JSON-Uploads im Einrichtungsentwurf (2 MB). */
+export const MAX_UPLOAD_BYTES = 2 * 1024 * 1024;
+/** Maximale Zeilenanzahl je Upload. */
+export const MAX_ZEILEN = 5000;
+/** Maximale Länge einzelner Textfelder. */
+const MAX_FELD = 200;
+/** Erlaubte Rollen im Rollenentwurf (identisch mit server/lib/rechte.mjs). */
+export const ERLAUBTE_ROLLEN = Object.freeze(["leitung", "planer", "subplaner", "mitarbeiter", "betriebsrat"]);
+/** Sperr-Schlüssel-Präfix für atomare Vorgangsänderungen. */
+const INDEX_KEY = "einrichtungszugriff:index";
+const VORGANG_KEY = (id) => `einrichtungszugriff:${id}`;
+const AUDIT_KEY = (id) => `einrichtungszugriff:audit:${id}`;
+const LOCK_KEY = (id) => `einrichtungszugriff:lock:${id}`;
+const VERBOTENE_SCHLUESSEL = new Set(["__proto__", "constructor", "prototype"]);
+const ID_MUSTER = /^ez-[a-f0-9]{16,32}$/;
+const DATUM_MUSTER = /^\d{4}-\d{2}-\d{2}$/;
+const EMAIL_MUSTER = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+
+/* Injizierbare Uhr für deterministische Tests — niemals über HTTP veränderbar. */
+let uhrFn = () => Date.now();
+export function _uhrSetzen(fn) {
+  uhrFn = typeof fn === "function" ? fn : () => Date.now();
+}
+const jetztMs = () => Number(uhrFn());
+const jetztIso = (ms = jetztMs()) => new Date(ms).toISOString();
+
+const storeLaden = () => getStore({ name: "centric", consistency: "strong" });
+
+const jsonAntwort = (daten, status = 200) =>
+  new Response(JSON.stringify(daten), {
+    status,
+    headers: {
+      "content-type": "application/json; charset=utf-8",
+      "cache-control": "no-store",
+      "x-content-type-options": "nosniff",
+    },
+  });
+
+const fehlerAntwort = (status, code, fehler, mehr = {}) =>
+  jsonAntwort({ ok: false, code, fehler, ...mehr }, status);
+
+const textBereinigen = (wert, max = MAX_FELD) => {
+  if (wert === null || wert === undefined) return "";
+  const ohneSteuer = String(wert).replaceAll("\0", "").replaceAll("\r", " ").replaceAll("\n", " ").trim();
+  return ohneSteuer.length > max ? ohneSteuer.slice(0, max) : ohneSteuer;
+};
+
+const normSchluessel = (s) =>
+  String(s || "")
+    .toLowerCase()
+    .replaceAll("\uFEFF", "")
+    .replace(/[^a-z0-9äöüß]+/g, "")
+    .trim();
+
+const normWert = (s) => String(s || "").trim().toLowerCase().replace(/\s+/g, " ");
+
+/**
+ * CSV-/Tabellen-Formelschutz: neutralisiert gefährliche Präfixe (=, +, -, @, Tab, CR),
+ * damit importierte oder exportierte Zellen in Excel/LibreOffice niemals als Formel
+ * ausgeführt werden können.
+ * Gibt { wert, neutralisiert } zurück.
+ */
+export function formelSchuetzen(roh, { negativZahlErlaubt = false } = {}) {
+  const s = roh === null || roh === undefined ? "" : String(roh).replaceAll("\0", "");
+  if (!s) return { wert: "", neutralisiert: false };
+  const trimLinks = s.replace(/^ +/, "");
+  const erstes = trimLinks[0];
+  if (!erstes) return { wert: s.trim(), neutralisiert: false };
+  if (negativZahlErlaubt && /^-\d+(?:[.,]\d+)?$/.test(trimLinks.trim())) {
+    return { wert: trimLinks.trim(), neutralisiert: false };
+  }
+  if (erstes === "=" || erstes === "+" || erstes === "-" || erstes === "@" || erstes === "\t" || erstes === "\r"
+    || s[0] === "\t" || s[0] === "\r") {
+    return { wert: `'${trimLinks.trim()}`, neutralisiert: true };
+  }
+  return { wert: textBereinigen(s), neutralisiert: false };
+}
+
+/** Sicheres Objekt ohne Prototyp-Schlüssel. */
+function sauberesObjekt(roh) {
+  if (!roh || typeof roh !== "object" || Array.isArray(roh)) return null;
+  const aus = {};
+  for (const k of Object.keys(roh)) {
+    if (VERBOTENE_SCHLUESSEL.has(k)) continue;
+    aus[k] = roh[k];
+  }
+  return aus;
+}
+
+/** RFC-4180-naher CSV-Parser mit automatischer Trennzeichenerkennung (;, ,, \t). */
+export function csvParsen(rohText) {
+  const text = String(rohText || "").replace(/^\uFEFF/, "");
+  const zeilenText = [];
+  let aktuell = "";
+  let inAnf = false;
+  for (let i = 0; i < text.length; i++) {
+    const ch = text[i];
+    if (ch === "\"") {
+      if (inAnf && text[i + 1] === "\"") {
+        aktuell += "\"";
+        i++;
+      } else {
+        inAnf = !inAnf;
+      }
+      continue;
+    }
+    if ((ch === "\n" || ch === "\r") && !inAnf) {
+      if (ch === "\r" && text[i + 1] === "\n") i++;
+      if (aktuell.trim().length > 0) zeilenText.push(aktuell);
+      aktuell = "";
+      if (zeilenText.length > MAX_ZEILEN + 1) throw new Error(`Maximale Zeilenanzahl (${MAX_ZEILEN}) überschritten.`);
+      continue;
+    }
+    aktuell += ch;
+  }
+  if (aktuell.trim().length > 0) zeilenText.push(aktuell);
+  if (zeilenText.length < 2) throw new Error("CSV-Datei benötigt eine Kopfzeile und mindestens eine Datenzeile.");
+
+  const erste = zeilenText[0];
+  const zaehle = (t) => {
+    let n = 0;
+    let anf = false;
+    for (let i = 0; i < erste.length; i++) {
+      if (erste[i] === "\"") anf = !anf;
+      else if (erste[i] === t && !anf) n++;
+    }
+    return n;
+  };
+  const kandidaten = [
+    [";", zaehle(";")],
+    [",", zaehle(",")],
+    ["\t", zaehle("\t")],
+  ].sort((a, b) => b[1] - a[1]);
+  const trenner = kandidaten[0][1] > 0 ? kandidaten[0][0] : ";";
+
+  const spaltenTeilen = (zeile) => {
+    const felder = [];
+    let feld = "";
+    let anf = false;
+    for (let i = 0; i < zeile.length; i++) {
+      const ch = zeile[i];
+      if (ch === "\"") {
+        if (anf && zeile[i + 1] === "\"") {
+          feld += "\"";
+          i++;
+        } else {
+          anf = !anf;
+        }
+        continue;
+      }
+      if (ch === trenner && !anf) {
+        felder.push(feld);
+        feld = "";
+        continue;
+      }
+      feld += ch;
+    }
+    felder.push(feld);
+    return felder;
+  };
+
+  const kopf = spaltenTeilen(zeilenText[0]).map((k) => normSchluessel(k));
+  const daten = [];
+  for (let i = 1; i < zeilenText.length; i++) {
+    const zellen = spaltenTeilen(zeilenText[i]);
+    const eintrag = {};
+    for (let j = 0; j < kopf.length; j++) {
+      const k = kopf[j];
+      if (!k || VERBOTENE_SCHLUESSEL.has(k)) continue;
+      eintrag[k] = zellen[j] ?? "";
+    }
+    daten.push(eintrag);
+  }
+  return daten;
+}
+
+/** Wert über mögliche Alias-Spaltennamen lesen. */
+function feldAus(obj, aliasse) {
+  for (const a of aliasse) {
+    if (Object.hasOwn(obj, a) && obj[a] !== undefined && obj[a] !== null) return obj[a];
+    const nk = normSchluessel(a);
+    for (const k of Object.keys(obj)) {
+      if (VERBOTENE_SCHLUESSEL.has(k)) continue;
+      if (normSchluessel(k) === nk && obj[k] !== undefined && obj[k] !== null) return obj[k];
+    }
+  }
+  return "";
+}
+
+/** Roh-Upload (CSV oder JSON) sicher parsen und als Roh-Objektliste liefern. */
+function uploadParsen(body) {
+  const formatRaw = textBereinigen(body.format || "", 16).toLowerCase();
+  const inhalt = body.inhalt;
+  const dateiname = formelSchuetzen(textBereinigen(body.dateiname || "upload", 120)).wert;
+  let daten = [];
+  let format = formatRaw;
+  let rohBytes = "";
+
+  if (Array.isArray(inhalt)) {
+    format = "json";
+    rohBytes = JSON.stringify(inhalt);
+    if (Buffer.byteLength(rohBytes, "utf8") > MAX_UPLOAD_BYTES) {
+      throw new Error(`Dateigröße überschreitet das Limit von ${MAX_UPLOAD_BYTES} Bytes.`);
+    }
+    if (inhalt.length > MAX_ZEILEN) {
+      throw new Error(`Maximale Zeilenanzahl (${MAX_ZEILEN}) überschritten.`);
+    }
+    daten = inhalt.map((x) => {
+      const o = sauberesObjekt(x);
+      if (!o) throw new Error("JSON-Zeilen müssen Objekte sein.");
+      return o;
+    });
+  } else if (typeof inhalt === "string") {
+    rohBytes = inhalt;
+    if (Buffer.byteLength(rohBytes, "utf8") > MAX_UPLOAD_BYTES) {
+      throw new Error(`Dateigröße überschreitet das Limit von ${MAX_UPLOAD_BYTES} Bytes.`);
+    }
+    const trim = inhalt.trim();
+    if (!format) format = trim.startsWith("[") || trim.startsWith("{") ? "json" : "csv";
+    if (format === "json") {
+      let parsed;
+      try {
+        parsed = JSON.parse(trim);
+      } catch {
+        throw new Error("Ungültiges JSON-Format.");
+      }
+      if (zuTief(parsed)) throw new Error("JSON ist zu tief verschachtelt.");
+      const liste = Array.isArray(parsed)
+        ? parsed
+        : parsed && typeof parsed === "object" && Array.isArray(parsed.daten)
+          ? parsed.daten
+          : parsed && typeof parsed === "object" && Array.isArray(parsed.zeilen)
+            ? parsed.zeilen
+            : null;
+      if (!liste) throw new Error("JSON muss ein Array von Datensätzen sein (oder { daten: [...] }).");
+      if (liste.length > MAX_ZEILEN) throw new Error(`Maximale Zeilenanzahl (${MAX_ZEILEN}) überschritten.`);
+      daten = liste.map((x) => {
+        const o = sauberesObjekt(x);
+        if (!o) throw new Error("JSON-Zeilen müssen Objekte sein.");
+        return o;
+      });
+    } else if (format === "csv") {
+      daten = csvParsen(inhalt);
+    } else {
+      throw new Error("Nur CSV und JSON werden unterstützt.");
+    }
+  } else {
+    throw new Error("Fehlender Dateiinhalt (CSV-Text oder JSON-Array).");
+  }
+
+  if (!daten.length) throw new Error("Die Datei enthält keine Datensätze.");
+  const sha256 = createHash("sha256").update(rohBytes).digest("hex");
+  return { format, dateiname, daten, sha256 };
+}
+
+/** Personalzeilen normalisieren & gegen Formel-Injection schützen. */
+function personalNormalisieren(daten) {
+  let formelNeutralisiert = 0;
+  const zeilen = daten.map((raw, idx) => {
+    let warnung = false;
+    const s = (aliasse, opt) => {
+      const r = formelSchuetzen(feldAus(raw, aliasse), opt);
+      if (r.neutralisiert) {
+        formelNeutralisiert++;
+        warnung = true;
+      }
+      return r.wert;
+    };
+    const pnr = s(["personalnummer", "pnr", "persnr", "mitarbeiternummer", "nr"]);
+    const vorname = s(["vorname", "firstname", "givenname"]);
+    const nachname = s(["nachname", "lastname", "surname", "name"]);
+    const emailRoh = s(["email", "mail", "e-mail", "emailadresse"]);
+    const einheit = s(["einheit", "abteilung", "team", "bereich", "unit"]);
+    const standort = s(["standort", "ort", "site", "filiale"]);
+    const funktion = s(["funktion", "position", "taetigkeit", "job"]);
+    const rolleRoh = s(["rolle", "role", "berechtigung"]).toLowerCase();
+    const schichtmodell = s(["schichtmodell", "modell", "schichtzyklus", "zyklus"]);
+    const stundenRoh = String(feldAus(raw, ["wochenstunden", "stunden", "sollstunden"]) || "").replace(",", ".");
+    const wochenstunden = Number.isFinite(Number(stundenRoh)) && Number(stundenRoh) > 0 && Number(stundenRoh) <= 80
+      ? Number(stundenRoh)
+      : 40;
+    const eintrittRoh = s(["eintritt", "eintrittsdatum", "start"]);
+    const eintritt = DATUM_MUSTER.test(eintrittRoh) ? eintrittRoh : "";
+
+    return {
+      key: `p${idx + 1}`,
+      personalnummer: pnr,
+      vorname,
+      nachname,
+      email: emailRoh,
+      einheit,
+      standort,
+      funktion,
+      rolle: rolleRoh || "mitarbeiter",
+      schichtmodell,
+      wochenstunden,
+      eintritt,
+      ausgeschlossen: false,
+      formelWarnung: warnung,
+      korrigiert: false,
+    };
+  });
+  return { zeilen, formelNeutralisiert };
+}
+
+/** Schichtplanzeilen normalisieren & gegen Formel-Injection schützen. */
+function schichtplanNormalisieren(daten) {
+  let formelNeutralisiert = 0;
+  const zeilen = daten.map((raw, idx) => {
+    let warnung = false;
+    const s = (aliasse) => {
+      const r = formelSchuetzen(feldAus(raw, aliasse));
+      if (r.neutralisiert) {
+        formelNeutralisiert++;
+        warnung = true;
+      }
+      return r.wert;
+    };
+    const pnr = s(["personalnummer", "pnr", "persnr", "mitarbeiternummer", "nr"]);
+    const email = s(["email", "mail", "e-mail"]);
+    const name = s(["name", "mitarbeiter", "person", "nachname"]);
+    const datumRoh = s(["datum", "tag", "date"]);
+    const dienst = s(["dienst", "schicht", "schichtcode", "code", "typ"]);
+    const schichtmodell = s(["schichtmodell", "modell", "zyklus"]);
+    const einheit = s(["einheit", "abteilung", "team", "bereich"]);
+
+    return {
+      key: `s${idx + 1}`,
+      personalnummer: pnr,
+      email,
+      name,
+      datum: datumRoh,
+      dienst,
+      schichtmodell,
+      einheit,
+      ausgeschlossen: false,
+      formelWarnung: warnung,
+      korrigiert: false,
+    };
+  });
+  return { zeilen, formelNeutralisiert };
+}
+
+/**
+ * Konflikt- und Dublettenerkennung (Schritt 9).
+ * Prüft: doppelte Personalnummer, doppelte E-Mail, doppelter Name,
+ * ungültige Rolle, fehlendes Schichtmodell, fehlende Zuordnung, neutralisierte Formeln.
+ */
+export function konflikteErkennen(vorgang, mandant) {
+  const konflikte = [];
+  const personal = (vorgang.personal || []).filter((p) => !p.ausgeschlossen);
+  const schichtplan = (vorgang.schichtplan || []).filter((s) => !s.ausgeschlossen);
+  const bestehende = mandant && Array.isArray(mandant.personen) ? mandant.personen.filter(Boolean) : [];
+
+  const bestandPnr = new Set(bestehende.map((p) => normWert(p.personalnummer)).filter(Boolean));
+  const bestandMail = new Set(bestehende.map((p) => normWert(p.email)).filter(Boolean));
+  const bestandName = new Set(
+    bestehende
+      .map((p) => normWert(`${p.vorname || ""} ${p.nachname || ""}`))
+      .filter((n) => n.length > 1)
+  );
+
+  const pnrMap = new Map();
+  const mailMap = new Map();
+  const nameMap = new Map();
+
+  for (const p of personal) {
+    const pnr = normWert(p.personalnummer);
+    const mail = normWert(p.email);
+    const vollname = normWert(`${p.vorname || ""} ${p.nachname || ""}`);
+
+    if (p.formelWarnung) {
+      konflikte.push({
+        typ: "formel_neutralisiert",
+        schwere: "warnung",
+        quelle: "personal",
+        key: p.key,
+        nachricht: `Zeile ${p.key}: Mögliche Tabellenformel wurde entschärft.`,
+      });
+    }
+
+    if (pnr) {
+      if (pnrMap.has(pnr)) {
+        konflikte.push({
+          typ: "doppelte_personalnummer",
+          schwere: "fehler",
+          quelle: "personal",
+          key: p.key,
+          bezug: pnrMap.get(pnr),
+          nachricht: `Doppelte Personalnummer „${p.personalnummer}“ (Konflikt mit ${pnrMap.get(pnr)}).`,
+        });
+      } else {
+        pnrMap.set(pnr, p.key);
+      }
+      if (bestandPnr.has(pnr)) {
+        konflikte.push({
+          typ: "doppelte_personalnummer",
+          schwere: "fehler",
+          quelle: "personal",
+          key: p.key,
+          nachricht: `Personalnummer „${p.personalnummer}“ existiert bereits im Betrieb.`,
+        });
+      }
+    }
+
+    if (mail) {
+      if (!EMAIL_MUSTER.test(p.email.replace(/^'/, ""))) {
+        konflikte.push({
+          typ: "fehlende_zuordnung",
+          schwere: "warnung",
+          quelle: "personal",
+          key: p.key,
+          nachricht: `Zeile ${p.key}: E-Mail-Adresse hat ein ungewöhnliches Format.`,
+        });
+      }
+      if (mailMap.has(mail)) {
+        konflikte.push({
+          typ: "doppelte_email",
+          schwere: "fehler",
+          quelle: "personal",
+          key: p.key,
+          bezug: mailMap.get(mail),
+          nachricht: `Doppelte E-Mail-Adresse „${p.email}“ (Konflikt mit ${mailMap.get(mail)}).`,
+        });
+      } else {
+        mailMap.set(mail, p.key);
+      }
+      if (bestandMail.has(mail)) {
+        konflikte.push({
+          typ: "doppelte_email",
+          schwere: "fehler",
+          quelle: "personal",
+          key: p.key,
+          nachricht: `E-Mail-Adresse „${p.email}“ existiert bereits im Betrieb.`,
+        });
+      }
+    }
+
+    if (vollname) {
+      if (nameMap.has(vollname)) {
+        konflikte.push({
+          typ: "doppelter_name",
+          schwere: "fehler",
+          quelle: "personal",
+          key: p.key,
+          bezug: nameMap.get(vollname),
+          nachricht: `Doppelter Name „${p.vorname} ${p.nachname}“ (Konflikt mit ${nameMap.get(vollname)}).`,
+        });
+      } else {
+        nameMap.set(vollname, p.key);
+      }
+      if (bestandName.has(vollname)) {
+        konflikte.push({
+          typ: "doppelter_name",
+          schwere: "warnung",
+          quelle: "personal",
+          key: p.key,
+          nachricht: `Name „${p.vorname} ${p.nachname}“ existiert bereits im Betrieb.`,
+        });
+      }
+    } else {
+      konflikte.push({
+        typ: "fehlende_zuordnung",
+        schwere: "fehler",
+        quelle: "personal",
+        key: p.key,
+        nachricht: `Zeile ${p.key}: Vor- oder Nachname fehlt.`,
+      });
+    }
+
+    const rolle = (vorgang.rollenEntwurf && Object.hasOwn(vorgang.rollenEntwurf, p.key))
+      ? vorgang.rollenEntwurf[p.key]
+      : p.rolle;
+    if (!ERLAUBTE_ROLLEN.includes(rolle)) {
+      konflikte.push({
+        typ: "ungueltige_rolle",
+        schwere: "fehler",
+        quelle: "personal",
+        key: p.key,
+        nachricht: `Zeile ${p.key}: Ungültige Rolle „${rolle || "leer"}“. Erlaubt: ${ERLAUBTE_ROLLEN.join(", ")}.`,
+      });
+    }
+
+    if (!normWert(p.schichtmodell)) {
+      konflikte.push({
+        typ: "fehlendes_schichtmodell",
+        schwere: "warnung",
+        quelle: "personal",
+        key: p.key,
+        nachricht: `Zeile ${p.key}: Kein Schichtmodell zugeordnet.`,
+      });
+    }
+
+    if (!normWert(p.einheit)) {
+      konflikte.push({
+        typ: "fehlende_zuordnung",
+        schwere: "fehler",
+        quelle: "personal",
+        key: p.key,
+        nachricht: `Zeile ${p.key}: Keine Einheit/Abteilung zugeordnet.`,
+      });
+    }
+  }
+
+  for (const s of schichtplan) {
+    if (s.formelWarnung) {
+      konflikte.push({
+        typ: "formel_neutralisiert",
+        schwere: "warnung",
+        quelle: "schichtplan",
+        key: s.key,
+        nachricht: `Schichtzeile ${s.key}: Mögliche Tabellenformel wurde entschärft.`,
+      });
+    }
+    const pnr = normWert(s.personalnummer);
+    const mail = normWert(s.email);
+    const name = normWert(s.name);
+    const zugeordnet = (pnr && (pnrMap.has(pnr) || bestandPnr.has(pnr)))
+      || (mail && (mailMap.has(mail) || bestandMail.has(mail)))
+      || (name && (nameMap.has(name) || bestandName.has(name)));
+    if (!zugeordnet) {
+      konflikte.push({
+        typ: "fehlende_zuordnung",
+        schwere: "fehler",
+        quelle: "schichtplan",
+        key: s.key,
+        nachricht: `Schichtzeile ${s.key}: Keine passende Person im Entwurf oder Bestand gefunden.`,
+      });
+    }
+    if (!normWert(s.schichtmodell)) {
+      konflikte.push({
+        typ: "fehlendes_schichtmodell",
+        schwere: "warnung",
+        quelle: "schichtplan",
+        key: s.key,
+        nachricht: `Schichtzeile ${s.key}: Schichtmodell fehlt.`,
+      });
+    }
+    if (!DATUM_MUSTER.test(s.datum)) {
+      konflikte.push({
+        typ: "fehlende_zuordnung",
+        schwere: "fehler",
+        quelle: "schichtplan",
+        key: s.key,
+        nachricht: `Schichtzeile ${s.key}: Ungültiges oder fehlendes Datum (erwartet JJJJ-MM-TT).`,
+      });
+    }
+  }
+
+  return konflikte;
+}
+
+/**
+ * Exakte Preis- und Tarifauswirkung über server/lib/preise.mjs (Schritt 13).
+ * Berücksichtigt aktuelle vs. projizierte Mitarbeiterzahl, Planer-Sitze (zusatzPlaner),
+ * Standorte sowie Schwellenwerte 100 / 500 MA.
+ */
+export function preisAuswirkungBerechnen(vorgang, mandant, ms = jetztMs()) {
+  const monat = new Date(ms).toISOString().slice(0, 7);
+  const m = mandant && typeof mandant === "object" ? mandant : { tarif: "basis", personen: [], einheiten: [], standorte: [] };
+  let versionId = AKTUELLE_PREISVERSION;
+  try {
+    versionId = preisversionImMonat(m, monat);
+  } catch {
+    versionId = AKTUELLE_PREISVERSION;
+  }
+  const v = preisversion(versionId);
+  let tarifAktuell = "basis";
+  try {
+    const t = tarifImMonat(m, monat);
+    tarifAktuell = tarifVon(v, t) ? t : "basis";
+  } catch {
+    tarifAktuell = tarifVon(v, m.tarif) ? m.tarif : "basis";
+  }
+
+  const bestehende = Array.isArray(m.personen) ? m.personen.filter((p) => p && p.status !== "inaktiv") : [];
+  const aktiveEntwurf = (vorgang.personal || []).filter((p) => !p.ausgeschlossen);
+  const entwurfRolle = (p) =>
+    vorgang.rollenEntwurf && Object.hasOwn(vorgang.rollenEntwurf, p.key) ? vorgang.rollenEntwurf[p.key] : p.rolle;
+
+  const planerVorher = bestehende.filter((p) => p.rolle === "planer").length;
+  const planerNeu = aktiveEntwurf.filter((p) => entwurfRolle(p) === "planer").length;
+  const planerNachher = planerVorher + planerNeu;
+
+  const maVorher = bestehende.length;
+  const maNeu = aktiveEntwurf.length;
+  const maNachher = maVorher + maNeu;
+
+  const bestehendeStandorte = Array.isArray(m.standorte) && m.standorte.length ? m.standorte : [{ id: "s1", name: "Hauptsitz" }];
+  const einheiten = Array.isArray(m.einheiten) ? m.einheiten : [];
+  const standortZaehlerVorher = new Map(bestehendeStandorte.map((s) => [s.id, 0]));
+  const standortZaehlerNachher = new Map(bestehendeStandorte.map((s) => [normWert(s.name || s.id), 0]));
+  const hauptId = bestehendeStandorte[0].id;
+  const hauptKey = normWert(bestehendeStandorte[0].name || hauptId);
+  const einheitZuStandort = new Map(einheiten.filter(Boolean).map((e) => [e.id, e.standortId || hauptId]));
+  for (const p of bestehende) {
+    const eid = p.einheitId || (Array.isArray(p.zugehoerigkeit) && p.zugehoerigkeit[0] && p.zugehoerigkeit[0].einheitId);
+    const sid = (eid && einheitZuStandort.get(eid)) || hauptId;
+    standortZaehlerVorher.set(sid, (standortZaehlerVorher.get(sid) || 0) + 1);
+    const stObj = bestehendeStandorte.find((s) => s.id === sid) || bestehendeStandorte[0];
+    const k = normWert(stObj.name || stObj.id);
+    standortZaehlerNachher.set(k, (standortZaehlerNachher.get(k) || 0) + 1);
+  }
+  for (const p of aktiveEntwurf) {
+    const st = normWert(p.standort);
+    const ziel = st || hauptKey;
+    standortZaehlerNachher.set(ziel, (standortZaehlerNachher.get(ziel) || 0) + 1);
+  }
+  const standortPersonenVorher = [...standortZaehlerVorher.values()].sort((a, b) => b - a);
+  if (!standortPersonenVorher.length) standortPersonenVorher.push(0);
+  const standortPersonenNachher = [...standortZaehlerNachher.values()].sort((a, b) => b - a);
+  if (!standortPersonenNachher.length) standortPersonenNachher.push(0);
+
+  const pakete = Array.isArray(m.pakete)
+    ? m.pakete.filter((id) => typeof id === "string" && id !== "kern" && Object.hasOwn(v.pakete, id))
+    : [];
+  const inklusivPaket = inklusivPaketVon(m);
+  const rabatte = rabattEingaben(versionId, m, monat);
+
+  const vorher = preisRechnen(versionId, {
+    tarif: tarifAktuell,
+    planer: planerVorher,
+    standortPersonen: standortPersonenVorher,
+    pakete,
+    ...(inklusivPaket ? { inklusivPaket } : {}),
+    ...rabatte,
+  });
+
+  const nachher = preisRechnen(versionId, {
+    tarif: tarifAktuell,
+    planer: planerNachher,
+    standortPersonen: standortPersonenNachher,
+    pakete,
+    ...(inklusivPaket ? { inklusivPaket } : {}),
+    ...rabatte,
+  });
+
+  const schwellenHinweise = [];
+  let tarifEmpfehlung = tarifAktuell;
+  if (maVorher <= 100 && maNachher > 100) {
+    schwellenHinweise.push({
+      schwelle: 100,
+      text: `Mitarbeiterschwelle 100 überschritten (${maVorher} → ${maNachher} MA): Tarif Business empfohlen.`,
+    });
+    if (tarifAktuell === "basis") tarifEmpfehlung = "pro";
+  }
+  if (maVorher <= 500 && maNachher > 500) {
+    schwellenHinweise.push({
+      schwelle: 500,
+      text: `Mitarbeiterschwelle 500 überschritten (${maVorher} → ${maNachher} MA): Tarif Enterprise / individuelles Angebot empfohlen.`,
+    });
+    tarifEmpfehlung = "enterprise";
+  }
+  const zusatzPlanerVorher = vorher.posten.find((p) => p.art === "planer")?.menge || 0;
+  const zusatzPlanerNachher = nachher.posten.find((p) => p.art === "planer")?.menge || 0;
+  if (zusatzPlanerNachher > zusatzPlanerVorher) {
+    const diff = zusatzPlanerNachher - zusatzPlanerVorher;
+    schwellenHinweise.push({
+      schwelle: "zusatzplaner",
+      text: `${diff} zusätzliche(r) Planer-Sitz(e) à ${v.zusatzPlaner} €/Monat.`,
+    });
+  }
+  if (nachher.individuellesAngebot) {
+    schwellenHinweise.push({
+      schwelle: "individuell",
+      text: `Grenze für individuelles Angebot erreicht (Planer ≥ ${v.individuellAb.planer} oder Standorte ≥ ${v.individuellAb.zuschlagspflichtigeStandorte}).`,
+    });
+  }
+
+  const empfehlungRechnung = tarifEmpfehlung !== tarifAktuell
+    ? preisRechnen(versionId, {
+        tarif: tarifEmpfehlung,
+        planer: planerNachher,
+        standortPersonen: standortPersonenNachher,
+        pakete,
+        ...(inklusivPaket ? { inklusivPaket } : {}),
+        ...rabatte,
+      })
+    : null;
+
+  const runde = (x) => Math.round(x * 100) / 100;
+  return {
+    version: versionId,
+    monat,
+    tarifAktuell,
+    tarifEmpfehlung,
+    mitarbeiter: { vorher: maVorher, neu: maNeu, nachher: maNachher },
+    planer: { vorher: planerVorher, neu: planerNeu, nachher: planerNachher, zusatzVorher: zusatzPlanerVorher, zusatzNachher: zusatzPlanerNachher },
+    standorte: { vorher: bestehendeStandorte.length, nachher: standortPersonenNachher.length },
+    vorher: { gesamt: vorher.gesamt, zwischensumme: vorher.zwischensumme, rabatt: vorher.rabatt, posten: vorher.posten },
+    nachher: { gesamt: nachher.gesamt, zwischensumme: nachher.zwischensumme, rabatt: nachher.rabatt, posten: nachher.posten, individuellesAngebot: nachher.individuellesAngebot },
+    differenzMonatlich: runde(nachher.gesamt - vorher.gesamt),
+    empfehlungRechnung: empfehlungRechnung ? { tarif: tarifEmpfehlung, gesamt: empfehlungRechnung.gesamt, posten: empfehlungRechnung.posten } : null,
+    schwellenHinweise,
+  };
+}
+
+/* =========================== PERSISTENZ & AUDIT =========================== */
+
+async function indexLesen(store) {
+  const roh = await store.get(INDEX_KEY, { type: "json" });
+  return Array.isArray(roh) ? roh.filter((x) => typeof x === "string" && ID_MUSTER.test(x)) : [];
+}
+
+async function indexEintragen(store, id) {
+  return unterRaumsperre(INDEX_KEY, async () => {
+    const liste = await indexLesen(store);
+    if (!liste.includes(id)) {
+      liste.unshift(id);
+      await store.setJSON(INDEX_KEY, liste);
+    }
+  });
+}
+
+async function vorgangLesen(store, id) {
+  if (!id || !ID_MUSTER.test(id)) return null;
+  const v = await store.get(VORGANG_KEY(id), { type: "json" });
+  return v && typeof v === "object" ? v : null;
+}
+
+async function vorgangSpeichern(store, vorgang) {
+  vorgang.aktualisiertAm = jetztIso();
+  await store.setJSON(VORGANG_KEY(vorgang.id), vorgang);
+}
+
+/**
+ * Unveränderliches Audit-Protokoll (Schritt 16).
+ * Speichert ausschließlich wer, wann, aktion, anzahl und nicht-sensible Metadaten.
+ * Passwörter, Token, Codes oder Geheimnisse werden niemals protokolliert.
+ */
+async function auditAnhaengen(store, id, eintrag) {
+  const alt = (await store.get(AUDIT_KEY(id), { type: "json" })) || [];
+  const liste = Array.isArray(alt) ? alt : [];
+  const neu = {
+    nr: liste.length + 1,
+    zeitpunkt: jetztIso(),
+    wer: {
+      art: eintrag.wer && eintrag.wer.art === "betreiber" ? "betreiber" : "kunde",
+      name: textBereinigen((eintrag.wer && eintrag.wer.name) || "unbekannt", 80),
+      rolle: textBereinigen((eintrag.wer && eintrag.wer.rolle) || "", 40),
+    },
+    aktion: textBereinigen(eintrag.aktion, 60),
+    anzahl: Number.isFinite(Number(eintrag.anzahl)) ? Math.max(0, Math.round(Number(eintrag.anzahl))) : 0,
+    hinweis: textBereinigen(eintrag.hinweis || "", 200),
+  };
+  liste.push(neu);
+  await store.setJSON(AUDIT_KEY(id), liste);
+  return liste;
+}
+
+async function auditLesen(store, id) {
+  const roh = await store.get(AUDIT_KEY(id), { type: "json" });
+  return Array.isArray(roh) ? roh : [];
+}
+
+/**
+ * Prüft und erzwingt die harte 4-Stunden-Ablaufgrenze (Schritt 5).
+ * Ist der Zugriff aktiv und `jetzt >= gueltigBis`, wird er SOFORT atomar beendet.
+ */
+async function ablaufPruefen(store, vorgang) {
+  if (!vorgang || !vorgang.zugriffAktiv) return vorgang;
+  const jetzt = jetztMs();
+  if (typeof vorgang.gueltigBis === "number" && jetzt >= vorgang.gueltigBis) {
+    vorgang.zugriffAktiv = false;
+    vorgang.status = "abgelaufen";
+    vorgang.beendetAm = jetztIso(jetzt);
+    vorgang.beendetGrund = "abgelaufen";
+    await vorgangSpeichern(store, vorgang);
+    await auditAnhaengen(store, vorgang.id, {
+      wer: { art: "kunde", name: "System", rolle: "automatisch" },
+      aktion: "zugriff_abgelaufen",
+      anzahl: 0,
+      hinweis: "Maximale Zugriffsdauer von 4 Stunden erreicht — Betreiberzugriff beendet.",
+    });
+  }
+  return vorgang;
+}
+
+/** Mandant aus dem Bestand eines Raums holen. */
+async function mandantAusRaum(store, raum, mandantId) {
+  const g = await bestandLesenStreng(store, raum);
+  if (!g || !g.bestand || !Array.isArray(g.bestand.mandanten)) return { gelesen: null, mandant: null };
+  const mandant = g.bestand.mandanten.find((m) => m && String(m.id) === String(mandantId)) || null;
+  return { gelesen: g, mandant };
+}
+
+/** Zusammenfassung ohne sensible Zeileninhalte (für Listenansicht & abgelaufenen Betreiberzugriff). */
+function vorgangZusammenfassung(v) {
+  const fehler = (v.konflikte || []).filter((k) => k.schwere === "fehler").length;
+  const warnungen = (v.konflikte || []).filter((k) => k.schwere === "warnung").length;
+  const restMs = v.zugriffAktiv && typeof v.gueltigBis === "number" ? Math.max(0, v.gueltigBis - jetztMs()) : 0;
+  return {
+    id: v.id,
+    raum: v.raum,
+    mandantId: v.mandantId,
+    mandantName: v.mandantName,
+    grund: v.grund,
+    umfang: v.umfang,
+    status: v.status,
+    zugriffAktiv: !!v.zugriffAktiv,
+    beantragtAm: v.beantragtAm,
+    entschiedenAm: v.entschiedenAm,
+    ablehnungGrund: v.ablehnungGrund,
+    genehmigtAmIso: v.genehmigtAmIso,
+    gueltigBisIso: v.gueltigBisIso,
+    restMs,
+    beendetAm: v.beendetAm,
+    beendetGrund: v.beendetGrund,
+    uebergebenAm: v.uebergebenAm,
+    uebernommenAm: v.uebernommenAm,
+    uebernahmeErgebnis: v.uebernahmeErgebnis,
+    anzahlPersonal: (v.personal || []).length,
+    anzahlPersonalAktiv: (v.personal || []).filter((p) => !p.ausgeschlossen).length,
+    anzahlSchichtplan: (v.schichtplan || []).length,
+    anzahlKonflikteFehler: fehler,
+    anzahlKonflikteWarnung: warnungen,
+    personalQuelle: v.personalQuelle,
+    schichtplanQuelle: v.schichtplanQuelle,
+    aktualisiertAm: v.aktualisiertAm,
+  };
+}
+
+/** Vollständige Ansicht (für Kunden immer; für Betreiber nur bei aktivem Zugriff ohne Passwörter). */
+function vorgangDetailFuer(v, { istBetreiber, audit }) {
+  const basis = vorgangZusammenfassung(v);
+  const rohdatenErlaubt = !istBetreiber || !!v.zugriffAktiv;
+  return {
+    ...basis,
+    personal: rohdatenErlaubt ? (v.personal || []) : [],
+    schichtplan: rohdatenErlaubt ? (v.schichtplan || []) : [],
+    rollenEntwurf: rohdatenErlaubt ? (v.rollenEntwurf || {}) : {},
+    konflikte: rohdatenErlaubt ? (v.konflikte || []) : [],
+    preisVorschau: v.preisVorschau || null,
+    rohdatenVerborgen: !rohdatenErlaubt,
+    audit: audit || [],
+  };
+}
+
+/** Sitzungsprüfung für Betreiber oder berechtigte Kundenleitung (org.edit). */
+async function sitzungPruefen(req, store) {
+  const gelesen = await arbeitssitzungLesen(req, { store });
+  const s = gelesen && gelesen.sitzung;
+  if (!s) return { ok: false, antwort: fehlerAntwort(401, "NICHT_ANGEMELDET", "Bitte zuerst anmelden.") };
+  if (s.rolle === "betreiber") {
+    return {
+      ok: true,
+      sitzung: s,
+      istBetreiber: true,
+      wer: { art: "betreiber", name: textBereinigen(s.name || "Betreiber", 80), rolle: "betreiber" },
+    };
+  }
+  const g = await bestandLesenStreng(store, s.bestand);
+  const m = g && g.bestand ? eigenerMandant(g.bestand, s) : null;
+  if (!m) return { ok: false, antwort: fehlerAntwort(403, "KEIN_MANDANT", "Kein gültiger Mandant in dieser Sitzung.") };
+  const rolle = wirksameRolle(s, g.bestand) || s.rolle;
+  const hatRecht = rolle === "leitung" || darf(rolle, "org.edit");
+  if (!hatRecht) {
+    return {
+      ok: false,
+      antwort: fehlerAntwort(403, "KEIN_ZUGRIFF", "Der Einrichtungszugriff darf nur von der Leitung verwaltet werden."),
+    };
+  }
+  return {
+    ok: true,
+    sitzung: s,
+    istBetreiber: false,
+    mandant: m,
+    raum: s.bestand,
+    mandantId: String(m.id),
+    wer: { art: "kunde", name: textBereinigen(s.name || "Leitung", 80), rolle },
+  };
+}
+
+/** Strikte Mandantentrennung: Kunde sieht/ändert ausschließlich Anfragen des eigenen Mandanten. */
+function darfVorgangSehen(auth, vorgang) {
+  if (auth.istBetreiber) return true;
+  return String(vorgang.raum) === String(auth.raum) && String(vorgang.mandantId) === String(auth.mandantId);
+}
+
+/** Rumpf sicher als JSON lesen (inkl. Tiefen- und Größenschutz). */
+async function jsonLesen(req, maxBytes = 2 * 1024 * 1024) {
+  const cl = Number(req.headers.get("content-length") || 0);
+  if (cl > maxBytes) return { fehler: fehlerAntwort(413, "ZU_GROSS", "Anfrage überschreitet die erlaubte Größe.") };
+  let text;
+  try {
+    text = await req.text();
+  } catch {
+    return { fehler: fehlerAntwort(400, "RUMPF_FEHLER", "Anfragerumpf konnte nicht gelesen werden.") };
+  }
+  if (Buffer.byteLength(text, "utf8") > maxBytes) {
+    return { fehler: fehlerAntwort(413, "ZU_GROSS", "Anfrage überschreitet die erlaubte Größe.") };
+  }
+  let daten;
+  try {
+    daten = JSON.parse(text || "{}");
+  } catch {
+    return { fehler: fehlerAntwort(400, "UNGUELTIGES_JSON", "Anfragerumpf ist kein gültiges JSON.") };
+  }
+  const obj = sauberesObjekt(daten);
+  if (!obj) return { fehler: fehlerAntwort(400, "UNGUELTIGES_JSON", "JSON-Objekt erwartet.") };
+  if (zuTief(obj)) return { fehler: jsonAntwort(zuTiefRumpf(), 400) };
+  return { daten: obj };
+}
+
+/** Prüft, ob der Betreiber aktuell noch schreibend auf den Vorgang zugreifen darf (Schritte 4, 5, 11, 15). */
+function betreiberZugriffPruefen(vorgang) {
+  if (!vorgang.zugriffAktiv || vorgang.status !== "aktiv") {
+    const grund = vorgang.beendetGrund || vorgang.status;
+    const code = grund === "abgelaufen" ? "ZUGRIFF_ABGELAUFEN" : grund === "widerrufen" ? "ZUGRIFF_WIDERRUFEN" : "ZUGRIFF_BEENDET";
+    return fehlerAntwort(403, code, `Betreiberzugriff ist nicht aktiv (Grund: ${grund}).`, { beendetGrund: grund, status: vorgang.status });
+  }
+  if (typeof vorgang.gueltigBis === "number" && jetztMs() >= vorgang.gueltigBis) {
+    return fehlerAntwort(403, "ZUGRIFF_ABGELAUFEN", "Die maximale Zugriffsdauer von 4 Stunden ist abgelaufen.", { beendetGrund: "abgelaufen", status: "abgelaufen" });
+  }
+  return null;
+}
+
+/* =============================== HANDLER ================================ */
+
+export default async function handler(req) {
+  const url = new URL(req.url);
+  const pfad = url.pathname;
+  const store = storeLaden();
+
+  if (req.method === "POST" && !herkunftErlaubt(req)) {
+    return fehlerAntwort(403, "HERKUNFT_ABGEWIESEN", "Anfrage stammt nicht von der Anwendung.");
+  }
+
+  const auth = await sitzungPruefen(req, store);
+  if (!auth.ok) return auth.antwort;
+
+  /* --- 1. Betreiber beantragt Einrichtung --- */
+  if (pfad === "/api/einrichtungszugriff/anfragen") {
+    if (req.method !== "POST") return fehlerAntwort(405, "METHODE", "Nur POST erlaubt.");
+    if (!auth.istBetreiber) return fehlerAntwort(403, "NUR_BETREIBER", "Nur der Betreiber darf Einrichtungszugriff beantragen.");
+    const parsed = await jsonLesen(req, 64 * 1024);
+    if (parsed.fehler) return parsed.fehler;
+    const { raum, mandantId, grund, umfang } = parsed.daten;
+    const zielRaum = textBereinigen(raum, 120);
+    const zielMandantId = textBereinigen(mandantId, 80);
+    const grundSauber = textBereinigen(grund, 400);
+    const umfangSauber = textBereinigen(umfang || "Personal, Schichtplan, Rollenentwurf", 300);
+    if (!zielRaum || !zielMandantId || grundSauber.length < 3) {
+      return fehlerAntwort(422, "ANGABEN_FEHLEN", "Bitte Mandant, Raum und einen Grund (mind. 3 Zeichen) angeben.");
+    }
+    const { mandant } = await mandantAusRaum(store, zielRaum, zielMandantId);
+    if (!mandant) return fehlerAntwort(404, "MANDANT_NICHT_GEFUNDEN", "Mandant wurde in diesem Datenraum nicht gefunden.");
+
+    const id = `ez-${randomBytes(12).toString("hex")}`;
+    const vorgang = {
+      id,
+      version: 1,
+      raum: zielRaum,
+      mandantId: zielMandantId,
+      mandantName: textBereinigen(mandant.name || zielMandantId, 120),
+      grund: grundSauber,
+      umfang: umfangSauber,
+      status: "beantragt",
+      beantragtVon: auth.wer,
+      beantragtAm: jetztIso(),
+      entschiedenVon: null,
+      entschiedenAm: null,
+      ablehnungGrund: null,
+      genehmigtAm: null,
+      genehmigtAmIso: null,
+      gueltigBis: null,
+      gueltigBisIso: null,
+      zugriffAktiv: false,
+      beendetAm: null,
+      beendetGrund: null,
+      uebergebenAm: null,
+      uebernommenAm: null,
+      uebernahmeErgebnis: null,
+      personal: [],
+      personalQuelle: null,
+      schichtplan: [],
+      schichtplanQuelle: null,
+      rollenEntwurf: {},
+      konflikte: [],
+      preisVorschau: preisAuswirkungBerechnen({ personal: [], rollenEntwurf: {} }, mandant),
+      aktualisiertAm: jetztIso(),
+    };
+    await vorgangSpeichern(store, vorgang);
+    await indexEintragen(store, id);
+    const audit = await auditAnhaengen(store, id, {
+      wer: auth.wer,
+      aktion: "anfrage_erstellt",
+      anzahl: 1,
+      hinweis: `Einrichtung beantragt (${umfangSauber}).`,
+    });
+    return jsonAntwort({ ok: true, vorgang: vorgangDetailFuer(vorgang, { istBetreiber: true, audit }) }, 201);
+  }
+
+  /* --- 2. Übersicht (mandantenspezifisch für Kunden, alle für Betreiber) --- */
+  if (pfad === "/api/einrichtungszugriff/liste") {
+    if (req.method !== "GET") return fehlerAntwort(405, "METHODE", "Nur GET erlaubt.");
+    const ids = await indexLesen(store);
+    const liste = [];
+    for (const id of ids) {
+      let v = await vorgangLesen(store, id);
+      if (!v) continue;
+      if (!darfVorgangSehen(auth, v)) continue;
+      v = await ablaufPruefen(store, v);
+      liste.push(vorgangZusammenfassung(v));
+    }
+    return jsonAntwort({ ok: true, vorgaenge: liste });
+  }
+
+  /* --- Detail (GET ?id=...) --- */
+  if (pfad === "/api/einrichtungszugriff/detail") {
+    if (req.method !== "GET") return fehlerAntwort(405, "METHODE", "Nur GET erlaubt.");
+    const id = url.searchParams.get("id") || "";
+    return unterRaumsperre(LOCK_KEY(id), async () => {
+      let v = await vorgangLesen(store, id);
+      if (!v || !darfVorgangSehen(auth, v)) return fehlerAntwort(404, "NICHT_GEFUNDEN", "Einrichtungsvorgang nicht gefunden.");
+      v = await ablaufPruefen(store, v);
+      const { mandant } = await mandantAusRaum(store, v.raum, v.mandantId);
+      if (mandant && v.status !== "uebernommen") {
+        v.konflikte = konflikteErkennen(v, mandant);
+        v.preisVorschau = preisAuswirkungBerechnen(v, mandant);
+      }
+      const audit = await auditLesen(store, id);
+      return jsonAntwort({ ok: true, vorgang: vorgangDetailFuer(v, { istBetreiber: auth.istBetreiber, audit }) });
+    });
+  }
+
+  /* --- 13. Preis- und Tarifauswirkung --- */
+  if (pfad === "/api/einrichtungszugriff/preise") {
+    if (req.method !== "GET") return fehlerAntwort(405, "METHODE", "Nur GET erlaubt.");
+    const id = url.searchParams.get("id") || "";
+    return unterRaumsperre(LOCK_KEY(id), async () => {
+      let v = await vorgangLesen(store, id);
+      if (!v || !darfVorgangSehen(auth, v)) return fehlerAntwort(404, "NICHT_GEFUNDEN", "Einrichtungsvorgang nicht gefunden.");
+      v = await ablaufPruefen(store, v);
+      const { mandant } = await mandantAusRaum(store, v.raum, v.mandantId);
+      if (!mandant) return fehlerAntwort(404, "MANDANT_NICHT_GEFUNDEN", "Mandant nicht gefunden.");
+      const preisVorschau = v.status === "uebernommen" && v.preisVorschau
+        ? v.preisVorschau
+        : preisAuswirkungBerechnen(v, mandant);
+      return jsonAntwort({ ok: true, preisVorschau, zugriffAktiv: !!v.zugriffAktiv, status: v.status });
+    });
+  }
+
+  /* --- 16. Audit-Protokoll (Kunde und Betreiber, unveränderlich) --- */
+  if (pfad === "/api/einrichtungszugriff/audit") {
+    if (req.method !== "GET") return fehlerAntwort(405, "METHODE", "Nur GET erlaubt.");
+    const id = url.searchParams.get("id") || "";
+    const v = await vorgangLesen(store, id);
+    if (!v || !darfVorgangSehen(auth, v)) return fehlerAntwort(404, "NICHT_GEFUNDEN", "Einrichtungsvorgang nicht gefunden.");
+    const audit = await auditLesen(store, id);
+    return jsonAntwort({ ok: true, id: v.id, status: v.status, audit });
+  }
+
+  /* --- 3/4/5. Kunde stimmt zu oder lehnt ab --- */
+  if (pfad === "/api/einrichtungszugriff/entscheiden") {
+    if (req.method !== "POST") return fehlerAntwort(405, "METHODE", "Nur POST erlaubt.");
+    if (auth.istBetreiber) return fehlerAntwort(403, "NUR_KUNDE", "Nur der Kunde darf über den Einrichtungszugriff entscheiden.");
+    const parsed = await jsonLesen(req, 64 * 1024);
+    if (parsed.fehler) return parsed.fehler;
+    const id = textBereinigen(parsed.daten.id, 40);
+    if (typeof parsed.daten.zustimmen !== "boolean") {
+      return fehlerAntwort(422, "ANGABEN_FEHLEN", "Bitte ausdrücklich zustimmen oder ablehnen.");
+    }
+    return unterRaumsperre(LOCK_KEY(id), async () => {
+      const v = await vorgangLesen(store, id);
+      if (!v || !darfVorgangSehen(auth, v)) return fehlerAntwort(404, "NICHT_GEFUNDEN", "Einrichtungsvorgang nicht gefunden.");
+      if (v.status !== "beantragt") {
+        return fehlerAntwort(409, "STATUS_UNGUELTIG", `Anfrage wurde bereits bearbeitet (Status: ${v.status}).`);
+      }
+      const ms = jetztMs();
+      v.entschiedenVon = { name: auth.wer.name, rolle: auth.wer.rolle };
+      v.entschiedenAm = jetztIso(ms);
+      if (parsed.daten.zustimmen) {
+        v.status = "aktiv";
+        v.genehmigtAm = ms;
+        v.genehmigtAmIso = jetztIso(ms);
+        v.gueltigBis = ms + MAX_DAUER_MS;
+        v.gueltigBisIso = jetztIso(ms + MAX_DAUER_MS);
+        v.zugriffAktiv = true;
+        v.beendetGrund = null;
+        v.beendetAm = null;
+        await vorgangSpeichern(store, v);
+        const audit = await auditAnhaengen(store, id, {
+          wer: auth.wer,
+          aktion: "zugriff_genehmigt",
+          anzahl: 1,
+          hinweis: `Einrichtungszugriff freigeschaltet bis ${v.gueltigBisIso} (max. 4 Std.).`,
+        });
+        return jsonAntwort({ ok: true, vorgang: vorgangDetailFuer(v, { istBetreiber: false, audit }) });
+      }
+      const begruendung = textBereinigen(parsed.daten.begruendung || "", 300);
+      v.status = "abgelehnt";
+      v.zugriffAktiv = false;
+      v.ablehnungGrund = begruendung || null;
+      v.beendetAm = jetztIso(ms);
+      v.beendetGrund = "abgelehnt";
+      await vorgangSpeichern(store, v);
+      const audit = await auditAnhaengen(store, id, {
+        wer: auth.wer,
+        aktion: "zugriff_abgelehnt",
+        anzahl: 1,
+        hinweis: begruendung ? `Abgelehnt: ${begruendung}` : "Anfrage vom Kunden abgelehnt.",
+      });
+      return jsonAntwort({ ok: true, vorgang: vorgangDetailFuer(v, { istBetreiber: false, audit }) });
+    });
+  }
+
+  /* --- 6. Betreiber lädt Personaldatei (CSV/JSON) hoch --- */
+  if (pfad === "/api/einrichtungszugriff/personal") {
+    if (req.method !== "POST") return fehlerAntwort(405, "METHODE", "Nur POST erlaubt.");
+    if (!auth.istBetreiber) return fehlerAntwort(403, "NUR_BETREIBER", "Nur der Betreiber darf die Personaldatei hochladen.");
+    const parsed = await jsonLesen(req, MAX_UPLOAD_BYTES + 64 * 1024);
+    if (parsed.fehler) return parsed.fehler;
+    const id = textBereinigen(parsed.daten.id, 40);
+    return unterRaumsperre(LOCK_KEY(id), async () => {
+      let v = await vorgangLesen(store, id);
+      if (!v) return fehlerAntwort(404, "NICHT_GEFUNDEN", "Einrichtungsvorgang nicht gefunden.");
+      v = await ablaufPruefen(store, v);
+      const sperre = betreiberZugriffPruefen(v);
+      if (sperre) return sperre;
+
+      let upload;
+      try {
+        upload = uploadParsen(parsed.daten);
+      } catch (e) {
+        return fehlerAntwort(422, "UPLOAD_UNGUELTIG", e.message || "Personaldatei ungültig.");
+      }
+      const { zeilen, formelNeutralisiert } = personalNormalisieren(upload.daten);
+      v.personal = zeilen;
+      v.personalQuelle = {
+        format: upload.format,
+        dateiname: upload.dateiname,
+        zeilen: zeilen.length,
+        formelNeutralisiert,
+        hochgeladenAm: jetztIso(),
+        sha256: upload.sha256,
+      };
+      // Rollenentwurf mit Default-Rollen vorbelegen, ohne bestehende manuelle Werte zu verlieren
+      const rollen = { ...(v.rollenEntwurf || {}) };
+      for (const z of zeilen) if (!Object.hasOwn(rollen, z.key)) rollen[z.key] = z.rolle;
+      v.rollenEntwurf = rollen;
+
+      const { mandant } = await mandantAusRaum(store, v.raum, v.mandantId);
+      v.konflikte = konflikteErkennen(v, mandant);
+      v.preisVorschau = preisAuswirkungBerechnen(v, mandant);
+      await vorgangSpeichern(store, v);
+      const audit = await auditAnhaengen(store, id, {
+        wer: auth.wer,
+        aktion: "personal_hochgeladen",
+        anzahl: zeilen.length,
+        hinweis: `Format ${upload.format.toUpperCase()}, ${zeilen.length} Zeilen${formelNeutralisiert ? `, ${formelNeutralisiert} Formel(n) entschärft` : ""}.`,
+      });
+      return jsonAntwort({ ok: true, vorgang: vorgangDetailFuer(v, { istBetreiber: true, audit }) });
+    });
+  }
+
+  /* --- 7. Betreiber lädt Schichtplandatei (CSV/JSON) hoch --- */
+  if (pfad === "/api/einrichtungszugriff/schichtplan") {
+    if (req.method !== "POST") return fehlerAntwort(405, "METHODE", "Nur POST erlaubt.");
+    if (!auth.istBetreiber) return fehlerAntwort(403, "NUR_BETREIBER", "Nur der Betreiber darf den Schichtplan hochladen.");
+    const parsed = await jsonLesen(req, MAX_UPLOAD_BYTES + 64 * 1024);
+    if (parsed.fehler) return parsed.fehler;
+    const id = textBereinigen(parsed.daten.id, 40);
+    return unterRaumsperre(LOCK_KEY(id), async () => {
+      let v = await vorgangLesen(store, id);
+      if (!v) return fehlerAntwort(404, "NICHT_GEFUNDEN", "Einrichtungsvorgang nicht gefunden.");
+      v = await ablaufPruefen(store, v);
+      const sperre = betreiberZugriffPruefen(v);
+      if (sperre) return sperre;
+
+      let upload;
+      try {
+        upload = uploadParsen(parsed.daten);
+      } catch (e) {
+        return fehlerAntwort(422, "UPLOAD_UNGUELTIG", e.message || "Schichtplandatei ungültig.");
+      }
+      const { zeilen, formelNeutralisiert } = schichtplanNormalisieren(upload.daten);
+      v.schichtplan = zeilen;
+      v.schichtplanQuelle = {
+        format: upload.format,
+        dateiname: upload.dateiname,
+        zeilen: zeilen.length,
+        formelNeutralisiert,
+        hochgeladenAm: jetztIso(),
+        sha256: upload.sha256,
+      };
+      const { mandant } = await mandantAusRaum(store, v.raum, v.mandantId);
+      v.konflikte = konflikteErkennen(v, mandant);
+      v.preisVorschau = preisAuswirkungBerechnen(v, mandant);
+      await vorgangSpeichern(store, v);
+      const audit = await auditAnhaengen(store, id, {
+        wer: auth.wer,
+        aktion: "schichtplan_hochgeladen",
+        anzahl: zeilen.length,
+        hinweis: `Format ${upload.format.toUpperCase()}, ${zeilen.length} Zeilen${formelNeutralisiert ? `, ${formelNeutralisiert} Formel(n) entschärft` : ""}.`,
+      });
+      return jsonAntwort({ ok: true, vorgang: vorgangDetailFuer(v, { istBetreiber: true, audit }) });
+    });
+  }
+
+  /* --- 8/9. Betreiber bearbeitet Rollenentwurf --- */
+  if (pfad === "/api/einrichtungszugriff/rollen") {
+    if (req.method !== "POST") return fehlerAntwort(405, "METHODE", "Nur POST erlaubt.");
+    if (!auth.istBetreiber) return fehlerAntwort(403, "NUR_BETREIBER", "Nur der Betreiber darf den Rollenentwurf vorbereiten.");
+    const parsed = await jsonLesen(req, 512 * 1024);
+    if (parsed.fehler) return parsed.fehler;
+    const id = textBereinigen(parsed.daten.id, 40);
+    const rollenEingabe = sauberesObjekt(parsed.daten.rollen);
+    if (!rollenEingabe) return fehlerAntwort(422, "ANGABEN_FEHLEN", "Rollenzuordnung als Objekt erwartet.");
+    return unterRaumsperre(LOCK_KEY(id), async () => {
+      let v = await vorgangLesen(store, id);
+      if (!v) return fehlerAntwort(404, "NICHT_GEFUNDEN", "Einrichtungsvorgang nicht gefunden.");
+      v = await ablaufPruefen(store, v);
+      const sperre = betreiberZugriffPruefen(v);
+      if (sperre) return sperre;
+
+      const neu = { ...(v.rollenEntwurf || {}) };
+      const gueltigeKeys = new Set((v.personal || []).map((p) => p.key));
+      let geaendert = 0;
+      for (const [k, rolleVal] of Object.entries(rollenEingabe)) {
+        if (!gueltigeKeys.has(k)) continue;
+        const r = textBereinigen(rolleVal, 40).toLowerCase();
+        neu[k] = r;
+        const p = v.personal.find((x) => x.key === k);
+        if (p) p.rolle = r;
+        geaendert++;
+      }
+      v.rollenEntwurf = neu;
+      const { mandant } = await mandantAusRaum(store, v.raum, v.mandantId);
+      v.konflikte = konflikteErkennen(v, mandant);
+      v.preisVorschau = preisAuswirkungBerechnen(v, mandant);
+      await vorgangSpeichern(store, v);
+      const audit = await auditAnhaengen(store, id, {
+        wer: auth.wer,
+        aktion: "rollenentwurf_aktualisiert",
+        anzahl: geaendert,
+        hinweis: `${geaendert} Rollenzuordnung(en) im Entwurf aktualisiert.`,
+      });
+      return jsonAntwort({ ok: true, vorgang: vorgangDetailFuer(v, { istBetreiber: true, audit }) });
+    });
+  }
+
+  /* --- 10/11. Betreiber übergibt Entwurf → SOFORTIGER ATOMARER ZUGRIFFSSTOPP --- */
+  if (pfad === "/api/einrichtungszugriff/uebergeben") {
+    if (req.method !== "POST") return fehlerAntwort(405, "METHODE", "Nur POST erlaubt.");
+    if (!auth.istBetreiber) return fehlerAntwort(403, "NUR_BETREIBER", "Nur der Betreiber darf den Entwurf übergeben.");
+    const parsed = await jsonLesen(req, 64 * 1024);
+    if (parsed.fehler) return parsed.fehler;
+    const id = textBereinigen(parsed.daten.id, 40);
+    return unterRaumsperre(LOCK_KEY(id), async () => {
+      let v = await vorgangLesen(store, id);
+      if (!v) return fehlerAntwort(404, "NICHT_GEFUNDEN", "Einrichtungsvorgang nicht gefunden.");
+      v = await ablaufPruefen(store, v);
+      const sperre = betreiberZugriffPruefen(v);
+      if (sperre) return sperre;
+
+      const ms = jetztMs();
+      const { mandant } = await mandantAusRaum(store, v.raum, v.mandantId);
+      v.konflikte = konflikteErkennen(v, mandant);
+      v.preisVorschau = preisAuswirkungBerechnen(v, mandant);
+      /* Atomarer Zugriffsstopp bei Übergabe */
+      v.status = "uebergeben";
+      v.zugriffAktiv = false;
+      v.uebergebenAm = jetztIso(ms);
+      v.beendetAm = jetztIso(ms);
+      v.beendetGrund = "uebergeben";
+      await vorgangSpeichern(store, v);
+      const audit = await auditAnhaengen(store, id, {
+        wer: auth.wer,
+        aktion: "entwurf_uebergeben",
+        anzahl: (v.personal || []).length + (v.schichtplan || []).length,
+        hinweis: "Entwurf an Kunden übergeben — Betreiberzugriff sofort atomar beendet.",
+      });
+      return jsonAntwort({ ok: true, vorgang: vorgangDetailFuer(v, { istBetreiber: true, audit }) });
+    });
+  }
+
+  /* --- 12. Kunde bearbeitet Entwurf --- */
+  if (pfad === "/api/einrichtungszugriff/bearbeiten") {
+    if (req.method !== "POST") return fehlerAntwort(405, "METHODE", "Nur POST erlaubt.");
+    if (auth.istBetreiber) return fehlerAntwort(403, "NUR_KUNDE", "Nur der Kunde darf den übergebenen Entwurf bearbeiten.");
+    const parsed = await jsonLesen(req, 512 * 1024);
+    if (parsed.fehler) return parsed.fehler;
+    const id = textBereinigen(parsed.daten.id, 40);
+    return unterRaumsperre(LOCK_KEY(id), async () => {
+      const v = await vorgangLesen(store, id);
+      if (!v || !darfVorgangSehen(auth, v)) return fehlerAntwort(404, "NICHT_GEFUNDEN", "Einrichtungsvorgang nicht gefunden.");
+      if (v.status === "uebernommen") {
+        return fehlerAntwort(409, "BEREITS_UEBERNOMMEN", "Dieser Entwurf wurde bereits übernommen.");
+      }
+      if (!["uebergeben", "aktiv", "widerrufen", "abgelaufen"].includes(v.status)) {
+        return fehlerAntwort(409, "STATUS_UNGUELTIG", `Entwurf kann im Status „${v.status}“ nicht bearbeitet werden.`);
+      }
+
+      let anzahl = 0;
+      if (Array.isArray(parsed.daten.personalAenderungen)) {
+        const rollen = { ...(v.rollenEntwurf || {}) };
+        for (const aRoh of parsed.daten.personalAenderungen) {
+          const a = sauberesObjekt(aRoh);
+          if (!a) continue;
+          const p = (v.personal || []).find((x) => x.key === textBereinigen(a.key, 32));
+          if (!p) continue;
+          if (typeof a.ausgeschlossen === "boolean") p.ausgeschlossen = a.ausgeschlossen;
+          if (typeof a.personalnummer === "string") p.personalnummer = formelSchuetzen(a.personalnummer).wert;
+          if (typeof a.vorname === "string") p.vorname = formelSchuetzen(a.vorname).wert;
+          if (typeof a.nachname === "string") p.nachname = formelSchuetzen(a.nachname).wert;
+          if (typeof a.email === "string") p.email = formelSchuetzen(a.email).wert;
+          if (typeof a.einheit === "string") p.einheit = formelSchuetzen(a.einheit).wert;
+          if (typeof a.standort === "string") p.standort = formelSchuetzen(a.standort).wert;
+          if (typeof a.schichtmodell === "string") p.schichtmodell = formelSchuetzen(a.schichtmodell).wert;
+          if (typeof a.rolle === "string") {
+            const r = textBereinigen(a.rolle, 40).toLowerCase();
+            p.rolle = r;
+            rollen[p.key] = r;
+          }
+          p.korrigiert = true;
+          anzahl++;
+        }
+        v.rollenEntwurf = rollen;
+      }
+
+      if (Array.isArray(parsed.daten.schichtplanAenderungen)) {
+        for (const aRoh of parsed.daten.schichtplanAenderungen) {
+          const a = sauberesObjekt(aRoh);
+          if (!a) continue;
+          const s = (v.schichtplan || []).find((x) => x.key === textBereinigen(a.key, 32));
+          if (!s) continue;
+          if (typeof a.ausgeschlossen === "boolean") s.ausgeschlossen = a.ausgeschlossen;
+          if (typeof a.personalnummer === "string") s.personalnummer = formelSchuetzen(a.personalnummer).wert;
+          if (typeof a.email === "string") s.email = formelSchuetzen(a.email).wert;
+          if (typeof a.name === "string") s.name = formelSchuetzen(a.name).wert;
+          if (typeof a.datum === "string") s.datum = formelSchuetzen(a.datum).wert;
+          if (typeof a.dienst === "string") s.dienst = formelSchuetzen(a.dienst).wert;
+          if (typeof a.schichtmodell === "string") s.schichtmodell = formelSchuetzen(a.schichtmodell).wert;
+          s.korrigiert = true;
+          anzahl++;
+        }
+      }
+
+      const { mandant } = await mandantAusRaum(store, v.raum, v.mandantId);
+      v.konflikte = konflikteErkennen(v, mandant);
+      v.preisVorschau = preisAuswirkungBerechnen(v, mandant);
+      await vorgangSpeichern(store, v);
+      const audit = await auditAnhaengen(store, id, {
+        wer: auth.wer,
+        aktion: "entwurf_bearbeitet",
+        anzahl,
+        hinweis: `${anzahl} Datensatz/Datensätze durch Kunden korrigiert.`,
+      });
+      return jsonAntwort({ ok: true, vorgang: vorgangDetailFuer(v, { istBetreiber: false, audit }) });
+    });
+  }
+
+  /* --- 14. Atomare, idempotente Übernahme in den Mandantenbestand --- */
+  if (pfad === "/api/einrichtungszugriff/uebernehmen") {
+    if (req.method !== "POST") return fehlerAntwort(405, "METHODE", "Nur POST erlaubt.");
+    if (auth.istBetreiber) return fehlerAntwort(403, "NUR_KUNDE", "Nur der Kunde darf den Entwurf bestätigen und übernehmen.");
+    const parsed = await jsonLesen(req, 64 * 1024);
+    if (parsed.fehler) return parsed.fehler;
+    const id = textBereinigen(parsed.daten.id, 40);
+
+    return unterRaumsperre(LOCK_KEY(id), async () => {
+      const v = await vorgangLesen(store, id);
+      if (!v || !darfVorgangSehen(auth, v)) return fehlerAntwort(404, "NICHT_GEFUNDEN", "Einrichtungsvorgang nicht gefunden.");
+      if (v.status === "uebernommen") {
+        return fehlerAntwort(409, "BEREITS_UEBERNOMMEN", "Dieser Entwurf wurde bereits vollständig übernommen.", {
+          bereitsUebernommen: true,
+          uebernahmeErgebnis: v.uebernahmeErgebnis,
+        });
+      }
+      if (v.status === "beantragt" || v.status === "abgelehnt") {
+        return fehlerAntwort(409, "STATUS_UNGUELTIG", `Übernahme im Status „${v.status}“ nicht möglich.`);
+      }
+
+      /* Atomare Transaktion unter der Raumsperre */
+      return unterRaumsperre(v.raum, async () => {
+        const g = await bestandLesenStreng(store, v.raum, { merken: false });
+        if (!g || !g.bestand || !Array.isArray(g.bestand.mandanten)) {
+          return fehlerAntwort(503, "BESTAND_NICHT_VERFUEGBAR", "Mandantenbestand ist derzeit nicht lesbar.");
+        }
+        const mIdx = g.bestand.mandanten.findIndex((m) => m && String(m.id) === String(v.mandantId));
+        if (mIdx < 0) return fehlerAntwort(404, "MANDANT_NICHT_GEFUNDEN", "Mandant nicht gefunden.");
+        const mandant = g.bestand.mandanten[mIdx];
+
+        const konflikte = konflikteErkennen(v, mandant);
+        v.konflikte = konflikte;
+        const offeneFehler = konflikte.filter((k) => k.schwere === "fehler");
+        if (offeneFehler.length > 0) {
+          return fehlerAntwort(
+            409,
+            "KONFLIKTE_OFFEN",
+            `Bitte erst ${offeneFehler.length} Konflikt(e) auflösen oder ausschließen.`,
+            { konflikte: offeneFehler }
+          );
+        }
+
+        const aktivePersonal = (v.personal || []).filter((p) => !p.ausgeschlossen);
+        const aktiveSchichten = (v.schichtplan || []).filter((s) => !s.ausgeschlossen);
+        const kopieBestand = JSON.parse(JSON.stringify(g.bestand));
+        const ziel = kopieBestand.mandanten[mIdx];
+        if (!Array.isArray(ziel.einheiten)) ziel.einheiten = [];
+        if (!Array.isArray(ziel.personen)) ziel.personen = [];
+        if (!ziel.plan || typeof ziel.plan !== "object" || Array.isArray(ziel.plan)) ziel.plan = {};
+        if (!Array.isArray(ziel.schichtmodelle)) ziel.schichtmodelle = [];
+
+        const einheitNachName = new Map(ziel.einheiten.filter(Boolean).map((e) => [normWert(e.name), e]));
+        let einheitenAngelegt = 0;
+        const einheitSichern = (name) => {
+          const k = normWert(name);
+          if (einheitNachName.has(k)) return einheitNachName.get(k);
+          const neu = { id: `e-${randomBytes(4).toString("hex")}`, name: name || "Standard", versatzTage: 0 };
+          ziel.einheiten.push(neu);
+          einheitNachName.set(k, neu);
+          einheitenAngelegt++;
+          return neu;
+        };
+
+        const ms = jetztMs();
+        const heuteTag = jetztIso(ms).slice(0, 10);
+        const personIdNachPnr = new Map();
+        const personIdNachMail = new Map();
+        const personIdNachName = new Map();
+        for (const p of ziel.personen) {
+          if (!p) continue;
+          if (p.personalnummer) personIdNachPnr.set(normWert(p.personalnummer), p.id);
+          if (p.email) personIdNachMail.set(normWert(p.email), p.id);
+          const nm = normWert(`${p.vorname || ""} ${p.nachname || ""}`);
+          if (nm) personIdNachName.set(nm, p.id);
+        }
+
+        let personenAngelegt = 0;
+        for (const p of aktivePersonal) {
+          const einheit = einheitSichern(p.einheit);
+          const rolle = (v.rollenEntwurf && Object.hasOwn(v.rollenEntwurf, p.key)) ? v.rollenEntwurf[p.key] : p.rolle;
+          const pid = `p-${randomBytes(6).toString("hex")}`;
+          const eintritt = DATUM_MUSTER.test(p.eintritt) ? p.eintritt : heuteTag;
+          ziel.personen.push({
+            id: pid,
+            personalnummer: p.personalnummer || "",
+            vorname: p.vorname,
+            nachname: p.nachname,
+            email: p.email || "",
+            rolle: ERLAUBTE_ROLLEN.includes(rolle) ? rolle : "mitarbeiter",
+            funktion: p.funktion || "",
+            schichtmodell: p.schichtmodell || "",
+            wochenstunden: p.wochenstunden || 40,
+            eintritt,
+            einheitId: einheit.id,
+            zugehoerigkeit: [{ ab: eintritt, einheitId: einheit.id }],
+            angelegtAm: jetztIso(ms),
+            herkunft: "einrichtungszugriff",
+          });
+          if (p.personalnummer) personIdNachPnr.set(normWert(p.personalnummer), pid);
+          if (p.email) personIdNachMail.set(normWert(p.email), pid);
+          const nm = normWert(`${p.vorname || ""} ${p.nachname || ""}`);
+          if (nm) personIdNachName.set(nm, pid);
+          personenAngelegt++;
+        }
+
+        let schichtplaeneAngelegt = 0;
+        if (!ziel.plan || typeof ziel.plan !== "object" || Array.isArray(ziel.plan)) ziel.plan = {};
+        for (const s of aktiveSchichten) {
+          const pid = (s.personalnummer && personIdNachPnr.get(normWert(s.personalnummer)))
+            || (s.email && personIdNachMail.get(normWert(s.email)))
+            || (s.name && personIdNachName.get(normWert(s.name)))
+            || null;
+          if (!pid) continue;
+          const schluessel = `${pid}|${s.datum}`;
+          ziel.plan[schluessel] = s.dienst || "F";
+          schichtplaeneAngelegt++;
+        }
+
+        const schreibErg = await bestandSchreiben(store, v.raum, kopieBestand, { durch: `Einrichtungsübernahme (${auth.wer.name})`, erwarteterStand: g.stand });
+        if (schreibErg && schreibErg.konflikt) {
+          return fehlerAntwort(409, "BESTAND_KONFLIKT", "Der Mandantenbestand wurde zwischenzeitlich geändert. Bitte erneut bestätigen.");
+        }
+
+        v.preisVorschau = preisAuswirkungBerechnen(v, mandant, ms);
+        v.status = "uebernommen";
+        v.zugriffAktiv = false;
+        v.uebernommenAm = jetztIso(ms);
+        v.beendetAm = v.beendetAm || jetztIso(ms);
+        v.beendetGrund = v.beendetGrund || "uebernommen";
+        v.uebernahmeErgebnis = {
+          personenAngelegt,
+          personenAktualisiert: 0,
+          schichtplaeneAngelegt,
+          einheitenAngelegt,
+          uebersprungen: ((v.personal || []).length - aktivePersonal.length) + ((v.schichtplan || []).length - aktiveSchichten.length),
+          zeitpunkt: jetztIso(ms),
+        };
+        await vorgangSpeichern(store, v);
+        const audit = await auditAnhaengen(store, id, {
+          wer: auth.wer,
+          aktion: "entwurf_uebernommen",
+          anzahl: personenAngelegt + schichtplaeneAngelegt,
+          hinweis: `${personenAngelegt} Person(en), ${schichtplaeneAngelegt} Schicht(en), ${einheitenAngelegt} Einheit(en) atomar übernommen.`,
+        });
+        return jsonAntwort({ ok: true, vorgang: vorgangDetailFuer(v, { istBetreiber: false, audit }) });
+      });
+    });
+  }
+
+  /* --- 15. Kunde widerruft Betreiberzugriff jederzeit sofort atomar --- */
+  if (pfad === "/api/einrichtungszugriff/widerrufen") {
+    if (req.method !== "POST") return fehlerAntwort(405, "METHODE", "Nur POST erlaubt.");
+    if (auth.istBetreiber) return fehlerAntwort(403, "NUR_KUNDE", "Nur der Kunde darf den Zugriff widerrufen.");
+    const parsed = await jsonLesen(req, 64 * 1024);
+    if (parsed.fehler) return parsed.fehler;
+    const id = textBereinigen(parsed.daten.id, 40);
+    const grund = textBereinigen(parsed.daten.grund || "Widerruf durch Kunden", 300);
+
+    return unterRaumsperre(LOCK_KEY(id), async () => {
+      const v = await vorgangLesen(store, id);
+      if (!v || !darfVorgangSehen(auth, v)) return fehlerAntwort(404, "NICHT_GEFUNDEN", "Einrichtungsvorgang nicht gefunden.");
+      if (v.status === "uebernommen") {
+        return fehlerAntwort(409, "BEREITS_UEBERNOMMEN", "Dieser Vorgang ist bereits abgeschlossen.");
+      }
+      const ms = jetztMs();
+      v.zugriffAktiv = false;
+      v.status = "widerrufen";
+      v.beendetAm = jetztIso(ms);
+      v.beendetGrund = "widerrufen";
+      await vorgangSpeichern(store, v);
+      const audit = await auditAnhaengen(store, id, {
+        wer: auth.wer,
+        aktion: "zugriff_widerrufen",
+        anzahl: 1,
+        hinweis: `${grund} — Betreiberzugriff sofort atomar beendet.`,
+      });
+      return jsonAntwort({ ok: true, vorgang: vorgangDetailFuer(v, { istBetreiber: false, audit }) });
+    });
+  }
+
+  return fehlerAntwort(404, "UNBEKANNTER_WEG", "Unbekannter Einrichtungszugriff-Endpunkt.");
+}
+
+export const config = {
+  path: [
+    "/api/einrichtungszugriff/anfragen",
+    "/api/einrichtungszugriff/liste",
+    "/api/einrichtungszugriff/detail",
+    "/api/einrichtungszugriff/entscheiden",
+    "/api/einrichtungszugriff/personal",
+    "/api/einrichtungszugriff/schichtplan",
+    "/api/einrichtungszugriff/rollen",
+    "/api/einrichtungszugriff/uebergeben",
+    "/api/einrichtungszugriff/bearbeiten",
+    "/api/einrichtungszugriff/preise",
+    "/api/einrichtungszugriff/uebernehmen",
+    "/api/einrichtungszugriff/widerrufen",
+    "/api/einrichtungszugriff/audit",
+  ],
+  rumpfMax: MAX_UPLOAD_BYTES + 128 * 1024,
+  ohneSitzungMax: 64 * 1024,
+};

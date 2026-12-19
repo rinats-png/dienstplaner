@@ -8,7 +8,7 @@ import { betriebsratModuleSichtbar } from "../module/betriebsrat-sicht.js";
 export const SPEICHER = "schichtwerk:v5";
 export const NAV_BETREIBER = [
   ["mandanten", "Mandanten"], ["selbststarts", "Selbststarts"], ["demos", "Demozugänge"],
-  ["neu", "Neuer Mandant"], ["adressen", "Adressänderungen"],
+  ["neu", "Neuer Mandant"], ["einrichtungszugriff", "Einrichtungszugriff"], ["adressen", "Adressänderungen"],
   ["rechnungen", "Rechnungen"], ["rabatte", "Rabatte"], ["tarife", "Tarife"], ["rechner", "Rechner"], ["grosskunden", "Großkunden"], ["pakete", "Pakete"],
   ["meldungen", "Meldungen"], ["rueckmeldungen", "Rückmeldungen"],
   ["zweifaktor", "Zwei-Faktor"]];
@@ -93,6 +93,7 @@ export const BEREICHE = [
     ["betrieb", "Betrieb", "BETRIEB"],
     ["dienste", "Dienstarten", "org.edit"],
     ["einstellungen", "Einstellungen", null],
+    ["einrichtung", "Einrichtung", "org.edit"],
     ["mitnahme", "Datenmitnahme", "org.edit"],
     /* Die Datenschutzansicht gab es als Baustein seit langem — sie war nur
        nirgends eingehängt und damit für niemanden erreichbar. Aufgefallen
