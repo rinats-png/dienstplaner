@@ -9,13 +9,14 @@
    Den Schalter CENTRIC_PUBLIC_REGISTRATION legt der Betreiber um, nicht
    dieses Modul; sein Stand ist nur Auskunft.
    ========================================================================== */
+import { createHash } from "node:crypto";
 import { smtpStatus } from "./post-smtp.mjs";
 import { verwalterListe } from "./verwalter.mjs";
 import { alleKontenStreng } from "./konten.mjs";
 import { zweifaktorStand } from "./zweifaktor.mjs";
 import { betreiberZweifaktorId, betreiberPflicht } from "./betreiber-zweifaktor.mjs";
 import { kontoTestbetriebeJeTag, KONTO_TESTBETRIEBE_JE_TAG } from "./provisionierung.mjs";
-import { freigegebenerStand } from "./einwilligung.mjs";
+import { freigegebenerStand, RECHTSTEXTE_PFLICHT } from "./einwilligung.mjs";
 import { unbestaetigtLoeschenTage, UNBESTAETIGT_LOESCHEN_TAGE } from "./accounts.mjs";
 
 /** Höchstalter aktiver Verwalterschlüssel und Betreibercodes (Tage seit `angelegt`) — sonst erneuern. */
@@ -35,13 +36,46 @@ export function mailwegBereit(env = process.env) {
 
 const alt = (angelegt, grenzeMs) => !Number.isFinite(Date.parse(angelegt)) || Date.parse(angelegt) < grenzeMs;
 
+const HAT_PLATZHALTER = /\[BEISPIEL-|\[ZU_KLAEREN|Status:\s*ENTWURF/i;
+
+/**
+ * Optionale Inhaltsprüfung für den Rechtstextstand (fail-closed bei Platzhaltern, Entwurfsstatus,
+ * Standabweichung oder Prüfsummen-Drift).
+ * @param {string|null} freiStand
+ * @param {{ erwarteterStand?: string, erwartetePruefsumme?: string, texte?: {id: string, text: string}[], pflicht?: readonly string[] }} pruefung
+ * @returns {{ ok: boolean, grund: string|null }}
+ */
+export function rechtstexteStandPruefen(freiStand, pruefung) {
+  if (freiStand === null) return { ok: false, grund: "kein freigegebener Stand" };
+  if (!pruefung || typeof pruefung !== "object") return { ok: false, grund: "Prüfdaten fehlen" };
+  const { erwarteterStand, erwartetePruefsumme, texte, pflicht = RECHTSTEXTE_PFLICHT } = pruefung;
+  if (typeof erwarteterStand === "string" && freiStand !== erwarteterStand)
+    return { ok: false, grund: "Stand weicht vom eingebauten Rechtstextstand ab" };
+  if (!Array.isArray(texte) || texte.length === 0)
+    return { ok: false, grund: "Rechtstexte fehlen" };
+  const nachId = new Map(texte.filter((t) => t && typeof t.id === "string").map((t) => [t.id, String(t.text ?? "")]));
+  for (const id of pflicht) {
+    if (!nachId.has(id) || !nachId.get(id).trim())
+      return { ok: false, grund: `Pflichttext ${id} fehlt oder ist leer` };
+    if (HAT_PLATZHALTER.test(nachId.get(id)))
+      return { ok: false, grund: `Pflichttext ${id} enthält Platzhalter oder Entwurfsstatus` };
+  }
+  if (typeof erwartetePruefsumme === "string" && erwartetePruefsumme.length > 0) {
+    const h = createHash("sha256");
+    for (const t of texte) h.update(String(t && t.text !== undefined ? t.text : ""));
+    if (h.digest("hex").slice(0, 8) !== erwartetePruefsumme)
+      return { ok: false, grund: "Prüfsummen-Drift der Rechtstexte" };
+  }
+  return { ok: true, grund: null };
+}
+
 /**
  * @param {any} store Ablage „centric“
- * @param {{env?: Record<string, string|undefined>, jetzt?: number, erneuertAb?: string|null}} [o]
+ * @param {{env?: Record<string, string|undefined>, jetzt?: number, erneuertAb?: string|null, rechtstextPruefung?: { erwarteterStand?: string, erwartetePruefsumme?: string, texte?: {id: string, text: string}[], pflicht?: readonly string[] }|null}} [o]
  *   erneuertAb: JJJJ-MM-TT — aktive Zugänge, die davor angelegt wurden, gelten als nicht erneuert.
  * @returns {Promise<{bereit: boolean, punkte: {id: string, ok: boolean, text: string}[]}>}
  */
-export async function registrierungBereit(store, { env = process.env, jetzt = Date.now(), erneuertAb = null } = {}) {
+export async function registrierungBereit(store, { env = process.env, jetzt = Date.now(), erneuertAb = null, rechtstextPruefung = null } = {}) {
   const punkte = [];
   const p = (id, ok, text) => punkte.push({ id, ok: !!ok, text });
   const ab = erneuertAb && /^\d{4}-\d{2}-\d{2}$/.test(erneuertAb) ? Date.parse(`${erneuertAb}T00:00:00Z`) : null;
@@ -61,9 +95,12 @@ export async function registrierungBereit(store, { env = process.env, jetzt = Da
     + `${gesetzt(env, "CENTRIC_KONTO_TESTBETRIEBE_JE_TAG") ? "gesetzt" : "ungesetzt"})`);
   const freiStand = freigegebenerStand();
   /* SELBSTSTART-1: Ohne freigegebenen Rechtstextstand ist die öffentliche Anlage geschlossen (einwilligung.mjs).
-     W28: Ein vorläufiger Demo-Stand ist keine Rechtsfreigabe und wird an `env` statt globalem `process.env` gemessen. */
-  p("rechtstexte", freiStand !== null,
-    "Rechtstextstand freigegeben (FREIGEGEBENER_STAND in server/lib/einwilligung.mjs; ohne ihn bleibt die öffentliche Anlage geschlossen)");
+     W28: Ein vorläufiger Demo-Stand ist keine Rechtsfreigabe und wird an `env` statt globalem `process.env` gemessen.
+     W32: Mit optionaler `rechtstextPruefung` zusätzlich fail-closed gegen Platzhalter, Entwurf, Stand- und Prüfsummen-Drift. */
+  const rtCheck = rechtstextPruefung ? rechtstexteStandPruefen(freiStand, rechtstextPruefung) : { ok: freiStand !== null, grund: null };
+  p("rechtstexte", rtCheck.ok,
+    "Rechtstextstand freigegeben (FREIGEGEBENER_STAND in server/lib/einwilligung.mjs; ohne ihn bleibt die öffentliche Anlage geschlossen)"
+    + (rtCheck.grund ? ` — ${rtCheck.grund}` : ""));
   /* Auskunft, kein Hindernis (B1): gilt der vorläufige Demo-Stand statt eines freigegebenen Rechtstextstands? */
   const demoAktiv = freiStand === null && env.CENTRIC_DEMO_REGISTRIERUNG === "true";
   p("demo-stand", true, `Demo-Registrierung (CENTRIC_DEMO_REGISTRIERUNG) ${demoAktiv ? "an: es gelten die vorläufigen Demotexte, keine Rechtsfreigabe" : "aus"} (Auskunft)`);

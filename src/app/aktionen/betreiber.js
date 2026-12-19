@@ -4,13 +4,13 @@ import { heute } from "../../lib/datum.js";
 import { stat, baueRechnung, rechnungPDF, rechnungHTML } from "../../lib/fachlogik.js";
 import { baueAusAnlage, anlageRuhezeitFehler } from "../../lib/mandant-anlage.js";
 import { mehrzahl } from "../../lib/rollen.js";
-import { pilotSetzen, paketTag, zustimmungErfassen, grundlageErfassen, paketSchalten, grundEntziehen } from "../../paketlogik.js";
+import { pilotSetzen, paketTag, zustimmungErfassen, grundlageErfassen, paketSchalten, grundEntziehen, paketKuendigungEntfernen } from "../../paketlogik.js";
 import { paketVon } from "../../stufen.js";
 import * as SP from "../../speicher.js";
 import { loeschFrage } from "../../lib/raumloeschfrage.js";
 import { rechnungFaellig } from "../../preisgestaltung.js";
 import { eur } from "../../lib/format.js";
-import { tagGueltig } from "../../../server/lib/paketstand.mjs";
+import { tagGueltig, paketKuendigung, paketGekuendigtZum } from "../../../server/lib/paketstand.mjs";
 import { lade } from "../../lib/download.js";
 
 /* Doppelklick: je Datenraum läuft höchstens eine Löschung. */
@@ -151,8 +151,32 @@ export function aktionenBetreiber(k) {
         if (!m) return s;
         const r = paketSchalten(m, paket, an);
         if (!r.ok) { melde(r.grund); return s; }
-        return bLog({ ...s, mandanten: s.mandanten.map((x) => (x.id === mid ? { ...x, pakete: r.pakete, ...(an ? {} : grundEntziehen(x, paket)) } : x)) },
-          `Paket ${paketVon(paket).name} bei ${m.name} ${an ? "zugebucht" : "abgeschaltet"}`);
+        return bLog({ ...s, mandanten: s.mandanten.map((x) => {
+          if (x.id !== mid) return x;
+          if (an) return { ...x, pakete: r.pakete };
+          const pg = x.preisgestaltung;
+          const hatK = pg && typeof pg === "object" && !Array.isArray(pg)
+            && pg.paketKuendigungen && typeof pg.paketKuendigungen === "object" && !Array.isArray(pg.paketKuendigungen)
+            && Object.hasOwn(pg.paketKuendigungen, paket);
+          return { ...x, pakete: r.pakete, ...grundEntziehen(x, paket), ...(hatK ? { preisgestaltung: paketKuendigungEntfernen(x, paket) } : {}) };
+        }) },
+        `Paket ${paketVon(paket).name} bei ${m.name} ${an ? "zugebucht" : "abgeschaltet"}`);
+      }),
+      /* W32-SELBST-FREIGABE: Vorgemerkte Paketkündigung vor Wirksamwerden zurücknehmen, ohne das Paket
+         abzuschalten oder Zustimmung/Vertragsgrundlage zu verlieren. */
+      paketKuendigungZuruecknehmen: (mid, paket) => upd((s) => {
+        const m = s.mandanten.find((x) => x.id === mid);
+        if (!m) return s;
+        const k = paketKuendigung(m, paket);
+        if (!k) return s;
+        if (paketGekuendigtZum(m, paket, paketTag())) {
+          melde("Die Kündigung ist bereits wirksam. Bitte das Paket erst abschalten und danach neu zubuchen.");
+          return s;
+        }
+        melde(`Kündigung für Paket ${paketVon(paket).name} bei ${m.name} zurückgenommen.`);
+        return bLog({ ...s, mandanten: s.mandanten.map((x) => (x.id === mid
+          ? { ...x, preisgestaltung: paketKuendigungEntfernen(x, paket) } : x)) },
+        `Kündigung für Paket ${paketVon(paket).name} bei ${m.name} zurückgenommen`);
       }),
       loescheMandant: (id) => upd((s) => {
         const m = s.mandanten.find((x) => x.id === id);
