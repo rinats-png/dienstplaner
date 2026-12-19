@@ -48,7 +48,7 @@ import { fileURLToPath, pathToFileURL } from "node:url";
 import { execFileSync } from "node:child_process";
 import path from "node:path";
 import { BRANCHENMODULE } from "../server/lib/branchenmodule.mjs";
-import { PAKET_MERKMALE, paketBuchbar } from "../server/lib/paketstand.mjs";
+import { PAKET_MERKMALE, PAKET_FREIGABEN, paketBuchbar } from "../server/lib/paketstand.mjs";
 import { preisRechnen, AKTUELLE_PREISVERSION } from "../server/lib/preise.mjs";
 import { laufenderTag } from "../server/lib/planfreigabe.mjs";
 
@@ -422,24 +422,28 @@ vorab("Klinik-Betrieb bucht Pflege nicht zusätzlich (pakete ohne „pflege“)"
 /** Preisquelle und Buchbarkeit: am eigenen Stand direkt, am Kandidaten (--quelle) in einem eigenen Prozess — dessen
     Code läuft nie in diesem. Fehlt dort eine Schnittstelle, sind beide Prüfungen rot. */
 function preisUndFreigabe() {
-  const rechne = (rechner, version, buchbar) => {
+  const rechne = (rechner, version, buchbar, freigaben) => {
     const pr = (pakete) => rechner(version, { tarif: "pro", planer: 1, standortPersonen: [10], pakete }).gesamt;
-    return { gleich: Number.isFinite(pr(["klinik"])) && pr(["klinik", "pflege"]) === pr(["klinik"]), keineBuchbar: PAKETE.every((p) => buchbar(p) === false) };
+    const fVon = (p) => (freigaben && typeof freigaben === "object" && Object.hasOwn(freigaben, p) ? freigaben[p] : null);
+    const freigabeKonsistent = !!freigaben && typeof freigaben === "object"
+      && PAKETE.every((p) => buchbar(p) === (fVon(p)?.stufe === "buchbar"))
+      && PAKETE.filter((p) => fVon(p)?.stufe !== "buchbar").every((p) => buchbar(p) === false);
+    return { gleich: Number.isFinite(pr(["klinik"])) && pr(["klinik", "pflege"]) === pr(["klinik"]), freigabeKonsistent };
   };
-  if (!arg("--quelle")) return rechne(preisRechnen, AKTUELLE_PREISVERSION, paketBuchbar);
+  if (!arg("--quelle")) return rechne(preisRechnen, AKTUELLE_PREISVERSION, paketBuchbar, PAKET_FREIGABEN);
   const url = (n) => JSON.stringify(pathToFileURL(path.join(QUELLE, "server", "lib", n)).href);
   const programm = `import { preisRechnen, AKTUELLE_PREISVERSION } from ${url("preise.mjs")};
-    import { paketBuchbar } from ${url("paketstand.mjs")};
+    import { paketBuchbar, PAKET_FREIGABEN } from ${url("paketstand.mjs")};
     const PAKETE = ${JSON.stringify(PAKETE)};
-    console.log(JSON.stringify((${rechne.toString()})(preisRechnen, AKTUELLE_PREISVERSION, paketBuchbar)));`;
+    console.log(JSON.stringify((${rechne.toString()})(preisRechnen, AKTUELLE_PREISVERSION, paketBuchbar, PAKET_FREIGABEN)));`;
   try {
     return JSON.parse(execFileSync(process.execPath, ["--input-type=module", "-e", programm],
       { cwd: QUELLE, env: { PATH: process.env.PATH }, encoding: "utf8", timeout: 60000 }).trim().split("\n").pop() || "");
-  } catch { return { gleich: false, keineBuchbar: false }; }
+  } catch { return { gleich: false, freigabeKonsistent: false }; }
 }
 const quellpruefung = preisUndFreigabe();
 vorab("Preisquelle: Klinik + Pflege kostet wie Klinik allein (keine Doppelberechnung)", quellpruefung.gleich === true);
-vorab("Keine kommerzielle Freigabe: kein Paket buchbar", quellpruefung.keineBuchbar === true);
+vorab("Paketfreigaben konsistent: nur freigegebene Z5-Pakete buchbar, unfreigegebene gesperrt", quellpruefung.freigabeKonsistent === true);
 
 /* -------------------------- Je Raum und Modul --------------------------- */
 

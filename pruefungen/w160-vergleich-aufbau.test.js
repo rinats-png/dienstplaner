@@ -11,7 +11,7 @@
 import { describe, it, expect, vi, beforeAll, afterAll } from "vitest";
 import { beispieleSaeen, paketeSaeen } from "./testdaten.mjs";
 import { demobestand } from "../src/lib/fachlogik.js";
-import { paketfelderGeprueft, pilotAktiv } from "../server/lib/paketstand.mjs";
+import { paketfelderGeprueft, paketeNachServerregel, pilotAktiv } from "../server/lib/paketstand.mjs";
 import { kannMerkmal } from "../server/lib/paketliste.mjs";
 import { maskieren, MASKEN } from "./vergleich-quelltext.mjs";
 
@@ -67,10 +67,12 @@ describe("W160 Laufaufbau: Paket „pflege“", () => {
     expect(pilotAktiv(geprueft)).toBe(true);
     expect(kannMerkmal(geprueft, "uebergabe")).toBe(true);
   });
-  it("Mutant: ohne Pilot verwirft die Serverregel das Paket (darum der Pilot)", () => {
+  it("Mutant: ohne Pilot verwirft die Serverregel ein nicht-Z5-Paket (darum der Pilot)", () => {
     const alt = betrieb();
-    const neu = { ...JSON.parse(JSON.stringify(alt)), pakete: [...(alt.pakete || []), "pflege"] };
-    expect(paketfelderGeprueft(neu, alt, "2026-09-29").pakete).not.toContain("pflege");
+    const altOhneSicherheit = { ...alt, pakete: (alt.pakete || []).filter((p) => p !== "sicherheit") };
+    const mitSicherheit = { ...JSON.parse(JSON.stringify(altOhneSicherheit)), pakete: [...altOhneSicherheit.pakete, "sicherheit"] };
+    expect(paketfelderGeprueft(mitSicherheit, altOhneSicherheit, "2026-09-29").pakete).not.toContain("sicherheit");
+    expect(paketeNachServerregel(alt.pakete || [], [...(alt.pakete || []), "pflege"], false, undefined, {})).not.toContain("pflege");
   });
 });
 

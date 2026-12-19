@@ -93,7 +93,7 @@ describe("aufpreis ist Platzhalter: keine Ausgabe als Preis vor Zustand 5", () =
     /* W14 M-2: hinter dem Betrag steht zusätzlich die Kennzeichnung aus der Quelle (<Kennz>); die Bedingung bleibt gleich. */
     expect(lies("src/main.jsx")).toMatch(/\{p\.buchbar\s*\n\s*\? <span[^]*?\+\{p\.aufpreis\} €<Kennz t=\{K\.paket\(p\.id\)\} \/><\/span>\s*\n\s*: <span[^>]*>\{p\.preisText\} – nicht buchbar<\/span>\}/);
     expect(lies("src/main.jsx")).toMatch(/passend\.pakete\.zahlend\.map\(\(p\) =>/);
-    expect(lies("src/ansichten/betreiberdetail.jsx")).toMatch(/\(p\.paketeNichtBerechnet \|\| \[\]\)\.some\(\(x\) => x\.id === pk\.id\) \? eur\(0\) : eur\(pk\.aufpreis\)/);
+    expect(lies("src/ansichten/betreiberdetail.jsx")).toMatch(/const nichtBerechnet = \(p\.paketeNichtBerechnet \|\| \[\]\)\.some\(\(x\) => x\.id === pk\.id\);[\s\S]*?nichtBerechnet \|\| frei \|\| enthalten \? eur\(0\) : eur\(pk\.aufpreis\)/);
   });
 
   it("Gegenprobe: mit Betreiberfreigabe „buchbar“ erscheint der Aufpreis (die Prüfung kann rot werden)", () => {
