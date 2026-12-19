@@ -392,6 +392,33 @@ describe("L-4 Review A2: Storno centgenau", () => {
   });
 });
 
+describe("W44-ABRECHNUNG-FIX: doppelte paketId in derselben Rechnung", () => {
+  it("lehnt doppelte nicht-frei sowie frei + nicht-frei paketId in beiden Reihenfolgen ab", () => {
+    const o = { ...z5("sicherheit"), heute: "2027-02-10", jetzt: JETZT };
+    const mit = {
+      ...BETRIEB,
+      pakete: ["sicherheit"],
+      paketZustimmungen: [{ paket: "sicherheit", datum: "2026-12-20", preis: 79, intervall: "monatlich", von: "Kunde" }],
+    };
+    const bezahlt = { ...PAKETPOS, paketId: "sicherheit" };
+    const frei = { ...PAKETPOS, paketId: "sicherheit", einzel: "0,00 €", betrag: "0,00 €", frei: true };
+
+    expect(code(rechnungenPruefen([rg("R-OK", { monat: "2027-01", positionen: [bezahlt] })], [], { ...o, mandanten: [mit] }))).toBe("ok");
+
+    const doppeltBezahlt = rechnungenPruefen([rg("R-D1", { monat: "2027-01", positionen: [bezahlt, bezahlt] })], [], { ...o, mandanten: [mit] });
+    expect(code(doppeltBezahlt)).toBe(RECHNUNG_CODE.PAKET);
+    expect(doppeltBezahlt.fehler.feld).toBe("rechnungen[0].positionen[1]");
+
+    const freiDannBezahlt = rechnungenPruefen([rg("R-D2", { monat: "2027-01", positionen: [frei, bezahlt] })], [], { ...o, mandanten: [mit] });
+    expect(code(freiDannBezahlt)).toBe(RECHNUNG_CODE.PAKET);
+    expect(freiDannBezahlt.fehler.feld).toBe("rechnungen[0].positionen[1]");
+
+    const bezahltDannFrei = rechnungenPruefen([rg("R-D3", { monat: "2027-01", positionen: [bezahlt, frei] })], [], { ...o, mandanten: [mit] });
+    expect(code(bezahltDannFrei)).toBe(RECHNUNG_CODE.PAKET);
+    expect(bezahltDannFrei.fehler.feld).toBe("rechnungen[0].positionen[0]");
+  });
+});
+
 describe("L-4 Review A1: Handler bestand-anlegen mit vergifteter Altform", { timeout: 120000 }, () => {
   it("Altform mit lfd 2^53: 422, nichts angelegt; Altform ohne Serverfelder: neue Rechnungen lfd 1 und 2", async () => {
     const zc = "RGL4-AAAA-0003";

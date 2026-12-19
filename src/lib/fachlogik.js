@@ -1292,7 +1292,7 @@ export function rechnungPDF(rg) {
   T.push({ x: 20, y, text: rg.betreiber.firma, size: 16, bold: true });
   T.push({ x: 140, y: y - 2, text: "RECHNUNG", size: 18, bold: true });
   y += 6;
-  rg.betreiber.anschrift.split("\n").forEach((z) => { T.push({ x: 20, y, text: z, size: 9, grau: 0.35 }); y += 4.5; });
+  (rg.betreiber.anschrift || "").split("\n").forEach((z) => { T.push({ x: 20, y, text: z, size: 9, grau: 0.35 }); y += 4.5; });
   T.push({ x: 140, y: 30, text: `Nummer   ${rg.nummer}`, size: 9.5 });
   T.push({ x: 140, y: 35, text: `Datum    ${fDatum(rg.datum)}`, size: 9.5 });
   T.push({ x: 140, y: 40, text: `Zeitraum ${rg.zeitraum}`, size: 9.5 });
@@ -1339,7 +1339,7 @@ export function rechnungPDF(rg) {
   T.push({ x: 20, y, text: "Die Abrechnung erfolgt nach vergebenen Zugängen zum Stichtag der Rechnungsstellung.", size: 8.5, grau: 0.5 });
 
   seiten.push({ zeilen: T, linien: L });
-  const fussText = `${rg.betreiber.firma} · ${rg.betreiber.anschrift.replace(/\n/g, " · ")}`;
+  const fussText = `${rg.betreiber.firma} · ${(rg.betreiber.anschrift || "").replace(/\n/g, " · ")}`;
   seiten.forEach((s, i) => {
     s.linien.push({ x1: 20, y1: FUSS_LINIE_Y, x2: 190, y2: FUSS_LINIE_Y, grau: 0.85 });
     s.zeilen.push({ x: 20, y: FUSS_TEXT_Y, text: fussText, size: 7.5, grau: 0.55 });
@@ -1396,10 +1396,25 @@ function intelligencePositionen(p) {
       betrag: eur(Math.round(x.betrag * p.anteil * 100) / 100) }));
 }
 
+/** Deterministische 48-Bit-Kurzkennung (12 Hex-Zeichen) aus der vollen Mandanten-ID für eindeutige Rechnungsnummern. */
+function rechnungsIdHash(id) {
+  const s = String(id ?? "");
+  let h1 = 0x811c9dc5;
+  let h2 = 0x9e3779b9;
+  for (let i = 0; i < s.length; i++) {
+    const c = s.charCodeAt(i);
+    h1 = Math.imul(h1 ^ c, 0x01000193) >>> 0;
+    h2 = Math.imul(h2 ^ (c + i * 31), 0x85ebca6b) >>> 0;
+  }
+  h1 = (h1 ^ (h1 >>> 16)) >>> 0;
+  h2 = (h2 ^ (h2 >>> 16)) >>> 0;
+  return (h1.toString(16).padStart(8, "0") + (h2 & 0xffff).toString(16).padStart(4, "0")).toUpperCase();
+}
+
 /** Stellt die Rechnungsdaten aus dem aktuellen Bestand zusammen. */
 export function baueRechnung(db, m, monatISO) {
   const p = preisAnteilig(db, m, monatISO);
-  const nr = `${monatISO.replace("-", "")}-${m.id.slice(-4).toUpperCase()}`;
+  const nr = `${monatISO.replace("-", "")}-${rechnungsIdHash(m.id)}`;
   const positionen = [];
   const g = p.gestaltung || {};
 
