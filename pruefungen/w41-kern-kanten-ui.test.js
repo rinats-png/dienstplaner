@@ -113,13 +113,13 @@ describe("2. Ausgaben (ausgaben.js): BOM und CRLF über csvDatei", () => {
     const csvPlan = DOWNLOADS.at(-1).inhalt;
     expect(csvPlan.startsWith("\uFEFF")).toBe(true);
     expect(csvPlan).toContain("\r\n");
-    expect(csvPlan.replace(/\r\n/g, "")).not.toContain("\n");
+    expect(csvPlan.replace(/\r\n/g, "")).not.toContain("\n"); // kollision-ok: prueft Abwesenheit nackter LF nach CRLF-Bereinigung
 
     aktionenAusgaben(k).exportZuschlaege("2026-01");
     const csvZuschlag = DOWNLOADS.findLast((d) => d.name.startsWith("zuschlaege_")).inhalt;
     expect(csvZuschlag.startsWith("\uFEFF")).toBe(true);
     expect(csvZuschlag).toContain("\r\n");
-    expect(csvZuschlag.replace(/\r\n/g, "")).not.toContain("\n");
+    expect(csvZuschlag.replace(/\r\n/g, "")).not.toContain("\n"); // kollision-ok: prueft Abwesenheit nackter LF nach CRLF-Bereinigung
   });
 });
 
@@ -138,7 +138,7 @@ describe("3. Abwesenheit / Einteilungen: String()-pid und Zeitzone Europe/Berlin
 
   it("freigebenMitProtokoll formatiert Protokollzeit mit Europe/Berlin", () => {
     const src = lies("src/lib/abwesenheit-einteilungen.js");
-    expect(src).toContain('protokoll: [{ id: uid("l"), zeit: new Date().toLocaleString("de-DE", { timeZone: "Europe/Berlin" }), text: eintrag }');
+    expect(src).toContain('protokoll: [{ id: uid("l"), zeit: new Date().toLocaleString("de-DE", { timeZone: "Europe/Berlin" }), text: eintrag }'); // zeit-ok: Quelltext-String-Assertion, kein Laufzeit-Date
 
     let m = {
       personen: [{ id: "7", vorname: "Max", nachname: "Test", rolle: "mitarbeiter", eintritt: "2020-01-01",

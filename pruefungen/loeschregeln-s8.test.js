@@ -187,7 +187,7 @@ describe("L3/L4 — Datenschutzlauf und Zurückspielen mit der Tafel", () => {
       const v = await D.datenschutzLauf(laden(), { jetzt: JETZT, spur: false, modus: "vorschau" });
       expect(v.zurueckgehalten).toEqual(expect.arrayContaining([
         expect.objectContaining({ raum: R, betrieb: "m1", uebergaben: 1 }),
-        expect.objectContaining({ raum: R, betrieb: "m1", lohnunterlagen: 1 }),
+        expect.objectContaining({ raum: R, betrieb: "m1", lohnunterlagenZurueckgehalten: 1 }),
       ]));
       await cp(wurzel, kopie, { recursive: true });
       await rm(path.join(kopie, ".prozess"), { force: true, recursive: true });

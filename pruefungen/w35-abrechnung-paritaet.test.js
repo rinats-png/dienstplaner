@@ -578,7 +578,7 @@ describe("W35-PARITÄT 3: rechnungPDF (Mehrseitigkeit, Umbruch, WinAnsi) & rechn
     expect(WINANSI["€"]).toBe(0x80);
     expect(WINANSI["−"]).toBe(0x2d);
     expect(pdfText("– — € −")).toBe(`${String.fromCharCode(0x96)} ${String.fromCharCode(0x97)} ${String.fromCharCode(0x80)} -`);
-    expect(pdfText("→ ≥ ≤ – — € −")).not.toContain("?");
+    expect(pdfText("→ ≥ ≤ – — € −")).not.toContain("?"); // kollision-ok: WINANSI-Ersatzzeichen-Pruefung auf bekannter Eingabe
   });
 
   it("einfache Rechnung bleibt 1 Seite ohne Seitennummer im Fuß", () => {
