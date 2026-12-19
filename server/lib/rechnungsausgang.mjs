@@ -42,7 +42,7 @@
    `jetzt` kommen vom Aufrufer.
    ========================================================================== */
 import { addDays } from "./schutzpruefung.mjs";
-import { tagGueltig, paketBekannt, paketBuchbar, abrechnungsGrund, pilotImZeitraum, PAKET_FREIGABEN } from "./paketstand.mjs";
+import { tagGueltig, paketBekannt, paketBuchbar, abrechnungsGrund, pilotImZeitraum, paketGekuendigtZum, PAKET_FREIGABEN } from "./paketstand.mjs";
 import { BRANCHENMODULE } from "./branchenmodule.mjs";
 import { preisversion, preisversionImMonat, tarifImMonat } from "./preise.mjs";
 
@@ -206,7 +206,8 @@ function paketeImMonat(mandant, monat, o) {
   const v = preisversion(preisversionImMonat(mandant, monat));
   const stichtag = `${monat}-01`;
   const gebucht = (Array.isArray(mandant.pakete) ? mandant.pakete : [])
-    .filter((id) => typeof id === "string" && id !== "kern" && Object.hasOwn(v.pakete, id) && paketBuchbar(id, o.liste, o.freigaben));
+    .filter((id) => typeof id === "string" && id !== "kern" && Object.hasOwn(v.pakete, id)
+      && paketBuchbar(id, o.liste, o.freigaben) && !paketGekuendigtZum(mandant, id, stichtag));
   /* W85 F2: der Tarif des Rechnungsmonats aus dem Tarifverlauf (ohne Verlauf der vereinbarte, wie bisher). */
   const tarif = v.tarife.find((t) => t.id === tarifImMonat(mandant, monat));
   const frei = [...gebucht].sort((a, b) => v.pakete[b] - v.pakete[a] || a.localeCompare(b))
@@ -228,6 +229,8 @@ function paketFehler(r, feld, mandant, o) {
     if (r.monat === undefined) return fehler(RECHNUNG_CODE.PAKET, "Eine Paketposition braucht den Monat der Rechnung.", `${feld}.monat`);
     const stichtag = `${r.monat}-01`;
     if (pilotImZeitraum(mandant, stichtag)) return fehler(RECHNUNG_CODE.PAKET, "Im Pilotzeitraum wird kein Paket berechnet.", pf);
+    if (paketGekuendigtZum(mandant, p.paketId, stichtag))
+      return fehler(RECHNUNG_CODE.PAKET, "Dieses Paket ist zum Rechnungsmonat gekündigt und wird nicht berechnet.", pf);
     if (p.frei === true) {   // in der Stufe enthalten: buchbar und ohne Pilot genügt, kein Preis
       if (!ohneBetrag(p.einzel) || !ohneBetrag(p.betrag))
         return fehler(RECHNUNG_CODE.PAKET, "Eine als enthalten markierte Paketposition nennt keinen Betrag.", pf);

@@ -19,7 +19,7 @@ import { preisRechnen, preisversion, preisversionImMonat, tarifImMonat, tarifWec
   PREISVERSION_CODE, TARIFWECHSEL_CODE } from "./preise.mjs";
 import { intelligenceBuchung, intelligenceImMonat, intelligenceRechnungsEingaben, intelligenceBuchungFehler } from "./intelligence-buchung.mjs";
 import { PAKET_FREIGABEN, ZUSTIMMUNG_INTERVALL, paketBekannt, paketBuchbar, pilotImZeitraum, abrechnungsGrund,
-  zustimmungenBereinigen, grundlageBereinigen } from "./paketstand.mjs";
+  zustimmungenBereinigen, grundlageBereinigen, paketKuendigung, paketGekuendigtZum } from "./paketstand.mjs";
 import { BRANCHENMODULE } from "./branchenmodule.mjs";
 import { einheitAm } from "./fachpruefung.mjs";
 
@@ -55,7 +55,7 @@ export function monatsRechnung(m, monat, heute, { freigaben = PAKET_FREIGABEN, r
   const stichtag = `${monat}-01`;
   const pilot = pilotImZeitraum(m, stichtag);
   const pakete = Array.isArray(m.pakete)
-    ? m.pakete.filter((id) => typeof id === "string" && id !== "kern" && Object.hasOwn(v.pakete, id))
+    ? m.pakete.filter((id) => typeof id === "string" && id !== "kern" && Object.hasOwn(v.pakete, id) && !paketGekuendigtZum(m, id, stichtag))
     : [];
   const aktiv = liste(m.personen).filter((p) => p.status !== "inaktiv" && (!p.austritt || p.austritt > heute) && (!p.eintritt || p.eintritt <= heute));
   const standorte = liste(m.standorte).length ? liste(m.standorte) : [{ id: "s1" }];
@@ -158,33 +158,75 @@ export function buchungRechnen(m, auftrag, { heute, von, tarifwechsel, freigaben
       return nein("ANGABEN", "Unbekannte Paketaktion.");
     const gebucht = Array.isArray(m.pakete) ? m.pakete.filter((x) => typeof x === "string") : [];
     const hatPaket = gebucht.includes(zu);
+    const kuendigung = paketKuendigung(m, zu);
+    const pg = objekt(m.preisgestaltung) ? m.preisgestaltung : {};
+    const kopiereKuendigungen = (kObj) => {
+      const aus = {};
+      if (objekt(kObj) && (Object.getPrototypeOf(kObj) === Object.prototype || Object.getPrototypeOf(kObj) === null)) {
+        for (const id of Object.keys(kObj)) if (paketBekannt(id) && id !== "kern") aus[id] = kObj[id];
+      }
+      return aus;
+    };
+    const kuendigungEntfernen = (kObj, id) => {
+      const rest = kopiereKuendigungen(kObj);
+      delete rest[id];
+      const pgNeu = { ...pg };
+      if (Object.keys(rest).length) pgNeu.paketKuendigungen = rest; else delete pgNeu.paketKuendigungen;
+      return pgNeu;
+    };
     const sollAbbestellen = aktion === "abbestellen" || (aktion === undefined && hatPaket);
     if (sollAbbestellen) {
       if (!hatPaket) return nein("UNVERAENDERT", "Dieses Branchenpaket ist nicht gebucht.");
+      if (kuendigung) {
+        if (kuendigung.zum > jetzt)
+          return nein("VORGEMERKT", "Für dieses Branchenpaket ist schon eine Kündigung vorgemerkt.");
+        return nein("UNVERAENDERT", "Dieses Branchenpaket ist schon gekündigt.");
+      }
       if (imJahr(m, ab))
         return sonderNein("Das Abbestellen eines Branchenpakets während der Jahresvorauszahlung bearbeitet der Betreiber.");
+      if (typeof von !== "string" || !von.trim())
+        return nein("ANGABEN", "Es fehlt, wer der Kündigung zugestimmt hat.");
       vorher = zu;
       zielWert = null;
-      const neuPakete = gebucht.filter((x) => x !== zu);
-      const neuZust = zustimmungenBereinigen(m.paketZustimmungen, { pakete: neuPakete });
-      const neuGrund = grundlageBereinigen(m.paketGrundlage, { pakete: neuPakete });
-      felder = {
-        pakete: neuPakete,
-        paketZustimmungen: neuZust,
-        ...(Array.isArray(m.paketGrundlage) ? { paketGrundlage: neuGrund } : {}),
-      };
+      const neuK = { ...kopiereKuendigungen(pg.paketKuendigungen), [zu]: { bis: jetzt, zum: ab, von: von.trim(), datum: heute } };
+      felder = { preisgestaltung: { ...pg, paketKuendigungen: neuK } };
     } else {
-      if (hatPaket) return nein("UNVERAENDERT", "Dieses Branchenpaket ist schon gebucht.");
+      if (hatPaket && !kuendigung) return nein("UNVERAENDERT", "Dieses Branchenpaket ist schon gebucht.");
       if (!paketBuchbar(zu, registry, freigaben))
         return nein("NICHT_FREIGEGEBEN", "Dieses Branchenpaket ist noch nicht buchbar.");
       if (typeof von !== "string" || !von.trim())
         return nein("ANGABEN", "Es fehlt, wer der Buchung zugestimmt hat.");
       vorher = null;
       zielWert = zu;
-      const neuPakete = [...new Set([...gebucht, zu])];
-      const eintrag = { paket: zu, datum: heute, preis: v.pakete[zu], intervall: ZUSTIMMUNG_INTERVALL, von: von.trim() };
-      const altZust = Array.isArray(m.paketZustimmungen) ? m.paketZustimmungen.filter((e) => !(objekt(e) && e.paket === zu)) : [];
-      felder = { pakete: neuPakete, paketZustimmungen: zustimmungenBereinigen([...altZust, eintrag], { pakete: neuPakete }) };
+      const hatStale = objekt(pg.paketKuendigungen) && Object.hasOwn(pg.paketKuendigungen, zu);
+      const pgNeu = (kuendigung || hatStale) ? kuendigungEntfernen(pg.paketKuendigungen, zu) : null;
+      if (hatPaket && kuendigung && kuendigung.zum > jetzt) {
+        /* Laufendes Paket mit noch nicht wirksamer Kündigungsvormerkung: Vormerkung aufheben,
+           bestehenden Abrechnungsgrund bewahren, damit der laufende Monat weiter abgerechnet wird. */
+        const hatGrundAb = abrechnungsGrund({ ...m, ...(pgNeu ? { preisgestaltung: pgNeu } : {}) }, zu, `${ab}-01`, v.pakete[zu]) !== null;
+        if (hatGrundAb) {
+          felder = { preisgestaltung: pgNeu };
+        } else {
+          const eintrag = { paket: zu, datum: heute, preis: v.pakete[zu], intervall: ZUSTIMMUNG_INTERVALL, von: von.trim() };
+          const altZust = Array.isArray(m.paketZustimmungen) ? m.paketZustimmungen.filter((e) => !(objekt(e) && e.paket === zu)) : [];
+          felder = {
+            paketZustimmungen: zustimmungenBereinigen([...altZust, eintrag], { pakete: gebucht }),
+            preisgestaltung: pgNeu,
+          };
+        }
+      } else {
+        /* Neu buchen oder nach bereits wirksamer Kündigung neu starten (keine Rückwirkung). */
+        const neuPakete = [...new Set([...gebucht, zu])];
+        const eintrag = { paket: zu, datum: heute, preis: v.pakete[zu], intervall: ZUSTIMMUNG_INTERVALL, von: von.trim() };
+        const altZust = Array.isArray(m.paketZustimmungen) ? m.paketZustimmungen.filter((e) => !(objekt(e) && e.paket === zu)) : [];
+        const altGrund = Array.isArray(m.paketGrundlage) ? m.paketGrundlage.filter((e) => !(objekt(e) && e.paket === zu)) : null;
+        felder = {
+          pakete: neuPakete,
+          paketZustimmungen: zustimmungenBereinigen([...altZust, eintrag], { pakete: neuPakete }),
+          ...(altGrund && kuendigung ? { paketGrundlage: grundlageBereinigen(altGrund, { pakete: neuPakete }) } : {}),
+          ...(pgNeu ? { preisgestaltung: pgNeu } : {}),
+        };
+      }
     }
   } else return nein("ANGABEN", "Unbekannter Buchungsbereich.");
 
@@ -210,12 +252,14 @@ export function buchungsAngebot(m, k) {
   const g = intelligenceImMonat(preisversionImMonat(m, jetzt), m, jetzt);
   const b = intelligenceBuchung(m);
   const gebucht = Array.isArray(m.pakete) ? m.pakete.filter((x) => typeof x === "string") : [];
+  const gekuendigt = Object.fromEntries(gebucht.filter((id) => paketBekannt(id) && id !== "kern")
+    .map((id) => [id, paketKuendigung(m, id)]).filter(([, e]) => e !== null));
   const paketOptionen = [
     ...Object.keys(v.pakete)
-      .filter((id) => id !== "kern" && paketBekannt(id) && !gebucht.includes(id) && paketBuchbar(id, registry, freigaben))
+      .filter((id) => id !== "kern" && paketBekannt(id) && (!gebucht.includes(id) || Object.hasOwn(gekuendigt, id)) && paketBuchbar(id, registry, freigaben))
       .map((id) => option("paket", id, `Branchenpaket ${PAKET_NAMEN[id] || id} buchen`, "buchen")),
     ...gebucht
-      .filter((id) => id !== "kern" && paketBekannt(id) && Object.hasOwn(v.pakete, id))
+      .filter((id) => id !== "kern" && paketBekannt(id) && Object.hasOwn(v.pakete, id) && !Object.hasOwn(gekuendigt, id))
       .map((id) => option("paket", id, `Branchenpaket ${PAKET_NAMEN[id] || id} abbestellen`, "abbestellen")),
   ];
   const optionen = [
@@ -228,7 +272,8 @@ export function buchungsAngebot(m, k) {
   const tarif = v.tarife.find((t) => t.id === tarifImMonat(m, jetzt));
   return { hinweis: SELBSTBUCHUNG_HINWEIS, optionen, stand: { monat: jetzt, tarif: tarif ? tarif.name : null,
     intelligence: g ? { name: g.name, credits: g.creditsGesamt, zusatzCredits: g.zusatzCredits } : null,
-    pakete: gebucht } };
+    pakete: gebucht,
+    ...(Object.keys(gekuendigt).length ? { paketKuendigungen: gekuendigt } : {}) } };
 }
 
 /* ---- Historie ---- */
