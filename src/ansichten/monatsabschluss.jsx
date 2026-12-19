@@ -160,7 +160,7 @@ export function Monatsabschluss({ sitz, ym, akt }) {
           {verlauf.map((x) => x.art === "loeschung" ? (
             <div key={x.id} style={{ fontSize: 12.5, color: C.dim, ...NUM }}>Ortsangaben nach Aufbewahrungsfrist gelöscht ({String(x.am || "").slice(8, 10)}.{String(x.am || "").slice(5, 7)}.{String(x.am || "").slice(0, 4)})</div>) : (
             <div key={x.id} style={{ fontSize: 12.5, color: C.dim, ...NUM }}>
-              {verlaufArtText(x)} {zeitpunktText(x.am)}{werName(m, x.wer) ? ` · ${werName(m, x.wer)}` : ""}{x.grund ? ` — ${x.grund}` : ""}{x.art === "abschluss" && Number(x.selbstfreigaben) > 0 ? SELBSTFREIGABE_VERMERK(Number(x.selbstfreigaben)) : ""}{x.art === "wiederoeffnung" && Number(x.istNeu) > 0 ? ` · Ist an ${x.istNeu} Personentagen seit dem Abschluss geändert (Plan, Dienstart oder Abwesenheit)` : ""}</div>))}
+              {verlaufArtText(x)} {zeitpunktText(x.am)}{werName(m, x.wer) ? ` · ${werName(m, x.wer)}` : ""}{x.grund ? ` — ${x.grund}` : x.ohneZweiteFreigabe && typeof x.ohneZweiteFreigabe.grund === "string" && x.ohneZweiteFreigabe.grund ? ` — ohne zweite Freigabe (gesetzlich): ${x.ohneZweiteFreigabe.grund}` : ""}{x.art === "abschluss" && Number(x.selbstfreigaben) > 0 ? SELBSTFREIGABE_VERMERK(Number(x.selbstfreigaben)) : ""}{x.art === "wiederoeffnung" && Number(x.istNeu) > 0 ? ` · Ist an ${x.istNeu} Personentagen seit dem Abschluss geändert (Plan, Dienstart oder Abwesenheit)` : ""}</div>))}
         </div>)}
     </div>);
 }
