@@ -44,7 +44,7 @@
 import { addDays } from "./schutzpruefung.mjs";
 import { tagGueltig, paketBekannt, paketBuchbar, abrechnungsGrund, pilotImZeitraum, paketGekuendigtZum, PAKET_FREIGABEN } from "./paketstand.mjs";
 import { BRANCHENMODULE } from "./branchenmodule.mjs";
-import { preisversion, preisversionImMonat, tarifImMonat, enthaltendePaketeImMonat } from "./preise.mjs";
+import { preisversion, preisversionImMonat, tarifImMonat, enthaltendePaketeImMonat, inklusivPaketVon } from "./preise.mjs";
 
 export const RECHNUNG_CODE = Object.freeze({
   FORM: "RECHNUNG_FORM",
@@ -209,9 +209,7 @@ function paketeImMonat(mandant, monat, o) {
       && paketBuchbar(id, o.liste, o.freigaben) && !paketGekuendigtZum(mandant, id, stichtag)))];
   /* W85 F2: der Tarif des Rechnungsmonats aus dem Tarifverlauf (ohne Verlauf der vereinbarte, wie bisher). */
   const tarif = v.tarife.find((t) => t.id === tarifImMonat(mandant, monat));
-  const inklusivPaket = mandant.preisgestaltung && typeof mandant.preisgestaltung === "object"
-    ? mandant.preisgestaltung.inklusivPaket || null
-    : null;
+  const inklusivPaket = inklusivPaketVon(mandant);
   return enthaltendePaketeImMonat(v, gebucht, {
     inklusive: tarif ? Math.max(0, tarif.paketeInklusive || 0) : 0,
     berechenbar: (id) => abrechnungsGrund(mandant, id, stichtag, v.pakete[id]) !== null,

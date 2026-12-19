@@ -43,11 +43,13 @@ import {
 } from "../src/lib/fachlogik.js";
 import { mandantPaketkosten } from "../src/paketlogik.js";
 import { rechnungenPruefen, RECHNUNG_CODE } from "../server/lib/rechnungsausgang.mjs";
+import { monatsRechnung } from "../server/lib/selbstbuchung.mjs";
 import {
   AKTUELLE_PREISVERSION,
   ALTE_PREISVERSION,
   PREISVERSION_1203,
   enthaltendePaketeImMonat,
+  inklusivPaketVon,
   paketPosten,
   preisversion,
   tarifWechseln,
@@ -491,6 +493,79 @@ describe("W35-PARITÄT 2: Enterprise-Abrechnungseinheit (Betreiberentscheidung 2
     expect(rg.positionen.find((p) => p.paketId === "pflege")).toMatchObject({ frei: true, betrag: eur(0) });
     expect(rg.positionen.find((p) => p.paketId === "industrie")).toMatchObject({ betrag: eur(59) });
     expect("fehler" in pruefe(rg, mAlt)).toBe(false);
+  });
+
+  it("2f: inklusivPaketVon-Parität (Top-Level, preisgestaltung, Vorrang, Prototyp-/Fehlwerte)", () => {
+    const basis = {
+      tarif: "enterprise",
+      pakete: ["sicherheit", "industrie"],
+      paketZustimmungen: [zustimmung("sicherheit", 79), zustimmung("industrie", 59)],
+    };
+    const pruefeParitaet = (m, freiId, bezahltId, bezahltPreis) => {
+      const erwartetesNetto = 299 + bezahltPreis;
+      const sb = monatsRechnung(m, "2027-02", HEUTE);
+      expect(sb.gesamt).toBe(erwartetesNetto);
+      expect(sb.posten.find((p) => p.art === "paket" && p.id === freiId)).toMatchObject({ status: "inklusive", betrag: 0 });
+      expect(sb.posten.find((p) => p.art === "paket" && p.id === bezahltId)).toMatchObject({ status: "berechnet", betrag: bezahltPreis });
+
+      const pk = mandantPaketkosten(m, 1, undefined, undefined, "2027-02-01");
+      expect(pk.frei.map((p) => p.id)).toEqual([freiId]);
+      expect(pk.summe).toBe(bezahltPreis);
+
+      const rg = baueRechnung(dbMit(m), m, "2027-02");
+      expect(rg.netto).toBe(erwartetesNetto);
+      expect(rg.positionen.find((p) => p.paketId === freiId)).toMatchObject({ frei: true, betrag: eur(0) });
+      expect(rg.positionen.find((p) => p.paketId === bezahltId)).toMatchObject({ betrag: eur(bezahltPreis) });
+      expect("fehler" in pruefe(rg, m)).toBe(false);
+    };
+
+    // 1. Top-Level m.inklusivPaket ("industrie" 59 € statt teurerem "sicherheit" 79 €)
+    const mTop = mandantBasis({ ...basis, inklusivPaket: "industrie" });
+    expect(inklusivPaketVon(mTop)).toBe("industrie");
+    pruefeParitaet(mTop, "industrie", "sicherheit", 79);
+
+    // 2. Verschachtelt m.preisgestaltung.inklusivPaket
+    const mNested = mandantBasis({ ...basis, preisgestaltung: { inklusivPaket: "industrie" } });
+    expect(inklusivPaketVon(mNested)).toBe("industrie");
+    pruefeParitaet(mNested, "industrie", "sicherheit", 79);
+
+    // 3. Beide gesetzt -> preisgestaltung.inklusivPaket gewinnt konsistent überall
+    const mBeide = mandantBasis({
+      ...basis,
+      pakete: ["klinik", "sicherheit", "industrie"],
+      paketZustimmungen: [zustimmung("klinik", 129), zustimmung("sicherheit", 79), zustimmung("industrie", 59)],
+      inklusivPaket: "industrie",
+      preisgestaltung: { inklusivPaket: "sicherheit" },
+    });
+    expect(inklusivPaketVon(mBeide)).toBe("sicherheit");
+    const sbBeide = monatsRechnung(mBeide, "2027-02", HEUTE);
+    const pkBeide = mandantPaketkosten(mBeide, 1, undefined, undefined, "2027-02-01");
+    const rgBeide = baueRechnung(dbMit(mBeide), mBeide, "2027-02");
+    expect(sbBeide.gesamt).toBe(299 + 129 + 59);
+    expect(pkBeide.frei.map((p) => p.id)).toEqual(["sicherheit"]);
+    expect(pkBeide.summe).toBe(129 + 59);
+    expect(rgBeide.netto).toBe(299 + 129 + 59);
+    expect(rgBeide.positionen.find((p) => p.paketId === "sicherheit")).toMatchObject({ frei: true, betrag: eur(0) });
+    expect("fehler" in pruefe(rgBeide, mBeide)).toBe(false);
+
+    // 4. Prototyp-/Fehlwerte -> null
+    expect(inklusivPaketVon(null)).toBeNull();
+    expect(inklusivPaketVon(undefined)).toBeNull();
+    expect(inklusivPaketVon(42)).toBeNull();
+    expect(inklusivPaketVon(["industrie"])).toBeNull();
+    expect(inklusivPaketVon({ inklusivPaket: "__proto__" })).toBeNull();
+    expect(inklusivPaketVon({ preisgestaltung: { inklusivPaket: "__proto__" } })).toBeNull();
+    expect(inklusivPaketVon({ inklusivPaket: "constructor" })).toBeNull();
+    expect(inklusivPaketVon({ preisgestaltung: { inklusivPaket: "prototype" } })).toBeNull();
+    expect(inklusivPaketVon({ inklusivPaket: "" })).toBeNull();
+    expect(inklusivPaketVon({ preisgestaltung: { inklusivPaket: "" } })).toBeNull();
+    expect(inklusivPaketVon({ inklusivPaket: 123 })).toBeNull();
+    expect(inklusivPaketVon({ preisgestaltung: { inklusivPaket: 123 } })).toBeNull();
+    expect(inklusivPaketVon({ inklusivPaket: ["industrie"] })).toBeNull();
+    expect(inklusivPaketVon({ preisgestaltung: ["industrie"] })).toBeNull();
+    expect(inklusivPaketVon(Object.create({ inklusivPaket: "industrie" }))).toBeNull();
+    expect(inklusivPaketVon(Object.create({ preisgestaltung: { inklusivPaket: "industrie" } }))).toBeNull();
+    expect(inklusivPaketVon(JSON.parse('{"preisgestaltung":{"__proto__":{"inklusivPaket":"industrie"}}}'))).toBeNull();
   });
 });
 

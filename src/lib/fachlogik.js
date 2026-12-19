@@ -19,7 +19,7 @@ import { vergebbareRollen, RANG as ROLLEN_RANG } from "../../server/lib/rollenve
 import { orgSchluessel, orgAnzeigeName, orgNameMerken, orgAnlegen } from "../../server/lib/import/org.mjs";
 import { VERSION as BESTAND_VERSION } from "../migration.js";
 import { STUFEN, stufenFuer as tarifstufenFuer } from "../stufen.js";
-import { preisversionImMonat, tarifImMonat, preisRechnen, rabattEingaben } from "../../server/lib/preise.mjs";
+import { preisversionImMonat, tarifImMonat, preisRechnen, rabattEingaben, inklusivPaketVon } from "../../server/lib/preise.mjs";
 import { intelligenceRechnungsEingaben } from "../../server/lib/intelligence-buchung.mjs";
 import { eingefrorenerMonat, eingefrorenerTag, abschlussLuecke, freezeStatus, feiertagFuer, zuschlagTagNachGrundlage, zuschlagHerkunftLeer, zuschlagStand, eingefrorenerBetrieb, eingefrorenFuerPerson, datevAusFreeze, datevHinweise, abschlussLuecken, abschlussLueckeText,
   ohneEintrittPrueffaelle, ohneEintrittFallText, OHNE_EINTRITT_TEXT, mindestWerte, mindestVorhanden, mindestLuecken, mindestUngueltig, mindestFeldStatus } from "../../server/lib/isteinfrieren.mjs";
@@ -1099,9 +1099,7 @@ export function preis(db, m, ym = null) {
 
   /* EINE Rechnung: Grundtarif, Planer, Standortstaffel, Pakete, Intelligence und die Rabatte (Jahres-, Pilot-, vereinbarter
      Nachlass; nie kombiniert, nur auf rabattfähige Posten) kommen aus preisRechnen der Version des Vertrags im Monat. */
-  const inklusivPaket = m && typeof m === "object" && m.preisgestaltung && typeof m.preisgestaltung === "object"
-    ? m.preisgestaltung.inklusivPaket || null
-    : null;
+  const inklusivPaket = inklusivPaketVon(m);
   const rechnung = preisRechnen(versionId, {
     tarif: st.id, planer: planerGesamt, standortPersonen, pakete: pakete.map((p) => p.id),
     berechenbar: (id) => !nichtBerechnet.has(id),

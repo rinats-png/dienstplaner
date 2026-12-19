@@ -430,6 +430,27 @@ export const rabattfaehig = (v, art) => (Array.isArray(v.rabatte && v.rabatte.gi
 /** Versionen ohne Angabe `gilt` (2026-11-24): der vereinbarte Nachlass wirkte auf den ganzen Tarifwert aus Grund, Planern, Standorten und Paketen. */
 const LEGACY_RABATTFAEHIG = Object.freeze(["grund", "planer", "standort", "paket"]);
 
+const PROTOTYP_SCHLUESSEL = new Set(["__proto__", "constructor", "prototype"]);
+const inklusivWert = (obj) => {
+  if (!obj || typeof obj !== "object" || Array.isArray(obj)) return null;
+  if (!Object.hasOwn(obj, "inklusivPaket")) return null;
+  const v = obj.inklusivPaket;
+  return typeof v === "string" && v !== "" && !PROTOTYP_SCHLUESSEL.has(v) ? v : null;
+};
+
+/**
+ * Das gewählte Inklusivpaket eines Betriebs (`preisgestaltung.inklusivPaket` vor Top-Level `inklusivPaket`).
+ * Schützt per `Object.hasOwn` und Schlüsselprüfung gegen Prototyp-Schlüssel (`__proto__`, `constructor`, `prototype`)
+ * sowie Fehlwerte (leerer Text, Zahl, Array).
+ * @param {any} m Betrieb
+ * @returns {string|null}
+ */
+export function inklusivPaketVon(m) {
+  if (!m || typeof m !== "object" || Array.isArray(m)) return null;
+  const pg = Object.hasOwn(m, "preisgestaltung") ? m.preisgestaltung : null;
+  return inklusivWert(pg) ?? inklusivWert(m);
+}
+
 /**
  * Die Posten der Branchenpakete eines Betriebs (EINE Rechnung für Rechner, Betreiberkonsole und Abrechnung).
  * In einem anderen gebuchten Paket enthalten → 0; ohne Abrechnungsgrund → nicht berechnet, belegt keinen Inklusivplatz;
