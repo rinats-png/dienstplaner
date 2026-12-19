@@ -84,8 +84,8 @@ html:has(.kopfblock){scroll-padding-top:calc(var(--kopf-hoehe) + var(--unter-hoe
 
 /* Hintergrund: der feste Crystal-Grund hinter dem Glas ersetzt den Verlauf der Titelzone. Die Regeln stehen hier, weil
    .sw-root (App.jsx) background als Kurzschreibweise setzt und die Klasse allein es nicht überstimmt. */
-.sw-root.c15-hintergrund{background-color:var(--v4-bg); background-image:var(--c15-grund); background-attachment:fixed;
-  background-repeat:no-repeat; background-size:cover;}
+.sw-root.c15-hintergrund{min-height:100vh; background-color:var(--v4-bg); background-image:var(--c15-grund);
+  background-attachment:scroll; background-position:center top; background-repeat:no-repeat; background-size:cover;}
 .c15-hintergrund .inhalt::before, .c15-hintergrund .m-schale::before{display:none;}
 /* Erhöhter Kontrast, reduzierte Transparenz, Windows-Kontrastfarben, Druck: ruhiger Grund ohne Bild. */
 .sw-root.c15-hintergrund.feldmodus{background-image:none;}

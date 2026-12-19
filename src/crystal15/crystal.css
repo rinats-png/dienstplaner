@@ -17,12 +17,15 @@
      .c15-titel, .c15-zahl  Typografie
    ========================================================================== */
 
-/* Seitenhintergrund: räumliche Trennung zwischen Hintergrund (fest) und Glas (davor). Die Grundfarbe bleibt der Rückfall. */
+/* Seitenhintergrund: räumliche Trennung zwischen Hintergrund und Glas (davor). Scroll-Anker + min-height 100vh + cover
+   verhindern die harte Viewport-Kante unterhalb von 100vh bei langen Seiten (z. B. öffentlicher Login, fullPage-Aufnahmen). */
 .c15-hintergrund,
 html[data-v4-aktiv] body {
+  min-height: 100vh;
   background-color: var(--v4-bg);
   background-image: var(--c15-grund);
-  background-attachment: fixed;
+  background-attachment: scroll;
+  background-position: center top;
   background-repeat: no-repeat;
   background-size: cover;
 }
