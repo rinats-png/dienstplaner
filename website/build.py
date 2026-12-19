@@ -1139,8 +1139,8 @@ seiten["index.html"] = dict(
                t="Wer trägt wie viele Nächte, wie viele Wochenenden, wie viele Einsprünge? "
                  "Sichtbar, bevor jemand ausfällt."),
           dict(icon="handy", h="Im Browser, ohne App-Zwang",
-               t="Der eigene Plan, Anträge und Stempeln im Browser, ohne Installationszwang. "
-                 "Die mobile Ansicht ist noch in Vorbereitung."),
+               t="Der eigene Plan, Anträge und Stempeln laufen direkt im Browser auf Desktop "
+                 "und Smartphone — ohne App-Installation."),
           dict(icon="export", h="Datenmitnahme",
                t="Die Anwendung exportiert in offenen Formaten; Umfang und Bedingungen werden individuell vereinbart."),
           dict(icon="auge", h="Gestaffelte Zugriffstiefe",
@@ -1951,8 +1951,8 @@ seiten["faq.html"] = dict(
      "Die Anwendung exportiert in offenen Formaten."),
 ]) + '<h2>Betrieb und Technik</h2>' + faq_liste([
     ("Brauchen unsere Mitarbeiter eine App?",
-     "Nein. Der eigene Plan, Anträge und Stempeln laufen im Browser. Die mobile Ansicht "
-     "ist noch in Vorbereitung."),
+     "Nein. Der eigene Plan, Anträge und Stempeln laufen direkt im Browser — sowohl auf "
+     "dem Desktop als auch auf dem Smartphone, ohne App-Installation."),
     ("Funktioniert der Plan ohne Netz?",
      "Exportierte Pläne liegen als Datei vor und bleiben ohne Verbindung lesbar. "
      "Änderungen brauchen die Anwendung."),
