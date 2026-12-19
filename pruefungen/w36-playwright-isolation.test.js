@@ -78,6 +78,7 @@ describe("W36: e2e/eigenserver.mjs und Abgrenzung in playwright.config.mjs", () 
       "w47-neuaktiviert-mobil.spec.mjs",
       "w49-self-service-vollweg.spec.mjs",
       "w49-schicht-kalender-mobil.spec.mjs",
+      "w50-z22-konto-2fa-mobil.spec.mjs",
     ]);
     for (const datei of EIGENSERVER_DATEIEN) {
       expect(existsSync(path.join(WURZEL, "e2e", datei)), datei).toBe(true);
