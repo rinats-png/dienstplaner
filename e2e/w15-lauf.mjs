@@ -293,6 +293,9 @@ try {
     p1: await kontoMit2FA("W15 Planer Alpha", "planer", "p1", 0, "m-lohn", false),
     lp1: await kontoMit2FA("W15 Leitung Pilot", "leitung", "lp1", 1, "m-pilot", true),
     pp1: await kontoMit2FA("W15 Planer Pilot", "planer", "pp1", 1, "m-pilot", false),
+    ...(process.env.E2E_W15_BETREIBER === "1"
+      ? { bt: await kontoMit2FA("W22 Betreiber", "betreiber", null, null, null, true) }
+      : {}),
   };
 
   await siegleStatus();
@@ -321,11 +324,12 @@ try {
     zugaenge,
   }), { mode: 0o600 });
 
+  const SPEC = process.env.E2E_W15_SPEC || "w15-schalter-und-branchen.spec.mjs";
   const pwConfig = path.join(geheim, "playwright.w15.config.mjs");
   await writeFile(pwConfig, `export default {
   testDir: ${JSON.stringify(path.join(WURZEL, "e2e"))},
   outputDir: ${JSON.stringify(path.join(geheim, "test-results"))},
-  testMatch: "w15-schalter-und-branchen.spec.mjs",
+  testMatch: ${JSON.stringify(SPEC)},
   workers: 1,
   fullyParallel: false,
   retries: 0,
