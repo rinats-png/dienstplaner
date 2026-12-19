@@ -11,7 +11,7 @@ import { CODEFELD, AUSWEISFELD } from "./lib/eingabefelder.js";
 import { HILFE_MAIL } from "./kontakt.js";
 import { RechtFenster, RECHTSTEXTE, hatPlatzhalter } from "./rechtstexte.jsx";
 import { RECHTSTEXT_STAND, RECHTSTEXTE_PFLICHT } from "./lib/rechtstext-stand.js"; import { DemoRegistrieren, BrancheWahl } from "./komponenten/demo-registrierung.jsx";
-import { CODES_RASTER, FaktorEinfuehrung, FaktorSchrittleiste, FaktorSchluessel, FaktorCodeHilfe, FaktorCodesVerwahren, FaktorNachEinrichtung }
+import { FaktorEinfuehrung, FaktorSchrittleiste, FaktorSchluessel, FaktorCodeHilfe, FaktorCodesVerwahren, FaktorNachEinrichtung }
   from "./komponenten/faktor-assistent.jsx";
 
 const feldStil = (F, fehler) => ({ width: "100%", padding: "11px 13px", fontSize: 14.5, borderRadius: "var(--v4-r-mittel)",
@@ -278,7 +278,8 @@ export function KontoAnmelden({ F = C, api = K, nachLaden = () => window.locatio
   if (stand.art === "angemeldet" && faktor) return (
     <div data-konto-angemeldet="">
       <Hinweis F={F}>Angemeldet als <strong>{stand.email}</strong>.</Hinweis>
-      <FaktorEinrichten F={F} api={api} email={stand.email} code={faktor.code} bis={faktor.bis} onFertig={() => faktorFertig()} />
+      <FaktorEinrichten F={F} api={api} email={stand.email} code={faktor.code} bis={faktor.bis}
+        onFertig={() => faktorFertig()} onAbbrechen={faktor.code ? undefined : () => setFaktor(null)} />
     </div>);
   if (stand.art === "angemeldet") return (
     <div data-konto-angemeldet="">
@@ -370,7 +371,7 @@ function antwortOffen(x) {
   if (x && x.status === 0) x.message = `${x.message} ${ANTWORT_OFFEN}`;
   throw x;
 }
-export function FaktorEinrichten({ F = C, api = K, email, code = "", bis = null, onFertig }) {
+export function FaktorEinrichten({ F = C, api = K, email, code = "", bis = null, onFertig, onAbbrechen }) {
   const [schritt, setSchritt] = useState("ausweis");   // ausweis | app | codes | fertig
   const [ecode, setEcode] = useState(code || "");
   const [passwort, setPasswort] = useState("");
@@ -416,6 +417,7 @@ export function FaktorEinrichten({ F = C, api = K, email, code = "", bis = null,
         <Fehler text={fehler} F={F} />
         <button type="submit" disabled={laeuft || !passwort || !ecode.trim()} style={knopfStil(F, !laeuft && passwort && ecode.trim())}>
           {laeuft ? "Einen Moment …" : "Einrichtung beginnen"}</button>
+        {onAbbrechen && <button type="button" style={verweisStil(F)} onClick={onAbbrechen}>Abbrechen</button>}
       </form>)}
       {schritt === "app" && einrichtung && (<form onSubmit={bestaetigen} noValidate>
         <div style={{ marginTop: 6 }}>Füge CENTRIC in deiner Authenticator-App hinzu (der Schlüssel erscheint nur dieses eine Mal):</div>
@@ -600,11 +602,8 @@ export function WiederherstellungNeu({ F = C, api = K, email }) {
       </form>) : (<div>
         <Hinweis F={F}>Deine neuen Wiederherstellungscodes — jetzt sicher ablegen. Sie erscheinen nur dieses eine Mal; die
           bisherigen gelten nicht mehr.</Hinweis>
-        <div data-konto-wh-neu-codes="" style={{ ...MONO, ...CODES_RASTER, marginTop: 8 }}>
-          {codes.map((w) => <span key={w}>{w}</span>)}</div>
-        <label style={{ display: "flex", gap: 8, alignItems: "flex-start", marginTop: 12 }}>
-          <input type="checkbox" checked={abgelegt} onChange={(e) => setAbgelegt(e.target.checked)} />
-          Ich habe die neuen Wiederherstellungscodes sicher abgelegt.</label>
+        <FaktorCodesVerwahren F={F} codes={codes} abgelegt={abgelegt} setAbgelegt={setAbgelegt}
+          schalterText="Ich habe die neuen Wiederherstellungscodes sicher abgelegt." attrCodes={{ "data-konto-wh-neu-codes": "" }} />
         <button type="button" disabled={!abgelegt} onClick={zu} style={knopfStil(F, abgelegt)}>Fertig</button>
       </div>)}
     </div>);
