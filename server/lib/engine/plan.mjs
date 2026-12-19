@@ -38,7 +38,7 @@ export const abwArt = (id) => ABW.find((a) => a.id === id) || (id === "abwesend"
    ENGINE — arbeitet immer auf genau einem Mandanten
    ========================================================================== */
 export const _c = new WeakMap();
-export function cache(m) { let c = _c.get(m); if (!c) { c = { map: new Map(), abs: null, posten: new Map(), bdIndex: null }; _c.set(m, c); } return c; }
+export function cache(m) { let c = _c.get(m); if (!c) { c = { map: new Map(), abs: null, posten: new Map(), ptag: new WeakMap(), postenQuelle: undefined, bdIndex: null }; _c.set(m, c); } return c; }
 const bdIndexFuer = (m) => { const c = cache(m); if (!c.bdIndex) c.bdIndex = bereitschaftIndex(m); return c.bdIndex; };
 export function memo(m, k, fn) { const c = cache(m); if (c.map.has(k)) return c.map.get(k); const v = fn(); c.map.set(k, v); return v; }
 /**
@@ -89,27 +89,45 @@ export function abwesenheitAm(m, pid, d) {
    derselben Planrechnung ein. Hier nur der Zwischenspeicher je Bestand. */
 export const postenBesatzung = (m, eid, d, pid) => postenBesatzungRechnen(m, eid, d, pid, cache(m).posten);
 export function personTag(m, p, d) {
-  if (!imDienst(p, d)) return { dienstId: null, plan: null, abweichung: null, abwesenheit: null, quelle: "extern" };
-  /* Entwurf (WP-23): Der Server lässt die Einteilungen nicht freigegebener Monate nach heute für
-     Beschäftigte weg und sagt es in sichtEntwuerfe. Ohne diesen Zweig rechnete die Oberfläche für
-     solche Tage die Schichtfolge und zeigte einen Regeldienst, den die Planung vielleicht längst
-     geändert hat — falscher als gar nichts. */
-  if (m.sichtEntwuerfe && istEntwurfstag(m, d, m.sichtEntwuerfe.heute))
-    return { dienstId: null, plan: null, abweichung: null, abwesenheit: abwesenheitAm(m, p.id, d), quelle: "entwurf" };
-  const eid = einheitAm(p, d);
-  // Geschäftszimmer: Planung und Leitung fahren keine Rotation mit.
-  // Sie erscheinen im Plan nur durch ausdrückliche Zuweisung.
-  /* Schichtfolge mit Teilzeit (IMP-6: bei eingeschalteter Planwirkung das zugeordnete Modell; aus: wörtlich wie bisher). */
-  const plan = planDienst(m, p, d, eid);
-  const ab = m.abweichungen[`${p.id}|${d}`];
-  let basis = ab !== undefined ? (ab === "-" ? null : ab) : plan;
-  if (ab === undefined && plan) {
-    const po = m.dienstarten.find((x) => x.posten && x.quelle === plan);
-    if (po && postenBesatzung(m, eid, d, po.id).has(p.id)) basis = po.id;
+  const c = cache(m);
+  let jeTag = c.ptag.get(p);
+  if (jeTag) {
+    const hit = jeTag.get(d);
+    if (hit !== undefined) return hit;
+  } else {
+    jeTag = new Map();
+    c.ptag.set(p, jeTag);
   }
-  const abw = abwesenheitAm(m, p.id, d);
-  return { dienstId: abw ? null : basis, plan, abweichung: ab !== undefined ? ab : null, abwesenheit: abw,
-    quelle: ab !== undefined ? "abweichung" : "plan" };
+  let res;
+  if (!imDienst(p, d)) {
+    res = { dienstId: null, plan: null, abweichung: null, abwesenheit: null, quelle: "extern" };
+  } else if (m.sichtEntwuerfe && istEntwurfstag(m, d, m.sichtEntwuerfe.heute)) {
+    res = { dienstId: null, plan: null, abweichung: null, abwesenheit: abwesenheitAm(m, p.id, d), quelle: "entwurf" };
+  } else {
+    const eid = einheitAm(p, d);
+    // Geschäftszimmer: Planung und Leitung fahren keine Rotation mit.
+    // Sie erscheinen im Plan nur durch ausdrückliche Zuweisung.
+    /* Schichtfolge mit Teilzeit (IMP-6: bei eingeschalteter Planwirkung das zugeordnete Modell; aus: wörtlich wie bisher). */
+    const plan = planDienst(m, p, d, eid);
+    const ab = m.abweichungen[`${p.id}|${d}`];
+    let basis = ab !== undefined ? (ab === "-" ? null : ab) : plan;
+    if (ab === undefined && plan) {
+      if (c.postenQuelle === undefined) {
+        const pq = new Map();
+        for (const x of Array.isArray(m.dienstarten) ? m.dienstarten : []) {
+          if (x && x.posten && x.quelle && !pq.has(x.quelle)) pq.set(x.quelle, x);
+        }
+        c.postenQuelle = pq;
+      }
+      const po = c.postenQuelle.get(plan);
+      if (po && postenBesatzung(m, eid, d, po.id).has(p.id)) basis = po.id;
+    }
+    const abw = abwesenheitAm(m, p.id, d);
+    res = { dienstId: abw ? null : basis, plan, abweichung: ab !== undefined ? ab : null, abwesenheit: abw,
+      quelle: ab !== undefined ? "abweichung" : "plan" };
+  }
+  jeTag.set(d, res);
+  return res;
 }
 export function besetzung(m, d) {
   return memo(m, `bes|${d}`, () => {

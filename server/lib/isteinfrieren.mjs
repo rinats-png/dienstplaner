@@ -868,13 +868,22 @@ const abgeschlossenerEintrag = (m, mon) => {
 };
 /** Kennung eines Abschlusses: `stand` (seit dem dritten Nachtrag), bei älteren Abschlüssen der Zeitpunkt. */
 const abschlussKennung = (a) => (a ? a.stand ?? a.am ?? null : null);
+/** Hat der Freeze irgendeinen Eintrag? O(1)-Schnellprüfung für leere Objekte (vermeidet 31-Tage-Schleifen). */
+const istFreezeLeer = (w) => {
+  if (!objekt(w)) return true;
+  for (const k in w) if (Object.prototype.hasOwnProperty.call(w, k)) return false;
+  return true;
+};
+
 /** Hat der Freeze irgendeinen Eintrag zu diesem Monat (Verzeichnis, Person, Tag)? */
-const monatImFreeze = (w, mon) => Object.keys(w).some((k) => String(k).split("|")[1]?.slice(0, 7) === mon);
+const monatImFreeze = (w, mon) => !istFreezeLeer(w) && Object.keys(w).some((k) => String(k).split("|")[1]?.slice(0, 7) === mon);
 
 /** Gibt es zu dieser Person im Freeze des Monats irgendetwas (Monats- oder Tageseintrag)? */
 function personImFreeze(w, pid, mon) {
+  if (istFreezeLeer(w)) return false;
   if (objekt(w[`${pid}|${mon}`])) return true;
-  for (let i = 1; i <= 31; i++) if (objekt(w[`${pid}|${mon}-${pad(i)}`])) return true;
+  const prefix = `${pid}|${mon}-`;
+  for (let i = 1; i <= 31; i++) if (objekt(w[prefix + pad(i)])) return true;
   return false;
 }
 

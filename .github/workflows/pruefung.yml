@@ -1014,6 +1014,9 @@ jobs:
       - name: W66 Performance 499 MA
         run: npm run pruefung:w66-perf-499ma
 
+      - name: W67 Performance Enterprise Start
+        run: npm run pruefung:w67-perf-enterprise-start
+
       - name: W66 Pilot-Fixtures
         run: npm run pruefung:w66-pilot-fixtures
 
