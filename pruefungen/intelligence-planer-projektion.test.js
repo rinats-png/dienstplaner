@@ -181,8 +181,10 @@ describe("2. Lesezugriffe der Rechenkette ⊆ Positivliste (Drift)", { timeout: 
     /* personalnummer: nur der Lohnexport (istEinfrieren beim Monatsabschluss, DATEV-Zeilen) — vom Planer nie aufgerufen (Aufzeichnung oben);
        notiz: Paketgrundlage (paketstand.mjs) und Krankmeldung (krankmeldung.mjs), keine Personenfelder. */
     /* 17.12.2026: rollenvergabe.mjs vergleicht beim Schreiben die Kennungsfelder einer Leitung (Rangprüfung, keine Rechnung, kein Planerbezug). */
+    /* 19.12.2026: teilweg.mjs nennt `notiz` nur in der Liste der BETRIEBSfelder, die der Teilweg nie annimmt (Kaufmännisches/Vertragliches, sicht.mjs BETRIEB) —
+       kein Personenfeld, kein Lesezugriff des Planers. */
     expect(treffer).toEqual({ personalnummer: ["server/lib/isteinfrieren.mjs", "server/lib/monatsabschluss.mjs", "server/lib/rollenvergabe.mjs"],
-      notiz: ["server/lib/krankmeldung.mjs", "server/lib/paketstand.mjs"] });
+      notiz: ["server/lib/krankmeldung.mjs", "server/lib/paketstand.mjs", "server/lib/teilweg.mjs"] });
   });
 });
 

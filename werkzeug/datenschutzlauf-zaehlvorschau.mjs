@@ -21,7 +21,7 @@ import path from "node:path";
 import { stat } from "node:fs/promises";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { bestandLesenStreng } from "../server/lib/bestand.mjs";
-import { vorschau, stichtage, aufbewahrungFehler } from "../server/lib/aufbewahrung.mjs";
+import { vorschau, stichtage, aufbewahrungFehler, bestaetigungenFaellig } from "../server/lib/aufbewahrung.mjs";
 import { sicherungsPlan } from "../server/lib/datenschutzlauf.mjs";
 import { kontingent } from "../server/lib/sicherungen.mjs";
 import { LOESCHREGELN, regelStatus, loeschtRegel, gesperrteArten } from "../server/lib/loeschregeln.mjs";
@@ -47,7 +47,7 @@ export async function zaehlen(wurzel, { heute, jetzt, regeln = LOESCHREGELN }) {
     z[n].faellig += f; z[n].loeschen += w;
     for (const [k, v] of Object.entries(teile)) z[n].teile[k] = (z[n].teile[k] || 0) + v;
   };
-  let raeume = 0, betriebe = 0, uebersprungen = 0;
+  let raeume = 0, betriebe = 0, uebersprungen = 0, bestaetigungen = 0;
   const kerne = (await store.list({ prefix: "kern:" })).blobs.map((/** @type {{key: string}} */ b) => b.key.slice("kern:".length));
   for (const raum of kerne) {
     raeume++;
@@ -59,6 +59,7 @@ export async function zaehlen(wurzel, { heute, jetzt, regeln = LOESCHREGELN }) {
       if (!objekt(m) || !Array.isArray(m.personen)) continue;
       if (aufbewahrungFehler(m.aufbewahrung)) { uebersprungen++; continue; }
       betriebe++;
+      bestaetigungen += bestaetigungenFaellig(m, heute);   // A32: nur gezählt, in keiner Regel und nie gelöscht
       const f = vorschau(m, heute);
       const w = vorschau(m, heute, { gesperrt });
       add("plandaten", f.planSumme + f.aenderungen, w.planSumme + w.aenderungen,
@@ -102,7 +103,7 @@ export async function zaehlen(wurzel, { heute, jetzt, regeln = LOESCHREGELN }) {
   const spur = (await lesendeAblage(path.join(wurzel, "centric-spur")).list({})).blobs
     .filter((/** @type {{key: string}} */ b) => b.key.split("/")[0] < grenze).length;
   add("spur", spur, darf("spur") ? spur : 0);
-  return { raeume, betriebe, uebersprungen, zaehlung: z };
+  return { raeume, betriebe, uebersprungen, bestaetigungen, zaehlung: z };
 }
 
 /** @param {Awaited<ReturnType<typeof zaehlen>>} erg @param {string} heute @param {Record<string, any>} regeln */
@@ -117,6 +118,7 @@ export function alsText(erg, heute, regeln = LOESCHREGELN) {
     const teile = Object.entries(c.teile).filter(([, v]) => v > 0);
     if (teile.length) zeilen.push(`    davon ${teile.map(([k, v]) => `${k} ${v}`).join(", ")}`);
   }
+  if (erg.bestaetigungen) zeilen.push("", `Bestätigungsprotokoll (A32, ohne freigegebene Frist, löscht nichts): ${erg.bestaetigungen} Einträge lägen vor dem Plandaten-Stichtag.`);
   zeilen.push("", "Vorläufige Regeln löschen nichts. Vor dem Einschalten (CENTRIC_DATENSCHUTZLAUF=an): Sicherung ziehen und",
     "Restore-Probe (docs/RESTORE-ANLEITUNG.md); erste produktive Löschvorschau mit Empfehlung an den Betreiber.",
     "Nichts gelöscht (nur gezählt, Eingabe unverändert).", "");

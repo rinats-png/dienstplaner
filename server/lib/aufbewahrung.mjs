@@ -321,6 +321,30 @@ export function aufbewahrungGeaendert(vorher) {
   return (m) => !alt.has(String(m && m.id)) || alt.get(String(m.id)) !== JSON.stringify(m.aufbewahrung ?? null);
 }
 
+/**
+ * A32 (nur Vorschau, ohne Löschwirkung): Der Tag, ab dem ein Eintrag des Bestätigungsprotokolls (`m.bestaetigungen`) aus
+ * der Frist laufen könnte: der späteste der Tage, die er trägt (Zeit der Bestätigung, Einsatztag, Ende/Beginn des Zeitraums).
+ * Ohne erkennbaren Tag null — solche Einträge zählen nicht (lieber mitschleppen als still löschen).
+ * @param {any} e @returns {string | null}
+ */
+export function bestaetigungTag(e) {
+  if (!e || typeof e !== "object") return null;
+  const tage = [e.zeit, e.datum, e.bis, e.von].map((x) => String(x || "").slice(0, 10)).filter((x) => /^\d{4}-\d{2}-\d{2}$/.test(x));
+  return tage.length ? tage.sort().at(-1) ?? null : null;
+}
+
+/**
+ * A32 (nur Zählen): Wie viele Einträge des Bestätigungsprotokolls lägen vor dem Plandaten-Stichtag? Rein lesend und
+ * bewusst NICHT Teil von `vorschau().gesamt`, `raeumen` oder des Berichtstexts: Die Frist des Protokolls (§ 16 Abs. 2 ArbZG
+ * nennt zwei Jahre für Arbeitszeitnachweise) ist vom Betreiber/Recht noch nicht freigegeben; es wird nichts gelöscht.
+ * @param {any} m @param {string} heuteIso @returns {number}
+ */
+export function bestaetigungenFaellig(m, heuteIso) {
+  if (!m || !Array.isArray(m.bestaetigungen)) return 0;
+  const grenze = stichtage(m, heuteIso).plan;
+  return m.bestaetigungen.filter((e) => { const tag = bestaetigungTag(e); return tag !== null && tag < grenze; }).length;
+}
+
 /** Die drei Stichtage, ab denen rückwärts gelöscht wird. */
 export function stichtage(m, heuteIso) {
   const f = fristen(m);
