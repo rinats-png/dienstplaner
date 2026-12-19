@@ -35,6 +35,26 @@ export const ALTE_PREISVERSION = "2026-11-24";
 export const PREISVERSION_1203 = "2026-12-03";
 /** Die aktuell freigegebene Preisversion für neue Verträge und neue Buchungen (Betreiberbeschluss 11.12.2026, Teil L). */
 export const AKTUELLE_PREISVERSION = "2026-12-11";
+/** Neue opt-in Preisversion vom 19.12.2026 (W62): Basis 79 €/100 MA/2 Planer/1 Standort, Enterprise 379 €/500 MA/6 Planer/4 Standorte/2 Inklusivpakete.
+ *  Offene Werte aus CENTRIC-Betreiberauftrag-2026-12-19.md (HTTP 302 -> ServiceLogin) bleiben als TODO_BETREIBERAUFTRAG_2026_12_19 markiert. */
+export const PREISVERSION_1219 = "2026-12-19";
+
+/**
+ * Noch nicht lokal abgelesene Werte aus CENTRIC-Betreiberauftrag-2026-12-19.md (authentifizierungspflichtig, HTTP 302 -> ServiceLogin).
+ * Keine erfundenen Preise oder Rabattsätze: wo eine sichere 2026-12-11-Referenz existiert, dient sie als Platzhalter-Default;
+ * beim Jahresvorauszahlungs-Rabatt gilt konservativ 0 %, bis der Auftragswert bestätigt ist.
+ */
+export const TODO_BETREIBERAUFTRAG_2026_12_19 = tief({
+  proNeupreisNetto: 159,         // Referenz 2026-12-11 (Business/Pro)
+  proMaxMitarbeiter: null,       // offen bis Drive-Dokument vorliegt
+  proPlanerInklusive: 3,         // Referenz 2026-12-11
+  proStandorteInklusive: 2,      // Referenz 2026-12-11
+  zusatzPlanerNetto: 25,         // Referenz 2026-12-11
+  standortStaffel: STAFFEL,      // Referenz 2026-12-11
+  jahresvorauszahlungProzent: 0, // konservativer Default 0 % (kein erfundener Rabatt-%)
+});
+/** Platzhalter-Default für Business/Pro-Neupreis (siehe TODO_BETREIBERAUFTRAG_2026_12_19). */
+export const PRO_NEUPREIS_AUS_AUFTRAG = TODO_BETREIBERAUFTRAG_2026_12_19.proNeupreisNetto;
 
 /** Reihenfolge der Grundtarife (aufsteigend); `pro` ist Business. */
 export const TARIF_RANG = Object.freeze(["basis", "pro", "enterprise"]);
@@ -129,6 +149,57 @@ export const PREISVERSIONEN = tief({
     einrichtung: { selbst: 0, persoenlichAb: 199, migration: "nach Angebot" },
     testbetrieb: { tage: TESTTAGE, zahlungsdaten: false, automatischeVerlaengerung: false, kosten: 0 },
     /* Tarifentscheidung (keine Aktivierung noch ungeprüfter Funktionen): Mindesttarif je Funktion. */
+    funktionen: { T6: "pro", R7: "basis", R8: "basis" },
+  },
+  /* Opt-in Preisversion 2026-12-19 (W62): historische Version 2026-12-11 bleibt bytegenau unverändert.
+     Verbindlich bestätigt: Basis 79 € (1 Standort, 100 aktive MA, 2 Planer, 1 kostenloser Betriebsleiter),
+     Enterprise 379 € (4 Standorte, 500 aktive MA, 6 Planer, 1 kostenloser Betriebsleiter, 2 frei wählbare Inklusivpakete).
+     Nicht lokal abgelesene Werte (Business/Pro-Neupreis, Pro-MA-Grenze, Zuschläge, Jahresrabatt-%): TODO_BETREIBERAUFTRAG_2026_12_19. */
+  [PREISVERSION_1219]: {
+    id: PREISVERSION_1219,
+    gueltigAb: "2026-12-19",
+    quelle: "Betreiberauftrag 2026-12-19 (Teilwerte bestätigt; offene Werte in TODO_BETREIBERAUFTRAG_2026_12_19)",
+    tarife: [
+      {
+        id: "basis", name: "Basis", grund: 79,
+        planerInklusive: 2, standorteInklusive: 1, paketeInklusive: 0,
+        maxMitarbeiter: 100, kostenloseBetriebsleiter: 1,
+      },
+      {
+        id: "pro", name: "Business", grund: TODO_BETREIBERAUFTRAG_2026_12_19.proNeupreisNetto,
+        planerInklusive: TODO_BETREIBERAUFTRAG_2026_12_19.proPlanerInklusive,
+        standorteInklusive: TODO_BETREIBERAUFTRAG_2026_12_19.proStandorteInklusive,
+        paketeInklusive: 0,
+        maxMitarbeiter: TODO_BETREIBERAUFTRAG_2026_12_19.proMaxMitarbeiter,
+        kostenloseBetriebsleiter: 1,
+      },
+      {
+        id: "enterprise", name: "Enterprise", grund: 379,
+        planerInklusive: 6, standorteInklusive: 4, paketeInklusive: 2,
+        maxMitarbeiter: 500, kostenloseBetriebsleiter: 1,
+      },
+    ],
+    pakete: { sicherheit: 79, pflege: 39, klinik: 129, industrie: 59 },
+    paketEnthaelt: { klinik: ["pflege"] },
+    zusatzPlaner: TODO_BETREIBERAUFTRAG_2026_12_19.zusatzPlanerNetto,
+    standortStaffel: TODO_BETREIBERAUFTRAG_2026_12_19.standortStaffel,
+    individuellAb: { planer: 16, zuschlagspflichtigeStandorte: 9 },
+    intelligence: [
+      { id: "intelligence", name: "Intelligence", preis: 19, credits: 1000, apiBudget: 8 },
+      { id: "plus", name: "Intelligence Plus", preis: 39, credits: 2500, apiBudget: 20 },
+      { id: "max", name: "Intelligence Max", preis: 89, credits: 5000, apiBudget: 35 },
+    ],
+    creditZusatzpaket: { credits: 500, preis: 15, apiBudgetErhoehung: 4 },
+    rabatte: {
+      jahresvorauszahlungProzent: TODO_BETREIBERAUFTRAG_2026_12_19.jahresvorauszahlungProzent,
+      jahresMonate: 12,
+      pilot: { prozent: 20, monate: 12, hoechstKunden: 10, kostenloseTage: 60, monatsgenau: true },
+      kumulierbar: false,
+      gilt: ["grund", "planer", "standort", "paket"],
+      nichtRabattfaehig: ["intelligence", "creditZusatzpaket", "einrichtung", "migration"],
+    },
+    einrichtung: { selbst: 0, persoenlichAb: 199, migration: "nach Angebot" },
+    testbetrieb: { tage: TESTTAGE, zahlungsdaten: false, automatischeVerlaengerung: false, kosten: 0 },
     funktionen: { T6: "pro", R7: "basis", R8: "basis" },
   },
 });
@@ -458,19 +529,40 @@ export function inklusivPaketVon(m) {
  * @param {any} v Preisversion @param {string[]} gebucht eindeutige Paketkennungen der Version
  * @param {{ inklusive?: number, berechenbar?: (id: string) => boolean, inklusivPaket?: string|null }} [o]
  */
-export function paketPosten(v, gebucht, { inklusive = 0, berechenbar = () => true, inklusivPaket = null } = {}) {
+export function paketPosten(v, gebucht, { inklusive = 0, inklPakete, berechenbar = () => true, inklusivPaket = null } = {}) {
   /** @type {any[]} */
   const posten = [];
+  const anzahlInklusive = Math.max(0, Number(inklPakete ?? inklusive) || 0);
   /* W14 L-1: enthalten nur in einem Paket, das selbst berechnet wird. */
   const enthaltenIn = (id) => (berechenbar(id) ? gebucht.find((g) => g !== id && berechenbar(g) && (v.paketEnthaelt[g] || []).includes(id)) || null : null);
   const zaehlend = gebucht.filter((id) => !enthaltenIn(id) && berechenbar(id)).sort((a, b) => v.pakete[b] - v.pakete[a] || a.localeCompare(b));
   const wunsch = inklusivPaket && zaehlend.includes(inklusivPaket) ? inklusivPaket : null;
   const reihe = wunsch ? [wunsch, ...zaehlend.filter((x) => x !== wunsch)] : zaehlend;
-  const frei = new Set(reihe.slice(0, Math.max(0, inklusive)));
+  const frei = new Set(reihe.slice(0, anzahlInklusive));
   for (const id of zaehlend) posten.push({ art: "paket", id, preis: v.pakete[id], status: frei.has(id) ? "inklusive" : "berechnet", betrag: frei.has(id) ? 0 : v.pakete[id] });
   for (const id of gebucht.filter((x) => enthaltenIn(x))) posten.push({ art: "paket", id, preis: v.pakete[id], status: `in ${enthaltenIn(id) === "klinik" ? "Klinik" : enthaltenIn(id)} enthalten`, betrag: 0 });
   for (const id of gebucht.filter((x) => !enthaltenIn(x) && !berechenbar(x))) posten.push({ art: "paket", id, preis: v.pakete[id], status: "nicht berechnet", betrag: 0 });
   return posten;
+}
+
+/**
+ * Generische Inklusivplatz-Auswahl für `inklPakete` (0 / 1 / 2): delegiert vollständig an `paketPosten`
+ * (keine zweite Arithmetik). Wählt stets die `N` teuersten berechenbaren Pakete ohne Doppelberechnung
+ * (`klinik` enthält `pflege`); Pakete ohne Abrechnungsgrund verdrängen keinen Inklusivplatz.
+ * @param {any} v Preisversion @param {string[]} gebucht eindeutige Paketkennungen der Version
+ * @param {{ inklPakete?: number, berechenbar?: (id: string) => boolean, inklusivPaket?: string|null }} [o]
+ */
+export function inklusivPaketeAuswaehlen(v, gebucht, { inklPakete = 0, berechenbar = () => true, inklusivPaket = null } = {}) {
+  const eindeutig = [...new Set(gebucht || [])];
+  const posten = paketPosten(v, eindeutig, { inklusive: Math.max(0, Number(inklPakete) || 0), berechenbar, inklusivPaket });
+  return {
+    inklusive: posten.filter((p) => p.status === "inklusive").map((p) => p.id),
+    berechnet: posten.filter((p) => p.status === "berechnet").map((p) => p.id),
+    enthalten: posten.filter((p) => p.status.startsWith("in ")).map((p) => p.id),
+    nichtBerechnet: posten.filter((p) => p.status === "nicht berechnet").map((p) => p.id),
+    summe: runde(posten.reduce((a, p) => a + p.betrag, 0)),
+    posten,
+  };
 }
 
 /**
@@ -709,4 +801,243 @@ export function websitePreise(freigabe = FREIGABE_STAND, zustand = (id) => paket
     einrichtung: block({ ...v.einrichtung }),
     testbetrieb: block({ ...v.testbetrieb }),
   }));
+}
+
+/* --------------------------------------------------------------------------
+   AUTOMATISCHER TARIFWECHSEL-MOTOR (W62)
+
+   Rein funktional, deterministisch, ohne globale Nebenwirkungen — die Zeit (`stichtag` JJJJ-MM-TT)
+   wird immer explizit injiziert (kein versteckter Zugriff auf die Systemuhr).
+   Wechsel wirken grundsätzlich zum 1. des Folgemonats (`wirksamAb`).
+   -------------------------------------------------------------------------- */
+
+const folgemonatErster = (stichtag) => {
+  if (!datumGueltig(stichtag)) throw new Error(`Ungültiger Stichtag (JJJJ-MM-TT erwartet): ${String(stichtag)}`);
+  return `${folgemonatVon(stichtag)}-01`;
+};
+
+const zahlNichtNegativGanz = (wert) => {
+  if (wert === undefined || wert === null) return 0;
+  const n = Number(wert);
+  if (!Number.isFinite(n)) throw new Error(`Ungültige Kennzahl: ${String(wert)}`);
+  return Math.max(0, Math.round(n));
+};
+
+/**
+ * Vorschau für einen automatischen Tarifwechsel auf Basis der aktiven Mitarbeitenden und Standorte.
+ * Rein funktional, deterministisch, Zeit injizierbar über `options.stichtag` (Pflicht, JJJJ-MM-TT).
+ *
+ * @param {{ tarif: string, preisversion?: string }} mandant
+ * @param {{ aktiveMitarbeiter?: number, standorte?: number }} kennzahlen
+ * @param {{ stichtag: string, versionId?: string, proMaxMitarbeiter?: number|null }} options
+ * @returns {{
+ *   version: string,
+ *   aktuellerTarif: string,
+ *   zielTarif: string,
+ *   wechselErforderlich: boolean,
+ *   grund: "ma_grenze"|"standort_grenze"|"grosskundengrenze"|"rueckgang"|null,
+ *   wirksamAb: string,
+ *   monatlichePreisdifferenz: number|null,
+ *   istGrosskunde: boolean,
+ *   kennzahlen: { aktiveMitarbeiter: number, standorte: number },
+ *   hinweis: string|null,
+ * }}
+ */
+export function tarifWechselVorschau(mandant, kennzahlen, options = {}) {
+  if (!mandant || typeof mandant !== "object") throw new Error("Mandant fehlt.");
+  const wirksamAb = folgemonatErster(options && options.stichtag);
+  const versionId = options && options.versionId !== undefined
+    ? options.versionId
+    : (versionGueltig(mandant.preisversion) ? mandant.preisversion : PREISVERSION_1219);
+  const v = preisversion(versionId);
+  const aktuell = tarifVon(v, mandant.tarif);
+  if (!aktuell) throw new Error(`Unbekannter Tarif in Version ${v.id}: ${String(mandant.tarif)}`);
+
+  const aktiveMitarbeiter = zahlNichtNegativGanz(kennzahlen && kennzahlen.aktiveMitarbeiter);
+  const standorte = zahlNichtNegativGanz(kennzahlen && kennzahlen.standorte);
+  const proTarif = tarifVon(v, "pro");
+  const enterprise = tarifVon(v, "enterprise");
+  const proMaxMA = options && options.proMaxMitarbeiter !== undefined
+    ? options.proMaxMitarbeiter
+    : (proTarif && proTarif.maxMitarbeiter !== undefined ? proTarif.maxMitarbeiter : null);
+
+  const maxMAVon = (t) => (t.id === "pro" ? proMaxMA : (t.maxMitarbeiter !== undefined ? t.maxMitarbeiter : null));
+  const passtIn = (t) => {
+    const maxMA = maxMAVon(t);
+    const maOk = maxMA === null || maxMA === undefined || aktiveMitarbeiter <= maxMA;
+    const standorteOk = standorte <= t.standorteInklusive;
+    return maOk && standorteOk;
+  };
+  const passtSicher = (t) => (t.id === "pro" && (proMaxMA === null || proMaxMA === undefined) ? false : passtIn(t));
+
+  const entMaxMA = enterprise ? maxMAVon(enterprise) : null;
+  const entMaxStandorte = enterprise ? enterprise.standorteInklusive : Infinity;
+  const maUeberEnterprise = entMaxMA !== null && entMaxMA !== undefined && aktiveMitarbeiter > entMaxMA;
+  const standorteUeberEnterprise = standorte > entMaxStandorte;
+  const istGrosskunde = maUeberEnterprise || standorteUeberEnterprise;
+
+  const basisAntwort = {
+    version: v.id,
+    aktuellerTarif: aktuell.id,
+    wirksamAb,
+    istGrosskunde,
+    kennzahlen: { aktiveMitarbeiter, standorte },
+  };
+
+  if (istGrosskunde) {
+    const gruende = [];
+    if (maUeberEnterprise) gruende.push(`${aktiveMitarbeiter} aktive Mitarbeitende (Grenze ${entMaxMA})`);
+    if (standorteUeberEnterprise) gruende.push(`${standorte} Standorte (Grenze ${entMaxStandorte})`);
+    return {
+      ...basisAntwort,
+      zielTarif: "grosskunde",
+      wechselErforderlich: true,
+      grund: "grosskundengrenze",
+      monatlichePreisdifferenz: null,
+      hinweis: `Großkundengrenze überschritten (${gruende.join(", ")}). Ab ${wirksamAb} ist ein individuelles Angebot erforderlich.`,
+    };
+  }
+
+  const aktuellerRang = TARIF_RANG.indexOf(aktuell.id);
+  if (!passtIn(aktuell)) {
+    const maxMA = maxMAVon(aktuell);
+    const maUeber = maxMA !== null && maxMA !== undefined && aktiveMitarbeiter > maxMA;
+    const standorteUeber = standorte > aktuell.standorteInklusive;
+    const grund = standorteUeber && !maUeber ? "standort_grenze" : "ma_grenze";
+    const ziel = TARIF_RANG
+      .slice(aktuellerRang + 1)
+      .map((id) => tarifVon(v, id))
+      .find((t) => t && passtIn(t)) || enterprise;
+    const diff = runde(ziel.grund - aktuell.grund);
+    const ursache = grund === "standort_grenze"
+      ? `${standorte} Standorte überschreiten die Grenze von ${aktuell.standorteInklusive}`
+      : `${aktiveMitarbeiter} aktive Mitarbeitende überschreiten die Grenze von ${maxMA}`;
+    return {
+      ...basisAntwort,
+      zielTarif: ziel.id,
+      wechselErforderlich: true,
+      grund,
+      monatlichePreisdifferenz: diff,
+      hinweis: `${ursache} im Tarif ${aktuell.name}. Hochstufung auf ${ziel.name} zum ${wirksamAb} (${diff >= 0 ? "+" : ""}${diff} € netto/Monat).`,
+    };
+  }
+
+  const niedriger = TARIF_RANG
+    .slice(0, aktuellerRang)
+    .map((id) => tarifVon(v, id))
+    .find((t) => t && passtSicher(t));
+  if (niedriger) {
+    const diff = runde(niedriger.grund - aktuell.grund);
+    return {
+      ...basisAntwort,
+      zielTarif: niedriger.id,
+      wechselErforderlich: false,
+      grund: "rueckgang",
+      monatlichePreisdifferenz: diff,
+      hinweis: `Nutzung liegt unter der Grenze von ${niedriger.name} (${aktiveMitarbeiter} MA, ${standorte} Standorte). Rückstufung auf ${niedriger.name} frühestens ab ${wirksamAb} möglich (${diff} € netto/Monat).`,
+    };
+  }
+
+  return {
+    ...basisAntwort,
+    zielTarif: aktuell.id,
+    wechselErforderlich: false,
+    grund: null,
+    monatlichePreisdifferenz: 0,
+    hinweis: null,
+  };
+}
+
+/**
+ * Prüft auf automatische Hochstufung zum 1. des Folgemonats (nie automatische Rückstufung).
+ * Deckt u. a. 99→100→101 MA im Basisbetrieb (100 = noch Basis, 101 = Wechselvorschlag/Hochstufung zum Folgemonat)
+ * sowie 499→500→501 MA & 5. Standort im Enterprisebetrieb (→ Großkundengrenze) ab.
+ *
+ * @param {{ tarif: string, preisversion?: string }} mandant
+ * @param {{ aktiveMitarbeiter?: number, standorte?: number }} kennzahlen
+ * @param {string} stichtag JJJJ-MM-TT (injizierbare Testzeit)
+ * @param {{ versionId?: string, proMaxMitarbeiter?: number|null }} [options]
+ */
+export function automatischeHochstufungZumFolgemonat(mandant, kennzahlen, stichtag, options = {}) {
+  const vorschau = tarifWechselVorschau(mandant, kennzahlen, { ...options, stichtag });
+  const istGrosskundengrenze = vorschau.grund === "grosskundengrenze";
+  const istUpgrade = vorschau.grund === "ma_grenze" || vorschau.grund === "standort_grenze";
+  if (!istUpgrade && !istGrosskundengrenze) {
+    return {
+      ...vorschau,
+      zielTarif: vorschau.aktuellerTarif,
+      wechselErforderlich: false,
+      grund: null,
+      monatlichePreisdifferenz: 0,
+      hinweis: null,
+      hochstufung: false,
+      automatischWirksam: false,
+      klaerungErforderlich: false,
+    };
+  }
+  return {
+    ...vorschau,
+    hochstufung: true,
+    automatischWirksam: istUpgrade,
+    klaerungErforderlich: istGrosskundengrenze,
+  };
+}
+
+/**
+ * Erkennt einen Rückgang unter die Grenze eines niedrigeren Tarifs inkl. Hinweis und frühestem Folgezeitpunkt.
+ * Keine stille automatische Rückstufung ohne Bestätigung.
+ *
+ * @param {{ tarif: string, preisversion?: string }} mandant
+ * @param {{ aktiveMitarbeiter?: number, standorte?: number }} kennzahlen
+ * @param {string} stichtag JJJJ-MM-TT (injizierbare Testzeit)
+ * @param {{ versionId?: string, proMaxMitarbeiter?: number|null }} [options]
+ */
+export function rueckgangUnterGrenze(mandant, kennzahlen, stichtag, options = {}) {
+  const vorschau = tarifWechselVorschau(mandant, kennzahlen, { ...options, stichtag });
+  const unterGrenze = vorschau.grund === "rueckgang";
+  return {
+    unterGrenze,
+    version: vorschau.version,
+    aktuellerTarif: vorschau.aktuellerTarif,
+    empfohlenerTarif: unterGrenze ? vorschau.zielTarif : vorschau.aktuellerTarif,
+    wirksamAb: vorschau.wirksamAb,
+    monatlichePreisdifferenz: unterGrenze ? vorschau.monatlichePreisdifferenz : 0,
+    kennzahlen: vorschau.kennzahlen,
+    hinweis: unterGrenze ? vorschau.hinweis : null,
+  };
+}
+
+/**
+ * Berechnet die Jahresvorauszahlung (12 Monate netto) mit explizit konfigurierbarem Rabattsatz.
+ * Default ist TODO_BETREIBERAUFTRAG_2026_12_19.jahresvorauszahlungProzent (0 % — kein erfundener Rabatt-%!).
+ *
+ * @param {number} monatsNetto Monatlicher Nettobetrag (>= 0)
+ * @param {number} [rabattProzent] Rabattsatz in Prozent (0..100)
+ */
+export function jahresVorauszahlungBerechnen(
+  monatsNetto,
+  rabattProzent = TODO_BETREIBERAUFTRAG_2026_12_19.jahresvorauszahlungProzent,
+) {
+  const monats = Number(monatsNetto);
+  if (!Number.isFinite(monats) || monats < 0) {
+    throw new Error(`Ungültiger Monatsnettobetrag: ${String(monatsNetto)}`);
+  }
+  const rabatt = Number(rabattProzent);
+  if (!Number.isFinite(rabatt) || rabatt < 0 || rabatt > 100) {
+    throw new Error(`Ungültiger Rabattsatz (0–100 erwartet): ${String(rabattProzent)}`);
+  }
+  const monate = 12;
+  const jahresNettoOhneRabatt = runde(monats * monate);
+  const rabattBetrag = runde(jahresNettoOhneRabatt * rabatt / 100);
+  const jahresNetto = runde(jahresNettoOhneRabatt - rabattBetrag);
+  const effektiverMonatsNetto = runde(jahresNetto / monate);
+  return {
+    monatsNetto: runde(monats),
+    monate,
+    rabattProzent: runde(rabatt),
+    jahresNettoOhneRabatt,
+    rabattBetrag,
+    jahresNetto,
+    effektiverMonatsNetto,
+  };
 }

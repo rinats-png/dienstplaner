@@ -40,6 +40,9 @@
    ========================================================================== */
 
 /** Voreinstellung: nichts Besonderes vereinbart. */
+export { jahresVorauszahlungBerechnen, tarifWechselVorschau, automatischeHochstufungZumFolgemonat,
+  rueckgangUnterGrenze, TODO_BETREIBERAUFTRAG_2026_12_19 } from "../server/lib/preise.mjs";
+
 export const LEER = {
   sonderpreis: null,      // { betrag, bezeichnung }
   freiBis: null,          // "JJJJ-MM-TT" — letzter kostenloser Tag, einschließlich

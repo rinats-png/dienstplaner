@@ -12,7 +12,7 @@ import fc from "fast-check";
 import { stufenFuer } from "../src/stufen.js";
 import { IN_VORBEREITUNG } from "../server/lib/leistungen.mjs";
 import {
-  PREISVERSIONEN, AKTUELLE_PREISVERSION, ALTE_PREISVERSION, PREISVERSION_1203, preisversion, preisversionFuer, preisRechnen,
+  PREISVERSIONEN, AKTUELLE_PREISVERSION, ALTE_PREISVERSION, PREISVERSION_1203, PREISVERSION_1219, preisversion, preisversionFuer, preisRechnen,
   rabattfaehig, tarifHatFunktion, funktionenDerVersion, versionWechseln, websitePreise, buchungPreisversionPruefen, PREISVERSION_CODE,
 } from "../server/lib/preise.mjs";
 
@@ -45,7 +45,7 @@ describe("Preisversion 2026-12-11: Inhalt", () => {
   it("versioniert und eingefroren", () => {
     expect(Object.isFrozen(V)).toBe(true);
     expect(Object.isFrozen(V.rabatte.pilot)).toBe(true);
-    expect(Object.keys(PREISVERSIONEN)).toEqual([ALTE_PREISVERSION, PREISVERSION_1203, AKTUELLE_PREISVERSION]);
+    expect(Object.keys(PREISVERSIONEN)).toEqual([ALTE_PREISVERSION, PREISVERSION_1203, AKTUELLE_PREISVERSION, PREISVERSION_1219]);
   });
 });
 

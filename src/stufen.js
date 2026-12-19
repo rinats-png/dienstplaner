@@ -39,7 +39,10 @@ import { PAKET_MERKMALE, PAKET_FREIGABEN, PAKET_ZUSTAENDE, merkmalNutzbar, merkm
   from "../server/lib/paketstand.mjs";
 
 import { PAKETE_ROH, PAKETE, paketVon, mitModulstand, inVorbereitungModule } from "../server/lib/paketliste.mjs";
-import { preisversion, AKTUELLE_PREISVERSION, websitePreise, FREIGABE_STAND, preisRechnen, paketPosten, tarifVon } from "../server/lib/preise.mjs";
+import { preisversion, AKTUELLE_PREISVERSION, PREISVERSION_1219, TODO_BETREIBERAUFTRAG_2026_12_19,
+  PRO_NEUPREIS_AUS_AUFTRAG, websitePreise, FREIGABE_STAND, preisRechnen, paketPosten, inklusivPaketeAuswaehlen,
+  tarifVon, tarifWechselVorschau, automatischeHochstufungZumFolgemonat, rueckgangUnterGrenze,
+  jahresVorauszahlungBerechnen } from "../server/lib/preise.mjs";
 import { paketZeilen, tarifLeistungen, leistungsZeile } from "../server/lib/leistungen.mjs";
 /* Laufzeit des Testbetriebs für die Oberfläche — dieselbe Quelle, die der Server durchsetzt. */
 export { TESTTAGE } from "../server/lib/testbetrieb.mjs";
@@ -50,6 +53,10 @@ export { VORGABEN_STUFENGRENZE, vorgabenGrenze } from "../server/lib/vorgaben.mj
 
 export { paketNutzbar, merkmalNutzbar, merkmaleInVorbereitung, paketZustand, paketBuchbar,
   paketAnzeige, pilotAktiv, PAKET_ZUSTAENDE, merkmalName, paketZustandText };
+
+/* Tarifwechsel-Motor und opt-in Preisversion 2026-12-19 — einzige Quelle: server/lib/preise.mjs. */
+export { PREISVERSION_1219, TODO_BETREIBERAUFTRAG_2026_12_19, PRO_NEUPREIS_AUS_AUFTRAG, inklusivPaketeAuswaehlen,
+  tarifWechselVorschau, automatischeHochstufungZumFolgemonat, rueckgangUnterGrenze, jahresVorauszahlungBerechnen };
 
 /* Werbung folgt dem Zustand (G9, Review F2): „inklusive" nur, solange mindestens ein
    Branchenpaket Zustand 5 hat. Sonst steht dort, was stimmt: erst, sobald buchbar.
@@ -82,6 +89,8 @@ export const leistungenAnzeige = (leistungen, liste = BRANCHENMODULE, freigaben 
 export const stufenFuer = (versionId = AKTUELLE_PREISVERSION) => preisversion(versionId).tarife.map((t) => ({
   id: t.id, name: t.name, grund: t.grund, planerInklusive: t.planerInklusive, standorteInklusive: t.standorteInklusive,
   paketeFrei: t.paketeInklusive, preisversion: versionId,
+  ...(t.maxMitarbeiter !== undefined ? { maxMitarbeiter: t.maxMitarbeiter } : {}),
+  ...(t.kostenloseBetriebsleiter !== undefined ? { kostenloseBetriebsleiter: t.kostenloseBetriebsleiter } : {}),
   leistungen: tarifLeistungen(t.id, t.paketeInklusive, einPaketBuchbar(BRANCHENMODULE, PAKET_FREIGABEN), undefined, preisversion(versionId).funktionen) }));
 
 /** Review L4: Tarifauswahl der Betreiberkonsole — liegt der gespeicherte Tarif nicht in der Preisversion des Betriebs,
