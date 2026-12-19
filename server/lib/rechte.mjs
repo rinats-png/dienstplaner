@@ -787,7 +787,7 @@ const paketeGeprueft = (m0, altM) => paketfelderGeprueft(m0, altM);
 
 export const VERTRAGSFELDER = ["status", "tarif", "seit", "bis", "stichtag",
   "testTage", "rabattGrund", "preisgestaltung", "pakete", "paketZustimmungen", "paketGrundlage",
-  "laeuftAb", "selbstAngelegt"];
+  "inklusivPaket", "laeuftAb", "selbstAngelegt"];
 
 /* --------------------------------------------------------------------------
    LESEN — was verlässt den Server?

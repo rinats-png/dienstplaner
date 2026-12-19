@@ -9,6 +9,7 @@ import { describe, it, expect, afterEach, vi } from "vitest";
 import { createElement as h } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { preisgestaltungVertragFehler } from "../server/lib/intelligence-buchung.mjs";
+import { VERTRAGSFELDER } from "../server/lib/rechte.mjs";
 import { AKTUELLE_PREISVERSION, preisversion } from "../server/lib/preise.mjs";
 import { Pakete } from "../src/ansichten/pakete.jsx";
 import { BETREIBER_LEER } from "../src/lib/fachlogik.js";
@@ -173,5 +174,10 @@ describe("W37: pakete.jsx zeigt tarifangepassten monatlichen Paketaufpreis (nett
     expect(aufpreisAnzeige(html)).toBe(eur0(PREIS("sicherheit")));
     expect(html).toContain(`Im Tarif Enterprise inklusive (bereits abgezogen): ${paketVon("industrie").name}.`);
     expect(html).not.toContain("vor Freiplatzabzug");
+  });
+
+  it("Top-Level inklusivPaket steht in VERTRAGSFELDER (nicht durch Nicht-Betreiber schreibbar)", () => {
+    expect(VERTRAGSFELDER).toContain("inklusivPaket");
+    expect(VERTRAGSFELDER).toContain("preisgestaltung");
   });
 });
