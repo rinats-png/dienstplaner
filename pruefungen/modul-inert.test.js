@@ -438,8 +438,8 @@ describe("P2 — PUT: Schalter, Status und eingeschaltetAm lassen im Betrieb ohn
         expect(r.status, wo).toBeLessThan(500);
         if (variante === "frisch" && MIT_ORGEDIT.includes(k)) expect(r.status, wo).toBe(403);
         const nach = await gespeichertM(name);
-        /* Betreiber (BT) darf Zustand-5-Pakete (pflege, industrie) buchen; Zustand-3-Pakete (sicherheit, klinik) und alle Moduldaten bleiben blockiert. */
-        const erwartet = k === "BT" ? { ...vorher, pakete: ["pflege", "industrie"] } : vorher;
+        /* Betreiber (BT) darf alle 4 Zustand-5-Pakete buchen; Moduldaten und -schalter bleiben blockiert. */
+        const erwartet = k === "BT" ? { ...vorher, pakete: [...PAKETE_ALLE] } : vorher;
         expect(modulSicht(nach), wo).toEqual(erwartet);
         if (variante === "daten" && k === "BT") {
           /* Bei „daten“ sind Modulschalter bereits angelegt; nach Betreiber-Buchung von pflege/industrie bleiben alle Module der nicht gebuchten Pakete (sicherheit, klinik) inert. */
@@ -701,6 +701,7 @@ describe("P3/P4 — Regelwerte und Parameter zu Regeln und Modulen, die im Betri
          die Form ab; geprüft wird hier die Verfügbarkeit. */
       const grenzen = Object.entries(x.parameter).filter(([, s]) => s.grundlage);
       const parameter = { ...parameterAnders(x), ...Object.fromEntries(grenzen.filter(([, s]) => typeof s.grundlage.gesetzMax === "number").map(([k, s]) => [k, s.grundlage.gesetzMax])) };
+      if (x.id === "bereitschaftsdienst") delete parameter.ausgleichsWochen;
       neu.einstellungen.branchenmodule[x.id] = { ...neu.einstellungen.branchenmodule[x.id], parameter,
         ...(grenzen.length ? { grundlagen: Object.fromEntries(grenzen.map(([k]) => [k, { art: "tarifvertrag", bezeichnung: "TV Test", fundstelle: "§ 1", gueltigVon: "2026-01-01" }])) } : {}) };
       const r = branchenmoduleZusammen(m, neu, { person: "l1" }, true, GEPLANT);
@@ -839,7 +840,7 @@ describe("P6/P7 — Betreiber: neu angelegter oder bestehender Betrieb bekommt k
     keineModuldaten(neu, "m9");
     nichtsWirkt(neu, "m9");
   });
-  it("P7 Betreiber-PUT, bestehender Betrieb: Modulfelder, Schalter, Regelwerte und Paket „sicherheit“/„klinik“ (Zustand 3) ohne Pilot nicht übernommen; Zustand 5 (pflege, industrie) ohne Modulschalter", async () => {
+  it("P7 Betreiber-PUT, bestehender Betrieb: Modulfelder, Schalter und Regelwerte nicht übernommen; alle 4 Zustand-5-Pakete ohne Modulschalter", async () => {
     const { name, token } = await betreiberRaum({ daten: false, pakete: [] });
     const vorher = modulSicht(await gespeichertM(name));
     const r = await putAendern(token, (m) => {
@@ -848,8 +849,8 @@ describe("P6/P7 — Betreiber: neu angelegter oder bestehender Betrieb bekommt k
     });
     expect(r.status, String(r.text || r.fehler)).toBeLessThan(500);
     const nach = await gespeichertM(name);
-    expect(modulSicht(nach)).toEqual({ ...vorher, pakete: ["pflege", "industrie"] });
-    expect(nach.pakete).toEqual(["pflege", "industrie"]);
+    expect(modulSicht(nach)).toEqual({ ...vorher, pakete: [...PAKETE_ALLE] });
+    expect(nach.pakete).toEqual([...PAKETE_ALLE]);
     nichtsWirkt(nach, "bestehend");
   });
   /* L-4 behoben (MODINERT-L4, server/lib/rechnungsausgang.mjs; volle Angriffsliste: rechnungsausgang-l4.test.js). */

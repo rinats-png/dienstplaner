@@ -116,9 +116,8 @@
   "pakete": {
     "liste": [
       {
-        "stufe": "technisch verfügbar",
-        "alsPreis": false,
-        "hinweis": "Technisch verfügbar, Preis noch nicht freigegeben — nicht buchbar.",
+        "stufe": "buchbar",
+        "alsPreis": true,
         "id": "sicherheit",
         "preis": 79,
         "enthaelt": [],
@@ -171,9 +170,8 @@
         }
       },
       {
-        "stufe": "technisch verfügbar",
-        "alsPreis": false,
-        "hinweis": "Technisch verfügbar, Preis noch nicht freigegeben — nicht buchbar.",
+        "stufe": "buchbar",
+        "alsPreis": true,
         "id": "klinik",
         "preis": 129,
         "enthaelt": [

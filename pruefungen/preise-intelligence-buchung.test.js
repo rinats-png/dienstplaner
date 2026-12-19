@@ -32,8 +32,8 @@ describe("Gleichlauf mit der Preisquelle", () => {
     expect(ZUSATZPAKET).toMatchObject({ credits: 500, preisNettoEuro: 15, budgetErhoehungMikroEuro: 4 * MIO, budgetErhoehungBestaetigt: true,
       status: "vorbereitet", buchbar: false });
   });
-  it("PAKET_FREIGABEN enthält nur industrie und pflege (kein Intelligence, kein sicherheit/klinik)", () => {
-    expect(Object.keys(PAKET_FREIGABEN).sort()).toEqual(["industrie", "pflege"]);
+  it("PAKET_FREIGABEN enthält genau die 4 Branchenpakete (kein Intelligence)", () => {
+    expect(Object.keys(PAKET_FREIGABEN).sort()).toEqual(["industrie", "klinik", "pflege", "sicherheit"]);
     expect(Object.isFrozen(PAKET_FREIGABEN)).toBe(true);
   });
 });

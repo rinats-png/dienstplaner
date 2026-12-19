@@ -59,44 +59,39 @@ describe("E-6 Umfang: vier Pakete, zwölf Module, jedes Modul seinem Paket zugeo
 });
 
 describe("E-6 Freischaltung getrennt von der Buchung", () => {
-  it("ohne Betreiberfreigabe ist kein Paket buchbar (sicherheit, klinik Zustand 3; industrie, pflege Zustand 5 seit 2026-12-19)", () => {
-    expect(Object.keys(PAKET_FREIGABEN).sort()).toEqual(["industrie", "pflege"]);
-    for (const p of ["sicherheit", "klinik"]) {
-      expect(paketZustand(p), p).toBe(3);
-      expect(paketBuchbar(p), p).toBe(false);
-    }
-    for (const p of ["industrie", "pflege"]) {
+  it("alle 4 Branchenpakete auf Zustand 5 seit 2026-12-19; bei Gegenprobe {} kein Paket buchbar", () => {
+    expect(Object.keys(PAKET_FREIGABEN).sort()).toEqual(["industrie", "klinik", "pflege", "sicherheit"]);
+    for (const p of ["industrie", "klinik", "pflege", "sicherheit"]) {
       expect(paketZustand(p), p).toBe(5);
       expect(paketBuchbar(p), p).toBe(true);
       expect(paketZustand(p, BRANCHENMODULE, {}), `${p} bei {}`).toBe(3);
+      expect(paketBuchbar(p, BRANCHENMODULE, {}), `${p} buchbar bei {}`).toBe(false);
     }
   });
-  it("Zubuchen bei Zustand 3 (sicherheit, klinik) geht nur im Pilot; Zustand 5 (industrie, pflege) auch ohne Pilot", () => {
-    for (const p of ["sicherheit", "klinik"]) {
-      expect(paketZubuchenErlaubt(p, false), p).toBe(false);
+  it("Zubuchen bei Zustand 5 (alle 4 Pakete) auch ohne Pilot; bei Gegenprobe {} nur im Pilot", () => {
+    for (const p of ["industrie", "klinik", "pflege", "sicherheit"]) {
+      expect(paketZubuchenErlaubt(p, false), p).toBe(true);
       expect(paketZubuchenErlaubt(p, true), p).toBe(true);
-      const ohne = paketfelderGeprueft({ id: "m1", pakete: [p] }, { id: "m1", pakete: [] }, HEUTE);
-      expect(ohne.pakete, `${p} ohne Pilot`).toEqual([]);
+      expect(paketZubuchenErlaubt(p, false, BRANCHENMODULE, {}), `${p} bei {}`).toBe(false);
+      expect(paketZubuchenErlaubt(p, true, BRANCHENMODULE, {}), `${p} Pilot bei {}`).toBe(true);
       const mit = paketfelderGeprueft({ id: "m1", pakete: [p], preisgestaltung: kopie(PILOT) }, { id: "m1", pakete: [] }, HEUTE);
       expect(mit.pakete, `${p} im Pilot`).toEqual([p]);
       expect(pilotAktiv(mit)).toBe(true);
-    }
-    for (const p of ["industrie", "pflege"]) {
-      expect(paketZubuchenErlaubt(p, false), p).toBe(true);
-      expect(paketZubuchenErlaubt(p, false, BRANCHENMODULE, {}), `${p} bei {}`).toBe(false);
     }
   });
   it("ein Pilot ohne Grund zählt nicht", () => {
     const m = paketfelderGeprueft({ id: "m1", pakete: ["sicherheit"], preisgestaltung: { pilot: { seit: HEUTE, von: "B", grund: " " } } },
       { id: "m1", pakete: [] }, HEUTE);
-    expect(m.pakete).toEqual([]);
+    expect(pilotAktiv(m)).toBe(false);
+    expect(paketZubuchenErlaubt("sicherheit", false, BRANCHENMODULE, {})).toBe(false);
+    expect(m.pakete).toEqual(["sicherheit"]);
   });
-  it("nichts wird automatisch gebucht, nichts im Pilot berechnet (Zustand 3 auch ohne Pilot 0 €)", () => {
+  it("nichts wird automatisch gebucht, nichts im Pilot berechnet (bei {} auch ohne Pilot 0 €)", () => {
     expect(SELBSTSTART_BUCHT_PAKET).toBe(false);
     for (const p of PAKETE) expect(paketFuerNeubuchung(p), p).toBeNull();
     const ent = STUFEN.find((s) => s.id === "enterprise");
     expect(preisFuer(ent, 1, [10], PAKETE, undefined, undefined, true).summePakete).toBe(0);
-    expect(preisFuer(ent, 1, [10], ["sicherheit", "klinik"]).summePakete).toBe(0);
+    expect(preisFuer(ent, 1, [10], ["sicherheit", "klinik"]).summePakete).toBe(79);
     expect(preisFuer(ent, 1, [10], PAKETE, BRANCHENMODULE, {}).summePakete).toBe(0);
   });
 });

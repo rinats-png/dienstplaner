@@ -408,6 +408,20 @@ test("2. Klinik (Desktop + Mobil): bereitschaftsdienst, Prüffilter Bereitschaft
   await expect(oberflaeche(dPage, "Bereitschaft")).toContainText("Arbeitszeit 10 h");
   await expect(oberflaeche(dPage, "Bereitschaft")).toContainText("ungeklärt");
 
+  // W32-SK-Z5: ruhezeitNachEinsatzStunden über Moduleinstellungen speicherbar, ohne E-3-Duplikate
+  const brParams = oberflaeche(dPage, "Bereitschaft").getByRole("group", { name: "Moduleinstellungen" });
+  await expect(brParams, "Bereitschaft Moduleinstellungen sichtbar").toBeVisible({ timeout: 15_000 });
+  const fRuhe = brParams.getByLabel(/Ruhezeit nach Inanspruchnahme/);
+  await expect(fRuhe, "ruhezeitNachEinsatzStunden inputMode=decimal").toHaveAttribute("inputmode", "decimal");
+  await expect(brParams.locator("input"), "genau 1 Feld (keine E-3-Duplikate)").toHaveCount(1);
+  await fRuhe.fill("11");
+  await warteSpeichern(dPage, () => brParams.getByRole("button", { name: "Einstellungen speichern", exact: true }).click());
+  await neuLaden(dPage);
+  await geheZu(dPage, "Betrieb");
+  await expect(oberflaeche(dPage, "Bereitschaft").getByRole("group", { name: "Moduleinstellungen" }).getByLabel(/Ruhezeit nach Inanspruchnahme/)).toHaveValue("11");
+  const mBdRuhe = await serverMandant(dPage, "m-pilot");
+  expect(mBdRuhe.einstellungen.branchenmodule.bereitschaftsdienst.parameter?.ruhezeitNachEinsatzStunden).toBe(11);
+
   // Arbeitszeit-Wert neben Ist im Rechenkern (W20 / W20-A2)
   const mBd = await serverMandant(dPage, "m-pilot");
   const ym = META.heuteTag.slice(0, 7);
@@ -471,6 +485,7 @@ test("2. Klinik (Desktop + Mobil): bereitschaftsdienst, Prüffilter Bereitschaft
   await anmelden(mPage, "lp1");
   await geheZu(mPage, "Betrieb");
   await expect(oberflaeche(mPage, "Bereitschaft")).toContainText("Arbeitszeit 10 h");
+  await expect(oberflaeche(mPage, "Bereitschaft").getByRole("group", { name: "Moduleinstellungen" }).getByLabel(/Ruhezeit nach Inanspruchnahme/)).toHaveValue("11");
   await expect(oberflaeche(mPage, "Abschnitte des geteilten Dienstes")).toContainText("18:00–21:00");
   await expect(oberflaeche(mPage, "Funktionsbereiche")).toContainText("1 von 1 besetzt");
   await expect(oberflaeche(mPage, "Rotation")).toBeVisible();

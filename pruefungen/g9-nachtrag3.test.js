@@ -215,12 +215,12 @@ describe("Doku und Texte", () => {
   it("RECHTEMATRIX.md führt paketZustimmungen/paketGrundlage (nur Betreiber)", () => {
     expect(quelle("../RECHTEMATRIX.md")).toMatch(/Billing: Zustimmungen und Grundlagen zu Paketen \(`paketZustimmungen`, `paketGrundlage`\)/);
   });
-  it("Selbststart Pflege (Z5) und Klinik (Z3): dynamischer Status über paketBuchbar", () => {
+  it("Selbststart Pflege und Klinik (beide Z5 seit 2026-12-19): dynamischer Status über paketBuchbar", () => {
     const main = quelle("../src/main.jsx");
     const zeilen = main.split("\n").filter((x) => /^\s*\["(pflege|klinik)", "/.test(x));
     expect(zeilen).toHaveLength(2);
     expect(paketBuchbar("pflege")).toBe(true);
-    expect(paketBuchbar("klinik")).toBe(false);
+    expect(paketBuchbar("klinik")).toBe(true);
     expect(main).toMatch(/const paketHinweis = \(id\) => \(paketBuchbar\(id\)\s*\?\s*"– als Branchenpaket zubuchbar \(im Selbststart nicht automatisch gebucht\)"\s*:\s*"im Pilot nach Freischaltung durch den Betreiber"\);/);
     expect(main).toMatch(/\.map\(\(\[id, titel, text\]\) => \[id, titel, id === "sonstige" \? text : `\$\{text\} \$\{paketHinweis\(id\)\}`\]\);/);
   });

@@ -67,11 +67,13 @@ describe("W160 Laufaufbau: Paket „pflege“", () => {
     expect(pilotAktiv(geprueft)).toBe(true);
     expect(kannMerkmal(geprueft, "uebergabe")).toBe(true);
   });
-  it("Mutant: ohne Pilot verwirft die Serverregel ein nicht-Z5-Paket (darum der Pilot)", () => {
+  it("Mutant: ohne Pilot verwirft die Serverregel jedes nicht-Z5-Paket (Gegenprobe {} für sicherheit und pflege)", () => {
     const alt = betrieb();
     const altOhneSicherheit = { ...alt, pakete: (alt.pakete || []).filter((p) => p !== "sicherheit") };
     const mitSicherheit = { ...JSON.parse(JSON.stringify(altOhneSicherheit)), pakete: [...altOhneSicherheit.pakete, "sicherheit"] };
-    expect(paketfelderGeprueft(mitSicherheit, altOhneSicherheit, "2026-09-29").pakete).not.toContain("sicherheit");
+    /* Seit 2026-12-19 ist sicherheit Zustand 5 (ohne Pilot buchbar); mit leerer Freigabeliste {} wird es verworfen. */
+    expect(paketfelderGeprueft(mitSicherheit, altOhneSicherheit, "2026-09-29").pakete).toContain("sicherheit");
+    expect(paketeNachServerregel(altOhneSicherheit.pakete, mitSicherheit.pakete, false, undefined, {})).not.toContain("sicherheit");
     expect(paketeNachServerregel(alt.pakete || [], [...(alt.pakete || []), "pflege"], false, undefined, {})).not.toContain("pflege");
   });
 });

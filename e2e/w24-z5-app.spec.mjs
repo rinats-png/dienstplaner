@@ -1,5 +1,5 @@
-/* W24-Z5-E2E: Echte Chromium-Playwright Browser-E2E für Zustand 5 (industrie + pflege buchbar)
-   und Zustand 3 (sicherheit + klinik nicht regulär ohne Pilot buchbar) im Betreiberbereich
+/* W24-Z5-E2E: Echte Chromium-Playwright Browser-E2E für Zustand 5 (alle 4 Branchenpakete:
+   industrie +59 €, pflege +39 €, sicherheit +79 €, klinik +129 €) im Betreiberbereich
    (bt-pakete, bt-rechner, Mandanten-Detail/Abrechnung, vertragsdaten) auf Desktop (1280x800)
    UND Mobil (390x844).
 
@@ -188,12 +188,21 @@ async function pruefeMandantenPaketzeile(page, label, { basisRegulaerOhnePaket =
   const kPfl = mandantKarte(page, "W24 Basis Pflege OK");
   const kEnt = mandantKarte(page, "W24 Enterprise Beide OK");
   const kPil = mandantKarte(page, "W15 Pilotbetrieb Beta");
+  const kSich = mandantKarte(page, "W32 Basis Sicherheit OK");
+  const kKlinPfl = mandantKarte(page, "W32 Basis Klinik+Pflege OK");
+  const kEntSk = mandantKarte(page, "W32 Enterprise Klinik+Sicherheit OK");
   await expect(kInd).toContainText("128,00 €");
   await expect(kInd).toContainText(/\+\s*59,00\s*€\s*Paket/);
   await expect(kPfl).toContainText("108,00 €");
   await expect(kPfl).toContainText(/\+\s*39,00\s*€\s*Paket/);
+  await expect(kSich).toContainText("148,00 €");
+  await expect(kSich).toContainText(/\+\s*79,00\s*€\s*Paket/);
+  await expect(kKlinPfl).toContainText("198,00 €");
+  await expect(kKlinPfl).toContainText(/\+\s*129,00\s*€\s*Paket/);
   await expect(kEnt).toContainText("338,00 €");
   await expect(kEnt).toContainText(/\+\s*39,00\s*€\s*Paket/);
+  await expect(kEntSk).toContainText("378,00 €");
+  await expect(kEntSk).toContainText(/\+\s*79,00\s*€\s*Paket/);
   await expect(kPil).toContainText("299,00 €");
   await expect(kPil).not.toContainText(/\+\s*[\d.,]+\s*€\s*Paket/);
   if (basisRegulaerOhnePaket) {
@@ -210,7 +219,7 @@ async function oeffneMandantDetail(page, name) {
   await expect(page.getByRole("heading", { name })).toBeVisible({ timeout: 15_000 });
 }
 
-test("1. Desktop 1280x800: Z5 regulär zubuchbar (ohne Pilot), Z3 gesperrt, Zustimmung & Enterprise inkl., Pilot = 0 €", async ({ page }) => {
+test("1. Desktop 1280x800: Alle 4 Pakete Z5 regulär zubuchbar (ohne Pilot), Zustimmung, Klinik enthält Pflege & Enterprise inkl., Pilot = 0 €", async ({ page }) => {
   await page.setViewportSize(DESKTOP);
   const pruefeFehler = fehlerUeberwachen(page, "Desktop");
   await anmelden(page, "bt");
@@ -221,23 +230,19 @@ test("1. Desktop 1280x800: Z5 regulär zubuchbar (ohne Pilot), Z3 gesperrt, Zust
   await page.getByRole("button", { name: /W24 Basis Regulär/ }).click();
   await pruefeKeinUeberlauf(page, "Desktop bt-pakete Basis Regulär");
 
-  // Industrie (+59 €) und Pflege (+39 €): Zustand 5, regulär ohne Pilot buchbar.
+  // Alle 4 Branchenpakete: Zustand 5, regulär ohne Pilot buchbar.
   const kInd = paketKarte(page, "Industrie, Technik und Anlagen");
   const kPfl = paketKarte(page, "Pflege und Rettungsdienst");
   const kSich = paketKarte(page, "Sicherheitsdienst");
   const kKlin = paketKarte(page, "Klinik");
   await expect(kInd).toContainText("+59");
   await expect(kPfl).toContainText("+39");
+  await expect(kSich).toContainText("+79");
+  await expect(kKlin).toContainText("+129");
   await expect(kInd.getByRole("switch", { name: "Paket Industrie, Technik und Anlagen" })).toBeEnabled();
   await expect(kPfl.getByRole("switch", { name: "Paket Pflege und Rettungsdienst" })).toBeEnabled();
-
-  // Sicherheit und Klinik: Zustand 3, OHNE Schalter (nicht regulär ohne Pilot buchbar).
-  await expect(kSich).toContainText("Zustand 3:");
-  await expect(kSich).toContainText("Nicht buchbar, wird nicht berechnet.");
-  await expect(kSich.getByRole("switch", { name: "Paket Sicherheitsdienst" })).toHaveCount(0);
-  await expect(kKlin).toContainText("Zustand 3:");
-  await expect(kKlin).toContainText("Nicht buchbar, wird nicht berechnet.");
-  await expect(kKlin.getByRole("switch", { name: "Paket Klinik" })).toHaveCount(0);
+  await expect(kSich.getByRole("switch", { name: "Paket Sicherheitsdienst" })).toBeEnabled();
+  await expect(kKlin.getByRole("switch", { name: "Paket Klinik" })).toBeEnabled();
 
   // Regulär (OHNE Pilot!) Industrie zubuchen -> 0 € ("Zustimmung erforderlich").
   await warteSpeichern(page, async () => {
@@ -284,7 +289,6 @@ test("1. Desktop 1280x800: Z5 regulär zubuchbar (ohne Pilot), Z3 gesperrt, Zust
   await expect(page.getByText("Zustimmung erforderlich")).toHaveCount(0);
 
   await page.getByRole("button", { name: /W15 Pilotbetrieb Beta/ }).click();
-  await expect(page.getByText(/Im Pilot gebucht/)).toHaveCount(2);
   await expect(aufpreisWert(page)).toContainText(/Monatlicher Aufpreis\s*0\s*€/);
 
   // ── B2) BetreiberMandanten-Übersicht (W25-COMM): + 59,00 € Paket / + 39,00 € Paket ──
@@ -345,8 +349,8 @@ test("2. Mobil 390x844: bt-pakete, Mandanten-Detail, bt-rechner und vertragsdate
   await page.getByRole("button", { name: /W24 Basis Regulär/ }).click();
   await expect(paketKarte(page, "Industrie, Technik und Anlagen")).toContainText("+59");
   await expect(paketKarte(page, "Pflege und Rettungsdienst")).toContainText("+39");
-  await expect(paketKarte(page, "Sicherheitsdienst")).toContainText("Zustand 3:");
-  await expect(paketKarte(page, "Klinik")).toContainText("Zustand 3:");
+  await expect(paketKarte(page, "Sicherheitsdienst")).toContainText("+79");
+  await expect(paketKarte(page, "Klinik")).toContainText("+129");
   await pruefeKeinUeberlauf(page, "Mobil bt-pakete");
 
   // W25-COMM: BetreiberMandanten-Übersicht auf Mobil (390x844) ohne Überlauf

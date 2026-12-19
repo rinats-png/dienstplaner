@@ -48,7 +48,7 @@ describe("Schutzgrenzen bleiben unangetastet geschlossen", () => {
     expect(FREIGEGEBENE_UNTERLAGEN).toBeNull();
     expect(freigegebeneUnterlagen()).toBeNull();
     expect(FREIGEGEBENER_STAND).toBeNull();
-    expect(Object.keys(PAKET_FREIGABEN).sort()).toEqual(["industrie", "pflege"]);
+    expect(Object.keys(PAKET_FREIGABEN).sort()).toEqual(["industrie", "klinik", "pflege", "sicherheit"]);
     expect(Object.isFrozen(PAKET_FREIGABEN)).toBe(true);
   });
 });
@@ -168,7 +168,7 @@ describe("buchungRechnen & buchungsAngebot — Bereich „paket“", () => {
     expect(angebotZ5.stand.pakete).toEqual(["pflege"]);
 
     const angebotHeute = buchungsAngebot(vertrag(), k({ freigaben: PAKET_FREIGABEN }));
-    expect(angebotHeute.optionen.filter((o) => o.bereich === "paket" && o.aktion === "buchen").map((o) => o.zu).sort()).toEqual(["industrie", "pflege"]);
+    expect(angebotHeute.optionen.filter((o) => o.bereich === "paket" && o.aktion === "buchen").map((o) => o.zu).sort()).toEqual(["industrie", "klinik", "pflege", "sicherheit"]);
     const angebotLeer = buchungsAngebot(vertrag(), k({ freigaben: {} }));
     expect(angebotLeer.optionen.filter((o) => o.bereich === "paket")).toEqual([]);
   });
@@ -220,7 +220,7 @@ describe("Server-Endpunkt /api/selbstbuchung akzeptiert Bereich „paket“", ()
     return { status: res.status, ...(await res.json()) };
   };
 
-  it("lässt bereich paket passieren (422 NICHT_FREIGEGEBEN bei leerer PAKET_FREIGABEN) und weist unbekannte aktion ab (400)", async () => {
+  it("lässt bereich paket passieren (klinik auf Zustand 5 buchbar; weist unbekannte aktion ab (400))", async () => {
     process.env.CENTRIC_VERTRAGSDATEN = "true";
     selbstbuchungFuerPruefungen(true);
     const m = A.leererMandant("Klinik (erfunden)", "klinik");
@@ -232,7 +232,7 @@ describe("Server-Endpunkt /api/selbstbuchung akzeptiert Bereich „paket“", ()
     await VA.vertragSchreiben(laden(), v);
     const token = (await sitzungAnlegen({ bestand: "sbp-1", name: "Lena Leitung", rolle: "leitung", person: "l1", betrieb: 0, mandantId: "m1", einheit: null, konto: "k-sbp-1", zweifaktor: true }, 3600000)).token;
 
-    expect((await senden(token, { bereich: "paket", zu: "klinik", aktion: "buchen", gesamtpreis: 198, zugestimmt: true })).code).toBe("NICHT_FREIGEGEBEN");
+    expect((await senden(token, { bereich: "paket", zu: "klinik", aktion: "buchen", gesamtpreis: 198, zugestimmt: true })).status).toBe(200);
     expect((await senden(token, { bereich: "paket", zu: "klinik", aktion: "falsch" })).status).toBe(400);
   });
 });

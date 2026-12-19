@@ -240,8 +240,18 @@ export const BRANCHENMODULE = Object.freeze([
           /* W20: angeschlossen — bereitschaftWochenBefunde in der Planprüfung (engine/befunde.mjs), Hinweis, nie Sperre. */
           gesetzText: "höchstens 48 h je Woche (§ 7 Abs. 8 ArbZG; ein Opt-out nach § 7 Abs. 2a ArbZG ist nicht abgebildet)" } },
       ausgleichsWochen: { typ: "zahl", standard: 1, min: 1, max: 26, ganzzahl: true, vorlaeufig: true,
-        text: "Ausgleichszeitraum in Wochen für den rollierenden Wochendurchschnitt der Höchstarbeitszeit einschließlich Bereitschaft (Hinweis, nie Sperre); 1 = Einzelwoche (Vorgabe). Eine Abweichung größer als 1 braucht eine Grundlage (Tarifvertrag oder Betriebsvereinbarung).",
+        text: "Ausgleichszeitraum in Wochen für den rollierenden Wochendurchschnitt der Höchstarbeitszeit einschließlich Bereitschaft (Hinweis, nie Sperre); 1 = Einzelwoche (Vorgabe). Eine Abweichung größer als 1 braucht eine Grundlage (Tarifvertrag oder Betriebsvereinbarung). Für volle Kalendermonate (z. B. 6 oder 12 Kalendermonate gem. § 7 Abs. 8 ArbZG) „Ausgleichszeitraum in Kalendermonaten“ nutzen — 52 Wochen sind nicht gleich 12 Kalendermonate.",
         grundlage: { bezeichnung: "Ausgleichszeitraum der wöchentlichen Höchstarbeitszeit", einheit: "Wochen" } },
+      ausgleichsKalendermonate: {
+        typ: "zahl", standard: 0, min: 0, max: 12, ganzzahl: true, vorlaeufig: true,
+        text: "Ausgleichszeitraum in vollen Kalendermonaten (1–12; 0 = nicht gesetzt, es gilt der wochengenaue Ausgleichszeitraum). Abweichungen von 0 brauchen eine Grundlage (Tarifvertrag oder Betriebsvereinbarung); § 7 Abs. 8 S. 1 ArbZG: höchstens 12 Kalendermonate, bei Zulassung nach § 7 Abs. 5 ArbZG höchstens 6 Kalendermonate oder 24 Wochen.",
+        grundlage: {
+          gesetzMax: 12,
+          gesetzText: "höchstens 12 Kalendermonate (§ 7 Abs. 8 S. 1 ArbZG; bei Zulassung nach § 7 Abs. 5 ArbZG höchstens 6 Kalendermonate oder 24 Wochen)",
+          bezeichnung: "Ausgleichszeitraum in Kalendermonaten",
+          einheit: "Kalendermonate",
+        },
+      },
       kontoModus: { typ: "auswahl", standard: "aus", werte: ["aus", "arbeitszeit", "faktor"], vorlaeufig: true,
         text: "Wirkung der Bereitschaft auf das Stundenkonto: „aus“ (Vorgabe, nur neben dem Ist angezeigt), „arbeitszeit“ (Bereitschaft voll, Rufbereitschaft nur Inanspruchnahme) oder „faktor“ (Inanspruchnahme voll, übrige Zeit mit Stufenfaktor; ohne Faktor 0). Eine Abweichung von „aus“ braucht eine Grundlage (Tarifvertrag oder Betriebsvereinbarung).",
         grundlage: { bezeichnung: "Anrechnung der Bereitschaft im Stundenkonto" } },
@@ -552,6 +562,20 @@ export function bestandGrenzenFehler(altBestand, neuBestand, liste = BRANCHENMOD
         const f = grenzeFehler(mod, schema, wert, g);
         if (f) return { grund: f, feld: `mandanten[${i}].einstellungen.branchenmodule.${mod.id}` };
       }
+      if (mod.id === "bereitschaftsdienst") {
+        const e = modulEinstellung(m, mod.id);
+        const ev = vorher ? modulEinstellung(vorher, mod.id) : null;
+        const pNeu = e && istObjekt(e.parameter) ? e.parameter : {};
+        const pAlt = ev && istObjekt(ev.parameter) ? ev.parameter : {};
+        const gleichAusgleich = gleichJ(pNeu.ausgleichsKalendermonate, pAlt.ausgleichsKalendermonate)
+          && gleichJ(pNeu.ausgleichsWochen, pAlt.ausgleichsWochen);
+        if (!(vorher && gleichAusgleich) && Number(pNeu.ausgleichsKalendermonate) > 0 && Number(pNeu.ausgleichsWochen) > 1) {
+          return {
+            grund: "Ausgleichszeitraum bitte entweder in Wochen oder in Kalendermonaten festlegen, nicht in beiden gleichzeitig.",
+            feld: `mandanten[${i}].einstellungen.branchenmodule.${mod.id}`,
+          };
+        }
+      }
     }
   }
   return null;
@@ -616,6 +640,13 @@ export function pruefeModulEinstellung(id, wert, liste = BRANCHENMODULE, vorher 
       && JSON.stringify(g) === JSON.stringify(istObjekt(vorher.grundlagen) ? vorher.grundlagen[k] : undefined)) continue;
     const f = grenzeFehler(mod, schema, w, g);
     if (f) return f;
+  }
+  if (id === "bereitschaftsdienst" && istObjekt(wert.parameter)) {
+    const km = Number(wert.parameter.ausgleichsKalendermonate);
+    const aw = Number(wert.parameter.ausgleichsWochen);
+    if (Number.isFinite(km) && km > 0 && Number.isFinite(aw) && aw > 1) {
+      return "Ausgleichszeitraum bitte entweder in Wochen oder in Kalendermonaten festlegen, nicht in beiden gleichzeitig.";
+    }
   }
   if (hat(wert, "mitbestimmung")) return mitbestimmungFehler(mod, wert.mitbestimmung);
   return null;

@@ -422,11 +422,16 @@ export function pruefen(m, von, bis) {
          Grundlage; Hinweis, nie Sperre. Wochen mit Bereitschaftseintrag der Person, die den Zeitraum berühren; reguläre Dienste
          (ohne Rufbereitschaft) der Woche zählen mit. */
       if (bereitschaftPersonen.has(String(p.id))) {
-        const regulaer = (_pid, mo) => { let std = 0;
-          for (let i = 0; i < 7; i++) { const tt = tagVon(addDays(mo, i)); if (!tt.dienstId) continue;
-            const xx = m.dienstarten.find((y) => y.id === tt.dienstId); if (xx && xx.form !== "ruf") std += dauer(xx); }
-          return Math.round(std * 60); };
-        for (const w of bereitschaftWochenBefunde(m, { personId: String(p.id), von, bis, regulaerMinuten: regulaer })) {
+        const regulaerTag = (_pid, tag) => {
+          const tt = tagVon(tag);
+          if (!tt.dienstId) return 0;
+          const xx = m.dienstarten.find((y) => y.id === tt.dienstId);
+          return xx && xx.form !== "ruf" ? Math.round(dauer(xx) * 60) : 0;
+        };
+        const regulaer = (_pid, mo) => { let min = 0;
+          for (let i = 0; i < 7; i++) min += regulaerTag(_pid, addDays(mo, i));
+          return min; };
+        for (const w of bereitschaftWochenBefunde(m, { personId: String(p.id), von, bis, regulaerMinuten: regulaer, regulaerTagMinuten: regulaerTag })) {
           const b = regelwertAnwenden(m, w.befund, w.montag);
           push({ art: "bereitschaft", schwere: b.stufe === "achtung" ? "warn" : "info", datum: w.montag < von ? von : w.montag,
             ref: w.ausgleichsOffen ? `${p.id}|bereit-ausgleich|${w.montag}` : `${p.id}|bereit|${w.montag}`, personId: p.id,

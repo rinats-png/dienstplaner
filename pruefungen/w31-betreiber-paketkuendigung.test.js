@@ -81,12 +81,16 @@ afterEach(() => {
 });
 
 describe("W31-PAKET-OPS: Live-Zustand 5 als Voraussetzung", () => {
-  it("industrie (59 €) und pflege (39 €) sind in Zustand 5 live", () => {
+  it("alle 4 Branchenpakete (industrie 59 €, pflege 39 €, sicherheit 79 €, klinik 129 €) sind in Zustand 5 live", () => {
     expect(paketZustand("industrie")).toBe(5);
     expect(paketZustand("pflege")).toBe(5);
+    expect(paketZustand("sicherheit")).toBe(5);
+    expect(paketZustand("klinik")).toBe(5);
     expect(PREIS("industrie")).toBe(59);
     expect(PREIS("pflege")).toBe(39);
-    expect(Object.keys(PAKET_FREIGABEN).sort()).toEqual(["industrie", "pflege"]);
+    expect(PREIS("sicherheit")).toBe(79);
+    expect(PREIS("klinik")).toBe(129);
+    expect(Object.keys(PAKET_FREIGABEN).sort()).toEqual(["industrie", "klinik", "pflege", "sicherheit"]);
   });
 });
 

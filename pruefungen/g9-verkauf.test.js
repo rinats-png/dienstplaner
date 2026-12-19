@@ -52,12 +52,16 @@ const ZUSTAND = (id) => ({
 });
 
 describe("Zustandsmodell: fünf getrennte Paketzustände aus Registry und Betreiberfreigabe", () => {
-  it("heute (2026-12-19: industrie und pflege Zustand 5, sicherheit und klinik Zustand 3; alle zwölf Module vorläufig aktiviert)", () => {
+  it("heute (2026-12-19: alle 4 Branchenpakete Zustand 5; alle zwölf Module vorläufig aktiviert)", () => {
     expect(BRANCHENMODULE.length).toBe(12);
     expect(BRANCHENMODULE.every((m) => m.status === "vorlaeufig" && m.abnahme)).toBe(true);
-    expect(Object.keys(PAKET_FREIGABEN).sort()).toEqual(["industrie", "pflege"]);
-    for (const id of ["industrie", "pflege"]) { expect(paketZustand(id), id).toBe(5); expect(paketBuchbar(id), id).toBe(true); }
-    for (const id of ["sicherheit", "klinik"]) { expect(paketZustand(id), id).toBe(3); expect(paketBuchbar(id), id).toBe(false); }
+    expect(Object.keys(PAKET_FREIGABEN).sort()).toEqual(["industrie", "klinik", "pflege", "sicherheit"]);
+    for (const id of PAKET_IDS) {
+      expect(paketZustand(id), id).toBe(5);
+      expect(paketBuchbar(id), id).toBe(true);
+      expect(paketZustand(id, BRANCHENMODULE, {}), `${id} bei {}`).toBe(3);
+      expect(paketBuchbar(id, BRANCHENMODULE, {}), `${id} buchbar bei {}`).toBe(false);
+    }
   });
 
   it("Fixture: sind alle zwölf Module „geplant“ (Stand vor 2026-12-02), stehen alle vier Pakete auf Zustand 1", () => {
@@ -131,15 +135,14 @@ describe("Preis > 0 € nur in Zustand 5 — Rechner und Summen", () => {
     }
   });
 
-  it("Rechner heute (Z5: industrie, pflege; Z3: sicherheit, klinik) und isolierte Gegenprobe mit {} (kein Paket wählbar)", () => {
+  it("Rechner heute (alle 4 Pakete Z5) und isolierte Gegenprobe mit {} (kein Paket wählbar)", () => {
     for (const a of paketeAngebot(BRANCHENMODULE, {})) expect(a, `${a.id} bei {}`).toMatchObject({ buchbar: false, aufpreis: null, zustand: 3 });
     for (const a of paketeAngebot()) {
-      const frei = a.id === "industrie" || a.id === "pflege";
-      expect(a, a.id).toMatchObject({ buchbar: frei, aufpreis: frei ? ZIELPREISE[a.id] : null, zustand: frei ? 5 : 3 });
+      expect(a, a.id).toMatchObject({ buchbar: true, aufpreis: ZIELPREISE[a.id], zustand: 5 });
     }
     for (const a of paketeAngebot(GEPLANT)) expect(a, a.id).toMatchObject({ buchbar: false, aufpreis: null, zustand: 1 });
     expect(buchbareAuswahl(["industrie", "pflege", "klinik", "sicherheit", "kern", "x"], BRANCHENMODULE, {})).toEqual([]);
-    expect(buchbareAuswahl(["industrie", "pflege", "klinik", "sicherheit", "kern", "x"])).toEqual(["industrie", "pflege"]);
+    expect(buchbareAuswahl(["industrie", "pflege", "klinik", "sicherheit", "kern", "x"])).toEqual(["industrie", "pflege", "klinik", "sicherheit"]);
     for (const s of STUFEN) {
       const mit = preisFuer(s, 1, [10], PAKET_IDS, BRANCHENMODULE, {});
       expect(mit.summePakete).toBe(0);
@@ -229,7 +232,8 @@ describe("Pilot: kostenlos, eingeschränkter Umfang, keine Rechnungspositionen",
     /* E-6 E6-2: ohne Offenes kein „eingeschränkter Umfang“; ab Zustand 3 Preis „nicht festgelegt“ statt „In Vorbereitung“. */
     expect(paketAnzeige("klinik", { pilot: true })).toMatch(/^Pilot – freigeschaltet, nicht berechnet: nutzbar: .*Bereitschaftsdienst.*; in Vorbereitung: nichts\.$/);
     expect(paketAnzeige("industrie", { pilot: true })).toMatch(/nutzbar: Anlagenbindung.*; in Vorbereitung: nichts/);
-    expect(paketAnzeige("sicherheit")).toBe("Zustand 3: technisch fertig, im Testbetrieb freischaltbar – fachliche Abnahme offen. Preis nicht festgelegt. Berechnung ausgesetzt, bis das Paket freigegeben ist.");
+    expect(paketAnzeige("sicherheit")).toBe("");
+    expect(paketAnzeige("sicherheit", { freigaben: {} })).toBe("Zustand 3: technisch fertig, im Testbetrieb freischaltbar – fachliche Abnahme offen. Preis nicht festgelegt. Berechnung ausgesetzt, bis das Paket freigegeben ist.");
     expect(paketAnzeige("industrie")).toBe("");
     expect(paketAnzeige("industrie", { freigaben: {} })).toBe("Zustand 3: technisch fertig, im Testbetrieb freischaltbar – fachliche Abnahme offen. Preis nicht festgelegt. Berechnung ausgesetzt, bis das Paket freigegeben ist.");
     expect(paketAnzeige("kern")).toBe("");
@@ -278,10 +282,11 @@ describe("Negativtests: der Client kann Zustand, Preis und Freigabe nicht setzen
   it("ein Betrieb mit mitgeschickten Zustands- und Preisfeldern ändert nichts an der Berechnung", () => {
     const m = { pakete: ["klinik"], zustand: 5, freigabe: "buchbar", aufpreis: 129,
       paketzustaende: { klinik: 5 }, preisgestaltung: { zustand: 5 } };
-    const k = paketkosten(m.pakete, 0);
+    const k = paketkosten(m.pakete, 0, BRANCHENMODULE, {});
     expect(k.summe).toBe(0);
     expect(k.nichtBerechnet.map((p) => p.id)).toEqual(["klinik"]);
-    expect(paketZustand("klinik")).toBe(3);
+    expect(paketZustand("klinik", BRANCHENMODULE, {})).toBe(3);
+    expect(paketZustand("klinik")).toBe(5);
     expect(paketZustand("klinik", GEPLANT)).toBe(1);
     /* Isolierte Gegenprobe mit {} auch für industrie: */
     const ki = paketkosten(["industrie"], 0, BRANCHENMODULE, {});
@@ -297,7 +302,7 @@ describe("Negativtests: der Client kann Zustand, Preis und Freigabe nicht setzen
 
   it("Betreiberfreigaben liegen nicht in Betriebsdaten und nicht in der Übermittlung (nur im Code)", () => {
     expect(Object.isFrozen(PAKET_FREIGABEN)).toBe(true);
-    expect(Object.keys(PAKET_FREIGABEN).sort()).toEqual(["industrie", "pflege"]);
+    expect(Object.keys(PAKET_FREIGABEN).sort()).toEqual(["industrie", "klinik", "pflege", "sicherheit"]);
     for (const f of Object.values(PAKET_FREIGABEN)) expect(Object.isFrozen(f)).toBe(true);
     const server = quelle("../server/lib/paketstand.mjs");
     expect(server).toMatch(/export const PAKET_FREIGABEN = Object\.freeze\(\{/);
@@ -306,7 +311,7 @@ describe("Negativtests: der Client kann Zustand, Preis und Freigabe nicht setzen
 
 describe("G10: Bestand bleibt erhalten", () => {
   it("ein gebuchtes Paket bleibt in der Auswahl und wird nicht gelöscht, bei {} nicht berechnet", () => {
-    const k = paketkosten(["sicherheit", "klinik"], 0);
+    const k = paketkosten(["sicherheit", "klinik"], 0, BRANCHENMODULE, {});
     expect(k.gewaehlt.map((p) => p.id).sort()).toEqual(["klinik", "sicherheit"]);
     expect(k.nichtBerechnet.map((p) => p.id).sort()).toEqual(["klinik", "sicherheit"]);
     expect(k.summe).toBe(0);
@@ -348,7 +353,7 @@ describe("Pfadliste: jede Stelle prüft den Zustand (Quelltext)", () => {
     expect(main).toMatch(/const paketHinweis = \(id\) => \(paketBuchbar\(id\)\s*\?\s*"– als Branchenpaket zubuchbar \(im Selbststart nicht automatisch gebucht\)"\s*:\s*"im Pilot nach Freischaltung durch den Betreiber"\);/);
     expect(main).toMatch(/\.map\(\(\[id, titel, text\]\) => \[id, titel, id === "sonstige" \? text : `\$\{text\} \$\{paketHinweis\(id\)\}`\]\);/);
     const [sich, pfl, kli, ind] = zeilen;
-    for (const [z, p, buchbar] of [[sich, "sicherheit", false], [pfl, "pflege", true], [kli, "klinik", false], [ind, "industrie", true]]) {
+    for (const [z, p, buchbar] of [[sich, "sicherheit", true], [pfl, "pflege", true], [kli, "klinik", true], [ind, "industrie", true]]) {
       expect(merkmaleInVorbereitung(p), p).toEqual([]);
       expect(paketBuchbar(p), p).toBe(buchbar);
       expect(z, p).not.toMatch(/in Vorbereitung/);

@@ -85,9 +85,10 @@ describe("Paketkosten aus der Preisquelle", () => {
     expect(k.enthalten).toEqual([]);
     expect(k.summe).toBe(ALT.pakete.pflege + ALT.pakete.klinik);
   });
-  it("ohne Freigabe (heute) und im Pilot: nichts berechnet", () => {
-    expect(paketkosten(["klinik"], 0).summe).toBe(0);
+  it("ohne Freigabe ({}) und im Pilot: nichts berechnet; mit echter Freigabe Z5: 129 €", () => {
+    expect(paketkosten(["klinik"], 0, BRANCHENMODULE, {}).summe).toBe(0);
     expect(paketkosten(["klinik"], 0, BRANCHENMODULE, FREI, true).summe).toBe(0);
+    expect(paketkosten(["klinik"], 0).summe).toBe(V.pakete.klinik);
   });
   it("Rechner: individuelles Angebot ab 16 Planern bzw. 9 zuschlagspflichtigen Zusatzstandorten, Summe trotzdem korrekt", () => {
     const e = stufeVon("enterprise");
