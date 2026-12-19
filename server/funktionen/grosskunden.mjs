@@ -1,0 +1,1386 @@
+import { randomBytes } from "node:crypto";
+import { getStore } from "../lib/ablage.mjs";
+import { arbeitssitzungLesen } from "../lib/arbeitssitzung.mjs";
+import { bestandLesenStreng, bestandKernLesenStreng } from "../lib/bestand.mjs";
+import { rollenSitzungOhneFaktor } from "../lib/betreiber-zweifaktor.mjs";
+import { sitzungBeenden, merkmalAus } from "../lib/sitzungen.mjs";
+import { fremdeKlaerraeume, KLAERRAEUME_MAX } from "../lib/klaerraeume.mjs";
+import { bremse, kennungPerson, herkunftErlaubt, zuVielAntwort, protokoll } from "../lib/schutz.mjs";
+import { zuTief, zuTiefRumpf } from "../lib/rumpftiefe.mjs";
+import { heuteBerlin } from "../lib/zeiterfassung.mjs";
+import {
+  AKTUELLE_PREISVERSION,
+  PREISVERSIONEN,
+  datumGueltig,
+  preisRechnen,
+  preisversion,
+} from "../lib/preise.mjs";
+
+/* ==========================================================================
+   GROSSKUNDENVERWALTUNG, PREISLISTE, ANGEBOTSRECHNER, ANGEBOTE & WIEDERVORLAGEN
+
+   Nur für den Betreiber (401 ohne gültige Sitzung, 403 für Nicht-Betreiber,
+   Demo, Sicherung, Intelligence-Zugang oder Platzhalter; zweiter Faktor wird
+   wie in anderen Betreiberfunktionen durchgesetzt).
+
+   Schwellenwerte (streng größer als):
+     > 500 aktive Mitarbeitende   ODER   > 4 Standorte
+
+   Preiskalkulation nutzt ausschließlich server/lib/preise.mjs als gemeinsame
+   Basisquelle (inkl. Doppelberechnungsschutz klinik -> pflege). Individuelle
+   Großkundenkonditionen/Positionen und Nachlässe pflegt der Betreiber selbst;
+   es werden keine fehlenden Zahlen erfunden.
+
+   Wege:
+     GET    /api/grosskunden                Übersicht, Grenzhinweise, KPIs, Mandate
+     POST   /api/grosskunden/status         Bearbeitungsstatus & Notiz je Mandant
+     GET    /api/grosskunden/preisliste     Großkundenpreisliste + Versionsverlauf
+     POST   /api/grosskunden/preisliste     Neue Position anlegen
+     PUT    /api/grosskunden/preisliste     Bestehende Position aktualisieren
+     DELETE /api/grosskunden/preisliste     Position entfernen (Query ?id= oder Body)
+     POST   /api/grosskunden/rechner        Unverbindliche Live-Angebotsberechnung
+     GET    /api/grosskunden/angebote       Liste der Angebote (optional ?id=)
+     POST   /api/grosskunden/angebote       Neues Angebot (Status: entwurf) anlegen
+     PUT    /api/grosskunden/angebote       Entwurf bearbeiten oder Statusübergang
+     GET    /api/grosskunden/angebote/druck Sichere, HTML-escaped Druckvorschau
+     GET    /api/grosskunden/wiedervorlagen Aufgaben inkl. Überfällig-Erkennung
+     POST   /api/grosskunden/wiedervorlagen Neue Wiedervorlage anlegen
+     PUT    /api/grosskunden/wiedervorlagen Wiedervorlage bearbeiten / erledigen
+     DELETE /api/grosskunden/wiedervorlagen Wiedervorlage löschen (Query ?id= oder Body)
+   ========================================================================== */
+
+export const GROSSKUNDE_MA_SCHWELLE = 500;
+export const GROSSKUNDE_STANDORT_SCHWELLE = 4;
+
+export const GROSSKUNDE_STATUS = Object.freeze([
+  "neu",
+  "in_bearbeitung",
+  "angebot_erstellt",
+  "abgeschlossen",
+]);
+
+export const PREISLISTE_KATEGORIEN = Object.freeze([
+  "staffel",
+  "standort",
+  "planer",
+  "paket",
+  "pauschale",
+  "sonstiges",
+]);
+
+export const ANGEBOT_STATUS = Object.freeze([
+  "entwurf",
+  "gesendet",
+  "angenommen",
+  "abgelehnt",
+  "abgelaufen",
+]);
+
+export const ANGEBOT_UEBERGAENGE = Object.freeze({
+  entwurf: Object.freeze(["gesendet", "abgelaufen"]),
+  gesendet: Object.freeze(["angenommen", "abgelehnt", "abgelaufen"]),
+  angenommen: Object.freeze([]),
+  abgelehnt: Object.freeze([]),
+  abgelaufen: Object.freeze(["entwurf"]),
+});
+
+export const WIEDERVORLAGE_PRIORITAETEN = Object.freeze([
+  "niedrig",
+  "normal",
+  "hoch",
+]);
+
+const SCHLUESSEL_STATUS = "grosskunden:status";
+const SCHLUESSEL_PREISLISTE = "grosskunden:preisliste";
+const SCHLUESSEL_ANGEBOTE = "grosskunden:angebote";
+const SCHLUESSEL_WIEDERVORLAGEN = "grosskunden:wiedervorlagen";
+const LOESCHMARKE = "loeschung:";
+
+const STANDARD_UST_PROZENT = 19;
+const MAX_LISTEN_LAENGE = 500;
+const MAX_VERLAUF_LAENGE = 200;
+const MAX_BETRAG = 10_000_000;
+const MAX_MENGE = 100_000;
+const MAX_PLANER = 10_000;
+const MAX_STANDORTE = 5_000;
+
+export const config = {
+  path: [
+    "/api/grosskunden",
+    "/api/grosskunden/status",
+    "/api/grosskunden/preisliste",
+    "/api/grosskunden/rechner",
+    "/api/grosskunden/angebote",
+    "/api/grosskunden/angebote/druck",
+    "/api/grosskunden/wiedervorlagen",
+  ],
+};
+
+const store = () => getStore({ name: "centric", consistency: "strong" });
+
+const runde = (x) => Math.round((Number(x) || 0) * 100) / 100;
+
+const neueId = (praefix) =>
+  `${praefix}_${Date.now().toString(36)}_${randomBytes(4).toString("hex")}`;
+
+const antwort = (daten, status = 200) =>
+  new Response(JSON.stringify(daten), {
+    status,
+    headers: {
+      "content-type": "application/json; charset=utf-8",
+      "cache-control": "no-store",
+      "x-content-type-options": "nosniff",
+    },
+  });
+
+const fehler = (status, code, text) => antwort({ fehler: text, code }, status);
+
+const saubererText = (v, max, { erlaubtLeer = true } = {}) => {
+  if (v === undefined || v === null) return erlaubtLeer ? "" : null;
+  if (typeof v !== "string") return null;
+  const t = v.trim();
+  if (!erlaubtLeer && !t) return null;
+  if (t.length > max) return null;
+  return t;
+};
+
+/** Escaped jeden dynamischen Text für HTML-Ausgabe (XSS-Schutz). */
+export function htmlEscape(wert) {
+  return String(wert ?? "")
+    .replaceAll("&", "&amp;")
+    .replaceAll("<", "&lt;")
+    .replaceAll(">", "&gt;")
+    .replaceAll('"', "&quot;")
+    .replaceAll("'", "&#39;");
+}
+
+/** Zählt aktive Personen analog zu personengueltig.mjs (ohne Namen zu lesen). */
+export function aktivePersonenAnzahl(mandant, heute) {
+  if (!mandant || !Array.isArray(mandant.personen)) return 0;
+  let anzahl = 0;
+  for (const p of mandant.personen) {
+    if (!p || typeof p !== "object") continue;
+    if (p.anonym) continue;
+    if (p.status !== undefined && p.status !== null && p.status !== "aktiv") continue;
+    if (p.austritt && String(p.austritt) < heute) continue;
+    anzahl++;
+  }
+  return anzahl;
+}
+
+/** Zählt eigenständige Standorte eines Mandanten. */
+export function standorteAnzahl(mandant) {
+  if (!mandant || !Array.isArray(mandant.standorte)) return 0;
+  return mandant.standorte.filter((x) => x && typeof x === "object").length;
+}
+
+/** Zählt aktive Planer-Zugänge eines Mandanten. */
+function aktivePlanerAnzahl(mandant, heute) {
+  if (!mandant || !Array.isArray(mandant.personen)) return 0;
+  let anzahl = 0;
+  for (const p of mandant.personen) {
+    if (!p || typeof p !== "object") continue;
+    if (p.anonym) continue;
+    if (p.status !== undefined && p.status !== null && p.status !== "aktiv") continue;
+    if (p.austritt && String(p.austritt) < heute) continue;
+    if (p.rolle === "planer") anzahl++;
+  }
+  return anzahl;
+}
+
+/**
+ * Prüft Schwellenwerte für einen Mandanten (streng größer als):
+ * > GROSSKUNDE_MA_SCHWELLE (500) aktive MA ODER > GROSSKUNDE_STANDORT_SCHWELLE (4) Standorte.
+ */
+export function mandantGrenzpruefung(mandant, heute) {
+  const aktiveMa = aktivePersonenAnzahl(mandant, heute);
+  const standorte = standorteAnzahl(mandant);
+  const maUeberschritten = aktiveMa > GROSSKUNDE_MA_SCHWELLE;
+  const standorteUeberschritten = standorte > GROSSKUNDE_STANDORT_SCHWELLE;
+  /** @type {string[]} */
+  const gruende = [];
+  if (maUeberschritten) {
+    gruende.push(
+      `Mehr als ${GROSSKUNDE_MA_SCHWELLE} aktive Mitarbeitende (${aktiveMa})`
+    );
+  }
+  if (standorteUeberschritten) {
+    gruende.push(
+      `Mehr als ${GROSSKUNDE_STANDORT_SCHWELLE} Standorte (${standorte})`
+    );
+  }
+  return {
+    aktiveMa,
+    standorte,
+    planer: aktivePlanerAnzahl(mandant, heute),
+    maUeberschritten,
+    standorteUeberschritten,
+    schwellenUeberschritten: maUeberschritten || standorteUeberschritten,
+    gruende,
+  };
+}
+
+const mandantSchluessel = (raum, mandantId) => `${String(raum || "")}::${String(mandantId || "")}`;
+
+async function jsonLesen(s, schluessel, vorgabe) {
+  const wert = await s.get(schluessel, { type: "json" }).catch(() => null);
+  return wert && typeof wert === "object" ? wert : vorgabe;
+}
+
+function zeitstempel() {
+  return new Date().toISOString();
+}
+
+function betreiberKennung(sitzung) {
+  const k = kennungPerson(sitzung);
+  return typeof k === "string" && k ? k : "betreiber";
+}
+
+function audit(sitzung, pfad, ausgang, aktion, mandantId = null, zusatzInfo = "") {
+  const detail = zusatzInfo ? `grosskunde:${aktion}:${zusatzInfo}` : `grosskunde:${aktion}`;
+  return protokoll("schreiben", kennungPerson(sitzung), ausgang, detail, {
+    rolle: "betreiber",
+    weg: pfad,
+    ...(mandantId ? { mandantId: String(mandantId).slice(0, 80) } : {}),
+  });
+}
+
+function preislisteDatenNormalisieren(roh) {
+  const items = Array.isArray(roh && roh.items) ? roh.items : [];
+  const versionen = Array.isArray(roh && roh.versionen) ? roh.versionen : [];
+  return { items, versionen };
+}
+
+function angeboteDatenNormalisieren(roh, jahr) {
+  const items = Array.isArray(roh && roh.items) ? roh.items : [];
+  const laufendeNr = Number.isInteger(roh && roh.laufendeNr) && roh.laufendeNr >= 0 ? roh.laufendeNr : 0;
+  const gespeichertesJahr = Number.isInteger(roh && roh.jahr) ? roh.jahr : jahr;
+  return { laufendeNr, jahr: gespeichertesJahr, items };
+}
+
+function wiedervorlagenDatenNormalisieren(roh) {
+  const items = Array.isArray(roh && roh.items) ? roh.items : [];
+  return { items };
+}
+
+function naechsteAngebotsnummer(daten, jahr) {
+  const nr = daten.jahr === jahr ? daten.laufendeNr + 1 : 1;
+  return {
+    jahr,
+    laufendeNr: nr,
+    nummer: `ANG-${jahr}-${String(nr).padStart(4, "0")}`,
+  };
+}
+
+function zahlPruefen(wert, { min = 0, max = MAX_BETRAG, ganzzahl = false } = {}) {
+  const n = Number(wert);
+  if (!Number.isFinite(n)) return null;
+  if (ganzzahl && !Number.isInteger(n)) return null;
+  if (n < min || n > max) return null;
+  return ganzzahl ? n : runde(n);
+}
+
+/**
+ * Validiert und normiert eine Konfiguration für den Angebotsrechner und
+ * speicherbare Angebote.
+ */
+function konfigurationPruefen(eingabe, preislisteItems = []) {
+  if (!eingabe || typeof eingabe !== "object" || Array.isArray(eingabe)) {
+    return { ok: false, fehler: "Die Angebotskonfiguration fehlt oder ist ungültig." };
+  }
+  const versionId =
+    eingabe.preisversion !== undefined && eingabe.preisversion !== null && eingabe.preisversion !== ""
+      ? String(eingabe.preisversion)
+      : AKTUELLE_PREISVERSION;
+  if (!Object.hasOwn(PREISVERSIONEN, versionId)) {
+    return { ok: false, fehler: `Unbekannte Preisversion: ${versionId}.` };
+  }
+  const v = preisversion(versionId);
+  const tarif = typeof eingabe.tarif === "string" ? eingabe.tarif : "";
+  if (!v.tarife.some((t) => t.id === tarif)) {
+    return { ok: false, fehler: `Unbekannter Tarif für Version ${versionId}.` };
+  }
+  const planer = zahlPruefen(eingabe.planer ?? 1, { min: 0, max: MAX_PLANER, ganzzahl: true });
+  if (planer === null) {
+    return { ok: false, fehler: `Planer-Anzahl muss eine ganze Zahl zwischen 0 und ${MAX_PLANER} sein.` };
+  }
+  const standorteRoh = Array.isArray(eingabe.standortPersonen) ? eingabe.standortPersonen : [];
+  if (standorteRoh.length > MAX_STANDORTE) {
+    return { ok: false, fehler: `Maximal ${MAX_STANDORTE} Standorte erlaubt.` };
+  }
+  /** @type {number[]} */
+  const standortPersonen = [];
+  for (const sp of standorteRoh) {
+    const n = zahlPruefen(sp, { min: 0, max: 100_000, ganzzahl: true });
+    if (n === null) {
+      return { ok: false, fehler: "Jede Standortgröße muss eine ganze Zahl ≥ 0 sein." };
+    }
+    standortPersonen.push(n);
+  }
+
+  const paketeRoh = Array.isArray(eingabe.pakete) ? eingabe.pakete : [];
+  /** @type {string[]} */
+  const pakete = [];
+  for (const p of paketeRoh) {
+    if (typeof p !== "string" || !Object.hasOwn(v.pakete, p)) {
+      return { ok: false, fehler: `Unbekanntes Branchenpaket: ${String(p)}.` };
+    }
+    if (!pakete.includes(p)) pakete.push(p);
+  }
+
+  let inklusivPaket = null;
+  if (eingabe.inklusivPaket !== undefined && eingabe.inklusivPaket !== null && eingabe.inklusivPaket !== "") {
+    if (typeof eingabe.inklusivPaket !== "string" || !Object.hasOwn(v.pakete, eingabe.inklusivPaket)) {
+      return { ok: false, fehler: "Ungültiges Inklusivpaket." };
+    }
+    inklusivPaket = eingabe.inklusivPaket;
+  }
+
+  let intelligence = null;
+  if (eingabe.intelligence !== undefined && eingabe.intelligence !== null && eingabe.intelligence !== "") {
+    if (typeof eingabe.intelligence !== "string" || !v.intelligence.some((x) => x.id === eingabe.intelligence)) {
+      return { ok: false, fehler: "Unbekannter Intelligence-Tarif." };
+    }
+    intelligence = eingabe.intelligence;
+  }
+
+  const creditPakete = zahlPruefen(eingabe.creditPakete ?? 0, { min: 0, max: 1000, ganzzahl: true });
+  if (creditPakete === null) {
+    return { ok: false, fehler: "Anzahl der Credit-Zusatzpakete ist ungültig." };
+  }
+  if (creditPakete > 0 && !intelligence) {
+    return { ok: false, fehler: "Zusatzcredits sind nur mit einem Intelligence-Tarif buchbar." };
+  }
+
+  const zahlweise = eingabe.zahlweise === "jahr" ? "jahr" : "monat";
+  const individuellerRabattProzent = zahlPruefen(eingabe.individuellerRabattProzent ?? 0, {
+    min: 0,
+    max: 100,
+    ganzzahl: false,
+  });
+  if (individuellerRabattProzent === null) {
+    return { ok: false, fehler: "Individueller Rabatt muss zwischen 0 % und 100 % liegen." };
+  }
+
+  const umsatzsteuerProzent = zahlPruefen(eingabe.umsatzsteuerProzent ?? STANDARD_UST_PROZENT, {
+    min: 0,
+    max: 30,
+    ganzzahl: false,
+  });
+  if (umsatzsteuerProzent === null) {
+    return { ok: false, fehler: "Umsatzsteuersatz muss zwischen 0 % und 30 % liegen." };
+  }
+
+  const posRoh = Array.isArray(eingabe.positionen) ? eingabe.positionen : [];
+  if (posRoh.length > 100) {
+    return { ok: false, fehler: "Maximal 100 individuelle Positionen je Angebot erlaubt." };
+  }
+  const preislisteMap = new Map(preislisteItems.map((it) => [it.id, it]));
+  /** @type {Array<{ preislisteId: string|null, bezeichnung: string, einheit: string, menge: number, einzelpreis: number, rabattfaehig: boolean }>} */
+  const positionen = [];
+  for (const raw of posRoh) {
+    if (!raw || typeof raw !== "object" || Array.isArray(raw)) {
+      return { ok: false, fehler: "Eine individuelle Position ist ungültig." };
+    }
+    const preislisteId =
+      typeof raw.preislisteId === "string" && raw.preislisteId.trim() ? raw.preislisteId.trim() : null;
+    const vorlage = preislisteId ? preislisteMap.get(preislisteId) : null;
+    const bezeichnung = saubererText(raw.bezeichnung ?? (vorlage && vorlage.name), 160, { erlaubtLeer: false });
+    if (!bezeichnung) {
+      return { ok: false, fehler: "Jede individuelle Position benötigt eine Bezeichnung (1–160 Zeichen)." };
+    }
+    const einheit = saubererText(raw.einheit ?? (vorlage && vorlage.einheit) ?? "Monat", 40, { erlaubtLeer: true }) ?? "Monat";
+    const menge = zahlPruefen(raw.menge ?? 1, { min: 0.01, max: MAX_MENGE });
+    if (menge === null) {
+      return { ok: false, fehler: `Menge für "${bezeichnung}" muss zwischen 0,01 und ${MAX_MENGE} liegen.` };
+    }
+    const einzelpreis = zahlPruefen(raw.einzelpreis ?? (vorlage && vorlage.preis), { min: 0, max: MAX_BETRAG });
+    if (einzelpreis === null) {
+      return { ok: false, fehler: `Einzelpreis für "${bezeichnung}" ist ungültig (≥ 0).` };
+    }
+    const rabattfaehig = raw.rabattfaehig !== undefined ? Boolean(raw.rabattfaehig) : true;
+    positionen.push({ preislisteId, bezeichnung, einheit, menge, einzelpreis, rabattfaehig });
+  }
+
+  return {
+    ok: true,
+    konfiguration: {
+      preisversion: versionId,
+      tarif,
+      planer,
+      standortPersonen,
+      pakete,
+      inklusivPaket,
+      intelligence,
+      creditPakete,
+      zahlweise,
+      individuellerRabattProzent,
+      umsatzsteuerProzent,
+      positionen,
+    },
+  };
+}
+
+/**
+ * Berechnet ein individuelles Angebot über server/lib/preise.mjs (eine gemeinsame Quelle,
+ * keine Doppelberechnung klinik -> pflege, nicht kumulierbare Rabatte) plus explizite
+ * Großkunden-Sonderpositionen.
+ */
+export function angebotRechnen(konfiguration, preislisteItems = []) {
+  const geprueft = konfigurationPruefen(konfiguration, preislisteItems);
+  if (!geprueft.ok) return geprueft;
+  const k = geprueft.konfiguration;
+
+  const standard = preisRechnen(k.preisversion, {
+    tarif: k.tarif,
+    planer: k.planer,
+    standortPersonen: k.standortPersonen,
+    pakete: k.pakete,
+    inklusivPaket: k.inklusivPaket || undefined,
+    intelligence: k.intelligence,
+    creditPakete: k.creditPakete,
+    zahlweise: k.zahlweise,
+    individuellerRabattProzent: k.individuellerRabattProzent,
+  });
+
+  const v = preisversion(k.preisversion);
+  const doppelberechnungSchutz = [];
+  for (const p of standard.posten) {
+    if (p.art === "paket" && typeof p.status === "string" && p.status.includes("enthalten")) {
+      const quelle = (v.paketEnthaelt && Object.keys(v.paketEnthaelt).find((g) => k.pakete.includes(g) && (v.paketEnthaelt[g] || []).includes(p.id))) || null;
+      doppelberechnungSchutz.push({
+        paket: p.id,
+        enthaltenIn: quelle || "klinik",
+        ersparnis: p.preis,
+      });
+    }
+  }
+
+  const sonderPosten = k.positionen.map((pos) => ({
+    art: "sonderposition",
+    preislisteId: pos.preislisteId,
+    text: pos.bezeichnung,
+    einheit: pos.einheit,
+    menge: pos.menge,
+    einzel: pos.einzelpreis,
+    rabattfaehig: pos.rabattfaehig,
+    betrag: runde(pos.menge * pos.einzelpreis),
+  }));
+
+  const sonderSumme = runde(sonderPosten.reduce((a, p) => a + p.betrag, 0));
+  const sonderRabattBasis = runde(
+    sonderPosten.filter((p) => p.rabattfaehig).reduce((a, p) => a + p.betrag, 0)
+  );
+  const zwischensumme = runde(standard.zwischensumme + sonderSumme);
+
+  let rabatt = null;
+  if (standard.rabatt && standard.rabatt.prozent > 0) {
+    const basis = runde(standard.rabatt.basis + sonderRabattBasis);
+    rabatt = {
+      art: standard.rabatt.art,
+      prozent: standard.rabatt.prozent,
+      basis,
+      betrag: runde((basis * standard.rabatt.prozent) / 100),
+      hinweis: "Rabatte werden nicht kumuliert — es gilt der höchste Rabattsatz.",
+    };
+  }
+
+  const gesamtNetto = runde(Math.max(0, zwischensumme - (rabatt ? rabatt.betrag : 0)));
+  const steuerBetrag = runde((gesamtNetto * k.umsatzsteuerProzent) / 100);
+  const gesamtBrutto = runde(gesamtNetto + steuerBetrag);
+  const jahreswertNetto = runde(gesamtNetto * 12);
+  const jahreswertBrutto = runde(gesamtBrutto * 12);
+
+  return {
+    ok: true,
+    konfiguration: k,
+    berechnung: {
+      preisversion: k.preisversion,
+      tarif: k.tarif,
+      standardPosten: standard.posten,
+      sonderPosten,
+      doppelberechnungSchutz,
+      standardZwischensumme: standard.zwischensumme,
+      sonderSumme,
+      zwischensumme,
+      rabatt,
+      festbetrag: standard.festbetrag,
+      umsatzsteuerProzent: k.umsatzsteuerProzent,
+      steuerBetrag,
+      gesamtNetto,
+      gesamtBrutto,
+      jahreswertNetto,
+      jahreswertBrutto,
+      individuellesAngebotEmpfohlen: standard.individuellesAngebot,
+      quelleHinweis: `Grundpreise aus server/lib/preise.mjs (Version ${k.preisversion}); individuelle Großkundenkonditionen werden vom Betreiber gepflegt.`,
+    },
+  };
+}
+
+/** Formatiert EUR-Beträge sicher für die Druckvorschau. */
+function eurDruck(betrag) {
+  return `${Number(betrag || 0).toLocaleString("de-DE", {
+    minimumFractionDigits: 2,
+    maximumFractionDigits: 2,
+  })} €`;
+}
+
+/**
+ * Erzeugt ein eigenständiges, druckbares HTML-Angebot mit vollständigem XSS-Escape
+ * für alle dynamischen Felder.
+ */
+export function angebotHtmlRendern(angebot) {
+  const b = angebot.berechnung || {};
+  const k = angebot.konfiguration || {};
+  const standardZeilen = (Array.isArray(b.standardPosten) ? b.standardPosten : [])
+    .map((p) => {
+      const zusatz = p.status && p.status !== "berechnet" ? ` (${p.status})` : p.menge ? ` × ${p.menge}` : "";
+      const bezeichnung = p.text || (p.art === "paket" ? `Branchenpaket ${p.id}` : p.art);
+      return `<tr>
+        <td>${htmlEscape(bezeichnung + zusatz)}</td>
+        <td class="num">${htmlEscape(p.menge ?? 1)}</td>
+        <td class="num">${htmlEscape(eurDruck(p.betrag))}</td>
+      </tr>`;
+    })
+    .join("");
+
+  const sonderZeilen = (Array.isArray(b.sonderPosten) ? b.sonderPosten : [])
+    .map(
+      (p) => `<tr>
+        <td>${htmlEscape(p.text)}${p.rabattfaehig ? "" : ' <span class="muted">(nicht rabattfähig)</span>'}</td>
+        <td class="num">${htmlEscape(`${p.menge} ${p.einheit || ""}`.trim())}</td>
+        <td class="num">${htmlEscape(eurDruck(p.betrag))}</td>
+      </tr>`
+    )
+    .join("");
+
+  const doppelHinweis =
+    Array.isArray(b.doppelberechnungSchutz) && b.doppelberechnungSchutz.length > 0
+      ? `<p class="hinweis">Doppelberechnungsschutz aktiv: ${b.doppelberechnungSchutz
+          .map(
+            (d) =>
+              `${htmlEscape(d.paket)} ist in ${htmlEscape(d.enthaltenIn)} enthalten (${htmlEscape(eurDruck(d.ersparnis))} Ersparnis)`
+          )
+          .join("; ")}.</p>`
+      : "";
+
+  const rabattZeile =
+    b.rabatt && b.rabatt.betrag > 0
+      ? `<tr>
+          <td>Rabatt (${htmlEscape(b.rabatt.art)}, ${htmlEscape(b.rabatt.prozent)} % auf ${htmlEscape(eurDruck(b.rabatt.basis))})</td>
+          <td class="num"></td>
+          <td class="num">−${htmlEscape(eurDruck(b.rabatt.betrag))}</td>
+        </tr>`
+      : "";
+
+  const notizBlock = angebot.notiz
+    ? `<section class="box"><h2>Hinweise &amp; Konditionen</h2><p style="white-space:pre-wrap">${htmlEscape(angebot.notiz)}</p></section>`
+    : "";
+
+  const verlaufZeilen = (Array.isArray(angebot.verlauf) ? angebot.verlauf : [])
+    .map(
+      (v) =>
+        `<li>v${htmlEscape(v.version)} · ${htmlEscape(String(v.zeit || "").slice(0, 10))} · ${htmlEscape(v.aktion)} (${htmlEscape(v.status)}) — ${htmlEscape(eurDruck(v.gesamtNetto))} netto</li>`
+    )
+    .join("");
+
+  return `<!doctype html>
+<html lang="de">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Angebot ${htmlEscape(angebot.nummer)} — ${htmlEscape(angebot.mandantName)}</title>
+  <style>
+    * { box-sizing: border-box; }
+    body { font-family: system-ui, -apple-system, sans-serif; margin: 0; padding: 32px; color: #16181d; background: #ffffff; line-height: 1.5; }
+    .blatt { max-width: 820px; margin: 0 auto; }
+    header { display: flex; justify-content: space-between; align-items: flex-start; gap: 24px; border-bottom: 2px solid #16181d; padding-bottom: 18px; margin-bottom: 24px; }
+    h1 { font-size: 24px; margin: 0 0 4px; }
+    h2 { font-size: 14px; text-transform: uppercase; letter-spacing: .06em; color: #4b5563; margin: 24px 0 10px; }
+    .meta { font-size: 13px; color: #4b5563; text-align: right; }
+    .badge { display: inline-block; padding: 3px 10px; border: 1px solid #9ca3af; border-radius: 999px; font-size: 12px; font-weight: 600; margin-top: 6px; }
+    table { width: 100%; border-collapse: collapse; margin-top: 8px; }
+    th, td { text-align: left; padding: 9px 10px; border-bottom: 1px solid #e5e7eb; font-size: 13.5px; }
+    th { font-size: 12px; text-transform: uppercase; letter-spacing: .04em; color: #4b5563; }
+    .num { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
+    .summe td { font-weight: 700; font-size: 15px; border-top: 2px solid #16181d; border-bottom: none; }
+    .muted { color: #6b7280; font-size: 12px; }
+    .hinweis { font-size: 12.5px; color: #374151; background: #f3f4f6; padding: 10px 14px; border-radius: 6px; margin-top: 12px; }
+    .box { margin-top: 20px; padding: 14px 16px; border: 1px solid #e5e7eb; border-radius: 6px; }
+    ul { margin: 8px 0 0; padding-left: 18px; font-size: 12.5px; color: #4b5563; }
+    footer { margin-top: 32px; padding-top: 12px; border-top: 1px solid #e5e7eb; font-size: 12px; color: #6b7280; }
+    @media print { body { padding: 0; } .noprint { display: none; } }
+  </style>
+</head>
+<body>
+  <div class="blatt">
+    <header>
+      <div>
+        <h1>Individuelles Angebot</h1>
+        <div><strong>${htmlEscape(angebot.titel)}</strong></div>
+        <div class="muted">Mandant: ${htmlEscape(angebot.mandantName)}</div>
+        <span class="badge">Status: ${htmlEscape(angebot.status)}</span>
+      </div>
+      <div class="meta">
+        <div><strong>${htmlEscape(angebot.nummer)}</strong> (Version ${htmlEscape(angebot.version)})</div>
+        <div>Preisversion: ${htmlEscape(k.preisversion || b.preisversion)}</div>
+        <div>Erstellt am: ${htmlEscape(String(angebot.erstelltAm || "").slice(0, 10))}</div>
+        <div>Gültig bis: ${htmlEscape(angebot.gueltigBis)}</div>
+        <div>Zahlweise: ${htmlEscape(k.zahlweise === "jahr" ? "Jahresvorauszahlung" : "monatlich")}</div>
+      </div>
+    </header>
+
+    <h2>Leistungsübersicht (monatlich)</h2>
+    <table>
+      <thead>
+        <tr><th>Position</th><th class="num">Menge</th><th class="num">Betrag netto</th></tr>
+      </thead>
+      <tbody>
+        ${standardZeilen}
+        ${sonderZeilen}
+        <tr>
+          <td>Zwischensumme netto</td>
+          <td class="num"></td>
+          <td class="num">${htmlEscape(eurDruck(b.zwischensumme))}</td>
+        </tr>
+        ${rabattZeile}
+        <tr>
+          <td>Umsatzsteuer (${htmlEscape(b.umsatzsteuerProzent ?? STANDARD_UST_PROZENT)} %)</td>
+          <td class="num"></td>
+          <td class="num">${htmlEscape(eurDruck(b.steuerBetrag))}</td>
+        </tr>
+        <tr class="summe">
+          <td>Monatspreis netto / brutto</td>
+          <td class="num">${htmlEscape(eurDruck(b.gesamtNetto))}</td>
+          <td class="num">${htmlEscape(eurDruck(b.gesamtBrutto))}</td>
+        </tr>
+        <tr>
+          <td class="muted">Jahreswert (12 Monate, netto / brutto)</td>
+          <td class="num muted">${htmlEscape(eurDruck(b.jahreswertNetto))}</td>
+          <td class="num muted">${htmlEscape(eurDruck(b.jahreswertBrutto))}</td>
+        </tr>
+      </tbody>
+    </table>
+
+    ${doppelHinweis}
+    ${notizBlock}
+
+    ${verlaufZeilen ? `<h2>Versionsverlauf</h2><ul>${verlaufZeilen}</ul>` : ""}
+
+    <footer>
+      <div>${htmlEscape(b.quelleHinweis || "")}</div>
+      <div>Alle Beträge in Euro. Es werden keine automatischen Buchungen ausgelöst.</div>
+    </footer>
+  </div>
+</body>
+</html>`;
+}
+
+/**
+ * Liest alle Mandate (eigener Raum + fremde Räume aus selbststarts) datensparsam
+ * ohne Personennamen oder E-Mails — ausschließlich Kennzahlen & Schwellenstatus.
+ */
+async function mandantenUebersichtLesen(s, eigenRaum, heute, statusMap) {
+  /** @type {Array<any>} */
+  const alleMandanten = [];
+  /** @type {Array<any>} */
+  const nichtPruefbar = [];
+
+  const raeume = [{ raum: eigenRaum, fremd: false, listenName: "" }];
+  try {
+    const fremde = await fremdeKlaerraeume(s, eigenRaum);
+    for (const r of fremde.slice(0, KLAERRAEUME_MAX)) {
+      raeume.push({ raum: r.raum, fremd: true, listenName: r.name });
+    }
+    if (fremde.length > KLAERRAEUME_MAX) {
+      nichtPruefbar.push({ grund: `Weitere ${fremde.length - KLAERRAEUME_MAX} Räume nicht geprüft.` });
+    }
+  } catch {
+    nichtPruefbar.push({ grund: "Liste eigener Räume (Selbststarts) derzeit nicht lesbar." });
+  }
+
+  for (const r of raeume) {
+    try {
+      if (r.fremd && (await s.get(`${LOESCHMARKE}${r.raum}`, { type: "json" })) != null) continue;
+      const gelesen = r.fremd
+        ? await bestandKernLesenStreng(s, r.raum)
+        : await bestandLesenStreng(s, r.raum);
+      const bestand = gelesen && gelesen.bestand && Array.isArray(gelesen.bestand.mandanten)
+        ? gelesen.bestand
+        : null;
+      if (!bestand) continue;
+
+      for (const m of bestand.mandanten) {
+        if (!m || typeof m !== "object" || typeof m.id !== "string") continue;
+        const grenz = mandantGrenzpruefung(m, heute);
+        const key = mandantSchluessel(r.raum, m.id);
+        const statusEintrag = statusMap[key] || statusMap[m.id] || null;
+        const status = statusEintrag && GROSSKUNDE_STATUS.includes(statusEintrag.status)
+          ? statusEintrag.status
+          : "neu";
+        const name = r.fremd
+          ? (r.listenName || m.id)
+          : (typeof m.name === "string" && m.name.trim() ? m.name.trim() : m.id);
+
+        alleMandanten.push({
+          key,
+          id: m.id,
+          raum: r.raum,
+          fremd: r.fremd,
+          name,
+          branche: typeof m.branche === "string" ? m.branche : "",
+          tarif: typeof m.tarif === "string" ? m.tarif : "basis",
+          pakete: Array.isArray(m.pakete) ? m.pakete.filter((x) => typeof x === "string") : [],
+          standortPersonen: Array.isArray(m.standorte)
+            ? m.standorte.filter((x) => x && typeof x === "object").map((st) => Math.max(0, Number(st.personen) || 0))
+            : [],
+          ...grenz,
+          grosskundeStatus: status,
+          notiz: statusEintrag && typeof statusEintrag.notiz === "string" ? statusEintrag.notiz : "",
+          aktualisiertAm: statusEintrag ? statusEintrag.aktualisiertAm || null : null,
+        });
+      }
+    } catch {
+      nichtPruefbar.push({
+        ...(r.fremd ? { raum: r.raum } : { eigen: true }),
+        grund: "Raum derzeit nicht lesbar.",
+      });
+    }
+  }
+
+  return { alleMandanten, nichtPruefbar };
+}
+
+async function idAusAnfrage(req, rumpf) {
+  const url = new URL(req.url);
+  const ausQuery = url.searchParams.get("id");
+  if (ausQuery && ausQuery.trim()) return ausQuery.trim();
+  if (rumpf && typeof rumpf.id === "string" && rumpf.id.trim()) return rumpf.id.trim();
+  return null;
+}
+
+async function rumpfLesen(req) {
+  const r = await req.json().catch(() => null);
+  if (zuTief(r)) return { fehlerAntwort: antwort(zuTiefRumpf(), 400) };
+  if (!r || typeof r !== "object" || Array.isArray(r)) {
+    return { fehlerAntwort: fehler(400, "RUMPF_UNGUELTIG", "Die Anfrage enthält kein gültiges JSON-Objekt.") };
+  }
+  return { daten: r };
+}
+
+export default async function grosskundenBehandeln(req) {
+  const url = new URL(req.url);
+  const pfad = url.pathname.replace(/\/+$/, "");
+  const methode = (req.method || "GET").toUpperCase();
+
+  if (methode !== "GET" && methode !== "POST" && methode !== "PUT" && methode !== "DELETE") {
+    return new Response(null, { status: 405, headers: { allow: "GET, POST, PUT, DELETE" } });
+  }
+  if (methode !== "GET" && !herkunftErlaubt(req)) {
+    return fehler(403, "HERKUNFT", "Diese Anfrage kommt nicht von der Anwendung.");
+  }
+
+  try {
+    const s = store();
+    const sitzungErg = await arbeitssitzungLesen(req, { store: s });
+    const sitzung = sitzungErg && sitzungErg.sitzung;
+    if (!sitzung) return fehler(401, "NICHT_ANGEMELDET", "Nicht angemeldet.");
+
+    const istBetreiber =
+      sitzung.rolle === "betreiber" &&
+      sitzung.demo !== true &&
+      sitzung.nurSicherung !== true &&
+      sitzung.intelligence !== true &&
+      sitzung.platzhalter !== true;
+    if (!istBetreiber) return fehler(403, "KEINE_BERECHTIGUNG", "Nur für den Betreiber.");
+
+    if (rollenSitzungOhneFaktor(sitzung, "betreiber")) {
+      await sitzungBeenden(merkmalAus(req));
+      return antwort(
+        { fehler: "Für diese Rolle ist ein zweiter Faktor Pflicht. Bitte neu anmelden.", zweifaktor: "neu-anmelden" },
+        401
+      );
+    }
+
+    if (methode !== "GET") {
+      const b = await bremse("schreiben", kennungPerson(sitzung));
+      if (!b.frei) return zuVielAntwort(b.wartet);
+    }
+
+    const heute = heuteBerlin();
+    const jahr = Number(heute.slice(0, 4));
+    const wer = betreiberKennung(sitzung);
+
+    /* ---------- 1. Übersicht & Grenzüberschreitungshinweise ---------- */
+    if (pfad === "/api/grosskunden") {
+      if (methode !== "GET") return new Response(null, { status: 405, headers: { allow: "GET" } });
+      const statusMap = await jsonLesen(s, SCHLUESSEL_STATUS, {});
+      const preisliste = preislisteDatenNormalisieren(await jsonLesen(s, SCHLUESSEL_PREISLISTE, {}));
+      const angebote = angeboteDatenNormalisieren(await jsonLesen(s, SCHLUESSEL_ANGEBOTE, {}), jahr);
+      const wiedervorlagen = wiedervorlagenDatenNormalisieren(await jsonLesen(s, SCHLUESSEL_WIEDERVORLAGEN, {}));
+      const { alleMandanten, nichtPruefbar } = await mandantenUebersichtLesen(s, sitzung.bestand, heute, statusMap);
+
+      const hinweise = alleMandanten
+        .filter((m) => m.schwellenUeberschritten)
+        .sort((a, b) => b.aktiveMa - a.aktiveMa || b.standorte - a.standorte);
+
+      const offeneAngebote = angebote.items.filter((a) => a.status === "entwurf" || a.status === "gesendet").length;
+      const offeneWiedervorlagen = wiedervorlagen.items.filter((w) => !w.erledigt).length;
+      const ueberfaelligeWiedervorlagen = wiedervorlagen.items.filter((w) => !w.erledigt && w.faelligAm < heute).length;
+
+      return antwort({
+        heute,
+        preisversion: AKTUELLE_PREISVERSION,
+        schwellen: {
+          ma: GROSSKUNDE_MA_SCHWELLE,
+          standorte: GROSSKUNDE_STANDORT_SCHWELLE,
+        },
+        kpi: {
+          grosskundenHinweise: hinweise.length,
+          neueHinweise: hinweise.filter((h) => h.grosskundeStatus === "neu").length,
+          preislistePositionen: preisliste.items.filter((p) => p.aktiv !== false).length,
+          offeneAngebote,
+          angenommeneAngebote: angebote.items.filter((a) => a.status === "angenommen").length,
+          offeneWiedervorlagen,
+          ueberfaelligeWiedervorlagen,
+        },
+        hinweise,
+        alleMandanten,
+        ...(nichtPruefbar.length ? { nichtPruefbar } : {}),
+      });
+    }
+
+    /* ---------- 2. Bearbeitungsstatus je Großkunde ---------- */
+    if (pfad === "/api/grosskunden/status") {
+      if (methode !== "POST") return new Response(null, { status: 405, headers: { allow: "POST" } });
+      const { daten, fehlerAntwort } = await rumpfLesen(req);
+      if (fehlerAntwort) return fehlerAntwort;
+
+      const mandantId = saubererText(daten.mandantId, 120, { erlaubtLeer: false });
+      if (!mandantId) return fehler(422, "MANDANT_FEHLT", "Mandanten-ID fehlt.");
+      const raum = saubererText(daten.raum ?? sitzung.bestand, 120, { erlaubtLeer: false }) || sitzung.bestand;
+      const status = typeof daten.status === "string" ? daten.status : "";
+      if (!GROSSKUNDE_STATUS.includes(status)) {
+        return fehler(422, "STATUS_UNGUELTIG", `Status muss einer von ${GROSSKUNDE_STATUS.join(", ")} sein.`);
+      }
+      const notiz = saubererText(daten.notiz ?? "", 1000, { erlaubtLeer: true });
+      if (notiz === null) return fehler(422, "NOTIZ_UNGUELTIG", "Notiz darf höchstens 1000 Zeichen lang sein.");
+
+      const statusMap = { ...(await jsonLesen(s, SCHLUESSEL_STATUS, {})) };
+      const key = mandantSchluessel(raum, mandantId);
+      const eintrag = {
+        mandantId,
+        raum,
+        status,
+        notiz,
+        aktualisiertAm: zeitstempel(),
+        aktualisiertVon: wer,
+      };
+      statusMap[key] = eintrag;
+      await s.setJSON(SCHLUESSEL_STATUS, statusMap);
+      await audit(sitzung, pfad, "ok", "status", mandantId, status);
+      return antwort({ ok: true, eintrag: { ...eintrag, key } });
+    }
+
+    /* ---------- 3. Großkundenpreisliste CRUD + Versionsverlauf ---------- */
+    if (pfad === "/api/grosskunden/preisliste") {
+      const datenListe = preislisteDatenNormalisieren(await jsonLesen(s, SCHLUESSEL_PREISLISTE, {}));
+
+      if (methode === "GET") {
+        return antwort({
+          heute,
+          preisversion: AKTUELLE_PREISVERSION,
+          kategorien: PREISLISTE_KATEGORIEN,
+          items: datenListe.items,
+          versionen: datenListe.versionen,
+        });
+      }
+
+      if (methode === "DELETE") {
+        const rumpf = await req.json().catch(() => ({}));
+        const id = await idAusAnfrage(req, rumpf);
+        if (!id) return fehler(400, "ID_FEHLT", "ID der Preislistenposition fehlt.");
+        const alt = datenListe.items.find((x) => x.id === id);
+        if (!alt) return fehler(404, "NICHT_GEFUNDEN", "Preislistenposition wurde nicht gefunden.");
+        const items = datenListe.items.filter((x) => x.id !== id);
+        const versionen = [
+          {
+            id: neueId("plv"),
+            itemId: alt.id,
+            name: alt.name,
+            version: (alt.version || 1) + 1,
+            aktion: "geloescht",
+            preis: alt.preis,
+            gueltigAb: alt.gueltigAb || null,
+            gueltigBis: alt.gueltigBis || null,
+            zeit: zeitstempel(),
+            aenderer: wer,
+          },
+          ...datenListe.versionen,
+        ].slice(0, MAX_VERLAUF_LAENGE);
+        await s.setJSON(SCHLUESSEL_PREISLISTE, { items, versionen });
+        await audit(sitzung, pfad, "ok", "preisliste-loeschen", null, alt.id);
+        return antwort({ ok: true, geloescht: alt.id, items, versionen });
+      }
+
+      const { daten, fehlerAntwort } = await rumpfLesen(req);
+      if (fehlerAntwort) return fehlerAntwort;
+
+      const name = saubererText(daten.name, 160, { erlaubtLeer: false });
+      if (!name) return fehler(422, "NAME_FEHLT", "Bezeichnung ist erforderlich (1–160 Zeichen).");
+      const kategorie = typeof daten.kategorie === "string" && PREISLISTE_KATEGORIEN.includes(daten.kategorie)
+        ? daten.kategorie
+        : null;
+      if (!kategorie) {
+        return fehler(422, "KATEGORIE_UNGUELTIG", `Kategorie muss eine von ${PREISLISTE_KATEGORIEN.join(", ")} sein.`);
+      }
+      const einheit = saubererText(daten.einheit ?? "Monat", 40, { erlaubtLeer: false });
+      if (!einheit) return fehler(422, "EINHEIT_UNGUELTIG", "Einheit ist ungültig.");
+      const preis = zahlPruefen(daten.preis, { min: 0, max: MAX_BETRAG });
+      if (preis === null) return fehler(422, "PREIS_UNGUELTIG", "Preis muss eine Zahl ≥ 0 sein.");
+      const minMenge = zahlPruefen(daten.minMenge ?? 1, { min: 0, max: MAX_MENGE });
+      const maxMenge = daten.maxMenge === null || daten.maxMenge === "" || daten.maxMenge === undefined
+        ? null
+        : zahlPruefen(daten.maxMenge, { min: 0, max: MAX_MENGE });
+      if (minMenge === null || (daten.maxMenge !== null && daten.maxMenge !== "" && daten.maxMenge !== undefined && maxMenge === null)) {
+        return fehler(422, "MENGE_UNGUELTIG", "Mengenstaffel ist ungültig.");
+      }
+      if (maxMenge !== null && maxMenge < minMenge) {
+        return fehler(422, "MENGE_BEREICH", "Maximale Menge darf nicht kleiner als minimale Menge sein.");
+      }
+      const gueltigAb = daten.gueltigAb ? String(daten.gueltigAb).trim() : null;
+      const gueltigBis = daten.gueltigBis ? String(daten.gueltigBis).trim() : null;
+      if (gueltigAb && !datumGueltig(gueltigAb)) return fehler(422, "DATUM_UNGUELTIG", "Gültig-ab-Datum ist ungültig (JJJJ-MM-TT).");
+      if (gueltigBis && !datumGueltig(gueltigBis)) return fehler(422, "DATUM_UNGUELTIG", "Gültig-bis-Datum ist ungültig (JJJJ-MM-TT).");
+      if (gueltigAb && gueltigBis && gueltigBis < gueltigAb) {
+        return fehler(422, "ZEITRAUM_UNGUELTIG", "Gültig-bis darf nicht vor Gültig-ab liegen.");
+      }
+      const inklusivBeschreibung = saubererText(daten.inklusivBeschreibung ?? "", 400, { erlaubtLeer: true });
+      const notiz = saubererText(daten.notiz ?? "", 1000, { erlaubtLeer: true });
+      if (inklusivBeschreibung === null || notiz === null) {
+        return fehler(422, "TEXT_ZU_LANG", "Beschreibung oder Notiz überschreitet die zulässige Länge.");
+      }
+      const aktiv = daten.aktiv !== undefined ? Boolean(daten.aktiv) : true;
+      const jetzt = zeitstempel();
+
+      if (methode === "POST") {
+        if (datenListe.items.length >= MAX_LISTEN_LAENGE) {
+          return fehler(409, "LIMIT_ERREICHT", "Maximale Anzahl von Preislistenpositionen erreicht.");
+        }
+        const eintrag = {
+          id: neueId("pl"),
+          name,
+          kategorie,
+          einheit,
+          preis,
+          minMenge,
+          maxMenge,
+          inklusivBeschreibung,
+          gueltigAb,
+          gueltigBis,
+          aktiv,
+          notiz,
+          version: 1,
+          erstelltAm: jetzt,
+          aktualisiertAm: jetzt,
+        };
+        const items = [eintrag, ...datenListe.items];
+        const versionen = [
+          {
+            id: neueId("plv"),
+            itemId: eintrag.id,
+            name: eintrag.name,
+            version: 1,
+            aktion: "erstellt",
+            preis: eintrag.preis,
+            gueltigAb,
+            gueltigBis,
+            zeit: jetzt,
+            aenderer: wer,
+          },
+          ...datenListe.versionen,
+        ].slice(0, MAX_VERLAUF_LAENGE);
+        await s.setJSON(SCHLUESSEL_PREISLISTE, { items, versionen });
+        await audit(sitzung, pfad, "ok", "preisliste-erstellen", null, eintrag.id);
+        return antwort({ ok: true, eintrag, items, versionen }, 201);
+      }
+
+      /* PUT */
+      const id = saubererText(daten.id, 120, { erlaubtLeer: false });
+      if (!id) return fehler(400, "ID_FEHLT", "ID der Preislistenposition fehlt.");
+      const idx = datenListe.items.findIndex((x) => x.id === id);
+      if (idx === -1) return fehler(404, "NICHT_GEFUNDEN", "Preislistenposition wurde nicht gefunden.");
+      const alt = datenListe.items[idx];
+      const eintrag = {
+        ...alt,
+        name,
+        kategorie,
+        einheit,
+        preis,
+        minMenge,
+        maxMenge,
+        inklusivBeschreibung,
+        gueltigAb,
+        gueltigBis,
+        aktiv,
+        notiz,
+        version: (alt.version || 1) + 1,
+        aktualisiertAm: jetzt,
+      };
+      const items = [...datenListe.items];
+      items[idx] = eintrag;
+      const versionen = [
+        {
+          id: neueId("plv"),
+          itemId: eintrag.id,
+          name: eintrag.name,
+          version: eintrag.version,
+          aktion: "aktualisiert",
+          preis: eintrag.preis,
+          gueltigAb,
+          gueltigBis,
+          zeit: jetzt,
+          aenderer: wer,
+        },
+        ...datenListe.versionen,
+      ].slice(0, MAX_VERLAUF_LAENGE);
+      await s.setJSON(SCHLUESSEL_PREISLISTE, { items, versionen });
+      await audit(sitzung, pfad, "ok", "preisliste-aktualisieren", null, eintrag.id);
+      return antwort({ ok: true, eintrag, items, versionen });
+    }
+
+    /* ---------- 4. Live-Angebotsrechner (ohne Persistenz) ---------- */
+    if (pfad === "/api/grosskunden/rechner") {
+      if (methode !== "POST") return new Response(null, { status: 405, headers: { allow: "POST" } });
+      const { daten, fehlerAntwort } = await rumpfLesen(req);
+      if (fehlerAntwort) return fehlerAntwort;
+      const preisliste = preislisteDatenNormalisieren(await jsonLesen(s, SCHLUESSEL_PREISLISTE, {}));
+      const erg = angebotRechnen(daten, preisliste.items);
+      if (!erg.ok) return fehler(422, "RECHNER_UNGUELTIG", erg.fehler);
+      return antwort({ ok: true, konfiguration: erg.konfiguration, berechnung: erg.berechnung });
+    }
+
+    /* ---------- 5. Angebote (CRUD + Lebenszyklus) ---------- */
+    if (pfad === "/api/grosskunden/angebote") {
+      const angeboteDaten = angeboteDatenNormalisieren(await jsonLesen(s, SCHLUESSEL_ANGEBOTE, {}), jahr);
+
+      if (methode === "GET") {
+        const id = url.searchParams.get("id");
+        if (id) {
+          const einzeln = angeboteDaten.items.find((a) => a.id === id);
+          if (!einzeln) return fehler(404, "NICHT_GEFUNDEN", "Angebot wurde nicht gefunden.");
+          return antwort({ ok: true, angebot: einzeln });
+        }
+        return antwort({
+          heute,
+          statusListe: ANGEBOT_STATUS,
+          uebergaenge: ANGEBOT_UEBERGAENGE,
+          items: angeboteDaten.items,
+        });
+      }
+
+      const { daten, fehlerAntwort } = await rumpfLesen(req);
+      if (fehlerAntwort) return fehlerAntwort;
+      const preisliste = preislisteDatenNormalisieren(await jsonLesen(s, SCHLUESSEL_PREISLISTE, {}));
+
+      if (methode === "POST") {
+        if (angeboteDaten.items.length >= MAX_LISTEN_LAENGE) {
+          return fehler(409, "LIMIT_ERREICHT", "Maximale Anzahl von Angeboten erreicht.");
+        }
+        const mandantId = saubererText(daten.mandantId, 120, { erlaubtLeer: false });
+        const mandantName = saubererText(daten.mandantName ?? mandantId, 160, { erlaubtLeer: false });
+        const mandantRaum = saubererText(daten.mandantRaum ?? sitzung.bestand, 120, { erlaubtLeer: true }) ?? sitzung.bestand;
+        const titel = saubererText(daten.titel, 180, { erlaubtLeer: false });
+        if (!mandantId || !mandantName) return fehler(422, "MANDANT_FEHLT", "Mandant ist erforderlich.");
+        if (!titel) return fehler(422, "TITEL_FEHLT", "Angebotstitel ist erforderlich (1–180 Zeichen).");
+        const gueltigBis = typeof daten.gueltigBis === "string" ? daten.gueltigBis.trim() : "";
+        if (!datumGueltig(gueltigBis)) {
+          return fehler(422, "DATUM_UNGUELTIG", "Gültig-bis-Datum fehlt oder ist ungültig (JJJJ-MM-TT).");
+        }
+        const notiz = saubererText(daten.notiz ?? "", 2000, { erlaubtLeer: true });
+        if (notiz === null) return fehler(422, "TEXT_ZU_LANG", "Notiz darf höchstens 2000 Zeichen lang sein.");
+
+        const gerechnet = angebotRechnen(daten.konfiguration || daten, preisliste.items);
+        if (!gerechnet.ok) return fehler(422, "ANGEBOT_UNGUELTIG", gerechnet.fehler);
+
+        const { jahr: nrJahr, laufendeNr, nummer } = naechsteAngebotsnummer(angeboteDaten, jahr);
+        const jetzt = zeitstempel();
+        const angebot = {
+          id: neueId("ang"),
+          nummer,
+          version: 1,
+          mandantId,
+          mandantRaum,
+          mandantName,
+          titel,
+          status: "entwurf",
+          gueltigBis,
+          notiz,
+          konfiguration: gerechnet.konfiguration,
+          berechnung: gerechnet.berechnung,
+          erstelltAm: jetzt,
+          aktualisiertAm: jetzt,
+          verlauf: [
+            {
+              version: 1,
+              zeit: jetzt,
+              aktion: "erstellt",
+              status: "entwurf",
+              gesamtNetto: gerechnet.berechnung.gesamtNetto,
+              aenderer: wer,
+              notiz: "",
+            },
+          ],
+        };
+
+        const items = [angebot, ...angeboteDaten.items];
+        await s.setJSON(SCHLUESSEL_ANGEBOTE, { jahr: nrJahr, laufendeNr, items });
+        await audit(sitzung, pfad, "ok", "angebot-erstellen", mandantId, nummer);
+        return antwort({ ok: true, angebot, items }, 201);
+      }
+
+      /* PUT: Statusübergang oder Entwurf aktualisieren */
+      const id = saubererText(daten.id, 120, { erlaubtLeer: false });
+      if (!id) return fehler(400, "ID_FEHLT", "Angebots-ID fehlt.");
+      const idx = angeboteDaten.items.findIndex((a) => a.id === id);
+      if (idx === -1) return fehler(404, "NICHT_GEFUNDEN", "Angebot wurde nicht gefunden.");
+      const alt = angeboteDaten.items[idx];
+      const jetzt = zeitstempel();
+
+      if (daten.aktion === "status") {
+        const ziel = typeof daten.status === "string" ? daten.status : "";
+        if (!ANGEBOT_STATUS.includes(ziel)) {
+          return fehler(422, "STATUS_UNGUELTIG", `Unbekannter Angebotsstatus: ${ziel}.`);
+        }
+        const erlaubt = ANGEBOT_UEBERGAENGE[alt.status] || [];
+        if (!erlaubt.includes(ziel)) {
+          return fehler(
+            409,
+            "STATUS_UEBERGANG",
+            `Übergang von "${alt.status}" nach "${ziel}" ist nicht zulässig.`
+          );
+        }
+        const kommentar = saubererText(daten.notiz ?? "", 500, { erlaubtLeer: true });
+        if (kommentar === null) return fehler(422, "TEXT_ZU_LANG", "Kommentar ist zu lang.");
+        const neueVersion = (alt.version || 1) + 1;
+        const aktualisiert = {
+          ...alt,
+          status: ziel,
+          version: neueVersion,
+          aktualisiertAm: jetzt,
+          verlauf: [
+            {
+              version: neueVersion,
+              zeit: jetzt,
+              aktion: `status:${ziel}`,
+              status: ziel,
+              gesamtNetto: alt.berechnung.gesamtNetto,
+              aenderer: wer,
+              notiz: kommentar,
+            },
+            ...(Array.isArray(alt.verlauf) ? alt.verlauf : []),
+          ].slice(0, 50),
+        };
+        const items = [...angeboteDaten.items];
+        items[idx] = aktualisiert;
+        await s.setJSON(SCHLUESSEL_ANGEBOTE, { ...angeboteDaten, items });
+        await audit(sitzung, pfad, "ok", `angebot-status-${ziel}`, alt.mandantId, alt.nummer);
+        return antwort({ ok: true, angebot: aktualisiert, items });
+      }
+
+      /* Bearbeiten nur im Status entwurf */
+      if (alt.status !== "entwurf") {
+        return fehler(
+          409,
+          "ANGEBOT_GESPERRT",
+          `Ein Angebot im Status "${alt.status}" kann nicht mehr bearbeitet werden. Bitte als neuen Entwurf anlegen.`
+        );
+      }
+
+      const titel = daten.titel !== undefined ? saubererText(daten.titel, 180, { erlaubtLeer: false }) : alt.titel;
+      if (!titel) return fehler(422, "TITEL_FEHLT", "Angebotstitel ist ungültig.");
+      const gueltigBis = daten.gueltigBis !== undefined ? String(daten.gueltigBis).trim() : alt.gueltigBis;
+      if (!datumGueltig(gueltigBis)) return fehler(422, "DATUM_UNGUELTIG", "Gültig-bis-Datum ist ungültig.");
+      const notiz = daten.notiz !== undefined ? saubererText(daten.notiz, 2000, { erlaubtLeer: true }) : alt.notiz;
+      if (notiz === null) return fehler(422, "TEXT_ZU_LANG", "Notiz ist zu lang.");
+      const gerechnet = angebotRechnen(daten.konfiguration || alt.konfiguration, preisliste.items);
+      if (!gerechnet.ok) return fehler(422, "ANGEBOT_UNGUELTIG", gerechnet.fehler);
+
+      const neueVersion = (alt.version || 1) + 1;
+      const aktualisiert = {
+        ...alt,
+        titel,
+        gueltigBis,
+        notiz,
+        version: neueVersion,
+        konfiguration: gerechnet.konfiguration,
+        berechnung: gerechnet.berechnung,
+        aktualisiertAm: jetzt,
+        verlauf: [
+          {
+            version: neueVersion,
+            zeit: jetzt,
+            aktion: "aktualisiert",
+            status: alt.status,
+            gesamtNetto: gerechnet.berechnung.gesamtNetto,
+            aenderer: wer,
+            notiz: "",
+          },
+          ...(Array.isArray(alt.verlauf) ? alt.verlauf : []),
+        ].slice(0, 50),
+      };
+      const items = [...angeboteDaten.items];
+      items[idx] = aktualisiert;
+      await s.setJSON(SCHLUESSEL_ANGEBOTE, { ...angeboteDaten, items });
+      await audit(sitzung, pfad, "ok", "angebot-aktualisieren", alt.mandantId, alt.nummer);
+      return antwort({ ok: true, angebot: aktualisiert, items });
+    }
+
+    /* ---------- 6. Sichere Druckvorschau (HTML-escaped) ---------- */
+    if (pfad === "/api/grosskunden/angebote/druck") {
+      if (methode !== "GET") return new Response(null, { status: 405, headers: { allow: "GET" } });
+      const id = url.searchParams.get("id");
+      if (!id) return fehler(400, "ID_FEHLT", "Angebots-ID fehlt.");
+      const angeboteDaten = angeboteDatenNormalisieren(await jsonLesen(s, SCHLUESSEL_ANGEBOTE, {}), jahr);
+      const angebot = angeboteDaten.items.find((a) => a.id === id);
+      if (!angebot) return fehler(404, "NICHT_GEFUNDEN", "Angebot wurde nicht gefunden.");
+      const html = angebotHtmlRendern(angebot);
+      return new Response(html, {
+        status: 200,
+        headers: {
+          "content-type": "text/html; charset=utf-8",
+          "cache-control": "no-store",
+          "x-content-type-options": "nosniff",
+          "content-security-policy": "default-src 'none'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'",
+        },
+      });
+    }
+
+    /* ---------- 7. Wiedervorlagen (CRUD + Überfällig-Erkennung) ---------- */
+    if (pfad === "/api/grosskunden/wiedervorlagen") {
+      const wvDaten = wiedervorlagenDatenNormalisieren(await jsonLesen(s, SCHLUESSEL_WIEDERVORLAGEN, {}));
+      const mitUeberfaellig = (items) =>
+        items
+          .map((w) => ({ ...w, ueberfaellig: !w.erledigt && Boolean(w.faelligAm) && w.faelligAm < heute }))
+          .sort((a, b) => Number(a.erledigt) - Number(b.erledigt) || String(a.faelligAm).localeCompare(String(b.faelligAm)));
+
+      if (methode === "GET") {
+        const items = mitUeberfaellig(wvDaten.items);
+        return antwort({
+          heute,
+          prioritaeten: WIEDERVORLAGE_PRIORITAETEN,
+          ueberfaelligAnzahl: items.filter((w) => w.ueberfaellig).length,
+          offenAnzahl: items.filter((w) => !w.erledigt).length,
+          items,
+        });
+      }
+
+      if (methode === "DELETE") {
+        const rumpf = await req.json().catch(() => ({}));
+        const id = await idAusAnfrage(req, rumpf);
+        if (!id) return fehler(400, "ID_FEHLT", "ID der Wiedervorlage fehlt.");
+        const alt = wvDaten.items.find((x) => x.id === id);
+        if (!alt) return fehler(404, "NICHT_GEFUNDEN", "Wiedervorlage wurde nicht gefunden.");
+        const items = wvDaten.items.filter((x) => x.id !== id);
+        await s.setJSON(SCHLUESSEL_WIEDERVORLAGEN, { items });
+        await audit(sitzung, pfad, "ok", "wiedervorlage-loeschen", alt.mandantId || null, alt.id);
+        return antwort({ ok: true, geloescht: alt.id, items: mitUeberfaellig(items) });
+      }
+
+      const { daten, fehlerAntwort } = await rumpfLesen(req);
+      if (fehlerAntwort) return fehlerAntwort;
+      const jetzt = zeitstempel();
+
+      if (methode === "POST") {
+        if (wvDaten.items.length >= MAX_LISTEN_LAENGE) {
+          return fehler(409, "LIMIT_ERREICHT", "Maximale Anzahl von Wiedervorlagen erreicht.");
+        }
+        const titel = saubererText(daten.titel, 160, { erlaubtLeer: false });
+        if (!titel) return fehler(422, "TITEL_FEHLT", "Titel der Wiedervorlage ist erforderlich.");
+        const beschreibung = saubererText(daten.beschreibung ?? "", 1000, { erlaubtLeer: true });
+        if (beschreibung === null) return fehler(422, "TEXT_ZU_LANG", "Beschreibung ist zu lang.");
+        const faelligAm = typeof daten.faelligAm === "string" ? daten.faelligAm.trim() : "";
+        if (!datumGueltig(faelligAm)) {
+          return fehler(422, "DATUM_UNGUELTIG", "Fälligkeitsdatum fehlt oder ist ungültig (JJJJ-MM-TT).");
+        }
+        const prioritaet = WIEDERVORLAGE_PRIORITAETEN.includes(daten.prioritaet) ? daten.prioritaet : "normal";
+        const mandantId = saubererText(daten.mandantId ?? "", 120, { erlaubtLeer: true }) || null;
+        const mandantName = saubererText(daten.mandantName ?? "", 160, { erlaubtLeer: true }) || null;
+        const angebotId = saubererText(daten.angebotId ?? "", 120, { erlaubtLeer: true }) || null;
+        const angebotNummer = saubererText(daten.angebotNummer ?? "", 60, { erlaubtLeer: true }) || null;
+
+        const eintrag = {
+          id: neueId("wv"),
+          titel,
+          beschreibung,
+          faelligAm,
+          prioritaet,
+          mandantId,
+          mandantName,
+          angebotId,
+          angebotNummer,
+          erledigt: false,
+          erledigtAm: null,
+          erstelltAm: jetzt,
+          aktualisiertAm: jetzt,
+        };
+        const items = [eintrag, ...wvDaten.items];
+        await s.setJSON(SCHLUESSEL_WIEDERVORLAGEN, { items });
+        await audit(sitzung, pfad, "ok", "wiedervorlage-erstellen", mandantId, eintrag.id);
+        return antwort(
+          {
+            ok: true,
+            eintrag: { ...eintrag, ueberfaellig: !eintrag.erledigt && eintrag.faelligAm < heute },
+            items: mitUeberfaellig(items),
+          },
+          201
+        );
+      }
+
+      /* PUT */
+      const id = saubererText(daten.id, 120, { erlaubtLeer: false });
+      if (!id) return fehler(400, "ID_FEHLT", "ID der Wiedervorlage fehlt.");
+      const idx = wvDaten.items.findIndex((x) => x.id === id);
+      if (idx === -1) return fehler(404, "NICHT_GEFUNDEN", "Wiedervorlage wurde nicht gefunden.");
+      const alt = wvDaten.items[idx];
+
+      const titel = daten.titel !== undefined ? saubererText(daten.titel, 160, { erlaubtLeer: false }) : alt.titel;
+      if (!titel) return fehler(422, "TITEL_FEHLT", "Titel der Wiedervorlage ist ungültig.");
+      const beschreibung = daten.beschreibung !== undefined
+        ? saubererText(daten.beschreibung, 1000, { erlaubtLeer: true })
+        : alt.beschreibung;
+      if (beschreibung === null) return fehler(422, "TEXT_ZU_LANG", "Beschreibung ist zu lang.");
+      const faelligAm = daten.faelligAm !== undefined ? String(daten.faelligAm).trim() : alt.faelligAm;
+      if (!datumGueltig(faelligAm)) return fehler(422, "DATUM_UNGUELTIG", "Fälligkeitsdatum ist ungültig.");
+      const prioritaet = daten.prioritaet !== undefined
+        ? (WIEDERVORLAGE_PRIORITAETEN.includes(daten.prioritaet) ? daten.prioritaet : null)
+        : alt.prioritaet;
+      if (!prioritaet) return fehler(422, "PRIORITAET_UNGUELTIG", "Priorität ist ungültig.");
+      const erledigt = daten.erledigt !== undefined ? Boolean(daten.erledigt) : Boolean(alt.erledigt);
+
+      const eintrag = {
+        ...alt,
+        titel,
+        beschreibung,
+        faelligAm,
+        prioritaet,
+        erledigt,
+        erledigtAm: erledigt ? (alt.erledigtAm || jetzt) : null,
+        aktualisiertAm: jetzt,
+      };
+      const items = [...wvDaten.items];
+      items[idx] = eintrag;
+      await s.setJSON(SCHLUESSEL_WIEDERVORLAGEN, { items });
+      await audit(sitzung, pfad, "ok", erledigt ? "wiedervorlage-erledigt" : "wiedervorlage-aktualisieren", alt.mandantId, eintrag.id);
+      return antwort({
+        ok: true,
+        eintrag: { ...eintrag, ueberfaellig: !eintrag.erledigt && eintrag.faelligAm < heute },
+        items: mitUeberfaellig(items),
+      });
+    }
+
+    return fehler(404, "NICHT_GEFUNDEN", "Gibt es nicht.");
+  } catch {
+    return fehler(500, "SERVERFEHLER", "Anfrage konnte nicht verarbeitet werden.");
+  }
+}

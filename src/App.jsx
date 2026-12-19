@@ -223,6 +223,7 @@ import { ZiehAnbieter, ZiehHinweis } from "./ui/ziehen.jsx";
 import { Sheet, BlattHinweis } from "./ui/leisten.jsx";
 import { gemeindeHinweis, LAENDER, BRANCHEN, ABW, demobestand, demoAnlage, aktive, personTag, besetzung, sollStunden, istStunden, ausgleichPruefen, stundenkonto, nachtJahr, pruefen, befundeFuer, preis, offeneErfassung, hindernisBefunde, hindernisse, schutzSperre, bestaetigungVermerken, zuschlagStunden, zuschlagWert, datenauskunft, nachweisLage, tagesaufgaben, einrichtungsstand, datevSaetze, lohnexportStand, lohnausgabeDateiname, VORMONAT_KATEGORIEN, lohnexportRueckfrage, mehrarbeitNr, datevCSV, freezeZeilen, lohnausgabeText, ALLE_STANDORTE, handelndePerson } from "./lib/fachlogik.js";
 import { Mandantenrechner } from "./ansichten/mandantenrechner.jsx";
+import { BetreiberGrosskunden } from "./ansichten/betreibergrosskunden.jsx";
 import { BetreiberTarife } from "./ansichten/betreiber-tarife.jsx";
 import { Pakete } from "./ansichten/pakete.jsx";
 import { Hilfe } from "./ansichten/hilfe.jsx";
@@ -2070,6 +2071,7 @@ function AppInnen() {
                 </div>)}
               {aktiveView === "rechnungen" && <BetreiberRechnungen db={db} akt={akt} />}
               {aktiveView === "rechner" && <Mandantenrechner db={db} />}
+              {aktiveView === "grosskunden" && <BetreiberGrosskunden />}
             {aktiveView === "pakete" && <Pakete db={db} akt={akt} />}
             {aktiveView === "tarife" && <BetreiberTarife db={db} akt={akt} />}
             {aktiveView === "meldungen" && <BetreiberMeldungen />}
