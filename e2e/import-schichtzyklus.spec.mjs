@@ -488,7 +488,7 @@ test.describe.serial("Schicht-Dialog: Fehlerzustände im Browser (1024x768, dazu
     await seiteZu(page, v);
   });
 
-  test("E5 Vorschau fehlt (409): Meldung, Häkchen zurückgenommen, neue Vorschau ⇒ Übernahme gelingt", async ({ page }, testInfo) => {
+  test("E5 Vorschau fehlt (409): Meldung, zurück zum Prüfzeitraum, neue Vorschau ⇒ Übernahme gelingt", async ({ page }, testInfo) => {
     const v = await schreibvorgaengeVerfolgen(page);
     const modell = `Fehlt-${FMK}`;
     const vorgang = vorgangMerken(page);
@@ -502,12 +502,14 @@ test.describe.serial("Schicht-Dialog: Fehlerzustände im Browser (1024x768, dazu
     expect(s).toMatchObject({ status: 200, nurVorschau: true, bereit: false });
     await uebernehmen(blatt).click();
     await expect(meldung(blatt)).toHaveText("Bitte zuerst die Vorschau mit Prüfzeitraum erstellen und prüfen. Es wurde nichts geändert.");
-    await expect(blatt.getByRole("checkbox"), "Häkchen zurückgenommen").not.toBeChecked();
-    await expect(uebernehmen(blatt)).toBeDisabled();
+    /* Fehlende Vorschau (W19-A, wie E6a/E6b): zurück zum Prüfzeitraum, die alte Bestätigung wird nicht erneut angeboten. */
+    await expect(pruefen(blatt)).toBeVisible();
+    await expect(blatt.getByRole("checkbox")).toHaveCount(0);
+    await expect(uebernehmen(blatt)).toHaveCount(0);
     await ohnePersonendaten(blatt, [modell]);
     expect([await schichtmodelle(C), await zuordnungen(C)], "nichts geschrieben").toEqual(vorher);
     await axeBeide(page, testInfo, "vorschau-fehlt");
-    await neuPruefenUndUebernehmen(blatt);
+    await neuPruefenUndUebernehmen(blatt, { ausVorschau: false });
     expect((await mandant(C.lT)).schichtmodelle.some((m) => m.name === modell), "Modell übernommen").toBe(true);
     await blatt.locator(".btn-primary").filter({ hasText: "Fertig" }).click();
     await expect(blatt).toBeHidden();

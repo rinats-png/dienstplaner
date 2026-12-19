@@ -108,7 +108,7 @@ test.describe("WP-48.8 Lesefenster gegen den echten Server (Schalter AN)", () =>
       };
       const starten = async (fenster) => {
         await stoppen();
-        srv = spawn(process.execPath, teilwegServerArgumente(), { cwd: WURZEL, stdio: "ignore", env: fenster ? { ...env, CENTRIC_BESTAND_FENSTER: "true" } : env });
+        srv = spawn(process.execPath, teilwegServerArgumente(), { cwd: WURZEL, stdio: "ignore", env: { ...env, CENTRIC_BESTAND_FENSTER: fenster ? "true" : "aus" } });
         await expect.poll(async () => { try { return (await fetch(BASIS + "/gesund")).ok; } catch { return false; } }, { timeout: 30000, message: "Server startet" }).toBe(true);
       };
 

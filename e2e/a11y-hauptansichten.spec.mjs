@@ -120,8 +120,15 @@ test.describe("Barrierefreiheit Hauptansichten: Tastatur", () => {
     test.skip(testInfo.project.name === "390x844", "Tisch: Tabelle der Personalliste");
     await anmelden(page, "leitung");
     await geheZu(page, "Personal");
-    const ausloeser = page.locator("main table tbody tr").first().getByRole("button").first();
-    const ausloeserName = await ausloeser.innerText();
+    /* WP-21 Teil 6: bis 820 px startet Personal in Kartenansicht (.kachel-karte mit role="button"), darüber als Tabelle. */
+    const tabelle = page.locator("main table tbody tr").first().getByRole("button").first();
+    const karte = page.locator(".personenraster .kachel-karte").first();
+    await expect(tabelle.or(karte).first()).toBeVisible();
+    const istKarte = !(await tabelle.count());
+    const ausloeser = istKarte ? karte : tabelle;
+    const ausloeserName = istKarte
+      ? (await ausloeser.locator(".kachel-karte-kopf > div:nth-child(2) > div").first().innerText()).trim()
+      : await ausloeser.innerText();
     await ausloeser.click();
     const akte = page.getByRole("dialog").first();
     await expect(akte).toBeVisible();

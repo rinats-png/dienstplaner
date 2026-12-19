@@ -56,7 +56,7 @@ test.describe("V4-3b: Querschnitt Teil 2 mit Radiusstufen", () => {
       await expect(dialog, `${wo}: Schnellsuche zu`).toBeHidden({ timeout: 10000 });
 
       /* Handbuch: Haken-Knöpfe klein, Kapitelmarken und Schrittnummern pille. */
-      const haken = page.getByRole("button", { name: /^Als (erledigt|ungelesen) markieren$/ });
+      const haken = page.getByRole("button", { name: /^Als (erledigt|ungelesen) markieren(:|$)/ });
       await expect.poll(() => haken.count(), { message: `${wo}: Haken-Knöpfe`, timeout: 20000 }).toBeGreaterThan(0);
       /* Telefon (390 px): Tippziel 40 px (WP-21 Teil 6, geraete.js), darüber 26 px. */
       const haken26 = breite.width <= 600 ? 40 : 26;

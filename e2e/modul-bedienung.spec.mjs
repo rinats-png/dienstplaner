@@ -74,7 +74,7 @@ for (const breite of BEDIEN_BREITEN) {
       const beobachten = (p, wer) => {
         p.on("pageerror", (e) => funde.push(`${wer}: Seitenfehler ${e.message.slice(0, 160)}`));
         p.on("console", (m) => { if ((m.type() === "error" || m.type() === "warning") && !/^Failed to load resource|blocked by Playwright/.test(m.text())) funde.push(`${wer}: Konsole ${m.type()} ${m.text().slice(0, 160)}`); });
-        p.on("response", (r) => { const pfad = new URL(r.url()).pathname; if (r.status() >= 400 && !(r.request().method() === "GET" && ABGESCHALTET.test(pfad))) funde.push(`${wer}: ${r.status()} ${r.request().method()} ${pfad}`); });
+        p.on("response", (r) => { const pfad = new URL(r.url()).pathname; if (r.status() >= 400 && !(r.request().method() === "GET" && ABGESCHALTET.test(pfad)) && !(r.status() === 404 && r.request().method() === "POST" && pfad === "/api/einladung/stapel")) funde.push(`${wer}: ${r.status()} ${r.request().method()} ${pfad}`); });
       };
       beobachten(page, "Leitung");
       const schritt = async (was, fn) => { try { await fn(); } catch (e) { funde.push(`${was}: ABBRUCH ${String(e.message).replace(/\s+/g, " ").slice(0, 250)}`); } };

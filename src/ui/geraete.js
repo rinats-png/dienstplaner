@@ -151,7 +151,7 @@ export function geraeteStil() {
   main .inp, main .sel{min-height:44px !important;}
   main select, main textarea, main input:not([type="checkbox"]):not([type="radio"]):not([type="range"]):not([type="hidden"]){min-height:44px;}
   main .uv-welle-wahl button{min-height:40px;}
-  main button[aria-label="Als erledigt markieren"], main button[aria-label="Als ungelesen markieren"]{width:40px !important; height:40px !important;}
+  main button[aria-label^="Als erledigt markieren"], main button[aria-label^="Als ungelesen markieren"]{width:40px !important; height:40px !important;}
   /* WP-21 Teil 8 (Betreiberkonsole): Einzelschritte der Ringregler im Rechner (34 px, Inline-Stil) die E-Mail-Adresse in der Liste der Selbststarts (16 px hoch) und die Zusammenfassungen (32 px) auf Daumengröße. */
   main button[aria-label$=" erhöhen"], main button[aria-label$=" verringern"]{width:44px !important; height:44px !important;}
   main a[href^="mailto:"][style*="display: inline-block"]{display:inline-flex; align-items:center; min-height:44px; box-sizing:border-box;}

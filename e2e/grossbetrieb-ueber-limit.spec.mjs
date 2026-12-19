@@ -96,7 +96,7 @@ test.describe.serial(`Großbetrieb über dem Anfragelimit (${MODUS})`, () => {
     const zufall = () => Math.random().toString(36).slice(2) + Math.random().toString(36).slice(2);
     const env = { ...teilwegServerUmgebung({ daten, dist, admin: "e2e-gross-admin-" + zufall(), pfeffer: "e2e-gross-pfeffer-" + zufall(), versatz: versatzMs() }),
       PORT: String(port), CENTRIC_TEILSPEICHERUNG: "true", CENTRIC_TEILPUT_INKREMENTELL: "true" };
-    if (fenster) env.CENTRIC_BESTAND_FENSTER = "true";
+    env.CENTRIC_BESTAND_FENSTER = fenster ? "true" : "aus";
     const codedatei = path.join(await tmp("centric-e2e-grosscodes-"), "codes.json");
     execFileSync(process.execPath, [path.join(WURZEL, "e2e", "grossbetrieb-seed.mjs"), codedatei, RAUM, String(personen), String(monate)], { cwd: WURZEL, env, stdio: "ignore" });
     const seed = JSON.parse(readFileSync(codedatei, "utf8"));
