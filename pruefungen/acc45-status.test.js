@@ -77,7 +77,14 @@ describe("Repo-Stand: Quelle gültig, alle erzeugten Zahlen passen", () => {
     for (const p of q.pakete) {
       /* W229 (07.12.2026): Auf acc45 wird ohne PR integriert (werkzeug/integrieren.sh); dort ist der Merge-Commit der Beleg.
          Dass es ihn gibt, prüft der Test „Merge-Belege“ per git. */
-      if (p.stufen.integriert.wert === true) expect(p.stufen.integriert.beleg, p.id).toMatch(/#\d+|Merge [0-9a-f]{8,40} auf acc45\/steuerung-archiv/);
+      /* R8 / WP-07b (Betreiberbeschluss 19.12.2026, Option B2): eng begrenzte Ausnahme ausschließlich für den
+         anerkannten Direkt-Merge 594f32c3 ohne erfundene PR-Nummer. */
+      const DIREKTMERGE_AUSNAHMEN = { "WP-07b": /Direkt-Merge 594f32c3\b.*Betreiberbeschluss 19\.12\.2026/ };
+      if (p.stufen.integriert.wert === true) {
+        const ausnahme = DIREKTMERGE_AUSNAHMEN[p.id];
+        if (ausnahme) expect(p.stufen.integriert.beleg, p.id).toMatch(ausnahme);
+        else expect(p.stufen.integriert.beleg, p.id).toMatch(/#\d+|Merge [0-9a-f]{8,40} auf acc45\/steuerung-archiv/);
+      }
       for (const s of ["stagingGeprueft", "fachlichFreigegeben", "produktiv"])
         if (p.stufen[s].wert !== false) expect(p.stufen[s].beleg, `${p.id}.${s}`).toBeTruthy();
     }

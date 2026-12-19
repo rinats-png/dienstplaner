@@ -113,6 +113,20 @@ describe("Betriebsrat: bis zur Rechtsentscheidung wie bisher, mit BR_ENTWURF_VER
     for (const r of ["planer", "leitung", "subplaner", "kunde", "betreiber", undefined]) expect(entwurfVerbergenFuer(m, r, true), String(r)).toBe(false);
     m.freigaben = {}; m.einstellungen = {};
     expect(entwurfVerbergenFuer(m, "betriebsrat", true)).toBe(false);
+    /* Betriebsbezogenes Opt-in (19.12.2026, § 6.4 br-rechte=JA): nur genau boolean true, Standard bleibt false. */
+    const opt = betrieb();
+    opt.einstellungen = { ...opt.einstellungen, brEntwurfVerbergen: true };
+    expect(entwurfVerbergenFuer(opt, "betriebsrat")).toBe(true);
+    expect(entwurfVerbergenFuer(opt, "betriebsrat", false)).toBe(true);
+    for (const r of ["planer", "leitung", "subplaner", "kunde", "betreiber", undefined]) expect(entwurfVerbergenFuer(opt, r), String(r)).toBe(false);
+    for (const w of [false, "true", 1, null]) {
+      const x = betrieb();
+      x.einstellungen = { ...x.einstellungen, brEntwurfVerbergen: w };
+      expect(entwurfVerbergenFuer(x, "betriebsrat"), String(w)).toBe(false);
+    }
+    const sOpt = bestandSicht({ version: 9, stand: 1, mandanten: [opt] }, { rolle: "betriebsrat", person: "r1" }, opt).mandanten[0];
+    expect(sOpt.sichtEntwuerfe).toBeTruthy();
+    expect(Object.keys(sOpt.abweichungen)).not.toContain(`a1|${ENTW}-10`);
   });
   it("aus: der Betriebsrat sieht Plan, Tageszuordnung, Unterdeckung und Planänderungen ganz", () => {
     const s = brSicht(betrieb(), false);

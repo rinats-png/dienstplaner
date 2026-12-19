@@ -287,12 +287,16 @@ describe("Lesesicht je Rolle", () => {
     expect(v).toHaveLength(1);
     expect(v[0].name).toBe("Freie Wochenenden");
   });
-  it("Beschäftigte, Schichtverantwortung und Betriebsrat bekommen die Vorgaben nicht (auch keinen Namen, keine Zahl)", () => {
-    for (const r of ["MA", "SV", "BR"]) {
+  it("Beschäftigte und Schichtverantwortung bekommen die Vorgaben nicht; Betriebsrat nur ohne Personenbezug (19.12.2026)", () => {
+    for (const r of ["MA", "SV"]) {
       const m = bestandFuerRolle(bestand(), SITZUNGEN[r]).mandanten[0];
       expect(m.vorgaben || [], r).toEqual([]);
       expect(JSON.stringify(m), r).not.toContain(MARKE);
       expect(JSON.stringify(m), r).not.toContain("Freie Wochenenden");
     }
+    const br = bestandFuerRolle(bestand(), SITZUNGEN.BR).mandanten[0];
+    expect(br.vorgaben).toHaveLength(1);
+    expect(br.vorgaben[0].name).toBe("Freie Wochenenden");
+    expect(JSON.stringify(br)).not.toContain(MARKE);
   });
 });

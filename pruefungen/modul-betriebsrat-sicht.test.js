@@ -83,8 +83,10 @@ describe("Inhalt an der echten Serversicht des Betriebsrats", () => {
     expect(html).toMatch(/30\.11\.2026[^<]*Objektbezogene Posten[^<]*eingeschaltet[^<]*von V Nl1/);
     expect(html).not.toMatch(/DS-2026-014|art17|moduldaten-/);
   });
-  it("was der Server dem Betriebsrat nicht liefert, erscheint nicht (Bereichszuordnung, interne Vorgaben)", () => {
-    expect(html).not.toMatch(/bereich-zuordnung|vorgabe-angelegt|Interne Vorgabe/);
+  it("Bereichszuordnung erscheint nicht; Vorgabenprotokoll erscheint ohne Person (19.12.2026, § 6.4 br-rechte=JA)", () => {
+    expect(html).not.toMatch(/bereich-zuordnung/);
+    expect(html).toMatch(/Interne Vorgaben[\s\S]*Interne Vorgabe angelegt/);
+    expect(html).not.toMatch(/Interne Vorgabe angelegt[^<]*von /);
   });
   it("nur lesen: keine Knöpfe, Eingaben oder Auswahlen", () => {
     expect(html).not.toMatch(/<button|<input|<textarea|<select/);

@@ -46,7 +46,7 @@ const mit = (k) => (m) => { m.einstellungen = { ...(m.einstellungen || {}), kiSt
 
 beforeAll(async () => {
   vorher = process.env[SCHALTER];
-  delete process.env[SCHALTER];
+  process.env[SCHALTER] = "aus";   // expliziter Opt-out: prüft den A-6-Verlangen-Weg bei abgeschaltetem Schalter
   wurzel = await mkdtemp(path.join(tmpdir(), "centric-a6-"));
   process.env.CENTRIC_DATEN = wurzel;
   process.env.CENTRIC_ABLAGE = "dateien";

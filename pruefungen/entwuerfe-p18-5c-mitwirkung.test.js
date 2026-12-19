@@ -85,15 +85,19 @@ describe("Mitwirkung im Verlauf", () => {
   });
 });
 
-describe("Hinweis in der Mitteilung (vorbereitet, aus)", () => {
+describe("Hinweis in der Mitteilung (Betreiberentscheidung 19.12.2026: Vorgabe AN)", () => {
   const diff = [{ person: "a1", tag: "2099-05-12", vorher: "-", nachher: "S" }, { person: "b1", tag: "2099-05-12", vorher: "-", nachher: "S" }];
   const o = { ym: YM, version: 4, diff, nachher: {}, heute: "2099-05-10", am: JETZT.toISOString(), von: "p1", erste: false };
-  it("der Schalter steht auf AUS; ohne ihn nie ein Hinweis, auch mit Mitwirkung", async () => {
-    expect(MITWIRKUNG_HINWEIS_AUSGEBEN).toBe(false);
+  it("Vorgabe ist AN: Hinweis nur an Personen mit Mitwirkung; explizites Aus gibt keinen Hinweis aus", async () => {
+    expect(MITWIRKUNG_HINWEIS_AUSGEBEN).toBe(true);
     const n = veroeffentlichungsMitteilungen(betrieb({}), { ...o, mitwirkung: new Set(["a1"]) });
-    expect(n.some((x) => x.text.includes(HINWEIS_MITWIRKUNG))).toBe(false);
+    expect(n.find((x) => x.personId === "a1").text).toContain(HINWEIS_MITWIRKUNG);
+    expect(n.find((x) => x.personId === "b1").text).not.toContain(HINWEIS_MITWIRKUNG);
     const m = await veroeffentlichen(betrieb({ "a1|2099-05-12": zelle("S", "-", "centric-vorschlag") }));
-    expect(m.nachrichten.some((x) => String(x.text).includes(HINWEIS_MITWIRKUNG))).toBe(false);
+    expect(m.nachrichten.some((x) => x.personId === "a1" && String(x.text).includes(HINWEIS_MITWIRKUNG))).toBe(true);
+    expect(m.nachrichten.some((x) => x.personId === "b1" && String(x.text).includes(HINWEIS_MITWIRKUNG))).toBe(false);
+    const aus = veroeffentlichungsMitteilungen(betrieb({}), { ...o, mitwirkung: new Set(["a1"]), hinweisAusgeben: false });
+    expect(aus.some((x) => x.text.includes(HINWEIS_MITWIRKUNG))).toBe(false);
   });
   it("Pflicht-Mutation: an (nur Prüfung) — nur an Personen mit Mitwirkung", () => {
     const n = veroeffentlichungsMitteilungen(betrieb({}), { ...o, mitwirkung: new Set(["a1"]), hinweisAusgeben: true });

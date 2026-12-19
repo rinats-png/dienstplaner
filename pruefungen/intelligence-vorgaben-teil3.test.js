@@ -172,17 +172,17 @@ describe("1.2 Betriebsrat: Lesesicht hinter einem Schalter (Vorgabe AUS)", () =>
     { art: "eingeschaltet", modul: "pflege", am: "2026-11-01T00:00:00.000Z", von: "x1" },
     { art: "vorgabe-aktiviert", modul: "vorgaben", regelId: "VORGABE-A", am: "2026-11-02T00:00:00.000Z", von: "PERSON-MARKE", version: 3 }] } });
   const BR = { rolle: "betriebsrat", person: "b1" };
-  it("der Schalter steht auf AUS", () => { expect(VORGABEN_BETRIEBSRAT_LESEN).toBe(false); });
-  it("AUS: der Betriebsrat bekommt weder Vorgaben noch Protokolleinträge der Vorgaben", () => {
-    expect(vorgabenBetriebsratSicht(liste)).toEqual([]);
-    const s = betriebSicht(betrieb(), BR);
+  it("der Schalter steht auf AN (Betreiberentscheidung 19.12.2026)", () => { expect(VORGABEN_BETRIEBSRAT_LESEN).toBe(true); });
+  it("explizit AUS (nur im Test): der Betriebsrat bekommt weder Vorgaben noch Protokolleinträge der Vorgaben", () => {
+    expect(vorgabenBetriebsratSicht(liste, false)).toEqual([]);
+    const s = betriebSicht(betrieb(), BR, { vorgabenBetriebsrat: false });
     expect(s.vorgaben || []).toEqual([]);
     const j = JSON.stringify(s);
     for (const marke of ["PERSON-MARKE", "Vorgabe a", "VORGABE-A", "vorgabe-aktiviert"]) expect(j, marke).not.toContain(marke);
     expect(j).toContain("eingeschaltet");
   });
-  it("EIN (nur im Test): Zahl und Text ohne Personenbezug, Protokoll ohne Person", () => {
-    const s = betriebSicht(betrieb(), BR, { vorgabenBetriebsrat: true });
+  it("Vorgabe AN: Zahl und Text ohne Personenbezug, Protokoll ohne Person", () => {
+    const s = betriebSicht(betrieb(), BR);
     expect(s.vorgaben).toHaveLength(1);
     expect(s.vorgaben[0]).toMatchObject({ id: "a", name: "Vorgabe a", regelart: "grenzregel", staerke: "muss", prioritaet: 1, status: "aktiv", version: 3 });
     expect(s.vorgaben[0].parameter).toEqual({ groesse: "Überstunden im Monat", hoechstens: 10 });

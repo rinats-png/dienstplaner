@@ -6,8 +6,8 @@
     "BLOCKED": 105,
     "READY": 37,
     "IN_PROGRESS": 33,
-    "REVIEW": 15,
-    "INTEGRATED": 138,
+    "REVIEW": 14,
+    "INTEGRATED": 139,
     "DONE": 8
   },
   "jeStrang": {
@@ -37,10 +37,10 @@
     },
     "folge": {
       "pakete": 62,
-      "offen": 39,
+      "offen": 38,
       "restPT": {
-        "min": 38,
-        "max": 66.4
+        "min": 37.6,
+        "max": 65.60000000000001
       }
     },
     "extern": {
@@ -53,8 +53,8 @@
     }
   },
   "offenerAufwandPT": {
-    "min": 370.92500000000007,
-    "max": 646.5500000000002
+    "min": 370.5250000000001,
+    "max": 645.7500000000002
   },
   "kritischerPfad": {
     "summe": 54,
@@ -1772,12 +1772,12 @@
       "prio": "P1",
       "aufwandPT": {"min":2,"max":4},
       "abhaengigkeiten": ["WP-07","WP-16"],
-      "status": "REVIEW",
+      "status": "INTEGRATED",
       "stufen": {
         "implementiert": {"wert":true,"beleg":"kein Codeänderungsbedarf; Prüfung pruefungen/wp07b-stempel-500.test.js (50bbe0b0), Direkt-Merge 594f32c3"},
         "lokalGetestet": {"wert":true,"beleg":"Lauf 2026-11-12 auf 6c195b66: wp07b-stempel-500 9/9 (sechs Szenarien); CI-Schritt pruefung:wp-nachtraege"},
         "reviewt": {"wert":true,"beleg":"Unabhängiges Nachholreview 2026-11-13 auf ca25fea9 (docs/acc45/NACHHOLREVIEW-STEMPELKETTE-2026-11-13.md, Abschnitt 3): Prüfung aus 50bbe0b0, wp07b-stempel-500 9/9, offline-stempeln 38/38, stempelpuffer 22/22, Sonden S1–S6 grün; keine blockierenden Befunde"},
-        "integriert": {"wert":"teilweise","beleg":"Code in integration/release-v4 per Direkt-Merge 594f32c3 (2026-11-07, Vorfahr), ohne Merge-PR; als Direkt-Merge (Teilumfang) anerkannt per Nachholreview (docs/acc45/NACHHOLREVIEW-STEMPELKETTE-2026-11-13.md, PR #266) und Betreiberregel 2026-11-13 Punkt 2 (DIREKTMERGE-ABGLEICH-2026-11-13.md, PR #261); Status bleibt laut Nachholreview REVIEW, daher nicht INTEGRATED | Statusnachführung 2026-12-11 (Zweig s2/status-1011; Vorfahr-Prüfung gegen acc45 3605605e, Koordinatorprüfung gezielte Tests grün): Direkt-Merge 594f32c3 ist Vorfahr von acc45; Nachholreview PR #266 (Merge 2f55d243), Regel PR #261 (Merge f36fc89a); 'Integration offen' entfällt"},
+        "integriert": {"wert":true,"beleg":"Direkt-Merge 594f32c3 (2026-11-07, Vorfahr von HEAD), anerkannt per Nachholreview (docs/acc45/NACHHOLREVIEW-STEMPELKETTE-2026-11-13.md, PR #266), Betreiberregel 2026-11-13 Punkt 2 (PR #261) und Betreiberbeschluss 19.12.2026 (R8 Option B2, keine erfundene PR-Nummer); N-07b-1 (Last-500 auf Staging/VPS) bleibt Stufe stagingGeprueft"},
         "stagingGeprueft": {"wert":false,"beleg":null},
         "fachlichFreigegeben": {"wert":false,"beleg":null},
         "produktiv": {"wert":false,"beleg":null}

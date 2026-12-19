@@ -80,12 +80,13 @@ const raum = async (name, opt = {}) => {
 const an = () => { process.env.CENTRIC_KLAERUNGSBERICHT = "true"; process.env.CENTRIC_KORREKTUR_KLAERUNGSFRIST = "true"; };
 
 describe("W212 Klärungsbericht-Endpunkt", () => {
-  it("E1 Schalter aus: 404 für alle, auch für die Leitung", async () => {
+  it("E1 Schalter explizit aus: 404 für alle, auch für die Leitung; Vorgabe an (19.12.2026)", async () => {
     await raum("w212-e1");
     const t = await sitzung("w212-e1", "leitung", "l1");
+    expect((await lesen("/api/klaerungsbericht?monat=2026-11", t)).status).toBe(200);
+    process.env.CENTRIC_KLAERUNGSBERICHT = "aus";
     expect((await lesen("/api/klaerungsbericht?monat=2026-11", t)).status).toBe(404);
-    process.env.CENTRIC_KLAERUNGSBERICHT = "1";
-    expect((await lesen("/api/klaerungsbericht?monat=2026-11", t)).status).toBe(404);
+    delete process.env.CENTRIC_KLAERUNGSBERICHT;
   });
   it("E2 Leitung: Bericht des eigenen Betriebs mit Exportbezug und Hash; keine Namen, Texte, Werte, kein fremder Betrieb", async () => {
     an(); await raum("w212-e2");
@@ -153,6 +154,7 @@ describe("W212 Klärungsbericht-Endpunkt", () => {
   });
   it("E9 Review 2: Klärungsbericht an, Klärungsfrist aus: 409, kein „0 offen“; Ein-Personen-Betrieb mit offener Selbstauskunft", async () => {
     process.env.CENTRIC_KLAERUNGSBERICHT = "true";
+    process.env.CENTRIC_KORREKTUR_KLAERUNGSFRIST = "aus";
     await raum("w212-e9", { extra: (m) => { m.personen = [m.personen[0]]; m.einstempeln = {}; m.erfassung = { "l1|2026-11-12": { selbstauskunft: { status: "offen", text: "eigene Sache" } } };
       m.monatsabschluss["2026-11"].abdruck = MA.istAbdruck(m, "2026-11"); } });
     const t = await sitzung("w212-e9", "leitung", "l1");

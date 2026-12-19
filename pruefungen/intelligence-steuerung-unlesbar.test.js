@@ -363,7 +363,13 @@ describe("Rollen, Betriebsrat-Weg, Mandantentrennung, Sicht", () => {
     for (const [name, k] of GANZ_UNLESBAR) {
       const alt = bestandMit(k);
       const neu = kopie(alt); neu.mandanten[0].einstellungen.kiSteuerung = { pause: { aktiv: true } };
-      expect(zusammenfuehren(alt, neu, SITZ.betriebsrat), name).toBeNull();                       // Schalter aus
+      const vorherSchalter = process.env.CENTRIC_KI_BR_PAUSE;
+      process.env.CENTRIC_KI_BR_PAUSE = "aus";
+      try {
+        expect(zusammenfuehren(alt, neu, SITZ.betriebsrat), name).toBeNull();                       // Schalter explizit aus
+      } finally {
+        if (vorherSchalter === undefined) delete process.env.CENTRIC_KI_BR_PAUSE; else process.env.CENTRIC_KI_BR_PAUSE = vorherSchalter;
+      }
       const r = kiPauseDurchBetriebsrat(alt.mandanten[0], neu.mandanten[0], SITZ.betriebsrat, { schalter: true });
       const st = r && r.mandant && r.mandant.einstellungen.kiSteuerung;
       expect(st && st.pause, name).toMatchObject({ aktiv: true, vonRolle: "betriebsrat" });

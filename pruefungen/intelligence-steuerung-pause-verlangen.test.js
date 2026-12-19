@@ -19,7 +19,7 @@ import { hinweis } from "../server/lib/zustellregeln.mjs";
 
 const SCHALTER = "CENTRIC_KI_BR_PAUSE";
 let vorher;
-beforeAll(() => { vorher = process.env[SCHALTER]; delete process.env[SCHALTER]; });   // A-6: bleibt aus
+beforeAll(() => { vorher = process.env[SCHALTER]; process.env[SCHALTER] = "aus"; });   // A-6: expliziter Opt-out (Vorgabe seit 19.12.2026 AN)
 afterAll(() => { if (vorher === undefined) delete process.env[SCHALTER]; else process.env[SCHALTER] = vorher; });
 
 const AN = { prozess: "an" };
@@ -230,15 +230,17 @@ describe("A-6: Pausierung bei der Leitung verlangen (Schalter CENTRIC_KI_BR_PAUS
         if (v === undefined) delete process.env[SCHALTER]; else process.env[SCHALTER] = v;
       }
     };
-    expect(merkmal(undefined).brPauseWirkt).toBe(false);
+    expect(merkmal(undefined).brPauseWirkt).toBe(true);
+    expect(merkmal("an").brPauseWirkt).toBe(true);
     expect(merkmal("true").brPauseWirkt).toBe(true);
-    for (const w of ["TRUE", "1", "ja", " true", ""]) expect(merkmal(w).brPauseWirkt, w).toBe(false);
+    expect(merkmal("aus").brPauseWirkt).toBe(false);
+    for (const w of ["TRUE", "1", "ja", " true", ""]) expect(merkmal(w).brPauseWirkt, w).toBe(true);
     /* ohne gespeicherte Steuerung bleibt die Sicht unverändert (Golden-Hash der Rollensichten); die Oberfläche liest „fehlt“ als „wirkt nicht“ */
     const leer = { version: 9, stand: 1, mandanten: [betrieb("m1")] };
     expect(merkmal("true", leer)).toBeUndefined();
     /* das Merkmal ist der einzige Zusatz: ohne es gleicht die Sicht der bisherigen */
     const gleicherStand = bereit();
-    const mitW = merkmal("true", gleicherStand); const ohneW = merkmal(undefined, gleicherStand);
+    const mitW = merkmal("an", gleicherStand); const ohneW = merkmal("aus", gleicherStand);
     const { brPauseWirkt: _a, ...restA } = mitW; const { brPauseWirkt: _b, ...restB } = ohneW;   // eslint-disable-line no-unused-vars
     expect(restA).toEqual(restB);
     const b = bereit();

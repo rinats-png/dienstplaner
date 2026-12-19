@@ -23,10 +23,9 @@ import { sha256Hex } from "./monatsabschluss.mjs";
 import { servermitteilung } from "./mitteilungen.mjs";
 import { aktivePerson } from "./personengueltig.mjs";
 
-/** Satz zur CENTRIC-Mitwirkung (MITTEILUNG-E-2, BETREIBERAUFGABEN 8a): liegt bereit, wird NICHT ausgegeben, bis die
-    externe rechtliche Bestätigung vorliegt. Wortlaut vorläufig. */
-/** P18-5 c: Ausgabe des Hinweises — AUS bis zur Rechtsprüfung (8a, docs/acc45/P18-KI-KENNZEICHNUNG-RECHTSPRUEFUNG.md). */
-export const MITWIRKUNG_HINWEIS_AUSGEBEN = false;
+/** Satz zur CENTRIC-Mitwirkung (MITTEILUNG-E-2, BETREIBERAUFGABEN 8a; Betreiberentscheidung 2026-12-19 07:26 CET,
+    § 6.4 br-rechte=JA): Ausgabe ist eingeschaltet. Wortlaut vorläufig. */
+export const MITWIRKUNG_HINWEIS_AUSGEBEN = true;
 export const HINWEIS_MITWIRKUNG = "Bei der Erstellung dieses Plans hat CENTRIC unterstützt; verantwortlich für die Veröffentlichung ist die veröffentlichende Person.";
 
 const istObjekt = (x) => !!x && typeof x === "object" && !Array.isArray(x);
