@@ -280,18 +280,30 @@ function Buchungen({ liste, label }) {
     </ul>);
 }
 
+export const selbstbuchungMeldung = (o, ruecknahme = false) => {
+  if (!o) return "";
+  if (o.bereich === "paket" && o.aktion === "abbestellen")
+    return `Abbestellt zum ${o.ab} (${euroNetto(o.preisNeu)} je Monat). Bitte lade die Seite neu, bevor du weiterarbeitest.`;
+  if (ruecknahme)
+    return `Kündigung zurückgenommen (${euroNetto(o.preisNeu)} je Monat ab ${o.ab}). Bitte lade die Seite neu, bevor du weiterarbeitest.`;
+  return `Gebucht: ${o.name} ab ${o.ab} (${euroNetto(o.preisNeu)} je Monat). Bitte lade die Seite neu, bevor du weiterarbeitest.`;
+};
+
 /** Aus oder nicht für diese Sitzung: keine Karte. @param {{ vorgabe?: any }} p Vorgabe nur für die Prüfung */
 export function SelbstbuchungKarte({ vorgabe } = {}) {
   const [daten, setDaten] = useState(vorgabe || null);
+  const [ladeFehler, setLadeFehler] = useState(null);
   const [wahl, setWahl] = useState(null);
   const [zugestimmt, setZugestimmt] = useState(false);
   const [meldung, setMeldung] = useState(null);
   const [fehler, setFehler] = useState(null);
   const [laeuft, setLaeuft] = useState(false);
   useEffect(() => {
-    if (!vorgabe) SP.selbstbuchungLesen().then(setDaten).catch(() => {});
+    if (!vorgabe) SP.selbstbuchungLesen().then(setDaten).catch((e) => {
+      if (e && (e.status === 503 || e.status === 409)) setLadeFehler(e.message);
+    });
   }, []); // eslint-disable-line react-hooks/exhaustive-deps
-  if (!daten) return null;
+  if (!daten) return ladeFehler ? <Card data-selbstbuchung=""><CardHead>Tarif und Intelligence buchen</CardHead><Fehler text={ladeFehler} /></Card> : null;
   const { stand } = daten;
   const pakete = Array.isArray(stand.pakete) ? stand.pakete : [];
   const paketKuendigungen = stand.paketKuendigungen && typeof stand.paketKuendigungen === "object" && !Array.isArray(stand.paketKuendigungen)
@@ -335,7 +347,7 @@ export function SelbstbuchungKarte({ vorgabe } = {}) {
             <span>Ich stimme diesem Gesamtpreis ausdrücklich zu.</span></label>
           <div style={{ display: "flex", justifyContent: "flex-end", gap: 10, flexWrap: "wrap" }}>
             <Btn kind="quiet" onClick={() => waehlen(null)}>Abbrechen</Btn>
-            <Btn kind="primary" disabled={laeuft || !zugestimmt} onClick={() => senden(wahl, { gesamtpreis: wahl.preisNeu, zugestimmt }, wahl.bereich === "paket" && wahl.aktion === "abbestellen" ? "Abbestellt. Bitte lade die Seite neu, bevor du weiterarbeitest." : istRuecknahme(wahl) ? "Kündigung zurückgenommen. Bitte lade die Seite neu, bevor du weiterarbeitest." : "Gebucht. Bitte lade die Seite neu, bevor du weiterarbeitest.")}>{wahl.bereich === "paket" && wahl.aktion === "abbestellen" ? "Abbestellen bestätigen" : istRuecknahme(wahl) ? "Kündigung zurücknehmen" : "Kostenpflichtig buchen"}</Btn>
+            <Btn kind="primary" disabled={laeuft || !zugestimmt} onClick={() => senden(wahl, { gesamtpreis: wahl.preisNeu, zugestimmt }, selbstbuchungMeldung(wahl, istRuecknahme(wahl)))}>{wahl.bereich === "paket" && wahl.aktion === "abbestellen" ? "Abbestellen bestätigen" : istRuecknahme(wahl) ? "Kündigung zurücknehmen" : "Kostenpflichtig buchen"}</Btn>
           </div>
         </div>}
         {meldung && <div role="status">{meldung}</div>}
@@ -353,21 +365,45 @@ function Erklaerungen({ liste }) {
     </ul>);
 }
 
+export const vertragsunterlagenMeldung = (aktion, daten) => {
+  if (!daten) return "";
+  if (aktion === "annehmen")
+    return `Zustimmung zu AGB und AVV (Fassung ${daten.freigegeben && daten.freigegeben.fassung}) gespeichert.`;
+  const liste = Array.isArray(daten.historie) ? daten.historie : [];
+  const letzter = liste.length ? liste[liste.length - 1] : null;
+  const ende = letzter && letzter.art === "kuendigung" && letzter.wirksamZum
+    ? `rechnerisch zum ${letzter.wirksamZum}` : "Ende noch offen";
+  return `Kündigungserklärung vermerkt (${ende}). Der Betreiber bestätigt den Vertragsstatus.`;
+};
+
 /** Aus oder nicht für diese Sitzung: keine Karte. @param {{ vorgabe?: any }} p Vorgabe nur für die Prüfung */
 export function VertragsunterlagenKarte({ vorgabe } = {}) {
   const [daten, setDaten] = useState(vorgabe || null);
+  const [ladeFehler, setLadeFehler] = useState(null);
   const [erklaert, setErklaert] = useState(false);
+  const [meldung, setMeldung] = useState(null);
   const [fehler, setFehler] = useState(null);
   const [laeuft, setLaeuft] = useState(false);
   useEffect(() => {
-    if (!vorgabe) SP.vertragsunterlagenLesen().then(setDaten).catch(() => {});
+    if (!vorgabe) SP.vertragsunterlagenLesen().then(setDaten).catch((e) => {
+      if (e && (e.status === 503 || e.status === 409)) setLadeFehler(e.message);
+    });
   }, []); // eslint-disable-line react-hooks/exhaustive-deps
-  if (!daten || !daten.freigegeben) return null;
+  if (!daten) return ladeFehler ? <Card data-vertragsunterlagen=""><CardHead>Vertragsunterlagen</CardHead><Fehler text={ladeFehler} /></Card> : null;
+  if (!daten.freigegeben) return null;
   const frei = daten.freigegeben;
   const historie = Array.isArray(daten.historie) ? daten.historie : [];
+  const vertragInfo = daten.vertrag && typeof daten.vertrag === "object" ? daten.vertrag : null;
+  const schonAngenommen = historie.some((e) => e && e.art === "annahme" && e.fassung === frei.fassung
+    && Array.isArray(e.dokumente) && e.dokumente.length === frei.dokumente.length
+    && e.dokumente.every((d, i) => d && d.id === frei.dokumente[i].id && d.sha256 === frei.dokumente[i].sha256));
+  const kuendigungGesperrt = !!(vertragInfo && vertragInfo.kuendigungMoeglich === false);
   const senden = async (rumpf) => {
-    setFehler(null); setLaeuft(true);
-    try { setDaten(await SP.vertragsunterlagenSenden({ ...rumpf, vertretungsberechtigt: erklaert })); setErklaert(false); }
+    setFehler(null); setMeldung(null); setLaeuft(true);
+    try {
+      const neu = await SP.vertragsunterlagenSenden({ ...rumpf, vertretungsberechtigt: erklaert });
+      setDaten(neu); setErklaert(false); setMeldung(vertragsunterlagenMeldung(rumpf.aktion, neu));
+    }
     catch (e) { setFehler(e.message); }
     finally { setLaeuft(false); }
   };
@@ -376,17 +412,26 @@ export function VertragsunterlagenKarte({ vorgabe } = {}) {
       <CardHead>Vertragsunterlagen</CardHead>
       <div style={{ padding: "0 var(--pad-x) 18px", display: "grid", gap: 12, fontSize: 13.5, lineHeight: 1.55 }}>
         <div style={{ color: C.dim }}>{daten.hinweis}</div>
+        {vertragInfo && (<div>
+          Vertragsstatus: {STATUS_TEXT[vertragInfo.status] || vertragInfo.status}.
+          {vertragInfo.offeneKuendigung
+            ? ` Kündigungserklärung liegt vor${vertragInfo.offeneKuendigungZum ? ` (rechnerisch zum ${vertragInfo.offeneKuendigungZum})` : " (Ende noch offen)"}.`
+            : vertragInfo.kuendigungZum
+              ? ` Bei Kündigung heute rechnerisch zum ${vertragInfo.kuendigungZum}.`
+              : vertragInfo.kuendigungGrund ? ` ${vertragInfo.kuendigungGrund}` : ""}
+        </div>)}
         <ul aria-label="Freigegebene Unterlagen" style={{ margin: 0, paddingLeft: 20, overflowWrap: "anywhere" }}>
           {frei.dokumente.map((d) => <li key={d.id}>{d.id.toUpperCase()}, Fassung {frei.fassung}, Prüfwert {d.sha256}</li>)}</ul>
         <Erklaerungen liste={historie} />
+        {meldung && <div role="status">{meldung}</div>}
         <Fehler text={fehler} />
         <label style={{ display: "flex", gap: 8, alignItems: "flex-start" }}>
           <input type="checkbox" checked={erklaert} onChange={(e) => setErklaert(e.target.checked)} />
           <span>Ich erkläre, dass ich den Betrieb vertreten darf (Entwurf, rechtlich ungeprüft).</span></label>
         <div style={{ display: "flex", justifyContent: "flex-end", gap: 10, flexWrap: "wrap" }}>
           {historie.length > 0 && <Btn kind="quiet" onClick={() => lade("vertragsnachweis.json", JSON.stringify({ historie }, null, 2), "application/json")}>Nachweis herunterladen</Btn>}
-          <Btn kind="primary" disabled={laeuft || !erklaert} onClick={() => senden({ aktion: "annehmen", fassung: frei.fassung, dokumente: frei.dokumente })}>AGB und AVV zustimmen</Btn>
-          <Btn disabled={laeuft || !erklaert} onClick={() => senden({ aktion: "kuendigen" })}>Vertrag kündigen</Btn>
+          <Btn kind="primary" disabled={laeuft || !erklaert || schonAngenommen} onClick={() => senden({ aktion: "annehmen", fassung: frei.fassung, dokumente: frei.dokumente })}>AGB und AVV zustimmen</Btn>
+          <Btn disabled={laeuft || !erklaert || kuendigungGesperrt} onClick={() => senden({ aktion: "kuendigen" })}>Vertrag kündigen</Btn>
         </div>
       </div>
     </Card>);

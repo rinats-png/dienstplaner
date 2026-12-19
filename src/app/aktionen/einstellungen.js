@@ -72,15 +72,28 @@ export function aktionenEinstellungen(k) {
 
       /* Eine geänderte Anmeldeadresse wird vermerkt — der Betreiber sieht
          daran, wenn ein Zugang den Besitzer wechselt. */
-      setzeAnmeldeadresse: (wert) => mUpd((m) => {
-        const alt = sitz.person.email || null;
-        if (alt === (wert || null)) return m;
-        return { ...m, personen: m.personen.map((x) => x.id === sitz.person.id
-          ? { ...x, email: wert || null, emailGeaendert: new Date().toISOString(),
-              emailVorher: alt } : x),
-          adressAenderungen: [{ personId: sitz.person.id, von: alt, nach: wert || null,
-            zeit: new Date().toISOString() }, ...(m.adressAenderungen || [])].slice(0, 200) };
-      }, "Anmeldeadresse geändert"),
+      setzeAnmeldeadresse: (wert) => {
+        if (!sitz.person || !sitz.mandant) return false;
+        const neu = wert || null;
+        const aktuellerMandant = ref && ref.current && Array.isArray(ref.current.mandanten)
+          ? ref.current.mandanten.find((x) => x.id === sitz.mandant.id)
+          : null;
+        const aktuellePerson = aktuellerMandant && Array.isArray(aktuellerMandant.personen)
+          ? aktuellerMandant.personen.find((x) => x.id === sitz.person.id)
+          : sitz.person;
+        const altAktuell = (aktuellePerson && aktuellePerson.email) || null;
+        if (altAktuell === neu) return false;
+        mUpd((m) => {
+          const alt = (m.personen.find((x) => x.id === sitz.person.id) || sitz.person).email || null;
+          if (alt === neu) return m;
+          return { ...m, personen: m.personen.map((x) => x.id === sitz.person.id
+            ? { ...x, email: neu, emailGeaendert: new Date().toISOString(),
+                emailVorher: alt } : x),
+            adressAenderungen: [{ personId: sitz.person.id, von: alt, nach: neu,
+              zeit: new Date().toISOString() }, ...(m.adressAenderungen || [])].slice(0, 200) };
+        }, "Anmeldeadresse geändert");
+        return true;
+      },
 
       sicherungAnlegen: async () => { try { await SP.sicherung(); return true; } catch (e) { melde(e.message); return false; } },
       /* WP-25: Liste und Zurückspielen (sicherungenLaden, zurueckspielen) — die Einstellungen

@@ -1,5 +1,5 @@
 /* WP-39: aus src/App.jsx herausgeloest (Text unveraendert). */
-import { useState } from "react";
+import { useState, useEffect } from "react";
 import * as SP from "../speicher.js";
 import { C } from "../farben.js";
 import { Card, CardHead, Lab, Schalter, Btn, Inp, Sel, Seg, H1, Pill } from "../ui/bausteine.jsx";
@@ -46,6 +46,8 @@ export function Einstellungen({ sitz, akt, gehZu }) {
   const st = tourStand(p, rolleId, tour);
   const t = (tour || {})[rolleId] || (tour || {}).mitarbeiter;
   const [gespeichert, setGespeichert] = useState(null);
+  const [mail, setMail] = useState(p.email || "");
+  useEffect(() => { setMail(p.email || ""); }, [p.id, p.email]);
   const melde = (was) => { setGespeichert(was); setTimeout(() => setGespeichert(null), 2200); };
   /* Sicherungen (WP-25): Was die Rolle darf, sagt der Server über den
      Zugang (rolle aus dem Zugangscode), nicht die Rolle der Person im Plan. */
@@ -133,15 +135,17 @@ export function Einstellungen({ sitz, akt, gehZu }) {
         <Zeile titel="Anmeldeadresse"
           text="Unter dieser Adresse erreichen dich Mitteilungen. Eine Änderung wird dem Betreiber angezeigt.">
           <div style={{ display: "flex", gap: 9, alignItems: "center", flexWrap: "wrap" }}>
-            <Inp type="email" defaultValue={p.email || ""} id="ein-mail" aria-label="Anmeldeadresse"
+            <Inp type="email" value={mail} onChange={(e) => setMail(e.target.value)} id="ein-mail" aria-label="Anmeldeadresse"
               placeholder="name@betrieb.de" style={{ minWidth: 0, flex: "1 1 200px" }} />
-            <Btn size="sm" onClick={() => {
-              const el = document.getElementById("ein-mail");
-              if (!el) return;
-              const wert = el.value.trim();
+            <Btn size="sm" onClick={async () => {
+              const wert = mail.trim();
               if (wert && !wert.includes("@")) { melde("Das sieht nicht nach einer Adresse aus."); return; }
-              akt.setzeAnmeldeadresse(wert);
-              melde("Adresse geändert.");
+              if (wert === (p.email || "")) { melde("Keine Änderung."); return; }
+              try {
+                if ((await akt.setzeAnmeldeadresse(wert)) === true) melde("Adresse geändert.");
+              } catch {
+                melde("Adresse konnte nicht geändert werden.");
+              }
             }}>Übernehmen</Btn>
           </div>
         </Zeile>

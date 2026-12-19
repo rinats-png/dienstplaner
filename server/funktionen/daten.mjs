@@ -73,7 +73,7 @@ import { laufzeitAm, kuendigungZum, LAUFZEIT_HINWEIS } from "../lib/vertragslauf
 import { vertragsendeFristen } from "../lib/vertragsfristen.mjs";
 import { preisankuendigungVorschau, unterauftragAnkuendigungen, UNTERAUFTRAG_ANKUENDIGUNGEN, UNTERAUFTRAG_HINWEIS } from "../lib/vertragsankuendigung.mjs";
 import { zahlungsTermine } from "../lib/zahlungsverzug.mjs";
-import { ANNAHME_HINWEIS, freigegebeneUnterlagen, annehmen, kuendigen, annahmeLesen, annahmeSchreiben } from "../lib/vertragsannahme.mjs";
+import { ANNAHME_HINWEIS, freigegebeneUnterlagen, annehmen, kuendigen, offeneKuendigung, annahmeLesen, annahmeSchreiben } from "../lib/vertragsannahme.mjs";
 import { selbstbuchungFreigegeben, buchungRechnen, buchungsAngebot, historieAnhaengen, historieLesen, historieSchreiben } from "../lib/selbstbuchung.mjs";
 import { LOESCHREGELN, gesperrteArten } from "../lib/loeschregeln.mjs";
 import { planNachtragPruefen, nachtragFormFehler, nachtragsfeldSetzen, NACHTRAG_FELD } from "../lib/plan-nachtrag.mjs";
@@ -5741,23 +5741,38 @@ async function behandeln(req, context, ctx) {
       if (!mU) return antwort({ fehler: "Kein Betrieb vorhanden." }, 404);
       const betriebU = String(mU.id);
       const unversehrtU = () => antwort({ fehler: "Die gespeicherten Vertragsunterlagen sind nicht lesbar. Nichts geändert.", code: "VERTRAG_UNGUELTIG" }, 503);
-      const ansichtU = (kette) => ({ freigegeben: freigegebeneUnterlagen(), historie: kette, hinweis: ANNAHME_HINWEIS });
+      const vertragInfoU = (kette, v) => {
+        if (!v) return null;
+        const heuteU = heuteBerlin();
+        const jahrU = mU.preisgestaltung && mU.preisgestaltung.jahresvorauszahlung ? mU.preisgestaltung.jahresvorauszahlung.ab : null;
+        const k = v.status === "aktiv" && v.vertragsbeginn ? kuendigungZum({ vertragsbeginn: v.vertragsbeginn, jahresAb: jahrU || null }, heuteU) : null;
+        const offen = offeneKuendigung(kette, v, heuteU);
+        return {
+          status: v.status,
+          kuendigungMoeglich: v.status === "aktiv" && !offen,
+          kuendigungZum: k && k.ok ? k.wirksamZum : null,
+          kuendigungGrund: k && !k.ok ? k.grund : null,
+          offeneKuendigung: !!offen,
+          offeneKuendigungZum: offen ? offen.wirksamZum : null,
+        };
+      };
+      const ansichtU = (kette, v = null) => ({ freigegeben: freigegebeneUnterlagen(), historie: kette, hinweis: ANNAHME_HINWEIS, vertrag: vertragInfoU(kette, v) });
       if (!schreibtU) {
         const lU = await annahmeLesen(store, s.bestand, betriebU);
-        return lU.ok ? antwort(ansichtU(lU.kette)) : unversehrtU();
+        const vU = await vertragLesen(store, s.bestand, betriebU);
+        return lU.ok && vU.ok ? antwort(ansichtU(lU.kette, vU.vertrag)) : unversehrtU();
       }
       const { aktion: aktionU, fassung: fassungU, dokumente: dokumenteU, vertretungsberechtigt: vertretungU, ...restU } = rumpf && typeof rumpf === "object" && !Array.isArray(rumpf) ? rumpf : {};
       if ((aktionU !== "annehmen" && aktionU !== "kuendigen") || Object.keys(restU).length)
         return antwort({ fehler: "Angaben: aktion (annehmen oder kuendigen), vertretungsberechtigt, beim Annehmen fassung und dokumente." }, 400);
       return await unterRaumsperre("betreiber:vertrag", async () => {
         const lU = await annahmeLesen(store, s.bestand, betriebU);
-        if (!lU.ok) return unversehrtU();
+        const vU = await vertragLesen(store, s.bestand, betriebU);
+        if (!lU.ok || !vU.ok) return unversehrtU();
         const amU = new Date().toISOString();
         let rU;
         if (aktionU === "annehmen") rU = annehmen(lU.kette, { person: String(s.person), am: amU, fassung: fassungU, dokumente: dokumenteU, vertretungsberechtigt: vertretungU });
         else {
-          const vU = await vertragLesen(store, s.bestand, betriebU);
-          if (!vU.ok) return unversehrtU();
           const jahrU = mU.preisgestaltung && mU.preisgestaltung.jahresvorauszahlung ? mU.preisgestaltung.jahresvorauszahlung.ab : null;
           rU = kuendigen(lU.kette, { person: String(s.person), am: amU, heute: heuteBerlin(), vertrag: vU.vertrag, jahresAb: jahrU || null, vertretungsberechtigt: vertretungU });
         }
@@ -5770,7 +5785,7 @@ async function behandeln(req, context, ctx) {
           return antwort({ fehler: "Das ließ sich nicht speichern. Nichts geändert." }, 503);
         }
         await protokoll("schreiben", kU, "erfolg", `Vertragsunterlagen ${aktionU}`, wer);
-        return antwort({ ok: true, ...ansichtU(rU.kette) });
+        return antwort({ ok: true, ...ansichtU(rU.kette, vU.vertrag) });
       });
     }
 
