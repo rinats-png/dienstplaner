@@ -1,6 +1,6 @@
 # CENTRIC – Sachlicher Stand
 
-Aktueller Produktionsstand: `98cd037c7` (Deploy #15, siehe unten; historische Übergabe: `docs/UEBERGABE-REL-2026-12-11.md`). Die frühere Arbeitssteuerung ist archiviert; diese Datei enthält den Schalter- und Aktualitätsstand (von Tests gepinnt).
+Aktueller Stand: `aafe25375` (Deploy #17 vorbereitet / auf `liefer/folge`; zuletzt in `PRODUKTION.json` gemessen: Deploy #16 `49301903f`, historische Übergabe: `docs/UEBERGABE-REL-2026-12-11.md`). Die frühere Arbeitssteuerung ist archiviert; diese Datei enthält den Schalter- und Aktualitätsstand (von Tests gepinnt).
 
 ## Schalter live
 An: `CENTRIC_DEMO`, `CENTRIC_SELBSTSTART`, `CENTRIC_TEILSPEICHERUNG`, `CENTRIC_ABSCHLUSS_SEGMENTWEISE`, `CENTRIC_ABSCHLUSS_OHNE_SPERRE`, `CENTRIC_IMPORT_AKTIV`, `CENTRIC_SCHICHTMODELL_PFLEGE`, `CENTRIC_HILFE_ASSISTENT=suche`, `CENTRIC_LOHNARTEN_EDITOR`, `CENTRIC_LOHN_MEHRARBEIT_WAHL`, `CENTRIC_LOHN_ZUSCHLAGSBASIS`, `CENTRIC_LOHN_KLAERUNG`, `CENTRIC_TARIFWECHSEL_ZUSTIMMUNG`, `CENTRIC_SELBSTSTART_PERSONENGEBUNDEN`, `CENTRIC_IMPORT_PLANMUSTER`, `CENTRIC_ALTPLAN_VORSCHAU`, `CENTRIC_VORGABEN_PROBELAUF`, `CENTRIC_BERICHT_WUNSCH`, `CENTRIC_LEITSTAND_HINWEISE`, `CENTRIC_REGELREGISTER_SCHREIBEN`, `CENTRIC_VERTRAGSDATEN`, `CENTRIC_JARBSCHG13_HINWEIS`, `CENTRIC_VERTRETUNG_AGGREGIERT`, `CENTRIC_BR_ZUSTAENDIGKEIT_VORBEREITUNG`, `CENTRIC_VERTRETUNG_ART`, `CENTRIC_PLAN_NACHTRAG`; VAPID gesetzt.
@@ -16,11 +16,16 @@ Zusätzlich zu `An:` oben in Produktion gesetzt (alle `true`, sofern nicht ander
 Aus: `CENTRIC_SELBSTSTART=false` (wirksam aus), `CENTRIC_BESTAND_FENSTER`, `CENTRIC_ERSTLEITUNG_STRENG`.
 Anmerkung: Die Zeile `An:` oben bleibt bewusst mit `LIVE_SCHALTER` in `werkzeug/datenvertraeglichkeit.mjs` abgeglichen (`pruefungen/w68-datenvertraeglichkeit.test.js`).
 
-## Aktualitätsabgleich Produktion (19.12.2026, Deploy #15 / `98cd037c7`)
-- Produktionsstand: `98cd037c7` (Deploy #15): App-Abbild `centric-dp:98cd037c` und Website `releases/20261219T044833810758590Z-635633`.
+## Aktualitätsabgleich Produktion & Release-Stand (19.12.2026, Deploy #16 / `49301903f` + #17 / `aafe25375`)
+- Deploy #16 (`49301903f`, laut `PRODUKTION.json` 06:21+01:00 live): App-Abbild `centric-dp:49301903` (Digest `sha256:17a787bd658c91a01b954feb69926a0dbb045cbb75cfe5e9562143c68cd3930d`, `healthy`, Restore-Probe `2621/2621`, `vite v6.4.6`, Rückfall `centric-dp:98cd037c`) und Website `releases/20261219T052034075946875Z-653483` (`dist_sha256: de3b06bfdfa1f65fa143a88d2842b934eade5987e5be137937e37b8c37a91141`).
+  - Enthält: Enterprise-Abrechnungseinheit (`enthaltendePaketeImMonat`), kanonisches `inklusivPaketVon` (`server/lib/preise.mjs`, `server/lib/selbstbuchung.mjs`, `server/lib/rechnungsausgang.mjs`, `src/paketlogik.js`, `src/lib/fachlogik.js`), mehrseitige PDF-Rechnung (`bauePDFSeiten`, `PDF_ERSATZ`), `src/pruefung.jsx`-Parität sowie geglättete D11-Website-Copy.
+- Deploy #17 (`aafe25375`, Kopf von `origin/liefer/folge`): ergänzt gegenüber #16:
+  - Playwright-Isolation (`e2e/freie-ports.mjs`, `playwright.website.config.mjs` / `npm run e2e:website`, `playwright.eigenserver.config.mjs` / `npm run e2e:eigenserver`) mit einmaliger `E2E_LAUF_ID`-Vererbung und TOCTOU-Port-Retry (`302f41809`, `e9c12d846`).
+  - Kunden-UX-Fixes & Voll-Vitest-Reparaturen (`d90941527`, `08f6ff593`): **1.444 Dateien / 31.048 Tests**, `1.430 passed + 1 skipped`, **0 Produktregressionen** (5 Sandbox-/Worktree-Umgebungsdateien).
+  - `inklusivPaket`- & `VERTRAGSFELDER`-Härtung (`f06ddc9e5`, `aafe25375`): strikte Prüfung von `preisgestaltung.inklusivPaket` in `server/lib/intelligence-buchung.mjs` (bekanntes Branchenpaket, nicht `kern`) sowie Sperrung von Top-Level `inklusivPaket` in `VERTRAGSFELDER` (`server/lib/rechte.mjs`).
+  - Enterprise-Nettoabzug in `src/ansichten/pakete.jsx` (`mandantPaketkosten(m, tarifInklusive)`).
 - Paketstand: 4/4 Branchenpakete (12 Module) auf Zustand 5 buchbar.
-- Abnahmestand laut lokaler Betreiber-Steuerung: `116/139` Klasse A.
-- Nächster Schritt vor Deploy #16: `W35-ENTERPRISE-EINHEIT` (`84719173b` auf Branch `ag/w35-abrechnung-paritaet`, hier unberührt) einbinden.
+- Abnahmestand laut lokaler Betreiber-Steuerung: `116/139` Klasse A (erweitert nach Deploy #16: `119/135 = 88,15 %`, `0` technisch fehlerhaft).
 - Website / D11: „Mobile Ansicht“ bleibt gemäß `server/lib/leistungen.mjs` (`D11`) und `website/preise.json` als „in Vorbereitung“ gekennzeichnet, bis die abschließende Echtgeräte-Abnahme auf iOS und Android vorliegt.
 
 ## Aktualitätsabgleich Entwicklung (18.12.2026, Welle 3–5 & WCAG-Matrix)
