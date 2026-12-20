@@ -105,7 +105,7 @@ async function starteServer(label) {
     CENTRIC_DEMO_REGISTRIERUNG: "true",
     CENTRIC_TESTRAUM_MAIL: "ja",
     CENTRIC_MAIL_WEG: "smtp",
-    CENTRIC_SMTP_HOST: "localhost",
+    CENTRIC_SMTP_HOST: "127.0.0.1",
     CENTRIC_SMTP_PORT: String(postfach.port),
     CENTRIC_SMTP_SICHER: "tls",
     CENTRIC_SMTP_ABSENDER: "CENTRIC <info@example.invalid>",
@@ -113,9 +113,20 @@ async function starteServer(label) {
     CENTRIC_SMTP_PASSWORT: randomBytes(12).toString("hex"),
     NODE_EXTRA_CA_CERTS: postfach.cert,
   };
-  delete serverEnv.RESEND_API_KEY;
-  delete serverEnv.CENTRIC_PRUEFLINK;
-  delete serverEnv.CENTRIC_DEMO;
+  for (const k of [
+    "RESEND_API_KEY",
+    "CENTRIC_PRUEFLINK",
+    "CENTRIC_DEMO",
+    "CENTRIC_SELBSTSTART",
+    "CENTRIC_VERTRAGSDATEN",
+    "CENTRIC_QA_MODUS",
+    "CENTRIC_TARIFWECHSEL_ZUSTIMMUNG",
+    "CENTRIC_LOHN_FREIGABE_STANDARD_AB",
+    "CENTRIC_ZEITMODELL",
+    "CENTRIC_ZEIT_PLAUSIBILITAET",
+  ]) {
+    delete serverEnv[k];
+  }
 
   const prevEnv = {
     CENTRIC_DATEN: process.env.CENTRIC_DATEN,
@@ -325,14 +336,25 @@ async function pruefeFokusFalleUndInert(page, dialogLocator, ort, { schritte = 1
     expect(innen, `${ort}: Shift+Tab #${i + 1} bleibt im Dialog`).toBe(true);
   }
 
+  const inertVorherAnzahl = await page.evaluate(() => {
+    const knoten = [...document.querySelectorAll("[inert]")];
+    window.__w3bInertVorher = knoten;
+    return knoten.length;
+  });
+  expect(inertVorherAnzahl, `${ort}: mindestens ein konkreter Knoten vor Escape inert`).toBeGreaterThan(0);
+
   await page.keyboard.press("Escape");
   await expect(dialogLocator).toHaveCount(0);
 
-  const mainNachherFrei = await page.evaluate(() => {
-    const m = document.querySelector("main");
-    return !m || !(m.inert || m.closest("[inert]"));
+  const inertNachher = await page.evaluate(() => {
+    const vorher = Array.isArray(window.__w3bInertVorher) ? window.__w3bInertVorher : [];
+    const nochInert = vorher.filter((el) => el && el.isConnected && (el.inert || el.hasAttribute("inert"))).length;
+    const gesamtInert = document.querySelectorAll("[inert]").length;
+    delete window.__w3bInertVorher;
+    return { vorherAnzahl: vorher.length, nochInert, gesamtInert };
   });
-  expect(mainNachherFrei, `${ort}: Hintergrund nach Escape nicht mehr inert`).toBe(true);
+  expect(inertNachher.nochInert, `${ort}: kein zuvor inert gesetzter Knoten bleibt nach Escape inert`).toBe(0);
+  expect(inertNachher.gesamtInert, `${ort}: nach Escape bleiben keine inert-Attribute im Dokument`).toBe(0);
 
   if (pruefeAusloeser) {
     await expect(pruefeAusloeser, `${ort}: Fokus kehrt auf Auslöser zurück`).toBeFocused();
@@ -392,7 +414,7 @@ test.describe("W3B-E2E-2 (FB7-20): Dark-Startbild & Fokusfallen der 3 Dialoge + 
   });
 
   for (const variante of [
-    { name: "Dark via localStorage (reduce)", thema: "dunkel", storage: "dunkel", colorScheme: "dark", reducedMotion: "reduce", erwBg: hexZuRgb(C_DUNKEL.bg), erwText: hexZuRgb(C_DUNKEL.text), erwIcon: "/marke/amber-icon.svg", erwCanvas: false },
+    { name: "Dark via localStorage (reduce)", thema: "dunkel", storage: "dunkel", colorScheme: "light", reducedMotion: "reduce", erwBg: hexZuRgb(C_DUNKEL.bg), erwText: hexZuRgb(C_DUNKEL.text), erwIcon: "/marke/amber-icon.svg", erwCanvas: false },
     { name: "Dark via prefers-color-scheme (no-preference)", thema: "dunkel", storage: null, colorScheme: "dark", reducedMotion: "no-preference", erwBg: hexZuRgb(C_DUNKEL.bg), erwText: hexZuRgb(C_DUNKEL.text), erwIcon: "/marke/amber-icon.svg", erwCanvas: true },
     { name: "Light Gegenprobe (reduce)", thema: "hell", storage: "hell", colorScheme: "light", reducedMotion: "reduce", erwBg: hexZuRgb(C_HELL.bg), erwText: hexZuRgb(C_HELL.text), erwIcon: "/marke/centric15-icon.svg", erwCanvas: false },
   ]) {

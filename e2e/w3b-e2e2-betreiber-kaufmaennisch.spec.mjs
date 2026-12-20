@@ -9,7 +9,7 @@
      4. Preisversion wechseln, Lohn-Standard (einführen & zurücknehmen), Tarifwechsel (Zustimmung + 2FA) & Auth-Sperre 403
      5. Großkunden-Rechner/Angebot + Zahlungsstatus-Lebenszyklus (Bezahlt & Rücklastschrift + Kundensicht) + BetreiberDienstmodelle (P0-B)
      6. QA-Isolation rückmeldungen (CENTRIC_QA_MODUS=1: eigener Raum sichtbar, fremder Raum & Website-Kontakt gesperrt/403)
-     7. Zeitmodell 2 (CENTRIC_ZEITMODELL=2, CENTRIC_ZEIT_PLAUSIBILITAET=true): Browser-Stempeln, Zeitfelder & Stempelbefund */
+     7. Zeitmodell 2 (CENTRIC_ZEITMODELL=2, CENTRIC_ZEIT_PLAUSIBILITAET=true): API-Stempeln, Zeitfelder & konkreter Stempelbefund (mobil & Desktop) */
 import { test, expect } from "@playwright/test";
 import { spawn } from "node:child_process";
 import { randomBytes } from "node:crypto";
@@ -156,14 +156,21 @@ async function starteServer({ kennung, extraEnv = {}, seed }) {
     "CENTRIC_PUBLIC_REGISTRATION",
     "CENTRIC_SELBSTSTART",
     "CENTRIC_VERTRAGSDATEN",
+    "CENTRIC_QA_MODUS",
+    "CENTRIC_TARIFWECHSEL_ZUSTIMMUNG",
+    "CENTRIC_LOHN_FREIGABE_STANDARD_AB",
+    "CENTRIC_ZEITMODELL",
+    "CENTRIC_ZEIT_PLAUSIBILITAET",
+    "RESEND_API_KEY",
+    "CENTRIC_PRUEFLINK",
+    "CENTRIC_TESTRAUM_MAIL",
+    "CENTRIC_MAIL_WEG",
   ]) {
     if (!(k in extraEnv)) delete serverEnv[k];
   }
-  if (!("CENTRIC_QA_MODUS" in extraEnv)) delete serverEnv.CENTRIC_QA_MODUS;
-  if (!("CENTRIC_TARIFWECHSEL_ZUSTIMMUNG" in extraEnv)) delete serverEnv.CENTRIC_TARIFWECHSEL_ZUSTIMMUNG;
-  if (!("CENTRIC_LOHN_FREIGABE_STANDARD_AB" in extraEnv)) delete serverEnv.CENTRIC_LOHN_FREIGABE_STANDARD_AB;
-  if (!("CENTRIC_ZEITMODELL" in extraEnv)) delete serverEnv.CENTRIC_ZEITMODELL;
-  if (!("CENTRIC_ZEIT_PLAUSIBILITAET" in extraEnv)) delete serverEnv.CENTRIC_ZEIT_PLAUSIBILITAET;
+  for (const k of Object.keys(serverEnv)) {
+    if (k.startsWith("CENTRIC_SMTP_") && !(k in extraEnv)) delete serverEnv[k];
+  }
 
   const prevEnv = {
     CENTRIC_DATEN: process.env.CENTRIC_DATEN,
@@ -686,7 +693,7 @@ test.describe("W3B-E2E-2: Betreiberkonsole, Kaufmännisch & Zeitmodell 2", () =>
 
       // Rechnungen: eigener Datenraum in ZahlungsstatusKarte, KPI bleibt auf 4 Bestandsmandanten isoliert
       await navigiereZu(page, "Rechnungen");
-      await expect(page.locator("text=Abzurechnende Mandanten").locator("..")).toContainText("4");
+      await expect(page.locator("text=Abzurechnende Mandanten").locator("..")).toHaveText(/^\s*Abzurechnende Mandanten\s*4\s*Status aktiv oder gekündigt\s*$/);
       const zahlSel = page.getByLabel("Mandant für Testrechnung");
       await expect(zahlSel.locator('option[value="m-eigen"]')).toHaveText("Nordwacht Eigenraum W3B (eigener Datenraum)");
 
@@ -847,10 +854,17 @@ test.describe("W3B-E2E-2: Betreiberkonsole, Kaufmännisch & Zeitmodell 2", () =>
       const rechnerRes = await rechnerP;
       expect(rechnerRes.status()).toBe(200);
       expect((await rechnerRes.json()).berechnung.gesamtNetto).toBeGreaterThan(0);
+      const saveAngP = btPage.waitForResponse((r) => new URL(r.url()).pathname === "/api/grosskunden/angebote" && r.request().method() === "POST");
       await btPage.getByRole("button", { name: "Als Angebot speichern" }).click();
-      await btPage.getByRole("button", { name: "→ Gesendet" }).first().click();
-      await btPage.getByRole("button", { name: "→ Angenommen" }).first().click();
-      await expect(btPage.getByText("Angenommen").first()).toBeVisible();
+      const saveAngRes = await saveAngP;
+      expect(saveAngRes.status()).toBe(201);
+      const angNummer = (await saveAngRes.json()).angebot.nummer;
+      const angCard = btPage.locator("div").filter({ hasText: angNummer }).filter({ has: btPage.getByRole("button", { name: "→ Gesendet" }) }).last();
+      await angCard.getByRole("button", { name: "→ Gesendet" }).click();
+      const angCardGesendet = btPage.locator("div").filter({ hasText: angNummer }).filter({ has: btPage.getByRole("button", { name: "→ Angenommen" }) }).last();
+      await angCardGesendet.getByRole("button", { name: "→ Angenommen" }).click();
+      const angCardAngenommen = btPage.locator("div").filter({ hasText: angNummer }).filter({ hasText: "W3B Nordverbund Großklinik GmbH" }).last();
+      await expect(angCardAngenommen).toContainText("Angenommen");
 
       // Zahlungsstatus: Testrechnung 1 (m-rabatt) → Offen → Rücklastschrift; Testrechnung 2 (m-rabatt) → Offen → Bezahlt
       await navigiereZu(btPage, "Rechnungen");
@@ -863,34 +877,34 @@ test.describe("W3B-E2E-2: Betreiberkonsole, Kaufmännisch & Zeitmodell 2", () =>
       const create1Res = await create1P;
       expect(create1Res.status()).toBe(201);
       const rlNr = (await create1Res.json()).rechnung.rechnungsNummer;
-      const rlRow = btPage.locator(".c15-zahl-eintrag, article, li, div").filter({ hasText: rlNr }).filter({ has: btPage.getByRole("button", { name: "→ Offen" }) }).last();
-      await expect(rlRow).toBeVisible();
+      const rlRow = btPage.locator(".c15-zahl-zeile").filter({ hasText: rlNr });
+      await expect(rlRow).toHaveCount(1);
       const offen1P = btPage.waitForResponse((r) => new URL(r.url()).pathname === "/api/zahlungsstatus" && r.request().method() === "POST");
       await rlRow.getByRole("button", { name: "→ Offen" }).click();
       expect((await offen1P).status()).toBe(200);
-      const rlRowOffen = btPage.locator(".c15-zahl-eintrag, article, li, div").filter({ hasText: rlNr }).filter({ has: btPage.getByRole("button", { name: "Rücklastschrift" }) }).last();
-      await rlRowOffen.getByRole("button", { name: "Rücklastschrift" }).click();
+      await expect(rlRow.getByRole("button", { name: "Rücklastschrift" })).toBeVisible();
+      await rlRow.getByRole("button", { name: "Rücklastschrift" }).click();
       await btPage.getByLabel("Rücklastschrift Hinweis").fill("Bankrückläufer W3B");
       const rlSaveP = btPage.waitForResponse((r) => new URL(r.url()).pathname === "/api/zahlungsstatus/ruecklastschrift" && r.request().method() === "POST");
       await btPage.getByRole("button", { name: "Rücklastschrift speichern" }).click();
       expect((await rlSaveP).status()).toBe(200);
-      await expect(btPage.getByText(/Bankrückläufer W3B/).first()).toBeVisible();
+      await expect(rlRow).toContainText(/Bankrückläufer W3B/);
 
       const create2P = btPage.waitForResponse((r) => new URL(r.url()).pathname === "/api/zahlungsstatus" && r.request().method() === "POST");
       await btPage.getByRole("button", { name: "Testrechnung erzeugen" }).click();
       const create2Res = await create2P;
       expect(create2Res.status()).toBe(201);
       const bezNr = (await create2Res.json()).rechnung.rechnungsNummer;
-      const bezRow = btPage.locator(".c15-zahl-eintrag, article, li, div").filter({ hasText: bezNr }).filter({ has: btPage.getByRole("button", { name: "→ Offen" }) }).last();
-      await expect(bezRow).toBeVisible();
+      const bezRow = btPage.locator(".c15-zahl-zeile").filter({ hasText: bezNr });
+      await expect(bezRow).toHaveCount(1);
       const offen2P = btPage.waitForResponse((r) => new URL(r.url()).pathname === "/api/zahlungsstatus" && r.request().method() === "POST");
       await bezRow.getByRole("button", { name: "→ Offen" }).click();
       expect((await offen2P).status()).toBe(200);
-      const bezRowOffen = btPage.locator(".c15-zahl-eintrag, article, li, div").filter({ hasText: bezNr }).filter({ has: btPage.getByRole("button", { name: "→ Bezahlt" }) }).last();
+      await expect(bezRow.getByRole("button", { name: "→ Bezahlt" })).toBeVisible();
       const bezP = btPage.waitForResponse((r) => new URL(r.url()).pathname === "/api/zahlungsstatus" && r.request().method() === "POST");
-      await bezRowOffen.getByRole("button", { name: "→ Bezahlt" }).click();
+      await bezRow.getByRole("button", { name: "→ Bezahlt" }).click();
       expect((await bezP).status()).toBe(200);
-      await expect(btPage.getByText("Bezahlt").first()).toBeVisible();
+      await expect(bezRow).toContainText("Bezahlt");
 
       // BetreiberDienstmodelle (P0-B-UI auf Betreiberseite, ohne eigene Datenräume)
       await navigiereZu(btPage, "Dienstmodelle");
@@ -1033,7 +1047,9 @@ test.describe("W3B-E2E-2: Betreiberkonsole, Kaufmännisch & Zeitmodell 2", () =>
       ip,
     });
     expect(maLogin.status).toBe(200);
-    const vor10 = new Date(Date.now() - 10 * 60_000).toISOString();
+    const vor10Ms = Date.now() - 10 * 60_000;
+    const vor10 = new Date(vor10Ms).toISOString();
+    const erwarteterStartTag = new Intl.DateTimeFormat("sv-SE", { timeZone: "Europe/Berlin" }).format(new Date(vor10Ms));
     const stRes = await apiJson(zeitEnv.basis, "/api/stempeln", {
       methode: "POST",
       token: maLogin.json.token,
@@ -1043,8 +1059,10 @@ test.describe("W3B-E2E-2: Betreiberkonsole, Kaufmännisch & Zeitmodell 2", () =>
     expect(stRes.status, stRes.text).toBe(200);
     expect(stRes.json.eintrag?.zeitmodell).toBe(2);
     expect(stRes.json.eintrag?.zeitzone).toBeTruthy();
-    expect(stRes.json.eintrag?.startKalendertag).toBe(heuteTag);
+    expect(stRes.json.eintrag?.startKalendertag).toBe(erwarteterStartTag);
     expect(stRes.json.eintrag?.zeitStart).toBeTruthy();
+    expect(stRes.json.eintrag?.zeitStart?.plaus?.gruende).toContain("VERSATZ");
+    expect(Math.abs(stRes.json.eintrag?.zeitStart?.plaus?.deltaMs ?? 0)).toBeGreaterThanOrEqual(9 * 60_000);
 
     // Mobil-Ansicht: Hinweis „Uhrprüfung beim Stempeln“ sichtbar & aufklappbar
     const mCtx = await neuerKontext(browser, zeitEnv, { viewport: { width: 390, height: 844 }, hasTouch: true });
@@ -1070,6 +1088,10 @@ test.describe("W3B-E2E-2: Betreiberkonsole, Kaufmännisch & Zeitmodell 2", () =>
       await navigiereZu(lPage, "Abrechnungsdaten");
       await lPage.getByRole("radio", { name: "Stempelbefunde" }).or(lPage.getByRole("button", { name: "Stempelbefunde" })).or(lPage.getByRole("tab", { name: "Stempelbefunde" })).first().click();
       await expect(lPage.getByText("Technische Plausibilität, kein Vorwurf.").first()).toBeVisible();
+      const befundZeile = lPage.locator("table tbody tr").filter({ hasText: "Ayla Arbeit" }).first();
+      await expect(befundZeile).toBeVisible();
+      await expect(befundZeile).toContainText("Uhr des Geräts wich beim Senden von der Serveruhr ab");
+      await expect(befundZeile).toContainText(/10\s*min/);
       assertL();
     } finally {
       await lCtx.close();
