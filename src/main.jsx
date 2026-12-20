@@ -7,10 +7,6 @@ else if (typeof window !== "undefined") setTimeout(() => { appLaden().catch(() =
 import * as SP from "./speicher.js";
 import "./schrift.css";
 import "./crystal15/index.js";
-import "./tablet/tablet-crystal.css";
-import "./tablet/tablet-monatsplan.css";
-import "./tablet/tablet-kernansichten.css";
-import "./tablet/tablet-module-betreiber.css";
 import { C, dunkelAktiv } from "./farben.js";
 import { RechtFenster, RechtLeiste } from "./rechtstexte.jsx";
 import { Marke, Wortmarke } from "./marke.jsx";

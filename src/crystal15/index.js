@@ -3,5 +3,9 @@
    crystal.css selbst. */
 import "./crystal.css";
 import "./arbeitsflaechen.css";
+import "../tablet/tablet-crystal.css";
+import "../tablet/tablet-monatsplan.css";
+import "../tablet/tablet-kernansichten.css";
+import "../tablet/tablet-module-betreiber.css";
 export { reflexNr } from "./reflex.js";
 export { Glas, Hintergrund, Kopf, Knopf, Titel, Zahl } from "./Glas.jsx";
