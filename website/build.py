@@ -3177,7 +3177,7 @@ V4_FARBEN = {
     "hell": {
         "bg": "#f0ece5", "flaeche": "#fffbf5", "flaecheStill": "#f5f1e9", "text": "#302721",
         "dim": "#625950", "aus": "#63574e", "akzentAufDunkel": "#ffcdab", "line": "#d7cdc0",
-        "lineSoft": "#e3dbd0", "lineStark": "#a38976", "steuer": "#886f5c", "accent": "#90432d",
+        "lineSoft": "#e3dbd0", "lineStark": "#a38976", "steuer": "#886f5c", "accent": "#8f412b",
         "accentHi": "#823b2a", "accentDeep": "#5c2a1d", "accentLight": "#f7dece",
         "aufAkzent": "#fffcf8", "warn": "#69580d", "warnLight": "#fff1cd", "focus": "#006d91",
         "sidebar": "#321c16", "sidebarTief": "#281711", "frueh": "#1f4e99", "spaet": "#854078",
@@ -3224,13 +3224,13 @@ SCHICHT_TOENE = {
 # ändert, ändert nur diese Tabelle. Abgleich Website/App: web-app-palette-abgleich.md (lokal, vertraulich).
 # ═════════════════════════════════════════════════════════════════════════
 CRYSTAL = {
-    # Crystal Light: Werte aus src/v4/tokens.js (V4_FARBEN.hell, V4_CRYSTAL.hell; Light bg #f0ece5, Primär #90432d, Signal, Fokus, Schicht).
+    # Crystal Light: Werte aus src/v4/tokens.js (V4_FARBEN.hell, V4_CRYSTAL.hell; Light bg #f0ece5, Primär #8f412b, Signal, Fokus, Schicht).
     # Hintergrund (himmel, bild) und knopf-schatten sind Website-eigen.
     "hell": {
         "grund": "#f0ece5", "flaeche": "#fffbf5", "still": "#f5f1e9", "feld": "#fffbf5",
         "text": "#302721", "text-dim": "#625950", "text-schwach": "#63574e",
         "linie": "#886f5c", "linie-weich": "#d7cdc0", "linie-stark": "#886f5c", "steuer": "#886f5c",
-        "akzent": "#90432d", "akzent-hell": "#823b2a", "akzent-tief": "#5c2a1d",
+        "akzent": "#8f412b", "akzent-hell": "#823b2a", "akzent-tief": "#5c2a1d",
         "akzent-flaeche": "#f7dece", "auf-akzent": "#fffcf8",
         "warn": "#69580d", "warn-flaeche": "#fff1cd", "fokus": "#006d91", "fokus-innen": "#fffbf5",
         "ok": "#2a644a", "ok-flaeche": "#e6f2e8", "kritisch": "#a6204b", "kritisch-flaeche": "#ffeaec",

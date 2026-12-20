@@ -25,6 +25,7 @@
 import { test, expect, anmelden, anmeldenMitCode, geheZu, axePruefen, zugangscode } from "./hilfen.mjs";
 import { BETREIBER_VAR } from "./umgebung.mjs";
 import { moduleUmgebung } from "./module-testumgebung.mjs";
+import { V4_FARBEN } from "../src/v4/tokens.js";
 
 const PROJEKT = "1024x768";
 const THEMEN = [["hell", "light"], ["dunkel", "dark"]];
@@ -35,10 +36,54 @@ const MOBIL_ANSICHTEN = [
   ["mobil-schmal-320x568", { width: 320, height: 568 }],
 ];
 const GLAS_STUFEN = [
-  ["dezent", "Dezent", "dezent", "blur(8px)"],
-  ["standard", "Standard", null, "blur("],
-  ["intensiv", "Intensiv", "intensiv", "blur(32px)"],
+  ["dezent", "Dezent", "dezent", "blur(8px)", 8, 1.08],
+  ["standard", "Standard", null, "blur(19px)", 19, 1.5],
+  ["intensiv", "Intensiv", "intensiv", "blur(32px)", 32, 2.15],
 ];
+
+const rgb = (hex) => `rgb(${[1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16)).join(", ")})`;
+const alphaListe = (css) => {
+  const out = [];
+  for (const m of String(css || "").matchAll(/rgba?\(\s*[\d.]+\s*,\s*[\d.]+\s*,\s*[\d.]+(?:\s*,\s*([\d.]+))?\s*\)/g)) {
+    out.push(m[1] === undefined ? 1 : parseFloat(m[1]));
+  }
+  for (const m of String(css || "").matchAll(/#[0-9a-f]{6}([0-9a-f]{2})?\b/gi)) {
+    out.push(m[1] ? parseInt(m[1], 16) / 255 : 1);
+  }
+  return out;
+};
+const mittleresAlpha = (css) => {
+  const werte = alphaListe(css);
+  return werte.length ? werte.reduce((a, b) => a + b, 0) / werte.length : null;
+};
+const hatDurchscheinendenVerlauf = (css) => /gradient\(/.test(String(css || ""))
+  && alphaListe(css).some((a) => a > 0 && a < 0.99);
+const istAuroraVerlauf = (css) => {
+  const s = String(css || "");
+  return (s.match(/radial-gradient\(/g) || []).length >= 3 && s.includes("linear-gradient(");
+};
+const blurWertPx = (s) => {
+  const m = String(s || "").match(/blur\(\s*([\d.]+)px\s*\)/);
+  return m ? parseFloat(m[1]) : null;
+};
+const saettigungFaktor = (s) => {
+  const m = String(s || "").match(/saturate\(\s*([\d.]+)(%?)\s*\)/);
+  if (!m) return null;
+  const v = parseFloat(m[1]);
+  return m[2] === "%" ? v / 100 : v;
+};
+function pruefeAktivesGlas(m, gl, filter, ort) {
+  if (m.renderer === "webgl" && gl === "1") {
+    expect(m.canvasAktiv, `${ort}: WebGL-Canvas aktiv`).toBe("true");
+    expect(m.canvasFrameOk, `${ort}: WebGL-Frame gültig`).toBe("true");
+    expect(m.canvasOpacity, `${ort}: WebGL-Canvas sichtbar`).toBe("1");
+    expect(m.canvasBreite, `${ort}: WebGL-Canvas Breite > 0`).toBeGreaterThan(0);
+    expect(m.canvasHoehe, `${ort}: WebGL-Canvas Höhe > 0`).toBeGreaterThan(0);
+    expect(filter, `${ort}: WebGL-Hybrid ohne doppeltes backdrop-filter`).toBe("none");
+  } else {
+    expect(filter, `${ort}: CSS-Glas backdrop-filter`).toMatch(/blur\(\s*[1-9]\d*(?:\.\d+)?px\s*\)/);
+  }
+}
 
 const BEKANNTE_404_PFADE = new Set([
   "/api/registrierung/angebot",
@@ -179,25 +224,39 @@ async function leseGlasMetriken(page) {
         };
       });
 
+    const canvas = document.querySelector(".c15-webgl-ebene");
+    const cr = canvas ? canvas.getBoundingClientRect() : null;
     return {
       v4Aktiv: html.hasAttribute("data-v4-aktiv"),
       v4App: html.hasAttribute("data-v4-app"),
       thema: html.getAttribute("data-thema") || html.getAttribute("data-v4-thema"),
       glasAttr: html.getAttribute("data-c15-glas"),
       glasSpeicher: (() => { try { return localStorage.getItem("centric.glas"); } catch { return null; } })(),
+      renderer: root ? root.getAttribute("data-c15-renderer") : null,
+      canvasAktiv: canvas ? canvas.getAttribute("data-aktiv") : null,
+      canvasFrameOk: canvas ? canvas.getAttribute("data-frame-ok") : null,
+      canvasOpacity: canvas ? getComputedStyle(canvas).opacity : null,
+      canvasBreite: cr ? Math.round(cr.width) : 0,
+      canvasHoehe: cr ? Math.round(cr.height) : 0,
       c15FilterToken: getComputedStyle(html).getPropertyValue("--c15-filter").trim(),
       c15GrundToken: getComputedStyle(html).getPropertyValue("--c15-grund").trim(),
       c15KopfToken: getComputedStyle(html).getPropertyValue("--c15-kopf").trim(),
+      c15GlasStarkToken: getComputedStyle(html).getPropertyValue("--c15-glas-stark").trim(),
       hintergrundHatKlasse: !!(root && root.classList.contains("c15-hintergrund")),
       hintergrundBild: hgStil.backgroundImage,
       hintergrundFarbe: hgStil.backgroundColor,
       bodyBild: getComputedStyle(body).backgroundImage,
       kopfFilter: kopfStil ? (kopfStil.backdropFilter || kopfStil.webkitBackdropFilter || "none") : null,
+      kopfGl: kopf ? kopf.getAttribute("data-c15-gl") : null,
+      kopfBg: kopfStil ? kopfStil.backgroundColor : null,
+      kopfBild: kopfStil ? kopfStil.backgroundImage : null,
       karteGefunden: !!glasKarte,
       karteKlasse: glasKarte ? String(glasKarte.className) : "",
+      karteGl: glasKarte ? glasKarte.getAttribute("data-c15-gl") : null,
       karteFilter: karteStil ? (karteStil.backdropFilter || karteStil.webkitBackdropFilter || "none") : null,
       karteBild: karteStil ? karteStil.backgroundImage : null,
       karteBg: karteStil ? karteStil.backgroundColor : null,
+      karteInlineBg: glasKarte ? glasKarte.style.backgroundColor || "" : "",
       karteOpak: karteStil ? istOpak(karteStil.backgroundColor) : null,
       blattGefunden: !!blatt,
       blattFilter: blattStil ? (blattStil.backdropFilter || blattStil.webkitBackdropFilter || "none") : null,
@@ -278,8 +337,13 @@ async function betreiberOeffne(page, name) {
   } else {
     const menue = page.locator("header button.kopf-menue:visible, header button.leiste-knopf:visible").first();
     if (await menue.count()) {
+      const istSchublade = await menue.evaluate((el) => el.classList.contains("kopf-menue"));
       await menue.click();
-      await page.waitForTimeout(250);
+      if (istSchublade) {
+        await expect(page.locator(".seitenleiste.offen")).toBeVisible({ timeout: 5000 });
+      } else {
+        await page.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))));
+      }
     }
     const eintrag = page.locator(".seitenleiste .slink", { hasText: name }).first();
     if (await eintrag.isVisible().catch(() => false)) {
@@ -343,10 +407,11 @@ test.describe("W56 Crystal 1.5 Gesamt-Spec (Phase 1+2)", () => {
 
         expect(m.v4Aktiv, `${thema} Einstieg: html[data-v4-aktiv]`).toBe(true);
         expect(m.thema, `${thema} Einstieg: Thema`).toBe(thema);
-        expect(m.bodyBild, `${thema} Einstieg: body Hintergrundverlauf`).toMatch(/gradient/);
+        expect(istAuroraVerlauf(m.bodyBild), `${thema} Einstieg: body Aurora-Hintergrundverlauf`).toBe(true);
         expect(m.karteGefunden, `${thema} Einstieg: .v4-karte vorhanden (gefunden: ${JSON.stringify(loginDiag)})`).toBe(true);
-        expect(m.karteFilter, `${thema} Einstieg: .v4-karte backdrop-filter`).toMatch(/blur\(/);
-        expect(m.karteBild, `${thema} Einstieg: .v4-karte Verlauf`).toMatch(/gradient/);
+        expect(m.karteBg, `${thema} Einstieg: .v4-karte transparent für Glas`).toBe("rgba(0, 0, 0, 0)");
+        expect(m.karteFilter, `${thema} Einstieg: .v4-karte backdrop-filter`).toMatch(/blur\(\s*[1-9]\d*(?:\.\d+)?px\s*\)/);
+        expect(hatDurchscheinendenVerlauf(m.karteBild), `${thema} Einstieg: .v4-karte durchscheinender Verlauf (${m.karteBild})`).toBe(true);
         pruefeOpakeFelderUndTabellen(m, `${thema} Einstieg Desktop`);
 
         const knopf = page.locator(".v4-knopf-primaer").first();
@@ -424,8 +489,8 @@ test.describe("W56 Crystal 1.5 Gesamt-Spec (Phase 1+2)", () => {
         await erhoehterKontrastSetzen(page, false);
 
         // 1. Alle drei Stufen auf Desktop durchschalten und messen.
-        const gemesseneFilter = {};
-        for (const [id, label, erwartetesAttr, erwarteterFilter] of GLAS_STUFEN) {
+        const gemesseneStufen = {};
+        for (const [id, label, erwartetesAttr, erwarteterFilter, erwartetesBlurPx, erwarteteSaettigung] of GLAS_STUFEN) {
           await glasIntensitaetSetzen(page, label, true);
           await expect.poll(() => page.evaluate(() => document.documentElement.getAttribute("data-c15-glas")),
             { message: `${thema}: data-c15-glas nach Wahl ${id}` }).toBe(erwartetesAttr);
@@ -434,19 +499,31 @@ test.describe("W56 Crystal 1.5 Gesamt-Spec (Phase 1+2)", () => {
 
           const m = await leseGlasMetriken(page);
           expect(m.karteGefunden, `${thema}/${id}: Glaskarte sichtbar`).toBe(true);
-          expect(m.karteFilter, `${thema}/${id}: backdrop-filter`).toContain(erwarteterFilter);
+          expect(m.karteBg, `${thema}/${id}: Karte transparent für Glas`).toBe("rgba(0, 0, 0, 0)");
+          expect(hatDurchscheinendenVerlauf(m.karteBild), `${thema}/${id}: Karte durchscheinender Verlauf`).toBe(true);
           expect(m.c15FilterToken, `${thema}/${id}: --c15-filter`).toContain(erwarteterFilter);
+          expect(blurWertPx(m.karteFilter), `${thema}/${id}: Karte blur px`).toBe(erwartetesBlurPx);
+          expect(saettigungFaktor(m.karteFilter), `${thema}/${id}: Karte Sättigung`).toBeCloseTo(erwarteteSaettigung, 2);
+          if (m.kopfFilter !== null) pruefeAktivesGlas(m, m.kopfGl, m.kopfFilter, `${thema}/${id} Kopf`);
           expect(m.hintergrundHatKlasse, `${thema}/${id}: .c15-hintergrund`).toBe(true);
-          expect(m.hintergrundBild, `${thema}/${id}: Hintergrundverlauf`).toMatch(/gradient/);
+          expect(istAuroraVerlauf(m.hintergrundBild), `${thema}/${id}: Aurora-Hintergrundverlauf`).toBe(true);
           pruefeOpakeFelderUndTabellen(m, `${thema}/${id} Einstellungen Desktop`);
           await pruefeKeinUeberlauf(page, `${thema}/${id} Einstellungen Desktop`);
-          gemesseneFilter[id] = m.karteFilter;
+          gemesseneStufen[id] = {
+            blur: blurWertPx(m.karteFilter),
+            saturate: saettigungFaktor(m.karteFilter),
+            alpha: mittleresAlpha(m.c15GlasStarkToken),
+          };
 
           await axePruefen(page, testInfo, `w56-glas-${id}-${thema}-desktop`);
         }
-        expect(gemesseneFilter.dezent, `${thema}: dezent != intensiv`).not.toBe(gemesseneFilter.intensiv);
-        expect(gemesseneFilter.standard, `${thema}: standard != intensiv`).not.toBe(gemesseneFilter.intensiv);
-        expect(gemesseneFilter.dezent, `${thema}: dezent != standard`).not.toBe(gemesseneFilter.standard);
+        // Echte Unterscheidbarkeit und Monotonie aller 3 Glasintensitäten (Weichzeichner, Sättigung, Transparenz).
+        expect(gemesseneStufen.dezent.blur, `${thema}: Blur dezent < standard`).toBeLessThan(gemesseneStufen.standard.blur);
+        expect(gemesseneStufen.standard.blur, `${thema}: Blur standard < intensiv`).toBeLessThan(gemesseneStufen.intensiv.blur);
+        expect(gemesseneStufen.dezent.saturate, `${thema}: Sättigung dezent < standard`).toBeLessThan(gemesseneStufen.standard.saturate);
+        expect(gemesseneStufen.standard.saturate, `${thema}: Sättigung standard < intensiv`).toBeLessThan(gemesseneStufen.intensiv.saturate);
+        expect(gemesseneStufen.dezent.alpha, `${thema}: Deckkraft dezent > standard`).toBeGreaterThan(gemesseneStufen.standard.alpha);
+        expect(gemesseneStufen.standard.alpha, `${thema}: Deckkraft standard > intensiv`).toBeGreaterThan(gemesseneStufen.intensiv.alpha);
 
         // 2. Mobil-Prüfung auf „intensiv“ (hoch, quer, schmal): 0 px Überlauf + axe.
         for (const [mName, vp] of MOBIL_ANSICHTEN) {
@@ -508,18 +585,26 @@ test.describe("W56 Crystal 1.5 Gesamt-Spec (Phase 1+2)", () => {
         // 6. Barrierefreiheits-Vorrang: Erhöhter Kontrast (.feldmodus) erzwingt opake Flächen trotz „intensiv“.
         await geheZu(page, "Einstellungen");
         await erhoehterKontrastSetzen(page, true);
-        await expect.poll(() => page.evaluate(() => {
-          const root = document.querySelector(".sw-root");
-          return !!(root && root.classList.contains("feldmodus"));
-        }), { message: `${thema}: .feldmodus aktiv` }).toBe(true);
-        const mKontrast = await leseGlasMetriken(page);
-        expect(mKontrast.glasAttr, `${thema}: data-c15-glas weiterhin intensiv`).toBe("intensiv");
-        expect(mKontrast.karteFilter, `${thema}: .feldmodus erzwingt backdrop-filter: none`).toBe("none");
-        expect(mKontrast.karteBild, `${thema}: .feldmodus ohne Glasverlauf`).toBe("none");
-        expect(mKontrast.karteOpak, `${thema}: .feldmodus Karte opak`).toBe(true);
-        expect(mKontrast.hintergrundBild, `${thema}: .feldmodus Hintergrund ohne Verlauf`).toBe("none");
-        await axePruefen(page, testInfo, `w56-a11y-feldmodus-${thema}`);
-        await erhoehterKontrastSetzen(page, false);
+        try {
+          await expect.poll(() => page.evaluate(() => {
+            const root = document.querySelector(".sw-root");
+            return !!(root && root.classList.contains("feldmodus"));
+          }), { message: `${thema}: .feldmodus aktiv` }).toBe(true);
+          const mKontrast = await leseGlasMetriken(page);
+          expect(mKontrast.glasAttr, `${thema}: data-c15-glas weiterhin intensiv`).toBe("intensiv");
+          expect(mKontrast.renderer, `${thema}: .feldmodus schaltet WebGL ab`).not.toBe("webgl");
+          expect(mKontrast.canvasAktiv, `${thema}: .feldmodus WebGL-Canvas inaktiv`).not.toBe("true");
+          expect(mKontrast.karteFilter, `${thema}: .feldmodus erzwingt backdrop-filter: none`).toBe("none");
+          expect(mKontrast.kopfFilter, `${thema}: .feldmodus Kopf ohne Blur`).toBe("none");
+          expect(mKontrast.karteBild, `${thema}: .feldmodus ohne Glasverlauf`).toBe("none");
+          expect(mKontrast.karteOpak, `${thema}: .feldmodus Karte opak`).toBe(true);
+          const erwartetOpak = mKontrast.karteInlineBg || rgb(V4_FARBEN[thema].flaeche);
+          expect(mKontrast.karteBg, `${thema}: .feldmodus Karte opake Tokenfarbe`).toBe(erwartetOpak);
+          expect(mKontrast.hintergrundBild, `${thema}: .feldmodus Hintergrund ohne Verlauf`).toBe("none");
+          await axePruefen(page, testInfo, `w56-a11y-feldmodus-${thema}`);
+        } finally {
+          await erhoehterKontrastSetzen(page, false);
+        }
 
         // 7. Barrierefreiheits-Vorrang: prefers-reduced-transparency: reduce erzwingt opake Flächen trotz „intensiv“.
         // Hinweis: page.emulateMedia({ reducedTransparency }) wird in dieser Playwright-Version in Chromium ignoriert;
@@ -534,8 +619,13 @@ test.describe("W56 Crystal 1.5 Gesamt-Spec (Phase 1+2)", () => {
           await page.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))));
           const mReduced = await leseGlasMetriken(page);
           expect(mReduced.glasAttr, `${thema}: data-c15-glas weiterhin intensiv`).toBe("intensiv");
+          expect(mReduced.renderer, `${thema}: reducedTransparency schaltet WebGL ab`).not.toBe("webgl");
+          expect(mReduced.canvasAktiv, `${thema}: reducedTransparency WebGL-Canvas inaktiv`).not.toBe("true");
           expect(mReduced.karteFilter, `${thema}: reducedTransparency erzwingt backdrop-filter: none`).toBe("none");
+          expect(mReduced.kopfFilter, `${thema}: reducedTransparency Kopf ohne Blur`).toBe("none");
           expect(mReduced.karteBild, `${thema}: reducedTransparency ohne Glasverlauf`).toBe("none");
+          expect(mReduced.karteOpak, `${thema}: reducedTransparency Karte opak`).toBe(true);
+          expect(mReduced.karteBg, `${thema}: reducedTransparency Karte opake Tokenfarbe`).toBe(rgb(V4_FARBEN[thema].flaeche));
           expect(mReduced.hintergrundBild, `${thema}: reducedTransparency Hintergrund ohne Verlauf`).toBe("none");
           await axePruefen(page, testInfo, `w56-a11y-reduced-transparency-${thema}`);
         } finally {
@@ -585,9 +675,12 @@ test.describe("W56 Crystal 1.5 Gesamt-Spec (Phase 1+2)", () => {
           const m = await leseGlasMetriken(page);
           expect(m.v4App, `${thema}/${name}: html[data-v4-app]`).toBe(true);
           expect(m.hintergrundHatKlasse, `${thema}/${name}: .c15-hintergrund`).toBe(true);
-          expect(m.hintergrundBild, `${thema}/${name}: Hintergrundverlauf`).toMatch(/gradient/);
+          expect(istAuroraVerlauf(m.hintergrundBild), `${thema}/${name}: Aurora-Hintergrundverlauf`).toBe(true);
+          if (m.kopfFilter !== null) pruefeAktivesGlas(m, m.kopfGl, m.kopfFilter, `${thema}/${name} Kopf`);
           if (m.karteGefunden) {
-            expect(m.karteFilter, `${thema}/${name}: Glas-Karte backdrop-filter`).toMatch(/blur\(/);
+            expect(m.karteBg, `${thema}/${name}: Glas-Karte transparent`).toBe("rgba(0, 0, 0, 0)");
+            expect(hatDurchscheinendenVerlauf(m.karteBild), `${thema}/${name}: Glas-Karte durchscheinender Verlauf`).toBe(true);
+            pruefeAktivesGlas(m, m.karteGl, m.karteFilter, `${thema}/${name} Karte`);
           }
           pruefeOpakeFelderUndTabellen(m, `${thema}/${name}`);
           await pruefeKeinUeberlauf(page, `${thema}/${name}`);
@@ -620,8 +713,9 @@ test.describe("W56 Crystal 1.5 Gesamt-Spec (Phase 1+2)", () => {
         await page.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))));
         const mBlatt = await leseGlasMetriken(page);
         expect(mBlatt.blattGefunden, `${thema}: .blatt gefunden`).toBe(true);
-        expect(mBlatt.blattFilter, `${thema}: .blatt backdrop-filter`).toMatch(/blur\(/);
-        expect(mBlatt.blattBild, `${thema}: .blatt Crystal-Verlauf`).toMatch(/gradient/);
+        expect(mBlatt.blattBg, `${thema}: .blatt transparent für Glas`).toBe("rgba(0, 0, 0, 0)");
+        expect(mBlatt.blattFilter, `${thema}: .blatt backdrop-filter`).toMatch(/blur\(\s*[1-9]\d*(?:\.\d+)?px\s*\)/);
+        expect(hatDurchscheinendenVerlauf(mBlatt.blattBild), `${thema}: .blatt durchscheinender Crystal-Verlauf`).toBe(true);
         pruefeOpakeFelderUndTabellen(mBlatt, `${thema}/Modal-Blatt`);
         await pruefeKeinUeberlauf(page, `${thema}/Modal-Blatt`);
         await axePruefen(page, testInfo, `w56-blatt-${thema}`);
@@ -653,10 +747,11 @@ test.describe("W56 Crystal 1.5 Gesamt-Spec (Phase 1+2)", () => {
         const mMandanten = await leseGlasMetriken(page);
         expect(mMandanten.v4App, `${thema}/Mandanten: data-v4-app`).toBe(true);
         expect(mMandanten.hintergrundHatKlasse, `${thema}/Mandanten: .c15-hintergrund`).toBe(true);
-        expect(mMandanten.hintergrundBild, `${thema}/Mandanten: Hintergrundverlauf`).toMatch(/gradient/);
-        if (mMandanten.karteGefunden) {
-          expect(mMandanten.karteFilter, `${thema}/Mandanten: Karte backdrop-filter`).toMatch(/blur\(/);
-        }
+        expect(istAuroraVerlauf(mMandanten.hintergrundBild), `${thema}/Mandanten: Aurora-Hintergrundverlauf`).toBe(true);
+        expect(mMandanten.karteGefunden, `${thema}/Mandanten: Glaskarte vorhanden`).toBe(true);
+        expect(mMandanten.karteBg, `${thema}/Mandanten: Karte transparent`).toBe("rgba(0, 0, 0, 0)");
+        expect(hatDurchscheinendenVerlauf(mMandanten.karteBild), `${thema}/Mandanten: Karte durchscheinender Verlauf`).toBe(true);
+        pruefeAktivesGlas(mMandanten, mMandanten.karteGl, mMandanten.karteFilter, `${thema}/Mandanten Karte`);
         pruefeOpakeFelderUndTabellen(mMandanten, `${thema}/Betreiber Mandanten`);
         await pruefeKeinUeberlauf(page, `${thema}/Betreiber Mandanten`);
         await axePruefen(page, testInfo, `w56-betreiber-mandanten-${thema}`);
@@ -668,7 +763,9 @@ test.describe("W56 Crystal 1.5 Gesamt-Spec (Phase 1+2)", () => {
           await expect(page.getByText("Aktuelle Abrechnung").first()).toBeVisible({ timeout: 15000 });
           const mDetail = await leseGlasMetriken(page);
           if (mDetail.karteGefunden) {
-            expect(mDetail.karteFilter, `${thema}/Mandantendetail: Karte backdrop-filter`).toMatch(/blur\(/);
+            expect(mDetail.karteBg, `${thema}/Mandantendetail: Karte transparent`).toBe("rgba(0, 0, 0, 0)");
+            expect(hatDurchscheinendenVerlauf(mDetail.karteBild), `${thema}/Mandantendetail: Karte durchscheinender Verlauf`).toBe(true);
+            pruefeAktivesGlas(mDetail, mDetail.karteGl, mDetail.karteFilter, `${thema}/Mandantendetail Karte`);
           }
           pruefeOpakeFelderUndTabellen(mDetail, `${thema}/Betreiber Mandantendetail`);
           await pruefeKeinUeberlauf(page, `${thema}/Betreiber Mandantendetail`);
@@ -680,9 +777,11 @@ test.describe("W56 Crystal 1.5 Gesamt-Spec (Phase 1+2)", () => {
           await betreiberOeffne(page, label);
           const m = await leseGlasMetriken(page);
           expect(m.hintergrundHatKlasse, `${thema}/${label}: .c15-hintergrund`).toBe(true);
-          expect(m.hintergrundBild, `${thema}/${label}: Hintergrundverlauf`).toMatch(/gradient/);
+          expect(istAuroraVerlauf(m.hintergrundBild), `${thema}/${label}: Aurora-Hintergrundverlauf`).toBe(true);
           if (m.karteGefunden) {
-            expect(m.karteFilter, `${thema}/${label}: Karte backdrop-filter`).toMatch(/blur\(/);
+            expect(m.karteBg, `${thema}/${label}: Karte transparent`).toBe("rgba(0, 0, 0, 0)");
+            expect(hatDurchscheinendenVerlauf(m.karteBild), `${thema}/${label}: Karte durchscheinender Verlauf`).toBe(true);
+            pruefeAktivesGlas(m, m.karteGl, m.karteFilter, `${thema}/${label} Karte`);
           }
           pruefeOpakeFelderUndTabellen(m, `${thema}/Betreiber ${label}`);
           await pruefeKeinUeberlauf(page, `${thema}/Betreiber ${label}`);
@@ -723,7 +822,7 @@ test.describe("W56 Crystal 1.5: Branchenmodule Betriebsrat (brmodule, lesend)", 
         const m = await leseGlasMetriken(page);
         expect(m.v4App, `${thema}/brmodule: data-v4-app`).toBe(true);
         expect(m.hintergrundHatKlasse, `${thema}/brmodule: .c15-hintergrund`).toBe(true);
-        expect(m.hintergrundBild, `${thema}/brmodule: Hintergrundverlauf`).toMatch(/gradient/);
+        expect(istAuroraVerlauf(m.hintergrundBild), `${thema}/brmodule: Aurora-Hintergrundverlauf`).toBe(true);
         pruefeOpakeFelderUndTabellen(m, `${thema}/brmodule`);
         await pruefeKeinUeberlauf(page, `${thema}/brmodule`);
         await axePruefen(page, testInfo, `w56-brmodule-${thema}`);

@@ -145,9 +145,7 @@ describe("V4-3b Personal: Farbe der Personalakte", () => {
       expect(kontrastVon(p.steuer, p.flaeche), thema).toBeGreaterThan(vorher);
       expect(kontrastVon(p.steuer, p.flaeche), `${thema}: nicht schlechter als V4-3b (lineStark)`)
         .toBeGreaterThan(kontrastVon(p.lineStark, p.flaeche));
-      /* R1 (CRYSTAL-R8 R2b, 20.12.2026): hell steuer/accent beide dunkler -> balken steigt 4,04->4,55, aktuell 6,3->6,73;
-         aktuellGegenBalken 1,48 (nicht-farbiges Merkmal fett+unterstrichen bleibt aktiv, s. A11Y-2). */
-      expect(kontrastVon(p.accent, p.steuer), `${thema}: aktueller Monat unterscheidbar`).toBeGreaterThan(1.45);
+      expect(kontrastVon(p.accent, p.steuer), `${thema}: aktueller Monat unterscheidbar`).toBeGreaterThan(1.5);
     }
   });
 
@@ -355,8 +353,8 @@ describe("A11Y-2: Nachtbalken der Personalakte", () => {
        V4-Tokens Version 2 (Designreferenz 2026-12-03): neu festgeschrieben, alle Schwellen erfüllt; Stand A11Y-2 war
        hell 4,14/7,36/14,74/7,55/1,78, dunkel 4,41/11,03/12,98/8,71/2,5. */
     expect(werte).toEqual({
-      /* Version 4 (Crystal 1.5) + R1 (20.12.2026) neu festgeschrieben (balken hell 4,55, dunkel 7,13; aktuell hell 6,73). */
-      hell: { balken: 4.55, aktuell: 6.73, marker: 14.17, buchstabe: 6.65, aktuellGegenBalken: 1.48 },
+      /* Version 4 (Crystal 1.5) + R1/Q5 (20.12.2026): hell accent #90432d->#8f412b (balken 4,55 unverändert, aktuell 6,73->6,88, aktuellGegenBalken 1,48->1,51). */
+      hell: { balken: 4.55, aktuell: 6.88, marker: 14.17, buchstabe: 6.65, aktuellGegenBalken: 1.51 },
       dunkel: { balken: 7.13, aktuell: 12.72, marker: 16.42, buchstabe: 10.84, aktuellGegenBalken: 1.78 },
     });
   });
