@@ -238,6 +238,37 @@ describe("Bibliothek mit fester Uhr: Frist, Tagesgrenzen, Test-/Demoräume", () 
     expect(r.filter((x) => !x.ok).every((x) => x.grund === "warten")).toBe(true);
     expect(await MB.bestaetigen(laden(), { raum: "rpar", m, p, code: codeAus(post.mails[0]), jetzt: tag + 1000 })).toEqual({ ok: true });
   });
+  it("FB5-09: gleichzeitiges Einlösen ist serialisiert — Fehlversuche zählen einzeln, Code gilt nur einmal", async () => {
+    const basis = laden();
+    const verzoegert = {
+      get: async (k, o) => { const w = await basis.get(k, o); await new Promise((r) => setTimeout(r, 20)); return w; },
+      setJSON: (k, v) => basis.setJSON(k, v),
+      delete: (k) => basis.delete(k),
+    };
+    const tag = FEST + 11 * 24 * 3600_000;
+    const m = { id: "m-toctou", name: "toctou", personen: [] };
+    const p1 = { id: "tc1", email: "tc1@kunde.example" };
+    expect(await MB.bestaetigungAnfordern(basis, { raum: "rtc", m, p: p1, jetzt: tag })).toMatchObject({ ok: true });
+    const code1 = codeAus(post.mails.at(-1));
+    await Promise.all(Array.from({ length: 3 }, () => MB.bestaetigen(verzoegert, { raum: "rtc", m, p: p1, code: "ZZZZ-ZZZZ-ZZZZ", jetzt: tag + 1000 })));
+    expect((await basis.get(MB.codeSchluessel("rtc", m.id, p1.id), { type: "json" }))?.fehlversuche).toBe(3);
+    await Promise.all(Array.from({ length: 2 }, () => MB.bestaetigen(verzoegert, { raum: "rtc", m, p: p1, code: "ZZZZ-ZZZZ-ZZZZ", jetzt: tag + 1000 })));
+    expect(await basis.get(MB.codeSchluessel("rtc", m.id, p1.id), { type: "json" })).toBeNull();
+    expect(await MB.bestaetigen(basis, { raum: "rtc", m, p: p1, code: code1, jetzt: tag + 1000 })).toEqual({ ok: false, grund: "ungueltig" });
+
+    const p2 = { id: "tc2", email: "tc2@kunde.example" };
+    expect(await MB.bestaetigungAnfordern(basis, { raum: "rtc", m, p: p2, jetzt: tag })).toMatchObject({ ok: true });
+    const code2 = codeAus(post.mails.at(-1));
+    const parallel = await Promise.all([
+      MB.bestaetigen(verzoegert, { raum: "rtc", m, p: p2, code: code2, jetzt: tag + 1000 }),
+      MB.bestaetigen(verzoegert, { raum: "rtc", m, p: p2, code: code2, jetzt: tag + 1000 }),
+      MB.bestaetigen(verzoegert, { raum: "rtc", m, p: p2, code: "ZZZZ-ZZZZ-ZZZZ", jetzt: tag + 1000 }),
+      MB.bestaetigen(verzoegert, { raum: "rtc", m, p: p2, code: "YYYY-YYYY-YYYY", jetzt: tag + 1000 }),
+    ]);
+    expect(parallel.filter((x) => x.ok)).toHaveLength(1);
+    expect(parallel.filter((x) => !x.ok).every((x) => x.grund === "ungueltig")).toBe(true);
+    expect(await basis.get(MB.codeSchluessel("rtc", m.id, p2.id), { type: "json" })).toBeNull();
+  });
   it("je Betrieb höchstens 30 am Tag", async () => {
     const tag = FEST + 5 * 24 * 3600_000;
     const m = { id: "m-gross", name: "G", personen: [] };
