@@ -162,6 +162,8 @@ async function bearbeiten(s, r) {
   /* Nur über die aufgelisteten Ablagen: Ein frei gewählter Raum erzeugt weder Schlüssel noch Sperre. */
   const ziel = (await rueckmeldungenAlle(store())).find((b) => b.raum === r.raum && String(b.mandantId) === r.mandantId);
   if (!ziel) return nichtGefunden();
+  /* S-4: ein noch nicht freigegebener Raum (nach einer Wiederherstellung) bleibt wie in betreiberSicht außen vor. */
+  if (!(await raumFreigabe(store(), ziel.raum)).frei) return fehler(503, "VORUEBERGEHEND", "Gerade nicht möglich. Bitte gleich noch einmal.");
   let geaendert = false;
   await rueckmeldungenAendern(store(), ziel.raum, ziel.mandantId, (vorher) => {
     const neu = vorher.map((e) => {
