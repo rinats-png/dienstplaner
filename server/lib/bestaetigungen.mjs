@@ -39,7 +39,7 @@ export function w5SperrKlassifikation() {
   const gesetzlichSperrend = [];
   const warnendMitBestaetigung = [];
   for (const [id, eintrag] of Object.entries(BEFUND_KATALOG)) {
-    const kurz = { id, stufe: eintrag.stufe, quelle: eintrag.quelle, schutz: eintrag.schutz === true };
+    const kurz = { id, stufe: eintrag.stufe, quelle: eintrag.quelle, schutz: /** @type {any} */ (eintrag).schutz === true };
     if (eintrag.sperrt === true) gesetzlichSperrend.push(kurz);
     else warnendMitBestaetigung.push(kurz);
   }

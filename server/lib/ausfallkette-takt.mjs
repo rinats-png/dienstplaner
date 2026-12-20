@@ -338,8 +338,8 @@ export async function ketteStartenOderAktualisieren({
  * Leitet eine offene Kette nach Ablehnung, Fristablauf, Zustellfehler oder hartem Konflikt weiter.
  * Schließt offene Angebote der aktuellen Runde (falls alle abgelaufen/überholt) und prüft zuerst,
  * ob die Lücke inzwischen extern geschlossen bzw. die Abwesenheit zurückgenommen wurde (Test L).
- * @param {{ store: any, raum: string, mandantId: string, ketteId: string, grund: string, anfrageId?: string | null, jetzt?: Date, opt?: Record<string, any> }} args
- * @returns {Promise<{ kette: any, uebersprungen?: boolean, wartetAufRest?: boolean, pushNachrichten?: any[] }>}
+ * @param {{ store: any, raum: string, mandantId: string, ketteId: string, grund: string, anfrageId?: string | null, erwarteteVersion?: number | null, jetzt?: Date, opt?: Record<string, any> }} args
+ * @returns {Promise<{ kette: any, uebersprungen?: boolean, veraltet?: boolean, wartetAufRest?: boolean, pushNachrichten?: any[] }>}
  */
 export async function ketteWeiterleiten({ store, raum, mandantId, ketteId, grund, anfrageId = null, erwarteteVersion = null, jetzt = new Date(), opt = {} }) {
   const masterAn = opt.an === undefined ? AUSFALLKETTE_AN : opt.an;

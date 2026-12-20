@@ -20,6 +20,7 @@ export function kiAbsichtAnwenden(s, absicht) {
   if (absicht.planerModus) aus.planerModus = { ...(s.planerModus || {}), ...absicht.planerModus };      // Planer-Oberfläche (WP-I7 Teil 6, Stufe 1)
   if (absicht.planerSchalter) aus.planerSchalter = { ...(s.planerSchalter || {}), ...absicht.planerSchalter };
   if (absicht.planerMehrarbeit) aus.planerMehrarbeit = { ...(s.planerMehrarbeit || {}), ...absicht.planerMehrarbeit };   // Mehrarbeit im Planvorschlag (nur Leitung)
+  if (absicht.planerGewichte) aus.planerGewichte = { ...(s.planerGewichte || {}), ...absicht.planerGewichte };         // Weiche Gewichte (P0-A, nur Leitung)
   if (absicht.systemSperre) aus.systemSperre = { ...(s.systemSperre || {}), ...absicht.systemSperre };   // Sperre durch das System: nur Aufheben (Leitung)
   if (absicht.pauseVerlangen) aus.pauseVerlangen = { ...(s.pauseVerlangen || {}), ...absicht.pauseVerlangen };   // A-6: Entscheidung der Leitung
   return aus;
@@ -36,6 +37,10 @@ export function kiSteuerungBestaetigt(absicht, stand) {
   if (absicht.planerModus && !gleich(absicht.planerModus, stand.planerModus, "modus")) return false;      // Planer-Oberfläche: Modus und Schalter wie der Server sie hält
   if (absicht.planerSchalter && !gleich(absicht.planerSchalter, stand.planerSchalter, "an")) return false;
   if (absicht.planerMehrarbeit && !gleich(absicht.planerMehrarbeit, stand.planerMehrarbeit, "dienste")) return false;
+  if (absicht.planerGewichte) {
+    if (!stand.planerGewichte || typeof stand.planerGewichte !== "object") return false;
+    for (const [k, v] of Object.entries(absicht.planerGewichte)) if (stand.planerGewichte[k] !== v) return false;
+  }
   if (absicht.systemSperre && !gleich(absicht.systemSperre, stand.systemSperre, "aktiv")) return false;
   if (absicht.pauseVerlangen && !gleich(absicht.pauseVerlangen, stand.pauseVerlangen, "status")) return false;
   if (absicht.funktionen) {
