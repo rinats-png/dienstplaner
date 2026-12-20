@@ -293,7 +293,11 @@ export function kontiKennzahlen(modell, dienstzeiten, opt = {}) {
       if (wt === 6) sonntagsarbeit = true;
       else if (wt === 5 && diensteAmTag.some((k) => {
         const x = da(k);
-        return !!x && toMin(x.ende) <= toMin(x.start);
+        if (!x) return false;
+        const s = toMin(x.start);
+        let e = toMin(x.ende);
+        if (e <= s) e += 1440;
+        return e > 1440;
       })) sonntagsarbeit = true;
     }
   } else {

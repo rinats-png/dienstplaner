@@ -222,6 +222,22 @@ describe("FB3-09: modul-kontimodelle — DST und echter Ausgleichszeitraum", () 
     const saNacht = kontiKennzahlen({ tage: ["N", "-", "-", "-", "-", "-", "-"], gruppen: 1, versatzTage: 0, dienste: ["N"] }, DA, { stichtag: "2026-03-28" });
     expect(saNacht.sonntagsarbeit).toBe(true);
     expect(saNacht.wochenstunden).toBe(7); // 7 h (Frühjahrsumstellung) / (7/7)
+
+    // Samstag-Dienst mit Ende genau 00:00 / 24:00 (inkl. 24-h-Dienst 00:00–00:00) reicht nicht in den Sonntag hinein.
+    for (const [start, ende, erwartet] of [
+      ["16:00", "00:00", false],
+      ["16:00", "24:00", false],
+      ["00:00", "00:00", false],
+      ["22:00", "00:01", true],
+      ["22:00", "06:00", true],
+    ]) {
+      const kSa = kontiKennzahlen(
+        { tage: ["X", "-", "-", "-", "-", "-", "-"], gruppen: 1, versatzTage: 0, dienste: ["X"] },
+        { X: { start, ende } },
+        { stichtag: "2026-03-28" },
+      );
+      expect(kSa.sonntagsarbeit, `${start}-${ende}`).toBe(erwartet);
+    }
   });
 
   it("ausgleichsZeitraum & kontiZeitraumStunden: Schaltjahr, Monatsgrenzen, Jahreswechsel, DST exakt einmal", () => {
@@ -348,6 +364,29 @@ describe("FB3-11: objektbericht-ausgabe.js Server-Anbindung & Offline-/Demo-Fall
     expect(await objektberichtVorschauServer(kFuer(), WAHL, { lesen: async () => ({ ok: true }) })).toEqual({ grund: AUSGABE_TEXTE.serverUnvollstaendig });
     expect(await objektberichtAusgabeServer(kFuer(), WAHL, { lesen: async () => ({ csv: {} }) })).toEqual({ fehler: AUSGABE_TEXTE.serverUnvollstaendig });
     expect(await objektberichtVorschauServer(kFuer("mitarbeiter"), WAHL)).toEqual({ grund: AUSGABE_TEXTE.keinZugriff });
+  });
+
+  it("ohne Sitzungstoken (online, kein Demo): fail-closed, kein lokaler Rückfall nach 401", async () => {
+    SP.abmelden(true);
+    vi.stubGlobal("navigator", { onLine: true });
+    let geladen = false;
+    expect(await objektberichtVorschauServer(kFuer(), WAHL)).toEqual({ grund: AUSGABE_TEXTE.nichtAngemeldet });
+    expect(await objektberichtAusgabeServer(kFuer(), WAHL, { laden: () => { geladen = true; return true; } }))
+      .toEqual({ fehler: AUSGABE_TEXTE.nichtAngemeldet });
+    expect(geladen).toBe(false);
+
+    // Ein fachfremder TypeError darf nicht still als Offline-Fehler behandelt werden; echte Fetch-TypeErrors schon.
+    const progErr = new TypeError("Cannot read properties of null");
+    expect(await objektberichtVorschauServer(kFuer(), WAHL, { lesen: async () => { throw progErr; } }))
+      .toEqual({ grund: progErr.message });
+    const fetchErr = new TypeError("Failed to fetch");
+    expect(await objektberichtVorschauServer(kFuer(), WAHL, { lesen: async () => { throw fetchErr; } }))
+      .toMatchObject({ quelle: "lokal", quelleHinweis: AUSGABE_TEXTE.vorschauLokalOffline });
+
+    // Bei navigator.onLine === false greift weiter der gekennzeichnete Offline-Rückfall.
+    vi.stubGlobal("navigator", { onLine: false });
+    expect(await objektberichtVorschauServer(kFuer(), WAHL))
+      .toMatchObject({ quelle: "lokal", quelleHinweis: AUSGABE_TEXTE.vorschauLokalOffline });
   });
 
   it("SP.objektberichtLesen markiert x-centric-offline: ja als offline und gibt 403 ohne offline zurück", async () => {

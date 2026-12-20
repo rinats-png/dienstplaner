@@ -41,6 +41,7 @@ export const AUSGABE_TEXTE = Object.freeze({
   gespeichertLokal: "Offline oder Demo — Objektbericht als CSV aus dem lokalen Stand gespeichert.",
   vorschauLokalOffline: "Hinweis: Server nicht erreichbar — Vorschau wurde aus dem lokalen Stand berechnet.",
   vorschauLokalDemo: "Hinweis: Demo-Modus — Vorschau wurde aus dem lokalen Stand berechnet.",
+  nichtAngemeldet: "Keine gültige Sitzung vorhanden — bitte erneut anmelden.",
   serverUnvollstaendig: "Die Serverantwort zum Objektbericht war unvollständig.",
   serverFehler: "Der Objektbericht konnte nicht vom Server geladen werden.",
   fehlgeschlagen: "Die Datei konnte nicht erstellt werden.",
@@ -87,7 +88,12 @@ export function objektberichtVorschauFuer(k, { objektId, von, bis }) {
 }
 
 const istDemo = (k) => (!!k && k.demo === true) || !!(zugangsdaten() && zugangsdaten().demo === true);
-const istOfflineFehler = (e) => !!e && (e.offline === true || e.status === 0 || e.name === "TypeError" || e.name === "AbortError");
+const istOfflineFehler = (e) => !!e && (
+  e.offline === true
+  || e.status === 0
+  || e.name === "AbortError"
+  || (e.name === "TypeError" && /fetch|network|load failed/i.test(String(e.message || "")))
+);
 const istBrowserOffline = () => typeof navigator !== "undefined" && navigator.onLine === false;
 
 function ereignisseAus(bericht) {
@@ -111,7 +117,8 @@ export async function objektberichtVorschauServer(k, wahl, { lesen = objektberic
     return "grund" in v ? v : { ...v, quelle: "lokal", quelleHinweis: hinweis };
   };
   if (istDemo(k)) return lokal(T.vorschauLokalDemo);
-  if (istBrowserOffline() || (lesen === objektberichtLesen && !sitzungsToken())) return lokal(T.vorschauLokalOffline);
+  if (istBrowserOffline()) return lokal(T.vorschauLokalOffline);
+  if (lesen === objektberichtLesen && !sitzungsToken()) return { grund: T.nichtAngemeldet };
   try {
     const d = await lesen({ objektId: wahl.objektId, von: wahl.von, bis: wahl.bis, format: "json" });
     if (!d || typeof d !== "object" || !d.bericht || typeof d.bericht !== "object"
@@ -151,7 +158,8 @@ export async function objektberichtAusgabeServer(k, wahl, { lesen = objektberich
     const r = ausgabeAusloesen(k, wahl, laden);
     return "fehler" in r ? r : { status: T.gespeichertLokal, quelle: "lokal" };
   };
-  if (istDemo(k) || istBrowserOffline() || (lesen === objektberichtLesen && !sitzungsToken())) return lokal();
+  if (istDemo(k) || istBrowserOffline()) return lokal();
+  if (lesen === objektberichtLesen && !sitzungsToken()) return { fehler: T.nichtAngemeldet };
   try {
     const d = await lesen({ objektId: wahl.objektId, von: wahl.von, bis: wahl.bis, format: "csv" });
     const csv = d && d.csv;
