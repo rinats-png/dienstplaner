@@ -178,7 +178,7 @@
    ========================================================================== */
 import { dim_, pad, addDays, dow } from "../regelwerk.mjs";
 import { nachtAnteil, nachtschwelle } from "../fachpruefung.mjs";
-import { kiPauseAktiv, kiSteuerungLesen, kiSteuerungUnlesbar, kiPlanerEntscheidung, KI_PLANER_SCHALTER } from "../ki-steuerung.mjs";
+import { kiPauseAktiv, kiSteuerungLesen, kiSteuerungUnlesbar, kiPlanerEntscheidung, KI_PLANER_SCHALTER, PLANER_GEWICHTE_STANDARD, planerGewichteNormalisieren } from "../ki-steuerung.mjs";
 import { planungsreife, vorschlagErlaubt } from "./planungsreife.mjs";
 import { anheftungenLesen, anheftungSperrt } from "./anheften.mjs";
 import { lueckenUrsache, budgetNeu } from "./luckenursache.mjs";
@@ -234,12 +234,22 @@ export const NICHT_BEWERTET = Object.freeze(["wunsch"]);
 const nichtBewertetAus = (rang, wunsch, tageswunsch = null) => [...(!rang || rang.verteilung === null ? ["verteilung"] : []),
   ...(!rang || rang.wunsch === null || (!wunsch && !tageswunsch) || (wunsch && !wunsch.vollstaendig) || (tageswunsch && !tageswunsch.vollstaendig) ? NICHT_BEWERTET : [])];
 
+const WEICHE_STUFEN = Object.freeze([
+  { stufe: "soll", schluessel: "sollTreue", basisRang: 0 },
+  { stufe: "verteilung", schluessel: "fairness", basisRang: 1 },
+  { stufe: "wunsch", schluessel: "wunsch", basisRang: 2 },
+  { stufe: "stabilitaet", schluessel: "stabilitaet", basisRang: 3 },
+]);
+const HARTE_STUFEN = Object.freeze(["gesetz", "besetzung", "muss"]);
+
 /**
  * Vergleicht zwei Rangvektoren streng in der Rangfolge: < 0, wenn a besser ist. Eine nicht bewertete Stufe (null) entscheidet nichts —
  * sie macht keinen Plan besser.
+ * Harte Stufen (`gesetz`, `besetzung`, `quote`, `einheit`, `einheitQuote`, `muss`) sind durch `gewichte` NIEMALS aufweichbar;
+ * konfigurierbare Gewichte ordnen ausschließlich die weichen Stufen (`soll`, `verteilung`, `wunsch`, `stabilitaet`).
  */
-export function rangVergleich(a, b) {
-  for (const k of RANGFOLGE) {
+export function rangVergleich(a, b, gewichte = null) {
+  for (const k of HARTE_STUFEN) {
     const x = a[k], y = b[k];
     if (x === null || y === null || x === undefined || y === undefined) continue;
     if (x !== y) return x - y;
@@ -247,6 +257,14 @@ export function rangVergleich(a, b) {
     if (k === "besetzung" && typeof a.quote === "number" && typeof b.quote === "number" && a.quote !== b.quote) return a.quote - b.quote;
     /* Bedarf je Einheit (nur im Einheitenmodus im Rangvektor, Kopf „Bedarf je Einheit“): danach die Netto-Lücke der Einheiten, dann ihre Quote. */
     if (k === "besetzung") for (const f of ["einheit", "einheitQuote"]) if (typeof a[f] === "number" && typeof b[f] === "number" && a[f] !== b[f]) return a[f] - b[f];
+  }
+  const reihenfolge = gewichte
+    ? [...WEICHE_STUFEN].sort((x, y) => (gewichte[y.schluessel] - gewichte[x.schluessel]) || (x.basisRang - y.basisRang)).map((s) => s.stufe)
+    : RANGFOLGE.slice(HARTE_STUFEN.length);
+  for (const k of reihenfolge) {
+    const x = a[k], y = b[k];
+    if (x === null || y === null || x === undefined || y === undefined) continue;
+    if (x !== y) return x - y;
   }
   return 0;
 }
@@ -273,6 +291,9 @@ function eingabeFehler(m, ym, opt) {
   if (opt.planbefundAufwand !== undefined && !ganz(opt.planbefundAufwand, 0, PLANER_GRENZE.planbefundAufwand)) return "Aufwand der Planbefunde ungültig";
   if (opt.tauschRechnungen !== undefined && !ganz(opt.tauschRechnungen, 0, TAUSCH_GRENZE.rechnungen)) return "Rechengrenze des Tauschens ungültig";
   if (opt.sollOrientiert !== undefined && typeof opt.sollOrientiert !== "boolean") return "Angabe zur Höchstzahl ungültig";
+  if (opt.teilplan !== undefined && typeof opt.teilplan !== "boolean") return "Angabe zum Teilplan ungültig";
+  if (opt.alternativen !== undefined && typeof opt.alternativen !== "boolean") return "Angabe zu Alternativen ungültig";
+  if (opt.gewichte !== undefined && (!opt.gewichte || typeof opt.gewichte !== "object" || Array.isArray(opt.gewichte))) return "Optimierungsgewichte ungültig";
   if (opt.mehrarbeit !== undefined && !ganz(opt.mehrarbeit, 0, MEHRARBEIT.hoechst)) return "Mehrarbeit ungültig";
   return null;
 }
@@ -392,6 +413,11 @@ export function planeVorschlag(m, ym, opt = {}) {
   const maxProPerson = o.maxProPerson === undefined ? PLANER_STANDARD.maxProPerson : o.maxProPerson;
   const vorgabenAufwand = o.vorgabenAufwand === undefined ? VORGABEN_WIRKUNG_GRENZE.aufwand : o.vorgabenAufwand;
   const bloecke = o.bloecke !== false;
+  /* Konfigurierbare weiche Optimierungsgewichte (P0-A, § 4.5): ohne explizite Einstellung null (exakt bisheriges Verhalten). */
+  let gespeicherteGewichte = null;
+  try { const st = kiSteuerungLesen(m.einstellungen); if (st && st.planerGewichte) gespeicherteGewichte = st.planerGewichte; } catch { gespeicherteGewichte = null; }
+  const gewichteRoh = o.gewichte !== undefined ? o.gewichte : gespeicherteGewichte;
+  const gewichteAktiv = gewichteRoh ? planerGewichteNormalisieren(gewichteRoh) : null;
   const [y, mo] = ym.split("-").map(Number);
   const nTage = dim_(y, mo - 1);
   const tage = []; for (let i = 1; i <= nTage; i++) tage.push(`${ym}-${pad(i)}`);
@@ -1443,7 +1469,7 @@ export function planeVorschlag(m, ym, opt = {}) {
     Object.assign(gezielt, { ketten: g.ketten, tausche: g.tausche, versuche: g.versuche });
     if (g.behalten > 0) {
       const bg = bewerten(g);
-      if (bg.durch && rangVergleich(bg.rang, bk.rang) < 0) { ergebnis = g; bewertung = bg; verbessert = g.behalten; gezielt.uebernommen = true; }
+      if (bg.durch && rangVergleich(bg.rang, bk.rang, gewichteAktiv) < 0) { ergebnis = g; bewertung = bg; verbessert = g.behalten; gezielt.uebernommen = true; }
       else g.zurueckKonten();
     }
   }
@@ -1452,7 +1478,7 @@ export function planeVorschlag(m, ym, opt = {}) {
     const v = verbessern(ergebnis);
     if (v.behalten > 0) {
       const bv = bewerten(v);
-      if (bv.durch && rangVergleich(bv.rang, bewertung.rang) < 0) { ergebnis = v; bewertung = bv; verbessert += v.behalten; }
+      if (bv.durch && rangVergleich(bv.rang, bewertung.rang, gewichteAktiv) < 0) { ergebnis = v; bewertung = bv; verbessert += v.behalten; }
     }
   }
   /* Ausgleichen (Teil 7): nur übernommen, wenn die Nachprüfung besteht und der Rang in der ganzen Rangfolge besser ist. */
@@ -1462,7 +1488,7 @@ export function planeVorschlag(m, ym, opt = {}) {
     const a = ausgleichen(ergebnis, bewertung.rang.verteilung);
     if (a.behalten > 0) {
       const ba = bewerten(a);
-      if (ba.durch && rangVergleich(ba.rang, bewertung.rang) < 0) { ergebnis = a; bewertung = ba; ausgeglichen = a.behalten; }
+      if (ba.durch && rangVergleich(ba.rang, bewertung.rang, gewichteAktiv) < 0) { ergebnis = a; bewertung = ba; ausgeglichen = a.behalten; }
     }
   }
   /* Übergeben und Tauschen (WP-I7 Rest): nur wenn nach dem Ausgleichen noch eine Überschreitung der Verteilung oder ein nicht erfüllter,
@@ -1476,7 +1502,7 @@ export function planeVorschlag(m, ym, opt = {}) {
     tauschAbbruch = t.abgebrochen === true;
     if (t.behalten > 0) {
       const bt = bewerten(t);
-      if (bt.durch && rangVergleich(bt.rang, bewertung.rang) < 0) { ergebnis = t; bewertung = bt; getauscht = t.behalten; }
+      if (bt.durch && rangVergleich(bt.rang, bewertung.rang, gewichteAktiv) < 0) { ergebnis = t; bewertung = bt; getauscht = t.behalten; }
     }
   }
   /* Diagnose (nur Prüfungen und Messung, wie `fortschritt` ohne Wirkung auf das Ergebnis): Überhang über den Takt je Person nach dem Aufbau
@@ -1549,7 +1575,9 @@ export function planeVorschlag(m, ym, opt = {}) {
     rang: bewertung.rang, nichtBewertet: nichtBewertetAus(bewertung.rang, bewertung.wunsch, bewertung.tageswunsch), verteilung: bewertung.verteilung ? { ...bewertung.verteilung, ausgeglichen } : null,
     ...(bewertung.wunsch ? { wunsch: bewertung.wunsch } : {}), ...(bewertung.tageswunsch ? { tageswunsch: bewertung.tageswunsch } : {}), ...(getauscht ? { getauscht } : {}), ...(tauschAbbruch ? { tauschAbbruch: "rechenaufwand" } : {}),...(nichtImPlan.length ? { vorgabenNichtImPlan: nichtImPlan } : {}), ...(kapazitaet ? { kapazitaet } : {}), ...(mehrarbeitAus ? { mehrarbeit: mehrarbeitAus } : {}),
     /* Bedarf je Einheit (nur im Einheitenmodus): Konto der Einheiten vor dem Vorschlag (soweit der Bestand gerechnet ist) und mit ihm — nur Zahlen. */
-    ...(bewertung.einheiten ? { einheiten: { ...(einheitenVorher ? { vorher: einheitenVorher } : {}), nachher: bewertung.einheiten } } : {}), ...(tageszuordnungen ? { tageszuordnungen } : {}), aufwand: { grenze, verbraucht: grenze - A.rest, ausgeschoepft: A.ausgeschoepft || PB.ausgeschoepft, planbefund: { grenze: pbGrenze, verbraucht: pbGrenze - PB.rest, ausgeschoepft: PB.ausgeschoepft } }, verbessert };
+    ...(bewertung.einheiten ? { einheiten: { ...(einheitenVorher ? { vorher: einheitenVorher } : {}), nachher: bewertung.einheiten } } : {}), ...(tageszuordnungen ? { tageszuordnungen } : {}),
+    ...(gewichteAktiv ? { gewichte: gewichteAktiv } : {}),
+    aufwand: { grenze, verbraucht: grenze - A.rest, ausgeschoepft: A.ausgeschoepft || PB.ausgeschoepft, planbefund: { grenze: pbGrenze, verbraucht: pbGrenze - PB.rest, ausgeschoepft: PB.ausgeschoepft } }, verbessert };
 }
 
 /* ---------- Betriebsmodus (WP-I7 Teil 5, Betreiberentscheidung 26.11.) ----------
@@ -1591,6 +1619,82 @@ export function planerModusWirksam(einstellungen, freigegeben = PLANER_AN) {
  * @param {any} m @param {string} ym
  * @param {{ knopf?: boolean, heute?: string, freigabe?: boolean } & Record<string, any>} [opt] übrige Optionen wie planeVorschlag
  */
+/** Prüft, ob blockierende Reifelücken lokal begrenzt sind und ein zulässiger Teilplan erstellt werden darf (§ 4.6).
+ *  Globale Sperren (Zeitraum/Freigabe, fehlende Dienstarten/Zeiten, fehlender Bedarf, gar kein Personal) blockieren immer. */
+function teilplanVorbereiten(m, reife) {
+  const fehlt = reife && Array.isArray(reife.luecken) ? reife.luecken.filter((l) => !l.hinweis) : [];
+  if (!fehlt.length) return null;
+  const ausPersonen = new Set();
+  const ausAbwesenheiten = new Set();
+  const ausVorgaben = new Set();
+  for (const l of fehlt) {
+    const ids = Array.isArray(l.ids) ? l.ids : [];
+    if (l.punkt === "zeitraum" || l.punkt === "dienstarten" || l.punkt === "bedarf" || l.punkt === "schichtsystem") return null;
+    if (l.punkt === "personal" || l.punkt === "vertragsstunden") {
+      if (!ids.length) return null;
+      for (const id of ids) ausPersonen.add(String(id));
+      continue;
+    }
+    if (l.punkt === "qualifikationen") {
+      if (!ids.length || l.ziel?.ansicht === "qualifikationen") return null;
+      continue;
+    }
+    if (l.punkt === "abwesenheiten") {
+      if (!ids.length) return null;
+      for (const id of ids) ausAbwesenheiten.add(String(id));
+      continue;
+    }
+    if (l.punkt === "vorgaben") {
+      if (!ids.length) return null;
+      for (const id of ids) ausVorgaben.add(String(id));
+      continue;
+    }
+    return null;
+  }
+  const restPersonen = m.personen.filter((p) => p && !ausPersonen.has(String(p.id)));
+  if (!restPersonen.length) return null;
+  const mTeil = {
+    ...m,
+    personen: restPersonen,
+    abwesenheiten: Array.isArray(m.abwesenheiten) ? m.abwesenheiten.filter((a, i) => a && !ausAbwesenheiten.has(String(a.id !== undefined ? a.id : `#${i}`))) : [],
+    vorgaben: Array.isArray(m.vorgaben) ? m.vorgaben.filter((v, i) => v && !ausVorgaben.has(String(v.id !== undefined ? v.id : `#${i}`))) : m.vorgaben,
+  };
+  return {
+    mTeil,
+    ausgeschlosseneIds: {
+      personen: [...ausPersonen].sort(),
+      abwesenheiten: [...ausAbwesenheiten].sort(),
+      vorgaben: [...ausVorgaben].sort(),
+    },
+    voraussetzungen: fehlt.map((l) => ({ punkt: l.punkt, text: l.text, prioritaet: l.prioritaet || "kritisch", ...(l.ziel ? { ziel: l.ziel } : {}) })),
+  };
+}
+
+/** Erzeugt bis zu 2 kompakte deterministische Alternativen mit alternativen weichen Gewichtungsprofilen (§ 4.6). */
+function alternativenErzeugen(m, ym, rest, basisErgebnis) {
+  const basisG = basisErgebnis.gewichte || PLANER_GEWICHTE_STANDARD;
+  const profile = [
+    { profil: "wunschfreundlich", startwert: ((basisErgebnis.startwert || 1) + 1) >>> 0, gewichte: { ...basisG, wunsch: 100, fairness: 50, stabilitaet: 30 } },
+    { profil: "stabilitaet", startwert: ((basisErgebnis.startwert || 1) + 2) >>> 0, gewichte: { ...basisG, stabilitaet: 100, mehrarbeitScheu: 90, wunsch: 20 } },
+  ];
+  const aufwandAlt = Math.min(rest.aufwand === undefined ? PLANER_STANDARD.aufwand : rest.aufwand, 250000);
+  const aus = [];
+  for (const p of profile) {
+    const rAlt = planeVorschlag(m, ym, { ...rest, alternativen: false, teilplan: false, freigabe: true, startwert: p.startwert, aufwand: aufwandAlt, gewichte: p.gewichte });
+    if (rAlt.status !== "ok") continue;
+    aus.push({
+      profil: p.profil,
+      startwert: rAlt.startwert,
+      gesetztAnzahl: Array.isArray(rAlt.gesetzt) ? rAlt.gesetzt.length : 0,
+      offenAnzahl: Array.isArray(rAlt.offen) ? rAlt.offen.length : 0,
+      rang: rAlt.rang,
+      nichtBewertet: rAlt.nichtBewertet,
+      gewichte: p.gewichte,
+    });
+  }
+  return aus;
+}
+
 export function planerEinstieg(m, ym, opt = {}) {
   const o = opt && typeof opt === "object" ? opt : {};
   const startwert = o.startwert === undefined ? PLANER_STANDARD.startwert : o.startwert;
@@ -1611,13 +1715,29 @@ export function planerEinstieg(m, ym, opt = {}) {
   let reife = null;
   try { reife = planungsreife(m, { ...zeitraum, heute: typeof o.heute === "string" ? o.heute : undefined }); } catch { reife = null; }
   const e = vorschlagErlaubt(reife, modus, o.knopf === true);
+  const { knopf: _k, heute: _h, teilplan: mitTeilplan, alternativen: mitAlternativen, ...rest } = o; // eslint-disable-line no-unused-vars
   if (!e.erlaubt) {
     if (e.grund === "wartet_auf_knopfdruck") return { ...leer(m, ym, "wartet", "Vorschlag nur auf Knopfdruck", startwert), modus };
     if (e.grund === "aus") return { ...leer(m, ym, "aus", "Planer im Betrieb aus", startwert), modus };
-    const fehlt = reife && Array.isArray(reife.luecken) ? reife.luecken.filter((l) => !l.hinweis).map((l) => ({ punkt: l.punkt, text: l.text })) : [];
+    const fehlt = reife && Array.isArray(reife.luecken) ? reife.luecken.filter((l) => !l.hinweis).map((l) => ({ punkt: l.punkt, text: l.text, prioritaet: l.prioritaet || "kritisch", ...(l.ziel ? { ziel: l.ziel } : {}) })) : [];
+    /* P0-A (§ 4.6): Bestmöglicher zulässiger Teilplan statt Totalverweigerung bei lokal begrenzten Lücken. */
+    if (mitTeilplan === true && reife && e.grund === "nicht_bereit") {
+      const tp = teilplanVorbereiten(m, reife);
+      if (tp) {
+        const erg = planeVorschlag(tp.mTeil, ym, { ...rest, freigabe: true });
+        if (erg.status === "ok") {
+          const alt = mitAlternativen === true ? alternativenErzeugen(tp.mTeil, ym, rest, erg) : null;
+          return { ...erg, status: "teilplan", teilplan: true, modus, ausgeschlosseneIds: tp.ausgeschlosseneIds, voraussetzungen: tp.voraussetzungen, ...(alt && alt.length ? { alternativen: alt } : {}) };
+        }
+      }
+    }
     return { ...leer(m, ym, "nicht_planungsreif", "Betrieb für diesen Monat nicht planungsreif: kein Vorschlag", startwert), modus,
       voraussetzungen: fehlt.length ? fehlt : [{ punkt: "pruefung", text: "Die Planungsreife ließ sich nicht prüfen." }] };
   }
-  const { knopf: _k, heute: _h, ...rest } = o; // eslint-disable-line no-unused-vars
-  return { ...planeVorschlag(m, ym, { ...rest, freigabe: true }), modus };
+  const erg = planeVorschlag(m, ym, { ...rest, freigabe: true });
+  if (mitAlternativen === true && erg.status === "ok") {
+    const alt = alternativenErzeugen(m, ym, rest, erg);
+    if (alt.length) return { ...erg, modus, alternativen: alt };
+  }
+  return { ...erg, modus };
 }

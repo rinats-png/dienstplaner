@@ -51,6 +51,7 @@ import { eingangFristLauf } from "./server/lib/kontakt-eingang.mjs";
 import { zustand, oeffentlich, detailErlaubt, detailInhalt, ueberwachungStarten } from "./server/lib/gesund.mjs";
 import { nachfassen, zustellungAufraeumen } from "./server/lib/versand.mjs";
 import { stapelLauf } from "./server/lib/einladung-stapel.mjs";
+import { planerAutoSchedulerStarten, planerAutoSchedulerStoppen } from "./server/lib/planer-auto.mjs";
 import { einladungStapelAn } from "./server/lib/schalter.mjs";
 import { pushBetriebBeobachten } from "./server/lib/push-betrieb.mjs";
 import { ereignis } from "./server/lib/gesund-zaehler.mjs";
@@ -1046,12 +1047,20 @@ if ((process.env.CENTRIC_ZUSTELL_TAKT || "an").trim().toLowerCase() !== "aus") {
   setInterval(stapelTakt, 10_000).unref();
 }
 
+/* ---------------------------------------------------------------------------
+   Autonome Dienstplanung (lib/planer-auto.mjs, P0-A): restart-fester
+   Hintergrund-Scheduler ohne offenen Browser. Pro Betrieb bleibt
+   `planerModus === "automatisch"` striktes Opt-in (Standard: `"knopfdruck"`).
+   --------------------------------------------------------------------------- */
+planerAutoSchedulerStarten(getStore({ name: "centric", consistency: "strong" }));
+
 /* Sauber aufhören: keine neuen Verbindungen, laufende zu Ende, dann Schluss.
    Docker schickt SIGTERM und wartet zehn Sekunden — wir sind früher fertig. */
 let beendet = false;
 function beenden(signal) {
   if (beendet) return;
   beendet = true;
+  planerAutoSchedulerStoppen();
   console.log(`${signal}: Server wird beendet`);
   /* Wiederherstellungsschutz: Bindung noch einmal erneuern, damit eine Kopie aus diesem Lauf nach dem Zurückspielen
      erkannt wird. Bei SIGKILL oder Absturz fehlt dieser Schritt; dann bleibt der Minutentakt. */

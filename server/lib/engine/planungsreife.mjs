@@ -38,7 +38,9 @@
 import { addDays, iso, pISO } from "../regelwerk.mjs";
 import { REGELARTEN_ALLE } from "../regelbaukasten-erweitert.mjs";
 
-export const PLANUNGSREIFE_VERSION = "planungsreife-0.1";
+export const PLANUNGSREIFE_VERSION = "planungsreife-0.2";
+
+const PRIO_RANG = Object.freeze({ kritisch: 0, hoch: 1, hinweis: 2 });
 
 /** Die acht Punkte der Prüfliste (Plan 7.3) plus der bedingte neunte. */
 export const REIFE_PUNKTE = Object.freeze([
@@ -59,8 +61,14 @@ const n = (k, eins, viele) => `${k} ${k === 1 ? eins : viele}`;
 function punkt(id, titel, pflicht) {
   return { id, titel, pflicht, status: "ok", luecken: [] };
 }
-function luecke(p, text, ids = [], hinweis = false, behebung = null) {
-  p.luecken.push(behebung ? { text, ids: [...ids].sort(), hinweis, behebung } : { text, ids: [...ids].sort(), hinweis });
+function luecke(p, text, ids = [], hinweis = false, behebung = null, extra = null) {
+  const sortIds = [...ids].sort();
+  const prioritaet = (extra && extra.prioritaet) || (hinweis ? "hinweis" : "kritisch");
+  const ziel = extra && extra.ziel ? extra.ziel : null;
+  const eintrag = { text, ids: sortIds, hinweis, prioritaet };
+  if (behebung) eintrag.behebung = behebung;
+  if (ziel) eintrag.ziel = ziel;
+  p.luecken.push(eintrag);
   if (hinweis) { if (p.status === "ok") p.status = "hinweis"; } else p.status = "fehlt";
 }
 
@@ -111,9 +119,14 @@ export function planungsreife(daten, optionen = {}) {
     const fehlt = punkte.some((x) => x.pflicht && x.status === "fehlt");
     const hinweis = punkte.some((x) => x.status === "hinweis");
     const urteil = fehlt ? "nicht_bereit" : hinweis ? "bereit_mit_hinweisen" : "bereit";
-    const luecken = punkte.flatMap((x) => x.luecken.map((l) => (l.behebung
-      ? { punkt: x.id, text: l.text, ids: l.ids, hinweis: l.hinweis, behebung: l.behebung }
-      : { punkt: x.id, text: l.text, ids: l.ids, hinweis: l.hinweis })));
+    const luecken = punkte
+      .flatMap((x) => x.luecken.map((l) => {
+        const eintrag = { punkt: x.id, text: l.text, ids: l.ids, hinweis: l.hinweis, prioritaet: l.prioritaet || (l.hinweis ? "hinweis" : "kritisch") };
+        if (l.behebung) eintrag.behebung = l.behebung;
+        if (l.ziel) eintrag.ziel = l.ziel;
+        return eintrag;
+      }))
+      .sort((a, b) => (PRIO_RANG[a.prioritaet] ?? 9) - (PRIO_RANG[b.prioritaet] ?? 9));
     return {
       version: PLANUNGSREIFE_VERSION, urteil, bereit: urteil !== "nicht_bereit", zeitraum, punkte,
       luecken, gruende: luecken.map((l) => l.text), zaehler,
@@ -141,7 +154,8 @@ export function planungsreife(daten, optionen = {}) {
   }
   const freigaben = daten.freigaben && typeof daten.freigaben === "object" ? daten.freigaben : {};
   const frei = ms.filter((ym) => Object.prototype.hasOwnProperty.call(freigaben, ym) && freigaben[ym]);
-  if (frei.length) luecke(p.zeitraum, `Für ${n(frei.length, "Monat", "Monate")} des Zeitraums liegt schon ein freigegebener Plan vor.`, frei);
+  if (frei.length) luecke(p.zeitraum, `Für ${n(frei.length, "Monat", "Monate")} des Zeitraums liegt schon ein freigegebener Plan vor.`, frei, false, null,
+    { prioritaet: "kritisch", ziel: { ansicht: "freigabe", monat: frei[0] } });
 
   /* 1 Personal */
   const personenRoh = liste(daten.personen);
@@ -163,7 +177,8 @@ export function planungsreife(daten, optionen = {}) {
   /* „Eintritt fehlt“ ist eine eigene Lücke, aber ein Hinweis mit Behebung, keine Blockade der Planungsreife. */
   const ohneEintritt = kandidaten.filter((x) => !istTag(x.eintritt)).map((x) => String(x.id ?? "?"));
   if (ohneEintritt.length) luecke(p.personal, `Bei ${n(ohneEintritt.length, "Person", "Personen")} fehlt der Eintritt.`, ohneEintritt, true,
-    "Eintrittsdatum in der Personalakte eintragen (Personal → Person → Eintrittsdatum). Bis dahin wird die Person nicht eingeplant und nicht abgerechnet.");
+    "Eintrittsdatum in der Personalakte eintragen (Personal → Person → Eintrittsdatum). Bis dahin wird die Person nicht eingeplant und nicht abgerechnet.",
+    { prioritaet: "hoch", ziel: { ansicht: "personal", bereich: "eintritt", ids: [...ohneEintritt].sort() } });
   /* Review W14 L-2: Ein Eintritt vor dem Beginn der ersten Zugehörigkeit (Import, voller Schreibweg) lässt die Person
      dazwischen ohne Einheit — sie wird dort nicht eingeplant. Der Server verlegt nichts still (ein freigegebener Monat
      verlangt eine Rückfrage, siehe setzeEintritt); die Planungsreife nennt die Lücke mit Behebung, ohne zu blockieren. */
@@ -175,35 +190,43 @@ export function planungsreife(daten, optionen = {}) {
   if (vorZugehoerigkeit.length) luecke(p.personal,
     `Bei ${n(vorZugehoerigkeit.length, "Person", "Personen")} beginnt die erste Zugehörigkeit erst nach dem Eintritt — dazwischen ohne Einheit, dort nicht eingeplant.`,
     vorZugehoerigkeit, true,
-    "In der Personalakte das Eintrittsdatum erneut übernehmen (verlegt die erste Zugehörigkeit mit) oder eine Versetzung ab dem Eintritt eintragen.");
+    "In der Personalakte das Eintrittsdatum erneut übernehmen (verlegt die erste Zugehörigkeit mit) oder eine Versetzung ab dem Eintritt eintragen.",
+    { prioritaet: "hoch", ziel: { ansicht: "personal", bereich: "zugehoerigkeit", ids: [...vorZugehoerigkeit].sort() } });
   const ohneEinheit = idsOhne((x) => !einheitDerPerson(x, o.bis) && !x.bereich);
-  if (ohneEinheit.length) luecke(p.personal, `Bei ${n(ohneEinheit.length, "Person", "Personen")} fehlt die Einheit.`, ohneEinheit);
+  if (ohneEinheit.length) luecke(p.personal, `Bei ${n(ohneEinheit.length, "Person", "Personen")} fehlt die Einheit.`, ohneEinheit, false, null,
+    { prioritaet: "kritisch", ziel: { ansicht: "personal", bereich: "einheit", ids: [...ohneEinheit].sort() } });
 
   /* 2 Vertragsstunden */
   const ohneStunden = idsOhne((x) => !zahl(x.wochenstunden) || x.wochenstunden <= 0);
-  if (ohneStunden.length) luecke(p.vertragsstunden, `Bei ${n(ohneStunden.length, "Person", "Personen")} fehlen die Vertragsstunden.`, ohneStunden);
+  if (ohneStunden.length) luecke(p.vertragsstunden, `Bei ${n(ohneStunden.length, "Person", "Personen")} fehlen die Vertragsstunden.`, ohneStunden, false, null,
+    { prioritaet: "kritisch", ziel: { ansicht: "personal", bereich: "vertragsstunden", ids: [...ohneStunden].sort() } });
 
   /* 5 Dienstarten */
   const dienstRoh = liste(daten.dienstarten);
   const dienste = (dienstRoh || []).filter((d) => d && typeof d === "object");
   zaehler.dienstarten = dienste.length;
-  if (!dienstRoh || !dienste.length) luecke(p.dienstarten, "Es sind keine Dienstarten angelegt.");
+  if (!dienstRoh || !dienste.length) luecke(p.dienstarten, "Es sind keine Dienstarten angelegt.", [], false, null,
+    { prioritaet: "kritisch", ziel: { ansicht: "dienstarten" } });
   const ohneZeit = dienste.filter((d) => !(typeof d.start === "string" && ZEIT.test(d.start) && typeof d.ende === "string" && ZEIT.test(d.ende)))
     .map((d) => String(d.id ?? "?"));
-  if (ohneZeit.length) luecke(p.dienstarten, `Bei ${n(ohneZeit.length, "Dienstart", "Dienstarten")} fehlen die Zeiten.`, ohneZeit);
+  if (ohneZeit.length) luecke(p.dienstarten, `Bei ${n(ohneZeit.length, "Dienstart", "Dienstarten")} fehlen die Zeiten.`, ohneZeit, false, null,
+    { prioritaet: "kritisch", ziel: { ansicht: "dienstarten", bereich: "zeiten", ids: [...ohneZeit].sort() } });
   if (o.schichtsystemGenutzt) {
     p.schichtsystem = punkt("schichtsystem", "Schichtsystem oder Schichtfolge", true);
     const z = daten.zyklus;
-    if (!z || !liste(z.tage) || !z.tage.length || !(Number(z.wochen) >= 1)) luecke(p.schichtsystem, "Das Schichtsystem ist nicht festgelegt.");
+    if (!z || !liste(z.tage) || !z.tage.length || !(Number(z.wochen) >= 1)) luecke(p.schichtsystem, "Das Schichtsystem ist nicht festgelegt.", [], false, null,
+      { prioritaet: "hoch", ziel: { ansicht: "schichtsystem" } });
   }
 
   /* 6 Bedarf */
   const bedarfDienste = dienste.filter((d) => !d.posten);
   const ohneBedarf = bedarfDienste.filter((d) => !d.mindest || typeof d.mindest !== "object" || BEDARFSFELDER.some((f) => !zahl(d.mindest[f]) || d.mindest[f] < 0))
     .map((d) => String(d.id ?? "?"));
-  if (ohneBedarf.length) luecke(p.bedarf, `Bei ${n(ohneBedarf.length, "Dienstart", "Dienstarten")} fehlt der Besetzungsbedarf.`, ohneBedarf);
+  if (ohneBedarf.length) luecke(p.bedarf, `Bei ${n(ohneBedarf.length, "Dienstart", "Dienstarten")} fehlt der Besetzungsbedarf.`, ohneBedarf, false, null,
+    { prioritaet: "kritisch", ziel: { ansicht: "dienstarten", bereich: "mindest", ids: [...ohneBedarf].sort() } });
   else if (dienste.length && !dienste.some((d) => d.mindest && BEDARFSFELDER.some((f) => zahl(d.mindest[f]) && d.mindest[f] > 0)))
-    luecke(p.bedarf, "Der Besetzungsbedarf ist für alle Dienstarten null.", [], true);
+    luecke(p.bedarf, "Der Besetzungsbedarf ist für alle Dienstarten null.", [], true, null,
+      { prioritaet: "hinweis", ziel: { ansicht: "dienstarten", bereich: "mindest" } });
 
   /* 3 Qualifikationen */
   const quals = new Map((liste(daten.qualifikationen) || []).filter((q) => q && q.id !== undefined).map((q) => [q.id, q]));
@@ -215,13 +238,16 @@ export function planungsreife(daten, optionen = {}) {
   const ohneQualAngabe = idsOhne((x) => !Array.isArray(x.qualifikationen));
   if (ohneQualAngabe.length) {
     const text = `Bei ${n(ohneQualAngabe.length, "Person", "Personen")} sind die Qualifikationen nicht erfasst.`;
-    luecke(p.qualifikationen, text, ohneQualAngabe, !verlangt.size); // Pflicht nur, wenn Dienste Qualifikationen verlangen
+    luecke(p.qualifikationen, text, ohneQualAngabe, !verlangt.size, null,
+      { prioritaet: verlangt.size ? "kritisch" : "hinweis", ziel: { ansicht: "personal", bereich: "qualifikationen", ids: [...ohneQualAngabe].sort() } }); // Pflicht nur, wenn Dienste Qualifikationen verlangen
   }
   for (const [qid, k] of [...verlangt.entries()].sort((a, b) => String(a[0]).localeCompare(String(b[0])))) {
     const traeger = planbar.filter((x) => Array.isArray(x.qualifikationen) && x.qualifikationen.includes(qid)).map((x) => String(x.id ?? "?"));
     const bez = quals.has(qid) && quals.get(qid).name ? quals.get(qid).name : qid;
-    if (!quals.has(qid)) luecke(p.qualifikationen, `Die geforderte Qualifikation „${bez}“ ist nicht angelegt.`, [qid]);
-    else if (traeger.length < k) luecke(p.qualifikationen, `Für „${bez}“ gibt es ${n(traeger.length, "Person", "Personen")}, je Dienst werden ${k} gebraucht.`, traeger);
+    if (!quals.has(qid)) luecke(p.qualifikationen, `Die geforderte Qualifikation „${bez}“ ist nicht angelegt.`, [qid], false, null,
+      { prioritaet: "kritisch", ziel: { ansicht: "qualifikationen", ids: [qid] } });
+    else if (traeger.length < k) luecke(p.qualifikationen, `Für „${bez}“ gibt es ${n(traeger.length, "Person", "Personen")}, je Dienst werden ${k} gebraucht.`, traeger, false, null,
+      { prioritaet: "kritisch", ziel: { ansicht: "personal", bereich: "qualifikationen", ids: [...traeger].sort() } });
   }
 
   /* 4 Abwesenheiten */
@@ -236,12 +262,15 @@ export function planungsreife(daten, optionen = {}) {
     if (a.von <= o.bis && a.bis >= o.von) imZeitraum++;
   });
   zaehler.abwesenheiten = imZeitraum;
-  if (kaputt.length) luecke(p.abwesenheiten, `${n(kaputt.length, "Abwesenheit ist", "Abwesenheiten sind")} unvollständig oder ohne bekannte Person.`, kaputt);
+  if (kaputt.length) luecke(p.abwesenheiten, `${n(kaputt.length, "Abwesenheit ist", "Abwesenheiten sind")} unvollständig oder ohne bekannte Person.`, kaputt, false, null,
+    { prioritaet: "kritisch", ziel: { ansicht: "abwesenheiten", ids: [...kaputt].sort() } });
 
   /* 7 Vorgaben und Wünsche (fehlen ist ein Hinweis, kaputt ist eine Lücke) */
   const vorRoh = daten.vorgaben === undefined ? undefined : liste(daten.vorgaben);
-  if (vorRoh === undefined) luecke(p.vorgaben, "Es sind keine internen Vorgaben hinterlegt.", [], true);
-  else if (vorRoh === null) luecke(p.vorgaben, "Die internen Vorgaben sind nicht lesbar.");
+  if (vorRoh === undefined) luecke(p.vorgaben, "Es sind keine internen Vorgaben hinterlegt.", [], true, null,
+    { prioritaet: "hinweis", ziel: { ansicht: "vorgaben" } });
+  else if (vorRoh === null) luecke(p.vorgaben, "Die internen Vorgaben sind nicht lesbar.", [], false, null,
+    { prioritaet: "kritisch", ziel: { ansicht: "vorgaben" } });
   else {
     zaehler.vorgaben = vorRoh.length;
     /* Bestandsvorgaben (server/lib/vorgaben.mjs) führen die Regelart im Feld „regelart“; „typ“ ist die Form des Regelobjekts
@@ -253,7 +282,8 @@ export function planungsreife(daten, optionen = {}) {
       .filter(([v]) => !v || typeof v !== "object"
         || (!ruhend(v) && (!REGELARTEN_ALLE.includes(regelartVon(v)) || !v.parameter || typeof v.parameter !== "object" || Array.isArray(v.parameter) || !Object.keys(v.parameter).length)))
       .map(([v, i]) => String(v && v.id !== undefined ? v.id : `#${i}`));
-    if (schlecht.length) luecke(p.vorgaben, `${n(schlecht.length, "Vorgabe ist", "Vorgaben sind")} unvollständig.`, schlecht);
+    if (schlecht.length) luecke(p.vorgaben, `${n(schlecht.length, "Vorgabe ist", "Vorgaben sind")} unvollständig.`, schlecht, false, null,
+      { prioritaet: "kritisch", ziel: { ansicht: "vorgaben", ids: [...schlecht].sort() } });
   }
   if (daten.wuensche !== undefined && !liste(daten.wuensche)) luecke(p.vorgaben, "Die Wünsche sind nicht lesbar.");
 

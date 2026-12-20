@@ -80,9 +80,10 @@ function rechnenOhneRahmen(a, melden) {
     const m = a.bestand;
     if (a.art === "vorschlag") {
       const { bericht: mitBericht, berichtWunsch, ...planerOpt } = opt;
-      const r = mitTagesdatum(a.heute, () => planerEinstieg(m, a.ym, { ...planerOpt, knopf: true, heute: a.heute, fortschritt: melden }));
+      /* P0-A: knopf explizit übergeben (default true für bestehende Aufrufer); autonome Systemläufe senden knopf: false. */
+      const r = mitTagesdatum(a.heute, () => planerEinstieg(m, a.ym, { ...planerOpt, knopf: planerOpt.knopf !== false, heute: a.heute, fortschritt: melden }));
       let bericht = null, berichtFehler = false;
-      if (r && r.status === "ok" && mitBericht !== false) {
+      if (r && (r.status === "ok" || r.status === "teilplan") && mitBericht !== false) {
         melden({ phase: "bericht", erledigt: 0, gesamt: 1 });
         try { bericht = mitTagesdatum(a.heute, () => erfuellungsbericht(m, r, { wunsch: berichtWunsch === true })); } catch { berichtFehler = true; }
       }

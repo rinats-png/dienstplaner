@@ -174,6 +174,7 @@ import { vomStempel } from "../lib/pruefstand.mjs";
 import { bereichsprotokollArchivieren, bereichsprotokollArchivierbar, ARCHIV_ENTFERNEN_FREIGEGEBEN, ARCHIV_ENTFERNEN_GESPERRT,
   bereichsArchivBeantragen, bereichsArchivBestaetigen, bereichsArchivZurueckziehen, ARCHIV_VIER_AUGEN_PFLICHT } from "../lib/modul-bereichsplan.mjs";
 import { planerAktion, planerAktionErlaubt, rueckgaengigListeAusgeben } from "../lib/planer-aktion.mjs";
+import { planerAutoStatusAbrufen, planerAutoAusloesen } from "../lib/planer-auto.mjs";
 import { probelaufAusgeben, hinweiseAusgeben } from "../lib/auswertung-aktion.mjs";
 import { ENTWURFSMODELL_AN } from "../lib/entwurfsmodell.mjs";
 import { veroeffentlichenAktion } from "../lib/plan-veroeffentlichen.mjs";
@@ -6997,6 +6998,32 @@ async function behandeln(req, context, ctx) {
       /* Abrufe nur bei einer Absage ins Protokoll (sonst flutet das Abfragen alle 1–2 s das Protokoll); der Abbruch immer. */
       if (abbrechen || eA.status !== 200) await protokoll(art, kA, eA.status < 400 ? "erfolg" : "abgewiesen", `Planer-Auftrag ${abbrechen ? "abbrechen" : "abrufen"}: ${eA.daten.code || eA.daten.zustand}`, wer);
       return antwort(eA.daten, eA.status);
+    }
+
+    if (pfad === "planer-auto-status" && req.method === "GET") {
+      const kAS = kennung(req, s);
+      if (!planerAktionErlaubt(s)) {
+        await protokoll("lesen", kAS, "abgewiesen", `Autonome Planung Status · Rolle ${s.rolle}`, wer);
+        return antwort({ ok: false, code: "keine-berechtigung", fehler: "keine-berechtigung" }, 403);
+      }
+      const bAS = await bremse("lesen", kAS);
+      if (!bAS.frei) return zuVielAntwort(bAS.wartet);
+      const urlAS = new URL(req.url, "http://localhost");
+      const eAS = await planerAutoStatusAbrufen({ store, sitzung: s, ym: urlAS.searchParams.get("ym"), jetzt: new Date() });
+      return antwort(eAS.daten, eAS.status);
+    }
+
+    if (pfad === "planer-auto-ausloesen" && req.method === "POST") {
+      const kAA = kennung(req, s);
+      if (!planerAktionErlaubt(s)) {
+        await protokoll("schreiben", kAA, "abgewiesen", `Autonome Planung Ausloesen · Rolle ${s.rolle}`, wer);
+        return antwort({ ok: false, code: "keine-berechtigung", fehler: "keine-berechtigung" }, 403);
+      }
+      const bAA = await bremse("schreiben", kAA);
+      if (!bAA.frei) return zuVielAntwort(bAA.wartet);
+      const eAA = await planerAutoAusloesen({ store, sitzung: s, rumpf, jetzt: new Date() });
+      await protokoll("schreiben", kAA, eAA.status < 400 ? "erfolg" : "abgewiesen", `Autonome Planung: ${eAA.daten.code || eAA.daten.zustand}`, wer);
+      return antwort(eAA.daten, eAA.status);
     }
 
     /* ------ Rückgängig-Liste der Planvorschlag-Übernahme (WP-I7 Stufe 3, nur lesen) ------
