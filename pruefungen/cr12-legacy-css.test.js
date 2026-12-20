@@ -9,7 +9,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { V4_FARBEN, V4_SCHRIFT, v4AlsAltePalette } from "../src/v4/tokens.js";
 import { C, C_HELL, C_DUNKEL } from "../src/farben.js";
-import { v4AppVariablen } from "../src/v4/stil.js";
+import { v4AppVariablen, v4Variablen } from "../src/v4/stil.js";
 import { FONT } from "../src/ui/schriftart.js";
 import { schichtTon } from "../src/lib/abdunkeln.js";
 import { kontrastVon } from "../src/gestalt/lesbar.js";
@@ -158,6 +158,35 @@ describe("CR-12-APP-FIX: Crystal-Tokens statt harter Hell-/V3-/Alt-Petrol-Werte"
       expect(kontrastVon(p.ok, p.lineSoft), `${t} ok/lineSoft`).toBeGreaterThanOrEqual(3);
       expect(kontrastVon(p.warn, p.lineSoft), `${t} warn/lineSoft`).toBeGreaterThanOrEqual(3);
       expect(kontrastVon(p.danger, p.lineSoft), `${t} danger/lineSoft`).toBeGreaterThanOrEqual(3);
+    }
+  });
+
+  it("FB7-05: vier Ziel-Dateien ohne Farbliterale, Token-Ausgabe und Abhebung in hell & Midnight Amber", () => {
+    for (const datei of [
+      "src/ansichten/kommandoleiste.jsx",
+      "src/ui/leisten.jsx",
+      "src/ansichten/import.jsx",
+      "src/ansichten/import-datei.jsx",
+    ]) {
+      const q = lies(datei);
+      expect(q, datei).not.toMatch(/\b(?:rgba?|hsla?)\s*\(|#[0-9a-fA-F]{3,8}\b/);
+    }
+    for (const [name, css] of [["v4AppVariablen", v4AppVariablen()], ["v4Variablen", v4Variablen()]]) {
+      expect(css, `${name} flaecheStill`).toContain(`--v4-flaeche-still:${V4_FARBEN.hell.flaecheStill};`);
+      expect(css, `${name} flaecheStill dunkel`).toContain(`--v4-flaeche-still:${V4_FARBEN.dunkel.flaecheStill};`);
+      expect(css, `${name} lineSoft`).toContain(`--v4-line-soft:${V4_FARBEN.hell.lineSoft};`);
+      expect(css, `${name} lineSoft dunkel`).toContain(`--v4-line-soft:${V4_FARBEN.dunkel.lineSoft};`);
+    }
+    expect(V4_FARBEN.dunkel.flaeche).toBe("#101b2c");
+    for (const t of ["hell", "dunkel"]) {
+      const p = v4AlsAltePalette(t);
+      expect(kontrastVon(p.ok, p.okLight), `${t} ok/okLight`).toBeGreaterThanOrEqual(4.5);
+      expect(kontrastVon(p.dimmer, p.flaecheStill), `${t} dimmer/flaecheStill`).toBeGreaterThanOrEqual(4.5);
+      expect(kontrastVon(p.dim, p.bg), `${t} dim/bg`).toBeGreaterThanOrEqual(4.5);
+      expect(kontrastVon(p.dimmer, p.lineSoft), `${t} dimmer/lineSoft`).toBeGreaterThanOrEqual(4.5);
+      expect(kontrastVon(p.flaecheStill, p.flaeche), `${t} flaecheStill/flaeche`).toBeGreaterThan(1.08);
+      expect(kontrastVon(p.lineSoft, p.flaeche), `${t} lineSoft/flaeche`).toBeGreaterThan(1.25);
+      expect(kontrastVon(p.dangerLight, p.flaeche), `${t} dangerLight/flaeche`).toBeGreaterThan(1.1);
     }
   });
 });
