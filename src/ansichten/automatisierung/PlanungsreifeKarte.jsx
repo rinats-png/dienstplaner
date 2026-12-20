@@ -38,7 +38,7 @@ export function PlanungsreifeKarte({ sitz, ym, gehZu, nurBeiLuecken = false }) {
   const istDemo = !!(sitz && sitz.demo === true) || !!(z && z.demo === true);
   const istSicherung = !!(sitz && sitz.nurSicherung === true) || !!(z && z.nurSicherung === true);
   const serverRolle = (sitz && sitz.zugangRolle) || (z && z.rolle)
-    || (sitz && sitz.rolle && sitz.rolle !== "kunde" ? sitz.rolle : null)
+    || (sitz && sitz.rolle === "betreiber" ? "betreiber" : null)
     || (sitz && sitz.person && sitz.person.rolle) || null;
   const darfSehen = darf(sitz, "plan.view.unit") || darf(sitz, "org.edit");
   /* Exakter Abgleich mit server/lib/planer-aktion.mjs (planerAktionErlaubt):

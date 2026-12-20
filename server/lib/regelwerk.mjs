@@ -518,9 +518,12 @@ export function arbeitsEnde(datum, d) {
 const UHRZEIT_ZEIT = /^([01]\d|2[0-3]):[0-5]\d$/;
 export function ruhezeitStunden(datumDavor, dienstDavor, dienstDanach, tageSpaeter = 1) {
   if (ohneZeiten(dienstDavor) || ohneZeiten(dienstDanach)) return Infinity;   // ohne Uhrzeiten nicht bewertbar (Befund: Schutzprüfung)
+  /* Laufender Stempel (`src/lib/ruhe-ist.js`) hat nur `start`, noch kein `ende` (`null`/`undefined`).
+     Gesetzte, aber ungültige Endzeiten bleiben fail-closed `NaN`. */
+  const danachEndeOffen = dienstDanach && (dienstDanach.ende === null || dienstDanach.ende === undefined);
   if (!dienstDavor || !dienstDanach
     || !UHRZEIT_ZEIT.test(dienstDavor.start) || !UHRZEIT_ZEIT.test(dienstDavor.ende)
-    || !UHRZEIT_ZEIT.test(dienstDanach.start) || !UHRZEIT_ZEIT.test(dienstDanach.ende)) {
+    || !UHRZEIT_ZEIT.test(dienstDanach.start) || (!danachEndeOffen && !UHRZEIT_ZEIT.test(dienstDanach.ende))) {
     return NaN; // ungültige Uhrzeit: nicht bewertbar (fail-closed über ruhezeitVerletzt / !(ruhe >= grenze))
   }
   const ende = arbeitsEnde(datumDavor, dienstDavor);

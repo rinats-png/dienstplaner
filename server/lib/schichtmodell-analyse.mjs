@@ -13,13 +13,7 @@ import { dauer, ohneZeiten } from "./schutzpruefung.mjs";
 import { einheitAm, einheitDienst, imDienst, qualGueltig } from "./fachpruefung.mjs";
 import { mindestFuer } from "./isteinfrieren.mjs";
 import { kontiKennzahlen, KONTI_RICHTWERTE } from "./modul-kontimodelle.mjs";
-import { modulAktiv } from "./branchenmodule.mjs";
-import { bereitschaftIndex, bereitschaftWochenBefunde } from "./modul-bereitschaftsdienst.mjs";
-import { geteiltSpanneBefund } from "./modul-geteilterdienst.mjs";
-import { rotationUeberschneidungen } from "./modul-rotation.mjs";
-import { anlagenBedarf } from "./modul-anlagen.mjs";
-import { kontrollgangLuecken } from "./modul-wachbuch.mjs";
-import { pruefeRegel } from "./regelbaukasten.mjs";
+import { branchenmodulAnalyse } from "./modul-analyse.mjs";
 import { kleingruppeK } from "./kleingruppe.mjs";
 import { tarifImMonat } from "./preise.mjs";
 import { betriebSicht } from "./sicht.mjs";
@@ -104,72 +98,6 @@ function slots(m, personen, stichtag, tage) {
   return aus;
 }
 
-/** Modul-Übersicht für P0-B (alle 12 Branchenmodule, ohne Personenbezug unter kleingruppeK). */
-function branchenmodulAnalyse(m, stichtag, tage, allSlots, personen) {
-  const aktiv = (id) => modulAktiv(m, id);
-  const bis = addDays(stichtag, Math.max(0, tage - 1));
-  const postenSlots = allSlots.filter((x) => x.istPosten).length;
-  const geteilteDienste = liste(m.dienstarten).filter((d) => d && d.zweiterAbschnitt);
-  let geteiltSpannenBefunde = 0;
-  if (aktiv("geteilterdienst")) {
-    for (const da of geteilteDienste) {
-      const gb = geteiltSpanneBefund(m, da, stichtag, { auswerten: pruefeRegel });
-      if (gb && !gb.offen) geteiltSpannenBefunde += 1;
-    }
-  }
-  let bereitschaftKonflikte = 0;
-  if (aktiv("bereitschaftsdienst") && m.bereitschaft && typeof m.bereitschaft === "object") {
-    const bIdx = bereitschaftIndex(m);
-    const daById = new Map(liste(m.dienstarten).filter(Boolean).map((d) => [d.id, d]));
-    for (const p of personen) {
-      const pid = String(p.p.id);
-      if (!bIdx.nachPerson.has(pid)) continue;
-      const regulaerTagMinuten = (_pid, tag) => {
-        const did = einheitDienst(m, p.einheit, tag);
-        if (!did || did === "-") return 0;
-        const da = daById.get(did);
-        return da && !ohneZeiten(da) && !ruhezeitAusgenommen(da) ? Math.round(dauerAm(tag, da) * 60) : 0;
-      };
-      const regulaerMinuten = (_pid, mo) => {
-        let min = 0;
-        for (let i = 0; i < 7; i++) min += regulaerTagMinuten(_pid, addDays(mo, i));
-        return min;
-      };
-      for (const w of bereitschaftWochenBefunde(m, { personId: pid, von: stichtag, bis, regulaerMinuten, regulaerTagMinuten, index: bIdx })) {
-        if (w.zustand === "verletzt") bereitschaftKonflikte += 1;
-      }
-    }
-  }
-  let anlagenUnterdeckung = 0;
-  if (aktiv("anlagen")) {
-    for (const da of liste(m.dienstarten).filter(Boolean)) {
-      const bed = anlagenBedarf(m, stichtag, da.id);
-      if (bed && bed.summe > 0) {
-        const slot = allSlots.find((s) => s.da.id === da.id);
-        if (!slot || slot.anzahl < bed.summe) anlagenUnterdeckung += 1;
-      }
-    }
-  }
-  const rotationKonflikte = aktiv("rotation") ? rotationUeberschneidungen(m.rotationen).length : 0;
-  const wachbuchLuecken = aktiv("wachbuch") && Array.isArray(m.objekte)
-    ? m.objekte.reduce((sum, ob) => sum + (ob && ob.id ? kontrollgangLuecken(m.wachbuch, { objektId: ob.id, datum: stichtag, intervallMinuten: 60 }).length : 0), 0)
-    : 0;
-  return {
-    posten: { aktiv: aktiv("posten"), slots: postenSlots },
-    wachbuch: { aktiv: aktiv("wachbuch"), kontrollgangLuecken: wachbuchLuecken },
-    objektbericht: { aktiv: aktiv("objektbericht") },
-    bereichsplan: { aktiv: aktiv("bereichsplan"), bereiche: liste(m.einheiten).reduce((s, e) => s + liste(e && e.bereiche).length, 0) },
-    pflegequal: { aktiv: aktiv("pflegequal"), niveaus: liste(m.pflegeNiveaus).length },
-    bereitschaftsdienst: { aktiv: aktiv("bereitschaftsdienst"), wochenVerletzungen: bereitschaftKonflikte },
-    geteilterdienst: { aktiv: aktiv("geteilterdienst"), dienstarten: geteilteDienste.length, spannenBefunde: geteiltSpannenBefunde },
-    funktionsdienst: { aktiv: aktiv("funktionsdienst"), bereiche: liste(m.funktionsbereiche).length },
-    rotation: { aktiv: aktiv("rotation"), ueberschneidungen: rotationKonflikte },
-    anlagen: { aktiv: aktiv("anlagen"), unterdecktAmStichtag: anlagenUnterdeckung },
-    maschinenqual: { aktiv: aktiv("maschinenqual"), kompetenzen: liste(m.kompetenzen).filter((k) => k && k.anlageId).length },
-    kontimodelle: { aktiv: aktiv("kontimodelle") },
-  };
-}
-
 /** @returns {{ verdeckt: boolean, branchenmodule?: any, machbarkeit?: any, robustheit?: any }} */
 function personalEbenen(m, stichtag, tage) {
   const einheiten = new Set(liste(m.einheiten).filter((e) => e && !e.pool).map((e) => e.id));
@@ -178,6 +106,13 @@ function personalEbenen(m, stichtag, tage) {
   const k = kleingruppeK(m);
   if (personen.length < k) return { verdeckt: true };
   const s = slots(m, personen, stichtag, tage);
+  const daById = new Map(liste(m.dienstarten).filter(Boolean).map((d) => [d.id, d]));
+  const regulaerTagMinutenFuerPerson = (p, tag) => {
+    const did = einheitDienst(m, p.einheit, tag);
+    if (!did || did === "-") return 0;
+    const da = daById.get(did);
+    return da && !ohneZeiten(da) && !ruhezeitAusgenommen(da) ? Math.round(dauerAm(tag, da) * 60) : 0;
+  };
   /* Qualifikationen, die weniger als k (aber mindestens eine) Person trägt, werden nicht ausgewiesen. */
   const verdeckteQual = new Set();
   for (const qid of new Set(s.flatMap((x) => x.qual.map((q) => q.qid)))) {
@@ -195,7 +130,7 @@ function personalEbenen(m, stichtag, tage) {
   const ausfaelle = Object.fromEntries(AUSFAELLE.map((n) => [`unterdecktBei${n}Ausfaellen`, bedarfOk ? unter((x) => x.anzahl - n) : null]));
   return {
     verdeckt: false,
-    branchenmodule: branchenmodulAnalyse(m, stichtag, tage, s, personen),
+    branchenmodule: branchenmodulAnalyse(m, stichtag, tage, s, personen, { regulaerTagMinutenFuerPerson, addDays }),
     machbarkeit: {
       deckungsgrad: bedarfOk ? Math.round((gedeckt / soll) * 1000) / 10 : null,
       unterdeckteDienste: bedarfOk ? unter((x) => x.anzahl) : null,

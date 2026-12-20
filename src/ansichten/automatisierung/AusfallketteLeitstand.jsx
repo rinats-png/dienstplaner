@@ -64,7 +64,7 @@ export function AusfallketteLeitstand({ sitz, akt }) {
   const istSonder = !!(sitz && (sitz.intelligence === true || sitz.platzhalter === true))
     || !!(z && (z.intelligence === true || z.platzhalter === true));
   const serverRolle = (sitz && sitz.zugangRolle) || (z && z.rolle)
-    || (sitz && sitz.rolle && sitz.rolle !== "kunde" ? sitz.rolle : null)
+    || (sitz && sitz.rolle === "betreiber" ? "betreiber" : null)
     || (sitz && sitz.person && sitz.person.rolle) || null;
   /* Exakter Abgleich mit server/funktionen/daten.mjs (/api/ausfallkette-status):
      nur plan.edit.all/plan.edit.unit, nie demo/nurSicherung/intelligence/platzhalter/mitarbeiter/betriebsrat. */

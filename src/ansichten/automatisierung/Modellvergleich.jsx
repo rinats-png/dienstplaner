@@ -94,7 +94,7 @@ export function Modellvergleich({ sitz, initialRangfolge = null }) {
   const istSonder = !!(sitz && (sitz.intelligence === true || sitz.platzhalter === true))
     || !!(z && (z.intelligence === true || z.platzhalter === true));
   const serverRolle = (sitz && sitz.zugangRolle) || (z && z.rolle)
-    || (sitz && sitz.rolle && sitz.rolle !== "kunde" ? sitz.rolle : null)
+    || (sitz && sitz.rolle === "betreiber" ? "betreiber" : null)
     || (sitz && sitz.person && sitz.person.rolle) || null;
   /* Exakter Abgleich mit server/funktionen/dienstmodell.mjs (VERGLEICH_ROLLEN / UEBERNAHME_ROLLEN / wirksameRolle). */
   const personenRolle = sitz && sitz.person && sitz.person.rolle ? sitz.person.rolle : null;
