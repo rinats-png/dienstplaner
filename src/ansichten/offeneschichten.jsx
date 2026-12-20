@@ -276,7 +276,7 @@ export function OffeneSchichten({ sitz, akt, gehZu, istTablet = false }) {
                   <div style={{ fontSize: 14, lineHeight: 1.55,
                     color: moeglich > 0 ? C.text : C.warn }}>
                     {moeglich > 0
-                      ? `${zahl(moeglich)} ${moeglich === 1 ? "Person darf" : "Personen dürfen"} diese Schicht übernehmen und ${moeglich === 1 ? "wird" : "werden"} unterrichtet${kand.mitPruefhinweis > 0 ? ` (davon ${zahl(kand.mitPruefhinweis)} mit offenem Prüfhinweis, z. B. fehlendes Geburtsdatum)` : ""}.`
+                      ? `${zahl(moeglich)} ${moeglich === 1 ? "Person darf" : "Personen dürfen"} diese Schicht übernehmen und ${moeglich === 1 ? "wird" : "werden"} unterrichtet${kand.mitPruefhinweis > 0 ? ` (davon ${zahl(kand.mitPruefhinweis)} mit offenem Prüfhinweis)` : ""}.`
                       : kand.mitWarnung > 0
                         ? `Niemand darf diese Schicht ohne Warnung übernehmen — ${zahl(kand.mitWarnung)} ${kand.mitWarnung === 1 ? "Person könnte" : "Personen könnten"} sich mit Hinweis melden. Die Ersatzsuche zeigt Details.`
                         : "Niemand darf diese Schicht übernehmen — Ruhezeit, Qualifikation oder Abwesenheit stehen im Weg. Eine Ausschreibung brächte nichts."}

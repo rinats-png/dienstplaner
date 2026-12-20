@@ -250,7 +250,7 @@ describe("33 Belastbarkeit", () => {
     expect(D.welleText(szen[1])).toEqual({ titel: "10 % fallen aus", gross: "+3",
       text: "zusätzliche Regelverstöße gegenüber heute, betroffen wäre 1 Person." });
     expect(D.welleText(szen[2])).toEqual({ titel: "20 % fallen aus", gross: "0",
-      text: "Veränderung bei Regelverstößen gegenüber heute, betroffen wären 5 Personen." });
+      text: "keine Veränderung bei Regelverstößen gegenüber heute, betroffen wären 5 Personen." });
   });
 
   it("Band nur bei einer Woche ohne Reserve: KW, schwächster Dienst, Tag zum Öffnen", () => {

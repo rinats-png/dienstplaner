@@ -263,7 +263,7 @@ export function welleText(s) {
   const text = s.neu < 0
     ? `${n === 1 ? "Regelverstoß" : "Regelverstöße"} gegenüber heute (${n} weniger), ${wer}.`
     : s.neu === 0
-      ? `Veränderung bei Regelverstößen gegenüber heute, ${wer}.`
+      ? `keine Veränderung bei Regelverstößen gegenüber heute, ${wer}.`
       : `${n === 1 ? "zusätzlicher Regelverstoß" : "zusätzliche Regelverstöße"} gegenüber heute, ${wer}.`;
   return { titel: `${Math.round(s.anteil * 100)} % fallen aus`, gross, text };
 }

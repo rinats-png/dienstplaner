@@ -19,7 +19,7 @@ const lies = (d) => readFileSync(path.join(WURZEL, d), "utf8").replace(/\r\n/g, 
 const text = (el) => renderToStaticMarkup(el).replace(/<[^>]+>/g, " ").replace(/\s+/g, " ").trim();
 
 const HEUTE = "2026-11-14";
-let F, O, D, U, PH, BereichsUebersicht, FunktionsUebersicht, PostenUebersicht, ObjektberichtVorschau;
+let F, O, A, D, U, PH, BereichsUebersicht, FunktionsUebersicht, PostenUebersicht, ObjektberichtVorschau;
 let AbschnittsAnzeige, GeteilterDienstErgaenzung, rahmenStil, startStil, uebersichtStil, V4_CRYSTAL;
 
 beforeAll(async () => {
@@ -27,6 +27,7 @@ beforeAll(async () => {
   vi.setSystemTime(new Date(`${HEUTE}T10:00:00Z`));
   F = await import("../src/lib/fachlogik.js");
   O = await import("../src/lib/offene-schichten.js");
+  A = await import("../src/app/aktionen/ausschreibung.js");
   D = await import("../src/komponenten/uebersichten-daten.js");
   U = await import("../src/komponenten/uebersichten.jsx");
   PH = await import("../src/lib/planhilfen.js");
@@ -75,7 +76,65 @@ describe("B2-F08: Ausschreibung & Ersatzsuche nutzen gemeinsame Vorschlagsschwel
 
     /* Nicht-Schichtdienst bleibt von bewerbbarOhneHinweis ausgeschlossen */
     const nichtSchicht = m.personen.find((p) => p.imSchichtdienst === false);
-    if (nichtSchicht) expect(O.bewerbbarOhneHinweis(m, nichtSchicht.id, probe)).toBe(false);
+    expect(nichtSchicht).toBeTruthy();
+    expect(O.bewerbbarOhneHinweis(m, nichtSchicht.id, probe)).toBe(false);
+  });
+
+  it("Negativtest: Ruhezeit-, Qualifikations- und Abwesenheitskonflikte fallen aus moeglich und nachr (schreibeAus) heraus", () => {
+    const tag = HEUTE;
+    const vortag = "2026-11-13";
+    const m = {
+      id: "m-neg",
+      name: "Testbetrieb",
+      einheiten: [{ id: "e1", name: "E1", versatzTage: 0 }],
+      dienstarten: [
+        { id: "F", name: "Früh", kurz: "F", start: "06:00", ende: "15:45", pause: 45, soll: 2, farbe: "#334466" },
+        { id: "N", name: "Nacht", kurz: "N", start: "22:00", ende: "06:00", pause: 30, soll: 1, farbe: "#443366", nacht: true },
+      ],
+      qualifikationen: [{ id: "q1", name: "Pflichtschein", kurz: "PS", harteSperre: true, gesetzlich: true }],
+      einstellungen: { ruhezeit: 11, maxFolge: 6 },
+      personen: [
+        { id: "ok", vorname: "Eva", nachname: "Frei", rolle: "mitarbeiter", bereich: "e1", status: "aktiv", eintritt: "2020-01-01", qualifikationen: ["q1"], zugehoerigkeit: [{ ab: "2020-01-01", einheitId: "e1" }] },
+        { id: "ruhe", vorname: "Ralf", nachname: "Ruhe", rolle: "mitarbeiter", bereich: "e1", status: "aktiv", geburtstag: "1990-01-01", eintritt: "2020-01-01", qualifikationen: ["q1"], zugehoerigkeit: [{ ab: "2020-01-01", einheitId: "e1" }] },
+        { id: "qual", vorname: "Qira", nachname: "Qual", rolle: "mitarbeiter", bereich: "e1", status: "aktiv", geburtstag: "1990-01-01", eintritt: "2020-01-01", qualifikationen: [], zugehoerigkeit: [{ ab: "2020-01-01", einheitId: "e1" }] },
+        { id: "abw", vorname: "Arne", nachname: "Abw", rolle: "mitarbeiter", bereich: "e1", status: "aktiv", geburtstag: "1990-01-01", eintritt: "2020-01-01", qualifikationen: ["q1"], zugehoerigkeit: [{ ab: "2020-01-01", einheitId: "e1" }] },
+        { id: "buero", vorname: "Bea", nachname: "Buero", rolle: "leitung", bereich: "ALLE", imSchichtdienst: false, status: "aktiv", geburtstag: "1990-01-01", eintritt: "2020-01-01", qualifikationen: ["q1"], zugehoerigkeit: [{ ab: "2020-01-01", einheitId: "e1" }] },
+      ],
+      abweichungen: { [`ruhe|${vortag}`]: "N" },
+      abwesenheiten: [{ id: "ab1", personId: "abw", art: "urlaub", von: tag, bis: tag }],
+      ausschreibungen: [],
+      nachrichten: [],
+      erfassung: {},
+      einstempeln: {},
+      anfragen: [],
+    };
+    const probe = { id: "as-neg", datum: tag, dienstId: "F", status: "offen", bewerbungen: [] };
+    const evMoeglich = F.ersatzVorschlaege(m, tag, "F").filter((x) => x.moeglich).map((x) => x.person.id);
+    const bewMoeglich = m.personen.filter((p) => O.bewerbbarOhneHinweis(m, p.id, probe)).map((p) => p.id);
+    const kand = O.ausschreibungKandidaten(m, probe);
+
+    expect(evMoeglich).toEqual(["ok"]);
+    expect(bewMoeglich).toEqual(["ok"]);
+    expect(O.darfSichBewerben(m, "ruhe", probe).darf).toBe(false);
+    expect(O.darfSichBewerben(m, "qual", probe).darf).toBe(true); // betriebliche Sperre → Warnung, nicht in moeglich
+    expect(O.darfSichBewerben(m, "abw", probe).darf).toBe(true); // Abwesenheit → Warnung, nicht in moeglich
+    expect(kand).toEqual({ moeglich: 1, mitPruefhinweis: 1, mitWarnung: 2 }); // ok mit schutzOffen; qual + abw mit Warnung; ruhe gesperrt; buero nicht im Schichtdienst
+
+    let naechster = m;
+    const akt = A.aktionenAusschreibung({
+      mUpd: (fn) => { naechster = fn(naechster); },
+      melde: () => {},
+      ref: { current: { session: { personId: "buero" } } },
+      sitz: { rolle: "kunde", person: m.personen[4], mandant: m },
+      wer: () => "Bea Buero",
+    });
+    akt.schreibeAus(tag, "F", "Kurzfristiger Ausfall");
+    const empfaenger = naechster.nachrichten.map((n) => n.personId);
+    expect(empfaenger).toEqual(["ok"]);
+    for (const raus of ["ruhe", "qual", "abw", "buero"]) {
+      expect(empfaenger).not.toContain(raus);
+      expect(bewMoeglich).not.toContain(raus);
+    }
   });
 
   it("offeneschichten.jsx & ausschreibung.js teilen dieselbe Quelle", () => {
@@ -84,6 +143,7 @@ describe("B2-F08: Ausschreibung & Ersatzsuche nutzen gemeinsame Vorschlagsschwel
     expect(jsx).toContain("ausschreibungKandidaten(");
     expect(akt).toContain("bewerbbarOhneHinweis(");
     expect(jsx).toContain("mit offenem Prüfhinweis");
+    expect(jsx).not.toContain("z. B. fehlendes Geburtsdatum");
   });
 });
 
@@ -100,7 +160,7 @@ describe("B2-F07: Belastbarkeit Krankheitswelle & ReserveDiagramm", () => {
       text: "Regelverstoß gegenüber heute (1 weniger), betroffen wäre 1 Person.",
     });
     expect(D.welleText({ anteil: 0.1, neu: 1, betroffen: 1 }).text).toContain("zusätzlicher Regelverstoß");
-    expect(D.welleText({ anteil: 0.2, neu: 0, betroffen: 3 }).text).toContain("Veränderung bei Regelverstößen");
+    expect(D.welleText({ anteil: 0.2, neu: 0, betroffen: 3 }).text).toContain("keine Veränderung bei Regelverstößen");
   });
 
   it("ReserveDiagramm rendert die reale Kapselanzahl auch bei Werten 6 bis 12 und nutzt --uv-ok", () => {
