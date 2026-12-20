@@ -38,7 +38,7 @@ import { groesseVermerken, bestandGroesseFuer, bestandGroesse, UEBER_GRENZE_TEXT
 import { zuTief, zuTiefRumpf } from "../lib/rumpftiefe.mjs";
 import { bestandFuerRolle, bestandFuerAntwort, zusammenfuehren, schreibumfang, absageText, rolleVergebbar, sitzungsRolleBekannt,
   wirksameRolle, SCHREIBEN_NEIN, SCHREIBEN_VOLL, eigenerMandant, darf, fachpruefungOffen, sammelAnzahlSetzen, einwilligungsAenderungen, freigabeRuecknahmen, abschlussRecht, freigabeBerechtigte,
-  entwurfsmodellVerwerfen, darfPlanFreigeben, jugendschutzProtokollZeilen, jugendschutzVerwerfen, kontobeginnProtokollZeilen, uebertragProtokollZeilen, startsaldoProtokollZeilen, startsaldoEintragProtokollZeilen, kontobuchungProtokollZeilen, startsaldoWertFehler, STARTSALDO_UNGUELTIG_CODE, STARTSALDO_EINTRAG_UNGUELTIG_CODE, STARTSALDO_ABGEWIESEN_CODE, vertretungArtProtokollZeilen, vertretungArtVerwerfen, anonymWertFehler, ANONYM_UNGUELTIG_CODE } from "../lib/rechte.mjs";
+  entwurfsmodellVerwerfen, darfPlanFreigeben, jugendschutzProtokollZeilen, jugendschutzVerwerfen, kontobeginnProtokollZeilen, uebertragProtokollZeilen, startsaldoProtokollZeilen, startsaldoEintragProtokollZeilen, kontobuchungProtokollZeilen, startsaldoWertFehler, STARTSALDO_UNGUELTIG_CODE, STARTSALDO_EINTRAG_UNGUELTIG_CODE, STARTSALDO_ABGEWIESEN_CODE, vertretungArtProtokollZeilen, vertretungArtVerwerfen, anonymWertFehler, ANONYM_UNGUELTIG_CODE, eigeneEinheit, schichtBereich } from "../lib/rechte.mjs";
 import { schutzKonfliktMitteilungen, schutzEntferntAnzahl } from "../lib/bestaetigungen.mjs";
 import { fachpruefungUebermittlungAsync, sperreAntwort, strukturAenderung, strukturBremse, letzteLaufzeit,
   wiederherstellungsPruefung, wiederherstellungsBerichtZeile, WIEDERHERSTELLEN_GRENZEN } from "../lib/schutzdurchsetzung.mjs";
@@ -184,7 +184,7 @@ import { serverfelderBeiAnlage } from "../lib/anlage-felder.mjs";
 import { sofortAktion } from "../lib/plan-sofort.mjs";
 import { aufgabeEntscheidenAktion } from "../lib/plan-vorlaeufig-aktion.mjs";
 import { zusagenAktion, absagenAktion } from "../lib/einsatz-zusagen.mjs";
-import { AUSFALLKETTE_AN, erkenneUnterbesetzungen } from "../lib/ausfallkette.mjs";
+import { AUSFALLKETTE_AN, erkenneUnterbesetzungen, istAusfallketteAktiv, sichtbareKetteFuerApi } from "../lib/ausfallkette.mjs";
 import { ladeBetriebsketten, ketteSteuernAktion, ketteStartenOderAktualisieren, angebotZusagenInKette } from "../lib/ausfallkette-takt.mjs";
 import { istSystemAngebot } from "../lib/einsatzangebot.mjs";
 import { nachweisAktion, aktivierungAktion } from "../lib/entwurfsmodell-aktivierung.mjs";
@@ -4829,7 +4829,7 @@ async function behandeln(req, context, ctx) {
                   ausloeser: "krankmeldung_endgueltig",
                   ausfallPersonId: x.fallK.personId,
                   jetzt: new Date(),
-                  opt: { notfallParallel: rumpf && rumpf.notfallParallel === true },
+                  opt: { notfallParallel: rumpf && rumpf.notfallParallel === true, versandAktiv: AUSFALLKETTE_AN === true },
                 });
               }
             }
@@ -6886,19 +6886,36 @@ async function behandeln(req, context, ctx) {
       const bZ = await bremse("schreiben", kZ);
       if (!bZ.frei) return zuVielAntwort(bZ.wartet);
       let eZ = null;
-      if (AUSFALLKETTE_AN === true && rumpf && typeof rumpf.anfrage === "string") {
+      if (rumpf && typeof rumpf.anfrage === "string") {
         const vor = await bestandLesenStreng(store, s.bestand);
         const mVor = vor && vor.bestand ? eigenerMandant(vor.bestand, s) : null;
         const anfVor = mVor && Array.isArray(mVor.anfragen)
           ? mVor.anfragen.find((x) => x && x.id === rumpf.anfrage)
           : null;
-        if (anfVor && istSystemAngebot(anfVor) && anfVor.ketteId) {
-          const eAK = await angebotZusagenInKette({ store, sitzung: s, ketteId: anfVor.ketteId, anfrageId: anfVor.id, jetzt: new Date() });
-          eZ = {
-            ...eAK,
-            ausgang: eAK.status === 200 ? "erfolg" : "abgewiesen",
-            spur: `Einsatz zugesagt (Ausfallkette) · Rolle ${s.rolle} · ${eAK.status}`,
-          };
+        if (anfVor && (anfVor.angebotTyp === "system" || istSystemAngebot(anfVor))) {
+          // C-03: System-Angebote niemals an zusagenAktion durchreichen (fail-closed bei inaktivem Schalter/Betrieb).
+          if (AUSFALLKETTE_AN !== true || !mVor || !istAusfallketteAktiv(mVor, AUSFALLKETTE_AN) || !anfVor.ketteId) {
+            eZ = {
+              status: 404,
+              daten: { ok: false, code: "angebot-unbekannt" },
+              ausgang: "abgewiesen",
+              spur: `Einsatz zugesagt (Ausfallkette) · Rolle ${s.rolle} · 404`,
+            };
+          } else {
+            const eAK = await angebotZusagenInKette({
+              store,
+              sitzung: s,
+              ketteId: anfVor.ketteId,
+              anfrageId: anfVor.id,
+              jetzt: new Date(),
+              opt: { versandAktiv: AUSFALLKETTE_AN === true },
+            });
+            eZ = {
+              ...eAK,
+              ausgang: eAK.status === 200 ? "erfolg" : "abgewiesen",
+              spur: `Einsatz zugesagt (Ausfallkette) · Rolle ${s.rolle} · ${eAK.status}`,
+            };
+          }
         }
       }
       if (!eZ) eZ = await zusagenAktion({ store, sitzung: s, rumpf, jetzt: new Date() });
@@ -6942,11 +6959,16 @@ async function behandeln(req, context, ctx) {
       const standAK = await bestandLesen(store, s.bestand);
       const mAK = standAK && standAK.bestand ? eigenerMandant(standAK.bestand, s) : null;
       if (!mAK) return antwort({ ok: false, code: "betrieb-unbekannt" }, 404);
+      const vollAK = darf(s.rolle, "plan.edit.all");
+      const ichAK = !vollAK ? aktivePersonF1(mAK, s.person, betriebstag(new Date())) : null;
+      const eigeneAK = !vollAK && ichAK ? eigeneEinheit(mAK, ichAK) : null;
+      const imBereichAK = !vollAK ? schichtBereich(mAK, s) : null;
       const ketten = (await ladeBetriebsketten(store, s.bestand, mAK.id)).map((k) => {
-        const sichtbar = { ...k };
+        const sichtbar = sichtbareKetteFuerApi(k, { voll: vollAK, eigene: eigeneAK, imBereich: imBereichAK });
+        if (!sichtbar) return null;
         delete sichtbar.ausfallPersonId;
         return sichtbar;
-      });
+      }).filter(Boolean);
       return antwort({ ok: true, ketten }, 200);
     }
     if (AUSFALLKETTE_AN === true && pfad === "ausfallkette-steuern" && req.method === "POST") {
@@ -6956,7 +6978,14 @@ async function behandeln(req, context, ctx) {
       if (!bAK.frei) return zuVielAntwort(bAK.wartet);
       const ketteId = rumpf && typeof rumpf.ketteId === "string" ? rumpf.ketteId : "";
       const aktion = rumpf && typeof rumpf.aktion === "string" ? rumpf.aktion : "";
-      const eAK = await ketteSteuernAktion({ store, sitzung: s, ketteId, aktion, jetzt: new Date() });
+      const eAK = await ketteSteuernAktion({
+        store,
+        sitzung: s,
+        ketteId,
+        aktion,
+        jetzt: new Date(),
+        opt: { versandAktiv: AUSFALLKETTE_AN === true },
+      });
       await protokoll("schreiben", kAK, eAK.status === 200 ? "erfolg" : "abgewiesen",
         `Ausfallkette steuern · ${aktion || "?"} · Rolle ${s.rolle} · ${eAK.status}`, wer);
       return antwort(eAK.daten, eAK.status);

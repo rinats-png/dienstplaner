@@ -17,6 +17,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import {
   AUSFALLKETTE_ZUSTAENDE as Z,
+  sichtbareKetteFuerApi,
 } from "../server/lib/ausfallkette.mjs";
 import {
   AUSFALL_CLAIM_FRIST_MS,
@@ -397,13 +398,13 @@ describe("P0-C Härte-Suite (TEST K, H, J & rekursiver Datenschutz-Scan)", () =>
     expect(inApp).toHaveLength(1);
     expect(anfragen).toHaveLength(1);
 
-    // Status-API-Projektion (exakt wie server/funktionen/daten.mjs: ausfallPersonId wird entfernt).
+    // Status-API-Projektion (exakt wie server/funktionen/daten.mjs: sichtbareKetteFuerApi + ausfallPersonId entfernt).
     const datenQuelle = readFileSync(path.join(WURZEL, "server/funktionen/daten.mjs"), "utf8");
     expect(datenQuelle).toContain("delete sichtbar.ausfallPersonId;");
     const statusAntwort = {
       ok: true,
       ketten: (await ladeBetriebsketten(laden(), raum, "m1")).map((k) => {
-        const sichtbar = { ...k };
+        const sichtbar = sichtbareKetteFuerApi(k, { voll: true });
         delete sichtbar.ausfallPersonId;
         return sichtbar;
       }),
@@ -440,7 +441,7 @@ describe("P0-C Härte-Suite (TEST K, H, J & rekursiver Datenschutz-Scan)", () =>
     const statusEintraege = sammleTexte(statusAntwort);
     for (const e of statusEintraege) {
       const low = e.text.toLowerCase();
-      for (const wort of ["geheimvornamex99", "geheimnachnamex99", "ausfall-intern-99", "bandscheibenvorfalldiagnose99", "akutkrank99", "ausfallpersonid"]) {
+      for (const wort of ["geheimvornamex99", "geheimnachnamex99", "ausfall-intern-99", "bandscheibenvorfalldiagnose99", "akutkrank99", "ausfallpersonid", "krank"]) {
         expect(low, `Datenschutz-Leck in statusAPI (${e.pfad}): "${wort}"`).not.toContain(wort);
       }
     }

@@ -244,7 +244,7 @@ describe("P0-C — Ausfall- & Nachbesetzungskette (Tests D–L)", () => {
     });
     const erst = start.kette.offeneAnfragen[0];
     // Ablehnung über bestehenden Endpoint `absagenAktion` setzt automatisch `ausfallwarte`.
-    const abs = await absagenAktion({ store: laden(), sitzung: MA(raum, erst.personId), rumpf: { anfrage: erst.anfrageId }, jetzt: JETZT });
+    const abs = await absagenAktion({ store: laden(), sitzung: MA(raum, erst.personId), rumpf: { anfrage: erst.anfrageId }, jetzt: JETZT, ausfallAn: true });
     expect(abs.status).toBe(200);
     await ausfallNachfassen(laden(), { jetzt: new Date(JETZT.getTime() + 1000), opt: { an: true } });
 
