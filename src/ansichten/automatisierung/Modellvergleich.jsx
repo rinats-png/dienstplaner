@@ -266,9 +266,17 @@ export function Modellvergleich({ sitz, initialRangfolge = null }) {
 
       {gewaehlt && (
         <CrystalAussparung
-          titel={`Auswirkungsvorschau: ${gewaehlt.name}`}
-          untertitel={`Benötigt ${gewaehlt.gruppen !== null ? gewaehlt.gruppen : "unbekannt"} Bereiche (aktuell ${gewaehlt.einheiten}) · ${gewaehlt.wochenstunden !== null ? `${n2(gewaehlt.wochenstunden)} h/Woche` : "Wochenstunden nicht bewertbar"}`}
+          aria-label={`Auswirkungsvorschau: ${gewaehlt.name}`}
+          style={{ paddingRight: 64 }}
         >
+          <div className="p0-kopf" style={{ marginBottom: 10 }}>
+            <div className="p0-titelgruppe">
+              <h3 className="p0-titel">Auswirkungsvorschau: {gewaehlt.name}</h3>
+              <p className="p0-unter">
+                Benötigt {gewaehlt.gruppen !== null ? gewaehlt.gruppen : "unbekannt"} Bereiche (aktuell {gewaehlt.einheiten}) · {gewaehlt.wochenstunden !== null ? `${n2(gewaehlt.wochenstunden)} h/Woche` : "Wochenstunden nicht bewertbar"}
+              </p>
+            </div>
+          </div>
           <p className="p0-hinweis" style={{ marginBottom: 10 }}>
             {gewaehlt.erklaerung} Veröffentlichte Tage bleiben bis zur nächsten Freigabe unverändert.
             {serverVorschau && serverVorschau.vorschauHash ? ` (Vorschau-ID ${serverVorschau.vorschauHash}, ab ${serverVorschau.abDatum})` : ""}
