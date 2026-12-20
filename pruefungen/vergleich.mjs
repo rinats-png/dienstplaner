@@ -71,7 +71,7 @@
    Sie versucht nacheinander (1) die Suchpalette (Strg K, Ansicht anhand der
    Beschriftung wählen), (2) den Klick auf einen Navigationsknopf (.slink,
    Text = Beschriftung) und prüft danach, ob main#inhalt die Ansicht trägt
-   (aria-label "Ansicht <id>"). Nach dem Umbau (Kopfnavigation mit Bereichs-
+   (data-ansicht="<id>"). Nach dem Umbau (Kopfnavigation mit Bereichs-
    Pillen und Unterleiste) genügt es meist, NAV_KNOEPFE anzupassen oder in
    geheZu einen Schritt zu ergänzen (z. B. URL/Zustand). Die Ansichts-IDs
    liest das Skript aus `BEREICHE` in src/app/navigation.js (W158, vergleich-quelltext.mjs); bleibt das Feld
@@ -318,7 +318,7 @@ async function geheZu(page, id, ziel) {
   }
   const ist = async () => page.evaluate((i) => {
     const m = document.querySelector("main#inhalt");
-    return !!m && m.getAttribute("aria-label") === `Ansicht ${i}`; }, id);
+    return !!m && m.getAttribute("data-ansicht") === i; }, id);
   if (await ist()) return true;
 
   /* 1. Suchpalette (Strg K): Beschriftung eintippen, Treffer „Ansicht öffnen". */

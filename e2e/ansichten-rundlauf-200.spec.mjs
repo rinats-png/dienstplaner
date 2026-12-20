@@ -253,18 +253,18 @@ async function pruefen(page, s, { rolle, flaeche, bereich, id, label, ms, warten
   if (hinweise.length) befunde.push(`${rolle} / ${flaeche} / ${bereich} > ${label}: ${hinweise.join("; ")}`);
 }
 
-/** Klickt `knopf` in der Seite und misst bis zum Ansichtswechsel (aria-label des Inhaltsbereichs) und zwei Bildläufen danach; -1: kein Wechsel. */
+/** Klickt `knopf` in der Seite und misst bis zum Ansichtswechsel (data-ansicht des Inhaltsbereichs) und zwei Bildläufen danach; -1: kein Wechsel. */
 async function klickMessen(knopf) {
   return knopf.evaluate((el) => new Promise((ok) => {
-    const vorher = document.querySelector("main").getAttribute("aria-label");
+    const vorher = document.querySelector("main").getAttribute("data-ansicht");
     const t0 = performance.now();
     const stop = setTimeout(() => { mo.disconnect(); ok(-1); }, 20000);
     const mo = new MutationObserver(() => {
-      if (document.querySelector("main").getAttribute("aria-label") === vorher) return;
+      if (document.querySelector("main").getAttribute("data-ansicht") === vorher) return;
       clearTimeout(stop); mo.disconnect();
       requestAnimationFrame(() => requestAnimationFrame(() => ok(performance.now() - t0)));
     });
-    mo.observe(document.body, { attributes: true, childList: true, subtree: true, attributeFilter: ["aria-label"] });
+    mo.observe(document.body, { attributes: true, childList: true, subtree: true, attributeFilter: ["data-ansicht"] });
     el.click();
   }));
 }
@@ -282,8 +282,8 @@ async function kontextOeffnen(browser, token, viewport) {
   return { cx, page };
 }
 
-/** Kennung der geöffneten Ansicht aus dem Inhaltsbereich (aria-label „Ansicht <id>“). */
-const aktuelleId = async (page) => ((await page.locator("main").getAttribute("aria-label")) || "").replace(/^Ansicht /, "");
+/** Kennung der geöffneten Ansicht aus dem Inhaltsbereich (data-ansicht). */
+const aktuelleId = async (page) => (await page.locator("main").getAttribute("data-ansicht")) || "";
 
 /** Schmale Fenster: alle Ansichten über die Seitenleiste („Navigation öffnen“, Gruppen = Bereiche). */
 async function seitenleistenRundlauf(page, s, rolle, flaeche, { start } = {}) {
