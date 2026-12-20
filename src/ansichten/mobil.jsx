@@ -457,7 +457,7 @@ export function MPlan({ sitz, akt, oeffnen, startTag, startGenutzt }) {
                   {ohneUhrzeit(da) ? "ohne Uhrzeit" : `${da.start} – ${da.ende}${zweiterZeiten(da, " – ")} · ${dauerText(da)}`}</div>
                 {da.ort && <div style={{ fontSize: 13.5, color: C.dimmer, marginTop: 4 }}>{da.ort}</div>}
                 {festEingeplant(m, ich.id, gewaehlt.datum) && <MFest />}
-                {nachtAnteil(da, m.einstellungen) > 0 && <div style={{ fontSize: 13, color: C.violet, marginTop: 8, ...NUM }}>
+                {nachtAnteil(da, m.einstellungen) > 0 && <div style={{ fontSize: 13, color: "var(--v4-nacht)", marginTop: 8, ...NUM }}>
                   davon {n1(nachtAnteil(da, m.einstellungen))} h Nachtarbeit</div>}
               </MKarte>)}
             {!da && <div className="th-frage">{gewaehlt.t.abwesenheit ? `${abwArt(gewaehlt.t.abwesenheit.art).label} bis ${fDatum(gewaehlt.t.abwesenheit.bis)}`

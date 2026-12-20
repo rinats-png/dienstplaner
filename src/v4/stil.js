@@ -1,5 +1,5 @@
 import {
-  V4_FARBEN, V4_GLAS, V4_VERLAUF, V4_SCHATTEN, V4_UEBERLAGERUNG, V4_RADIEN, V4_RADIUS_KACHEL, V4_ABSTAND,
+  V4_FARBEN, V4_GLAS, V4_VERLAUF, V4_SCHATTEN, V4_UEBERLAGERUNG, V4_RADIEN, V4_RADIUS_KACHEL, V4_RADIUS_MIKRO, V4_ABSTAND,
   V4_SCHRIFT, V4_FOKUS, V4_BEWEGUNG, V4_BREAKPOINTS, V4_CRYSTAL, V4_GLASFORM, V4_MODI,
 } from "./tokens.js";
 
@@ -45,7 +45,7 @@ const farbVariablen = (thema) => {
 /** Radiusstufen als --v4-r-…. V4-3a: auch im Grundstil der Anwendung (App.jsx :root), damit Querschnittsklassen
  *  sie vor dem ersten themaSetzen (ohne data-v4-app) und auf der Fehlerseite lesen können. */
 export const v4RadienVariablen = () => Object.entries(V4_RADIEN).map(([k, w]) => `--v4-r-${k}:${w};`).join("")
-  + `--v4-r-kachel:${V4_RADIUS_KACHEL};`;
+  + `--v4-r-kachel:${V4_RADIUS_KACHEL};--v4-r-mikro:${V4_RADIUS_MIKRO};`;
 
 const festeVariablen = () => {
   const z = [`--v4-glas-blur:${V4_GLAS.weichzeichner};`, v4RadienVariablen()];

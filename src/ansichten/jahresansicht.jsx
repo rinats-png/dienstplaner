@@ -131,7 +131,7 @@ export function Jahresansicht({ sitz, ym, oeffnePerson }) {
                     const balken = soll > 0
                       ? Math.max(2, Math.min(16, Math.round(Math.abs(abw) / 0.2 * 16))) : 0;
                     const ton = abw > 0.15 ? C.danger : abw > 0.08 ? C.warn
-                      : abw < -0.15 ? C.violet : C.accent;
+                      : abw < -0.15 ? "var(--v4-info)" : C.accent;
                     const prozent = soll > 0 ? Math.round(quote * 100) : 0;
                     return (
                       <div key={mo} title={(ist === null ? `${MON[mo]} ${jahr} · Soll ${ohneSoll ? "nicht verfügbar" : `${n1(soll)} h`} · ${ISTDATEN_TEXT}`

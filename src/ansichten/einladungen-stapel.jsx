@@ -4,6 +4,7 @@ import { Btn, Card, CardHead, Inp, Lab } from "../ui/bausteine.jsx";
 import { Scrollbereich } from "../ui/scrollbereich.jsx";
 import { Fortschritt } from "../gestalt/bausteine.jsx";
 import { ROLLENBEZEICHNUNG } from "../lib/rollen.js";
+import { auswertungAn } from "../lib/auswertung-schalter.js";
 
 /* ==========================================================================
    STAPELEINLADUNG (Schalter CENTRIC_EINLADUNG_STAPEL; server/lib/einladung-stapel.mjs)
@@ -149,7 +150,8 @@ export function StapelAuswahl({ vorschau, gewaehlt, ersetzen, frage = null, antw
     </div>);
 }
 
-export function EinladungenStapel({ api = SP }) {
+export function EinladungenStapel({ api = SP, aktiv: aktivVorgabe }) {
+  const aktivSchalter = aktivVorgabe !== undefined ? aktivVorgabe === true : auswertungAn("einladungStapel");
   const [sichtbar, setSichtbar] = useState(false);
   const [stapel, setStapel] = useState(null);
   const [vorschau, setVorschau] = useState(null);       // { personen, vorschau } oder null
@@ -179,9 +181,9 @@ export function EinladungenStapel({ api = SP }) {
   };
   useEffect(() => {
     aktiv.current = true;
-    if (api.einladungStapel) laden(false);
+    if (api.einladungStapel && aktivSchalter) laden(false);
     return () => { aktiv.current = false; };
-  }, []);   // eslint-disable-line react-hooks/exhaustive-deps
+  }, [aktivSchalter]);   // eslint-disable-line react-hooks/exhaustive-deps
   /* Solange der Stapel läuft, alle paar Sekunden nachsehen. */
   const arbeitet = !!stapel && stapel.status === "laeuft";
   useEffect(() => {
@@ -190,7 +192,7 @@ export function EinladungenStapel({ api = SP }) {
     return () => clearInterval(t);
   }, [arbeitet]);   // eslint-disable-line react-hooks/exhaustive-deps
 
-  if (!api.einladungStapel || !sichtbar) return null;
+  if (!api.einladungStapel || !aktivSchalter || !sichtbar) return null;
 
   const senden = async (rumpf, wennGut) => {
     if (laeuftRef.current || laeuft) return;

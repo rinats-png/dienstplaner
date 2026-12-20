@@ -25,6 +25,7 @@ import { CODEFELD } from "../lib/eingabefelder.js";
 import { lade } from "../lib/download.js";
 import { VertretungBetreiberKarte, DatenrettungNotwegKarte } from "../komponenten/betreiber-notwege.jsx";
 import { betriebstag } from "../../server/lib/betriebszeit.mjs";
+import { auswertungAn } from "../lib/auswertung-schalter.js";
 
 const SPERRE = { leitung: "gesperrt: Adresse der Leitung", vertrag: "gesperrt: Vertragsadresse", jung: "gesperrt: jünger als 30 Tage" };
 const kurz = (k) => `${String(k).slice(0, 9)}…`;
@@ -301,11 +302,12 @@ export function SelbstbuchungKarte({ vorgabe } = {}) {
   const [meldung, setMeldung] = useState(null);
   const [fehler, setFehler] = useState(null);
   const [laeuft, setLaeuft] = useState(false);
+  const freigeschaltet = auswertungAn("selbstbuchung");
   useEffect(() => {
-    if (!vorgabe) SP.selbstbuchungLesen().then(setDaten).catch((e) => {
+    if (!vorgabe && freigeschaltet) SP.selbstbuchungLesen().then(setDaten).catch((e) => {
       if (e && (e.status === 503 || e.status === 409)) setLadeFehler(e.message);
     });
-  }, []); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [freigeschaltet]); // eslint-disable-line react-hooks/exhaustive-deps
   if (!daten) return ladeFehler ? <Card data-selbstbuchung=""><CardHead>Tarif und Intelligence buchen</CardHead><Fehler text={ladeFehler} aussen /></Card> : null;
   const { stand } = daten;
   const pakete = Array.isArray(stand.pakete) ? stand.pakete : [];
@@ -393,11 +395,12 @@ export function VertragsunterlagenKarte({ vorgabe } = {}) {
   const [meldung, setMeldung] = useState(null);
   const [fehler, setFehler] = useState(null);
   const [laeuft, setLaeuft] = useState(false);
+  const freigeschaltet = auswertungAn("vertragsunterlagen");
   useEffect(() => {
-    if (!vorgabe) SP.vertragsunterlagenLesen().then(setDaten).catch((e) => {
+    if (!vorgabe && freigeschaltet) SP.vertragsunterlagenLesen().then(setDaten).catch((e) => {
       if (e && (e.status === 503 || e.status === 409)) setLadeFehler(e.message);
     });
-  }, []); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [freigeschaltet]); // eslint-disable-line react-hooks/exhaustive-deps
   if (!daten) return ladeFehler ? <Card data-vertragsunterlagen=""><CardHead>Vertragsunterlagen</CardHead><Fehler text={ladeFehler} aussen /></Card> : null;
   if (!daten.freigegeben) return null;
   const frei = daten.freigegeben;

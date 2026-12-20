@@ -31,6 +31,7 @@ import { EinladungAnnehmen } from "../src/ansichten/einladungen.jsx";
 import { regelStufe, stufenIn, ladeBasisFixture, abgleichMitFixture, gitGegenprobe, fixtureBefunde, literalSumme }
   from "./v4-radiusstufen.mjs";
 import { neuW107, ohneNeuW107, befundeNeuW107 } from "./w107-nachtrag.mjs";   // W107: Zuordnung nach dem ersten Navigationsweg
+import { ohneWCrystalB } from "./w-crystal-b-nachtrag.mjs";   // W-CRYSTAL-B: CR12-118/149 (pruefung.jsx)
 
 const WURZEL = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const lies = (d) => readFileSync(path.join(WURZEL, d), "utf8").replace(/\r\n/g, "\n");
@@ -39,10 +40,8 @@ const lies = (d) => readFileSync(path.join(WURZEL, d), "utf8").replace(/\r\n/g, 
 const BASIS = "8f15631d";
 const SCHNITT = "Einstellungen/Verwaltung";
 
-/** Begründete Ausnahme (Kapsel-Effekt): Normmarke der Rechtsquelle in der Prüfung (`pruefung.jsx`), Schrift 11,5 px,
- *  Innenabstand 1 px oben/unten, Radius 5. Die Höhe folgt der Schrift (etwa 16 px). Die kleinste Stufe (8 px) ist
- *  >= halbe Höhe und machte die eckige Marke zur Kapsel — das wäre Neugestaltung. Folgepaket V4-3d. */
-const AUSNAHMEN = { "src/ansichten/pruefung.jsx": 1 };
+/** W-CRYSTAL-B: CR12-118 Normmarke in pruefung.jsx jetzt auf var(--v4-r-klein); 0 Ausnahmen in dieser Zeile. */
+const AUSNAHMEN = {};
 
 /** Ohne V4-Form bleibt nur der Inhaltsbaustein ohne eigene Fläche (Rahmen: Personalakte, `personalakte.jsx`). */
 const OHNE_FORM = ["src/ansichten/einsatzregelliste.jsx"];
@@ -107,7 +106,7 @@ describe("V4-3b Einstellungen/Verwaltung: Messung", () => {
     expect(Object.keys(EINSTELLUNGEN_ZUORDNUNG).sort()).toEqual(dateien);
     for (const [datei, stellen] of Object.entries(EINSTELLUNGEN_ZUORDNUNG)) {
       for (const s of stellen) expect(regelStufe(s.alt, s.kante), `${datei}: ${s.wo} (${s.alt})`).toBe(s.stufe);
-      expect(stufenIn(lies(datei)), datei).toEqual(stellen.map((s) => s.stufe));
+      expect(stufenIn(ohneWCrystalB(datei, lies(datei))), datei).toEqual(stellen.map((s) => s.stufe));
     }
     expect(Object.values(EINSTELLUNGEN_ZUORDNUNG).flat()).toHaveLength(13);
   }, 60000);
@@ -115,7 +114,7 @@ describe("V4-3b Einstellungen/Verwaltung: Messung", () => {
   it("Tabellenwerte alt/kante stimmen mit der Basis überein, ohne Git aus der Fixture (Review #442 B2, #443 B1)", () => {
     const fx = ladeBasisFixture(WURZEL);
     expect(fx.schnitte[SCHNITT].basis.startsWith(BASIS)).toBe(true);
-    expect(abgleichMitFixture(fx, SCHNITT, EINSTELLUNGEN_ZUORDNUNG, lies)).toEqual([]);
+    expect(abgleichMitFixture(fx, SCHNITT, EINSTELLUNGEN_ZUORDNUNG, (d) => ohneWCrystalB(d, lies(d)))).toEqual([]);
   });
 
   it("Gegenprobe: Fixture gleich dem Basis-Quelltext (git show); ohne Git-Verlauf sichtbar übersprungen", (ctx) => {
@@ -124,14 +123,10 @@ describe("V4-3b Einstellungen/Verwaltung: Messung", () => {
     expect(g).toEqual([]);
   });
 
-  it("Ausnahme bleibt begründet: Normmarke mit kleinster Stufe wäre eine Kapsel", () => {
+  it("W-CRYSTAL-B: Normmarke nutzt var(--v4-r-mikro) (4 px) statt Literal 5 px", () => {
     const q = ohneKommentare(lies("src/ansichten/pruefung.jsx"));
-    expect(q.match(/padding: "1px 7px", borderRadius: 5\b/g)).toHaveLength(1);
-    /* Schrift der Zeile 11,5 px; Zeilenhöhe „normal“ etwa 1,2 → Höhe etwa 11,5 × 1,2 + 2 (Innenabstand) = 15,8 px
-       (mit Rand bei betrieblicher Quelle 17,8 px). Halbe Höhe 7,9 bzw. 8,9: die kleinste Stufe 8 px machte die Marke
-       zur Kapsel oder fast. Die echte Höhe misst das E2E (e2e/v4-3b-einstellungen-form.spec.mjs). */
-    expect(q).toMatch(/fontSize: 11\.5, color: C\.dim, marginTop: 5,\s*display: "flex"/);
-    expect(parseFloat(V4_RADIEN.klein)).toBeGreaterThanOrEqual((11.5 * 1.2 + 2) / 2);
+    expect(q.match(/padding: "1px 7px", borderRadius: "var\(--v4-r-mikro\)"/g)).toHaveLength(1);
+    expect(q).not.toMatch(/padding: "1px 7px", borderRadius: 5\b/);
   });
 
   it("kein neuer Übergang (V4-2d): keine Datei der Hauptansicht hat einen Übergang", () => {

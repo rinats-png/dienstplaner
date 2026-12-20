@@ -35,7 +35,7 @@ import { AUSFALLKETTE_AN } from "./server/lib/ausfallkette.mjs";
 import { ausfallNachfassen } from "./server/lib/ausfallkette-takt.mjs";
 import { createServer } from "node:http";
 import { createReadStream } from "node:fs";
-import { readdir, stat } from "node:fs/promises";
+import { readdir, readFile, stat } from "node:fs/promises";
 import { Readable } from "node:stream";
 import path from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
@@ -43,6 +43,7 @@ import { getStore, ablageWurzel } from "./server/lib/ablage.mjs";
 import { sitzungBekannt, sitzungsRaum } from "./server/lib/sitzungen.mjs";
 import { rumpfPlatz, RUMPFGRENZE } from "./server/lib/rumpfgrenze.mjs";
 import { leseAnteil, LESEN_BELEGT } from "./server/lib/lesegrenze.mjs";
+import { oeffentlicheRegistrierungOffen } from "./server/funktionen/registrierung.mjs";
 import { ablageBelegen, VERLUST_WARTEN_MS } from "./server/lib/prozesssperre.mjs";
 import { betreiberSitzungenOhneFaktorBeenden } from "./server/lib/betreiber-zweifaktor.mjs";
 import { schreibstopp, alleFrei } from "./server/lib/raumsperre.mjs";
@@ -464,14 +465,18 @@ async function statisch(req, res, pfad) {
     rel = "/index.html";
   }
 
+  /* W-CRYSTAL-B: Ist die öffentliche Registrierung offen, setzt index.html ein Meta-Kennzeichen, damit die
+     Anmeldeseite /api/registrierung/angebot bei ausgeschaltetem Schalter nicht blind abfragt (keine 404 in der Konsole).
+     Bei ausgeschaltetem Schalter bleiben Bytes, Brotli-Zwilling und ETag unverändert. */
+  const regMeta = rel === "/index.html" && oeffentlicheRegistrierungOffen();
   /* Brotli-Zwilling: nur eine Datei, die nicht älter ist als ihr Original. Bei Range bleibt es beim
      Original — Teilbereiche einer kodierten Antwort meinen andere Bytes. */
-  const zwilling = VORKOMPRIMIERT.has(path.extname(datei).toLowerCase())
+  const zwilling = !regMeta && VORKOMPRIMIERT.has(path.extname(datei).toLowerCase())
     ? await stat(`${datei}.br`).catch(() => null) : null;
   const hatBr = !!zwilling && zwilling.isFile() && zwilling.mtimeMs >= info.mtimeMs;
   const alsBr = hatBr && !req.headers.range && nimmtBr(req.headers["accept-encoding"]);
 
-  const etag = `W/"${info.size.toString(16)}-${Math.floor(info.mtimeMs).toString(16)}${alsBr ? "-br" : ""}"`;
+  const etag = `W/"${info.size.toString(16)}-${Math.floor(info.mtimeMs).toString(16)}${alsBr ? "-br" : ""}${regMeta ? "-reg" : ""}"`;
   /** @type {import("node:http").OutgoingHttpHeaders} */
   const kopf = {
     ...SICHERHEIT,
@@ -488,6 +493,18 @@ async function statisch(req, res, pfad) {
   if (pfad === "/einladung") kopf["referrer-policy"] = "no-referrer";
   const gesehen = String(req.headers["if-none-match"] || "").split(",").map((e) => e.trim());
   if (gesehen.includes(etag) || gesehen.includes("*")) { res.writeHead(304, kopf); res.end(); return; }
+  if (regMeta) {
+    const roh = await readFile(datei, "utf8");
+    const html = roh.includes('name="centric-registrierung"')
+      ? roh
+      : roh.replace("</head>", '<meta name="centric-registrierung" content="1"></head>');
+    const buf = Buffer.from(html, "utf8");
+    kopf["content-length"] = buf.length;
+    res.writeHead(200, kopf);
+    if (req.method === "HEAD") { res.end(); return; }
+    res.end(buf);
+    return;
+  }
   if (alsBr) kopf["content-encoding"] = "br";
   kopf["content-length"] = alsBr ? zwilling.size : info.size;
   res.writeHead(200, kopf);

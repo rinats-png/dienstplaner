@@ -168,6 +168,11 @@ export const V4_RADIEN = { klein: "8px", mittel: "12px", gross: "18px", pille: "
    Inhalt; die Kachel betrifft nur die Karte selbst (.karte, .karte-still, .v4-karte). */
 export const V4_RADIUS_KACHEL = "24px";
 
+/* Mikroradius (W-CRYSTAL-B): 4 px für kleine Quadrate, Legendenfelder, Ladestreifen und Inline-Marken
+   (14–17 px), damit sie nicht durch --v4-r-klein (8 px >= halbe Kante) zu Kreisen/Kapseln werden.
+   Bewusst außerhalb von V4_RADIEN (analog V4_RADIUS_KACHEL). */
+export const V4_RADIUS_MIKRO = "4px";
+
 /* 4-px-Raster (Stufe 0 und 8 sind Crystal-Erweiterungen; 1 bis 7 unverändert) */
 export const V4_ABSTAND = { 0: "0px", 1: "4px", 2: "8px", 3: "12px", 4: "16px", 5: "24px", 6: "32px", 7: "48px", 8: "64px" };
 

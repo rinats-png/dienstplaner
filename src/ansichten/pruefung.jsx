@@ -123,7 +123,7 @@ export function Pruefung({ sitz, ym, setYm, oeffneTag, akt }) {
         const t = tage[0];
         const rueck = uhrsprung(t) > 0;
         return (
-          <Card style={{ marginBottom: 20, borderLeft: `3px solid ${C.violet}` }}>
+          <Card style={{ marginBottom: 20, borderLeft: "3px solid var(--v4-info)" }}>
             <div style={{ padding: "16px 20px" }}>
               <div style={{ fontSize: 14.5, fontWeight: 640, marginBottom: 5 }}>
                 Zeitumstellung am {fDatum(t)} — dieser Tag hat {rueck ? 25 : 23} Stunden</div>
@@ -289,7 +289,7 @@ export function Pruefung({ sitz, ym, setYm, oeffneTag, akt }) {
                       return (
                         <div style={{ fontSize: 11.5, color: C.dim, marginTop: 5,
                           display: "flex", gap: 7, alignItems: "baseline", flexWrap: "wrap", lineHeight: 1.15 }}>
-                          <span style={{ padding: "1px 7px", borderRadius: 5,
+                          <span style={{ padding: "1px 7px", borderRadius: "var(--v4-r-mikro)",
                             background: q.betrieblich ? "transparent" : C.flaecheStill,
                             border: q.betrieblich ? `1px solid ${C.lineSoft}` : "none",
                             color: C.dim, fontWeight: 550, whiteSpace: "nowrap" }}>{q.norm}</span>

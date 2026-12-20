@@ -65,8 +65,8 @@ import { kontoLesen, kontoLesenStreng, kontoSchreiben, kontoAendern, alleKonten,
 import { demoAn, teilwegAn, teilputInkrementellAn, abschlussSegmentweiseAn, abschlussOhneSperreAn, stempelSegmentweiseAn, bestandStromAn, bestandFensterAn, schichtmodellPflegeAn, schichtmodellWirkungWirksam,
   lohnartenEditorAn, lohnSchalterFuer, mehrarbeitWahlAn, zuschlagsbasisAn, klaerungAn,
   zweiteFreigabeAn, zweiteFreigabeFuer, stornoFuer, folgemonateFuer, lohnStichtagRoh, ausnahmeGesetzlichAn, lohnfreigabePersonAn,
-  modulBerichtigungAn, tarifwechselAn, loeschwegKontrolliertAn, planNachtragAn, klaerungsfristAn, brGeltungServerAn, brZustaendigkeitVorbereitungAn, regelregisterSchreibenAn, klaerungsberichtAn, vertragsdatenAn, zeitmodellZwei, zeitPlausibilitaetAn, einsatzAuswertungAn, vorgabenProbelaufAn, leitstandHinweiseAn, altplanVorschauAn, importAn, planmusterAn } from "../lib/schalter.mjs";
-import { antragPruefen, auswirkungsvorschau, aenderungAnwenden, registerAnsicht, KARENZ_TAGE, LOESCHWIRKUNG_FREIGEGEBEN } from "../lib/regelregister.mjs";
+  modulBerichtigungAn, tarifwechselAn, loeschwegKontrolliertAn, planNachtragAn, klaerungsfristAn, brGeltungServerAn, brZustaendigkeitVorbereitungAn, regelregisterSchreibenAn, klaerungsberichtAn, vertragsdatenAn, einladungStapelAn, zeitmodellZwei, zeitPlausibilitaetAn, einsatzAuswertungAn, vorgabenProbelaufAn, leitstandHinweiseAn, altplanVorschauAn, importAn, planmusterAn } from "../lib/schalter.mjs";
+import { antragPruefen, auswirkungsvorschau, aenderungAnwenden, registerAnsicht, registerAnkerLesen, KARENZ_TAGE, LOESCHWIRKUNG_FREIGEGEBEN } from "../lib/regelregister.mjs";
 import { registerLesen, registerSchreiben } from "../lib/regelregister-ablage.mjs";
 import { vertragAnlegen, statusWechseln, folge as vertragFolge } from "../lib/vertragsstatus.mjs";
 import { vertragSchluessel, vertragLesen, vertragSchreiben, vertraegeAuflisten } from "../lib/vertragsstatus-ablage.mjs";
@@ -2592,6 +2592,15 @@ async function behandeln(req, context, ctx) {
         /* W212/W69: Klärungsbericht-Angebot über GET /api/bestand statt HTTP-400-Probe auf /api/klaerungsbericht ohne Monat. */
         ...(s.demo !== true && s.nurSicherung !== true && s.rolle !== "betreiber" && s.person !== null && s.person !== undefined && klaerungsberichtAn()
           ? { klaerungsbericht: true } : {}),
+        /* W-CRYSTAL-B: Angebot der Stapeleinladung sowie von Vertragsunterlagen & Selbstbuchung über GET /api/bestand statt 404-Probe beim Mounten. */
+        ...(s.demo !== true && s.nurSicherung !== true && s.rolle !== "betreiber" && !!s.mandantId && darf(s.rolle, "roles.assign") && einladungStapelAn()
+          ? { einladungStapel: true } : {}),
+        ...(s.rolle === "leitung" && darf(s.rolle, "org.edit") && s.person !== null && s.person !== undefined
+          && s.demo !== true && s.platzhalter !== true && !s.nurSicherung && s0.zweifaktor === true && vertragsdatenAn()
+          ? {
+              ...(freigegebeneUnterlagen() ? { vertragsunterlagen: true } : {}),
+              ...(selbstbuchungFreigegeben() ? { selbstbuchung: true } : {}),
+            } : {}),
         ...(qaTestausgangG ? { qaTestausgang: true } : {}),
         /* W9-Lohn: eingeschaltete Lohnschalter (Vorgabe aus); fehlt die Angabe, bleibt die Oberfläche wie bisher. */
         /* W52: der Standard gilt je Betrieb — die Angabe sieht nur den eigenen Betrieb der Sitzung. */

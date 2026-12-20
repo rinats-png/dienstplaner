@@ -43,6 +43,7 @@ import { neuW107, ohneNeuW107, befundeNeuW107 } from "./w107-nachtrag.mjs";   //
 import { ohneCrystalSchale } from "./crystal-schale-nachtrag.mjs";   // Crystal 1.5 Schale (16.12.): main.jsx, Kommentar dort
 import { ohneCr12LegacyCss } from "./cr12-legacy-css-nachtrag.mjs";   // CR-12-APP-FIX: Geist via var(--v4-schrift) in main.jsx
 import { ohneCr04Login } from "./cr04-login-nachtrag.mjs";   // CR-04-LOGIN-FIX: 430-px-Einstiegsspalte, kein doppelter Trennstrich in main.jsx
+import { ohneWCrystalB } from "./w-crystal-b-nachtrag.mjs";   // W-CRYSTAL-B: CR12-123/124 (main.jsx, rechtstexte.jsx)
 import { ohneW70Nachtrag } from "./w70-nachtrag.mjs";   // W70: aria-label="Betrieb auswählen" in anmeldung.jsx
 import { ohneP2027W1Start } from "./p2027-w1-start-nachtrag.mjs";   // P2027-W1: App-Lazy-Split & Splash ohne Mindestwartezeit
 import { ohneW73Nachtrag } from "./w73-nachtrag.mjs";   // W73: Landmarks, h1, value={m.id}, 320px-Schutz, Leerzustand in anmeldung.jsx
@@ -125,13 +126,8 @@ const FARB_ZUORDNUNG = [
     nachher: 'e.currentTarget.style.boxShadow = "var(--schatten-hoch)";' },
 ];
 
-/** Begründete Ausnahmen (bleiben Literal; V4-3d). */
+/** W-CRYSTAL-B: CR12-123/124 (main.jsx borderRadius 6, rechtstexte.jsx borderRadius 4) auf var(--v4-r-klein) umgestellt. */
 const AUSNAHMEN = [
-  { datei: MAIN, art: "form", stelle: "{{ height: 15, borderRadius: 6, background: C.bg, marginBottom: 12,",
-    grund: "Ladeplatzhalter 15 px hoch: klein (8) >= halbe Höhe 7,5 machte den Balken zur Kapsel" },
-  { datei: RECHT, art: "form", stelle: 'background: C.flaecheStill, padding: "1px 5px", borderRadius: 4 }}',
-    grund: "Code-Auszeichnung im Fließtext, Höhe aus der Schrift (Browser: 17 px): klein (8) läge bei 94 % der halben "
-      + "Höhe, die Marke würde fast zur Kapsel (wie die Normmarke in pruefung.jsx, Schnitt 4)" },
   { datei: MARKE, art: "farbe", stelle: "const CANVAS_PALETTE = Object.freeze({",
     grund: "Crystal-1.5-Bildmarke (Copper Light / Midnight Amber): feste SVG-Farbstopps als synchrone Canvas-Quelle der Startsequenz (kein Alt-Petrol #10222A/#0B7C7C)" },
   { datei: STARTBILD, art: "farbe", stelle: "ctx.fillStyle = `rgb(${p.r},${p.g},${p.b})`;",
@@ -482,7 +478,7 @@ function rueckgerechnet(datei, tabelle = EINSTIEG_ZUORDNUNG, farben = FARB_ZUORD
   const stellen = tabelle[datei] || [];
   let i = 0;
   if (datei === MARKE) return { text: lies(datei), ersetzt: 0 };
-  let text = ohneSchriftNachtrag(ohneImeNachtrag(datei, ohneAnwNachtrag(datei, ohneC3Landmarke(datei, ohneBlaetterbar(datei, ohneZugangstoer(datei, ohneLuecken1212(datei, ohneKleinkram1213(datei, ohneDemoHinweis1213(datei, ohneAnmeldefokus1218(datei, ohneW4bUxTeilweg(datei, ohneW7bVerlustweg(datei, ohneW12cRechtStart(datei, ohneW29MainZ5(datei, ohneCrystalSchale(datei, ohneW70Nachtrag(datei, ohneP2027W1Start(datei, ohneW73Nachtrag(datei, ohneFb518(datei, ohneS2423A11y(datei, ohneCr12LegacyCss(datei, ohneCr04Login(datei, lies(datei))))))))))))))))))))))).replace(RE_STUFE, (m, oben, unten, inhalt) => {
+  let text = ohneSchriftNachtrag(ohneImeNachtrag(datei, ohneAnwNachtrag(datei, ohneC3Landmarke(datei, ohneBlaetterbar(datei, ohneZugangstoer(datei, ohneLuecken1212(datei, ohneKleinkram1213(datei, ohneDemoHinweis1213(datei, ohneAnmeldefokus1218(datei, ohneW4bUxTeilweg(datei, ohneW7bVerlustweg(datei, ohneW12cRechtStart(datei, ohneW29MainZ5(datei, ohneCrystalSchale(datei, ohneW70Nachtrag(datei, ohneP2027W1Start(datei, ohneW73Nachtrag(datei, ohneFb518(datei, ohneS2423A11y(datei, ohneCr12LegacyCss(datei, ohneCr04Login(datei, ohneWCrystalB(datei, lies(datei)))))))))))))))))))))))).replace(RE_STUFE, (m, oben, unten, inhalt) => {
     if (oben) {
       const a = stellen[i++], b = stellen[i++];
       return a && b && a.stufe === oben && b.stufe === unten ? `borderRadius: "0 ${a.alt}px ${b.alt}px 0"` : m;
@@ -520,14 +516,14 @@ describe("V4-3b Einstieg: Messung", () => {
        ohne Form- und Farbliteral, sechs Radiusstufen, 57 Inline-Stile). Vorher 9 / 9 / 7 / 7 / 5 und Inline-Stile 292. */
     expect(e.dateien).toBe(10);
     expect(e.sichtbar).toBe(10);
-    expect(e.formLiterale).toBe(2);
+    expect(e.formLiterale).toBe(0); /* W-CRYSTAL-B: CR12-123 main.jsx (-1), CR12-124 rechtstexte.jsx (-1); vorher 2. */
     /* CR15-B (CENTRIC-CR15-GLAS-MARKE-01): 29 feste Crystal-1.5-Gradient-Stopps in CANVAS_PALETTE (src/marke.jsx) + 1 rgb() in src/startbild.jsx = 30; Alt-Petrol #10222A/#0B7C7C komplett entfernt. */
     expect(e.farbLiterale).toBe(30);
     expect(e.formErreicht).toBe(8);
     expect(e.ohneForm).toEqual([MARKE, STARTBILD]);
     expect(e.farbrein).toBe(8);
     /* „voll V4“ = Form und Farbe ohne Literale; Inline-Stile zählen nicht (separat: 289, V4-3d). */
-    expect(e.voll).toBe(6);
+    expect(e.voll).toBe(8); /* W-CRYSTAL-B: +main.jsx, +rechtstexte.jsx; vorher 6. */
     /* Pin-Neubasierung 2026-12-02 (Betreiber-Ersteinrichtung des zweiten Faktors, nur Logik): 289 → 290, ein neues Hinweisfeld mit Inline-Stil in betreiber-2fa.jsx. */
     /* W74 (Z14/B3-3): 290 → 292, zwei Hinweisfelder in SelbstStarten (main.jsx). */
     /* W107: 292 → 349, +57 Inline-Stile aus src/konto.jsx (Datei neu in der Zeile, nicht geändert). */
@@ -546,8 +542,8 @@ describe("V4-3b Einstieg: Messung", () => {
       .toEqual([...HAUPTANSICHT_DATEIEN.Einstieg].sort());
     /* Je Datei: übrig nur die begründeten Ausnahmen. */
     const je = Object.fromEntries(inv.eintraege.filter((x) => hauptansicht(x) === SCHNITT).map((x) => [x.datei, x]));
-    expect(je[MAIN].formLiterale).toBe(1);
-    expect(je[RECHT].formLiterale).toBe(1);
+    expect(je[MAIN].formLiterale).toBe(0);
+    expect(je[RECHT].formLiterale).toBe(0);
     expect(je[RECHT].rgb + je[RECHT].hex).toBe(0);
     expect(je[ANMELDUNG].rgb + je[ANMELDUNG].hex + je[ANMELDUNG].formLiterale).toBe(0);
     expect(je[MARKE].hex).toBe(29);
@@ -562,7 +558,7 @@ describe("V4-3b Einstieg: Messung", () => {
     for (const [datei, stellen] of Object.entries(EINSTIEG_ZUORDNUNG)) {
       expect(dateien, datei).toContain(datei);
       for (const s of stellen) expect(regelStufe(s.alt, s.kante), `${datei}: ${s.wo} (${s.alt})`).toBe(s.stufe);
-      expect(stufenIn(lies(datei)), datei).toEqual(stellen.map((s) => s.stufe));
+      expect(stufenIn(ohneWCrystalB(datei, lies(datei))), datei).toEqual(stellen.map((s) => s.stufe));
     }
     expect(Object.values(EINSTIEG_ZUORDNUNG).flat()).toHaveLength(37);
     /* Dateien ohne Tabelle tragen keine Radiusstufe. W107 (Koordinator 04.12.2026, Zuordnung nach dem ersten Navigationsweg; Nachtrag pruefungen/w107-nachtrag.mjs NEU_SEIT_BASIS_W107): konto.jsx hat keine Basis
@@ -577,7 +573,7 @@ describe("V4-3b Einstieg: Messung", () => {
     expect(fx.schnitte[SCHNITT].basis.startsWith(BASIS)).toBe(true);
     /* W107: konto.jsx steht nicht in der Fixture (keine Basis). */
     expect(Object.keys(fx.schnitte[SCHNITT].dateien).sort()).toEqual(ohneNeuW107(SCHNITT, [...HAUPTANSICHT_DATEIEN.Einstieg]).sort());
-    expect(abgleichMitFixture(fx, SCHNITT, EINSTIEG_ZUORDNUNG, lies)).toEqual([]);
+    expect(abgleichMitFixture(fx, SCHNITT, EINSTIEG_ZUORDNUNG, (d) => ohneWCrystalB(d, lies(d)))).toEqual([]);
   });
 
   it("Gegenprobe: Fixture gleich dem Basis-Quelltext (git show); ohne Git-Verlauf übersprungen", (ctx) => {
@@ -613,11 +609,11 @@ describe("V4-3b Einstieg: Messung", () => {
   it("Mutation der Tabelle (alt, kante, Stufe, Farbe) fällt ohne Git auf; Kreise und Ausnahmen bleiben", () => {
     const fx = ladeBasisFixture(WURZEL);
     const mit = (datei, i, x) => ({ ...EINSTIEG_ZUORDNUNG, [datei]: EINSTIEG_ZUORDNUNG[datei].map((s, j) => (j === i ? { ...s, ...x } : s)) });
-    expect(abgleichMitFixture(fx, SCHNITT, mit(MAIN, 6, { alt: 12 }), lies))
+    expect(abgleichMitFixture(fx, SCHNITT, mit(MAIN, 6, { alt: 12 }), (d) => ohneWCrystalB(d, lies(d))))
       .toEqual([`${MAIN}: Preise: Standortzuschlag: Basis 14, Tabelle alt 12`]);
-    expect(abgleichMitFixture(fx, SCHNITT, mit(ANMELDUNG, 2, { kante: 48 }), lies))
+    expect(abgleichMitFixture(fx, SCHNITT, mit(ANMELDUNG, 2, { kante: 48 }), (d) => ohneWCrystalB(d, lies(d))))
       .toEqual([`${ANMELDUNG}: Betreiberkonsole: Kürzel 46×46: kante 48 nicht im Stilobjekt der Basis`]);
-    expect(abgleichMitFixture(fx, SCHNITT, { ...EINSTIEG_ZUORDNUNG, [ZF]: EINSTIEG_ZUORDNUNG[ZF].slice(1) }, lies)[0])
+    expect(abgleichMitFixture(fx, SCHNITT, { ...EINSTIEG_ZUORDNUNG, [ZF]: EINSTIEG_ZUORDNUNG[ZF].slice(1) }, (d) => ohneWCrystalB(d, lies(d)))[0])
       .toBe(`${ZF}: Anzahl: Basis 4, Tabelle 3`);
     /* Eine falsche Stufe in der Tabelle ergibt nicht die Basis. */
     const falsch = mit(VERLUST, 0, { stufe: "klein" });
@@ -639,7 +635,7 @@ describe("V4-3b Einstieg: Messung", () => {
       expect(ohneKommentare(lies(a.datei)).split(a.stelle), `${a.datei}: ${a.grund}`).toHaveLength(2);
       expect(a.grund.length).toBeGreaterThan(30);
     }
-    expect(AUSNAHMEN.filter((a) => a.art === "form")).toHaveLength(2);
+    expect(AUSNAHMEN.filter((a) => a.art === "form")).toHaveLength(0); /* W-CRYSTAL-B: CR12-123/124 behoben; vorher 2. */
     const farbe = AUSNAHMEN.filter((a) => a.art === "farbe")
       .reduce((n, a) => n + (a.stelle.match(/rgba?\(|#[0-9a-fA-F]{3,8}\b/g) || []).length, 0);
     expect(farbe).toBe(1);

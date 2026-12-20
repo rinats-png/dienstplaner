@@ -10,11 +10,11 @@ export function Ladefehlerseite({ ladefehler, onNeuLaden, onDemoAnlegen, onAbmel
     ? { titel: "Die Daten lassen sich nicht laden", text: ladefehler, neuladen: true }
     : ladefehler;
   return (
-    <div className="sw-root"><div style={{ minHeight: "100vh", display: "flex",
+    <div className="sw-root"><main aria-label="Ladefehler" style={{ minHeight: "100vh", display: "flex",
       alignItems: "center", justifyContent: "center", padding: "5vh 20px" }}>
       <Card style={{ padding: 30, maxWidth: 520 }}>
         <div role="alert">
-          <div style={{ fontSize: 19, fontWeight: 650, marginBottom: 10 }}>{f.titel}</div>
+          <h1 style={{ fontSize: 19, fontWeight: 650, margin: "0 0 10px" }}>{f.titel}</h1>
           <p style={{ fontSize: 14.5, color: C.dim, lineHeight: 1.6, margin: "0 0 20px" }}>{f.text}</p>
         </div>
         <div style={{ display: "flex", gap: 9, flexWrap: "wrap" }}>
@@ -22,5 +22,5 @@ export function Ladefehlerseite({ ladefehler, onNeuLaden, onDemoAnlegen, onAbmel
           {f.demoAnlegen && <Btn kind="primary" onClick={onDemoAnlegen}>Demo-Bestand anlegen</Btn>}
           <Btn onClick={onAbmelden}>Abmelden</Btn>
         </div>
-      </Card></div></div>);
+      </Card></main></div>);
 }

@@ -28,6 +28,7 @@ import { inventar, jeHauptansicht, hauptansicht, ohneKommentare } from "../werkz
 import { V4_RADIEN } from "../src/v4/tokens.js";
 import { Notrufe } from "../src/ansichten/notrufe.jsx";
 import { regelStufe, stufenIn, ladeBasisFixture, abgleichMitFixture, gitGegenprobe } from "./v4-radiusstufen.mjs";
+import { ohneWCrystalB } from "./w-crystal-b-nachtrag.mjs";   // W-CRYSTAL-B: CR12-120 (zeitachse.jsx)
 
 const WURZEL = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const lies = (d) => readFileSync(path.join(WURZEL, d), "utf8").replace(/\r\n/g, "\n");
@@ -36,10 +37,8 @@ const lies = (d) => readFileSync(path.join(WURZEL, d), "utf8").replace(/\r\n/g, 
 const BASIS = "bf253963";
 const SCHNITT = "Lage/Dashboard";
 
-/** Begründete Ausnahme (Kreis-Effekt, kein passender Token): Legendenquadrat je Dienstart unter der Zeitachse
- *  (`zeitachse.jsx`, 14×14 px, Radius 5). Die kleinste Stufe (8 px) ist > halbe Kante (7) und machte das abgerundete
- *  Quadrat zum Kreis — das wäre Neugestaltung. Folgepaket V4-3d. */
-const AUSNAHMEN = { "src/ansichten/zeitachse.jsx": 1 };
+/** W-CRYSTAL-B: CR12-120 Legendenquadrat in zeitachse.jsx jetzt auf var(--v4-r-klein); 0 Ausnahmen in dieser Zeile. */
+const AUSNAHMEN = {};
 
 /** Neu seit der Basis des Schnitts (wie W107/v4-3b-zeit): nicht in Tabelle und Fixture; 0 Form-/Farbliterale. */
 const NEU_SEIT_BASIS = ["src/ansichten/automatisierung/AusfallketteLeitstand.jsx"];
@@ -100,7 +99,7 @@ describe("V4-3b Lage/Dashboard: Messung", () => {
     expect(Object.keys(LAGE_ZUORDNUNG).sort()).toEqual(dateien);
     for (const [datei, stellen] of Object.entries(LAGE_ZUORDNUNG)) {
       for (const s of stellen) expect(regelStufe(s.alt, s.kante), `${datei}: ${s.wo} (${s.alt})`).toBe(s.stufe);
-      expect(stufenIn(lies(datei)), datei).toEqual(stellen.map((s) => s.stufe));
+      expect(stufenIn(ohneWCrystalB(datei, lies(datei))), datei).toEqual(stellen.map((s) => s.stufe));
     }
     expect(Object.values(LAGE_ZUORDNUNG).flat()).toHaveLength(15);
   }, 60000);
@@ -108,7 +107,7 @@ describe("V4-3b Lage/Dashboard: Messung", () => {
   it("Tabellenwerte alt/kante stimmen mit der Basis überein, ohne Git aus der Fixture (Review #442 B2, #443 B1)", () => {
     const fx = ladeBasisFixture(WURZEL);
     expect(fx.schnitte[SCHNITT].basis.startsWith(BASIS)).toBe(true);
-    expect(abgleichMitFixture(fx, SCHNITT, LAGE_ZUORDNUNG, lies)).toEqual([]);
+    expect(abgleichMitFixture(fx, SCHNITT, LAGE_ZUORDNUNG, (d) => ohneWCrystalB(d, lies(d)))).toEqual([]);
   });
 
   it("Gegenprobe: Fixture gleich dem Basis-Quelltext (git show); ohne Git-Verlauf sichtbar übersprungen", (ctx) => {
@@ -130,10 +129,10 @@ describe("V4-3b Lage/Dashboard: Messung", () => {
     expect(regelStufe(13, 38)).not.toBe("gross");
   });
 
-  it("Ausnahme bleibt begründet: Legendenquadrat mit kleinster Stufe wäre ein Kreis", () => {
+  it("W-CRYSTAL-B: Legendenquadrat nutzt var(--v4-r-mikro) (4 px) statt Literal 5 px", () => {
     const q = ohneKommentare(lies("src/ansichten/zeitachse.jsx"));
-    expect(q.match(/width: 14, height: 14, borderRadius: 5\b/g)).toHaveLength(1);
-    expect(parseFloat(V4_RADIEN.klein)).toBeGreaterThan(14 / 2);
+    expect(q.match(/width: 14, height: 14, borderRadius: "var\(--v4-r-mikro\)"/g)).toHaveLength(1);
+    expect(q).not.toMatch(/width: 14, height: 14, borderRadius: 5\b/);
   });
 
   it("kein neuer Übergang (V4-2d): nur die Übergänge der Basis, wörtlich", () => {

@@ -326,7 +326,7 @@ export function Dienstarten({ sitz, akt }) {
             <div><Lab>Brutto</Lab><div style={{ fontSize: 19, fontWeight: 650, color: C.dim, ...NUM }}>{n1(brutto(f))} h</div></div>
             <div><Lab>Nachtanteil {nachtFenster(m.einstellungen).von.slice(0, 2)}–{nachtFenster(m.einstellungen).bis.slice(0, 2)} Uhr</Lab>
               <div style={{ fontSize: 19, fontWeight: 650,
-                color: nachtAnteil(f, m.einstellungen) > 0 ? C.violet : C.dimmer, ...NUM }}>
+                color: nachtAnteil(f, m.einstellungen) > 0 ? "var(--v4-nacht)" : C.dimmer, ...NUM }}>
                 {n1(nachtAnteil(f, m.einstellungen))} h</div></div>
           </div>
           <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 13 }}>

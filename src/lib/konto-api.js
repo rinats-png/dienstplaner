@@ -84,6 +84,19 @@ export async function registrieren({ email, vorname, nachname, betriebsname, ein
     ...(typeof marke === "string" ? { marke } : {}), ...(typeof website === "string" ? { website } : {}) }, f }));
 }
 
+/** Status-Überschreibung für Prüfungen: null = Meta-Kennzeichen in index.html prüfen, true = offen, false = aus. */
+let registrierungStatus = null;
+/** Nur für Prüfungen. @param {boolean|null} wert */
+export function registrierungAngebotenSetzen(wert) {
+  registrierungStatus = wert === null ? null : wert === true;
+}
+const registrierungOffenImDokument = () => {
+  if (registrierungStatus !== null) return registrierungStatus;
+  return typeof document !== "undefined"
+    && typeof document.querySelector === "function"
+    && !!document.querySelector('meta[name="centric-registrierung"][content="1"]');
+};
+
 /**
  * SELBSTSTART-1: Bietet der Server die Registrierung an? Nur dann zeigt die Anmeldeseite den Weg. Jede andere Antwort
  * (404 bei ausgeschalteter Registrierung oder ohne freigegebenen Rechtstextstand, Fehler, kein Netz) heißt: nein.
@@ -92,6 +105,7 @@ export async function registrieren({ email, vorname, nachname, betriebsname, ein
  * @returns {Promise<{rechtstextStand: string, rechtstexte: string[], demo?: boolean, mailweg?: boolean, marke?: string}|null>}
  */
 export async function registrierungAngebot(f) {
+  if (!f && !registrierungOffenImDokument()) return null;
   try {
     const r = await rufe("/api/registrierung/angebot", { methode: "GET", f });
     if (r.status === 200 && r.d && r.d.ok === true && typeof r.d.rechtstextStand === "string")

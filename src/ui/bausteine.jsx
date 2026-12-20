@@ -24,7 +24,7 @@ export const Laden = ({ zeilen = 5, text }) => (
   <div style={{ padding: 20 }} aria-busy="true" aria-live="polite">
     {text && <div style={{ fontSize: 13, color: C.dim, marginBottom: 14 }}>{text}</div>}
     {Array.from({ length: zeilen }, (_, i) => (
-      <div key={i} style={{ height: 14, borderRadius: 5, marginBottom: 10,
+      <div key={i} style={{ height: 14, borderRadius: "var(--v4-r-mikro)", marginBottom: 10,
         width: `${100 - (i % 3) * 14}%`, background: C.bg,
         animation: "pulsieren 1.4s ease-in-out infinite", animationDelay: `${i * .08}s` }} />))}
   </div>);
@@ -216,12 +216,33 @@ export const Field = ({ label, hint, children, style }) => {
     </div>);
 };
 
-export const Seg = ({ value, onChange, options, disabled = false }) => (
-  <div className="seg" role="tablist">
-    {options.map((o) => (
-      <button key={o.id} type="button" role="tab" aria-selected={value === o.id} disabled={disabled}
-        className={value === o.id ? "on" : ""} onClick={() => { if (!disabled) onChange(o.id); }}>{o.label}</button>))}
-  </div>);
+export const Seg = ({ value, onChange, options, disabled = false, panelId }) => {
+  const taste = (e, idx) => {
+    if (disabled || !options.length) return;
+    let ziel = null;
+    if (e.key === "ArrowRight") ziel = (idx + 1) % options.length;
+    else if (e.key === "ArrowLeft") ziel = (idx - 1 + options.length) % options.length;
+    else if (e.key === "Home") ziel = 0;
+    else if (e.key === "End") ziel = options.length - 1;
+    if (ziel === null) return;
+    e.preventDefault();
+    onChange(options[ziel].id);
+    const k = e.currentTarget.parentElement?.querySelectorAll('[role="tab"]')[ziel];
+    if (k && typeof k.focus === "function") k.focus();
+  };
+  return (
+    <div className="seg" role="tablist">
+      {options.map((o, idx) => {
+        const aktiv = value === o.id;
+        const steuert = o.controls || panelId;
+        return (
+          <button key={o.id} type="button" role="tab" aria-selected={aktiv}
+            aria-controls={steuert || undefined} tabIndex={aktiv ? 0 : -1} disabled={disabled}
+            className={aktiv ? "on" : ""} onKeyDown={(e) => taste(e, idx)}
+            onClick={() => { if (!disabled) onChange(o.id); }}>{o.label}</button>);
+      })}
+    </div>);
+};
 
 export const H1 = ({ children, rubrik, sub, right, style }) => (
   <div style={{ display: "flex", alignItems: "flex-end", justifyContent: "space-between",

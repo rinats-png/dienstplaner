@@ -27,6 +27,7 @@ import { inventar, jeHauptansicht, hauptansicht, ohneKommentare } from "../werkz
 import { V4_RADIEN } from "../src/v4/tokens.js";
 import { Kontoblatt } from "../src/ansichten/kontoblatt.jsx";
 import { regelStufe, stufenIn, ladeBasisFixture, abgleichMitFixture, gitGegenprobe } from "./v4-radiusstufen.mjs";
+import { ohneWCrystalB } from "./w-crystal-b-nachtrag.mjs";   // W-CRYSTAL-B: CR12-117 (belastbarkeit.jsx)
 
 const WURZEL = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const lies = (d) => readFileSync(path.join(WURZEL, d), "utf8").replace(/\r\n/g, "\n");
@@ -34,9 +35,8 @@ const lies = (d) => readFileSync(path.join(WURZEL, d), "utf8").replace(/\r\n/g, 
 /** Basis des Schnitts (origin/integration/release-v4 mit V4-3b Plan #440 und Personal #442). */
 const BASIS = "c11a6a72";
 
-/** Begründete Ausnahme (kein passender Token): Legendenfeld 26×16 px mit Radius 4 in der Belastbarkeit. Die kleinste
- *  Stufe (8 px) ist >= halbe Kante (8) und machte das Feld zur Kapsel — das wäre Neugestaltung. Folgepaket V4-3d. */
-const AUSNAHMEN = { "src/ansichten/belastbarkeit.jsx": 1 };
+/** W-CRYSTAL-B: CR12-117 Legendenfeld in belastbarkeit.jsx jetzt auf var(--v4-r-klein); 0 Ausnahmen in dieser Zeile. */
+const AUSNAHMEN = {};
 
 /** Ohne V4-Form bleibt nur der Inhaltsbaustein ohne eigene Fläche (Rahmen: Card in dienstkarte.jsx, MKarte in mobil.jsx). */
 const OHNE_FORM = ["src/ansichten/ungeplanthinweis.jsx"];
@@ -99,7 +99,7 @@ describe("V4-3b Zeit/Abrechnung: Messung", () => {
     expect(Object.keys(ZEIT_ZUORDNUNG).sort()).toEqual(dateien);
     for (const [datei, stellen] of Object.entries(ZEIT_ZUORDNUNG)) {
       for (const s of stellen) expect(regelStufe(s.alt, s.kante), `${datei}: ${s.wo} (${s.alt})`).toBe(s.stufe);
-      expect(stufenIn(lies(datei)), datei).toEqual(stellen.map((s) => s.stufe));
+      expect(stufenIn(ohneWCrystalB(datei, lies(datei))), datei).toEqual(stellen.map((s) => s.stufe));
     }
     expect(Object.values(ZEIT_ZUORDNUNG).flat()).toHaveLength(13);
   }, 60000);
@@ -108,7 +108,7 @@ describe("V4-3b Zeit/Abrechnung: Messung", () => {
   it("Tabellenwerte alt/kante stimmen mit der Basis überein, ohne Git aus der Fixture (Review #442 B2, #443 B1)", () => {
     const fx = ladeBasisFixture(WURZEL);
     expect(fx.schnitte["Zeit/Abrechnung"].basis.startsWith(BASIS)).toBe(true);
-    expect(abgleichMitFixture(fx, "Zeit/Abrechnung", ZEIT_ZUORDNUNG, lies)).toEqual([]);
+    expect(abgleichMitFixture(fx, "Zeit/Abrechnung", ZEIT_ZUORDNUNG, (d) => ohneWCrystalB(d, lies(d)))).toEqual([]);
   });
 
   it("Gegenprobe: Fixture gleich dem Basis-Quelltext (git show); ohne Git-Verlauf sichtbar übersprungen", (ctx) => {
@@ -117,10 +117,10 @@ describe("V4-3b Zeit/Abrechnung: Messung", () => {
     expect(g).toEqual([]);
   });
 
-  it("Ausnahme bleibt begründet: Legendenfeld 26×16 mit kleinster Stufe wäre eine Kapsel", () => {
-    expect(parseFloat(V4_RADIEN.klein)).toBeGreaterThanOrEqual(16 / 2);
+  it("W-CRYSTAL-B: Legendenfeld nutzt var(--v4-r-mikro) (4 px) statt Literal 4 px", () => {
     const q = ohneKommentare(lies("src/ansichten/belastbarkeit.jsx"));
-    expect(q.match(/width: 26, height: 16, borderRadius: 4\b/g)).toHaveLength(1);
+    expect(q.match(/width: 26, height: 16, borderRadius: "var\(--v4-r-mikro\)"/g)).toHaveLength(1);
+    expect(q).not.toMatch(/width: 26, height: 16, borderRadius: 4\b/);
   });
 
   it("kein neuer Übergang (V4-2d): Anzahl und Wert je Datei wie vorher", () => {

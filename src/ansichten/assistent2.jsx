@@ -334,7 +334,7 @@ export function Assistent2({ sitz, akt, onClose }) {
                   <td style={{ padding: "8px 12px", borderBottom: `1px solid ${C.lineSoft}`, fontSize: 13, color: C.dim, ...NUM }}>
                     {n1(dauer(d))} h</td>
                   <td style={{ padding: "8px 12px", borderBottom: `1px solid ${C.lineSoft}`, fontSize: 13, ...NUM,
-                    color: nachtAnteil(d, einst) > 0 ? C.violet : C.dimmer }}>{n1(nachtAnteil(d, einst))} h</td>
+                    color: nachtAnteil(d, einst) > 0 ? "var(--v4-nacht)" : C.dimmer }}>{n1(nachtAnteil(d, einst))} h</td>
                   <td style={{ padding: "8px 12px", borderBottom: `1px solid ${C.lineSoft}` }}>
                     <Inp type="number" inputMode="numeric" step={1} min={0} max={999} value={d.mindest.mo_do} style={{ width: 62 }}
                       aria-label={`Mindestbesetzung Montag bis Freitag, ${d.name || d.kurz}`}
