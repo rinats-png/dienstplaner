@@ -80,6 +80,9 @@ function synthetischerBetrieb(n, { bedarfJeEinheit = false, teilweiserBedarf = f
     ...(mitAngeheftet ? { angeheftet: { "p1|2027-02-02": { am: "2026-12-01T10:00:00.000Z", vonRolle: "leitung" } } } : {}),
     einstellungen: {
       planFreigabe: true,
+      ruhezeit: 11,
+      maxFolge: 6,
+      maxNachtFolge: 4,
       kiSteuerung: {
         betrieb: { an: true, ...stempel },
         betriebsratFrage: { antwort: "nein", ...stempel },

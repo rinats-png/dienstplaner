@@ -90,6 +90,9 @@ function basisBetrieb({ modus = "automatisch", mitLueckePerson = false, bedarfPr
     wuensche: [],
     einstellungen: {
       planFreigabe: true,
+      ruhezeit: 11,
+      maxFolge: 6,
+      maxNachtFolge: 4,
       kiSteuerung: {
         betrieb: { an: true, ...stempel },
         betriebsratFrage: { antwort: "nein", ...stempel },

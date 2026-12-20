@@ -160,6 +160,9 @@ function basisMandant({ id, modus = null, schalter = true, fertig = true, angehe
     wuensche: [],
     einstellungen: {
       planFreigabe: true,
+      ruhezeit: 11,
+      maxFolge: 6,
+      maxNachtFolge: 4,
       kiSteuerung: {
         betrieb: { an: true, ...stempel },
         betriebsratFrage: { antwort: "nein", ...stempel },
