@@ -7,7 +7,7 @@ import { freierPortBlock } from "./e2e/freie-ports.mjs";
 import { ZONEN_PROJEKTE, ZONEN_SPEC, ZONEN_VIEWPORT } from "./e2e/zonen.mjs";
 import { WEBSITE_SPEC } from "./e2e/website.mjs";
 import { VISUELL_SPEC } from "./e2e/v4-visuell.mjs";
-import { EIGENSERVER_SPECS } from "./e2e/eigenserver.mjs";
+import { EIGENSERVER_SPECS, HL07_SPEC } from "./e2e/eigenserver.mjs";
 
 /* W36-PLAYWRIGHT-ISOLATION: Bei E2E_PORT=auto vor dem Import von umgebung.mjs einen freien 10er-Block
    (PORT .. PORT + 8 für global-setup.mjs) auf 127.0.0.1 bestimmen; alle Kindprozesse erben ihn.
@@ -69,7 +69,7 @@ export default defineConfig({
   projects: [
     ...VIEWPORTS.map((v) => ({
       name: v.id,
-      testIgnore: [ZONEN_SPEC, WEBSITE_SPEC, VISUELL_SPEC, EIGENSERVER_SPECS],
+      testIgnore: [ZONEN_SPEC, WEBSITE_SPEC, VISUELL_SPEC, EIGENSERVER_SPECS, HL07_SPEC],
       use: { browserName: "chromium", viewport: { width: v.w, height: v.h }, hasTouch: v.w < 1000 },
     })),
     ...ZONEN_PROJEKTE.map((z) => ({

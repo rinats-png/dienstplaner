@@ -98,6 +98,7 @@ export async function ladeRepoKonfig(wurzel = STANDARD_WURZEL) {
     websiteSpec: website.WEBSITE_SPEC,
     visuellSpec: visuell.VISUELL_SPEC,
     eigenserverSpecs: eigenserver.EIGENSERVER_SPECS,
+    hl07Spec: eigenserver.HL07_SPEC,
     eigenserverDateien: [...eigenserver.EIGENSERVER_DATEIEN],
     alleProjektePlaywright: [...viewports, ...zonenProjekte, "website", "v4-visuell"],
     eigenserverProjekte: ["1024x768", "390x844"],
@@ -168,10 +169,14 @@ export async function inventarisiereSpecs(wurzel = STANDARD_WURZEL, optionen = {
       kategorie = "eigenserver";
       projekte = [...konfig.eigenserverProjekte];
       viewports = [...konfig.eigenserverProjekte];
+    } else if (konfig.hl07Spec.test(datei)) {
+      kategorie = "hl07";
+      projekte = ["1280x800", "390x844"];
+      viewports = ["1280x800", "390x844"];
     }
 
-    if (onlyEigenserver && kategorie !== "eigenserver") continue;
-    if (!includeEigenserver && kategorie === "eigenserver") continue;
+    if (onlyEigenserver && kategorie !== "eigenserver" && kategorie !== "hl07") continue;
+    if (!includeEigenserver && (kategorie === "eigenserver" || kategorie === "hl07")) continue;
 
     const vollpfad = path.join(konfig.e2eDir, datei);
     const stat = statSync(vollpfad);

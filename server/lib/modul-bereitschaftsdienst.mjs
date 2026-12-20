@@ -298,6 +298,7 @@ const naechsterMonatYm = (ym) => {
  * @returns {{ personId: string, montag: string, monat?: string, vonTag?: string, bisTag?: string, tage?: number, zustand: "offen" | "verletzt", minuten: number, grenze: number | null, ausgleichsWochen?: number, ausgleichsKalendermonate?: number, ausgleichsOffen?: boolean, befund: any }[]}
  */
 export function bereitschaftWochenBefunde(m, { module, personId, von, bis, regulaerMinuten, regulaerTagMinuten, index } = {}) {
+  if (!modulAktiv(m, "bereitschaftsdienst", module)) return [];
   const meta = modulMetaFuer(m, module, index);
   if (!meta.aktiv) return [];
   const grenzeCache = meta.grenzeCache;

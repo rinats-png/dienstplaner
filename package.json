@@ -10,6 +10,7 @@
     "e2e": "playwright test",
     "e2e:browser": "playwright install chromium",
     "e2e:eigenserver": "playwright test --config playwright.eigenserver.config.mjs",
+    "e2e:hl07": "playwright test --config playwright.hl07.config.mjs --workers=1",
     "e2e:website": "playwright test --config playwright.website.config.mjs",
     "e2e:produktiv": "werkzeug/isoliert.sh --env E2E_PORT -- node e2e/produktiv-lauf.mjs",
     "e2e:registrierung": "werkzeug/isoliert.sh --env E2E_PORT -- node e2e/registrierung-lauf.mjs",
@@ -326,10 +327,10 @@
     "pruefung:crystal15-r8-runde1": "vitest run pruefungen/cr15-r4-monatsplan.test.js pruefungen/crystal-formen.test.js pruefungen/crystal15-v3-abnahme.test.js pruefungen/w73-crystal15-a11y-komposit.test.js pruefungen/w73-w10-frontend-perf-speicher.test.js pruefungen/w12-einstellungen-bis-regression.test.js",
     "pruefung:w72-preisparitaet": "vitest run pruefungen/w72-preisparitaet-2026-12-19.test.js",
     "pruefung:w73-w09-backend-perf": "vitest run pruefungen/w73-w09-backend-perf.test.js",
-    "pruefung:w73-kundenweg": "vitest run pruefungen/w73-kundenweg-vollregression.test.js",
-    "pruefung:p0-automatisierung": "vitest run pruefungen/p0-abnahme-lebenszyklus.test.js pruefungen/p0-branchenmodule-12.test.js pruefungen/p0-module-12-zusammenspiel.test.js pruefungen/p0a-5000ma-teilplanung.test.js pruefungen/p0a-autonome-planung.test.js pruefungen/p0b-dienstmodelle.test.js pruefungen/p0b-edge-haertung.test.js pruefungen/w05-p0-luecken-rest.test.js",
+    "pruefung:w73-kundenweg": "vitest run pruefungen/w73-kundenweg-vollregression.test.js pruefungen/hl09-kundenweg-sicherheitsmatrix.test.js",
+    "pruefung:p0-automatisierung": "vitest run pruefungen/p0-abnahme-lebenszyklus.test.js pruefungen/p0-branchenmodule-12.test.js pruefungen/p0-module-12-zusammenspiel.test.js pruefungen/p0a-5000ma-teilplanung.test.js pruefungen/p0a-autonome-planung.test.js pruefungen/p0b-dienstmodelle.test.js pruefungen/p0b-edge-haertung.test.js pruefungen/w05-p0-luecken-rest.test.js pruefungen/p0-ac-ui-optin-regression.test.js pruefungen/p0b-dienstmodell-echtserver.test.js",
     "pruefung:p0-ausfallkette": "vitest run pruefungen/p0c-ausfallkette.test.js pruefungen/p0c-ausfallkette-haertung.test.js pruefungen/p0c-ausfallkette-echtserver.test.js pruefungen/p0c-edge-haertung.test.js",
-    "pruefung:p0-abrechnung-paritaet": "vitest run pruefungen/p0-abrechnung-paritaet.test.js"
+    "pruefung:p0-abrechnung-paritaet": "vitest run pruefungen/p0-abrechnung-paritaet.test.js pruefungen/hl05-zeit-abrechnung-edge.test.js pruefungen/hl06-tarife-rabatte-entscheid.test.js"
   },
   "dependencies": {
     "react": "^19.3.1",

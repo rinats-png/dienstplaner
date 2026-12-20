@@ -13,9 +13,8 @@
      4. Speichern + Reload-Persistenz (vor und nach Übernahme inkl. Audit & Mandantenbestand)
      5. Desktop (1280x800) und Smartphone (390x844): 0 px horizontaler Überlauf & Bedienbarkeit
 
-   Aufruf (über Slot-Wrapper):
-     /home/p15/.local/share/centric-vertraulich/antigravity/bin/centric-slot.sh playwright -- \
-       npx playwright test --config=playwright.hl07.config.mjs --workers=1 */
+   Aufruf:
+     npx playwright test --config=playwright.hl07.config.mjs --workers=1 */
 import { test, expect } from "@playwright/test";
 import { spawn } from "node:child_process";
 import { randomBytes } from "node:crypto";
