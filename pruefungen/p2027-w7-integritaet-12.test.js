@@ -418,7 +418,7 @@ describe("P2027 W7 — 12 konkurrierende Konflikt- & Integritätsszenarien (§ 1
     expect(st.status).toBe(200);
     expect(Array.isArray(st.json?.geplant)).toBe(true);
     expect(st.json.geplant.length, `w1=${JSON.stringify(w1.json)} w2=${JSON.stringify(w2.json)}`).toBe(1);
-    expect(["pro", "business"]).toContain(st.json.geplant[0].zielTarif);
+    expect(["pro", "enterprise"]).toContain(st.json.geplant[0].zielTarif);
 
     /* Klinik + Pflege in derselben Testrechnung -> Pflege 0,00 €, keine Doppelberechnung */
     const pos = TR.testrechnungPositionenNormalisieren([

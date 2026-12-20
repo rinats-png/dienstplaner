@@ -150,7 +150,7 @@ describe("Telefonschale: Dunkelmodus-Kontrast (WCAG 2.2 AA)", () => {
 
   it("UI-Komponenten, Filterrand und Fokusringe >= 3:1 im Dunkelmodus (und Filterrand auch im Hellmodus)", () => {
     expect(stil).toMatch(/\.m-filter\{[^}]*border:1px solid var\(--v4-steuer\);/);
-    expect(stil).toContain("html[data-v4-app] .th-heldknopf:focus-visible{outline-color:var(--v4-akzent-auf-dunkel);}");
+    expect(stil).toContain("html[data-v4-app] .th-heldknopf:focus-visible{outline-color:var(--v4-steuer);");
     expect(stil).toContain("html[data-v4-app] .th-stempel:has(> .btn-primary:only-child) > .btn:focus-visible{outline-color:var(--v4-akzent-auf-dunkel);}");
 
     const uiPaare = [
@@ -164,6 +164,7 @@ describe("Telefonschale: Dunkelmodus-Kontrast (WCAG 2.2 AA)", () => {
       ["focus auf warnLight", f.focus, f.warnLight],
       ["focus auf dangerLight", f.focus, f.dangerLight],
       ["focus auf okLight", f.focus, f.okLight],
+      ["steuer auf sidebar (.th-heldknopf)", f.steuer, f.sidebar],
       ["akzentAufDunkel auf sidebar", f.akzentAufDunkel, f.sidebar],
       ["akzentAufDunkel auf heroAn", f.akzentAufDunkel, mischRgba(f.sidebar, sl.an)],
     ];
@@ -172,6 +173,7 @@ describe("Telefonschale: Dunkelmodus-Kontrast (WCAG 2.2 AA)", () => {
     }
     expect(kontrastVon(V4_FARBEN.hell.steuer, V4_FARBEN.hell.bg)).toBeGreaterThanOrEqual(3);
     expect(kontrastVon(V4_FARBEN.hell.steuer, V4_FARBEN.hell.flaeche)).toBeGreaterThanOrEqual(3);
+    expect(kontrastVon(V4_FARBEN.hell.steuer, V4_FARBEN.hell.sidebar)).toBeGreaterThanOrEqual(3);
   });
 
   it("Monatszellen (MPlan Monat): lesbar(farbe, 5.5) erreicht >= 4,5:1 auf ${farbe}1C über C_DUNKEL.flaeche für alle Farben", () => {
