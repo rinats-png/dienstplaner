@@ -571,7 +571,7 @@ test.describe.serial("Nutzerabläufe 2: weitere produktive Funktionen je Rolle",
       await s.getByRole("button", { name: /anmelden/i }).first().click();
       await s.locator("#zweifaktor").fill(await frisch());
       await s.getByRole("button", { name: /anmelden/i }).first().click();
-      await s.waitForSelector(".kopfleiste, .m-tabs", { timeout: 30000 });
+      await s.waitForSelector(".kopfleiste, .m-tabs, .tc-kopf", { timeout: 30000 });
       await geheZu(s, "Mandanten");
       const aus = s.getByRole("button", { name: "Tarif wechseln", exact: true }).first();
       await aus.scrollIntoViewIfNeeded();

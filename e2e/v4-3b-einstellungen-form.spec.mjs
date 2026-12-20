@@ -43,7 +43,7 @@ test.describe("V4-3b: Einstellungen/Verwaltung mit Radiusstufen aus den Tokens",
     for (const breite of BREITEN) {
       await page.setViewportSize(breite);
       await page.reload({ waitUntil: "load" });
-      await page.waitForSelector(".m-tabs, .kopfleiste", { timeout: 30000 });
+      await page.waitForSelector(".m-tabs, .kopfleiste, .tc-kopf", { timeout: 30000 });
 
       await geheZu(page, "Prüfung");
       await pruefeStufen(page, "main", `${breite.width} px Prüfung`);

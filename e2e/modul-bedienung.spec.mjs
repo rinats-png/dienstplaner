@@ -245,7 +245,7 @@ for (const breite of BEDIEN_BREITEN) {
       await schritt("Ausschalten", async () => {
         /* Ausschalten: nur lesen. */
         await page.reload();
-        await page.waitForSelector(".m-tabs, .kopfleiste", { timeout: 30000 });
+        await page.waitForSelector(".m-tabs, .kopfleiste, .tc-kopf", { timeout: 30000 });
         await geheZu(page, "Betrieb");
         await speichern(page, funde, "Posten ausschalten", () => knopf(zeile(page, "Objektbezogene Posten"), "Ausschalten").click());
         await pruefen(page, funde, "Posten aus");

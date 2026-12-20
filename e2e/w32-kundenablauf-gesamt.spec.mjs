@@ -632,13 +632,13 @@ for (const profil of PROFILE) {
       } else {
         expect(r1.status(), `Anmeldung (${istBekannt ? schluesselOderCode : "Einladungscode"})`).toBe(200);
       }
-      await page.waitForSelector(".kopfleiste, .m-tabs", { timeout: 30_000 });
+      await page.waitForSelector(".kopfleiste, .m-tabs, .tc-kopf", { timeout: 30_000 });
       await page.waitForLoadState("networkidle", { timeout: 15_000 }).catch(() => {});
       await schliesseTour(page);
     };
 
     const geheZu = async (page, name) => {
-      await page.waitForSelector(".m-tabs, .kopfleiste", { timeout: 30_000 });
+      await page.waitForSelector(".m-tabs, .kopfleiste, .tc-kopf", { timeout: 30_000 });
       await schliesseTour(page);
       const re = new RegExp(`^\\s*${name.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}(?:\\s*\\d+(?:\\s+ungelesen)?)?\\s*$`);
       const kopf = page.getByRole("navigation", { name: "Bereiche" });
@@ -790,7 +790,7 @@ for (const profil of PROFILE) {
       const lPruefeFehler = fehlerUeberwachen(lPage, `${profil.label} Leitung`);
       await anmelden(lPage, "leitung");
       await lPage.reload({ waitUntil: "load" });
-      await lPage.waitForSelector(".kopfleiste, .m-tabs", { timeout: 30_000 });
+      await lPage.waitForSelector(".kopfleiste, .m-tabs, .tc-kopf", { timeout: 30_000 });
       await pruefeKeinUeberlauf(lPage, `${profil.label} Leitung nach Reload`);
       const lToken = await tokenVon(lPage);
       const nachLogin = (await mandantLesen(lPage, "m-kunde")).m;
@@ -815,7 +815,7 @@ for (const profil of PROFILE) {
       await warteSpeichern(lPage, () => einheitInputs.nth(1).fill("Halle B"));
 
       await lPage.reload({ waitUntil: "load" });
-      await lPage.waitForSelector(".kopfleiste, .m-tabs", { timeout: 30_000 });
+      await lPage.waitForSelector(".kopfleiste, .m-tabs, .tc-kopf", { timeout: 30_000 });
       await geheZu(lPage, "Betrieb");
       await expect(lPage.locator('input[value="Werk Ost"]')).toBeVisible({ timeout: 15_000 });
       await expect(lPage.locator('input[aria-label="Name der Einheit"]').nth(1)).toHaveValue("Halle B");
@@ -835,7 +835,7 @@ for (const profil of PROFILE) {
       await expect(daDlg).toBeHidden();
 
       await lPage.reload({ waitUntil: "load" });
-      await lPage.waitForSelector(".kopfleiste, .m-tabs", { timeout: 30_000 });
+      await lPage.waitForSelector(".kopfleiste, .m-tabs, .tc-kopf", { timeout: 30_000 });
       const nachEinr = (await mandantLesen(lPage, "m-kunde")).m;
       expect(nachEinr.standorte.some((s) => s.name === "Werk Ost")).toBe(true);
       expect(nachEinr.einheiten.some((e) => e.name === "Halle B")).toBe(true);
@@ -858,14 +858,14 @@ for (const profil of PROFILE) {
 
       // Nach den Änderungen der Leitung lädt der Betreiber den aktuellen Stand (frischer ETag).
       await btPage.reload({ waitUntil: "load" });
-      await btPage.waitForSelector(".kopfleiste, .m-tabs", { timeout: 30_000 });
+      await btPage.waitForSelector(".kopfleiste, .m-tabs, .tc-kopf", { timeout: 30_000 });
       await geheZu(btPage, "Mandanten");
       await pruefeKeinUeberlauf(btPage, `${profil.label} BetreiberMandanten`);
       const mKKarte = btPage.locator(".karte").filter({ hasText: "W32 Werk Nord GmbH" }).first();
       const tarifSel = mKKarte.locator("select").nth(1);
       await warteSpeichern(btPage, () => tarifSel.selectOption("pro"));
       await btPage.reload({ waitUntil: "load" });
-      await btPage.waitForSelector(".kopfleiste, .m-tabs", { timeout: 30_000 });
+      await btPage.waitForSelector(".kopfleiste, .m-tabs, .tc-kopf", { timeout: 30_000 });
       expect((await mandantLesen(btPage, "m-kunde")).m.tarif).toBe("pro");
       // Zurück auf Basis, damit die Preisprüfung eindeutig mit 69 € Basis rechnet
       await geheZu(btPage, "Mandanten");
@@ -899,7 +899,7 @@ for (const profil of PROFILE) {
       await warteSpeichern(btPage, () => kInd.getByRole("button", { name: "Zustimmung festhalten" }).click());
 
       await btPage.reload({ waitUntil: "load" });
-      await btPage.waitForSelector(".kopfleiste, .m-tabs", { timeout: 30_000 });
+      await btPage.waitForSelector(".kopfleiste, .m-tabs, .tc-kopf", { timeout: 30_000 });
       const mKNachPaket = (await mandantLesen(btPage, "m-kunde")).m;
       expect(mKNachPaket.pakete).toContain("industrie");
       expect(mKNachPaket.paketZustimmungen).toEqual([
@@ -908,13 +908,13 @@ for (const profil of PROFILE) {
 
       // Leitung schaltet zugehöriges Modul "Anlagenbindung" ein + Reload
       await lPage.reload({ waitUntil: "load" });
-      await lPage.waitForSelector(".kopfleiste, .m-tabs", { timeout: 30_000 });
+      await lPage.waitForSelector(".kopfleiste, .m-tabs, .tc-kopf", { timeout: 30_000 });
       await geheZu(lPage, "Betrieb");
       const bmRegion = lPage.getByRole("region", { name: "Branchenmodule", exact: true });
       const anlZeile = bmRegion.getByRole("article", { name: "Anlagenbindung", exact: true });
       await warteSpeichern(lPage, () => anlZeile.getByRole("button", { name: "Einschalten", exact: true }).click());
       await lPage.reload({ waitUntil: "load" });
-      await lPage.waitForSelector(".kopfleiste, .m-tabs", { timeout: 30_000 });
+      await lPage.waitForSelector(".kopfleiste, .m-tabs, .tc-kopf", { timeout: 30_000 });
       await geheZu(lPage, "Betrieb");
       await expect(anlZeile.locator("p", { hasText: /^Stand:/ }).locator("strong")).toHaveText("an");
       await pruefeKeinUeberlauf(lPage, `${profil.label} Betrieb mit Anlagenbindung`);
@@ -965,7 +965,7 @@ for (const profil of PROFILE) {
       expect(einladungsToken, "Ausgestellte Einladung").toBeTruthy();
 
       await lPage.reload({ waitUntil: "load" });
-      await lPage.waitForSelector(".kopfleiste, .m-tabs", { timeout: 30_000 });
+      await lPage.waitForSelector(".kopfleiste, .m-tabs, .tc-kopf", { timeout: 30_000 });
       const nachMA = (await mandantLesen(lPage, "m-kunde")).m;
       expect(nachMA.qualifikationen.some((q) => q.name === "Maschinenführer" && q.kurz === "MF")).toBe(true);
       expect(nachMA.personen.some((p) => p.nachname === "Weber")).toBe(true);
@@ -1004,7 +1004,7 @@ for (const profil of PROFILE) {
       expect(putPlan.status(), `Schichtplanung speichern: ${putPlanTxt}`).toBe(200);
 
       await lPage.reload({ waitUntil: "load" });
-      await lPage.waitForSelector(".kopfleiste, .m-tabs", { timeout: 30_000 });
+      await lPage.waitForSelector(".kopfleiste, .m-tabs, .tc-kopf", { timeout: 30_000 });
       await geheZu(lPage, "Monatsplan");
       await pruefeKeinUeberlauf(lPage, `${profil.label} Monatsplan`);
 
@@ -1042,7 +1042,7 @@ for (const profil of PROFILE) {
       const loginR = mPage.waitForResponse((r) => r.url().includes("/api/anmelden"), { timeout: 20_000 });
       await mPage.getByRole("button", { name: /anmelden/i }).first().click();
       expect((await loginR).status(), "Mitarbeiterin Anmeldung").toBe(200);
-      await mPage.waitForSelector(".kopfleiste, .m-tabs", { timeout: 30_000 });
+      await mPage.waitForSelector(".kopfleiste, .m-tabs, .tc-kopf", { timeout: 30_000 });
       await schliesseTour(mPage);
       await pruefeKeinUeberlauf(mPage, `${profil.label} Mitarbeiterin Start`);
       await expect(mPage.locator("body")).toContainText(/Frühschicht/);
@@ -1064,7 +1064,7 @@ for (const profil of PROFILE) {
       expect((await stAusP).status(), "POST /api/stempeln (ende)").toBe(200);
 
       await mPage.reload({ waitUntil: "load" });
-      await mPage.waitForSelector(".kopfleiste, .m-tabs", { timeout: 30_000 });
+      await mPage.waitForSelector(".kopfleiste, .m-tabs, .tc-kopf", { timeout: 30_000 });
       const mNachStempel = (await mandantLesen(lPage, "m-kunde")).m;
       const heuteStempel = (mNachStempel.einstempeln || {})[`${annaId}|${env.heuteTag}`];
       expect(heuteStempel?.start, "Einstempelzeit persistiert").toBeTruthy();
@@ -1134,7 +1134,7 @@ for (const profil of PROFILE) {
 
       // Nach den Änderungen von Leitung & Mitarbeiterin lädt der Betreiber den aktuellen Stand (frischer ETag).
       await btPage.reload({ waitUntil: "load" });
-      await btPage.waitForSelector(".kopfleiste, .m-tabs", { timeout: 30_000 });
+      await btPage.waitForSelector(".kopfleiste, .m-tabs, .tc-kopf", { timeout: 30_000 });
       await geheZu(btPage, "Mandanten");
       await btPage.locator(".karte").filter({ hasText: "W32 Abrechnungswerk AG" }).first().getByRole("button", { name: "Details" }).click();
       await expect(btPage.getByRole("heading", { name: "W32 Abrechnungswerk AG" })).toBeVisible({ timeout: 15_000 });
@@ -1145,10 +1145,10 @@ for (const profil of PROFILE) {
       await expect(btPage.locator(".karte").filter({ hasText: "Rechnungen" }).filter({ hasText: "PDF" }).first()).toContainText(euroFlex(erwartetesBrutto), { timeout: 15_000 });
 
       await btPage.reload({ waitUntil: "load" });
-      await btPage.waitForSelector(".kopfleiste, .m-tabs", { timeout: 30_000 });
+      await btPage.waitForSelector(".kopfleiste, .m-tabs, .tc-kopf", { timeout: 30_000 });
       // Nach den Änderungen von Leitung & Mitarbeiterin lädt der Betreiber den aktuellen Stand (frischer ETag).
       await btPage.reload({ waitUntil: "load" });
-      await btPage.waitForSelector(".kopfleiste, .m-tabs", { timeout: 30_000 });
+      await btPage.waitForSelector(".kopfleiste, .m-tabs, .tc-kopf", { timeout: 30_000 });
       await geheZu(btPage, "Mandanten");
       await btPage.locator(".karte").filter({ hasText: "W32 Abrechnungswerk AG" }).first().getByRole("button", { name: "Details" }).click();
       await expect(btPage.getByRole("heading", { name: "W32 Abrechnungswerk AG" })).toBeVisible({ timeout: 15_000 });
@@ -1181,7 +1181,7 @@ for (const profil of PROFILE) {
       expect(monatsRechnung(mNachK, env.folgemonat, env.heuteTag).gesamt).toBe(69);
 
       await btPage.reload({ waitUntil: "load" });
-      await btPage.waitForSelector(".kopfleiste, .m-tabs", { timeout: 30_000 });
+      await btPage.waitForSelector(".kopfleiste, .m-tabs, .tc-kopf", { timeout: 30_000 });
       await geheZu(btPage, "Mandanten");
       const mRKarteNachK = btPage.locator(".karte").filter({ hasText: "W32 Abrechnungswerk AG" }).first();
       await expect(mRKarteNachK).toContainText("Kündigung vorgemerkt");

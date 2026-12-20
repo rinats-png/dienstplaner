@@ -155,12 +155,20 @@ export async function anmelden(page, rolle) {
   await anmeldenMitCode(page, code(rolle));
 }
 
+/** Selektor für die geladene Anwendungsschale über alle Geräteklassen (Telefon, Desktop, Tablet). */
+export const APP_SCHALE_SELEKTOR = ".m-tabs, .kopfleiste, .tc-kopf";
+
+/** Wartet auf die geladene Anwendungsschale (Telefon `.m-tabs`, Desktop `.kopfleiste` oder Tablet `.tc-kopf`). */
+export function warteAufAppSchale(page, opts = { timeout: 30000 }) {
+  return page.waitForSelector(APP_SCHALE_SELEKTOR, opts);
+}
+
 /** Dieselbe Anmeldung mit einem gegebenen synthetischen Code (Testumgebung des Planers, e2e/planer-testumgebung.mjs). */
 export async function anmeldenMitCode(page, zugang) {
   await page.goto("/", { waitUntil: "load" });
   await zugangEintragen(page.locator("input").first(), zugang, { timeout: 30000 });  // ohne Wert in Fehlertexten (echtserver.mjs)
   await page.getByRole("button", { name: /anmelden/i }).first().click();
-  await page.waitForSelector(".m-tabs, .kopfleiste, .tc-kopf", { timeout: 30000 });
+  await warteAufAppSchale(page, { timeout: 30000 });
   await startbildAbwarten(page);
   await ruhe(page);
   await tourZu(page);
@@ -170,7 +178,7 @@ export async function anmeldenMitCode(page, zugang) {
 export async function geheZu(page, name) {
   /* Die Zweige unten prüfen einmalig, was da ist. Ohne gerenderte Schale (nach einem Neuladen unter Last) fiele die Wahl
      auf den Seitenleisten-Zweig ohne Menütaste — der Eintrag existiert dann, bleibt aber unsichtbar. */
-  await page.waitForSelector(".m-tabs, .kopfleiste, .tc-kopf", { timeout: 30000 });
+  await warteAufAppSchale(page, { timeout: 30000 });
   await startbildAbwarten(page);
   if (await page.locator(".m-tabs button:visible").count()) {
     /* Nach dem zugänglichen Namen, nicht nach dem Text: „Mein Plan“ steht als aria-label am Reiter (sichtbar „Plan“, d70f2496),

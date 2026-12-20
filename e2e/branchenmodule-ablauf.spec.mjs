@@ -101,7 +101,7 @@ async function mitbestimmungEinschalten(page, name, grundlage) {
 /** Seite neu laden (Sitzung bleibt) und zurück in den Betrieb. */
 async function neuLaden(page) {
   await page.reload({ waitUntil: "load" });
-  await page.waitForSelector(".m-tabs, .kopfleiste", { timeout: 30000 });
+  await page.waitForSelector(".m-tabs, .kopfleiste, .tc-kopf", { timeout: 30000 });
   await geheZu(page, "Betrieb");
   await expect(bereich(page)).toBeVisible({ timeout: 20000 });
 }

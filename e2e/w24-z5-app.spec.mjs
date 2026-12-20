@@ -114,12 +114,12 @@ async function anmelden(page, schluessel = "bt") {
   } else {
     expect(r1.status(), "Betreiber Anmeldung").toBe(200);
   }
-  await page.waitForSelector(".kopfleiste, .m-tabs", { timeout: 30_000 });
+  await page.waitForSelector(".kopfleiste, .m-tabs, .tc-kopf", { timeout: 30_000 });
   await page.waitForLoadState("networkidle", { timeout: 15_000 }).catch(() => {});
 }
 
 async function geheZu(page, name) {
-  await page.waitForSelector(".m-tabs, .kopfleiste", { timeout: 30_000 });
+  await page.waitForSelector(".m-tabs, .kopfleiste, .tc-kopf", { timeout: 30_000 });
   const re = new RegExp(`^\\s*${name.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}(?:\\s*\\d+(?:\\s+ungelesen)?)?\\s*$`);
   const kopf = page.getByRole("navigation", { name: "Bereiche" });
   if (await kopf.isVisible().catch(() => false) && !(await page.locator(".seitenleiste .slink:visible").count())) {
@@ -273,7 +273,7 @@ test("1. Desktop 1280x800: Alle 4 Pakete Z5 regulär zubuchbar (ohne Pilot), Zus
 
   // Reload bestätigt Persistenz.
   await page.reload({ waitUntil: "load" });
-  await page.waitForSelector(".kopfleiste, .m-tabs", { timeout: 30_000 });
+  await page.waitForSelector(".kopfleiste, .m-tabs, .tc-kopf", { timeout: 30_000 });
   await geheZu(page, "Pakete");
   await page.getByRole("button", { name: /W24 Basis Regulär/ }).click();
   await expect(paketKarte(page, "Pflege und Rettungsdienst")).toContainText("Zustimmung erforderlich – nicht berechnet.");

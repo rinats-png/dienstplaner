@@ -44,7 +44,7 @@ test.describe("V4-3b: Import mit Radiusstufen und Palette", () => {
       const wo = `${breite.width} px`;
       await page.setViewportSize(breite);
       await page.reload({ waitUntil: "load" });
-      await page.waitForSelector(".m-tabs, .kopfleiste", { timeout: 30000 });
+      await page.waitForSelector(".m-tabs, .kopfleiste, .tc-kopf", { timeout: 30000 });
       await geheZu(page, "Personal");
 
       const knopf = page.locator("main").getByRole("button", { name: "Importieren", exact: true }).first();

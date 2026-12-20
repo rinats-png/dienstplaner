@@ -418,7 +418,7 @@ test.describe.serial("Import/Export und Großbetrieb", () => {
     /* Neuladen: Wert steht, Zeit bis bedienbar */
     const t1 = Date.now();
     await s.reload({ waitUntil: "load" });
-    await s.waitForSelector(".m-tabs, .kopfleiste", { timeout: 120000 });
+    await s.waitForSelector(".m-tabs, .kopfleiste, .tc-kopf", { timeout: 120000 });
     await s.waitForLoadState("networkidle", { timeout: 120000 }).catch(() => {});
     const neu = Date.now() - t1; const ln = await lang(s);
     mess(`${VARIANTE}: Neuladen bis bedienbar`, neu); mess(`${VARIANTE}: Neuladen Long Tasks (Summe/längste)`, `${ln.summe}/${ln.max}`);

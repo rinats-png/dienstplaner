@@ -157,7 +157,7 @@ test.describe("Onboarding-Strecke (dunkel, Mail-Attrappe)", () => {
 
     /* 7. Betrieb öffnen: die Anwendung lädt als Leitung des Testbetriebs */
     await betrieb.click();
-    await page.waitForSelector(".m-tabs, .kopfleiste", { timeout: 30000 });
+    await page.waitForSelector(".m-tabs, .kopfleiste, .tc-kopf", { timeout: 30000 });
 
     /* 8. Zweites Gerät (frischer Kontext): alter Wiederherstellungscode ungültig, neuer genau einmal gültig */
     const geraet2 = await browser.newContext({ baseURL: BASIS, locale: "de-DE", serviceWorkers: "block", viewport: { width: 1440, height: 900 } });

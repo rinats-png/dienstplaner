@@ -46,7 +46,7 @@ const zeitraumHeute = (page) => page.getByRole("group", { name: "Zeitraum wechse
 /** Neu laden: Sitzung bleibt, Ansichtszustand (Monat, Reiter, offene Blätter, nicht gespeicherte Änderung) beginnt von vorn. */
 async function neuLaden(page) {
   await page.reload({ waitUntil: "load" });
-  await page.waitForSelector(".m-tabs, .kopfleiste", { timeout: 30000 });
+  await page.waitForSelector(".m-tabs, .kopfleiste, .tc-kopf", { timeout: 30000 });
   await page.waitForLoadState("networkidle", { timeout: 15000 }).catch(() => {});
 }
 /** Ein Messschritt; scheitert die Bedienung (Element fehlt, Zeitgrenze), steht das als Fund da und die übrigen Schritte laufen weiter. */
@@ -308,7 +308,7 @@ test.describe("Bedienbarkeit Tablet und Desktop: Messung", () => {
         }, page);
         await schritt(funde, `mitarbeiter rechner @ ${b.id}`, async () => {
           await page.getByRole("button", { name: /^Rechneransicht/ }).click();
-          await page.waitForSelector(".kopfleiste");
+          await page.waitForSelector(".kopfleiste, .tc-kopf");
           for (const ansicht of ["Meine Schichten", "Tauschbörse", "Offene Schichten", "Wunschdienste", "Schwarzes Brett", "Einstellungen"]) {
             await geheZu(page, ansicht);
             await messen(page, b, `mitarbeiter-rechner-${ansicht.toLowerCase().replace(/\s+/g, "-")}`, funde, { tab: 30 });
@@ -469,14 +469,14 @@ test.describe("Bedienbarkeit Tablet und Desktop: Messung", () => {
           await page.evaluate(async () => { await navigator.serviceWorker.ready; });
           await expect.poll(() => page.evaluate(() => !!navigator.serviceWorker.controller), { timeout: 20000 }).toBe(true);
           await page.reload({ waitUntil: "load" });
-          await page.waitForSelector(".m-tabs, .kopfleiste", { timeout: 30000 });
+          await page.waitForSelector(".m-tabs, .kopfleiste, .tc-kopf", { timeout: 30000 });
           await expect.poll(() => page.evaluate(async () => { for (const n of await caches.keys()) if (n.startsWith("centric-daten-") && await (await caches.open(n)).match("bestand")) return true; return false; }), { timeout: 20000 }).toBe(true);
           await context.setOffline(true);
           for (const b of BREITEN) {
             await schritt(funde, `offline ${rolle} @ ${b.id}`, async () => {
               await breiteSetzen(page, b);
               await page.reload({ waitUntil: "load" });
-              await page.waitForSelector(".m-tabs, .kopfleiste", { timeout: 30000 });
+              await page.waitForSelector(".m-tabs, .kopfleiste, .tc-kopf", { timeout: 30000 });
               const leiste = page.getByRole("status").filter({ hasText: "Keine Verbindung" });
               await expect(leiste, "Offline-Hinweis").toBeVisible({ timeout: 20000 });
               const r = await leiste.boundingBox();

@@ -133,7 +133,7 @@ function pruefen(m, thema, wo) {
 }
 
 async function bereit(page) {
-  await page.waitForSelector(".m-tabs, .kopfleiste", { timeout: 30000 });
+  await page.waitForSelector(".m-tabs, .kopfleiste, .tc-kopf", { timeout: 30000 });
   await page.waitForSelector(KARTE, { timeout: 30000 });
   /* Die Startseite nach Referenz 00 zeigt den Hauptknopf („Lücken schließen“) nur, wenn heute Plätze offen sind — im Seed
      sind keine offen. Geprüft wird die Stilschicht, nicht der Seiteninhalt: Fehlt ein .btn-primary, kommt ein

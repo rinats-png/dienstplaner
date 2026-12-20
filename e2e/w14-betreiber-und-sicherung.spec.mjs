@@ -83,13 +83,13 @@ async function anmelden(page, schluessel) {
   } else if (r1.status() !== 200) {
     throw new Error(`Anmeldung ${schluessel} fehlgeschlagen (${r1.status()}): ${await r1.text()}`);
   }
-  await page.waitForSelector(".kopfleiste, .m-tabs", { timeout: 30_000 });
+  await page.waitForSelector(".kopfleiste, .m-tabs, .tc-kopf", { timeout: 30_000 });
   await page.waitForLoadState("networkidle", { timeout: 15_000 }).catch(() => {});
   await tourWeg(page);
 }
 
 async function geheZu(page, name) {
-  await page.waitForSelector(".m-tabs, .kopfleiste", { timeout: 30_000 });
+  await page.waitForSelector(".m-tabs, .kopfleiste, .tc-kopf", { timeout: 30_000 });
   await tourWeg(page);
   const re = new RegExp(`^\\s*${name.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}(?:\\s*\\d+(?:\\s+ungelesen)?)?\\s*$`);
   const kopf = page.getByRole("navigation", { name: "Bereiche" });
@@ -230,7 +230,7 @@ test("1. bt-mandanten: Liste, Detail öffnen, Status & Einstellungen ändern, sp
 
   // Nach Reload erneut prüfen.
   await page.reload({ waitUntil: "load" });
-  await page.waitForSelector(".kopfleiste, .m-tabs", { timeout: 30_000 });
+  await page.waitForSelector(".kopfleiste, .m-tabs, .tc-kopf", { timeout: 30_000 });
   await geheZu(page, "Mandanten");
   const gammaNach = page.locator(".karte").filter({ hasText: "W14 Statusbetrieb Gamma" }).first();
   await expect(gammaNach.locator("select").first()).toHaveValue("aktiv");
@@ -280,7 +280,7 @@ test("2a. bt-selbststarts + vertragsdaten: Vertragsstatus-Übergang mit 2FA & Pf
 
   // Nach Reload öffnen und Historie erneut verifizieren.
   await page.reload({ waitUntil: "load" });
-  await page.waitForSelector(".kopfleiste, .m-tabs", { timeout: 30_000 });
+  await page.waitForSelector(".kopfleiste, .m-tabs, .tc-kopf", { timeout: 30_000 });
   await geheZu(page, "Selbststarts");
   const karteNach = page.locator("[data-vertragsdaten]");
   await karteNach.getByRole("button", { name: `Vertrag ${META.raum} m-a öffnen` }).click();
@@ -327,7 +327,7 @@ test("2b. regelregister: Vorschau & 2FA-Änderung mit Rechtsgrundlage speichern 
 
   // Nach Reload in Historie prüfen.
   await page.reload({ waitUntil: "load" });
-  await page.waitForSelector(".kopfleiste, .m-tabs", { timeout: 30_000 });
+  await page.waitForSelector(".kopfleiste, .m-tabs, .tc-kopf", { timeout: 30_000 });
   await geheZu(page, "Selbststarts");
   const hist = page.locator("[data-regelregister]").getByRole("region", { name: "Historie" });
   await expect(hist).toContainText("moduldaten");
@@ -356,7 +356,7 @@ test("3. bt-demos: Demozugänge anzeigen, Verwaltungsaktion (Zurückziehen) prü
 
   // Nach Reload: nicht mehr in der offenen Demoliste, aber in den Konten als „gesperrt“ markiert.
   await page.reload({ waitUntil: "load" });
-  await page.waitForSelector(".kopfleiste, .m-tabs", { timeout: 30_000 });
+  await page.waitForSelector(".kopfleiste, .m-tabs, .tc-kopf", { timeout: 30_000 });
   await geheZu(page, "Demozugänge");
   await expect(page.getByRole("button", { name: "Zurückziehen" })).toHaveCount(0);
   await expect(page.getByText("Keine Demozugänge")).toBeVisible();
@@ -381,7 +381,7 @@ test("4. bt-adressen: Adressänderung im Kundenraum auslösen & in Betreiberkons
     await page.getByRole("button", { name: "Übernehmen" }).click();
   });
   await page.reload({ waitUntil: "load" });
-  await page.waitForSelector(".kopfleiste, .m-tabs", { timeout: 30_000 });
+  await page.waitForSelector(".kopfleiste, .m-tabs, .tc-kopf", { timeout: 30_000 });
   await geheZu(page, "Einstellungen");
   await expect(page.getByRole("textbox", { name: "Anmeldeadresse" })).toHaveValue("neu-w14@example.invalid");
 
@@ -427,7 +427,7 @@ test("5. bt-rechnungen: Rechnungslauf starten, Rechnungsangaben ändern, nach Re
 
   // Nach Reload bleiben Firma und erzeugte Rechnungen erhalten.
   await page.reload({ waitUntil: "load" });
-  await page.waitForSelector(".kopfleiste, .m-tabs", { timeout: 30_000 });
+  await page.waitForSelector(".kopfleiste, .m-tabs, .tc-kopf", { timeout: 30_000 });
   await geheZu(page, "Rechnungen");
   await expect(page.getByLabel("Firma")).toHaveValue("W14 Betreiber Neu GmbH");
   expect(await page.locator("table tbody tr").count()).toBeGreaterThanOrEqual(2);
@@ -466,7 +466,7 @@ test("6. bt-tarife: Tarife nur lesbar & Tarifwechsel mit 2FA + Kundenzustimmung 
 
   // Nach Reload ist der vorgemerkte Wechsel sichtbar und kein zweiter Wechsel möglich.
   await page.reload({ waitUntil: "load" });
-  await page.waitForSelector(".kopfleiste, .m-tabs", { timeout: 30_000 });
+  await page.waitForSelector(".kopfleiste, .m-tabs, .tc-kopf", { timeout: 30_000 });
   await geheZu(page, "Mandanten");
   const alphaNach = page.locator(".karte").filter({ hasText: "W14 Pflegebetrieb Alpha" }).first();
   await expect(alphaNach).toContainText(`ab ${META.folgemonat}`);
@@ -523,7 +523,7 @@ test("8. bt-pakete: Pilotbetrieb + Sicherheitspaket zuweisen, nach Reload prüfe
 
   // Nach Reload in Betreiberkonsole verifizieren.
   await page.reload({ waitUntil: "load" });
-  await page.waitForSelector(".kopfleiste, .m-tabs", { timeout: 30_000 });
+  await page.waitForSelector(".kopfleiste, .m-tabs, .tc-kopf", { timeout: 30_000 });
   await geheZu(page, "Pakete");
   await page.getByRole("button", { name: "W14 Testmandant Pilot" }).click();
   await expect(page.getByText(/Aktiv seit/)).toBeVisible();
@@ -581,7 +581,7 @@ test("9. bt-rueckmeldungen: Rückmeldung im Kundenraum absenden & in Betreiberko
 
   // 3) Nach Reload in Betreiberkonsole verifizieren.
   await page.reload({ waitUntil: "load" });
-  await page.waitForSelector(".kopfleiste, .m-tabs", { timeout: 30_000 });
+  await page.waitForSelector(".kopfleiste, .m-tabs, .tc-kopf", { timeout: 30_000 });
   await geheZu(page, "Rückmeldungen");
   const eintragNach = page.locator("li").filter({ hasText: text }).first();
   await expect(eintragNach).toContainText("In Arbeit");
@@ -720,7 +720,7 @@ test("11. betrieb-sicherung: Einzeldatei-Datensicherung herunterladen & Prüf-/W
   await expect(page.getByRole("button", { name: "Neu laden" })).toBeVisible();
 
   await page.getByRole("button", { name: "Neu laden" }).click();
-  await page.waitForSelector(".kopfleiste, .m-tabs", { timeout: 30_000 });
+  await page.waitForSelector(".kopfleiste, .m-tabs, .tc-kopf", { timeout: 30_000 });
   await geheZu(page, "Einstellungen");
   // Nach Wiederherstellung gibt es mindestens 2 Sicherungen (die manuelle + die automatische Vorsicherung).
   expect(await page.locator("[data-sicherung]").count()).toBeGreaterThanOrEqual(2);

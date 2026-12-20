@@ -36,7 +36,7 @@ test.describe("V4-3b: Querschnitt Teil 2 mit Radiusstufen", () => {
       const wo = `${breite.width} px`;
       await page.setViewportSize(breite);
       await page.reload({ waitUntil: "load" });
-      await page.waitForSelector(".m-tabs, .kopfleiste", { timeout: 30000 });
+      await page.waitForSelector(".m-tabs, .kopfleiste, .tc-kopf", { timeout: 30000 });
 
       /* Schnellsuche öffnen (Strg + K), messen, über den Treffer „Handbuch“ weiter. */
       await page.keyboard.press("Control+k");

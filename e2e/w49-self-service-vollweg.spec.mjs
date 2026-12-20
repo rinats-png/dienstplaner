@@ -361,13 +361,13 @@ for (const profil of PROFILE) {
       await page.getByRole("button", { name: /anmelden/i }).first().click();
       const r = await rP;
       expect(r.status(), `Anmeldung (${rolle})`).toBe(200);
-      await page.waitForSelector(".kopfleiste, .m-tabs", { timeout: 30_000 });
+      await page.waitForSelector(".kopfleiste, .m-tabs, .tc-kopf", { timeout: 30_000 });
       await ruhe(page);
       await schliesseTour(page);
     };
 
     const geheZu = async (page, name) => {
-      await page.waitForSelector(".m-tabs, .kopfleiste", { timeout: 30_000 });
+      await page.waitForSelector(".m-tabs, .kopfleiste, .tc-kopf", { timeout: 30_000 });
       await schliesseTour(page);
       const re = new RegExp(`^\\s*${name.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}(?:\\s*\\d+(?:\\s+ungelesen)?)?\\s*$`);
       const kopf = page.getByRole("navigation", { name: "Bereiche" });
@@ -481,7 +481,7 @@ for (const profil of PROFILE) {
 
         /* Persistenz nach Reload + erneute Änderung */
         await sperrPage.reload({ waitUntil: "load" });
-        await sperrPage.waitForSelector(".kopfleiste, .m-tabs", { timeout: 30_000 });
+        await sperrPage.waitForSelector(".kopfleiste, .m-tabs, .tc-kopf", { timeout: 30_000 });
         await ruhe(sperrPage);
         await schliesseTour(sperrPage);
         await geheZu(sperrPage, "Einstellungen");
@@ -550,7 +550,7 @@ for (const profil of PROFILE) {
         /* Reload mit 503 auf Selbstbuchung */
         sbGetStatus = 503;
         await fehlerPage.reload({ waitUntil: "load" });
-        await fehlerPage.waitForSelector(".kopfleiste, .m-tabs", { timeout: 30_000 });
+        await fehlerPage.waitForSelector(".kopfleiste, .m-tabs, .tc-kopf", { timeout: 30_000 });
         await ruhe(fehlerPage);
         await schliesseTour(fehlerPage);
         await geheZu(fehlerPage, "Einstellungen");
@@ -708,7 +708,7 @@ for (const profil of PROFILE) {
 
         /* Reload-Persistenz nach Kündigung */
         await ltPage.reload({ waitUntil: "load" });
-        await ltPage.waitForSelector(".kopfleiste, .m-tabs", { timeout: 30_000 });
+        await ltPage.waitForSelector(".kopfleiste, .m-tabs, .tc-kopf", { timeout: 30_000 });
         await ruhe(ltPage);
         await schliesseTour(ltPage);
         await geheZu(ltPage, "Einstellungen");
@@ -739,7 +739,7 @@ for (const profil of PROFILE) {
 
         /* Reload-Persistenz nach Rücknahme */
         await ltPage.reload({ waitUntil: "load" });
-        await ltPage.waitForSelector(".kopfleiste, .m-tabs", { timeout: 30_000 });
+        await ltPage.waitForSelector(".kopfleiste, .m-tabs, .tc-kopf", { timeout: 30_000 });
         await ruhe(ltPage);
         await schliesseTour(ltPage);
         await geheZu(ltPage, "Einstellungen");
@@ -788,7 +788,7 @@ for (const profil of PROFILE) {
 
         /* Reload-Persistenz Selbstbuchung */
         await ltPage.reload({ waitUntil: "load" });
-        await ltPage.waitForSelector(".kopfleiste, .m-tabs", { timeout: 30_000 });
+        await ltPage.waitForSelector(".kopfleiste, .m-tabs, .tc-kopf", { timeout: 30_000 });
         await ruhe(ltPage);
         await schliesseTour(ltPage);
         await geheZu(ltPage, "Einstellungen");

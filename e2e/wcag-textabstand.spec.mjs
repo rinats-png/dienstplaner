@@ -156,7 +156,7 @@ test.describe("WP40-TEXTABSTAND: 1.4.12 Textabstand und 1.3.1 Überschriften", (
       /* Die Liste der Ansichten steht nur in der breiten Navigation vollständig da: einmal dort lesen, für beide Breiten verwenden. */
       await page.setViewportSize(TEXTABSTAND_BREITEN[1]);
       await page.reload({ waitUntil: "load" });
-      await page.waitForSelector(".m-tabs, .kopfleiste", { timeout: 30000 });
+      await page.waitForSelector(".m-tabs, .kopfleiste, .tc-kopf", { timeout: 30000 });
       const angeboten = await ansichtenAnbieten(page, rolle);
       expect(angeboten.length, `Navigation ${rolle}`).toBeGreaterThanOrEqual(TEXTABSTAND_ANSICHTEN[rolle].length);
       const befunde = [];
@@ -164,7 +164,7 @@ test.describe("WP40-TEXTABSTAND: 1.4.12 Textabstand und 1.3.1 Überschriften", (
       for (const breite of TEXTABSTAND_BREITEN) {
         await page.setViewportSize(breite);
         await page.reload({ waitUntil: "load" });
-        await page.waitForSelector(".m-tabs, .kopfleiste", { timeout: 30000 });
+        await page.waitForSelector(".m-tabs, .kopfleiste, .tc-kopf", { timeout: 30000 });
         for (const ansicht of angeboten) {
           const ort = `${rolle} ${ansicht} @ ${breite.width}`;
           try { await oeffne(page, ansicht); } catch (e) { befunde.push(`${ort}: Navigation: ${String(e.message).split("\n")[0]}`); continue; }

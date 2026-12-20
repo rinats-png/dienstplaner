@@ -64,7 +64,7 @@ test.describe("V4-3b: Betreiberkonsole mit Radiusstufen und Palette", () => {
     await page.goto("/", { waitUntil: "load" });
     await page.locator("input").first().fill(bcode, { timeout: 30000 });
     await page.getByRole("button", { name: /anmelden/i }).first().click();
-    await page.waitForSelector(".m-tabs, .kopfleiste, header", { timeout: 30000 });
+    await page.waitForSelector(".m-tabs, .kopfleiste, header, .tc-kopf", { timeout: 30000 });
 
     for (const breite of BREITEN) {
       const wo = `${breite.width} px`;

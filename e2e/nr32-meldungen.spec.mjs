@@ -12,7 +12,7 @@ test.describe("Betreiberkonsole: Meldungen", () => {
     await page.goto("/", { waitUntil: "load" });
     await page.locator("input").first().fill(bcode, { timeout: 30000 });
     await page.getByRole("button", { name: /anmelden/i }).first().click();
-    await page.waitForSelector(".m-tabs, .kopfleiste, header", { timeout: 30000 });
+    await page.waitForSelector(".m-tabs, .kopfleiste, header, .tc-kopf", { timeout: 30000 });
     for (const [schema, breite] of [["light", 390], ["dark", 1024]]) {
       await page.emulateMedia({ colorScheme: schema });
       await page.setViewportSize({ width: breite, height: 844 });

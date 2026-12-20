@@ -633,7 +633,7 @@ for (const profil of PROFILE) {
         const oeffnenJson = await oeffnenJsonP;
         if (oeffnenJson) expect(oeffnenJson).toMatchObject({ ok: true, rolle: "leitung", raum: env.raum });
 
-        await page.waitForSelector(".kopfleiste, .m-tabs", { timeout: 30_000 });
+        await page.waitForSelector(".kopfleiste, .m-tabs, .tc-kopf", { timeout: 30_000 });
         await ruhe(page);
         await themaSetzen(page, "hell", { imApp: true });
         await pruefeKeinUeberlauf(page, `Betrieb geöffnet hell (${profil.id})`);

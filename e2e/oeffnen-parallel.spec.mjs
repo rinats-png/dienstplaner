@@ -87,7 +87,7 @@ async function anmeldenOhneHandlung(s, code) {
 /** Oberfläche steht (Kopfleiste oder Reiter); sonst Fehler mit Sitzungsname, Seitenanfang (nur erfundene Daten) und
  *  API-Verlauf. 90 s, weil sechs Oberflächen im selben Browser gleichzeitig aufbauen (lokal unter Last mehr als 30 s). */
 async function geoeffnet(s) {
-  try { await s.page.waitForSelector(".m-tabs, .kopfleiste", { timeout: 90000 }); }
+  try { await s.page.waitForSelector(".m-tabs, .kopfleiste, .tc-kopf", { timeout: 90000 }); }
   catch (x) {
     const text = await s.page.evaluate(() => document.body.innerText.replace(/\s+/g, " ").slice(0, 300)).catch(() => "?");
     throw new Error(`${s.name}: Plan nicht geöffnet (${String(x.message).split("\n")[0]}); Seite: ${text}; API: ${s.verlauf.join(", ")}`);

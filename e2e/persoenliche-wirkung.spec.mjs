@@ -34,7 +34,7 @@ const aufDemServer = (page) => page.evaluate(async () => {
 });
 const neuLaden = async (page) => {
   await page.reload({ waitUntil: "load" });
-  await page.waitForSelector(".kopfleiste", { timeout: 30000 });
+  await page.waitForSelector(".kopfleiste, .tc-kopf", { timeout: 30000 });
 };
 async function setzen(page, startansicht, bewegung) {
   await geheZu(page, "Einstellungen");
