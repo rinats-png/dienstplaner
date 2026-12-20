@@ -94,8 +94,8 @@
 
   html[data-v4-app] section[aria-label="Branchenmodule"] input[type="checkbox"],
   html[data-v4-app] section[aria-label="Branchenmodule"] input[type="radio"] {
-    width: 20px;
-    height: 20px;
+    width: 24px;
+    height: 24px;
     flex-shrink: 0;
   }
 
@@ -561,8 +561,8 @@
   }
 
   html[data-v4-app] .c15-antrag .ziel-haken {
-    width: 22px !important;
-    height: 22px !important;
+    width: 24px !important;
+    height: 24px !important;
   }
 
   /* Tauschbörse: Kartenraster, Warnfelder, Aktionsknöpfe & Zeilenkacheln */
