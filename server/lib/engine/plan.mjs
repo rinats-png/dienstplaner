@@ -12,7 +12,7 @@ import { postenBesatzung as postenBesatzungRechnen, mindestFuer, mindestTagOffen
 import { istEntwurfstag } from "../planfreigabe.mjs";
 import { dim_, pad, addDays, dow, istNachtdienst, between, dauerAm } from "../regelwerk.mjs";
 import { istVerfuegbar, zeitraumMonat, zeitraumJahr, IST_NICHT_VERFUEGBAR, zeitraumBisMonat, istZeitFuer, ungeplanterDienst } from "../istdaten.mjs";
-import { gewertet } from "../lohnrechnung.mjs";
+import { gewertet, bereitschaftBegleitfelder, bereitschaftAusFreeze, bereitschaftKontoMinuten } from "../lohnrechnung.mjs";
 import { bereitschaftIndex, bereitschaftMonatsMinuten, bereitschaftKontoTage } from "../modul-bereitschaftsdienst.mjs";
 import { heute } from "./zeit.mjs";
 import { kontoAbAus, kontobasis, kontobeginn, monatsende } from "../stundenkonto-beginn.mjs";
@@ -506,14 +506,7 @@ export function istStunden(m, p, ym, opt) {
     /* Schema 3 (WP-16, Nachtrag dritter Review N-d): die Summen wie zum Abschluss gerechnet — eine spätere Änderung an
        Anrechnungsfaktor, Entgeltstatus oder kontoModus ändert den abgeschlossenen Monat nicht. */
     if (fm && Number.isFinite(fm.g) && Number.isFinite(fm.gg) && Number.isFinite(fm.ig)) {
-      if (Number.isFinite(fm.bereitschaftArbeitszeit)) vo.bereitschaftArbeitszeit = fm.bereitschaftArbeitszeit;
-      if (Number.isFinite(fm.bereitschaftUngeklaert) && fm.bereitschaftUngeklaert > 0) vo.bereitschaftUngeklaert = fm.bereitschaftUngeklaert;
-      if (typeof fm.bereitschaftKontoModus === "string" && fm.bereitschaftKontoModus !== "aus") {
-        if (Number.isFinite(fm.bereitschaftKonto)) vo.bereitschaftKonto = fm.bereitschaftKonto;
-        vo.bereitschaftKontoModus = fm.bereitschaftKontoModus;
-        if (Number.isFinite(fm.bereitschaftOhneGrundlage) && fm.bereitschaftOhneGrundlage > 0)
-          vo.bereitschaftKontoOhneGrundlage = fm.bereitschaftOhneGrundlage;
-      }
+      Object.assign(vo, bereitschaftAusFreeze(fm).felder);
       return { ...vo, geleistet: fm.g, gutgeschrieben: fm.gg, gesamt: fm.ig, nacht: Math.round(nacht * 100) / 100, dienste, naechte, erfasst, ungeklaert,
         zurPruefung: pruefFaelle, ungeplant: ungeplantTage };
     }
@@ -524,17 +517,10 @@ export function istStunden(m, p, ym, opt) {
     let bkMin = 0;
     if (bdIndex.nachPerson.has(String(p.id))) {
       const bd = bereitschaftMonatsMinuten(m, p.id, ym, { index: bdIndex });
-      if (bd.minuten || bd.ungeklaert) {
-        vo.bereitschaftArbeitszeit = Math.round(bd.minuten / 60 * 100) / 100;
-        if (bd.ungeklaert) vo.bereitschaftOhneStufe = bd.ungeklaert;
-      }
       const bk = bereitschaftKontoTage(m, p.id, `${ym}-01`, `${ym}-${pad(n)}`, { index: bdIndex });
-      bkMin = bk.modus === "aus" ? 0 : Object.values(bk.tage).reduce((a, x) => a + x, 0);
-      if (bk.modus !== "aus" && (bkMin || bk.ungeklaert || bk.ohneGrundlage)) {
-        vo.bereitschaftKonto = Math.round(bkMin / 60 * 100) / 100;
-        vo.bereitschaftKontoModus = bk.modus;
-        if (bk.ohneGrundlage) vo.bereitschaftKontoOhneGrundlage = bk.ohneGrundlage;
-      }
+      const bf = bereitschaftBegleitfelder(bd, bk, { mitOhneStufe: true });
+      bkMin = bf.kontoMinuten;
+      Object.assign(vo, bf.felder);
     }
     g += bkMin / 60;
     return { ...vo, geleistet: Math.round(g * 100) / 100, gutgeschrieben: Math.round(gg * 100) / 100,
@@ -707,7 +693,7 @@ export function istZeitraum(m, p, von, bis) {
       if (t.da) g += gewertet(t.da, t.idn.std);
     }
     const bk = bereitschaftKontoTage(m, p.id, von, bis, { index: bdIndexFuer(m) });
-    if (bk.modus !== "aus") g += Object.values(bk.tage).reduce((a, x) => a + x, 0) / 60;
+    g += bereitschaftKontoMinuten(bk) / 60;
     return Math.round(g * 100) / 100;
   });
 }

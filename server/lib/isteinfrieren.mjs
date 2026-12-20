@@ -36,7 +36,7 @@ import { einheitAm, imDienst, einheitDienst, teilzeitDienst, landFuerEinheit, na
   planDienst, schichtmodellWirkungAm, imSchichtdienstAm } from "./fachpruefung.mjs";
 import { between, dow, addDays, toMin, fenster, uhrsprung, uhrversatz, dim_, pad, dauerAm } from "./regelwerk.mjs";
 import { zweiterAbschnittLage, ohneZeiten, nachtFenster, nachtAnteilMinuten } from "./schutzpruefung.mjs";
-import { gewertet, abwHoechste, abwBezahlt, LOHNARTEN_STD, RECHEN_STAND } from "./lohnrechnung.mjs";
+import { gewertet, abwHoechste, abwBezahlt, LOHNARTEN_STD, RECHEN_STAND, bereitschaftBegleitfelder, bereitschaftAusFreeze, bereitschaftKontoMinuten } from "./lohnrechnung.mjs";
 import { zeitpunktAusWanduhr } from "./betriebszeit.mjs";
 import { feiertag } from "./feiertage.mjs";
 import { kontoAbAus, kontobasis, monatsende } from "./stundenkonto-beginn.mjs";
@@ -688,19 +688,10 @@ export function* istEinfrierenSchritte(m, monat) {
     const tRoh = summeAusTagen(w, monat, p.id);
     const bd = bereitschaftMonatsMinuten(m, p.id, monat, { index: bIndex });
     const bk = bereitschaftKontoTage(m, p.id, `${monat}-01`, monatsende(monat), { index: bIndex });
-    const bkMin = bk.modus === "aus" ? 0 : Object.values(bk.tage).reduce((a, x) => a + x, 0);
-    const bkGesamt = bkMin / 60;
+    const bf = bereitschaftBegleitfelder(bd, bk, { mitOhneGrundlageAlt: true, mitOhneStufe: true });
+    const bkGesamt = bf.kontoMinuten / 60;
     const t = bkGesamt ? { ...tRoh, g: r2(tRoh.g + bkGesamt), ig: r2(tRoh.ig + bkGesamt) } : tRoh;
-    const bdUngeklaert = bk.modus !== "aus" ? bk.ungeklaert : bd.ungeklaert;
-    const bereitschaftFelder = {
-      ...(bd.minuten || bd.ungeklaert ? { bereitschaftArbeitszeit: r2(bd.minuten / 60) } : {}),
-      ...(bk.modus !== "aus" && (bkMin || bk.ungeklaert || bk.ohneGrundlage) ? {
-        bereitschaftKonto: r2(bkMin / 60),
-        bereitschaftKontoModus: bk.modus,
-      } : {}),
-      ...(bdUngeklaert > 0 ? { bereitschaftUngeklaert: bdUngeklaert } : {}),
-      ...(bk.modus !== "aus" && bk.ohneGrundlage > 0 ? { bereitschaftOhneGrundlage: bk.ohneGrundlage } : {}),
-    };
+    const bereitschaftFelder = bf.felder;
     /* Kontobeginn (ANW-T01-1, stundenkonto-beginn.mjs): Vor ihm gibt es kein Konto (vk, kein k/kz); beginnt es in diesem
        Monat nach dem Ersten, zählt nur der Teil ab dem Kontobeginn (ka, für spätere Monate festgehalten). */
     const basisAb = kontoAbAus(kb, monat.slice(0, 4));
@@ -868,8 +859,7 @@ function summeAusTagen(w, monat, pid, ab = null) {
 
 function bereitschaftKontoStd(m, pid, von, bis, index = undefined) {
   const bk = bereitschaftKontoTage(m, pid, von, bis, index ? { index } : undefined);
-  if (bk.modus === "aus") return 0;
-  return Object.values(bk.tage).reduce((a, x) => a + x, 0) / 60;
+  return bereitschaftKontoMinuten(bk) / 60;
 }
 
 function istGesamtOffen(m, p, mon, merk, ctx, ab = null) {
@@ -1270,10 +1260,11 @@ export function datevHinweise(m, mon) {
     if (typeof e.vk === "string") { /* nichts */ }
     else if (zuwachs && !Number.isFinite(e.kz)) zuwachsFehlt.push(wer);
     else if (!Number.isFinite(e.k)) kontoFehlt.push(wer);
-    if (Number.isFinite(e.bereitschaftOhneGrundlage) && e.bereitschaftOhneGrundlage > 0)
-      bereitschaftKontoOhneGrundlage.push({ ...wer, anzahl: e.bereitschaftOhneGrundlage });
-    if (Number.isFinite(e.bereitschaftUngeklaert) && e.bereitschaftUngeklaert > 0)
-      bereitschaftUngeklaert.push({ ...wer, anzahl: e.bereitschaftUngeklaert });
+    const br = bereitschaftAusFreeze(e);
+    if (br.ohneGrundlage > 0)
+      bereitschaftKontoOhneGrundlage.push({ ...wer, anzahl: br.ohneGrundlage });
+    if (br.ungeklaert > 0)
+      bereitschaftUngeklaert.push({ ...wer, anzahl: br.ungeklaert });
     if (Number.isFinite(e.ue)) for (const x of frueher) {
       const v = w[`${pid}|${x}`];
       if (!objekt(v) || !Number.isFinite(v.ue)) continue;
