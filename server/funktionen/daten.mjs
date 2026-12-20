@@ -448,9 +448,14 @@ async function rumpfLesen(req, behalten = RUMPF_MAX) {
   if (laenge > RUMPF_MAX)
     return { ok: false, antwort: antwort({ fehler: "Anfrage zu groß.",
       text: "Der Bestand ist größer als sechs Megabyte. Bitte alte Monate auslagern." }, 413) };
+  if (laenge > behalten)
+    return { ok: false, antwort: antwort({ fehler: "Anfrage zu groß." }, 413) };
   let text;
-  try { text = await req.text(); } catch { text = ""; }
-  if (text.length > RUMPF_MAX)
+  try { text = await req.text(); } catch {
+    return { ok: false, antwort: antwort({ fehler: "Die Anfrage konnte nicht vollständig gelesen werden." }, 400) };
+  }
+  const bytes = Buffer.byteLength(text, "utf8");
+  if (bytes > RUMPF_MAX || bytes > behalten)
     return { ok: false, antwort: antwort({ fehler: "Anfrage zu groß." }, 413) };
   if (!text.trim()) return { ok: true, daten: {} };
   try {
@@ -459,7 +464,6 @@ async function rumpfLesen(req, behalten = RUMPF_MAX) {
       return { ok: false, antwort: antwort({ fehler: "Der Rumpf muss ein JSON-Objekt sein." }, 400) };
     /* WP-19.5 (Review #502 H1): Tiefendeckel vor jeder rekursiven Funktion (gleich, JSON.stringify, Schreibwege). */
     if (zuTief(daten)) return { ok: false, antwort: antwort(zuTiefRumpf(), 400) };
-    if (text.length > behalten) return { ok: false, antwort: antwort({ fehler: "Anfrage zu groß." }, 413) };
     return { ok: true, daten };
   } catch {
     return { ok: false, antwort: antwort({ fehler: "Der Rumpf ist kein gültiges JSON." }, 400) };
@@ -2922,7 +2926,7 @@ async function behandeln(req, context, ctx) {
         /* N14-REST: ging die Antwort auf den eigenen letzten Voll-PUT verloren und hat seitdem niemand geschrieben, gilt
            die alte Basis als der heutige Stand (lib/put-vermerk.mjs). */
         const vorgang = teilweg || loeschweg ? null : vorgangAusKopf(req.headers.get("x-centric-vorgang"));
-        const vorgangWer = vorgang && JSON.stringify([s.bestand, s.person ?? null, s.rolle, vorgang.seite]);
+        const vorgangWer = vorgang && JSON.stringify([s.bestand, s.mandantId ?? null, s.person ?? null, s.rolle, s.einheit ?? null, vorgang.seite]);
         const basisGesendet = etag;
         if (vorgang && etagGueltig && jetzt && istNachfolger(vorgangWer, vorgang.folge, etag, jetzt)) etag = jetzt.stand;
 

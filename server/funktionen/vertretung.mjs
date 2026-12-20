@@ -68,8 +68,10 @@ const nichtLesbar = () => antwort({ fehler: "Der Betrieb lässt sich gerade nich
 
 async function rumpfLesen(req) {
   let text;
-  try { text = await req.text(); } catch { text = ""; }
-  if (text.length > RUMPF_MAX) return { antwort: antwort({ fehler: "Anfrage zu groß." }, 413) };
+  try { text = await req.text(); } catch {
+    return { antwort: antwort({ fehler: "Die Anfrage konnte nicht vollständig gelesen werden." }, 400) };
+  }
+  if (Buffer.byteLength(text, "utf8") > RUMPF_MAX) return { antwort: antwort({ fehler: "Anfrage zu groß." }, 413) };
   try {
     const daten = JSON.parse(text || "{}");
     if (!daten || typeof daten !== "object" || Array.isArray(daten))
