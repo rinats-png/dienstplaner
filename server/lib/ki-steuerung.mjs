@@ -93,8 +93,15 @@ export const KI_PLANER_SCHALTER = "planerSchalter";
     (bisheriges Verhalten, nie mehr). Der Wert lockert keine Regel: jede Einteilung besteht dieselbe Einsatzprüfung. */
 export const KI_PLANER_MEHRARBEIT = MEHRARBEIT_FELD;
 /** Weiche Optimierungsgewichte des Planers je Betrieb (P0-A, § 4.5): `kiSteuerung.planerGewichte` ({ besetzung, sollTreue, fairness, wunsch,
-    stabilitaet, mehrarbeitScheu, am, vonRolle, vonPerson }), ganze Zahlen 0..100 (besetzung: 1..100). Ändern darf nur die Leitung (nicht Demo).
-    Lockert niemals harte Ausschlussbedingungen (Gesetz/ArbZG, Qualifikation, Abwesenheit, Anheftung, veröffentlichte Monate, Muss-Vorgaben). */
+    stabilitaet, mehrarbeitScheu, am, vonRolle, vonPerson }), ganze Zahlen 0..100 (besetzung: 1..100). Ändern darf nur die Leitung (nicht Demo)
+    über PUT /api/bestand (derzeit ohne eigene Eingabemaske).
+    Wirkung im Planer (`engine/planer.mjs`, `rangVergleich`): sortiert ausschließlich die vier weichen Stufen (`soll` ← `sollTreue`,
+    `verteilung` ← `fairness`, `wunsch` ← `wunsch`, `stabilitaet` ← `stabilitaet`) absteigend in streng lexikografischer Reihenfolge
+    (Gleichstand: Programmreihenfolge); eine gewichtete Summe zwischen Stufen gibt es nicht. `besetzung` und `mehrarbeitScheu` werden geprüft
+    und gespeichert, verändern `rangVergleich` aber nicht (`besetzung` bleibt harte Stufe; `mehrarbeitScheu` wird nur in Alternativprofilen
+    mitgeführt). Lockert niemals harte Stufen oder Ausschlussbedingungen (Gesetz/ArbZG, Qualifikation, Abwesenheit, Anheftung, veröffentlichte
+    Monate, Muss-Vorgaben). Hinweis: in `PLANER_GEWICHTE_STANDARD` liegt `stabilitaet` (50) über `wunsch` (40); ohne gespeicherte
+    `planerGewichte` gilt dagegen die feste `RANGFOLGE` (`wunsch` vor `stabilitaet`). */
 export const KI_PLANER_GEWICHTE = "planerGewichte";
 export const PLANER_GEWICHTE_SCHLUESSEL = Object.freeze(["besetzung", "sollTreue", "fairness", "wunsch", "stabilitaet", "mehrarbeitScheu"]);
 export const PLANER_GEWICHTE_STANDARD = Object.freeze({ besetzung: 100, sollTreue: 70, fairness: 60, wunsch: 40, stabilitaet: 50, mehrarbeitScheu: 60 });
@@ -175,7 +182,7 @@ export function kiSteuerungLesen(e) {
     planerSchalterUngueltig: hat(s, "planerSchalter") && !schalterOk(s.planerSchalter),
     /* Mehrarbeit im Planvorschlag: ein unlesbarer Wert gilt als nicht vorhanden (Standard), er sperrt nichts. */
     planerMehrarbeit: mehrarbeitOk(s[KI_PLANER_MEHRARBEIT]) ? { ...s[KI_PLANER_MEHRARBEIT] } : null,
-    /* Weiche Optimierungsgewichte (P0-A, § 4.5): ein unlesbarer Wert gilt als nicht vorhanden (Standardprofil), er lockert nichts. */
+    /* Weiche Optimierungsgewichte (P0-A, § 4.5): ein unlesbarer Wert gilt als nicht vorhanden (feste Rangfolge ohne Gewichte), er lockert nichts. */
     planerGewichte: planerGewichteOk(s[KI_PLANER_GEWICHTE]) ? { ...s[KI_PLANER_GEWICHTE] } : null,
     systemSperre: pauseOk(s[KI_SYSTEM_SPERRE]) ? { ...s[KI_SYSTEM_SPERRE] } : null,
     systemSperreUngueltig: hat(s, KI_SYSTEM_SPERRE) && !pauseOk(s[KI_SYSTEM_SPERRE]),
@@ -434,9 +441,12 @@ export function kiSteuerungAnwenden(alt, absicht, sitzung, jetzt, o = {}) {
       ereignisse.push({ art: "planer-mehrarbeit", ziel: "planer", wert: w.dienste, ...stempel });
     }
   }
+  /* Optimierungsgewichte des Planers (P0-A, § 4.5; derzeit ohne eigene Eingabemaske, nur über PUT /api/bestand durch die Leitung).
+     Sortiert in `rangVergleich` nur die vier weichen Stufen streng lexikografisch; `besetzung` (1..100) und `mehrarbeitScheu` (0..100)
+     verändern den Stufenvergleich nicht. Das Protokoll nennt nur die Art „planer-gewichte“ ohne Einzelwerte. */
   if (hat(absicht, KI_PLANER_GEWICHTE) && darfRecht("planerGewichte")) {
     const w = absicht[KI_PLANER_GEWICHTE];
-    if (!istObjekt(w)) return { grund: "Intelligence-Steuerung: Die Optimierungsgewichte des Planers brauchen ein Objekt mit ganzen Zahlen von 0 bis 100." };
+    if (!istObjekt(w)) return { grund: "Intelligence-Steuerung: Die Optimierungsgewichte des Planers brauchen ein Objekt mit ganzen Zahlen von 0 bis 100 (besetzung: 1 bis 100)." };
     const neuG = {};
     let geaendert = false;
     for (const k of PLANER_GEWICHTE_SCHLUESSEL) {

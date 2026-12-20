@@ -11,6 +11,7 @@
    ========================================================================== */
 
 import { transparenz, TRANSPARENZ_ROLLEN } from "./transparenz.mjs";
+import { planerGewichteNormalisieren, planerGewichteOk } from "../ki-steuerung.mjs";
 
 export const GOVERNANCE_STAND = "Sachangaben aus dem Programm. Rechtlich nicht geprüft; keine Betriebsvereinbarung und kein Rechtstext.";
 
@@ -31,10 +32,19 @@ export const STUFEN_TEXT = Object.freeze({
   stabilitaet: "Stabilität des Plans",
 });
 
+/* Spiegel von WEICHE_STUFEN in server/lib/engine/planer.mjs (per Test gegen rangVergleich abgeglichen; dieses Verzeichnis bindet den Planer nicht ein). */
+const WEICHE_GEWICHT_STUFEN = Object.freeze([
+  Object.freeze({ stufe: "soll", schluessel: "sollTreue", basisRang: 0 }),
+  Object.freeze({ stufe: "verteilung", schluessel: "fairness", basisRang: 1 }),
+  Object.freeze({ stufe: "wunsch", schluessel: "wunsch", basisRang: 2 }),
+  Object.freeze({ stufe: "stabilitaet", schluessel: "stabilitaet", basisRang: 3 }),
+]);
+
 export const GEWICHTUNG_HINWEISE = Object.freeze([
-  "Die Stufen gelten streng nacheinander: Eine spätere Stufe gleicht eine frühere nie aus. Zahlengewichte gibt es zwischen den Stufen nicht.",
+  "Die Stufen gelten streng nacheinander: Eine spätere Stufe gleicht eine frühere nie aus. Eine Verrechnung (gewichtete Summe) zwischen den Stufen gibt es nicht.",
   "Eine Stufe ohne bewertbare Vorgabe wird nicht bewertet und gilt nicht als erfüllt.",
-  "Die Reihenfolge ist fest im Programm und je Betrieb nicht einstellbar.",
+  "Die harten Stufen (Gesetzliche Regeln, Besetzung sowie ggf. Fachkraftquote und Bedarf je Einheit, und Tarif, Betriebsvereinbarung und Muss-Vorgaben) sind fest im Programm und je Betrieb weder verschiebbar noch aufweichbar.",
+  "Ohne gespeicherte Optimierungsgewichte folgen auch die vier weichen Stufen (Soll-Vorgaben, Verteilung der Nachtdienste je Person, Wünsche, Stabilität des Plans) der Programmreihenfolge. Über die Steuerungsschnittstelle (PUT /api/bestand, derzeit ohne eigene Eingabemaske) kann die Leitung ganze Zahlen in planerGewichte speichern: Sie sortieren ausschließlich diese vier weichen Stufen absteigend nach Gewicht (0 bis 100; Gleichstand: Programmreihenfolge). Die ebenfalls gespeicherten Werte für besetzung (1 bis 100) und mehrarbeitScheu (0 bis 100) verändern den Stufenvergleich im Planvorschlag nicht; das Änderungsblatt vermerkt die Änderung ohne Einzelwerte.",
   "Im Erfüllungsbericht und beim Verbessern eines bestehenden Plans wird die Qualifikation als eigene Stufe zwischen Gesetz und Besetzung geführt; beim Aufbau des Planvorschlags zählt sie zur Besetzung.",
 ]);
 
@@ -94,11 +104,20 @@ export function governanceBlaetter(zustand, rolle, rangfolge) {
   const t = transparenz(zustand, rolle, { prozess: "an" });
   if (!t || t.verfuegbar !== true) return null;
   const namen = new Map(t.funktionen.map((f) => [f.id, f.name]));
+  const hatGewichte = !!(zustand && planerGewichteOk(zustand.planerGewichte));
+  const werte = hatGewichte ? planerGewichteNormalisieren(zustand.planerGewichte) : null;
+  const weicheReihenfolge = (werte
+    ? [...WEICHE_GEWICHT_STUFEN].sort((a, b) => (werte[b.schluessel] - werte[a.schluessel]) || (a.basisRang - b.basisRang))
+    : WEICHE_GEWICHT_STUFEN).map((s) => STUFEN_TEXT[s.stufe]);
   return {
     stand: GOVERNANCE_STAND,
     erklaerblatt: {
       grundsaetze: [...GRUNDSAETZE],
-      gewichtung: { stufen: rangfolge.map((k) => STUFEN_TEXT[k] || k), hinweise: [...GEWICHTUNG_HINWEISE] },
+      gewichtung: {
+        stufen: rangfolge.map((k) => STUFEN_TEXT[k] || k),
+        hinweise: [...GEWICHTUNG_HINWEISE],
+        optimierungsgewichte: { aktiv: hatGewichte, werte, weicheReihenfolge },
+      },
       funktionen: t.funktionen.map((f) => ({ id: f.id, name: f.name, zweck: f.zweck, an: f.an, gesperrt: f.gesperrt,
         ausloesen: [...f.rollen], personenbezug: f.personenbezug, eingabetext: f.fremdtext,
         daten: f.datenkategorien.map((k) => k.text) })),

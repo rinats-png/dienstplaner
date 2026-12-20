@@ -15,11 +15,20 @@ export const GOVERNANCE_ROLLEN = Object.freeze(["leitung", "planer", "betriebsra
 export const GOVERNANCE_TEXTE = Object.freeze({
   titel: "Intelligence: Erklär- und Änderungsblatt",
   grundsaetze: "So arbeitet es", gewichtung: "Rangfolge des Rechenkerns", funktionen: "Funktionen im Einzelnen",
+  gewichteAktiv: "Aktive Reihenfolge der weichen Stufen (Betriebseinstellung planerGewichte)", gewichteWerte: "Gespeicherte Werte",
   aenderungen: "Änderungen an den Einstellungen", keine: "Noch keine Änderung protokolliert.",
   an: "an", aus: "aus", gesperrt: "noch nicht freischaltbar", ausloesen: "Auslösen darf", daten: "Datenarten", keineDaten: "keine Betriebsdaten",
   alias: "Personen nur als Alias, ohne Namen", ohne: "ohne Personenbezug", eingabe: "mit eingegebenem Text",
 });
 const ROLLENNAME = Object.freeze({ leitung: "Leitung", planer: "Planung", mitarbeiter: "Beschäftigte", betriebsrat: "Betriebsrat", system: "System" });
+const GEWICHT_NAME = Object.freeze({
+  sollTreue: "Soll-Vorgaben",
+  fairness: "Verteilung der Nachtdienste je Person",
+  wunsch: "Wünsche",
+  stabilitaet: "Stabilität des Plans",
+  besetzung: "Besetzung (ohne Wirkung auf den Stufenvergleich)",
+  mehrarbeitScheu: "Mehrarbeit-Scheu (ohne Wirkung auf den Stufenvergleich)",
+});
 const rolle = (r) => (Object.hasOwn(ROLLENNAME, r) ? ROLLENNAME[r] : "");
 const liste = (w) => (Array.isArray(w) ? w : []);
 
@@ -38,6 +47,19 @@ export function GovernanceBlaetter({ blaetter, mandant = null }) {
         <h2 style={kopf}>{T.gewichtung}</h2>
         <ol style={{ margin: 0, paddingLeft: 22 }}>{liste(e.gewichtung && e.gewichtung.stufen).map((s) => <li key={s}>{s}</li>)}</ol>
         {liste(e.gewichtung && e.gewichtung.hinweise).map((s) => <p key={s} style={{ margin: "6px 0 0" }}>{s}</p>)}
+        {e.gewichtung && e.gewichtung.optimierungsgewichte && e.gewichtung.optimierungsgewichte.aktiv === true && (
+          <div style={{ marginTop: 10 }}>
+            <strong style={{ color: C.text }}>{T.gewichteAktiv}</strong>
+            <ol style={{ margin: "4px 0 0", paddingLeft: 22 }}>
+              {liste(e.gewichtung.optimierungsgewichte.weicheReihenfolge).map((s) => <li key={s}>{s}</li>)}
+            </ol>
+            <p style={{ margin: "4px 0 0" }}>
+              {T.gewichteWerte}: {Object.entries(GEWICHT_NAME)
+                .filter(([k]) => e.gewichtung.optimierungsgewichte.werte && Number.isInteger(e.gewichtung.optimierungsgewichte.werte[k]))
+                .map(([k, n]) => `${n}: ${e.gewichtung.optimierungsgewichte.werte[k]}`).join(" · ")}
+            </p>
+          </div>
+        )}
         <details style={{ marginTop: 14 }}>
           <summary style={{ cursor: "pointer", minHeight: 24, color: C.text }}>{T.funktionen}</summary>
           <ul style={{ margin: "6px 0 0", paddingLeft: 18 }}>

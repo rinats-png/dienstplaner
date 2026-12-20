@@ -15,9 +15,9 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { createElement as h } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
-import { governanceBlaetter, GRUNDSAETZE, STUFEN_TEXT } from "../server/lib/intelligence/governance.mjs";
-import { kiSteuerungLesen } from "../server/lib/ki-steuerung.mjs";
-import { RANGFOLGE } from "../server/lib/engine/planer.mjs";
+import { governanceBlaetter, GRUNDSAETZE, STUFEN_TEXT, GEWICHTUNG_HINWEISE } from "../server/lib/intelligence/governance.mjs";
+import { kiSteuerungAnwenden, kiSteuerungLesen, PLANER_GEWICHTE_STANDARD } from "../server/lib/ki-steuerung.mjs";
+import { RANGFOLGE, rangVergleich } from "../server/lib/engine/planer.mjs";
 import { BERICHT_RANGFOLGE } from "../server/lib/engine/erfuellungsbericht.mjs";
 import { VERBESSERN_RANGFOLGE } from "../server/lib/engine/planer-verbessern.mjs";
 import { FUNKTIONEN_IDS } from "../server/lib/intelligence/schemas.mjs";
@@ -75,6 +75,66 @@ describe("G3/G4 Inhalt der Blätter", () => {
   it("andere Rollen: nichts", () => {
     for (const r of ["mitarbeiter", "subplaner", "betreiber", "kunde", "gast", "", undefined, null])
       expect(governanceBlaetter(kiSteuerungLesen(EINSTELLUNGEN), r, RANGFOLGE), String(r)).toBeNull();
+  });
+  it("FB4-10: Erklärblatt widerspricht planerGewichte nicht und legt aktive Gewichte ohne Personenkennung offen", () => {
+    const hinweiseText = GEWICHTUNG_HINWEISE.join(" ");
+    expect(hinweiseText).not.toMatch(/Zahlengewichte gibt es zwischen den Stufen nicht/);
+    expect(hinweiseText).not.toMatch(/Reihenfolge ist fest im Programm und je Betrieb nicht einstellbar/);
+    expect(hinweiseText).toMatch(/gewichtete Summe/i);
+    expect(hinweiseText).toMatch(/harten Stufen/i);
+    expect(hinweiseText).toMatch(/weichen Stufen/i);
+    expect(hinweiseText).toMatch(/planerGewichte/);
+    expect(hinweiseText).toMatch(/ohne eigene Eingabemaske/);
+    expect(hinweiseText).toMatch(/besetzung.*mehrarbeitScheu/);
+
+    expect(b.erklaerblatt.gewichtung.optimierungsgewichte).toEqual({
+      aktiv: false,
+      werte: null,
+      weicheReihenfolge: ["soll", "verteilung", "wunsch", "stabilitaet"].map((k) => STUFEN_TEXT[k]),
+    });
+
+    const leitung = { rolle: "leitung", person: "GEHEIMPERSON2", demo: false };
+    const angewandt = kiSteuerungAnwenden(null, { planerGewichte: { wunsch: 95, stabilitaet: 80, sollTreue: 40, fairness: 40 } }, leitung, "2026-12-20T10:00:00.000Z");
+    expect(angewandt.grund).toBeUndefined();
+    const mitExtra = { kiSteuerung: { ...angewandt.stand, planerGewichte: { ...angewandt.stand.planerGewichte, geheimFeld: "GEHEIMEXTRA" } } };
+    const bg = governanceBlaetter(kiSteuerungLesen(mitExtra), "betriebsrat", RANGFOLGE);
+    expect(JSON.stringify(bg)).not.toMatch(/GEHEIM|vonPerson|geheimFeld/);
+    expect(bg.aenderungsblatt[0]).toEqual({
+      am: "2026-12-20",
+      vonRolle: "leitung",
+      text: "Optimierungsgewichte des Planers geändert",
+      funktion: null,
+      wert: null,
+    });
+    expect(bg.erklaerblatt.gewichtung.optimierungsgewichte).toEqual({
+      aktiv: true,
+      werte: { besetzung: 100, sollTreue: 40, fairness: 40, wunsch: 95, stabilitaet: 80, mehrarbeitScheu: 60 },
+      weicheReihenfolge: ["wunsch", "stabilitaet", "soll", "verteilung"].map((k) => STUFEN_TEXT[k]),
+    });
+
+    /* Abgleich gegen das echte rangVergleich: Wunsch schlägt Stabilität, Stabilität schlägt Soll, Soll schlägt Verteilung bei Gleichstand. */
+    const g = bg.erklaerblatt.gewichtung.optimierungsgewichte.werte;
+    const basisRang = { gesetz: 0, besetzung: 0, muss: 0, soll: 0, verteilung: 0, wunsch: 0, stabilitaet: 0 };
+    expect(rangVergleich({ ...basisRang, wunsch: 0, stabilitaet: 5 }, { ...basisRang, wunsch: 1, stabilitaet: 0 }, g)).toBeLessThan(0);
+    expect(rangVergleich({ ...basisRang, stabilitaet: 0, soll: 5 }, { ...basisRang, stabilitaet: 1, soll: 0 }, g)).toBeLessThan(0);
+    expect(rangVergleich({ ...basisRang, soll: 0, verteilung: 5 }, { ...basisRang, soll: 1, verteilung: 0 }, g)).toBeLessThan(0);
+
+    /* Standardprofil als gespeicherte Gewichte: stabilitaet (50) liegt vor wunsch (40) — Erklärblatt bildet genau das ab. */
+    const std = kiSteuerungAnwenden(null, { planerGewichte: { ...PLANER_GEWICHTE_STANDARD } }, leitung, "2026-12-20T10:00:00.000Z");
+    const bStd = governanceBlaetter(kiSteuerungLesen({ kiSteuerung: std.stand }), "betriebsrat", RANGFOLGE);
+    expect(bStd.erklaerblatt.gewichtung.optimierungsgewichte.weicheReihenfolge).toEqual(
+      ["soll", "verteilung", "stabilitaet", "wunsch"].map((k) => STUFEN_TEXT[k]),
+    );
+    expect(rangVergleich({ ...basisRang, stabilitaet: 0, wunsch: 5 }, { ...basisRang, stabilitaet: 1, wunsch: 0 }, PLANER_GEWICHTE_STANDARD)).toBeLessThan(0);
+
+    /* Ungültiger Stand in planerGewichte bleibt fail closed. */
+    const bKaputt = governanceBlaetter({ ...kiSteuerungLesen(EINSTELLUNGEN), planerGewichte: { besetzung: 0, am: "2026-12-20T10:00:00.000Z" } }, "betriebsrat", RANGFOLGE);
+    expect(bKaputt.erklaerblatt.gewichtung.optimierungsgewichte.aktiv).toBe(false);
+    expect(bKaputt.erklaerblatt.gewichtung.optimierungsgewichte.werte).toBeNull();
+
+    /* Fehlermeldung in kiSteuerungAnwenden nennt den echten Wertebereich für besetzung. */
+    const nichtObj = kiSteuerungAnwenden(null, { planerGewichte: 42 }, leitung, "2026-12-20T10:00:00.000Z");
+    expect(nichtObj.grund).toMatch(/besetzung: 1 bis 100/);
   });
 });
 
@@ -159,6 +219,17 @@ describe("G5 Anzeige", () => {
   it("zeigt Sätze, Rangfolge, Funktionen und Änderungen ohne Bedienelement", () => {
     const html = renderToStaticMarkup(h(GovernanceBlaetter, { blaetter }));
     for (const t of [GOVERNANCE_TEXTE.titel, GRUNDSAETZE[1], STUFEN_TEXT.stabilitaet, "Funktion eingeschaltet"]) expect(html).toContain(t);
+    expect(html).not.toContain(GOVERNANCE_TEXTE.gewichteAktiv);
+    expect(html).not.toMatch(/<button|<input|GEHEIM/);
+  });
+  it("FB4-10: zeigt aktive Optimierungsgewichte nur lesend und ohne Personenkennung", () => {
+    const angewandt = kiSteuerungAnwenden(null, { planerGewichte: { wunsch: 90 } }, { rolle: "leitung", person: "GEHEIMPERSON3", demo: false }, "2026-12-20T10:00:00.000Z");
+    const bAktiv = governanceBlaetter(kiSteuerungLesen({ kiSteuerung: angewandt.stand }), "betriebsrat", RANGFOLGE);
+    const html = renderToStaticMarkup(h(GovernanceBlaetter, { blaetter: bAktiv }));
+    expect(html).toContain(GOVERNANCE_TEXTE.gewichteAktiv);
+    expect(html).toContain("Wünsche: 90");
+    expect(html).toContain("Besetzung (ohne Wirkung auf den Stufenvergleich): 100");
+    expect(html).toContain("Mehrarbeit-Scheu (ohne Wirkung auf den Stufenvergleich): 60");
     expect(html).not.toMatch(/<button|<input|GEHEIM/);
   });
   it("ohne Antwort des Servers und für andere Rollen: nichts; andere Rollen fragen nicht", () => {
