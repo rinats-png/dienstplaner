@@ -719,6 +719,25 @@ describe("Glasintensität (dezent/intensiv): Kontrast, Vorrang, Rückfälle", ()
     }
   }
 
+  it("Abstufung dezent < standard < intensiv deutlich sichtbar (Transparenz, Weichzeichner, Sättigung)", () => {
+    const mittel = (css) => { const a = lineare(css).map(alphaVon); return a.reduce((s, x) => s + x, 0) / a.length; };
+    const blur = (f) => Number(f.match(/blur\((\d+)px\)/)[1]);
+    const sat = (f) => Number(f.match(/saturate\((\d+)%\)/)[1]);
+    for (const t of THEMEN) {
+      const d = T.V4_MODI.glasIntensitaet.dezent.crystal[t];
+      const s = T.V4_CRYSTAL[t];
+      const i = T.V4_MODI.glasIntensitaet.intensiv.crystal[t];
+      expect(mittel(d.glas), `${t} glas: dezent dichter als standard`).toBeGreaterThan(mittel(s.glas) + 0.1);
+      expect(mittel(s.glas), `${t} glas: standard dichter als intensiv`).toBeGreaterThan(mittel(i.glas) + 0.08);
+      expect(mittel(d.glasStark), `${t} glasStark: dezent > standard`).toBeGreaterThan(mittel(s.glasStark));
+      expect(mittel(s.glasStark), `${t} glasStark: standard > intensiv`).toBeGreaterThan(mittel(i.glasStark));
+      expect(blur(d.filter)).toBeLessThan(Number(T.V4_GLAS.weichzeichner.replace("px", "")));
+      expect(Number(T.V4_GLAS.weichzeichner.replace("px", ""))).toBeLessThan(blur(i.filter));
+      expect(sat(d.filter)).toBeLessThan(Number(T.V4_GLASFORM.saettigung.replace("%", "")));
+      expect(Number(T.V4_GLASFORM.saettigung.replace("%", ""))).toBeLessThan(sat(i.filter));
+    }
+  });
+
   it("Vorrang: glasIntensitaet (dezent/intensiv) steht in stil.js zwingend VOR allen Barrierefreiheitsmodi und nutzt :where()", () => {
     for (const appModus of [true, false]) {
       const css = v4ModiStil(appModus);

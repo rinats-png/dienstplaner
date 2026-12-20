@@ -94,22 +94,37 @@ html:has(.m-kopf){scroll-padding-top:76px;}
 @media (forced-colors: active){ .sw-root.c15-hintergrund{background-image:none; background-color:Canvas;} }
 @media print{ .sw-root.c15-hintergrund{background:none;} }
 
-/* Kopf- und Tableisten: Crystal-Fläche (--c15-kopf) und -Weichzeichner statt des alten Glases. Der Kopf bleibt am Seitenanfang
-   durchsichtig und trägt das Glas erst beim Scrollen (gestalt/stil.js, W110); die Farbe dafür liefert --c-kopf-grund. */
+/* Kopf- und Tableisten: Crystal-Fläche (--c15-kopf, gerichteter Verlauf --c15-kopf-flaeche) und -Weichzeichner statt eines
+   schweren 0,85-Deckbalkens. Der Kopf bleibt am Seitenanfang durchsichtig und trägt das Glas beim Scrollen (gestalt/stil.js, W110). */
 .kopfblock, .m-tabs, .tabbar, .m-kopf{--c-kopf-grund:var(--c15-kopf);}
 .kopfblock.c15-kopf, .m-tabs, .tabbar, .m-kopf{-webkit-backdrop-filter:var(--c15-filter); backdrop-filter:var(--c15-filter);}
+@media screen and (forced-colors: none){
+  @supports ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))){
+    .sw-root:not(.feldmodus) .kopfblock.c15-kopf{background-color:transparent; background-image:var(--c15-kopf-flaeche);}
+    .sw-root:not(.feldmodus) .seitenleiste{background-color:transparent; background-image:var(--c15-leiste);
+      border-color:var(--c15-licht); box-shadow:var(--c15-leiste-kante);
+      -webkit-backdrop-filter:var(--c15-filter); backdrop-filter:var(--c15-filter);}
+    :root[data-v4-app] .sw-root:not(.feldmodus) [role="status"][style*="background"]{background-color:transparent !important;
+      background-image:linear-gradient(135deg, color-mix(in srgb, var(--v4-warn) 18%, transparent), color-mix(in srgb, var(--v4-warn-light) 34%, transparent)), var(--c15-glas-stark);
+      border-color:color-mix(in srgb, var(--v4-warn) 55%, var(--c15-licht));}
+  }
+}
 /* Opake Rückfälle: Erhöhter Kontrast (feldmodus), reduzierte Transparenz, mehr Kontrast, Windows-Kontrastfarben, kein backdrop-filter. */
 .feldmodus .kopfblock, .feldmodus .m-tabs, .feldmodus .tabbar, .feldmodus .m-kopf{--c-kopf-grund:var(--v4-bg);
-  -webkit-backdrop-filter:none; backdrop-filter:none;}
+  background-image:none; -webkit-backdrop-filter:none; backdrop-filter:none;}
+.feldmodus .seitenleiste{background-image:none; -webkit-backdrop-filter:none; backdrop-filter:none;}
 @media (prefers-reduced-transparency: reduce), (prefers-contrast: more){
-  .kopfblock, .m-tabs, .tabbar, .m-kopf{--c-kopf-grund:var(--v4-glas-grund); -webkit-backdrop-filter:none; backdrop-filter:none;}
+  .kopfblock, .m-tabs, .tabbar, .m-kopf{--c-kopf-grund:var(--v4-glas-grund); background-image:none; -webkit-backdrop-filter:none; backdrop-filter:none;}
+  .seitenleiste{background-image:none; -webkit-backdrop-filter:none; backdrop-filter:none;}
 }
 @media (forced-colors: active){
-  .kopfblock, .m-tabs, .tabbar, .m-kopf{--c-kopf-grund:Canvas; -webkit-backdrop-filter:none; backdrop-filter:none;}
+  .kopfblock, .m-tabs, .tabbar, .m-kopf{--c-kopf-grund:Canvas; background-image:none; -webkit-backdrop-filter:none; backdrop-filter:none;}
+  .seitenleiste{background-image:none; -webkit-backdrop-filter:none; backdrop-filter:none;}
   .kopfblock{border-bottom:1px solid CanvasText;}
 }
 @supports not ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))){
-  .kopfblock, .m-tabs, .tabbar, .m-kopf{--c-kopf-grund:var(--v4-glas-grund);}
+  .kopfblock, .m-tabs, .tabbar, .m-kopf{--c-kopf-grund:var(--v4-glas-grund); background-image:none;}
+  .seitenleiste{background-image:none;}
 }
 
 /* Die Marke (C mit Punkt, marke.jsx): In der Seitenleiste (dunkel in beiden Varianten) trägt sie einen feinen Rand (kante),
@@ -138,10 +153,11 @@ html:has(.m-kopf){scroll-padding-top:76px;}
   .sw-root{--leiste-b:var(--sidebar-breite); --leiste-rand:12px;}
   .sw-root.leiste-zu{--leiste-b:72px;}
   html[data-v4-app] .sw-root .seitenleiste{display:flex; top:var(--leiste-rand); left:var(--leiste-rand); bottom:var(--leiste-rand);
-    width:var(--leiste-b); border:var(--c15-kantenbreite) solid var(--v4-glas-rand); border-radius:var(--rahmen-r-kachel);
-    box-shadow:var(--c15-kante), var(--c15-tiefe); overflow:hidden;
+    width:var(--leiste-b); z-index:40; border:var(--c15-kantenbreite) solid var(--c15-licht); border-radius:var(--rahmen-r-kachel);
+    box-shadow:var(--c15-leiste-kante); overflow:hidden;
     transition:width .2s var(--v4-kurve), transform .24s cubic-bezier(.4,0,.2,1), visibility 0s;}
   .sw-root .inhalt{margin-left:calc(var(--leiste-b) + 2 * var(--leiste-rand)); transition:margin-left .2s var(--v4-kurve);}
+  .sw-root .inhalt .kopfblock.c15-kopf{margin-left:6px; border-bottom-color:transparent;}
   /* Fokusmodus: Navigation ganz weg, auch aus Tastaturreihenfolge und Vorlesesoftware. */
   .sw-root.fokus .inhalt{margin-left:0;}
   .sw-root.fokus .seitenleiste{transform:translateX(calc(-100% - 2 * var(--leiste-rand))); visibility:hidden;

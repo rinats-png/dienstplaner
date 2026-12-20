@@ -209,10 +209,11 @@ describe("Aussehen: Crystal-Glas ohne Ring, nur Variablen", () => {
     expect((html.match(/class="tag heute"/g) || []).length).toBe(1);
     expect(css).toMatch(/\.st-wgrid \.tag\.heute\{[^}]*text-decoration:underline/);
   });
-  it("Glaskacheln behalten die Flächenfarbe unter dem Verlauf (e2e/v4-variablen: .karte opak, QS-Opus B1)", () => {
-    expect(css).not.toMatch(/\.sw-root:not\(\.feldmodus\) :is\(\.st-k, \.st-aktion, \.mk-k\)\{[^}]*background-color:\s*transparent/);
-    expect(css).toMatch(/\.st-k\{background:var\(--st-kachel\)/);   /* Grundfläche = Variable; Glas nur als background-image darüber */
-    expect(lies("src/crystal15/PlanGlas.jsx")).not.toMatch(/background-color:\s*transparent/);
+  it("Glaskacheln: echte Transparenz im Normalmodus, opake Flächenfarbe als Rückfall (Crystal 1.5, Befund 01/04)", () => {
+    expect(css).toMatch(/\.sw-root:not\(\.feldmodus\) :is\(\.st-k, \.st-aktion, \.mk-k\)\{[^}]*background-color:\s*transparent;/);
+    expect(css).toMatch(/\.sw-root:not\(\.feldmodus\) \.st-held\{--st-hero:transparent;\}/);
+    expect(css).toMatch(/\.st-k\{background:var\(--st-kachel\)/);   /* opake Rückfallfläche = Variable; Normalmodus hebt sie unter Glas auf */
+    expect(lies("src/crystal15/PlanGlas.jsx")).toMatch(/\.sw-root:not\(\.feldmodus\) \.c15-stufe\{background-color:transparent;/);
   });
   it("Glas mit Rückfällen: Erhöhter Kontrast, reduzierte Transparenz, forced-colors, Druck; Dichte", () => {
     expect(css).toMatch(/\.sw-root:not\(\.feldmodus\) :is\(\.st-k, \.st-aktion, \.mk-k\)\{[^}]*var\(--c15-glas-stark\)/);

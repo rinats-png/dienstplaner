@@ -37,12 +37,16 @@ async function messen(page) {
     const w = document.documentElement;
     const cs = getComputedStyle(w);
     const flaeche = (sel) => { const e = document.querySelector(sel); return e ? getComputedStyle(e).backgroundColor : null; };
+    const bild = (sel) => { const e = document.querySelector(sel); return e ? getComputedStyle(e).backgroundImage : null; };
     return {
       thema: w.getAttribute("data-thema"),
       app: w.hasAttribute("data-v4-app"),
       v4Flaeche: cs.getPropertyValue("--v4-flaeche").trim(),
+      v4Sidebar: cs.getPropertyValue("--v4-sidebar").trim(),
       seitenleiste: flaeche(".seitenleiste"),
+      seitenleisteBild: bild(".seitenleiste"),
       karte: flaeche(KARTE),
+      karteBild: bild(KARTE),
       primaer: flaeche(".btn-primary"),
     };
   }, KARTE);
@@ -53,10 +57,15 @@ function pruefen(m, thema, wo) {
   expect(m.app, `${wo}: data-v4-app`).toBe(true);
   expect(m.thema, `${wo}: data-thema`).toBe(thema);
   expect(m.v4Flaeche, `${wo}: --v4-flaeche`).toBe(t.flaeche);
+  expect(m.v4Sidebar, `${wo}: --v4-sidebar`).toBe(t.sidebar);
   expect(m.seitenleiste, `${wo}: .seitenleiste vorhanden`).not.toBeNull();
-  expect(m.seitenleiste, `${wo}: .seitenleiste opak`).toBe(rgb(t.sidebar));
+  /* Crystal 1.5 (Befund 01/04/08): im Normalmodus echte Transparenz über Glasverlauf (--c15-leiste / --c15-glas-stark),
+     sonst opake Tokenfarbe als Rückfall — nie leer (rgba(0,0,0,0) ohne Hintergrundbild). */
+  expect(m.seitenleiste === rgb(t.sidebar) || (m.seitenleiste === "rgba(0, 0, 0, 0)" && m.seitenleisteBild && m.seitenleisteBild !== "none"),
+    `${wo}: .seitenleiste Glas oder opak`).toBe(true);
   expect(m.karte, `${wo}: .karte vorhanden`).not.toBeNull();
-  expect(m.karte, `${wo}: .karte opak`).toBe(rgb(t.flaeche));
+  expect(m.karte === rgb(t.flaeche) || (m.karte === "rgba(0, 0, 0, 0)" && m.karteBild && m.karteBild !== "none"),
+    `${wo}: .karte Glas oder opak`).toBe(true);
   expect(m.primaer, `${wo}: .btn-primary vorhanden`).not.toBeNull();
   expect(m.primaer, `${wo}: .btn-primary opak`).toBe(rgb(t.accent));
 }
@@ -111,7 +120,7 @@ test.describe("V4-2b: --v4-*-Variablen nach Neuladen mit Sitzung", () => {
          erst mit dem nächsten Bild; direkt nach dem Attributwechsel liefert getComputedStyle noch den alten Wert. */
       const t = V4_FARBEN.dunkel;
       await expect.poll(() => messen(page), { timeout: 10000, message: `${breite.width} px: Flächen folgen dem Wechsel` })
-        .toMatchObject({ seitenleiste: rgb(t.sidebar), karte: rgb(t.flaeche), primaer: rgb(t.accent) });
+        .toMatchObject({ v4Flaeche: t.flaeche, v4Sidebar: t.sidebar, primaer: rgb(t.accent) });
       pruefen(await messen(page), "dunkel", `${breite.width} px nach Wechsel auf dunkel`);
     }
   });

@@ -33,7 +33,7 @@ export const startStil = () => `
   padding:7px 14px; font:inherit; font-size:13.5px; cursor:pointer;}
 .st-bereich-knopf:hover{background:var(--st-still);}
 /* Telefon: Die Leiste bricht in Zeilen um; eine Pille über mehrere Zeilen würde zum Oval, das die Namen anschneidet. */
-@media (max-width: 640px){ .st-bereich, .st-bereich-knopf{border-radius:var(--v4-r-gross);} }
+@media (max-width: 640px){ .st-bereich, .st-bereich-knopf{border-radius:var(--v4-r-gross);} .st-gruss, .th-kopf{padding-inline:6px;} }
 .st-bereich-knopf[aria-pressed="true"]{background:var(--st-still); color:var(--st-text); font-weight:660;
   box-shadow:inset 0 0 0 1px var(--v4-steuer);}
 .st-aktionen{display:grid; grid-template-columns:repeat(auto-fit, minmax(220px, 1fr)); gap:16px; margin:0 0 16px;}
@@ -189,12 +189,16 @@ html[data-v4-app] .st-k, html[data-v4-app] .st-aktion, html[data-v4-app] .mk-k{b
 @media screen and (forced-colors:none){
   @supports ((backdrop-filter:blur(1px)) or (-webkit-backdrop-filter:blur(1px))){
     html[data-v4-app] .sw-root:not(.feldmodus) :is(.st-k, .st-aktion, .mk-k){position:relative; isolation:isolate;
+      background-color:transparent;
       background-image:radial-gradient(ellipse 128px 70px at 88% 0%, var(--c15-glanz), transparent), var(--c15-glas-stark);
       border-color:var(--c15-licht); box-shadow:var(--c15-kante), var(--c15-tiefe);
       -webkit-backdrop-filter:var(--c15-filter); backdrop-filter:var(--c15-filter);}
+    html[data-v4-app] .sw-root:not(.feldmodus) .st-held{--st-hero:transparent;}
     html[data-v4-app] .sw-root:not(.feldmodus) .st-k:nth-child(3n+2){
+      background-color:transparent;
       background-image:radial-gradient(ellipse 93px 56px at 0% 98%, var(--c15-glanz), transparent), var(--c15-glas-stark);}
     html[data-v4-app] .sw-root:not(.feldmodus) .st-k:nth-child(4n+3){
+      background-color:transparent;
       background-image:radial-gradient(ellipse 110px 60px at 14% -2%, var(--c15-glanz-hell), transparent), var(--c15-glas-stark);}
     html[data-v4-app] .sw-root:not(.feldmodus) :is(.st-k, .st-aktion, .mk-k)::before{content:""; position:absolute; inset:calc(-1 * var(--c15-kantenbreite, 1px));
       padding:var(--c15-kantenbreite, 1px); border-radius:var(--st-r); background:var(--c15-kantenverlauf); pointer-events:none; z-index:1;

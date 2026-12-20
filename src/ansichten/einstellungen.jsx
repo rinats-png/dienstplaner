@@ -80,11 +80,11 @@ export function Einstellungen({ sitz, akt, gehZu }) {
     return (
       /* Designreferenz 39: jede Einstellung als getönte Kachel (uv-einst-zeile, uebersichten-stil.js). */
       <div className="uv-einst-zeile">
-        <div style={{ flex: 1, minWidth: 180 }}>
+        <div style={{ flex: "1 1 140px", minWidth: 0 }}>
           <div id={kennung} className="titel">{titel}</div>
           {text && <div className="text">{text}</div>}
         </div>
-        <div role="group" aria-labelledby={kennung} style={{ flexShrink: 0, maxWidth: "100%" }}>{children}</div>
+        <div role="group" aria-labelledby={kennung} style={{ flexShrink: 1, minWidth: 0, maxWidth: "100%" }}>{children}</div>
       </div>);
   };
 

@@ -45,7 +45,7 @@ const absatzBreit = (name, min) => `@container ${name} (min-width: ${min}px){
   html[data-v4-app] .sw-root .c15-stufe + .st-k::before{border-top-left-radius:0;}
   @media screen and (forced-colors:none){
     @supports ((backdrop-filter:blur(1px)) or (-webkit-backdrop-filter:blur(1px))){
-      html[data-v4-app] .sw-root:not(.feldmodus) .c15-stufe{background-color:var(--v4-flaeche);
+      html[data-v4-app] .sw-root:not(.feldmodus) .c15-stufe{background-color:transparent;
         background-image:radial-gradient(ellipse 120px 64px at 14% 0%, var(--c15-glanz-hell), transparent), var(--c15-glas-stark);
         -webkit-backdrop-filter:var(--c15-filter); backdrop-filter:var(--c15-filter);}
     }
@@ -88,10 +88,12 @@ ${absatzBreit("c15kompakt", 420)}
 @media screen and (forced-colors:none){
   @supports ((backdrop-filter:blur(1px)) or (-webkit-backdrop-filter:blur(1px))){
     html[data-v4-app] .sw-root:not(.feldmodus) .c15-plan > .karte, html[data-v4-app] .sw-root:not(.feldmodus) .c15-wochen > .karte{
+      background-color:transparent;
       border-color:var(--c15-licht);
       background-image:radial-gradient(ellipse 128px 70px at 88% 0%, var(--c15-glanz), transparent), var(--c15-glas-stark);
       box-shadow:var(--c15-kante), var(--c15-tiefe); -webkit-backdrop-filter:var(--c15-filter); backdrop-filter:var(--c15-filter);}
     html[data-v4-app] .sw-root:not(.feldmodus) .c15-wochen > .karte:nth-child(even){
+      background-color:transparent;
       background-image:radial-gradient(ellipse 93px 56px at 0% 98%, var(--c15-glanz), transparent), var(--c15-glas-stark);}
     html[data-v4-app] .sw-root:not(.feldmodus) .c15-plan > .karte:not(.c15-ohne-glas) .scrollbereich{background:transparent;}
     @supports (corner-shape:squircle){

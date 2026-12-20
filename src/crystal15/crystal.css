@@ -47,6 +47,7 @@ html[data-v4-aktiv] body {
   box-sizing: border-box;
   min-width: 0;
   color: var(--v4-text);
+  background-color: transparent;
   border: var(--c15-kantenbreite) solid var(--c15-licht);
   border-radius: var(--c15-radius);
   background-image:
@@ -89,9 +90,10 @@ html[data-v4-aktiv] body {
 .c15-glas[data-c15-reflex="7"] { --c15-rx1: 94%; --c15-ry1: 60%; --c15-rb1: 60px; --c15-rh1: 120px; --c15-rx2: 24%; --c15-ry2: 0%; --c15-rb2: 160px; --c15-rh2: 66px; --c15-ra: 118deg; --c15-rp: 67%; --c15-rq: 19%; }
 .c15-glas[data-c15-reflex="8"] { --c15-rx1: 36%; --c15-ry1: 100%; --c15-rb1: 140px; --c15-rh1: 74px; --c15-rx2: 100%; --c15-ry2: 8%; --c15-rb2: 96px; --c15-rh2: 84px; --c15-ra: 108deg; --c15-rp: 52%; --c15-rq: 91%; }
 
-/* Kopf- und Tableiste: eigene Fläche, Kante nur oben/unten durch den Aufrufer. */
+/* Kopf- und Tableiste: eigene Fläche mit gerichtetem vertikalem Verlauf, Kante nur oben/unten durch den Aufrufer. */
 .c15-kopf {
-  background: var(--c15-kopf);
+  background-color: transparent;
+  background-image: var(--c15-kopf-flaeche);
   color: var(--v4-text);
   -webkit-backdrop-filter: var(--c15-filter);
   backdrop-filter: var(--c15-filter);
@@ -131,6 +133,45 @@ html[data-v4-aktiv] body {
   box-shadow: var(--c15-kante), var(--c15-tiefe);
   -webkit-backdrop-filter: var(--c15-filter);
   backdrop-filter: var(--c15-filter);
+}
+/* Schwebende Tourleiste, Inline-Banner-Karten (Resturlaub, Bestand, Betriebsrat, Tablet-Hinweis) und Offlineleiste:
+   zentrale Glas-Ebene ohne Eingriff in Inline-Stile. src/farben.js liefert Hex-/RGB-Literale statt var(--v4-…), darum
+   greift [style*="background"] statt [style*="--v4-…"]. */
+@media screen and (forced-colors: none) {
+  @supports ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
+    :root[data-v4-app] .sw-root:not(.feldmodus) .karte:not(.c15-glas) {
+      background-color: transparent;
+      background-image: var(--c15-glas-stark);
+      border-color: var(--c15-licht);
+      box-shadow: var(--c15-kante), var(--c15-tiefe);
+      -webkit-backdrop-filter: var(--c15-filter);
+      backdrop-filter: var(--c15-filter);
+    }
+    :root[data-v4-app] .sw-root:not(.feldmodus) .karte:not(.c15-glas)[style*="background"] {
+      background-color: transparent !important;
+      background-image: var(--c15-glas-stark);
+      border-color: var(--c15-licht);
+      box-shadow: var(--c15-kante), var(--c15-tiefe);
+      -webkit-backdrop-filter: var(--c15-filter);
+      backdrop-filter: var(--c15-filter);
+    }
+    :root[data-v4-app] .sw-root:not(.feldmodus) [role="status"][style*="background"] {
+      background-color: transparent !important;
+      background-image: var(--c15-glas-stark);
+      border-color: var(--v4-warn);
+      box-shadow: var(--c15-kante), var(--c15-tiefe);
+      -webkit-backdrop-filter: var(--c15-filter);
+      backdrop-filter: var(--c15-filter);
+    }
+    :root[data-v4-app] .sw-root:not(.feldmodus) .tourleiste {
+      background-color: transparent !important;
+      background-image: var(--c15-glas-stark) !important;
+      border-color: var(--c15-licht) !important;
+      box-shadow: var(--c15-kante), var(--c15-tiefe) !important;
+      -webkit-backdrop-filter: var(--c15-filter);
+      backdrop-filter: var(--c15-filter);
+    }
+  }
 }
 
 /* Primärknöpfe in App und Einstieg: Crystal-1.5-Akzentverlauf mit Kante, Hover, Disabled und doppeltem Fokusring. */
@@ -217,7 +258,8 @@ html[data-v4-aktiv] body {
 :root[data-v4-app] .sw-root.feldmodus .kachel-karte:not(.c15-glas),
 :root[data-v4-app] .sw-root.feldmodus .planer-panel:not(.c15-glas),
 :root[data-v4-app] .sw-root.feldmodus .blatt,
-:root[data-v4-app] .sw-root.feldmodus .toast {
+:root[data-v4-app] .sw-root.feldmodus .toast,
+:root[data-v4-app] .sw-root.feldmodus .tourleiste {
   -webkit-backdrop-filter: none;
   backdrop-filter: none;
   background-color: var(--v4-flaeche);
@@ -229,8 +271,8 @@ html[data-v4-aktiv] body {
 
 /* Browser ohne backdrop-filter: opake Fläche statt Glas (kein halbdurchsichtiger Text über unscharfem Grund). */
 @supports not ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
-  .c15-glas { --c15-glasfuellung: linear-gradient(var(--v4-glas-grund), var(--v4-glas-grund)); background-image: var(--c15-glasfuellung); }
-  .c15-kopf { background: var(--v4-glas-grund); }
+  .c15-glas { --c15-glasfuellung: linear-gradient(var(--v4-glas-grund), var(--v4-glas-grund)); background-color: var(--v4-glas-grund); background-image: var(--c15-glasfuellung); }
+  .c15-kopf { background-color: var(--v4-glas-grund); background-image: none; }
   :root[data-v4-app] .karte:not(.c15-glas),
   :root[data-v4-app] .kachel-karte:not(.c15-glas),
   :root[data-v4-app] .planer-panel:not(.c15-glas),
@@ -238,12 +280,16 @@ html[data-v4-aktiv] body {
   :root[data-v4-app] .blatt,
   :root .v4-dialog,
   :root[data-v4-app] .toast { background-color: var(--v4-glas-grund); background-image: none; }
+  :root[data-v4-app] .sw-root:not(.feldmodus) .karte:not(.c15-glas) { background-color: var(--v4-glas-grund); background-image: none; }
+  :root[data-v4-app] .sw-root:not(.feldmodus) .karte:not(.c15-glas)[style*="background"] { background-image: none; }
+  :root[data-v4-app] .sw-root:not(.feldmodus) [role="status"][style*="background"] { background-image: none; }
+  :root[data-v4-app] .sw-root:not(.feldmodus) .tourleiste { background-color: var(--v4-glas-grund) !important; background-image: none !important; }
 }
 
 /* Reduzierte Transparenz (System): opak, ohne Weichzeichner und ohne Reflexe. */
 @media (prefers-reduced-transparency: reduce) {
-  .c15-glas { -webkit-backdrop-filter: none; backdrop-filter: none; background-image: linear-gradient(var(--v4-glas-grund), var(--v4-glas-grund)); }
-  .c15-kopf { -webkit-backdrop-filter: none; backdrop-filter: none; background: var(--v4-glas-grund); }
+  .c15-glas { -webkit-backdrop-filter: none; backdrop-filter: none; background-color: var(--v4-glas-grund); background-image: linear-gradient(var(--v4-glas-grund), var(--v4-glas-grund)); }
+  .c15-kopf { -webkit-backdrop-filter: none; backdrop-filter: none; background-color: var(--v4-glas-grund); background-image: none; }
   .c15-hintergrund, html[data-v4-aktiv] body { background-image: none; }
   :root[data-v4-app] .karte:not(.c15-glas),
   :root[data-v4-app] .kachel-karte:not(.c15-glas),
@@ -251,7 +297,12 @@ html[data-v4-aktiv] body {
   :root .v4-karte:not(.c15-glas),
   :root[data-v4-app] .blatt,
   :root .v4-dialog,
-  :root[data-v4-app] .toast { -webkit-backdrop-filter: none; backdrop-filter: none; background-color: var(--v4-glas-grund); background-image: none; }
+  :root[data-v4-app] .toast,
+  :root[data-v4-app] .tourleiste { -webkit-backdrop-filter: none; backdrop-filter: none; background-color: var(--v4-glas-grund); background-image: none; }
+  :root[data-v4-app] .sw-root:not(.feldmodus) .karte:not(.c15-glas) { -webkit-backdrop-filter: none; backdrop-filter: none; background-color: var(--v4-glas-grund); background-image: none; }
+  :root[data-v4-app] .sw-root:not(.feldmodus) .karte:not(.c15-glas)[style*="background"] { -webkit-backdrop-filter: none; backdrop-filter: none; background-image: none; }
+  :root[data-v4-app] .sw-root:not(.feldmodus) [role="status"][style*="background"] { -webkit-backdrop-filter: none; backdrop-filter: none; background-image: none; }
+  :root[data-v4-app] .sw-root:not(.feldmodus) .tourleiste { -webkit-backdrop-filter: none; backdrop-filter: none; background-color: var(--v4-glas-grund) !important; background-image: none !important; }
   .c15-knopf,
   :root[data-v4-app] .btn-primary,
   :root[data-v4-app] .btn-ok,
@@ -267,7 +318,12 @@ html[data-v4-aktiv] body {
   :root .v4-karte:not(.c15-glas),
   :root[data-v4-app] .blatt,
   :root .v4-dialog,
-  :root[data-v4-app] .toast { -webkit-backdrop-filter: none; backdrop-filter: none; background-color: var(--v4-flaeche); background-image: none; border-color: var(--v4-line-stark); box-shadow: none; }
+  :root[data-v4-app] .toast,
+  :root[data-v4-app] .tourleiste { -webkit-backdrop-filter: none; backdrop-filter: none; background-color: var(--v4-flaeche); background-image: none; border-color: var(--v4-line-stark); box-shadow: none; }
+  :root[data-v4-app] .sw-root:not(.feldmodus) .karte:not(.c15-glas) { -webkit-backdrop-filter: none; backdrop-filter: none; background-color: var(--v4-flaeche); background-image: none; border-color: var(--v4-line-stark); box-shadow: none; }
+  :root[data-v4-app] .sw-root:not(.feldmodus) .karte:not(.c15-glas)[style*="background"] { -webkit-backdrop-filter: none; backdrop-filter: none; background-image: none; border-color: var(--v4-line-stark); box-shadow: none; }
+  :root[data-v4-app] .sw-root:not(.feldmodus) [role="status"][style*="background"] { -webkit-backdrop-filter: none; backdrop-filter: none; background-image: none; border-color: var(--v4-line-stark); box-shadow: none; }
+  :root[data-v4-app] .sw-root:not(.feldmodus) .tourleiste { -webkit-backdrop-filter: none; backdrop-filter: none; background-color: var(--v4-flaeche) !important; background-image: none !important; border-color: var(--v4-line-stark) !important; box-shadow: none !important; }
   .c15-knopf,
   :root[data-v4-app] .btn-primary,
   :root[data-v4-app] .btn-ok,
@@ -284,7 +340,12 @@ html[data-v4-aktiv] body {
   :root .v4-karte:not(.c15-glas),
   :root[data-v4-app] .blatt,
   :root .v4-dialog,
-  :root[data-v4-app] .toast { -webkit-backdrop-filter: none; backdrop-filter: none; background: Canvas; color: CanvasText; border-color: CanvasText; box-shadow: none; forced-color-adjust: auto; }
+  :root[data-v4-app] .toast,
+  :root[data-v4-app] .tourleiste { -webkit-backdrop-filter: none; backdrop-filter: none; background: Canvas; color: CanvasText; border-color: CanvasText; box-shadow: none; forced-color-adjust: auto; }
+  :root[data-v4-app] .sw-root:not(.feldmodus) .karte:not(.c15-glas) { -webkit-backdrop-filter: none; backdrop-filter: none; background: Canvas; color: CanvasText; border-color: CanvasText; box-shadow: none; forced-color-adjust: auto; }
+  :root[data-v4-app] .sw-root:not(.feldmodus) .karte:not(.c15-glas)[style*="background"] { -webkit-backdrop-filter: none; backdrop-filter: none; background: Canvas !important; color: CanvasText !important; border-color: CanvasText !important; box-shadow: none !important; }
+  :root[data-v4-app] .sw-root:not(.feldmodus) [role="status"][style*="background"] { -webkit-backdrop-filter: none; backdrop-filter: none; background: Canvas !important; color: CanvasText !important; border-color: CanvasText !important; box-shadow: none !important; }
+  :root[data-v4-app] .sw-root:not(.feldmodus) .tourleiste { -webkit-backdrop-filter: none; backdrop-filter: none; background: Canvas !important; color: CanvasText !important; border-color: CanvasText !important; box-shadow: none !important; }
   .c15-glas,
   :root[data-v4-app] .karte:not(.c15-glas),
   :root[data-v4-app] .kachel-karte:not(.c15-glas),
@@ -311,6 +372,10 @@ html[data-v4-aktiv] body {
   :root[data-v4-app] .blatt,
   :root .v4-dialog,
   :root[data-v4-app] .toast { -webkit-backdrop-filter: none; backdrop-filter: none; background: none; box-shadow: none; }
+  :root[data-v4-app] .sw-root:not(.feldmodus) .karte:not(.c15-glas) { -webkit-backdrop-filter: none; backdrop-filter: none; background: none; box-shadow: none; }
+  :root[data-v4-app] .sw-root:not(.feldmodus) .karte:not(.c15-glas)[style*="background"] { -webkit-backdrop-filter: none; backdrop-filter: none; background: none !important; box-shadow: none !important; }
+  :root[data-v4-app] .sw-root:not(.feldmodus) [role="status"][style*="background"] { -webkit-backdrop-filter: none; backdrop-filter: none; background: none !important; box-shadow: none !important; }
+  :root[data-v4-app] .sw-root:not(.feldmodus) .tourleiste { -webkit-backdrop-filter: none; backdrop-filter: none; background: none !important; box-shadow: none !important; }
   .c15-glas,
   :root[data-v4-app] .karte:not(.c15-glas),
   :root[data-v4-app] .kachel-karte:not(.c15-glas),

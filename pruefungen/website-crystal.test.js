@@ -180,7 +180,7 @@ describe("website-crystal: SEO, Linkziele, Rechtstexte und Z5-Inhalt gleich wie 
       expect(lesen(w, "faq.html")).toContain("Echtgeräte-Abnahme");
       expect(lesen(w, "impressum.html")).toContain("vorläufig");
       expect(lesen(w, "assets/style.css")).not.toMatch(/see-(hell|dunkel)\.webp|url\(bild\//);
-      expect(lesen(w, "assets/style.css")).toContain("radial-gradient(ellipse 48% 58% at 86% 20%");
+      expect(lesen(w, "assets/style.css")).toContain("radial-gradient(ellipse 38% 46% at 24% 18%");
       expect(lesen(w, "assets/style.css")).toContain("data-thema=\"dunkel\"");
     } finally { rmSync(w, { recursive: true, force: true }); }
   });
@@ -376,23 +376,29 @@ describe("website-crystal: Wächter (Zeitgeber, Speicher, Fokus, Lesefläche, er
     } finally { rmSync(w, { recursive: true, force: true }); }
   });
 
-  bauprobe("M4: Lesefläche über dem Bild vorhanden und deckend genug (Tönung unter 1024 px voll, auf Unterseiten ≥ 90 %)", () => {
+  bauprobe("M4: Atmosphärische Lesefläche über dem Bild (Crystal 1.5 statt 92–95-%-Wand): weicher Scrim + WCAG-AA-Kontrast + opaker Rückfall", () => {
     const w = websiteBauen(pythonFinden());
     try {
       const css = lesen(w, "assets/style.css");
+      const roh = css.match(/:root\{([\s\S]*?)\n\}/)[1];
+      const tok = { h: {}, d: {} };
+      for (const m of roh.matchAll(/--([hd])-([a-z-]+):([^;]+);/g)) tok[m[1]][m[2]] = m[3].trim();
       const regel = css.match(/\.horizont::after\{([^{}]*)\}/);
       expect(regel, "Regel .horizont::after").not.toBeNull();
       expect(regel[1]).toMatch(/content:""/);
-      expect(regel[1]).toMatch(/linear-gradient\(90deg/);
-      const anteile = (s) => [...s.matchAll(/var\(--grund\) (\d+)%/g)].map((m) => Number(m[1]));
-      expect(anteile(regel[1]).slice(0, 2).every((a) => a >= 85), "Tönung hinter der Textspalte (erste zwei Stützpunkte)").toBe(true);
-      const klein = css.match(/@media \(max-width:1023\.98px\)\{\.horizont::after\{background:color-mix\(in srgb, var\(--grund\) (\d+)%/);
-      expect(klein, "volle Tönung unter 1024 px").not.toBeNull();
-      expect(Number(klein[1])).toBeGreaterThanOrEqual(90);
-      const sub = css.match(/body:not\(\.start\) \.horizont::after\{background:color-mix\(in srgb, var\(--grund\) (\d+)%/);
-      expect(sub, "Tönung der Unterseiten").not.toBeNull();
-      expect(Number(sub[1])).toBeGreaterThanOrEqual(90);
-      expect(css, "die Unterseiten dimmen das Bild nicht über opacity (das würde die Tönung schwächen)").not.toMatch(/body:not\(\.start\) \.horizont\{[^}]*opacity/);
+      expect(regel[1]).toContain("background:var(--web-scrim)");
+      expect(css).toContain("@media (max-width:1023.98px){.horizont::after{background:var(--web-scrim-mobil)}}");
+      expect(css).toContain("body:not(.start) .horizont::after{background:var(--web-scrim-unter)}");
+      expect(css, "die Unterseiten dimmen das Bild nicht über opacity").not.toMatch(/body:not\(\.start\) \.horizont\{[^}]*opacity/);
+      /* Kein 90–95-%-Scrim mehr auf der normalen Ansicht, stattdessen Crystal-1.5-Transparenz (≤ 55 % Scrim) und opaker A11y-Rückfall. */
+      const alpha = (hex) => parseInt(hex.slice(7, 9), 16) / 255;
+      for (const [t, n] of [["h", "hell"], ["d", "dunkel"]]) {
+        const s0 = tok[t]["web-scrim"].match(/#[0-9a-f]{8}/)[0];
+        expect(alpha(s0), `${n}: web-scrim Start-Alpha`).toBeLessThanOrEqual(0.55);
+        expect(alpha(tok[t]["web-scrim-mobil"]), `${n}: web-scrim-mobil`).toBeLessThanOrEqual(0.55);
+        expect(alpha(tok[t]["web-scrim-unter"]), `${n}: web-scrim-unter`).toBeLessThanOrEqual(0.55);
+      }
+      expect(css).toMatch(/@media \(prefers-reduced-transparency:reduce\)\{[\s\S]*\.horizont::after\{background:var\(--grund\)\}/);
     } finally { rmSync(w, { recursive: true, force: true }); }
   });
 

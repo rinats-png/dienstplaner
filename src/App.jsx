@@ -19,6 +19,7 @@ import { v4AppStil } from "./v4/app-stil.js";
 import { v4AppVariablen, v4RadienVariablen } from "./v4/stil.js";
 import { V4_SCHATTEN, V4_SEITENLEISTE } from "./v4/tokens.js";
 import { Wortmarke } from "./marke.jsx";
+import { GlasSchicht } from "./crystal15/GlasSchicht.jsx";
 
 /* ==========================================================================
    FEHLERAUFFANG
@@ -1939,6 +1940,7 @@ function AppInnen() {
   const blattHinweis = nichtGespeichert ? nichtGespeichertLeiste : null;
   if (zeigeMobil) return (<BlattHinweis.Provider value={blattHinweis}>
     <div className={`sw-root c15-hintergrund${sitz.person.kontrastmodus ? " feldmodus" : ""}`}>
+      <GlasSchicht ansicht={aktiveView} feldmodus={!!sitz.person.kontrastmodus} />
       <style>{bauStyles()}</style>
       <div style={{display:"none"}}><i /><i /><i /><i /></div>
       <div>
@@ -1953,6 +1955,7 @@ function AppInnen() {
 
   return (<BlattHinweis.Provider value={blattHinweis}>
     <div className={`sw-root c15-hintergrund${dicht ? " dicht" : ""}${fokus ? " fokus" : ""}${breit && leisteZu ? " leiste-zu" : ""}${!istBetreiber && sitz.person.kontrastmodus ? " feldmodus" : ""}`}>
+      <GlasSchicht ansicht={aktiveView} feldmodus={!istBetreiber && !!sitz.person.kontrastmodus} />
       <style>{bauStyles()}</style>
       <a href="#inhalt" className="sprung">Zum Inhalt springen</a>
       <div className="huelle">

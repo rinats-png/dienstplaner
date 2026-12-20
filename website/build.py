@@ -1138,7 +1138,7 @@ seiten["index.html"] = dict(
     </div>
     <div class="hero-branchen">
       <p class="hb-titel">Ein Rechenkern, vier Branchenpakete</p>
-      <ul>{"".join(f'<li><a href="branchen.html#{p["id"]}">{p["name"]}</a><span>{p["kurz"].split(";")[0].split(",")[0]}</span></li>' for p in PAKETE)}</ul>
+      <ul>{"".join(f'<li><a href="branchen.html#{p["id"]}">{p["name"]}</a><span>{re.sub(r"\s*\([^)]*\)", "", p["kurz"].split(";")[0]).split(",")[0]}</span></li>' for p in PAKETE)}</ul>
       <p class="hb-fuss">{paket_status_kurz()}</p>
     </div>
     {plan_karte()}
@@ -3125,7 +3125,7 @@ V4_FARBEN = {
         "nacht": "#beb2f6",
     },
 }
-V4_GLAS = {"hell": "rgba(255,251,245,.83)", "dunkel": "rgba(16,27,44,.84)"}
+V4_GLAS = {"hell": "rgba(255,251,245,.78)", "dunkel": "rgba(16,27,44,.78)"}
 V4_VERLAUF = {
     "hell": {"a": "rgba(255,181,125,.18)", "b": "rgba(215,155,130,.08)", "c": "rgba(120,169,231,.12)"},
     "dunkel": {"a": "rgba(116,172,255,.12)", "b": "rgba(255,161,66,.08)", "c": "rgba(48,86,138,.20)"},
@@ -3169,17 +3169,31 @@ CRYSTAL = {
         "fruh": "#1f4e99", "spat": "#854078", "nachtm": "#6049a3", "frei": "#716459",
         "fruh-flaeche": "#dfeafb", "fruh-text": "#1f4e99", "spat-flaeche": "#f7e3f0", "spat-text": "#854078",
         "nacht-flaeche": "#e8e2fa", "nacht-text": "#6049a3",
-        "glas": "linear-gradient(138deg,#eef4ff8c,#fffcf84a 52%,#ffefe3b8)",
-        "glas-karte": "radial-gradient(ellipse 52% 64% at 92% 6%,#fffef866,transparent),linear-gradient(138deg,#eef4ff7a,#fffcf8b4 46%,#ffeee0e6)",
-        "glas-stark": "linear-gradient(138deg,#f1f6ffa8,#fffcf8d8 46%,#fff0e4ee)",
-        "kante": "#fffffff0", "kante-innen": "inset 1px 1.5px 1px #ffffff,inset 3px 3px 5px -2px #ffffffe6,inset 1.5px 1.5px 0 -0.5px #b9d3ffd9,inset -1.5px -1.5px 0 -0.5px #ffb98fd9,inset 0 0 16px #ffffff80,inset 0 -12px 20px -14px #ffa874a6",
-        "haarlinie": "#572a122e", "tiefe": "0 0 0 1px #c9a58e3d,0 1px 2px #69320e14,0 6px 14px -4px #95462026,0 22px 44px -12px #95462033",
-        "rand-1": "#ffffffe6", "rand-2": "#ffffff00", "rand-3": "#ffc9a4b3", "rand-4": "#ffffffe6",
-        "glanz-a": "#8fc2ff4d", "glanz-c": "#ffa66a52",
+        "glas": "linear-gradient(138deg,#eef4ff5c,#fffcf84c 52%,#ffece0a6)",
+        "glas-karte": "radial-gradient(ellipse 52% 64% at 92% 6%,#fffef85c,transparent),linear-gradient(138deg,#eef4ff66,#fffcf899 46%,#ffede0cf)",
+        "glas-stark": "linear-gradient(138deg,#f1f6ff8f,#fffcf8c7 46%,#fff0e4e8)",
+        "kante": "#fffdf5c7", "kante-innen": "inset 0 1px 0 #ffffffd9,inset 1px 1.5px 2px #ffffffb8,inset 1px 1.5px 3px -1px #b9d3ff4d,inset -1px -1px 2px -1px #ffb98f38,inset 0 0 12px #ffffff38,inset 0 -6px 14px -10px #ffa87429",
+        "haarlinie": "#572a122e", "tiefe": "0 0 0 1px #8e512914,0 1px 2px #5c37191a,0 8px 20px -4px #6233151c,0 20px 40px -12px #62331520",
+        "rand-1": "#ffffffc9", "rand-2": "#ffffff00", "rand-3": "#ffc9a44d", "rand-4": "#ffffff8c",
+        "glanz-a": "#8fc2ff48", "glanz-c": "#ffa66a4d",
         "knopf": "linear-gradient(154deg,#ab471f,#822f0f 61%,#60230f)", "knopf-text": "#fffaf6",
         "knopf-schatten": "inset 0 1px 1px #ffffff55,0 5px 14px #95462038",
-        "himmel": "linear-gradient(180deg,#f9e1d0 0%,#f6e6da 55%,#f0ece5 100%)",
-        "bild": "radial-gradient(ellipse 48% 58% at 86% 20%,#ffd6b894,transparent 72%),radial-gradient(ellipse 44% 52% at 70% 78%,#cbd9ee88,transparent 74%),radial-gradient(ellipse 72% 44% at 94% 98%,#f4c9ae78,transparent 70%),linear-gradient(158deg,#e1e6f4 0%,#f8eae1 52%,#f0ece5 100%)",
+        "himmel": "linear-gradient(168deg,#dfe4ee 0%,#f3e8e1 36%,#f8ece4 68%,#f0ece5 100%)",
+        "bild": "radial-gradient(ellipse 38% 46% at 24% 18%,#fff9efd9,transparent 70%),radial-gradient(ellipse 46% 52% at 80% 24%,#ffaa7666,transparent 68%),radial-gradient(ellipse 52% 48% at 94% 66%,#ee956452,transparent 70%),radial-gradient(ellipse 36% 44% at 8% 72%,#c9daf266,transparent 72%),radial-gradient(ellipse 140% 58% at 18% 114%,#fbe0cf75 0 60%,#ffffff94 60.4%,#ffffff00 63%),radial-gradient(ellipse 98% 60% at 96% 100%,#f5cfb652 0 58%,#ffffff7a 58.4%,#ffffff00 61%),linear-gradient(132deg,#dfe4ee 0%,#f8ece4 52%,#f9e6d6 100%)",
+        "web-glas-karte": "linear-gradient(136deg,#fffefa69 0%,#fff9f047 48%,#ffefe366 100%)",
+        "web-glas-stark": "linear-gradient(138deg,#fffefb99 0%,#fffaf275 48%,#fff1e594 100%)",
+        "web-glas-kopf": "linear-gradient(180deg,#fff9f0b8,#fffcf459)",
+        "web-kante": "#fffffff2",
+        "web-kante-innen": "inset 0 1px 2px #ffffffd9,inset 1px 0 1px #ffffff8c,inset 0 -1px 2px #a460361f",
+        "web-tiefe": "0 2px 6px #58280814,0 14px 34px -10px #60311a26",
+        "web-feld": "#fffbf5c9",
+        "web-scrim": "linear-gradient(90deg,#f0ece57a 0%,#f0ece54d 42%,#f0ece51f 74%,#f0ece500 100%)",
+        "web-scrim-mobil": "#f0ece57a",
+        "web-scrim-unter": "#f0ece57a",
+        "web-hinweis": "#fff4d98c",
+        "web-hinweis-rand": "#9a73222b",
+        "web-glanz-licht": "#ffffff59",
+        "web-glanz-warm": "#ffb4822e",
         "marke-kante": "transparent",
     },
     # Midnight Amber: Werte aus src/v4/tokens.js (V4_FARBEN.dunkel, V4_CRYSTAL.dunkel), Amber nur Marke und Interaktion.
@@ -3194,17 +3208,31 @@ CRYSTAL = {
         "fruh": "#a2c3f6", "spat": "#f08cc4", "nachtm": "#beb2f6", "frei": "#adbed4",
         "fruh-flaeche": "#16243a", "fruh-text": "#a2c3f6", "spat-flaeche": "#3a1b31", "spat-text": "#f08cc4",
         "nacht-flaeche": "#231e3c", "nacht-text": "#beb2f6",
-        "glas": "linear-gradient(142deg,#1d3047bc,#0b142370 48%,#182b42b8)",
-        "glas-karte": "radial-gradient(ellipse 54% 46% at 1% 0%,#9ccdff22,transparent),linear-gradient(142deg,#1d3047a0,#0b1423cc 46%,#182b42e6)",
-        "glas-stark": "linear-gradient(142deg,#1d3047a8,#0b1423e0 46%,#182b42f0)",
-        "kante": "#d5e6ff7a", "kante-innen": "inset 1px 1.5px 1px #e4f0ffa6,inset 3px 3px 5px -2px #cde7ff66,inset 1.5px 1.5px 0 -0.5px #8fb8ff8c,inset -1.5px -1.5px 0 -0.5px #ffb86799,inset 0 0 18px #94bcff26,inset 0 -14px 22px -16px #ffb86752",
-        "haarlinie": "#d5e6ff47", "tiefe": "0 2px 4px #01061359,0 12px 26px -6px #00081766,0 28px 54px -14px #00040d80",
-        "rand-1": "#e4f0ffa6", "rand-2": "#cde7ff00", "rand-3": "#ffb867a6", "rand-4": "#cde7ff80",
-        "glanz-a": "#cde7ff26", "glanz-c": "#ff974b3d",
+        "glas": "linear-gradient(142deg,#1424388a,#080f1c73 48%,#112036cf)",
+        "glas-karte": "radial-gradient(ellipse 54% 46% at 1% 0%,#9ccdff1c,transparent),linear-gradient(142deg,#14243885,#080f1cbf 46%,#112036e0)",
+        "glas-stark": "linear-gradient(142deg,#14243899,#080f1cd6 46%,#112036ed)",
+        "kante": "#d5e6ff2e", "kante-innen": "inset 0 1px 0 #dcebff5c,inset 1px 1.5px 2px #cde7ff42,inset 1px 1.5px 3px -1px #8fb8ff2e,inset -1px -1px 2px -1px #ffb86724,inset 0 0 12px #94bcff14,inset 0 -8px 16px -12px #ffb8671c",
+        "haarlinie": "#d5e6ff47", "tiefe": "0 2px 4px #01061342,0 12px 24px -6px #0008174f,0 24px 48px -14px #00040d66",
+        "rand-1": "#e4f0ff59", "rand-2": "#cde7ff00", "rand-3": "#ffb8674f", "rand-4": "#cde7ff38",
+        "glanz-a": "#cde7ff26", "glanz-c": "#ff974b3a",
         "knopf": "radial-gradient(ellipse 44% 55% at 9% 123%,#ffb86784,transparent),linear-gradient(158deg,#544039,#253044 38%,#0b111d 72%,#35445c)",
         "knopf-text": "#fffaf1", "knopf-schatten": "inset 1px 1.5px 2px #dceaff95,inset -1px -1px 2px #ffcd937d,0 3px 9px #00072059",
-        "himmel": "linear-gradient(180deg,#0a1a38 0%,#0b1426 55%,#060b13 100%)",
-        "bild": "radial-gradient(ellipse 44% 54% at 88% 22%,#f7894945,transparent 72%),radial-gradient(ellipse 50% 54% at 68% 82%,#37548c78,transparent 74%),radial-gradient(ellipse 64% 40% at 24% 12%,#29395499,transparent 72%),linear-gradient(152deg,#111d31 0%,#0b1426 52%,#060b13 100%)",
+        "himmel": "linear-gradient(180deg,#050910 0%,#0b1526 58%,#060b13 100%)",
+        "bild": "radial-gradient(ellipse 46% 38% at 56% 6%,#274464c2,transparent 72%),radial-gradient(ellipse 56% 34% at 88% 62%,#213d5fb8,transparent 72%),radial-gradient(ellipse 48% 28% at 22% 46%,#1c35538c,transparent 72%),radial-gradient(ellipse 46% 36% at 10% 96%,#9b5429a0,transparent 72%),radial-gradient(ellipse 26% 16% at 42% 14%,#6946334a,transparent 72%),linear-gradient(155deg,#07101f 0%,#050910 56%,#0b1423 100%)",
+        "web-glas-karte": "linear-gradient(142deg,#1d304754 0%,#0c142282 52%,#1c2e4666 100%)",
+        "web-glas-stark": "linear-gradient(142deg,#1d304775 0%,#0c1422a8 52%,#18293f94 100%)",
+        "web-glas-kopf": "linear-gradient(180deg,#101824bd,#0c142266)",
+        "web-kante": "#d5e6ff42",
+        "web-kante-innen": "inset 1px 1px 1.5px #cde7ff4d,inset -1px -1px 1px #b6d2fb26,inset 0 -8px 18px -12px #ff9b4b24",
+        "web-tiefe": "0 3px 6px #01061342,0 16px 38px -12px #00081766",
+        "web-feld": "#1420328a",
+        "web-scrim": "linear-gradient(90deg,#060b136b 0%,#060b1340 42%,#060b131a 74%,#060b1300 100%)",
+        "web-scrim-mobil": "#060b134d",
+        "web-scrim-unter": "#060b1359",
+        "web-hinweis": "#2f261280",
+        "web-hinweis-rand": "#ffd88c2e",
+        "web-glanz-licht": "#cde7ff1f",
+        "web-glanz-warm": "#ff974b24",
         "marke-kante": "#adbed4",
     },
 }
@@ -3247,7 +3275,9 @@ def css_bauen():
     css = kontakt_css(css)
     # Kommentare sind Quelltext-Dokumentation; die Auslieferung bleibt klein (Grenze website-leistung).
     css = re.sub(r"/\*.*?\*/", "", css, flags=re.S)
-    return re.sub(r"\n{2,}", "\n", css)
+    css = re.sub(r"\n{2,}", "\n", css)
+    css = re.sub(r"\n[ \t]+", "\n", css)
+    return "\n".join(l if (":focus-visible" in l or "animation:none!important" in l) else re.sub(r"; ", ";", l) for l in css.split("\n"))
 
 
 JS = """/* CENTRIC — Website. Ohne Abhängigkeiten, ohne Tracking. */
