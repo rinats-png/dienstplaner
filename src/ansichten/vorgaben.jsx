@@ -147,8 +147,8 @@ export function Formular({ m, start, onSpeichern, onAbbruch }) {
             <div style={{ display: "grid", gap: 8 }}>
               {zeitraeume.map((z, i) => (
                 <div key={i} style={{ display: "flex", gap: 8, flexWrap: "wrap", alignItems: "center" }}>
-                  <Inp type="date" aria-label="Ausnahmezeitraum von" value={z.von || ""} onChange={(e) => zeitraumSetzen(i, "von", e.target.value)} />
-                  <Inp type="date" aria-label="Ausnahmezeitraum bis" value={z.bis || ""} onChange={(e) => zeitraumSetzen(i, "bis", e.target.value)} />
+                  <Inp type="date" aria-label="Ausnahmezeitraum von" value={(z && z.von) || ""} onChange={(e) => zeitraumSetzen(i, "von", e.target.value)} />
+                  <Inp type="date" aria-label="Ausnahmezeitraum bis" value={(z && z.bis) || ""} onChange={(e) => zeitraumSetzen(i, "bis", e.target.value)} />
                   <Btn size="sm" onClick={() => setz("ausnahmen", { ...v.ausnahmen, zeitraeume: zeitraeume.filter((_, j) => j !== i) })}>Entfernen</Btn>
                 </div>))}
               {zeitraeume.length < VORGABEN_GRENZEN_FELD.zeitraeume

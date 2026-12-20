@@ -125,7 +125,7 @@ export function pruefen(m, von, bis) {
           let hatAbw = false;
           for (let ai = 0; ai < pAbs.length; ai++) {
             const a = pAbs[ai];
-            if (a.von <= ende && a.bis >= start) { hatAbw = true; break; }
+            if (a && a.von <= ende && a.bis >= start) { hatAbw = true; break; }
           }
           if (!hatAbw) continue;
         }

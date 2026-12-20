@@ -16,8 +16,8 @@ export const NUR_BEI_LEITUNG = "Der Betrieb führt Resturlaub und Fristen: Fäll
 export function ResturlaubBand({ anzahl, onVerschicken }) {
   if (!anzahl) return null;
   return (
-    <Card className="c15f-hinweis-kompakt" style={{ padding: 12, marginBottom: 16, background: C.accentLight, display: "flex", gap: 12, alignItems: "center", flexWrap: "wrap" }}>
-      <div style={{ flex: 1, minWidth: 220, fontSize: 13.5, lineHeight: 1.45 }}>
+    <Card className="c15f-hinweis-kompakt" style={{ padding: "6px 12px", marginBottom: 10, background: C.accentLight, display: "flex", gap: 8, alignItems: "center" }}>
+      <div className="c15f-hinweis-titel" style={{ flex: "1 1 0", minWidth: 0, fontSize: 12.5, lineHeight: 1.3 }}>
         <strong>{anzahl} {anzahl === 1 ? "Hinweis" : "Hinweise"} zum Resturlaub fällig.</strong>
         <details className="c15f-hinweis-details">
           <summary>Details</summary>

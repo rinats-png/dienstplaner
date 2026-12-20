@@ -105,7 +105,11 @@ const PERSONEN_SPEICHER = new Set(["soll", "ist", "istz", "nt", "kja", "kto", "n
 export function absIdx(m) {
   const c = cache(m); if (c.abs) return c.abs;
   const x = new Map();
-  for (const a of m.abwesenheiten) { if (!x.has(a.personId)) x.set(a.personId, []); x.get(a.personId).push(a); }
+  for (const a of (Array.isArray(m && m.abwesenheiten) ? m.abwesenheiten : [])) {
+    if (!a) continue;
+    if (!x.has(a.personId)) x.set(a.personId, []);
+    x.get(a.personId).push(a);
+  }
   c.abs = x; return x;
 }
 /* einheitAm und imDienst: server/lib/fachpruefung.mjs (WP-22). */
@@ -115,7 +119,7 @@ export const aktiveImZeitraum = (m, von, bis) => memo(m, `aktz|${von}|${bis}`, (
 export function abwesenheitAm(m, pid, d) {
   const l = absIdx(m).get(pid); if (!l) return null;
   let best = null;
-  for (const a of l) if (a.von <= d && a.bis >= d && (!best || abwArt(a.art).rang > abwArt(best.art).rang)) best = a;
+  for (const a of l) if (a && a.von <= d && a.bis >= d && (!best || abwArt(a.art).rang > abwArt(best.art).rang)) best = a;
   return best;
 }
 /* versatzTageVon, zyklusLaenge und einheitDienst (Schichtfolge einer Einheit)

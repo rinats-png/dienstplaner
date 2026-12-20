@@ -66,9 +66,10 @@ export function Standorte({ sitz, akt }) {
         eigenes Bundesland und damit eigene Feiertage.
         {preiseSichtbar && (<>{" "}Anlegen kostet nichts —
         {" "}{zahl(p.stufe.standorteInklusive)} der größten Standorte sind in der
-        Stufe {p.stufe.name} enthalten, unabhängig von ihrer Größe. Ein
-        zusätzlicher, kleinerer Standort kostet erst ab {zahl(STANDORT_BAENDER[0].bis + 1)} Personen —
-        siehe die Aufstellung unten.</>)}
+        Stufe {p.stufe.name} enthalten, unabhängig von ihrer Größe.
+        {STANDORT_BAENDER.length > 0 && STANDORT_BAENDER[0] && Number.isFinite(STANDORT_BAENDER[0].bis)
+          ? ` Ein zusätzlicher, kleinerer Standort kostet erst ab ${zahl(STANDORT_BAENDER[0].bis + 1)} Personen — siehe die Aufstellung unten.`
+          : " Zusätzliche Standorte richten sich nach der aktuellen Preisstufe — siehe die Aufstellung unten."}</>)}
       </div>
 
       <div style={{ padding: 22, display: "grid", gap: 10 }}>

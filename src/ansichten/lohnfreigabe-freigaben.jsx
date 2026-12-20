@@ -187,16 +187,16 @@ function Laufzeit({ l }) {
   if (!l || !l.abschnitt) return null;
   return (
     <div data-laufzeit="" style={{ fontSize: 13.5, lineHeight: 1.55, display: "grid", gap: 4 }}>
-      <div>Laufzeit: {l.abschnitt.art === "jahr" ? "Jahr im Voraus" : "monatlich"}, {l.abschnitt.von} bis {l.abschnitt.bis}
+      <div>Laufzeit: {l.abschnitt.art === "jahr" ? "Jahr im Voraus" : "monatlich"}, {l.abschnitt.von || "—"} bis {l.abschnitt.bis || "—"}
         {l.abschnitt.jahresbindungAbgelaufen ? " (Vorausjahr abgelaufen, keine neue Jahresbindung)" : ""}</div>
-      <div>{l.kuendigung.ok ? `Kündigung heute: frühestens zum ${l.kuendigung.wirksamZum}.` : l.kuendigung.grund}</div>
+      {l.kuendigung && <div>{l.kuendigung.ok ? `Kündigung heute: frühestens zum ${l.kuendigung.wirksamZum}.` : l.kuendigung.grund}</div>}
       <div style={{ color: C.dim }}>{l.hinweis}</div>
     </div>);
 }
 
 /** Nr. 70: Termine nach dem Vertragsende (nur Anzeige). */
 function Fristen({ f }) {
-  if (!f) return null;
+  if (!f || !Array.isArray(f.termine)) return null;
   return (
     <div data-fristen="" style={{ fontSize: 13.5, lineHeight: 1.55, display: "grid", gap: 4 }}>
       <div>Nach Vertragsende (Tag 0 = Vertragsende)</div>
@@ -336,8 +336,8 @@ export function SelbstbuchungKarte({ vorgabe } = {}) {
           ? `${stand.intelligence.name}, Kontingent ${stand.intelligence.credits} Credits (davon Zusatz ${stand.intelligence.zusatzCredits}).`
           : "Keine Intelligence gebucht."}{pakete.length ? ` Branchenpakete: ${pakete.join(", ")}.` : ""}{gekuendigtePakete.length ? ` Gekündigte Branchenpakete: ${gekuendigtePakete.map((id) => {
           const k = kuendigungEintrag(id);
-          return `${PAKET_NAMEN[id] || id} (gekündigt zum ${k.zum}, aktiv bis ${k.bis})`;
-        }).join(", ")}.` : ""}</div>
+          return k ? `${PAKET_NAMEN[id] || id} (gekündigt zum ${k.zum || "—"}, aktiv bis ${k.bis || "—"})` : null;
+        }).filter(Boolean).join(", ")}.` : ""}</div>
         <ul aria-label="Buchungsmöglichkeiten" style={{ margin: 0, padding: 0, listStyle: "none", display: "grid", gap: 8 }}>
           {daten.optionen.map((o) => <li key={`${o.bereich}:${o.zu}:${o.aktion || ""}`} style={{ display: "flex", gap: 10, flexWrap: "wrap", alignItems: "center", justifyContent: "space-between" }}>
             <span>{o.name}{o.grund ? <span style={{ display: "block", color: C.dim }}>{o.grund}</span> : null}</span>

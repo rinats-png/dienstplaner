@@ -69,7 +69,7 @@ export function TourLeiste({ sitz, akt, gehZu }) {
   if (ohnePersonenbezug(sitz) && !(p.tour || {}).offen) return null;
 
   const kapitel = tourKapitel(tour, rolleId, st.gesehen);
-  const jetzt = kapitel.find((k) => st.idx >= k.von && st.idx <= k.bis) || kapitel[0];
+  const jetzt = kapitel.find((k) => k && st.idx >= k.von && st.idx <= k.bis) || kapitel[0];
   const imKapitel = jetzt ? st.idx - jetzt.von + 1 : 1;
   /* Steht der nächste Schritt in einem anderen Kapitel? Dann ist hier ein
      natürlicher Halt — und der gehört angeboten, statt stillschweigend
