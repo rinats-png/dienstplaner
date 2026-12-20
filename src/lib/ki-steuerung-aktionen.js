@@ -52,19 +52,23 @@ export function kiSteuerungBestaetigt(absicht, stand) {
 export function kiSteuerungAktionen(k) {
   const { melde, ref, upd } = k;
   const mitServerstand = (d, id, serverStand) => ({ ...d, mandanten: d.mandanten.map((m) => (m.id === id ? mitSteuerung(m, () => serverStand || {}) : m)) });
+  /* Überlappende Klicks (etwa Frage -> Pause aufheben -> Hauptschalter): eine ältere Rücklesung darf eine neuere
+     Absicht nicht mit einem älteren Serverstand überschreiben (analog W31-B1 in planer-aktionen.js). */
+  let folge = 0;
   return {
     /* Nicht „geändert“, bevor der Server es bestätigt hat: Nach dem Speichern wird der Stand zurückgelesen und mit der Absicht
        verglichen. Wirkt die Absicht nicht (Recht fehlt, Stempel veraltet), steht das sichtbar da und die Oberfläche zeigt den Stand des Servers. */
     setzeKiSteuerung: (absicht) => {
       const s = ref && ref.current;
       if (!s || !s.session || !s.mandanten || !absicht || typeof absicht !== "object") return;
+      const meine = ++folge;
       const id = s.session.mandantId;
       const neu = (d) => ({ ...d, mandanten: d.mandanten.map((m) => (m.id === id ? mitSteuerung(m, (st) => kiAbsichtAnwenden(st, absicht)) : m)) });
       /* Absage des Servers (etwa: erst die Vertretungsfrage beantworten): die vorläufige Absicht zurücknehmen. Sonst bliebe sie im Arbeitsstand und
          ein späterer, unabhängiger Klick schriebe sie doch noch mit (Browserprobe 18.12.2026: Einschalten ohne Antwort, dann „Nein“ schaltete ein). */
       const m0 = s.mandanten.find((m) => m.id === id);
       const vorher = m0 && m0.einstellungen && m0.einstellungen.kiSteuerung && typeof m0.einstellungen.kiSteuerung === "object" ? m0.einstellungen.kiSteuerung : null;
-      const zurueck = () => upd((d) => mitServerstand(d, id, vorher));
+      const zurueck = () => { if (meine === folge) upd((d) => mitServerstand(d, id, vorher)); };
       upd((d) => neu(d));
       const pruefen = async () => {
         let stand = null, gelesen = false;
@@ -74,6 +78,7 @@ export function kiSteuerungAktionen(k) {
           stand = m && m.einstellungen ? m.einstellungen.kiSteuerung || null : null;
           gelesen = true;
         } catch { gelesen = false; }
+        if (meine !== folge) return;
         /* Bestätigt: Die Oberfläche zeigt von da an den Stand des Servers. Der vorläufige Stand trägt weder Zeit noch Person, und
            ohne diese Angaben liest ihn die Steuerung nicht (kiSteuerungLesen: stempelOk) — die Karte zeigte sonst „aus“ und
            „noch nicht beantwortet“, obwohl der Server die Änderung übernommen hat (Befund der Browserprobe 17.12.2026). */
@@ -92,6 +97,7 @@ export function kiSteuerungAktionen(k) {
     setzeKiPause: (aktiv) => {
       const s = ref && ref.current;
       if (!s || !s.session || !s.mandanten) return;
+      const meine = ++folge;
       const id = s.session.mandantId;
       const sollAktiv = !!aktiv;
       const absicht = { pause: { aktiv: sollAktiv } };
@@ -99,7 +105,7 @@ export function kiSteuerungAktionen(k) {
         ? mitSteuerung(m, (st) => ({ ...st, pause: { ...(st.pause || {}), aktiv: sollAktiv } })) : m)) });
       const m0 = s.mandanten.find((m) => m.id === id);
       const vorher = m0 && m0.einstellungen && m0.einstellungen.kiSteuerung && typeof m0.einstellungen.kiSteuerung === "object" ? m0.einstellungen.kiSteuerung : null;
-      const zurueck = () => upd((d) => mitServerstand(d, id, vorher));
+      const zurueck = () => { if (meine === folge) upd((d) => mitServerstand(d, id, vorher)); };
       upd((d) => neu(d));
       const pruefen = async () => {
         let stand = null, gelesen = false;
@@ -110,6 +116,7 @@ export function kiSteuerungAktionen(k) {
           stand = m && m.einstellungen ? m.einstellungen.kiSteuerung || null : null;
           gelesen = true;
         } catch { gelesen = false; }
+        if (meine !== folge) return;
         if (gelesen && kiSteuerungBestaetigt(absicht, stand)) {
           if (stand) upd((d) => mitServerstand(d, id, stand));
           melde(sollAktiv ? "Intelligence ist pausiert." : "Die Pause wurde aufgehoben.");

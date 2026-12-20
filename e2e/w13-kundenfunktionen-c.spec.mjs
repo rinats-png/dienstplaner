@@ -31,10 +31,14 @@ async function neueHerkunft(page) {
   await page.context().setExtraHTTPHeaders({ "x-forwarded-for": `10.130.1.${ipNr}` });
 }
 
-async function tourWeg(page) {
-  const tour = page.getByRole("dialog", { name: "Geführte Tour" });
+async function tourWeg(page, wartenMs = 0) {
+  const tour = page.getByRole("dialog", { name: /^Geführte Tour/ });
+  if (wartenMs > 0 && !(await tour.count())) {
+    await tour.first().waitFor({ state: "visible", timeout: wartenMs }).catch(() => {});
+  }
   if (await tour.count()) {
-    await tour.getByRole("button", { name: "Später fortsetzen" }).click().catch(() => {});
+    const knopf = tour.first().getByRole("button", { name: /^(Später fortsetzen|Für heute genug|Tour schließen)$/ }).first();
+    await knopf.click().catch(() => {});
     await expect(tour).toBeHidden({ timeout: 5_000 }).catch(() => {});
     await page.waitForLoadState("networkidle", { timeout: 15_000 }).catch(() => {});
   }
@@ -66,7 +70,7 @@ async function anmeldenMitCode(page, code, schluesselFuer2FA = null) {
   }
   await page.waitForSelector(".kopfleiste, .m-tabs, .tc-kopf", { timeout: 30_000 });
   await page.waitForLoadState("networkidle", { timeout: 15_000 }).catch(() => {});
-  await tourWeg(page);
+  await tourWeg(page, 2_000);
 }
 
 async function anmelden(page, schluessel) {
@@ -512,7 +516,6 @@ test("10. zeitmodell-2, bestand-strom (>1 MB chunked) & hilfe (Handbuch/Ablauf)"
 test("11. loeschweg: kontrollierter Teillöschlauf (nur plan) & Löschprotokoll aktualisiert", async ({ browser }) => {
   const cx = await browser.newContext({ viewport: { width: 1280, height: 900 } });
   const page = await cx.newPage();
-  page.on("dialog", (d) => d.accept().catch(() => {}));
   await anmelden(page, "l10");
   await geheZu(page, "Verwaltung", "Datenschutz");
   const feldset = page.getByRole("group", { name: "Kategorien des Löschlaufs" });
@@ -523,6 +526,10 @@ test("11. loeschweg: kontrollierter Teillöschlauf (nur plan) & Löschprotokoll 
   const llAntworten = [];
   page.on("response", (r) => { if (r.url().includes("/api/loeschlauf") && r.request().method() === "POST") llAntworten.push(r.status()); });
   await page.getByRole("button", { name: "Löschlauf ausführen" }).click();
+  // Seit e271c0118 nutzt datenschutz.jsx ein Crystal-<Fenster> statt window.confirm().
+  const dlg = page.getByRole("dialog", { name: "Löschlauf bestätigen" });
+  await expect(dlg).toBeVisible({ timeout: 15_000 });
+  await dlg.getByRole("button", { name: "Löschlauf ausführen" }).click();
   await expect.poll(() => llAntworten.length, { timeout: 15_000 }).toBeGreaterThanOrEqual(2);
   expect(llAntworten[0]).toBe(200);
   expect(llAntworten[1]).toBe(200);

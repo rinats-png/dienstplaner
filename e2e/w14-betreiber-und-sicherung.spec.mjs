@@ -117,10 +117,15 @@ async function geheZu(page, name) {
   await page.waitForTimeout(300);
 }
 
-async function warteSpeichern(page, aktion) {
+async function warteSpeichern(page, aktion, enthaelt = null) {
   const resP = page.waitForResponse(
-    (r) => (r.url().includes("/api/bestand/teile") && r.request().method() === "POST")
-      || (r.url().includes("/api/bestand") && ["PUT", "PATCH"].includes(r.request().method())),
+    (r) => {
+      const okWeg = (r.url().includes("/api/bestand/teile") && r.request().method() === "POST")
+        || (r.url().includes("/api/bestand") && ["PUT", "PATCH"].includes(r.request().method()));
+      if (!okWeg) return false;
+      if (enthaelt && !(r.request().postData() || "").includes(enthaelt)) return false;
+      return true;
+    },
     { timeout: 20_000 },
   );
   await aktion();
@@ -379,7 +384,7 @@ test("4. bt-adressen: Adressänderung im Kundenraum auslösen & in Betreiberkons
   await warteSpeichern(page, async () => {
     await mailFeld.fill("neu-w14@example.invalid");
     await page.getByRole("button", { name: "Übernehmen" }).click();
-  });
+  }, "neu-w14@example.invalid");
   await page.reload({ waitUntil: "load" });
   await page.waitForSelector(".kopfleiste, .m-tabs, .tc-kopf", { timeout: 30_000 });
   await geheZu(page, "Einstellungen");
@@ -439,11 +444,11 @@ test("6. bt-tarife: Tarife nur lesbar & Tarifwechsel mit 2FA + Kundenzustimmung 
   await anmelden(page, "btTarif");
   await geheZu(page, "Tarife");
   await expect(page.getByRole("heading", { name: "Tarife" })).toBeVisible();
-  await expect(page.getByText(/Preisversion 2026-12-11/)).toBeVisible();
+  await expect(page.getByText(/Preisversion 2026-12-19/)).toBeVisible();
   await expect(page.getByText("Basis", { exact: true }).first()).toBeVisible();
   await expect(page.getByText("Business", { exact: true }).first()).toBeVisible();
   await expect(page.getByText("Enterprise", { exact: true }).first()).toBeVisible();
-  await expect(page.getByText("Zusatz-Planer und Standortzuschlag")).toBeVisible();
+  await expect(page.getByText("Zusatz-Planer, Standorte & Konditionen")).toBeVisible();
 
   // Tarifwechsel mit Zustimmung & 2FA in Mandantenliste durchführen.
   await geheZu(page, "Mandanten");
@@ -480,21 +485,21 @@ test("7. bt-rechner: Mandantenrechner bedienen & Berechnungsergebnis prüfen", a
   await geheZu(page, "Rechner");
   await expect(page.getByRole("heading", { name: "Mandantenrechner" })).toBeVisible();
 
-  // Ausgangswert für Basis (69 €) prüfen, dann Stufe wechseln & Zusatzstandorte hinzufügen.
+  // Ausgangswert für Basis (79 €, Preisversion 2026-12-19) prüfen, dann Stufe wechseln & Zusatzstandorte hinzufügen.
   const basisKarte = page.locator(".karte").filter({ hasText: "Basis" }).filter({ hasText: "je Monat, netto" }).first();
-  await expect(basisKarte).toContainText("69");
+  await expect(basisKarte).toContainText("79");
 
   await page.getByRole("tab", { name: "Enterprise" }).click();
   await page.getByText("Standorte einzeln angeben").click();
   const addBtn = page.getByRole("button", { name: "Standort hinzufügen" });
   await addBtn.click();
   await addBtn.click();
-  // 3 Standorte: für Basis (1 inkl.) müssen 2 zuschlagspflichtige Standorte erscheinen; 2 x 15 Personen -> prüfe Veränderung.
+  // 3 Standorte: in Preisversion 2026-12-19 gibt es keine zusätzlichen Standortpauschalen innerhalb der Standardtarife (standortStaffel: []).
   await page.getByLabel("Personen an Standort 2").fill("30");
   await page.getByLabel("Personen an Standort 3").fill("60");
-  await expect(basisKarte).toContainText("2 zuschlagspflichtige Standorte");
+  await expect(basisKarte).toContainText("0 zuschlagspflichtige Standorte");
   const entKarte = page.locator(".karte").filter({ hasText: "Enterprise" }).filter({ hasText: "je Monat, netto" }).first();
-  await expect(entKarte).toContainText("299");
+  await expect(entKarte).toContainText("379");
   await expect(entKarte).toContainText("0 zuschlagspflichtige Standorte");
   pruefeFehler();
 });
@@ -515,11 +520,12 @@ test("8. bt-pakete: Pilotbetrieb + Sicherheitspaket zuweisen, nach Reload prüfe
   });
   await expect(page.getByText(/Aktiv seit/)).toBeVisible();
 
-  // Paket „Sicherheit“ im Pilotbetrieb aktivieren.
+  // Paket „Sicherheit“ im Pilotbetrieb aktivieren (Zustand 5: pakete.jsx zeigt „Pilot – freigeschaltet, nicht berechnet.“).
+  const sicherheitKarte = page.locator(".karte").filter({ hasText: "Sicherheitsdienst" }).filter({ hasText: /\/Monat/ }).first();
   await warteSpeichern(page, async () => {
     await page.getByRole("switch", { name: "Paket Sicherheit" }).or(page.getByLabel("Paket Sicherheit")).first().click();
   });
-  await expect(page.getByText(/Im Pilot gebucht/)).toBeVisible();
+  await expect(sicherheitKarte).toContainText("Pilot – freigeschaltet, nicht berechnet.");
 
   // Nach Reload in Betreiberkonsole verifizieren.
   await page.reload({ waitUntil: "load" });
@@ -527,7 +533,7 @@ test("8. bt-pakete: Pilotbetrieb + Sicherheitspaket zuweisen, nach Reload prüfe
   await geheZu(page, "Pakete");
   await page.getByRole("button", { name: "W14 Testmandant Pilot" }).click();
   await expect(page.getByText(/Aktiv seit/)).toBeVisible();
-  await expect(page.getByText(/Im Pilot gebucht/)).toBeVisible();
+  await expect(page.locator(".karte").filter({ hasText: "Sicherheitsdienst" }).filter({ hasText: /\/Monat/ }).first()).toContainText("Pilot – freigeschaltet, nicht berechnet.");
 
   // Im Kundenraum (lb1, m-b) prüfen, dass das zugewiesene Pilot-Modul erscheint.
   await page.evaluate(() => { window.localStorage.clear(); window.sessionStorage.clear(); });

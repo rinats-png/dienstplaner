@@ -105,4 +105,25 @@ describe("KI-Steuerung: setzeKiPause mit Rollback und Rückleseprüfung (FB4-12)
     expect(zweiter.meldungen[0][1]).toBeNull();
     expect(zweiter.ref.current.mandanten[0].einstellungen.kiSteuerung).toEqual(alt);
   });
+  it("überlappende Klicks: ältere Rücklesung überschreibt neuere Absicht nicht", async () => {
+    const callbacks = [];
+    SPM.schreib = (_b, opt) => callbacks.push(opt);
+    const leser = [];
+    SPM.liesZumVergleich = () => new Promise((resolve) => leser.push(resolve));
+    const { ref, meldungen, akt } = aufbau(null);
+    akt.setzeKiSteuerung({ betriebsratFrage: { antwort: "ja" } });
+    akt.setzeKiSteuerung({ betrieb: { an: true } });
+    callbacks[0].onGespeichert();
+    callbacks[1].onGespeichert();
+    const stand1 = { betriebsratFrage: { antwort: "ja", am: "2026-12-20T12:00:00.000Z", vonRolle: "leitung" } };
+    const stand2 = { ...stand1, betrieb: { an: true, am: "2026-12-20T12:00:01.000Z", vonRolle: "leitung" } };
+    leser[0]({ mandanten: [{ id: "m1", einstellungen: { kiSteuerung: stand1 } }] });
+    await Promise.resolve();
+    await Promise.resolve();
+    // Neuere Absicht darf durch ältere Rücklesung nicht verloren gehen.
+    expect(ref.current.mandanten[0].einstellungen.kiSteuerung.betrieb).toEqual({ an: true });
+    leser[1]({ mandanten: [{ id: "m1", einstellungen: { kiSteuerung: stand2 } }] });
+    await vi.waitFor(() => expect(meldungen).toHaveLength(1));
+    expect(ref.current.mandanten[0].einstellungen.kiSteuerung).toEqual(stand2);
+  });
 });
