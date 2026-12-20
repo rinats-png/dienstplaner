@@ -34,8 +34,8 @@
 import { synchron, vereinigtSchritte } from "./nachgeben.mjs";
 import { einheitAm, imDienst, einheitDienst, teilzeitDienst, landFuerEinheit, nachtAnteil, nachtschwelle, eintrittFehlt,
   planDienst, schichtmodellWirkungAm, imSchichtdienstAm } from "./fachpruefung.mjs";
-import { between, dow, addDays, toMin, fenster, uhrversatz, dim_, pad, dauerAm } from "./regelwerk.mjs";
-import { zweiterAbschnittLage, ohneZeiten } from "./schutzpruefung.mjs";
+import { between, dow, addDays, toMin, fenster, uhrsprung, uhrversatz, dim_, pad, dauerAm } from "./regelwerk.mjs";
+import { zweiterAbschnittLage, ohneZeiten, nachtFenster, nachtAnteilMinuten } from "./schutzpruefung.mjs";
 import { gewertet, abwHoechste, abwBezahlt, LOHNARTEN_STD, RECHEN_STAND } from "./lohnrechnung.mjs";
 import { zeitpunktAusWanduhr } from "./betriebszeit.mjs";
 import { feiertag } from "./feiertage.mjs";
@@ -291,6 +291,34 @@ export { sollMonat, sollZeitraum };
  * Nachtstunden an einem bestimmten Tag — mit der Sommerzeit. Der Sprungpunkt
  * liegt um 02:00 Ortszeit und damit immer innerhalb des Nachtfensters.
  */
+/**
+ * Exakter DST-Minutenversatz eines Abschnitts [von, bis) innerhalb des konfigurierten Nachtfensters.
+ * Herbst (+60): doppelte Stunde [02:00, 03:00) wird voll mit dem Nachtfenster geschnitten (beim Überqueren von 02:00
+ * wurde die erste Stunde 02:00–03:00 CEST vollständig geleistet). Frühjahr (−60): nur der vom Abschnitt überstrichene
+ * Teil von [02:00, 03:00) wird mit dem Nachtfenster geschnitten.
+ */
+function nachtDstVersatz(von, bis, einst) {
+  if (!(bis > von)) return 0;
+  const f = nachtFenster(einst);
+  const nv = toMin(f.von), nb = toMin(f.bis);
+  if (nv === nb) return 0;
+  const nachtSegs = nv > nb ? [[0, nb], [nv, 1440]] : [[nv, nb]];
+  let summe = 0;
+  const ersterTag = Math.floor(von / 1440);
+  const letzterTag = Math.floor((bis - 1) / 1440);
+  for (let t = ersterTag; t <= letzterTag; t++) {
+    const sprung = uhrsprung(addDays("2000-01-01", t));
+    if (!sprung) continue;
+    const punkt = t * 1440 + 120;
+    if (!(punkt > von && punkt < bis)) continue;
+    const rVon = sprung > 0 ? 120 : Math.max(von, punkt) - t * 1440;
+    const rBis = sprung > 0 ? 180 : Math.min(bis, punkt + 60) - t * 1440;
+    let ueb = 0;
+    for (const [a, b] of nachtSegs) ueb += Math.max(0, Math.min(rBis, b) - Math.max(rVon, a));
+    summe += sprung > 0 ? ueb : -ueb;
+  }
+  return summe;
+}
 const NACHT_ANTEIL_AM_CACHE = new Map();
 export function nachtAnteilAm(datum, d, einst) {
   if (d && !d.zweiterAbschnitt && typeof d.start === "string" && typeof d.ende === "string") {
@@ -298,18 +326,18 @@ export function nachtAnteilAm(datum, d, einst) {
     const hit = NACHT_ANTEIL_AM_CACHE.get(k);
     if (hit !== undefined) return hit;
     const [von, bis] = fenster(datum, d);
-    const versatz = uhrversatz(von, bis);
-    const res = !versatz ? nachtAnteil(d, einst) : Math.max(0, Math.round((nachtAnteil(d, einst) + versatz / 60) * 100) / 100);
+    const versatz = nachtDstVersatz(von, bis, einst);
+    const res = !versatz ? nachtAnteil(d, einst) : Math.max(0, Math.round((nachtAnteilMinuten(d, einst) + versatz) / 60 * 100) / 100);
     if (NACHT_ANTEIL_AM_CACHE.size > 4096) NACHT_ANTEIL_AM_CACHE.clear();
     NACHT_ANTEIL_AM_CACHE.set(k, res);
     return res;
   }
   const [von, bis] = fenster(datum, d);
-  /* Geteilter Dienst: auch ein Uhrsprung im zweiten Abschnitt zählt (wie dauerAm) — nachtAnteil rechnet ihn mit. */
+  /* Geteilter Dienst: auch ein Uhrsprung im zweiten Abschnitt zählt, exakt auf [02:00, 03:00) ∩ Nachtfenster. */
   const z = zweiterAbschnittLage(d), basis = von - toMin(d.start);
-  const versatz = uhrversatz(von, bis) + (z ? uhrversatz(basis + z.von, basis + z.bis) : 0);
+  const versatz = nachtDstVersatz(von, bis, einst) + (z ? nachtDstVersatz(basis + z.von, basis + z.bis, einst) : 0);
   if (!versatz) return nachtAnteil(d, einst);
-  return Math.max(0, Math.round((nachtAnteil(d, einst) + versatz / 60) * 100) / 100);
+  return Math.max(0, Math.round((nachtAnteilMinuten(d, einst) + versatz) / 60 * 100) / 100);
 }
 
 /* --------------------------------------------------------------------------

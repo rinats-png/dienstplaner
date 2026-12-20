@@ -713,6 +713,7 @@ export function bereitschaftRuheBefunde(m, { module, personId, von, bis, dienstS
   const ab = addTage(von, -2);
   const verarbeite = (tag, e) => {
     if (tag < ab || tag > bis || !istObjekt(e) || !echterTag(tag)) return;
+    const basis = between("2000-01-01", tag) * TAG_MIN;
     for (const [v, b] of inanspruchnahmeBereiche(e)) {
       const beginn = minuten(e.beginn) + v, ende = minuten(e.beginn) + b;           // Minuten ab Mitternacht des Beginntags
       for (let d = 0; d <= 2; d++) {
@@ -721,11 +722,14 @@ export function bereitschaftRuheBefunde(m, { module, personId, von, bis, dienstS
         const z = dienstStart(dt);
         if (!z || !ZEIT.test(z)) continue;
         const s = d * TAG_MIN + minuten(z);
-        if (s > beginn && s - ende < ruhe * 60) {
-          gemeldet.add(dt);
-          const luecke = s - ende;
-          aus.push({ tag: dt, text: luecke < 0 ? `Der Dienst beginnt um ${z} während einer Inanspruchnahme der Bereitschaft (Beginn ${e.beginn}, Tag ${tag}).`
-            : `Nur ${Math.round(luecke / 6) / 10} Stunden zwischen dem Ende einer Inanspruchnahme (Bereitschaft vom ${tag}) und dem Dienst um ${z} — betriebliche Vorgabe: ${String(ruhe).replace(".", ",")} Stunden.` });
+        if (s > beginn) {
+          /* Wirkliche Ruhezeit mit Zeitumstellung (Europe/Berlin), wie bereitschaftTagesMinuten und ruhezeitStunden. */
+          const luecke = (s - ende) + (s > ende ? uhrversatz(basis + ende, basis + s) : 0);
+          if (luecke < ruhe * 60) {
+            gemeldet.add(dt);
+            aus.push({ tag: dt, text: luecke < 0 ? `Der Dienst beginnt um ${z} während einer Inanspruchnahme der Bereitschaft (Beginn ${e.beginn}, Tag ${tag}).`
+              : `Nur ${Math.round(luecke / 6) / 10} Stunden zwischen dem Ende einer Inanspruchnahme (Bereitschaft vom ${tag}) und dem Dienst um ${z} — betriebliche Vorgabe: ${String(ruhe).replace(".", ",")} Stunden.` });
+          }
         }
       }
     }

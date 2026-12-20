@@ -150,21 +150,27 @@ export const nachtFenster = (einst) => ({
 });
 /** Ab wie vielen Stunden Nachtarbeit gilt eine Schicht als Nachtschicht? */
 export const nachtschwelle = (einst) => (einst && einst.nachtschichtAbStunden) || 2;
-/** Nachtstunden eines Dienstes im Fenster des Betriebs; ohne Einstellungen gilt das Gesetz. */
-export function nachtAnteil(d, einst) {
+/** Nachtminuten (ungerundet) eines Dienstes im Fenster des Betriebs; ohne Einstellungen gilt das Gesetz. */
+export function nachtAnteilMinuten(d, einst) {
   if (ohneZeiten(d)) return 0;
   const f = nachtFenster(einst);
   const von = toMin(f.von), bis = toMin(f.bis);
+  if (von === bis) return 0;
   const s = toMin(d.start); let e = toMin(d.ende); if (e <= s) e += 1440;
-  /* Das Fenster läuft über Mitternacht. Auf der Achse ab Dienstbeginn wird
-     es deshalb zweimal ausgelegt — für den laufenden und den nächsten Tag. */
-  const fenster2 = [[0, bis], [von, 1440], [1440, 1440 + bis], [1440 + von, 2880]];
+  /* Über-Mitternacht-Fenster zweimal auslegen; Tagfenster (von < bis) nicht in [0, bis] ∪ [von, 1440] spalten. */
+  const fenster2 = von > bis
+    ? [[0, bis], [von, 1440], [1440, 1440 + bis], [1440 + von, 2880]]
+    : [[von, bis], [1440 + von, 1440 + bis]];
   let sum = 0;
   for (const [a, b] of fenster2) sum += Math.max(0, Math.min(e, b) - Math.max(s, a));
   /* Geteilter Dienst (§ 6, W56 Review Nr. 6): auch der zweite Abschnitt, auf derselben Achse ab Mitternacht des Diensttags. */
   const z = zweiterAbschnittLage(d);
   if (z) for (const [a, b] of fenster2) sum += Math.max(0, Math.min(z.bis, b) - Math.max(z.von, a));
-  return Math.round(sum / 60 * 100) / 100;
+  return sum;
+}
+/** Nachtstunden eines Dienstes im Fenster des Betriebs; ohne Einstellungen gilt das Gesetz. */
+export function nachtAnteil(d, einst) {
+  return Math.round(nachtAnteilMinuten(d, einst) / 60 * 100) / 100;
 }
 
 /** Ist das ein Nachtdienst im Sinne des § 2 Abs. 4? */
