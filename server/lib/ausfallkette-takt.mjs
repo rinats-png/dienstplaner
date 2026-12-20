@@ -341,11 +341,14 @@ export async function ketteStartenOderAktualisieren({
  * @param {{ store: any, raum: string, mandantId: string, ketteId: string, grund: string, anfrageId?: string | null, jetzt?: Date, opt?: Record<string, any> }} args
  * @returns {Promise<{ kette: any, uebersprungen?: boolean, wartetAufRest?: boolean, pushNachrichten?: any[] }>}
  */
-export async function ketteWeiterleiten({ store, raum, mandantId, ketteId, grund, anfrageId = null, jetzt = new Date(), opt = {} }) {
+export async function ketteWeiterleiten({ store, raum, mandantId, ketteId, grund, anfrageId = null, erwarteteVersion = null, jetzt = new Date(), opt = {} }) {
   const masterAn = opt.an === undefined ? AUSFALLKETTE_AN : opt.an;
   return await unterRaumsperre(String(raum), async () => {
     const kette = await liesJSON(store, ketteSchluessel(raum, mandantId, ketteId));
     if (!kette || ENDZUSTAENDE.has(kette.status) || kette.status === Z.PAUSIERT) return { kette, uebersprungen: true };
+    if (erwarteteVersion !== null && kette.version !== erwarteteVersion) {
+      return { kette, uebersprungen: true, veraltet: true };
+    }
     const mit = await bestandLesenStreng(store, String(raum));
     const m = (mit.bestand.mandanten || []).find((x) => gleich(x.id, mandantId));
     if (!m || !istAusfallketteAktiv(m, masterAn)) return { kette, uebersprungen: true };
@@ -624,15 +627,18 @@ export async function ausfallNachfassen(store, { jetzt = new Date(), bis = Date.
     if (typeof store.setJSONWennNeu === "function") {
       claimed = await store.setJSONWennNeu(cKey, claimDaten);
       if (!claimed) {
-        // Prüfe auf abgestürzten Claim älter als AUSFALL_CLAIM_FRIST_MS -> sicher wieder aufnehmen.
-        const altClaim = await liesJSON(store, cKey);
-        const altMs = altClaim && altClaim.claimedAt ? Date.parse(altClaim.claimedAt) : NaN;
-        if (!Number.isFinite(altMs) || jetztMs - altMs < AUSFALL_CLAIM_FRIST_MS) {
+        // Atomare Stale-Claim-Übernahme unter Raumsperre: höchstens ein Worker übernimmt einen abgestürzten Claim.
+        claimed = await unterRaumsperre(String(eintrag.raum), async () => {
+          const altClaim = await liesJSON(store, cKey);
+          const altMs = altClaim && altClaim.claimedAt ? Date.parse(altClaim.claimedAt) : NaN;
+          if (!Number.isFinite(altMs) || jetztMs - altMs < AUSFALL_CLAIM_FRIST_MS) return false;
+          await schreibJSON(store, cKey, claimDaten);
+          return true;
+        });
+        if (!claimed) {
           uebersprungen++;
           continue;
         }
-        await schreibJSON(store, cKey, claimDaten);
-        claimed = true;
       }
     } else {
       await schreibJSON(store, cKey, claimDaten);
@@ -647,10 +653,11 @@ export async function ausfallNachfassen(store, { jetzt = new Date(), bis = Date.
       ketteId: eintrag.ketteId,
       grund: eintrag.grund || "frist",
       anfrageId: eintrag.anfrageId || null,
+      erwarteteVersion: Number.isInteger(eintrag.erwarteteVersion) ? eintrag.erwarteteVersion : null,
       jetzt,
       opt,
     });
-    if (erg && erg.uebersprungen) {
+    if (erg && erg.uebersprungen && !erg.veraltet) {
       await loeschSchluessel(store, key);
     }
     bearbeitet++;
