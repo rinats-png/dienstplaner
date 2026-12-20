@@ -195,7 +195,7 @@ describe("P0-A.1–3 & P0-C: AutomatikEinstellungen UI", () => {
     }));
     expect(html).not.toContain('data-testid="automatik-ki-blocker"');
     expect(html).toContain("Betriebs-Opt-in: aktiv");
-    expect(html).toContain("AUSFALLKETTE_AN");
+    expect(html).toContain("CENTRIC_AUSFALLKETTE_AN");
     expect(html).toContain('value="BR-2026-101"');
     expect(html).not.toContain("disabled");
   });

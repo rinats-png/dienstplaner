@@ -31,7 +31,7 @@ import { uebergangLauf } from "./server/lib/b3-uebergang.mjs";
 import { mitSendefristSenden } from "./server/lib/sendefrist.mjs";
 import { altfehlerLauf } from "./server/lib/altfehler-hinweis.mjs";
 import { verfallLauf } from "./server/lib/lohnfreigabe-verfall.mjs";
-import { AUSFALLKETTE_AN } from "./server/lib/ausfallkette.mjs";
+import { AUSFALLKETTE_AN, ausfallketteTaktMs } from "./server/lib/ausfallkette.mjs";
 import { ausfallNachfassen } from "./server/lib/ausfallkette-takt.mjs";
 import { createServer } from "node:http";
 import { createReadStream } from "node:fs";
@@ -1080,7 +1080,7 @@ tarifRabattTaktStarten(getStore({ name: "centric", consistency: "strong" }));
 /* ---------------------------------------------------------------------------
    Ausfallkette-Takt (P0-C, lib/ausfallkette-takt.mjs): Holt fällige persistente
    `ausfallwarte:*` ab und setzt nach einem Neustart exakt dort fort (keine
-   RAM-Timer für Fachfristen). Dunkel, solange AUSFALLKETTE_AN === false ist.
+   RAM-Timer für Fachfristen). Dunkel, solange AUSFALLKETTE_AN (CENTRIC_AUSFALLKETTE_AN) === false ist.
    --------------------------------------------------------------------------- */
 {
   let ausfallLaeuft = false;
@@ -1091,9 +1091,7 @@ tarifRabattTaktStarten(getStore({ name: "centric", consistency: "strong" }));
     catch (e) { console.error("Ausfallkette-Takt fehlgeschlagen:", e && e.message ? e.message : e); }
     finally { ausfallLaeuft = false; }
   };
-  const ausfallTaktMs = process.env.CENTRIC_QA_MODUS === "1"
-    ? Math.max(200, Math.min(30_000, Number(process.env.AUSFALLKETTE_TAKT_MS) || 500))
-    : 30_000;
+  const ausfallTaktMs = ausfallketteTaktMs(process.env);
   if (process.env.CENTRIC_QA_MODUS === "1") setTimeout(ausfallTakt, ausfallTaktMs).unref();
   setInterval(ausfallTakt, ausfallTaktMs).unref();
 }

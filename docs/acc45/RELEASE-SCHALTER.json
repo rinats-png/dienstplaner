@@ -624,6 +624,14 @@
     "CENTRIC_PLANER_AUTO_SWEEP_MS": {
       "klasse": "konfiguration",
       "quelle": "server/lib/planer-auto.mjs (P0-A: Raum-Sweep-Takt des Planer-Auto-Schedulers in ms, 200..3600000, Vorgabe 60000)"
+    },
+    "CENTRIC_AUSFALLKETTE_AN": {
+      "klasse": "schalter-aus",
+      "quelle": "server/lib/ausfallkette.mjs (P0-C: Master-Schalter der automatischen Ausfall- und Nachbesetzungskette; nur genau true; Vorgabe false/aus; Alt-Fallback AUSFALLKETTE_AN nur bei ungesetztem CENTRIC_AUSFALLKETTE_AN; zusätzlich Betriebs-Opt-in mit freigabeRef)"
+    },
+    "CENTRIC_AUSFALLKETTE_TAKT_MS": {
+      "klasse": "konfiguration",
+      "quelle": "server/lib/ausfallkette.mjs, server.mjs (P0-C: Prüftakt des Ausfallkette-Workers in ms; wirkt nur im QA-Modus CENTRIC_QA_MODUS=1, geklemmt auf 200..30000 ms, Vorgabe 500 ms, sonst fest 30000 ms; Alt-Fallback AUSFALLKETTE_TAKT_MS nur bei ungesetztem CENTRIC_AUSFALLKETTE_TAKT_MS)"
     }
   }
 }

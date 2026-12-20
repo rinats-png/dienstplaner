@@ -253,10 +253,15 @@ async function umgebungAnlegen({ ausfallketteAn = true } = {}) {
       CENTRIC_VERTRAUTE_PROXYS: "127.0.0.1,::1",
       CENTRIC_TESTRAUM_MAIL: "nein",
       CENTRIC_QA_MODUS: "1",
-      AUSFALLKETTE_TAKT_MS: "250",
-      ...(ausfallketteAn ? { AUSFALLKETTE_AN: "true" } : {}),
+      CENTRIC_AUSFALLKETTE_TAKT_MS: "250",
+      ...(ausfallketteAn ? { CENTRIC_AUSFALLKETTE_AN: "true" } : {}),
     };
-    if (!ausfallketteAn) delete env.AUSFALLKETTE_AN;
+    if (!ausfallketteAn) {
+      delete env.CENTRIC_AUSFALLKETTE_AN;
+      delete env.AUSFALLKETTE_AN;
+      delete env.AUSFALLKETTE_TAKT_MS;
+      delete env.CENTRIC_AUSFALLKETTE_TAKT_MS;
+    }
 
     logs = [];
     proc = spawn(process.execPath, ["server.mjs"], { cwd: WURZEL, env, stdio: ["ignore", "pipe", "pipe"] });

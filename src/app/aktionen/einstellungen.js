@@ -76,7 +76,7 @@ export function aktionenEinstellungen(k) {
           let meldungAk = "Ausfallkette-Einstellung gespeichert.";
           if (hatAusfallAn) {
             meldungAk = eingabe.ausfallketteAn
-              ? "Ausfallkette-Opt-in gespeichert (wirksam nur bei aktivem Server-Master-Schalter AUSFALLKETTE_AN)."
+              ? "Ausfallkette-Opt-in gespeichert (wirksam nur bei aktivem Server-Master-Schalter CENTRIC_AUSFALLKETTE_AN)."
               : "Ausfallkette deaktiviert.";
           } else if (hatNotfall) {
             meldungAk = "Ausfallkette-Einstellung gespeichert (Opt-in bleibt unverändert).";
