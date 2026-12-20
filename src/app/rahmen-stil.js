@@ -249,9 +249,12 @@ html:has(.m-tabs){scroll-padding-bottom:calc(96px + env(safe-area-inset-bottom))
 @media screen and (forced-colors: none){
   @supports ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))){
     .sw-root:not(.feldmodus) .m-tabs,
-    .sw-root:not(.feldmodus) .tabbar{background-color:transparent; background-image:var(--c15-kopf-flaeche);
+    .sw-root:not(.feldmodus) .tabbar{background-color:transparent;
+      background-image:linear-gradient(180deg, color-mix(in srgb, var(--v4-flaeche) 78%, transparent), color-mix(in srgb, var(--v4-flaeche) 88%, transparent)), var(--c15-kopf-flaeche);
       border-color:var(--c15-licht); box-shadow:var(--c15-kante), var(--c15-tiefe);
-      -webkit-backdrop-filter:var(--c15-filter); backdrop-filter:var(--c15-filter);}
+      -webkit-backdrop-filter:blur(22px) saturate(145%); backdrop-filter:blur(22px) saturate(145%);
+      -webkit-mask-image:linear-gradient(to right, var(--v4-text) 0%, var(--v4-text) 96%, transparent 100%);
+      mask-image:linear-gradient(to right, var(--v4-text) 0%, var(--v4-text) 96%, transparent 100%);}
     .sw-root:not(.feldmodus) .m-tabs button.on,
     .sw-root:not(.feldmodus) .tabbar button.on{background-color:transparent; background-image:var(--c15-akzent-flaeche);
       color:var(--c15-knopf); border-color:var(--c15-licht); box-shadow:var(--c15-kante), var(--c15-tiefe);}
@@ -396,6 +399,10 @@ html:has(.m-tabs){scroll-padding-bottom:calc(96px + env(safe-area-inset-bottom))
       -webkit-backdrop-filter:var(--c15-filter); backdrop-filter:var(--c15-filter);}
     .sw-root:not(.feldmodus) .th-tag.heute{background-color:transparent; background-image:var(--c15-akzent-flaeche);
       color:var(--c15-knopf); border-color:var(--c15-licht);}
+    .sw-root:not(.feldmodus) .st-held-wrap .c15-stufe,
+    .sw-root:not(.feldmodus) .st-held-wrap .c15-stufe-inhalt{background-color:transparent;
+      background-image:var(--c15-glas-stark); border-color:var(--c15-licht);
+      -webkit-backdrop-filter:var(--c15-filter); backdrop-filter:var(--c15-filter);}
   }
 }
 
