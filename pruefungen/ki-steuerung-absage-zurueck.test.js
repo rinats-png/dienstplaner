@@ -5,6 +5,8 @@ import { describe, it, expect, vi } from "vitest";
 const SPM = vi.hoisted(() => ({ schreib: null, liesZumVergleich: async () => ({ mandanten: [] }) }));
 vi.mock("../src/speicher.js", () => ({ schreib: (...a) => SPM.schreib(...a), liesZumVergleich: () => SPM.liesZumVergleich() }));
 import { kiSteuerungAktionen } from "../src/lib/ki-steuerung-aktionen.js";
+import { planerAktionen } from "../src/lib/planer-aktionen.js";
+import { STEUERUNG_WARTEZEIT } from "../src/lib/steuerung-sperre.js";
 
 const aufbau = (kiSteuerung) => {
   const ref = { current: { session: { mandantId: "m1" }, mandanten: [{ id: "m1", einstellungen: kiSteuerung ? { kiSteuerung } : {} }] } };
@@ -197,6 +199,8 @@ describe("KI-Steuerung: setzeKiPause mit Rollback und Rückleseprüfung (FB4-12)
     expect(verlangen).toHaveLength(1);
     expect(s3.meldungen[0][0]).toMatch(/wird noch gespeichert/);
     verlangen[0].onKonflikt();
+    expect(s3.meldungen.at(-1)[0]).toBe("Der Betrieb wurde zwischenzeitlich geändert. Bitte neu laden.");
+    expect(s3.meldungen.at(-1)[1]).toBeNull();
     expect(s3.ref.current.mandanten[0].einstellungen.kiSteuerung).toEqual(alt);
 
     s3.akt.verlangeKiPause(1);
@@ -208,6 +212,7 @@ describe("KI-Steuerung: setzeKiPause mit Rollback und Rückleseprüfung (FB4-12)
     s3.akt.verlangeKiPause(2);
     expect(verlangen).toHaveLength(3);
     verlangen[2].onFehler();
+    expect(s3.meldungen.at(-1)[0]).toBe("Das Verlangen konnte nicht gespeichert werden.");
     expect(s3.meldungen.at(-1)[1]).toBeNull();
     expect(s3.ref.current.mandanten[0].einstellungen.kiSteuerung).toEqual({ ...alt, pauseVerlangen: { status: "offen", nr: 1 } });
 
@@ -220,5 +225,119 @@ describe("KI-Steuerung: setzeKiPause mit Rollback und Rückleseprüfung (FB4-12)
     s4.akt.setzeKiSteuerung({ betrieb: { an: false } });
     expect(s4.meldungen).toHaveLength(1);
     expect(s4.meldungen[0][0]).toMatch(/konnte nicht gespeichert werden/);
+  });
+
+  it("zurückgewiesenes Promise von SP.schreib ohne Callback: Rollback und Sperre frei", async () => {
+    SPM.schreib = () => Promise.reject(new Error("netz-weg"));
+    const { ref, meldungen, akt } = aufbau(alt);
+    akt.setzeKiSteuerung({ betrieb: { an: false } });
+    await vi.waitFor(() => expect(meldungen).toHaveLength(1));
+    expect(meldungen[0][0]).toBe("Die Änderung konnte nicht gespeichert werden.");
+    expect(meldungen[0][1]).toBeNull();
+    expect(ref.current.mandanten[0].einstellungen.kiSteuerung).toEqual(alt);
+
+    // Sperre ist wieder frei
+    SPM.schreib = (_b, opt) => opt.onFehler();
+    akt.setzeKiPause(true);
+    expect(meldungen).toHaveLength(2);
+    expect(meldungen[1][0]).toBe("Die Pause konnte nicht gespeichert werden.");
+  });
+
+  it("onTeilLage (konflikt / nichts): sauberer Abschluss und Sperre frei", () => {
+    const aufrufe = [];
+    SPM.schreib = (_b, opt) => aufrufe.push(opt);
+    const { ref, meldungen, akt } = aufbau(alt);
+
+    akt.setzeKiSteuerung({ betrieb: { an: false } });
+    aufrufe[0].onTeilLage({ phase: "konflikt" });
+    expect(meldungen[0][0]).toBe("Der Betrieb wurde zwischenzeitlich geändert. Bitte neu laden.");
+    expect(meldungen[0][1]).toBeNull();
+    expect(ref.current.mandanten[0].einstellungen.kiSteuerung).toEqual(alt);
+
+    akt.setzeKiSteuerung({ betrieb: { an: false } });
+    expect(aufrufe).toHaveLength(2);
+    aufrufe[1].onTeilLage("nichts");
+    expect(meldungen[1][0]).toBe("Ob der Server die Änderung übernommen hat, ließ sich nicht rechtzeitig bestätigen. Bitte neu laden und prüfen.");
+    expect(meldungen[1][1]).toBeNull();
+
+    // Sperre wieder frei
+    akt.verlangeKiPause(1);
+    expect(aufrufe).toHaveLength(3);
+    aufrufe[2].onKonflikt();
+  });
+
+  it("Timeout bei fehlendem Callback und bei hängender Rücklesung gibt Sperre ohne blindes Rollback frei", async () => {
+    vi.useFakeTimers();
+    try {
+      const aufrufe = [];
+      SPM.schreib = (_b, opt) => { aufrufe.push(opt); return Promise.resolve(); };
+      const erster = aufbau(alt);
+      erster.akt.setzeKiSteuerung({ betrieb: { an: false } });
+      vi.advanceTimersByTime(STEUERUNG_WARTEZEIT);
+      expect(erster.meldungen).toHaveLength(1);
+      expect(erster.meldungen[0][0]).toBe("Ob der Server die Änderung übernommen hat, ließ sich nicht rechtzeitig bestätigen. Bitte neu laden und prüfen.");
+      expect(erster.meldungen[0][1]).toBeNull();
+      // Kein blindes Rollback bei unklarem Ausgang (optimistische Änderung bleibt sichtbar bis zum Neuladen)
+      expect(erster.ref.current.mandanten[0].einstellungen.kiSteuerung.betrieb).toEqual({ ...alt.betrieb, an: false });
+
+      // Hängende Rücklesung nach onGespeichert()
+      SPM.liesZumVergleich = () => new Promise(() => {});
+      const zweiter = aufbau(alt);
+      zweiter.akt.setzeKiSteuerung({ betrieb: { an: false } });
+      expect(aufrufe).toHaveLength(2);
+      aufrufe[1].onGespeichert();
+      vi.advanceTimersByTime(STEUERUNG_WARTEZEIT);
+      await Promise.resolve();
+      await Promise.resolve();
+      expect(zweiter.meldungen).toHaveLength(1);
+      expect(zweiter.meldungen[0][0]).toBe("Ob der Server die Änderung übernommen hat, ließ sich nicht rechtzeitig bestätigen. Bitte neu laden und prüfen.");
+      expect(zweiter.meldungen[0][1]).toBeNull();
+      expect(zweiter.ref.current.mandanten[0].einstellungen.kiSteuerung.betrieb).toEqual({ ...alt.betrieb, an: false });
+
+      // Danach ist die Sperre wieder frei
+      zweiter.akt.verlangeKiPause(1);
+      expect(aufrufe).toHaveLength(3);
+      aufrufe[2].onKonflikt();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("gemeinsame Sperre mit planer-aktionen.js blockiert überlappende Aufrufe in beide Richtungen", async () => {
+    const aufrufe = [];
+    SPM.schreib = (_b, opt) => { aufrufe.push(opt); return Promise.resolve(); };
+    const standPlaner = {
+      betriebsratFrage: { antwort: "ja", am: "2026-12-03T20:00:00.000Z", vonRolle: "leitung" },
+      leitungPause: { aktiv: false, nr: 2, am: "2026-12-03T20:00:01.000Z", vonRolle: "leitung" },
+      protokoll: [],
+    };
+    const ref = { current: { session: { mandantId: "m1" }, mandanten: [{ id: "m1", einstellungen: { kiSteuerung: standPlaner }, personen: [] }] } };
+    const meldungen = [];
+    const k = {
+      ref,
+      melde: (t, s) => meldungen.push([t, s]),
+      upd: (fn) => { ref.current = fn(ref.current); },
+      sitz: { rolle: "kunde", zugangRolle: "leitung", person: { id: "l1", rolle: "leitung" } },
+    };
+    const akt = { ...kiSteuerungAktionen(k), ...planerAktionen(k) };
+
+    // 1. ki-steuerung hält Sperre -> planer-aktionen wird abgewiesen
+    akt.setzeKiSteuerung({ betrieb: { an: true } });
+    const rPlaner = await akt.setzePlanerSteuerung({ planerSchalter: { an: true } });
+    expect(rPlaner.ok).toBe(false);
+    expect(rPlaner.text).toMatch(/wird noch gespeichert/);
+    expect(aufrufe).toHaveLength(1);
+    aufrufe[0].onFehler();
+
+    // 2. planer-aktionen hält Sperre -> ki-steuerung wird abgewiesen
+    const pPlaner = akt.setzePlanerSteuerung({ planerSchalter: { an: true } });
+    const meldungenVor = meldungen.length;
+    akt.setzeKiPause(true);
+    expect(aufrufe).toHaveLength(2);
+    expect(meldungen).toHaveLength(meldungenVor + 1);
+    expect(meldungen.at(-1)[0]).toMatch(/wird noch gespeichert/);
+    expect(meldungen.at(-1)[1]).toBeNull();
+    aufrufe[1].onFehler({ status: 403, text: "nicht erlaubt" });
+    expect((await pPlaner).ok).toBe(false);
   });
 });

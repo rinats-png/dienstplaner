@@ -10,12 +10,13 @@
    ========================================================================== */
 import * as SP from "../speicher.js";
 import { kiAbsichtAnwenden, kiSteuerungBestaetigt } from "./ki-steuerung-aktionen.js";
+import { STEUERUNG_NOCH_UNTERWEGS, STEUERUNG_WARTEZEIT, steuerungSperreBelegen, steuerungSperreFreigeben } from "./steuerung-sperre.js";
 import { sitzRolle, sitzRolleText, einteilungZumAnheften, mitAnheftung, ohneAnheftung, anheftungBestaetigt, planerWegFehler, VORSCHLAG_FEHLER } from "./planer-oberflaeche.js";
 import { ANGEHEFTET_FELD } from "../../server/lib/engine/anheften.mjs";
 import { kiSteuerungUnlesbar } from "../../server/lib/ki-steuerung.mjs";
 
 /** Obergrenze für das Warten auf eine Rückmeldung des Speicherwegs (ms). */
-export const PLANER_WARTEZEIT = 45000;
+export const PLANER_WARTEZEIT = STEUERUNG_WARTEZEIT;
 
 const NICHT_BESTAETIGT = "Ob der Server die Änderung übernommen hat, ließ sich nicht bestätigen. Bitte neu laden und prüfen.";
 const NICHT_UEBERNOMMEN = "Der Server hat die Änderung nicht übernommen. Es gilt der gespeicherte Stand; bitte neu laden und prüfen.";
@@ -82,15 +83,12 @@ export const KI_GRUNDLAGEN_TEILE = Object.freeze(["betriebsratFrage", "betrieb",
  */
 /* W31-B1 (Live-Prüfung 03.12.2026): Zwei Änderungen der Steuerung dürfen nicht überlappen. Sonst setzt die Bestätigung der ersten die
    lokale Steuerung auf einen älteren Serverstand zurück (die zweite geht verloren und das automatische Speichern schreibt die Rücknahme
-   im Namen der Leitung), und die zweite wartet bis PLANER_WARTEZEIT auf eine Rückmeldung. Eine für die ganze Seite (beide Flächen). */
-let steuerungUnterwegs = false;
-const NOCH_UNTERWEGS = "Eine andere Änderung der Steuerung wird noch gespeichert. Bitte warten, bis sie bestätigt ist, und dann erneut versuchen.";
-
+   im Namen der Leitung), und die zweite wartet bis PLANER_WARTEZEIT auf eine Rückmeldung. Eine für die ganze Seite (geteilt mit
+   src/lib/ki-steuerung-aktionen.js über src/lib/steuerung-sperre.js). */
 function steuerungSchreiben(k, s, absicht, felder, gestempelt, textOk) {
   const { melde, upd } = k;
-  if (steuerungUnterwegs) { melde(NOCH_UNTERWEGS); return Promise.resolve({ ok: false, text: NOCH_UNTERWEGS }); }
-  steuerungUnterwegs = true;
-  const frei = (r) => { steuerungUnterwegs = false; return r; };
+  if (!steuerungSperreBelegen()) { melde(STEUERUNG_NOCH_UNTERWEGS); return Promise.resolve({ ok: false, text: STEUERUNG_NOCH_UNTERWEGS }); }
+  const frei = (r) => { steuerungSperreFreigeben(); return r; };
   const id = s.session.mandantId;
   const rolle = sitzRolle(k.sitz) || "leitung";
   /* Vorläufige Anzeige: lesbar (mit Stempel „ausstehend“), bis der Serverstand zurückgelesen ist. Der Server ignoriert den Stempel. */

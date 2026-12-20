@@ -5,6 +5,7 @@
    Aktion sofort und nur diese eine Änderung; der Server prüft Rolle und Inhalt (rechte.mjs), nicht die Oberfläche.
    Wann und von wem, setzt der Server; mitgeschickte Werte zählen nie. */
 import * as SP from "../speicher.js";
+import { STEUERUNG_NOCH_UNTERWEGS, STEUERUNG_WARTEZEIT, steuerungSperreBelegen, steuerungSperreFreigeben } from "./steuerung-sperre.js";
 
 const mitSteuerung = (m, fn) => ({ ...m, einstellungen: { ...(m.einstellungen || {}), kiSteuerung: fn((m.einstellungen || {}).kiSteuerung || {}) } });
 
@@ -51,41 +52,49 @@ export function kiSteuerungBestaetigt(absicht, stand) {
 
 /* W31-B1: Zwei Änderungen der Steuerung dürfen nicht überlappen. Sonst liest die zweite den noch unbestätigten
    vorläufigen Stand der ersten als `vorher` und schickt ihn mit; eine Absage der ersten ließe sich dann nicht sauber
-   zurücknehmen. Eine Sperre für die ganze Seite (analog src/lib/planer-aktionen.js). */
-let steuerungUnterwegs = false;
-const NOCH_UNTERWEGS = "Eine andere Änderung der Steuerung wird noch gespeichert. Bitte warten, bis sie bestätigt ist, und dann erneut versuchen.";
+   zurücknehmen. Gemeinsam mit src/lib/planer-aktionen.js über src/lib/steuerung-sperre.js geteilt. */
+const ZEITABLAUF_TEXT = "Ob der Server die Änderung übernommen hat, ließ sich nicht rechtzeitig bestätigen. Bitte neu laden und prüfen.";
 
 export function kiSteuerungAktionen(k) {
   const { melde, ref, upd } = k;
   const mitServerstand = (d, id, serverStand) => ({ ...d, mandanten: d.mandanten.map((m) => (m.id === id ? mitSteuerung(m, () => serverStand || {}) : m)) });
 
   const fuehreAus = ({ id, durch, s, neu, zurueck, absicht, texte }) => {
-    if (steuerungUnterwegs) { melde(NOCH_UNTERWEGS, null); return; }
-    steuerungUnterwegs = true;
+    if (!steuerungSperreBelegen()) { melde(STEUERUNG_NOCH_UNTERWEGS, null); return; }
     let abgeschlossen = false;
     let bestaetigungLaeuft = false;
+    let uhr = null;
+    let leseUhr = null;
     const beenden = (fn) => {
       if (abgeschlossen) return;
       abgeschlossen = true;
-      try { fn(); } finally { steuerungUnterwegs = false; }
+      if (uhr !== null) { clearTimeout(uhr); uhr = null; }
+      if (leseUhr !== null) { clearTimeout(leseUhr); leseUhr = null; }
+      try { fn(); } finally { steuerungSperreFreigeben(); }
     };
     const scheitern = (text) => beenden(() => {
       try { zurueck(); } finally { melde(text, null); }
     });
+    const zeitablauf = () => beenden(() => melde(ZEITABLAUF_TEXT, null));
     try { upd((d) => neu(d)); } catch (e) { beenden(() => {}); throw e; }
 
     const pruefen = async () => {
       if (abgeschlossen) return;
       bestaetigungLaeuft = true;
-      let stand = null, gelesen = false;
+      let stand = null, gelesen = false, zeitAbgelaufen = false;
       try {
-        const bestand = await SP.liesZumVergleich();
+        const zeitGrenze = new Promise((_, reject) => {
+          leseUhr = setTimeout(() => { zeitAbgelaufen = true; reject(new Error("zeitablauf")); }, STEUERUNG_WARTEZEIT);
+        });
+        const bestand = await Promise.race([SP.liesZumVergleich(), zeitGrenze]);
         if (!bestand || !Array.isArray(bestand.mandanten)) throw new Error("unlesbar");
         const m = bestand.mandanten.find((x) => x && x.id === id);
         stand = m && m.einstellungen ? m.einstellungen.kiSteuerung || null : null;
         gelesen = true;
       } catch { gelesen = false; }
+      finally { if (leseUhr !== null) { clearTimeout(leseUhr); leseUhr = null; } }
       if (abgeschlossen) return;
+      if (zeitAbgelaufen) { zeitablauf(); return; }
       /* Bestätigt: Die Oberfläche zeigt von da an den Stand des Servers. Der vorläufige Stand trägt weder Zeit noch Person, und
          ohne diese Angaben liest ihn die Steuerung nicht (kiSteuerungLesen: stempelOk) — die Karte zeigte sonst „aus“ und
          „noch nicht beantwortet“, obwohl der Server die Änderung übernommen hat (Befund der Browserprobe 17.12.2026). */
@@ -106,11 +115,17 @@ export function kiSteuerungAktionen(k) {
       });
     };
 
+    uhr = setTimeout(zeitablauf, STEUERUNG_WARTEZEIT);
     let r;
     try {
       r = SP.schreib(neu(s), { durch, sofort: true,
         onFehler: () => scheitern(texte.fehler),
         onKonflikt: () => scheitern(texte.konflikt),
+        onTeilLage: (teil) => {
+          const lage = typeof teil === "string" ? teil : (teil && (teil.ergebnis || teil.phase));
+          if (lage === "nichts") zeitablauf();
+          else scheitern(texte.konflikt);
+        },
         onGespeichert: () => {
           if (absicht) pruefen();
           else beenden(() => melde(texte.ok));
