@@ -2,7 +2,7 @@
    PLANER — DETERMINISTISCHE EINHEITEN-/ABTEILUNGSWEISE TEILPLANUNG (P0-A)
 
    Löst das feste 1M-Aufwandsbudget (PLANER_GRENZE.aufwand) bei großen
-   Mehr-Einheiten-Betrieben (ab 250 MA, insbesondere 500–5.000 MA) durch
+   Mehr-Einheiten-Betrieben (ab 120 MA, insbesondere 200–5.000 MA) durch
    personendisjunkte Zerlegung nach Einheiten (bereichsEinheiten).
 
    Verbindliche Invarianten (fail-closed, rein, deterministisch):
@@ -39,7 +39,7 @@ import { aktiveVorgaben } from "../vorgaben.mjs";
 import { qualGueltig } from "./plan.mjs";
 
 /** Ab dieser Betriebsgröße zerlegt der Planer automatisch nach Einheiten (sofern entkoppelt). */
-export const PLANER_PARTITION_SCHWELLE = 250;
+export const PLANER_PARTITION_SCHWELLE = 120;
 
 const FELDER = Object.freeze(["mo_do", "fr", "sa", "so"]);
 const istObjekt = (x) => !!x && typeof x === "object" && !Array.isArray(x);
