@@ -7,8 +7,9 @@
    - Seedet in ein frisches temporäres Wegwerfverzeichnis außerhalb des Repos.
    - Baut die Oberfläche mit Vite in ein Wegwerfverzeichnis (oder nutzt --dist).
    - Startet server.mjs auf 127.0.0.1:<freier-Port> ohne SMTP/Push/PSP.
-   - Prüft A (Basisbetrieb), B (Enterprisebetrieb inkl. aller 12 Module) und
-     C (Testbetreiber, exakt 2 Betriebe) per HTTP-API und Playwright/Chromium.
+   - Prüft alle 7 synthetischen Betriebe (inkl. `qa-sicherheit-99`, `qa-klinik-499`
+     mit 12 Modulen) und alle 10 Rollen (`1.betreiber`..`10.fremdunternehmen`)
+     per HTTP-API und Playwright/Chromium.
    - Gibt niemals Zugangscodes auf stdout/stderr aus.
 
    Aufruf:
@@ -229,6 +230,7 @@ export async function qaServerStarten({ distVorhanden = null, mitDiagnoseRaum = 
       CENTRIC_PFEFFER: pfeffer,
       CENTRIC_BASIS: basis,
       CENTRIC_VERTRAUTE_PROXYS: "127.0.0.1,::1",
+      CENTRIC_QA_MODUS: "1",
       CENTRIC_TESTRAUM_MAIL: "nein",
       CENTRIC_IMPORT_AKTIV: "true",
       CENTRIC_IMPORT_PLANMUSTER: "true",
@@ -290,64 +292,66 @@ async function apiPruefen(basis, codeMap) {
     return r.data;
   };
 
-  /* Testzugang A — Basisbetrieb */
-  const aAuth = await login("basis.betriebsleiter");
+  /* (10) Fremdunternehmen — Basisbetrieb Sicherheit (99 MA, Mandantentrennung gegen `qa-klinik-499`) */
+  const aAuth = await login("10.fremdunternehmen");
   let basisSummary = null;
   if (aAuth) {
     const b = await apiJson(basis, "/api/bestand", { token: aAuth.token, xff: nextXff() });
     const ms = (b.data && b.data.bestand && b.data.bestand.mandanten) || [];
     const m = ms[0];
     if (!b.ok || ms.length !== 1 || !m) {
-      befunde.push(`A /api/bestand unerwartet: HTTP ${b.status}, mandanten=${ms.length}`);
+      befunde.push(`10.fremdunternehmen /api/bestand unerwartet: HTTP ${b.status}, mandanten=${ms.length}`);
     } else {
       const aktivMa = m.personen.filter((p) => p.status === "aktiv").length;
       const planer = m.personen.filter((p) => p.rolle === "planer").length;
       const bl = m.personen.filter((p) => p.rolle === "leitung").length;
       const offeneAnf = (m.anfragen || []).filter((a) => a.status === "offen").length;
-      basisSummary = { name: m.name, tarif: m.tarif, standorte: m.standorte.length, aktivMa, planer, bl, offeneAnf, freigaben: Object.keys(m.freigaben || {}) };
-      if (aktivMa !== 99) befunde.push(`A aktive MA=${aktivMa}, erwartet 99`);
-      if (m.standorte.length !== 1) befunde.push(`A Standorte=${m.standorte.length}, erwartet 1`);
-      if (planer !== 2 || bl !== 1) befunde.push(`A Planer=${planer}/BL=${bl}, erwartet 2/1`);
-      if (offeneAnf < 3) befunde.push(`A offene Anträge=${offeneAnf}, erwartet >=3`);
+      basisSummary = { id: m.id, name: m.name, tarif: m.tarif, standorte: m.standorte.length, aktivMa, planer, bl, offeneAnf, freigaben: Object.keys(m.freigaben || {}) };
+      if (m.id !== "qa-sicherheit-99") befunde.push(`10.fremdunternehmen sieht ${m.id}, erwartet qa-sicherheit-99`);
+      if (aktivMa !== 99) befunde.push(`10.fremdunternehmen aktive MA=${aktivMa}, erwartet 99`);
+      if (m.standorte.length !== 1) befunde.push(`10.fremdunternehmen Standorte=${m.standorte.length}, erwartet 1`);
+      if (planer !== 2 || bl !== 1) befunde.push(`10.fremdunternehmen Planer=${planer}/BL=${bl}, erwartet 2/1`);
+      if (offeneAnf < 3) befunde.push(`10.fremdunternehmen offene Anträge=${offeneAnf}, erwartet >=3`);
     }
   }
-  await login("basis.planer1");
-  await login("basis.planer2");
-  await login("basis.mitarbeiter");
 
-  /* Testzugang B — Enterprisebetrieb */
-  const bAuth = await login("enterprise.betriebsleiter");
+  /* (2) Betriebsleitung — Haupt-Abnahmebetrieb Klinik (499 MA, 12/12 Branchenmodule) */
+  const bAuth = await login("2.betriebsleitung");
   let enterpriseSummary = null;
   if (bAuth) {
     const b = await apiJson(basis, "/api/bestand", { token: bAuth.token, xff: nextXff() });
     const ms = (b.data && b.data.bestand && b.data.bestand.mandanten) || [];
     const m = ms[0];
     if (!b.ok || ms.length !== 1 || !m) {
-      befunde.push(`B /api/bestand unerwartet: HTTP ${b.status}, mandanten=${ms.length}`);
+      befunde.push(`2.betriebsleitung /api/bestand unerwartet: HTTP ${b.status}, mandanten=${ms.length}`);
     } else {
       const aktivMa = m.personen.filter((p) => p.status === "aktiv").length;
       const planer = m.personen.filter((p) => p.rolle === "planer").length;
       const bl = m.personen.filter((p) => p.rolle === "leitung").length;
       const moduleAktiv = QA_ALLE_MODULE.filter((id) => modulAktiv(m, id));
       const abgeschlossen = Object.entries(m.monatsabschluss || {}).filter(([, v]) => v && v.abgeschlossen === true).map(([k]) => k);
-      enterpriseSummary = { name: m.name, tarif: m.tarif, standorte: m.standorte.length, aktivMa, planer, bl, moduleAktiv: moduleAktiv.length, abgeschlossen };
-      if (aktivMa !== 499) befunde.push(`B aktive MA=${aktivMa}, erwartet 499`);
-      if (m.standorte.length !== 4) befunde.push(`B Standorte=${m.standorte.length}, erwartet 4`);
-      if (planer !== 6 || bl !== 1) befunde.push(`B Planer=${planer}/BL=${bl}, erwartet 6/1`);
+      enterpriseSummary = { id: m.id, name: m.name, tarif: m.tarif, standorte: m.standorte.length, aktivMa, planer, bl, moduleAktiv: moduleAktiv.length, abgeschlossen };
+      if (m.id !== "qa-klinik-499") befunde.push(`2.betriebsleitung sieht ${m.id}, erwartet qa-klinik-499`);
+      if (aktivMa !== 499) befunde.push(`2.betriebsleitung aktive MA=${aktivMa}, erwartet 499`);
+      if (m.standorte.length !== 4) befunde.push(`2.betriebsleitung Standorte=${m.standorte.length}, erwartet 4`);
+      if (planer !== 6 || bl !== 1) befunde.push(`2.betriebsleitung Planer=${planer}/BL=${bl}, erwartet 6/1`);
       if (moduleAktiv.length !== 12) {
         const fehlend = QA_ALLE_MODULE.filter((id) => !moduleAktiv.includes(id));
-        befunde.push(`B aktive Branchenmodule=${moduleAktiv.length}, erwartet 12 (fehlend: ${fehlend.join(", ")})`);
+        befunde.push(`2.betriebsleitung aktive Branchenmodule=${moduleAktiv.length}, erwartet 12 (fehlend: ${fehlend.join(", ")})`);
       }
       if (!abgeschlossen.includes("2026-10") || !abgeschlossen.includes("2026-11")) {
-        befunde.push(`B Monatsabschlüsse unvollständig: ${abgeschlossen.join(", ")}`);
+        befunde.push(`2.betriebsleitung Monatsabschlüsse unvollständig: ${abgeschlossen.join(", ")}`);
       }
     }
   }
-  for (let i = 1; i <= 6; i += 1) await login(`enterprise.planer${i}`);
-  await login("enterprise.mitarbeiter");
+  /* (3)–(9) Übrige Rollen im Haupt-Abnahmebetrieb `qa-klinik-499` */
+  await login("3.planer");
+  await login("4.subplaner");
+  for (let i = 1; i <= 4; i += 1) await login(`${4 + i}.mitarbeiter_${i}`);
+  await login("9.betriebsrat");
 
-  /* Testzugang C — Testbetreiber */
-  const cAuth = await login("betreiber");
+  /* (1) Testbetreiber — isolierter Raum `qa-abnahme` (exakt 7 Betriebe) */
+  const cAuth = await login("1.betreiber");
   let betreiberSummary = null;
   if (cAuth) {
     const b = await apiJson(basis, "/api/bestand", { token: cAuth.token, xff: nextXff() });
@@ -356,9 +360,9 @@ async function apiPruefen(basis, codeMap) {
     betreiberSummary = { mandanten: ms.length, ids, rechnungen: ((b.data && b.data.bestand && b.data.bestand.rechnungen) || []).length };
     const erwarteteIds = "qa-industrie-1000,qa-klinik-499,qa-leer-2026,qa-pflege-199,qa-referenz-75,qa-referenz-75-negativ,qa-sicherheit-99";
     if (!b.ok || ms.length !== 7) {
-      befunde.push(`C Testbetreiber sieht ${ms.length} Betriebe, erwartet exakt 7`);
+      befunde.push(`1.betreiber sieht ${ms.length} Betriebe, erwartet exakt 7`);
     } else if (ids.join(",") !== erwarteteIds) {
-      befunde.push(`C Testbetreiber sieht unerwartete Mandanten: ${ids.join(", ")}`);
+      befunde.push(`1.betreiber sieht unerwartete Mandanten: ${ids.join(", ")}`);
     }
   }
 
@@ -381,9 +385,9 @@ async function uiPruefen(basis, codeMap) {
   const befunde = [];
   const messungen = [];
   const rollen = [
-    { key: "basis.betriebsleiter", label: "A Basis", pruefeModule: false, istBetreiber: false },
-    { key: "enterprise.betriebsleiter", label: "B Enterprise", pruefeModule: true, istBetreiber: false },
-    { key: "betreiber", label: "C Testbetreiber", pruefeModule: false, istBetreiber: true },
+    { key: "10.fremdunternehmen", label: "A Sicherheit (Fremdunternehmen)", pruefeModule: false, istBetreiber: false },
+    { key: "2.betriebsleitung", label: "B Klinik (Enterprise)", pruefeModule: true, istBetreiber: false },
+    { key: "1.betreiber", label: "C Testbetreiber", pruefeModule: false, istBetreiber: true },
   ];
   const viewports = [
     { name: "1440x900", width: 1440, height: 900 },

@@ -25,10 +25,34 @@ export function aktionenEinstellungen(k) {
       ...kiSteuerungAktionen(k),
       /* WP-I7 Teil 6 Stufe 1: Planer-Schalter, Betriebsmodus, Anheften und Lösen (bestätigt erst nach dem Zurücklesen des Serverstands). */
       ...planer,
-      /* P0-INT: Automatisierungseinstellungen (Opt-in). Schreibt Planer-Modus/Gewichte ausschließlich über kiSteuerung (PUT /api/bestand
-         + Rücklese-Bestätigung) und `einstellungen.ausfallkette.notfallParallel` konservativ ohne automatische Aktivierung (an: false). */
+      /* P0-INT / P0-C: Automatisierungseinstellungen (Opt-in). Schreibt Planer-Modus/Gewichte ausschließlich über kiSteuerung (PUT /api/bestand
+         + Rücklese-Bestätigung) sowie `einstellungen.ausfallkette` (`an` fail-closed nur mit nicht-leerem `freigabeRef`; `notfallParallel` unabhängig). */
       setzeAutomatisierung: async (eingabe) => {
         if (!eingabe || typeof eingabe !== "object") return { ok: false, text: "Ungültige Automatisierungseinstellung." };
+        if ((sitz && sitz.demo === true) || (typeof SP.zugangsdaten === "function" && SP.zugangsdaten()?.demo === true)) {
+          return { ok: false, text: "Im Demo-Modus können Automatisierungseinstellungen nicht geändert werden." };
+        }
+        const hatNotfall = typeof eingabe.notfallParallel === "boolean";
+        const hatAusfallAn = typeof eingabe.ausfallketteAn === "boolean";
+        const hatFreigabeRef = eingabe.freigabeRef !== undefined;
+        if (hatFreigabeRef && typeof eingabe.freigabeRef !== "string") {
+          return { ok: false, text: "Ungültige Freigabereferenz (erwartet wird Text)." };
+        }
+        if (hatAusfallAn && eingabe.ausfallketteAn === true) {
+          const refRoh = typeof eingabe.freigabeRef === "string" ? eingabe.freigabeRef.trim() : "";
+          const aktuellerMandant = ref && ref.current && Array.isArray(ref.current.mandanten)
+            ? ref.current.mandanten.find((x) => sitz && sitz.mandant && x.id === sitz.mandant.id)
+            : (sitz && sitz.mandant) || null;
+          const aktuellAk = aktuellerMandant && aktuellerMandant.einstellungen && typeof aktuellerMandant.einstellungen === "object"
+            && aktuellerMandant.einstellungen.ausfallkette && typeof aktuellerMandant.einstellungen.ausfallkette === "object"
+            ? aktuellerMandant.einstellungen.ausfallkette
+            : {};
+          const gespeicherteRef = typeof aktuellAk.freigabeRef === "string" ? aktuellAk.freigabeRef.trim() : "";
+          const wirksameRef = hatFreigabeRef ? refRoh : gespeicherteRef;
+          if (!wirksameRef) {
+            return { ok: false, text: "Bitte zuerst eine nicht-leere Freigabereferenz (freigabeRef) eintragen, bevor die Ausfallkette aktiviert wird." };
+          }
+        }
         const absicht = {};
         if (eingabe.modus === "deaktiviert" || eingabe.modus === "aus") {
           absicht.planerSchalter = { an: false };
@@ -47,22 +71,42 @@ export function aktionenEinstellungen(k) {
           const erg = await planer.setzePlanerSteuerung(absicht);
           if (erg && erg.ok === false) return erg;
         }
-        if (typeof eingabe.notfallParallel === "boolean") {
+        if (hatAusfallAn || hatNotfall || hatFreigabeRef) {
+          const refRoh = typeof eingabe.freigabeRef === "string" ? eingabe.freigabeRef.trim() : "";
+          let meldungAk = "Ausfallkette-Einstellung gespeichert.";
+          if (hatAusfallAn) {
+            meldungAk = eingabe.ausfallketteAn
+              ? "Ausfallkette-Opt-in gespeichert (wirksam nur bei aktivem Server-Master-Schalter AUSFALLKETTE_AN)."
+              : "Ausfallkette deaktiviert.";
+          } else if (hatNotfall) {
+            meldungAk = "Ausfallkette-Einstellung gespeichert (Opt-in bleibt unverändert).";
+          }
           mUpd((m) => {
             const altE = m.einstellungen && typeof m.einstellungen === "object" ? m.einstellungen : {};
             const altAk = altE.ausfallkette && typeof altE.ausfallkette === "object" ? altE.ausfallkette : {};
+            const altRef = typeof altAk.freigabeRef === "string" ? altAk.freigabeRef.trim() : "";
+            const naechsteRef = hatFreigabeRef ? refRoh : altRef;
+            let naechstAn = altAk.an === true && altRef.length > 0;
+            if (hatAusfallAn) {
+              naechstAn = eingabe.ausfallketteAn === true && naechsteRef.length > 0;
+            } else if (hatFreigabeRef && !naechsteRef) {
+              naechstAn = false;
+            }
+            const naechstAk = {
+              ...altAk,
+              an: naechstAn,
+              notfallParallel: hatNotfall ? eingabe.notfallParallel : altAk.notfallParallel === true,
+            };
+            if (naechsteRef) naechstAk.freigabeRef = naechsteRef;
+            else delete naechstAk.freigabeRef;
             return {
               ...m,
               einstellungen: {
                 ...altE,
-                ausfallkette: {
-                  ...altAk,
-                  an: altAk.an === true,
-                  notfallParallel: eingabe.notfallParallel,
-                },
+                ausfallkette: naechstAk,
               },
             };
-          }, "Ausfallkette-Einstellung gespeichert (Opt-in bleibt unverändert).");
+          }, meldungAk);
         }
         return { ok: true };
       },
