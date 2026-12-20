@@ -112,7 +112,7 @@ describe("P2027 W8: Betreiber- & Abrechnungs-Skalierung und Idempotenz", () => {
   });
 
   it("rechnungenPruefen: Single-Pass + paketFehler erkennt doppelte Pakete & hält Unveränderlichkeit", () => {
-    const m = mandantBau(1);
+    const m = { ...mandantBau(1), tarif: "basis", preisversion: "2026-12-19" };
     const alt = [{
       nummer: "202611-ALT001",
       mandantId: m.id,
@@ -189,6 +189,8 @@ describe("P2027 W8: Betreiber- & Abrechnungs-Skalierung und Idempotenz", () => {
     const g = mandantGrenzpruefung(mandantBau(4), HEUTE);
     expect(typeof g.schwellenUeberschritten).toBe("boolean");
     const a = angebotRechnen({ tarif: "enterprise", planer: 8, standortPersonen: [150, 200], pakete: ["klinik", "pflege"] });
-    expect(a.gesamtMonatlichNetto ?? a.monatlichNetto ?? 0).toBeGreaterThanOrEqual(0);
+    expect(a.ok, "angebotRechnen erfolgreich").toBe(true);
+    expect(a.berechnung.gesamtNetto, "Enterprise 379 + 2 Zusatzplaner à 25 + klinik/pflege inkl.").toBe(429);
+    expect(a.berechnung.gesamtBrutto).toBe(510.51);
   });
 });
