@@ -215,7 +215,7 @@ test.describe("WP-19.13: Abnahme Anlagen und Kontimodelle (Testserver, Räume �
       } finally { await ctx.close(); }
     }
     await page.reload({ waitUntil: "load" });
-    await page.waitForSelector(".m-tabs, .kopfleiste", { timeout: 30000 });
+    await page.waitForSelector(".m-tabs, .kopfleiste, .tc-kopf", { timeout: 30000 });
     expect(linie2(await serverBetrieb(page)).mindestBesetzung, "Server: Stand unverändert nach fremden Schreibversuchen").toEqual({ N: 3 });
   });
 

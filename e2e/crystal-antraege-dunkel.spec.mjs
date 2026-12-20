@@ -24,7 +24,7 @@ test.describe("Crystal 1.5: Antragsverwaltung mit mitwandernder Aussparung (dunk
     await page.emulateMedia({ reducedMotion: "no-preference", colorScheme: "light" });
     await page.setViewportSize({ width: 1440, height: 560 });
     await page.reload({ waitUntil: "load" });
-    await page.waitForSelector(".m-tabs, .kopfleiste", { timeout: 30000 });
+    await page.waitForSelector(".m-tabs, .kopfleiste, .tc-kopf", { timeout: 30000 });
     await geheZu(page, "Anträge");
     await page.waitForSelector(".c15-antragsglas");
     const alle = page.getByRole("button", { name: "Alle", exact: true });

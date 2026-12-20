@@ -114,7 +114,7 @@ async function betreiberAnmelden(page) {
   await page.goto("/", { waitUntil: "load" });
   await page.locator("input").first().fill(code, { timeout: 30000 });
   await page.getByRole("button", { name: /anmelden/i }).first().click();
-  await page.waitForSelector(".kopfleiste, .m-tabs, .seitenleiste", { state: "attached", timeout: 30000 });
+  await page.waitForSelector(".kopfleiste, .m-tabs, .seitenleiste, .tc-kopf", { state: "attached", timeout: 30000 });
   await page.waitForLoadState("networkidle", { timeout: 15000 }).catch(() => {});
 }
 

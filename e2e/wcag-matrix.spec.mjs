@@ -143,7 +143,7 @@ test.describe("W35: WCAG 2.2 AA je Rolle × Breite × Thema (axe, 2.5.8, 2.4.11,
       for (const breite of MATRIX_BREITEN) {
         await page.setViewportSize(breite);
         await page.reload({ waitUntil: "load" });
-        await page.waitForSelector(".m-tabs, .kopfleiste", { timeout: 30000 });
+        await page.waitForSelector(".m-tabs, .kopfleiste, .tc-kopf", { timeout: 30000 });
         await tourZu(page);
         const schmal = (await page.locator(".m-tabs button:visible").count()) > 0;
         const ansichten = MATRIX_ANSICHTEN[rolle][schmal ? "schmal" : "breit"];

@@ -60,7 +60,7 @@ let folge = 0;
 const reiter = (page, name) => page.getByRole("radio", { name }).or(page.getByRole("tab", { name })).or(page.getByRole("button", { name, exact: true })).first();
 /** Beschäftigte arbeiten in der Telefonschale; Tabellenansichten (Tauschbörse mit Partnerwahl) erreichen sie über Mehr > Rechneransicht. */
 async function zurRechneransicht(s) {
-  await s.waitForSelector(".m-tabs, .kopfleiste");
+  await s.waitForSelector(".m-tabs, .kopfleiste, .tc-kopf");
   if (!(await s.locator(".m-tabs").count())) return;
   await geheZu(s, "Mehr");
   await s.getByText("Rechneransicht", { exact: true }).click();

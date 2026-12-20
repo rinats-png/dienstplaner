@@ -39,7 +39,7 @@ test.describe("V4-3a: Querschnittsklassen mit Radiusstufen aus den Tokens", () =
       await page.setViewportSize(breite);
       /* Neu laden wie v4-variablen.spec.mjs: Seitenleiste/Schublade richten sich nach der Breite beim Laden (Sitzung bleibt). */
       await page.reload({ waitUntil: "load" });
-      await page.waitForSelector(".m-tabs, .kopfleiste", { timeout: 30000 });
+      await page.waitForSelector(".m-tabs, .kopfleiste, .tc-kopf", { timeout: 30000 });
       await geheZu(page, "Monatsplan");
       if (breite.width > 820) {
         /* Das Raster mit Planzellen gibt es erst über 820 px (App.jsx schmal); schmal zeigt der Monatsplan die Wochenliste (Karten, Pillen). */

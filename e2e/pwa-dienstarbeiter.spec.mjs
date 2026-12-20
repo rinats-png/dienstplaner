@@ -48,7 +48,7 @@ test.describe("PWA: Dienstarbeiter lokal (nur diese Datei erlaubt ihn)", () => {
     expect(await dienstarbeiterBereit(page)).toEqual({ scope: "/", skript: "/sw.js" });
     /* Einmal neu laden, damit der Bestand über den (jetzt steuernden) Dienstarbeiter geholt und abgelegt wird. */
     await page.reload({ waitUntil: "load" });
-    await page.waitForSelector(".m-tabs, .kopfleiste", { timeout: 30000 });
+    await page.waitForSelector(".m-tabs, .kopfleiste, .tc-kopf", { timeout: 30000 });
     await expect.poll(() => bestandGespeichert(page), { timeout: 20000 }).toBe(true);
     const namen = await cacheNamen(page);
     expect(namen.some((n) => n.startsWith("centric-schale-")), namen.join(",")).toBe(true);
@@ -65,7 +65,7 @@ test.describe("PWA: Dienstarbeiter lokal (nur diese Datei erlaubt ihn)", () => {
     /* Offline: Neuladen kommt aus dem Gerüst, der Bestand aus dem Zwischenspeicher — mit Hinweis */
     await context.setOffline(true);
     await page.reload({ waitUntil: "load" });
-    await page.waitForSelector(".m-tabs, .kopfleiste", { timeout: 30000 });
+    await page.waitForSelector(".m-tabs, .kopfleiste, .tc-kopf", { timeout: 30000 });
     /* Die Anwendung steht (keine Fehlerseite des Browsers) und zeigt den gespeicherten Stand der Person */
     await expect(page.getByRole("heading", { level: 1 }).first()).toContainText(vorname);
     await expect(page.getByRole("button", { name: "Mein Plan" })).toBeVisible();
@@ -101,7 +101,7 @@ test.describe("PWA: Dienstarbeiter lokal (nur diese Datei erlaubt ihn)", () => {
     await expect(leiste, "B-P2: online ohne Neuladen keine Offline-Leiste").toHaveCount(0, { timeout: 15000 });
     /* Und nach dem Neuladen mit Netz ebenso. */
     await page.reload({ waitUntil: "load" });
-    await page.waitForSelector(".m-tabs, .kopfleiste", { timeout: 30000 });
+    await page.waitForSelector(".m-tabs, .kopfleiste, .tc-kopf", { timeout: 30000 });
     await expect(page.getByRole("button", { name: "Mein Plan" })).toBeVisible();
     await expect(leiste, "B-P2: online keine Offline-Leiste").toHaveCount(0);
     await page.waitForLoadState("networkidle", { timeout: 15000 }).catch(() => {});
@@ -114,7 +114,7 @@ test.describe("PWA: Dienstarbeiter lokal (nur diese Datei erlaubt ihn)", () => {
     await anmelden(page, "mitarbeiter");
     await dienstarbeiterBereit(page);
     await page.reload({ waitUntil: "load" });
-    await page.waitForSelector(".m-tabs, .kopfleiste", { timeout: 30000 });
+    await page.waitForSelector(".m-tabs, .kopfleiste, .tc-kopf", { timeout: 30000 });
     await expect.poll(() => bestandGespeichert(page), { timeout: 20000 }).toBe(true);
     const merkmal = await page.evaluate(() => sessionStorage.getItem("centric:token") || localStorage.getItem("centric:token"));
     expect(merkmal, "Merkmal der Seite").toBeTruthy();

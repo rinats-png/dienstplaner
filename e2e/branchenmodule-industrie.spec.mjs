@@ -29,7 +29,7 @@ const kopie = (x) => JSON.parse(JSON.stringify(x));
 const eigene = TESTBETRIEBE_PERSONEN.filter((p) => p.betrieb === "industrie");
 const erste = (rolle) => eigene.find((p) => p.rolle === rolle).personId;
 const NUR = ["leitung", "planer", "mitarbeiter", "betriebsrat"].map(erste);
-const neuLaden = async (s) => { await s.reload({ waitUntil: "load" }); await s.waitForSelector(".m-tabs, .kopfleiste", { timeout: 30000 }); await s.waitForTimeout(1500); };
+const neuLaden = async (s) => { await s.reload({ waitUntil: "load" }); await s.waitForSelector(".m-tabs, .kopfleiste, .tc-kopf", { timeout: 30000 }); await s.waitForTimeout(1500); };
 const bereich = (s) => s.getByRole("region", { name: "Branchenmodule", exact: true });
 const zeile = (s, name) => bereich(s).getByRole("article", { name, exact: true });
 const oberflaeche = (s, titel) => bereich(s).getByRole("region", { name: titel, exact: true });

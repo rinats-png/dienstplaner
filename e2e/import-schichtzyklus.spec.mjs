@@ -51,7 +51,7 @@ async function anmeldenBrowser(page, code) {
   await page.goto("/", { waitUntil: "load" });
   await page.locator("input").first().fill(code, { timeout: 30000 });
   await page.getByRole("button", { name: /anmelden/i }).first().click();
-  await page.waitForSelector(".m-tabs, .kopfleiste", { timeout: 30000 });
+  await page.waitForSelector(".m-tabs, .kopfleiste, .tc-kopf", { timeout: 30000 });
   await page.waitForLoadState("networkidle", { timeout: 15000 }).catch(() => {});
   let tourGeklickt = false;
   for (const zu of ['[aria-label="Tour schließen"]', 'button:has-text("Später")', 'button:has-text("Tour überspringen")']) {
@@ -159,9 +159,9 @@ test.describe.serial("Import Schichtzyklus (A2): echter Server, Faden, Übernahm
     /* Nach about:blank ist die Sitzung im Browser noch gültig: Dann gibt es kein Anmeldefeld mehr. */
     await page.goto("/", { waitUntil: "load" });
     /* Bedingung statt Wartezeit: warten, bis entweder das Anmeldefeld oder die Oberfläche steht (isVisible wartet nicht). */
-    await page.waitForSelector(".m-tabs, .kopfleiste, input", { state: "visible", timeout: 30000 });
-    if (!(await page.locator(".m-tabs, .kopfleiste").first().isVisible())) await anmeldenBrowser(page, C.l);
-    await page.waitForSelector(".m-tabs, .kopfleiste", { timeout: 30000 });
+    await page.waitForSelector(".m-tabs, .kopfleiste, input, .tc-kopf", { state: "visible", timeout: 30000 });
+    if (!(await page.locator(".m-tabs, .kopfleiste, .tc-kopf").first().isVisible())) await anmeldenBrowser(page, C.l);
+    await page.waitForSelector(".m-tabs, .kopfleiste, .tc-kopf", { timeout: 30000 });
     await geheZu(page, "Personal");
     await page.getByRole("button", { name: "Importieren" }).first().click();
     await expect(page.getByRole("dialog", { name: "Personal importieren" })).toBeVisible();
@@ -297,7 +297,7 @@ const zeitraumSchritt = (blatt) => blatt.getByRole("region", { name: "Erkannte S
 async function dialogOeffnen(page, _code, token = C.lT) {
   await page.addInitScript((t) => { try { sessionStorage.setItem("centric:token", t); } catch { /* ohne Speicher */ } }, token);
   await page.goto("/", { waitUntil: "load" });
-  await page.waitForSelector(".m-tabs, .kopfleiste", { timeout: 30000 });
+  await page.waitForSelector(".m-tabs, .kopfleiste, .tc-kopf", { timeout: 30000 });
   await page.waitForLoadState("networkidle", { timeout: 15000 }).catch(() => {});
   let tourGeklickt = false;
   for (const zu of ['[aria-label="Tour schließen"]', 'button:has-text("Später")', 'button:has-text("Tour überspringen")']) {

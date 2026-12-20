@@ -242,7 +242,7 @@ test.describe("W69-4 Ablaufhinweis des Verwalterschlüssels (W55)", () => {
     await expect(karte(page).getByText("Erneuerung fällig")).toHaveCount(0);
     await verwalter(10);
     await page.reload({ waitUntil: "load" });
-    await page.waitForSelector(".m-tabs, .kopfleiste", { timeout: 30000 });
+    await page.waitForSelector(".m-tabs, .kopfleiste, .tc-kopf", { timeout: 30000 });
     await geheZu(page, "Selbststarts");
     await expect(karte(page)).toContainText(/Verwalterschlüssel gültig bis \d{4}-\d{2}-\d{2} \(noch 9 Tage\)/);
     await expect(karte(page).getByText("Erneuerung fällig")).toBeVisible();
@@ -250,7 +250,7 @@ test.describe("W69-4 Ablaufhinweis des Verwalterschlüssels (W55)", () => {
     await axeMatrix(page, testInfo, "verwalterablauf", karte(page));
     await verwalter(90);
     await page.reload({ waitUntil: "load" });
-    await page.waitForSelector(".m-tabs, .kopfleiste", { timeout: 30000 });
+    await page.waitForSelector(".m-tabs, .kopfleiste, .tc-kopf", { timeout: 30000 });
     await geheZu(page, "Selbststarts");
     await expect(karte(page)).toContainText(/\(noch 89 Tage\)/);
     await expect(karte(page).getByText("Erneuerung fällig")).toHaveCount(0);
@@ -298,7 +298,7 @@ test.describe("W72 Betreiberkonsole: Betreiberfreigabe des Lohnfreigaberechts", 
     await page.getByRole("button", { name: /anmelden/i }).first().click();
     await page.locator("#zweifaktor").fill(await frisch());
     await page.getByRole("button", { name: /anmelden/i }).first().click();
-    await page.waitForSelector(".kopfleiste, .m-tabs", { timeout: 30000 });
+    await page.waitForSelector(".kopfleiste, .m-tabs, .tc-kopf", { timeout: 30000 });
     await geheZu(page, "Selbststarts");
     const karte = page.locator("[data-lohnfreigabe-freigaben]");
     await expect(karte).toBeVisible();

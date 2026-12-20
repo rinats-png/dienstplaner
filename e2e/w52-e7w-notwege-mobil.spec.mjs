@@ -459,13 +459,13 @@ for (const profil of PROFILE) {
       await page.getByRole("button", { name: /anmelden/i }).first().click();
       const r = await rP;
       expect(r.status(), `Anmeldung (${rolle})`).toBe(200);
-      await page.waitForSelector(".kopfleiste, .m-tabs", { timeout: 30_000 });
+      await page.waitForSelector(".kopfleiste, .m-tabs, .tc-kopf", { timeout: 30_000 });
       await ruhe(page);
       await schliesseTour(page);
     };
 
     const geheZu = async (page, name) => {
-      await page.waitForSelector(".m-tabs, .kopfleiste", { timeout: 30_000 });
+      await page.waitForSelector(".m-tabs, .kopfleiste, .tc-kopf", { timeout: 30_000 });
       await schliesseTour(page);
       const re = new RegExp(`^\\s*${name.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}(?:\\s*\\d+(?:\\s+ungelesen)?)?\\s*$`);
       const kopf = page.getByRole("navigation", { name: "Bereiche" });
@@ -544,7 +544,7 @@ for (const profil of PROFILE) {
 
         /* Persistenz nach Reload prüfen (Einmal-Code ist nach Reload nicht mehr da, Eintrag bleibt). */
         await ltPage.reload({ waitUntil: "load" });
-        await ltPage.waitForSelector(".kopfleiste, .m-tabs", { timeout: 30_000 });
+        await ltPage.waitForSelector(".kopfleiste, .m-tabs, .tc-kopf", { timeout: 30_000 });
         await ruhe(ltPage);
         await schliesseTour(ltPage);
         await geheZu(ltPage, "Personal");
@@ -612,7 +612,7 @@ for (const profil of PROFILE) {
 
         /* Reload der Betreiber-Ansicht: sauber, 0px Überlauf. */
         await btPage.reload({ waitUntil: "load" });
-        await btPage.waitForSelector(".kopfleiste, .m-tabs", { timeout: 30_000 });
+        await btPage.waitForSelector(".kopfleiste, .m-tabs, .tc-kopf", { timeout: 30_000 });
         await ruhe(btPage);
         await schliesseTour(btPage);
         await geheZu(btPage, "Selbststarts");
@@ -660,7 +660,7 @@ for (const profil of PROFILE) {
         await expect(karte.getByRole("button", { name: `Widersprechen: ${benennungId}` })).toHaveCount(0);
 
         await lt2Page.reload({ waitUntil: "load" });
-        await lt2Page.waitForSelector(".kopfleiste, .m-tabs", { timeout: 30_000 });
+        await lt2Page.waitForSelector(".kopfleiste, .m-tabs, .tc-kopf", { timeout: 30_000 });
         await ruhe(lt2Page);
         await schliesseTour(lt2Page);
         await geheZu(lt2Page, "Personal");

@@ -62,7 +62,7 @@ async function alsBetreiber(page) {
   await page.goto("/", { waitUntil: "load" });
   await page.locator("input").first().fill(code, { timeout: 30000 });
   await page.getByRole("button", { name: /anmelden/i }).first().click();
-  await page.waitForSelector(".m-tabs, .kopfleiste, header", { timeout: 30000 });
+  await page.waitForSelector(".m-tabs, .kopfleiste, header, .tc-kopf", { timeout: 30000 });
   await page.waitForLoadState("networkidle", { timeout: 15000 }).catch(() => {});
 }
 async function oeffne(page, name) {

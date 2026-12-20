@@ -745,7 +745,7 @@ const stufeVon = (regel, sonst) => (BEFUND_KATALOG[regel] && BEFUND_KATALOG[rege
  * @param {any} da Dienstart mit start/ende
  * @param {string} d Tag JJJJ-MM-TT
  * @param {{ dienstAm: (p: any, d: string) => any, alleinOhnePartner: (p: any, d: string, daId: any) => boolean, heute: string,
- *   branchen?: { personenImDienst: (d: string, daId: any) => any[], module?: readonly any[], verbindlich?: boolean, nachtraege?: (m: any) => any },
+ *   branchen?: { personenImDienst: (d: string, daId: any) => any[], personenImDienstBasis?: (d: string, daId: any) => any[], module?: readonly any[], verbindlich?: boolean, nachtraege?: (m: any) => any, vorab?: any },
  *   eingefroren?: (p: any, d: string) => boolean, vorgemerkt?: (p: any, d: string) => boolean,
  *   vorher?: { dienstAm: (p: any, d: string) => any, art: (id: any) => any } }} k  vorher: Plan vor der Änderung (Server;
  *   ohne Angabe gilt dienstAm). eingefroren: Tag in einem abgeschlossenen Zeitraum (dort kein neuer Befund

@@ -228,7 +228,7 @@ test.describe("P18-13: Entwurfsmodell Ende zu Ende (Testserver mit ENTWURFSMODEL
     /* Telefonbreite: derselbe Stand in der Rubrik. */
     await page.setViewportSize({ width: 390, height: 844 });
     await page.reload({ waitUntil: "load" });
-    await page.waitForSelector(".m-tabs, .kopfleiste", { timeout: 30000 });
+    await page.waitForSelector(".m-tabs, .kopfleiste, .tc-kopf", { timeout: 30000 });
     await startbildAbwarten(page);
     await meinPlanListe(page);
     await expect(page.getByText(STAND_2).first()).toBeVisible();

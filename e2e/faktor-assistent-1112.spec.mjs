@@ -179,7 +179,7 @@ test.describe.serial("Geführte 2FA-Einrichtung (Nr. 47)", () => {
       await expect(feld, "nach dem Zugangscode fragt CENTRIC nach dem Code aus der App").toBeVisible();
       await feld.fill(totp(geheimnis, 1));
       await page.getByRole("button", { name: "Anmelden", exact: true }).first().click();
-      await page.waitForSelector(".m-tabs, .kopfleiste", { timeout: 30000 });
+      await page.waitForSelector(".m-tabs, .kopfleiste, .tc-kopf", { timeout: 30000 });
     });
   }
 });

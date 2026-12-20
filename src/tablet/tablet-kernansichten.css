@@ -1,0 +1,981 @@
+/* ==========================================================================
+   CRYSTAL 1.5 — Tablet-Kernansichten (TABLET-07/08/09, Referenzen 02/03/04)
+   Reine Struktur- und Layoutschicht. Ausschließlich Tokens (--v4-*, --c15-*),
+   keine Farbliterale (kein Hex, rgb, hsl, color-mix), keine eigenen Schriften.
+   Unterstützt Crystal Light & Midnight Amber, Hoch- & Querformat, WCAG 2.2 AA,
+   44-px-Touch-Ziele sowie 100 % opake Barrierefreiheits- und Druckrückfälle.
+   ========================================================================== */
+
+.tk-ansicht {
+  display: grid;
+  gap: var(--v4-abstand-4, 16px);
+  min-width: 0;
+  color: var(--v4-text);
+  font-family: var(--v4-schrift, inherit);
+  box-sizing: border-box;
+}
+
+.tk-ansicht *,
+.tk-ansicht *::before,
+.tk-ansicht *::after {
+  box-sizing: border-box;
+}
+
+.tk-kopf {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px 16px;
+  flex-wrap: wrap;
+}
+
+.tk-kopf-text {
+  min-width: 0;
+  flex: 1 1 240px;
+}
+
+.tk-titel {
+  margin: 0;
+  font-size: 20px;
+  font-weight: 650;
+  line-height: 1.25;
+  letter-spacing: -0.02em;
+  color: var(--v4-text);
+}
+
+.tk-unter {
+  margin: 4px 0 0;
+  font-size: 13.5px;
+  line-height: 1.45;
+  color: var(--v4-dim);
+}
+
+.tk-hinweis {
+  margin: 0;
+  font-size: 12.5px;
+  line-height: 1.45;
+  color: var(--v4-dim);
+}
+
+.tk-fehler {
+  margin: 0;
+  padding: 10px 14px;
+  border-radius: var(--v4-r-mittel);
+  border: 1px solid var(--v4-danger);
+  background: var(--v4-danger-light);
+  color: var(--v4-danger);
+  font-size: 13px;
+  line-height: 1.4;
+}
+
+.tk-status {
+  margin: 0;
+  padding: 10px 14px;
+  border-radius: var(--v4-r-mittel);
+  border: 1px solid var(--v4-info);
+  background: var(--v4-info-light);
+  color: var(--v4-text);
+  font-size: 13px;
+  line-height: 1.4;
+}
+
+.tk-badge-zeile {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  align-items: center;
+}
+
+.tk-aktionen {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  align-items: center;
+}
+
+.tk-aktionen .btn,
+.tk-touch {
+  min-height: 44px;
+  min-width: 44px;
+}
+
+.tk-ansicht :is(button, a, input, select, summary):focus-visible {
+  outline: var(--v4-fokus-breite, 2px) solid var(--v4-focus);
+  outline-offset: var(--v4-fokus-abstand, 2px);
+}
+
+.tk-label {
+  display: block;
+  font-size: 11.5px;
+  font-weight: 600;
+  letter-spacing: 0.02em;
+  color: var(--v4-dim);
+  margin: 0;
+}
+
+.tk-zahl {
+  font-variant-numeric: tabular-nums;
+}
+
+.tk-leer {
+  padding: 28px 20px;
+  text-align: center;
+  color: var(--v4-dim);
+  font-size: 14px;
+  line-height: 1.5;
+}
+
+/* ==========================================================================
+   REF 02 — TABLET MODELLVERGLEICH (.tmv-*)
+   Querformat: 2–3 Glaskarten nebeneinander; Hochformat: gestapelt.
+   ========================================================================== */
+
+.tmv-steuerung {
+  padding: 16px 18px;
+  display: grid;
+  gap: 14px;
+}
+
+.tmv-regler-kopf {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px 14px;
+  flex-wrap: wrap;
+}
+
+.tmv-regler-wert {
+  font-size: 18px;
+  font-weight: 700;
+  color: var(--v4-text);
+  font-variant-numeric: tabular-nums;
+}
+
+.tmv-regler-zeile {
+  display: grid;
+  gap: 6px;
+}
+
+.tmv-slider {
+  width: 100%;
+  min-height: 44px;
+  margin: 0;
+  cursor: pointer;
+  accent-color: var(--v4-accent);
+  background: transparent;
+}
+
+.tmv-skala {
+  display: flex;
+  justify-content: space-between;
+  font-size: 11.5px;
+  color: var(--v4-dim);
+  font-variant-numeric: tabular-nums;
+  padding: 0 2px;
+}
+
+.tmv-filterleiste {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px 14px;
+  align-items: flex-end;
+}
+
+.tmv-feld {
+  display: grid;
+  gap: 4px;
+  flex: 1 1 160px;
+  min-width: 0;
+}
+
+.tmv-feld .sel,
+.tmv-feld .inp {
+  min-height: 44px;
+  width: 100%;
+}
+
+.tmv-raster {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 14px;
+  min-width: 0;
+  align-items: stretch;
+}
+
+@media (orientation: landscape) and (min-width: 760px) {
+  .tmv-raster {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+@media (orientation: landscape) and (min-width: 1024px) {
+  .tmv-raster {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+}
+
+.tmv-karte {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding: 18px;
+  min-width: 0;
+  border-radius: var(--v4-r-kachel);
+  border: var(--c15-kantenbreite, 1px) solid var(--v4-line-soft);
+  transition: transform 0.16s ease, border-color 0.16s ease;
+}
+
+.tmv-karte--empfohlen {
+  border-color: var(--v4-accent);
+  background-image: linear-gradient(180deg, var(--v4-accent-light), transparent 42%);
+}
+
+.tmv-karte--blocker {
+  border-color: var(--v4-danger);
+}
+
+.tmv-karte-kopf {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.tmv-karte-titel {
+  margin: 0;
+  font-size: 16.5px;
+  font-weight: 650;
+  line-height: 1.25;
+  color: var(--v4-text);
+}
+
+.tmv-score {
+  display: flex;
+  align-items: baseline;
+  gap: 4px;
+  font-variant-numeric: tabular-nums;
+}
+
+.tmv-score b {
+  font-size: 24px;
+  font-weight: 700;
+  color: var(--v4-text);
+  line-height: 1;
+}
+
+.tmv-score small {
+  font-size: 12px;
+  color: var(--v4-dim);
+}
+
+.tmv-schichtfolge {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  padding: 10px;
+  border-radius: var(--v4-r-mittel);
+  border: 1px solid var(--v4-line-soft);
+  background: var(--v4-flaeche-still);
+}
+
+.tmv-tag {
+  min-width: 28px;
+  min-height: 28px;
+  padding: 3px 6px;
+  border-radius: var(--v4-r-mittel);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 11.5px;
+  font-weight: 650;
+  font-variant-numeric: tabular-nums;
+  border: 1px solid var(--v4-line-soft);
+  background: var(--v4-flaeche);
+  color: var(--v4-dim);
+}
+
+.tmv-tag[data-art="frueh"] {
+  background: var(--v4-frueh-flaeche);
+  color: var(--v4-frueh);
+  border-color: var(--v4-frueh);
+}
+
+.tmv-tag[data-art="spaet"] {
+  background: var(--v4-spaet-flaeche);
+  color: var(--v4-spaet);
+  border-color: var(--v4-spaet);
+}
+
+.tmv-tag[data-art="nacht"] {
+  background: var(--v4-nacht-flaeche);
+  color: var(--v4-nacht);
+  border-color: var(--v4-nacht);
+}
+
+.tmv-kennzahlen {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+}
+
+.tmv-wert {
+  padding: 9px 10px;
+  border-radius: var(--v4-r-mittel);
+  border: 1px solid var(--v4-line-soft);
+  background: var(--v4-flaeche);
+  min-width: 0;
+}
+
+.tmv-wert[data-ton="ok"] {
+  border-color: var(--v4-ok);
+}
+
+.tmv-wert[data-ton="warn"] {
+  border-color: var(--v4-warn);
+}
+
+.tmv-wert[data-ton="danger"] {
+  border-color: var(--v4-danger);
+}
+
+.tmv-wert small {
+  display: block;
+  font-size: 11.5px;
+  color: var(--v4-dim);
+  line-height: 1.25;
+}
+
+.tmv-wert b {
+  display: block;
+  margin-top: 3px;
+  font-size: 15.5px;
+  font-weight: 650;
+  color: var(--v4-text);
+  font-variant-numeric: tabular-nums;
+  overflow-wrap: anywhere;
+}
+
+.tmv-blocker-liste {
+  margin: 0;
+  padding: 8px 10px 8px 24px;
+  border-radius: var(--v4-r-mittel);
+  border: 1px solid var(--v4-danger);
+  background: var(--v4-danger-light);
+  color: var(--v4-danger);
+  font-size: 12px;
+  line-height: 1.4;
+}
+
+.tmv-karte-fuss {
+  margin-top: auto;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  padding-top: 6px;
+}
+
+.tmv-karte-fuss .btn {
+  flex: 1 1 130px;
+  min-height: 44px;
+}
+
+.tmv-vorschau {
+  display: grid;
+  gap: 12px;
+  padding: 16px 18px;
+}
+
+.tmv-check {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 44px;
+  font-size: 13px;
+  color: var(--v4-text);
+  cursor: pointer;
+}
+
+.tmv-check input[type="checkbox"] {
+  width: 20px;
+  height: 20px;
+  flex-shrink: 0;
+  accent-color: var(--v4-accent);
+}
+
+.tmv-aktualisiert {
+  opacity: 0.72;
+  transition: opacity 0.15s ease;
+}
+
+/* ==========================================================================
+   REF 03 — TABLET NACHBESETZUNG (.tnb-*)
+   Hochformat-Glaskette mit großem Dienstkopf & Serverzeit-Countdown.
+   ========================================================================== */
+
+.tnb-layout {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 14px;
+  max-width: 820px;
+  width: 100%;
+  margin: 0 auto;
+}
+
+@media (orientation: landscape) and (min-width: 900px) {
+  .tnb-layout {
+    max-width: none;
+    grid-template-columns: minmax(260px, 320px) minmax(0, 1fr);
+    align-items: start;
+  }
+}
+
+.tnb-prio-liste {
+  display: grid;
+  gap: 8px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.tnb-prio-knopf {
+  width: 100%;
+  min-height: 58px;
+  padding: 10px 12px;
+  border-radius: var(--v4-r-gross);
+  border: 1px solid var(--v4-line-soft);
+  background: var(--v4-flaeche-still);
+  color: var(--v4-text);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  text-align: left;
+  cursor: pointer;
+  font-family: inherit;
+}
+
+.tnb-prio-knopf--aktiv {
+  border-color: var(--v4-accent);
+  background: var(--v4-accent-light);
+}
+
+.tnb-prio-knopf--kritisch {
+  border-color: var(--v4-danger);
+}
+
+.tnb-prio-text {
+  min-width: 0;
+  display: grid;
+  gap: 2px;
+}
+
+.tnb-prio-text b {
+  font-size: 13.5px;
+  font-weight: 650;
+  color: var(--v4-text);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.tnb-prio-text small {
+  font-size: 12px;
+  color: var(--v4-dim);
+  font-variant-numeric: tabular-nums;
+}
+
+.tnb-dienstkopf {
+  padding: 20px;
+  display: grid;
+  gap: 14px;
+}
+
+.tnb-dienstkopf-oben {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px 16px;
+  flex-wrap: wrap;
+}
+
+.tnb-diensttitel {
+  margin: 0;
+  font-size: 22px;
+  font-weight: 700;
+  letter-spacing: -0.02em;
+  color: var(--v4-text);
+}
+
+.tnb-dienstmeta {
+  margin: 4px 0 0;
+  font-size: 14px;
+  color: var(--v4-dim);
+  line-height: 1.4;
+}
+
+.tnb-countdown {
+  padding: 12px 16px;
+  border-radius: var(--v4-r-gross);
+  border: 1px solid var(--v4-line-soft);
+  background: var(--v4-flaeche-still);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+
+.tnb-countdown[data-dringend="true"] {
+  border-color: var(--v4-danger);
+  background: var(--v4-danger-light);
+}
+
+.tnb-countdown-uhr {
+  font-size: 26px;
+  font-weight: 700;
+  letter-spacing: 0.01em;
+  font-variant-numeric: tabular-nums;
+  color: var(--v4-text);
+  line-height: 1.1;
+}
+
+.tnb-countdown[data-dringend="true"] .tnb-countdown-uhr {
+  color: var(--v4-danger);
+}
+
+.tnb-kette-karte {
+  padding: 18px 20px;
+  display: grid;
+  gap: 14px;
+}
+
+.tnb-kette {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  display: grid;
+  gap: 0;
+}
+
+.tnb-schritt {
+  position: relative;
+  display: grid;
+  grid-template-columns: 34px minmax(0, 1fr) auto;
+  gap: 12px;
+  align-items: center;
+  padding: 12px 0;
+  border-bottom: 1px solid var(--v4-line-soft);
+}
+
+.tnb-schritt:last-child {
+  border-bottom: none;
+  padding-bottom: 2px;
+}
+
+.tnb-knoten {
+  width: 30px;
+  height: 30px;
+  border-radius: var(--v4-r-pille);
+  border: 2px solid var(--v4-line-stark);
+  background: var(--v4-flaeche);
+  color: var(--v4-dim);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 13px;
+  font-weight: 700;
+}
+
+.tnb-schritt[data-stand="aktiv"] .tnb-knoten {
+  border-color: var(--v4-accent);
+  background: var(--v4-accent-light);
+  color: var(--v4-text);
+}
+
+.tnb-schritt[data-stand="abgelehnt"] .tnb-knoten {
+  border-color: var(--v4-danger);
+  background: var(--v4-danger-light);
+  color: var(--v4-danger);
+}
+
+.tnb-schritt[data-stand="besetzt"] .tnb-knoten {
+  border-color: var(--v4-ok);
+  background: var(--v4-ok-light);
+  color: var(--v4-ok);
+}
+
+.tnb-schritt[data-stand="kontaktiert"] .tnb-knoten {
+  border-color: var(--v4-info);
+  background: var(--v4-info-light);
+  color: var(--v4-info);
+}
+
+.tnb-schritt-text {
+  min-width: 0;
+  display: grid;
+  gap: 2px;
+}
+
+.tnb-schritt-text b {
+  font-size: 14.5px;
+  font-weight: 620;
+  color: var(--v4-text);
+  overflow-wrap: anywhere;
+}
+
+.tnb-schritt-text small {
+  font-size: 12.5px;
+  color: var(--v4-dim);
+  line-height: 1.35;
+}
+
+.tnb-aktionen {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+}
+
+.tnb-aktionen .btn {
+  flex: 1 1 160px;
+  min-height: 46px;
+}
+
+.tnb-datenschutz-hinweis {
+  padding: 10px 12px;
+  border-radius: var(--v4-r-mittel);
+  border: 1px solid var(--v4-line-soft);
+  background: var(--v4-flaeche-still);
+  font-size: 12.5px;
+  color: var(--v4-dim);
+  line-height: 1.4;
+}
+
+/* ==========================================================================
+   REF 04 — TABLET PERSONAL SPLIT (.tps-*)
+   Querformat: 2-Spalten Master-Detail; Hochformat: Liste -> Detail -> Zurück.
+   ========================================================================== */
+
+.tps-split {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 14px;
+  min-width: 0;
+  align-items: start;
+}
+
+.tps-master,
+.tps-detail {
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  border-radius: var(--v4-r-kachel);
+}
+
+.tps-zurueck {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 44px;
+  padding: 8px 14px;
+  align-self: flex-start;
+}
+
+/* Hochformat / schmal: entweder Liste oder Detail */
+.tps-split[data-ansicht="liste"] .tps-detail {
+  display: none;
+}
+
+.tps-split[data-ansicht="detail"] .tps-master {
+  display: none;
+}
+
+/* Querformat Tablet: immer 2 Spalten Master-Detail */
+@media (orientation: landscape) and (min-width: 760px), (min-width: 960px) {
+  .tps-split {
+    grid-template-columns: minmax(280px, 360px) minmax(0, 1fr);
+    min-height: 540px;
+    max-height: calc(100vh - 180px);
+  }
+
+  .tps-split[data-ansicht="liste"] .tps-detail,
+  .tps-split[data-ansicht="detail"] .tps-master {
+    display: flex;
+  }
+
+  .tps-master,
+  .tps-detail {
+    max-height: calc(100vh - 180px);
+  }
+
+  .tps-zurueck {
+    display: none;
+  }
+}
+
+.tps-filter {
+  padding: 14px;
+  display: grid;
+  gap: 10px;
+  border-bottom: 1px solid var(--v4-line-soft);
+  flex-shrink: 0;
+}
+
+.tps-filter-reihe {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+}
+
+.tps-filter .inp,
+.tps-filter .sel {
+  min-height: 44px;
+  width: 100%;
+  min-width: 0;
+}
+
+.tps-liste-scroll {
+  overflow-y: auto;
+  overscroll-behavior-y: contain;
+  -webkit-overflow-scrolling: touch;
+  flex: 1 1 auto;
+  padding: 8px;
+  display: grid;
+  gap: 6px;
+}
+
+.tps-person {
+  width: 100%;
+  min-height: 58px;
+  padding: 10px 12px;
+  border-radius: var(--v4-r-gross);
+  border: 1px solid transparent;
+  background: transparent;
+  color: var(--v4-text);
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  text-align: left;
+  cursor: pointer;
+  font-family: inherit;
+}
+
+.tps-person:hover {
+  background: var(--v4-flaeche-still);
+  border-color: var(--v4-line-soft);
+}
+
+.tps-person--aktiv {
+  background: var(--v4-accent-light);
+  border-color: var(--v4-accent);
+}
+
+.tps-person--aus {
+  opacity: 0.65;
+}
+
+.tps-person-text {
+  min-width: 0;
+  flex: 1 1 auto;
+  display: grid;
+  gap: 2px;
+}
+
+.tps-person-text b {
+  font-size: 14.5px;
+  font-weight: 620;
+  color: var(--v4-text);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.tps-person-text small {
+  font-size: 12px;
+  color: var(--v4-dim);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* Crystal-Initialen-Avatar (rein über Token --v4-akzent1..5) */
+.tps-avatar {
+  width: 40px;
+  height: 40px;
+  flex-shrink: 0;
+  border-radius: var(--v4-r-pille);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 13.5px;
+  font-weight: 700;
+  letter-spacing: 0.02em;
+  border: 1px solid var(--c15-licht, var(--v4-line-soft));
+  background: var(--v4-akzent1);
+  color: var(--v4-text);
+}
+
+.tps-avatar--gross {
+  width: 56px;
+  height: 56px;
+  font-size: 18px;
+}
+
+.tps-avatar[data-ton="1"] { background: var(--v4-akzent1); }
+.tps-avatar[data-ton="2"] { background: var(--v4-akzent2); }
+.tps-avatar[data-ton="3"] { background: var(--v4-akzent3); }
+.tps-avatar[data-ton="4"] { background: var(--v4-akzent4); }
+.tps-avatar[data-ton="5"] { background: var(--v4-akzent5); }
+
+.tps-detail-scroll {
+  overflow-y: auto;
+  overscroll-behavior-y: contain;
+  -webkit-overflow-scrolling: touch;
+  flex: 1 1 auto;
+  padding: 18px;
+  display: grid;
+  gap: 16px;
+}
+
+.tps-detail-kopf {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  flex-wrap: wrap;
+  padding-bottom: 14px;
+  border-bottom: 1px solid var(--v4-line-soft);
+}
+
+.tps-detail-name {
+  margin: 0;
+  font-size: 20px;
+  font-weight: 700;
+  color: var(--v4-text);
+  line-height: 1.2;
+}
+
+.tps-detail-sub {
+  margin: 3px 0 0;
+  font-size: 13px;
+  color: var(--v4-dim);
+}
+
+.tps-sektionen {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 240px), 1fr));
+  gap: 12px;
+}
+
+.tps-sektion {
+  padding: 14px;
+  border-radius: var(--v4-r-gross);
+  border: 1px solid var(--v4-line-soft);
+  background: var(--v4-flaeche-still);
+  display: grid;
+  gap: 10px;
+  align-content: start;
+}
+
+.tps-sektion-titel {
+  margin: 0;
+  font-size: 12px;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  color: var(--v4-dim);
+}
+
+.tps-dl {
+  margin: 0;
+  display: grid;
+  gap: 8px;
+}
+
+.tps-dl-zeile {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: 10px;
+  border-bottom: 1px solid var(--v4-line-soft);
+  padding-bottom: 6px;
+}
+
+.tps-dl-zeile:last-child {
+  border-bottom: none;
+  padding-bottom: 0;
+}
+
+.tps-dl-zeile dt {
+  font-size: 12.5px;
+  color: var(--v4-dim);
+}
+
+.tps-dl-zeile dd {
+  margin: 0;
+  font-size: 13.5px;
+  font-weight: 600;
+  color: var(--v4-text);
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+  overflow-wrap: anywhere;
+}
+
+.tps-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+/* ==========================================================================
+   Barrierefreiheits- und Druckrückfälle (100 % opak)
+   ========================================================================== */
+
+@media (prefers-reduced-motion: reduce) {
+  .tmv-karte,
+  .tmv-aktualisiert {
+    transition: none;
+  }
+}
+
+.feldmodus .tmv-wert,
+.feldmodus .tmv-schichtfolge,
+.feldmodus .tnb-countdown,
+.feldmodus .tnb-prio-knopf,
+.feldmodus .tps-sektion {
+  background: var(--v4-flaeche);
+  border-color: var(--v4-line-stark);
+  box-shadow: none;
+}
+
+@media (prefers-reduced-transparency: reduce), (prefers-contrast: more) {
+  .tmv-karte,
+  .tmv-wert,
+  .tmv-schichtfolge,
+  .tnb-countdown,
+  .tnb-prio-knopf,
+  .tps-sektion,
+  .tps-avatar {
+    background-image: none;
+    background-color: var(--v4-flaeche);
+    border-color: var(--v4-line-stark);
+    box-shadow: none;
+    -webkit-backdrop-filter: none;
+    backdrop-filter: none;
+  }
+}
+
+@media (forced-colors: active), print {
+  .tmv-karte,
+  .tmv-wert,
+  .tmv-schichtfolge,
+  .tnb-countdown,
+  .tnb-prio-knopf,
+  .tps-sektion,
+  .tps-avatar {
+    background: Canvas;
+    color: CanvasText;
+    border-color: CanvasText;
+    box-shadow: none;
+    backdrop-filter: none;
+  }
+}

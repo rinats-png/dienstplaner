@@ -40,8 +40,8 @@ async function gehe(s, name) {
   } else await geheZu(s, name);
 }
 /** Beschäftigte am Telefon: „Mehr“ → „Rechneransicht“ öffnet die volle Schale (Einstellungen, Hilfe …). */
-async function rechner(s) { await geheZu(s, "Mehr"); await s.getByRole("button", { name: /^Rechneransicht/ }).first().click(); await s.waitForSelector(".kopfleiste, .kopf-menue", { timeout: 15000 }); }
-const neuLaden = async (s) => { await s.reload({ waitUntil: "load" }); await s.waitForSelector(".m-tabs, .kopfleiste", { timeout: 30000 }); await s.waitForTimeout(1500); };
+async function rechner(s) { await geheZu(s, "Mehr"); await s.getByRole("button", { name: /^Rechneransicht/ }).first().click(); await s.waitForSelector(".kopfleiste, .kopf-menue, .tc-kopf", { timeout: 15000 }); }
+const neuLaden = async (s) => { await s.reload({ waitUntil: "load" }); await s.waitForSelector(".m-tabs, .kopfleiste, .tc-kopf", { timeout: 30000 }); await s.waitForTimeout(1500); };
 /** Schreibversuch einer Rolle über den Vollweg; liefert den Status (nicht den Erfolg erzwingen). */
 async function versuch(token, aendern) {
   const g = await api("/api/bestand", { token });

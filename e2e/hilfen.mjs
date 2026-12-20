@@ -155,12 +155,20 @@ export async function anmelden(page, rolle) {
   await anmeldenMitCode(page, code(rolle));
 }
 
+/** Selektor für die geladene Anwendungsschale über alle Geräteklassen (Telefon, Desktop, Tablet). */
+export const APP_SCHALE_SELEKTOR = ".m-tabs, .kopfleiste, .tc-kopf";
+
+/** Wartet auf die geladene Anwendungsschale (Telefon `.m-tabs`, Desktop `.kopfleiste` oder Tablet `.tc-kopf`). */
+export function warteAufAppSchale(page, opts = { timeout: 30000 }) {
+  return page.waitForSelector(APP_SCHALE_SELEKTOR, opts);
+}
+
 /** Dieselbe Anmeldung mit einem gegebenen synthetischen Code (Testumgebung des Planers, e2e/planer-testumgebung.mjs). */
 export async function anmeldenMitCode(page, zugang) {
   await page.goto("/", { waitUntil: "load" });
   await zugangEintragen(page.locator("input").first(), zugang, { timeout: 30000 });  // ohne Wert in Fehlertexten (echtserver.mjs)
   await page.getByRole("button", { name: /anmelden/i }).first().click();
-  await page.waitForSelector(".m-tabs, .kopfleiste", { timeout: 30000 });
+  await warteAufAppSchale(page, { timeout: 30000 });
   await startbildAbwarten(page);
   await ruhe(page);
   await tourZu(page);
@@ -170,7 +178,7 @@ export async function anmeldenMitCode(page, zugang) {
 export async function geheZu(page, name) {
   /* Die Zweige unten prüfen einmalig, was da ist. Ohne gerenderte Schale (nach einem Neuladen unter Last) fiele die Wahl
      auf den Seitenleisten-Zweig ohne Menütaste — der Eintrag existiert dann, bleibt aber unsichtbar. */
-  await page.waitForSelector(".m-tabs, .kopfleiste", { timeout: 30000 });
+  await warteAufAppSchale(page, { timeout: 30000 });
   await startbildAbwarten(page);
   if (await page.locator(".m-tabs button:visible").count()) {
     /* Nach dem zugänglichen Namen, nicht nach dem Text: „Mein Plan“ steht als aria-label am Reiter (sichtbar „Plan“, d70f2496),
@@ -180,6 +188,23 @@ export async function geheZu(page, name) {
     const t = page.locator(".m-tabs").getByRole("button", { name: re }).first();
     await expect(t, `Reiter ${name}`).toHaveCount(1);
     await t.click();
+  } else if (await page.locator(".tc-shell:visible").count()) {
+    /* TabletNavigation (600–1279 px): entweder vertikale Rail (.tc-nav-rail) oder Schublade (.tc-nav-schublade). */
+    const rail = page.locator(".tc-nav-rail:visible").first();
+    const re = new RegExp("^\\s*" + name.replace(/[.*+?^${}()|[\]\\]/g, "\\$&") + "(?:\\s+\\d+\\s+Hinweise)?\\s*$");
+    if (await rail.count()) {
+      const ziel = rail.getByRole("button", { name: re }).first();
+      await expect(ziel, `Tablet-Navigationseintrag ${name}`).toHaveCount(1);
+      await ziel.click();
+    } else {
+      if (!(await page.locator(".tc-nav-schublade:visible").count())) {
+        await page.locator(".tc-kopf-knopf[aria-controls]:visible").first().click();
+        await page.locator(".tc-nav-schublade:visible").first().waitFor({ state: "visible", timeout: 5000 });
+      }
+      const ziel = page.locator(".tc-nav-schublade").getByRole("button", { name: re }).first();
+      await expect(ziel, `Tablet-Navigationseintrag ${name}`).toHaveCount(1);
+      await ziel.click();
+    }
   } else if (await page.getByRole("navigation", { name: "Bereiche" }).isVisible().catch(() => false) && !(await page.locator(".seitenleiste .slink:visible").count())) {
     /* Ab 1025 px steht die Navigation in der Kopfzeile (Bereiche) mit Unterleiste (Ansichten), ohne Seitenleiste (Zwischenabnahme 11.12.2026,
        Viewport 1280x800): Bereiche der Reihe nach öffnen, bis die Ansicht in der Unterleiste steht. */

@@ -105,7 +105,7 @@ for (const t of THEMEN) {
     }
 
     await page.getByRole("button", { name: /^Rechneransicht/ }).click();
-    await page.waitForSelector(".kopfleiste");
+    await page.waitForSelector(".kopfleiste, .tc-kopf");
     for (const ansicht of ["Meine Schichten", "Tauschbörse"]) {
       await geheZu(page, ansicht);
       await messen(page, testInfo, `rechner-${ansicht.toLowerCase().replace(/\s+/g, "-")}`, funde);

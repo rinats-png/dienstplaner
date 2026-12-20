@@ -610,7 +610,7 @@ test.describe.serial("F4 Demo-Registrierung", () => {
       await expect(betrieb).toBeVisible();
       await expect(betrieb).toHaveText("Demo Wachdienst");
       await betrieb.click();
-      await page.waitForSelector(".m-tabs, .kopfleiste", { timeout: 30000 });
+      await page.waitForSelector(".m-tabs, .kopfleiste, .tc-kopf", { timeout: 30000 });
       await ohneQuerscrollen(page, "Demo-Betrieb geöffnet");
       expect(fehler, "Konsole und Netz").toEqual([]);
     } finally { await cx.close(); }

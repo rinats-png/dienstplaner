@@ -20,12 +20,12 @@ const C = {};
 let folge = 100;
 const sitzung = (browser, projekt, code) => sitzungOeffnen(browser, projekt, code, ++folge, "10.84");
 const person = (m, id) => (m.personen || []).find((p) => p.id === id) || {};
-const neuLaden = async (s) => { await s.reload({ waitUntil: "load" }); await s.waitForSelector(".m-tabs, .kopfleiste", { timeout: 30000 }); await s.waitForTimeout(1500); };
+const neuLaden = async (s) => { await s.reload({ waitUntil: "load" }); await s.waitForSelector(".m-tabs, .kopfleiste, .tc-kopf", { timeout: 30000 }); await s.waitForTimeout(1500); };
 /** Beschäftigte am Telefon: „Mehr“ → „Rechneransicht“ öffnet die volle Schale (Einstellungen). Am Tisch gibt es das nicht. */
 async function einstellungen(s) {
   if (await s.locator(".m-tabs button:visible").count()) {
     await geheZu(s, "Mehr"); await s.getByRole("button", { name: /^Rechneransicht/ }).first().click();
-    await s.waitForSelector(".kopfleiste, .kopf-menue", { timeout: 15000 });
+    await s.waitForSelector(".kopfleiste, .kopf-menue, .tc-kopf", { timeout: 15000 });
   }
   await geheZu(s, "Einstellungen");
   await expect(s.getByRole("heading", { name: "Einstellungen", level: 1 })).toBeVisible();

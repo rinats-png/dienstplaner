@@ -20,6 +20,8 @@ import { v4AppVariablen, v4RadienVariablen } from "./v4/stil.js";
 import { V4_SCHATTEN, V4_SEITENLEISTE } from "./v4/tokens.js";
 import { MarkenLockup } from "./marke.jsx";
 import { GlasSchicht } from "./crystal15/GlasSchicht.jsx";
+import { useGeraeteklasse } from "./tablet/useGeraeteklasse.js";
+import { TabletNavigation } from "./tablet/TabletNavigation.jsx";
 
 /* ==========================================================================
    FEHLERAUFFANG
@@ -1116,6 +1118,13 @@ function AppInnen() {
      Schublade. Der Zustand „eingeklappt“ bleibt auf diesem Gerät (localStorage), keine Einstellung beim Server. */
   const [breit, setBreit] = useState(() => istBreit());
   const [leisteZu, setLeisteZu] = useState(() => leisteEingeklappt());
+  const geraet = useGeraeteklasse();
+  const [tabletGlas, setTabletGlas] = useState("standard");
+  const istTablet = typeof window !== "undefined"
+    && geraet.klasse !== "telefon"
+    && geraet.breite >= 600
+    && geraet.breite < 1280
+    && (geraet.istTablet || geraet.breite < 1200);
   const leisteUmschalten = () => { setLeisteZu(!leisteZu); leisteMerken(!leisteZu); };
   useEffect(() => {
     const mq = window.matchMedia(`(min-width: ${LEISTE_FEST_AB}px)`);
@@ -1961,11 +1970,207 @@ function AppInnen() {
       {konfliktBlock}{einf && !istBetreiber && <Einfuehrung sitz={sitz} akt={akt} gehZu={(v) => { setRechnerAnsicht(true); setView(v); }} onClose={() => setEinf(false)} />}
     </div></BlattHinweis.Provider>);
 
+  const hauptInhalt = (<>
+          {!istBetreiber && SP.zugangsdaten()?.demo !== true && <Testablauf mandant={sitz.mandant} darfEinrichten={darf(sitz, "org.edit")} />}
+          <Offlineleiste lage={offline} m={sitz.mandant} ym={ym} />
+          {nichtGespeichertLeiste}
+          {!istBetreiber && <StempelHinweis />}
+          {!istBetreiber && <BrGeltungHinweis sitz={sitz} />}
+          {!istBetreiber && <ResturlaubBand anzahl={resturlaubBand} onVerschicken={resturlaubVerschicken} />}
+          {!istBetreiber && <BestandGroesseHinweis groesse={(SP.zugangsdaten() || {}).bestandGroesse} />}
+          {teilLage && !teilFenster && <TeilwegLeiste zustand={teilLage} onOeffnen={() => setTeilFenster(true)} />}
+          {schmal && !mobilOk && (
+            <Card style={{ padding: 20, marginBottom: 20, background: C.warnLight }}>
+              <div style={{ fontSize: 14.5, fontWeight: 600, marginBottom: 6 }}>Für Tablet und Rechner ausgelegt</div>
+              <div style={{ fontSize: 13.5, color: C.dim, lineHeight: 1.5 }}>
+                Planung, Verwaltung und Abrechnung arbeiten mit breiten Tabellen. Auf dem Telefon ist
+                {istBetreiber ? " alles bedienbar, auf einem breiteren Bildschirm aber übersichtlicher." : " „Meine Schichten“ die vorgesehene Ansicht — dort ist alles enthalten,"}
+                {istBetreiber ? "" : " was im Dienst gebraucht wird."}
+              </div>
+              {!istBetreiber && <div style={{ marginTop: 14 }}>
+                <Btn kind="primary" onClick={() => setView("meine")}>Zu meinen Schichten</Btn></div>}
+            </Card>)}
+          {istBetreiber ? (
+            detail ? <BetreiberDetail db={db} akt={akt} mandantId={detail} zurueck={() => setDetail(null)} /> : <>
+              {aktiveView === "mandanten" && <BetreiberMandanten db={db} akt={akt} oeffne={setDetail} />}
+              {aktiveView === "neu" && (
+                <div>
+                  <H1 rubrik="Betreiber"
+                    sub="Ein neuer Betrieb startet leer — kein Beispielpersonal, keine erfundenen Dienstpläne. Die Zugangscodes erscheinen genau einmal.">
+                    Neuer Mandant</H1>
+                  <Card style={{ padding: 26, maxWidth: 640 }}>
+                    <MandantNeuAnlegen db={db} akt={akt} onFertig={() => setView("mandanten")} />
+                  </Card>
+                </div>)}
+              {aktiveView === "selbststarts" && <Selbststarts db={db} akt={akt} />}
+              {aktiveView === "einrichtungszugriff" && <Einrichtungszugriff modus="betreiber" db={db} />}
+              {aktiveView === "demos" && <Demozugaenge />}
+              {aktiveView === "adressen" && (
+                <div>
+                  <H1 rubrik="Betreiber"
+                    sub="Wenn jemand seine Anmeldeadresse ändert, erscheint das hier. So merkst du, wenn ein Zugang den Besitzer wechselt.">
+                    Adressänderungen</H1>
+                  <Adressaenderungen db={db} />
+                </div>)}
+              {aktiveView === "rechnungen" && <BetreiberRechnungen db={db} akt={akt} />}
+              {aktiveView === "rabatte" && <BetreiberRabatte db={db} />}
+              {aktiveView === "rechner" && <Mandantenrechner db={db} />}
+              {aktiveView === "grosskunden" && <BetreiberGrosskunden />}
+            {aktiveView === "pakete" && <Pakete db={db} akt={akt} />}
+            {aktiveView === "tarife" && <BetreiberTarife db={db} akt={akt} />}
+            {aktiveView === "meldungen" && <BetreiberMeldungen />}
+            {aktiveView === "rueckmeldungen" && <BetreiberRueckmeldungen />}
+            {aktiveView === "zweifaktor" && <BetreiberZweifaktor ui={{ H1, Card, CardHead, Btn, Inp, Field }} />}
+            </>
+          ) : (<>
+            {aktiveView === "meine" && <MeineSchichten sitz={sitz} akt={akt} ym={ym} />}
+            {aktiveView === "lage" && <Lagebild sitz={sitz} oeffneTag={setTag} akt={akt} istTablet={istTablet} />}
+            {aktiveView === "plan" && <Monatsplan sitz={sitz} ym={ym} setYm={setYm} oeffneTag={setTag} akt={akt} schmal={schmal} gehZu={setView} istTablet={istTablet}
+              standortId={standortId} setStandortId={setStandortId} entwurf={<EntwurfAnsicht sitz={sitz} ym={ym} kontext={akt.entwurfKontext()} />} />}
+            {aktiveView === "einsatz" && <Einsatzplan sitz={sitz} ym={ym} setYm={setYm} akt={akt} oeffnePerson={setPerson} />}
+            {aktiveView === "folge" && <Schichtfolge sitz={sitz} akt={akt} istTablet={istTablet} />}
+            {aktiveView === "dienste" && <Dienstarten sitz={sitz} akt={akt} />}
+            {aktiveView === "antraege" && <AntraegeGeteilt sitz={sitz} akt={akt} />}
+            {aktiveView === "personal" && <Personal sitz={sitz} ym={ym} akt={akt} oeffnePerson={setPerson} istTablet={istTablet}
+              standortId={standortId} setStandortId={setStandortId} />}
+            {/* WP-18: Einladungen — nur mit Rollenvergabe und nicht im Demozugang; der Server prüft erneut. */}
+            {/* B3-2: gemeinsame Zugangscodes und Schritte zum persönlichen Zugang — nur die Leitung; der Server prüft erneut. */}
+            {aktiveView === "personal" && sitz.person && sitz.person.rolle === "leitung" && !(SP.zugangsdaten() || {}).demo
+              && <ZugangsUebergang sitz={sitz} oeffnePerson={setPerson} />}
+            {aktiveView === "personal" && darf(sitz, "roles.assign") && !(SP.zugangsdaten() || {}).demo
+              && <Einladungen sitz={sitz} />}
+            {aktiveView === "personal" && sitz.person && sitz.person.rolle === "leitung" && !(SP.zugangsdaten() || {}).demo
+              && <EigenenZugangSperren onAbmelden={akt.abmelden} />}
+            {/* Entscheidung 12.12.2026 19:00 Nr. 6: Zugangsliste — dieselbe Sicht wie Einladungen; der Server prüft erneut. */}
+            {aktiveView === "personal" && darf(sitz, "roles.assign") && !(SP.zugangsdaten() || {}).demo
+              && <Zugangsliste />}
+            {aktiveView === "planstand" && <div><H1 rubrik="Planung" right={<MonatsKnopf ym={ym} setYm={setYm} />}
+              sub="Jede Änderung nach der Freigabe, im Vergleich zum damaligen Stand.">
+              Planstand</H1>
+              <Planstand sitz={sitz} ym={ym} akt={akt} /></div>}
+            {aktiveView === "quals" && <Qualifikationsmatrix sitz={sitz} akt={akt} />}
+            {aktiveView === "kompetenzen" && <Kompetenzen sitz={sitz} akt={akt} />}
+            {aktiveView === "untergrenzen" && <Untergrenzen sitz={sitz} akt={akt} ym={ym} />}
+            {aktiveView === "lenkzeiten" && <Lenkzeiten sitz={sitz} akt={akt} />}
+            {aktiveView === "einarbeitung" && <Einarbeitung sitz={sitz} akt={akt} />}
+            {aktiveView === "bereitschaft" && <Bereitschaft sitz={sitz} akt={akt} oeffneTag={setTag} />}
+            {aktiveView === "ablauf" && <Ablaufansicht sitz={sitz} akt={akt} gehZu={setView} />}
+            {aktiveView === "handbuch" && <Handbuch sitz={sitz} akt={akt} gehZu={setView} />}
+            {aktiveView === "offene" && <OffeneSchichten sitz={sitz} akt={akt} gehZu={setView} istTablet={istTablet} />}
+            {aktiveView === "einstellungen" && <Einstellungen sitz={sitz} akt={akt} gehZu={setView} />}
+            {aktiveView === "einrichtung" && <Einrichtungszugriff modus="kunde" sitz={sitz} />}
+            {aktiveView === "hilfe" && <Hilfe sitz={sitz} gehZu={setView} />}
+            {aktiveView === "datenschutz" && <div>
+              <H1 sub="Aufbewahrungsfristen, Löschlauf und Auskunft nach Artikel 15.">
+                Datenschutz</H1>
+              <Datenschutz sitz={sitz} akt={akt} /></div>}
+            {aktiveView === "rechtliches" && <div>
+              <H1 sub="Impressum, Datenschutzerklärung, Geschäftsbedingungen und Auftragsverarbeitung an einem Ort.">
+                Rechtliches</H1>
+              <Rechtliches flaeche /></div>}
+            {aktiveView === "selbstplan" && <Selbstplanung sitz={sitz} akt={akt} gehZu={setView} />}
+            {aktiveView === "notrufe" && <Notrufe sitz={sitz} akt={akt} />}
+            {aktiveView === "belastung" && <Belastung sitz={sitz} akt={akt} gehZu={setView} />}
+            {aktiveView === "sonder" && <Sondereinsaetze sitz={sitz} akt={akt} />}
+            {aktiveView === "nachweis" && <Auftraggeberbericht sitz={sitz} akt={akt} />}
+            {aktiveView === "uebergabe" && <Schichtuebergabe sitz={sitz} akt={akt} />}
+            {aktiveView === "belastbarkeit" && <Belastbarkeit sitz={sitz} akt={akt} oeffneTag={setTag} />}
+            {aktiveView === "mitnahme" && <Datenmitnahme sitz={sitz} akt={akt} />}
+            {aktiveView === "start" && <RueckmeldungErinnerung sitz={sitz} gehZu={setView} />}
+            {aktiveView === "start" && <Prioritaeten sitz={sitz} akt={akt} gehZu={setView} oeffneTag={setTag} />}
+            {aktiveView === "zeitachse" && <Zeitachse sitz={sitz} oeffneTag={setTag} akt={akt} />}
+            {aktiveView === "aushang" && <SchwarzesBrett sitz={sitz} akt={akt} />}
+            {aktiveView === "nachweise" && <Nachweise sitz={sitz} akt={akt} />}
+            {aktiveView === "mittel" && <Betriebsmittel sitz={sitz} akt={akt} />}
+            {aktiveView === "boerse" && <Tauschboerse sitz={sitz} akt={akt} />}
+            {aktiveView === "wuensche" && <Wunschdienste sitz={sitz} akt={akt} />}
+            {aktiveView === "verteilung" && <Verteilung sitz={sitz} ym={ym} />}
+            {aktiveView === "jahr" && <Jahresansicht sitz={sitz} ym={ym} oeffnePerson={setPerson} />}
+            {aktiveView === "buch" && <Dienstbuch sitz={sitz} akt={akt} />}
+            {aktiveView === "abrechnung" && <Abrechnungsdaten sitz={sitz} ym={ym} setYm={setYm} akt={akt} />}
+            {aktiveView === "pruef" && <Pruefung sitz={sitz} ym={ym} setYm={setYm} oeffneTag={setTag} akt={akt} />}
+            {aktiveView === "brauswertung" && <BetriebsratAuswertung sitz={sitz} melde={melde} />}
+            {aktiveView === "brmodule" && <BetriebsratModule sitz={sitz} />}
+            {aktiveView === "betrieb" && <Betrieb sitz={sitz} akt={akt} />}
+            {aktiveView === "module" && <ModulArbeitsplatz sitz={sitz} akt={akt} />}
+            {aktiveView === "modulplan" && <ModulPlanung sitz={sitz} akt={akt} />}
+          </>)}
+  </>);
+  const tabletNavEintraege = istBetreiber
+    ? nav.map(([id, label]) => ({ id, label, gruppe: "Betreiberkonsole", kuerzel: label.slice(0, 2).toUpperCase() }))
+    : bereiche.flatMap((b) => b.views.map(([id, label]) => ({
+      id,
+      label,
+      gruppe: b.label,
+      abzeichen: zaehler[id] > 0 ? zaehler[id] : undefined,
+      kuerzel: label.slice(0, 2).toUpperCase(),
+    })));
+  const aktNavLabel = (nav.find(([id]) => id === aktiveView) || [aktiveView, aktiveView])[1];
+  const aktThema = istBetreiber ? betreiberThema : sitz.person.thema;
+  const wechselThema = () => {
+    const neu = istDunkel() ? "hell" : "dunkel";
+    if (istBetreiber) setBetreiberThema(neu);
+    else akt.setzeMeineEinstellung("thema", neu);
+  };
+  const tourBlock = sitz.person && ((sitz.person.tour || {}).offen
+    || tourStartet(sitz.person, sitz.person.rolle || "mitarbeiter")) ? (
+      <TourLeiste sitz={sitz} akt={akt} gehZu={setView} />
+    ) : null;
+
   return (<BlattHinweis.Provider value={blattHinweis}>
-    <div className={`sw-root c15-hintergrund${dicht ? " dicht" : ""}${fokus ? " fokus" : ""}${breit && leisteZu ? " leiste-zu" : ""}${!istBetreiber && sitz.person.kontrastmodus ? " feldmodus" : ""}`}>
-      <GlasSchicht ansicht={aktiveView} feldmodus={!istBetreiber && !!sitz.person.kontrastmodus} />
+    <div className={`sw-root c15-hintergrund${dicht ? " dicht" : ""}${fokus ? " fokus" : ""}${breit && leisteZu ? " leiste-zu" : ""}${!istBetreiber && sitz.person.kontrastmodus ? " feldmodus" : ""}`}
+      data-tablet-aktiv={istTablet ? "ja" : undefined}>
+      {!istTablet && <GlasSchicht ansicht={aktiveView} feldmodus={!istBetreiber && !!sitz.person.kontrastmodus} />}
       <style>{bauStyles()}</style>
       <a href="#inhalt" className="sprung">Zum Inhalt springen</a>
+      {istTablet ? (
+        <TabletNavigation
+          eintraege={tabletNavEintraege}
+          aktivId={aktiveView}
+          onAuswahl={(id) => { setView(id); setDetail(null); setSeiteOffen(false); }}
+          titel={aktNavLabel}
+          marke={istBetreiber ? "Betreiberkonsole" : sitz.mandant.name}
+          ariaLabel="Hauptnavigation"
+          glasIntensitaet={tabletGlas}
+          onGlasIntensitaetChange={setTabletGlas}
+          kopfAktionen={(
+            <>
+              <button type="button" className="tc-kopf-knopf" onClick={() => setKmd(true)} aria-label="Suchen" title="Suchen (Strg+K)">
+                <Icon n="suche" size={18} />
+              </button>
+              {!istBetreiber && (
+                <button type="button" className="tc-kopf-knopf" onClick={() => setPostfach(true)}
+                  aria-label={ungelesen > 0 ? `Postfach ${ungelesen} ungelesen` : "Postfach"} title="Postfach"
+                  style={{ position: "relative" }}>
+                  <Icon n="brief" size={18} />
+                  {ungelesen > 0 && <span className="tc-nav-abzeichen" style={{ position: "absolute", top: 4, right: 4, minWidth: 16, height: 16, padding: "0 4px", fontSize: 10 }}>{ungelesen}</span>}
+                </button>
+              )}
+              <button type="button" className="tc-kopf-knopf" onClick={wechselThema}
+                aria-label={aktThema === "dunkel" || istDunkel() ? "Helles Thema" : "Dunkles Thema"}
+                title={aktThema === "dunkel" || istDunkel() ? "Helles Thema" : "Dunkles Thema"}>
+                <Icon n={istDunkel() ? "sonne" : "mond"} size={18} />
+              </button>
+              <button type="button" className="tc-kopf-knopf" onClick={akt.abmelden} aria-label="Abmelden" title="Abmelden">
+                <Icon n="abmelden" size={18} />
+              </button>
+            </>
+          )}
+          fuss={(
+            <div style={{ fontSize: 12, color: "var(--tc-dim)", display: "flex", alignItems: "center", justifyContent: "space-between", gap: 8 }}>
+              <span style={{ overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
+                {istBetreiber ? "Betreiber" : `${sitz.person.vorname} ${sitz.person.nachname}`}
+              </span>
+              <span style={{ fontWeight: 600 }}>{r.kurz}</span>
+            </div>
+          )}
+        >
+          <div className="bereich" id="inhalt" tabIndex={-1} aria-label={`Ansicht ${aktiveView}`}>
+            {hauptInhalt}
+          </div>
+          {tourBlock}
+        </TabletNavigation>
+      ) : (
       <div className="huelle">
 
         {/* ----------------------- Seitenleiste ----------------------- */}
@@ -2068,149 +2273,12 @@ function AppInnen() {
 
           <main className="bereich" id="inhalt" tabIndex={-1}
             aria-label={`Ansicht ${aktiveView}`}>
-          {!istBetreiber && SP.zugangsdaten()?.demo !== true && <Testablauf mandant={sitz.mandant} darfEinrichten={darf(sitz, "org.edit")} />}
-          <Offlineleiste lage={offline} m={sitz.mandant} ym={ym} />
-          {nichtGespeichertLeiste}
-          {!istBetreiber && <StempelHinweis />}
-          {!istBetreiber && <BrGeltungHinweis sitz={sitz} />}
-          {!istBetreiber && <ResturlaubBand anzahl={resturlaubBand} onVerschicken={resturlaubVerschicken} />}
-          {!istBetreiber && <BestandGroesseHinweis groesse={(SP.zugangsdaten() || {}).bestandGroesse} />}
-          {teilLage && !teilFenster && <TeilwegLeiste zustand={teilLage} onOeffnen={() => setTeilFenster(true)} />}
-          {schmal && !mobilOk && (
-            <Card style={{ padding: 20, marginBottom: 20, background: C.warnLight }}>
-              <div style={{ fontSize: 14.5, fontWeight: 600, marginBottom: 6 }}>Für Tablet und Rechner ausgelegt</div>
-              <div style={{ fontSize: 13.5, color: C.dim, lineHeight: 1.5 }}>
-                Planung, Verwaltung und Abrechnung arbeiten mit breiten Tabellen. Auf dem Telefon ist
-                {istBetreiber ? " alles bedienbar, auf einem breiteren Bildschirm aber übersichtlicher." : " „Meine Schichten“ die vorgesehene Ansicht — dort ist alles enthalten,"}
-                {istBetreiber ? "" : " was im Dienst gebraucht wird."}
-              </div>
-              {!istBetreiber && <div style={{ marginTop: 14 }}>
-                <Btn kind="primary" onClick={() => setView("meine")}>Zu meinen Schichten</Btn></div>}
-            </Card>)}
-          {istBetreiber ? (
-            detail ? <BetreiberDetail db={db} akt={akt} mandantId={detail} zurueck={() => setDetail(null)} /> : <>
-              {aktiveView === "mandanten" && <BetreiberMandanten db={db} akt={akt} oeffne={setDetail} />}
-              {aktiveView === "neu" && (
-                <div>
-                  <H1 rubrik="Betreiber"
-                    sub="Ein neuer Betrieb startet leer — kein Beispielpersonal, keine erfundenen Dienstpläne. Die Zugangscodes erscheinen genau einmal.">
-                    Neuer Mandant</H1>
-                  <Card style={{ padding: 26, maxWidth: 640 }}>
-                    <MandantNeuAnlegen db={db} akt={akt} onFertig={() => setView("mandanten")} />
-                  </Card>
-                </div>)}
-              {aktiveView === "selbststarts" && <Selbststarts db={db} akt={akt} />}
-              {aktiveView === "einrichtungszugriff" && <Einrichtungszugriff modus="betreiber" db={db} />}
-              {aktiveView === "demos" && <Demozugaenge />}
-              {aktiveView === "adressen" && (
-                <div>
-                  <H1 rubrik="Betreiber"
-                    sub="Wenn jemand seine Anmeldeadresse ändert, erscheint das hier. So merkst du, wenn ein Zugang den Besitzer wechselt.">
-                    Adressänderungen</H1>
-                  <Adressaenderungen db={db} />
-                </div>)}
-              {aktiveView === "rechnungen" && <BetreiberRechnungen db={db} akt={akt} />}
-              {aktiveView === "rabatte" && <BetreiberRabatte db={db} />}
-              {aktiveView === "rechner" && <Mandantenrechner db={db} />}
-              {aktiveView === "grosskunden" && <BetreiberGrosskunden />}
-            {aktiveView === "pakete" && <Pakete db={db} akt={akt} />}
-            {aktiveView === "tarife" && <BetreiberTarife db={db} akt={akt} />}
-            {aktiveView === "meldungen" && <BetreiberMeldungen />}
-            {aktiveView === "rueckmeldungen" && <BetreiberRueckmeldungen />}
-            {aktiveView === "zweifaktor" && <BetreiberZweifaktor ui={{ H1, Card, CardHead, Btn, Inp, Field }} />}
-            </>
-          ) : (<>
-            {aktiveView === "meine" && <MeineSchichten sitz={sitz} akt={akt} ym={ym} />}
-            {aktiveView === "lage" && <Lagebild sitz={sitz} oeffneTag={setTag} akt={akt} />}
-            {aktiveView === "plan" && <Monatsplan sitz={sitz} ym={ym} setYm={setYm} oeffneTag={setTag} akt={akt} schmal={schmal} gehZu={setView}
-              standortId={standortId} setStandortId={setStandortId} entwurf={<EntwurfAnsicht sitz={sitz} ym={ym} kontext={akt.entwurfKontext()} />} />}
-            {aktiveView === "einsatz" && <Einsatzplan sitz={sitz} ym={ym} setYm={setYm} akt={akt} oeffnePerson={setPerson} />}
-            {aktiveView === "folge" && <Schichtfolge sitz={sitz} akt={akt} />}
-            {aktiveView === "dienste" && <Dienstarten sitz={sitz} akt={akt} />}
-            {aktiveView === "antraege" && <AntraegeGeteilt sitz={sitz} akt={akt} />}
-            {aktiveView === "personal" && <Personal sitz={sitz} ym={ym} akt={akt} oeffnePerson={setPerson}
-              standortId={standortId} setStandortId={setStandortId} />}
-            {/* WP-18: Einladungen — nur mit Rollenvergabe und nicht im Demozugang; der Server prüft erneut. */}
-            {/* B3-2: gemeinsame Zugangscodes und Schritte zum persönlichen Zugang — nur die Leitung; der Server prüft erneut. */}
-            {aktiveView === "personal" && sitz.person && sitz.person.rolle === "leitung" && !(SP.zugangsdaten() || {}).demo
-              && <ZugangsUebergang sitz={sitz} oeffnePerson={setPerson} />}
-            {aktiveView === "personal" && darf(sitz, "roles.assign") && !(SP.zugangsdaten() || {}).demo
-              && <Einladungen sitz={sitz} />}
-            {aktiveView === "personal" && sitz.person && sitz.person.rolle === "leitung" && !(SP.zugangsdaten() || {}).demo
-              && <EigenenZugangSperren onAbmelden={akt.abmelden} />}
-            {/* Entscheidung 12.12.2026 19:00 Nr. 6: Zugangsliste — dieselbe Sicht wie Einladungen; der Server prüft erneut. */}
-            {aktiveView === "personal" && darf(sitz, "roles.assign") && !(SP.zugangsdaten() || {}).demo
-              && <Zugangsliste />}
-            {aktiveView === "planstand" && <div><H1 rubrik="Planung" right={<MonatsKnopf ym={ym} setYm={setYm} />}
-              sub="Jede Änderung nach der Freigabe, im Vergleich zum damaligen Stand.">
-              Planstand</H1>
-              <Planstand sitz={sitz} ym={ym} akt={akt} /></div>}
-            {aktiveView === "quals" && <Qualifikationsmatrix sitz={sitz} akt={akt} />}
-            {aktiveView === "kompetenzen" && <Kompetenzen sitz={sitz} akt={akt} />}
-            {aktiveView === "untergrenzen" && <Untergrenzen sitz={sitz} akt={akt} ym={ym} />}
-            {aktiveView === "lenkzeiten" && <Lenkzeiten sitz={sitz} akt={akt} />}
-            {aktiveView === "einarbeitung" && <Einarbeitung sitz={sitz} akt={akt} />}
-            {aktiveView === "bereitschaft" && <Bereitschaft sitz={sitz} akt={akt} oeffneTag={setTag} />}
-            {aktiveView === "ablauf" && <Ablaufansicht sitz={sitz} akt={akt} gehZu={setView} />}
-            {aktiveView === "handbuch" && <Handbuch sitz={sitz} akt={akt} gehZu={setView} />}
-            {aktiveView === "offene" && <OffeneSchichten sitz={sitz} akt={akt} gehZu={setView} />}
-            {aktiveView === "einstellungen" && <Einstellungen sitz={sitz} akt={akt} gehZu={setView} />}
-            {aktiveView === "einrichtung" && <Einrichtungszugriff modus="kunde" sitz={sitz} />}
-            {aktiveView === "hilfe" && <Hilfe sitz={sitz} gehZu={setView} />}
-            {aktiveView === "datenschutz" && <div>
-              <H1 sub="Aufbewahrungsfristen, Löschlauf und Auskunft nach Artikel 15.">
-                Datenschutz</H1>
-              <Datenschutz sitz={sitz} akt={akt} /></div>}
-            {aktiveView === "rechtliches" && <div>
-              <H1 sub="Impressum, Datenschutzerklärung, Geschäftsbedingungen und Auftragsverarbeitung an einem Ort.">
-                Rechtliches</H1>
-              <Rechtliches flaeche /></div>}
-            {aktiveView === "selbstplan" && <Selbstplanung sitz={sitz} akt={akt} gehZu={setView} />}
-            {aktiveView === "notrufe" && <Notrufe sitz={sitz} akt={akt} />}
-            {aktiveView === "belastung" && <Belastung sitz={sitz} akt={akt} gehZu={setView} />}
-            {aktiveView === "sonder" && <Sondereinsaetze sitz={sitz} akt={akt} />}
-            {aktiveView === "nachweis" && <Auftraggeberbericht sitz={sitz} akt={akt} />}
-            {aktiveView === "uebergabe" && <Schichtuebergabe sitz={sitz} akt={akt} />}
-            {aktiveView === "belastbarkeit" && <Belastbarkeit sitz={sitz} akt={akt} oeffneTag={setTag} />}
-            {aktiveView === "mitnahme" && <Datenmitnahme sitz={sitz} akt={akt} />}
-            {aktiveView === "start" && <RueckmeldungErinnerung sitz={sitz} gehZu={setView} />}
-            {aktiveView === "start" && <Prioritaeten sitz={sitz} akt={akt} gehZu={setView} oeffneTag={setTag} />}
-            {aktiveView === "zeitachse" && <Zeitachse sitz={sitz} oeffneTag={setTag} akt={akt} />}
-            {aktiveView === "aushang" && <SchwarzesBrett sitz={sitz} akt={akt} />}
-            {aktiveView === "nachweise" && <Nachweise sitz={sitz} akt={akt} />}
-            {aktiveView === "mittel" && <Betriebsmittel sitz={sitz} akt={akt} />}
-            {aktiveView === "boerse" && <Tauschboerse sitz={sitz} akt={akt} />}
-            {aktiveView === "wuensche" && <Wunschdienste sitz={sitz} akt={akt} />}
-            {aktiveView === "verteilung" && <Verteilung sitz={sitz} ym={ym} />}
-            {aktiveView === "jahr" && <Jahresansicht sitz={sitz} ym={ym} oeffnePerson={setPerson} />}
-            {aktiveView === "buch" && <Dienstbuch sitz={sitz} akt={akt} />}
-            {aktiveView === "abrechnung" && <Abrechnungsdaten sitz={sitz} ym={ym} setYm={setYm} akt={akt} />}
-            {aktiveView === "pruef" && <Pruefung sitz={sitz} ym={ym} setYm={setYm} oeffneTag={setTag} akt={akt} />}
-            {aktiveView === "brauswertung" && <BetriebsratAuswertung sitz={sitz} melde={melde} />}
-            {aktiveView === "brmodule" && <BetriebsratModule sitz={sitz} />}
-            {aktiveView === "betrieb" && <Betrieb sitz={sitz} akt={akt} />}
-            {aktiveView === "module" && <ModulArbeitsplatz sitz={sitz} akt={akt} />}
-            {aktiveView === "modulplan" && <ModulPlanung sitz={sitz} akt={akt} />}
-          </>)}
+          {hauptInhalt}
           </main>
-            {/* Offen ist die Tour, wenn sie ausdrücklich offen steht — oder
-                wenn sie noch nie lief und nicht abbestellt wurde.
-
-                Der zweite Fall stand vorher nur in einem Effekt, der den
-                Zustand erst wegschreiben musste. Bei einem selbst angelegten
-                Betrieb entsteht die erste Person aber im selben Zug wie die
-                Anmeldung, und der Effekt kam dabei zu spät: Die Tour startete
-                genau dort nie, wo sie am nötigsten ist — beim allerersten
-                Öffnen eines leeren Betriebs. Nachgestellt und bestätigt.
-
-                Die Frage wird deshalb beim Darstellen gestellt, nicht in
-                einem Effekt daneben. Festgeschrieben wird der Zustand erst,
-                wenn die Person in der Tour etwas tut (WP-48-GB: Öffnen schreibt nicht). */}
-            {sitz.person && ((sitz.person.tour || {}).offen
-              || tourStartet(sitz.person, sitz.person.rolle || "mitarbeiter")) && (
-              <TourLeiste sitz={sitz} akt={akt} gehZu={setView} />)}
+            {tourBlock}
         </div>
       </div>
+      )}
 
       {tag && !istBetreiber && <Tagesdetail sitz={sitz} datum={tag} onClose={() => setTag(null)} akt={akt} />}
       {imp && !istBetreiber && <Import sitz={sitz} akt={akt} onClose={() => setImp(false)} />}
@@ -2254,7 +2322,7 @@ function AppInnen() {
         {ausgabe && ausgabe.begleit && <textarea readOnly rows={8} value={ausgabe.begleit} aria-label="Begleitdatei: nicht geprüfte Ist-Zeiten" onFocus={(e) => e.target.select()} className="inp" />}
       </Sheet>
 
-      {tabs.length > 0 && (
+      {!istTablet && tabs.length > 0 && (
         <nav className="tabbar">
           {tabs.map(([id, label, glyph]) => (
             <button key={id} className={aktiveView === id ? "on" : ""} onClick={() => { setView(id); setDetail(null); }}>

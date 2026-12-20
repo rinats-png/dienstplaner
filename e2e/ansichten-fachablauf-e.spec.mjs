@@ -28,7 +28,7 @@ const morgen = tagPlus(heute, 1), tag2 = tagPlus(heute, 2), tag5 = tagPlus(heute
 const gestern = tagPlus(heute, -1);
 const sitzung = (browser, code) => sitzungOeffnen(browser, "390x844", code, ++folge, "10.86");
 const person = (m, id) => (m.personen || []).find((p) => p.id === id) || {};
-const neuLaden = async (s) => { await s.reload({ waitUntil: "load" }); await s.waitForSelector(".m-tabs, .kopfleiste", { timeout: 30000 }); await s.waitForTimeout(1500); };
+const neuLaden = async (s) => { await s.reload({ waitUntil: "load" }); await s.waitForSelector(".m-tabs, .kopfleiste, .tc-kopf", { timeout: 30000 }); await s.waitForTimeout(1500); };
 const tag = (d) => Number(d.slice(8));
 const blatt = (s, name) => s.getByRole("dialog", { name });
 /** Schließt das oberste Blatt über Escape und prüft, dass es weg ist. */
@@ -280,7 +280,7 @@ test.describe.serial("Ansichten-Fachabläufe E: Telefonschale der Beschäftigten
     expect(await t.s.evaluate(() => document.activeElement && document.activeElement !== document.body)).toBe(true);
     /* Rechneransicht → Einstellungen, Hilfe */
     await t.s.getByRole("button", { name: /^Rechneransicht/ }).first().click();
-    await t.s.waitForSelector(".kopfleiste, .kopf-menue", { timeout: 15000 });
+    await t.s.waitForSelector(".kopfleiste, .kopf-menue, .tc-kopf", { timeout: 15000 });
     await geheZu(t.s, "Hilfe");
     await expect(t.s.getByRole("heading", { name: /Hilfe/, level: 1 })).toBeVisible();
     await geheZu(t.s, "Einstellungen");
@@ -329,7 +329,7 @@ test.describe.serial("Ansichten-Fachabläufe E: Telefonschale der Beschäftigten
     const knopf = t.s.getByRole("button", { name: /^Hilfe(?!\s+anfordern)/ });
     await expect(knopf).toHaveCount(1);
     await knopf.click();
-    await t.s.waitForSelector(".kopfleiste, .kopf-menue", { timeout: 15000 });
+    await t.s.waitForSelector(".kopfleiste, .kopf-menue, .tc-kopf", { timeout: 15000 });
     await expect(t.s.getByRole("heading", { name: /Hilfe/, level: 1 })).toBeVisible();
     await ohneQuerscrollen(t.s, "Hilfe am Telefon");
     expect(fehler, "keine Konsolen-, Seiten- oder Netzfehler").toEqual([]);

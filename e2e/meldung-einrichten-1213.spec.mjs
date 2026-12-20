@@ -52,7 +52,7 @@ test.describe.serial("Meldung und Einrichtung", () => {
     await page.goto("/", { waitUntil: "load" });
     await page.locator("input").first().fill(C.l);
     await page.getByRole("button", { name: /anmelden/i }).first().click();
-    await page.waitForSelector(".m-tabs, .kopfleiste", { timeout: 30000 });
+    await page.waitForSelector(".m-tabs, .kopfleiste, .tc-kopf", { timeout: 30000 });
     await page.waitForLoadState("networkidle").catch(() => {});
     await page.goto("about:blank");
     await v.abgeschlossen();
@@ -68,7 +68,7 @@ test.describe.serial("Meldung und Einrichtung", () => {
     });
 
     await page.goto("/", { waitUntil: "load" });
-    await page.waitForSelector(".m-tabs, .kopfleiste", { timeout: 30000 });
+    await page.waitForSelector(".m-tabs, .kopfleiste, .tc-kopf", { timeout: 30000 });
     for (const zu of ['[aria-label="Tour schließen"]', 'button:has-text("Später")', 'button:has-text("Tour überspringen")']) {
       const k = page.locator(zu).first();
       if (await k.count()) await k.click().catch(() => {});
@@ -98,7 +98,7 @@ test.describe.serial("Meldung und Einrichtung", () => {
     const vorher = await mandant(t);
     const anzahl = Object.keys(vorher.abweichungen).length;
     await page.goto("/", { waitUntil: "load" });
-    await page.waitForSelector(".m-tabs, .kopfleiste", { timeout: 30000 });
+    await page.waitForSelector(".m-tabs, .kopfleiste, .tc-kopf", { timeout: 30000 });
 
     /* M2: Assistent bis zum Abschluss — die Rückfrage nennt den Umfang und bietet Sicherungen an. */
     await geheZu(page, "Schichtfolge");
