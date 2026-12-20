@@ -1101,7 +1101,7 @@ export function preis(db, m, ym = null) {
   const planerGesamt = planerEingabe.gezaehltePlaner;
 
   const standorte = (m.standorte || []).length ? m.standorte : [{ id: "s1", name: m.name }];
-  const standortPersonen = aufstellungJeStandort(m, heuteD).map((z) => z.personen);
+  const standortPersonen = aufstellungJeStandort(m, personenStichtag).map((z) => z.personen);
 
   /* Branchenpakete werden je Betrieb berechnet, nicht je Standort — und
      die in der Stufe enthaltenen sind frei. Abrechnungsgrund zählt erst für Zeiträume NACH seinem Datum: Stichtag = Beginn

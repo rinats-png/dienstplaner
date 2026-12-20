@@ -762,7 +762,7 @@ export async function tarifwechselBehandeln(req, deps = {}) {
             }
           }
 
-          const versionId = mandantObj && typeof mandantObj.preisversion === "string"
+          const versionId = mandantObj
             ? preisversionImMonat(mandantObj, stichtag.slice(0, 7))
             : (eintrag.preisversion || vm.version || PREISVERSION_1219);
           let aktuelleKennzahlen = null;
