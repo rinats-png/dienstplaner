@@ -438,3 +438,16 @@ html[data-v4-aktiv] body {
   color: var(--v4-dim);
   font-variant-numeric: tabular-nums;
 }
+
+/* CR-04-LOGIN-FIX: Schmale Einstiegszustände (Code-/Konto-Anmeldung, Verifizieren,
+   Zurücksetzen) richten Marke, 430-px-Karten, Einstiegslinks und Fußzeile mittig
+   auf derselben Achse aus (box-sizing: border-box vermeidet 496-px-Abweichung). */
+.c15-einstieg-schmal {
+  width: min(430px, 100%);
+  margin: 0 auto;
+}
+.c15-einstieg-schmal > .v4-karte,
+.c15-einstieg-schmal > [data-verifizieren],
+.c15-einstieg-schmal > [data-zuruecksetzen] {
+  box-sizing: border-box;
+}
