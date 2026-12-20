@@ -92,13 +92,41 @@ export function kiSteuerungAktionen(k) {
     setzeKiPause: (aktiv) => {
       const s = ref && ref.current;
       if (!s || !s.session || !s.mandanten) return;
-      const neu = (d) => ({ ...d, mandanten: d.mandanten.map((m) => (m.id === d.session.mandantId
-        ? mitSteuerung(m, (st) => ({ ...st, pause: { ...(st.pause || {}), aktiv: !!aktiv } })) : m)) });
+      const id = s.session.mandantId;
+      const sollAktiv = !!aktiv;
+      const absicht = { pause: { aktiv: sollAktiv } };
+      const neu = (d) => ({ ...d, mandanten: d.mandanten.map((m) => (m.id === id
+        ? mitSteuerung(m, (st) => ({ ...st, pause: { ...(st.pause || {}), aktiv: sollAktiv } })) : m)) });
+      const m0 = s.mandanten.find((m) => m.id === id);
+      const vorher = m0 && m0.einstellungen && m0.einstellungen.kiSteuerung && typeof m0.einstellungen.kiSteuerung === "object" ? m0.einstellungen.kiSteuerung : null;
+      const zurueck = () => upd((d) => mitServerstand(d, id, vorher));
       upd((d) => neu(d));
+      const pruefen = async () => {
+        let stand = null, gelesen = false;
+        try {
+          const bestand = await SP.liesZumVergleich();
+          if (!bestand || !Array.isArray(bestand.mandanten)) throw new Error("unlesbar");
+          const m = bestand.mandanten.find((x) => x && x.id === id);
+          stand = m && m.einstellungen ? m.einstellungen.kiSteuerung || null : null;
+          gelesen = true;
+        } catch { gelesen = false; }
+        if (gelesen && kiSteuerungBestaetigt(absicht, stand)) {
+          if (stand) upd((d) => mitServerstand(d, id, stand));
+          melde(sollAktiv ? "Intelligence ist pausiert." : "Die Pause wurde aufgehoben.");
+          return;
+        }
+        if (!gelesen) {
+          zurueck();
+          melde("Ob der Server die Pause übernommen hat, ließ sich nicht bestätigen. Bitte neu laden und prüfen.", null);
+          return;
+        }
+        upd((d) => mitServerstand(d, id, stand));
+        melde("Der Server hat die Pause nicht übernommen. Es gilt der gespeicherte Stand; bitte neu laden und prüfen.", null);
+      };
       SP.schreib(neu(s), { durch: "Betriebsrat", sofort: true,
-        onFehler: () => melde("Die Pause konnte nicht gespeichert werden."),
-        onKonflikt: () => melde("Der Betrieb wurde zwischenzeitlich geändert. Bitte neu laden."),
-        onGespeichert: () => melde("Intelligence ist pausiert.") });
+        onFehler: () => { zurueck(); melde("Die Pause konnte nicht gespeichert werden.", null); },
+        onKonflikt: () => { zurueck(); melde("Der Betrieb wurde zwischenzeitlich geändert. Bitte neu laden.", null); },
+        onGespeichert: () => { pruefen(); } });
     },
     /* A-6: Der Betriebsrat verlangt die Pausierung bei der Leitung — nur das Verlangen mit der gesehenen Revision, sofort; es pausiert
        nichts. Der Server prüft Rolle, Betrieb und Revision (ki-steuerung.mjs) und benachrichtigt die Leitung. */

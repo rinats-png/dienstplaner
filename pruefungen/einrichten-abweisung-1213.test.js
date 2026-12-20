@@ -87,6 +87,6 @@ describe("„Neu einrichten“: Umfang und Meldung", () => {
   it("Meldungen nach einer Rücknahme durch den Server bieten kein „Rückgängig“ an", () => {
     expect(readFileSync("src/lib/planer-aktionen.js", "utf8")).toContain("melde(text, null)");
     const ki = readFileSync("src/lib/ki-steuerung-aktionen.js", "utf8");
-    expect(ki.match(/zurueck\(\); melde\("[^"]+", null\)/g)).toHaveLength(2);
+    expect(ki.match(/zurueck\(\); melde\("[^"]+", null\)/g)).toHaveLength(4);
   });
 });
