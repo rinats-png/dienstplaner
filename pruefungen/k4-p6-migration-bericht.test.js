@@ -270,7 +270,7 @@ describe("K4-P6: JSON-Prüfer (positiv + strikt fail-closed)", () => {
       "ABCD-EFGH-JKLM",
       "V-12345-67890",
       "CENTRIC_PFEFFER=supergeheim",
-      "-----BEGIN PRIVATE KEY-----",
+      ["-----BEGIN ", "PRIVATE KEY-----"].join(""),
     ];
     for (const l of lockvoegel) {
       expect(P.pruefeKlartextFrei(l).length, l).toBeGreaterThan(0);

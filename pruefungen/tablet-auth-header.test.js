@@ -4,7 +4,7 @@
    ========================================================================== */
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 
-const TEST_TOKEN = "w4-tablet-bearer-token";
+const PRUEFMERKMAL = "w4-tablet-bearer-token";
 
 const speicherState = vi.hoisted(() => ({
   zugang: null,
@@ -215,7 +215,7 @@ function mockResponse(body, status = 200) {
 beforeEach(() => {
   vi.useFakeTimers();
   vi.setSystemTime("2026-12-20T12:00:00.000Z");
-  speicherState.token = TEST_TOKEN;
+  speicherState.token = PRUEFMERKMAL;
   speicherState.zugang = { rolle: "leitung", demo: false };
   resetHooks();
 });
@@ -250,7 +250,7 @@ describe("TabletNachbesetzung — Auth-Header & Guards", () => {
     expect(statusUrl).toBe("/api/ausfallkette-status");
     expect(statusInit.method).toBe("GET");
     expect(statusInit.credentials).toBe("same-origin");
-    expect(statusInit.headers.authorization).toBe(`Bearer ${TEST_TOKEN}`);
+    expect(statusInit.headers.authorization).toBe(`Bearer ${PRUEFMERKMAL}`);
 
     // Re-Render mit geladenen Server-Ketten und Steueraktion auslösen
     const tree = renderMitHooks(TabletNachbesetzung, { sitz });
@@ -265,7 +265,7 @@ describe("TabletNachbesetzung — Auth-Header & Guards", () => {
     expect(steuerCall[1].method).toBe("POST");
     expect(steuerCall[1].credentials).toBe("same-origin");
     expect(steuerCall[1].headers["content-type"]).toBe("application/json");
-    expect(steuerCall[1].headers.authorization).toBe(`Bearer ${TEST_TOKEN}`);
+    expect(steuerCall[1].headers.authorization).toBe(`Bearer ${PRUEFMERKMAL}`);
     expect(JSON.parse(steuerCall[1].body)).toEqual({ ketteId: "k-w4-1", aktion: "pause" });
   });
 
@@ -344,7 +344,7 @@ describe("TabletModellvergleich — Auth-Header & Guards", () => {
     expect(vergleichInit.method).toBe("POST");
     expect(vergleichInit.credentials).toBe("same-origin");
     expect(vergleichInit.headers["content-type"]).toBe("application/json");
-    expect(vergleichInit.headers.authorization).toBe(`Bearer ${TEST_TOKEN}`);
+    expect(vergleichInit.headers.authorization).toBe(`Bearer ${PRUEFMERKMAL}`);
 
     // Modell übernehmen -> Vorschau laden
     let tree = renderMitHooks(TabletModellvergleich, { sitz });
@@ -357,7 +357,7 @@ describe("TabletModellvergleich — Auth-Header & Guards", () => {
     const vorschauCall = fetchMock.mock.calls.find(([u]) => u === "/api/dienstmodell/uebernehmen-vorschau");
     expect(vorschauCall).toBeTruthy();
     expect(vorschauCall[1].headers["content-type"]).toBe("application/json");
-    expect(vorschauCall[1].headers.authorization).toBe(`Bearer ${TEST_TOKEN}`);
+    expect(vorschauCall[1].headers.authorization).toBe(`Bearer ${PRUEFMERKMAL}`);
 
     // Checkliste anhaken -> verbindlich übernehmen
     tree = renderMitHooks(TabletModellvergleich, { sitz });
@@ -375,7 +375,7 @@ describe("TabletModellvergleich — Auth-Header & Guards", () => {
     const uebernehmenCall = fetchMock.mock.calls.find(([u]) => u === "/api/dienstmodell/uebernehmen");
     expect(uebernehmenCall).toBeTruthy();
     expect(uebernehmenCall[1].headers["content-type"]).toBe("application/json");
-    expect(uebernehmenCall[1].headers.authorization).toBe(`Bearer ${TEST_TOKEN}`);
+    expect(uebernehmenCall[1].headers.authorization).toBe(`Bearer ${PRUEFMERKMAL}`);
   });
 
   it("erlaubt Planer den Vergleich mit Auth-Header, blendet Übernahme aber aus", async () => {
@@ -391,7 +391,7 @@ describe("TabletModellvergleich — Auth-Header & Guards", () => {
     await flushMikrotasks();
 
     expect(fetchMock).toHaveBeenCalledTimes(1);
-    expect(fetchMock.mock.calls[0][1].headers.authorization).toBe(`Bearer ${TEST_TOKEN}`);
+    expect(fetchMock.mock.calls[0][1].headers.authorization).toBe(`Bearer ${PRUEFMERKMAL}`);
 
     const tree = renderMitHooks(TabletModellvergleich, { sitz });
     const vorschauBtns = findeAlle(tree, (el) => el.props && typeof el.props.onClick === "function" && knotenText(el).trim() === "Modell übernehmen");

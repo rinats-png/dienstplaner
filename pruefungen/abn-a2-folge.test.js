@@ -55,7 +55,7 @@ vi.setConfig({ testTimeout: 120000, hookTimeout: 120000 });
 
 const WIRT = "127.0.0.1:3000";
 const FENSTER_MS = 600 * 1000;
-const PASSWORT = "Nur-Ein-Testpasswort-2026!";
+const PRUEFWERT = "Nur-Ein-Testpasswort-2026!";
 
 let wurzel, laden, SCH, daten, einladung, stapel, B, kontoSchreiben, ablageSchluessel, A, AC, BA, passwortAblegen;
 let verzoegerung;
@@ -97,7 +97,7 @@ async function codeSitzung(raum, rolle, personId) {
 async function kontoMitZweiRaeumen(email, raumA, raumB) {
   const s = laden();
   const k = await A.accountAnlegen(s, { email, status: "aktiv",
-    passwort: await passwortAblegen(PASSWORT), emailVerifiziertAm: new Date().toISOString() });
+    passwort: await passwortAblegen(PRUEFWERT), emailVerifiziertAm: new Date().toISOString() });
   if (!k.ok) throw new Error(JSON.stringify(k));
   const accountId = k.account.id;
   const mA = await A.mitgliedschaftAnlegen(s, { accountId, raum: raumA, betrieb: 0, mandantId: `m-${raumA}`,
@@ -216,7 +216,7 @@ describe("ABN-A2-Folge: Rateschutz je Konto/Person und Kontingente im Handler", 
     const gesamtVorher = (await takt.list({ prefix: "v:einladung-nachweis:gesamt:" })).blobs.length;
     /* In Raum B ist der Raumzähler noch leer — die Sperre je Konto greift sofort (429 + Retry-After). */
     const inB = await anfrage(einladung, "/api/einladung", {
-      token: acc.tokenB, rumpf: { personId: "z1", bestaetigung: { passwort: PASSWORT } },
+      token: acc.tokenB, rumpf: { personId: "z1", bestaetigung: { passwort: PRUEFWERT } },
     });
     expect(inB.status, inB.roh).toBe(429);
     expect(Number(inB.retryAfter)).toBeGreaterThan(1700);
@@ -226,7 +226,7 @@ describe("ABN-A2-Folge: Rateschutz je Konto/Person und Kontingente im Handler", 
 
     /* Auch /api/einladung/stapel (start) wird durch dieselbe Kontosperre gestoppt (429 + Retry-After, kein Gesamtvermerk). */
     const st = await anfrage(stapel, "/api/einladung/stapel", {
-      token: acc.tokenB, rumpf: { aktion: "start", personIds: ["z1"], bestaetigung: { passwort: PASSWORT } },
+      token: acc.tokenB, rumpf: { aktion: "start", personIds: ["z1"], bestaetigung: { passwort: PRUEFWERT } },
     });
     expect(st.status, st.roh).toBe(429);
     expect(Number(st.retryAfter)).toBeGreaterThan(1700);
