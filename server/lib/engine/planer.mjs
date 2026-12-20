@@ -176,7 +176,7 @@
    Rein: keine Uhr, keine Ablage, kein Protokoll. Ergebnis ohne Namen und ohne
    Begründungstexte zu Personen; nur die Kennungen, die der Plan braucht.
    ========================================================================== */
-import { dim_, pad, addDays, dow } from "../regelwerk.mjs";
+import { dim_, pad, addDays, dow, maxFolgeLage, maxNachtFolgeLage } from "../regelwerk.mjs";
 import { nachtAnteil, nachtschwelle } from "../fachpruefung.mjs";
 import { kiPauseAktiv, kiSteuerungLesen, kiSteuerungUnlesbar, kiPlanerEntscheidung, KI_PLANER_SCHALTER, PLANER_GEWICHTE_STANDARD, planerGewichteNormalisieren } from "../ki-steuerung.mjs";
 import { planungsreife, vorschlagErlaubt } from "./planungsreife.mjs";
@@ -250,22 +250,37 @@ const HARTE_STUFEN = Object.freeze(["gesetz", "besetzung", "muss"]);
  * konfigurierbare Gewichte ordnen ausschließlich die weichen Stufen (`soll`, `verteilung`, `wunsch`, `stabilitaet`).
  */
 export function rangVergleich(a, b, gewichte = null) {
+  const vergleichZahl = (x, y) => {
+    if (x === null || y === null || x === undefined || y === undefined) return 0;
+    const fx = typeof x === "number" && Number.isFinite(x);
+    const fy = typeof y === "number" && Number.isFinite(y);
+    if (!fx && !fy) return 0;
+    if (!fx) return 1; // fail-closed: nicht-endlicher Wert ist schlechter
+    if (!fy) return -1;
+    return x - y;
+  };
   for (const k of HARTE_STUFEN) {
-    const x = a[k], y = b[k];
-    if (x === null || y === null || x === undefined || y === undefined) continue;
-    if (x !== y) return x - y;
+    const d = vergleichZahl(a[k], b[k]);
+    if (d !== 0) return d;
     /* Fachkraftquote (nur mit wirkender Quote im Rangvektor): nach der Besetzung, vor Muss — bei gleicher Besetzung zählt die geringere Zahl verfehlter Quoten. */
-    if (k === "besetzung" && typeof a.quote === "number" && typeof b.quote === "number" && a.quote !== b.quote) return a.quote - b.quote;
+    if (k === "besetzung" && typeof a.quote === "number" && typeof b.quote === "number") {
+      const dq = vergleichZahl(a.quote, b.quote);
+      if (dq !== 0) return dq;
+    }
     /* Bedarf je Einheit (nur im Einheitenmodus im Rangvektor, Kopf „Bedarf je Einheit“): danach die Netto-Lücke der Einheiten, dann ihre Quote. */
-    if (k === "besetzung") for (const f of ["einheit", "einheitQuote"]) if (typeof a[f] === "number" && typeof b[f] === "number" && a[f] !== b[f]) return a[f] - b[f];
+    if (k === "besetzung") for (const f of ["einheit", "einheitQuote"]) {
+      if (typeof a[f] === "number" && typeof b[f] === "number") {
+        const de = vergleichZahl(a[f], b[f]);
+        if (de !== 0) return de;
+      }
+    }
   }
   const reihenfolge = gewichte
     ? [...WEICHE_STUFEN].sort((x, y) => (gewichte[y.schluessel] - gewichte[x.schluessel]) || (x.basisRang - y.basisRang)).map((s) => s.stufe)
     : RANGFOLGE.slice(HARTE_STUFEN.length);
   for (const k of reihenfolge) {
-    const x = a[k], y = b[k];
-    if (x === null || y === null || x === undefined || y === undefined) continue;
-    if (x !== y) return x - y;
+    const d = vergleichZahl(a[k], b[k]);
+    if (d !== 0) return d;
   }
   return 0;
 }
@@ -501,7 +516,10 @@ export function planeVorschlag(m, ym, opt = {}) {
     const ziel = Math.ceil(Math.max(Number.isFinite(b.soll) ? b.soll : 0, b.anzahl + 1) * info.quote);
     /* Verlangt die Dienstart ohnehin mindestens so viele Personen mit einer Fachkraft-Qualifikation, wie die Quote braucht (mindestQual), ist die
        Quote durch die Qualifikation gedeckt: dann keine zweite Bevorzugung (die Reihenfolge der Ersatzsuche und der Qualifikationsschritte bleibt). */
-    const gedeckt = Math.max(0, ...info.quals.map((q) => Number(b.da.mindestQual && b.da.mindestQual[q]) || 0));
+    const gedeckt = Math.max(0, ...info.quals.map((q) => {
+      const v = b.da.mindestQual && b.da.mindestQual[q];
+      return typeof v === "number" && Number.isInteger(v) && v > 0 ? v : 0;
+    }));
     if (fk >= ziel || (ziel <= gedeckt && !(Math.ceil(b.anzahl * info.quote) > fk))) return liste;
     const mit = liste.filter((x) => istFachkraftQuote(m, x.person, info));
     if (b.diff >= 0 && !b.qualFehlt && Math.ceil(b.anzahl * info.quote) > fk) return mit;
@@ -513,9 +531,9 @@ export function planeVorschlag(m, ym, opt = {}) {
      Einsatzprüfung mit der Besetzung des Tags) und die Besetzung aller Tage. */
   const A = { grenze, rest: grenze, ausgeschoepft: false };
   /* … dazu je Tag der Vergleich der Bestandspersonen (Stand und Bestand: 2 P). */
-  /* … und je Einteilung die Vorwärtsprüfung (2 je späterem Tag, höchstens maxFolge Tage). */
-  const mf = Number(m.einstellungen && m.einstellungen.maxFolge);
-  const W = mf > 0 ? Math.ceil(mf) : 0;
+  /* … und je Einteilung die Vorwärtsprüfung (2 je späterem Tag, höchstens maxFolge Tage; fail-closed begrenzt über maxFolgeLage). */
+  const mfLage = maxFolgeLage(m && m.einstellungen ? m.einstellungen.maxFolge : undefined);
+  const W = mfLage.gueltig ? /** @type {number} */ (mfLage.wert) : 0;
   const reserve = (n) => n * (P + 1 + 2 * W) + 3 * nTage * P;
   /* Fortschritt (B-4, Berechnungsworker): nur lesend aus dem Aufwandszähler, gedrosselt; ein Fehler des Melders bleibt ohne Wirkung. */
   const melder = typeof o.fortschritt === "function" ? o.fortschritt : null;
@@ -595,7 +613,7 @@ export function planeVorschlag(m, ym, opt = {}) {
   const kontoGrenze = kontoHart ? grenzenKonto.hart : !kontoWirkt ? null : grenzenKonto.warn;
   let kontoGekuerzt = 0, kontoUeberWarnung = 0;
   const hoechstJe = new Map(), sollZahl = new Map(), verfVor = new Map(), kontoFaktor = new Map();
-  const dauerVon = new Map(m.dienstarten.map((x) => { let h = 0; try { h = Number(dauer(x)) || 0; } catch { h = 0; } return [x.id, h]; }));
+  const dauerVon = new Map(m.dienstarten.map((x) => { let h = 0; try { const d = Number(dauer(x)); h = Number.isFinite(d) && d > 0 ? d : 0; } catch { h = 0; } return [x.id, h]; }));
   if (sollModus && leisten(2 * nTage * P, 0)) {
     const dl = angeboten.filter((x) => !x.rufbereitschaft).map((x) => dauerVon.get(x.id)).filter((h) => h > 0);
     const mittel = dl.length ? dl.reduce((a, b) => a + b, 0) / dl.length : 0;
@@ -1288,7 +1306,8 @@ export function planeVorschlag(m, ym, opt = {}) {
              die Höchstzahl, versuche eigene Einteilungen E im Nahbereich um d (±fenster Tage) zu verschieben: P übernimmt S, eine
              freie Person X mit freier Höchstzahl übernimmt E. Dieselben Prüfungen wie jeder Zug, strikt kleinere Lücke. */
           if (!gefunden && !ende && luft && b.diff < 0) {
-            const fenster = Math.max(2, W, Number(m.einstellungen && m.einstellungen.maxNachtFolge) || 0);
+            const mnfLage = maxNachtFolgeLage(m && m.einstellungen ? m.einstellungen.maxNachtFolge : undefined);
+            const fenster = Math.max(2, W, mnfLage.gueltig ? /** @type {number} */ (mnfLage.wert) : 0);
             const vonF = addDays(d, -fenster), bisF = addDays(d, fenster);
             const nah = [...eigene.values()].filter((e) => e.datum !== d && e.datum >= vonF && e.datum <= bisF && pVon.has(e.personId)
               && (!fehlQ || fehlQ.some((q) => qualGueltig(stand, pVon.get(e.personId), q))))
@@ -1630,10 +1649,11 @@ export function planeVorschlag(m, ym, opt = {}) {
      Verhindert, dass synchronisierte 4-Nacht-Blöcke, 1/6-Runden oder relKto-Sättigung knappe Fachkräfte erschöpfen,
      während ein regelkonformer Vorwärts-Umlauf (F→S→N→frei) 100 % löst. Übernommen nur bei bestandener Nachprüfung
      und streng besserem Rang. */
-  const nachtGrenzeFehlt = !(Number.isInteger(m.einstellungen && m.einstellungen.maxNachtFolge) && m.einstellungen.maxNachtFolge >= 1);
+  const nachtGrenzeFehlt = !maxNachtFolgeLage(m && m.einstellungen ? m.einstellungen.maxNachtFolge : undefined).gueltig;
+  const folgeGrenzeFehlt = !mfLage.gueltig;
   const nurUnbewertbareNacht = nachtGrenzeFehlt && bewertung.offen.length > 0 && bewertung.offen.every((x) => x.grund === "nachtfolge");
   const kapazitaetMoeglich = !kapazitaet || kapazitaet.fehltVorher <= kapazitaet.hoechstens;
-  if (sollModus && zuege > 0 && bloecke && nochOffen(bewertung) && kapazitaetMoeglich && !nurUnbewertbareNacht && P <= 100 && A.rest > reserve(ergebnis.eigene.size) * 4) {
+  if (sollModus && zuege > 0 && bloecke && nochOffen(bewertung) && kapazitaetMoeglich && !folgeGrenzeFehlt && !nurUnbewertbareNacht && P <= 100 && A.rest > reserve(ergebnis.eigene.size) * 4) {
     let besteKonten = new Map(ctx.konten), besteMedian = ctx.median;
     const altLaeufe = [[false, false], [false, true]];
     const vorherQualFair = qualFairAn;
@@ -1840,7 +1860,7 @@ function teilplanVorbereiten(m, reife) {
   const ausVorgaben = new Set();
   for (const l of fehlt) {
     const ids = Array.isArray(l.ids) ? l.ids : [];
-    if (l.punkt === "zeitraum" || l.punkt === "dienstarten" || l.punkt === "bedarf" || l.punkt === "schichtsystem") return null;
+    if (l.punkt === "zeitraum" || l.punkt === "dienstarten" || l.punkt === "bedarf" || l.punkt === "schichtsystem" || l.punkt === "regeln") return null;
     if (l.punkt === "personal" || l.punkt === "vertragsstunden") {
       if (!ids.length) return null;
       for (const id of ids) ausPersonen.add(String(id));
