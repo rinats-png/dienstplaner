@@ -32,7 +32,8 @@ services:
       # Isolierter Testausgang: niemals echte Mails/Pushs/Zahlungen auslösen.
       # CENTRIC_QA_MODUS=1 schaltet ausschließlich im isolierten QA-Container
       # /api/qa/testausgang frei (NIEMALS in der Produktion setzen!).
-      CENTRIC_QA_MODUS: "1"
+      # Wird ausschließlich über env_file (.env, vgl. env.qa.beispiel) aktiviert;
+      # ohne .env-Eintrag bleibt /api/qa/testausgang fail-closed (404).
       CENTRIC_TESTRAUM_MAIL: "nein"
       SMTP_HOST: ""
       VAPID_PUBLIC_KEY: ""

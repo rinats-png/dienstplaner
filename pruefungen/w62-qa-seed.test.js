@@ -304,7 +304,8 @@ describe("W62 QA-Seed & isolierte Testumgebung", () => {
     const compose = readFileSync(path.join(DEPLOY_QA, "compose.yml"), "utf8");
     expect(compose).toContain("centric-qa-web");
     expect(compose).toContain("/opt/apps/centric-qa/data:/data");
-    expect(compose).toContain('CENTRIC_QA_MODUS: "1"');
+    expect(compose).toContain("env_file: .env");
+    expect(compose).not.toMatch(/^\s*CENTRIC_QA_MODUS:\s*["']?(1|true|an|on)/mi);
     expect(compose).not.toMatch(/-\s*\/opt\/apps\/centric-dienstplanung/);
     const caddy = readFileSync(path.join(DEPLOY_QA, "Caddyfile.vorlage"), "utf8");
     expect(caddy).toContain("noindex, nofollow");

@@ -5,6 +5,7 @@ import { describe, it, expect, beforeAll, afterAll } from "vitest";
 import { mkdtempSync, rmSync, readdirSync, readFileSync, statSync, writeFileSync, mkdirSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { spawn } from "node:child_process";
+import { createServer } from "node:net";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { einspielen, imRepo, zufallsCode, RAUM_GROSS, RAUM_B } from "../werkzeug/last/einspielen.mjs";
@@ -16,7 +17,16 @@ const PFEFFER = "w182-einspielen-pfeffer-nur-test-0123456789abcdef";
 const tmp = mkdtempSync(path.join(tmpdir(), "w182-einspielen-"));
 const daten = path.join(tmp, "daten"), zustand = path.join(tmp, "zustand"), codesDatei = path.join(tmp, "codes.json");
 let server = null, bericht = null;
-const PORT = 3600 + Math.floor(Math.random() * 300);
+let PORT = 0;
+const freierPort = () => new Promise((ok, nein) => {
+  const s = createServer();
+  s.once("error", nein);
+  s.listen(0, "127.0.0.1", () => {
+    const adr = s.address();
+    const p = adr && typeof adr === "object" ? adr.port : 0;
+    s.close((err) => (err || !p ? nein(err || new Error("Kein freier Port")) : ok(p)));
+  });
+});
 
 describe("W182 einspielen: Abweisungen vor jedem Schreiben", () => {
   it("ohne oder mit kurzem Pfeffer: Abbruch", async () => {
@@ -45,15 +55,18 @@ describe("W182 einspielen + Netzclient über Loopback gegen server.mjs", () => {
   beforeAll(async () => {
     bericht = await einspielen({ daten, codes: codesDatei, personen: 20, monate: 2, zugaenge: 12, planraeume: 0, planer: 0, env: { CENTRIC_PFEFFER: PFEFFER } });
     mkdirSync(zustand);
+    PORT = await freierPort();
+    let errText = "";
     server = spawn(process.execPath, ["server.mjs"], { cwd: WURZEL, stdio: ["ignore", "ignore", "pipe"],
       env: { ...process.env, CENTRIC_LAUSCHADRESSE: "127.0.0.1", PORT: String(PORT), CENTRIC_DATEN: daten, CENTRIC_ZUSTAND: zustand, CENTRIC_ABLAGE: "dateien",
         CENTRIC_PFEFFER: PFEFFER, CENTRIC_ADMIN: "w182-verwalter-nur-test", NODE_ENV: "development",
         CENTRIC_VERTRAUTE_PROXYS: "127.0.0.1,::1", CENTRIC_AUFRAEUMEN: "aus", CENTRIC_UEBERWACHUNG: "aus" } });
-    for (let i = 0; i < 300; i++) {
+    server.stderr?.on("data", (d) => { if (errText.length < 2000) errText += String(d); });
+    for (let i = 0; i < 600; i++) {
       if (await fetch(`http://127.0.0.1:${PORT}/gesund`).then((r) => r.ok).catch(() => false)) return;
       await new Promise((r) => setTimeout(r, 100));
     }
-    throw new Error("Server startet nicht");
+    throw new Error(`Server startet nicht (Port ${PORT}): ${errText.trim().slice(0, 600)}`);
   }, 120000);
   afterAll(() => { if (server) server.kill("SIGTERM"); rmSync(tmp, { recursive: true, force: true }); });
 
