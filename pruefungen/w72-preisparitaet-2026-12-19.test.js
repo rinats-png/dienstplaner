@@ -34,6 +34,7 @@ import {
   passenderTarif,
   tarifWechselVorschau,
   jahresVorauszahlungBerechnen,
+  jahresUpgradeDifferenzBerechnen,
 } from "../server/lib/preise.mjs";
 import {
   STUFEN,
@@ -278,6 +279,39 @@ describe("W72 Verbindlicher externer Regressionstest & alle 14 Grenzfälle", () 
     expect(rInd.rabatt.art).toBe("individuell");
     expect(rInd.rabatt.prozent).toBe(25);
     expect(rInd.gesamt).toBe(284.25 + 19);
+  });
+
+  it("alle 11 unabhängigen §-8-Pflichtreferenzen", () => {
+    // 1: 100 MA, 1 St., 2 Pl. = 79 €
+    expect(preisRechnen(PREISVERSION_1219, { tarif: passenderTarif(PREISVERSION_1219, { planer: 2, standortPersonen: [100] }).tarif, planer: 2, standortPersonen: [100] }).gesamt).toBe(79);
+    // 2: 100 MA, 1 St., 3 Pl. = 104 €
+    expect(preisRechnen(PREISVERSION_1219, { tarif: passenderTarif(PREISVERSION_1219, { planer: 3, standortPersonen: [100] }).tarif, planer: 3, standortPersonen: [100] }).gesamt).toBe(104);
+    // 3: 60 + 41 MA, 3 Pl., Pflege = 238 €
+    expect(passenderTarif(PREISVERSION_1219, { planer: 3, standortPersonen: [60, 41] }).tarif).toBe("pro");
+    expect(preisRechnen(PREISVERSION_1219, { tarif: "pro", planer: 3, standortPersonen: [60, 41], pakete: ["pflege"] }).gesamt).toBe(238);
+    // 4: 100 + 100 MA = 199 €
+    expect(passenderTarif(PREISVERSION_1219, { planer: 1, standortPersonen: [100, 100] }).tarif).toBe("pro");
+    expect(preisRechnen(PREISVERSION_1219, { tarif: "pro", planer: 1, standortPersonen: [100, 100] }).gesamt).toBe(199);
+    // 5: 101 + 50 MA = 379 €
+    expect(passenderTarif(PREISVERSION_1219, { planer: 1, standortPersonen: [101, 50] }).tarif).toBe("enterprise");
+    expect(preisRechnen(PREISVERSION_1219, { tarif: "enterprise", planer: 1, standortPersonen: [101, 50] }).gesamt).toBe(379);
+    // 6: 201 MA, 1 St. = 379 €
+    expect(passenderTarif(PREISVERSION_1219, { planer: 1, standortPersonen: [201] }).tarif).toBe("enterprise");
+    expect(preisRechnen(PREISVERSION_1219, { tarif: "enterprise", planer: 1, standortPersonen: [201] }).gesamt).toBe(379);
+    // 7: 3 × 45 MA = 379 €
+    expect(passenderTarif(PREISVERSION_1219, { planer: 1, standortPersonen: [45, 45, 45] }).tarif).toBe("enterprise");
+    expect(preisRechnen(PREISVERSION_1219, { tarif: "enterprise", planer: 1, standortPersonen: [45, 45, 45] }).gesamt).toBe(379);
+    // 8: Enterprise alle 4 Pakete ohne Wahl = 438 €
+    expect(preisRechnen(PREISVERSION_1219, { tarif: "enterprise", planer: 6, standortPersonen: [100], pakete: ["sicherheit", "pflege", "klinik", "industrie"] }).gesamt).toBe(438);
+    // 9: Enterprise Wahl Sicherheit + Industrie mit allen 4 Paketen = 508 €
+    expect(preisRechnen(PREISVERSION_1219, { tarif: "enterprise", planer: 6, standortPersonen: [100], pakete: ["sicherheit", "pflege", "klinik", "industrie"], inklusivPakete: ["sicherheit", "industrie"] }).gesamt).toBe(508);
+    // 10: Basis Jahresvorauszahlung = 853,20 €
+    const basisJahr = jahresVorauszahlungBerechnen(79);
+    expect(basisJahr.jahresNetto).toBe(853.2);
+    // 11: Wechsel 6 volle Restmonate auf Business = 648 € Differenz (Ganzzahl-Cent, ohne Float-Drift)
+    const upgrade6 = jahresUpgradeDifferenzBerechnen(79, 199, 6);
+    expect(upgrade6.differenzCent).toBe(64800);
+    expect(upgrade6.differenzEuro).toBe(648);
   });
 });
 

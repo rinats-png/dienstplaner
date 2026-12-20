@@ -1172,3 +1172,47 @@ export function jahresVorauszahlungBerechnen(
     effektiverMonatsNetto,
   };
 }
+
+/**
+ * Berechnet die anteilige Upgrade-Differenz bei Jahresvorauszahlung exakt in Ganzzahl-Cent
+ * (vermeidet Gleitkomma-Rundungsfehler wie 647.9999999999999 statt 64800 ct).
+ *
+ * @param {number} altMonatsNetto Bisheriger Monatsnettobetrag (>= 0)
+ * @param {number} neuMonatsNetto Neuer Monatsnettobetrag (>= 0)
+ * @param {number} restmonate Volle verbleibende Monate (0..12)
+ * @param {number} [rabattProzent] Rabattsatz in Prozent (Default: 10 % aus 2026-12-19)
+ */
+export function jahresUpgradeDifferenzBerechnen(
+  altMonatsNetto,
+  neuMonatsNetto,
+  restmonate,
+  rabattProzent = PREISVERSIONEN[PREISVERSION_1219].rabatte.jahresvorauszahlungProzent,
+) {
+  const alt = Number(altMonatsNetto);
+  const neu = Number(neuMonatsNetto);
+  const monate = Number(restmonate);
+  const rabatt = Number(rabattProzent);
+  if (!Number.isFinite(alt) || alt < 0 || !Number.isFinite(neu) || neu < 0) {
+    throw new Error("Ungültiger Monatsnettobetrag für Upgrade-Differenz.");
+  }
+  if (!Number.isInteger(monate) || monate < 0 || monate > 12) {
+    throw new Error(`Ungültige Restmonate (ganzzahlig 0–12 erwartet): ${String(restmonate)}`);
+  }
+  if (!Number.isFinite(rabatt) || rabatt < 0 || rabatt > 100) {
+    throw new Error(`Ungültiger Rabattsatz (0–100 erwartet): ${String(rabattProzent)}`);
+  }
+  const altCent = Math.round(alt * 100);
+  const neuCent = Math.round(neu * 100);
+  const diffMonatOhneRabattCent = neuCent - altCent;
+  const diffMonatCent = Math.round(diffMonatOhneRabattCent * (100 - rabatt) / 100);
+  const differenzCent = diffMonatCent * monate;
+  return {
+    altCent,
+    neuCent,
+    restmonate: monate,
+    rabattProzent: runde(rabatt),
+    monatlicheDifferenzCent: diffMonatCent,
+    differenzCent,
+    differenzEuro: differenzCent / 100,
+  };
+}

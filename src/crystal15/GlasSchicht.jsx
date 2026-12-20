@@ -22,16 +22,35 @@ import {
   glasRendererErstellen,
 } from "./glas-renderer.js";
 
-/** Prominente Einzel-Flächen, die für den gemeinsamen WebGL-Kontext registriert werden. */
+/** Prominente Einzel-Flächen, die für den gemeinsamen WebGL-Kontext registriert werden.
+ *  Abgestufte/geclippte Flächen (.st-held, .c15-stufe) bleiben bewusst ausgenommen, damit kein
+ *  rechteckiger 0-px-WebGL-Körper hinter ihrer geschwungenen Kontur hervortritt. */
 export const PROMINENTE_SELEKTOREN = Object.freeze([
   ".seitenleiste",
   ".kopfblock",
   ".st-aktion",
   ".st-k",
-  ".st-held",
 ]);
 
 export const RENDERER_ATTRIBUT = "data-c15-renderer";
+export const GL_FLAECHE_ATTRIBUT = "data-c15-gl";
+
+/** Liest einen CSS-border-radius-Wert in Pixeln (inkl. %), begrenzt auf die halbe kleinere Kante. */
+export function liesEckenRadius(el, breite, hoehe, fenster) {
+  const maxR = Math.max(0, Math.min(breite, hoehe) / 2);
+  if (!el || !fenster || typeof fenster.getComputedStyle !== "function") {
+    return Math.min(20, maxR);
+  }
+  try {
+    const raw = (fenster.getComputedStyle(el).borderTopLeftRadius || "").trim().split(/\s+/)[0] || "";
+    const zahl = parseFloat(raw);
+    if (!Number.isFinite(zahl) || zahl <= 0) return 0;
+    const px = raw.endsWith("%") ? (zahl / 100) * Math.min(breite, hoehe) : zahl;
+    return Math.max(0, Math.min(maxR, px));
+  } catch {
+    return 0;
+  }
+}
 
 const SCHICHT_STIL = `
 :root[data-v4-app] .sw-root[${RENDERER_ATTRIBUT}] { isolation: isolate; }
@@ -83,7 +102,8 @@ export function messeProminenteFlaechen(
   selektoren = PROMINENTE_SELEKTOREN,
   maxAnzahl = GLAS_MAX_FLAECHEN,
   viewportBreite = 0,
-  viewportHoehe = 0
+  viewportHoehe = 0,
+  fenster = typeof window !== "undefined" ? window : null
 ) {
   if (!wurzel || typeof wurzel.querySelectorAll !== "function") return [];
   const limit = Math.max(0, Math.min(GLAS_MAX_FLAECHEN, maxAnzahl || GLAS_MAX_FLAECHEN));
@@ -102,19 +122,37 @@ export function messeProminenteFlaechen(
       if (ergebnis.length >= limit) break;
       const el = knoten[idx];
       if (!el || gesehen.has(el) || typeof el.getBoundingClientRect !== "function") continue;
+      if (el.classList && (el.classList.contains("st-held") || el.classList.contains("c15-stufe"))) continue;
+      if (fenster && typeof fenster.getComputedStyle === "function") {
+        try {
+          const cp = fenster.getComputedStyle(el).clipPath;
+          if (cp && cp !== "none") continue;
+        } catch {
+          /* Ignore getComputedStyle Fehler */
+        }
+      }
       gesehen.add(el);
       const r = el.getBoundingClientRect();
       if (!r || r.width < 8 || r.height < 8) continue;
       if (viewportHoehe > 0 && (r.bottom < 0 || r.top > viewportHoehe)) continue;
       if (viewportBreite > 0 && (r.right < 0 || r.left > viewportBreite)) continue;
+      const radius = liesEckenRadius(el, r.width, r.height, fenster);
+      const overrides =
+        sel === ".kopfblock"
+          ? { depth: 4, dome: 0.4, shadow: 0.06, sheen: 0.14 }
+          : sel === ".seitenleiste"
+            ? { dome: 0.06, shadow: 0.16, sheen: 0.18 }
+            : null;
       ergebnis.push({
         id: `${sel}#${idx}`,
+        element: el,
         x: r.left + r.width / 2,
         y: r.top + r.height / 2,
         halfWidth: r.width / 2,
         halfHeight: r.height / 2,
-        radius: sel === ".seitenleiste" || sel === ".kopfblock" ? 0 : 20,
-        continuous: sel !== ".seitenleiste" && sel !== ".kopfblock",
+        radius,
+        continuous: radius >= 4 && sel !== ".kopfblock",
+        ...(overrides ? { overrides } : null),
       });
     }
   }
@@ -151,11 +189,22 @@ export function GlasSchicht({ ansicht = "", feldmodus = false } = {}) {
     let getrennt = false;
     let messFrame = 0;
     const registrierteIds = new Set();
+    const markierteElemente = new Map();
+    let elObserver = null;
+
+    const markierungenLeeren = () => {
+      for (const el of markierteElemente.values()) {
+        if (el && typeof el.removeAttribute === "function") el.removeAttribute(GL_FLAECHE_ATTRIBUT);
+        if (elObserver && typeof elObserver.unobserve === "function") elObserver.unobserve(el);
+      }
+      markierteElemente.clear();
+    };
 
     const setzeRendererAttr = (st) => {
       if (getrennt || !wurzel || !st) return;
       const wert = st.modus || "css-glas";
       wurzel.setAttribute(RENDERER_ATTRIBUT, wert);
+      if (wert !== "webgl") markierungenLeeren();
       setAktiv(wert === "webgl");
     };
 
@@ -187,19 +236,45 @@ export function GlasSchicht({ ansicht = "", feldmodus = false } = {}) {
       setzeRendererAttr(st);
 
       const neueIds = new Set();
+      const neueElemente = new Map();
       if (st.aktiv) {
         const flaechen = messeProminenteFlaechen(
           wurzel,
           PROMINENTE_SELEKTOREN,
           renderer.maxPanes() || GLAS_MAX_FLAECHEN,
           window.innerWidth || 0,
-          window.innerHeight || 0
+          window.innerHeight || 0,
+          window
         );
         for (const f of flaechen) {
-          neueIds.add(f.id);
-          renderer.flaecheRegistrieren(f.id, f);
+          const { element, ...glDaten } = f;
+          const glModus = renderer.flaecheRegistrieren(f.id, glDaten);
+          if (glModus === "webgl") {
+            neueIds.add(f.id);
+            if (element && typeof element.setAttribute === "function") {
+              element.setAttribute(GL_FLAECHE_ATTRIBUT, "1");
+              neueElemente.set(f.id, element);
+              if (elObserver && typeof elObserver.observe === "function") {
+                elObserver.observe(element);
+              }
+            }
+          } else if (element && typeof element.removeAttribute === "function") {
+            element.removeAttribute(GL_FLAECHE_ATTRIBUT);
+          }
         }
       }
+      for (const [alteId, altEl] of markierteElemente.entries()) {
+        if (!neueElemente.has(alteId) || neueElemente.get(alteId) !== altEl) {
+          if (altEl && typeof altEl.removeAttribute === "function") {
+            altEl.removeAttribute(GL_FLAECHE_ATTRIBUT);
+          }
+          if (elObserver && typeof elObserver.unobserve === "function" && altEl) {
+            elObserver.unobserve(altEl);
+          }
+        }
+      }
+      markierteElemente.clear();
+      for (const [id, el] of neueElemente.entries()) markierteElemente.set(id, el);
       for (const alteId of registrierteIds) {
         if (!neueIds.has(alteId)) renderer.flaecheEntfernen(alteId);
       }
@@ -227,6 +302,14 @@ export function GlasSchicht({ ansicht = "", feldmodus = false } = {}) {
         light: { x: ev.clientX - 100, y: ev.clientY - 160 },
       });
     };
+
+    if (typeof window.ResizeObserver === "function") {
+      try {
+        elObserver = new window.ResizeObserver(planeMessung);
+      } catch {
+        elObserver = null;
+      }
+    }
 
     aktualisiereRef.current = planeMessung;
     aktualisiereMasse();
@@ -259,6 +342,8 @@ export function GlasSchicht({ ansicht = "", feldmodus = false } = {}) {
       window.removeEventListener("scroll", planeMessung, { capture: true });
       window.removeEventListener("pointermove", onZeiger);
       if (mo) mo.disconnect();
+      if (elObserver && typeof elObserver.disconnect === "function") elObserver.disconnect();
+      markierungenLeeren();
       renderer.dispose();
       if (wurzel && typeof wurzel.removeAttribute === "function") {
         wurzel.removeAttribute(RENDERER_ATTRIBUT);

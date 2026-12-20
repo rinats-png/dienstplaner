@@ -96,17 +96,15 @@ describe("W73 Composited Contrast — Crystal 1.5 Matrix & Berichtsausgabe", () 
   });
 
   it("dokumentiert verbleibende Transparenz-Schwachpunkte ohne Verschleierung (Rückschrittssperre)", () => {
-    /* Bekannter Stand (Basis 9ac59089b): 107 eindeutige Paare (1186 Einzelkombinationen) unter AA,
-       v. a. `steuer` über warmen Aurora-Spitzen & `knopf` über `akzentFlaeche`-Glow in Midnight Amber.
-       Ziel für R1/R2/R3: diesen Wert schrittweise auf 0 senken (nie erhöhen!). */
-    expect(ergebnis.eindeutigeSchwachpunkte).toBeLessThanOrEqual(107);
-    expect(ergebnis.verfehlt).toBeLessThanOrEqual(1186);
+    /* Basis 9ac59089b: 107 eindeutige Paare (1186 Einzelkombinationen) unter AA;
+       seit R1 (CRYSTAL-R8 R2b, tokens.js): 0 eindeutige Paare / 0 Verfehlungen über 28659 Kombinationen! */
+    expect(ergebnis.eindeutigeSchwachpunkte).toBe(0);
+    expect(ergebnis.verfehlt).toBe(0);
 
     const md = berichtAlsMarkdown(ergebnis);
     expect(md).toContain("Crystal 1.5 — Composited-Contrast-Befundbericht");
     expect(md).toContain("Porter-Duff Source-Over");
-    expect(md).toContain("akzentFlaeche");
-    expect(md).toContain("steuer");
+    expect(md).toContain("Verfehlt: **0**");
     expect(md).toContain("Fokus-Kontrast & 200%-Reflow-/Textabstand-Audit");
   });
 

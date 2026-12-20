@@ -116,7 +116,16 @@ describe("Absatz: eine Form an genau drei Orten (Betreiberentscheidung 16.12.)",
   const quellen = alle("src").filter((d) => /\.(jsx?|css)$/.test(d));
   it("Stufe und Absatzkontur kommen nur im Baustein und an den drei Orten vor (Monatsplan, Wochenplan, Startkarte)", () => {
     const nutzer = quellen.filter((d) => /<PlanGlas|c15-stufe(?![-\w])|c15-kompakt/.test(lies(d))).sort();
-    expect(nutzer).toEqual(["src/ansichten/monatsplan.jsx", "src/ansichten/wochenliste.jsx", "src/crystal15/PlanGlas.jsx", "src/komponenten/startkacheln.jsx"]);
+    /* R3 (rahmen-stil.js) passt nur Mobilabstände der bestehenden Startseiten-Stufe an; R1 (GlasSchicht.jsx) nimmt
+       .c15-stufe ausdrücklich von der WebGL-Registrierung aus — keine vierte Absatzform. */
+    expect(nutzer).toEqual([
+      "src/ansichten/monatsplan.jsx",
+      "src/ansichten/wochenliste.jsx",
+      "src/app/rahmen-stil.js",
+      "src/crystal15/GlasSchicht.jsx",
+      "src/crystal15/PlanGlas.jsx",
+      "src/komponenten/startkacheln.jsx",
+    ]);
     // keine zweite Kontur: die auslaufende Kurve (SVG-Pfad) gibt es nur einmal
     const kurven = quellen.filter((d) => /C53 0 32 100/.test(lies(d)));
     expect(kurven).toEqual(["src/crystal15/PlanGlas.jsx"]);

@@ -304,7 +304,7 @@ describe("website-crystal: nur lokal, ohne Animation, Farben aus einer Tabelle",
       const hex = (v) => /^#[0-9a-f]{6}$/.test(v);
       expect(Object.keys(tok.h).sort(), "gleiche Schlüssel in Hell und Dunkel").toEqual(Object.keys(tok.d).sort());
       expect(tok.h.grund).toBe("#f0ece5");
-      expect(tok.h.akzent).toBe("#97462f");
+      expect(tok.h.akzent).toBe("#90432d");
       for (const [t, n] of [["h", "hell"], ["d", "dunkel"]]) {
         const d = tok[t];
         for (const f of [d.flaeche, d.grund]) {

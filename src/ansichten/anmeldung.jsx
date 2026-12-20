@@ -41,20 +41,20 @@ export function Anmeldung({ db, onLogin }) {
   if (!m) {
     return (
       <div className="sw-root">
-        <div style={{ minHeight: "100vh", display: "flex", alignItems: "center",
+        <main aria-label="Anmeldung" style={{ minHeight: "100vh", display: "flex", alignItems: "center",
           justifyContent: "center", padding: "5vh 20px" }}>
-          <Card style={{ padding: 30, maxWidth: 460, textAlign: "center" }}>
+          <Card style={{ padding: 30, maxWidth: 460, width: "100%", textAlign: "center" }}>
             <div style={{ display: "flex", justifyContent: "center", marginBottom: 18 }}>
               <Logo size={64} />
             </div>
-            <div style={{ fontSize: 19, fontWeight: 650, marginBottom: 10 }}>
-              Dieser Zugang hat noch keinen Betrieb</div>
-            <p style={{ fontSize: 14.5, color: C.dim, lineHeight: 1.6, margin: "0 0 20px" }}>
+            <h1 style={{ fontSize: 19, fontWeight: 650, margin: "0 0 10px" }}>
+              Dieser Zugang hat noch keinen Betrieb</h1>
+            <p role="status" style={{ fontSize: 14.5, color: C.dim, lineHeight: 1.6, margin: "0 0 20px" }}>
               Der Datenraum ist angelegt, aber noch leer. Die Organisationsleitung
               richtet den Betrieb ein — danach funktioniert dieser Zugang.</p>
             <Btn onClick={abmeldenMitHinweis}>Abmelden</Btn>
           </Card>
-        </div>
+        </main>
         <RechtLeiste onOeffnen={setRecht} style={{ paddingBottom: 26 }} />
         {recht && <RechtFenster start={recht} onClose={() => setRecht(null)} />}
       </div>);
@@ -63,7 +63,7 @@ export function Anmeldung({ db, onLogin }) {
   return (
     <div className="sw-root">
       <div style={{display:"none"}}><i /><i /><i /><i /></div>
-      <div style={{ minHeight: "100vh", display: "flex", alignItems: "center", justifyContent: "center", padding: "5vh 20px" }}>
+      <main aria-label="Anmeldung und Rollenwahl" style={{ minHeight: "100vh", display: "flex", alignItems: "center", justifyContent: "center", padding: "5vh 20px" }}>
         <div style={{ width: "100%", maxWidth: 860 }}>
           <div style={{ textAlign: "center", marginBottom: 36 }}>
             <div style={{ display: "flex", justifyContent: "center", marginBottom: 22 }}>
@@ -86,7 +86,7 @@ export function Anmeldung({ db, onLogin }) {
               Der Unterschied stand bisher als graue Fußnote unter den
               Karten. Er gehört darüber, weil er die Frage beantwortet, die
               man beim Ansehen hat, nicht die, die man danach noch hat. */}
-          <div style={{ display: "flex", alignItems: "flex-start", gap: 12, padding: "14px 18px",
+          <div role="note" style={{ display: "flex", alignItems: "flex-start", gap: 12, padding: "14px 18px",
             marginBottom: 22, background: C.warnLight, borderLeft: `3px solid ${C.warn}`,
             borderTopRightRadius: "var(--v4-r-klein)", borderBottomRightRadius: "var(--v4-r-klein)" }}>
             <div style={{ minWidth: 0 }}>
@@ -118,11 +118,12 @@ export function Anmeldung({ db, onLogin }) {
           <Card style={{ padding: 26 }}>
             <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: 12, marginBottom: 18 }}>
               <div style={{ fontSize: 15.5, fontWeight: 600 }}>Sicht einer Rolle im Betrieb</div>
-              <Sel aria-label="Betrieb auswählen" value={mid} onChange={(e) => setMid(e.target.value)} style={{ width: 280 }}>
-                {db.mandanten.map((x) => <option key={x.id} value={x.id}>{x.name}</option>)}
+              <Sel aria-label="Betrieb auswählen" value={m.id} onChange={(e) => setMid(e.target.value)} style={{ width: "min(280px, 100%)", maxWidth: "100%" }}>
+                {betriebe.map((x) => <option key={x.id} value={x.id}>{x.name}</option>)}
               </Sel>
             </div>
-            <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit,minmax(230px,1fr))", gap: 12 }}>
+            {proRolle.some((x) => x.person) ? (
+            <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit,minmax(min(230px,100%),1fr))", gap: 12 }}>
               {proRolle.map(({ r, person }) => person && (
                 <div key={r.id} className="karte"
                   {...klickbar(() => onLogin({ rolle: "kunde", mandantId: m.id, personId: person.id }),
@@ -139,6 +140,9 @@ export function Anmeldung({ db, onLogin }) {
                   <div style={{ fontSize: 11.5, color: C.dimmer, marginTop: 4, lineHeight: 1.4 }}>{r.text}</div>
                 </div>))}
             </div>
+            ) : (
+              <p role="status">Für diesen Betrieb sind derzeit keine aktiven Personen hinterlegt.</p>
+            )}
           </Card>
 
           {/* Der frühere Hinweis stand hier unten und ist nach oben gewandert,
@@ -151,7 +155,7 @@ export function Anmeldung({ db, onLogin }) {
 
           <RechtLeiste onOeffnen={setRecht} style={{ marginTop: 18 }} />
         </div>
-      </div>
+      </main>
       {recht && <RechtFenster start={recht} onClose={() => setRecht(null)} />}
     </div>);
 }

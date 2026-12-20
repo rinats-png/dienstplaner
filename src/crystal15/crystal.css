@@ -171,6 +171,25 @@ html[data-v4-aktiv] body {
       -webkit-backdrop-filter: var(--c15-filter);
       backdrop-filter: var(--c15-filter);
     }
+    /* Hybrid-Deduplizierung (Variante B): Auf Flächen, die der WebGL-Raymarcher bereits bricht und abschattet
+       (data-c15-gl="1"), entfallen doppeltes backdrop-filter, doppelte Außenkante, zweiter Schatten und ::before-Ring.
+       Es bleibt genau EINE gerichtete Haarlinie (--c15-kante). In Fallback-Modi ohne data-c15-gl greift volles CSS-Glas. */
+    :root[data-v4-app] .sw-root[data-c15-renderer="webgl"]:not(.feldmodus) [data-c15-gl="1"] {
+      -webkit-backdrop-filter: none;
+      backdrop-filter: none;
+      border-color: transparent;
+      box-shadow: var(--c15-kante);
+    }
+    :root[data-v4-app] .sw-root[data-c15-renderer="webgl"]:not(.feldmodus) [data-c15-gl="1"]::before {
+      display: none;
+    }
+    :root[data-v4-app] .sw-root[data-c15-renderer="webgl"]:not(.feldmodus) .seitenleiste[data-c15-gl="1"] {
+      border-color: transparent;
+      box-shadow: var(--c15-leiste-kante);
+    }
+    :root[data-v4-app] .sw-root[data-c15-renderer="webgl"]:not(.feldmodus) .kopfblock[data-c15-gl="1"] {
+      box-shadow: none;
+    }
   }
 }
 

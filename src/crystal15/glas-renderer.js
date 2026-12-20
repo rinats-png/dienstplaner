@@ -29,20 +29,20 @@ export const GLAS_MAX_DPR = 1.5;
 export const GLAS_STUFEN = Object.freeze(["dezent", "standard", "intensiv"]);
 export const GLAS_THEMEN = Object.freeze(["hell", "dunkel"]);
 
-/** Standard-Basisparameter des Originalshaders je Materialstufe. */
+/** Standard-Basisparameter des Originalshaders je Materialstufe (abgeglichen an Crystal 1.5 cards.css / crystal.css). */
 const STUFEN_PROFILE = Object.freeze({
   dezent: Object.freeze({
-    depthFaktor: 0.55,
-    domeFaktor: 0.30,
-    frost: 0.38,
-    chroma: 0.004,
-    ior: 1.32,
-    tintAlpha: 0.22,
+    depthFaktor: 0.42,
+    domeFaktor: 0.08,
+    frost: 0.24,
+    chroma: 0.002,
+    ior: 1.35,
+    tintAlpha: 0.04,
     pullFaktor: 0.0,
-    pressScale: 1.015,
-    shadow: 0.28,
+    pressScale: 1.0,
+    shadow: 0.18,
     glow: 0.0,
-    sheen: 0.22,
+    sheen: 0.14,
     dim: 0.0,
     cssBlurPx: 12,
     cssSaturate: 1.2,
@@ -50,17 +50,17 @@ const STUFEN_PROFILE = Object.freeze({
     cssOpacityDunkel: 0.84,
   }),
   standard: Object.freeze({
-    depthFaktor: 1.0,
-    domeFaktor: 0.48,
-    frost: 0.14,
-    chroma: 0.009,
-    ior: 1.44,
-    tintAlpha: 0.12,
-    pullFaktor: 0.22,
-    pressScale: 1.03,
-    shadow: 0.42,
+    depthFaktor: 0.65,
+    domeFaktor: 0.14,
+    frost: 0.08,
+    chroma: 0.004,
+    ior: 1.41,
+    tintAlpha: 0.025,
+    pullFaktor: 0.0,
+    pressScale: 1.0,
+    shadow: 0.28,
     glow: 0.0,
-    sheen: 0.48,
+    sheen: 0.28,
     dim: 0.0,
     cssBlurPx: 19,
     cssSaturate: 1.5,
@@ -68,17 +68,17 @@ const STUFEN_PROFILE = Object.freeze({
     cssOpacityDunkel: 0.64,
   }),
   intensiv: Object.freeze({
-    depthFaktor: 1.46,
-    domeFaktor: 0.62,
-    frost: 0.04,
-    chroma: 0.015,
-    ior: 1.52,
-    tintAlpha: 0.06,
-    pullFaktor: 0.30,
-    pressScale: 1.045,
-    shadow: 0.56,
-    glow: 0.12,
-    sheen: 0.82,
+    depthFaktor: 1.05,
+    domeFaktor: 0.28,
+    frost: 0.02,
+    chroma: 0.009,
+    ior: 1.48,
+    tintAlpha: 0.05,
+    pullFaktor: 0.0,
+    pressScale: 1.02,
+    shadow: 0.38,
+    glow: 0.0,
+    sheen: 0.52,
     dim: 0.0,
     cssBlurPx: 28,
     cssSaturate: 1.9,
@@ -87,35 +87,35 @@ const STUFEN_PROFILE = Object.freeze({
   }),
 });
 
-/** Farbpaletten für den prozeduralen Aurora-Hintergrund und Glastönung (ohne externe Bilder). */
+/** Farbpaletten für den prozeduralen Aurora-Hintergrund (Sunrise 1.5 Light & Midnight Amber Sky). */
 export const GLAS_PALETTEN = Object.freeze({
   hell: Object.freeze({
     name: "Crystal 1.5 Light",
-    base: Object.freeze([0.94, 0.90, 0.86]),
+    base: Object.freeze([0.92, 0.89, 0.86]),
     colors: Object.freeze([
-      Object.freeze([1.0, 0.97, 0.93]),
-      Object.freeze([1.0, 0.74, 0.56]),
-      Object.freeze([0.93, 0.58, 0.41]),
-      Object.freeze([0.82, 0.84, 0.88]),
+      Object.freeze([0.99, 0.96, 0.92]), // warmes Porzellanlicht oben links
+      Object.freeze([0.99, 0.76, 0.59]), // Apricot-Streifen rechts
+      Object.freeze([0.93, 0.62, 0.44]), // sanftes Terrakotta unten rechts
+      Object.freeze([0.82, 0.85, 0.90]), // kühler Morgennebel unten links
     ]),
-    tintRgb: Object.freeze([1.0, 0.93, 0.84]),
-    sheenFaktor: 0.72,
+    tintRgb: Object.freeze([1.0, 0.94, 0.87]),
+    sheenFaktor: 0.65,
     cssHintergrund: "var(--v4-flaeche, #fffbf5)",
-    cssKante: "var(--c15-licht, rgba(255, 250, 243, 0.88))",
+    cssKante: "var(--c15-licht, rgba(255, 250, 243, 0.80))",
   }),
   dunkel: Object.freeze({
     name: "Midnight Amber",
     base: Object.freeze([0.02, 0.035, 0.063]),
     colors: Object.freeze([
-      Object.freeze([0.15, 0.27, 0.39]),
-      Object.freeze([0.13, 0.24, 0.37]),
-      Object.freeze([0.61, 0.33, 0.16]),
-      Object.freeze([0.41, 0.27, 0.20]),
+      Object.freeze([0.15, 0.27, 0.39]), // Schieferblau oben Mitte (#274464)
+      Object.freeze([0.13, 0.24, 0.37]), // Tiefblau rechts Mitte (#213d5f)
+      Object.freeze([0.11, 0.21, 0.33]), // sanftes Blau links Mitte (#1c3553)
+      Object.freeze([0.61, 0.33, 0.16]), // warmer Amber-Schein gezielt unten links (#9b5429)
     ]),
-    tintRgb: Object.freeze([0.07, 0.11, 0.17]),
+    tintRgb: Object.freeze([0.05, 0.08, 0.14]),
     sheenFaktor: 1.0,
     cssHintergrund: "var(--v4-flaeche, #101b2c)",
-    cssKante: "var(--c15-licht, rgba(213, 230, 255, 0.28))",
+    cssKante: "var(--c15-licht, rgba(213, 230, 255, 0.20))",
   }),
 });
 
@@ -160,27 +160,25 @@ float fbm(vec2 p) {
 }
 
 vec3 aurora(vec2 pixel) {
+  vec2 uv = pixel / max(u_size, vec2(1.0));
   vec2 q = pixel / max(u_size.x, u_size.y) * 2.4;
-  float t = u_time * 0.045;
-  vec2 warp = vec2(fbm(q + vec2(t, -t * 0.7)), fbm(q + vec2(-t * 0.6, t) + 5.2));
-  vec2 p = q + warp * 1.35;
+  float t = u_time * 0.035;
+  vec2 warp = vec2(fbm(q * 0.8 + vec2(t, -t * 0.6)), fbm(q * 0.8 + vec2(-t * 0.5, t) + 4.2));
+  vec2 p = uv + (warp - 0.5) * 0.10;
   vec3 color = u_base;
-  for (int i = 0; i < 4; i++) {
-    float fi = float(i);
-    vec2 center = vec2(
-      0.6 + 1.1 * sin(t * (1.0 + fi * 0.37) + fi * 1.9),
-      0.55 + 0.75 * cos(t * (0.8 + fi * 0.29) + fi * 2.6)
-    );
-    center *= vec2(max(u_size.x / u_size.y, 1.0), max(u_size.y / u_size.x, 1.0)) * 1.2;
-    float reach = exp(-dot(p - center, p - center) * 1.15);
-    color = mix(color, u_colors[i], clamp(reach * 1.25, 0.0, 1.0));
-  }
-  float flow = fbm(p * 0.65 + vec2(t * 0.5, -t * 0.35));
-  float ribbonA = smoothstep(0.15, 0.85, 0.5 + 0.5 * sin((q.x * 0.85 - q.y * 0.55) + flow * 2.1));
-  float ribbonB = smoothstep(0.20, 0.90, 0.5 + 0.5 * sin((q.x * 0.45 + q.y * 0.72) - flow * 1.6 + 1.8));
-  color = mix(color, color * 1.08 + vec3(0.025), ribbonA * 0.22);
-  color = mix(color, mix(u_colors[0], u_colors[1], 0.5), ribbonB * 0.14);
-  color += (hash(pixel + fract(u_time)) - 0.5) * 0.008;
+  // Verankerte diagonale Komposition wie Original sunrise15 / midnightSky (Amber nur unten links)
+  vec2 c0 = vec2(0.56 + 0.05 * sin(t), 0.06 + 0.04 * cos(t));
+  vec2 c1 = vec2(0.86 + 0.05 * cos(t * 0.8), 0.60 + 0.05 * sin(t * 0.9));
+  vec2 c2 = vec2(0.22 + 0.04 * sin(t * 0.7), 0.44 + 0.04 * cos(t * 0.6));
+  vec2 c3 = vec2(0.08 + 0.03 * cos(t * 0.5), 0.96 - 0.02 * sin(t * 0.5));
+  color = mix(color, u_colors[0], clamp(exp(-dot((p - c0) / vec2(0.52, 0.38), (p - c0) / vec2(0.52, 0.38))) * 0.88, 0.0, 1.0));
+  color = mix(color, u_colors[1], clamp(exp(-dot((p - c1) / vec2(0.58, 0.34), (p - c1) / vec2(0.58, 0.34))) * 0.82, 0.0, 1.0));
+  color = mix(color, u_colors[2], clamp(exp(-dot((p - c2) / vec2(0.48, 0.32), (p - c2) / vec2(0.48, 0.32))) * 0.62, 0.0, 1.0));
+  color = mix(color, u_colors[3], clamp(exp(-dot((p - c3) / vec2(0.44, 0.30), (p - c3) / vec2(0.44, 0.30))) * 0.74, 0.0, 1.0));
+  float flow = fbm(q * 0.45 + vec2(t * 0.35, -t * 0.25));
+  float diagWash = smoothstep(0.15, 0.85, clamp(uv.x * 0.55 + (1.0 - uv.y) * 0.45 + (flow - 0.5) * 0.22, 0.0, 1.0));
+  color = mix(color, mix(u_colors[0], u_base, 0.55), diagWash * 0.14);
+  color += (hash(pixel + fract(u_time)) - 0.5) * 0.006;
   return color;
 }
 
@@ -387,7 +385,7 @@ void main() {
       X = u_extra[i];
     }
   }
-  vec3 outside = base * (1.0 - shade * 0.16);
+  vec3 outside = base * (1.0 - shade * 0.10);
   if (nearest > u_margin || u_count == 0) {
     gl_FragColor = vec4(pow(outside, vec3(1.0 / 2.2)), 1.0);
     return;
@@ -400,7 +398,7 @@ void main() {
   vec3 direction = u_inverse * viewRay;
   vec3 front;
   if (!enterSolid(origin, direction, front)) {
-    float contact = (1.0 - smoothstep(-2.0, 13.0, outline(local - vec2(2.0, 7.0)))) * 0.045;
+    float contact = (1.0 - smoothstep(0.0, 10.0, outline(local - vec2(1.5, 5.0)))) * 0.032;
     gl_FragColor = vec4(pow(outside * (1.0 - contact), vec3(1.0 / 2.2)), 1.0);
     return;
   }
@@ -452,14 +450,17 @@ void main() {
   vec3 halfVector = normalize(toLight - viewRay);
   color += vec3(0.97, 0.985, 1.0) * pow(max(dot(normal, halfVector), 0.0), 160.0) * (0.04 + X.z * 0.10);
   float facing = max(dot(normal, -viewRay), 0.0);
-  color += vec3(1.0, 0.98, 0.95) * u_sheen * (
-    pow(1.0 - facing, 2.5) * 0.55 +
-    pow(max(dot(normal, normalize(vec3(-0.25, -0.75, 0.6))), 0.0), 24.0) * 0.35
-  );
+  vec2 nEdge = normalize(normal.xy + vec2(1e-5));
+  float keyEdge = pow(max(dot(nEdge, normalize(vec2(-0.58, -0.81))), 0.0), 1.6);
+  float fillEdge = pow(max(dot(nEdge, normalize(vec2(0.62, 0.78))), 0.0), 2.4);
+  float rimMask = pow(1.0 - facing, 2.8);
+  color += vec3(0.95, 0.98, 1.0) * u_sheen * rimMask * keyEdge * 0.42;
+  color += vec3(1.0, 0.84, 0.68) * u_sheen * rimMask * fillEdge * 0.18;
+  color += vec3(1.0, 0.98, 0.95) * u_sheen * pow(max(dot(normal, normalize(vec3(-0.25, -0.75, 0.6))), 0.0), 28.0) * 0.16;
   color *= 1.0 + X.z * 0.06;
 
   float coverage = u_margin > 2.5 ? 1.0 : clamp(0.5 - nearest * u_dpr, 0.0, 1.0);
-  color = mix(outside, color, max(coverage, step(nearest, -1.0)));
+  color = mix(outside, color, coverage);
   gl_FragColor = vec4(pow(max(color, vec3(0.0)), vec3(1.0 / 2.2)), 1.0);
 }
 `;
@@ -866,9 +867,10 @@ function erstelleGpuKern(canvas) {
   function glasZeichnen(flaechen, licht, zeiger, optik = {}) {
     if (disposed || !resized || width <= 0 || height <= 0) return false;
     const anzahl = Math.min(maxPanes, flaechen.length);
+    const snap = (v) => Math.round(v * dpr) / dpr;
     for (let i = 0; i < anzahl; i += 1) {
       const f = flaechen[i];
-      aRect.set([f.x, f.y, f.halfWidth, f.halfHeight], i * 4);
+      aRect.set([snap(f.x), snap(f.y), snap(f.halfWidth), snap(f.halfHeight)], i * 4);
       aLook.set([f.radius, f.frost, f.chroma, f.pull], i * 4);
       aTint.set(f.tint, i * 4);
       aProfile.set([f.depth, f.rounding, f.dome, f.ior], i * 4);

@@ -588,6 +588,8 @@ jobs:
         run: npm run pruefung:crystal15-r8-runde1
       - name: W73-W09 Backend-Performance & Parität
         run: npm run pruefung:w73-w09-backend-perf
+      - name: W73 Kundenweg-Vollregression
+        run: npm run pruefung:w73-kundenweg
   pruefen-c-container:
     needs:
       - gruppe-a-fastfail

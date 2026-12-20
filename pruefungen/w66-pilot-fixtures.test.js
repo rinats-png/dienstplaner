@@ -31,14 +31,20 @@ describe("w66-pilot-fixtures: deterministische Rust/PostgreSQL-Pilot-Fixtures", 
     });
   }
 
-  it("Tarifmatrix deckt 99/100/101, 499/500/501 sowie 2 Inklusivpakete (klinik+pflege) ehrlich ab", () => {
+  it("Tarifmatrix deckt 99/100/101, 499/500/501 sowie 2026-12-19 + historische 2026-12-11 ab", () => {
     const t = pfadTarifberechnung();
-    expect(t.business_pro_offen).toBe(true);
-    expect(t.jahresrabatt_prozent_offen).toBe(true);
+    expect(t.aktive_node_version).toBe("2026-12-19");
+    expect(t.business_pro_offen).toBe(false);
+    expect(t.jahresrabatt_prozent_offen).toBe(false);
     const ids = t.szenarien.map((s) => s.id);
     expect(ids).toEqual(["basis-99", "basis-100", "uebergang-101", "enterprise-499", "enterprise-500", "grosskunde-501"]);
     const b100 = t.szenarien.find((s) => s.id === "basis-100");
+    expect(b100.node_referenz_2026_12_11.version).toBe("2026-12-11");
     expect(b100.ziel_eckwert_2026_12_19.gesamt_cent).toBe(7900);
+    const u101 = t.szenarien.find((s) => s.id === "uebergang-101");
+    expect(u101.ziel_eckwert_2026_12_19.tarif).toBe("pro");
+    expect(u101.ziel_eckwert_2026_12_19.gesamt_cent).toBe(23800);
+    expect(u101.node_referenz_2026_12_11.tarif).toBe("pro");
     const e500 = t.szenarien.find((s) => s.id === "enterprise-500");
     expect(e500.ziel_eckwert_2026_12_19.gesamt_cent).toBe(37900);
     expect(e500.ziel_eckwert_2026_12_19.inklusiv_pakete).toBe(2);
@@ -46,6 +52,8 @@ describe("w66-pilot-fixtures: deterministische Rust/PostgreSQL-Pilot-Fixtures", 
     const g501 = t.szenarien.find((s) => s.id === "grosskunde-501");
     expect(g501.ziel_eckwert_2026_12_19.tarif).toBe("grosskunde_anfrage");
     expect(g501.ziel_eckwert_2026_12_19.gesamt_cent).toBeNull();
+    expect(t.referenzen_s8).toHaveLength(11);
+    for (const r of t.referenzen_s8) expect(r.gesamt_cent, r.id).toBe(r.erwartet_cent);
   });
 
   it("1000 MA Smoke & CLI-Ausgabe liefern exakte Größen und gültige SHA-256", () => {

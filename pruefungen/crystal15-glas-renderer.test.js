@@ -17,6 +17,7 @@ import {
   glasRendererStatistik,
   glasRendererZuruecksetzen,
 } from "../src/crystal15/glas-renderer.js";
+import { GL_FLAECHE_ATTRIBUT, liesEckenRadius } from "../src/crystal15/GlasSchicht.jsx";
 
 function erstelleFakeWebGL({ maxUniformVectors = 128, compileOk = true, linkOk = true, fboOk = true } = {}) {
   let idCounter = 1;
@@ -265,7 +266,21 @@ describe("Crystal 1.5 Glasrenderer — Parameter & Paletten", () => {
     expect(s.sheen).toBeLessThan(i.sheen);
     expect(d.css.blurPx).toBeLessThan(s.css.blurPx);
     expect(s.css.blurPx).toBeLessThan(i.css.blurPx);
+    expect(d.pull).toBe(0);
+    expect(s.pull).toBe(0);
+    expect(i.pull).toBe(0);
+    expect(s.ior).toBe(1.41);
+    expect(i.ior).toBe(1.48);
     expect(berechneMaterialParameter({ stufe: "unbekannt" }).stufe).toBe("standard");
+  });
+
+  it("liest reale CSS-Eckenradien für DOM↔WebGL-Parität (inkl. % und Clamp)", () => {
+    expect(GL_FLAECHE_ATTRIBUT).toBe("data-c15-gl");
+    const mockWin = (val) => ({ getComputedStyle: () => ({ borderTopLeftRadius: val }) });
+    expect(liesEckenRadius({}, 200, 100, mockWin("24px"))).toBe(24);
+    expect(liesEckenRadius({}, 200, 100, mockWin("50%"))).toBe(50);
+    expect(liesEckenRadius({}, 80, 40, mockWin("99px"))).toBe(20);
+    expect(liesEckenRadius({}, 200, 100, mockWin("0px"))).toBe(0);
   });
 
   it("liefert unterschiedliche Aurora-Paletten und Glastönungen für Light und Midnight Amber", () => {

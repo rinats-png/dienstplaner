@@ -42,7 +42,7 @@ const absatzBreit = (name, min) => `@container ${name} (min-width: ${min}px){
   .c15-stufe > svg{display:block; position:absolute; top:calc(var(--c15-kantenbreite, 1px) / -2); right:0; width:90px;
     height:100%; overflow:visible; pointer-events:none;}
   .c15-stufe + .karte, .c15-stufe + .karte-still, .c15-stufe + .c15-wochen > .karte:first-of-type, .c15-stufe + .st-k{border-top-left-radius:0;}
-  html[data-v4-app] .sw-root .c15-stufe + .st-k::before{border-top-left-radius:0;}
+  html[data-v4-app] .sw-root:not(.feldmodus) .c15-stufe + .st-k::before{border-top-left-radius:0;}
   @media screen and (forced-colors:none){
     @supports ((backdrop-filter:blur(1px)) or (-webkit-backdrop-filter:blur(1px))){
       html[data-v4-app] .sw-root:not(.feldmodus) .c15-stufe{background-color:transparent;

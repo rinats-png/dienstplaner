@@ -57,16 +57,16 @@ export const V4_FARBEN = {
      „Crystal-Wertwechsel“ im Kopf dieser Datei und die lokale Zuordnungstabelle alt -> neu (token-mapping.md, nicht im Repository). */
   hell: {
     bg: "#f0ece5", flaeche: "#fffbf5", flaecheStill: "#f5f1e9",
-    text: "#302721", dim: "#625950", aus: "#716459",
+    text: "#302721", dim: "#625950", aus: "#63574e",
     akzentAufDunkel: "#ffcdab",                /* Akzent auf der dunklen Seitenleiste (sidebar), >= 3:1 dort */
     line: "#d7cdc0", lineSoft: "#e3dbd0", lineStark: "#a38976",
-    steuer: "#927763",                       /* Rand von Bedienelementen, >= 3:1 */
-    accent: "#97462f", accentHi: "#823b2a", accentDeep: "#5c2a1d",
+    steuer: "#886f5c",                       /* Rand von Bedienelementen, >= 3:1 auch über Aurora-Stützpunkten */
+    accent: "#90432d", accentHi: "#823b2a", accentDeep: "#5c2a1d",
     accentLight: "#f7dece", aufAkzent: "#fffcf8",
     marke: "#a74d31",
     /* Signal (Rot = kritisch/Unterbesetzung, Gelb = Prüfbedarf, Grün = erfüllt, Info neutral): eigene Töne, im Farbton vom
        Kupfer-Akzent getrennt (Vorschlag zur Sichtabnahme; Paketwerte: warn #764800, danger #a51f28 lagen 17 bis 28 Grad am Akzent). */
-    ok: "#397659", warn: "#69580d", danger: "#a6204b", info: "#147077",
+    ok: "#2a644a", warn: "#69580d", danger: "#a6204b", info: "#126369",
     okLight: "#e6f2e8", warnLight: "#fff1cd", dangerLight: "#ffeaec", infoLight: "#e1eeec",
     focus: "#006d91", focusInnen: "#fffbf5",   /* Fokusring: eigener Blauton (DS-F1 A), mindestens 25 Grad von Kupfer-Akzent, Gelb und den Schichtfarben (Früh 30 Grad), innen ein zweiter Ring in focusInnen (auf Akzent-, Glas- und dunklen Flächen trägt mindestens einer der beiden >= 3:1); Vorschlag zur Sichtabnahme */
     sidebar: "#321c16", sidebarTief: "#281711",
@@ -79,21 +79,21 @@ export const V4_FARBEN = {
   /* Crystal 1.5 Midnight Amber (Version 4). */
   dunkel: {
     bg: "#060b13", flaeche: "#101b2c", flaecheStill: "#18263c",
-    text: "#f7f9ff", dim: "#c2cede", aus: "#adbed4",
+    text: "#f7f9ff", dim: "#c2cede", aus: "#bfcdde",
     akzentAufDunkel: "#ffda8b",
     line: "#34455d", lineSoft: "#24344a", lineStark: "#5b7598",
-    steuer: "#8199bb",                       /* Bedienrand vor der Trennlinie */
+    steuer: "#94a8c5",                       /* Bedienrand vor der Trennlinie, >= 3:1 auch über Aurora-Max */
     accent: "#ffd88c", accentHi: "#ffe4b4", accentDeep: "#ffb56a",
     accentLight: "#33241a", aufAkzent: "#101520",
     marke: "#ffb066",
     /* Signal: ok #9df6c3 und danger #ffacaa wie das Paket der App (midnight.css); warn #ecee55 statt #ffea8b (lag 14 Grad am Akzent
        #ffd88c, jetzt 27 Grad); focus #73d3f1 statt #ffda8b (2 Grad am Akzent, DS-F1 A). Vorschlag zur Sichtabnahme. */
-    ok: "#9df6c3", warn: "#ecee55", danger: "#ffacaa", info: "#76c7ce",
+    ok: "#9df6c3", warn: "#ecee55", danger: "#ffbab8", info: "#8dd9df",
     okLight: "#082419", warnLight: "#3b3611", dangerLight: "#521f29", infoLight: "#12343f",
     focus: "#75caf2", focusInnen: "#060b13",
     sidebar: "#111e2f", sidebarTief: "#080c13",
-    frueh: "#a2c3f6", fruehFlaeche: "#16243a", spaet: "#f08cc4", spaetFlaeche: "#3a1b31",
-    nacht: "#beb2f6", nachtFlaeche: "#231e3c",
+    frueh: "#b1cdf7", fruehFlaeche: "#16243a", spaet: "#f6badc", spaetFlaeche: "#3a1b31",
+    nacht: "#cec5f8", nachtFlaeche: "#231e3c",
     akzent1: "#3a2a1d", akzent2: "#1d2b44", akzent3: "#2b2542", akzent4: "#17353b", akzent5: "#1c3a2e",
   },
 };
@@ -136,9 +136,9 @@ export const V4_SCHATTEN = {
 export const V4_SEITENLEISTE = {
   schrift: "#ffffff",
   schriftLeise: "rgba(255,255,255,.74)",
-  schriftFuss: "rgba(255,255,255,.55)",
-  schriftGruppe: "rgba(255,255,255,.55)",
-  schriftKlein: "rgba(255,255,255,.52)",   /* Version 2: .5 -> .52, damit 4,5:1 auf dem Referenz-Hero (#06363d) bleibt */
+  schriftFuss: "rgba(255,255,255,.72)",
+  schriftGruppe: "rgba(255,255,255,.72)",
+  schriftKlein: "rgba(255,255,255,.72)",   /* >= 4,5:1 auch über durchscheinender Seitenleiste bei aurora-max (W14) */
   trenner: "rgba(255,255,255,.08)",
   griff: "rgba(255,255,255,.16)",
   hover: "rgba(255,255,255,.07)",
@@ -222,14 +222,11 @@ export const V4_CRYSTAL = {
   hell: {
     /* Hintergrund (Lichtflecken und weiche Hügel mit hellem Konturstreifen): Das Glas davor weichzeichnet und sättigt
        sie, an den Kanten und Konturen "bricht" sich das Bild sichtbar (räumliche Trennung Hintergrund/Glas). */
-    grund: "radial-gradient(circle 64px at 71% 27%, #ffffffb0, transparent), radial-gradient(circle 44px at 39% 81%, #ffd6b8b0, transparent), "
-      + "radial-gradient(circle 92px at 24% 38%, #cfe0f68c, transparent), radial-gradient(circle 58px at 91% 55%, #ffd2b0a0, transparent), "
-      + "radial-gradient(ellipse 34% 40% at 84% 8%, #ffd8bf70, transparent 72%), radial-gradient(ellipse 30% 40% at 6% 72%, #cbd9ee, transparent 72%), "
-      + "radial-gradient(ellipse 28% 36% at 6% 14%, #d6e4f58c, transparent 72%), "
-      + "radial-gradient(ellipse 82% 58% at 102% -8%, #fbe0cf66 0 60%, #ffffffa6 60.4%, #ffffff00 63%), "
-      + "radial-gradient(ellipse 70% 50% at -8% 42%, #dde6f666 0 58%, #ffffff99 58.4%, #ffffff00 61%), "
-      + "radial-gradient(ellipse 150% 62% at 18% 122%, #fbe0cf80 0 61%, #ffffffa6 61.4%, #ffffff00 64%), "
-      + "radial-gradient(ellipse 100% 64% at 104% 104%, #f9d9c680 0 58%, #ffffff99 58.4%, #ffffff00 61%), "
+    grund: "radial-gradient(ellipse 46% 52% at 22% 16%, #fff9efd9, transparent 70%), radial-gradient(ellipse 48% 54% at 82% 20%, #ffd6b888, transparent 72%), "
+      + "radial-gradient(ellipse 42% 46% at 8% 72%, #cbd9ee, transparent 74%), "
+      + "radial-gradient(ellipse 44% 40% at 6% 18%, #d6e4f58c, transparent 72%), "
+      + "radial-gradient(ellipse 140% 62% at 18% 124%, #fbe0cf52 0 60%, #ffffff26 60.4%, #ffffff00 68%), "
+      + "radial-gradient(ellipse 104% 64% at 104% 106%, #f9d9c652 0 58%, #ffffff24 58.4%, #ffffff00 66%), "
       + "linear-gradient(152deg, #e1e6f4, #f8eae1 49%, #f4c9ae)",
     grundStuetzen: ["#cbd9ee", "#e1e6f4", "#f8eae1", "#f4c9ae"],
     /* Glasfüllung: von stärker durchscheinend (oben links) zu dichter (unten rechts); je Rolle verschieden:
@@ -238,44 +235,41 @@ export const V4_CRYSTAL = {
     glas: "radial-gradient(ellipse 52% 64% at 92% 6%, #fffef85c, transparent), linear-gradient(138deg, #eef4ff66, #fffcf899 46%, #ffede0cf)",
     glasLeicht: "linear-gradient(138deg, #eef4ff5c, #fffcf84c 52%, #ffece0a6)",
     glasStark: "linear-gradient(138deg, #f1f6ff8f, #fffcf8c7 46%, #fff0e4e8)",
-    licht: "#fffdf5c7", kopf: "#fffbf5a8",
+    licht: "#fffdf5b3", kopf: "#fffbf5a8",
     kopfFlaeche: "linear-gradient(180deg, #fff9f0c9, #fffcf466)",
     /* Seitenleiste (räumliche Tiefe statt flachem Block, angelehnt an crystal.css/porcelain.css): durchscheinendes dunkles Glas */
     leiste: "linear-gradient(175deg, #211927d9, #2b1a14c7 57%, #221212e6)",
-    leisteKante: "inset -1px 0 0 #ffffff47, 3px 0 20px #2c140e1a",
-    /* Kante (hauchfeiner, gerichteter Haarlinien-Reflex oben/Schulter statt 360°-Rahmen) */
-    kante: "inset 0 1px 0 #ffffffd9, inset 1px 1.5px 2px #ffffffb8, inset 1px 1.5px 3px -1px #b9d3ff4d, inset -1px -1px 2px -1px #ffb98f38, inset 0 0 12px #ffffff38, inset 0 -6px 14px -10px #ffa87429",
-    tiefe: "0 0 0 1px #8e512914, 0 1px 2px #5c37191a, 0 8px 20px -4px #6233151c, 0 20px 40px -12px #62331520",
-    kantenverlauf: "linear-gradient(135deg, #ffffffc9, #bcd6ff52 10%, #ffffff00 28%, #ffffff00 68%, #ffc9a44d 86%, #ffffff8c 98%)",
+    leisteKante: "inset -1px 0 0 #ffffff3d, 3px 0 18px #2c140e1a",
+    /* Kante: gerichtete Haarlinie + hauchfeine Dispersion (kühl links-oben, warm rechts-unten) + weicher Innenschein */
+    kante: "inset 0 1px 0 #ffffffd4, inset 1px 0 0 #ffffff85, inset 1px 1px 2px -1px #9ec2ff3d, inset -1px -1px 2px -1px #ffb48730, inset 0 -6px 14px -10px #ffa87424",
+    tiefe: "0 1px 2px #5c371916, 0 8px 22px -6px #62331518, 0 20px 40px -14px #6233151e",
+    kantenverlauf: "linear-gradient(135deg, #ffffffc4 0%, #bcd6ff52 10%, #ffffff00 26%, #ffffff00 74%, #ffc9a452 90%, #ffffff73 100%)",
     akzentFlaeche: "linear-gradient(154deg, #ab471f, #822f0f 61%, #60230f)", knopf: "#fffaf6",
     glanz: "#ffa66a4d", glanzHell: "#8fc2ff48", streifen: "#ffffffc0",
     kleinFlaeche: "color-mix(in srgb, #f5f1e9 58%, transparent)",
   },
   dunkel: {
-    grund: "radial-gradient(circle 70px at 66% 30%, #ffb8671f, transparent), radial-gradient(circle 52px at 33% 76%, #8fb8ff2e, transparent), "
-      + "radial-gradient(circle 84px at 80% 52%, #ffa04a24, transparent), radial-gradient(circle 96px at 18% 30%, #6fa0ff26, transparent), "
-      + "radial-gradient(ellipse 28% 42% at 98% 17%, #f7894949, transparent), radial-gradient(ellipse 44% 49% at 14% 94%, #37548c9c, transparent), "
-      + "radial-gradient(ellipse 53% 24% at 56% -4%, #293954, transparent), "
-      + "radial-gradient(ellipse 82% 58% at 102% -8%, #16263cb0 0 60%, #cde7ff24 60.4%, #cde7ff00 63%), "
-      + "radial-gradient(ellipse 70% 50% at -8% 42%, #1b2d4aa0 0 58%, #ffb86724 58.4%, #ffb86700 61%), "
-      + "radial-gradient(ellipse 150% 62% at 22% 124%, #16263ccc 0 60%, #cde7ff24 60.4%, #cde7ff00 63%), "
-      + "radial-gradient(ellipse 100% 64% at 106% 106%, #1b2d4acc 0 57%, #ffb86728 57.4%, #ffb86700 60%), "
+    grund: "radial-gradient(ellipse 46% 38% at 56% 6%, #274464c2, transparent 72%), radial-gradient(ellipse 56% 34% at 88% 62%, #213d5fb8, transparent 72%), "
+      + "radial-gradient(ellipse 48% 28% at 22% 46%, #1c35538c, transparent 72%), radial-gradient(ellipse 46% 36% at 10% 96%, #7a44247a, transparent 72%), "
+      + "radial-gradient(ellipse 26% 16% at 42% 14%, #6946333d, transparent 72%), radial-gradient(ellipse 53% 24% at 56% -4%, #293954, transparent), "
+      + "radial-gradient(ellipse 140% 62% at 22% 124%, #16263c80 0 60%, #cde7ff14 60.4%, #cde7ff00 68%), "
+      + "radial-gradient(ellipse 104% 64% at 106% 106%, #1b2d4a80 0 58%, #ffb86714 58.4%, #ffb86700 66%), "
       + "linear-gradient(150deg, #111d31, #060b13 54%, #121d32)",
     grundStuetzen: ["#293954", "#111d31", "#060b13", "#121d32"],
     /* Glasfüllung Midnight Amber: tiefes Rauchglas nach midnight.css, echte Transparenz bei >= 4,5:1 über grundStuetzen */
     glas: "radial-gradient(ellipse 54% 46% at 1% 0%, #9ccdff1c, transparent), linear-gradient(142deg, #14243885, #080f1cbf 46%, #112036e0)",
     glasLeicht: "linear-gradient(142deg, #1424388a, #080f1c73 48%, #112036cf)",
     glasStark: "linear-gradient(142deg, #14243899, #080f1cd6 46%, #112036ed)",
-    licht: "#d5e6ff2e", kopf: "#101b2ca3",
+    licht: "#d5e6ff24", kopf: "#101b2ca3",
     kopfFlaeche: "linear-gradient(180deg, #142237c9, #0e19296b)",
     /* Seitenleiste Midnight Amber: durchscheinendes Rauchglas nach midnight.css mit warmem Bodenschein */
     leiste: "radial-gradient(ellipse 140% 29% at 16% 95%, #a15e363d, transparent), linear-gradient(175deg, #05070ae0, #0e1929cc 65%, #161922db)",
     leisteKante: "inset -1px 0 0 #d5e6ff24, 5px 0 22px #0106133d",
-    /* Hauchfeiner gerichteter Haarlinien-Reflex wie midnight.css --rim (kein harter Amber-Kunststoffrahmen) */
-    kante: "inset 0 1px 0 #dcebff5c, inset 1px 1.5px 2px #cde7ff42, inset 1px 1.5px 3px -1px #8fb8ff2e, inset -1px -1px 2px -1px #ffb86724, inset 0 0 12px #94bcff14, inset 0 -8px 16px -12px #ffb8671c",
-    tiefe: "0 2px 4px #01061342, 0 12px 24px -6px #0008174f, 0 24px 48px -14px #00040d66",
-    kantenverlauf: "linear-gradient(135deg, #e4f0ff59, #8fb8ff4f 10%, #cde7ff00 28%, #cde7ff00 68%, #ffb8674f 86%, #cde7ff38 98%)",
-    akzentFlaeche: "radial-gradient(ellipse 44% 55% at 9% 123%, #ffb86784, transparent), linear-gradient(158deg, #544039, #253044 38%, #0b111d 72%, #35445c)",
+    /* Gerichtete Haarlinie wie midnight.css --rim (kühles Licht oben/links, sanfter Amber-Hauch unten; kein Kunststoffrahmen) */
+    kante: "inset 0 1px 0 #dcebff54, inset 1px 0 0 #cde7ff29, inset 1px 1px 2px -1px #8fb8ff2e, inset -1px -1px 2px -1px #ffb86729, inset 0 -8px 16px -12px #ffb8671c",
+    tiefe: "0 2px 6px #0106133d, 0 12px 26px -8px #00081747, 0 24px 48px -16px #00040d5c",
+    kantenverlauf: "linear-gradient(135deg, #e4f0ff52 0%, #8fb8ff52 10%, #cde7ff00 26%, #cde7ff00 74%, #ffb86752 90%, #cde7ff2e 100%)",
+    akzentFlaeche: "radial-gradient(ellipse 44% 55% at 9% 123%, #ffb8675c, transparent), linear-gradient(158deg, #544039, #253044 38%, #0b111d 72%, #35445c)",
     knopf: "#fffaf1",
     glanz: "#ff974b3a", glanzHell: "#cde7ff26", streifen: "#cde7ff26",
     kleinFlaeche: "color-mix(in srgb, #18263c 62%, transparent)",
@@ -309,12 +303,12 @@ export const V4_MODI = {
         frueh: "#1d4990", spaet: "#703665", nacht: "#513d89",
       },
       dunkel: {
-        text: "#ffffff", dim: "#d9e2f0", aus: "#b4c2d8",
-        line: "#66748a", lineSoft: "#66748a", lineStark: "#8fa3c0", steuer: "#9bb0cf",
+        text: "#ffffff", dim: "#d9e2f0", aus: "#c9d5e4",
+        line: "#66748a", lineSoft: "#66748a", lineStark: "#8fa3c0", steuer: "#b5cae6",
         accent: "#ffe0a0", accentHi: "#fff0cf", accentDeep: "#ffc680", aufAkzent: "#060b13", marke: "#ffbe80",
         ok: "#b5fad4", warn: "#f4f56a", danger: "#ffc2c0", info: "#9ad9df",
         focus: "#a8dcff", focusInnen: "#060b13",
-        frueh: "#b4d0fa", spaet: "#f5a4d2", nacht: "#cdc4f9",
+        frueh: "#b4d0fa", spaet: "#ffb9e0", nacht: "#d6cffb",
       },
     },
     /* Glas wird zur opaken Fläche mit durchgehender Kante (Verweise auf die Variablen der Palette) */
@@ -389,11 +383,11 @@ export const V4_MODI = {
           glasStark: "linear-gradient(138deg, #f3f7ff5c, #fffcf880 46%, #ffeedca8)",
           kopf: "#fffbf559",
           kopfFlaeche: "linear-gradient(180deg, #fff9f080, #fffcf426)",
-          leiste: "linear-gradient(175deg, #241418c7, #361910bc 55%, #1f0e0bdb)",
+          leiste: "linear-gradient(175deg, #211014cf, #2e150ec4 55%, #1c0c09de)",
           leisteKante: "inset -1px 0 0 #ffffff75, 5px 0 30px #2c140e2e",
-          kante: "inset 0 1px 0 #ffffff, inset 1px 2px 3px #ffffffeb, inset 1.5px 1.5px 3.5px -1px #a8c9ff8a, inset -1px -1.5px 3px -1px #ffb07d6e, inset 0 0 18px #ffffff66, inset 0 -10px 20px -12px #ffa87459",
-          tiefe: "0 0 0 1px #8e512924, 0 2px 5px #5c371926, 0 12px 30px -4px #6233152e, 0 30px 60px -12px #62331538",
-          kantenverlauf: "linear-gradient(135deg, #ffffff, #adcaff94 11%, #ffffff00 30%, #ffffff00 66%, #ffbf948a 85%, #ffffffd1 98%)",
+          kante: "inset 0 1px 0 #ffffffeb, inset 1px 0 0 #ffffffa6, inset 1.5px 1.5px 3px -1px #a8c9ff59, inset -1px -1px 2px -1px #ffb07d42, inset 0 -1px 0 #ffa8743d",
+          tiefe: "0 2px 6px #5c37191c, 0 12px 28px -6px #62331524, 0 28px 54px -14px #6233152e",
+          kantenverlauf: "linear-gradient(135deg, #ffffffeb 0%, #adcaff70 12%, #ffffff00 28%, #ffffff00 72%, #ffbf9466 88%, #ffffffb3 100%)",
           glanz: "#ffa66a52", glanzHell: "#8fc2ff54", streifen: "#ffffffeb",
           filter: "blur(32px) saturate(215%)",
         },
@@ -405,9 +399,9 @@ export const V4_MODI = {
           kopfFlaeche: "linear-gradient(180deg, #14223780, #0e192929)",
           leiste: "radial-gradient(ellipse 140% 29% at 16% 95%, #a15e3666, transparent), linear-gradient(175deg, #05070ab8, #0e19299e 65%, #181a24b8)",
           leisteKante: "inset -1px 0 0 #d5e6ff47, 7px 0 32px #0106135c",
-          kante: "inset 0 1px 0 #dcebff9e, inset 1px 2px 3px #cde7ff7a, inset 1.5px 1.5px 3.5px -1px #8fb8ff5c, inset -1px -1.5px 3px -1px #ffb86752, inset 0 0 18px #94bcff2e, inset 0 -12px 20px -12px #ffb86742",
-          tiefe: "0 3px 6px #0106135c, 0 16px 36px -6px #00081770, 0 34px 68px -14px #00040d87",
-          kantenverlauf: "linear-gradient(135deg, #e4f0ff9e, #8fb8ff7a 11%, #cde7ff00 30%, #cde7ff00 66%, #ffb86775 85%, #cde7ff6b 98%)",
+          kante: "inset 0 1px 0 #dcebff7a, inset 1px 0 0 #cde7ff4d, inset 1.5px 1.5px 3px -1px #8fb8ff42, inset -1px -1px 2px -1px #ffb8673d, inset 0 -1px 0 #ffb86736",
+          tiefe: "0 3px 6px #01061352, 0 14px 32px -8px #00081766, 0 30px 60px -16px #00040d7a",
+          kantenverlauf: "linear-gradient(135deg, #e4f0ff7a 0%, #8fb8ff52 12%, #cde7ff00 28%, #cde7ff00 72%, #ffb8674d 88%, #cde7ff47 100%)",
           glanz: "#ff974b38", glanzHell: "#cde7ff29", streifen: "#cde7ff29",
           filter: "blur(32px) saturate(215%)",
         },

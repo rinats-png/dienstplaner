@@ -3176,8 +3176,8 @@ input:focus-visible,select:focus-visible,textarea:focus-visible{outline:3px soli
 V4_FARBEN = {
     "hell": {
         "bg": "#f0ece5", "flaeche": "#fffbf5", "flaecheStill": "#f5f1e9", "text": "#302721",
-        "dim": "#625950", "aus": "#716459", "akzentAufDunkel": "#ffcdab", "line": "#d7cdc0",
-        "lineSoft": "#e3dbd0", "lineStark": "#a38976", "steuer": "#927763", "accent": "#97462f",
+        "dim": "#625950", "aus": "#63574e", "akzentAufDunkel": "#ffcdab", "line": "#d7cdc0",
+        "lineSoft": "#e3dbd0", "lineStark": "#a38976", "steuer": "#886f5c", "accent": "#90432d",
         "accentHi": "#823b2a", "accentDeep": "#5c2a1d", "accentLight": "#f7dece",
         "aufAkzent": "#fffcf8", "warn": "#69580d", "warnLight": "#fff1cd", "focus": "#006d91",
         "sidebar": "#321c16", "sidebarTief": "#281711", "frueh": "#1f4e99", "spaet": "#854078",
@@ -3185,12 +3185,12 @@ V4_FARBEN = {
     },
     "dunkel": {
         "bg": "#060b13", "flaeche": "#101b2c", "flaecheStill": "#18263c", "text": "#f7f9ff",
-        "dim": "#c2cede", "aus": "#adbed4", "akzentAufDunkel": "#ffda8b", "line": "#34455d",
-        "lineSoft": "#24344a", "lineStark": "#5b7598", "steuer": "#8199bb", "accent": "#ffd88c",
+        "dim": "#c2cede", "aus": "#bfcdde", "akzentAufDunkel": "#ffda8b", "line": "#34455d",
+        "lineSoft": "#24344a", "lineStark": "#5b7598", "steuer": "#94a8c5", "accent": "#ffd88c",
         "accentHi": "#ffe4b4", "accentDeep": "#ffb56a", "accentLight": "#33241a",
         "aufAkzent": "#101520", "warn": "#ecee55", "warnLight": "#3b3611", "focus": "#75caf2",
-        "sidebar": "#111e2f", "sidebarTief": "#080c13", "frueh": "#a2c3f6", "spaet": "#f08cc4",
-        "nacht": "#beb2f6",
+        "sidebar": "#111e2f", "sidebarTief": "#080c13", "frueh": "#b1cdf7", "spaet": "#f6badc",
+        "nacht": "#cec5f8",
     },
 }
 V4_GLAS = {"hell": "rgba(255,251,245,.78)", "dunkel": "rgba(16,27,44,.78)"}
@@ -3224,24 +3224,24 @@ SCHICHT_TOENE = {
 # ändert, ändert nur diese Tabelle. Abgleich Website/App: web-app-palette-abgleich.md (lokal, vertraulich).
 # ═════════════════════════════════════════════════════════════════════════
 CRYSTAL = {
-    # Crystal Light: Werte aus src/v4/tokens.js (V4_FARBEN.hell, V4_CRYSTAL.hell; Light bg #f0ece5, Primär #97462f, Signal, Fokus, Schicht).
+    # Crystal Light: Werte aus src/v4/tokens.js (V4_FARBEN.hell, V4_CRYSTAL.hell; Light bg #f0ece5, Primär #90432d, Signal, Fokus, Schicht).
     # Hintergrund (himmel, bild) und knopf-schatten sind Website-eigen.
     "hell": {
         "grund": "#f0ece5", "flaeche": "#fffbf5", "still": "#f5f1e9", "feld": "#fffbf5",
-        "text": "#302721", "text-dim": "#625950", "text-schwach": "#716459",
-        "linie": "#927763", "linie-weich": "#d7cdc0", "linie-stark": "#927763", "steuer": "#927763",
-        "akzent": "#97462f", "akzent-hell": "#823b2a", "akzent-tief": "#5c2a1d",
+        "text": "#302721", "text-dim": "#625950", "text-schwach": "#63574e",
+        "linie": "#886f5c", "linie-weich": "#d7cdc0", "linie-stark": "#886f5c", "steuer": "#886f5c",
+        "akzent": "#90432d", "akzent-hell": "#823b2a", "akzent-tief": "#5c2a1d",
         "akzent-flaeche": "#f7dece", "auf-akzent": "#fffcf8",
         "warn": "#69580d", "warn-flaeche": "#fff1cd", "fokus": "#006d91", "fokus-innen": "#fffbf5",
-        "ok": "#397659", "ok-flaeche": "#e6f2e8", "kritisch": "#a6204b", "kritisch-flaeche": "#ffeaec",
-        "fruh": "#1f4e99", "spat": "#854078", "nachtm": "#6049a3", "frei": "#716459",
+        "ok": "#2a644a", "ok-flaeche": "#e6f2e8", "kritisch": "#a6204b", "kritisch-flaeche": "#ffeaec",
+        "fruh": "#1f4e99", "spat": "#854078", "nachtm": "#6049a3", "frei": "#63574e",
         "fruh-flaeche": "#dfeafb", "fruh-text": "#1f4e99", "spat-flaeche": "#f7e3f0", "spat-text": "#854078",
         "nacht-flaeche": "#e8e2fa", "nacht-text": "#6049a3",
         "glas": "linear-gradient(138deg,#eef4ff5c,#fffcf84c 52%,#ffece0a6)",
         "glas-karte": "radial-gradient(ellipse 52% 64% at 92% 6%,#fffef85c,transparent),linear-gradient(138deg,#eef4ff66,#fffcf899 46%,#ffede0cf)",
         "glas-stark": "linear-gradient(138deg,#f1f6ff8f,#fffcf8c7 46%,#fff0e4e8)",
-        "kante": "#fffdf5c7", "kante-innen": "inset 0 1px 0 #ffffffd9,inset 1px 1.5px 2px #ffffffb8,inset 1px 1.5px 3px -1px #b9d3ff4d,inset -1px -1px 2px -1px #ffb98f38,inset 0 0 12px #ffffff38,inset 0 -6px 14px -10px #ffa87429",
-        "haarlinie": "#572a122e", "tiefe": "0 0 0 1px #8e512914,0 1px 2px #5c37191a,0 8px 20px -4px #6233151c,0 20px 40px -12px #62331520",
+        "kante": "#fffdf5b3", "kante-innen": "inset 0 1px 0 #ffffffd4,inset 1px 0 0 #ffffff85,inset 1px 1px 2px -1px #9ec2ff3d,inset -1px -1px 2px -1px #ffb48730,inset 0 -6px 14px -10px #ffa87424",
+        "haarlinie": "#572a122e", "tiefe": "0 1px 2px #5c371916,0 8px 22px -6px #62331518,0 20px 40px -14px #6233151e",
         "rand-1": "#ffffffc9", "rand-2": "#ffffff00", "rand-3": "#ffc9a44d", "rand-4": "#ffffff8c",
         "glanz-a": "#8fc2ff48", "glanz-c": "#ffa66a4d",
         "knopf": "linear-gradient(154deg,#ab471f,#822f0f 61%,#60230f)", "knopf-text": "#fffaf6",
@@ -3267,23 +3267,23 @@ CRYSTAL = {
     # Midnight Amber: Werte aus src/v4/tokens.js (V4_FARBEN.dunkel, V4_CRYSTAL.dunkel), Amber nur Marke und Interaktion.
     "dunkel": {
         "grund": "#060b13", "flaeche": "#101b2c", "still": "#18263c", "feld": "#101b2c",
-        "text": "#f7f9ff", "text-dim": "#c2cede", "text-schwach": "#adbed4",
-        "linie": "#8199bb", "linie-weich": "#34455d", "linie-stark": "#8199bb", "steuer": "#8199bb",
+        "text": "#f7f9ff", "text-dim": "#c2cede", "text-schwach": "#bfcdde",
+        "linie": "#94a8c5", "linie-weich": "#34455d", "linie-stark": "#94a8c5", "steuer": "#94a8c5",
         "akzent": "#ffd88c", "akzent-hell": "#ffe4b4", "akzent-tief": "#ffb56a",
         "akzent-flaeche": "#33241a", "auf-akzent": "#101520",
         "warn": "#ecee55", "warn-flaeche": "#3b3611", "fokus": "#75caf2", "fokus-innen": "#060b13",
-        "ok": "#9df6c3", "ok-flaeche": "#082419", "kritisch": "#ffacaa", "kritisch-flaeche": "#521f29",
-        "fruh": "#a2c3f6", "spat": "#f08cc4", "nachtm": "#beb2f6", "frei": "#adbed4",
-        "fruh-flaeche": "#16243a", "fruh-text": "#a2c3f6", "spat-flaeche": "#3a1b31", "spat-text": "#f08cc4",
-        "nacht-flaeche": "#231e3c", "nacht-text": "#beb2f6",
+        "ok": "#9df6c3", "ok-flaeche": "#082419", "kritisch": "#ffbab8", "kritisch-flaeche": "#521f29",
+        "fruh": "#b1cdf7", "spat": "#f6badc", "nachtm": "#cec5f8", "frei": "#bfcdde",
+        "fruh-flaeche": "#16243a", "fruh-text": "#b1cdf7", "spat-flaeche": "#3a1b31", "spat-text": "#f6badc",
+        "nacht-flaeche": "#231e3c", "nacht-text": "#cec5f8",
         "glas": "linear-gradient(142deg,#1424388a,#080f1c73 48%,#112036cf)",
         "glas-karte": "radial-gradient(ellipse 54% 46% at 1% 0%,#9ccdff1c,transparent),linear-gradient(142deg,#14243885,#080f1cbf 46%,#112036e0)",
         "glas-stark": "linear-gradient(142deg,#14243899,#080f1cd6 46%,#112036ed)",
-        "kante": "#d5e6ff2e", "kante-innen": "inset 0 1px 0 #dcebff5c,inset 1px 1.5px 2px #cde7ff42,inset 1px 1.5px 3px -1px #8fb8ff2e,inset -1px -1px 2px -1px #ffb86724,inset 0 0 12px #94bcff14,inset 0 -8px 16px -12px #ffb8671c",
-        "haarlinie": "#d5e6ff47", "tiefe": "0 2px 4px #01061342,0 12px 24px -6px #0008174f,0 24px 48px -14px #00040d66",
+        "kante": "#d5e6ff24", "kante-innen": "inset 0 1px 0 #dcebff54,inset 1px 0 0 #cde7ff29,inset 1px 1px 2px -1px #8fb8ff2e,inset -1px -1px 2px -1px #ffb86729,inset 0 -8px 16px -12px #ffb8671c",
+        "haarlinie": "#d5e6ff47", "tiefe": "0 2px 6px #0106133d,0 12px 26px -8px #00081747,0 24px 48px -16px #00040d5c",
         "rand-1": "#e4f0ff59", "rand-2": "#cde7ff00", "rand-3": "#ffb8674f", "rand-4": "#cde7ff38",
         "glanz-a": "#cde7ff26", "glanz-c": "#ff974b3a",
-        "knopf": "radial-gradient(ellipse 44% 55% at 9% 123%,#ffb86784,transparent),linear-gradient(158deg,#544039,#253044 38%,#0b111d 72%,#35445c)",
+        "knopf": "radial-gradient(ellipse 44% 55% at 9% 123%,#ffb8675c,transparent),linear-gradient(158deg,#544039,#253044 38%,#0b111d 72%,#35445c)",
         "knopf-text": "#fffaf1", "knopf-schatten": "inset 1px 1.5px 2px #dceaff95,inset -1px -1px 2px #ffcd937d,0 3px 9px #00072059",
         "himmel": "linear-gradient(180deg,#050910 0%,#0b1526 58%,#060b13 100%)",
         "bild": "radial-gradient(ellipse 46% 38% at 56% 6%,#274464c2,transparent 72%),radial-gradient(ellipse 56% 34% at 88% 62%,#213d5fb8,transparent 72%),radial-gradient(ellipse 48% 28% at 22% 46%,#1c35538c,transparent 72%),radial-gradient(ellipse 46% 36% at 10% 96%,#9b5429a0,transparent 72%),radial-gradient(ellipse 26% 16% at 42% 14%,#6946334a,transparent 72%),linear-gradient(155deg,#07101f 0%,#050910 56%,#0b1423 100%)",

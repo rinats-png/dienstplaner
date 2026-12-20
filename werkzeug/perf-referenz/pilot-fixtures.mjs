@@ -12,7 +12,15 @@
 import { createHash } from "node:crypto";
 import { resolve } from "node:path";
 import { pathToFileURL } from "node:url";
-import { AKTUELLE_PREISVERSION, preisRechnen } from "../../server/lib/preise.mjs";
+import {
+  AKTUELLE_PREISVERSION,
+  PREISVERSION_1211,
+  PREISVERSION_1219,
+  jahresUpgradeDifferenzBerechnen,
+  jahresVorauszahlungBerechnen,
+  passenderTarif,
+  preisRechnen,
+} from "../../server/lib/preise.mjs";
 
 export const STANDARD_SEED = 20261219;
 export const GROESSEN = Object.freeze([100, 250, 500, 1000, 5000]);
@@ -177,25 +185,31 @@ export function pfadMonatsplanPruefung(fixture) {
   };
 }
 
-/** Ganzzahl-Cent-Berechnung für bestätigte Eckwerte der Zielstruktur 2026-12-19 (ohne erfundene Business/Rabatt-Werte!). */
+/** Ganzzahl-Cent-Berechnung für bestätigte Tarifstruktur 2026-12-19. */
 function berechneZielEckwert20261219(szenario) {
-  const { aktiveMa, standorte, pakete } = szenario;
-  if (aktiveMa > 500 || standorte > 4) {
+  const { planer, standortPersonen, pakete } = szenario;
+  const wahl = passenderTarif(PREISVERSION_1219, { planer, standortPersonen });
+  if (wahl.individuellesAngebot) {
     return { tarif: "grosskunde_anfrage", gesamt_cent: null, grund_cent: null, inklusiv_pakete: null };
   }
-  if (aktiveMa <= 100 && standorte <= 1) {
-    return { tarif: "basis", gesamt_cent: 7900, grund_cent: 7900, planer_inkl: 2, betriebsleiter_inkl: 1, inklusiv_pakete: 0, pakete_abgedeckt: 0 };
-  }
-  const abgedeckt = Math.min(2, pakete.length);
+  const ref = preisRechnen(PREISVERSION_1219, {
+    tarif: wahl.tarif,
+    planer,
+    standortPersonen,
+    pakete,
+    inklusivPakete: pakete.includes("klinik") && wahl.tarif === "enterprise" ? ["klinik", "sicherheit"] : undefined,
+    stichtag: "2026-12-19",
+  });
+  const inklusivZahl = wahl.tarif === "enterprise" ? 2 : 0;
+  const abgedeckt = ref.posten.filter((p) => p.art === "paket" && p.status === "inklusive").length;
   return {
-    tarif: "enterprise",
-    gesamt_cent: 37900,
-    grund_cent: 37900,
-    planer_inkl: 6,
+    tarif: ref.tarif,
+    gesamt_cent: Math.round(ref.gesamt * 100),
+    grund_cent: Math.round((ref.posten.find((p) => p.art === "grund")?.betrag ?? ref.gesamt) * 100),
+    planer_inkl: ref.tarif === "enterprise" ? 6 : (ref.tarif === "pro" ? 4 : 2),
     betriebsleiter_inkl: 1,
-    inklusiv_pakete: 2,
-    pakete_abgedeckt: abgedeckt,
-    hinweis: "Basis/Enterprise bestätigt; Business/Pro und Jahresvorauszahlungs-% offen bis Drive-Dokument vorliegt.",
+    inklusiv_pakete: inklusivZahl,
+    pakete_abgedeckt: Math.min(inklusivZahl, abgedeckt > 0 ? Math.min(2, pakete.length) : 0),
   };
 }
 
@@ -211,13 +225,13 @@ export function pfadTarifberechnung() {
   ];
 
   const ergebnisse = szenarien.map((s) => {
-    const nodeRef = preisRechnen(AKTUELLE_PREISVERSION, {
+    const nodeRef = preisRechnen(PREISVERSION_1211, {
       tarif: s.tarifNode,
       planer: s.planer,
       standortPersonen: s.standortPersonen,
       pakete: s.pakete,
       inklusivPaket: s.pakete.includes("klinik") ? "klinik" : null,
-      stichtag: "2026-12-19",
+      stichtag: "2026-12-11",
     });
     return {
       id: s.id,
@@ -235,11 +249,34 @@ export function pfadTarifberechnung() {
     };
   });
 
+  const cent = (e) => Math.round(e * 100);
+  const rechne = (eingabe) => {
+    const tarif = eingabe.tarif || passenderTarif(PREISVERSION_1219, { planer: eingabe.planer, standortPersonen: eingabe.standortPersonen }).tarif;
+    return {
+      tarif,
+      gesamt_cent: cent(preisRechnen(PREISVERSION_1219, { ...eingabe, tarif, stichtag: "2026-12-19" }).gesamt),
+    };
+  };
+  const referenzenS8 = [
+    { id: "s8-01-basis-2pl", ...rechne({ planer: 2, standortPersonen: [100] }), erwartet_cent: 7900 },
+    { id: "s8-02-basis-3pl", ...rechne({ planer: 3, standortPersonen: [100] }), erwartet_cent: 10400 },
+    { id: "s8-03-business-60-41-pflege", ...rechne({ planer: 3, standortPersonen: [60, 41], pakete: ["pflege"] }), erwartet_cent: 23800 },
+    { id: "s8-04-business-100-100", ...rechne({ planer: 1, standortPersonen: [100, 100] }), erwartet_cent: 19900 },
+    { id: "s8-05-enterprise-101-50", ...rechne({ planer: 1, standortPersonen: [101, 50] }), erwartet_cent: 37900 },
+    { id: "s8-06-enterprise-201", ...rechne({ planer: 1, standortPersonen: [201] }), erwartet_cent: 37900 },
+    { id: "s8-07-enterprise-3x45", ...rechne({ planer: 1, standortPersonen: [45, 45, 45] }), erwartet_cent: 37900 },
+    { id: "s8-08-enterprise-4pakete-default", ...rechne({ tarif: "enterprise", planer: 6, standortPersonen: [100], pakete: ["sicherheit", "pflege", "klinik", "industrie"] }), erwartet_cent: 43800 },
+    { id: "s8-09-enterprise-wahl-si", ...rechne({ tarif: "enterprise", planer: 6, standortPersonen: [100], pakete: ["sicherheit", "pflege", "klinik", "industrie"], inklusivPakete: ["sicherheit", "industrie"] }), erwartet_cent: 50800 },
+    { id: "s8-10-basis-jahresvorauszahlung", tarif: "basis", gesamt_cent: cent(jahresVorauszahlungBerechnen(79).jahresNetto), erwartet_cent: 85320 },
+    { id: "s8-11-upgrade-6m-business", tarif: "pro", gesamt_cent: jahresUpgradeDifferenzBerechnen(79, 199, 6).differenzCent, erwartet_cent: 64800 },
+  ];
+
   return {
     aktive_node_version: AKTUELLE_PREISVERSION,
-    ziel_referenz: "2026-12-19",
-    business_pro_offen: true,
-    jahresrabatt_prozent_offen: true,
+    ziel_referenz: PREISVERSION_1219,
+    business_pro_offen: false,
+    jahresrabatt_prozent_offen: false,
+    referenzen_s8: referenzenS8,
     szenarien: ergebnisse,
   };
 }
