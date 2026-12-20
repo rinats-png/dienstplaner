@@ -112,6 +112,8 @@ export const FREIGABEN = [
   { commit: "03255dd8bc4f07c40b952c3d185f80955b661a2d", datei: "pruefungen/w32-selbst-freigabe-reife.test.js", regel: "Zuweisung Geheimnis-Variable", treffer: 1, laenge: 39, grund: "synthetischer 22-stelliger Testplatzhalter für RESEND_API_KEY im Freigabe-Reifetest, kein echtes Geheimnis; genau ein Treffer der Länge 39; Verlauf nicht umschreibbar" },
   /* W68-CI-FIX (19.12.2026): synthetische PEM-Kopfzeile in w63-qa-doks.test.js (a1355cc8), genau 1× Länge 31, kein Schlüsselmaterial. */
   { commit: "a1355cc8e7106430e39346d39f7395d4edca0243", datei: "pruefungen/w63-qa-doks.test.js", regel: "privater Schlüssel (PEM)", treffer: 1, laenge: 31, grund: "synthetische PEM-Kopfzeile im Negativtest pruefeKeineGeheimnisse (Folgecommit baut Muster dynamisch), kein Schlüsselmaterial; genau ein Treffer der Länge 31; Verlauf nicht umschreibbar" },
+  /* S24-18 (20.12.2026): synthetischer Testplatzhalter in s24-18-hilfe-nachrichten-sicherheit.test.js (094ee4d5), genau 1× Länge 58, kein echtes Geheimnis. */
+  { commit: "094ee4d5ebe4d8d8d0d6628dc71602c8258b4ebb", datei: "pruefungen/s24-18-hilfe-nachrichten-sicherheit.test.js", regel: "Zuweisung Geheimnis-Variable", treffer: 1, laenge: 58, grund: "synthetischer Wortplatzhalter mit Ziffernfolge 012345 für die Pfeffer-Umgebungsvariable im S24-18-Sicherheitstest, kein echtes Geheimnis; genau ein Treffer der Länge 58; Verlauf nicht umschreibbar" },
 ];
 
 /** Freigabe für einen einzelnen Treffer { commit, datei, regel } oder undefined.
