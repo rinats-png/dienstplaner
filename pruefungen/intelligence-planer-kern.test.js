@@ -1051,9 +1051,16 @@ describe("9. Planbefunde im Assistenten und im Planer (Nachtdienste in Folge, §
     const r1 = planeVorschlag(m, YM, { freigabe: true });
     expect(r1.status).toBe("ok");
     expect(r1.aufwand.ausgeschoepft).toBe(false);
-    /* Genau der Verbrauch an Personenprüfungen (+ 1000) reicht für dasselbe Ergebnis; Planbefunde (je Aufruf Tausende Personentage) dürfen
-       dieses Budget nicht belasten. */
-    const r2 = planeVorschlag(m, YM, { freigabe: true, aufwand: r1.aufwand.verbraucht + 1000 });
+    /* Genau der Verbrauch an Personenprüfungen (+ 1000; plus einmalig `reserve(n)`, falls `verbessern()` mangels besserer Züge kein
+       abschließendes `bewerten(v)` aufgerufen hat — die Sicherheitsreserve wird während `verbessern()` als Untergrenze gehalten).
+       Planbefunde (hier mehrere Mio. Personentage) dürfen dieses Budget nicht belasten. */
+    const P = m.personen.length;
+    const mf = Number(m.einstellungen && m.einstellungen.maxFolge);
+    const W = mf > 0 ? Math.ceil(mf) : 0;
+    const reserve = r1.verbessert > 0 ? 0 : r1.gesetzt.length * (P + 1 + 2 * W) + 3 * TAGE.length * P;
+    const r2Budget = r1.aufwand.verbraucht + reserve + 1000;
+    expect(r2Budget, "Personenprüfungs-Budget bleibt weit unter den Planbefunden").toBeLessThan(r1.aufwand.planbefund.verbraucht / 10);
+    const r2 = planeVorschlag(m, YM, { freigabe: true, aufwand: r2Budget });
     expect(r2.aufwand.ausgeschoepft).toBe(false);
     expect(schluessel(r2.gesetzt)).toEqual(schluessel(r1.gesetzt));
     const knapp = planeVorschlag(m, YM, { freigabe: true, planbefundAufwand: Math.floor(r1.aufwand.planbefund.verbraucht / 3) });

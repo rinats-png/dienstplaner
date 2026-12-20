@@ -397,7 +397,8 @@ export function planbefundeNeu(vorher, p, d, da, leisten, stand, merk) {
      sonntagsfreiBefund und ersatzruheBefunde lesen ausschließlich die übergebene Prädikatfunktion `aN`. */
   const ohneKopie = !stand && !hatPosten;
   const neu = ohneKopie ? vorher : (stand || { ...vorher, abweichungen: { ...vorher.abweichungen, [`${p.id}|${d}`]: da.id } });
-  const nachtAmVorher = (t) => { const id = personTag(vorher, p, t).dienstId; return istNachtdienst(vorher, id ? daById.get(id) || null : null); };
+  const nachtAm = (st, t) => { const id = personTag(st, p, t).dienstId; return istNachtdienst(st, id ? daById.get(id) || null : null); };
+  const nachtAmVorher = (t) => nachtAm(vorher, t);
   const mNeu = merk && merk.neu ? merk.neu : null;
   /* Alle Tage außer d aus dem Stand davor (dessen Zwischenspeicher, z. B. die Postenbesetzung, gilt; sonst rechnete jeder Kandidat sie
      für jeden Tag neu). */
