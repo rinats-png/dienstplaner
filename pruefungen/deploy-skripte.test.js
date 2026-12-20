@@ -14,7 +14,7 @@
 
 import { describe, it, expect, beforeEach, afterEach, beforeAll, afterAll } from "vitest";
 import { spawnSync, execFileSync } from "node:child_process";
-import { existsSync, mkdtempSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync, chmodSync } from "node:fs";
+import { existsSync, mkdtempSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync, chmodSync, symlinkSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
@@ -835,5 +835,64 @@ describe.skipIf(!BASH)("abschalten.sh (R0)", { timeout: 60_000 }, () => {
     const r = lauf("abschalten.sh", ["--jetzt"]);
     expect(r.code).toBe(2);
     expect(aufrufe()).toBe("");
+  });
+});
+
+describe.skipIf(process.platform !== "linux")("freigabe-lib.sh: Symlink- und Fail-Closed-Härtung (E-DEPLOY-1)", () => {
+  const libPfad = path.join(DEPLOY, "freigabe-lib.sh");
+  const fuehre = (befehl, extraEnv = {}) => spawnSync(BASH, ["-c", `source "${p(libPfad)}"; ${befehl}`], {
+    encoding: "utf8",
+    env: {
+      ...process.env,
+      PATH: bin + path.delimiter + process.env.PATH,
+      STUB_DIR: p(stubDir),
+      CENTRIC_VERZ: p(verz),
+      CENTRIC_FREIGABEN: p(path.join(verz, "FREIGEGEBENE-IMAGES.md")),
+      ...extraEnv,
+    },
+  });
+
+  it("lehnt verlinkte Freigabeliste in freigaben_lesen und freigaben_pruefen ab", () => {
+    const ziel = path.join(tmp, "echt-freigaben.md");
+    const link = path.join(tmp, "link-freigaben.md");
+    writeFileSync(ziel, "| Digest | Commit | Datum | Bericht | Status | Grund |\n|---|---|---|---|---|---|\n");
+    symlinkSync(ziel, link);
+    expect(fuehre("freigaben_lesen", { CENTRIC_FREIGABEN: link }).status).toBe(1);
+    expect(fuehre("freigaben_pruefen", { CENTRIC_FREIGABEN: link }).status).toBe(1);
+  });
+
+  it("lehnt verlinkte Compose- oder Override-Dateien ab und bricht in compose() ab", () => {
+    const ziel = path.join(tmp, "echt.yml");
+    writeFileSync(ziel, "services: {}\n");
+    const ov = path.join(verz, "compose.override.yml");
+    rmSync(ov, { force: true });
+    symlinkSync(ziel, ov);
+    const rOv = fuehre("compose config");
+    expect(rOv.status).toBe(1);
+    expect(rOv.stderr).toContain("Compose-Override ist ein Verweis");
+    expect(aufrufe()).toBe("");
+    rmSync(ov, { force: true });
+    const cLink = path.join(tmp, "compose-link.yml");
+    symlinkSync(ziel, cLink);
+    const rC = fuehre("compose config", { CENTRIC_COMPOSE: cLink });
+    expect(rC.status).toBe(1);
+    expect(rC.stderr).toContain("Compose-Datei ist ein Verweis");
+  });
+
+  it("schreibt protokoll() nicht über einen Symlink und liest env_wert() keinen Symlink", () => {
+    const ziel = path.join(tmp, "ziel-log.txt");
+    const pLink = path.join(tmp, "protokoll-link.log");
+    writeFileSync(ziel, "alt\n");
+    symlinkSync(ziel, pLink);
+    const r = fuehre('protokoll "test"', { CENTRIC_PROTOKOLL: pLink });
+    expect(r.status).toBe(0);
+    expect(r.stderr).toContain("Verweis");
+    expect(readFileSync(ziel, "utf8")).toBe("alt\n");
+
+    const envZiel = path.join(tmp, "env-ziel");
+    const envLink = path.join(tmp, "env-link");
+    writeFileSync(envZiel, "FOO=geheim\n");
+    symlinkSync(envZiel, envLink);
+    expect(fuehre(`env_wert "${envLink}" FOO`).stdout).toBe("");
   });
 });

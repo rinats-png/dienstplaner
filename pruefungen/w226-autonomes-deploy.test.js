@@ -1378,3 +1378,33 @@ describe.skipIf(!LINUX)("vps-deploy.sh: Rückweg nur mit ausgewiesener Datenvert
     expect(quelle).not.toMatch(/CENTRIC_RUECKWEG_AUTO|RW_AUTO="\$\{/);
   });
 });
+
+describe.skipIf(!LINUX)("vps-deploy.sh: strikte Parameter- und Symlink-Prüfung (E-DEPLOY-1)", () => {
+  it.each([
+    ["CENTRIC_MINDEST_FREI mit Ausdruck", { CENTRIC_MINDEST_FREI: "a[$(true)]" }, "CENTRIC_MINDEST_FREI ungültig"],
+    ["CENTRIC_MINDEST_FREI negativ", { CENTRIC_MINDEST_FREI: "-1" }, "CENTRIC_MINDEST_FREI ungültig"],
+    ["CENTRIC_PROBE_RUHE nicht numerisch", { CENTRIC_PROBE_RUHE: "1;id" }, "CENTRIC_PROBE_RUHE ungültig"],
+    ["CENTRIC_TAKT nicht numerisch", { CENTRIC_TAKT: "1s" }, "CENTRIC_TAKT ungültig"],
+    ["CENTRIC_OEFFENTLICH mit Flag/Leerzeichen", { CENTRIC_OEFFENTLICH: "https://example.test -o /tmp/x" }, "CENTRIC_OEFFENTLICH ungültig"],
+    ["CENTRIC_SPIEGEL mit ..", { CENTRIC_SPIEGEL: "/tmp/../etc" }, "CENTRIC_SPIEGEL ungültig"],
+    ["CENTRIC_RW_ERGEBNIS mit ..", { CENTRIC_RW_ERGEBNIS: "/tmp/../etc/x" }, "CENTRIC_RW_ERGEBNIS ungültig"],
+  ])("lehnt %s mit Exit 2 ab", (_name, extra, meldung) => {
+    const r = lauf("--trocken", extra);
+    expect(r.code, r.aus).toBe(2);
+    expect(r.aus).toContain(meldung);
+  });
+
+  it("lehnt ein verlinktes Quellarchiv ab (Exit 4)", () => {
+    const link = path.join(t, "archiv-link.tar");
+    symlinkSync(archiv, link);
+    const r = lauf("--trocken", { CENTRIC_QUELLARCHIV: link });
+    expect(r.code, r.aus).toBe(4);
+    expect(r.aus).toContain("Verweis");
+  });
+
+  it("ruecksprung_gate weist unbekannte Prüfarten ab", () => {
+    const fn = /^ruecksprung_gate\(\) \{[\s\S]*?^\}$/m.exec(lies(VPS))[0];
+    const r = spawnSync("bash", ["-c", `LAUFLOG=/dev/null; RUECKSPRUNG=/bin/false; ${fn}\nruecksprung_gate "--help" "sha256:${"a".repeat(64)}" test`], { encoding: "utf8" });
+    expect(r.status).toBe(2);
+  });
+});

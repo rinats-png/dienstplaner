@@ -267,6 +267,10 @@ describe("H3: die Anleitung nennt die Umgebungsregeln, auf die sich die Workflow
     for (const w of ["Selected branches and tags", "vom Typ **branch**", "Nicht „Protected branches“", "bypass configured protection rules", "Prevent self-review an",
       "**Secrets** (keine Variablen)"]) expect(d, w).toContain(w);
   });
+  it("grenzt die live installierte Betrieb-V2-Härtung (v2-20261218T211515Z) sauber vom serverseitigen Tor ab", () => {
+    const d = lies(path.join(REPO, "docs/acc45/E-DEPLOY-1a-STAND-2026-12-08.md"));
+    for (const w of ["v2-20261218T211515Z", "/usr/local/libexec/centric-betrieb/aktuell", "schließt U2 nicht", "MANIFEST.sha256"]) expect(d, w).toContain(w);
+  });
 });
 
 describe("M-3: die Prüfungen des Tors laufen in CI", () => {

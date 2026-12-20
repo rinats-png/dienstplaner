@@ -120,13 +120,17 @@ COMMIT="$1" SUMME="$2" MODUS="${3:---trocken}"
 [[ "$MODUS" == --trocken || "$MODUS" == --ausfuehren ]] || { fehler "unbekannter Schalter: $MODUS"; exit 2; }
 [[ "$WARTEZEIT" =~ ^[0-9]+$ ]] && ((WARTEZEIT >= 90)) || { fehler "CENTRIC_WARTEZEIT mindestens 90 s"; exit 2; }
 [[ "$PROBE_WARTEZEIT" =~ ^[0-9]+$ ]] && ((PROBE_WARTEZEIT >= 90)) || { fehler "CENTRIC_PROBE_WARTEZEIT mindestens 90 s"; exit 2; }
+[[ "$PROBE_RUHE" =~ ^[0-9]+(\.[0-9]+)?$ ]] || { fehler "CENTRIC_PROBE_RUHE ungültig"; exit 2; }
+[[ "$TAKT" =~ ^[0-9]+(\.[0-9]+)?$ ]] || { fehler "CENTRIC_TAKT ungültig"; exit 2; }
+[[ -z "${CENTRIC_MINDEST_FREI:-}" || "$CENTRIC_MINDEST_FREI" =~ ^[0-9]+$ ]] || { fehler "CENTRIC_MINDEST_FREI ungültig"; exit 2; }
+[[ "$OEFFENTLICH" =~ ^https?://[A-Za-z0-9._:-]+$ ]] || { fehler "CENTRIC_OEFFENTLICH ungültig"; exit 2; }
 [[ -z "$SICH_BENUTZER" || "$SICH_BENUTZER" =~ ^[a-z_][a-z0-9_-]{0,31}$ ]] || { fehler "CENTRIC_SICHERUNG_BENUTZER ungültig"; exit 2; }
 [[ "$FRIST_TAGE" =~ ^[1-9][0-9]{0,2}$ ]] || { fehler "CENTRIC_RUECKWEG_FRIST_TAGE 1 bis 999"; exit 2; }
 BILD_ID="${CENTRIC_BILD_ID:-}" TOR_RUECKWEG="${CENTRIC_TOR_RUECKWEG:-}"
 # Vom Tor: sein Spiegel (bare Repository) für den Inhaltsvergleich und eine Datei für das Ergebnis der Rückweg-Automatik.
 RW_SPIEGEL="${CENTRIC_SPIEGEL:-}" RW_ERGEBNIS="${CENTRIC_RW_ERGEBNIS:-}"
-[[ -z "$RW_SPIEGEL" || "$RW_SPIEGEL" =~ ^/[A-Za-z0-9._/-]{1,200}$ ]] || { fehler "CENTRIC_SPIEGEL ungültig"; exit 2; }
-[[ -z "$RW_ERGEBNIS" || "$RW_ERGEBNIS" =~ ^/[A-Za-z0-9._/-]{1,200}$ ]] || { fehler "CENTRIC_RW_ERGEBNIS ungültig"; exit 2; }
+[[ -z "$RW_SPIEGEL" || ("$RW_SPIEGEL" =~ ^/[A-Za-z0-9._/-]{1,200}$ && "$RW_SPIEGEL" != *..*) ]] || { fehler "CENTRIC_SPIEGEL ungültig"; exit 2; }
+[[ -z "$RW_ERGEBNIS" || ("$RW_ERGEBNIS" =~ ^/[A-Za-z0-9._/-]{1,200}$ && "$RW_ERGEBNIS" != *..*) ]] || { fehler "CENTRIC_RW_ERGEBNIS ungültig"; exit 2; }
 # H2: Es gibt keinen Weg, hier selbst zu bauen. Ohne das vom Tor freigegebene Bild geschieht nichts (auch kein Trockenlauf).
 [[ -n "$BILD_ID" ]] || { fehler "CENTRIC_BILD_ID fehlt: Auslieferung nur über das Tor (tor/tor.sh), eigenes Bauen ist stillgelegt"; exit 2; }
 [[ "$BILD_ID" =~ ^sha256:[0-9a-f]{64}$ ]] || { fehler "CENTRIC_BILD_ID muss sha256:<64 hex> sein"; exit 2; }
@@ -147,8 +151,8 @@ warten_healthy() {
 }
 oeffentlich_ok() {
   local g c
-  g="$(curl -s -m 15 "$OEFFENTLICH/gesund")" || return 1
-  c="$(curl -s -m 15 -o /dev/null -w '%{http_code}' "$OEFFENTLICH/")" || return 1
+  g="$(curl -q -s -m 15 "$OEFFENTLICH/gesund")" || return 1
+  c="$(curl -q -s -m 15 -o /dev/null -w '%{http_code}' "$OEFFENTLICH/")" || return 1
   [[ "$g" == '{"status":"ok"}' && "$c" == 200 ]]
 }
 # Anzahl auffälliger Logzeilen; Rückgabe 1, wenn das Log nicht lesbar ist. Zeilen werden nie ausgegeben.
@@ -210,6 +214,7 @@ GATE_AUS=""
 ruecksprung_gate() {
   local rc=0 z
   GATE_AUS=""
+  [[ "$1" == ausliefern || "$1" == neustart ]] || { GATE_AUS="Prüfart ungültig"; return 2; }
   [[ "$2" =~ ^sha256:[0-9a-f]{64}$ ]] || { GATE_AUS="Bild-ID ungültig"; return 2; }
   if [[ ! -f "$RUECKSPRUNG" ]]; then GATE_AUS="ruecksprung.sh fehlt"; return 4; fi
   GATE_AUS="$(CENTRIC_BILD_REPO=centric-dp /bin/bash "$RUECKSPRUNG" "--pruefen=$1" "$2" 2>&1 </dev/null)" || rc=$?
@@ -246,8 +251,8 @@ rueckweg_daten_bestimmen() {
     python3 -I -S "$RUECKWEG_DATEN" pruefen --gegen "$ALTREV" 2>/dev/null)" || true
   if [[ "$aus" =~ ^RUECKWEG-AUTO\ ja\ datenumstellung=(keine|ja)\ nachweis=([A-Za-z0-9._/-]{1,120})$ ]]; then
     umstellung="${BASH_REMATCH[1]}" nachweis="${BASH_REMATCH[2]}"
-    # Der Nachweis muss im ausgelieferten Baum liegen (ein Verweis ins Leere gilt nicht).
-    if [[ "$(timeout 300 tar -tf "$ARCHIV" -- "$nachweis" 2>/dev/null | head -n 1)" != "$nachweis" ]]; then
+    # Der Nachweis muss relativ im ausgelieferten Baum liegen (kein absoluter Pfad, kein .., kein Verweis ins Leere).
+    if [[ "$nachweis" == /* || "$nachweis" == *..* || "$(timeout 300 tar -tf "$ARCHIV" -- "$nachweis" 2>/dev/null | head -n 1)" != "$nachweis" ]]; then
       RW_GRUND="nachweis-fehlt"
     elif [[ "$umstellung" == keine ]] && ! inhalt_gleich; then
       :   # RW_GRUND von inhalt_gleich
@@ -355,14 +360,14 @@ vorpruefung() {
     ((n == 1)) || abbruch "auf diesen Commit wurde schon einmal umgeschaltet (oder $VERWENDET ist nicht lesbar)"
   fi
   # Rückweg des Tors: das Bild wurde schon ausgeliefert, ein Quellarchiv wird weder verlangt noch gelesen.
-  [[ -n "$TOR_RUECKWEG" || -f "$ARCHIV" ]] || abbruch "Datei fehlt: $ARCHIV"
+  [[ -n "$TOR_RUECKWEG" || (-f "$ARCHIV" && ! -L "$ARCHIV") ]] || abbruch "Datei fehlt oder ist ein Verweis: $ARCHIV"
   for f in "$envdatei" "$ov" "$CENTRIC_VERZ/compose.yml" "$HAERTUNG" "$ABSCHALTEN" "$SMOKE" "$LESEN" "$RUECKWEG_DATEN" \
     "$SICH_VERZ/sicherung-ausser-haus.sh" "$SICH_VERZ/wiederherstellung-probe.sh" "$SICH_KONFIG"; do
     [[ -f "$f" ]] || abbruch "Datei fehlt: $f"
   done
   [[ -d "$CENTRIC_VERZ/data" && -d "$CENTRIC_VERZ/zustand" ]] || abbruch "data/ oder zustand/ fehlt"
   for f in curl python3 sha256sum flock tar; do command -v "$f" >/dev/null 2>&1 || abbruch "$f fehlt"; done
-  [[ -n "$TOR_RUECKWEG" || "$(sha256sum "$ARCHIV" | cut -d' ' -f1)" == "$SUMME" ]] || abbruch "Quellarchiv stimmt nicht mit der Prüfsumme überein"
+  [[ -n "$TOR_RUECKWEG" || "$(sha256sum -- "$ARCHIV" | cut -d' ' -f1)" == "$SUMME" ]] || abbruch "Quellarchiv stimmt nicht mit der Prüfsumme überein"
   for f in CENTRIC_PFEFFER CENTRIC_VERTRAUTE_PROXYS; do
     [[ -n "$(env_wert "$envdatei" "$f")" ]] || abbruch "$f ist in der .env leer"
   done

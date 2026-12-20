@@ -1,4 +1,6 @@
-# E-DEPLOY-1: Architektur und Bedrohungsmodell (Entwurf 1, 07.12.2026, noch nicht geprüft)
+# E-DEPLOY-1: Architektur und Bedrohungsmodell (Entwurf 1, 07.12.2026; Nachtrag 20.12.2026)
+
+> **Stand 20.12.2026:** Der historische Entwurf (§4 `sudo` mit Dateieingaben) ist durch den Ausführer-Modus in `E-DEPLOY-1a` ([E-DEPLOY-1a-STAND-2026-12-08.md](E-DEPLOY-1a-STAND-2026-12-08.md)) abgelöst: `tor/tor.sh` mit `MODUS=ausfuehrer`, `tor-ssh <k0|k1|k2|k3>`, `command=...,restrict`, GitHub-Umgebungsfreigaben, `SSHD_STAND`-Bindung (M-2b). Nach dem Start eines neuen Bildes schaltet `deploy/autonom/vps-deploy.sh` bei jedem Fehler streng auf **R0** (Exit 7 → Tor Exit 8 `dienst-gestoert`, kein automatischer Rückweg, Rückwegsatz `.vor-*` als `.verbraucht` markiert). Die live auf dem Entwicklungsrechner installierte **Betrieb-V2-Härtung (`v2-20261218T211515Z`)** ist eine lokale Aufruf-Hülle und ersetzt das serverseitige Tor nicht (siehe Abgrenzung in [E-DEPLOY-1a-STAND-2026-12-08.md](E-DEPLOY-1a-STAND-2026-12-08.md)). `E-DEPLOY-1` bleibt `IN_PROGRESS`, solange das Tor nicht auf dem VPS installiert und H6 abgeschlossen ist.
 
 Genehmigt vom Betreiber 07.12. mit abgestuftem Modell. E-DEPLOY-2/-3 sind inzwischen entschieden (ENTSCHEIDUNG-BETREIBER-2026-12-07.md) und gehen §3 und §10 vor: Stufe A genehmigt, B zurückgestellt, C als Sammelfreigabe über feste Digests. Nichts davon ist eingerichtet. Änderungen an Berechtigungen, GitHub, SSH erst nach ausdrücklicher Freigabe.
 
@@ -9,7 +11,7 @@ Angenommen wird, dass der Entwicklungsagent fehlerhaft handelt oder durch einges
 | Nr. | Weg | Gegenmaßnahme | Rest |
 |---|---|---|---|
 | U1 | GitHub-Adminkonto auf dem Entwicklungsrechner | Maschinenkonto ohne Admin; Betreiber-Token entfernen | vorhandene Browsersitzungen: Browsersteuerung nicht verbinden |
-| U2 | SSH als `admin` (Gruppe docker) | eigener Benutzer, erzwungener Befehl; admin-Schlüssel vom Rechner | |
+| U2 | SSH als `admin` (Gruppe docker) | eigener Benutzer, erzwungener Befehl; admin-Schlüssel vom Rechner | **offen bis H6**: lokale Betrieb-V2-Hülle (`v2-20261218T211515Z`) sichert nur den Aufruf auf dem Entwicklungsrechner, nicht serverseitig |
 | U3 | WSL erreicht Windows-Dateien und Windows-Programme | Signier- und Notfallschlüssel **nie** auf diesem Rechner, auch nicht unter Windows | ohne zweites Gerät oder Sicherheitsschlüssel keine echte Trennung |
 | U4 | CI-Workflow ändern | Token ohne `workflow`-Recht, nur HTTPS (ein SSH-Schlüssel könnte Workflows ändern); Ruleset | vor Einrichtung an GitHub prüfen |
 | U5 | Build führt Code aus (Dockerfile, npm-Skripte) | Tor nutzt eigenes Dockerfile; Quellcode nur als Kontext; Bau ohne Skripte und Geheimnisse; Änderung an Abhängigkeiten ⇒ Signatur | Build-Werkzeuge selbst verarbeiten Quellcode |
@@ -19,7 +21,7 @@ Angenommen wird, dass der Entwicklungsagent fehlerhaft handelt oder durch einges
 | U9 | Image verschiebt Rechte in der App (neue Hintertür) | unabhängige Prüfung | **keine technische Garantie** |
 | U10 | Prüfungen oder Tests selbst abschwächen | Abnahmeprüfungen liegen beim Tor, nicht im Release | Image kann Prüfungen täuschen |
 | U11 | Freigabe wiederverwenden, Downgrade | laufende Nummer, höchstens 72 h, Sperrliste beim Tor | |
-| U12 | Datenformat ändert sich, Rückweg zerstört Daten | Formatänderung ⇒ Signatur; Tor spielt nie `zustand/` zurück | |
+| U12 | Datenformat ändert sich, Rückweg zerstört Daten | Formatänderung ⇒ Signatur; Tor spielt nie `zustand/` zurück; seit `7b8717f16` nach Start des neuen Bildes immer R0 (kein automatischer Rückweg) | Betreiber entscheidet nach R0 über Datenrückweg |
 | U13 | Protokolle/Ausgaben des Tors verraten Geheimnisse | nur feste Meldungen, keine Containerlogs ungefiltert | |
 
 ## 3. Zentrale Folgerung zum abgestuften Modell

@@ -134,7 +134,7 @@ fall_ende() { # $1 Name
   grep -E '^[0-9:]{8} ' "$AUS" | sed 's/^/  > /'
   if ((${#FEHLER[@]})); then
     echo "--- Ausgabe:"; cat "$AUS"
-    echo "--- Laufprotokoll (Ende):"; tail -n 40 "$(ls -t "$B/heim/deploy-logs/"*.log 2>/dev/null | head -1)" 2>/dev/null
+    echo "--- Laufprotokoll (Ende):"; latest_log="$(find "$B/heim/deploy-logs" -maxdepth 1 -type f -name '*.log' -printf '%T@ %p\n' 2>/dev/null | sort -rn | head -n 1 | cut -d' ' -f2-)"; [[ -z "$latest_log" ]] || tail -n 40 "$latest_log" 2>/dev/null
   fi
   FEHLER=()
 }
@@ -210,9 +210,11 @@ cp "$V/FREIGEGEBENE-IMAGES.md" "$B/liste.orig"
 for art in commit rueckwegbild; do
   C="$(hex 20)"
   if [[ "$art" == commit ]]; then
+    # shellcheck disable=SC2016
     printf '| `sha256:%s` | `%s` | 2026-01-01 | x.md | gesperrt | Erprobung |\n' "$(hex 32)" "$C" >>"$V/FREIGEGEBENE-IMAGES.md"
     meldung="Commit ist gesperrt"
   else
+    # shellcheck disable=SC2016
     printf '| `%s` | `%s` | 2026-01-01 | x.md | gesperrt | Erprobung |\n' "$ALTID" "$(hex 20)" >>"$V/FREIGEGEBENE-IMAGES.md"
     meldung="Rückwegbild"
   fi
@@ -234,30 +236,55 @@ mit_signal sigterm-angehalten "$(hex 20)" "5 Dienst anhalten"
 pruefe "Exit 4" test "$CODE" = 4
 pruefe "Anlass Signal" grep -q "unerwartetes Ende (Code 143)" "$AUS"
 pruefe "alter Stand wieder gestartet" grep -q "alter Stand läuft wieder" "$AUS"
+# shellcheck disable=SC2016
 pruefe "nie gewechselt" bash -c '! grep -q "6 Wechsel" "$1"' _ "$AUS"
 daten_pruefen
 alter_stand
 fall_ende sigterm-angehalten
 
+r0_stand() { # $1 erwarteter Commit (Bildzeile und Sicherungskonfig bleiben auf dem neuen Stand, Dienst ist aus)
+  local neu_id
+  neu_id="$(docker image inspect -f '{{.Id}}' "centric-dp:${1:0:8}" 2>/dev/null)"
+  pruefe "override=neu" grep -qx "    image: centric-dp:${1:0:8}" "$V/compose.override.yml"
+  pruefe "Dienst angehalten (R0)" test "$(docker inspect -f '{{.State.Running}}' centric-dp-web)" = false
+  pruefe "Sicherungskonfig=neu" grep -qx "CENTRIC_PROD_IMAGE=$neu_id" "$K/env"
+  # shellcheck disable=SC2016
+  pruefe "Rückwegsatz verbraucht" bash -c 'compgen -G "$1/.vor-*.verbraucht" >/dev/null' _ "$V"
+  pruefe "keine Probecontainer" test -z "$(docker ps -aq --filter name=centric-probe)"
+  pruefe "keine Arbeitsreste" test -z "$(find "$B/heim" -maxdepth 1 -name 'deploy-arbeit*')"
+}
+alt_zurueck_fuer_naechsten_fall() {
+  # Nur für die nächsten synthetischen Erprobungsfälle auf dem Wegwerf-Runner; data/ und zustand/ bleiben unangetastet.
+  printf 'services:\n  centric-dp-web:\n    image: %s\n' "$ALT" >"$V/compose.override.yml"
+  sed -i -E "s|^CENTRIC_PROD_IMAGE=.*|CENTRIC_PROD_IMAGE=$ALTID|" "$K/env"
+  rm -f -- "$V/.neu-gestartet"
+  compose up -d --pull never --force-recreate centric-dp-web >>"$P/reset.log" 2>&1 || exit 2
+  for _ in $(seq 1 90); do [[ "$(gesund)" == healthy ]] && break; sleep 2; done
+  [[ "$(gesund)" == healthy ]] || { echo "Reset nach R0 nicht healthy" >&2; exit 2; }
+}
+
+C_SIG="$(hex 20)"
 abbild >"$B/vorher.txt"
-mit_signal sigterm-gewechselt "$(hex 20)" "6 Wechsel auf"
-pruefe "Exit 1" test "$CODE" = 1
+mit_signal sigterm-gewechselt "$C_SIG" "6 Wechsel auf"
+pruefe "Exit 7" test "$CODE" = 7
 pruefe "Anlass Signal" grep -q "unerwartetes Ende (Code 143)" "$AUS"
-pruefe "Rückweg erreicht" grep -q "Rückweg erreicht" "$AUS"
+pruefe "R0 erreicht" grep -q "R0 erreicht" "$AUS"
 daten_pruefen
-alter_stand
+r0_stand "$C_SIG"
 fall_ende sigterm-gewechselt
+alt_zurueck_fuer_naechsten_fall
 
 C="$(hex 20)"
 abbild >"$B/vorher.txt"
 starte ungesund "$C" "$B/build/kaputt.tar" --ausfuehren
-pruefe "Exit 1" test "$CODE" = 1
+pruefe "Exit 7" test "$CODE" = 7
 pruefe "Proben bestanden" grep -q "3 Proben bestanden" "$AUS"
 pruefe "Anlass nicht healthy" grep -q "FEHLGESCHLAGEN: nicht healthy" "$AUS"
-pruefe "Rückweg erreicht" grep -q "Rückweg erreicht" "$AUS"
+pruefe "R0 erreicht" grep -q "R0 erreicht" "$AUS"
 daten_pruefen
-alter_stand
-fall_ende ungesund-rueckweg
+r0_stand "$C"
+fall_ende ungesund-r0
+alt_zurueck_fuer_naechsten_fall
 
 vorher="$(kennung)"; abbild >"$B/vorher.txt"; n="$(saetze)"
 starte zweiter-lauf "$C" "$B/build/kaputt.tar" --ausfuehren

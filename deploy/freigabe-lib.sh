@@ -40,6 +40,10 @@ jetzt_utc() { date -u +%Y-%m-%dT%H:%M:%SZ; }
 # Eine Zeile ans Protokoll anhängen (Zeit, Skript, Text).
 protokoll() {
   local zeile
+  if [[ -L "$CENTRIC_PROTOKOLL" ]]; then
+    warnung "Protokoll $CENTRIC_PROTOKOLL ist ein Verweis"
+    return 0
+  fi
   zeile="$(jetzt_utc) $(basename "$0") $*"
   printf '%s\n' "$zeile" >>"$CENTRIC_PROTOKOLL" || warnung "Protokoll $CENTRIC_PROTOKOLL nicht beschreibbar"
 }
@@ -60,8 +64,8 @@ docker_erreichbar() {
 # erscheint als Digest "UNGUELTIG" — freigaben_pruefen lehnt dann die ganze
 # Liste ab (fail-closed).
 freigaben_lesen() {
-  if [[ ! -r "$CENTRIC_FREIGABEN" ]]; then
-    fehler "Freigabeliste nicht lesbar: $CENTRIC_FREIGABEN"
+  if [[ ! -f "$CENTRIC_FREIGABEN" || -L "$CENTRIC_FREIGABEN" || ! -r "$CENTRIC_FREIGABEN" ]]; then
+    fehler "Freigabeliste nicht lesbar oder ein Verweis: $CENTRIC_FREIGABEN"
     return 1
   fi
   awk -F'|' '
@@ -131,8 +135,8 @@ commit_gesperrt_grund() {
 # gesperrt, kein aktiv/vorherig mit gesperrtem Digest oder Commit.
 freigaben_pruefen() {
   local digest commit status grund aktiv=0 vorherig=0 ok=0 sperre
-  if [[ ! -r "$CENTRIC_FREIGABEN" ]]; then
-    fehler "Freigabeliste nicht lesbar: $CENTRIC_FREIGABEN"
+  if [[ ! -f "$CENTRIC_FREIGABEN" || -L "$CENTRIC_FREIGABEN" || ! -r "$CENTRIC_FREIGABEN" ]]; then
+    fehler "Freigabeliste nicht lesbar oder ein Verweis: $CENTRIC_FREIGABEN"
     return 1
   fi
   while IFS=$'\t' read -r digest commit _ _ status grund; do
@@ -195,7 +199,7 @@ digests_mit_status() {
 # auszuführen. Anführungszeichen außen werden entfernt.
 env_wert() {
   local datei="$1" name="$2"
-  [[ -r "$datei" ]] || return 0
+  [[ -f "$datei" && ! -L "$datei" && -r "$datei" ]] || return 0
   awk -v n="$name" '
     /^[[:space:]]*#/ { next }
     {
@@ -222,12 +226,19 @@ bild_id() {
 # Vorher fehlte die Override-Datei: ein dort gesetzter Bildverweis oder Mount blieb unsichtbar.
 compose_dateien() {
   # E-DEPLOY-1: Das Tor übergibt seine eigene Compose-Datei (U6); ohne Angabe wie bisher.
-  printf '%s\n' "${CENTRIC_COMPOSE:-$CENTRIC_VERZ/compose.yml}"
-  if [[ -f "$CENTRIC_VERZ/compose.override.yml" ]]; then printf '%s\n' "$CENTRIC_VERZ/compose.override.yml"; fi
+  local haupt="${CENTRIC_COMPOSE:-$CENTRIC_VERZ/compose.yml}" ov="$CENTRIC_VERZ/compose.override.yml"
+  [[ ! -L "$haupt" ]] || { fehler "Compose-Datei ist ein Verweis: $haupt"; return 1; }
+  printf '%s\n' "$haupt"
+  if [[ -L "$ov" ]]; then
+    fehler "Compose-Override ist ein Verweis: $ov"
+    return 1
+  fi
+  if [[ -f "$ov" ]]; then printf '%s\n' "$ov"; fi
 }
 
 compose() {
-  local datei args=()
-  while IFS= read -r datei; do args+=(-f "$datei"); done < <(compose_dateien)
+  local dateien datei args=()
+  dateien="$(compose_dateien)" || return 1
+  while IFS= read -r datei; do [[ -n "$datei" ]] && args+=(-f "$datei"); done <<<"$dateien"
   docker compose --project-directory "$CENTRIC_VERZ" "${args[@]}" "$@"
 }
