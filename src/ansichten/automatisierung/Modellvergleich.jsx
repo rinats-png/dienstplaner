@@ -2,7 +2,7 @@
    Eingebunden in planung -> folge über Seg („Aktive Modelle | Vergleichen“).
    4 Kennzahlen je Modellkarte, 0/5/10/20/30-%-Belastbarkeitsstreifen, deutsche Erklärung,
    Auswirkungsvorschau vor Übernahme (0 Entwicklertabellen). */
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { CrystalKarte, CrystalAussparung, CrystalHinweisKompakt } from "../../crystal15/CrystalFormen.jsx";
 import { Btn, Pill } from "../../ui/bausteine.jsx";
 import { n2 } from "../../lib/format.js";
@@ -95,7 +95,7 @@ export function modellAusServerEintrag(k, m) {
   };
 }
 
-export function Modellvergleich({ sitz, initialRangfolge = null }) {
+export function Modellvergleich({ sitz, akt, initialRangfolge = null }) {
   const m = sitz && sitz.mandant;
   const mId = m && m.id;
   const z = zugangsdaten();
@@ -120,7 +120,15 @@ export function Modellvergleich({ sitz, initialRangfolge = null }) {
   const [serverRangfolge, setServerRangfolge] = useState(Array.isArray(initialRangfolge) ? initialRangfolge : null);
   const [ladeFehler, setLadeFehler] = useState("");
   const [meldung, setMeldung] = useState("");
+  const [uebernimmt, setUebernimmt] = useState(false);
+  const aktivRef = useRef(true);
+  const uebernimmtRef = useRef(false);
   const abDatum = useMemo(() => naechsterTagIso(heuteTag()), []);
+
+  useEffect(() => {
+    aktivRef.current = true;
+    return () => { aktivRef.current = false; };
+  }, []);
 
   useEffect(() => {
     if (Array.isArray(initialRangfolge)) return;
@@ -157,6 +165,7 @@ export function Modellvergleich({ sitz, initialRangfolge = null }) {
   const gewaehlt = modelle.find((x) => x.id === vorschauId) || null;
 
   const vorschauPruefen = async (id) => {
+    if (uebernimmtRef.current) return;
     setVorschauId(id);
     setServerVorschau(null);
     setChecklisteOk(false);
@@ -178,7 +187,7 @@ export function Modellvergleich({ sitz, initialRangfolge = null }) {
   };
 
   const uebernehmen = async () => {
-    if (!gewaehlt || !gewaehlt.abbildbar) return;
+    if (uebernimmtRef.current || !gewaehlt || !gewaehlt.abbildbar) return;
     if (!checklisteOk) {
       setMeldung("Bitte zuerst die rechtliche Checkliste bestätigen.");
       return;
@@ -187,6 +196,8 @@ export function Modellvergleich({ sitz, initialRangfolge = null }) {
       setMeldung("Bitte zuerst die aktuelle Auswirkungsvorschau vom Server laden.");
       return;
     }
+    uebernimmtRef.current = true;
+    setUebernimmt(true);
     try {
       const r = await fetch("/api/dienstmodell/uebernehmen", {
         method: "POST",
@@ -202,12 +213,35 @@ export function Modellvergleich({ sitz, initialRangfolge = null }) {
       });
       const d = await r.json().catch(() => ({}));
       if (r.ok && d.ok === true) {
-        setMeldung(`${gewaehlt.name} ab ${abDatum} übernommen.`);
-      } else {
+        const kontext = akt && typeof akt.entwurfKontext === "function" ? akt.entwurfKontext() : null;
+        const nachladen = kontext && typeof kontext.serverstandNachladen === "function"
+          ? kontext.serverstandNachladen
+          : null;
+        let nachgeladen = false;
+        if (nachladen) {
+          try {
+            nachgeladen = (await nachladen(null)) === true;
+          } catch {
+            nachgeladen = false;
+          }
+        }
+        if (aktivRef.current) {
+          setServerVorschau(null);
+          setChecklisteOk(false);
+          setMeldung(
+            nachgeladen
+              ? `${gewaehlt.name} ab ${abDatum} übernommen.`
+              : `${gewaehlt.name} ab ${abDatum} übernommen. Die Ansicht konnte nicht automatisch aktualisiert werden — bitte neu laden.`,
+          );
+        }
+      } else if (aktivRef.current) {
         setMeldung(d.fehler || d.code || "Übernahme nicht möglich.");
       }
     } catch {
-      setMeldung("Server derzeit nicht erreichbar.");
+      if (aktivRef.current) setMeldung("Server derzeit nicht erreichbar.");
+    } finally {
+      uebernimmtRef.current = false;
+      if (aktivRef.current) setUebernimmt(false);
     }
   };
 
@@ -279,7 +313,7 @@ export function Modellvergleich({ sitz, initialRangfolge = null }) {
                 </div>
               ) : (
                 <div className="p0-aktionen">
-                  <Btn size="sm" kind={idx === 0 ? "primary" : "quiet"} onClick={() => vorschauPruefen(item.id)}>
+                  <Btn size="sm" kind={idx === 0 ? "primary" : "quiet"} disabled={uebernimmt} onClick={() => vorschauPruefen(item.id)}>
                     Auswirkung prüfen
                   </Btn>
                 </div>
@@ -311,10 +345,10 @@ export function Modellvergleich({ sitz, initialRangfolge = null }) {
             Rechtliche Voraussetzungen und Startdatum ({abDatum}) geprüft
           </label>
           <div className="p0-aktionen">
-            <Btn kind="primary" size="sm" disabled={!gewaehlt.abbildbar || !checklisteOk || !serverVorschau || !serverVorschau.vorschauHash} onClick={uebernehmen}>
-              Als Planungsgrundlage übernehmen
+            <Btn kind="primary" size="sm" disabled={uebernimmt || !gewaehlt.abbildbar || !checklisteOk || !serverVorschau || !serverVorschau.vorschauHash} onClick={uebernehmen}>
+              {uebernimmt ? "Übernimmt …" : "Als Planungsgrundlage übernehmen"}
             </Btn>
-            <Btn kind="quiet" size="sm" onClick={() => { setVorschauId(null); setServerVorschau(null); }}>Schließen</Btn>
+            <Btn kind="quiet" size="sm" disabled={uebernimmt} onClick={() => { setVorschauId(null); setServerVorschau(null); }}>Schließen</Btn>
           </div>
           {meldung && <p className="p0-hinweis" role="status" style={{ marginTop: 8 }}>{meldung}</p>}
         </CrystalAussparung>

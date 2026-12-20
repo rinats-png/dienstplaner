@@ -40,12 +40,12 @@ jobs:
           node-version: "22"
           cache: npm
       - run: npm ci
-      # Nur die Laufzeitabhängigkeiten zählen als Ausschluss. Werkzeuge der
-      # Entwicklung werden gemeldet, halten aber nicht auf.
+      # Bekannte Schwachstellen ab „hoch" (Laufzeit und Entwicklung) brechen
+      # den Lauf (fail-closed, keine Exit-Code-Maskierung).
       - name: Bekannte Schwachstellen (Laufzeit)
         run: npm audit --omit=dev --audit-level=high
-      - name: Bekannte Schwachstellen (Entwicklung, nur Hinweis)
-        run: npm audit --audit-level=high || true
+      - name: Bekannte Schwachstellen (Entwicklung und gesamt)
+        run: npm audit --audit-level=high
 
   geheimnisse:
     runs-on: ubuntu-latest
