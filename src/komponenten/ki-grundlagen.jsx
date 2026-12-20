@@ -9,7 +9,7 @@
    - Hauptschalter „Intelligence für diesen Betrieb“: einschalten erst, wenn die Frage beantwortet ist (sonst lehnt der Server ab).
    - Pause der Leitung setzen; aufheben im zweiten Schritt (nach „ja“ nur mit der Erklärung, dass die Beteiligung der Vertretung geklärt
      ist), Compare-and-set mit dem Stempel der gesehenen Pause (`am`, `nr`).
-   - Pause des Betriebsrats: nur angezeigt. Aufheben (Wiederaktivierung) bleibt bis zur rechtlichen Prüfung außerhalb dieser Fläche.
+   - Pause des Betriebsrats: nur angezeigt. Aufheben (Wiederaktivierung) bleibt in dieser Fläche außen vor; nach den aktuellen Server-Regeln hebt sie allein die Leitung im Abschnitt „Intelligence: Steuerung und Transparenz“ auf (endgültige Wiederaktivierungsregeln stehen noch unter rechtlicher Prüfung).
    - Sperre durch das System (Betreiberentscheidung 01.12.): angezeigt, solange der Stand nicht lesbar ist oder der Server ihn ersetzt hat;
      aufheben (Leitung) im zweiten Schritt mit ausdrücklicher Erklärung, Compare-and-set mit dem gesehenen Stempel. Bei ganz unlesbarem
      Stand bleibt es bei der Warnung ohne Bedienung (Review C-1).
@@ -46,7 +46,7 @@ export const KI_GRUNDLAGEN_TEXTE = Object.freeze({
   pauseLeitungUnlesbar: "Pause der Leitung nicht lesbar, gilt als aktiv",
   pauseBetriebsrat: "Pause des Betriebsrats aktiv",
   pauseBetriebsratUnlesbar: "Pause des Betriebsrats nicht lesbar, gilt als aktiv",
-  pauseBetriebsratHinweis: "Die Pause des Betriebsrats lässt sich hier nicht aufheben. Die Regeln für die Wiederaufnahme stehen noch unter rechtlicher Prüfung.",
+  pauseBetriebsratHinweis: "Die Pause des Betriebsrats lässt sich in diesem Abschnitt nicht aufheben. Nach den aktuellen Server-Regeln kann sie nur die Leitung im Abschnitt „Intelligence: Steuerung und Transparenz“ aufheben (sind beide Pausen aktiv, jeweils einzeln — zuerst die Pause der Leitung). Produktive Rechte und endgültige Regeln für die Wiederaufnahme stehen noch unter rechtlicher Prüfung.",
   pauseHinweis: "Die normale Dienstplanung läuft in jeder Pause weiter.",
   pauseSetzen: "Pause setzen",
   pauseAufheben: "Pause der Leitung aufheben",

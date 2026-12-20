@@ -47,6 +47,11 @@ export const KI_STEUERUNG_TEXTE = Object.freeze({
   pauseHinweisBetriebsrat: "Der Betriebsrat kann alle Intelligence-Funktionen dieses Betriebs sofort pausieren. Die normale Dienstplanung läuft weiter. Wieder freigeben kann nur die Leitung.",
   pauseHinweisLeitung: "Pausiert der Betriebsrat, bleiben die Intelligence-Funktionen aus, bis die Leitung die Pause aufhebt. Die normale Dienstplanung läuft weiter.",
   pauseHinweisAndere: "Die Pause setzt der Betriebsrat, aufheben kann sie die Leitung. Die normale Dienstplanung läuft weiter.",
+  pauseBeideAktiv: "Aktiv sind sowohl die Pause der Leitung als auch die Pause des Betriebsrats. Sie werden jeweils einzeln aufgehoben — zuerst die Pause der Leitung; die Pause des Betriebsrats bleibt danach aktiv.",
+  pauseBetriebsratAktivHinweis: "Die Pause des Betriebsrats ist aktiv. Sie kann nach den aktuellen Server-Regeln nur von der Leitung einzeln aufgehoben werden; produktive Rechte und endgültige Regeln für die Wiederaufnahme stehen noch unter rechtlicher Prüfung.",
+  pauseBetriebsratUnlesbarHinweis: "Die Pause des Betriebsrats ist nicht lesbar und gilt als aktiv. Sie kann nach den aktuellen Server-Regeln nur von der Leitung einzeln aufgehoben werden; produktive Rechte und endgültige Regeln für die Wiederaufnahme stehen noch unter rechtlicher Prüfung.",
+  pauseLeitungAktivHinweis: "Die Pause der Leitung ist aktiv.",
+  pauseLeitungUnlesbarHinweis: "Die Pause der Leitung ist nicht lesbar und gilt als aktiv.",
   funktionen: "Funktionen",
   daten: "Daten, die diese Funktion nutzen darf",
   keinePersonen: "ohne Personenbezug",
@@ -100,6 +105,7 @@ export function KiSteuerung({ sitz, akt, prozess = KI_STEUERUNG_PROZESS }) {
   const frage = t.betriebsratFrage ? t.betriebsratFrage.antwort : null;
   const lp = t.leitungPause && t.leitungPause.aktiv ? t.leitungPause : null, eigen = t.pause.aktiv || !!lp; // Leitung-Pause, auch „ja“
   const gelesen = kiSteuerungLesen(m.einstellungen), gesperrt = !!gelesen && (gelesen.systemSperreUngueltig === true || gelesen.systemSperre?.aktiv === true), pausiert = eigen || gesperrt; // #716-C4
+  const brUnlesbar = !!gelesen && gelesen.pauseUngueltig === true, lpUnlesbar = !!gelesen && gelesen.leitungPauseUngueltig === true;
   const pv = gelesen && gelesen.pauseVerlangen ? gelesen.pauseVerlangen : null;   // A-6: Verlangen der Vertretung
   const pvOffen = !!pv && pv.status === "offen";
   /* Koordinator 03.12.: Nur wenn der Server sagt, dass die eigene Pause des Betriebsrats wirkt (genau true), gibt es ihren Knopf;
@@ -136,6 +142,9 @@ export function KiSteuerung({ sitz, akt, prozess = KI_STEUERUNG_PROZESS }) {
         <section aria-label={T.pause} style={{ marginBottom: 18 }}>
           <div><strong style={{ color: C.text }}>{T.pause}: {pausiert ? T.pauseAktiv : T.pauseAus}</strong></div>
           <div style={NUM}>{wer(lp || t.pause, m)}</div>{gesperrt && <div role="status" aria-live="polite">{T.systemSperre}</div>}
+          {lp && t.pause.aktiv && <div>{vertretungText(T.pauseBeideAktiv, m)}</div>}
+          {t.pause.aktiv && <div>{vertretungText(brUnlesbar ? T.pauseBetriebsratUnlesbarHinweis : T.pauseBetriebsratAktivHinweis, m)}</div>}
+          {lp && !t.pause.aktiv && <div>{lpUnlesbar ? T.pauseLeitungUnlesbarHinweis : T.pauseLeitungAktivHinweis}</div>}
           <div>{vertretungText(br ? (brPauseWirkt ? T.pauseHinweisBetriebsrat : T.verlangenNurLeitung) : leitung ? T.pauseHinweisLeitung : T.pauseHinweisAndere, m)}</div>
           {br && brPauseWirkt && !t.pause.aktiv && (
             <div style={{ marginTop: 8 }}>
@@ -143,7 +152,9 @@ export function KiSteuerung({ sitz, akt, prozess = KI_STEUERUNG_PROZESS }) {
             </div>)}
           {leitung && eigen && (/* zuerst genau die Leitung-Pause (Stempel), sonst die Pause des Betriebsrats; nie beide mit einem Klick */
             <div style={{ marginTop: 8 }}>
-              <Btn style={ZIEL} kind="primary" onClick={() => akt.setzeKiSteuerung(lp ? { leitungPause: { aktiv: false, am: lp.am, nr: lp.nr ?? 0 } } : { pause: { aktiv: false, am: t.pause.am, nr: t.pause.nr ?? 0 } })}>{T.pauseAufheben}</Btn>
+              <Btn style={ZIEL} kind="primary" onClick={() => akt.setzeKiSteuerung(lp
+                ? { leitungPause: typeof lp.am === "string" ? { aktiv: false, am: lp.am, nr: lp.nr ?? 0 } : { aktiv: false } }
+                : { pause: typeof t.pause.am === "string" ? { aktiv: false, am: t.pause.am, nr: t.pause.nr ?? 0 } : { aktiv: false } })}>{T.pauseAufheben}</Btn>
             </div>)}
           {/* A-6: Verlangen der Vertretung — Status als Text; die Leitung entscheidet selbst, nichts pausiert von allein. */}
           {pv && <div role="status" aria-live="polite" style={{ marginTop: 8 }}>{T[VERLANGEN_STATUS_TEXT[pv.status]]}<span style={NUM}>{" · "}{wer(pv, m)}</span></div>}

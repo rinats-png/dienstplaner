@@ -16,8 +16,9 @@ import { fileURLToPath } from "node:url";
 import { createElement as h } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { KiSteuerung, KI_STEUERUNG_PROZESS, KI_STEUERUNG_TEXTE } from "../src/ansichten/ki-steuerung.jsx";
+import { KiGrundlagenAnsicht, KI_GRUNDLAGEN_TEXTE, kiGrundlagenZustand } from "../src/komponenten/ki-grundlagen.jsx";
 import { transparenz, TRANSPARENZ_ROLLEN, KATEGORIE_TEXT } from "../server/lib/intelligence/transparenz.mjs";
-import { kiSteuerungLesen, kiSteuerungAnwenden } from "../server/lib/ki-steuerung.mjs";
+import { kiSteuerungLesen, kiSteuerungAnwenden, KI_RECHTE } from "../server/lib/ki-steuerung.mjs";
 import { FUNKTIONEN_IDS } from "../server/lib/intelligence/schemas.mjs";
 import { FUNKTIONEN } from "../server/lib/intelligence/positivliste.mjs";
 import { FELDER } from "../server/lib/intelligence/felder.mjs";
@@ -279,6 +280,76 @@ describe("Quelltext", () => {
   it("Einstellungen hängt den Abschnitt für alle außer dem Betreiber ein; die Oberfläche entscheidet je Rolle selbst", () => {
     const q = lies("src/ansichten/einstellungen.jsx");
     expect(q).toMatch(/<KiSteuerung sitz=\{sitz\} akt=\{akt\} \/>/);
+  });
+});
+
+describe("FB4-11: Einheitliche BR-Pausen-Aufhebung nach Server-Regeln", () => {
+  const findeAufheben = (n) => {
+    if (!n || typeof n !== "object") return null;
+    if (Array.isArray(n)) { for (const k of n) { const r = findeAufheben(k); if (r) return r; } return null; }
+    if (n.props && n.props.children === KI_STEUERUNG_TEXTE.pauseAufheben && typeof n.props.onClick === "function") return n;
+    return n.props ? findeAufheben(n.props.children) : null;
+  };
+  const LP = { aktiv: true, nr: 1, am: "2026-11-12T08:00:00.000Z", vonRolle: "leitung", vonPerson: "l1" };
+  const BR = { aktiv: true, nr: 2, am: "2026-11-11T08:00:00.000Z", vonRolle: "betriebsrat", vonPerson: "r1" };
+
+  it("beide Karten auf der Einstellungsseite folgen KI_RECHTE ohne Widerspruch", () => {
+    expect(KI_RECHTE.leitung).toContain("pauseAufheben");
+    expect(KI_RECHTE.betriebsrat).not.toContain("pauseAufheben");
+    const e = { kiSteuerung: { pause: BR } };
+    const ks = rendere("leitung", "an", e);
+    const kg = renderToStaticMarkup(h(KiGrundlagenAnsicht, { z: kiGrundlagenZustand(e), steuern: true }));
+    expect(ks).toContain(KI_STEUERUNG_TEXTE.pauseBetriebsratAktivHinweis);
+    expect(ks).toContain("rechtlicher Prüfung");
+    expect(ks).not.toContain(KI_STEUERUNG_TEXTE.pauseBeideAktiv);
+    expect(ks).not.toContain(KI_STEUERUNG_TEXTE.pauseLeitungAktivHinweis);
+    expect(knoepfe(ks)).toContain(KI_STEUERUNG_TEXTE.pauseAufheben);
+    expect(kg).toContain(KI_GRUNDLAGEN_TEXTE.pauseBetriebsratHinweis);
+    expect(kg).toContain(KI_STEUERUNG_TEXTE.titel);
+    expect(kg).toContain("rechtlicher Prüfung");
+    expect(kg).not.toContain("lässt sich hier nicht aufheben");
+    expect(knoepfe(kg).some((k) => /aufheben/i.test(k))).toBe(false);
+  });
+
+  it("unterscheidet Leitungs-Pause, BR-Pause und beide zugleich; Rollenname der Vertretung wird angepasst", () => {
+    const nurLp = rendere("leitung", "an", { kiSteuerung: { leitungPause: LP } });
+    expect(nurLp).toContain(KI_STEUERUNG_TEXTE.pauseLeitungAktivHinweis);
+    expect(nurLp).not.toContain(KI_STEUERUNG_TEXTE.pauseBetriebsratAktivHinweis);
+    expect(nurLp).not.toContain(KI_STEUERUNG_TEXTE.pauseBeideAktiv);
+
+    const beide = { kiSteuerung: { leitungPause: LP, pause: BR } };
+    for (const rolle of TRANSPARENZ_ROLLEN) {
+      const html = rendere(rolle, "an", beide);
+      expect(html, rolle).toContain(KI_STEUERUNG_TEXTE.pauseBeideAktiv);
+      expect(html, rolle).toContain(KI_STEUERUNG_TEXTE.pauseBetriebsratAktivHinweis);
+      expect(html, rolle).not.toContain(KI_STEUERUNG_TEXTE.pauseLeitungAktivHinweis);
+    }
+
+    const mitVertretung = (vertretung) => ({
+      ...beide,
+      mitbestimmungsnachweis: { stand: 1, vertretung, vereinbarungen: [], am: "2026-12-01T08:00:00.000Z", von: "l1" },
+    });
+    const ksPr = rendere("leitung", "an", mitVertretung("personalrat"));
+    const kgPr = renderToStaticMarkup(h(KiGrundlagenAnsicht, { z: kiGrundlagenZustand(mitVertretung("personalrat")), m: { einstellungen: mitVertretung("personalrat") }, steuern: true }));
+    expect(ksPr).toContain("Pause des Personalrats");
+    expect(kgPr).toContain("Pause des Personalrats");
+    const ksMav = rendere("leitung", "an", mitVertretung("mav"));
+    const kgMav = renderToStaticMarkup(h(KiGrundlagenAnsicht, { z: kiGrundlagenZustand(mitVertretung("mav")), m: { einstellungen: mitVertretung("mav") }, steuern: true }));
+    expect(ksMav).toContain("Pause der Mitarbeitervertretung");
+    expect(kgMav).toContain("Pause der Mitarbeitervertretung");
+  });
+
+  it("unlesbare BR-Pause und Leitungs-Pause: Hinweis „nicht lesbar“, Aufheben ohne Stempel (Server nimmt es an)", () => {
+    for (const [feld, hinweis] of [["pause", KI_STEUERUNG_TEXTE.pauseBetriebsratUnlesbarHinweis], ["leitungPause", KI_STEUERUNG_TEXTE.pauseLeitungUnlesbarHinweis]]) {
+      const e = { kiSteuerung: { [feld]: "kaputt" } };
+      const html = rendere("leitung", "an", e);
+      expect(html, feld).toContain(hinweis);
+      const aufrufe = [];
+      findeAufheben(KiSteuerung({ sitz: sitz("leitung", e), akt: { ...AKT, setzeKiSteuerung: (a) => aufrufe.push(a) }, prozess: "an" })).props.onClick();
+      expect(aufrufe, feld).toEqual([{ [feld]: { aktiv: false } }]);
+      const r = kiSteuerungAnwenden(kiSteuerungLesen(e), aufrufe[0], { rolle: "leitung", person: "l1", betrieb: 0, mandantId: "m1" }, "2026-12-01T09:00:00.000Z");
+      expect(r.stand[feld].aktiv, feld).toBe(false);
+    }
   });
 });
 
