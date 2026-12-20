@@ -382,6 +382,284 @@ const eigenerWegAntwort = () => antwort({
 }, 422);
 
 /**
+ * Führt die idempotente Stichtagsprüfung über `tarifwechsel:zustand` aus.
+ * Gemeinsamer Kern für `POST /api/tarifwechsel/stichtag-pruefen` und den
+ * periodischen Server-Takt (`server/lib/tarif-rabatt-takt.mjs`).
+ *
+ * Schutzregeln:
+ * - Respektiert `CENTRIC_TARIFWECHSEL_ZUSTIMMUNG` (`tarifwechselAn()`): bei aktivem
+ *   Schalter werden keine Änderungen vorgenommen (fail-closed).
+ * - Nicht lesbare Räume oder Schreibkonflikte lassen den jeweiligen Eintrag
+ *   unverändert (`grund: "bestand_unlesbar" | "bestand_konflikt" | "tarifverlauf_unlesbar"`).
+ * - Keine stille automatische Rückstufung und keine automatische Großkunden-Hochstufung.
+ *
+ * @param {any} [store]
+ * @param {{
+ *   stichtag?: string,
+ *   systemLauf?: boolean,
+ *   sitzung?: any,
+ *   rolle?: string,
+ *   ziel?: { bestand: string|null, mandantId: string|null }|null,
+ *   qaRaum?: string|null,
+ *   auditFn?: typeof protokoll,
+ *   bestandLesenFn?: typeof bestandLesen,
+ *   bestandSchreibenFn?: typeof bestandSchreiben,
+ * }} [deps]
+ */
+export async function tarifwechselStichtagPruefen(store = defaultStore(), deps = {}) {
+  const stPr = stichtagPruefen(deps.stichtag);
+  if (!stPr.ok) return { ok: false, status: 422, fehler: stPr.fehler };
+  const stichtag = stPr.stichtag;
+
+  if (tarifwechselAn()) {
+    return {
+      ok: true,
+      uebersprungen: true,
+      grund: "tarifwechsel_zustimmung_aktiv",
+      stichtag,
+      angewendet: [],
+      klaerungErforderlich: [],
+      verworfen: [],
+      unveraendert: [],
+    };
+  }
+
+  const systemLauf = deps.systemLauf === true || !deps.sitzung;
+  const s = systemLauf ? null : deps.sitzung;
+  const rolle = systemLauf ? "system" : (deps.rolle || (s && s.rolle) || "betreiber");
+  const qaRaum = systemLauf ? null : (deps.qaRaum || null);
+  const ziel = systemLauf ? { bestand: null, mandantId: null } : (deps.ziel || { bestand: null, mandantId: null });
+  const auditFn = typeof deps.auditFn === "function" ? deps.auditFn : protokoll;
+  const strengBestandFn = typeof deps.bestandLesenFn === "function" ? deps.bestandLesenFn : bestandLesenStreng;
+  const schreibenBestandFn = typeof deps.bestandSchreibenFn === "function"
+    ? deps.bestandSchreibenFn
+    : (typeof deps.bestandLesenFn === "function" ? null : bestandSchreiben);
+  const akteurName = systemLauf ? "System-Takt" : (sauberText((s && s.name) || "Betreiber", 200) || "Betreiber");
+  const zweiterFaktor = systemLauf ? false : Boolean(s && s.zweifaktor === true);
+  const auditKennung = systemLauf ? "system:takt" : kennungPerson(s);
+
+  const ergebnis = await zustandAendern(store, async (z) => {
+    const angewendet = [];
+    const klaerungErforderlich = [];
+    const verworfen = [];
+    const unveraendert = [];
+    const raumCache = new Map();
+    const kandidaten = (systemLauf || (s.rolle === "betreiber" && !ziel.mandantId && !qaRaum))
+      ? Object.values(z.mandanten)
+      : sichtbareEintraege(z, s, ziel);
+
+    for (const eintrag of kandidaten) {
+      const vm = eintrag.vorgemerkt;
+      if (!vm || stichtag < vm.wirksamAb) {
+        unveraendert.push({ mandantId: eintrag.mandantId, bestand: eintrag.bestand, tarif: eintrag.tarif });
+        continue;
+      }
+
+      const verarbeiteEintrag = async () => {
+        /* Maßgeblichen aktuellen Mandanten & vereinbarte Preisversion unter Lock neu lesen. */
+        let raumStand = null;
+        let mandantObj = null;
+        if (typeof eintrag.bestand === "string" && eintrag.bestand) {
+          if (!raumCache.has(eintrag.bestand)) {
+            try {
+              const gelesen = await strengBestandFn(store, eintrag.bestand);
+              raumCache.set(eintrag.bestand, gelesen && gelesen.bestand ? gelesen : null);
+            } catch {
+              raumCache.set(eintrag.bestand, { __lesefehler: true });
+            }
+          }
+          const gecacht = raumCache.get(eintrag.bestand);
+          if (gecacht && gecacht.__lesefehler) {
+            unveraendert.push({ mandantId: eintrag.mandantId, bestand: eintrag.bestand, tarif: eintrag.tarif, grund: "bestand_unlesbar" });
+            return;
+          }
+          raumStand = gecacht;
+          const b = raumStand && raumStand.bestand;
+          if (b && Array.isArray(b.mandanten)) {
+            mandantObj = b.mandanten.find((m) => m && m.id === eintrag.mandantId) || null;
+          }
+        }
+
+        const versionId = mandantObj
+          ? preisversionImMonat(mandantObj, stichtag.slice(0, 7))
+          : (eintrag.preisversion || vm.version || PREISVERSION_1219);
+        let aktuelleKennzahlen = null;
+        if (mandantObj && Array.isArray(mandantObj.personen) && mandantObj.personen.length > 0) {
+          aktuelleKennzahlen = kennzahlenAusMandant(mandantObj, stichtag);
+        } else if (eintrag.kennzahlen && typeof eintrag.kennzahlen === "object") {
+          const pr = kennzahlenPruefen(eintrag.kennzahlen);
+          aktuelleKennzahlen = pr.ok ? pr.kennzahlen : null;
+        } else if (vm.kennzahlen && typeof vm.kennzahlen === "object") {
+          const pr = kennzahlenPruefen(vm.kennzahlen);
+          aktuelleKennzahlen = pr.ok ? pr.kennzahlen : null;
+        }
+
+        const aktuell = aktuelleKennzahlen
+          ? automatischeHochstufungZumFolgemonat(
+            { tarif: eintrag.tarif, preisversion: versionId },
+            aktuelleKennzahlen,
+            stichtag,
+            { versionId },
+          )
+          : null;
+        const aktuellerRang = TARIF_RANG.indexOf(eintrag.tarif);
+        const zielRang = aktuell && !aktuell.istGrosskunde ? TARIF_RANG.indexOf(aktuell.zielTarif) : -1;
+        const nochBegruendet = !!aktuell
+          && aktuell.hochstufung
+          && (aktuell.istGrosskunde || (aktuellerRang >= 0 && zielRang > aktuellerRang));
+
+        if (!nochBegruendet) {
+          eintrag.vorgemerkt = null;
+          eintrag.klaerungOffen = false;
+          const verwerfung = {
+            ereignis: "am_stichtag_verworfen",
+            vonTarif: eintrag.tarif,
+            zielTarif: vm.zielTarif,
+            wirksamAb: vm.wirksamAb,
+            verworfenAm: stichtag,
+            grund: "nicht_mehr_begruendet",
+            version: versionId,
+            ...(aktuelleKennzahlen ? { kennzahlen: aktuelleKennzahlen } : {}),
+          };
+          historieEintragen(eintrag, verwerfung);
+          auditEintragen(z, {
+            zeit: stichtag,
+            ereignis: "am_stichtag_verworfen",
+            mandantId: eintrag.mandantId,
+            bestand: eintrag.bestand,
+            vonTarif: eintrag.tarif,
+            zuTarif: vm.zielTarif,
+            wirksamAb: vm.wirksamAb,
+            grund: "nicht_mehr_begruendet",
+            rolle,
+          });
+          verworfen.push({ mandantId: eintrag.mandantId, bestand: eintrag.bestand, ...verwerfung });
+          return;
+        }
+
+        if (aktuell.istGrosskunde || !aktuell.automatischWirksam) {
+          if (!eintrag.klaerungOffen) {
+            eintrag.klaerungOffen = true;
+            auditEintragen(z, {
+              zeit: stichtag,
+              ereignis: "klaerung_faellig",
+              mandantId: eintrag.mandantId,
+              bestand: eintrag.bestand,
+              vonTarif: eintrag.tarif,
+              zuTarif: aktuell.zielTarif,
+              wirksamAb: vm.wirksamAb,
+              grund: aktuell.grund,
+              rolle,
+            });
+          }
+          klaerungErforderlich.push({
+            mandantId: eintrag.mandantId,
+            bestand: eintrag.bestand,
+            tarif: eintrag.tarif,
+            zielTarif: aktuell.zielTarif,
+            wirksamAb: vm.wirksamAb,
+            grund: aktuell.grund,
+          });
+          return;
+        }
+
+        /* Sicherheitsriegel: niemals automatische Rückstufung anwenden. */
+        if (vm.grund === "rueckgang") {
+          unveraendert.push({ mandantId: eintrag.mandantId, bestand: eintrag.bestand, tarif: eintrag.tarif });
+          return;
+        }
+
+        const vonTarif = eintrag.tarif;
+        /* Maßgeblichen Mandantenbestand synchron fortschreiben (fail-closed, ohne Rückwirkung auf Vormonate/Rechnungen). */
+        if (schreibenBestandFn && mandantObj && raumStand && raumStand.bestand && Array.isArray(raumStand.bestand.mandanten)) {
+          const rohVerlauf = mandantObj.tarifVerlauf;
+          if (rohVerlauf !== undefined && !(Array.isArray(rohVerlauf) && rohVerlauf.every(verlaufEintragLesbar))) {
+            unveraendert.push({ mandantId: eintrag.mandantId, bestand: eintrag.bestand, tarif: eintrag.tarif, grund: "tarifverlauf_unlesbar" });
+            return;
+          }
+          if (mandantObj.tarif !== aktuell.zielTarif) {
+            const verlaufEintrag = {
+              ab: vm.wirksamAb.slice(0, 7),
+              von_tarif: typeof mandantObj.tarif === "string" && mandantObj.tarif ? mandantObj.tarif : vonTarif,
+              zu_tarif: aktuell.zielTarif,
+              datum: stichtag,
+              von: akteurName,
+              zustimmung: sauberText(`Automatische Hochstufung (${aktuell.grund})`, 120),
+              preisversion: versionId,
+              zweiterFaktor,
+            };
+            const neuerBestand = {
+              ...raumStand.bestand,
+              mandanten: raumStand.bestand.mandanten.map((m) => (m === mandantObj
+                ? { ...m, tarif: aktuell.zielTarif, tarifVerlauf: [...(Array.isArray(rohVerlauf) ? rohVerlauf : []), verlaufEintrag] }
+                : m)),
+            };
+            const schrErg = await schreibenBestandFn(store, eintrag.bestand, neuerBestand, {
+              erwarteterStand: raumStand.stand ?? null,
+              durch: "Tarifwechsel-Stichtag",
+            });
+            if (!schrErg || schrErg.ok === false) {
+              unveraendert.push({ mandantId: eintrag.mandantId, bestand: eintrag.bestand, tarif: eintrag.tarif, grund: "bestand_konflikt" });
+              return;
+            }
+            raumCache.set(eintrag.bestand, {
+              ...raumStand,
+              bestand: neuerBestand,
+              stand: schrErg.stand !== undefined ? schrErg.stand : raumStand.stand,
+            });
+          }
+        }
+
+        eintrag.tarif = aktuell.zielTarif;
+        eintrag.klaerungOffen = false;
+        eintrag.vorgemerkt = null;
+        if (aktuelleKennzahlen) eintrag.kennzahlen = aktuelleKennzahlen;
+        const abschluss = {
+          ereignis: "angewendet",
+          vonTarif,
+          zuTarif: aktuell.zielTarif,
+          wirksamAb: vm.wirksamAb,
+          angewendetAm: stichtag,
+          grund: aktuell.grund,
+          version: versionId,
+        };
+        historieEintragen(eintrag, abschluss);
+        auditEintragen(z, {
+          zeit: stichtag,
+          ereignis: "angewendet",
+          mandantId: eintrag.mandantId,
+          bestand: eintrag.bestand,
+          vonTarif,
+          zuTarif: aktuell.zielTarif,
+          wirksamAb: vm.wirksamAb,
+          grund: aktuell.grund,
+          rolle,
+        });
+        angewendet.push({ mandantId: eintrag.mandantId, bestand: eintrag.bestand, ...abschluss });
+      };
+
+      if (schreibenBestandFn === bestandSchreiben && typeof eintrag.bestand === "string" && eintrag.bestand) {
+        await unterRaumsperre(eintrag.bestand, verarbeiteEintrag);
+      } else {
+        await verarbeiteEintrag();
+      }
+    }
+
+    return { ok: true, stichtag, angewendet, klaerungErforderlich, verworfen, unveraendert };
+  });
+
+  if (ergebnis.angewendet.length || ergebnis.klaerungErforderlich.length || ergebnis.verworfen.length) {
+    await auditFn(
+      "schreiben",
+      auditKennung,
+      "tarifwechsel-stichtag",
+      sauberText(`angewendet=${ergebnis.angewendet.length},klaerung=${ergebnis.klaerungErforderlich.length},verworfen=${ergebnis.verworfen.length}`),
+    ).catch(() => {});
+  }
+  return ergebnis;
+}
+
+/**
  * Haupt-Handler für `/api/tarifwechsel` und Unterrouten.
  * @param {Request} req
  * @param {{ store?: any, protokollFn?: typeof protokoll, sitzungLesenFn?: typeof arbeitssitzungLesen, bestandLesenFn?: typeof bestandLesen, bestandSchreibenFn?: typeof bestandSchreiben, betreiberFaktorFrischFn?: typeof betreiberFaktorFrisch }} [deps]
@@ -774,219 +1052,18 @@ export async function tarifwechselBehandeln(req, deps = {}) {
           }, 403);
         }
       }
-      const strengBestandFn = typeof deps.bestandLesenFn === "function" ? deps.bestandLesenFn : bestandLesenStreng;
-      const schreibenBestandFn = typeof deps.bestandSchreibenFn === "function"
-        ? deps.bestandSchreibenFn
-        : (typeof deps.bestandLesenFn === "function" ? null : bestandSchreiben);
-      const ergebnis = await zustandAendern(store, async (z) => {
-        const angewendet = [];
-        const klaerungErforderlich = [];
-        const verworfen = [];
-        const unveraendert = [];
-        const raumCache = new Map();
-        const kandidaten = s.rolle === "betreiber" && !ziel.mandantId && !qaRaum
-          ? Object.values(z.mandanten)
-          : sichtbareEintraege(z, s, ziel);
-
-        for (const eintrag of kandidaten) {
-          const vm = eintrag.vorgemerkt;
-          if (!vm || stichtag < vm.wirksamAb) {
-            unveraendert.push({ mandantId: eintrag.mandantId, bestand: eintrag.bestand, tarif: eintrag.tarif });
-            continue;
-          }
-
-          const verarbeiteEintrag = async () => {
-            /* Maßgeblichen aktuellen Mandanten & vereinbarte Preisversion unter Lock neu lesen. */
-            let raumStand = null;
-            let mandantObj = null;
-            if (typeof eintrag.bestand === "string" && eintrag.bestand) {
-              if (!raumCache.has(eintrag.bestand)) {
-                const gelesen = await strengBestandFn(store, eintrag.bestand);
-                raumCache.set(eintrag.bestand, gelesen && gelesen.bestand ? gelesen : null);
-              }
-              raumStand = raumCache.get(eintrag.bestand);
-              const b = raumStand && raumStand.bestand;
-              if (b && Array.isArray(b.mandanten)) {
-                mandantObj = b.mandanten.find((m) => m && m.id === eintrag.mandantId) || null;
-              }
-            }
-
-            const versionId = mandantObj
-              ? preisversionImMonat(mandantObj, stichtag.slice(0, 7))
-              : (eintrag.preisversion || vm.version || PREISVERSION_1219);
-            let aktuelleKennzahlen = null;
-            if (mandantObj && Array.isArray(mandantObj.personen) && mandantObj.personen.length > 0) {
-              aktuelleKennzahlen = kennzahlenAusMandant(mandantObj, stichtag);
-            } else if (eintrag.kennzahlen && typeof eintrag.kennzahlen === "object") {
-              const pr = kennzahlenPruefen(eintrag.kennzahlen);
-              aktuelleKennzahlen = pr.ok ? pr.kennzahlen : null;
-            } else if (vm.kennzahlen && typeof vm.kennzahlen === "object") {
-              const pr = kennzahlenPruefen(vm.kennzahlen);
-              aktuelleKennzahlen = pr.ok ? pr.kennzahlen : null;
-            }
-
-            const aktuell = aktuelleKennzahlen
-              ? automatischeHochstufungZumFolgemonat(
-                { tarif: eintrag.tarif, preisversion: versionId },
-                aktuelleKennzahlen,
-                stichtag,
-                { versionId },
-              )
-              : null;
-            const aktuellerRang = TARIF_RANG.indexOf(eintrag.tarif);
-            const zielRang = aktuell && !aktuell.istGrosskunde ? TARIF_RANG.indexOf(aktuell.zielTarif) : -1;
-            const nochBegruendet = !!aktuell
-              && aktuell.hochstufung
-              && (aktuell.istGrosskunde || (aktuellerRang >= 0 && zielRang > aktuellerRang));
-
-            if (!nochBegruendet) {
-              eintrag.vorgemerkt = null;
-              eintrag.klaerungOffen = false;
-              const verwerfung = {
-                ereignis: "am_stichtag_verworfen",
-                vonTarif: eintrag.tarif,
-                zielTarif: vm.zielTarif,
-                wirksamAb: vm.wirksamAb,
-                verworfenAm: stichtag,
-                grund: "nicht_mehr_begruendet",
-                version: versionId,
-                ...(aktuelleKennzahlen ? { kennzahlen: aktuelleKennzahlen } : {}),
-              };
-              historieEintragen(eintrag, verwerfung);
-              auditEintragen(z, {
-                zeit: stichtag,
-                ereignis: "am_stichtag_verworfen",
-                mandantId: eintrag.mandantId,
-                bestand: eintrag.bestand,
-                vonTarif: eintrag.tarif,
-                zuTarif: vm.zielTarif,
-                wirksamAb: vm.wirksamAb,
-                grund: "nicht_mehr_begruendet",
-                rolle,
-              });
-              verworfen.push({ mandantId: eintrag.mandantId, bestand: eintrag.bestand, ...verwerfung });
-              return;
-            }
-
-            if (aktuell.istGrosskunde || !aktuell.automatischWirksam) {
-              if (!eintrag.klaerungOffen) {
-                eintrag.klaerungOffen = true;
-                auditEintragen(z, {
-                  zeit: stichtag,
-                  ereignis: "klaerung_faellig",
-                  mandantId: eintrag.mandantId,
-                  bestand: eintrag.bestand,
-                  vonTarif: eintrag.tarif,
-                  zuTarif: aktuell.zielTarif,
-                  wirksamAb: vm.wirksamAb,
-                  grund: aktuell.grund,
-                  rolle,
-                });
-              }
-              klaerungErforderlich.push({
-                mandantId: eintrag.mandantId,
-                bestand: eintrag.bestand,
-                tarif: eintrag.tarif,
-                zielTarif: aktuell.zielTarif,
-                wirksamAb: vm.wirksamAb,
-                grund: aktuell.grund,
-              });
-              return;
-            }
-
-            /* Sicherheitsriegel: niemals automatische Rückstufung anwenden. */
-            if (vm.grund === "rueckgang") {
-              unveraendert.push({ mandantId: eintrag.mandantId, bestand: eintrag.bestand, tarif: eintrag.tarif });
-              return;
-            }
-
-            const vonTarif = eintrag.tarif;
-            /* Maßgeblichen Mandantenbestand synchron fortschreiben (fail-closed, ohne Rückwirkung auf Vormonate/Rechnungen). */
-            if (schreibenBestandFn && mandantObj && raumStand && raumStand.bestand && Array.isArray(raumStand.bestand.mandanten)) {
-              const rohVerlauf = mandantObj.tarifVerlauf;
-              if (rohVerlauf !== undefined && !(Array.isArray(rohVerlauf) && rohVerlauf.every(verlaufEintragLesbar))) {
-                unveraendert.push({ mandantId: eintrag.mandantId, bestand: eintrag.bestand, tarif: eintrag.tarif, grund: "tarifverlauf_unlesbar" });
-                return;
-              }
-              if (mandantObj.tarif !== aktuell.zielTarif) {
-                const verlaufEintrag = {
-                  ab: vm.wirksamAb.slice(0, 7),
-                  von_tarif: typeof mandantObj.tarif === "string" && mandantObj.tarif ? mandantObj.tarif : vonTarif,
-                  zu_tarif: aktuell.zielTarif,
-                  datum: stichtag,
-                  von: sauberText(s.name || "Betreiber", 200) || "Betreiber",
-                  zustimmung: sauberText(`Automatische Hochstufung (${aktuell.grund})`, 120),
-                  preisversion: versionId,
-                  zweiterFaktor: s.zweifaktor === true,
-                };
-                const neuerBestand = {
-                  ...raumStand.bestand,
-                  mandanten: raumStand.bestand.mandanten.map((m) => (m === mandantObj
-                    ? { ...m, tarif: aktuell.zielTarif, tarifVerlauf: [...(Array.isArray(rohVerlauf) ? rohVerlauf : []), verlaufEintrag] }
-                    : m)),
-                };
-                const schrErg = await schreibenBestandFn(store, eintrag.bestand, neuerBestand, {
-                  erwarteterStand: raumStand.stand ?? null,
-                  durch: "Tarifwechsel-Stichtag",
-                });
-                if (!schrErg || schrErg.ok === false) {
-                  unveraendert.push({ mandantId: eintrag.mandantId, bestand: eintrag.bestand, tarif: eintrag.tarif, grund: "bestand_konflikt" });
-                  return;
-                }
-                raumCache.set(eintrag.bestand, {
-                  ...raumStand,
-                  bestand: neuerBestand,
-                  stand: schrErg.stand !== undefined ? schrErg.stand : raumStand.stand,
-                });
-              }
-            }
-
-            eintrag.tarif = aktuell.zielTarif;
-            eintrag.klaerungOffen = false;
-            eintrag.vorgemerkt = null;
-            if (aktuelleKennzahlen) eintrag.kennzahlen = aktuelleKennzahlen;
-            const abschluss = {
-              ereignis: "angewendet",
-              vonTarif,
-              zuTarif: aktuell.zielTarif,
-              wirksamAb: vm.wirksamAb,
-              angewendetAm: stichtag,
-              grund: aktuell.grund,
-              version: versionId,
-            };
-            historieEintragen(eintrag, abschluss);
-            auditEintragen(z, {
-              zeit: stichtag,
-              ereignis: "angewendet",
-              mandantId: eintrag.mandantId,
-              bestand: eintrag.bestand,
-              vonTarif,
-              zuTarif: aktuell.zielTarif,
-              wirksamAb: vm.wirksamAb,
-              grund: aktuell.grund,
-              rolle,
-            });
-            angewendet.push({ mandantId: eintrag.mandantId, bestand: eintrag.bestand, ...abschluss });
-          };
-
-          if (schreibenBestandFn === bestandSchreiben && typeof eintrag.bestand === "string" && eintrag.bestand) {
-            await unterRaumsperre(eintrag.bestand, verarbeiteEintrag);
-          } else {
-            await verarbeiteEintrag();
-          }
-        }
-
-        return { ok: true, stichtag, angewendet, klaerungErforderlich, verworfen, unveraendert };
+      const ergebnis = await tarifwechselStichtagPruefen(store, {
+        stichtag,
+        sitzung: s,
+        rolle,
+        ziel,
+        qaRaum,
+        auditFn,
+        bestandLesenFn: deps.bestandLesenFn,
+        bestandSchreibenFn: deps.bestandSchreibenFn,
       });
-
-      if (ergebnis.angewendet.length || ergebnis.klaerungErforderlich.length || ergebnis.verworfen.length) {
-        await auditFn(
-          "schreiben",
-          kennungPerson(s),
-          "tarifwechsel-stichtag",
-          sauberText(`angewendet=${ergebnis.angewendet.length},klaerung=${ergebnis.klaerungErforderlich.length},verworfen=${ergebnis.verworfen.length}`),
-        ).catch(() => {});
-      }
+      if (ergebnis.uebersprungen) return eigenerWegAntwort();
+      if (ergebnis.ok === false) return antwort({ fehler: ergebnis.fehler }, ergebnis.status || 422);
       return antwort(ergebnis);
     }
 

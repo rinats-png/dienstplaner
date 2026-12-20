@@ -134,6 +134,8 @@ const EREIGNIS_LABEL = Object.freeze({
   vorgemerkt: "Hochstufung vorgemerkt",
   grosskundengrenze_vorgemerkt: "Großkundengrenze vorgemerkt",
   zurueckgenommen: "Vormerkung zurückgenommen",
+  automatisch_verworfen: "Vormerkung vor Stichtag verworfen",
+  am_stichtag_verworfen: "Vormerkung am Stichtag verworfen",
   angewendet: "Tarifwechsel angewendet",
   rueckgang_hinweis: "Rückgangs-Hinweis erfasst",
   klaerung_faellig: "Großkunden-Klärung fällig",
@@ -154,6 +156,7 @@ const EREIGNIS_LABEL = Object.freeze({
  *   proMaxMitarbeiter?: number|null,
  *   onWechselVorschlag?: (vorschau: object) => void,
  *   mitServer?: boolean,
+ *   istBetreiber?: boolean,
  *   serverBasis?: string,
  *   fetchFn?: typeof fetch,
  *   authToken?: string,
@@ -171,6 +174,7 @@ export function TarifwechselKarte({
   proMaxMitarbeiter = undefined,
   onWechselVorschlag = undefined,
   mitServer = false,
+  istBetreiber = false,
   serverBasis = "",
   fetchFn = undefined,
   authToken = undefined,
@@ -178,6 +182,9 @@ export function TarifwechselKarte({
   const [deltaMA, setDeltaMA] = useState(0);
   const [deltaStandorte, setDeltaStandorte] = useState(0);
   const [serverStand, setServerStand] = useState(null);
+  const [serverVorschau, setServerVorschau] = useState(null);
+  const [vorschauLaeuft, setVorschauLaeuft] = useState(false);
+  const [zweifaktorCode, setZweifaktorCode] = useState("");
   const [laedt, setLaedt] = useState(false);
   const [aktionLaeuft, setAktionLaeuft] = useState(false);
   const [serverFehler, setServerFehler] = useState(null);
@@ -291,6 +298,81 @@ export function TarifwechselKarte({
     }
   };
 
+  const serverVorschauPruefen = async (zielKennzahlen, vorschauSchluessel) => {
+    const f = fetchFn || (typeof fetch === "function" ? fetch : null);
+    if (!f) return;
+    setVorschauLaeuft(true);
+    setServerFehler(null);
+    setServerVorschau(null);
+    try {
+      const res = await f(`${serverBasis}/api/tarifwechsel/vorschau`, {
+        method: "POST",
+        headers: kopf(true),
+        body: JSON.stringify({
+          ...(mandantId ? { mandantId } : {}),
+          tarif: aktuell.id,
+          preisversion: versionId,
+          kennzahlen: zielKennzahlen,
+          stichtag,
+          ...(proMaxMitarbeiter !== undefined ? { proMaxMitarbeiter } : {}),
+        }),
+      });
+      const daten = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        setServerFehler(daten.fehler || `Server-Vorschau fehlgeschlagen (${res.status}).`);
+        return;
+      }
+      setServerVorschau({ schluessel: vorschauSchluessel, ...daten });
+    } catch {
+      setServerFehler("Server-Vorschau konnte nicht geladen werden.");
+    } finally {
+      setVorschauLaeuft(false);
+    }
+  };
+
+  const serverStichtagPruefen = async () => {
+    if (!istBetreiber) return;
+    const f = fetchFn || (typeof fetch === "function" ? fetch : null);
+    if (!f) return;
+    setAktionLaeuft(true);
+    setServerFehler(null);
+    setServerMeldung(null);
+    const code = zweifaktorCode.trim();
+    try {
+      const res = await f(`${serverBasis}/api/tarifwechsel/stichtag-pruefen`, {
+        method: "POST",
+        headers: kopf(true),
+        body: JSON.stringify({
+          ...(mandantId ? { mandantId } : {}),
+          stichtag,
+          ...(code ? { zweifaktor: code } : {}),
+        }),
+      });
+      const daten = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        setServerFehler(daten.fehler || `Stichtagsprüfung fehlgeschlagen (${res.status}).`);
+        return;
+      }
+      const nAn = Array.isArray(daten.angewendet) ? daten.angewendet.length : 0;
+      const nKl = Array.isArray(daten.klaerungErforderlich) ? daten.klaerungErforderlich.length : 0;
+      const nVw = Array.isArray(daten.verworfen) ? daten.verworfen.length : 0;
+      const nUn = Array.isArray(daten.unveraendert) ? daten.unveraendert.length : 0;
+      const nWarn = Array.isArray(daten.unveraendert)
+        ? daten.unveraendert.filter((u) => u && (u.grund === "bestand_unlesbar" || u.grund === "bestand_konflikt" || u.grund === "tarifverlauf_unlesbar")).length
+        : 0;
+      setServerMeldung(
+        `Stichtagsprüfung (${datumKurz(daten.stichtag || stichtag)}): ${nAn} angewendet, ${nKl} Klärung, ${nVw} verworfen, ${nUn} unverändert`
+        + `${nWarn ? ` (${nWarn} wegen Lesefehler/Konflikt zurückgestellt)` : ""}.`,
+      );
+      await laden();
+    } catch {
+      setServerFehler("Stichtagsprüfung konnte nicht ausgeführt werden.");
+    } finally {
+      setZweifaktorCode("");
+      setAktionLaeuft(false);
+    }
+  };
+
   const versionId = mandant && mandant.preisversion ? mandant.preisversion : PREISVERSION_1219;
   const v = preisversion(versionId);
   const stufen = stufenFuer(versionId);
@@ -309,6 +391,10 @@ export function TarifwechselKarte({
     ...(proMaxMitarbeiter !== undefined ? { proMaxMitarbeiter } : {}),
   };
   const simKennzahlen = { aktiveMitarbeiter: simMA, standorte: simStandorte };
+  const vorschauSchluessel = `${mandantId || ""}|${aktuell.id}|${versionId}|${simMA}|${simStandorte}|${stichtag}|${proMaxMitarbeiter ?? ""}`;
+  const aktuelleServerVorschau = serverVorschau && serverVorschau.schluessel === vorschauSchluessel
+    ? serverVorschau
+    : null;
   const vorschau = tarifWechselVorschau(
     { tarif: aktuell.id, preisversion: versionId },
     simKennzahlen,
@@ -557,11 +643,22 @@ export function TarifwechselKarte({
                 Wechsel anfragen
               </Btn>
             )}
+            {mitServer && (
+              <Btn
+                size="sm"
+                kind="plain"
+                disabled={aktionLaeuft || laedt || vorschauLaeuft}
+                onClick={() => serverVorschauPruefen(simKennzahlen, vorschauSchluessel)}
+                data-testid="tarifwechsel-server-vorschau-btn"
+              >
+                {vorschauLaeuft ? "Prüfe Vorschau …" : "Server-Vorschau prüfen"}
+              </Btn>
+            )}
             {mitServer && hochstufung.hochstufung && !vormerkungIdentisch && (
               <Btn
                 size="sm"
                 kind="primary"
-                disabled={aktionLaeuft || laedt}
+                disabled={aktionLaeuft || laedt || vorschauLaeuft}
                 onClick={() => serverVormerken(simKennzahlen)}
               >
                 {istGrosskunde ? "Großkunden-Klärung vormerken" : "Hochstufung zum Folgemonat vormerken"}
@@ -571,13 +668,70 @@ export function TarifwechselKarte({
               <Btn
                 size="sm"
                 kind="quiet"
-                disabled={aktionLaeuft || laedt}
+                disabled={aktionLaeuft || laedt || vorschauLaeuft}
                 onClick={serverZuruecknehmen}
               >
                 Vormerkung zurücknehmen
               </Btn>
             )}
           </div>
+          {mitServer && aktuelleServerVorschau && (
+            <div
+              role="status"
+              aria-live="polite"
+              data-testid="tarifwechsel-server-vorschau"
+              style={{
+                padding: "10px 12px",
+                borderRadius: "var(--v4-r-klein)",
+                background: C.flaecheStill,
+                border: `1px solid ${C.lineSoft}`,
+                fontSize: 12.5,
+                color: C.text,
+                lineHeight: 1.5,
+                display: "flex",
+                flexDirection: "column",
+                gap: 4,
+                overflowWrap: "anywhere",
+              }}
+            >
+              <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
+                <Pill
+                  ton={
+                    aktuelleServerVorschau.hochstufung && aktuelleServerVorschau.hochstufung.istGrosskunde
+                      ? "danger"
+                      : aktuelleServerVorschau.hochstufung && aktuelleServerVorschau.hochstufung.hochstufung
+                        ? "warn"
+                        : aktuelleServerVorschau.rueckgang && aktuelleServerVorschau.rueckgang.unterGrenze
+                          ? "accent"
+                          : "ok"
+                  }
+                  size="sm"
+                >
+                  Server geprüft
+                </Pill>
+                <span>
+                  {aktuelleServerVorschau.hochstufung && aktuelleServerVorschau.hochstufung.istGrosskunde ? (
+                    <>Großkundengrenze bestätigt (ab <strong style={NUM}>{datumKurz(aktuelleServerVorschau.hochstufung.wirksamAb)}</strong> individuelles Angebot).</>
+                  ) : aktuelleServerVorschau.hochstufung && aktuelleServerVorschau.hochstufung.hochstufung ? (
+                    <>
+                      {tarifLabel(aktuell.id, stufen)} → <strong>{tarifLabel(aktuelleServerVorschau.hochstufung.zielTarif, stufen)}</strong> ab{" "}
+                      <strong style={NUM}>{datumKurz(aktuelleServerVorschau.hochstufung.wirksamAb)}</strong> ({euroDiff(aktuelleServerVorschau.hochstufung.monatlichePreisdifferenz)}).
+                    </>
+                  ) : aktuelleServerVorschau.rueckgang && aktuelleServerVorschau.rueckgang.unterGrenze ? (
+                    <>
+                      Empfehlung: <strong>{tarifLabel(aktuelleServerVorschau.rueckgang.empfohlenerTarif, stufen)}</strong> ab{" "}
+                      <strong style={NUM}>{datumKurz(aktuelleServerVorschau.rueckgang.wirksamAb)}</strong> (keine automatische Rückstufung).
+                    </>
+                  ) : (
+                    <>Tarifrahmen für <strong>{aktuell.name}</strong> bestätigt.</>
+                  )}
+                </span>
+              </div>
+              {aktuelleServerVorschau.zuordnungsHinweis && (
+                <div style={{ fontSize: 12, color: C.dim }}>{aktuelleServerVorschau.zuordnungsHinweis}</div>
+              )}
+            </div>
+          )}
         </section>
 
         {/* Persistenter Server-Status (nur wenn mitServer={true}) */}
@@ -598,9 +752,44 @@ export function TarifwechselKarte({
           >
             <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
               <h3 style={{ margin: 0, fontSize: 13.5, fontWeight: 620, color: C.text }}>Gespeicherter Status &amp; Verlauf</h3>
-              {(laedt || aktionLaeuft) && (
-                <Pill ton="neutral" size="sm">Aktualisiere …</Pill>
-              )}
+              <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
+                {(laedt || aktionLaeuft || vorschauLaeuft) && (
+                  <Pill ton="neutral" size="sm">Aktualisiere …</Pill>
+                )}
+                {istBetreiber && (
+                  <>
+                    <input
+                      type="text"
+                      inputMode="numeric"
+                      autoComplete="one-time-code"
+                      maxLength={8}
+                      value={zweifaktorCode}
+                      onChange={(e) => setZweifaktorCode(e.target.value)}
+                      placeholder="2FA-Code"
+                      aria-label="Zweiter Faktor für Stichtagsprüfung"
+                      style={{
+                        width: 96,
+                        padding: "5px 8px",
+                        borderRadius: "var(--v4-r-klein)",
+                        border: `1px solid ${C.lineSoft}`,
+                        background: C.bg,
+                        color: C.text,
+                        fontSize: 12.5,
+                        ...NUM,
+                      }}
+                    />
+                    <Btn
+                      size="sm"
+                      kind="plain"
+                      disabled={aktionLaeuft || laedt || vorschauLaeuft}
+                      onClick={serverStichtagPruefen}
+                      data-testid="tarifwechsel-stichtag-pruefen-btn"
+                    >
+                      Stichtag prüfen
+                    </Btn>
+                  </>
+                )}
+              </div>
             </div>
 
             {serverFehler && (

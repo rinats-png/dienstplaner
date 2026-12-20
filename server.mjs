@@ -54,6 +54,7 @@ import { zustand, oeffentlich, detailErlaubt, detailInhalt, ueberwachungStarten 
 import { nachfassen, zustellungAufraeumen } from "./server/lib/versand.mjs";
 import { stapelLauf } from "./server/lib/einladung-stapel.mjs";
 import { planerAutoSchedulerStarten, planerAutoSchedulerStoppen } from "./server/lib/planer-auto.mjs";
+import { tarifRabattTaktStarten, tarifRabattTaktStoppen } from "./server/lib/tarif-rabatt-takt.mjs";
 import { einladungStapelAn } from "./server/lib/schalter.mjs";
 import { pushBetriebBeobachten } from "./server/lib/push-betrieb.mjs";
 import { ereignis } from "./server/lib/gesund-zaehler.mjs";
@@ -1069,6 +1070,14 @@ if ((process.env.CENTRIC_ZUSTELL_TAKT || "an").trim().toLowerCase() !== "aus") {
 planerAutoSchedulerStarten(getStore({ name: "centric", consistency: "strong" }));
 
 /* ---------------------------------------------------------------------------
+   Tarif- & Rabatt-Takt (FB2-15, lib/tarif-rabatt-takt.mjs): Idempotenter,
+   stoppbarer Stundentakt für Rabatte-Ablaufhinweise (nur App, kein E-Mail-
+   Versand) und Tarifwechsel-Stichtagsprüfung (nur solange
+   CENTRIC_TARIFWECHSEL_ZUSTIMMUNG aus ist). Gekoppelt an CENTRIC_AUFRAEUMEN.
+   --------------------------------------------------------------------------- */
+tarifRabattTaktStarten(getStore({ name: "centric", consistency: "strong" }));
+
+/* ---------------------------------------------------------------------------
    Ausfallkette-Takt (P0-C, lib/ausfallkette-takt.mjs): Holt fällige persistente
    `ausfallwarte:*` ab und setzt nach einem Neustart exakt dort fort (keine
    RAM-Timer für Fachfristen). Dunkel, solange AUSFALLKETTE_AN === false ist.
@@ -1096,6 +1105,7 @@ function beenden(signal) {
   if (beendet) return;
   beendet = true;
   planerAutoSchedulerStoppen();
+  tarifRabattTaktStoppen();
   console.log(`${signal}: Server wird beendet`);
   /* Wiederherstellungsschutz: Bindung noch einmal erneuern, damit eine Kopie aus diesem Lauf nach dem Zurückspielen
      erkannt wird. Bei SIGKILL oder Absturz fehlt dieser Schritt; dann bleibt der Minutentakt. */
