@@ -88,6 +88,8 @@ export default async (req) => {
     { store: getStore({ name: "centric", consistency: "strong" }) })).sitzung;
   if (!s) return antwort({ fehler: "Nicht angemeldet." }, 401);
   if (s.rolle !== "betreiber") return antwort({ fehler: "Nur für den Betreiber." }, 403);
+  if (s.demo === true || s.nurSicherung === true || s.intelligence === true || s.platzhalter === true)
+    return antwort({ fehler: "Keine Berechtigung." }, 403);
 
   if (req.method === "POST") {
     if (s.demo === true) return antwort({ fehler: "In der Demo nicht möglich." }, 403);
