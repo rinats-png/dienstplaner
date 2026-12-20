@@ -271,6 +271,10 @@ export function TabletModellvergleich({ sitz, akt, initialRangfolge = null, onUe
       setMeldung("Modell als Planungsgrundlage übernommen.");
       return;
     }
+    if (!vorschau || typeof vorschau.vorschauHash !== "string" || !vorschau.vorschauHash.trim()) {
+      setFehler("Bitte zuerst die aktuelle Auswirkungsvorschau vom Server laden.");
+      return;
+    }
     try {
       const r = await fetch("/api/dienstmodell/uebernehmen", {
         method: "POST",
@@ -282,13 +286,24 @@ export function TabletModellvergleich({ sitz, akt, initialRangfolge = null, onUe
           abDatum,
           horizont,
           checklisteBestaetigt: true,
+          vorschauHash: vorschau && vorschau.vorschauHash,
         }),
       });
       const d = await r.json().catch(() => ({}));
       if (r.ok && d.ok === true) {
-        setMeldung(`${(d.uebernommen && d.uebernommen.name) || vorschauModellId} ab ${abDatum} übernommen.`);
+        let aktualisiert = null;
+        const kontext = akt && typeof akt.entwurfKontext === "function" ? akt.entwurfKontext() : null;
+        const nachladen = (kontext && typeof kontext.serverstandNachladen === "function")
+          ? () => kontext.serverstandNachladen(null)
+          : (akt && typeof akt.serverstandNachladen === "function" ? () => akt.serverstandNachladen(null) : null);
+        if (nachladen) aktualisiert = await nachladen().catch(() => false);
+        setMeldung(aktualisiert === false
+          ? `${(d.uebernommen && d.uebernommen.name) || vorschauModellId} ab ${abDatum} übernommen. Bestand konnte nicht automatisch aktualisiert werden — bitte neu laden.`
+          : `${(d.uebernommen && d.uebernommen.name) || vorschauModellId} ab ${abDatum} übernommen.`);
         setRueckweg(d.rueckweg || null);
-        if (typeof onUebernommen === "function") onUebernommen(d);
+        setVorschau(null);
+        setChecklisteOk(false);
+        if (typeof onUebernommen === "function") await onUebernommen(d);
       } else {
         setFehler(d.fehler || d.code || "Übernahme nicht möglich.");
       }
@@ -601,7 +616,7 @@ export function TabletModellvergleich({ sitz, akt, initialRangfolge = null, onUe
           </label>
 
           <div className="tk-aktionen">
-            <Btn kind="primary" disabled={!checklisteOk} onClick={uebernehmen}>
+            <Btn kind="primary" disabled={!checklisteOk || !vorschau || typeof vorschau.vorschauHash !== "string" || !vorschau.vorschauHash.trim()} onClick={uebernehmen}>
               Verbindlich übernehmen
             </Btn>
             <Btn kind="quiet" onClick={() => { setVorschauModellId(null); setVorschau(null); }}>

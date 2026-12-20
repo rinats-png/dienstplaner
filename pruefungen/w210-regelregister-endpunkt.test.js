@@ -7,7 +7,7 @@
    ========================================================================== */
 // zeit-ok: Uhr fest (fake timers, nur Date).
 import { describe, it, expect, beforeAll, afterAll, afterEach, vi } from "vitest";
-import { mkdtemp, rm } from "node:fs/promises";
+import { mkdtemp, readdir, rm, stat } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { VERSION } from "../src/migration.js";
@@ -305,5 +305,76 @@ describe("W210 Review G3/G5: Vorschau braucht einen frischen Code; negative Fäl
     expect(r.status).toBe(409);
     expect(r.code).toBe("VORSCHAU_ABWEICHEND");
     expect((await lesen(t)).regeln.find((x) => x.name === "uebergaben").versionen).toBe(0);
+  });
+});
+
+describe("FB4-04: externer Hash-Anker bei Erstschreibung und Rücksicherung", { timeout: 240000 }, () => {
+  it("Erstschreibung legt Anker (0600) an; Zweitschreibung führt fort; Rücksicherung/Löschung/fehlender Anker -> 503", async () => {
+    an();
+    const raum = "w210-fb404";
+    await raumMitUebergaben(raum);
+    const { t, code } = await betreiber(raum);
+    const ankerPfad = path.join(zustand, RR.REGISTER_ANKER_DATEI);
+
+    // Erstschreibung ohne vorab angelegte Ankerdatei (Vorschau legt noch keinen Anker an)
+    expect(await readdir(zustand)).not.toContain(RR.REGISTER_ANKER_DATEI);
+    expect((await lesen(t)).status).toBe(200);
+    const v1 = await vorschau(t, ANTRAG, code());
+    expect(v1.status, v1.roh).toBe(200);
+    expect(await readdir(zustand)).not.toContain(RR.REGISTER_ANKER_DATEI);
+    const a1 = await aendern(t, { vorschauHash: v1.vorschau.hash, zweifaktor: code() });
+    expect(a1.status, a1.roh).toBe(200);
+
+    const reg1 = await laden().get("regelregister:stand", { type: "json" });
+    const anker1 = await RR.registerAnkerLesen({ zustandVerz: zustand, pfeffer: PFEFFER });
+    expect(anker1).not.toBeNull();
+    expect(anker1.anzahl).toBe(1);
+    expect(anker1.kopfHash).toBe(reg1.historie[0].hash);
+    if (process.platform !== "win32") {
+      expect((await stat(ankerPfad)).mode & 0o777).toBe(0o600);
+    }
+
+    // Zweitschreibung schreibt denselben Anker monoton fort
+    const antrag2 = { ...ANTRAG, status: "vorlaeufig", rechtsgrundlage: undefined, gueltigAb: "2027-02-20" };
+    const v2 = await vorschau(t, antrag2, code());
+    expect(v2.status, v2.roh).toBe(200);
+    const a2 = await aendern(t, { antrag: antrag2, vorschauHash: v2.vorschau.hash, zweifaktor: code() });
+    expect(a2.status, a2.roh).toBe(200);
+    const reg2 = await laden().get("regelregister:stand", { type: "json" });
+    const anker2 = await RR.registerAnkerLesen({ zustandVerz: zustand, pfeffer: PFEFFER });
+    expect(anker2.anzahl).toBe(2);
+    expect(anker2.id).toBe(anker1.id);
+    expect(anker2.kopfHash).toBe(reg2.historie[1].hash);
+
+    // Ältere Sicherung (reg1 statt reg2) zurückspielen -> fail-closed 503 auf Lesen, Vorschau und Ändern
+    await laden().setJSON("regelregister:stand", reg1);
+    const rbLesen = await lesen(t);
+    expect(rbLesen.status).toBe(503);
+    expect(rbLesen.code).toBe("REGISTER_UNGUELTIG");
+    const rbVorschau = await vorschau(t, antrag2, code());
+    expect(rbVorschau.status).toBe(503);
+    expect(rbVorschau.code).toBe("REGISTER_UNGUELTIG");
+    const rbAendern = await aendern(t, { antrag: antrag2, vorschauHash: v2.vorschau.hash, zweifaktor: code() });
+    expect(rbAendern.status).toBe(503);
+    expect(rbAendern.code).toBe("REGISTER_UNGUELTIG");
+    expect((await laden().get("regelregister:stand", { type: "json" })).historie).toHaveLength(1);
+    expect((await RR.registerAnkerLesen({ zustandVerz: zustand, pfeffer: PFEFFER })).anzahl).toBe(2);
+
+    // Komplettes Löschen des Registers bei vorhandenem Anker -> fail-closed 503
+    await laden().delete("regelregister:stand");
+    const delLesen = await lesen(t);
+    expect(delLesen.status).toBe(503);
+    expect(delLesen.code).toBe("REGISTER_UNGUELTIG");
+
+    // Entfernen der Ankerdatei bei nicht-leerem Register (reg1) -> fail-closed 503, kein stilles Neuverankern
+    await laden().setJSON("regelregister:stand", reg1);
+    await rm(ankerPfad, { force: true });
+    const ohneAnkerLesen = await lesen(t);
+    expect(ohneAnkerLesen.status).toBe(503);
+    expect(ohneAnkerLesen.code).toBe("REGISTER_UNGUELTIG");
+    const ohneAnkerAendern = await aendern(t, { antrag: antrag2, vorschauHash: v2.vorschau.hash, zweifaktor: code() });
+    expect(ohneAnkerAendern.status).toBe(503);
+    expect(ohneAnkerAendern.code).toBe("REGISTER_UNGUELTIG");
+    expect(await readdir(zustand)).not.toContain(RR.REGISTER_ANKER_DATEI);
   });
 });

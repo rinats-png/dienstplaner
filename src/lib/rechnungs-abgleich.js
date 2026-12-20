@@ -42,7 +42,7 @@ export function steuersatzPruefen(roh) {
   if (!Number.isFinite(wert) || wert < 0 || wert > 100) {
     return { ok: false, fehler: "USt.-Satz muss zwischen 0 und 100 % liegen." };
   }
-  return { ok: true, wert };
+  return { ok: true, wert: wert === 0 ? 0 : wert };
 }
 
 /**
