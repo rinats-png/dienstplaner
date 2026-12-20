@@ -54,7 +54,7 @@ describe("website-archiv: Skript", () => {
 });
 
 describe("website-archiv: Bau", () => {
-  bauprobe("zwei Laeufe ergeben dieselbe ARCHIV_SHA256; 30 Dateien; Liste gebunden an DIST-SHA256", () => {
+  bauprobe("zwei Laeufe ergeben dieselbe ARCHIV_SHA256; 36 Dateien; Liste gebunden an DIST-SHA256", () => {
     const q = kopie();
     const a = mkdtempSync(join(tmpdir(), "web-archiv-a-"));
     const b = mkdtempSync(join(tmpdir(), "web-archiv-b-"));
@@ -65,7 +65,7 @@ describe("website-archiv: Bau", () => {
       expect(r2.status, r2.stderr).toBe(0);
       expect(r1.werte.ARCHIV_SHA256).toMatch(/^[0-9a-f]{64}$/);
       expect(r2.werte.ARCHIV_SHA256).toBe(r1.werte.ARCHIV_SHA256);
-      expect(r1.werte.DATEIEN).toBe("30");
+      expect(r1.werte.DATEIEN).toBe("36");
       expect(r1.werte.QUELL_COMMIT).toBe("keiner");
       expect(existsSync(join(a, "centric-website-dist.tgz"))).toBe(true);
     } finally {
