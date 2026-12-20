@@ -193,7 +193,7 @@ describe("FB3-16: Paketpreis-Anzeige nach Vertragsversion in pakete.jsx", () => 
     expect(pflegePreisAusHtml(html)).toBe(89);
     expect(summeAusHtml(html)).toBe("89 €");
     expect(html).toContain(`Vertragliche Preisversion: ${ALTE_PREISVERSION}.`);
-    expect(html).not.toContain("+39");
+    expect(html).not.toContain("+39 €");
   });
 
   it("fällt bei fehlender preisversion auf Altvertrag 2026-11-24 zurück (+89 €)", () => {

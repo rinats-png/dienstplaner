@@ -101,6 +101,23 @@ function ereignisseAus(bericht) {
   return WACHBUCH_ARTEN.map((art) => ({ art, anzahl: rohe.filter((e) => e && e.art === art).length })).filter((e) => e.anzahl > 0);
 }
 
+const TAG_ISO = /^\d{4}-\d{2}-\d{2}$/;
+const istEchterTag = (s) => {
+  if (typeof s !== "string" || !TAG_ISO.test(s)) return false;
+  const t = new Date(`${s}T12:00:00Z`);
+  return !Number.isNaN(t.getTime()) && t.toISOString().slice(0, 10) === s;
+};
+function zeitraumFehler(von, bis) {
+  if (!istEchterTag(von) || !istEchterTag(bis) || von > bis) {
+    return "Zeitraum: Datum im Format JJJJ-MM-TT, der Anfang vor dem Ende.";
+  }
+  const tage = Math.round((Date.parse(`${bis}T12:00:00Z`) - Date.parse(`${von}T12:00:00Z`)) / 86_400_000) + 1;
+  if (tage > OBJEKTBERICHT_GRENZEN.spanneTage) {
+    return `Zeitraum: höchstens ${OBJEKTBERICHT_GRENZEN.spanneTage} Tage.`;
+  }
+  return null;
+}
+
 /**
  * Vorschau über GET /api/objektbericht mit sauberem Rückfall auf die lokale
  * Rechnung im Offline- oder Demo-Fall. Server-Absagen (401/403/400/404/422/429/5xx)
@@ -112,6 +129,8 @@ function ereignisseAus(bericht) {
 export async function objektberichtVorschauServer(k, wahl, { lesen = objektberichtLesen } = {}) {
   if (!k || k.berichtZugriff !== "voll") return { grund: T.keinZugriff };
   if (!modulAktiv(k.m, "objektbericht")) return { grund: T.modulAus };
+  const zf = zeitraumFehler(wahl.von, wahl.bis);
+  if (zf) return { grund: zf };
   const lokal = (hinweis) => {
     const v = objektberichtVorschauFuer(k, wahl);
     return "grund" in v ? v : { ...v, quelle: "lokal", quelleHinweis: hinweis };
@@ -154,6 +173,8 @@ export async function objektberichtVorschauServer(k, wahl, { lesen = objektberic
 export async function objektberichtAusgabeServer(k, wahl, { lesen = objektberichtLesen, laden = lade } = {}) {
   if (!k || k.berichtZugriff !== "voll") return { fehler: T.keinZugriff };
   if (!modulAktiv(k.m, "objektbericht")) return { fehler: T.modulAus };
+  const zf = zeitraumFehler(wahl.von, wahl.bis);
+  if (zf) return { fehler: zf };
   const lokal = () => {
     const r = ausgabeAusloesen(k, wahl, laden);
     return "fehler" in r ? r : { status: T.gespeichertLokal, quelle: "lokal" };

@@ -37,7 +37,7 @@ describe("Dichte", () => {
 
 describe("Fehlerzustände sind für Screenreader erreichbar", () => {
   it("der Ladefehler-Bildschirm meldet Titel und Text als Hinweis (role=alert)", () => {
-    expect(app).toMatch(/<div role="alert">\s*<div style=\{\{ fontSize: 19, fontWeight: 650, marginBottom: 10 \}\}>\{f\.titel\}<\/div>/);
+    expect(app).toMatch(/<div role="alert">\s*<h1 style=\{\{ fontSize: 19, fontWeight: 650, margin: "0 0 10px" \}\}>\{f\.titel\}<\/h1>/);
   });
   it("das Lade-Gerüst meldet den Zustand (role=status)", () => {
     expect(app).toContain('role="status" aria-live="polite">CENTRIC wird geladen');

@@ -83,6 +83,7 @@ async function mitServer(envExtra, statikDir, datenDir, fn) {
   let stderr = "";
   proc.stderr.on("data", (c) => { stderr += c.toString(); });
   try {
+    // zeit-ok: Wallclock-Timeout für Bereitschafts-Polling des lokalen Testservers
     const frist = Date.now() + 15000;
     while (Date.now() < frist) {
       if (proc.exitCode !== null) throw new Error(`server.mjs vorzeitig beendet (${proc.exitCode}): ${stderr}`);

@@ -336,7 +336,7 @@ describe("Monatsplan (Referenz 08)", () => {
       expect(n, rolle).toBe(darf(s, "plan.publish") ? 1 : 0);
       if (n) expect(html.indexOf("Plan freigeben"), rolle).toBeLessThan(html.indexOf('aria-label="Kennzahlen des Monats"'));
       expect(html, rolle).toContain('class="mk-umschalter"');
-      expect(html, rolle).toMatch(/role="tab" aria-selected="true" class="on">Monat</);
+      expect(html, rolle).toMatch(/role="tab" aria-selected="true" tabindex="0" class="on">Monat</);
     }
     expect(plan(sitzFuer(betrieb(), "leitung"), { schmal: true })).not.toContain('class="mk-umschalter"');
   });

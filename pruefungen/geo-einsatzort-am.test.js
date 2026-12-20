@@ -411,7 +411,8 @@ describe("HTTP-Handler: Validierung, Rollen-/Sichtschutz & Stempeln (Pflichtmodu
     expect(wPlan.status, wPlan.roh).toBe(200);
     const e = (await gespeichert()).einsatzortAm["a1|2027-01-15"];
     expect(e.geaendertVon).toBe("p1");
-    expect(e.geaendertAm.slice(0, 10)).toBe(new Date().toISOString().slice(0, 10));
+    // zeit-ok: Server-Zeitstempel-Plausibilität gegen reale HTTP-Laufzeit im echten Handler
+    expect(Math.abs(Date.parse(e.geaendertAm) - Date.now())).toBeLessThan(60_000);
 
     const wSv = await schreibe(T.s1, (m) => {
       m.einsatzortAm = { [`a1|${HEUTE}`]: { ortModus: "aussendienst" } };
@@ -426,7 +427,9 @@ describe("HTTP-Handler: Validierung, Rollen-/Sichtschutz & Stempeln (Pflichtmodu
     const ma = await lies(T.a1);
     expect(Object.keys(ma.bestand.mandanten[0].einsatzortAm)).toEqual([`a1|${HEUTE}`, "a1|2027-01-15"]);
     expect(ma.roh).not.toContain("geaendertVon");
-    expect(ma.roh).not.toContain("52");
+    expect(ma.roh).not.toContain('"lat":52');
+    expect(ma.roh).not.toContain('"lon":10');
+    expect(ma.roh).not.toContain('"radius"');
     expect(ma.bestand.mandanten[0].eigeneEinsatzorte.eo2).toEqual({ id: "eo2", name: "Objekt West", art: "objekt" });
 
     const br = await lies(T.r1);

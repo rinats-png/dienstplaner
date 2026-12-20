@@ -353,6 +353,20 @@ describe("FB3-11: objektbericht-ausgabe.js Server-Anbindung & Offline-/Demo-Fall
     expect(downloads).toHaveLength(1);
   });
 
+  it("ungültige Zeiträume werden vor dem Serveraufruf abgewiesen (kein unnötiges 400)", async () => {
+    const nieAufrufen = vi.fn(async () => { throw new Error("soll nicht aufgerufen werden"); });
+    const faelle = [
+      [{ objektId: "o1", von: "2026-11-16", bis: "2026-11-14" }, "Zeitraum: Datum im Format JJJJ-MM-TT, der Anfang vor dem Ende."],
+      [{ objektId: "o1", von: "2026-11-14", bis: "" }, "Zeitraum: Datum im Format JJJJ-MM-TT, der Anfang vor dem Ende."],
+      [{ objektId: "o1", von: "2026-11-14", bis: "2027-03-01" }, "Zeitraum: höchstens 62 Tage."],
+    ];
+    for (const [w, text] of faelle) {
+      expect(await objektberichtVorschauServer(kFuer(), w, { lesen: nieAufrufen })).toEqual({ grund: text });
+      expect(await objektberichtAusgabeServer(kFuer(), w, { lesen: nieAufrufen, laden: () => true })).toEqual({ fehler: text });
+    }
+    expect(nieAufrufen).not.toHaveBeenCalled();
+  });
+
   it("HTTP-Absagen (401/403/400/404/422/429/500) und unvollständige Antworten werden NIE lokal umgangen", async () => {
     for (const status of [400, 401, 403, 404, 422, 429, 500]) {
       const err = Object.assign(new Error(`Server ${status}`), { status });
