@@ -7,6 +7,7 @@ import { Card, CardHead, Btn, Pill, Inp, Sel, Field, Leer } from "../ui/baustein
 import { euroFormat, testrechnungHtmlErzeugen } from "../lib/testrechnung-html.js";
 import { sitzungsKopf } from "../speicher.js";
 import { AKTUELLE_PREISVERSION, preisversion, tarifVon } from "../../server/lib/preise.mjs";
+import { betriebstag } from "../../server/lib/betriebszeit.mjs";
 import "../crystal15/zahlungsstatus.css";
 
 const STATUS_LABEL = {
@@ -77,9 +78,8 @@ function htmlHerunterladen(rechnung) {
   URL.revokeObjectURL(url);
 }
 
-function aktuellesDatum() {
-  const d = new Date(); // zeit-ok: Standarddatum im Browser-Formular
-  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+export function aktuellesDatum(jetzt) {
+  return betriebstag(jetzt);
 }
 
 /**

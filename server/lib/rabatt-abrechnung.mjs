@@ -24,6 +24,7 @@ import {
   inklusivPaketeVon,
   preisRechnen,
 } from "./preise.mjs";
+import { betriebstag } from "./betriebszeit.mjs";
 
 const MONAT_RE = /^\d{4}-(0[1-9]|1[0-2])$/;
 const BASIS_ID_RE = /^preismodell:[A-Za-z0-9_-]{1,48}$/;
@@ -130,7 +131,7 @@ export function postenAusPreisRechnung(rechnung, { anteil = 1, sonderpreis = nul
  * @param {{ sonderpreis?: { bezeichnung?: string, betrag?: number } | null }} [optionen]
  */
 export function vorschauPostenFuerMandant(mandant, monat, preisErgebnis = null, optionen = {}) {
-  const gültigerMonat = monatGueltig(monat) ? monat : `${new Date().toISOString().slice(0, 7)}`; // zeit-ok: nur Fallback bei fehlendem Monatsparameter
+  const gültigerMonat = monatGueltig(monat) ? monat : betriebstag().slice(0, 7);
   if (preisErgebnis && preisErgebnis.rechnung) {
     const g = preisErgebnis.gestaltung || {};
     const sonder = g.herkunft === "sonderpreis" ? (optionen.sonderpreis || null) : null;

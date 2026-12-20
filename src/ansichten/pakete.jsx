@@ -24,7 +24,9 @@ export function Pakete({ db, akt }) {
   const [gewaehlt, setGewaehlt] = useState(db.mandanten[0] ? db.mandanten[0].id : null);
   const m = db.mandanten.find((x) => x.id === gewaehlt);
   const monat = m ? paketTag().slice(0, 7) : null;
-  const tarif = m && monat ? tarifVon(preisversion(preisversionImMonat(m, monat)), tarifImMonat(m, monat)) : null;
+  const pvId = m && monat ? preisversionImMonat(m, monat) : null;
+  const pv = pvId ? preisversion(pvId) : null;
+  const tarif = pv && monat ? tarifVon(pv, tarifImMonat(m, monat)) : null;
   const tarifInklusive = tarif ? tarif.paketeInklusive || 0 : 0;
   const kosten = m ? mandantPaketkosten(m, tarifInklusive) : null;
 
@@ -62,6 +64,7 @@ export function Pakete({ db, akt }) {
               const empfohlen = nutzbar && paketeFuerBranche(m.branche).includes(p.id);
               const kuendigung = !p.pflicht && an ? paketKuendigung(m, p.id) : null;
               const kuendigungRuecknehmbar = !!kuendigung && !paketGekuendigtZum(m, p.id, paketTag());
+              const aufpreis = p.pflicht ? 0 : (pv && Object.hasOwn(pv.pakete, p.id) ? pv.pakete[p.id] : p.aufpreis);
               return (
                 <Card key={p.id} style={{ padding: 20, borderColor: an ? C.accent : C.line }}>
                   <div style={{ display: "flex", justifyContent: "space-between", gap: 16, flexWrap: "wrap",
@@ -83,8 +86,8 @@ export function Pakete({ db, akt }) {
                       {!nutzbar
                         ? <div style={{ fontSize: 13, color: C.dim }}>{paketZustandText(zustand, { an, pilot })}
                             {an && pilot && <div>{paketAnzeige(p.id, { pilot: true })}</div>}</div>
-                        : p.aufpreis
-                        ? <div style={{ fontSize: 19, fontWeight: 650, ...NUM }}>+{eur0(p.aufpreis)}
+                        : aufpreis
+                        ? <div style={{ fontSize: 19, fontWeight: 650, ...NUM }}>+{eur0(aufpreis)}
                             <span style={{ fontSize: 12, color: C.dim, fontWeight: 400 }}> /Monat</span></div>
                         : <div style={{ fontSize: 13, color: C.dim }}>im Grundpreis</div>}
                       {!p.pflicht && nutzbar && pilot && an && (
@@ -143,6 +146,7 @@ export function Pakete({ db, akt }) {
                   : ` Im Tarif ${tarif.name} ${tarifInklusive === 1
                     ? "ist ein Branchenpaket inklusive (wird direkt abgezogen)."
                     : `sind ${tarifInklusive} Branchenpakete inklusive (werden direkt abgezogen).`}`)}
+                {pvId && ` Vertragliche Preisversion: ${pvId}.`}
               </div>
             </Card>
 
