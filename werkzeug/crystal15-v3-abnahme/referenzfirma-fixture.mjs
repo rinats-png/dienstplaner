@@ -11,10 +11,20 @@
    ========================================================================== */
 
 export const REFERENZ_SCHICHTEN = Object.freeze([
-  { id: "F", kurz: "F", name: "Frühdienst", start: "06:00", ende: "14:00", sollJeStandort: 3 },
-  { id: "S", kurz: "S", name: "Spätdienst", start: "14:00", ende: "22:00", sollJeStandort: 2 },
-  { id: "N", kurz: "N", name: "Nachtdienst", start: "22:00", ende: "06:00", sollJeStandort: 2 },
+  { id: "F", kurz: "F", name: "Frühdienst", start: "06:00", ende: "14:00", farbe: "#A74D31", sollJeStandort: 3 },
+  { id: "S", kurz: "S", name: "Spätdienst", start: "14:00", ende: "22:00", farbe: "#986515", sollJeStandort: 2 },
+  { id: "N", kurz: "N", name: "Nachtdienst", start: "22:00", ende: "06:00", farbe: "#355C7D", sollJeStandort: 2 },
 ]);
+
+/** 21-tägiger Standard-Rotationszyklus (5×F, 2×frei, 5×S, 2×frei, 5×N, 2×frei) für farbige Monatsplan-Chips. */
+export const REFERENZ_ZYKLUS = Object.freeze({
+  wochen: 3,
+  tage: Object.freeze([
+    "F", "F", "F", "F", "F", "-", "-",
+    "S", "S", "S", "S", "S", "-", "-",
+    "N", "N", "N", "N", "N", "-", "-",
+  ]),
+});
 
 export const REFERENZ_STANDORTE = Object.freeze([
   { id: "st-west", name: "Campus West", bundesland: "HE" },
@@ -22,15 +32,32 @@ export const REFERENZ_STANDORTE = Object.freeze([
   { id: "st-city", name: "City Quartier", bundesland: "HE" },
 ]);
 
-/** Erzeugt die deterministische 21/19/2-Referenzfirma für die V3-Abnahme. */
-export function baueReferenzfirma({ monat = "2026-12", tag = "2026-12-15" } = {}) {
+/** Baut einen realitätsnahen CENTRIC-Mindestbedarf je Dienstart (über alle 3 Standorte: F=9, S=6, N=6 => 21). */
+function baueDienstartSchema(sch, anzahlStandorte) {
+  const gesamt = sch.sollJeStandort * anzahlStandorte;
+  return {
+    ...sch,
+    faktor: 1,
+    posten: false,
+    quelle: null,
+    ruhezeitNeutral: false,
+    rufbereitschaft: false,
+    mindest: { mo_do: gesamt, fr: gesamt, sa: gesamt, so: gesamt },
+    mindestQual: {},
+  };
+}
+
+/** Erzeugt die deterministische 21/19/2-Referenzfirma im echten CENTRIC-Mandantenschema. */
+export function baueReferenzfirma({ monat = "2026-12", tag = "2026-12-15", anker = "2026-01-05" } = {}) {
   const standorte = REFERENZ_STANDORTE.map((s) => ({ ...s }));
+  const sollJeEinheit = Object.fromEntries(REFERENZ_SCHICHTEN.map((s) => [s.id, s.sollJeStandort]));
   const einheiten = standorte.map((s, idx) => ({
     id: `ein-${idx + 1}`,
     name: s.name,
     standortId: s.id,
     versatzTage: idx * 4,
     farbe: ["#A74D31", "#3E6036", "#355C7D"][idx],
+    soll: { ...sollJeEinheit },
   }));
 
   // 21 Planplätze: 3 Standorte × (3 Früh + 2 Spät + 2 Nacht) = 21.
@@ -38,6 +65,7 @@ export function baueReferenzfirma({ monat = "2026-12", tag = "2026-12-15" } = {}
   const luecken = new Set(["st-nord|S", "st-city|N"]);
   const besetzungen = [];
   const personen = [];
+  const abweichungen = {};
   let pNr = 1;
 
   for (const [sIdx, st] of standorte.entries()) {
@@ -69,9 +97,12 @@ export function baueReferenzfirma({ monat = "2026-12", tag = "2026-12-15" } = {}
             zugehoerigkeit: [{ einheitId: einheiten[sIdx].id, ab: "2025-01-01" }],
             wochenstunden: 39,
             arbeitstageWoche: 5,
+            arbeitszeitverteilung: [{ ab: "2025-01-01", tage: [1, 2, 3, 4, 5] }],
             urlaubsanspruch: 30,
             imSchichtdienst: true,
           });
+          // Echtes CENTRIC-Abweichungsformat ("<personId>|<tag>" => "<dienstId>"), garantiert exakt 19/21 am Stichtag.
+          abweichungen[`${id}|${tag}`] = sch.id;
           besetzungen.push({
             tag,
             standortId: st.id,
@@ -97,13 +128,19 @@ export function baueReferenzfirma({ monat = "2026-12", tag = "2026-12-15" } = {}
     id: "m-ref-crystal15",
     name: "Referenzbetrieb Crystal 1.5 (Synthetisch)",
     email: "referenz@example.invalid",
+    bundesland: "HE",
+    einheitLabel: "Standort",
     monat,
     stichtag: tag,
+    anker,
+    zyklus: { wochen: REFERENZ_ZYKLUS.wochen, tage: [...REFERENZ_ZYKLUS.tage] },
     standorte,
     einheiten,
-    dienstarten: REFERENZ_SCHICHTEN.map((s) => ({ ...s })),
+    dienstarten: REFERENZ_SCHICHTEN.map((s) => baueDienstartSchema(s, standorte.length)),
     personen,
     besetzungen,
+    abweichungen,
+    abwesenheiten: [],
     antraege,
     uebergabe: { zeit: "14:00", hinweis: "Geplante Übergabe Früh → Spät", teilnehmer: ["ref-p-01", "ref-p-02"] },
     kennzahlen: {

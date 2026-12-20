@@ -164,17 +164,26 @@ async function messeLayoutKennzahlen(page, shot) {
     const kopfEl = document.querySelector("thead");
     const kopfEndeY = kopfEl ? kopfEl.getBoundingClientRect().bottom : 0;
     const tagesbesetzungBox = rect(document.querySelector(".st-aktion, .tagesbesetzung, [data-tagesbesetzung]"));
-    const karten = [...document.querySelectorAll(".st-aktion, .st-k, .karte")].slice(0, 12).map((el, i) => {
+    const elemente = [...document.querySelectorAll(".st-aktion, .st-k, .karte")].slice(0, 12);
+    const karten = elemente.map((el, i) => {
       const r = rect(el);
-      return r ? { id: `k-${i}`, ...r } : null;
+      if (!r) return null;
+      const vorfahren = [];
+      for (let j = 0; j < elemente.length; j++) {
+        if (j !== i && elemente[j].contains(el)) vorfahren.push(`k-${j}`);
+      }
+      return { id: `k-${i}`, ...r, vorfahren };
     }).filter(Boolean);
-    return { chrom, zeilenBoxen, kopfEndeY, tagesbesetzungBox, karten };
+    const offlineBannerSichtbar = Boolean([...document.querySelectorAll(".offlineleiste, [role='status']")]
+      .find((el) => /keine verbindung|offline/i.test(el.textContent || "") && el.getBoundingClientRect().height > 0));
+    return { chrom, zeilenBoxen, kopfEndeY, tagesbesetzungBox, karten, offlineBannerSichtbar };
   });
 
   const vp = { width: shot.breite, height: shot.hoehe };
   const kenn = {
     arbeitsflaeche: berechneArbeitsflaeche(vp, boxen.chrom),
     ueberlagerungen: pruefeBoundingBoxUeberlagerung(boxen.karten),
+    offlineBannerSichtbar: boxen.offlineBannerSichtbar,
   };
   if (shot.schichtzeilenMessung) {
     kenn.monatsplan = monatsplanKennzahlen({
@@ -264,6 +273,9 @@ export function erstelleDryRunBericht(opts) {
     referenzfirma: {
       ok: refCheck.ok,
       kennzahlen: refCheck.kennzahlen,
+      hatZyklus: Boolean(referenz.zyklus && referenz.zyklus.tage.length === 21),
+      hatMindest: referenz.dienstarten.every((d) => d.mindest && d.mindest.mo_do > 0),
+      abweichungenAmStichtag: Object.keys(referenz.abweichungen || {}).length,
       grossbestandPersonen: grossbestand.personen.length,
     },
     auswahl: {
@@ -319,8 +331,9 @@ export async function runAufnahme(opts) {
 
   const ergebnisse = [];
   const paare = [];
+  // Reguläre Start-/Monatsplan-Shots laufen im Online-Zustand (kein unbeabsichtigtes Offline-Banner).
+  const context = await browser.newContext({ deviceScaleFactor: 1, offline: false });
   try {
-    const context = await browser.newContext({ deviceScaleFactor: 1 });
     const page = await context.newPage();
 
     for (const shot of plan.aufnahmen) {

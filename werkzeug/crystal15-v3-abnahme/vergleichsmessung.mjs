@@ -136,13 +136,39 @@ export function vergleicheBilder(imgA, imgB, regionen = null, schwelle = 2) {
 
 /* ── Geometrie- & Layout-Messungen (§ 15) ───────────────────────────────── */
 
-/** Prüft Bounding-Boxes auf echte paarweise Überlagerungen (> `toleranzPx`). */
-export function pruefeBoundingBoxUeberlagerung(boxen = [], toleranzPx = 1) {
+/** Prüft ob zwei Bounding-Boxen in einer Eltern-Kind-Beziehung stehen (kein Geschwister-Konflikt). */
+function sindVerschachtelt(a, b) {
+  if (a.elPfad && b.elPfad) {
+    return a.elPfad.startsWith(`${b.elPfad}/`) || b.elPfad.startsWith(`${a.elPfad}/`);
+  }
+  if (Array.isArray(a.vorfahren) && a.vorfahren.includes(b.id)) return true;
+  if (Array.isArray(b.vorfahren) && b.vorfahren.includes(a.id)) return true;
+  return false;
+}
+
+/** Prüft ob Box `innen` vollständig innerhalb von `aussen` liegt. */
+function istEnthaltenIn(innen, aussen, toleranzPx = 1) {
+  return (
+    innen.x >= aussen.x - toleranzPx
+    && innen.y >= aussen.y - toleranzPx
+    && innen.x + innen.w <= aussen.x + aussen.w + toleranzPx
+    && innen.y + innen.h <= aussen.y + aussen.h + toleranzPx
+  );
+}
+
+/**
+ * Prüft Bounding-Boxes auf echte Geschwister-Überlagerungen (> `toleranzPx`).
+ * Eltern-Kind-Verschachtelungen (über `vorfahren`/`elPfad`, optional `ignoriereEnthalten`)
+ * werden ignoriert, sodass verschachtelte `.karte`-Container keine Fehlalarme erzeugen.
+ */
+export function pruefeBoundingBoxUeberlagerung(boxen = [], toleranzPx = 1, { ignoriereEnthalten = false } = {}) {
   const konflikte = [];
   for (let i = 0; i < boxen.length; i++) {
     for (let j = i + 1; j < boxen.length; j++) {
       const a = boxen[i];
       const b = boxen[j];
+      if (sindVerschachtelt(a, b)) continue;
+      if (ignoriereEnthalten && (istEnthaltenIn(a, b, toleranzPx) || istEnthaltenIn(b, a, toleranzPx))) continue;
       const ox = Math.min(a.x + a.w, b.x + b.w) - Math.max(a.x, b.x);
       const oy = Math.min(a.y + a.h, b.y + b.h) - Math.max(a.y, b.y);
       if (ox > toleranzPx && oy > toleranzPx) {

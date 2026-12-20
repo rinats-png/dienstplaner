@@ -7,6 +7,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { spawnSync } from "node:child_process";
 import { baueReferenzfirma, baueGrossbestandSzenario, pruefeReferenzfirma } from "../werkzeug/crystal15-v3-abnahme/referenzfirma-fixture.mjs";
+import { besetzung } from "../server/lib/engine/plan.mjs";
 import { istSchwarzerFrame, pruefeScreenshotGate, zaehleEchteTagesKoepfe } from "../werkzeug/crystal15-v3-abnahme/pre-screenshot-gate.mjs";
 import {
   baueTestPngBuffer,
@@ -50,6 +51,20 @@ describe("CRYSTAL-R7 V3-Prüfstand (ohne Chromium)", () => {
     const gb = baueGrossbestandSzenario({ anzahlPersonen: 500 });
     expect(gb.personen).toHaveLength(500);
     expect(gb.istGrossbestand).toBe(true);
+
+    // Echte CENTRIC-Engine-Probe: besetzung() muss am Stichtag exakt 19/21 (F:9/9, S:5/6, N:5/6) liefern!
+    const b = besetzung(f, f.stichtag);
+    expect(b.F.anzahl).toBe(9);
+    expect(b.F.soll).toBe(9);
+    expect(b.F.bedarfOffen).toBeUndefined();
+    expect(b.S.anzahl).toBe(5);
+    expect(b.S.soll).toBe(6);
+    expect(b.N.anzahl).toBe(5);
+    expect(b.N.soll).toBe(6);
+    expect(b.F.anzahl + b.S.anzahl + b.N.anzahl).toBe(19);
+    expect(b.F.soll + b.S.soll + b.N.soll).toBe(21);
+    expect(f.einheiten.every((e) => e.soll && e.soll.F === 3 && e.soll.S === 2 && e.soll.N === 2)).toBe(true);
+    expect(f.zyklus.tage).toHaveLength(21);
   });
 
   it("Pre-Screenshot-Gate lässt echte Positivfälle durch und schlägt bei Mängeln hart fehl", () => {
@@ -105,6 +120,16 @@ describe("CRYSTAL-R7 V3-Prüfstand (ohne Chromium)", () => {
     ]);
     expect(konflikte).toHaveLength(1);
     expect(konflikte[0].flaechePx2).toBe(625);
+
+    // Eltern-Kind-Verschachtelung (.karte um innere .karte) darf keinen Fehlalarm erzeugen
+    expect(pruefeBoundingBoxUeberlagerung([
+      { id: "k0", x: 0, y: 0, w: 800, h: 600, vorfahren: [] },
+      { id: "k1", x: 20, y: 20, w: 300, h: 200, vorfahren: ["k0"] },
+    ])).toHaveLength(0);
+    expect(pruefeBoundingBoxUeberlagerung([
+      { id: "p", x: 0, y: 0, w: 800, h: 600, elPfad: "0/1" },
+      { id: "c", x: 20, y: 20, w: 300, h: 200, elPfad: "0/1/2" },
+    ])).toHaveLength(0);
 
     const fl = berechneArbeitsflaeche({ width: 1440, height: 900 }, [{ art: "seite", w: 240 }, { art: "kopf", h: 60 }]);
     expect(fl.anteilPct).toBe(77.78);
