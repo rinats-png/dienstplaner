@@ -27,7 +27,7 @@ import { inklusivPaketEntfernen } from "../src/paketlogik.js";
 import { Preisgestaltung } from "../src/ansichten/preisgestaltung.jsx";
 import { aktionenBetreiber } from "../src/app/aktionen/betreiber.js";
 import { paketVon } from "../src/stufen.js";
-import { AKTUELLE_PREISVERSION } from "../server/lib/preise.mjs";
+import { AKTUELLE_PREISVERSION, PREISVERSION_1211 } from "../server/lib/preise.mjs";
 import { Sel } from "../src/ui/bausteine.jsx";
 
 function findeAlle(knoten, bed, out = []) {
@@ -145,7 +145,7 @@ describe("2. Preisgestaltung: Inklusivpaket (Enterprise)", () => {
     expect(html).not.toContain("Automatisch (teuerstes berechenbares Paket)");
   });
 
-  it("Enterprise ohne gebuchte Nicht-kern-Pakete zeigt nur die Automatik-Option", () => {
+  it("Enterprise ohne gebuchte Nicht-kern-Pakete zeigt 2 Plätze mit Automatik-Option", () => {
     const m = {
       id: "m-ent-0",
       name: "Enterprise Leer",
@@ -155,19 +155,20 @@ describe("2. Preisgestaltung: Inklusivpaket (Enterprise)", () => {
       preisgestaltung: {},
     };
     const html = renderToStaticMarkup(h(Preisgestaltung, { m, p: preisDummy, akt: { setzeGestaltung: () => {} } }));
-    expect(html).toContain("Inklusivpaket (Enterprise)");
+    expect(html).toContain("Inklusivpakete (Enterprise · 2 Plätze)");
     expect(html).toContain("Automatisch (teuerstes berechenbares Paket)");
     expect(html).toContain("Derzeit sind keine zusätzlichen Branchenpakete gebucht.");
 
     const baum = renderMitState(Preisgestaltung, { m, p: preisDummy, akt: { setzeGestaltung: () => {} } });
     const selects = findeAlle(baum, (el) => el.type === Sel);
-    expect(selects).toHaveLength(1);
+    expect(selects).toHaveLength(2);
     expect(selects[0].props.value).toBe("");
+    expect(selects[1].props.value).toBe("");
     const optionen = findeAlle(selects[0], (el) => el.type === "option");
     expect(optionen.map((o) => o.props.value)).toEqual([""]);
   });
 
-  it("Enterprise mit 2 gebuchten Paketen zeigt Optionen, aktuellen Wert via inklusivPaketVon und ruft setzeGestaltung", () => {
+  it("Enterprise mit 2 gebuchten Paketen zeigt 2 Plätze, Optionen mit Preis und ruft setzeGestaltung mit inklusivPakete", () => {
     const aufrufe = [];
     const akt = { setzeGestaltung: (id, k, v) => aufrufe.push({ id, k, v }) };
     const m = {
@@ -179,26 +180,45 @@ describe("2. Preisgestaltung: Inklusivpaket (Enterprise)", () => {
       preisgestaltung: { inklusivPaket: "industrie" },
     };
     const html = renderToStaticMarkup(h(Preisgestaltung, { m, p: preisDummy, akt }));
-    expect(html).toContain("Inklusivpaket (Enterprise)");
+    expect(html).toContain("Inklusivpakete (Enterprise · 2 Plätze)");
     expect(html).toContain(paketVon("pflege").name);
     expect(html).toContain(paketVon("industrie").name);
 
     const baum = renderMitState(Preisgestaltung, { m, p: preisDummy, akt });
-    const [sel] = findeAlle(baum, (el) => el.type === Sel);
-    expect(sel.props.value).toBe("industrie");
-    const optionen = findeAlle(sel, (el) => el.type === "option");
-    expect(optionen.map((o) => ({ value: o.props.value, text: o.props.children }))).toEqual([
-      { value: "", text: "Automatisch (teuerstes berechenbares Paket)" },
-      { value: "pflege", text: paketVon("pflege").name },
-      { value: "industrie", text: paketVon("industrie").name },
-    ]);
+    const selects = findeAlle(baum, (el) => el.type === Sel);
+    expect(selects).toHaveLength(2);
+    expect(selects[0].props.value).toBe("industrie");
+    expect(selects[1].props.value).toBe("");
+    const optionen1 = findeAlle(selects[0], (el) => el.type === "option");
+    expect(optionen1.map((o) => o.props.value)).toEqual(["", "pflege", "industrie"]);
+    expect(optionen1[1].props.children).toContain(paketVon("pflege").name);
+    expect(optionen1[2].props.children).toContain(paketVon("industrie").name);
 
-    sel.props.onChange({ target: { value: "pflege" } });
-    sel.props.onChange({ target: { value: "" } });
+    selects[0].props.onChange({ target: { value: "pflege" } });
+    selects[1].props.onChange({ target: { value: "pflege" } });
+    selects[0].props.onChange({ target: { value: "" } });
     expect(aufrufe).toEqual([
-      { id: "m-ent-2", k: "inklusivPaket", v: "pflege" },
-      { id: "m-ent-2", k: "inklusivPaket", v: null },
+      { id: "m-ent-2", k: "inklusivPakete", v: ["pflege"] },
+      { id: "m-ent-2", k: "inklusivPakete", v: ["industrie", "pflege"] },
+      { id: "m-ent-2", k: "inklusivPakete", v: null },
     ]);
+  });
+
+  it("Historische Preisversion 2026-12-11 zeigt weiterhin genau 1 Inklusivpaket-Platz", () => {
+    const m = {
+      id: "m-ent-1211",
+      name: "Enterprise Bestand",
+      tarif: "enterprise",
+      preisversion: PREISVERSION_1211,
+      pakete: ["kern", "pflege", "industrie"],
+      preisgestaltung: { inklusivPaket: "industrie" },
+    };
+    const html = renderToStaticMarkup(h(Preisgestaltung, { m, p: preisDummy, akt: { setzeGestaltung: () => {} } }));
+    expect(html).toContain("Inklusivpaket (Enterprise)");
+    const baum = renderMitState(Preisgestaltung, { m, p: preisDummy, akt: { setzeGestaltung: () => {} } });
+    const selects = findeAlle(baum, (el) => el.type === Sel);
+    expect(selects).toHaveLength(1);
+    expect(selects[0].props.value).toBe("industrie");
   });
 });
 

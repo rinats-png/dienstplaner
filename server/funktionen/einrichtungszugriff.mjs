@@ -47,9 +47,12 @@ import {
   tarifImMonat,
   preisRechnen,
   rabattEingaben,
-  inklusivPaketVon,
+  inklusivPaketeVon,
   tarifVon,
 } from "../lib/preise.mjs";
+import { PAKET_FREIGABEN, abrechnungsGrund, paketBuchbar, paketGekuendigtZum, pilotImZeitraum } from "../lib/paketstand.mjs";
+import { BRANCHENMODULE } from "../lib/branchenmodule.mjs";
+import { abrechnungsStichtag, personAktivAm, planerEingabenFuerTarif } from "../lib/planer-zaehlung.mjs";
 
 /** Harte Maximaldauer eines kundengenehmigten Einrichtungszugriffs: exakt 4 Stunden. */
 export const MAX_DAUER_MS = 4 * 3600_000;
@@ -683,7 +686,10 @@ export function konflikteErkennen(vorgang, mandant) {
  * Standorte sowie Schwellenwerte 100 / 500 MA.
  */
 export function preisAuswirkungBerechnen(vorgang, mandant, ms = jetztMs()) {
-  const monat = new Date(ms).toISOString().slice(0, 7);
+  const heute = new Date(ms).toISOString().slice(0, 10);
+  const monat = heute.slice(0, 7);
+  const stichtag = `${monat}-01`;
+  const personenStichtag = abrechnungsStichtag(monat, heute);
   const m = mandant && typeof mandant === "object" ? mandant : { tarif: "basis", personen: [], einheiten: [], standorte: [] };
   let versionId = AKTUELLE_PREISVERSION;
   try {
@@ -699,15 +705,30 @@ export function preisAuswirkungBerechnen(vorgang, mandant, ms = jetztMs()) {
   } catch {
     tarifAktuell = tarifVon(v, m.tarif) ? m.tarif : "basis";
   }
+  const tarifObj = tarifVon(v, tarifAktuell);
 
-  const bestehende = Array.isArray(m.personen) ? m.personen.filter((p) => p && p.status !== "inaktiv") : [];
+  const bestehende = Array.isArray(m.personen) ? m.personen.filter((p) => personAktivAm(p, personenStichtag)) : [];
   const aktiveEntwurf = (vorgang.personal || []).filter((p) => !p.ausgeschlossen);
   const entwurfRolle = (p) =>
     vorgang.rollenEntwurf && Object.hasOwn(vorgang.rollenEntwurf, p.key) ? vorgang.rollenEntwurf[p.key] : p.rolle;
 
-  const planerVorher = bestehende.filter((p) => p.rolle === "planer").length;
-  const planerNeu = aktiveEntwurf.filter((p) => entwurfRolle(p) === "planer").length;
-  const planerNachher = planerVorher + planerNeu;
+  const entwurfPersonen = aktiveEntwurf.map((p, i) => ({
+    ...p,
+    id: p.id || `__entwurf_${i}`,
+    rolle: entwurfRolle(p),
+    status: p.status ?? "aktiv",
+    ...((p.eintritt === "" || p.eintritt === null) && !p.eintrittUngueltig ? { eintritt: undefined } : {}),
+  }));
+  const mNachher = {
+    ...m,
+    personen: [...(Array.isArray(m.personen) ? m.personen : []), ...entwurfPersonen],
+  };
+
+  const planerEingabeVorher = planerEingabenFuerTarif(m, tarifObj, personenStichtag);
+  const planerEingabeNachher = planerEingabenFuerTarif(mNachher, tarifObj, personenStichtag);
+  const planerVorher = planerEingabeVorher.gezaehltePlaner;
+  const planerNachher = planerEingabeNachher.gezaehltePlaner;
+  const planerNeu = Math.max(0, planerNachher - planerVorher);
 
   const maVorher = bestehende.length;
   const maNeu = aktiveEntwurf.length;
@@ -738,27 +759,33 @@ export function preisAuswirkungBerechnen(vorgang, mandant, ms = jetztMs()) {
   const standortPersonenNachher = [...standortZaehlerNachher.values()].sort((a, b) => b - a);
   if (!standortPersonenNachher.length) standortPersonenNachher.push(0);
 
+  const pilot = pilotImZeitraum(m, stichtag);
   const pakete = Array.isArray(m.pakete)
-    ? m.pakete.filter((id) => typeof id === "string" && id !== "kern" && Object.hasOwn(v.pakete, id))
+    ? m.pakete.filter((id) => typeof id === "string" && id !== "kern" && Object.hasOwn(v.pakete, id) && !paketGekuendigtZum(m, id, stichtag))
     : [];
-  const inklusivPaket = inklusivPaketVon(m);
+  const berechenbar = (id) => !pilot && paketBuchbar(id, BRANCHENMODULE, PAKET_FREIGABEN) && abrechnungsGrund(m, id, stichtag, v.pakete[id]) !== null;
+  const inklusivPakete = inklusivPaketeVon(m);
   const rabatte = rabattEingaben(versionId, m, monat);
 
   const vorher = preisRechnen(versionId, {
     tarif: tarifAktuell,
-    planer: planerVorher,
+    planer: planerEingabeVorher.planer,
+    betriebsleiter: planerEingabeVorher.betriebsleiter,
     standortPersonen: standortPersonenVorher,
     pakete,
-    ...(inklusivPaket ? { inklusivPaket } : {}),
+    berechenbar,
+    ...(inklusivPakete !== null ? { inklusivPakete } : {}),
     ...rabatte,
   });
 
   const nachher = preisRechnen(versionId, {
     tarif: tarifAktuell,
-    planer: planerNachher,
+    planer: planerEingabeNachher.planer,
+    betriebsleiter: planerEingabeNachher.betriebsleiter,
     standortPersonen: standortPersonenNachher,
     pakete,
-    ...(inklusivPaket ? { inklusivPaket } : {}),
+    berechenbar,
+    ...(inklusivPakete !== null ? { inklusivPakete } : {}),
     ...rabatte,
   });
 
@@ -798,13 +825,18 @@ export function preisAuswirkungBerechnen(vorgang, mandant, ms = jetztMs()) {
     });
   }
 
-  const empfehlungRechnung = tarifEmpfehlung !== tarifAktuell
+  const empfehlungEingabe = tarifEmpfehlung !== tarifAktuell
+    ? planerEingabenFuerTarif(mNachher, tarifVon(v, tarifEmpfehlung), personenStichtag)
+    : null;
+  const empfehlungRechnung = empfehlungEingabe
     ? preisRechnen(versionId, {
         tarif: tarifEmpfehlung,
-        planer: planerNachher,
+        planer: empfehlungEingabe.planer,
+        betriebsleiter: empfehlungEingabe.betriebsleiter,
         standortPersonen: standortPersonenNachher,
         pakete,
-        ...(inklusivPaket ? { inklusivPaket } : {}),
+        berechenbar,
+        ...(inklusivPakete !== null ? { inklusivPakete } : {}),
         ...rabatte,
       })
     : null;

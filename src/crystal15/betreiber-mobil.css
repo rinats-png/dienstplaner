@@ -293,3 +293,22 @@
     background-color: var(--v4-flaeche);
   }
 }
+
+.c15-gk-inkl-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 260px), 1fr));
+  gap: 14px;
+  margin-top: 12px;
+}
+
+.c15-pg-zusammenfassung {
+  background: var(--v4-bg);
+  border: 1px solid var(--v4-line-soft);
+  border-radius: var(--v4-r-mittel);
+  padding: 14px;
+  display: grid;
+  gap: 8px;
+  font-size: 12.5px;
+  line-height: 1.5;
+  min-width: 0;
+}

@@ -172,7 +172,8 @@ export function preisgestaltungVertragFehler(m, alt) {
   if (neu("inklusivPakete")) {
     const ips = pg.inklusivPakete;
     const v = preisversion(preisversionFuer(m));
-    if (!Array.isArray(ips) || ips.some((ip) => typeof ip !== "string" || ip === "kern" || !Object.hasOwn(v.pakete, ip))) {
+    const maxPakete = Object.keys(v.pakete).length;
+    if (!Array.isArray(ips) || ips.length > maxPakete || ips.some((ip) => typeof ip !== "string" || ip === "kern" || !Object.hasOwn(v.pakete, ip))) {
       return `Inklusivpakete: Es müssen bekannte Branchenpakete (nicht „kern“) der Preisversion ${v.id} sein.`;
     }
   }

@@ -188,28 +188,42 @@ export function pfadMonatsplanPruefung(fixture) {
 /** Ganzzahl-Cent-Berechnung für bestätigte Tarifstruktur 2026-12-19. */
 function berechneZielEckwert20261219(szenario) {
   const { planer, standortPersonen, pakete } = szenario;
-  const wahl = passenderTarif(PREISVERSION_1219, { planer, standortPersonen });
-  if (wahl.individuellesAngebot) {
+  const SOLL_1219 = {
+    basis: { grundCent: 7900, planerInkl: 2, standorteInkl: 1, maxMa: 100, paketeInkl: 0, blInkl: 1 },
+    pro: { grundCent: 19900, planerInkl: 3, standorteInkl: 2, maxMa: 200, maxMaProStandort: 100, paketeInkl: 0, blInkl: 1 },
+    enterprise: { grundCent: 37900, planerInkl: 6, standorteInkl: 4, maxMa: 500, paketeInkl: 2, blInkl: 1 },
+  };
+  const PAKET_CENT_1219 = { sicherheit: 7900, pflege: 3900, klinik: 12900, industrie: 5900 };
+  const gesamtMa = standortPersonen.reduce((a, b) => a + b, 0);
+  const maxJeSt = standortPersonen.length ? Math.max(...standortPersonen) : 0;
+  let tarifId = null;
+  if (planer < 16 && standortPersonen.length <= 4 && gesamtMa <= 500) {
+    if (standortPersonen.length <= 1 && gesamtMa <= 100) tarifId = "basis";
+    else if (standortPersonen.length <= 2 && gesamtMa <= 200 && (standortPersonen.length < 2 || maxJeSt <= 100)) tarifId = "pro";
+    else tarifId = "enterprise";
+  }
+  if (!tarifId) {
     return { tarif: "grosskunde_anfrage", gesamt_cent: null, grund_cent: null, inklusiv_pakete: null };
   }
-  const ref = preisRechnen(PREISVERSION_1219, {
-    tarif: wahl.tarif,
-    planer,
-    standortPersonen,
-    pakete,
-    inklusivPakete: pakete.includes("klinik") && wahl.tarif === "enterprise" ? ["klinik", "sicherheit"] : undefined,
-    stichtag: "2026-12-19",
-  });
-  const inklusivZahl = wahl.tarif === "enterprise" ? 2 : 0;
-  const abgedeckt = ref.posten.filter((p) => p.art === "paket" && p.status === "inklusive").length;
+  const s = SOLL_1219[tarifId];
+  const zusatzPlanerCent = Math.max(0, planer - s.planerInkl) * 2500;
+  const ohnePflegeBeiKlinik = pakete.includes("klinik") ? pakete.filter((p) => p !== "pflege") : [...pakete];
+  const sortiert = [...new Set(ohnePflegeBeiKlinik)].sort((a, b) => PAKET_CENT_1219[b] - PAKET_CENT_1219[a]);
+  const wunsch = pakete.includes("klinik") && tarifId === "enterprise" ? ["klinik", "sicherheit"].filter((id) => sortiert.includes(id)) : [];
+  const reihe = [...wunsch, ...sortiert.filter((id) => !wunsch.includes(id))];
+  const freieIds = new Set(reihe.slice(0, s.paketeInkl));
+  const paketeAbgedeckt = pakete.filter((id) =>
+    freieIds.has(id) || (id === "pflege" && pakete.includes("klinik") && freieIds.has("klinik"))
+  ).length;
+  const paketCent = reihe.slice(s.paketeInkl).reduce((sum, id) => sum + PAKET_CENT_1219[id], 0);
   return {
-    tarif: ref.tarif,
-    gesamt_cent: Math.round(ref.gesamt * 100),
-    grund_cent: Math.round((ref.posten.find((p) => p.art === "grund")?.betrag ?? ref.gesamt) * 100),
-    planer_inkl: ref.tarif === "enterprise" ? 6 : (ref.tarif === "pro" ? 4 : 2),
-    betriebsleiter_inkl: 1,
-    inklusiv_pakete: inklusivZahl,
-    pakete_abgedeckt: Math.min(inklusivZahl, abgedeckt > 0 ? Math.min(2, pakete.length) : 0),
+    tarif: tarifId,
+    gesamt_cent: s.grundCent + zusatzPlanerCent + paketCent,
+    grund_cent: s.grundCent,
+    planer_inkl: s.planerInkl,
+    betriebsleiter_inkl: s.blInkl,
+    inklusiv_pakete: s.paketeInkl,
+    pakete_abgedeckt: paketeAbgedeckt,
   };
 }
 

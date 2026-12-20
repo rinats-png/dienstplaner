@@ -232,7 +232,9 @@ const NEUBASIS_SHA256 = {
   "src/rechtstexte.jsx": "b3d998ea54fa17b968fc5bd3de5def23c0a65a92a41459db60d237af0cad5780",
   "src/verlustweg.jsx": "ecd2a9f16d57deca5e25b86e0106a98b16a20e29dc2677d4a2b4bc4732017998",
   /* Pin-Neubasierung 2026-12-20 (CRYSTAL-R8 R2a, R5): main.jsx Preisansicht 2026-12-19 (Tarifgrenzen/Standortbeschreibung aus preise.mjs, keine neuen Inline-Stile/Form-Literale). */
-  "src/main.jsx": "8e7f8830a9678605ba85de42b2b97b2f2cf51e1f8008424bc5320d0d8769968f",
+  /* Pin-Neubasierung 2026-12-20 (PR #757, P0-ABRECHNUNG-01): src/main.jsx:377 übergibt a.stufe.paketeFrei an leistungenAnzeige(...)
+     (0 neue Form-/Farbliterale, 0 neue Inline-Stile, Zeilenzahl und Attributliste unverändert). 8e7f8830… → 551264e2…. */
+  "src/main.jsx": "551264e2a627bb09202d293c6b0aba25d973e67827498e983a7c953aaf03ca08",
   /* Pin-Neubasierung 2026-12-11 (Nr. 47, geführte 2FA-Einrichtung): betreiber-2fa.jsx bindet die Bausteine aus src/komponenten/faktor-assistent.jsx ein
      (Einführung, QR-Code, Fehlerhilfe, Verwahrung der Wiederherstellungscodes, Abschluss) — in den zwei Dateien der Zeile nur Logik und
      Einbindung, keine Form-/Farbwerte, keine neuen Inline-Stile (Zahl 335 oben: −2), Radiusstufen unverändert. Die Bausteine selbst liegen

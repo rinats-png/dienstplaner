@@ -81,6 +81,15 @@ const RECHNER = {
 };
 
 const RECHTSSEITEN = ["impressum.html", "datenschutz.html", "agb.html", "barrierefreiheit.html"];
+/* Q3 D-02: SHA-256 des reinen Rechtstextkörpers (Basis e70b56474) ohne das seitenweite <aside class="hinweis-band"> —
+   bleibt trotz Banner-Ergänzung byte-identisch zur historischen Fassung. */
+const RECHTS_TEXT_SHA_OHNE_BANNER = {
+  "impressum.html": "6c3a33e0de16f596960927601ecc9d72f7a10051707c24720ed4576049765627",
+  "datenschutz.html": "6c42166a9afe0d5ccebd762b1a72584bc201f55c0e34634f5eb4bc0b2f09af77",
+  "agb.html": "00b443b67af402e862d023f0904ec4ba322509b2d6f118433fb75764d7f96230",
+  "barrierefreiheit.html": "6297a1c4af8fa41bbecece2af20b46915ad16d5b9abb96f18fddb8a4ca885900",
+};
+const ohneHinweisBand = (html) => html.replace(/<aside\b[^>]*class="hinweis-band"[^>]*>[\s\S]*?<\/aside>/gi, "");
 /* Diese Seiten sind umgestaltet UND inhaltlich ergänzt (Beispielansichten, Wochenplan, Zyklusleiste); alle anderen behalten
    den sichtbaren Text Zeichen für Zeichen. */
 const ERGAENZT = ["index.html", "funktionen.html", "ueber-uns.html", "wissen-rotation.html"];
@@ -158,7 +167,9 @@ describe("website-crystal: SEO, Linkziele, Rechtstexte und Z5-Inhalt gleich wie 
         expect(seitenInventar(lesen(w, f)).textSha, `${f}: sichtbarer Text (Z5)`).toBe(erwartSha);
       }
       for (const f of RECHTSSEITEN) {
-        expect(seitenInventar(lesen(w, f)).textSha, `${f}: Rechtstext unverändert (Z5)`).toBe(Z5_TEXT_SHA[f]);
+        const html = lesen(w, f);
+        expect(seitenInventar(html).textSha, `${f}: Rechtstext unverändert (Z5)`).toBe(Z5_TEXT_SHA[f]);
+        expect(seitenInventar(ohneHinweisBand(html)).textSha, `${f}: Rechtstextkörper ohne hinweis-band unverändert (e70b56474)`).toBe(RECHTS_TEXT_SHA_OHNE_BANNER[f]);
       }
       /* Sitemap und Seitenzahl unverändert (demo.html ist noindex und nicht in sitemap.xml) */
       expect(readdirSync(w).filter((x) => x.endsWith(".html")).length).toBe(16);
@@ -304,7 +315,7 @@ describe("website-crystal: nur lokal, ohne Animation, Farben aus einer Tabelle",
       const hex = (v) => /^#[0-9a-f]{6}$/.test(v);
       expect(Object.keys(tok.h).sort(), "gleiche Schlüssel in Hell und Dunkel").toEqual(Object.keys(tok.d).sort());
       expect(tok.h.grund).toBe("#f0ece5");
-      expect(tok.h.akzent).toBe("#90432d");
+      expect(tok.h.akzent).toBe("#8f412b");
       for (const [t, n] of [["h", "hell"], ["d", "dunkel"]]) {
         const d = tok[t];
         for (const f of [d.flaeche, d.grund]) {
@@ -387,15 +398,65 @@ describe("website-crystal: Wächter (Zeitgeber, Speicher, Fokus, Lesefläche, er
       expect(css).toContain("@media (max-width:1023.98px){.horizont::after{background:var(--web-scrim-mobil)}}");
       expect(css).toContain("body:not(.start) .horizont::after{background:var(--web-scrim-unter)}");
       expect(css, "die Unterseiten dimmen das Bild nicht über opacity").not.toMatch(/body:not\(\.start\) \.horizont\{[^}]*opacity/);
-      /* Kein 90–95-%-Scrim mehr auf der normalen Ansicht, stattdessen Crystal-1.5-Transparenz (≤ 55 % Scrim) und opaker A11y-Rückfall. */
-      const alpha = (hex) => parseInt(hex.slice(7, 9), 16) / 255;
+      const parseRgba = (hex) => {
+        const h = hex.slice(1);
+        return { r: parseInt(h.slice(0, 2), 16), g: parseInt(h.slice(2, 4), 16), b: parseInt(h.slice(4, 6), 16),
+          a: h.length === 8 ? parseInt(h.slice(6, 8), 16) / 255 : 1 };
+      };
+      const ueber = (fg, bg) => {
+        const a = fg.a + bg.a * (1 - fg.a);
+        return { r: (fg.r * fg.a + bg.r * bg.a * (1 - fg.a)) / a,
+          g: (fg.g * fg.a + bg.g * bg.a * (1 - fg.a)) / a,
+          b: (fg.b * fg.a + bg.b * bg.a * (1 - fg.a)) / a, a };
+      };
+      const alsHex = (c) => "#" + [c.r, c.g, c.b].map((v) => Math.round(v).toString(16).padStart(2, "0")).join("");
+      const avgAlpha = (s) => {
+        const hs = s.match(/#[0-9a-f]{8}/g) ?? [];
+        expect(hs.length, `Hex8-Stützpunkte in ${s}`).toBeGreaterThanOrEqual(2);
+        return hs.reduce((sum, x) => sum + parseRgba(x).a, 0) / hs.length;
+      };
+      /* Crystal-1.5-Transparenz (25–55 % Scrim, abnehmend nach 0), mehrschichtiger Aurora-Grund, echte Glas-Differenzierung und WCAG 2.2 AA (>= 4,5:1). */
       for (const [t, n] of [["h", "hell"], ["d", "dunkel"]]) {
-        const s0 = tok[t]["web-scrim"].match(/#[0-9a-f]{8}/)[0];
-        expect(alpha(s0), `${n}: web-scrim Start-Alpha`).toBeLessThanOrEqual(0.55);
-        expect(alpha(tok[t]["web-scrim-mobil"]), `${n}: web-scrim-mobil`).toBeLessThanOrEqual(0.55);
-        expect(alpha(tok[t]["web-scrim-unter"]), `${n}: web-scrim-unter`).toBeLessThanOrEqual(0.55);
+        const d = tok[t];
+        expect(d.bild.match(/radial-gradient\(/g)?.length ?? 0, `${n}: Aurora radial-gradient-Schichten`).toBeGreaterThanOrEqual(4);
+        expect(d.bild, `${n}: Aurora Basis linear-gradient`).toContain("linear-gradient(");
+        expect(d["web-scrim"], `${n}: web-scrim waagrechter Verlauf`).toMatch(/^linear-gradient\(90deg,/);
+        const scrimStops = (d["web-scrim"].match(/#[0-9a-f]{8}/g) ?? []).map(parseRgba);
+        expect(scrimStops.length, `${n}: web-scrim Stützpunkte`).toBeGreaterThanOrEqual(3);
+        expect(scrimStops[0].a, `${n}: web-scrim Start-Alpha`).toBeGreaterThanOrEqual(0.25);
+        expect(scrimStops[0].a, `${n}: web-scrim Start-Alpha`).toBeLessThanOrEqual(0.55);
+        for (let i = 1; i < scrimStops.length; i += 1) {
+          expect(scrimStops[i].a, `${n}: web-scrim monoton abfallend (${i})`).toBeLessThan(scrimStops[i - 1].a);
+        }
+        expect(scrimStops.at(-1).a, `${n}: web-scrim endet transparent`).toBe(0);
+        const mobilScrim = parseRgba(d["web-scrim-mobil"]);
+        const unterScrim = parseRgba(d["web-scrim-unter"]);
+        expect(mobilScrim.a, `${n}: web-scrim-mobil Alpha`).toBeGreaterThanOrEqual(0.25);
+        expect(mobilScrim.a, `${n}: web-scrim-mobil Alpha`).toBeLessThanOrEqual(0.55);
+        expect(unterScrim.a, `${n}: web-scrim-unter Alpha`).toBeGreaterThanOrEqual(0.25);
+        expect(unterScrim.a, `${n}: web-scrim-unter Alpha`).toBeLessThanOrEqual(0.55);
+        const grund = parseRgba(d.grund);
+        const bildFlaechen = (d.bild.match(/#[0-9a-f]{6,8}/g) ?? []).map((h) => ueber(parseRgba(h), grund));
+        expect(bildFlaechen.length, `${n}: Bild-Stützpunkte`).toBeGreaterThanOrEqual(5);
+        for (const [sn, sc] of [["web-scrim", scrimStops[0]], ["web-scrim-mobil", mobilScrim], ["web-scrim-unter", unterScrim]]) {
+          for (const bf of bildFlaechen) {
+            const kGrund = alsHex(ueber(sc, bf));
+            expect(kontrast(d.text, kGrund), `${n}: text über ${sn}`).toBeGreaterThanOrEqual(4.5);
+            expect(kontrast(d["text-dim"], kGrund), `${n}: text-dim über ${sn}`).toBeGreaterThanOrEqual(4.5);
+          }
+        }
+        const aKarte = avgAlpha(d["web-glas-karte"]);
+        const aStark = avgAlpha(d["web-glas-stark"]);
+        const aKopf = avgAlpha(d["web-glas-kopf"]);
+        for (const [gn, ga] of [["web-glas-karte", aKarte], ["web-glas-stark", aStark], ["web-glas-kopf", aKopf]]) {
+          expect(ga, `${n}: ${gn} durchscheinend`).toBeGreaterThanOrEqual(0.2);
+          expect(ga, `${n}: ${gn} durchscheinend`).toBeLessThanOrEqual(0.75);
+        }
+        expect(aStark, `${n}: web-glas-stark dichter als web-glas-karte`).toBeGreaterThan(aKarte);
       }
       expect(css).toMatch(/@media \(prefers-reduced-transparency:reduce\)\{[\s\S]*\.horizont::after\{background:var\(--grund\)\}/);
+      expect(css).toMatch(/@media \(prefers-contrast:more\)\{[\s\S]*\.horizont\{display:none\}/);
+      expect(css).toMatch(/@media \(forced-colors:active\)\{[\s\S]*\.horizont\{display:none\}/);
     } finally { rmSync(w, { recursive: true, force: true }); }
   });
 

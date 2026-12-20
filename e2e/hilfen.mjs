@@ -136,9 +136,15 @@ export async function tourZu(page) {
   }
 }
 
+/** Wartet darauf, dass ein aktiver Startbildschirm endet; ist keiner vorhanden, sofort fertig; hängt er fest, harter Fehler. */
+export async function startbildAbwarten(page, timeout = 15000) {
+  await expect(page.locator('[aria-label="CENTRIC wird gestartet"]'), "Startbildschirm (CENTRIC wird gestartet) muss verschwinden")
+    .toHaveCount(0, { timeout });
+}
+
 /** Bis das Netz ruht (Laden, automatische Läufe nach der Anmeldung) und zwei Bilder gezeichnet sind. */
 async function ruhe(page) {
-  await page.locator('[aria-label="CENTRIC wird gestartet"]').waitFor({ state: "detached", timeout: 10000 }).catch(() => {});
+  await startbildAbwarten(page);
   await page.waitForLoadState("networkidle", { timeout: 15000 }).catch(() => {});
   await page.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))));
   await page.waitForTimeout(300);
@@ -155,7 +161,7 @@ export async function anmeldenMitCode(page, zugang) {
   await zugangEintragen(page.locator("input").first(), zugang, { timeout: 30000 });  // ohne Wert in Fehlertexten (echtserver.mjs)
   await page.getByRole("button", { name: /anmelden/i }).first().click();
   await page.waitForSelector(".m-tabs, .kopfleiste, .tc-kopf", { timeout: 30000 });
-  await page.locator('[aria-label="CENTRIC wird gestartet"]').waitFor({ state: "detached", timeout: 10000 }).catch(() => {});
+  await startbildAbwarten(page);
   await ruhe(page);
   await tourZu(page);
 }
@@ -165,7 +171,7 @@ export async function geheZu(page, name) {
   /* Die Zweige unten prüfen einmalig, was da ist. Ohne gerenderte Schale (nach einem Neuladen unter Last) fiele die Wahl
      auf den Seitenleisten-Zweig ohne Menütaste — der Eintrag existiert dann, bleibt aber unsichtbar. */
   await page.waitForSelector(".m-tabs, .kopfleiste, .tc-kopf", { timeout: 30000 });
-  await page.locator('[aria-label="CENTRIC wird gestartet"]').waitFor({ state: "detached", timeout: 10000 }).catch(() => {});
+  await startbildAbwarten(page);
   if (await page.locator(".m-tabs button:visible").count()) {
     /* Nach dem zugänglichen Namen, nicht nach dem Text: „Mein Plan“ steht als aria-label am Reiter (sichtbar „Plan“, d70f2496),
        am Reiter „Mehr“ kann die Zahl ungelesener Mitteilungen folgen („Mehr 2 ungelesen“). Verankert: genau dieser Name,

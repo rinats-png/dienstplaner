@@ -173,7 +173,9 @@ describe("P2027-W3: nachtTageImJahr & personTag Cache-Sicherheit", () => {
       expect(Number.isFinite(sollSum)).toBe(true);
       expect(Number.isFinite(istSum)).toBe(true);
       expect(Number.isFinite(ktoSum)).toBe(true);
-      expect(sha12({ s: Math.round(sollSum * 100), i: Math.round(istSum * 100), k: Math.round(ktoSum * 10) })).toMatch(/^[0-9a-f]{12}$/);
+      const summen = { s: Math.round(sollSum * 100), i: Math.round(istSum * 100), k: Math.round(ktoSum * 10) };
+      expect(summen).toEqual({ s: 92610830, i: 97590300, k: 419516 });
+      expect(sha12(summen)).toBe("41dc8fd766bf");
     });
   });
 });
@@ -238,6 +240,7 @@ describe("P2027-W3: Module posten & funktionsdienst (Index-Parität & Custom-Hoo
       kontimodelle: { an: true },
     };
     const bef = mitTagesdatum("2026-12-19", () => pruefen(m, "2026-12-10", "2026-12-10"));
-    expect(Array.isArray(bef)).toBe(true);
+    expect(bef.map((b) => b.art)).toEqual(["besetzung", "besetzung"]);
+    expect(bef.every((b) => b.datum === "2026-12-10")).toBe(true);
   });
 });
