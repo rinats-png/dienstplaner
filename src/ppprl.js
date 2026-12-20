@@ -107,10 +107,14 @@ export function richtwerte(bereich, art, datum, eigene) {
   const satz = satzAm(datum);
   const schluessel = `${bereich}|${art}`;
   const grund = satz && satz.werte[schluessel];
-  if (!grund && !eigene) return null;
-  const werte = { ...(grund || {}), ...((eigene && eigene[schluessel]) || {}) };
+  const eigenSatz = eigene && typeof eigene === "object" && !Array.isArray(eigene)
+    && Object.prototype.hasOwnProperty.call(eigene, schluessel)
+    && eigene[schluessel] && typeof eigene[schluessel] === "object" && !Array.isArray(eigene[schluessel])
+    ? eigene[schluessel] : null;
+  if (!grund && (!eigenSatz || !Object.keys(eigenSatz).length)) return null;
+  const werte = { ...(grund || {}), ...(eigenSatz || {}) };
   return { werte, fassung: satz ? satz.fassung : "eigene Vorgabe der Einrichtung",
-    eigen: !!(eigene && eigene[schluessel]) };
+    eigen: !!eigenSatz };
 }
 
 /**
@@ -139,21 +143,22 @@ export function pruefeWoche(lage) {
       text: `Für ${b.name} liegen keine Richtwerte vor. Sie müssen hinterlegt werden, `
         + "bevor sich etwas beurteilen lässt." };
 
-  if (patienten === null || patienten === undefined || patienten === ""
-      || !Number.isFinite(Number(patienten)))
+  const istZahlWert = (x) => (typeof x === "number" || (typeof x === "string" && x.trim() !== ""))
+    && Number.isFinite(Number(x));
+  if (!istZahlWert(patienten) || Number(patienten) < 0)
     return { urteil: "grau", grund: "keinePatientenzahl", bereich: b, richtwerte: rw,
       text: `${b.name}: Ohne die Zahl der Patientinnen und Patienten lässt sich die `
         + "Vorgabe nicht prüfen. Nicht bewertbar ist nicht dasselbe wie erfüllt." };
 
-  const pat = Number(patienten);
+  const pat = Number(patienten) || 0;
+  const minObj = minuten && typeof minuten === "object" && !Array.isArray(minuten) ? minuten : {};
   const zeilen = [];
   let erfasstIrgendwas = false;
 
   for (const g of BERUFSGRUPPEN) {
     const soll = Math.round((rw.werte[g.id] || 0) * pat);
-    const rohIst = minuten[g.id];
-    const erfasst = rohIst !== null && rohIst !== undefined && rohIst !== ""
-      && Number.isFinite(Number(rohIst));
+    const rohIst = minObj[g.id];
+    const erfasst = istZahlWert(rohIst);
     if (erfasst) erfasstIrgendwas = true;
     const ist = erfasst ? Number(rohIst) : null;
     const quote = soll > 0 && ist !== null ? ist / soll : null;

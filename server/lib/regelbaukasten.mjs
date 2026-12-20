@@ -112,7 +112,7 @@ export function zeitraum(fenster, stichtag) {
   const laenge = Number(fenster.laenge);
   switch (fenster.art) {
     case "rollierend": {
-      if (!(laenge >= 1)) throw new Error("Zeitraum: Länge fehlt.");
+      if (!Number.isInteger(laenge) || laenge < 1) throw new Error("Zeitraum: Länge fehlt.");
       if (fenster.einheit === "tage") return { von: addDays(stichtag, -(laenge - 1)), bis: stichtag };
       if (fenster.einheit === "wochen") return { von: addDays(stichtag, -(7 * laenge - 1)), bis: stichtag };
       if (fenster.einheit === "monate") return { von: addDays(addMonate(stichtag, -laenge), 1), bis: stichtag };
@@ -226,7 +226,7 @@ export function grenzregel(regelOderId, { wert, datum } = {}) {
   const nein = anwendung(r, datum);
   if (nein) return nein;
   const p = r.parameter || {};
-  const hat = (x) => x !== undefined && x !== null;
+  const hat = (x) => x !== undefined && x !== null && Number.isFinite(Number(x));
   /* Die Grenze trägt der Betrieb (`grenzeAus`, z. B. Höchstarbeitszeit Bereitschaft): ohne Eintrag keine Prüfung —
      nicht bewertbar, kein Fehler. Eine Regel ganz ohne Grenzangabe bleibt ein Aufbaufehler. */
   if (!hat(p.hoechstens) && !hat(p.mindestens) && p.grenzeAus) return offen(r, `Die Grenze (${p.grenzeAus}) ist vom Betrieb nicht eingetragen.`, null);
