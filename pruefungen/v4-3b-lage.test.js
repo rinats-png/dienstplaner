@@ -41,6 +41,9 @@ const SCHNITT = "Lage/Dashboard";
  *  Quadrat zum Kreis — das wäre Neugestaltung. Folgepaket V4-3d. */
 const AUSNAHMEN = { "src/ansichten/zeitachse.jsx": 1 };
 
+/** Neu seit der Basis des Schnitts (wie W107/v4-3b-zeit): nicht in Tabelle und Fixture; 0 Form-/Farbliterale. */
+const NEU_SEIT_BASIS = ["src/ansichten/automatisierung/AusfallketteLeitstand.jsx"];
+
 /** Feste Zuordnung je Stelle (Quelltextreihenfolge). alt = Radius vorher (px); kante = kleinere Kante, falls fest. */
 const LAGE_ZUORDNUNG = {
   "src/ansichten/ablauf.jsx": [{ wo: "Station im Ablaufdiagramm", alt: 16, stufe: "gross" },
@@ -88,7 +91,12 @@ describe("V4-3b Lage/Dashboard: Messung", () => {
 
   it("feste Tabelle: jede Stelle trägt genau die Stufe der Zuordnungsregel", async () => {
     const inv = await inventar();
-    const dateien = inv.eintraege.filter((x) => hauptansicht(x) === SCHNITT).map((x) => x.datei).sort();
+    const dateien = inv.eintraege.filter((x) => hauptansicht(x) === SCHNITT).map((x) => x.datei)
+      .filter((d) => !NEU_SEIT_BASIS.includes(d)).sort();
+    for (const d of NEU_SEIT_BASIS) {
+      const x = inv.eintraege.find((y) => y.datei === d);
+      expect([x.formLiterale, x.rgb + x.hex], `${d}: 0 Literale`).toEqual([0, 0]);
+    }
     expect(Object.keys(LAGE_ZUORDNUNG).sort()).toEqual(dateien);
     for (const [datei, stellen] of Object.entries(LAGE_ZUORDNUNG)) {
       for (const s of stellen) expect(regelStufe(s.alt, s.kante), `${datei}: ${s.wo} (${s.alt})`).toBe(s.stufe);

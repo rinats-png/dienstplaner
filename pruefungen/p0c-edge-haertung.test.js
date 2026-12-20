@@ -483,7 +483,7 @@ describe("P0-C Edge- & Sicherheits-Härtung (C-01..C-08, C-12)", () => {
     expect(sichtSv.map((k) => k.id)).toEqual([sE1.kette.id]);
     expect(sichtSv[0].rangliste.every((r) => imBereich(r.personId, DATUM))).toBe(true);
     expect(sichtSv[0].offeneAnfragen.every((oa) => imBereich(oa.personId, DATUM))).toBe(true);
-    expect(JSON.stringify(sichtSv[0]).toLowerCase()).not.toContain("k2");
+    expect(JSON.stringify(sichtSv[0]).toLowerCase()).not.toContain("k2"); // kollision-ok: feste Person-Kennung aus Fixture
 
     // 3. Steuerung: SV aus e1 darf e2 NICHT pausieren (403), e1 aber schon (200).
     const rFremd = await ketteSteuernAktion({ store: laden(), sitzung: sv, ketteId: sE2.kette.id, aktion: "pause", jetzt: JETZT });
@@ -650,7 +650,7 @@ describe("P0-C Edge- & Sicherheits-Härtung (C-01..C-08, C-12)", () => {
       fristBis: "2026-01-15T09:00:00.000Z", anfrageId: "a-w",
     });
     expect(w.nachricht.text).toContain("15.01. 10:00 Uhr");
-    expect(w.nachricht.text).not.toContain("UTC");
+    expect(w.nachricht.text).not.toContain("UTC"); // kollision-ok: feste Zeitzonenangabe, keine Zufalls-ID
 
     const ketteSommer = { id: "ak-s", datum: "2099-07-10", dienstId: "F", dringlichkeit: "normal", runden: [] };
     const s = baueNeutraleAnfrageMitteilung({
@@ -658,7 +658,7 @@ describe("P0-C Edge- & Sicherheits-Härtung (C-01..C-08, C-12)", () => {
       fristBis: "2099-07-10T09:00:00.000Z", anfrageId: "a-s",
     });
     expect(s.nachricht.text).toContain("10.07. 11:00 Uhr");
-    expect(s.nachricht.text).not.toContain("UTC");
+    expect(s.nachricht.text).not.toContain("UTC"); // kollision-ok: feste Zeitzonenangabe, keine Zufalls-ID
 
     // angebotZusagenInKette liefert zustellen (einsatzZugesagt an aktive Planung, nie an zusagende Person).
     const raum = await neuerRaum(basisBetrieb());

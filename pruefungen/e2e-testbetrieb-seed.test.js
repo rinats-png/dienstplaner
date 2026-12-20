@@ -46,7 +46,7 @@ function leererTestbetrieb(name = "ZZ-E2E-Probe") {
         mindest: { mo_do: 0, fr: 0, sa: 0, so: 0 }, mindestQual: {} })),
     personen: ROLLEN.map((rolle, i) => ({ id: `r${i}`, vorname: "ZZ-E2E", nachname: `Rolle ${rolle}`, rolle, bereich: rolle === "subplaner" ? "e1" : "ALLE", status: "aktiv",
       wochenstunden: 40, qualifikationen: [], zugehoerigkeit: [{ einheitId: "e1", ab: "2020-01-01" }] })),
-    abwesenheiten: [], abweichungen: {}, freigaben: {}, vorgaben: [], einstellungen: { planFreigabePflicht: true }, anfragen: [], protokoll: [],
+    abwesenheiten: [], abweichungen: {}, freigaben: {}, vorgaben: [], einstellungen: { planFreigabePflicht: true, ruhezeit: 11, maxFolge: 6, maxNachtFolge: 4 }, anfragen: [], protokoll: [],
   };
   return { version: 9, mandanten: [m] };
 }

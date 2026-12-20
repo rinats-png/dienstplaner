@@ -57,19 +57,20 @@ function phasenStand(phaseId, aktivPhase, eskaliert) {
 
 export function AusfallketteLeitstand({ sitz, akt }) {
   const m = sitz && sitz.mandant;
+  const mId = m && m.id;
   const darfSteuern = darf(sitz, "plan.edit.unit") || darf(sitz, "req.approve.unit");
   const [hinweis, setHinweis] = useState("");
   const [serverKetten, setServerKetten] = useState(null);
 
   const ladeStatus = useCallback(async () => {
-    if (!m || !darfSteuern || typeof fetch !== "function") return;
+    if (!mId || !darfSteuern || typeof fetch !== "function") return;
     try {
       const r = await fetch("/api/ausfallkette-status", { method: "GET", credentials: "same-origin", headers: sitzungsKopf() });
       if (!r.ok) return;
       const d = await r.json();
       if (d && d.ok === true && Array.isArray(d.ketten)) setServerKetten(d.ketten);
     } catch { /* dunkel / offline */ }
-  }, [m, darfSteuern]);
+  }, [mId, darfSteuern]);
 
   useEffect(() => { ladeStatus(); }, [ladeStatus]);
 
@@ -115,7 +116,7 @@ export function AusfallketteLeitstand({ sitz, akt }) {
           </p>
         </div>
         <Pill tone={ketten.length > 0 ? "warn" : "ok"} size="sm">
-          {ketten.length > 0 ? `◆ ${ketten.length} aktiv` : offeneAusschreibungen > 0 ? `◆ ${offeneAusschreibungen} offen` : "✓ Ruhig"}
+          {ketten.length > 0 ? `◆ ${ketten.length} aktiv` : offeneAusschreibungen > 0 ? `◆ ${offeneAusschreibungen} offen` : "● Ruhig"}
         </Pill>
       </div>
 
@@ -139,7 +140,7 @@ export function AusfallketteLeitstand({ sitz, akt }) {
                     <small>{k.statusText || zustandWert || "Automatische Prüfung läuft"}{k.frist || k.fristBis ? ` · Frist ${k.frist || k.fristBis}` : ""}</small>
                   </div>
                   <Pill tone={eskaliert ? "danger" : phase === "abgeschlossen" ? "ok" : "accent"} size="sm">
-                    {eskaliert ? "▲ Eskaliert" : phase === "abgeschlossen" ? "✓ Besetzt" : "◆ Läuft"}
+                    {eskaliert ? "▲ Eskaliert" : phase === "abgeschlossen" ? "● Besetzt" : "◆ Läuft"}
                   </Pill>
                 </div>
 

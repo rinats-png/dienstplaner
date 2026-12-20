@@ -92,8 +92,14 @@ describe("V4-3b Einstellungen/Verwaltung: Messung", () => {
   }, 60000);
 
   it("feste Tabelle: jede Stelle trägt genau die Stufe der Zuordnungsregel", async () => {
+    const NEU_SEIT_BASIS = ["src/ansichten/automatisierung/AutomatikEinstellungen.jsx"];
     const inv = await inventar();
-    const dateien = ohneNeuW107(SCHNITT, inv.eintraege.filter((x) => hauptansicht(x) === SCHNITT).map((x) => x.datei).sort());
+    const dateien = ohneNeuW107(SCHNITT, inv.eintraege.filter((x) => hauptansicht(x) === SCHNITT).map((x) => x.datei).sort())
+      .filter((d) => !NEU_SEIT_BASIS.includes(d));
+    for (const d of NEU_SEIT_BASIS) {
+      const x = inv.eintraege.find((y) => y.datei === d);
+      expect([x.formLiterale, x.rgb + x.hex], `${d}: 0 Literale`).toEqual([0, 0]);
+    }
     /* W107 (Koordinator 04.12.2026, Zuordnung nach dem ersten Navigationsweg; Nachtrag pruefungen/w107-nachtrag.mjs NEU_SEIT_BASIS_W107): ki-steuerung.jsx (Verwaltung › Einstellungen) und resturlaub-hinweise.jsx (Verwaltung › Betrieb) haben keine
        Basis (kein alter Wert); streng geprüft in befundeNeuW107. */
     expect(neuW107(SCHNITT)).toEqual(["src/ansichten/einladungen-stapel.jsx", "src/ansichten/entwurfsmodell-steuerung.jsx", "src/ansichten/ki-steuerung.jsx", "src/ansichten/resturlaub-hinweise.jsx"]);

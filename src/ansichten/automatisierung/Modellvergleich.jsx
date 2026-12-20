@@ -57,7 +57,7 @@ export function modellAusServerEintrag(k, m) {
       || stress.find((x) => x && Math.abs(Number(x.anteil) - anteil) < 0.001)
       || null;
     if (!eintrag || bes.status !== "gemessen") return { pct, ton: "neutral", label: "offen" };
-    if (eintrag.haltbar === true) return { pct, ton: "ok", label: "✓ stabil" };
+    if (eintrag.haltbar === true) return { pct, ton: "ok", label: "● stabil" };
     if (Number(eintrag.leereSchichten) > 0) return { pct, ton: "danger", label: "▲ Lücke" };
     return { pct, ton: "warn", label: "◆ eng" };
   });
@@ -87,6 +87,7 @@ export function modellAusServerEintrag(k, m) {
 
 export function Modellvergleich({ sitz, initialRangfolge = null }) {
   const m = sitz && sitz.mandant;
+  const mId = m && m.id;
   const editierbar = darf(sitz, "pattern.edit") || darf(sitz, "org.edit");
   const [vorschauId, setVorschauId] = useState(null);
   const [serverVorschau, setServerVorschau] = useState(null);
@@ -98,13 +99,13 @@ export function Modellvergleich({ sitz, initialRangfolge = null }) {
 
   useEffect(() => {
     if (Array.isArray(initialRangfolge)) return;
-    if (!m || !m.id || typeof fetch !== "function") return;
+    if (!mId || typeof fetch !== "function") return;
     let aktiv = true;
     fetch("/api/dienstmodell/vergleichen", {
       method: "POST",
       credentials: "same-origin",
       headers: sitzungsKopf(),
-      body: JSON.stringify({ mandantId: m.id }),
+      body: JSON.stringify({ mandantId: mId }),
     })
       .then((r) => (r.ok ? r.json() : null))
       .then((d) => {
@@ -120,7 +121,7 @@ export function Modellvergleich({ sitz, initialRangfolge = null }) {
         if (aktiv) setLadeFehler("Serververgleich derzeit nicht erreichbar — keine Schätzwerte angezeigt.");
       });
     return () => { aktiv = false; };
-  }, [m, initialRangfolge]);
+  }, [mId, initialRangfolge]);
 
   const modelle = useMemo(() => {
     if (!m || !Array.isArray(serverRangfolge)) return [];
@@ -207,7 +208,7 @@ export function Modellvergleich({ sitz, initialRangfolge = null }) {
                 <p className="p0-unter">{item.erklaerung}</p>
               </div>
               <Pill tone={item.status === "empfohlen" ? "ok" : item.status === "nicht_ohne_ausnahme_zulaessig" ? "danger" : "warn"} size="sm">
-                <span aria-hidden="true">{item.status === "empfohlen" ? "✓ " : item.status === "nicht_ohne_ausnahme_zulaessig" ? "▲ " : "◆ "}</span>
+                <span aria-hidden="true">{item.status === "empfohlen" ? "● " : item.status === "nicht_ohne_ausnahme_zulaessig" ? "▲ " : "◆ "}</span>
                 {item.gesamtScore !== null ? `${item.gesamtScore} Pkt.` : item.statusLabel}
               </Pill>
             </div>

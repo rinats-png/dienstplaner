@@ -11,7 +11,7 @@ import { reifePunkteFuerAnzeige, reifeUrteilMitKonfig, sprungAusfuehren } from "
 import "../../crystal15/automatisierung-ui.css";
 
 const TONE = {
-  bereit: { tone: "ok", zeichen: "✓", text: "Planungsbereit" },
+  bereit: { tone: "ok", zeichen: "●", text: "Planungsbereit" },
   bereit_mit_hinweisen: { tone: "warn", zeichen: "◆", text: "Bereit mit Hinweisen" },
   nicht_bereit: { tone: "danger", zeichen: "▲", text: "Noch nicht bereit" },
 };
@@ -33,20 +33,21 @@ function modusText(modus) {
 
 export function PlanungsreifeKarte({ sitz, ym, gehZu, nurBeiLuecken = false }) {
   const m = sitz && sitz.mandant;
+  const mId = m && m.id;
   const darfSehen = darf(sitz, "plan.view.unit") || darf(sitz, "org.edit");
   const monat = ym || heuteTag().slice(0, 7);
   const [autoStatus, setAutoStatus] = useState(null);
   const [autoMeldung, setAutoMeldung] = useState("");
 
   useEffect(() => {
-    if (!m || !darfSehen || typeof fetch !== "function") return;
+    if (!mId || !darfSehen || typeof fetch !== "function") return;
     let aktiv = true;
     fetch(`/api/planer-auto-status?ym=${encodeURIComponent(monat)}`, { method: "GET", credentials: "same-origin", headers: sitzungsKopf() })
       .then((r) => (r.ok ? r.json() : null))
       .then((d) => { if (aktiv && d && d.ok === true) setAutoStatus(d); })
       .catch(() => {});
     return () => { aktiv = false; };
-  }, [m, monat, darfSehen]);
+  }, [mId, monat, darfSehen]);
 
   const ausloesen = async () => {
     try {

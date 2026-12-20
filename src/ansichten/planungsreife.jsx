@@ -21,7 +21,7 @@ export function reifeFuerMonat(m, ym, heute) {
 const URTEIL = {
   nicht_bereit: { text: "nicht bereit", zeichen: "▲", farbe: () => C.danger },
   bereit_mit_hinweisen: { text: "bereit, mit Hinweisen", zeichen: "◆", farbe: () => C.warn },
-  bereit: { text: "bereit", zeichen: "✓", farbe: () => C.ok },
+  bereit: { text: "bereit", zeichen: "●", farbe: () => C.ok },
 };
 
 const MAX_NAMEN = 8;

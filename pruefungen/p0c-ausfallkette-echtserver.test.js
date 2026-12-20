@@ -1,3 +1,4 @@
+// zeit-ok: Echter server.mjs-Prozess mit realem Polling-Timeout (warteAuf) und Fälligkeitszeitstempel
 /* ==========================================================================
    P0-2 — Echtserver-Verhaltensnachweis P0-C Ausfallkette auf qa-referenz-75
 
