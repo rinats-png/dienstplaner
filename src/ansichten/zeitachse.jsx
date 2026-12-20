@@ -286,7 +286,7 @@ export function Zeitachse({ sitz, oeffneTag, akt }) {
       {modus !== "woche" && <div style={{ display: "flex", gap: 20, flexWrap: "wrap", marginTop: 18 }}>
         {m.dienstarten.map((d) => (
           <div key={d.id} style={{ display: "flex", alignItems: "center", gap: 9 }}>
-            <span style={{ width: 14, height: 14, borderRadius: 5, background: `${d.farbe}2A`,
+            <span style={{ width: 14, height: 14, borderRadius: "var(--v4-r-klein)", background: `${d.farbe}2A`,
               borderLeft: `3px solid ${d.farbe}` }} />
             <span style={{ fontSize: 13, color: C.dim, ...NUM }}>{d.name} · {zeitText(d)}</span>
           </div>))}

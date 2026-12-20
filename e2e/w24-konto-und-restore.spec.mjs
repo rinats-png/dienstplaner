@@ -514,6 +514,12 @@ for (const [label, viewport] of [["Desktop", DESKTOP], ["Mobil", MOBIL]]) {
     const ctx = await browser.newContext({ viewport });
     const page = await ctx.newPage();
     const fehler = fehlerSammler(page);
+    await page.route("**/api/bestand", async (route) => {
+      if (route.request().method() !== "GET") return route.continue();
+      const res = await route.fetch();
+      const json = await res.json();
+      await route.fulfill({ response: res, json: { ...json, selbstbuchung: true } });
+    });
     await anmelden(page, "l1");
 
     // 1) Echter Server bleibt dunkel (404)

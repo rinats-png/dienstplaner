@@ -95,7 +95,7 @@ export const ABLAUF = [
    C wird beim Umschalten des Erscheinungsbildes ausgetauscht, und ein beim
    Laden eingefrorener Ton bliebe hell. */
 export const ROLLE_FARBE = {
-  get leitung() { return C.accentDeep; }, get planer() { return C.violet; },
+  get leitung() { return C.accentDeep; }, get planer() { return "var(--v4-info)"; },
   get subplaner() { return C.accent; }, get alle() { return C.ok; } };
 export const ROLLE_KURZ = { leitung: "Organisationsleitung", planer: "Planung", subplaner: "Schichtverantwortung", alle: "Alle Beteiligten" };
 
@@ -369,7 +369,7 @@ export function Ablaufansicht({ sitz, akt, gehZu }) {
                 background: st.ok ? C.ok : C.line, color: st.ok ? C.aufAkzent : C.dimmer }}>
                 {st.ok ? <Icon n="haken" size={13} strokeWidth={2.4} /> : i + 1}</span>
               <span style={{ fontSize: 16, fontWeight: 650, letterSpacing: "-.015em" }}>{st.titel}</span>
-              <Pill size="sm" style={{ background: `${ROLLE_FARBE[st.rolle]}18`, color: ROLLE_FARBE[st.rolle] }}>
+              <Pill size="sm" style={{ background: st.rolle === "planer" ? "var(--v4-info-light)" : `${ROLLE_FARBE[st.rolle]}18`, color: ROLLE_FARBE[st.rolle] }}>
                 {ROLLE_KURZ[st.rolle]}</Pill>
               {st.mein && <Pill size="sm" tone="accent">dein Bereich</Pill>}
               <span style={{ marginLeft: "auto", fontSize: 12.5, color: st.ok ? C.ok : C.dimmer, ...NUM }}>

@@ -509,6 +509,12 @@ for (const profil of PROFILE) {
       const fehlerPage = await fehlerCtx.newPage();
       const pruefeLadeFehler = fehlerUeberwachen(fehlerPage, `Ladefehler ${profil.id}`, { erlaubeSimulierteFehler: true });
       let sbGetStatus = 409;
+      await fehlerPage.route("**/api/bestand", async (route) => {
+        if (route.request().method() !== "GET") return route.continue();
+        const res = await route.fetch();
+        const json = await res.json();
+        await route.fulfill({ response: res, json: { ...json, vertragsunterlagen: true, selbstbuchung: true } });
+      });
       await fehlerPage.route("**/api/vertragsunterlagen", async (route) => {
         await route.fulfill({
           status: 503,
@@ -605,6 +611,12 @@ for (const profil of PROFILE) {
         historie: [],
       };
 
+      await ltPage.route("**/api/bestand", async (route) => {
+        if (route.request().method() !== "GET") return route.continue();
+        const res = await route.fetch();
+        const json = await res.json();
+        await route.fulfill({ response: res, json: { ...json, vertragsunterlagen: true, selbstbuchung: true } });
+      });
       await ltPage.route("**/api/vertragsunterlagen", async (route) => {
         if (route.request().method() === "POST") {
           const body = JSON.parse(route.request().postData() || "{}");

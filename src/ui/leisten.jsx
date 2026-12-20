@@ -92,13 +92,14 @@ export function Sprung({ vorher, nachher, differenz, ton = "neutral", einheit, g
 /* Die Pille selbst steht in gestalt/bausteine.jsx; hier der bisherige Name. */
 export function Zelle({ da, abw, size = 28, blass }) {
   if (abw) { const m = abwArt(abw.art);
-    return <div title={m.label}  style={{ width: size, height: size, borderRadius: Math.round(size * .3),
+    return <div role="img" aria-label={m.label} title={m.label} style={{ width: size, height: size, borderRadius: Math.round(size * .3),
       display: "flex", alignItems: "center", justifyContent: "center", border: `1.5px dashed ${m.farbe}88`,
       color: lesbar(m.farbe), fontSize: size < 24 ? 10 : 12, fontWeight: 700, ...NUM }}>{m.kurz}</div>; }
-  if (!da) return <div style={{ width: size, height: size, borderRadius: Math.round(size * .3),
+  if (!da) return <div role="img" aria-label="Kein Dienst" style={{ width: size, height: size, borderRadius: Math.round(size * .3),
     background: "var(--v4-flaeche-still)", display: "flex", alignItems: "center", justifyContent: "center",
     color: C.dimmer, fontSize: 13 }}>·</div>;
-  return <div title={`${da.name} ${zeitText(da)}`} 
+  const label = `${da.name} ${zeitText(da)}`;
+  return <div role="img" aria-label={label} title={label}
     style={{ width: size, height: size, borderRadius: Math.round(size * .3), display: "flex", alignItems: "center",
       justifyContent: "center", background: blass ? `${da.farbe}18` : `${da.farbe}22`, color: lesbar(da.farbe, 5.4),
       fontSize: size < 24 ? 10 : 12, fontWeight: 700, ...NUM }}>{da.kurz}</div>;

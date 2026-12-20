@@ -913,7 +913,7 @@ function Einstieg() {
           {demos === null ? (
             <div className="v4-karte" style={{ ...GLAS_KARTE, padding: 28 }} aria-busy="true">
               {[0, 1, 2].map((i) => (
-                <div key={i} style={{ height: 15, borderRadius: 6, background: C.bg, marginBottom: 12,
+                <div key={i} style={{ height: 15, borderRadius: "var(--v4-r-klein)", background: C.bg, marginBottom: 12,
                   width: `${92 - i * 16}%` }} />))}
             </div>
           ) : demos.length > 0 && !mitCode ? (<>

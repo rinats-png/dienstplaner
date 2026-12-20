@@ -33,6 +33,7 @@ import { ohneKleinkram1213 } from "./kleinkram-1213-nachtrag.mjs";   // 13.12.: 
 import { ohnePerf1212 } from "./perf-1212-nachtrag.mjs";   // Themenwechsel „Prüfung“: Übergänge und Befundzeilen, Kommentar dort
 import { ohneW110Kopfband } from "./w110-nachtrag.mjs";   // W110 Kopfband (Koordinator 04.12.): gestalt/stil.js +12 Zeilen, Kommentar dort
 import { ohneW136Lasttext } from "./w136-nachtrag.mjs";   // W136 c′ (Koordinator 05.12.): mobil.jsx Lasttext, 3 Stellen, Kommentar dort
+import { ohneWCrystalB } from "./w-crystal-b-nachtrag.mjs";   // W-CRYSTAL-B: CR12-148 (mobil.jsx C.violet -> var(--v4-nacht))
 import { ohneW161Entwurf } from "./w161-nachtrag.mjs";   // W161 (Koordinator 05.12., zu W160 B2): mobil.jsx Monatskachel „noch nicht veröffentlicht“, 1 Stelle, Kommentar dort
 import { ohneW162NurFrei } from "./w162-nachtrag.mjs";   // W162 (Koordinator 05.12., Folge aus W161): mobil.jsx Liste „Nur frei“ ohne Absturz, 3 Stellen, Kommentar dort
 import { ohneW164Texte } from "./w164-nachtrag.mjs";   // W164 (Koordinator 05.12., Opus-Befunde zu W162): mobil.jsx leere Liste bei Entwurf, „nicht beschäftigt“, 4 Stellen, Kommentar dort
@@ -526,7 +527,7 @@ function rueckgerechnetMobil() {
     if (heutig.split(neu).length !== 2) throw new Error("Nachtrag Bedienung nicht genau einmal: " + neu.slice(0, 60));
     heutig = heutig.replace(neu, () => alt);
   }
-  let roh = ohneW136Lasttext(MOBIL, ohneW161Entwurf(MOBIL, ohneW162NurFrei(MOBIL, ohneW164Texte(MOBIL, ohneW168Leertext(MOBIL, ohneWp19Gd(MOBIL, heutig))))));   // W168, W164, W162, W161, dann W136 c′ (jüngste Änderungen zuerst zurückgenommen)
+  let roh = ohneW136Lasttext(MOBIL, ohneW161Entwurf(MOBIL, ohneW162NurFrei(MOBIL, ohneW164Texte(MOBIL, ohneW168Leertext(MOBIL, ohneWp19Gd(MOBIL, ohneWCrystalB(MOBIL, heutig)))))));   // W-CRYSTAL-B, W168, W164, W162, W161, dann W136 c′ (jüngste Änderungen zuerst zurückgenommen)
   for (const [neu, alt] of [...NACHTRAG_W38_HEUTE, ...NACHTRAG_W38_PLAN]) {
     if (roh.split(neu).length !== 2) throw new Error("Nachtrag W38 nicht genau einmal: " + neu.slice(0, 60));
     roh = roh.replace(neu, () => alt);

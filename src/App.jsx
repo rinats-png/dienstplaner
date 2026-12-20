@@ -1858,7 +1858,7 @@ function AppInnen() {
       <div style={{ flex: 1, padding: "28px 32px" }}>
         <div className="pulsiert" style={{ width: 220, height: 34, borderRadius: "var(--v4-r-klein)",
           background: C.flaecheStill, marginBottom: 12 }} />
-        <div className="pulsiert" style={{ width: 320, height: 16, borderRadius: 6,
+        <div className="pulsiert" style={{ width: 320, height: 16, borderRadius: "var(--v4-r-klein)",
           background: C.flaecheStill, marginBottom: 30 }} />
         <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(160px, 1fr))",
           gap: 12, marginBottom: 26 }}>
@@ -1925,7 +1925,7 @@ function AppInnen() {
     {/* WP-21: Die Live-Region steht immer im Dokument, nur der Text kommt dazu; so liest Vorlesesoftware auch die
         Absage eines Stempels („Stempel abgelehnt: …“) vor. Eine erst mit dem Text entstehende Region wird oft überhört. */}
     <div role="status" aria-live="polite">
-      {hinweis && <div style={{ position: "fixed", bottom: 104, left: "50%", transform: "translateX(-50%)",
+      {hinweis && <div className="toast-hinweis" style={{ position: "fixed", bottom: "calc(104px + env(safe-area-inset-bottom))", left: "50%", transform: "translateX(-50%)",
         zIndex: 90, background: C.accentDeep, color: C.aufAkzent, padding: "12px 20px", borderRadius: "var(--v4-r-pille)",
         fontSize: 14, boxShadow: "var(--schatten-toast)", maxWidth: "90vw", textAlign: "center",
         /* WP-21: im Querformat liegt der Streifen über Schaltflächen eines Blattes (gemessen: „Schließen“ der Krankmeldung bei 390 und 430 px Höhe); er nimmt keine Eingaben an. */

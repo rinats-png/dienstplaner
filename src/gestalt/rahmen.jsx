@@ -43,12 +43,31 @@ const Zeile = ({ titel, text, children }) => (
     {children}
   </div>);
 
-const Umschalter = ({ wert, onWahl, optionen, label }) => (
-  <div className="seg" role="tablist" aria-label={label} style={{ display: "flex", width: "100%" }}>
-    {optionen.map(([id, text]) => (
-      <button key={id} type="button" role="tab" aria-selected={wert === id} className={wert === id ? "on" : ""}
-        onClick={() => onWahl(id)} style={{ flex: 1 }}>{text}</button>))}
-  </div>);
+const Umschalter = ({ wert, onWahl, optionen, label }) => {
+  const taste = (e, idx) => {
+    if (!optionen.length) return;
+    let ziel = null;
+    if (e.key === "ArrowRight") ziel = (idx + 1) % optionen.length;
+    else if (e.key === "ArrowLeft") ziel = (idx - 1 + optionen.length) % optionen.length;
+    else if (e.key === "Home") ziel = 0;
+    else if (e.key === "End") ziel = optionen.length - 1;
+    if (ziel === null) return;
+    e.preventDefault();
+    onWahl(optionen[ziel][0]);
+    const k = e.currentTarget.parentElement?.querySelectorAll('[role="radio"]')[ziel];
+    if (k && typeof k.focus === "function") k.focus();
+  };
+  return (
+    <div className="seg" role="radiogroup" aria-label={label} style={{ display: "flex", width: "100%" }}>
+      {optionen.map(([id, text], idx) => {
+        const aktiv = wert === id;
+        return (
+          <button key={id} type="button" role="radio" aria-checked={aktiv} tabIndex={aktiv ? 0 : -1}
+            className={aktiv ? "on" : ""} onKeyDown={(e) => taste(e, idx)}
+            onClick={() => onWahl(id)} style={{ flex: 1 }}>{text}</button>);
+      })}
+    </div>);
+};
 
 const Schalt = ({ an, onWahl, label }) => (
   <button type="button" className={`schalter${an ? " on" : ""}`} role="switch" aria-checked={!!an}

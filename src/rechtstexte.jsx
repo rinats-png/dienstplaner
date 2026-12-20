@@ -103,7 +103,7 @@ function inline(roh, schluessel) {
     if (treffer[1]) teile.push(<strong key={k} style={{ fontWeight: 640 }}>{treffer[1]}</strong>);
     else if (treffer[2]) teile.push(
       <code key={k} style={{ fontFamily: "ui-monospace, monospace", fontSize: "0.92em",
-        background: C.flaecheStill, padding: "1px 5px", borderRadius: 4 }}>{treffer[2]}</code>);
+        background: C.flaecheStill, padding: "1px 5px", borderRadius: "var(--v4-r-klein)" }}>{treffer[2]}</code>);
     else teile.push(<em key={k}>{treffer[3]}</em>);
     rest = rest.slice(treffer.index + treffer[0].length);
   }

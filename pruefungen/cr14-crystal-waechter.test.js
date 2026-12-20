@@ -14,8 +14,7 @@
       website/assets/marke/ sowie public/icon.svg === centric15-icon.svg.
    3. Schrift-Vorrang Geist vor Instrument Sans in den Kern-App-/Druckdateien.
       Bekannte, bewusst nicht hier geänderte Ausnahmen stehen in
-      SCHRIFT_AUSNAHMEN (src/startbild.jsx: FB7-02 / d680e4526;
-      src/pruefung.jsx:56: interne Selbsttest-Kopie).
+      SCHRIFT_AUSNAHMEN (src/pruefung.jsx:56: interne Selbsttest-Kopie).
    4. Keine undefinierten --v4-violet*-Tokens in src/.
    5. Wirkbedingung hasC15Icons: Sobald mindestens eine public/icon-c15-*.png
       vorliegt (ab CR-13-FIX / PR #762), sind 0 icon-v4--Referenzen in
@@ -69,7 +68,6 @@ export const ALT_PETROL_ALLOWLIST = Object.freeze({
 
 /** Dokumentierte, bewusst nicht in Guard 3 blockierte Alt-Schriftstellen. */
 export const SCHRIFT_AUSNAHMEN = Object.freeze({
-  "src/startbild.jsx": "Startbild wird separat in FB7-02 (d680e4526) auf Geist umgestellt.",
   "src/pruefung.jsx": "Zeile 56 (const FONT = \"'Instrument Sans', ...\"): interne Selbsttest-Kopie (nur über selbsttestLaden()), wird hier nicht geändert.",
 });
 

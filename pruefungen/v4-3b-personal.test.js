@@ -27,6 +27,7 @@ import { v4AlsAltePalette } from "../src/v4/tokens.js";
 import { kontrastVon } from "../src/gestalt/lesbar.js";
 import { regelStufe, stufenIn, ladeBasisFixture, abgleichMitFixture, gitGegenprobe } from "./v4-radiusstufen.mjs";
 import { neuW107, ohneNeuW107, befundeNeuW107 } from "./w107-nachtrag.mjs";   // W107: Zuordnung nach dem ersten Navigationsweg
+import { ohneWCrystalB } from "./w-crystal-b-nachtrag.mjs";   // W-CRYSTAL-B: CR12-119 (verfuegbarkeit.jsx)
 import { createElement as h } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { Personalakte } from "../src/ansichten/personalakte.jsx";
@@ -38,10 +39,8 @@ import { n1 } from "../src/lib/format.js";
 const WURZEL = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const lies = (d) => readFileSync(path.join(WURZEL, d), "utf8").replace(/\r\n/g, "\n");
 
-/** Begründete Ausnahme (kein passender Token): Legendenquadrate 15×15 px mit Radius 5 in der Verfügbarkeit. Sie
- *  bilden die gerundeten Rasterzellen (46 px hoch) ab; die kleinste Stufe (8 px) ist >= halbe Kante und machte sie
- *  zu Kreisen — das wäre Neugestaltung. Folgepaket V4-3d. */
-const AUSNAHMEN = { "src/ansichten/verfuegbarkeit.jsx": 2 };
+/** W-CRYSTAL-B: CR12-119 Legendenquadrate in verfuegbarkeit.jsx jetzt auf var(--v4-r-klein); 0 Ausnahmen in dieser Zeile. */
+const AUSNAHMEN = {};
 
 /** Feste Zuordnung je Stelle (Quelltextreihenfolge). alt = Radius vorher (px); kante = kleinere Kante, falls fest. */
 const PERSONAL_ZUORDNUNG = {
@@ -88,15 +87,15 @@ describe("V4-3b Personal: Messung", () => {
     expect(Object.keys(PERSONAL_ZUORDNUNG).sort()).toEqual(dateien);
     for (const [datei, stellen] of Object.entries(PERSONAL_ZUORDNUNG)) {
       for (const s of stellen) expect(regelStufe(s.alt, s.kante), `${datei}: ${s.wo} (${s.alt})`).toBe(s.stufe);
-      expect(stufenIn(lies(datei)), datei).toEqual(stellen.map((s) => s.stufe));
+      expect(stufenIn(ohneWCrystalB(datei, lies(datei))), datei).toEqual(stellen.map((s) => s.stufe));
     }
     expect(Object.values(PERSONAL_ZUORDNUNG).flat()).toHaveLength(9);
   }, 60000);
 
-  it("Ausnahme bleibt begründet: Legendenquadrat 15 px mit kleinster Stufe wäre ein Kreis", () => {
-    expect(parseFloat("8px")).toBeGreaterThanOrEqual(15 / 2);
+  it("W-CRYSTAL-B: Legendenquadrate nutzen var(--v4-r-klein) statt Literal 5 px", () => {
     const q = ohneKommentare(lies("src/ansichten/verfuegbarkeit.jsx"));
-    expect(q.match(/width: 15, height: 15, borderRadius: 5\b/g)).toHaveLength(2);
+    expect(q.match(/width: 15, height: 15, borderRadius: "var\(--v4-r-klein\)"/g)).toHaveLength(2);
+    expect(q).not.toMatch(/width: 15, height: 15, borderRadius: 5\b/);
   });
 
   it("kein neuer Übergang (V4-2d)", () => {
@@ -113,7 +112,7 @@ describe("V4-3b Personal: Messung", () => {
   it("Tabellenwerte alt/kante stimmen mit der Basis überein, ohne Git aus der Fixture (Review #442 B2, #443 B1)", () => {
     const fx = ladeBasisFixture(WURZEL);
     expect(fx.schnitte.Personal.basis.startsWith(BASIS)).toBe(true);
-    expect(abgleichMitFixture(fx, "Personal", PERSONAL_ZUORDNUNG, lies)).toEqual([]);
+    expect(abgleichMitFixture(fx, "Personal", PERSONAL_ZUORDNUNG, (d) => ohneWCrystalB(d, lies(d)))).toEqual([]);
   });
 
   it("Gegenprobe: Fixture gleich dem Basis-Quelltext (git show); ohne Git-Verlauf sichtbar übersprungen", (ctx) => {

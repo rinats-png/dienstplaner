@@ -91,7 +91,7 @@ export function Belastbarkeit({ sitz, akt, oeffneTag }) {
           <div style={{ display: "flex", gap: 18, flexWrap: "wrap", marginTop: 12 }}>
             {RESERVE_STUFEN.map((s) => (
               <span key={s.id} style={{ display: "flex", alignItems: "center", gap: 7, fontSize: 12.5 }}>
-                <span style={{ width: 26, height: 16, borderRadius: 4, flexShrink: 0,
+                <span style={{ width: 26, height: 16, borderRadius: "var(--v4-r-klein)", flexShrink: 0,
                   background: `${farbe(s.id)}1C`, borderBottom: `2px solid ${farbe(s.id)}` }} />
                 <b style={{ color: farbe(s.id), fontWeight: 650 }}>{s.id}</b>
                 <span style={{ color: C.dimmer }}>· {s.text}</span>

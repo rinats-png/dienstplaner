@@ -544,6 +544,12 @@ for (const profil of PROFILE) {
         ],
         historie: [],
       };
+      await ltPage.route("**/api/bestand", async (route) => {
+        if (route.request().method() !== "GET") return route.continue();
+        const res = await route.fetch();
+        const json = await res.json();
+        await route.fulfill({ response: res, json: { ...json, vertragsunterlagen: true, selbstbuchung: true } });
+      });
       await ltPage.route("**/api/vertragsunterlagen", async (route) => {
         if (route.request().method() === "POST") {
           const body = JSON.parse(route.request().postData() || "{}");

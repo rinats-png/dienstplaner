@@ -262,9 +262,7 @@ html:has(.m-tabs){scroll-padding-bottom:calc(96px + env(safe-area-inset-bottom))
     .sw-root:not(.feldmodus) .tabbar{background-color:var(--v4-glas-grund);
       background-image:var(--c15-kopf-flaeche);
       border-color:var(--c15-licht); box-shadow:var(--c15-kante), var(--c15-tiefe);
-      -webkit-backdrop-filter:blur(22px) saturate(145%); backdrop-filter:blur(22px) saturate(145%);
-      -webkit-mask-image:linear-gradient(to right, var(--v4-text) 0%, var(--v4-text) 96%, transparent 100%);
-      mask-image:linear-gradient(to right, var(--v4-text) 0%, var(--v4-text) 96%, transparent 100%);}
+      -webkit-backdrop-filter:blur(22px) saturate(145%); backdrop-filter:blur(22px) saturate(145%);}
     @supports (color: color-mix(in srgb, red 50%, blue)){
       .sw-root:not(.feldmodus) .m-tabs,
       .sw-root:not(.feldmodus) .tabbar{background-color:transparent;
@@ -453,6 +451,7 @@ html:has(.m-tabs){scroll-padding-bottom:calc(96px + env(safe-area-inset-bottom))
   .kopfleiste{height:48px; padding:0 12px;}
   .kopfleiste .kopf-menue, .kopfleiste .ikn, .kopfleiste .suchknopf, .kopfleiste .avatarknopf{min-height:40px; min-width:40px;}
   .m-tabs, .tabbar{bottom:calc(6px + env(safe-area-inset-bottom)); padding:3px 6px;}
+  .toast-hinweis{bottom:calc(68px + env(safe-area-inset-bottom)) !important;}
   .m-tabs button, .tabbar button{min-height:44px; flex-direction:row; gap:6px; font-size:11.5px; padding:4px 10px;}
   .m-schale{padding-bottom:calc(68px + env(safe-area-inset-bottom));}
   .sw-root .bereich{padding-bottom:calc(68px + env(safe-area-inset-bottom));}

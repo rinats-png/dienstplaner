@@ -25,11 +25,13 @@ export const RIM_SKALIERUNG = 1.11;
 
 const verbinden = (...teile) => teile.filter(Boolean).join(" ");
 
-/** Prüft reduzierte Bewegung (SSR-sicher). */
+/** Prüft reduzierte Bewegung (System-Präferenz und In-App-Klasse html.weniger-bewegung, SSR-sicher). */
 const wenigerBewegung = () =>
-  typeof window !== "undefined" &&
-  typeof window.matchMedia === "function" &&
-  window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+  (typeof document !== "undefined" &&
+    !!document.documentElement?.classList?.contains("weniger-bewegung")) ||
+  (typeof window !== "undefined" &&
+    typeof window.matchMedia === "function" &&
+    window.matchMedia("(prefers-reduced-motion: reduce)").matches);
 
 /**
  * Superellipsen-Fallback (corners.js) für Browser ohne `corner-shape: squircle`.
@@ -290,15 +292,28 @@ export function CrystalAussparung({
     const zeilen = () => [...inhalt.querySelectorAll("[data-c15f-zeile]")];
     const onEnter = (e) => { if (e.pointerType !== "touch") waehle(e.currentTarget); };
     const onFocus = (e) => waehle(e.currentTarget);
-    const abmeld = [];
-    for (const z of zeilen()) {
-      z.addEventListener("pointerenter", onEnter);
-      z.addEventListener("focus", onFocus);
-      abmeld.push(() => {
-        z.removeEventListener("pointerenter", onEnter);
-        z.removeEventListener("focus", onFocus);
-      });
-    }
+    const gebunden = new Map();
+    const binden = () => {
+      const aktuell = new Set(zeilen());
+      for (const [k, off] of gebunden) {
+        if (!aktuell.has(k)) { off(); gebunden.delete(k); }
+      }
+      for (const z of aktuell) {
+        if (gebunden.has(z)) continue;
+        z.addEventListener("pointerenter", onEnter);
+        z.addEventListener("focus", onFocus);
+        gebunden.set(z, () => {
+          z.removeEventListener("pointerenter", onEnter);
+          z.removeEventListener("focus", onFocus);
+        });
+      }
+    };
+    binden();
+
+    const mo = typeof MutationObserver !== "undefined"
+      ? new MutationObserver(() => { binden(); waehle(zeilen()[0] || null, true); })
+      : null;
+    if (mo) mo.observe(inhalt, { childList: true, subtree: true });
 
     const ro = new ResizeObserver(() => waehle(zeilen()[0] || null, true));
     ro.observe(el);
@@ -306,8 +321,10 @@ export function CrystalAussparung({
 
     return () => {
       if (typeof cancelAnimationFrame === "function") cancelAnimationFrame(frameRef.current);
+      if (mo) mo.disconnect();
       ro.disconnect();
-      abmeld.forEach((fn) => fn());
+      gebunden.forEach((fn) => fn());
+      gebunden.clear();
     };
   }, [aktiv]);
 
