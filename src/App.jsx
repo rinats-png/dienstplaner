@@ -222,6 +222,7 @@ import { BetreiberRabatte } from "./ansichten/betreiberrabatte.jsx";
 import { BetreiberDetail } from "./ansichten/betreiberdetail.jsx";
 
 import { BetreiberMandanten } from "./ansichten/betreibermandanten.jsx";
+import { BetreiberDienstmodelle } from "./ansichten/betreiberdienstmodelle.jsx";
 import { BetreiberMeldungen } from "./ansichten/betreibermeldungen.jsx";
 
 
@@ -2114,6 +2115,7 @@ function AppInnen() {
             {aktiveView === "tarife" && <BetreiberTarife db={db} akt={akt} />}
             {aktiveView === "meldungen" && <BetreiberMeldungen />}
             {aktiveView === "rueckmeldungen" && <BetreiberRueckmeldungen />}
+            {aktiveView === "dienstmodelle" && <BetreiberDienstmodelle db={db} sitz={sitz} />}
             {aktiveView === "zweifaktor" && <BetreiberZweifaktor ui={{ H1, Card, CardHead, Btn, Inp, Field }} />}
             </>
           ) : (<>

@@ -970,7 +970,7 @@ describe("V4-3b Betreiberkonsole: Messung", () => {
   it("keine Form- und keine Farbliterale, alle 14 Dateien mit V4-Form und „voll V4“", async () => {
     const inv = await inventar();
     const e = jeHauptansicht(inv)[SCHNITT];
-    expect(e.sichtbar).toBe(17); /* W65 Sammelintegration (19.12.2026): +betreibergrosskunden.jsx, +betreiberrabatte.jsx, +einrichtungszugriff.jsx (0 Form-/Farbliterale). Vorher 14. */
+    expect(e.sichtbar).toBe(18); /* FB6-08 (20.12.2026): +betreiberdienstmodelle.jsx (0 Form-/Farbliterale). Vorher 17. */ /* W65 Sammelintegration (19.12.2026): +betreibergrosskunden.jsx, +betreiberrabatte.jsx, +einrichtungszugriff.jsx (0 Form-/Farbliterale). Vorher 14. */
     expect(e.ohneForm).toEqual([]);
     expect(e.farbLiterale).toBe(0);
     expect(e.farbrein).toBe(e.sichtbar);
@@ -984,7 +984,7 @@ describe("V4-3b Betreiberkonsole: Messung", () => {
     const inv = await inventar();
     const dateien = ohneNeuW107(SCHNITT, inv.eintraege.filter((x) => hauptansicht(x) === SCHNITT).map((x) => x.datei).sort());
     /* W107 (Koordinator 04.12.2026, Zuordnung nach dem ersten Navigationsweg; Nachtrag pruefungen/w107-nachtrag.mjs NEU_SEIT_BASIS_W107): lohnfreigabe-freigaben.jsx hat keine Basis (kein alter Wert); streng geprüft in befundeNeuW107. */
-    expect(neuW107(SCHNITT)).toEqual(["src/ansichten/betreibergrosskunden.jsx", "src/ansichten/betreibermeldungen.jsx", "src/ansichten/betreiberrabatte.jsx", "src/ansichten/einrichtungszugriff.jsx", "src/ansichten/lohnfreigabe-freigaben.jsx"]);
+    expect(neuW107(SCHNITT)).toEqual(["src/ansichten/betreiberdienstmodelle.jsx", "src/ansichten/betreibergrosskunden.jsx", "src/ansichten/betreibermeldungen.jsx", "src/ansichten/betreiberrabatte.jsx", "src/ansichten/einrichtungszugriff.jsx", "src/ansichten/lohnfreigabe-freigaben.jsx"]);
     expect(befundeNeuW107(SCHNITT, inv, ladeBasisFixture(WURZEL), lies)).toEqual([]);
     expect(Object.keys(BETREIBER_ZUORDNUNG).sort()).toEqual(dateien);
     for (const [datei, stellen] of Object.entries(BETREIBER_ZUORDNUNG)) {
