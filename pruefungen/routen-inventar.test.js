@@ -251,6 +251,10 @@ export const INVENTAR = {
   "/api/qa/testausgang": ["w67-qa-testausgang.test.js"],
   "/api/qa/testausgang/test-eintrag": ["w67-qa-testausgang.test.js"],
   "/api/qa/testausgang/leeren": ["w67-qa-testausgang.test.js"],
+  // P0-B Dienstmodellanalyse (3 Wege, auto-geladen aus server/funktionen/dienstmodell.mjs)
+  "/api/dienstmodell/vergleichen": ["p0b-dienstmodelle.test.js"],
+  "/api/dienstmodell/uebernehmen-vorschau": ["p0b-dienstmodelle.test.js"],
+  "/api/dienstmodell/uebernehmen": ["p0b-dienstmodelle.test.js"],
 };
 
 /** Wege ohne eigene Zeile in RECHTEMATRIX.md — bewusst, mit Grund. */

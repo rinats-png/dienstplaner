@@ -182,14 +182,10 @@ export async function dienstmodellBehandeln(req, deps = {}) {
 
     const s = await sitzungFn(req, store);
     if (!s) return antwort({ fehler: "Nicht angemeldet." }, 401);
-    if (s.demo || s.nurSicherung || !sitzungsRolleBekannt(s)) {
+    if (s.demo || s.nurSicherung || !sitzungsRolleBekannt(s.rolle)) {
       return antwort({ fehler: "Keine Berechtigung für die Dienstmodellanalyse." }, 403);
     }
-    const rolle = wirksameRolle(s);
     const brauchtUebernahme = url.pathname !== "/api/dienstmodell/vergleichen";
-    if (!(brauchtUebernahme ? UEBERNAHME_ROLLEN : VERGLEICH_ROLLEN).has(rolle)) {
-      return antwort({ fehler: "Keine Berechtigung für diesen Vorgang." }, 403);
-    }
     if (s.raum) {
       const tor = await sitzungsRaumTor(store, s);
       if (tor && tor.gesperrt) return antwort({ fehler: tor.text || "Raum gesperrt." }, tor.status || 423);
@@ -200,11 +196,18 @@ export async function dienstmodellBehandeln(req, deps = {}) {
     const body = eingabe.daten;
 
     const bestand = await lesenFn(store, s.raum);
+    const rolle = wirksameRolle(s, bestand);
+    if (!(brauchtUebernahme ? UEBERNAHME_ROLLEN : VERGLEICH_ROLLEN).has(rolle)) {
+      return antwort({ fehler: "Keine Berechtigung für diesen Vorgang." }, 403);
+    }
     if (!bestand || !Array.isArray(bestand.mandanten)) return antwort({ fehler: "Bestand nicht gefunden." }, 404);
-    const mandantId = typeof body.mandantId === "string" && body.mandantId ? body.mandantId : (s.mandantId || (bestand.mandanten[0] && bestand.mandanten[0].id));
+    const eigener = rolle === "betreiber" ? null : eigenerMandant(bestand, s);
+    const mandantId = typeof body.mandantId === "string" && body.mandantId
+      ? body.mandantId
+      : (eigener ? eigener.id : (s.mandantId || (bestand.mandanten[0] && bestand.mandanten[0].id)));
     const m = bestand.mandanten.find((x) => x && x.id === mandantId);
     if (!m) return antwort({ fehler: "Betrieb nicht gefunden." }, 404);
-    if (rolle !== "betreiber" && !eigenerMandant(s, m.id)) {
+    if (rolle !== "betreiber" && (!eigener || eigener.id !== m.id)) {
       return antwort({ fehler: "Zugriff auf fremden Betrieb verweigert." }, 403);
     }
 

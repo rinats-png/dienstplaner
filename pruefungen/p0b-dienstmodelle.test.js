@@ -209,6 +209,7 @@ describe("P0-B TEST B & API-Endpunkte (5×14 + 5 Reserve = 75 MA, 41 h/Woche)", 
     const r403 = await dienstmodellBehandeln(mkReq("/api/dienstmodell/vergleichen", {}), {
       store: {},
       sitzungLesenFn: async () => ({ rolle: "mitarbeiter", mandantId: "m-test-b" }),
+      bestandLesenFn: async () => ({ version: 1, stand: 1, mandanten: [testBMandant()] }),
     });
     expect(r403.status).toBe(403);
   });
