@@ -121,11 +121,9 @@ export function kiSteuerungAktionen(k) {
       r = SP.schreib(neu(s), { durch, sofort: true,
         onFehler: () => scheitern(texte.fehler),
         onKonflikt: () => scheitern(texte.konflikt),
-        onTeilLage: (teil) => {
-          const lage = typeof teil === "string" ? teil : (teil && (teil.ergebnis || teil.phase));
-          if (lage === "nichts") zeitablauf();
-          else scheitern(texte.konflikt);
-        },
+        /* Teilweg (src/speicher.js): onTeilLage wird nur bei konflikt/neuLaden/gesperrt mit dem Zustandsobjekt gerufen;
+           der Ausgang „nichts“ ruft keinen Callback und wird über STEUERUNG_WARTEZEIT abgesichert. */
+        onTeilLage: () => scheitern(texte.konflikt),
         onGespeichert: () => {
           if (absicht) pruefen();
           else beenden(() => melde(texte.ok));

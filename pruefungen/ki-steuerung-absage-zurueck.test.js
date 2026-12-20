@@ -243,30 +243,28 @@ describe("KI-Steuerung: setzeKiPause mit Rollback und Rückleseprüfung (FB4-12)
     expect(meldungen[1][0]).toBe("Die Pause konnte nicht gespeichert werden.");
   });
 
-  it("onTeilLage (konflikt / nichts): sauberer Abschluss und Sperre frei", () => {
+  it("onTeilLage (konflikt / neuLaden / bereit bei gesperrt): sauberer Abschluss und Sperre frei", () => {
     const aufrufe = [];
     SPM.schreib = (_b, opt) => aufrufe.push(opt);
     const { ref, meldungen, akt } = aufbau(alt);
 
-    akt.setzeKiSteuerung({ betrieb: { an: false } });
-    aufrufe[0].onTeilLage({ phase: "konflikt" });
-    expect(meldungen[0][0]).toBe("Der Betrieb wurde zwischenzeitlich geändert. Bitte neu laden.");
-    expect(meldungen[0][1]).toBeNull();
-    expect(ref.current.mandanten[0].einstellungen.kiSteuerung).toEqual(alt);
-
-    akt.setzeKiSteuerung({ betrieb: { an: false } });
-    expect(aufrufe).toHaveLength(2);
-    aufrufe[1].onTeilLage("nichts");
-    expect(meldungen[1][0]).toBe("Ob der Server die Änderung übernommen hat, ließ sich nicht rechtzeitig bestätigen. Bitte neu laden und prüfen.");
-    expect(meldungen[1][1]).toBeNull();
+    for (const [i, teil] of [{ phase: "konflikt" }, { phase: "neuLaden" }, { phase: "bereit" }].entries()) {
+      akt.setzeKiSteuerung({ betrieb: { an: false } });
+      expect(aufrufe).toHaveLength(i + 1);
+      aufrufe[i].onTeilLage(teil, { neu: teil.phase !== "bereit" });
+      expect(meldungen[i][0]).toBe("Der Betrieb wurde zwischenzeitlich geändert. Bitte neu laden.");
+      expect(meldungen[i][1]).toBeNull();
+      expect(ref.current.mandanten[0].einstellungen.kiSteuerung).toEqual(alt);
+    }
 
     // Sperre wieder frei
     akt.verlangeKiPause(1);
-    expect(aufrufe).toHaveLength(3);
-    aufrufe[2].onKonflikt();
+    expect(aufrufe).toHaveLength(4);
+    aufrufe[3].onKonflikt();
   });
 
   it("Timeout bei fehlendem Callback und bei hängender Rücklesung gibt Sperre ohne blindes Rollback frei", async () => {
+    const vorherLeser = SPM.liesZumVergleich;
     vi.useFakeTimers();
     try {
       const aufrufe = [];
@@ -274,6 +272,7 @@ describe("KI-Steuerung: setzeKiPause mit Rollback und Rückleseprüfung (FB4-12)
       const erster = aufbau(alt);
       erster.akt.setzeKiSteuerung({ betrieb: { an: false } });
       vi.advanceTimersByTime(STEUERUNG_WARTEZEIT);
+      expect(vi.getTimerCount()).toBe(0);
       expect(erster.meldungen).toHaveLength(1);
       expect(erster.meldungen[0][0]).toBe("Ob der Server die Änderung übernommen hat, ließ sich nicht rechtzeitig bestätigen. Bitte neu laden und prüfen.");
       expect(erster.meldungen[0][1]).toBeNull();
@@ -289,6 +288,7 @@ describe("KI-Steuerung: setzeKiPause mit Rollback und Rückleseprüfung (FB4-12)
       vi.advanceTimersByTime(STEUERUNG_WARTEZEIT);
       await Promise.resolve();
       await Promise.resolve();
+      expect(vi.getTimerCount()).toBe(0);
       expect(zweiter.meldungen).toHaveLength(1);
       expect(zweiter.meldungen[0][0]).toBe("Ob der Server die Änderung übernommen hat, ließ sich nicht rechtzeitig bestätigen. Bitte neu laden und prüfen.");
       expect(zweiter.meldungen[0][1]).toBeNull();
@@ -298,7 +298,9 @@ describe("KI-Steuerung: setzeKiPause mit Rollback und Rückleseprüfung (FB4-12)
       zweiter.akt.verlangeKiPause(1);
       expect(aufrufe).toHaveLength(3);
       aufrufe[2].onKonflikt();
+      expect(vi.getTimerCount()).toBe(0);
     } finally {
+      SPM.liesZumVergleich = vorherLeser;
       vi.useRealTimers();
     }
   });
