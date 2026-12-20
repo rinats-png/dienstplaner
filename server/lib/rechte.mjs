@@ -787,7 +787,10 @@ const paketeGeprueft = (m0, altM) => paketfelderGeprueft(m0, altM);
 
 export const VERTRAGSFELDER = ["status", "tarif", "seit", "bis", "stichtag",
   "testTage", "rabattGrund", "preisgestaltung", "pakete", "paketZustimmungen", "paketGrundlage",
-  "inklusivPaket", "inklusivPakete", "laeuftAb", "selbstAngelegt"];
+  "inklusivPaket", "inklusivPakete", "laeuftAb", "selbstAngelegt",
+  /* EXT-SEC-LOCK: Inhaberschaft und Übernahme-Quittungen (Idempotenz) dürfen nie über einen fremden Client-PUT
+     gesetzt oder überschrieben werden; `einrichtungsUebernahmen` auch nicht vom Betreiber (SCHREIBEN_BETREIBER). */
+  "inhaberId", "einrichtungsUebernahmen"];
 
 /* --------------------------------------------------------------------------
    LESEN — was verlässt den Server?
@@ -1070,6 +1073,81 @@ export function aufbewahrungAusGespeichert(altM, neuM) {
   const aus = { ...neuM };
   if (istObjekt(altM) && hat(altM, "aufbewahrung")) aus.aufbewahrung = altM.aufbewahrung; else delete aus.aufbewahrung;
   return aus;
+}
+/**
+ * EXT-SEC-LOCK: Prüft, ob die Sitzung als Betreiber oder verifizierter Einrichtungsinhaber
+ * (`altM.inhaberId === s.person` oder — ohne gesetztes `inhaberId` — serverseitig übergebene `erstleitungPersonId`)
+ * handelt. Eine bloße Leitungsrolle ohne Verifikation genügt nicht (fail-closed).
+ * @param {any} altM gespeicherter Betrieb
+ * @param {any} sitzung
+ * @param {string | null | undefined} [erstleitungPersonId]
+ */
+function istVerifizierterInhaber(altM, sitzung, erstleitungPersonId = null) {
+  if (!sitzung || !sitzungsRolleBekannt(sitzung.rolle)) return false;
+  if (sitzung.rolle === "betreiber") return true;
+  if (sitzung.rolle !== "leitung" || !istObjekt(altM)) return false;
+  const personId = sitzung.person !== null && sitzung.person !== undefined && sitzung.person !== ""
+    ? String(sitzung.person) : null;
+  if (!personId) return false;
+  const inhaberId = typeof altM.inhaberId === "string" && altM.inhaberId.trim() !== ""
+    ? altM.inhaberId.trim() : null;
+  if (inhaberId) return personId === inhaberId;
+  return typeof erstleitungPersonId === "string" && erstleitungPersonId.trim() !== ""
+    && personId === erstleitungPersonId.trim();
+}
+/**
+ * EXT-SEC-LOCK: `personen[].einrichtungsvollmacht` bleibt für Nicht-Inhaber (und unverified `leitung`) immer auf dem
+ * gespeicherten Stand (fehlt es dort, wird es entfernt). Nur `betreiber` oder verifizierte Inhaber (`altM.inhaberId === s.person`
+ * bzw. serverseitig übergebene `erstleitungPersonId` ohne `inhaberId`) dürfen es als Booleschen Wert setzen oder per `null` entfernen.
+ * @param {any} altM gespeicherter Betrieb
+ * @param {any} neuM Betrieb nach vollRueckfuellen
+ * @param {any} rohM übermittelter Betrieb vor vollRueckfuellen
+ * @param {any} sitzung
+ * @param {{ erstleitungPersonId?: string | null }} [optionen]
+ */
+export function einrichtungsvollmachtAusGespeichert(altM, neuM, rohM, sitzung, optionen = {}) {
+  if (!istObjekt(neuM) || !Array.isArray(neuM.personen)) return neuM;
+  const altP = new Map((istObjekt(altM) && Array.isArray(altM.personen) ? altM.personen : [])
+    .filter(istObjekt).map((p) => [String(p.id), p]));
+  const darfSetzen = istVerifizierterInhaber(altM, sitzung, optionen.erstleitungPersonId);
+  const rohP = darfSetzen ? new Map((istObjekt(rohM) && Array.isArray(rohM.personen) ? rohM.personen : [])
+    .filter(istObjekt).map((p) => [String(p.id), p])) : null;
+  let geaendert = false;
+  const personen = neuM.personen.map((p) => {
+    if (!istObjekt(p)) return p;
+    const alt = altP.get(String(p.id));
+    const hatAlt = !!alt && hat(alt, "einrichtungsvollmacht");
+    if (darfSetzen && rohP) {
+      const roh = rohP.get(String(p.id));
+      if (roh && hat(roh, "einrichtungsvollmacht")) {
+        if (roh.einrichtungsvollmacht === true || roh.einrichtungsvollmacht === false) {
+          if (!hat(p, "einrichtungsvollmacht") || p.einrichtungsvollmacht !== roh.einrichtungsvollmacht) {
+            geaendert = true;
+            return { ...p, einrichtungsvollmacht: roh.einrichtungsvollmacht };
+          }
+          return p;
+        }
+        if (roh.einrichtungsvollmacht === null || roh.einrichtungsvollmacht === undefined) {
+          if (hat(p, "einrichtungsvollmacht")) {
+            geaendert = true;
+            const { einrichtungsvollmacht: _weg, ...rest } = p; // eslint-disable-line no-unused-vars
+            return rest;
+          }
+          return p;
+        }
+      }
+    }
+    if (hatAlt) {
+      if (hat(p, "einrichtungsvollmacht") && gleichJson(p.einrichtungsvollmacht, alt.einrichtungsvollmacht)) return p;
+      geaendert = true;
+      return { ...p, einrichtungsvollmacht: alt.einrichtungsvollmacht };
+    }
+    if (!hat(p, "einrichtungsvollmacht")) return p;
+    geaendert = true;
+    const { einrichtungsvollmacht: _weg, ...rest } = p; // eslint-disable-line no-unused-vars
+    return rest;
+  });
+  return geaendert ? { ...neuM, personen } : neuM;
 }
 /** W9-Lohn 4: `zuschlagsbasis` immer aus dem gespeicherten Stand (eigener Serverweg mit Verlauf). */
 export function zuschlagsbasisAusGespeichert(altM, neuM) {
@@ -2690,7 +2768,11 @@ function zusammenfuehrenKern(gespeichert, uebermitteltRoh, sitzung, optionen = {
 
     /* Planung und Leitung: verborgene Felder aus dem gespeicherten Stand. */
     if (umfang === SCHREIBEN_VOLL) {
+      const geschicktVorVoll = geschickt;
       geschickt = vollRueckfuellen(ort.betrieb, geschickt, sitzung);
+      /* EXT-SEC-LOCK: `einrichtungsvollmacht` nur für Betreiber oder verifizierten Inhaber (`altM.inhaberId === s.person`
+         bzw. serverseitige `erstleitungPersonId`); sonst immer aus dem gespeicherten Stand. */
+      geschickt = einrichtungsvollmachtAusGespeichert(ort.betrieb, geschickt, geschicktVorVoll, sitzung, optionen);
       /* H-1 (W10, 2026-12-03): Anonymisieren ist unumkehrbar und nur mit Datenschutzrecht (org.edit: Leitung, Kundenrolle). */
       const anonymFehler = anonymWechselFehler(ort.betrieb, geschickt, rolle);
       if (anonymFehler) return { verweigert: anonymFehler };
@@ -3017,6 +3099,8 @@ function zusammenfuehrenKern(gespeichert, uebermitteltRoh, sitzung, optionen = {
         if (!alt) {
           /* Interne Vorgaben (WP-I4) ebenso: nur über vorgabenZusammen (org.edit), nie mit dem neuen Betrieb. */
           const neuerBetrieb = { ...kontobeginnVerwerfen(vertretungArtVerwerfen(jugendschutzVerwerfen(moduleinstellungenVerwerfen(geschickt)))) };   // W209 G2; ANW-T01-1 F6
+          /* EXT-SEC-LOCK: Übernahme-Quittungen (Idempotenz) entstehen ausschließlich im Serverweg von einrichtungszugriff.mjs. */
+          delete neuerBetrieb.einrichtungsUebernahmen;
           delete neuerBetrieb.vorgaben;
           /* § 5 Abs. 2 ArbZG ebenso: nur über ruhezeitAusnahmeZusammen, das Wer und Wann selbst setzt. */
           if (neuerBetrieb.einstellungen && typeof neuerBetrieb.einstellungen === "object" && ABS2_FELD in neuerBetrieb.einstellungen) {

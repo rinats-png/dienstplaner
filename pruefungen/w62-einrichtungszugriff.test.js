@@ -23,7 +23,7 @@ import path from "node:path";
 const WIRT = "127.0.0.1:3000";
 const START_MS = Date.parse("2027-05-01T08:00:00.000Z");
 
-let wurzel, zustand, store, handler, EZ, B, K, sitzungAnlegen, PREISE;
+let wurzel, zustand, store, handler, datenHandler, EZ, B, K, sitzungAnlegen, PREISE, RECHTE;
 let uhrMs = START_MS;
 let nr = 0;
 
@@ -98,10 +98,12 @@ beforeAll(async () => {
   store = getStore({ name: "centric", consistency: "strong" });
   EZ = await import("../server/funktionen/einrichtungszugriff.mjs");
   handler = EZ.default;
+  datenHandler = (await import("../server/funktionen/daten.mjs")).default;
   B = await import("../server/lib/bestand.mjs");
   K = await import("../server/lib/konten.mjs");
   ({ sitzungAnlegen } = await import("../server/lib/sitzungen.mjs"));
   PREISE = await import("../server/lib/preise.mjs");
+  RECHTE = await import("../server/lib/rechte.mjs");
 
   EZ._uhrSetzen(() => uhrMs);
 
@@ -1091,5 +1093,282 @@ describe("EXT-P0-06 — Vollmacht, Hash-Bindung, Absturzsicherheit, Races & 30-T
     // Beide Datensätze bleiben unangetastet in der Ablage
     expect(await store.get(`einrichtungszugriff:${alt.vorgang.id}`, { type: "json" })).toBeTruthy();
     expect(await store.get(`einrichtungszugriff:${jung.vorgang.id}`, { type: "json" })).toBeTruthy();
+  });
+});
+
+describe("EXT-SEC-LOCK — Schutz von inhaberId, einrichtungsUebernahmen & einrichtungsvollmacht", () => {
+  async function datenAnfrage(pfad, { methode = "GET", rumpf, token } = {}) {
+    nr += 1;
+    const headers = {
+      host: WIRT,
+      origin: `http://${WIRT}`,
+      "x-forwarded-for": `10.63.${Math.floor(nr / 250) % 250}.${nr % 250}`,
+    };
+    if (methode !== "GET") headers["content-type"] = "application/json";
+    if (token) headers.authorization = `Bearer ${token}`;
+    const res = await datenHandler(
+      new Request(`http://${WIRT}${pfad}`, {
+        method: methode,
+        headers,
+        ...(methode === "GET" ? {} : { body: JSON.stringify(rumpf || {}) }),
+      }),
+      {}
+    );
+    const text = await res.text();
+    let daten = {};
+    try { daten = JSON.parse(text); } catch { daten = {}; }
+    return { daten, status: res.status, roh: text };
+  }
+
+  it("sperrt inhaberId, einrichtungsUebernahmen und einrichtungsvollmacht in zusammenfuehren rollenübergreifend", () => {
+    expect(RECHTE.VERTRAGSFELDER).toContain("inhaberId");
+    expect(RECHTE.VERTRAGSFELDER).toContain("einrichtungsUebernahmen");
+
+    const origUebernahmen = [{ vorgangId: "ez-orig", entwurfsHash: "a".repeat(64), vorschauHash: "b".repeat(64) }];
+    const altMitFeldern = {
+      version: 1,
+      stand: 1,
+      mandanten: [{
+        ...mandantBasis("m-sec", "Lock GmbH", {
+          personen: [
+            person("owner-1", "8001", "Olga", "Owner", "olga@lock.example", "leitung"),
+            person("lt-2", "8002", "Lutz", "Fremd", "lutz@lock.example", "leitung"),
+            { ...person("lt-v", "8003", "Vera", "Vollmacht", "vera@lock.example", "leitung"), einrichtungsvollmacht: true },
+            person("pl-1", "8004", "Paul", "Planer", "paul@lock.example", "planer"),
+            person("sv-1", "8005", "Susi", "Schicht", "susi@lock.example", "subplaner"),
+            person("ma-1", "8006", "Maja", "Mitarbeit", "maja@lock.example", "mitarbeiter"),
+            person("br-1", "8007", "Bruno", "Rat", "bruno@lock.example", "betriebsrat"),
+          ],
+        }),
+        inhaberId: "owner-1",
+        einrichtungsUebernahmen: origUebernahmen,
+      }],
+    };
+    const forgedUebernahmen = [{ vorgangId: "ez-forged", entwurfsHash: "f".repeat(64), vorschauHash: "f".repeat(64) }];
+    const angriff = (basis) => {
+      const kopie = JSON.parse(JSON.stringify(basis));
+      const m = kopie.mandanten[0];
+      m.inhaberId = "lt-2";
+      m.einrichtungsUebernahmen = forgedUebernahmen;
+      m.personen = m.personen.map((p) => (
+        p.id === "lt-2" ? { ...p, einrichtungsvollmacht: true }
+          : p.id === "lt-v" ? { ...p, einrichtungsvollmacht: false }
+            : p
+      ));
+      return kopie;
+    };
+
+    // Nicht-Inhaber-Rollen dürfen keines der 3 Felder überschreiben oder entfernen (inkl. gleichzeitigem inhaberId-Spoofing)
+    for (const sitzung of [
+      { rolle: "leitung", person: "lt-2", mandantId: "m-sec", betrieb: 0 },
+      { rolle: "kunde", person: "lt-2", mandantId: "m-sec", betrieb: 0 },
+      { rolle: "planer", person: "pl-1", mandantId: "m-sec", betrieb: 0 },
+    ]) {
+      const res = RECHTE.zusammenfuehren(altMitFeldern, angriff(altMitFeldern), sitzung);
+      expect(res.verweigert, sitzung.rolle).toBeUndefined();
+      const m = res.mandanten[0];
+      expect(m.inhaberId, `${sitzung.rolle}: inhaberId`).toBe("owner-1");
+      expect(m.einrichtungsUebernahmen, `${sitzung.rolle}: einrichtungsUebernahmen`).toEqual(origUebernahmen);
+      expect(m.personen.find((p) => p.id === "lt-2").einrichtungsvollmacht, `${sitzung.rolle}: lt-2`).toBeUndefined();
+      expect(m.personen.find((p) => p.id === "lt-v").einrichtungsvollmacht, `${sitzung.rolle}: lt-v`).toBe(true);
+    }
+
+    // subplaner wird abgewiesen (403); mitarbeiter/betriebsrat lassen alle 3 Felder unverändert
+    const svRes = RECHTE.zusammenfuehren(altMitFeldern, angriff(altMitFeldern), { rolle: "subplaner", person: "sv-1", mandantId: "m-sec", betrieb: 0 });
+    expect(svRes.verweigert).toBeTruthy();
+
+    const maRes = RECHTE.zusammenfuehren(altMitFeldern, angriff(altMitFeldern), { rolle: "mitarbeiter", person: "ma-1", mandantId: "m-sec", betrieb: 0 });
+    expect(maRes.mandanten[0].inhaberId).toBe("owner-1");
+    expect(maRes.mandanten[0].einrichtungsUebernahmen).toEqual(origUebernahmen);
+    expect(maRes.mandanten[0].personen.find((p) => p.id === "lt-2").einrichtungsvollmacht).toBeUndefined();
+    expect(maRes.mandanten[0].personen.find((p) => p.id === "lt-v").einrichtungsvollmacht).toBe(true);
+
+    const brRes = RECHTE.zusammenfuehren(altMitFeldern, angriff(altMitFeldern), { rolle: "betriebsrat", person: "br-1", mandantId: "m-sec", betrieb: 0 });
+    expect(brRes).toBeNull();
+
+    // Wenn inhaberId / einrichtungsUebernahmen / einrichtungsvollmacht fehlen, werden sie für Nicht-Betreiber komplett entfernt
+    const altOhneFelder = {
+      version: 1,
+      stand: 1,
+      mandanten: [mandantBasis("m-sec-leer", "Leer GmbH", {
+        personen: [
+          person("el-1", "8101", "Erste", "Leitung", "el1@leer.example", "leitung"),
+          person("el-2", "8102", "Zweite", "Leitung", "el2@leer.example", "leitung"),
+        ],
+      })],
+    };
+    const angriffOhne = JSON.parse(JSON.stringify(altOhneFelder));
+    angriffOhne.mandanten[0].inhaberId = "el-2";
+    angriffOhne.mandanten[0].einrichtungsUebernahmen = forgedUebernahmen;
+    angriffOhne.mandanten[0].personen[1].einrichtungsvollmacht = true;
+
+    const leerRes = RECHTE.zusammenfuehren(altOhneFelder, angriffOhne, { rolle: "leitung", person: "el-2", mandantId: "m-sec-leer", betrieb: 0 });
+    expect(Object.prototype.hasOwnProperty.call(leerRes.mandanten[0], "inhaberId")).toBe(false);
+    expect(Object.prototype.hasOwnProperty.call(leerRes.mandanten[0], "einrichtungsUebernahmen")).toBe(false);
+    expect(Object.prototype.hasOwnProperty.call(leerRes.mandanten[0].personen[1], "einrichtungsvollmacht")).toBe(false);
+
+    // Auch mit serverseitiger erstleitungPersonId darf nur die Erstleitung einrichtungsvollmacht setzen (nie inhaberId/einrichtungsUebernahmen)
+    const erstFremd = RECHTE.zusammenfuehren(
+      altOhneFelder,
+      angriffOhne,
+      { rolle: "leitung", person: "el-2", mandantId: "m-sec-leer", betrieb: 0 },
+      { erstleitungPersonId: "el-1" }
+    );
+    expect(Object.prototype.hasOwnProperty.call(erstFremd.mandanten[0].personen[1], "einrichtungsvollmacht")).toBe(false);
+
+    const erstOk = RECHTE.zusammenfuehren(
+      altOhneFelder,
+      angriffOhne,
+      { rolle: "leitung", person: "el-1", mandantId: "m-sec-leer", betrieb: 0 },
+      { erstleitungPersonId: "el-1" }
+    );
+    expect(Object.prototype.hasOwnProperty.call(erstOk.mandanten[0], "inhaberId")).toBe(false);
+    expect(Object.prototype.hasOwnProperty.call(erstOk.mandanten[0], "einrichtungsUebernahmen")).toBe(false);
+    expect(erstOk.mandanten[0].personen[1].einrichtungsvollmacht).toBe(true);
+
+    // Verifizierter Inhaber darf einrichtungsvollmacht als Boolean setzen/entfernen, Nicht-Boolean bleibt wirkungslos,
+    // Weglassen bei normalem Rundweg erhält den gespeicherten Stand; inhaberId & einrichtungsUebernahmen bleiben gesperrt
+    const ownerRes = RECHTE.zusammenfuehren(
+      altMitFeldern,
+      angriff(altMitFeldern),
+      { rolle: "leitung", person: "owner-1", mandantId: "m-sec", betrieb: 0 }
+    );
+    expect(ownerRes.mandanten[0].inhaberId).toBe("owner-1");
+    expect(ownerRes.mandanten[0].einrichtungsUebernahmen).toEqual(origUebernahmen);
+    expect(ownerRes.mandanten[0].personen.find((p) => p.id === "lt-2").einrichtungsvollmacht).toBe(true);
+    expect(ownerRes.mandanten[0].personen.find((p) => p.id === "lt-v").einrichtungsvollmacht).toBe(false);
+
+    const ownerNichtBool = JSON.parse(JSON.stringify(altMitFeldern));
+    ownerNichtBool.mandanten[0].personen.find((p) => p.id === "lt-2").einrichtungsvollmacht = "ja";
+    const ownerNichtBoolRes = RECHTE.zusammenfuehren(
+      altMitFeldern,
+      ownerNichtBool,
+      { rolle: "leitung", person: "owner-1", mandantId: "m-sec", betrieb: 0 }
+    );
+    expect(Object.prototype.hasOwnProperty.call(ownerNichtBoolRes.mandanten[0].personen.find((p) => p.id === "lt-2"), "einrichtungsvollmacht")).toBe(false);
+    expect(ownerNichtBoolRes.mandanten[0].personen.find((p) => p.id === "lt-v").einrichtungsvollmacht).toBe(true);
+
+    const ownerNull = JSON.parse(JSON.stringify(altMitFeldern));
+    ownerNull.mandanten[0].personen.find((p) => p.id === "lt-v").einrichtungsvollmacht = null;
+    const ownerNullRes = RECHTE.zusammenfuehren(
+      altMitFeldern,
+      ownerNull,
+      { rolle: "leitung", person: "owner-1", mandantId: "m-sec", betrieb: 0 }
+    );
+    expect(Object.prototype.hasOwnProperty.call(ownerNullRes.mandanten[0].personen.find((p) => p.id === "lt-v"), "einrichtungsvollmacht")).toBe(false);
+
+    // Betreiber darf einrichtungsUebernahmen weder an bestehenden noch an neuen Mandanten überschreiben/injizieren
+    const btAngriff = JSON.parse(JSON.stringify(altMitFeldern));
+    btAngriff.mandanten[0].einrichtungsUebernahmen = forgedUebernahmen;
+    btAngriff.mandanten.push({
+      ...mandantBasis("m-sec-neu", "Neu GmbH", { personen: [person("n-1", "9001", "Nina", "Neu", "nina@neu.example", "leitung")] }),
+      preisversion: PREISE.AKTUELLE_PREISVERSION,
+      preisversionZustimmungen: [],
+      einrichtungsUebernahmen: forgedUebernahmen,
+    });
+    const btRes = RECHTE.zusammenfuehren(altMitFeldern, btAngriff, { rolle: "betreiber" });
+    expect(btRes.verweigert).toBeUndefined();
+    expect(btRes.mandanten[0].einrichtungsUebernahmen).toEqual(origUebernahmen);
+    expect(Object.prototype.hasOwnProperty.call(btRes.mandanten[1], "einrichtungsUebernahmen")).toBe(false);
+  });
+
+  it("verhindert Privilegieneskalation über HTTP PUT /api/bestand und ignoriert ?raum= auf GET /api/bestand", async () => {
+    const raum = "raum-w62-put-lock";
+    const origUebernahmen = [{ vorgangId: "ez-real", entwurfsHash: "c".repeat(64), vorschauHash: "d".repeat(64) }];
+    const m = {
+      ...mandantBasis("m-lock", "HTTP Lock GmbH", {
+        tarif: "basis",
+        personen: [
+          person("owner-h", "8201", "Olga", "Inhaberin", "olga@lockhttp.example", "leitung"),
+          person("lt-h", "8202", "Lutz", "Angreifer", "lutz@lockhttp.example", "leitung"),
+          { ...person("lt-vh", "8203", "Vera", "Vollmacht", "vera@lockhttp.example", "leitung"), einrichtungsvollmacht: true },
+        ],
+      }),
+      inhaberId: "owner-h",
+      einrichtungsUebernahmen: origUebernahmen,
+    };
+    await B.bestandSchreiben(store, raum, { version: 1, stand: 1, mandanten: [m] }, { durch: "Test-Setup" });
+
+    const tBetreiber = await tokenFuer({ raum, rolle: "betreiber", name: "BT Lock" });
+    const tOwner = await tokenFuer({ raum, mandantId: "m-lock", personId: "owner-h", rolle: "leitung", name: "Olga Inhaberin" });
+    const tAngreifer = await tokenFuer({ raum, mandantId: "m-lock", personId: "lt-h", rolle: "leitung", name: "Lutz Angreifer" });
+
+    // GET /api/bestand?raum=<fremd> ignoriert das Query-Parameter strikt und liefert nur den eigenen Raum
+    const getFremd = await datenAnfrage(`/api/bestand?raum=${RAUM_B}`, { token: tAngreifer });
+    expect(getFremd.status).toBe(200);
+    expect(getFremd.daten.bestand.mandanten).toHaveLength(1);
+    expect(getFremd.daten.bestand.mandanten[0].id).toBe("m-lock");
+    expect(getFremd.roh).not.toContain("m-b");
+
+    // Nicht-Inhaber-Leitung versucht per PUT /api/bestand inhaberId, einrichtungsUebernahmen und einrichtungsvollmacht zu fälschen
+    const forged = JSON.parse(JSON.stringify(getFremd.daten.bestand));
+    forged.mandanten[0].inhaberId = "lt-h";
+    forged.mandanten[0].einrichtungsUebernahmen = [{ vorgangId: "ez-evil", entwurfsHash: "e".repeat(64), vorschauHash: "e".repeat(64) }];
+    forged.mandanten[0].personen = forged.mandanten[0].personen.map((p) => (
+      p.id === "lt-h" ? { ...p, einrichtungsvollmacht: true }
+        : p.id === "lt-vh" ? { ...p, einrichtungsvollmacht: false }
+          : p
+    ));
+
+    const putAngriff = await datenAnfrage("/api/bestand", {
+      methode: "PUT",
+      token: tAngreifer,
+      rumpf: { bestand: forged, etag: getFremd.daten.etag },
+    });
+    expect(putAngriff.status).toBe(200);
+
+    const nachAngriff = await B.bestandLesenStreng(store, raum);
+    const mNach = nachAngriff.bestand.mandanten[0];
+    expect(mNach.inhaberId).toBe("owner-h");
+    expect(mNach.einrichtungsUebernahmen).toEqual(origUebernahmen);
+    expect(mNach.personen.find((p) => p.id === "lt-h").einrichtungsvollmacht).toBeUndefined();
+    expect(mNach.personen.find((p) => p.id === "lt-vh").einrichtungsvollmacht).toBe(true);
+
+    // Nach dem versuchten PUT-Spoofing bleibt einrichtungszugriff/entscheiden weiter gesperrt (403 VOLLMACHT_ERFORDERLICH)
+    const anf = await anfrage("/api/einrichtungszugriff/anfragen", {
+      methode: "POST",
+      token: tBetreiber,
+      rumpf: { raum, mandantId: "m-lock", grund: "Lock-Test" },
+    });
+    expect(anf.status).toBe(201);
+    const blocked = await anfrage("/api/einrichtungszugriff/entscheiden", {
+      methode: "POST",
+      token: tAngreifer,
+      rumpf: { id: anf.vorgang.id, zustimmen: true },
+    });
+    expect(blocked.status).toBe(403);
+    expect(blocked.code).toBe("VOLLMACHT_ERFORDERLICH");
+
+    // Verifizierter Inhaber darf über PUT /api/bestand einrichtungsvollmacht erteilen, nicht aber inhaberId/einrichtungsUebernahmen ändern
+    const getOwner = await datenAnfrage("/api/bestand", { token: tOwner });
+    const ownerPut = JSON.parse(JSON.stringify(getOwner.daten.bestand));
+    ownerPut.mandanten[0].inhaberId = "lt-h";
+    ownerPut.mandanten[0].einrichtungsUebernahmen = [];
+    ownerPut.mandanten[0].personen.find((p) => p.id === "lt-h").einrichtungsvollmacht = true;
+
+    const putOwnerRes = await datenAnfrage("/api/bestand", {
+      methode: "PUT",
+      token: tOwner,
+      rumpf: { bestand: ownerPut, etag: getOwner.daten.etag },
+    });
+    expect(putOwnerRes.status).toBe(200);
+
+    const nachOwner = await B.bestandLesenStreng(store, raum);
+    expect(nachOwner.bestand.mandanten[0].inhaberId).toBe("owner-h");
+    expect(nachOwner.bestand.mandanten[0].einrichtungsUebernahmen).toEqual(origUebernahmen);
+    expect(nachOwner.bestand.mandanten[0].personen.find((p) => p.id === "lt-h").einrichtungsvollmacht).toBe(true);
+
+    // Betreiber darf einrichtungsUebernahmen auch über HTTP PUT /api/bestand nicht verändern
+    const getBt = await datenAnfrage("/api/bestand", { token: tBetreiber });
+    const btPut = JSON.parse(JSON.stringify(getBt.daten.bestand));
+    btPut.mandanten[0].einrichtungsUebernahmen = [];
+    const putBtRes = await datenAnfrage("/api/bestand", {
+      methode: "PUT",
+      token: tBetreiber,
+      rumpf: { bestand: btPut, etag: getBt.daten.etag },
+    });
+    expect(putBtRes.status).toBe(200);
+    const nachBt = await B.bestandLesenStreng(store, raum);
+    expect(nachBt.bestand.mandanten[0].einrichtungsUebernahmen).toEqual(origUebernahmen);
   });
 });
