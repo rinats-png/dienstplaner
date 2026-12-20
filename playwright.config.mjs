@@ -69,7 +69,8 @@ export default defineConfig({
   projects: [
     ...VIEWPORTS.map((v) => ({
       name: v.id,
-      testIgnore: [ZONEN_SPEC, WEBSITE_SPEC, VISUELL_SPEC, EIGENSERVER_SPECS],
+      /* S24-21: Selbststartende Echtserver-Spec läuft ausschließlich über playwright.s24-21.config.mjs. */
+      testIgnore: [ZONEN_SPEC, WEBSITE_SPEC, VISUELL_SPEC, EIGENSERVER_SPECS, "**/s24-21-betreiberkonsole-e2e.spec.mjs"],
       use: { browserName: "chromium", viewport: { width: v.w, height: v.h }, hasTouch: v.w < 1000 },
     })),
     ...ZONEN_PROJEKTE.map((z) => ({
