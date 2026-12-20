@@ -104,18 +104,47 @@ export function euroStringZuZahl(roh) {
 }
 
 /**
+ * Prüft, ob ein Storno-Beleg in `rechnungsausgang` per `bezug` auf diese Rechnung verweist
+ * (mandantenbezogen, damit fremde Stornobelege niemals eine Rechnung sperren).
+ * @param {any} ausgang
+ * @returns {Map<string, any>} Schlüssel `${normMandant}\0${normBezug}` → Storno-Beleg
+ */
+function stornoBezugsKarte(ausgang) {
+  const karte = new Map();
+  if (!Array.isArray(ausgang)) return karte;
+  for (const s of ausgang) {
+    if (!s || typeof s !== "object" || s.art !== "storno") continue;
+    const bezug = normNr(s.bezug);
+    if (!bezug) continue;
+    const mandantId = typeof s.mandantId === "string" ? s.mandantId.trim() : "";
+    const k = `${mandantId}\0${bezug}`;
+    if (!karte.has(k)) karte.set(k, s);
+  }
+  return karte;
+}
+
+/**
  * Wandelt eine bestehende Rechnung aus `db.rechnungen` verlustfrei in eine Anlage-Anfrage
  * für `POST /api/zahlungsstatus` um — ohne die Quellrechnung zu verändern und ohne stilles 0 % → 19 %.
+ * Sperrt sowohl Stornobelege (`art === "storno"`) als auch Originalrechnungen, auf die ein Stornobeleg
+ * per `bezug` verweist.
  * @param {any} rg
  * @param {any} [mandant]
  * @param {string} [betreiberFirma]
+ * @param {any} [rechnungsausgang]
  */
-export function rechnungsausgangPositionenFuerZahlung(rg, mandant = null, betreiberFirma = "") {
+export function rechnungsausgangPositionenFuerZahlung(rg, mandant = null, betreiberFirma = "", rechnungsausgang = null) {
   if (!rg || typeof rg !== "object") return { ok: false, fehler: "Rechnung fehlt." };
   if (rg.art === "storno") return { ok: false, fehler: "Stornobelege werden nicht als offene Rechnung übernommen." };
   const nummer = typeof rg.nummer === "string" ? rg.nummer.trim() : "";
   const mandantId = typeof rg.mandantId === "string" ? rg.mandantId.trim() : "";
   if (!nummer || !mandantId) return { ok: false, fehler: "Rechnungsnummer oder Mandant-ID fehlt." };
+  const stornoMap = stornoBezugsKarte(rechnungsausgang);
+  const stornoBeleg = stornoMap.get(`${mandantId}\0${normNr(nummer)}`) || stornoMap.get(`\0${normNr(nummer)}`);
+  if (stornoBeleg) {
+    const ref = typeof stornoBeleg.nummer === "string" && stornoBeleg.nummer.trim() ? ` (${stornoBeleg.nummer.trim()})` : "";
+    return { ok: false, fehler: `Diese Rechnung wurde durch einen Stornobeleg${ref} storniert und wird nicht als offene Rechnung übernommen.` };
+  }
 
   const steuerPruefung = steuersatzPruefen(rg.steuersatz);
   if (!steuerPruefung.ok) return { ok: false, fehler: steuerPruefung.fehler };
@@ -212,6 +241,7 @@ export function rechnungsausgangPositionenFuerZahlung(rg, mandant = null, betrei
 export function rechnungsausgangAbgleichen(rechnungsausgang, zahlungsRechnungen) {
   const ausgang = Array.isArray(rechnungsausgang) ? rechnungsausgang.filter((r) => r && typeof r === "object") : [];
   const zahlung = Array.isArray(zahlungsRechnungen) ? zahlungsRechnungen.filter((z) => z && typeof z === "object") : [];
+  const stornoMap = stornoBezugsKarte(ausgang);
 
   const nachId = new Map();
   const nachNummer = new Map();
@@ -248,12 +278,64 @@ export function rechnungsausgangAbgleichen(rechnungsausgang, zahlungsRechnungen)
         rechnung: r,
         zahlung: null,
         zustand: "storno",
+        storniertDurch: null,
         differenzen: [],
       });
       continue;
     }
 
+    const stornoBeleg = nrKey
+      ? (stornoMap.get(`${mandantId}\0${nrKey}`) || stornoMap.get(`\0${nrKey}`) || null)
+      : null;
     const treffer = (rId && nachId.get(rId)) || (nrKey && nachNummer.get(nrKey)) || null;
+
+    if (stornoBeleg) {
+      const stornoRef = typeof stornoBeleg.nummer === "string" && stornoBeleg.nummer.trim() ? stornoBeleg.nummer.trim() : null;
+      if (!treffer) {
+        zaehler.storno += 1;
+        eintraege.push({
+          schluessel: `storniert:${nummer || rId || zaehler.gesamt}`,
+          rechnung: r,
+          zahlung: null,
+          zustand: "storno",
+          storniertDurch: stornoRef,
+          differenzen: [],
+        });
+        continue;
+      }
+      const zIdStorno = typeof treffer.id === "string" ? treffer.id : "";
+      if (zIdStorno) verknuepfteZahlungIds.add(zIdStorno);
+      const zMandantStorno = typeof treffer.mandantId === "string" ? treffer.mandantId.trim() : "";
+      if (!mandantId || !zMandantStorno || mandantId !== zMandantStorno) {
+        zaehler.mandantenkonflikt += 1;
+        const eintrag = {
+          schluessel: `konflikt:${nummer || rId || zIdStorno}`,
+          rechnung: r,
+          zahlung: treffer,
+          zustand: "mandantenkonflikt",
+          storniertDurch: stornoRef,
+          differenzen: [!mandantId || !zMandantStorno ? "Mandant-ID fehlt" : `Mandant (${mandantId} ≠ ${zMandantStorno})`],
+        };
+        eintraege.push(eintrag);
+        if (zIdStorno) nachZahlungId.set(zIdStorno, eintrag);
+        continue;
+      }
+      const nochAktiv = treffer.status !== "storniert";
+      const eintrag = {
+        schluessel: `storniert:${nummer || rId || zIdStorno}`,
+        rechnung: r,
+        zahlung: treffer,
+        zustand: nochAktiv ? "abweichung" : "storno",
+        storniertDurch: stornoRef,
+        differenzen: nochAktiv ? [`Im Zahlungsstatus noch nicht storniert (Stornobeleg ${stornoRef || "vorhanden"})`] : [],
+      };
+      if (nochAktiv) zaehler.abweichung += 1;
+      else zaehler.storno += 1;
+      eintraege.push(eintrag);
+      if (zIdStorno) nachZahlungId.set(zIdStorno, eintrag);
+      continue;
+    }
+
     if (!treffer) {
       zaehler.nichtVerknuepft += 1;
       eintraege.push({
@@ -261,6 +343,7 @@ export function rechnungsausgangAbgleichen(rechnungsausgang, zahlungsRechnungen)
         rechnung: r,
         zahlung: null,
         zustand: "offen_nicht_verknuepft",
+        storniertDurch: null,
         differenzen: [],
       });
       continue;
@@ -270,14 +353,15 @@ export function rechnungsausgangAbgleichen(rechnungsausgang, zahlungsRechnungen)
     if (zId) verknuepfteZahlungIds.add(zId);
 
     const zMandant = typeof treffer.mandantId === "string" ? treffer.mandantId.trim() : "";
-    if (mandantId && zMandant && mandantId !== zMandant) {
+    if (!mandantId || !zMandant || mandantId !== zMandant) {
       zaehler.mandantenkonflikt += 1;
       const eintrag = {
         schluessel: `konflikt:${nummer || rId || zId}`,
         rechnung: r,
         zahlung: treffer,
         zustand: "mandantenkonflikt",
-        differenzen: [`Mandant (${mandantId} ≠ ${zMandant})`],
+        storniertDurch: null,
+        differenzen: [!mandantId || !zMandant ? "Mandant-ID fehlt" : `Mandant (${mandantId} ≠ ${zMandant})`],
       };
       eintraege.push(eintrag);
       if (zId) nachZahlungId.set(zId, eintrag);
@@ -287,22 +371,30 @@ export function rechnungsausgangAbgleichen(rechnungsausgang, zahlungsRechnungen)
     const differenzen = [];
     const rNetto = euroStringZuZahl(r.netto);
     const zNetto = euroStringZuZahl(treffer.nettoEuro);
-    if (rNetto !== null && zNetto !== null && rundeCent(rNetto) !== rundeCent(zNetto)) {
+    if (rNetto === null || zNetto === null) {
+      differenzen.push("Netto unvollständig");
+    } else if (rundeCent(rNetto) !== rundeCent(zNetto)) {
       differenzen.push("Netto");
     }
     const rSteuer = euroStringZuZahl(r.steuer);
     const zSteuer = euroStringZuZahl(treffer.steuerEuro);
-    if (rSteuer !== null && zSteuer !== null && rundeCent(rSteuer) !== rundeCent(zSteuer)) {
+    if (rSteuer === null || zSteuer === null) {
+      differenzen.push("USt. unvollständig");
+    } else if (rundeCent(rSteuer) !== rundeCent(zSteuer)) {
       differenzen.push("USt.");
     }
     const rBrutto = euroStringZuZahl(r.brutto);
     const zBrutto = euroStringZuZahl(treffer.bruttoEuro);
-    if (rBrutto !== null && zBrutto !== null && rundeCent(rBrutto) !== rundeCent(zBrutto)) {
+    if (rBrutto === null || zBrutto === null) {
+      differenzen.push("Brutto unvollständig");
+    } else if (rundeCent(rBrutto) !== rundeCent(zBrutto)) {
       differenzen.push("Brutto");
     }
     const rSatz = steuersatzPruefen(r.steuersatz);
     const zSatz = steuersatzPruefen(treffer.steuersatz);
-    if (rSatz.ok && zSatz.ok && Math.round(rSatz.wert * 100) !== Math.round(zSatz.wert * 100)) {
+    if (!rSatz.ok || !zSatz.ok) {
+      differenzen.push("USt.-Satz unvollständig");
+    } else if (Math.round(rSatz.wert * 100) !== Math.round(zSatz.wert * 100)) {
       differenzen.push(`USt.-Satz (${rSatz.wert} % ≠ ${zSatz.wert} %)`);
     }
 
@@ -315,6 +407,7 @@ export function rechnungsausgangAbgleichen(rechnungsausgang, zahlungsRechnungen)
       rechnung: r,
       zahlung: treffer,
       zustand,
+      storniertDurch: null,
       differenzen,
     };
     eintraege.push(eintrag);

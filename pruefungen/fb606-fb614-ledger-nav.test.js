@@ -168,18 +168,65 @@ describe("FB6-06: Gemeinsame Steuersatz-/Preisversionsquelle & 0-%-Schutz", () =
       abgeglichen: 1,
       abweichung: 1,
       mandantenkonflikt: 1,
-      nichtVerknuepft: 1,
-      storno: 1,
+      nichtVerknuepft: 0,
+      storno: 2,
       nurInZahlungsstatus: 1,
     });
     expect(erg.eintraege[1].differenzen).toEqual(expect.arrayContaining(["USt.", "Brutto", "USt.-Satz (0 % ≠ 19 %)"]));
     expect(erg.eintraege[2].zustand).toBe("mandantenkonflikt");
-    expect(erg.eintraege[3].zustand).toBe("offen_nicht_verknuepft");
+    // RE-4 wird durch ST-1 per bezug storniert -> als storno markiert und nicht übernehmbar!
+    expect(erg.eintraege[3].zustand).toBe("storno");
+    expect(erg.eintraege[3].storniertDurch).toBe("ST-1");
     expect(erg.eintraege[4].zustand).toBe("storno");
     expect(erg.nurInZahlungsstatus.map((x) => x.id)).toEqual(["zr_only"]);
+    expect(rechnungsausgangPositionenFuerZahlung(ausgang[3], null, "", ausgang).ok).toBe(false);
     // Keine rückwirkende Veränderung bestehender Rechnungen.
     expect(JSON.stringify(ausgang)).toBe(vorAusgang);
     expect(JSON.stringify(zahlung)).toBe(vorZahlung);
+
+    // Fremder Stornobeleg darf keine Rechnung eines anderen Mandanten sperren.
+    const fremdStorno = [
+      { nummer: "RE-FREM", mandantId: "m-a", netto: 50, steuer: 0, brutto: 50, steuersatz: 0 },
+      { nummer: "ST-FREM", art: "storno", bezug: "RE-FREM", mandantId: "m-b", netto: -50, steuer: 0, brutto: -50, steuersatz: 0 },
+    ];
+    expect(rechnungsausgangAbgleichen(fremdStorno, []).eintraege[0].zustand).toBe("offen_nicht_verknuepft");
+    expect(rechnungsausgangPositionenFuerZahlung(fremdStorno[0], null, "", fremdStorno).ok).toBe(true);
+
+    // Bereits verknüpfte, aber im Zahlungsstatus noch offene stornierte Originalrechnung -> Abweichung.
+    const storniertAberOffen = rechnungsausgangAbgleichen(
+      [ausgang[3], ausgang[4]],
+      [{ id: "zr_4", rechnungsNummer: "RE-4", mandantId: "m-a", status: "offen", nettoEuro: 79, steuerEuro: 15.01, bruttoEuro: 94.01, steuersatz: 19 }],
+    );
+    expect(storniertAberOffen.eintraege[0].zustand).toBe("abweichung");
+    expect(storniertAberOffen.eintraege[0].storniertDurch).toBe("ST-1");
+
+    // Fehlende mandantId, nicht parsbare Beträge oder ungültige Steuersätze dürfen niemals „abgeglichen“ melden.
+    const unvollstaendig = rechnungsausgangAbgleichen(
+      [
+        { nummer: "RE-MISS-M", netto: 10, steuer: 0, brutto: 10, steuersatz: 0 },
+        { nummer: "RE-BAD-NUM", mandantId: "m-a", netto: "kaputt", steuer: null, brutto: undefined, steuersatz: "ungueltig" },
+      ],
+      [
+        { id: "zr_m", rechnungsNummer: "RE-MISS-M", mandantId: "m-a", status: "offen", nettoEuro: 10, steuerEuro: 0, bruttoEuro: 10, steuersatz: 0 },
+        { id: "zr_b", rechnungsNummer: "RE-BAD-NUM", mandantId: "m-a", status: "offen", nettoEuro: 10, steuerEuro: 0, bruttoEuro: 10, steuersatz: 0 },
+      ],
+    );
+    expect(unvollstaendig.eintraege[0].zustand).toBe("mandantenkonflikt");
+    expect(unvollstaendig.eintraege[0].differenzen).toContain("Mandant-ID fehlt");
+    expect(unvollstaendig.eintraege[1].zustand).toBe("abweichung");
+    expect(unvollstaendig.eintraege[1].differenzen).toEqual(
+      expect.arrayContaining(["Netto unvollständig", "USt. unvollständig", "Brutto unvollständig", "USt.-Satz unvollständig"]),
+    );
+    expect(unvollstaendig.zaehler.abgeglichen).toBe(0);
+
+    // SSR: stornierte Originalrechnung zeigt keinen „In Zahlungsstatus übernehmen“-Knopf.
+    const ssrStorno = renderToStaticMarkup(h(ZahlungsstatusKarte, {
+      modus: "betreiber",
+      mandanten: [{ id: "m-a", name: "Alpha" }],
+      rechnungsausgang: [ausgang[3], ausgang[4]],
+    }));
+    expect(ssrStorno).not.toContain("In Zahlungsstatus übernehmen");
+    expect(ssrStorno).toContain("Storniert durch ST-1");
   });
 
   it("SSR: BetreiberRechnungen reicht 0 % USt., Preisversion und Rechnungsausgang an ZahlungsstatusKarte durch", () => {

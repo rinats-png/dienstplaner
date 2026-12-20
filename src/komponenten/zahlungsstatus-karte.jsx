@@ -258,7 +258,7 @@ export function ZahlungsstatusKarte({
 
   const uebernehmenAusAusgang = async (rg) => {
     const m = mandanten.find((x) => x.id === rg.mandantId) || null;
-    const gebaut = rechnungsausgangPositionenFuerZahlung(rg, m, betreiberFirma);
+    const gebaut = rechnungsausgangPositionenFuerZahlung(rg, m, betreiberFirma, rechnungsausgang);
     if (!gebaut.ok) {
       setFehler(gebaut.fehler);
       return;
@@ -445,6 +445,7 @@ export function ZahlungsstatusKarte({
                 </div>
                 <span className="c15-zahl-meta">
                   Mandant {e.rechnung.mandantId} · USt. {e.rechnung.steuersatz} % · Brutto {euroFormat(Number(e.rechnung.brutto))}
+                  {e.storniertDurch ? ` · Storniert durch ${e.storniertDurch}` : ""}
                   {e.zahlung ? ` · Zahlungsstatus: ${STATUS_LABEL[e.zahlung.status] || e.zahlung.status} (${e.zahlung.id})` : ""}
                   {e.differenzen.length ? ` · Differenz: ${e.differenzen.join(", ")}` : ""}
                 </span>
