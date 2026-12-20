@@ -8,7 +8,7 @@
 
    Aufruf: node e2e/w15-lauf.mjs */
 import { test, expect } from "@playwright/test";
-import { dialogBestaetigen } from "./dialog-helfer.mjs";
+import { dialogBestaetigen, exportDATEVDialogErlauben } from "./dialog-helfer.mjs";
 import { readFileSync } from "node:fs";
 import { hotp, base32Dekodieren, schrittZu } from "../server/lib/zweifaktor.mjs";
 import { pruefen } from "../src/lib/fachlogik.js";
@@ -242,7 +242,7 @@ function fehlerSammler(page) {
    ========================================================================== */
 test("1. AusnahmeGesetzlichAbschluss: gesetzliche Korrekturrevision mit einer Leitung abschließen + Protokoll nach Reload", async ({ page }) => {
   const fehler = fehlerSammler(page);
-  page.on("dialog", (d) => d.accept().catch(() => {})); // exportDATEV (stammdaten.js:295) ist noch nativ
+  const pruefeDialoge = exportDATEVDialogErlauben(page); // exportDATEV (stammdaten.js:295) ist noch nativ
   await anmelden(page, "l1");
   const initData = await serverBestand(page);
   expect(initData.lohn?.ausnahmeGesetzlich, "Server meldet ausnahmeGesetzlich").toBe(true);
@@ -283,7 +283,7 @@ test("1. AusnahmeGesetzlichAbschluss: gesetzliche Korrekturrevision mit einer Le
       knopf: "Lohnexport bestätigen",
       text: ["Lohnexport für", "Korrekturprozess"],
     });
-    // Ohne Vormonat-Rückfrage wurde bereits POST /api/monatsabschluss ausgelöst.
+    // Nach der Bestätigung im Dialog „Lohnexport bestätigen“ wurde POST /api/monatsabschluss ausgelöst.
     await expect(page.getByRole("button", { name: "Korrektur beginnen" })).toBeVisible({ timeout: 20_000 });
   }
 
@@ -338,6 +338,7 @@ test("1. AusnahmeGesetzlichAbschluss: gesetzliche Korrekturrevision mit einer Le
   expect(abs.revision).toBe(2);
   const letzterAbschluss = (abs.verlauf || []).filter((x) => x.art === "abschluss").at(-1);
   expect(letzterAbschluss.ohneZweiteFreigabe).toEqual({ anlass: "gesetzlich", grund: begruendung });
+  pruefeDialoge();
   expect(fehler).toEqual([]);
 });
 
