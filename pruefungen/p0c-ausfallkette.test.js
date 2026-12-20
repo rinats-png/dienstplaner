@@ -94,7 +94,7 @@ function basisBetrieb({ extra = {}, akKonfig = { an: true, freigabeRef: "FG-2099
     einspruenge: [],
     anfragen: [],
     freigaben: {},
-    einstellungen: akKonfig ? { maxNachtFolge: 4, ausfallkette: akKonfig } : { maxNachtFolge: 4 },
+    einstellungen: akKonfig ? { ruhezeit: 11, maxFolge: 6, maxNachtFolge: 4, ausfallkette: akKonfig } : { ruhezeit: 11, maxFolge: 6, maxNachtFolge: 4 },
     ...extra,
   };
 }

@@ -89,7 +89,7 @@ function basisBetrieb({
     einspruenge: [],
     anfragen: [],
     freigaben: {},
-    einstellungen: { maxNachtFolge: 4, ausfallkette: akKonfig },
+    einstellungen: { ruhezeit: 11, maxFolge: 6, maxNachtFolge: 4, ausfallkette: akKonfig },
   };
 }
 
