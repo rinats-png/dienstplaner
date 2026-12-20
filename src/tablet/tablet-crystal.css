@@ -619,13 +619,3 @@ html:has(.tc-kopf) {
 html:has(.tc-kopf) .tc-inhalt :is(a[href], button, input, select, textarea, summary, [tabindex]:not([tabindex="-1"])) {
   scroll-margin-top: calc(var(--tc-kopf-hoehe, 60px) + max(var(--tc-safe-top, 0px), 24px) + 12px);
 }
-
-/* WCAG 2.5.8 (Mindestzielgroesse 24px): korrigiert die 20-px-Regel in Branchenmodulen
-   im Bereich 600–1200 px ohne Änderung an tablet-module-betreiber.css. */
-@media (min-width: 600px) and (max-width: 1200px) {
-  html[data-v4-app] body section[aria-label="Branchenmodule"] input[type="checkbox"],
-  html[data-v4-app] body section[aria-label="Branchenmodule"] input[type="radio"] {
-    width: 24px;
-    height: 24px;
-  }
-}

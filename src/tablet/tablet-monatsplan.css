@@ -982,6 +982,10 @@ table.tmp-raster {
     border: 0;
     padding-bottom: 0;
   }
+
+  .tmp-wurzel:has(.tmp-werkzeugleiste) {
+    padding-bottom: 0;
+  }
 }
 
 /* WCAG 2.4.11 (Fokus nicht verdeckt): Abstand unten für die schwebende Glas-Werkzeugleiste */
@@ -997,6 +1001,6 @@ html:has(.tmp-werkzeugleiste) {
   scroll-margin-bottom: calc(108px + env(safe-area-inset-bottom, 0px));
 }
 
-.tmp-werkzeugleiste :is(a[href], button, input, select, textarea, summary, [tabindex]:not([tabindex="-1"])) {
+.tmp-wurzel:has(.tmp-werkzeugleiste) .tmp-werkzeugleiste :is(a[href], button, input, select, textarea, summary, [tabindex]:not([tabindex="-1"])) {
   scroll-margin-bottom: 0;
 }
