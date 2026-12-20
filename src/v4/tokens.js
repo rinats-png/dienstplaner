@@ -248,7 +248,7 @@ export const V4_CRYSTAL = {
     glanz: "#ffa66a4d", glanzHell: "#8fc2ff48", streifen: "#ffffffc0",
     kleinFlaeche: "color-mix(in srgb, #f5f1e9 58%, transparent)",
     filter: "blur(16px) saturate(112%)",
-    planFlaeche: "#fffcf7aa",
+    planFlaeche: "var(--v4-flaeche)",
     planKopf: "#fcf5ee",
   },
   dunkel: {

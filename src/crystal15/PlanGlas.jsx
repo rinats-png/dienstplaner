@@ -97,7 +97,7 @@ ${absatzBreit("c15kompakt", 420)}
       background-image:var(--c15-glas-stark);}
     html[data-v4-app] .sw-root:not(.feldmodus) .c15-plan > .karte:not(.c15-ohne-glas) .scrollbereich{
       background:var(--c15-plan-flaeche, var(--v4-flaeche)); overscroll-behavior-x:contain;}
-    /* Hell-Modus: ruhiger, dichter Datenuntergrund (#fffcf7aa) mit feiner Haarlinienkante statt harter Opak-Sperre. */
+    /* Hell-Modus: opaker Datenuntergrund (var(--v4-flaeche)) für dichte Monatsplan-Tabellen ohne Shader-Durchscheinen (14,17:1). */
     html[data-v4-app][data-thema="hell"] .sw-root:not(.feldmodus) .c15-stufe{
       background-color:var(--v4-flaeche); background-image:var(--c15-glas-stark);}
     html[data-v4-app][data-thema="hell"] .sw-root:not(.feldmodus) :is(.c15-plan > .karte, .c15-wochen > .karte){

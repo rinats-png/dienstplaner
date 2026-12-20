@@ -318,7 +318,7 @@ test.describe("Crystal 1.5 Schale: Seitenleiste ein- und ausklappbar, Navigation
     });
   }
 
-  test("Marke: C mit Punkt bleibt in beiden Themes erkennbar (Kontrast >= 3:1 für Rand, Punkt und C)", async ({ page }, testInfo) => {
+  test("Marke: Crystal-1.5-Original-SVG lädt in beiden Themes ohne Filter und ohne Alt-Petrol", async ({ page }, testInfo) => {
     test.skip(testInfo.project.name !== PROJEKT, "einmal je Lauf; die Breiten stellt die Spec selbst ein");
     for (const [thema, system] of THEMEN) {
       const p = await page.context().newPage();   // eigener Reiter: eigene Sitzung je Thema
@@ -327,18 +327,36 @@ test.describe("Crystal 1.5 Schale: Seitenleiste ein- und ausklappbar, Navigation
       await p.addInitScript((w) => { try { localStorage.setItem("centric.thema", w); } catch { /* ohne Speicher */ } }, thema);
       await anmelden(p, "leitung");
       const m = await p.evaluate(() => {
-        const leiste = getComputedStyle(document.querySelector(".seitenleiste")).backgroundColor;
-        const svg = document.querySelector(".seitenleiste .marke svg");
-        const ring = svg.querySelector(".marke-ring");
-        return { leiste, ring: getComputedStyle(ring).stroke, fuellung: getComputedStyle(ring).fill, breite: getComputedStyle(ring).strokeWidth,
-          grund: svg.querySelector("rect").getAttribute("fill"), c: svg.querySelector("path").getAttribute("stroke"), punkt: svg.querySelector("circle").getAttribute("fill") };
+        const leiste = document.querySelector(".seitenleiste");
+        const img = document.querySelector(".seitenleiste .marke img");
+        if (!img) return null;
+        const st = getComputedStyle(img);
+        const r = img.getBoundingClientRect();
+        return {
+          leisteBg: leiste ? getComputedStyle(leiste).backgroundColor : "",
+          src: img.getAttribute("src") || "",
+          alt: img.getAttribute("alt") || "",
+          complete: img.complete,
+          naturalWidth: img.naturalWidth,
+          naturalHeight: img.naturalHeight,
+          width: r.width,
+          height: r.height,
+          opacity: st.opacity,
+          filter: st.filter,
+        };
       });
-      const hex = (h) => [1, 3, 5].map((i) => parseInt(h.slice(i, i + 2), 16));
-      const leiste = lies(m.leiste).rgb;
-      expect(m.fuellung, `${thema}: der Rand füllt nichts`).toBe("none");
-      expect(verh(mische(lies(m.ring), leiste), leiste), `${thema}: Rand gegen Leiste`).toBeGreaterThanOrEqual(3);
-      expect(verh(hex(m.punkt), hex(m.grund)), `${thema}: Punkt gegen Quadrat`).toBeGreaterThanOrEqual(3);
-      expect(verh(hex(m.c), hex(m.grund)), `${thema}: C gegen Quadrat`).toBeGreaterThanOrEqual(4.5);
+      const erwartet = thema === "dunkel" ? "/marke/amber-inverse.svg" : "/marke/centric15-inverse.svg";
+      expect(m, `${thema}: Marken-<img> in der Seitenleiste`).not.toBeNull();
+      expect(m.src, `${thema}: passendes Crystal-1.5-SVG`).toBe(erwartet);
+      expect(m.alt, `${thema}: zugänglicher Name`).toMatch(/CENTRIC/i);
+      expect(m.complete && m.naturalWidth > 0 && m.naturalHeight > 0, `${thema}: Bild vollständig geladen`).toBe(true);
+      expect(m.width > 0 && m.height > 0, `${thema}: sichtbare Abmessungen`).toBe(true);
+      expect(m.opacity, `${thema}: volle Deckkraft`).toBe("1");
+      expect(m.filter, `${thema}: kein CSS-Filter auf Marke`).toBe("none");
+      const res = await p.request.get(new URL(m.src, p.url()).toString());
+      expect(res.status(), `${thema}: ${m.src} HTTP 200`).toBe(200);
+      const svgText = await res.text();
+      expect(svgText, `${thema}: kein altes Petrol in ${m.src}`).not.toMatch(/#0B7C7C|#10222A/i);
       await p.close();
     }
   });
