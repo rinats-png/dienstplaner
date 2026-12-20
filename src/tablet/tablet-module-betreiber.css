@@ -614,14 +614,6 @@
   html[data-v4-app] main[data-ansicht="antraege"] [data-c15-liste] {
     max-height: 48dvh !important;
   }
-
-  /* Breite Stempeluhr-/Korrekturtabelle im Hochformat intern scrollbar halten */
-  html[data-v4-app] main[data-ansicht="meine"] table.raster.raster-stapel,
-  html[data-v4-app] main[data-ansicht="abrechnung"] table.raster.raster-stapel {
-    display: block;
-    overflow-x: auto;
-    -webkit-overflow-scrolling: touch;
-  }
 }
 
 /* Querformat mit geringer Höhe (z. B. 960×600, 1024×600, 1133×744) */

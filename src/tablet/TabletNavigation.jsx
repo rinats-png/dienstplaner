@@ -109,6 +109,7 @@ export function TabletNavigation({
   children = null,
   className = "",
   shellAktiv = true,
+  eigenerHauptbereich = false,
   desktopStart = null,
   desktopKopf = null,
   desktopKlassen = "huelle",
@@ -351,15 +352,17 @@ export function TabletNavigation({
           </header>
         ) : desktopKopf}
 
-        <main
-          className={shellAktiv ? "tc-inhalt bereich" : mainKlassen}
-          id={mainId}
-          tabIndex={-1}
-          data-ansicht={mainDataAnsicht}
-          aria-label={mainAriaLabel}
-        >
-          {children}
-        </main>
+        {eigenerHauptbereich ? children : (
+          <main
+            className={shellAktiv ? "tc-inhalt bereich" : mainKlassen}
+            id={mainId}
+            tabIndex={-1}
+            data-ansicht={mainDataAnsicht}
+            aria-label={mainAriaLabel}
+          >
+            {children}
+          </main>
+        )}
         {nachMain}
       </div>
 

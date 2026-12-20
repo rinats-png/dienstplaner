@@ -457,6 +457,7 @@ html:has(.m-tabs){scroll-padding-bottom:calc(96px + env(safe-area-inset-bottom))
   .m-schale{padding-bottom:calc(68px + env(safe-area-inset-bottom));}
   .sw-root .bereich{padding-bottom:calc(68px + env(safe-area-inset-bottom));}
   html:has(.m-tabs), html:has(.tabbar){scroll-padding-bottom:calc(76px + env(safe-area-inset-bottom));}
+  html:has(.kopfblock){scroll-padding-top:calc(52px + env(safe-area-inset-top));}
 }
 
 /* Tauschbörse: Token-gestützter Platzhalter wenn kein Dienst zugeordnet ist (CR-04-VIS) */

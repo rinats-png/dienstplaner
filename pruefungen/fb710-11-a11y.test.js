@@ -61,11 +61,14 @@ describe("FB7-11: <main>-Landmark mit Klartext-Titel statt interner View-ID", ()
   const navComp = lies("src/tablet/TabletNavigation.jsx");
   const tabletCss = lies("src/tablet/tablet-module-betreiber.css");
 
-  it("verwendet aktNavLabel und data-ansicht über den einheitlichen TabletNavigation-Baum", () => {
+  it("verwendet aktNavLabel und data-ansicht direkt auf <main> in App.jsx (eigenerHauptbereich)", () => {
     expect(app).toContain('const aktNavLabel = (nav.find(([id]) => id === aktiveView) || [aktiveView, aktiveView])[1];');
     expect(app).not.toContain('aria-label={`Ansicht ${aktiveView}`}');
     expect(app).not.toContain('mainAriaLabel={`Ansicht ${aktiveView}`}');
-    expect(app).toContain('mainId="inhalt"\n        mainDataAnsicht={aktiveView}\n        mainAriaLabel={`Ansicht ${aktNavLabel}`}');
+    expect(app).not.toContain('mainDataAnsicht={aktiveView}');
+    expect(app).toContain("eigenerHauptbereich");
+    expect(app).toContain('<main className="bereich" id="inhalt" tabIndex={-1}\n          data-ansicht={aktiveView}\n          aria-label={`Ansicht ${aktNavLabel}`}>');
+    expect(navComp).toContain("eigenerHauptbereich = false,");
     expect(navComp).toContain("mainDataAnsicht = undefined,");
     expect(navComp).toContain("data-ansicht={mainDataAnsicht}");
     expect(navComp).toContain("aria-label={mainAriaLabel}");
@@ -105,7 +108,7 @@ describe("Issue #13: BetriebsratAuswertung-Kommentar & Reversibilität", () => {
     const zurueck = ohneFb71011("src/App.jsx", app);
     expect(zurueck).toContain("Unter drei Personen stehen keine Zahlen.");
     expect(zurueck).toContain('<nav className="tabbar">');
-    expect(zurueck).toContain('mainAriaLabel={`Ansicht ${aktiveView}`}');
+    expect(zurueck).toContain('<main className="bereich" id="inhalt" tabIndex={-1}\n          aria-label={`Ansicht ${aktiveView}`}>');
     expect(zurueck).toContain('color: istDunkel() ? C.bg : "#fff"');
     expect(() => ohneFb71011("src/App.jsx", zurueck)).toThrow(/nicht genau einmal/);
   });

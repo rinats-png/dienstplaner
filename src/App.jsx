@@ -716,86 +716,6 @@ ${v4AppVariablen()}
 ${v4AppStil()}
 ${geraeteStil()}
 ${rahmenStil()}
-html[data-v4-app] .sw-root .tc-shell .tc-nav-rail.seitenleiste{
-  position:sticky; top:max(var(--tc-safe-top), var(--tc-abstand)); left:auto; bottom:auto;
-  display:flex; flex-direction:column; align-self:start;
-  width:var(--tc-rail-schmal); max-height:calc(100dvh - max(var(--tc-safe-top), var(--tc-abstand)) - max(var(--tc-safe-bottom), var(--tc-abstand)));
-  padding:12px 10px; overflow-y:auto; overflow-x:hidden;
-  transform:none; visibility:visible; z-index:35;
-  background-color:var(--tc-glas-bg); background-image:none;
-  color:var(--tc-text); border:1px solid var(--tc-glas-rand); border-radius:var(--tc-radius);
-  box-shadow:var(--tc-glas-kante), var(--tc-glas-schatten);
-  -webkit-backdrop-filter:blur(var(--tc-blur)) saturate(var(--tc-saturate));
-  backdrop-filter:blur(var(--tc-blur)) saturate(var(--tc-saturate));
-  transition:width var(--tc-dauer) var(--tc-kurve);
-}
-html[data-v4-app] .sw-root .tc-shell .tc-nav-rail.seitenleiste[data-offen="ja"]{width:var(--tc-rail-breit);}
-html[data-v4-app] .sw-root .tc-shell .tc-nav-schublade.seitenleiste{
-  position:fixed; top:max(var(--tc-safe-top), 10px); bottom:max(var(--tc-safe-bottom), 10px); left:max(var(--tc-safe-left), 10px);
-  width:min(300px, calc(100vw - 44px)); display:flex; flex-direction:column;
-  padding:14px 12px; overflow-y:auto; overflow-x:hidden;
-  transform:none; visibility:visible; z-index:61;
-  background-color:var(--tc-glas-bg); background-image:none;
-  color:var(--tc-text); border:1px solid var(--tc-glas-rand); border-radius:var(--tc-radius);
-  box-shadow:var(--tc-glas-kante), var(--tc-glas-schatten);
-  -webkit-backdrop-filter:blur(var(--tc-blur)) saturate(var(--tc-saturate));
-  backdrop-filter:blur(var(--tc-blur)) saturate(var(--tc-saturate));
-}
-html[data-v4-app] .sw-root .tc-shell .seitenleiste .tc-nav-eintrag.slink{
-  width:100%; min-width:var(--tc-ziel); min-height:var(--tc-ziel);
-  margin-bottom:0; padding:0 12px; gap:12px; display:inline-flex; align-items:center; justify-content:flex-start;
-  border:1px solid transparent; border-radius:var(--tc-radius-klein);
-  background:transparent; color:var(--tc-text); font-weight:400;
-}
-html[data-v4-app] .sw-root .tc-shell .tc-nav-rail.seitenleiste[data-offen="nein"] .tc-nav-eintrag.slink{
-  justify-content:center; padding:0;
-}
-html[data-v4-app] .sw-root .tc-shell .seitenleiste .tc-nav-eintrag.slink:hover{
-  background:var(--tc-nav-hover-bg); color:var(--tc-text);
-}
-html[data-v4-app] .sw-root .tc-shell .seitenleiste .tc-nav-eintrag.slink[aria-current="page"]{
-  background:var(--tc-nav-aktiv-bg); color:var(--tc-nav-aktiv-text); border-color:transparent; font-weight:600;
-}
-html[data-v4-app] .sw-root .tc-shell .seitenleiste .tc-nav-eintrag.slink.on::before{content:none;}
-html[data-v4-app] .sw-root .tc-shell .seitenleiste :focus-visible{
-  outline:3px solid var(--tc-focus); outline-offset:2px; box-shadow:0 0 0 2px var(--tc-focus-innen);
-}
-html[data-v4-app] .sw-root .tc-shell .tc-kopf.kopfleiste{
-  height:auto; min-height:var(--tc-kopf-hoehe); padding:8px 14px; gap:12px;
-}
-html[data-v4-app] .sw-root .tc-shell .tc-kopf.kopfleiste .tc-kopf-knopf.kopf-menue{
-  width:auto; height:auto; min-width:var(--tc-ziel); min-height:var(--tc-ziel); padding:0 10px; border-radius:var(--tc-radius-klein);
-}
-@media (prefers-reduced-transparency: reduce), (prefers-contrast: more){
-  html[data-v4-app] .sw-root .tc-shell .tc-nav-rail.seitenleiste,
-  html[data-v4-app] .sw-root .tc-shell .tc-nav-schublade.seitenleiste{
-    -webkit-backdrop-filter:none; backdrop-filter:none; background-color:var(--tc-surface);
-  }
-}
-@media (prefers-contrast: more){
-  html[data-v4-app] .sw-root .tc-shell .tc-nav-rail.seitenleiste,
-  html[data-v4-app] .sw-root .tc-shell .tc-nav-schublade.seitenleiste{
-    border-width:2px; border-color:var(--tc-line-stark); box-shadow:none;
-  }
-}
-@media (forced-colors: active){
-  html[data-v4-app] .sw-root .tc-shell .tc-nav-rail.seitenleiste,
-  html[data-v4-app] .sw-root .tc-shell .tc-nav-schublade.seitenleiste{
-    -webkit-backdrop-filter:none; backdrop-filter:none;
-    background:Canvas; color:CanvasText; border:1px solid CanvasText; box-shadow:none;
-  }
-  html[data-v4-app] .sw-root .tc-shell .seitenleiste .tc-nav-eintrag.slink[aria-current="page"]{
-    background:Highlight; color:HighlightText; border-color:HighlightText;
-  }
-  html[data-v4-app] .sw-root .tc-shell .seitenleiste :focus-visible{
-    box-shadow:none; outline:3px solid Highlight;
-  }
-}
-@media print{
-  html[data-v4-app] .sw-root .tc-shell .tc-nav-rail.seitenleiste,
-  html[data-v4-app] .sw-root .tc-shell .tc-nav-schublade.seitenleiste,
-  html[data-v4-app] .sw-root .tc-shell .tc-kopf.kopfleiste{display:none !important;}
-}
 `;
 
 function Betrieb({ sitz, akt }) {
@@ -2053,9 +1973,6 @@ function AppInnen() {
     </div></BlattHinweis.Provider>);
 
   const hauptInhalt = (<>
-          {!istBetreiber && SP.zugangsdaten()?.demo !== true && <Testablauf mandant={sitz.mandant} darfEinrichten={darf(sitz, "org.edit")} />}
-          <Offlineleiste lage={offline} m={sitz.mandant} ym={ym} />
-          {nichtGespeichertLeiste}
           {!istBetreiber && <StempelHinweis />}
           {!istBetreiber && <BrGeltungHinweis sitz={sitz} />}
           {!istBetreiber && <ResturlaubBand anzahl={resturlaubBand} onVerschicken={resturlaubVerschicken} />}
@@ -2200,7 +2117,16 @@ function AppInnen() {
       <TourLeiste sitz={sitz} akt={akt} gehZu={setView} />
     );
 
-  const desktopSeitenleiste = (<>
+  return (<BlattHinweis.Provider value={blattHinweis}>
+    <div className={`sw-root c15-hintergrund${dicht ? " dicht" : ""}${fokus ? " fokus" : ""}${breit && leisteZu ? " leiste-zu" : ""}${!istBetreiber && sitz.person.kontrastmodus ? " feldmodus" : ""}`}
+      data-tablet-aktiv={istTablet ? "ja" : undefined}>
+      {!istTablet && <GlasSchicht ansicht={aktiveView} feldmodus={!istBetreiber && !!sitz.person.kontrastmodus} />}
+      <style>{bauStyles()}</style>
+      <a href="#inhalt" className="sprung">Zum Inhalt springen</a>
+      <TabletNavigation
+        shellAktiv={istTablet}
+        eigenerHauptbereich
+        desktopStart={(<>
     {seiteOffen && <button type="button" tabIndex={-1} className="seiten-abdunkelung nur-schmal"
       aria-label={SEITENLEISTE_SCHLIESSEN} onClick={() => setSeiteOffen(false)} />}
     <aside id={SEITENLEISTE_ID} className={`seitenleiste${seiteOffen ? " offen" : ""}`}
@@ -2266,9 +2192,8 @@ function AppInnen() {
         </div>
       </div>
     </aside>
-  </>);
-
-  const desktopKopf = (<>
+        </>)}
+        desktopKopf={(<>
     <Kopfblock istBetreiber={istBetreiber}
       betrieb={istBetreiber ? "Betreiberkonsole" : sitz.mandant.name}
       bereiche={istBetreiber ? [{ id: "betreiber", label: "Betreiberkonsole", views: nav }] : bereiche}
@@ -2297,21 +2222,7 @@ function AppInnen() {
         <span style={{ fontSize: 13, color: C.accent }}>Fokusmodus — Navigation ausgeblendet</span>
         <Btn size="sm" onClick={() => setFokus(false)}>Fokus beenden</Btn>
       </div>)}
-  </>);
-
-  return (<BlattHinweis.Provider value={blattHinweis}>
-    <div className={`sw-root c15-hintergrund${dicht ? " dicht" : ""}${fokus ? " fokus" : ""}${breit && leisteZu ? " leiste-zu" : ""}${!istBetreiber && sitz.person.kontrastmodus ? " feldmodus" : ""}`}
-      data-tablet-aktiv={istTablet ? "ja" : undefined}>
-      {!istTablet && <GlasSchicht ansicht={aktiveView} feldmodus={!istBetreiber && !!sitz.person.kontrastmodus} />}
-      <style>{bauStyles()}</style>
-      <a href="#inhalt" className="sprung">Zum Inhalt springen</a>
-      <TabletNavigation
-        shellAktiv={istTablet}
-        desktopStart={desktopSeitenleiste}
-        desktopKopf={desktopKopf}
-        mainId="inhalt"
-        mainDataAnsicht={aktiveView}
-        mainAriaLabel={`Ansicht ${aktNavLabel}`}
+        </>)}
         nachMain={tourBlock}
         eintraege={tabletNavEintraege}
         aktivId={aktiveView}
@@ -2353,7 +2264,14 @@ function AppInnen() {
           </div>
         )}
       >
-        {hauptInhalt}
+        <main className="bereich" id="inhalt" tabIndex={-1}
+          data-ansicht={aktiveView}
+          aria-label={`Ansicht ${aktNavLabel}`}>
+          {!istBetreiber && SP.zugangsdaten()?.demo !== true && <Testablauf mandant={sitz.mandant} darfEinrichten={darf(sitz, "org.edit")} />}
+          <Offlineleiste lage={offline} m={sitz.mandant} ym={ym} />
+          {nichtGespeichertLeiste}
+          {hauptInhalt}
+        </main>
       </TabletNavigation>
 
       {tag && !istBetreiber && <Tagesdetail sitz={sitz} datum={tag} onClose={() => setTag(null)} akt={akt} />}

@@ -411,12 +411,12 @@ async function anmelden(page, basis, code) {
   await page.goto(`${basis}/`, { waitUntil: "load" });
   await page.locator("input").first().fill(code);
   await page.getByRole("button", { name: /anmelden/i }).first().click();
-  await page.waitForSelector(".m-tabs, .kopfleiste");
+  await page.waitForSelector(".m-tabs, .kopfleiste, .tc-kopf");
   await ruhe(page);
 }
 
 async function geheZu(page, labelText) {
-  await page.waitForSelector(".m-tabs, .kopfleiste");
+  await page.waitForSelector(".m-tabs, .kopfleiste, .tc-kopf");
   await expect(page.locator('[aria-label="CENTRIC wird gestartet"]')).toHaveCount(0);
   const escaped = labelText.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
   const re = new RegExp(`^\\s*${escaped}(?:\\s*\\d+(?:\\s+ungelesen)?)?\\s*$`);

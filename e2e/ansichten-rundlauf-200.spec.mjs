@@ -287,7 +287,7 @@ const aktuelleId = async (page) => (await page.locator("main").getAttribute("dat
 
 /** Schmale Fenster: alle Ansichten über die Seitenleiste („Navigation öffnen“, Gruppen = Bereiche). */
 async function seitenleistenRundlauf(page, s, rolle, flaeche, { start } = {}) {
-  const links = page.locator("aside[aria-label='Hauptnavigation'] nav .slink");
+  const links = page.locator("nav[aria-label='Hauptnavigation'] .slink, aside[aria-label='Hauptnavigation'] nav .slink");
   const anzahl = await links.count();
   expect(anzahl, "Seitenleiste mit Ansichten").toBeGreaterThan(0);
   const gesehen = new Set();
