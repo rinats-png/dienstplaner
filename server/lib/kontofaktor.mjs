@@ -74,13 +74,17 @@ export async function kontoFaktorAktiv(store, accountId) {
  * @param {string} accountId
  * `ruecksprungSperre` (BE-2 A1): der gesperrte Platzhalter eines nach einem Rücksprung fehlenden Pflicht-Faktors.
  * `uebergeben` (Entscheidung 4, Option A): offline vom Betreiber übergeben — bis zum Gerätewechsel nur der Wechselweg.
- * @returns {Promise<{aktiv: boolean, ausstehend: boolean, ruecksprungSperre: boolean, uebergeben: boolean}>}
+ * `wiederherstellungUebrig` / `wiederherstellungNeuNoetig` (OPT-4/Z22): reine Zähler/Kennzeichen ohne Geheimnis.
+ * @returns {Promise<{aktiv: boolean, ausstehend: boolean, ruecksprungSperre: boolean, uebergeben: boolean,
+ *   wiederherstellungUebrig: number, wiederherstellungNeuNoetig: boolean}>}
  */
 export async function kontoFaktorStand(store, accountId) {
   if (!brauchbar(accountId)) throw new Error("kontokennung");
   const s = await zweifaktorStand(store, kontoFaktorId(accountId));
   return { aktiv: s.aktiv === true, ausstehend: s.ausstehend === true, ruecksprungSperre: s.ruecksprungSperre === true,
-    uebergeben: s.uebergeben === true };
+    uebergeben: s.uebergeben === true,
+    wiederherstellungUebrig: s.aktiv === true ? s.wiederherstellungUebrig : 0,
+    wiederherstellungNeuNoetig: s.wiederherstellungNeuNoetig === true };
 }
 
 /**

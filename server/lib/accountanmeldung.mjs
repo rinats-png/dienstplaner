@@ -103,6 +103,7 @@ import {
   accountLesenPerMail, accountLesenPerId, anmeldungVermerken, accountAendern,
 } from "./accounts.mjs";
 import { zweifaktorEinrichtungVerwerfen } from "./zweifaktor.mjs";
+import { rollenPflicht } from "./betreiber-zweifaktor.mjs";
 import { kontoZugangImBuch, kontoFaktorPflichtImBuch, passwortAbgeloestImBuch } from "./kontowiderrufbuch.mjs";
 import {
   accountSitzungAnlegen, accountSitzungLesen, accountSitzungBeenden,
@@ -440,6 +441,9 @@ export async function kontoFaktorAktion(store, { email, passwort, aktion, zweifa
   if (await faktorRuecksprung(store, id, stand)) return ruecksprungAbsage();
 
   if (a === "stand") return { ok: true, daten: { aktiv: stand.aktiv, ausstehend: stand.ausstehend,
+    wiederherstellungUebrig: stand.aktiv ? (stand.wiederherstellungUebrig ?? 0) : 0,
+    wiederherstellungNeuNoetig: stand.wiederherstellungNeuNoetig === true,
+    pflicht: z.konto.faktorPflicht === true || rollenPflicht(),
     ...(stand.uebergeben ? { wechselPflicht: true } : {}) } };
   /* Entscheidung (4), Option A: Solange der Faktor „übergeben“ ist, gilt nur der Wechselweg. */
   if (stand.uebergeben && a !== "wechsel-beginnen" && a !== "wechsel-bestaetigen")
@@ -455,18 +459,19 @@ export async function kontoFaktorAktion(store, { email, passwort, aktion, zweifa
     if (!stand.aktiv) return nein("faktor-nichts", "Für dieses Konto ist kein zweiter Faktor eingerichtet.");
     const code = typeof zweifaktor === "string" ? zweifaktor.trim() : "";
     if (!code) return nein("zweifaktor-erforderlich", "Bitte den aktuellen Code aus der App angeben.");
-    if (!/^\d{6}$/.test(code.replace(/\s/g, ""))) return nein("zweifaktor-falsch", HINWEIS_NEU_NUR_TOTP);
     if (faktorTor) {
       const t = await faktorTor(kontoFaktorId(id));
       if (t && t.nichtPruefbar) return nichtPruefbar("faktor-bremse");
       if (t) return { ...nein("zweifaktor-gebremst", HINWEIS_FAKTOR_FALSCH), wartet: Number(t.wartet) || 0 };
     }
+    if (!/^\d{6}$/.test(code.replace(/\s/g, ""))) return nein("zweifaktor-falsch", HINWEIS_NEU_NUR_TOTP);
     let r;
     try { r = await kontoWiederherstellungNeu(store, id, code); } catch { return nichtPruefbar("faktor-lesen"); }
     if (!r.ok) {
       const g = "grund" in r ? r.grund : "";
       if (g === "pfeffer") return nichtPruefbar("faktor-pfeffer");
       if (g === "epoche") return nichtPruefbar("faktor-epoche");
+      if (g === "buch") return nichtPruefbar("faktor-buch");
       if (g === "nicht-aktiv") return nein("faktor-nichts", "Für dieses Konto ist kein zweiter Faktor eingerichtet.");
       return nein(g === "wiederholt" ? "zweifaktor-wiederholt" : "zweifaktor-falsch", HINWEIS_FAKTOR_FALSCH);
     }
@@ -486,18 +491,19 @@ export async function kontoFaktorAktion(store, { email, passwort, aktion, zweifa
     const code = typeof zweifaktor === "string" ? zweifaktor.trim() : "";
     if (!code) return nein("zweifaktor-erforderlich", a === "wechsel-beginnen"
       ? "Bitte den aktuellen Code aus der bisherigen App angeben." : "Bitte den ersten Code aus der neuen App angeben.");
-    if (!/^\d{6}$/.test(code.replace(/\s/g, ""))) return nein("zweifaktor-falsch", HINWEIS_NEU_NUR_TOTP);
     if (faktorTor) {
       const t = await faktorTor(kontoFaktorId(id));
       if (t && t.nichtPruefbar) return nichtPruefbar("faktor-bremse");
       if (t) return { ...nein("zweifaktor-gebremst", HINWEIS_FAKTOR_FALSCH), wartet: Number(t.wartet) || 0 };
     }
+    if (!/^\d{6}$/.test(code.replace(/\s/g, ""))) return nein("zweifaktor-falsch", HINWEIS_NEU_NUR_TOTP);
     if (a === "wechsel-beginnen") {
       let w;
       try { w = await kontoFaktorWechselBeginnen(store, id, code); } catch { return nichtPruefbar("faktor-lesen"); }
       if (!w.ok) {
         const g = "grund" in w ? w.grund : "";
         if (g === "pfeffer") return nichtPruefbar("faktor-pfeffer");
+        if (g === "buch") return nichtPruefbar("faktor-buch");
         if (g === "nicht-aktiv") return nein("faktor-nichts", "Für dieses Konto ist kein zweiter Faktor eingerichtet.");
         return nein(g === "wiederholt" ? "zweifaktor-wiederholt" : "zweifaktor-falsch", HINWEIS_FAKTOR_FALSCH);
       }
@@ -514,6 +520,7 @@ export async function kontoFaktorAktion(store, { email, passwort, aktion, zweifa
     if (!vp.ok) {
       const g = "grund" in vp ? vp.grund : "";
       if (g === "pfeffer") return nichtPruefbar("faktor-pfeffer");
+      if (g === "buch") return nichtPruefbar("faktor-buch");
       if (g === "kein-wechsel" || g === "nicht-aktiv") return wechselNichts();
       return nein("zweifaktor-falsch", HINWEIS_FAKTOR_FALSCH);
     }
@@ -525,6 +532,7 @@ export async function kontoFaktorAktion(store, { email, passwort, aktion, zweifa
       const g = "grund" in r ? r.grund : "";
       if (g === "pfeffer") return nichtPruefbar("faktor-pfeffer");
       if (g === "epoche") return nichtPruefbar("faktor-epoche");
+      if (g === "buch") return nichtPruefbar("faktor-buch");
       if (g === "kein-wechsel" || g === "nicht-aktiv") return wechselNichts();
       return nein("zweifaktor-falsch", HINWEIS_FAKTOR_FALSCH);
     }
@@ -628,6 +636,7 @@ export async function kontoFaktorAktion(store, { email, passwort, aktion, zweifa
     const eg = ein.ergebnis && typeof ein.ergebnis === "object" ? String(ein.ergebnis.grund || "") : "";
     if (ein.grund === "einrichtung" && eg === "pfeffer") return nichtPruefbar("faktor-pfeffer");
     if (ein.grund === "einrichtung" && eg === "epoche") return nichtPruefbar("faktor-epoche");
+    if (ein.grund === "einrichtung" && eg === "buch") return nichtPruefbar("faktor-buch");
     if (ein.grund === "einrichtung" && ein.ergebnis && eg && eg !== "einrichtung")
       return nein("zweifaktor-falsch", HINWEIS_FAKTOR_FALSCH);
     return nichtPruefbar("faktor-lesen");

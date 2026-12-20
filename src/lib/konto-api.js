@@ -209,6 +209,14 @@ export async function testbetriebAnlegen(f) {
    anmelden(email, passwort, zweifaktor) oben.
    -------------------------------------------------------------------------- */
 
+/** OPT-4/Z22: Status des zweiten Faktors am Konto abfragen — Adresse und Passwort nur im Rumpf, nie Geheimnisse in der Antwort.
+ * @returns {Promise<{ok: true, aktiv: boolean, ausstehend: boolean, wiederherstellungUebrig: number,
+ *   wiederherstellungNeuNoetig: boolean, pflicht: boolean, wechselPflicht?: boolean}>} */
+export async function faktorStand(email, passwort, f) {
+  return erfolg(await rufe("/api/account/anmelden",
+    { rumpf: { email, passwort, zweifaktorAktion: "stand" }, f }));
+}
+
 /** @returns {Promise<{ok: true, geheimnis: string, otpauth: string}>} */
 export async function faktorBeginnen(email, passwort, ersteinrichtungscode, f) {
   return erfolg(await rufe("/api/account/anmelden",

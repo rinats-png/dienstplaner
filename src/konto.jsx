@@ -13,6 +13,7 @@ import { RechtFenster, RECHTSTEXTE, hatPlatzhalter } from "./rechtstexte.jsx";
 import { RECHTSTEXT_STAND, RECHTSTEXTE_PFLICHT } from "./lib/rechtstext-stand.js"; import { DemoRegistrieren, BrancheWahl } from "./komponenten/demo-registrierung.jsx";
 import { FaktorEinfuehrung, FaktorSchrittleiste, FaktorSchluessel, FaktorCodeHilfe, FaktorCodesVerwahren, FaktorNachEinrichtung }
   from "./komponenten/faktor-assistent.jsx";
+import { KontoFaktorStatusKarte } from "./komponenten/konto-faktor-karte.jsx";
 
 const feldStil = (F, fehler) => ({ width: "100%", padding: "11px 13px", fontSize: 14.5, borderRadius: "var(--v4-r-mittel)",
   boxSizing: "border-box", border: `1px solid ${fehler ? F.danger : F.line}`, fontFamily: "inherit", background: F.bg, color: F.text });
@@ -301,6 +302,7 @@ export function KontoAnmelden({ F = C, api = K, nachLaden = () => window.locatio
       </>)}
       <Fehler text={fehler} F={F} />
       {faktorFehlt && <EinrichtungsWeg F={F} onEinrichten={() => setFaktor({})} onAnmelden={neuMitCode} />}
+      <KontoFaktorStatusKarte api={api} email={stand.email} zweifaktorSitzung={stand.zweifaktor} onEinrichten={() => setFaktor({})} />
       {stand.zweifaktor && <WiederherstellungNeu F={F} api={api} email={stand.email} />}
       {stand.zweifaktor && <GeraetWechseln F={F} api={api} email={stand.email}
         onFertig={(t) => faktorFertig(t || "Das Gerät ist gewechselt. Bitte melde dich jetzt mit Passwort und dem Code aus der neuen App an.")} />}
