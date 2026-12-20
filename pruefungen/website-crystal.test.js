@@ -477,7 +477,7 @@ describe("website-crystal: Wächter (Zeitgeber, Speicher, Fokus, Lesefläche, er
     expect(d, "Änderungen der Einstellung zeichnen neu").toMatch(/"\(forced-colors: active\)"[^\]]*\]\.forEach/);
   });
 
-  bauprobe("B6: 5 Crystal-1.5-Marken-SVGs im Bau ohne Alt-Farben und ohne CSS-Filter (public/ folgt in App-Track CR15-B)", () => {
+  bauprobe("B6: 5 Crystal-1.5-Marken-SVGs im Bau byte-gleich zu public/marke/, ohne Alt-Farben und ohne CSS-Filter", () => {
     const w = websiteBauen(pythonFinden());
     try {
       const optikCss = lesen(w, "assets/optik.css");
@@ -487,7 +487,9 @@ describe("website-crystal: Wächter (Zeitgeber, Speicher, Fokus, Lesefläche, er
       const soll = ["centric15-logo.svg", "centric15-icon.svg", "centric15-inverse.svg", "amber-inverse.svg", "amber-icon.svg"];
       expect(readdirSync(join(w, "assets/marke")).sort()).toEqual([...soll].sort());
       for (const f of soll) {
-        expect(readFileSync(join(w, "assets/marke", f), "utf8"), f).not.toMatch(/#0B7C7C|#10222A/i);
+        const inh = readFileSync(join(w, "assets/marke", f));
+        expect(inh.toString("utf8"), f).not.toMatch(/#0B7C7C|#10222A/i);
+        expect(inh, `${f}: byte-gleich zu public/marke/`).toEqual(readFileSync(new URL(`../public/marke/${f}`, import.meta.url)));
       }
     } finally { rmSync(w, { recursive: true, force: true }); }
   });
