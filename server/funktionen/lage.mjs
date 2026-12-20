@@ -102,7 +102,8 @@ export default async (req) => {
   }
 
   const suche = new URL(req.url).searchParams;
-  const tage = Math.min(30, Number(suche.get("tage") || 7));
+  const rohTage = Math.floor(Number(suche.get("tage")));
+  const tage = Number.isFinite(rohTage) && rohTage >= 1 ? Math.min(30, rohTage) : 7;
   const spur = await spurLesen(tage);
 
   /* Gelegentlich aufräumen (10 % je Aufruf), wie bisher. RECHT-1 R-06 (Betreiber 08.12.): Dieser Weg bleibt
