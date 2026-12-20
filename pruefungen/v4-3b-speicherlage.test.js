@@ -51,6 +51,7 @@ const ohneW3Lage = (datei, t) => (datei !== "src/ansichten/speicherlage.jsx" ? t
 }, t));
 import { ohneLesbarkeit } from "./lesbarkeit-nachtrag.mjs";   // Lage „nachtrag“ in SPEICHERLAGE (17.12., Kommentar dort)
 import { ohneW4bUxTeilweg } from "./w4b-ux-teilweg-1218-nachtrag.mjs";   // W4-B (18.12.): Einzelliste in teilkonflikt.jsx, Wechsel-Rückfrage in speicherlage.jsx
+import { ohneFb703Dialogfokus } from "./fb703-dialogfokus-nachtrag.mjs";   // FB7-03 (20.12.): Konfliktfenster nutzt useDialogFokus
 import { regelStufe, stufenIn, ladeBasisFixture, abgleichMitFixture, gitGegenprobe, fixtureBefunde, sha256, SCHNITTE }
   from "./v4-radiusstufen.mjs";
 
@@ -87,7 +88,7 @@ const ATTRIBUTE_BASIS = {
 function rueckgerechnet(datei, tabelle = SPEICHERLAGE_ZUORDNUNG) {
   const stellen = tabelle[datei] || [];
   let i = 0;
-  const text = ohneW2Nachtrag(datei, ohneW3Lage(datei, ohneAnwT031(datei, ohneZugangstoer(datei, ohneLuecken1212(datei, ohneSpeicherfaelle(datei, ohnePlanung1213(datei, ohneKonflikt409(datei, ohneFehlerzustaende1215(datei, ohneLesbarkeit(datei, ohneW4bUxTeilweg(datei, lies(datei)))))))))))).replace(/borderRadius: "var\(--v4-r-([a-z]+)\)"/g, (m, stufe) => {
+  const text = ohneW2Nachtrag(datei, ohneW3Lage(datei, ohneAnwT031(datei, ohneZugangstoer(datei, ohneLuecken1212(datei, ohneSpeicherfaelle(datei, ohnePlanung1213(datei, ohneKonflikt409(datei, ohneFehlerzustaende1215(datei, ohneLesbarkeit(datei, ohneW4bUxTeilweg(datei, ohneFb703Dialogfokus(datei, lies(datei))))))))))))).replace(/borderRadius: "var\(--v4-r-([a-z]+)\)"/g, (m, stufe) => {
     const st = stellen[i++];
     return st && st.stufe === stufe ? `borderRadius: ${st.alt}` : m;   // Fehler fällt über die Prüfsumme auf
   });
@@ -153,7 +154,7 @@ describe("V4-3b Speicherlage: Messung", () => {
 
   it("Feld- und ARIA-Attribute (role, aria-*, Codefeld) in Reihenfolge wie auf der Basis", () => {
     for (const [d, [n, summe]] of Object.entries(ATTRIBUTE_BASIS)) {
-      const a = attributeIn(ohneW3Lage(d, ohneAnwT031(d, ohneZugangstoer(d, ohneSpeicherfaelle(d, ohnePlanung1213(d, ohneKonflikt409(d, ohneFehlerzustaende1215(d, ohneW4bUxTeilweg(d, lies(d))))))))));   // W3-Nachtrag (u. a. IME-sicheres Enter am Codefeld) genau einmal zurück
+      const a = attributeIn(ohneW3Lage(d, ohneAnwT031(d, ohneZugangstoer(d, ohneSpeicherfaelle(d, ohnePlanung1213(d, ohneKonflikt409(d, ohneFehlerzustaende1215(d, ohneW4bUxTeilweg(d, ohneFb703Dialogfokus(d, lies(d)))))))))));   // W3-Nachtrag (u. a. IME-sicheres Enter am Codefeld) genau einmal zurück
       expect(a, d).toHaveLength(n);
       expect(sha256(JSON.stringify(a)), `${d}: Attribute gleich der Basis`).toBe(summe);
     }
@@ -215,7 +216,7 @@ describe("V4-3b Speicherlage: Darstellung", () => {
   });
 
   it("Quelltext: die Stufe steht im selben Stilobjekt wie vorher", () => {
-    const q = ohneKommentare(ohneAnwT031(LAGE, ohneSpeicherfaelle(LAGE, ohnePlanung1213(LAGE, ohneKonflikt409(LAGE, ohneFehlerzustaende1215(LAGE, lies(LAGE)))))));
+    const q = ohneKommentare(ohneAnwT031(LAGE, ohneSpeicherfaelle(LAGE, ohnePlanung1213(LAGE, ohneKonflikt409(LAGE, ohneFehlerzustaende1215(LAGE, ohneFb703Dialogfokus(LAGE, lies(LAGE))))))));
     expect(q).toContain('<div role="alert" style={{ padding: "16px 20px", borderRadius: "var(--v4-r-mittel)", marginBottom: 20,\n      background: C.dangerLight, border: `1px solid ${C.danger}44` }}>');
     expect(q).toContain('<div role="status" style={{ padding: "12px 18px", borderRadius: "var(--v4-r-mittel)", marginBottom: 20,\n      background: C.warnLight, border: `1px solid ${C.warn}33`,');
     expect(ohneKommentare(lies(TEIL))).toContain('<div role="alert" style={{ padding: "12px 18px", borderRadius: "var(--v4-r-mittel)", marginBottom: 20, background: C.warnLight,');

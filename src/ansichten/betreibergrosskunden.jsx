@@ -20,6 +20,7 @@ import { C } from "../farben.js";
 import { eur, eur0, zahl } from "../lib/format.js";
 import { fDatum, heute } from "../lib/datum.js";
 import { NUM } from "../ui/thema.js";
+import { useDialogFokus } from "../ui/dialogfokus.js";
 import { AKTUELLE_PREISVERSION, preisversion, inklusivPaketeVon } from "../../server/lib/preise.mjs";
 import "../crystal15/betreiber-mobil.css";
 
@@ -143,25 +144,16 @@ const zeileStyle = {
   borderTop: `1px solid ${C.lineSoft}`,
 };
 
-function DruckModal({ titel, html, onSchliessen }) {
+export function DruckModal({ titel, html, onSchliessen }) {
   const frameRef = useRef(null);
   const dialogRef = useRef(null);
-  const vorherRef = useRef(null);
   const titelId = useId();
 
+  useDialogFokus(dialogRef, true, onSchliessen, true);
   useEffect(() => {
-    vorherRef.current = document.activeElement;
     const schliessenBtn = dialogRef.current?.querySelector('button[data-modal-schliessen="1"]');
     if (schliessenBtn && typeof schliessenBtn.focus === "function") schliessenBtn.focus();
-    const beiTaste = (e) => {
-      if (e.key === "Escape") onSchliessen();
-    };
-    window.addEventListener("keydown", beiTaste);
-    return () => {
-      window.removeEventListener("keydown", beiTaste);
-      if (vorherRef.current && typeof vorherRef.current.focus === "function") vorherRef.current.focus();
-    };
-  }, [onSchliessen]);
+  }, []);
 
   const herunterladen = () => {
     const blob = new Blob([html], { type: "text/html;charset=utf-8" });
@@ -184,6 +176,7 @@ function DruckModal({ titel, html, onSchliessen }) {
   return (
     <div
       ref={dialogRef}
+      tabIndex={-1}
       role="dialog"
       aria-modal="true"
       aria-labelledby={titelId}
