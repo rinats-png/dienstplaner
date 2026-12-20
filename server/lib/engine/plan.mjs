@@ -38,6 +38,16 @@ export const abwArt = (id) => ABW.find((a) => a.id === id) || (id === "abwesend"
    ENGINE — arbeitet immer auf genau einem Mandanten
    ========================================================================== */
 export const _c = new WeakMap();
+/** Optionaler Lauf-Cache für istStunden (nur von planer.mjs bei !hatPosten gesetzt):
+    { ymPlan: string, pIdx: Map<any, number>, revs: Int32Array, cache: Map<string, { rev: number, val: any }> } */
+const _istLauf = new WeakMap();
+export function istLaufCacheSetzen(stand, state) {
+  if (state) _istLauf.set(stand, state);
+  else _istLauf.delete(stand);
+}
+export function istLaufCacheLesen(stand) {
+  return _istLauf.get(stand) || null;
+}
 export function cache(m) { let c = _c.get(m); if (!c) { c = { map: new Map(), abs: null, posten: new Map(), ptag: new WeakMap(), postenQuelle: undefined, bdIndex: null, daById: null, nachtIds: null }; _c.set(m, c); } return c; }
 export const daByIdFuer = (m) => {
   const c = cache(m);
@@ -274,7 +284,15 @@ export function istStunden(m, p, ym, opt) {
   /* Abgeschlossener Monat ohne Freeze dieser Person (WP-16, Nachtrag N3): nicht 0 h, sondern Prüffall. */
   if (abschlussLuecke(m, p, ym)) return { ...IST_NICHT_VERFUEGBAR, abschlussLuecke: true };
   const abwMonate = opt && opt.abwMonate ? opt.abwMonate : null;
-  return memo(m, `ist|${p.id}|${ym}`, () => {
+  const lauf = _istLauf.get(m);
+  const laufPos = lauf ? lauf.pIdx.get(p.id) : undefined;
+  const laufRev = laufPos !== undefined ? (ym === lauf.ymPlan ? lauf.revs[laufPos] : 0) : -1;
+  const laufKey = laufPos !== undefined ? `${p.id}|${ym}` : "";
+  if (laufPos !== undefined) {
+    const hit = lauf.cache.get(laufKey);
+    if (hit !== undefined && hit.rev === laufRev) return hit.val;
+  }
+  const ergebnis = memo(m, `ist|${p.id}|${ym}`, () => {
     const y = Number(ym.slice(0, 4)), mo = Number(ym.slice(5, 7));
     const tage = monatTagePlan(ym, y, mo);
     const n = tage.length;
@@ -331,16 +349,25 @@ export function istStunden(m, p, ym, opt) {
             if (x && x.id === eid) { einheit = x; break; }
           }
         }
-        const zTage = einheit && !einheit.pool && m.zyklus && Array.isArray(m.zyklus.tage) && m.zyklus.tage.length
+        let zTage = einheit && !einheit.pool && m.zyklus && Array.isArray(m.zyklus.tage) && m.zyklus.tage.length
           && typeof m.anker === "string" && !p.springer && p.imSchichtdienst !== false
           && (!p.schichtdienstAb || tag1 >= p.schichtdienstAb) ? m.zyklus.tage : null;
+        if (zTage) {
+          let hatDienst = false;
+          for (let i = 0; i < zTage.length; i += 1) {
+            const zt = zTage[i];
+            if (zt && zt !== "-") { hatDienst = true; break; }
+          }
+          if (!hatDienst) zTage = null;
+        }
         const zLen = zTage ? zTage.length : 0;
         const baseDiff = zTage ? between(m.anker, tag1) + versatzTageVon(einheit) : 0;
         const startIdx = zTage ? (((baseDiff % zLen) + zLen) % zLen) : 0;
         const schwelle = nachtschwelle(m.einstellungen);
         const einst = m.einstellungen;
         if (!gesperrt) {
-          const skipAbw = !!(abwMonate && !abwMonate.has(`${p.id}|${ym}`));
+          const skipAbw = !!(abwMonate && !abwMonate.has(`${p.id}|${ym}`))
+            || !!(lauf && lauf.abwLeerImMonat && lauf.abwLeerImMonat(p.id, ym));
           const vollMonat = (!eintritt || eintritt <= tag1) && (!austritt || austritt >= tagN);
           const wtList = tzModus === "wochentage" ? (tz.wochentage || []) : null;
           if ((!tzAktiv || tzModus === "wochentage") && skipAbw && !hatAbwImMonat && zTage && vollMonat) {
@@ -513,6 +540,10 @@ export function istStunden(m, p, ym, opt) {
     return { ...vo, geleistet: Math.round(g * 100) / 100, gutgeschrieben: Math.round(gg * 100) / 100,
       gesamt: Math.round((g + gg) * 100) / 100, nacht: Math.round(nacht * 100) / 100, dienste, naechte, erfasst, ungeklaert, zurPruefung: pruefFaelle, ungeplant: ungeplantTage };
   });
+  if (laufPos !== undefined) {
+    lauf.cache.set(laufKey, { rev: laufRev, val: ergebnis });
+  }
+  return ergebnis;
 }
 /* --------------------------------------------------------------------------
    § 2 Abs. 5 ArbZG — WER NACHTARBEITNEHMER IST

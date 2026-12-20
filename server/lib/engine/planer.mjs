@@ -184,7 +184,7 @@ import { anheftungenLesen, anheftungSperrt } from "./anheften.mjs";
 import { lueckenUrsache, budgetNeu } from "./luckenursache.mjs";
 import { neuesVorgabenBudget, vorgabenPlanFortschreiben } from "../vorgabenwirkung.mjs";
 import { VORGABEN_WIRKUNG_GRENZE } from "../vorgaben.mjs";
-import { besetzung, personTag, kontoPrognose, sollStunden, istStunden, abwesenheitAm, qualGueltig, cache as planSpeicher } from "./plan.mjs";
+import { besetzung, personTag, kontoPrognose, sollStunden, istStunden, abwesenheitAm, qualGueltig, cache as planSpeicher, istLaufCacheSetzen, istLaufCacheLesen } from "./plan.mjs";
 import { sonntagsArbeit, fachkraftQuoteDienste, fachkraftQuoteLuecke, istFachkraftQuote } from "./befunde.mjs";
 import { dauer } from "../schutzpruefung.mjs";
 import { ersatzVorschlaege, hindernisBefunde, nachtJahr, stufeRang, verdraengt, folgeVorwaerts, planbefundeNeu, planbefundAufwandHoechst, planbefundAufwandMonat, PLANBEFUND_GRENZE, hindertVorschlag } from "./einsatz.mjs";
@@ -579,10 +579,55 @@ export function planeVorschlag(m, ym, opt = {}) {
       (Fairness); bei Gleichstand bleibt die Reihenfolge der Ersatzsuche. Nur die Reihenfolge unter zulässigen Personen, nie die Zulässigkeit. */
   const wunschReihung = (d, liste) => tageswunschReihung(tw, d, liste);
 
+  /* O(1)-Monats-Cache für istStunden (nur !hatPosten, ohne Erfassung/Sichtentwürfe, eindeutige IDs ohne „|“):
+     Nur `ym` trägt eine Personen-Revision im Int32Array; alle anderen 11 Monate bleiben rev=0 für den gesamten Lauf.
+     `abwBasis`: exaktes Set der `(pid|ym)`-Paare in `m.abweichungen` (nur auf privatem `mBasis`-Klon gebunden —
+     das Aufrufer-Objekt `m` bleibt unberührt, damit spätere In-Place-Mutationen außerhalb sicher sind). */
+  const istCacheAktiv = !m.dienstarten.some((x) => x && x.posten)
+    && !m.erfassung && !m.sichtEntwuerfe
+    && !m.personen.some((x) => !x || String(x.id).includes("|"));
+  const istPIdx = istCacheAktiv ? new Map(m.personen.map((x, i) => [x.id, i])) : null;
+  const istCache = istCacheAktiv ? new Map() : null;
+  let istBasisAbwKeys = null;
+  if (istCacheAktiv) {
+    const ab0 = m.abweichungen;
+    if (ab0 && typeof ab0 === "object") {
+      const ks = Object.keys(ab0);
+      if (ks.length > 0 && ks.length <= 50000) {
+        istBasisAbwKeys = new Set();
+        for (let i = 0; i < ks.length; i += 1) {
+          const k = ks[i];
+          const sep = k.lastIndexOf("|");
+          if (sep > 0 && k.length - sep >= 8) istBasisAbwKeys.add(`${k.slice(0, sep)}|${k.slice(sep + 1, sep + 8)}`);
+        }
+      } else if (ks.length === 0) {
+        istBasisAbwKeys = new Set();
+      }
+    } else {
+      istBasisAbwKeys = new Set();
+    }
+  }
+  const abwLeerBasis = istBasisAbwKeys
+    ? (pid, mon) => istBasisAbwKeys.size === 0 || !istBasisAbwKeys.has(`${pid}|${mon}`)
+    : null;
+  let istNextRev = 0;
+  const istNeuAnbinden = (stand, revs) => {
+    if (istCacheAktiv && revs) {
+      const abwLeerImMonat = abwLeerBasis
+        ? (pid, mon) => (mon === ym ? false : abwLeerBasis(pid, mon))
+        : null;
+      istLaufCacheSetzen(stand, { ymPlan: ym, pIdx: istPIdx, revs, cache: istCache, abwLeerImMonat });
+    }
+  };
+  const mBasis = istCacheAktiv ? { ...m } : m;
+  if (istCacheAktiv) {
+    istLaufCacheSetzen(mBasis, { ymPlan: ym, pIdx: istPIdx, revs: new Int32Array(m.personen.length), cache: istCache, abwLeerImMonat: abwLeerBasis });
+  }
+
   /* Ein Budget der Vorgaben für den ganzen Aufruf (wie planeMonat), Automatik. */
   const ctx = { konten: new Map(), einspruenge: {}, nachtAnzahl: new Map(), vorgabenBudget: neuesVorgabenBudget(vorgabenAufwand, { aggregate: o.aggregate === true }), vorgabenAutomatisch: true };
   const jahr = y;
-  for (const p of m.personen) { ctx.konten.set(p.id, kontoPrognose(m, p, ym)); ctx.nachtAnzahl.set(p.id, nachtJahr(m, p, jahr).anzahl); }
+  for (const p of m.personen) { ctx.konten.set(p.id, kontoPrognose(mBasis, p, ym)); ctx.nachtAnzahl.set(p.id, nachtJahr(mBasis, p, jahr).anzahl); }
   for (const e of m.einspruenge || []) ctx.einspruenge[e.personId] = (ctx.einspruenge[e.personId] || 0) + 1;
   const werte = [...ctx.konten.values()].filter((k) => k !== null).sort((a, b) => a - b);
   ctx.median = werte.length ? werte[Math.floor(werte.length / 2)] : 0;
@@ -623,7 +668,7 @@ export function planeVorschlag(m, ym, opt = {}) {
     const werteP = [];
     for (const p of m.personen) {
       let soll = null, ist = null;
-      try { soll = sollStunden(m, p, ym); ist = /** @type {any} */ (istStunden(m, p, ym)).gesamt; } catch { soll = null; }
+      try { soll = sollStunden(mBasis, p, ym); ist = /** @type {any} */ (istStunden(mBasis, p, ym)).gesamt; } catch { soll = null; }
       /* `konto`: Prognose zum Monatsende mit dem Plan (für die Ausgleichsgrenze), gelesen, bevor die Reihung die Konten umrechnet. */
       if (mittel > 0 && typeof soll === "number" && Number.isFinite(soll) && soll >= 0 && typeof ist === "number" && Number.isFinite(ist)) {
         /* `anteil`: Maß für die anteilige Mehrarbeit — das Soll, höchstens die Vertragsstunden des Monats. Ein Soll nach Schichtfolge liegt
@@ -805,6 +850,15 @@ export function planeVorschlag(m, ym, opt = {}) {
     const k = `${pid}|${d}`;
     if (wert === undefined) { if (hat.call(basis, k)) ab[k] = basis[k]; else delete ab[k]; } else ab[k] = wert;
     const neu = { ...stand, abweichungen: ab };
+    if (istCacheAktiv && d.slice(0, 7) === ym) {
+      const altLauf = istLaufCacheLesen(stand);
+      if (altLauf) {
+        const revs = altLauf.revs.slice();
+        const idx = istPIdx.get(pid);
+        if (idx !== undefined) revs[idx] = ++istNextRev;
+        istNeuAnbinden(neu, revs);
+      }
+    }
     vorgabenPlanFortschreiben(ctx.vorgabenBudget, stand, neu, [{ personId: pid, tag: d }]);
     tagMerkErben(stand, neu, d);
     if (zuletzt && zuletzt.stand === stand && zuletzt.pid === pid && zuletzt.d === d && zuletzt.daId === wert && zuletzt.neuAus.size && pVon.has(pid)) {
@@ -815,6 +869,7 @@ export function planeVorschlag(m, ym, opt = {}) {
     return neu;
   };
   const bestand = { ...m, abweichungen: { ...basis } };
+  if (istCacheAktiv) istNeuAnbinden(bestand, new Int32Array(m.personen.length));
   /** Höchstzahl der Kandidaten, die je Stelle wegen Verdrängung nacheinander versucht werden (verdrängt einer, meist alle: Postenbesetzung). */
   const VERSUCHE = 3;
   /* `lst`: Anmeldung der Vorwärtsprüfung im Aufrufbudget (reicht es nicht: nicht einsetzbar). */
@@ -826,6 +881,7 @@ export function planeVorschlag(m, ym, opt = {}) {
   /* ---------- 2. Aufbauen ---------- */
   const aufbauen = (mitBloecken = bloecke, einDurchgang = false) => {
     let stand = { ...m, abweichungen: { ...basis } };
+    if (istCacheAktiv) istNeuAnbinden(stand, new Int32Array(m.personen.length));
     /* Die Besetzung des Bestands ist für die Kapazität schon gerechnet (und angemeldet): derselbe Plan, dieselben Werte. */
     if (vorPlan) { const von = planSpeicher(vorPlan).map, nach = planSpeicher(stand).map; for (const d of tage) { const k = `bes|${d}`; if (von.has(k)) nach.set(k, von.get(k)); } }
     const eigene = new Map();     // `${pid}|${d}` → { personId, datum, dienstId, art }
