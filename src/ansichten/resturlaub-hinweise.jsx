@@ -16,7 +16,7 @@ export const NUR_BEI_LEITUNG = "Der Betrieb führt Resturlaub und Fristen: Fäll
 export function ResturlaubBand({ anzahl, onVerschicken }) {
   if (!anzahl) return null;
   return (
-    <Card className="c15f-hinweis-kompakt" style={{ padding: "6px 12px", marginBottom: 10, background: C.accentLight, display: "flex", gap: 8, alignItems: "center" }}>
+    <Card className="c15f-hinweis-kompakt noprint" style={{ padding: "6px 12px", marginBottom: 10, background: C.accentLight, display: "flex", gap: 8, alignItems: "center" }}>
       <div className="c15f-hinweis-titel" style={{ flex: "1 1 0", minWidth: 0, fontSize: 12.5, lineHeight: 1.3 }}>
         <strong>{anzahl} {anzahl === 1 ? "Hinweis" : "Hinweise"} zum Resturlaub fällig.</strong>
         <details className="c15f-hinweis-details">
@@ -33,7 +33,7 @@ export function ResturlaubBand({ anzahl, onVerschicken }) {
 export function BestandGroesseHinweis({ groesse }) {
   if (!groesse || !groesse.warnung) return null;
   return (
-    <Card style={{ padding: 16, marginBottom: 20, background: C.warnLight, fontSize: 13.5, lineHeight: 1.5 }}>
+    <Card className="noprint" style={{ padding: 16, marginBottom: 20, background: C.warnLight, fontSize: 13.5, lineHeight: 1.5 }}>
       <div role="status">
         <strong>{groesse.prozent >= 100 ? "Der Datenbestand hat die Speichergrenze erreicht."
           : `Der Datenbestand nähert sich der Speichergrenze (${groesse.prozent} %).`}</strong>{" "}

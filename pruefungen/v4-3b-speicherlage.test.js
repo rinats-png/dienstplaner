@@ -52,6 +52,7 @@ const ohneW3Lage = (datei, t) => (datei !== "src/ansichten/speicherlage.jsx" ? t
 import { ohneLesbarkeit } from "./lesbarkeit-nachtrag.mjs";   // Lage „nachtrag“ in SPEICHERLAGE (17.12., Kommentar dort)
 import { ohneW4bUxTeilweg } from "./w4b-ux-teilweg-1218-nachtrag.mjs";   // W4-B (18.12.): Einzelliste in teilkonflikt.jsx, Wechsel-Rückfrage in speicherlage.jsx
 import { ohneFb703Dialogfokus } from "./fb703-dialogfokus-nachtrag.mjs";   // FB7-03 (20.12.): Konfliktfenster nutzt useDialogFokus
+import { ohneVisFix1 } from "./w-vis-fix-1-nachtrag.mjs";   // W-VIS-FIX-1: noprint-Klasse auf Offlineleiste
 import { regelStufe, stufenIn, ladeBasisFixture, abgleichMitFixture, gitGegenprobe, fixtureBefunde, sha256, SCHNITTE }
   from "./v4-radiusstufen.mjs";
 
@@ -88,7 +89,7 @@ const ATTRIBUTE_BASIS = {
 function rueckgerechnet(datei, tabelle = SPEICHERLAGE_ZUORDNUNG) {
   const stellen = tabelle[datei] || [];
   let i = 0;
-  const text = ohneW2Nachtrag(datei, ohneW3Lage(datei, ohneAnwT031(datei, ohneZugangstoer(datei, ohneLuecken1212(datei, ohneSpeicherfaelle(datei, ohnePlanung1213(datei, ohneKonflikt409(datei, ohneFehlerzustaende1215(datei, ohneLesbarkeit(datei, ohneW4bUxTeilweg(datei, ohneFb703Dialogfokus(datei, lies(datei))))))))))))).replace(/borderRadius: "var\(--v4-r-([a-z]+)\)"/g, (m, stufe) => {
+  const text = ohneW2Nachtrag(datei, ohneW3Lage(datei, ohneAnwT031(datei, ohneZugangstoer(datei, ohneLuecken1212(datei, ohneSpeicherfaelle(datei, ohnePlanung1213(datei, ohneKonflikt409(datei, ohneFehlerzustaende1215(datei, ohneLesbarkeit(datei, ohneW4bUxTeilweg(datei, ohneFb703Dialogfokus(datei, ohneVisFix1(datei, lies(datei)))))))))))))).replace(/borderRadius: "var\(--v4-r-([a-z]+)\)"/g, (m, stufe) => {
     const st = stellen[i++];
     return st && st.stufe === stufe ? `borderRadius: ${st.alt}` : m;   // Fehler fällt über die Prüfsumme auf
   });
@@ -216,7 +217,7 @@ describe("V4-3b Speicherlage: Darstellung", () => {
   });
 
   it("Quelltext: die Stufe steht im selben Stilobjekt wie vorher", () => {
-    const q = ohneKommentare(ohneAnwT031(LAGE, ohneSpeicherfaelle(LAGE, ohnePlanung1213(LAGE, ohneKonflikt409(LAGE, ohneFehlerzustaende1215(LAGE, ohneFb703Dialogfokus(LAGE, lies(LAGE))))))));
+    const q = ohneKommentare(ohneAnwT031(LAGE, ohneSpeicherfaelle(LAGE, ohnePlanung1213(LAGE, ohneKonflikt409(LAGE, ohneFehlerzustaende1215(LAGE, ohneFb703Dialogfokus(LAGE, ohneVisFix1(LAGE, lies(LAGE)))))))));
     expect(q).toContain('<div role="alert" style={{ padding: "16px 20px", borderRadius: "var(--v4-r-mittel)", marginBottom: 20,\n      background: C.dangerLight, border: `1px solid ${C.danger}44` }}>');
     expect(q).toContain('<div role="status" style={{ padding: "12px 18px", borderRadius: "var(--v4-r-mittel)", marginBottom: 20,\n      background: C.warnLight, border: `1px solid ${C.warn}33`,');
     expect(ohneKommentare(lies(TEIL))).toContain('<div role="alert" style={{ padding: "12px 18px", borderRadius: "var(--v4-r-mittel)", marginBottom: 20, background: C.warnLight,');

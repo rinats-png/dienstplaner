@@ -597,8 +597,10 @@ export function CodeAktionen({ code, F = C, onAnmelden = null }) {
   return (
     <div style={{ marginTop: 10 }}>
       <div style={{ display: "flex", gap: 9, flexWrap: "wrap" }}>
-        <Btn size="sm" onClick={kopiere}>Code kopieren</Btn>
-        {onAnmelden && <Btn size="sm" kind="primary" onClick={() => onAnmelden(code)}>Zur Anmeldung</Btn>}
+        <button type="button" className="v4-knopf v4-knopf-sekundaer" onClick={kopiere}
+          style={{ padding: "0 16px", fontSize: 13.5, fontWeight: 600 }}>Code kopieren</button>
+        {onAnmelden && <button type="button" className="v4-knopf v4-knopf-primaer" onClick={() => onAnmelden(code)}
+          style={{ padding: "0 16px", fontSize: 13.5, fontWeight: 600, borderStyle: "solid", borderWidth: 1 }}>Zur Anmeldung</button>}
       </div>
       <div role="status" style={{ marginTop: stand ? 6 : 0, fontSize: 12.5, color: F.dim }}>{stand}</div>
     </div>);
@@ -645,9 +647,11 @@ export function EinladungAnnehmen({ api = SP, F = C, vorgabe = "", onLage = (_la
       {fehler && <div id="einladung-fehler" role="alert" style={{ marginTop: 8, fontSize: 13, color: F.danger, lineHeight: 1.45 }}>{fehler}</div>}
       <button type="button" onClick={annehmen} disabled={!einladung.trim() || laeuft}
         aria-busy={laeuft ? "true" : undefined}
-        style={{ marginTop: 10, padding: "10px 16px", fontSize: 14, fontWeight: 600, borderRadius: "var(--v4-r-pille)", border: "none",
-          fontFamily: "inherit", cursor: einladung.trim() && !laeuft ? "pointer" : "default",
-          background: einladung.trim() && !laeuft ? F.accent : F.lineStark, color: F.aufAkzent }}>
+        style={{ marginTop: 10, padding: "10px 16px", fontSize: 14, fontWeight: 600, borderRadius: "var(--v4-r-pille)",
+          border: einladung.trim() && !laeuft ? "1px solid transparent" : `1px solid var(--v4-line, ${F.line})`,
+          fontFamily: "inherit", cursor: einladung.trim() && !laeuft ? "pointer" : "not-allowed",
+          background: einladung.trim() && !laeuft ? `var(--v4-accent, ${F.accent})` : `var(--v4-flaeche-still, ${F.flaecheStill || F.bg})`,
+          color: einladung.trim() && !laeuft ? `var(--v4-auf-akzent, ${F.aufAkzent})` : `var(--v4-dim, ${F.dim})` }}>
         {laeuft ? "Wird geprüft …" : "Einladung einlösen"}</button>
     </div>);
 }

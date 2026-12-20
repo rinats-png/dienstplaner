@@ -109,6 +109,7 @@ import { ohneDemo34 } from "./demo34-nachtrag.mjs";   // App.jsx „Demo-Bestand
 import { ohneEinrichtung1213 } from "./einrichtung1213-nachtrag.mjs";
 import { ohneAnwT031 } from "./anw-t03-1-nachtrag.mjs";   // ANW-T03-1: Absage im Blatt (App.jsx, ui/leisten.jsx), Kommentar dort
 import { ohneW197Nachtrag } from "./w197-nachtrag.mjs";   // W197 B4: tourleiste.jsx ohne Selbststart ohne Personenbezug, +2 Zeilen, Kommentar dort   // W196 (F31 b): App.jsx Grundfeld für den Plan-Nachtrag, +29 Zeilen, Kommentar dort
+import { ohneVisFix1 } from "./w-vis-fix-1-nachtrag.mjs";   // W-VIS-FIX-1: tourleiste.jsx noprint-Klasse für @media print
 import { ohneCr04Vis } from "./cr04-vis-nachtrag.mjs";   // 20.12.: CR-04-VIS tourleiste.jsx + ui/bausteine.jsx, je 1 Stelle, Kommentar dort
 import { ohneW61Uebergang } from "./w61-nachtrag.mjs";   // W61 B3-2 (Betreiberentscheidung 04.12. Nr. 4): App.jsx +4 Zeilen, Kommentar dort
 /** Bewusste Abweichung (W3, Design-Abgleich nach Kennzahl 02 Handbuch, 2026-12-03): Kopf des Kapitels wie die Referenz —
@@ -338,7 +339,7 @@ const ohneTabFix3 = (datei, text) => (datei !== "src/App.jsx" ? text : TAB_FIX_3
   if (t.split(neu).length !== 2) throw new Error("TAB-FIX-3-Stelle in src/App.jsx nicht genau einmal");
   return t.replace(neu, () => alt);
 }, text));
-function rueckgerechnet(datei, tabelle = QUERSCHNITT2_ZUORDNUNG, text = ohneCr04Vis(datei, ohneCrystalSchale(datei, ohneP0BausteineDisabled(datei, ohneP0aReifeNachtrag(datei, ohneCrystal15R8R1(datei, ohneCrystal15Marke(datei, ohneTablet(datei, ohneTabFix3(datei, ohneCr12LegacyCss(datei, ohneFcColormixRest(datei, ohneFb71011(datei, ohneFb704Inert(datei, ohneWCrystalB(datei, lies(datei))))))))))))))) {
+function rueckgerechnet(datei, tabelle = QUERSCHNITT2_ZUORDNUNG, text = ohneCr04Vis(datei, ohneCrystalSchale(datei, ohneP0BausteineDisabled(datei, ohneP0aReifeNachtrag(datei, ohneCrystal15R8R1(datei, ohneCrystal15Marke(datei, ohneTablet(datei, ohneTabFix3(datei, ohneCr12LegacyCss(datei, ohneFcColormixRest(datei, ohneFb71011(datei, ohneFb704Inert(datei, ohneWCrystalB(datei, ohneVisFix1(datei, lies(datei)))))))))))))))) {
   text = ohneW42SheetA11y(datei, ohneFb703Dialogfokus(datei, text));
   text = ohneTextabstand1213(datei, ohneLuecken1212(datei, ohneMeldung1213(datei, ohneKleinkram1213(datei, ohneTelefon1213(datei, ohneStempelhinweis(datei, ohneMeldungen1213(datei, ohneRueckmeldungen(datei, ohneIstZeiten1214(datei, ohneUngeprueftKennzeichnung(datei, text))))))))));
   const stellen = tabelle[datei] || [];

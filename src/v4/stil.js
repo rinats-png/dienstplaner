@@ -131,6 +131,9 @@ export const v4Variablen = () => `${v4SchriftStil()}
 }
 :root[data-v4-thema="dunkel"]{${farbVariablen("dunkel")}color-scheme:dark;}
 :root[data-v4-thema="hell"]{${farbVariablen("hell")}color-scheme:light;}
+@media print{
+  :root,:root[data-v4-thema="dunkel"]{${farbVariablen("hell")}color-scheme:light !important;}
+}
 ${v4ModiStil(false)}
 `;
 
@@ -142,6 +145,9 @@ export const v4AppVariablen = () => `${v4SchriftStil()}
 :root[data-v4-app]{${festeVariablen()}}
 :root[data-v4-app][data-thema="hell"]{${farbVariablen("hell")}}
 :root[data-v4-app][data-thema="dunkel"]{${farbVariablen("dunkel")}}
+@media print{
+  :root[data-v4-app],:root[data-v4-app][data-thema="dunkel"]{${farbVariablen("hell")}color-scheme:light !important;}
+}
 ${v4ModiStil(true)}
 `;
 
