@@ -10,6 +10,7 @@ import {
   bewerteBalance,
   pruefeShardBalance,
 } from "../werkzeug/ci/shard-balance-pruefen.mjs";
+import { pruefeParitaet } from "../werkzeug/ci/paritaet-pruefen.mjs";
 import {
   inventarisiereSpecs,
   planeShards,
@@ -437,6 +438,16 @@ describe("CI-2: Playwright-Sharding-Parität & Vollständigkeitsprüfer", () => 
       expect(json.vitest.median.shardCount).toBe(8);
       expect(json.playwright.shardCount).toBe(8);
       expect(json.playwright.warnung).toBe(false);
+    });
+
+    it("paritaet-pruefen.mjs weist älteres Objekt-Schema sauber ab statt TypeError", () => {
+      const altSchema = { schema_version: "1.0.0", testdateien: { unit: 100 } };
+      const ziel = { schema: "centric-ci-testinventar/v1", testdateien: [], e2eSpecs: [] };
+      const res = pruefeParitaet(altSchema, ziel);
+      expect(res.ok).toBe(false);
+      expect(res.befunde[0].code).toBe("UNGUELTIGES_SCHEMA");
+      expect(res.befunde[0].meldung).toContain("schema_version=1.0.0");
+      expect(res.befunde[0].meldung).toContain("testdateien");
     });
   });
 });

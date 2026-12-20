@@ -261,6 +261,21 @@ export function pruefeParitaet(vorher, nachher) {
     };
   }
 
+  // Schema-Schutz: Ältere Audit-Exporte (z. B. schema_version mit testdateien als Objekt) sauber abweisen statt TypeError.
+  const arrayFelder = ["testdateien", "e2eSpecs", "skripte", "projekte", "viewports", "pflichtChecks", "schedules"];
+  for (const [label, inv] of [["vorher", vorher], ["nachher", nachher]]) {
+    const ungueltig = arrayFelder.filter((f) => inv[f] !== undefined && !Array.isArray(inv[f]));
+    if (ungueltig.length > 0) {
+      const erkannt = inv.schema_version ? `schema_version=${inv.schema_version}` : (inv.schema ? `schema=${inv.schema}` : "unbekanntes Format");
+      const meldung = `${label}-Inventar hat inkompatibles Schema (${erkannt}): erwartet Array für [${ungueltig.join(", ")}] (Format centric-ci-testinventar/v1, erzeugbar via --export).`;
+      return {
+        ok: false,
+        befunde: [befund("UNGUELTIGES_SCHEMA", label, meldung)],
+        zusammenfassung: { fehler: 1, codes: ["UNGUELTIGES_SCHEMA"] },
+      };
+    }
+  }
+
   // 1. Fehlende Testdateien (Unit + E2E-Specs)
   const nachTests = new Set([...(nachher.testdateien || []), ...(nachher.e2eSpecs || [])]);
   for (const t of [...new Set([...(vorher.testdateien || []), ...(vorher.e2eSpecs || [])])]) {
