@@ -27,7 +27,7 @@ import { arbeitssitzungLesen } from "../lib/arbeitssitzung.mjs";
 import { bestandLesen, bestandLesenStreng, voruebergehend } from "../lib/bestand.mjs";
 import { sitzungsRaumTor } from "../lib/loeschbuch.mjs";
 import { wirksameRolle, sitzungsRolleBekannt, eigenerMandant } from "../lib/rechte.mjs";
-import { rollenSitzungOhneFaktor } from "../lib/betreiber-zweifaktor.mjs";
+import { betreiberPflicht, rollenSitzungOhneFaktor } from "../lib/betreiber-zweifaktor.mjs";
 import { sitzungBeenden, merkmalAus } from "../lib/sitzungen.mjs";
 import { bremse, herkunftErlaubt, kennungPerson, zuVielAntwort, protokoll } from "../lib/schutz.mjs";
 import { zuTief, zuTiefRumpf } from "../lib/rumpftiefe.mjs";
@@ -391,6 +391,11 @@ export async function tarifwechselBehandeln(req, deps = {}) {
     }
     if (s.rolle !== "betreiber" && !sitzungsRolleBekannt(s.rolle)) {
       return antwort({ fehler: "Keine Berechtigung." }, 403);
+    }
+
+    if (s.rolle === "betreiber" && betreiberPflicht() && s.zweifaktor !== true) {
+      await sitzungBeenden(merkmalAus(req));
+      return antwort({ fehler: "Für Betreiber ist ein zweiter Faktor Pflicht. Bitte neu anmelden.", zweifaktor: "neu-anmelden" }, 401);
     }
 
     let bestandDaten = null;

@@ -49,12 +49,17 @@ vi.mock("../server/lib/bestand.mjs", async (importOriginal) => {
     bestandLesen: async () => ({ bestand: { mandanten: [{ id: "m-a", personen: [] }] } }),
   };
 });
-vi.mock("../server/lib/loeschbuch.mjs", () => ({
-  sitzungsRaumTor: async () => null,
-}));
-vi.mock("../server/lib/betreiber-zweifaktor.mjs", () => ({
-  rollenSitzungOhneFaktor: (s, rolle) => mock2faPflicht && (s.rolle === "leitung" || rolle === "leitung") && s.zweifaktor !== true,
-}));
+vi.mock("../server/lib/loeschbuch.mjs", async (importOriginal) => {
+  const orig = await importOriginal();
+  return { ...orig, sitzungsRaumTor: async () => null };
+});
+vi.mock("../server/lib/betreiber-zweifaktor.mjs", async (importOriginal) => {
+  const orig = await importOriginal();
+  return {
+    ...orig,
+    rollenSitzungOhneFaktor: (s, rolle) => mock2faPflicht && (s.rolle === "leitung" || rolle === "leitung") && s.zweifaktor !== true,
+  };
+});
 vi.mock("../server/lib/sitzungen.mjs", async (importOriginal) => {
   const orig = await importOriginal();
   return { ...orig, sitzungBeenden: (...args) => sitzungBeendet(...args) };
@@ -167,6 +172,58 @@ describe("W69 P3 Sicherheitshärtung (4 Handler)", () => {
       const res = await h.fn(req(h.pfad, { body: "{}" }));
       expect(res.status, `${h.name} 2FA`).toBe(401);
       expect(sitzungBeendet, `${h.name} sitzungBeenden`).toHaveBeenCalledTimes(1);
+    }
+  });
+
+  it("beendet Sitzung und liefert 401 bei fehlendem 2FA für Betreiber unter Pflicht auf allen 4 Handlern", async () => {
+    const prevPflicht = process.env.CENTRIC_BETREIBER_ZWEIFAKTOR_PFLICHT;
+    const prevEnv = process.env.NODE_ENV;
+    try {
+      for (const modus of [
+        { NODE_ENV: "test", CENTRIC_BETREIBER_ZWEIFAKTOR_PFLICHT: "1" },
+        { NODE_ENV: "production", CENTRIC_BETREIBER_ZWEIFAKTOR_PFLICHT: "" },
+      ]) {
+        process.env.NODE_ENV = modus.NODE_ENV;
+        process.env.CENTRIC_BETREIBER_ZWEIFAKTOR_PFLICHT = modus.CENTRIC_BETREIBER_ZWEIFAKTOR_PFLICHT;
+        mockSitzung = { rolle: "betreiber", bestand: "raum-a", personId: "bt-1", name: "Admin", demo: false };
+        for (const h of HANDLER) {
+          sitzungBeendet.mockClear();
+          const res = await h.fn(req(h.pfad, { body: "{}", extraHeaders: { authorization: "Bearer test-bt" } }));
+          expect(res.status, `${h.name} ${modus.NODE_ENV} betreiber ohne 2FA`).toBe(401);
+          const daten = await res.json();
+          expect(daten.zweifaktor, `${h.name} ${modus.NODE_ENV} zweifaktor`).toBe("neu-anmelden");
+          expect(sitzungBeendet, `${h.name} ${modus.NODE_ENV} sitzungBeenden`).toHaveBeenCalledTimes(1);
+        }
+      }
+
+      /* Mit bestandenem zweitem Faktor bleibt der Zugriff unter Pflicht erlaubt */
+      mockSitzung = { rolle: "betreiber", bestand: "raum-a", personId: "bt-1", name: "Admin", demo: false, zweifaktor: true };
+      for (const h of HANDLER) {
+        sitzungBeendet.mockClear();
+        const res = await h.fn(req(h.pfad, { body: "{}", extraHeaders: { authorization: "Bearer test-bt-2fa" } }));
+        expect(res.status, `${h.name} betreiber mit 2FA`).not.toBe(401);
+        expect(sitzungBeendet, `${h.name} sitzungBeenden mit 2FA`).not.toHaveBeenCalled();
+      }
+    } finally {
+      if (prevPflicht === undefined) delete process.env.CENTRIC_BETREIBER_ZWEIFAKTOR_PFLICHT;
+      else process.env.CENTRIC_BETREIBER_ZWEIFAKTOR_PFLICHT = prevPflicht;
+      if (prevEnv === undefined) delete process.env.NODE_ENV;
+      else process.env.NODE_ENV = prevEnv;
+    }
+  });
+
+  it("weist Sonderflags (demo, nurSicherung, intelligence, platzhalter) auf allen 4 Handlern mit 403 ab", async () => {
+    for (const flag of ["demo", "nurSicherung", "intelligence", "platzhalter"]) {
+      for (const basis of [
+        { rolle: "betreiber", bestand: "raum-a", personId: "bt-1", name: "Admin", zweifaktor: true },
+        { rolle: "leitung", bestand: "raum-a", mandantId: "m-a", person: "p-1", zweifaktor: true },
+      ]) {
+        mockSitzung = { ...basis, [flag]: true };
+        for (const h of HANDLER) {
+          const res = await h.fn(req(h.pfad, { body: "{}" }));
+          expect(res.status, `${h.name} ${basis.rolle} ${flag}`).toBe(403);
+        }
+      }
     }
   });
 
