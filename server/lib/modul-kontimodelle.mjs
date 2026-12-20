@@ -369,17 +369,22 @@ export function kontiSchichtfolge(modell, anzahlTage) {
 export function jahresabgleich(kennzahlen, sollWochenstunden, stundenJeFreischicht, opt = {}) {
   if (!Number.isFinite(sollWochenstunden) || !(sollWochenstunden > 0))
     return { offen: true, text: "Sollzeit nicht hinterlegt — ohne sie lässt sich die Jahresarbeitszeit nicht abgleichen.", eingetragen: false };
-  const zr = ausgleichsZeitraum(opt);
-  if (zr && "fehler" in zr)
-    return { offen: true, text: zr.fehler, eingetragen: false };
+  const zrRoh = ausgleichsZeitraum(opt);
+  if (zrRoh && "fehler" in zrRoh)
+    return { offen: true, text: zrRoh.fehler, eingetragen: false };
+  const zr = zrRoh && !("fehler" in zrRoh) ? zrRoh : null;
   const wochenFaktor = zr ? zr.tage / 7 : 52;
   let differenzJahr;
   let dstVersatzStunden;
   if (zr && zr.von && zr.bis && opt && opt.modell && Array.isArray(opt.modell.tage) && opt.modell.tage.length && opt.dienstzeiten) {
     const exakt = kontiZeitraumStunden(opt.modell, opt.dienstzeiten, { von: zr.von, bis: zr.bis });
     if ("fehler" in exakt) return { offen: true, text: exakt.fehler, eingetragen: false };
-    differenzJahr = r2(exakt.istStunden - sollWochenstunden * wochenFaktor);
-    dstVersatzStunden = exakt.dstVersatzStunden;
+    if ("istStunden" in exakt) {
+      differenzJahr = r2(exakt.istStunden - sollWochenstunden * wochenFaktor);
+      dstVersatzStunden = exakt.dstVersatzStunden;
+    } else {
+      differenzJahr = r2((kennzahlen.wochenstunden - sollWochenstunden) * wochenFaktor);
+    }
   } else {
     differenzJahr = r2((kennzahlen.wochenstunden - sollWochenstunden) * wochenFaktor);
   }

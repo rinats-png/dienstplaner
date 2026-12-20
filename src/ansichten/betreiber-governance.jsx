@@ -12,7 +12,6 @@ import {
   VertragsdatenKarte,
   RegelregisterKarte,
 } from "./lohnfreigabe-freigaben.jsx";
-import { LOESCHWIRKUNG_FREIGEGEBEN } from "../../server/lib/regelregister.mjs";
 import "../crystal15/betreiber-governance.css";
 
 const SICHERUNG_PRUEFUNGEN = new Set(["sicherung", "widerrufbuchsicherung", "ablage", "zustand", "schluessel"]);
@@ -288,6 +287,7 @@ export function BetreiberLoeschbuch({
   }
 
   const betrieb = daten && daten.meldungen ? betriebGefiltert(daten.meldungen.betrieb, LOESCHBUCH_PRUEFUNGEN) : null;
+  const loeschwirkungFreigegeben = daten && daten.loeschwirkung && daten.loeschwirkung.freigegeben === true;
 
   return (
     <div className="c15-bgov-seite" aria-busy={laeuft ? "true" : undefined}>
@@ -295,8 +295,8 @@ export function BetreiberLoeschbuch({
         rubrik="Betreiber"
         sub="Status von Löschbuch, Löschlauf, Widerrufbüchern und Aufbewahrungsregister (ohne personenbezogene Inhalte)."
         right={<div className="c15-bgov-aktionen">
-          <Pill size="sm" tone={LOESCHWIRKUNG_FREIGEGEBEN ? "warn" : undefined}>
-            {LOESCHWIRKUNG_FREIGEGEBEN ? "Löschwirkung freigegeben" : "Löschwirkung gesperrt"}
+          <Pill size="sm" tone={loeschwirkungFreigegeben ? "warn" : undefined}>
+            {loeschwirkungFreigegeben ? "Löschwirkung freigegeben" : "Löschwirkung gesperrt"}
           </Pill>
           <Pill size="sm">2FA geschützt</Pill>
           <Btn size="sm" disabled={laeuft} onClick={() => laden(filter)}>{laeuft ? "Lädt …" : "Neu laden"}</Btn>

@@ -227,7 +227,7 @@ export default async (req) => {
 
 async function starten(req, k) {
   const gelesen = await rumpfLesen(req);
-  if (!gelesen.ok) return gelesen.antwort;
+  if (!gelesen.ok) return /** @type {{ ok: false, antwort: Response }} */ (gelesen).antwort;
   const { email, vorname, nachname, betriebsname, einwilligung } = gelesen.daten;
   const demo = demoStandAktiv();
 
@@ -274,10 +274,11 @@ async function starten(req, k) {
      freigegebenen Stand ist die Anlage geschlossen (wie „aus“). */
   const ew = einwilligungPruefen(einwilligung);
   if (!ew.ok) {
-    await protokoll("registrierung", k, "abgewiesen", `Einwilligung: ${ew.grund}`);
-    if (ew.grund === "geschlossen") return antwort(ABGESCHALTET, 404);
-    return antwort({ ok: false, fehler: "einwilligung", hinweis: einwilligungHinweis(ew.grund) },
-      ew.grund === "stand" ? 409 : 400);
+    const ewGrund = /** @type {{ ok: false, grund: "fehlt" | "stand" | "geschlossen" | "unvollstaendig" }} */ (ew).grund;
+    await protokoll("registrierung", k, "abgewiesen", `Einwilligung: ${ewGrund}`);
+    if (ewGrund === "geschlossen") return antwort(ABGESCHALTET, 404);
+    return antwort({ ok: false, fehler: "einwilligung", hinweis: einwilligungHinweis(ewGrund) },
+      ewGrund === "stand" ? 409 : 400);
   }
 
   /* B1: Marke einlösen (genau einmal) und einen Platz der Tagesgrenze nehmen — erst jetzt, nach allen Prüfungen. */
@@ -286,8 +287,9 @@ async function starten(req, k) {
     const platz = await demoTagesplatz(store());
     if (!platz.ok) {
       markeFreigeben(marke);
-      await protokoll("registrierung", k, "abgewiesen", `Demo: ${platz.grund}`);
-      return platz.grund === "tagesgrenze"
+      const platzGrund = /** @type {{ ok: false, grund: "tagesgrenze" | "nicht-pruefbar" }} */ (platz).grund;
+      await protokoll("registrierung", k, "abgewiesen", `Demo: ${platzGrund}`);
+      return platzGrund === "tagesgrenze"
         ? antwort({ ok: false, fehler: "tagesgrenze", hinweis: HINWEIS_TAGESGRENZE }, 429, { "retry-after": "3600" })
         : antwort({ ok: false, fehler: "nicht-moeglich", hinweis: "Das hat nicht geklappt. Bitte versuch es später noch einmal." }, 503);
     }
@@ -331,7 +333,7 @@ async function starten(req, k) {
 
 async function verifizieren(req, k) {
   const gelesen = await rumpfLesen(req);
-  if (!gelesen.ok) return gelesen.antwort;
+  if (!gelesen.ok) return /** @type {{ ok: false, antwort: Response }} */ (gelesen).antwort;
   const { token } = gelesen.daten;
 
   const b = await bremse("verifizieren", k);
@@ -379,7 +381,7 @@ async function verifizieren(req, k) {
 
 async function erstesPasswort(req, k) {
   const gelesen = await rumpfLesen(req);
-  if (!gelesen.ok) return gelesen.antwort;
+  if (!gelesen.ok) return /** @type {{ ok: false, antwort: Response }} */ (gelesen).antwort;
   const { fortsetzung, passwort } = gelesen.daten;
 
   /* Gebremst wird, weil jeder Versuch einen scrypt-Durchlauf kostet. Der
