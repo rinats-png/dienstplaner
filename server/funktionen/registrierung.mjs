@@ -235,7 +235,12 @@ async function starten(req, k) {
      hundert Herkünften ist ein Angriff auf ein Postfach — gezählt wird ihr
      Prüfwert, nie sie selbst. Ohne brauchbare Adresse gibt es kein Ziel,
      dann zählt die Herkunft allein. */
-  const norm = mailNormieren(email);
+  /* E-Mail konsistent auf RFC-5321-Grenze (254 Zeichen, wie MAIL_MAX in lib/adressen.mjs) prüfen:
+     niemals auf 200 Zeichen abschneiden, damit Rate-Limit-Schlüssel (`ziel`) und Adressprüfung immer
+     denselben Wert sehen. Überlange Eingaben bleiben sicher > 254 (→ 400 adresse). */
+  const EMAIL_MAX = 254;
+  const emailWert = typeof email === "string" ? email.trim().slice(0, EMAIL_MAX + 1) : email;
+  const norm = typeof emailWert === "string" && emailWert.length <= EMAIL_MAX ? mailNormieren(emailWert) : "";
   const ziel = norm ? accountSchluessel(norm) : null;
   const b = await bremse("registrierung", k, ziel);
   if (!b.frei) {
@@ -292,7 +297,7 @@ async function starten(req, k) {
   try {
     e = await registrierungStarten(store(), {
       einwilligung: ew.nachweis,
-      email: feld(email), vorname: feld(vorname), nachname: feld(nachname),
+      email: emailWert, vorname: feld(vorname), nachname: feld(nachname),
       betriebsname: feld(betriebsname),
       /* R1: Versand nach der Antwort; ein Fehlschlag steht nur im Protokoll. */
       versand: versandNachAntwort((f) => protokoll("registrierung", k, "fehler",
