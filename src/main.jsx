@@ -880,10 +880,13 @@ function Einstieg() {
     (gruppen[g] = gruppen[g] || []).push(d);
   }
 
+  const schmalEinstieg = verifizieren || kontoZuerst || (demos !== null && !(demos.length > 0 && !mitCode));
+
   return (
     <div className="c15-hintergrund" style={SEITE}>
       <div aria-hidden="true" style={VERLAUF} />
       <main style={{ width: "min(680px, 100%)", margin: "0 auto" }}>
+        <div className={schmalEinstieg ? "c15-einstieg-schmal" : undefined}>
 
         <Markenzeile />
 
@@ -1007,7 +1010,7 @@ function Einstieg() {
           </>) : (<>
 
             {/* ------------------- Anmeldung mit Code ------------------- */}
-            <div className="v4-karte" style={{ ...GLAS_KARTE, padding: 32, maxWidth: 430 }}>
+            <div className="v4-karte" style={{ ...GLAS_KARTE, padding: 32, maxWidth: 430, margin: "0 auto", boxSizing: "border-box" }}>
               <h1 style={{ fontSize: 26, fontWeight: 300, letterSpacing: "-.04em", margin: "0 0 10px" }}>
                 {betreiber ? "Betreiberkonsole" : "Anmelden"}</h1>
               <p style={{ fontSize: 14, color: C.dim, lineHeight: 1.6, margin: "0 0 24px" }}>
@@ -1096,7 +1099,7 @@ function Einstieg() {
             sein. Der Verweis hier führt nur zum Codefeld — ohne gültigen Code
             geht nichts. */}
         {!begruessung && !verifizieren && (
-          <div style={{ marginTop: 26, paddingTop: 20, borderTop: `1px solid ${C.line}` }}>
+          <div style={{ marginTop: 26 }}>
             <button onClick={() => { setKontoZuerst(false); setMitCode(true); setBetreiber(true); setFehler(null); }}
               style={{ border: "none", background: "transparent", color: C.dim,
                 fontFamily: "inherit", fontSize: 12.5, cursor: "pointer", padding: 0 }}>
@@ -1105,6 +1108,7 @@ function Einstieg() {
           </div>)}
 
         {fuss}
+        </div>
       </main>
     </div>);
   })();
