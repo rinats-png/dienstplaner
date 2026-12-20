@@ -524,6 +524,8 @@ def paket_zahlen_text():
             f"({len(frei)} buchbar, {len(offen)} noch nicht buchbar)")
 
 ROLLEN = [
+    ("Betreiber", "BT", "Verwaltet Betriebe, Verträge und Abrechnungsangaben — derzeit ohne "
+                        "Einsicht in Namen, Dienstpläne, Zeiten oder Abwesenheiten der Beschäftigten."),
     ("Organisationsleitung", "OL", "Richtet Betrieb, Einheiten, Dienstarten und Zugänge ein. "
                                    "Sieht alles im eigenen Betrieb."),
     ("Planer", "PL", "Plant, ändert Schichtfolgen und Dienstarten, genehmigt Anträge."),
@@ -1234,16 +1236,17 @@ seiten["index.html"] = dict(
                t="Urlaub, Freiwünsche und Tausch laufen über einen Weg. Vor der Entscheidung "
                  "zeigt CENTRIC eine Kapazitätsvorschau der nächsten acht Wochen mit den offenen Anträgen."),
           dict(icon="konto", h="Stundenkonten und Zuschläge",
-               t="Zeiten werden erfasst, bestätigt und fortgeschrieben. Zuschläge rechnet "
-                 "CENTRIC in Stunden — Beträge bleiben in der Lohnbuchhaltung."),
+               t="Zeiterfassung, Korrekturen und Zeitbestätigung sind in der Leistungsübersicht "
+                 "als „in Vorbereitung“ gekennzeichnet, bis die ausstehenden Abnahmen abgeschlossen "
+                 "sind. Zuschläge rechnet CENTRIC in Stunden — Beträge bleiben in der Lohnbuchhaltung."),
           dict(icon="diagramm", h="Belastbarkeitsanalyse",
                t="Wer trägt wie viele Nächte, wie viele Wochenenden, wie viele Einsprünge? "
                  "Sichtbar, bevor jemand ausfällt."),
           dict(icon="handy", h="Im Browser, ohne App-Zwang",
-               t="Der eigene Plan, Anträge und Stempeln laufen direkt im Browser auf Desktop "
-                 "und Smartphone — ohne App-Installation. Die mobile Ansicht bleibt als "
-                 "„in Vorbereitung“ gekennzeichnet, bis die abschließende Echtgeräte-Abnahme "
-                 "auf iOS und Android vorliegt."),
+               t="Der eigene Plan und Anträge laufen direkt im Browser auf Desktop und "
+                 "Smartphone — ohne App-Installation. Mobile Ansicht und Zeiterfassung (Stempeln) "
+                 "bleiben als „in Vorbereitung“ gekennzeichnet, bis die abschließende "
+                 "Echtgeräte-Abnahme auf iOS und Android vorliegt."),
           dict(icon="export", h="Datenmitnahme",
                t="Die Anwendung exportiert in offenen Formaten; Umfang und Bedingungen werden individuell vereinbart."),
           dict(icon="auge", h="Gestaffelte Zugriffstiefe",
@@ -1392,9 +1395,11 @@ seiten["funktionen.html"] = dict(
           dict(icon="haken", h="Checklisten an Schichten",
                t="Was zu Beginn und zum Ende einer Schicht zu tun ist, hängt an der "
                  "Dienstart — nicht an einem Zettel im Wachraum."),
-          dict(icon="uhr", h="Zeiten und Zuschläge",
-               t="Stempeln, bestätigen, fortschreiben. CENTRIC rechnet Stunden, keine Beträge — "
-                 "Stundensätze gehören in die Lohnabrechnung."),
+          dict(icon="uhr", h="Zeiten und Zuschläge (in Vorbereitung)",
+               t="Zeiterfassung, Stempelkorrekturen und Zeitbestätigung bleiben als "
+                 "„in Vorbereitung“ gekennzeichnet, bis die ausstehenden Abnahmen abgeschlossen "
+                 "sind. CENTRIC rechnet Stunden, keine Beträge — Stundensätze gehören in die "
+                 "Lohnabrechnung."),
           dict(icon="handy", h="Schnellsuche per Tastatur",
                t="Mit Strg+K öffnet sich eine Schnellsuche, die zu Ansichten, Personen und "
                  "Tagen führt."),
@@ -1569,7 +1574,7 @@ def rechner_abschnitt():
   </form>
   <aside class="rechner-aus dunkel" aria-live="polite"><div class="ra-innen">
     <p class="ra-lab">{"Monatsbetrag" if RECHNER_BUCHBAR else "Geplantes Angebot (Monatsnetto)"}</p>
-    <p class="ra-stufe">Stufe <span id="stufe">Basis</span>, zuzüglich Umsatzsteuer</p>
+    <p class="ra-stufe"><span id="stufe-praefix">Stufe </span><span id="stufe">Basis</span>, zuzüglich Umsatzsteuer</p>
     <p class="ra-summe"><span id="summe">—</span> <em>€</em></p>
     <dl class="ra-zeilen" id="zeilen"></dl>
     <p class="ra-kopf" id="jekopf"></p>
@@ -1711,7 +1716,7 @@ def rabatte_faq_satz():
 
 seiten["preise.html"] = dict(
     title="Preise — CENTRIC",
-    desc=f"Bezahlt wird, wer plant: {TEASER_STUFEN}. "
+    desc=f"Klare Standardtarife ohne Standortpauschalen: {TEASER_STUFEN}. "
          + "Nachlässe, Einrichtung und Testbetrieb nach der Konditionentabelle. "
          + paket_status_meta(),
     body=f"""
@@ -1992,10 +1997,11 @@ seiten["ueber-uns.html"] = dict(
                  "Konflikt und trägt den Dienst nur mit ausdrücklicher Bestätigung ein."),
           dict(h="Ihre Daten gehören Ihnen",
                t="Die Anwendung exportiert in offenen Formaten; Umfang und Bedingungen werden individuell vereinbart."),
-          dict(h="Preis ohne Strafe fürs Wachsen",
-               t="Bezahlt wird, wer plant — es zählen Planer-Zugänge und Standorte. "
-                 "Kopfpauschalen bestrafen genau die Betriebe, die viele Menschen "
-                 "beschäftigen."),
+          dict(h="Klare Stufen ohne Standortpauschalen",
+               t="Der Tarif richtet sich nach Standorten, aktiven Beschäftigten und "
+                 "Planer-Zugängen — ohne zusätzliche Standortpauschalen innerhalb der "
+                 "Standardtarife. Ab 501 aktiven Beschäftigten, 5 Standorten oder 16 gezählten "
+                 "Planern erstellen wir ein individuelles Angebot."),
           dict(h="Wir führen Ihren Betrieb nicht",
                t="Wir verkaufen Software. Die Betreibersicht der Anwendung zeigt derzeit keine Namen, "
                  "Dienstpläne, Zeiten oder Abwesenheiten der Beschäftigten."),
@@ -2210,10 +2216,10 @@ seiten["faq.html"] = dict(
      "Die Anwendung exportiert in offenen Formaten."),
 ]) + '<h2>Betrieb und Technik</h2>' + faq_liste([
     ("Brauchen unsere Mitarbeiter eine App?",
-     "Nein. Der eigene Plan, Anträge und Stempeln laufen direkt im Browser — sowohl auf "
-     "dem Desktop als auch auf dem Smartphone, ohne App-Installation. Die abschließende "
-     "Echtgeräte-Abnahme auf iOS und Android steht noch aus; die mobile Ansicht ist daher "
-     "in der Leistungsübersicht weiterhin als „in Vorbereitung“ gekennzeichnet."),
+     "Nein. Der eigene Plan und Anträge laufen direkt im Browser — sowohl auf "
+     "dem Desktop als auch auf dem Smartphone, ohne App-Installation. Mobile Ansicht "
+     "(abschließende Echtgeräte-Abnahme auf iOS und Android) und Zeiterfassung (Stempeln) "
+     "sind in der Leistungsübersicht weiterhin als „in Vorbereitung“ gekennzeichnet."),
     ("Funktioniert der Plan ohne Netz?",
      "Exportierte Pläne liegen als Datei vor und bleiben ohne Verbindung lesbar. "
      "Änderungen brauchen die Anwendung."),
@@ -3715,6 +3721,10 @@ __DEMO_JS__
         if (planer <= STUFEN[i].planerInkl) return STUFEN[i];
       return STUFEN[STUFEN.length - 1];
     }
+    var ueberPlaner = KONTAKT_AB_PLANER !== null && planer >= KONTAKT_AB_PLANER;
+    var ueberStandorte = KONTAKT_AB_STANDORTE !== null && anzahlSt >= KONTAKT_AB_STANDORTE;
+    var ueberMA = KONTAKT_AB_MA !== null && gesamtMA >= KONTAKT_AB_MA;
+    if (ueberPlaner || ueberStandorte || ueberMA) return STUFEN[STUFEN.length - 1];
     for (var j = 0; j < STUFEN.length; j++) {
       var s = STUFEN[j];
       var maOk = s.maxMA === null || gesamtMA <= s.maxMA;
@@ -3731,6 +3741,7 @@ __DEMO_JS__
     var elZeilen = document.getElementById("zeilen");
     var elKopf = document.getElementById("jekopf");
     var elStufe = document.getElementById("stufe");
+    var elStufePraefix = document.getElementById("stufe-praefix");
 
     var regler = {};
     form.querySelectorAll(".ring").forEach(function (el) {
@@ -3856,15 +3867,31 @@ __DEMO_JS__
           name: c.parentNode.querySelector("b").textContent.trim() });
       });
 
-      var basisStufe = passendeStufe(planer, standorte);
+      var refStufe = STUFEN[STUFEN.length - 1];
+      var refBlInkl = Math.max(0, Math.round(Number(refStufe.blInkl) || 0));
+      var refPlaner = planer + Math.max(0, betriebsleiter - refBlInkl);
+      var ueberGrenze = (KONTAKT_AB_PLANER !== null && refPlaner >= KONTAKT_AB_PLANER)
+        || (KONTAKT_AB_STANDORTE !== null && standorte.length >= KONTAKT_AB_STANDORTE)
+        || (KONTAKT_AB_MA !== null && (n * p) >= KONTAKT_AB_MA);
+      var basisStufe = ueberGrenze ? refStufe : passendeStufe(planer, standorte);
       var blInkl = Math.max(0, Math.round(Number(basisStufe.blInkl) || 0));
       var gezaehltePlaner = planer + Math.max(0, betriebsleiter - blInkl);
-      var stufe = passendeStufe(gezaehltePlaner, standorte);
+      var stufe = ueberGrenze ? refStufe : passendeStufe(gezaehltePlaner, standorte);
       var inklusivPakete = aktualisiereInklusivAuswahl(stufe, pakete);
       var r = preisFuer(stufe, planer, standorte, pakete, inklusivPakete, betriebsleiter);
 
+      if (elStufePraefix) elStufePraefix.textContent = r.kontakt ? "" : "Stufe ";
       if (elStufe) elStufe.textContent = r.kontakt ? "Individuelles Angebot" : stufe.name;
       elSumme.textContent = r.kontakt ? "\\u2014" : eur(r.gesamt);
+
+      if (r.kontakt) {
+        elZeilen.innerHTML = "";
+        elZeilen.hidden = true;
+        elKopf.textContent = "Ein Betrieb dieser Gr\\u00f6\\u00dfe bekommt ein eigenes " +
+          "Angebot mit verhandelter Grundgeb\\u00fchr \\u2014 sprechen Sie uns an.";
+        return;
+      }
+      elZeilen.hidden = false;
 
       var zeilen = "";
       zeilen += "<dt>Grundgeb\\u00fchr " + stufe.name + "</dt><dd>" +
@@ -3887,12 +3914,6 @@ __DEMO_JS__
         zeilen += "<dt>Paket " + r.pakete.enthalten[eIdx].name +
                   " \\u2014 in Klinik enthalten (kein 2. Platz)</dt><dd>0,00 \\u20ac</dd>";
       elZeilen.innerHTML = zeilen;
-
-      if (r.kontakt) {
-        elKopf.textContent = "Ein Betrieb dieser Gr\\u00f6\\u00dfe bekommt ein eigenes " +
-          "Angebot mit verhandelter Grundgeb\\u00fchr \\u2014 sprechen Sie uns an.";
-        return;
-      }
       var koepfe = n * p;
       elKopf.textContent = "Das sind " + eur(r.gesamt / koepfe) +
         " \\u20ac netto je aktivem Besch\\u00e4ftigten und Monat bei " +
@@ -4095,6 +4116,7 @@ def einzeldatei():
     });
     if (!treffer) { zeige("index.html", "", scrollen); return; }
     document.title = treffer.dataset.titel;
+    document.body.classList.toggle("start", slug === "index.html");
     links.forEach(function (a) {
       var ziel = a.getAttribute("href").split("#")[0];
       if (a.closest(".nav")) {
@@ -4161,7 +4183,7 @@ def einzeldatei():
 {THEMA_JS}
 </script>
 </head>
-<body{' class="start"' if slug == "index.html" else ""}>
+<body class="start">
 <div class="horizont" aria-hidden="true"></div>
 <a class="skip" href="#inhalt">Zum Inhalt springen</a>
 
