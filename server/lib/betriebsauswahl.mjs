@@ -337,13 +337,15 @@ export async function betriebWaehlen(store,
   if (kennungZulaessig(felder, m, rolle, mandant)) felder.mandantId = String(mandant.id);
 
   /* Die Arbeit überlebt ihre Anmeldung nicht: Die Dauer endet spätestens mit
-     der Account-Sitzung. */
-  const dauer = Math.min(dauerFuer(rolle), asBis - jetzt());
+     der Account-Sitzung. Ein einzelner Zeitstempel `nun` verhindert, dass
+     Dauerberechnung, Sitzung und Marker um eine Millisekunde auseinanderlaufen. */
+  const nun = jetzt();
+  const dauer = Math.min(dauerFuer(rolle), asBis - nun);
   if (!(dauer > 0)) return absage("konto-sitzung");
 
   let angelegt;
   try {
-    angelegt = await sitzungAnlegen(felder, dauer, { jetzt });
+    angelegt = await sitzungAnlegen(felder, dauer, { jetzt: () => nun });
   } catch {
     /* Ohne Sitzung kein Zugang. Kein halbes Ergebnis. */
     return absage("speichern");
@@ -354,7 +356,7 @@ export async function betriebWaehlen(store,
      Anmeldung gilt, und der Aufräumlauf findet sie später. */
   const arbeitsId = sitzungsSchluessel(angelegt.token).slice(2);
   await markerAnlegen(String(asId), arbeitsId,
-    { seit: jetzt(), bis: angelegt.gueltigBis }, { ablage: kontoAblage });
+    { seit: nun, bis: angelegt.gueltigBis }, { ablage: kontoAblage });
 
   /* Nachkontrolle: Zwischen der Prüfung der Anmeldung und dem Anlegen kann ein
      Logout gelaufen sein. Dann bekäme der Aufrufer ein Merkmal, das beim
