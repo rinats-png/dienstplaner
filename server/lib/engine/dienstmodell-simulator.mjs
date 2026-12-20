@@ -8,7 +8,9 @@
    werden ehrlich als "nicht_bewertbar" markiert — keine Scheingenauigkeit.
    Kleingruppenschutz (kleingruppeK) gilt für alle Bestandskennzahlen.
    ========================================================================== */
-import { addDays, arbeitsEnde, dow, dauer, fenster, ruhezeitWirksam, uhrsprung } from "../regelwerk.mjs";
+import { addDays, between, dow, dauerAm, ruhezeitAusgenommen, ruhezeitStunden, ruhezeitWirksam, uhrsprung } from "../regelwerk.mjs";
+import { gueltigesDatum } from "../schichtmodell-kern.mjs";
+import { betrieblicheGrenzeStand } from "../branchenmodule.mjs";
 import { ohneZeiten } from "../schutzpruefung.mjs";
 import { imDienst, qualGueltig } from "../fachpruefung.mjs";
 import { mindestFuer } from "../isteinfrieren.mjs";
@@ -42,17 +44,35 @@ export function mulberry32(seed) {
   };
 }
 
-/** Berechnet die Zahl der Simulationstage für den gewählten Horizont. */
+/** Parst einen Seed strikt ohne null/leer -> 0-Koercion (B-15). */
+export function parseSeed(wert, fallback = STANDARD_SEED) {
+  if (wert === null || wert === undefined) return fallback;
+  if (typeof wert === "string" && wert.trim() === "") return fallback;
+  const n = typeof wert === "number" ? wert : (typeof wert === "string" ? Number(wert) : NaN);
+  return Number.isFinite(n) ? n : fallback;
+}
+
+/** Addiert Kalendermonate UTC-stabil mit Monatsend-Klemmung (z. B. 2027-03-01 + 12 = 2028-03-01). */
+function addKalenderMonate(iso, monate) {
+  const j = Number(iso.slice(0, 4));
+  const m = Number(iso.slice(5, 7));
+  const t = Number(iso.slice(8, 10));
+  const zielIndex = (m - 1) + monate;
+  const zielJahr = j + Math.floor(zielIndex / 12);
+  const zielMonat = ((zielIndex % 12) + 12) % 12;
+  const maxTag = new Date(Date.UTC(zielJahr, zielMonat + 1, 0)).getUTCDate();
+  const zielTag = Math.min(t, maxTag);
+  return `${String(zielJahr).padStart(4, "0")}-${String(zielMonat + 1).padStart(2, "0")}-${String(zielTag).padStart(2, "0")}`;
+}
+
+/** Berechnet die Zahl der Simulationstage für den gewählten Horizont über echte Kalendergrenzen. */
 export function horizontTage(horizont, zyklusLen = 7, stichtag = "2026-12-21") {
-  if (horizont === "monat") return 31;
-  if (horizont === "quartal") return 91;
-  if (horizont === "jahr") {
-    const jahr = Number(String(stichtag).slice(0, 4));
-    const schaltjahr = (jahr % 4 === 0 && jahr % 100 !== 0) || (jahr % 400 === 0);
-    return schaltjahr ? 366 : 365;
-  }
+  const start = gueltigesDatum(stichtag) ? stichtag : "2026-12-21";
+  if (horizont === "monat") return Math.min(TAGE_MAX, Math.max(1, between(start, addKalenderMonate(start, 1))));
+  if (horizont === "quartal") return Math.min(TAGE_MAX, Math.max(1, between(start, addKalenderMonate(start, 3))));
+  if (horizont === "jahr") return Math.min(TAGE_MAX, Math.max(1, between(start, addKalenderMonate(start, 12))));
   const len = Math.max(1, Number(zyklusLen) || 7);
-  return Math.min(kgv(len, 7), 364, TAGE_MAX);
+  return Math.min(kgv(len, 7), TAGE_MAX);
 }
 
 /** Prüft, ob eine Person an Tag `d` eine überlappende Abwesenheit hat. */
@@ -177,7 +197,7 @@ function bewerteDeckung(m, modell, zeiten, mapping, gruppen, versatz, tage, abwJ
       if (istFrei(code)) continue;
       const da = zeiten[code];
       const mappedId = mapping[code] || code;
-      const dSt = da && !ohneZeiten(da) ? dauer(da) : 0;
+      const dSt = da && !ohneZeiten(da) && !ruhezeitAusgenommen(da) ? dauerAm(d, da) : 0;
       dienstStundenJeGruppe[gi] += dSt;
       if (istWe && (String(code).includes("N") || (da && Number(String(da.start || "08").slice(0, 2)) >= 20))) weNachtJeGruppe[gi] += 1;
       if (istFei) feiJeGruppe[gi] += 1;
@@ -248,7 +268,7 @@ function perzentil(sortiert, q) {
  * Gibt niemals Namen oder IDs einzelner Personen zurück!
  */
 export function ausfallSzenarioSeeded(m, modell, zeiten, mapping, gruppen, versatz, tage, abwJePerson, optionen = {}) {
-  const seed = Number.isFinite(Number(optionen.seed)) ? Number(optionen.seed) : STANDARD_SEED;
+  const seed = parseSeed(optionen.seed, STANDARD_SEED);
   const stufen = liste(optionen.stufen).length ? optionen.stufen : AUSFALL_STUFEN;
   const modi = liste(optionen.modi).length ? optionen.modi : ["gleichmaessig", "seeded_welle", "kritische_quals"];
   const subSeeds = Math.max(1, Math.min(40, Number(optionen.subSeeds) || 20));
@@ -346,8 +366,8 @@ function kostenIndikation(m, modell, zeiten, tage) {
     const code = modell.tage[ti % len];
     if (istFrei(code)) continue;
     const da = zeiten[code];
-    if (!da || ohneZeiten(da)) continue;
-    const st = dauer(da);
+    if (!da || ohneZeiten(da) || ruhezeitAusgenommen(da)) continue;
+    const st = dauerAm(d, da);
     if (String(code).includes("N") || (da.start && Number(String(da.start).slice(0, 2)) >= 20)) nachtStunden += st;
     if (dow(d) === 6) sonnStunden += st;
     if (feiertag(d, m.bundesland || null)) feiStunden += st;
@@ -371,10 +391,10 @@ function kostenIndikation(m, modell, zeiten, tage) {
  * gegen den realen Betriebsbestand.
  */
 export function simuliereDienstmodell(m, modell, optionen = {}) {
-  const stichtag = typeof optionen.stichtag === "string" && /^\d{4}-\d{2}-\d{2}$/.test(optionen.stichtag)
+  const stichtag = gueltigesDatum(optionen.stichtag)
     ? optionen.stichtag : betriebstag(new Date());
   const horizont = HORIZONTE.includes(optionen.horizont) ? optionen.horizont : "vollzyklus";
-  const seed = Number.isFinite(Number(optionen.seed)) ? Number(optionen.seed) : STANDARD_SEED;
+  const seed = parseSeed(optionen.seed, STANDARD_SEED);
   const mitAbw = optionen.mitAbwesenheiten !== false;
   const len = Math.max(1, liste(modell && modell.tage).length);
   const anzahlTage = horizontTage(horizont, len, stichtag);
@@ -388,9 +408,18 @@ export function simuliereDienstmodell(m, modell, optionen = {}) {
   const kSchwelle = kleingruppeK(m);
   const kleingruppe = verteilung.regulaer.length > 0 && verteilung.regulaer.length < kSchwelle;
 
-  const versatz = modell.versatzTage > 0 && gruppenAnzahl > 1
-    ? Array.from({ length: gruppenAnzahl }, (_, i) => (i * modell.versatzTage) % len)
-    : versatzVorschlag(modell.tage, gruppenAnzahl);
+  let versatz;
+  if (modell.versatzTage > 0 && gruppenAnzahl > 1) {
+    versatz = Array.from({ length: gruppenAnzahl }, (_, i) => (i * modell.versatzTage) % len);
+  } else if (gruppenAnzahl > 1) {
+    const vorschlag = versatzVorschlag(modell.tage, gruppenAnzahl);
+    const schritt = Number.isInteger(vorschlag && vorschlag.versatzTage) && vorschlag.versatzTage > 0
+      ? vorschlag.versatzTage
+      : Math.max(1, Math.floor(len / gruppenAnzahl));
+    versatz = Array.from({ length: gruppenAnzahl }, (_, i) => (i * schritt) % len);
+  } else {
+    versatz = [0];
+  }
 
   const abwJePerson = new Map();
   if (mitAbw) {
@@ -402,27 +431,35 @@ export function simuliereDienstmodell(m, modell, optionen = {}) {
     }
   }
 
-  // Legalität & Ergonomie über den reinen Zyklus (DST-sicherer Wechselcheck)
+  // Legalität & Ergonomie über den realen Horizont (DST-sicher mit dauerAm & ruhezeitStunden; P5: ruhezeitAusgenommen)
   const grenze = ruhezeitWirksam((m.einstellungen || {}).ruhezeit);
   let ruhezeitVerletzungen = 0;
   let tageUeberZehnStunden = 0;
   let wochenStundenSum = 0;
   let unpruefbar = 0;
   let freieWe = 0;
-  for (let i = 0; i < len; i++) {
-    const code = modell.tage[i];
+  for (let ti = 0; ti < tage.length; ti++) {
+    const d = tage[ti];
+    const code = modell.tage[ti % len];
     if (istFrei(code)) continue;
     const da = abbildung.zeiten[code];
     if (!da || ohneZeiten(da)) { unpruefbar += 1; continue; }
-    const st = dauer(da);
+    if (ruhezeitAusgenommen(da)) continue;
+    const st = dauerAm(d, da);
     wochenStundenSum += st;
-    if (!da.rufbereitschaft && da.form !== "ruf" && st > TAG_STUNDEN_MAX) tageUeberZehnStunden += 1;
-    const nx = abbildung.zeiten[modell.tage[(i + 1) % len]];
-    if (nx && !ohneZeiten(nx)) {
-      if ((fenster("2024-01-02", nx)[0] - arbeitsEnde("2024-01-01", da)) / 60 < grenze) ruhezeitVerletzungen += 1;
+    if (st > TAG_STUNDEN_MAX) tageUeberZehnStunden += 1;
+    const nx = abbildung.zeiten[modell.tage[(ti + 1) % len]];
+    if (nx && !ohneZeiten(nx) && !ruhezeitAusgenommen(nx)) {
+      if (ruhezeitStunden(d, da, nx) < grenze) ruhezeitVerletzungen += 1;
     }
   }
-  const wochenstunden = runden((wochenStundenSum * 7) / len);
+  const wochenstunden = runden((wochenStundenSum * 7) / Math.max(1, tage.length));
+  const standVon = betrieblicheGrenzeStand(m, "bereitschaftsdienst", "hoechstArbeitszeitStunden", von);
+  const standBis = betrieblicheGrenzeStand(m, "bereitschaftsdienst", "hoechstArbeitszeitStunden", bis);
+  const para7GrundlageVorhanden = Boolean(
+    standVon && standVon.zustand === "wirksam" && standVon.grundlage
+    && standBis && standBis.zustand === "wirksam" && standBis.grundlage,
+  );
   const konti = kontiKennzahlen({ tage: modell.tage, gruppen: gruppenAnzahl, versatzTage: modell.versatzTage || 0, dienste: modell.dienste }, abbildung.zeiten);
   const serieGrenze = Number((m.einstellungen || {}).maxFolge) || null;
   for (let ti = 0; ti + 1 < tage.length; ti++) {
@@ -440,8 +477,9 @@ export function simuliereDienstmodell(m, modell, optionen = {}) {
     { seed, stufen: AUSFALL_STUFEN, modi: optionen.ausfallModi, subSeeds: optionen.subSeeds, mitAbwesenheiten: mitAbw, kleingruppe },
   );
   const kosten = kostenIndikation(m, modell, abbildung.zeiten, tage);
-  const sollWoche = Number((m.einstellungen || {}).sollWochenstunden) || 40;
-  const differenzSoll = runden(wochenstunden - sollWoche);
+  const sollRoh = Number((m.einstellungen || {}).sollWochenstunden);
+  const sollWoche = Number.isFinite(sollRoh) && sollRoh > 0 ? sollRoh : null;
+  const differenzSoll = sollWoche !== null ? runden(wochenstunden - sollWoche) : null;
 
   return {
     modellId: modell.id,
@@ -469,6 +507,7 @@ export function simuliereDienstmodell(m, modell, optionen = {}) {
       serieGrenze,
       serieUeberschritten: serieGrenze !== null && konti.maxSerie > serieGrenze ? 1 : 0,
       nichtPruefbareDienste: unpruefbar,
+      para7GrundlageVorhanden,
       rechtlicheVoraussetzungen: modell.rechtlicheVoraussetzungen || null,
     },
     besetzung: {
@@ -491,10 +530,14 @@ export function simuliereDienstmodell(m, modell, optionen = {}) {
     },
     fairness: deckung.fairness,
     sollzeit: {
+      status: sollWoche !== null ? "gemessen" : "nicht_bewertbar",
+      grund: sollWoche !== null ? null : "Im Betrieb ist keine Soll-Wochenarbeitszeit hinterlegt.",
       modellWochenstunden: wochenstunden,
       sollWochenstunden: sollWoche,
       abweichungWochenstunden: differenzSoll,
-      freischichtenVorschlagJahr: differenzSoll > 0.2 ? Math.round((differenzSoll * 52) / 8) : 0,
+      freischichtenVorschlagJahr: differenzSoll !== null && differenzSoll > 0.2
+        ? Math.round((differenzSoll * 52) / 8)
+        : (sollWoche !== null ? 0 : null),
     },
     kosten,
     stresstest,

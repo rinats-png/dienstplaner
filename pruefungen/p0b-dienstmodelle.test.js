@@ -184,12 +184,13 @@ describe("P0-B TEST B & API-Endpunkte (5×14 + 5 Reserve = 75 MA, 41 h/Woche)", 
     expect(pJson.vorschau.bestehendeAbweichungenImZeitraum).toBe(1);
     expect(pJson.vorschau.bestehendeAbwesenheitenImZeitraum).toBe(1);
 
-    // 4. Übernahme mit bestätigter Checkliste
+    // 4. Übernahme mit bestätigter Checkliste und aktueller Vorschau-ID
     const uRes = await dienstmodellBehandeln(mkReq("/api/dienstmodell/uebernehmen", {
       modellId: "fuenf-schicht",
       abDatum: "2026-12-21",
       horizont: "monat",
       checklisteBestaetigt: true,
+      vorschauHash: pJson.vorschau.vorschauHash,
     }), deps);
     expect(uRes.status).toBe(200);
     const uJson = await uRes.json();
@@ -274,11 +275,20 @@ describe("P0-B TEST B & API-Endpunkte (5×14 + 5 Reserve = 75 MA, 41 h/Woche)", 
       }), { store, heute: "2026-12-20" });
       expect(vFremd.status).toBe(403);
 
+      const pOk = await dienstmodellBehandeln(req("/api/dienstmodell/uebernehmen-vorschau", leitungS.token, {
+        modellId: "fuenf-schicht",
+        abDatum: "2026-12-21",
+        horizont: "monat",
+      }), { store, heute: "2026-12-20" });
+      expect(pOk.status).toBe(200);
+      const pJson = await pOk.json();
+
       const uOk = await dienstmodellBehandeln(req("/api/dienstmodell/uebernehmen", leitungS.token, {
         modellId: "fuenf-schicht",
         abDatum: "2026-12-21",
         horizont: "monat",
         checklisteBestaetigt: true,
+        vorschauHash: pJson.vorschau.vorschauHash,
       }), { store, heute: "2026-12-20" });
       expect(uOk.status).toBe(200);
       const uJson = await uOk.json();

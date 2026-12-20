@@ -44,8 +44,10 @@ export function erklaerSaetze(sim, kategorien, referenz = null) {
   }
   const refRuhe = referenz && referenz.legalitaet ? ` (Ist: ${referenz.legalitaet.ruhezeitVerletzungen})` : "";
   saetze.push(`${sim.legalitaet.ruhezeitVerletzungen} Wechsel unter 11 h Ruhezeit${refRuhe}; längste Serie ${sim.ergonomie.maxSerie} Tage, max. ${sim.ergonomie.maxNacht} Nächte am Stück.`);
-  if (sim.sollzeit.freischichtenVorschlagJahr > 0) {
+  if (sim.sollzeit && sim.sollzeit.freischichtenVorschlagJahr !== null && sim.sollzeit.freischichtenVorschlagJahr > 0) {
     saetze.push(`Wochenarbeitszeit ${comma(sim.sollzeit.modellWochenstunden)} h (Soll ${comma(sim.sollzeit.sollWochenstunden)} h); Vorschlag: ca. ${sim.sollzeit.freischichtenVorschlagJahr} Ausgleichstage/Jahr.`);
+  } else if (sim.sollzeit && sim.sollzeit.status === "nicht_bewertbar") {
+    saetze.push(`Sollzeitpassung nicht bewertbar — ${sim.sollzeit.grund}`);
   }
   const rv = sim.legalitaet.rechtlicheVoraussetzungen;
   if (rv && rv.schichtlaengeUeber10h) {
@@ -66,8 +68,16 @@ export function bewerteKandidat(sim, gewichteWunsch = null, referenz = null) {
   const harteBlocker = [];
   if (leg.ruhezeitVerletzungen > 0) harteBlocker.push(`${leg.ruhezeitVerletzungen} Ruhezeitverletzung(en) unter Grenzwert (§ 5 ArbZG)`);
   if (leg.wochenstundenUeberschritten > 0) harteBlocker.push(`Wochenarbeitszeit ${comma(leg.wochenstunden)} h über 48 h`);
-  if (leg.tageUeberZehnStunden > 0 && !(leg.rechtlicheVoraussetzungen && leg.rechtlicheVoraussetzungen.bereitschaftAnteilErforderlich)) {
-    harteBlocker.push(`${leg.tageUeberZehnStunden} Dienst(e) über 10 h ohne Bereitschaftsanteil (§ 3/§ 7 ArbZG)`);
+  const hatPara7 = leg.para7GrundlageVorhanden === true;
+  if (leg.tageUeberZehnStunden > 0) {
+    if (!hatPara7) {
+      harteBlocker.push(`${leg.tageUeberZehnStunden} Dienst(e) über 10 h ohne hinterlegte Tarif-/Betriebsvereinbarungsgrundlage (§ 7 ArbZG)`);
+    } else if (!(leg.rechtlicheVoraussetzungen && leg.rechtlicheVoraussetzungen.bereitschaftAnteilErforderlich)) {
+      harteBlocker.push(`${leg.tageUeberZehnStunden} Dienst(e) über 10 h ohne Bereitschaftsanteil (§ 3/§ 7 ArbZG)`);
+    }
+  }
+  if ((leg.nichtPruefbareDienste || 0) > 0) {
+    harteBlocker.push(`${leg.nichtPruefbareDienste} nicht prüfbare(r) Dienst(e) ohne vollständige Zeiten`);
   }
 
   // 1. Rechtskonformität & Schutz
@@ -100,8 +110,9 @@ export function bewerteKandidat(sim, gewichteWunsch = null, referenz = null) {
   const fairScore = clamp100(100 - fairAbzug);
 
   // 6. Vertrags-/Sollzeitpassung
-  const diffAbs = Math.abs(sim.sollzeit.abweichungWochenstunden);
-  const sollScore = clamp100(100 - diffAbs * 8);
+  const sollBew = sim.sollzeit && sim.sollzeit.status !== "nicht_bewertbar" && sim.sollzeit.abweichungWochenstunden !== null
+    ? { status: "gemessen", score: clamp100(100 - Math.abs(sim.sollzeit.abweichungWochenstunden) * 8), grund: null }
+    : { status: "nicht_bewertbar", score: null, grund: (sim.sollzeit && sim.sollzeit.grund) || "Im Betrieb ist keine Soll-Wochenarbeitszeit hinterlegt." };
 
   // 7. Zuschlag-/Kostenindikation (strikt nicht_bewertbar ohne Kostendaten!)
   const kostenBew = sim.kosten.status === "gemessen"
@@ -114,7 +125,7 @@ export function bewerteKandidat(sim, gewichteWunsch = null, referenz = null) {
     belastbarkeit: { ...belastBew, gewichtBasis: wunsch.belastbarkeit, gewichtWirksam: 0 },
     ergonomie: { status: "gemessen", score: ergoScore, grund: null, gewichtBasis: wunsch.ergonomie, gewichtWirksam: 0 },
     fairness: { status: "gemessen", score: fairScore, grund: null, gewichtBasis: wunsch.fairness, gewichtWirksam: 0 },
-    sollzeitpassung: { status: "gemessen", score: sollScore, grund: null, gewichtBasis: wunsch.sollzeitpassung, gewichtWirksam: 0 },
+    sollzeitpassung: { ...sollBew, gewichtBasis: wunsch.sollzeitpassung, gewichtWirksam: 0 },
     kostenindikation: { ...kostenBew, gewichtBasis: wunsch.kostenindikation, gewichtWirksam: 0 },
   };
 
@@ -137,7 +148,11 @@ export function bewerteKandidat(sim, gewichteWunsch = null, referenz = null) {
     gesamtScore = clamp100(gewichteteSumme);
   }
 
-  const status = harteBlocker.length > 0 ? "nicht_ohne_ausnahme_zulaessig" : "empfohlen";
+  const status = harteBlocker.length > 0
+    ? "nicht_ohne_ausnahme_zulaessig"
+    : gesamtScore === null
+      ? "nicht_bewertbar"
+      : "empfohlen";
   return {
     modellId: sim.modellId,
     modellName: sim.modellName,
@@ -155,10 +170,11 @@ export function vergleicheKandidaten(simulationen, gewichteWunsch = null) {
   const referenz = simulationen.find((s) => s.modellId === "bestand") || null;
   const bewertet = simulationen.map((s) => bewerteKandidat(s, gewichteWunsch, referenz));
   bewertet.sort((a, b) => {
-    const aZu = a.status === "empfohlen" ? 0 : 1;
-    const bZu = b.status === "empfohlen" ? 0 : 1;
+    const rangStatus = (s) => (s === "empfohlen" ? 0 : s === "nicht_bewertbar" ? 1 : 2);
+    const aZu = rangStatus(a.status);
+    const bZu = rangStatus(b.status);
     if (aZu !== bZu) return aZu - bZu;
-    return (b.gesamtScore || 0) - (a.gesamtScore || 0) || a.modellId.localeCompare(b.modellId);
+    return (b.gesamtScore ?? -1) - (a.gesamtScore ?? -1) || a.modellId.localeCompare(b.modellId);
   });
   return bewertet.map((k, idx) => ({ rang: idx + 1, ...k }));
 }
