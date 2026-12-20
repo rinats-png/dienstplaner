@@ -208,6 +208,7 @@ html[data-v4-app] .st-k, html[data-v4-app] .st-aktion, html[data-v4-app] .mk-k{b
   }
 }
 html[data-v4-app] .feldmodus :is(.st-k, .st-aktion, .mk-k){background:var(--v4-flaeche); border-color:var(--v4-line-stark); box-shadow:none;}
+html[data-v4-app] .feldmodus .st-anz.leise{background:var(--v4-flaeche); color:var(--v4-text); box-shadow:inset 0 0 0 1px var(--v4-line-stark);}
 @media screen and (prefers-reduced-transparency:reduce), screen and (prefers-contrast:more){
   html[data-v4-app] .sw-root :is(.st-k, .st-aktion, .mk-k){background-image:none; background-color:var(--v4-flaeche); border-color:var(--v4-line-stark);
     box-shadow:none; -webkit-backdrop-filter:none; backdrop-filter:none;}

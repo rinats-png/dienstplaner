@@ -447,7 +447,7 @@ test.describe("W73 Z11: Warnung bei mehr als einem Betreibercode (Selbststarts)"
     await geheZu(page, "Selbststarts");
     const titel = page.getByText(TITEL, { exact: true });
     await expect(titel).toBeVisible();
-    const karte = page.locator(".karte").filter({ hasText: TITEL });
+    const karte = page.locator(".karte, .karte-still").filter({ hasText: TITEL });
     await expect(karte).toContainText("2 aktiv");
     for (const k of ["betreiber", "betreiberFaktor"]) await expect(karte).not.toContainText(code(k));
     await axeMatrix(page, testInfo, "w73-betreibercodes", karte);

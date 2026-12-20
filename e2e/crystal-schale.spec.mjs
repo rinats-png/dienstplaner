@@ -146,16 +146,23 @@ test.describe("Crystal 1.5 Schale: Seitenleiste ein- und ausklappbar, Navigation
       await page.addInitScript((w) => { try { localStorage.setItem("centric.thema", w); localStorage.removeItem("centric.seitenleiste"); } catch { /* ohne Speicher */ } }, thema);
       await anmelden(page, "leitung");
       const messung = () => page.evaluate(() => {
-        const w = getComputedStyle(document.querySelector(".sw-root")), kopf = getComputedStyle(document.querySelector(".kopfblock")),
+        const wEl = document.querySelector(".sw-root"), kopfEl = document.querySelector(".kopfblock");
+        const w = getComputedStyle(wEl), kopf = getComputedStyle(kopfEl),
           leiste = getComputedStyle(document.querySelector(".seitenleiste")), inhalt = getComputedStyle(document.querySelector(".inhalt")),
           pille = document.querySelector(".seitenleiste .bpille");
-        return { grundBild: w.backgroundImage, grundFarbe: w.backgroundColor, kopfFilter: kopf.backdropFilter, kopfGrund: kopf.getPropertyValue("--c-kopf-grund").trim(), c15Kopf: getComputedStyle(document.documentElement).getPropertyValue("--c15-kopf").trim(),
+        return { grundBild: w.backgroundImage, grundFarbe: w.backgroundColor, kopfFilter: kopf.backdropFilter,
+          kopfGl: kopfEl.getAttribute("data-c15-gl"), renderer: wEl.getAttribute("data-c15-renderer"),
+          kopfGrund: kopf.getPropertyValue("--c-kopf-grund").trim(), c15Kopf: getComputedStyle(document.documentElement).getPropertyValue("--c15-kopf").trim(),
           leisteFarbe: leiste.backgroundColor, uebergang: inhalt.transitionDuration, pilleHoehe: Math.round(pille.getBoundingClientRect().height),
-          wurzel: document.querySelector(".sw-root").className, schrift: getComputedStyle(pille).fontSize };
+          wurzel: wEl.className, schrift: getComputedStyle(pille).fontSize };
       });
       const normal = await messung();
       expect(normal.grundBild, "Crystal-Grund hinter dem Glas").toMatch(/gradient/);
-      expect(normal.kopfFilter, "Kopf: Crystal-Weichzeichner").toMatch(/blur/);
+      if (normal.renderer === "webgl" && normal.kopfGl === "1") {
+        expect(normal.kopfFilter, "Kopf (WebGL-Hybrid): kein doppelter CSS-Weichzeichner").toBe("none");
+      } else {
+        expect(normal.kopfFilter, "Kopf: Crystal-Weichzeichner").toMatch(/blur/);
+      }
       expect(normal.kopfGrund, "Kopf-Glas aus --c15-kopf").toBe(normal.c15Kopf);
       expect(normal.c15Kopf).toMatch(/^#/);
       expect(normal.uebergang, "Bewegung erlaubt: die Leiste gleitet").not.toBe("0s");
