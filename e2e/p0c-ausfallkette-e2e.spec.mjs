@@ -94,11 +94,58 @@ function bauePerson({ id, vorname, nachname, rolle, pnr, einheitId, imSchichtdie
   };
 }
 
-async function starteP0cServer(profilId, { ausfallketteAn }) {
+const ENV_ALLOWLIST = [
+  "PATH", "HOME", "TMPDIR", "TEMP", "TMP", "LANG", "LC_ALL", "LC_CTYPE", "TZ",
+  "SYSTEMROOT", "COMSPEC", "NODE_EXTRA_CA_CERTS",
+];
+
+function baueIsolierteServerEnv(overrides) {
+  const env = {};
+  for (const k of ENV_ALLOWLIST) {
+    if (process.env[k] !== undefined) env[k] = process.env[k];
+  }
+  return { ...env, ...overrides };
+}
+
+async function blockiereFremdRequests(context, erlaubeBasis) {
+  const erlaubtOrigin = new URL(erlaubeBasis).origin;
+  const blockiert = [];
+  await context.route("**/*", (route) => {
+    const urlStr = route.request().url();
+    if (/^(?:data|blob|about):/i.test(urlStr)) {
+      return route.continue();
+    }
+    let parsed;
+    try {
+      parsed = new URL(urlStr);
+    } catch {
+      blockiert.push(urlStr);
+      return route.abort("blockedbyclient");
+    }
+    if (parsed.origin === erlaubtOrigin && parsed.hostname === "127.0.0.1") {
+      return route.continue();
+    }
+    blockiert.push(urlStr);
+    return route.abort("blockedbyclient");
+  });
+  return () => {
+    expect(blockiert, "Keine Nicht-127.0.0.1-Requests erlaubt").toEqual([]);
+  };
+}
+
+function pruefeKeinApiLeak(rawText, label) {
+  expect(rawText, `${label}: keine p-ausfall-ID`).not.toContain("p-ausfall");
+  expect(rawText, `${label}: kein Nachname Geheimausfall`).not.toContain("Geheimausfall");
+  expect(rawText, `${label}: kein Vorname Anna`).not.toContain("Anna");
+  expect(rawText, `${label}: kein Begriff krank`).not.toMatch(/krank/i);
+}
+
+async function starteP0cServer(profilId, { ausfallketteEnv = undefined, betriebOptIn = true } = {}) {
   if (!existsSync(path.join(DIST, "index.html"))) {
     throw new Error(`dist fehlt unter ${DIST} — zuerst npm run build ausführen.`);
   }
-  const modus = ausfallketteAn ? "an" : "aus";
+  const ausfallketteAn = ausfallketteEnv === "true";
+  const modus = ausfallketteAn ? "an" : (ausfallketteEnv === undefined ? "unset" : `off-${ausfallketteEnv || "leer"}`);
   const daten = await mkdtemp(path.join(tmpdir(), `centric-p0c-${profilId}-${modus}-daten-`));
   const zustand = await mkdtemp(path.join(tmpdir(), `centric-p0c-${profilId}-${modus}-zustand-`));
   const pfeffer = `p0c-pfeffer-${zufall()}-${zufall()}`;
@@ -109,8 +156,7 @@ async function starteP0cServer(profilId, { ausfallketteAn }) {
   const zielDatum = tagePlus(heuteTag, 2);
   const vormonat = vormonatVon(heuteTag);
 
-  const serverEnv = {
-    ...process.env,
+  const serverEnv = baueIsolierteServerEnv({
     NODE_ENV: "production",
     CENTRIC_LAUSCHADRESSE: "127.0.0.1",
     CENTRIC_STATIK: DIST,
@@ -124,16 +170,10 @@ async function starteP0cServer(profilId, { ausfallketteAn }) {
     CENTRIC_ZUSTELL_TAKT: "aus",
     CENTRIC_UEBERWACHUNG: "aus",
     CENTRIC_KI_BR_PAUSE: "false",
-  };
-  if (ausfallketteAn) {
-    serverEnv.AUSFALLKETTE_AN = "true";
-  } else {
-    delete serverEnv.AUSFALLKETTE_AN;
-    delete serverEnv.CENTRIC_AUSFALLKETTE_AN;
+  });
+  if (ausfallketteEnv !== undefined) {
+    serverEnv.AUSFALLKETTE_AN = ausfallketteEnv;
   }
-  delete serverEnv.CENTRIC_QA_MODUS;
-  delete serverEnv.CENTRIC_DEMO;
-  delete serverEnv.CENTRIC_DEMO_REGISTRIERUNG;
 
   const prevEnv = {
     CENTRIC_DATEN: process.env.CENTRIC_DATEN,
@@ -253,7 +293,7 @@ async function starteP0cServer(profilId, { ausfallketteAn }) {
       ruhezeit: 11,
       maxFolge: 6,
       maxNachtFolge: 4,
-      ausfallkette: ausfallketteAn
+      ausfallkette: betriebOptIn
         ? { an: true, freigabeRef: "E2E-P0C-FREIGABE-1", notfallParallel: true, notfallParallelMax: 3 }
         : { an: false, notfallParallel: false },
     };
@@ -365,23 +405,24 @@ async function starteP0cServer(profilId, { ausfallketteAn }) {
   }
 }
 
-function fehlerWaechter(page, label) {
+function fehlerWaechter(page, label, { erlaubte404 = new Set() } = {}) {
   const pageErrors = [];
   const consoleErrors = [];
   const http4xx5xx = [];
+  const istErlaubte404 = (pfad) => DEAKTIVIERTE_VORAB_404.has(pfad) || erlaubte404.has(pfad);
   page.on("pageerror", (e) => pageErrors.push(String(e && e.message ? e.message : e)));
   page.on("console", (msg) => {
     if (msg.type() !== "error") return;
     const text = msg.text();
     const locUrl = msg.location()?.url || "";
     const locPfad = locUrl ? new URL(locUrl).pathname : "";
-    if (/status of 404/i.test(text) && DEAKTIVIERTE_VORAB_404.has(locPfad)) return;
+    if (/status of 404/i.test(text) && istErlaubte404(locPfad)) return;
     consoleErrors.push(`${text}${locPfad ? ` [${locPfad}]` : ""}`);
   });
   page.on("response", (res) => {
     if (res.status() < 400) return;
     const pfad = new URL(res.url()).pathname;
-    if (res.status() === 404 && DEAKTIVIERTE_VORAB_404.has(pfad)) return;
+    if (res.status() === 404 && istErlaubte404(pfad)) return;
     http4xx5xx.push(`${res.status()} ${pfad}`);
   });
   return () => {
@@ -478,13 +519,14 @@ async function apiToken(basis, code) {
 
 test.describe.configure({ mode: "serial" });
 
-test.describe("FB1-20 P0-C Standardsperre (AUSFALLKETTE_AN aus)", () => {
+test.describe("FB1-20 P0-C Standardsperre (AUSFALLKETTE_AN nicht 'true')", () => {
   /** @type {Awaited<ReturnType<typeof starteP0cServer>> | null} */
   let env = null;
 
   test.beforeAll(async ({}, testInfo) => {
     if (testInfo.project.name !== "1280x800") return;
-    env = await starteP0cServer("sperre", { ausfallketteAn: false });
+    /* Betriebs-Opt-in bewusst an (an: true + freigabeRef), Master-Schalter AUSFALLKETTE_AN jedoch ungesetzt! */
+    env = await starteP0cServer("sperre", { ausfallketteEnv: undefined, betriebOptIn: true });
   });
 
   test.afterAll(async () => {
@@ -492,30 +534,48 @@ test.describe("FB1-20 P0-C Standardsperre (AUSFALLKETTE_AN aus)", () => {
     env = null;
   });
 
-  test("Endpunkte antworten 404 und Lagebild bleibt ohne Fehler", async ({ page }, testInfo) => {
+  test("unset, 'false', '0' und '' antworten für alle Rollen 404 (auch bei an: true + freigabeRef)", async ({ page }, testInfo) => {
     test.skip(testInfo.project.name !== "1280x800", "Standardsperre einmalig auf Desktop prüfen");
-    test.setTimeout(60_000);
-    const token = await apiToken(env.basis, env.codes.leitung);
+    test.setTimeout(120_000);
 
-    const statusRes = await fetch(`${env.basis}/api/ausfallkette-status`, {
-      method: "GET",
-      headers: { authorization: `Bearer ${token}`, origin: env.basis },
-    });
-    expect(statusRes.status).toBe(404);
+    const pruefe404AlleRollen = async (server, label) => {
+      for (const rolle of ["leitung", "mitarbeiter", "betriebsrat"]) {
+        const token = await apiToken(server.basis, server.codes[rolle]);
+        const statusRes = await fetch(`${server.basis}/api/ausfallkette-status`, {
+          method: "GET",
+          headers: { authorization: `Bearer ${token}`, origin: server.basis },
+        });
+        expect(statusRes.status, `${label} ${rolle} GET status`).toBe(404);
 
-    const steuerRes = await fetch(`${env.basis}/api/ausfallkette-steuern`, {
-      method: "POST",
-      headers: { "content-type": "application/json", authorization: `Bearer ${token}`, origin: env.basis },
-      body: JSON.stringify({ ketteId: "ak-test", aktion: "pause" }),
-    });
-    expect(steuerRes.status).toBe(404);
+        const steuerRes = await fetch(`${server.basis}/api/ausfallkette-steuern`, {
+          method: "POST",
+          headers: { "content-type": "application/json", authorization: `Bearer ${token}`, origin: server.basis },
+          body: JSON.stringify({ ketteId: "ak-test", aktion: "pause" }),
+        });
+        expect(steuerRes.status, `${label} ${rolle} POST steuern`).toBe(404);
+      }
+    };
 
-    const pruefe = fehlerWaechter(page, "P0-C Aus (Lagebild)");
+    await pruefe404AlleRollen(env, "unset");
+
+    for (const wert of ["false", "0", ""]) {
+      const s = await starteP0cServer("sperre-wert", { ausfallketteEnv: wert, betriebOptIn: true });
+      try {
+        await pruefe404AlleRollen(s, `AUSFALLKETTE_AN=${JSON.stringify(wert)}`);
+      } finally {
+        await s.stoppen();
+      }
+    }
+
+    const pruefeFremd = await blockiereFremdRequests(page.context(), env.basis);
+    /* Nur in diesem Sperre-Test (an: true, Master ungesetzt) wird das erwartete 404 auf /api/ausfallkette-status toleriert. */
+    const pruefe = fehlerWaechter(page, "P0-C Aus (Lagebild)", { erlaubte404: new Set(["/api/ausfallkette-status"]) });
     await anmelden(page, env.basis, env.codes.leitung);
     await geheZu(page, "Lagebild");
     await expect(page.getByText("Keine automatische Kette aktiv")).toBeVisible();
     await pruefeKeinUeberlauf(page, "P0-C Aus (Lagebild)");
     pruefe();
+    pruefeFremd();
   });
 });
 
@@ -526,7 +586,7 @@ for (const profil of PROFILE) {
 
     test.beforeAll(async ({}, testInfo) => {
       if (testInfo.project.name !== profil.project) return;
-      env = await starteP0cServer(profil.id, { ausfallketteAn: true });
+      env = await starteP0cServer(profil.id, { ausfallketteEnv: "true", betriebOptIn: true });
     });
 
     test.afterAll(async () => {
@@ -534,9 +594,12 @@ for (const profil of PROFILE) {
       env = null;
     });
 
-    test("Rollenprüfung: Beschäftigte und Betriebsrat erhalten keinen Leitstand und 403", async ({ page }, testInfo) => {
+    test("Rollenprüfung: Beschäftigte und Betriebsrat erhalten keinen Leitstand und 403", async ({ browser }, testInfo) => {
       test.skip(testInfo.project.name !== profil.project, `Nur für Projekt ${profil.project}`);
       test.setTimeout(60_000);
+
+      const vp = profil.id === "mobil" ? { width: 390, height: 844 } : { width: 1280, height: 800 };
+      const hasTouch = profil.id === "mobil";
 
       for (const rolle of ["mitarbeiter", "betriebsrat"]) {
         const token = await apiToken(env.basis, env.codes[rolle]);
@@ -554,11 +617,38 @@ for (const profil of PROFILE) {
         expect(rSteuer.status, `${rolle} POST steuern`).toBe(403);
       }
 
-      const pruefe = fehlerWaechter(page, `${profil.label} Mitarbeiter`);
-      await anmelden(page, env.basis, env.codes.mitarbeiter);
-      await expect(page.getByRole("heading", { name: "Ausfallmanagement" })).toHaveCount(0);
-      await pruefeKeinUeberlauf(page, `${profil.label} Mitarbeiter`);
-      pruefe();
+      const ctxMa = await browser.newContext({ viewport: vp, hasTouch, serviceWorkers: "block", reducedMotion: "reduce", locale: "de-DE" });
+      try {
+        const pruefeFremd = await blockiereFremdRequests(ctxMa, env.basis);
+        const pageMa = await ctxMa.newPage();
+        const pruefe = fehlerWaechter(pageMa, `${profil.label} Mitarbeiter`);
+        await anmelden(pageMa, env.basis, env.codes.mitarbeiter);
+        await expect(pageMa.getByRole("heading", { name: "Ausfallmanagement" })).toHaveCount(0);
+        await expect(pageMa.getByLabel("Ausfallmanagement und laufende Nachbesetzungen")).toHaveCount(0);
+        await pruefeKeinUeberlauf(pageMa, `${profil.label} Mitarbeiter`);
+        pruefe();
+        pruefeFremd();
+      } finally {
+        await ctxMa.close();
+      }
+
+      const ctxBr = await browser.newContext({ viewport: vp, hasTouch, serviceWorkers: "block", reducedMotion: "reduce", locale: "de-DE" });
+      try {
+        const pruefeFremd = await blockiereFremdRequests(ctxBr, env.basis);
+        const pageBr = await ctxBr.newPage();
+        const pruefe = fehlerWaechter(pageBr, `${profil.label} Betriebsrat`);
+        await anmelden(pageBr, env.basis, env.codes.betriebsrat);
+        await expect(pageBr.getByRole("heading", { name: "Ausfallmanagement" })).toHaveCount(0);
+        await expect(pageBr.getByLabel("Ausfallmanagement und laufende Nachbesetzungen")).toHaveCount(0);
+        await geheZu(pageBr, "Lagebild");
+        await expect(pageBr.getByRole("heading", { name: "Ausfallmanagement" })).toHaveCount(0);
+        await expect(pageBr.getByLabel("Ausfallmanagement und laufende Nachbesetzungen")).toHaveCount(0);
+        await pruefeKeinUeberlauf(pageBr, `${profil.label} Betriebsrat Lagebild`);
+        pruefe();
+        pruefeFremd();
+      } finally {
+        await ctxBr.close();
+      }
     });
 
     test("Leitung: Phasen, Verlauf, Datenschutz, pause/fortsetzen, notfall_oeffnen und abbrechen mit Reload-Persistenz", async ({ page }, testInfo) => {
@@ -572,13 +662,12 @@ for (const profil of PROFILE) {
       });
       expect(apiStatusVor.status).toBe(200);
       const apiTextVor = await apiStatusVor.text();
-      expect(apiTextVor).not.toContain("p-ausfall");
-      expect(apiTextVor).not.toContain("Geheimausfall");
-      expect(apiTextVor.toLowerCase()).not.toContain("krank");
+      pruefeKeinApiLeak(apiTextVor, "API vor Aktionen");
       const jsonVor = JSON.parse(apiTextVor);
       expect(jsonVor.ok).toBe(true);
       expect(jsonVor.ketten.some((k) => k.id === env.ketteId)).toBe(true);
 
+      const pruefeFremd = await blockiereFremdRequests(page.context(), env.basis);
       const pruefe = fehlerWaechter(page, `${profil.label} Leitung P0-C`);
       await anmelden(page, env.basis, env.codes.leitung);
       await geheZu(page, "Lagebild");
@@ -593,18 +682,15 @@ for (const profil of PROFILE) {
         await expect(leitstand.getByText(phaseLabel)).toBeVisible();
       }
 
-      // Datenschutz im DOM
-      const domText = await leitstand.innerText();
-      expect(domText).not.toContain("Geheimausfall");
-      expect(domText).not.toContain("Anna");
-      expect(domText).not.toContain("p-ausfall");
-      expect(domText.toLowerCase()).not.toContain("krank");
+      // Datenschutz im DOM (vor Aufklappen)
+      pruefeKeinApiLeak(await leitstand.innerText(), "DOM vor Verlauf");
 
-      // Verlauf aufklappen
+      // Verlauf aufklappen und DOM erneut auf Datenschutzlecks prüfen
       const verlaufSummary = leitstand.locator("details summary").first();
       await expect(verlaufSummary).toContainText("Verlauf");
       await verlaufSummary.click();
       await expect(leitstand.locator("details[open] li").first()).toBeVisible();
+      pruefeKeinApiLeak(await leitstand.innerText(), "DOM mit aufgeklapptem Verlauf");
 
       await pruefeKeinUeberlauf(page, `${profil.label} Lagebild aktiv`);
 
@@ -635,13 +721,18 @@ for (const profil of PROFILE) {
       await geheZu(page, "Lagebild");
       const nachNotfall = page.getByLabel("Ausfallmanagement und laufende Nachbesetzungen");
       await expect(nachNotfall.getByRole("button", { name: "Notfall parallel öffnen" })).toHaveCount(0);
+      await nachNotfall.locator("details summary").first().click();
+      await expect(nachNotfall.locator("details[open] li").first()).toBeVisible();
+      pruefeKeinApiLeak(await nachNotfall.innerText(), "DOM nach notfall_oeffnen");
 
       const apiNachNotfall = await fetch(`${env.basis}/api/ausfallkette-status`, {
         method: "GET",
         headers: { authorization: `Bearer ${tokenLt}`, origin: env.basis },
       });
-      const jsonNachNotfall = await apiNachNotfall.json();
-      expect(jsonNachNotfall.ketten.find((k) => k.id === env.ketteId)?.modus).toBe("notfall_parallel");
+      expect(apiNachNotfall.status).toBe(200);
+      const apiTextNachNotfall = await apiNachNotfall.text();
+      pruefeKeinApiLeak(apiTextNachNotfall, "API nach notfall_oeffnen");
+      expect(JSON.parse(apiTextNachNotfall).ketten.find((k) => k.id === env.ketteId)?.modus).toBe("notfall_parallel");
 
       // abbrechen → Endzustand persistiert nach Reload
       await nachNotfall.getByRole("button", { name: "Abbruch" }).click();
@@ -654,9 +745,21 @@ for (const profil of PROFILE) {
       const nachAbbruch = page.getByLabel("Ausfallmanagement und laufende Nachbesetzungen");
       await expect(nachAbbruch.locator('[data-stand="aktiv"]')).toContainText("4. Besetzt / Ende");
       await expect(nachAbbruch.getByRole("button", { name: "Notfall parallel öffnen" })).toHaveCount(0);
+      await nachAbbruch.locator("details summary").first().click();
+      await expect(nachAbbruch.locator("details[open] li").first()).toBeVisible();
+      pruefeKeinApiLeak(await nachAbbruch.innerText(), "DOM nach abbrechen");
+
+      const apiNachAbbruch = await fetch(`${env.basis}/api/ausfallkette-status`, {
+        method: "GET",
+        headers: { authorization: `Bearer ${tokenLt}`, origin: env.basis },
+      });
+      expect(apiNachAbbruch.status).toBe(200);
+      const apiTextNachAbbruch = await apiNachAbbruch.text();
+      pruefeKeinApiLeak(apiTextNachAbbruch, "API nach abbrechen");
 
       await pruefeKeinUeberlauf(page, `${profil.label} Lagebild Ende`);
       pruefe();
+      pruefeFremd();
     });
   });
 }

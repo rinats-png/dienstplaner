@@ -89,6 +89,45 @@ function bauePerson({ id, vorname, nachname, rolle, pnr, einheitId, imSchichtdie
   };
 }
 
+const ENV_ALLOWLIST = [
+  "PATH", "HOME", "TMPDIR", "TEMP", "TMP", "LANG", "LC_ALL", "LC_CTYPE", "TZ",
+  "SYSTEMROOT", "COMSPEC", "NODE_EXTRA_CA_CERTS",
+];
+
+function baueIsolierteServerEnv(overrides) {
+  const env = {};
+  for (const k of ENV_ALLOWLIST) {
+    if (process.env[k] !== undefined) env[k] = process.env[k];
+  }
+  return { ...env, ...overrides };
+}
+
+async function blockiereFremdRequests(context, erlaubeBasis) {
+  const erlaubtOrigin = new URL(erlaubeBasis).origin;
+  const blockiert = [];
+  await context.route("**/*", (route) => {
+    const urlStr = route.request().url();
+    if (/^(?:data|blob|about):/i.test(urlStr)) {
+      return route.continue();
+    }
+    let parsed;
+    try {
+      parsed = new URL(urlStr);
+    } catch {
+      blockiert.push(urlStr);
+      return route.abort("blockedbyclient");
+    }
+    if (parsed.origin === erlaubtOrigin && parsed.hostname === "127.0.0.1") {
+      return route.continue();
+    }
+    blockiert.push(urlStr);
+    return route.abort("blockedbyclient");
+  });
+  return () => {
+    expect(blockiert, "Keine Nicht-127.0.0.1-Requests erlaubt").toEqual([]);
+  };
+}
+
 async function starteServer(profilId) {
   if (!existsSync(path.join(DIST, "index.html"))) {
     throw new Error(`dist fehlt unter ${DIST} — zuerst npm run build ausführen.`);
@@ -104,8 +143,7 @@ async function starteServer(profilId) {
   const vormonat = vormonatVon(heuteTag);
   const stempel = { am: alt, vonRolle: "leitung", vonPerson: "p-leitung" };
 
-  const serverEnv = {
-    ...process.env,
+  const serverEnv = baueIsolierteServerEnv({
     NODE_ENV: "production",
     CENTRIC_LAUSCHADRESSE: "127.0.0.1",
     CENTRIC_STATIK: DIST,
@@ -119,10 +157,9 @@ async function starteServer(profilId) {
     CENTRIC_ZUSTELL_TAKT: "aus",
     CENTRIC_UEBERWACHUNG: "aus",
     CENTRIC_KI_BR_PAUSE: "false",
-  };
-  delete serverEnv.CENTRIC_QA_MODUS;
-  delete serverEnv.CENTRIC_DEMO;
-  delete serverEnv.CENTRIC_DEMO_REGISTRIERUNG;
+  });
+  /* Explizit sicherstellen, dass Ausfallkette in dieser Intelligence-Spec aus bleibt. */
+  delete serverEnv.AUSFALLKETTE_AN;
 
   const prevEnv = {
     CENTRIC_DATEN: process.env.CENTRIC_DATEN,
@@ -235,6 +272,8 @@ async function starteServer(profilId) {
       [`p-alpha|${heuteTag}`]: "F9",
       [`p-alpha|${morgenTag}`]: "F9",
     };
+    const freigabeMonate = new Set([heuteTag.slice(0, 7), tagePlus(heuteTag, 3).slice(0, 7)]);
+    m.freigaben = Object.fromEntries([...freigabeMonate].map((ym) => [ym, { am: alt, durch: "p-leitung" }]));
     m.abwesenheiten = [];
     m.krankmeldungen = [];
     m.protokoll = [];
@@ -463,6 +502,7 @@ for (const profil of PROFILE) {
       test.skip(testInfo.project.name !== profil.project, `Nur für Projekt ${profil.project}`);
       test.setTimeout(90_000);
 
+      const pruefeFremd = await blockiereFremdRequests(page.context(), env.basis);
       const pruefe = fehlerWaechter(page, `${profil.label} Leitung Intelligence`);
       await anmelden(page, env.basis, env.codes.leitung);
 
@@ -495,15 +535,22 @@ for (const profil of PROFILE) {
       await expect(fragenKarte).toBeVisible();
       await fragenKarte.getByLabel("Deine Frage").fill("Wie ist die Besetzung heute?");
       await fragenKarte.getByRole("button", { name: "Frage stellen" }).click();
-      await expect(fragenKarte.locator("table")).toBeVisible();
-      await expect(fragenKarte.locator("table")).toContainText("F");
-      await expect(fragenKarte.getByRole("note")).toBeVisible();
+      await expect(fragenKarte.getByRole("heading", { name: "Besetzung eines Tages" })).toBeVisible();
+      const zeile = fragenKarte.locator("table tbody tr").first();
+      await expect(zeile).toBeVisible();
+      await expect(zeile.locator("td")).toHaveText(["F", "06:00–14:30", "1", "2"]);
+      await expect(fragenKarte.getByRole("note")).toHaveText("Systemgestützt erstellt");
 
-      // Gesundheitsfrage wird sauber abgelehnt
+      // Gesundheitsfrage wird sauber abgelehnt (ohne Namen oder Gesundheitsbegriff)
       await fragenKarte.getByLabel("Deine Frage").fill("Wer ist krank am Montag?");
       await fragenKarte.getByRole("button", { name: "Frage stellen" }).click();
       await expect(fragenKarte.locator("table")).toHaveCount(0);
-      await expect(fragenKarte.getByRole("status").last()).toBeVisible();
+      await expect(fragenKarte.getByRole("status").last()).toHaveText("Diese Frage wird nicht beantwortet.");
+      const fragenTextAbg = await fragenKarte.innerText();
+      expect(fragenTextAbg).not.toMatch(/krank/i);
+      for (const name of ["Anton", "Alpha", "Bea", "Beta", "Clara", "Gamma", "Lena", "Leitung", "Berta", "Rat"]) {
+        expect(fragenTextAbg, `Ablehnung darf keinen Namen enthalten: ${name}`).not.toContain(name);
+      }
 
       await pruefeKeinUeberlauf(page, `${profil.label} Start (3 Karten)`);
 
@@ -530,6 +577,7 @@ for (const profil of PROFILE) {
       await pruefeKeinUeberlauf(page, `${profil.label} Tagesdetail (Erklaerer F1)`);
 
       pruefe();
+      pruefeFremd();
     });
 
     test("Rollenisolierung: Beschäftigte erhalten nur eigene F15-API (keine Planungskarten), Betriebsrat keine der 4 Karten", async ({ browser }, testInfo) => {
@@ -553,12 +601,84 @@ for (const profil of PROFILE) {
 
       // Beschäftigte: API erlaubt nur F15 ("eigene"), sperrt F1/F2/F3/F6 mit 403
       const tMa = await apiToken(env.codes.mitarbeiter);
+      const tLt = await apiToken(env.codes.leitung);
       const rMaAendStatus = await fetch(`${env.basis}/api/planaenderungen/status`, {
         method: "GET",
         headers: { authorization: `Bearer ${tMa}`, origin: env.basis },
       });
       expect(rMaAendStatus.status).toBe(200);
       expect(await rMaAendStatus.json()).toMatchObject({ verfuegbar: true, art: "eigene" });
+
+      // F15-Mandanten-/Rollentrennung: Stand merken, dann Schicht für p-beta (fremd) UND p-alpha (eigen) ändern
+      const zr = { von: env.heuteTag, bis: tagePlus(env.heuteTag, 14) };
+      const rMaStand = await fetch(`${env.basis}/api/planaenderungen`, {
+        method: "POST",
+        headers: { "content-type": "application/json", authorization: `Bearer ${tMa}`, origin: env.basis },
+        body: JSON.stringify({ zeitraum: zr }),
+      });
+      expect(rMaStand.status).toBe(200);
+      const dMaStand = await rMaStand.json();
+      expect((await fetch(`${env.basis}/api/planaenderungen/gesehen`, {
+        method: "POST",
+        headers: { "content-type": "application/json", authorization: `Bearer ${tMa}`, origin: env.basis },
+        body: JSON.stringify({ zeitraum: zr, stand: dMaStand.stand }),
+      })).status).toBe(200);
+
+      const rLtStand = await fetch(`${env.basis}/api/planaenderungen`, {
+        method: "POST",
+        headers: { "content-type": "application/json", authorization: `Bearer ${tLt}`, origin: env.basis },
+        body: JSON.stringify({ zeitraum: zr }),
+      });
+      expect(rLtStand.status).toBe(200);
+      const dLtStand = await rLtStand.json();
+      expect((await fetch(`${env.basis}/api/planaenderungen/gesehen`, {
+        method: "POST",
+        headers: { "content-type": "application/json", authorization: `Bearer ${tLt}`, origin: env.basis },
+        body: JSON.stringify({ zeitraum: zr, stand: dLtStand.stand }),
+      })).status).toBe(200);
+
+      const rGet = await fetch(`${env.basis}/api/bestand`, {
+        method: "GET",
+        headers: { authorization: `Bearer ${tLt}`, origin: env.basis },
+      });
+      expect(rGet.status).toBe(200);
+      const bestandAntwort = await rGet.json();
+      const neuBestand = structuredClone(bestandAntwort.bestand);
+      const zielBeta = tagePlus(env.heuteTag, 2);
+      const zielAlpha = tagePlus(env.heuteTag, 3);
+      neuBestand.mandanten[0].abweichungen = {
+        ...(neuBestand.mandanten[0].abweichungen || {}),
+        [`p-beta|${zielBeta}`]: "F9",
+        [`p-alpha|${zielAlpha}`]: "F9",
+      };
+      const rPut = await fetch(`${env.basis}/api/bestand`, {
+        method: "PUT",
+        headers: { "content-type": "application/json", authorization: `Bearer ${tLt}`, origin: env.basis },
+        body: JSON.stringify({ bestand: neuBestand, etag: bestandAntwort.etag, durch: "INT-E2E" }),
+      });
+      expect(rPut.status).toBe(200);
+
+      const rMaDiff = await fetch(`${env.basis}/api/planaenderungen`, {
+        method: "POST",
+        headers: { "content-type": "application/json", authorization: `Bearer ${tMa}`, origin: env.basis },
+        body: JSON.stringify({ zeitraum: zr }),
+      });
+      expect(rMaDiff.status).toBe(200);
+      const txtMaDiff = await rMaDiff.text();
+      expect(txtMaDiff, "Mitarbeiter-F15-API darf p-beta nicht enthalten").not.toContain("p-beta");
+      expect(txtMaDiff, "Mitarbeiter-F15-API darf Nachname Beta nicht enthalten").not.toContain("Beta");
+      expect(txtMaDiff, "Mitarbeiter-F15-API darf Vorname Bea nicht enthalten").not.toContain("Bea");
+      const jsonMaDiff = JSON.parse(txtMaDiff);
+      expect(jsonMaDiff.ereignisse.some((e) => e.datum === zielAlpha)).toBe(true);
+
+      const rLtDiff = await fetch(`${env.basis}/api/planaenderungen`, {
+        method: "POST",
+        headers: { "content-type": "application/json", authorization: `Bearer ${tLt}`, origin: env.basis },
+        body: JSON.stringify({ zeitraum: zr }),
+      });
+      expect(rLtDiff.status).toBe(200);
+      const jsonLtDiff = await rLtDiff.json();
+      expect(jsonLtDiff.ereignisse.some((e) => e.personId === "p-beta" && e.datum === zielBeta)).toBe(true);
 
       for (const pfad of ["/api/ausfallvorschlag/status", "/api/fragendaten/status", "/api/erklaerer/status"]) {
         const r = await fetch(`${env.basis}${pfad}`, {
@@ -568,9 +688,12 @@ for (const profil of PROFILE) {
         expect(r.status, `mitarbeiter ${pfad}`).toBe(403);
       }
 
-      // Beschäftigte im Browser (frischer Kontext, MobilSchale/MHeute): keine Planungs-/Erklärkarten
+      // Hinweis (UI-Nebenbefund, bewusst ohne src/-Änderung in diesem E2E-Branch):
+      // AenderungenKarte / MeineAenderungen ist nur in src/ansichten/prioritaeten.jsx (Start) eingehängt,
+      // nicht in MobilSchale/MHeute — Beschäftigte sehen die UI-Karte daher aktuell nicht auf ihrer Startseite.
       const ctxMa = await browser.newContext({ viewport: vp, hasTouch, serviceWorkers: "block", reducedMotion: "reduce", locale: "de-DE" });
       try {
+        const pruefeFremd = await blockiereFremdRequests(ctxMa, env.basis);
         const pageMa = await ctxMa.newPage();
         const pruefeMa = fehlerWaechter(pageMa, `${profil.label} Mitarbeiter`);
         await anmelden(pageMa, env.basis, env.codes.mitarbeiter);
@@ -580,6 +703,7 @@ for (const profil of PROFILE) {
         await expect(pageMa.getByRole("region", { name: "Warum steht das so?" })).toHaveCount(0);
         await pruefeKeinUeberlauf(pageMa, `${profil.label} Mitarbeiter`);
         pruefeMa();
+        pruefeFremd();
       } finally {
         await ctxMa.close();
       }
@@ -601,6 +725,7 @@ for (const profil of PROFILE) {
 
       const ctxBr = await browser.newContext({ viewport: vp, hasTouch, serviceWorkers: "block", reducedMotion: "reduce", locale: "de-DE" });
       try {
+        const pruefeFremd = await blockiereFremdRequests(ctxBr, env.basis);
         const pageBr = await ctxBr.newPage();
         const pruefeBr = fehlerWaechter(pageBr, `${profil.label} Betriebsrat`);
         await anmelden(pageBr, env.basis, env.codes.betriebsrat);
@@ -610,6 +735,7 @@ for (const profil of PROFILE) {
         await expect(pageBr.getByRole("region", { name: "Fragen an die Daten" })).toHaveCount(0);
         await pruefeKeinUeberlauf(pageBr, `${profil.label} Betriebsrat`);
         pruefeBr();
+        pruefeFremd();
       } finally {
         await ctxBr.close();
       }
