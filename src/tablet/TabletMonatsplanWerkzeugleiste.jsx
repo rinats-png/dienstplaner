@@ -11,6 +11,7 @@
      - Undo / Redo (mit Aktionsbezeichnung)
    ========================================================================== */
 import { useState } from "react";
+import { Icon } from "../gestalt/icons.jsx";
 import "./tablet-monatsplan.css";
 
 export const DICHTE_OPTIONEN = [
@@ -239,7 +240,7 @@ export function TabletMonatsplanWerkzeugleiste({
             aria-label="Vorheriger Monat"
             title="Vorheriger Monat"
           >
-            <Symbol>‹</Symbol>
+            <Symbol><Icon n="chevron-links" size={16} /></Symbol>
           </button>
           <span className="tmp-monat-label" aria-live="polite">{monatLabel}</span>
           <button
@@ -249,7 +250,7 @@ export function TabletMonatsplanWerkzeugleiste({
             aria-label="Nächster Monat"
             title="Nächster Monat"
           >
-            <Symbol>›</Symbol>
+            <Symbol><Icon n="chevron-rechts" size={16} /></Symbol>
           </button>
           {onHeute && (
             <button type="button" className="tmp-knopf" onClick={onHeute}>
