@@ -198,10 +198,21 @@ test.describe("Crystal 1.5 Schale: Seitenleiste ein- und ausklappbar, Navigation
       const hatAlphaVerlauf = (css) => /gradient\(/.test(String(css || ""))
         && [...String(css || "").matchAll(/rgba\(\s*[\d.]+\s*,\s*[\d.]+\s*,\s*[\d.]+\s*,\s*([\d.]+)\s*\)/g)]
           .some((m) => { const a = parseFloat(m[1]); return a > 0 && a < 0.99; });
+      const alphaWert = (css) => {
+        const s = String(css || "").trim();
+        const slash = s.match(/\/\s*([\d.]+)\s*\)$/);
+        if (slash) return parseFloat(slash[1]);
+        const rgba = s.match(/^rgba\([^,]+,[^,]+,[^,]+,\s*([\d.]+)\s*\)$/);
+        if (rgba) return parseFloat(rgba[1]);
+        if (/^(?:rgb|oklab|oklch|lab|lch|color)\(/.test(s)) return 1;
+        return NaN;
+      };
       const normal = await messung();
       expect(normal.grundBild, "Crystal-Grund: Aurora-Schichten").toContain("radial-gradient(");
       expect(normal.grundBild, "Crystal-Grund: Aurora-Basisverlauf").toContain("linear-gradient(");
-      expect(normal.kopfBg, "Kopf: transparenter Grund für Glasverlauf").toBe("rgba(0, 0, 0, 0)");
+      const kopfAlpha = alphaWert(normal.kopfBg);
+      expect(kopfAlpha, `Kopf: durchscheinender Crystal-Grund ~0.82 nach CR-04-VIS (${normal.kopfBg})`).toBeGreaterThanOrEqual(0.75);
+      expect(kopfAlpha, `Kopf: nicht voll deckend, Glaswirkung erhalten (${normal.kopfBg})`).toBeLessThanOrEqual(0.88);
       expect(hatAlphaVerlauf(normal.kopfBild), `Kopf: durchscheinender Crystal-Verlauf (${normal.kopfBild})`).toBe(true);
       expect(hatAlphaVerlauf(normal.leisteBild), `Seitenleiste: durchscheinender Crystal-Verlauf (${normal.leisteBild})`).toBe(true);
       if (normal.renderer === "webgl" && normal.kopfGl === "1") {
