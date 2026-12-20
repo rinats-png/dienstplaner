@@ -387,7 +387,7 @@ html:has(.m-tabs){scroll-padding-bottom:calc(96px + env(safe-area-inset-bottom))
   .th-held{padding:16px; margin-bottom:10px;}
   .th-zeit{font-size:32px; margin:8px 0 4px;}
   .th-frei{min-height:144px; padding:20px 16px;}
-  .th-woche{gap:5px; margin:0 0 10px;}
+  .th-woche{gap:3px; margin:0 0 10px;}
   .th-tag{min-height:52px; padding:6px 0 7px;}
   .th-k{padding:14px;}
   .m-tabs{left:8px; right:8px; bottom:calc(8px + env(safe-area-inset-bottom)); padding:4px;}
@@ -436,6 +436,16 @@ html:has(.m-tabs){scroll-padding-bottom:calc(96px + env(safe-area-inset-bottom))
   .st-held-wrap .c15-stufe-inhalt .st-bes{grid-template-columns:minmax(0, 1fr); grid-template-areas:"zahl" "balken" "pille"; gap:6px;}
   .tabbar button{font-size:10px; padding:5px 4px; gap:3px; min-width:52px; min-height:46px;}
   .m-tabs button{font-size:10.5px; padding:5px 6px; gap:3px; min-width:56px; min-height:46px;}
+}
+
+/* S24-20: Mobile Touch-Ziele (>= 44 px) fuer Steuerelemente mit grobem Zeiger */
+@media (pointer: coarse){
+  .chip, .st-bereich-knopf, .mehr, .menue-punkt, .sprung,
+  .c15f-hinweis-details > summary{min-height:var(--v4-ziel) !important;}
+  .uv-pfeil{min-width:var(--v4-ziel); min-height:var(--v4-ziel);}
+  .c15f-hinweis-details > summary{padding:8px 10px;}
+  .tourleiste button[aria-label="Tour schließen"]{min-width:var(--v4-ziel); min-height:var(--v4-ziel); align-items:center; justify-content:center;}
+  .ziel-haken{width:var(--v4-ziel) !important; height:var(--v4-ziel) !important;}
 }
 
 /* Querformat-Telefone (z. B. 740×360, 844×390, 932×430): maximale Nutzhöhe */

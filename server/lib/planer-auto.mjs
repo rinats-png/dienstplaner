@@ -27,23 +27,26 @@
      `alternativen` und bleibt bis zur ausdrücklichen menschlichen Übernahme
      & Freigabe für Beschäftigte unsichtbar.
    ========================================================================== */
-import { createHash } from "node:crypto";
+import { createHash, randomBytes } from "node:crypto";
 import { PLANER_AN, planerEinstieg, planerModusWirksam } from "./engine/planer.mjs";
 import { planungsreife } from "./engine/planungsreife.mjs";
-import { vorschlagBasis } from "./engine/planer-uebernahme.mjs";
+import { vorschlagBasis, uebernahmePruefen, uebernahmeAnwenden, patchAnwenden, UEBERNAHME_GRENZE } from "./engine/planer-uebernahme.mjs";
 import { erfuellungsbericht } from "./engine/erfuellungsbericht.mjs";
 import { mitTagesdatum } from "./engine/zeit.mjs";
 import { dim_, pad } from "./regelwerk.mjs";
 import { betriebstag } from "./betriebszeit.mjs";
-import { bestandLesenStreng } from "./bestand.mjs";
+import { bestandLesenStreng, unterRaumsperre } from "./bestand.mjs";
 import { eigenerMandant } from "./rechte.mjs";
 import { monatAbgeschlossen } from "./monatsabschluss.mjs";
 import { freigegebeneMonate, planFreigabeAktiv } from "./planfreigabe.mjs";
-import { entwurfsziel, entwurfVorbereiten, entwurfHashVon } from "./planer-entwurfsziel.mjs";
-import { kiPauseAktiv, kiPlanerEntscheidung } from "./ki-steuerung.mjs";
+import { entwurfsziel, entwurfVorbereiten, entwurfGrundlage, entwurfHashVon, patchInEntwurf, KI_HERKUNFT, ZIEL_ENTWURF } from "./planer-entwurfsziel.mjs";
+import { kiPauseAktiv, kiPlanerEntscheidung, kiSteuerungUnlesbar } from "./ki-steuerung.mjs";
 import { auftragStarten, bestandZuGrossFuerAuftrag } from "./planer-auftrag.mjs";
 import { planerRechenstandAus } from "./planer-berichtigung.mjs";
 import { modulBerichtigungAn, berichtWunschAn } from "./schalter.mjs";
+import { personDerSitzung } from "./platzhalter.mjs";
+import { RUECKGAENGIG_FELD, RUECKGAENGIG_GRENZE, aufbewahrenBis, rueckgaengigFaellig, rueckgaengigListe } from "./planer-rueckgaengig.mjs";
+import { kontextAus, planerAktionErlaubt, planerSchreiben, planerProtokoll, planerAenderungen, planerSichtbarGrund } from "./planer-aktion.mjs";
 
 export const AUTO_STATE_KEY = "planer-auto/aufgaben.json";
 export const AUTO_ENTWURF_PRAEFIX = "planer-auto/entwurf-";
@@ -63,6 +66,82 @@ export const AUTO_STANDARD = Object.freeze({
 
 const AUTO_AUSLOESER = new Set(["aenderung", "zeitplan", "reife_erreicht", "manuell"]);
 const MONAT = /^\d{4}-(0[1-9]|1[0-2])$/;
+const AUTO_AUFGABE_ID = /^auto-[0-9a-f]{24}$/;
+const SHA256_HASH = /^sha256:[0-9a-f]{64}$/;
+const hat = (o, k) => Object.prototype.hasOwnProperty.call(o, k);
+
+const AUTO_UEBERNAHME_STATUS = Object.freeze({
+  "anfrage-ungueltig": 400, "monat-ungueltig": 400, "auswahl-ungueltig": 400, "auswahl-leer": 400, "auswahl-doppelt": 400,
+  "auswahl-nicht-im-vorschlag": 400, "auswahl-zu-gross": 413, "vorschlag-zu-gross": 413,
+  "keine-berechtigung": 403,
+  "entwurf-unbekannt": 404, "betrieb-unbekannt": 404,
+  "eintrag-abgelehnt": 422, "nachpruefung-nicht-bestanden": 422, "vorschlag-ungueltig": 422, "betrieb-ungueltig": 422, "bestand-grenze": 422,
+  "pruefung-fehlgeschlagen": 500, "anwendung-fehlgeschlagen": 500, "schreiben-unklar": 500,
+  "schreiben-fehlgeschlagen": 503,
+  "planer-nicht-freigegeben": 409, "planer-pausiert": 409, "planer-im-betrieb-aus": 409, "nicht-automatisch": 409,
+  "vergangen": 409, "monat-abgeschlossen": 409, "monat-veroeffentlicht": 409, "plan-sichtbar": 409,
+  "benutzerkennung-fehlt": 409, "entwurf-unstimmig": 409, "bereits-uebernommen": 409,
+  "seit-vorschlag-geaendert": 409, "konflikt": 409, "protokoll-voll": 409,
+  "bestaetigung-fehlt": 409, "anheftungen-unlesbar": 409, "zeit-ungueltig": 409,
+});
+
+const autoFehler = (code, mehr = {}) => ({
+  status: AUTO_UEBERNAHME_STATUS[code] || 409,
+  daten: { ok: false, code, fehler: code, ...mehr },
+});
+
+const abgelehntAus = (r) => (Array.isArray(r && r.abgelehnt)
+  ? { abgelehnt: r.abgelehnt.map((a) => ({ index: a.index, grund: a.grund, ...(Array.isArray(a.regeln) ? { regeln: a.regeln } : {}) })) }
+  : {});
+
+function entwurfGehoertZu(entwurf, raum, mandantId, ym) {
+  return istObjekt(entwurf)
+    && entwurf.herkunft === AUTO_HERKUNFT
+    && String(entwurf.raum) === String(raum)
+    && String(entwurf.mandantId) === String(mandantId)
+    && entwurf.ym === ym;
+}
+
+function vorschlagAusEntwurf(entwurf, ym) {
+  if (entwurf.status !== "ok" && entwurf.status !== "teilplan") return { code: "vorschlag-ungueltig" };
+  if (!Array.isArray(entwurf.gesetzt)) return { code: "vorschlag-ungueltig" };
+  if (!entwurf.gesetzt.length) return { code: "auswahl-leer" };
+  if (entwurf.gesetzt.length > UEBERNAHME_GRENZE.eintraege) return { code: "vorschlag-zu-gross" };
+  const gesetzt = entwurf.gesetzt.map((g) => Object.freeze({ personId: g.personId, datum: g.datum, dienstId: g.dienstId, art: g.art }));
+  const gesetztSchl = new Set(gesetzt.map((g) => `${g.personId}|${g.datum}`));
+  const zuMerk = new Map();
+  for (const z of Array.isArray(entwurf.tageszuordnungen) ? entwurf.tageszuordnungen : []) {
+    const k = istObjekt(z) ? `${z.personId}|${z.datum}` : "";
+    if (gesetztSchl.has(k) && !zuMerk.has(k) && typeof z.einheitId === "string" && z.einheitId.length > 0 && z.einheitId.length <= 120) {
+      zuMerk.set(k, z.einheitId);
+    }
+  }
+  const tageszuordnungen = gesetzt
+    .filter((g) => zuMerk.has(`${g.personId}|${g.datum}`))
+    .map((g) => Object.freeze({ personId: g.personId, datum: g.datum, einheitId: zuMerk.get(`${g.personId}|${g.datum}`) }));
+  const vorschlag = Object.freeze({
+    status: "ok",
+    ym,
+    gesetzt: Object.freeze(gesetzt),
+    basis: entwurf.basis,
+    ...(tageszuordnungen.length ? { tageszuordnungen: Object.freeze(tageszuordnungen) } : {}),
+  });
+  return { vorschlag, gesetzt };
+}
+
+function auswahlAusEntwurf(roh, gesetzt) {
+  const indizes = roh === undefined ? gesetzt.map((_, i) => i) : roh;
+  if (!Array.isArray(indizes)) return { code: "auswahl-ungueltig" };
+  if (!indizes.length) return { code: "auswahl-leer" };
+  if (indizes.length > UEBERNAHME_GRENZE.eintraege) return { code: "auswahl-zu-gross" };
+  const gesehen = new Set();
+  for (const i of indizes) {
+    if (!Number.isInteger(i) || i < 0 || i >= gesetzt.length) return { code: "auswahl-ungueltig" };
+    if (gesehen.has(i)) return { code: "auswahl-doppelt" };
+    gesehen.add(i);
+  }
+  return { auswahl: indizes.map((i) => ({ personId: gesetzt[i].personId, datum: gesetzt[i].datum, dienstId: gesetzt[i].dienstId })) };
+}
 
 /** Schalter: Hintergrund-Scheduler nur aus, wenn ausdrücklich `CENTRIC_PLANER_AUTO_SCHEDULER=aus`.
  *  Pro Betrieb bleibt `"automatisch"` trotzdem striktes Opt-in! */
@@ -191,8 +270,7 @@ function standFuerAutoPruefen(roh, ym, heute) {
   if (modus !== "automatisch") return { ok: false, zustand: "pausiert", code: "nicht-automatisch", modus };
 
   const ziel = entwurfsziel(roh, ym);
-  const ev = ziel ? entwurfVorbereiten(roh, ym, [], heute, "system:auto") : null;
-  if (ev && ev.grund) return { ok: false, zustand: "nicht_bereit", code: ev.grund };
+  const ev = ziel ? entwurfGrundlage(roh, ym, heute) : null;
   if (!ev) {
     const sg = sichtbarGesperrt(roh, ym, heute);
     if (sg) return { ok: false, zustand: "nicht_bereit", code: sg };
@@ -704,18 +782,28 @@ export async function planerAutoStatusAbrufen({ store, sitzung, ym, jetzt = new 
   const state = await stateLesen(store);
   const key = aufgabenSchluessel(sitzung.bestand, roh.id, ym);
   const aufgabe = istObjekt(state.aufgaben[key]) ? state.aufgaben[key] : null;
+  const erwarteterRef = entwurfKey(sitzung.bestand, roh.id, ym);
   let entwurf = null;
-  if (aufgabe && aufgabe.ergebnisRef) {
-    try { entwurf = await store.get(aufgabe.ergebnisRef, { type: "json" }); } catch { entwurf = null; }
+  if (aufgabe && aufgabe.ergebnisRef === erwarteterRef) {
+    try {
+      const kandidat = await store.get(aufgabe.ergebnisRef, { type: "json" });
+      if (entwurfGehoertZu(kandidat, sitzung.bestand, roh.id, ym)) entwurf = kandidat;
+    } catch { entwurf = null; }
   }
-  const basisAktuell = vorschlagBasis(roh, ym);
-  const aktuell = !!(entwurf && basisAktuell && entwurf.basis === basisAktuell);
+  const ziel = entwurfsziel(roh, ym);
+  const eg = ziel ? entwurfGrundlage(roh, ym, heute) : null;
+  const rechen = planerRechenstandAus(eg ? eg.sicht : roh, { an: modulBerichtigungAn() });
+  const basisAktuell = vorschlagBasis(rechen.m, ym);
+  const entwurfHashAktuell = eg ? entwurfHashVon(eg.roh, ym) : null;
+  const aktuell = !!(entwurf && basisAktuell && entwurf.basis === basisAktuell
+    && (entwurf.entwurfHash ?? null) === entwurfHashAktuell);
   return {
     status: 200,
     daten: {
       ok: true,
       ym,
       modus,
+      entwurfZiel: ziel ? "entwurf" : "plan",
       reife: { urteil: reife.urteil, bereit: reife.bereit, luecken: reife.luecken, zaehler: reife.zaehler },
       aufgabe: aufgabe ? {
         aufgabeId: aufgabe.aufgabeId || null,
@@ -731,6 +819,196 @@ export async function planerAutoStatusAbrufen({ store, sitzung, ym, jetzt = new 
       entwurf: entwurf ? { ...entwurf, aktuell } : null,
     },
   };
+}
+
+/**
+ * Kontrollierte Übernahme eines gespeicherten Auto-Entwurfs (`POST /api/planer-auto-uebernehmen`).
+ * - Ohne `bestaetigt: true`: nur Prüfung (Dry-Run), nichts geschrieben.
+ * - Mit `bestaetigt: true`: unter Raumsperre, mit Optimistic Lock (`aufgabeId`, `basis`, `entwurfHash`, `etag`)
+ *   und denselben Regel-/Sichtbarkeits-/Entwurfsprüfungen wie `/api/planer-uebernahme`, atomar in EINEM
+ *   `bestandSchreiben` (inkl. Rückgängig-Datensatz `pu-...`).
+ */
+export async function planerAutoUebernehmen({ store, sitzung, rumpf, jetzt = new Date() }) {
+  if (!planerAktionErlaubt(sitzung)) return autoFehler("keine-berechtigung");
+  if ((/** @type {boolean} */ (PLANER_AN)) !== true) return autoFehler("planer-nicht-freigegeben");
+  const erlaubt = ["ym", "aufgabeId", "basis", "entwurfHash", "bestaetigt", "auswahl"];
+  if (!istObjekt(rumpf) || Object.keys(rumpf).some((k) => !erlaubt.includes(k))) return autoFehler("anfrage-ungueltig");
+  if (typeof rumpf.ym !== "string" || !MONAT.test(rumpf.ym)) return autoFehler("monat-ungueltig");
+  if (typeof rumpf.aufgabeId !== "string" || !AUTO_AUFGABE_ID.test(rumpf.aufgabeId)) return autoFehler("anfrage-ungueltig");
+  if (typeof rumpf.basis !== "string" || !SHA256_HASH.test(rumpf.basis)) return autoFehler("anfrage-ungueltig");
+  if (hat(rumpf, "entwurfHash") && rumpf.entwurfHash !== null
+    && (typeof rumpf.entwurfHash !== "string" || !SHA256_HASH.test(rumpf.entwurfHash))) {
+    return autoFehler("anfrage-ungueltig");
+  }
+  if (hat(rumpf, "bestaetigt") && typeof rumpf.bestaetigt !== "boolean") return autoFehler("anfrage-ungueltig");
+
+  const ym = rumpf.ym;
+  const bestaetigt = rumpf.bestaetigt === true;
+  const kontext = kontextAus(sitzung, jetzt, bestaetigt);
+  const heute = betriebstag(jetzt);
+  const raum = String(sitzung.bestand);
+
+  return unterRaumsperre(raum, async () => {
+    const mit = await bestandLesenStreng(store, raum);
+    const m = mit && mit.bestand ? eigenerMandant(mit.bestand, sitzung) : null;
+    if (!m || (typeof m.id !== "string" && typeof m.id !== "number")) return autoFehler("betrieb-unbekannt");
+
+    const key = aufgabenSchluessel(raum, m.id, ym);
+    const erwarteterRef = entwurfKey(raum, m.id, ym);
+    const state = await mitStateSperre(() => stateLesen(store));
+    const aufgabe = istObjekt(state.aufgaben[key]) ? state.aufgaben[key] : null;
+    if (!aufgabe || aufgabe.ergebnisRef !== erwarteterRef) return autoFehler("entwurf-unbekannt");
+
+    let entwurf = null;
+    try { entwurf = await store.get(erwarteterRef, { type: "json" }); } catch { entwurf = null; }
+    if (!entwurfGehoertZu(entwurf, raum, m.id, ym)) return autoFehler("entwurf-unbekannt");
+    if (entwurf.uebernommen === true) return autoFehler("bereits-uebernommen");
+    if (entwurf.aufgabeId !== rumpf.aufgabeId || entwurf.basis !== rumpf.basis) return autoFehler("seit-vorschlag-geaendert");
+    if (hat(rumpf, "entwurfHash") && (rumpf.entwurfHash ?? null) !== (entwurf.entwurfHash ?? null)) {
+      return autoFehler("seit-vorschlag-geaendert");
+    }
+
+    const vErg = vorschlagAusEntwurf(entwurf, ym);
+    if (vErg.code) return autoFehler(vErg.code);
+    const aErg = auswahlAusEntwurf(rumpf.auswahl, vErg.gesetzt);
+    if (aErg.code) return autoFehler(aErg.code);
+    const { vorschlag } = vErg;
+    const { auswahl } = aErg;
+
+    if (monatAbgeschlossen(m, ym)) return autoFehler("monat-abgeschlossen");
+    let pause = true;
+    try { pause = kiSteuerungUnlesbar(m.einstellungen) || kiPauseAktiv(m.einstellungen); } catch { pause = true; }
+    if (pause) return autoFehler("planer-pausiert");
+    if (kiPlanerEntscheidung(m.einstellungen) !== "OK") return autoFehler("planer-im-betrieb-aus");
+    if (planerModusWirksam(m.einstellungen, true) !== "automatisch") return autoFehler("nicht-automatisch");
+
+    const ziel = entwurfsziel(m, ym);
+    const tage = auswahl.map((x) => x.datum);
+    const ev = ziel ? entwurfVorbereiten(m, ym, tage, heute, personDerSitzung(sitzung)) : null;
+    if (ev && ev.grund) return autoFehler(ev.grund);
+    const aktuellEntwurfHash = ev ? entwurfHashVon(ev.roh, ym) : null;
+    if ((entwurf.entwurfHash ?? null) !== aktuellEntwurfHash) return autoFehler("seit-vorschlag-geaendert");
+    if (!ziel) {
+      const sg = planerSichtbarGrund(m, tage, heute);
+      if (sg) return autoFehler(sg.grund, sg.hinweis ? { hinweis: sg.hinweis } : {});
+    }
+
+    const rechen = planerRechenstandAus(ev ? ev.sicht : m, { an: modulBerichtigungAn() });
+    const mr = rechen.m;
+
+    if (!bestaetigt) {
+      const p = /** @type {any} */ (uebernahmePruefen(mr, ym, vorschlag, auswahl, kontext));
+      if (!p.ok) return autoFehler(p.grund, abgelehntAus(p));
+      return {
+        status: 200,
+        daten: {
+          ok: true,
+          geprueft: true,
+          geschrieben: false,
+          ym,
+          aufgabeId: entwurf.aufgabeId,
+          basis: entwurf.basis,
+          entwurfHash: aktuellEntwurfHash,
+          teilplan: entwurf.teilplan === true,
+          ziel: ziel ? "entwurf" : "plan",
+          anzahl: p.eintraege.length,
+        },
+      };
+    }
+
+    const r = /** @type {any} */ (uebernahmeAnwenden(mr, ym, vorschlag, auswahl, kontext));
+    if (!r.ok) return autoFehler(r.grund, abgelehntAus(r));
+
+    const id = `pu-${randomBytes(16).toString("hex")}`;
+    let neuM, satz;
+    if (ev) {
+      const pe = patchInEntwurf(ev.roh, ym, r.patch, {
+        herkunft: KI_HERKUNFT.vorschlag,
+        am: kontext.jetzt,
+        von: ev.von,
+        version: ziel.version,
+        heute,
+      });
+      if (!pe.ok) return autoFehler(pe.grund);
+      neuM = pe.mandant;
+      satz = {
+        id,
+        vorschlag: entwurf.aufgabeId,
+        ...r.rueckgaengig,
+        ziel: ZIEL_ENTWURF,
+        version: ziel.version,
+        entwurfVorher: pe.vorher,
+        aufbewahrenBis: aufbewahrenBis(ym),
+      };
+    } else {
+      const pa = patchAnwenden(m, r.patch);
+      if (!pa.ok) return autoFehler("anwendung-fehlgeschlagen");
+      neuM = planerAenderungen(pa.mandant, r.aenderungen);
+      satz = { id, vorschlag: entwurf.aufgabeId, ...r.rueckgaengig, aufbewahrenBis: aufbewahrenBis(ym) };
+    }
+    neuM = planerProtokoll(neuM, r.protokoll, heute, false);
+    if (!neuM) return autoFehler("protokoll-voll");
+    const rest = rueckgaengigFaellig(neuM, heute, { abgeschlossen: (x) => monatAbgeschlossen(neuM, x) }).rest;
+    const saetze = [...rest, satz].sort((x, y) => String(x.am).localeCompare(String(y.am)));
+    let verdraengt = 0;
+    while (saetze.length > RUECKGAENGIG_GRENZE.saetze) { saetze.shift(); verdraengt += 1; }
+    neuM = { ...neuM, [RUECKGAENGIG_FELD]: saetze };
+
+    const w = await planerSchreiben(store, raum, mit, m, neuM, "Planvorschlag-Auto",
+      (x) => rueckgaengigListe(x).some((s) => s.id === id), sitzung);
+    if (!w.ok) return autoFehler(w.code);
+
+    const jetztMs = jetzt.getTime();
+    try {
+      await mitStateSperre(async () => {
+        await store.setJSON(erwarteterRef, {
+          ...entwurf,
+          uebernommen: true,
+          uebernommenAm: kontext.jetzt,
+          uebernahmeId: id,
+          uebernommenAnzahl: r.protokoll.anzahl,
+        });
+        const s2 = await stateLesen(store);
+        const a2 = istObjekt(s2.aufgaben[key]) ? s2.aufgaben[key] : null;
+        if (a2 && a2.ergebnisRef === erwarteterRef && a2.aufgabeId === entwurf.aufgabeId) {
+          a2.zustand = "uebernommen";
+          a2.letzterZustand = "uebernommen";
+          a2.uebernahmeId = id;
+          a2.uebernommenAm = kontext.jetzt;
+          a2.uebernommenAnzahl = r.protokoll.anzahl;
+          a2.aktualisiertMs = jetztMs;
+          a2.aktualisiertAm = kontext.jetzt;
+          s2.aufgaben[key] = a2;
+          await stateSchreiben(store, s2);
+        }
+      });
+    } catch {
+      /* Die Übernahme ist atomar im Bestand gesichert; ein Fehler am Metadaten-Vermerk
+         verursacht keinen zweiten Eintrag, da die geänderte Basis jede Wiederholung sperrt. */
+    }
+
+    return {
+      status: 200,
+      daten: {
+        ok: true,
+        geschrieben: true,
+        ym,
+        aufgabeId: entwurf.aufgabeId,
+        uebernahme: id,
+        anzahl: r.protokoll.anzahl,
+        zeitraum: r.protokoll.zeitraum,
+        ziel: ziel ? "entwurf" : "plan",
+        rueckgaengigBis: satz.aufbewahrenBis,
+        rueckgaengigVerdraengt: verdraengt,
+        mitteilungen: {
+          versandt: false,
+          planFreigegeben: r.mitteilungen.planFreigegeben,
+          betroffenePersonen: r.mitteilungen.betroffenePersonen,
+        },
+        etag: w.stand,
+      },
+    };
+  });
 }
 
 /** Explizites Anstoßen eines persistenten Auto-Laufs (`POST /api/planer-auto-ausloesen`). */

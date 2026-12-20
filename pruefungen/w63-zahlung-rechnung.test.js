@@ -25,6 +25,7 @@ import {
   testrechnungSummenBerechnen,
   testrechnungHtmlErzeugen,
 } from "../src/lib/testrechnung-html.js";
+import { steuersatzPruefen } from "../src/komponenten/zahlungsstatus-karte.jsx";
 
 const WIRT = "127.0.0.1:3000";
 const JETZT = "2026-12-19T14:00:00.000Z";
@@ -334,5 +335,33 @@ describe("W63 Crystal 1.5 CSS", () => {
     expect([...ohne.matchAll(/\b(rgba?|hsla?|hwb|lab|lch|oklab|oklch|color-mix|color|light-dark)\(/gi)]).toEqual([]);
     const farbnamen = /(?<![-\w.])(black|white|red|green|blue|yellow|orange|purple|pink|gray|grey|silver|gold|cyan|magenta|navy|teal|olive|maroon|lime|aqua|fuchsia|coral|crimson|amber)(?![-\w(])/i;
     expect(farbnamen.test(ohne)).toBe(false);
+  });
+});
+
+describe("FB6-06 Steuersatz 0 % (Reverse-Charge / Kleinunternehmer) & Validierung", () => {
+  it("steuersatzPruefen erhält 0 % statt auf 19 % zurückzufallen und weist ungültige Eingaben ab", async () => {
+    expect(steuersatzPruefen(0)).toEqual({ ok: true, wert: 0 });
+    expect(steuersatzPruefen("0")).toEqual({ ok: true, wert: 0 });
+    expect(steuersatzPruefen("0.0")).toEqual({ ok: true, wert: 0 });
+    expect(steuersatzPruefen("0,0")).toEqual({ ok: true, wert: 0 });
+    expect(steuersatzPruefen("7,5")).toEqual({ ok: true, wert: 7.5 });
+    expect(steuersatzPruefen("19")).toEqual({ ok: true, wert: 19 });
+    expect(steuersatzPruefen(19)).toEqual({ ok: true, wert: 19 });
+    expect(steuersatzPruefen("100")).toEqual({ ok: true, wert: 100 });
+    expect(steuersatzPruefen(100)).toEqual({ ok: true, wert: 100 });
+
+    for (const ungueltig of ["", "   ", "abc", Number.NaN, Number.POSITIVE_INFINITY, Number.NEGATIVE_INFINITY, -1, "-0.1", 100.1, "150", null, undefined, false, true, []]) {
+      expect(steuersatzPruefen(ungueltig).ok, String(ungueltig)).toBe(false);
+    }
+
+    const summen0 = testrechnungSummenBerechnen({
+      positionen: [{ text: "Basis", art: "grundtarif", betragEuro: 79 }],
+      steuersatz: steuersatzPruefen("0").wert,
+    });
+    expect(summen0).toMatchObject({ nettoEuro: 79, steuersatz: 0, steuerEuro: 0, bruttoEuro: 79 });
+
+    const quelle = await readFile(path.join(import.meta.dirname, "..", "src/komponenten/zahlungsstatus-karte.jsx"), "utf8");
+    expect(quelle).not.toContain("|| 19");
+    expect(quelle).toContain("steuersatz: steuerPruefung.wert");
   });
 });

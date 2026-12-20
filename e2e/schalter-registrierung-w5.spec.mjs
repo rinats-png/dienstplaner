@@ -138,7 +138,7 @@ for (const [name, groesse] of [["1440", { width: 1440, height: 900 }], ["390", {
       const b = page.locator("[data-konto-angemeldet] button[data-raum]").first();
       await expect(b).toHaveText("Prüfhaus Süd");
       await b.click();
-      await page.waitForSelector(".m-tabs, .kopfleiste", { timeout: 30000 });
+      await page.waitForSelector(".m-tabs, .kopfleiste, .tc-kopf", { timeout: 30000 });
       return;
     }
     await expect(page.locator("[data-konto-ersteinrichtungscode]")).toBeVisible();
@@ -170,6 +170,6 @@ for (const [name, groesse] of [["1440", { width: 1440, height: 900 }], ["390", {
 
     /* Betrieb öffnen: die Anwendung lädt als Leitung des Testbetriebs */
     await betrieb.click();
-    await page.waitForSelector(".m-tabs, .kopfleiste", { timeout: 30000 });
+    await page.waitForSelector(".m-tabs, .kopfleiste, .tc-kopf", { timeout: 30000 });
   });
 }

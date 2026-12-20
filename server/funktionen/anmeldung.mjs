@@ -748,9 +748,11 @@ async function testbetriebAnlegen(req, k) {
      nicht verschickt und nicht protokolliert. Der Code setzt die Faktorpflicht am Konto (OPT-4); ohne den Schalter
      bleibt es deshalb beim Betrieb ohne Code, wie bisher dokumentiert (BETRIEBSHANDBUCH, OPT-1). */
   const mitCode = rollenPflicht();
-  /* B1 (18.12.2026): optional die gewählte Branche des Demo-Betriebs ({ branche }); jede andere Angabe bleibt „sonstige“. */
-  let wahl;
-  try { const r = await req.json(); if (r && typeof r === "object" && !Array.isArray(r) && typeof r.branche === "string") wahl = r.branche.slice(0, 40); } catch { /* ohne Rumpf */ }
+  /* B1 (18.12.2026): optional die gewählte Branche des Demo-Betriebs ({ branche }); jede andere Angabe bleibt „sonstige“.
+     Über rumpfLesen, damit Größengrenze (RUMPF_MAX) und Tiefendeckel (zuTief) wie bei allen anderen POST-Wegen gelten. */
+  const gelesen = await rumpfLesen(req);
+  if (!gelesen.ok) return gelesen.antwort;
+  const wahl = typeof gelesen.daten.branche === "string" ? gelesen.daten.branche.slice(0, 40) : undefined;
   const e = await testbetriebFuerAccountAnlegen(store(), sitzungsSpeicher(), { accountId: p.accountId, ersteinrichtung: mitCode, branche: wahl });
   if (!e.ok) {
     const g = String(e.grund || "");

@@ -962,7 +962,10 @@ export function ersatzruhetage(hatDienst, istFeiertag, von, bis) {
     anspruch.push({ datum: d, art: sonntag ? "sonntag" : "feiertag",
       frist: sonntag ? ERSATZ_TAGE_SONNTAG : ERSATZ_TAGE_FEIERTAG });
   }
-  anspruch.sort((a, b) => (a.frist - b.frist) || (a.datum < b.datum ? -1 : 1));
+  if (!anspruch.length) return { offen: [], belegt: [] };
+  if (anspruch.length > 1) {
+    anspruch.sort((a, b) => (a.frist - b.frist) || (a.datum < b.datum ? -1 : 1));
+  }
 
   const belegt = new Set();
   const offen = [];
@@ -991,7 +994,7 @@ export function ersatzruhetage(hatDienst, istFeiertag, von, bis) {
     if (gefunden) belegt.add(gefunden);
     else offen.push(a);
   }
-  return { offen, belegt: [...belegt].sort() };
+  return { offen, belegt: belegt.size > 1 ? [...belegt].sort() : [...belegt] };
 }
 
 /**

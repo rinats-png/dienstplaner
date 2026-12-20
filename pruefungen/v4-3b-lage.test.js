@@ -150,7 +150,7 @@ describe("V4-3b Lage/Dashboard: Darstellung", () => {
   it("Notrufe: Statuspunkt mit Stufe pille, kein fester Radius, Text und Knopf unverändert", () => {
     const mandant = { personen: [{ id: "p1", vorname: "Anna", nachname: "Beispiel" }],
       notrufe: [{ id: "n1", art: "hilfe", personId: "p1", zeit: "2026-11-21T08:00:00.000Z" }] };
-    const x = renderToStaticMarkup(h(Notrufe, { sitz: { mandant }, akt: {} }));
+    const x = renderToStaticMarkup(h(Notrufe, { sitz: { mandant, person: { rolle: "leitung" } }, akt: {} }));
     expect(x).toContain("border-radius:var(--v4-r-pille)");
     expect(x).not.toMatch(/border-radius:(?!var\()/);
     expect(x).toContain("Hilfe angefordert");

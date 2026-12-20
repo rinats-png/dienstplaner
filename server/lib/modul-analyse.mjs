@@ -6,12 +6,12 @@
    und `server/lib/branchenbefunde.mjs` (inkl. Test-Mocks) unberührt bleibt.
    Rein: keine Ablage, kein Netz, die Eingabe bleibt unverändert.
    ========================================================================== */
-import { modulAktiv } from "./branchenmodule.mjs";
+import { modulAktiv, modulParameter } from "./branchenmodule.mjs";
 import { pruefeRegel } from "./regelbaukasten.mjs";
 import { bereitschaftIndex, bereitschaftWochenBefunde } from "./modul-bereitschaftsdienst.mjs";
 import { geteiltSpanneBefund } from "./modul-geteilterdienst.mjs";
 import { rotationUeberschneidungen } from "./modul-rotation.mjs";
-import { anlagenBedarf } from "./modul-anlagen.mjs";
+import { anlagenBedarf, istAnlage } from "./modul-anlagen.mjs";
 import { kontrollgangLuecken } from "./modul-wachbuch.mjs";
 
 const liste = (w) => (Array.isArray(w) ? w : []);
@@ -57,9 +57,15 @@ export function branchenmodulAnalyse(m, stichtag, tage, allSlots, personen, { re
     }
   }
   const rotationKonflikte = aktiv("rotation") ? rotationUeberschneidungen(m.rotationen).length : 0;
-  const wachbuchLuecken = aktiv("wachbuch") && Array.isArray(m.objekte)
-    ? m.objekte.reduce((sum, ob) => sum + (ob && ob.id ? kontrollgangLuecken(m.wachbuch, { objektId: ob.id, datum: stichtag, intervallMinuten: 60 }).length : 0), 0)
+  const wachbuchIntervall = aktiv("wachbuch") ? modulParameter(m, "wachbuch").kontrollIntervallMinuten : 0;
+  const wachbuchLuecken = aktiv("wachbuch") && wachbuchIntervall > 0 && Array.isArray(m.objekte)
+    ? m.objekte.reduce((sum, ob) => sum + (ob && ob.id ? kontrollgangLuecken(m.wachbuch, { objektId: ob.id, datum: stichtag, intervallMinuten: wachbuchIntervall }).length : 0), 0)
     : 0;
+  const anlagenIds = new Set(liste(m.betriebsmittel).filter((b) => istAnlage(b) && b.id !== undefined && b.id !== null && b.id !== "").map((b) => String(b.id)));
+  const maschinenKompetenzen = liste(m.kompetenzen).filter(
+    (k) => k && k.art === "geraet" && k.betriebsmittelId !== undefined && k.betriebsmittelId !== null && k.betriebsmittelId !== ""
+      && anlagenIds.has(String(k.betriebsmittelId)),
+  ).length;
   return {
     posten: { aktiv: aktiv("posten"), slots: postenSlots },
     wachbuch: { aktiv: aktiv("wachbuch"), kontrollgangLuecken: wachbuchLuecken },
@@ -71,7 +77,7 @@ export function branchenmodulAnalyse(m, stichtag, tage, allSlots, personen, { re
     funktionsdienst: { aktiv: aktiv("funktionsdienst"), bereiche: liste(m.funktionsbereiche).length },
     rotation: { aktiv: aktiv("rotation"), ueberschneidungen: rotationKonflikte },
     anlagen: { aktiv: aktiv("anlagen"), unterdecktAmStichtag: anlagenUnterdeckung },
-    maschinenqual: { aktiv: aktiv("maschinenqual"), kompetenzen: liste(m.kompetenzen).filter((k) => k && k.anlageId).length },
+    maschinenqual: { aktiv: aktiv("maschinenqual"), kompetenzen: maschinenKompetenzen },
     kontimodelle: { aktiv: aktiv("kontimodelle") },
   };
 }

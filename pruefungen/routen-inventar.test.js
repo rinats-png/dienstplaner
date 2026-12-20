@@ -257,9 +257,10 @@ export const INVENTAR = {
   "/api/dienstmodell/vergleichen": ["p0b-dienstmodelle.test.js"],
   "/api/dienstmodell/uebernehmen-vorschau": ["p0b-dienstmodelle.test.js"],
   "/api/dienstmodell/uebernehmen": ["p0b-dienstmodelle.test.js"],
-  // P0-A Autonome Planung (2 Wege in server/funktionen/daten.mjs)
+  // P0-A Autonome Planung (3 Wege in server/funktionen/daten.mjs)
   "/api/planer-auto-status": ["p0a-autonome-planung.test.js"],
   "/api/planer-auto-ausloesen": ["p0a-autonome-planung.test.js"],
+  "/api/planer-auto-uebernehmen": ["p0a-autonome-planung.test.js"],
 };
 
 /** Wege ohne eigene Zeile in RECHTEMATRIX.md — bewusst, mit Grund. */

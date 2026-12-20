@@ -4,6 +4,7 @@ import * as K from "../lib/konto-api.js";
 import { markdown } from "../rechtstexte.jsx";
 import { branchenListe } from "../../server/lib/branchen.mjs";
 import { DEMO_TEXTE, DEMO_STAND, DEMO_PFLICHT, DEMO_HINWEIS, DEMO_KONTAKT } from "../lib/demo-rechtstexte.js";
+import { useDialogFokus } from "../ui/dialogfokus.js";
 
 /* ==========================================================================
    DEMO-REGISTRIERUNG (Betreiberauftrag 18.12.2026, Paket B1)
@@ -43,13 +44,7 @@ export function DemoKennzeichen({ F = C }) {
 export function DemoTextFenster({ F = C, start = DEMO_PFLICHT[0], onClose }) {
   const [id, setId] = useState(start);
   const rahmen = useRef(null);
-  useEffect(() => {
-    const taste = (e) => { if (e.key === "Escape") onClose(); };
-    window.addEventListener("keydown", taste);
-    const vorher = document.activeElement;
-    if (rahmen.current) rahmen.current.focus();
-    return () => { window.removeEventListener("keydown", taste); if (vorher && vorher.focus) vorher.focus(); };
-  }, [onClose]);
+  useDialogFokus(rahmen, true, onClose, true);
   const text = DEMO_TEXTE.find((t) => t.id === id) || DEMO_TEXTE[0];
   return (
     <div role="dialog" aria-modal="true" aria-label="Vorläufige Demotexte" data-demo-texte=""

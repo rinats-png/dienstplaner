@@ -164,10 +164,10 @@ export default async (req) => {
       return antwort({ fehler: "Das hat nicht geklappt. Versuch es noch einmal." }, 503);
     }
 
-    /* Welche Zugänge? Leitung und Planung immer, weitere auf Wunsch. */
+    /* Welche Zugänge? Leitung und Planung immer, weitere auf Wunsch (ohne Doppelungen). */
     const erlaubteRollen = ["subplaner", "mitarbeiter", "betriebsrat"];
     const zusatz = Array.isArray(rollen)
-      ? rollen.filter((r) => erlaubteRollen.includes(r)).slice(0, 3) : [];
+      ? [...new Set(rollen.filter((r) => erlaubteRollen.includes(r)))].slice(0, 3) : [];
     /* B3-3 (KENNUNG-E-5, Option A): Mit CENTRIC_SELBSTSTART_PERSONENGEBUNDEN entsteht nur der Leitungscode; die
        Leitung lädt alle weiteren Personen persönlich ein (WP-18). Gelesen je Anfrage (lib/schalter.mjs). */
     const personengebunden = selbststartPersonengebundenAn();

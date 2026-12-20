@@ -74,7 +74,9 @@ function pruefeBau(dir, { vorschauErwartet = false } = {}) {
     expect(metaInhalt(html, "property", "og:type"), `${f}: og:type`).toBe("website");
     expect(metaInhalt(html, "property", "og:locale"), `${f}: og:locale`).toBe("de_DE");
     expect(metaInhalt(html, "property", "og:site_name"), `${f}: og:site_name`).toBe("CENTRIC");
-    expect(metaInhalt(html, "name", "twitter:card"), `${f}: twitter:card`).toBe("summary");
+    expect(metaInhalt(html, "name", "twitter:card"), `${f}: twitter:card`).toBe("summary_large_image");
+    expect(metaInhalt(html, "property", "og:image"), `${f}: og:image`).toBe(`${BASIS}/assets/vorschau.png`);
+    expect(metaInhalt(html, "name", "twitter:image"), `${f}: twitter:image`).toBe(`${BASIS}/assets/vorschau.png`);
     expect(metaInhalt(html, "name", "twitter:title"), `${f}: twitter:title`).toBe(title);
     expect(metaInhalt(html, "name", "twitter:description"), `${f}: twitter:description`).toBe(desc);
 

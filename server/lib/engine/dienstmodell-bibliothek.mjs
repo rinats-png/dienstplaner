@@ -7,7 +7,7 @@
    und Rufbereitschaft, fest/flex/misch) sowie bestandAlsModell(m) ("bestand")
    als Referenzkandidat. Keine Erfindung von Tarifen, Zuschlägen oder Preisen.
    ========================================================================== */
-import { dauer } from "../regelwerk.mjs";
+import { dauer, pauseGenuegt, pausePflicht, pausenAnwesenheit } from "../regelwerk.mjs";
 import { ohneZeiten } from "../schutzpruefung.mjs";
 
 const tief = (x) => {
@@ -31,8 +31,8 @@ export const DIENST_VORLAGEN_BIBLIOTHEK = tief({
   N12: { name: "Nachtdienst",         kurz: "N",   start: "18:00", ende: "06:00", pause: 0,  farbe: "#7C3AED" },
   V24: { name: "24-Stunden-Dienst",   kurz: "V",   start: "07:00", ende: "07:00", pause: 0,  farbe: "#2C6B63", bereitschaft: true },
   Z:   { name: "Zwischendienst",      kurz: "Z",   start: "09:00", ende: "17:00", pause: 0,  farbe: "#446F0D" },
-  GD:  { name: "Geteilter Dienst",    kurz: "GD",  start: "07:00", ende: "20:00", pause: 300, form: "geteilt", farbe: "#126369",
-         abschnitte: [{ start: "07:00", ende: "11:00" }, { start: "16:00", ende: "20:00" }] },
+  GD:  { name: "Geteilter Dienst",    kurz: "GD",  start: "07:00", ende: "11:00", pause: 0, form: "geteilt", farbe: "#126369",
+         zweiterAbschnitt: { start: "16:00", ende: "20:00" } },
   BD:  { name: "Bereitschaftsdienst", kurz: "BD",  start: "08:00", ende: "20:00", pause: 0,  bereitschaft: true, farbe: "#6D28D9" },
   RB:  { name: "Rufbereitschaft",     kurz: "RB",  start: "16:30", ende: "08:00", pause: 0,  form: "ruf", rufbereitschaft: true, farbe: "#475569" },
 });
@@ -43,10 +43,15 @@ function rechtlich({
   bereitschaft = false,
   sonnFei = false,
   nacht = false,
+  pausePruefen = false,
   extras = [],
 } = {}) {
   const quellen = ["§ 5 ArbZG", "§ 87 Abs. 1 Nr. 2 BetrVG"];
   const check = ["Mitbestimmung des Betriebsrats bei Beginn, Ende und Verteilung der Arbeitszeit (§ 87 Abs. 1 Nr. 2 BetrVG) klären."];
+  if (pausePruefen) {
+    quellen.push("§ 4 ArbZG");
+    check.push("Gesetzliche Ruhepausen nach § 4 ArbZG (> 6 h: 30 min, > 9 h: 45 min) in den Betriebs-Dienstarten hinterlegen.");
+  }
   if (ueber8 || ueber10) {
     quellen.push("§ 3 ArbZG", "§ 7 ArbZG");
     check.push("Ausgleichszeitraum nach § 3 ArbZG (max. 8 h werktäglich im Schnitt von 24 Wochen bzw. 6 Monaten) sicherstellen.");
@@ -151,7 +156,7 @@ export const DIENSTMODELL_BIBLIOTHEK = tief([
     passt: "Wenn lange Freiblöcke wichtiger sind als kurze Dienste.",
     hinweis: "Zwölfstündige Dienste sind nach dem Arbeitszeitgesetz nur zulässig, wenn im Schnitt über sechs Monate acht Stunden je Werktag nicht überschritten werden oder erhebliche Bereitschaftsanteile vorliegen.",
     dauerKategorie: "12h", arbeitsform: "fest",
-    rechtlicheVoraussetzungen: rechtlich({ ueber8: true, ueber10: true, bereitschaft: true, sonnFei: true, nacht: true }),
+    rechtlicheVoraussetzungen: rechtlich({ ueber8: true, ueber10: true, bereitschaft: true, sonnFei: true, nacht: true, pausePruefen: true }),
     typischeStaerken: ["Jedes 2. Wochenende frei", "Max. 3 Dienste am Stück"],
     typischeRisiken: ["12h-Dienste erfordern § 7 ArbZG", "Hohe Tagesermüdung"],
   },
@@ -168,7 +173,7 @@ export const DIENSTMODELL_BIBLIOTHEK = tief([
     passt: "41-Stunden-Woche im Vollkontibetrieb, etwa im öffentlichen Dienst.",
     empfohlen: true,
     dauerKategorie: "9-10h", arbeitsform: "fest",
-    rechtlicheVoraussetzungen: rechtlich({ ueber8: true, sonnFei: true, nacht: true }),
+    rechtlicheVoraussetzungen: rechtlich({ ueber8: true, sonnFei: true, nacht: true, pausePruefen: true }),
     typischeStaerken: ["40,95 h/Woche nahe 41 h", "Keine Einzeldienste", "Viele freie Wochenenden"],
     typischeRisiken: ["9,75 h erfordern Ausgleichszeitraum § 3 ArbZG", "5 Gruppen benötigen ausreichend Kopfzahl"],
   },
@@ -213,7 +218,7 @@ export const DIENSTMODELL_BIBLIOTHEK = tief([
     passt: "Wachdienste mit hohem Bereitschaftsanteil.",
     hinweis: "24-Stunden-Dienste setzen eine Regelung nach § 7 Arbeitszeitgesetz voraus und sind nur bei erheblichem Bereitschaftsanteil zulässig.",
     dauerKategorie: "24h", arbeitsform: "fest",
-    rechtlicheVoraussetzungen: rechtlich({ ueber8: true, ueber10: true, bereitschaft: true, sonnFei: true, nacht: true }),
+    rechtlicheVoraussetzungen: rechtlich({ ueber8: true, ueber10: true, bereitschaft: true, sonnFei: true, nacht: true, pausePruefen: true }),
     typischeStaerken: ["72 h Erholung nach jedem Dienst", "Geringe Pendelbelastung"],
     typischeRisiken: ["Nur mit § 7 ArbZG + erheblichem Bereitschaftsanteil zulässig"],
   },
@@ -300,7 +305,7 @@ export const DIENSTMODELL_BIBLIOTHEK = tief([
     dauerKategorie: "individuell", arbeitsform: "flex",
     bereitschaft: true,
     rufbereitschaft: true,
-    rechtlicheVoraussetzungen: rechtlich({ ueber8: true, ueber10: true, bereitschaft: true, sonnFei: true, nacht: true, extras: ["Inanspruchnahme in Rufbereitschaft verkürzt die Ruhezeit sofort — getrennt erfassen."] }),
+    rechtlicheVoraussetzungen: rechtlich({ ueber8: true, ueber10: true, bereitschaft: true, sonnFei: true, nacht: true, pausePruefen: true, extras: ["Inanspruchnahme in Rufbereitschaft verkürzt die Ruhezeit sofort — getrennt erfassen."] }),
     typischeStaerken: ["24/7-Erreichbarkeit mit geringerer Personalbindung"],
     typischeRisiken: ["Arbeitszeit ≠ Vergütung (Bereitschaftsfaktoren separat klären)"],
   },
@@ -323,14 +328,20 @@ export function bestandAlsModell(m) {
   let bereitschaft = false;
   let ruf = false;
   let geteilt = false;
+  let pauseFehlt = false;
   for (const id of dienste) {
     const da = arten.get(id);
     if (!da) continue;
-    if (!ohneZeiten(da)) maxDauer = Math.max(maxDauer, dauer(da));
-    if (da.start && da.ende && (Number(da.start.slice(0, 2)) >= 20 || Number(da.start.slice(0, 2)) < 5 || Number(da.ende.slice(0, 2)) <= 6)) nacht = true;
+    if (!ohneZeiten(da)) {
+      maxDauer = Math.max(maxDauer, dauer(da));
+      if (da.form !== "ruf" && !da.rufbereitschaft && !pauseGenuegt(da) && pausePflicht(pausenAnwesenheit(da)) > 0) pauseFehlt = true;
+    }
+    if (typeof da.start === "string" && typeof da.ende === "string"
+      && /^\d{2}:\d{2}/.test(da.start) && /^\d{2}:\d{2}/.test(da.ende)
+      && (Number(da.start.slice(0, 2)) >= 20 || Number(da.start.slice(0, 2)) < 5 || Number(da.ende.slice(0, 2)) <= 6)) nacht = true;
     if (da.bereitschaft) bereitschaft = true;
     if (da.form === "ruf" || da.rufbereitschaft) ruf = true;
-    if (da.form === "geteilt") geteilt = true;
+    if (da.form === "geteilt" || !!da.zweiterAbschnitt) geteilt = true;
   }
   const dauerKat = maxDauer > 16 ? "24h" : maxDauer > 10.5 ? "12h" : maxDauer > 8.5 ? "9-10h" : maxDauer > 0 ? "8h" : "individuell";
   return {
@@ -353,6 +364,7 @@ export function bestandAlsModell(m) {
       bereitschaft: maxDauer > 10 && bereitschaft,
       sonnFei: tage.length >= 7,
       nacht,
+      pausePruefen: pauseFehlt,
     }),
     typischeStaerken: ["Bereits im Betrieb eingeführt"],
     typischeRisiken: ["Referenzmodell — Abweichungen siehe Kennzahlen"],
@@ -382,5 +394,21 @@ export function modellAufBetriebAbbilden(modell, betriebDienstarten = [], manuel
     mapping[key] = gefunden.id || key;
     zeiten[key] = { ...gefunden, id: gefunden.id || key };
   }
-  return { mapping, zeiten, fehlend, vollstaendig: fehlend.length === 0 };
+  const bekanntIds = new Set(arten.filter((d) => d && d.id !== undefined && d.id !== null).map((d) => String(d.id)));
+  const tageKeys = Array.isArray(modell && modell.tage)
+    ? modell.tage.filter((t) => typeof t === "string" && t !== "-")
+    : [];
+  const pruefKeys = [...new Set([...dienste, ...tageKeys])];
+  const betriebsFehlend = pruefKeys.filter((key) => {
+    const ziel = mapping[key] || key;
+    return !bekanntIds.has(String(ziel));
+  });
+  return {
+    mapping,
+    zeiten,
+    fehlend,
+    vollstaendig: fehlend.length === 0,
+    betriebsFehlend,
+    aufBetriebAbbildbar: betriebsFehlend.length === 0,
+  };
 }

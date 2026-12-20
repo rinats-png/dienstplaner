@@ -33,6 +33,7 @@ import { kontrastVon } from "../src/gestalt/lesbar.js";
 import { v4AlsAltePalette, V4_UEBERLAGERUNG, V4_SCHATTEN } from "../src/v4/tokens.js";
 import { regelStufe, stufenIn, ladeBasisFixture, abgleichMitFixture, gitGegenprobe, sha256 } from "./v4-radiusstufen.mjs";
 import { ohneZugangstoer } from "./zugangstoer-nachtrag.mjs";
+import { ohneS2423A11y } from "./s24-23-a11y-nachtrag.mjs";
 import { ohneLuecken1212 } from "./luecken-1212-nachtrag.mjs";   // 12.12.: kleine Lücken aus den Browserdurchgängen, Kommentar dort
 import { ohneKleinkram1213 } from "./kleinkram-1213-nachtrag.mjs";   // 13.12.: kleine Befunde, Kommentar dort
 import { ohneAnmeldefokus1218 } from "./anmeldefokus-1218-nachtrag.mjs";   // 18.12.: Fokus nach abgewiesener Anmeldung, Kommentar dort
@@ -235,7 +236,8 @@ const ATTRIBUTE_BASIS = {
 const NEUBASIS_SHA256 = {
   /* Pin-Neubasierung 2026-12-20 (PR755-FIX-FINAL): rechtstexte.jsx Schließen-Button wieder mit explizitem Inline-Stil inkl. borderRadius: var(--v4-r-klein) (Login-Seite hat keine App-.btn-Regeln -> 3 statt 2 Inline-Radien). */
   /* Pin-Neubasierung 2026-12-20 (EXT-W4-TEXTE-WIDERSPRUECHE): rechtstexte.jsx ergänzt oeffentlicherRechtstext() zum Entfernen interner Redaktions-Prüflisten/Dateiverweise vor der öffentlichen Anzeige; hatPlatzhalter() bleibt auf Rohdaten aktiv, keine Form-/Farbwerte, keine neuen Inline-Stile. */
-  "src/rechtstexte.jsx": "b7f0fa0e41c049c9d8d444bbb3a69dc345d5dc9af11f6cee9263de1378164d21",
+  /* Pin-Neubasierung 2026-12-20 (S24-13): oeffentlicherRechtstext() entfernt zusätzlich die zwei internen DATENFLUSSBERICHT.md-Verweise aus datenschutz.md; keine Form-/Farbwerte, keine neuen Inline-Stile. */
+  "src/rechtstexte.jsx": "0c928f734bdb5b51d18149b96586d9a89e91515c71b6f34358ce9f26e6a2b4be",
   "src/verlustweg.jsx": "ecd2a9f16d57deca5e25b86e0106a98b16a20e29dc2677d4a2b4bc4732017998",
   /* Pin-Neubasierung 2026-12-20 (CRYSTAL-R8 R2a, R5): main.jsx Preisansicht 2026-12-19 (Tarifgrenzen/Standortbeschreibung aus preise.mjs, keine neuen Inline-Stile/Form-Literale). */
   /* Pin-Neubasierung 2026-12-20 (PR #757, P0-ABRECHNUNG-01): src/main.jsx:377 übergibt a.stufe.paketeFrei an leistungenAnzeige(...)
@@ -248,8 +250,8 @@ const NEUBASIS_SHA256 = {
      Einbindung, keine Form-/Farbwerte, keine neuen Inline-Stile (Zahl 335 oben: −2), Radiusstufen unverändert. Die Bausteine selbst liegen
      außerhalb der Zählung (src/komponenten/ wird vom Inventar nicht erfasst) und tragen Inline-Stile; feste Werte dort nur die Farben der
      QR-Fläche (#fff, #000: ein QR-Code braucht hellen Grund und dunkle Module unabhängig vom Thema), Radien über Tokens. Prüfung: pruefungen/faktor-assistent-inhalt.test.js. */
-  /* Pin-Neubasierung 2026-12-20 (CENTRIC-CR15-GLAS-MARKE-01): startbild.jsx wählt die Crystal-1.5-Marke passend zum Thema und fliegt nur auf quadratische [data-marke-ziel] (kein Strecken auf 4.1:1 Lockup). */
-  "src/startbild.jsx": "158b9a75b5dd1441ecdaf7567f28b99964ddf4671055fe5fcdb443422227fe6e",
+  /* Pin-Neubasierung 2026-12-20 (FC-P1-FB702): startbild.jsx liest auch data-v4-thema (Midnight Amber vor der Anmeldung), nutzt startPalette.bg/text/dim und V4_SCHRIFT.familie (Geist). */
+  "src/startbild.jsx": "df88d94d6065d03dbd26e26ecdfb3cbcaa36629f81c0a7e559feda3fe4c9cbe3",
   /* Pin-Neubasierung 2026-12-20 (CENTRIC-CR15-GLAS-MARKE-01): marke.jsx bindet die fünf unveränderten SVGs aus public/marke/ als <img> ein; CANVAS_PALETTE spiegelt die Crystal-1.5-Verläufe ohne Alt-Petrol (#10222A/#0B7C7C). */
   "src/marke.jsx": "2d043fc0b1ab5b50956abdf0f2bb70447a05d87c71b93b17983a3b7c316cc4de",
   /* Pin-Neubasierung 2026-12-20 (CRYSTAL-R8 R2a, W12): betreiber-2fa.jsx ZBtn auf minHeight 44px + aria-busy/aria-live/type. */
@@ -397,7 +399,7 @@ function rueckgerechnet(datei, tabelle = EINSTIEG_ZUORDNUNG, farben = FARB_ZUORD
   const stellen = tabelle[datei] || [];
   let i = 0;
   if (datei === MARKE) return { text: lies(datei), ersetzt: 0 };
-  let text = ohneSchriftNachtrag(ohneImeNachtrag(datei, ohneAnwNachtrag(datei, ohneC3Landmarke(datei, ohneBlaetterbar(datei, ohneZugangstoer(datei, ohneLuecken1212(datei, ohneKleinkram1213(datei, ohneDemoHinweis1213(datei, ohneAnmeldefokus1218(datei, ohneW4bUxTeilweg(datei, ohneW7bVerlustweg(datei, ohneW12cRechtStart(datei, ohneW29MainZ5(datei, ohneCrystalSchale(datei, ohneW70Nachtrag(datei, ohneP2027W1Start(datei, ohneW73Nachtrag(datei, ohneCr12LegacyCss(datei, ohneCr04Login(datei, lies(datei))))))))))))))))))))).replace(RE_STUFE, (m, oben, unten, inhalt) => {
+  let text = ohneSchriftNachtrag(ohneImeNachtrag(datei, ohneAnwNachtrag(datei, ohneC3Landmarke(datei, ohneBlaetterbar(datei, ohneZugangstoer(datei, ohneLuecken1212(datei, ohneKleinkram1213(datei, ohneDemoHinweis1213(datei, ohneAnmeldefokus1218(datei, ohneW4bUxTeilweg(datei, ohneW7bVerlustweg(datei, ohneW12cRechtStart(datei, ohneW29MainZ5(datei, ohneCrystalSchale(datei, ohneW70Nachtrag(datei, ohneP2027W1Start(datei, ohneW73Nachtrag(datei, ohneS2423A11y(datei, ohneCr12LegacyCss(datei, ohneCr04Login(datei, lies(datei)))))))))))))))))))))).replace(RE_STUFE, (m, oben, unten, inhalt) => {
     if (oben) {
       const a = stellen[i++], b = stellen[i++];
       return a && b && a.stufe === oben && b.stufe === unten ? `borderRadius: "0 ${a.alt}px ${b.alt}px 0"` : m;

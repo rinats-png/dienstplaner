@@ -95,7 +95,7 @@ export async function themaSetzen(page, thema) {
 export async function ansichtOeffnen(page, breite) {
   await page.setViewportSize(VIEWPORTS[breite]);
   await page.reload({ waitUntil: "load" });
-  await page.waitForSelector(".m-tabs, .kopfleiste", { timeout: 30000 });
+  await page.waitForSelector(".m-tabs, .kopfleiste, .tc-kopf", { timeout: 30000 });
   await geheZu(page, "Anträge");
   await page.waitForSelector(".c15-antragsglas", { timeout: 15000 });
   /* Alle Anträge zeigen, damit genug Zeilen da sind (Filter ist reine Ansicht). */

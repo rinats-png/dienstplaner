@@ -90,7 +90,7 @@ describe("Blatt nur über die Schaltfläche (nurKnopf)", () => {
       const onSchliessen = vi.fn();
       const baum = Konfliktfenster({ lage, onSchliessen, onUebernehmen() {}, melde() {} });
       const ab = haken.effekte.map((f) => f());
-      fenster.sende(taste("Escape"));
+      dokument.sende(taste("Escape"));
       expect(onSchliessen).toHaveBeenCalledTimes(mal);
       if (!mal) expect(baum.type(baum.props).props.nurKnopf).toBe(true);
       ab.forEach((f) => f && f());

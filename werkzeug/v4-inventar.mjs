@@ -85,6 +85,7 @@ export const ZUORDNUNG = {
   "src/ansichten/automatisierung/Modellvergleich.jsx": ["plan", "Dienstmodell-Vergleich und Stresstest (P0-B)"],
   "src/ansichten/automatisierung/PlanungsreifeKarte.jsx": ["plan", "Planungsreife-Karte mit Sprungzielen (P0-A)"],
   "src/ansichten/betreibermeldungen.jsx": ["betreiber", "Meldungen der Überwachung"],
+  "src/ansichten/betreiberdienstmodelle.jsx": ["betreiber", "Dienstmodellvergleich und -übernahme je Mandant (P0-B, FB6-08)"],
   "src/ansichten/lohnfreigabe-freigaben.jsx": ["betreiber", "Betreiberfreigabe des Lohnfreigaberechts"],
   "src/ansichten/resturlaub-hinweise.jsx": ["einstellung", "Resturlaub-Hinweise: Schalter in Betrieb, Band der Anwendungsschale"],
   "src/betreiber-2fa.jsx": ["einstellung", "Zwei-Faktor für Betreiber und Zugänge"],

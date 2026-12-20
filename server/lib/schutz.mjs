@@ -426,6 +426,9 @@ export const GRENZEN = {
   /* Löschlauf der Leitung (WP-48.4, POST /api/loeschlauf): selten gebraucht (Vorschau, dann Ausführung), je Lauf
      O(Bestand) unter der Raumsperre — eine knappe eigene Grenze statt des Schreibbudgets. */
   loeschlauf: { versuche: 10,  fenster: 60,   sperre: 60 },
+  /* Einrichtungszugriff-Uploads (POST /api/einrichtungszugriff/personal|schichtplan, bis 2 MB CSV/JSON):
+     eigene Grenze je Sitzungsidentität, failClosed bei Ausfall der Zählerablage. */
+  "einrichtungszugriff-upload": { versuche: 20, fenster: 60, sperre: 60, failClosed: true },
   /* Objektbericht (WP-19.3 M-OB1, GET /api/objektbericht): je Aufruf rechnet der Server über den Zeitraum und den Betrieb —
      eine knappe eigene Grenze, getrennt vom Bestandsabruf gezählt (Rechenaufwand begrenzen). */
   objektbericht: { versuche: 20, fenster: 60, sperre: 60 },
@@ -846,6 +849,16 @@ function vertraut(v, adresse) {
 }
 
 /**
+ * Stammt die unmittelbare Gegenstelle aus der Vertrauensliste (CENTRIC_VERTRAUTE_PROXYS)?
+ * @param {string|undefined} gegenstelle  req.socket.remoteAddress
+ * @param {{liste: BlockList, anzahl: number}} v  aus vertrauteListe()
+ * @returns {boolean}
+ */
+export function istVertrauterProxy(gegenstelle, v) {
+  return vertraut(v, gegenstelle);
+}
+
+/**
  * Wer ist der Client? Reine Funktion — server.mjs ruft sie für jede Anfrage.
  *
  * @param {string|undefined} gegenstelle  req.socket.remoteAddress
@@ -904,10 +917,11 @@ export function herkunftErlaubt(req) {
   try { fremd = new URL(roh).host; } catch { return false; }
   const eigen = new Set();
   try { eigen.add(new URL(req.url).host); } catch { /* ohne */ }
-  for (const kopf of ["host", "x-forwarded-host"]) {
-    const w = req.headers.get(kopf);
-    if (w) eigen.add(String(w).split(",")[0].trim());
-  }
+  /* Kein ungeprüfter x-forwarded-host: server.mjs übernimmt diesen Kopf
+     nur von vertrauten Proxys (CENTRIC_VERTRAUTE_PROXYS) in req.url und
+     entfernt ihn sonst. */
+  const host = req.headers.get("host");
+  if (host) eigen.add(String(host).split(",")[0].trim());
   return eigen.has(fremd);
 }
 
@@ -1487,8 +1501,13 @@ export async function spurLesen(tage) {
   const heute = new Date();
   for (let i = 0; i < (tage || 7); i++) {
     const d = new Date(heute.getTime() - i * 86400000).toISOString().slice(0, 10);
-    for (const art of ["anmelden", "demo", "einrichten", "schreiben", "zustellen", "sicherung",
-      "zugaenge", "starten", "fehler", "registrierung", "verifizieren", "kontakt", "lohnfreigabe"]) {
+    /* Bewusst ausgeschlossen: „lesen“ und „auskunft“ (W170 / F18: pruefungen/w170-f18-br-lesen.test.js). */
+    for (const art of ["anmelden", "anmelden-konto", "betrieb-waehlen", "demo", "einladung", "einrichten",
+      "fehler", "import", "kontakt", "konto-sitzung", "loeschbuch", "loeschen", "loeschlauf", "lohnfreigabe",
+      "moduldaten", "passwort-setzen", "passwort-vergessen", "passwort-zuruecksetzen", "planhistorie",
+      "registrierung", "rueckmeldung", "schreiben", "sicherung", "sicherungsschluessel", "starten",
+      "verifizieren", "vertretung", "verwalter", "vollausgabe", "widerrufstand", "zugaenge", "zugang",
+      "zustellen", "zweifaktor"]) {
       try {
         /* Altbestand: ein Array je Tag und Art. */
         const z = await spur().get(`${d}/${art}`, { type: "json" });

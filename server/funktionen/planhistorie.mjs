@@ -7,7 +7,8 @@ import { arbeitssitzungLesen } from "../lib/arbeitssitzung.mjs";
 import { wirksameRolle, sitzungsRolleBekannt, eigenerMandant } from "../lib/rechte.mjs";
 import { rollenSitzungOhneFaktor } from "../lib/betreiber-zweifaktor.mjs";
 import { sitzungBeenden, merkmalAus } from "../lib/sitzungen.mjs";
-import { erfassungAn, loeschungenVermerken, raumFreigabe } from "../lib/loeschbuch.mjs";
+import { erfassungAn, loeschungenVermerken, raumTor } from "../lib/loeschbuch.mjs";
+import { leseFolgeVon } from "../lib/anwendungsfolge.mjs";
 import { heuteBerlin } from "../lib/zeiterfassung.mjs";
 import { importAn, planmusterAn } from "../lib/schalter.mjs";
 import { besitzAus, vorgangHolen } from "../lib/import/vorgaenge.mjs";
@@ -44,7 +45,8 @@ export default async function planhistorieBehandeln(req) {
       || s.platzhalter === true || (typeof s.person !== "string" && typeof s.person !== "number"))
       return verboten();
     /* S-4: nach einer Wiederherstellung erst die dokumentierten Löschungen anwenden (nur mit CENTRIC_LOESCHBUCH). */
-    if (!(await raumFreigabe(store(), s.bestand)).frei) return fehler(503, "VORUEBERGEHEND", "Gerade nicht möglich. Bitte gleich noch einmal.");
+    const tor = await raumTor(store(), s.bestand, leseFolgeVon(s));
+    if (tor) return tor;
     const gelesen = await bestandLesenStreng(store(), s.bestand);
     const bestand = gelesen && gelesen.bestand;
     const rolle = wirksameRolle(s, bestand);
@@ -77,8 +79,12 @@ export default async function planhistorieBehandeln(req) {
     const wer = { weg: "planhistorie", verfahren: req.method, herkunft: herkunft(req), rolle, person: s.person, mandantId: m.id };
 
     if (rumpf.aktion === "loeschen") {
-      const id = typeof rumpf.id === "string" && rumpf.id ? rumpf.id : null;
-      const personId = typeof rumpf.personId === "string" && rumpf.personId ? rumpf.personId : null;
+      const idDa = rumpf.id !== undefined && rumpf.id !== null;
+      const personDa = rumpf.personId !== undefined && rumpf.personId !== null;
+      if ((idDa && (typeof rumpf.id !== "string" || !rumpf.id)) || (personDa && (typeof rumpf.personId !== "string" || !rumpf.personId)))
+        return fehler(400, "RUMPF_UNGUELTIG", "Eintrag oder Person ist ungültig.");
+      const id = idDa ? rumpf.id : null;
+      const personId = personDa ? rumpf.personId : null;
       if (id === null && personId === null) return fehler(400, "RUMPF_UNGUELTIG", "Bitte einen Eintrag oder eine Person angeben.");
       let entfernt = 0;
       /** @type {Array<{art: string, raum: string, mandantId: string, eintragId: string, personId?: string}>} */

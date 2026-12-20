@@ -130,7 +130,7 @@ test.describe("WP-48.8 Lesefenster gegen den echten Server (Schalter AN)", () =>
       };
       const neuLaden = async (page) => {
         await page.reload({ waitUntil: "load" });
-        await page.waitForSelector(".m-tabs, .kopfleiste", { timeout: 30000 });
+        await page.waitForSelector(".m-tabs, .kopfleiste, .tc-kopf", { timeout: 30000 });
         await page.waitForLoadState("networkidle").catch(() => {});
       };
       /** Text der Ansicht (ohne flüchtige Meldungsstreifen). */
@@ -230,7 +230,7 @@ test.describe("WP-48.8 Lesefenster gegen den echten Server (Schalter AN)", () =>
       /* Offline: Der Server ist weg; die Anwendung zeigt den zuletzt zusammengesetzten Stand (nicht den vom ersten Öffnen). */
       await stoppen();
       await s.page.reload({ waitUntil: "load" });
-      await s.page.waitForSelector(".m-tabs, .kopfleiste", { timeout: 30000 });
+      await s.page.waitForSelector(".m-tabs, .kopfleiste, .tc-kopf", { timeout: 30000 });
       const offline = await ansicht(s.page, "Personal");
       expect(offline, "offline: Stand des letzten Ladens").toContain("Nachschreiber");
       expect(offline).toContain("Zwischenschreiber");

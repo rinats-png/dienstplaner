@@ -388,13 +388,13 @@ for (const profil of PROFILE) {
       await page.getByRole("button", { name: /anmelden/i }).first().click();
       const r = await rP;
       expect(r.status(), `Anmeldung (${rolle})`).toBe(200);
-      await page.waitForSelector(".kopfleiste, .m-tabs", { timeout: 30_000 });
+      await page.waitForSelector(".kopfleiste, .m-tabs, .tc-kopf", { timeout: 30_000 });
       await ruhe(page);
       await schliesseTour(page);
     };
 
     const geheZu = async (page, name) => {
-      await page.waitForSelector(".m-tabs, .kopfleiste", { timeout: 30_000 });
+      await page.waitForSelector(".m-tabs, .kopfleiste, .tc-kopf", { timeout: 30_000 });
       await schliesseTour(page);
       const re = new RegExp(`^\\s*${name.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}(?:\\s*\\d+(?:\\s+ungelesen)?)?\\s*$`);
       const kopf = page.getByRole("navigation", { name: "Bereiche" });
@@ -464,7 +464,7 @@ for (const profil of PROFILE) {
 
         /* Persistenz nach Neuladen prüfen */
         await brPage.reload({ waitUntil: "load" });
-        await brPage.waitForSelector(".kopfleiste, .m-tabs", { timeout: 30_000 });
+        await brPage.waitForSelector(".kopfleiste, .m-tabs, .tc-kopf", { timeout: 30_000 });
         await ruhe(brPage);
         await schliesseTour(brPage);
         await geheZu(brPage, "Einstellungen");

@@ -9,6 +9,11 @@ import { fileURLToPath } from "node:url";
 const WURZEL = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const lies = (rel) => readFileSync(path.join(WURZEL, rel), "utf8");
 
+import React from "react";
+import { renderToStaticMarkup } from "react-dom/server";
+import Startbild, { paletteJetzt } from "../src/startbild.jsx";
+import { C_HELL, C_DUNKEL } from "../src/farben.js";
+
 describe("P2027-W1: App-Start, Splash & Code-Splitting", () => {
   it("Startbild hat keine künstliche Mindestwartezeit mehr und räumt das Canvas bei Abgang ab", () => {
     const src = lies("src/startbild.jsx");
@@ -50,5 +55,45 @@ describe("P2027-W1: App-Start, Splash & Code-Splitting", () => {
     expect(appJs, "separates App-*.js Chunk vorhanden").toBeTruthy();
     expect(dateien).toContain(`${indexJs}.br`);
     expect(dateien).toContain(`${appJs}.br`);
+  });
+
+  it("FB7-02: Startbild respektiert data-v4-thema='dunkel' (Midnight Amber) und Geist vor der Anmeldung", () => {
+    const vorher = globalThis.document;
+    const setzeAttrs = (attrs) => {
+      globalThis.document = {
+        documentElement: {
+          getAttribute: (name) => (Object.prototype.hasOwnProperty.call(attrs, name) ? attrs[name] : null),
+        },
+      };
+    };
+    try {
+      setzeAttrs({ "data-v4-thema": "dunkel" });
+      expect(paletteJetzt()).toBe(C_DUNKEL);
+      const htmlDunkel = renderToStaticMarkup(React.createElement(Startbild, { onFertig: () => {} }));
+      expect(htmlDunkel).toContain("/marke/amber-icon.svg");
+      expect(htmlDunkel).toContain("background:#060b13");
+      expect(htmlDunkel).toContain("color:#f7f9ff");
+      expect(htmlDunkel).toContain("font-family:Geist");
+
+      setzeAttrs({ "data-v4-thema": "hell" });
+      expect(paletteJetzt()).toBe(C_HELL);
+      const htmlHell = renderToStaticMarkup(React.createElement(Startbild, { onFertig: () => {} }));
+      expect(htmlHell).toContain("/marke/centric15-icon.svg");
+      expect(htmlHell).toContain("background:#f0ece5");
+      expect(htmlHell).toContain("color:#302721");
+      expect(htmlHell).toContain("font-family:Geist");
+
+      setzeAttrs({ "data-thema": "dunkel" });
+      expect(paletteJetzt()).toBe(C_DUNKEL);
+
+      setzeAttrs({ "data-thema": "hell", "data-v4-thema": "dunkel" });
+      expect(paletteJetzt()).toBe(C_HELL);
+
+      setzeAttrs({});
+      expect(paletteJetzt()).toBe(C_HELL);
+    } finally {
+      if (vorher === undefined) delete globalThis.document;
+      else globalThis.document = vorher;
+    }
   });
 });

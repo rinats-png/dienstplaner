@@ -40,7 +40,7 @@ async function anmelden(page, schluessel) {
     await page.locator("#zweifaktor").fill(await frischerCode(schluessel));
     await page.getByRole("button", { name: /anmelden/i }).first().click();
   }
-  await page.waitForSelector(".kopfleiste, .m-tabs", { timeout: 30_000 });
+  await page.waitForSelector(".kopfleiste, .m-tabs, .tc-kopf", { timeout: 30_000 });
   await page.waitForLoadState("networkidle", { timeout: 15_000 }).catch(() => {});
   const tour = page.getByRole("dialog", { name: "Geführte Tour" });
   if (await tour.count()) {
@@ -52,7 +52,7 @@ async function anmelden(page, schluessel) {
 }
 
 async function geheZu(page, name) {
-  await page.waitForSelector(".m-tabs, .kopfleiste", { timeout: 30_000 });
+  await page.waitForSelector(".m-tabs, .kopfleiste, .tc-kopf", { timeout: 30_000 });
   const re = new RegExp(`^\\s*${name.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}(?:\\s+\\d+(?:\\s+ungelesen)?)?\\s*$`);
   if (await page.locator(".m-tabs button:visible").count()) {
     const t = page.locator(".m-tabs").getByRole("button", { name: re }).first();
@@ -169,7 +169,7 @@ test("Szenario 1: lohn-zweite-freigabe & bt-selbststarts im Browser durchgängig
   await ansicht.getByRole("button", { name: "Freigeben" }).click();
   await expect(karte.getByRole("status")).toContainText(`Vergabe ${kurz} freigegeben.`);
   await pgB.reload({ waitUntil: "load" });
-  await pgB.waitForSelector(".kopfleiste, .m-tabs", { timeout: 30_000 });
+  await pgB.waitForSelector(".kopfleiste, .m-tabs, .tc-kopf", { timeout: 30_000 });
   await geheZu(pgB, "Selbststarts");
   await expect(pgB.locator("[data-lohnfreigabe-freigaben]")).not.toContainText(kurz);
   await ctxB.close();
@@ -217,7 +217,7 @@ test("Szenario 1: lohn-zweite-freigabe & bt-selbststarts im Browser durchgängig
   }
   await expect(pgL2.getByText(/Lohnexport bestätigt am /)).toBeVisible({ timeout: 20_000 });
   await pgL2.reload({ waitUntil: "load" });
-  await pgL2.waitForSelector(".kopfleiste, .m-tabs", { timeout: 30_000 });
+  await pgL2.waitForSelector(".kopfleiste, .m-tabs, .tc-kopf", { timeout: 30_000 });
   await geheZu(pgL2, "Abrechnungsdaten");
   await monatZu(pgL2, META.monat);
   await reiterOeffnen(pgL2, "Stempelbefunde");

@@ -27,18 +27,25 @@ const mische = (oben, unten) => oben.rgb.map((x, i) => x * oben.a + unten[i] * (
 const zustand = (page) => page.evaluate(() => {
   const leiste = document.querySelector("#seitenleiste");
   const knopf = document.querySelector(".kopfleiste > button");
+  const inhalt = document.querySelector(".inhalt");
   return {
-    breite: Math.round(leiste.getBoundingClientRect().width),
-    sichtbar: getComputedStyle(leiste).visibility === "visible" && getComputedStyle(leiste).display !== "none",
+    tabletAktiv: document.querySelectorAll(".tc-shell").length > 0,
+    tabletRail: document.querySelectorAll(".tc-nav-rail").length,
+    tabletKopf: document.querySelectorAll(".tc-kopf").length,
+    leisteVorhanden: !!leiste,
+    breite: leiste ? Math.round(leiste.getBoundingClientRect().width) : 0,
+    sichtbar: !!leiste && getComputedStyle(leiste).visibility === "visible" && getComputedStyle(leiste).display !== "none",
     wurzel: document.querySelector(".sw-root").className,
-    knopfKlasse: knopf.className, expanded: knopf.getAttribute("aria-expanded"), name: knopf.getAttribute("aria-label"),
+    knopfKlasse: knopf ? knopf.className : "",
+    expanded: knopf ? knopf.getAttribute("aria-expanded") : null,
+    name: knopf ? knopf.getAttribute("aria-label") : null,
     bereicheNav: document.querySelectorAll('nav[aria-label="Bereiche"]').length,
-    bereicheInLeiste: leiste.querySelectorAll('nav[aria-label="Bereiche"]').length,
+    bereicheInLeiste: leiste ? leiste.querySelectorAll('nav[aria-label="Bereiche"]').length : 0,
     unterleiste: document.querySelectorAll(".unterleiste").length,
     schubladeLinks: document.querySelectorAll(".seitenleiste .slink").length,
     pillen: [...document.querySelectorAll(".seitenleiste .bpille")].map((b) => (b.querySelector(".bname").textContent || "").trim()),
     gemerkt: localStorage.getItem("centric.seitenleiste"),
-    inhaltLinks: Math.round(document.querySelector(".inhalt").getBoundingClientRect().left),
+    inhaltLinks: inhalt ? Math.round(inhalt.getBoundingClientRect().left) : 0,
   };
 });
 
@@ -114,29 +121,50 @@ test.describe("Crystal 1.5 Schale: Seitenleiste ein- und ausklappbar, Navigation
       await expect(page.locator(".leiste-knopf")).toHaveAttribute("aria-expanded", "true");
       expect((await zustand(page)).gemerkt, "ausgeklappt: kein Eintrag").toBeNull();
 
-      /* 4. Rollenumfang: dieselben Ansichten wie in der Schublade (bis 1024 px), jede genau einmal. */
+      /* 4. Rollenumfang: dieselben Ansichten wie in der Tablet-/Schubladen-Navigation (bis 1024 px), jede genau einmal. */
       const breit = await ansichtenBreit(page);
       await page.setViewportSize(SCHUBLADE);
       await expect.poll(async () => (await zustand(page)).bereicheNav, { message: "Bereichsleiste weg unter 1025 px" }).toBe(0);
       const z4 = await zustand(page);
-      expect(z4.unterleiste, "keine Unterleiste in der Schublade").toBe(0);
-      expect(z4.knopfKlasse).toContain("kopf-menue");
-      expect(z4.name).toBe("Navigation öffnen");
-      await page.locator(".kopf-menue").click();
-      await expect(page.locator(".seitenleiste.offen")).toBeVisible();
-      const schublade = await page.locator(".seitenleiste .slink").evaluateAll((e) => e.map((x) => (x.textContent || "").replace(/\s*\d+\s*$/, "").trim()));
-      expect(new Set(schublade).size, "keine Ansicht doppelt in der Schublade").toBe(schublade.length);
-      expect([...breit].sort(), "Bereichsleiste und Unterleiste zeigen dieselben Ansichten wie die Schublade").toEqual([...schublade].sort());
-      expect(schublade, "„Start“ gibt es für jede Rolle").toContain("Start");
-      /* Offene Schublade, dann breit: die Schublade schließt sich (kein hängender Zustand). */
+      expect(z4.unterleiste, "keine Unterleiste unter 1025 px").toBe(0);
+      let kompaktAnsichten;
+      if (z4.tabletAktiv) {
+        expect(z4.leisteVorhanden, "keine doppelte Desktop-Seitenleiste neben TabletNavigation").toBe(false);
+        expect(z4.tabletRail, "genau eine Tablet-Nav-Rail bei 1024 px").toBe(1);
+        expect(z4.tabletKopf, "genau ein Tablet-Kopf bei 1024 px").toBe(1);
+        const railToggle = page.locator(".tc-nav-rail .tc-nav-umschalter[aria-expanded]");
+        await expect(railToggle).toHaveAttribute("aria-expanded", "false");
+        await railToggle.click();
+        await expect(railToggle).toHaveAttribute("aria-expanded", "true");
+        kompaktAnsichten = await page.locator(".tc-nav-rail .tc-nav-eintrag").evaluateAll((els) =>
+          els.map((e) => {
+            const label = e.querySelector(".tc-nav-text, .tc-sr-only");
+            return String((label ? label.textContent : e.textContent) || "").trim();
+          }));
+        await railToggle.click();
+        await expect(railToggle).toHaveAttribute("aria-expanded", "false");
+      } else {
+        expect(z4.knopfKlasse).toContain("kopf-menue");
+        expect(z4.name).toBe("Navigation öffnen");
+        await page.locator(".kopf-menue").click();
+        await expect(page.locator(".seitenleiste.offen")).toBeVisible();
+        kompaktAnsichten = await page.locator(".seitenleiste .slink").evaluateAll((e) => e.map((x) => (x.textContent || "").replace(/\s*\d+\s*$/, "").trim()));
+      }
+      expect(new Set(kompaktAnsichten).size, "keine Ansicht doppelt unter 1025 px").toBe(kompaktAnsichten.length);
+      expect([...breit].sort(), "Bereichsleiste und Unterleiste zeigen dieselben Ansichten wie Tablet/Schublade").toEqual([...kompaktAnsichten].sort());
+      expect(kompaktAnsichten, "„Start“ gibt es für jede Rolle").toContain("Start");
+      /* Zurück auf breit: Desktop-Seitenleiste wieder da, kein Tablet- oder Schubladen-Rest. */
       await page.setViewportSize(BREIT);
       await expect.poll(async () => (await zustand(page)).bereicheNav).toBe(1);
+      await expect(page.locator(".tc-shell")).toHaveCount(0);
       await expect(page.locator(".seitenleiste.offen")).toHaveCount(0);
 
-      /* 5. Telefonbreite: eine Ebene (Schublade), weiterhin keine Bereichsleiste. */
+      /* 5. Telefonbreite: eine Ebene (Schublade), weiterhin keine Bereichsleiste und keine Tablet-Shell. */
       await page.setViewportSize(TELEFON);
       await expect.poll(async () => (await zustand(page)).bereicheNav).toBe(0);
-      expect((await zustand(page)).unterleiste).toBe(0);
+      const z5 = await zustand(page);
+      expect(z5.unterleiste).toBe(0);
+      expect(z5.tabletAktiv, "keine Tablet-Shell auf 390 px Telefonbreite").toBe(false);
     });
 
     test(`${thema}: Erhöhter Kontrast, Dichte, weniger Bewegung wirken auf Hintergrund, Kopf und Leiste`, async ({ page }, testInfo) => {

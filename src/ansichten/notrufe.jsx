@@ -7,6 +7,7 @@ import { Leitraster, Seitenkarte, Balkenzeile } from "../gestalt/ansichten.jsx";
 import { UebersichtStil } from "../komponenten/uebersichten.jsx";
 import { NOTRUF_ARTEN, offeneNotrufe } from "../lib/notrufe.js";
 import { Icon } from "../gestalt/icons.jsx";
+import { darf } from "../lib/berechtigung.js";
 
 
 /* ==========================================================================
@@ -15,6 +16,7 @@ import { Icon } from "../gestalt/icons.jsx";
    ========================================================================== */
 export function Notrufe({ sitz, akt }) {
   const m = sitz.mandant;
+  const darfBestaetigen = darf(sitz, "plan.edit.unit");
   const offen = offeneNotrufe(m);
   const erledigt = (m.notrufe || []).filter((n) => n.bestaetigt)
     .sort((a, b) => b.zeit.localeCompare(a.zeit)).slice(0, 30);
@@ -41,7 +43,7 @@ export function Notrufe({ sitz, akt }) {
             {istOffen ? ` · vor ${alter < 60 ? `${alter} Min` : `${Math.round(alter / 60)} Std`}` : ""}
             {n.bestaetigt ? ` · bestätigt von ${n.durch || "unbekannt"}` : ""}</div>
         </div>
-        {istOffen && (
+        {istOffen && darfBestaetigen && (
           <Btn size="sm" kind="primary" onClick={() => akt.notrufBestaetigen(n.id)}>
             Übernehme ich</Btn>)}
       </div>);

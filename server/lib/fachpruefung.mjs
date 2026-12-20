@@ -310,8 +310,9 @@ export function schichtmodellGesperrt(m) {
 export function schichtmodellWirkungAm(d, m) {
   if (!schichtmodellWirkungAktiv()) return false;
   if (schichtmodellGesperrt(m)) return false;
+  if (!stichtagGueltig(d)) return false;
   const ab = schichtmodellStichtag(m);
-  return ab === null || (typeof d === "string" && d >= ab);
+  return ab === null || d >= ab;
 }
 
 /* ------------------------------------------------------------------------
@@ -717,7 +718,14 @@ export function dienstAm(m, p, d) {
   if (ab !== undefined) basis = ab === "-" || ab === "" || ab === null ? null : ab;
   else basis = planDienst(m, p, d);                       // Schichtfolge (IMP-6: bei Planwirkung das zugeordnete Modell)
   if (!basis) return null;
-  if (liste(m.abwesenheiten).some((a) => String(a.personId) === String(p.id) && a.von <= d && a.bis >= d)) return null;
+  const abws = m.abwesenheiten;
+  if (Array.isArray(abws)) {
+    const pid = String(p.id);
+    for (let i = 0; i < abws.length; i += 1) {
+      const a = abws[i];
+      if (a && typeof a === "object" && String(a.personId) === pid && a.von <= d && a.bis >= d) return null;
+    }
+  }
   return basis;
 }
 
@@ -737,7 +745,7 @@ const stufeVon = (regel, sonst) => (BEFUND_KATALOG[regel] && BEFUND_KATALOG[rege
  * @param {any} da Dienstart mit start/ende
  * @param {string} d Tag JJJJ-MM-TT
  * @param {{ dienstAm: (p: any, d: string) => any, alleinOhnePartner: (p: any, d: string, daId: any) => boolean, heute: string,
- *   branchen?: { personenImDienst: (d: string, daId: any) => any[], module?: readonly any[], verbindlich?: boolean, nachtraege?: (m: any) => any },
+ *   branchen?: { personenImDienst: (d: string, daId: any) => any[], personenImDienstBasis?: (d: string, daId: any) => any[], module?: readonly any[], verbindlich?: boolean, nachtraege?: (m: any) => any, vorab?: any },
  *   eingefroren?: (p: any, d: string) => boolean, vorgemerkt?: (p: any, d: string) => boolean,
  *   vorher?: { dienstAm: (p: any, d: string) => any, art: (id: any) => any } }} k  vorher: Plan vor der Änderung (Server;
  *   ohne Angabe gilt dienstAm). eingefroren: Tag in einem abgeschlossenen Zeitraum (dort kein neuer Befund
@@ -959,6 +967,13 @@ export function* schutzkonflikteSchritte(m, k) {
     abw.get(pid).push(key.slice(i + 1));
   }
   const daNach = new Map(liste(m.dienstarten).map((x) => [String(x.id), x]));
+  const schwelle = nachtschwelle(einst);
+  const nachtCache = new Map();
+  const istNachtDa = (da) => {
+    let v = nachtCache.get(da);
+    if (v === undefined) { v = nachtAnteil(da, einst) >= schwelle; nachtCache.set(da, v); }
+    return v;
+  };
   const pruefe = (p, d) => {
     if (!imDienst(p, d) || (k.abwesend && k.abwesend(p, d))) return;
     const id = k.dienstAm(p, d);
@@ -966,7 +981,7 @@ export function* schutzkonflikteSchritte(m, k) {
     const da = daNach.get(String(id));
     if (!da || !da.start || !da.ende) return;
     if (schutzEinsatz(p, da, d, einst).some((b) => b.sperrt)
-      || (keineNacht(p) && nachtAnteil(da, einst) >= nachtschwelle(einst)))
+      || (keineNacht(p) && istNachtDa(da)))
       aus.set(`${p.id}|${d}`, { person: p, datum: d, da });
   };
   for (const p of relevant) {

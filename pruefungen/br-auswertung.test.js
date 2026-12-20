@@ -18,7 +18,8 @@ import { appQuelle } from "./app-quelle.js";
 import { readFileSync } from "node:fs";
 import path from "node:path";
 import { bestandFuerRolle, zusammenfuehren, MATRIX } from "../server/lib/rechte.mjs";
-import { betriebsratAuswertung, auswertungHolen, auswertungenVergessen, auswertungStatistik, istSchluessel, BR_MINDESTGRUPPE, BR_HAEPPCHEN_MS, BR_NEUBERECHNUNG_MS, BR_MAX_GLEICHZEITIG } from "../server/lib/br-auswertung.mjs";
+import { betriebsratAuswertung, auswertungHolen, auswertungenVergessen, auswertungStatistik, istSchluessel, aggSchluessel, BR_MINDESTGRUPPE, BR_HAEPPCHEN_MS, BR_NEUBERECHNUNG_MS, BR_MAX_GLEICHZEITIG } from "../server/lib/br-auswertung.mjs";
+import { istStunden, sollStunden } from "../server/lib/engine/plan.mjs";
 import { median, urteil } from "./laufzeitmessung.mjs";
 import { unterRaumsperre } from "../server/lib/raumsperre.mjs";
 import { aufbauen } from "./hilfen/szenario.mjs";
@@ -1059,5 +1060,269 @@ describe("Oberfläche: Auswertung für den Betriebsrat, falsche Ansichten gesper
     expect(app).toContain('ohneIstAusgleich ? "nicht bewertbar"');
     expect(app).toContain('typeof p.urlaubsanspruch === "number"');
     expect(app).toContain('id === "abwesend" ? ABW_NEUTRAL');
+  });
+});
+
+/* ==========================================================================
+   ISSUE #13 — Erweiterte anonymisierte BR-Aggregate (k >= 5, Zweitsperre, bragg:)
+   Tagesüberschreitungen im Ist (> 10 h), Mehrarbeitsstunden (Ist − Soll),
+   Ausgleichszeitraum-Überschreitungen (§ 3 ArbZG) und Standort-Ebene.
+   ========================================================================== */
+describe("Issue #13: Überschreitungen, Mehrarbeit, Ausgleich und Standorte (k >= 5)", () => {
+  const MONAT = "2026-08";
+  const TAG1 = "2026-08-11";                                                 // Dienstag
+  const SPAET = "2026-09-25";                                                // Nachbestätigungsfrist vorbei
+  const FRUEH = "2026-09-05";                                                // Frist läuft noch
+  const F_DIENST = { id: "F", name: "Früh", start: "06:00", ende: "14:00", pause: 30 };       // 7,5 h
+  const L_DIENST = { id: "L", name: "Lang", start: "06:00", ende: "16:00", pause: 30 };       // 9,5 h
+  const R_DIENST = { id: "R", name: "Ruf", start: "16:00", ende: "06:00", form: "ruf" };      // 14 h Rufbereitschaft
+  const basis = (personen, erfassung, extra = {}) => ({
+    id: "m1", name: "Verbund",
+    standorte: [{ id: "nord", name: "Nord" }, { id: "sued", name: "Süd" }],
+    einheiten: [
+      { id: "E1", versatzTage: 0, standortId: "nord" },
+      { id: "E2", versatzTage: 0 },                                          // ohne standortId → erster Standort (nord)
+      { id: "E3", versatzTage: 0, standortId: "sued" },
+    ],
+    dienstarten: [F_DIENST, L_DIENST, R_DIENST],
+    zyklus: { tage: ["F", "F", "F", "F", "F", "-", "-"] },
+    anker: "2026-01-05", einstellungen: { ruhezeit: 11 },
+    personen, abweichungen: {}, erfassung,
+    abwesenheiten: [], nachrichten: [], anfragen: [], bestaetigungen: [], ...extra,
+  });
+  const gruppe = (pre, n, eid, extra = {}) => Array.from({ length: n }, (_, i) => person(`${pre}${i}`, "mitarbeiter", eid, extra));
+  const bestaetigtAm = (ids, d, eintrag) => Object.fromEntries(ids.map((id) => [`${id}|${d}`, { ...eintrag }]));
+  const stZeile = (w, sid, monat = MONAT) => w.standorte.find((s) => s.monat === monat && s.standortId === sid);
+  const eZeile = (w, eid, monat = MONAT) => w.zeilen.find((z) => z.monat === monat && z.einheitId === eid);
+  beforeEach(() => auswertungenVergessen());
+
+  it("istUeber10: zählt bestätigte Ist-Tage > 10 h (exakt 10 h = 0, Rufbereitschaft = 0, unbestätigt = 0); < k oder vor Frist null", () => {
+    const p = gruppe("a", 6, "E1");
+    const erf = {
+      "a0|2026-08-11": { start: "06:00", ende: "17:00", pause: 30, bestaetigt: true },       // 10,5 h → zählt (1)
+      "a1|2026-08-11": { start: "06:00", ende: "16:30", pause: 30, bestaetigt: true },       // exakt 10,0 h → 0
+      "a2|2026-08-11": { start: "06:00", ende: "18:00", pause: 30, bestaetigt: false },      // unbestätigt → 0
+      "a3|2026-08-11": { start: "06:00", ende: "14:00", pause: 30, bestaetigt: true },       // 7,5 h → 0
+      "a4|2026-08-11": { start: "06:00", ende: "14:00", pause: 30, bestaetigt: true },       // 7,5 h → 0
+      "a5|2026-08-11": { start: "16:00", ende: "06:00", pause: 0, bestaetigt: true },        // Rufbereitschaft → 0
+    };
+    const m = basis(p, erf, {
+      einheiten: [{ id: "E1", versatzTage: 0, standortId: "nord" }],
+      abweichungen: { "a5|2026-08-11": "R" },
+    });
+    const z = eZeile(betriebsratAuswertung(m, SPAET), "E1");
+    expect(z.istUeber10).toBe(1);
+    expect(eZeile(betriebsratAuswertung(m, FRUEH), "E1").istUeber10).toBeNull();
+    /* Nur 4 bestätigt (< k = 5): null */
+    const erf4 = { ...erf }; delete erf4["a4|2026-08-11"];
+    expect(eZeile(betriebsratAuswertung(basis(p, erf4, { einheiten: [{ id: "E1", versatzTage: 0, standortId: "nord" }], abweichungen: { "a5|2026-08-11": "R" } }), SPAET), "E1").istUeber10).toBeNull();
+  });
+
+  it("mehrarbeitStunden: entspricht Σ max(0, istStunden − sollStunden) der Engine; ohne wochenstunden null; vor Frist identisch", () => {
+    const p = gruppe("a", 5, "E1", { wochenstunden: 30 });                                   // 30 h/Woche < 37,5 h Plan → Mehrarbeit
+    const erf = bestaetigtAm(p.map((x) => x.id), TAG1, { start: "06:00", ende: "15:00", pause: 30, bestaetigt: true });
+    const m = basis(p, erf, { einheiten: [{ id: "E1", versatzTage: 0, standortId: "nord" }] });
+    const erwartet = Math.round(p.reduce((s, x) => s + Math.max(0, istStunden(m, x, MONAT).gesamt - sollStunden(m, x, MONAT)), 0) * 10) / 10;
+    expect(erwartet).toBeGreaterThan(0);
+    const w = betriebsratAuswertung(m, SPAET);
+    expect(eZeile(w, "E1").mehrarbeitStunden).toBe(erwartet);
+    expect(eZeile(w, null).mehrarbeitStunden).toBe(erwartet);
+    expect(stZeile(w, "nord").mehrarbeitStunden).toBe(erwartet);
+    /* Ohne Wochenstunden: null (kein NaN, kein 0). */
+    const ohneWs = basis(gruppe("a", 5, "E1"), erf, { einheiten: [{ id: "E1", versatzTage: 0, standortId: "nord" }] });
+    expect(eZeile(betriebsratAuswertung(ohneWs, SPAET), "E1").mehrarbeitStunden).toBeNull();
+    /* Vor Ablauf der Nachbestätigungsfrist: Differenz zwischen 4/5/6 Bestätigungen = 0. */
+    const p6 = gruppe("a", 6, "E1", { wochenstunden: 30 });
+    const m5 = basis(p6, bestaetigtAm(["a0", "a1", "a2", "a3", "a4"], TAG1, { start: "06:00", ende: "15:00", pause: 30, bestaetigt: true }),
+      { einheiten: [{ id: "E1", versatzTage: 0, standortId: "nord" }] });
+    const m6 = basis(p6, bestaetigtAm(["a0", "a1", "a2", "a3", "a4", "a5"], TAG1, { start: "06:00", ende: "15:00", pause: 30, bestaetigt: true }),
+      { einheiten: [{ id: "E1", versatzTage: 0, standortId: "nord" }] });
+    expect(eZeile(betriebsratAuswertung(m5, FRUEH), "E1").mehrarbeitStunden).toBeNull();
+    expect(JSON.stringify(betriebsratAuswertung(m6, FRUEH))).toBe(JSON.stringify(betriebsratAuswertung(m5, FRUEH)));
+  });
+
+  it("Ausgleichszeitraum (§ 3 ArbZG): Überschreitung bei > 8 h/Werktag über 24 Wochen; Abschlusslücke zählt als nicht bewertbar; kein Personenbezug", () => {
+    const p = gruppe("a", 5, "E1", { wochenstunden: 40 });
+    /* 6 × 9,5 h = 57 h/Woche > 48 h/Woche für a0 über alle 24 Wochen bis 2026-08-31. */
+    const abw = {};
+    for (let d = "2026-03-01"; d <= "2026-08-31"; d = new Date(Date.parse(`${d}T00:00:00Z`) + 86400000).toISOString().slice(0, 10)) {
+      const wt = new Date(Date.parse(`${d}T00:00:00Z`)).getUTCDay();
+      if (wt !== 0) abw[`a0|${d}`] = "L";
+    }
+    const erf = bestaetigtAm(p.map((x) => x.id), TAG1, { start: "06:00", ende: "14:00", pause: 30, bestaetigt: true });
+    const m = basis(p, erf, { einheiten: [{ id: "E1", versatzTage: 0, standortId: "nord" }], abweichungen: abw });
+    const w = betriebsratAuswertung(m, SPAET);
+    const z = eZeile(w, "E1");
+    expect(z.ausgleichBewertet).toBe(5);
+    expect(z.ausgleichNichtBewertbar).toBe(0);
+    expect(z.ausgleichUeberschreitungen).toBe(1);
+    expect(z.ausgleichUeberhangStunden).toBeGreaterThan(100);
+    expect(JSON.stringify(w)).not.toMatch(/NAME-|"a0"|"a1"/);
+    /* Abschlusslücke in einem Monat des Zeitraums: nicht bewertbar statt 0 h. */
+    const mLuecke = basis(p, erf, {
+      einheiten: [{ id: "E1", versatzTage: 0, standortId: "nord" }], abweichungen: abw,
+      monatsabschluss: { "2026-06": { abgeschlossen: true, schema: 3 } }, istEingefroren: {},
+    });
+    expect(eZeile(betriebsratAuswertung(mLuecke, SPAET), "E1").ausgleichUeberschreitungen).toBeNull();
+    /* Vor Fristende und bei < k Beitragenden: null. */
+    expect(eZeile(betriebsratAuswertung(m, FRUEH), "E1").ausgleichUeberschreitungen).toBeNull();
+    const erf4 = bestaetigtAm(["a0", "a1", "a2", "a3"], TAG1, { start: "06:00", ende: "14:00", pause: 30, bestaetigt: true });
+    expect(eZeile(betriebsratAuswertung(basis(p, erf4, { einheiten: [{ id: "E1", versatzTage: 0, standortId: "nord" }], abweichungen: abw }), SPAET), "E1").ausgleichUeberschreitungen).toBeNull();
+  });
+
+  it("Ausgleich-Zweitsperre bei ausgleichSet = 0 und ausgleichNichtBewertbar = 1 (5 bestätigt in E2, 4 Wechsel zu E3, 1 Abschlusslücke)", () => {
+    const p1 = gruppe("a", 5, "E1");
+    const wechsel = Array.from({ length: 4 }, (_, i) => person(`b${i + 1}`, "mitarbeiter", "E2", {
+      zugehoerigkeit: [{ ab: "2020-01-01", einheitId: "E2" }, { ab: "2026-08-12", einheitId: "E3" }],
+    }));
+    const p2 = [person("b0", "mitarbeiter", "E2"), ...wechsel];
+    const p3 = gruppe("c", 5, "E3");
+    const erf = bestaetigtAm([...p1, ...p2, ...p3].map((x) => x.id), TAG1, { start: "06:00", ende: "14:00", pause: 30, bestaetigt: true });
+    /* Alle außer b0 haben einen gültigen Freeze-Eintrag in 2026-06; nur b0 erzeugt eine Abschlusslücke in E2. */
+    const istEingefroren = { "*|2026-06": { v: 3, da: { 0: F_DIENST } } };
+    for (const x of [...p1, ...wechsel, ...p3]) istEingefroren[`${x.id}|2026-06`] = {};
+    const m = basis([...p1, ...p2, ...p3], erf, {
+      monatsabschluss: { "2026-06": { abgeschlossen: true, schema: 3 } },
+      istEingefroren,
+    });
+    const w = betriebsratAuswertung(m, SPAET);
+    expect(eZeile(w, "E1")).toMatchObject({ gesperrt: false, istErfasst: 5, ausgleichBewertet: 5, ausgleichNichtBewertbar: 0, ausgleichUeberschreitungen: 0 });
+    expect(eZeile(w, "E3")).toMatchObject({ gesperrt: false, istErfasst: 5, ausgleichBewertet: 9, ausgleichNichtBewertbar: 0, ausgleichUeberschreitungen: 0 });
+    expect(stZeile(w, "sued")).toMatchObject({ gesperrt: false, istErfasst: 5, ausgleichBewertet: 9, ausgleichNichtBewertbar: 0, ausgleichUeberschreitungen: 0 });
+    /* E2 hat 5 im Ist, aber ausgleichSet = 0 und nb = 1 → Zweitsperre auch für nord und Gesamtzeile (*): kein Rückschluss nord − E1 = 1. */
+    for (const [r, erwartetErfasst] of [[eZeile(w, "E2"), 5], [stZeile(w, "nord"), 10], [eZeile(w, null), 15]]) {
+      expect(r.gesperrt).toBe(false);
+      expect(r.istErfasst).toBe(erwartetErfasst);
+      expect(r.ausgleichUeberschreitungen).toBeNull();
+      expect(r.ausgleichUeberhangStunden).toBeNull();
+      expect(r.ausgleichBewertet).toBeNull();
+      expect(r.ausgleichNichtBewertbar).toBeNull();
+    }
+  });
+
+  it("einstellungen.ausgleichWochen: nur ganze Zahlen von 1 bis AUSGLEICH_WOCHEN (24), sonst Rückfall auf 24", () => {
+    const p = gruppe("a", 5, "E1");
+    /* 6 × 9,5 h = 57 h/Woche über die 24 Wochen 2026-03-17..2026-08-31; davor nur Normalzyklus (37,5 h/Woche).
+       So unterscheidet sich ausgleichUeberhangStunden bei 2, 2.5, 24 und 25 Wochen eindeutig. */
+    const abw = {};
+    for (let d = "2026-03-17"; d <= "2026-08-31"; d = new Date(Date.parse(`${d}T00:00:00Z`) + 86400000).toISOString().slice(0, 10)) {
+      const wt = new Date(Date.parse(`${d}T00:00:00Z`)).getUTCDay();
+      if (wt !== 0) abw[`a0|${d}`] = "L";
+    }
+    const erf = bestaetigtAm(p.map((x) => x.id), TAG1, { start: "06:00", ende: "14:00", pause: 30, bestaetigt: true });
+    const rechnen = (ausgleichWochen) => eZeile(betriebsratAuswertung(basis(p, erf, {
+      einheiten: [{ id: "E1", versatzTage: 0, standortId: "nord" }],
+      abweichungen: abw,
+      einstellungen: { ruhezeit: 11, ausgleichWochen },
+    }), SPAET), "E1");
+    const ref24 = rechnen(24);
+    expect(ref24.ausgleichUeberschreitungen).toBe(1);
+    expect(ref24.ausgleichUeberhangStunden).toBeGreaterThan(100);
+    const w2 = rechnen(2);
+    expect(w2.ausgleichUeberschreitungen).toBe(1);
+    expect(w2.ausgleichUeberhangStunden).toBeLessThan(30);
+    for (const ungueltig of [0, -2, 2.5, 25, 1e7, "2", NaN, Infinity]) {
+      const z = rechnen(ungueltig);
+      expect(z.ausgleichBewertet, String(ungueltig)).toBe(5);
+      expect(z.ausgleichUeberschreitungen, String(ungueltig)).toBe(ref24.ausgleichUeberschreitungen);
+      expect(z.ausgleichUeberhangStunden, String(ungueltig)).toBe(ref24.ausgleichUeberhangStunden);
+    }
+  });
+
+  it("Standort-Ebene: E1+E2 (ohne standortId → nord) und E3 (sued); Summe = Betrieb gesamt; Zweitsperre je Standort", () => {
+    const p1 = gruppe("a", 5, "E1", { wochenstunden: 30 });
+    const p2 = gruppe("b", 6, "E2", { wochenstunden: 30 });
+    const p3 = gruppe("c", 5, "E3", { wochenstunden: 30 });
+    const erf = {
+      ...bestaetigtAm(p1.map((x) => x.id), TAG1, { start: "06:00", ende: "15:00", pause: 30, bestaetigt: true }),
+      ...bestaetigtAm(p2.map((x) => x.id), TAG1, { start: "06:00", ende: "17:00", pause: 30, bestaetigt: true }),
+      ...bestaetigtAm(p3.map((x) => x.id), TAG1, { start: "06:00", ende: "15:00", pause: 30, bestaetigt: true }),
+    };
+    const m = basis([...p1, ...p2, ...p3], erf);
+    const w = betriebsratAuswertung(m, SPAET);
+    const nord = stZeile(w, "nord"), sued = stZeile(w, "sued"), ges = eZeile(w, null);
+    expect(nord.personen).toBe(11);
+    expect(sued.personen).toBe(5);
+    expect(nord.personen + sued.personen).toBe(ges.personen);
+    expect(nord.dienste + sued.dienste).toBe(ges.dienste);
+    expect(nord.istErfasst + sued.istErfasst).toBe(ges.istErfasst);
+    expect(Math.round((nord.istStunden + sued.istStunden) * 10) / 10).toBe(ges.istStunden);
+    expect(nord.istUeber10).toBe(6);
+    expect(sued.istUeber10).toBe(0);
+    expect(nord.istUeber10 + sued.istUeber10).toBe(ges.istUeber10);
+    expect(Math.round((nord.mehrarbeitStunden + sued.mehrarbeitStunden) * 10) / 10).toBe(ges.mehrarbeitStunden);
+    /* Plan-Zweitsperre: E2 hat 4 (< 5) → E2, nord und ges gesperrt (ohne Zahlen); sued bleibt frei. */
+    const mKlein = basis([...p1, ...gruppe("b", 4, "E2", { wochenstunden: 30 }), ...p3], erf);
+    const wKlein = betriebsratAuswertung(mKlein, SPAET);
+    expect(eZeile(wKlein, "E2")).toEqual({ monat: MONAT, einheitId: "E2", personen: "<5", gesperrt: true });
+    expect(stZeile(wKlein, "nord")).toEqual({ monat: MONAT, standortId: "nord", personen: "<5", gesperrt: true });
+    expect(eZeile(wKlein, null)).toEqual({ monat: MONAT, einheitId: null, personen: "<5", gesperrt: true });
+    expect(stZeile(wKlein, "sued").gesperrt).toBe(false);
+    expect(stZeile(wKlein, "sued").istUeber10).toBe(0);
+    /* Ist-Zweitsperre je Standort: E2 hat 5 im Plan, aber nur 4 im Ist → nord & ges ohne Ist/Mehrarbeit/Ausgleich; sued bleibt frei. */
+    const erfIst4 = {
+      ...bestaetigtAm(p1.map((x) => x.id), TAG1, { start: "06:00", ende: "15:00", pause: 30, bestaetigt: true }),
+      ...bestaetigtAm(["b0", "b1", "b2", "b3"], TAG1, { start: "06:00", ende: "17:00", pause: 30, bestaetigt: true }),
+      ...bestaetigtAm(p3.map((x) => x.id), TAG1, { start: "06:00", ende: "15:00", pause: 30, bestaetigt: true }),
+    };
+    const wIst4 = betriebsratAuswertung(basis([...p1, ...gruppe("b", 5, "E2", { wochenstunden: 30 }), ...p3], erfIst4), SPAET);
+    for (const r of [eZeile(wIst4, "E2"), stZeile(wIst4, "nord"), eZeile(wIst4, null)]) {
+      expect(r.istStunden).toBeNull();
+      expect(r.istUeber10).toBeNull();
+      expect(r.mehrarbeitStunden).toBeNull();
+      expect(r.ausgleichUeberschreitungen).toBeNull();
+    }
+    expect(stZeile(wIst4, "sued").istStunden).toBe(42.5);
+    /* Erhöhte Mindestgruppe kleingruppeK: 7 sperrt E1 (5), E2 (6), E3 (5), nord (wegen E1/E2) und sued. */
+    const w7 = betriebsratAuswertung(basis([...p1, ...p2, ...p3], erf, { einstellungen: { kleingruppeK: 7 } }), SPAET);
+    expect(stZeile(w7, "nord")).toEqual({ monat: MONAT, standortId: "nord", personen: "<7", gesperrt: true });
+    expect(stZeile(w7, "sued")).toEqual({ monat: MONAT, standortId: "sued", personen: "<7", gesperrt: true });
+  });
+
+  it("bragg: Atomar eingefroren (kein Differenz-Leck bei Korrektur nach Frist), Aufräumen & Raumlöschung", async () => {
+    const ablage = testAblage(["bragg-1", "bragg-alt"]);
+    const p = gruppe("a", 5, "E1", { wochenstunden: 30 });
+    const mk = (endeA0) => basis(p, {
+      ...bestaetigtAm(["a1", "a2", "a3", "a4"], TAG1, { start: "06:00", ende: "15:00", pause: 30, bestaetigt: true }),
+      "a0|2026-08-11": { start: "06:00", ende: endeA0, pause: 30, bestaetigt: true },
+    }, { einheiten: [{ id: "E1", versatzTage: 0, standortId: "nord" }] });
+    const erste = await neuRechnen({ raum: "bragg-1", heute: SPAET, mandant: mk("15:00"), ablage });
+    expect(ablage.daten.has(aggSchluessel("bragg-1", "m1", MONAT))).toBe(true);
+    expect(ablage.daten.get(aggSchluessel("bragg-1", "m1", MONAT)).am).toMatch(/^\d{4}-(0[1-9]|1[0-2])$/);
+    expect(eZeile(erste, "E1").istUeber10).toBe(0);
+    const maVorher = eZeile(erste, "E1").mehrarbeitStunden;
+    /* Nach der Frist + Neustart: Korrektur a0 auf 17:00 (+2 h, > 10 h) — alle eingefrorenen Kennzahlen bleiben gleich, mit istKorrigiert. */
+    auswertungenVergessen();
+    const zweite = await neuRechnen({ raum: "bragg-1", heute: SPAET, mandant: mk("17:00"), ablage });
+    expect(eZeile(zweite, "E1")).toMatchObject({ istUeber10: 0, mehrarbeitStunden: maVorher, istKorrigiert: true });
+    expect(stZeile(zweite, "nord")).toMatchObject({ istUeber10: 0, mehrarbeitStunden: maVorher, istKorrigiert: true });
+    /* Altbestand: brist existiert ohne bragg → erweiterte Felder fail-closed null, kein nachträgliches bragg-Schreiben. */
+    ablage.daten.set(istSchluessel("bragg-alt", "m1", MONAT), { am: "2026-09", zeilen: { E1: { istStunden: 40, istErfasst: 5 }, "*": { istStunden: 40, istErfasst: 5 } } });
+    auswertungenVergessen();
+    const alt = await neuRechnen({ raum: "bragg-alt", heute: SPAET, mandant: mk("15:00"), ablage });
+    expect(ablage.daten.has(aggSchluessel("bragg-alt", "m1", MONAT))).toBe(false);
+    expect(eZeile(alt, "E1").istStunden).toBe(40);
+    expect(eZeile(alt, "E1").istUeber10).toBeNull();
+    expect(eZeile(alt, "E1").mehrarbeitStunden).toBeNull();
+    expect(stZeile(alt, "nord").istStunden).toBeNull();
+    /* Aufräumen entfernt alte bragg-Schlüssel ohne list(). */
+    const altAgg = aggSchluessel("bragg-1", "m1", "2025-11");
+    ablage.daten.set(altAgg, { am: "2025-12", zeilen: {}, standorte: {} });
+    auswertungenVergessen();
+    await neuRechnen({ raum: "bragg-1", heute: SPAET, mandant: mk("15:00"), ablage });
+    expect(ablage.daten.has(altAgg)).toBe(false);
+    expect(ablage.zaehler.list).toBe(0);
+  });
+
+  it("raumLoeschen räumt auch bragg:-Schlüssel des Raums, nicht die fremder Räume", async () => {
+    const RL = await import("../server/lib/raumloeschung.mjs");
+    const ablage = testAblage(["bragg-loesch", "bragg-fremd"]);
+    const k1 = aggSchluessel("bragg-loesch", "m1", MONAT), k2 = aggSchluessel("bragg-fremd", "m1", MONAT);
+    await ablage.setJSON(k1, { am: "2026-09", zeilen: {}, standorte: {} });
+    await ablage.setJSON(k2, { am: "2026-09", zeilen: {}, standorte: {} });
+    const r = await RL.raumLoeschen(ablage, ablage, "bragg-loesch");
+    expect(r.vollstaendig, JSON.stringify(r.fehler)).toBe(true);
+    expect(await ablage.get(k1, { type: "json" })).toBeNull();
+    expect(await ablage.get(k2, { type: "json" })).toBeTruthy();
   });
 });

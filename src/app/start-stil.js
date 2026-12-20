@@ -254,6 +254,7 @@ html[data-v4-app]:has(.m-blattrahmen){overflow:hidden;}
 html[data-v4-app] .m-blatt{overscroll-behavior:contain;}
 @media (pointer: coarse){
   html[data-v4-app] .zeitwahl button{min-height:var(--v4-ziel); min-width:var(--v4-ziel);}
+  html[data-v4-app] .m-filter{min-height:var(--v4-ziel);}
 }
 /* W3-Abgleich 05: Stundenkonto und „Zeiten bestätigen“ nebeneinander (Referenz), schmal untereinander. */
 .ms-paar{display:grid; grid-template-columns:minmax(0, 1fr) minmax(0, 1fr); gap:16px; align-items:start;}

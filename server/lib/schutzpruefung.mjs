@@ -20,6 +20,57 @@ export const pISO = (s) => { const [y, m, d] = s.split("-").map(Number); return 
     (Nachprüfung WP-11, N1: `new Date(j, m, t)` kostet unter Windows je Aufruf
     eine Zeitzonenauflösung, die Nachrechnung rief es zehntausendfach). */
 const UTC_SPEICHER = new Map();
+const NR_SPEICHER = new Map();
+const AUS_SPEICHER = new Map();
+const TAG_MS = 86400000;
+const ziff = (c) => c >= 48 && c <= 57;
+const zwei = (x) => (x < 10 ? `0${x}` : String(x));
+const MONATSTAGE = [0, 31, 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31];
+const tageImMonat = (j, mo) => (mo === 2 && ((j % 4 === 0 && j % 100 !== 0) || j % 400 === 0) ? 29 : MONATSTAGE[mo]);
+/** Tagesnummer (Tage seit 1970-01-01 UTC) ohne Date-Objekt für echte gregorianische Tage JJJJ-MM-TT (ab Jahr 0100). */
+function tagNr(s) {
+  let v = NR_SPEICHER.get(s);
+  if (v !== undefined) return v;
+  if (typeof s === "string" && s.length === 10 && s.charCodeAt(4) === 45 && s.charCodeAt(7) === 45
+    && ziff(s.charCodeAt(0)) && ziff(s.charCodeAt(1)) && ziff(s.charCodeAt(2)) && ziff(s.charCodeAt(3))
+    && ziff(s.charCodeAt(5)) && ziff(s.charCodeAt(6)) && ziff(s.charCodeAt(8)) && ziff(s.charCodeAt(9))) {
+    const j = (s.charCodeAt(0) - 48) * 1000 + (s.charCodeAt(1) - 48) * 100 + (s.charCodeAt(2) - 48) * 10 + (s.charCodeAt(3) - 48);
+    const mo = (s.charCodeAt(5) - 48) * 10 + (s.charCodeAt(6) - 48);
+    const t = (s.charCodeAt(8) - 48) * 10 + (s.charCodeAt(9) - 48);
+    /* Gregorianische Tage-seit-Epoch (Howard Hinnant): nur für echte Kalendertage — nie unvalidiertes `s` cachen! */
+    if (j >= 100 && mo >= 1 && mo <= 12 && t >= 1 && t <= tageImMonat(j, mo)) {
+      const y = j - (mo <= 2 ? 1 : 0);
+      const era = Math.floor(y / 400);
+      const yoe = y - era * 400;
+      const doy = Math.floor((153 * (mo + (mo > 2 ? -3 : 9)) + 2) / 5) + t - 1;
+      const doe = yoe * 365 + Math.floor(yoe / 4) - Math.floor(yoe / 100) + doy;
+      v = era * 146097 + doe - 719468;
+      if (NR_SPEICHER.size > 20000) NR_SPEICHER.clear();
+      NR_SPEICHER.set(s, v);
+      if (AUS_SPEICHER.size <= 20000 && !AUS_SPEICHER.has(v)) AUS_SPEICHER.set(v, s);
+      return v;
+    }
+  }
+  return Math.floor(tagUTC(s) / TAG_MS);
+}
+/** ISO-Datum JJJJ-MM-TT aus einer Ganzzahl-Tagesnummer (reine Ganzzahlrechnung, ohne Date). */
+function tagAus(n) {
+  let s = AUS_SPEICHER.get(n);
+  if (s !== undefined) return s;
+  const z = n + 719468;
+  const era = Math.floor(z / 146097);
+  const doe = z - era * 146097;
+  const yoe = Math.floor((doe - Math.floor(doe / 1460) + Math.floor(doe / 36524) - Math.floor(doe / 146096)) / 365);
+  const doy = doe - (365 * yoe + Math.floor(yoe / 4) - Math.floor(yoe / 100));
+  const mp = Math.floor((5 * doy + 2) / 153);
+  const d = doy - Math.floor((153 * mp + 2) / 5) + 1;
+  const m = mp + (mp < 10 ? 3 : -9);
+  const y = yoe + era * 400 + (m <= 2 ? 1 : 0);
+  s = `${y < 1000 ? String(y).padStart(4, "0") : y}-${zwei(m)}-${zwei(d)}`;
+  if (AUS_SPEICHER.size > 20000) AUS_SPEICHER.clear();
+  AUS_SPEICHER.set(n, s);
+  return s;
+}
 export const tagUTC = (s) => {
   let v = UTC_SPEICHER.get(s);
   if (v === undefined) {
@@ -30,22 +81,38 @@ export const tagUTC = (s) => {
   }
   return v;
 };
-/** n Kalendertage weiter — in UTC gerechnet, dasselbe Ergebnis wie über die
-    Ortszeit; zwischengespeichert, weil die Prüfungen dieselben Tage immer
-    wieder verschieben (WP-22). */
+/** n Kalendertage weiter — direkter (s,n)-Cache mit reiner Ganzzahl-Tagesarithmetik im Miss-Fall (ohne Date/toISOString). */
 const TAGE_SPEICHER = new Map();
+const DOW = new Map();
+let lastAddS = "";
+let lastAdd1 = "";
 export const addDays = (s, n) => {
+  if (n === 1 && s === lastAddS) return lastAdd1;
   let je = TAGE_SPEICHER.get(s);
   if (!je) { if (TAGE_SPEICHER.size > 20000) TAGE_SPEICHER.clear(); je = new Map(); TAGE_SPEICHER.set(s, je); }
   let v = je.get(n);
-  if (v === undefined) { v = new Date(tagUTC(s) + n * 86400000).toISOString().slice(0, 10); if (je.size > 2000) je.clear(); je.set(n, v); }
+  if (v === undefined) {
+    if (Number.isInteger(n)) {
+      const base = tagNr(s);
+      v = Number.isInteger(base) ? tagAus(base + n) : new Date(tagUTC(s) + n * TAG_MS).toISOString().slice(0, 10);
+    } else {
+      v = new Date(tagUTC(s) + n * TAG_MS).toISOString().slice(0, 10);
+    }
+    if (je.size > 2000) je.clear();
+    je.set(n, v);
+  }
+  if (n === 1) { lastAddS = s; lastAdd1 = v; }
   return v;
 };
 /** Montag ist 0 — im deutschen Arbeitsrecht beginnt die Woche dort. */
-const DOW = new Map();
 export const dow = (s) => {
   let w = DOW.get(s);
-  if (w === undefined) { w = (new Date(tagUTC(s)).getUTCDay() + 6) % 7; if (DOW.size > 10000) DOW.clear(); DOW.set(s, w); }
+  if (w === undefined) {
+    const n = tagNr(s);
+    w = Number.isInteger(n) ? ((((n + 3) % 7) + 7) % 7) : ((new Date(tagUTC(s)).getUTCDay() + 6) % 7);
+    if (DOW.size > 10000) DOW.clear();
+    DOW.set(s, w);
+  }
   return w;
 };
 
@@ -150,21 +217,27 @@ export const nachtFenster = (einst) => ({
 });
 /** Ab wie vielen Stunden Nachtarbeit gilt eine Schicht als Nachtschicht? */
 export const nachtschwelle = (einst) => (einst && einst.nachtschichtAbStunden) || 2;
-/** Nachtstunden eines Dienstes im Fenster des Betriebs; ohne Einstellungen gilt das Gesetz. */
-export function nachtAnteil(d, einst) {
+/** Nachtminuten (ungerundet) eines Dienstes im Fenster des Betriebs; ohne Einstellungen gilt das Gesetz. */
+export function nachtAnteilMinuten(d, einst) {
   if (ohneZeiten(d)) return 0;
   const f = nachtFenster(einst);
   const von = toMin(f.von), bis = toMin(f.bis);
+  if (von === bis) return 0;
   const s = toMin(d.start); let e = toMin(d.ende); if (e <= s) e += 1440;
-  /* Das Fenster läuft über Mitternacht. Auf der Achse ab Dienstbeginn wird
-     es deshalb zweimal ausgelegt — für den laufenden und den nächsten Tag. */
-  const fenster2 = [[0, bis], [von, 1440], [1440, 1440 + bis], [1440 + von, 2880]];
+  /* Über-Mitternacht-Fenster zweimal auslegen; Tagfenster (von < bis) nicht in [0, bis] ∪ [von, 1440] spalten. */
+  const fenster2 = von > bis
+    ? [[0, bis], [von, 1440], [1440, 1440 + bis], [1440 + von, 2880]]
+    : [[von, bis], [1440 + von, 1440 + bis]];
   let sum = 0;
   for (const [a, b] of fenster2) sum += Math.max(0, Math.min(e, b) - Math.max(s, a));
   /* Geteilter Dienst (§ 6, W56 Review Nr. 6): auch der zweite Abschnitt, auf derselben Achse ab Mitternacht des Diensttags. */
   const z = zweiterAbschnittLage(d);
   if (z) for (const [a, b] of fenster2) sum += Math.max(0, Math.min(z.bis, b) - Math.max(z.von, a));
-  return Math.round(sum / 60 * 100) / 100;
+  return sum;
+}
+/** Nachtstunden eines Dienstes im Fenster des Betriebs; ohne Einstellungen gilt das Gesetz. */
+export function nachtAnteil(d, einst) {
+  return Math.round(nachtAnteilMinuten(d, einst) / 60 * 100) / 100;
 }
 
 /** Ist das ein Nachtdienst im Sinne des § 2 Abs. 4? */

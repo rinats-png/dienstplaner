@@ -75,7 +75,7 @@ async function anmeldenBrowser(page, code) {
   }
   await page.locator("input").first().fill(code, { timeout: 30000 });
   await page.getByRole("button", { name: /anmelden/i }).first().click();
-  await page.waitForSelector(".m-tabs, .kopfleiste", { timeout: 30000 });
+  await page.waitForSelector(".m-tabs, .kopfleiste, .tc-kopf", { timeout: 30000 });
   await page.waitForLoadState("networkidle", { timeout: 15000 }).catch(() => {});
   for (const zu of ['[aria-label="Tour schließen"]', 'button:has-text("Später")', 'button:has-text("Tour überspringen")']) {
     const t = page.locator(zu).first();
@@ -234,7 +234,7 @@ test.describe.serial("Lokale E2E-Abnahme 2026-11-19: Urlaub, Konflikt, Sitzung, 
     await page.getByRole("alert").getByRole("button", { name: "Konflikt entscheiden" }).click();
     await expect(fenster).toBeVisible();
     await fenster.getByRole("button", { name: "Neu laden" }).click();
-    await page.waitForSelector(".m-tabs, .kopfleiste", { timeout: 30000 });
+    await page.waitForSelector(".m-tabs, .kopfleiste, .tc-kopf", { timeout: 30000 });
     await geheZu(page, "Personal");
     await expect(page.getByText(FREMD).first()).toBeVisible({ timeout: 15000 });
     expect((await mandant(C.lLT)).personen.some((p) => p.nachname === FREMD)).toBe(true);
@@ -294,7 +294,7 @@ test.describe.serial("Lokale E2E-Abnahme 2026-11-19: Urlaub, Konflikt, Sitzung, 
     /* Wiederanmeldung mit demselben Code direkt im angezeigten Feld — kein zweites Laden nötig */
     await page.locator("#code").fill(C.p1);
     await page.getByRole("button", { name: /anmelden/i }).first().click();
-    await page.waitForSelector(".m-tabs, .kopfleiste", { timeout: 30000 });
+    await page.waitForSelector(".m-tabs, .kopfleiste, .tc-kopf", { timeout: 30000 });
     for (const zu of ['[aria-label="Tour schließen"]', 'button:has-text("Später")', 'button:has-text("Tour überspringen")']) {
       const t = page.locator(zu).first();
       if (await t.count()) await t.click().catch(() => {});
@@ -379,7 +379,7 @@ test.describe.serial("Lokale E2E-Abnahme 2026-11-19: Urlaub, Konflikt, Sitzung, 
     await leiste.getByRole("button", { name: "Anmelden und senden" }).click();
     await expect.poll(() => page.evaluate(() => window.__l4OhneNeuladen === true).catch(() => true), { timeout: 20000 })
       .toBe(false);
-    await page.waitForSelector(".m-tabs, .kopfleiste", { timeout: 30000 });
+    await page.waitForSelector(".m-tabs, .kopfleiste, .tc-kopf", { timeout: 30000 });
     await page.waitForLoadState("networkidle", { timeout: 15000 }).catch(() => {});
     expect(putAnfragen.length, "nach der fremden Anmeldung keine PUT-Anfrage").toBe(anfragenVorher);
     expect(await dichteP1(), "Server unverändert").toBe(vorher);

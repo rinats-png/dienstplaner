@@ -440,7 +440,7 @@ async function schliesseTour(page) {
 }
 
 async function navigiereZu(page, labelText) {
-  await page.waitForSelector(".m-tabs, .kopfleiste", { timeout: 30_000 });
+  await page.waitForSelector(".m-tabs, .kopfleiste, .tc-kopf", { timeout: 30_000 });
   await schliesseTour(page);
   const escaped = labelText.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
   const re = new RegExp(`^\\s*${escaped}(?:\\s*\\d+(?:\\s+ungelesen)?)?\\s*$`);
@@ -578,7 +578,7 @@ for (const profil of PROFILE) {
       } else {
         expect(r1.status(), `Anmeldung (${schluessel})`).toBe(200);
       }
-      await page.waitForSelector(".kopfleiste, .m-tabs", { timeout: 30_000 });
+      await page.waitForSelector(".kopfleiste, .m-tabs, .tc-kopf", { timeout: 30_000 });
       await ruhe(page);
       await schliesseTour(page);
     };

@@ -337,7 +337,7 @@ async function erhoehterKontrastSetzen(page, an) {
 
 /** Öffnet eine Ansicht in der Betreiberkonsole (Desktop-Bereiche oder Schublade). */
 async function betreiberOeffne(page, name) {
-  await page.waitForSelector(".kopfleiste, header", { timeout: 30000 });
+  await page.waitForSelector(".kopfleiste, header, .tc-kopf", { timeout: 30000 });
   const schublade = page.locator(".seitenleiste .slink", { hasText: name }).first();
   if (await schublade.isVisible().catch(() => false)) {
     await schublade.click();
@@ -545,7 +545,7 @@ test.describe("W56 Crystal 1.5 Gesamt-Spec (Phase 1+2)", () => {
 
         // 3. Persistenz über page.reload() + kein FOUC.
         await page.reload({ waitUntil: "load" });
-        await page.waitForSelector(".kopfleiste", { timeout: 30000 });
+        await page.waitForSelector(".kopfleiste, .tc-kopf", { timeout: 30000 });
         await expect.poll(() => page.evaluate(() => document.documentElement.getAttribute("data-c15-glas"))).toBe("intensiv");
         const nachReload = await page.evaluate(() => ({
           glasAttr: document.documentElement.getAttribute("data-c15-glas"),
@@ -574,7 +574,7 @@ test.describe("W56 Crystal 1.5 Gesamt-Spec (Phase 1+2)", () => {
         expect(loginIntensiv.c15FilterToken, `${thema}: Loginseite --c15-filter intensiv blur(32px)`).toContain("blur(32px)");
         await page.locator("input").first().fill(zugangscode("leitung"), { timeout: 30000 });
         await page.getByRole("button", { name: /anmelden/i }).first().click();
-        await page.waitForSelector(".kopfleiste", { timeout: 30000 });
+        await page.waitForSelector(".kopfleiste, .tc-kopf", { timeout: 30000 });
         await expect.poll(() => page.evaluate(() => document.documentElement.getAttribute("data-c15-glas"))).toBe("intensiv");
 
         // 5. Persistenz über völlig frischen Browserkontext (Server-Einstellung glasIntensitaet).

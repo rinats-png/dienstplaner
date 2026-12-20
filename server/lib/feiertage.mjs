@@ -18,12 +18,22 @@ export function ostern(y) {
 }
 function bubettag(y) { let d = `${y}-11-22`; while (dow(d) !== 2) d = addDays(d, -1); return d; }
 const fCache = new Map();
+const fLandCache = new Map();
 const FCACHE_MAX = 2000;
+let lastLand = null;
+let lastYear = -1;
+let lastMap = null;
 /** Alle Feiertage eines Jahres in einem Land: { "JJJJ-MM-TT": Name }. */
 export function feiertage(y, land) {
-  const k = `${y}|${land}`;
-  const hit = fCache.get(k);
-  if (hit) return hit;
+  if (land === lastLand && y === lastYear && lastMap) return lastMap;
+  let jeJahr = fLandCache.get(land);
+  if (jeJahr) {
+    const hit = jeJahr.get(y);
+    if (hit) {
+      lastLand = land; lastYear = y; lastMap = hit;
+      return hit;
+    }
+  }
   const e = ostern(y);
   const h = { [`${y}-01-01`]: "Neujahr", [addDays(e, -2)]: "Karfreitag", [addDays(e, 1)]: "Ostermontag",
     [`${y}-05-01`]: "Tag der Arbeit", [addDays(e, 39)]: "Christi Himmelfahrt", [addDays(e, 50)]: "Pfingstmontag",
@@ -37,8 +47,35 @@ export function feiertage(y, land) {
   add(["BB","HB","HH","MV","NI","SN","ST","SH","TH"].includes(land), `${y}-10-31`, "Reformationstag");
   add(["BW","BY","NW","RP","SL"].includes(land), `${y}-11-01`, "Allerheiligen");
   add(land === "SN", bubettag(y), "Buß- und Bettag");
-  while (fCache.size >= FCACHE_MAX) fCache.delete(fCache.keys().next().value);
-  fCache.set(k, h); return h;
+  const k = `${y}|${land}`;
+  while (fCache.size >= FCACHE_MAX) {
+    const aeltest = fCache.keys().next().value;
+    const alt = fCache.get(aeltest);
+    fCache.delete(aeltest);
+    if (alt && alt.m) {
+      const lm = fLandCache.get(alt.land);
+      if (lm) { lm.delete(alt.y); if (!lm.size) fLandCache.delete(alt.land); }
+    }
+    if (alt && alt.land === lastLand && alt.y === lastYear) { lastLand = null; lastYear = -1; lastMap = null; }
+  }
+  fCache.set(k, { land, y, m: h });
+  if (!jeJahr) { jeJahr = new Map(); fLandCache.set(land, jeJahr); }
+  jeJahr.set(y, h);
+  lastLand = land; lastYear = y; lastMap = h;
+  return h;
+}
+/** Liest ein 4-stelliges Jahr direkt als Ganzzahl ohne slice/Number-Allokation. */
+function jahrAusIso(d) {
+  if (typeof d === "string" && d.length >= 4) {
+    const c0 = d.charCodeAt(0) - 48, c1 = d.charCodeAt(1) - 48, c2 = d.charCodeAt(2) - 48, c3 = d.charCodeAt(3) - 48;
+    if (c0 >= 0 && c0 <= 9 && c1 >= 0 && c1 <= 9 && c2 >= 0 && c2 <= 9 && c3 >= 0 && c3 <= 9) {
+      return c0 * 1000 + c1 * 100 + c2 * 10 + c3;
+    }
+  }
+  return Number(d.slice(0, 4));
 }
 /** Der Feiertag eines Tages in einem Land — oder null. */
-export const feiertag = (d, land) => feiertage(Number(d.slice(0, 4)), land)[d] || null;
+export const feiertag = (d, land) => {
+  if (typeof d !== "string" || !/^\d{4}-\d{2}-\d{2}$/.test(d)) return null;
+  return feiertage(jahrAusIso(d), land)[d] || null;
+};

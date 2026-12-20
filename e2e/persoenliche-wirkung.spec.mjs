@@ -21,7 +21,16 @@ const uebergang = (page) => page.evaluate(() => {
   const b = document.querySelector(".btn");
   return b ? getComputedStyle(b).transitionDuration : null;
 });
-const aktiv = (page) => page.locator(".seitenleiste .slink.on").first().textContent().then((t) => String(t || "").trim());
+const aktiv = (page) => page.evaluate(() => {
+  const s = document.querySelector(".seitenleiste .slink.on");
+  if (s) return String(s.textContent || "").trim();
+  const t = document.querySelector('.tc-nav-eintrag[aria-current="page"]');
+  if (t) {
+    const label = t.querySelector(".tc-nav-text, .tc-sr-only");
+    return String((label ? label.textContent : t.textContent) || "").trim();
+  }
+  return "";
+});
 const nurText = (s) => s.replace(/\s*\d+$/, "");
 /** Persönliche Einstellungen, die der Server der Planung zeigt — seit Option B nur die der eigenen Person. */
 const aufDemServer = (page) => page.evaluate(async () => {
@@ -34,7 +43,7 @@ const aufDemServer = (page) => page.evaluate(async () => {
 });
 const neuLaden = async (page) => {
   await page.reload({ waitUntil: "load" });
-  await page.waitForSelector(".kopfleiste", { timeout: 30000 });
+  await page.waitForSelector(".kopfleiste, .tc-kopf", { timeout: 30000 });
 };
 async function setzen(page, startansicht, bewegung) {
   await geheZu(page, "Einstellungen");

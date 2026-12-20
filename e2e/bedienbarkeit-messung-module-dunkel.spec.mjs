@@ -11,7 +11,7 @@ const AUSGABE = path.join(path.dirname(fileURLToPath(import.meta.url)), "ergebni
 
 async function neuLaden(page) {
   await page.reload({ waitUntil: "load" });
-  await page.waitForSelector(".m-tabs, .kopfleiste", { timeout: 30000 });
+  await page.waitForSelector(".m-tabs, .kopfleiste, .tc-kopf", { timeout: 30000 });
   await page.waitForLoadState("networkidle", { timeout: 15000 }).catch(() => {});
 }
 

@@ -328,8 +328,9 @@ export async function raumLoeschen(store, sitzungen, raum, opt = undefined) {
      gehören zum Raum und blieben bisher liegen — auch wenn der Feed selbst schon weg war. */
   await praefixWeg(`feedperson:${raum}:`);
 
-  /* WP-27: Das eingefrorene Ist der Betriebsrat-Auswertung (brist:<raum>:…) gehört zum Raum. */
+  /* WP-27: Das eingefrorene Ist der Betriebsrat-Auswertung (brist:<raum>:…) und die erweiterten Aggregate (bragg:<raum>:…) gehören zum Raum. */
   await praefixWeg(`brist:${encodeURIComponent(raum)}:`);
+  await praefixWeg(`bragg:${encodeURIComponent(raum)}:`);
 
   /* WP-I24: Der „Seit-letztem-Besuch“-Stand der Änderungsübersicht (aenderungsstand:<raum>:<person>, server/lib/aenderungsstand.mjs)
      gehört zum Raum. */

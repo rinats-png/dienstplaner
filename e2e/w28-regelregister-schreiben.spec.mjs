@@ -157,12 +157,12 @@ async function anmelden(page, schluessel = "bt") {
   } else {
     expect(r1.status(), "Betreiber Anmeldung").toBe(200);
   }
-  await page.waitForSelector(".kopfleiste, .m-tabs", { timeout: 30_000 });
+  await page.waitForSelector(".kopfleiste, .m-tabs, .tc-kopf", { timeout: 30_000 });
   await page.waitForLoadState("networkidle", { timeout: 15_000 }).catch(() => {});
 }
 
 async function geheZuSelbststartsMitRegister(page) {
-  await page.waitForSelector(".m-tabs, .kopfleiste", { timeout: 30_000 });
+  await page.waitForSelector(".m-tabs, .kopfleiste, .tc-kopf", { timeout: 30_000 });
   const regP = page.waitForResponse(
     (r) => new URL(r.url()).pathname === "/api/regelregister" && r.request().method() === "GET",
     { timeout: 20_000 },

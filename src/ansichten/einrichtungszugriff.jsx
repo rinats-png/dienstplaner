@@ -16,6 +16,7 @@ import { H1, Card, CardHead, Pill, Btn, Inp, Sel, Field, Leer, Laden, Kpi, KpiRo
 import { eur } from "../lib/format.js";
 import { NUM } from "../ui/thema.js";
 import { Scrollbereich } from "../ui/scrollbereich.jsx";
+import { betreiberMandantenAuswahl } from "../lib/eigene-datenraeume.js";
 import "../crystal15/betreiber-mobil.css";
 import {
   einrichtungszugriffListe,
@@ -141,7 +142,14 @@ export function Einrichtungszugriff({ modus = "kunde", sitz, db }) {
   /* Rollenentwurf (Schritt 8) */
   const [rollenEntwurf, setRollenEntwurf] = useState({});
 
-  const mandantVorschlaege = istBetreiber && db && Array.isArray(db.mandanten) ? db.mandanten : [];
+  const mandantVorschlaege = istBetreiber ? betreiberMandantenAuswahl(db, { mitRaumSchluessel: true }) : [];
+  const optionWert = (m) => (m.eigenerDatenraum && m.raum ? `${m.raum}::${m.id}` : m.id);
+  const gewaehlterMandantWert = (() => {
+    const eigen = mandantVorschlaege.find((m) => m.eigenerDatenraum && m.id === anfrageMandantId && m.raum === anfrageRaum);
+    if (eigen) return optionWert(eigen);
+    const bestand = mandantVorschlaege.find((m) => !m.eigenerDatenraum && m.id === anfrageMandantId);
+    return bestand ? optionWert(bestand) : "";
+  })();
 
   const ladeListe = useCallback(async (behalteId) => {
     setLaedt(true);
@@ -308,12 +316,24 @@ export function Einrichtungszugriff({ modus = "kunde", sitz, db }) {
               {mandantVorschlaege.length > 0 ? (
                 <Sel
                   aria-label="Mandant auswählen"
-                  value={anfrageMandantId}
-                  onChange={(e) => setAnfrageMandantId(e.target.value)}
+                  value={gewaehlterMandantWert}
+                  onChange={(e) => {
+                    const wert = e.target.value;
+                    const treffer = mandantVorschlaege.find((m) => optionWert(m) === wert);
+                    if (!treffer) { setAnfrageMandantId(""); return; }
+                    setAnfrageMandantId(treffer.id);
+                    if (treffer.eigenerDatenraum && treffer.raum) {
+                      setAnfrageRaum(treffer.raum);
+                    } else if (mandantVorschlaege.some((m) => m.eigenerDatenraum && m.raum === anfrageRaum)) {
+                      setAnfrageRaum(treffer.raum || "");
+                    }
+                  }}
                 >
                   <option value="">Mandant wählen …</option>
                   {mandantVorschlaege.map((m) => (
-                    <option key={m.id} value={m.id}>{m.name} ({m.id})</option>
+                    <option key={`${m.raum || ""}:${m.id}`} value={optionWert(m)}>
+                      {m.name} ({m.id}){m.eigenerDatenraum && m.raum ? ` · eigener Datenraum ${m.raum}` : ""}
+                    </option>
                   ))}
                 </Sel>
               ) : (

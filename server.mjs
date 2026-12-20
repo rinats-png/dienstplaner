@@ -72,7 +72,7 @@ import { verlustbuchPruefen, befundText } from "./server/lib/verlustbuch.mjs";
 import { fruehereKennungenErfassen, vorbehaltAnwenden } from "./server/lib/fruehere-kennungen.mjs";
 import { hintergrundAbwarten, HINTERGRUND_FRIST_MS } from "./server/lib/passwortzuruecksetzen.mjs";
 import { kanalStarten, haltObergrenze, HALT_ORDNER } from "./server/lib/schreibhalt.mjs";
-import { vertrauteListe, herkunftBestimmen, xffOhneVertrauenMelden, adresseFuersProtokoll } from "./server/lib/schutz.mjs";
+import { vertrauteListe, istVertrauterProxy, herkunftBestimmen, xffOhneVertrauenMelden, adresseFuersProtokoll } from "./server/lib/schutz.mjs";
 /* IMP-6 Planwirkung: Quelle der Planrechnung = CENTRIC_SCHICHTMODELL_WIRKUNG (Vorgabe aus; je Aufruf gelesen). */
 import "./server/lib/schichtmodell-wirkung.mjs";
 import { imWirkungsRaum } from "./server/lib/wirkungsraum.mjs";
@@ -323,8 +323,21 @@ function webRequest(req, url, rumpf) {
   if (xff && !VERTRAUT.anzahl) xffOhneVertrauenMelden();
   kopf.set("x-forwarded-for", herkunftBestimmen(req.socket.remoteAddress, xff, VERTRAUT));
 
-  const proto = String(kopf.get("x-forwarded-proto") || "http").split(",")[0].trim();
-  const host = String(kopf.get("host") || `localhost:${PORT}`).split(",")[0].trim();
+  /* x-forwarded-proto und x-forwarded-host zählen ebenfalls nur von einer
+     vertrauten Gegenstelle (CENTRIC_VERTRAUTE_PROXYS); sonst werden sie
+     verworfen, damit ein Client weder Schema noch Wirt fälschen kann. */
+  const proxyVertraut = istVertrauterProxy(req.socket.remoteAddress, VERTRAUT);
+  if (!proxyVertraut) {
+    kopf.delete("x-forwarded-proto");
+    kopf.delete("x-forwarded-host");
+  }
+  const proto = proxyVertraut
+    ? String(kopf.get("x-forwarded-proto") || "http").split(",")[0].trim()
+    : "http";
+  const xfh = proxyVertraut
+    ? String(kopf.get("x-forwarded-host") || "").split(",")[0].trim()
+    : "";
+  const host = xfh || String(kopf.get("host") || `localhost:${PORT}`).split(",")[0].trim();
   if (!HOST_FORM.test(host) || (proto !== "http" && proto !== "https")) return null;
 
   /* Pfad und Query aus der bereits zerlegten Adresse — nicht aus req.url.
@@ -408,10 +421,9 @@ function nimmtBr(kopf) {
 
 /** @param {string} rel  Pfad relativ zu dist/, beginnt mit "/" */
 function zwischenspeicher(rel) {
-  if (rel === "/index.html" || rel === "/sw.js") return "no-cache";
+  if (rel === "/index.html" || rel === "/sw.js" || rel === "/manifest.webmanifest") return "no-cache";
   if (rel.startsWith("/assets/")) return "public, max-age=31536000, immutable";
   if (/^\/icon-[^/]*\.png$/.test(rel)) return "public, max-age=31536000, immutable";   // Symbole ändern sich nie
-  if (rel === "/manifest.webmanifest") return "public, max-age=3600";                   // Manifest selten
   return "public, max-age=0, must-revalidate";
 }
 

@@ -157,7 +157,7 @@ test.describe.serial("S Stempeln segmentweise", () => {
     const t = await sitzungOeffnen(browser, "390x844", e.codes[MA], ++folge, "10.88");
     const fehler = fehlerSammler(t.s);
     const held = () => t.s.getByRole("region", { name: "Dein Dienst heute" });
-    const neuLaden = async () => { await t.s.reload({ waitUntil: "load" }); await t.s.waitForSelector(".m-tabs, .kopfleiste", { timeout: 30000 }); await t.s.waitForTimeout(1500); };
+    const neuLaden = async () => { await t.s.reload({ waitUntil: "load" }); await t.s.waitForSelector(".m-tabs, .kopfleiste, .tc-kopf", { timeout: 30000 }); await t.s.waitForTimeout(1500); };
     await expect(held()).toContainText("Frühdienst");
     await held().getByRole("button", { name: "Einstempeln", exact: true }).click();
     await expect(held().getByText(/^Eingestempelt \d\d:\d\d/)).toBeVisible();
@@ -361,7 +361,7 @@ test.describe.serial("M Mailbestätigung (angebot)", () => {
     await t.s.getByRole("button", { name: "Bestätigen", exact: true }).click();
     await expect(t.s.getByText("Adresse bestätigt.")).toBeVisible();
     await t.s.reload({ waitUntil: "load" });
-    await t.s.waitForSelector(".m-tabs, .kopfleiste", { timeout: 30000 });
+    await t.s.waitForSelector(".m-tabs, .kopfleiste, .tc-kopf", { timeout: 30000 });
     await t.s.locator(".m-tabs button", { hasText: "Mehr" }).first().click();
     await t.s.getByRole("button", { name: /^Benachrichtigungen/ }).click();
     await expect(t.s.getByText("Adresse bestätigt."), "nach dem Neuladen weiterhin bestätigt").toBeVisible({ timeout: 20000 });

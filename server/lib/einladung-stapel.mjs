@@ -45,7 +45,7 @@ import { sendeMail, anwendungsAdresse } from "./post.mjs";
 import { smtpKonfig } from "./post-smtp.mjs";
 import { adresseBestaetigt, personAdresse } from "./mailbestaetigung.mjs";
 import { istTestOderDemoraum, testraumMailFrei, testraumMailTagMax, testraumMailGesamtMax } from "./testraum.mjs";
-import { geltendePerson } from "./personengueltig.mjs";
+import { aktivePerson, geltendePerson } from "./personengueltig.mjs";
 import { heuteBerlin } from "./zeiterfassung.mjs";
 import { eigenerMandant } from "./rechte.mjs";
 import { darfVergeben, vergebbareRollen } from "./rollenvergabe.mjs";
@@ -428,7 +428,7 @@ async function postenBearbeiten(store, e, p, { jetzt, mail = mailWeg }) {
   const heute = heuteBerlin(new Date(nun));
   /* Die startende Person: aktiv, Leitung mit Rollenvergabe (dieselbe Prüfung wie beim Einzeleinladen). */
   const rechte = einladungRechtePruefen(s, bestand);
-  if (!rechte.ok || !s.person || !geltendePerson(m, s.person, heute)) { tokenVergessen(e.id, p.person); return { halt: "leitung-weg" }; }
+  if (!rechte.ok || !s.person || !aktivePerson(m, s.person, heute)) { tokenVergessen(e.id, p.person); return { halt: "leitung-weg" }; }
 
   const person = geltendePerson(m, p.person, heute);
   if (!person) { tokenVergessen(e.id, p.person); await setzen({ stand: "uebersprungen", grund: "person-weg", am: iso(nun) }); return { weiter: true }; }

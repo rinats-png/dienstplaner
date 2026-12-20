@@ -43,6 +43,7 @@ import { C } from "../src/farben.js";
 import { regelStufe, stufenIn, ladeBasisFixture, abgleichMitFixture, gitGegenprobe, sha256 } from "./v4-radiusstufen.mjs";
 import { neuW107, ohneNeuW107, befundeNeuW107 } from "./w107-nachtrag.mjs";   // W107: Zuordnung nach dem ersten Navigationsweg
 import { ohneRaumZugaenge } from "./raum-zugaenge-nachtrag.mjs";   // 17.12.: Karte „Zugänge anzeigen“ in Selbststarts und Mandanten (Kommentar dort)
+import { ohneFb609 } from "./fb609-nachtrag.mjs";   // 20.12. (FB6-09): gemeinsamer Selektor src/lib/eigene-datenraeume.js (Kommentar dort)
 import { ohneNutzerablaeufe2 } from "./nutzerablaeufe-2-nachtrag.mjs";   // 17.12.: Abbrechen im Tarifwechsel verwirft die Eingaben (Kommentar dort)
 import { ohneTelefonTeil7 } from "./telefon-teil7-nachtrag.mjs";   // 17.12. (WP-21 Teil 7): Rechnungstabelle als Scrollbereich, Zugangscodes brechen um (Kommentar dort)
 import { ohneW215 } from "./w215-nachtrag.mjs";
@@ -185,11 +186,12 @@ const NACHTRAG_PREISQUELLE = {
   neu: "cf5c47fb2a6a9c0667a81454b362de478b3d498ecbea106c197dba7b330b23e6",
 };
 /* Nachtrag CRYSTAL-R8 R2a/R5 (20.12.2026): mandantenrechner.jsx Preisversion 2026-12-19 Texte (0 Farb-/Formliterale).
-   Nachtrag P0-ABRECHNUNG-01/-02 (20.12.2026): a.stufe.paketeFrei an leistungenAnzeige + korrigierter Sub-Planer-/BL-Hinweistext. */
+   Nachtrag P0-ABRECHNUNG-01/-02 (20.12.2026): a.stufe.paketeFrei an leistungenAnzeige + korrigierter Sub-Planer-/BL-Hinweistext.
+   Nachtrag S24-28 (20.12.2026): „beliebiger Größe“ entfernt, stimmig zu :79 & Preisversion 2026-12-19 (0 Farb-/Formliterale). */
 const NACHTRAG_RECHNER_1219 = {
   datei: "src/ansichten/mandantenrechner.jsx",
   basis: "350fd310a62aee0ed3bad1506ebb70fcff67444c70793dae93d91b958eaa8c83",
-  neu: "742d861ba3297f9c1c6773df82e8dd90f6a229a33786e9f845d59e85b828890d",
+  neu: "2387fe3c95e57f7538f5929776cffd4e70239745736ac729619c2deb07b25f6c",
 };
 /* Nachtrag CRYSTAL-R8 R2a/W12 (20.12.2026): selbststarts.jsx A11y & 320px-Reflow (0 Farb-/Formliterale). */
 const NACHTRAG_SELBSTSTARTS_W12 = {
@@ -585,6 +587,20 @@ const NACHTRAG_W37_PAKETE = {
    sowie eindeutiger Kundentext (statt „unter Zustand 5“) + Enterprise-Inklusivpaket-Hinweis in pakete.jsx.
    Nur Text, kein Stil, kein Radius, keine Farbe, kein Übergang. Rückwärts angewandt ergibt sich byte-gleich
    der Vorzustand vor den übrigen Nachträgen. Prüfung: pruefungen/w36-kunden-ux-fix.test.js. */
+/* S24-28 (20.12.2026): Alttext in mandantanlegen.jsx auf Preisversion 2026-12-19 korrigiert
+   (100/200/500 MA, 1/2/4 St., 1. BL kostenlos, Sub-Planer mit Planungsrecht zählen). Nur Text, 0 Farb-/Formliterale. */
+const NACHTRAG_S24_28_ANLEGEN = {
+  datei: "src/ansichten/mandantanlegen.jsx",
+  stellen: [[
+    '                {" "}{zahl(tarif.standorteInklusive)} Standort{tarif.standorteInklusive === 1 ? "" : "e"} nach Preisversion 2026-12-19\n'
+    + '                (Basis bis 100 MA / 1 St., Business bis 200 MA / max. 100 je St. bei 2 St., Enterprise bis 500 MA / 4 St.).\n'
+    + '                Der erste Betriebsleiter ist kostenlos; weitere Betriebsleiter und Sub-Planer mit Planungsrecht zählen als Planer-Zugang,\n'
+    + '                Sub-Planer ohne Planungsrecht und Betriebsrat zählen nicht mit (0 €).',
+    '                {" "}{zahl(tarif.standorteInklusive)} Standort{tarif.standorteInklusive === 1 ? "" : "e"} beliebiger Größe.\n'
+    + '                Mitarbeiter, Sub-Planer, Betriebsrat und Organisationsleitung sind unbegrenzt und kostenfrei —\n'
+    + '                die Zahl der Beschäftigten ändert diesen Preis nicht.',
+  ]],
+};
 const NACHTRAG_W36_ANLEGEN = {
   datei: "src/ansichten/mandantanlegen.jsx",
   stellen: [[
@@ -947,7 +963,7 @@ const NACHTRAG_P0_ABRECHNUNG = [
 function rueckgerechnet(datei) {
   const stellen = BETREIBER_ZUORDNUNG[datei];
   let i = 0;
-  let t = ohneRaumZugaenge(datei, ohneNutzerablaeufe2(datei, ohneTelefonTeil7(datei, ohneW71Nachtrag(datei, ohneCr05VisNachtrag(datei, lies(datei)))))).replace(/borderRadius: "var\(--v4-r-([a-z]+)\)"/g, (m, stufe) => {
+  let t = ohneRaumZugaenge(datei, ohneFb609(datei, ohneNutzerablaeufe2(datei, ohneTelefonTeil7(datei, ohneW71Nachtrag(datei, ohneCr05VisNachtrag(datei, lies(datei))))))).replace(/borderRadius: "var\(--v4-r-([a-z]+)\)"/g, (m, stufe) => {
     const s = stellen[i++];
     if (!s || s.stufe !== stufe) return m;          // fällt unten über die Prüfsumme auf
     return `borderRadius: ${s.alt}`;
@@ -961,7 +977,7 @@ function rueckgerechnet(datei) {
     for (const [neu, alt] of NACHTRAG_W33_PAKETE.stellen) if (t.split(neu).length === 2) t = t.replace(neu, () => alt);
   if (datei === NACHTRAG_PILOT.datei)
     for (const [neu, alt] of NACHTRAG_PILOT.stellen) if (t.split(neu).length === 2) t = t.replace(neu, () => alt);
-  for (const n of [...NACHTRAG_P0_ABRECHNUNG, ...NACHTRAG_W69_AUDIT, ...NACHTRAG_W40_WCAG, NACHTRAG_W36_ANLEGEN, NACHTRAG_W66_MANDANTENRECHNER, NACHTRAG_W36_RECHNER, NACHTRAG_W14, ...NACHTRAG_KONSOLE_1213, NACHTRAG_LISTE, NACHTRAG_S34A, NACHTRAG_EINMAL, ...NACHTRAG_STOER, NACHTRAG_TARIFTEXT, NACHTRAG_W38_INKLUSIV, NACHTRAG_ROLLENNAMEN, NACHTRAG_W89, NACHTRAG_S7, NACHTRAG_ANLEGEN, NACHTRAG_W65_RECHNUNGEN, NACHTRAG_RECHNER, NACHTRAG_DETAIL, NACHTRAG_MANDANTEN, NACHTRAG_W52_LAGE, NACHTRAG_W55, NACHTRAG_W71, NACHTRAG_W72, NACHTRAG_RECHNUNGSKNOPF, NACHTRAG_W44_PERSONEN, NACHTRAG_W45_DETAIL_PERSONEN, NACHTRAG_RETTUNG]) if (datei === n.datei)
+  for (const n of [NACHTRAG_S24_28_ANLEGEN, ...NACHTRAG_P0_ABRECHNUNG, ...NACHTRAG_W69_AUDIT, ...NACHTRAG_W40_WCAG, NACHTRAG_W36_ANLEGEN, NACHTRAG_W66_MANDANTENRECHNER, NACHTRAG_W36_RECHNER, NACHTRAG_W14, ...NACHTRAG_KONSOLE_1213, NACHTRAG_LISTE, NACHTRAG_S34A, NACHTRAG_EINMAL, ...NACHTRAG_STOER, NACHTRAG_TARIFTEXT, NACHTRAG_W38_INKLUSIV, NACHTRAG_ROLLENNAMEN, NACHTRAG_W89, NACHTRAG_S7, NACHTRAG_ANLEGEN, NACHTRAG_W65_RECHNUNGEN, NACHTRAG_RECHNER, NACHTRAG_DETAIL, NACHTRAG_MANDANTEN, NACHTRAG_W52_LAGE, NACHTRAG_W55, NACHTRAG_W71, NACHTRAG_W72, NACHTRAG_RECHNUNGSKNOPF, NACHTRAG_W44_PERSONEN, NACHTRAG_W45_DETAIL_PERSONEN, NACHTRAG_RETTUNG]) if (datei === n.datei)
     for (const [neu, alt] of n.stellen) if (t.split(neu).length === 2) t = t.replace(neu, () => alt);
   t = ohneW215(datei, t);   // W215: zuerst zurück, danach greifen die älteren Nachträge wie bisher
   return { text: t, ersetzt: i };
@@ -971,7 +987,7 @@ describe("V4-3b Betreiberkonsole: Messung", () => {
   it("keine Form- und keine Farbliterale, alle 14 Dateien mit V4-Form und „voll V4“", async () => {
     const inv = await inventar();
     const e = jeHauptansicht(inv)[SCHNITT];
-    expect(e.sichtbar).toBe(17); /* W65 Sammelintegration (19.12.2026): +betreibergrosskunden.jsx, +betreiberrabatte.jsx, +einrichtungszugriff.jsx (0 Form-/Farbliterale). Vorher 14. */
+    expect(e.sichtbar).toBe(18); /* FB6-08 (20.12.2026): +betreiberdienstmodelle.jsx (0 Form-/Farbliterale). Vorher 17. */ /* W65 Sammelintegration (19.12.2026): +betreibergrosskunden.jsx, +betreiberrabatte.jsx, +einrichtungszugriff.jsx (0 Form-/Farbliterale). Vorher 14. */
     expect(e.ohneForm).toEqual([]);
     expect(e.farbLiterale).toBe(0);
     expect(e.farbrein).toBe(e.sichtbar);
@@ -985,7 +1001,7 @@ describe("V4-3b Betreiberkonsole: Messung", () => {
     const inv = await inventar();
     const dateien = ohneNeuW107(SCHNITT, inv.eintraege.filter((x) => hauptansicht(x) === SCHNITT).map((x) => x.datei).sort());
     /* W107 (Koordinator 04.12.2026, Zuordnung nach dem ersten Navigationsweg; Nachtrag pruefungen/w107-nachtrag.mjs NEU_SEIT_BASIS_W107): lohnfreigabe-freigaben.jsx hat keine Basis (kein alter Wert); streng geprüft in befundeNeuW107. */
-    expect(neuW107(SCHNITT)).toEqual(["src/ansichten/betreibergrosskunden.jsx", "src/ansichten/betreibermeldungen.jsx", "src/ansichten/betreiberrabatte.jsx", "src/ansichten/einrichtungszugriff.jsx", "src/ansichten/lohnfreigabe-freigaben.jsx"]);
+    expect(neuW107(SCHNITT)).toEqual(["src/ansichten/betreiberdienstmodelle.jsx", "src/ansichten/betreibergrosskunden.jsx", "src/ansichten/betreibermeldungen.jsx", "src/ansichten/betreiberrabatte.jsx", "src/ansichten/einrichtungszugriff.jsx", "src/ansichten/lohnfreigabe-freigaben.jsx"]);
     expect(befundeNeuW107(SCHNITT, inv, ladeBasisFixture(WURZEL), lies)).toEqual([]);
     expect(Object.keys(BETREIBER_ZUORDNUNG).sort()).toEqual(dateien);
     for (const [datei, stellen] of Object.entries(BETREIBER_ZUORDNUNG)) {

@@ -246,3 +246,87 @@ describe("Oberfläche", () => {
       .toEqual({ browser: "Firefox", fenster: "390x844" });
   });
 });
+
+describe("FB6-03: qaBetreiberRaum-Isolation im QA-Modus", () => {
+  it("raumgebundener QA-Betreiber sieht/bearbeitet nur eigenen Raum und keinen Website-Kontakteingang; normaler Betreiber unverändert", async () => {
+    const KE = await import("../server/lib/kontakt-eingang.mjs");
+    const { raum: raumQa, t: tQa } = await neuerRaum();
+    const { raum: raumFremd, t: tFremd } = await neuerRaum();
+    const eigeneMeldung = await melden(tQa.MA, { text: "QA-eigene Meldung" });
+    const fremdeMeldung = await melden(tFremd.MA, { text: "Fremde Pilot-Meldung" });
+    expect(eigeneMeldung.http).toBe(201);
+    expect(fremdeMeldung.http).toBe(201);
+
+    // Fremder Mandant direkt im QA-Raum-Schlüssel (fail-closed über qaRaumMandanten)
+    await H.rueckmeldungenAendern(laden(), raumQa, "mandant-fremd", () => [
+      { id: "stray-1", am: "2026-12-13T09:00:00Z", personId: "x1", rolle: "leitung", status: "offen", art: "fehler", text: "Streueintrag" },
+    ]);
+
+    // Website-Kontakteingang (global, ohne Raumbezug)
+    const gespeichert = await KE.eingangSpeichern(laden(), {
+      anliegen: "frage", name: "Erika", betrieb: "Fremd GmbH", mail: "erika@example.org", nachricht: "Vertrauliche Anfrage",
+    }, { jetzt: Date.parse("2026-12-13T09:30:00Z") });
+    expect(gespeichert.ok).toBe(true);
+    const kontaktId = gespeichert.ok ? gespeichert.id : "";
+
+    const qaBetreiber = (await sitzungAnlegen({ bestand: raumQa, name: "QA-Betreiber", rolle: "betreiber" }, 2 * 3600 * 1000)).token;
+    const normalBetreiber = (await sitzungAnlegen({ name: "Normal-Betreiber", rolle: "betreiber" }, 2 * 3600 * 1000)).token;
+    const vorQaModus = process.env.CENTRIC_QA_MODUS;
+    process.env.CENTRIC_QA_MODUS = "1";
+    try {
+      // GET als raumgebundener QA-Betreiber
+      const sichtQa = await api(qaBetreiber);
+      expect(sichtQa.http).toBe(200);
+      expect(sichtQa.betreiber).toBe(true);
+      expect(sichtQa.betriebe.every((b) => b.raum === raumQa && b.mandantId === "m1")).toBe(true);
+      expect(sichtQa.betriebe.flatMap((b) => b.eintraege).map((e) => e.id)).toEqual([eigeneMeldung.eintrag.id]);
+      expect(sichtQa.kontakt.eintraege).toEqual([]);
+      expect(sichtQa.kontakt.fehler).toBe(false);
+
+      // POST fremder Raum → 403, unverändert
+      const fRaum = await api(qaBetreiber, {
+        aktion: "bearbeiten", raum: raumFremd, mandantId: "m1", id: fremdeMeldung.eintrag.id, status: "erledigt", antwort: "Leck",
+      });
+      expect(fRaum.http).toBe(403);
+      expect((await H.rueckmeldungenLesen(laden(), raumFremd, "m1"))[0].status).toBe("offen");
+
+      // POST fremder Mandant im QA-Raum → 403, unverändert
+      const fMandant = await api(qaBetreiber, {
+        aktion: "bearbeiten", raum: raumQa, mandantId: "mandant-fremd", id: "stray-1", status: "erledigt",
+      });
+      expect(fMandant.http).toBe(403);
+      expect((await H.rueckmeldungenLesen(laden(), raumQa, "mandant-fremd"))[0].status).toBe("offen");
+
+      // POST globaler Kontakteingang (erledigt & löschen) → 403, unverändert
+      expect((await api(qaBetreiber, { aktion: "kontakt", id: kontaktId, status: "erledigt" })).http).toBe(403);
+      expect((await api(qaBetreiber, { aktion: "kontakt", id: kontaktId, loeschen: true })).http).toBe(403);
+      const eingangNachher = await KE.eingaengeLesen(laden(), { jetzt: Date.parse("2026-12-13T10:00:00Z") });
+      expect(eingangNachher.eintraege.find((e) => e.id === kontaktId)?.status).toBe("neu");
+
+      // POST eigener QA-Raum & gültiger Mandant → 200
+      const eigen = await api(qaBetreiber, {
+        aktion: "bearbeiten", raum: raumQa, mandantId: "m1", id: eigeneMeldung.eintrag.id, status: "erledigt", antwort: "QA-Antwort",
+      });
+      expect(eigen.http).toBe(200);
+      expect((await H.rueckmeldungenLesen(laden(), raumQa, "m1"))[0]).toMatchObject({ status: "erledigt", antwort: "QA-Antwort" });
+
+      // Ungebundener Betreiber ohne s.bestand bleibt auch unter QA-Modus unverändert
+      const sichtNormal = await api(normalBetreiber);
+      expect(sichtNormal.http).toBe(200);
+      const raeume = new Set(sichtNormal.betriebe.map((b) => b.raum));
+      expect(raeume.has(raumQa)).toBe(true);
+      expect(raeume.has(raumFremd)).toBe(true);
+      expect(sichtNormal.kontakt.eintraege.some((e) => e.id === kontaktId)).toBe(true);
+      expect((await api(normalBetreiber, { aktion: "kontakt", id: kontaktId, status: "erledigt" })).http).toBe(200);
+    } finally {
+      if (vorQaModus === undefined) delete process.env.CENTRIC_QA_MODUS;
+      else process.env.CENTRIC_QA_MODUS = vorQaModus;
+    }
+
+    // Außerhalb QA-Modus sieht auch ein Betreiber mit s.bestand alles (0 % Änderung für Produktion)
+    const sichtOhneQa = await api(qaBetreiber);
+    expect(sichtOhneQa.http).toBe(200);
+    expect(new Set(sichtOhneQa.betriebe.map((b) => b.raum)).has(raumFremd)).toBe(true);
+    expect(sichtOhneQa.kontakt.eintraege.some((e) => e.id === kontaktId)).toBe(true);
+  });
+});

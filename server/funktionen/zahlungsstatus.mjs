@@ -25,7 +25,7 @@ import { arbeitssitzungLesen } from "../lib/arbeitssitzung.mjs";
 import { bestandLesen, voruebergehend } from "../lib/bestand.mjs";
 import { sitzungsRaumTor } from "../lib/loeschbuch.mjs";
 import { wirksameRolle, sitzungsRolleBekannt } from "../lib/rechte.mjs";
-import { rollenSitzungOhneFaktor } from "../lib/betreiber-zweifaktor.mjs";
+import { betreiberPflicht, rollenSitzungOhneFaktor } from "../lib/betreiber-zweifaktor.mjs";
 import { sitzungBeenden, merkmalAus } from "../lib/sitzungen.mjs";
 import { bremse, kennungPerson, herkunftErlaubt, zuVielAntwort, protokoll } from "../lib/schutz.mjs";
 import { zuTief, zuTiefRumpf } from "../lib/rumpftiefe.mjs";
@@ -203,7 +203,16 @@ function kundenRechnungBereinigen(r) {
     istTestrechnung: r.istTestrechnung === true,
     anbieter: r.anbieter,
     mahnstatus: r.mahnstatus || "keine",
-    letzteRuecklastschrift: r.letzteRuecklastschrift || null,
+    letzteRuecklastschrift: istObjekt(r.letzteRuecklastschrift)
+      ? {
+          id: r.letzteRuecklastschrift.id,
+          datum: r.letzteRuecklastschrift.datum,
+          grundcode: r.letzteRuecklastschrift.grundcode,
+          hinweis: r.letzteRuecklastschrift.hinweis || "",
+          mahnstatus: r.letzteRuecklastschrift.mahnstatus || "keine",
+          erfasstAm: r.letzteRuecklastschrift.erfasstAm,
+        }
+      : null,
     positionen: r.positionen,
     zwischensummeEuro: r.zwischensummeEuro,
     rabattBetragEuro: r.rabattBetragEuro,
@@ -217,17 +226,17 @@ function kundenRechnungBereinigen(r) {
 
 export function rechnungValidieren(eingabe, { urheber = "betreiber", jetztIso = jetztIsoStandard() } = {}) {
   if (!istObjekt(eingabe)) return { ok: false, fehler: "Ungültige Eingabe (Objekt erwartet)." };
-  if (Object.hasOwn(eingabe, "__proto__") || Object.hasOwn(eingabe, "constructor")) {
+  if (Object.hasOwn(eingabe, "__proto__") || Object.hasOwn(eingabe, "constructor") || Object.hasOwn(eingabe, "prototype")) {
     return { ok: false, fehler: "Unzulässiges Feld." };
   }
   const mandantId = textSauber(eingabe.mandantId, 120);
   if (!mandantId) return { ok: false, fehler: "Mandant-ID fehlt oder ist ungültig." };
-  const mandantName = eingabe.mandantName !== undefined && String(eingabe.mandantName).trim() !== ""
+  const mandantName = eingabe.mandantName !== undefined && eingabe.mandantName !== null && String(eingabe.mandantName).trim() !== ""
     ? textSauber(String(eingabe.mandantName), 200)
     : mandantId;
   if (!mandantName) return { ok: false, fehler: "Mandantenname ist ungültig." };
 
-  const rechnungsNummer = eingabe.rechnungsNummer !== undefined && String(eingabe.rechnungsNummer).trim() !== ""
+  const rechnungsNummer = eingabe.rechnungsNummer !== undefined && eingabe.rechnungsNummer !== null && String(eingabe.rechnungsNummer).trim() !== ""
     ? textSauber(String(eingabe.rechnungsNummer), 60)
     : `RE-${jetztIso.slice(0, 7).replace("-", "")}-${randomBytes(2).toString("hex").toUpperCase()}`;
   if (!rechnungsNummer) return { ok: false, fehler: "Rechnungsnummer ist ungültig." };
@@ -253,6 +262,13 @@ export function rechnungValidieren(eingabe, { urheber = "betreiber", jetztIso = 
 
   const positionen = Array.isArray(eingabe.positionen) ? eingabe.positionen : [];
   if (positionen.length > 60) return { ok: false, fehler: "Zu viele Rechnungspositionen (max. 60)." };
+  for (const p of positionen) {
+    if (!istObjekt(p)) return { ok: false, fehler: "Ungültige Rechnungsposition." };
+    const rohBetrag = p.endbetragEuro !== undefined ? p.endbetragEuro : p.betragEuro;
+    if (rohBetrag !== undefined && (typeof rohBetrag !== "number" || !Number.isFinite(rohBetrag) || rohBetrag < 0)) {
+      return { ok: false, fehler: "Positionsbetrag muss eine nicht-negative Zahl sein." };
+    }
+  }
 
   const rohSteuer = eingabe.steuersatz === undefined ? 19 : eingabe.steuersatz;
   if (typeof rohSteuer !== "number" || !Number.isFinite(rohSteuer) || rohSteuer < 0 || rohSteuer > 100) {
@@ -326,6 +342,10 @@ async function sitzungAufloesen(req, store) {
   if (s.rolle === "betreiber") {
     if (s.demo === true || s.nurSicherung === true || s.intelligence === true || s.platzhalter === true) {
       return { fehler: jsonAntwort({ fehler: "Keine Berechtigung." }, 403) };
+    }
+    if (betreiberPflicht() && s.zweifaktor !== true) {
+      await sitzungBeenden(merkmalAus(req));
+      return { fehler: jsonAntwort({ fehler: "Für Betreiber ist ein zweiter Faktor Pflicht. Bitte neu anmelden.", zweifaktor: "neu-anmelden" }, 401) };
     }
     const qaRaum = qaBetreiberRaum(s);
     const qaMandanten = qaRaum ? await qaRaumMandanten(store, qaRaum) : null;
@@ -421,7 +441,8 @@ export async function zahlungsstatusBehandeln(req, optionen = {}) {
       const id = textSauber(url.searchParams.get("id") || "", 80);
       if (!id) return jsonAntwort({ fehler: "Rechnungs-ID fehlt." }, 400);
       const depot = await zahlungLesen(store);
-      const ziel = depot.rechnungen.find((r) => r.id === id || r.rechnungsNummer === id);
+      const ziel = depot.rechnungen.find((r) => r.id === id)
+        || depot.rechnungen.find((r) => r.rechnungsNummer === id);
       if (!ziel) return jsonAntwort({ fehler: "Rechnung nicht gefunden." }, 404);
       if (!istBetreiber && ziel.mandantId !== eigeneMandantId) {
         return jsonAntwort({ fehler: "Zugriff auf fremden Mandanten nicht erlaubt." }, 403);
@@ -463,10 +484,11 @@ export async function zahlungsstatusBehandeln(req, optionen = {}) {
         if (!ZAHLUNG_STATUS.includes(neuerStatus)) {
           return jsonAntwort({ fehler: `Ungültiger Zahlungsstatus. Erlaubt: ${ZAHLUNG_STATUS.join(", ")}.` }, 422);
         }
-        const hinweis = r.daten.hinweis !== undefined && String(r.daten.hinweis).trim() !== ""
+        const hinweisGesetzt = r.daten.hinweis !== undefined && r.daten.hinweis !== null && String(r.daten.hinweis).trim() !== "";
+        const hinweis = hinweisGesetzt
           ? textSauber(String(r.daten.hinweis), 500)
           : null;
-        if (r.daten.hinweis !== undefined && String(r.daten.hinweis).trim() !== "" && hinweis === null) {
+        if (hinweisGesetzt && hinweis === null) {
           return jsonAntwort({ fehler: "Hinweis ist ungültig (max. 500 Zeichen)." }, 422);
         }
         if (r.daten.mahnstatus !== undefined && !MAHNSTATUS.includes(r.daten.mahnstatus)) {
@@ -519,7 +541,11 @@ export async function zahlungsstatusBehandeln(req, optionen = {}) {
         if (qaMandanten && !qaMandanten.has(v.rechnung.mandantId)) {
           return jsonAntwort({ fehler: "Zugriff auf fremden Mandanten nicht erlaubt." }, 403);
         }
-        const gespeichert = await zahlungAendern(store, (depot) => {
+        const erg = await zahlungAendern(store, (depot) => {
+          const nrNorm = v.rechnung.rechnungsNummer.toLowerCase();
+          if (depot.rechnungen.some((x) => typeof x.rechnungsNummer === "string" && x.rechnungsNummer.trim().toLowerCase() === nrNorm)) {
+            return { ok: false, status: 409, fehler: "Diese Rechnungsnummer ist bereits vergeben." };
+          }
           depot.rechnungen.unshift(v.rechnung);
           auditAnhaengen(depot, {
             aktion: "anlage",
@@ -534,9 +560,10 @@ export async function zahlungsstatusBehandeln(req, optionen = {}) {
               bruttoEuro: v.rechnung.bruttoEuro,
             },
           });
-          return v.rechnung;
+          return { ok: true, status: 201, rechnung: v.rechnung };
         });
-        return jsonAntwort({ ok: true, rechnung: gespeichert }, 201);
+        const { status, ...rest } = erg;
+        return jsonAntwort(rest, status);
       }
 
       return jsonAntwort({ fehler: "Unbekannte Aktion." }, 400);
@@ -557,7 +584,7 @@ export async function zahlungsstatusBehandeln(req, optionen = {}) {
       if (!RUECKLASTSCHRIFT_CODES.includes(grundcode)) {
         return jsonAntwort({ fehler: `Ungültiger Rücklastschrift-Grundcode. Erlaubt: ${RUECKLASTSCHRIFT_CODES.join(", ")}.` }, 422);
       }
-      const hinweis = r.daten.hinweis !== undefined && String(r.daten.hinweis).trim() !== ""
+      const hinweis = r.daten.hinweis !== undefined && r.daten.hinweis !== null && String(r.daten.hinweis).trim() !== ""
         ? textSauber(String(r.daten.hinweis), 500)
         : "";
       if (hinweis === null) return jsonAntwort({ fehler: "Hinweis ist ungültig (max. 500 Zeichen)." }, 422);
@@ -577,6 +604,13 @@ export async function zahlungsstatusBehandeln(req, optionen = {}) {
             ok: false,
             status: 409,
             fehler: `Rücklastschrift im Status „${ziel.status}“ ist nicht erlaubt.`,
+          };
+        }
+        if (typeof ziel.datum === "string" && datum < ziel.datum) {
+          return {
+            ok: false,
+            status: 422,
+            fehler: "Rücklastschrift-Datum darf nicht vor dem Rechnungsdatum liegen.",
           };
         }
         const eintrag = {

@@ -24,10 +24,11 @@
 import { randomBytes } from "node:crypto";
 import { getStore } from "../lib/ablage.mjs";
 import { arbeitssitzungLesen } from "../lib/arbeitssitzung.mjs";
-import { bestandLesen, bestandLesenStreng, voruebergehend } from "../lib/bestand.mjs";
+import { bestandLesen, bestandLesenStreng, bestandSchreiben, unterRaumsperre, voruebergehend } from "../lib/bestand.mjs";
 import { sitzungsRaumTor } from "../lib/loeschbuch.mjs";
 import { wirksameRolle, sitzungsRolleBekannt, eigenerMandant } from "../lib/rechte.mjs";
-import { rollenSitzungOhneFaktor } from "../lib/betreiber-zweifaktor.mjs";
+import { betreiberPflicht, betreiberFaktorFrisch, rollenSitzungOhneFaktor } from "../lib/betreiber-zweifaktor.mjs";
+import { tarifwechselAn } from "../lib/schalter.mjs";
 import { sitzungBeenden, merkmalAus } from "../lib/sitzungen.mjs";
 import { bremse, herkunftErlaubt, kennungPerson, zuVielAntwort, protokoll } from "../lib/schutz.mjs";
 import { zuTief, zuTiefRumpf } from "../lib/rumpftiefe.mjs";
@@ -36,6 +37,7 @@ import { personAktivAm } from "../lib/planer-zaehlung.mjs";
 import {
   PREISVERSION_1219,
   TARIF_RANG,
+  TARIFWECHSEL_CODE,
   datumGueltig,
   preisversion,
   preisversionImMonat,
@@ -367,10 +369,22 @@ function sichtbareEintraege(z, s, ziel) {
   return alle.filter((e) => e.bestand === ziel.bestand && e.mandantId === ziel.mandantId);
 }
 
+const MONAT_ISO = /^\d{4}-(0[1-9]|1[0-2])$/;
+const verlaufEintragLesbar = (e) => !!e && typeof e === "object" && !Array.isArray(e)
+  && typeof e.ab === "string" && MONAT_ISO.test(e.ab)
+  && typeof e.von_tarif === "string" && typeof e.zu_tarif === "string"
+  && typeof e.datum === "string" && datumGueltig(e.datum)
+  && typeof e.von === "string" && typeof e.zustimmung === "string";
+
+const eigenerWegAntwort = () => antwort({
+  fehler: "Mit aktivem CENTRIC_TARIFWECHSEL_ZUSTIMMUNG geht ein Tarifwechsel nur über POST /api/tarifwechsel mit dokumentierter Zustimmung und frischem zweiten Faktor.",
+  code: TARIFWECHSEL_CODE.EIGENER_WEG,
+}, 422);
+
 /**
  * Haupt-Handler für `/api/tarifwechsel` und Unterrouten.
  * @param {Request} req
- * @param {{ store?: any, protokollFn?: typeof protokoll, sitzungLesenFn?: typeof arbeitssitzungLesen, bestandLesenFn?: typeof bestandLesen }} [deps]
+ * @param {{ store?: any, protokollFn?: typeof protokoll, sitzungLesenFn?: typeof arbeitssitzungLesen, bestandLesenFn?: typeof bestandLesen, bestandSchreibenFn?: typeof bestandSchreiben, betreiberFaktorFrischFn?: typeof betreiberFaktorFrisch }} [deps]
  */
 export async function tarifwechselBehandeln(req, deps = {}) {
   const url = new URL(req.url);
@@ -393,11 +407,20 @@ export async function tarifwechselBehandeln(req, deps = {}) {
       return antwort({ fehler: "Keine Berechtigung." }, 403);
     }
 
+    if (s.rolle === "betreiber" && betreiberPflicht() && s.zweifaktor !== true) {
+      await sitzungBeenden(merkmalAus(req));
+      return antwort({ fehler: "Für Betreiber ist ein zweiter Faktor Pflicht. Bitte neu anmelden.", zweifaktor: "neu-anmelden" }, 401);
+    }
+
     let bestandDaten = null;
     let rolle = s.rolle;
     const qaRaum = qaBetreiberRaum(s);
     const qaMandanten = qaRaum ? await qaRaumMandanten(store, qaRaum) : null;
-    if (s.rolle !== "betreiber") {
+    if (s.rolle === "betreiber") {
+      if (betreiberPflicht() && s.zweifaktor !== true) {
+        return antwort({ fehler: "Für diesen Zugang ist ein zweiter Faktor Pflicht. Bitte neu anmelden.", zweifaktor: "neu-anmelden" }, 401);
+      }
+    } else {
       const tor = await sitzungsRaumTor(store, s);
       if (tor) return tor;
       const gelesen = await bestandFn(store, s.bestand);
@@ -497,6 +520,7 @@ export async function tarifwechselBehandeln(req, deps = {}) {
 
     /* POST /api/tarifwechsel/vormerken */
     if (pfad === "/api/tarifwechsel/vormerken") {
+      if (tarifwechselAn()) return eigenerWegAntwort();
       if (!ziel.mandantId) return antwort({ fehler: "mandantId fehlt." }, 422);
       const kzPr = kennzahlenPruefen(body.kennzahlen);
       if (!kzPr.ok) return antwort({ fehler: kzPr.fehler }, 422);
@@ -678,6 +702,7 @@ export async function tarifwechselBehandeln(req, deps = {}) {
 
     /* POST /api/tarifwechsel/zuruecknehmen */
     if (pfad === "/api/tarifwechsel/zuruecknehmen") {
+      if (tarifwechselAn()) return eigenerWegAntwort();
       if (!ziel.mandantId) return antwort({ fehler: "mandantId fehlt." }, 422);
       const grundText = sauberText(body.grund || "manuell vor Stichtag zurückgenommen");
 
@@ -731,7 +756,28 @@ export async function tarifwechselBehandeln(req, deps = {}) {
 
     /* POST /api/tarifwechsel/stichtag-pruefen */
     if (pfad === "/api/tarifwechsel/stichtag-pruefen") {
+      if (tarifwechselAn()) return eigenerWegAntwort();
+      if (s.rolle !== "betreiber") {
+        return antwort({ fehler: "Die Stichtagsprüfung führt nur der Betreiber aus." }, 403);
+      }
+      if (betreiberPflicht()) {
+        if (s.zweifaktor !== true) {
+          return antwort({ fehler: "Für diesen Zugang ist ein zweiter Faktor Pflicht. Bitte neu anmelden.", zweifaktor: "neu-anmelden" }, 401);
+        }
+        const faktorFn = typeof deps.betreiberFaktorFrischFn === "function" ? deps.betreiberFaktorFrischFn : betreiberFaktorFrisch;
+        const faktor = await faktorFn({ store, k: kennungPerson(s), sitzung: s, code: body.zweifaktor });
+        if (faktor && faktor.antwort) return faktor.antwort;
+        if (!faktor || faktor.aktiv !== true) {
+          return antwort({
+            fehler: "Die Stichtagsprüfung braucht einen eingerichteten zweiten Faktor und einen frischen Code aus der App.",
+            zweifaktor: "einrichten",
+          }, 403);
+        }
+      }
       const strengBestandFn = typeof deps.bestandLesenFn === "function" ? deps.bestandLesenFn : bestandLesenStreng;
+      const schreibenBestandFn = typeof deps.bestandSchreibenFn === "function"
+        ? deps.bestandSchreibenFn
+        : (typeof deps.bestandLesenFn === "function" ? null : bestandSchreiben);
       const ergebnis = await zustandAendern(store, async (z) => {
         const angewendet = [];
         const klaerungErforderlich = [];
@@ -749,135 +795,185 @@ export async function tarifwechselBehandeln(req, deps = {}) {
             continue;
           }
 
-          /* Maßgeblichen aktuellen Mandanten & vereinbarte Preisversion unter Lock neu lesen. */
-          let mandantObj = null;
-          if (typeof eintrag.bestand === "string" && eintrag.bestand) {
-            if (!raumCache.has(eintrag.bestand)) {
-              const gelesen = await strengBestandFn(store, eintrag.bestand);
-              raumCache.set(eintrag.bestand, gelesen && gelesen.bestand ? gelesen.bestand : null);
+          const verarbeiteEintrag = async () => {
+            /* Maßgeblichen aktuellen Mandanten & vereinbarte Preisversion unter Lock neu lesen. */
+            let raumStand = null;
+            let mandantObj = null;
+            if (typeof eintrag.bestand === "string" && eintrag.bestand) {
+              if (!raumCache.has(eintrag.bestand)) {
+                const gelesen = await strengBestandFn(store, eintrag.bestand);
+                raumCache.set(eintrag.bestand, gelesen && gelesen.bestand ? gelesen : null);
+              }
+              raumStand = raumCache.get(eintrag.bestand);
+              const b = raumStand && raumStand.bestand;
+              if (b && Array.isArray(b.mandanten)) {
+                mandantObj = b.mandanten.find((m) => m && m.id === eintrag.mandantId) || null;
+              }
             }
-            const b = raumCache.get(eintrag.bestand);
-            if (b && Array.isArray(b.mandanten)) {
-              mandantObj = b.mandanten.find((m) => m && m.id === eintrag.mandantId) || null;
+
+            const versionId = mandantObj
+              ? preisversionImMonat(mandantObj, stichtag.slice(0, 7))
+              : (eintrag.preisversion || vm.version || PREISVERSION_1219);
+            let aktuelleKennzahlen = null;
+            if (mandantObj && Array.isArray(mandantObj.personen) && mandantObj.personen.length > 0) {
+              aktuelleKennzahlen = kennzahlenAusMandant(mandantObj, stichtag);
+            } else if (eintrag.kennzahlen && typeof eintrag.kennzahlen === "object") {
+              const pr = kennzahlenPruefen(eintrag.kennzahlen);
+              aktuelleKennzahlen = pr.ok ? pr.kennzahlen : null;
+            } else if (vm.kennzahlen && typeof vm.kennzahlen === "object") {
+              const pr = kennzahlenPruefen(vm.kennzahlen);
+              aktuelleKennzahlen = pr.ok ? pr.kennzahlen : null;
             }
-          }
 
-          const versionId = mandantObj && typeof mandantObj.preisversion === "string"
-            ? preisversionImMonat(mandantObj, stichtag.slice(0, 7))
-            : (eintrag.preisversion || vm.version || PREISVERSION_1219);
-          let aktuelleKennzahlen = null;
-          if (mandantObj && Array.isArray(mandantObj.personen) && mandantObj.personen.length > 0) {
-            aktuelleKennzahlen = kennzahlenAusMandant(mandantObj, stichtag);
-          } else if (eintrag.kennzahlen && typeof eintrag.kennzahlen === "object") {
-            const pr = kennzahlenPruefen(eintrag.kennzahlen);
-            aktuelleKennzahlen = pr.ok ? pr.kennzahlen : null;
-          } else if (vm.kennzahlen && typeof vm.kennzahlen === "object") {
-            const pr = kennzahlenPruefen(vm.kennzahlen);
-            aktuelleKennzahlen = pr.ok ? pr.kennzahlen : null;
-          }
+            const aktuell = aktuelleKennzahlen
+              ? automatischeHochstufungZumFolgemonat(
+                { tarif: eintrag.tarif, preisversion: versionId },
+                aktuelleKennzahlen,
+                stichtag,
+                { versionId },
+              )
+              : null;
+            const aktuellerRang = TARIF_RANG.indexOf(eintrag.tarif);
+            const zielRang = aktuell && !aktuell.istGrosskunde ? TARIF_RANG.indexOf(aktuell.zielTarif) : -1;
+            const nochBegruendet = !!aktuell
+              && aktuell.hochstufung
+              && (aktuell.istGrosskunde || (aktuellerRang >= 0 && zielRang > aktuellerRang));
 
-          const aktuell = aktuelleKennzahlen
-            ? automatischeHochstufungZumFolgemonat(
-              { tarif: eintrag.tarif, preisversion: versionId },
-              aktuelleKennzahlen,
-              stichtag,
-              { versionId },
-            )
-            : null;
-          const aktuellerRang = TARIF_RANG.indexOf(eintrag.tarif);
-          const zielRang = aktuell && !aktuell.istGrosskunde ? TARIF_RANG.indexOf(aktuell.zielTarif) : -1;
-          const nochBegruendet = !!aktuell
-            && aktuell.hochstufung
-            && (aktuell.istGrosskunde || (aktuellerRang >= 0 && zielRang > aktuellerRang));
-
-          if (!nochBegruendet) {
-            eintrag.vorgemerkt = null;
-            eintrag.klaerungOffen = false;
-            const verwerfung = {
-              ereignis: "am_stichtag_verworfen",
-              vonTarif: eintrag.tarif,
-              zielTarif: vm.zielTarif,
-              wirksamAb: vm.wirksamAb,
-              verworfenAm: stichtag,
-              grund: "nicht_mehr_begruendet",
-              version: versionId,
-              ...(aktuelleKennzahlen ? { kennzahlen: aktuelleKennzahlen } : {}),
-            };
-            historieEintragen(eintrag, verwerfung);
-            auditEintragen(z, {
-              zeit: stichtag,
-              ereignis: "am_stichtag_verworfen",
-              mandantId: eintrag.mandantId,
-              bestand: eintrag.bestand,
-              vonTarif: eintrag.tarif,
-              zuTarif: vm.zielTarif,
-              wirksamAb: vm.wirksamAb,
-              grund: "nicht_mehr_begruendet",
-              rolle,
-            });
-            verworfen.push({ mandantId: eintrag.mandantId, bestand: eintrag.bestand, ...verwerfung });
-            continue;
-          }
-
-          if (aktuell.istGrosskunde || !aktuell.automatischWirksam) {
-            if (!eintrag.klaerungOffen) {
-              eintrag.klaerungOffen = true;
+            if (!nochBegruendet) {
+              eintrag.vorgemerkt = null;
+              eintrag.klaerungOffen = false;
+              const verwerfung = {
+                ereignis: "am_stichtag_verworfen",
+                vonTarif: eintrag.tarif,
+                zielTarif: vm.zielTarif,
+                wirksamAb: vm.wirksamAb,
+                verworfenAm: stichtag,
+                grund: "nicht_mehr_begruendet",
+                version: versionId,
+                ...(aktuelleKennzahlen ? { kennzahlen: aktuelleKennzahlen } : {}),
+              };
+              historieEintragen(eintrag, verwerfung);
               auditEintragen(z, {
                 zeit: stichtag,
-                ereignis: "klaerung_faellig",
+                ereignis: "am_stichtag_verworfen",
                 mandantId: eintrag.mandantId,
                 bestand: eintrag.bestand,
                 vonTarif: eintrag.tarif,
-                zuTarif: aktuell.zielTarif,
+                zuTarif: vm.zielTarif,
                 wirksamAb: vm.wirksamAb,
-                grund: aktuell.grund,
+                grund: "nicht_mehr_begruendet",
                 rolle,
               });
+              verworfen.push({ mandantId: eintrag.mandantId, bestand: eintrag.bestand, ...verwerfung });
+              return;
             }
-            klaerungErforderlich.push({
+
+            if (aktuell.istGrosskunde || !aktuell.automatischWirksam) {
+              if (!eintrag.klaerungOffen) {
+                eintrag.klaerungOffen = true;
+                auditEintragen(z, {
+                  zeit: stichtag,
+                  ereignis: "klaerung_faellig",
+                  mandantId: eintrag.mandantId,
+                  bestand: eintrag.bestand,
+                  vonTarif: eintrag.tarif,
+                  zuTarif: aktuell.zielTarif,
+                  wirksamAb: vm.wirksamAb,
+                  grund: aktuell.grund,
+                  rolle,
+                });
+              }
+              klaerungErforderlich.push({
+                mandantId: eintrag.mandantId,
+                bestand: eintrag.bestand,
+                tarif: eintrag.tarif,
+                zielTarif: aktuell.zielTarif,
+                wirksamAb: vm.wirksamAb,
+                grund: aktuell.grund,
+              });
+              return;
+            }
+
+            /* Sicherheitsriegel: niemals automatische Rückstufung anwenden. */
+            if (vm.grund === "rueckgang") {
+              unveraendert.push({ mandantId: eintrag.mandantId, bestand: eintrag.bestand, tarif: eintrag.tarif });
+              return;
+            }
+
+            const vonTarif = eintrag.tarif;
+            /* Maßgeblichen Mandantenbestand synchron fortschreiben (fail-closed, ohne Rückwirkung auf Vormonate/Rechnungen). */
+            if (schreibenBestandFn && mandantObj && raumStand && raumStand.bestand && Array.isArray(raumStand.bestand.mandanten)) {
+              const rohVerlauf = mandantObj.tarifVerlauf;
+              if (rohVerlauf !== undefined && !(Array.isArray(rohVerlauf) && rohVerlauf.every(verlaufEintragLesbar))) {
+                unveraendert.push({ mandantId: eintrag.mandantId, bestand: eintrag.bestand, tarif: eintrag.tarif, grund: "tarifverlauf_unlesbar" });
+                return;
+              }
+              if (mandantObj.tarif !== aktuell.zielTarif) {
+                const verlaufEintrag = {
+                  ab: vm.wirksamAb.slice(0, 7),
+                  von_tarif: typeof mandantObj.tarif === "string" && mandantObj.tarif ? mandantObj.tarif : vonTarif,
+                  zu_tarif: aktuell.zielTarif,
+                  datum: stichtag,
+                  von: sauberText(s.name || "Betreiber", 200) || "Betreiber",
+                  zustimmung: sauberText(`Automatische Hochstufung (${aktuell.grund})`, 120),
+                  preisversion: versionId,
+                  zweiterFaktor: s.zweifaktor === true,
+                };
+                const neuerBestand = {
+                  ...raumStand.bestand,
+                  mandanten: raumStand.bestand.mandanten.map((m) => (m === mandantObj
+                    ? { ...m, tarif: aktuell.zielTarif, tarifVerlauf: [...(Array.isArray(rohVerlauf) ? rohVerlauf : []), verlaufEintrag] }
+                    : m)),
+                };
+                const schrErg = await schreibenBestandFn(store, eintrag.bestand, neuerBestand, {
+                  erwarteterStand: raumStand.stand ?? null,
+                  durch: "Tarifwechsel-Stichtag",
+                });
+                if (!schrErg || schrErg.ok === false) {
+                  unveraendert.push({ mandantId: eintrag.mandantId, bestand: eintrag.bestand, tarif: eintrag.tarif, grund: "bestand_konflikt" });
+                  return;
+                }
+                raumCache.set(eintrag.bestand, {
+                  ...raumStand,
+                  bestand: neuerBestand,
+                  stand: schrErg.stand !== undefined ? schrErg.stand : raumStand.stand,
+                });
+              }
+            }
+
+            eintrag.tarif = aktuell.zielTarif;
+            eintrag.klaerungOffen = false;
+            eintrag.vorgemerkt = null;
+            if (aktuelleKennzahlen) eintrag.kennzahlen = aktuelleKennzahlen;
+            const abschluss = {
+              ereignis: "angewendet",
+              vonTarif,
+              zuTarif: aktuell.zielTarif,
+              wirksamAb: vm.wirksamAb,
+              angewendetAm: stichtag,
+              grund: aktuell.grund,
+              version: versionId,
+            };
+            historieEintragen(eintrag, abschluss);
+            auditEintragen(z, {
+              zeit: stichtag,
+              ereignis: "angewendet",
               mandantId: eintrag.mandantId,
               bestand: eintrag.bestand,
-              tarif: eintrag.tarif,
-              zielTarif: aktuell.zielTarif,
+              vonTarif,
+              zuTarif: aktuell.zielTarif,
               wirksamAb: vm.wirksamAb,
               grund: aktuell.grund,
+              rolle,
             });
-            continue;
-          }
-
-          /* Sicherheitsriegel: niemals automatische Rückstufung anwenden. */
-          if (vm.grund === "rueckgang") {
-            unveraendert.push({ mandantId: eintrag.mandantId, bestand: eintrag.bestand, tarif: eintrag.tarif });
-            continue;
-          }
-
-          const vonTarif = eintrag.tarif;
-          eintrag.tarif = aktuell.zielTarif;
-          eintrag.klaerungOffen = false;
-          eintrag.vorgemerkt = null;
-          if (aktuelleKennzahlen) eintrag.kennzahlen = aktuelleKennzahlen;
-          const abschluss = {
-            ereignis: "angewendet",
-            vonTarif,
-            zuTarif: aktuell.zielTarif,
-            wirksamAb: vm.wirksamAb,
-            angewendetAm: stichtag,
-            grund: aktuell.grund,
-            version: versionId,
+            angewendet.push({ mandantId: eintrag.mandantId, bestand: eintrag.bestand, ...abschluss });
           };
-          historieEintragen(eintrag, abschluss);
-          auditEintragen(z, {
-            zeit: stichtag,
-            ereignis: "angewendet",
-            mandantId: eintrag.mandantId,
-            bestand: eintrag.bestand,
-            vonTarif,
-            zuTarif: aktuell.zielTarif,
-            wirksamAb: vm.wirksamAb,
-            grund: aktuell.grund,
-            rolle,
-          });
-          angewendet.push({ mandantId: eintrag.mandantId, bestand: eintrag.bestand, ...abschluss });
+
+          if (schreibenBestandFn === bestandSchreiben && typeof eintrag.bestand === "string" && eintrag.bestand) {
+            await unterRaumsperre(eintrag.bestand, verarbeiteEintrag);
+          } else {
+            await verarbeiteEintrag();
+          }
         }
 
         return { ok: true, stichtag, angewendet, klaerungErforderlich, verworfen, unveraendert };

@@ -239,7 +239,7 @@ test.describe.serial(`Großbetrieb über dem Anfragelimit (${MODUS})`, () => {
     const geaendert = unterschiede(nach);
     /* Neuladen: dieselben Änderungen stehen im Stand der Seite (Server liefert sie, die Seite zeigt sie). */
     await s.page.reload({ waitUntil: "load" });
-    await s.page.waitForSelector(".m-tabs, .kopfleiste", { timeout: 30000 });
+    await s.page.waitForSelector(".m-tabs, .kopfleiste, .tc-kopf", { timeout: 30000 });
     const t2 = await H.betrieb(lt);
     for (const k of geaendert) expect(t2.m.abweichungen[k], `Neuladen: ${k}`).toBe(nach[k]);
     await geheZu(s.page, "Monatsplan");
@@ -269,7 +269,7 @@ test.describe.serial(`Großbetrieb über dem Anfragelimit (${MODUS})`, () => {
     wege.push(`Einstempeln/Ausstempeln (Beschäftigte): ${weg_(s, n0)}`);
     expect(s.schreib.filter((x) => / 413$/.test(x)), "kein 413").toEqual([]);
     await s.page.reload({ waitUntil: "load" });
-    await s.page.waitForSelector(".m-tabs, .kopfleiste", { timeout: 30000 });
+    await s.page.waitForSelector(".m-tabs, .kopfleiste, .tc-kopf", { timeout: 30000 });
     await expect(s.page.getByRole("button", { name: "Ausstempeln", exact: true }), "nach dem Neuladen ist ausgestempelt").toHaveCount(0);
     expect(s.fehler, "Konsole und Netz").toEqual([]);
     await s.context.close();
@@ -313,7 +313,7 @@ test.describe.serial(`Großbetrieb über dem Anfragelimit (${MODUS})`, () => {
     await expect(b.page.getByText("Genehmigt im Großbetrieb-Test.").first()).toBeVisible({ timeout: 20000 });
     /* Neuladen der Leitung: Antrag und Protokolleintrag stehen im Stand der Seite (derselbe Eintrag, keine Doppelung). */
     await l.page.reload({ waitUntil: "load" });
-    await l.page.waitForSelector(".m-tabs, .kopfleiste", { timeout: 30000 });
+    await l.page.waitForSelector(".m-tabs, .kopfleiste, .tc-kopf", { timeout: 30000 });
     const nachNeuladen = await eintrag();
     expect(nachNeuladen.length, "Neuladen: genau ein Protokolleintrag zur Entscheidung").toBe(1);
     expect(new Set(nachNeuladen.map((x) => x.id)).size).toBe(nachNeuladen.length);
@@ -410,7 +410,7 @@ test.describe.serial(`Großbetrieb über dem Anfragelimit (${MODUS})`, () => {
     const eintraege = async () => (((await H.betrieb(lt)).m.protokoll) || []).filter((x) => /Grossbetrieb/.test(x.text));
     expect((await eintraege()).length, "Protokolleintrag auf dem Server").toBe(1);
     await s.page.reload({ waitUntil: "load" });
-    await s.page.waitForSelector(".m-tabs, .kopfleiste", { timeout: 30000 });
+    await s.page.waitForSelector(".m-tabs, .kopfleiste, .tc-kopf", { timeout: 30000 });
     expect(await angelegt(), "Neuladen: genau eine neue Person").toBe(1);
     expect((await eintraege()).length, "Neuladen: genau ein Protokolleintrag").toBe(1);
     expect(s.schreib.filter((x) => / (4\d\d|5\d\d)$/.test(x) && !/einladung\/stapel 404$/.test(x)), "keine Fehlerantworten (der Stapelweg der Einladungen ist hier nicht eingehängt)").toEqual([]);
@@ -573,7 +573,7 @@ test.describe.serial(`Großbetrieb über dem Anfragelimit (${MODUS})`, () => {
     test.setTimeout(480000);
     const s = await oeffnen(browser, H, "leitung");
     await s.page.reload({ waitUntil: "load" });
-    await s.page.waitForSelector(".m-tabs, .kopfleiste", { timeout: 30000 });
+    await s.page.waitForSelector(".m-tabs, .kopfleiste, .tc-kopf", { timeout: 30000 });
     mess("Neuladen Leitung: GET /api/bestand-Abrufe", s.gets.length, "");
     expect(s.gets.some((q) => q.includes("von=")), `die Seite lädt über das Fenster (${s.gets.join(" ")})`).toBe(true);
     for (const name of ["Zeitachse", "Jahresansicht", "Personal", "Prüfung", "Abrechnungsdaten"]) {
@@ -597,7 +597,7 @@ test.describe.serial(`Großbetrieb über dem Anfragelimit (${MODUS})`, () => {
     /* Beschäftigte: Plan und Anliegen über das Fenster, nur Eigenes */
     const b = await oeffnen(browser, H, "ma");
     await b.page.reload({ waitUntil: "load" });
-    await b.page.waitForSelector(".m-tabs, .kopfleiste", { timeout: 30000 });
+    await b.page.waitForSelector(".m-tabs, .kopfleiste, .tc-kopf", { timeout: 30000 });
     await geheZu(b.page, "Mein Plan");
     await expect(b.page.locator("main").first()).not.toBeEmpty();
     expect(b.fehler, "Konsole und Netz (Beschäftigte)").toEqual([]);

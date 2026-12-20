@@ -189,7 +189,7 @@ test.describe("Abnahme B — Abläufe mit Schreibwirkung (einmal je Lauf)", () =
     await context.setOffline(true); await context.setOffline(false);
     await page.evaluate(() => window.dispatchEvent(new Event("online")));
     await page.reload({ waitUntil: "load" });
-    await page.waitForSelector(".m-tabs, .kopfleiste", { timeout: 30000 });
+    await page.waitForSelector(".m-tabs, .kopfleiste, .tc-kopf", { timeout: 30000 });
     await page.waitForTimeout(1500);
     const m = mandantVon(await api("bestand", { token: ma.token }));
     const st = stempelHeute(m, ma.person);
@@ -358,7 +358,7 @@ test.describe("Abnahme B — Abläufe mit Schreibwirkung (einmal je Lauf)", () =
     } else testInfo.annotations.push({ type: "abnahme-b", description: "B10: kein vollständiger Stempel im Vormonat — Korrekturschritt nicht ausführbar" });
 
     await page.reload({ waitUntil: "load" });
-    await page.waitForSelector(".m-tabs, .kopfleiste", { timeout: 30000 });
+    await page.waitForSelector(".m-tabs, .kopfleiste, .tc-kopf", { timeout: 30000 });
     await geheZu(page, "Monatsplan");
     await page.getByRole("group", { name: "Zeitraum wechseln" }).getByRole("button", { name: "Zurück" }).first().click();
     await geheZu(page, "Abrechnungsdaten");

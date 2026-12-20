@@ -142,23 +142,34 @@ export function pruefeSchicht(lage) {
 
   /* Der leere String ist keine Null. `Number("")` ergibt 0, und damit
      hätte ein leer gelassenes Eingabefeld als „null Patienten, alles
-     eingehalten" gegolten — die gefährlichste Art, grün zu melden. */
-  if (patienten === null || patienten === undefined || patienten === ""
-      || !Number.isFinite(Number(patienten)))
+     eingehalten" gegolten — die gefährlichste Art, grün zu melden.
+     Booleans, Arrays, Leerstrings und negative Zahlen sind ebenfalls keine gültige Zahl. */
+  const istZahlWert = (x) => (typeof x === "number" || (typeof x === "string" && x.trim() !== ""))
+    && Number.isFinite(Number(x));
+  if (!istZahlWert(patienten) || Number(patienten) < 0)
     return { urteil: "grau", grund: "keinePatientenzahl", bereich: b, grenze: g,
       text: `${b.name}, ${schicht === "nacht" ? "Nachtschicht" : "Tagschicht"}: `
         + "Ohne die Zahl der Patientinnen und Patienten lässt sich die Untergrenze "
         + "nicht prüfen. Nicht bewertbar ist nicht dasselbe wie eingehalten." };
 
-  const pat = Number(patienten);
+  const personalWert = (x) => (x === undefined || x === null || x === "" ? 0
+    : istZahlWert(x) && Number(x) >= 0 ? Number(x) : null);
+  const fk = personalWert(fachkraefte);
+  const hk = personalWert(hilfskraefte);
+  if (fk === null || hk === null)
+    return { urteil: "grau", grund: "ungueltigePersonalzahl", bereich: b, grenze: g,
+      text: `${b.name}, ${schicht === "nacht" ? "Nachtschicht" : "Tagschicht"}: `
+        + "Ungültige Personalzahl. Nicht bewertbar ist nicht dasselbe wie eingehalten." };
+
+  const pat = Number(patienten) || 0;
   /* Aufgerundet: Ein halber Mensch steht nicht im Dienst. */
-  const noetig = Math.ceil(pat / g.patientenJeKraft);
-  const gesamt = fachkraefte + hilfskraefte;
+  const noetig = pat === 0 ? 0 : Math.ceil(pat / g.patientenJeKraft);
+  const gesamt = fk + hk;
 
   /* Der anrechenbare Hilfskraftanteil ist ein Anteil am Gesamtpersonal.
      Was darüber liegt, zählt für die Untergrenze nicht mit. */
-  const hilfskraefteAnrechenbar = Math.min(hilfskraefte, Math.floor(gesamt * g.hilfskraftAnteil));
-  const angerechnet = fachkraefte + hilfskraefteAnrechenbar;
+  const hilfskraefteAnrechenbar = Math.min(hk, Math.floor(gesamt * g.hilfskraftAnteil));
+  const angerechnet = fk + hilfskraefteAnrechenbar;
 
   const erfuellt = angerechnet >= noetig;
   const fehlend = Math.max(0, noetig - angerechnet);
@@ -166,18 +177,18 @@ export function pruefeSchicht(lage) {
   return {
     urteil: erfuellt ? "gruen" : "rot",
     bereich: b, grenze: g, schicht, datum,
-    patienten: pat, noetig, fachkraefte, hilfskraefte,
+    patienten: pat, noetig, fachkraefte: fk, hilfskraefte: hk,
     hilfskraefteAnrechenbar, angerechnet, fehlend,
     /* Was nicht angerechnet werden konnte — die häufigste Überraschung. */
-    hilfskraefteNichtAngerechnet: hilfskraefte - hilfskraefteAnrechenbar,
+    hilfskraefteNichtAngerechnet: hk - hilfskraefteAnrechenbar,
     text: erfuellt
       ? `${b.name}, ${schicht === "nacht" ? "Nachtschicht" : "Tagschicht"}: `
         + `${pat} Patienten, ${noetig} Pflegekräfte nötig, ${angerechnet} angerechnet.`
       : `${b.name}, ${schicht === "nacht" ? "Nachtschicht" : "Tagschicht"}: `
         + `${pat} Patienten verlangen ${noetig} Pflegekräfte, angerechnet sind ${angerechnet}. `
         + `Es fehlen ${fehlend}.`
-        + (hilfskraefte > hilfskraefteAnrechenbar
-          ? ` ${hilfskraefte - hilfskraefteAnrechenbar} Hilfskräfte konnten nicht angerechnet werden `
+        + (hk > hilfskraefteAnrechenbar
+          ? ` ${hk - hilfskraefteAnrechenbar} Hilfskräfte konnten nicht angerechnet werden `
             + `(höchstens ${Math.round(g.hilfskraftAnteil * 100)} Prozent).`
           : ""),
     quelle: `${g.paragraf}, ${g.fassung}`,
@@ -188,8 +199,10 @@ export function pruefeSchicht(lage) {
 export function monatslage(pruefungen) {
   const aus = { gruen: 0, rot: 0, grau: 0, gesamt: 0, rote: [] };
   for (const p of pruefungen || []) {
+    if (!p || typeof p !== "object") continue;
     aus.gesamt++;
-    aus[p.urteil] = (aus[p.urteil] || 0) + 1;
+    if (p.urteil === "gruen" || p.urteil === "rot" || p.urteil === "grau") aus[p.urteil]++;
+    else aus.grau++;
     if (p.urteil === "rot") aus.rote.push(p);
   }
   aus.quote = aus.gesamt ? Math.round(((aus.gruen) / aus.gesamt) * 100) : null;

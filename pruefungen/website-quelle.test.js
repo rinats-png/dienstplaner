@@ -87,12 +87,12 @@ describe("website-quelle: Dateien", () => {
     for (const f of alle) expect(statSync(join(WEB, f)).size, f).toBeLessThan(5 * 1024 * 1024);
   });
 
-  it("DIST-SHA256 ist gueltig: 30 Dateien (Crystal 1.5 CR15-A: 5 Marken-SVGs, optik.css, optik.js, Geist, 16 Seiten), sortiert, LF, keine Pfade nach draussen", () => {
+  it("DIST-SHA256 ist gueltig: 36 Dateien (Crystal 1.5 CR-03-WEB-FIX: 5 Marken-SVGs, horizont.svg, 4 PNG-Icons/OG, manifest, optik.css, optik.js, Geist, 16 Seiten), sortiert, LF, keine Pfade nach draussen", () => {
     const roh = readFileSync(LISTE, "utf8");
     expect(roh.includes("\r")).toBe(false);
     const m = liste();
     const namen = Object.keys(m);
-    expect(namen.length).toBe(30);
+    expect(namen.length).toBe(36);
     expect(namen).toEqual([...namen].sort((a, b) => (a < b ? -1 : a > b ? 1 : 0)));
     for (const n of namen) expect(n.startsWith("/") || n.includes("..")).toBe(false);
   });
@@ -655,7 +655,7 @@ describe("website-quelle CP-717-C2: keine unbelegten kommerziellen Zusagen", () 
       ["Rein lesender Prüfzugang auf\n        Pläne und Modulprotokoll.", "Rein lesender Prüfzugang auf Pläne und Modulprotokoll. Kostenfrei, in jedem Tarif."],
       ["Exportierte Pläne liegen als Datei vor und bleiben ohne Verbindung lesbar.", "Der Kalender-Feed und exportierte Pläne funktionieren unabhängig von der Anwendung."],
       ["Der Tarif richtet sich nach Standorten, aktiven Beschäftigten und", "Beschäftigte, Sub-Planer und Betriebsrat sind unbegrenzt und kostenfrei. Den Preis bestimmen:"],
-      ["Bezahlt wird, wer plant — es zählen Planer-Zugänge und Standorte. ", "Der vollständige Export ist Teil jedes Tarifs. "],
+      ['"Planer-Zugängen — ohne zusätzliche Standortpauschalen innerhalb der "', '"Der vollständige Export ist Teil jedes Tarifs. "'],
       /* Ohne Entwurfshinweis fallen die unveränderten AGB-Klauseln (§ 3, § 4, § 9) wieder auf. */
       ['<p class="muster" id="entwurf"><strong>Vertragsentwurf.</strong>', '<p class="muster" id="entwurf"><strong>Fassung.</strong>'],
       /* Review #729 B-1: der Satz im Preisrechner (assets/site.js) wird ebenso geprüft. */

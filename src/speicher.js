@@ -2491,7 +2491,7 @@ export async function pushEinschalten(personId) {
   if (erlaubnis !== "granted") throw new Error("Du hast Mitteilungen abgelehnt. "
     + "Das lässt sich in den Browsereinstellungen wieder ändern.");
 
-  const reg = await navigator.serviceWorker.register("/sw.js");
+  const reg = await navigator.serviceWorker.register("/sw.js", { updateViaCache: "none" });
   await navigator.serviceWorker.ready;
   const vorhanden = await reg.pushManager.getSubscription();
   const anmeldung = vorhanden || await reg.pushManager.subscribe({
@@ -2545,10 +2545,50 @@ export async function pushAusschalten() {
    fragt nichts ab und zeigt nichts an; er sorgt nur dafür, dass die
    Anwendung startet und der letzte Stand lesbar bleibt.
    -------------------------------------------------------------------------- */
+export const SW_UPDATE_EREIGNIS = "centric:sw-update";
+const SW_UPDATE_ABSTAND_MS = 60 * 60 * 1000;
+let swUpdateUeberwacht = false;
+let swLetztePruefung = 0;
+
+function swUpdateMelden(waiting) {
+  if (typeof window === "undefined" || typeof CustomEvent === "undefined") return;
+  try { window.dispatchEvent(new CustomEvent(SW_UPDATE_EREIGNIS, { detail: { waiting: waiting || null } })); }
+  catch { /* ohne Event-Ziel ignorieren */ }
+}
+
+function swUpdateUeberwachen(reg) {
+  if (!reg || swUpdateUeberwacht) return;
+  swUpdateUeberwacht = true;
+  swLetztePruefung = Date.now();
+  try {
+    if (reg.waiting && navigator.serviceWorker.controller) swUpdateMelden(reg.waiting);
+    if (typeof reg.addEventListener === "function") {
+      reg.addEventListener("updatefound", () => {
+        const neu = reg.installing;
+        if (!neu || typeof neu.addEventListener !== "function") return;
+        neu.addEventListener("statechange", () => {
+          if (neu.state === "installed" && navigator.serviceWorker.controller)
+            swUpdateMelden(reg.waiting || neu);
+        });
+      });
+    }
+    if (typeof document !== "undefined" && typeof document.addEventListener === "function") {
+      document.addEventListener("visibilitychange", () => {
+        if (document.visibilityState !== "visible") return;
+        const jetzt = Date.now();
+        if (jetzt - swLetztePruefung < SW_UPDATE_ABSTAND_MS) return;
+        swLetztePruefung = jetzt;
+        if (typeof reg.update === "function") reg.update().catch(() => {});
+      });
+    }
+  } catch { /* Updates dürfen die App nie stören */ }
+}
+
 export async function offlineEinrichten() {
   if (typeof navigator === "undefined" || !("serviceWorker" in navigator)) return false;
   try {
-    await navigator.serviceWorker.register("/sw.js");
+    const reg = await navigator.serviceWorker.register("/sw.js", { updateViaCache: "none" });
+    swUpdateUeberwachen(reg);
     pushGeraetAuffrischen().catch(() => {});   // E-9/M1: Merker für das synchrone Abmelden
     return true;
   } catch { return false; }
@@ -3096,7 +3136,7 @@ export async function betreiberPushEinschalten(vapid) {
   if (!vapid) throw new Error("Push ist auf dem Server noch nicht eingerichtet.");
   if (await Notification.requestPermission() !== "granted")
     throw new Error("Du hast Mitteilungen abgelehnt. Das lässt sich in den Browsereinstellungen wieder ändern.");
-  await navigator.serviceWorker.register("/sw.js");
+  await navigator.serviceWorker.register("/sw.js", { updateViaCache: "none" });
   const reg = await navigator.serviceWorker.ready;
   const anmeldung = await reg.pushManager.getSubscription()
     || await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: b64(vapid) });

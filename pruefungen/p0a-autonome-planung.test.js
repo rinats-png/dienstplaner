@@ -12,7 +12,12 @@ import {
   planerAutoLauf,
   planerAutoSweep,
   planerAutoStatusAbrufen,
+  planerAutoUebernehmen,
 } from "../server/lib/planer-auto.mjs";
+import { _pruefhaken as planerAktionHaken, rueckgaengigAusfuehren } from "../server/lib/planer-aktion.mjs";
+import { _pruefhaken as entwurfszielHaken } from "../server/lib/planer-entwurfsziel.mjs";
+import { aufgeloesterMonat, entwurfZellenHash, planInhaltHash } from "../server/lib/entwurfsmodell.mjs";
+import { RUECKGAENGIG_FELD } from "../server/lib/planer-rueckgaengig.mjs";
 import { bestandLesenStreng, bestandSchreiben } from "../server/lib/bestand.mjs";
 
 function memoryStore() {
@@ -276,7 +281,9 @@ describe("P0-A HTTP-Sonde — /api/planer-auto-status und /api/planer-auto-auslo
       const { default: datenHandler } = await import("../server/funktionen/daten.mjs");
       const { sitzungAnlegen } = await import("../server/lib/sitzungen.mjs");
       const store = getStore({ name: "centric", consistency: "strong" });
-      await bestandSchreiben(store, "p0a-http-raum", { version: 9, mandanten: [basisBetrieb({ modus: "automatisch" })] }, { durch: "Pruefung" });
+      const mHttp = { ...basisBetrieb({ modus: "automatisch" }), bundesland: "NW" };
+      mHttp.einstellungen.planFreigabePflicht = true;
+      await bestandSchreiben(store, "p0a-http-raum", { version: 9, mandanten: [mHttp] }, { durch: "Pruefung" });
 
       const maSitzung = await sitzungAnlegen({ bestand: "p0a-http-raum", name: "MA", rolle: "mitarbeiter", person: "p1", betrieb: 0, mandantId: "b1" }, 3600 * 1000);
       const plSitzung = await sitzungAnlegen({ bestand: "p0a-http-raum", name: "PL", rolle: "planer", person: "p1", betrieb: 0, mandantId: "b1" }, 3600 * 1000);
@@ -304,11 +311,289 @@ describe("P0-A HTTP-Sonde — /api/planer-auto-status und /api/planer-auto-auslo
       const ausloesenJson = await rPlAusloesen.json();
       expect(ausloesenJson.ok).toBe(true);
       expect(ausloesenJson.zustand).toBe("wartet_debounce");
+
+      /* FB1-10: Auto-Entwurf erzeugen und vollständigen HTTP-Übernahmeweg prüfen */
+      const autoState = await store.get(AUTO_STATE_KEY, { type: "json" });
+      const autoKey = Object.keys(autoState.aufgaben)[0];
+      const laufHttp = await planerAutoLauf(store, { jetzt: new Date(autoState.aufgaben[autoKey].faelligAb), direkt: true });
+      expect(laufHttp.ergebnisse[0].status).toBe("entwurf_bereit");
+
+      const statusVorher = await (await datenHandler(new Request("http://localhost:3000/api/planer-auto-status?ym=2027-02", { method: "GET", headers: plHdr }), {})).json();
+      expect(statusVorher.entwurf.uebernommen).toBe(false);
+      expect(statusVorher.entwurf.aktuell).toBe(true);
+      expect(statusVorher.entwurfZiel).toBe("plan");
+      const { aufgabeId, basis, entwurfHash, gesetzt } = statusVorher.entwurf;
+      expect(gesetzt.length).toBeGreaterThan(0);
+
+      // Mitarbeiter und Demo erhalten 403
+      const rMaUebern = await datenHandler(new Request("http://localhost:3000/api/planer-auto-uebernehmen", {
+        method: "POST",
+        headers: { ...maHdr, "content-type": "application/json" },
+        body: JSON.stringify({ ym: "2027-02", aufgabeId, basis, entwurfHash, bestaetigt: true }),
+      }), {});
+      expect(rMaUebern.status).toBe(403);
+
+      const demoSitzung = await sitzungAnlegen({ bestand: "p0a-http-raum", name: "DEMO", rolle: "leitung", person: "p1", betrieb: 0, mandantId: "b1", demo: true }, 3600 * 1000);
+      const rDemoUebern = await datenHandler(new Request("http://localhost:3000/api/planer-auto-uebernehmen", {
+        method: "POST",
+        headers: { host: "localhost:3000", origin: "http://localhost:3000", authorization: `Bearer ${demoSitzung.token}`, "content-type": "application/json" },
+        body: JSON.stringify({ ym: "2027-02", aufgabeId, basis, entwurfHash, bestaetigt: true }),
+      }), {});
+      expect(rDemoUebern.status).toBe(403);
+
+      // CSRF / fremde Herkunft -> 403
+      const rCsrf = await datenHandler(new Request("http://localhost:3000/api/planer-auto-uebernehmen", {
+        method: "POST",
+        headers: { ...plHdr, origin: "https://boese.example", "content-type": "application/json" },
+        body: JSON.stringify({ ym: "2027-02", aufgabeId, basis, entwurfHash, bestaetigt: true }),
+      }), {});
+      expect(rCsrf.status).toBe(403);
+
+      // Unbekannte Felder im Rumpf -> 400
+      const rFremdfeld = await datenHandler(new Request("http://localhost:3000/api/planer-auto-uebernehmen", {
+        method: "POST",
+        headers: { ...plHdr, "content-type": "application/json" },
+        body: JSON.stringify({ ym: "2027-02", aufgabeId, basis, entwurfHash, bestaetigt: false, gesetzt: [] }),
+      }), {});
+      expect(rFremdfeld.status).toBe(400);
+
+      // Ohne bestaetigt: true -> nur Prüfung, nichts geschrieben
+      const rDry = await datenHandler(new Request("http://localhost:3000/api/planer-auto-uebernehmen", {
+        method: "POST",
+        headers: { ...plHdr, "content-type": "application/json" },
+        body: JSON.stringify({ ym: "2027-02", aufgabeId, basis, entwurfHash, bestaetigt: false }),
+      }), {});
+      expect(rDry.status).toBe(200);
+      const dryJson = await rDry.json();
+      expect(dryJson).toMatchObject({ ok: true, geprueft: true, geschrieben: false, aufgabeId, basis, anzahl: gesetzt.length });
+      expect(Object.keys((await bestandLesenStreng(store, "p0a-http-raum")).bestand.mandanten[0].abweichungen)).toHaveLength(0);
+
+      // Optimistic Lock: veraltete Basis -> 409
+      const rAltBasis = await datenHandler(new Request("http://localhost:3000/api/planer-auto-uebernehmen", {
+        method: "POST",
+        headers: { ...plHdr, "content-type": "application/json" },
+        body: JSON.stringify({ ym: "2027-02", aufgabeId, basis: `sha256:${"0".repeat(64)}`, entwurfHash, bestaetigt: true }),
+      }), {});
+      expect(rAltBasis.status).toBe(409);
+      expect((await rAltBasis.json()).code).toBe("seit-vorschlag-geaendert");
+
+      // Zwei parallele Bestätigungen -> genau eine Übernahme, die zweite 409
+      const reqBestaetigen = () => datenHandler(new Request("http://localhost:3000/api/planer-auto-uebernehmen", {
+        method: "POST",
+        headers: { ...plHdr, "content-type": "application/json" },
+        body: JSON.stringify({ ym: "2027-02", aufgabeId, basis, entwurfHash, bestaetigt: true }),
+      }), {});
+      const [r1, r2] = await Promise.all([reqBestaetigen(), reqBestaetigen()]);
+      const statusCodes = [r1.status, r2.status].sort((a, b) => a - b);
+      expect(statusCodes).toEqual([200, 409]);
+      const okJson = await (r1.status === 200 ? r1 : r2).json();
+      expect(okJson.geschrieben).toBe(true);
+      expect(okJson.anzahl).toBe(gesetzt.length);
+      expect(okJson.uebernahme).toMatch(/^pu-[0-9a-f]{32}$/);
+
+      const nachUebern = (await bestandLesenStreng(store, "p0a-http-raum")).bestand.mandanten[0];
+      expect(Object.keys(nachUebern.abweichungen).length).toBe(gesetzt.length);
+      expect(nachUebern[RUECKGAENGIG_FELD]).toHaveLength(1);
+      expect(nachUebern[RUECKGAENGIG_FELD][0].id).toBe(okJson.uebernahme);
+
+      const statusNachher = await (await datenHandler(new Request("http://localhost:3000/api/planer-auto-status?ym=2027-02", { method: "GET", headers: plHdr }), {})).json();
+      expect(statusNachher.entwurf.uebernommen).toBe(true);
+      expect(statusNachher.aufgabe.zustand).toBe("uebernommen");
+      expect(statusNachher.entwurf.uebernahmeId).toBe(okJson.uebernahme);
+
+      // Rückgängig-Kompatibilität über bestehenden Server-Endpunkt prüfen
+      const rueckDry = await rueckgaengigAusfuehren({
+        store,
+        sitzung: { bestand: "p0a-http-raum", betrieb: 0, mandantId: "b1", rolle: "planer", person: "p1", demo: false },
+        rumpf: { uebernahme: okJson.uebernahme, bestaetigt: false },
+        jetzt: new Date("2026-12-20T10:10:00.000Z"),
+      });
+      expect(rueckDry.status).toBe(200);
+      expect(rueckDry.daten.geprueft).toBe(true);
     } finally {
       if (vorherDaten === undefined) delete process.env.CENTRIC_DATEN; else process.env.CENTRIC_DATEN = vorherDaten;
       if (vorherAblage === undefined) delete process.env.CENTRIC_ABLAGE; else process.env.CENTRIC_ABLAGE = vorherAblage;
       if (vorherPfeffer === undefined) delete process.env.CENTRIC_PFEFFER; else process.env.CENTRIC_PFEFFER = vorherPfeffer;
       await rm(wurzel, { recursive: true, force: true });
+    }
+  });
+});
+
+describe("FB1-10 — Mandantenisolation, Optimistic Lock, Schalter & Entwurfsmodell", () => {
+  const jetzt = new Date("2026-12-20T10:00:00.000Z");
+
+  async function setupEntwurf(opt = {}) {
+    const store = memoryStore();
+    const m = { ...basisBetrieb({ modus: "automatisch", personenAnzahl: 4, bedarfProTag: 1, ...opt }), bundesland: "NW" };
+    m.einstellungen.planFreigabePflicht = true;
+    await bestandSchreiben(store, "raum-fb110", { version: 9, mandanten: [m] }, { durch: "Pruefung" });
+    await planerAutoVormerken(store, { raum: "raum-fb110", mandantId: "b1", monate: ["2027-02"], jetztMs: jetzt.getTime(), debounceMs: 0 });
+    const lauf = await planerAutoLauf(store, { jetzt, direkt: true });
+    const sitzung = { bestand: "raum-fb110", betrieb: 0, mandantId: "b1", rolle: "leitung", person: "p1", demo: false };
+    const st = await planerAutoStatusAbrufen({ store, sitzung, ym: "2027-02", jetzt });
+    return { store, sitzung, entwurf: st.daten.entwurf, lauf };
+  }
+
+  it("trennt Mandanten und Räume strikt (fremder Betrieb/Raum -> 404)", async () => {
+    const { store, entwurf } = await setupEntwurf();
+    const m2 = { ...basisBetrieb({ modus: "automatisch" }), id: "b2" };
+    const akt = await bestandLesenStreng(store, "raum-fb110");
+    await bestandSchreiben(store, "raum-fb110", { ...akt.bestand, mandanten: [...akt.bestand.mandanten, m2] }, { erwarteterStand: akt.stand, durch: "Pruefung" });
+
+    const rFremdMandant = await planerAutoUebernehmen({
+      store,
+      sitzung: { bestand: "raum-fb110", betrieb: 1, mandantId: "b2", rolle: "leitung", person: "p1", demo: false },
+      rumpf: { ym: "2027-02", aufgabeId: entwurf.aufgabeId, basis: entwurf.basis, bestaetigt: true },
+      jetzt,
+    });
+    expect(rFremdMandant.status).toBe(404);
+    expect(rFremdMandant.daten.code).toBe("entwurf-unbekannt");
+
+    const rFremdRaum = await planerAutoUebernehmen({
+      store,
+      sitzung: { bestand: "raum-anders", betrieb: 0, mandantId: "b1", rolle: "leitung", person: "p1", demo: false },
+      rumpf: { ym: "2027-02", aufgabeId: entwurf.aufgabeId, basis: entwurf.basis, bestaetigt: true },
+      jetzt,
+    });
+    expect(rFremdRaum.status).toBe(404);
+  });
+
+  it("erkennt Konflikt bei gleichzeitiger Änderung (409 konflikt) und hält entwurf.uebernommen auf false", async () => {
+    const { store, sitzung, entwurf } = await setupEntwurf();
+    planerAktionHaken.vorSchreiben = async () => {
+      const a = await bestandLesenStreng(store, "raum-fb110");
+      const mNeu = { ...a.bestand.mandanten[0], name: "Gleichzeitig geändert" };
+      await bestandSchreiben(store, "raum-fb110", { ...a.bestand, mandanten: [mNeu] }, { erwarteterStand: a.stand, durch: "Kollision" });
+    };
+    try {
+      const r = await planerAutoUebernehmen({
+        store,
+        sitzung,
+        rumpf: { ym: "2027-02", aufgabeId: entwurf.aufgabeId, basis: entwurf.basis, bestaetigt: true },
+        jetzt,
+      });
+      expect(r.status).toBe(409);
+      expect(r.daten.code).toBe("konflikt");
+      const stNach = await planerAutoStatusAbrufen({ store, sitzung, ym: "2027-02", jetzt });
+      expect(stNach.daten.entwurf.uebernommen).toBe(false);
+    } finally {
+      planerAktionHaken.vorSchreiben = null;
+    }
+  });
+
+  it("blockiert Übernahme bei geändertem Plan, fehlender planFreigabe, Pause und Moduswechsel", async () => {
+    const { store, sitzung, entwurf } = await setupEntwurf();
+    const basisRumpf = { ym: "2027-02", aufgabeId: entwurf.aufgabeId, basis: entwurf.basis, bestaetigt: true };
+
+    // 1. Pause aktiv
+    const a1 = await bestandLesenStreng(store, "raum-fb110");
+    const mPause = structuredClone(a1.bestand.mandanten[0]);
+    mPause.einstellungen.kiSteuerung.pause.aktiv = true;
+    await bestandSchreiben(store, "raum-fb110", { ...a1.bestand, mandanten: [mPause] }, { erwarteterStand: a1.stand, durch: "T" });
+    expect((await planerAutoUebernehmen({ store, sitzung, rumpf: basisRumpf, jetzt })).daten.code).toBe("planer-pausiert");
+
+    // 2. Modus auf knopfdruck
+    const a2 = await bestandLesenStreng(store, "raum-fb110");
+    const mKnopf = structuredClone(a2.bestand.mandanten[0]);
+    mKnopf.einstellungen.kiSteuerung.pause.aktiv = false;
+    mKnopf.einstellungen.kiSteuerung.planerModus.modus = "knopfdruck";
+    await bestandSchreiben(store, "raum-fb110", { ...a2.bestand, mandanten: [mKnopf] }, { erwarteterStand: a2.stand, durch: "T" });
+    expect((await planerAutoUebernehmen({ store, sitzung, rumpf: basisRumpf, jetzt })).daten.code).toBe("nicht-automatisch");
+
+    // 3. planFreigabePflicht aus -> plan-sichtbar
+    const a3 = await bestandLesenStreng(store, "raum-fb110");
+    const mOhneFrei = structuredClone(a3.bestand.mandanten[0]);
+    mOhneFrei.einstellungen.kiSteuerung.planerModus.modus = "automatisch";
+    mOhneFrei.einstellungen.planFreigabePflicht = false;
+    await bestandSchreiben(store, "raum-fb110", { ...a3.bestand, mandanten: [mOhneFrei] }, { erwarteterStand: a3.stand, durch: "T" });
+    expect((await planerAutoUebernehmen({ store, sitzung, rumpf: basisRumpf, jetzt })).daten.code).toBe("plan-sichtbar");
+
+    // 4. Nachträgliche Änderung in abweichungen -> aktuell: false & seit-vorschlag-geaendert
+    const a4 = await bestandLesenStreng(store, "raum-fb110");
+    const mGeaendert = structuredClone(a4.bestand.mandanten[0]);
+    mGeaendert.einstellungen.planFreigabePflicht = true;
+    mGeaendert.abweichungen["p1|2027-02-01"] = "F";
+    await bestandSchreiben(store, "raum-fb110", { ...a4.bestand, mandanten: [mGeaendert] }, { erwarteterStand: a4.stand, durch: "T" });
+    expect((await planerAutoStatusAbrufen({ store, sitzung, ym: "2027-02", jetzt })).daten.entwurf.aktuell).toBe(false);
+    expect((await planerAutoUebernehmen({ store, sitzung, rumpf: basisRumpf, jetzt })).daten.code).toBe("seit-vorschlag-geaendert");
+  });
+
+  it("übernimmt einen ehrlichen Teilplan ohne ausgeschlossene Person (p4)", async () => {
+    const { store, sitzung, entwurf, lauf } = await setupEntwurf({ mitLueckePerson: true, personenAnzahl: 4, bedarfProTag: 1 });
+    expect(lauf.ergebnisse[0].status).toBe("teilplan_bereit");
+    expect(entwurf.teilplan).toBe(true);
+    expect(entwurf.gesetzt.some((g) => g.personId === "p4")).toBe(false);
+
+    const r = await planerAutoUebernehmen({
+      store,
+      sitzung,
+      rumpf: { ym: "2027-02", aufgabeId: entwurf.aufgabeId, basis: entwurf.basis, bestaetigt: true },
+      jetzt,
+    });
+    expect(r.status).toBe(200);
+    expect(r.daten.geschrieben).toBe(true);
+    const mNach = (await bestandLesenStreng(store, "raum-fb110")).bestand.mandanten[0];
+    expect(Object.keys(mNach.abweichungen).some((k) => k.startsWith("p4|"))).toBe(false);
+    expect(Object.keys(mNach.abweichungen).length).toBe(entwurf.gesetzt.length);
+  });
+
+  it("schreibt im Entwurfsmodell ausschließlich in entwurfAbweichungen und prüft entwurfHash", async () => {
+    entwurfszielHaken.an = true;
+    try {
+      const store = memoryStore();
+      const m = { ...basisBetrieb({ modus: "automatisch", personenAnzahl: 4, bedarfProTag: 1 }), bundesland: "NW" };
+      m.einstellungen.planFreigabePflicht = true;
+      m.einstellungen.entwurfsmodell = { aktiv: true, aktiviertAm: "2026-12-01T08:00:00.000Z" };
+      const inhalt = planInhaltHash(aufgeloesterMonat(m, "2027-02"));
+      m.veroeffentlichung = {
+        "2027-02": {
+          version: 1,
+          inhalt,
+          am: "2026-12-01T09:00:00.000Z",
+          von: "p1",
+          art: "veroeffentlichung",
+          verlauf: [{ version: 1, art: "veroeffentlichung", am: "2026-12-01T09:00:00.000Z", von: "p1", inhalt, geaendert: 0 }],
+        },
+      };
+      m.freigaben = { "2027-02": { am: "2026-12-01T09:00:00.000Z", durch: "p1" } };
+      m.entwurfAbweichungen = {};
+      m.entwuerfe = { "2027-02": { status: "offen", basisVersion: 1, entwurf: entwurfZellenHash(m, "2027-02"), geaendertAm: "2026-12-01T09:00:00.000Z", zurPruefung: null } };
+      await bestandSchreiben(store, "raum-entwurf", { version: 9, mandanten: [m] }, { durch: "Pruefung" });
+
+      await planerAutoVormerken(store, { raum: "raum-entwurf", mandantId: "b1", monate: ["2027-02"], jetztMs: jetzt.getTime(), debounceMs: 0 });
+      const lauf = await planerAutoLauf(store, { jetzt, direkt: true });
+      expect(lauf.ergebnisse[0].status).toBe("entwurf_bereit");
+
+      const sitzung = { bestand: "raum-entwurf", betrieb: 0, mandantId: "b1", rolle: "leitung", person: "p1", demo: false };
+      const st = await planerAutoStatusAbrufen({ store, sitzung, ym: "2027-02", jetzt });
+      expect(st.daten.entwurfZiel).toBe("entwurf");
+      expect(st.daten.entwurf.aktuell).toBe(true);
+      const { aufgabeId, basis, entwurfHash, gesetzt } = st.daten.entwurf;
+      expect(entwurfHash).toMatch(/^sha256:[0-9a-f]{64}$/);
+
+      // Falscher entwurfHash -> 409
+      const rFalsch = await planerAutoUebernehmen({
+        store,
+        sitzung,
+        rumpf: { ym: "2027-02", aufgabeId, basis, entwurfHash: `sha256:${"f".repeat(64)}`, bestaetigt: true },
+        jetzt,
+      });
+      expect(rFalsch.status).toBe(409);
+
+      const rOk = await planerAutoUebernehmen({
+        store,
+        sitzung,
+        rumpf: { ym: "2027-02", aufgabeId, basis, entwurfHash, bestaetigt: true },
+        jetzt,
+      });
+      expect(rOk.status).toBe(200);
+      expect(rOk.daten.ziel).toBe("entwurf");
+      const mNach = (await bestandLesenStreng(store, "raum-entwurf")).bestand.mandanten[0];
+      expect(Object.keys(mNach.abweichungen)).toHaveLength(0);
+      expect(Object.keys(mNach.entwurfAbweichungen).length).toBe(gesetzt.length);
+      expect(mNach[RUECKGAENGIG_FELD][0].ziel).toBe("entwurf");
+    } finally {
+      entwurfszielHaken.an = null;
     }
   });
 });

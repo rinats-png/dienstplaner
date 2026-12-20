@@ -93,7 +93,7 @@ describe("W11 / TEST M — Klinik (Bereitschaft, Geteilt, Funktionsdienst, Rotat
     expect(modulQualScore(m, { id: "p2" }, TAG, { id: "F" }, { qualGueltig: qualOk, heute: TAG }).punkte).toBeLessThan(0);
   });
 
-  it("Bereitschafts-Ruhezeitverstoß erzeugt blockierenden Befund in ersatzVorschlaege (P0-C)", () => {
+  it("Bereitschafts-Ruhezeitverstoß erzeugt bei verbindlich=true einen blockierenden Vorschlag-Befund (sonst nur Hinweis nach G4/G5)", () => {
     const g = branchenbestand({
       pakete: ["klinik"],
       branchenmodule: {
@@ -106,13 +106,27 @@ describe("W11 / TEST M — Klinik (Bereitschaft, Geteilt, Funktionsdienst, Rotat
     m.bereitschaftStufen = [{ id: "s1", name: "BD I", art: "bereitschaft", faktor: 0.7 }];
     m.bereitschaft = {
       [`${p.id}|2026-12-06`]: {
-        stufeId: "s1",
+        stufe: "s1",
         beginn: "16:00",
         ende: "06:00",
         inanspruchnahmen: [{ von: "23:00", bis: "02:00" }],
       },
     };
-    const res = ersatzVorschlaege(m, TAG, m.dienstarten[0].id);
+    const resHinweis = ersatzVorschlaege(m, TAG, m.dienstarten[0].id);
+    const pHinweis = resHinweis.find((x) => x.person.id === p.id);
+    expect(pHinweis).toBeDefined();
+    expect(pHinweis.moeglich).toBe(true);
+
+    const mVerbindlich = {
+      ...m,
+      einstellungen: {
+        ...m.einstellungen,
+        branchenmodule: {
+          bereitschaftsdienst: modulCfg(true, { verbindlich: true, parameter: { ruhezeitNachEinsatzStunden: 11 } }),
+        },
+      },
+    };
+    const res = ersatzVorschlaege(mVerbindlich, TAG, mVerbindlich.dienstarten[0].id);
     const p0 = res.find((x) => x.person.id === p.id);
     expect(p0).toBeDefined();
     expect(p0.moeglich).toBe(false);
@@ -153,6 +167,46 @@ describe("W11 / TEST M — Industrie (Anlagen, Maschinenqual, Kontimodelle) & P0
       ]);
       expect(r.ebenen.branchenmodule.posten.aktiv).toBe(true);
     }
+  });
+
+  it("branchenmodulAnalyse (FB3-04): zählt betriebsmittelId an Anlagen und nutzt wachbuch.kontrollIntervallMinuten (Vorgabe 0 = aus)", () => {
+    const mitbest = { grundlage: "BV Test", bestaetigtAm: EIN, bestaetigtVon: "l1" };
+    const baue = (parameter) => {
+      const m = branchenbestand({
+        pakete: ["sicherheit", "industrie"],
+        branchenmodule: {
+          wachbuch: modulCfg(true, { mitbestimmung: mitbest, ...(parameter ? { parameter } : {}) }),
+          anlagen: modulCfg(true),
+          maschinenqual: modulCfg(true),
+        },
+      }).mandanten[0];
+      m.objekte = [{ id: "ob1", name: "Objekt Nord", posten: [] }];
+      m.wachbuch = {
+        [`w1|${TAG}`]: { id: "w1", datum: TAG, uhrzeit: "08:00", objektId: "ob1", art: "kontrollgang", text: "Start" },
+        [`w2|${TAG}`]: { id: "w2", datum: TAG, uhrzeit: "08:45", objektId: "ob1", art: "kontrollgang", text: "Mitte" },
+        [`w3|${TAG}`]: { id: "w3", datum: TAG, uhrzeit: "10:15", objektId: "ob1", art: "kontrollgang", text: "Ende" },
+      };
+      m.betriebsmittel = [
+        { id: "an1", art: "anlage", name: "Presse 1" },
+        { id: "fz1", art: "fahrzeug", name: "Transporter 1" },
+      ];
+      m.kompetenzen = [
+        { id: "k1", art: "geraet", betriebsmittelId: "an1", befaehigtePerson: false, name: "Bedienung Presse 1" },
+        { id: "k2", art: "geraet", betriebsmittelId: "an1", befaehigtePerson: true, name: "Befähigte Person Presse 1" },
+        { id: "k3", art: "geraet", betriebsmittelId: "fz1", name: "Einweisung Transporter" },
+        { id: "k4", art: "taetigkeit", betriebsmittelId: "an1", name: "Altverweis" },
+        { id: "k5", art: "geraet", anlageId: "an1", name: "Falsches Feld" },
+      ];
+      return m;
+    };
+    const rStandard = schichtmodellAnalyse(baue(), { stichtag: TAG });
+    expect(rStandard.ok).toBe(true);
+    expect(rStandard.ebenen.branchenmodule.maschinenqual.kompetenzen).toBe(2);
+    expect(rStandard.ebenen.branchenmodule.wachbuch.kontrollgangLuecken).toBe(0);
+    expect(schichtmodellAnalyse(baue({ kontrollIntervallMinuten: 0 }), { stichtag: TAG }).ebenen.branchenmodule.wachbuch.kontrollgangLuecken).toBe(0);
+    expect(schichtmodellAnalyse(baue({ kontrollIntervallMinuten: 120 }), { stichtag: TAG }).ebenen.branchenmodule.wachbuch.kontrollgangLuecken).toBe(0);
+    expect(schichtmodellAnalyse(baue({ kontrollIntervallMinuten: 60 }), { stichtag: TAG }).ebenen.branchenmodule.wachbuch.kontrollgangLuecken).toBe(1);
+    expect(schichtmodellAnalyse(baue({ kontrollIntervallMinuten: 30 }), { stichtag: TAG }).ebenen.branchenmodule.wachbuch.kontrollgangLuecken).toBe(2);
   });
 
   it("branchenBefunde behält Standard hinweis bei verbindlich=false", () => {

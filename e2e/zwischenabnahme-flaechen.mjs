@@ -281,7 +281,7 @@ for (const vp of ZA_VIEWPORTS) {
         /* Wiederanmeldung nach Fehler klappt */
         await zugangEintragen(page.locator("input").first(), zugangscode("leitung"), { timeout: 30000 });
         await page.getByRole("button", { name: /anmelden/i }).first().click();
-        await page.waitForSelector(".m-tabs, .kopfleiste", { timeout: 30000 });
+        await page.waitForSelector(".m-tabs, .kopfleiste, .tc-kopf", { timeout: 30000 });
         aus.nachFehlerAngemeldet = true;
         mkdirSync(ERGEBNISSE, { recursive: true });
         const datei = path.join(ERGEBNISSE, `${vp.id}-${thema}-einstieg.json`);

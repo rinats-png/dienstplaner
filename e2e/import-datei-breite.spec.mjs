@@ -63,7 +63,7 @@ async function anmeldenBrowser(page, code) {
   await page.goto("/", { waitUntil: "load" });
   await page.locator("input").first().fill(code, { timeout: 30000 });
   await page.getByRole("button", { name: /anmelden/i }).first().click();
-  await page.waitForSelector(".m-tabs, .kopfleiste", { timeout: 30000 });
+  await page.waitForSelector(".m-tabs, .kopfleiste, .tc-kopf", { timeout: 30000 });
   await startbildAbwarten(page);
   await page.waitForLoadState("networkidle", { timeout: 15000 }).catch(() => {});
   for (const zu of ['[aria-label="Tour schließen"]', 'button:has-text("Später")', 'button:has-text("Tour überspringen")']) {
@@ -104,7 +104,7 @@ async function dateiDialog(page) {
     /* Nach „Fertig“ führt die Anwendung zur Startansicht zurück: neu laden (Navigation im Ausgangszustand), dann zu Personal. */
     if (!(await knopf.isVisible().catch(() => false))) {
       await page.reload({ waitUntil: "load" });
-      await page.waitForSelector(".m-tabs, .kopfleiste", { timeout: 30000 });
+      await page.waitForSelector(".m-tabs, .kopfleiste, .tc-kopf", { timeout: 30000 });
       await geheZu(page, "Personal");
     }
     await knopf.click();
@@ -551,7 +551,7 @@ test.describe.serial("Dateiimport im Browser: Breite der IMP-8-Fälle (1024x768)
     const E = m0.einheiten[0].name;
     const vorher = m0.personen.length;
     await page.reload({ waitUntil: "load" });
-    await page.waitForSelector(".m-tabs, .kopfleiste", { timeout: 30000 });
+    await page.waitForSelector(".m-tabs, .kopfleiste, .tc-kopf", { timeout: 30000 });
     const t1 = tag(-60);
     await geheZu(page, "Personal");
     const blatt = await dateiDialog(page);

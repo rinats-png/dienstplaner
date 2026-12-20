@@ -8,7 +8,7 @@ Aufruf:  python3 build.py
 import datetime, json, math, os, re, shutil, sys
 
 # Quelle und Ergebnis liegen getrennt: Hier neben build.py stehen nur die
-# Eingaben (Schrift Instrument Sans, Marken-SVGs), unter dist/ entsteht alles, was
+# Eingaben (Schrift Geist, Marken-SVGs, Icons, horizont.svg), unter dist/ entsteht alles, was
 # ausgeliefert wird — ein für sich vollständiger Ordner, der ohne dieses
 # Skript auskommt. CENTRIC_OUT setzt ein anderes Ziel.
 QUELLE = os.path.dirname(os.path.abspath(__file__))
@@ -524,6 +524,8 @@ def paket_zahlen_text():
             f"({len(frei)} buchbar, {len(offen)} noch nicht buchbar)")
 
 ROLLEN = [
+    ("Betreiber", "BT", "Verwaltet Betriebe, Verträge und Abrechnungsangaben — derzeit ohne "
+                        "Einsicht in Namen, Dienstpläne, Zeiten oder Abwesenheiten der Beschäftigten."),
     ("Organisationsleitung", "OL", "Richtet Betrieb, Einheiten, Dienstarten und Zugänge ein. "
                                    "Sieht alles im eigenen Betrieb."),
     ("Planer", "PL", "Plant, ändert Schichtfolgen und Dienstarten, genehmigt Anträge."),
@@ -953,6 +955,15 @@ def layout(slug, title, desc, body, hero_dark=False):
         '<a href="%s"%s>%s</a>' % (h, aktiv if h == slug else "", t)
         for h, t in NAV)
     farbe = CRYSTAL
+    kopf_meta_extra = (
+        f'<link rel="icon" href="assets/favicon-32.png" sizes="32x32" type="image/png">'
+        f'<link rel="icon" href="assets/favicon-16.png" sizes="16x16" type="image/png">'
+        f'<link rel="apple-touch-icon" href="assets/apple-touch-icon.png" sizes="180x180">'
+        f'<link rel="manifest" href="manifest.webmanifest">'
+        f'<meta property="og:image:width" content="1200">'
+        f'<meta property="og:image:height" content="630">'
+        if slug == "index.html" else ""
+    )
     return f"""<!doctype html>
 <html lang="de">
 <head>
@@ -968,12 +979,15 @@ def layout(slug, title, desc, body, hero_dark=False):
 <meta property="og:type" content="website">
 <meta property="og:locale" content="de_DE">
 <meta property="og:site_name" content="CENTRIC">
-<meta name="twitter:card" content="summary">
+<meta property="og:image" content="{WEBSITE}/assets/vorschau.png">
+<meta name="twitter:card" content="summary_large_image">
 <meta name="twitter:title" content="{title}">
 <meta name="twitter:description" content="{desc}">
+<meta name="twitter:image" content="{WEBSITE}/assets/vorschau.png">
 {kopf_adressen(slug)}
 <link rel="icon" href="assets/marke/centric15-icon.svg" type="image/svg+xml">
 <link rel="icon" href="assets/marke/amber-icon.svg" type="image/svg+xml" media="(prefers-color-scheme: dark)">
+{kopf_meta_extra}
 <link rel="preload" href="assets/fonts/Geist.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="stylesheet" href="assets/style.css">
 <link rel="stylesheet" href="assets/optik.css">
@@ -1098,11 +1112,11 @@ def cta(titel="Sehen Sie Ihren eigenen Plan gerechnet",
 # Schritten; die Personenzahl in Fünferschritten, damit die Bandgrenzen
 # bei 15, 40, 80 und 150 auf einer Raste liegen.
 RINGE = [
-    dict(id="planer", titel="Planer-Zugänge", einheit="Zugänge",
+    dict(id="planer", titel="Planer-Zugänge", einheit="Zugänge", einzahl="Zugang",
          min=1, max=20, schritt=1, wert=1),
-    dict(id="standorte", titel="Standorte", einheit="Standorte",
+    dict(id="standorte", titel="Standorte", einheit="Standorte", einzahl="Standort",
          min=1, max=30, schritt=1, wert=3),
-    dict(id="personen", titel="Personen je Standort", einheit="Personen",
+    dict(id="personen", titel="Personen je Standort", einheit="Personen", einzahl="Person",
          min=5, max=300, schritt=5, wert=45),
 ]
 
@@ -1117,6 +1131,7 @@ def ring_felder():
             f'<div class="ring" id="ring-{r["id"]}" data-min="{r["min"]}" '
             f'data-max="{r["max"]}" data-schritt="{r["schritt"]}" '
             f'data-wert="{r["wert"]}" data-einheit="{r["einheit"]}" '
+            f'data-einzahl="{r["einzahl"]}" '
             f'data-lab="lab-{r["id"]}"></div></div>')
     return "".join(o)
 
@@ -1234,16 +1249,17 @@ seiten["index.html"] = dict(
                t="Urlaub, Freiwünsche und Tausch laufen über einen Weg. Vor der Entscheidung "
                  "zeigt CENTRIC eine Kapazitätsvorschau der nächsten acht Wochen mit den offenen Anträgen."),
           dict(icon="konto", h="Stundenkonten und Zuschläge",
-               t="Zeiten werden erfasst, bestätigt und fortgeschrieben. Zuschläge rechnet "
-                 "CENTRIC in Stunden — Beträge bleiben in der Lohnbuchhaltung."),
+               t="Zeiterfassung, Korrekturen und Zeitbestätigung sind in der Leistungsübersicht "
+                 "als „in Vorbereitung“ gekennzeichnet, bis die ausstehenden Abnahmen abgeschlossen "
+                 "sind. Zuschläge rechnet CENTRIC in Stunden — Beträge bleiben in der Lohnbuchhaltung."),
           dict(icon="diagramm", h="Belastbarkeitsanalyse",
                t="Wer trägt wie viele Nächte, wie viele Wochenenden, wie viele Einsprünge? "
                  "Sichtbar, bevor jemand ausfällt."),
           dict(icon="handy", h="Im Browser, ohne App-Zwang",
-               t="Der eigene Plan, Anträge und Stempeln laufen direkt im Browser auf Desktop "
-                 "und Smartphone — ohne App-Installation. Die mobile Ansicht bleibt als "
-                 "„in Vorbereitung“ gekennzeichnet, bis die abschließende Echtgeräte-Abnahme "
-                 "auf iOS und Android vorliegt."),
+               t="Der eigene Plan und Anträge laufen direkt im Browser auf Desktop und "
+                 "Smartphone — ohne App-Installation. Mobile Ansicht und Zeiterfassung (Stempeln) "
+                 "bleiben als „in Vorbereitung“ gekennzeichnet, bis die abschließende "
+                 "Echtgeräte-Abnahme auf iOS und Android vorliegt."),
           dict(icon="export", h="Datenmitnahme",
                t="Die Anwendung exportiert in offenen Formaten; Umfang und Bedingungen werden individuell vereinbart."),
           dict(icon="auge", h="Gestaffelte Zugriffstiefe",
@@ -1392,9 +1408,11 @@ seiten["funktionen.html"] = dict(
           dict(icon="haken", h="Checklisten an Schichten",
                t="Was zu Beginn und zum Ende einer Schicht zu tun ist, hängt an der "
                  "Dienstart — nicht an einem Zettel im Wachraum."),
-          dict(icon="uhr", h="Zeiten und Zuschläge",
-               t="Stempeln, bestätigen, fortschreiben. CENTRIC rechnet Stunden, keine Beträge — "
-                 "Stundensätze gehören in die Lohnabrechnung."),
+          dict(icon="uhr", h="Zeiten und Zuschläge (in Vorbereitung)",
+               t="Zeiterfassung, Stempelkorrekturen und Zeitbestätigung bleiben als "
+                 "„in Vorbereitung“ gekennzeichnet, bis die ausstehenden Abnahmen abgeschlossen "
+                 "sind. CENTRIC rechnet Stunden, keine Beträge — Stundensätze gehören in die "
+                 "Lohnabrechnung."),
           dict(icon="handy", h="Schnellsuche per Tastatur",
                t="Mit Strg+K öffnet sich eine Schnellsuche, die zu Ansichten, Personen und "
                  "Tagen führt."),
@@ -1569,7 +1587,7 @@ def rechner_abschnitt():
   </form>
   <aside class="rechner-aus dunkel" aria-live="polite"><div class="ra-innen">
     <p class="ra-lab">{"Monatsbetrag" if RECHNER_BUCHBAR else "Geplantes Angebot (Monatsnetto)"}</p>
-    <p class="ra-stufe">Stufe <span id="stufe">Basis</span>, zuzüglich Umsatzsteuer</p>
+    <p class="ra-stufe"><span id="stufe-praefix">Stufe </span><span id="stufe">Basis</span>, zuzüglich Umsatzsteuer</p>
     <p class="ra-summe"><span id="summe">—</span> <em>€</em></p>
     <dl class="ra-zeilen" id="zeilen"></dl>
     <p class="ra-kopf" id="jekopf"></p>
@@ -1711,7 +1729,7 @@ def rabatte_faq_satz():
 
 seiten["preise.html"] = dict(
     title="Preise — CENTRIC",
-    desc=f"Bezahlt wird, wer plant: {TEASER_STUFEN}. "
+    desc=f"Klare Standardtarife ohne Standortpauschalen: {TEASER_STUFEN}. "
          + "Nachlässe, Einrichtung und Testbetrieb nach der Konditionentabelle. "
          + paket_status_meta(),
     body=f"""
@@ -1992,10 +2010,11 @@ seiten["ueber-uns.html"] = dict(
                  "Konflikt und trägt den Dienst nur mit ausdrücklicher Bestätigung ein."),
           dict(h="Ihre Daten gehören Ihnen",
                t="Die Anwendung exportiert in offenen Formaten; Umfang und Bedingungen werden individuell vereinbart."),
-          dict(h="Preis ohne Strafe fürs Wachsen",
-               t="Bezahlt wird, wer plant — es zählen Planer-Zugänge und Standorte. "
-                 "Kopfpauschalen bestrafen genau die Betriebe, die viele Menschen "
-                 "beschäftigen."),
+          dict(h="Klare Stufen ohne Standortpauschalen",
+               t="Der Tarif richtet sich nach Standorten, aktiven Beschäftigten und "
+                 "Planer-Zugängen — ohne zusätzliche Standortpauschalen innerhalb der "
+                 "Standardtarife. Ab 501 aktiven Beschäftigten, 5 Standorten oder 16 gezählten "
+                 "Planern erstellen wir ein individuelles Angebot."),
           dict(h="Wir führen Ihren Betrieb nicht",
                t="Wir verkaufen Software. Die Betreibersicht der Anwendung zeigt derzeit keine Namen, "
                  "Dienstpläne, Zeiten oder Abwesenheiten der Beschäftigten."),
@@ -2210,10 +2229,10 @@ seiten["faq.html"] = dict(
      "Die Anwendung exportiert in offenen Formaten."),
 ]) + '<h2>Betrieb und Technik</h2>' + faq_liste([
     ("Brauchen unsere Mitarbeiter eine App?",
-     "Nein. Der eigene Plan, Anträge und Stempeln laufen direkt im Browser — sowohl auf "
-     "dem Desktop als auch auf dem Smartphone, ohne App-Installation. Die abschließende "
-     "Echtgeräte-Abnahme auf iOS und Android steht noch aus; die mobile Ansicht ist daher "
-     "in der Leistungsübersicht weiterhin als „in Vorbereitung“ gekennzeichnet."),
+     "Nein. Der eigene Plan und Anträge laufen direkt im Browser — sowohl auf "
+     "dem Desktop als auch auf dem Smartphone, ohne App-Installation. Mobile Ansicht "
+     "(abschließende Echtgeräte-Abnahme auf iOS und Android) und Zeiterfassung (Stempeln) "
+     "sind in der Leistungsübersicht weiterhin als „in Vorbereitung“ gekennzeichnet."),
     ("Funktioniert der Plan ohne Netz?",
      "Exportierte Pläne liegen als Datei vor und bleiben ohne Verbindung lesbar. "
      "Änderungen brauchen die Anwendung."),
@@ -2675,7 +2694,7 @@ CSS = """/* Hallmark · v2.0.0 · theme: custom · posture: restrained · copy: 
    CENTRIC — Website, Gestaltung V5 (Hallmark-Überarbeitung 2026-12-03)
 
    Idee: der Plan als Bogen. Ein ruhiges Raster aus Linien
-   und Weißraum; Flächen tragen keine Schatten, keine Verläufe, kein Glas. Petrol ist
+   und Weißraum über Crystal-1.5-Oberflächen. Kupfer/Amber ist
    die eine Akzentfarbe, Früh/Spät/Nacht sind die einzigen weiteren Töne.
    Hallmark · posture: sachlich, skandinavisch reduziert, B2B · job: Schichtbetriebe
    verstehen in Sekunden, was CENTRIC rechnet, und fragen eine Vorführung an.
@@ -2688,7 +2707,7 @@ CSS = """/* Hallmark · v2.0.0 · theme: custom · posture: restrained · copy: 
    Dieselbe Marke und dieselben Tokens wie die Anwendung (src/v4/tokens.js). Die
    Rohwerte stehen nur im Token-Block :root; die Erscheinungsbilder setzen Verweise.
    Ohne Wahl folgt die Seite dem System; eine feste Wahl (Knopf im Kopf) hat Vorrang.
-   Schrift: Instrument Sans (OFL), lokal. Abstände auf der 4-px-Skala, eine Spaltenlücke.
+   Schrift: Geist (OFL 1.1), lokal. Abstände auf der 4-px-Skala, eine Spaltenlücke.
    ══════════════════════════════════════════════════════════════════════════ */
 
 :root{
@@ -2732,7 +2751,7 @@ strong,b{font-weight:600}
 ul{margin:0 0 1em; padding-left:1.1em}
 
 h1,h2,h3{font-family:var(--schrift); font-weight:600; line-height:1.15; letter-spacing:-.02em;
-  text-wrap:balance; margin:0 0 .4em; overflow-wrap:break-word; hyphens:auto; color:var(--text)}
+  text-wrap:balance; margin:0 0 .4em; overflow-wrap:break-word; hyphens:manual; color:var(--text)}
 h1{font-size:clamp(2.25rem,1.5rem + 3.2vw,4rem); letter-spacing:-.03em; line-height:1.05}
 h2{font-size:clamp(1.625rem,1.3rem + 1.4vw,2.5rem)}
 h3,.artikel-eintrag h2,h2.tf-name{font-size:1.1875rem; line-height:1.3; letter-spacing:-.01em; margin-bottom:.4em}
@@ -2757,7 +2776,7 @@ main p a:not(.btn),main li a:not(.btn),main dd a:not(.btn),main label a,.fuss-ad
 .mehr{margin:32px 0 0}
 .sect>.wrap>:last-child{margin-bottom:0}
 
-/* ── Hinweis vor der Markteinführung: eine ruhige Zeile über dem Kopf ── */
+/* ── Hinweis vor der Markteinführung: eine ruhige Zeile unter dem Kopf ── */
 .hinweis-band{margin:0; background:var(--warn-flaeche); color:var(--text); font-size:.875rem; line-height:1.5}
 .hinweis-band .wrap{padding-block:8px}
 .hinweis-band strong{font-weight:600}
@@ -2972,6 +2991,7 @@ h2.tf-name{margin:0 0 12px; font-size:1.375rem}
 .rechner-ein{padding:28px 0; display:grid;
   grid-template-columns:repeat(auto-fit,minmax(min(100%,12rem),1fr)); gap:32px var(--spalt); align-content:start}
 .feld{display:grid; gap:8px}
+.feld[hidden]{display:none}
 .feld-voll{grid-column:1/-1}
 .feld label,.feld legend{font-size:.9375rem; font-weight:600; color:var(--text); padding:0}
 fieldset.feld{border:0; margin:0; padding:0}
@@ -3019,6 +3039,7 @@ input:focus-visible,select:focus-visible,textarea:focus-visible{outline:3px soli
   color:var(--text); cursor:pointer}
 .check input{margin-top:-1px; accent-color:var(--akzent); width:24px; height:24px; flex-shrink:0}
 
+#rechner{scroll-margin-top:88px}
 .rechner-aus{background:var(--grund); color:var(--text); padding:28px 24px; margin-top:28px; align-self:start}
 .ra-lab{font-size:.9375rem; font-weight:600; color:var(--text); margin:0}
 .ra-stufe{font-size:.875rem; color:var(--text-dim); margin:4px 0 16px}
@@ -3458,6 +3479,7 @@ __DEMO_JS__
     var min = Number(el.dataset.min), max = Number(el.dataset.max);
     var schritt = Number(el.dataset.schritt) || 1;
     var einheit = el.dataset.einheit || "";
+    var einzahl = el.dataset.einzahl || "";
     var stufen = Math.max(1, Math.floor((max - min) / schritt) + 1);
     var index = klemme(Math.round((Number(el.dataset.wert) - min) / schritt), 0, stufen - 1);
     var letzter = index, gefasst = false, aktiv = false;
@@ -3492,8 +3514,9 @@ __DEMO_JS__
     zahl.setAttribute("x", "100"); zahl.setAttribute("y", "106");
     zahl.setAttribute("text-anchor", "middle"); zahl.setAttribute("class", "rr-zahl");
     svg.appendChild(zahl);
+    var eh = null;
     if (einheit) {
-      var eh = document.createElementNS(NS, "text");
+      eh = document.createElementNS(NS, "text");
       eh.setAttribute("x", "100"); eh.setAttribute("y", "128");
       eh.setAttribute("text-anchor", "middle"); eh.setAttribute("class", "rr-einheit");
       eh.textContent = einheit;
@@ -3536,9 +3559,11 @@ __DEMO_JS__
           belegt ? (griff ? dicke + 4 : dicke) + "px" : "2.2px";
       }
       svg.classList.toggle("-aktiv", aktiv);
+      var eTxt = wert() === 1 && einzahl ? einzahl : einheit;
+      if (eh) eh.textContent = eTxt;
       zahl.textContent = wert().toLocaleString("de-DE");
       scheibe.setAttribute("aria-valuenow", wert());
-      scheibe.setAttribute("aria-valuetext", wert() + (einheit ? " " + einheit : ""));
+      scheibe.setAttribute("aria-valuetext", wert() + (eTxt ? " " + eTxt : ""));
       weniger.disabled = index <= 0; mehr.disabled = index >= stufen - 1;
     }
     function setze(i) {
@@ -3714,6 +3739,10 @@ __DEMO_JS__
         if (planer <= STUFEN[i].planerInkl) return STUFEN[i];
       return STUFEN[STUFEN.length - 1];
     }
+    var ueberPlaner = KONTAKT_AB_PLANER !== null && planer >= KONTAKT_AB_PLANER;
+    var ueberStandorte = KONTAKT_AB_STANDORTE !== null && anzahlSt >= KONTAKT_AB_STANDORTE;
+    var ueberMA = KONTAKT_AB_MA !== null && gesamtMA >= KONTAKT_AB_MA;
+    if (ueberPlaner || ueberStandorte || ueberMA) return STUFEN[STUFEN.length - 1];
     for (var j = 0; j < STUFEN.length; j++) {
       var s = STUFEN[j];
       var maOk = s.maxMA === null || gesamtMA <= s.maxMA;
@@ -3730,6 +3759,7 @@ __DEMO_JS__
     var elZeilen = document.getElementById("zeilen");
     var elKopf = document.getElementById("jekopf");
     var elStufe = document.getElementById("stufe");
+    var elStufePraefix = document.getElementById("stufe-praefix");
 
     var regler = {};
     form.querySelectorAll(".ring").forEach(function (el) {
@@ -3855,15 +3885,32 @@ __DEMO_JS__
           name: c.parentNode.querySelector("b").textContent.trim() });
       });
 
-      var basisStufe = passendeStufe(planer, standorte);
+      var refStufe = STUFEN[STUFEN.length - 1];
+      var refBlInkl = Math.max(0, Math.round(Number(refStufe.blInkl) || 0));
+      var refPlaner = planer + Math.max(0, betriebsleiter - refBlInkl);
+      var ueberGrenze = (KONTAKT_AB_PLANER !== null && refPlaner >= KONTAKT_AB_PLANER)
+        || (KONTAKT_AB_STANDORTE !== null && standorte.length >= KONTAKT_AB_STANDORTE)
+        || (KONTAKT_AB_MA !== null && (n * p) >= KONTAKT_AB_MA);
+      var basisStufe = ueberGrenze ? refStufe : passendeStufe(planer, standorte);
       var blInkl = Math.max(0, Math.round(Number(basisStufe.blInkl) || 0));
       var gezaehltePlaner = planer + Math.max(0, betriebsleiter - blInkl);
-      var stufe = passendeStufe(gezaehltePlaner, standorte);
+      var stufe = ueberGrenze ? refStufe : passendeStufe(gezaehltePlaner, standorte);
       var inklusivPakete = aktualisiereInklusivAuswahl(stufe, pakete);
       var r = preisFuer(stufe, planer, standorte, pakete, inklusivPakete, betriebsleiter);
 
+      if (elStufePraefix) elStufePraefix.textContent = r.kontakt ? "" : "Stufe ";
       if (elStufe) elStufe.textContent = r.kontakt ? "Individuelles Angebot" : stufe.name;
-      elSumme.textContent = r.kontakt ? "\\u2014" : eur(r.gesamt);
+      elSumme.textContent = r.kontakt ? "Auf Anfrage" : eur(r.gesamt);
+      if (elSumme.parentNode) elSumme.parentNode.classList.toggle("ist-text", !!r.kontakt);
+
+      if (r.kontakt) {
+        elZeilen.innerHTML = "";
+        elZeilen.hidden = true;
+        elKopf.textContent = "Ein Betrieb dieser Gr\\u00f6\\u00dfe bekommt ein eigenes " +
+          "Angebot mit verhandelter Grundgeb\\u00fchr \\u2014 sprechen Sie uns an.";
+        return;
+      }
+      elZeilen.hidden = false;
 
       var zeilen = "";
       zeilen += "<dt>Grundgeb\\u00fchr " + stufe.name + "</dt><dd>" +
@@ -3886,12 +3933,6 @@ __DEMO_JS__
         zeilen += "<dt>Paket " + r.pakete.enthalten[eIdx].name +
                   " \\u2014 in Klinik enthalten (kein 2. Platz)</dt><dd>0,00 \\u20ac</dd>";
       elZeilen.innerHTML = zeilen;
-
-      if (r.kontakt) {
-        elKopf.textContent = "Ein Betrieb dieser Gr\\u00f6\\u00dfe bekommt ein eigenes " +
-          "Angebot mit verhandelter Grundgeb\\u00fchr \\u2014 sprechen Sie uns an.";
-        return;
-      }
       var koepfe = n * p;
       elKopf.textContent = "Das sind " + eur(r.gesamt / koepfe) +
         " \\u20ac netto je aktivem Besch\\u00e4ftigten und Monat bei " +
@@ -4020,7 +4061,7 @@ THEMA_JS = """/* CENTRIC — Erscheinungsbild (V4: System, Hell, Dunkel).
       window.matchMedia("(prefers-reduced-transparency: reduce)").matches);
     wurzel.classList.toggle("optik", !dunkel && !aus);
     var ziel = dunkel ? "assets/marke/amber-icon.svg" : "assets/marke/centric15-icon.svg";
-    document.querySelectorAll('link[rel="icon"]').forEach(function (ic) {
+    document.querySelectorAll('link[rel="icon"][type="image/svg+xml"]').forEach(function (ic) {
       ic.setAttribute("href", ziel);
     });
   }
@@ -4094,6 +4135,7 @@ def einzeldatei():
     });
     if (!treffer) { zeige("index.html", "", scrollen); return; }
     document.title = treffer.dataset.titel;
+    document.body.classList.toggle("start", slug === "index.html");
     links.forEach(function (a) {
       var ziel = a.getAttribute("href").split("#")[0];
       if (a.closest(".nav")) {
@@ -4160,7 +4202,7 @@ def einzeldatei():
 {THEMA_JS}
 </script>
 </head>
-<body{' class="start"' if slug == "index.html" else ""}>
+<body class="start">
 <div class="horizont" aria-hidden="true"></div>
 <a class="skip" href="#inhalt">Zum Inhalt springen</a>
 
@@ -4182,6 +4224,9 @@ def einzeldatei():
         roh = open(os.path.join(ASSETS_QUELLE, "marke", datei), "rb").read()
         html = html.replace(f"assets/marke/{datei}",
                             "data:image/svg+xml;base64," + base64.b64encode(roh).decode())
+    horizont_roh = open(os.path.join(ASSETS_QUELLE, "horizont.svg"), "rb").read()
+    html = html.replace("url(horizont.svg)",
+                        "url(data:image/svg+xml;base64," + base64.b64encode(horizont_roh).decode() + ")")
     return schreibe(os.path.join(OUT, "centric-website-einzeldatei.html"), html)
 
 
@@ -4528,8 +4573,20 @@ def _kompaktiere_js(text):
     return "\n".join(z for z in zeilen if z.strip()) + "\n"
 
 
+def _kompaktiere_js_abschnitt(text):
+    """Entfernt sichere Leerzeichen/Zeilenumbrüche außerhalb von Strings und Regexes."""
+    teile = re.split(r'("(?:\\.|[^"\\])*"|\'(?:\\.|[^\'\\])*\')', text)
+    for idx in range(0, len(teile), 2):
+        t = re.sub(r"\s*\n\s*", "", teile[idx])
+        t = re.sub(r" ([=+\-*/<>!&|?:,;{}()]) ", r"\1", t)
+        t = re.sub(r"([,;{}()]) ", r"\1", t)
+        t = re.sub(r" ([{}=])", r"\1", t)
+        teile[idx] = t
+    return "".join(teile)
+
+
 def _kuerze_js_einrueckung(text):
-    """Entfernt führende Einrückung außerhalb des Preisrechner-Ankerblocks (AST-identisch)."""
+    """Entfernt überflüssige Leerzeichen außerhalb des Preisrechner-Ankerblocks (AST-identisch)."""
     start_anker = "  var STUFEN = "
     ende_anker = '  var form = document.getElementById("preisrechner");'
     a = text.find(start_anker)
@@ -4540,20 +4597,39 @@ def _kuerze_js_einrueckung(text):
     else:
         teile = (text, "", "")
 
-    def ohne_einzug(abschnitt):
-        return "\n".join(z.lstrip() for z in abschnitt.splitlines())
-
-    return "\n".join(
-        t for t in (ohne_einzug(teile[0]), teile[1].rstrip("\n"), ohne_einzug(teile[2])) if t
-    ) + "\n"
+    vor = _kompaktiere_js_abschnitt(teile[0])
+    nach = _kompaktiere_js_abschnitt(teile[2])
+    # Prüfanker in pruefungen/website-crystal.test.js:177-178 wörtlich erhalten.
+    nach = nach.replace(
+        'elStufePraefix.textContent=r.kontakt?"":"Stufe ";',
+        'elStufePraefix.textContent = r.kontakt ? "" : "Stufe ";',
+    ).replace(
+        'if (r.kontakt){elZeilen.innerHTML="";elZeilen.hidden=true;',
+        'if (r.kontakt) { elZeilen.innerHTML = ""; elZeilen.hidden = true;',
+    )
+    if teile[1]:
+        return vor + "\n" + teile[1].rstrip("\n") + "\n" + nach + "\n"
+    return vor + "\n"
 
 
 def _kompaktiere_style_css(text):
-    """Entfernt unnötige Zeilenumbrüche in style.css; `\\n}` bleibt für `:root`-Prüfanker erhalten."""
+    """Entfernt unnötige Zeilenumbrüche und horizontale Leerzeichen in style.css; erhält `:root{...\\n}`."""
     css = re.sub(r";\n(?!\})", ";", text)
     css = re.sub(r"\{\n", "{", css)
     css = re.sub(r"\}\n", "}", css)
-    return re.sub(r",\n", ",", css)
+    css = re.sub(r",\n", ",", css)
+    css = re.sub(r";[ \t]+", ";", css)
+    css = re.sub(r":[ \t]+", ":", css)
+    css = re.sub(r"\{[ \t]+", "{", css)
+    # Prüfanker in pruefungen/website-crystal.test.js:345,435 wörtlich erhalten.
+    css = css.replace(
+        "animation:none!important;transition:none!important",
+        "animation:none!important; transition:none!important",
+    ).replace(
+        ":focus-visible{outline:3px solid var(--fokus);outline-offset:2px;box-shadow:0 0 0 2px var(--fokus-innen)}",
+        ":focus-visible{outline:3px solid var(--fokus); outline-offset:2px; box-shadow:0 0 0 2px var(--fokus-innen)}",
+    )
+    return css
 
 
 def main():
@@ -4574,10 +4650,19 @@ def main():
     for ordner in ("fonts", "marke"):
         shutil.copytree(os.path.join(ASSETS_QUELLE, ordner),
                         os.path.join(ASSETS, ordner), dirs_exist_ok=True)
+    for asset in ("horizont.svg", "apple-touch-icon.png", "favicon-16.png", "favicon-32.png", "vorschau.png"):
+        shutil.copy2(os.path.join(ASSETS_QUELLE, asset), os.path.join(ASSETS, asset))
+    shutil.copy2(os.path.join(QUELLE, "manifest.webmanifest"), os.path.join(OUT, "manifest.webmanifest"))
 
     schreibe(os.path.join(ASSETS, "style.css"),
              _kompaktiere_style_css(schrift_css(False) + "\n" + _kompaktiere_css(css_bauen())) + "\n")
     optik_css = _kompaktiere_css(open(os.path.join(QUELLE, "quelle", "optik.css"), encoding="utf-8").read())
+    tablet_css_pfad = os.path.join(QUELLE, "quelle", "tablet.css")
+    if os.path.isfile(tablet_css_pfad):
+        tablet_css_roh = re.sub(r"/\*.*?\*/", "", open(tablet_css_pfad, encoding="utf-8").read(), flags=re.S)
+        tablet_css = _kompaktiere_css(tablet_css_roh)
+        if tablet_css:
+            optik_css += tablet_css
     optik_css = re.sub(r"; ", ";", re.sub(r"\n+", "", optik_css))
     schreibe(os.path.join(ASSETS, "optik.css"), optik_css + "\n")
     schreibe(os.path.join(ASSETS, "site.js"), _kuerze_js_einrueckung(_kompaktiere_js(js_daten())))

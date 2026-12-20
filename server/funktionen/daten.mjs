@@ -174,7 +174,7 @@ import { vomStempel } from "../lib/pruefstand.mjs";
 import { bereichsprotokollArchivieren, bereichsprotokollArchivierbar, ARCHIV_ENTFERNEN_FREIGEGEBEN, ARCHIV_ENTFERNEN_GESPERRT,
   bereichsArchivBeantragen, bereichsArchivBestaetigen, bereichsArchivZurueckziehen, ARCHIV_VIER_AUGEN_PFLICHT } from "../lib/modul-bereichsplan.mjs";
 import { planerAktion, planerAktionErlaubt, rueckgaengigListeAusgeben } from "../lib/planer-aktion.mjs";
-import { planerAutoStatusAbrufen, planerAutoAusloesen, planerAutoNachSpeichern } from "../lib/planer-auto.mjs";
+import { planerAutoStatusAbrufen, planerAutoAusloesen, planerAutoUebernehmen, planerAutoNachSpeichern } from "../lib/planer-auto.mjs";
 import { probelaufAusgeben, hinweiseAusgeben } from "../lib/auswertung-aktion.mjs";
 import { ENTWURFSMODELL_AN } from "../lib/entwurfsmodell.mjs";
 import { veroeffentlichenAktion } from "../lib/plan-veroeffentlichen.mjs";
@@ -2431,8 +2431,9 @@ async function behandeln(req, context, ctx) {
 
     /* S-4 (server/lib/loeschbuch.mjs, Schalter CENTRIC_LOESCHBUCH): Ein Raum wird erst ausgeliefert, wenn alle
        dokumentierten Löschungen auf ihn angewandt sind. Buch fehlt, beschädigt, fremd, gekürzt oder Widerrufbücher nicht
-       prüfbar: 503, nie ein stilles Durchlassen. Aus: keine Wirkung. Abmelden bleibt immer möglich. */
-    if (!s.nurSicherung && s.bestand && loeschbuchAn() && !(pfad === "abmelden" && req.method === "POST")) {
+       prüfbar: 503, nie ein stilles Durchlassen. Gilt auch für Sicherungsschlüssel auf GET /api/vollausgabe (S24-09).
+       Aus: keine Wirkung. Abmelden bleibt immer möglich. */
+    if (s.bestand && loeschbuchAn() && !(pfad === "abmelden" && req.method === "POST")) {
       const fr = await raumFreigabe(store, s.bestand);
       if (!fr.frei) {
         await protokoll("loeschbuch", kennung(req, s), "abgewiesen", `Raum nicht freigegeben (${fr.grund})`, wer);
@@ -4833,8 +4834,13 @@ async function behandeln(req, context, ctx) {
             const danach = await bestandLesen(store, s.bestand);
             const mD = danach && danach.bestand ? eigenerMandant(danach.bestand, s) : null;
             if (mD) {
-              const spanne = Math.max(1, Math.min(14, Math.floor((Date.parse(`${x.fallK.bis}T00:00:00Z`) - Date.parse(`${x.fallK.von}T00:00:00Z`)) / 86_400_000) + 1));
-              const funde = erkenneUnterbesetzungen(mD, { heute: x.fallK.von, tage: spanne, ausloeser: "krankmeldung_endgueltig" });
+              const spanne = Math.max(1, Math.min(366, Math.floor((Date.parse(`${x.fallK.bis}T00:00:00Z`) - Date.parse(`${x.fallK.von}T00:00:00Z`)) / 86_400_000) + 1));
+              const funde = erkenneUnterbesetzungen(mD, {
+                heute: x.fallK.von,
+                tage: spanne,
+                ausloeser: "krankmeldung_endgueltig",
+                personId: x.fallK.personId,
+              });
               for (const fund of funde) {
                 await ketteStartenOderAktualisieren({
                   store,
@@ -7148,6 +7154,22 @@ async function behandeln(req, context, ctx) {
       const eAA = await planerAutoAusloesen({ store, sitzung: s, rumpf, jetzt: new Date() });
       await protokoll("schreiben", kAA, eAA.status < 400 ? "erfolg" : "abgewiesen", `Autonome Planung: ${eAA.daten.code || eAA.daten.zustand}`, wer);
       return antwort(eAA.daten, eAA.status);
+    }
+
+    if (pfad === "planer-auto-uebernehmen" && req.method === "POST") {
+      const kAU = kennung(req, s);
+      if (!planerAktionErlaubt(s)) {
+        await protokoll("schreiben", kAU, "abgewiesen", `Autonome Planung Uebernahme · Rolle ${s.rolle}`, wer);
+        return antwort({ ok: false, code: "keine-berechtigung", fehler: "keine-berechtigung" }, 403);
+      }
+      const bAU = await bremse("schreiben", kAU);
+      if (!bAU.frei) return zuVielAntwort(bAU.wartet);
+      const eAU = await planerAutoUebernehmen({ store, sitzung: s, rumpf, jetzt: new Date() });
+      const spurAU = eAU.status < 400
+        ? (eAU.daten.geschrieben ? `Autonome Planung übernommen: ${eAU.daten.anzahl} Einteilungen` : `Autonome Planung geprüft: ${eAU.daten.anzahl} Einteilungen`)
+        : `Autonome Planung Übernahme abgewiesen: ${eAU.daten.code || eAU.status}`;
+      await protokoll("schreiben", kAU, eAU.status < 400 ? "erfolg" : "abgewiesen", spurAU, wer);
+      return antwort(eAU.daten, eAU.status);
     }
 
     /* ------ Rückgängig-Liste der Planvorschlag-Übernahme (WP-I7 Stufe 3, nur lesen) ------

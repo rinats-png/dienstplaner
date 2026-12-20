@@ -111,8 +111,18 @@ export function aktionenBranchen(k) {
          Bei einer Prüfung ist das der Unterschied zwischen „war nie da" und
          „wurde entzogen". */
       speichereKompetenz: (k) => mUpd((m) => {
+        if (!k || typeof k !== "object") return m;
+        const liste = m.kompetenzen || [];
+        const id = k.id || uid("kp");
+        const vorher = liste.find((x) => x && x.id === id);
+        const hatBefaehigt = Object.prototype.hasOwnProperty.call(k, "befaehigtePerson");
+        const befaehigtRoh = hatBefaehigt ? k.befaehigtePerson : vorher && vorher.befaehigtePerson;
+        if (befaehigtRoh !== undefined && befaehigtRoh !== null && typeof befaehigtRoh !== "boolean") {
+          melde("Nicht gespeichert: „befähigte Person“ ist Ja oder Nein.");
+          return m;
+        }
         const rein = {
-          id: k.id || uid("kp"),
+          id,
           name: String(k.name || "").trim(),
           art: k.art || "taetigkeit",
           betriebsmittelId: k.art === "geraet" ? (k.betriebsmittelId || null) : null,
@@ -122,9 +132,9 @@ export function aktionenBranchen(k) {
           grundlage: String(k.grundlage || "").trim(),
           pflichtFuer: k.pflichtFuer || [],
           zugedacht: k.zugedacht || [],
+          ...(typeof befaehigtRoh === "boolean" ? { befaehigtePerson: befaehigtRoh } : {}),
         };
         if (!rein.name) return m;
-        const liste = m.kompetenzen || [];
         return { ...m, kompetenzen: liste.some((x) => x.id === rein.id)
           ? liste.map((x) => (x.id === rein.id ? rein : x)) : [...liste, rein] };
       }, "Kompetenz gespeichert"),

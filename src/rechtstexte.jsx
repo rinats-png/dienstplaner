@@ -76,6 +76,8 @@ export function oeffentlicherRechtstext(quelle) {
       aus.push(
         z
           .replace(/\s*Offene Rechtsfragen für die externe Prüfung stehen gesammelt in `docs\/legal\/RECHTSTEXTE-PRUEFPUNKTE\.md`\./g, "")
+          .replace(/\s*Den technischen Abgleich der Datenflüsse enthält `docs\/legal\/DATENFLUSSBERICHT\.md` \(Abschnitt „Abgleich 09\.12\.2026“\)\./g, "")
+          .replace(/,\s*`docs\/legal\/DATENFLUSSBERICHT\.md`/g, "")
           .replace(/,\s*siehe `PLATZHALTER\.md`/g, ""),
       );
     }
@@ -325,7 +327,7 @@ export function Rechtliches({ start = "impressum", eingebettet = false, flaeche 
               lineHeight: 1.4 }}>
             {t.titel}
             {!eingebettet && (
-              <span style={{ display: "block", fontSize: 11.5, color: C.dimmer,
+              <span style={{ display: "block", fontSize: 11.5, color: offen === t.id ? C.accentDeep : C.dimmer,
                 fontWeight: 400, marginTop: 2 }}>{t.kurz}</span>)}
           </button>))}
         <ZurueckgehaltenHinweis />

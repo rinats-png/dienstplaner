@@ -44,7 +44,8 @@ import { rechtsquelleTabelle, regelIdFuerBefund } from "../regelregister.js";
 import { darf, krankRolle } from "./berechtigung.js";
 import { jeStandort as aufstellungJeStandort } from "../standorte.js";
 import { mandantPaketkosten, monatsanfang, paketTag, paketPositionen, kannMerkmal } from "../paketlogik.js";
-import { monatspreis, nachlassProzentText } from "../preisgestaltung.js";
+import { gestaltung, monatspreis, nachlassProzentText } from "../preisgestaltung.js";
+import { rabattKurztextAusErgebnis } from "../../server/lib/rabatt-abrechnung.mjs";
 /** W9-Lohn 5 Nachtrag: Vermerk am Lohnexport, den die einzige freigabeberechtigte Person selbst bestätigt hat. */
 export const OHNE_ZWEITE_FREIGABE_TEXT = "ohne zweite Freigabe";
 import { monatAbgeschlossen, datevZeilenAbdruck, VORMONAT_KATEGORIEN as VORMONAT_KATEGORIEN_SERVER, monatText, datevReihenfolge, lohnexportVergleich, exportZeilenFuer, ZUSCHLAGSBASIS_HINWEIS } from "../../server/lib/monatsabschluss.mjs";
@@ -1102,7 +1103,7 @@ export function preis(db, m, ym = null) {
   const planerGesamt = planerEingabe.gezaehltePlaner;
 
   const standorte = (m.standorte || []).length ? m.standorte : [{ id: "s1", name: m.name }];
-  const standortPersonen = aufstellungJeStandort(m, heuteD).map((z) => z.personen);
+  const standortPersonen = aufstellungJeStandort(m, personenStichtag).map((z) => z.personen);
 
   /* Branchenpakete werden je Betrieb berechnet, nicht je Standort — und
      die in der Stufe enthaltenen sind frei. Abrechnungsgrund zählt erst für Zeiträume NACH seinem Datum: Stichtag = Beginn
@@ -1382,13 +1383,18 @@ export function rechnungPDF(rg) {
     T.push({ x: 170, y, text: p.betrag, size: 10, farbe: "#302721" });
     y += zeilenHoehe;
   }
-  const summenHoehe = 2 + 7 + (rg.rabattBetrag > 0 ? 4 : 3) * 6.5 + 1;
+  const hatRabattBetrag = Number(rg.rabattBetrag) > 0;
+  const summenHoehe = 2 + 7 + (hatRabattBetrag ? 5 : 3) * 6.5 + 1;
   if (y + summenHoehe > SEITE_INHALT_MAX_Y) neueSeite(false);
   y += 2; L.push({ x1: 20, y1: y, x2: 190, y2: y, farbe: "#d7cdc0" }); y += 7;
   const summe = (label, wert, bold, size, farbe = "#302721") => { T.push({ x: 118, y, text: label, size: size || 10, bold, farbe });
     T.push({ x: 170, y, text: wert, size: size || 10, bold, farbe }); y += 6.5; };
-  summe("Zwischensumme", eur(rg.netto));
-  if (rg.rabattBetrag > 0) summe(`Rabatt ${rg.rabattText}`, "−" + eur(rg.rabattBetrag));
+  const zwischensumme = hatRabattBetrag ? Math.round((Number(rg.netto) + Number(rg.rabattBetrag)) * 100) / 100 : rg.netto;
+  summe("Zwischensumme", eur(zwischensumme));
+  if (hatRabattBetrag) {
+    summe(rg.rabattText ? `Rabatt ${rg.rabattText}` : "Rabatt", "−" + eur(rg.rabattBetrag));
+    summe("Nettobetrag", eur(rg.netto));
+  }
   summe(`Umsatzsteuer ${rg.steuersatz} %`, eur(rg.steuer));
   y += 1; L.push({ x1: 118, y1: y - 4, x2: 190, y2: y - 4, farbe: "#8f412b", dicke: 0.9 });
   summe("Gesamtbetrag", eur(rg.brutto), true, 12, "#8f412b");
@@ -1442,8 +1448,8 @@ td{padding:5pt 0;border-bottom:1px solid #e3dbd0}
 <p style="margin:0"><b>${escHtml(rg.mandant)}</b><br><span style="font-size:10pt;color:#302721">${escHtml(rg.anschrift || "").replace(/\n/g, "<br>")}</span></p>
 <table><tr><th>Position</th><th class="r">Menge</th><th class="r">Einzel</th><th class="r">Betrag</th></tr>
 ${rg.positionen.map(z).join("")}</table>
-<table class="s" style="margin-top:12pt"><tr><td></td><td class="r" style="width:120pt">Zwischensumme</td><td class="r" style="width:90pt">${escHtml(eur(rg.netto))}</td></tr>
-${rg.rabattBetrag > 0 ? `<tr><td></td><td class="r">Rabatt ${escHtml(rg.rabattText)}</td><td class="r">−${escHtml(eur(rg.rabattBetrag))}</td></tr>` : ""}
+<table class="s" style="margin-top:12pt"><tr><td></td><td class="r" style="width:120pt">Zwischensumme</td><td class="r" style="width:90pt">${escHtml(eur(rg.rabattBetrag > 0 ? Math.round((Number(rg.netto) + Number(rg.rabattBetrag)) * 100) / 100 : rg.netto))}</td></tr>
+${rg.rabattBetrag > 0 ? `<tr><td></td><td class="r">${escHtml(rg.rabattText ? `Rabatt ${rg.rabattText}` : "Rabatt")}</td><td class="r">−${escHtml(eur(rg.rabattBetrag))}</td></tr><tr><td></td><td class="r">Nettobetrag</td><td class="r">${escHtml(eur(rg.netto))}</td></tr>` : ""}
 <tr><td></td><td class="r">Umsatzsteuer ${escHtml(rg.steuersatz)} %</td><td class="r">${escHtml(eur(rg.steuer))}</td></tr>
 <tr><td></td><td class="r"><b>Gesamtbetrag</b></td><td class="r"><b>${escHtml(eur(rg.brutto))}</b></td></tr></table>
 <p style="margin-top:20pt;font-size:10pt;color:#302721">Zahlbar ohne Abzug bis ${escHtml(fDatum(rg.faellig))}<br>
@@ -1477,20 +1483,28 @@ export function rechnungsIdHash(id) {
 }
 
 /** Stellt die Rechnungsdaten aus dem aktuellen Bestand zusammen. */
-export function baueRechnung(db, m, monatISO) {
+export function baueRechnung(db, m, monatISO, optionen = {}) {
   const p = preisAnteilig(db, m, monatISO);
   const nr = `${monatISO.replace("-", "")}-${rechnungsIdHash(m.id)}`;
   const positionen = [];
   const g = p.gestaltung || {};
+  const extRabatt = optionen && optionen.rabattErgebnis && typeof optionen.rabattErgebnis === "object"
+    && optionen.rabattErgebnis.rueckwirkendGesperrt !== true
+    && !g.frei && !g.ausgesetzt
+    ? optionen.rabattErgebnis
+    : null;
+  const sonderKonfig = g.herkunft === "sonderpreis" ? gestaltung(m).sonderpreis : null;
 
   if (g.herkunft === "sonderpreis") {
     /* Bei einer individuellen Vereinbarung ist die Aufschlüsselung
        irreführend: Sie summiert sich auf einen Betrag, der nicht in
        Rechnung gestellt wird. Stattdessen eine Zeile mit dem, was
        vereinbart wurde — und darunter, wofür sie gilt. */
-    const sonder = Math.round((g.netto - (g.festbetrag || 0)) * 100) / 100;
+    const sonderBasis = sonderKonfig && (extRabatt || g.rabatt > 0)
+      ? sonderKonfig.betrag
+      : Math.round((g.netto - (g.festbetrag || 0)) * 100) / 100;
     positionen.push({ text: g.text, menge: "monatlich",
-      einzel: eur(sonder), betrag: eur(Math.round(sonder * p.anteil * 100) / 100) });
+      einzel: eur(sonderBasis), betrag: eur(Math.round(sonderBasis * p.anteil * 100) / 100) });
     positionen.push({
       text: `Umfasst ${zahl(p.standorte)} ${p.standorte === 1 ? "Standort" : "Standorte"} `
         + `und ${zahl(p.personen)} ${p.personen === 1 ? "Person" : "Personen"}`,
@@ -1520,21 +1534,64 @@ export function baueRechnung(db, m, monatISO) {
     positionen.push(...paketPositionen(p, eur));
     /* Intelligence und Zusatzcredits (nur mit ausdrücklicher Zustimmung gebucht, nie rabattfähig): aus der Preisquelle. */
     positionen.push(...intelligencePositionen(p));
-    if (g.rabatt > 0)
+    if (!extRabatt && g.rabatt > 0)
       positionen.push({ text: { jahresvorauszahlung: "Jahresvorauszahlung", pilot: "Pilotrabatt" }[g.rabattArt] || "Vereinbarter Nachlass",
         menge: "", einzel: "", betrag: `−${nachlassProzentText(g.rabatt)}` });
+  }
+
+  let netto = p.gesamt;
+  let rabattBetrag = 0;
+  let rabattText = "";
+
+  if (extRabatt) {
+    /* Aktionspakete, die eine berechnete Paketzeile vollständig auf 0 € setzen,
+       werden direkt als freie Position markiert (kompatibel mit rechnungsausgang.mjs). */
+    const aktionsAbzugCent = new Map();
+    for (const a of Array.isArray(extRabatt.angewendet) ? extRabatt.angewendet : []) {
+      if (a && a.art === "aktionspaket" && a.paketId && Number(a.abzugEuro) > 0) {
+        aktionsAbzugCent.set(a.paketId, (aktionsAbzugCent.get(a.paketId) || 0) + Math.round(Number(a.abzugEuro) * 100));
+      }
+    }
+    let genulltAktionsCent = 0;
+    for (let i = 0; i < positionen.length; i++) {
+      const pos = positionen[i];
+      if (!pos || !pos.paketId || pos.frei === true || !aktionsAbzugCent.has(pos.paketId)) continue;
+      const reZeile = (Array.isArray(extRabatt.posten) ? extRabatt.posten : [])
+        .find((z) => z && z.art === "paket" && z.paketId === pos.paketId && !z.inklusiv && Number(z.endbetragEuro) === 0);
+      if (!reZeile) continue;
+      positionen[i] = { ...pos, text: `${pos.text} (Aktionspaket)`, einzel: eur(0), betrag: eur(0), frei: true };
+      genulltAktionsCent += aktionsAbzugCent.get(pos.paketId);
+    }
+    const rohNetto = Number(extRabatt.endsummeEuro);
+    netto = Number.isFinite(rohNetto) ? Math.max(0, Math.round(rohNetto * 100) / 100) : p.gesamt;
+    const rohRabattCent = Number.isFinite(Number(extRabatt.rabattBetragEuro))
+      ? Math.max(0, Math.round(Number(extRabatt.rabattBetragEuro) * 100))
+      : 0;
+    rabattBetrag = Math.max(0, rohRabattCent - genulltAktionsCent) / 100;
+    rabattText = rabattBetrag > 0 ? rabattKurztextAusErgebnis(extRabatt, 60) : "";
+  } else if (!g.frei && !g.ausgesetzt && g.rabatt > 0) {
+    if (g.herkunft === "sonderpreis" && sonderKonfig) {
+      const sonderPos = Math.round(sonderKonfig.betrag * p.anteil * 100) / 100;
+      const sonderRest = Math.round((g.netto - (g.festbetrag || 0)) * p.anteil * 100) / 100;
+      rabattBetrag = Math.max(0, Math.round((sonderPos - sonderRest) * 100) / 100);
+      rabattText = "Vereinbarter Nachlass";
+    } else {
+      const zwischen = Math.round(p.tarifwert * p.anteil * 100) / 100;
+      rabattBetrag = Math.max(0, Math.round((zwischen - netto) * 100) / 100);
+      rabattText = { jahresvorauszahlung: "Jahresvorauszahlung", pilot: "Pilotrabatt" }[g.rabattArt] || "Vereinbarter Nachlass";
+    }
   }
 
   if (p.anteil < 1)
     positionen.push({ text: `Anteilig ${p.tage} von ${p.gesamtTage} Tagen`, menge: "",
       einzel: "", betrag: "" });
 
-  const netto = p.gesamt;
-  const steuer = Math.round(netto * (db.betreiber || BETREIBER_LEER).steuersatz) / 100;
+  const steuersatz = (db.betreiber || BETREIBER_LEER).steuersatz;
+  const steuer = Math.round(netto * steuersatz) / 100;
   return { nummer: nr, datum: heute(), faellig: addDays(heute(), (db.betreiber || BETREIBER_LEER).zahlungsziel),
     zeitraum: `${MON[Number(monatISO.slice(5, 7)) - 1]} ${monatISO.slice(0, 4)}`, monat: monatISO,
     mandantId: m.id, mandant: m.name, anschrift: m.anschrift, betreiber: db.betreiber || BETREIBER_LEER,
-    positionen, netto, rabattBetrag: 0, rabattText: "", steuersatz: (db.betreiber || BETREIBER_LEER).steuersatz,
+    positionen, netto, rabattBetrag, rabattText, steuersatz,
     steuer, brutto: Math.round((netto + steuer) * 100) / 100,
     standorte: p.standorte, personen: p.personen, tarif: p.t.name };
 }

@@ -55,7 +55,7 @@ async function pruefungDezember(page) {
   for (let i = 0; i < 3 && !/Dezember 2026/.test((await h.textContent()) || ""); i++) await page.getByRole("button", { name: "Monat vor" }).click();
   await expect(h).toContainText("Dezember 2026");
 }
-const neuLaden = async (s) => { await s.reload({ waitUntil: "load" }); await s.waitForSelector(".m-tabs, .kopfleiste", { timeout: 30000 }); await s.waitForTimeout(1500); };
+const neuLaden = async (s) => { await s.reload({ waitUntil: "load" }); await s.waitForSelector(".m-tabs, .kopfleiste, .tc-kopf", { timeout: 30000 }); await s.waitForTimeout(1500); };
 
 const BRANCHEN = [
   { id: "sicherheit", name: "Sicherheit", module: ["Objektbezogene Posten", "Wachbuch", "Objektbericht"], typisch: "ruhezeit", ansicht: "Lenkzeiten", schalter: "Objektbezogene Posten", schalterId: "posten" },

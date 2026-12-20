@@ -15,7 +15,7 @@
      - unveränderliches Audit-Protokoll für Kunde & Betreiber ohne Geheimnisse
    ========================================================================== */
 
-import { describe, it, expect, beforeAll, afterAll, afterEach } from "vitest";
+import { describe, it, expect, beforeAll, afterAll, afterEach, vi } from "vitest";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
@@ -152,7 +152,7 @@ afterAll(async () => {
   if (zustand) await rm(zustand, { recursive: true, force: true });
 });
 
-async function tokenFuer({ raum, mandantId, personId, rolle, name }) {
+async function tokenFuer({ raum, mandantId, personId, rolle, name, zweifaktor = true, extra = {} }) {
   nr += 1;
   if (rolle !== "betreiber") {
     await K.kontoSchreiben(store, `w62-k-${nr}`, {
@@ -173,7 +173,8 @@ async function tokenFuer({ raum, mandantId, personId, rolle, name }) {
       betrieb: rolle === "betreiber" ? null : 0,
       mandantId: mandantId || null,
       einheit: null,
-      zweifaktor: true,
+      ...(zweifaktor ? { zweifaktor: true } : {}),
+      ...extra,
     },
     24 * 3600 * 1000
   );
@@ -1372,5 +1373,316 @@ describe("EXT-SEC-LOCK — Schutz von inhaberId, einrichtungsUebernahmen & einri
     expect(putBtRes.status).toBe(200);
     const nachBt = await B.bestandLesenStreng(store, raum);
     expect(nachBt.bestand.mandanten[0].einrichtungsUebernahmen).toEqual(origUebernahmen);
+  });
+});
+
+describe("FB5-01 & FB5-03 — Sonderflags, 2FA, Upload-Limit, Expiry-Race & PII-Bereinigung", () => {
+  it("FB5-01: weist Sonderflags (demo/nurSicherung/intelligence/platzhalter), unbekannte Rollen und fehlende 2FA unter Pflicht ab", async () => {
+    for (const [flag, erwartet] of [
+      ["demo", 403],
+      ["intelligence", 403],
+      ["platzhalter", 403],
+      ["nurSicherung", 401],
+    ]) {
+      const tBtFlag = await tokenFuer({ rolle: "betreiber", name: `BT ${flag}`, extra: { [flag]: true } });
+      const resBt = await anfrage("/api/einrichtungszugriff/liste", { token: tBtFlag });
+      expect(resBt.status, `betreiber mit ${flag}`).toBe(erwartet);
+    }
+
+    for (const flag of ["demo", "intelligence", "platzhalter"]) {
+      const tKdFlag = await tokenFuer({
+        raum: RAUM_A,
+        mandantId: "m-a",
+        personId: "lt-a",
+        rolle: "leitung",
+        name: `KD ${flag}`,
+        extra: { [flag]: true },
+      });
+      const resKd = await anfrage("/api/einrichtungszugriff/liste", { token: tKdFlag });
+      expect(resKd.status, `leitung mit ${flag}`).toBe(403);
+    }
+
+    const tUnbekannt = await tokenFuer({
+      raum: RAUM_A,
+      mandantId: "m-a",
+      personId: "lt-a",
+      rolle: "unbekannt",
+      name: "Unbekannt",
+    });
+    expect((await anfrage("/api/einrichtungszugriff/liste", { token: tUnbekannt })).status).toBe(403);
+
+    // Hochgestufte Leitungs-Sitzung (bei Anmeldung "mitarbeiter", im Bestand "leitung") ohne 2FA unter Pflicht
+    const prevRollenPflicht = process.env.CENTRIC_ROLLEN_ZWEIFAKTOR_PFLICHT;
+    const prevBtPflicht = process.env.CENTRIC_BETREIBER_ZWEIFAKTOR_PFLICHT;
+    try {
+      process.env.CENTRIC_ROLLEN_ZWEIFAKTOR_PFLICHT = "1";
+      const tHochgestuft = await tokenFuer({
+        raum: RAUM_A,
+        mandantId: "m-a",
+        personId: "lt-a",
+        rolle: "mitarbeiter",
+        name: "Hochgestuft Ohne 2FA",
+        zweifaktor: false,
+      });
+      const rHoch = await anfrage("/api/einrichtungszugriff/liste", { token: tHochgestuft });
+      expect(rHoch.status).toBe(401);
+      expect(rHoch.code).toBe("ZWEITER_FAKTOR");
+      expect(rHoch.zweifaktor).toBe("neu-anmelden");
+      // Sitzung wurde beendet
+      const rHochDanach = await anfrage("/api/einrichtungszugriff/liste", { token: tHochgestuft });
+      expect(rHochDanach.status).toBe(401);
+      expect(rHochDanach.code).toBe("NICHT_ANGEMELDET");
+
+      // Betreiber ohne 2FA unter Betreiber-Pflicht (bereits in sitzungLesen terminiert -> 401 NICHT_ANGEMELDET)
+      process.env.CENTRIC_BETREIBER_ZWEIFAKTOR_PFLICHT = "1";
+      const tBtOhne2fa = await tokenFuer({
+        rolle: "betreiber",
+        name: "BT Ohne 2FA",
+        zweifaktor: false,
+      });
+      const rBt = await anfrage("/api/einrichtungszugriff/liste", { token: tBtOhne2fa });
+      expect(rBt.status).toBe(401);
+      expect(rBt.code).toBe("NICHT_ANGEMELDET");
+      delete process.env.CENTRIC_BETREIBER_ZWEIFAKTOR_PFLICHT;
+      const rBtDanach = await anfrage("/api/einrichtungszugriff/liste", { token: tBtOhne2fa });
+      expect(rBtDanach.status).toBe(401);
+      expect(rBtDanach.code).toBe("NICHT_ANGEMELDET");
+    } finally {
+      if (prevRollenPflicht === undefined) delete process.env.CENTRIC_ROLLEN_ZWEIFAKTOR_PFLICHT;
+      else process.env.CENTRIC_ROLLEN_ZWEIFAKTOR_PFLICHT = prevRollenPflicht;
+      if (prevBtPflicht === undefined) delete process.env.CENTRIC_BETREIBER_ZWEIFAKTOR_PFLICHT;
+      else process.env.CENTRIC_BETREIBER_ZWEIFAKTOR_PFLICHT = prevBtPflicht;
+    }
+  });
+
+  it("FB5-03a: begrenzt /personal und /schichtplan über die zentrale Upload-Bremse (429 vor Body-Parsing)", async () => {
+    const schutz = await import("../server/lib/schutz.mjs");
+    const limit = schutz.GRENZEN["einrichtungszugriff-upload"].versuche;
+    expect(limit).toBe(20);
+
+    // Eigener Kennungs-Bucket über s.bestand (CENTRIC_QA_MODUS ist aus, also kein Raumzwang)
+    const tBetreiberRl = await tokenFuer({ raum: "raum-w62-rl", rolle: "betreiber", name: "BT RateLimit" });
+    const tKundeA = await tokenFuer({ raum: RAUM_A, mandantId: "m-a", personId: "lt-a", rolle: "leitung", name: "Clara Leitung" });
+
+    const anf = await anfrage("/api/einrichtungszugriff/anfragen", {
+      methode: "POST",
+      token: tBetreiberRl,
+      rumpf: { raum: RAUM_A, mandantId: "m-a", grund: "Upload-Rate-Limit-Test" },
+    });
+    expect(anf.status).toBe(201);
+    const id = anf.vorgang.id;
+    await anfrage("/api/einrichtungszugriff/entscheiden", {
+      methode: "POST",
+      token: tKundeA,
+      rumpf: { id, zustimmen: true },
+    });
+
+    for (let i = 1; i <= limit; i++) {
+      const r = await anfrage("/api/einrichtungszugriff/personal", {
+        methode: "POST",
+        token: tBetreiberRl,
+        rumpf: { id, format: "csv", inhalt: `personalnummer;vorname;nachname;einheit\nRL${i};Test;User;Wachdienst` },
+      });
+      expect(r.status, `Upload ${i}`).toBe(200);
+    }
+
+    // 21. Upload auf /personal -> 429 mit retry-after
+    nr += 1;
+    const res429 = await handler(
+      new Request(`http://${WIRT}/api/einrichtungszugriff/personal`, {
+        method: "POST",
+        headers: {
+          host: WIRT,
+          origin: `http://${WIRT}`,
+          "content-type": "application/json",
+          authorization: `Bearer ${tBetreiberRl}`,
+          "x-forwarded-for": `10.64.${Math.floor(nr / 250) % 250}.${nr % 250}`,
+        },
+        body: JSON.stringify({ id, format: "csv", inhalt: "a;b\n" + "x".repeat(EZ.MAX_UPLOAD_BYTES + 10) }),
+      }),
+      {}
+    );
+    expect(res429.status).toBe(429);
+    expect(Number(res429.headers.get("retry-after"))).toBeGreaterThan(0);
+
+    // /schichtplan teilt denselben Bucket -> ebenfalls 429
+    const rSchicht = await anfrage("/api/einrichtungszugriff/schichtplan", {
+      methode: "POST",
+      token: tBetreiberRl,
+      rumpf: { id, format: "json", inhalt: [{ personalnummer: "RL1", datum: "2027-05-03", dienst: "F" }] },
+    });
+    expect(rSchicht.status).toBe(429);
+  });
+
+  it("FB5-03b: verhindert doppelte zugriff_abgelaufen-Auditzeilen bei parallelen Anfragen (inkl. /liste)", async () => {
+    const tBetreiber = await tokenFuer({ rolle: "betreiber", name: "BT ExpiryRace" });
+    const tKundeA = await tokenFuer({ raum: RAUM_A, mandantId: "m-a", personId: "lt-a", rolle: "leitung", name: "Clara Leitung" });
+
+    const anf = await anfrage("/api/einrichtungszugriff/anfragen", {
+      methode: "POST",
+      token: tBetreiber,
+      rumpf: { raum: RAUM_A, mandantId: "m-a", grund: "Expiry-Race-Test" },
+    });
+    expect(anf.status).toBe(201);
+    const id = anf.vorgang.id;
+    await anfrage("/api/einrichtungszugriff/entscheiden", {
+      methode: "POST",
+      token: tKundeA,
+      rumpf: { id, zustimmen: true },
+    });
+
+    uhrMs = START_MS + EZ.MAX_DAUER_MS;
+    const [l1, l2, d1, p1] = await Promise.all([
+      anfrage("/api/einrichtungszugriff/liste", { token: tKundeA }),
+      anfrage("/api/einrichtungszugriff/liste", { token: tBetreiber }),
+      anfrage(`/api/einrichtungszugriff/detail?id=${id}`, { token: tKundeA }),
+      anfrage(`/api/einrichtungszugriff/preise?id=${id}`, { token: tBetreiber }),
+    ]);
+    expect(l1.status).toBe(200);
+    expect(l2.status).toBe(200);
+    expect(d1.status).toBe(200);
+    expect(d1.vorgang.status).toBe("abgelaufen");
+    expect(d1.vorgang.zugriffAktiv).toBe(false);
+    expect(p1.status).toBe(403);
+    expect(p1.code).toBe("ZUGRIFF_ABGELAUFEN");
+
+    const audit = await anfrage(`/api/einrichtungszugriff/audit?id=${id}`, { token: tKundeA });
+    const ablaufEintraege = audit.audit.filter((e) => e.aktion === "zugriff_abgelaufen");
+    expect(ablaufEintraege).toHaveLength(1);
+  });
+
+  it("FB5-03c: bereinigt Personal-/Plan-Entwürfe bei aktiviertem LOESCHWIRKUNG_FREIGEGEBEN real und idempotent", async () => {
+    const tBetreiber = await tokenFuer({ raum: "raum-w62-pii", rolle: "betreiber", name: "BT PII" });
+    const tKundeA = await tokenFuer({ raum: RAUM_A, mandantId: "m-a", personId: "lt-a", rolle: "leitung", name: "Clara Leitung" });
+
+    // Vorgang 1: 31 Tage alt, widerrufen mit echten Entwurfs-PII
+    const alt = await anfrage("/api/einrichtungszugriff/anfragen", {
+      methode: "POST",
+      token: tBetreiber,
+      rumpf: { raum: RAUM_A, mandantId: "m-a", grund: "PII-Alt-31d" },
+    });
+    const altId = alt.vorgang.id;
+    await anfrage("/api/einrichtungszugriff/entscheiden", { methode: "POST", token: tKundeA, rumpf: { id: altId, zustimmen: true } });
+    await anfrage("/api/einrichtungszugriff/personal", {
+      methode: "POST",
+      token: tBetreiber,
+      rumpf: {
+        id: altId,
+        format: "csv",
+        dateiname: "geheim-personal.csv",
+        inhalt: "personalnummer;vorname;nachname;email;einheit\nPNR-9988;Anna;Geheim;anna.geheim@alpha.example;Wachdienst",
+      },
+    });
+    await anfrage("/api/einrichtungszugriff/schichtplan", {
+      methode: "POST",
+      token: tBetreiber,
+      rumpf: {
+        id: altId,
+        format: "json",
+        dateiname: "geheim-plan.json",
+        inhalt: [{ personalnummer: "PNR-9988", datum: "2027-05-03", dienst: "N" }],
+      },
+    });
+    await anfrage("/api/einrichtungszugriff/widerrufen", {
+      methode: "POST",
+      token: tKundeA,
+      rumpf: { id: altId, grund: "Testwiderruf" },
+    });
+
+    // Vorgang 2: 29 Tage alt, darf nicht bereinigt werden
+    uhrMs = START_MS + 2 * 86400_000;
+    const jung = await anfrage("/api/einrichtungszugriff/anfragen", {
+      methode: "POST",
+      token: tBetreiber,
+      rumpf: { raum: RAUM_A, mandantId: "m-a", grund: "PII-Jung-29d" },
+    });
+    const jungId = jung.vorgang.id;
+    await anfrage("/api/einrichtungszugriff/entscheiden", { methode: "POST", token: tKundeA, rumpf: { id: jungId, zustimmen: true } });
+    await anfrage("/api/einrichtungszugriff/personal", {
+      methode: "POST",
+      token: tBetreiber,
+      rumpf: {
+        id: jungId,
+        format: "csv",
+        inhalt: "personalnummer;vorname;nachname;email;einheit\nPNR-9977;Jung;Bleibt;jung.bleibt@alpha.example;Wachdienst",
+      },
+    });
+    await anfrage("/api/einrichtungszugriff/widerrufen", {
+      methode: "POST",
+      token: tKundeA,
+      rumpf: { id: jungId, grund: "Jung" },
+    });
+
+    // Produktionskonstante bleibt zwingend false
+    const regelOrig = await import("../server/lib/regelregister.mjs");
+    expect(regelOrig.LOESCHWIRKUNG_FREIGEGEBEN).toBe(false);
+
+    // Nur im isolierten Modul-Reload mit LOESCHWIRKUNG_FREIGEGEBEN=true prüfen (kein Bypass-Parameter im Produktivcode)
+    let EZAktiv;
+    try {
+      vi.resetModules();
+      vi.doMock("../server/lib/regelregister.mjs", () => ({ LOESCHWIRKUNG_FREIGEGEBEN: true }));
+      EZAktiv = await import("../server/funktionen/einrichtungszugriff.mjs");
+    } finally {
+      vi.doUnmock("../server/lib/regelregister.mjs");
+    }
+
+    const pruefMs = START_MS + 31 * 86400_000;
+    const erg1 = await EZAktiv.einrichtungsAufbewahrungPruefen(store, { ms: pruefMs, fristTage: 30 });
+    expect(erg1.modus).toBe("aktiv");
+    expect(erg1.loeschwirkungFreigegeben).toBe(true);
+    expect(erg1.kandidaten).toContain(altId);
+    expect(erg1.kandidaten).not.toContain(jungId);
+    expect(erg1.geloescht).toBeGreaterThanOrEqual(1);
+
+    const altRoh = await store.get(`einrichtungszugriff:${altId}`, { type: "json" });
+    expect(altRoh.personal).toEqual([]);
+    expect(altRoh.schichtplan).toEqual([]);
+    expect(altRoh.rollenEntwurf).toEqual({});
+    expect(altRoh.konflikte).toEqual([]);
+    expect(altRoh.personalQuelle).toBeNull();
+    expect(altRoh.schichtplanQuelle).toBeNull();
+    expect(altRoh.ablehnungGrund).toBeNull();
+    expect(altRoh.preisVorschau).toBeNull();
+    expect(altRoh.beantragtVon).toBeNull();
+    expect(altRoh.entschiedenVon).toBeNull();
+    expect(altRoh.piiBereinigtAm).toBeTruthy();
+    const altText = JSON.stringify(altRoh);
+    expect(altText).not.toContain("anna.geheim@alpha.example");
+    expect(altText).not.toContain("PNR-9988");
+    expect(altText).not.toContain("geheim-personal.csv");
+    expect(altText).not.toContain("geheim-plan.json");
+
+    const jungRoh = await store.get(`einrichtungszugriff:${jungId}`, { type: "json" });
+    expect(JSON.stringify(jungRoh)).toContain("jung.bleibt@alpha.example");
+
+    // Idempotenz: zweiter Lauf bereinigt nichts mehr doppelt
+    const erg2 = await EZAktiv.einrichtungsAufbewahrungPruefen(store, { ms: pruefMs, fristTage: 30 });
+    expect(erg2.kandidaten).not.toContain(altId);
+    expect(erg2.geloescht).toBe(0);
+
+    const auditAlt = await anfrage(`/api/einrichtungszugriff/audit?id=${altId}`, { token: tKundeA });
+    expect(auditAlt.status).toBe(200);
+    expect(auditAlt.audit.filter((e) => e.aktion === "aufbewahrung_bereinigt")).toHaveLength(1);
+
+    // Bearbeiten und Übernehmen nach Bereinigung -> 409 ENTWURF_BEREINIGT
+    const detAlt = await anfrage(`/api/einrichtungszugriff/detail?id=${altId}`, { token: tKundeA });
+    expect(detAlt.status).toBe(200);
+    expect(detAlt.vorgang.personal).toEqual([]);
+    expect(detAlt.vorgang.preisVorschau).toBeNull();
+    const bearb = await anfrage("/api/einrichtungszugriff/bearbeiten", {
+      methode: "POST",
+      token: tKundeA,
+      rumpf: { id: altId, personalAenderungen: [] },
+    });
+    expect(bearb.status).toBe(409);
+    expect(bearb.code).toBe("ENTWURF_BEREINIGT");
+    const uebern = await anfrage("/api/einrichtungszugriff/uebernehmen", {
+      methode: "POST",
+      token: tKundeA,
+      rumpf: { id: altId, entwurfsHash: detAlt.vorgang.entwurfsHash, vorschauHash: detAlt.vorgang.vorschauHash },
+    });
+    expect(uebern.status).toBe(409);
+    expect(uebern.code).toBe("ENTWURF_BEREINIGT");
   });
 });

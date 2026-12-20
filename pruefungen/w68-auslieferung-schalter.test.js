@@ -129,4 +129,31 @@ describe("W68 Schalter der Auslieferung", () => {
     const m = t.match(new RegExp(`(?:^|\\s|-\\s*|ENV\\s+)${n}\\s*[:=]\\s*["']?([^"'\\s]*)`));
     expect(m && m[1]).toBe("true");
   });
+
+  it("RELEASE-SCHALTER.json enthält im Rohtext keine doppelten JSON-Schlüssel (inkl. Gegenprobe)", () => {
+    const doppelteJsonSchluessel = (roh) => {
+      const doppelt = [];
+      const stapel = [];
+      const tokens = roh.match(/"(?:\\.|[^"\\])*"|[{}\[\]:,]/g) || [];
+      for (let i = 0; i < tokens.length; i++) {
+        const t = tokens[i];
+        if (t === "{") stapel.push({ art: "obj", schluessel: new Set() });
+        else if (t === "[") stapel.push({ art: "arr" });
+        else if (t === "}" || t === "]") stapel.pop();
+        else if (t.startsWith('"') && tokens[i + 1] === ":") {
+          const top = stapel[stapel.length - 1];
+          if (top && top.art === "obj") {
+            const k = JSON.parse(t);
+            if (top.schluessel.has(k)) doppelt.push(k);
+            else top.schluessel.add(k);
+          }
+        }
+      }
+      return doppelt;
+    };
+    const roh = readFileSync(path.join(WURZEL, "docs/acc45/RELEASE-SCHALTER.json"), "utf8");
+    expect(doppelteJsonSchluessel(roh)).toEqual([]);
+    expect(doppelteJsonSchluessel('{"variablen":{"CENTRIC_LOESCHBUCH":{},"CENTRIC_LOESCHBUCH":{}}}')).toEqual(["CENTRIC_LOESCHBUCH"]);
+    expect(doppelteJsonSchluessel('{"a":{"klasse":"x"},"b":{"klasse":"y"}}')).toEqual([]);
+  });
 });

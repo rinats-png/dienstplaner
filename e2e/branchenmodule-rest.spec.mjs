@@ -89,7 +89,7 @@ test.describe("E1: Bedienwege der übrigen Branchenmodule (Testserver mit Module
     await expect(ober.getByRole("region", { name: `Bereiche am ${MODULE_TAG}` })).toContainText(`Station Ost: 1 von 1 besetzt (${ERSTE.name})`);
     /* Das Änderungsprotokoll schreibt der Server; nach dem Neuladen steht es in der Ansicht. */
     await page.reload({ waitUntil: "load" });
-    await page.waitForSelector(".m-tabs, .kopfleiste", { timeout: 30000 });
+    await page.waitForSelector(".m-tabs, .kopfleiste, .tc-kopf", { timeout: 30000 });
     await geheZu(page, "Betrieb");
     await expect(oberflaeche(page, "Bereiche").getByRole("region", { name: "Änderungsprotokoll der Zuordnungen" }))
       .toContainText(`${ERSTE.name} am ${MODULE_TAG}: nicht zugeordnet → Station Ost`);

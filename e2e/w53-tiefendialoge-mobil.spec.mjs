@@ -702,13 +702,13 @@ for (const profil of PROFILE) {
       } else {
         expect(r1.status(), `Anmeldung (${rolle})`).toBe(200);
       }
-      await page.waitForSelector(".kopfleiste, .m-tabs", { timeout: 30_000 });
+      await page.waitForSelector(".kopfleiste, .m-tabs, .tc-kopf", { timeout: 30_000 });
       await ruhe(page);
       await schliesseTour(page);
     };
 
     const geheZu = async (page, name) => {
-      await page.waitForSelector(".m-tabs, .kopfleiste", { timeout: 30_000 });
+      await page.waitForSelector(".m-tabs, .kopfleiste, .tc-kopf", { timeout: 30_000 });
       await schliesseTour(page);
       const re = new RegExp(`^\\s*${name.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}(?:\\s*\\d+(?:\\s+ungelesen)?)?\\s*$`);
       if (await page.locator(".m-tabs button:visible").count()) {

@@ -15,8 +15,8 @@ Zweck: Vorbereitung, kontrollierter Start, Betrieb und sichere Abschaltung der i
 | Uhrzeit | Schritt | Verantwortlich / Prüfung |
 | --- | --- | --- |
 | `06:00` | Server-Vorbereitung auf `srv-prod-01`: `/opt/apps/centric-qa/` anlegen, `.env` (`chmod 600`) befüllen, Release-Bild per Digest prüfen (`docker image inspect`), `seed-qa.mjs` gegen `/opt/apps/centric-qa/data` ausführen | SHA-256 Digest, `qa-zugaenge.json` (`0600`), 0 Berührung von `/opt/apps/centric-dienstplanung` |
-| `06:45` | `qa-starten.sh` ausführen, Caddy-Route validieren (`caddy validate`), Smoke-Check (`127.0.0.1:3099/gesund`, `X-Robots-Tag: noindex, nofollow`), Login-Probe Rollen A / B / C + TOTP-Setup | Alle 3 Testrollen erreichbar, 0 SMTP-/Push-/Zahlungsanbieter aktiv |
-| `07:00` | Übergabe der Laufzeit-Zugangsdaten (`qa-zugaenge.json` über sicheren Kanal) und der `CENTRIC-QA-TESTDATEN-2026-12-20.zip` für die Abnahme | Abnahme-Start Basis (99 MA), Enterprise (499 MA, 12 Module), Testbetreiber |
+| `06:45` | `qa-starten.sh` ausführen, Caddy-Route validieren (`caddy validate`), Smoke-Check (`127.0.0.1:3099/gesund`, `X-Robots-Tag: noindex, nofollow`), Login-Probe aller 10 Rollen + TOTP-Setup | Alle 10 Testrollen erreichbar, 0 SMTP-/Push-/Zahlungsanbieter aktiv |
+| `07:00` | Übergabe der Laufzeit-Zugangsdaten (`qa-zugaenge.json` über sicheren Kanal) und der `CENTRIC-QA-TESTDATEN-2026-12-20.zip` für die Abnahme | Abnahme-Start 7 Betriebe / 10 Rollen (`qa-leer-2026` bis `qa-referenz-75-negativ`) |
 | `15:00` | Kontrollierte Abschaltung via `qa-abschalten.sh` (optional `--loeschen`), Caddy-Eintrag entfernen & neu laden, `qa-zugaenge.json` sicher löschen | `docker ps` zeigt keinen `centric-qa-web`, Produktion unverändert aktiv |
 
 ## 2. DNS- und Betriebs-Hinweise für `srv-prod-01`
@@ -37,9 +37,15 @@ node werkzeug/qa-abnahme/seed-qa.mjs \
   --stichtag 2026-12-20
 ```
 
-- **Testzugang A — `CENTRIC QA – Basisbetrieb`:** Tarif `basis` (Zielpreis `79 €` netto/Monat, Preisversion `2026-12-19` vorbereitet), `1` Standort, **exakt `99` aktive Mitarbeiter**, `2` enthaltene Planer + `1` zusätzlicher kostenloser Betriebsleiter (`leitung`), Voll-/Teilzeit, Urlaub, Zeitkonten, Qualifikationen, 3 Schichtmodelle, veröffentlichte (`2026-11`, `2026-12`) & unveröffentlichte Pläne (`2027-01`), offene Anträge, diverse Abwesenheiten.
-- **Testzugang B — `CENTRIC QA – Enterprisebetrieb`:** Tarif `enterprise` (Zielpreis `379 €` netto/Monat), **`4` Standorte**, **exakt `499` aktive Mitarbeiter**, `6` enthaltene Planer + `1` zusätzlicher kostenloser Betriebsleiter (`leitung`), Monats- & Jahresplanung (`2026-11`..`2027-03`), Monatsabschlüsse (`2026-10`, `2026-11`), Zeitkonten, Rechnungen & Vertragsdaten sowie **alle `12` Branchenmodule** aktiv mit synthetischen Beispieldaten (`posten`, `wachbuch`, `objektbericht`, `bereichsplan`, `pflegequal`, `bereitschaftsdienst`, `geteilterdienst`, `funktionsdienst`, `rotation`, `anlagen`, `maschinenqual`, `kontimodelle`).
-- **Testzugang C — `CENTRIC QA – Testbetreiber`:** Rolle `betreiber`, ausschließlich im isolierten QA-Raum (`qa-abnahme`) = exakt diese `2` synthetischen Betriebe sichtbar; 0 Produktionsrechte, 0 Infrastruktur-/Deployment-/Sicherungsrechte.
+- **7 synthetische Testbetriebe** (`preisversion: "2026-12-19"`):
+  1. `qa-leer-2026` — `0` MA, Tarif `basis` (`79 €`).
+  2. `qa-sicherheit-99` — `99` aktive MA, `1` Standort, Tarif `basis` (`79 €`), `2` Planer + `1` Betriebsleiter, §-34a gültig.
+  3. `qa-pflege-199` — `199` aktive MA (`100+99`), `2` Standorte, Tarif `pro` / Business (`199 €`), Fachkraftquote ≥ 50 %.
+  4. `qa-klinik-499` — `499` aktive MA, `4` Standorte, Tarif `enterprise` (`379 €`), `6` Planer + `1` Betriebsleiter, Monatsabschlüsse (`2026-10`, `2026-11`) & **alle `12` Branchenmodule** aktiv.
+  5. `qa-industrie-1000` — `1.000` aktive MA, `5` Werke, Großkunde.
+  6. `qa-referenz-75` — `75` aktive MA (`5×14+5` Reserve), `41 h/Woche`, gültige §-34a-Nachweise.
+  7. `qa-referenz-75-negativ` — `75` aktive MA, fehlende/abgelaufene Nachweise (fail-closed).
+- **10 getrennte temporäre Testidentitäten (`qa-zugaenge.json`, `chmod 0600`):** `1.betreiber` (nur Raum `qa-abnahme`, exakt diese `7` Betriebe sichtbar, 0 Produktionsrechte), `2.betriebsleitung`, `3.planer`, `4.subplaner`, `5.mitarbeiter_1`..`8.mitarbeiter_4`, `9.betriebsrat` (alle in `qa-klinik-499`) sowie `10.fremdunternehmen` (Leitung in `qa-sicherheit-99` für Mandantentrennung).
 
 Import-Testdaten (`werkzeug/qa-abnahme/testdaten/` / `CENTRIC-QA-TESTDATEN-2026-12-20.zip`):
 - `personal-basis-100-101.csv` / `.json` (100. & 101. MA)
@@ -58,7 +64,6 @@ Import-Testdaten (`werkzeug/qa-abnahme/testdaten/` / `CENTRIC-QA-TESTDATEN-2026-
 | Import-Schalter | Standardmäßig aus, nur per Betreiber-Env | `CENTRIC_IMPORT_AKTIV=true` und `CENTRIC_IMPORT_PLANMUSTER=true` für Abnahmetests |
 | 2FA (TOTP) | Pflicht in `NODE_ENV=production` unverändert | Einrichtung im Vorbereitungsfenster `06:00–06:45 CET`, keinerlei Abschaltung im Code |
 | Demo / Selbststart | AUS (wie Produktion) | AUS (synthetischer Bestand kommt deterministisch aus `seed-qa.mjs`) |
-| Testzeit | Echte Serveruhr | Optional dokumentierbar via `CENTRIC_QA_TESTZEIT` (Standard: aus) |
 
 ## 5. Rückbau und Nachweis
 

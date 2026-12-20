@@ -18,9 +18,10 @@ import { dauer } from "../regelwerk.js";
 import { rasterBefunde } from "../lib/rasterpruefung.js";
 import { Schichtmodelle } from "./schichtmodelle.jsx";
 import { Modellvergleich } from "./automatisierung/Modellvergleich.jsx";
+import { TabletModellvergleich } from "../tablet/TabletModellvergleich.jsx";
 
 /* ============================== SCHICHTFOLGE ============================= */
-export function Schichtfolge({ sitz, akt }) {
+export function Schichtfolge({ sitz, akt, istTablet = false }) {
   const m = sitz.mandant;
   const sim = useMemo(() => simulation(m), [m]);
   /* WP-I2: dieselbe Planprüfung wie überall (pruefen), laufend auf dem gerade bearbeiteten Raster. */
@@ -44,7 +45,7 @@ export function Schichtfolge({ sitz, akt }) {
               onChange={(v) => akt.setzeZyklusWochen(Number(v))} />
             <Btn kind="primary" onClick={akt.oeffneWizard}>Neu einrichten</Btn></>}</div>}>Schichtfolge</H1>
 
-      {ansicht === "vergleich" ? <Modellvergleich sitz={sitz} akt={akt} /> : <>
+      {ansicht === "vergleich" ? (istTablet ? <TabletModellvergleich sitz={sitz} akt={akt} /> : <Modellvergleich sitz={sitz} akt={akt} />) : <>
 
       <Kennzahlen min={170} kacheln={[
         { label: "Wochenarbeitszeit", wert: n2(sim.wochenstunden), einheit: "h",

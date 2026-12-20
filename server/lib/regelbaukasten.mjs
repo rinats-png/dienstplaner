@@ -112,7 +112,7 @@ export function zeitraum(fenster, stichtag) {
   const laenge = Number(fenster.laenge);
   switch (fenster.art) {
     case "rollierend": {
-      if (!(laenge >= 1)) throw new Error("Zeitraum: Länge fehlt.");
+      if (!Number.isInteger(laenge) || laenge < 1) throw new Error("Zeitraum: Länge fehlt.");
       if (fenster.einheit === "tage") return { von: addDays(stichtag, -(laenge - 1)), bis: stichtag };
       if (fenster.einheit === "wochen") return { von: addDays(stichtag, -(7 * laenge - 1)), bis: stichtag };
       if (fenster.einheit === "monate") return { von: addDays(addMonate(stichtag, -laenge), 1), bis: stichtag };
@@ -226,17 +226,21 @@ export function grenzregel(regelOderId, { wert, datum } = {}) {
   const nein = anwendung(r, datum);
   if (nein) return nein;
   const p = r.parameter || {};
-  const hat = (x) => x !== undefined && x !== null;
+  const istZahlWert = (x) => (typeof x === "number" || (typeof x === "string" && x.trim() !== ""))
+    && Number.isFinite(Number(x));
+  const hat = istZahlWert;
   /* Die Grenze trägt der Betrieb (`grenzeAus`, z. B. Höchstarbeitszeit Bereitschaft): ohne Eintrag keine Prüfung —
      nicht bewertbar, kein Fehler. Eine Regel ganz ohne Grenzangabe bleibt ein Aufbaufehler. */
   if (!hat(p.hoechstens) && !hat(p.mindestens) && p.grenzeAus) return offen(r, `Die Grenze (${p.grenzeAus}) ist vom Betrieb nicht eingetragen.`, null);
   if (!hat(p.hoechstens) && !hat(p.mindestens)) throw new Error(`Regelbaukasten: ${r.id} hat keine Grenze.`);
   if (typeof wert !== "number" || !Number.isFinite(wert)) return offen(r, `Der Wert „${p.groesse || "?"}" ist nicht bekannt.`, null);
-  const fakten = { wert, groesse: p.groesse || null, hoechstens: hat(p.hoechstens) ? p.hoechstens : null, mindestens: hat(p.mindestens) ? p.mindestens : null };
-  const zuViel = hat(p.hoechstens) && wert > p.hoechstens + EPS;
-  const zuWenig = hat(p.mindestens) && wert < p.mindestens - EPS;
+  const hoechstens = hat(p.hoechstens) ? Number(p.hoechstens) : null;
+  const mindestens = hat(p.mindestens) ? Number(p.mindestens) : null;
+  const fakten = { wert, groesse: p.groesse || null, hoechstens, mindestens };
+  const zuViel = hoechstens !== null && wert > hoechstens + EPS;
+  const zuWenig = mindestens !== null && wert < mindestens - EPS;
   if (!zuViel && !zuWenig) return erfuellt(r, `${p.groesse || "Wert"} ${wert}: innerhalb der Grenze`, fakten);
-  return verletzt(r, `${r.bezeichnung}: ${p.groesse || "Wert"} ${wert}, ${zuViel ? `höchstens ${p.hoechstens}` : `mindestens ${p.mindestens}`} erlaubt`, fakten);
+  return verletzt(r, `${r.bezeichnung}: ${p.groesse || "Wert"} ${wert}, ${zuViel ? `höchstens ${hoechstens}` : `mindestens ${mindestens}`} erlaubt`, fakten);
 }
 
 /* --------------------------------------------------------------------------

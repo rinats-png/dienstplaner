@@ -15,6 +15,7 @@ import { darf } from "../lib/berechtigung.js";
 import { OFFEN_STATUS, ausschreibungLage, bewerbbarOhneHinweis, darfSichBewerben, meldungsStand } from "../lib/offene-schichten.js";
 import "../crystal15/crystal-formen.css";
 import { EinsatzangeboteKarte } from "./automatisierung/EinsatzangeboteKarte.jsx";
+import { TabletNachbesetzung } from "../tablet/TabletNachbesetzung.jsx";
 
 
 /* ==========================================================================
@@ -22,7 +23,7 @@ import { EinsatzangeboteKarte } from "./automatisierung/EinsatzangeboteKarte.jsx
    Links die Ausschreibungen, rechts wer sich gemeldet hat und warum diese
    Person oben steht. Ein Griff, und sie ist eingeteilt.
    ========================================================================== */
-export function OffeneSchichten({ sitz, akt, gehZu }) {
+export function OffeneSchichten({ sitz, akt, gehZu, istTablet = false }) {
   const vorgabenBudget = neuesVorgabenBudget();   // ein Vorgaben-Budget je Renderdurchlauf (Review #566), nicht je Eintrag
   const m = sitz.mandant;
   const darfVergeben = darf(sitz, "plan.edit.unit") || darf(sitz, "plan.edit.all");
@@ -61,7 +62,15 @@ export function OffeneSchichten({ sitz, akt, gehZu }) {
         Offene Schichten</H1>
 
       {/* P0-C (§ 6.4–6.5): strikt anonymisierte Einsatzangebote für Beschäftigte */}
-      <EinsatzangeboteKarte sitz={sitz} akt={akt} />
+      {istTablet ? (
+        <TabletNachbesetzung
+          sitz={sitz}
+          akt={akt}
+          onManuellBesetzen={(k) => k && k.datum && k.dienstId && akt.oeffneSchnellbesetzung && akt.oeffneSchnellbesetzung(k.datum, k.dienstId)}
+        />
+      ) : (
+        <EinsatzangeboteKarte sitz={sitz} akt={akt} />
+      )}
 
       {/* --------------------- Nicht ausgeschriebene Lücken -------------- */}
       {darfVergeben && luecken.length > 0 && (

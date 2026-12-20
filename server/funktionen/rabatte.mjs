@@ -30,11 +30,12 @@ import { arbeitssitzungLesen } from "../lib/arbeitssitzung.mjs";
 import { bestandLesen, voruebergehend } from "../lib/bestand.mjs";
 import { sitzungsRaumTor } from "../lib/loeschbuch.mjs";
 import { wirksameRolle, sitzungsRolleBekannt } from "../lib/rechte.mjs";
-import { rollenSitzungOhneFaktor } from "../lib/betreiber-zweifaktor.mjs";
+import { betreiberPflicht, rollenSitzungOhneFaktor } from "../lib/betreiber-zweifaktor.mjs";
 import { sitzungBeenden, merkmalAus } from "../lib/sitzungen.mjs";
 import { bremse, kennungPerson, herkunftErlaubt, zuVielAntwort, protokoll } from "../lib/schutz.mjs";
 import { zuTief, zuTiefRumpf } from "../lib/rumpftiefe.mjs";
 import { qaBetreiberRaum, qaRaumMandanten } from "../lib/qa-raum.mjs";
+import { basisKonditionenValidieren } from "../lib/rabatt-abrechnung.mjs";
 
 export const RABATTE_SCHLUESSEL = "rabatte:zustand";
 export const RABATTE_VERSION = 1;
@@ -308,6 +309,7 @@ function freimonatGiltImMonat(k, abrechnungsMonat) {
   if (anzahl <= 0) return false;
   const diff = monatIndex(abrechnungsMonat) - monatIndex(k.startMonat);
   if (diff < 0 || diff >= anzahl) return false;
+  if (datumGueltig(k.gueltigAb) && k.gueltigAb > monatEndeTag(abrechnungsMonat)) return false;
   if (k.gueltigBis && datumGueltig(k.gueltigBis) && k.gueltigBis < `${abrechnungsMonat}-01`) return false;
   return true;
 }
@@ -412,6 +414,9 @@ export function konditionValidieren(eingabe, { urheber = "betreiber", jetztIso =
     }
     const startMonat = typeof eingabe.startMonat === "string" ? eingabe.startMonat.trim() : "";
     if (!monatGueltig(startMonat)) return { ok: false, fehler: "startMonat muss das Format JJJJ-MM haben." };
+    if (gueltigBis && gueltigBis < `${startMonat}-01`) {
+      return { ok: false, fehler: "gueltigBis darf nicht vor dem Startmonat liegen." };
+    }
     const endIdx = monatIndex(startMonat) + anzahl - 1;
     const endJahr = Math.floor(endIdx / 12);
     const endMonat = (endIdx % 12) + 1;
@@ -681,12 +686,31 @@ export function rabatteAufPostenAnwenden(posten, aktiveKonditionen, abrechnungsM
   };
 
   const reihenfolge = ["grundtarif", "paket", "gesamt"];
+  const basisRabattierteZeilen = new Set();
+  const aktivGesamtErs = besteErsetzenJeBereich.get("gesamt") || null;
+  const aktivStdGesamt = aktivGesamtErs ? null : (besteStandardJeBereich.get("gesamt") || null);
   for (const bereich of reihenfolge) {
     const std = besteStandardJeBereich.get(bereich) || null;
     const ers = besteErsetzenJeBereich.get(bereich) || null;
     if (ers) {
-      const abzugGesamt = prozentAufBereichAnwenden(bereich, ers, `${ers.prozent} % Einzelvereinbarung (ersetzen, ${bereich})`);
-      if (abzugGesamt > 0 || std) {
+      /* Ein "ersetzen"-Nachlass verdrängt Standardrabatte im selben Scope und cross-scope mit "gesamt"
+         (nicht jedoch eine spezifischere "ersetzen"-Einzelvereinbarung in grundtarif/paket). */
+      let abzugGesamt = 0;
+      for (const z of zeilen) {
+        if (basisRabattierteZeilen.has(z)) continue;
+        if (!zeilePasstBereich(z, bereich)) continue;
+        basisRabattierteZeilen.add(z);
+        const abzug = Math.min(z.restCent, Math.round((z.restCent * ers.prozent) / 100));
+        if (abzug <= 0) continue;
+        z.rabattCent += abzug;
+        z.restCent -= abzug;
+        abzugGesamt += abzug;
+        z.hinweise.push(`${ers.prozent} % Einzelvereinbarung (ersetzen, ${bereich})`);
+      }
+      const verdrängtTeilStd = bereich === "gesamt"
+        && (besteStandardJeBereich.has("grundtarif") || besteStandardJeBereich.has("paket"));
+      const ersetztStandard = Boolean(std || verdrängtTeilStd || (bereich !== "gesamt" && aktivStdGesamt));
+      if (abzugGesamt > 0 || ersetztStandard) {
         angewendet.push({
           konditionId: ers.id,
           art: "prozentnachlass",
@@ -695,25 +719,43 @@ export function rabatteAufPostenAnwenden(posten, aktiveKonditionen, abrechnungsM
           abzugEuro: centZuEuro(abzugGesamt),
           individuell: true,
           kombinationsModus: "ersetzen",
-          ersetztStandard: Boolean(std),
+          ersetztStandard,
           ...(std ? { ersetzteKonditionId: std.id ?? null, ersetzteProzent: std.prozent } : {}),
         });
       }
     } else if (std) {
-      const abzugGesamt = prozentAufBereichAnwenden(bereich, std, `${std.prozent} % Nachlass (${bereich})`);
-      if (abzugGesamt > 0) {
-        angewendet.push({
-          konditionId: std.id,
-          art: "prozentnachlass",
-          anwendungsbereich: bereich,
-          prozent: std.prozent,
-          abzugEuro: centZuEuro(abzugGesamt),
-          individuell: false,
-          kombinationsModus: null,
-        });
+      /* "ersetzen" auf "gesamt" verdrängt Standardrabatte in Teilbereichen; Standardrabatte kumulieren nie. */
+      const ueberschriebenVonGesamt = bereich !== "gesamt"
+        && (Boolean(aktivGesamtErs) || (Boolean(aktivStdGesamt) && aktivStdGesamt.prozent >= std.prozent));
+      if (!ueberschriebenVonGesamt) {
+        let abzugGesamt = 0;
+        for (const z of zeilen) {
+          if (basisRabattierteZeilen.has(z)) continue;
+          if (!zeilePasstBereich(z, bereich)) continue;
+          basisRabattierteZeilen.add(z);
+          const abzug = Math.min(z.restCent, Math.round((z.restCent * std.prozent) / 100));
+          if (abzug <= 0) continue;
+          z.rabattCent += abzug;
+          z.restCent -= abzug;
+          abzugGesamt += abzug;
+          z.hinweise.push(`${std.prozent} % Nachlass (${bereich})`);
+        }
+        if (abzugGesamt > 0) {
+          angewendet.push({
+            konditionId: std.id,
+            art: "prozentnachlass",
+            anwendungsbereich: bereich,
+            prozent: std.prozent,
+            abzugEuro: centZuEuro(abzugGesamt),
+            individuell: false,
+            kombinationsModus: null,
+          });
+        }
       }
     }
+  }
 
+  for (const bereich of reihenfolge) {
     const zusListe = (zusaetzlichJeBereich.get(bereich) || []).slice().sort((a, b) => {
       const zeitA = String(a.erstelltAm || "");
       const zeitB = String(b.erstelltAm || "");
@@ -872,9 +914,16 @@ export async function kiGuthabenVerbrauchen(store, { mandantId, konditionId = nu
     if (!kandidaten.length) {
       return { ok: false, status: 404, fehler: "Kein aktives KI-Guthaben für diesen Mandanten gefunden." };
     }
-    /* Frühestes Ablaufdatum zuerst (FIFO nach gueltigBis). */
+    /* Frühestes Ablaufdatum zuerst (FIFO nach gueltigBis); bei automatischer Wahl erschöpfte Kontingente überspringen. */
     kandidaten.sort((a, b) => String(a.gueltigBis || "9999-12-31").localeCompare(String(b.gueltigBis || "9999-12-31")));
-    const ziel = kandidaten[0];
+    const restVon = (k) => {
+      const kg = Number.isInteger(k.kontingent) ? k.kontingent : 0;
+      const vb = Number.isInteger(k.verbraucht) ? k.verbraucht : 0;
+      return Math.max(0, kg - vb);
+    };
+    const ziel = konditionId
+      ? kandidaten[0]
+      : (kandidaten.find((k) => restVon(k) >= einheiten) || kandidaten.find((k) => restVon(k) > 0) || kandidaten[0]);
     const kontingent = Number.isInteger(ziel.kontingent) ? ziel.kontingent : 0;
     const verbraucht = Number.isInteger(ziel.verbraucht) ? ziel.verbraucht : 0;
     const verbleibend = Math.max(0, kontingent - verbraucht);
@@ -958,6 +1007,10 @@ async function sitzungAufloesen(req, store) {
   if (s.rolle === "betreiber") {
     if (s.demo === true || s.nurSicherung === true || s.intelligence === true || s.platzhalter === true) {
       return { fehler: antwort({ fehler: "Keine Berechtigung." }, 403) };
+    }
+    if (betreiberPflicht() && s.zweifaktor !== true) {
+      await sitzungBeenden(merkmalAus(req));
+      return { fehler: antwort({ fehler: "Für Betreiber ist ein zweiter Faktor Pflicht. Bitte neu anmelden.", zweifaktor: "neu-anmelden" }, 401) };
     }
     const qaRaum = qaBetreiberRaum(s);
     const qaMandanten = qaRaum ? await qaRaumMandanten(store, qaRaum) : null;
@@ -1350,8 +1403,10 @@ export async function rabatteBehandeln(req, optionen = {}) {
       }
       const depot = await rabatteLesen(store);
       const aktive = depot.konditionen.filter((k) => k.mandantId === mandantId && k.status === "aktiv");
+      const basisRes = basisKonditionenValidieren(r.daten.basisKonditionen, monat);
+      if (!basisRes.ok) return antwort({ fehler: basisRes.fehler }, 422);
       const posten = Array.isArray(r.daten.posten) ? r.daten.posten : [];
-      const ergebnis = rabatteAufPostenAnwenden(posten, aktive, monat, {
+      const ergebnis = rabatteAufPostenAnwenden(posten, [...aktive, ...basisRes.konditionen], monat, {
         abgeschlosseneMonate: Array.isArray(r.daten.abgeschlosseneMonate) ? r.daten.abgeschlosseneMonate : [],
         rechnungAbgeschlossen: r.daten.rechnungAbgeschlossen === true,
       });

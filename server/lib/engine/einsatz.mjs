@@ -23,10 +23,10 @@ import { ersatzruheBefunde, sonntagsfreiBefund, sonntagsArbeit, istNachtdienst }
 import { istVerfuegbar, zeitraumJahr } from "../istdaten.mjs";
 import { vorgabenBefunde, neuesVorgabenBudget, vorgabenUeberGrenze } from "../vorgabenwirkung.mjs";
 import { sperrtBefund as sperrtArt } from "../bestaetigungen.mjs";
-import { memo, besetzung, personTag, abwesenheitAm, abwArt, kontoPrognose, istStunden, nachweisStand, qualGueltig } from "./plan.mjs";
+import { memo, besetzung, personTag, abwesenheitAm, abwArt, kontoPrognose, kontoUndNacht, istStunden, nachweisStand, qualGueltig } from "./plan.mjs";
 import { heute } from "./zeit.mjs";
 import { modulQualScore } from "../modul-qualscore.mjs";
-import { bereitschaftIndex, bereitschaftWochenBefunde, bereitschaftRuheBefunde } from "../modul-bereitschaftsdienst.mjs";
+import { bereitschaftIndex } from "../modul-bereitschaftsdienst.mjs";
 import { n1, DOW } from "./textformat.mjs";
 import { anheftungenLesen, anheftungSperrt } from "./anheften.mjs";
 
@@ -150,7 +150,9 @@ export function hindernisBefunde(m, p, d, da, opt) {
       const l = ((besetzung(m, t) || {})[daId] || { personen: [] }).personen;
       return l.some((y) => y.id === p.id) ? l : [...l, p];
     },
+    personenImDienstBasis: (t, daId) => ((besetzung(m, t) || {})[daId] || { personen: [] }).personen,
     verbindlich: !!(opt && opt.verbindlich),
+    ...(opt && opt.branchenVorab ? { vorab: opt.branchenVorab } : {}),
     /* W94: Nachträge nach Art. 16 als Wert vom Rand (Schalter CENTRIC_BERICHTIGUNG_NACHTRAG dort gelesen); ohne: gespeicherter Wert. */
     ...(opt && typeof opt.nachtraege === "function" ? { nachtraege: opt.nachtraege } : {}) },
   });
@@ -159,52 +161,40 @@ export function hindernisBefunde(m, p, d, da, opt) {
       : regelIdFuerBefund({ art: "schutz", quelle: b.quelle })) : undefined;
     push(b.stufe, b.text, b.quelle, b.art, b.regel, regelId);
   };
-  const vorQualifikation = ["bestand", "schutz", "schutzWeich", "schutzOffen", "schutzHinweis", "keineNacht"];
-  const bis = (liste) => fach.filter((b) => liste.includes(b.regel));
-  for (const b of bis(["bestand"])) fachPush(b);
+  for (let i = 0; i < fach.length; i += 1) if (fach[i].regel === "bestand") fachPush(fach[i]);
   /* Eine Abwesenheit ist ein Datenkonflikt, keine Planungsregel: Der Dialog
      bietet an, sie für diesen Tag aufzuheben. */
   const abw = abwesenheitAm(m, p.id, d);
   if (abw) push("achtung", `abwesend (${abwArt(abw.art).label})`, "Abwesenheit", "abwesend", "abwesend");
-  for (const b of bis(vorQualifikation.slice(1))) fachPush(b);
+  for (let i = 0; i < fach.length; i += 1) {
+    const r = fach[i].regel;
+    if (r === "schutz" || r === "schutzWeich" || r === "schutzOffen" || r === "schutzHinweis" || r === "keineNacht") fachPush(fach[i]);
+  }
   if (!verfuegbarFuer(p, d, da))
     push("achtung", `nicht verfügbar (${FENSTER[fensterVon(da)].name} ${DOW[dow(d)]})`, "Verfügbarkeit der Person", "regel", "verfuegbarkeit");
-  for (const b of bis(["qualifikationGesetzlich", "qualifikationBetrieblich", "bewachungNachweis", "kompetenz"])) fachPush(b);
+  for (let i = 0; i < fach.length; i += 1) {
+    const r = fach[i].regel;
+    if (r === "qualifikationGesetzlich" || r === "qualifikationBetrieblich" || r === "bewachungNachweis" || r === "kompetenz") fachPush(fach[i]);
+  }
   const tz = p.teilzeit;
   if (tz && tz.aktiv && tz.modus === "wochentage" && !(tz.wochentage || []).includes(dow(d)))
     push("achtung", "arbeitet an diesem Wochentag nicht", "Teilzeitvereinbarung", "regel", "teilzeit");
-  for (const b of bis(["ruhezeitGesetz", "ruhezeitAbs2", "ruhezeitAbs2Ausgleich", "ruhezeitBetrieb", "maxDiensteWoche", "maxDiensteWocheBetrieb", "keinAlleindienst", "tagesgrenze"])) fachPush(b);
-  for (const b of fach.filter(istRuheGeteilt)) {
-    fachPush(b);
-    Object.assign(g[g.length - 1], { tag: b.tag, entspricht: b.entspricht });
+  for (let i = 0; i < fach.length; i += 1) {
+    const r = fach[i].regel;
+    if (r === "ruhezeitGesetz" || r === "ruhezeitAbs2" || r === "ruhezeitAbs2Ausgleich" || r === "ruhezeitBetrieb"
+      || r === "maxDiensteWoche" || r === "maxDiensteWocheBetrieb" || r === "keinAlleindienst" || r === "tagesgrenze") fachPush(fach[i]);
   }
-  /* Branchenmodule (WP-19): Hinweise mit eigener Regelkennung aus dem Register; bei verbindlich=true/Modul-Schalter als „achtung“ (blockiert Vorschlag). */
-  for (const b of bis(["branche"])) push(b.stufe, b.text, b.quelle, b.art, b.regel, /** @type {any} */ (b).regelId || null);
-  /* Bereitschaftsdienst (W11/P0-C): Wochenhöchstzeit & Ruhezeit nach Inanspruchnahme blockieren ungültige Vorschläge direkt. */
-  if (m && m.bereitschaft && typeof m.bereitschaft === "object") {
-    const bdIdx = bereitschaftIndex(m);
-    const pid = String(p.id);
-    if (bdIdx.nachPerson.has(pid)) {
-      const daById = new Map((m.dienstarten || []).filter(Boolean).map((x) => [x.id, x]));
-      const regTag = (_pid, tag) => {
-        const sid = tag === d ? da.id : personTag(m, p, tag).dienstId;
-        if (!sid) return 0;
-        const xx = daById.get(sid);
-        if (!xx || xx.form === "ruf" || !xx.start || !xx.ende) return 0;
-        return Math.max(0, Math.round(dauer(xx) * 60));
-      };
-      const regWoche = (_pid, mo) => { let s = 0; for (let k = 0; k < 7; k++) s += regTag(_pid, addDays(mo, k)); return s; };
-      for (const w of bereitschaftWochenBefunde(m, { personId: pid, von: d, bis: d, regulaerMinuten: regWoche, regulaerTagMinuten: regTag, index: bdIdx })) {
-        if (w.zustand === "verletzt" && w.befund) {
-          push("achtung", w.befund.text, w.befund.quelle || "Bereitschaftsdienst", "branche", "bereitschaftWoche", w.befund.regelId || "BEREITSCHAFT-WOCHE-01");
-        }
-      }
-      if (typeof da.start === "string") {
-        for (const r of bereitschaftRuheBefunde(m, { personId: pid, von: d, bis: d, dienstStart: (tag) => (tag === d ? da.start : null), index: bdIdx })) {
-          push("achtung", r.text || `Ruhezeit nach Bereitschafts-Inanspruchnahme am ${r.tag} unterschritten`, "Bereitschaftsdienst", "branche", "bereitschaftRuhe", "BEREITSCHAFT-RUHE-01");
-        }
-      }
+  for (let i = 0; i < fach.length; i += 1) {
+    const b = fach[i];
+    if (istRuheGeteilt(b)) {
+      fachPush(b);
+      Object.assign(g[g.length - 1], { tag: b.tag, entspricht: b.entspricht });
     }
+  }
+  /* Branchenmodule (WP-19): Hinweise mit eigener Regelkennung aus dem Register; bei verbindlich=true/Modul-Schalter oder geprüftem Regelwert (G4/G5) als „achtung“ (nie Sperre). Bereitschaft wird zentral über branchenBefunde geprüft (keine Duplikate, DST-sicher, ruhezeitAusgenommen). */
+  for (let i = 0; i < fach.length; i += 1) {
+    const b = fach[i];
+    if (b.regel === "branche") push(b.stufe, b.text, b.quelle, b.art, b.regel, /** @type {any} */ (b).regelId || null);
   }
   /* Interne Vorgaben des Betriebs (WP-I5): Muss = Achtung mit Bestätigung, Soll = Hinweis, sperrt nie; Budget je Anfrage. */
   for (const b of vorgabenBefunde(m, p, d, da, { dienstAm: (x, t) => personTag(m, x, t).dienstId || null, einheitAm, abwesendAm: (x, t) => { const ab = abwesenheitAm(m, x.id, t); return ab ? ab.art : null; }, budget: opt && opt.vorgabenBudget, automatisch: !!(opt && opt.vorgabenAutomatisch) }))
@@ -683,11 +673,24 @@ export function ersatzVorschlaege(m, d, dienstId, ctx, opt) {
   }
   const istNachtDa = nachtAnteil(da, m.einstellungen) >= nachtschwelle(m.einstellungen);
   const wirkungAn = schichtmodellWirkungAm(d, m);
+  // Einmalige O(E + D + A)-Vorab-Indizes für den gesamten Lauf (vermeidet O(P × E) / O(P × A)).
+  const bdIndex = (opt && opt.bdIndex) || (m && m.bereitschaft && typeof m.bereitschaft === "object" ? bereitschaftIndex(m) : null);
+  const daById = (opt && opt.daById) || new Map((m.dienstarten || []).filter(Boolean).map((x) => [x.id, x]));
   // Bewertet wird der Abstand zum Median, nicht der absolute Kontostand.
   // Sonst wirkt ein systematischer Überhang auf alle gleich und die Reihung wird beliebig.
-  let median, nachtMittel, kontenMap = null, nachtMap = null;
+  let median, nachtMittel, kontenMap = null, nachtMap = null, kontoOpt = undefined;
   if (ctx) { median = ctx.median; nachtMittel = ctx.nachtMittel; }
   else {
+    const abwMonate = new Set();
+    const abMap = m && m.abweichungen;
+    if (abMap && typeof abMap === "object") {
+      for (const k in abMap) {
+        if (!Object.prototype.hasOwnProperty.call(abMap, k)) continue;
+        const sep = k.lastIndexOf("|");
+        if (sep > 0) abwMonate.add(k.slice(0, sep + 8));
+      }
+    }
+    kontoOpt = { abwMonate };
     kontenMap = new Map();
     nachtMap = new Map();
     const konten = [];
@@ -695,10 +698,11 @@ export function ersatzVorschlaege(m, d, dienstId, ctx, opt) {
     for (let i = 0; i < m.personen.length; i += 1) {
       const x = m.personen[i];
       if (!imDienst(x, d)) continue;
-      const k = kontoPrognose(m, x, ym);
+      const kn = kontoUndNacht(m, x, ym, jahr, kontoOpt);
+      const k = kn.kto;
       kontenMap.set(x.id, k);
       if (k !== null) konten.push(k);
-      const nj = nachtJahr(m, x, jahr).anzahl;
+      const nj = kn.nacht !== null ? kn.nacht : nachtJahr(m, x, jahr).anzahl;
       nachtMap.set(x.id, nj);
       if (nj !== null) { nachtSum += nj; nachtCount++; }
     }
@@ -713,10 +717,20 @@ export function ersatzVorschlaege(m, d, dienstId, ctx, opt) {
      Planer) setzt dort nichts; unlesbare Karte: niemand (fail closed, anheften.mjs). Eine manuelle Änderung hebt die Anheftung auf (Server). */
   const anh = anheftungenLesen(m);
   const out = [];
+  const branchenVorab = {
+    bdIndexByM: bdIndex ? new Map([[m, bdIndex]]) : new Map(),
+    rotationByM: new Map(),
+    pflegeIdxByM: new Map(),
+    anlagenIdxByM: new Map(),
+    anlagenBedarfByMD: new Map(),
+    maschinenIdxByM: new Map(),
+    aktivByM: new Map(),
+  };
+  const befOpt = { vorgabenBudget, vorgabenAutomatisch, nachtraege, bdIndex, daById, branchenVorab };
   for (const p of [...m.personen].sort((a, b2) => (String(a.id) < String(b2.id) ? -1 : String(a.id) > String(b2.id) ? 1 : 0))) {
     const t = personTag(m, p, d);
     if (t.dienstId) continue;                      // hat bereits Dienst
-    const bef = hindernisBefunde(m, p, d, da, { vorgabenBudget, vorgabenAutomatisch, nachtraege });
+    const bef = hindernisBefunde(m, p, d, da, befOpt);
     const g = bef.filter(hindertVorschlag).map((b) => b.text);
     const ruheGeteilt = bef.some(istRuheGeteilt);
     if (anheftungSperrt(anh, p.id, d)) g.push(anh.ok ? "Einteilung an diesem Tag angeheftet" : "Anheftungen nicht lesbar");
@@ -724,7 +738,7 @@ export function ersatzVorschlaege(m, d, dienstId, ctx, opt) {
        vorgeschlagen — wie in offene-schichten, planhilfen, Mehrfachplanung. Damit setzen planeMonat, Planer und Verbessern ihn nicht;
        von Hand eintragen bleibt möglich. Ohne Angabe (Altbestand) gilt wie überall: im Schichtdienst. */
     if (p.imSchichtdienst === false) g.push("nicht im Schichtdienst");
-    const kto = ctx ? (ctx.konten.has(p.id) ? ctx.konten.get(p.id) : 0) : (kontenMap && kontenMap.has(p.id) ? kontenMap.get(p.id) : kontoPrognose(m, p, ym));
+    const kto = ctx ? (ctx.konten.has(p.id) ? ctx.konten.get(p.id) : 0) : (kontenMap && kontenMap.has(p.id) ? kontenMap.get(p.id) : kontoPrognose(m, p, ym, kontoOpt));
     const eigene = ctx ? (ctx.einspruenge[p.id] || 0) : (einspruengeJe[p.id] || 0);
     const passendeQuals = fehlendeQuals.length ? fehlendeQuals.filter((q) => qualGueltig(m, p, q)) : [];
     const gruende = [];

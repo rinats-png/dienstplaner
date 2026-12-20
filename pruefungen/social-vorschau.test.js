@@ -16,8 +16,8 @@ const png = readFileSync(join(WURZEL, "public/vorschau.png"));
 const meta = (name) => (html.match(new RegExp(`<meta (?:property|name)="${name}" content="([^"]*)"`)) || [])[1];
 
 describe("Open-Graph-Metadaten in index.html", () => {
-  it("og:image und twitter:image sind absolute https-Adressen auf vorschau.png", () => {
-    expect(meta("og:image")).toMatch(/^https:\/\/[a-z0-9.-]+\/vorschau\.png$/);
+  it("og:image und twitter:image sind absolute https-Adressen auf vorschau.png mit Cache-Busting-Parameter", () => {
+    expect(meta("og:image")).toMatch(/^https:\/\/[a-z0-9.-]+\/vorschau\.png\?v=[a-z0-9-]+$/);
     expect(meta("twitter:image")).toBe(meta("og:image"));
   });
   it("Maße, Alternativtext, URL und Seitenname sind angegeben", () => {

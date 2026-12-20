@@ -64,7 +64,7 @@ async function anmeldenMitCode(page, code, schluesselFuer2FA = null) {
   } else if (r1.status() !== 200) {
     throw new Error(`Anmeldung fehlgeschlagen (${r1.status()}): ${await r1.text()}`);
   }
-  await page.waitForSelector(".kopfleiste, .m-tabs", { timeout: 30_000 });
+  await page.waitForSelector(".kopfleiste, .m-tabs, .tc-kopf", { timeout: 30_000 });
   await page.waitForLoadState("networkidle", { timeout: 15_000 }).catch(() => {});
   await tourWeg(page);
 }
@@ -74,7 +74,7 @@ async function anmelden(page, schluessel) {
 }
 
 async function geheZu(page, _bereich, name) {
-  await page.waitForSelector(".m-tabs, .kopfleiste", { timeout: 30_000 });
+  await page.waitForSelector(".m-tabs, .kopfleiste, .tc-kopf", { timeout: 30_000 });
   await tourWeg(page);
   const re = new RegExp(`^\\s*${name.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}(?:\\s*\\d+(?:\\s+ungelesen)?)?\\s*$`);
   const kopf = page.getByRole("navigation", { name: "Bereiche" });
