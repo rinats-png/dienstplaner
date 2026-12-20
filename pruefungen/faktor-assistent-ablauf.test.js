@@ -22,7 +22,7 @@ vi.mock("react", async (original) => {
 
 import { rendern, text, knopf, mitAttribut, haken_, alle, zuruecksetzen, zustandsText } from "./hilfen/mini-render.mjs";
 import { FaktorEinrichten, GeraetWechseln } from "../src/konto.jsx";
-import BetreiberZweifaktor from "../src/betreiber-2fa.jsx";
+import BetreiberZweifaktor, { ZugangZweifaktor } from "../src/betreiber-2fa.jsx";
 
 const lies = (d) => readFileSync(new URL(`../${d}`, import.meta.url), "utf8");
 const SCHLUESSEL = "ABCDEFGHIJKLMNOPQRSTUVWXYZ234567";
@@ -160,5 +160,124 @@ describe("Quelltext: beide Weiter-Stellen in konto.jsx", () => {
     const wechsel = k.slice(k.indexOf("export function GeraetWechseln"), k.indexOf("export function WiederherstellungNeu"));
     expect(einr.split(stelle).length - 1).toBe(1);
     expect(wechsel.split(stelle).length - 1).toBe(1);
+  });
+});
+
+describe("FB5-18: Wiederherstellungscodes erneuern (Verwalterschlüssel & Zugangscodes)", () => {
+  const echt = globalThis.fetch;
+  const F = { text: "#111", dim: "#444", line: "#999", lineSoft: "#ccc", bg: "#fff", accent: "#06c", aufAkzent: "#fff", ok: "#2a644a", danger: "#a6204b" };
+  afterEach(() => { globalThis.fetch = echt; });
+
+  const felderVon = (n) => alle(n, (x) => x.tag === "input" && x.props.type !== "checkbox");
+  const meldungVon = (n) => alle(n, (x) => x.props.role === "status" || x.props.role === "alert")
+    .find((x) => !("data-faktor-schritt" in x.props));
+
+  it("Verwalterschlüssel: erneuert über POST /einrichten/zweifaktor, aktualisiert Zähler, sperrt Weiter bis Haken", async () => {
+    const aufrufe = [];
+    globalThis.fetch = async (url, o) => {
+      const rumpf = o && o.body ? JSON.parse(o.body) : null;
+      aufrufe.push({ url, methode: (o && o.method) || "GET", kopf: (o && o.headers) || {}, rumpf });
+      if (!rumpf) return { status: 200, json: async () => ({ aktiv: true, ausstehend: false, wiederherstellungUebrig: 2, pflicht: true }) };
+      return { status: 200, json: async () => ({ ok: true, wiederherstellung: CODES }) };
+    };
+    const wurzel = () => h(BetreiberZweifaktor, { ui });
+    const abschnitt = (b) => alle(b, (n) => n.tag === "section")[1];
+    let b = rendern(wurzel());
+    felderVon(abschnitt(b))[0].props.onChange({ target: { value: "VERW-1" } }); b = rendern(wurzel());
+    await knopf(abschnitt(b), "Stand abfragen").props.onClick(); b = rendern(wurzel());
+    expect(text(abschnitt(b))).toContain("2 Wiederherstellungscodes übrig");
+    expect(text(abschnitt(b))).toContain("Verwalterschlüssel");
+    expect(knopf(abschnitt(b), "Neue Wiederherstellungscodes").props.disabled, "ohne App-Code gesperrt").toBe(true);
+    felderVon(abschnitt(b))[1].props.onChange({ target: { value: "123456" } }); b = rendern(wurzel());
+    expect(knopf(abschnitt(b), "Neue Wiederherstellungscodes").props.disabled).toBeFalsy();
+    await knopf(abschnitt(b), "Neue Wiederherstellungscodes").props.onClick(); b = rendern(wurzel());
+    expect(aufrufe[1].url).toBe("/einrichten/zweifaktor");
+    expect(aufrufe[1].methode).toBe("POST");
+    expect(aufrufe[1].kopf.authorization).toBe("Bearer VERW-1");
+    expect(aufrufe[1].rumpf).toEqual({ aktion: "wiederherstellung-neu", zweifaktor: "123456" });
+    expect(meldungVon(abschnitt(b)).props.role).toBe("status");
+    expect(text(meldungVon(abschnitt(b)))).toContain("die alten gelten nicht mehr");
+    expect(text(abschnitt(b))).toContain("3 Wiederherstellungscodes übrig");
+    const v = mitAttribut(abschnitt(b), "data-faktor-verwahren");
+    expect(v, "neue Codes werden gezeigt").toBeTruthy();
+    for (const c of CODES) expect(text(v)).toContain(c);
+    expect(knopf(abschnitt(b), "Weiter").props.disabled, "ohne Haken kein Weiter").toBe(true);
+    haken_(abschnitt(b)).props.onChange({ target: { checked: true } }); b = rendern(wurzel());
+    knopf(abschnitt(b), "Weiter").props.onClick(); b = rendern(wurzel());
+    expect(mitAttribut(abschnitt(b), "data-faktor-verwahren")).toBeUndefined();
+    expect(mitAttribut(abschnitt(b), "data-faktor-nachher"), "kein Ersteinrichtungs-Abschluss").toBeUndefined();
+    expect(text(meldungVon(abschnitt(b)))).toContain("bestätigt");
+    const alles = JSON.stringify(b) + zustandsText();
+    for (const c of CODES) expect(alles.includes(c), "kein Code mehr im Baum oder Zustand").toBe(false);
+  });
+
+  it("Zugangscode in der Anmeldemaske: erneuert über POST /api/anmelden ohne internen Betreiberwerkzeug-Hinweis", async () => {
+    const aufrufe = [];
+    globalThis.fetch = async (url, o) => {
+      const rumpf = JSON.parse(o.body);
+      aufrufe.push({ url, rumpf });
+      if (rumpf.zweifaktorAktion === "stand")
+        return { status: 200, json: async () => ({ aktiv: true, ausstehend: false, wiederherstellungUebrig: 0, pflicht: true }) };
+      return { status: 200, json: async () => ({ ok: true, wiederherstellung: CODES }) };
+    };
+    const wurzel = () => h(ZugangZweifaktor, { F });
+    let b = rendern(wurzel());
+    felderVon(b)[0].props.onChange({ target: { value: "zug-1" } }); b = rendern(wurzel());
+    await knopf(b, "Stand abfragen").props.onClick(); b = rendern(wurzel());
+    expect(text(b)).toContain("Zugang verloren");
+    expect(text(b)).not.toContain("betreiber-2fa-zuruecksetzen");
+    felderVon(b)[1].props.onChange({ target: { value: "654321" } }); b = rendern(wurzel());
+    await knopf(b, "Neue Wiederherstellungscodes").props.onClick(); b = rendern(wurzel());
+    expect(aufrufe[1]).toEqual({ url: "/api/anmelden", rumpf: { zugangscode: "ZUG-1", zweifaktorAktion: "wiederherstellung-neu", zweifaktor: "654321" } });
+    expect(text(b)).toContain("3 Wiederherstellungscodes übrig");
+    expect(mitAttribut(b, "data-faktor-verwahren")).toBeTruthy();
+    haken_(b).props.onChange({ target: { checked: true } }); b = rendern(wurzel());
+    knopf(b, "Weiter").props.onClick(); b = rendern(wurzel());
+    for (const c of CODES) expect((JSON.stringify(b) + zustandsText()).includes(c)).toBe(false);
+  });
+
+  it("Betreibercode in der Anmeldemaske: Knopf vorhanden, kein Zugang-verloren-Hinweis", async () => {
+    globalThis.fetch = async () => ({ status: 200, json: async () => ({ aktiv: true, ausstehend: false, wiederherstellungUebrig: 1, pflicht: true }) });
+    const wurzel = () => h(ZugangZweifaktor, { F, betreiber: true });
+    let b = rendern(wurzel());
+    felderVon(b)[0].props.onChange({ target: { value: "BETR-1" } }); b = rendern(wurzel());
+    await knopf(b, "Stand abfragen").props.onClick(); b = rendern(wurzel());
+    expect(knopf(b, "Neue Wiederherstellungscodes")).toBeTruthy();
+    expect(text(b)).not.toContain("Zugang verloren");
+  });
+
+  it("Fehlerzustände: 401, 429, leere 200-Antwort und Netzfehler melden role=alert und erhalten den alten Stand", async () => {
+    const faelle = [
+      [{ status: 401, json: async () => ({ fehler: "Neue Wiederherstellungscodes gibt es nur mit dem aktuellen Code aus der App." }) },
+        "Fehler: Neue Wiederherstellungscodes gibt es nur mit dem aktuellen Code aus der App."],
+      [{ status: 429, json: async () => ({ text: "Bitte 5 Minuten warten." }) },
+        "Fehler: Zu viele Versuche. Bitte 5 Minuten warten."],
+      [{ status: 200, json: async () => ({ ok: true, wiederherstellung: [] }) },
+        "Fehler: Der Server hat keine neuen Wiederherstellungscodes geliefert. Bitte Stand erneut abfragen."],
+      ["WERFEN", "Fehler: Keine Verbindung zum Server."],
+    ];
+    for (const [antwortNeu, erwartet] of faelle) {
+      zuruecksetzen();
+      let schrittNr = 0;
+      globalThis.fetch = async () => {
+        if (schrittNr++ === 0) return { status: 200, json: async () => ({ aktiv: true, ausstehend: false, wiederherstellungUebrig: 2, pflicht: true }) };
+        if (antwortNeu === "WERFEN") throw new Error("offline");
+        return antwortNeu;
+      };
+      const wurzel = () => h(BetreiberZweifaktor, { ui });
+      const abschnitt = (b) => alle(b, (n) => n.tag === "section")[1];
+      let b = rendern(wurzel());
+      felderVon(abschnitt(b))[0].props.onChange({ target: { value: "VERW-1" } }); b = rendern(wurzel());
+      await knopf(abschnitt(b), "Stand abfragen").props.onClick(); b = rendern(wurzel());
+      felderVon(abschnitt(b))[1].props.onChange({ target: { value: "123456" } }); b = rendern(wurzel());
+      await knopf(abschnitt(b), "Neue Wiederherstellungscodes").props.onClick(); b = rendern(wurzel());
+      const m = meldungVon(abschnitt(b));
+      expect(m, erwartet).toBeTruthy();
+      expect(m.props.role).toBe("alert");
+      expect(text(m)).toBe(erwartet);
+      expect(felderVon(abschnitt(b))[1].props.value, "Codefeld geleert").toBe("");
+      expect(mitAttribut(abschnitt(b), "data-faktor-verwahren")).toBeUndefined();
+      expect(text(abschnitt(b))).toContain("2 Wiederherstellungscodes übrig");
+    }
   });
 });

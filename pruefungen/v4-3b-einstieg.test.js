@@ -391,6 +391,89 @@ const ohneW29MainZ5 = (datei, t) => {
   }, t);
 };
 
+/** FB5-18 (20.12.2026): Prop `erneuern` für Verwalterschlüssel & Zugangscodes, rollengerechter Hinweistext,
+ *  Zähler-Aktualisierung und leere-200-Prüfung in neueCodes, Bestätigung nach Weiter, Fehlerzustand mit role="alert"
+ *  und bestehenden V4-Tokens (--v4-danger/--v4-ok). Keine neuen Tokens, keine Form-/Farbliterale.
+ *  Rückrechnung setzt jede Stelle genau einmal zurück; NEUBASIS_SHA256 und ATTRIBUTE_BASIS bleiben unverändert. */
+const FB518_ZF = [
+  [
+    '  const [meldung, setMeldung] = useState("");\n  const [fehler, setFehler] = useState(false);\n',
+    '  const [meldung, setMeldung] = useState("");\n',
+  ],
+  [
+    '    setLaeuft(true); setMeldung(""); setFehler(false);\n',
+    '    setLaeuft(true); setMeldung("");\n',
+  ],
+  [
+    '      if (a.status === 200) nachher(a); else { setFehler(true); setMeldung(absageText(a)); }\n'
+      + '    } catch { setFehler(true); setMeldung("Keine Verbindung zum Server."); }\n',
+    '      if (a.status === 200) nachher(a); else setMeldung(absageText(a));\n'
+      + '    } catch { setMeldung("Keine Verbindung zum Server."); }\n',
+  ],
+  [
+    '  const neueCodes = schritt("wiederherstellung-neu", (a) => {\n'
+      + '    if (!Array.isArray(a.wiederherstellung) || a.wiederherstellung.length === 0) {\n'
+      + '      setFehler(true);\n'
+      + '      setMeldung("Der Server hat keine neuen Wiederherstellungscodes geliefert. Bitte Stand erneut abfragen.");\n'
+      + '      return;\n'
+      + '    }\n'
+      + '    setWiederherstellung(a.wiederherstellung); setAbgelegt(false); setNeu(false);\n'
+      + '    setStand((s) => standNachBestaetigung(s, a));\n'
+      + '    setMeldung("Neue Wiederherstellungscodes erzeugt; die alten gelten nicht mehr. Bitte lege sie jetzt sicher ab.");\n'
+      + '  });\n'
+      + '  const codesWeiter = () => {\n'
+      + '    setWiederherstellung(null); setAbgelegt(false);\n'
+      + '    if (neu) setFertig(true);\n'
+      + '    else { setFehler(false); setMeldung("Neue Wiederherstellungscodes bestätigt; die alten gelten nicht mehr."); }\n'
+      + '  };\n',
+    '  const neueCodes = schritt("wiederherstellung-neu", (a) => {\n'
+      + '    setWiederherstellung(a.wiederherstellung || []); setAbgelegt(false); setNeu(false);\n'
+      + '    setMeldung("Neue Wiederherstellungscodes erzeugt; die alten gelten nicht mehr.");\n'
+      + '  });\n'
+      + '  const codesWeiter = () => { setWiederherstellung(null); setAbgelegt(false); if (neu) setFertig(true); };\n',
+  ],
+  [
+    '        {meldung && <div role={fehler ? "alert" : "status"} aria-live={fehler ? undefined : "polite"}\n'
+      + '          style={{ fontSize: 13.5, lineHeight: 1.5, fontWeight: 600,\n'
+      + '            color: fehler ? `var(--v4-danger, ${F.danger || F.text})` : `var(--v4-ok, ${F.ok || F.text})` }}>\n'
+      + '          {fehler ? "Fehler: " : ""}{meldung}\n'
+      + '        </div>}\n',
+    '        {meldung && <div role="status" aria-live="polite">{meldung}</div>}\n',
+  ],
+  [
+    '          {art === "betreiber"\n'
+      + '            ? "Gerätewechsel oder Verlust des Authenticators: Unter Pflicht lässt sich der zweite Faktor nicht über das Netz abschalten. "\n'
+      + '              + "Der Serverbetreiber setzt ihn offline zurück (Werkzeug betreiber-2fa-zuruecksetzen, Ablauf in der Betreiberanleitung); danach richtest du "\n'
+      + '              + "ihn hier oder an der Anmeldemaske neu ein. "\n'
+      + '            : art === "verwalter"\n'
+      + '              ? "Gerätewechsel oder Verlust des Authenticators: Unter Pflicht lässt sich der zweite Faktor nicht über das Netz abschalten. "\n'
+      + '                + "Der Serverbetreiber setzt ihn offline zurück (Werkzeug betreiber-2fa-zuruecksetzen) oder erneuert den Verwalterschlüssel; danach richtest du "\n'
+      + '                + "ihn hier neu ein. "\n'
+      + '              : "Gerätewechsel oder Verlust des Authenticators: Unter Pflicht lässt sich der zweite Faktor nicht über das Netz abschalten. "\n'
+      + '                + "Nutze bei Verlust den Weg „Zugang verloren“ unten oder bitte die Leitung bzw. den Betreiber um einen neuen Zugangscode. "}\n'
+      + '          Mit dem aktuellen sechsstelligen Code aus der App (kein Wiederherstellungscode) kannst du hier neue Wiederherstellungscodes erzeugen;\n'
+      + '          alle bisherigen Codes gelten danach sofort nicht mehr.\n',
+    '          Gerätewechsel oder Verlust des Authenticators: Unter Pflicht lässt sich der zweite Faktor nicht über das Netz abschalten.\n'
+      + '          Der Serverbetreiber setzt ihn offline zurück (Werkzeug betreiber-2fa-zuruecksetzen, Ablauf in der Betreiberanleitung); danach richtest du\n'
+      + '          ihn hier oder an der Anmeldemaske neu ein. Mit dem aktuellen Code kannst du hier neue Wiederherstellungscodes erzeugen.\n',
+  ],
+  [
+    '          rufen={verwalterRufen} pflichtText=" · Pflicht für alle Verwalterschlüssel" erneuern art="verwalter" />',
+    '          rufen={verwalterRufen} pflichtText=" · Pflicht für alle Verwalterschlüssel" art="verwalter" />',
+  ],
+  [
+    '        rufen={betreiberRufen} pflichtText=" · Pflicht für diesen Zugang" erneuern art={betreiber ? "betreiber" : "zugang"} F={F}\n',
+    '        rufen={betreiberRufen} pflichtText=" · Pflicht für diesen Zugang" art={betreiber ? "betreiber" : "zugang"} F={F}\n',
+  ],
+];
+const ohneFb518 = (datei, t) => {
+  if (datei !== ZF) return t;
+  return FB518_ZF.reduce((x, [neu, alt]) => {
+    if (x.split(neu).length !== 2) throw new Error("FB5-18-Nachtrag in betreiber-2fa.jsx nicht genau einmal: " + neu.slice(0, 60));
+    return x.replace(neu, () => alt);
+  }, t);
+};
+
 /** Heutiger Quelltext einer Datei mit den alten Werten der Tabellen zurückgesetzt. Der Hinweis der Rollenwahl
  *  (anmeldung.jsx, vorher "0 8px 8px 0") trägt die Stufe in den zwei Langformen der rechten Ecken: Die Kurzform
  *  "0 var(…) var(…) 0" begänne nicht mit var( und zählte im Inventar weiter als Literal (RE_FORM_LITERAL). */
@@ -399,7 +482,7 @@ function rueckgerechnet(datei, tabelle = EINSTIEG_ZUORDNUNG, farben = FARB_ZUORD
   const stellen = tabelle[datei] || [];
   let i = 0;
   if (datei === MARKE) return { text: lies(datei), ersetzt: 0 };
-  let text = ohneSchriftNachtrag(ohneImeNachtrag(datei, ohneAnwNachtrag(datei, ohneC3Landmarke(datei, ohneBlaetterbar(datei, ohneZugangstoer(datei, ohneLuecken1212(datei, ohneKleinkram1213(datei, ohneDemoHinweis1213(datei, ohneAnmeldefokus1218(datei, ohneW4bUxTeilweg(datei, ohneW7bVerlustweg(datei, ohneW12cRechtStart(datei, ohneW29MainZ5(datei, ohneCrystalSchale(datei, ohneW70Nachtrag(datei, ohneP2027W1Start(datei, ohneW73Nachtrag(datei, ohneS2423A11y(datei, ohneCr12LegacyCss(datei, ohneCr04Login(datei, lies(datei)))))))))))))))))))))).replace(RE_STUFE, (m, oben, unten, inhalt) => {
+  let text = ohneSchriftNachtrag(ohneImeNachtrag(datei, ohneAnwNachtrag(datei, ohneC3Landmarke(datei, ohneBlaetterbar(datei, ohneZugangstoer(datei, ohneLuecken1212(datei, ohneKleinkram1213(datei, ohneDemoHinweis1213(datei, ohneAnmeldefokus1218(datei, ohneW4bUxTeilweg(datei, ohneW7bVerlustweg(datei, ohneW12cRechtStart(datei, ohneW29MainZ5(datei, ohneCrystalSchale(datei, ohneW70Nachtrag(datei, ohneP2027W1Start(datei, ohneW73Nachtrag(datei, ohneFb518(datei, ohneS2423A11y(datei, ohneCr12LegacyCss(datei, ohneCr04Login(datei, lies(datei))))))))))))))))))))))).replace(RE_STUFE, (m, oben, unten, inhalt) => {
     if (oben) {
       const a = stellen[i++], b = stellen[i++];
       return a && b && a.stufe === oben && b.stufe === unten ? `borderRadius: "0 ${a.alt}px ${b.alt}px 0"` : m;
@@ -454,7 +537,8 @@ describe("V4-3b Einstieg: Messung", () => {
     /* W52 (19.12.2026, Konto-2FA-UX): 336 → 334, −2 in src/konto.jsx (43 statt 45): WiederherstellungNeu nutzt FaktorCodesVerwahren. */
     /* PR755-FIX-FINAL (20.12.2026): 334 → 335, +1 in src/rechtstexte.jsx (Schließen-Button wieder mit Inline-Stil für Login-Seite). */
     /* CR15-B (20.12.2026): 335 → 334, −1 in src/main.jsx (ein einzelnes <MarkenLockup> statt Marke + Wortmarke mit margin). */
-    expect(e.inlineStil).toBe(334);
+    /* FB5-18 (20.12.2026): 334 → 335, +1 in src/betreiber-2fa.jsx (Fehler-/Bestätigungsfarbe und Schriftstil an der bestehenden Meldung, nur bestehende V4-Tokens). */
+    expect(e.inlineStil).toBe(335);
     /* SELBSTSTART-1 (Option B): 5 → 7, je ein Rechtsfenster zum Lesen der Pflichttexte im Registrierungsformular (src/konto.jsx) und in der Selbststart-Maske (src/main.jsx);
        sonst unverändert (die Stile der Zustimmung stehen als Hilfsfunktionen, keine neuen Inline-Stile, keine neue Datei). */
     expect(e.dialog).toBe(7);
@@ -520,7 +604,7 @@ describe("V4-3b Einstieg: Messung", () => {
        autoCapitalize, inputMode, role, aria-*, placeholder, disabled, required, pattern, maxLength, minLength,
        tabIndex, onSubmit, onKeyDown), auf der Basis b9ab081a mit git show gemessen und hier fest eingetragen. */
     for (const [d, [n, summe]] of Object.entries(ATTRIBUTE_BASIS)) {
-      const a = attributeIn(ohneImeNachtrag(d, ohneZugangstoer(d, ohneW7bVerlustweg(d, ohneW70Nachtrag(d, ohneW73Nachtrag(d, lies(d)))))));   // IME-sicheres Enter (W3), W7-B-, W70- und W73-Nachtrag genau einmal zurück
+      const a = attributeIn(ohneImeNachtrag(d, ohneZugangstoer(d, ohneW7bVerlustweg(d, ohneW70Nachtrag(d, ohneW73Nachtrag(d, ohneFb518(d, lies(d))))))));   // IME-sicheres Enter (W3), W7-B-, W70-, W73- und FB5-18-Nachtrag genau einmal zurück
       expect(a, d).toHaveLength(n);
       expect(sha256(JSON.stringify(a)), `${d}: Attribute gleich der Basis`).toBe(summe);
     }

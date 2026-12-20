@@ -93,17 +93,18 @@ function Abschnitt({ ui, titel, feld, feldHinweis, rufen, pflichtText, erneuern 
   const [einrichtung, setEinrichtung] = useState(null);
   const [wiederherstellung, setWiederherstellung] = useState(null);
   const [meldung, setMeldung] = useState("");
+  const [fehler, setFehler] = useState(false);
   const [laeuft, setLaeuft] = useState(false);
   const [abgelegt, setAbgelegt] = useState(false);
   const [fertig, setFertig] = useState(false);   // Einrichtung abgeschlossen, Wiederherstellungscodes abgelegt
   const [neu, setNeu] = useState(false);          // die Codes stammen aus einer Ersteinrichtung (nicht aus „Neue Wiederherstellungscodes“)
 
   const schritt = (aktion, nachher) => async () => {
-    setLaeuft(true); setMeldung("");
+    setLaeuft(true); setMeldung(""); setFehler(false);
     try {
       const a = await rufen(aktion, ausweis, code.trim() || undefined);
-      if (a.status === 200) nachher(a); else setMeldung(absageText(a));
-    } catch { setMeldung("Keine Verbindung zum Server."); }
+      if (a.status === 200) nachher(a); else { setFehler(true); setMeldung(absageText(a)); }
+    } catch { setFehler(true); setMeldung("Keine Verbindung zum Server."); }
     finally { setLaeuft(false); setCode(""); }
   };
   const pruefen = schritt("stand", setStand);
@@ -114,10 +115,20 @@ function Abschnitt({ ui, titel, feld, feldHinweis, rufen, pflichtText, erneuern 
     if (onEingerichtet) onEingerichtet();
   });
   const neueCodes = schritt("wiederherstellung-neu", (a) => {
-    setWiederherstellung(a.wiederherstellung || []); setAbgelegt(false); setNeu(false);
-    setMeldung("Neue Wiederherstellungscodes erzeugt; die alten gelten nicht mehr.");
+    if (!Array.isArray(a.wiederherstellung) || a.wiederherstellung.length === 0) {
+      setFehler(true);
+      setMeldung("Der Server hat keine neuen Wiederherstellungscodes geliefert. Bitte Stand erneut abfragen.");
+      return;
+    }
+    setWiederherstellung(a.wiederherstellung); setAbgelegt(false); setNeu(false);
+    setStand((s) => standNachBestaetigung(s, a));
+    setMeldung("Neue Wiederherstellungscodes erzeugt; die alten gelten nicht mehr. Bitte lege sie jetzt sicher ab.");
   });
-  const codesWeiter = () => { setWiederherstellung(null); setAbgelegt(false); if (neu) setFertig(true); };
+  const codesWeiter = () => {
+    setWiederherstellung(null); setAbgelegt(false);
+    if (neu) setFertig(true);
+    else { setFehler(false); setMeldung("Neue Wiederherstellungscodes bestätigt; die alten gelten nicht mehr."); }
+  };
   /* Welcher Schritt der geführten Einrichtung gerade gilt (keiner, solange nichts begonnen ist oder nur neue Codes erzeugt werden). */
   const mitCodes = !!(wiederherstellung && wiederherstellung.length > 0);
   const schrittNr = einrichtung ? "app" : neu && mitCodes ? "codes" : fertig && !wiederherstellung ? "fertig"
@@ -147,16 +158,29 @@ function Abschnitt({ ui, titel, feld, feldHinweis, rufen, pflichtText, erneuern 
           {stand && stand.aktiv &&
             <ui.Btn onClick={abschalten} disabled={laeuft || !code}>Abschalten</ui.Btn>}
         </div>
-        {meldung && <div role="status" aria-live="polite">{meldung}</div>}
+        {meldung && <div role={fehler ? "alert" : "status"} aria-live={fehler ? undefined : "polite"}
+          style={{ fontSize: 13.5, lineHeight: 1.5, fontWeight: 600,
+            color: fehler ? `var(--v4-danger, ${F.danger || F.text})` : `var(--v4-ok, ${F.ok || F.text})` }}>
+          {fehler ? "Fehler: " : ""}{meldung}
+        </div>}
         {stand && <div>
           Stand: {stand.aktiv ? "eingerichtet" : stand.ausstehend ? "begonnen, nicht bestätigt" : "nicht eingerichtet"}
           {stand.aktiv && typeof stand.wiederherstellungUebrig === "number" && ` · ${stand.wiederherstellungUebrig} Wiederherstellungscodes übrig`}
           {stand.pflicht && pflichtText}
         </div>}
         {stand && stand.aktiv && erneuern && <div style={{ fontSize: 13, lineHeight: 1.5 }}>
-          Gerätewechsel oder Verlust des Authenticators: Unter Pflicht lässt sich der zweite Faktor nicht über das Netz abschalten.
-          Der Serverbetreiber setzt ihn offline zurück (Werkzeug betreiber-2fa-zuruecksetzen, Ablauf in der Betreiberanleitung); danach richtest du
-          ihn hier oder an der Anmeldemaske neu ein. Mit dem aktuellen Code kannst du hier neue Wiederherstellungscodes erzeugen.
+          {art === "betreiber"
+            ? "Gerätewechsel oder Verlust des Authenticators: Unter Pflicht lässt sich der zweite Faktor nicht über das Netz abschalten. "
+              + "Der Serverbetreiber setzt ihn offline zurück (Werkzeug betreiber-2fa-zuruecksetzen, Ablauf in der Betreiberanleitung); danach richtest du "
+              + "ihn hier oder an der Anmeldemaske neu ein. "
+            : art === "verwalter"
+              ? "Gerätewechsel oder Verlust des Authenticators: Unter Pflicht lässt sich der zweite Faktor nicht über das Netz abschalten. "
+                + "Der Serverbetreiber setzt ihn offline zurück (Werkzeug betreiber-2fa-zuruecksetzen) oder erneuert den Verwalterschlüssel; danach richtest du "
+                + "ihn hier neu ein. "
+              : "Gerätewechsel oder Verlust des Authenticators: Unter Pflicht lässt sich der zweite Faktor nicht über das Netz abschalten. "
+                + "Nutze bei Verlust den Weg „Zugang verloren“ unten oder bitte die Leitung bzw. den Betreiber um einen neuen Zugangscode. "}
+          Mit dem aktuellen sechsstelligen Code aus der App (kein Wiederherstellungscode) kannst du hier neue Wiederherstellungscodes erzeugen;
+          alle bisherigen Codes gelten danach sofort nicht mehr.
         </div>}
         {einrichtung && <div style={{ display: "grid", gap: 8 }}>
           <div>Füge CENTRIC in deiner Authenticator-App hinzu (erscheint nur dieses eine Mal):</div>
@@ -186,7 +210,7 @@ export default function BetreiberZweifaktor({ ui }) {
           rufen={betreiberRufen} pflichtText="" erneuern art="betreiber" />
         <Abschnitt ui={ui} titel="Verwalterschlüssel (/einrichten)" feld="Schlüssel"
           feldHinweis="Bleibt nur in dieser Ansicht und wird nirgends gespeichert."
-          rufen={verwalterRufen} pflichtText=" · Pflicht für alle Verwalterschlüssel" art="verwalter" />
+          rufen={verwalterRufen} pflichtText=" · Pflicht für alle Verwalterschlüssel" erneuern art="verwalter" />
       </div>
     </div>
   );
@@ -239,7 +263,7 @@ export function ZugangZweifaktor({ F, verlustStart = false, betreiber = false, o
         feldHinweis={betreiber
           ? "Erstmalige Einrichtung des Authenticators für die Betreiberkonsole: Code eingeben, „Einrichten“, Geheimnis in die App übernehmen, mit dem ersten Code bestätigen. Der Code wird nirgends gespeichert; es entsteht keine Anmeldung."
           : "Für Leitung, Planung und Kunde. Der Code wird nirgends gespeichert; es entsteht keine Anmeldung."}
-        rufen={betreiberRufen} pflichtText=" · Pflicht für diesen Zugang" art={betreiber ? "betreiber" : "zugang"} F={F}
+        rufen={betreiberRufen} pflichtText=" · Pflicht für diesen Zugang" erneuern art={betreiber ? "betreiber" : "zugang"} F={F}
         onEingerichtet={onEingerichtet} />
       {!betreiber && <ZCard>
         <div style={{ padding: "20px var(--pad-x, 20px)", display: "grid", gap: 13, maxWidth: 560, minWidth: 0 }}>
