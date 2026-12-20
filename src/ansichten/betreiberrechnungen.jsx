@@ -9,6 +9,7 @@ import { NUM } from "../ui/thema.js";
 import { Scrollbereich } from "../ui/scrollbereich.jsx";
 import { ZahlungsstatusKarte } from "../komponenten/zahlungsstatus-karte.jsx";
 import { QaTestausgangKarte } from "../komponenten/qa-testausgang-karte.jsx";
+import { betreiberMandantenAuswahl } from "../lib/eigene-datenraeume.js";
 
 export function BetreiberRechnungen({ db, akt }) {
   const [monat, setMonat] = useState(heute().slice(0, 7));
@@ -74,7 +75,7 @@ export function BetreiberRechnungen({ db, akt }) {
       </Card>
 
       <div style={{ marginTop: 18, display: "grid", gap: 18 }}>
-        <ZahlungsstatusKarte modus="betreiber" mandanten={db.mandanten || []} />
+        <ZahlungsstatusKarte modus="betreiber" mandanten={betreiberMandantenAuswahl(db)} />
         <QaTestausgangKarte />
       </div>
     </div>);

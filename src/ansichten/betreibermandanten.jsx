@@ -15,6 +15,7 @@ import { betriebstag } from "../../server/lib/betriebszeit.mjs";
 import { CODEFELD } from "../lib/eingabefelder.js";
 import { RaumZugaenge } from "../komponenten/raum-zugaenge.jsx";
 import { paketKuendigung, paketGekuendigtZum, paketTag } from "../../server/lib/paketstand.mjs";
+import { eigeneDatenraeumeAusProtokoll } from "../lib/eigene-datenraeume.js";
 
 /* ==========================================================================
    BETREIBERANSICHT
@@ -77,7 +78,7 @@ export function TarifwechselFormular({ s, akt, offenVorgabe = false }) {
 
 /* Über „Neuer Mandant“ angelegte Betriebe liegen in eigenen Datenräumen, nicht in db.mandanten. */
 function EigeneDatenraeume({ protokoll }) {
-  const raeume = (protokoll || []).filter((p) => p && p.datenraum).map((p) => p.datenraum);
+  const raeume = eigeneDatenraeumeAusProtokoll(protokoll);
   if (!raeume.length) return null;
   return (
     <Card style={{ marginTop: 20 }}>
