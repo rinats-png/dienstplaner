@@ -246,12 +246,17 @@ button.uv-zelle{cursor:pointer;}
 .uv-za-tag .spur{position:relative; border-radius:var(--v4-r-gross); background:var(--st-still);}
 .uv-za-tag.heute .spur{outline:2px solid var(--st-akzent); outline-offset:1px;}
 .uv-za-tag.aus{opacity:.3;}
+/* Deckende Rückfälle ohne color-mix() (z. B. Safari < 16.2): bewahren Kontrast und Dienstmarkierung. */
 .uv-za-band{position:absolute; height:40px; margin-top:2px; border:0; border-radius:var(--v4-r-mittel); padding:0 10px;
-  background:color-mix(in srgb, var(--f) 18%, var(--st-kachel)); font-family:inherit; font-size:12.5px; font-weight:600;
+  background:var(--st-kachel); box-shadow:inset 0 0 0 1px var(--f); font-family:inherit; font-size:12.5px; font-weight:600;
   text-align:left; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; cursor:pointer;}
 .uv-za-ohne{position:absolute; left:0; bottom:0; max-width:100%; display:flex; gap:4px; overflow-x:auto;}
 .uv-za-ohne .uv-za-band{position:static; flex:none; margin-bottom:2px;}
-.uv-za-band.weiter{background:color-mix(in srgb, var(--f) 12%, var(--st-kachel)); border:1px dashed color-mix(in srgb, var(--f) 60%, transparent);}
+.uv-za-band.weiter{background:var(--st-kachel); border:1px dashed var(--f); box-shadow:none;}
+@supports (color: color-mix(in srgb, red 50%, blue)){
+  .uv-za-band{background:color-mix(in srgb, var(--f) 18%, var(--st-kachel)); box-shadow:none;}
+  .uv-za-band.weiter{background:color-mix(in srgb, var(--f) 12%, var(--st-kachel)); border:1px dashed color-mix(in srgb, var(--f) 60%, transparent);}
+}
 .uv-za-band.rot{background:var(--uv-rot-h); color:var(--uv-rot) !important; box-shadow:inset 0 0 0 1.5px var(--uv-rot);}
 .uv-za-band.warn{box-shadow:inset 0 0 0 1.5px var(--uv-warn);}
 .uv-za-jetzt{position:absolute; top:-4px; bottom:-4px; width:2px; margin-left:-1px; background:var(--uv-rot); pointer-events:none;}
@@ -273,8 +278,12 @@ button.uv-zelle{cursor:pointer;}
 .uv-pw-tag .datum{width:36px; text-align:center;} .uv-pw-tag .datum small{display:block; font-size:12px; color:var(--st-dim);}
 .uv-pw-tag .datum b{display:block; font-size:19px; font-weight:650; font-variant-numeric:tabular-nums;}
 .uv-pw-tag.heute{outline:2px solid var(--st-text); outline-offset:-2px;}
+/* Deckender Rückfall ohne color-mix() (z. B. Safari < 16.2): hebt die Dienstpille auf der Tageskarte ab. */
 .uv-pw-dienst{padding:6px 12px; border-radius:var(--v4-r-pille); font-size:13px; font-weight:650;
-  background:color-mix(in srgb, var(--f) 18%, var(--st-kachel));}
+  background:var(--st-still);}
+@supports (color: color-mix(in srgb, red 50%, blue)){
+  .uv-pw-dienst{background:color-mix(in srgb, var(--f) 18%, var(--st-kachel));}
+}
 
 @media (max-width: 1440px){
   .uv-spalten3{grid-template-columns:repeat(2, minmax(0, 1fr));}

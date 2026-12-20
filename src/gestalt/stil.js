@@ -220,8 +220,13 @@ button.kachel{cursor:pointer; display:block; width:100%;}
 .kachel-wert .einheit{font-size:13.5px; font-weight:500; color:${C.dim};}
 .kachel-sub{font-size:12.5px; color:${C.dim}; margin-top:6px; line-height:1.45;}
 .kachel-bild{margin-top:14px;}
-.kachel.hervor-warn{border-color:color-mix(in srgb, var(--v4-warn) 42%, var(--v4-line));}
-.kachel.hervor-danger{border-color:color-mix(in srgb, var(--v4-danger) 42%, var(--v4-line));}
+/* Deckende Rückfälle ohne color-mix() (z. B. Safari < 16.2): bewahren den Signalrand. */
+.kachel.hervor-warn{border-color:var(--v4-warn);}
+.kachel.hervor-danger{border-color:var(--v4-danger);}
+@supports (color: color-mix(in srgb, red 50%, blue)){
+  .kachel.hervor-warn{border-color:color-mix(in srgb, var(--v4-warn) 42%, var(--v4-line));}
+  .kachel.hervor-danger{border-color:color-mix(in srgb, var(--v4-danger) 42%, var(--v4-line));}
+}
 
 .leitraster{display:grid; grid-template-columns:minmax(0,1fr) var(--seite,360px); gap:16px; align-items:start;}
 .leitraster > .haupt, .leitraster > .seite{min-width:0; display:flex; flex-direction:column; gap:16px;}
@@ -292,7 +297,11 @@ button.kachel{cursor:pointer; display:block; width:100%;}
 .schichtkarte{padding:calc(var(--pad-y) + 6px) calc(var(--pad-x) + 2px); cursor:pointer; min-width:0;
   transition:box-shadow .16s, border-color .16s;}
 .schichtkarte:hover{box-shadow:var(--schatten-hoch); border-color:${C.lineStark};}
-.schichtkarte.luecke{border-color:color-mix(in srgb, var(--v4-danger) 40%, var(--v4-line));}
+/* Deckender Rückfall ohne color-mix() (z. B. Safari < 16.2): bewahrt den Lücken-Signalrand. */
+.schichtkarte.luecke{border-color:var(--v4-danger);}
+@supports (color: color-mix(in srgb, red 50%, blue)){
+  .schichtkarte.luecke{border-color:color-mix(in srgb, var(--v4-danger) 40%, var(--v4-line));}
+}
 .schichtkarte .kopf{display:flex; align-items:center; gap:10px;}
 .schichtkarte .name{font-size:14.5px; font-weight:620;}
 .schichtkarte .zeit{font-size:12px; color:${C.dim};}
