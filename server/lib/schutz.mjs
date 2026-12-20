@@ -1487,8 +1487,13 @@ export async function spurLesen(tage) {
   const heute = new Date();
   for (let i = 0; i < (tage || 7); i++) {
     const d = new Date(heute.getTime() - i * 86400000).toISOString().slice(0, 10);
-    for (const art of ["anmelden", "demo", "einrichten", "schreiben", "zustellen", "sicherung",
-      "zugaenge", "starten", "fehler", "registrierung", "verifizieren", "kontakt", "lohnfreigabe"]) {
+    /* Bewusst ausgeschlossen: „lesen“ und „auskunft“ (W170 / F18: pruefungen/w170-f18-br-lesen.test.js). */
+    for (const art of ["anmelden", "anmelden-konto", "betrieb-waehlen", "demo", "einladung", "einrichten",
+      "fehler", "import", "kontakt", "konto-sitzung", "loeschbuch", "loeschen", "loeschlauf", "lohnfreigabe",
+      "moduldaten", "passwort-setzen", "passwort-vergessen", "passwort-zuruecksetzen", "planhistorie",
+      "registrierung", "rueckmeldung", "schreiben", "sicherung", "sicherungsschluessel", "starten",
+      "verifizieren", "vertretung", "verwalter", "vollausgabe", "widerrufstand", "zugaenge", "zugang",
+      "zustellen", "zweifaktor"]) {
       try {
         /* Altbestand: ein Array je Tag und Art. */
         const z = await spur().get(`${d}/${art}`, { type: "json" });
