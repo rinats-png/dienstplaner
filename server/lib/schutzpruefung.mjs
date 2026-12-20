@@ -25,7 +25,9 @@ const AUS_SPEICHER = new Map();
 const TAG_MS = 86400000;
 const ziff = (c) => c >= 48 && c <= 57;
 const zwei = (x) => (x < 10 ? `0${x}` : String(x));
-/** Tagesnummer (Tage seit 1970-01-01 UTC) ohne Date-Objekt für gültiges JJJJ-MM-TT. */
+const MONATSTAGE = [0, 31, 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31];
+const tageImMonat = (j, mo) => (mo === 2 && ((j % 4 === 0 && j % 100 !== 0) || j % 400 === 0) ? 29 : MONATSTAGE[mo]);
+/** Tagesnummer (Tage seit 1970-01-01 UTC) ohne Date-Objekt für echte gregorianische Tage JJJJ-MM-TT (ab Jahr 0100). */
 function tagNr(s) {
   let v = NR_SPEICHER.get(s);
   if (v !== undefined) return v;
@@ -35,8 +37,8 @@ function tagNr(s) {
     const j = (s.charCodeAt(0) - 48) * 1000 + (s.charCodeAt(1) - 48) * 100 + (s.charCodeAt(2) - 48) * 10 + (s.charCodeAt(3) - 48);
     const mo = (s.charCodeAt(5) - 48) * 10 + (s.charCodeAt(6) - 48);
     const t = (s.charCodeAt(8) - 48) * 10 + (s.charCodeAt(9) - 48);
-    /* Gregorianische Tage-seit-Epoch (Howard Hinnant), nur für reguläre Kalendertage */
-    if (mo >= 1 && mo <= 12 && t >= 1 && t <= 31) {
+    /* Gregorianische Tage-seit-Epoch (Howard Hinnant): nur für echte Kalendertage — nie unvalidiertes `s` cachen! */
+    if (j >= 100 && mo >= 1 && mo <= 12 && t >= 1 && t <= tageImMonat(j, mo)) {
       const y = j - (mo <= 2 ? 1 : 0);
       const era = Math.floor(y / 400);
       const yoe = y - era * 400;
@@ -86,7 +88,6 @@ let lastAddS = "";
 let lastAdd1 = "";
 export const addDays = (s, n) => {
   if (n === 1 && s === lastAddS) return lastAdd1;
-  if (n === 0 && typeof s === "string" && s.length === 10) return s;
   let je = TAGE_SPEICHER.get(s);
   if (!je) { if (TAGE_SPEICHER.size > 20000) TAGE_SPEICHER.clear(); je = new Map(); TAGE_SPEICHER.set(s, je); }
   let v = je.get(n);
