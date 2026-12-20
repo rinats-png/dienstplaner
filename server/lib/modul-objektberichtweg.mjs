@@ -81,7 +81,7 @@ export function objektberichtErzeugen({ rolle, roh, sicht, abfrage, liste = BRAN
   /* Maßgeblich ist der gespeicherte Betrieb, nicht die gekürzte Sicht. */
   if (!modulAktiv(roh, "objektbericht", liste))
     return nein(403, OB.MODUL, "Das Branchenmodul Objektbericht wirkt in diesem Betrieb nicht (nicht gebucht, aus, ohne bestätigte Mitbestimmung oder ohne Modul Posten).");
-  const d = objektberichtDaten(sicht, { objektId: abfrage.objekt, von: abfrage.von, bis: abfrage.bis, zugriff: "voll", dienstzeit: dienstzeitQuelle(sicht) });
+  const d = objektberichtDaten(sicht, { objektId: abfrage.objekt, von: abfrage.von, bis: abfrage.bis, zugriff: "voll", dienstzeit: dienstzeitQuelle(sicht, abfrage.objekt) });
   if ("grund" in d) {
     const status = d.code === "objekt" ? 404 : d.code === "ereignisse" ? 422 : d.code === "zugriff" ? 403 : 400;
     const code = d.code === "objekt" ? OB.OBJEKT : d.code === "ereignisse" ? OB.ZU_VIEL : d.code === "zugriff" ? OB.ROLLE : OB.ZEITRAUM;

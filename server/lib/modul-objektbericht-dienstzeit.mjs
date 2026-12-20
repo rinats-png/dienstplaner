@@ -19,7 +19,9 @@
    ========================================================================== */
 import { istVerfuegbar } from "./istdaten.mjs";
 import { aktive, personTag } from "./engine/plan.mjs";
-import { fenster, bruttoAm } from "./regelwerk.mjs";
+import { fenster, bruttoAm, toMin } from "./regelwerk.mjs";
+import { zweiterAbschnittLage } from "./schutzpruefung.mjs";
+import { postenIdsVon } from "./modul-posten.mjs";
 
 /** Grundcodes, wenn keine bestätigte Dienstzeit vorliegt. */
 export const DIENSTZEIT_GRUND = Object.freeze({
@@ -31,6 +33,7 @@ export const DIENSTZEIT_GRUND = Object.freeze({
   NICHT_BESTAETIGT: "nicht-bestaetigt",
   ZEITEN_UNVOLLSTAENDIG: "zeiten-unvollstaendig",
   DIENST_UNBEKANNT: "dienst-unbekannt",
+  OBJEKT_UNBEKANNT: "objekt-unbekannt",
   AUSSERHALB_DIENST: "ausserhalb-dienst",       // bestätigt, aber ohne Überschneidung mit dem Dienst
 });
 
@@ -43,10 +46,10 @@ const folgetag = (t) => new Date(Date.parse(`${t}T12:00:00Z`) + 86400000).toISOS
 /**
  * Zwischenspeicher EINER Rechnung (Rechenaufwand begrenzen): Personenindex und je Tag die Einteilung nach Dienst. Er gilt nur für den
  * Bestand, mit dem er erzeugt wurde, und nur solange dieser unverändert bleibt (eine Anfrage).
- * @typedef {{ index: Map<string, any> | null, tage: Map<string, Map<string, any[]>>, stand: Map<string, any> }} Kontext
+ * @typedef {{ index: Map<string, any> | null, tage: Map<string, Map<string, any[]>>, stand: Map<string, any>, objekte: Map<any, Set<any> | null> }} Kontext
  */
 /** @returns {Kontext} */
-export const kontext = () => ({ index: null, tage: new Map(), stand: new Map() });
+export const kontext = () => ({ index: null, tage: new Map(), stand: new Map(), objekte: new Map() });
 
 /** Personen nach Kennung (die erste mit dieser Kennung gilt, wie bei der einfachen Suche). */
 function personIndex(m, ctx) {
@@ -58,8 +61,26 @@ function personIndex(m, ctx) {
   return ctx.index;
 }
 
-/** Die für jeden Dienst eingeteilten Personen eines Tages — einmal je Tag gerechnet (Plan mit Abweichung, ohne Abwesende). */
-function einteilungAm(m, datum, ctx) {
+/** Posten-Kennungen eines Objekts (null, wenn das Objekt im Betrieb unbekannt ist). */
+function objektPostenIds(m, objektId, ctx) {
+  if (ctx.objekte.has(objektId)) return ctx.objekte.get(objektId);
+  const o = (Array.isArray(m.objekte) ? m.objekte : []).find((x) => istObjekt(x) && x.id === objektId);
+  const ids = o ? new Set((Array.isArray(o.posten) ? o.posten : []).filter(istObjekt).map((p) => p.id)) : null;
+  ctx.objekte.set(objektId, ids);
+  return ids;
+}
+
+/** Zeitabschnitte eines Dienstes oder einer Ist-Zeit auf der Minutenachse; bei gültigem zweiterAbschnitt ohne die Lücke. */
+function abschnitteAm(datum, d) {
+  const [von, bis] = fenster(datum, d);
+  const z = zweiterAbschnittLage(d);
+  if (!z) return [[von, bis]];
+  const basis = von - toMin(d.start);
+  return [[von, bis], [basis + z.von, basis + z.bis]];
+}
+
+/** Die für einen Dienst eingeteilten Personen eines Tages (Plan mit Abweichung, ohne Abwesende), optional auf die Posten eines Objekts begrenzt. */
+function einteilungAm(m, datum, ctx, dienstId, postenIds = null) {
   let t = ctx.tage.get(datum);
   if (!t) {
     t = new Map();
@@ -71,7 +92,11 @@ function einteilungAm(m, datum, ctx) {
     }
     ctx.tage.set(datum, t);
   }
-  return t;
+  const alle = t.get(dienstId) || [];
+  if (!postenIds) return alle;
+  if (!postenIds.size || !istObjekt(m.postenPlan)) return [];
+  const plan = m.postenPlan;
+  return alle.filter((p) => postenIdsVon(plan[`${p.id}|${datum}`]).some((id) => postenIds.has(id)));
 }
 
 /**
@@ -81,7 +106,7 @@ function einteilungAm(m, datum, ctx) {
  * @param {any} personId
  * @param {string} datum JJJJ-MM-TT
  * @param {Kontext} [ctx] Zwischenspeicher einer Rechnung (kontext()); ohne ihn wird die Person je Aufruf gesucht
- * @returns {{ dienstzeit: { beginn: string, ende: string, von: string, bis: string, endeTag: string, anwesenheitStd: number }, grund: null }
+ * @returns {{ dienstzeit: { beginn: string, ende: string, von: string, bis: string, endeTag: string, anwesenheitStd: number, zweiterAbschnitt?: { start: string, ende: string } }, grund: null }
  *   | { dienstzeit: null, grund: string }}
  */
 export function bestaetigteDienstzeit(m, personId, datum, ctx) {
@@ -96,51 +121,72 @@ export function bestaetigteDienstzeit(m, personId, datum, ctx) {
   if (e.bestaetigt !== true) return nein(DIENSTZEIT_GRUND.NICHT_BESTAETIGT);
   /* Kein Rückfall auf die Dienstart (anders als istZeitFuer): ohne erfassten Beginn und Ende keine Dienstzeit. */
   if (!UHR.test(String(e.start)) || !UHR.test(String(e.ende))) return nein(DIENSTZEIT_GRUND.ZEITEN_UNVOLLSTAENDIG);
-  const endeTag = e.ende <= e.start ? folgetag(datum) : datum;
-  return { dienstzeit: { beginn: `${datum}T${e.start}`, ende: `${endeTag}T${e.ende}`, von: e.start, bis: e.ende, endeTag,
-    anwesenheitStd: Math.round(bruttoAm(datum, { start: e.start, ende: e.ende }) * 100) / 100 }, grund: null };
+  const z = zweiterAbschnittLage({ start: e.start, ende: e.ende, zweiterAbschnitt: e.zweiterAbschnitt });
+  if (!z) {
+    const endeTag = e.ende <= e.start ? folgetag(datum) : datum;
+    return { dienstzeit: { beginn: `${datum}T${e.start}`, ende: `${endeTag}T${e.ende}`, von: e.start, bis: e.ende, endeTag,
+      anwesenheitStd: Math.round(bruttoAm(datum, { start: e.start, ende: e.ende }) * 100) / 100 }, grund: null };
+  }
+  const z2 = { start: e.zweiterAbschnitt.start, ende: e.zweiterAbschnitt.ende };
+  const endeTag = z.bis >= 1440 ? folgetag(datum) : datum;
+  const zStartTag = z.von >= 1440 ? folgetag(datum) : datum;
+  const anwesenheitStd = Math.round((bruttoAm(datum, { start: e.start, ende: e.ende }) + bruttoAm(zStartTag, z2)) * 100) / 100;
+  return { dienstzeit: { beginn: `${datum}T${e.start}`, ende: `${endeTag}T${z2.ende}`, von: e.start, bis: z2.ende, endeTag,
+    anwesenheitStd, zweiterAbschnitt: z2 }, grund: null };
 }
 
 /**
  * Wer war in diesem Dienst an diesem Tag nachweislich im Dienst? (ohne Rollen- und Betriebsprüfung — die macht der Aufrufer)
- * Alle für den Dienst eingeteilten Personen brauchen eine bestätigte Dienstzeit, die sich mit dem Dienst überschneidet —
- * sonst ist der Dienst „ungeklärt“ (personen null) mit dem ersten Grund. Keine Abwesenheitsangabe im Ergebnis.
+ * Alle für den Dienst (bzw. bei objektId für Posten dieses Objekts laut postenPlan) eingeteilten Personen brauchen eine
+ * bestätigte Dienstzeit, die sich mit einem Abschnitt des Dienstes überschneidet — sonst „ungeklärt“ (personen null) mit dem
+ * ersten Grund. Keine Abwesenheitsangabe im Ergebnis.
  * @param {any} m Betrieb in der Sicht der Rolle
  * @param {string} datum
  * @param {string} dienstId
  * @param {Kontext} [ctx] Zwischenspeicher einer Rechnung (kontext()); gleiche Antwort mit und ohne
+ * @param {any} [objektId] optionale Objektkennung: prüft nur Personen, die laut postenPlan einem Posten dieses Objekts zugeteilt sind
  * @returns {{ personen: string[], grund: null } | { personen: null, grund: string }}
  */
-export function dienstzeitImBetrieb(m, datum, dienstId, ctx = kontext()) {
+export function dienstzeitImBetrieb(m, datum, dienstId, ctx = kontext(), objektId = undefined) {
   const nein = (grund) => ({ personen: null, grund });
   if (!istObjekt(m)) return nein(DIENSTZEIT_GRUND.KEIN_ZUGRIFF);
   if (!echterTag(datum)) return nein(DIENSTZEIT_GRUND.TAG_UNGUELTIG);
   const da = (Array.isArray(m.dienstarten) ? m.dienstarten : []).find((d) => istObjekt(d) && d.id === dienstId);
   if (!da || !UHR.test(String(da.start)) || !UHR.test(String(da.ende))) return nein(DIENSTZEIT_GRUND.DIENST_UNBEKANNT);
+  let postenIds = null;
+  if (objektId !== undefined && objektId !== null) {
+    postenIds = objektPostenIds(m, objektId, ctx);
+    if (!postenIds) return nein(DIENSTZEIT_GRUND.OBJEKT_UNBEKANNT);
+  }
   /* Eingeteilt wie in besetzung (engine/plan.mjs): Plan mit Abweichung, ohne Abwesende — nur die Einteilung, keine Zeit. */
-  const eingeteilt = einteilungAm(m, datum, ctx).get(dienstId) || [];
-  const [dVon, dBis] = fenster(datum, da);
+  const eingeteilt = einteilungAm(m, datum, ctx, dienstId, postenIds);
+  const dienstAbschnitte = abschnitteAm(datum, da);
   const aus = [];
   for (const p of eingeteilt) {
     const r = bestaetigteDienstzeit(m, p.id, datum, ctx);
     if (!r.dienstzeit) return nein(r.grund);
-    const [iVon, iBis] = fenster(datum, { start: r.dienstzeit.von, ende: r.dienstzeit.bis });
-    if (!(iVon < dBis && dVon < iBis)) return nein(DIENSTZEIT_GRUND.AUSSERHALB_DIENST);
+    const e = m.erfassung[`${p.id}|${datum}`];
+    const istAbschnitte = abschnitteAm(datum, r.dienstzeit.zweiterAbschnitt
+      ? { start: e.start, ende: e.ende, zweiterAbschnitt: r.dienstzeit.zweiterAbschnitt }
+      : { start: r.dienstzeit.von, ende: r.dienstzeit.bis });
+    if (!dienstAbschnitte.some(([dVon, dBis]) => istAbschnitte.some(([iVon, iBis]) => iVon < dBis && dVon < iBis)))
+      return nein(DIENSTZEIT_GRUND.AUSSERHALB_DIENST);
     aus.push(String(p.id));
   }
   return { personen: aus.sort(), grund: null };
 }
 
 /**
- * Die Quelle `dienstzeit(datum, dienstId)` für objektberichtDaten, gebunden an einen Betrieb in der Sicht der Rolle.
- * @param {any} m @returns {(datum: string, dienstId: string) => string[] | null}
+ * Die Quelle `dienstzeit(datum, dienstId, objektId?)` für objektberichtDaten, gebunden an einen Betrieb in der Sicht der Rolle.
+ * @param {any} m @param {any} [objektId] @returns {(datum: string, dienstId: string, aufrufObjektId?: any) => string[] | null}
  */
-export function dienstzeitQuelle(m) {
+export function dienstzeitQuelle(m, objektId = undefined) {
   const ctx = kontext();
-  return (datum, dienstId) => {
-    const schluessel = `${datum}|${dienstId}`;
+  return (datum, dienstId, aufrufObjektId = objektId) => {
+    const oid = aufrufObjektId === undefined || aufrufObjektId === null ? undefined : aufrufObjektId;
+    const schluessel = oid === undefined ? `${datum}\0${dienstId}` : `${datum}\0${dienstId}\0${oid}`;
     let r = ctx.stand.get(schluessel);
-    if (r === undefined) { r = dienstzeitImBetrieb(m, datum, dienstId, ctx).personen; ctx.stand.set(schluessel, r); }
+    if (r === undefined) { r = dienstzeitImBetrieb(m, datum, dienstId, ctx, oid).personen; ctx.stand.set(schluessel, r); }
     return r === null ? null : r.slice();
   };
 }

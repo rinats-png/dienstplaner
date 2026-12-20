@@ -55,23 +55,25 @@ function eigenerBetrieb(sitz, m) {
  * @param {string} datum
  * @param {string} dienstId
  * @param {ReturnType<typeof kontext>} [ctx] Zwischenspeicher einer Rechnung (Rechenaufwand begrenzen)
+ * @param {any} [objektId] optionale Objektkennung (nur Personen mit Postenzuteilung dieses Objekts)
  * @returns {{ personen: string[], grund: null } | { personen: null, grund: string }}
  */
-export function dienstzeitStand(m, sitz, datum, dienstId, ctx) {
+export function dienstzeitStand(m, sitz, datum, dienstId, ctx, objektId) {
   const rolle = sitzungsRolle(sitz);   // Zugangsrolle wie der Server (M-UI-2, zugriff.js)
   if (berichtZugriffFuer(rolle) !== "voll" || !eigenerBetrieb(sitz, m)) return { personen: null, grund: DIENSTZEIT_GRUND.KEIN_ZUGRIFF };
   if (!echterTag(datum)) return { personen: null, grund: DIENSTZEIT_GRUND.TAG_UNGUELTIG };
-  return dienstzeitImBetrieb(m, datum, dienstId, ctx);
+  return dienstzeitImBetrieb(m, datum, dienstId, ctx, objektId);
 }
 
 /**
- * Die Quelle `dienstzeit(datum, dienstId)` für den Objektbericht (modulKontext, kontext.dienstzeit).
+ * Die Quelle `dienstzeit(datum, dienstId, objektId?)` für den Objektbericht (modulKontext, kontext.dienstzeit).
  * Ohne Berichtszugriff oder für einen fremden Betrieb liefert sie immer null („ungeklärt“).
  * @param {any} m
  * @param {any} sitz
- * @returns {(datum: string, dienstId: string) => string[] | null}
+ * @param {any} [objektId]
+ * @returns {(datum: string, dienstId: string, aufrufObjektId?: any) => string[] | null}
  */
-export function objektberichtDienstzeit(m, sitz) {
+export function objektberichtDienstzeit(m, sitz, objektId) {
   const ctx = kontext();
-  return (datum, dienstId) => dienstzeitStand(m, sitz, datum, dienstId, ctx).personen;
+  return (datum, dienstId, aufrufObjektId = objektId) => dienstzeitStand(m, sitz, datum, dienstId, ctx, aufrufObjektId).personen;
 }
