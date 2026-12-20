@@ -156,9 +156,10 @@ export function nachtAnteil(d, einst) {
   const f = nachtFenster(einst);
   const von = toMin(f.von), bis = toMin(f.bis);
   const s = toMin(d.start); let e = toMin(d.ende); if (e <= s) e += 1440;
-  /* Das Fenster läuft über Mitternacht. Auf der Achse ab Dienstbeginn wird
-     es deshalb zweimal ausgelegt — für den laufenden und den nächsten Tag. */
-  const fenster2 = [[0, bis], [von, 1440], [1440, 1440 + bis], [1440 + von, 2880]];
+  /* Über-Mitternacht-Fenster zweimal auslegen; Tagfenster (von <= bis) nicht in [0, bis] ∪ [von, 1440] spalten. */
+  const fenster2 = von > bis
+    ? [[0, bis], [von, 1440], [1440, 1440 + bis], [1440 + von, 2880]]
+    : [[von, bis], [1440 + von, 1440 + bis]];
   let sum = 0;
   for (const [a, b] of fenster2) sum += Math.max(0, Math.min(e, b) - Math.max(s, a));
   /* Geteilter Dienst (§ 6, W56 Review Nr. 6): auch der zweite Abschnitt, auf derselben Achse ab Mitternacht des Diensttags. */

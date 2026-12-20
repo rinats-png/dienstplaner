@@ -12,7 +12,7 @@
    { code, text }.
    ========================================================================== */
 
-import { brutto, bruttoAm, dauerAm, pausePflicht, pausenAnwesenheit, pausenLuecke, ruhezeitStunden, ruhezeitLage, HOECHST_TAG } from "./regelwerk.mjs";
+import { brutto, bruttoAm, dauerAm, fenster, pausePflicht, pausenAnwesenheit, pausenLuecke, ruhezeitStunden, ruhezeitLage, toMin, uhrversatz, HOECHST_TAG } from "./regelwerk.mjs";
 import { alterAm, zweiterAbschnittLage } from "./schutzpruefung.mjs";
 import { dienstAm } from "./fachpruefung.mjs";
 import { giltAlsIst } from "./pruefstand.mjs";
@@ -108,8 +108,17 @@ export function regelHinweise(m, personId, datum, ist) {
   const z2 = objekt(ist.zweiterAbschnitt) ? { start: ist.zweiterAbschnitt.start, ende: ist.zweiterAbschnitt.ende } : null;
   const geteilt = !!z2 && !!zweiterAbschnittLage({ start: ist.start, ende: ist.ende, zweiterAbschnitt: z2 });
   const dienst = geteilt ? { start: ist.start, ende: ist.ende, pause, zweiterAbschnitt: z2 } : { start: ist.start, ende: ist.ende, pause };
-  /* Mit Zeitumstellung (WP-14b, M2). Geteilt: beide Abschnitte (dauerAm), Anwesenheit ohne Lücke ab 15 min (pausenAnwesenheit). */
-  const anwesend = geteilt ? pausenAnwesenheit(dienst) : bruttoAm(datum, dienst);
+  /* Mit Zeitumstellung (WP-14b, M2). Geteilt: beide Abschnitte (dauerAm), Anwesenheit ohne Lücke ab 15 min ebenfalls mit Zeitumstellung. */
+  const z = geteilt ? zweiterAbschnittLage(dienst) : null;
+  let anwesend;
+  if (geteilt) {
+    const [von, bis] = fenster(datum, dienst);
+    const basis = von - toMin(dienst.start);
+    const versatz = uhrversatz(von, bis) + (z ? uhrversatz(basis + z.von, basis + z.bis) : 0);
+    anwesend = Math.max(0, Math.round((pausenAnwesenheit(dienst) + versatz / 60) * 100) / 100);
+  } else {
+    anwesend = bruttoAm(datum, dienst);
+  }
   const netto = geteilt ? dauerAm(datum, dienst) : anwesend - pause / 60;
   const luecke = geteilt ? pausenLuecke(dienst) : 0;
   const p = (m && Array.isArray(m.personen) ? m.personen : []).find((x) => x && String(x.id) === String(personId));
@@ -125,7 +134,7 @@ export function regelHinweise(m, personId, datum, ist) {
       : `Keine Pause erfasst, nötig sind ${noetig} min bei ${zeitText(anwesend)} h Anwesenheit (${norm}).` });
 
   /* Die Pause macht den größten Teil der Anwesenheit aus: ein Hinweis, keine Sperre (die Sperre ist pauseZuLang). */
-  if (pause > 0 && pause * 2 > anwesend * 60 && !(geteilt ? pause >= anwesend * 60 : pauseZuLang(ist.start, ist.ende, pause, datum)))
+  if (pause > 0 && pause * 2 > anwesend * 60 && !pauseZuLang(ist.start, ist.ende, pause, datum, geteilt ? z2 : undefined))
     aus.push({ code: "PAUSE_LANG", text: `Pause ${pause} min bei ${zeitText(anwesend)} h Anwesenheit — die Pause ist der größte Teil der Schicht. Bitte prüfen.` });
 
   /* C3: Tageshöchstzeit (§ 3 ArbZG). */

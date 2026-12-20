@@ -35,7 +35,7 @@ import { synchron, vereinigtSchritte } from "./nachgeben.mjs";
 import { einheitAm, imDienst, einheitDienst, teilzeitDienst, landFuerEinheit, nachtAnteil, nachtschwelle, eintrittFehlt,
   planDienst, schichtmodellWirkungAm, imSchichtdienstAm } from "./fachpruefung.mjs";
 import { between, dow, addDays, toMin, fenster, uhrversatz, dim_, pad, dauerAm } from "./regelwerk.mjs";
-import { zweiterAbschnittLage, ohneZeiten } from "./schutzpruefung.mjs";
+import { zweiterAbschnittLage, ohneZeiten, nachtFenster } from "./schutzpruefung.mjs";
 import { gewertet, abwHoechste, abwBezahlt, LOHNARTEN_STD, RECHEN_STAND } from "./lohnrechnung.mjs";
 import { zeitpunktAusWanduhr } from "./betriebszeit.mjs";
 import { feiertag } from "./feiertage.mjs";
@@ -228,6 +228,12 @@ export { sollMonat, sollZeitraum };
  * Nachtstunden an einem bestimmten Tag — mit der Sommerzeit. Der Sprungpunkt
  * liegt um 02:00 Ortszeit und damit immer innerhalb des Nachtfensters.
  */
+/** Liegt der EU-Umstellungspunkt (02:00 Ortszeit) im konfigurierten Nachtfenster [von, bis)? */
+function sprungInNacht(einst) {
+  const f = nachtFenster(einst);
+  const nv = toMin(f.von), nb = toMin(f.bis);
+  return nv > nb ? (120 >= nv || 120 < nb) : (120 >= nv && 120 < nb);
+}
 const NACHT_ANTEIL_AM_CACHE = new Map();
 export function nachtAnteilAm(datum, d, einst) {
   if (d && !d.zweiterAbschnitt && typeof d.start === "string" && typeof d.ende === "string") {
@@ -235,16 +241,16 @@ export function nachtAnteilAm(datum, d, einst) {
     const hit = NACHT_ANTEIL_AM_CACHE.get(k);
     if (hit !== undefined) return hit;
     const [von, bis] = fenster(datum, d);
-    const versatz = uhrversatz(von, bis);
+    const versatz = sprungInNacht(einst) ? uhrversatz(von, bis) : 0;
     const res = !versatz ? nachtAnteil(d, einst) : Math.max(0, Math.round((nachtAnteil(d, einst) + versatz / 60) * 100) / 100);
     if (NACHT_ANTEIL_AM_CACHE.size > 4096) NACHT_ANTEIL_AM_CACHE.clear();
     NACHT_ANTEIL_AM_CACHE.set(k, res);
     return res;
   }
   const [von, bis] = fenster(datum, d);
-  /* Geteilter Dienst: auch ein Uhrsprung im zweiten Abschnitt zählt (wie dauerAm) — nachtAnteil rechnet ihn mit. */
+  /* Geteilter Dienst: auch ein Uhrsprung im zweiten Abschnitt zählt (wie dauerAm) — nur wenn 02:00 im Nachtfenster liegt. */
   const z = zweiterAbschnittLage(d), basis = von - toMin(d.start);
-  const versatz = uhrversatz(von, bis) + (z ? uhrversatz(basis + z.von, basis + z.bis) : 0);
+  const versatz = sprungInNacht(einst) ? uhrversatz(von, bis) + (z ? uhrversatz(basis + z.von, basis + z.bis) : 0) : 0;
   if (!versatz) return nachtAnteil(d, einst);
   return Math.max(0, Math.round((nachtAnteil(d, einst) + versatz / 60) * 100) / 100);
 }
