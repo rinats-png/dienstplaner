@@ -35,11 +35,18 @@ const MOBIL_ANSICHTEN = [
   ["mobil-quer-844x390", { width: 844, height: 390 }],
   ["mobil-schmal-320x568", { width: 320, height: 568 }],
 ];
-const GLAS_STUFEN = [
-  ["dezent", "Dezent", "dezent", "blur(8px)", 8, 1.08],
-  ["standard", "Standard", null, "blur(19px)", 19, 1.5],
-  ["intensiv", "Intensiv", "intensiv", "blur(32px)", 32, 2.15],
-];
+const GLAS_STUFEN_JE_THEMA = {
+  hell: [
+    ["dezent", "Dezent", "dezent", "blur(8px)", 8, 1.08],
+    ["standard", "Standard", null, "blur(16px) saturate(112%)", 16, 1.12],
+    ["intensiv", "Intensiv", "intensiv", "blur(32px)", 32, 2.15],
+  ],
+  dunkel: [
+    ["dezent", "Dezent", "dezent", "blur(8px)", 8, 1.08],
+    ["standard", "Standard", null, "blur(19px) saturate(150%)", 19, 1.5],
+    ["intensiv", "Intensiv", "intensiv", "blur(32px)", 32, 2.15],
+  ],
+};
 
 const rgb = (hex) => `rgb(${[1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16)).join(", ")})`;
 const alphaListe = (css) => {
@@ -490,7 +497,7 @@ test.describe("W56 Crystal 1.5 Gesamt-Spec (Phase 1+2)", () => {
 
         // 1. Alle drei Stufen auf Desktop durchschalten und messen.
         const gemesseneStufen = {};
-        for (const [id, label, erwartetesAttr, erwarteterFilter, erwartetesBlurPx, erwarteteSaettigung] of GLAS_STUFEN) {
+        for (const [id, label, erwartetesAttr, erwarteterFilter, erwartetesBlurPx, erwarteteSaettigung] of GLAS_STUFEN_JE_THEMA[thema]) {
           await glasIntensitaetSetzen(page, label, true);
           await expect.poll(() => page.evaluate(() => document.documentElement.getAttribute("data-c15-glas")),
             { message: `${thema}: data-c15-glas nach Wahl ${id}` }).toBe(erwartetesAttr);

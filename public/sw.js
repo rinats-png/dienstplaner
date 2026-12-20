@@ -63,8 +63,15 @@ const GERUEST = [
   "/icon-v4-192.png",
   "/favicon-32.png",
 ];
-/* V4-2: Die Wortmarke ist ein Bild (DESIGNSYSTEM: SVG, kein Text) — offline sonst nur Alternativtext. */
-const WORTMARKEN = ["/centric-wortmarke.svg", "/centric-wortmarke-hell.svg"];
+/* Crystal 1.5: Die fünf unveränderten Marken-SVGs werden für den Offlinebetrieb vorgehalten. */
+const WORTMARKEN = [
+  "/marke/centric15-logo.svg",
+  "/marke/centric15-icon.svg",
+  "/marke/centric15-inverse.svg",
+  "/marke/amber-inverse.svg",
+  "/marke/amber-icon.svg",
+  "/icon.svg",
+];
 GERUEST.push(...WORTMARKEN);
 
 /**

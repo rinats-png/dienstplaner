@@ -9,7 +9,7 @@ import "./schrift.css";
 import "./crystal15/index.js";
 import { C, dunkelAktiv } from "./farben.js";
 import { RechtFenster, RechtLeiste } from "./rechtstexte.jsx";
-import { Marke, Wortmarke } from "./marke.jsx";
+import { MarkenLockup } from "./marke.jsx";
 import Startbild from "./startbild.jsx";
 import { ANWENDUNG_URL } from "./kontakt.js";
 import Ringregler from "./ringregler.jsx";
@@ -64,12 +64,9 @@ const KARTE = { background: "var(--v4-flaeche)", border: "1px solid var(--v4-lin
   boxShadow: "var(--v4-schatten)" };
 const GLAS_KARTE = { borderStyle: "solid", borderWidth: 1, borderRadius: KARTE.borderRadius };
 const Markenzeile = () => (
-  <div style={{ display: "flex", alignItems: "center", gap: 14, marginBottom: 36 }}>
-    <Marke data-marke-ziel="" />
-    <div>
-      <Wortmarke hell={dunkelAktiv()} hoehe={16} style={{ margin: "4px 0 3px" }} />
-      <div style={{ fontSize: 13, color: C.dim, marginTop: 2 }}>Dienstplanung im Schichtbetrieb</div>
-    </div>
+  <div style={{ display: "flex", flexDirection: "column", alignItems: "flex-start", gap: 6, marginBottom: 36 }}>
+    <MarkenLockup dunkel={dunkelAktiv()} hoehe={38} data-marke-ziel="" />
+    <div style={{ fontSize: 13, color: C.dim }}>Dienstplanung im Schichtbetrieb</div>
   </div>);
 
 /* ==========================================================================

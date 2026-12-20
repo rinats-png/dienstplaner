@@ -197,23 +197,22 @@ describe("Befunde aus W1s Livelauf (5b590d9): Schnellsuche-Suchwörter und Rundg
   });
 });
 
-describe("E-12 (Betreiber 2026-12-03): Bildmarke im dunklen Seitenkopf hell", () => {
-  it("dunkles Thema: helles Markenquadrat, dunkles C, Punkt bleibt Markenfarbe; nur im Seitenkopf, ohne Sprung", async () => {
+describe("Crystal 1.5 Marke (CR15-B): unveränderte Original-SVGs ohne CSS-Umfärbung", () => {
+  it("kein E-12-CSS-Override im dunklen Seitenkopf (kein Alt-Petrol-Punkt mehr)", async () => {
     const { startStil } = await import("../src/app/start-stil.js");
     const css = startStil();
-    expect(css).toContain(':root[data-thema="dunkel"] .kopf-marke svg rect{fill:var(--v4-text);}');
-    expect(css).toContain(':root[data-thema="dunkel"] .kopf-marke svg path{stroke:var(--v4-flaeche);}');
-    expect(css).not.toMatch(/\.kopf-marke svg circle\{/);                       // Akzentpunkt bleibt #0B7C7C
-    expect(css).toMatch(/@media \(prefers-reduced-motion: no-preference\)\{ \.kopf-marke svg rect, \.kopf-marke svg path\{transition:/);
-    expect(lies("src/gestalt/rahmen.jsx")).toMatch(/<div className="kopf-marke"[^>]*>\s*<Bildmarke size=\{26\} \/>/);
+    expect(css).not.toContain('.kopf-marke svg rect');
+    expect(css).not.toContain('.kopf-marke svg path');
+    expect(css).not.toContain('.kopf-marke svg circle');
+    expect(lies("src/gestalt/rahmen.jsx")).toMatch(/<div className="kopf-marke"[^>]*>[\s\S]*?<MarkenLockup\b/);
   });
-  it("Marke, Canvas-Fassung (Startsequenz), Favicon und App-Symbol unverändert", () => {
+  it("Marke, Canvas-Fassung (Startsequenz) und Icons nutzen Crystal 1.5 ohne Alt-Petrol (#0B7C7C/#10222A)", () => {
     const m = lies("src/marke.jsx");
-    expect(m).toContain('const MARKENFARBE = { grund: "#10222A", c: "#FFFFFF", punkt: "#0B7C7C" };');
-    for (const z of ["c.fillStyle = MARKENFARBE.grund; rr(c, GRUND.x, GRUND.y, GRUND.b, GRUND.b, GRUND.r); c.fill();",
-      "c.strokeStyle = MARKENFARBE.c; c.lineWidth = BOGEN_BREITE; c.lineCap = \"round\";", "c.fillStyle = MARKENFARBE.punkt;"])
-      expect(m).toContain(z);
-    expect(lies("src/main.jsx")).toContain('<Marke data-marke-ziel="" />');   // Ziel der Startsequenz liegt nicht im Seitenkopf
+    expect(m).not.toMatch(/#0B7C7C|#10222A/i);
+    for (const datei of ["centric15-logo.svg", "centric15-icon.svg", "centric15-inverse.svg", "amber-inverse.svg", "amber-icon.svg"]) {
+      expect(m).toContain(`/marke/${datei}`);
+    }
+    expect(lies("src/main.jsx")).toContain('<MarkenLockup dunkel={dunkelAktiv()} hoehe={38} data-marke-ziel="" />');
   });
 });
 
@@ -387,13 +386,13 @@ describe("Design-Abgleich nach Kennzahl, 08 Monatsplan (Kopfzeile der Planfläch
   });
 });
 
-describe("Wortmarke im Kopf wie die Referenz (Versalhöhe 10 px, bereitgestelltes SVG)", () => {
-  it("Rahmenschicht setzt die Höhe der Wortmarke ab 1025 px; Datei und Markup bleiben unverändert", async () => {
+describe("Wortmarke im Kopf (Crystal 1.5: unverändertes SVG-Lockup)", () => {
+  it("Rahmenschicht und Kopfzeile nutzen die Crystal-1.5-Kombimarke als unverändertes <img>", async () => {
     const { rahmenStil } = await import("../src/app/rahmen-stil.js");
     const css = rahmenStil();
-    const breit = css.slice(css.indexOf("@media (min-width: 1025px){"));
-    expect(breit).toContain(".kopf-marke .wort .wortmarke{height:10px; width:auto;}");
-    expect(lies("src/gestalt/rahmen.jsx")).toContain('<span className="wort"><Wortmarke hell={dunkelAktiv()} hoehe={13} /></span>');
+    expect(css).toContain(".kopf-marke-lockup");
+    expect(css).toContain(".kopf-marke-icon");
+    expect(lies("src/gestalt/rahmen.jsx")).toContain('<span className="kopf-marke-lockup"><MarkenLockup dunkel={dunkelAktiv()} hoehe={24} /></span>');
   });
 });
 

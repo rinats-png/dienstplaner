@@ -39,10 +39,10 @@ describe("public/vorschau.png", () => {
   it("bleibt unter 300 KB (Crawler und Mobilfunk)", () => {
     expect(statSync(join(WURZEL, "public/vorschau.png")).size).toBeLessThan(300 * 1024);
   });
-  it("die Quelle der Grafik liegt im Repository und trägt das neue Logo, nicht die Dreibalken-Marke", () => {
+  it("die Quelle der Grafik liegt im Repository und trägt das Crystal-1.5-Logo, nicht Alt-Petrol oder die Dreibalken-Marke", () => {
     const quelle = readFileSync(join(WURZEL, "werkzeug/vorschau.html"), "utf8");
-    expect(quelle).toContain('rx="23"');            // Bildmarke: abgerundetes Quadrat mit C
+    expect(quelle).toContain("public/marke/centric15-logo.svg");
     expect(quelle).toContain("Dienstplanung für rotierende Schichtbetriebe");
-    expect(quelle).not.toMatch(/Dreibalken|pattern id=/i);
+    expect(quelle).not.toMatch(/#0B7C7C|#10222A|Dreibalken|pattern id=/i);
   });
 });

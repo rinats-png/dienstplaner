@@ -158,8 +158,20 @@ export async function pruefeAussparungFolgt(page, testInfo, thema, breiten = ["1
     const pfeil = l.pfeil;
     await page.mouse.move((pfeil.left + pfeil.right) / 2, pfeil.cy, { steps: 6 });
     await page.mouse.move((pfeil.left + pfeil.right) / 2 + 3, pfeil.cy + 9, { steps: 4 });
-    for (const z of await page.locator(".c15-antrag").all()) { await z.hover({ timeout: 3000 }).catch(() => {}); }
-    for (const b of await page.locator(".c15-antrag button").all()) { await b.hover({ timeout: 3000 }).catch(() => {}); }
+    for (const z of await page.locator(".c15-antrag").all()) {
+      await z.scrollIntoViewIfNeeded();
+      await z.hover();
+    }
+    for (const b of await page.locator(".c15-antrag button").all()) {
+      await b.scrollIntoViewIfNeeded();
+      const box = await b.boundingBox();
+      expect(box, `${wo}: Button besitzt sichtbare Geometrie`).not.toBeNull();
+      if (await b.isDisabled()) {
+        await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+      } else {
+        await b.hover();
+      }
+    }
     await page.mouse.move(2, 2);
     await warte(page);
     l = await lage(page);

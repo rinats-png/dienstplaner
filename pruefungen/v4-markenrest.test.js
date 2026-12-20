@@ -93,20 +93,35 @@ describe("V4-2: Browserfarbe (theme-color) und Manifest", () => {
   });
 });
 
-describe("V4-2: Wortmarke als bereitgestelltes SVG", () => {
-  it("marke.jsx bietet die Wortmarke als Bild der freigegebenen SVG-Dateien", () => {
+describe("V4-2 / Crystal 1.5: Wort- und Bildmarke als unveränderte Original-SVGs", () => {
+  const F_SVGS = [
+    "/marke/centric15-logo.svg",
+    "/marke/centric15-icon.svg",
+    "/marke/centric15-inverse.svg",
+    "/marke/amber-inverse.svg",
+    "/marke/amber-icon.svg",
+  ];
+  it("marke.jsx bietet die fünf Crystal-1.5-SVGs als <img> (ohne Gradient-ID-Kollisionen oder Alt-Petrol)", () => {
+    expect(typeof MARKE.MarkenLockup).toBe("function");
+    expect(typeof MARKE.Marke).toBe("function");
     expect(typeof MARKE.Wortmarke).toBe("function");
-    const dunkleSchrift = renderToStaticMarkup(React.createElement(MARKE.Wortmarke, { hoehe: 13 }));
-    const helleSchrift = renderToStaticMarkup(React.createElement(MARKE.Wortmarke, { hell: true, hoehe: 13 }));
-    expect(dunkleSchrift).toMatch(/<img[^>]*src="\/centric-wortmarke\.svg"/);
-    expect(helleSchrift).toMatch(/<img[^>]*src="\/centric-wortmarke-hell\.svg"/);
-    for (const h of [dunkleSchrift, helleSchrift]) {
+    const hell = renderToStaticMarkup(React.createElement(MARKE.MarkenLockup, { hoehe: 26 }));
+    const leiste = renderToStaticMarkup(React.createElement(MARKE.MarkenLockup, { dunkleFlaeche: true, hoehe: 26 }));
+    const amber = renderToStaticMarkup(React.createElement(MARKE.MarkenLockup, { dunkel: true, hoehe: 26 }));
+    expect(hell).toMatch(/<img[^>]*src="\/marke\/centric15-logo\.svg"/);
+    expect(leiste).toMatch(/<img[^>]*src="\/marke\/centric15-inverse\.svg"/);
+    expect(amber).toMatch(/<img[^>]*src="\/marke\/amber-inverse\.svg"/);
+    for (const h of [hell, leiste, amber]) {
       expect(h).toContain('alt="CENTRIC"');
-      expect(h).toContain('height="13"');
-      expect(h).toContain('width="81.3"');   // Seitenverhältnis der Datei 268,8 : 43
+      expect(h).toContain('height="26"');
+      expect(h).toContain('width="106.6"');   // Seitenverhältnis 410 : 100
     }
-    expect(existsSync(join(WURZEL, "public/centric-wortmarke.svg"))).toBe(true);
-    expect(existsSync(join(WURZEL, "public/centric-wortmarke-hell.svg"))).toBe(true);
+    for (const pfad of [...F_SVGS, "/icon.svg"]) {
+      expect(existsSync(join(WURZEL, "public", pfad)), pfad).toBe(true);
+      const svg = lies(`public${pfad}`);
+      expect(svg, pfad).not.toMatch(/#0B7C7C|#10222A/i);
+    }
+    expect(lies("src/marke.jsx")).not.toMatch(/#0B7C7C|#10222A/i);
   });
   it("Kopfzeile, Seitenleiste, Telefonschale und Einstieg bauen die Wortmarke nicht mehr als Text nach", () => {
     const stellen = {
@@ -115,44 +130,33 @@ describe("V4-2: Wortmarke als bereitgestelltes SVG", () => {
       "src/ansichten/mobil.jsx": /<span className="m-wort">\s*CENTRIC\s*<\/span>/,
       "src/main.jsx": /letterSpacing: "\.14em" \}\}>CENTRIC</,
     };
-    /* Die Telefonschale trägt seit dem Rahmen-Auftrag (Referenz 43–46, W3) keine Kopfleiste mit Marke mehr: Für sie gilt
-       nur noch, dass die Marke nicht als Text nachgebaut wird. */
     const ohneMarke = new Set(["src/ansichten/mobil.jsx"]);
     for (const [datei, textmarke] of Object.entries(stellen)) {
       const q = lies(datei);
       expect(q, datei).not.toMatch(textmarke);
       if (ohneMarke.has(datei)) expect(q, datei).not.toMatch(/\bCENTRIC<\/span>|>\s*CENTRIC\s*</);
-      else expect(q, datei).toMatch(/<Wortmarke\b/);
+      else expect(q, datei).toMatch(/<MarkenLockup\b/);
     }
   });
-  it("der Name „CENTRIC“ wird je Marke genau einmal angesagt (Review #425 A1)", () => {
-    /* alt="" macht die Wortmarke dekorativ, wenn daneben schon das Logo (role=img, aria-label) den Namen trägt. */
-    const leer = renderToStaticMarkup(React.createElement(MARKE.Wortmarke, { alt: "" }));
+  it("der Name „CENTRIC“ wird je Marke genau einmal angesagt (kein doppeltes C, kein doppelter Schriftzug)", () => {
+    const leer = renderToStaticMarkup(React.createElement(MARKE.Marke, { size: 26 }));
     expect(leer).toContain('alt=""');
-    expect(lies("src/ui/logo.jsx")).toMatch(/role="img" aria-label="CENTRIC"/);
-    for (const datei of ["src/App.jsx"]) {   // Telefonschale ohne Marke (Referenz 43–46, W3)
+    expect(leer).toContain('aria-hidden="true"');
+    expect(lies("src/ui/logo.jsx")).toMatch(/alt="CENTRIC"/);
+    for (const datei of ["src/App.jsx", "src/gestalt/rahmen.jsx", "src/main.jsx"]) {
       const q = lies(datei);
-      const i = q.search(/<Wortmarke\b/);
-      const vorher = q.slice(Math.max(0, i - 200), i);
-      expect(vorher, `${datei}: Logo vor der Wortmarke`).toMatch(/<Logo\b/);
-      expect(q.slice(i, q.indexOf("/>", i)), `${datei}: Wortmarke neben dem Logo`).toContain('alt=""');
-    }
-    /* Neben der aria-verborgenen Bildmarke (Marke) trägt die Wortmarke den Namen selbst. */
-    for (const datei of ["src/gestalt/rahmen.jsx", "src/main.jsx"]) {
-      const q = lies(datei);
-      const i = q.search(/<Wortmarke\b/);
-      expect(q.slice(i, q.indexOf("/>", i)), datei).not.toContain('alt=""');
+      expect(q, datei).toMatch(/<MarkenLockup\b/);
+      expect(q, datei).not.toMatch(/<Wortmarke\b/);
     }
   });
-  it("die Klassen der Wortmarken-Stellen bleiben (Gestaltung und Locators unverändert)", () => {
-    expect(lies("src/gestalt/rahmen.jsx")).toContain('className="wort"');
-    /* Telefonschale: Kopfleiste mit Marke entfällt nach Referenz 43–46 (W3); keine Klasse, kein Locator mehr. */
+  it("die Klassen der Marken-Stellen bleiben sauber (responsive Kopfzeile, keine m-wort Altklasse)", () => {
+    expect(lies("src/gestalt/rahmen.jsx")).toContain('className="kopf-marke-lockup"');
+    expect(lies("src/gestalt/rahmen.jsx")).toContain('className="kopf-marke-icon"');
     expect(lies("src/ansichten/mobil.jsx")).not.toContain('className="m-wort"');
   });
-  it("der Dienstarbeiter hält beide Wortmarken für den Offlinebetrieb vor", () => {
+  it("der Dienstarbeiter hält alle fünf Crystal-1.5-SVGs und icon.svg für den Offlinebetrieb vor", () => {
     const sw = lies("public/sw.js");
-    expect(sw).toContain('"/centric-wortmarke.svg"');
-    expect(sw).toContain('"/centric-wortmarke-hell.svg"');
+    for (const pfad of [...F_SVGS, "/icon.svg"]) expect(sw, pfad).toContain(`"${pfad}"`);
   });
 });
 

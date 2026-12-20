@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { C, dunkelAktiv } from "../farben.js";
 import { Icon } from "./icons.jsx";
 import { Menue } from "./bausteine.jsx";
-import { Marke, Wortmarke } from "../marke.jsx";
+import { Marke, MarkenLockup } from "../marke.jsx";
 import { SEITENLEISTE_ID } from "../ui/geraete.js";
 import { leistenKnopfText } from "../app/leistenzustand.js";
 import "../crystal15/crystal-formen.css";
@@ -25,9 +25,9 @@ import "../crystal15/crystal-formen.css";
 const BEREICH_ICON = { heute: "haus", planung: "kalender", anliegen: "haken", team: "personen",
   auswertung: "schild", verwaltung: "regler", betreiber: "zahnrad" };
 
-/** Die Bildmarke in der Kopfzeile: das C-Zeichen aus marke.jsx. */
-export function Bildmarke({ size = 26 }) {
-  return <Marke size={size} />;
+/** Die Bildmarke in der Kopfzeile: unverändertes Crystal-1.5-Icon aus marke.jsx. */
+export function Bildmarke({ size = 26, dunkel = dunkelAktiv() }) {
+  return <Marke size={size} dunkel={dunkel} alt="CENTRIC" />;
 }
 
 const Zaehler = ({ n, warn, klasse }) => n > 0
@@ -152,8 +152,8 @@ export function Kopfblock({
           <div className="kopf-marke kopf-betrieb" title={betrieb}><span className="betrieb">{betrieb}</span></div>)
         ) : (
           <div className="kopf-marke" title={betrieb}>
-            <Bildmarke size={26} />
-            <span className="wort"><Wortmarke hell={dunkelAktiv()} hoehe={13} /></span>
+            <span className="kopf-marke-lockup"><MarkenLockup dunkel={dunkelAktiv()} hoehe={24} /></span>
+            <span className="kopf-marke-icon"><Bildmarke size={26} dunkel={dunkelAktiv()} /></span>
             {betrieb && <><span className="trenner" aria-hidden="true" /><span className="betrieb">{betrieb}</span></>}
           </div>)}
 

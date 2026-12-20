@@ -272,7 +272,7 @@ describe("website-crystal: nur lokal, ohne Animation, Farben aus einer Tabelle",
   bauprobe("keine fremden Adressen in Seiten, Stil und Skripten; Schrift und Bilder lokal", () => {
     const w = websiteBauen(pythonFinden());
     try {
-      for (const f of ["assets/style.css", "assets/site.js", "assets/thema.js"]) {
+      for (const f of ["assets/style.css", "assets/optik.css", "assets/site.js", "assets/optik.js", "assets/thema.js"]) {
         expect(lesen(w, f), `${f}: Adressen`).not.toMatch(/https?:\/\/(?!app\.centric-dienstplanung\.de|centric-dienstplanung\.de|www\.w3\.org\/2000\/svg)/);
         expect(lesen(w, f), `${f}: @import`).not.toMatch(/@import/);
       }
@@ -294,12 +294,18 @@ describe("website-crystal: nur lokal, ohne Animation, Farben aus einer Tabelle",
     const w = websiteBauen(pythonFinden());
     try {
       const css = lesen(w, "assets/style.css");
+      const optikCss = lesen(w, "assets/optik.css");
       expect(css).not.toMatch(/@keyframes/);
+      expect(optikCss).not.toMatch(/@keyframes/);
       expect(css).not.toMatch(/animation(-iteration-count)?\s*:[^;}]*infinite/);
+      expect(optikCss).not.toMatch(/animation(-iteration-count)?\s*:[^;}]*infinite/);
       expect(css).toMatch(/@media \(prefers-reduced-motion:reduce\)\{\s*html\{scroll-behavior:auto\}\s*\*,\*::before,\*::after\{animation:none!important; transition:none!important\}/);
       const js = lesen(w, "assets/site.js");
-      expect(js, "kein setInterval (selbstlaufend)").not.toMatch(/setInterval/);
-      expect(js, "kein requestAnimationFrame-Lauf").not.toMatch(/requestAnimationFrame/);
+      expect(js, "kein setInterval (selbstlaufend)").not.toMatch(/\bsetInterval\b/);
+      expect(js, "kein requestAnimationFrame-Lauf").not.toMatch(/\brequestAnimationFrame\b/);
+      const optikJs = lesen(w, "assets/optik.js");
+      expect(optikJs, "optik.js: kein setInterval").not.toMatch(/\bsetInterval\b/);
+      expect(optikJs, "optik.js: kein setTimeout").not.toMatch(/\bsetTimeout\b/);
     } finally { rmSync(w, { recursive: true, force: true }); }
   });
 
@@ -471,14 +477,47 @@ describe("website-crystal: Wächter (Zeitgeber, Speicher, Fokus, Lesefläche, er
     expect(d, "Änderungen der Einstellung zeichnen neu").toMatch(/"\(forced-colors: active\)"[^\]]*\]\.forEach/);
   });
 
-  bauprobe("B6: Bildmarke byte-gleich zur Anwendung; der Rand auf dunklem Grund kommt aus der Fläche (marke-kante)", () => {
+  bauprobe("B6: 5 Crystal-1.5-Marken-SVGs im Bau byte-gleich zu public/marke/, ohne Alt-Farben und ohne CSS-Filter", () => {
     const w = websiteBauen(pythonFinden());
     try {
+      const optikCss = lesen(w, "assets/optik.css");
+      expect(optikCss, "kein CSS-Filter auf Marke").not.toMatch(/\.wortmarke[^{]*\{[^}]*filter:/);
       const css = lesen(w, "assets/style.css");
-      expect(css).toMatch(/\.wortmarke \.bildmarke\{[^}]*box-shadow:0 0 0 1px var\(--marke-kante\)/);
-      expect(css, "hell: kein Rand").toMatch(/--marke-kante:var\(--h-marke-kante\)/);
-      expect(css, "dunkel: Rand in text-schwach").toMatch(/--d-marke-kante:#adbed4/);
-      expect(readFileSync(join(w, "assets/marke/centric-bildmarke.svg"))).toEqual(readFileSync(new URL("../public/centric-bildmarke.svg", import.meta.url)));
+      expect(css, "kein Zusatzrahmen auf Crystal-1.5-Marke").not.toMatch(/\.wortmarke \.bildmarke\{[^}]*box-shadow:0 0 0 1px/);
+      const soll = ["centric15-logo.svg", "centric15-icon.svg", "centric15-inverse.svg", "amber-inverse.svg", "amber-icon.svg"];
+      expect(readdirSync(join(w, "assets/marke")).sort()).toEqual([...soll].sort());
+      for (const f of soll) {
+        const inh = readFileSync(join(w, "assets/marke", f));
+        expect(inh.toString("utf8"), f).not.toMatch(/#0B7C7C|#10222A/i);
+        expect(inh, `${f}: byte-gleich zu public/marke/`).toEqual(readFileSync(new URL(`../public/marke/${f}`, import.meta.url)));
+      }
+    } finally { rmSync(w, { recursive: true, force: true }); }
+  });
+
+  bauprobe("CR15-A: Mobilmenü deckend ohne light-dark()-Zwang, Glas-Fallback und Primärknopf-Schutz", () => {
+    const w = websiteBauen(pythonFinden());
+    try {
+      const optikCss = lesen(w, "assets/optik.css");
+      expect(optikCss, "Hell-Mobilmenü opak").toContain("linear-gradient(145deg,#fffefa,#f8f6f1)");
+      expect(optikCss, "Midnight-Mobilmenü opak").toContain("linear-gradient(145deg,#19283b,#0e1929)");
+      expect(optikCss, "kein light-dark()-Zwang").not.toContain("light-dark(");
+      expect(optikCss, "Mindestziel >= 48px").toContain("min-height:48px");
+      expect(optikCss, "Scroll-Eindämmung").toContain("overscroll-behavior:contain");
+      expect(optikCss, "forced-colors Rückfall").toMatch(/@media \(max-width:900px\) and \(forced-colors:active\)\{[\s\S]*\.nav\.offen\{background:Canvas/);
+      expect(optikCss, "ohne backdrop-filter Rückfall").toMatch(/@supports not \(\(backdrop-filter:blur\(1px\)\) or \(-webkit-backdrop-filter:blur\(1px\)\)\)/);
+      const css = lesen(w, "assets/style.css");
+      for (const re of [/@supports not \(\(backdrop-filter:blur\(1px\)\)[^}]*\{[\s\S]*?\.btn-primary,\.btn-voll-akzent\{background:var\(--akzent\)/,
+        /@media \(prefers-reduced-transparency:reduce\)\{[\s\S]*?\.btn-primary,\.btn-voll-akzent\{background:var\(--akzent\)/,
+        /@media \(prefers-contrast:more\)\{[\s\S]*?\.btn-primary,\.btn-voll-akzent\{background:var\(--akzent\)/]) {
+        expect(css, "Primärknopf bleibt kontrastreich im Rückfall").toMatch(re);
+      }
+      const optikJs = lesen(w, "assets/optik.js");
+      expect(optikJs).toContain("IntersectionObserver");
+      expect(optikJs).toContain("ResizeObserver");
+      expect(optikJs).toMatch(/pointerType\s*===\s*"touch"/);
+      expect(optikJs).toContain("blur(11px) saturate(109%) url(#cGlass");
+      expect(optikJs).toMatch(/\(min-width:\s*901px\)/);
+      expect(optikJs).toContain("orientationchange");
     } finally { rmSync(w, { recursive: true, force: true }); }
   });
 
