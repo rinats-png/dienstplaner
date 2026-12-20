@@ -32,6 +32,50 @@ export function ersatzFokus(spur, knoten) {
   }
 }
 
+/* W42-SHEET-INERT-A11Y / FB7-03: Hintergrund beim offenen Blatt/Dialog inert setzen (Referenzzähler für verschachtelte
+   Dialoge), ursprünglichen inert-Zustand respektieren und vor der Fokusrückgabe sauber wiederherstellen. */
+const inertZaehler = new WeakMap();
+export function hintergrundInertSetzen(knoten) {
+  if (typeof document === "undefined" || !knoten) return () => {};
+  const markiert = [];
+  let aktuell = knoten;
+  while (aktuell && aktuell.parentElement && aktuell !== document.body) {
+    const eltern = aktuell.parentElement;
+    for (const kind of Array.from(eltern.children || [])) {
+      if (kind === aktuell) continue;
+      let eintrag = inertZaehler.get(kind);
+      if (!eintrag) {
+        eintrag = { zaehler: 0, warInert: Boolean(kind.inert || kind.hasAttribute?.("inert")) };
+        inertZaehler.set(kind, eintrag);
+      }
+      if (eintrag.zaehler === 0 && !eintrag.warInert) {
+        kind.inert = true;
+        kind.setAttribute?.("inert", "");
+      }
+      eintrag.zaehler += 1;
+      markiert.push(kind);
+    }
+    aktuell = eltern;
+  }
+  let aufgeraeumt = false;
+  return () => {
+    if (aufgeraeumt) return;
+    aufgeraeumt = true;
+    for (const kind of markiert) {
+      const eintrag = inertZaehler.get(kind);
+      if (!eintrag) continue;
+      eintrag.zaehler -= 1;
+      if (eintrag.zaehler <= 0) {
+        inertZaehler.delete(kind);
+        if (!eintrag.warInert) {
+          kind.inert = false;
+          kind.removeAttribute?.("inert");
+        }
+      }
+    }
+  };
+}
+
 /* zuoberst: für Fenster, die über einem offenen Blatt liegen — Escape schließt dann nur das Fenster, nicht auch das Blatt. */
 export function useDialogFokus(ref, offen, onClose, zuoberst = false) {
   const schliessen = useRef(onClose);
@@ -42,6 +86,7 @@ export function useDialogFokus(ref, offen, onClose, zuoberst = false) {
     const vorher = document.activeElement;
     const knoten = ref.current;
     const spur = merkeStelle(vorher);
+    const hintergrundFrei = hintergrundInertSetzen(knoten);
     if (knoten && typeof knoten.focus === "function") knoten.focus();
 
     const taste = (e) => {
@@ -63,6 +108,7 @@ export function useDialogFokus(ref, offen, onClose, zuoberst = false) {
     document.addEventListener("keydown", taste, zuoberst);
     return () => {
       document.removeEventListener("keydown", taste, zuoberst);
+      hintergrundFrei();
       if (vorher && typeof vorher.focus === "function" && document.contains(vorher)) vorher.focus();
       /* Der Auslöser war schon beim Öffnen weg (Fokus am body, etwa nach einer Rückfrage des Servers), ersetzt oder gesperrt: ein Ersatz. */
       if (!vorher || vorher === document.body || document.activeElement !== vorher) ersatzFokus(spur, knoten);

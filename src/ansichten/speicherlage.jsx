@@ -6,6 +6,7 @@ import { Btn, Inp, Pill } from "../ui/bausteine.jsx";
 import { NUM } from "../ui/thema.js";
 import { hilfeVerweis } from "../kontakt.js";
 import { blattStapel, BLATT_ZU, Sheet } from "../ui/leisten.jsx";
+import { useDialogFokus } from "../ui/dialogfokus.js";
 import { CODEFELD } from "../lib/eingabefelder.js";
 import * as KONTO from "../lib/konto-api.js";
 import { meinStandAngleichen, abweichungText, uebernahmeSenden } from "../app/uebernahme.js"; import { lade } from "../lib/download.js"; import { standHinweis } from "../lib/entwurfsansicht.js"; import { monatText } from "../../server/lib/monatsabschluss.mjs";
@@ -518,12 +519,7 @@ const WEITERES_ERSETZT = "Auch weitere Änderungen anderer seit deinem letzten L
 export function Konfliktfenster({ lage, onSchliessen, onUebernehmen, melde }) {
   const rahmen = useRef(null);
   const nurKnopf = !!(lage && lage.nachUebernahme);   // die Liste schließt nur über ihre Schaltfläche, nicht per Escape
-  useEffect(() => {
-    const f = (e) => { if (e.key === "Escape" && !nurKnopf) onSchliessen(); };
-    window.addEventListener("keydown", f);
-    if (rahmen.current) rahmen.current.focus();
-    return () => window.removeEventListener("keydown", f);
-  }, [onSchliessen, nurKnopf]);
+  useDialogFokus(rahmen, !nurKnopf, onSchliessen, true);
 
   if (lage && lage.nachUebernahme) return <UebernahmeRest rest={lage.nachUebernahme} onSchliessen={onSchliessen} melde={melde} />;
   const monate = Array.isArray(lage && lage.monate) ? lage.monate.map(monatText) : [];   // „2026-11“ → „November 2026“

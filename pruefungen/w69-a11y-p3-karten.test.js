@@ -21,12 +21,11 @@ describe("W69 A11y & Tastatur: Dialoge, Escape & Fokusführung", () => {
     const q = lies("src/ansichten/betreibergrosskunden.jsx");
     expect(q).toContain('role="dialog"');
     expect(q).toContain('aria-modal="true"');
+    expect(q).toContain("tabIndex={-1}");
     expect(q).toContain("aria-labelledby={titelId}");
     expect(q).toContain('id={titelId}');
-    expect(q).toContain('if (e.key === "Escape") onSchliessen();');
-    expect(q).toContain("vorherRef.current = document.activeElement;");
+    expect(q).toContain("useDialogFokus(dialogRef, true, onSchliessen, true);");
     expect(q).toContain('button[data-modal-schliessen="1"]');
-    expect(q).toContain("vorherRef.current.focus()");
     expect(q).toContain('aria-label="Position aus Preisliste wählen"');
   });
 

@@ -9,7 +9,8 @@ import { NUM, lesbar } from "./thema.js";
 import { zahl, zeitText } from "../lib/format.js";
 import { anzahlWort } from "../lib/rollen.js";
 import { Icon } from "../gestalt/icons.jsx";
-import { useVerwerfSchutz, merkeStelle, ersatzFokus } from "./dialogfokus.js";
+import { useVerwerfSchutz, merkeStelle, ersatzFokus, hintergrundInertSetzen } from "./dialogfokus.js";
+export { hintergrundInertSetzen } from "./dialogfokus.js";
 import { VerwerfFrage } from "../ansichten/fenster.jsx";
 
 /** Die Auswahl selbst. Gibt `null` zurück, wenn es nichts zu wählen gibt. */
@@ -112,49 +113,6 @@ export function Balken({ ist, soll, tone }) {
    Escape schließt immer nur das oberste — sonst räumt ein Tastendruck
    gleich zwei Ebenen ab. */
 export const blattStapel = [];
-/* W42-SHEET-INERT-A11Y: Hintergrund beim offenen Blatt inert setzen (Referenzzähler für verschachtelte Blätter),
-   ursprünglichen inert-Zustand respektieren und vor der Fokusrückgabe sauber wiederherstellen. */
-const inertZaehler = new WeakMap();
-export function hintergrundInertSetzen(knoten) {
-  if (typeof document === "undefined" || !knoten) return () => {};
-  const markiert = [];
-  let aktuell = knoten;
-  while (aktuell && aktuell.parentElement && aktuell !== document.body) {
-    const eltern = aktuell.parentElement;
-    for (const kind of Array.from(eltern.children || [])) {
-      if (kind === aktuell) continue;
-      let eintrag = inertZaehler.get(kind);
-      if (!eintrag) {
-        eintrag = { zaehler: 0, warInert: Boolean(kind.inert || kind.hasAttribute?.("inert")) };
-        inertZaehler.set(kind, eintrag);
-      }
-      if (eintrag.zaehler === 0 && !eintrag.warInert) {
-        kind.inert = true;
-        kind.setAttribute?.("inert", "");
-      }
-      eintrag.zaehler += 1;
-      markiert.push(kind);
-    }
-    aktuell = eltern;
-  }
-  let aufgeraeumt = false;
-  return () => {
-    if (aufgeraeumt) return;
-    aufgeraeumt = true;
-    for (const kind of markiert) {
-      const eintrag = inertZaehler.get(kind);
-      if (!eintrag) continue;
-      eintrag.zaehler -= 1;
-      if (eintrag.zaehler <= 0) {
-        inertZaehler.delete(kind);
-        if (!eintrag.warInert) {
-          kind.inert = false;
-          kind.removeAttribute?.("inert");
-        }
-      }
-    }
-  };
-}
 /* ANW-T03-1: Was in jedem offenen Blatt oben stehen muss — die Leiste „Nicht gespeichert“ (App.jsx). Ein Blatt ist modal
    (Fokusfalle, aria-modal); eine Absage des Servers stand vorher nur hinter ihm in der Hauptansicht und blieb unbemerkt. */
 export const BlattHinweis = createContext(/** @type {any} */ (null));
