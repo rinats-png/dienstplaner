@@ -17,12 +17,12 @@ export function AutomatikEinstellungen({ sitz, akt }) {
   const m = sitz && sitz.mandant;
   const darfBearbeiten = darf(sitz, "org.edit");
   const darfLesen = darfBearbeiten || (sitz && sitz.person && sitz.person.rolle === "planer");
-  if (!m || !darfLesen) return null;
-
-  const gespeichert = (m.einstellungen && m.einstellungen.automatisierung) || {};
+  const gespeichert = (m && m.einstellungen && m.einstellungen.automatisierung) || {};
   const [modus, setModus] = useState(gespeichert.modus || "deaktiviert");
   const [notfallParallel, setNotfallParallel] = useState(!!gespeichert.notfallParallel);
   const [hinweis, setHinweis] = useState("");
+
+  if (!m || !darfLesen) return null;
 
   const speichern = (teil) => {
     if (!darfBearbeiten) return;
