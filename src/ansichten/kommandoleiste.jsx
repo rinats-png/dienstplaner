@@ -5,6 +5,7 @@ import { NUM } from "../ui/thema.js";
 import { heute } from "../lib/datum.js";
 import { Icon } from "../gestalt/icons.jsx";
 import { kommandoSuche } from "../lib/fachlogik.js";
+import { hintergrundInertSetzen } from "../ui/dialogfokus.js";
 
 
 /* ==========================================================================
@@ -15,6 +16,7 @@ export function Kommandoleiste({ sitz, nav, akt, offen, onClose, gehZu, oeffneTa
   const [q, setQ] = useState("");
   const [i, setI] = useState(0);
   const feld = useRef(null);
+  const dialogRef = useRef(null);
   const schliessen = useRef(onClose);
   schliessen.current = onClose;
   const treffer = useMemo(() => kommandoSuche(sitz, nav, q), [sitz.mandant, q, nav]);
@@ -22,6 +24,7 @@ export function Kommandoleiste({ sitz, nav, akt, offen, onClose, gehZu, oeffneTa
   useEffect(() => {
     if (!offen || !feld.current) return undefined;
     const vorher = document.activeElement;
+    const hintergrundFrei = hintergrundInertSetzen(dialogRef.current);
     feld.current.focus(); setQ(""); setI(0);
     const taste = (e) => {
       if (e.key === "Escape") { e.stopPropagation(); schliessen.current(); }
@@ -30,6 +33,7 @@ export function Kommandoleiste({ sitz, nav, akt, offen, onClose, gehZu, oeffneTa
     document.addEventListener("keydown", taste);
     return () => {
       document.removeEventListener("keydown", taste);
+      hintergrundFrei();
       if (vorher && vorher.focus && document.contains(vorher)) vorher.focus();
     };
   }, [offen]);
@@ -70,7 +74,7 @@ export function Kommandoleiste({ sitz, nav, akt, offen, onClose, gehZu, oeffneTa
   if (!offen) return null;
   const SYM = { ansicht: "pfeil-rechts", person: "person", datum: "kalender", aktion: "stift", satz: "pfeil-rechts", unklar: "info" };
   return (
-    <div onClick={onClose} role="dialog" aria-modal="true" aria-label="Schnellsuche" style={{ position: "fixed", inset: 0, zIndex: 95, padding: "12vh 20px 20px",
+    <div ref={dialogRef} onClick={onClose} role="dialog" aria-modal="true" aria-label="Schnellsuche" style={{ position: "fixed", inset: 0, zIndex: 95, padding: "12vh 20px 20px",
       background: "var(--c-ueberlagerung)", backdropFilter: "blur(7px)", WebkitBackdropFilter: "blur(7px)" }}>
       <div onClick={(e) => e.stopPropagation()} className="blatt"
         style={{ maxWidth: 620, margin: "0 auto", padding: 0, overflow: "hidden" }}>
