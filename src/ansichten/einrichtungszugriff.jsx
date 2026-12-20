@@ -884,7 +884,11 @@ export function Einrichtungszugriff({ modus = "kunde", sitz, db }) {
                   title={fehlerAnzahl > 0 ? `Zuerst ${fehlerAnzahl} offene Fehler beheben` : undefined}
                   onClick={() =>
                     ausfuehren(
-                      () => einrichtungszugriffUebernehmen(detail.id),
+                      () =>
+                        einrichtungszugriffUebernehmen(detail.id, {
+                          entwurfsHash: detail.entwurfsHash,
+                          vorschauHash: detail.vorschauHash,
+                        }),
                       "Daten vollständig und atomar übernommen."
                     )
                   }

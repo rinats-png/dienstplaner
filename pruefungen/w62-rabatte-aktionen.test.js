@@ -16,6 +16,7 @@ import { describe, it, expect, beforeAll, afterAll } from "vitest";
 import { mkdtemp, rm, readFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
+import fc from "fast-check";
 import {
   konditionValidieren,
   rabatteAufPostenAnwenden,
@@ -189,6 +190,173 @@ describe("W62 Rabatte — Pure Validierung & Berechnungs-Hook", () => {
     const abgeschlossen = rabatteAufPostenAnwenden(posten, rabatt, "2026-12", { rechnungAbgeschlossen: true });
     expect(abgeschlossen.rueckwirkendGesperrt).toBe(true);
     expect(abgeschlossen.rabattBetragEuro).toBe(0);
+  });
+
+  it("EXT-P0-05: Standardrabatte bleiben nicht kumulativ (20% vs 10% -> 80,00 €), Einzelvereinbarungen unterstützen zusaetzlich (72,00 €) und ersetzen (90,00 €)", () => {
+    const posten = [{ text: "Grundtarif", art: "grundtarif", betragEuro: 100 }];
+
+    /* Zwei Standardrabatte im selben Anwendungsbereich: höchster gewinnt (nicht kumulativ) */
+    const std = rabatteAufPostenAnwenden(posten, [
+      { id: "rk_pilot", art: "prozentnachlass", status: "aktiv", prozent: 20, anwendungsbereich: "gesamt", gueltigAb: "2026-12-01", gueltigBis: "2027-06-30" },
+      { id: "rk_jahr", art: "prozentnachlass", status: "aktiv", prozent: 10, anwendungsbereich: "gesamt", gueltigAb: "2026-12-01", gueltigBis: "2027-12-31" },
+    ], "2026-12");
+    expect(std.rabattBetragEuro).toBe(20);
+    expect(std.endsummeEuro).toBe(80);
+
+    /* Einzelvereinbarung kombinationsModus: "zusaetzlich" -> 100 × 0,8 × 0,9 = 72,00 € */
+    const zusatz = rabatteAufPostenAnwenden(posten, [
+      { id: "rk_std", art: "prozentnachlass", status: "aktiv", prozent: 20, anwendungsbereich: "gesamt", gueltigAb: "2026-12-01", gueltigBis: "2027-06-30" },
+      { id: "rk_zus", art: "prozentnachlass", status: "aktiv", prozent: 10, anwendungsbereich: "gesamt", individuell: true, kombinationsModus: "zusaetzlich", gueltigAb: "2026-12-01", gueltigBis: "2027-01-31" },
+    ], "2026-12");
+    expect(zusatz.rabattBetragEuro).toBe(28);
+    expect(zusatz.endsummeEuro).toBe(72);
+
+    /* Einzelvereinbarung kombinationsModus: "ersetzen" -> 100 × 0,9 = 90,00 € */
+    const ersetzt = rabatteAufPostenAnwenden(posten, [
+      { id: "rk_std", art: "prozentnachlass", status: "aktiv", prozent: 20, anwendungsbereich: "gesamt", gueltigAb: "2026-12-01", gueltigBis: "2027-06-30" },
+      { id: "rk_ers", art: "prozentnachlass", status: "aktiv", prozent: 10, anwendungsbereich: "gesamt", individuell: true, kombinationsModus: "ersetzen", gueltigAb: "2026-12-01", gueltigBis: "2027-01-31" },
+    ], "2026-12");
+    expect(ersetzt.rabattBetragEuro).toBe(10);
+    expect(ersetzt.endsummeEuro).toBe(90);
+
+    /* "ersetzen" mit 0 % unterdrückt Standardrabatt explizit */
+    const ersetztNull = rabatteAufPostenAnwenden(posten, [
+      { id: "rk_std", art: "prozentnachlass", status: "aktiv", prozent: 20, anwendungsbereich: "gesamt", gueltigAb: "2026-12-01", gueltigBis: "2027-06-30" },
+      { id: "rk_ers0", art: "prozentnachlass", status: "aktiv", prozent: 0, anwendungsbereich: "gesamt", individuell: true, kombinationsModus: "ersetzen", gueltigAb: "2026-12-01", gueltigBis: "2027-01-31" },
+    ], "2026-12");
+    expect(ersetztNull.endsummeEuro).toBe(100);
+    expect(ersetztNull.rabattBetragEuro).toBe(0);
+
+    /* Wiederaufleben nach Ablauf der befristeten Einzelvereinbarung (Monatswechsel) */
+    const konditionenZusatz = [
+      { id: "rk_std", art: "prozentnachlass", status: "aktiv", prozent: 20, anwendungsbereich: "gesamt", gueltigAb: "2026-12-01", gueltigBis: "2027-03-31" },
+      { id: "rk_zus", art: "prozentnachlass", status: "aktiv", prozent: 10, anwendungsbereich: "gesamt", individuell: true, kombinationsModus: "zusaetzlich", gueltigAb: "2026-12-01", gueltigBis: "2027-01-31" },
+    ];
+    expect(rabatteAufPostenAnwenden(posten, konditionenZusatz, "2026-12").endsummeEuro).toBe(72);
+    expect(rabatteAufPostenAnwenden(posten, konditionenZusatz, "2027-02").endsummeEuro).toBe(80);
+    expect(rabatteAufPostenAnwenden(posten, konditionenZusatz, "2027-04").endsummeEuro).toBe(100);
+
+    const konditionenErsetzen = [
+      { id: "rk_std", art: "prozentnachlass", status: "aktiv", prozent: 20, anwendungsbereich: "gesamt", gueltigAb: "2026-12-01", gueltigBis: "2027-03-31" },
+      { id: "rk_ers", art: "prozentnachlass", status: "aktiv", prozent: 10, anwendungsbereich: "gesamt", individuell: true, kombinationsModus: "ersetzen", gueltigAb: "2026-12-01", gueltigBis: "2027-01-31" },
+    ];
+    expect(rabatteAufPostenAnwenden(posten, konditionenErsetzen, "2026-12").endsummeEuro).toBe(90);
+    expect(rabatteAufPostenAnwenden(posten, konditionenErsetzen, "2027-02").endsummeEuro).toBe(80);
+    expect(rabatteAufPostenAnwenden(posten, konditionenErsetzen, "2027-04").endsummeEuro).toBe(100);
+
+    /* "ersetzen" wirkt nur im selben Anwendungsbereich */
+    const andererBereich = rabatteAufPostenAnwenden(
+      [
+        { text: "Grundtarif", art: "grundtarif", betragEuro: 100 },
+        { text: "Paket", art: "paket", paketId: "sicherheit", betragEuro: 100 },
+      ],
+      [
+        { id: "rk_std_g", art: "prozentnachlass", status: "aktiv", prozent: 20, anwendungsbereich: "grundtarif", gueltigAb: "2026-12-01", gueltigBis: "2027-03-31" },
+        { id: "rk_ers_p", art: "prozentnachlass", status: "aktiv", prozent: 10, anwendungsbereich: "paket", individuell: true, kombinationsModus: "ersetzen", gueltigAb: "2026-12-01", gueltigBis: "2027-01-31" },
+      ],
+      "2026-12",
+    );
+    expect(andererBereich.posten[0].endbetragEuro).toBe(80);
+    expect(andererBereich.posten[1].endbetragEuro).toBe(90);
+    expect(andererBereich.endsummeEuro).toBe(170);
+  });
+
+  it("EXT-P0-05: validiert Einzelvereinbarungen in Anlage und Anwendung fail-closed", () => {
+    const base = { mandantId: "m-a", art: "prozentnachlass", prozent: 10, anwendungsbereich: "gesamt", begruendung: "Einzelvereinbarung" };
+    /* individuelles Feld ohne Modus / ungültiger Modus / fehlendes gueltigAb / fehlendes gueltigBis -> abgelehnt */
+    expect(konditionValidieren({ ...base, individuell: true, gueltigAb: "2026-12-01", gueltigBis: "2027-01-31" }).ok).toBe(false);
+    expect(konditionValidieren({ ...base, individuell: true, kombinationsModus: "stapeln", gueltigAb: "2026-12-01", gueltigBis: "2027-01-31" }).ok).toBe(false);
+    expect(konditionValidieren({ ...base, kombinationsModus: "zusaetzlich", gueltigBis: "2027-01-31" }).ok).toBe(false);
+    expect(konditionValidieren({ ...base, kombinationsModus: "ersetzen", gueltigAb: "2026-12-01" }).ok).toBe(false);
+    expect(konditionValidieren({ ...base, individuell: false, kombinationsModus: "zusaetzlich", gueltigAb: "2026-12-01", gueltigBis: "2027-01-31" }).ok).toBe(false);
+    expect(konditionValidieren({ ...base, individuell: "ja", kombinationsModus: "zusaetzlich", gueltigAb: "2026-12-01", gueltigBis: "2027-01-31" }).ok).toBe(false);
+
+    /* Gültig: explizite Einzelvereinbarung mit oder ohne explizitem individuell: true */
+    const ok1 = konditionValidieren({ ...base, individuell: true, kombinationsModus: "zusaetzlich", gueltigAb: "2026-12-01", gueltigBis: "2027-01-31" });
+    expect(ok1.ok).toBe(true);
+    expect(ok1.kondition.individuell).toBe(true);
+    expect(ok1.kondition.kombinationsModus).toBe("zusaetzlich");
+
+    const ok2 = konditionValidieren({ ...base, kombinationsModus: "ersetzen", gueltigAb: "2026-12-01", gueltigBis: "2027-01-31" });
+    expect(ok2.ok).toBe(true);
+    expect(ok2.kondition.individuell).toBe(true);
+    expect(ok2.kondition.kombinationsModus).toBe("ersetzen");
+
+    /* Anwendungspfad weist fehlerhafte Einzelvereinbarungen fail-closed ab (nie still als Standard anwenden) */
+    const erg = rabatteAufPostenAnwenden(
+      [{ text: "Grundtarif", art: "grundtarif", betragEuro: 100 }],
+      [
+        { id: "bad_bis", art: "prozentnachlass", status: "aktiv", prozent: 15, anwendungsbereich: "gesamt", individuell: true, kombinationsModus: "zusaetzlich", gueltigAb: "2026-12-01", gueltigBis: null },
+        { id: "bad_mode", art: "prozentnachlass", status: "aktiv", prozent: 15, anwendungsbereich: "gesamt", individuell: true, kombinationsModus: "unbekannt", gueltigAb: "2026-12-01", gueltigBis: "2027-01-31" },
+        { id: "bad_ab", art: "prozentnachlass", status: "aktiv", prozent: 15, anwendungsbereich: "gesamt", kombinationsModus: "ersetzen", gueltigBis: "2027-01-31" },
+      ],
+      "2026-12",
+    );
+    expect(erg.endsummeEuro).toBe(100);
+    expect(erg.rabattBetragEuro).toBe(0);
+    expect(erg.ungueltigeKonditionen).toHaveLength(3);
+  });
+});
+
+describe("EXT-P0-05 — Property Tests (fast-check, fester Seed)", () => {
+  const monatArb = fc.constantFrom("2026-12", "2027-01", "2027-02", "2027-06");
+  const postenArb = fc.array(
+    fc.record({
+      text: fc.constant("Pos"),
+      art: fc.constantFrom("grundtarif", "paket", "planer", "standort", "intelligence", "sonstige"),
+      betragEuro: fc.integer({ min: 0, max: 50000 }).map((c) => c / 100),
+    }),
+    { minLength: 0, maxLength: 6 },
+  );
+  const konditionArb = fc.array(
+    fc.record({
+      id: fc.integer({ min: 1, max: 999 }).map((n) => `rk_${n}`),
+      art: fc.constant("prozentnachlass"),
+      status: fc.constant("aktiv"),
+      prozent: fc.integer({ min: 0, max: 10000 }).map((p) => p / 100),
+      anwendungsbereich: fc.constantFrom("grundtarif", "paket", "gesamt"),
+      modus: fc.constantFrom("standard", "zusaetzlich", "ersetzen"),
+      gueltigAb: fc.constant("2026-12-01"),
+      gueltigBis: fc.constantFrom("2026-12-31", "2027-01-31", "2027-05-31"),
+      erstelltAm: fc.integer({ min: 1, max: 30 }).map((d) => `2026-11-${String(d).padStart(2, "0")}T10:00:00.000Z`),
+    }).map(({ modus, ...rest }) => (modus === "standard"
+      ? { ...rest, individuell: false, kombinationsModus: null }
+      : { ...rest, individuell: true, kombinationsModus: modus })),
+    { minLength: 0, maxLength: 8 },
+  );
+
+  it("wahrt endsumme >= 0, Cent-Genauigkeit, idempotente Wiedergabe & Reihenfolge-Invarianz", () => {
+    fc.assert(
+      fc.property(postenArb, konditionArb, monatArb, (posten, konditionen, monat) => {
+        const unik = [...new Map(konditionen.map((k) => [k.id, k])).values()];
+        const erg1 = rabatteAufPostenAnwenden(posten, unik, monat);
+        const erg2 = rabatteAufPostenAnwenden(posten, unik, monat);
+        const rev = rabatteAufPostenAnwenden(posten, [...unik].reverse(), monat);
+
+        expect(erg1).toEqual(erg2);
+        expect(erg1.endsummeEuro).toBe(rev.endsummeEuro);
+        expect(erg1.endsummeEuro).toBeGreaterThanOrEqual(0);
+        expect(erg1.rabattBetragEuro).toBeGreaterThanOrEqual(0);
+
+        const zwischenCent = Math.round(erg1.zwischensummeEuro * 100);
+        const rabattCent = Math.round(erg1.rabattBetragEuro * 100);
+        const endCent = Math.round(erg1.endsummeEuro * 100);
+        expect(erg1.zwischensummeEuro * 100).toBeCloseTo(zwischenCent, 6);
+        expect(erg1.rabattBetragEuro * 100).toBeCloseTo(rabattCent, 6);
+        expect(erg1.endsummeEuro * 100).toBeCloseTo(endCent, 6);
+        expect(endCent + rabattCent).toBe(zwischenCent);
+        for (const z of erg1.posten) {
+          expect(z.endbetragEuro).toBeGreaterThanOrEqual(0);
+          expect(z.endbetragEuro * 100).toBeCloseTo(Math.round(z.endbetragEuro * 100), 6);
+        }
+
+        const gesperrt = rabatteAufPostenAnwenden(posten, unik, monat, { abgeschlosseneMonate: [monat] });
+        expect(gesperrt.rueckwirkendGesperrt).toBe(true);
+        expect(gesperrt.rabattBetragEuro).toBe(0);
+        expect(gesperrt.endsummeEuro).toBe(erg1.zwischensummeEuro);
+      }),
+      { seed: 20261220, numRuns: 100 },
+    );
   });
 });
 
@@ -479,6 +647,126 @@ describe("W62 Rabatte — Persistenz, KI-Atomik, Ablaufbenachrichtigungen, Manda
     const d = await res.json();
     expect(d.endsummeEuro).toBeLessThan(69);
     expect(d.endsummeEuro).toBeGreaterThanOrEqual(0);
+  });
+
+  it("EXT-P0-05 E2E: Persistenz/Reload von individuell & kombinationsModus, Fall 9/12/14 Wiederaufleben & ablaufende Extras ohne Autobuchung", async () => {
+    const stdRes = await rabatteBehandeln(req("/api/rabatte", {
+      method: "POST",
+      token: betreiberToken,
+      body: {
+        mandantId: "m-ext",
+        art: "prozentnachlass",
+        prozent: 20,
+        anwendungsbereich: "gesamt",
+        gueltigAb: "2026-12-01",
+        gueltigBis: "2027-03-31",
+        begruendung: "Standard 20%",
+      },
+    }), { store, jetztIso: JETZT });
+    expect(stdRes.status).toBe(201);
+
+    const indRes = await rabatteBehandeln(req("/api/rabatte", {
+      method: "POST",
+      token: betreiberToken,
+      body: {
+        mandantId: "m-ext",
+        art: "prozentnachlass",
+        prozent: 10,
+        anwendungsbereich: "gesamt",
+        individuell: true,
+        kombinationsModus: "zusaetzlich",
+        gueltigAb: "2026-12-01",
+        gueltigBis: "2027-01-31",
+        begruendung: "Befristeter Zusatzrabatt",
+      },
+    }), { store, jetztIso: JETZT });
+    expect(indRes.status).toBe(201);
+    const indId = (await indRes.json()).kondition.id;
+
+    /* PATCH ohne gueltigBis auf Einzelvereinbarung -> 422 */
+    const patchBad = await rabatteBehandeln(req("/api/rabatte", {
+      method: "PATCH",
+      token: betreiberToken,
+      body: { id: indId, gueltigBis: null },
+    }), { store, jetztIso: JETZT });
+    expect(patchBad.status).toBe(422);
+
+    /* Reload aus Store: individuell & kombinationsModus bleiben vollständig erhalten */
+    const reload1 = await rabatteLesen(store);
+    const indReloaded = reload1.konditionen.find((k) => k.id === indId);
+    expect(indReloaded.individuell).toBe(true);
+    expect(indReloaded.kombinationsModus).toBe("zusaetzlich");
+
+    /* Vorschau Dez 2026 (72 €), Feb 2027 Wiederaufleben (80 €), Apr 2027 beide abgelaufen (100 €) */
+    const posten = [{ text: "Basis", art: "grundtarif", betragEuro: 100 }];
+    const dez = await (await rabatteBehandeln(req("/api/rabatte/vorschau", {
+      method: "POST", token: betreiberToken, body: { mandantId: "m-ext", abrechnungsMonat: "2026-12", posten },
+    }), { store, jetztIso: JETZT })).json();
+    expect(dez.endsummeEuro).toBe(72);
+
+    /* PATCH auf "ersetzen" -> Dez 2026 ergibt 90 €, Feb 2027 wieder 80 € */
+    const patchErs = await rabatteBehandeln(req("/api/rabatte", {
+      method: "PATCH",
+      token: betreiberToken,
+      body: { id: indId, kombinationsModus: "ersetzen" },
+    }), { store, jetztIso: JETZT });
+    expect(patchErs.status).toBe(200);
+    expect((await patchErs.json()).kondition.kombinationsModus).toBe("ersetzen");
+
+    const dezErs = await (await rabatteBehandeln(req("/api/rabatte/vorschau", {
+      method: "POST", token: betreiberToken, body: { mandantId: "m-ext", abrechnungsMonat: "2026-12", posten },
+    }), { store, jetztIso: JETZT })).json();
+    expect(dezErs.endsummeEuro).toBe(90);
+
+    const feb = await (await rabatteBehandeln(req("/api/rabatte/vorschau", {
+      method: "POST", token: betreiberToken, body: { mandantId: "m-ext", abrechnungsMonat: "2027-02", posten },
+    }), { store, jetztIso: JETZT })).json();
+    expect(feb.endsummeEuro).toBe(80);
+
+    const apr = await (await rabatteBehandeln(req("/api/rabatte/vorschau", {
+      method: "POST", token: betreiberToken, body: { mandantId: "m-ext", abrechnungsMonat: "2027-04", posten },
+    }), { store, jetztIso: JETZT })).json();
+    expect(apr.endsummeEuro).toBe(100);
+
+    /* Abgeschlossener Monat bleibt unverändert */
+    const zu = await (await rabatteBehandeln(req("/api/rabatte/vorschau", {
+      method: "POST", token: betreiberToken, body: { mandantId: "m-ext", abrechnungsMonat: "2026-12", posten, abgeschlosseneMonate: ["2026-12"] },
+    }), { store, jetztIso: JETZT })).json();
+    expect(zu.rueckwirkendGesperrt).toBe(true);
+    expect(zu.endsummeEuro).toBe(100);
+
+    /* Ablaufende Extras (aktionspaket, kiGuthaben, erweiterung): 0 Zusatzkosten, keine Autobuchung, keine Doppelbenachrichtigung */
+    const extraIds = [];
+    for (const payload of [
+      { mandantId: "m-ext2", art: "aktionspaket", paketId: "sicherheit", gueltigAb: "2026-12-01", gueltigBis: "2026-12-31", begruendung: "Gratis-Aktionspaket" },
+      { mandantId: "m-ext2", art: "kiGuthaben", kontingent: 20, gueltigAb: "2026-12-01", gueltigBis: "2026-12-31", begruendung: "Gratis-KI" },
+      { mandantId: "m-ext2", art: "erweiterung", zusatzPlaner: 2, zusatzStandorte: 1, gueltigAb: "2026-12-01", gueltigBis: "2026-12-31", begruendung: "Gratis-Erweiterung" },
+    ]) {
+      const r = await rabatteBehandeln(req("/api/rabatte", { method: "POST", token: betreiberToken, body: payload }), { store, jetztIso: JETZT });
+      expect(r.status).toBe(201);
+      extraIds.push((await r.json()).kondition.id);
+    }
+
+    const vorherKond = JSON.stringify((await rabatteLesen(store)).konditionen.filter((k) => extraIds.includes(k.id)));
+    const ab1 = await ablaufBenachrichtigungenPruefen("2026-12-31T12:00:00.000Z", { store, urheber: "cron" });
+    const ab2 = await ablaufBenachrichtigungenPruefen("2026-12-31T18:00:00.000Z", { store, urheber: "cron" });
+    expect(ab1.neuErzeugt).toBeGreaterThanOrEqual(3);
+    expect(ab2.neuErzeugt).toBe(0);
+    const nachherKond = JSON.stringify((await rabatteLesen(store)).konditionen.filter((k) => extraIds.includes(k.id)));
+    expect(nachherKond).toBe(vorherKond); // Benachrichtigungen ändern/buchen niemals Konditionen
+
+    /* Nach Ablauf (2027-01): 0 Zusatzkosten, keine aktiven Extras, KI-Verbrauch fail-closed 404 */
+    const janExtras = await (await rabatteBehandeln(req("/api/rabatte/vorschau", {
+      method: "POST", token: betreiberToken, body: { mandantId: "m-ext2", abrechnungsMonat: "2027-01", posten: [{ text: "Grundtarif", art: "grundtarif", betragEuro: 100 }] },
+    }), { store, jetztIso: "2027-01-02T12:00:00.000Z" })).json();
+    expect(janExtras.endsummeEuro).toBe(100);
+    expect(janExtras.aktionspaketeAktiv).toEqual([]);
+    expect(janExtras.kiGuthabenAktiv).toEqual([]);
+    expect(janExtras.erweiterungenAktiv).toEqual([]);
+
+    const kiNachAblauf = await kiGuthabenVerbrauchen(store, { mandantId: "m-ext2", einheiten: 1, jetztIso: "2027-01-02T12:00:00.000Z" });
+    expect(kiNachAblauf.ok).toBe(false);
+    expect(kiNachAblauf.status).toBe(404);
   });
 });
 

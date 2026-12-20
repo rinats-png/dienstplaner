@@ -338,12 +338,20 @@ describe("W62 Einrichtungszugriff — 16 Schritte & Sicherheit", () => {
       expect(blocked.status, `Betreiber nach Übergabe auf ${pfad}`).toBe(403);
       expect(blocked.beendetGrund).toBe("uebergeben");
     }
+    const preiseNachUebergabe = await anfrage(`/api/einrichtungszugriff/preise?id=${id}`, { token: tBetreiber });
+    expect(preiseNachUebergabe.status).toBe(403);
+    expect(preiseNachUebergabe.beendetGrund).toBe("uebergeben");
 
-    // Übernahme mit offenen Fehlern → 409 KONFLIKTE_OFFEN
+    // Übernahme mit offenen Fehlern → 409 KONFLIKTE_OFFEN (mit gültigen Hashes)
+    const detailVorKonflikt = await anfrage(`/api/einrichtungszugriff/detail?id=${id}`, { token: tKundeA });
     const blockiert = await anfrage("/api/einrichtungszugriff/uebernehmen", {
       methode: "POST",
       token: tKundeA,
-      rumpf: { id },
+      rumpf: {
+        id,
+        entwurfsHash: detailVorKonflikt.vorgang.entwurfsHash,
+        vorschauHash: detailVorKonflikt.vorgang.vorschauHash,
+      },
     });
     expect(blockiert.status).toBe(409);
     expect(blockiert.code).toBe("KONFLIKTE_OFFEN");
@@ -384,7 +392,11 @@ describe("W62 Einrichtungszugriff — 16 Schritte & Sicherheit", () => {
     const r14 = await anfrage("/api/einrichtungszugriff/uebernehmen", {
       methode: "POST",
       token: tKundeA,
-      rumpf: { id },
+      rumpf: {
+        id,
+        entwurfsHash: r12.vorgang.entwurfsHash,
+        vorschauHash: r12.vorgang.vorschauHash,
+      },
     });
     expect(r14.status).toBe(200);
     expect(r14.vorgang.status).toBe("uebernommen");
@@ -398,7 +410,11 @@ describe("W62 Einrichtungszugriff — 16 Schritte & Sicherheit", () => {
     const r14Doppelt = await anfrage("/api/einrichtungszugriff/uebernehmen", {
       methode: "POST",
       token: tKundeA,
-      rumpf: { id },
+      rumpf: {
+        id,
+        entwurfsHash: r12.vorgang.entwurfsHash,
+        vorschauHash: r12.vorgang.vorschauHash,
+      },
     });
     expect(r14Doppelt.status).toBe(409);
     expect(r14Doppelt.code).toBe("BEREITS_UEBERNOMMEN");
@@ -475,6 +491,10 @@ describe("W62 Einrichtungszugriff — 16 Schritte & Sicherheit", () => {
     expect(abgelaufen.code).toBe("ZUGRIFF_ABGELAUFEN");
     expect(abgelaufen.beendetGrund).toBe("abgelaufen");
 
+    const preiseAbgelaufen = await anfrage(`/api/einrichtungszugriff/preise?id=${id}`, { token: tBetreiber });
+    expect(preiseAbgelaufen.status).toBe(403);
+    expect(preiseAbgelaufen.code).toBe("ZUGRIFF_ABGELAUFEN");
+
     const audit = await anfrage(`/api/einrichtungszugriff/audit?id=${id}`, { token: tKundeA });
     expect(audit.audit.some((e) => e.aktion === "zugriff_abgelaufen")).toBe(true);
   });
@@ -515,10 +535,13 @@ describe("W62 Einrichtungszugriff — 16 Schritte & Sicherheit", () => {
   });
 
   it("lehnt Anfragen bei Kundenablehnung dauerhaft ab und berechnet 100/500-MA-Schwellen korrekt", () => {
-    const m98 = mandantBasis("m-s", "Schwellen GmbH", {
-      tarif: "basis",
-      personen: Array.from({ length: 98 }, (_, i) => person(`x-${i}`, `S${i}`, "V", `N${i}`, `n${i}@x.example`)),
-    });
+    const m98 = {
+      ...mandantBasis("m-s", "Schwellen GmbH", {
+        tarif: "basis",
+        personen: Array.from({ length: 98 }, (_, i) => person(`x-${i}`, `S${i}`, "V", `N${i}`, `n${i}@x.example`)),
+      }),
+      preisversion: "2026-12-19",
+    };
     const neu5 = Array.from({ length: 5 }, (_, i) => ({
       key: `p${i + 1}`,
       rolle: "mitarbeiter",
@@ -529,6 +552,7 @@ describe("W62 Einrichtungszugriff — 16 Schritte & Sicherheit", () => {
     expect(p100.mitarbeiter.vorher).toBe(98);
     expect(p100.mitarbeiter.nachher).toBe(103);
     expect(p100.tarifEmpfehlung).toBe("pro");
+    expect(p100.empfehlungRechnung?.gesamt).toBe(199);
     expect(p100.schwellenHinweise.some((h) => h.schwelle === 100)).toBe(true);
 
     const neu410 = Array.from({ length: 410 }, (_, i) => ({
@@ -539,7 +563,7 @@ describe("W62 Einrichtungszugriff — 16 Schritte & Sicherheit", () => {
     }));
     const p500 = EZ.preisAuswirkungBerechnen({ personal: neu410, rollenEntwurf: {} }, m98, START_MS);
     expect(p500.mitarbeiter.nachher).toBe(508);
-    expect(p500.tarifEmpfehlung).toBe("enterprise");
+    expect(p500.tarifEmpfehlung).toBe("individuell");
     expect(p500.schwellenHinweise.some((h) => h.schwelle === 500)).toBe(true);
   });
 
@@ -598,5 +622,474 @@ describe("W62 Einrichtungszugriff — 16 Schritte & Sicherheit", () => {
       rumpf: { id: req2.vorgang.id, format: "csv", inhalt: "a;b\n" + "x".repeat(EZ.MAX_UPLOAD_BYTES + 10) },
     });
     expect([413, 422]).toContain(zuGross.status);
+  });
+});
+
+describe("EXT-P0-02b — Kanonische Tarifempfehlung, Zukunfts-Eintritt & Standort-Hinweis", () => {
+  const DEZ_2026_MS = Date.parse("2026-12-20T09:00:00.000Z");
+
+  function mandant1219(id, { tarif = "pro", standorte = [{ id: "s1", name: "Hauptsitz" }], personen = [], pakete = [], paketZustimmungen = [], preisgestaltung = {} } = {}) {
+    return {
+      id,
+      name: `Betrieb ${id}`,
+      branche: "sicherheit",
+      tarif,
+      preisversion: "2026-12-19",
+      preisversionZustimmungen: [],
+      pakete,
+      paketZustimmungen,
+      preisgestaltung,
+      standorte,
+      einheiten: standorte.map((s, i) => ({ id: `e${i + 1}`, name: `Einheit ${i + 1}`, versatzTage: 0, standortId: s.id })),
+      personen,
+      plan: {},
+      schichtmodelle: [],
+    };
+  }
+
+  const maListe = (anzahl, einheitId = "e1", prefix = "ma") =>
+    Array.from({ length: anzahl }, (_, i) => ({
+      id: `${prefix}-${i + 1}`,
+      personalnummer: `${prefix}-${i + 1}`,
+      vorname: "V",
+      nachname: `N${i + 1}`,
+      email: `${prefix}${i + 1}@example.invalid`,
+      rolle: "mitarbeiter",
+      status: "aktiv",
+      einheitId,
+      eintritt: "2025-01-01",
+      zugehoerigkeit: [{ ab: "2025-01-01", einheitId }],
+    }));
+
+  it("Business (1 Standort) 200 → 201 MA empfiehlt Enterprise 379 € über passenderTarif", () => {
+    const m = mandant1219("m-200", { tarif: "pro", personen: maListe(200) });
+    const erg = EZ.preisAuswirkungBerechnen(
+      { personal: [{ key: "p1", rolle: "mitarbeiter", standort: "Hauptsitz", ausgeschlossen: false }], rollenEntwurf: {} },
+      m,
+      DEZ_2026_MS,
+    );
+    expect(erg.mitarbeiter.vorher).toBe(200);
+    expect(erg.mitarbeiter.neu).toBe(1);
+    expect(erg.mitarbeiter.nachher).toBe(201);
+    expect(erg.vorher.gesamt).toBe(199);
+    expect(erg.tarifEmpfehlung).toBe("enterprise");
+    expect(erg.empfehlungRechnung?.gesamt).toBe(379);
+  });
+
+  it("Business (2 Standorte) 101 + 50 MA empfiehlt Enterprise 379 € wegen Standortgrenze", () => {
+    const m = mandant1219("m-101-50", {
+      tarif: "pro",
+      standorte: [{ id: "s1", name: "Hauptsitz" }, { id: "s2", name: "Nord" }],
+      personen: [...maListe(100, "e1", "a"), ...maListe(50, "e2", "b")],
+    });
+    const erg = EZ.preisAuswirkungBerechnen(
+      { personal: [{ key: "p1", rolle: "mitarbeiter", standort: "Hauptsitz", ausgeschlossen: false }], rollenEntwurf: {} },
+      m,
+      DEZ_2026_MS,
+    );
+    expect(erg.mitarbeiter.nachher).toBe(151);
+    expect(erg.standorte.nachher).toBe(2);
+    expect(erg.tarifEmpfehlung).toBe("enterprise");
+    expect(erg.empfehlungRechnung?.gesamt).toBe(379);
+  });
+
+  it("Enterprise 500 aktive MA + künftiger Eintritt (2027-03-01) bleibt Enterprise 379 € ohne Vorabzählung", () => {
+    const m = mandant1219("m-500-fut", { tarif: "enterprise", personen: maListe(500) });
+    const erg = EZ.preisAuswirkungBerechnen(
+      {
+        personal: [{ key: "p1", rolle: "mitarbeiter", standort: "Hauptsitz", eintritt: "2027-03-01", ausgeschlossen: false }],
+        rollenEntwurf: {},
+      },
+      m,
+      DEZ_2026_MS,
+    );
+    expect(erg.mitarbeiter.vorher).toBe(500);
+    expect(erg.mitarbeiter.neu).toBe(0);
+    expect(erg.mitarbeiter.nachher).toBe(500);
+    expect(erg.tarifEmpfehlung).toBe("enterprise");
+    expect(erg.nachher.gesamt).toBe(379);
+    expect(erg.nachher.individuellesAngebot).toBe(false);
+  });
+
+  it("Enterprise Klinik+Pflege+Sicherheit+Industrie: 508 € mit inklusivPakete [sicherheit, industrie], 438 € ohne Wahl", () => {
+    const pakete = ["klinik", "pflege", "sicherheit", "industrie"];
+    const zustimmungen = [
+      { paket: "klinik", preis: 129, datum: "2026-11-15", von: "LT", intervall: "monatlich" },
+      { paket: "pflege", preis: 39, datum: "2026-11-15", von: "LT", intervall: "monatlich" },
+      { paket: "sicherheit", preis: 79, datum: "2026-11-15", von: "LT", intervall: "monatlich" },
+      { paket: "industrie", preis: 59, datum: "2026-11-15", von: "LT", intervall: "monatlich" },
+    ];
+    const mMit = mandant1219("m-ent-wahl", {
+      tarif: "enterprise",
+      pakete,
+      paketZustimmungen: zustimmungen,
+      preisgestaltung: { inklusivPakete: ["sicherheit", "industrie"] },
+    });
+    const mOhne = mandant1219("m-ent-auto", {
+      tarif: "enterprise",
+      pakete,
+      paketZustimmungen: zustimmungen,
+    });
+    expect(EZ.preisAuswirkungBerechnen({ personal: [], rollenEntwurf: {} }, mMit, DEZ_2026_MS).nachher.gesamt).toBe(508);
+    expect(EZ.preisAuswirkungBerechnen({ personal: [], rollenEntwurf: {} }, mOhne, DEZ_2026_MS).nachher.gesamt).toBe(438);
+  });
+
+  it("liefert expliziten zuordnungsHinweis bei fehlender/unklarer Standortzuordnung (Default Hauptsitz)", () => {
+    const m = mandant1219("m-hinweis", { tarif: "basis", personen: maListe(5) });
+    const ohneStandort = EZ.preisAuswirkungBerechnen(
+      { personal: [{ key: "p1", rolle: "mitarbeiter", standort: "", ausgeschlossen: false }], rollenEntwurf: {} },
+      m,
+      DEZ_2026_MS,
+    );
+    expect(ohneStandort.standorte.nachher).toBe(1);
+    expect(ohneStandort.zuordnungsHinweis).toMatch(/Hauptsitz/);
+    expect(ohneStandort.schwellenHinweise.some((h) => h.schwelle === "standortzuordnung")).toBe(true);
+
+    const mitStandort = EZ.preisAuswirkungBerechnen(
+      { personal: [{ key: "p1", rolle: "mitarbeiter", standort: "Hauptsitz", ausgeschlossen: false }], rollenEntwurf: {} },
+      m,
+      DEZ_2026_MS,
+    );
+    expect(mitStandort.zuordnungsHinweis).toBeNull();
+  });
+});
+
+describe("EXT-P0-06 — Vollmacht, Hash-Bindung, Absturzsicherheit, Races & 30-Tage-Vorschau", () => {
+  it("erzwingt verifizierte Inhaberschaft oder explizite einrichtungsvollmacht (403 VOLLMACHT_ERFORDERLICH)", async () => {
+    const raum = "raum-w62-vollmacht";
+    const m = mandantBasis("m-v", "Vollmacht GmbH", {
+      tarif: "basis",
+      personen: [
+        person("owner-1", "3001", "Olga", "Inhaberin", "olga@vollmacht.example", "leitung"),
+        person("lt-2", "3002", "Lutz", "Zweitleitung", "lutz@vollmacht.example", "leitung"),
+        { ...person("lt-v", "3003", "Vera", "Vollmacht", "vera@vollmacht.example", "leitung"), einrichtungsvollmacht: true },
+        person("k-legacy", "3004", "Karl", "Kunde", "karl@vollmacht.example", "kunde"),
+      ],
+    });
+    m.inhaberId = "owner-1";
+    await B.bestandSchreiben(store, raum, { mandanten: [m] }, { durch: "Test-Setup" });
+
+    const tBetreiber = await tokenFuer({ rolle: "betreiber", name: "BT Vollmacht" });
+    const tOwner = await tokenFuer({ raum, mandantId: "m-v", personId: "owner-1", rolle: "leitung", name: "Olga Inhaberin" });
+    const tOhneVollmacht = await tokenFuer({ raum, mandantId: "m-v", personId: "lt-2", rolle: "leitung", name: "Lutz Zweitleitung" });
+    const tMitVollmacht = await tokenFuer({ raum, mandantId: "m-v", personId: "lt-v", rolle: "leitung", name: "Vera Vollmacht" });
+    const tKundeOhne = await tokenFuer({ raum, mandantId: "m-v", personId: "k-legacy", rolle: "kunde", name: "Karl Kunde" });
+    const tUngebunden = await tokenFuer({ raum, mandantId: "m-v", personId: null, rolle: "leitung", name: "Ungebunden" });
+
+    const anf = await anfrage("/api/einrichtungszugriff/anfragen", {
+      methode: "POST",
+      token: tBetreiber,
+      rumpf: { raum, mandantId: "m-v", grund: "Vollmacht-Prüfung" },
+    });
+    expect(anf.status).toBe(201);
+    const id = anf.vorgang.id;
+
+    // Nicht-Inhaber mit org.edit ohne Vollmacht -> 403 VOLLMACHT_ERFORDERLICH
+    for (const [label, tok] of [
+      ["zweite Leitung", tOhneVollmacht],
+      ["Altrolle kunde", tKundeOhne],
+      ["ungebundene Leitung", tUngebunden],
+    ]) {
+      const dec = await anfrage("/api/einrichtungszugriff/entscheiden", { methode: "POST", token: tok, rumpf: { id, zustimmen: true } });
+      expect(dec.status, label).toBe(403);
+      expect(dec.code, label).toBe("VOLLMACHT_ERFORDERLICH");
+    }
+
+    // Verifizierter Inhaber darf zustimmen
+    const okOwner = await anfrage("/api/einrichtungszugriff/entscheiden", { methode: "POST", token: tOwner, rumpf: { id, zustimmen: true } });
+    expect(okOwner.status).toBe(200);
+
+    // Upload + Übergabe durch Betreiber
+    await anfrage("/api/einrichtungszugriff/personal", {
+      methode: "POST",
+      token: tBetreiber,
+      rumpf: { id, format: "csv", inhalt: "personalnummer;vorname;nachname;email;einheit;standort\n4001;Tim;Test;tim@vollmacht.example;Wachdienst;Hauptsitz" },
+    });
+    await anfrage("/api/einrichtungszugriff/uebergeben", { methode: "POST", token: tBetreiber, rumpf: { id } });
+
+    const det = await anfrage(`/api/einrichtungszugriff/detail?id=${id}`, { token: tOwner });
+    // Nicht-Inhaber ohne Vollmacht darf weder übernehmen noch widerrufen
+    for (const [pfad, rumpf] of [
+      ["/api/einrichtungszugriff/uebernehmen", { id, entwurfsHash: det.vorgang.entwurfsHash, vorschauHash: det.vorgang.vorschauHash }],
+      ["/api/einrichtungszugriff/widerrufen", { id, grund: "Unbefugt" }],
+    ]) {
+      const verweigert = await anfrage(pfad, { methode: "POST", token: tOhneVollmacht, rumpf });
+      expect(verweigert.status).toBe(403);
+      expect(verweigert.code).toBe("VOLLMACHT_ERFORDERLICH");
+    }
+
+    // Ausdrückliche einrichtungsvollmacht: true darf übernehmen
+    const okVollmacht = await anfrage("/api/einrichtungszugriff/uebernehmen", {
+      methode: "POST",
+      token: tMitVollmacht,
+      rumpf: { id, entwurfsHash: det.vorgang.entwurfsHash, vorschauHash: det.vorgang.vorschauHash },
+    });
+    expect(okVollmacht.status).toBe(200);
+
+    // erstleitung-marke ohne inhaberId bindet ebenfalls an Erstleitung
+    const raumErst = "raum-w62-erst";
+    await B.bestandSchreiben(store, raumErst, {
+      mandanten: [mandantBasis("m-e", "Erstleitung GmbH", {
+        personen: [
+          person("el-1", "5001", "Erste", "Leitung", "el1@erst.example", "leitung"),
+          person("el-2", "5002", "Zweite", "Leitung", "el2@erst.example", "leitung"),
+        ],
+      })],
+    }, { durch: "Test-Setup" });
+    await store.setJSON(`erstleitung-marke:${raumErst}:m-e`, { personId: "el-1", am: "2026-01-01T00:00:00.000Z" });
+    const tEl1 = await tokenFuer({ raum: raumErst, mandantId: "m-e", personId: "el-1", rolle: "leitung", name: "Erste Leitung" });
+    const tEl2 = await tokenFuer({ raum: raumErst, mandantId: "m-e", personId: "el-2", rolle: "leitung", name: "Zweite Leitung" });
+    const anfE = await anfrage("/api/einrichtungszugriff/anfragen", { methode: "POST", token: tBetreiber, rumpf: { raum: raumErst, mandantId: "m-e", grund: "Erstleitung-Test" } });
+    const blockEl2 = await anfrage("/api/einrichtungszugriff/entscheiden", { methode: "POST", token: tEl2, rumpf: { id: anfE.vorgang.id, zustimmen: true } });
+    expect(blockEl2.status).toBe(403);
+    expect(blockEl2.code).toBe("VOLLMACHT_ERFORDERLICH");
+    const okEl1 = await anfrage("/api/einrichtungszugriff/entscheiden", { methode: "POST", token: tEl1, rumpf: { id: anfE.vorgang.id, zustimmen: true } });
+    expect(okEl1.status).toBe(200);
+  });
+
+  it("weist fehlende/veraltete entwurfsHash und vorschauHash fail-closed mit 409 ENTWURF_VERALTET ab", async () => {
+    const tBetreiber = await tokenFuer({ rolle: "betreiber", name: "BT Hash" });
+    const tKundeA = await tokenFuer({ raum: RAUM_A, mandantId: "m-a", personId: "lt-a", rolle: "leitung", name: "Clara Leitung" });
+    const anf = await anfrage("/api/einrichtungszugriff/anfragen", {
+      methode: "POST",
+      token: tBetreiber,
+      rumpf: { raum: RAUM_A, mandantId: "m-a", grund: "Hash-Bindung" },
+    });
+    const id = anf.vorgang.id;
+    await anfrage("/api/einrichtungszugriff/entscheiden", { methode: "POST", token: tKundeA, rumpf: { id, zustimmen: true } });
+    await anfrage("/api/einrichtungszugriff/personal", {
+      methode: "POST",
+      token: tBetreiber,
+      rumpf: { id, format: "csv", inhalt: "personalnummer;vorname;nachname;email;einheit;standort\n6101;Hannah;Hash;hannah@alpha.example;Wachdienst;Hauptsitz" },
+    });
+    await anfrage("/api/einrichtungszugriff/uebergeben", { methode: "POST", token: tBetreiber, rumpf: { id } });
+
+    const det1 = await anfrage(`/api/einrichtungszugriff/detail?id=${id}`, { token: tKundeA });
+    expect(det1.vorgang.entwurfsHash).toMatch(/^[a-f0-9]{64}$/);
+    expect(det1.vorgang.vorschauHash).toMatch(/^[a-f0-9]{64}$/);
+
+    // Fehlende Hashes -> 409 ENTWURF_VERALTET
+    const ohneHash = await anfrage("/api/einrichtungszugriff/uebernehmen", { methode: "POST", token: tKundeA, rumpf: { id } });
+    expect(ohneHash.status).toBe(409);
+    expect(ohneHash.code).toBe("ENTWURF_VERALTET");
+
+    // Falscher entwurfsHash -> 409 ENTWURF_VERALTET
+    const falschEntw = await anfrage("/api/einrichtungszugriff/uebernehmen", {
+      methode: "POST",
+      token: tKundeA,
+      rumpf: { id, entwurfsHash: "0".repeat(64), vorschauHash: det1.vorgang.vorschauHash },
+    });
+    expect(falschEntw.status).toBe(409);
+    expect(falschEntw.code).toBe("ENTWURF_VERALTET");
+
+    // Änderung in Tab 2 macht entwurfsHash von Tab 1 ungültig -> 409 ENTWURF_VERALTET
+    await anfrage("/api/einrichtungszugriff/bearbeiten", {
+      methode: "POST",
+      token: tKundeA,
+      rumpf: { id, personalAenderungen: [{ key: "p1", rolle: "planer" }] },
+    });
+    const staleEntw = await anfrage("/api/einrichtungszugriff/uebernehmen", {
+      methode: "POST",
+      token: tKundeA,
+      rumpf: { id, entwurfsHash: det1.vorgang.entwurfsHash, vorschauHash: det1.vorgang.vorschauHash },
+    });
+    expect(staleEntw.status).toBe(409);
+    expect(staleEntw.code).toBe("ENTWURF_VERALTET");
+
+    // Falscher vorschauHash trotz aktuellem entwurfsHash -> 409 ENTWURF_VERALTET
+    const det2 = await anfrage(`/api/einrichtungszugriff/detail?id=${id}`, { token: tKundeA });
+    const staleVorschau = await anfrage("/api/einrichtungszugriff/uebernehmen", {
+      methode: "POST",
+      token: tKundeA,
+      rumpf: { id, entwurfsHash: det2.vorgang.entwurfsHash, vorschauHash: "f".repeat(64) },
+    });
+    expect(staleVorschau.status).toBe(409);
+    expect(staleVorschau.code).toBe("ENTWURF_VERALTET");
+
+    // 2-Tab Doppelklick mit aktuellem Hash -> genau 1x 200, 1x 409 BEREITS_UEBERNOMMEN, 0 Dubletten
+    const [tab1, tab2] = await Promise.all([
+      anfrage("/api/einrichtungszugriff/uebernehmen", {
+        methode: "POST",
+        token: tKundeA,
+        rumpf: { id, entwurfsHash: det2.vorgang.entwurfsHash, vorschauHash: det2.vorgang.vorschauHash },
+      }),
+      anfrage("/api/einrichtungszugriff/uebernehmen", {
+        methode: "POST",
+        token: tKundeA,
+        rumpf: { id, entwurfsHash: det2.vorgang.entwurfsHash, vorschauHash: det2.vorgang.vorschauHash },
+      }),
+    ]);
+    const codes = [tab1.status, tab2.status].sort((a, b) => a - b);
+    expect(codes).toEqual([200, 409]);
+    const verlierer = tab1.status === 409 ? tab1 : tab2;
+    expect(verlierer.code).toBe("BEREITS_UEBERNOMMEN");
+    const bestand = await B.bestandLesenStreng(store, RAUM_A);
+    expect(bestand.bestand.mandanten[0].personen.filter((p) => p.personalnummer === "6101")).toHaveLength(1);
+    expect(bestand.bestand.mandanten[0].einrichtungsUebernahmen.some((u) => u.vorgangId === id && u.entwurfsHash === det2.vorgang.entwurfsHash)).toBe(true);
+  });
+
+  it("finalisiert nach simuliertem Absturz zwischen bestandSchreiben und vorgangSpeichern ohne Dubletten", async () => {
+    const raum = "raum-w62-crash";
+    await B.bestandSchreiben(store, raum, {
+      mandanten: [mandantBasis("m-c", "Crash GmbH", {
+        personen: [person("cl-1", "7001", "Cora", "Leitung", "cora@crash.example", "leitung")],
+      })],
+    }, { durch: "Test-Setup" });
+    const tBetreiber = await tokenFuer({ rolle: "betreiber", name: "BT Crash" });
+    const tKunde = await tokenFuer({ raum, mandantId: "m-c", personId: "cl-1", rolle: "leitung", name: "Cora Leitung" });
+
+    const anf = await anfrage("/api/einrichtungszugriff/anfragen", {
+      methode: "POST",
+      token: tBetreiber,
+      rumpf: { raum, mandantId: "m-c", grund: "Crash-Recovery" },
+    });
+    const id = anf.vorgang.id;
+    await anfrage("/api/einrichtungszugriff/entscheiden", { methode: "POST", token: tKunde, rumpf: { id, zustimmen: true } });
+    await anfrage("/api/einrichtungszugriff/personal", {
+      methode: "POST",
+      token: tBetreiber,
+      rumpf: { id, format: "csv", inhalt: "personalnummer;vorname;nachname;email;einheit;standort\n7101;Chris;Crash;chris@crash.example;Wachdienst;Hauptsitz" },
+    });
+    await anfrage("/api/einrichtungszugriff/uebergeben", { methode: "POST", token: tBetreiber, rumpf: { id } });
+
+    const det = await anfrage(`/api/einrichtungszugriff/detail?id=${id}`, { token: tKunde });
+    // Simuliere Crash: Bestand enthält bereits Person + einrichtungsUebernahmen, Vorgang steht aber noch auf "uebergeben"
+    const gelesen = await B.bestandLesenStreng(store, raum);
+    const kopie = JSON.parse(JSON.stringify(gelesen.bestand));
+    kopie.mandanten[0].personen.push({
+      id: "p-bereits-da",
+      personalnummer: "7101",
+      vorname: "Chris",
+      nachname: "Crash",
+      email: "chris@crash.example",
+      rolle: "mitarbeiter",
+      einheitId: "e1",
+      eintritt: "2027-05-01",
+      zugehoerigkeit: [{ ab: "2027-05-01", einheitId: "e1" }],
+    });
+    kopie.mandanten[0].einrichtungsUebernahmen = [{
+      vorgangId: id,
+      entwurfsHash: det.vorgang.entwurfsHash,
+      vorschauHash: det.vorgang.vorschauHash,
+      zeit: new Date(START_MS).toISOString(),
+      ergebnis: { personenAngelegt: 1, personenAktualisiert: 0, schichtplaeneAngelegt: 0, einheitenAngelegt: 0, uebersprungen: 0 },
+    }];
+    await B.bestandSchreiben(store, raum, kopie, { durch: "Crash-Simulation", erwarteterStand: gelesen.stand });
+
+    const recovery = await anfrage("/api/einrichtungszugriff/uebernehmen", {
+      methode: "POST",
+      token: tKunde,
+      rumpf: { id, entwurfsHash: det.vorgang.entwurfsHash, vorschauHash: det.vorgang.vorschauHash },
+    });
+    expect(recovery.status).toBe(200);
+    expect(recovery.wiederhergestellt).toBe(true);
+    expect(recovery.vorgang.status).toBe("uebernommen");
+    const bestandNach = await B.bestandLesenStreng(store, raum);
+    expect(bestandNach.bestand.mandanten[0].personen.filter((p) => p.personalnummer === "7101")).toHaveLength(1);
+
+    const retry = await anfrage("/api/einrichtungszugriff/uebernehmen", {
+      methode: "POST",
+      token: tKunde,
+      rumpf: { id, entwurfsHash: det.vorgang.entwurfsHash, vorschauHash: det.vorgang.vorschauHash },
+    });
+    expect(retry.status).toBe(409);
+    expect(retry.code).toBe("BEREITS_UEBERNOMMEN");
+  });
+
+  it("sperrt alte /preise-Links, Tab-2-Zugriffe und laufende Betreiber-Uploads sofort nach Widerruf/Ablauf", async () => {
+    const tBetreiber = await tokenFuer({ rolle: "betreiber", name: "BT Race" });
+    const tKundeA = await tokenFuer({ raum: RAUM_A, mandantId: "m-a", personId: "lt-a", rolle: "leitung", name: "Clara Leitung" });
+    const anf = await anfrage("/api/einrichtungszugriff/anfragen", {
+      methode: "POST",
+      token: tBetreiber,
+      rumpf: { raum: RAUM_A, mandantId: "m-a", grund: "Link- & Inflight-Test" },
+    });
+    const id = anf.vorgang.id;
+    await anfrage("/api/einrichtungszugriff/entscheiden", { methode: "POST", token: tKundeA, rumpf: { id, zustimmen: true } });
+
+    // Zuvor geladener /preise-Link funktioniert solange Zugriff aktiv ist
+    const preiseAktiv = await anfrage(`/api/einrichtungszugriff/preise?id=${id}`, { token: tBetreiber });
+    expect(preiseAktiv.status).toBe(200);
+
+    // Verzögerter Upload (In-Flight-Body) startet vor Widerruf, sendet Body erst nach Widerruf
+    let bodyFreigeben;
+    const bodyPromise = new Promise((resolve) => { bodyFreigeben = resolve; });
+    const encoder = new TextEncoder();
+    const slowStream = new ReadableStream({
+      async start(controller) {
+        await bodyPromise;
+        controller.enqueue(encoder.encode(JSON.stringify({
+          id,
+          format: "csv",
+          inhalt: "personalnummer;vorname;nachname;email;einheit\n9501;Spaet;Upload;spaet@alpha.example;Wachdienst",
+        })));
+        controller.close();
+      },
+    });
+    nr += 1;
+    const inflightPromise = handler(new Request(`http://${WIRT}/api/einrichtungszugriff/personal`, {
+      method: "POST",
+      headers: {
+        host: WIRT,
+        origin: `http://${WIRT}`,
+        "content-type": "application/json",
+        authorization: `Bearer ${tBetreiber}`,
+        "x-forwarded-for": `10.62.99.${nr % 250}`,
+      },
+      body: slowStream,
+      duplex: "half",
+    }), {});
+
+    const wid = await anfrage("/api/einrichtungszugriff/widerrufen", {
+      methode: "POST",
+      token: tKundeA,
+      rumpf: { id, grund: "Sofort widerrufen während Upload" },
+    });
+    expect(wid.status).toBe(200);
+    bodyFreigeben();
+    const inflightRes = await inflightPromise;
+    expect(inflightRes.status).toBe(403);
+    const inflightJson = await inflightRes.json();
+    expect(inflightJson.code).toBe("ZUGRIFF_WIDERRUFEN");
+
+    // Alter /preise-Link in Tab 2 -> sofort 403; /detail verbirgt Rohdaten & Preisvorschau
+    const preiseNach = await anfrage(`/api/einrichtungszugriff/preise?id=${id}`, { token: tBetreiber });
+    expect(preiseNach.status).toBe(403);
+    const detNach = await anfrage(`/api/einrichtungszugriff/detail?id=${id}`, { token: tBetreiber });
+    expect(detNach.status).toBe(200);
+    expect(detNach.vorgang.rohdatenVerborgen).toBe(true);
+    expect(detNach.vorgang.personal).toEqual([]);
+    expect(detNach.vorgang.preisVorschau).toBeNull();
+  });
+
+  it("30-Tage-Bereinigung bleibt reine Vorschau solange LOESCHWIRKUNG_FREIGEGEBEN=false (0 Löschungen)", async () => {
+    const tBetreiber = await tokenFuer({ rolle: "betreiber", name: "BT Cleanup" });
+    const tKundeA = await tokenFuer({ raum: RAUM_A, mandantId: "m-a", personId: "lt-a", rolle: "leitung", name: "Clara Leitung" });
+
+    const alt = await anfrage("/api/einrichtungszugriff/anfragen", {
+      methode: "POST",
+      token: tBetreiber,
+      rumpf: { raum: RAUM_A, mandantId: "m-a", grund: "Alt 31 Tage" },
+    });
+    await anfrage("/api/einrichtungszugriff/entscheiden", { methode: "POST", token: tKundeA, rumpf: { id: alt.vorgang.id, zustimmen: false } });
+
+    uhrMs = START_MS + 2 * 86400_000;
+    const jung = await anfrage("/api/einrichtungszugriff/anfragen", {
+      methode: "POST",
+      token: tBetreiber,
+      rumpf: { raum: RAUM_A, mandantId: "m-a", grund: "Jung 29 Tage" },
+    });
+    await anfrage("/api/einrichtungszugriff/entscheiden", { methode: "POST", token: tKundeA, rumpf: { id: jung.vorgang.id, zustimmen: false } });
+
+    const pruefMs = START_MS + 31 * 86400_000;
+    const vorschau = await EZ.einrichtungsAufbewahrungPruefen(store, { ms: pruefMs, fristTage: 30 });
+    expect(vorschau.modus).toBe("vorschau");
+    expect(vorschau.loeschwirkungFreigegeben).toBe(false);
+    expect(vorschau.geloescht).toBe(0);
+    expect(vorschau.kandidaten).toContain(alt.vorgang.id);
+    expect(vorschau.kandidaten).not.toContain(jung.vorgang.id);
+    // Beide Datensätze bleiben unangetastet in der Ablage
+    expect(await store.get(`einrichtungszugriff:${alt.vorgang.id}`, { type: "json" })).toBeTruthy();
+    expect(await store.get(`einrichtungszugriff:${jung.vorgang.id}`, { type: "json" })).toBeTruthy();
   });
 });

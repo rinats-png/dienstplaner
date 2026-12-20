@@ -57,6 +57,8 @@ import { personAktivAm, planerEingabenFuerTarif } from "../lib/planer-zaehlung.m
 export const GROSSKUNDE_MA_SCHWELLE = 500;
 export const GROSSKUNDE_STANDORT_SCHWELLE = 4;
 export const GROSSKUNDE_PLANER_SCHWELLE = 15;
+export const GROSSKUNDE_FRIST_TAGE = 14;
+export const GROSSKUNDE_UNTERNEHMENSHINWEIS = "Ihr Betrieb hat eine Großkundengrenze erreicht. Der laufende Betrieb läuft ohne Einschränkung weiter. Die 14-tägige Klärungsfrist beginnt erst mit dem dokumentierten Zugang der schriftlichen Mitteilung.";
 
 export const GROSSKUNDE_STATUS = Object.freeze([
   "neu",
@@ -64,6 +66,8 @@ export const GROSSKUNDE_STATUS = Object.freeze([
   "angebot_erstellt",
   "abgeschlossen",
 ]);
+const OFFENE_VORGANG_STATUS = new Set(["neu", "in_bearbeitung", "angebot_erstellt"]);
+const TAG_MS = 86_400_000;
 
 export const PREISLISTE_KATEGORIEN = Object.freeze([
   "staffel",
@@ -97,6 +101,7 @@ export const WIEDERVORLAGE_PRIORITAETEN = Object.freeze([
 ]);
 
 const SCHLUESSEL_STATUS = "grosskunden:status";
+const SCHLUESSEL_VORGAENGE = "grosskunden:vorgaenge";
 const SCHLUESSEL_PREISLISTE = "grosskunden:preisliste";
 const SCHLUESSEL_ANGEBOTE = "grosskunden:angebote";
 const SCHLUESSEL_WIEDERVORLAGEN = "grosskunden:wiedervorlagen";
@@ -256,14 +261,16 @@ export function mandantGrenzpruefung(mandant, heute) {
 
 const mandantSchluessel = (raum, mandantId) => `${String(raum || "")}::${String(mandantId || "")}`;
 
-const ketten = new WeakMap();
-function mutexFuer(s) {
-  let k = ketten.get(s);
-  if (!k) { k = { p: Promise.resolve() }; ketten.set(s, k); }
+const ketten = new Map();
+function mutexFuer() {
+  /* getStore() liefert je Aufruf ein neues Wrapper-Objekt; daher nach Ablage-Wurzel serialisieren. */
+  const schluessel = `centric::${process.env.CENTRIC_DATEN || "/data"}`;
+  let k = ketten.get(schluessel);
+  if (!k) { k = { p: Promise.resolve() }; ketten.set(schluessel, k); }
   return k;
 }
-function serialisiert(s, fn) {
-  const k = mutexFuer(s);
+function serialisiert(_s, fn) {
+  const k = mutexFuer();
   const lauf = k.p.then(fn);
   k.p = lauf.then(() => {}, () => {});
   return lauf;
@@ -308,6 +315,249 @@ function angeboteDatenNormalisieren(roh, jahr) {
 function wiedervorlagenDatenNormalisieren(roh) {
   const items = Array.isArray(roh && roh.items) ? roh.items : [];
   return { items };
+}
+
+function vorgaengeDatenNormalisieren(roh) {
+  const items = Array.isArray(roh && roh.items)
+    ? roh.items.filter((x) => x && typeof x === "object" && !Array.isArray(x))
+    : [];
+  return { items };
+}
+
+/** Addiert ganze Kalendertage UTC-stabil (ohne Sommerzeit-Drift) zu JJJJ-MM-TT. */
+export function kalendertageAddieren(datum, tage) {
+  if (!datumGueltig(datum) || !Number.isInteger(tage)) return null;
+  const j = Number(datum.slice(0, 4));
+  const m = Number(datum.slice(5, 7));
+  const t = Number(datum.slice(8, 10));
+  return new Date(Date.UTC(j, m - 1, t) + tage * TAG_MS).toISOString().slice(0, 10);
+}
+
+/**
+ * Berechnet die 14-tägige Klärungsfrist ausschließlich ab dokumentiertem `zugangAm`
+ * (niemals ab `versandAm` oder Erstellungsdatum). Garantiert Weiterbetrieb ohne Sperrung.
+ */
+export function vorgangFristBerechnen({ versandAm = null, zugangAm = null, heute = null } = {}) {
+  const versand = typeof versandAm === "string" && datumGueltig(versandAm) ? versandAm : null;
+  const zugang = typeof zugangAm === "string" && datumGueltig(zugangAm) ? zugangAm : null;
+  const fristStart = zugang;
+  const fristEnde = fristStart ? kalendertageAddieren(fristStart, GROSSKUNDE_FRIST_TAGE) : null;
+  const fristAbgelaufen = Boolean(fristEnde && typeof heute === "string" && datumGueltig(heute) && heute > fristEnde);
+  const fristStatus = !fristEnde
+    ? (versand ? "wartet_auf_zugang" : "offen_ohne_versand")
+    : (fristAbgelaufen ? "abgelaufen" : "laeuft");
+  const unternehmensHinweis = !fristEnde
+    ? GROSSKUNDE_UNTERNEHMENSHINWEIS
+    : fristAbgelaufen
+      ? `Die 14-tägige Klärungsfrist (Fristende ${fristEnde}, ab Zugang ${fristStart}) ist abgelaufen. Der Weiterbetrieb läuft ausdrücklich ohne Einschränkung weiter; es erfolgt keine automatische Sperrung oder Buchung.`
+      : `Die 14-tägige Klärungsfrist läuft ab Zugang am ${fristStart} bis ${fristEnde}. Der Weiterbetrieb läuft ausdrücklich ohne Einschränkung weiter; es erfolgt keine automatische Sperrung oder Buchung.`;
+  return {
+    versandAm: versand,
+    zugangAm: zugang,
+    fristTage: GROSSKUNDE_FRIST_TAGE,
+    fristStart,
+    fristEnde,
+    fristStatus,
+    fristAbgelaufen,
+    unternehmensHinweis,
+    weiterbetriebGarantiert: true,
+    betriebsEinschraenkung: false,
+    buchungAktiv: false,
+  };
+}
+
+function vorgangDatumPruefen(wert, feldName) {
+  if (wert === undefined) return { ok: true, angegeben: false, wert: undefined };
+  if (wert === null || (typeof wert === "string" && wert.trim() === "")) {
+    return { ok: true, angegeben: true, wert: null };
+  }
+  if (typeof wert === "string" && datumGueltig(wert.trim())) {
+    return { ok: true, angegeben: true, wert: wert.trim() };
+  }
+  return { ok: false, fehler: `${feldName} muss ein gültiges Datum (JJJJ-MM-TT) sein.` };
+}
+
+function vorgangInListeAbgleichen(items, eingabe) {
+  const {
+    raum,
+    mandantId,
+    status,
+    notiz,
+    gruende,
+    kennzahlen,
+    versandAm,
+    zugangAm,
+    heute,
+    wer = "system",
+    jetzt = zeitstempel(),
+  } = eingabe;
+  const key = mandantSchluessel(raum, mandantId);
+  const offeneIdx = [];
+  for (let i = 0; i < items.length; i++) {
+    const v = items[i];
+    if (v && v.key === key && OFFENE_VORGANG_STATUS.has(v.status)) offeneIdx.push(i);
+  }
+
+  let geaendert = false;
+  if (offeneIdx.length > 0) {
+    const zielIdx = offeneIdx[0];
+    const ziel = items[zielIdx];
+
+    const effVersand = versandAm !== undefined ? versandAm : (ziel.versandAm ?? null);
+    const effZugang = zugangAm !== undefined ? zugangAm : (ziel.zugangAm ?? null);
+    if (effVersand && effZugang && effZugang < effVersand) {
+      return { ok: false, code: "ZUGANG_VOR_VERSAND", fehler: "zugangAm darf nicht vor versandAm liegen." };
+    }
+
+    /* Falls im Speicher Alt-Dubletten lagen, bleibt strikt 1 offener Vorgang aktiv (Historie bewahrt). */
+    for (let k = 1; k < offeneIdx.length; k++) {
+      const dupIdx = offeneIdx[k];
+      items[dupIdx] = {
+        ...items[dupIdx],
+        status: "abgeschlossen",
+        abschlussGrund: "zusammengefuehrt",
+        aktualisiertAm: jetzt,
+        aktualisiertVon: wer,
+      };
+      geaendert = true;
+    }
+
+    const zielStatus = status !== undefined ? status : ziel.status;
+    const zielNotiz = notiz !== undefined ? notiz : (ziel.notiz || "");
+    const zielGruende = Array.isArray(gruende) ? gruende : (Array.isArray(ziel.gruende) ? ziel.gruende : []);
+    const zielKennzahlen = kennzahlen && typeof kennzahlen === "object"
+      ? kennzahlen
+      : (ziel.kennzahlen && typeof ziel.kennzahlen === "object" ? ziel.kennzahlen : null);
+    const frist = vorgangFristBerechnen({ versandAm: effVersand, zugangAm: effZugang, heute });
+
+    const aktualisiert = {
+      ...ziel,
+      status: zielStatus,
+      notiz: zielNotiz,
+      gruende: zielGruende,
+      kennzahlen: zielKennzahlen,
+      ...frist,
+    };
+    const vorherVergleich = JSON.stringify({
+      status: ziel.status,
+      notiz: ziel.notiz || "",
+      gruende: Array.isArray(ziel.gruende) ? ziel.gruende : [],
+      kennzahlen: ziel.kennzahlen || null,
+      versandAm: ziel.versandAm ?? null,
+      zugangAm: ziel.zugangAm ?? null,
+      fristTage: ziel.fristTage,
+      fristStart: ziel.fristStart ?? null,
+      fristEnde: ziel.fristEnde ?? null,
+      fristStatus: ziel.fristStatus,
+      fristAbgelaufen: Boolean(ziel.fristAbgelaufen),
+      unternehmensHinweis: ziel.unternehmensHinweis,
+      weiterbetriebGarantiert: ziel.weiterbetriebGarantiert,
+      betriebsEinschraenkung: ziel.betriebsEinschraenkung,
+      buchungAktiv: ziel.buchungAktiv,
+    });
+    const nachherVergleich = JSON.stringify({
+      status: aktualisiert.status,
+      notiz: aktualisiert.notiz,
+      gruende: aktualisiert.gruende,
+      kennzahlen: aktualisiert.kennzahlen,
+      versandAm: aktualisiert.versandAm,
+      zugangAm: aktualisiert.zugangAm,
+      fristTage: aktualisiert.fristTage,
+      fristStart: aktualisiert.fristStart,
+      fristEnde: aktualisiert.fristEnde,
+      fristStatus: aktualisiert.fristStatus,
+      fristAbgelaufen: aktualisiert.fristAbgelaufen,
+      unternehmensHinweis: aktualisiert.unternehmensHinweis,
+      weiterbetriebGarantiert: aktualisiert.weiterbetriebGarantiert,
+      betriebsEinschraenkung: aktualisiert.betriebsEinschraenkung,
+      buchungAktiv: aktualisiert.buchungAktiv,
+    });
+    if (nachherVergleich !== vorherVergleich) {
+      aktualisiert.version = (ziel.version || 1) + 1;
+      aktualisiert.aktualisiertAm = jetzt;
+      aktualisiert.aktualisiertVon = wer;
+      items[zielIdx] = aktualisiert;
+      geaendert = true;
+    }
+    return { ok: true, erstellt: false, geaendert, vorgang: items[zielIdx] };
+  }
+
+  /* Kein offener Vorgang vorhanden. */
+  const effVersand = versandAm !== undefined ? versandAm : null;
+  const effZugang = zugangAm !== undefined ? zugangAm : null;
+  if (effVersand && effZugang && effZugang < effVersand) {
+    return { ok: false, code: "ZUGANG_VOR_VERSAND", fehler: "zugangAm darf nicht vor versandAm liegen." };
+  }
+  const zielStatus = status && GROSSKUNDE_STATUS.includes(status) ? status : "neu";
+  const frist = vorgangFristBerechnen({ versandAm: effVersand, zugangAm: effZugang, heute });
+  const vorgang = {
+    id: neueId("gkv"),
+    key,
+    mandantId,
+    raum,
+    status: zielStatus,
+    notiz: notiz !== undefined ? notiz : "",
+    gruende: Array.isArray(gruende) ? gruende : [],
+    kennzahlen: kennzahlen && typeof kennzahlen === "object" ? kennzahlen : null,
+    ...frist,
+    version: 1,
+    erstelltAm: jetzt,
+    aktualisiertAm: jetzt,
+    aktualisiertVon: wer,
+  };
+  items.unshift(vorgang);
+  return { ok: true, erstellt: true, geaendert: true, vorgang };
+}
+
+/**
+ * Sichert unter Mutex strikt höchstens 1 offenen Großkunden-Vorgang je Mandant (idempotent).
+ */
+export async function grosskundenVorgangSicherstellen(s = store(), eingabe = {}) {
+  const mandantId = saubererText(eingabe.mandantId, 120, { erlaubtLeer: false });
+  if (!mandantId) return { ok: false, code: "MANDANT_FEHLT", fehler: "Mandanten-ID fehlt." };
+  const raum = saubererText(eingabe.raum ?? "haupt", 120, { erlaubtLeer: false });
+  if (!raum) return { ok: false, code: "RAUM_FEHLT", fehler: "Raum fehlt." };
+  let status;
+  if (eingabe.status !== undefined) {
+    if (typeof eingabe.status !== "string" || !GROSSKUNDE_STATUS.includes(eingabe.status)) {
+      return { ok: false, code: "STATUS_UNGUELTIG", fehler: `Status muss einer von ${GROSSKUNDE_STATUS.join(", ")} sein.` };
+    }
+    status = eingabe.status;
+  }
+  let notiz;
+  if (eingabe.notiz !== undefined) {
+    const geprüftNotiz = saubererText(eingabe.notiz, 1000, { erlaubtLeer: true });
+    if (geprüftNotiz === null) return { ok: false, code: "NOTIZ_UNGUELTIG", fehler: "Notiz darf höchstens 1000 Zeichen lang sein." };
+    notiz = geprüftNotiz;
+  }
+  const vPruef = vorgangDatumPruefen(eingabe.versandAm, "versandAm");
+  if (!vPruef.ok) return { ok: false, code: "DATUM_UNGUELTIG", fehler: vPruef.fehler };
+  const zPruef = vorgangDatumPruefen(eingabe.zugangAm, "zugangAm");
+  if (!zPruef.ok) return { ok: false, code: "DATUM_UNGUELTIG", fehler: zPruef.fehler };
+  const heute = typeof eingabe.heute === "string" && datumGueltig(eingabe.heute) ? eingabe.heute : heuteBerlin();
+
+  return serialisiert(s, async () => {
+    const daten = vorgaengeDatenNormalisieren(await jsonLesen(s, SCHLUESSEL_VORGAENGE, {}));
+    const items = [...daten.items];
+    const erg = vorgangInListeAbgleichen(items, {
+      raum,
+      mandantId,
+      status,
+      notiz,
+      gruende: eingabe.gruende,
+      kennzahlen: eingabe.kennzahlen,
+      versandAm: vPruef.angegeben ? vPruef.wert : undefined,
+      zugangAm: zPruef.angegeben ? zPruef.wert : undefined,
+      heute,
+      wer: typeof eingabe.wer === "string" && eingabe.wer ? eingabe.wer : "system",
+      jetzt: eingabe.jetzt || zeitstempel(),
+    });
+    if (!erg.ok) return erg;
+    if (erg.geaendert) {
+      await s.setJSON(SCHLUESSEL_VORGAENGE, { items });
+    }
+    return { ok: true, erstellt: erg.erstellt, vorgang: erg.vorgang };
+  });
 }
 
 function naechsteAngebotsnummer(daten, jahr) {
@@ -909,8 +1159,59 @@ export default async function grosskundenBehandeln(req) {
       const wiedervorlagen = wiedervorlagenDatenNormalisieren(await jsonLesen(s, SCHLUESSEL_WIEDERVORLAGEN, {}));
       const { alleMandanten, nichtPruefbar } = await mandantenUebersichtLesen(s, sitzung.bestand, heute, statusMap, qaRaum);
 
+      const { vorgangByKey, offeneVorgaenge } = await serialisiert(s, async () => {
+        const vgDaten = vorgaengeDatenNormalisieren(await jsonLesen(s, SCHLUESSEL_VORGAENGE, {}));
+        const items = [...vgDaten.items];
+        const map = new Map();
+        let geaendert = false;
+        const jetzt = zeitstempel();
+
+        for (const m of alleMandanten) {
+          if (!m.schwellenUeberschritten) continue;
+          if (m.grosskundeStatus === "abgeschlossen") {
+            const letzter = items.find((v) => v && v.key === m.key) || null;
+            if (letzter) map.set(m.key, letzter);
+            continue;
+          }
+          const erg = vorgangInListeAbgleichen(items, {
+            raum: m.raum,
+            mandantId: m.id,
+            gruende: m.gruende,
+            kennzahlen: { aktiveMa: m.aktiveMa, standorte: m.standorte, planer: m.planer },
+            heute,
+            wer,
+            jetzt,
+          });
+          if (erg.ok) {
+            if (erg.geaendert) geaendert = true;
+            if (erg.vorgang) map.set(m.key, erg.vorgang);
+          }
+        }
+        if (geaendert) {
+          await s.setJSON(SCHLUESSEL_VORGAENGE, { items });
+        }
+        const offene = items.filter((v) => v
+          && OFFENE_VORGANG_STATUS.has(v.status)
+          && (!qaRaum || (v.raum === qaRaum && mandantErlaubt(v.mandantId))));
+        return { vorgangByKey: map, offeneVorgaenge: offene };
+      });
+
       const hinweise = alleMandanten
         .filter((m) => m.schwellenUeberschritten)
+        .map((m) => {
+          const v = vorgangByKey.get(m.key) || null;
+          const frist = vorgangFristBerechnen({
+            versandAm: v ? v.versandAm : null,
+            zugangAm: v ? v.zugangAm : null,
+            heute,
+          });
+          return {
+            ...m,
+            vorgangId: v ? v.id : null,
+            ...frist,
+            ...(v ? { vorgang: v } : {}),
+          };
+        })
         .sort((a, b) => b.aktiveMa - a.aktiveMa || b.standorte - a.standorte);
 
       const offeneAngebote = angebote.items.filter((a) => a.status === "entwurf" || a.status === "gesendet").length;
@@ -920,9 +1221,11 @@ export default async function grosskundenBehandeln(req) {
       return antwort({
         heute,
         preisversion: AKTUELLE_PREISVERSION,
+        buchungAktiv: false,
         schwellen: {
           ma: GROSSKUNDE_MA_SCHWELLE,
           standorte: GROSSKUNDE_STANDORT_SCHWELLE,
+          planer: GROSSKUNDE_PLANER_SCHWELLE,
         },
         kpi: {
           grosskundenHinweise: hinweise.length,
@@ -934,6 +1237,7 @@ export default async function grosskundenBehandeln(req) {
           ueberfaelligeWiedervorlagen,
         },
         hinweise,
+        vorgaenge: offeneVorgaenge,
         alleMandanten,
         ...(nichtPruefbar.length ? { nichtPruefbar } : {}),
       });
@@ -958,24 +1262,50 @@ export default async function grosskundenBehandeln(req) {
       if (!GROSSKUNDE_STATUS.includes(status)) {
         return fehler(422, "STATUS_UNGUELTIG", `Status muss einer von ${GROSSKUNDE_STATUS.join(", ")} sein.`);
       }
-      const notiz = saubererText(daten.notiz ?? "", 1000, { erlaubtLeer: true });
+      const notizAngegeben = daten.notiz !== undefined;
+      const notiz = notizAngegeben ? saubererText(daten.notiz ?? "", 1000, { erlaubtLeer: true }) : "";
       if (notiz === null) return fehler(422, "NOTIZ_UNGUELTIG", "Notiz darf höchstens 1000 Zeichen lang sein.");
+      const versandPruef = vorgangDatumPruefen(daten.versandAm, "versandAm");
+      if (!versandPruef.ok) return fehler(422, "DATUM_UNGUELTIG", versandPruef.fehler);
+      const zugangPruef = vorgangDatumPruefen(daten.zugangAm, "zugangAm");
+      if (!zugangPruef.ok) return fehler(422, "DATUM_UNGUELTIG", zugangPruef.fehler);
 
       return serialisiert(s, async () => {
         const statusMap = { ...(await jsonLesen(s, SCHLUESSEL_STATUS, {})) };
+        const vgDaten = vorgaengeDatenNormalisieren(await jsonLesen(s, SCHLUESSEL_VORGAENGE, {}));
         const key = mandantSchluessel(raum, mandantId);
+        const bisherStatus = statusMap[key] || null;
+        const effNotiz = notizAngegeben ? notiz : (bisherStatus && typeof bisherStatus.notiz === "string" ? bisherStatus.notiz : "");
+        const jetzt = zeitstempel();
+        const items = [...vgDaten.items];
+        const vgErg = vorgangInListeAbgleichen(items, {
+          raum,
+          mandantId,
+          status,
+          notiz: notizAngegeben ? notiz : undefined,
+          versandAm: versandPruef.angegeben ? versandPruef.wert : undefined,
+          zugangAm: zugangPruef.angegeben ? zugangPruef.wert : undefined,
+          heute,
+          wer,
+          jetzt,
+        });
+        if (!vgErg.ok) return fehler(422, vgErg.code || "VORGANG_UNGUELTIG", vgErg.fehler);
+
         const eintrag = {
           mandantId,
           raum,
           status,
-          notiz,
-          aktualisiertAm: zeitstempel(),
+          notiz: effNotiz,
+          aktualisiertAm: jetzt,
           aktualisiertVon: wer,
         };
         statusMap[key] = eintrag;
         await s.setJSON(SCHLUESSEL_STATUS, statusMap);
+        if (vgErg.geaendert) {
+          await s.setJSON(SCHLUESSEL_VORGAENGE, { items });
+        }
         await audit(sitzung, pfad, "ok", "status", mandantId, status);
-        return antwort({ ok: true, eintrag: { ...eintrag, key } });
+        return antwort({ ok: true, eintrag: { ...eintrag, key }, vorgang: vgErg.vorgang });
       });
     }
 
