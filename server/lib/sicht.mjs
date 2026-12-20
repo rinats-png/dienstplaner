@@ -867,6 +867,9 @@ export const BETRIEB = {
   /* Einsatzorte (WP-20): Koordinaten und Umkreis gehen nur an Planung und Leitung; ob ein Stempel am
      Einsatzort liegt, entscheidet der Server. */
   einsatzorte: [WEG, WEG],
+  /* Tageszuordnungen (Geo P2, ISSUE:12): Beschäftigte (und Schichtverantwortung) nur die eigenen ohne
+     Änderungsvermerk; der Betriebsrat sieht keine Einsatzorte einzelner Personen. */
+  einsatzortAm: [R(einsatzortAmEigen), WEG],
   /* Wann/Wer der letzten Änderung (WP-20, M1/N7): wie die Orte selbst nur für Planung und Leitung. */
   einsatzorteGeaendertAm: [WEG, WEG], einsatzorteGeaendertVon: [WEG, WEG],
 
@@ -1081,6 +1084,12 @@ export function bestandSicht(bestand, sitzung, eigener, optionen) {
       const fest = festEingeplantEigene(eigener, aus.mandanten[0], sitzung.person);
       if (Object.keys(fest).length) aus.mandanten[0].festEingeplant = fest;
     }
+    /* Neutrale Bezeichnung eigener Einsatzorte (Geo P2, ISSUE:12): nur id, name, art (und aktiv: false) —
+       nie Koordinate, Umkreis, Quelle oder Prüfdatum; nie für Betriebsrat oder Betreiber; nie gespeichert. */
+    if (sitzung && (sitzung.rolle === "mitarbeiter" || sitzung.rolle === "subplaner")) {
+      const eigeneOrte = eigeneEinsatzorteSicht(eigener, aus.mandanten[0]);
+      if (Object.keys(eigeneOrte).length) aus.mandanten[0].eigeneEinsatzorte = eigeneOrte;
+    }
   }
   return aus;
 }
@@ -1253,6 +1262,45 @@ export function brGeltungFiltern(sicht, roh, einheit) {
  * Aussage, die nicht sicher ist). Rein.
  * @param {any} roh gespeicherter Betrieb @param {any} sichtBetrieb Betrieb in der Sicht der Person @param {any} ich
  */
+/**
+ * Eigene Tageszuordnungen in m.einsatzortAm (Geo P2, ISSUE:12) — nur eigene Schlüssel, ohne Wann/Wer.
+ * @param {any} w @param {{ ich: any }} ctx
+ */
+function einsatzortAmEigen(w, ctx) {
+  if (!istObj(w)) return {};
+  const aus = {};
+  for (const [k, v] of Object.entries(w)) {
+    if (!eigenerSchluessel(k, ctx.ich) || !istObj(v)) continue;
+    const eintrag = nimm(v, ["ortModus", "einsatzortId", "dienstId"]);
+    Object.defineProperty(aus, k, { value: eintrag, enumerable: true, writable: true, configurable: true });
+  }
+  return aus;
+}
+
+/**
+ * Neutrale Projektion der Einsatzorte, auf die eigene Tageszuordnungen in m.einsatzortAm zeigen (Geo P2, ISSUE:12):
+ * nur `{ id, name, art }` (und `aktiv: false`, falls inaktiv) — nie Koordinaten, Umkreis, Quelle oder Prüfdatum,
+ * und nie unzugeordnete Einsatzorte des Betriebs (WP-20-Handler-Test: Beschäftigte bekommen keine fremden Einsatzorte).
+ * @param {any} roh @param {any} sichtBetrieb
+ */
+export function eigeneEinsatzorteSicht(roh, sichtBetrieb) {
+  const aus = {};
+  const orte = liste(roh && roh.einsatzorte).filter(istObj);
+  if (!orte.length) return aus;
+  const ids = new Set();
+  const ea = sichtBetrieb && istObj(sichtBetrieb.einsatzortAm) ? sichtBetrieb.einsatzortAm : {};
+  for (const e of Object.values(ea)) {
+    if (istObj(e) && e.ortModus === "einsatzort" && typeof e.einsatzortId === "string" && e.einsatzortId) ids.add(e.einsatzortId);
+  }
+  for (const o of orte) {
+    if (typeof o.id !== "string" || !ids.has(o.id)) continue;
+    const eintrag = { id: o.id, name: typeof o.name === "string" ? o.name : o.id, art: typeof o.art === "string" ? o.art : "sonstiger",
+      ...(o.aktiv === false ? { aktiv: false } : {}) };
+    Object.defineProperty(aus, o.id, { value: eintrag, enumerable: true, writable: true, configurable: true });
+  }
+  return aus;
+}
+
 export function festEingeplantEigene(roh, sichtBetrieb, ich) {
   const aus = {};
   if (ich === null || ich === undefined || ich === "") return aus;

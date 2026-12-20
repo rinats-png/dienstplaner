@@ -18,6 +18,7 @@ const BEZEICHNUNG = Object.freeze({
   briefing: "Übergabe", aufgaben: "Aufgaben", qualifikationen: "Qualifikationen", genehmigungsstufen: "Genehmigungsstufen",
   tarifwerk: "Tarifwerk", planstaende: "Planstände", freigaben: "Planfreigaben", unterschreitungen: "Unterschreitungen",
   belegung: "Belegung", therapie: "Therapie", aushang: "Aushang", standorte: "Standorte", einsatzorte: "Einsatzorte",
+  einsatzortAm: "Einsatzorte je Tag",
   einsatzorteGeaendertAm: "Einsatzorte (Änderungsdatum)", einsatzorteGeaendertVon: "Einsatzorte (geändert von)",
   personen: "Personal", abwesenheiten: "Abwesenheiten", anfragen: "Anträge", wuensche: "Wünsche",
   einspruenge: "Einsprünge", ausschreibungen: "Ausschreibungen", urlaubsrunde: "Urlaubsrunde", selbstplanung: "Selbstplanung",

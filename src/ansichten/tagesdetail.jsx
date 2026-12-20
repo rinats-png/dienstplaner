@@ -13,8 +13,10 @@ import { Ablage, Ziehbar } from "../ui/ziehen.jsx";
 import { NUM, lesbar } from "../ui/thema.js";
 import { n1, dienstZeiten, zweiterZeiten } from "../lib/format.js";
 import { dauer } from "../regelwerk.js";
-import { Pill, Btn, Lab, Leer } from "../ui/bausteine.jsx";
+import { Pill, Btn, Lab, Leer, Sel } from "../ui/bausteine.jsx";
 import { darf } from "../lib/berechtigung.js";
+import { einsatzortAnzeige } from "../stempelvorgang.js";
+import { einsatzortAm } from "../../server/lib/geo.mjs";
 import { Ersatzliste } from "./ersatzliste.jsx";
 import { ZellenErklaerung } from "./intelligence/Erklaerer.jsx";
 import { klaerungAm } from "./krankmeldungen-offen.jsx";
@@ -35,6 +37,8 @@ export const NICHT_GESPEICHERT_TEXT = "Nicht gespeichert";
 export function Tagesdetail({ sitz, datum, onClose, akt }) {
   const m = sitz.mandant;
   const dienstarten = Array.isArray(m.dienstarten) ? m.dienstarten : [];
+  const darfOrt = (darf(sitz, "pattern.edit") || darf(sitz, "org.edit")) && typeof akt.setzeEinsatzortAm === "function";
+  const orteListe = Array.isArray(m.einsatzorte) ? m.einsatzorte : [];
   const [tab, setTab] = useState(dienstarten[0] ? dienstarten[0].id : "");
   const [ersatz, setErsatz] = useState(false);
   const bes = useMemo(() => besetzung(m, datum), [m, datum]);
@@ -156,6 +160,11 @@ export function Tagesdetail({ sitz, datum, onClose, akt }) {
                 const zuerst = befunde ? durch.find((b) => b.sperrt) || durch[0] || befunde[0] : null;
                 const ungespeichert = sperrPid === String(p.id);
                 const hinweisId = befunde || ungespeichert ? `tag-hinweis-${drin ? "e" : "v"}-${p.id}` : undefined;
+                const ortInfo = drin ? einsatzortAnzeige(m, p, datum, e.da) : null;
+                const tagesOrt = drin ? einsatzortAm(m, p, datum, aktiv) : null;
+                const ortWert = !tagesOrt || tagesOrt.ungueltig ? ""
+                  : tagesOrt.ortModus === "einsatzort" ? `eo:${tagesOrt.einsatzortId}` : tagesOrt.ortModus;
+                const zeigeOrtPill = ortInfo && (ortInfo.quelle === "zuordnung" || ortInfo.art !== "standort" || ortInfo.ungueltig);
                 return (<Ziehbar key={p.id} className="karte"
                   aktiv={darfEinheit(sitz, eid)}
                   nutzlast={{ art: "person", personId: p.id, dienstId: t.dienstId,
@@ -171,6 +180,30 @@ export function Tagesdetail({ sitz, datum, onClose, akt }) {
                       {/* RB-5: intern markiert, nur für Planung, Leitung und zuständige Schichtverantwortung (Server). */}
                       {drin && klaerungAm(sitz, p.id, datum, aktiv) && <span style={{ color: C.warn, fontWeight: 600 }}> · {KLAERUNG_HINWEIS}</span>}
                       {Array.isArray(p.qualifikationen) && p.qualifikationen.length > 0 && ` · ${p.qualifikationen.map((q) => ((m.qualifikationen || []).find((x) => x.id === q) || {}).kurz).filter(Boolean).join(" ")}`}</div>
+                    {zeigeOrtPill && (
+                      <div style={{ marginTop: 4 }}>
+                        <Pill size="sm" tone={ortInfo.ungueltig ? "warn" : ortInfo.quelle === "zuordnung" ? "accent" : undefined}>
+                          {ortInfo.ungueltig ? ortInfo.label : `${ortInfo.art === "aussendienst" ? "" : "Ort: "}${ortInfo.label}${ortInfo.quelle === "zuordnung" ? " (Tag)" : ""}`}
+                        </Pill>
+                      </div>)}
+                    {drin && darfOrt && (
+                      <div style={{ marginTop: 6 }} onMouseDown={(ev) => ev.stopPropagation()} onPointerDown={(ev) => ev.stopPropagation()}>
+                        <Sel aria-label={`Einsatzort für ${p.vorname} ${p.nachname} am ${fDatum(datum)}`}
+                          value={ortWert}
+                          style={{ fontSize: 12, padding: "4px 8px", maxWidth: "100%" }}
+                          onChange={(ev) => {
+                            const w = ev.target.value;
+                            if (!w) akt.setzeEinsatzortAm(p.id, datum, null);
+                            else if (w === "standort" || w === "aussendienst") akt.setzeEinsatzortAm(p.id, datum, { ortModus: w, dienstId: aktiv });
+                            else if (w.startsWith("eo:")) akt.setzeEinsatzortAm(p.id, datum, { ortModus: "einsatzort", einsatzortId: w.slice(3), dienstId: aktiv });
+                          }}>
+                          <option value="">Ort wie Dienstart</option>
+                          <option value="standort">Standort der Einheit</option>
+                          <option value="aussendienst">Außendienst (kein fester Ort)</option>
+                          {orteListe.filter((o) => o && (o.aktiv !== false || (tagesOrt && tagesOrt.einsatzortId === o.id))).map((o) => (
+                            <option key={o.id} value={`eo:${o.id}`}>{o.name}{o.aktiv === false ? " (inaktiv)" : ""}</option>))}
+                        </Sel>
+                      </div>)}
                     {ungespeichert && <div id={hinweisId} style={{ fontSize: 11.5, color: C.danger, fontWeight: 600, lineHeight: 1.4, marginTop: 2 }}>
                       {NICHT_GESPEICHERT_TEXT}: {sperre.text}</div>}
                     {!ungespeichert && befunde && <div id={hinweisId} style={{ fontSize: 11.5, color: sperrt ? C.danger : bestaetigen ? C.warn : C.dim, fontWeight: 600, lineHeight: 1.4, marginTop: 2 }}>

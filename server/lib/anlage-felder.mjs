@@ -28,6 +28,7 @@ const EINSTELLUNGEN = [...GEO_SCHALTER, "geoPruefungBestaetigt", ...OFFLINE_SCHA
 const SCHALTER = ["geoPruefung", "offlineStempelVertrauen"];
 const BETRIEB = ["einsatzorteGeaendertAm", "einsatzorteGeaendertVon"];
 const DIENSTART = ["ortGeaendertAm", "ortGeaendertVon"];
+const EINSATZORT_AM_VERMERK = ["geaendertAm", "geaendertVon"];
 const PERSON = ["s34aRuht", "schichtdienstAb", "urlaubshinweis"];
 const NACHWEIS = ["erfasstAm", "erfasstVon"];
 
@@ -48,6 +49,9 @@ export function serverfelderBeiAnlage(m, { heute, jetzt = new Date().toISOString
     aus.einstellungen = ohne(e, [...EINSTELLUNGEN.filter((f) => !(SCHALTER.includes(f) && e[f] === false)), "s34a"]);
   }
   if (Array.isArray(aus.dienstarten)) aus.dienstarten = aus.dienstarten.map((d) => ohne(d, DIENSTART));
+  if (istObjekt(aus.einsatzortAm)) {
+    aus.einsatzortAm = Object.fromEntries(Object.entries(aus.einsatzortAm).map(([k, e]) => [k, ohne(e, EINSATZORT_AM_VERMERK)]));
+  }
   if (Array.isArray(aus.personen))
     aus.personen = aus.personen.map((p) => {
       const q = ohne(p, PERSON);

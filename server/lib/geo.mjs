@@ -22,6 +22,8 @@
 
    Spätere Ortsquellen (Einsatzorte je Dienst) kommen in referenzOrt hinzu —
    hier, nicht in einer zweiten Prüfung.
+   P2 (ISSUE:12): Tageszuordnungen in m.einsatzortAm["personId|JJJJ-MM-TT"]
+   überschreiben die Dienstart-Vorgabe mit sauberem Fallback und Fail-closed.
    ========================================================================== */
 
 import { geplanterDienst } from "./zeiterfassung.mjs";
@@ -207,22 +209,128 @@ function dienstartAm(m, person, datum) {
   } catch { return null; }
 }
 
+/* --------------------------------------------------------------------------
+   TAGESZUORDNUNG EINSATZORT (Geo P2, ISSUE:12)
+
+   m.einsatzortAm["personId|JJJJ-MM-TT"] = {
+     ortModus: "standort" | "einsatzort" | "aussendienst",
+     einsatzortId?: string,   // Pflicht bei ortModus „einsatzort"
+     dienstId?: string,       // optional: gilt nur, wenn dieser Dienst anliegt
+     geaendertAm?: string,    // nur vom Server (ortAngabenZusammen)
+     geaendertVon?: string,   // nur vom Server (ortAngabenZusammen)
+   }
+   Keine Rohkoordinaten, kein Umkreis in der Zuordnung — Ziel ist immer ein
+   Einsatzort aus m.einsatzorte (oder der Einheitsstandort / Außendienst).
+   -------------------------------------------------------------------------- */
+export const EINSATZORT_AM_FELDER = Object.freeze(["ortModus", "einsatzortId", "dienstId", "geaendertAm", "geaendertVon"]);
+export const EINSATZORT_AM_MAX_EINTRAG = 200_000;
+const EINSATZORT_AM_ID_MAX = 120;
+const istObjekt = (x) => !!x && typeof x === "object" && !Array.isArray(x);
+const hat = (o, k) => Object.prototype.hasOwnProperty.call(o, k);
+
+/** Zerlegt „personId|JJJJ-MM-TT“ mit echter Kalenderprüfung; null bei falscher Form. */
+export function einsatzortAmSchluessel(k) {
+  if (typeof k !== "string") return null;
+  const i = k.lastIndexOf("|");
+  if (i < 1 || i > EINSATZORT_AM_ID_MAX) return null;
+  const pid = k.slice(0, i);
+  const tag = k.slice(i + 1);
+  return datumGueltig(tag) ? { pid, tag } : null;
+}
+
 /**
- * Der Referenzort für ein Stempelereignis: der Standort der Einheit am Tag,
- * bei einer Dienstart mit ortModus „einsatzort" deren Einsatzort. Bei
- * „aussendienst" gibt es keinen (null). Ist das Ziel eines Einsatzorts nicht
- * auffindbar, gibt es ebenfalls keinen — nie einen Rückfall auf den Standort,
- * der aus „irgendwo beim Kunden" ein falsches „außerhalb" machte.
+ * Wirksame Tageszuordnung aus m.einsatzortAm für (Person, Datum, Dienstart).
+ * Liefert null, wenn keine Zuordnung greift (sauberer Fallback auf Dienstart) —
+ * oder ein Objekt `{ ortModus, einsatzortId, dienstId, quelle: "zuordnung" }`,
+ * bei beschädigtem Eintrag `{ ungueltig: true, ortModus: "einsatzort", einsatzortId: null, grund: "einsatzort_ungueltig", quelle: "zuordnung" }` (Fail-closed).
+ * @param {any} m
+ * @param {any} person
+ * @param {string} datum
+ * @param {string | null} [dienstId]
  */
-export function referenzOrt(m, person, datum, dienstart) {
+export function einsatzortAm(m, person, datum, dienstId = null) {
+  if (!istObjekt(m) || !istObjekt(m.einsatzortAm)) return null;
+  if (!person || person.id === undefined || person.id === null || typeof datum !== "string" || !datumGueltig(datum)) return null;
+  const key = `${person.id}|${datum}`;
+  if (!hat(m.einsatzortAm, key)) return null;
+  const e = m.einsatzortAm[key];
+  if (e === undefined) return null;
+  if (!istObjekt(e)) {
+    return { quelle: "zuordnung", ungueltig: true, ortModus: "einsatzort", einsatzortId: null, dienstId: null, grund: "einsatzort_ungueltig" };
+  }
+  /* Ist dienstId an der Zuordnung gesetzt, gilt sie nur für genau diesen Dienst — sonst sauberer Fallback. */
+  if (gesetzt(e.dienstId)) {
+    if (typeof e.dienstId !== "string" || !e.dienstId) {
+      return { quelle: "zuordnung", ungueltig: true, ortModus: "einsatzort", einsatzortId: null, dienstId: null, grund: "einsatzort_ungueltig" };
+    }
+    if (!dienstId || String(e.dienstId) !== String(dienstId)) return null;
+  }
+  if (!ORT_MODI.includes(e.ortModus)) {
+    return { quelle: "zuordnung", ungueltig: true, ortModus: "einsatzort", einsatzortId: null, dienstId: typeof e.dienstId === "string" ? e.dienstId : null, grund: "einsatzort_ungueltig" };
+  }
+  if (e.ortModus === "einsatzort") {
+    if (typeof e.einsatzortId !== "string" || !e.einsatzortId) {
+      return { quelle: "zuordnung", ungueltig: true, ortModus: "einsatzort", einsatzortId: null, dienstId: typeof e.dienstId === "string" ? e.dienstId : null, grund: "einsatzort_ungueltig" };
+    }
+    return { quelle: "zuordnung", ungueltig: false, ortModus: "einsatzort", einsatzortId: e.einsatzortId, dienstId: typeof e.dienstId === "string" ? e.dienstId : null, grund: null };
+  }
+  return { quelle: "zuordnung", ungueltig: false, ortModus: e.ortModus, einsatzortId: null, dienstId: typeof e.dienstId === "string" ? e.dienstId : null, grund: null };
+}
+
+/** Wie viele Einträge in m.einsatzortAm verweisen auf diesen Einsatzort? */
+export function einsatzortAmVerwendet(m, einsatzortId) {
+  if (!istObjekt(m) || !istObjekt(m.einsatzortAm) || typeof einsatzortId !== "string" || !einsatzortId) return 0;
+  let n = 0;
+  for (const e of Object.values(m.einsatzortAm)) {
+    if (istObjekt(e) && e.ortModus === "einsatzort" && e.einsatzortId === einsatzortId) n += 1;
+  }
+  return n;
+}
+
+/** Standort der Einheit einer Person an einem Tag — nie ein Rückfall auf standorte[0]. */
+function einheitsStandortAm(m, person, datum) {
   const orte = m && Array.isArray(m.standorte) ? m.standorte : [];
-  const modus = dienstOrtModus(dienstart);
-  if (modus === "aussendienst") return null;
-  if (modus === "einsatzort") return (Array.isArray(m && m.einsatzorte) ? m.einsatzorte : []).find((x) => x && typeof dienstart.einsatzortId === "string" && x.id === dienstart.einsatzortId) || null;
   const eid = einheitAm(person, datum);
   const einheit = (m && Array.isArray(m.einheiten) ? m.einheiten : []).find((x) => x && x.id === eid);
-  const st = einheit && orte.find((x) => x && x.id === einheit.standortId);
-  return st || null;
+  return (einheit && orte.find((x) => x && x.id === einheit.standortId)) || null;
+}
+
+/** Interne Auflösung mit Priorität: einsatzortAm → Dienstart → Standort der Einheit. */
+function referenzAufloesen(m, person, datum, dienstart) {
+  const dId = dienstart && dienstart.id !== undefined && dienstart.id !== null ? String(dienstart.id) : null;
+  const zuordnung = einsatzortAm(m, person, datum, dId);
+  if (zuordnung) {
+    if (zuordnung.ungueltig) {
+      return { quelle: "zuordnung", ortModus: "einsatzort", st: null, einsatzortId: zuordnung.einsatzortId, grund: zuordnung.grund || "einsatzort_ungueltig" };
+    }
+    if (zuordnung.ortModus === "aussendienst") {
+      return { quelle: "zuordnung", ortModus: "aussendienst", st: null, einsatzortId: null, grund: null };
+    }
+    if (zuordnung.ortModus === "einsatzort") {
+      const st = (Array.isArray(m && m.einsatzorte) ? m.einsatzorte : []).find((x) => x && x.id === zuordnung.einsatzortId) || null;
+      return { quelle: "zuordnung", ortModus: "einsatzort", st, einsatzortId: zuordnung.einsatzortId, grund: st ? null : "kein_referenzort" };
+    }
+    return { quelle: "zuordnung", ortModus: "standort", st: einheitsStandortAm(m, person, datum), einsatzortId: null, grund: null };
+  }
+  const modus = dienstOrtModus(dienstart);
+  if (modus === "aussendienst") return { quelle: "dienstart", ortModus: "aussendienst", st: null, einsatzortId: null, grund: null };
+  if (modus === "einsatzort") {
+    const eoId = dienstart && typeof dienstart.einsatzortId === "string" ? dienstart.einsatzortId : null;
+    const st = (Array.isArray(m && m.einsatzorte) ? m.einsatzorte : []).find((x) => x && eoId && x.id === eoId) || null;
+    return { quelle: "dienstart", ortModus: "einsatzort", st, einsatzortId: eoId, grund: null };
+  }
+  return { quelle: "dienstart", ortModus: "standort", st: einheitsStandortAm(m, person, datum), einsatzortId: null, grund: null };
+}
+
+/**
+ * Der Referenzort für ein Stempelereignis: zuerst eine Tageszuordnung in
+ * m.einsatzortAm, sonst der Ort der Dienstart (ortModus „einsatzort“ oder
+ * „aussendienst“), sonst der Standort der Einheit am Tag. Ist das Ziel eines
+ * Einsatzorts nicht auffindbar oder eine Zuordnung ungültig, gibt es keinen
+ * (null) — nie einen Rückfall auf den Standort oder die Dienstart.
+ */
+export function referenzOrt(m, person, datum, dienstart) {
+  return referenzAufloesen(m, person, datum, dienstart).st || null;
 }
 
 /* Gründe, die das Gerät für eine fehlende Position nennen darf (B1, B4): Die Freigabe wurde verweigert,
@@ -272,12 +380,14 @@ export function geoUrteil({ m, person, datum, messung, dienstId }) {
   const modus = geoModus(m);
   const da = dienstId === undefined ? dienstartAm(m, person, datum)
     : (Array.isArray(m && m.dienstarten) ? m.dienstarten : []).find((x) => x && x.id === dienstId) || null;
-  const ortModus = dienstOrtModus(da);
-  const st = referenzOrt(m, person, datum, da);
-  const referenz = ortModus === "aussendienst" ? { art: "aussendienst", id: null, name: "Außendienst" }
+  const aufl = referenzAufloesen(m, person, datum, da);
+  const ortModus = aufl.ortModus;
+  const st = aufl.st;
+  const quelleZusatz = aufl.quelle === "zuordnung" ? { quelle: "zuordnung" } : {};
+  const referenz = ortModus === "aussendienst" ? { art: "aussendienst", id: null, name: "Außendienst", ...quelleZusatz }
     : ortModus === "einsatzort"
-      ? { art: "einsatzort", id: st ? st.id : (da && typeof da.einsatzortId === "string" ? da.einsatzortId : null), name: st ? st.name || null : null }
-      : st ? { art: "standort", id: st.id, name: st.name || null } : null;
+      ? { art: "einsatzort", id: st ? st.id : aufl.einsatzortId, name: st ? st.name || null : null, ...quelleZusatz }
+      : st ? { art: "standort", id: st.id, name: st.name || null, ...quelleZusatz } : null;
   const klar = (grund) => grund !== "pruefung_aus" && grund !== "aussendienst";
   const nicht = (grund, extra = {}) => ({
     geo: { status: NICHT_BEWERTBAR, grund, entfernungGerundet: null, abstandsklasse: null, genauigkeitM: null,
@@ -299,6 +409,7 @@ export function geoUrteil({ m, person, datum, messung, dienstId }) {
   if (!genauigkeitGueltig(a)) return nicht("ungueltige_genauigkeit");
   const genauigkeitM = Math.round(a);
   const genauigkeitWarnung = a > GENAUIGKEIT_WARNUNG;
+  if (aufl.grund) return nicht(aufl.grund, { genauigkeitM, genauigkeitWarnung });
   if (!st) return nicht("kein_referenzort", { genauigkeitM, genauigkeitWarnung });
   /* Ein inaktiver Einsatzort gilt nicht — und fällt nie auf den Standort zurück (B10). */
   if (ortModus === "einsatzort" && st.aktiv === false) return nicht("einsatzort_ungueltig", { genauigkeitM, genauigkeitWarnung });
@@ -367,4 +478,120 @@ export function bestandDienstartOrtFehler(altBestand, neuBestand) {
     if (grund) return grund;
   }
   return null;
+}
+
+const gleichZuordnung = (a, b) => {
+  if (!istObjekt(a) || !istObjekt(b)) return Object.is(a, b);
+  return Object.is(a.ortModus, b.ortModus) && Object.is(a.einsatzortId, b.einsatzortId) && Object.is(a.dienstId, b.dienstId)
+    && Object.keys(a).every((k) => EINSATZORT_AM_FELDER.includes(k)) && Object.keys(b).every((k) => EINSATZORT_AM_FELDER.includes(k));
+};
+
+/**
+ * Grund, warum eine neue oder geänderte Tageszuordnung in m.einsatzortAm
+ * ungültig ist — oder null (Fail-closed gegen unbekannte Felder inkl. Roh-
+ * koordinaten/Radius, falsche Kalenderdaten, unbekannte Person/Dienstart/
+ * Einsatzort, neu zugewiesene inaktive Einsatzorte sowie Löschen noch
+ * referenzierter Einsatzorte).
+ * @param {any} altM
+ * @param {any} neuM
+ */
+export function einsatzortAmFehler(altM, neuM) {
+  if (!istObjekt(neuM) || neuM.einsatzortAm === undefined) return null;
+  const neu = neuM.einsatzortAm;
+  const altRoh = istObjekt(altM) ? altM.einsatzortAm : undefined;
+  if (!istObjekt(neu)) {
+    if (Object.is(altRoh, neu)) return null;
+    return "Einsatzort-Zuordnungen: erwartet wird ein Objekt { \"Person|JJJJ-MM-TT\": { ortModus, einsatzortId } }.";
+  }
+  const schluessel = Object.keys(neu);
+  if (schluessel.length > EINSATZORT_AM_MAX_EINTRAG) {
+    return `Einsatzort-Zuordnungen: höchstens ${EINSATZORT_AM_MAX_EINTRAG} Einträge.`;
+  }
+  const alt = istObjekt(altRoh) ? altRoh : {};
+  const personen = new Set((Array.isArray(neuM.personen) ? neuM.personen : []).filter(istObjekt).map((p) => String(p.id)));
+  const dienstarten = new Set((Array.isArray(neuM.dienstarten) ? neuM.dienstarten : []).filter(istObjekt).map((d) => String(d.id)));
+  const orte = new Map((Array.isArray(neuM.einsatzorte) ? neuM.einsatzorte : []).filter(istObjekt).map((o) => [String(o.id), o]));
+  const orteAlt = new Set((istObjekt(altM) && Array.isArray(altM.einsatzorte) ? altM.einsatzorte : []).filter(istObjekt).map((o) => String(o.id)));
+
+  for (const k of schluessel) {
+    const eintrag = neu[k];
+    const vorher = hat(alt, k) ? alt[k] : undefined;
+    const unveraendert = vorher !== undefined && gleichZuordnung(vorher, eintrag);
+    if (unveraendert) {
+      if (istObjekt(eintrag) && eintrag.ortModus === "einsatzort" && typeof eintrag.einsatzortId === "string"
+        && orteAlt.has(eintrag.einsatzortId) && !orte.has(eintrag.einsatzortId)) {
+        const s = einsatzortAmSchluessel(k);
+        return `Einsatzort-Zuordnung${s ? ` (${s.tag})` : ""}: Der gewählte Einsatzort wird noch verwendet und lässt sich nicht entfernen.`;
+      }
+      continue;
+    }
+    const s = einsatzortAmSchluessel(k);
+    if (!s) return "Einsatzort-Zuordnungen: Schlüssel haben die Form „Person|JJJJ-MM-TT“ mit gültigem Datum.";
+    if (!personen.has(s.pid)) return `Einsatzort-Zuordnung (${s.tag}): Die Person gehört nicht zum Betrieb.`;
+    if (!istObjekt(eintrag)) return `Einsatzort-Zuordnung (${s.tag}): Erwartet wird ein Objekt mit ortModus.`;
+    for (const feld of Object.keys(eintrag)) {
+      if (!EINSATZORT_AM_FELDER.includes(feld)) {
+        return `Einsatzort-Zuordnung (${s.tag}): Unzulässiges Feld „${feld}“.`;
+      }
+    }
+    if (!ORT_MODI.includes(eintrag.ortModus)) {
+      return `Einsatzort-Zuordnung (${s.tag}): Der Ortsmodus muss „standort", „einsatzort" oder „aussendienst" sein.`;
+    }
+    if (eintrag.ortModus === "einsatzort") {
+      if (typeof eintrag.einsatzortId !== "string" || !eintrag.einsatzortId || !orte.has(eintrag.einsatzortId)) {
+        return `Einsatzort-Zuordnung (${s.tag}): Für einen Einsatzort muss ein vorhandener Ort gewählt sein.`;
+      }
+      const ziel = orte.get(eintrag.einsatzortId);
+      const zielGeaendert = !istObjekt(vorher) || !Object.is(vorher.ortModus, eintrag.ortModus) || !Object.is(vorher.einsatzortId, eintrag.einsatzortId);
+      if (zielGeaendert && ziel && ziel.aktiv === false) {
+        return `Einsatzort-Zuordnung (${s.tag}): Der gewählte Einsatzort ist inaktiv.`;
+      }
+    } else if (gesetzt(eintrag.einsatzortId)) {
+      return `Einsatzort-Zuordnung (${s.tag}): Eine Einsatzort-Kennung ist nur beim Modus „einsatzort" zulässig.`;
+    }
+    if (gesetzt(eintrag.dienstId) && (typeof eintrag.dienstId !== "string" || !eintrag.dienstId || !dienstarten.has(eintrag.dienstId))) {
+      return `Einsatzort-Zuordnung (${s.tag}): Die angegebene Dienstart ist unbekannt.`;
+    }
+  }
+  return null;
+}
+
+/** Dasselbe über alle Betriebe eines Bestands. */
+export function bestandEinsatzortAmFehler(altBestand, neuBestand) {
+  const alt = new Map((altBestand && Array.isArray(altBestand.mandanten) ? altBestand.mandanten : [])
+    .filter(istObjekt).map((m) => [String(m.id), m]));
+  for (const m of neuBestand && Array.isArray(neuBestand.mandanten) ? neuBestand.mandanten : []) {
+    if (!istObjekt(m)) continue;
+    const grund = einsatzortAmFehler(alt.get(String(m.id)) || {}, m);
+    if (grund) return grund;
+  }
+  return null;
+}
+
+/**
+ * Fehlt m.einsatzortAm in einer Übermittlung ganz oder ist es null, bleibt der
+ * gespeicherte Stand (kein stilles Löschen durch ältere Clients).
+ * Bei `nurBekannte: true` (Wiederherstellen): nur Einträge zu bekannten
+ * Personen und (bei ortModus „einsatzort“) vorhandenen Einsatzorten.
+ * @param {any} bestand
+ * @param {any} vorher
+ * @param {{ nurBekannte?: boolean }} [o]
+ */
+export function einsatzortAmAngleichen(bestand, vorher, { nurBekannte = false } = {}) {
+  const alt = new Map((Array.isArray(vorher && vorher.mandanten) ? vorher.mandanten : []).filter(istObjekt).map((m) => [String(m.id), m]));
+  for (const m of Array.isArray(bestand && bestand.mandanten) ? bestand.mandanten : []) {
+    if (!istObjekt(m) || m.einsatzortAm !== undefined) continue;
+    const a = alt.get(String(m.id));
+    if (!a || !hat(a, "einsatzortAm")) { delete m.einsatzortAm; continue; }
+    if (!nurBekannte || !istObjekt(a.einsatzortAm)) { m.einsatzortAm = a.einsatzortAm; continue; }
+    const personen = new Set((Array.isArray(m.personen) ? m.personen : []).filter(istObjekt).map((p) => String(p.id)));
+    const orte = new Set((Array.isArray(m.einsatzorte) ? m.einsatzorte : []).filter(istObjekt).map((o) => String(o.id)));
+    m.einsatzortAm = Object.fromEntries(Object.entries(a.einsatzortAm).filter(([k, e]) => {
+      const s = einsatzortAmSchluessel(k);
+      if (!s || !personen.has(s.pid) || !istObjekt(e) || !ORT_MODI.includes(e.ortModus)) return false;
+      if (e.ortModus === "einsatzort") return typeof e.einsatzortId === "string" && orte.has(e.einsatzortId);
+      return true;
+    }));
+  }
+  return bestand;
 }

@@ -1,7 +1,7 @@
 /* WP-39: Aktionen aus dem Aktionsobjekt `akt` in src/App.jsx (AppInnen), Text unveraendert.
    Der Kontext k kommt aus AppInnen (useMemo von akt) und traegt dieselben Werte wie vorher der Abschluss. */
 import { uid } from "../../lib/format.js";
-import { RADIUS_VORGABE, EINSATZORT_RADIUS_VORGABE } from "../../../server/lib/geo.mjs";
+import { RADIUS_VORGABE, EINSATZORT_RADIUS_VORGABE, einsatzortAmVerwendet } from "../../../server/lib/geo.mjs";
 import { waehltEinheit, eigeneEinheitVon, uebergabeAm, besetzung, uebergabenVon, tabelleCSV, vollExport, lohnWarnung, planAnteilHinweis, lohnZwischenstandHinweis, monatUnvollendet, ungepruefteIstZeiten, lohnBegleitdatei, UNGEPRUEFT_RUECKFRAGE, datevCSV, datevSaetze, lohnexportStand, EXPORT_STAND, lohnausgabeDateiname, lohnausgabeText, importGegenBestand, importOrgAufloesen, betriebMitKonten } from "../../lib/fachlogik.js";
 import { einheitAm } from "../../../server/lib/fachpruefung.mjs";
 import { lade } from "../../lib/download.js";
@@ -147,8 +147,25 @@ export function aktionenStammdaten(k) {
       loescheEinsatzort: (id) => mUpd((m) => {
         const n = (m.dienstarten || []).filter((d) => d.ortModus === "einsatzort" && d.einsatzortId === id).length;
         if (n) { melde(`Der Einsatzort wird noch von ${n} Dienstart(en) verwendet.`); return m; }
+        const t = einsatzortAmVerwendet(m, id);
+        if (t) { melde(`Der Einsatzort wird noch in ${t} Tageszuordnung(en) verwendet.`); return m; }
         return { ...m, einsatzorte: (m.einsatzorte || []).filter((o) => o.id !== id) };
       }, "Einsatzort gelöscht"),
+      /* Tageszuordnung eines Einsatzorts (Geo P2, ISSUE:12): null entfernt den Eintrag (Fallback auf Dienstart). */
+      setzeEinsatzortAm: (personId, datum, eintrag) => mUpd((m) => {
+        const key = `${personId}|${datum}`;
+        const next = { ...(m.einsatzortAm && typeof m.einsatzortAm === "object" && !Array.isArray(m.einsatzortAm) ? m.einsatzortAm : {}) };
+        if (!eintrag) {
+          delete next[key];
+          return { ...m, einsatzortAm: next };
+        }
+        next[key] = {
+          ortModus: eintrag.ortModus,
+          ...(eintrag.ortModus === "einsatzort" ? { einsatzortId: eintrag.einsatzortId } : {}),
+          ...(eintrag.dienstId ? { dienstId: eintrag.dienstId } : {}),
+        };
+        return { ...m, einsatzortAm: next };
+      }, "Einsatzort für den Tag aktualisiert"),
       /* Planfreigabe als Pflicht (WP-23): nur org.edit und plan.publish (Leitung); wann und von wem, setzt der Server. */
       setzePlanFreigabePflicht: (an) => mUpd((m) => ({ ...m,
         einstellungen: { ...(m.einstellungen || {}), planFreigabePflicht: !!an } }),

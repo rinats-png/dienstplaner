@@ -193,7 +193,7 @@ export function ohneStandort(e) {
     abgeschlossener Monate (WP-16, Review H1); entwurfAbweichungen: Entwurfszellen des Entwurfsmodells
     (WP-23 Option C, P18-3b, Review W6b I-4) — keine Entwurfsangabe über eine Person ohne Löschfrist; einsatzbereiche: Tageszuordnung
     zum Einsatzbereich (E-15), personenbezogen wie abweichungen. */
-export const PLAN_FELDER = Object.freeze(["abweichungen", "erfassung", "einstempeln", "istEingefroren", "entwurfAbweichungen", "einsatzbereiche"]);
+export const PLAN_FELDER = Object.freeze(["abweichungen", "erfassung", "einstempeln", "istEingefroren", "entwurfAbweichungen", "einsatzbereiche", "einsatzortAm"]);
 /** Monatsfelder des Entwurfsmodells (WP-23 Option C, P18-6): Schlüssel JJJJ-MM; Version samt Verlauf (mit `von`) und Entwurf
     gehen mit der Plandatenfrist, wenn der ganze Monat aus der Frist ist. Späte Felder wie unten. */
 export const MONATS_PLAN_FELDER = Object.freeze(["veroeffentlichung", "entwuerfe"]);
@@ -204,7 +204,7 @@ const monatsEnde = (k) => {
   return new Date(Date.UTC(j, mo, 0)).toISOString().slice(0, 10);
 };
 /** Späte Felder: fehlt das Feld im Betrieb, entsteht weder ein Schlüssel im Betrieb noch eine Zeile im Bericht. */
-const PLAN_FELDER_SPAET = new Set(["istEingefroren", "entwurfAbweichungen", "einsatzbereiche"]);
+const PLAN_FELDER_SPAET = new Set(["istEingefroren", "entwurfAbweichungen", "einsatzbereiche", "einsatzortAm"]);
 
 /** Der Tagesanteil aus einem Schlüssel "personId|JJJJ-MM-TT". */
 export const tagVon = (schluessel) => {
@@ -615,7 +615,7 @@ export function vorschau(m, heuteIso, { module = BRANCHENMODULE, regeln = {}, ge
   /* istEingefroren (WP-16, Review H1): das eingefrorene Ist abgeschlossener Monate — Zeitdaten wie die Erfassung. */
   for (const feld of PLAN_FELDER) {
     /* Der Bericht zählt istEingefroren wie bisher immer; Entwurfszellen nur, wenn der Betrieb das Feld trägt (Bericht wie heute). */
-    if ((feld === "entwurfAbweichungen" || feld === "einsatzbereiche") && !(feld in m)) continue;
+    if ((feld === "entwurfAbweichungen" || feld === "einsatzbereiche" || feld === "einsatzortAm") && !(feld in m)) continue;
     const inhalt = m[feld];
     let n = 0;
     if (inhalt && typeof inhalt === "object") {
