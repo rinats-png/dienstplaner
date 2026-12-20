@@ -56,8 +56,8 @@ export function Mandantenrechner({ db }) {
           </div>
           <div style={{ fontSize: 12.5, color: C.dimmer, marginTop: 10, lineHeight: 1.5 }}>
             {zahl(stufe.planerInklusive)} {stufe.planerInklusive === 1 ? "Planer-Zugang" : "Planer-Zugänge"} und
-            {" "}{zahl(stufe.standorteInklusive)} Standort{stufe.standorteInklusive === 1 ? "" : "e"} beliebiger
-            Größe sind enthalten.
+            {" "}{zahl(stufe.standorteInklusive)} Standort{stufe.standorteInklusive === 1 ? "" : "e"} sind enthalten
+            (Basis bis 100 MA, Business bis 200 MA / max. 100 je Standort bei 2 Standorten, Enterprise bis 500 MA).
           </div>
         </div>
         <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit,minmax(210px,1fr))", gap: 26 }}>
