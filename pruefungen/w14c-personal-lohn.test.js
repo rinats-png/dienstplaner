@@ -301,6 +301,42 @@ describe("W14-C 3: Qualifikationen, Nachweise, Kompetenzen, Einarbeitung (R-02)"
     br.speichereKompetenz({ id: "k1", name: "Beatmung", art: "taetigkeit" });
     expect(() => br.setzeKompetenz("p1", "k1", true)).not.toThrow();
     expect(ctx.get().personen.find((p) => p.id === "p1").kompetenzNachweise).toHaveLength(1);
+    expect("befaehigtePerson" in ctx.get().kompetenzen[0]).toBe(false);
+  });
+
+  it("FB3-01: speichereKompetenz erhält, validiert und entfernt befaehigtePerson (§ 2 Abs. 6 BetrSichV)", () => {
+    const m = basisBetrieb({ kompetenzen: [] });
+    const ctx = machCtx(m, "leitung", "p1");
+    const br = aktionenBranchen(ctx.k);
+
+    // Anlegen mit befaehigtePerson: true
+    br.speichereKompetenz({ id: "km1", name: "Prüfung Kran", art: "geraet", betriebsmittelId: "bm1", befaehigtePerson: true, wiederholungMonate: 12 });
+    expect(ctx.get().kompetenzen[0].befaehigtePerson).toBe(true);
+
+    // Bearbeiten mit befaehigtePerson: true (wie UI-Dialog)
+    br.speichereKompetenz({ ...ctx.get().kompetenzen[0], name: "Prüfung Kran Halle 2" });
+    expect(ctx.get().kompetenzen[0]).toMatchObject({ id: "km1", name: "Prüfung Kran Halle 2", befaehigtePerson: true });
+
+    // Bearbeiten ohne Feld im Payload erhält bisherigen Wert
+    br.speichereKompetenz({ id: "km1", name: "Prüfung Kran Halle 3", art: "geraet", betriebsmittelId: "bm1", wiederholungMonate: 12 });
+    expect(ctx.get().kompetenzen[0].befaehigtePerson).toBe(true);
+
+    // Ungültiger Typ wird abgewiesen und überschreibt bestehenden Wert nicht
+    br.speichereKompetenz({ id: "km1", name: "Prüfung Kran", art: "geraet", betriebsmittelId: "bm1", befaehigtePerson: "ja" });
+    expect(ctx.get().kompetenzen[0].befaehigtePerson).toBe(true);
+    expect(ctx.meldungen.at(-1)).toMatch(/befähigte Person/);
+
+    // Explizites Zurücksetzen auf false bleibt als boolean false erhalten
+    br.speichereKompetenz({ id: "km1", name: "Bedienung Kran", art: "geraet", betriebsmittelId: "bm1", befaehigtePerson: false });
+    expect(ctx.get().kompetenzen[0].befaehigtePerson).toBe(false);
+
+    // Explizites Entfernen (null) löscht den Schlüssel vollständig statt null zu speichern
+    br.speichereKompetenz({ id: "km1", name: "Gerät allgemein", art: "geraet", betriebsmittelId: "bm1", befaehigtePerson: null });
+    expect("befaehigtePerson" in ctx.get().kompetenzen[0]).toBe(false);
+
+    // Normale Kompetenz ohne Feld bekommt keinen befaehigtePerson-Schlüssel (altmodul-schreiben.js)
+    br.speichereKompetenz({ id: "kn1", name: "Einweisung", art: "taetigkeit" });
+    expect("befaehigtePerson" in ctx.get().kompetenzen.find((x) => x.id === "kn1")).toBe(false);
   });
 
   it("R-02: Qualifikationskatalog bleibt serverseitig org.edit (Planung wird abgewiesen)", () => {
