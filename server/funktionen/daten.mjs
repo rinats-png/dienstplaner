@@ -174,7 +174,7 @@ import { vomStempel } from "../lib/pruefstand.mjs";
 import { bereichsprotokollArchivieren, bereichsprotokollArchivierbar, ARCHIV_ENTFERNEN_FREIGEGEBEN, ARCHIV_ENTFERNEN_GESPERRT,
   bereichsArchivBeantragen, bereichsArchivBestaetigen, bereichsArchivZurueckziehen, ARCHIV_VIER_AUGEN_PFLICHT } from "../lib/modul-bereichsplan.mjs";
 import { planerAktion, planerAktionErlaubt, rueckgaengigListeAusgeben } from "../lib/planer-aktion.mjs";
-import { planerAutoStatusAbrufen, planerAutoAusloesen } from "../lib/planer-auto.mjs";
+import { planerAutoStatusAbrufen, planerAutoAusloesen, planerAutoNachSpeichern } from "../lib/planer-auto.mjs";
 import { probelaufAusgeben, hinweiseAusgeben } from "../lib/auswertung-aktion.mjs";
 import { ENTWURFSMODELL_AN } from "../lib/entwurfsmodell.mjs";
 import { veroeffentlichenAktion } from "../lib/plan-veroeffentlichen.mjs";
@@ -3852,6 +3852,22 @@ async function behandeln(req, context, ctx) {
           for (const z of paketAenderungen(jetzt ? jetzt.bestand : null, zuSchreiben))
             await protokoll("schreiben", ks, "paket", z, wer);
         } catch { /* egal */ }
+      }
+      /* P0-A: Nach abgeschlossenem Speichern geänderte/neu freigeschaltete Horizonte persistent vormerken
+         (striktes Opt-in `planerModus === "automatisch"`; ohne Opt-in 0 Schreibzugriffe). */
+      try {
+        const autoMandantId = s.rolle === "betreiber" ? null : (eigenerMandant(zuSchreiben, s)?.id ?? null);
+        if (s.rolle === "betreiber" || autoMandantId !== null) {
+          await planerAutoNachSpeichern(store, {
+            raum: s.bestand,
+            vorherBestand: jetzt ? jetzt.bestand : null,
+            nachherBestand: zuSchreiben,
+            mandantId: autoMandantId,
+            jetzt: new Date(),
+          });
+        }
+      } catch (e) {
+        await protokoll("fehler", ks, "planer-auto", String(e && e.message || e).slice(0, 200)).catch(() => {});
       }
       if (teilweg) return antwort(teilAntwort);
       if (loeschweg) ctx.loeschlaufAusgefuehrt = true;
