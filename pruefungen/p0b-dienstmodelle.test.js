@@ -302,4 +302,110 @@ describe("P0-B TEST B & API-Endpunkte (5×14 + 5 Reserve = 75 MA, 41 h/Woche)", 
       await rm(wurzel, { recursive: true, force: true });
     }
   });
+
+  it("FB5-11: hochgestufte Sitzung ohne 2FA unter Pflicht -> 401 + zweifaktor neu-anmelden + Sitzung beendet", async () => {
+    const { mkdtemp, rm } = await import("node:fs/promises");
+    const { tmpdir } = await import("node:os");
+    const path = await import("node:path");
+    const wurzel = await mkdtemp(path.join(tmpdir(), "centric-p0b-2fa-"));
+    const altDaten = process.env.CENTRIC_DATEN;
+    const altAblage = process.env.CENTRIC_ABLAGE;
+    const altPfeffer = process.env.CENTRIC_PFEFFER;
+    const altPflicht = process.env.CENTRIC_ROLLEN_ZWEIFAKTOR_PFLICHT;
+    try {
+      process.env.CENTRIC_DATEN = wurzel;
+      process.env.CENTRIC_ABLAGE = "dateien";
+      process.env.CENTRIC_PFEFFER = "pfeffer-nur-zum-pruefen-0123456789";
+      delete process.env.CENTRIC_ROLLEN_ZWEIFAKTOR_PFLICHT;
+      const { getStore } = await import("../server/lib/ablage.mjs");
+      const { bestandSchreiben, bestandLesen } = await import("../server/lib/bestand.mjs");
+      const { sitzungAnlegen } = await import("../server/lib/sitzungen.mjs");
+      const store = getStore({ name: "centric", consistency: "strong" });
+      const mEigen = testBMandant();
+      mEigen.personen.push({
+        id: "l-001", vorname: "Leitung", nachname: "Test", einheit: "g-1", rolle: "leitung",
+        wochenstunden: 40, imSchichtdienst: false, springer: false, quals: [], eintritt: "2024-01-01",
+      });
+      await bestandSchreiben(store, "p0b-2fa-raum", { version: 9, mandanten: [mEigen] }, { durch: "Pruefung" });
+
+      const req = (pfad, token, body) => new Request(`http://localhost:3000${pfad}`, {
+        method: "POST",
+        headers: {
+          host: "localhost:3000",
+          origin: "http://localhost:3000",
+          "content-type": "application/json",
+          authorization: `Bearer ${token}`,
+        },
+        body: JSON.stringify(body),
+      });
+      const eskaliert = () => sitzungAnlegen({
+        bestand: "p0b-2fa-raum", name: "MA->Leitung", rolle: "mitarbeiter", person: "l-001", betrieb: 0, mandantId: "m-test-b",
+      }, 3600 * 1000);
+      const mitFaktor = await sitzungAnlegen({
+        bestand: "p0b-2fa-raum", name: "Leitung 2FA", rolle: "leitung", person: "l-001", betrieb: 0, mandantId: "m-test-b", zweifaktor: true,
+      }, 3600 * 1000);
+
+      // Kontrolle ohne Pflicht: wirksame Rolle „leitung“ greift
+      const sKontrolle = await eskaliert();
+      const kRes = await dienstmodellBehandeln(req("/api/dienstmodell/vergleichen", sKontrolle.token, {
+        kandidatIds: ["bestand"], horizont: "monat",
+      }), { store, heute: "2026-12-20" });
+      expect(kRes.status).toBe(200);
+
+      // Mit Pflicht: alle 3 Wege weisen hochgestufte Sitzung ohne 2FA ab und beenden sie
+      process.env.CENTRIC_ROLLEN_ZWEIFAKTOR_PFLICHT = "1";
+      const ok2fa = await dienstmodellBehandeln(req("/api/dienstmodell/vergleichen", mitFaktor.token, {
+        kandidatIds: ["bestand"], horizont: "monat",
+      }), { store, heute: "2026-12-20" });
+      expect(ok2fa.status).toBe(200);
+
+      for (const pfad of [
+        "/api/dienstmodell/vergleichen",
+        "/api/dienstmodell/uebernehmen-vorschau",
+        "/api/dienstmodell/uebernehmen",
+      ]) {
+        const sOhne = await eskaliert();
+        const r = await dienstmodellBehandeln(req(pfad, sOhne.token, {
+          modellId: "fuenf-schicht", abDatum: "2026-12-21", horizont: "monat", checklisteBestaetigt: true,
+        }), { store, heute: "2026-12-20" });
+        expect(r.status, pfad).toBe(401);
+        expect((await r.json()).zweifaktor, pfad).toBe("neu-anmelden");
+        delete process.env.CENTRIC_ROLLEN_ZWEIFAKTOR_PFLICHT;
+        const danach = await dienstmodellBehandeln(req(pfad, sOhne.token, {}), { store, heute: "2026-12-20" });
+        expect(danach.status, `${pfad} danach`).toBe(401);
+        process.env.CENTRIC_ROLLEN_ZWEIFAKTOR_PFLICHT = "1";
+      }
+
+      const nach = await bestandLesen(store, "p0b-2fa-raum");
+      expect(nach.bestand.mandanten[0].schichtmodelle).toEqual([]);
+
+      // Prüfung auch innerhalb der Raumsperre (rolleG nach erneutem Lesen)
+      delete process.env.CENTRIC_ROLLEN_ZWEIFAKTOR_PFLICHT;
+      let leseNr = 0;
+      let geschrieben = false;
+      const rG = await dienstmodellBehandeln(mkReq("/api/dienstmodell/uebernehmen", {
+        modellId: "fuenf-schicht", abDatum: "2026-12-21", horizont: "monat",
+      }), {
+        heute: "2026-12-20",
+        store: {},
+        sitzungLesenFn: async () => ({ rolle: "leitung", mandantId: "m-test-b", raum: "r-2fa", name: "Leitung" }),
+        bestandLesenFn: async () => {
+          leseNr += 1;
+          if (leseNr === 2) process.env.CENTRIC_ROLLEN_ZWEIFAKTOR_PFLICHT = "1";
+          return { version: 1, stand: 1, mandanten: [mEigen] };
+        },
+        bestandSchreibenFn: async () => { geschrieben = true; },
+      });
+      expect(leseNr).toBe(2);
+      expect(rG.status).toBe(401);
+      expect((await rG.json()).zweifaktor).toBe("neu-anmelden");
+      expect(geschrieben).toBe(false);
+    } finally {
+      if (altPflicht === undefined) delete process.env.CENTRIC_ROLLEN_ZWEIFAKTOR_PFLICHT; else process.env.CENTRIC_ROLLEN_ZWEIFAKTOR_PFLICHT = altPflicht;
+      if (altDaten === undefined) delete process.env.CENTRIC_DATEN; else process.env.CENTRIC_DATEN = altDaten;
+      if (altAblage === undefined) delete process.env.CENTRIC_ABLAGE; else process.env.CENTRIC_ABLAGE = altAblage;
+      if (altPfeffer === undefined) delete process.env.CENTRIC_PFEFFER; else process.env.CENTRIC_PFEFFER = altPfeffer;
+      await rm(wurzel, { recursive: true, force: true });
+    }
+  });
 });
