@@ -42,7 +42,7 @@ import { bestandLesenStreng, bestandSchreiben, unterRaumsperre } from "./bestand
 import { pruefeGestalt } from "./gestalt.mjs";
 import { betriebstag } from "./betriebszeit.mjs";
 import { randomBytes } from "node:crypto";
-import { hatAngebotsmarke, angeboteVerfallen } from "./einsatzangebot.mjs";
+import { hatAngebotsmarke, angeboteVerfallen, istSystemAngebot } from "./einsatzangebot.mjs";
 import { besetzung } from "./engine/plan.mjs";
 import { servermitteilung } from "./mitteilungen.mjs";
 
@@ -162,6 +162,23 @@ export async function absagenAktion({ store, sitzung, rumpf, jetzt }) {
       if (!erg.ok) return ab(nein("konflikt"));
     } catch {
       return ab(nein("schreiben-unklar"));
+    }
+    if (istSystemAngebot(a) && store && typeof store.setJSON === "function") {
+      try {
+        const kKey = `ausfallkette:${raum}:${m.id}:${a.ketteId}`;
+        const kette = typeof store.getJSON === "function" ? await store.getJSON(kKey) : null;
+        if (kette && typeof kette === "object" && !["BESETZT", "UEBERNOMMEN", "GELOEST_EXTERN", "ABGEBROCHEN"].includes(kette.status)) {
+          await store.setJSON(`ausfallwarte:${raum}:${m.id}:${a.ketteId}`, {
+            raum,
+            mandantId: String(m.id),
+            ketteId: a.ketteId,
+            faelligAt: am,
+            erwarteteVersion: Number.isInteger(kette.version) ? kette.version : 0,
+            grund: "ablehnung",
+            anfrageId: a.id,
+          });
+        }
+      } catch { /* Weiterleitungsauftrag wird beim nächsten Fristablauf spätestens nachgeholt */ }
     }
     return { status: 200, ausgang: "erfolg", spur: `Einsatz abgesagt · Rolle ${rolle} · erfolg`, daten: { ok: true, geschrieben: true } };
   });

@@ -896,3 +896,20 @@ gesendeten.
 | Änderungsprotokoll `aenderungen` für den Betriebsrat (Legal-Revision 2026-11-07): nur noch die Standardfelder, die jeder Schreibweg setzt (Person, Tag, von/nach, Zeit, Vorlauf, Regelstand); frühere VOLL-Ausgabe mit beliebigen Zusatzfeldern entfällt. Test: `pruefungen/art9-katalog.test.js` | erledigt, hier dokumentiert |
 | P2-12 Folgearbeit (Review #356 N2): Eine Krankmeldung per Speichern mit Tag ohne führende Nullen („2026-2-3") verwirft `krankAlsFaelle` (Form JJJJ-MM-TT) wie schon vorher still — 200, kein Fall. Das widerspricht dem Ziel „nie unbemerkt"; nicht geändert (Krankmeldungsweg RB-2/RB-3) | Folgearbeit |
 | Schichtverantwortung sieht im eigenen Bereich über `planungsregeln` bei Mutterschutz die Kombination (keine Nacht, Sonntag nur mit Freigabe, über 8 h nur nach Absprache) und bei Wiedereingliederung von/bis der Stundengrenze; Planungs-Freitext `ausschreibungen[].hinweis` geht an alle Rollen; Art.-17-Löschung und Raum-/Mandantenlöschung prüfen keinen BewachV-Fristtyp (`docs/legal/TECHNISCHE-FOLGEAUFGABEN.md` T-18 bis T-20) | Betreiberentscheidung |
+
+## 4. Automatisierte Ausfallkette (P0-C, § 6.9)
+
+Eng begrenztes, serverseitiges Automatisierungskonzept (`server/lib/ausfallkette.mjs`, `server/lib/ausfallkette-takt.mjs`). Bewusst außerhalb der Abschnitt-1-Tabelle geführt, damit die Zeilenprüfung (`pruefungen/rechtematrix-zeilen.test.js`) bis zur HTTP-Aktivierung unverändert bleibt.
+
+- **Aktivierung (strict Opt-in, fail-closed):** Master-Schalter `AUSFALLKETTE_AN = false` **und** Betriebs-Opt-in `m.einstellungen.ausfallkette.an === true` mit gültiger `freigabeRef`. Bestandskunden ohne explizite Freigabe sind nicht betroffen.
+- **System-Akteur (`system:ausfallkette`):** Eigene Herkunftsmarke `angebotTyp: "system"`, `angebotDienst: "ausfallkette"`, `angebotVon: "system:ausfallkette"`, `ketteId`, `freigabeRef` (`server/lib/einsatzangebot.mjs`). **Niemals** Wiederverwendung einer persönlichen Benutzersitzung.
+- **Datenschutz (§ 6.4):** Externe Push-/E-Mail-Hinweise tragen ausschließlich den neutralen Hinweis aus `server/lib/zustellregeln.mjs`. In-App-Anfragen nennen weder Namen/ID der ausgefallenen Person noch Abwesenheitsgrund, „krank“, Ranglistenposition oder Kandidatenzahl.
+
+| Vorgang / Datenklasse | MA | BR | SV | PL | LT | BT | `system:ausfallkette` | Einordnung |
+|---|---|---|---|---|---|---|---|---|
+| System-Einsatzangebot anlegen (`anfragen[]` mit `angebotTyp: "system"`, `ketteId`, `freigabeRef`) | – | – | – | – | – | – | ✓ (nur bei aktivem Opt-in + `freigabeRef`, nur direkt geeignete Kandidaten ohne Domino-Folge) | A (dunkel) |
+| Eigenes System-Angebot annehmen / ablehnen (`angebotZusagenInKette` / `angebotAbsagenInKette` / `absagenAktion`) | ✓ (nur eigenes offenes Angebot; keine Warnungs-Selbstbestätigung) | – | ✓ (nur eigenes) | ✓ (nur eigenes) | ✓ (nur eigenes) | – | – | A (dunkel) |
+| Kette steuern (`pause`, `fortsetzen`, `uebernehmen`, `abbrechen`, `notfall_oeffnen`) | – | – | ✓ (`plan.edit.unit`, kein Demo/Sicherung/Intelligence/Platzhalter) | ✓ (`plan.edit.all`) | ✓ (`plan.edit.all`) | – | – | A (dunkel) |
+| `ausfallkette:*`, `ausfallwarte:*`, `ausfallclaim:*`, `ausfallmeta:*:letzte-anfrage` | – | – | – | – | – | – | ✓ (restart-fester Worker via `setJSONWennNeu` + `unterRaumsperre`) | A (dunkel) |
+| Notfall-Parallelausschreibung (`notfall_parallel`) | – | – | nur wenn `m.einstellungen.ausfallkette.notfallParallel === true` | wie SV | wie SV | – | wie SV (trotzdem atomar einfach besetzt!) | A (dunkel) |
+| Warnungen bestätigen (`bestaetigung-noetig`) | – (wechselt zu `KONFLIKT_MANUELL`) | – | – | manuell in Planung | manuell in Planung | – | – (fail-closed) | A (dunkel) |

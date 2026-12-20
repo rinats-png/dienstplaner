@@ -679,9 +679,7 @@ export function ersatzVorschlaege(m, d, dienstId, ctx, opt) {
   }
 
   /* Einmal prüfen (WP-11): was ab „Achtung" wiegt, hindert; Hinweise (nicht bewertbar) stehen bei den Gründen.
-     Geprüft wird in stabiler Reihenfolge der Personenkennung, nicht der Eingabe: Ist das gemeinsame Budget (WP-I5) aufgebraucht,
-     trifft es immer dieselben Personen. */
-  const eingabe = new Map(m.personen.map((x, i) => [x, i]));   // gleichstarke Ergebnisse behalten die Reihenfolge der Eingabe
+     Geprüft und bei Gleichstand gereiht in stabiler Reihenfolge der Personenkennung (kein Array-Order-Bias, § 6.3). */
   /* Anheften (WP-I7 Teil 6): an einem angehefteten Tag (auch „frei“) schlägt die Suche die Person nicht vor — die Automatik (planeMonat,
      Planer) setzt dort nichts; unlesbare Karte: niemand (fail closed, anheften.mjs). Eine manuelle Änderung hebt die Anheftung auf (Server). */
   const anh = anheftungenLesen(m);
@@ -754,8 +752,26 @@ export function ersatzVorschlaege(m, d, dienstId, ctx, opt) {
     if (grenze) gruende.push(`Hinweis: ${grenze.text}`);
     out.push({ person: p, punkte: Math.round(punkte), gruende, hindernisse: g, moeglich: g.length === 0, ...(ruheGeteilt ? { ruheGeteilt: true } : {}) });
   }
-  out.sort((a, b2) => (a.moeglich !== b2.moeglich) ? (a.moeglich ? -1 : 1) : (b2.punkte - a.punkte) || (eingabe.get(a.person) - eingabe.get(b2.person)));
+  out.sort((a, b2) => (a.moeglich !== b2.moeglich) ? (a.moeglich ? -1 : 1)
+    : (b2.punkte - a.punkte) || (String(a.person.id) < String(b2.person.id) ? -1 : String(a.person.id) > String(b2.person.id) ? 1 : 0));
   return out;
+}
+
+/**
+ * Nicht-Domino-Folgeprüfung (P0-C § 6.2 & F3): liefert die Regelkennung, wenn die Übernahme von `da` am Tag `d`
+ * an späteren Tagen der Person oder in der Bilanz (Dienste in Folge, Nachtfolge, freie Sonntage, Ersatzruhe § 11 ArbZG)
+ * einen neuen Befund auslöst; sonst null. `stand`: der gedachte Stand OHNE die Übernahme. Fehler gelten fail-closed als Hindernis.
+ * @param {any} stand @param {any} p @param {string} d @param {any} da
+ * @returns {string | null}
+ */
+export function folgeHinderung(stand, p, d, da) {
+  try {
+    const f = folgeVorwaerts(stand, p, d, da, () => true);
+    if (f) return "folge";
+    /** @type {any} */
+    const z = planbefundeNeu(stand, p, d, da, () => true);
+    return z ? String(z.regel || "nichtPruefbar") : null;
+  } catch { return "nichtPruefbar"; }
 }
 
 /**
