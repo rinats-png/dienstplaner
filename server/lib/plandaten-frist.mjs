@@ -25,7 +25,7 @@ import { TAKT, haeppchenUhr } from "./nachgeben.mjs";
 /** Tagesfelder in Monatsscherben. */
 export const FRIST_SCHERBENFELDER = Object.freeze(["abweichungen", "entwurfAbweichungen"]);
 /** Tagesfelder im Kern. */
-export const FRIST_KERNFELDER = Object.freeze(["einsatzbereiche", "angeheftet"]);
+export const FRIST_KERNFELDER = Object.freeze(["einsatzbereiche", "angeheftet", "einsatzortAm"]);
 /** Monatsfelder (Schlüssel JJJJ-MM) im Kern. */
 export const FRIST_MONATSFELDER = Object.freeze(["veroeffentlichung", "entwuerfe"]);
 

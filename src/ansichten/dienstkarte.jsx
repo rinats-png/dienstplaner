@@ -1,7 +1,8 @@
 /* WP-39: aus src/App.jsx herausgeloest (Text unveraendert). */
 import { istUngeplant } from "../istdaten.js";
 import { heute } from "../lib/datum.js";
-import { Card, Rubrik } from "../ui/bausteine.jsx";
+import { Card, Rubrik, Pill } from "../ui/bausteine.jsx";
+import { einsatzortAnzeige } from "../stempelvorgang.js";
 import { UngeplantHinweis } from "../ansichten/ungeplanthinweis.jsx";
 import { C } from "../farben.js";
 import { NUM } from "../ui/thema.js";
@@ -40,6 +41,16 @@ export function DienstKarte({ sitz, akt, vorgang, meineDa, style, children }) {
           <div style={{ fontSize: 21, fontWeight: 600, marginTop: 5 }}>{meineDa.name}</div>
           <div style={{ fontSize: 14, color: C.dim, marginTop: 3, ...NUM }}>
             {zeitText(meineDa)}{ohneUhrzeit(meineDa) ? "" : ` · ${n1(dauer(meineDa))} h`}{meineDa.ort ? ` · ${meineDa.ort}` : ""}</div>
+          {(() => {
+            const ortInfo = sitz && sitz.person ? einsatzortAnzeige(sitz.mandant, sitz.person, heute(), meineDa) : null;
+            if (!ortInfo || (ortInfo.quelle !== "zuordnung" && ortInfo.art === "standort" && !ortInfo.ungueltig)) return null;
+            return (
+              <div style={{ marginTop: 8 }}>
+                <Pill size="sm" tone={ortInfo.ungueltig ? "warn" : ortInfo.quelle === "zuordnung" ? "accent" : undefined}>
+                  {ortInfo.ungueltig ? ortInfo.label : `${ortInfo.art === "aussendienst" ? "" : "Einsatzort: "}${ortInfo.label}${ortInfo.quelle === "zuordnung" ? " (heute)" : ""}`}
+                </Pill>
+              </div>);
+          })()}
         </div></>)}
       {vorgang && <><Stempeluhr sitz={sitz} akt={akt} vorgang={vorgang} /><StempelPuffer akt={akt} /></>}
       {children}

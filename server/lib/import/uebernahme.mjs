@@ -36,7 +36,7 @@ import { planFristZaehler } from "../plandaten-frist.mjs";
 import { bestandFuerRolle, zusammenfuehren, eigenerMandant, fachpruefungOffen } from "../rechte.mjs";
 import { fachpruefungUebermittlungAsync } from "../schutzdurchsetzung.mjs";
 import { pruefeGestalt, personenAngleichen, uebergabenAngleichen } from "../gestalt.mjs";
-import { bestandStandorteFehler, bestandDienstartOrtFehler } from "../geo.mjs";
+import { bestandStandorteFehler, bestandDienstartOrtFehler, bestandEinsatzortAmFehler } from "../geo.mjs";
 import { austrittProtokollZeilen } from "../austritt.mjs";
 import { analysieren, planen, anwenden } from "./personen.mjs";
 
@@ -174,7 +174,7 @@ export function uebernehmen({ store: storeRoh, sitzung, vorgang, bestaetigung, m
       await protokolliere("abgewiesen", "Änderung außerhalb des Plans");
       return nein(500, "INTERNE_PRUEFUNG", "Die Übernahme wurde aus Sicherheitsgründen nicht ausgeführt. Es wurde nichts geändert.");
     }
-    if (bestandStandorteFehler(jetzt.bestand, zuSchreiben) || bestandDienstartOrtFehler(jetzt.bestand, zuSchreiben))
+    if (bestandStandorteFehler(jetzt.bestand, zuSchreiben) || bestandDienstartOrtFehler(jetzt.bestand, zuSchreiben) || bestandEinsatzortAmFehler(jetzt.bestand, zuSchreiben))
       return nein(422, "STANDORT_UNGUELTIG", "Eine Standortangabe ist ungültig. Es wurde nichts geändert.");
     /* E-3: betriebliche Arbeitszeitgrenzen (unverändert blockiert nie; die Übernahme ändert sie nicht). */
     if (bestandGrenzenFehler(jetzt.bestand, zuSchreiben)) return nein(422, GRENZE_UNGUELTIG_CODE, "Eine betriebliche Grenze ist ohne gültige Grundlage oder über dem Gesetz. Es wurde nichts geändert.");

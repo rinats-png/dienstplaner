@@ -1990,6 +1990,31 @@ function ortAngabenZusammen(altM, neuM, sitzung) {
     aus.einsatzorteGeaendertAm = altM.einsatzorteGeaendertAm;
     if (hat(altM, "einsatzorteGeaendertVon")) aus.einsatzorteGeaendertVon = altM.einsatzorteGeaendertVon;
   }
+  /* Tageszuordnungen (Geo P2, ISSUE:12): Wann/Wer je neuem oder geändertem Eintrag vom Server. */
+  if (neuM.einsatzortAm && typeof neuM.einsatzortAm === "object" && !Array.isArray(neuM.einsatzortAm)) {
+    const altEa = altM && altM.einsatzortAm && typeof altM.einsatzortAm === "object" && !Array.isArray(altM.einsatzortAm)
+      ? altM.einsatzortAm : {};
+    const neuEa = {};
+    for (const [k, e] of Object.entries(neuM.einsatzortAm)) {
+      if (!e || typeof e !== "object" || Array.isArray(e)) { neuEa[k] = e; continue; }
+      const kopie = { ...e };
+      delete kopie.geaendertAm; delete kopie.geaendertVon;
+      const v = hat(altEa, k) && altEa[k] && typeof altEa[k] === "object" && !Array.isArray(altEa[k]) ? altEa[k] : null;
+      const geaendert = !v
+        || !Object.is(v.ortModus, e.ortModus)
+        || !Object.is(v.einsatzortId, e.einsatzortId)
+        || !Object.is(v.dienstId, e.dienstId);
+      if (geaendert) {
+        kopie.geaendertAm = jetzt;
+        kopie.geaendertVon = wer;
+      } else {
+        if (hat(v, "geaendertAm")) kopie.geaendertAm = v.geaendertAm;
+        if (hat(v, "geaendertVon")) kopie.geaendertVon = v.geaendertVon;
+      }
+      neuEa[k] = kopie;
+    }
+    aus.einsatzortAm = neuEa;
+  }
   return aus;
 }
 
@@ -2567,8 +2592,8 @@ export function abgeleiteteEntfernen(uebermittelt) {
        gelöscht ohne Wirkung — sie entsteht beim Lesen allein aus den offenen Fällen. */
     /* Ebenso der Hinweis „Fest eingeplant“ der Beschäftigten (WP-I7 Teil 7, sicht.mjs festEingeplantEigene): nie gespeichert. */
     /* Ebenso der Geltungsbereich des Betriebsrats ohne Personenbindung (F26/W171, sicht.mjs brGeltung). */
-    if (!m || typeof m !== "object" || (!("sichtIstDaten" in m) && !("auswertungBetriebsrat" in m) && !("klaerung" in m) && !("festEingeplant" in m) && !("sichtGeltung" in m) && !("sichtStandard" in m) && !("sichtVertretungArt" in m) && !("sichtPersonalansatz" in m))) return m;
-    const { sichtIstDaten, auswertungBetriebsrat, klaerung, festEingeplant, sichtGeltung, sichtStandard, sichtVertretungArt, sichtPersonalansatz, ...rest } = m; // eslint-disable-line no-unused-vars
+    if (!m || typeof m !== "object" || (!("sichtIstDaten" in m) && !("auswertungBetriebsrat" in m) && !("klaerung" in m) && !("festEingeplant" in m) && !("eigeneEinsatzorte" in m) && !("sichtGeltung" in m) && !("sichtStandard" in m) && !("sichtVertretungArt" in m) && !("sichtPersonalansatz" in m))) return m;
+    const { sichtIstDaten, auswertungBetriebsrat, klaerung, festEingeplant, eigeneEinsatzorte, sichtGeltung, sichtStandard, sichtVertretungArt, sichtPersonalansatz, ...rest } = m; // eslint-disable-line no-unused-vars
     return rest;
   };
   /* F23 (d), W179 Korrektur X: Der Vermerk der Sperrmenge eines Löschlaufs (aufbewahrung.zuletztGesperrt) setzt nur der

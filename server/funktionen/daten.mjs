@@ -112,7 +112,7 @@ import { fensterAusAnfrage, sichtImFenster, monatAusSicht, monateDerSicht, FENST
 import { TEILWEG_FORMAT, erlaubteEintragFelder, ANHANG_FELDER, ANHANG_ROLLEN, teileFormFehler, teileAnwenden, teileVersionenSchritte, sichtBetrieb, beruehrteVersionenSchritte, rumpfAbdruck, anfragePruefen, anfrageMerken, anfragenAufraeumen } from "../lib/teilweg.mjs";
 import { bestandLesen, bestandLesenStreng, bestandLesenGeteilt, jsonBytes, bestandKernLesenStreng, bestandLesenAuswahlStreng, bestandSchreiben, teileSchreiben, raumBelegt, unterRaumsperre, unveraenderteScherben,
   bestandSchnappschussAuswahl, standUnveraendert, SPERRE_ZEITGRENZE, SPERRE_GESTOPPT, BESTAND_UNLESBAR, wirkungsbeginnBeobachten, KORREKTUR_SPEICHER, platzFuerGanzenStand, bestandGrossFuerZweimal, schreibKontext, schreiberBetrieb } from "../lib/bestand.mjs";
-import { geoUrteil, bestandStandorteFehler, bestandDienstartOrtFehler } from "../lib/geo.mjs";
+import { geoUrteil, bestandStandorteFehler, bestandDienstartOrtFehler, bestandEinsatzortAmFehler, einsatzortAmAngleichen } from "../lib/geo.mjs";
 import { bestandFachkraftquoteFehler } from "../lib/fachkraftquote.mjs";
 import { teilwegAuswahl, c2Rueckfall, teilwegTeile, rueckfallZaehlen } from "../lib/teilweg-auswahl.mjs";
 import { personalnummerKonflikt, personalnummerText, personalnummerFristNeu, personalnummerVerlaufVoll, VERLAUF_VOLL_CODE } from "../lib/personalnummer.mjs";
@@ -1660,7 +1660,9 @@ async function behandeln(req, context, ctx) {
         neuerBestand = { ...neuerBestand, rechnungen: rgA.rechnungen };
       }
       /* Standort- und Einsatzortangaben (Wertebereiche, Quelle, Art): dieselbe Prüfung wie am Schreibweg. */
-      const ortA = bestandStandorteFehler(null, neuerBestand) || bestandDienstartOrtFehler(null, neuerBestand);
+      const ortA = bestandStandorteFehler(null, neuerBestand)
+        || bestandDienstartOrtFehler(null, neuerBestand)
+        || bestandEinsatzortAmFehler(null, neuerBestand);
       if (ortA) return antwort({ fehler: "Der Bestand ist ungültig.", text: ortA }, 422);
       /* Fachkraftquote je Dienstart: dieselbe Prüfung wie am Schreibweg (lib/fachkraftquote.mjs). */
       const quoteA = bestandFachkraftquoteFehler(null, neuerBestand);
@@ -3261,6 +3263,8 @@ async function behandeln(req, context, ctx) {
         einheitenBedarfAngleichen(zuSchreiben, jetzt ? jetzt.bestand : null);
         /* Tageszuordnung (E-15, W10 H-2): fehlt das Feld ganz oder ist es null, bleibt der gespeicherte Stand. */
         einsatzbereicheAngleichen(zuSchreiben, jetzt ? jetzt.bestand : null);
+        /* Tageszuordnung Einsatzort (Geo P2, ISSUE:12): fehlt das Feld ganz, bleibt der gespeicherte Stand. */
+        einsatzortAmAngleichen(zuSchreiben, jetzt ? jetzt.bestand : null);
         /* Entfällt der Dienst einer Person an einem Tag in diesem Schreiben, entfällt ihre Tageszuordnung mit (kein verwaister Eintrag). */
         bestandZuordnungenBereinigen(zuSchreiben, jetzt ? jetzt.bestand : null);
         const ebS = einheitenBedarfFehler(zuSchreiben, jetzt ? jetzt.bestand : null);
@@ -3478,7 +3482,8 @@ async function behandeln(req, context, ctx) {
         /* Standortangaben (Geo V1): neue oder geänderte Koordinaten und Umkreise
            nur in gültigen Bereichen — auch bei einem direkten Aufruf. */
         const standortGrund = bestandStandorteFehler(jetzt ? jetzt.bestand : null, zuSchreiben)
-          || bestandDienstartOrtFehler(jetzt ? jetzt.bestand : null, zuSchreiben);
+          || bestandDienstartOrtFehler(jetzt ? jetzt.bestand : null, zuSchreiben)
+          || bestandEinsatzortAmFehler(jetzt ? jetzt.bestand : null, zuSchreiben);
         if (standortGrund) {
           await protokoll("schreiben", ks, "abgewiesen", `Standort: ${standortGrund}`, wer);
           return antwort({ fehler: "Ungültige Standortangabe.", text: `${standortGrund} Es wurde nichts geändert.` }, 422);
@@ -7799,11 +7804,13 @@ async function behandeln(req, context, ctx) {
            heutigen Stand nicht still; ausdrücklich Geleertes steht in der Sicherung als {} und kommt so zurück. */
         einheitenBedarfAngleichen(w.bestand, jetztGelesen.bestand);
         einsatzbereicheAngleichen(w.bestand, jetztGelesen.bestand, { nurBekannte: true });
+        einsatzortAmAngleichen(w.bestand, jetztGelesen.bestand, { nurBekannte: true });
         const form = pruefeGestalt(w.bestand, { vorher: jetztGelesen.bestand });
         if (!form.ok)
           return { ende: antwort({ fehler: "Diese Sicherung ist unbrauchbar.", text: form.grund }, 422) };
         /* Geänderte Standort- und Einsatzortangaben müssen gültig sein (Wertebereiche, Quelle, Art). */
-        const ortW = bestandStandorteFehler(jetztGelesen.bestand, w.bestand);
+        const ortW = bestandStandorteFehler(jetztGelesen.bestand, w.bestand)
+          || bestandEinsatzortAmFehler(jetztGelesen.bestand, w.bestand);
         if (ortW) return { ende: antwort({ fehler: "Diese Sicherung ist unbrauchbar.", text: ortW }, 422) };
         /* E-3: Geänderte betriebliche Grenzen nur mit Grundlage und nie über dem Gesetz (unverändert blockiert nie). */
         const grenzW = bestandGrenzenFehler(jetztGelesen.bestand, w.bestand);

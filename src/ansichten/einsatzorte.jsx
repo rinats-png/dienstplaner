@@ -1,5 +1,5 @@
 /* WP-39: aus src/App.jsx herausgeloest (Text unveraendert). */
-import { koordinateGueltig, EINSATZORT_ARTEN, RADIUS_MIN, RADIUS_MAX, EINSATZORT_RADIUS_VORGABE, radiusGueltig } from "../../server/lib/geo.mjs";
+import { koordinateGueltig, EINSATZORT_ARTEN, RADIUS_MIN, RADIUS_MAX, EINSATZORT_RADIUS_VORGABE, radiusGueltig, einsatzortAmVerwendet } from "../../server/lib/geo.mjs";
 import { C } from "../farben.js";
 import { Pill, Btn, Card, CardHead, Field, Inp, Sel } from "../ui/bausteine.jsx";
 import { fDatum, heute } from "../lib/datum.js";
@@ -44,6 +44,7 @@ export function Einsatzorte({ sitz, akt }) {
         </div>
         {liste.map((o) => {
           const verwendet = (m.dienstarten || []).filter((d) => d.ortModus === "einsatzort" && d.einsatzortId === o.id);
+          const tagesAnzahl = einsatzortAmVerwendet(m, o.id);
           return (
             <div key={o.id} className="karte-still" style={{ borderRadius: "var(--r)", padding: 16 }}>
               <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit,minmax(150px,1fr))", gap: 12 }}>
@@ -67,8 +68,9 @@ export function Einsatzorte({ sitz, akt }) {
                   ? <Pill size="sm" tone="ok">Prüfung möglich</Pill>
                   : <Pill size="sm">Ohne Koordinate „nicht bewertbar“</Pill>}
                 {verwendet.length > 0 && <Pill size="sm">verwendet von {verwendet.map((d) => d.name).join(", ")}</Pill>}
+                {tagesAnzahl > 0 && <Pill size="sm">{tagesAnzahl} {tagesAnzahl === 1 ? "Tageszuordnung" : "Tageszuordnungen"}</Pill>}
                 <span style={{ flex: 1 }} />
-                <Btn size="sm" kind="danger" disabled={verwendet.length > 0} onClick={() => akt.loescheEinsatzort(o.id)}>Entfernen</Btn>
+                <Btn size="sm" kind="danger" disabled={verwendet.length > 0 || tagesAnzahl > 0} onClick={() => akt.loescheEinsatzort(o.id)}>Entfernen</Btn>
               </div>
             </div>);
         })}

@@ -294,6 +294,13 @@ export function auskunftBauen(m, person, { raum, erstellt, umfang, protokoll = [
     .filter(([k]) => eigenerSchluessel(pid)(k))
     .map(([k, v]) => ({ datum: String(k).split("|").pop(), einheit: v }))
     .sort((a, b) => a.datum.localeCompare(b.datum));
+  /* Tageszuordnung zum Einsatzort (Geo P2, ISSUE:12): nur die eigenen Einträge, ohne Wann/Wer oder Koordinaten. */
+  const einsatzortAm = Object.entries(m.einsatzortAm && typeof m.einsatzortAm === "object" && !Array.isArray(m.einsatzortAm) ? m.einsatzortAm : {})
+    .filter(([k, v]) => eigenerSchluessel(pid)(k) && v && typeof v === "object" && !Array.isArray(v))
+    .map(([k, v]) => ({ datum: String(k).split("|").pop(), ortModus: zk(v.ortModus),
+      ...(typeof v.einsatzortId === "string" ? { einsatzortId: v.einsatzortId } : {}),
+      ...(typeof v.dienstId === "string" ? { dienstId: v.dienstId } : {}) }))
+    .sort((a, b) => a.datum.localeCompare(b.datum));
   /* Zuordnung zu Bereichen (WP-19, modul-bereichsplan.mjs): nur die eigenen Einträge. */
   const bereichszuordnungen = Object.entries(m.bereichsPlan || {}).filter(([k]) => eigenerSchluessel(pid)(k))
     .map(([k, v]) => ({ datum: String(k).split("|")[1], bereich: v }))
@@ -407,6 +414,7 @@ export function auskunftBauen(m, person, { raum, erstellt, umfang, protokoll = [
     ...(postenzuordnungen.length ? { postenzuordnungen } : {}),
     ...(bereichszuordnungen.length ? { bereichszuordnungen } : {}),
     ...(einsatzbereiche.length ? { einsatzbereiche } : {}),
+    ...(einsatzortAm.length ? { einsatzortAm } : {}),
     ...(wachbucheintraege.length ? { wachbucheintraege, wachbuchHinweis: "Der Text der Wachbucheinträge ist nicht enthalten, weil er Angaben zu Dritten tragen kann (Art. 15 Abs. 4 DSGVO); die Leitung gibt ihn nach Prüfung heraus." } : {}),
     ...(bereitschaftsdienste.length ? { bereitschaftsdienste } : {}),
     ...(funktionszuordnungen.length ? { funktionszuordnungen } : {}),

@@ -41,7 +41,7 @@ import { planFristZaehler } from "../plandaten-frist.mjs";
 import { bestandFuerRolle, zusammenfuehren, eigenerMandant, fachpruefungOffen } from "../rechte.mjs";
 import { fachpruefungUebermittlungAsync } from "../schutzdurchsetzung.mjs";
 import { pruefeGestalt, personenAngleichen, uebergabenAngleichen } from "../gestalt.mjs";
-import { bestandStandorteFehler, bestandDienstartOrtFehler } from "../geo.mjs";
+import { bestandStandorteFehler, bestandDienstartOrtFehler, bestandEinsatzortAmFehler } from "../geo.mjs";
 import { BETRIEB_MODELL, ZUORDNUNG_FELD, MODELLE_FELD, SCHICHTMODELL_GRENZEN, pruefeZuordnungen, pruefeModelle, geaenderteZeitraeume,
   historischeSperre, modellVerzeichnis, plusTage, gueltigesDatum, modellKuerzungFehlerBestand, schichtzuordnungProtokollZeilen,
   modelleMitDienstartBetrieb } from "../schichtzuordnung.mjs";
@@ -380,7 +380,7 @@ export function schichtUebernehmen({ store, sitzung, vorgang, bestaetigung, mome
       await protokolliere("abgewiesen", "Archivierte Dienstart");
       return nein(409, archiv.code, "Ein Schichtmodell nennt eine archivierte Dienstart. Es wurde nichts geändert.");
     }
-    if (bestandStandorteFehler(jetzt.bestand, zuSchreiben) || bestandDienstartOrtFehler(jetzt.bestand, zuSchreiben))
+    if (bestandStandorteFehler(jetzt.bestand, zuSchreiben) || bestandDienstartOrtFehler(jetzt.bestand, zuSchreiben) || bestandEinsatzortAmFehler(jetzt.bestand, zuSchreiben))
       return nein(422, "STANDORT_UNGUELTIG", "Eine Standortangabe ist ungültig. Es wurde nichts geändert.");
     /* E-3: betriebliche Arbeitszeitgrenzen (unverändert blockiert nie; die Übernahme ändert sie nicht). */
     if (bestandGrenzenFehler(jetzt.bestand, zuSchreiben)) return nein(422, GRENZE_UNGUELTIG_CODE, "Eine betriebliche Grenze ist ohne gültige Grundlage oder über dem Gesetz. Es wurde nichts geändert.");

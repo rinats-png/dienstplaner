@@ -521,6 +521,19 @@ export function betriebWiederherstellen(jetzt, sicherung, sitzung,
         return geaendert ? { ...d, ortGeaendertAm: jetztIso, ortGeaendertVon: wer } : d;
       });
     }
+    if (zurueck.einsatzortAm && typeof zurueck.einsatzortAm === "object" && !Array.isArray(zurueck.einsatzortAm)) {
+      const altEa = alt.einsatzortAm && typeof alt.einsatzortAm === "object" && !Array.isArray(alt.einsatzortAm)
+        ? alt.einsatzortAm : {};
+      zurueck.einsatzortAm = Object.fromEntries(Object.entries(zurueck.einsatzortAm).map(([k, e]) => {
+        if (!e || typeof e !== "object" || Array.isArray(e) || "geaendertAm" in e) return [k, e];
+        const v = Object.prototype.hasOwnProperty.call(altEa, k) && altEa[k] && typeof altEa[k] === "object" ? altEa[k] : null;
+        const geaendert = !v
+          || !Object.is(v.ortModus, e.ortModus)
+          || !Object.is(v.einsatzortId, e.einsatzortId)
+          || !Object.is(v.dienstId, e.dienstId);
+        return [k, geaendert ? { ...e, geaendertAm: jetztIso, geaendertVon: wer } : e];
+      }));
+    }
   }
 
   /* Stempel sind Belege (WP-06, lib/stempelintegritaet.mjs): Eine Wiederherstellung nimmt keinen

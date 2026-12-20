@@ -7,7 +7,7 @@
    Befund angezeigt wird.
    ========================================================================== */
 import { addDays } from "./regelwerk.js";
-import { entfernungText, geoAktiv, grundText, koordinateGueltig, genauigkeitGueltig, GENAUIGKEIT_WARNUNG, INNERHALB, AUSSERHALB } from "../server/lib/geo.mjs";
+import { entfernungText, geoAktiv, grundText, koordinateGueltig, genauigkeitGueltig, einsatzortAm, dienstOrtModus, GENAUIGKEIT_WARNUNG, INNERHALB, AUSSERHALB } from "../server/lib/geo.mjs";
 import { startZuordenbar, nachtdienstOffen, heuteBerlin, uhrzeitBerlin } from "../server/lib/zeiterfassung.mjs";
 import { betriebstag } from "../server/lib/betriebszeit.mjs";
 import { vorlaeufige, istLast } from "./stempelpuffer.js";
@@ -277,6 +277,7 @@ export function geoAnzeige(eintrag, phase) {
     const basis = { entfernung: geo.entfernungGerundet != null ? entfernungText(geo.entfernungGerundet) : KLASSE[geo.abstandsklasse] || "",
       genauigkeit: geo.genauigkeitM ?? null,
       warnung: !!geo.genauigkeitWarnung, referenz: geo.referenz && geo.referenz.name ? geo.referenz.name : null,
+      referenzQuelle: geo.referenz && geo.referenz.quelle === "zuordnung" ? "zuordnung" : null,
       /* B11: bei „nicht bewertbar" der Grund als Klartext. */
       grundText: geo.status === INNERHALB || geo.status === AUSSERHALB ? "" : grundText(geo.grund) };
     if (geo.status === INNERHALB) return { symbol: HAKEN, ton: "ok", text: "Standort bestätigt", ...basis };
@@ -292,4 +293,42 @@ export function geoAnzeige(eintrag, phase) {
   if (innerhalb === true) return { symbol: HAKEN, ton: "ok", text: "Standort bestätigt", ...leer };
   if (innerhalb === false) return { symbol: "!", ton: "warn", text: "Standort abweichend", ...leer };
   return { symbol: "?", ton: "text", text: "Standort nicht bewertbar", ...leer };
+}
+
+/**
+ * Neutrale Anzeige des wirksamen Ortsmodus für (Person, Tag, Dienstart) —
+ * zuerst m.einsatzortAm, sonst Dienstart. Liest m.einsatzorte (Planung/Leitung)
+ * oder m.eigeneEinsatzorte (Beschäftigte/SV, ohne Koordinaten). Keine Ortsprüfung.
+ * @param {any} m @param {any} person @param {string} datum @param {any} dienstart
+ */
+export function einsatzortAnzeige(m, person, datum, dienstart) {
+  const dId = dienstart && dienstart.id !== undefined && dienstart.id !== null ? String(dienstart.id) : null;
+  const zuordnung = einsatzortAm(m, person, datum, dId);
+  const findeOrt = (id) => {
+    if (typeof id !== "string" || !id) return null;
+    if (Array.isArray(m && m.einsatzorte)) return m.einsatzorte.find((o) => o && o.id === id) || null;
+    const eigene = m && m.eigeneEinsatzorte && typeof m.eigeneEinsatzorte === "object" ? m.eigeneEinsatzorte : null;
+    return eigene && Object.prototype.hasOwnProperty.call(eigene, id) ? eigene[id] : null;
+  };
+  if (zuordnung) {
+    if (zuordnung.ungueltig) return { art: "einsatzort", quelle: "zuordnung", label: "Einsatzort nicht nutzbar", ungueltig: true };
+    if (zuordnung.ortModus === "aussendienst") return { art: "aussendienst", quelle: "zuordnung", label: "Außendienst", ungueltig: false };
+    if (zuordnung.ortModus === "standort") return { art: "standort", quelle: "zuordnung", label: "Standort der Einheit", ungueltig: false };
+    const ort = findeOrt(zuordnung.einsatzortId);
+    if (!ort) return { art: "einsatzort", quelle: "zuordnung", label: "Einsatzort nicht nutzbar", ungueltig: true };
+    return { art: "einsatzort", quelle: "zuordnung", label: ort.name || ort.id, ungueltig: ort.aktiv === false };
+  }
+  const modus = dienstOrtModus(dienstart);
+  if (modus === "aussendienst") return { art: "aussendienst", quelle: "dienstart", label: "Außendienst", ungueltig: false };
+  if (modus === "einsatzort") {
+    const eoId = dienstart && typeof dienstart.einsatzortId === "string" ? dienstart.einsatzortId : null;
+    const ort = findeOrt(eoId);
+    if (!ort) {
+      /* Beschäftigte/SV erhalten m.einsatzorte nicht (WP-20): nicht fälschlich als „nicht nutzbar“ melden. */
+      if (!Array.isArray(m && m.einsatzorte) && eoId) return { art: "einsatzort", quelle: "dienstart", label: "Einsatzort (Dienstart)", ungueltig: false };
+      return { art: "einsatzort", quelle: "dienstart", label: "Einsatzort nicht nutzbar", ungueltig: true };
+    }
+    return { art: "einsatzort", quelle: "dienstart", label: ort.name || ort.id, ungueltig: ort.aktiv === false };
+  }
+  return { art: "standort", quelle: "dienstart", label: "Standort der Einheit", ungueltig: false };
 }
