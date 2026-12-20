@@ -295,7 +295,7 @@
     "pruefung:crystal-plan": "vitest run pruefungen/crystal-start.test.js pruefungen/crystal-planglas.test.js",
     "pruefung:crystal-schale": "vitest run pruefungen/crystal-schale-leiste.test.js",
     "pruefung:crystal-qa": "vitest run pruefungen/crystal-qa-werkzeug.test.js",
-    "pruefung:crystal-designsystem": "vitest run pruefungen/crystal15-designsystem.test.js pruefungen/crystal15-glas-renderer.test.js",
+    "pruefung:crystal-designsystem": "vitest run pruefungen/crystal15-designsystem.test.js pruefungen/crystal15-glas-renderer.test.js pruefungen/cr05-vis-fix.test.js",
     "pruefung:wcag-wp40": "vitest run pruefungen/wcag-wp40.test.js",
     "pruefung:pflegebetrieb": "werkzeug/isoliert.sh --zeit 1500 -- node werkzeug/messung-pflegebetrieb.mjs",
     "pruefung:ansichten-rundlauf": "werkzeug/isoliert.sh --zeit 900 -- node e2e/ansichten-rundlauf-lauf.mjs",

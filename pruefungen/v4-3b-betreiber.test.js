@@ -51,6 +51,7 @@ import { ohneW24Z5Betreiberdetail } from "./w24-z5-betreiberdetail-nachtrag.mjs"
 import { ohneW25Betreibermandanten } from "./w25-betreibermandanten-nachtrag.mjs";   // 19.12. (W25-COMM): + Paket in Monatspreis-Unterzeile
 import { ohneW61Betreibermandanten } from "./w61-betreibermandanten-nachtrag.mjs";   // 19.12. (W61-C15-POLISH): Rollen-Minikarten Umbruch & Mindestbreite
 import { ohneW71Nachtrag } from "./w71-nachtrag.mjs";   // 19.12. (W71): Betreiber-/Abrechnungs-Härtungen (innerste Schicht)
+import { ohneCr05VisNachtrag } from "./cr05-vis-nachtrag.mjs";   // 20.12. (CR-05-VIS-FIX): Layout-Korrekturen Betreiberdetail/-mandanten/Preisgestaltung
 
 const WURZEL = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const lies = (d) => readFileSync(path.join(WURZEL, d), "utf8").replace(/\r\n/g, "\n");
@@ -946,7 +947,7 @@ const NACHTRAG_P0_ABRECHNUNG = [
 function rueckgerechnet(datei) {
   const stellen = BETREIBER_ZUORDNUNG[datei];
   let i = 0;
-  let t = ohneRaumZugaenge(datei, ohneNutzerablaeufe2(datei, ohneTelefonTeil7(datei, ohneW71Nachtrag(datei, lies(datei))))).replace(/borderRadius: "var\(--v4-r-([a-z]+)\)"/g, (m, stufe) => {
+  let t = ohneRaumZugaenge(datei, ohneNutzerablaeufe2(datei, ohneTelefonTeil7(datei, ohneW71Nachtrag(datei, ohneCr05VisNachtrag(datei, lies(datei)))))).replace(/borderRadius: "var\(--v4-r-([a-z]+)\)"/g, (m, stufe) => {
     const s = stellen[i++];
     if (!s || s.stufe !== stufe) return m;          // fällt unten über die Prüfsumme auf
     return `borderRadius: ${s.alt}`;

@@ -176,7 +176,7 @@ export function Preisgestaltung({ m, p, akt }) {
                 </div>
               </div>
 
-              <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit,minmax(min(100%,210px),1fr))", gap: 12 }}>
+              <div style={{ display: "grid", gridTemplateColumns: "minmax(0, 1fr)", gap: 12 }}>
                 {slotWerte.map((wert, idx) => (
                   <Field
                     key={`inkl-slot-${idx}`}

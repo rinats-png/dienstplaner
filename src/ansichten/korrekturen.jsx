@@ -99,7 +99,7 @@ export function zweiterAusFormular(v, gezeigt) {
   return { start: s, ende: e };
 }
 
-export function ZeitFormular({ datum, start = "", ende = "", pause = "", zweiter, knopf, onSenden, onAbbrechen, grundHilfe = "Grund (mindestens 10 Zeichen)", fehlerVorgabe = null }) {
+export function ZeitFormular({ datum, start = "", ende = "", pause = "", zweiter, knopf, onSenden, onAbbrechen, grundHilfe = "Mindestens 10 Zeichen", fehlerVorgabe = null }) {
   const mitZweitem = zweiter !== undefined;
   const [v, setV] = useState({ start, ende, pause: pause === undefined || pause === null ? "" : String(pause), grund: "",
     z2start: (zweiter && zweiter.start) || "", z2ende: (zweiter && zweiter.ende) || "" });
