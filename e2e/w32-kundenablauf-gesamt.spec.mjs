@@ -13,7 +13,7 @@
      4. Betriebseinrichtung (Standort, Einheit, Dienstart + Reload)
      5. Tarifwahl (Selbstbuchung 404; Betreiber wählt Tarif in BetreiberMandanten + Reload)
      6. Branchenpaketbuchung (Selbstbuchung 404; Betreiber bucht Z5-Paket mit Zustimmung
-        unter 2026-12-11; Leitung aktiviert Modul in UI + Reload)
+        unter 2026-12-19; Leitung aktiviert Modul in UI + Reload)
      7. Mitarbeiteranlage (Leitung legt Mitarbeiter + Qualifikation + Einladung/Zugangscode + Reload)
      8. Dienstplanung (Anlage im aktiven Modul, Schichten im Monatsplan, Prüfung)
      9. Veröffentlichung (Plan freigeben; Mitarbeiterin loggt sich per Einladungscode ein und sieht Plan)
@@ -291,7 +291,7 @@ async function starteProduktionsServer(profilId, meiden = []) {
   try {
     const store = getStore({ name: "centric", consistency: "strong" });
 
-    // Mandant 1 (m-kunde): leerer Startbetrieb (preisversion: 2026-12-11, pakete: []) mit personengebundener Erstleitung.
+    // Mandant 1 (m-kunde): leerer Startbetrieb (preisversion: 2026-12-19, pakete: []) mit personengebundener Erstleitung.
     const gK = baueLeerenBetrieb({
       name: "W32 Werk Nord GmbH",
       branche: "produktion",
@@ -344,7 +344,7 @@ async function starteProduktionsServer(profilId, meiden = []) {
     mK.protokoll = [];
 
     // Mandant 2 (m-rechnung): Z5-Paket "industrie" mit gültiger Zustimmung VOR dem laufenden Monat (Stichtag),
-    // damit der reale Rechnungsausgang (69 € Basis + 59 € Industrie = 128,00 € netto) und die Monatsende-Kündigung geprüft werden.
+    // damit der reale Rechnungsausgang (79 € Basis + 59 € Industrie = 138,00 € netto) und die Monatsende-Kündigung geprüft werden.
     const gR = baueLeerenBetrieb({
       name: "W32 Abrechnungswerk AG",
       branche: "produktion",
@@ -707,7 +707,7 @@ for (const profil of PROFILE) {
       schritt("Start");
 
       // Produktions-Konstanten unverändert
-      expect(AKTUELLE_PREISVERSION).toBe("2026-12-11");
+      expect(AKTUELLE_PREISVERSION).toBe("2026-12-19");
       expect(SELBSTSTART_BUCHT_PAKET).toBe(false);
       expect(FREIGEGEBENER_STAND).toBeNull();
       expect(FREIGEGEBENE_UNTERLAGEN).toBeNull();
@@ -780,7 +780,7 @@ for (const profil of PROFILE) {
       expect(neuRaum).toBeTruthy();
       const kernPfad = path.join(env.daten, "centric", `${encodeURIComponent(`kern:${neuRaum}`)}.json`);
       const kernDaten = JSON.parse(await readFile(kernPfad, "utf8")).daten;
-      expect(kernDaten.mandanten[0].preisversion).toBe("2026-12-11");
+      expect(kernDaten.mandanten[0].preisversion).toBe("2026-12-19");
       expect(kernDaten.mandanten[0].pakete ?? []).toEqual([]);
 
       // Login als personengebundene Erstleitung im echten Browser + Reload
@@ -794,7 +794,7 @@ for (const profil of PROFILE) {
       await pruefeKeinUeberlauf(lPage, `${profil.label} Leitung nach Reload`);
       const lToken = await tokenVon(lPage);
       const nachLogin = (await mandantLesen(lPage, "m-kunde")).m;
-      expect(nachLogin.preisversion).toBe("2026-12-11");
+      expect(nachLogin.preisversion).toBe("2026-12-19");
       expect(nachLogin.pakete).toEqual([]);
       expect(nachLogin.personen.some((p) => p.id === "l-kunde" && p.rolle === "leitung")).toBe(true);
 
@@ -852,7 +852,7 @@ for (const profil of PROFILE) {
       expect(sbGet.status(), "GET /api/selbstbuchung (Prod aus)").toBe(404);
       const sbTarifPost = await lPage.request.post(`${env.basis}/api/selbstbuchung`, {
         headers: { authorization: `Bearer ${lToken}`, "content-type": "application/json", "x-forwarded-for": naechsteIp() },
-        data: { bereich: "tarif", zu: "pro", gesamtpreis: 159, zugestimmt: true },
+        data: { bereich: "tarif", zu: "pro", gesamtpreis: 199, zugestimmt: true },
       });
       expect(sbTarifPost.status(), "POST /api/selbstbuchung tarif (Prod aus)").toBe(404);
 
@@ -867,7 +867,7 @@ for (const profil of PROFILE) {
       await btPage.reload({ waitUntil: "load" });
       await btPage.waitForSelector(".kopfleiste, .m-tabs, .tc-kopf", { timeout: 30_000 });
       expect((await mandantLesen(btPage, "m-kunde")).m.tarif).toBe("pro");
-      // Zurück auf Basis, damit die Preisprüfung eindeutig mit 69 € Basis rechnet
+      // Zurück auf Basis, damit die Preisprüfung eindeutig mit 79 € Basis rechnet
       await geheZu(btPage, "Mandanten");
       await warteSpeichern(btPage, () => btPage.locator(".karte").filter({ hasText: "W32 Werk Nord GmbH" }).first().locator("select").nth(1).selectOption("basis"));
 
@@ -877,7 +877,7 @@ for (const profil of PROFILE) {
       schritt("Schritt 6: Branchenpaketbuchung");
       const sbPaketPost = await lPage.request.post(`${env.basis}/api/selbstbuchung`, {
         headers: { authorization: `Bearer ${lToken}`, "content-type": "application/json", "x-forwarded-for": naechsteIp() },
-        data: { bereich: "paket", zu: "industrie", aktion: "buchen", gesamtpreis: 128, zugestimmt: true },
+        data: { bereich: "paket", zu: "industrie", aktion: "buchen", gesamtpreis: 138, zugestimmt: true },
       });
       expect(sbPaketPost.status(), "POST /api/selbstbuchung paket (Prod aus)").toBe(404);
 
@@ -1028,7 +1028,7 @@ for (const profil of PROFILE) {
       const freigabeBtn = lPage.getByRole("button", { name: "Plan freigeben" }).first();
       await expect(freigabeBtn, "Plan freigeben").toBeVisible({ timeout: 15_000 });
       await warteSpeichern(lPage, () => freigabeBtn.click());
-      await expect(lPage.getByText(/Freigegeben · Stand 1/)).toBeVisible({ timeout: 15_000 });
+      await expect(lPage.locator(".mp-details-meta").filter({ hasText: /Freigegeben · Stand 1/ })).toBeVisible({ timeout: 15_000 });
 
       // Mitarbeiterin (Anna Weber) löst Einladung im echten Browser ein & meldet sich an
       const mCtx = await neuerKontext(browser);
@@ -1128,7 +1128,7 @@ for (const profil of PROFILE) {
       expect(injCsv).not.toMatch(/(^|;)=1\+1(;|$)/);
       expect(injCsv).not.toMatch(/(^|;)@BAD(;|$)/);
 
-      // Betreiber-Monatsrechnung (Grundtarif Basis 69 € + Industrie 59 € = 128,00 € netto, 152,32 € brutto)
+      // Betreiber-Monatsrechnung (Grundtarif Basis 79 € + Industrie 59 € = 138,00 € netto, 164,22 € brutto)
       const erwartung = preisRechnen(AKTUELLE_PREISVERSION, {
         tarif: "basis",
         planer: 1,
@@ -1136,7 +1136,7 @@ for (const profil of PROFILE) {
         pakete: ["industrie"],
         berechenbar: () => true,
       });
-      expect(erwartung.gesamt).toBe(128);
+      expect(erwartung.gesamt).toBe(138);
       const erwartetesBrutto = Math.round(erwartung.gesamt * 1.19 * 100) / 100;
 
       // Nach den Änderungen von Leitung & Mitarbeiterin lädt der Betreiber den aktuellen Stand (frischer ETag).
@@ -1191,15 +1191,15 @@ for (const profil of PROFILE) {
       });
 
       const mNachK = (await mandantLesen(btPage, "m-rechnung")).m;
-      expect(monatsRechnung(mNachK, env.laufenderMonat, env.heuteTag).gesamt).toBe(128);
-      expect(monatsRechnung(mNachK, env.folgemonat, env.heuteTag).gesamt).toBe(69);
+      expect(monatsRechnung(mNachK, env.laufenderMonat, env.heuteTag).gesamt).toBe(138);
+      expect(monatsRechnung(mNachK, env.folgemonat, env.heuteTag).gesamt).toBe(79);
 
       await btPage.reload({ waitUntil: "load" });
       await btPage.waitForSelector(".kopfleiste, .m-tabs, .tc-kopf", { timeout: 30_000 });
       await geheZu(btPage, "Mandanten");
       const mRKarteNachK = btPage.locator(".karte").filter({ hasText: "W32 Abrechnungswerk AG" }).first();
       await expect(mRKarteNachK).toContainText("Kündigung vorgemerkt");
-      await expect(mRKarteNachK).toContainText(euroFlex(128));
+      await expect(mRKarteNachK).toContainText(euroFlex(138));
       await pruefeKeinUeberlauf(btPage, `${profil.label} Mandanten nach Kündigung`);
 
       await mRKarteNachK.getByRole("button", { name: "Details" }).click();

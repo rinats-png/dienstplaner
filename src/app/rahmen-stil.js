@@ -247,6 +247,12 @@ ${startStil()}
 .m-schale{padding-bottom:calc(88px + env(safe-area-inset-bottom));}
 html:has(.m-tabs){scroll-padding-bottom:calc(96px + env(safe-area-inset-bottom));}
 
+/* Geführte Tour: Abstand am Seitenende, damit Bedienelemente ganz unten nicht unter der schwebenden Karte verschwinden. */
+html:has(.tourleiste:not([style*="display: none"])){scroll-padding-bottom:380px;}
+.sw-root:has(.tourleiste:not([style*="display: none"])) .bereich{padding-bottom:380px;}
+html:has(.tourleiste[aria-label$="eingeklappt"]:not([style*="display: none"])){scroll-padding-bottom:104px;}
+.sw-root:has(.tourleiste[aria-label$="eingeklappt"]:not([style*="display: none"])) .bereich{padding-bottom:104px;}
+
 @media (max-width: 1024px){
   .tabbar{left:10px; right:10px; bottom:calc(10px + env(safe-area-inset-bottom)); padding:5px; gap:3px;
     overflow-x:auto; scrollbar-width:none; -webkit-overflow-scrolling:touch; overscroll-behavior-x:contain;
@@ -257,6 +263,10 @@ html:has(.m-tabs){scroll-padding-bottom:calc(96px + env(safe-area-inset-bottom))
   .tabbar button.on{background:var(--rahmen-an-grund); color:var(--rahmen-an-schrift); font-weight:650;}
   .sw-root .bereich{padding-bottom:calc(88px + env(safe-area-inset-bottom));}
   html:has(.tabbar){scroll-padding-bottom:calc(96px + env(safe-area-inset-bottom));}
+  html:has(.tabbar):has(.tourleiste:not([style*="display: none"])){scroll-padding-bottom:calc(380px + 84px + env(safe-area-inset-bottom));}
+  .sw-root:has(.tabbar):has(.tourleiste:not([style*="display: none"])) .bereich{padding-bottom:calc(380px + 84px + env(safe-area-inset-bottom));}
+  html:has(.tabbar):has(.tourleiste[aria-label$="eingeklappt"]:not([style*="display: none"])){scroll-padding-bottom:calc(176px + env(safe-area-inset-bottom));}
+  .sw-root:has(.tabbar):has(.tourleiste[aria-label$="eingeklappt"]:not([style*="display: none"])) .bereich{padding-bottom:calc(176px + env(safe-area-inset-bottom));}
   .tourleiste{bottom:calc(84px + env(safe-area-inset-bottom)) !important;}
 }
 
