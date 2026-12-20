@@ -26,7 +26,6 @@ import { sperrtBefund as sperrtArt } from "../bestaetigungen.mjs";
 import { memo, besetzung, personTag, abwesenheitAm, abwArt, kontoPrognose, istStunden, nachweisStand, qualGueltig } from "./plan.mjs";
 import { heute } from "./zeit.mjs";
 import { modulQualScore } from "../modul-qualscore.mjs";
-import { bereitschaftIndex, bereitschaftWochenBefunde, bereitschaftRuheBefunde } from "../modul-bereitschaftsdienst.mjs";
 import { n1, DOW } from "./textformat.mjs";
 import { anheftungenLesen, anheftungSperrt } from "./anheften.mjs";
 
@@ -178,34 +177,8 @@ export function hindernisBefunde(m, p, d, da, opt) {
     fachPush(b);
     Object.assign(g[g.length - 1], { tag: b.tag, entspricht: b.entspricht });
   }
-  /* Branchenmodule (WP-19): Hinweise mit eigener Regelkennung aus dem Register; bei verbindlich=true/Modul-Schalter als „achtung“ (blockiert Vorschlag). */
+  /* Branchenmodule (WP-19): Hinweise mit eigener Regelkennung aus dem Register; bei verbindlich=true/Modul-Schalter oder geprüftem Regelwert (G4/G5) als „achtung“ (nie Sperre). Bereitschaft wird zentral über branchenBefunde geprüft (keine Duplikate, DST-sicher, ruhezeitAusgenommen). */
   for (const b of bis(["branche"])) push(b.stufe, b.text, b.quelle, b.art, b.regel, /** @type {any} */ (b).regelId || null);
-  /* Bereitschaftsdienst (W11/P0-C): Wochenhöchstzeit & Ruhezeit nach Inanspruchnahme blockieren ungültige Vorschläge direkt. */
-  if (m && m.bereitschaft && typeof m.bereitschaft === "object") {
-    const bdIdx = bereitschaftIndex(m);
-    const pid = String(p.id);
-    if (bdIdx.nachPerson.has(pid)) {
-      const daById = new Map((m.dienstarten || []).filter(Boolean).map((x) => [x.id, x]));
-      const regTag = (_pid, tag) => {
-        const sid = tag === d ? da.id : personTag(m, p, tag).dienstId;
-        if (!sid) return 0;
-        const xx = daById.get(sid);
-        if (!xx || xx.form === "ruf" || !xx.start || !xx.ende) return 0;
-        return Math.max(0, Math.round(dauer(xx) * 60));
-      };
-      const regWoche = (_pid, mo) => { let s = 0; for (let k = 0; k < 7; k++) s += regTag(_pid, addDays(mo, k)); return s; };
-      for (const w of bereitschaftWochenBefunde(m, { personId: pid, von: d, bis: d, regulaerMinuten: regWoche, regulaerTagMinuten: regTag, index: bdIdx })) {
-        if (w.zustand === "verletzt" && w.befund) {
-          push("achtung", w.befund.text, w.befund.quelle || "Bereitschaftsdienst", "branche", "bereitschaftWoche", w.befund.regelId || "BEREITSCHAFT-WOCHE-01");
-        }
-      }
-      if (typeof da.start === "string") {
-        for (const r of bereitschaftRuheBefunde(m, { personId: pid, von: d, bis: d, dienstStart: (tag) => (tag === d ? da.start : null), index: bdIdx })) {
-          push("achtung", r.text || `Ruhezeit nach Bereitschafts-Inanspruchnahme am ${r.tag} unterschritten`, "Bereitschaftsdienst", "branche", "bereitschaftRuhe", "BEREITSCHAFT-RUHE-01");
-        }
-      }
-    }
-  }
   /* Interne Vorgaben des Betriebs (WP-I5): Muss = Achtung mit Bestätigung, Soll = Hinweis, sperrt nie; Budget je Anfrage. */
   for (const b of vorgabenBefunde(m, p, d, da, { dienstAm: (x, t) => personTag(m, x, t).dienstId || null, einheitAm, abwesendAm: (x, t) => { const ab = abwesenheitAm(m, x.id, t); return ab ? ab.art : null; }, budget: opt && opt.vorgabenBudget, automatisch: !!(opt && opt.vorgabenAutomatisch) }))
     push(b.stufe, b.text, b.quelle, b.art, b.regel, b.regelId);

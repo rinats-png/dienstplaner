@@ -23,7 +23,8 @@
    ========================================================================== */
 import { BRANCHENMODULE, modulAktiv, regelwertAnwenden } from "./branchenmodule.mjs";
 import { pruefeRegel } from "./regelbaukasten.mjs";
-import { kompetenzStand } from "./regelwerk.mjs";
+import { addDays, dauerAm, kompetenzStand, ruhezeitAusgenommen } from "./regelwerk.mjs";
+import { ohneZeiten } from "./schutzpruefung.mjs";
 import { anlagenBefunde } from "./modul-anlagen.mjs";
 import { maschinenqualBefunde } from "./modul-maschinenqual.mjs";
 import { geteilterdienstBefunde } from "./modul-geteilterdienst.mjs";
@@ -35,6 +36,12 @@ import { rotationBefunde } from "./modul-rotation.mjs";
 import { bereitschaftIndex, bereitschaftWochenBefunde, bereitschaftRuheBefunde } from "./modul-bereitschaftsdienst.mjs";
 
 const istObjekt = (x) => !!x && typeof x === "object" && !Array.isArray(x);
+
+/** Prüft, ob genau dieses Branchenmodul im Betrieb aktiv und verbindlich geschaltet ist. */
+const modulVerbindlich = (m, id, module = BRANCHENMODULE) => {
+  const bm = m && m.einstellungen && m.einstellungen.branchenmodule;
+  return istObjekt(bm) && istObjekt(bm[id]) && bm[id].verbindlich === true && modulAktiv(m, id, module);
+};
 
 /** Prüft, ob im Betrieb mindestens ein aktives Branchenmodul verbindlich geschaltet ist. */
 export function hatVerbindlicheModulregeln(m, module = BRANCHENMODULE) {
@@ -67,15 +74,28 @@ export function branchenBefunde(m0, da, d, { personenImDienst, nachtraege, perso
     const bIndex = bereitschaftIndex(m);
     const pid = String(person.id);
     if (bIndex.nachPerson.has(pid)) {
-      for (const w of bereitschaftWochenBefunde(m, { personId: pid, von: d, bis: d, index: bIndex, module })) {
+      const daById = typeof dienstAm === "function"
+        ? new Map((Array.isArray(m.dienstarten) ? m.dienstarten : []).filter(Boolean).map((x) => [x.id, x]))
+        : null;
+      const regTag = daById
+        ? (_pid, tag) => {
+          const xx = tag === d ? da : (() => { const sid = dienstAm(person, tag); return sid ? daById.get(sid) : null; })();
+          return xx && !ohneZeiten(xx) && !ruhezeitAusgenommen(xx) ? Math.max(0, Math.round(dauerAm(tag, xx) * 60)) : 0;
+        }
+        : undefined;
+      const regWoche = regTag
+        ? (_pid, mo) => { let s = 0; for (let k = 0; k < 7; k++) s += regTag(_pid, addDays(mo, k)); return s; }
+        : undefined;
+      for (const w of bereitschaftWochenBefunde(m, { personId: pid, von: d, bis: d, regulaerMinuten: regWoche, regulaerTagMinuten: regTag, index: bIndex, module })) {
         if (w.zustand === "verletzt" && w.befund) bereitschaft.push({ ...w.befund, offen: false });
       }
-      if (typeof da.start === "string") {
+      if (!ruhezeitAusgenommen(da) && !ohneZeiten(da) && typeof da.start === "string") {
         for (const r of bereitschaftRuheBefunde(m, { personId: pid, von: d, bis: d, dienstStart: (t) => (t === d ? da.start : null), index: bIndex, module })) {
           bereitschaft.push({
             stufe: "hinweis",
             art: "branche",
             regel: "branche",
+            modul: "bereitschaftsdienst",
             regelId: "BEREITSCHAFT-RUHE-01",
             offen: false,
             text: r.text || `Ruhezeit nach Bereitschafts-Inanspruchnahme am ${r.tag} unterschritten`,
@@ -100,13 +120,13 @@ export function branchenBefunde(m0, da, d, { personenImDienst, nachtraege, perso
     ...rotationBefunde(m, { module }),
   ];
 
-  const hart = verbindlich === true || hatVerbindlicheModulregeln(m, module);
   /* Betriebliche Regelwerte (WP-19.0, G4) heben Hinweise auf „Achtung“. Bei verbindlichen Modulregeln
-     (`verbindlich: true` oder `einstellungen.branchenmodule[id].verbindlich === true`) werden nachgewiesene
-     Verletzungen (`!b.offen`) ebenfalls auf „achtung“ gehoben und blockieren ungültige Vorschläge. */
+     (`verbindlich: true` oder `einstellungen.branchenmodule[modul].verbindlich === true`) werden nachgewiesene
+     Verletzungen (`!b.offen`) ebenfalls auf „achtung“ gehoben (nie „recht“, nie Sperre — G5). */
   return basisBefunde.map((b) => {
     const mitRegelwert = regelwertAnwenden(m, b, d);
-    if (hart && mitRegelwert && !mitRegelwert.offen && mitRegelwert.art === "branche" && mitRegelwert.stufe === "hinweis") {
+    const modulHart = verbindlich === true || (!!mitRegelwert && typeof mitRegelwert.modul === "string" && modulVerbindlich(m, mitRegelwert.modul, module));
+    if (modulHart && mitRegelwert && !mitRegelwert.offen && mitRegelwert.art === "branche" && mitRegelwert.stufe === "hinweis") {
       return { ...mitRegelwert, stufe: "achtung" };
     }
     return mitRegelwert;

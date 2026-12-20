@@ -93,7 +93,7 @@ describe("W11 / TEST M — Klinik (Bereitschaft, Geteilt, Funktionsdienst, Rotat
     expect(modulQualScore(m, { id: "p2" }, TAG, { id: "F" }, { qualGueltig: qualOk, heute: TAG }).punkte).toBeLessThan(0);
   });
 
-  it("Bereitschafts-Ruhezeitverstoß erzeugt blockierenden Befund in ersatzVorschlaege (P0-C)", () => {
+  it("Bereitschafts-Ruhezeitverstoß erzeugt bei verbindlich=true einen blockierenden Vorschlag-Befund (sonst nur Hinweis nach G4/G5)", () => {
     const g = branchenbestand({
       pakete: ["klinik"],
       branchenmodule: {
@@ -106,13 +106,27 @@ describe("W11 / TEST M — Klinik (Bereitschaft, Geteilt, Funktionsdienst, Rotat
     m.bereitschaftStufen = [{ id: "s1", name: "BD I", art: "bereitschaft", faktor: 0.7 }];
     m.bereitschaft = {
       [`${p.id}|2026-12-06`]: {
-        stufeId: "s1",
+        stufe: "s1",
         beginn: "16:00",
         ende: "06:00",
         inanspruchnahmen: [{ von: "23:00", bis: "02:00" }],
       },
     };
-    const res = ersatzVorschlaege(m, TAG, m.dienstarten[0].id);
+    const resHinweis = ersatzVorschlaege(m, TAG, m.dienstarten[0].id);
+    const pHinweis = resHinweis.find((x) => x.person.id === p.id);
+    expect(pHinweis).toBeDefined();
+    expect(pHinweis.moeglich).toBe(true);
+
+    const mVerbindlich = {
+      ...m,
+      einstellungen: {
+        ...m.einstellungen,
+        branchenmodule: {
+          bereitschaftsdienst: modulCfg(true, { verbindlich: true, parameter: { ruhezeitNachEinsatzStunden: 11 } }),
+        },
+      },
+    };
+    const res = ersatzVorschlaege(mVerbindlich, TAG, mVerbindlich.dienstarten[0].id);
     const p0 = res.find((x) => x.person.id === p.id);
     expect(p0).toBeDefined();
     expect(p0.moeglich).toBe(false);
