@@ -57,6 +57,39 @@ const anmelden = async (code) => {
   return a.token;
 };
 
+const personenAuf = async (raum, token, zielAnzahl) => {
+  const get = await anfrage("/api/bestand", { token });
+  expect(get.http, get.fehler).toBe(200);
+  const bestand = get.bestand;
+  const m = bestand.mandanten.find((x) => x.id === raum);
+  const eid = m.einheiten[0].id;
+  const basis = Array.isArray(m.personen) ? m.personen : [];
+  const extra = Math.max(0, zielAnzahl - basis.length);
+  m.personen = [
+    ...basis.map((p) => ({
+      ...p,
+      eintritt: p.eintritt || "2026-01-01",
+      zugehoerigkeit: Array.isArray(p.zugehoerigkeit) && p.zugehoerigkeit.length
+        ? p.zugehoerigkeit
+        : [{ ab: "2026-01-01", einheitId: eid }],
+    })),
+    ...Array.from({ length: extra }, (_, i) => ({
+      id: `p-${raum}-${basis.length + i + 1}`,
+      name: `MA ${basis.length + i + 1}`,
+      rolle: "mitarbeiter",
+      status: "aktiv",
+      eintritt: "2026-01-01",
+      zugehoerigkeit: [{ ab: "2026-01-01", einheitId: eid }],
+    })),
+  ];
+  const put = await anfrage("/api/bestand", {
+    methode: "PUT",
+    token,
+    rumpf: { bestand, etag: get.etag },
+  });
+  expect(put.http, put.fehler || JSON.stringify(put)).toBe(200);
+};
+
 beforeAll(async () => {
   const pfeffer = randomUUID();
   statik = await mkdtemp(path.join(tmpdir(), "centric-w65-statik-"));
@@ -106,8 +139,14 @@ beforeAll(async () => {
     expect(z.http, z.fehler).toBe(200);
     const code = z.zugaenge && z.zugaenge[0] && z.zugaenge[0].code;
     expect(typeof code).toBe("string");
-    if (raum === NORD) nordToken = await anmelden(code);
-    if (raum === ENT) entToken = await anmelden(code);
+    if (raum === NORD) {
+      nordToken = await anmelden(code);
+      await personenAuf(NORD, nordToken, 101);
+    }
+    if (raum === ENT) {
+      entToken = await anmelden(code);
+      await personenAuf(ENT, entToken, 501);
+    }
   }
 }, 60_000);
 
@@ -255,6 +294,284 @@ describe("W65 Echter Server-Durchlauf: /api/tarifwechsel*", { concurrent: false 
     /* Bestehender daten.mjs-Weg POST /api/tarifwechsel wird NICHT überschattet */
     const legacy = await anfrage("/api/tarifwechsel", { methode: "POST", token: betreiberToken, rumpf: {} });
     expect(legacy.http).toBe(404);
+  }, 30_000);
+});
+
+describe("W65 Regression EXT-P0-01 & EXT-P0-02a: Verwerfen vor Stichtag, Replay-Idempotenz & Standortverteilung", { concurrent: false }, () => {
+  const raumMitLeitung = async (raum, name) => {
+    const b = await anfrage("/api/bestand-anlegen", {
+      methode: "POST",
+      token: betreiberToken,
+      rumpf: { bestand: raum, vorlage: "leer", name },
+    });
+    expect(b.http, b.fehler).toBe(200);
+    const z = await anfrage("/api/zugaenge", {
+      methode: "POST",
+      token: betreiberToken,
+      rumpf: { bestand: raum, eintraege: [{ rolle: "leitung", personId: null, name: `Leitung ${raum}` }] },
+    });
+    expect(z.http, z.fehler).toBe(200);
+    return anmelden(z.zugaenge[0].code);
+  };
+
+  it("EXT-P0-01: Basis 101 MA am 20.05. -> 100 MA am 31.05. ohne manuelles Zurücknehmen -> verwirft & bleibt Basis 79 €", async () => {
+    const raum = "w65-ext-p01-drop";
+    const token = await raumMitLeitung(raum, "W65 Drop-Betrieb");
+
+    const vm1 = await anfrage("/api/tarifwechsel/vormerken", {
+      methode: "POST",
+      token,
+      rumpf: {
+        tarif: "basis",
+        preisversion: PREISVERSION_1219,
+        kennzahlen: { aktiveMitarbeiter: 101, standorte: 1 },
+        stichtag: "2027-05-20",
+      },
+    });
+    expect(vm1.http).toBe(200);
+    expect(vm1.status).toBe("vorgemerkt");
+    expect(vm1.vorgemerkt).toMatchObject({ vonTarif: "basis", zielTarif: "pro", wirksamAb: "2027-06-01", monatlichePreisdifferenz: 120 });
+
+    /* Am 31.05. wieder auf 100 MA — OHNE manuelles /zuruecknehmen! */
+    const vmDrop = await anfrage("/api/tarifwechsel/vormerken", {
+      methode: "POST",
+      token,
+      rumpf: {
+        kennzahlen: { aktiveMitarbeiter: 100, standorte: 1 },
+        stichtag: "2027-05-31",
+      },
+    });
+    expect(vmDrop.http).toBe(200);
+    expect(vmDrop.status).toBe("im_rahmen");
+    expect(vmDrop.vorgemerkt).toBeNull();
+    expect(vmDrop.verworfen).toMatchObject({ vonTarif: "basis", zielTarif: "pro", wirksamAb: "2027-06-01" });
+
+    /* Am 01.06. darf KEIN Upgrade auf Business 199 € passieren */
+    const st = await anfrage("/api/tarifwechsel/stichtag-pruefen", {
+      methode: "POST",
+      token: betreiberToken,
+      rumpf: { mandantId: raum, bestand: raum, stichtag: "2027-06-01" },
+    });
+    expect(st.http).toBe(200);
+    expect(st.angewendet.filter((a) => a.mandantId === raum)).toEqual([]);
+
+    const stand = await anfrage("/api/tarifwechsel/status", { token });
+    expect(stand.http).toBe(200);
+    expect(stand.eintraege[0].tarif).toBe("basis");
+    expect(stand.geplant).toEqual([]);
+    expect(stand.eintraege[0].historie.some((h) => h.ereignis === "automatisch_verworfen" && h.grund === "unter_grenze_vor_stichtag")).toBe(true);
+    expect(stand.audit.some((a) => a.ereignis === "automatisch_verworfen" && a.grund === "unter_grenze_vor_stichtag")).toBe(true);
+  }, 30_000);
+
+  it("EXT-P0-01: Basis 101 -> 101 zweimal am 01.06. -> genau einmal Business ohne doppelte Historie/Audit", async () => {
+    const raum = "w65-ext-p01-replay";
+    const token = await raumMitLeitung(raum, "W65 Replay-Betrieb");
+    await personenAuf(raum, token, 101);
+
+    const vm = await anfrage("/api/tarifwechsel/vormerken", {
+      methode: "POST",
+      token,
+      rumpf: {
+        tarif: "basis",
+        preisversion: PREISVERSION_1219,
+        kennzahlen: { aktiveMitarbeiter: 101, standorte: 1 },
+        stichtag: "2027-05-20",
+      },
+    });
+    expect(vm.http).toBe(200);
+    expect(vm.vorgemerkt.wirksamAb).toBe("2027-06-01");
+
+    const st1 = await anfrage("/api/tarifwechsel/stichtag-pruefen", {
+      methode: "POST",
+      token: betreiberToken,
+      rumpf: { mandantId: raum, bestand: raum, stichtag: "2027-06-01" },
+    });
+    expect(st1.http).toBe(200);
+    expect(st1.angewendet, JSON.stringify(st1)).toHaveLength(1);
+    expect(st1.angewendet[0]).toMatchObject({ mandantId: raum, vonTarif: "basis", zuTarif: "pro", wirksamAb: "2027-06-01" });
+
+    const nach1 = await anfrage("/api/tarifwechsel/status", { token });
+    const historieNach1 = nach1.eintraege[0].historie.length;
+    const auditNach1 = nach1.audit.length;
+
+    const st2 = await anfrage("/api/tarifwechsel/stichtag-pruefen", {
+      methode: "POST",
+      token: betreiberToken,
+      rumpf: { mandantId: raum, bestand: raum, stichtag: "2027-06-01" },
+    });
+    expect(st2.http).toBe(200);
+    expect(st2.angewendet).toEqual([]);
+    expect(st2.verworfen).toEqual([]);
+
+    const nach2 = await anfrage("/api/tarifwechsel/status", { token });
+    expect(nach2.eintraege[0].tarif).toBe("pro");
+    expect(nach2.eintraege[0].historie).toHaveLength(historieNach1);
+    expect(nach2.audit).toHaveLength(auditNach1);
+  }, 30_000);
+
+  it("EXT-P0-01: stichtag-pruefen liest echten Bestand nach Austritt (101 -> 100) und verwirft ohne Upgrade", async () => {
+    const raum = "w65-ext-p01-store-drop";
+    const token = await raumMitLeitung(raum, "W65 Store-Drop-Betrieb");
+    await personenAuf(raum, token, 101);
+
+    const vm = await anfrage("/api/tarifwechsel/vormerken", {
+      methode: "POST",
+      token,
+      rumpf: {
+        tarif: "basis",
+        preisversion: PREISVERSION_1219,
+        kennzahlen: { aktiveMitarbeiter: 101, standorte: 1, standortPersonen: [101] },
+        stichtag: "2027-05-20",
+      },
+    });
+    expect(vm.http).toBe(200);
+    expect(vm.status).toBe("vorgemerkt");
+
+    /* Austritt der 101. Person im echten Store — ohne erneutes /vormerken oder /zuruecknehmen */
+    const get = await anfrage("/api/bestand", { token });
+    expect(get.http).toBe(200);
+    const bestand = get.bestand;
+    const m = bestand.mandanten.find((x) => x.id === raum);
+    m.personen[m.personen.length - 1].austritt = "2027-05-31";
+    const put = await anfrage("/api/bestand", {
+      methode: "PUT",
+      token,
+      rumpf: { bestand, etag: get.etag },
+    });
+    expect(put.http, put.fehler || JSON.stringify(put)).toBe(200);
+
+    const st = await anfrage("/api/tarifwechsel/stichtag-pruefen", {
+      methode: "POST",
+      token: betreiberToken,
+      rumpf: { mandantId: raum, bestand: raum, stichtag: "2027-06-01" },
+    });
+    expect(st.http).toBe(200);
+    expect(st.angewendet).toEqual([]);
+    expect(st.verworfen).toHaveLength(1);
+    expect(st.verworfen[0]).toMatchObject({ mandantId: raum, ereignis: "am_stichtag_verworfen", vonTarif: "basis", zielTarif: "pro" });
+
+    const stand = await anfrage("/api/tarifwechsel/status", { token });
+    expect(stand.eintraege[0].tarif).toBe("basis");
+    expect(stand.geplant).toEqual([]);
+  }, 30_000);
+
+  it("EXT-P0-02a: standortPersonen bleibt erhalten (101+50 -> Enterprise 379 €, 100+100 -> Business 199 €, 200->201 -> Enterprise 379 €)", async () => {
+    const raum = "w65-ext-p02-sites";
+    const token = await raumMitLeitung(raum, "W65 Standorte-Betrieb");
+
+    /* 101 + 50 über 2 Standorte -> Enterprise 379 € (+180 € ggü. Business) */
+    const v10150 = await anfrage("/api/tarifwechsel/vorschau", {
+      methode: "POST",
+      token,
+      rumpf: {
+        tarif: "pro",
+        preisversion: PREISVERSION_1219,
+        kennzahlen: { aktiveMitarbeiter: 151, standorte: 2, standortPersonen: [101, 50] },
+        stichtag: "2027-05-20",
+      },
+    });
+    expect(v10150.http).toBe(200);
+    expect(v10150.vorschau).toMatchObject({ wechselErforderlich: true, zielTarif: "enterprise", monatlichePreisdifferenz: 180 });
+    expect(v10150.hochstufung).toMatchObject({ hochstufung: true, zielTarif: "enterprise", monatlichePreisdifferenz: 180 });
+
+    /* 100 + 100 über 2 Standorte -> bleibt Business 199 € */
+    const v100100 = await anfrage("/api/tarifwechsel/vorschau", {
+      methode: "POST",
+      token,
+      rumpf: {
+        tarif: "pro",
+        preisversion: PREISVERSION_1219,
+        kennzahlen: { standortPersonen: [100, 100] },
+        stichtag: "2027-05-20",
+      },
+    });
+    expect(v100100.http).toBe(200);
+    expect(v100100.vorschau).toMatchObject({ wechselErforderlich: false, zielTarif: "pro" });
+
+    /* 200 -> Business 199 €, 201 -> Enterprise 379 € (1 Standort) */
+    const v200 = await anfrage("/api/tarifwechsel/vorschau", {
+      methode: "POST",
+      token,
+      rumpf: {
+        tarif: "pro",
+        preisversion: PREISVERSION_1219,
+        kennzahlen: { standortPersonen: [200] },
+        stichtag: "2027-05-20",
+      },
+    });
+    expect(v200.http).toBe(200);
+    expect(v200.vorschau).toMatchObject({ wechselErforderlich: false, zielTarif: "pro" });
+
+    const v201 = await anfrage("/api/tarifwechsel/vorschau", {
+      methode: "POST",
+      token,
+      rumpf: {
+        tarif: "pro",
+        preisversion: PREISVERSION_1219,
+        kennzahlen: { standortPersonen: [201] },
+        stichtag: "2027-05-20",
+      },
+    });
+    expect(v201.http).toBe(200);
+    expect(v201.vorschau).toMatchObject({ wechselErforderlich: true, zielTarif: "enterprise", monatlichePreisdifferenz: 180 });
+
+    /* Vormerken bewahrt standortPersonen und merkt Enterprise vor */
+    const vmEnt = await anfrage("/api/tarifwechsel/vormerken", {
+      methode: "POST",
+      token,
+      rumpf: {
+        tarif: "pro",
+        preisversion: PREISVERSION_1219,
+        kennzahlen: { aktiveMitarbeiter: 151, standorte: 2, standortPersonen: [101, 50] },
+        stichtag: "2027-05-20",
+      },
+    });
+    expect(vmEnt.http).toBe(200);
+    expect(vmEnt.vorgemerkt).toMatchObject({ vonTarif: "pro", zielTarif: "enterprise", monatlichePreisdifferenz: 180 });
+    expect(vmEnt.vorgemerkt.kennzahlen.standortPersonen).toEqual([101, 50]);
+
+    /* Inkonsistente Summen / fehlende Verteilung -> expliziter zuordnungsHinweis */
+    const inkonsistent = await anfrage("/api/tarifwechsel/vorschau", {
+      methode: "POST",
+      token,
+      rumpf: {
+        tarif: "pro",
+        preisversion: PREISVERSION_1219,
+        kennzahlen: { aktiveMitarbeiter: 150, standorte: 2, standortPersonen: [101, 50] },
+        stichtag: "2027-05-20",
+      },
+    });
+    expect(inkonsistent.http).toBe(200);
+    expect(inkonsistent.vorschau.zielTarif).toBe("enterprise");
+    expect(inkonsistent.zuordnungsHinweis).toMatch(/standortPersonen/);
+
+    const unklar = await anfrage("/api/tarifwechsel/vorschau", {
+      methode: "POST",
+      token,
+      rumpf: {
+        tarif: "pro",
+        preisversion: PREISVERSION_1219,
+        kennzahlen: { aktiveMitarbeiter: 151, standorte: 2 },
+        stichtag: "2027-05-20",
+      },
+    });
+    expect(unklar.http).toBe(200);
+    expect(unklar.zuordnungsHinweis).toMatch(/standortPersonen/);
+
+    /* Ungültiges standortPersonen -> 422 */
+    for (const bad of [[101, -1], [101.5], ["101"], "101", null]) {
+      const rBad = await anfrage("/api/tarifwechsel/vorschau", {
+        methode: "POST",
+        token,
+        rumpf: {
+          tarif: "pro",
+          preisversion: PREISVERSION_1219,
+          kennzahlen: { standortPersonen: bad },
+          stichtag: "2027-05-20",
+        },
+      });
+      expect(rBad.http, `bad=${JSON.stringify(bad)}`).toBe(422);
+    }
   }, 30_000);
 });
 

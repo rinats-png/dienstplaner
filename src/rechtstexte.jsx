@@ -62,6 +62,27 @@ function ZurueckgehaltenHinweis() {
 export const hatPlatzhalter = (t) => /\[BEISPIEL-|\[ZU_KLAEREN|Status:\s*ENTWURF/i.test(String(t || ""));
 /* Legal-Revision 2026-11-07: offene Betreiberangaben ([ZU_KLAEREN …]) und der Entwurfsstatus zählen mit, sonst erschiene ein Entwurf ohne Warnhinweis. */
 
+/** Entfernt interne Redaktions-Prüflisten und Dateiverweise vor der öffentlichen Anzeige; Rohdaten bleiben für hatPlatzhalter erhalten. */
+export function oeffentlicherRechtstext(quelle) {
+  const zeilen = String(quelle || "").split("\n");
+  const aus = [];
+  let ueberspringen = false;
+  for (const z of zeilen) {
+    const u = /^##\s+(.*)$/.exec(z.trim());
+    if (u) {
+      ueberspringen = /^Prüfliste\s+vor\s+Veröffentlichung\b/i.test(u[1].trim());
+    }
+    if (!ueberspringen) {
+      aus.push(
+        z
+          .replace(/\s*Offene Rechtsfragen für die externe Prüfung stehen gesammelt in `docs\/legal\/RECHTSTEXTE-PRUEFPUNKTE\.md`\./g, "")
+          .replace(/,\s*siehe `PLATZHALTER\.md`/g, ""),
+      );
+    }
+  }
+  return aus.join("\n").replace(/\n{3,}/g, "\n\n").trimEnd();
+}
+
 /* --------------------------------------------------------------------------
    Markdown, so weit diese Texte reichen
    -------------------------------------------------------------------------- */
@@ -245,7 +266,7 @@ export function Rechtstext({ id }) {
           sie zu ersetzen, der Text ist auf den tatsächlichen Produktivstand abzugleichen
           und rechtlich zu prüfen. Er ist keine Rechtsberatung.
         </div>)}
-      {markdown(eintrag.text)}
+      {markdown(oeffentlicherRechtstext(eintrag.text))}
     </div>);
 }
 

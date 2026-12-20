@@ -5,6 +5,7 @@
    ========================================================================== */
 // zeit-ok: Uhr fest (fake timers, nur Date).
 import { describe, it, expect, beforeAll, afterAll, beforeEach, vi } from "vitest";
+import fc from "fast-check";
 import { mkdtemp, rm, readFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
@@ -93,6 +94,7 @@ async function speicherLeeren() {
   const s = getStore({ name: "centric", consistency: "strong" });
   for (const key of [
     "grosskunden:status",
+    "grosskunden:vorgaenge",
     "grosskunden:preisliste",
     "grosskunden:angebote",
     "grosskunden:wiedervorlagen",
@@ -334,6 +336,233 @@ describe("W62 Grenzüberschreitungshinweise", () => {
     const h501 = u.json.hinweise.find((h) => h.id === "m-501");
     expect(h501.grosskundeStatus).toBe("in_bearbeitung");
     expect(h501.notiz).toBe("Erstgespräch terminiert");
+  });
+
+  it("EXT-P0-03: bestätigt 16 Planer und 500 + künftiger Eintritt 2027-03-01", () => {
+    const planer15 = {
+      id: "m-p15",
+      tarif: "enterprise",
+      standorte: standorteListe(1),
+      personen: [
+        { id: "bl", rolle: "leitung", status: "aktiv", eintritt: "2025-01-01" },
+        ...Array.from({ length: 15 }, (_, i) => ({ id: `pl_${i}`, rolle: "planer", status: "aktiv", eintritt: "2025-01-01" })),
+      ],
+    };
+    const planer16 = {
+      ...planer15,
+      id: "m-p16",
+      personen: [...planer15.personen, { id: "pl_15", rolle: "planer", status: "aktiv", eintritt: "2025-01-01" }],
+    };
+    expect(grosskundenMod.mandantGrenzpruefung(planer15, "2026-12-19").planer).toBe(15);
+    expect(grosskundenMod.mandantGrenzpruefung(planer15, "2026-12-19").planerUeberschritten).toBe(false);
+    expect(grosskundenMod.mandantGrenzpruefung(planer16, "2026-12-19").planer).toBe(16);
+    expect(grosskundenMod.mandantGrenzpruefung(planer16, "2026-12-19").planerUeberschritten).toBe(true);
+    expect(grosskundenMod.mandantGrenzpruefung(planer16, "2026-12-19").schwellenUeberschritten).toBe(true);
+
+    const mitZukunft = {
+      id: "m-500z",
+      tarif: "enterprise",
+      standorte: standorteListe(1),
+      personen: [
+        ...personenListe(500),
+        { id: "zukunft_1", rolle: "mitarbeiter", status: "aktiv", eintritt: "2027-03-01" },
+      ],
+    };
+    const vorEintritt = grosskundenMod.mandantGrenzpruefung(mitZukunft, "2026-12-19");
+    expect(vorEintritt.aktiveMa).toBe(500);
+    expect(vorEintritt.maUeberschritten).toBe(false);
+    expect(vorEintritt.schwellenUeberschritten).toBe(false);
+
+    const abEintritt = grosskundenMod.mandantGrenzpruefung(mitZukunft, "2027-03-01");
+    expect(abEintritt.aktiveMa).toBe(501);
+    expect(abEintritt.maUeberschritten).toBe(true);
+    expect(abEintritt.schwellenUeberschritten).toBe(true);
+  });
+
+  it("EXT-P0-03: erzwingt strikt 1 offenen Vorgang pro Mandant (auch parallel), trennt versandAm vs zugangAm (14 Kalendertage ab zugangAm, Fall 15) und garantiert Weiterbetrieb", async () => {
+    /* Parallele Auswertungen erzeugen exakt 1 offenen Vorgang je überschreitendem Mandant */
+    const parallel = await Promise.all(
+      Array.from({ length: 5 }, () => aufruf("/api/grosskunden", { token: betreiberToken })),
+    );
+    expect(parallel.every((r) => r.status === 200)).toBe(true);
+    const idSets501 = new Set(parallel.map((r) => r.json.hinweise.find((h) => h.id === "m-501").vorgangId));
+    expect(idSets501.size).toBe(1);
+    const vorgangId501 = [...idSets501][0];
+    expect(vorgangId501).toBeTruthy();
+
+    const store = getStore({ name: "centric", consistency: "strong" });
+    const gespeichert = await store.get("grosskunden:vorgaenge", { type: "json" });
+    const offene501 = gespeichert.items.filter((v) => v.mandantId === "m-501" && v.status !== "abgeschlossen");
+    expect(offene501).toHaveLength(1);
+
+    /* Nur versandAm gesetzt, noch kein zugangAm -> Frist startet noch nicht */
+    const nurVersand = await aufruf("/api/grosskunden/status", {
+      methode: "POST",
+      token: betreiberToken,
+      rumpf: { mandantId: "m-501", status: "in_bearbeitung", versandAm: "2026-12-10", notiz: "Mitteilung versendet" },
+    });
+    expect(nurVersand.status).toBe(200);
+    expect(nurVersand.json.vorgang.id).toBe(vorgangId501);
+    expect(nurVersand.json.vorgang.versandAm).toBe("2026-12-10");
+    expect(nurVersand.json.vorgang.zugangAm).toBeNull();
+    expect(nurVersand.json.vorgang.fristEnde).toBeNull();
+    expect(nurVersand.json.vorgang.fristStatus).toBe("wartet_auf_zugang");
+
+    /* zugangAm vor versandAm -> 422 */
+    const falschZugang = await aufruf("/api/grosskunden/status", {
+      methode: "POST",
+      token: betreiberToken,
+      rumpf: { mandantId: "m-501", status: "in_bearbeitung", versandAm: "2026-12-10", zugangAm: "2026-12-09" },
+    });
+    expect(falschZugang.status).toBe(422);
+
+    /* zugangAm später als versandAm -> 14 Kalendertage exakt ab zugangAm (2026-12-20 + 14 = 2027-01-03) */
+    const zugangGesetzt = await aufruf("/api/grosskunden/status", {
+      methode: "POST",
+      token: betreiberToken,
+      rumpf: { mandantId: "m-501", status: "in_bearbeitung", zugangAm: "2026-12-20" },
+    });
+    expect(zugangGesetzt.status).toBe(200);
+    expect(zugangGesetzt.json.vorgang.id).toBe(vorgangId501);
+    expect(zugangGesetzt.json.vorgang.versandAm).toBe("2026-12-10");
+    expect(zugangGesetzt.json.vorgang.zugangAm).toBe("2026-12-20");
+    expect(zugangGesetzt.json.vorgang.fristEnde).toBe("2027-01-03");
+    expect(zugangGesetzt.json.vorgang.unternehmensHinweis).toMatch(/Weiterbetrieb|ohne Einschränkung/i);
+    expect(zugangGesetzt.json.vorgang.weiterbetriebGarantiert).toBe(true);
+    expect(zugangGesetzt.json.vorgang.betriebsEinschraenkung).toBe(false);
+    expect(zugangGesetzt.json.vorgang.buchungAktiv).toBe(false);
+
+    const bestandVorher = JSON.stringify((await B.bestandLesenStreng(store, "haupt")).bestand);
+
+    /* Tag 14 (2027-01-03): noch nicht abgelaufen (frische Sitzung am Stichtag, da 24h-TTL gilt) */
+    vi.setSystemTime(new Date("2027-01-03T12:00:00Z"));
+    const tokenTag14 = (await sitzungAnlegen(
+      {
+        bestand: "haupt",
+        name: "Betreiber",
+        rolle: "betreiber",
+        person: null,
+        betrieb: 0,
+        mandantId: null,
+        einheit: null,
+        konto: "w62-betreiber",
+        zweifaktor: true,
+      },
+      24 * 3600 * 1000,
+    )).token;
+    const tag14 = await aufruf("/api/grosskunden", { token: tokenTag14 });
+    expect(tag14.status).toBe(200);
+    const hTag14 = tag14.json.hinweise.find((h) => h.id === "m-501");
+    expect(hTag14.fristEnde).toBe("2027-01-03");
+    expect(hTag14.fristAbgelaufen).toBe(false);
+    expect(hTag14.weiterbetriebGarantiert).toBe(true);
+    expect(hTag14.betriebsEinschraenkung).toBe(false);
+
+    /* Tag 15 (2027-01-04, nach Monatswechsel & Fristablauf): weiter 1 Vorgang, 0 Betriebseinschränkung */
+    vi.setSystemTime(new Date("2027-01-04T12:00:00Z"));
+    const tokenTag15 = (await sitzungAnlegen(
+      {
+        bestand: "haupt",
+        name: "Betreiber",
+        rolle: "betreiber",
+        person: null,
+        betrieb: 0,
+        mandantId: null,
+        einheit: null,
+        konto: "w62-betreiber",
+        zweifaktor: true,
+      },
+      24 * 3600 * 1000,
+    )).token;
+    const [tag15, tag15Post] = await Promise.all([
+      aufruf("/api/grosskunden", { token: tokenTag15 }),
+      aufruf("/api/grosskunden/status", {
+        methode: "POST",
+        token: tokenTag15,
+        rumpf: { mandantId: "m-501", status: "in_bearbeitung" },
+      }),
+    ]);
+    expect(tag15.status).toBe(200);
+    expect(tag15Post.status).toBe(200);
+    expect(tag15Post.json.vorgang.id).toBe(vorgangId501);
+    const hTag15 = tag15.json.hinweise.find((h) => h.id === "m-501");
+    expect(hTag15.vorgangId).toBe(vorgangId501);
+    expect(hTag15.fristAbgelaufen).toBe(true);
+    expect(hTag15.fristStatus).toBe("abgelaufen");
+    expect(hTag15.weiterbetriebGarantiert).toBe(true);
+    expect(hTag15.betriebsEinschraenkung).toBe(false);
+    expect(hTag15.buchungAktiv).toBe(false);
+    expect(JSON.stringify((await B.bestandLesenStreng(store, "haupt")).bestand)).toBe(bestandVorher);
+
+    /* Persistenz nach Modul-Neustart: einzelner Vorgang & Frist bleiben erhalten */
+    vi.resetModules();
+    const neuMod = await import("../server/funktionen/grosskunden.mjs");
+    const alterHandler = grosskundenHandler;
+    grosskundenHandler = neuMod.default;
+    try {
+      const nachNeustart = await aufruf("/api/grosskunden", { token: tokenTag15 });
+      expect(nachNeustart.status).toBe(200);
+      const hNeu = nachNeustart.json.hinweise.find((h) => h.id === "m-501");
+      expect(hNeu.vorgangId).toBe(vorgangId501);
+      expect(hNeu.versandAm).toBe("2026-12-10");
+      expect(hNeu.zugangAm).toBe("2026-12-20");
+      expect(hNeu.fristEnde).toBe("2027-01-03");
+      expect(hNeu.unternehmensHinweis).toMatch(/Weiterbetrieb|ohne Einschränkung/i);
+    } finally {
+      grosskundenHandler = alterHandler;
+    }
+
+    /* Abschluss bewahrt Historie und wird durch GET nicht still neu eröffnet */
+    const abschluss = await aufruf("/api/grosskunden/status", {
+      methode: "POST",
+      token: tokenTag15,
+      rumpf: { mandantId: "m-501", status: "abgeschlossen", notiz: "Vertrag abgeschlossen" },
+    });
+    expect(abschluss.status).toBe(200);
+    await aufruf("/api/grosskunden", { token: tokenTag15 });
+    const nachAbschluss = await store.get("grosskunden:vorgaenge", { type: "json" });
+    expect(nachAbschluss.items.filter((v) => v.mandantId === "m-501" && v.status !== "abgeschlossen")).toHaveLength(0);
+    expect(nachAbschluss.items.some((v) => v.id === vorgangId501 && v.status === "abgeschlossen")).toBe(true);
+  });
+
+  it("EXT-P0-03 Property Test (fast-check): 1 offener Vorgang pro Mandant & exakte 14-Tage-Frist ab zugangAm", async () => {
+    await fc.assert(
+      fc.asyncProperty(
+        fc.integer({ min: 1, max: 6 }),
+        fc.integer({ min: 0, max: 20 }),
+        fc.integer({ min: 0, max: 20 }),
+        async (wiederholungen, versandOffset, zugangDelta) => {
+          const s = getStore({ name: "centric", consistency: "strong" });
+          await s.delete("grosskunden:vorgaenge").catch(() => {});
+          const basis = Date.UTC(2026, 11, 1);
+          const fmt = (ms) => new Date(ms).toISOString().slice(0, 10);
+          const versandAm = fmt(basis + versandOffset * 86_400_000);
+          const zugangAm = fmt(basis + (versandOffset + zugangDelta) * 86_400_000);
+          const erwartetFrist = fmt(basis + (versandOffset + zugangDelta + 14) * 86_400_000);
+
+          const ergebnisse = await Promise.all(
+            Array.from({ length: wiederholungen }, () =>
+              grosskundenMod.grosskundenVorgangSicherstellen(s, {
+                raum: "haupt",
+                mandantId: "m-prop",
+                gruende: ["Mehr als 500 aktive Mitarbeitende (501)"],
+                versandAm,
+                zugangAm,
+                heute: "2027-02-01",
+              }),
+            ),
+          );
+          expect(ergebnisse.every((e) => e.ok)).toBe(true);
+          expect(new Set(ergebnisse.map((e) => e.vorgang.id)).size).toBe(1);
+          const v = ergebnisse[0].vorgang;
+          expect(v.fristEnde).toBe(erwartetFrist);
+          expect(v.weiterbetriebGarantiert).toBe(true);
+          expect(v.betriebsEinschraenkung).toBe(false);
+          expect(v.buchungAktiv).toBe(false);
+        },
+      ),
+      { seed: 20261220, numRuns: 25 },
+    );
   });
 });
 

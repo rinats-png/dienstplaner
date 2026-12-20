@@ -4,8 +4,8 @@ import { describe, it, expect } from "vitest";
 import { createElement as h } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { RECHTSTEXTE_ANGEZEIGT } from "../src/rechtstexte-anzeige.js";
-import { ALLE_RECHTSTEXTE, RECHTSTEXTE, RECHTSTEXTE_ZURUECKGEHALTEN, Rechtliches, RechtLeiste, RechtFenster, Rechtstext }
-  from "../src/rechtstexte.jsx";
+import { ALLE_RECHTSTEXTE, RECHTSTEXTE, RECHTSTEXTE_ZURUECKGEHALTEN, Rechtliches, RechtLeiste, RechtFenster, Rechtstext,
+  hatPlatzhalter, oeffentlicherRechtstext } from "../src/rechtstexte.jsx";
 
 /* Eine Zeile, die nur im jeweiligen Text vorkommt: die erste Abschnittsüberschrift (## …). */
 const ueberschrift = (t) => /^##\s+(.+)$/m.exec(t.text)[1];
@@ -60,5 +60,46 @@ describe("Rechtstexte: Anzeigeliste", () => {
     }
     const fenster = renderToStaticMarkup(h(RechtFenster, { start: startId, onClose() {} }));
     expect([...fenster.matchAll(/aria-current="page"/g)]).toHaveLength(1);
+  });
+
+  it("öffentliches Impressum entfernt interne Prüfliste und B-02, behält Entwurf-Warnung und Status: ENTWURF", () => {
+    const flaechen = [
+      renderToStaticMarkup(h(Rechtstext, { id: "impressum" })),
+      renderToStaticMarkup(h(Rechtliches, { start: "impressum" })),
+      renderToStaticMarkup(h(Rechtliches, { start: "impressum", flaeche: true })),
+      renderToStaticMarkup(h(RechtFenster, { start: "impressum", onClose() {} })),
+    ];
+    for (const html of flaechen) {
+      expect(html).not.toContain("Prüfliste vor Veröffentlichung");
+      expect(html).not.toContain("B-02");
+      expect(html).not.toContain("RECHTSTEXTE-PRUEFPUNKTE.md");
+      expect(html).not.toContain("PLATZHALTER.md");
+      expect(html).toContain('role="note"');
+      expect(html).toContain("Entwurf — öffentlich einsehbar, nicht rechtlich geprüft.");
+      expect(html).toContain("Status: ENTWURF");
+    }
+    const roh = ALLE_RECHTSTEXTE.find((t) => t.id === "impressum").text;
+    expect(hatPlatzhalter(roh)).toBe(true);
+    expect(roh).toContain("Prüfliste vor Veröffentlichung");
+    expect(roh).toContain("B-02");
+
+    const synthese = [
+      "# Probe",
+      "Status: ENTWURF",
+      "## Abschnitt A",
+      "Inhalt A",
+      "## Prüfliste vor Veröffentlichung",
+      "- Intern (B-02)",
+      "- [ZU_KLAEREN: offen]",
+      "## Abschnitt B",
+      "Inhalt B",
+    ].join("\n");
+    const gefiltert = oeffentlicherRechtstext(synthese);
+    expect(gefiltert).toContain("Abschnitt A");
+    expect(gefiltert).toContain("Abschnitt B");
+    expect(gefiltert).not.toContain("Prüfliste vor Veröffentlichung");
+    expect(gefiltert).not.toContain("B-02");
+    expect(gefiltert).not.toContain("ZU_KLAEREN");
+    expect(hatPlatzhalter(synthese)).toBe(true);
   });
 });

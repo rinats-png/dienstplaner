@@ -22,6 +22,7 @@ import { readFileSync, rmSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { createElement as h } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
+import fc from "fast-check";
 import {
   PREISVERSIONEN,
   ALTE_PREISVERSION,
@@ -33,9 +34,11 @@ import {
   preisRechnen,
   passenderTarif,
   tarifWechselVorschau,
+  automatischeHochstufungZumFolgemonat,
   jahresVorauszahlungBerechnen,
   jahresUpgradeDifferenzBerechnen,
 } from "../server/lib/preise.mjs";
+import { tarifwechselBehandeln } from "../server/funktionen/tarifwechsel.mjs";
 import {
   STUFEN,
   stufenFuer,
@@ -442,5 +445,299 @@ describe("W72 Vollständige Parität über alle Schichten", () => {
     } finally {
       rmSync(w, { recursive: true, force: true });
     }
+  });
+});
+
+describe("W72 EXT-P0-01/02a Regressionen & fast-check Eigenschaften", () => {
+  function memStoreErstellen(initial = {}) {
+    const map = new Map(Object.entries(initial).map(([k, v]) => [k, JSON.stringify(v)]));
+    return {
+      async get(key, opts) {
+        if (!map.has(key)) return null;
+        const raw = map.get(key);
+        return opts && opts.type === "json" ? JSON.parse(raw) : raw;
+      },
+      async getWithMetadata(key, opts) {
+        if (!map.has(key)) return null;
+        const raw = map.get(key);
+        return { data: opts && opts.type === "json" ? JSON.parse(raw) : raw, metadata: {}, etag: "1" };
+      },
+      async getMetadata(key) {
+        return map.has(key) ? { metadata: {}, etag: "1" } : null;
+      },
+      async list({ prefix = "" } = {}) {
+        const blobs = [];
+        for (const key of map.keys()) {
+          if (key.startsWith(prefix)) blobs.push({ key, etag: "1" });
+        }
+        return { blobs };
+      },
+      async setJSON(key, val) {
+        map.set(key, JSON.stringify(val));
+      },
+      async set(key, val) {
+        map.set(key, typeof val === "string" ? val : JSON.stringify(val));
+      },
+    };
+  }
+
+  function handlerHelfer(store, sessionOverride = {}) {
+    const sessions = {
+      betreiber: { rolle: "betreiber", name: "Betreiber", zweifaktor: true },
+      leitungA: { rolle: "leitung", bestand: "raum-a", mandantId: "mA", personId: "p1", zweifaktor: true },
+      ...sessionOverride,
+    };
+    const sitzungLesenFn = async (req) => ({
+      sitzung: sessions[req.headers.get("x-test-session")] || null,
+    });
+    const protokollFn = async () => {};
+    return async (methode, pfad, session, body) => {
+      const headers = new Headers({ "x-test-session": session });
+      if (body !== undefined) headers.set("content-type", "application/json");
+      const req = new Request(`https://centric.test${pfad}`, {
+        method: methode,
+        headers,
+        body: body !== undefined ? JSON.stringify(body) : undefined,
+      });
+      const res = await tarifwechselBehandeln(req, { store, sitzungLesenFn, protokollFn });
+      return { status: res.status, daten: await res.json() };
+    };
+  }
+
+  const personenListe = (anzahl, austrittBeiLetzter = null) =>
+    Array.from({ length: anzahl }, (_, i) => ({
+      id: `p${i + 1}`,
+      status: "aktiv",
+      eintritt: "2026-01-01",
+      ...(austrittBeiLetzter && i === anzahl - 1 ? { austritt: austrittBeiLetzter } : {}),
+      zugehoerigkeit: [{ ab: "2026-01-01", einheitId: "e1" }],
+    }));
+
+  it("deckt Fall 13 (853,20 € Jahr & 648 € für 6 volle Restmonate) sowie Grenzmatrix ab", () => {
+    const basisJahr = jahresVorauszahlungBerechnen(79);
+    const busJahr = jahresVorauszahlungBerechnen(199);
+    expect(basisJahr.jahresNetto).toBe(853.2);
+    expect(busJahr.jahresNetto).toBe(2149.2);
+    expect(Math.round((busJahr.jahresNetto - basisJahr.jahresNetto) * 100) / 2).toBe(64800);
+    const diff6 = jahresUpgradeDifferenzBerechnen(79, 199, 6);
+    expect(diff6).toMatchObject({ differenzCent: 64800, differenzEuro: 648 });
+
+    expect(automatischeHochstufungZumFolgemonat(
+      { tarif: "pro", preisversion: PREISVERSION_1219 },
+      { standortPersonen: [101, 50] },
+      "2027-05-20",
+    )).toMatchObject({ hochstufung: true, zielTarif: "enterprise", monatlichePreisdifferenz: 180 });
+    expect(automatischeHochstufungZumFolgemonat(
+      { tarif: "pro", preisversion: PREISVERSION_1219 },
+      { standortPersonen: [100, 100] },
+      "2027-05-20",
+    )).toMatchObject({ hochstufung: false, zielTarif: "pro" });
+    expect(automatischeHochstufungZumFolgemonat(
+      { tarif: "pro", preisversion: PREISVERSION_1219 },
+      { standortPersonen: [200] },
+      "2027-05-20",
+    )).toMatchObject({ hochstufung: false, zielTarif: "pro" });
+    expect(automatischeHochstufungZumFolgemonat(
+      { tarif: "pro", preisversion: PREISVERSION_1219 },
+      { standortPersonen: [201] },
+      "2027-05-20",
+    )).toMatchObject({ hochstufung: true, zielTarif: "enterprise", monatlichePreisdifferenz: 180 });
+  });
+
+  it("EXT-P0-01: stichtag-pruefen liest maßgeblichen Mandanten aus store (bestandLesenStreng) und verwirft bei Rückgang oder Alt-Preisversion", async () => {
+    const store = memStoreErstellen({
+      "bestand:raum-a": {
+        mandanten: [{
+          id: "mA",
+          tarif: "basis",
+          preisversion: PREISVERSION_1219,
+          standorte: [{ id: "st1", name: "St1" }],
+          einheiten: [{ id: "e1", standortId: "st1" }],
+          personen: personenListe(101),
+        }],
+      },
+    });
+    const call = handlerHelfer(store);
+
+    const vm = await call("POST", "/api/tarifwechsel/vormerken", "leitungA", {
+      kennzahlen: { aktiveMitarbeiter: 101, standorte: 1, standortPersonen: [101] },
+      stichtag: "2027-05-20",
+    });
+    expect(vm.status).toBe(200);
+    expect(vm.daten.status).toBe("vorgemerkt");
+
+    /* Bestand im Store sinkt zum 31.05. auf 100 aktive MA — ohne weiteren /vormerken-Aufruf! */
+    await store.setJSON("bestand:raum-a", {
+      mandanten: [{
+        id: "mA",
+        tarif: "basis",
+        preisversion: PREISVERSION_1219,
+        standorte: [{ id: "st1", name: "St1" }],
+        einheiten: [{ id: "e1", standortId: "st1" }],
+        personen: personenListe(101, "2027-05-31"),
+      }],
+    });
+
+    const st1 = await call("POST", "/api/tarifwechsel/stichtag-pruefen", "betreiber", { stichtag: "2027-06-01" });
+    expect(st1.status).toBe(200);
+    expect(st1.daten.angewendet).toEqual([]);
+    expect(st1.daten.verworfen).toHaveLength(1);
+    expect(st1.daten.verworfen[0]).toMatchObject({ ereignis: "am_stichtag_verworfen", vonTarif: "basis", zielTarif: "pro" });
+
+    /* Zweiter Lauf am selben Stichtag bleibt strikt No-Op */
+    const status1 = await call("GET", "/api/tarifwechsel/status", "leitungA");
+    const st2 = await call("POST", "/api/tarifwechsel/stichtag-pruefen", "betreiber", { stichtag: "2027-06-01" });
+    expect(st2.daten.angewendet).toEqual([]);
+    expect(st2.daten.verworfen).toEqual([]);
+    const status2 = await call("GET", "/api/tarifwechsel/status", "leitungA");
+    expect(status2.daten.eintraege[0].tarif).toBe("basis");
+    expect(status2.daten.eintraege[0].historie).toHaveLength(status1.daten.eintraege[0].historie.length);
+    expect(status2.daten.audit).toHaveLength(status1.daten.audit.length);
+  });
+
+  it("EXT-P0-01: stichtag-pruefen respektiert historische vereinbarte Preisversion 2026-12-11 aus dem Store", async () => {
+    const store = memStoreErstellen({
+      "bestand:raum-a": {
+        mandanten: [{
+          id: "mA",
+          tarif: "basis",
+          preisversion: PREISVERSION_1211,
+          standorte: [{ id: "st1", name: "St1" }],
+          einheiten: [{ id: "e1", standortId: "st1" }],
+          personen: personenListe(101),
+        }],
+      },
+    });
+    const call = handlerHelfer(store);
+    await store.setJSON("tarifwechsel:zustand", {
+      mandanten: {
+        "raum-a::mA": {
+          mandantId: "mA",
+          bestand: "raum-a",
+          tarif: "basis",
+          preisversion: PREISVERSION_1219,
+          vorgemerkt: {
+            id: "vm-alt",
+            vonTarif: "basis",
+            zielTarif: "pro",
+            grund: "ma_grenze",
+            wirksamAb: "2027-06-01",
+            monatlichePreisdifferenz: 120,
+            istGrosskunde: false,
+            automatischWirksam: true,
+            klaerungErforderlich: false,
+            vorgemerktAm: "2027-05-20",
+            version: PREISVERSION_1219,
+            kennzahlen: { aktiveMitarbeiter: 101, standorte: 1 },
+          },
+          rueckgangHinweis: null,
+          klaerungOffen: false,
+          historie: [],
+        },
+      },
+      audit: [],
+    });
+
+    const st = await call("POST", "/api/tarifwechsel/stichtag-pruefen", "betreiber", { stichtag: "2027-06-01" });
+    expect(st.status).toBe(200);
+    expect(st.daten.angewendet).toEqual([]);
+    expect(st.daten.verworfen).toHaveLength(1);
+    const nach = await call("GET", "/api/tarifwechsel/status", "leitungA");
+    expect(nach.daten.eintraege[0].tarif).toBe("basis");
+    expect(nach.daten.geplant).toEqual([]);
+  });
+
+  it("fast-check: Cent-Exaktheit der Jahres-Upgrade-Differenz (keine Float-Drift)", () => {
+    fc.assert(
+      fc.property(
+        fc.integer({ min: 0, max: 100_000 }),
+        fc.integer({ min: 0, max: 100_000 }),
+        fc.integer({ min: 0, max: 12 }),
+        fc.integer({ min: 0, max: 100 }),
+        (altCt, neuCt, monate, rabatt) => {
+          const res = jahresUpgradeDifferenzBerechnen(altCt / 100, neuCt / 100, monate, rabatt);
+          expect(Number.isInteger(res.differenzCent)).toBe(true);
+          expect(Number.isInteger(res.monatlicheDifferenzCent)).toBe(true);
+          expect(res.differenzCent).toBe(res.monatlicheDifferenzCent * monate);
+          expect(res.differenzEuro).toBe(res.differenzCent / 100);
+          expect(res.monatlicheDifferenzCent).toBe(Math.round((neuCt - altCt) * (100 - rabatt) / 100));
+        },
+      ),
+      { seed: 20261219, numRuns: 200 },
+    );
+  });
+
+  it("fast-check: kein ungerechtfertigtes Upgrade nach Rückgang vor Stichtag & Replay-Idempotenz", async () => {
+    let lauf = 0;
+    await fc.assert(
+      fc.asyncProperty(
+        fc.integer({ min: 101, max: 200 }),
+        fc.integer({ min: 0, max: 100 }),
+        async (hoch, tief) => {
+          lauf += 1;
+          const store = memStoreErstellen();
+          const call = handlerHelfer(store, {
+            betreiber: { rolle: "betreiber", name: `Betreiber-${lauf}`, person: `fc-b-${lauf}`, zweifaktor: true },
+            leitungA: { rolle: "leitung", bestand: "raum-a", mandantId: "mA", person: `fc-drop-${lauf}`, zweifaktor: true },
+          });
+          const vm1 = await call("POST", "/api/tarifwechsel/vormerken", "leitungA", {
+            tarif: "basis",
+            preisversion: PREISVERSION_1219,
+            kennzahlen: { aktiveMitarbeiter: hoch, standorte: 1, standortPersonen: [hoch] },
+            stichtag: "2027-05-20",
+          });
+          expect(vm1.daten.vorgemerkt).not.toBeNull();
+
+          const vmDrop = await call("POST", "/api/tarifwechsel/vormerken", "leitungA", {
+            kennzahlen: { aktiveMitarbeiter: tief, standorte: 1, standortPersonen: [tief] },
+            stichtag: "2027-05-31",
+          });
+          expect(vmDrop.daten.vorgemerkt).toBeNull();
+          expect(vmDrop.daten.verworfen).not.toBeNull();
+
+          const st1 = await call("POST", "/api/tarifwechsel/stichtag-pruefen", "betreiber", { stichtag: "2027-06-01" });
+          expect(st1.daten.angewendet).toEqual([]);
+          const nach1 = await call("GET", "/api/tarifwechsel/status", "leitungA");
+          expect(nach1.daten.eintraege[0].tarif).toBe("basis");
+
+          const st2 = await call("POST", "/api/tarifwechsel/stichtag-pruefen", "betreiber", { stichtag: "2027-06-01" });
+          expect(st2.daten.angewendet).toEqual([]);
+          expect(st2.daten.verworfen).toEqual([]);
+          const nach2 = await call("GET", "/api/tarifwechsel/status", "leitungA");
+          expect(nach2.daten.eintraege[0].historie).toHaveLength(nach1.daten.eintraege[0].historie.length);
+          expect(nach2.daten.audit).toHaveLength(nach1.daten.audit.length);
+        },
+      ),
+      { seed: 20261220, numRuns: 40 },
+    );
+  });
+
+  it("fast-check: standortPersonen an 2 Standorten (Summe <= 200) erfordert Enterprise genau bei max > 100", async () => {
+    let lauf = 0;
+    await fc.assert(
+      fc.asyncProperty(
+        fc.integer({ min: 0, max: 200 }),
+        fc.integer({ min: 0, max: 200 }),
+        async (a, b) => {
+          fc.pre(a + b <= 200);
+          lauf += 1;
+          const store = memStoreErstellen();
+          const call = handlerHelfer(store, {
+            leitungA: { rolle: "leitung", bestand: "raum-a", mandantId: "mA", person: `fc-site-${lauf}`, zweifaktor: true },
+          });
+          const res = await call("POST", "/api/tarifwechsel/vorschau", "leitungA", {
+            tarif: "pro",
+            preisversion: PREISVERSION_1219,
+            kennzahlen: { standortPersonen: [a, b] },
+            stichtag: "2027-05-20",
+          });
+          expect(res.status).toBe(200);
+          const erwartetEnterprise = Math.max(a, b) > 100;
+          expect(res.daten.vorschau.zielTarif).toBe(erwartetEnterprise ? "enterprise" : "pro");
+          expect(res.daten.vorschau.wechselErforderlich).toBe(erwartetEnterprise);
+        },
+      ),
+      { seed: 20261221, numRuns: 50 },
+    );
   });
 });

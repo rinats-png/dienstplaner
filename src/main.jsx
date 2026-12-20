@@ -149,15 +149,37 @@ function Preise({ onZurueck, onStarten }) {
   const [planer, setPlaner] = useState(1);
   const [standorte, setStandorte] = useState([25]);
   const [pakete, setPakete] = useState([]);
+  const [inklusivPakete, setInklusivPakete] = useState([]);
 
   /* Die Zahlen kommen aus stufen.js — derselben Datei, aus der die
      Abrechnung rechnet. Hier stand einmal eine eigene Kopie; sie war
      schon auseinandergelaufen (kein paketeFrei, anderer Leistungstext),
      und eine zweite Preisliste ist am Ende ein Preisversprechen, das die
      Anwendung nicht einhält. */
-  const alle = STUFEN.map((s) => preisFuer(s, planer, standorte, buchbareAuswahl(pakete)));
-  const passend = alle.find((a) => a.stufe.id === passendeStufe(planer, standorte).id) || alle[alle.length - 1];
+  const buchbarePakete = buchbareAuswahl(pakete);
+  const hatKlinikAuswahl = buchbarePakete.includes("klinik");
+  const eigenstaendigePakete = paketeAngebot().filter(
+    (p) => p.buchbar && buchbarePakete.includes(p.id) && !(hatKlinikAuswahl && p.id === "pflege"),
+  );
+  const aktuelleStufe = passendeStufe(planer, standorte);
+  const maxInklSlots = aktuelleStufe.id === "enterprise" ? (aktuelleStufe.paketeFrei || 0) : 0;
+  const wahlInklAktiv = maxInklSlots > 0
+    ? inklusivPakete.filter((id, idx) => eigenstaendigePakete.some((p) => p.id === id) && inklusivPakete.indexOf(id) === idx).slice(0, maxInklSlots)
+    : [];
+  const alle = STUFEN.map((s) => s.id === "enterprise" && wahlInklAktiv.length
+    ? preisFuer(s, planer, standorte, buchbarePakete, undefined, undefined, false, wahlInklAktiv)
+    : preisFuer(s, planer, standorte, buchbareAuswahl(pakete)));
+  const passend = alle.find((a) => a.stufe.id === aktuelleStufe.id) || alle[alle.length - 1];
   const S = K.summeFuer([...passend.pakete.zahlend, ...passend.pakete.frei].map((p) => p.id));
+  const setzeInklusivSlot = (idx, wert) => {
+    const slots = Array.from({ length: maxInklSlots }, (_, j) => wahlInklAktiv[j] || "");
+    slots[idx] = wert;
+    const bereinigt = [];
+    for (const id of slots) {
+      if (id && !bereinigt.includes(id) && eigenstaendigePakete.some((p) => p.id === id)) bereinigt.push(id);
+    }
+    setInklusivPakete(bereinigt);
+  };
 
   const aendereStandort = (i, wert) =>
     setStandorte((s) => s.map((x, ix) => ix === i ? Math.max(0, wert) : x));
@@ -180,6 +202,7 @@ function Preise({ onZurueck, onStarten }) {
      „279.00 €" zwei Zeilen über einem „279,00 €". */
   const eur = (n) => n.toLocaleString("de-DE",
     { minimumFractionDigits: 2, maximumFractionDigits: 2 }) + " €";
+  const paketBetragText = (betrag, kennz) => `${eur(betrag)}${kennz ? ` · ${kennz}` : ""}`;
 
   const Zahl = ({ wert, einheit, gross }) => (
     <span style={{ fontVariantNumeric: "tabular-nums" }}>
@@ -231,7 +254,7 @@ function Preise({ onZurueck, onStarten }) {
             beschriftung="Personen je Standort" einheit="Personen"
             min={5} max={300} schritt={5} wert={leitgroesse} onChange={setzeGroesse}
             hinweis={gleichGross
-              ? "Nur für die Einstufung der Standorte über dem Kontingent — die Zahl der Beschäftigten selbst geht nicht in den Preis ein."
+              ? "Aktive Beschäftigte und Standortgrenzen bestimmen den Standardtarif; innerhalb eines Standardtarifs fällt keine zusätzliche Standortpauschale an."
               : "Die Standorte unten sind unterschiedlich groß; der Ring zeigt den größten. Wer ihn bewegt, setzt alle auf dieselbe Größe."} />
         </div>
 
@@ -304,6 +327,35 @@ function Preise({ onZurueck, onStarten }) {
           <div style={{ fontSize: 12.5, color: C.dim, lineHeight: 1.55, marginTop: 10 }}>
             Je Betrieb, nicht je Standort und nicht je Kopf. {branchenpaketeHinweis()}
           </div>
+          {passend.stufe.id === "enterprise" && eigenstaendigePakete.length > (passend.stufe.paketeFrei || 0) && (
+            <div>
+              <div className="v4-feld-label">Inklusivpakete in {passend.stufe.name} ({passend.stufe.paketeFrei} Plätze nach Wahl)</div>
+              {Array.from({ length: passend.stufe.paketeFrei || 0 }, (_, idx) => (
+                <label key={idx} className="v4-feld">
+                  <span className="v4-feld-label">{idx + 1}. Inklusivpaket</span>
+                  <select
+                    className="v4-feld-eingabe"
+                    value={wahlInklAktiv[idx] || ""}
+                    onChange={(e) => setzeInklusivSlot(idx, e.target.value)}
+                  >
+                    <option value="">Automatisch (teuerstes Paket)</option>
+                    {eigenstaendigePakete.map((p) => (
+                      <option
+                        key={p.id}
+                        value={p.id}
+                        disabled={wahlInklAktiv.some((g, j) => j !== idx && g === p.id)}
+                      >
+                        {p.name} ({paketBetragText(p.aufpreis, K.paket(p.id))})
+                      </option>
+                    ))}
+                  </select>
+                </label>
+              ))}
+              <div className="v4-feld-hinweis">
+                Ohne Auswahl werden automatisch die zwei teuersten eigenständigen Branchenpakete angerechnet.
+              </div>
+            </div>
+          )}
         </fieldset>
 
         <div style={{ borderTop: `1px solid ${C.line}`, paddingTop: 20 }}>
@@ -426,7 +478,7 @@ function Preise({ onZurueck, onStarten }) {
         {[["Betriebsrat",
           "Ein lesender Zugang für die Mitbestimmung ist vorgesehen; er geht nicht in den Preis dieses Rechners ein."],
           ["Wer geplant wird",
-            "Sub-Planer und Betriebsrat gehen nicht in den Preis ein. Aktive Beschäftigte bestimmen zusammen mit der Standortzahl den passenden Standardtarif (Basis bis 100 MA, Business bis 200 MA / max. 100 je Standort bei 2 Standorten, Enterprise bis 500 MA)."],
+            "SUB-Planer mit eigenem Planungsrecht zählen mit; Beschäftigte und Betriebsrat ohne Planungsrecht gehen nicht in den Preis ein. Aktive Beschäftigte bestimmen zusammen mit der Standortzahl den passenden Standardtarif (Basis bis 100 MA, Business bis 200 MA / max. 100 je Standort bei 2 Standorten, Enterprise bis 500 MA)."],
           ["Export in offenen Formaten",
             "Sieben Tabellen als CSV. Eine Dienstplanung ist betriebskritisch — die Frage, wie man wieder herauskommt, gehört an den Anfang."],
           ["Testbetrieb",
