@@ -181,9 +181,16 @@ export function branchenBefunde(m0, da, d, { personenImDienst, personenImDienstB
     if (!pflegeIdx) { pflegeIdx = pflegequalIndex(m); vorab.pflegeIdxByM.set(m, pflegeIdx); }
   }
   let rotationList = null;
-  if (vorab && vorab.rotationByM && module === BRANCHENMODULE) {
-    rotationList = vorab.rotationByM.get(m);
-    if (!rotationList) { rotationList = rotationBefunde(m, { module }); vorab.rotationByM.set(m, rotationList); }
+  if (person && person.id !== undefined && typeof d === "string" && d) {
+    if (vorab && vorab.rotationByM && module === BRANCHENMODULE) {
+      let byKey = vorab.rotationByM.get(m);
+      if (!byKey) { byKey = new Map(); vorab.rotationByM.set(m, byKey); }
+      const rk = `${person.id}|${d}`;
+      rotationList = byKey.get(rk);
+      if (!rotationList) { rotationList = rotationBefunde(m, { module, personId: person.id, tag: d }); byKey.set(rk, rotationList); }
+    } else {
+      rotationList = rotationBefunde(m, { module, personId: person.id, tag: d });
+    }
   }
 
   let pflegePersonen = personen;
@@ -201,7 +208,7 @@ export function branchenBefunde(m0, da, d, { personenImDienst, personenImDienstB
     /* W21-P (Q3 b): Besetzung nach Qualifikationsniveau gegen die Mindestwerte des Betriebs — leer (0) = keine Prüfung, nur Hinweis. */
     ...(typeof qualGueltig === "function" && pflegeAn ? pflegequalBefunde(m, da, d, person, pflegePersonen, { auswerten, qualGueltig, heute: tag, module, index: pflegeIdx }) : []),
     ...bereitschaft,
-    ...(rotationList || rotationBefunde(m, { module })),
+    ...(rotationList || []),
   ];
 
   /* Betriebliche Regelwerte (WP-19.0, G4) heben Hinweise auf „Achtung“. Bei verbindlichen Modulregeln

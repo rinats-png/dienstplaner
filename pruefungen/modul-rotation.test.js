@@ -19,6 +19,7 @@ import { pruefeRegister } from "../src/regelregister.js";
 import { RotationUebersicht } from "../src/module/rotation.jsx";
 import { rotationEintragen, RotationPflege } from "../src/module/rotation-pflege.js";
 import { bestandFuerAntwort, zusammenfuehren } from "../server/lib/rechte.mjs";
+import { branchenBefunde } from "../server/lib/branchenbefunde.mjs";
 
 const EINHEITEN = [{ id: "ch", name: "Chirurgie" }, { id: "in", name: "Innere" }, { id: "nt", name: "Notaufnahme" }];
 const K = (liste) => Object.fromEntries(liste.map((e) => [`${e.id}|${e.von}`, e]));
@@ -112,6 +113,35 @@ describe("Überschneidungen (X2): Hinweis, kein stiller Eingriff", () => {
     expect(b[0]).toMatchObject({ regelId: "ROTATION-UEBERSCHNEIDUNG-01", stufe: "hinweis", art: "branche" });
     expect(JSON.stringify(b)).not.toMatch(/pers-anna/);
     expect(rotationBefunde(betrieb({ an: false, rot: [EIN(), EIN({ id: "r2", einheitId: "nt" })] }))).toEqual([]);
+  });
+  it("FB3-06: filtert nach Person und Tag und meldet nichts an fremden Zellen über branchenBefunde", () => {
+    const m = betrieb({ rot: [EIN(), EIN({ id: "r2", einheitId: "nt", von: "2026-11-08", bis: "2026-11-12" })] });
+    // Fremde Person am Tag der Überschneidung
+    expect(rotationBefunde(m, { module: AKTIV, personId: "pers-ben", tag: "2026-11-08" })).toEqual([]);
+    // Betroffene Person außerhalb der Überlappung (2026-11-08..2026-11-10)
+    expect(rotationBefunde(m, { module: AKTIV, personId: "pers-anna", tag: "2026-11-07" })).toEqual([]);
+    expect(rotationBefunde(m, { module: AKTIV, personId: "pers-anna", tag: "2026-11-11" })).toEqual([]);
+    // Betroffene Person an Start-, Mittel- und Endtag der Überlappung
+    for (const tag of ["2026-11-08", "2026-11-09", "2026-11-10"]) {
+      const b = rotationBefunde(m, { module: AKTIV, personId: "pers-anna", tag });
+      expect(b).toHaveLength(1);
+      expect(b[0].text).toContain(tag);
+      expect(JSON.stringify(b)).not.toMatch(/pers-anna/);
+    }
+    // explizites null / fehlender Tag-Typ → fail-closed leer
+    expect(rotationBefunde(m, { module: AKTIV, personId: null, tag: "2026-11-08" })).toEqual([]);
+    expect(rotationBefunde(m, { module: AKTIV, personId: "pers-anna", tag: null })).toEqual([]);
+    // Einbindung in branchenBefunde
+    const da = { id: "F" };
+    expect(branchenBefunde(m, da, "2026-11-09", { personenImDienst: () => [{ id: "pers-ben" }], person: { id: "pers-ben" }, heute: "2026-11-09", module: AKTIV })).toEqual([]);
+    expect(branchenBefunde(m, da, "2026-11-05", { personenImDienst: () => [{ id: "pers-anna" }], person: { id: "pers-anna" }, heute: "2026-11-05", module: AKTIV })).toEqual([]);
+    expect(branchenBefunde(m, da, "2026-11-09", { personenImDienst: () => [], heute: "2026-11-09", module: AKTIV })).toEqual([]);
+    expect(branchenBefunde(m, da, undefined, { personenImDienst: () => [{ id: "pers-anna" }], person: { id: "pers-anna" }, module: AKTIV })).toEqual([]);
+    const treffer = branchenBefunde(m, da, "2026-11-09", { personenImDienst: () => [{ id: "pers-anna" }], person: { id: "pers-anna" }, heute: "2026-11-09", module: AKTIV });
+    expect(treffer).toHaveLength(1);
+    expect(treffer[0]).toMatchObject({ regelId: "ROTATION-UEBERSCHNEIDUNG-01", stufe: "hinweis", art: "branche" });
+    expect(treffer[0].text).toContain("2026-11-09");
+    expect(JSON.stringify(treffer)).not.toMatch(/pers-anna/);
   });
 });
 
