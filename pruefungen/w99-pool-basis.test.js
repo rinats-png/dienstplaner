@@ -74,8 +74,11 @@ describe("P2 — ohne Änderung an den Modulfeldern stabil", () => {
     expect(r2).toEqual({ ok: true, auftragId: r1.auftragId, basis: r1.basis, wiederverwendet: "fertig" });
   });
   it("ohne Modulfelder (auch leer): exakt die Basis von vorher", () => {
-    /* Der Anker des Leerbetriebs ist der Montag der laufenden Woche; der Hash wurde mit dem Anker 2026-11-30 festgehalten (W224). */
-    expect(vorschlagBasis({ ...kleinerBetrieb(12), anker: BASIS_VORHER.anker }, YM)).toBe(BASIS_VORHER.klein);
+    /* Der Anker des Leerbetriebs ist der Montag der laufenden Woche; der Hash wurde am Stand W98/W224 mit Anker 2026-11-30
+       und der damaligen Standard-Einheitsfarbe #017070 (vor CR-12 #1D4ED8 in server/lib/leerbetrieb.mjs) festgehalten. */
+    const b = kleinerBetrieb(12);
+    const kleinVorCR12 = { ...b, anker: BASIS_VORHER.anker, einheiten: b.einheiten.map((e, i) => (i === 0 ? { ...e, farbe: "#017070" } : e)) };
+    expect(vorschlagBasis(kleinVorCR12, YM)).toBe(BASIS_VORHER.klein);
     expect(vorschlagBasis(grund(), YM)).toBe(BASIS_VORHER.einfach);
     expect(vorschlagBasis(grund({ postenPlan: {}, bereichsPlan: {}, objekte: [], funktionsbereiche: [] }), YM)).toBe(BASIS_VORHER.einfach);
   });
