@@ -36,8 +36,9 @@ describe("Einbindung im Quelltext", () => {
   /* Anwenderabnahme ANW-T03-9 (09.12.2026): +2 Zeilen — Knopf „Plan als CSV“ (bestehender Export, org.edit) mit Kommentar. */
   /* ANW-T03-1 (Abnahme T03): +2 Zeilen — Import und Einhängung RegelsperreHinweis. */
   /* W19-A (6cf1c8d04): +9 Zeilen — memoisiertes Filtern, Leer-Zustand und Schutz vor fehlendem bes[d]. */
-  it("Pins: monatsplan.jsx 250 (vorher 241; davor 239; davor 237; davor 227, davor 225, vom Betreiber genehmigt), planer-vorschlag.jsx 419 unverändert", () => {
-    expect(zeilen("src/ansichten/monatsplan.jsx")).toBe(250);
+  /* P2027/Crystal 1.5: 250 → 338 Zeilen (Glasschichten, Aktionsleiste, kompakte Darstellung). */
+  it("Pins: monatsplan.jsx 338 (vorher 250; davor 241; davor 239; davor 237; davor 227, davor 225, vom Betreiber genehmigt), planer-vorschlag.jsx 419 unverändert", () => {
+    expect(zeilen("src/ansichten/monatsplan.jsx")).toBe(338);
     expect(zeilen("src/ansichten/planer-vorschlag.jsx")).toBe(419);
   });
   it("die Komponente liegt weiter unter src/komponenten/ und hat keine Inline-Stile und keine Farbwerte", () => {

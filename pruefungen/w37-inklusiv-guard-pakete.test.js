@@ -146,33 +146,34 @@ describe("W37: pakete.jsx zeigt tarifangepassten monatlichen Paketaufpreis (nett
     expect(html).not.toContain("vor Freiplatzabzug");
   });
 
-  it("Enterprise + 2 Pakete: teuerstes Paket frei, günstigeres berechnet", () => {
+  it("Enterprise + 3 Pakete: 2 teuerste Pakete frei, günstigstes berechnet", () => {
     vi.useFakeTimers();
     vi.setSystemTime(new Date("2026-12-19T10:00:00Z"));
     const m = mandant({
       tarif: "enterprise",
-      pakete: ["sicherheit", "industrie"],
-      paketZustimmungen: [zust("sicherheit"), zust("industrie")],
+      pakete: ["sicherheit", "industrie", "pflege"],
+      paketZustimmungen: [zust("sicherheit"), zust("industrie"), zust("pflege")],
     });
     const html = renderToStaticMarkup(h(Pakete, { db: dbMit(m), akt: {} }));
     expect(PREIS("sicherheit")).toBeGreaterThan(PREIS("industrie"));
-    expect(aufpreisAnzeige(html)).toBe(eur0(PREIS("industrie")));
-    expect(html).toContain(`Im Tarif Enterprise inklusive (bereits abgezogen): ${paketVon("sicherheit").name}.`);
+    expect(PREIS("industrie")).toBeGreaterThan(PREIS("pflege"));
+    expect(aufpreisAnzeige(html)).toBe(eur0(PREIS("pflege")));
+    expect(html).toContain(`Im Tarif Enterprise inklusive (bereits abgezogen): ${paketVon("sicherheit").name}, ${paketVon("industrie").name}.`);
     expect(html).not.toContain("vor Freiplatzabzug");
   });
 
-  it("Enterprise + 2 Pakete + explizites preisgestaltung.inklusivPaket: Wunschpaket frei, anderes berechnet", () => {
+  it("Enterprise + 3 Pakete + explizites preisgestaltung.inklusivPaket: Wunschpaket und teuerstes verbleibendes frei, drittes berechnet", () => {
     vi.useFakeTimers();
     vi.setSystemTime(new Date("2026-12-19T10:00:00Z"));
     const m = mandant({
       tarif: "enterprise",
-      pakete: ["sicherheit", "industrie"],
-      paketZustimmungen: [zust("sicherheit"), zust("industrie")],
-      preisgestaltung: { inklusivPaket: "industrie" },
+      pakete: ["sicherheit", "industrie", "pflege"],
+      paketZustimmungen: [zust("sicherheit"), zust("industrie"), zust("pflege")],
+      preisgestaltung: { inklusivPaket: "pflege" },
     });
     const html = renderToStaticMarkup(h(Pakete, { db: dbMit(m), akt: {} }));
-    expect(aufpreisAnzeige(html)).toBe(eur0(PREIS("sicherheit")));
-    expect(html).toContain(`Im Tarif Enterprise inklusive (bereits abgezogen): ${paketVon("industrie").name}.`);
+    expect(aufpreisAnzeige(html)).toBe(eur0(PREIS("industrie")));
+    expect(html).toContain(`Im Tarif Enterprise inklusive (bereits abgezogen): ${paketVon("sicherheit").name}, ${paketVon("pflege").name}.`);
     expect(html).not.toContain("vor Freiplatzabzug");
   });
 

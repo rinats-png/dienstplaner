@@ -35,9 +35,9 @@ const MOBIL_ANSICHTEN = [
   ["mobil-schmal-320x568", { width: 320, height: 568 }],
 ];
 const GLAS_STUFEN = [
-  ["dezent", "Dezent", "dezent", "blur(12px)"],
+  ["dezent", "Dezent", "dezent", "blur(8px)"],
   ["standard", "Standard", null, "blur("],
-  ["intensiv", "Intensiv", "intensiv", "blur(28px)"],
+  ["intensiv", "Intensiv", "intensiv", "blur(32px)"],
 ];
 
 const BEKANNTE_404_PFADE = new Set([
@@ -471,9 +471,9 @@ test.describe("W56 Crystal 1.5 Gesamt-Spec (Phase 1+2)", () => {
         const nachReloadMetriken = await leseGlasMetriken(page);
         expect(nachReload.glasAttr, `${thema}: Persistenz data-c15-glas nach Reload`).toBe("intensiv");
         expect(nachReload.glasSpeicher, `${thema}: Persistenz localStorage nach Reload`).toBe("intensiv");
-        expect(nachReloadMetriken.c15FilterToken, `${thema}: Reload --c15-filter intensiv`).toContain("blur(28px)");
+        expect(nachReloadMetriken.c15FilterToken, `${thema}: Reload --c15-filter intensiv`).toContain("blur(32px)");
         if (nachReloadMetriken.karteGefunden) {
-          expect(nachReloadMetriken.karteFilter, `${thema}: Reload Karte backdrop-filter intensiv`).toContain("blur(28px)");
+          expect(nachReloadMetriken.karteFilter, `${thema}: Reload Karte backdrop-filter intensiv`).toContain("blur(32px)");
         }
         const loadEintrag = nachReload.fouc.find((e) => e.phase === "load");
         const dclEintrag = nachReload.fouc.find((e) => e.phase === "DOMContentLoaded");
@@ -487,7 +487,7 @@ test.describe("W56 Crystal 1.5 Gesamt-Spec (Phase 1+2)", () => {
         await expect.poll(() => page.evaluate(() => document.documentElement.getAttribute("data-c15-glas"))).toBe("intensiv");
         const loginIntensiv = await leseGlasMetriken(page);
         expect(loginIntensiv.v4Aktiv, `${thema}: Loginseite v4-aktiv`).toBe(true);
-        expect(loginIntensiv.c15FilterToken, `${thema}: Loginseite --c15-filter intensiv blur(28px)`).toContain("blur(28px)");
+        expect(loginIntensiv.c15FilterToken, `${thema}: Loginseite --c15-filter intensiv blur(32px)`).toContain("blur(32px)");
         await page.locator("input").first().fill(zugangscode("leitung"), { timeout: 30000 });
         await page.getByRole("button", { name: /anmelden/i }).first().click();
         await page.waitForSelector(".kopfleiste", { timeout: 30000 });

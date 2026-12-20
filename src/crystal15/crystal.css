@@ -149,7 +149,7 @@ html[data-v4-aktiv] body {
     }
     :root[data-v4-app] .sw-root:not(.feldmodus) .karte:not(.c15-glas)[style*="background"] {
       background-color: transparent !important;
-      background-image: var(--c15-glas-stark);
+      background-image: var(--c15-glas-stark) !important;
       border-color: var(--c15-licht);
       box-shadow: var(--c15-kante), var(--c15-tiefe);
       -webkit-backdrop-filter: var(--c15-filter);
@@ -157,7 +157,7 @@ html[data-v4-aktiv] body {
     }
     :root[data-v4-app] .sw-root:not(.feldmodus) [role="status"][style*="background"] {
       background-color: transparent !important;
-      background-image: var(--c15-glas-stark);
+      background-image: var(--c15-glas-stark) !important;
       border-color: var(--v4-warn);
       box-shadow: var(--c15-kante), var(--c15-tiefe);
       -webkit-backdrop-filter: var(--c15-filter);
@@ -300,14 +300,14 @@ html[data-v4-aktiv] body {
   :root .v4-dialog,
   :root[data-v4-app] .toast { background-color: var(--v4-glas-grund); background-image: none; }
   :root[data-v4-app] .sw-root:not(.feldmodus) .karte:not(.c15-glas) { background-color: var(--v4-glas-grund); background-image: none; }
-  :root[data-v4-app] .sw-root:not(.feldmodus) .karte:not(.c15-glas)[style*="background"] { background-image: none; }
-  :root[data-v4-app] .sw-root:not(.feldmodus) [role="status"][style*="background"] { background-image: none; }
+  :root[data-v4-app] .sw-root:not(.feldmodus) .karte:not(.c15-glas)[style*="background"] { background-image: none !important; }
+  :root[data-v4-app] .sw-root:not(.feldmodus) [role="status"][style*="background"] { background-image: none !important; }
   :root[data-v4-app] .sw-root:not(.feldmodus) .tourleiste { background-color: var(--v4-glas-grund) !important; background-image: none !important; }
 }
 
 /* Reduzierte Transparenz (System): opak, ohne Weichzeichner und ohne Reflexe. */
 @media (prefers-reduced-transparency: reduce) {
-  .c15-glas { -webkit-backdrop-filter: none; backdrop-filter: none; background-color: var(--v4-glas-grund); background-image: linear-gradient(var(--v4-glas-grund), var(--v4-glas-grund)); }
+  .c15-glas { -webkit-backdrop-filter: none; backdrop-filter: none; background-color: var(--v4-glas-grund); background-image: none; }
   .c15-kopf { -webkit-backdrop-filter: none; backdrop-filter: none; background-color: var(--v4-glas-grund); background-image: none; }
   .c15-hintergrund, html[data-v4-aktiv] body { background-image: none; }
   :root[data-v4-app] .karte:not(.c15-glas),
@@ -319,8 +319,8 @@ html[data-v4-aktiv] body {
   :root[data-v4-app] .toast,
   :root[data-v4-app] .tourleiste { -webkit-backdrop-filter: none; backdrop-filter: none; background-color: var(--v4-glas-grund); background-image: none; }
   :root[data-v4-app] .sw-root:not(.feldmodus) .karte:not(.c15-glas) { -webkit-backdrop-filter: none; backdrop-filter: none; background-color: var(--v4-glas-grund); background-image: none; }
-  :root[data-v4-app] .sw-root:not(.feldmodus) .karte:not(.c15-glas)[style*="background"] { -webkit-backdrop-filter: none; backdrop-filter: none; background-image: none; }
-  :root[data-v4-app] .sw-root:not(.feldmodus) [role="status"][style*="background"] { -webkit-backdrop-filter: none; backdrop-filter: none; background-image: none; }
+  :root[data-v4-app] .sw-root:not(.feldmodus) .karte:not(.c15-glas)[style*="background"] { -webkit-backdrop-filter: none; backdrop-filter: none; background-image: none !important; }
+  :root[data-v4-app] .sw-root:not(.feldmodus) [role="status"][style*="background"] { -webkit-backdrop-filter: none; backdrop-filter: none; background-image: none !important; }
   :root[data-v4-app] .sw-root:not(.feldmodus) .tourleiste { -webkit-backdrop-filter: none; backdrop-filter: none; background-color: var(--v4-glas-grund) !important; background-image: none !important; }
   .c15-knopf,
   :root[data-v4-app] .btn-primary,
@@ -340,8 +340,8 @@ html[data-v4-aktiv] body {
   :root[data-v4-app] .toast,
   :root[data-v4-app] .tourleiste { -webkit-backdrop-filter: none; backdrop-filter: none; background-color: var(--v4-flaeche); background-image: none; border-color: var(--v4-line-stark); box-shadow: none; }
   :root[data-v4-app] .sw-root:not(.feldmodus) .karte:not(.c15-glas) { -webkit-backdrop-filter: none; backdrop-filter: none; background-color: var(--v4-flaeche); background-image: none; border-color: var(--v4-line-stark); box-shadow: none; }
-  :root[data-v4-app] .sw-root:not(.feldmodus) .karte:not(.c15-glas)[style*="background"] { -webkit-backdrop-filter: none; backdrop-filter: none; background-image: none; border-color: var(--v4-line-stark); box-shadow: none; }
-  :root[data-v4-app] .sw-root:not(.feldmodus) [role="status"][style*="background"] { -webkit-backdrop-filter: none; backdrop-filter: none; background-image: none; border-color: var(--v4-line-stark); box-shadow: none; }
+  :root[data-v4-app] .sw-root:not(.feldmodus) .karte:not(.c15-glas)[style*="background"] { -webkit-backdrop-filter: none; backdrop-filter: none; background-image: none !important; border-color: var(--v4-line-stark); box-shadow: none; }
+  :root[data-v4-app] .sw-root:not(.feldmodus) [role="status"][style*="background"] { -webkit-backdrop-filter: none; backdrop-filter: none; background-image: none !important; border-color: var(--v4-line-stark); box-shadow: none; }
   :root[data-v4-app] .sw-root:not(.feldmodus) .tourleiste { -webkit-backdrop-filter: none; backdrop-filter: none; background-color: var(--v4-flaeche) !important; background-image: none !important; border-color: var(--v4-line-stark) !important; box-shadow: none !important; }
   .c15-knopf,
   :root[data-v4-app] .btn-primary,
@@ -422,8 +422,7 @@ html[data-v4-aktiv] body {
   content-visibility: auto;
   contain-intrinsic-size: auto 168px;
 }
-:root[data-v4-app] .befund-zeile,
-:root[data-v4-app] .mk-person {
+:root[data-v4-app] .befund-zeile {
   content-visibility: auto;
   contain-intrinsic-size: auto 56px;
 }

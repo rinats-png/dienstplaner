@@ -74,10 +74,11 @@ describe("W54 Preisberechnung: keine Doppelberechnung, kein Inklusivplatz für E
     expect(paketposten(beide).find((p) => p.id === "pflege")).toMatchObject({ betrag: 0, status: "in Klinik enthalten" });
   });
 
-  it("Server: im Enterprise-Inklusivplatz zählt Pflege nicht — Klinik ist inklusive, Industrie wird berechnet", () => {
-    const r = berechnen("enterprise", ["pflege", "klinik", "industrie"]);
+  it("Server: im Enterprise-Inklusivplatz zählt Pflege nicht — Klinik & Sicherheit inklusive, Industrie wird berechnet (2026-12-19: 2 inkl.)", () => {
+    const r = berechnen("enterprise", ["pflege", "klinik", "sicherheit", "industrie"]);
     const p = Object.fromEntries(paketposten(r).map((x) => [x.id, x]));
     expect(p.klinik).toMatchObject({ status: "inklusive", betrag: 0 });
+    expect(p.sicherheit).toMatchObject({ status: "inklusive", betrag: 0 });
     expect(p.pflege).toMatchObject({ betrag: 0, status: "in Klinik enthalten" });
     expect(p.industrie).toMatchObject({ status: "berechnet", betrag: preisversion(AKTUELLE_PREISVERSION).pakete.industrie });
   });

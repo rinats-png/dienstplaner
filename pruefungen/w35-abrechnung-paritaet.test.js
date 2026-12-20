@@ -48,6 +48,7 @@ import {
   AKTUELLE_PREISVERSION,
   ALTE_PREISVERSION,
   PREISVERSION_1203,
+  PREISVERSION_1211,
   enthaltendePaketeImMonat,
   inklusivPaketVon,
   paketPosten,
@@ -217,7 +218,7 @@ describe("W35-PARITÄT 1: Roundtrip baueRechnung -> rechnungenPruefen", () => {
     });
     expect("fehler" in pruefe(baueRechnung(dbMit(mEnde), mEnde, "2027-02"), mEnde)).toBe(false);
 
-    // paketKuendigungen: im Kündigungsmonat aktiv (klinik frei, pflege enthalten), ab Folgemonat klinik raus (industrie frei, pflege 39 €)
+    // paketKuendigungen: 2026-12-19 (2 Inklusivpakete) — im Kündigungsmonat klinik + industrie frei, pflege enthalten; ab Folgemonat klinik raus, industrie + pflege frei
     const mK = mandantBasis({
       tarif: "enterprise",
       pakete: ["klinik", "industrie", "pflege"],
@@ -230,12 +231,12 @@ describe("W35-PARITÄT 1: Roundtrip baueRechnung -> rechnungenPruefen", () => {
     });
     const rgFeb = baueRechnung(dbMit(mK), mK, "2027-02");
     const rgMrz = baueRechnung(dbMit(mK), mK, "2027-03");
-    expect(rgFeb.netto).toBe(299 + 59); // klinik frei, pflege enthalten, industrie 59
-    expect(rgMrz.netto).toBe(299 + 39); // klinik gekündigt, industrie frei, pflege 39
+    expect(rgFeb.netto).toBe(379); // klinik + industrie frei, pflege enthalten
+    expect(rgMrz.netto).toBe(379); // klinik gekündigt, industrie + pflege frei
     expect("fehler" in pruefe(rgFeb, mK)).toBe(false);
     expect("fehler" in pruefe(rgMrz, mK)).toBe(false);
 
-    // preisversionImMonat (2026-11-24 -> 2026-12-11)
+    // preisversionImMonat (2026-11-24 -> 2026-12-19)
     const mAlt = mandantBasis({
       tarif: "basis",
       preisversion: ALTE_PREISVERSION,
@@ -246,7 +247,7 @@ describe("W35-PARITÄT 1: Roundtrip baueRechnung -> rechnungenPruefen", () => {
     expect(vw.ok).toBe(true);
     const mVW = { ...mAlt, ...vw.felder };
     expect(baueRechnung(dbMit(mVW), mVW, "2027-01").netto).toBe(178); // 89 + 89 (Wechselmonat)
-    expect(baueRechnung(dbMit(mVW), mVW, "2027-02").netto).toBe(69); // neue Version, alte 89-€-Zustimmung trägt 39 € nicht
+    expect(baueRechnung(dbMit(mVW), mVW, "2027-02").netto).toBe(79); // neue Version, alte 89-€-Zustimmung trägt 39 € nicht
     expect("fehler" in pruefe(baueRechnung(dbMit(mVW), mVW, "2027-01"), mVW)).toBe(false);
     expect("fehler" in pruefe(baueRechnung(dbMit(mVW), mVW, "2027-02"), mVW)).toBe(false);
 
@@ -271,17 +272,17 @@ describe("W35-PARITÄT 1: Roundtrip baueRechnung -> rechnungenPruefen", () => {
     const tw = tarifWechseln(mTW0, { zu: "enterprise", zustimmung: "AZ-W35", ab: "2027-02" }, { heute: "2027-01-10", von: "Betreiber" });
     expect(tw.ok).toBe(true);
     const mTW = { ...mTW0, ...tw.felder };
-    expect(baueRechnung(dbMit(mTW), mTW, "2027-01").netto).toBe(69 + 129);
-    expect(baueRechnung(dbMit(mTW), mTW, "2027-02").netto).toBe(299);
+    expect(baueRechnung(dbMit(mTW), mTW, "2027-01").netto).toBe(79 + 129);
+    expect(baueRechnung(dbMit(mTW), mTW, "2027-02").netto).toBe(379);
     expect("fehler" in pruefe(baueRechnung(dbMit(mTW), mTW, "2027-01"), mTW)).toBe(false);
     expect("fehler" in pruefe(baueRechnung(dbMit(mTW), mTW, "2027-02"), mTW)).toBe(false);
   });
 
-  it("15 % Jahres- vs. 20 % Pilotrabatt (nicht kumulierbar) und Sonderpreis + Intelligence", () => {
+  it("10 % Jahres- vs. 20 % Pilotrabatt (nicht kumulierbar) und Sonderpreis + Intelligence", () => {
     const grund = {
       tarif: "enterprise",
-      pakete: ["industrie", "sicherheit"],
-      paketZustimmungen: [zustimmung("industrie", 59), zustimmung("sicherheit", 79)],
+      pakete: ["klinik", "sicherheit", "industrie"],
+      paketZustimmungen: [zustimmung("klinik", 129), zustimmung("sicherheit", 79), zustimmung("industrie", 59)],
     };
     const mJahr = mandantBasis({ ...grund, preisgestaltung: { jahresvorauszahlung: { ab: "2027-01-01" } } });
     const mPilot = mandantBasis({ ...grund, preisgestaltung: { pilotrabatt: { nummer: 1, seit: "2027-01-15" } } });
@@ -289,12 +290,12 @@ describe("W35-PARITÄT 1: Roundtrip baueRechnung -> rechnungenPruefen", () => {
       ...grund,
       preisgestaltung: { jahresvorauszahlung: { ab: "2027-01-01" }, pilotrabatt: { nummer: 1, seit: "2027-01-15" } },
     });
-    // Enterprise 299 + industrie 59 (sicherheit 79 inkl.) = 358
+    // Enterprise 379 + industrie 59 (klinik 129 + sicherheit 79 inkl.) = 438
     const rgJahr = baueRechnung(dbMit(mJahr), mJahr, "2027-02");
     const rgPilot = baueRechnung(dbMit(mPilot), mPilot, "2027-02");
     const rgBeide = baueRechnung(dbMit(mBeide), mBeide, "2027-02");
-    expect(rgJahr.netto).toBe(Math.round(358 * 0.85 * 100) / 100);
-    expect(rgPilot.netto).toBe(Math.round(358 * 0.8 * 100) / 100);
+    expect(rgJahr.netto).toBe(Math.round(438 * 0.9 * 100) / 100);
+    expect(rgPilot.netto).toBe(Math.round(438 * 0.8 * 100) / 100);
     expect(rgBeide.netto).toBe(rgPilot.netto);
     expect("fehler" in pruefe(rgJahr, mJahr)).toBe(false);
     expect("fehler" in pruefe(rgPilot, mPilot)).toBe(false);
@@ -313,9 +314,10 @@ describe("W35-PARITÄT 1: Roundtrip baueRechnung -> rechnungenPruefen", () => {
   });
 });
 
-describe("W35-PARITÄT 2: Enterprise-Abrechnungseinheit (Betreiberentscheidung 2026-12-19)", () => {
+describe("W35-PARITÄT 2: Enterprise-Abrechnungseinheit (historisch 2026-12-11, 1 Inklusivpaket)", () => {
   it("2a: Enterprise + klinik (ohne Grund) + industrie & pflege (mit Grund) -> baueRechnung 338 €, rechnungenPruefen = ok", () => {
     const m = mandantBasis({
+      preisversion: PREISVERSION_1211,
       tarif: "enterprise",
       pakete: ["klinik", "industrie", "pflege"],
       paketZustimmungen: [zustimmung("industrie", 59), zustimmung("pflege", 39)],
@@ -332,6 +334,7 @@ describe("W35-PARITÄT 2: Enterprise-Abrechnungseinheit (Betreiberentscheidung 2
 
   it("2a-L1: Enterprise + klinik (ohne Grund) + pflege (mit Grund) -> kein eigenständiges Paket verdrängt, pflege@39 abgelehnt, baueRechnung (frei:true) ok", () => {
     const m = mandantBasis({
+      preisversion: PREISVERSION_1211,
       tarif: "enterprise",
       pakete: ["klinik", "pflege"],
       paketZustimmungen: [zustimmung("pflege", 39)],
@@ -358,6 +361,7 @@ describe("W35-PARITÄT 2: Enterprise-Abrechnungseinheit (Betreiberentscheidung 2
 
   it("2b: Enterprise + genau 1 Z5-Paket (0 € inkl., ohne Grund) -> ohneGrund im Client, frei:true im Server erlaubt, Preis > 0 gesperrt", () => {
     const m = mandantBasis({
+      preisversion: PREISVERSION_1211,
       tarif: "enterprise",
       pakete: ["industrie"],
       paketZustimmungen: [],
@@ -396,6 +400,7 @@ describe("W35-PARITÄT 2: Enterprise-Abrechnungseinheit (Betreiberentscheidung 2
   it("2c: inklusivPaket (gültig berechenbar vs. ohne Grund vs. bereits enthalten) in Client & Server konsistent", () => {
     // Gültiges berechenbares inklusivPaket ("industrie" statt teurerem "klinik")
     const mGueltig = mandantBasis({
+      preisversion: PREISVERSION_1211,
       tarif: "enterprise",
       pakete: ["klinik", "industrie", "pflege"],
       paketZustimmungen: [zustimmung("klinik", 129), zustimmung("industrie", 59), zustimmung("pflege", 39)],
@@ -410,6 +415,7 @@ describe("W35-PARITÄT 2: Enterprise-Abrechnungseinheit (Betreiberentscheidung 2
 
     // Ungültiges inklusivPaket (klinik ohne Grund): wird ignoriert, teuerstes berechenbares (industrie) erhält Platz
     const mUngueltig = mandantBasis({
+      preisversion: PREISVERSION_1211,
       tarif: "enterprise",
       pakete: ["klinik", "industrie", "pflege"],
       paketZustimmungen: [zustimmung("industrie", 59), zustimmung("pflege", 39)],
@@ -423,6 +429,7 @@ describe("W35-PARITÄT 2: Enterprise-Abrechnungseinheit (Betreiberentscheidung 2
 
     // Enthaltenes inklusivPaket ("pflege" ist in berechenbarem "klinik" enthalten): Fallback auf teuerstes ("klinik")
     const mEnthalten = mandantBasis({
+      preisversion: PREISVERSION_1211,
       tarif: "enterprise",
       pakete: ["klinik", "industrie", "pflege"],
       paketZustimmungen: [zustimmung("klinik", 129), zustimmung("industrie", 59), zustimmung("pflege", 39)],
@@ -435,7 +442,7 @@ describe("W35-PARITÄT 2: Enterprise-Abrechnungseinheit (Betreiberentscheidung 2
   });
 
   it("2d: enthaltendePaketeImMonat Edge-Cases: paketeInklusive: 2 (mit/ohne Verdrängung), Pilot, Altversion 2026-11-24", () => {
-    const v12 = preisversion(AKTUELLE_PREISVERSION);
+    const v12 = preisversion(PREISVERSION_1211);
     // 2 Inklusivplätze, 1 eigenständiges berechenbares Paket (industrie) -> klinik verdrängt nichts (1 < 2)
     expect(enthaltendePaketeImMonat(v12, ["klinik", "industrie", "pflege"], {
       inklusive: 2,
@@ -461,6 +468,7 @@ describe("W35-PARITÄT 2: Enterprise-Abrechnungseinheit (Betreiberentscheidung 2
 
     // Pilotzeitraum: keine Paketkosten, keine Paketposition, bezahlte Paketposition serverseitig abgewiesen
     const mPilot = mandantBasis({
+      preisversion: PREISVERSION_1211,
       tarif: "enterprise",
       pakete: ["klinik", "industrie", "pflege"],
       paketZustimmungen: [zustimmung("klinik", 129), zustimmung("industrie", 59), zustimmung("pflege", 39)],
@@ -497,6 +505,7 @@ describe("W35-PARITÄT 2: Enterprise-Abrechnungseinheit (Betreiberentscheidung 2
 
   it("2f: inklusivPaketVon-Parität (Top-Level, preisgestaltung, Vorrang, Prototyp-/Fehlwerte)", () => {
     const basis = {
+      preisversion: PREISVERSION_1211,
       tarif: "enterprise",
       pakete: ["sicherheit", "industrie"],
       paketZustimmungen: [zustimmung("sicherheit", 79), zustimmung("industrie", 59)],
@@ -601,6 +610,7 @@ describe("W35-PARITÄT 3: rechnungPDF (Mehrseitigkeit, Umbruch, WinAnsi) & rechn
       ...standorte.flatMap((_, i) => Array.from({ length: 20 + i * 2 }, (_, j) => person(`p_${i}_${j}`, "mitarbeiter", `e${i + 1}`))),
     ];
     const mBig = mandantBasis({
+      preisversion: PREISVERSION_1211,
       tarif: "enterprise",
       standorte,
       einheiten,

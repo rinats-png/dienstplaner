@@ -16,13 +16,17 @@ const kontrast = (a, b) => { const [x, y] = [lum(a), lum(b)].sort((p, q) => q - 
 describe("Fokusrahmen auf dunklen Flächen", () => {
   it("Held-Knopf und dunkle Übersichtskarte setzen den Akzent auf Dunkel; die gläserne Heldenkachel den Fokuston", () => {
     const s = startStil();
-    expect(s).toContain("html[data-v4-app] .th-heldknopf:focus-visible{outline-color:var(--v4-akzent-auf-dunkel);}");
+    expect(s).toContain("html[data-v4-app] .th-heldknopf:focus-visible{outline-color:var(--v4-steuer);");
     expect(s).toMatch(/html\[data-v4-app\] \.st-held :focus-visible[^{]*\{outline-color:var\(--v4-focus\); box-shadow:0 0 0 var\(--v4-fokus-abstand\) var\(--v4-focus-innen\);\}/);
     expect(s).toContain("--st-hero:var(--st-kachel); --st-hero-ink:var(--v4-text");   /* Heldenkachel nicht mehr dunkel */
     expect(uebersichtStil()).toMatch(/html\[data-v4-app\] \.uv-k\.dunkel :focus-visible[^{]*\{outline-color:var\(--v4-akzent-auf-dunkel[,)]/);
   });
   it("Fokuston der Heldenkachel gegen die Kartenfläche mindestens 3:1 in beiden Themen", () => {
-    for (const t of Object.keys(V4_FARBEN)) expect(kontrast(V4_FARBEN[t].focus, V4_FARBEN[t].flaeche), t).toBeGreaterThanOrEqual(3);
+    for (const t of Object.keys(V4_FARBEN)) {
+      expect(kontrast(V4_FARBEN[t].focus, V4_FARBEN[t].flaeche), t).toBeGreaterThanOrEqual(3);
+      expect(kontrast(V4_FARBEN[t].steuer, V4_FARBEN[t].bg), `${t} steuer auf bg`).toBeGreaterThanOrEqual(3);
+      expect(kontrast(V4_FARBEN[t].steuer, V4_FARBEN[t].sidebar), `${t} steuer auf sidebar`).toBeGreaterThanOrEqual(3);
+    }
   });
   it("Fokus der Kacheln eigenständig: Doppelring, ≥ 3:1 gegen Kartenfläche, Farbton klar von Warn-Gelb und Akzent verschieden (QS-Opus B4)", () => {
     const farbton = (h) => { const [r, g, b] = [1, 3, 5].map((i) => parseInt(h.slice(i, i + 2), 16) / 255); const mx = Math.max(r, g, b), mn = Math.min(r, g, b), d = mx - mn;

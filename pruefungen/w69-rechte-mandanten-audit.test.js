@@ -185,6 +185,13 @@ describe("W69 Rechte- & Mandanten-Audit", () => {
       { bereich: "paket", zu: "sicherheit", aktion: "abbestellen" },
       { heute: "2026-12-20", von: "LT", tarifwechsel: false, freigaben: FREIGABE_Z5, registry: BRANCHENMODULE },
     );
-    expect(buchung).toMatchObject({ ok: false, code: "BETREIBERFREIGABE", status: 409, sonderfall: true });
+    expect(buchung).toMatchObject({ ok: true, ab: "2027-01", von: "sicherheit", zu: null, preisAlt: 458, preisNeu: 379 });
+
+    const buchungAlt = buchungRechnen(
+      { ...m, preisversion: "2026-12-11", preisversionZustimmungen: [] },
+      { bereich: "paket", zu: "sicherheit", aktion: "abbestellen" },
+      { heute: "2026-12-20", von: "LT", tarifwechsel: false, freigaben: FREIGABE_Z5, registry: BRANCHENMODULE },
+    );
+    expect(buchungAlt).toMatchObject({ ok: false, code: "BETREIBERFREIGABE", status: 409, sonderfall: true });
   });
 });

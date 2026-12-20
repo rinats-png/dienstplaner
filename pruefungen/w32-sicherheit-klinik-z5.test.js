@@ -387,13 +387,22 @@ describe("3. Alle 4 Branchenpakete auf Zustand 5 + Preis- & Gegenproben", () => 
     expect(kp.enthalten.map((p) => p.id)).toEqual(["pflege"]);
     expect(kp.zahlend.map((p) => p.id)).toEqual(["klinik"]);
 
-    const ent = preisRechnen(AKTUELLE_PREISVERSION, {
-      tarif: "enterprise", planer: 8, standortPersonen: [20], pakete: ["klinik", "sicherheit"],
+    const ent2 = preisRechnen(AKTUELLE_PREISVERSION, {
+      tarif: "enterprise", planer: 6, standortPersonen: [20], pakete: ["klinik", "sicherheit"],
       berechenbar: (id) => paketBuchbar(id),
     });
-    expect(ent.posten.find((p) => p.art === "paket" && p.id === "klinik")).toMatchObject({ status: "inklusive", betrag: 0 });
-    expect(ent.posten.find((p) => p.art === "paket" && p.id === "sicherheit")).toMatchObject({ status: "berechnet", betrag: 79 });
-    expect(ent.gesamt).toBe(299 + 79);
+    expect(ent2.posten.find((p) => p.art === "paket" && p.id === "klinik")).toMatchObject({ status: "inklusive", betrag: 0 });
+    expect(ent2.posten.find((p) => p.art === "paket" && p.id === "sicherheit")).toMatchObject({ status: "inklusive", betrag: 0 });
+    expect(ent2.gesamt).toBe(379);
+
+    const ent3 = preisRechnen(AKTUELLE_PREISVERSION, {
+      tarif: "enterprise", planer: 6, standortPersonen: [20], pakete: ["klinik", "sicherheit", "industrie"],
+      berechenbar: (id) => paketBuchbar(id),
+    });
+    expect(ent3.posten.find((p) => p.art === "paket" && p.id === "klinik")).toMatchObject({ status: "inklusive", betrag: 0 });
+    expect(ent3.posten.find((p) => p.art === "paket" && p.id === "sicherheit")).toMatchObject({ status: "inklusive", betrag: 0 });
+    expect(ent3.posten.find((p) => p.art === "paket" && p.id === "industrie")).toMatchObject({ status: "berechnet", betrag: 59 });
+    expect(ent3.gesamt).toBe(379 + 59);
 
     expect(paketkosten(["sicherheit", "klinik", "pflege", "industrie"], 0, BRANCHENMODULE, PAKET_FREIGABEN, true).summe).toBe(0);
     expect(paketkosten(["sicherheit", "klinik", "pflege", "industrie"], 0, BRANCHENMODULE, {}, false).summe).toBe(0);

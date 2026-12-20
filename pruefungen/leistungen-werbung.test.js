@@ -88,9 +88,9 @@ describe("Leistungen: Ableitung für die Website", () => {
 
   it("die Paketzeile folgt dem Paketzustand (erst ab Zustand 5 „inklusive“)", () => {
     const zeile = (w) => w.leistungen.enterprise[1].text;
-    expect(zeile(websitePreise())).toBe("Ein Branchenpaket nach Wahl inklusive");
-    expect(zeile(websitePreise({}, () => 3))).toBe("Ein Branchenpaket nach Wahl inklusive – sobald buchbar");
-    expect(zeile(websitePreise({}, (id) => (id === "pflege" ? 5 : 3)))).toBe("Ein Branchenpaket nach Wahl inklusive");
-    expect(zeile(websitePreise({}, () => 4))).toBe("Ein Branchenpaket nach Wahl inklusive – sobald buchbar");
+    expect(zeile(websitePreise())).toBe("Zwei Branchenpakete nach Wahl inklusive");
+    expect(zeile(websitePreise({}, () => 3))).toBe("Zwei Branchenpakete nach Wahl inklusive – sobald buchbar");
+    expect(zeile(websitePreise({}, (id) => (id === "pflege" ? 5 : 3)))).toBe("Zwei Branchenpakete nach Wahl inklusive");
+    expect(zeile(websitePreise({}, () => 4))).toBe("Zwei Branchenpakete nach Wahl inklusive – sobald buchbar");
   });
 });

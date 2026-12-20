@@ -376,9 +376,9 @@ describe("F2: Werbung folgt dem Zustand — kein „enthalten“ unter Zustand 5
   it("heute (Stand 2026-12-19: alle 4 Pakete Zustand 5): Enterprise nennt das Inklusivpaket; Gegenprobe mit {} bleibt „sobald buchbar“", () => {
     for (const id of PAKET_IDS) expect(paketZustand(id), id).toBe(5);
     const ent = STUFEN.find((s) => s.id === "enterprise");
-    expect(ent.leistungen).toContain("Ein Branchenpaket nach Wahl inklusive");
+    expect(ent.leistungen).toContain("Zwei Branchenpakete nach Wahl inklusive");
     expect(branchenpaketeZeile()).toBe("Ein Branchenpaket nach Wahl inklusive");
-    expect(branchenpaketeHinweis()).toMatch(/In Enterprise ist ein Paket enthalten/);
+    expect(branchenpaketeHinweis()).toMatch(/In Enterprise sind 2 Pakete nach Kundenwahl enthalten/);
     /* Isolierte Gegenprobe ohne Freigaben ({}): */
     expect(branchenpaketeZeile(BRANCHENMODULE, {})).toBe("Ein Branchenpaket nach Wahl inklusive – sobald buchbar");
     expect(branchenpaketeHinweis(BRANCHENMODULE, {})).not.toMatch(/enthalten/);
@@ -395,7 +395,7 @@ describe("F2: Werbung folgt dem Zustand — kein „enthalten“ unter Zustand 5
   it("sobald ein Paket Zustand 5 hat, steht es wie bisher da", () => {
     const { liste, freigaben } = z5("pflege");
     expect(branchenpaketeZeile(liste, freigaben)).toBe("Ein Branchenpaket nach Wahl inklusive");
-    expect(branchenpaketeHinweis(liste, freigaben)).toMatch(/In Enterprise ist ein Paket enthalten/);
+    expect(branchenpaketeHinweis(liste, freigaben)).toMatch(/In Enterprise sind 2 Pakete nach Kundenwahl enthalten/);
     expect(leistungenAnzeige(["Zwei Branchenpakete – sobald verfügbar"], liste, freigaben)).toEqual(["Ein Branchenpaket nach Wahl inklusive"]);
     /* Version 2026-11-24 (zwei Inklusivpakete): Zeile mit zwei */
     expect(branchenpaketeZeile(liste, freigaben, 2)).toBe("Zwei Branchenpakete nach Wahl inklusive");
@@ -409,7 +409,7 @@ describe("F2: Werbung folgt dem Zustand — kein „enthalten“ unter Zustand 5
     expect(main).toMatch(/leistungenAnzeige\(a\.stufe\.leistungen\)/);
     expect(app).toMatch(/leistungenAnzeige\(a\.stufe\.leistungen\)/);
     expect(app).toMatch(/leistungenAnzeige\(p\.t\.leistungen\)/);
-    expect(app).toMatch(/leistungenAnzeige\(t\.leistungen\)/);
+    expect(app).toMatch(/leistungenAnzeige\(t\.leistungen(?:,\s*undefined,\s*undefined,\s*t\.paketeFrei)?\)/);
     expect(main + app).not.toMatch(/Zwei Branchenpakete enthalten/);
     expect(quelle("../src/pruefung.jsx")).not.toMatch(/"Zwei Branchenpakete enthalten"/);
   });
@@ -457,7 +457,7 @@ describe("F6: Pilot-Wortlaut — Pilot ist ein Paket-Nullsatz, keine Gesamtkoste
     const regulaer = preisFuer(stufeVon("basis"), 2, [20], ["klinik"], liste, freigaben);
     const imPilot = preisFuer(stufeVon("basis"), 2, [20], ["klinik"], liste, freigaben, true);
     expect(imPilot.gesamt).toBe(regulaer.gesamt - 129);
-    expect(imPilot.stufe.grund).toBe(69);   // Betreiberentscheidung 03.12.2026 P-2/P-4 (Preisquelle server/lib/preise.mjs)
+    expect(imPilot.stufe.grund).toBe(79);   // Betreiberbeschluss 2026-12-19 V3 § 11 (Preisquelle server/lib/preise.mjs)
   });
 });
 
@@ -574,9 +574,9 @@ describe("Abrechnung nur mit Zustand 5 UND Abrechnungsgrund (Zustimmung oder Ver
       mandanten: [{ id: "m1", name: "Haus", einheiten: [{ id: "e1" }], dienstarten: [], personen: [{ id: "l1", vorname: "V", nachname: "N",
         rolle: "leitung", bereich: "ALLE", zugehoerigkeit: [{ ab: "2020-01-01", einheitId: "ALLE" }], email: "l@x.de" }],
         abweichungen: {}, anfragen: [], nachrichten: [], notrufe: [], status: "aktiv", tarif: "pro", preisgestaltung: {}, pakete: ["pflege"],
-        selbstAngelegt: false, preisversion: "2026-12-11", preisversionZustimmungen: [] }] };   // Nachtrag 2 (M1): Zustimmungen zählen nur für gebuchte Pakete
+        selbstAngelegt: false, preisversion: "2026-12-19", preisversionZustimmungen: [] }] };   // Nachtrag 2 (M1): Zustimmungen zählen nur für gebuchte Pakete
     const u = JSON.parse(JSON.stringify(alt));
-    /* W59 (Entscheidung 04.12.2026 11:00 Nr. 2): neue Buchungen nur unter der aktuellen Preisversion — Vertrag auf 2026-12-03, Pflege 39. */
+    /* W59 (Entscheidung 04.12.2026 11:00 Nr. 2): neue Buchungen nur unter der aktuellen Preisversion — Vertrag auf 2026-12-19, Pflege 39. */
     u.mandanten[0].paketZustimmungen = [{ ...gut, preis: 39 }, { paket: "pflege" }];
     u.mandanten[0].paketGrundlage = { datum: "2026-12-01", von: "B" };
     const b = zusammenfuehren(alt, u, { rolle: "betreiber", person: null, betrieb: 0 }).mandanten[0];

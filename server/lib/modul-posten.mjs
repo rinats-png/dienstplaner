@@ -32,7 +32,6 @@
    ========================================================================== */
 import { modulAktiv, modulNurLesen, BRANCHENMODULE } from "./branchenmodule.mjs";
 import { REGELN_BRANCHEN, alsEinteilungsBefund } from "./branchenkatalog.mjs";
-import { pruefeRegel } from "./regelbaukasten.mjs";
 
 export const POSTEN_GRENZEN = Object.freeze({ objekte: 500, postenJeObjekt: 100, planEintraege: 200_000, tageSpanne: 731, sollMax: 99, textMax: 120, idMax: 60,
   /* Postenwechsel: höchstens so viele Abschnitte je Person und Tag (W13). */
@@ -707,7 +706,7 @@ export function postenBefunde(m, da, d, person, personen, { auswerten, qualGuelt
     }
 
     const quals = Array.isArray(eintrag.posten.qualifikationen) ? eintrag.posten.qualifikationen : [];
-    const istStandardAuswerten = index && auswerten === pruefeRegel;
+    const istStandardAuswerten = Boolean(index && typeof auswerten === "function" && /** @type {any} */ (auswerten).istStandardRegelpruefung === true);
     for (let j = 0; j < quals.length; j += 1) {
       const qid = quals[j];
       const q = qualMap ? qualMap.get(qid) : rawQuals.find((x) => x.id === qid);

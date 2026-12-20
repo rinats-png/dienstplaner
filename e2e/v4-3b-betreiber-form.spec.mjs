@@ -74,9 +74,18 @@ test.describe("V4-3b: Betreiberkonsole mit Radiusstufen und Palette", () => {
       }
       const kachel = await page.evaluate(() => [...document.querySelectorAll("main .karte")]
         .filter((e) => (e.firstElementChild || {}).textContent === "Monatspreis")
-        .map((e) => getComputedStyle(e).backgroundColor));
+        .map((e) => {
+          const cs = getComputedStyle(e);
+          return { bg: cs.backgroundColor, img: cs.backgroundImage, inline: e.style.background };
+        }));
       expect(kachel.length, `${wo}: Monatspreis-Kacheln`).toBeGreaterThanOrEqual(1);
-      for (const b of kachel) expect(b, `${wo}: Monatspreis-Kachel C.bg (hell)`).toBe(rgb(v4AlsAltePalette("hell").bg));
+      const erwartetBg = rgb(v4AlsAltePalette("hell").bg);
+      for (const b of kachel) {
+        expect(b.inline, `${wo}: Monatspreis-Kachel Inline-Token C.bg`).toBe(erwartetBg);
+        /* Crystal 1.5 ersetzt die Hintergrundfarbe von .karte[style*="background"] durch Glasverlauf (--c15-glas-stark). */
+        const istGlas = b.bg === "rgba(0, 0, 0, 0)" && b.img !== "none";
+        expect(b.bg === erwartetBg || istGlas, `${wo}: Monatspreis-Kachel C.bg oder Crystal-1.5-Glas (${b.bg}, ${b.img})`).toBe(true);
+      }
       await pruefeStufen(page, `${wo} Mandanten`);
 
       await page.getByRole("button", { name: "Details" }).first().click();

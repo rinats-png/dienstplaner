@@ -351,6 +351,6 @@ describe("Oberfläche: der gestempelte Dienst ohne Plan (UI)", () => {
   it("Stempelbefunde: der Prüffall hat seinen eigenen Text und „Bestätigen“ für die Leitung", async () => {
     const app = appQuelle();
     expect(app).toMatch(/istUngeplant\(erfassung\) \? MARKIERUNG_TEXT\.UNGEPLANT_PRUEFUNG : MARKIERUNG_TEXT\.LANGER_DIENST/);
-    expect(app).toMatch(/const da = t\.dienstId \? m\.dienstarten\.find\(\(x\) => x\.id === t\.dienstId\) : ungeplantAm\(m, p, d\);/);
+    expect(app).toMatch(/const da = t\.dienstId \? daByIdFuer\(m\)\.get\(t\.dienstId\) : ungeplantAm\(m, p, d\);/);
   });
 });

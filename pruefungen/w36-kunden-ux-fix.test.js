@@ -130,11 +130,11 @@ describe("W36-KUNDEN-UX-FIX: pakete.jsx Verständlichkeit & Enterprise-Hinweis",
   it("nennt nie internes „unter Zustand 5“ und zeigt den Enterprise-Hinweis nur im Tarif enterprise", () => {
     const htmlBasis = renderToStaticMarkup(h(Pakete, { db: dbMit(mandant({ tarif: "basis" })), akt: {} }));
     expect(htmlBasis).not.toContain("unter Zustand 5");
-    expect(htmlBasis).not.toContain("Im Tarif Enterprise ist ein Branchenpaket inklusive");
+    expect(htmlBasis).not.toContain("Im Tarif Enterprise sind 2 Branchenpakete inklusive");
 
     const htmlEnt = renderToStaticMarkup(h(Pakete, { db: dbMit(mandant({ tarif: "enterprise" })), akt: {} }));
     expect(htmlEnt).not.toContain("unter Zustand 5");
     expect(htmlEnt).not.toContain("vor Freiplatzabzug");
-    expect(htmlEnt).toContain("Im Tarif Enterprise ist ein Branchenpaket inklusive (wird direkt abgezogen).");
+    expect(htmlEnt).toContain("Im Tarif Enterprise sind 2 Branchenpakete inklusive (werden direkt abgezogen).");
   });
 });
