@@ -15,6 +15,8 @@ import { Card, CardHead, Btn, Field, Inp, Sel, Pill, Lab } from "../ui/bausteine
 import { Hinweisband } from "../gestalt/ansichten.jsx";
 import { C } from "../farben.js";
 import { NUM } from "../ui/thema.js";
+import { urlaubsfristenDruckHtml } from "../../server/lib/crystal-druckmarke.mjs";
+export { urlaubsfristenDruckHtml };
 
 const NACHWEIS_SATZ = "Eine versendete Nachricht allein ist kein vollständiger Nachweis. Nichts verfällt automatisch.";
 const ARTEN = ["mindest", "zusatz", "tarif", "vertrag"];
@@ -80,13 +82,29 @@ const kenntnisZu = (liste, h) => liste.find((k) => k.typ === "kenntnisnahme" && 
 const storniertIn = (liste) => new Set(liste.filter((e) => e.typ === "storno").map((e) => String(e.bezug)));
 
 function drucken(inhalt, fehler) {
-  const w = window.open("", "_blank");
-  if (!w) { fehler("Das Druckfenster wurde blockiert. Bitte den Text kopieren."); return; }
-  const pre = w.document.createElement("pre");
-  pre.style.whiteSpace = "pre-wrap";
-  pre.textContent = inhalt;
-  w.document.body.appendChild(pre);
-  w.focus(); w.print();
+  try {
+    const rahmen = document.createElement("iframe");
+    rahmen.setAttribute("sandbox", "allow-modals");
+    rahmen.setAttribute("title", "Druckvorschau Hinweis zum Urlaubsanspruch");
+    rahmen.style.cssText = "position:fixed;width:0;height:0;border:0;visibility:hidden";
+    rahmen.srcdoc = urlaubsfristenDruckHtml(inhalt);
+    document.body.appendChild(rahmen);
+    const aufraeumen = () => { if (rahmen.parentNode) rahmen.parentNode.removeChild(rahmen); };
+    const starten = () => {
+      try {
+        rahmen.contentWindow?.focus();
+        rahmen.contentWindow?.print();
+      } catch {
+        fehler("Das Drucken war nicht möglich. Bitte den Text kopieren.");
+      } finally {
+        setTimeout(aufraeumen, 1000);
+      }
+    };
+    rahmen.addEventListener("load", starten, { once: true });
+    setTimeout(aufraeumen, 60_000);
+  } catch {
+    fehler("Das Drucken war nicht möglich. Bitte den Text kopieren.");
+  }
 }
 
 /* ------------------------------ Posten ------------------------------ */

@@ -65,7 +65,7 @@ const zust = (paket, preis, datum = "2026-11-10") => ({ paket, datum, preis, int
 function pdfTexte(bytes) {
   const raw = Buffer.from(bytes).toString("latin1");
   const out = [];
-  for (const m of raw.matchAll(/BT \/F\d+ [\d.]+ Tf [\d.]+ g ([\d.]+) ([\d.]+) Td \((.*?)\) Tj ET/g)) {
+  for (const m of raw.matchAll(/BT \/F\d+ [\d.]+ Tf (?:[\d.]+ g|[\d.]+ [\d.]+ [\d.]+ rg) ([\d.]+) ([\d.]+) Td \((.*?)\) Tj ET/g)) {
     out.push({ xMm: (Number(m[1]) * 25.4) / 72, yMm: 297 - (Number(m[2]) * 25.4) / 72, text: m[3] });
   }
   return { raw, out };

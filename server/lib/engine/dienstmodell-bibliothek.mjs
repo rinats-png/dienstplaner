@@ -31,7 +31,7 @@ export const DIENST_VORLAGEN_BIBLIOTHEK = tief({
   N12: { name: "Nachtdienst",         kurz: "N",   start: "18:00", ende: "06:00", pause: 0,  farbe: "#7C3AED" },
   V24: { name: "24-Stunden-Dienst",   kurz: "V",   start: "07:00", ende: "07:00", pause: 0,  farbe: "#2C6B63", bereitschaft: true },
   Z:   { name: "Zwischendienst",      kurz: "Z",   start: "09:00", ende: "17:00", pause: 0,  farbe: "#446F0D" },
-  GD:  { name: "Geteilter Dienst",    kurz: "GD",  start: "07:00", ende: "20:00", pause: 300, form: "geteilt", farbe: "#0F766E",
+  GD:  { name: "Geteilter Dienst",    kurz: "GD",  start: "07:00", ende: "20:00", pause: 300, form: "geteilt", farbe: "#126369",
          abschnitte: [{ start: "07:00", ende: "11:00" }, { start: "16:00", ende: "20:00" }] },
   BD:  { name: "Bereitschaftsdienst", kurz: "BD",  start: "08:00", ende: "20:00", pause: 0,  bereitschaft: true, farbe: "#6D28D9" },
   RB:  { name: "Rufbereitschaft",     kurz: "RB",  start: "16:30", ende: "08:00", pause: 0,  form: "ruf", rufbereitschaft: true, farbe: "#475569" },

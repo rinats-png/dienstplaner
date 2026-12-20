@@ -8,6 +8,8 @@
    - Prominentes Banner „TESTRECHNUNG — KEINE ZAHLUNGSFORDERUNG“ bei istTestrechnung.
    ========================================================================== */
 
+import { CRYSTAL_DRUCK_CSP_STRENG, CRYSTAL_DRUCK_FONT, crystalLogoImg } from "./crystal-druckmarke.mjs";
+
 const EURO_DE = new Intl.NumberFormat("de-DE", {
   style: "currency",
   currency: "EUR",
@@ -204,33 +206,35 @@ export function testrechnungHtmlErzeugen(rechnung) {
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta http-equiv="Content-Security-Policy" content="${CRYSTAL_DRUCK_CSP_STRENG}">
   <title>${istTest ? "Testrechnung" : "Rechnung"} ${nr}</title>
   <style>
     * { box-sizing: border-box; }
-    body { font-family: system-ui, -apple-system, Segoe UI, Roboto, sans-serif; color: #181a1f; background: #f6f7f9; margin: 0; padding: 24px; line-height: 1.45; }
-    .blatt { max-width: 820px; margin: 0 auto; background: #ffffff; border: 1px solid #d9dde5; border-radius: 10px; padding: 32px; overflow-wrap: anywhere; }
-    .testbanner { border: 2px solid #b45309; background: #fef3c7; color: #78350f; font-weight: 700; text-align: center; padding: 12px 16px; border-radius: 8px; margin-bottom: 20px; letter-spacing: 0.04em; }
-    .warnbox { border: 1px solid #b91c1c; background: #fef2f2; color: #7f1d1d; padding: 12px 16px; border-radius: 8px; margin: 18px 0; }
+    body { font-family: ${CRYSTAL_DRUCK_FONT}; color: #302721; background: #f0ece5; margin: 0; padding: 24px; line-height: 1.45; }
+    .blatt { max-width: 820px; margin: 0 auto; background: #fffbf5; border: 1px solid #d7cdc0; border-radius: 16px; padding: 32px; overflow-wrap: anywhere; }
+    .testbanner { border: 2px solid #69580d; background: #fff1cd; color: #69580d; font-weight: 700; text-align: center; padding: 12px 16px; border-radius: 10px; margin-bottom: 20px; letter-spacing: 0.04em; }
+    .warnbox { border: 1px solid #a6204b; background: #ffeaec; color: #a6204b; padding: 12px 16px; border-radius: 10px; margin: 18px 0; }
     .warnbox h2 { margin: 0 0 6px; font-size: 15px; }
     .warnbox p { margin: 4px 0; font-size: 13px; }
-    .kopf { display: flex; justify-content: space-between; gap: 20px; flex-wrap: wrap; border-bottom: 1px solid #d9dde5; padding-bottom: 18px; margin-bottom: 20px; }
-    h1 { margin: 0 0 4px; font-size: 24px; }
-    .meta { font-size: 13px; color: #4b5563; }
+    .marke { margin-bottom: 10px; }
+    .kopf { display: flex; justify-content: space-between; gap: 20px; flex-wrap: wrap; border-bottom: 2px solid #8f412b; padding-bottom: 18px; margin-bottom: 20px; }
+    h1 { margin: 0 0 4px; font-size: 24px; color: #302721; }
+    .meta { font-size: 13px; color: #625950; }
     .empfaenger { margin-bottom: 18px; }
-    .anschrift { font-size: 13px; color: #374151; margin-top: 4px; }
+    .anschrift { font-size: 13px; color: #625950; margin-top: 4px; }
     .tabelle-rahmen { width: 100%; overflow-x: auto; }
     table { width: 100%; border-collapse: collapse; margin-top: 12px; }
-    th, td { padding: 10px 8px; border-bottom: 1px solid #e5e7eb; text-align: left; vertical-align: top; font-size: 14px; }
-    th { font-size: 12px; text-transform: uppercase; letter-spacing: 0.04em; color: #4b5563; }
+    th, td { padding: 10px 8px; border-bottom: 1px solid #e3dbd0; text-align: left; vertical-align: top; font-size: 14px; }
+    th { font-size: 12px; text-transform: uppercase; letter-spacing: 0.04em; color: #625950; }
     .num { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
     .pos-titel { font-weight: 600; }
-    .pos-hinweis { font-size: 12px; color: #4b5563; margin-top: 2px; }
-    .badge { display: inline-block; font-size: 11px; font-weight: 600; padding: 1px 6px; border-radius: 99px; border: 1px solid #9ca3af; color: #374151; margin-left: 6px; }
+    .pos-hinweis { font-size: 12px; color: #625950; margin-top: 2px; }
+    .badge { display: inline-block; font-size: 11px; font-weight: 600; padding: 1px 7px; border-radius: 99px; border: 1px solid #d7cdc0; background: #f5f1e9; color: #625950; margin-left: 6px; }
     .summen { max-width: 380px; margin: 20px 0 0 auto; }
-    .summen th { text-transform: none; letter-spacing: 0; font-size: 14px; color: #181a1f; font-weight: 500; }
-    .summen .brutto th, .summen .brutto td { font-weight: 700; font-size: 16px; border-top: 2px solid #181a1f; border-bottom: none; }
-    .leer { color: #6b7280; font-style: italic; }
-    .fuss { margin-top: 24px; padding-top: 14px; border-top: 1px solid #e5e7eb; font-size: 12px; color: #4b5563; }
+    .summen th { text-transform: none; letter-spacing: 0; font-size: 14px; color: #302721; font-weight: 500; }
+    .summen .brutto th, .summen .brutto td { font-weight: 700; font-size: 16px; border-top: 2px solid #8f412b; border-bottom: none; color: #302721; }
+    .leer { color: #625950; font-style: italic; }
+    .fuss { margin-top: 24px; padding-top: 14px; border-top: 1px solid #e3dbd0; font-size: 12px; color: #625950; }
     @media (max-width: 560px) {
       body { padding: 12px; }
       .blatt { padding: 18px 14px; }
@@ -243,7 +247,7 @@ export function testrechnungHtmlErzeugen(rechnung) {
     }
     @media print {
       body { background: #ffffff; padding: 0; }
-      .blatt { border: none; border-radius: 0; padding: 0; max-width: none; }
+      .blatt { border: none; border-radius: 0; padding: 0; max-width: none; background: #ffffff; }
     }
   </style>
 </head>
@@ -252,6 +256,7 @@ export function testrechnungHtmlErzeugen(rechnung) {
     ${testBanner}
     <header class="kopf">
       <div>
+        <div class="marke">${crystalLogoImg(26)}</div>
         <h1>${istTest ? "Testrechnung" : "Rechnung"} ${nr}</h1>
         <div class="meta">Aussteller: ${betreiberFirma}</div>
         <div class="meta">Zahlungsweg: ${anbieterText}</div>

@@ -30,6 +30,7 @@ import { sitzungBeenden, merkmalAus } from "../lib/sitzungen.mjs";
 import { bremse, kennungPerson, herkunftErlaubt, zuVielAntwort, protokoll } from "../lib/schutz.mjs";
 import { zuTief, zuTiefRumpf } from "../lib/rumpftiefe.mjs";
 import { testrechnungSummenBerechnen, testrechnungHtmlErzeugen } from "../lib/testrechnung-html.mjs";
+import { CRYSTAL_DRUCK_CSP_STRENG } from "../lib/crystal-druckmarke.mjs";
 import { qaBetreiberRaum, qaRaumMandanten } from "../lib/qa-raum.mjs";
 
 export const ZAHLUNG_SCHLUESSEL = "zahlung:zustand";
@@ -437,7 +438,7 @@ export async function zahlungsstatusBehandeln(req, optionen = {}) {
           "content-disposition": `attachment; filename="${datei}"`,
           "cache-control": "no-store",
           "x-content-type-options": "nosniff",
-          "content-security-policy": "default-src 'none'; style-src 'unsafe-inline'",
+          "content-security-policy": CRYSTAL_DRUCK_CSP_STRENG,
         },
       });
     }

@@ -15,6 +15,7 @@ import { addDays, montag, toMin, dim_, pad, AUSGLEICH_WOCHEN, ausgleichszeitraum
 import { heute, fKurz, fDatum, MON, fLang, zeitpunktText } from "./datum.js";
 import { MATRIX_STD, ROLLEN, rollenName, anzahlWort } from "./rollen.js";
 import { planFreigabeAktiv } from "../../server/lib/planfreigabe.mjs";
+import { CRYSTAL_LOGO_DATA_URI, CRYSTAL_WORD_FONT } from "../../server/lib/crystal-druckmarke.mjs";
 import { vergebbareRollen, RANG as ROLLEN_RANG } from "../../server/lib/rollenvergabe.mjs";
 import { orgSchluessel, orgAnzeigeName, orgNameMerken, orgAnlegen } from "../../server/lib/import/org.mjs";
 import { VERSION as BESTAND_VERSION } from "../migration.js";
@@ -1199,24 +1200,57 @@ export function pdfText(s) {
   }
   return out;
 }
-function bauePDFOps(zeilen, linien) {
+function pdfRgb(hex) {
+  const m = /^#([0-9a-f]{6})$/i.exec(String(hex || ""));
+  if (!m) return "0 0 0";
+  const v = m[1];
+  return [0, 2, 4].map((i) => (parseInt(v.slice(i, i + 2), 16) / 255).toFixed(3)).join(" ");
+}
+function crystalMarkePdfOps(x, y, g) {
+  const mm = (v) => (v * 72) / 25.4;
+  const H = 297;
+  const tx = (u) => mm(x + (u * g) / 100).toFixed(2);
+  const ty = (v) => mm(H - (y + (v * g) / 100)).toFixed(2);
+  const pt = (u, v) => `${tx(u)} ${ty(v)}`;
+  const kreis = (cx, cy, r) => {
+    const k = r * 0.55228475;
+    return `${pt(cx, cy - r)} m ${pt(cx + k, cy - r)} ${pt(cx + r, cy - k)} ${pt(cx + r, cy)} c `
+      + `${pt(cx + r, cy + k)} ${pt(cx + k, cy + r)} ${pt(cx, cy + r)} c `
+      + `${pt(cx - k, cy + r)} ${pt(cx - r, cy + k)} ${pt(cx - r, cy)} c `
+      + `${pt(cx - r, cy - k)} ${pt(cx - k, cy - r)} ${pt(cx, cy - r)} c f`;
+  };
+  const sw = mm(g * 0.104).toFixed(2);
+  const tile = `${pt(50, 1.5)} m ${pt(9, 1.5)} ${pt(1.5, 9)} ${pt(1.5, 50)} c `
+    + `${pt(1.5, 91)} ${pt(9, 98.5)} ${pt(50, 98.5)} c `
+    + `${pt(91, 98.5)} ${pt(98.5, 91)} ${pt(98.5, 50)} c `
+    + `${pt(98.5, 9)} ${pt(91, 1.5)} ${pt(50, 1.5)} c h f`;
+  /* C-Bogen (Öffnung rechts bei 66.7,36.6..63.4; Mittelpunkt 50,50, Radius 20.5) in Ivory. */
+  const arc = `1 J ${sw} w ${pdfRgb("#fff4e2")} RG `
+    + `${pt(66.7, 36.6)} m ${pt(60.5, 29.0)} ${pt(46.0, 26.8)} ${pt(36.0, 34.0)} c `
+    + `${pt(26.8, 41.0)} ${pt(26.8, 59.0)} ${pt(36.0, 66.0)} c `
+    + `${pt(46.0, 73.2)} ${pt(60.5, 71.0)} ${pt(66.7, 63.4)} c S`;
+  return `q ${pdfRgb("#8f412b")} rg ${tile} ${arc} ${pdfRgb("#ffb066")} rg ${kreis(69, 50, 5.1)} Q\n`;
+}
+function bauePDFOps(zeilen, linien, marken = []) {
   const mm = (v) => (v * 72) / 25.4;
   const H = 297;
   let ops = "";
+  for (const mk of marken || []) ops += crystalMarkePdfOps(mk.x, mk.y, mk.size);
   for (const l of linien || []) {
-    ops += `q ${l.grau !== undefined ? l.grau : 0.75} G ${l.dicke || 0.4} w ${mm(l.x1).toFixed(2)} ${mm(H - l.y1).toFixed(2)} m ${mm(l.x2).toFixed(2)} ${mm(H - l.y2).toFixed(2)} l S Q\n`;
+    const strich = l.farbe ? `${pdfRgb(l.farbe)} RG` : `${l.grau !== undefined ? l.grau : 0.75} G`;
+    ops += `q ${strich} ${l.dicke || 0.4} w ${mm(l.x1).toFixed(2)} ${mm(H - l.y1).toFixed(2)} m ${mm(l.x2).toFixed(2)} ${mm(H - l.y2).toFixed(2)} l S Q\n`;
   }
   for (const z of zeilen || []) {
     const font = z.bold ? "/F2" : "/F1";
-    const g = z.grau !== undefined ? z.grau : 0;
-    ops += `BT ${font} ${z.size || 10} Tf ${g} g ${mm(z.x).toFixed(2)} ${mm(H - z.y).toFixed(2)} Td (${pdfText(z.text)}) Tj ET\n`;
+    const fuell = z.farbe ? `${pdfRgb(z.farbe)} rg` : `${z.grau !== undefined ? z.grau : 0} g`;
+    ops += `BT ${font} ${z.size || 10} Tf ${fuell} ${mm(z.x).toFixed(2)} ${mm(H - z.y).toFixed(2)} Td (${pdfText(z.text)}) Tj ET\n`;
   }
   return ops;
 }
 function bauePDFSeiten(seiten) {
   const objs = [];
   if (seiten.length === 1) {
-    const ops = bauePDFOps(seiten[0].zeilen, seiten[0].linien);
+    const ops = bauePDFOps(seiten[0].zeilen, seiten[0].linien, seiten[0].marken);
     objs.push(
       "<< /Type /Catalog /Pages 2 0 R >>",
       "<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
@@ -1234,7 +1268,7 @@ function bauePDFSeiten(seiten) {
       "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica-Bold /Encoding /WinAnsiEncoding >>",
     );
     seiten.forEach((s, i) => {
-      const ops = bauePDFOps(s.zeilen, s.linien);
+      const ops = bauePDFOps(s.zeilen, s.linien, s.marken);
       objs.push(
         `<< /Type /Page /Parent 2 0 R /MediaBox [0 0 595.28 841.89] /Resources << /Font << /F1 3 0 R /F2 4 0 R >> >> /Contents ${6 + i * 2} 0 R >>`,
         `<< /Length ${ops.length} >>\nstream\n${ops}endstream`,
@@ -1290,42 +1324,46 @@ export function rechnungPDF(rg) {
   const FUSS_LINIE_Y = 272;
   const FUSS_TEXT_Y = 278;
   const seiten = [];
-  let T = [], L = [], y = 24;
+  let T = [], L = [], M = [{ x: 20, y: 10, size: 7.5 }], y = 24;
+  T.push({ x: 29.5, y: 15.2, text: "CENTRIC", size: 9, bold: true, farbe: "#321c16" });
+  L.push({ x1: 20, y1: 19.5, x2: 190, y2: 19.5, farbe: "#8f412b", dicke: 0.9 });
   const tabellenKopf = () => {
-    L.push({ x1: 20, y1: y, x2: 190, y2: y, grau: 0.55, dicke: 0.6 }); y += 6;
-    T.push({ x: 20, y, text: "Position", size: 8.5, bold: true, grau: 0.35 });
-    T.push({ x: 118, y, text: "Menge", size: 8.5, bold: true, grau: 0.35 });
-    T.push({ x: 140, y, text: "Einzel", size: 8.5, bold: true, grau: 0.35 });
-    T.push({ x: 170, y, text: "Betrag", size: 8.5, bold: true, grau: 0.35 });
-    y += 3; L.push({ x1: 20, y1: y, x2: 190, y2: y, grau: 0.75 }); y += 7;
+    L.push({ x1: 20, y1: y, x2: 190, y2: y, farbe: "#8f412b", dicke: 0.8 }); y += 6;
+    T.push({ x: 20, y, text: "Position", size: 8.5, bold: true, farbe: "#625950" });
+    T.push({ x: 118, y, text: "Menge", size: 8.5, bold: true, farbe: "#625950" });
+    T.push({ x: 140, y, text: "Einzel", size: 8.5, bold: true, farbe: "#625950" });
+    T.push({ x: 170, y, text: "Betrag", size: 8.5, bold: true, farbe: "#625950" });
+    y += 3; L.push({ x1: 20, y1: y, x2: 190, y2: y, farbe: "#d7cdc0" }); y += 7;
   };
   const neueSeite = (mitKopf) => {
-    seiten.push({ zeilen: T, linien: L });
-    T = []; L = []; y = 24;
+    seiten.push({ zeilen: T, linien: L, marken: M });
+    T = []; L = []; M = [{ x: 20, y: 11, size: 6 }]; y = 24;
+    T.push({ x: 28, y: 15.2, text: "CENTRIC", size: 8, bold: true, farbe: "#321c16" });
+    L.push({ x1: 20, y1: 19, x2: 190, y2: 19, farbe: "#8f412b", dicke: 0.6 });
     const firmaKurz = pdfUmbruch(rg.betreiber.firma, 44);
-    firmaKurz.forEach((zl, idx) => { T.push({ x: 20, y: y + idx * 4.5, text: zl, size: 11, bold: true, grau: 0.35 }); });
-    T.push({ x: 140, y, text: `Rechnung ${rg.nummer}`, size: 9, grau: 0.35 });
+    firmaKurz.forEach((zl, idx) => { T.push({ x: 20, y: y + idx * 4.5, text: zl, size: 11, bold: true, farbe: "#302721" }); });
+    T.push({ x: 140, y, text: `Rechnung ${rg.nummer}`, size: 9, farbe: "#625950" });
     y = Math.max(34, y + firmaKurz.length * 4.5 + 5.5);
     if (mitKopf) tabellenKopf();
   };
 
   const firmaZeilen = pdfUmbruch(rg.betreiber.firma, 30);
-  firmaZeilen.forEach((zl, idx) => { T.push({ x: 20, y: y + idx * 6, text: zl, size: 16, bold: true }); });
-  T.push({ x: 140, y: y - 2, text: "RECHNUNG", size: 18, bold: true });
+  firmaZeilen.forEach((zl, idx) => { T.push({ x: 20, y: y + idx * 6, text: zl, size: 16, bold: true, farbe: "#302721" }); });
+  T.push({ x: 140, y: y - 2, text: "RECHNUNG", size: 18, bold: true, farbe: "#8f412b" });
   y += firmaZeilen.length * 6;
   (rg.betreiber.anschrift || "").split("\n").forEach((z) => {
-    pdfUmbruch(z, 52).forEach((zl) => { T.push({ x: 20, y, text: zl, size: 9, grau: 0.35 }); y += 4.5; });
+    pdfUmbruch(z, 52).forEach((zl) => { T.push({ x: 20, y, text: zl, size: 9, farbe: "#625950" }); y += 4.5; });
   });
-  T.push({ x: 140, y: 30, text: `Nummer   ${rg.nummer}`, size: 9.5 });
-  T.push({ x: 140, y: 35, text: `Datum    ${fDatum(rg.datum)}`, size: 9.5 });
-  T.push({ x: 140, y: 40, text: `Zeitraum ${rg.zeitraum}`, size: 9.5 });
-  T.push({ x: 140, y: 45, text: `Fällig   ${fDatum(rg.faellig)}`, size: 9.5 });
+  T.push({ x: 140, y: 30, text: `Nummer   ${rg.nummer}`, size: 9.5, farbe: "#302721" });
+  T.push({ x: 140, y: 35, text: `Datum    ${fDatum(rg.datum)}`, size: 9.5, farbe: "#302721" });
+  T.push({ x: 140, y: 40, text: `Zeitraum ${rg.zeitraum}`, size: 9.5, farbe: "#302721" });
+  T.push({ x: 140, y: 45, text: `Fällig   ${fDatum(rg.faellig)}`, size: 9.5, farbe: "#302721" });
 
   y = Math.max(62, y + 6);
-  T.push({ x: 20, y, text: "Rechnungsempfänger", size: 8.5, grau: 0.45 }); y += 6;
-  pdfUmbruch(rg.mandant, 60).forEach((zl) => { T.push({ x: 20, y, text: zl, size: 11, bold: true }); y += 5; });
+  T.push({ x: 20, y, text: "Rechnungsempfänger", size: 8.5, farbe: "#625950" }); y += 6;
+  pdfUmbruch(rg.mandant, 60).forEach((zl) => { T.push({ x: 20, y, text: zl, size: 11, bold: true, farbe: "#302721" }); y += 5; });
   (rg.anschrift || "").split("\n").forEach((z) => {
-    if (z) pdfUmbruch(z, 70).forEach((zl) => { T.push({ x: 20, y, text: zl, size: 9.5, grau: 0.3 }); y += 4.5; });
+    if (z) pdfUmbruch(z, 70).forEach((zl) => { T.push({ x: 20, y, text: zl, size: 9.5, farbe: "#625950" }); y += 4.5; });
   });
 
   y = Math.max(96, y + 6);
@@ -1337,41 +1375,41 @@ export function rechnungPDF(rg) {
     const zeilenHoehe = posZeilen.length === 1 ? 6.5 : posZeilen.length * 4.5 + 2;
     if (y + zeilenHoehe > SEITE_INHALT_MAX_Y) neueSeite(true);
     posZeilen.forEach((zl, idx) => {
-      T.push({ x: 20, y: y + idx * 4.5, text: zl, size: 10 });
+      T.push({ x: 20, y: y + idx * 4.5, text: zl, size: 10, farbe: "#302721" });
     });
-    if (p.menge) T.push({ x: 118, y, text: String(p.menge), size: 10 });
-    if (p.einzel) T.push({ x: 140, y, text: p.einzel, size: 10 });
-    T.push({ x: 170, y, text: p.betrag, size: 10 });
+    if (p.menge) T.push({ x: 118, y, text: String(p.menge), size: 10, farbe: "#302721" });
+    if (p.einzel) T.push({ x: 140, y, text: p.einzel, size: 10, farbe: "#302721" });
+    T.push({ x: 170, y, text: p.betrag, size: 10, farbe: "#302721" });
     y += zeilenHoehe;
   }
   const summenHoehe = 2 + 7 + (rg.rabattBetrag > 0 ? 4 : 3) * 6.5 + 1;
   if (y + summenHoehe > SEITE_INHALT_MAX_Y) neueSeite(false);
-  y += 2; L.push({ x1: 20, y1: y, x2: 190, y2: y, grau: 0.75 }); y += 7;
-  const summe = (label, wert, bold, size) => { T.push({ x: 118, y, text: label, size: size || 10, bold });
-    T.push({ x: 170, y, text: wert, size: size || 10, bold }); y += 6.5; };
+  y += 2; L.push({ x1: 20, y1: y, x2: 190, y2: y, farbe: "#d7cdc0" }); y += 7;
+  const summe = (label, wert, bold, size, farbe = "#302721") => { T.push({ x: 118, y, text: label, size: size || 10, bold, farbe });
+    T.push({ x: 170, y, text: wert, size: size || 10, bold, farbe }); y += 6.5; };
   summe("Zwischensumme", eur(rg.netto));
   if (rg.rabattBetrag > 0) summe(`Rabatt ${rg.rabattText}`, "−" + eur(rg.rabattBetrag));
   summe(`Umsatzsteuer ${rg.steuersatz} %`, eur(rg.steuer));
-  y += 1; L.push({ x1: 118, y1: y - 4, x2: 190, y2: y - 4, grau: 0.55, dicke: 0.6 });
-  summe("Gesamtbetrag", eur(rg.brutto), true, 12);
+  y += 1; L.push({ x1: 118, y1: y - 4, x2: 190, y2: y - 4, farbe: "#8f412b", dicke: 0.9 });
+  summe("Gesamtbetrag", eur(rg.brutto), true, 12, "#8f412b");
 
   if (y + 12 + 5.5 + 5.5 + 10 + 4.5 > SEITE_INHALT_MAX_Y) neueSeite(false);
   y += 12;
-  T.push({ x: 20, y, text: `Zahlbar ohne Abzug bis ${fDatum(rg.faellig)} auf folgendes Konto:`, size: 9.5, grau: 0.3 }); y += 5.5;
-  T.push({ x: 20, y, text: `IBAN ${rg.betreiber.iban}`, size: 9.5, grau: 0.3 }); y += 5.5;
-  T.push({ x: 20, y, text: `Verwendungszweck ${rg.nummer}`, size: 9.5, grau: 0.3 }); y += 10;
-  T.push({ x: 20, y, text: `Umsatzsteuer-Identifikationsnummer ${rg.betreiber.ustId}`, size: 8.5, grau: 0.5 }); y += 4.5;
-  T.push({ x: 20, y, text: "Die Abrechnung erfolgt nach vergebenen Zugängen zum Stichtag der Rechnungsstellung.", size: 8.5, grau: 0.5 });
+  T.push({ x: 20, y, text: `Zahlbar ohne Abzug bis ${fDatum(rg.faellig)} auf folgendes Konto:`, size: 9.5, farbe: "#302721" }); y += 5.5;
+  T.push({ x: 20, y, text: `IBAN ${rg.betreiber.iban}`, size: 9.5, farbe: "#302721" }); y += 5.5;
+  T.push({ x: 20, y, text: `Verwendungszweck ${rg.nummer}`, size: 9.5, farbe: "#302721" }); y += 10;
+  T.push({ x: 20, y, text: `Umsatzsteuer-Identifikationsnummer ${rg.betreiber.ustId}`, size: 8.5, farbe: "#625950" }); y += 4.5;
+  T.push({ x: 20, y, text: "Die Abrechnung erfolgt nach vergebenen Zugängen zum Stichtag der Rechnungsstellung.", size: 8.5, farbe: "#625950" });
 
-  seiten.push({ zeilen: T, linien: L });
+  seiten.push({ zeilen: T, linien: L, marken: M });
   const fussRoh = `${rg.betreiber.firma} · ${(rg.betreiber.anschrift || "").replace(/\n/g, " · ")}`;
   const fussMax = seiten.length > 1 ? 88 : 105;
   const fussText = fussRoh.length > fussMax ? `${fussRoh.slice(0, fussMax - 1).trimEnd()}…` : fussRoh;
   seiten.forEach((s, i) => {
-    s.linien.push({ x1: 20, y1: FUSS_LINIE_Y, x2: 190, y2: FUSS_LINIE_Y, grau: 0.85 });
-    s.zeilen.push({ x: 20, y: FUSS_TEXT_Y, text: fussText, size: 7.5, grau: 0.55 });
+    s.linien.push({ x1: 20, y1: FUSS_LINIE_Y, x2: 190, y2: FUSS_LINIE_Y, farbe: "#d7cdc0" });
+    s.zeilen.push({ x: 20, y: FUSS_TEXT_Y, text: fussText, size: 7.5, farbe: "#625950" });
     if (seiten.length > 1) {
-      s.zeilen.push({ x: 170, y: FUSS_TEXT_Y, text: `Seite ${i + 1} / ${seiten.length}`, size: 7.5, grau: 0.55 });
+      s.zeilen.push({ x: 170, y: FUSS_TEXT_Y, text: `Seite ${i + 1} / ${seiten.length}`, size: 7.5, farbe: "#625950" });
     }
   });
   return bauePDFSeiten(seiten);
@@ -1390,27 +1428,27 @@ export function rechnungHTML(rg) {
     <td style="text-align:right">${escHtml(p.einzel || "")}</td><td style="text-align:right">${escHtml(p.betrag)}</td></tr>`;
   return `<html xmlns:o="urn:schemas-microsoft-com:office:office" xmlns:w="urn:schemas-microsoft-com:office:word">
 <head><meta charset="utf-8"><title>${escHtml(rg.nummer)}</title>
-<style>body{font-family:Calibri,Arial,sans-serif;font-size:11pt;color:#111}
+<style>body{font-family:${CRYSTAL_WORD_FONT};font-size:11pt;color:#302721}
 h1{font-size:20pt;margin:0 0 4pt}table{width:100%;border-collapse:collapse;margin-top:14pt}
-th{text-align:left;font-size:9pt;color:#555;border-bottom:1px solid #999;padding:4pt 0}
-td{padding:5pt 0;border-bottom:1px solid #eee}
+th{text-align:left;font-size:9pt;color:#625950;border-bottom:1.5pt solid #8f412b;padding:4pt 0}
+td{padding:5pt 0;border-bottom:1px solid #e3dbd0}
 .s td{border:none;padding:3pt 0}.r{text-align:right}</style></head><body>
-<table style="margin:0"><tr><td><h1>${escHtml(rg.betreiber.firma)}</h1>
-<div style="font-size:9pt;color:#555">${escHtml(rg.betreiber.anschrift).replace(/\n/g, "<br>")}</div></td>
+<table style="margin:0"><tr><td><img src="${CRYSTAL_LOGO_DATA_URI}" alt="CENTRIC" height="24" style="display:block;height:24px;width:auto;margin-bottom:6pt"><h1>${escHtml(rg.betreiber.firma)}</h1>
+<div style="font-size:9pt;color:#625950">${escHtml(rg.betreiber.anschrift).replace(/\n/g, "<br>")}</div></td>
 <td class="r" style="vertical-align:top"><h1>RECHNUNG</h1>
 <div style="font-size:10pt">Nummer ${escHtml(rg.nummer)}<br>Datum ${escHtml(fDatum(rg.datum))}<br>Zeitraum ${escHtml(rg.zeitraum)}<br>Fällig ${escHtml(fDatum(rg.faellig))}</div>
 </td></tr></table>
-<p style="margin-top:22pt;font-size:9pt;color:#555">Rechnungsempfänger</p>
-<p style="margin:0"><b>${escHtml(rg.mandant)}</b><br><span style="font-size:10pt;color:#333">${escHtml(rg.anschrift || "").replace(/\n/g, "<br>")}</span></p>
+<p style="margin-top:22pt;font-size:9pt;color:#625950">Rechnungsempfänger</p>
+<p style="margin:0"><b>${escHtml(rg.mandant)}</b><br><span style="font-size:10pt;color:#302721">${escHtml(rg.anschrift || "").replace(/\n/g, "<br>")}</span></p>
 <table><tr><th>Position</th><th class="r">Menge</th><th class="r">Einzel</th><th class="r">Betrag</th></tr>
 ${rg.positionen.map(z).join("")}</table>
 <table class="s" style="margin-top:12pt"><tr><td></td><td class="r" style="width:120pt">Zwischensumme</td><td class="r" style="width:90pt">${escHtml(eur(rg.netto))}</td></tr>
 ${rg.rabattBetrag > 0 ? `<tr><td></td><td class="r">Rabatt ${escHtml(rg.rabattText)}</td><td class="r">−${escHtml(eur(rg.rabattBetrag))}</td></tr>` : ""}
 <tr><td></td><td class="r">Umsatzsteuer ${escHtml(rg.steuersatz)} %</td><td class="r">${escHtml(eur(rg.steuer))}</td></tr>
 <tr><td></td><td class="r"><b>Gesamtbetrag</b></td><td class="r"><b>${escHtml(eur(rg.brutto))}</b></td></tr></table>
-<p style="margin-top:20pt;font-size:10pt;color:#333">Zahlbar ohne Abzug bis ${escHtml(fDatum(rg.faellig))}<br>
+<p style="margin-top:20pt;font-size:10pt;color:#302721">Zahlbar ohne Abzug bis ${escHtml(fDatum(rg.faellig))}<br>
 IBAN ${escHtml(rg.betreiber.iban)}<br>Verwendungszweck ${escHtml(rg.nummer)}</p>
-<p style="font-size:8.5pt;color:#666">Umsatzsteuer-Identifikationsnummer ${escHtml(rg.betreiber.ustId)}<br>
+<p style="font-size:8.5pt;color:#625950">Umsatzsteuer-Identifikationsnummer ${escHtml(rg.betreiber.ustId)}<br>
 Die Abrechnung erfolgt nach vergebenen Zugängen zum Stichtag der Rechnungsstellung.</p>
 </body></html>`;
 }
