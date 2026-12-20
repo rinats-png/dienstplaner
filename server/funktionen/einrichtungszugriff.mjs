@@ -1841,7 +1841,7 @@ export default async function handler(req) {
         const ziel = kopieBestand.mandanten[mIdx];
         if (!Array.isArray(ziel.einheiten)) ziel.einheiten = [];
         if (!Array.isArray(ziel.personen)) ziel.personen = [];
-        if (!ziel.plan || typeof ziel.plan !== "object" || Array.isArray(ziel.plan)) ziel.plan = {};
+        if (!ziel.abweichungen || typeof ziel.abweichungen !== "object" || Array.isArray(ziel.abweichungen)) ziel.abweichungen = {};
 
         const einheitNachName = new Map(ziel.einheiten.filter(Boolean).map((e) => [normWert(e.name), e]));
         let einheitenAngelegt = 0;
@@ -1898,7 +1898,7 @@ export default async function handler(req) {
         }
 
         let schichtplaeneAngelegt = 0;
-        if (!ziel.plan || typeof ziel.plan !== "object" || Array.isArray(ziel.plan)) ziel.plan = {};
+        if (!ziel.abweichungen || typeof ziel.abweichungen !== "object" || Array.isArray(ziel.abweichungen)) ziel.abweichungen = {};
         for (const s of aktiveSchichten) {
           const pid = (s.personalnummer && personIdNachPnr.get(normWert(s.personalnummer)))
             || (s.email && personIdNachMail.get(normWert(s.email)))
@@ -1906,7 +1906,7 @@ export default async function handler(req) {
             || null;
           if (!pid) continue;
           const schluessel = `${pid}|${s.datum}`;
-          ziel.plan[schluessel] = s.dienst || "F";
+          ziel.abweichungen[schluessel] = s.dienst || "F";
           schichtplaeneAngelegt++;
         }
 
