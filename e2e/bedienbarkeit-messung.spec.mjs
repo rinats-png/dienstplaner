@@ -504,7 +504,8 @@ test.describe("Bedienbarkeit Branchenmodule", () => {
   test.describe.configure({ timeout: 300_000 });
   const OHNE_ANGABEN = ["Objektbezogene Posten", "Anlagenbindung", "Maschinenqualifikationen", "Geteilte Dienste", "Funktionsdienste",
     "Bereitschaftsdienst und Rufbereitschaft mit Anrechnung", "Rotationen", "Pflegequalifikationen", "Bereichs- und Wachabteilungsplanung", "Kontischichtmodelle mit Stufenversatz"];
-  for (const t of THEMEN) {
+  /* CI-V3 Phase 2 Split: Thema „dunkel“ läuft parallel in e2e/bedienbarkeit-messung-module-dunkel.spec.mjs (0 Test-/Assertions-Verlust). */
+  for (const t of THEMEN.filter((x) => x.thema === "hell")) {
     test(`M1 Branchenmodule ${t.thema}: Betrieb bei Tablet hoch, Tablet quer und Desktop`, async ({ page }) => {
       test.skip(!U || !U.messung, "Testumgebung der Module nicht gestartet (fremder Container)");
       await themaWaehlen(page, t);

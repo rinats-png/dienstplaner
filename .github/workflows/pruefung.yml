@@ -925,7 +925,7 @@ jobs:
       - name: Browserabnahme Shard ${{ matrix.shard }}/8 (Playwright, axe, 8 Viewports)
         run: |-
           set -euo pipefail
-          node werkzeug/ci/playwright-shards.mjs plan --suite browser-abnahme --shards 8 --out "$RUNNER_TEMP/shard-plan.json"
+          node werkzeug/ci/playwright-shards.mjs plan --suite browser-abnahme --shards 8 --weights werkzeug/ci/playwright-weights.json --out "$RUNNER_TEMP/shard-plan.json"
           SPECS="$(node werkzeug/ci/playwright-shards.mjs select --plan "$RUNNER_TEMP/shard-plan.json" --shard "${{ matrix.shard }}" --format specs)"
           ENV_OUT="$(node werkzeug/ci/playwright-shards.mjs select --plan "$RUNNER_TEMP/shard-plan.json" --shard "${{ matrix.shard }}" --format env)"
           while IFS='=' read -r k v; do [ -n "$k" ] && export "$k=$v"; done <<< "$ENV_OUT"
