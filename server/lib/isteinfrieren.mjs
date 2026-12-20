@@ -122,6 +122,8 @@ export function mindestTagOffen(m, da, d) {
 
 /* Abwesenheiten je Person, einmal je Zwischenspeicher (merk) — sonst liefe jeder Tag jeder Person über die ganze Liste. */
 const ABW_INDEX = Symbol("abwesenheiten je Person");
+const LEERE_ABW = Object.freeze([]);
+const POSTEN_QUELLE_INDEX = Symbol("posten je quelle");
 function abwesenheitenVon(m, pid, merk) {
   let idx = merk.get(ABW_INDEX);
   if (!idx) {
@@ -133,7 +135,23 @@ function abwesenheitenVon(m, pid, merk) {
     }
     merk.set(ABW_INDEX, idx);
   }
-  return idx.get(String(pid)) || [];
+  return idx.get(typeof pid === "string" ? pid : String(pid)) || LEERE_ABW;
+}
+function postenFuerQuelle(m, plan, merk) {
+  let entry = merk.get(POSTEN_QUELLE_INDEX);
+  if (!entry || entry.quelle !== m.dienstarten) {
+    const map = new Map();
+    const ds = m.dienstarten;
+    if (Array.isArray(ds)) {
+      for (let i = 0; i < ds.length; i += 1) {
+        const x = ds[i];
+        if (x && typeof x === "object" && x.posten && !map.has(x.quelle)) map.set(x.quelle, x);
+      }
+    }
+    entry = { quelle: ds, map };
+    merk.set(POSTEN_QUELLE_INDEX, entry);
+  }
+  return entry.map.get(plan);
 }
 const abwesend = (m, pid, d, merk) => abwesenheitenVon(m, pid, merk).some((a) => a.von <= d && a.bis >= d);
 
@@ -190,10 +208,17 @@ export function planTag(m, p, d, merk = new Map()) {
   const ab = objekt(m.abweichungen) ? m.abweichungen[`${p.id}|${d}`] : undefined;
   let basis = ab !== undefined ? (ab === "-" ? null : ab) : plan;
   if (ab === undefined && plan) {
-    const po = liste(m.dienstarten).find((x) => x.posten && x.quelle === plan);
+    const po = postenFuerQuelle(m, plan, merk);
     if (po && postenBesatzung(m, eid, d, po.id, merk).has(p.id)) basis = po.id;
   }
-  const arten = abwesenheitenVon(m, p.id, merk).filter((a) => a.von <= d && a.bis >= d).map((a) => String(a.art));
+  const abws = abwesenheitenVon(m, p.id, merk);
+  let arten = [];
+  if (abws.length) {
+    for (let i = 0; i < abws.length; i += 1) {
+      const a = abws[i];
+      if (a.von <= d && a.bis >= d) arten.push(String(a.art));
+    }
+  }
   return { dienstId: arten.length ? null : basis, plan, arten };
 }
 
@@ -510,11 +535,16 @@ export const istTagesSchluessel = (k) => !istBetriebsSchluessel(k) && TAG_RE.tes
 /** Ein Schlüssel je Person und Monat. */
 export const istMonatsSchluessel = (k) => !istBetriebsSchluessel(k) && MONAT_RE.test(String(k).split("|")[1] || "");
 
+const TAGE_DES_CACHE = new Map();
 const tageDes = (monat) => {
+  let aus = TAGE_DES_CACHE.get(monat);
+  if (aus) return aus;
   const [j, mo] = monat.split("-").map(Number);
   const n = new Date(Date.UTC(j, mo, 0)).getUTCDate();
-  const aus = [];
-  for (let d = `${monat}-01`, i = 0; i < n; i++, d = addDays(d, 1)) aus.push(d);
+  aus = new Array(n);
+  for (let d = `${monat}-01`, i = 0; i < n; i++, d = addDays(d, 1)) aus[i] = d;
+  if (TAGE_DES_CACHE.size > 4096) TAGE_DES_CACHE.clear();
+  TAGE_DES_CACHE.set(monat, aus);
   return aus;
 };
 const r2 = (x) => Math.round(x * 100) / 100;
@@ -540,11 +570,14 @@ export function* istEinfrierenSchritte(m, monat) {
   const merk = new Map();
   const ctx = einfrierKontext(m);
   const aus = {};
-  const verzeichnis = {}; const refs = new Map();
+  const verzeichnis = {}; const refs = new Map(); const refByObj = new Map();
   const ref = (x) => {
+    let r = refByObj.get(x);
+    if (r !== undefined) return r;
     const kopie = dienstKopie(x); const j = JSON.stringify(kopie);
-    let r = refs.get(j);
+    r = refs.get(j);
     if (r === undefined) { r = refs.size; refs.set(j, r); verzeichnis[r] = kopie; }
+    refByObj.set(x, r);
     return r;
   };
   const tage = tageDes(monat);
@@ -769,6 +802,29 @@ function bereitschaftKontoStd(m, pid, von, bis) {
   return Object.values(bk.tage).reduce((a, x) => a + x, 0) / 60;
 }
 
+function istGesamtOffen(m, p, mon, merk, ctx, ab = null) {
+  let g = 0, gg = 0;
+  const tage = tageDes(mon);
+  for (let i = 0; i < tage.length; i += 1) {
+    const d = tage[i];
+    if (ab && d < ab) continue;
+    const t = planTag(m, p, d, merk);
+    if (!t) continue;
+    if (t.arten.length) {
+      if (abwBezahlt(abwHoechste(t.arten))) {
+        const gr = gutschriftTag(m, p, d);
+        if (typeof gr.stunden === "number" && Number.isFinite(gr.stunden)) gg += gr.stunden;
+        else if (t.plan) gg += (Number.isFinite(Number(p.wochenstunden)) ? Number(p.wochenstunden) : 0) / 5;
+      }
+      continue;
+    }
+    const x = t.dienstId ? ctx.da.get(t.dienstId) : ungeplanterDienst(ctx.voll, p, d);
+    if (!x) continue;
+    g += gewertet(x, Number(istZeitFuer(ctx.voll, p, d, x).std));
+  }
+  return r2(g + gg);
+}
+
 /**
  * Ist gesamt und Soll eines (anderen) Monats für das Konto: abgeschlossen aus dem Freeze, offen wie heute gerechnet.
  * null: nicht rechenbar (Freeze fehlt oder unbekannt) — dann ist auch das Konto unbekannt.
@@ -785,13 +841,10 @@ function monatFuerKonto(m, p, mon, merk, ctx, ab = null) {
     if (objekt(fm) && Number.isFinite(fm.ig)) return { ig: fm.ig, s: Number.isFinite(fm.s) ? fm.s : sollMonat(m, p, mon) };
     return { ig: summeAusTagen(w, mon, p.id).ig, s: objekt(fm) && Number.isFinite(fm.s) ? fm.s : sollMonat(m, p, mon) };
   }
-  /* Offen: wie heute gerechnet — dieselbe Tagesrechnung wie beim Einfrieren, mit eigenem Verzeichnis. */
-  const lokal = {}; let n = 0;
-  const pm = personMonat(m, p, mon, tageDes(mon), merk, ctx, (x) => { lokal[n] = dienstKopie(x); return n++; });
+  /* Offen: wie heute gerechnet — dieselbe Tagesrechnung wie beim Einfrieren, ohne Zuschläge/Freeze-Kopie. */
   const s = ab ? sollZeitraum(m, p, ab, monatsende(mon)) : sollMonat(m, p, mon);
   const bk = bereitschaftKontoStd(m, p.id, ab || `${mon}-01`, monatsende(mon));
-  if (!pm && !bk) return { ig: 0, s };
-  const basisIg = pm ? summeAusTagen({ ...pm.tage, [betriebsSchluessel(mon)]: { da: lokal } }, mon, p.id, ab).ig : 0;
+  const basisIg = istGesamtOffen(m, p, mon, merk, ctx, ab);
   return { ig: r2(basisIg + bk), s };
 }
 
