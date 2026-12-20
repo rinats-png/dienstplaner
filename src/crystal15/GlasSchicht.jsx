@@ -296,12 +296,23 @@ export function GlasSchicht({ ansicht = "", feldmodus = false } = {}) {
     };
 
     const ZEIGER_MIN_ABSTAND_MS = 32;
+    const ZEIGER_MAX_ABSTAND_MS = 250;
+    const ZEIGER_LANGSAM_MS = 24;
     let zeigerFrame = 0;
+    let zeigerMessFrame = 0;
     let zeigerTimer = 0;
     let zeigerOffen = null;
     let zeigerLetzterTs = 0;
+    let emaFrameMs = 0;
 
     const jetztMs = () => (typeof performance !== "undefined" && typeof performance.now === "function" ? performance.now() : Date.now());
+    const zeigerAbstandMs = () => Math.max(ZEIGER_MIN_ABSTAND_MS, Math.min(ZEIGER_MAX_ABSTAND_MS, Math.ceil(emaFrameMs * 3)));
+    const aktualisiereFrameEma = (dt) => {
+      if (!Number.isFinite(dt) || dt < 0) return;
+      /* Normale 60-Hz-Frames (<= 24 ms inkl. vsync) gelten als schnell (< 8 ms GPU-Last) → volle 32 ms. */
+      const sample = dt <= ZEIGER_LANGSAM_MS ? Math.min(8, dt) : dt;
+      emaFrameMs = emaFrameMs === 0 ? sample : emaFrameMs * 0.6 + sample * 0.4;
+    };
 
     const zeigerAnwenden = () => {
       zeigerFrame = 0;
@@ -311,26 +322,40 @@ export function GlasSchicht({ ansicht = "", feldmodus = false } = {}) {
       }
       const { x, y } = zeigerOffen;
       zeigerOffen = null;
-      zeigerLetzterTs = jetztMs();
+      const t0 = jetztMs();
+      zeigerLetzterTs = t0;
       renderer.interaktionSetzen({
         pointer: { x, y },
         light: { x: x - 100, y: y - 160 },
       });
+      if (!zeigerMessFrame && typeof window.requestAnimationFrame === "function") {
+        /* Misst die reale Frame-Dauer nach dem eingeplanten WebGL-Draw (keine Schleife: läuft genau 1× je Draw). */
+        zeigerMessFrame = window.requestAnimationFrame(() => {
+          zeigerMessFrame = 0;
+          if (getrennt) return;
+          aktualisiereFrameEma(jetztMs() - t0);
+        });
+      }
     };
 
     const zeigerPlanen = () => {
       if (zeigerFrame || zeigerTimer || getrennt) return;
-      const rest = ZEIGER_MIN_ABSTAND_MS - (jetztMs() - zeigerLetzterTs);
-      if (rest > 0 && typeof window.setTimeout === "function") {
+      const abstand = zeigerAbstandMs();
+      const rest = abstand - (jetztMs() - zeigerLetzterTs);
+      const langsam = emaFrameMs > ZEIGER_LANGSAM_MS;
+      if ((rest > 0 || langsam) && typeof window.setTimeout === "function") {
+        const warte = Math.max(langsam ? abstand : 0, Math.ceil(rest));
         zeigerTimer = window.setTimeout(() => {
           zeigerTimer = 0;
           if (getrennt || !zeigerOffen) return;
-          if (typeof window.requestAnimationFrame === "function") {
+          if (langsam) {
+            zeigerAnwenden();
+          } else if (typeof window.requestAnimationFrame === "function") {
             zeigerFrame = window.requestAnimationFrame(zeigerAnwenden);
           } else {
             zeigerAnwenden();
           }
-        }, rest);
+        }, warte);
         return;
       }
       if (typeof window.requestAnimationFrame === "function") {
@@ -385,6 +410,10 @@ export function GlasSchicht({ ansicht = "", feldmodus = false } = {}) {
       if (zeigerFrame && typeof window.cancelAnimationFrame === "function") {
         window.cancelAnimationFrame(zeigerFrame);
         zeigerFrame = 0;
+      }
+      if (zeigerMessFrame && typeof window.cancelAnimationFrame === "function") {
+        window.cancelAnimationFrame(zeigerMessFrame);
+        zeigerMessFrame = 0;
       }
       if (messFrame && typeof window.cancelAnimationFrame === "function") {
         window.cancelAnimationFrame(messFrame);
