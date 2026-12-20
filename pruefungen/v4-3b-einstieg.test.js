@@ -246,8 +246,8 @@ const NEUBASIS_SHA256 = {
      Einbindung, keine Form-/Farbwerte, keine neuen Inline-Stile (Zahl 335 oben: −2), Radiusstufen unverändert. Die Bausteine selbst liegen
      außerhalb der Zählung (src/komponenten/ wird vom Inventar nicht erfasst) und tragen Inline-Stile; feste Werte dort nur die Farben der
      QR-Fläche (#fff, #000: ein QR-Code braucht hellen Grund und dunkle Module unabhängig vom Thema), Radien über Tokens. Prüfung: pruefungen/faktor-assistent-inhalt.test.js. */
-  /* Pin-Neubasierung 2026-12-20 (CENTRIC-CR15-GLAS-MARKE-01): startbild.jsx wählt die Crystal-1.5-Marke passend zum Thema und fliegt nur auf quadratische [data-marke-ziel] (kein Strecken auf 4.1:1 Lockup). */
-  "src/startbild.jsx": "158b9a75b5dd1441ecdaf7567f28b99964ddf4671055fe5fcdb443422227fe6e",
+  /* Pin-Neubasierung 2026-12-20 (FC-P1-FB702): startbild.jsx liest auch data-v4-thema (Midnight Amber vor der Anmeldung), nutzt startPalette.bg/text/dim und V4_SCHRIFT.familie (Geist). */
+  "src/startbild.jsx": "df88d94d6065d03dbd26e26ecdfb3cbcaa36629f81c0a7e559feda3fe4c9cbe3",
   /* Pin-Neubasierung 2026-12-20 (CENTRIC-CR15-GLAS-MARKE-01): marke.jsx bindet die fünf unveränderten SVGs aus public/marke/ als <img> ein; CANVAS_PALETTE spiegelt die Crystal-1.5-Verläufe ohne Alt-Petrol (#10222A/#0B7C7C). */
   "src/marke.jsx": "2d043fc0b1ab5b50956abdf0f2bb70447a05d87c71b93b17983a3b7c316cc4de",
   /* Pin-Neubasierung 2026-12-20 (CRYSTAL-R8 R2a, W12): betreiber-2fa.jsx ZBtn auf minHeight 44px + aria-busy/aria-live/type. */

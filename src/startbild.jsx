@@ -22,7 +22,8 @@
    kurz in den Hintergrund geht.
    ========================================================================== */
 import React, { useEffect, useRef, useState } from "react";
-import { C, C_HELL, C_DUNKEL } from "./farben.js";
+import { C_HELL, C_DUNKEL } from "./farben.js";
+import { V4_SCHRIFT } from "./v4/tokens.js";
 import { Marke, markeAufCanvas } from "./marke.jsx";
 
 /* Alle Zeiten in Millisekunden ab dem ersten Bild.
@@ -89,11 +90,12 @@ const ruhigGewuenscht = () => {
   catch { return false; }
 };
 
-/** Welche Palette gerade gilt — App.jsx setzt das Attribut beim Umschalten. */
-const paletteJetzt = () => {
+/** Welche Palette gerade gilt — App.jsx setzt data-thema, der Einstieg (v4/thema.js) data-v4-thema. */
+export const paletteJetzt = () => {
   try {
-    return document.documentElement.getAttribute("data-thema") === "dunkel"
-      ? C_DUNKEL : C_HELL;
+    const wurzel = document.documentElement;
+    const thema = wurzel.getAttribute("data-thema") || wurzel.getAttribute("data-v4-thema");
+    return thema === "dunkel" ? C_DUNKEL : C_HELL;
   } catch { return C_HELL; }
 };
 
@@ -117,6 +119,7 @@ export default function Startbild({ bereit, onAbgang, onFertig }) {
   const [ohneCanvas, setOhneCanvas] = useState(ruhigGewuenscht);
   const [hinweis, setHinweis] = useState(false);
   const [ohneVerbindung, setOhneVerbindung] = useState(false);
+  const startPalette = paletteJetzt();
 
   const huelle = useRef(null);
   const grundRef = useRef(null);
@@ -400,7 +403,7 @@ export default function Startbild({ bereit, onAbgang, onFertig }) {
       style={{ position: "fixed", inset: 0, zIndex: 9000, pointerEvents: "none" }}>
 
       <div ref={grundRef}
-        style={{ position: "absolute", inset: 0, background: C.bg, willChange: "opacity" }} />
+        style={{ position: "absolute", inset: 0, background: startPalette.bg, willChange: "opacity" }} />
 
       {!ohneCanvas && (
         <canvas ref={leinwand} aria-hidden="true"
@@ -413,12 +416,12 @@ export default function Startbild({ bereit, onAbgang, onFertig }) {
       <div ref={buehne}
         style={{ position: "absolute", left: 0, top: 0, width: 132, textAlign: "center" }}>
         <div ref={markeRef} style={{ opacity: 0, willChange: "opacity" }}>
-          <Marke size={132} dunkel={paletteJetzt() === C_DUNKEL} style={{ width: "100%", height: "auto" }} />
+          <Marke size={132} dunkel={startPalette === C_DUNKEL} style={{ width: "100%", height: "auto" }} />
         </div>
         <div ref={wortRef} aria-hidden="true"
           style={{ opacity: 0, marginTop: 11, fontSize: 19, fontWeight: 800,
-            letterSpacing: "-.035em", color: C.text, willChange: "transform, opacity",
-            fontFamily: "'Instrument Sans', -apple-system, system-ui, sans-serif" }}>
+            letterSpacing: "-.035em", color: startPalette.text, willChange: "transform, opacity",
+            fontFamily: V4_SCHRIFT.familie }}>
           CENTRIC
         </div>
       </div>
@@ -427,8 +430,8 @@ export default function Startbild({ bereit, onAbgang, onFertig }) {
           macht schnelle Starts nervös. */}
       {hinweis && (
         <div style={{ position: "absolute", left: 0, right: 0, top: "calc(50% + 96px)",
-          textAlign: "center", fontSize: 13, color: C.dim,
-          fontFamily: "'Instrument Sans', -apple-system, system-ui, sans-serif",
+          textAlign: "center", fontSize: 13, color: startPalette.dim,
+          fontFamily: V4_SCHRIFT.familie,
           animation: "startHinweis .2s ease-out both" }}>
           {ohneVerbindung ? "Ohne Verbindung gestartet" : "Daten werden geladen …"}
         </div>)}
