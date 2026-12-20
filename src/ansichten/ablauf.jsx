@@ -128,7 +128,7 @@ export function Ablaufdiagramm({ sitz, gehZu, kompakt }) {
                 aria-expanded={offen === st.id}
                 style={{ minWidth: kompakt ? 132 : 168, padding: kompakt ? "12px 13px" : "15px 16px",
                   borderRadius: "var(--v4-r-gross)", cursor: "pointer", position: "relative",
-                  background: st.ok ? C.okLight : aktuell ? `${f}12` : C.bg,
+                  background: st.ok ? C.okLight : aktuell ? (st.rolle === "planer" ? "var(--v4-info-light)" : `${f}12`) : C.bg,
                   outline: offen === st.id ? `2px solid ${C.accent}` : aktuell ? `2px solid ${f}` : "none" }}>
                 <div style={{ display: "flex", alignItems: "center", gap: 8, marginBottom: 7 }}>
                   <span style={{ width: 20, height: 20, borderRadius: "var(--v4-r-pille)", flexShrink: 0, display: "flex",

@@ -123,9 +123,9 @@ describe("V4-3b Einstellungen/Verwaltung: Messung", () => {
     expect(g).toEqual([]);
   });
 
-  it("W-CRYSTAL-B: Normmarke nutzt var(--v4-r-klein) statt Literal 5 px", () => {
+  it("W-CRYSTAL-B: Normmarke nutzt var(--v4-r-mikro) (4 px) statt Literal 5 px", () => {
     const q = ohneKommentare(lies("src/ansichten/pruefung.jsx"));
-    expect(q.match(/padding: "1px 7px", borderRadius: "var\(--v4-r-klein\)"/g)).toHaveLength(1);
+    expect(q.match(/padding: "1px 7px", borderRadius: "var\(--v4-r-mikro\)"/g)).toHaveLength(1);
     expect(q).not.toMatch(/padding: "1px 7px", borderRadius: 5\b/);
   });
 

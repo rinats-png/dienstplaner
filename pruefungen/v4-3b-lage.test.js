@@ -129,9 +129,9 @@ describe("V4-3b Lage/Dashboard: Messung", () => {
     expect(regelStufe(13, 38)).not.toBe("gross");
   });
 
-  it("W-CRYSTAL-B: Legendenquadrat nutzt var(--v4-r-klein) statt Literal 5 px", () => {
+  it("W-CRYSTAL-B: Legendenquadrat nutzt var(--v4-r-mikro) (4 px) statt Literal 5 px", () => {
     const q = ohneKommentare(lies("src/ansichten/zeitachse.jsx"));
-    expect(q.match(/width: 14, height: 14, borderRadius: "var\(--v4-r-klein\)"/g)).toHaveLength(1);
+    expect(q.match(/width: 14, height: 14, borderRadius: "var\(--v4-r-mikro\)"/g)).toHaveLength(1);
     expect(q).not.toMatch(/width: 14, height: 14, borderRadius: 5\b/);
   });
 

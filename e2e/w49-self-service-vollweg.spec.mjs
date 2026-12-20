@@ -509,9 +509,10 @@ for (const profil of PROFILE) {
       const fehlerPage = await fehlerCtx.newPage();
       const pruefeLadeFehler = fehlerUeberwachen(fehlerPage, `Ladefehler ${profil.id}`, { erlaubeSimulierteFehler: true });
       let sbGetStatus = 409;
-      await fehlerPage.route("**/api/bestand", async (route) => {
+      await fehlerPage.route((url) => url.pathname === "/api/bestand", async (route) => {
         if (route.request().method() !== "GET") return route.continue();
         const res = await route.fetch();
+        if (res.status() !== 200) return route.fulfill({ response: res });
         const json = await res.json();
         await route.fulfill({ response: res, json: { ...json, vertragsunterlagen: true, selbstbuchung: true } });
       });
@@ -611,9 +612,10 @@ for (const profil of PROFILE) {
         historie: [],
       };
 
-      await ltPage.route("**/api/bestand", async (route) => {
+      await ltPage.route((url) => url.pathname === "/api/bestand", async (route) => {
         if (route.request().method() !== "GET") return route.continue();
         const res = await route.fetch();
+        if (res.status() !== 200) return route.fulfill({ response: res });
         const json = await res.json();
         await route.fulfill({ response: res, json: { ...json, vertragsunterlagen: true, selbstbuchung: true } });
       });

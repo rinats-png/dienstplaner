@@ -117,9 +117,9 @@ describe("V4-3b Zeit/Abrechnung: Messung", () => {
     expect(g).toEqual([]);
   });
 
-  it("W-CRYSTAL-B: Legendenfeld nutzt var(--v4-r-klein) statt Literal 4 px", () => {
+  it("W-CRYSTAL-B: Legendenfeld nutzt var(--v4-r-mikro) (4 px) statt Literal 4 px", () => {
     const q = ohneKommentare(lies("src/ansichten/belastbarkeit.jsx"));
-    expect(q.match(/width: 26, height: 16, borderRadius: "var\(--v4-r-klein\)"/g)).toHaveLength(1);
+    expect(q.match(/width: 26, height: 16, borderRadius: "var\(--v4-r-mikro\)"/g)).toHaveLength(1);
     expect(q).not.toMatch(/width: 26, height: 16, borderRadius: 4\b/);
   });
 

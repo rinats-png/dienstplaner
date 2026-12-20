@@ -514,9 +514,10 @@ for (const [label, viewport] of [["Desktop", DESKTOP], ["Mobil", MOBIL]]) {
     const ctx = await browser.newContext({ viewport });
     const page = await ctx.newPage();
     const fehler = fehlerSammler(page);
-    await page.route("**/api/bestand", async (route) => {
+    await page.route((url) => url.pathname === "/api/bestand", async (route) => {
       if (route.request().method() !== "GET") return route.continue();
       const res = await route.fetch();
+      if (res.status() !== 200) return route.fulfill({ response: res });
       const json = await res.json();
       await route.fulfill({ response: res, json: { ...json, selbstbuchung: true } });
     });

@@ -1,10 +1,10 @@
 /* ==========================================================================
    Bewusste Abweichung (W-CRYSTAL-B, 20.12.2026):
    - src/App.jsx:
-     1) CR12-122: Ladeplatzhalter Untertitel borderRadius: 6 -> "var(--v4-r-klein)" (0 Formliterale).
+     1) CR12-122: Ladeplatzhalter Untertitel borderRadius: 6 -> "var(--v4-r-mikro)" (0 Formliterale).
      2) FB7-09: Toast-Hinweis bottom: "calc(104px + env(safe-area-inset-bottom))" + className="toast-hinweis".
    - src/ui/bausteine.jsx:
-     1) CR12-115: Laden-Streifen borderRadius: 5 -> "var(--v4-r-klein)" (0 Formliterale).
+     1) CR12-115: Laden-Streifen borderRadius: 5 -> "var(--v4-r-mikro)" (0 Formliterale).
      2) FB7-14: Seg mit roving tabIndex, optionalem aria-controls und Pfeiltasten/Home/End.
    - src/ui/leisten.jsx:
      1) FB7-15: Zelle setzt role="img" und aria-label für Leer-, Abwesenheits- und Dienstzellen.
@@ -16,7 +16,7 @@
 export const NACHTRAG_W_CRYSTAL_B = Object.freeze({
   "src/App.jsx": Object.freeze([
     [
-      '        <div className="pulsiert" style={{ width: 320, height: 16, borderRadius: "var(--v4-r-klein)",',
+      '        <div className="pulsiert" style={{ width: 320, height: 16, borderRadius: "var(--v4-r-mikro)",',
       '        <div className="pulsiert" style={{ width: 320, height: 16, borderRadius: 6,',
     ],
     [
@@ -26,7 +26,7 @@ export const NACHTRAG_W_CRYSTAL_B = Object.freeze({
   ]),
   "src/ui/bausteine.jsx": Object.freeze([
     [
-      '      <div key={i} style={{ height: 14, borderRadius: "var(--v4-r-klein)", marginBottom: 10,',
+      '      <div key={i} style={{ height: 14, borderRadius: "var(--v4-r-mikro)", marginBottom: 10,',
       '      <div key={i} style={{ height: 14, borderRadius: 5, marginBottom: 10,',
     ],
     [
@@ -139,13 +139,13 @@ export const NACHTRAG_W_CRYSTAL_B = Object.freeze({
   ]),
   "src/main.jsx": Object.freeze([
     [
-      '<div key={i} style={{ height: 15, borderRadius: "var(--v4-r-klein)", background: C.bg, marginBottom: 12,',
+      '<div key={i} style={{ height: 15, borderRadius: "var(--v4-r-mikro)", background: C.bg, marginBottom: 12,',
       "<div key={i} style={{ height: 15, borderRadius: 6, background: C.bg, marginBottom: 12,",
     ],
   ]),
   "src/rechtstexte.jsx": Object.freeze([
     [
-      'background: C.flaecheStill, padding: "1px 5px", borderRadius: "var(--v4-r-klein)" }}>{treffer[2]}</code>);',
+      'background: C.flaecheStill, padding: "1px 5px", borderRadius: "var(--v4-r-mikro)" }}>{treffer[2]}</code>);',
       'background: C.flaecheStill, padding: "1px 5px", borderRadius: 4 }}>{treffer[2]}</code>);',
     ],
   ]),
@@ -155,29 +155,29 @@ export const NACHTRAG_W_CRYSTAL_B = Object.freeze({
       "<Card style={{ marginBottom: 20, borderLeft: `3px solid ${C.violet}` }}>",
     ],
     [
-      '<span style={{ padding: "1px 7px", borderRadius: "var(--v4-r-klein)",',
+      '<span style={{ padding: "1px 7px", borderRadius: "var(--v4-r-mikro)",',
       '<span style={{ padding: "1px 7px", borderRadius: 5,',
     ],
   ]),
   "src/ansichten/zeitachse.jsx": Object.freeze([
     [
-      '<span style={{ width: 14, height: 14, borderRadius: "var(--v4-r-klein)", background: `${d.farbe}2A`,',
+      '<span style={{ width: 14, height: 14, borderRadius: "var(--v4-r-mikro)", background: `${d.farbe}2A`,',
       "<span style={{ width: 14, height: 14, borderRadius: 5, background: `${d.farbe}2A`,",
     ],
   ]),
   "src/ansichten/verfuegbarkeit.jsx": Object.freeze([
     [
-      '<span style={{ width: 15, height: 15, borderRadius: "var(--v4-r-klein)", background: C.okLight }} />verfügbar</span>',
+      '<span style={{ width: 15, height: 15, borderRadius: "var(--v4-r-mikro)", background: C.okLight }} />verfügbar</span>',
       "<span style={{ width: 15, height: 15, borderRadius: 5, background: C.okLight }} />verfügbar</span>",
     ],
     [
-      '<span style={{ width: 15, height: 15, borderRadius: "var(--v4-r-klein)", background: C.bg }} />gesperrt</span>',
+      '<span style={{ width: 15, height: 15, borderRadius: "var(--v4-r-mikro)", background: C.bg }} />gesperrt</span>',
       "<span style={{ width: 15, height: 15, borderRadius: 5, background: C.bg }} />gesperrt</span>",
     ],
   ]),
   "src/ansichten/belastbarkeit.jsx": Object.freeze([
     [
-      '<span style={{ width: 26, height: 16, borderRadius: "var(--v4-r-klein)", flexShrink: 0,',
+      '<span style={{ width: 26, height: 16, borderRadius: "var(--v4-r-mikro)", flexShrink: 0,',
       "<span style={{ width: 26, height: 16, borderRadius: 4, flexShrink: 0,",
     ],
   ]),

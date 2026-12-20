@@ -1858,7 +1858,7 @@ function AppInnen() {
       <div style={{ flex: 1, padding: "28px 32px" }}>
         <div className="pulsiert" style={{ width: 220, height: 34, borderRadius: "var(--v4-r-klein)",
           background: C.flaecheStill, marginBottom: 12 }} />
-        <div className="pulsiert" style={{ width: 320, height: 16, borderRadius: "var(--v4-r-klein)",
+        <div className="pulsiert" style={{ width: 320, height: 16, borderRadius: "var(--v4-r-mikro)",
           background: C.flaecheStill, marginBottom: 30 }} />
         <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(160px, 1fr))",
           gap: 12, marginBottom: 26 }}>

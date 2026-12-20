@@ -92,9 +92,9 @@ describe("V4-3b Personal: Messung", () => {
     expect(Object.values(PERSONAL_ZUORDNUNG).flat()).toHaveLength(9);
   }, 60000);
 
-  it("W-CRYSTAL-B: Legendenquadrate nutzen var(--v4-r-klein) statt Literal 5 px", () => {
+  it("W-CRYSTAL-B: Legendenquadrate nutzen var(--v4-r-mikro) (4 px) statt Literal 5 px", () => {
     const q = ohneKommentare(lies("src/ansichten/verfuegbarkeit.jsx"));
-    expect(q.match(/width: 15, height: 15, borderRadius: "var\(--v4-r-klein\)"/g)).toHaveLength(2);
+    expect(q.match(/width: 15, height: 15, borderRadius: "var\(--v4-r-mikro\)"/g)).toHaveLength(2);
     expect(q).not.toMatch(/width: 15, height: 15, borderRadius: 5\b/);
   });
 

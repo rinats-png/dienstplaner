@@ -2590,7 +2590,7 @@ async function behandeln(req, context, ctx) {
         ...(s.demo !== true && s.nurSicherung !== true && s.rolle !== "betreiber" && s.person !== null && s.person !== undefined && klaerungsberichtAn()
           ? { klaerungsbericht: true } : {}),
         /* W-CRYSTAL-B: Angebot der Stapeleinladung sowie von Vertragsunterlagen & Selbstbuchung über GET /api/bestand statt 404-Probe beim Mounten. */
-        ...(s.demo !== true && s.nurSicherung !== true && s.rolle !== "betreiber" && darf(s.rolle, "roles.assign") && einladungStapelAn()
+        ...(s.demo !== true && s.nurSicherung !== true && s.rolle !== "betreiber" && !!s.mandantId && darf(s.rolle, "roles.assign") && einladungStapelAn()
           ? { einladungStapel: true } : {}),
         ...(s.rolle === "leitung" && darf(s.rolle, "org.edit") && s.person !== null && s.person !== undefined
           && s.demo !== true && s.platzhalter !== true && !s.nurSicherung && s0.zweifaktor === true && vertragsdatenAn()

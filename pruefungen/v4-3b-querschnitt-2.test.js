@@ -595,12 +595,12 @@ describe("V4-3b Querschnitt Teil 2: Messung", () => {
 });
 
 describe("V4-3b Querschnitt Teil 2: Darstellung (echte Bausteine)", () => {
-  it("Leer: Symbolfläche mittel; Laden: Streifen klein (W-CRYSTAL-B CR12-115); Balken: Spur und Füllung pille", () => {
+  it("Leer: Symbolfläche mittel; Laden: Streifen mikro 4 px (W-CRYSTAL-B CR12-115); Balken: Spur und Füllung pille", () => {
     const leer = renderToStaticMarkup(h(Leer, { titel: "Nichts da", text: "Noch keine Einträge." }));
     expect(radien(leer)).toEqual(["var(--v4-r-mittel)"]);
     expect(leer).toContain("Nichts da");
     const laden = renderToStaticMarkup(h(Laden, { zeilen: 3, text: "Lädt" }));
-    expect(radien(laden)).toEqual(["var(--v4-r-klein)", "var(--v4-r-klein)", "var(--v4-r-klein)"]);
+    expect(radien(laden)).toEqual(["var(--v4-r-mikro)", "var(--v4-r-mikro)", "var(--v4-r-mikro)"]);
     expect(laden).toContain('aria-busy="true" aria-live="polite"');
     const balken = renderToStaticMarkup(h(Balken, { ist: 3, soll: 4, tone: "ok" }));
     expect(radien(balken)).toEqual(["var(--v4-r-pille)", "var(--v4-r-pille)"]);

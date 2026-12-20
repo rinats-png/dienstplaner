@@ -24,7 +24,7 @@ export const Laden = ({ zeilen = 5, text }) => (
   <div style={{ padding: 20 }} aria-busy="true" aria-live="polite">
     {text && <div style={{ fontSize: 13, color: C.dim, marginBottom: 14 }}>{text}</div>}
     {Array.from({ length: zeilen }, (_, i) => (
-      <div key={i} style={{ height: 14, borderRadius: "var(--v4-r-klein)", marginBottom: 10,
+      <div key={i} style={{ height: 14, borderRadius: "var(--v4-r-mikro)", marginBottom: 10,
         width: `${100 - (i % 3) * 14}%`, background: C.bg,
         animation: "pulsieren 1.4s ease-in-out infinite", animationDelay: `${i * .08}s` }} />))}
   </div>);

@@ -237,9 +237,9 @@ test.describe("Crystal 1.5 Schale: Seitenleiste ein- und ausklappbar, Navigation
       /* Dichte kompakt (Konto-Menü, Ansicht). */
       await page.getByRole("button", { name: /Konto/ }).click();
       await page.getByRole("menuitem", { name: "Ansicht" }).click();
-      const komfortabelTab = page.getByRole("tab", { name: "Komfortabel" });
+      const komfortabelTab = page.getByRole("radio", { name: "Komfortabel" });
       const feldmodusSchalter = page.getByRole("switch", { name: "Feldmodus" });
-      await page.getByRole("tab", { name: "Kompakt" }).click();
+      await page.getByRole("radio", { name: "Kompakt" }).click();
       try {
         await expect.poll(async () => (await messung()).wurzel).toContain("dicht");
         const dicht = await messung();
@@ -276,7 +276,7 @@ test.describe("Crystal 1.5 Schale: Seitenleiste ein- und ausklappbar, Navigation
           await speichern;
           await expect.poll(async () => (await messung()).wurzel).not.toContain("feldmodus");
         }
-        if ((await komfortabelTab.getAttribute("aria-selected").catch(() => null)) !== "true") {
+        if ((await komfortabelTab.getAttribute("aria-checked").catch(() => null)) !== "true") {
           const speichern = page.waitForResponse(
             (r) => r.request().method() === "PUT" && new URL(r.url()).pathname === "/api/bestand",
             { timeout: 15000 },

@@ -64,9 +64,9 @@ export function Verfuegbarkeit({ sitz, akt, personId, onClose }) {
           </div>))}
         <div style={{ display: "flex", gap: 18, marginTop: 16, alignItems: "center", flexWrap: "wrap" }}>
           <span style={{ display: "flex", alignItems: "center", gap: 8, fontSize: 13, color: C.dim }}>
-            <span style={{ width: 15, height: 15, borderRadius: "var(--v4-r-klein)", background: C.okLight }} />verfügbar</span>
+            <span style={{ width: 15, height: 15, borderRadius: "var(--v4-r-mikro)", background: C.okLight }} />verfügbar</span>
           <span style={{ display: "flex", alignItems: "center", gap: 8, fontSize: 13, color: C.dim }}>
-            <span style={{ width: 15, height: 15, borderRadius: "var(--v4-r-klein)", background: C.bg }} />gesperrt</span>
+            <span style={{ width: 15, height: 15, borderRadius: "var(--v4-r-mikro)", background: C.bg }} />gesperrt</span>
           <span style={{ fontSize: 13, color: C.dimmer, marginLeft: "auto", ...NUM }}>
             {frei} von 21 Zeitfenstern frei</span>
         </div>
