@@ -220,33 +220,36 @@ export const V4_FARBGRUPPEN = {
    `grund` nach (schlechtester Fall), nicht nur über der Grundfarbe. */
 export const V4_CRYSTAL = {
   hell: {
-    /* Hintergrund (Lichtflecken und weiche Hügel mit hellem Konturstreifen): Das Glas davor weichzeichnet und sättigt
-       sie, an den Kanten und Konturen "bricht" sich das Bild sichtbar (räumliche Trennung Hintergrund/Glas). */
-    grund: "radial-gradient(ellipse 46% 52% at 22% 16%, #fff9efd9, transparent 70%), radial-gradient(ellipse 48% 54% at 82% 20%, #ffd6b888, transparent 72%), "
-      + "radial-gradient(ellipse 42% 46% at 8% 72%, #cbd9ee, transparent 74%), "
-      + "radial-gradient(ellipse 44% 40% at 6% 18%, #d6e4f58c, transparent 72%), "
-      + "radial-gradient(ellipse 140% 62% at 18% 124%, #fbe0cf52 0 60%, #ffffff26 60.4%, #ffffff00 68%), "
-      + "radial-gradient(ellipse 104% 64% at 104% 106%, #f9d9c652 0 58%, #ffffff24 58.4%, #ffffff00 66%), "
-      + "linear-gradient(152deg, #e1e6f4, #f8eae1 49%, #f4c9ae)",
-    grundStuetzen: ["#cbd9ee", "#e1e6f4", "#f8eae1", "#f4c9ae"],
-    /* Glasfüllung: von stärker durchscheinend (oben links) zu dichter (unten rechts); je Rolle verschieden:
-       glas = Karte, glasLeicht = dekorativ (wenig Text), glasStark = viel Text (Start-Kacheln, Listen).
-       Abgeglichen mit Original-Crystal-1.5-Referenz (crystal.css/cards.css) unter WCAG 2.2 AA (Worst-Case über grundStuetzen). */
-    glas: "radial-gradient(ellipse 52% 64% at 92% 6%, #fffef85c, transparent), linear-gradient(138deg, #eef4ff66, #fffcf899 46%, #ffede0cf)",
-    glasLeicht: "linear-gradient(138deg, #eef4ff5c, #fffcf84c 52%, #ffece0a6)",
-    glasStark: "linear-gradient(138deg, #f1f6ff8f, #fffcf8c7 46%, #fff0e4e8)",
-    licht: "#fffdf5b3", kopf: "#fffbf5a8",
-    kopfFlaeche: "linear-gradient(180deg, #fff9f0c9, #fffcf466)",
-    /* Seitenleiste (räumliche Tiefe statt flachem Block, angelehnt an crystal.css/porcelain.css): durchscheinendes dunkles Glas */
-    leiste: "linear-gradient(175deg, #211927d9, #2b1a14c7 57%, #221212e6)",
+    /* Hintergrund: Soft Apricot (sunrise15.js) — kühler Morgennebel oben links bis warmes Apricot unten rechts,
+       mit sanften Lichtfeldern und feinen Wellenkonturen; alle Stützpunkte AA-geprüft (>= 4,5:1 für text/dim). */
+    grund: "radial-gradient(ellipse 35% 48% at 28% 19%, #fff9efc4, transparent 72%), "
+      + "radial-gradient(ellipse 26% 38% at 76% 29%, #ffd9bd8c, transparent 74%), "
+      + "radial-gradient(ellipse 42% 52% at 90% 80%, #f5ccb280, transparent 74%), "
+      + "radial-gradient(ellipse 31% 42% at 20% 83%, #fff6eac4, transparent 72%), "
+      + "radial-gradient(ellipse 140% 62% at 18% 124%, #ffebda66 0 60%, #ffffff38 60.4%, #ffffff00 68%), "
+      + "radial-gradient(ellipse 104% 64% at 104% 106%, #ffd9bd52 0 58%, #ffffff30 58.4%, #ffffff00 66%), "
+      + "linear-gradient(112deg, #c8d6e5 0%, #f3e7e2 28%, #f8eae1 52%, #f3dacd 76%, #ffe3cc 100%)",
+    grundStuetzen: ["#c8d6e5", "#f3e7e2", "#f8eae1", "#f3dacd", "#ffe3cc"],
+    /* Glasfüllung Crystal 1.5 Soft Apricot: ruhiger Lichtschein, abgestufte Transparenz (dezent > standard > intensiv),
+       leichter Weichzeichner (blur 16px, saturate 112%), AA-geprüft über allen grundStuetzen. */
+    glas: "radial-gradient(ellipse 42% 60% at 18% 0%, #fffcfbaa, transparent), linear-gradient(134deg, #ffffff6b 0%, #fffdf885 46%, #fffaf5a8 80%, #ffffffc7 100%)",
+    glasLeicht: "linear-gradient(134deg, #ffffff5c 0%, #fffdf875 50%, #fffaf5a6 100%)",
+    glasStark: "radial-gradient(ellipse 42% 60% at 18% 0%, #fffcfbaa, transparent), linear-gradient(134deg, #ffffff8f 0%, #fffdf8b3 46%, #fffaf5cf 80%, #ffffffe6 100%)",
+    licht: "#fffdf5b3", kopf: "#fffbf5b8",
+    kopfFlaeche: "linear-gradient(180deg, #fff9f0cc, #fffcf47a)",
+    /* Dunkle Espresso-Seitenleiste im hellen Modus (PRIORITAET.txt / app.css, >= 5,4:1 Kontrast auf jedem Stopp) */
+    leiste: "linear-gradient(160deg, #281c19ef, #58311fe8 62%, #311910fa)",
     leisteKante: "inset -1px 0 0 #ffffff3d, 3px 0 18px #2c140e1a",
-    /* Kante: gerichtete Haarlinie + hauchfeine Dispersion (kühl links-oben, warm rechts-unten) + weicher Innenschein */
+    /* Kante: gerichtete Haarlinie + feine Dispersion + weicher Innenschein */
     kante: "inset 0 1px 0 #ffffffd4, inset 1px 0 0 #ffffff85, inset 1px 1px 2px -1px #9ec2ff3d, inset -1px -1px 2px -1px #ffb48730, inset 0 -6px 14px -10px #ffa87424",
-    tiefe: "0 1px 2px #5c371916, 0 8px 22px -6px #62331518, 0 20px 40px -14px #6233151e",
+    tiefe: "0 2px 2px #59280810, 0 14px 18px #50261124, 0 28px 44px -18px #50261114",
     kantenverlauf: "linear-gradient(135deg, #ffffffc4 0%, #bcd6ff52 10%, #ffffff00 26%, #ffffff00 74%, #ffc9a452 90%, #ffffff73 100%)",
     akzentFlaeche: "linear-gradient(154deg, #ab471f, #822f0f 61%, #60230f)", knopf: "#fffaf6",
     glanz: "#ffa66a4d", glanzHell: "#8fc2ff48", streifen: "#ffffffc0",
     kleinFlaeche: "color-mix(in srgb, #f5f1e9 58%, transparent)",
+    filter: "blur(16px) saturate(112%)",
+    planFlaeche: "var(--v4-flaeche)",
+    planKopf: "#fcf5ee",
   },
   dunkel: {
     grund: "radial-gradient(ellipse 46% 38% at 56% 6%, #274464c2, transparent 72%), radial-gradient(ellipse 56% 34% at 88% 62%, #213d5fb8, transparent 72%), "
@@ -273,6 +276,9 @@ export const V4_CRYSTAL = {
     knopf: "#fffaf1",
     glanz: "#ff974b3a", glanzHell: "#cde7ff26", streifen: "#cde7ff26",
     kleinFlaeche: "color-mix(in srgb, #18263c 62%, transparent)",
+    filter: "blur(19px) saturate(150%)",
+    planFlaeche: "var(--v4-flaeche)",
+    planKopf: "var(--v4-flaeche-still)",
   },
 };
 
@@ -318,7 +324,7 @@ export const V4_MODI = {
       leiste: OPAK("var(--v4-sidebar)"), leisteKante: "0 0 0 0 transparent",
       kante: "0 0 0 0 transparent", tiefe: "0 0 0 0 transparent", kantenverlauf: OPAK("var(--v4-line-stark)"),
       akzentFlaeche: OPAK("var(--v4-accent)"), knopf: "var(--v4-auf-akzent)", glanz: "transparent", glanzHell: "transparent", streifen: "transparent", kleinFlaeche: "var(--v4-flaeche-still)",
-      filter: "none", kantenbreite: "2px",
+      filter: "none", kantenbreite: "2px", planFlaeche: "var(--v4-flaeche)", planKopf: "var(--v4-flaeche-still)",
     },
     glas: { flaeche: "var(--v4-flaeche)", rand: "var(--v4-line-stark)", grund: "var(--v4-flaeche)", weichzeichner: "0px" },
     fokusBreite: "4px",
@@ -330,6 +336,7 @@ export const V4_MODI = {
       kopf: OPAK("var(--v4-glas-grund)"), kopfFlaeche: OPAK("var(--v4-glas-grund)"),
       leiste: OPAK("var(--v4-sidebar)"), leisteKante: "0 0 0 0 transparent",
       glanz: "transparent", glanzHell: "transparent", streifen: "transparent", kleinFlaeche: "var(--v4-flaeche-still)", filter: "none",
+      planFlaeche: "var(--v4-flaeche)", planKopf: "var(--v4-flaeche-still)",
     },
     glas: { flaeche: "var(--v4-glas-grund)", weichzeichner: "0px" },
   },

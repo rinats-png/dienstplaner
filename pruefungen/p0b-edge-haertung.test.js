@@ -6,6 +6,8 @@ import React from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import {
   DIENSTMODELL_BIBLIOTHEK,
+  DIENST_VORLAGEN_BIBLIOTHEK,
+  bestandAlsModell,
   modellById,
 } from "../server/lib/engine/dienstmodell-bibliothek.mjs";
 import {
@@ -20,7 +22,11 @@ import {
   vergleicheKandidaten,
 } from "../server/lib/engine/dienstmodell-bewertung.mjs";
 import { dienstmodellBehandeln } from "../server/funktionen/dienstmodell.mjs";
-import { bereitschaftTagesMinuten } from "../server/lib/modul-bereitschaftsdienst.mjs";
+import { bereitschaftTagesMinuten, bereitschaftWochenBefunde } from "../server/lib/modul-bereitschaftsdienst.mjs";
+import { pruefeModulEinstellung, betrieblicheGrenzeStand } from "../server/lib/branchenmodule.mjs";
+import { geteilteAbschnitte } from "../server/lib/schutzpruefung.mjs";
+import { pausenLuecke, pauseGenuegt } from "../server/lib/regelwerk.mjs";
+import { kontiKennzahlen, jahresabgleich } from "../server/lib/modul-kontimodelle.mjs";
 import { pruefen } from "../server/lib/engine/befunde.mjs";
 import { schichtmodellAnalyse } from "../server/lib/schichtmodell-analyse.mjs";
 import { pruefeModelle } from "../server/lib/schichtzuordnung.mjs";
@@ -378,5 +384,260 @@ describe("P0-B B-09 & B-03: Fail-Closed Bewertung & Modellvergleich SSR-Vertrag"
     expect(html).toContain("§ 7 ArbZG");
     expect(html).toContain("0 %");
     expect(html).toContain("30 %");
+  });
+});
+
+describe("P0-B B-10..B-14 & B-16: Splits, Kleingruppe, tagesgenauer Bestand, Bibliothek, § 7 Abs. 5/8 & Normierung", () => {
+  it("B-10: teilt Sonntags-/Feiertags-/Nachtstunden über Mitternacht inkl. DST & beachtet anker", () => {
+    const m = basisMandant({
+      bundesland: "NW",
+      einstellungen: { sollWochenstunden: 38, ruhezeit: 11, maxFolge: 5, stundenlohn: 30, zuschlagsregeln: { nachtPct: 25, sonntagPct: 50, feiertagPct: 100 } },
+      dienstarten: [
+        { id: "N", name: "Nacht", kurz: "N", start: "22:00", ende: "06:00", mindest: 1 },
+        { id: "N12", name: "Nacht 12h", kurz: "N12", start: "18:00", ende: "06:00", mindest: 1 },
+        { id: "F", name: "Früh", kurz: "F", start: "06:00", ende: "14:00", mindest: 1 },
+      ],
+    });
+    // Samstag 2026-12-19 22:00–06:00 -> 6 h Sonntag (nicht 0 h!)
+    const sa = simuliereDienstmodell(m, { id: "sa-n", name: "Sa N", gruppen: 1, versatzTage: 0, dienste: ["N"], tage: ["N", "-", "-", "-", "-", "-", "-"] }, { stichtag: "2026-12-19", horizont: "vollzyklus" });
+    expect(sa.kosten.sonntagsStunden).toBe(6);
+    expect(sa.kosten.nachtStunden).toBe(7); // 23:00–06:00
+
+    // Sonntag 2026-12-20 22:00–06:00 -> 2 h Sonntag (nicht 8 h!)
+    const so = simuliereDienstmodell(m, { id: "so-n", name: "So N", gruppen: 1, versatzTage: 0, dienste: ["N"], tage: ["N", "-", "-", "-", "-", "-", "-"] }, { stichtag: "2026-12-20", horizont: "vollzyklus" });
+    expect(so.kosten.sonntagsStunden).toBe(2);
+
+    // N12 18:00–06:00 -> 7 h Nacht (23–06 Uhr), nicht 12 h!
+    const n12 = simuliereDienstmodell(m, { id: "n12-t", name: "N12", gruppen: 1, versatzTage: 0, dienste: ["N12"], tage: ["N12", "-", "-", "-", "-", "-", "-"] }, { stichtag: "2026-12-21", horizont: "vollzyklus" });
+    expect(n12.kosten.nachtStunden).toBe(7);
+
+    // DST Frühjahr (Sa 2026-03-28 -> So 2026-03-29): 5 h Sonntag; Herbst (Sa 2026-10-24 -> So 2026-10-25): 7 h Sonntag
+    const dstFrueh = simuliereDienstmodell(m, { id: "dst-f", name: "DST F", gruppen: 1, versatzTage: 0, dienste: ["N"], tage: ["N", "-", "-", "-", "-", "-", "-"] }, { stichtag: "2026-03-28", horizont: "vollzyklus" });
+    const dstHerbst = simuliereDienstmodell(m, { id: "dst-h", name: "DST H", gruppen: 1, versatzTage: 0, dienste: ["N"], tage: ["N", "-", "-", "-", "-", "-", "-"] }, { stichtag: "2026-10-24", horizont: "vollzyklus" });
+    expect(dstFrueh.kosten.sonntagsStunden).toBe(5);
+    expect(dstHerbst.kosten.sonntagsStunden).toBe(7);
+
+    // Feiertags-Mitternachtssplit: 2026-12-24 22:00 -> 6 h am 2026-12-25 (1. Weihnachtstag)
+    const fei = simuliereDienstmodell(m, { id: "fei-n", name: "Fei N", gruppen: 1, versatzTage: 0, dienste: ["N"], tage: ["N", "-", "-", "-", "-", "-", "-"] }, { stichtag: "2026-12-24", horizont: "vollzyklus" });
+    expect(fei.kosten.feiertagsStunden).toBe(6);
+
+    // Bestand nutzt m.anker als Phasenstart
+    const mAnker = { ...m, anker: "2026-12-20", zyklus: { wochen: 1, tage: ["N", "-", "-", "-", "-", "-", "-"] } };
+    const simBestand = simuliereDienstmodell(mAnker, bestandAlsModell(mAnker), { stichtag: "2026-12-21", horizont: "vollzyklus" });
+    expect(simBestand.kosten.nachtStunden).toBe(7);
+    expect(simBestand.kosten.sonntagsStunden).toBe(2); // Phase 1 am Mo ist "-", N fällt erst am So 2026-12-27 (2 h So)
+  });
+
+  it("B-11: Kleingruppenschutz maskiert einzelne Qualifikationsträger (< k) auch in größeren Betrieben", () => {
+    const personen = Array.from({ length: 20 }, (_, idx) => ({
+      id: `p-${idx + 1}`,
+      vorname: `MA${idx + 1}`,
+      nachname: "Test",
+      einheit: "g-1",
+      rolle: "mitarbeiter",
+      wochenstunden: 38,
+      imSchichtdienst: true,
+      springer: false,
+      qualifikationen: idx === 0 ? ["fk"] : (idx < 7 ? ["sani"] : []),
+      eintritt: "2024-01-01",
+    }));
+    const mNurEin = basisMandant({
+      personen,
+      einheiten: [{ id: "g-1", name: "G1" }],
+      dienstarten: [{ id: "F", name: "Früh", kurz: "F", start: "06:00", ende: "14:00", mindest: 1, mindestQual: { fk: 1 } }],
+      qualifikationen: [{ id: "fk", name: "Fachkraft", nachweisPflicht: true }, { id: "sani", name: "Sani", nachweisPflicht: false }],
+    });
+    const sim = simuliereDienstmodell(mNurEin, { id: "kg", name: "KG", gruppen: 1, versatzTage: 0, dienste: ["F"], tage: ["F", "-"] }, { stichtag: "2026-12-21", horizont: "vollzyklus" });
+    expect(sim.kleingruppeHinweis).toBe(false);
+    expect(sim.besetzung.qualifikationsVerdeckt).toBe(true);
+    expect(sim.besetzung.qualifikationsLuecken).toBeNull();
+    const kritStress = sim.stresstest.find((x) => x.modus === "kritische_quals" && x.anteil === 0.3);
+    expect(kritStress).toMatchObject({ betroffenAnzahl: 0, qualLuecken: null, haltbar: null, hinweisKleingruppe: true });
+
+    // Zweite Qualifikation mit 6 Trägern bleibt auswertbar, Einzelträger-Qualifikation bleibt verdeckt.
+    const mGemischt = {
+      ...mNurEin,
+      dienstarten: [{ id: "F", name: "Früh", kurz: "F", start: "06:00", ende: "14:00", mindest: 1, mindestQual: { fk: 1, sani: 2 } }],
+    };
+    const simG = simuliereDienstmodell(mGemischt, { id: "kg2", name: "KG2", gruppen: 1, versatzTage: 0, dienste: ["F"], tage: ["F", "-"] }, { stichtag: "2026-12-21", horizont: "vollzyklus" });
+    expect(simG.besetzung.qualifikationsVerdeckt).toBe(true);
+    expect(simG.besetzung.qualifikationsLuecken).toBe(7); // 7 freie Tage mit fehlender sani-Deckung; fk (1 Träger) bleibt maskiert!
+  });
+
+  it("B-12: prüft Ein-/Austritte, ablaufende Nachweise, Abwesenheitsstatus, einheitsbedarf & posten", () => {
+    const personen = Array.from({ length: 10 }, (_, i) => ({
+      id: `p-${i + 1}`,
+      vorname: `M${i + 1}`,
+      nachname: "T",
+      einheit: "g-1",
+      rolle: "mitarbeiter",
+      wochenstunden: 38,
+      imSchichtdienst: true,
+      springer: false,
+      qualifikationen: ["fk"],
+      qualNachweise: [{ qualId: "fk", ablauf: i === 0 ? "2027-01-03" : "2028-01-01" }],
+      eintritt: i === 9 ? "2027-01-04" : "2024-01-01",
+      austritt: i === 8 ? "2027-01-02" : undefined,
+    }));
+    const m = basisMandant({
+      personen,
+      einheiten: [{ id: "g-1", name: "G1", bedarf: { F: { mo_do: 10, fr: 10, sa: 10, so: 10 } } }],
+      dienstarten: [
+        { id: "F", name: "Früh", kurz: "F", start: "06:00", ende: "14:00", mindestQual: { fk: 9 } },
+        { id: "P", name: "Posten", kurz: "P", start: "06:00", ende: "14:00", posten: true },
+      ],
+      qualifikationen: [{ id: "fk", name: "FK", gueltigMonate: 12 }],
+      abwesenheiten: [
+        { id: "ab-rej", personId: "p-1", von: "2027-01-01", bis: "2027-01-02", art: "urlaub", status: "abgelehnt" },
+        { id: "ab-ok", personId: "p-2", von: "2027-01-01", bis: "2027-01-01", art: "urlaub", status: "genehmigt" },
+      ],
+    });
+    const sim = simuliereDienstmodell(m, { id: "t12", name: "T12", gruppen: 1, versatzTage: 0, dienste: ["F"], tage: ["F"] }, { stichtag: "2027-01-01", horizont: "vollzyklus" });
+    expect(sim.besetzung.einheitsBedarfGenutzt).toBe(true);
+    expect(sim.besetzung.postenNichtSimuliert).toBe(1);
+    expect(sim.zuordnung.gesamtAktiv).toBe(10); // inkl. Eintritt am 04.01.
+    expect(sim.besetzung.qualifikationsLuecken).toBe(6); // 01.01. (ab-ok), 03.01. (p-9 raus), 04.–07.01. (p-1 Nachweis abgelaufen)
+    expect(sim.besetzung.unterdeckteSchichten).toBe(7);
+
+    // Ohne ab-ok und mit Soll 9: abgelehnte Abwesenheit von p-1 erzeugt KEINE Unterdeckung an Tag 1-2.
+    const mOhneOk = {
+      ...m,
+      einheiten: [{ id: "g-1", name: "G1", bedarf: { F: { mo_do: 9, fr: 9, sa: 9, so: 9 } } }],
+      abwesenheiten: [{ id: "ab-rej", personId: "p-1", von: "2027-01-01", bis: "2027-01-02", art: "urlaub", status: "abgelehnt" }],
+    };
+    const simOhneOk = simuliereDienstmodell(mOhneOk, { id: "t12b", name: "T12b", gruppen: 1, versatzTage: 0, dienste: ["F"], tage: ["F"] }, { stichtag: "2027-01-01", horizont: "vollzyklus" });
+    expect(simOhneOk.besetzung.unterdeckteSchichten).toBe(1); // nur 03.01. (p-9 raus, p-10 noch nicht drin)
+  });
+
+  it("B-13: GD nutzt zweiterAbschnitt, §-4-Pausenprüfung aktiv, bestandAlsModell typsicher", () => {
+    const gd = DIENST_VORLAGEN_BIBLIOTHEK.GD;
+    expect(gd.zweiterAbschnitt).toEqual({ start: "16:00", ende: "20:00" });
+    expect(gd.abschnitte).toBeUndefined();
+    const abs = geteilteAbschnitte(gd);
+    expect(abs && "abschnitte" in abs && abs.abschnitte).toHaveLength(2);
+    expect(pausenLuecke(gd)).toBe(300);
+    expect(pauseGenuegt(gd)).toBe(true);
+
+    const f9Mod = modellById("fuenf-schicht");
+    expect(f9Mod.rechtlicheVoraussetzungen.rechtsquellen).toContain("§ 4 ArbZG");
+    const m = basisMandant({ dienstarten: [{ id: "F9", name: "F9", kurz: "F9", start: "06:00", ende: "15:45", pause: 0, mindest: 1 }] });
+    const simF9 = simuliereDienstmodell(m, { id: "p4", name: "P4", gruppen: 1, versatzTage: 0, dienste: ["F9"], tage: ["F9", "-"] }, { stichtag: "2026-12-21", horizont: "vollzyklus" });
+    expect(simF9.legalitaet.pausenVerletzungen).toBeGreaterThan(0);
+
+    // bestandAlsModell crasht nicht bei Nicht-String start/ende
+    const mKaputt = basisMandant({
+      dienstarten: [{ id: "X", name: "X", start: 12345, ende: null }],
+      zyklus: { wochen: 1, tage: ["X", "-"] },
+    });
+    expect(() => bestandAlsModell(mKaputt)).not.toThrow();
+  });
+
+  it("B-14: Gesamtfenster-Grundlage, Monate ohne Bereitschaft, § 7 Abs. 5 vs. 8 & vorher-Ausnahme", () => {
+    const makeKlinik = (param, grundlagen, bereitschaft) => {
+      const m = branchenbestand({
+        pakete: ["klinik"],
+        branchenmodule: { bereitschaftsdienst: { an: true, parameter: param, grundlagen } },
+      }).mandanten[0];
+      m.bereitschaftStufen = [{ id: "B", name: "Stufe B", art: "bereitschaft", faktor: 0.25, quelle: "TV" }];
+      m.bereitschaft = bereitschaft;
+      return m;
+    };
+
+    // (1) Grundlage gilt erst ab 2026-07-01 -> 12-Monatsfenster 2026-01..2026-12 ist offen!
+    const mHalb = makeKlinik(
+      { hoechstArbeitszeitStunden: 48, ausgleichsKalendermonate: 12 },
+      {
+        hoechstArbeitszeitStunden: { ...GRUNDLAGE, gueltigVon: "2026-07-01" },
+        ausgleichsKalendermonate: { ...GRUNDLAGE, gueltigVon: "2020-01-01" },
+      },
+      { "a1|2026-12-15": { stufe: "B", beginn: "08:00", ende: "10:00" } },
+    );
+    const bHalb = bereitschaftWochenBefunde(mHalb, { personId: "a1", von: "2026-12-01", bis: "2026-12-31", regulaerTagMinuten: () => 400 });
+    expect(bHalb.some((x) => x.monat === "2026-12" && x.zustand === "offen")).toBe(true);
+
+    // (2) Monat 2026-12 hat 0 Bereitschaftseinträge, aber hohe reguläre Arbeitszeit -> wird dennoch geprüft!
+    const mNurReg = makeKlinik(
+      { hoechstArbeitszeitStunden: 48, ausgleichsKalendermonate: 1 },
+      { hoechstArbeitszeitStunden: GRUNDLAGE, ausgleichsKalendermonate: GRUNDLAGE },
+      { "a1|2026-06-10": { stufe: "B", beginn: "08:00", ende: "09:00" } },
+    );
+    const bNurReg = bereitschaftWochenBefunde(mNurReg, {
+      personId: "a1", von: "2026-12-01", bis: "2026-12-31",
+      regulaerTagMinuten: (_pid, tag) => (tag.startsWith("2026-12-") ? 500 : 0),
+    });
+    expect(bNurReg.some((x) => x.monat === "2026-12" && x.zustand === "verletzt")).toBe(true);
+
+    // (3) § 7 Abs. 5 (max. 6) vs. Abs. 8 (max. 12)
+    expect(pruefeModulEinstellung("bereitschaftsdienst", {
+      an: true,
+      parameter: { ausgleichsKalendermonate: 7 },
+      grundlagen: { ausgleichsKalendermonate: { ...GRUNDLAGE, rechtsgrundlage: "abs5" } },
+    })).toMatch(/Abs\. 5|höchstens 6/);
+    expect(pruefeModulEinstellung("bereitschaftsdienst", {
+      an: true,
+      parameter: { ausgleichsKalendermonate: 6 },
+      grundlagen: { ausgleichsKalendermonate: { ...GRUNDLAGE, rechtsgrundlage: "abs5" } },
+    })).toBeNull();
+    expect(pruefeModulEinstellung("bereitschaftsdienst", {
+      an: true,
+      parameter: { ausgleichsKalendermonate: 12 },
+      grundlagen: { ausgleichsKalendermonate: { ...GRUNDLAGE, rechtsgrundlage: "abs8" } },
+    })).toBeNull();
+    expect(pruefeModulEinstellung("bereitschaftsdienst", {
+      an: true,
+      parameter: { ausgleichsKalendermonate: 7 },
+      grundlagen: { ausgleichsKalendermonate: { ...GRUNDLAGE, fundstelle: "§ 7 Abs. 5 ArbZG" } },
+    })).toMatch(/Abs\. 5|höchstens 6/);
+    const mAbs5Alt = makeKlinik(
+      { ausgleichsKalendermonate: 7 },
+      { ausgleichsKalendermonate: { ...GRUNDLAGE, rechtsgrundlage: "abs5" } },
+      {},
+    );
+    expect(betrieblicheGrenzeStand(mAbs5Alt, "bereitschaftsdienst", "ausgleichsKalendermonate", "2026-12-01").zustand).toBe("ueberGesetz");
+
+    // (4) pruefeModulEinstellung erlaubt unveränderten Altbestand mit Doppelsetzung
+    const altDoppel = {
+      an: true,
+      parameter: { ausgleichsKalendermonate: 12, ausgleichsWochen: 24 },
+      grundlagen: { ausgleichsKalendermonate: GRUNDLAGE, ausgleichsWochen: GRUNDLAGE },
+    };
+    expect(pruefeModulEinstellung("bereitschaftsdienst", { ...altDoppel, an: false }, undefined, altDoppel)).toBeNull();
+    expect(pruefeModulEinstellung("bereitschaftsdienst", { ...altDoppel, parameter: { ausgleichsKalendermonate: 6, ausgleichsWochen: 24 } }, undefined, altDoppel)).toMatch(/entweder in Wochen/);
+  });
+
+  it("B-16: Ruhezeittext dynamisch, Horizont-Normierung inkl. Sonntag, kontiKennzahlen DST & jahresabgleich Schaltjahr", () => {
+    const m = basisMandant({
+      einstellungen: { sollWochenstunden: 38, ruhezeit: 12, maxFolge: 5, stundenlohn: 25, zuschlagsregeln: { nachtPct: 25, sonntagPct: 50, feiertagPct: 100 } },
+    });
+    const simM = simuliereDienstmodell(m, modellById("vier-x-vier"), { stichtag: "2026-12-21", horizont: "monat" });
+    const bewM = bewerteKandidat(simM, STANDARD_GEWICHTE);
+    expect(bewM.erklaerSaetze.some((t) => t.includes("unter 12 h Ruhezeit"))).toBe(true);
+    expect(bewM.kategorien.kostenindikation.status).toBe("gemessen");
+
+    // Kosten-Score berücksichtigt sonntagsStunden & ist auf 365 Tage normiert
+    const basisKostenSim = {
+      ...simM,
+      tage: 30,
+      kosten: { status: "gemessen", nachtStunden: 10, sonntagsStunden: 0, feiertagsStunden: 0, zuschlagEuro: 100 },
+    };
+    const mitSonntag = {
+      ...basisKostenSim,
+      kosten: { ...basisKostenSim.kosten, sonntagsStunden: 20 },
+    };
+    expect(bewerteKandidat(mitSonntag, STANDARD_GEWICHTE).kategorien.kostenindikation.score)
+      .toBeLessThan(bewerteKandidat(basisKostenSim, STANDARD_GEWICHTE).kategorien.kostenindikation.score);
+
+    // kontiKennzahlen mit stichtag rechnet DST
+    const kDst = kontiKennzahlen(
+      { tage: ["S", "T"], gruppen: 1, versatzTage: 0, dienste: ["S", "T"] },
+      { S: { start: "17:00", ende: "01:00" }, T: { start: "12:00", ende: "20:00" } },
+      { stichtag: "2026-03-28" },
+    );
+    expect(kDst.ruheUnter11).toBeGreaterThanOrEqual(1);
+
+    // jahresabgleich mit Schaltjahr nutzt 366 Tage statt 52 Wochen (364 Tage)
+    const j2028 = jahresabgleich({ wochenstunden: 42 }, 40, 8, { jahr: 2028 });
+    expect(j2028.tageImJahr).toBe(366);
+    expect(j2028.differenzJahr).toBe(Math.round((2 * 366 / 7) * 100) / 100);
   });
 });

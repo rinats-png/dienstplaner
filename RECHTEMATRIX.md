@@ -907,7 +907,7 @@ gesendeten.
 
 Eng begrenztes, serverseitiges Automatisierungskonzept (`server/lib/ausfallkette.mjs`, `server/lib/ausfallkette-takt.mjs`). Bewusst außerhalb der Abschnitt-1-Tabelle geführt, damit die Zeilenprüfung (`pruefungen/rechtematrix-zeilen.test.js`) bis zur HTTP-Aktivierung unverändert bleibt.
 
-- **Aktivierung (strict Opt-in, fail-closed):** Master-Schalter `AUSFALLKETTE_AN = false` **und** Betriebs-Opt-in `m.einstellungen.ausfallkette.an === true` mit gültiger `freigabeRef`. Bestandskunden ohne explizite Freigabe sind nicht betroffen.
+- **Aktivierung (strict Opt-in, fail-closed):** Master-Schalter `AUSFALLKETTE_AN = process.env.AUSFALLKETTE_AN === "true"` (Default `false` ohne Env) **und** Betriebs-Opt-in `m.einstellungen.ausfallkette.an === true` mit gültiger `freigabeRef`. Bestandskunden ohne explizite Freigabe sind nicht betroffen.
 - **System-Akteur (`system:ausfallkette`):** Eigene Herkunftsmarke `angebotTyp: "system"`, `angebotDienst: "ausfallkette"`, `angebotVon: "system:ausfallkette"`, `ketteId`, `freigabeRef` (`server/lib/einsatzangebot.mjs`). **Niemals** Wiederverwendung einer persönlichen Benutzersitzung.
 - **Datenschutz (§ 6.4):** Externe Push-/E-Mail-Hinweise tragen ausschließlich den neutralen Hinweis aus `server/lib/zustellregeln.mjs`. In-App-Anfragen nennen weder Namen/ID der ausgefallenen Person noch Abwesenheitsgrund, „krank“, Ranglistenposition oder Kandidatenzahl.
 

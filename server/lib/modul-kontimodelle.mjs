@@ -84,18 +84,35 @@ function besetzungAm(modell, i) {
   return z;
 }
 
+import { addDays, dauerAm, ruhezeitStunden } from "./regelwerk.mjs";
+
+const ISO_DATUM_RE = /^\d{4}-\d{2}-\d{2}$/;
+const echtesIsoDatum = (s) => {
+  if (typeof s !== "string" || !ISO_DATUM_RE.test(s)) return false;
+  const j = Number(s.slice(0, 4));
+  const m = Number(s.slice(5, 7));
+  const t = Number(s.slice(8, 10));
+  const dt = new Date(Date.UTC(j, m - 1, t));
+  return dt.getUTCFullYear() === j && dt.getUTCMonth() === m - 1 && dt.getUTCDate() === t;
+};
+const istSchaltjahr = (j) => (j % 4 === 0 && j % 100 !== 0) || j % 400 === 0;
+
 /**
  * Kennzahlen eines Modells.
+ * Optionales `{ stichtag: "JJJJ-MM-TT" }` aktiviert DST-genaue Dauer (`dauerAm`)
+ * und Ruhezeit (`ruhezeitStunden`) über die realen Kalendertage des Zyklus.
  * @param {KontiModell} modell
  * @param {Dienstzeiten} dienstzeiten
+ * @param {{ stichtag?: string }} [opt]
  */
-export function kontiKennzahlen(modell, dienstzeiten) {
+export function kontiKennzahlen(modell, dienstzeiten, opt = {}) {
   const len = modell.tage.length;
   const dienste = modell.dienste && modell.dienste.length ? modell.dienste
     : [...new Set(modell.tage.filter((t) => !FREI(t)))];
   const da = (k) => (dienstzeiten && Object.prototype.hasOwnProperty.call(dienstzeiten, k) ? dienstzeiten[k] : null);
   const unbekannteDienste = [...new Set(modell.tage.filter((t) => !FREI(t) && !da(t)))];
   const werktag = (i) => modell.vollkonti || i % 7 < 5;          // Wochenende ohne Vollkonti ist Absicht
+  const stichtag = opt && echtesIsoDatum(opt.stichtag) ? opt.stichtag : null;
 
   /** @type {Record<string, number>} */
   const luecken = Object.fromEntries(dienste.map((d) => [d, 0]));
@@ -109,7 +126,14 @@ export function kontiKennzahlen(modell, dienstzeiten) {
   }
 
   let stunden = 0, anzahl = 0;
-  for (const t of modell.tage) if (!FREI(t) && da(t)) { stunden += dauerH(da(t)); anzahl++; }
+  for (let i = 0; i < len; i++) {
+    const t = modell.tage[i];
+    const x = !FREI(t) ? da(t) : null;
+    if (x) {
+      stunden += stichtag ? dauerAm(addDays(stichtag, i), x) : dauerH(x);
+      anzahl++;
+    }
+  }
 
   const rang = Object.fromEntries(dienste.map((d, i) => [d, i]));
   let maxSerie = 0, serie = 0, maxNacht = 0, nserie = 0, ruheUnter11 = 0, einzel = 0, rueckwaerts = 0;
@@ -120,8 +144,12 @@ export function kontiKennzahlen(modell, dienstzeiten) {
     if (da(c) && nachtH(da(c)) >= 2) { nserie++; maxNacht = Math.max(maxNacht, nserie); } else nserie = 0;
     if (FREI(pv) && FREI(nx)) einzel++;
     if (!FREI(nx) && da(c) && da(nx)) {
-      let e = toMin(da(c).ende); if (e <= toMin(da(c).start)) e += 1440;
-      if ((1440 + toMin(da(nx).start) - e) / 60 < 11) ruheUnter11++;
+      if (stichtag) {
+        if (ruhezeitStunden(addDays(stichtag, i), da(c), da(nx)) < 11) ruheUnter11++;
+      } else {
+        let e = toMin(da(c).ende); if (e <= toMin(da(c).start)) e += 1440;
+        if ((1440 + toMin(da(nx).start) - e) / 60 < 11) ruheUnter11++;
+      }
       if (rang[nx] !== undefined && rang[c] !== undefined && rang[nx] < rang[c]) rueckwaerts++;
     }
   }
@@ -189,17 +217,26 @@ export function kontiSchichtfolge(modell, anzahlTage) {
 /**
  * Wochenarbeitszeit des Modells gegen die Sollzeit (K2 c). Freischichten
  * werden nur vorgeschlagen (abgerundet), nie eingetragen.
+ * Optionales `{ jahr, tageImJahr }` rechnet mit der echten Kalenderjahreslänge
+ * (365/366 Tage statt starrer 52 Wochen = 364 Tage); ohne Option bleibt 52 Wochen.
  * @param {{ wochenstunden: number }} kennzahlen
  * @param {number|null} sollWochenstunden
  * @param {number} stundenJeFreischicht
+ * @param {{ jahr?: number, tageImJahr?: number }} [opt]
  */
-export function jahresabgleich(kennzahlen, sollWochenstunden, stundenJeFreischicht) {
+export function jahresabgleich(kennzahlen, sollWochenstunden, stundenJeFreischicht, opt = {}) {
   if (!Number.isFinite(sollWochenstunden) || !(sollWochenstunden > 0))
     return { offen: true, text: "Sollzeit nicht hinterlegt — ohne sie lässt sich die Jahresarbeitszeit nicht abgleichen.", eingetragen: false };
-  const differenzJahr = r2((kennzahlen.wochenstunden - sollWochenstunden) * 52);
+  const tage = Number.isInteger(opt && opt.tageImJahr) && opt.tageImJahr > 0
+    ? opt.tageImJahr
+    : (Number.isInteger(opt && opt.jahr) && opt.jahr >= 1970 && opt.jahr <= 2999
+      ? (istSchaltjahr(opt.jahr) ? 366 : 365)
+      : null);
+  const wochenFaktor = tage !== null ? tage / 7 : 52;
+  const differenzJahr = r2((kennzahlen.wochenstunden - sollWochenstunden) * wochenFaktor);
   const freischichtenVorschlag = differenzJahr > 0 && stundenJeFreischicht > 0
     ? Math.floor(differenzJahr / stundenJeFreischicht + 1e-9) : 0;
-  return { offen: false, differenzJahr, freischichtenVorschlag, eingetragen: false };
+  return { offen: false, differenzJahr, freischichtenVorschlag, eingetragen: false, ...(tage !== null ? { tageImJahr: tage } : {}) };
 }
 
 /**

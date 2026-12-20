@@ -522,9 +522,7 @@ describe("website-quelle W5: V4-Marke, Tokens und Schrift = Anwendung", () => {
     }
   });
 
-  it("Marke: 5 Crystal-1.5-Original-SVGs in website/assets/marke/, keine alten V4-SVGs/#0B7C7C/#10222A (Hinweis: public/ folgt in App-Track CR15-B)", () => {
-    /* Website-only Deploy #20 (Track CR15-A): public/ wird in diesem Worktree bewusst nicht geändert;
-       App-Parität erfolgt im nachgelagerten App-Track CR15-B. Hier prüfen wir die 5 Original-SVGs direkt. */
+  it("Marke: 5 Crystal-1.5-Original-SVGs in website/assets/marke/ byte-gleich zu public/marke/, keine Alt-SVGs/#0B7C7C/#10222A", () => {
     const soll = ["centric15-logo.svg", "centric15-icon.svg", "centric15-inverse.svg", "amber-inverse.svg", "amber-icon.svg"];
     const ist = readdirSync(join(WEB, "assets", "marke")).filter((f) => f.endsWith(".svg")).sort();
     expect(ist).toEqual([...soll].sort());
@@ -532,6 +530,10 @@ describe("website-quelle W5: V4-Marke, Tokens und Schrift = Anwendung", () => {
       const inh = readFileSync(join(WEB, "assets", "marke", f), "utf8");
       expect(inh, `${f}: keine Alt-Markenfarben`).not.toMatch(/#0B7C7C|#10222A/i);
       expect(inh, `${f}: SVG-Wurzel`).toContain("<svg ");
+      expect(sha(join(WEB, "assets", "marke", f)), `${f}: byte-gleich zu public/marke/`).toBe(sha(join(WURZEL, "public", "marke", f)));
+    }
+    for (const alt of ["centric-bildmarke.svg", "centric-wortmarke.svg", "centric-wortmarke-hell.svg"]) {
+      expect(existsSync(join(WURZEL, "public", alt)), `${alt} entfernt`).toBe(false);
     }
     expect(q()).not.toMatch(/centric-(bildmarke|wortmarke)|class="logo"|class="lb"|wortmarke-text/);
   });

@@ -8,12 +8,12 @@
    werden ehrlich als "nicht_bewertbar" markiert — keine Scheingenauigkeit.
    Kleingruppenschutz (kleingruppeK) gilt für alle Bestandskennzahlen.
    ========================================================================== */
-import { addDays, between, dow, dauerAm, ruhezeitAusgenommen, ruhezeitStunden, ruhezeitWirksam, uhrsprung } from "../regelwerk.mjs";
+import { addDays, between, dow, dauerAm, pauseGenuegt, pausePflicht, pausenAnwesenheit, ruhezeitAusgenommen, ruhezeitStunden, ruhezeitWirksam, uhrsprung } from "../regelwerk.mjs";
 import { gueltigesDatum } from "../schichtmodell-kern.mjs";
 import { betrieblicheGrenzeStand } from "../branchenmodule.mjs";
-import { ohneZeiten } from "../schutzpruefung.mjs";
-import { imDienst, qualGueltig } from "../fachpruefung.mjs";
-import { mindestFuer } from "../isteinfrieren.mjs";
+import { ohneZeiten, zweiterAbschnittLage } from "../schutzpruefung.mjs";
+import { imDienst, imDienstZeitraum, qualGueltig } from "../fachpruefung.mjs";
+import { mindestFuer, nachtAnteilAm, tagesanteile } from "../isteinfrieren.mjs";
 import { feiertag } from "../feiertage.mjs";
 import { kontiKennzahlen, versatzVorschlag } from "../modul-kontimodelle.mjs";
 import { kleingruppeK } from "../kleingruppe.mjs";
@@ -75,6 +75,95 @@ export function horizontTage(horizont, zyklusLen = 7, stichtag = "2026-12-21") {
   return Math.min(kgv(len, 7), TAGE_MAX);
 }
 
+/** Abwesenheitsstatus, die eine Person nicht sicher aus dem Plan nehmen (B-12). */
+const INAKTIVE_ABW_STATUS = new Set(["abgelehnt", "storniert", "zurueckgezogen", "offen", "eingegangen", "beantragt", "entwurf"]);
+
+/** Prüft, ob eine Abwesenheit aktiv/genehmigt ist (fehlendes `status` gilt für Altbestand/direkte Einträge als aktiv). */
+function abwesenheitAktiv(a) {
+  if (!a || typeof a !== "object") return false;
+  if (a.status === undefined || a.status === null || a.status === "") return true;
+  return !INAKTIVE_ABW_STATUS.has(String(a.status).trim().toLowerCase());
+}
+
+/** Summiert den Bedarf je Einheit (`einheiten[].bedarf`, ohne Springerpool) als Fallback, wenn `da.mindest` fehlt/0 ist (B-12). */
+function einheitsBedarfFuer(m, dienstartId, d) {
+  let sum = 0;
+  let gefunden = false;
+  const w = dow(d);
+  const feld = w === 6 ? "so" : w === 5 ? "sa" : w === 4 ? "fr" : "mo_do";
+  const fei = !!feiertag(d, m.bundesland || null);
+  for (const e of liste(m.einheiten)) {
+    if (!e || e.pool || !e.bedarf || typeof e.bedarf !== "object") continue;
+    const satz = e.bedarf[dienstartId];
+    if (!satz || typeof satz !== "object") continue;
+    const wt = Number(satz[feld]);
+    const so = Number(satz.so);
+    if (!Number.isFinite(wt) && !Number.isFinite(so)) continue;
+    gefunden = true;
+    sum += Math.max(Number.isFinite(wt) && wt > 0 ? wt : 0, fei && Number.isFinite(so) && so > 0 ? so : 0);
+  }
+  return gefunden ? sum : 0;
+}
+
+/** Liefert alle Stichtage im Horizont, an denen sich Ein-/Austritt oder Nachweisablauf ändern können (B-11/B-12). */
+function bestandWechselTage(personen, von, bis) {
+  const tage = new Set([von, bis]);
+  for (const p of personen) {
+    if (!p) continue;
+    if (gueltigesDatum(p.eintritt) && p.eintritt > von && p.eintritt <= bis) tage.add(p.eintritt);
+    if (gueltigesDatum(p.austritt) && p.austritt >= von && p.austritt < bis) tage.add(addDays(p.austritt, 1));
+    for (const n of liste(p.qualNachweise)) {
+      if (n && gueltigesDatum(n.ablauf) && n.ablauf >= von && n.ablauf < bis) tage.add(addDays(n.ablauf, 1));
+    }
+  }
+  return [...tage].sort();
+}
+
+/** Ermittelt Qualifikationen, die im Horizont von 1..k-1 regulären Personen getragen werden (B-11). */
+function ermittleVerdeckteQuals(m, alleReg, kritIds, pruefTage, kSchwelle) {
+  const verdeckt = new Set();
+  if (!kritIds.length || kSchwelle <= 1) return verdeckt;
+  for (const qid of kritIds) {
+    for (let ti = 0; ti < pruefTage.length; ti++) {
+      const d = pruefTage[ti];
+      let n = 0;
+      for (let pi = 0; pi < alleReg.length; pi++) {
+        const p = alleReg[pi];
+        if (imDienst(p, d) && qualGueltig(m, p, qid, d)) n += 1;
+      }
+      if (n > 0 && n < kSchwelle) {
+        verdeckt.add(qid);
+        break;
+      }
+    }
+  }
+  return verdeckt;
+}
+
+/** Teilt eine Dienstart inkl. optionalem zweitem Abschnitt in DST-exakte Kalendertag-Minuten & Nachtstunden auf (B-10). */
+function dienstZeitAnteile(m, d, da) {
+  const teile = [];
+  let nachtStunden = 0;
+  const einAbschnitt = (tag, x) => {
+    const nurDieser = x && x.zweiterAbschnitt !== undefined ? { ...x, zweiterAbschnitt: undefined } : x;
+    nachtStunden += nachtAnteilAm(tag, nurDieser, m.einstellungen);
+    for (const teil of tagesanteile(tag, x)) teile.push(teil);
+  };
+  einAbschnitt(d, da);
+  const z = zweiterAbschnittLage(da);
+  if (z) {
+    einAbschnitt(z.von >= 1440 ? addDays(d, 1) : d, { start: da.zweiterAbschnitt.start, ende: da.zweiterAbschnitt.ende, pause: 0 });
+  }
+  return { teile, nachtStunden };
+}
+
+/** Berechnet den Phasenversatz eines Modells am `stichtag` anhand von `modell.anker` bzw. `m.anker` (bei Bestand). */
+function phasenStartFuer(m, modell, stichtag) {
+  if (modell && gueltigesDatum(modell.anker)) return between(modell.anker, stichtag);
+  if (modell && modell.istBestand && m && gueltigesDatum(m.anker)) return between(m.anker, stichtag);
+  return 0;
+}
+
 /** Prüft, ob eine Person an Tag `d` eine überlappende Abwesenheit hat. */
 function personAbwesend(abwJePerson, personId, d) {
   const arr = abwJePerson.get(personId);
@@ -87,10 +176,10 @@ function personAbwesend(abwJePerson, personId, d) {
 }
 
 /** Verteilt reguläre Schichtpersonen deterministisch auf die Modellgruppen; Springer bleiben getrennt als Reserve. */
-function personenVerteilen(m, gruppenAnzahl, stichtag, modus = "balanciert", manuell = null) {
+function personenVerteilen(m, gruppenAnzahl, von, bis, modus = "balanciert", manuell = null) {
   const poolEinheiten = new Set(liste(m.einheiten).filter((e) => e && e.pool).map((e) => e.id));
   const aktiv = liste(m.personen)
-    .filter((p) => p && p.imSchichtdienst !== false && imDienst(p, stichtag))
+    .filter((p) => p && p.imSchichtdienst !== false && imDienstZeitraum(p, von, bis))
     .sort((a, b) => String(a.id).localeCompare(String(b.id)));
 
   const reserve = [];
@@ -141,8 +230,10 @@ function personenVerteilen(m, gruppenAnzahl, stichtag, modus = "balanciert", man
       }
     }
     const qualSortiert = [...regulaer].sort((a, b) => {
-      const qa = [...kritQuals].filter((q) => qualGueltig(m, a, q, stichtag)).length;
-      const qb = [...kritQuals].filter((q) => qualGueltig(m, b, q, stichtag)).length;
+      const tagA = imDienst(a, von) ? von : (gueltigesDatum(a.eintritt) && a.eintritt > von ? a.eintritt : von);
+      const tagB = imDienst(b, von) ? von : (gueltigesDatum(b.eintritt) && b.eintritt > von ? b.eintritt : von);
+      const qa = [...kritQuals].filter((q) => qualGueltig(m, a, q, tagA)).length;
+      const qb = [...kritQuals].filter((q) => qualGueltig(m, b, q, tagB)).length;
       if (qb !== qa) return qb - qa;
       return String(a.id).localeCompare(String(b.id));
     });
@@ -167,14 +258,17 @@ function kritischeQualIds(m) {
 }
 
 /** Rechnet Bedarf/Deckung/Qualifikationslücken über alle Tage für eine gegebene Menge ausgefallener Personen-IDs. */
-function bewerteDeckung(m, modell, zeiten, mapping, gruppen, versatz, tage, abwJePerson, ausgefallen, mitAbw, kleingruppe) {
+function bewerteDeckung(m, modell, zeiten, mapping, gruppen, versatz, tage, abwJePerson, ausgefallen, mitAbw, kleingruppe, verdeckteQual = new Set(), phasenStart = 0) {
   const len = modell.tage.length;
   const land = m.bundesland || null;
   let slotsGesamt = 0;
   let unterdeckt = 0;
   let leer = 0;
   let qualLuecken = 0;
+  let sichtbareQualAnf = 0;
+  let verdeckteQualAnf = 0;
   let bedarfVorhanden = false;
+  let einheitsBedarfGenutzt = false;
   let dstTage = 0;
   let feiertageImHorizont = 0;
   const dienstStundenJeGruppe = new Array(gruppen.length).fill(0);
@@ -193,16 +287,22 @@ function bewerteDeckung(m, modell, zeiten, mapping, gruppen, versatz, tage, abwJ
     const besetztJeDienst = new Map();
     const personenJeDienst = new Map();
     for (let gi = 0; gi < gruppen.length; gi++) {
-      const code = modell.tage[((ti - versatz[gi]) % len + len) % len];
+      const code = modell.tage[((ti + phasenStart - versatz[gi]) % len + len) % len];
       if (istFrei(code)) continue;
       const da = zeiten[code];
       const mappedId = mapping[code] || code;
-      const dSt = da && !ohneZeiten(da) && !ruhezeitAusgenommen(da) ? dauerAm(d, da) : 0;
+      const zaehlbar = da && !ohneZeiten(da) && !ruhezeitAusgenommen(da);
+      const dSt = zaehlbar ? dauerAm(d, da) : 0;
       dienstStundenJeGruppe[gi] += dSt;
-      if (istWe && (String(code).includes("N") || (da && Number(String(da.start || "08").slice(0, 2)) >= 20))) weNachtJeGruppe[gi] += 1;
-      if (istFei) feiJeGruppe[gi] += 1;
+      if (zaehlbar) {
+        const { teile, nachtStunden } = dienstZeitAnteile(m, d, da);
+        if (nachtStunden > 0 && (istWe || teile.some((t) => dow(t.datum) >= 5))) weNachtJeGruppe[gi] += 1;
+        if (teile.some((t) => feiertag(t.datum, land))) feiJeGruppe[gi] += 1;
+      } else if (istFei) {
+        feiJeGruppe[gi] += 1;
+      }
 
-      const aktiveGruppe = gruppen[gi].filter((p) => !ausgefallen.has(p.id) && (!mitAbw || !personAbwesend(abwJePerson, p.id, d)));
+      const aktiveGruppe = gruppen[gi].filter((p) => imDienst(p, d) && !ausgefallen.has(p.id) && (!mitAbw || !personAbwesend(abwJePerson, p.id, d)));
       besetztJeDienst.set(mappedId, (besetztJeDienst.get(mappedId) || 0) + aktiveGruppe.length);
       let plist = personenJeDienst.get(mappedId);
       if (!plist) { plist = []; personenJeDienst.set(mappedId, plist); }
@@ -213,7 +313,9 @@ function bewerteDeckung(m, modell, zeiten, mapping, gruppen, versatz, tage, abwJ
       const mappedId = mapping[key] || key;
       const bda = betriebsArten.get(mappedId);
       if (!bda) continue;
-      const soll = mindestFuer(m, bda, d) || 0;
+      const sollDirekt = mindestFuer(m, bda, d) || 0;
+      const soll = sollDirekt > 0 ? sollDirekt : einheitsBedarfFuer(m, mappedId, d);
+      if (sollDirekt <= 0 && soll > 0) einheitsBedarfGenutzt = true;
       const qualAnf = Object.entries(bda.mindestQual || {}).filter(([, n]) => n > 0);
       if (!(soll > 0) && !qualAnf.length) continue;
       bedarfVorhanden = true;
@@ -226,6 +328,8 @@ function bewerteDeckung(m, modell, zeiten, mapping, gruppen, versatz, tage, abwJ
       if (!kleingruppe && qualAnf.length) {
         const anwesend = personenJeDienst.get(mappedId) || [];
         for (const [qid, noetig] of qualAnf) {
+          if (verdeckteQual.has(qid)) { verdeckteQualAnf += 1; continue; }
+          sichtbareQualAnf += 1;
           const habt = anwesend.filter((p) => qualGueltig(m, p, qid, d)).length;
           if (habt < noetig) qualLuecken += 1;
         }
@@ -237,13 +341,16 @@ function bewerteDeckung(m, modell, zeiten, mapping, gruppen, versatz, tage, abwJ
     ? runden(((slotsGesamt - unterdeckt) / slotsGesamt) * 100)
     : null;
   const spanne = (arr) => (arr.length > 1 ? runden(Math.max(...arr) - Math.min(...arr)) : 0);
+  const qualVerdecktKomplett = kleingruppe || (verdeckteQualAnf > 0 && sichtbareQualAnf === 0);
 
   return {
     bedarfVorhanden,
+    einheitsBedarfGenutzt,
     slotsGesamt,
     unterdeckteSchichten: unterdeckt,
     leereSchichten: leer,
-    qualifikationsLuecken: kleingruppe ? null : qualLuecken,
+    qualifikationsLuecken: qualVerdecktKomplett ? null : qualLuecken,
+    qualifikationsVerdeckt: verdeckteQual.size > 0,
     deckungsgradPct,
     dstTage,
     feiertageImHorizont,
@@ -274,8 +381,14 @@ export function ausfallSzenarioSeeded(m, modell, zeiten, mapping, gruppen, versa
   const subSeeds = Math.max(1, Math.min(40, Number(optionen.subSeeds) || 20));
   const mitAbw = optionen.mitAbwesenheiten !== false;
   const kleingruppe = Boolean(optionen.kleingruppe);
+  const phasenStart = Number.isInteger(optionen.phasenStart) ? optionen.phasenStart : 0;
   const alleReg = gruppen.flat();
+  const pruefTage = Array.isArray(optionen.pruefTage) && optionen.pruefTage.length ? optionen.pruefTage : [tage[0]];
   const kritIds = kritischeQualIds(m);
+  const verdeckteQual = optionen.verdeckteQual instanceof Set
+    ? optionen.verdeckteQual
+    : (kleingruppe ? new Set(kritIds) : ermittleVerdeckteQuals(m, alleReg, kritIds, pruefTage, kleingruppeK(m)));
+  const kritIdsSichtbar = kritIds.filter((q) => !verdeckteQual.has(q));
   const ergebnisse = [];
 
   for (const modus of modi) {
@@ -285,6 +398,7 @@ export function ausfallSzenarioSeeded(m, modell, zeiten, mapping, gruppen, versa
         const werte = [];
         let maxLeer = 0;
         let maxQual = 0;
+        let qualAlleNull = true;
         for (let s = 0; s < subSeeds; s++) {
           const rng = mulberry32(seed + Math.round(anteil * 1000) + s * 31);
           const misch = [...alleReg];
@@ -295,10 +409,13 @@ export function ausfallSzenarioSeeded(m, modell, zeiten, mapping, gruppen, versa
             misch[j] = tmp;
           }
           const aus = new Set(misch.slice(0, betroffenAnzahl).map((p) => p.id));
-          const r = bewerteDeckung(m, modell, zeiten, mapping, gruppen, versatz, tage, abwJePerson, aus, mitAbw, kleingruppe);
+          const r = bewerteDeckung(m, modell, zeiten, mapping, gruppen, versatz, tage, abwJePerson, aus, mitAbw, kleingruppe, verdeckteQual, phasenStart);
           werte.push(r.unterdeckteSchichten);
           maxLeer = Math.max(maxLeer, r.leereSchichten);
-          if (r.qualifikationsLuecken !== null) maxQual = Math.max(maxQual, r.qualifikationsLuecken);
+          if (r.qualifikationsLuecken !== null) {
+            qualAlleNull = false;
+            maxQual = Math.max(maxQual, r.qualifikationsLuecken);
+          }
         }
         werte.sort((a, b) => a - b);
         const p50 = perzentil(werte, 0.5);
@@ -307,16 +424,26 @@ export function ausfallSzenarioSeeded(m, modell, zeiten, mapping, gruppen, versa
           anteil, seed, modus, betroffenAnzahl,
           unterdeckteSchichten: p50,
           leereSchichten: maxLeer,
-          qualLuecken: kleingruppe ? null : maxQual,
+          qualLuecken: kleingruppe || qualAlleNull ? null : maxQual,
           p50Unterdeckung: p50,
           p95Unterdeckung: p95,
           haltbar: maxLeer === 0 && p95 === 0,
-          hinweisKleingruppe: kleingruppe,
+          hinweisKleingruppe: kleingruppe || verdeckteQual.size > 0,
+        });
+      } else if (modus === "kritische_quals" && anteil > 0 && !kleingruppe && verdeckteQual.size > 0 && kritIdsSichtbar.length === 0) {
+        // B-11: Einzelträger (< k) einer kritischen Qualifikation niemals gezielt ausfallen lassen oder offenlegen.
+        ergebnisse.push({
+          anteil, seed, modus, betroffenAnzahl: 0,
+          unterdeckteSchichten: null,
+          leereSchichten: null,
+          qualLuecken: null,
+          haltbar: null,
+          hinweisKleingruppe: true,
         });
       } else {
         const aus = new Set();
-        if (modus === "kritische_quals" && anteil > 0 && !kleingruppe && kritIds.length > 0) {
-          const traeger = alleReg.filter((p) => kritIds.some((q) => qualGueltig(m, p, q, tage[0])));
+        if (modus === "kritische_quals" && anteil > 0 && !kleingruppe && kritIdsSichtbar.length > 0) {
+          const traeger = alleReg.filter((p) => kritIdsSichtbar.some((q) => pruefTage.some((d) => imDienst(p, d) && qualGueltig(m, p, q, d))));
           const n = Math.min(traeger.length, Math.max(1, Math.round(traeger.length * anteil)));
           traeger.slice(0, n).forEach((p) => aus.add(p.id));
         } else if (anteil > 0) {
@@ -333,14 +460,14 @@ export function ausfallSzenarioSeeded(m, modell, zeiten, mapping, gruppen, versa
             runde++;
           }
         }
-        const r = bewerteDeckung(m, modell, zeiten, mapping, gruppen, versatz, tage, abwJePerson, aus, mitAbw, kleingruppe);
+        const r = bewerteDeckung(m, modell, zeiten, mapping, gruppen, versatz, tage, abwJePerson, aus, mitAbw, kleingruppe, verdeckteQual, phasenStart);
         ergebnisse.push({
           anteil, seed, modus, betroffenAnzahl: aus.size,
           unterdeckteSchichten: r.unterdeckteSchichten,
           leereSchichten: r.leereSchichten,
           qualLuecken: r.qualifikationsLuecken,
           haltbar: r.leereSchichten === 0 && r.unterdeckteSchichten === 0,
-          hinweisKleingruppe: kleingruppe,
+          hinweisKleingruppe: kleingruppe || (modus === "kritische_quals" && verdeckteQual.size > 0),
         });
       }
     }
@@ -348,8 +475,8 @@ export function ausfallSzenarioSeeded(m, modell, zeiten, mapping, gruppen, versa
   return ergebnisse;
 }
 
-/** Berechnet optionale Kostenindikation ausschließlich bei belegten Kostendaten. */
-function kostenIndikation(m, modell, zeiten, tage) {
+/** Berechnet optionale Kostenindikation ausschließlich bei belegten Kostendaten (mit Mitternachts-, Feiertags-, DST- und 23–06-Uhr-Split, B-10). */
+function kostenIndikation(m, modell, zeiten, tage, versatz0 = 0, phasenStart = 0) {
   const e = (m && m.einstellungen) || {};
   const hatLohn = Number(e.stundenlohn) > 0;
   const hatZuschlag = !!(e.zuschlagsregeln && typeof e.zuschlagsregeln === "object" && Object.keys(e.zuschlagsregeln).length > 0);
@@ -358,19 +485,23 @@ function kostenIndikation(m, modell, zeiten, tage) {
     return { status: "nicht_bewertbar", grund: "Im Betrieb sind keine Stundensätze, Zuschlagsregeln oder Bereitschaftsstufen hinterlegt." };
   }
   const len = modell.tage.length;
+  const land = m.bundesland || null;
   let nachtStunden = 0;
   let sonnStunden = 0;
   let feiStunden = 0;
   for (let ti = 0; ti < tage.length; ti++) {
     const d = tage[ti];
-    const code = modell.tage[ti % len];
+    const code = modell.tage[((ti + phasenStart - versatz0) % len + len) % len];
     if (istFrei(code)) continue;
     const da = zeiten[code];
     if (!da || ohneZeiten(da) || ruhezeitAusgenommen(da)) continue;
-    const st = dauerAm(d, da);
-    if (String(code).includes("N") || (da.start && Number(String(da.start).slice(0, 2)) >= 20)) nachtStunden += st;
-    if (dow(d) === 6) sonnStunden += st;
-    if (feiertag(d, m.bundesland || null)) feiStunden += st;
+    const { teile, nachtStunden: nSt } = dienstZeitAnteile(m, d, da);
+    nachtStunden += nSt;
+    for (const teil of teile) {
+      const std = teil.minuten / 60;
+      if (feiertag(teil.datum, land)) feiStunden += std;
+      else if (dow(teil.datum) === 6) sonnStunden += std;
+    }
   }
   const z = e.zuschlagsregeln || {};
   const satz = Number(e.stundenlohn) || 0;
@@ -404,9 +535,12 @@ export function simuliereDienstmodell(m, modell, optionen = {}) {
 
   const abbildung = modellAufBetriebAbbilden(modell, m.dienstarten, optionen.dienstMapping || null);
   const gruppenAnzahl = Math.max(1, Number(modell.gruppen) || 1);
-  const verteilung = personenVerteilen(m, gruppenAnzahl, stichtag, optionen.verteilungsModus || "balanciert", optionen.manuelleZuordnung || null);
+  const verteilung = personenVerteilen(m, gruppenAnzahl, von, bis, optionen.verteilungsModus || "balanciert", optionen.manuelleZuordnung || null);
   const kSchwelle = kleingruppeK(m);
   const kleingruppe = verteilung.regulaer.length > 0 && verteilung.regulaer.length < kSchwelle;
+  const pruefTage = bestandWechselTage(verteilung.regulaer, von, bis);
+  const verdeckteQual = ermittleVerdeckteQuals(m, verteilung.regulaer, kritischeQualIds(m), pruefTage, kSchwelle);
+  const phasenStart = phasenStartFuer(m, modell, stichtag);
 
   let versatz;
   if (modell.versatzTage > 0 && gruppenAnzahl > 1) {
@@ -420,35 +554,39 @@ export function simuliereDienstmodell(m, modell, optionen = {}) {
   } else {
     versatz = [0];
   }
+  const versatz0 = versatz[0] || 0;
+  const codeAm = (ti) => modell.tage[((ti + phasenStart - versatz0) % len + len) % len];
 
   const abwJePerson = new Map();
   if (mitAbw) {
     for (const a of liste(m.abwesenheiten)) {
-      if (!a || !a.personId || !a.von || !a.bis || a.bis < von || a.von > bis) continue;
+      if (!abwesenheitAktiv(a) || !a.personId || !a.von || !a.bis || a.bis < von || a.von > bis) continue;
       let arr = abwJePerson.get(a.personId);
       if (!arr) { arr = []; abwJePerson.set(a.personId, arr); }
       arr.push(a);
     }
   }
 
-  // Legalität & Ergonomie über den realen Horizont (DST-sicher mit dauerAm & ruhezeitStunden; P5: ruhezeitAusgenommen)
+  // Legalität & Ergonomie über den realen Horizont (DST-sicher mit dauerAm & ruhezeitStunden; P5: ruhezeitAusgenommen; B-13: § 4 ArbZG)
   const grenze = ruhezeitWirksam((m.einstellungen || {}).ruhezeit);
   let ruhezeitVerletzungen = 0;
   let tageUeberZehnStunden = 0;
+  let pausenVerletzungen = 0;
   let wochenStundenSum = 0;
   let unpruefbar = 0;
   let freieWe = 0;
   for (let ti = 0; ti < tage.length; ti++) {
     const d = tage[ti];
-    const code = modell.tage[ti % len];
+    const code = codeAm(ti);
     if (istFrei(code)) continue;
     const da = abbildung.zeiten[code];
     if (!da || ohneZeiten(da)) { unpruefbar += 1; continue; }
     if (ruhezeitAusgenommen(da)) continue;
+    if (!pauseGenuegt(da) && pausePflicht(pausenAnwesenheit(da)) > 0) pausenVerletzungen += 1;
     const st = dauerAm(d, da);
     wochenStundenSum += st;
     if (st > TAG_STUNDEN_MAX) tageUeberZehnStunden += 1;
-    const nx = abbildung.zeiten[modell.tage[(ti + 1) % len]];
+    const nx = abbildung.zeiten[codeAm(ti + 1)];
     if (nx && !ohneZeiten(nx) && !ruhezeitAusgenommen(nx)) {
       if (ruhezeitStunden(d, da, nx) < grenze) ruhezeitVerletzungen += 1;
     }
@@ -460,23 +598,24 @@ export function simuliereDienstmodell(m, modell, optionen = {}) {
     standVon && standVon.zustand === "wirksam" && standVon.grundlage
     && standBis && standBis.zustand === "wirksam" && standBis.grundlage,
   );
-  const konti = kontiKennzahlen({ tage: modell.tage, gruppen: gruppenAnzahl, versatzTage: modell.versatzTage || 0, dienste: modell.dienste }, abbildung.zeiten);
+  const konti = kontiKennzahlen({ tage: modell.tage, gruppen: gruppenAnzahl, versatzTage: modell.versatzTage || 0, dienste: modell.dienste }, abbildung.zeiten, { stichtag });
   const serieGrenze = Number((m.einstellungen || {}).maxFolge) || null;
   for (let ti = 0; ti + 1 < tage.length; ti++) {
-    if (dow(tage[ti]) === 5 && istFrei(modell.tage[ti % len]) && istFrei(modell.tage[(ti + 1) % len])) freieWe += 1;
+    if (dow(tage[ti]) === 5 && istFrei(codeAm(ti)) && istFrei(codeAm(ti + 1))) freieWe += 1;
   }
   const freieWeProJahr = runden((freieWe / Math.max(1, tage.length)) * 365);
 
   const deckung = bewerteDeckung(
     m, modell, abbildung.zeiten, abbildung.mapping,
-    verteilung.gruppen, versatz, tage, abwJePerson, new Set(), mitAbw, kleingruppe,
+    verteilung.gruppen, versatz, tage, abwJePerson, new Set(), mitAbw, kleingruppe, verdeckteQual, phasenStart,
   );
   const stresstest = ausfallSzenarioSeeded(
     m, modell, abbildung.zeiten, abbildung.mapping,
     verteilung.gruppen, versatz, tage, abwJePerson,
-    { seed, stufen: AUSFALL_STUFEN, modi: optionen.ausfallModi, subSeeds: optionen.subSeeds, mitAbwesenheiten: mitAbw, kleingruppe },
+    { seed, stufen: AUSFALL_STUFEN, modi: optionen.ausfallModi, subSeeds: optionen.subSeeds, mitAbwesenheiten: mitAbw, kleingruppe, verdeckteQual, pruefTage, phasenStart },
   );
-  const kosten = kostenIndikation(m, modell, abbildung.zeiten, tage);
+  const kosten = kostenIndikation(m, modell, abbildung.zeiten, tage, versatz0, phasenStart);
+  const postenNichtSimuliert = liste(m.dienstarten).filter((d) => d && d.posten === true).length;
   const sollRoh = Number((m.einstellungen || {}).sollWochenstunden);
   const sollWoche = Number.isFinite(sollRoh) && sollRoh > 0 ? sollRoh : null;
   const differenzSoll = sollWoche !== null ? runden(wochenstunden - sollWoche) : null;
@@ -500,8 +639,10 @@ export function simuliereDienstmodell(m, modell, optionen = {}) {
       versatz,
     },
     legalitaet: {
+      ruhezeitGrenzeH: grenze,
       ruhezeitVerletzungen,
       tageUeberZehnStunden,
+      pausenVerletzungen,
       wochenstunden,
       wochenstundenUeberschritten: wochenstunden > WOCHE_STUNDEN_MAX ? 1 : 0,
       serieGrenze,
@@ -513,15 +654,19 @@ export function simuliereDienstmodell(m, modell, optionen = {}) {
     besetzung: {
       status: deckung.bedarfVorhanden ? "gemessen" : "nicht_bewertbar",
       grund: deckung.bedarfVorhanden ? null : "Im Betrieb ist keine Mindestbesetzung für die Dienstarten dieses Modells hinterlegt.",
+      einheitsBedarfGenutzt: deckung.einheitsBedarfGenutzt,
+      postenNichtSimuliert,
       deckungsgradPct: deckung.deckungsgradPct,
       slotsGesamt: deckung.slotsGesamt,
       unterdeckteSchichten: deckung.unterdeckteSchichten,
       leereSchichten: deckung.leereSchichten,
       qualifikationsLuecken: deckung.qualifikationsLuecken,
+      qualifikationsVerdeckt: deckung.qualifikationsVerdeckt,
       dstTage: deckung.dstTage,
       feiertageImHorizont: deckung.feiertageImHorizont,
     },
     ergonomie: {
+      zyklusLaenge: len,
       maxSerie: konti.maxSerie,
       maxNacht: konti.maxNacht,
       rueckwaertswechsel: konti.rueckwaerts,

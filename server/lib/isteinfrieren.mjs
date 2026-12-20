@@ -34,8 +34,8 @@
 import { synchron, vereinigtSchritte } from "./nachgeben.mjs";
 import { einheitAm, imDienst, einheitDienst, teilzeitDienst, landFuerEinheit, nachtAnteil, nachtschwelle, eintrittFehlt,
   planDienst, schichtmodellWirkungAm, imSchichtdienstAm } from "./fachpruefung.mjs";
-import { between, dow, addDays, toMin, fenster, uhrversatz, dim_, pad, dauerAm } from "./regelwerk.mjs";
-import { zweiterAbschnittLage, ohneZeiten } from "./schutzpruefung.mjs";
+import { between, dow, addDays, toMin, fenster, uhrsprung, uhrversatz, dim_, pad, dauerAm } from "./regelwerk.mjs";
+import { zweiterAbschnittLage, ohneZeiten, nachtFenster, nachtAnteilMinuten } from "./schutzpruefung.mjs";
 import { gewertet, abwHoechste, abwBezahlt, LOHNARTEN_STD, RECHEN_STAND } from "./lohnrechnung.mjs";
 import { zeitpunktAusWanduhr } from "./betriebszeit.mjs";
 import { feiertag } from "./feiertage.mjs";
@@ -122,6 +122,44 @@ export function mindestTagOffen(m, da, d) {
 
 /* Abwesenheiten je Person, einmal je Zwischenspeicher (merk) — sonst liefe jeder Tag jeder Person über die ganze Liste. */
 const ABW_INDEX = Symbol("abwesenheiten je Person");
+const LEERE_ABW = Object.freeze([]);
+/** @type {readonly string[]} */
+const LEERE_ARTEN = Object.freeze([]);
+const POSTEN_QUELLE_INDEX = Symbol("posten je quelle");
+const ABW_KEY_INDEX = Symbol("abweichungen je Person");
+function abweichungFuer(m, pid, d, merk) {
+  const ab = m.abweichungen;
+  if (!objekt(ab)) return undefined;
+  let entry = merk.get(ABW_KEY_INDEX);
+  if (!entry || entry.quelle !== ab) {
+    const keys = Object.keys(ab);
+    if (keys.length === 0) {
+      entry = { quelle: ab, leer: true, byPerson: null };
+    } else if (keys.length <= 20000) {
+      const byPerson = new Map();
+      for (let i = 0; i < keys.length; i += 1) {
+        const k = keys[i];
+        const sep = k.lastIndexOf("|");
+        if (sep < 1) continue;
+        const pKey = k.slice(0, sep);
+        const tag = k.slice(sep + 1);
+        let jeTag = byPerson.get(pKey);
+        if (!jeTag) { jeTag = new Map(); byPerson.set(pKey, jeTag); }
+        jeTag.set(tag, ab[k]);
+      }
+      entry = { quelle: ab, leer: false, byPerson };
+    } else {
+      entry = { quelle: ab, leer: false, byPerson: null };
+    }
+    merk.set(ABW_KEY_INDEX, entry);
+  }
+  if (entry.leer) return undefined;
+  if (entry.byPerson) {
+    const jeTag = entry.byPerson.get(typeof pid === "string" ? pid : String(pid));
+    return jeTag ? jeTag.get(d) : undefined;
+  }
+  return ab[`${pid}|${d}`];
+}
 function abwesenheitenVon(m, pid, merk) {
   let idx = merk.get(ABW_INDEX);
   if (!idx) {
@@ -133,7 +171,23 @@ function abwesenheitenVon(m, pid, merk) {
     }
     merk.set(ABW_INDEX, idx);
   }
-  return idx.get(String(pid)) || [];
+  return idx.get(typeof pid === "string" ? pid : String(pid)) || LEERE_ABW;
+}
+function postenFuerQuelle(m, plan, merk) {
+  let entry = merk.get(POSTEN_QUELLE_INDEX);
+  if (!entry || entry.quelle !== m.dienstarten) {
+    const map = new Map();
+    const ds = m.dienstarten;
+    if (Array.isArray(ds)) {
+      for (let i = 0; i < ds.length; i += 1) {
+        const x = ds[i];
+        if (x && typeof x === "object" && x.posten && !map.has(x.quelle)) map.set(x.quelle, x);
+      }
+    }
+    entry = { quelle: ds, map };
+    merk.set(POSTEN_QUELLE_INDEX, entry);
+  }
+  return entry.map.get(plan);
 }
 const abwesend = (m, pid, d, merk) => abwesenheitenVon(m, pid, merk).some((a) => a.von <= d && a.bis >= d);
 
@@ -180,21 +234,33 @@ export function postenBesatzung(m, eid, d, pid, merk = new Map()) {
  * Der Tag einer Person nach Plan, wie ihn die Oberfläche (personTag) rechnet:
  * Schichtfolge mit Teilzeit, Abweichung, Posten, Abwesenheit. Außerhalb des
  * Beschäftigungsverhältnisses null.
- * @returns {null | {dienstId: any, plan: any, arten: string[]}}
+ * @returns {null | {dienstId: any, plan: any, arten: readonly string[]}}
  */
 export function planTag(m, p, d, merk = new Map()) {
   if (!imDienst(p, d)) return null;
   const eid = einheitAm(p, d);
   /* Schichtfolge mit Teilzeit (IMP-6: bei eingeschalteter Planwirkung das zugeordnete Modell; aus: wörtlich wie bisher). */
   const plan = planDienst(m, p, d, eid);
-  const ab = objekt(m.abweichungen) ? m.abweichungen[`${p.id}|${d}`] : undefined;
+  const ab = abweichungFuer(m, p.id, d, merk);
   let basis = ab !== undefined ? (ab === "-" ? null : ab) : plan;
   if (ab === undefined && plan) {
-    const po = liste(m.dienstarten).find((x) => x.posten && x.quelle === plan);
+    const po = postenFuerQuelle(m, plan, merk);
     if (po && postenBesatzung(m, eid, d, po.id, merk).has(p.id)) basis = po.id;
   }
-  const arten = abwesenheitenVon(m, p.id, merk).filter((a) => a.von <= d && a.bis >= d).map((a) => String(a.art));
-  return { dienstId: arten.length ? null : basis, plan, arten };
+  const abws = abwesenheitenVon(m, p.id, merk);
+  /** @type {string[] | null} */
+  let arten = null;
+  if (abws.length) {
+    for (let i = 0; i < abws.length; i += 1) {
+      const a = abws[i];
+      if (a.von <= d && a.bis >= d) {
+        if (arten === null) arten = [String(a.art)];
+        else arten.push(String(a.art));
+      }
+    }
+  }
+  const ausArten = arten === null ? LEERE_ARTEN : arten;
+  return { dienstId: ausArten.length ? null : basis, plan, arten: ausArten };
 }
 
 /** Die Dienstart, wie sie an dem Tag galt — ohne Besetzungsvorgaben (nur, was das Ist braucht). */
@@ -228,6 +294,34 @@ export { sollMonat, sollZeitraum };
  * Nachtstunden an einem bestimmten Tag — mit der Sommerzeit. Der Sprungpunkt
  * liegt um 02:00 Ortszeit und damit immer innerhalb des Nachtfensters.
  */
+/**
+ * Exakter DST-Minutenversatz eines Abschnitts [von, bis) innerhalb des konfigurierten Nachtfensters.
+ * Herbst (+60): doppelte Stunde [02:00, 03:00) wird voll mit dem Nachtfenster geschnitten (beim Überqueren von 02:00
+ * wurde die erste Stunde 02:00–03:00 CEST vollständig geleistet). Frühjahr (−60): nur der vom Abschnitt überstrichene
+ * Teil von [02:00, 03:00) wird mit dem Nachtfenster geschnitten.
+ */
+function nachtDstVersatz(von, bis, einst) {
+  if (!(bis > von)) return 0;
+  const f = nachtFenster(einst);
+  const nv = toMin(f.von), nb = toMin(f.bis);
+  if (nv === nb) return 0;
+  const nachtSegs = nv > nb ? [[0, nb], [nv, 1440]] : [[nv, nb]];
+  let summe = 0;
+  const ersterTag = Math.floor(von / 1440);
+  const letzterTag = Math.floor((bis - 1) / 1440);
+  for (let t = ersterTag; t <= letzterTag; t++) {
+    const sprung = uhrsprung(addDays("2000-01-01", t));
+    if (!sprung) continue;
+    const punkt = t * 1440 + 120;
+    if (!(punkt > von && punkt < bis)) continue;
+    const rVon = sprung > 0 ? 120 : Math.max(von, punkt) - t * 1440;
+    const rBis = sprung > 0 ? 180 : Math.min(bis, punkt + 60) - t * 1440;
+    let ueb = 0;
+    for (const [a, b] of nachtSegs) ueb += Math.max(0, Math.min(rBis, b) - Math.max(rVon, a));
+    summe += sprung > 0 ? ueb : -ueb;
+  }
+  return summe;
+}
 const NACHT_ANTEIL_AM_CACHE = new Map();
 export function nachtAnteilAm(datum, d, einst) {
   if (d && !d.zweiterAbschnitt && typeof d.start === "string" && typeof d.ende === "string") {
@@ -235,18 +329,18 @@ export function nachtAnteilAm(datum, d, einst) {
     const hit = NACHT_ANTEIL_AM_CACHE.get(k);
     if (hit !== undefined) return hit;
     const [von, bis] = fenster(datum, d);
-    const versatz = uhrversatz(von, bis);
-    const res = !versatz ? nachtAnteil(d, einst) : Math.max(0, Math.round((nachtAnteil(d, einst) + versatz / 60) * 100) / 100);
+    const versatz = nachtDstVersatz(von, bis, einst);
+    const res = !versatz ? nachtAnteil(d, einst) : Math.max(0, Math.round((nachtAnteilMinuten(d, einst) + versatz) / 60 * 100) / 100);
     if (NACHT_ANTEIL_AM_CACHE.size > 4096) NACHT_ANTEIL_AM_CACHE.clear();
     NACHT_ANTEIL_AM_CACHE.set(k, res);
     return res;
   }
   const [von, bis] = fenster(datum, d);
-  /* Geteilter Dienst: auch ein Uhrsprung im zweiten Abschnitt zählt (wie dauerAm) — nachtAnteil rechnet ihn mit. */
+  /* Geteilter Dienst: auch ein Uhrsprung im zweiten Abschnitt zählt, exakt auf [02:00, 03:00) ∩ Nachtfenster. */
   const z = zweiterAbschnittLage(d), basis = von - toMin(d.start);
-  const versatz = uhrversatz(von, bis) + (z ? uhrversatz(basis + z.von, basis + z.bis) : 0);
+  const versatz = nachtDstVersatz(von, bis, einst) + (z ? nachtDstVersatz(basis + z.von, basis + z.bis, einst) : 0);
   if (!versatz) return nachtAnteil(d, einst);
-  return Math.max(0, Math.round((nachtAnteil(d, einst) + versatz / 60) * 100) / 100);
+  return Math.max(0, Math.round((nachtAnteilMinuten(d, einst) + versatz) / 60 * 100) / 100);
 }
 
 /* --------------------------------------------------------------------------
@@ -510,11 +604,16 @@ export const istTagesSchluessel = (k) => !istBetriebsSchluessel(k) && TAG_RE.tes
 /** Ein Schlüssel je Person und Monat. */
 export const istMonatsSchluessel = (k) => !istBetriebsSchluessel(k) && MONAT_RE.test(String(k).split("|")[1] || "");
 
+const TAGE_DES_CACHE = new Map();
 const tageDes = (monat) => {
+  let aus = TAGE_DES_CACHE.get(monat);
+  if (aus) return aus;
   const [j, mo] = monat.split("-").map(Number);
   const n = new Date(Date.UTC(j, mo, 0)).getUTCDate();
-  const aus = [];
-  for (let d = `${monat}-01`, i = 0; i < n; i++, d = addDays(d, 1)) aus.push(d);
+  aus = new Array(n);
+  for (let d = `${monat}-01`, i = 0; i < n; i++, d = addDays(d, 1)) aus[i] = d;
+  if (TAGE_DES_CACHE.size > 4096) TAGE_DES_CACHE.clear();
+  TAGE_DES_CACHE.set(monat, aus);
   return aus;
 };
 const r2 = (x) => Math.round(x * 100) / 100;
@@ -540,11 +639,14 @@ export function* istEinfrierenSchritte(m, monat) {
   const merk = new Map();
   const ctx = einfrierKontext(m);
   const aus = {};
-  const verzeichnis = {}; const refs = new Map();
+  const verzeichnis = {}; const refs = new Map(); const refByObj = new Map();
   const ref = (x) => {
+    let r = refByObj.get(x);
+    if (r !== undefined) return r;
     const kopie = dienstKopie(x); const j = JSON.stringify(kopie);
-    let r = refs.get(j);
+    r = refs.get(j);
     if (r === undefined) { r = refs.size; refs.set(j, r); verzeichnis[r] = kopie; }
+    refByObj.set(x, r);
     return r;
   };
   const tage = tageDes(monat);
@@ -579,6 +681,7 @@ export function* istEinfrierenSchritte(m, monat) {
   const jahr = Number(monat.slice(0, 4));
   let uebertragen = false;
   const bIndex = bereitschaftIndex(m);
+  ctx.bIndex = bIndex;
   for (const p of liste(m.personen)) {
     const k = `${p.id}|${monat}`;
     if (!aus[k]) continue;
@@ -604,7 +707,7 @@ export function* istEinfrierenSchritte(m, monat) {
     const neustart = neustartIm(p, basisAb, monatsende(monat)), ab = neustart || basisAb;
     const vorBeginn = ab.slice(0, 7) > monat;
     const ka = ab.slice(0, 7) === monat && ab !== `${monat}-01`
-      ? { ab, ig: r2(summeAusTagen(w, monat, p.id, ab).ig + bereitschaftKontoStd(m, p.id, ab, monatsende(monat))), s: sollZeitraum(m, p, ab, monatsende(monat)) } : null;
+      ? { ab, ig: r2(summeAusTagen(w, monat, p.id, ab).ig + bereitschaftKontoStd(m, p.id, ab, monatsende(monat), bIndex)), s: sollZeitraum(m, p, ab, monatsende(monat)) } : null;
     const dieser = ka ? { ig: ka.ig, s: ka.s } : { ig: t.ig, s: aus[k].s };
     /* Anfang des Jahres (E-KONTO-3 A, stundenkonto-uebertrag.mjs): bis 2026 und im ersten Kontojahr der Stundenübertrag,
        danach der Endsaldo des Vorjahres nach der Regel des Betriebs — abgeleitet, festgehalten in ue und uj. null: Der
@@ -763,10 +866,33 @@ function summeAusTagen(w, monat, pid, ab = null) {
   return { g: r2(g), gg: r2(gg), ig: r2(g + gg), br: [r2(ber), r2(ruf)] };
 }
 
-function bereitschaftKontoStd(m, pid, von, bis) {
-  const bk = bereitschaftKontoTage(m, pid, von, bis);
+function bereitschaftKontoStd(m, pid, von, bis, index = undefined) {
+  const bk = bereitschaftKontoTage(m, pid, von, bis, index ? { index } : undefined);
   if (bk.modus === "aus") return 0;
   return Object.values(bk.tage).reduce((a, x) => a + x, 0) / 60;
+}
+
+function istGesamtOffen(m, p, mon, merk, ctx, ab = null) {
+  let g = 0, gg = 0;
+  const tage = tageDes(mon);
+  for (let i = 0; i < tage.length; i += 1) {
+    const d = tage[i];
+    if (ab && d < ab) continue;
+    const t = planTag(m, p, d, merk);
+    if (!t) continue;
+    if (t.arten.length) {
+      if (abwBezahlt(abwHoechste(t.arten))) {
+        const gr = gutschriftTag(m, p, d);
+        if (typeof gr.stunden === "number" && Number.isFinite(gr.stunden)) gg += gr.stunden;
+        else if (t.plan) gg += (Number.isFinite(Number(p.wochenstunden)) ? Number(p.wochenstunden) : 0) / 5;
+      }
+      continue;
+    }
+    const x = t.dienstId ? ctx.da.get(t.dienstId) : ungeplanterDienst(ctx.voll, p, d);
+    if (!x) continue;
+    g += gewertet(x, Number(istZeitFuer(ctx.voll, p, d, x).std));
+  }
+  return r2(g + gg);
 }
 
 /**
@@ -785,13 +911,10 @@ function monatFuerKonto(m, p, mon, merk, ctx, ab = null) {
     if (objekt(fm) && Number.isFinite(fm.ig)) return { ig: fm.ig, s: Number.isFinite(fm.s) ? fm.s : sollMonat(m, p, mon) };
     return { ig: summeAusTagen(w, mon, p.id).ig, s: objekt(fm) && Number.isFinite(fm.s) ? fm.s : sollMonat(m, p, mon) };
   }
-  /* Offen: wie heute gerechnet — dieselbe Tagesrechnung wie beim Einfrieren, mit eigenem Verzeichnis. */
-  const lokal = {}; let n = 0;
-  const pm = personMonat(m, p, mon, tageDes(mon), merk, ctx, (x) => { lokal[n] = dienstKopie(x); return n++; });
+  /* Offen: wie heute gerechnet — dieselbe Tagesrechnung wie beim Einfrieren, ohne Zuschläge/Freeze-Kopie. */
   const s = ab ? sollZeitraum(m, p, ab, monatsende(mon)) : sollMonat(m, p, mon);
-  const bk = bereitschaftKontoStd(m, p.id, ab || `${mon}-01`, monatsende(mon));
-  if (!pm && !bk) return { ig: 0, s };
-  const basisIg = pm ? summeAusTagen({ ...pm.tage, [betriebsSchluessel(mon)]: { da: lokal } }, mon, p.id, ab).ig : 0;
+  const bk = bereitschaftKontoStd(m, p.id, ab || `${mon}-01`, monatsende(mon), ctx.bIndex);
+  const basisIg = istGesamtOffen(m, p, mon, merk, ctx, ab);
   return { ig: r2(basisIg + bk), s };
 }
 

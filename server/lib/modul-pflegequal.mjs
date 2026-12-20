@@ -324,9 +324,11 @@ const regelNach = (id) => {
 export function pflegequalIndex(m) {
   const ix = pflegeIndexBauen(m);
   return {
+    mandant: m,
     ix,
     hatNiveaus: ix.niveaus.length > 0,
     schichtCache: new WeakMap(),
+    metaByModule: new WeakMap(),
   };
 }
 
@@ -343,10 +345,34 @@ export function pflegequalIndex(m) {
  * @param {{ auswerten: (r: any, k: any) => any, qualGueltig: (m: any, p: any, qid: string, heute: string) => boolean, heute: string, module?: readonly any[], index?: ReturnType<typeof pflegequalIndex> | null }} o
  */
 export function pflegequalBefunde(m, da, d, person, personen, { auswerten, qualGueltig, heute, module = BRANCHENMODULE, index = null }) {
-  if (!person || !da || !modulAktiv(m, "pflegequal", module)) return [];
-  const par = modulParameter(m, "pflegequal", module);
-  const minF = Number.isInteger(par.mindestFachkraefte) ? par.mindestFachkraefte : 0;
-  const minP = Number.isInteger(par.mindestPflegekraefte) ? par.mindestPflegekraefte : 0;
+  if (!person || !da) return [];
+  let minF = 0;
+  let minP = 0;
+  if (index && index.mandant === m && index.metaByModule && Array.isArray(module)) {
+    let meta = index.metaByModule.get(module);
+    if (!meta) {
+      const aktiv = modulAktiv(m, "pflegequal", module);
+      if (aktiv) {
+        const par = modulParameter(m, "pflegequal", module);
+        meta = {
+          aktiv: true,
+          minF: Number.isInteger(par.mindestFachkraefte) ? par.mindestFachkraefte : 0,
+          minP: Number.isInteger(par.mindestPflegekraefte) ? par.mindestPflegekraefte : 0,
+        };
+      } else {
+        meta = { aktiv: false, minF: 0, minP: 0 };
+      }
+      index.metaByModule.set(module, meta);
+    }
+    if (!meta.aktiv) return [];
+    minF = meta.minF;
+    minP = meta.minP;
+  } else {
+    if (!modulAktiv(m, "pflegequal", module)) return [];
+    const par = modulParameter(m, "pflegequal", module);
+    minF = Number.isInteger(par.mindestFachkraefte) ? par.mindestFachkraefte : 0;
+    minP = Number.isInteger(par.mindestPflegekraefte) ? par.mindestPflegekraefte : 0;
+  }
   if (minF <= 0 && minP <= 0) return [];
   if (typeof auswerten !== "function" || typeof qualGueltig !== "function") throw new Error("pflegequalBefunde: Auswertung oder Qualifikationsprüfung fehlt.");
   const wo = `Dienst ${String(da.name || da.id).slice(0, 40)}`;

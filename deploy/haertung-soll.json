@@ -38,6 +38,8 @@
     "NODE_ENV": "production"
   },
   "umgebung": [
+    "AUSFALLKETTE_AN",
+    "AUSFALLKETTE_TAKT_MS",
     "CENTRIC_ABDRUCK_SPEICHER_MAX",
     "CENTRIC_ABLAGE",
     "CENTRIC_ABLOESEBUCH",

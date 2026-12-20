@@ -10,6 +10,7 @@
     "e2e": "playwright test",
     "e2e:browser": "playwright install chromium",
     "e2e:eigenserver": "playwright test --config playwright.eigenserver.config.mjs",
+    "e2e:hl07": "playwright test --config playwright.hl07.config.mjs --workers=1",
     "e2e:website": "playwright test --config playwright.website.config.mjs",
     "e2e:produktiv": "werkzeug/isoliert.sh --env E2E_PORT -- node e2e/produktiv-lauf.mjs",
     "e2e:registrierung": "werkzeug/isoliert.sh --env E2E_PORT -- node e2e/registrierung-lauf.mjs",
@@ -69,7 +70,7 @@
     "pruefung:datenintegritaet": "vitest run pruefungen/datenintegritaet.test.js pruefungen/w138-datenintegritaet-schalter-an.test.js pruefungen/lesefehler.test.js pruefungen/w142-lesefehler-schalter-an.test.js pruefungen/loeschsperre.test.js pruefungen/raumloeschung-einladungen-v18.test.js pruefungen/atomar.test.js pruefungen/journal-lesen.test.js pruefungen/ablage-pruefen.test.js pruefungen/ablage-pruefen-rueckweg.test.js pruefungen/ablage-pruefen-matrix.test.js pruefungen/ablage-pruefen-matrix2.test.js pruefungen/wp48-speicherkern.test.js pruefungen/wp48-rundweg.test.js pruefungen/wp48-9-aktiver-weg.test.js",
     "pruefung:entwuerfe": "vitest run pruefungen/entwuerfe.test.js pruefungen/entwuerfe-oberflaeche.test.js pruefungen/wp23-option-c.test.js pruefungen/entwuerfe-p18- pruefungen/entwurfsmodell-steuerung-ui.test.js",
     "pruefung:fehlerzustaende-ui": "vitest run pruefungen/fehlerzustaende-ui-1215.test.js pruefungen/v4-3b-speicherlage.test.js pruefungen/w136-stempel-last-client.test.js",
-    "pruefung:pwa": "vitest run pruefungen/pwa.test.js pruefungen/pwa-auslieferung.test.js pruefungen/offlinehinweis-telefon.test.js pruefungen/speicherfehler-telefon.test.js --testTimeout=120000 --hookTimeout=120000",
+    "pruefung:pwa": "vitest run pruefungen/pwa.test.js pruefungen/pwa-auslieferung.test.js pruefungen/pwa-cr13-cache.test.js pruefungen/offlinehinweis-telefon.test.js pruefungen/speicherfehler-telefon.test.js --testTimeout=120000 --hookTimeout=120000",
     "pruefung:acc45-werkzeuge": "vitest run pruefungen/acc45-werkzeuge.test.js pruefungen/w68-auslieferung-schalter.test.js pruefungen/w68-datenvertraeglichkeit.test.js pruefungen/importzyklen.test.js pruefungen/ssot-zuordnung.test.js pruefungen/ssot-belege.test.js pruefungen/ssot-abgleich-rest.test.js pruefungen/ssot-nach-integration.test.js pruefungen/release-pruefung.test.js pruefungen/release-skripte-ernst.test.js pruefungen/release-kandidat.test.js pruefungen/release-prozess-kadenz.test.js pruefungen/review-nachweis.test.js pruefungen/migrationsprobe-lokal.test.js pruefungen/betriebskennungen-pruefen.test.js pruefungen/kennzahlen.test.js pruefungen/w77-ablauf-e8.test.js pruefungen/w113-auslieferung.test.js pruefungen/w114-rueckweg-luecken.test.js pruefungen/w88-f14-blatt.test.js pruefungen/w88-f14b-schluessel.test.js pruefungen/w88-f14e-haertung.test.js pruefungen/haertung-produktion-1112.test.js pruefungen/push-1-betriebszustaende.test.js pruefungen/gesamtlauf-ausweisen.test.js",
     "pruefung:acc45-status": "vitest run pruefungen/acc45-status.test.js",
     "pruefung:pilot-tagesbericht": "vitest run pruefungen/pilot-tagesbericht.test.js",
@@ -326,10 +327,10 @@
     "pruefung:crystal15-r8-runde1": "vitest run pruefungen/cr15-r4-monatsplan.test.js pruefungen/crystal-formen.test.js pruefungen/crystal15-v3-abnahme.test.js pruefungen/w73-crystal15-a11y-komposit.test.js pruefungen/w73-w10-frontend-perf-speicher.test.js pruefungen/w12-einstellungen-bis-regression.test.js",
     "pruefung:w72-preisparitaet": "vitest run pruefungen/w72-preisparitaet-2026-12-19.test.js",
     "pruefung:w73-w09-backend-perf": "vitest run pruefungen/w73-w09-backend-perf.test.js pruefungen/s24-05-client-perf.test.js",
-    "pruefung:w73-kundenweg": "vitest run pruefungen/w73-kundenweg-vollregression.test.js",
-    "pruefung:p0-automatisierung": "vitest run pruefungen/p0-abnahme-lebenszyklus.test.js pruefungen/p0-branchenmodule-12.test.js pruefungen/p0-module-12-zusammenspiel.test.js pruefungen/p0a-5000ma-teilplanung.test.js pruefungen/p0a-autonome-planung.test.js pruefungen/p0b-dienstmodelle.test.js pruefungen/p0b-edge-haertung.test.js pruefungen/w05-p0-luecken-rest.test.js",
+    "pruefung:w73-kundenweg": "vitest run pruefungen/w73-kundenweg-vollregression.test.js pruefungen/hl09-kundenweg-sicherheitsmatrix.test.js",
+    "pruefung:p0-automatisierung": "vitest run pruefungen/p0-abnahme-lebenszyklus.test.js pruefungen/p0-branchenmodule-12.test.js pruefungen/p0-module-12-zusammenspiel.test.js pruefungen/p0a-5000ma-teilplanung.test.js pruefungen/p0a-autonome-planung.test.js pruefungen/p0b-dienstmodelle.test.js pruefungen/p0b-edge-haertung.test.js pruefungen/w05-p0-luecken-rest.test.js pruefungen/p0-ac-ui-optin-regression.test.js pruefungen/p0b-dienstmodell-echtserver.test.js",
     "pruefung:p0-ausfallkette": "vitest run pruefungen/p0c-ausfallkette.test.js pruefungen/p0c-ausfallkette-haertung.test.js pruefungen/p0c-ausfallkette-echtserver.test.js pruefungen/p0c-edge-haertung.test.js",
-    "pruefung:p0-abrechnung-paritaet": "vitest run pruefungen/p0-abrechnung-paritaet.test.js"
+    "pruefung:p0-abrechnung-paritaet": "vitest run pruefungen/p0-abrechnung-paritaet.test.js pruefungen/hl05-zeit-abrechnung-edge.test.js pruefungen/hl06-tarife-rabatte-entscheid.test.js"
   },
   "dependencies": {
     "react": "^19.3.1",

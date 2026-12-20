@@ -96,17 +96,20 @@ ${absatzBreit("c15kompakt", 420)}
       background-color:var(--v4-flaeche);
       background-image:var(--c15-glas-stark);}
     html[data-v4-app] .sw-root:not(.feldmodus) .c15-plan > .karte:not(.c15-ohne-glas) .scrollbereich{background:var(--v4-flaeche);}
-    /* Hell-Modus: weiße, wasserähnliche Hintergrundlinien des WebGL-Shaders dürfen nicht durch Kalender- und Filterflächen scheinen. */
-    html[data-v4-app][data-thema="hell"] .sw-root:not(.feldmodus) .c15-stufe{
-      background-color:var(--v4-flaeche); background-image:none;}
-    html[data-v4-app][data-thema="hell"] .sw-root:not(.feldmodus) :is(.c15-plan > .karte, .c15-wochen > .karte){
-      background-color:var(--v4-flaeche); background-image:none; border-color:var(--v4-line);}
+    .c15-plan .scrollbereich{overscroll-behavior-x:contain;}
+    /* Hell-Modus: opaker Datenuntergrund (var(--v4-flaeche)) für dichte Monatsplan-Tabellen ohne Shader-Durchscheinen (14,17:1). */
+    html[data-v4-app][data-thema="hell"] .sw-root:not(.feldmodus) .c15-stufe{ background-color:var(--v4-flaeche); background-image:none;}
+    html[data-v4-app][data-thema="hell"] .sw-root:not(.feldmodus) :is(.c15-plan > .karte, .c15-wochen > .karte){ background-color:var(--v4-flaeche); background-image:none; border-color:var(--c15-licht); box-shadow:var(--c15-kante), var(--c15-tiefe);}
+    html[data-v4-app][data-thema="hell"] .sw-root:not(.feldmodus) .c15-plan > .karte:not(.c15-ohne-glas) .scrollbereich{
+      background:var(--c15-plan-flaeche, var(--v4-flaeche)); border:var(--c15-kantenbreite, 1px) solid var(--c15-licht);
+      border-radius:var(--v4-r-mittel); overscroll-behavior-x:contain;}
     @supports (corner-shape:squircle){
       html[data-v4-app] .sw-root:not(.feldmodus) :is(.c15-plan > .karte, .c15-wochen > .karte, .c15-stufe, .c15-stufe-inhalt){corner-shape:squircle;} }
   }
 }
-/* Klebende erste Spalte und Kopfzeilen: deckend, damit die rollenden Zellen nicht durchscheinen. */
-.c15-plan table, .c15-wochen{--c15-plan-fix:var(--v4-flaeche);}
+/* Klebende erste Spalte und Kopfzeilen: ruhiger fester Grund, tabellarische Ziffern, begrenztes Querscrollen. */
+.c15-plan table, .c15-wochen{--c15-plan-fix:var(--c15-plan-kopf, var(--v4-flaeche)); font-variant-numeric:tabular-nums;}
+.c15-plan table thead th{background-color:var(--c15-plan-kopf, var(--v4-flaeche-still));}
 
 /* Erhöhter Kontrast (persönliche Einstellung) und Systemmodi: deckend, kräftige Linie, kein Glas. */
 html[data-v4-app] .feldmodus .c15-stufe, html[data-v4-app] .feldmodus .c15-plan, html[data-v4-app] .feldmodus .c15-wochen{

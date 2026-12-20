@@ -653,4 +653,37 @@ describe("P0-2 Echtserver-E2E: P0-C Ausfallkette auf qa-referenz-75 (75 MA, 5×1
       await envAus.aufraeumen();
     }
   }, 60000);
+
+  it("10: § 11 Echtserver-Auth (401/403) & Datenschutz-Scan über HTTP auf /api/ausfallkette-*", async () => {
+    // 1. Ohne Sitzung → 401 auf Status & Steuern
+    const rStatus401 = await api(basis, "/api/ausfallkette-status");
+    expect(rStatus401.status).toBe(401);
+    const rSteuern401 = await api(basis, "/api/ausfallkette-steuern", {
+      methode: "POST", body: { ketteId: d4KetteId, aktion: "pause" },
+    });
+    expect(rSteuern401.status).toBe(401);
+
+    // 2. Unberechtigte Rollen (mitarbeiter, betriebsrat) → 403
+    const tMa = await anmelden(basis, envAn.codes["r-p006"]);
+    const tBr = await anmelden(basis, envAn.codes["r-p005"]);
+    expect((await api(basis, "/api/ausfallkette-status", { token: tMa })).status).toBe(403);
+    expect((await api(basis, "/api/ausfallkette-steuern", {
+      methode: "POST", token: tMa, body: { ketteId: d4KetteId, aktion: "pause" },
+    })).status).toBe(403);
+    expect((await api(basis, "/api/ausfallkette-steuern", {
+      methode: "POST", token: tBr, body: { ketteId: d4KetteId, aktion: "pause" },
+    })).status).toBe(403);
+
+    // 3. Berechtigte Leitung → 200 & kein Diagnose-/Krankheits-/ausfallPersonId-Leak über HTTP
+    const rStatusOk = await api(basis, "/api/ausfallkette-status", { token: tLeitung });
+    expect(rStatusOk.status).toBe(200);
+    expect(Array.isArray(rStatusOk.data.ketten)).toBe(true);
+    expect(rStatusOk.data.ketten.length).toBeGreaterThanOrEqual(1);
+    const texte = sammleTexte(rStatusOk.data);
+    for (const { pfad, text } of texte) {
+      expect(text.toLowerCase(), `Leak in ${pfad}`).not.toContain("krank");
+      expect(text.toLowerCase(), `Leak in ${pfad}`).not.toContain("diagnose");
+      expect(pfad, `Leak in ${pfad}`).not.toContain("ausfallPersonId");
+    }
+  }, 60000);
 });

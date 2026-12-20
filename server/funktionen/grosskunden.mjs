@@ -637,9 +637,10 @@ function konfigurationPruefen(eingabe, preislisteItems = []) {
     inklusivPaket = eingabe.inklusivPaket;
   }
 
+  const hatInklusivPakete = Array.isArray(eingabe.inklusivPakete);
   /** @type {string[]} */
   const inklusivPakete = [];
-  if (Array.isArray(eingabe.inklusivPakete)) {
+  if (hatInklusivPakete) {
     for (const ip of eingabe.inklusivPakete) {
       if (typeof ip !== "string" || !Object.hasOwn(v.pakete, ip)) {
         return { ok: false, fehler: "Ungültiges Inklusivpaket in Auswahl." };
@@ -724,7 +725,7 @@ function konfigurationPruefen(eingabe, preislisteItems = []) {
       standortPersonen,
       pakete,
       inklusivPaket,
-      ...(inklusivPakete.length ? { inklusivPakete } : {}),
+      ...(hatInklusivPakete ? { inklusivPakete } : {}),
       intelligence,
       creditPakete,
       zahlweise,
@@ -751,7 +752,7 @@ export function angebotRechnen(konfiguration, preislisteItems = []) {
     betriebsleiter: k.betriebsleiter,
     standortPersonen: k.standortPersonen,
     pakete: k.pakete,
-    ...(Array.isArray(k.inklusivPakete) && k.inklusivPakete.length
+    ...(Array.isArray(k.inklusivPakete)
       ? { inklusivPakete: k.inklusivPakete }
       : (k.inklusivPaket ? { inklusivPaket: k.inklusivPaket } : {})),
     intelligence: k.intelligence,

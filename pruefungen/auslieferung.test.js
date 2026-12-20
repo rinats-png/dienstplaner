@@ -32,9 +32,19 @@ describe("Auslieferung ohne Entwürfe und Dokumente", () => {
     const ohneKommentar = bild.split("\n").filter((z) => !z.trim().startsWith("#")).join("\n");
     expect(ohneKommentar).not.toMatch(/design|marketing|docs|\.docx/);
   });
-  it("public/ enthält nur Icons, Manifest, Service Worker und Vorschau", () => {
+  it("public/ enthält nur Icons, Manifest, Service Worker, Vorschau und marke/*.svg", () => {
     const erlaubt = /\.(png|svg|webmanifest|ico)$|^sw\.js$/;
-    for (const f of readdirSync(path.join(WURZEL, "public"))) expect(erlaubt.test(f), f).toBe(true);
+    for (const e of readdirSync(path.join(WURZEL, "public"), { withFileTypes: true })) {
+      if (e.isDirectory()) {
+        expect(e.name, `unerlaubter Unterordner in public/: ${e.name}`).toBe("marke");
+        for (const m of readdirSync(path.join(WURZEL, "public", e.name), { withFileTypes: true })) {
+          expect(m.isFile(), `kein reguläres File in public/marke/: ${m.name}`).toBe(true);
+          expect(/\.svg$/.test(m.name), `nur .svg in public/marke/: ${m.name}`).toBe(true);
+        }
+      } else {
+        expect(erlaubt.test(e.name), e.name).toBe(true);
+      }
+    }
   });
   it("der Bau-Kontext lässt Marketing und Prüfungen draußen", () => {
     const ig = lies(".dockerignore").split("\n").map((z) => z.trim());

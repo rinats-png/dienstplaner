@@ -43,7 +43,8 @@ export function erklaerSaetze(sim, kategorien, referenz = null) {
     saetze.push(`Besetzung nicht bewertbar — ${sim.besetzung.grund}`);
   }
   const refRuhe = referenz && referenz.legalitaet ? ` (Ist: ${referenz.legalitaet.ruhezeitVerletzungen})` : "";
-  saetze.push(`${sim.legalitaet.ruhezeitVerletzungen} Wechsel unter 11 h Ruhezeit${refRuhe}; längste Serie ${sim.ergonomie.maxSerie} Tage, max. ${sim.ergonomie.maxNacht} Nächte am Stück.`);
+  const ruheGrenze = sim.legalitaet && Number.isFinite(sim.legalitaet.ruhezeitGrenzeH) ? sim.legalitaet.ruhezeitGrenzeH : 11;
+  saetze.push(`${sim.legalitaet.ruhezeitVerletzungen} Wechsel unter ${comma(ruheGrenze)} h Ruhezeit${refRuhe}; längste Serie ${sim.ergonomie.maxSerie} Tage, max. ${sim.ergonomie.maxNacht} Nächte am Stück.`);
   if (sim.sollzeit && sim.sollzeit.freischichtenVorschlagJahr !== null && sim.sollzeit.freischichtenVorschlagJahr > 0) {
     saetze.push(`Wochenarbeitszeit ${comma(sim.sollzeit.modellWochenstunden)} h (Soll ${comma(sim.sollzeit.sollWochenstunden)} h); Vorschlag: ca. ${sim.sollzeit.freischichtenVorschlagJahr} Ausgleichstage/Jahr.`);
   } else if (sim.sollzeit && sim.sollzeit.status === "nicht_bewertbar") {
@@ -92,17 +93,18 @@ export function bewerteKandidat(sim, gewichteWunsch = null, referenz = null) {
     : { status: "nicht_bewertbar", score: null, grund: sim.besetzung.grund };
 
   // 3. Belastbarkeit & Ausfallreserve
-  const stressRelevant = sim.stresstest.filter((x) => x.modus === "gleichmaessig" || x.modus === "kritische_quals");
+  const stressRelevant = sim.stresstest.filter((x) => (x.modus === "gleichmaessig" || x.modus === "kritische_quals") && x.haltbar !== null);
   const haltbarAnteil = stressRelevant.length ? (stressRelevant.filter((x) => x.haltbar).length / stressRelevant.length) * 100 : null;
   const belastBew = sim.besetzung.status === "gemessen" && haltbarAnteil !== null
     ? { status: "gemessen", score: clamp100(haltbarAnteil), grund: null }
     : { status: "nicht_bewertbar", score: null, grund: sim.besetzung.grund || "Keine Stresstest-Basis." };
 
-  // 4. Ergonomie & Belastung
+  // 4. Ergonomie & Belastung (Rückwärtswechsel & Einzeldienste auf 28-Tage-Referenz normiert, B-16)
+  const zyklusNorm = 28 / Math.max(1, (sim.ergonomie && Number.isFinite(sim.ergonomie.zyklusLaenge) ? sim.ergonomie.zyklusLaenge : sim.tage) || 28);
   const ergoAbzug = Math.max(0, sim.ergonomie.maxSerie - 4) * 7
     + Math.max(0, sim.ergonomie.maxNacht - 3) * 10
-    + sim.ergonomie.rueckwaertswechsel * 12
-    + sim.ergonomie.einzeldienste * 6;
+    + sim.ergonomie.rueckwaertswechsel * zyklusNorm * 12
+    + sim.ergonomie.einzeldienste * zyklusNorm * 6;
   const ergoScore = clamp100(100 - ergoAbzug);
 
   // 5. Fairness & Verteilung
@@ -114,9 +116,19 @@ export function bewerteKandidat(sim, gewichteWunsch = null, referenz = null) {
     ? { status: "gemessen", score: clamp100(100 - Math.abs(sim.sollzeit.abweichungWochenstunden) * 8), grund: null }
     : { status: "nicht_bewertbar", score: null, grund: (sim.sollzeit && sim.sollzeit.grund) || "Im Betrieb ist keine Soll-Wochenarbeitszeit hinterlegt." };
 
-  // 7. Zuschlag-/Kostenindikation (strikt nicht_bewertbar ohne Kostendaten!)
+  // 7. Zuschlag-/Kostenindikation (strikt nicht_bewertbar ohne Kostendaten; auf 365 Tage normiert inkl. Sonntag, B-16!)
+  const horizontNorm = 365 / Math.max(1, Number(sim.tage) || 365);
   const kostenBew = sim.kosten.status === "gemessen"
-    ? { status: "gemessen", score: clamp100(100 - (sim.kosten.nachtStunden * 0.05 + sim.kosten.feiertagsStunden * 0.1)), grund: null, details: sim.kosten }
+    ? {
+        status: "gemessen",
+        score: clamp100(100 - (
+          (sim.kosten.nachtStunden || 0) * 0.05
+          + (sim.kosten.sonntagsStunden || 0) * 0.03
+          + (sim.kosten.feiertagsStunden || 0) * 0.1
+        ) * horizontNorm),
+        grund: null,
+        details: sim.kosten,
+      }
     : { status: "nicht_bewertbar", score: null, grund: sim.kosten.grund };
 
   const kategorien = {
