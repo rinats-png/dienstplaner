@@ -149,5 +149,12 @@ describe("Konsole", () => {
     expect(meldungName("fehler:5xx")).toBe("Fehlerhäufung (5xx)");
     expect(meldungName("loeschbuch")).toBe("Löschbuch");
     expect(meldungName("loeschbuch:nachtrag")).toBe("Löschbuch (nachtrag)");
+    expect(meldungName("zugangseintraege")).toBe("Zugangseinträge");
+    expect(meldungName("zugangseintraege:fehler")).toBe("Zugangseinträge (fehler)");
+    const bildZugang = renderToStaticMarkup(React.createElement(MeldungenInhalt, { handeln: () => {}, pushAn: () => {}, laeuft: false,
+      m: { ereignisse: [{ id: "e-z", kennung: "zugangseintraege", stufe: "warnung", beginn: new Date(T0).toISOString(), ende: null, quittiert: null, anzahl: 1 }],
+        vorfaelle: [], kapazitaet: null, kanaele: { mail: null, webhook: false, pushGeraete: 0, vapid: null } } }));
+    expect(bildZugang).toContain("Zugangseinträge");
+    expect(bildZugang).not.toContain("zugangseintraege");
   });
 });

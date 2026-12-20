@@ -2,11 +2,15 @@
    W68 — QA-TESTAUSGANG-KARTE (Crystal 1.5, 0 Farbliterale)
 
    Eigenständige Karte für isolierte QA-Installationen (CENTRIC_QA_MODUS=1).
-   Ruft beim Mount GET /api/qa/testausgang auf:
-   - Bei 404 oder 403 rendert die Komponente exakt null (in Produktion unsichtbar).
-   - Bei 200 zeigt sie Filter (alle, mail, rechnung, zahlung, benachrichtigung),
-     abgefangene Test-Ereignisse und Aktionen (Aktualisieren, Test-Eintrag erzeugen,
-     Testausgang leeren).
+   Prüft vor jedem Abruf das serverseitig gesetzte Flag `qaTestausgang`
+   (aus GET /api/bestand, src/lib/auswertung-schalter.js) bzw. die Prop `aktiv`:
+   - Fehlt die Freigabe (Produktion, Demo, Nicht-Betreiber), feuert die Karte
+     keinen Request und rendert exakt null (0 × 404/403).
+   - Bei aktiver Freigabe ruft sie beim Mount GET /api/qa/testausgang auf:
+     - Bei 404 oder 403 rendert die Komponente exakt null.
+     - Bei 200 zeigt sie Filter (alle, mail, rechnung, zahlung, benachrichtigung),
+       abgefangene Test-Ereignisse und Aktionen (Aktualisieren, Test-Eintrag erzeugen,
+       Testausgang leeren).
    ========================================================================== */
 
 import { useCallback, useEffect, useState } from "react";
@@ -14,6 +18,7 @@ import { C } from "../farben.js";
 import { Card, CardHead, Pill, Btn, Leer } from "../ui/bausteine.jsx";
 import { NUM } from "../ui/thema.js";
 import { sitzungsKopf } from "../speicher.js";
+import { auswertungAn } from "../lib/auswertung-schalter.js";
 import { Scrollbereich } from "../ui/scrollbereich.jsx";
 import "../crystal15/betreiber-mobil.css";
 
@@ -96,7 +101,10 @@ function zeitAnzeige(iso) {
   }
 }
 
-export function QaTestausgangKarte({ fetchImpl = fetch, initialState = null }) {
+export function QaTestausgangKarte({ fetchImpl = fetch, initialState = null, aktiv = undefined }) {
+  const freigeschaltet = initialState !== null
+    ? !!initialState.sichtbar
+    : (aktiv !== undefined ? aktiv === true : auswertungAn("qaTestausgang"));
   const [sichtbar, setSichtbar] = useState(initialState ? !!initialState.sichtbar : null);
   const [filter, setFilter] = useState((initialState && initialState.filter) || "alle");
   const [eintraege, setEintraege] = useState((initialState && initialState.eintraege) || []);
@@ -122,12 +130,12 @@ export function QaTestausgangKarte({ fetchImpl = fetch, initialState = null }) {
   }, [fetchImpl, filter]);
 
   useEffect(() => {
-    if (initialState !== null) return;
+    if (initialState !== null || !freigeschaltet) return;
     laden(filter);
-  }, []); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [freigeschaltet]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  /* In Produktion (404/403) oder solange nicht freigeschaltet: exakt null. */
-  if (sichtbar !== true) return null;
+  /* In Produktion (ohne Server-Flag, 404/403) oder solange nicht freigeschaltet: exakt null. */
+  if (!freigeschaltet || sichtbar !== true) return null;
 
   const filterWechseln = (neu) => {
     setFilter(neu);

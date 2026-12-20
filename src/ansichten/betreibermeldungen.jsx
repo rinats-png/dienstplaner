@@ -11,7 +11,7 @@ const PRUEFUNG = { sperre: "Raumsperre", ablage: "Ablage", platz: "Plattenplatz"
   fehler: "Fehlerhäufung", anmeldebremse: "Anmeldeflut", planer: "Planungsrechnung", zustellung: "Zustellung",
   bestandgroesse: "Bestandsgröße", kapazitaet: "Kapazität", schluessel: "Schlüsselepoche", zustand: "Zustandsverzeichnis",
   widerrufbuch: "Widerrufbuch", kontowiderrufbuch: "Konto-Widerrufbuch", widerrufbuchsicherung: "Sicherung der Widerrufbücher",
-  umgebung: "Umgebung", verwalter: "Verwalterzugang" };
+  umgebung: "Umgebung", verwalter: "Verwalterzugang", zugangseintraege: "Zugangseinträge" };
 const STAND = { erfasst: "erfasst", bewertet: "bewertet", gemeldet: "gemeldet", "nicht-meldepflichtig": "nicht meldepflichtig",
   abgeschlossen: "abgeschlossen" };
 const SCHRITTE = { erfasst: ["bewertet"], bewertet: ["gemeldet", "nicht-meldepflichtig"], gemeldet: ["abgeschlossen"],

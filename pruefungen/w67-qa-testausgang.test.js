@@ -64,7 +64,7 @@ async function anfrage(pfad, { methode = "GET", rumpf, token } = {}) {
   return { ...daten, status: res.status, roh };
 }
 
-async function tokenFuer({ raum, mandantId, personId, rolle, name }) {
+async function tokenFuer({ raum, mandantId, personId, rolle, name, demo = false }) {
   nr += 1;
   if (rolle !== "betreiber") {
     await K.kontoSchreiben(store, `w67-k-${nr}`, {
@@ -86,6 +86,7 @@ async function tokenFuer({ raum, mandantId, personId, rolle, name }) {
       mandantId: mandantId || null,
       einheit: null,
       zweifaktor: true,
+      ...(demo ? { demo: true } : {}),
     },
     24 * 3600 * 1000
   );
@@ -278,5 +279,61 @@ describe("W67 QA-Testausgang — Fail-Closed, Auth, Ringpuffer & Geheimnisschutz
     expect(list.gesamt).toBe(200);
     expect(list.eintraege[0].betreff).toBe("Z-215"); // neuester zuerst
     expect(list.eintraege[199].betreff).toBe("Z-16"); // älteste 15 verworfen
+  });
+
+  it("FB6-15: GET /api/bestand signalisiert qaTestausgang: true nur bei CENTRIC_QA_MODUS=1 für Nicht-Demo-Betreiber", async () => {
+    const datenHandler = (await import("../server/funktionen/daten.mjs")).default;
+    const bestandAbfragen = async (token) => {
+      nr += 1;
+      const res = await datenHandler(
+        new Request(`http://${WIRT}/api/bestand`, {
+          method: "GET",
+          headers: {
+            host: WIRT,
+            origin: `http://${WIRT}`,
+            "x-forwarded-for": `10.67.${Math.floor(nr / 250) % 250}.${nr % 250}`,
+            authorization: `Bearer ${token}`,
+          },
+        }),
+        {}
+      );
+      return { status: res.status, daten: await res.json() };
+    };
+
+    const tBetreiberMit = await tokenFuer({ raum: RAUM_A, rolle: "betreiber", name: "QA Betreiber Bestand" });
+    const tBetreiberLeer = await tokenFuer({ raum: "qa-w67-leer", rolle: "betreiber", name: "QA Betreiber Leer" });
+    const tBetreiberDemo = await tokenFuer({ raum: RAUM_A, rolle: "betreiber", name: "QA Betreiber Demo", demo: true });
+    const tLeitung = await tokenFuer({ raum: RAUM_A, mandantId: "m-a", personId: "lt-a", rolle: "leitung", name: "QA Leitung" });
+
+    // Ohne CENTRIC_QA_MODUS=1: niemals qaTestausgang im GET /api/bestand
+    for (const wert of [undefined, "", "0", "true", "aus"]) {
+      if (wert === undefined) delete process.env.CENTRIC_QA_MODUS;
+      else process.env.CENTRIC_QA_MODUS = wert;
+      const rMit = await bestandAbfragen(tBetreiberMit);
+      expect(rMit.status).toBe(200);
+      expect(rMit.daten.qaTestausgang).toBeUndefined();
+      const rLeer = await bestandAbfragen(tBetreiberLeer);
+      expect(rLeer.status).toBe(200);
+      expect(rLeer.daten.qaTestausgang).toBeUndefined();
+    }
+
+    // Mit CENTRIC_QA_MODUS=1: nur Nicht-Demo-Betreiber (mit und ohne Bestand)
+    process.env.CENTRIC_QA_MODUS = "1";
+    const qaMit = await bestandAbfragen(tBetreiberMit);
+    expect(qaMit.status).toBe(200);
+    expect(qaMit.daten.qaTestausgang).toBe(true);
+
+    const qaLeer = await bestandAbfragen(tBetreiberLeer);
+    expect(qaLeer.status).toBe(200);
+    expect(qaLeer.daten.bestand).toBeNull();
+    expect(qaLeer.daten.qaTestausgang).toBe(true);
+
+    const qaDemo = await bestandAbfragen(tBetreiberDemo);
+    expect(qaDemo.status).toBe(200);
+    expect(qaDemo.daten.qaTestausgang).toBeUndefined();
+
+    const qaLt = await bestandAbfragen(tLeitung);
+    expect(qaLt.status).toBe(200);
+    expect(qaLt.daten.qaTestausgang).toBeUndefined();
   });
 });

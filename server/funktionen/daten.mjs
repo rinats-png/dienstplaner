@@ -7,6 +7,7 @@ import { isDeepStrictEqual } from "node:util";
 import { getStore } from "../lib/ablage.mjs";
 import { lesenBelegen, lesekosten, lesekostenAntwort, leichtBis, raumGroesse as raumGroesseAblage, LESEN_BELEGT } from "../lib/lesegrenze.mjs";
 import { jugendfreizeitAn } from "../lib/jarbschg13.mjs";
+import { qaModusAktiv } from "../lib/qa-raum.mjs";
 import { platzhalterZugang, platzhalterPersonen } from "../lib/zugangsinventur.mjs";
 import { abschlussPersonFehlt, ABSCHLUSS_PERSON_FEHLT, ABSCHLUSS_PERSON_TEXT } from "../lib/platzhalter.mjs";
 import { aktivePerson as aktivePersonF1 } from "../lib/personengueltig.mjs";
@@ -2500,11 +2501,14 @@ async function behandeln(req, context, ctx) {
          Die Oberfläche (src/app/zugangssitzung.js) richtet sich danach: nicht streng = bisheriger Ablauf. Nur ein
          Wahrheitswert, keine personenbezogene Angabe; am Server ermittelt, nie aus der Anfrage. */
       const strengG = s.rolle !== "betreiber" && !s.nurSicherung ? await erstleitungStreng(store, s.bestand, s.mandantId) : false;
+      /* FB6-15: QA-Testausgang-Angebot über GET /api/bestand statt HTTP-404/403-Probe auf /api/qa/testausgang in Produktion. */
+      const qaTestausgangG = s.rolle === "betreiber" && s.demo !== true && !s.nurSicherung && qaModusAktiv();
       if (!mit && lesenMonat) return antwort({ fehler: "Kein Bestand vorhanden." }, 404);
       if (!mit) return antwort({ bestand: null, etag: null,
         rolle: s.rolle, person: s.person, betrieb: s.betrieb, name: s.name,
         einheit: s.einheit ?? null, demo: s.demo === true, schreiben: schreibumfang(s.rolle), inhaber: stempelInhaber(s),
-        merkenErlaubt: merkenErlaubt([s0.rolle, s.rolle], s0.zweifaktor === true), erstleitungStreng: strengG });
+        merkenErlaubt: merkenErlaubt([s0.rolle, s.rolle], s0.zweifaktor === true), erstleitungStreng: strengG,
+        ...(qaTestausgangG ? { qaTestausgang: true } : {}) });
       /* Ein gespeicherter Altbestand ohne gültige qualifikationen-Liste wird
          nur in der Antwort angeglichen — kein Schreibvorgang beim Lesen. */
       const angeglichenG = personenAngleichen(mit.bestand);
@@ -2585,6 +2589,7 @@ async function behandeln(req, context, ctx) {
         /* W212/W69: Klärungsbericht-Angebot über GET /api/bestand statt HTTP-400-Probe auf /api/klaerungsbericht ohne Monat. */
         ...(s.demo !== true && s.nurSicherung !== true && s.rolle !== "betreiber" && s.person !== null && s.person !== undefined && klaerungsberichtAn()
           ? { klaerungsbericht: true } : {}),
+        ...(qaTestausgangG ? { qaTestausgang: true } : {}),
         /* W9-Lohn: eingeschaltete Lohnschalter (Vorgabe aus); fehlt die Angabe, bleibt die Oberfläche wie bisher. */
         /* W52: der Standard gilt je Betrieb — die Angabe sieht nur den eigenen Betrieb der Sitzung. */
         ...(lohnSchalterFuer(s.rolle, eigenerMandant(angeglichenG, s)) ? { lohn: lohnSchalterFuer(s.rolle, eigenerMandant(angeglichenG, s)) } : {}),

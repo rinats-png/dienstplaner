@@ -10,6 +10,7 @@ import { Scrollbereich } from "../ui/scrollbereich.jsx";
 import { ZahlungsstatusKarte } from "../komponenten/zahlungsstatus-karte.jsx";
 import { QaTestausgangKarte } from "../komponenten/qa-testausgang-karte.jsx";
 import { betreiberMandantenAuswahl } from "../lib/eigene-datenraeume.js";
+import { auswertungAn } from "../lib/auswertung-schalter.js";
 
 export function BetreiberRechnungen({ db, akt }) {
   const [monat, setMonat] = useState(heute().slice(0, 7));
@@ -76,7 +77,7 @@ export function BetreiberRechnungen({ db, akt }) {
 
       <div style={{ marginTop: 18, display: "grid", gap: 18 }}>
         <ZahlungsstatusKarte modus="betreiber" mandanten={betreiberMandantenAuswahl(db)} />
-        <QaTestausgangKarte />
+        {auswertungAn("qaTestausgang") && <QaTestausgangKarte aktiv />}
       </div>
     </div>);
 }

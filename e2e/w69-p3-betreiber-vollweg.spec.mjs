@@ -12,8 +12,8 @@
         Übergabe/Stopp → Kundenbearbeitung → Übernahme/Audit + Idempotenz-409)
      4. ZahlungsstatusKarte (Testrechnung, Offen, Rücklastschrift, Kundensicht) +
         QaTestausgangKarte (mit CENTRIC_QA_MODUS=1 sichtbar & funktional)
-     5. Gegenprobe ohne CENTRIC_QA_MODUS: GET /api/qa/testausgang liefert 404 und
-        QaTestausgangKarte rendert exakt null.
+     5. Gegenprobe ohne CENTRIC_QA_MODUS: Browser feuert keinen Request auf /api/qa/testausgang,
+        QaTestausgangKarte rendert exakt null, und der Server liefert direkt weiterhin 404.
 
    Aufruf:
      npx playwright test --config=playwright.eigenserver.config.mjs e2e/w69-p3-betreiber-vollweg.spec.mjs --workers=1 */
@@ -354,7 +354,7 @@ async function starteProduktionsServer({ profilId, qaModus, kennung = "haupt" })
 
 /* Nur bewusst abgeschaltete Vorab-Abfragen (wie in w40-betreiber-wcag.spec.mjs) sowie die
    erwartete 401-Herausforderung im ersten Schritt der Betreiber-2FA-Anmeldung.
-   /api/qa/testausgang ist NICHT enthalten und wird nur in Test 5 (Gegenprobe ohne CENTRIC_QA_MODUS) erwartet. */
+   /api/qa/testausgang ist NICHT enthalten — ohne CENTRIC_QA_MODUS ruft der Browser den Weg nicht auf (FB6-15). */
 const ERLAUBTE_VORAB_404 = new Set([
   "/api/registrierung/angebot",
   "/api/einladung/stapel",
@@ -859,26 +859,29 @@ for (const profil of PROFILE) {
       }
     });
 
-    test("5. Gegenprobe ohne CENTRIC_QA_MODUS: /api/qa/testausgang liefert 404 & QaTestausgangKarte rendert null", async ({ browser }) => {
+    test("5. Gegenprobe ohne CENTRIC_QA_MODUS: Browser ruft /api/qa/testausgang nicht auf, Server liefert 404 & Karte rendert null", async ({ browser }) => {
       ohneQaEnv = await starteProduktionsServer({ profilId: profil.id, qaModus: false, kennung: "ohneqa" });
       const ctx = await neuerKontext(browser, ohneQaEnv);
       const page = await ctx.newPage();
-      const assertFehler = fehlerUeberwachen(page, `rechnungen-ohne-qa-${profil.id}`, {
-        erwartete404Pfade: ["/api/qa/testausgang"],
+      const assertFehler = fehlerUeberwachen(page, `rechnungen-ohne-qa-${profil.id}`);
+      const qaRequests = [];
+      page.on("request", (req) => {
+        try { if (new URL(req.url()).pathname === "/api/qa/testausgang") qaRequests.push(req.url()); } catch { /* egal */ }
       });
       try {
         await anmelden(page, ohneQaEnv, "bt");
-        const qa404Promise = page.waitForResponse((r) => {
-          try { return new URL(r.url()).pathname === "/api/qa/testausgang"; } catch { return false; }
-        }, { timeout: 20_000 });
         await navigiereZu(page, "Rechnungen");
-        const qaResp = await qa404Promise;
-        expect(qaResp.status(), "Ohne CENTRIC_QA_MODUS muss /api/qa/testausgang 404 liefern").toBe(404);
+        await ruhe(page);
 
-        // ZahlungsstatusKarte bleibt sichtbar, QaTestausgangKarte rendert exakt null
+        // ZahlungsstatusKarte bleibt sichtbar, QaTestausgangKarte rendert exakt null, 0 Browser-Requests
         await expect(page.getByText("Zahlungsstatus, Rücklastschrift & Testrechnungen")).toBeVisible({ timeout: 15_000 });
         await expect(page.getByText("QA-Testausgang")).toHaveCount(0);
         await expect(page.getByText("Isolierter QA-Testausgang — kein realer Versand")).toHaveCount(0);
+        expect(qaRequests, "Ohne CENTRIC_QA_MODUS darf der Browser /api/qa/testausgang nicht aufrufen").toEqual([]);
+
+        // Direkte Server-Gegenprobe: weiterhin hart fail-closed 404
+        const qaResp = await page.request.get(`${ohneQaEnv.basis}/api/qa/testausgang`);
+        expect(qaResp.status(), "Ohne CENTRIC_QA_MODUS muss /api/qa/testausgang 404 liefern").toBe(404);
 
         for (const thema of THEMEN) {
           await speichereAnsicht(page, profil.id, "10-rechnungen-ohne-qa-404", thema);
