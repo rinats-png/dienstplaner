@@ -50,18 +50,20 @@ export const ISTDATEN_TEXT = "Ist-Arbeitszeit für diese Rolle nicht personenbez
  * also nicht (WP-43, Nachtrag N1). Ohne Tag und ohne Zeitraum gilt eine
  * solche Person als nicht verfügbar (fail-closed).
  */
-const SICHT_PERSONEN_CACHE = new WeakMap();
+const FROZEN_SICHT_CACHE = new WeakMap();
 function inSichtPersonen(liste, pid) {
-  const len = liste.length;
-  if (len === 0) return false;
-  if (len < 8) return liste.includes(pid);
-  const first = liste[0], mid = liste[len >> 1], last = liste[len - 1];
-  let cached = SICHT_PERSONEN_CACHE.get(liste);
-  if (!cached || cached.len !== len || cached.first !== first || cached.mid !== mid || cached.last !== last) {
-    cached = { len, first, mid, last, set: new Set(liste) };
-    SICHT_PERSONEN_CACHE.set(liste, cached);
+  if (liste.length === 0) return false;
+  /* Nur echt eingefrorene Arrays (Object.isFrozen) dürfen in den WeakMap-Set-Cache:
+     String-Elemente sind unveränderlich, Innenindex-Mutationen ausgeschlossen. */
+  if (liste.length >= 8 && Object.isFrozen(liste)) {
+    let set = FROZEN_SICHT_CACHE.get(liste);
+    if (!set) {
+      set = new Set(liste);
+      FROZEN_SICHT_CACHE.set(liste, set);
+    }
+    return set.has(pid);
   }
-  return cached.set.has(pid);
+  return liste.includes(pid);
 }
 
 export function istVerfuegbar(m, p, d) {
@@ -235,38 +237,24 @@ export const PAUSE_ANWESENHEIT_TEXT = "Pause so lang wie die Anwesenheit oder l�
 export const pruefFallText = (art, ohnePlan) => (art === "ungeplant" ? UNGEPLANT_PRUEFUNG_TEXT
   : ohnePlan ? PRUEFUNG_OHNE_PLAN_TEXT : ZUR_PRUEFUNG_TEXT);
 
-const PERSON_ID_CACHE = new WeakMap();
-function personNachId(list, pid) {
-  if (!Array.isArray(list)) return undefined;
-  const len = list.length;
-  const key = String(pid);
-  if (len === 0) return undefined;
-  if (len < 8) return list.find((x) => x && String(x.id) === key);
-  const first = list[0], mid = list[len >> 1], last = list[len - 1];
-  let cached = PERSON_ID_CACHE.get(list);
-  if (!cached || cached.len !== len || cached.first !== first || cached.mid !== mid || cached.last !== last) {
-    const map = new Map();
-    for (let i = 0; i < len; i += 1) {
-      const x = list[i];
-      if (!x) continue;
-      const xk = String(x.id);
-      if (!map.has(xk)) map.set(xk, x);
-    }
-    cached = { len, first, mid, last, map };
-    PERSON_ID_CACHE.set(list, cached);
+function bauePersonIndex(list) {
+  const map = new Map();
+  if (!Array.isArray(list)) return map;
+  for (let i = 0; i < list.length; i += 1) {
+    const x = list[i];
+    if (!x) continue;
+    const xk = String(x.id);
+    if (!map.has(xk)) map.set(xk, x);
   }
-  const hit = cached.map.get(key);
-  if (hit && String(hit.id) === key) return hit;
-  if (hit !== undefined) {
-    PERSON_ID_CACHE.delete(list);
-    return list.find((x) => x && String(x.id) === key);
-  }
-  return undefined;
+  return map;
 }
 
 /** Ist für die Person an diesem Tag kein Dienst geplant? Ohne die Person im Bestand keine Aussage (false). */
-export function ohnePlanTag(m, pid, datum) {
-  const p = personNachId(m && m.personen, pid);
+export function ohnePlanTag(m, pid, datum, personIndex = null) {
+  const key = String(pid);
+  const p = personIndex
+    ? personIndex.get(key)
+    : ((m && Array.isArray(m.personen)) ? m.personen.find((x) => x && String(x.id) === key) : undefined);
   return !!p && !geplanterDienst(m, p, datum);
 }
 
@@ -293,12 +281,14 @@ const monatLabel = (ym) => {
 };
 
 export function pruefHinweis(m, ym, personId) {
-  const faelle = erfassungenImMonat(m, ym, (e) => zurPruefung(e) || istPrueffall(e), personId)
-    .map(({ personId: pid, datum, erfassung }) => {
-      const art = istUngeplant(erfassung) || ohnePlanDauerNull(m, pid, datum, erfassung) ? "ungeplant" : "lang";
-      return { personId: pid, datum, art, ...(art === "lang" && ohnePlanTag(m, pid, datum) ? { ohnePlan: true } : {}) };
-    });
-  if (!faelle.length) return null;
+  const roh = erfassungenImMonat(m, ym, (e) => zurPruefung(e) || istPrueffall(e), personId);
+  if (!roh.length) return null;
+  /* Pro-Aufruf-lokaler Personenindex (kein globaler Cache): vermeidet O(K×N) bei vielen Prüffällen ohne Stale-Read-Risiko. */
+  const personIndex = roh.length >= 2 ? bauePersonIndex(m && m.personen) : null;
+  const faelle = roh.map(({ personId: pid, datum, erfassung }) => {
+    const art = istUngeplant(erfassung) || ohnePlanDauerNull(m, pid, datum, erfassung) ? "ungeplant" : "lang";
+    return { personId: pid, datum, art, ...(art === "lang" && ohnePlanTag(m, pid, datum, personIndex) ? { ohnePlan: true } : {}) };
+  });
   const monat = monatLabel(ym);
   const n = faelle.length;
   const lang = faelle.filter((f) => f.art === "lang").length, ungeplant = n - lang;

@@ -189,14 +189,23 @@ describe("S24-05 Parität & Randfälle der optimierten Pfade", () => {
     // Zahl 123 darf nicht String "123" matchen und umgekehrt (SameValueZero-Parität)
     personen.push(123);
     expect(istVerfuegbar(m, { id: "123" })).toBe(false);
-    // In-Place-Mutation an Anfang, Mitte, Ende wird erkannt
+    // In-Place-Mutation an Anfang, Innenindex (arr[2]), Mitte, Ende wird sofort erkannt (0 Stale-Read)
     personen[0] = "p-neu-0";
     expect(istVerfuegbar(m, { id: "p0" })).toBe(false);
     expect(istVerfuegbar(m, { id: "p-neu-0" })).toBe(true);
+    personen[2] = "p-neu-2";
+    expect(istVerfuegbar(m, { id: "p2" })).toBe(false);
+    expect(istVerfuegbar(m, { id: "p-neu-2" })).toBe(true);
     personen[personen.length >> 1] = "p-neu-mid";
     expect(istVerfuegbar(m, { id: "p-neu-mid" })).toBe(true);
     personen.pop();
     expect(istVerfuegbar(m, { id: "p11" })).toBe(true);
+    // Eingefrorenes Array nutzt O(1)-Set-Cache mit identischem Ergebnis
+    const frozen = Object.freeze(["p0", "p1", "p2", "p3", "p4", "p5", "p6", "p7", "p8", "p9"]);
+    const mf = { sichtIstDaten: { umfang: "personen", personen: frozen } };
+    expect(istVerfuegbar(mf, { id: "p2" })).toBe(true);
+    expect(istVerfuegbar(mf, { id: "p99" })).toBe(false);
+    expect(istVerfuegbar(mf, { id: "p2" })).toBe(true);
   });
 
   it("erfassungenZurPruefung, ohnePlanTag, pruefHinweis & vormonateMitPruefung: exakte Parität inkl. Sonderfälle", () => {
@@ -234,7 +243,11 @@ describe("S24-05 Parität & Randfälle der optimierten Pfade", () => {
     expect(vormonateMitPruefung(m, YM, "p1", 12)).toEqual(refVormonateMitPruefung(m, YM, "p1", 12));
     expect(vormonateMitPruefung(m, YM, "p1", 0)).toEqual([]);
 
-    // In-Place-Mutation von m.personen[i].id (Sicherheitsnetz)
+    // In-Place-Mutation von m.personen[2] (Innenindex) und m.personen[5].id (0 Stale-Read)
+    const oldId2 = m.personen[2].id;
+    m.personen[2] = { ...m.personen[2], id: "p2-ersetzt" };
+    expect(ohnePlanTag(m, oldId2, "2026-10-05")).toBe(false);
+    expect(ohnePlanTag(m, "p2-ersetzt", "2026-10-05")).toBe(refOhnePlanTag(m, "p2-ersetzt", "2026-10-05"));
     const oldId = m.personen[5].id;
     m.personen[5].id = "p5-mut";
     expect(ohnePlanTag(m, oldId, "2026-10-05")).toBe(refOhnePlanTag(m, oldId, "2026-10-05"));
@@ -273,13 +286,25 @@ describe("S24-05 Parität & Randfälle der optimierten Pfade", () => {
         }
       }
     }
-    // In-Place-Mutation von personId eines Abwesenheitseintrags
+    // In-Place-Mutation von Innenindex (arr[2]), von/bis und personId (0 Stale-Read)
     const abw = m.abwesenheiten[0];
     const altePid = abw.personId;
     m.abweichungen[`${altePid}|2026-10-13`] = "F";
     expect(dienstAm(m, m.personen[0], "2026-10-13")).toBeNull();
     abw.personId = "p999";
     expect(dienstAm(m, m.personen[0], "2026-10-13")).toBe("F");
+
+    const abw2 = m.abwesenheiten[2];
+    const p2 = m.personen.find((x) => x.id === abw2.personId);
+    m.abweichungen[`${p2.id}|2026-10-13`] = "F";
+    expect(dienstAm(m, p2, "2026-10-13")).toBeNull();
+    // In-Place-Änderung von von/bis
+    abw2.von = "2026-10-20";
+    abw2.bis = "2026-10-25";
+    expect(dienstAm(m, p2, "2026-10-13")).toBe("F");
+    // Innenindex-Ersetzung arr[2] = ...
+    m.abwesenheiten[2] = { personId: p2.id, art: "urlaub", von: "2026-10-12", bis: "2026-10-14" };
+    expect(dienstAm(m, p2, "2026-10-13")).toBeNull();
   });
 
   it("schutzkonflikte & useSchutzkonflikte: Parität zwischen personTag & dienstAm + Sitzungstrennung", () => {
@@ -366,23 +391,33 @@ describe("S24-05 Laufzeit- & Skalierungsmessung (500 / 1000 / 5000 MA)", () => {
       const mSicht = baueMandant(n, { mitErfassung: true, mitSichtPersonen: true });
       const daF = m.dienstarten[0];
 
-      // 1. istdaten (O(1)-Lookup statt O(N)-Scan)
+      // 1. istdaten (frozen: O(1)-Set-Cache; unfrozen: sicherer O(P)-Scan ohne Stale-Read)
+      const mSichtFrozen = {
+        ...mSicht,
+        sichtIstDaten: { ...mSicht.sichtIstDaten, personen: Object.freeze([...mSicht.sichtIstDaten.personen]) },
+      };
       const zMonat = zeitraumMonat(YM);
       const rIstVerf = messen(() => {
         let ok = 0;
         for (const p of mSicht.personen) if (istVerfuegbar(mSicht, p, zMonat)) ok++;
         return ok;
       });
+      const rIstVerfFrozen = messen(() => {
+        let ok = 0;
+        for (const p of mSichtFrozen.personen) if (istVerfuegbar(mSichtFrozen, p, zMonat)) ok++;
+        return ok;
+      });
       const rIstZeit = messen(() => {
         let sum = 0;
-        for (const p of mSicht.personen) {
-          for (let d = 1; d <= 10; d++) sum += istZeitFuer(mSicht, p, `${YM}-${pad(d)}`, daF).std || 0;
+        for (const p of mSichtFrozen.personen) {
+          for (let d = 1; d <= 10; d++) sum += istZeitFuer(mSichtFrozen, p, `${YM}-${pad(d)}`, daF).std || 0;
         }
         return sum;
       });
       const rPruef = messen(() => pruefHinweis(m, YM));
       const rVor = messen(() => vormonateMitPruefung(m, YM, m.personen[0].id, 12));
       expect(rIstVerf.r).toBe(Math.ceil(n / 2));
+      expect(rIstVerfFrozen.r).toBe(Math.ceil(n / 2));
       expect(rPruef.r.anzahl).toBeGreaterThan(0);
 
       // 2. schutzkonflikteSchritte (Chunk-Budget < 50 ms)
@@ -422,22 +457,22 @@ describe("S24-05 Laufzeit- & Skalierungsmessung (500 / 1000 / 5000 MA)", () => {
       const rBes = messen(() => Object.fromEntries(TAGE.map((d) => [d, besetzung(mMP, d)])));
       const rLage = messen(() => monatsLage(mMP, TAGE, rBes.r));
       const rTA = messen(() => teamAuslastung(mMP, YM, TAGE[0], ALLE_STANDORTE));
-      const rTAs = messen(() => teamAuslastung(mSicht, YM, TAGE[0], ALLE_STANDORTE));
+      const rTAs = messen(() => teamAuslastung(mSichtFrozen, YM, TAGE[0], ALLE_STANDORTE));
       expect(rLage.r.tage).toBeDefined();
       expect(rTA.r.personen).toBe(n);
       expect(rTAs.r.nichtVerfuegbar).toBe(true);
 
       console.log(
-        `[S24-05 ${n} MA] istVerf=${rIstVerf.ms.toFixed(1)}ms istZeit10d=${rIstZeit.ms.toFixed(1)}ms ` +
+        `[S24-05 ${n} MA] istVerf(unfr)=${rIstVerf.ms.toFixed(1)}ms istVerf(frz)=${rIstVerfFrozen.ms.toFixed(1)}ms istZeit10d(frz)=${rIstZeit.ms.toFixed(1)}ms ` +
         `pruefHinweis=${rPruef.ms.toFixed(1)}ms vormonate12=${rVor.ms.toFixed(1)}ms | ` +
         `sk=${skTotalMs.toFixed(1)}ms (p50=${skP50Ms.toFixed(1)} max=${skMaxMs.toFixed(1)} chunks=${chunks.length} häppchen=${SCHUTZKONFLIKT_HAEPPCHEN_MS}ms) | ` +
         `stempel(q=${qSize}) erf=${erfMs.toFixed(1)}ms von=${vonMs.toFixed(1)}ms ab=${abMs.toFixed(1)}ms | ` +
-        `mp bes=${rBes.ms.toFixed(1)}ms lage=${rLage.ms.toFixed(1)}ms ta=${rTA.ms.toFixed(1)}ms taSicht=${rTAs.ms.toFixed(1)}ms`,
+        `mp bes=${rBes.ms.toFixed(1)}ms lage=${rLage.ms.toFixed(1)}ms ta=${rTA.ms.toFixed(1)}ms taSicht(frz)=${rTAs.ms.toFixed(1)}ms`,
       );
 
       // Großzügige, CI-feste Budgets gegen Rückfall auf O(N²)
       const faktor = n / 500;
-      expect(rIstVerf.ms).toBeLessThan(30 * faktor);
+      expect(rIstVerfFrozen.ms).toBeLessThan(30 * faktor);
       expect(rPruef.ms).toBeLessThan(60 * faktor);
       expect(rVor.ms).toBeLessThan(50 * faktor);
       expect(skP50Ms).toBeLessThan(2 * SCHUTZKONFLIKT_HAEPPCHEN_MS);
