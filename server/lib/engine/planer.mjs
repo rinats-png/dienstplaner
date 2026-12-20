@@ -1666,7 +1666,7 @@ function teilplanVorbereiten(m, reife) {
       abwesenheiten: [...ausAbwesenheiten].sort(),
       vorgaben: [...ausVorgaben].sort(),
     },
-    voraussetzungen: fehlt.map((l) => ({ punkt: l.punkt, text: l.text, prioritaet: l.prioritaet || "kritisch", ...(l.ziel ? { ziel: l.ziel } : {}) })),
+    voraussetzungen: fehlt.map((l) => ({ punkt: l.punkt, text: l.text })),
   };
 }
 
@@ -1719,7 +1719,7 @@ export function planerEinstieg(m, ym, opt = {}) {
   if (!e.erlaubt) {
     if (e.grund === "wartet_auf_knopfdruck") return { ...leer(m, ym, "wartet", "Vorschlag nur auf Knopfdruck", startwert), modus };
     if (e.grund === "aus") return { ...leer(m, ym, "aus", "Planer im Betrieb aus", startwert), modus };
-    const fehlt = reife && Array.isArray(reife.luecken) ? reife.luecken.filter((l) => !l.hinweis).map((l) => ({ punkt: l.punkt, text: l.text, prioritaet: l.prioritaet || "kritisch", ...(l.ziel ? { ziel: l.ziel } : {}) })) : [];
+    const fehlt = reife && Array.isArray(reife.luecken) ? reife.luecken.filter((l) => !l.hinweis).map((l) => ({ punkt: l.punkt, text: l.text })) : [];
     /* P0-A (§ 4.6): Bestmöglicher zulässiger Teilplan statt Totalverweigerung bei lokal begrenzten Lücken. */
     if (mitTeilplan === true && reife && e.grund === "nicht_bereit") {
       const tp = teilplanVorbereiten(m, reife);

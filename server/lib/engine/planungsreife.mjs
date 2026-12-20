@@ -125,11 +125,12 @@ export function planungsreife(daten, optionen = {}) {
         if (l.behebung) eintrag.behebung = l.behebung;
         if (l.ziel) eintrag.ziel = l.ziel;
         return eintrag;
-      }))
+      }));
+    const lueckenPriorisiert = [...luecken]
       .sort((a, b) => (PRIO_RANG[a.prioritaet] ?? 9) - (PRIO_RANG[b.prioritaet] ?? 9));
     return {
       version: PLANUNGSREIFE_VERSION, urteil, bereit: urteil !== "nicht_bereit", zeitraum, punkte,
-      luecken, gruende: luecken.map((l) => l.text), zaehler,
+      luecken, lueckenPriorisiert, gruende: luecken.map((l) => l.text), zaehler,
     };
   };
 

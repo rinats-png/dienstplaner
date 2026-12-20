@@ -13,10 +13,11 @@ import {
   planerAutoSweep,
   planerAutoStatusAbrufen,
 } from "../server/lib/planer-auto.mjs";
-import { bestandSchreiben } from "../server/lib/bestand.mjs";
+import { bestandLesenStreng, bestandSchreiben } from "../server/lib/bestand.mjs";
 
 function memoryStore() {
   const map = new Map();
+  const meta = new Map();
   return {
     async get(k, opt) {
       if (!map.has(k)) return null;
@@ -24,9 +25,26 @@ function memoryStore() {
       if (opt && opt.type === "json") return JSON.parse(raw);
       return raw;
     },
-    async set(k, v) { map.set(k, typeof v === "string" ? v : JSON.stringify(v)); },
-    async setJSON(k, v) { map.set(k, JSON.stringify(v)); },
-    async delete(k) { map.delete(k); },
+    async getMetadata(k) {
+      if (!map.has(k)) return null;
+      return { etag: meta.get(k)?.etag || `"v1"`, metadata: meta.get(k)?.metadata || {} };
+    },
+    async getWithMetadata(k, opt) {
+      if (!map.has(k)) return null;
+      const raw = map.get(k);
+      return { data: opt && opt.type === "json" ? JSON.parse(raw) : raw, etag: meta.get(k)?.etag || `"v1"`, metadata: meta.get(k)?.metadata || {} };
+    },
+    async set(k, v, opt) {
+      map.set(k, typeof v === "string" ? v : JSON.stringify(v));
+      const n = (meta.get(k)?.n || 0) + 1;
+      meta.set(k, { n, etag: `"v${n}"`, metadata: opt?.metadata || {} });
+    },
+    async setJSON(k, v, opt) {
+      map.set(k, JSON.stringify(v));
+      const n = (meta.get(k)?.n || 0) + 1;
+      meta.set(k, { n, etag: `"v${n}"`, metadata: opt?.metadata || {} });
+    },
+    async delete(k) { map.delete(k); meta.delete(k); },
     async list({ prefix = "" } = {}) {
       return { blobs: [...map.keys()].filter((k) => k.startsWith(prefix)).map((key) => ({ key })) };
     },
@@ -90,8 +108,8 @@ describe("P0-A § 4.1 — Planungsreife Priorisierung & Direktlinks", () => {
     expect(r.bereit).toBe(false);
     expect(r.luecken.length).toBeGreaterThanOrEqual(2);
     const rang = { kritisch: 0, hoch: 1, hinweis: 2 };
-    for (let i = 1; i < r.luecken.length; i++) {
-      expect(rang[r.luecken[i - 1].prioritaet]).toBeLessThanOrEqual(rang[r.luecken[i].prioritaet]);
+    for (let i = 1; i < r.lueckenPriorisiert.length; i++) {
+      expect(rang[r.lueckenPriorisiert[i - 1].prioritaet]).toBeLessThanOrEqual(rang[r.lueckenPriorisiert[i].prioritaet]);
     }
     const std = r.luecken.find((l) => l.punkt === "vertragsstunden");
     expect(std.prioritaet).toBe("kritisch");
@@ -140,7 +158,7 @@ describe("P0-A TEST A — Headless Auto-Entwurf ohne offenen Browser/Knopfdruck"
       modus: "automatisch",
       personenAnzahl: 4,
       bedarfProTag: 1,
-      angeheftet: { "p1|2027-02-02": { am: "2026-12-01T10:00:00.000Z", von: "p1", wert: "-" } },
+      angeheftet: { "p1|2027-02-02": { am: "2026-12-01T10:00:00.000Z", vonRolle: "leitung" } },
     });
     const abwVorher = JSON.stringify(m.abweichungen);
     const anhVorher = JSON.stringify(m.angeheftet);
@@ -181,7 +199,7 @@ describe("P0-A TEST A — Headless Auto-Entwurf ohne offenen Browser/Knopfdruck"
     expect(stResp.daten.entwurf.gesetzt.some((g) => g.personId === "p1" && g.datum === "2027-02-02")).toBe(false);
 
     /* Rohbestand (abweichungen, angeheftet) bleibt unberührt */
-    const nach = await store.get("raum-auto", { type: "json" });
+    const nach = (await bestandLesenStreng(store, "raum-auto")).bestand;
     expect(JSON.stringify(nach.mandanten[0].abweichungen)).toBe(abwVorher);
     expect(JSON.stringify(nach.mandanten[0].angeheftet)).toBe(anhVorher);
 
