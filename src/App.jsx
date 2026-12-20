@@ -797,39 +797,41 @@ function Betrieb({ sitz, akt }) {
       <Abschnitt sub={`Woraus der Betrieb besteht und welche Grenzen für die Planung gelten. Das Regelwerk ist die Grundlage jeder Prüfung — was hier steht, meldet die Prüfung später als Verstoß.`}>
         Struktur und Regelwerk</Abschnitt>
 
-      <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit,minmax(min(100%,320px),1fr))", gap: 16 }}>
-        <Card>
-          <CardHead right={<Btn size="sm" onClick={akt.neueEinheit}>Hinzufügen</Btn>}>{mehrzahl(m.einheitLabel)}</CardHead>
-          <div style={{ padding: 22 }}>
-            {m.einheiten.map((e) => (
-              <div key={e.id} style={{ display: "flex", gap: 11, alignItems: "center", marginBottom: 11 }}>
-                <Farbpunkt wert={e.farbe} onChange={(c) => akt.setzeEinheit(e.id, "farbe", c)}
-                  titel={`Farbe von ${e.name}`} />
-                <Inp value={e.name} aria-label="Name der Einheit" onChange={(ev) => akt.setzeEinheit(e.id, "name", ev.target.value)} style={{ flex: 1 }} />
-                <span style={{ fontSize: 12.5, color: C.dimmer, width: 64, ...NUM }}>
-                  {aktive(m, heute()).filter((x) => einheitAm(x, heute()) === e.id).length} Pers.</span>
-                <Btn size="sm" kind="danger" onClick={() => akt.loescheEinheit(e.id)} aria-label="Entfernen" title="Entfernen"><Icon n="x" size={14} strokeWidth={2.2} /></Btn>
-              </div>))}
-          </div>
-        </Card>
+      <div className="c15-betrieb-raster">
+        <div className="c15-betrieb-links">
+          <Card>
+            <CardHead right={<Btn size="sm" onClick={akt.neueEinheit}>Hinzufügen</Btn>}>{mehrzahl(m.einheitLabel)}</CardHead>
+            <div style={{ padding: 22 }}>
+              {m.einheiten.map((e) => (
+                <div key={e.id} style={{ display: "flex", gap: 11, alignItems: "center", marginBottom: 11 }}>
+                  <Farbpunkt wert={e.farbe} onChange={(c) => akt.setzeEinheit(e.id, "farbe", c)}
+                    titel={`Farbe von ${e.name}`} />
+                  <Inp value={e.name} aria-label="Name der Einheit" onChange={(ev) => akt.setzeEinheit(e.id, "name", ev.target.value)} style={{ flex: 1 }} />
+                  <span style={{ fontSize: 12.5, color: C.dimmer, width: 64, ...NUM }}>
+                    {aktive(m, heute()).filter((x) => einheitAm(x, heute()) === e.id).length} Pers.</span>
+                  <Btn size="sm" kind="danger" onClick={() => akt.loescheEinheit(e.id)} aria-label="Entfernen" title="Entfernen"><Icon n="x" size={14} strokeWidth={2.2} /></Btn>
+                </div>))}
+            </div>
+          </Card>
 
-        <Card id="betrieb-qualifikationen" className="p0-anker">
-          <CardHead right={<Btn size="sm" onClick={akt.neueQual}>Hinzufügen</Btn>}>Qualifikationen</CardHead>
-          <div style={{ padding: 22 }}>
-            {m.qualifikationen.map((q) => (
-              <div key={q.id} style={{ display: "flex", gap: 11, alignItems: "center", marginBottom: 11 }}>
-                <Farbpunkt wert={q.farbe} onChange={(c) => akt.setzeQual(q.id, "farbe", c)}
-                  titel={`Farbe von ${q.name}`} />
-                <Inp value={q.name} aria-label="Name der Qualifikation" onChange={(e) => akt.setzeQual(q.id, "name", e.target.value)} style={{ flex: 1 }} />
-                <Inp value={q.kurz} maxLength={4} aria-label="Kürzel der Qualifikation" onChange={(e) => akt.setzeQual(q.id, "kurz", e.target.value.toUpperCase())} style={{ width: 76 }} />
-                <Btn size="sm" kind="danger" onClick={() => akt.loescheQual(q.id)} aria-label="Entfernen" title="Entfernen"><Icon n="x" size={14} strokeWidth={2.2} /></Btn>
-              </div>))}
-            <Erklaerkasten style={{ marginTop: 12 }}>
-              Qualifikationen werden in den Dienstarten als Anforderung hinterlegt und in der Prüfung ausgewertet.
-              Eine Kopfzahl ohne Funktionsnachweis ist keine besetzte Schicht.
-            </Erklaerkasten>
-          </div>
-        </Card>
+          <Card id="betrieb-qualifikationen" className="p0-anker">
+            <CardHead right={<Btn size="sm" onClick={akt.neueQual}>Hinzufügen</Btn>}>Qualifikationen</CardHead>
+            <div style={{ padding: 22 }}>
+              {m.qualifikationen.map((q) => (
+                <div key={q.id} style={{ display: "flex", gap: 11, alignItems: "center", marginBottom: 11 }}>
+                  <Farbpunkt wert={q.farbe} onChange={(c) => akt.setzeQual(q.id, "farbe", c)}
+                    titel={`Farbe von ${q.name}`} />
+                  <Inp value={q.name} title={q.name} aria-label="Name der Qualifikation" onChange={(e) => akt.setzeQual(q.id, "name", e.target.value)} style={{ flex: 1 }} />
+                  <Inp value={q.kurz} maxLength={4} aria-label="Kürzel der Qualifikation" onChange={(e) => akt.setzeQual(q.id, "kurz", e.target.value.toUpperCase())} style={{ width: 76 }} />
+                  <Btn size="sm" kind="danger" onClick={() => akt.loescheQual(q.id)} aria-label="Entfernen" title="Entfernen"><Icon n="x" size={14} strokeWidth={2.2} /></Btn>
+                </div>))}
+              <Erklaerkasten style={{ marginTop: 12 }}>
+                Qualifikationen werden in den Dienstarten als Anforderung hinterlegt und in der Prüfung ausgewertet.
+                Eine Kopfzahl ohne Funktionsnachweis ist keine besetzte Schicht.
+              </Erklaerkasten>
+            </div>
+          </Card>
+        </div>
 
         <Regelwerk m={m} akt={akt} />
 
@@ -951,14 +953,14 @@ function Betrieb({ sitz, akt }) {
               erwartet: "", ist: String(e.message) }]); }
             finally { setLaeuftTest(false); } }}>
           {laeuftTest ? "Lädt …" : "Starten"}</Btn>}>Selbsttest</CardHead>
-        <div style={{ padding: 22 }}>
+        <div className="c15-selbsttest-liste" style={{ padding: 22 }}>
           {!tests && <div style={{ fontSize: 13.5, color: C.dimmer, lineHeight: 1.5 }}>
             Prüft Rechenkern, Zugriffstiefe, Kostenfortschreibung, Datenschutz der Betreibersicht und Rechnungserzeugung gegen feste Erwartungswerte. Die Prüfungen werden erst beim Starten geladen — sie gehören nicht ins Gepäck eines Kunden.</div>}
           {tests && (<>
             <div style={{ marginBottom: 16 }}><Pill tone={tests.every((t) => t.ok) ? "ok" : "danger"}>
               {tests.filter((t) => t.ok).length} von {tests.length} bestanden</Pill></div>
             {tests.map((t, i) => (
-              <div key={i} style={{ display: "flex", gap: 13, alignItems: "center", padding: "10px 0", borderBottom: `1px solid ${C.lineSoft}` }}>
+              <div key={i} className="c15-selbsttest-zeile" style={{ display: "flex", gap: 13, alignItems: "center", padding: "10px 0", borderBottom: `1px solid ${C.lineSoft}` }}>
                 <span style={{ width: 23, height: 23, borderRadius: "var(--v4-r-pille)", flexShrink: 0, display: "flex", alignItems: "center",
                   justifyContent: "center", background: t.ok ? C.okLight : C.dangerLight,
                   color: t.ok ? C.ok : C.danger }}>

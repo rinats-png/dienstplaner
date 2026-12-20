@@ -968,7 +968,7 @@ def layout(slug, title, desc, body, hero_dark=False):
 <html lang="de">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=resizes-content">
 <title>{title}</title>
 <meta name="description" content="{desc}">
 <meta name="color-scheme" content="light dark">
@@ -4183,7 +4183,7 @@ def einzeldatei():
 <html lang="de">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=resizes-content">
 <title>CENTRIC — Dienstplanung für rotierende Schichtbetriebe</title>
 <meta name="description" content="{seiten['index.html']['desc']}">
 <meta name="color-scheme" content="light dark">

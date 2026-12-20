@@ -247,9 +247,14 @@ html[data-v4-app] .dicht .st-bento, html[data-v4-app] .dicht .st-aktionen{gap:va
    1. „Mein Plan“: Der Umschalter Liste/Woche/Monat schrumpfte neben der Überschrift und schnitt „Monat“ ab (320 und 390 px).
    2. Telefonblatt: Wischen auf der Abdeckung oder am Blattende rollte die Seite dahinter mit.
    3. Zeitwahl (Monat zurück/vor): 34 px hoch, die 44-px-Regel für grobe Zeiger (v4/app-stil.js) erfasste sie nicht. */
-html[data-v4-app] .m-schale div:has(> .seg):has(> div > h1){flex-wrap:wrap;}
-html[data-v4-app] .m-schale div:has(> .seg) > div:has(> h1){flex:1 1 130px;}
+/* W4-VIS-POLISH (mob-plan): Überschrift und Rubrik stapeln über dem Seg-Umschalter, damit „FREIGEGEBEN · STAND 1“ nicht mit verwaistem „1“ umbricht. */
+html[data-v4-app] .m-schale div:has(> .seg):has(> div > h1){flex-direction:column; align-items:flex-start;}
+html[data-v4-app] .m-schale div:has(> .seg) > div:has(> h1){width:100%;}
 html[data-v4-app] .m-schale div:has(> div > h1) > .seg{flex:0 0 auto;}
+/* W4-VIS-POLISH (mob-blatt-post): gerader Ungelesen-Punkt neben dem Titel statt sichelförmigem borderLeft auf runden Karten. */
+.m-post-titel{display:flex; align-items:center; gap:8px;}
+.m-ungelesen-punkt{width:8px; height:8px; border-radius:var(--v4-r-pille); flex-shrink:0; background:var(--v4-accent, var(--c-accent));}
+.m-ungelesen-punkt.warn{background:var(--v4-warn, var(--c-warn));}
 html[data-v4-app]:has(.m-blattrahmen){overflow:hidden;}
 html[data-v4-app] .m-blatt{overscroll-behavior:contain;}
 @media (pointer: coarse){
