@@ -227,6 +227,11 @@ export const TAGESWUNSCH_ARTEN = Object.freeze(["moechte", "lieber_nicht"]);
 export const TAGESWUNSCH_GRENZE = Object.freeze({ eintraege: 20000, rueckMonate: 3, vorrang: 3 });
 
 const TAG_FORM = /^\d{4}-\d{2}-\d{2}$/;
+const istTag = (s) => {
+  if (typeof s !== "string" || !TAG_FORM.test(s)) return false;
+  const ms = Date.parse(`${s}T00:00:00Z`);
+  return !Number.isNaN(ms) && new Date(ms).toISOString().slice(0, 10) === s;
+};
 /** Lesbare Einträge planbarer Personen (im Schichtdienst, nicht gesperrt, am Tag beschäftigt) im Monat und in den Monaten des Rückblicks;
     null ohne solchen Eintrag im Monat. */
 function tageswunschEintraege(m, tage) {
@@ -239,7 +244,7 @@ function tageswunschEintraege(m, tage) {
   const ab = `${String(Math.floor(n / 12)).padStart(4, "0")}-${String((n % 12) + 1).padStart(2, "0")}-01`;
   const monat = [], vorher = [];
   for (const w of l) {
-    if (!istObjekt(w) || typeof w.datum !== "string" || !TAG_FORM.test(w.datum) || !TAGESWUNSCH_ARTEN.includes(w.art) || w.personId === null || w.personId === undefined) continue;
+    if (!istObjekt(w) || !istTag(w.datum) || !TAGESWUNSCH_ARTEN.includes(w.art) || w.personId === null || w.personId === undefined) continue;
     if (w.datum < ab || w.datum > tL) continue;
     const q = pVon.get(String(w.personId));
     if (!q || !imDienst(q, w.datum)) continue;

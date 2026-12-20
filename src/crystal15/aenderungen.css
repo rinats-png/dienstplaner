@@ -1,0 +1,177 @@
+/* ==========================================================================
+   CRYSTAL 1.5 — Änderungsübersicht (WP-I24, F15)
+   Ausschließlich Tokens (--v4-*, --c15-*): keine Farbliterale, keine Übergänge.
+   Hoher Kontrast in Hell/Dunkel, forced-colors, Druck und schmalen Ansichten.
+   ========================================================================== */
+
+.c15a-karte {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  min-width: 0;
+  color: var(--v4-text);
+}
+
+.c15a-kopf {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px 12px;
+  flex-wrap: wrap;
+}
+
+.c15a-titel {
+  margin: 0;
+  font-size: 16px;
+  font-weight: 600;
+  letter-spacing: -0.01em;
+}
+
+.c15a-status {
+  margin: 0;
+  font-size: 13px;
+  color: var(--v4-dim);
+  overflow-wrap: anywhere;
+}
+
+.c15a-filterleiste {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 10px;
+  border-radius: var(--v4-r-klein);
+  background: var(--v4-flaeche-still);
+  border: 1px solid var(--v4-line-soft);
+}
+
+.c15a-filtergruppe {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  align-items: center;
+}
+
+.c15a-filter-pille.btn {
+  min-height: 36px;
+  padding: 0 12px;
+  border-radius: var(--v4-r-pille);
+  font-size: 12.5px;
+  white-space: nowrap;
+}
+
+.c15a-filter-pille[aria-pressed="true"] {
+  background: var(--v4-accent-light);
+  border-color: var(--v4-accent);
+  color: var(--v4-accent);
+  font-weight: 600;
+}
+
+.c15a-suche {
+  width: 100%;
+  min-width: 0;
+  min-height: 38px;
+  padding: 6px 10px;
+  box-sizing: border-box;
+  border-radius: var(--v4-r-klein);
+  border: 1px solid var(--v4-line-soft);
+  background: var(--v4-flaeche);
+  color: var(--v4-text);
+  font: inherit;
+  font-size: 13.5px;
+}
+
+.c15a-suche:focus-visible {
+  outline: var(--v4-fokus-breite, 2px) solid var(--v4-focus);
+  outline-offset: var(--v4-fokus-abstand, 2px);
+}
+
+.c15a-liste {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.c15a-zeile {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 10px 12px;
+  border-radius: var(--v4-r-klein);
+  background: var(--v4-flaeche-still);
+  border: 1px solid var(--v4-line-soft);
+  overflow-wrap: anywhere;
+  min-width: 0;
+}
+
+.c15a-zeile-kopf {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 8px;
+}
+
+.c15a-diff {
+  font-size: 13.5px;
+  font-variant-numeric: tabular-nums;
+  overflow-wrap: anywhere;
+}
+
+.c15a-pille {
+  display: inline-flex;
+  align-items: center;
+  min-height: 22px;
+  padding: 1px 8px;
+  border-radius: var(--v4-r-pille);
+  font-size: 11.5px;
+  font-weight: 600;
+  border: 1px solid var(--v4-line-soft);
+  white-space: nowrap;
+}
+
+.c15a-pille--neu {
+  background: var(--v4-accent-light);
+  border-color: var(--v4-accent);
+  color: var(--v4-accent);
+}
+
+.c15a-pille--geaendert {
+  background: var(--v4-flaeche);
+  border-color: var(--v4-warn);
+  color: var(--v4-warn);
+}
+
+.c15a-pille--entfernt {
+  background: var(--v4-danger-light);
+  border-color: var(--v4-danger);
+  color: var(--v4-danger);
+}
+
+.c15a-pille--entwurf {
+  background: var(--v4-flaeche);
+  border-color: var(--v4-line-stark);
+  color: var(--v4-dim);
+}
+
+.c15a-meta {
+  margin: 0;
+  font-size: 12.5px;
+  color: var(--v4-dim);
+  overflow-wrap: anywhere;
+}
+
+@media (forced-colors: active) {
+  .c15a-pille,
+  .c15a-zeile,
+  .c15a-filterleiste {
+    border-color: CanvasText;
+  }
+}
+
+@media print {
+  .c15a-filterleiste {
+    display: none;
+  }
+}

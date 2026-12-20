@@ -295,7 +295,10 @@ const ganz = (x, min, max) => typeof x === "number" && Number.isInteger(x) && x 
 
 /** Prüft die Eingaben; null, wenn gültig, sonst der Grund. */
 function eingabeFehler(m, ym, opt) {
-  if (!m || typeof m !== "object" || !Array.isArray(m.personen) || !Array.isArray(m.dienstarten)) return "Betriebsstand unvollständig";
+  if (!m || typeof m !== "object" || Array.isArray(m) || !Array.isArray(m.personen) || !Array.isArray(m.dienstarten)) return "Betriebsstand unvollständig";
+  if (m.personen.some((p) => !p || typeof p !== "object" || Array.isArray(p) || p.id === undefined || p.id === null)) return "Betriebsstand unvollständig";
+  if (m.dienstarten.some((d) => !d || typeof d !== "object" || Array.isArray(d) || d.id === undefined || d.id === null)) return "Betriebsstand unvollständig";
+  if (m.abweichungen !== undefined && (!m.abweichungen || typeof m.abweichungen !== "object" || Array.isArray(m.abweichungen))) return "Betriebsstand unvollständig";
   if (typeof ym !== "string" || !/^\d{4}-\d{2}$/.test(ym)) return "Monat nicht im Format JJJJ-MM";
   const mo = Number(ym.slice(5, 7)), j = Number(ym.slice(0, 4));
   if (mo < 1 || mo > 12 || j < 2000 || j > 2100) return "kein gültiger Kalendermonat";
@@ -1465,7 +1468,7 @@ export function planeVorschlag(m, ym, opt = {}) {
       }
       const tief = [...tiefW].filter(([id]) => !hoch.has(id)).sort((a, b) => (a[1] - b[1]) || (a[0] < b[0] ? -1 : a[0] > b[0] ? 1 : 0)).map(([id]) => id);
       const kandE = [...eigene.values()].filter((e) => vt.nachtIds.has(e.dienstId) && hoch.has(String(e.personId)))
-        .sort((a, b) => (a.datum < b.datum ? -1 : a.datum > b.datum ? 1 : String(a.personId) < String(b.personId) ? -1 : 1));
+        .sort((a, b) => (a.datum < b.datum ? -1 : a.datum > b.datum ? 1 : String(a.personId) < String(b.personId) ? -1 : String(a.personId) > String(b.personId) ? 1 : 0));
       let gefunden = false;
       for (const E of kandE) {
         for (const qid of tief) {
