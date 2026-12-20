@@ -90,7 +90,7 @@ export const TABLET_SMOKE_VIEWPORTS = Object.freeze([
 /** Katalog der Tablet-Abnahmetests TEST T01–T18. */
 export const TABLET_TESTKATALOG = Object.freeze([
   { id: "T01", titel: "Einrichtung", rolle: "leitung", ansicht: "Einrichtung", evidenz: EVIDENZ_STUFE.VIEWPORT, modus: "aktiv" },
-  { id: "T02", titel: "Import 200 MA", rolle: "leitung", ansicht: "Einrichtung", evidenz: EVIDENZ_STUFE.EMULATION, modus: "opt-in", env: "E2E_TABLET_IMPORT_200" },
+  { id: "T02", titel: "Import 200 MA", rolle: "leitung", ansicht: "Personal", evidenz: EVIDENZ_STUFE.EMULATION, modus: "aktiv" },
   { id: "T03", titel: "Dienstmodell 75 MA", rolle: "leitung", ansicht: "Dienstarten", evidenz: EVIDENZ_STUFE.VIEWPORT, modus: "aktiv" },
   { id: "T04", titel: "Autonome Planung", rolle: "leitung", ansicht: "Monatsplan", evidenz: EVIDENZ_STUFE.VIEWPORT, modus: "aktiv" },
   { id: "T05", titel: "Manuell 200 MA", rolle: "leitung", ansicht: "Monatsplan", evidenz: EVIDENZ_STUFE.EMULATION, modus: "opt-in", env: "E2E_TABLET_MANUELL_200" },
@@ -100,7 +100,7 @@ export const TABLET_TESTKATALOG = Object.freeze([
   { id: "T09", titel: "Tausch", rolle: "mitarbeiter", ansicht: "Tauschbörse", evidenz: EVIDENZ_STUFE.VIEWPORT, modus: "aktiv" },
   { id: "T10", titel: "Zeiterfassung/Abschluss/Export", rolle: "leitung", ansicht: "Abrechnungsdaten", evidenz: EVIDENZ_STUFE.VIEWPORT, modus: "aktiv" },
   { id: "T11", titel: "12 Module", rolle: "leitung", ansicht: "Betrieb", evidenz: EVIDENZ_STUFE.VIEWPORT, modus: "aktiv" },
-  { id: "T12", titel: "Betreiber", rolle: "betreiber", ansicht: "Mandanten", evidenz: EVIDENZ_STUFE.EMULATION, modus: "opt-in", env: "E2E_TABLET_BETREIBER" },
+  { id: "T12", titel: "Betreiber", rolle: "betreiber", ansicht: "Mandanten", evidenz: EVIDENZ_STUFE.EMULATION, modus: "aktiv" },
   { id: "T13", titel: "Orientierung", rolle: "leitung", ansicht: "Monatsplan", evidenz: EVIDENZ_STUFE.VIEWPORT, modus: "aktiv" },
   { id: "T14", titel: "Split-Screen", rolle: "leitung", ansicht: "Start", evidenz: EVIDENZ_STUFE.VIEWPORT, modus: "aktiv", echtgeraetNoetig: true },
   { id: "T15", titel: "Offline", rolle: "leitung", ansicht: "Start", evidenz: EVIDENZ_STUFE.EMULATION, modus: "aktiv", echtgeraetNoetig: true },
