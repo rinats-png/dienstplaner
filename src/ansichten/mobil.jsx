@@ -12,7 +12,7 @@ import { klickbar, Rubrik, Schalter, Btn, Inp, Sel, Field, Seg, Pill } from "../
 import { lesbar, NUM } from "../ui/thema.js";
 import { useDialogFokus, useVerwerfSchutz } from "../ui/dialogfokus.js";
 import { VerwerfFrage } from "./fenster.jsx";
-import { DOW, MON, heute, fLang, fKurz, fDatum } from "../lib/datum.js";
+import { DOW, MON, heute, fLang, fKurz, fDatum, zeitpunktText } from "../lib/datum.js";
 import { n1, zweiterZeiten, ohneUhrzeit, zeitText } from "../lib/format.js";
 import { Icon } from "../gestalt/icons.jsx";
 import { feiertag } from "../../server/lib/feiertage.mjs";
@@ -21,6 +21,7 @@ import { EinsatzNachweisKarte } from "../komponenten/einsatz-auswertung.jsx";
 import { SelbstauskunftStatus, blattAbsenden, abweichendVorgabe, zweiterWert, ZweitesPaar } from "./selbstauskunft.jsx";
 import { AufgabeSymbol, GEO_HINWEIS, pauseVorgabe, PauseFeld, pauseZumStempel } from "./stempeluhr.jsx";
 import { KorrekturKarte } from "./korrekturen.jsx";
+import { AenderungenKarte } from "./intelligence/Aenderungsuebersicht.jsx";
 import { Kontoblatt } from "./kontoblatt.jsx";
 import { KontoVerlaufTabelle } from "../komponenten/zeitkonten.jsx";
 import { ZeitnachweisKarte } from "../komponenten/zeitnachweis.jsx";
@@ -203,6 +204,7 @@ export function MHeute({ sitz, akt, setTab, oeffnen, zeige = (z) => setTab(z.tab
         </div>)}
 
       <KorrekturKarte sitz={sitz} akt={akt} />
+      {p && p.rolle === "mitarbeiter" && <AenderungenKarte rolle={p.rolle} />}
       <TelefonWoche m={m} p={p} d0={d0} onPlan={() => setTab("plan")} />
       <TelefonKacheln m={m} p={p} d0={d0} setTab={setTab} zeigeKonto={() => zeige({ tab: "anliegen", konto: true })} />
 
@@ -578,7 +580,7 @@ export function MAnliegen({ sitz, akt, oeffnen, zumKonto, kontoGezeigt }) {
                     {p ? `${p.vorname} ${p.nachname}` : "?"} sucht Tausch{da ? ` · ${zeitText(da)}` : ""}</div>
                 </div>
               </div>
-              {a.text && <div style={{ fontSize: 13, color: C.dimmer, marginTop: 9 }}>„{a.text}"</div>}
+              {a.text && <div style={{ fontSize: 13, color: C.dimmer, marginTop: 9 }}>„{a.text}“</div>}
               {(meinDienst || abwesend) && <div className="hinweisfeld warn" style={{ marginTop: 9 }}>
                 <Icon n="warnung" size={15} />
                 <span>{abwesend ? abwesendHinweis(abwArt(abwesend.art).label)
@@ -787,11 +789,13 @@ export function MobilSchale({ sitz, akt: aktRoh, aufRechner, dialoge, startTab, 
           ? <div style={{ fontSize: 14.5, color: C.dim, padding: "10px 0 24px" }}>
               Hier erscheinen Entscheidungen zu deinen Anträgen und Änderungen an deinen Diensten.</div>
           : angezeigte(meineMitteilungen(m, p.id), 30).map((n) => (
-            <MKarte key={n.id} ton={n.art === "warn" ? "warn" : undefined}
-              style={{ borderLeft: n.gelesen ? undefined : `3px solid ${n.art === "warn" ? C.warn : C.accent}` }}>
-              <div style={{ fontSize: 15.5, fontWeight: n.gelesen ? 500 : 650 }}>{n.titel}</div>
+            <MKarte key={n.id} ton={n.art === "warn" ? "warn" : undefined}>
+              <div className="m-post-titel" style={{ fontSize: 15.5, fontWeight: n.gelesen ? 500 : 650 }}>
+                {!n.gelesen && <><span className={`m-ungelesen-punkt${n.art === "warn" ? " warn" : ""}`} aria-hidden="true" /><span className="nurLeser">Ungelesen: </span></>}
+                <span>{n.titel}</span></div>
               <div style={{ fontSize: 13.5, color: C.dim, marginTop: 5, lineHeight: 1.45 }}>{n.text}</div>
-              <div style={{ fontSize: 11.5, color: C.dimmer, marginTop: 8, ...NUM }}>{n.zeit}</div>
+              <div style={{ fontSize: 11.5, color: C.dimmer, marginTop: 8, ...NUM }}>
+                {/^\d{4}-\d{2}-\d{2}T/.test(n.zeit || "") ? `${zeitpunktText(n.zeit)} Uhr` : n.zeit}</div>
               <ZustellStatus id={n.id} />
               {(mitteilungsSprung(sitz, n) || {}).mobilTab && (
                 <Btn size="sm" kind="quiet" aria-label={`Ansehen: ${n.titel}`} onClick={() => {
@@ -1152,7 +1156,8 @@ export function MobilSchale({ sitz, akt: aktRoh, aufRechner, dialoge, startTab, 
               <div style={{ display: "flex", gap: 10, marginTop: 12 }}>
                 {[["mail", "E-Mail", w.mail], ["push", "Gerät", w.push]].map(([weg, label, an]) => (
                   <button key={weg} aria-pressed={!!an} onClick={() => akt.setzeZustellung(p.id, id, weg, !an)}
-                    style={{ flex: 1, padding: "10px 12px", borderRadius: "var(--v4-r-mittel)", minHeight: 44,
+                    style={{ flex: 1, display: "inline-flex", alignItems: "center", justifyContent: "center", gap: 6,
+                      padding: "10px 12px", borderRadius: "var(--v4-r-mittel)", minHeight: 44,
                       border: `1px solid ${an ? C.accent : C.line}`, cursor: "pointer",
                       background: an ? C.accentLight : "transparent", color: an ? C.accent : C.dim,
                       fontFamily: "inherit", fontSize: 13.5, fontWeight: 600 }}>
@@ -1206,7 +1211,7 @@ export function MobilSchale({ sitz, akt: aktRoh, aufRechner, dialoge, startTab, 
               <div style={{ fontSize: 16.5, fontWeight: 650 }}>{x.titel}</div>
               <div style={{ fontSize: 14, color: C.dim, marginTop: 7, lineHeight: 1.55, whiteSpace: "pre-wrap" }}>
                 {x.text}</div>
-              <div style={{ fontSize: 11.5, color: C.dimmer, marginTop: 10, ...NUM }}>{x.von} · {x.zeit}</div>
+              <div style={{ fontSize: 11.5, color: C.dimmer, marginTop: 10, ...NUM }}>{[x.von, x.zeit].filter(Boolean).join(" · ")}</div>
             </MKarte>))}
       </MBlatt>
 
@@ -1295,7 +1300,7 @@ export function MWuensche({ sitz, akt }) {
 
   return (<>
     <div style={{ fontSize: 13.5, color: C.dim, marginBottom: 16, lineHeight: 1.5 }}>
-      Tippen wechselt zwischen „würde gern", „lieber nicht" und leer. Kein Antrag — nur ein Hinweis
+      Tippen wechselt zwischen „würde gern“, „lieber nicht“ und leer. Kein Antrag — nur ein Hinweis
       an die Planung.
     </div>
     <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", marginBottom: 14 }}>
