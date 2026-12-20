@@ -227,6 +227,92 @@ describe("Kontrollgang-Lücken (W5 b, standardmäßig aus)", () => {
   it("nur Kontrollgänge dieses Objekts und Tages zählen", () => {
     expect(kontrollgangLuecken(KG, { objektId: "o2", datum: DATUM, intervallMinuten: 10 })).toEqual([]);
   });
+  it("FB3-05: Nachtdienst über Mitternacht rechnet chronologisch mit Datum (inkl. Jahreswechsel)", () => {
+    const nacht = K([
+      EINTRAG({ id: "v0", art: "kontrollgang", datum: "2026-11-02", uhrzeit: "01:00" }), // Vornacht: vor 22:00, nicht zählen
+      EINTRAG({ id: "n1", art: "kontrollgang", datum: "2026-11-02", uhrzeit: "23:00" }),
+      EINTRAG({ id: "n2", art: "kontrollgang", datum: "2026-11-03", uhrzeit: "01:00" }),
+      EINTRAG({ id: "n3", art: "kontrollgang", datum: "2026-11-03", uhrzeit: "04:00" }),
+      EINTRAG({ id: "f1", art: "kontrollgang", datum: "2026-11-03", uhrzeit: "07:00" }), // nach 06:00, nicht zählen
+    ]);
+    expect(kontrollgangLuecken(nacht, { objektId: "o1", datum: "2026-11-02", intervallMinuten: 60, von: "22:00", bis: "06:00" })).toEqual([
+      { von: "23:00", bis: "01:00", minuten: 120 },
+      { von: "01:00", bis: "04:00", minuten: 180 },
+      { von: "04:00", bis: "06:00", minuten: 120 },
+    ]);
+    expect(kontrollgangLuecken({}, { objektId: "o1", datum: "2026-12-31", intervallMinuten: 60, von: "22:00", bis: "06:00" })).toEqual([
+      { von: "22:00", bis: "06:00", minuten: 480 },
+    ]);
+    expect(kontrollgangLuecken({}, { objektId: "o1", datum: "2026-11-02", intervallMinuten: 60, von: "22:00", bis: "00:00" })).toEqual([
+      { von: "22:00", bis: "00:00", minuten: 120 },
+    ]);
+    expect(kontrollgangLuecken({}, { objektId: "o1", datum: "2026-11-02", intervallMinuten: 60, von: "06:00", bis: "06:00" })).toEqual([
+      { von: "06:00", bis: "06:00", minuten: 1440 },
+    ]);
+  });
+  it("FB3-05: Einträge vor/nach einer Tagesdienstzeit erzeugen keine falschen oder negativen Lücken", () => {
+    const gemischt = K([
+      EINTRAG({ id: "frueh", art: "kontrollgang", uhrzeit: "05:00" }),
+      EINTRAG({ id: "m1", art: "kontrollgang", uhrzeit: "10:00" }),
+      EINTRAG({ id: "m2", art: "kontrollgang", uhrzeit: "08:00" }),
+      EINTRAG({ id: "spaet", art: "kontrollgang", uhrzeit: "15:00" }),
+    ]);
+    expect(kontrollgangLuecken(gemischt, { objektId: "o1", datum: DATUM, intervallMinuten: 60, von: "06:00", bis: "14:00" })).toEqual([
+      { von: "06:00", bis: "08:00", minuten: 120 },
+      { von: "08:00", bis: "10:00", minuten: 120 },
+      { von: "10:00", bis: "14:00", minuten: 240 },
+    ]);
+  });
+  it("FB3-05: Einträge am gleichen Tag ohne Dienstzeit werden chronologisch sortiert (keine negativen Lücken)", () => {
+    const unsortiert = K([
+      EINTRAG({ id: "u1", art: "kontrollgang", uhrzeit: "23:30" }),
+      EINTRAG({ id: "u2", art: "kontrollgang", uhrzeit: "00:15" }),
+      EINTRAG({ id: "u3", art: "kontrollgang", uhrzeit: "01:00" }),
+    ]);
+    expect(kontrollgangLuecken(unsortiert, { objektId: "o1", datum: DATUM, intervallMinuten: 60 })).toEqual([
+      { von: "01:00", bis: "23:30", minuten: 1350 },
+    ]);
+  });
+  it("FB3-05: Sommer-/Winterzeit in Europe/Berlin (Frühjahr 23 h, Herbst 25 h)", () => {
+    const fruehjahr = K([
+      EINTRAG({ id: "f1", art: "kontrollgang", datum: "2026-03-29", uhrzeit: "01:45" }),
+      EINTRAG({ id: "f2", art: "kontrollgang", datum: "2026-03-29", uhrzeit: "03:15" }),
+    ]);
+    expect(kontrollgangLuecken(fruehjahr, { objektId: "o1", datum: "2026-03-29", intervallMinuten: 60 })).toEqual([]);
+    const fruehjahrLuecke = K([
+      EINTRAG({ id: "f1", art: "kontrollgang", datum: "2026-03-29", uhrzeit: "01:30" }),
+      EINTRAG({ id: "f2", art: "kontrollgang", datum: "2026-03-29", uhrzeit: "03:45" }),
+    ]);
+    expect(kontrollgangLuecken(fruehjahrLuecke, { objektId: "o1", datum: "2026-03-29", intervallMinuten: 60 })).toEqual([
+      { von: "01:30", bis: "03:45", minuten: 75 },
+    ]);
+    expect(kontrollgangLuecken({}, { objektId: "o1", datum: "2026-03-28", intervallMinuten: 60, von: "22:00", bis: "06:00" })).toEqual([
+      { von: "22:00", bis: "06:00", minuten: 420 },
+    ]);
+    const herbst = K([
+      EINTRAG({ id: "h1", art: "kontrollgang", datum: "2026-10-25", uhrzeit: "01:45" }),
+      EINTRAG({ id: "h2", art: "kontrollgang", datum: "2026-10-25", uhrzeit: "03:15" }),
+    ]);
+    expect(kontrollgangLuecken(herbst, { objektId: "o1", datum: "2026-10-25", intervallMinuten: 120 })).toEqual([
+      { von: "01:45", bis: "03:15", minuten: 150 },
+    ]);
+    expect(kontrollgangLuecken({}, { objektId: "o1", datum: "2026-10-24", intervallMinuten: 60, von: "22:00", bis: "06:00" })).toEqual([
+      { von: "22:00", bis: "06:00", minuten: 540 },
+    ]);
+  });
+  it("FB3-05: ungültiges Datum liefert keine Lücken; unmögliches Frühjahrslücken-Fenster ebenfalls nicht", () => {
+    expect(kontrollgangLuecken({}, { objektId: "o1", datum: "2026-02-30", intervallMinuten: 60, von: "06:00", bis: "14:00" })).toEqual([]);
+    expect(kontrollgangLuecken({}, { objektId: "o1", datum: "2026-03-29", intervallMinuten: 10, von: "02:30", bis: "03:00" })).toEqual([]);
+  });
+  it("FB3-05: alle Lücken haben positive Minuten (nie negativ), auch bei leerem oder fremdem Bestand", () => {
+    const k = K([
+      EINTRAG({ id: "s1", art: "kontrollgang", datum: "2026-03-29", uhrzeit: "02:30" }),
+      EINTRAG({ id: "s2", art: "kontrollgang", datum: "2026-03-29", uhrzeit: "03:15" }),
+    ]);
+    const res = kontrollgangLuecken(k, { objektId: "o1", datum: "2026-03-29", intervallMinuten: 1 });
+    expect(res.every((l) => l.minuten > 0)).toBe(true);
+    expect(res).toEqual([{ von: "03:15", bis: "02:30", minuten: 15 }]);
+  });
 });
 
 describe("Darstellung (Ansicht, 360 px tauglich)", () => {

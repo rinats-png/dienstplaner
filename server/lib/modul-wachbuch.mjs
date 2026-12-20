@@ -24,6 +24,7 @@
    ========================================================================== */
 
 import { postenIdsVon } from "./modul-posten.mjs";
+import { BETRIEBSZONE, zeitpunktAusWanduhrErgebnis } from "./betriebszeit.mjs";
 
 const istObjekt = (x) => !!x && typeof x === "object" && !Array.isArray(x);
 const TAG = /^\d{4}-\d{2}-\d{2}$/;
@@ -125,6 +126,12 @@ export const WACHBUCH_BEGRUENDUNG = Object.freeze({ min: 20, max: 500 });
 /** Wer nach Ablauf der Frist nachtragen darf (Serverrolle; nicht die Altrolle Kundenrolle). */
 export const WACHBUCH_NACHTRAG_SPAET_ROLLEN = Object.freeze(["leitung"]);
 const tagMinus = (tag, n) => new Date(new Date(`${tag}T12:00:00Z`).getTime() - n * 86400000).toISOString().slice(0, 10);
+const tagPlus = (tag, n) => tagMinus(tag, -n);
+const zeitpunktMinuten = (tag, uhrzeit) => {
+  const m = minuten(uhrzeit);
+  const z = zeitpunktAusWanduhrErgebnis(tag, m, BETRIEBSZONE);
+  return z.ok ? Math.round(z.ms / 60000) : Math.floor(Date.parse(`${tag}T00:00:00Z`) / 60000) + m;
+};
 /** Liegt ein Tag innerhalb der Nachtragsfrist (bis einschließlich WACHBUCH_NACHTRAG_FRIST_TAGE nach dem Tag)? */
 export const wachbuchInFrist = (datum, heute) => typeof datum === "string" && typeof heute === "string" && datum <= heute
   && datum >= tagMinus(heute, WACHBUCH_NACHTRAG_FRIST_TAGE);
@@ -287,24 +294,38 @@ export function wachbuchAusgabe(w, o) {
 /**
  * Kontrollgang-Lücken (W5 b). Ohne Intervall (0 oder fehlend) keine Meldung.
  * Lücken zwischen aufeinanderfolgenden Kontrollgängen des Tages und, mit
- * `von`/`bis` (Dienstzeit), am Anfang und Ende. Jede Lücke über dem Intervall.
+ * `von`/`bis` (Dienstzeit), am Anfang und Ende. Bei Nachtdiensten (`bis <= von`)
+ * reicht das Fenster bis `bis` am Folgetag; Sortierung und Abstände rechnen in
+ * echten Minuten der Betriebszone (Europe/Berlin, inkl. Sommer-/Winterzeit).
+ * Jede Lücke über dem Intervall.
  * @param {any} w Form { "Kennung|Tag": Eintrag }
  * @param {{ objektId: string, datum: string, intervallMinuten?: number | null, von?: string | null, bis?: string | null }} o
  * @returns {{ von: string, bis: string, minuten: number }[]}
  */
 export function kontrollgangLuecken(w, { objektId, datum, intervallMinuten, von = null, bis = null }) {
-  if (!Number.isInteger(intervallMinuten) || intervallMinuten <= 0) return [];
-  const zeiten = wachbuchListe(w)
-    .filter((x) => x.objektId === objektId && x.datum === datum && x.art === "kontrollgang" && ZEIT.test(x.uhrzeit))
-    .map((x) => x.uhrzeit).sort();
+  if (!Number.isInteger(intervallMinuten) || intervallMinuten <= 0 || !echterTag(datum)) return [];
+  const vonOk = typeof von === "string" && ZEIT.test(von);
+  const bisOk = typeof bis === "string" && ZEIT.test(bis);
+  const uebernacht = vonOk && bisOk && minuten(bis) <= minuten(von);
+  const folgetag = uebernacht ? tagPlus(datum, 1) : null;
+  const start = vonOk ? { datum, uhrzeit: von, min: zeitpunktMinuten(datum, von) } : null;
+  const endeDatum = folgetag || datum;
+  const ende = bisOk ? { datum: endeDatum, uhrzeit: bis, min: zeitpunktMinuten(endeDatum, bis) } : null;
+  if (start && ende && ende.min < start.min) return [];
+  const ereignisse = wachbuchListe(w)
+    .filter((x) => x.objektId === objektId && x.art === "kontrollgang" && typeof x.uhrzeit === "string" && ZEIT.test(x.uhrzeit)
+      && (x.datum === datum || (folgetag !== null && x.datum === folgetag)))
+    .map((x) => ({ datum: x.datum, uhrzeit: x.uhrzeit, min: zeitpunktMinuten(x.datum, x.uhrzeit) }))
+    .filter((x) => (!start || x.min >= start.min) && (!ende || x.min <= ende.min));
   const punkte = [];
-  if (von && ZEIT.test(von)) punkte.push(von);
-  punkte.push(...zeiten);
-  if (bis && ZEIT.test(bis)) punkte.push(bis);
+  if (start) punkte.push(start);
+  punkte.push(...ereignisse);
+  if (ende) punkte.push(ende);
+  punkte.sort((a, b) => a.min - b.min || (a.datum < b.datum ? -1 : a.datum > b.datum ? 1 : a.uhrzeit < b.uhrzeit ? -1 : a.uhrzeit > b.uhrzeit ? 1 : 0));
   const luecken = [];
   for (let i = 1; i < punkte.length; i++) {
-    const d = minuten(punkte[i]) - minuten(punkte[i - 1]);
-    if (d > intervallMinuten) luecken.push({ von: punkte[i - 1], bis: punkte[i], minuten: d });
+    const d = punkte[i].min - punkte[i - 1].min;
+    if (d > intervallMinuten) luecken.push({ von: punkte[i - 1].uhrzeit, bis: punkte[i].uhrzeit, minuten: d });
   }
   return luecken;
 }
