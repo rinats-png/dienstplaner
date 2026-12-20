@@ -17,6 +17,7 @@ Diese Datei wird durch `pruefungen/endgeraete-speicher.test.js` geprüft: Jeder 
 | `centric.thema` | `localStorage` | `src/v4/thema.js` | gewählte Darstellung (hell/dunkel/System) | Wert der Auswahl | nein | unbefristet, nur lokal; nicht beim Abmelden geleert |
 | `centric.glas` | `localStorage` | `src/v4/thema.js` | gewählte Glasintensität (dezent/standard/intensiv) | Wert der Auswahl | nein | unbefristet, nur lokal; nicht beim Abmelden geleert |
 | `centric.seitenleiste` | `localStorage` | `src/app/leistenzustand.js` | Seitenleiste dieses Geräts eingeklappt (Darstellung ab 1025 px Breite) | `"zu"`; bei ausgeklappter Leiste kein Eintrag | nein (Einstellung der Darstellung, keine Personenkennung, kein Recht; keine Einstellung beim Server) | unbefristet, nur lokal; nicht beim Abmelden geleert |
+| `centric.tablet.nav` | `sessionStorage` | `src/tablet/useGeraeteklasse.js` (Vorgabeschlüssel aus `src/tablet/TabletNavigation.jsx`) | UI-/Layoutzustand der Tablet-Navigation (z. B. ausgeklappte Beschriftungen, Schublade) über Orientierungs-, Split-Screen- und Tastaturwechsel hinweg | JSON-Objekt mit booleschen Flags (`beschriftungenOffen`, `schubladeOffen`), kein Inhalt mit Personenbezug | nein (Geräte-/Layoutpräferenz) | `sessionStorage`: bis der Reiter schließt |
 | `centric-stempel` | IndexedDB (Datenbank, Objektspeicher `ereignisse`) | `src/stempelpuffer.js` | Gerätepuffer für Stempelereignisse (offline/Wiederholung) | je Ereignis: `id`, `art` (start/ende), `datum`, `inhaber` (Personenkennung), `reihe`, `erfasstAm`, `offline`, `pause`, **`koord` {lat, lon, accuracy} als Rohkoordinate nur wenn die Geo-Prüfung des Betriebs an ist**, `positionGrund` (Code), `zustand`, `versuche`, `fehler`, `quittung` | ja (Arbeitszeit, ggf. Standort) | siehe Abschnitt Stempelpuffer |
 | `centric:stempelpuffer:` | `localStorage`, Präfix, je Ereignis ein Feld `centric:stempelpuffer:<id>` | `src/stempelpuffer.js` | Rückfall, wenn IndexedDB nicht geht; gleicher Inhalt wie oben | wie `centric-stempel` | ja | wie `centric-stempel` |
 | `centric:stempelpuffer-probe` | `localStorage` | `src/stempelpuffer.js` | Schreibprobe, ob `localStorage` nutzbar ist | `"1"`, sofort wieder entfernt | nein | Sekundenbruchteile |
@@ -34,6 +35,7 @@ Diese Datei wird durch `pruefungen/endgeraete-speicher.test.js` geprüft: Jeder 
 - `src/stempelpuffer.js`
 - `src/v4/thema.js`
 - `src/app/leistenzustand.js` (nur `centric.seitenleiste`, Darstellung der Seitenleiste)
+- `src/tablet/useGeraeteklasse.js` (nur `sessionStorage`, Vorgabeschlüssel `centric.tablet.nav` aus `src/tablet/TabletNavigation.jsx`, Geräte-/Layoutpräferenz ohne Personenbezug)
 - `src/lib/konto-api.js` (nur `centric:token` in `sessionStorage`, nach der Konto-Anmeldung)
 - `public/sw.js`
 - `server/funktionen/anmeldung.mjs` (nur Cookie)
