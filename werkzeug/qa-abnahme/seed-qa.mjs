@@ -1021,8 +1021,14 @@ export function baueSicherheit99Mandant({ stichtag = QA_STICHTAG_STANDARD, rnd =
     branchenmodule: {
       ...(m.einstellungen.branchenmodule || {}),
       posten: { an: true },
-      wachbuch: { an: true },
-      objektbericht: { an: true },
+      wachbuch: {
+        an: true,
+        mitbestimmung: { grundlage: "Synthetische QA-Betriebsvereinbarung Sicherheit 2026-10", bestaetigtAm: "2026-10-01T08:00:00.000Z", bestaetigtVon: "s-p001" },
+      },
+      objektbericht: {
+        an: true,
+        mitbestimmung: { grundlage: "Synthetische QA-Betriebsvereinbarung Sicherheit 2026-10", bestaetigtAm: "2026-10-01T08:00:00.000Z", bestaetigtVon: "s-p001" },
+      },
     },
   };
   const s34aId = "q-s34a";
