@@ -176,7 +176,7 @@ export function personTag(m, p, d) {
       : { dienstId: abw ? null : basis, plan, abweichung: ab !== undefined ? ab : null, abwesenheit: abw,
         quelle: ab !== undefined ? "abweichung" : "plan" };
   }
-  if (!jeTag.has(d) && jeTag.size >= 64) {
+  if (!jeTag.has(d) && jeTag.size >= 512) {
     const aeltester = jeTag.keys().next().value;
     if (aeltester !== undefined) jeTag.delete(aeltester);
   }

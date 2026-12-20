@@ -391,14 +391,29 @@ export function planbefundAufwandMonat(m, ym) {
  * @returns {null | "aufwand" | { tag: string, regel: string, text: string }}
  */
 export function planbefundeNeu(vorher, p, d, da, leisten, stand, merk) {
-  const neu = stand || { ...vorher, abweichungen: { ...vorher.abweichungen, [`${p.id}|${d}`]: da.id } };
-  const nachtAm = (st, t) => { const id = personTag(st, p, t).dienstId; return istNachtdienst(st, id ? st.dienstarten.find((y) => y.id === id) : null); };
+  const daById = memo(vorher, "pfDaById", () => new Map((Array.isArray(vorher.dienstarten) ? vorher.dienstarten : []).map((y) => [y.id, y])));
+  const hatPosten = memo(vorher, "pfHatPosten", () => Array.isArray(vorher.dienstarten) && vorher.dienstarten.some((y) => y && y.posten));
+  /* Ohne Posten und ohne explizites `stand` muss `vorher.abweichungen` NIEMALS kopiert werden:
+     sonntagsfreiBefund und ersatzruheBefunde lesen ausschließlich die übergebene Prädikatfunktion `aN`. */
+  const ohneKopie = !stand && !hatPosten;
+  const neu = ohneKopie ? vorher : (stand || { ...vorher, abweichungen: { ...vorher.abweichungen, [`${p.id}|${d}`]: da.id } });
+  const nachtAmVorher = (t) => { const id = personTag(vorher, p, t).dienstId; return istNachtdienst(vorher, id ? daById.get(id) || null : null); };
   const mNeu = merk && merk.neu ? merk.neu : null;
   /* Alle Tage außer d aus dem Stand davor (dessen Zwischenspeicher, z. B. die Postenbesetzung, gilt; sonst rechnete jeder Kandidat sie
      für jeden Tag neu). */
-  const aV = merk && merk.arbeitVorher ? merk.arbeitVorher : sonntagsArbeit(vorher, p), aNd = sonntagsArbeit(neu, p)(d);
+  const aV = merk && merk.arbeitVorher ? merk.arbeitVorher : sonntagsArbeit(vorher, p);
+  let aNd, nachtNeu;
+  if (ohneKopie) {
+    const tV = personTag(vorher, p, d);
+    const aktivD = tV.quelle !== "extern" && tV.quelle !== "entwurf" && !tV.abwesenheit;
+    aNd = aktivD && !!da && da.form !== "ruf";
+    nachtNeu = aktivD && istNachtdienst(vorher, da) && !nachtAmVorher(d);
+  } else {
+    const idNeu = personTag(neu, p, d).dienstId;
+    aNd = sonntagsArbeit(neu, p)(d);
+    nachtNeu = istNachtdienst(neu, idNeu ? daById.get(idNeu) || null : null) && !nachtAmVorher(d);
+  }
   const aN = (t) => (t === d ? aNd : aV(t));
-  const nachtNeu = nachtAm(neu, d) && !nachtAm(vorher, d);
   const arbeitNeu = aNd && !aV(d);
   const sonntag = arbeitNeu && dow(d) === 6;
   /* Nicht bewertbar: nie bestanden. */
@@ -417,7 +432,7 @@ export function planbefundeNeu(vorher, p, d, da, leisten, stand, merk) {
     let lauf = 1, voll = false;
     for (const s of [-1, 1]) {
       let i = 1;
-      for (; i <= max + 1 && nachtAm(vorher, addDays(d, s * i)); i++) lauf++;
+      for (; i <= max + 1 && nachtAmVorher(addDays(d, s * i)); i++) lauf++;
       if (i > max + 1) voll = true;
     }
     if (lauf > max)
