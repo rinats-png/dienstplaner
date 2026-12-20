@@ -31,17 +31,21 @@
    server/funktionen/ automatisch und prüft exakte Pfade vor dem Präfix „/api/*“).
    ========================================================================== */
 
-import { createHash, randomBytes } from "node:crypto";
+import { createHash, randomBytes, timingSafeEqual } from "node:crypto";
 import { getStore } from "../lib/ablage.mjs";
 import { arbeitssitzungLesen } from "../lib/arbeitssitzung.mjs";
 import { bestandLesenStreng, bestandSchreiben, unterRaumsperre } from "../lib/bestand.mjs";
 import { sitzungsRaumTor } from "../lib/loeschbuch.mjs";
+import { erstleitungMarkeLesen } from "../lib/erstleitung.mjs";
+import { LOESCHWIRKUNG_FREIGEGEBEN } from "../lib/regelregister.mjs";
 import { eigenerMandant, darf, wirksameRolle } from "../lib/rechte.mjs";
 import { herkunftErlaubt } from "../lib/schutz.mjs";
 import { zuTief, zuTiefRumpf } from "../lib/rumpftiefe.mjs";
 import { qaBetreiberRaum } from "../lib/qa-raum.mjs";
 import {
   AKTUELLE_PREISVERSION,
+  TARIF_RANG,
+  passenderTarif,
   preisversion,
   preisversionImMonat,
   tarifImMonat,
@@ -719,9 +723,11 @@ export function preisAuswirkungBerechnen(vorgang, mandant, ms = jetztMs()) {
     status: p.status ?? "aktiv",
     ...((p.eintritt === "" || p.eintritt === null) && !p.eintrittUngueltig ? { eintritt: undefined } : {}),
   }));
+  const aktiveEntwurfPersonen = entwurfPersonen.filter((p) => personAktivAm(p, personenStichtag));
+  const nichtAktiveEntwurfCount = entwurfPersonen.length - aktiveEntwurfPersonen.length;
   const mNachher = {
     ...m,
-    personen: [...(Array.isArray(m.personen) ? m.personen : []), ...entwurfPersonen],
+    personen: [...(Array.isArray(m.personen) ? m.personen : []), ...aktiveEntwurfPersonen],
   };
 
   const planerEingabeVorher = planerEingabenFuerTarif(m, tarifObj, personenStichtag);
@@ -731,15 +737,22 @@ export function preisAuswirkungBerechnen(vorgang, mandant, ms = jetztMs()) {
   const planerNeu = Math.max(0, planerNachher - planerVorher);
 
   const maVorher = bestehende.length;
-  const maNeu = aktiveEntwurf.length;
+  const maNeu = aktiveEntwurfPersonen.length;
   const maNachher = maVorher + maNeu;
 
   const bestehendeStandorte = Array.isArray(m.standorte) && m.standorte.length ? m.standorte : [{ id: "s1", name: "Hauptsitz" }];
   const einheiten = Array.isArray(m.einheiten) ? m.einheiten : [];
   const standortZaehlerVorher = new Map(bestehendeStandorte.map((s) => [s.id, 0]));
   const standortZaehlerNachher = new Map(bestehendeStandorte.map((s) => [normWert(s.name || s.id), 0]));
+  const standortKeyNachAlias = new Map();
+  for (const s of bestehendeStandorte) {
+    const k = normWert(s.name || s.id);
+    if (s.name) standortKeyNachAlias.set(normWert(s.name), k);
+    if (s.id) standortKeyNachAlias.set(normWert(s.id), k);
+  }
   const hauptId = bestehendeStandorte[0].id;
-  const hauptKey = normWert(bestehendeStandorte[0].name || hauptId);
+  const hauptName = bestehendeStandorte[0].name || hauptId;
+  const hauptKey = normWert(hauptName);
   const einheitZuStandort = new Map(einheiten.filter(Boolean).map((e) => [e.id, e.standortId || hauptId]));
   for (const p of bestehende) {
     const eid = p.einheitId || (Array.isArray(p.zugehoerigkeit) && p.zugehoerigkeit[0] && p.zugehoerigkeit[0].einheitId);
@@ -749,11 +762,35 @@ export function preisAuswirkungBerechnen(vorgang, mandant, ms = jetztMs()) {
     const k = normWert(stObj.name || stObj.id);
     standortZaehlerNachher.set(k, (standortZaehlerNachher.get(k) || 0) + 1);
   }
-  for (const p of aktiveEntwurf) {
+  let ohneStandortAnzahl = 0;
+  let unbekannteStandortAnzahl = 0;
+  const unbekannteStandorte = new Set();
+  for (const p of aktiveEntwurfPersonen) {
     const st = normWert(p.standort);
-    const ziel = st || hauptKey;
-    standortZaehlerNachher.set(ziel, (standortZaehlerNachher.get(ziel) || 0) + 1);
+    if (!st) {
+      ohneStandortAnzahl += 1;
+      standortZaehlerNachher.set(hauptKey, (standortZaehlerNachher.get(hauptKey) || 0) + 1);
+    } else if (standortKeyNachAlias.has(st)) {
+      const zielKey = standortKeyNachAlias.get(st);
+      standortZaehlerNachher.set(zielKey, (standortZaehlerNachher.get(zielKey) || 0) + 1);
+    } else {
+      unbekannteStandortAnzahl += 1;
+      unbekannteStandorte.add(textBereinigen(p.standort, 60));
+      standortZaehlerNachher.set(st, (standortZaehlerNachher.get(st) || 0) + 1);
+    }
   }
+  const zuordnungsTeile = [];
+  if (ohneStandortAnzahl > 0) {
+    zuordnungsTeile.push(
+      `${ohneStandortAnzahl} aktive Entwurfsperson(en) ohne Standortangabe wurden dem Hauptsitz („${hauptName}“) zugeordnet — bitte Zuordnung vor der Übernahme prüfen.`
+    );
+  }
+  if (unbekannteStandortAnzahl > 0) {
+    zuordnungsTeile.push(
+      `${unbekannteStandortAnzahl} aktive Entwurfsperson(en) verweisen auf noch nicht angelegte Standorte (${[...unbekannteStandorte].join(", ")}) — bitte Zuordnung vor der Übernahme prüfen.`
+    );
+  }
+  const zuordnungsHinweis = zuordnungsTeile.length ? zuordnungsTeile.join(" ") : null;
   const standortPersonenVorher = [...standortZaehlerVorher.values()].sort((a, b) => b - a);
   if (!standortPersonenVorher.length) standortPersonenVorher.push(0);
   const standortPersonenNachher = [...standortZaehlerNachher.values()].sort((a, b) => b - a);
@@ -789,21 +826,37 @@ export function preisAuswirkungBerechnen(vorgang, mandant, ms = jetztMs()) {
     ...rabatte,
   });
 
+  const passend = passenderTarif(versionId, {
+    standortPersonen: standortPersonenNachher,
+    planer: planerEingabeNachher.planer,
+    betriebsleiter: planerEingabeNachher.betriebsleiter,
+  });
   const schwellenHinweise = [];
   let tarifEmpfehlung = tarifAktuell;
-  if (maVorher <= 100 && maNachher > 100) {
+  const rangAktuell = TARIF_RANG.indexOf(tarifAktuell);
+  const rangPassend = TARIF_RANG.indexOf(passend.tarif);
+  const basisMaxMA = tarifVon(v, "basis")?.maxMitarbeiter;
+  const proMaxMA = tarifVon(v, "pro")?.maxMitarbeiter;
+  const entMaxMA = tarifVon(v, "enterprise")?.maxMitarbeiter;
+  if (passend.tarif === "individuell") {
+    tarifEmpfehlung = "individuell";
+    const schwelle = typeof entMaxMA === "number" && maNachher > entMaxMA ? entMaxMA : "individuell";
     schwellenHinweise.push({
-      schwelle: 100,
-      text: `Mitarbeiterschwelle 100 überschritten (${maVorher} → ${maNachher} MA): Tarif Business empfohlen.`,
+      schwelle,
+      text: `Grenze für Standardtarife überschritten (${maVorher} → ${maNachher} aktive MA, ${standortPersonenNachher.length} Standorte): individuelles Angebot erforderlich.`,
     });
-    if (tarifAktuell === "basis") tarifEmpfehlung = "pro";
-  }
-  if (maVorher <= 500 && maNachher > 500) {
+  } else if (rangPassend > rangAktuell) {
+    tarifEmpfehlung = passend.tarif;
+    const empfTarifObj = tarifVon(v, tarifEmpfehlung);
+    const schwelle = passend.tarif === "pro" && typeof basisMaxMA === "number"
+      ? basisMaxMA
+      : passend.tarif === "enterprise" && typeof proMaxMA === "number"
+        ? proMaxMA
+        : "tarifwechsel";
     schwellenHinweise.push({
-      schwelle: 500,
-      text: `Mitarbeiterschwelle 500 überschritten (${maVorher} → ${maNachher} MA): Tarif Enterprise / individuelles Angebot empfohlen.`,
+      schwelle,
+      text: `Tarifgrenze von ${tarifObj ? tarifObj.name : tarifAktuell} überschritten (${maVorher} → ${maNachher} aktive MA, ${standortPersonenNachher.length} Standorte): Tarif ${empfTarifObj ? empfTarifObj.name : tarifEmpfehlung} empfohlen.`,
     });
-    tarifEmpfehlung = "enterprise";
   }
   const zusatzPlanerVorher = vorher.posten.find((p) => p.art === "planer")?.menge || 0;
   const zusatzPlanerNachher = nachher.posten.find((p) => p.art === "planer")?.menge || 0;
@@ -814,7 +867,7 @@ export function preisAuswirkungBerechnen(vorgang, mandant, ms = jetztMs()) {
       text: `${diff} zusätzliche(r) Planer-Sitz(e) à ${v.zusatzPlaner} €/Monat.`,
     });
   }
-  if (nachher.individuellesAngebot) {
+  if (nachher.individuellesAngebot && !schwellenHinweise.some((h) => h.text.includes("individuell"))) {
     const teile = [`Planer ≥ ${v.individuellAb.planer}`];
     if (v.individuellAb.standorte !== undefined) teile.push(`Standorte ≥ ${v.individuellAb.standorte}`);
     else if (v.individuellAb.zuschlagspflichtigeStandorte !== undefined) teile.push(`Zusatzstandorte ≥ ${v.individuellAb.zuschlagspflichtigeStandorte}`);
@@ -824,9 +877,22 @@ export function preisAuswirkungBerechnen(vorgang, mandant, ms = jetztMs()) {
       text: `Grenze für individuelles Angebot erreicht (${teile.join(" oder ")}).`,
     });
   }
+  if (nichtAktiveEntwurfCount > 0) {
+    schwellenHinweise.push({
+      schwelle: "zukunft_eintritt",
+      text: `${nichtAktiveEntwurfCount} Entwurfsperson(en) sind zum Stichtag ${personenStichtag} noch nicht aktiv (z. B. künftiger Eintritt) und werden erst ab Eintritt gezählt.`,
+    });
+  }
+  if (zuordnungsHinweis) {
+    schwellenHinweise.push({
+      schwelle: "standortzuordnung",
+      text: zuordnungsHinweis,
+    });
+  }
 
-  const empfehlungEingabe = tarifEmpfehlung !== tarifAktuell
-    ? planerEingabenFuerTarif(mNachher, tarifVon(v, tarifEmpfehlung), personenStichtag)
+  const empfehlungTarifObj = tarifEmpfehlung !== tarifAktuell ? tarifVon(v, tarifEmpfehlung) : null;
+  const empfehlungEingabe = empfehlungTarifObj
+    ? planerEingabenFuerTarif(mNachher, empfehlungTarifObj, personenStichtag)
     : null;
   const empfehlungRechnung = empfehlungEingabe
     ? preisRechnen(versionId, {
@@ -847,6 +913,7 @@ export function preisAuswirkungBerechnen(vorgang, mandant, ms = jetztMs()) {
     monat,
     tarifAktuell,
     tarifEmpfehlung,
+    passenderTarif: passend.tarif,
     mitarbeiter: { vorher: maVorher, neu: maNeu, nachher: maNachher },
     planer: { vorher: planerVorher, neu: planerNeu, nachher: planerNachher, zusatzVorher: zusatzPlanerVorher, zusatzNachher: zusatzPlanerNachher },
     standorte: { vorher: bestehendeStandorte.length, nachher: standortPersonenNachher.length },
@@ -854,6 +921,7 @@ export function preisAuswirkungBerechnen(vorgang, mandant, ms = jetztMs()) {
     nachher: { gesamt: nachher.gesamt, zwischensumme: nachher.zwischensumme, rabatt: nachher.rabatt, posten: nachher.posten, individuellesAngebot: nachher.individuellesAngebot },
     differenzMonatlich: runde(nachher.gesamt - vorher.gesamt),
     empfehlungRechnung: empfehlungRechnung ? { tarif: tarifEmpfehlung, gesamt: empfehlungRechnung.gesamt, posten: empfehlungRechnung.posten } : null,
+    zuordnungsHinweis,
     schwellenHinweise,
   };
 }
@@ -947,6 +1015,69 @@ async function mandantAusRaum(store, raum, mandantId) {
   return { gelesen: g, mandant };
 }
 
+/** Deterministische kanonische JSON-Serialisierung für stabile SHA-256-Hashes. */
+function kanonischJson(wert) {
+  if (wert === null || wert === undefined) return "null";
+  if (typeof wert === "number") return Number.isFinite(wert) ? JSON.stringify(wert) : "null";
+  if (typeof wert !== "object") return JSON.stringify(wert);
+  if (Array.isArray(wert)) return `[${wert.map((x) => kanonischJson(x)).join(",")}]`;
+  const keys = Object.keys(wert).filter((k) => !VERBOTENE_SCHLUESSEL.has(k) && wert[k] !== undefined).sort();
+  return `{${keys.map((k) => `${JSON.stringify(k)}:${kanonischJson(wert[k])}`).join(",")}}`;
+}
+
+/** Deterministischer SHA-256 über den vollständigen Einrichtungsentwurf. */
+export function entwurfsHashBerechnen(vorgang) {
+  return createHash("sha256")
+    .update(kanonischJson({
+      personal: Array.isArray(vorgang && vorgang.personal) ? vorgang.personal : [],
+      schichtplan: Array.isArray(vorgang && vorgang.schichtplan) ? vorgang.schichtplan : [],
+      rollenEntwurf: vorgang && vorgang.rollenEntwurf && typeof vorgang.rollenEntwurf === "object" ? vorgang.rollenEntwurf : {},
+    }))
+    .digest("hex");
+}
+
+/** Deterministischer SHA-256 über die Preis- und Tarifvorschau. */
+export function vorschauHashBerechnen(preisVorschau) {
+  return createHash("sha256").update(kanonischJson(preisVorschau || null)).digest("hex");
+}
+
+function hashGleich(a, b) {
+  if (typeof a !== "string" || typeof b !== "string") return false;
+  const ha = a.trim().toLowerCase();
+  const hb = b.trim().toLowerCase();
+  if (!/^[a-f0-9]{64}$/.test(ha) || !/^[a-f0-9]{64}$/.test(hb)) return false;
+  return timingSafeEqual(Buffer.from(ha, "hex"), Buffer.from(hb, "hex"));
+}
+
+/**
+ * 30-Tage-Aufbewahrungsprüfung für beendete Einrichtungsvorgänge.
+ * Solange LOESCHWIRKUNG_FREIGEGEBEN false ist, arbeitet die Funktion ausschließlich
+ * im Vorschaumodus und löscht keinen einzigen Datensatz.
+ */
+export async function einrichtungsAufbewahrungPruefen(store, { ms = jetztMs(), fristTage = 30 } = {}) {
+  const tage = Math.max(1, Number(fristTage) || 30);
+  const fristMs = tage * 86400_000;
+  const ids = await indexLesen(store);
+  const kandidaten = [];
+  for (const id of ids) {
+    const v = await vorgangLesen(store, id);
+    if (!v || v.zugriffAktiv) continue;
+    if (!["abgelehnt", "widerrufen", "abgelaufen", "uebernommen"].includes(v.status)) continue;
+    const zeit = Date.parse(v.beendetAm || v.uebernommenAm || v.aktualisiertAm || "");
+    if (Number.isFinite(zeit) && ms - zeit > fristMs) {
+      kandidaten.push(v.id);
+    }
+  }
+  return {
+    modus: LOESCHWIRKUNG_FREIGEGEBEN ? "aktiv" : "vorschau",
+    loeschwirkungFreigegeben: LOESCHWIRKUNG_FREIGEGEBEN,
+    fristTage: tage,
+    geprueft: ids.length,
+    kandidaten,
+    geloescht: 0,
+  };
+}
+
 /** Zusammenfassung ohne sensible Zeileninhalte (für Listenansicht & abgelaufenen Betreiberzugriff). */
 function vorgangZusammenfassung(v) {
   const fehler = (v.konflikte || []).filter((k) => k.schwere === "fehler").length;
@@ -972,6 +1103,8 @@ function vorgangZusammenfassung(v) {
     uebergebenAm: v.uebergebenAm,
     uebernommenAm: v.uebernommenAm,
     uebernahmeErgebnis: v.uebernahmeErgebnis,
+    entwurfsHash: entwurfsHashBerechnen(v),
+    vorschauHash: vorschauHashBerechnen(v.preisVorschau),
     anzahlPersonal: (v.personal || []).length,
     anzahlPersonalAktiv: (v.personal || []).filter((p) => !p.ausgeschlossen).length,
     anzahlSchichtplan: (v.schichtplan || []).length,
@@ -993,9 +1126,71 @@ function vorgangDetailFuer(v, { istBetreiber, audit }) {
     schichtplan: rohdatenErlaubt ? (v.schichtplan || []) : [],
     rollenEntwurf: rohdatenErlaubt ? (v.rollenEntwurf || {}) : {},
     konflikte: rohdatenErlaubt ? (v.konflikte || []) : [],
-    preisVorschau: v.preisVorschau || null,
+    preisVorschau: rohdatenErlaubt ? (v.preisVorschau || null) : null,
     rohdatenVerborgen: !rohdatenErlaubt,
     audit: audit || [],
+  };
+}
+
+/**
+ * Prüft verifizierte Inhaberschaft (`m.inhaberId` oder `erstleitung-marke`) oder eine
+ * ausdrückliche serverseitig hinterlegte `einrichtungsvollmacht: true`.
+ * Nicht-Inhaber mit bloßem `org.edit` ohne Vollmacht werden fail-closed mit 403 VOLLMACHT_ERFORDERLICH abgewiesen.
+ */
+async function vollmachtPruefen(store, auth, mandantOverride = null) {
+  if (auth.istBetreiber) {
+    return { ok: false, antwort: fehlerAntwort(403, "NUR_KUNDE", "Nur der Kunde darf diese Aktion ausführen.") };
+  }
+  const mandant = mandantOverride || auth.mandant;
+  if (!mandant || typeof mandant !== "object") {
+    return { ok: false, antwort: fehlerAntwort(403, "VOLLMACHT_ERFORDERLICH", "Mandant für die Vollmachtprüfung nicht verfügbar.") };
+  }
+  const s = auth.sitzung || {};
+  const personId = s.person !== null && s.person !== undefined && s.person !== "" ? String(s.person) : null;
+  const personen = Array.isArray(mandant.personen) ? mandant.personen : [];
+  const personObj = personId ? personen.find((p) => p && String(p.id) === personId) || null : null;
+  if (s.einrichtungsvollmacht === true || (personObj && personObj.einrichtungsvollmacht === true)) {
+    return { ok: true, art: "vollmacht" };
+  }
+
+  const inhaberId = typeof mandant.inhaberId === "string" && mandant.inhaberId.trim() !== ""
+    ? mandant.inhaberId.trim()
+    : null;
+  if (inhaberId) {
+    if (personId && personId === inhaberId && auth.wer.rolle === "leitung") {
+      return { ok: true, art: "inhaber" };
+    }
+    return {
+      ok: false,
+      antwort: fehlerAntwort(403, "VOLLMACHT_ERFORDERLICH", "Für diese Einrichtungsfreigabe ist die verifizierte Inhaberschaft oder eine ausdrückliche Einrichtungsvollmacht erforderlich."),
+    };
+  }
+
+  let erstMarke = null;
+  try {
+    erstMarke = await erstleitungMarkeLesen(store, auth.raum, auth.mandantId);
+  } catch {
+    return {
+      ok: false,
+      antwort: fehlerAntwort(403, "VOLLMACHT_ERFORDERLICH", "Inhaberschaftsstatus konnte nicht sicher geprüft werden."),
+    };
+  }
+  if (erstMarke && typeof erstMarke.personId === "string" && erstMarke.personId.trim() !== "") {
+    if (personId && personId === erstMarke.personId.trim() && auth.wer.rolle === "leitung") {
+      return { ok: true, art: "erstleitung" };
+    }
+    return {
+      ok: false,
+      antwort: fehlerAntwort(403, "VOLLMACHT_ERFORDERLICH", "Für diese Einrichtungsfreigabe ist die verifizierte Erstleitung oder eine ausdrückliche Einrichtungsvollmacht erforderlich."),
+    };
+  }
+
+  if (auth.wer.rolle === "leitung" && personObj && personObj.rolle === "leitung") {
+    return { ok: true, art: "leitung" };
+  }
+  return {
+    ok: false,
+    antwort: fehlerAntwort(403, "VOLLMACHT_ERFORDERLICH", "Für diese Einrichtungsfreigabe ist eine verifizierte Leitungs-Inhaberschaft oder eine ausdrückliche Einrichtungsvollmacht erforderlich."),
   };
 }
 
@@ -1203,12 +1398,23 @@ export default async function handler(req) {
       let v = await vorgangLesen(store, id);
       if (!v || !darfVorgangSehen(auth, v)) return fehlerAntwort(404, "NICHT_GEFUNDEN", "Einrichtungsvorgang nicht gefunden.");
       v = await ablaufPruefen(store, v);
+      if (auth.istBetreiber) {
+        const sperre = betreiberZugriffPruefen(v);
+        if (sperre) return sperre;
+      }
       const { mandant } = await mandantAusRaum(store, v.raum, v.mandantId);
       if (!mandant) return fehlerAntwort(404, "MANDANT_NICHT_GEFUNDEN", "Mandant nicht gefunden.");
       const preisVorschau = v.status === "uebernommen" && v.preisVorschau
         ? v.preisVorschau
         : preisAuswirkungBerechnen(v, mandant);
-      return jsonAntwort({ ok: true, preisVorschau, zugriffAktiv: !!v.zugriffAktiv, status: v.status });
+      return jsonAntwort({
+        ok: true,
+        preisVorschau,
+        entwurfsHash: entwurfsHashBerechnen(v),
+        vorschauHash: vorschauHashBerechnen(preisVorschau),
+        zugriffAktiv: !!v.zugriffAktiv,
+        status: v.status,
+      });
     });
   }
 
@@ -1235,11 +1441,14 @@ export default async function handler(req) {
     return unterRaumsperre(LOCK_KEY(id), async () => {
       const v = await vorgangLesen(store, id);
       if (!v || !darfVorgangSehen(auth, v)) return fehlerAntwort(404, "NICHT_GEFUNDEN", "Einrichtungsvorgang nicht gefunden.");
+      const { mandant } = await mandantAusRaum(store, v.raum, v.mandantId);
+      const vollmacht = await vollmachtPruefen(store, auth, mandant);
+      if (!vollmacht.ok) return vollmacht.antwort;
       if (v.status !== "beantragt") {
         return fehlerAntwort(409, "STATUS_UNGUELTIG", `Anfrage wurde bereits bearbeitet (Status: ${v.status}).`);
       }
       const ms = jetztMs();
-      v.entschiedenVon = { name: auth.wer.name, rolle: auth.wer.rolle };
+      v.entschiedenVon = { name: auth.wer.name, rolle: auth.wer.rolle, vollmachtArt: vollmacht.art };
       v.entschiedenAm = jetztIso(ms);
       if (parsed.daten.zustimmen) {
         v.status = "aktiv";
@@ -1468,6 +1677,9 @@ export default async function handler(req) {
     return unterRaumsperre(LOCK_KEY(id), async () => {
       const v = await vorgangLesen(store, id);
       if (!v || !darfVorgangSehen(auth, v)) return fehlerAntwort(404, "NICHT_GEFUNDEN", "Einrichtungsvorgang nicht gefunden.");
+      const { mandant } = await mandantAusRaum(store, v.raum, v.mandantId);
+      const vollmacht = await vollmachtPruefen(store, auth, mandant);
+      if (!vollmacht.ok) return vollmacht.antwort;
       if (v.status === "uebernommen") {
         return fehlerAntwort(409, "BEREITS_UEBERNOMMEN", "Dieser Entwurf wurde bereits übernommen.");
       }
@@ -1520,7 +1732,6 @@ export default async function handler(req) {
         }
       }
 
-      const { mandant } = await mandantAusRaum(store, v.raum, v.mandantId);
       v.konflikte = konflikteErkennen(v, mandant);
       v.preisVorschau = preisAuswirkungBerechnen(v, mandant);
       await vorgangSpeichern(store, v);
@@ -1545,15 +1756,6 @@ export default async function handler(req) {
     return unterRaumsperre(LOCK_KEY(id), async () => {
       const v = await vorgangLesen(store, id);
       if (!v || !darfVorgangSehen(auth, v)) return fehlerAntwort(404, "NICHT_GEFUNDEN", "Einrichtungsvorgang nicht gefunden.");
-      if (v.status === "uebernommen") {
-        return fehlerAntwort(409, "BEREITS_UEBERNOMMEN", "Dieser Entwurf wurde bereits vollständig übernommen.", {
-          bereitsUebernommen: true,
-          uebernahmeErgebnis: v.uebernahmeErgebnis,
-        });
-      }
-      if (v.status === "beantragt" || v.status === "abgelehnt") {
-        return fehlerAntwort(409, "STATUS_UNGUELTIG", `Übernahme im Status „${v.status}“ nicht möglich.`);
-      }
 
       /* Atomare Transaktion unter der Raumsperre */
       return unterRaumsperre(v.raum, async () => {
@@ -1564,6 +1766,62 @@ export default async function handler(req) {
         const mIdx = g.bestand.mandanten.findIndex((m) => m && String(m.id) === String(v.mandantId));
         if (mIdx < 0) return fehlerAntwort(404, "MANDANT_NICHT_GEFUNDEN", "Mandant nicht gefunden.");
         const mandant = g.bestand.mandanten[mIdx];
+
+        const vollmacht = await vollmachtPruefen(store, auth, mandant);
+        if (!vollmacht.ok) return vollmacht.antwort;
+
+        if (v.status === "uebernommen") {
+          return fehlerAntwort(409, "BEREITS_UEBERNOMMEN", "Dieser Entwurf wurde bereits vollständig übernommen.", {
+            bereitsUebernommen: true,
+            uebernahmeErgebnis: v.uebernahmeErgebnis,
+          });
+        }
+        if (v.status === "beantragt" || v.status === "abgelehnt") {
+          return fehlerAntwort(409, "STATUS_UNGUELTIG", `Übernahme im Status „${v.status}“ nicht möglich.`);
+        }
+
+        /* Absturzsichere Idempotenz: wurde der Bestand schon verbucht (z. B. Abbruch vor vorgangSpeichern),
+           wird ausschließlich der Vorgangsstatus finalisiert — niemals eine Person/Schicht doppelt angelegt. */
+        const uebernahmen = Array.isArray(mandant.einrichtungsUebernahmen) ? mandant.einrichtungsUebernahmen : [];
+        const bereitsEintrag = uebernahmen.find((u) => u && String(u.vorgangId) === String(v.id));
+        if (bereitsEintrag) {
+          const msRec = jetztMs();
+          v.status = "uebernommen";
+          v.zugriffAktiv = false;
+          v.uebernommenAm = bereitsEintrag.zeit || v.uebernommenAm || jetztIso(msRec);
+          v.beendetAm = v.beendetAm || v.uebernommenAm;
+          v.beendetGrund = v.beendetGrund || "uebernommen";
+          v.uebernahmeErgebnis = v.uebernahmeErgebnis || {
+            ...(bereitsEintrag.ergebnis && typeof bereitsEintrag.ergebnis === "object"
+              ? bereitsEintrag.ergebnis
+              : { personenAngelegt: 0, personenAktualisiert: 0, schichtplaeneAngelegt: 0, einheitenAngelegt: 0, uebersprungen: 0 }),
+            zeitpunkt: v.uebernommenAm,
+            wiederhergestellt: true,
+          };
+          await vorgangSpeichern(store, v);
+          const audit = await auditAnhaengen(store, id, {
+            wer: auth.wer,
+            aktion: "entwurf_uebernahme_finalisiert",
+            anzahl: 0,
+            hinweis: "Bereits verbuchte Übernahme nach Unterbrechung ohne Dubletten finalisiert.",
+          });
+          return jsonAntwort({ ok: true, wiederhergestellt: true, vorgang: vorgangDetailFuer(v, { istBetreiber: false, audit }) });
+        }
+
+        /* Hash-Bindung: fehlende oder veraltete Entwurfs-/Vorschau-Hashes fail-closed abweisen */
+        const msPruef = jetztMs();
+        const aktuellerEntwurfsHash = entwurfsHashBerechnen(v);
+        const aktuelleVorschau = preisAuswirkungBerechnen(v, mandant, msPruef);
+        const aktuellerVorschauHash = vorschauHashBerechnen(aktuelleVorschau);
+        if (!hashGleich(parsed.daten.entwurfsHash, aktuellerEntwurfsHash)
+          || !hashGleich(parsed.daten.vorschauHash, aktuellerVorschauHash)) {
+          return fehlerAntwort(
+            409,
+            "ENTWURF_VERALTET",
+            "Der Entwurf oder die Preisvorschau wurde zwischenzeitlich geändert. Bitte aktualisieren und erneut prüfen.",
+            { entwurfsHash: aktuellerEntwurfsHash, vorschauHash: aktuellerVorschauHash }
+          );
+        }
 
         const konflikte = konflikteErkennen(v, mandant);
         v.konflikte = konflikte;
@@ -1597,7 +1855,7 @@ export default async function handler(req) {
           return neu;
         };
 
-        const ms = jetztMs();
+        const ms = msPruef;
         const heuteTag = jetztIso(ms).slice(0, 10);
         const personIdNachPnr = new Map();
         const personIdNachMail = new Map();
@@ -1652,18 +1910,7 @@ export default async function handler(req) {
           schichtplaeneAngelegt++;
         }
 
-        const schreibErg = await bestandSchreiben(store, v.raum, kopieBestand, { durch: `Einrichtungsübernahme (${auth.wer.name})`, erwarteterStand: g.stand });
-        if (schreibErg && schreibErg.konflikt) {
-          return fehlerAntwort(409, "BESTAND_KONFLIKT", "Der Mandantenbestand wurde zwischenzeitlich geändert. Bitte erneut bestätigen.");
-        }
-
-        v.preisVorschau = preisAuswirkungBerechnen(v, mandant, ms);
-        v.status = "uebernommen";
-        v.zugriffAktiv = false;
-        v.uebernommenAm = jetztIso(ms);
-        v.beendetAm = v.beendetAm || jetztIso(ms);
-        v.beendetGrund = v.beendetGrund || "uebernommen";
-        v.uebernahmeErgebnis = {
+        const ergebnis = {
           personenAngelegt,
           personenAktualisiert: 0,
           schichtplaeneAngelegt,
@@ -1671,6 +1918,27 @@ export default async function handler(req) {
           uebersprungen: ((v.personal || []).length - aktivePersonal.length) + ((v.schichtplan || []).length - aktiveSchichten.length),
           zeitpunkt: jetztIso(ms),
         };
+        if (!Array.isArray(ziel.einrichtungsUebernahmen)) ziel.einrichtungsUebernahmen = [];
+        ziel.einrichtungsUebernahmen.push({
+          vorgangId: v.id,
+          entwurfsHash: aktuellerEntwurfsHash,
+          vorschauHash: aktuellerVorschauHash,
+          zeit: jetztIso(ms),
+          ergebnis,
+        });
+
+        const schreibErg = await bestandSchreiben(store, v.raum, kopieBestand, { durch: `Einrichtungsübernahme (${auth.wer.name})`, erwarteterStand: g.stand });
+        if (schreibErg && schreibErg.konflikt) {
+          return fehlerAntwort(409, "BESTAND_KONFLIKT", "Der Mandantenbestand wurde zwischenzeitlich geändert. Bitte erneut bestätigen.");
+        }
+
+        v.preisVorschau = aktuelleVorschau;
+        v.status = "uebernommen";
+        v.zugriffAktiv = false;
+        v.uebernommenAm = jetztIso(ms);
+        v.beendetAm = v.beendetAm || jetztIso(ms);
+        v.beendetGrund = v.beendetGrund || "uebernommen";
+        v.uebernahmeErgebnis = ergebnis;
         await vorgangSpeichern(store, v);
         const audit = await auditAnhaengen(store, id, {
           wer: auth.wer,
@@ -1695,6 +1963,9 @@ export default async function handler(req) {
     return unterRaumsperre(LOCK_KEY(id), async () => {
       const v = await vorgangLesen(store, id);
       if (!v || !darfVorgangSehen(auth, v)) return fehlerAntwort(404, "NICHT_GEFUNDEN", "Einrichtungsvorgang nicht gefunden.");
+      const { mandant } = await mandantAusRaum(store, v.raum, v.mandantId);
+      const vollmacht = await vollmachtPruefen(store, auth, mandant);
+      if (!vollmacht.ok) return vollmacht.antwort;
       if (v.status === "uebernommen") {
         return fehlerAntwort(409, "BEREITS_UEBERNOMMEN", "Dieser Vorgang ist bereits abgeschlossen.");
       }

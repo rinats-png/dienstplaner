@@ -140,7 +140,10 @@ const RE_ATTRIBUT = /\b(id|htmlFor|type|name|autoComplete|autoFocus|autoCapitali
 const attributeIn = (text) => [...text.matchAll(RE_ATTRIBUT)].map((m) => `${m[1]}=${m[2]}`);
 /** Basis b9ab081a (git show, LF): Anzahl und SHA-256 der Attributliste je sicherheitsrelevanter Datei. */
 const ATTRIBUTE_BASIS = {
-  [MAIN]: [40, "73807bc50a0a65ffb80b976a698c12af079713edd8fc6d8a783a1b627f004604"],
+  /* Pin-Neubasierung 2026-12-20 (EXT-W4-TEXTE-WIDERSPRUECHE): main.jsx 40 → 41 Attribute — genau eines neu,
+     `disabled={wahlInklAktiv.some((g, j) => j !== idx && g === p.id)}` an den Optionen der Enterprise-Inklusivpaket-Wahl;
+     alle übrigen 40 Attribute unverändert in Reihenfolge. */
+  [MAIN]: [41, "f07e5ca499b23e0b8e03e12369911d2119e654745aba64447a84b04cceacf0aa"],
   /* Pin-Neubasierung 2026-12-02: Betreiber-Ersteinrichtung des zweiten Faktors in der Anmeldemaske (Betreiberentscheidung),
      nur Logik, keine Form-/Farbwerte. betreiber-2fa.jsx: 9 → 10 Attribute (neues Hinweisfeld, Attributliste neu gemessen). */
   /* Pin-Neubasierung 2026-12-11 (Nr. 47, geführte 2FA-Einrichtung): betreiber-2fa.jsx 10 → 11 Attribute — genau eines neu, `disabled={!abgelegt}`
@@ -229,12 +232,14 @@ const ATTRIBUTE_BASIS = {
    keine Inline-Stile, Attributliste unverändert. Prüfung: pruefungen/wcag-wp40.test.js. */
 const NEUBASIS_SHA256 = {
   /* Pin-Neubasierung 2026-12-20 (PR755-FIX-FINAL): rechtstexte.jsx Schließen-Button wieder mit explizitem Inline-Stil inkl. borderRadius: var(--v4-r-klein) (Login-Seite hat keine App-.btn-Regeln -> 3 statt 2 Inline-Radien). */
-  "src/rechtstexte.jsx": "b3d998ea54fa17b968fc5bd3de5def23c0a65a92a41459db60d237af0cad5780",
+  /* Pin-Neubasierung 2026-12-20 (EXT-W4-TEXTE-WIDERSPRUECHE): rechtstexte.jsx ergänzt oeffentlicherRechtstext() zum Entfernen interner Redaktions-Prüflisten/Dateiverweise vor der öffentlichen Anzeige; hatPlatzhalter() bleibt auf Rohdaten aktiv, keine Form-/Farbwerte, keine neuen Inline-Stile. */
+  "src/rechtstexte.jsx": "b7f0fa0e41c049c9d8d444bbb3a69dc345d5dc9af11f6cee9263de1378164d21",
   "src/verlustweg.jsx": "ecd2a9f16d57deca5e25b86e0106a98b16a20e29dc2677d4a2b4bc4732017998",
   /* Pin-Neubasierung 2026-12-20 (CRYSTAL-R8 R2a, R5): main.jsx Preisansicht 2026-12-19 (Tarifgrenzen/Standortbeschreibung aus preise.mjs, keine neuen Inline-Stile/Form-Literale). */
   /* Pin-Neubasierung 2026-12-20 (PR #757, P0-ABRECHNUNG-01): src/main.jsx:377 übergibt a.stufe.paketeFrei an leistungenAnzeige(...)
-     (0 neue Form-/Farbliterale, 0 neue Inline-Stile, Zeilenzahl und Attributliste unverändert). 8e7f8830… → 551264e2…. */
-  "src/main.jsx": "551264e2a627bb09202d293c6b0aba25d973e67827498e983a7c953aaf03ca08",
+     (8e7f8830… → 551264e2…). */
+  /* Pin-Neubasierung 2026-12-20 (EXT-W4-TEXTE-WIDERSPRUECHE): enthält die 1-Zeilen-Q2-Änderung aus 3da1726f4 (`leistungenAnzeige(..., a.stufe.paketeFrei)`) sowie die korrigierten Preishinweise (Beschäftigte/Standortgrenzen, SUB-Planer mit Planungsrecht) und die explizite 2-Slot-Inklusivpaketwahl in Enterprise; keine neuen Inline-Stile (335), Form- (2) oder Farbliterale (4). */
+  "src/main.jsx": "ad0ea3381417657ab3dc666bc3a4f445d97a8e094e97d79dae44b87658623027",
   /* Pin-Neubasierung 2026-12-11 (Nr. 47, geführte 2FA-Einrichtung): betreiber-2fa.jsx bindet die Bausteine aus src/komponenten/faktor-assistent.jsx ein
      (Einführung, QR-Code, Fehlerhilfe, Verwahrung der Wiederherstellungscodes, Abschluss) — in den zwei Dateien der Zeile nur Logik und
      Einbindung, keine Form-/Farbwerte, keine neuen Inline-Stile (Zahl 335 oben: −2), Radiusstufen unverändert. Die Bausteine selbst liegen

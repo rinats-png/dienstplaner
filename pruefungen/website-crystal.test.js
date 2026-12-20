@@ -55,18 +55,21 @@ const MODUS = bauModus(pythonFinden());
 const bauprobe = MODUS === "lauf" ? it
   : MODUS === "fehler" ? (name) => it(name, () => { throw new Error(PYTHON_FEHLT_TEXT); })
     : it.skip;
-/* Live-Z5-Stand (Basis c4c45830e): unveränderte sichtbare Texte der 11 nicht ergänzten Seiten (inkl. Rechtstexte). */
+/* Live-Z5-Stand (Basis c4c45830e): unveränderte sichtbare Texte der 11 nicht ergänzten Seiten (inkl. Rechtstexte).
+   Pin-Neubasierung 2026-12-20 (EXT-W4-TEXTE-WIDERSPRUECHE): nur die bewusst überarbeiteten 4 Seiten aktualisiert
+   (agb.html §§ 4/5/9/10, barrierefreiheit.html Stand Dezember 2026 + Umfang, faq.html & preise.html FAQ zu Tarifwechsel/Jahresvorauszahlung/Zahlungsarten);
+   alle übrigen 7 Seiten bleiben byte-exact zum Live-Z5-Stand. */
 const Z5_TEXT_SHA = {
   "impressum.html": "092fd21ce8f3d2719c583048270290f5cf3307a28caa9359c81ef85a42d54c86",
   "datenschutz.html": "d8495d4d3140273a7bbd0fda57b6762c86bec7cf7a68d3d3f5de0dfa68822a75",
-  "agb.html": "39dfec2bbb463942a3ce827f38755a6138642c524949bbc126560f663290428f",
-  "barrierefreiheit.html": "5d5a8517a6cccbec9a8f11a9e49066eb474eb8391cd4600a847d34ed2be9985a",
+  "agb.html": "24ee5d89453de53436e0bb0ba0ab96edef9e315d7ad59a75304aa87c546b818c",
+  "barrierefreiheit.html": "33219422661374dff9f399e0b9e0afbed235079394d5ecb70edca55de5741fb3",
   "kontakt.html": "ee1af578eff7c516f52eb0d19fd3cc93c70cabf273506c42d0caf888837d6115",
   "sicherheit.html": "2a0aef63fc1e4868695374d5bf6f672fcc4c49a7ade2268e008d58671ebd299c",
   "wissen.html": "e9ae49da329401805ddaf530587446b8e40cb50c6c9f8cc1101cda9eb865fe6d",
-  "preise.html": "6bfdb5311597a3ab348d6508376f740a42db9197a56e8513f9db2027b4b1c2c3",
+  "preise.html": "0edb2b8e12207766e4033623c0bb74c098afeb765786a845c1b9e31cc3845c1e",
   "branchen.html": "55609485fff9811d1056d7317ad739723402a7f3fb1916242e237923dede8056",
-  "faq.html": "cf1796f41f013a6c4a258f6de38b4913da7cef4038829a72cc2ab34943c67af4",
+  "faq.html": "a3e966c6f50802ed976c8a948850cb6f2cb60614dddab924c8490a17822a6db3",
   "404.html": "f6f6dac63a728204c51d9801e0cdc2ca32364360154e71a8c6137c974854376f",
 };
 const RECHNER = {
@@ -81,13 +84,14 @@ const RECHNER = {
 };
 
 const RECHTSSEITEN = ["impressum.html", "datenschutz.html", "agb.html", "barrierefreiheit.html"];
-/* Q3 D-02: SHA-256 des reinen Rechtstextkörpers (Basis e70b56474) ohne das seitenweite <aside class="hinweis-band"> —
-   bleibt trotz Banner-Ergänzung byte-identisch zur historischen Fassung. */
+/* Q3 D-02: SHA-256 des reinen Rechtstextkörpers (Basis e70b56474) ohne das seitenweite <aside class="hinweis-band">.
+   Pin-Neubasierung 2026-12-20 (EXT-W4-TEXTE-WIDERSPRUECHE): nur agb.html und barrierefreiheit.html aktualisiert;
+   impressum.html und datenschutz.html bleiben byte-identisch zur historischen Fassung. */
 const RECHTS_TEXT_SHA_OHNE_BANNER = {
   "impressum.html": "6c3a33e0de16f596960927601ecc9d72f7a10051707c24720ed4576049765627",
   "datenschutz.html": "6c42166a9afe0d5ccebd762b1a72584bc201f55c0e34634f5eb4bc0b2f09af77",
-  "agb.html": "00b443b67af402e862d023f0904ec4ba322509b2d6f118433fb75764d7f96230",
-  "barrierefreiheit.html": "6297a1c4af8fa41bbecece2af20b46915ad16d5b9abb96f18fddb8a4ca885900",
+  "agb.html": "1e1abf64eb9f29074497d71a41690de1f692d30d4295b825050a5306f4c8f54b",
+  "barrierefreiheit.html": "8f6a5519946bbcf27f9548084082c87326262a58fc67253e5c3cd04cfe6231a4",
 };
 const ohneHinweisBand = (html) => html.replace(/<aside\b[^>]*class="hinweis-band"[^>]*>[\s\S]*?<\/aside>/gi, "");
 /* Diese Seiten sind umgestaltet UND inhaltlich ergänzt (Beispielansichten, Wochenplan, Zyklusleiste); alle anderen behalten
