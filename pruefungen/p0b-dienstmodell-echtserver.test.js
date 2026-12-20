@@ -114,6 +114,7 @@ describe("P0-B Echtserver-E2E (§ 11): Dienstmodellanalyse auf qa-referenz-75", 
         CENTRIC_VERTRAUTE_PROXYS: "127.0.0.1,::1",
         CENTRIC_TESTRAUM_MAIL: "nein",
       };
+      delete env.CENTRIC_AUSFALLKETTE_AN;
       delete env.AUSFALLKETTE_AN;
 
       logs = [];

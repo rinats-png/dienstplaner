@@ -674,13 +674,14 @@
       "klasse": "konfiguration",
       "quelle": "server/lib/planer-auto.mjs (P0-A: Raum-Sweep-Takt des Planer-Auto-Schedulers in ms, 200..3600000, Vorgabe 60000)"
     },
-    "AUSFALLKETTE_AN": {
+    "CENTRIC_AUSFALLKETTE_AN": {
       "klasse": "schalter-aus",
-      "quelle": "server/lib/ausfallkette.mjs (P0-C, FB1-03: Master-Schalter der automatischen Ausfall- und Nachbesetzungskette; Vorgabe false, nur genau true schaltet ein; zusätzlich Betriebs-Opt-in mit freigabeRef; Migrationsvorschlag ohne stille Umbenennung: CENTRIC_AUSFALLKETTE_AN)"
+      "quelle": "server/lib/ausfallkette.mjs (P0-C: Master-Schalter der automatischen Ausfall- und Nachbesetzungskette; nur genau true; Vorgabe false/aus; Alt-Fallback AUSFALLKETTE_AN nur bei ungesetztem CENTRIC_AUSFALLKETTE_AN; zusätzlich Betriebs-Opt-in mit freigabeRef)"
     },
-    "AUSFALLKETTE_TAKT_MS": {
+    "CENTRIC_AUSFALLKETTE_TAKT_MS": {
       "klasse": "konfiguration",
-      "quelle": "server.mjs (P0-C, FB1-03: Prüftakt des Ausfallkette-Workers in ms, Vorgabe 30000; nur im QA-Modus CENTRIC_QA_MODUS=1 wirksam und auf 200..30000 ms geklemmt, QA-Vorgabe 500; Migrationsvorschlag ohne stille Umbenennung: CENTRIC_AUSFALLKETTE_TAKT_MS)"
+      "quelle": "server/lib/ausfallkette.mjs, server.mjs (P0-C: Prüftakt des Ausfallkette-Workers in ms; wirkt nur im QA-Modus CENTRIC_QA_MODUS=1, geklemmt auf 200..30000 ms, Vorgabe 500 ms, sonst fest 30000 ms; Alt-Fallback AUSFALLKETTE_TAKT_MS nur bei ungesetztem CENTRIC_AUSFALLKETTE_TAKT_MS)"
+    }
     }
   }
 }

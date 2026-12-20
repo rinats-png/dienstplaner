@@ -711,8 +711,9 @@ describe("P0-C Edge- & Sicherheits-Härtung (C-01..C-08, C-12)", () => {
     // Neuer Betrieb verwirft mitgeschicktes einstellungen.ausfallkette.
     expect(ausfallketteVerwerfen(neuOk).einstellungen.ausfallkette).toBeUndefined();
 
-    // RECHTEMATRIX.md spiegelt process.env.AUSFALLKETTE_AN === "true" (Default false).
+    // RECHTEMATRIX.md spiegelt primär CENTRIC_AUSFALLKETTE_AN und den Alt-Fallback AUSFALLKETTE_AN (Default false).
     const rmText = readFileSync(path.resolve(process.cwd(), "RECHTEMATRIX.md"), "utf8");
+    expect(rmText).toContain('process.env.CENTRIC_AUSFALLKETTE_AN === "true"');
     expect(rmText).toContain('process.env.AUSFALLKETTE_AN === "true"');
   });
 

@@ -214,7 +214,7 @@ export function AutomatikEinstellungen({ sitz, akt, gehZu = null }) {
             <b>Automatische Ausfallkette (Betriebs-Opt-in)</b>
             <small>
               Betriebs-Opt-in: {stand.ausfallketteAn ? "aktiv" : stand.ausfallketteGespeichertAn ? "aus (Freigabereferenz fehlt)" : "aus"}.
-              {" "}Der Server-Master-Schalter <code>AUSFALLKETTE_AN</code> bleibt zusätzlich durch den Betreiber gesteuert.
+              {" "}Der Server-Master-Schalter <code>CENTRIC_AUSFALLKETTE_AN</code> bleibt zusätzlich durch den Betreiber gesteuert.
             </small>
           </div>
           <Schalter
@@ -234,7 +234,7 @@ export function AutomatikEinstellungen({ sitz, akt, gehZu = null }) {
                 speichern(
                   { ausfallketteAn: true, freigabeRef: refSauber },
                   () => setAusfallketteAn(vorher),
-                  "Ausfallkette-Opt-in gespeichert. Wirksam nur, wenn auch der Server-Master-Schalter AUSFALLKETTE_AN durch den Betreiber aktiviert ist.",
+                  "Ausfallkette-Opt-in gespeichert. Wirksam nur, wenn auch der Server-Master-Schalter CENTRIC_AUSFALLKETTE_AN durch den Betreiber aktiviert ist.",
                 );
               } else {
                 setAusfallketteAn(false);
