@@ -46,7 +46,9 @@ const MINDEST = {
   "pruefung:import-endpunkt": 3,
   "pruefung:import-oberflaeche": 8,   // 2026-12-03 W5: Importgrenze 10 MB vor dem Senden (I-1); Import-Recht aus einer Quelle
   "pruefung:import-parser": 2,
-  "pruefung:intelligence": 2,
+  "pruefung:intelligence-planer-kern": 3,
+  "pruefung:intelligence-planer-rest": 44,
+  "pruefung:intelligence-sonstige": 104,
   "pruefung:kalender": 3,   // 2026-12-03 W5: Exportwege (ICS RFC 5545, CSV-Zeichensatz/Dateinamen, Auskunft vom Server, Mandantengrenze)
   "pruefung:konto-faktor-pflicht": 3,   // 2026-12-03 W6b: E-16 (e16-zweifaktor-pflicht, e16-zweifaktor-oberflaeche)
   "pruefung:kontowiederherstellung-verlust": 6,   // 2026-12-03 W6b: Verlustbuch (O1); W6c: Benachrichtigung I.11, Faktoralter H1; E-7-Prüfung

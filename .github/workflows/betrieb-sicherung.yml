@@ -35,6 +35,10 @@ on:
       - "Dockerfile"
   workflow_dispatch:
 
+concurrency:
+  group: betrieb-sicherung-${{ (github.event_name == 'push' || github.event_name == 'pull_request') && github.ref || github.run_id }}
+  cancel-in-progress: ${{ (github.event_name == 'push' || github.event_name == 'pull_request') && github.ref != 'refs/heads/main' && github.ref != 'refs/heads/liefer/folge' }}
+
 permissions:
   contents: read
 
