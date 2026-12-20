@@ -47,10 +47,10 @@ describe("belastbarkeit und tagesReserve: EIN Budget je Aufruf", () => {
     const q = quelle("src/lib/fachlogik.js");
     const b = funktion(q, "export function belastbarkeit(");
     expect(b.split("neuesVorgabenBudget()").length - 1).toBe(1);
-    expect(b).toContain("tagesReserve(m, d, da.id, { vorgabenBudget })");
+    expect(b).toContain("tagesReserve(m, d, da.id, { vorgabenBudget, ersatzIdx })");
     const t = funktion(q, "export function tagesReserve(");
     expect(t).toContain("(opt && opt.vorgabenBudget) || neuesVorgabenBudget()");
-    expect(t).toContain("{ vorgabenBudget }");
+    expect(t).toContain("{ vorgabenBudget, idx: opt && opt.ersatzIdx }");
   });
 });
 

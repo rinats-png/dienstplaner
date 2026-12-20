@@ -101,7 +101,7 @@ html:has(.m-kopf){scroll-padding-top:76px;}
 @media screen and (forced-colors: none){
   @supports ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))){
     .sw-root:not(.feldmodus) .kopfblock.c15-kopf{background-color:transparent; background-image:var(--c15-kopf-flaeche);}
-    .sw-root:not(.feldmodus) .seitenleiste{background-color:transparent; background-image:var(--c15-leiste);
+    .sw-root:not(.feldmodus) .seitenleiste{background-color:var(--v4-sidebar); background-image:var(--c15-leiste);
       border-color:var(--c15-licht); box-shadow:var(--c15-leiste-kante);
       -webkit-backdrop-filter:var(--c15-filter); backdrop-filter:var(--c15-filter);}
     :root[data-v4-app] .sw-root:not(.feldmodus) [role="status"][style*="background"]{background-color:transparent !important;
@@ -319,13 +319,11 @@ html:has(.m-tabs){scroll-padding-bottom:calc(96px + env(safe-area-inset-bottom))
   .st-gruss{gap:6px; margin:0 0 8px; padding-inline:2px; align-items:center;}
   .st-gruss h1{font-size:21px; line-height:1.15; letter-spacing:-.025em;}
   .st-gruss p{font-size:12px; line-height:1.3; margin-top:2px;}
-  .st-bereich{display:flex; flex-wrap:nowrap; overflow-x:auto; scrollbar-width:none; -webkit-overflow-scrolling:touch;
-    overscroll-behavior-x:contain; padding:3px; gap:2px; border-radius:var(--v4-r-pille);
+  .st-bereich{display:flex; flex-wrap:wrap; padding:3px; gap:2px; border-radius:var(--v4-r-gross);
     border:var(--c15-kantenbreite) solid var(--v4-line-soft);
     background:var(--st-kachel); box-shadow:none; width:100%; max-width:100%; box-sizing:border-box;}
-  .st-bereich::-webkit-scrollbar{display:none;}
-  .st-bereich-knopf{flex:0 0 auto; padding:5px 10px; font-size:12px; line-height:1.2; min-height:32px;
-    border-radius:var(--v4-r-pille); white-space:nowrap;}
+  .st-bereich-knopf{flex:0 1 auto; max-width:100%; padding:5px 10px; font-size:12px; line-height:1.2; min-height:32px;
+    border-radius:var(--v4-r-gross); text-align:left; overflow-wrap:anywhere;}
   .st-bereich-knopf[aria-pressed="true"]{background:var(--rahmen-an-grund); color:var(--rahmen-an-schrift); box-shadow:none; font-weight:620;}
 
   /* Kompakte Schnellwege: 2×2 Raster unter der Tagesbesetzung */
@@ -413,8 +411,8 @@ html:has(.m-tabs){scroll-padding-bottom:calc(96px + env(safe-area-inset-bottom))
   .kopfleiste .kopf-menue, .kopfleiste .ikn, .kopfleiste .suchknopf, .kopfleiste .avatarknopf{width:40px; height:40px; min-width:40px; min-height:40px;}
   .sw-root main.bereich{padding:6px 10px calc(86px + env(safe-area-inset-bottom));}
   .st-gruss h1{font-size:20px;}
-  .st-bereich{border-radius:var(--v4-r-pille); flex-wrap:nowrap; width:100%; max-width:100%;}
-  .st-bereich-knopf{padding:5px 9px; font-size:11.5px; min-height:30px; white-space:nowrap;}
+  .st-bereich{border-radius:var(--v4-r-gross); flex-wrap:wrap; width:100%; max-width:100%;}
+  .st-bereich-knopf{padding:5px 9px; font-size:11.5px; min-height:30px; overflow-wrap:anywhere;}
   .st-aktionen{grid-template-columns:repeat(2, minmax(0, 1fr)); gap:6px;}
   .st-aktion{min-height:44px; padding:6px 8px; gap:6px;}
   .st-aktion .st-chip{width:26px; height:26px;}

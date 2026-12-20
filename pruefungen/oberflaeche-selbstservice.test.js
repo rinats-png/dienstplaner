@@ -154,7 +154,7 @@ describe("Ansichten mit gekürzten Daten", () => {
     expect(pb).toContain("return befundeFuer(sitz, einheit ? pruefenEinheit(m, einheit, von, bis) : pruefen(m, von, bis));");
     expect(pb.match(/\breturn\b/g)).toHaveLength(2);
     expect(pb).toContain("if (ohneBereich) return [];");
-    expect(APP).toContain('const bef = befundeFuer(sitz, pruefen(m, heute(), addDays(heute(), 13)))');
+    expect(APP).toContain("befundeFuer(sitz, pruefen(m, heute(), addDays(heute(), 13)))");
   });
   it("Tagesnotizen nur mit Planungsrecht", () => {
     expect(APP).toMatch(/\{darf\(sitz, "plan\.edit\.unit"\) && \(\n\s+<div[^\n]*\n\s+<Btn size="sm" kind="quiet" onClick=\{\(\) => akt\.oeffneNotizen\(`tag\|/);
@@ -275,7 +275,7 @@ describe("Konten und Befunde nach sichtbereich", () => {
     expect(funktion("Personal")).toContain("zeigt && kontoSichtbar(sitz, p)");
     expect(funktion("Personalakte")).toContain("const zeigt = kontoSichtbar(sitz, p);");
     expect(funktion("Lagebild")).toContain("kontoSichtbar(sitz, p) && stundenkonto(");
-    expect(funktion("tagesaufgaben")).toContain("kontoSichtbar(sitz, x) && stundenkonto(");
+    expect(funktion("tagesaufgaben")).toMatch(/!kontoSichtbar\(sitz, x\)\) continue;\s*const k = stundenkonto\(m, x, ym, kontoOpt\);/);
   });
 });
 

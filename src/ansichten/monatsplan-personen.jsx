@@ -59,7 +59,8 @@ export function personenDerEinheit(m, sitz, e, tage, suche = "") {
 }
 
 /** Zeilen je Person unter dem Kopf einer Einheit. `stunden`: Spalte „Std.“ am Ende. */
-export const Personenzeilen = memo(function Personenzeilen({ m, e, personen, tage, map, d0, oeffneTag, stunden, ym }) {
+const PersonenzeilenInnen = memo(function PersonenzeilenInnen({ m, e, personen, tage, map, d0, oeffneTag, stunden, ym, farbBg }) {
+  void farbBg; /* Erzwingt Neuaufbau bei Themenwechsel (global mutiertes C). */
   const tagMeta = tage.map((d) => ({
     d,
     kurz: fKurz(d),
@@ -103,3 +104,7 @@ export const Personenzeilen = memo(function Personenzeilen({ m, e, personen, tag
       </tr>);
   })}</>);
 });
+
+export function Personenzeilen(props) {
+  return <PersonenzeilenInnen {...props} farbBg={C.bg} />;
+}

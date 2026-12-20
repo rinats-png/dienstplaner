@@ -278,7 +278,7 @@ describe("3. POST /starten mit CENTRIC_SELBSTSTART_PERSONENGEBUNDEN=true", () =>
     return { status: a.status, daten: await a.json() };
   };
 
-  it("setzt preisversion === '2026-12-11', pakete === [], Erstleitung mit personId", async () => {
+  it("setzt preisversion === '2026-12-19', pakete === [], Erstleitung mit personId", async () => {
     const r = await starte({ name: "W32 Personengebunden GmbH", branche: "industrie", rollen: ["subplaner", "mitarbeiter", "betriebsrat"] });
     expect(r.status, JSON.stringify(r.daten)).toBe(200);
     expect(r.daten.zugaenge).toHaveLength(1);
@@ -287,7 +287,7 @@ describe("3. POST /starten mit CENTRIC_SELBSTSTART_PERSONENGEBUNDEN=true", () =>
 
     const g = await B.bestandLesen(laden(), r.daten.raum);
     const m = g.bestand.mandanten[0];
-    expect(m.preisversion).toBe("2026-12-11");
+    expect(m.preisversion).toBe("2026-12-19");
     expect(m.preisversion).toBe(AKTUELLE_PREISVERSION);
     expect(m.pakete || []).toEqual([]);
     expect(m.einstellungen.pakete).toEqual([]);
