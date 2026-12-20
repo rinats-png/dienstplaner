@@ -610,6 +610,7 @@ describe("S24-12 Wiedervorlagen (Parallel-Schreibschutz, Überfällig-Grenze, KP
       items: [
         { id: "wv_qa", titel: "QA WV", faelligAm: "2026-12-10", erledigt: false, mandantId: "qa-m1" },
         { id: "wv_fremd", titel: "Fremde WV", faelligAm: "2026-12-10", erledigt: false, mandantId: "gk-501" },
+        { id: "wv_global", titel: "Globale WV", faelligAm: "2026-12-10", erledigt: false, mandantId: null },
       ],
     });
     await s.setJSON("grosskunden:angebote", {
@@ -618,6 +619,7 @@ describe("S24-12 Wiedervorlagen (Parallel-Schreibschutz, Überfällig-Grenze, KP
       items: [
         { id: "a_qa", nummer: "ANG-2026-0001", mandantId: "qa-m1", mandantRaum: "qa-raum-s24", status: "entwurf" },
         { id: "a_fremd", nummer: "ANG-2026-0002", mandantId: "gk-501", mandantRaum: "haupt", status: "entwurf" },
+        { id: "a_global", nummer: "ANG-2026-0003", mandantId: null, mandantRaum: "haupt", status: "entwurf" },
       ],
     });
 
@@ -632,6 +634,69 @@ describe("S24-12 Wiedervorlagen (Parallel-Schreibschutz, Überfällig-Grenze, KP
       expect(r.json.kpi.offeneAngebote).toBe(1);
       expect(r.json.kpi.offeneWiedervorlagen).toBe(1);
       expect(r.json.kpi.ueberfaelligeWiedervorlagen).toBe(1);
+
+      // GET /wiedervorlagen: nur eigener QA-Mandant (weder fremd noch null)
+      const wvGet = await aufruf("/api/grosskunden/wiedervorlagen", { token: qaToken });
+      expect(wvGet.status).toBe(200);
+      expect(wvGet.json.items.map((w) => w.id)).toEqual(["wv_qa"]);
+
+      // POST ohne mandantId oder mit fremder mandantId -> 403
+      expect(
+        (await aufruf("/api/grosskunden/wiedervorlagen", {
+          methode: "POST",
+          token: qaToken,
+          rumpf: { titel: "Ohne Mandant", faelligAm: "2026-12-22" },
+        })).status,
+      ).toBe(403);
+      expect(
+        (await aufruf("/api/grosskunden/wiedervorlagen", {
+          methode: "POST",
+          token: qaToken,
+          rumpf: { titel: "Fremd", faelligAm: "2026-12-22", mandantId: "gk-501" },
+        })).status,
+      ).toBe(403);
+
+      // POST im eigenen QA-Mandanten -> items enthalten ausschließlich eigene Einträge
+      const wvPost = await aufruf("/api/grosskunden/wiedervorlagen", {
+        methode: "POST",
+        token: qaToken,
+        rumpf: { titel: "QA Neu", faelligAm: "2026-12-22", mandantId: "qa-m1" },
+      });
+      expect(wvPost.status).toBe(201);
+      expect(wvPost.json.items.every((w) => w.mandantId === "qa-m1")).toBe(true);
+      expect(wvPost.json.items.map((w) => w.id)).toEqual(["wv_qa", wvPost.json.eintrag.id]);
+
+      // PUT auf fremde/globale -> 403; auf eigene -> items strikt gefiltert
+      expect(
+        (await aufruf("/api/grosskunden/wiedervorlagen", {
+          methode: "PUT",
+          token: qaToken,
+          rumpf: { id: "wv_global", erledigt: true },
+        })).status,
+      ).toBe(403);
+      const wvPut = await aufruf("/api/grosskunden/wiedervorlagen", {
+        methode: "PUT",
+        token: qaToken,
+        rumpf: { id: wvPost.json.eintrag.id, erledigt: true },
+      });
+      expect(wvPut.status).toBe(200);
+      expect(wvPut.json.items.every((w) => w.mandantId === "qa-m1")).toBe(true);
+
+      // DELETE auf fremde/globale -> 403; auf eigene -> items strikt gefiltert (Fremde bleiben im Store!)
+      expect(
+        (await aufruf("/api/grosskunden/wiedervorlagen?id=wv_fremd", {
+          methode: "DELETE",
+          token: qaToken,
+        })).status,
+      ).toBe(403);
+      const wvDel = await aufruf(`/api/grosskunden/wiedervorlagen?id=${encodeURIComponent(wvPost.json.eintrag.id)}`, {
+        methode: "DELETE",
+        token: qaToken,
+      });
+      expect(wvDel.status).toBe(200);
+      expect(wvDel.json.items.map((w) => w.id)).toEqual(["wv_qa"]);
+      const gespeichert = await s.get("grosskunden:wiedervorlagen", { type: "json" });
+      expect(gespeichert.items.map((w) => w.id).sort()).toEqual(["wv_fremd", "wv_global", "wv_qa"]);
     } finally {
       if (vorherQa === undefined) delete process.env.CENTRIC_QA_MODUS;
       else process.env.CENTRIC_QA_MODUS = vorherQa;

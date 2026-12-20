@@ -1148,7 +1148,7 @@ export default async function grosskundenBehandeln(req) {
     const wer = betreiberKennung(sitzung);
     const qaRaum = qaBetreiberRaum(sitzung);
     const qaMandanten = qaRaum ? await qaRaumMandanten(s, qaRaum) : null;
-    const mandantErlaubt = (id) => !qaMandanten || !id || qaMandanten.has(id);
+    const mandantErlaubt = (id) => !qaMandanten || (typeof id === "string" && id !== "" && qaMandanten.has(id));
 
     /* ---------- 1. Übersicht & Grenzüberschreitungshinweise ---------- */
     if (pfad === "/api/grosskunden") {
@@ -1718,9 +1718,11 @@ export default async function grosskundenBehandeln(req) {
             return fa < fb ? -1 : fa > fb ? 1 : 0;
           });
 
+      const sichtbareWv = (items) => (qaRaum ? items.filter((w) => mandantErlaubt(w.mandantId)) : items);
+
       if (methode === "GET") {
         const wvDaten = wiedervorlagenDatenNormalisieren(await jsonLesen(s, SCHLUESSEL_WIEDERVORLAGEN, {}));
-        const items = mitUeberfaellig(qaRaum ? wvDaten.items.filter((w) => mandantErlaubt(w.mandantId)) : wvDaten.items);
+        const items = mitUeberfaellig(sichtbareWv(wvDaten.items));
         return antwort({
           heute,
           prioritaeten: WIEDERVORLAGE_PRIORITAETEN,
@@ -1744,7 +1746,7 @@ export default async function grosskundenBehandeln(req) {
           const items = wvDaten.items.filter((x) => x.id !== id);
           await s.setJSON(SCHLUESSEL_WIEDERVORLAGEN, { items });
           await audit(sitzung, pfad, "ok", "wiedervorlage-loeschen", alt.mandantId || null, alt.id);
-          return antwort({ ok: true, geloescht: alt.id, items: mitUeberfaellig(items) });
+          return antwort({ ok: true, geloescht: alt.id, items: mitUeberfaellig(sichtbareWv(items)) });
         });
       }
 
@@ -1769,7 +1771,7 @@ export default async function grosskundenBehandeln(req) {
           }
           const prioritaet = WIEDERVORLAGE_PRIORITAETEN.includes(daten.prioritaet) ? daten.prioritaet : "normal";
           const mandantId = saubererText(daten.mandantId ?? "", 120, { erlaubtLeer: true }) || null;
-          if (qaRaum && mandantId && qaMandanten && !qaMandanten.has(mandantId)) {
+          if (qaRaum && !mandantErlaubt(mandantId)) {
             return fehler(403, "RAUM_GESPERRT", "Kein Zugriff auf einen fremden Mandanten.");
           }
           const mandantName = saubererText(daten.mandantName ?? "", 160, { erlaubtLeer: true }) || null;
@@ -1798,7 +1800,7 @@ export default async function grosskundenBehandeln(req) {
             {
               ok: true,
               eintrag: { ...eintrag, ueberfaellig: !eintrag.erledigt && eintrag.faelligAm < heute },
-              items: mitUeberfaellig(items),
+              items: mitUeberfaellig(sichtbareWv(items)),
             },
             201
           );
@@ -1845,7 +1847,7 @@ export default async function grosskundenBehandeln(req) {
         return antwort({
           ok: true,
           eintrag: { ...eintrag, ueberfaellig: !eintrag.erledigt && eintrag.faelligAm < heute },
-          items: mitUeberfaellig(items),
+          items: mitUeberfaellig(sichtbareWv(items)),
         });
       });
     }
