@@ -1,5 +1,5 @@
 import { getStore } from "../lib/ablage.mjs";
-import { bremse, vermerkeZuruecknehmen, herkunftErlaubt, zuVielAntwort, protokoll } from "../lib/schutz.mjs";
+import { bremse, vermerkeZuruecknehmen, kennungNachweisPerson, herkunftErlaubt, zuVielAntwort, protokoll } from "../lib/schutz.mjs";
 import { einladungNachweisOhneGesamt, einladungStapelAn } from "../lib/schalter.mjs";
 import { zuTief, zuTiefRumpf } from "../lib/rumpftiefe.mjs";
 import { einladungRechtePruefen, frischeBestaetigung } from "../lib/einladungen.mjs";
@@ -96,6 +96,12 @@ export default async (req) => {
         await vermerkeZuruecknehmen({ zurueck: bn.vermerke });
         await protokoll("einladung", k, "gebremst", bn.grund);
         return zuVielAntwort(bn.wartet);
+      }
+      const bnp = await bremse("einladung-nachweis-person", kennungNachweisPerson(s));
+      if (!bnp.frei) {
+        await vermerkeZuruecknehmen(bn);
+        await protokoll("einladung", k, "gebremst", bnp.grund);
+        return zuVielAntwort(bnp.wartet);
       }
     }
     const bz = await bremse("einladung", k);

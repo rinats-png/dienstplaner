@@ -256,21 +256,90 @@ async function atomarZaehlen(schluessel, vorigSchluessel, fensterSekunden) {
   }
 }
 
+/** Laufende (noch nicht auf der Platte abgeschlossene) Vermerke je Zählpräfix (`art:ziel:...`, `art:gesamt`).
+    Schlüssel → Zeitpunkt (ms). Verhindert sowohl Überschreitungen bei Gleichzeitigkeit (TOCTOU zwischen Auflisten und
+    Schreiben) als auch Doppeltzählung bei gestaffelten Anfragen (ein Schlüssel wird nur gezählt, wenn er im Auflisten
+    noch nicht steht). */
+const schwebend = new Map();
+
+/** Prozesslokale Sperren (`art:kennung` → `{ bis, stufe }`). Verhindert, dass gleichzeitige Aufrufe nach dem Lesen
+    von `sperre:` die frisch gesetzte Sperre durch `zaehlerLeeren()` umgehen oder die Sperrstufe mehrfach erhöhen. */
+const lokalGesperrt = new Map();
+
+function lokalSperreLesen(basis, jetzt) {
+  const e = lokalGesperrt.get(basis);
+  if (!e) return null;
+  if (e.bis <= jetzt) { lokalGesperrt.delete(basis); return null; }
+  return e;
+}
+
+function lokalSperreSetzen(basis, eintrag) {
+  lokalGesperrt.set(basis, eintrag);
+  if (lokalGesperrt.size > 500) {
+    const jetzt = Math.floor(Date.now() / 1000);
+    for (const [k, v] of lokalGesperrt) if (v.bis <= jetzt) lokalGesperrt.delete(k);
+  }
+}
+
+function neuerVermerk(praefix, jetztMs = Date.now()) {
+  const marke = `${jetztMs.toString(36)}${randomBytes(6).toString("hex")}`;
+  return { schluessel: `v:${praefix}:${marke}`, zeit: markeZeit(marke) };
+}
+
 /** Wie viele Versuche liegen unter `basis` im laufenden und im vorigen
-    Fenster? Ein Listenaufruf für beide. Wirft bei einem Fehler der Ablage —
-    still null zu zählen hieße, die Bremse unbemerkt zu öffnen. */
-async function versucheZaehlen(s, basis, fenster) {
+    Fenster? Ein Listenaufruf für beide; liefert zusätzlich die gesehenen
+    Schlüssel für die deduplizierte Einrechnung laufender Vermerke. Wirft bei
+    einem Fehler der Ablage — still null zu zählen hieße, die Bremse unbemerkt
+    zu öffnen. */
+async function versucheListe(s, basis, fenster) {
   const praefix = `v:${basis}:`;
   const { blobs } = await s.list({ prefix: praefix });
   const laufend = `${fenster}:`, vorig = `${fenster - 1}:`;
   /** @type {number[]} */
   const zeiten = [];
+  /** @type {Set<string>} */
+  const gesehen = new Set();
   for (const b of blobs) {
     const rest = b.key.slice(praefix.length);
     const glied = rest.startsWith(laufend) ? laufend : rest.startsWith(vorig) ? vorig : null;
-    if (glied) zeiten.push(markeZeit(rest.slice(glied.length)));
+    if (glied) {
+      gesehen.add(b.key);
+      zeiten.push(markeZeit(rest.slice(glied.length)));
+    }
   }
-  return zeiten;
+  return { zeiten, gesehen };
+}
+
+async function versucheZaehlen(s, basis, fenster) {
+  return (await versucheListe(s, basis, fenster)).zeiten;
+}
+
+/** Ziel- oder Gesamtgrenze prüfen und bei freiem Platz sofort synchron reservieren (GLEICHZEITIG_DICHT).
+    Ein bereits im Auflisten sichtbarer schwebender Schlüssel wird nicht doppelt gezählt. */
+async function dimensionZaehlen(s, basis, fensterIndex, fensterSekunden, versuche, jetztMs) {
+  const { zeiten, gesehen } = await versucheListe(s, basis, fensterIndex);
+  const offene = schwebend.get(basis);
+  if (offene) {
+    for (const [key, zeit] of offene) {
+      if (!gesehen.has(key)) zeiten.push(zeit);
+    }
+  }
+  const z = imFenster(zeiten, jetztMs, fensterSekunden, versuche);
+  if (z.n >= versuche) return { frei: false, wartet: z.wartet };
+  const vermerk = neuerVermerk(`${basis}:${fensterIndex}`, jetztMs);
+  let gruppe = offene;
+  if (!gruppe) {
+    gruppe = new Map();
+    schwebend.set(basis, gruppe);
+  }
+  gruppe.set(vermerk.schluessel, vermerk.zeit);
+  try {
+    await s.setJSON(vermerk.schluessel, 1);
+    return { frei: true, schluessel: vermerk.schluessel };
+  } finally {
+    gruppe.delete(vermerk.schluessel);
+    if (gruppe.size === 0) schwebend.delete(basis);
+  }
 }
 
 /** Zeitstempel aus der Marke eines Vermerks (versuchVermerken: Millisekunden zur Basis 36, dann 12 Hexzeichen Zufall).
@@ -280,8 +349,7 @@ const markeZeit = (marke) => (marke.length > 12 ? parseInt(marke.slice(0, -12), 
 /** Einen Versuch vermerken. Der Zufall im Namen verhindert Kollisionen.
     Wirft bei einem Fehler der Ablage (siehe bremse()). */
 async function versuchVermerken(s, praefix) {
-  const marke = `${Date.now().toString(36)}${randomBytes(6).toString("hex")}`;
-  const schluessel = `v:${praefix}:${marke}`;
+  const { schluessel } = neuerVermerk(praefix);
   await s.setJSON(schluessel, 1);
   return schluessel;
 }
@@ -388,6 +456,13 @@ export const GRENZEN = {
                            ein sicherheitskritischer Widerruf hängt nicht davon ab, was andere Betriebe tun. */
   einladung:            { ...ZUGAENGE_ZAHLEN },
   "einladung-nachweis": { ...ZUGAENGE_ZAHLEN },
+  /* ABN-A2-Folge: zusätzlicher Rateschutz je Person/Konto neben dem unveränderten Raumzähler `einladung-nachweis`
+     (schützt Passwort/Faktor einer Kontositzung raumübergreifend, keine Gesamtgrenze). */
+  "einladung-nachweis-person": { ...ZUGAENGE_ZAHLEN },
+  /* ABN-A2-Folge (Vorschlagswerte aus PR #277): zusätzliche fail-closed Kontingente je Person und je Betrieb,
+     ohne die bestehende Raumgrenze `einladung` (10/600 s) aufzuweichen. */
+  "einladung-ausstellen": { versuche: 30, fenster: 600, sperre: 600, failClosed: true },
+  "einladung-betrieb":    { versuche: 40, fenster: 600, sperre: 600, failClosed: true },
   "zugang-sperren":     { ...ZUGAENGE_ZAHLEN },
   lesen:      { versuche: 300, fenster: 60,   sperre: 60 },
   /* Abrufe eines Kalender-Feeds je GEHEIMNIS (WP-47b). Eigene Art, damit ein
@@ -641,6 +716,10 @@ export const WEITERE = {
     gesamt: { versuche: 200, fenster: 300 } },
 };
 
+/** Arten, deren Ziel- und Gesamtgrenzen gegen Gleichzeitigkeits-Überschreitungen und Doppeltzählung abgedichtet sind
+    (ABN-A2-Folge; schwebende Vermerke in dimensionZaehlen, einschließlich gesamtGrenze). */
+export const GLEICHZEITIG_DICHT = Object.freeze(new Set(Object.keys(WEITERE)));
+
 /**
  * Die Kennung, gegen die gezählt wird. Bevorzugt die Sitzung — sonst könnten
  * sich mehrere Personen hinter einem Firmenanschluss gegenseitig ausbremsen.
@@ -662,6 +741,18 @@ export function kennungPerson(sitzung) {
   const s = sitzung || {};
   const wer = s.person !== null && s.person !== undefined ? `p:${s.person}` : `r:${s.rolle || "?"}`;
   return `s:${kurz(s.bestand ?? "")}:${kurz(`${String(s.mandantId ?? s.betrieb ?? "")}|${wer}`)}`;
+}
+
+/**
+ * Kennung für den Rateschutz von Bestätigungsnachweisen je Person (ABN-A2-Folge).
+ * Bei einer Kontositzung gilt das Passwort bzw. der zweite Faktor raumübergreifend, daher wird nach Konto gezählt;
+ * bei einer Codesitzung entspricht sie kennungPerson(sitzung). Nur Hashwerte, kein Klartext.
+ */
+export function kennungNachweisPerson(sitzung) {
+  const s = sitzung || {};
+  if (s.herkunft && s.herkunft.art === "account" && typeof s.herkunft.accountId === "string" && s.herkunft.accountId)
+    return `acc:${kurz(s.herkunft.accountId)}`;
+  return kennungPerson(s);
 }
 
 /** Die Kennung eines BETRIEBS innerhalb eines Raums (Hashwert): für Zähler, die alle Personen eines Betriebs teilen,
@@ -1091,10 +1182,9 @@ export async function gesamtGrenze(art) {
   const gb = `${art}:gesamt`;
   try {
     const s = takt();
-    const z = imFenster(await versucheZaehlen(s, gb, gl.index), jetztMs, w.fenster, w.versuche);
-    if (z.n >= w.versuche)
-      return { frei: false, wartet: z.wartet, grund: "ungewöhnlich hohes Aufkommen", dimension: "gesamt" };
-    await versuchVermerken(s, `${gb}:${gl.index}`);
+    const d = await dimensionZaehlen(s, gb, gl.index, w.fenster, w.versuche, jetztMs);
+    if (!d.frei)
+      return { frei: false, wartet: d.wartet, grund: "ungewöhnlich hohes Aufkommen", dimension: "gesamt" };
     return { frei: true };
   } catch (e) {
     const fehler = String((e && /** @type {any} */ (e).message) || e).slice(0, 120);
@@ -1133,6 +1223,8 @@ export async function bremse(art, kennung, ziel, optionen = {}) {
   let lokalStand = null;
   /** W190 (Opus): der Zeitstempel, den DIESER Aufruf beim Zählen setzt — für eigeneVermerkeZuruecknehmen. */
   let eigeneZeit = null;
+  /** Vorläufige prozesslokale Sperre dieses Aufrufs (nur bis setJSON(sperreSchluessel) gelingt). */
+  let vorlaeufigeSperre = null;
   const lokalGezaehlt = () => {
     if (lokalStand === null) {
       eigeneZeit = lokalZaehlen(schluessel, lage.ende + g.fenster * 1000);
@@ -1172,6 +1264,9 @@ export async function bremse(art, kennung, ziel, optionen = {}) {
     }
     if (gesperrt && gesperrt.bis > jetzt)
       return { frei: false, wartet: gesperrt.bis - jetzt, grund: "gesperrt" };
+    const lsNachLesen = lokalSperreLesen(basis, jetzt);
+    if (lsNachLesen)
+      return { frei: false, wartet: lsNachLesen.bis - jetzt, grund: "gesperrt" };
 
     /* Weitere Dimensionen: Ziel und Gesamtaufkommen. Sie sperren nicht
        dauerhaft, sondern bremsen nur für dieses Fenster — sonst könnte
@@ -1182,22 +1277,27 @@ export async function bremse(art, kennung, ziel, optionen = {}) {
       if (w.ziel && ziel) {
         const zl = fensterLage(jetztMs, w.ziel.fenster);
         const zb = `${art}:ziel:${ziel}`;
-        const z = imFenster(await versucheZaehlen(s, zb, zl.index), jetztMs, w.ziel.fenster, w.ziel.versuche);
-        if (z.n >= w.ziel.versuche)
-          return { frei: false, wartet: z.wartet,
+        const dz = await dimensionZaehlen(s, zb, zl.index, w.ziel.fenster, w.ziel.versuche, jetztMs);
+        if (!dz.frei)
+          return { frei: false, wartet: dz.wartet,
             grund: "ungewöhnlich viele Versuche für diesen Betrieb", dimension: "ziel" };
-        zurueck.push(await versuchVermerken(s, `${zb}:${zl.index}`));
+        zurueck.push(dz.schluessel);
       }
       if (w.gesamt) {
         const gl = fensterLage(jetztMs, w.gesamt.fenster);
         const gb = `${art}:gesamt`;
-        const z = imFenster(await versucheZaehlen(s, gb, gl.index), jetztMs, w.gesamt.fenster, w.gesamt.versuche);
-        if (z.n >= w.gesamt.versuche)
-          return { frei: false, wartet: z.wartet,
+        const dg = await dimensionZaehlen(s, gb, gl.index, w.gesamt.fenster, w.gesamt.versuche, jetztMs);
+        if (!dg.frei) {
+          for (const zk of zurueck) await s.delete(zk).catch(() => {});
+          return { frei: false, wartet: dg.wartet,
             grund: "ungewöhnlich hohes Aufkommen", dimension: "gesamt" };
-        zurueck.push(await versuchVermerken(s, `${gb}:${gl.index}`));
+        }
+        zurueck.push(dg.schluessel);
       }
     }
+    const lsVorZaehlen = lokalSperreLesen(basis, jetzt);
+    if (lsVorZaehlen)
+      return { frei: false, wartet: lsVorZaehlen.bis - jetzt, grund: "gesperrt", vermerke: zurueck };
 
     /* Ein Schlüssel je Versuch statt eines Zählers.
 
@@ -1225,19 +1325,34 @@ export async function bremse(art, kennung, ziel, optionen = {}) {
        atomaren Zähler — siehe atomarZaehlen() unten. */
     /* Zuerst im Speicher zählen: Wirft die Ablage gleich danach, ist dieser
        Versuch trotzdem gezählt. */
+    const hatAtomar = !!(process.env.REDIS_REST_URL && process.env.REDIS_REST_TOKEN);
     const lokalN = lokalGezaehlt();
-    const eigenerVermerk = await versuchVermerken(s, schluessel);
+    let eigenerVermerk = null;
     /* Drei Quellen, absteigend nach Verlässlichkeit. Genommen wird der
        höchste Wert: Wer auf irgendeinem Weg über der Grenze liegt, ist
-       über der Grenze. Alle drei gleitend gelesen. */
-    const atomar = await atomarZaehlen(schluessel, vorigSchluessel, g.fenster);
-    const atomarN = atomar ? gewichtet(atomar.laufend, atomar.vorig, lage.anteil) : 0;
+       über der Grenze. Alle drei gleitend gelesen.
+       Bei lokal überschrittener Grenze (ohne atomaren Fremddienst) wird kein
+       überflüssiger Vermerk mehr geschrieben — so treiben parallele Absagen
+       den Blobzähler der ersten `versuche` Anfragen nicht vorzeitig hoch. */
+    let atomar = null;
     let blobN = 0;
-    if (atomar === null) {
-      blobN = imFenster(await versucheZaehlen(s, basis, fenster), jetztMs, g.fenster, g.versuche).n;
+    if (hatAtomar || lokalN <= g.versuche) {
+      eigenerVermerk = await versuchVermerken(s, schluessel);
+      atomar = await atomarZaehlen(schluessel, vorigSchluessel, g.fenster);
+      if (atomar === null) {
+        blobN = imFenster(await versucheZaehlen(s, basis, fenster), jetztMs, g.fenster, g.versuche).n;
+      }
     }
+    const atomarN = atomar ? gewichtet(atomar.laufend, atomar.vorig, lage.anteil) : 0;
     const stand = { n: Math.max(lokalN, atomarN, blobN) };
     if (stand.n > g.versuche) {
+      const schonGesperrt = lokalSperreLesen(basis, jetzt);
+      if (schonGesperrt)
+        return { frei: false, wartet: schonGesperrt.bis - jetzt, grund: "gesperrt",
+          stufe: schonGesperrt.stufe, vermerke: zurueck };
+      /* Synchron sperren, bevor das nächste await läuft: verhindert mehrfaches Hochstufen und Durchschlupf. */
+      vorlaeufigeSperre = { bis: jetzt + g.sperre, stufe: 0 };
+      lokalSperreSetzen(basis, vorlaeufigeSperre);
       /* Steigende Sperre: Wer wiederholt anrennt, wartet jedes Mal doppelt
          so lange. Für einen ehrlichen Nutzer, der sich einmal vertippt,
          ändert sich nichts — für einen Angreifer wird jeder weitere Anlauf
@@ -1255,7 +1370,9 @@ export async function bremse(art, kennung, ziel, optionen = {}) {
       const dauer = g.steigend
         ? Math.min(g.max || 86400, g.sperre * Math.pow(2, stufe))
         : g.sperre;
+      lokalSperreSetzen(basis, { bis: jetzt + dauer, stufe });
       await s.setJSON(sperreSchluessel, { bis: jetzt + dauer, seit: jetzt, stufe });
+      vorlaeufigeSperre = null;
       if (g.steigend) await s.setJSON(`stufe:${art}:${kennung}`,
         { n: Math.min(stufe + 1, 12), zuletzt: jetzt, ende: jetzt + dauer });
       /* Die Strafe tragen Sperre und Stufe. Der Zählstand wird geleert —
@@ -1277,6 +1394,7 @@ export async function bremse(art, kennung, ziel, optionen = {}) {
     return { frei: true, uebrig: Math.max(0, Math.floor(g.versuche - stand.n)), zurueck,
       eigen: { herkunft: eigenerVermerk, lokal: schluessel, zeit: eigeneZeit } };
   } catch (e) {
+    if (vorlaeufigeSperre && lokalGesperrt.get(basis) === vorlaeufigeSperre) lokalGesperrt.delete(basis);
     /* Fällt die Ablage aus, wird NICHT durchgelassen, sondern im
        Prozessspeicher weitergezählt. Vorher hieß es hier „Verfügbarkeit vor
        Schutz“ und `{frei: true}` — damit öffnete schon ein beschädigter
@@ -1320,6 +1438,8 @@ export async function bremseVorschau(art, kennung, optionen = {}) {
     if (gesperrt === undefined || (gesperrt !== null && (typeof gesperrt !== "object" || !Number.isFinite(gesperrt.bis))))
       return zu("gesperrt", g.sperre);
     if (gesperrt && gesperrt.bis > jetzt) return zu("gesperrt", gesperrt.bis - jetzt);
+    const lsV = lokalSperreLesen(basis, jetzt);
+    if (lsV) return zu("gesperrt", lsV.bis - jetzt);
     const lokalListe = [...lokalZeiten(`${basis}:${lage.index - 1}`), ...lokalZeiten(`${basis}:${lage.index}`)];
     const blobListe = await versucheZaehlen(s, basis, lage.index);
     const nLokal = imFenster(lokalListe, jetztMs, g.fenster, g.versuche).n;
@@ -1392,6 +1512,7 @@ export async function entlasten(art, kennung, b) {
      die richtigen. Das vorige Fenster zählt gleitend mit, also wird es mit
      entlastet. */
   await zaehlerLeeren(takt(), art, kennung, fenster);
+  lokalGesperrt.delete(`${art}:${kennung}`);
   try {
     await takt().delete(`sperre:${art}:${kennung}`);
     /* Auch die Steigerungsstufe zurücksetzen — wer sich erfolgreich
@@ -1401,15 +1522,18 @@ export async function entlasten(art, kennung, b) {
 }
 
 /** Antwort bei Überschreitung — mit Wartezeit, damit ein ehrlicher Aufrufer weiß, wann wieder. */
-export const zuVielAntwort = (wartet) => new Response(JSON.stringify({
-  fehler: "zu viele Anfragen",
-  text: `Bitte in ${wartet > 60 ? `${Math.ceil(wartet / 60)} Minuten` : `${wartet} Sekunden`} erneut versuchen.`,
-  wartet,
-}), { status: 429, headers: {
-  "content-type": "application/json; charset=utf-8",
-  "retry-after": String(wartet),
-  "cache-control": "no-store",
-} });
+export const zuVielAntwort = (wartet) => {
+  const w = Number.isFinite(Number(wartet)) && Number(wartet) > 0 ? Math.ceil(Number(wartet)) : 1;
+  return new Response(JSON.stringify({
+    fehler: "zu viele Anfragen",
+    text: `Bitte in ${w > 60 ? `${Math.ceil(w / 60)} Minuten` : `${w} Sekunden`} erneut versuchen.`,
+    wartet: w,
+  }), { status: 429, headers: {
+    "content-type": "application/json; charset=utf-8",
+    "retry-after": String(w),
+    "cache-control": "no-store",
+  } });
+};
 
 /* --------------------------------------------------------------------------
    PROTOKOLL
