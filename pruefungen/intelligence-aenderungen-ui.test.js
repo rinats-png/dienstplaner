@@ -5,7 +5,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { readFileSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { MeineAenderungen, MEINE_AENDERUNG_TEXTE, Aenderungsuebersicht, AenderungenKarte, aenderungenAbfragen, gesehenAusfuehren, GESEHEN_TEXTE, AENDERUNG_TEXTE } from "../src/ansichten/intelligence/Aenderungsuebersicht.jsx";
+import { MeineAenderungen, MEINE_AENDERUNG_TEXTE, Aenderungsuebersicht, AenderungenKarte, aenderungenAbfragen, gesehenAusfuehren, GESEHEN_TEXTE, AENDERUNG_TEXTE, AENDERUNG_FILTER_TEXTE, aenderungenFiltern, zaehlerBerechnen, diffArtKlasse } from "../src/ansichten/intelligence/Aenderungsuebersicht.jsx";
 
 import { F15_ZUSAMMENFASSUNG_TEXT, meineAenderungen, aenderungsstandErzeugen } from "../server/lib/intelligence/funktionen/aenderungsuebersicht.mjs";
 import { betrieb, bestand, S } from "./intelligence-gateway-fixture.mjs";
@@ -134,5 +134,64 @@ describe("Rundlauf mit dem synthetischen Pflegebetrieb: keine Statusabfrage für
       expect(renderToStaticMarkup(h(Aenderungsuebersicht, { rolle, uebersicht: u })), rolle).toBe("");
       expect(renderToStaticMarkup(h(MeineAenderungen, { rolle, uebersicht: u })), rolle).toBe("");
     }
+  });
+});
+
+describe("WP-I24 Crystal 1.5: Filter, Zähler-Fallback, Diff-Bausteine & CSS-Grenzen", () => {
+  const EV = [
+    { personId: "p1", name: "Anna Muster", datum: "2026-11-03", art: "neu", von: null, nach: { id: "F", kurz: "F" }, entwurf: false },
+    { personId: "p2", name: "Ben Beispiel", datum: "2026-11-04", art: "geaendert", von: { id: "F", kurz: "F" }, nach: { id: "S", kurz: "S" }, entwurf: true },
+    { personId: "p3", name: "Clara Test", datum: "2026-11-05", art: "entfernt", von: { id: "N", kurz: "N" }, nach: null, entwurf: false },
+  ];
+
+  it("zaehlerBerechnen nutzt gültige Server-Zahlen und fällt bei fehlenden/ungültigen sicher auf Ereigniszählung zurück", () => {
+    expect(zaehlerBerechnen(EV, undefined)).toEqual({ neu: 1, geaendert: 1, entfernt: 1 });
+    expect(zaehlerBerechnen(EV, { neu: 9, geaendert: -1, entfernt: "x" })).toEqual({ neu: 9, geaendert: 1, entfernt: 1 });
+    expect(zaehlerBerechnen([], { neu: 0, geaendert: 0, entfernt: 0 })).toEqual({ neu: 0, geaendert: 0, entfernt: 0 });
+  });
+
+  it("aenderungenFiltern filtert nach Art, Entwurf und Suche (Name nur mit mitName=true)", () => {
+    expect(aenderungenFiltern(EV, { art: "neu" }).map((e) => e.personId)).toEqual(["p1"]);
+    expect(aenderungenFiltern(EV, { entwurf: "entwurf" }).map((e) => e.personId)).toEqual(["p2"]);
+    expect(aenderungenFiltern(EV, { entwurf: "veroeffentlicht" }).map((e) => e.personId)).toEqual(["p1", "p3"]);
+    expect(aenderungenFiltern(EV, { suche: "04.11.2026" }).map((e) => e.personId)).toEqual(["p2"]);
+    expect(aenderungenFiltern(EV, { suche: "2026-11-05" }).map((e) => e.personId)).toEqual(["p3"]);
+    expect(aenderungenFiltern(EV, { suche: "clara" }).map((e) => e.personId)).toEqual(["p3"]);
+    expect(aenderungenFiltern(EV, { suche: "clara", mitName: false })).toEqual([]);
+    expect(aenderungenFiltern(EV, { suche: " S ", mitName: false }).map((e) => e.personId)).toEqual(["p2"]);
+    expect(aenderungenFiltern(EV, { suche: "frei" }).map((e) => e.personId)).toEqual(["p1", "p3"]);
+  });
+
+  it("diffArtKlasse, Crystal-1.5-Filterleiste, ohneVergleich-Hinweis und leerer Filterzustand", () => {
+    expect(diffArtKlasse("neu")).toContain("c15a-pille--neu");
+    expect(diffArtKlasse("geaendert")).toContain("c15a-pille--geaendert");
+    expect(diffArtKlasse("entfernt")).toContain("c15a-pille--entfernt");
+    const u = { status: "ok", ereignisse: EV, zaehler: undefined, ohneVergleich: 2 };
+    const html = renderToStaticMarkup(h(Aenderungsuebersicht, { rolle: "leitung", uebersicht: u }));
+    expect(html).toContain("c15f-karte c15a-karte");
+    expect(html).toContain("1 neu eingeplant · 1 geändert · 1 nicht mehr eingeplant");
+    expect(html).toContain(AENDERUNG_FILTER_TEXTE.artGruppe);
+    expect(html).toContain(AENDERUNG_FILTER_TEXTE.entwurfGruppe);
+    expect(html).toContain("2 Personen stehen nur in einem der beiden Stände und wurden nicht verglichen.");
+    expect(html).not.toMatch(/\bKI\b|Intelligence/i);
+
+    const gef = renderToStaticMarkup(h(Aenderungsuebersicht, { rolle: "planer", uebersicht: u, initialFilter: { art: "entfernt" } }));
+    expect(gef).toContain("Clara Test");
+    expect(gef).not.toContain("Anna Muster");
+    expect(gef).toContain("1 von 3 angezeigt");
+
+    const leer = renderToStaticMarkup(h(Aenderungsuebersicht, { rolle: "planer", uebersicht: u, initialFilter: { suche: "nichtvorhanden" } }));
+    expect(leer).toContain(AENDERUNG_FILTER_TEXTE.keineTreffer);
+    expect(leer).toContain(AENDERUNG_FILTER_TEXTE.zuruecksetzen);
+
+    const eigen = renderToStaticMarkup(h(MeineAenderungen, { rolle: "mitarbeiter", uebersicht: u }));
+    expect(eigen).toContain(AENDERUNG_FILTER_TEXTE.artGruppe);
+    expect(eigen).not.toContain("Anna Muster");
+    expect(eigen).not.toContain(AENDERUNG_TEXTE.entwurf);
+  });
+
+  it("aenderungen.css nutzt nur Tokens (keine Farbliterale, kein transition)", () => {
+    const css = lies("src/crystal15/aenderungen.css").replace(/\/\*[\s\S]*?\*\//g, "");
+    expect(css).not.toMatch(/#[0-9a-f]{3,8}\b|rgba?\(|hsla?\(|color-mix\(|transition/i);
   });
 });

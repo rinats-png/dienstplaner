@@ -46,7 +46,7 @@
    ========================================================================== */
 import { besetzung } from "./plan.mjs";
 import { fachkraftQuoteDienste, fachkraftQuoteLuecke } from "./befunde.mjs";
-import { dim_ } from "../regelwerk.mjs";
+import { dim_, maxFolgeLage } from "../regelwerk.mjs";
 import { lueckenUrsache, budgetNeu, LUECKEN_MAX } from "./luckenursache.mjs";
 import { nachpruefen, PLANER_GRENZE } from "./planer.mjs";
 import { planbefundAufwandMonat, PLANBEFUND_GRENZE } from "./einsatz.mjs";
@@ -263,8 +263,8 @@ function berichtRechnen(m, e, mitWunsch) {
   /* … Nachprüfung der eigenen Einteilungen: je Einteilung eine Einsatzprüfung (P + 1) und die Vorwärtsprüfung (2 je Folgetag), je Tag
      die Bestandspersonen (2 P) — dieselbe Rechnung wie die Reserve des Planers. */
   const n = e.gesetzt.length;
-  const mf = Number(m.einstellungen.maxFolge);
-  const W = mf > 0 ? Math.ceil(mf) : 0;
+  const mfLage = maxFolgeLage(m.einstellungen.maxFolge);
+  const W = mfLage.gueltig ? /** @type {number} */ (mfLage.wert) : 0;
   if (n * (P + 1 + 2 * W) + 2 * nTage * P > BERICHT_GRENZE.nachpruefung) return nein("aufwand");
   /* Planbefunde: die Nachprüfung rechnet den fertigen Plan je Person einmal (Zwischenergebnisse, planer.mjs nachpruefen) — je Einteilung
      der Teil ohne sie, je Person der Teil des Plans, genau für diesen Monat (planbefundAufwandMonat; nie über planbefundAufwandHoechst). */

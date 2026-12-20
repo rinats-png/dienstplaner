@@ -74,6 +74,14 @@ export const BERICHT_GRUND_TEXT = Object.freeze({
   nicht_bewertet: "Wünsche bewertet der Planer noch nicht.",
   wunsch_nicht_vollstaendig: "Die Wünsche ließen sich nicht vollständig bewerten.",
 });
+/** Grund einer einzelnen nicht bewertbaren Wunschvorgabe (Kennungen aus wunsch.mjs). */
+export const WUNSCH_GRUND_TEXT = Object.freeze({
+  aufwand: "Der Rechenaufwand für diesen Monat war zu groß; die Wunschvorgabe wurde nicht bewertet.",
+  zu_viele_vorgaben: "Es gibt mehr aktive Vorgaben, als zugleich bewertet werden; diese Wunschvorgabe wurde nicht bewertet.",
+  wunsch_regelart: "Diese Regelart mit der Stärke Wunsch wird im Plan nicht bewertet.",
+  nicht_auswertbar: "Die Parameter der Wunschvorgabe sind nicht auswertbar.",
+  kein_bewertbarer_wunschtag: "Im Zeitraum liegt kein bewertbarer Wunschtag.",
+});
 /** Ursache einer offenen Stelle (Wertliste BERICHT_URSACHEN des Rechenkerns). */
 export const BERICHT_URSACHE_TEXT = Object.freeze({
   besetzt: "Bei der Nachrechnung ist die Stelle besetzt.",
@@ -193,6 +201,7 @@ function kategorieAnzeige(k, m) {
       const e = zahl(x.erfuellt), ne = zahl(x.nichtErfuellt), u = zahl(x.unbekannt);
       if (x.kleineGruppe === true) z += " Kleine Gruppe: Zahlen werden nicht genannt.";
       else if (e !== null && ne !== null) z += ` ${e} Wunschtage erfüllt, ${ne} nicht erfüllt${u ? `, ${u} nicht bewertbar` : ""}.`;
+      else if (sx === "nicht-bewertbar" && x.grund) z += ` ${hat(WUNSCH_GRUND_TEXT, x.grund) ? WUNSCH_GRUND_TEXT[x.grund] : BERICHT_TEXTE.grundUnbekannt}`;
       zeilen.push(z);
     }
     const tz = tageswunschZeile(k.tageswuensche);
