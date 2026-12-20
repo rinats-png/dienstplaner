@@ -235,6 +235,9 @@ html[data-v4-aktiv] :focus-visible,
    sind dort genau die inline gestalteten; alle anderen sind ohnehin höher, min-height ändert sie nicht. Nicht über das
    style-Attribut ausgewählt: Der Browser schreibt „background: transparent“ als „background: none“ um. */
 html[data-v4-aktiv] button:not([class]){min-height:24px;}
+@media (pointer: coarse){
+  html[data-v4-aktiv] button:not([class]){min-height:44px !important;}
+}
 `;
 
 export const v4Stil = () => v4Variablen() + v4Komponenten();
