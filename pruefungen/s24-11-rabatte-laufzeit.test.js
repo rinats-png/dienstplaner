@@ -349,6 +349,60 @@ describe("S24-11 — 5. 10 %-Jahresrabatt vs. 20 %-Pilot-Ausschluss", () => {
     expect(mitZusatz.endsummeEuro).toBe(76.01);
   });
 
+  it("rabatte.mjs: Cross-Scope ersetzen vs. std / ersetzen kumuliert nie (S24-30a)", () => {
+    const posten = [
+      { text: "Grundtarif", art: "grundtarif", betragEuro: 100 },
+      { text: "Planer", art: "planer", betragEuro: 100 },
+    ];
+
+    /* grundtarif std 20 % + gesamt ersetzen 10 % -> 10 % ersetzen verdrängt Teilbereichs-std (nie 72 €!) */
+    const gesamtErs = rabatteAufPostenAnwenden(posten, [
+      { id: "rk_std_g", art: "prozentnachlass", status: "aktiv", prozent: 20, anwendungsbereich: "grundtarif", gueltigAb: "2026-12-01", gueltigBis: "2027-12-31" },
+      { id: "rk_ers_all", art: "prozentnachlass", status: "aktiv", prozent: 10, anwendungsbereich: "gesamt", individuell: true, kombinationsModus: "ersetzen", gueltigAb: "2026-12-01", gueltigBis: "2027-01-31" },
+    ], "2026-12");
+    expect(gesamtErs.posten[0].endbetragEuro).toBe(90);
+    expect(gesamtErs.posten[1].endbetragEuro).toBe(90);
+    expect(gesamtErs.endsummeEuro).toBe(180);
+    expect(gesamtErs.angewendet).toHaveLength(1);
+    expect(gesamtErs.angewendet[0].ersetztStandard).toBe(true);
+
+    /* grundtarif std 20 % + gesamt ersetzen 0 % -> komplett 0 % Rabatt (100 € / 100 €) */
+    const gesamtErs0 = rabatteAufPostenAnwenden(posten, [
+      { id: "rk_std_g", art: "prozentnachlass", status: "aktiv", prozent: 20, anwendungsbereich: "grundtarif", gueltigAb: "2026-12-01", gueltigBis: "2027-12-31" },
+      { id: "rk_ers_0", art: "prozentnachlass", status: "aktiv", prozent: 0, anwendungsbereich: "gesamt", individuell: true, kombinationsModus: "ersetzen", gueltigAb: "2026-12-01", gueltigBis: "2027-01-31" },
+    ], "2026-12");
+    expect(gesamtErs0.endsummeEuro).toBe(200);
+    expect(gesamtErs0.rabattBetragEuro).toBe(0);
+    expect(gesamtErs0.angewendet[0].ersetztStandard).toBe(true);
+
+    /* grundtarif ersetzen 10 % + gesamt std 20 % -> Grundtarif 90 €, Planer 80 € (nie 72 €!) */
+    const teilErs = rabatteAufPostenAnwenden(posten, [
+      { id: "rk_ers_g", art: "prozentnachlass", status: "aktiv", prozent: 10, anwendungsbereich: "grundtarif", individuell: true, kombinationsModus: "ersetzen", gueltigAb: "2026-12-01", gueltigBis: "2027-01-31" },
+      { id: "rk_std_all", art: "prozentnachlass", status: "aktiv", prozent: 20, anwendungsbereich: "gesamt", gueltigAb: "2026-12-01", gueltigBis: "2027-12-31" },
+    ], "2026-12");
+    expect(teilErs.posten[0].endbetragEuro).toBe(90);
+    expect(teilErs.posten[1].endbetragEuro).toBe(80);
+    expect(teilErs.endsummeEuro).toBe(170);
+
+    /* grundtarif ersetzen 0 % + gesamt std 20 % -> Grundtarif bleibt 100 €, Planer 80 € */
+    const teilErs0 = rabatteAufPostenAnwenden(posten, [
+      { id: "rk_ers_g0", art: "prozentnachlass", status: "aktiv", prozent: 0, anwendungsbereich: "grundtarif", individuell: true, kombinationsModus: "ersetzen", gueltigAb: "2026-12-01", gueltigBis: "2027-01-31" },
+      { id: "rk_std_all", art: "prozentnachlass", status: "aktiv", prozent: 20, anwendungsbereich: "gesamt", gueltigAb: "2026-12-01", gueltigBis: "2027-12-31" },
+    ], "2026-12");
+    expect(teilErs0.posten[0].endbetragEuro).toBe(100);
+    expect(teilErs0.posten[1].endbetragEuro).toBe(80);
+    expect(teilErs0.endsummeEuro).toBe(180);
+
+    /* grundtarif ersetzen 10 % + gesamt ersetzen 5 % -> spezifisch gewinnt (90 €), Planer 95 € (nie 85,50 €!) */
+    const beideErs = rabatteAufPostenAnwenden(posten, [
+      { id: "rk_ers_g", art: "prozentnachlass", status: "aktiv", prozent: 10, anwendungsbereich: "grundtarif", individuell: true, kombinationsModus: "ersetzen", gueltigAb: "2026-12-01", gueltigBis: "2027-01-31" },
+      { id: "rk_ers_all", art: "prozentnachlass", status: "aktiv", prozent: 5, anwendungsbereich: "gesamt", individuell: true, kombinationsModus: "ersetzen", gueltigAb: "2026-12-01", gueltigBis: "2027-01-31" },
+    ], "2026-12");
+    expect(beideErs.posten[0].endbetragEuro).toBe(90);
+    expect(beideErs.posten[1].endbetragEuro).toBe(95);
+    expect(beideErs.endsummeEuro).toBe(185);
+  });
+
   it("preise.mjs (PREISVERSION_1219): 20 %-Pilot schließt 10 %-Jahresrabatt aus, Jahresrabatt gilt nach Pilot-Ablauf", () => {
     const mandant = {
       preisgestaltung: {
