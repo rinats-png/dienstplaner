@@ -29,7 +29,7 @@ export function ObjektberichtVorschau({ m, von, bis, zugriff = "keiner", dienstz
               : <ul style={{ margin: "6px 0 0", paddingLeft: 18 }}>
                 {zeilen.map((z) => (
                   <li key={`${z.datum}|${z.dienst}|${z.posten}`}>
-                    {z.datum} · {z.name}: {z.status === "ungeklärt" ? "Dienstzeit ungeklärt" : `${z.ist} von ${z.soll} besetzt${z.fehlt > 0 ? `, es fehlt ${z.fehlt}` : ""}`}
+                    {z.datum} · {z.name}: {z.status === "ungeklärt" ? "Dienstzeit ungeklärt" : `${z.ist} von ${z.soll} besetzt${z.fehlt > 0 ? `, ${z.fehlt === 1 ? "es fehlt 1 Person" : `es fehlen ${z.fehlt} Personen`}` : ""}`}
                   </li>))}
               </ul>}
             <p style={{ margin: "6px 0 0", fontSize: 13 }}>Ereignisse im Zeitraum: {b.ereignisse.length}</p>

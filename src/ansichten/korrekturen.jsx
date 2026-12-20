@@ -129,21 +129,23 @@ export function ZeitFormular({ datum, start = "", ende = "", pause = "", zweiter
   const zeitFehler = feld === "zeit", endeFehler = zeitFehler || feld === "ende", grundFehler = feld === "grund";
   const z2Feld = (wert) => feld === "zweiter" ? { "aria-invalid": wert ? undefined : "true", "aria-describedby": fehlerId } : {};
   return (
-    <div style={{ display: "flex", gap: 10, flexWrap: "wrap", alignItems: "flex-end", padding: "8px 0" }}>
-      <label style={{ fontSize: 12, color: C.dim }}>Beginn<br /><Inp type="time" value={v.start} onChange={set("start")} aria-label="Beginn" style={{ width: 110 }}
+    <div style={{ display: "flex", gap: 10, flexWrap: "wrap", alignItems: "flex-start", padding: "8px 0" }}>
+      <label style={{ fontSize: 12, color: C.dim }}>Beginn<br /><Inp type="time" value={v.start} onChange={set("start")} aria-label="Beginn" style={{ width: 136 }}
         aria-invalid={zeitFehler ? "true" : undefined} aria-describedby={zeitFehler ? fehlerId : undefined} /></label>
-      <label style={{ fontSize: 12, color: C.dim }}>Ende<br /><Inp type="time" value={v.ende} onChange={set("ende")} aria-label="Ende" style={{ width: 110 }}
+      <label style={{ fontSize: 12, color: C.dim }}>Ende<br /><Inp type="time" value={v.ende} onChange={set("ende")} aria-label="Ende" style={{ width: 136 }}
         aria-invalid={endeFehler ? "true" : undefined} aria-describedby={endeFehler ? fehlerId : undefined} /></label>
       <label style={{ fontSize: 12, color: C.dim }}>Pause (min)<br /><Inp type="number" min="0" max="180" value={v.pause} onChange={set("pause")} aria-label="Pause in Minuten" style={{ width: 90 }} /></label>
       {mitZweitem && <>
-        <label style={{ fontSize: 12, color: C.dim }}>2. Abschnitt Beginn<br /><Inp type="time" value={v.z2start} onChange={set("z2start")} aria-label="2. Abschnitt Beginn" style={{ width: 110 }} {...z2Feld(v.z2start)} /></label>
-        <label style={{ fontSize: 12, color: C.dim }}>2. Abschnitt Ende<br /><Inp type="time" value={v.z2ende} onChange={set("z2ende")} aria-label="2. Abschnitt Ende" style={{ width: 110 }} {...z2Feld(v.z2ende)} /></label>
+        <label style={{ fontSize: 12, color: C.dim }}>2. Abschnitt Beginn<br /><Inp type="time" value={v.z2start} onChange={set("z2start")} aria-label="2. Abschnitt Beginn" style={{ width: 136 }} {...z2Feld(v.z2start)} /></label>
+        <label style={{ fontSize: 12, color: C.dim }}>2. Abschnitt Ende<br /><Inp type="time" value={v.z2ende} onChange={set("z2ende")} aria-label="2. Abschnitt Ende" style={{ width: 136 }} {...z2Feld(v.z2ende)} /></label>
       </>}
       <label style={{ fontSize: 12, color: C.dim, flex: 1, minWidth: "min(220px, 100%)" }}>Grund<br /><Inp value={v.grund} onChange={set("grund")} aria-label="Grund" placeholder={grundHilfe} style={{ width: "100%" }}
         aria-invalid={grundFehler ? "true" : undefined} aria-describedby={grundFehler ? `${hinweisId} ${fehlerId}` : hinweisId} />
         <span id={hinweisId} style={{ display: "block", marginTop: 4 }}>Grund mit mindestens 10 Zeichen.</span></label>
-      <Btn size="sm" kind="primary" disabled={sendet} onClick={senden}>{knopf}</Btn>
-      {onAbbrechen && <Btn size="sm" onClick={onAbbrechen}>Abbrechen</Btn>}
+      <div style={{ display: "flex", gap: 8, paddingTop: 18 }}>
+        <Btn size="sm" kind="primary" disabled={sendet} onClick={senden}>{knopf}</Btn>
+        {onAbbrechen && <Btn size="sm" onClick={onAbbrechen}>Abbrechen</Btn>}
+      </div>
       {fehler && <div id={fehlerId} role="alert" style={{ flexBasis: "100%", fontSize: 13, color: C.danger }}>{fehler}</div>}
     </div>);
 }

@@ -312,8 +312,8 @@ html[data-v4-app] .btn-ok:hover{background:var(--v4-accent-hi); border-color:var
   :root[data-v4-app] .dm-raster{display:grid; grid-template-columns:minmax(0, 1fr) minmax(0, 2fr); gap:16px; align-items:start; margin-bottom:16px;}
   :root[data-v4-app] .dm-raster > .uv-daten{display:contents;}
   :root[data-v4-app] .dm-raster .uv-alles{grid-column:1; grid-row:1;}
-  :root[data-v4-app] .dm-raster > .uv-daten > .uv-innen{grid-column:2; grid-row:1 / span 2;}
-  :root[data-v4-app] .dm-raster > .dm-sicherung{grid-column:1; grid-row:2; margin:0;}
+  :root[data-v4-app] .dm-raster > .uv-daten > .uv-innen{grid-column:2; grid-row:1;}
+  :root[data-v4-app] .dm-raster > .dm-sicherung{grid-column:1 / -1; grid-row:2; margin:0;}
 }
 /* 37 Tarifwerk (W4, mit W3 abgestimmt): Vorlagen als getönte Zeilen ohne Schatten; die aktive mit Akzentrand. Die
    gewählte Vorlage (Vorschau offen) setzt ihren Rand weiter inline (borderColor). */

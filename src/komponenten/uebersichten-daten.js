@@ -257,9 +257,15 @@ export function folgeDienst(m, dienstId) {
 /* ---------------------------- 33 Belastbarkeit -------------------------- */
 /** Eine Durchrechnung aus ausfallSzenario als Karte: Anteil, Großzahl mit Vorzeichen, Satz mit Betroffenen. */
 export function welleText(s) {
-  const gross = s.neu === 0 ? "0" : `${s.neu < 0 ? "−" : "+"}${Math.abs(s.neu)}`;
+  const n = Math.abs(s.neu);
+  const gross = s.neu === 0 ? "0" : `${s.neu < 0 ? "−" : "+"}${n}`;
   const wer = s.betroffen === 1 ? "betroffen wäre 1 Person" : `betroffen wären ${s.betroffen} Personen`;
-  return { titel: `${Math.round(s.anteil * 100)} % fallen aus`, gross, text: `zusätzliche Regelverstöße gegenüber heute, ${wer}.` };
+  const text = s.neu < 0
+    ? `${n === 1 ? "Regelverstoß" : "Regelverstöße"} gegenüber heute (${n} weniger), ${wer}.`
+    : s.neu === 0
+      ? `Veränderung bei Regelverstößen gegenüber heute, ${wer}.`
+      : `${n === 1 ? "zusätzlicher Regelverstoß" : "zusätzliche Regelverstöße"} gegenüber heute, ${wer}.`;
+  return { titel: `${Math.round(s.anteil * 100)} % fallen aus`, gross, text };
 }
 /** Erste Woche ohne Reserve aus belastbarkeit: Titel, schwächster Dienst, Tag zum Öffnen. Sonst null. */
 export function reserveBand(bl) {

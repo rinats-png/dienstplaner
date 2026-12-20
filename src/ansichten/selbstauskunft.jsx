@@ -159,7 +159,8 @@ export function SelbstauskunftFreigabe({ m, ichId, onErgebnis, melde, sitz, onDa
                   <Btn kind="primary" onClick={() => klaeren(p, k, "genehmigt", "")}>Freigeben</Btn>
                   <input aria-label={`Begründung für ${name(p.personId)}`} placeholder="Begründung der Ablehnung (mind. 10 Zeichen)"
                     value={grund[k] || ""} onChange={(e) => setGrund({ ...grund, [k]: e.target.value })}
-                    style={{ minWidth: 240, padding: "7px 9px", border: `1px solid ${C.line}`, borderRadius: "var(--v4-r-klein)" }} />
+                    style={{ flex: "1 1 290px", minWidth: "min(290px, 100%)", maxWidth: 420, boxSizing: "border-box",
+                      padding: "7px 9px", border: `1px solid ${C.line}`, borderRadius: "var(--v4-r-klein)" }} />
                   <Btn onClick={() => klaeren(p, k, "abgelehnt", grund[k] || "")}>Ablehnen</Btn>
                 </div>)}
               {!eigene && nach && nach.k === k && (

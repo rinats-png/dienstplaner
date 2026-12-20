@@ -244,12 +244,13 @@ describe("33 Belastbarkeit", () => {
     { anteil: 0.2, neu: 0, betroffen: 5, haltbar: true, unter: 0, leer: 0 },
     { anteil: 0.3, neu: 9, betroffen: 7, haltbar: false, unter: 4, leer: 2 }];
 
-  it("Krankheitswelle: Anteil, Großzahl mit Vorzeichen, Satz mit Betroffenen", () => {
+  it("Krankheitswelle: Anteil, Großzahl mit Vorzeichen, Satz mit Betroffenen (ohne doppelte Verneinung)", () => {
     expect(D.welleText(szen[0])).toEqual({ titel: "5 % fallen aus", gross: "−4",
-      text: "zusätzliche Regelverstöße gegenüber heute, betroffen wären 2 Personen." });
-    expect(D.welleText(szen[1]).gross).toBe("+3");
-    expect(D.welleText(szen[1]).text).toContain("betroffen wäre 1 Person.");
-    expect(D.welleText(szen[2]).gross).toBe("0");
+      text: "Regelverstöße gegenüber heute (4 weniger), betroffen wären 2 Personen." });
+    expect(D.welleText(szen[1])).toEqual({ titel: "10 % fallen aus", gross: "+3",
+      text: "zusätzliche Regelverstöße gegenüber heute, betroffen wäre 1 Person." });
+    expect(D.welleText(szen[2])).toEqual({ titel: "20 % fallen aus", gross: "0",
+      text: "Veränderung bei Regelverstößen gegenüber heute, betroffen wären 5 Personen." });
   });
 
   it("Band nur bei einer Woche ohne Reserve: KW, schwächster Dienst, Tag zum Öffnen", () => {
