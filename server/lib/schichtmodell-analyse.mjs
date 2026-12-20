@@ -13,6 +13,13 @@ import { dauer, ohneZeiten } from "./schutzpruefung.mjs";
 import { einheitAm, einheitDienst, imDienst, qualGueltig } from "./fachpruefung.mjs";
 import { mindestFuer } from "./isteinfrieren.mjs";
 import { kontiKennzahlen, KONTI_RICHTWERTE } from "./modul-kontimodelle.mjs";
+import { modulAktiv } from "./branchenmodule.mjs";
+import { bereitschaftIndex, bereitschaftWochenBefunde } from "./modul-bereitschaftsdienst.mjs";
+import { geteiltSpanneBefund } from "./modul-geteilterdienst.mjs";
+import { rotationUeberschneidungen } from "./modul-rotation.mjs";
+import { anlagenBedarf } from "./modul-anlagen.mjs";
+import { kontrollgangLuecken } from "./modul-wachbuch.mjs";
+import { pruefeRegel } from "./regelbaukasten.mjs";
 import { kleingruppeK } from "./kleingruppe.mjs";
 import { tarifImMonat } from "./preise.mjs";
 import { betriebSicht } from "./sicht.mjs";
@@ -68,14 +75,19 @@ function belastung(m, folge, arten) {
   const dienste = [...new Set(folge.filter((t) => !istFrei(t) && arten.has(t) && !ohneZeiten(arten.get(t))))]
     .sort((a, b) => String(arten.get(a).start).localeCompare(String(arten.get(b).start)));
   const zeiten = Object.fromEntries(dienste.map((d) => [d, arten.get(d)]));
-  const k = kontiKennzahlen({ tage: folge.map((t) => (istFrei(t) ? "-" : t)), gruppen: 1, versatzTage: 0, dienste }, zeiten);
-  return { nachtserie: k.maxNacht, dienstserie: k.maxSerie, rueckwaertswechsel: k.rueckwaerts, einzeldienste: k.einzel };
+  const einheitenAktiv = liste(m.einheiten).filter((e) => e && !e.pool);
+  const gruppen = Math.max(1, einheitenAktiv.length);
+  const versatzTage = einheitenAktiv.length > 1
+    ? Math.max(0, Number(einheitenAktiv[1].versatz) - Number(einheitenAktiv[0].versatz) || 0)
+    : 0;
+  const k = kontiKennzahlen({ tage: folge.map((t) => (istFrei(t) ? "-" : t)), gruppen, versatzTage, dienste }, zeiten);
+  return { nachtserie: k.maxNacht, dienstserie: k.maxSerie, rueckwaertswechsel: k.rueckwaerts, einzeldienste: k.einzel, gruppen, versatzTage };
 }
 
-/** Je Tag und Dienst: Bedarf und eingeteilte Kräfte laut Folge. */
+/** Je Tag und Dienst: Bedarf und eingeteilte Kräfte laut Folge (inkl. Posten-Dienste, W11/P0-B). */
 function slots(m, personen, stichtag, tage) {
   const einheiten = liste(m.einheiten).filter((e) => e && !e.pool);
-  const arten = liste(m.dienstarten).filter((da) => da && !da.posten);
+  const arten = liste(m.dienstarten).filter((da) => !!da);
   const aus = [];
   for (let i = 0; i < tage; i++) {
     const d = addDays(stichtag, i);
@@ -83,13 +95,67 @@ function slots(m, personen, stichtag, tage) {
     for (const da of arten) {
       const soll = mindestFuer(m, da, d) || 0;
       const qual = Object.entries(da.mindestQual || {}).filter(([, n]) => n > 0);
-      if (!(soll > 0) && !qual.length) continue;
+      if (!(soll > 0) && !qual.length && !da.posten) continue;
       const im = personen.filter((x) => dienstJe.get(x.einheit) === da.id);
-      aus.push({ da, soll, anzahl: im.length,
+      aus.push({ da, soll, anzahl: im.length, istPosten: !!da.posten,
         qual: qual.map(([qid, n]) => ({ qid, noetig: n, ist: im.filter((x) => qualGueltig(m, x.p, qid, d)).length })) });
     }
   }
   return aus;
+}
+
+/** Modul-Übersicht für P0-B (alle 12 Branchenmodule, ohne Personenbezug unter kleingruppeK). */
+function branchenmodulAnalyse(m, stichtag, tage, allSlots, personen) {
+  const aktiv = (id) => modulAktiv(m, id);
+  const bis = addDays(stichtag, Math.max(0, tage - 1));
+  const postenSlots = allSlots.filter((x) => x.istPosten).length;
+  const geteilteDienste = liste(m.dienstarten).filter((d) => d && d.zweiterAbschnitt);
+  let geteiltSpannenBefunde = 0;
+  if (aktiv("geteilterdienst")) {
+    for (const da of geteilteDienste) {
+      const gb = geteiltSpanneBefund(m, da, stichtag, { auswerten: pruefeRegel });
+      if (gb && !gb.offen) geteiltSpannenBefunde += 1;
+    }
+  }
+  let bereitschaftKonflikte = 0;
+  if (aktiv("bereitschaftsdienst") && m.bereitschaft && typeof m.bereitschaft === "object") {
+    const bIdx = bereitschaftIndex(m);
+    for (const p of personen) {
+      const pid = String(p.p.id);
+      if (!bIdx.nachPerson.has(pid)) continue;
+      for (const w of bereitschaftWochenBefunde(m, { personId: pid, von: stichtag, bis, index: bIdx })) {
+        if (w.zustand === "verletzt") bereitschaftKonflikte += 1;
+      }
+    }
+  }
+  let anlagenUnterdeckung = 0;
+  if (aktiv("anlagen")) {
+    for (const da of liste(m.dienstarten).filter(Boolean)) {
+      const bed = anlagenBedarf(m, stichtag, da.id);
+      if (bed && bed.summe > 0) {
+        const slot = allSlots.find((s) => s.da.id === da.id);
+        if (!slot || slot.anzahl < bed.summe) anlagenUnterdeckung += 1;
+      }
+    }
+  }
+  const rotationKonflikte = aktiv("rotation") ? rotationUeberschneidungen(m.rotationen).length : 0;
+  const wachbuchLuecken = aktiv("wachbuch") && Array.isArray(m.objekte)
+    ? m.objekte.reduce((sum, ob) => sum + (ob && ob.id ? kontrollgangLuecken(m.wachbuch, { objektId: ob.id, datum: stichtag, intervallMinuten: 60 }).length : 0), 0)
+    : 0;
+  return {
+    posten: { aktiv: aktiv("posten"), slots: postenSlots },
+    wachbuch: { aktiv: aktiv("wachbuch"), kontrollgangLuecken: wachbuchLuecken },
+    objektbericht: { aktiv: aktiv("objektbericht") },
+    bereichsplan: { aktiv: aktiv("bereichsplan"), bereiche: liste(m.einheiten).reduce((s, e) => s + liste(e && e.bereiche).length, 0) },
+    pflegequal: { aktiv: aktiv("pflegequal"), niveaus: liste(m.pflegeNiveaus).length },
+    bereitschaftsdienst: { aktiv: aktiv("bereitschaftsdienst"), wochenVerletzungen: bereitschaftKonflikte },
+    geteilterdienst: { aktiv: aktiv("geteilterdienst"), dienstarten: geteilteDienste.length, spannenBefunde: geteiltSpannenBefunde },
+    funktionsdienst: { aktiv: aktiv("funktionsdienst"), bereiche: liste(m.funktionsbereiche).length },
+    rotation: { aktiv: aktiv("rotation"), ueberschneidungen: rotationKonflikte },
+    anlagen: { aktiv: aktiv("anlagen"), unterdecktAmStichtag: anlagenUnterdeckung },
+    maschinenqual: { aktiv: aktiv("maschinenqual"), kompetenzen: liste(m.kompetenzen).filter((k) => k && k.anlageId).length },
+    kontimodelle: { aktiv: aktiv("kontimodelle") },
+  };
 }
 
 /** @returns {{ verdeckt: boolean, machbarkeit?: any, robustheit?: any }} */
@@ -117,6 +183,7 @@ function personalEbenen(m, stichtag, tage) {
   const ausfaelle = Object.fromEntries(AUSFAELLE.map((n) => [`unterdecktBei${n}Ausfaellen`, bedarfOk ? unter((x) => x.anzahl - n) : null]));
   return {
     verdeckt: false,
+    branchenmodule: branchenmodulAnalyse(m, stichtag, tage, s, personen),
     machbarkeit: {
       deckungsgrad: bedarfOk ? Math.round((gedeckt / soll) * 1000) / 10 : null,
       unterdeckteDienste: bedarfOk ? unter((x) => x.anzahl) : null,
@@ -186,7 +253,7 @@ export function schichtmodellAnalyse(m, { stichtag }) {
   if (w.nachtserie > KONTI_RICHTWERTE.nachtserie || w.dienstserie > KONTI_RICHTWERTE.serie || a.ruhezeitVerletzungen) zustaende.push("hohe Wechselbelastung");
 
   return { ok: true, stichtag, zyklusTage: folge.length, betrachteteTage: tage, zustaende,
-    ebenen: { legalitaet: a, machbarkeit: b, robustheit: c, wechselbelastung: w },
+    ebenen: { legalitaet: a, machbarkeit: b, robustheit: c, wechselbelastung: w, branchenmodule: p.verdeckt ? null : p.branchenmodule },
     bewertung: texte(a, b, c, w), hinweis: HINWEIS_SCHICHTMODELL };
 }
 

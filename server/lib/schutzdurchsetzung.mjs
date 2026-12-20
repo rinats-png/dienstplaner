@@ -81,6 +81,7 @@ import { ABS2_ENTFAELLT_REGEL } from "./ruhezeit-ausnahme.mjs";
 import { einteilungsBefunde, imDienst, mindestOhneFeiertag, einheitAm, einheitDienst, teilzeitDienst, qualGueltig,
   landFuerEinheit, planDienst, schichtmodellWirkungAktiv, schichtmodellWirkungAm, schichtmodellPlanfelder,
   imSchichtdienstAm } from "./fachpruefung.mjs";
+import { hatVerbindlicheModulregeln } from "./branchenbefunde.mjs";
 
 /** Wie weit der Server mittelbare Änderungen voraus nachrechnet (Tage ab heute). */
 export const SCHUTZ_HORIZONT_TAGE = 120;
@@ -568,9 +569,18 @@ function* pruefen(altM, neuM, heute, zaehler, opt, ausgabe = { konflikte: [] }) 
 
   const rA = yield* planrechner(mAlt, personenAlt, zeitUm, weiter);
   const rN = yield* planrechner(mNeu, personenNeu, zeitUm, weiter);
-  const kA = { dienstAm: rA.am, alleinOhnePartner: rA.alleinOhnePartner, heute };
+  const hatVerbAlt = hatVerbindlicheModulregeln(mAlt);
+  const hatVerbNeu = hatVerbindlicheModulregeln(mNeu);
+  const personenImDienstVon = (rechner, menge) => (tag, daId) => {
+    const out = [];
+    for (const px of menge) if (String(rechner.am(px, tag) || "") === String(daId)) out.push(px);
+    return out;
+  };
+  const kA = { dienstAm: rA.am, alleinOhnePartner: rA.alleinOhnePartner, heute,
+    ...(hatVerbAlt ? { branchen: { personenImDienst: personenImDienstVon(rA, personenAlt), verbindlich: true } } : {}) };
   /* § 5 Abs. 2 ArbZG: Ob eine Einteilung einen Ausgleich nimmt, zeigt nur der Vergleich mit dem bisherigen Plan. */
   const kN = { dienstAm: rN.am, alleinOhnePartner: rN.alleinOhnePartner, heute,
+    ...(hatVerbNeu ? { branchen: { personenImDienst: personenImDienstVon(rN, personenNeu), verbindlich: true } } : {}),
     vorher: { dienstAm: (p, d) => { const pA = altNach.get(String(p.id)); return pA ? rA.am(pA, d) : null; }, art: (id) => daAlt.get(String(id)) } };
 
   /* Welche Einteilungen sind zu prüfen? */
@@ -740,6 +750,7 @@ function* pruefen(altM, neuM, heute, zaehler, opt, ausgabe = { konflikte: [] }) 
   };
 
   /** Eine Einteilung prüfen; zurück kommt eine Absage oder null. */
+  const zaehltBefund = (b) => zaehlt(b.regel) || (hatVerbNeu && b.art === "branche" && !b.offen && b.stufe === "achtung");
   const zelle = (p, d, ausdruecklich) => {
     bewachung(p, d, ausdruecklich);
     const id = ausdruecklich !== undefined ? (frei(ausdruecklich) ? null : ausdruecklich) : rN.am(p, d);
@@ -751,7 +762,7 @@ function* pruefen(altM, neuM, heute, zaehler, opt, ausgabe = { konflikte: [] }) 
     }
     if (!hatZeiten(da)) return null;
     zaehler.geprueft++;
-    const neu = einteilungsBefunde(mNeu, p, da, d, kN).filter((b) => zaehlt(b.regel) && b.regel !== S34A_REGEL);
+    const neu = einteilungsBefunde(mNeu, p, da, d, kN).filter((b) => zaehltBefund(b) && b.regel !== S34A_REGEL);
     if (!neu.length) return null;
     const pid = String(p.id);
     const pA = altNach.get(pid);

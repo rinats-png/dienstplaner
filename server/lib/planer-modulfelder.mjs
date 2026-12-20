@@ -11,8 +11,12 @@
    ========================================================================== */
 
 export const MODUL_PLANFELDER = Object.freeze(["objekte", "postenPlan", "bereichsPlan", "funktionsbereiche"]);
+/** Zusätzliche plan-/regelrelevante Modulfelder (Anlagen, Maschinenqual, Pflegequal, Bereitschaft, Funktionsplan)
+ *  für den Basis-Fingerabdruck, ohne FADEN_FELDER/MODUL_PLANFELDER-Drift (w99-pool-basis.test.js) zu brechen. */
+export const MODUL_ZUSATZFELDER = Object.freeze(["betriebsmittel", "kompetenzen", "pflegeNiveaus", "bereitschaftStufen", "bereitschaft", "funktionsPlan"]);
 /** Felder mit Einträgen „Person|Tag“: nur im Fenster des Monats (wie `abweichungen`). */
-const MODUL_PLANFELDER_JE_TAG = new Set(["postenPlan", "bereichsPlan"]);
+const MODUL_PLANFELDER_JE_TAG = new Set(["postenPlan", "bereichsPlan", "bereitschaft", "funktionsPlan"]);
+const ALLE_MODUL_BASISFELDER = [...MODUL_PLANFELDER, ...MODUL_ZUSATZFELDER];
 const istObjekt = (/** @type {any} */ x) => !!x && typeof x === "object" && !Array.isArray(x);
 
 /**
@@ -26,7 +30,7 @@ export function modulPlananteil(m, imFenster) {
   /** @type {Record<string, any>} */
   const modul = {};
   if (!istObjekt(m)) return modul;
-  for (const f of MODUL_PLANFELDER) {
+  for (const f of ALLE_MODUL_BASISFELDER) {
     if (!Object.prototype.hasOwnProperty.call(m, f)) continue;
     const w = MODUL_PLANFELDER_JE_TAG.has(f) && istObjekt(m[f]) ? Object.fromEntries(Object.entries(m[f]).filter(([k]) => imFenster(k))) : m[f];
     if ((Array.isArray(w) && !w.length) || (istObjekt(w) && !Object.keys(w).length)) continue;
