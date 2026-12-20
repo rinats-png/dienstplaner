@@ -11,6 +11,7 @@ import { planerAktionen } from "../../lib/planer-aktionen.js";
 
 export function aktionenEinstellungen(k) {
   const { mUpd, melde, ref, sitz } = k;
+  const planer = planerAktionen(k);
   return {
       /* Interne Vorgaben (WP-I4): nur org.edit; Form, Stufengrenze und Wann/Wer/Version prüft und setzt der Server. */
       vorgabeSpeichern: (v) => mUpd((m) => {
@@ -23,7 +24,48 @@ export function aktionenEinstellungen(k) {
       /* WP-I16 Teil 1: Steuerung der Intelligence-Funktionen (Hauptschalter, Funktionen, Frage; Pause des Betriebsrats). */
       ...kiSteuerungAktionen(k),
       /* WP-I7 Teil 6 Stufe 1: Planer-Schalter, Betriebsmodus, Anheften und Lösen (bestätigt erst nach dem Zurücklesen des Serverstands). */
-      ...planerAktionen(k),
+      ...planer,
+      /* P0-INT: Automatisierungseinstellungen (Opt-in). Schreibt Planer-Modus/Gewichte ausschließlich über kiSteuerung (PUT /api/bestand
+         + Rücklese-Bestätigung) und `einstellungen.ausfallkette.notfallParallel` konservativ ohne automatische Aktivierung (an: false). */
+      setzeAutomatisierung: async (eingabe) => {
+        if (!eingabe || typeof eingabe !== "object") return { ok: false, text: "Ungültige Automatisierungseinstellung." };
+        const absicht = {};
+        if (eingabe.modus === "deaktiviert" || eingabe.modus === "aus") {
+          absicht.planerSchalter = { an: false };
+          absicht.planerModus = { modus: "aus" };
+        } else if (eingabe.modus === "manuell" || eingabe.modus === "knopfdruck") {
+          absicht.planerSchalter = { an: true };
+          absicht.planerModus = { modus: "knopfdruck" };
+        } else if (eingabe.modus === "automatisch") {
+          absicht.planerSchalter = { an: true };
+          absicht.planerModus = { modus: "automatisch" };
+        }
+        if (eingabe.planerGewichte && typeof eingabe.planerGewichte === "object" && !Array.isArray(eingabe.planerGewichte)) {
+          absicht.planerGewichte = eingabe.planerGewichte;
+        }
+        if (Object.keys(absicht).length > 0) {
+          const erg = await planer.setzePlanerSteuerung(absicht);
+          if (erg && erg.ok === false) return erg;
+        }
+        if (typeof eingabe.notfallParallel === "boolean") {
+          mUpd((m) => {
+            const altE = m.einstellungen && typeof m.einstellungen === "object" ? m.einstellungen : {};
+            const altAk = altE.ausfallkette && typeof altE.ausfallkette === "object" ? altE.ausfallkette : {};
+            return {
+              ...m,
+              einstellungen: {
+                ...altE,
+                ausfallkette: {
+                  ...altAk,
+                  an: altAk.an === true,
+                  notfallParallel: eingabe.notfallParallel,
+                },
+              },
+            };
+          }, "Ausfallkette-Einstellung gespeichert (Opt-in bleibt unverändert).");
+        }
+        return { ok: true };
+      },
       /* --- Tour und Einstellungen --- */
       /* Wer die Tour ausdrücklich startet, hebt damit auch das frühere
          Wegklicken und Einklappen auf — sonst öffnete sich eine Tour, die

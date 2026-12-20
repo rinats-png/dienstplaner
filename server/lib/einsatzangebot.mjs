@@ -14,14 +14,32 @@
    Veröffentlichen.
    ========================================================================== */
 
-export const ANGEBOT_MARKE = Object.freeze(["angebotVon", "angebotAm"]);
+export const ANGEBOT_MARKE = Object.freeze(["angebotVon", "angebotAm", "angebotTyp", "angebotDienst", "ketteId", "freigabeRef", "fristBis"]);
 const KERN = ["typ", "personId", "von", "bis", "dienstId"];
 const istObjekt = (x) => !!x && typeof x === "object" && !Array.isArray(x);
 const gleichKern = (a, b) => KERN.every((f) => Object.is(a[f], b[f]));
 
-/** Trägt die Einsatzanfrage die Herkunftsmarke des Servers? */
+/** Trägt die Einsatzanfrage die Herkunftsmarke des Servers (menschliches plan.edit oder autorisierter system:ausfallkette-Dienst)? */
 export const hatAngebotsmarke = (a) => istObjekt(a) && typeof a.angebotVon === "string" && a.angebotVon !== ""
-  && typeof a.angebotAm === "string" && a.angebotAm !== "";
+  && typeof a.angebotAm === "string" && a.angebotAm !== ""
+  && (a.angebotTyp === undefined || a.angebotTyp === "person"
+    || (a.angebotTyp === "system" && a.angebotDienst === "ausfallkette"
+      && typeof a.ketteId === "string" && a.ketteId !== ""
+      && typeof a.freigabeRef === "string" && a.freigabeRef !== ""));
+
+/** Ist das Angebot eine systemseitig erzeugte Ausfallketten-Anfrage (keine persönliche Benutzersitzung)? */
+export const istSystemAngebot = (a) => hatAngebotsmarke(a) && a.angebotTyp === "system" && a.angebotDienst === "ausfallkette";
+
+/** Erstellt die unveränderliche Server-Herkunftsmarke für ein System-Angebot der Ausfallkette (P0-C § 6.9). */
+export const systemAngebotsmarke = ({ ketteId, freigabeRef, am, fristBis }) => ({
+  angebotTyp: "system",
+  angebotDienst: "ausfallkette",
+  angebotVon: "system:ausfallkette",
+  angebotAm: am,
+  ketteId: String(ketteId),
+  freigabeRef: String(freigabeRef),
+  ...(fristBis ? { fristBis: String(fristBis) } : {}),
+});
 
 /**
  * Marken der Einsatzanfragen nach dem Zusammenführen setzen (rein). `darfAnbieten`: Sitzung mit plan.edit.
@@ -38,7 +56,9 @@ export function angebotsmarken(altM, neuM, { darfAnbieten, von, am }) {
     let marke = null;
     /* Review W10 Low 2: ein abgelehntes oder verfallenes Angebot, das wieder „offen“ wird, ist ein neues Angebot. */
     const wiederOffen = !!v && v.status !== "offen" && x.status === "offen";
-    if (v && hatAngebotsmarke(v) && gleichKern(v, x) && !wiederOffen) marke = { angebotVon: v.angebotVon, angebotAm: v.angebotAm };
+    if (v && hatAngebotsmarke(v) && gleichKern(v, x) && !wiederOffen) {
+      marke = Object.fromEntries(ANGEBOT_MARKE.filter((f) => v[f] !== undefined).map((f) => [f, v[f]]));
+    }
     else if (x.typ === "einsatz" && darfAnbieten && von !== undefined && von !== null && (!v || !gleichKern(v, x) || wiederOffen))
       marke = { angebotVon: String(von), angebotAm: am };
     const ohne = { ...x };

@@ -251,7 +251,7 @@ export function erfuellungsbericht(m, ergebnis, opt = {}) {
 function berichtRechnen(m, e, mitWunsch) {
   if (!betriebOk(m)) return nein("betrieb_ungueltig");
   if (!istObjekt(e)) return nein("ergebnis_ungueltig");
-  if (e.status !== "ok") return { ok: false, grund: "kein_vorschlag", status: typeof e.status === "string" ? e.status : "unbekannt" };
+  if (e.status !== "ok" && e.status !== "teilplan") return { ok: false, grund: "kein_vorschlag", status: typeof e.status === "string" ? e.status : "unbekannt" };
   if (typeof e.ym !== "string" || !/^\d{4}-\d{2}$/.test(e.ym)) return nein("monat_ungueltig");
   const j = Number(e.ym.slice(0, 4)), mo = Number(e.ym.slice(5, 7));
   if (mo < 1 || mo > 12 || j < 2000 || j > 2100) return nein("monat_ungueltig");
@@ -439,6 +439,7 @@ function berichtRechnen(m, e, mitWunsch) {
   const zaehl = (f) => kategorien.filter(f).length;
   return {
     ok: true, ym: e.ym, startwert: zahlOk(e.startwert) ? e.startwert : null,
+    ...(e.status === "teilplan" ? { teilplan: true } : {}),
     massgeblich: { kategorie: massgeblichK.kategorie, status: massgeblichK.status },
     erstesProblem: problemK ? { kategorie: problemK.kategorie, status: problemK.status } : null,
     zusammenfassung: {

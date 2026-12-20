@@ -21,7 +21,7 @@
 
    Rein: keine Ablage, keine Uhr.
    ========================================================================== */
-import { BRANCHENMODULE, regelwertAnwenden } from "./branchenmodule.mjs";
+import { BRANCHENMODULE, modulAktiv, regelwertAnwenden } from "./branchenmodule.mjs";
 import { pruefeRegel } from "./regelbaukasten.mjs";
 import { kompetenzStand } from "./regelwerk.mjs";
 import { anlagenBefunde } from "./modul-anlagen.mjs";
@@ -31,15 +31,26 @@ import { postenBefunde } from "./modul-posten.mjs";
 import { bereichsplanBefunde } from "./modul-bereichsplan.mjs";
 import { funktionsBefunde } from "./modul-funktionsdienst.mjs";
 import { pflegequalBefunde } from "./modul-pflegequal.mjs";
+import { rotationBefunde } from "./modul-rotation.mjs";
+import { bereitschaftIndex, bereitschaftWochenBefunde, bereitschaftRuheBefunde } from "./modul-bereitschaftsdienst.mjs";
+
+const istObjekt = (x) => !!x && typeof x === "object" && !Array.isArray(x);
+
+/** Prüft, ob im Betrieb mindestens ein aktives Branchenmodul verbindlich geschaltet ist. */
+export function hatVerbindlicheModulregeln(m, module = BRANCHENMODULE) {
+  const bm = m && m.einstellungen && m.einstellungen.branchenmodule;
+  if (!istObjekt(bm)) return false;
+  return Object.entries(bm).some(([id, cfg]) => istObjekt(cfg) && cfg.verbindlich === true && modulAktiv(m, id, module));
+}
 
 /**
  * Die Befunde aktiver Branchenmodule zu Dienstart `da` am Tag `d`.
  * @param {any} m0 Betrieb
  * @param {any} da Dienstart
  * @param {string} d Tag JJJJ-MM-TT
- * @param {{ personenImDienst: (d: string, daId: any) => any[], nachtraege?: (m: any) => any, person?: any, dienstAm?: (p: any, d: string) => any, qualGueltig?: (m: any, p: any, qid: string, heute: string) => boolean, einheitAm?: (p: any, d: string) => any, heute?: string, module?: readonly any[] }} o
+ * @param {{ personenImDienst: (d: string, daId: any) => any[], nachtraege?: (m: any) => any, person?: any, dienstAm?: (p: any, d: string) => any, qualGueltig?: (m: any, p: any, qid: string, heute: string) => boolean, einheitAm?: (p: any, d: string) => any, heute?: string, module?: readonly any[], verbindlich?: boolean }} o
  */
-export function branchenBefunde(m0, da, d, { personenImDienst, nachtraege, person, dienstAm, qualGueltig, einheitAm, heute, module = BRANCHENMODULE }) {
+export function branchenBefunde(m0, da, d, { personenImDienst, nachtraege, person, dienstAm, qualGueltig, einheitAm, heute, module = BRANCHENMODULE, verbindlich = false }) {
   if (!m0 || !da || typeof personenImDienst !== "function") return [];
   /* W86 (Opus-Befund 1): Die Befunde rechnen mit dem Wert, den die Anzeige zeigt — wirkende Nachträge nach Art. 16
      (modul-berichtigung.mjs), nur mit CENTRIC_BERICHTIGUNG_NACHTRAG (wie bestandFuerRolle). W93: Der Schalter wird am Rand
@@ -49,17 +60,62 @@ export function branchenBefunde(m0, da, d, { personenImDienst, nachtraege, perso
   const m = typeof nachtraege === "function" ? nachtraege(m0) : m0;
   const personen = (personenImDienst(d, da.id) || []).filter((p) => p && typeof p === "object");
   const auswerten = (r, kontext) => pruefeRegel(r, kontext);
-  /* Betriebliche Regelwerte (WP-19.0, G4): ein geprüfter Wert mit Quelle hebt einen Hinweis auf
-     „Achtung“ — nie höher, nie eine Sperre (Befundart „branche“ sperrt nicht). */
-  return [
+  const tag = heute || d;
+
+  const bereitschaft = [];
+  if (person && person.id !== undefined && modulAktiv(m, "bereitschaftsdienst", module)) {
+    const bIndex = bereitschaftIndex(m);
+    const pid = String(person.id);
+    if (bIndex.nachPerson.has(pid)) {
+      for (const w of bereitschaftWochenBefunde(m, { personId: pid, von: d, bis: d, index: bIndex, module })) {
+        if (w.zustand === "verletzt" && w.befund) bereitschaft.push({ ...w.befund, offen: false });
+      }
+      if (typeof da.start === "string") {
+        for (const r of bereitschaftRuheBefunde(m, { personId: pid, von: d, bis: d, dienstStart: (t) => (t === d ? da.start : null), index: bIndex, module })) {
+          bereitschaft.push({
+            stufe: "hinweis",
+            art: "branche",
+            regel: "branche",
+            regelId: "BEREITSCHAFT-RUHE-01",
+            offen: false,
+            text: r.text || `Ruhezeit nach Bereitschafts-Inanspruchnahme am ${r.tag} unterschritten`,
+            quelle: "Bereitschaftsdienst (Ruhezeit nach Inanspruchnahme)",
+          });
+        }
+      }
+    }
+  }
+
+  const basisBefunde = [
     ...anlagenBefunde(m, d, da.id, personen.map((p) => ({ id: p.id, merkmale: [] })), { auswerten, module }),
     ...maschinenqualBefunde(m, d, da.id, personen, { auswerten, stand: kompetenzStand, module }),
     ...geteilterdienstBefunde(m, da, d, { person, dienstAm, auswerten, module }),
     ...(typeof einheitAm === "function" ? bereichsplanBefunde(m, da, d, person, personen, { auswerten, einheitAm, module }) : []),
-    ...(typeof qualGueltig === "function" ? postenBefunde(m, da, d, person, personen, { auswerten, qualGueltig, heute: heute || d, module }) : []),
+    ...(typeof qualGueltig === "function" ? postenBefunde(m, da, d, person, personen, { auswerten, qualGueltig, heute: tag, module }) : []),
     /* WP-19.8 (F2 a): Besetzung und Qualifikation im Funktionsbereich der Person — Hinweis, sperrt nie; ohne Einteilung der Person nichts. */
-    ...(typeof qualGueltig === "function" ? funktionsBefunde(m, da, d, person, personen, { auswerten, qualGueltig, heute: heute || d, module }) : []),
+    ...(typeof qualGueltig === "function" ? funktionsBefunde(m, da, d, person, personen, { auswerten, qualGueltig, heute: tag, module }) : []),
     /* W21-P (Q3 b): Besetzung nach Qualifikationsniveau gegen die Mindestwerte des Betriebs — leer (0) = keine Prüfung, nur Hinweis. */
-    ...(typeof qualGueltig === "function" ? pflegequalBefunde(m, da, d, person, personen, { auswerten, qualGueltig, heute: heute || d, module }) : []),
-  ].map((b) => regelwertAnwenden(m, b, d));
+    ...(typeof qualGueltig === "function" ? pflegequalBefunde(m, da, d, person, personen, { auswerten, qualGueltig, heute: tag, module }) : []),
+    ...bereitschaft,
+    ...rotationBefunde(m, { module }),
+  ];
+
+  const hart = verbindlich === true || hatVerbindlicheModulregeln(m, module);
+  /* Betriebliche Regelwerte (WP-19.0, G4) heben Hinweise auf „Achtung“. Bei verbindlichen Modulregeln
+     (`verbindlich: true` oder `einstellungen.branchenmodule[id].verbindlich === true`) werden nachgewiesene
+     Verletzungen (`!b.offen`) ebenfalls auf „achtung“ gehoben und blockieren ungültige Vorschläge. */
+  return basisBefunde.map((b) => {
+    const mitRegelwert = regelwertAnwenden(m, b, d);
+    if (hart && mitRegelwert && !mitRegelwert.offen && mitRegelwert.art === "branche" && mitRegelwert.stufe === "hinweis") {
+      return { ...mitRegelwert, stufe: "achtung" };
+    }
+    return mitRegelwert;
+  });
 }
+
+/** Bequemer Einstieg für verbindliche Branchen-Modulprüfung (z. B. automatische Vorschlagssperre). */
+export function verbindlicheBranchenBefunde(m0, da, d, opt) {
+  return branchenBefunde(m0, da, d, { ...opt, verbindlich: true });
+}
+
+export { modulQualScore } from "./modul-qualscore.mjs";

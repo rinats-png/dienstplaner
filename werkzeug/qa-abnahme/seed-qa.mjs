@@ -3,14 +3,16 @@
    W62 QA-ABNAHME — Deterministischer Seeder für die isolierte QA-Testumgebung
 
    Erzeugt eine vollständig isolierte, server-ladbare QA-Datenablage mit genau
-   einem QA-Raum (`qa-abnahme`) und zwei synthetischen Betrieben:
-     - Testzugang A: CENTRIC QA – Basisbetrieb (Tarif basis, 1 Standort,
-       exakt 99 aktive Mitarbeiter, 2 Planer + 1 Betriebsleiter)
-     - Testzugang B: CENTRIC QA – Enterprisebetrieb (Tarif enterprise,
-       4 Standorte, exakt 499 aktive Mitarbeiter, 6 Planer + 1 Betriebsleiter,
-       alle 12 Branchenmodule aktiv und mit realistischen Beispieldaten)
-     - Testzugang C: CENTRIC QA – Testbetreiber (ausschließlich dieser Raum,
-       d. h. exakt diese 2 synthetischen Betriebe; 0 Produktionsrechte)
+   einem QA-Raum (`qa-abnahme`) und sieben synthetischen Betrieben:
+     - qa-leer-2026 (0 MA, vollständig leer, Tarif basis)
+     - qa-sicherheit-99 (99 aktive MA, Sicherheit, Tarif basis, §-34a gültig)
+     - qa-pflege-199 (199 aktive MA = 100 + 99, Pflege, Tarif pro / Business 199 €)
+     - qa-klinik-499 (499 aktive MA, Klinik, Tarif enterprise, 12/12 Module)
+     - qa-industrie-1000 (1.000 aktive MA, Industrie, 5 Werke, individuelles Angebot)
+     - qa-referenz-75 (75 aktive MA = 5×14+5 Reserve, 41 h/Woche, §-34a gültig)
+     - qa-referenz-75-negativ (75 aktive MA, §-34a fehlend/abgelaufen, fail-closed)
+   sowie exakt 10 getrennten temporären Rollen (inkl. isoliertem QA-Testbetreiber;
+   0 Produktionsrechte).
 
    Sicherheit (fail-closed):
    - Zielpfad Pflicht (`--ziel <pfad>`).
@@ -23,7 +25,8 @@
      geschrieben. Die Klartext-Ausgabe erfolgt nur in eine Datei mit
      Dateirechten 0600 (`--zugaenge <pfad>`, außerhalb des Repos).
    - Ausschließlich synthetische Daten (Adressen `@example.invalid`,
-     Personalnummern `QAB-*` / `QAE-*`, keine Echtdaten).
+     Personalnummern `QAL-*`/`QAS-*`/`QAP-*`/`QAK-*`/`QAI-*`/`QAR-*`/`QARN-*`,
+     keine Echtdaten).
 
    Aufruf:
      node werkzeug/qa-abnahme/seed-qa.mjs --ziel /opt/apps/centric-qa/data \
@@ -61,23 +64,51 @@ export const QA_PREISVORBEREITUNG = Object.freeze({
 });
 
 export const QA_BETRIEBE = Object.freeze({
-  basis: Object.freeze({
-    id: "qa-basis-2026",
-    name: "CENTRIC QA – Basisbetrieb",
+  leer: Object.freeze({
+    id: "qa-leer-2026",
+    name: "CENTRIC QA – Leerbetrieb",
     tarif: "basis",
-    branche: "pflege",
+    branche: "sonstiges",
+    standorte: 0,
+    mitarbeiter: 0,
+    planer: 0,
+    betriebsleiter: 0,
+    subplaner: 0,
+    betriebsrat: 0,
+    personalPraefix: "QAL",
+    kontakt: "qa-leer@example.invalid",
+  }),
+  sicherheit: Object.freeze({
+    id: "qa-sicherheit-99",
+    name: "CENTRIC QA – Sicherheit (99 MA)",
+    tarif: "basis",
+    branche: "sicherheit",
     standorte: 1,
     mitarbeiter: 99,
     planer: 2,
     betriebsleiter: 1,
     subplaner: 2,
     betriebsrat: 1,
-    personalPraefix: "QAB",
-    kontakt: "qa-basis@example.invalid",
+    personalPraefix: "QAS",
+    kontakt: "qa-sicherheit@example.invalid",
   }),
-  enterprise: Object.freeze({
-    id: "qa-enterprise-2026",
-    name: "CENTRIC QA – Enterprisebetrieb",
+  pflege: Object.freeze({
+    id: "qa-pflege-199",
+    name: "CENTRIC QA – Pflege (199 MA)",
+    tarif: "pro",
+    branche: "pflege",
+    standorte: 2,
+    mitarbeiter: 199,
+    planer: 3,
+    betriebsleiter: 1,
+    subplaner: 3,
+    betriebsrat: 1,
+    personalPraefix: "QAP",
+    kontakt: "qa-pflege@example.invalid",
+  }),
+  klinik: Object.freeze({
+    id: "qa-klinik-499",
+    name: "CENTRIC QA – Klinikbetrieb (499 MA)",
     tarif: "enterprise",
     branche: "klinik",
     standorte: 4,
@@ -86,8 +117,79 @@ export const QA_BETRIEBE = Object.freeze({
     betriebsleiter: 1,
     subplaner: 6,
     betriebsrat: 2,
-    personalPraefix: "QAE",
-    kontakt: "qa-enterprise@example.invalid",
+    personalPraefix: "QAK",
+    kontakt: "qa-klinik@example.invalid",
+  }),
+  industrie: Object.freeze({
+    id: "qa-industrie-1000",
+    name: "CENTRIC QA – Industriewerk (1.000 MA)",
+    tarif: "enterprise",
+    branche: "produktion",
+    standorte: 5,
+    mitarbeiter: 1000,
+    planer: 8,
+    betriebsleiter: 1,
+    subplaner: 10,
+    betriebsrat: 2,
+    personalPraefix: "QAI",
+    kontakt: "qa-industrie@example.invalid",
+  }),
+  referenz: Object.freeze({
+    id: "qa-referenz-75",
+    name: "CENTRIC QA – Referenzbetrieb (75 MA)",
+    tarif: "basis",
+    branche: "sicherheit",
+    standorte: 1,
+    mitarbeiter: 75,
+    planer: 2,
+    betriebsleiter: 1,
+    subplaner: 1,
+    betriebsrat: 1,
+    personalPraefix: "QAR",
+    kontakt: "qa-referenz@example.invalid",
+  }),
+  referenzNegativ: Object.freeze({
+    id: "qa-referenz-75-negativ",
+    name: "CENTRIC QA – Referenzbetrieb Negativ (75 MA)",
+    tarif: "basis",
+    branche: "sicherheit",
+    standorte: 1,
+    mitarbeiter: 75,
+    planer: 2,
+    betriebsleiter: 1,
+    subplaner: 1,
+    betriebsrat: 1,
+    personalPraefix: "QARN",
+    kontakt: "qa-referenz-negativ@example.invalid",
+  }),
+  /* Rückwärtskompatible Aliase für bestehende Direktaufrufer */
+  basis: Object.freeze({
+    id: "qa-sicherheit-99",
+    name: "CENTRIC QA – Sicherheit (99 MA)",
+    tarif: "basis",
+    branche: "sicherheit",
+    standorte: 1,
+    mitarbeiter: 99,
+    planer: 2,
+    betriebsleiter: 1,
+    subplaner: 2,
+    betriebsrat: 1,
+    personalPraefix: "QAS",
+    kontakt: "qa-sicherheit@example.invalid",
+  }),
+  enterprise: Object.freeze({
+    id: "qa-klinik-499",
+    name: "CENTRIC QA – Klinikbetrieb (499 MA)",
+    tarif: "enterprise",
+    branche: "klinik",
+    standorte: 4,
+    mitarbeiter: 499,
+    planer: 6,
+    betriebsleiter: 1,
+    subplaner: 6,
+    betriebsrat: 2,
+    personalPraefix: "QAK",
+    kontakt: "qa-klinik@example.invalid",
   }),
 });
 
@@ -879,11 +981,501 @@ export function baueEnterpriseMandant({ stichtag = QA_STICHTAG_STANDARD, rnd = m
   return roh;
 }
 
-/* ------------------------- Gesamtbestand ------------------------- */
+/* ------------------------- 5 weitere QA-Testbetriebe (7 Gesamt) ------------------------- */
+
+export function baueLeerMandant({ stichtag = QA_STICHTAG_STANDARD } = {}) {
+  const cfg = QA_BETRIEBE.leer;
+  const roh = baueLeerenBetrieb({
+    name: cfg.name,
+    branche: cfg.branche,
+    email: cfg.kontakt,
+    land: "HE",
+    raum: cfg.id,
+    selbstAngelegt: false,
+  }).mandanten[0];
+  roh.id = cfg.id;
+  roh.tarif = cfg.tarif;
+  roh.preisversion = PREISVERSION_1219;
+  roh.preisversionZustimmungen = [];
+  roh.status = "aktiv";
+  roh.seit = stichtag;
+  roh.kontaktName = "QA Einrichtung (leer)";
+  roh.anschrift = "QA-Startweg 0\n60311 Frankfurt am Main (synthetisch)";
+  roh.standorte = [];
+  roh.einheiten = [];
+  roh.personen = [];
+  roh.abwesenheiten = [];
+  roh.abweichungen = {};
+  roh.freigaben = {};
+  roh.anfragen = [];
+  roh.schichtmodelle = [];
+  roh.pakete = [];
+  roh.einstellungen = {
+    ...roh.einstellungen,
+    planFreigabePflicht: true,
+    wochenstunden: 40,
+    sollWochenstunden: 40,
+    pakete: [],
+  };
+  roh.qaHinweis = {
+    preisversionVorbereitet: PREISVERSION_1219,
+    nettoMonatVorbereitet: QA_PREISVORBEREITUNG.basisNettoMonat,
+    typ: "vollstaendig-leer",
+  };
+  return roh;
+}
+
+export function baueSicherheit99Mandant({ stichtag = QA_STICHTAG_STANDARD, rnd = mulberry32(QA_SEED + 10) } = {}) {
+  const m = baueBasisMandant({ stichtag, rnd });
+  m.id = QA_BETRIEBE.sicherheit.id;
+  m.name = QA_BETRIEBE.sicherheit.name;
+  m.branche = "sicherheit";
+  m.kontakt = QA_BETRIEBE.sicherheit.kontakt;
+  m.pakete = ["sicherheit"];
+  m.einstellungen = {
+    ...m.einstellungen,
+    pakete: ["sicherheit"],
+    branchenmodule: {
+      ...(m.einstellungen.branchenmodule || {}),
+      posten: { an: true },
+      wachbuch: {
+        an: true,
+        mitbestimmung: { grundlage: "Synthetische QA-Betriebsvereinbarung Sicherheit 2026-10", bestaetigtAm: "2026-10-01T08:00:00.000Z", bestaetigtVon: "s-p001" },
+      },
+      objektbericht: {
+        an: true,
+        mitbestimmung: { grundlage: "Synthetische QA-Betriebsvereinbarung Sicherheit 2026-10", bestaetigtAm: "2026-10-01T08:00:00.000Z", bestaetigtVon: "s-p001" },
+      },
+    },
+  };
+  /* §-34a-Nachweisarten aus dem Sicherheitskatalog wiederverwenden (keine unmarkierte Dublette q-s34a). */
+  const zuvId = m.qualifikationen.find((q) => q.s34a === "zuverlaessigkeit")?.id;
+  const skId = m.qualifikationen.find((q) => q.s34a === "sachkunde")?.id;
+  const gueltigBis = addDays(stichtag, 730);
+  m.dienstarten = m.dienstarten.map((d) => ({
+    ...d,
+    s34a: d.id === "T" ? "keine" : "bewachung",
+  }));
+
+  const idMap = new Map();
+  m.personen.forEach((p, idx) => {
+    const neuId = `s-p${pad(idx + 1, 3)}`;
+    idMap.set(p.id, neuId);
+    p.id = neuId;
+    p.email = `qa-sicherheit-${pad(idx + 1, 3)}@example.invalid`;
+    const neueQuals = new Set(Array.isArray(p.qualifikationen) ? p.qualifikationen : []);
+    if (zuvId) neueQuals.add(zuvId);
+    if (skId) neueQuals.add(skId);
+    p.qualifikationen = [...neueQuals];
+    const restNachweise = (Array.isArray(p.qualNachweise) ? p.qualNachweise : [])
+      .filter((n) => n && n.qualId !== zuvId && n.qualId !== skId);
+    if (zuvId) restNachweise.push({ qualId: zuvId, vorhanden: true, ablauf: gueltigBis });
+    if (skId) restNachweise.push({ qualId: skId, vorhanden: true, ablauf: gueltigBis });
+    p.qualNachweise = restNachweise;
+  });
+  const mapPerson = (id) => (id && idMap.has(id) ? idMap.get(id) : id);
+  const neueAbw = {};
+  for (const [key, val] of Object.entries(m.abweichungen || {})) {
+    const sep = key.indexOf("|");
+    if (sep > 0) {
+      const pid = key.slice(0, sep);
+      neueAbw[`${mapPerson(pid)}${key.slice(sep)}`] = val;
+    } else {
+      neueAbw[key] = val;
+    }
+  }
+  m.abweichungen = neueAbw;
+  m.abwesenheiten = (m.abwesenheiten || []).map((a) => ({ ...a, personId: mapPerson(a.personId) }));
+  m.anfragen = (m.anfragen || []).map((a) => ({
+    ...a,
+    personId: mapPerson(a.personId),
+    ...(a.partnerId ? { partnerId: mapPerson(a.partnerId) } : {}),
+  }));
+  m.nachrichten = (m.nachrichten || []).map((n) => ({ ...n, von: mapPerson(n.von) }));
+  m.personen.forEach((p) => {
+    if (Array.isArray(p.kontobuchungen)) {
+      p.kontobuchungen = p.kontobuchungen.map((kb) => (kb.von ? { ...kb, von: mapPerson(kb.von) } : kb));
+    }
+  });
+  m.qaHinweis = {
+    tarif: "basis",
+    preisversionVorbereitet: PREISVERSION_1219,
+    nettoMonatVorbereitet: QA_PREISVORBEREITUNG.basisNettoMonat,
+    paket: "sicherheit",
+    s34a: "vollstaendig-gueltig",
+  };
+  return m;
+}
+
+export function bauePflege199Mandant({ stichtag = QA_STICHTAG_STANDARD, rnd = mulberry32(QA_SEED + 20) } = {}) {
+  const cfg = QA_BETRIEBE.pflege;
+  const roh = baueLeerenBetrieb({
+    name: cfg.name,
+    branche: cfg.branche,
+    email: cfg.kontakt,
+    land: "NW",
+    raum: cfg.id,
+    selbstAngelegt: false,
+  }).mandanten[0];
+  roh.id = cfg.id;
+  roh.tarif = cfg.tarif;
+  roh.preisversion = PREISVERSION_1219;
+  roh.preisversionZustimmungen = [];
+  roh.status = "aktiv";
+  roh.seit = "2026-01-01";
+  roh.kontaktName = "QA Betriebsleitung Pflege";
+  roh.anschrift = "QA-Pflegepark 2\n40210 Düsseldorf (synthetisch)";
+  roh.anker = montagVon(addDays(stichtag, -30));
+  roh.matrix = JSON.parse(JSON.stringify(MATRIX));
+  /* Exakt 2 Standorte: 100 + 99 = 199 aktive MA (Business max. 200 MA, max. 100/Standort bei 2 Standorten). */
+  roh.standorte = [
+    { id: "st1", name: "Pflegehaus West (100 MA)", bundesland: "NW", land: "NW", radius: 200 },
+    { id: "st2", name: "Pflegehaus Ost (99 MA)", bundesland: "NW", land: "NW", radius: 200 },
+  ];
+  roh.einheiten = [
+    { id: "e1", name: "Wohnbereich West 1", farbe: "#017070", versatz: 0, pool: false, standortId: "st1" },
+    { id: "e2", name: "Wohnbereich Ost 1", farbe: "#2C5A8A", versatz: 2, pool: false, standortId: "st2" },
+  ];
+  roh.dienstarten = dienstartenFuer(cfg.branche).map((d) => ({
+    ...d, faktor: 1, posten: false, quelle: null, ruhezeitNeutral: false, rufbereitschaft: false,
+    mindest: { mo_do: 6, fr: 6, sa: 4, so: 4 }, mindestQual: {},
+  }));
+  roh.qualifikationen = qualifikationenFuer(cfg.branche);
+  const fkId = (roh.qualifikationen.find((q) => q.fachkraft) || { id: "fk" }).id;
+  roh.pakete = ["pflege"];
+  roh.einstellungen = {
+    ...roh.einstellungen,
+    planFreigabePflicht: true,
+    wochenstunden: 38.5,
+    sollWochenstunden: 38.5,
+    quote: 0.5,
+    pakete: ["pflege"],
+    branchenmodule: { ...(roh.einstellungen.branchenmodule || {}), bereichsplan: { an: true }, pflegequal: { an: true } },
+  };
+  const rollen = [
+    "leitung",
+    ...Array(cfg.planer).fill("planer"),
+    ...Array(cfg.subplaner).fill("subplaner"),
+    ...Array(cfg.betriebsrat).fill("betriebsrat"),
+    ...Array(cfg.mitarbeiter - 1 - cfg.planer - cfg.subplaner - cfg.betriebsrat).fill("mitarbeiter"),
+  ];
+  roh.personen = rollen.map((rolle, i) => {
+    const einheitId = i < 100 ? "e1" : "e2";
+    const istFachkraft = i < 110; // >= 55% Fachkraftquote
+    return personErstellen({
+      id: `pf-p${pad(i + 1, 3)}`,
+      nr: i + 1,
+      praefix: cfg.personalPraefix,
+      index: 300 + i,
+      rolle,
+      funktion: istFachkraft ? "Pflegefachkraft" : "Pflegehilfskraft",
+      einheitId,
+      wochenstunden: 38.5,
+      urlaubsanspruch: 30,
+      qualIds: istFachkraft ? [fkId] : [],
+      stichtag,
+      rnd,
+    });
+  });
+  roh.abwesenheiten = basisAbwesenheiten(roh.personen, stichtag, 18);
+  roh.schichtmodelle = [
+    { id: "sm-pf1", name: "3-Schicht Pflege", wochen: 2, tage: ["F", "F", "S", "S", "N", "N", "-", "-", "F", "F", "S", "S", "-", "-"] },
+  ];
+  roh.freigaben = {
+    "2026-12": { stand: 1, zeit: `${stichtag}T06:00:00.000Z`, durch: "QA Betriebsleitung Pflege" },
+  };
+  roh.anfragen = [];
+  roh.qaHinweis = {
+    tarif: "pro",
+    tarifName: "Business",
+    preisversionVorbereitet: PREISVERSION_1219,
+    nettoMonatVorbereitet: QA_PREISVORBEREITUNG.proNettoMonat,
+    mitarbeiterMax: 200,
+    mitarbeiterMaxProStandort: 100,
+    standortVerteilung: [100, 99],
+    fachkraftQuoteProzent: 55,
+  };
+  return roh;
+}
+
+export function baueKlinik499Mandant({ stichtag = QA_STICHTAG_STANDARD, rnd = mulberry32(QA_SEED + 100) } = {}) {
+  const m = baueEnterpriseMandant({ stichtag, rnd });
+  m.id = QA_BETRIEBE.klinik.id;
+  m.name = QA_BETRIEBE.klinik.name;
+  m.kontakt = QA_BETRIEBE.klinik.kontakt;
+  m.pakete = ["klinik", "pflege", "sicherheit", "industrie"];
+  m.einstellungen = { ...m.einstellungen, pakete: ["klinik", "pflege", "sicherheit", "industrie"] };
+  return m;
+}
+
+export function baueIndustrie1000Mandant({ stichtag = QA_STICHTAG_STANDARD, rnd = mulberry32(QA_SEED + 200) } = {}) {
+  const cfg = QA_BETRIEBE.industrie;
+  const roh = baueLeerenBetrieb({
+    name: cfg.name,
+    branche: cfg.branche,
+    email: cfg.kontakt,
+    land: "BY",
+    raum: cfg.id,
+    selbstAngelegt: false,
+  }).mandanten[0];
+  roh.id = cfg.id;
+  roh.tarif = cfg.tarif;
+  roh.preisversion = PREISVERSION_1219;
+  roh.preisversionZustimmungen = [];
+  roh.status = "aktiv";
+  roh.seit = "2025-01-01";
+  roh.kontaktName = "QA Werksleitung Industrie";
+  roh.anschrift = "QA-Industrieallee 5\n80331 München (synthetisch)";
+  roh.anker = montagVon(addDays(stichtag, -30));
+  roh.matrix = JSON.parse(JSON.stringify(MATRIX));
+  /* 5 Werke × 200 MA = exakt 1.000 aktive MA (Großkunde >= 501 MA). */
+  roh.standorte = Array.from({ length: 5 }, (_, i) => ({
+    id: `w${i + 1}`, name: `Werk ${i + 1} (QA Industrie)`, bundesland: "BY", land: "BY", radius: 400,
+  }));
+  roh.einheiten = Array.from({ length: 5 }, (_, i) => ({
+    id: `e${i + 1}`, name: `Fertigung Werk ${i + 1}`, farbe: "#2C5A8A", versatz: i, pool: false, standortId: `w${i + 1}`,
+  }));
+  roh.dienstarten = dienstartenFuer(cfg.branche).map((d) => ({
+    ...d, faktor: 1, posten: false, quelle: null, ruhezeitNeutral: false, rufbereitschaft: false,
+    mindest: { mo_do: 20, fr: 20, sa: 15, so: 15 }, mindestQual: {},
+  }));
+  roh.qualifikationen = qualifikationenFuer(cfg.branche);
+  roh.pakete = ["industrie"];
+  roh.einstellungen = {
+    ...roh.einstellungen,
+    planFreigabePflicht: true,
+    wochenstunden: 40,
+    sollWochenstunden: 40,
+    pakete: ["industrie"],
+    branchenmodule: { ...(roh.einstellungen.branchenmodule || {}), anlagen: { an: true }, maschinenqual: { an: true } },
+  };
+  const rollen = [
+    "leitung",
+    ...Array(cfg.planer).fill("planer"),
+    ...Array(cfg.subplaner).fill("subplaner"),
+    ...Array(cfg.betriebsrat).fill("betriebsrat"),
+    ...Array(cfg.mitarbeiter - 1 - cfg.planer - cfg.subplaner - cfg.betriebsrat).fill("mitarbeiter"),
+  ];
+  roh.personen = rollen.map((rolle, i) => {
+    const werk = Math.floor(i / 200) + 1;
+    return personErstellen({
+      id: `in-p${pad(i + 1, 4)}`,
+      nr: i + 1,
+      praefix: cfg.personalPraefix,
+      index: 1000 + i,
+      rolle,
+      funktion: "Anlagenfahrer",
+      einheitId: `e${werk}`,
+      wochenstunden: 40,
+      urlaubsanspruch: 30,
+      qualIds: [],
+      stichtag,
+      rnd,
+    });
+  });
+  roh.abwesenheiten = basisAbwesenheiten(roh.personen, stichtag, 40);
+  roh.schichtmodelle = [
+    { id: "sm-in1", name: "4x4 Vollkonti entzerrt", wochen: 4, tage: ["F", "F", "F", "F", "-", "S", "S", "S", "S", "-", "N", "N", "N", "N", "-", "-", "F", "F", "F", "F", "-", "S", "S", "S", "S", "-", "N", "N"] },
+  ];
+  roh.freigaben = {
+    "2026-12": { stand: 1, zeit: `${stichtag}T06:00:00.000Z`, durch: "QA Werksleitung Industrie" },
+  };
+  roh.anfragen = [];
+  roh.qaHinweis = {
+    preisversionVorbereitet: PREISVERSION_1219,
+    grosskunde: true,
+    werke: 5,
+    mitarbeiter: 1000,
+  };
+  return roh;
+}
+
+export function baueReferenz75Mandant({ stichtag = QA_STICHTAG_STANDARD, rnd = mulberry32(QA_SEED + 300) } = {}) {
+  const cfg = QA_BETRIEBE.referenz;
+  const roh = baueLeerenBetrieb({
+    name: cfg.name,
+    branche: cfg.branche,
+    email: cfg.kontakt,
+    land: "NW",
+    raum: cfg.id,
+    selbstAngelegt: false,
+  }).mandanten[0];
+  roh.id = cfg.id;
+  roh.tarif = cfg.tarif;
+  roh.preisversion = PREISVERSION_1219;
+  roh.preisversionZustimmungen = [];
+  roh.status = "aktiv";
+  roh.seit = "2026-01-01";
+  roh.kontaktName = "QA Leitung Referenzbetrieb";
+  roh.anschrift = "QA-Referenzstr. 75\n50667 Köln (synthetisch)";
+  roh.anker = montagVon(addDays(stichtag, -30));
+  roh.matrix = JSON.parse(JSON.stringify(MATRIX));
+  roh.standorte = [{ id: "st1", name: "Standort Referenz (75 MA)", bundesland: "NW", land: "NW", radius: 200 }];
+  /* Exakt 5 Dienstgruppen à 14 MA = 70 + 5 Reserven = 75 aktive MA, 41 h/Woche. */
+  roh.einheiten = [
+    { id: "g-1", name: "Dienstgruppe A", farbe: "#017070", versatz: 0, pool: false, standortId: "st1" },
+    { id: "g-2", name: "Dienstgruppe B", farbe: "#2C5A8A", versatz: 1, pool: false, standortId: "st1" },
+    { id: "g-3", name: "Dienstgruppe C", farbe: "#5B4A87", versatz: 2, pool: false, standortId: "st1" },
+    { id: "g-4", name: "Dienstgruppe D", farbe: "#9A4A22", versatz: 3, pool: false, standortId: "st1" },
+    { id: "g-5", name: "Dienstgruppe E", farbe: "#4A6B2E", versatz: 4, pool: false, standortId: "st1" },
+    { id: "pool", name: "Reservepool (5 MA)", farbe: "#475569", versatz: 0, pool: true, standortId: "st1" },
+  ];
+  roh.dienstarten = [
+    { id: "F9", name: "Frühdienst 9,75h", kurz: "F", start: "06:00", ende: "15:45", pause: 0, farbe: "#1D4ED8", faktor: 1, posten: false, quelle: null, ruhezeitNeutral: false, rufbereitschaft: false, s34a: "sachkunde", mindest: { mo_do: 10, fr: 10, sa: 10, so: 10 }, mindestQual: { fk: 2 } },
+    { id: "S9", name: "Spätdienst 9,75h", kurz: "S", start: "13:45", ende: "23:30", pause: 0, farbe: "#B03A0A", faktor: 1, posten: false, quelle: null, ruhezeitNeutral: false, rufbereitschaft: false, s34a: "sachkunde", mindest: { mo_do: 10, fr: 10, sa: 10, so: 10 }, mindestQual: { fk: 2 } },
+    { id: "N9", name: "Nachtdienst 9,75h", kurz: "N", start: "21:30", ende: "07:15", pause: 0, farbe: "#7C3AED", faktor: 1, posten: false, quelle: null, ruhezeitNeutral: false, rufbereitschaft: false, s34a: "sachkunde", mindest: { mo_do: 8, fr: 8, sa: 8, so: 8 }, mindestQual: { fk: 2 } },
+  ];
+  roh.qualifikationen = [
+    { id: "fk", name: "Fachkraft / § 34a", kurz: "FK", fachkraft: true, nachweisPflicht: true },
+    { id: "zuv", name: "Zuverlässigkeit geprüft — Status", kurz: "ZUV", s34a: "zuverlaessigkeit", ebene: "bund", bezug: "person", gueltigMonate: 60, nachweisPflicht: true, fachkraft: false, nurStatus: true, grundlage: "§ 34a Abs. 1 Satz 3 GewO, § 8 BewachV (synthetisch)" },
+    { id: "sk", name: "Sachkundeprüfung § 34a GewO", kurz: "SK", s34a: "sachkunde", ebene: "bund", bezug: "taetigkeit", gueltigMonate: null, nachweisPflicht: true, fachkraft: false, grundlage: "§ 34a Abs. 1a Satz 2 GewO (synthetisch)" },
+  ];
+  roh.pakete = ["sicherheit"];
+  roh.einstellungen = {
+    ...roh.einstellungen,
+    planFreigabePflicht: true,
+    wochenstunden: 41,
+    sollWochenstunden: 41,
+    maxFolge: 5,
+    pakete: ["sicherheit"],
+    s34a: { aktiv: true, seit: "2026-01-01", von: "anlage" },
+  };
+  const gueltigBis = addDays(stichtag, 730);
+  const gruppenPers = [];
+  for (let i = 0; i < 70; i++) {
+    const rolle = i === 0 ? "leitung" : i <= 2 ? "planer" : i === 3 ? "subplaner" : i === 4 ? "betriebsrat" : "mitarbeiter";
+    const gid = `g-${(i % 5) + 1}`;
+    const hatFk = i % 3 === 0;
+    const qualIds = hatFk ? ["fk", "zuv", "sk"] : ["zuv", "sk"];
+    const gp = personErstellen({
+      id: `r-p${pad(i + 1, 3)}`,
+      nr: i + 1,
+      praefix: cfg.personalPraefix,
+      index: 2500 + i,
+      rolle,
+      funktion: hatFk ? "Fachkraft" : "Sicherheitskraft",
+      einheitId: gid,
+      wochenstunden: 41,
+      urlaubsanspruch: 30,
+      qualIds,
+      stichtag,
+      rnd,
+    });
+    gp.springer = false;
+    gp.qualNachweise = qualIds.map((qualId) => ({ qualId, vorhanden: true, ablauf: gueltigBis }));
+    gruppenPers.push(gp);
+  }
+  for (let r = 1; r <= 5; r++) {
+    const qualIds = ["fk", "zuv", "sk"];
+    const rp = personErstellen({
+      id: `r-res${r}`,
+      nr: 70 + r,
+      praefix: cfg.personalPraefix,
+      index: 2600 + r,
+      rolle: "mitarbeiter",
+      funktion: "Reserve Fachkraft",
+      einheitId: "pool",
+      wochenstunden: 41,
+      urlaubsanspruch: 30,
+      qualIds,
+      stichtag,
+      rnd,
+    });
+    rp.springer = true;
+    rp.qualNachweise = qualIds.map((qualId) => ({ qualId, vorhanden: true, ablauf: gueltigBis }));
+    gruppenPers.push(rp);
+  }
+  roh.personen = gruppenPers;
+  roh.abwesenheiten = basisAbwesenheiten(roh.personen, stichtag, 8);
+  roh.schichtmodelle = [
+    {
+      id: "sm-ref-5", name: "5-Schicht Vollkonti 9,75h", wochen: 5,
+      tage: ["-","N9","N9","N9","N9","-","-","-","S9","S9","S9","-","N9","N9","N9","-","-","-","S9","S9","S9","S9","-","-","F9","F9","-","-","F9","F9","F9","-","-","F9","F9"],
+    },
+  ];
+  roh.freigaben = {
+    "2026-12": { stand: 1, zeit: `${stichtag}T06:00:00.000Z`, durch: "QA Leitung Referenzbetrieb" },
+  };
+  roh.anfragen = [];
+  roh.qaHinweis = {
+    preisversionVorbereitet: PREISVERSION_1219,
+    nettoMonatVorbereitet: QA_PREISVORBEREITUNG.basisNettoMonat,
+    aufbau: "5x14+5 Reserve=75 MA, 41h/Woche",
+    s34a: "vollstaendig-gueltig",
+  };
+  return roh;
+}
+
+/** Negativer Referenzbetrieb (fail-closed): fehlende und abgelaufene §-34a-/Fachkraft-Nachweise bei allen 75 MA. */
+export function baueReferenz75NegativMandant({ stichtag = QA_STICHTAG_STANDARD, rnd = mulberry32(QA_SEED + 350) } = {}) {
+  const cfg = QA_BETRIEBE.referenzNegativ;
+  const roh = baueReferenz75Mandant({ stichtag, rnd });
+  roh.id = cfg.id;
+  roh.name = cfg.name;
+  roh.kontakt = cfg.kontakt;
+  roh.kontaktName = "QA Leitung Referenzbetrieb Negativ";
+  roh.qualifikationen = roh.qualifikationen.map((q) => (q.id === "fk" ? { ...q, gueltigMonate: 24 } : q));
+  const gueltigBis = addDays(stichtag, 730);
+  const abgelaufenAm = addDays(stichtag, -30);
+  roh.personen = roh.personen.map((p, idx) => {
+    const nr = idx + 1;
+    const istReserve = idx >= 70;
+    const id = istReserve ? `rn-res${idx - 69}` : `rn-p${pad(nr, 3)}`;
+    const fall = idx % 3; // 0: fehlende Zuverlässigkeit · 1: fehlende Sachkunde · 2: abgelaufene FK + fehlende §-34a-Nachweise
+    let qualifikationen;
+    let qualNachweise;
+    if (fall === 0) {
+      qualifikationen = p.qualifikationen.includes("fk") ? ["fk", "zuv", "sk"] : ["zuv", "sk"];
+      qualNachweise = [
+        ...(qualifikationen.includes("fk") ? [{ qualId: "fk", vorhanden: true, ablauf: gueltigBis }] : []),
+        { qualId: "zuv", vorhanden: false, ablauf: gueltigBis },
+        { qualId: "sk", vorhanden: true, ablauf: gueltigBis },
+      ];
+    } else if (fall === 1) {
+      qualifikationen = p.qualifikationen.includes("fk") ? ["fk", "zuv"] : ["zuv"];
+      qualNachweise = [
+        ...(qualifikationen.includes("fk") ? [{ qualId: "fk", vorhanden: true, ablauf: gueltigBis }] : []),
+        { qualId: "zuv", vorhanden: true, ablauf: gueltigBis },
+      ];
+    } else {
+      qualifikationen = ["fk", "zuv"];
+      qualNachweise = [
+        { qualId: "fk", vorhanden: true, ablauf: abgelaufenAm },
+        { qualId: "zuv", vorhanden: false, ablauf: abgelaufenAm },
+      ];
+    }
+    return {
+      ...p,
+      id,
+      email: `${cfg.personalPraefix.toLowerCase()}-${pad(nr, 4)}@example.invalid`,
+      personalnummer: `${cfg.personalPraefix}-${pad(nr, 4)}`,
+      qualifikationen,
+      qualNachweise,
+    };
+  });
+  roh.abwesenheiten = basisAbwesenheiten(roh.personen, stichtag, 8);
+  roh.freigaben = {
+    "2026-12": { stand: 1, zeit: `${stichtag}T06:00:00.000Z`, durch: "QA Leitung Referenzbetrieb Negativ" },
+  };
+  roh.qaHinweis = {
+    preisversionVorbereitet: PREISVERSION_1219,
+    nettoMonatVorbereitet: QA_PREISVORBEREITUNG.basisNettoMonat,
+    aufbau: "5x14+5 Reserve=75 MA, 41h/Woche",
+    s34a: "negativ-fehlend-und-abgelaufen",
+  };
+  return roh;
+}
+
+/* ------------------------- Gesamtbestand (7 zurücksetzbare Betriebe) ------------------------- */
 
 export function baueQaBestand({ stichtag = QA_STICHTAG_STANDARD } = {}) {
-  const basis = baueBasisMandant({ stichtag, rnd: mulberry32(QA_SEED) });
-  const enterprise = baueEnterpriseMandant({ stichtag, rnd: mulberry32(QA_SEED + 100) });
+  const leer = baueLeerMandant({ stichtag });
+  const sicherheit = baueSicherheit99Mandant({ stichtag, rnd: mulberry32(QA_SEED + 10) });
+  const pflege = bauePflege199Mandant({ stichtag, rnd: mulberry32(QA_SEED + 20) });
+  const klinik = baueKlinik499Mandant({ stichtag, rnd: mulberry32(QA_SEED + 100) });
+  const industrie = baueIndustrie1000Mandant({ stichtag, rnd: mulberry32(QA_SEED + 200) });
+  const referenz = baueReferenz75Mandant({ stichtag, rnd: mulberry32(QA_SEED + 300) });
+  const referenzNegativ = baueReferenz75NegativMandant({ stichtag, rnd: mulberry32(QA_SEED + 350) });
 
   const betreiberInfo = {
     firma: "CENTRIC QA Testbetreiber GmbH (synthetisch)",
@@ -934,20 +1526,25 @@ export function baueQaBestand({ stichtag = QA_STICHTAG_STANDARD } = {}) {
       { id: "enterprise", name: "Enterprise (QA Zielpreis 2026-12-19)", grund: QA_PREISVORBEREITUNG.enterpriseNettoMonat, planerInklusive: 6, betriebsleiterInklusive: 1, standorteInklusive: 4, mitarbeiterMax: 500 },
     ],
     rechnungen: [
-      rechnungBauen(3, "QA-2026-0003", "2026-12", enterprise, QA_PREISVORBEREITUNG.enterpriseNettoMonat, "Enterprise-Tarif (synthetische QA-Rechnung)"),
-      rechnungBauen(2, "QA-2026-0002", "2026-11", enterprise, QA_PREISVORBEREITUNG.enterpriseNettoMonat, "Enterprise-Tarif (synthetische QA-Rechnung)"),
-      rechnungBauen(1, "QA-2026-0001", "2026-12", basis, QA_PREISVORBEREITUNG.basisNettoMonat, "Basis-Tarif (synthetische QA-Rechnung)"),
+      rechnungBauen(4, "QA-2026-0004", "2026-12", pflege, QA_PREISVORBEREITUNG.proNettoMonat, "Business-Tarif (synthetische QA-Rechnung)"),
+      rechnungBauen(3, "QA-2026-0003", "2026-12", klinik, QA_PREISVORBEREITUNG.enterpriseNettoMonat, "Enterprise-Tarif (synthetische QA-Rechnung)"),
+      rechnungBauen(2, "QA-2026-0002", "2026-11", klinik, QA_PREISVORBEREITUNG.enterpriseNettoMonat, "Enterprise-Tarif (synthetische QA-Rechnung)"),
+      rechnungBauen(1, "QA-2026-0001", "2026-12", sicherheit, QA_PREISVORBEREITUNG.basisNettoMonat, "Basis-Tarif (synthetische QA-Rechnung)"),
     ],
     protokoll: [
-      { am: `${stichtag}T06:00:00.000Z`, aktion: "qa-seed", durch: "seed-qa.mjs", hinweis: "Synthetischer QA-Bestand erzeugt (2 Betriebe, 0 Echtdaten)." },
+      { am: `${stichtag}T06:00:00.000Z`, aktion: "qa-seed", durch: "seed-qa.mjs", hinweis: "Synthetischer QA-Bestand erzeugt (7 Betriebe, 10 Rollen, 0 Echtdaten)." },
     ],
-    mandanten: [basis, enterprise],
+    mandanten: [leer, sicherheit, pflege, klinik, industrie, referenz, referenzNegativ],
     session: null,
   };
 }
 
+/** Erzeugt exakt 10 getrennte temporäre Testidentitäten (Laufzeit-randomBytes, 0 Klartext im Repo). */
 function kontenErstellen(bestand, raum, stichtag) {
-  const [basis, enterprise] = bestand.mandanten;
+  const sicherheit = bestand.mandanten.find((m) => m.id === "qa-sicherheit-99");
+  const klinik = bestand.mandanten.find((m) => m.id === "qa-klinik-499");
+  const klinikIdx = bestand.mandanten.findIndex((m) => m.id === "qa-klinik-499");
+  const sicherheitIdx = bestand.mandanten.findIndex((m) => m.id === "qa-sicherheit-99");
   const angelegt = `${stichtag}T06:00:00.000Z`;
   const eintraege = [];
   const hinzu = (gruppe, rolle, betrieb, mandantId, person, name) => {
@@ -964,38 +1561,30 @@ function kontenErstellen(bestand, raum, stichtag) {
         mandantId,
         demo: false,
         gruppe: null,
-        hinweis: "CENTRIC QA-Abnahme 20.12.2026 (synthetisch)",
+        hinweis: "CENTRIC QA-Abnahme 20.12.2026 (synthetisch, temporär)",
         angelegt,
       },
     });
   };
 
-  /* Testzugang A — Basisbetrieb */
-  const bLeitung = basis.personen.find((p) => p.rolle === "leitung");
-  const bPlaner = basis.personen.filter((p) => p.rolle === "planer");
-  const bSub = basis.personen.find((p) => p.rolle === "subplaner");
-  const bMa = basis.personen.find((p) => p.rolle === "mitarbeiter");
-  const bBr = basis.personen.find((p) => p.rolle === "betriebsrat");
-  hinzu("basis.betriebsleiter", "leitung", 0, basis.id, bLeitung.id, "CENTRIC QA Basis – Betriebsleiter (Inhaber)");
-  bPlaner.forEach((p, idx) => hinzu(`basis.planer${idx + 1}`, "planer", 0, basis.id, p.id, `CENTRIC QA Basis – Planer ${idx + 1}`));
-  hinzu("basis.subplaner", "subplaner", 0, basis.id, bSub.id, "CENTRIC QA Basis – Schichtleitung");
-  hinzu("basis.mitarbeiter", "mitarbeiter", 0, basis.id, bMa.id, "CENTRIC QA Basis – Mitarbeiter");
-  hinzu("basis.betriebsrat", "betriebsrat", 0, basis.id, bBr.id, "CENTRIC QA Basis – Betriebsrat");
+  /* (1) Auf Testbestände (`qa-abnahme`) beschränkter Betreiber */
+  hinzu("1.betreiber", "betreiber", 0, null, null, "CENTRIC QA – Betreiber (nur qa-abnahme)");
 
-  /* Testzugang B — Enterprisebetrieb */
-  const eLeitung = enterprise.personen.find((p) => p.rolle === "leitung");
-  const ePlaner = enterprise.personen.filter((p) => p.rolle === "planer");
-  const eSub = enterprise.personen.find((p) => p.rolle === "subplaner");
-  const eMa = enterprise.personen.find((p) => p.rolle === "mitarbeiter");
-  const eBr = enterprise.personen.find((p) => p.rolle === "betriebsrat");
-  hinzu("enterprise.betriebsleiter", "leitung", 1, enterprise.id, eLeitung.id, "CENTRIC QA Enterprise – Betriebsleiter (Inhaber)");
-  ePlaner.forEach((p, idx) => hinzu(`enterprise.planer${idx + 1}`, "planer", 1, enterprise.id, p.id, `CENTRIC QA Enterprise – Planer ${idx + 1}`));
-  hinzu("enterprise.subplaner", "subplaner", 1, enterprise.id, eSub.id, "CENTRIC QA Enterprise – Schichtleitung");
-  hinzu("enterprise.mitarbeiter", "mitarbeiter", 1, enterprise.id, eMa.id, "CENTRIC QA Enterprise – Mitarbeiter");
-  hinzu("enterprise.betriebsrat", "betriebsrat", 1, enterprise.id, eBr.id, "CENTRIC QA Enterprise – Betriebsrat");
+  /* (2)–(9) Rollen im Haupt-Abnahmebetrieb `qa-klinik-499` (alle 12 Branchenmodule) */
+  const kLeitung = klinik.personen.find((p) => p.rolle === "leitung");
+  const kPlaner = klinik.personen.find((p) => p.rolle === "planer");
+  const kSub = klinik.personen.find((p) => p.rolle === "subplaner");
+  const kMas = klinik.personen.filter((p) => p.rolle === "mitarbeiter").slice(0, 4);
+  const kBr = klinik.personen.find((p) => p.rolle === "betriebsrat");
+  hinzu("2.betriebsleitung", "leitung", klinikIdx, klinik.id, kLeitung.id, "CENTRIC QA Klinik – Betriebsleitung");
+  hinzu("3.planer", "planer", klinikIdx, klinik.id, kPlaner.id, "CENTRIC QA Klinik – Planer");
+  hinzu("4.subplaner", "subplaner", klinikIdx, klinik.id, kSub.id, "CENTRIC QA Klinik – SUB-Planer");
+  kMas.forEach((p, idx) => hinzu(`${5 + idx}.mitarbeiter_${idx + 1}`, "mitarbeiter", klinikIdx, klinik.id, p.id, `CENTRIC QA Klinik – Mitarbeiter ${idx + 1}`));
+  hinzu("9.betriebsrat", "betriebsrat", klinikIdx, klinik.id, kBr.id, "CENTRIC QA Klinik – Betriebsrat");
 
-  /* Testzugang C — Testbetreiber (isoliert auf genau diesen QA-Raum = genau diese 2 Betriebe) */
-  hinzu("betreiber", "betreiber", 0, null, null, "CENTRIC QA – Testbetreiber");
+  /* (10) Benutzer eines zweiten isolierten Unternehmens (Mandantentrennung gegen `qa-klinik-499`) */
+  const sLeitung = sicherheit.personen.find((p) => p.rolle === "leitung");
+  hinzu("10.fremdunternehmen", "leitung", sicherheitIdx, sicherheit.id, sLeitung.id, "CENTRIC QA Sicherheit – Zweites Unternehmen");
 
   return eintraege;
 }

@@ -17,6 +17,7 @@ import { darf } from "../lib/berechtigung.js";
 import { dauer } from "../regelwerk.js";
 import { rasterBefunde } from "../lib/rasterpruefung.js";
 import { Schichtmodelle } from "./schichtmodelle.jsx";
+import { Modellvergleich } from "./automatisierung/Modellvergleich.jsx";
 
 /* ============================== SCHICHTFOLGE ============================= */
 export function Schichtfolge({ sitz, akt }) {
@@ -26,6 +27,7 @@ export function Schichtfolge({ sitz, akt }) {
   const live = useMemo(() => rasterBefunde(m), [m]);
   const map = Object.fromEntries(m.dienstarten.map((d) => [d.id, d]));
   const [pinsel, setPinsel] = useState(((m.dienstarten || []).find((d) => !d.posten && !d.archiviert) || {}).id || "-");
+  const [ansicht, setAnsicht] = useState("aktiv");
   const editierbar = darf(sitz, "pattern.edit");
   const soll = m.einstellungen.sollWochenstunden;
   const abw = sim.wochenstunden - soll;
@@ -34,10 +36,15 @@ export function Schichtfolge({ sitz, akt }) {
     <div className="plan-kompakt sf-kompakt">
       <H1 sub={`Ein Zyklus über ${m.zyklus.tage.length} Tage, ${anzahlWort(m.einheiten.filter((e) => !e.pool).length, m.einheitLabel)} mit eigenem Startpunkt. Der Plan wird daraus für jeden Tag berechnet — nichts wird ausgerollt, es gibt keine Jahresgrenze.`}
         /* W3-Abgleich (Referenz 14): Zykluslänge als Umschalter im Kopf vor „Neu einrichten“. */
-        right={editierbar && <div style={{ display: "flex", gap: 10, flexWrap: "wrap", alignItems: "center" }}>
-          <Seg value={String(m.zyklus.wochen)} options={[3, 4, 5, 6].map((w) => ({ id: String(w), label: `${w} Wo.` }))}
-            onChange={(v) => akt.setzeZyklusWochen(Number(v))} />
-          <Btn kind="primary" onClick={akt.oeffneWizard}>Neu einrichten</Btn></div>}>Schichtfolge</H1>
+        right={<div style={{ display: "flex", gap: 10, flexWrap: "wrap", alignItems: "center" }}>
+          <Seg value={ansicht} options={[{ id: "aktiv", label: "Aktive Modelle" }, { id: "vergleich", label: "Vergleichen" }]}
+            onChange={setAnsicht} />
+          {editierbar && ansicht === "aktiv" && <>
+            <Seg value={String(m.zyklus.wochen)} options={[3, 4, 5, 6].map((w) => ({ id: String(w), label: `${w} Wo.` }))}
+              onChange={(v) => akt.setzeZyklusWochen(Number(v))} />
+            <Btn kind="primary" onClick={akt.oeffneWizard}>Neu einrichten</Btn></>}</div>}>Schichtfolge</H1>
+
+      {ansicht === "vergleich" ? <Modellvergleich sitz={sitz} akt={akt} /> : <>
 
       <Kennzahlen min={170} kacheln={[
         { label: "Wochenarbeitszeit", wert: n2(sim.wochenstunden), einheit: "h",
@@ -145,5 +152,6 @@ export function Schichtfolge({ sitz, akt }) {
       </div>
       {/* IMP-6: mehrere Schichtmodelle je Person (nur Planung, Leitung, Kundenrolle; ohne Planwirkung). */}
       <Schichtmodelle sitz={sitz} akt={akt} />
+      </>}
     </div>);
 }

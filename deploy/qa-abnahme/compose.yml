@@ -1,5 +1,6 @@
 # =====================================================================
 #  CENTRIC Dienstplanung — Isolierte QA-Abnahmeumgebung (20.12.2026)
+#  Stand: 6 zurücksetzbare Testbetriebe, 10 Rollen, Preisversion 2026-12-19.
 #  Ort auf srv-prod-01: /opt/apps/centric-qa/compose.yml
 #
 #  Vollständig isoliert von der Produktion:

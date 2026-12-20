@@ -608,6 +608,26 @@
     },
     "CENTRIC_PLANER_ERGEBNISSE_MB": {
       "klasse": "konfiguration"
+    },
+    "CENTRIC_PLANER_AUTO_SCHEDULER": {
+      "klasse": "standard-an",
+      "werteform": "an | aus (Vorgabe an; nur aus schaltet ab)",
+      "sicherWerte": [
+        "an"
+      ],
+      "quelle": "server/lib/planer-auto.mjs (P0-A: Hintergrund-Scheduler der autonomen Planung; aus = Wartung; pro Betrieb bleibt automatische Planung Opt-in)"
+    },
+    "CENTRIC_PLANER_AUTO_DEBOUNCE_MS": {
+      "klasse": "konfiguration",
+      "quelle": "server/lib/planer-auto.mjs (P0-A: Debounce-Wartezeit nach Planänderung in ms, 0..600000, Vorgabe 30000)"
+    },
+    "CENTRIC_PLANER_AUTO_TAKT_MS": {
+      "klasse": "konfiguration",
+      "quelle": "server/lib/planer-auto.mjs (P0-A: Prüftakt des Planer-Auto-Schedulers in ms, 200..300000, Vorgabe 15000)"
+    },
+    "CENTRIC_PLANER_AUTO_SWEEP_MS": {
+      "klasse": "konfiguration",
+      "quelle": "server/lib/planer-auto.mjs (P0-A: Raum-Sweep-Takt des Planer-Auto-Schedulers in ms, 200..3600000, Vorgabe 60000)"
     }
   }
 }

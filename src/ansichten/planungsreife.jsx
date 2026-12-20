@@ -3,6 +3,10 @@
    Namen werden erst hier aus dem Bestand aufgeloest. */
 import { planungsreife } from "../engine/planungsreife.js";
 import { C } from "../farben.js";
+import { Btn } from "../ui/bausteine.jsx";
+import { darf } from "../lib/berechtigung.js";
+import { reifePunkteFuerAnzeige, reifeUrteilMitKonfig, sprungAusfuehren } from "../lib/planungsreife-konfig.js";
+import "../crystal15/automatisierung-ui.css";
 
 const tageImMonat = (j, mon) => new Date(Date.UTC(j, mon, 0)).getUTCDate();
 
@@ -15,16 +19,18 @@ export function reifeFuerMonat(m, ym, heute) {
 }
 
 const URTEIL = {
-  nicht_bereit: { text: "nicht bereit", farbe: () => C.danger },
-  bereit_mit_hinweisen: { text: "bereit, mit Hinweisen", farbe: () => C.warn },
-  bereit: { text: "bereit", farbe: () => C.ok },
+  nicht_bereit: { text: "nicht bereit", zeichen: "▲", farbe: () => C.danger },
+  bereit_mit_hinweisen: { text: "bereit, mit Hinweisen", zeichen: "◆", farbe: () => C.warn },
+  bereit: { text: "bereit", zeichen: "●", farbe: () => C.ok },
 };
 
 const MAX_NAMEN = 8;
 
-export function Planungsreife({ m, ym, heute }) {
+export function Planungsreife({ m, ym, heute, gehZu, sitz }) {
   const { reife } = reifeFuerMonat(m, ym, heute);
-  const u = URTEIL[reife.urteil] || URTEIL.nicht_bereit;
+  const anzeige = reifePunkteFuerAnzeige(reife, m);
+  const urteilKey = reifeUrteilMitKonfig(reife, m);
+  const u = URTEIL[urteilKey] || URTEIL.nicht_bereit;
   const personen = new Map((m && Array.isArray(m.personen) ? m.personen : []).map((p) => [p.id, `${p.vorname || ""} ${p.nachname || ""}`.trim()]));
   const namen = (ids) => {
     const n = (ids || []).map((id) => personen.get(id)).filter(Boolean);
@@ -34,13 +40,34 @@ export function Planungsreife({ m, ym, heute }) {
   return (
     <div role="region" aria-label="Planungsreife" style={{ border: `1px solid ${C.lineSoft}`, borderRadius: "var(--v4-r-mittel)", padding: "12px 14px", display: "grid", gap: 8 }}>
       <div style={{ fontSize: 14 }}>
-        <b>Planungsreife</b>{": "}<span style={{ color: u.farbe(), fontWeight: 700 }}>{u.text}</span>
+        <b>Planungsreife</b>{": "}<span style={{ color: u.farbe(), fontWeight: 700 }}><span aria-hidden="true">{u.zeichen} </span>{u.text}</span>
       </div>
-      {reife.luecken.length > 0 && (
-        <ul style={{ margin: 0, paddingLeft: 18, fontSize: 13.5, lineHeight: 1.55, color: C.dim }}>
-          {reife.luecken.map((l, i) => {
+      {anzeige.eintraege.length > 0 && (
+        <ul className="p0-reife-liste" aria-label="Offene Punkte der Planungsreife">
+          {anzeige.eintraege.map((l) => {
             const n = namen(l.ids);
-            return (<li key={`${l.punkt}-${i}`}>{l.text}{n ? <span style={{ color: C.dimmer }}>{" "}({n})</span> : null}</li>);
+            const erlaubt = !sitz || darf(sitz, l.sprung.recht);
+            return (
+              <li key={l.id} className="p0-reife-zeile" data-prio={l.prioritaet}>
+                <div className="p0-reife-text">
+                  <span className="p0-feldtag">Feld: {l.sprung.feldLabel}</span>
+                  <b>{l.text}{n ? <span style={{ color: C.dimmer }}>{" "}({n})</span> : null}</b>
+                  {l.detail && <small>{l.detail}</small>}
+                </div>
+                {gehZu && erlaubt && (
+                  <Btn
+                    size="sm"
+                    kind={l.prioritaet === "kritisch" ? "primary" : "quiet"}
+                    aria-label={`${l.sprung.label}: ${l.sprung.feldLabel}`}
+                    onClick={() => sprungAusfuehren(gehZu, l.sprung)}
+                  >
+                    {l.sprung.label}
+                  </Btn>
+                )}
+                {!erlaubt && (
+                  <span className="p0-zeile-rechtehinweis">Änderung durch die Leitung</span>
+                )}
+              </li>);
           })}
         </ul>)}
     </div>);

@@ -1,0 +1,545 @@
+/* ==========================================================================
+   P0-B — Deterministischer Dienstmodell-Simulator (§ 5.2, § 5.3, § 5.5)
+
+   Rein & reproduzierbar (mulberry32(seed)). Rechnet Vollzyklus / Monat /
+   Quartal / Jahr gegen den realen Personalbestand, Arbeitszeitverträge,
+   Qualifikationen, Mindestbesetzungen, Abwesenheiten, Feiertage und DST.
+   Fehlende Eingangsdaten (z. B. Stundensätze / Zuschläge / Mindestbesetzung)
+   werden ehrlich als "nicht_bewertbar" markiert — keine Scheingenauigkeit.
+   Kleingruppenschutz (kleingruppeK) gilt für alle Bestandskennzahlen.
+   ========================================================================== */
+import { addDays, between, dow, dauerAm, ruhezeitAusgenommen, ruhezeitStunden, ruhezeitWirksam, uhrsprung } from "../regelwerk.mjs";
+import { gueltigesDatum } from "../schichtmodell-kern.mjs";
+import { betrieblicheGrenzeStand } from "../branchenmodule.mjs";
+import { ohneZeiten } from "../schutzpruefung.mjs";
+import { imDienst, qualGueltig } from "../fachpruefung.mjs";
+import { mindestFuer } from "../isteinfrieren.mjs";
+import { feiertag } from "../feiertage.mjs";
+import { kontiKennzahlen, versatzVorschlag } from "../modul-kontimodelle.mjs";
+import { kleingruppeK } from "../kleingruppe.mjs";
+import { betriebstag } from "../betriebszeit.mjs";
+import { modellAufBetriebAbbilden } from "./dienstmodell-bibliothek.mjs";
+
+export const AUSFALL_STUFEN = Object.freeze([0, 0.05, 0.10, 0.20, 0.30]);
+export const STANDARD_SEED = 20261220;
+export const HORIZONTE = Object.freeze(["vollzyklus", "monat", "quartal", "jahr"]);
+const TAGE_MAX = 366;
+const TAG_STUNDEN_MAX = 10;
+const WOCHE_STUNDEN_MAX = 48;
+
+const liste = (x) => (Array.isArray(x) ? x : []);
+const istFrei = (t) => !t || t === "-";
+const runden = (x) => Math.round(x * 10) / 10;
+const ggt = (a, b) => (b ? ggt(b, a % b) : a);
+const kgv = (a, b) => (a && b ? Math.round((a * b) / ggt(a, b)) : Math.max(a || 0, b || 0));
+
+/** Deterministischer PRNG (mulberry32). Gleicher Seed -> exakt dieselbe Folge. */
+export function mulberry32(seed) {
+  let a = (Number(seed) >>> 0);
+  return function next() {
+    a = (a + 0x6D2B79F5) >>> 0;
+    let t = Math.imul(a ^ (a >>> 15), 1 | a);
+    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+}
+
+/** Parst einen Seed strikt ohne null/leer -> 0-Koercion (B-15). */
+export function parseSeed(wert, fallback = STANDARD_SEED) {
+  if (wert === null || wert === undefined) return fallback;
+  if (typeof wert === "string" && wert.trim() === "") return fallback;
+  const n = typeof wert === "number" ? wert : (typeof wert === "string" ? Number(wert) : NaN);
+  return Number.isFinite(n) ? n : fallback;
+}
+
+/** Addiert Kalendermonate UTC-stabil mit Monatsend-Klemmung (z. B. 2027-03-01 + 12 = 2028-03-01). */
+function addKalenderMonate(iso, monate) {
+  const j = Number(iso.slice(0, 4));
+  const m = Number(iso.slice(5, 7));
+  const t = Number(iso.slice(8, 10));
+  const zielIndex = (m - 1) + monate;
+  const zielJahr = j + Math.floor(zielIndex / 12);
+  const zielMonat = ((zielIndex % 12) + 12) % 12;
+  const maxTag = new Date(Date.UTC(zielJahr, zielMonat + 1, 0)).getUTCDate();
+  const zielTag = Math.min(t, maxTag);
+  return `${String(zielJahr).padStart(4, "0")}-${String(zielMonat + 1).padStart(2, "0")}-${String(zielTag).padStart(2, "0")}`;
+}
+
+/** Berechnet die Zahl der Simulationstage für den gewählten Horizont über echte Kalendergrenzen. */
+export function horizontTage(horizont, zyklusLen = 7, stichtag = "2026-12-21") {
+  const start = gueltigesDatum(stichtag) ? stichtag : "2026-12-21";
+  if (horizont === "monat") return Math.min(TAGE_MAX, Math.max(1, between(start, addKalenderMonate(start, 1))));
+  if (horizont === "quartal") return Math.min(TAGE_MAX, Math.max(1, between(start, addKalenderMonate(start, 3))));
+  if (horizont === "jahr") return Math.min(TAGE_MAX, Math.max(1, between(start, addKalenderMonate(start, 12))));
+  const len = Math.max(1, Number(zyklusLen) || 7);
+  return Math.min(kgv(len, 7), TAGE_MAX);
+}
+
+/** Prüft, ob eine Person an Tag `d` eine überlappende Abwesenheit hat. */
+function personAbwesend(abwJePerson, personId, d) {
+  const arr = abwJePerson.get(personId);
+  if (!arr || !arr.length) return false;
+  for (let i = 0; i < arr.length; i++) {
+    const a = arr[i];
+    if (d >= a.von && d <= a.bis) return true;
+  }
+  return false;
+}
+
+/** Verteilt reguläre Schichtpersonen deterministisch auf die Modellgruppen; Springer bleiben getrennt als Reserve. */
+function personenVerteilen(m, gruppenAnzahl, stichtag, modus = "balanciert", manuell = null) {
+  const poolEinheiten = new Set(liste(m.einheiten).filter((e) => e && e.pool).map((e) => e.id));
+  const aktiv = liste(m.personen)
+    .filter((p) => p && p.imSchichtdienst !== false && imDienst(p, stichtag))
+    .sort((a, b) => String(a.id).localeCompare(String(b.id)));
+
+  const reserve = [];
+  const regulaer = [];
+  for (const p of aktiv) {
+    if (p.springer || poolEinheiten.has(p.einheit)) reserve.push(p);
+    else regulaer.push(p);
+  }
+
+  const gruppen = Array.from({ length: Math.max(1, gruppenAnzahl) }, () => []);
+  if (modus === "manuell" && manuell && typeof manuell === "object") {
+    const personById = new Map(regulaer.map((p) => [p.id, p]));
+    const zugeordnet = new Set();
+    const keys = Object.keys(manuell).slice(0, gruppen.length);
+    keys.forEach((k, gi) => {
+      for (const pid of liste(manuell[k])) {
+        const p = personById.get(pid);
+        if (p && !zugeordnet.has(pid)) {
+          gruppen[gi].push(p);
+          zugeordnet.add(pid);
+        }
+      }
+    });
+    let idx = 0;
+    for (const p of regulaer) {
+      if (!zugeordnet.has(p.id)) {
+        gruppen[idx % gruppen.length].push(p);
+        idx++;
+      }
+    }
+  } else if (modus === "einheiten") {
+    const eids = liste(m.einheiten).filter((e) => e && !e.pool).map((e) => e.id);
+    if (eids.length === gruppen.length) {
+      const idxMap = new Map(eids.map((id, i) => [id, i]));
+      for (const p of regulaer) {
+        const gi = idxMap.has(p.einheit) ? idxMap.get(p.einheit) : 0;
+        gruppen[gi].push(p);
+      }
+    } else {
+      regulaer.forEach((p, i) => gruppen[i % gruppen.length].push(p));
+    }
+  } else {
+    // Balanciert: kritische Qualifikationsträger zuerst gleichmäßig streuen, danach Rest im Rundlauf.
+    const kritQuals = new Set();
+    for (const da of liste(m.dienstarten)) {
+      for (const [qid, n] of Object.entries((da && da.mindestQual) || {})) {
+        if (n > 0) kritQuals.add(qid);
+      }
+    }
+    const qualSortiert = [...regulaer].sort((a, b) => {
+      const qa = [...kritQuals].filter((q) => qualGueltig(m, a, q, stichtag)).length;
+      const qb = [...kritQuals].filter((q) => qualGueltig(m, b, q, stichtag)).length;
+      if (qb !== qa) return qb - qa;
+      return String(a.id).localeCompare(String(b.id));
+    });
+    qualSortiert.forEach((p, i) => gruppen[i % gruppen.length].push(p));
+  }
+
+  return { regulaer, reserve, gruppen, gesamt: aktiv.length };
+}
+
+/** Ermittelt kritische Qualifikations-IDs (mindestQual > 0 oder nachweisPflicht === true). */
+function kritischeQualIds(m) {
+  const ids = new Set();
+  for (const da of liste(m.dienstarten)) {
+    for (const [qid, n] of Object.entries((da && da.mindestQual) || {})) {
+      if (n > 0) ids.add(qid);
+    }
+  }
+  for (const q of liste(m.qualifikationen)) {
+    if (q && q.nachweisPflicht === true) ids.add(q.id);
+  }
+  return [...ids].sort();
+}
+
+/** Rechnet Bedarf/Deckung/Qualifikationslücken über alle Tage für eine gegebene Menge ausgefallener Personen-IDs. */
+function bewerteDeckung(m, modell, zeiten, mapping, gruppen, versatz, tage, abwJePerson, ausgefallen, mitAbw, kleingruppe) {
+  const len = modell.tage.length;
+  const land = m.bundesland || null;
+  let slotsGesamt = 0;
+  let unterdeckt = 0;
+  let leer = 0;
+  let qualLuecken = 0;
+  let bedarfVorhanden = false;
+  let dstTage = 0;
+  let feiertageImHorizont = 0;
+  const dienstStundenJeGruppe = new Array(gruppen.length).fill(0);
+  const weNachtJeGruppe = new Array(gruppen.length).fill(0);
+  const feiJeGruppe = new Array(gruppen.length).fill(0);
+
+  const betriebsArten = new Map(liste(m.dienstarten).filter((d) => d && !d.posten).map((d) => [d.id, d]));
+
+  for (let ti = 0; ti < tage.length; ti++) {
+    const d = tage[ti];
+    if (uhrsprung(d) !== 0) dstTage += 1;
+    const istFei = !!feiertag(d, land);
+    if (istFei) feiertageImHorizont += 1;
+    const istWe = dow(d) >= 5;
+
+    const besetztJeDienst = new Map();
+    const personenJeDienst = new Map();
+    for (let gi = 0; gi < gruppen.length; gi++) {
+      const code = modell.tage[((ti - versatz[gi]) % len + len) % len];
+      if (istFrei(code)) continue;
+      const da = zeiten[code];
+      const mappedId = mapping[code] || code;
+      const dSt = da && !ohneZeiten(da) && !ruhezeitAusgenommen(da) ? dauerAm(d, da) : 0;
+      dienstStundenJeGruppe[gi] += dSt;
+      if (istWe && (String(code).includes("N") || (da && Number(String(da.start || "08").slice(0, 2)) >= 20))) weNachtJeGruppe[gi] += 1;
+      if (istFei) feiJeGruppe[gi] += 1;
+
+      const aktiveGruppe = gruppen[gi].filter((p) => !ausgefallen.has(p.id) && (!mitAbw || !personAbwesend(abwJePerson, p.id, d)));
+      besetztJeDienst.set(mappedId, (besetztJeDienst.get(mappedId) || 0) + aktiveGruppe.length);
+      let plist = personenJeDienst.get(mappedId);
+      if (!plist) { plist = []; personenJeDienst.set(mappedId, plist); }
+      for (let pi = 0; pi < aktiveGruppe.length; pi++) plist.push(aktiveGruppe[pi]);
+    }
+
+    for (const key of modell.dienste) {
+      const mappedId = mapping[key] || key;
+      const bda = betriebsArten.get(mappedId);
+      if (!bda) continue;
+      const soll = mindestFuer(m, bda, d) || 0;
+      const qualAnf = Object.entries(bda.mindestQual || {}).filter(([, n]) => n > 0);
+      if (!(soll > 0) && !qualAnf.length) continue;
+      bedarfVorhanden = true;
+      slotsGesamt += 1;
+      const ist = besetztJeDienst.get(mappedId) || 0;
+      if (soll > 0) {
+        if (ist === 0) leer += 1;
+        if (ist < soll) unterdeckt += 1;
+      }
+      if (!kleingruppe && qualAnf.length) {
+        const anwesend = personenJeDienst.get(mappedId) || [];
+        for (const [qid, noetig] of qualAnf) {
+          const habt = anwesend.filter((p) => qualGueltig(m, p, qid, d)).length;
+          if (habt < noetig) qualLuecken += 1;
+        }
+      }
+    }
+  }
+
+  const deckungsgradPct = bedarfVorhanden && slotsGesamt > 0
+    ? runden(((slotsGesamt - unterdeckt) / slotsGesamt) * 100)
+    : null;
+  const spanne = (arr) => (arr.length > 1 ? runden(Math.max(...arr) - Math.min(...arr)) : 0);
+
+  return {
+    bedarfVorhanden,
+    slotsGesamt,
+    unterdeckteSchichten: unterdeckt,
+    leereSchichten: leer,
+    qualifikationsLuecken: kleingruppe ? null : qualLuecken,
+    deckungsgradPct,
+    dstTage,
+    feiertageImHorizont,
+    fairness: {
+      stundenSpanne: spanne(dienstStundenJeGruppe),
+      weNachtSpanne: spanne(weNachtJeGruppe),
+      feiertagsSpanne: spanne(feiJeGruppe),
+    },
+  };
+}
+
+/** Perzentil (linear nächstliegend, sortiertes Array). */
+function perzentil(sortiert, q) {
+  if (!sortiert.length) return 0;
+  const idx = Math.min(sortiert.length - 1, Math.max(0, Math.ceil(q * sortiert.length) - 1));
+  return sortiert[idx];
+}
+
+/**
+ * Reproduzierbarer Ausfall-Stresstest (`0/5/10/20/30 %`, `gleichmaessig`,
+ * `seeded_welle` mit p50/p95 über feste Sub-Seeds sowie `kritische_quals`).
+ * Gibt niemals Namen oder IDs einzelner Personen zurück!
+ */
+export function ausfallSzenarioSeeded(m, modell, zeiten, mapping, gruppen, versatz, tage, abwJePerson, optionen = {}) {
+  const seed = parseSeed(optionen.seed, STANDARD_SEED);
+  const stufen = liste(optionen.stufen).length ? optionen.stufen : AUSFALL_STUFEN;
+  const modi = liste(optionen.modi).length ? optionen.modi : ["gleichmaessig", "seeded_welle", "kritische_quals"];
+  const subSeeds = Math.max(1, Math.min(40, Number(optionen.subSeeds) || 20));
+  const mitAbw = optionen.mitAbwesenheiten !== false;
+  const kleingruppe = Boolean(optionen.kleingruppe);
+  const alleReg = gruppen.flat();
+  const kritIds = kritischeQualIds(m);
+  const ergebnisse = [];
+
+  for (const modus of modi) {
+    for (const anteil of stufen) {
+      const betroffenAnzahl = anteil <= 0 ? 0 : Math.min(alleReg.length, Math.max(1, Math.round(alleReg.length * anteil)));
+      if (modus === "seeded_welle" && anteil > 0 && alleReg.length > 0) {
+        const werte = [];
+        let maxLeer = 0;
+        let maxQual = 0;
+        for (let s = 0; s < subSeeds; s++) {
+          const rng = mulberry32(seed + Math.round(anteil * 1000) + s * 31);
+          const misch = [...alleReg];
+          for (let i = misch.length - 1; i > 0; i--) {
+            const j = Math.floor(rng() * (i + 1));
+            const tmp = misch[i];
+            misch[i] = misch[j];
+            misch[j] = tmp;
+          }
+          const aus = new Set(misch.slice(0, betroffenAnzahl).map((p) => p.id));
+          const r = bewerteDeckung(m, modell, zeiten, mapping, gruppen, versatz, tage, abwJePerson, aus, mitAbw, kleingruppe);
+          werte.push(r.unterdeckteSchichten);
+          maxLeer = Math.max(maxLeer, r.leereSchichten);
+          if (r.qualifikationsLuecken !== null) maxQual = Math.max(maxQual, r.qualifikationsLuecken);
+        }
+        werte.sort((a, b) => a - b);
+        const p50 = perzentil(werte, 0.5);
+        const p95 = perzentil(werte, 0.95);
+        ergebnisse.push({
+          anteil, seed, modus, betroffenAnzahl,
+          unterdeckteSchichten: p50,
+          leereSchichten: maxLeer,
+          qualLuecken: kleingruppe ? null : maxQual,
+          p50Unterdeckung: p50,
+          p95Unterdeckung: p95,
+          haltbar: maxLeer === 0 && p95 === 0,
+          hinweisKleingruppe: kleingruppe,
+        });
+      } else {
+        const aus = new Set();
+        if (modus === "kritische_quals" && anteil > 0 && !kleingruppe && kritIds.length > 0) {
+          const traeger = alleReg.filter((p) => kritIds.some((q) => qualGueltig(m, p, q, tage[0])));
+          const n = Math.min(traeger.length, Math.max(1, Math.round(traeger.length * anteil)));
+          traeger.slice(0, n).forEach((p) => aus.add(p.id));
+        } else if (anteil > 0) {
+          // Gleichmäßig stratifiziert über Gruppen nach sortierter person.id
+          let gewaehlt = 0;
+          let runde = 0;
+          while (gewaehlt < betroffenAnzahl && runde < alleReg.length) {
+            for (let gi = 0; gi < gruppen.length && gewaehlt < betroffenAnzahl; gi++) {
+              if (runde < gruppen[gi].length) {
+                aus.add(gruppen[gi][runde].id);
+                gewaehlt++;
+              }
+            }
+            runde++;
+          }
+        }
+        const r = bewerteDeckung(m, modell, zeiten, mapping, gruppen, versatz, tage, abwJePerson, aus, mitAbw, kleingruppe);
+        ergebnisse.push({
+          anteil, seed, modus, betroffenAnzahl: aus.size,
+          unterdeckteSchichten: r.unterdeckteSchichten,
+          leereSchichten: r.leereSchichten,
+          qualLuecken: r.qualifikationsLuecken,
+          haltbar: r.leereSchichten === 0 && r.unterdeckteSchichten === 0,
+          hinweisKleingruppe: kleingruppe,
+        });
+      }
+    }
+  }
+  return ergebnisse;
+}
+
+/** Berechnet optionale Kostenindikation ausschließlich bei belegten Kostendaten. */
+function kostenIndikation(m, modell, zeiten, tage) {
+  const e = (m && m.einstellungen) || {};
+  const hatLohn = Number(e.stundenlohn) > 0;
+  const hatZuschlag = !!(e.zuschlagsregeln && typeof e.zuschlagsregeln === "object" && Object.keys(e.zuschlagsregeln).length > 0);
+  const hatBdStufen = Array.isArray(m && m.bereitschaftStufen) && m.bereitschaftStufen.length > 0;
+  if (!hatLohn && !hatZuschlag && !hatBdStufen) {
+    return { status: "nicht_bewertbar", grund: "Im Betrieb sind keine Stundensätze, Zuschlagsregeln oder Bereitschaftsstufen hinterlegt." };
+  }
+  const len = modell.tage.length;
+  let nachtStunden = 0;
+  let sonnStunden = 0;
+  let feiStunden = 0;
+  for (let ti = 0; ti < tage.length; ti++) {
+    const d = tage[ti];
+    const code = modell.tage[ti % len];
+    if (istFrei(code)) continue;
+    const da = zeiten[code];
+    if (!da || ohneZeiten(da) || ruhezeitAusgenommen(da)) continue;
+    const st = dauerAm(d, da);
+    if (String(code).includes("N") || (da.start && Number(String(da.start).slice(0, 2)) >= 20)) nachtStunden += st;
+    if (dow(d) === 6) sonnStunden += st;
+    if (feiertag(d, m.bundesland || null)) feiStunden += st;
+  }
+  const z = e.zuschlagsregeln || {};
+  const satz = Number(e.stundenlohn) || 0;
+  const zuschlagBetrag = satz > 0
+    ? runden((nachtStunden * (Number(z.nachtPct) || 0) + sonnStunden * (Number(z.sonntagPct) || 0) + feiStunden * (Number(z.feiertagPct) || 0)) * satz / 100)
+    : null;
+  return {
+    status: "gemessen",
+    nachtStunden: runden(nachtStunden),
+    sonntagsStunden: runden(sonnStunden),
+    feiertagsStunden: runden(feiStunden),
+    zuschlagEuro: zuschlagBetrag,
+  };
+}
+
+/**
+ * Vollzyklus-/Monats-/Quartals-/Jahressimulation eines Dienstmodellkandidaten
+ * gegen den realen Betriebsbestand.
+ */
+export function simuliereDienstmodell(m, modell, optionen = {}) {
+  const stichtag = gueltigesDatum(optionen.stichtag)
+    ? optionen.stichtag : betriebstag(new Date());
+  const horizont = HORIZONTE.includes(optionen.horizont) ? optionen.horizont : "vollzyklus";
+  const seed = parseSeed(optionen.seed, STANDARD_SEED);
+  const mitAbw = optionen.mitAbwesenheiten !== false;
+  const len = Math.max(1, liste(modell && modell.tage).length);
+  const anzahlTage = horizontTage(horizont, len, stichtag);
+  const tage = Array.from({ length: anzahlTage }, (_, i) => addDays(stichtag, i));
+  const von = tage[0];
+  const bis = tage[tage.length - 1];
+
+  const abbildung = modellAufBetriebAbbilden(modell, m.dienstarten, optionen.dienstMapping || null);
+  const gruppenAnzahl = Math.max(1, Number(modell.gruppen) || 1);
+  const verteilung = personenVerteilen(m, gruppenAnzahl, stichtag, optionen.verteilungsModus || "balanciert", optionen.manuelleZuordnung || null);
+  const kSchwelle = kleingruppeK(m);
+  const kleingruppe = verteilung.regulaer.length > 0 && verteilung.regulaer.length < kSchwelle;
+
+  let versatz;
+  if (modell.versatzTage > 0 && gruppenAnzahl > 1) {
+    versatz = Array.from({ length: gruppenAnzahl }, (_, i) => (i * modell.versatzTage) % len);
+  } else if (gruppenAnzahl > 1) {
+    const vorschlag = versatzVorschlag(modell.tage, gruppenAnzahl);
+    const schritt = Number.isInteger(vorschlag && vorschlag.versatzTage) && vorschlag.versatzTage > 0
+      ? vorschlag.versatzTage
+      : Math.max(1, Math.floor(len / gruppenAnzahl));
+    versatz = Array.from({ length: gruppenAnzahl }, (_, i) => (i * schritt) % len);
+  } else {
+    versatz = [0];
+  }
+
+  const abwJePerson = new Map();
+  if (mitAbw) {
+    for (const a of liste(m.abwesenheiten)) {
+      if (!a || !a.personId || !a.von || !a.bis || a.bis < von || a.von > bis) continue;
+      let arr = abwJePerson.get(a.personId);
+      if (!arr) { arr = []; abwJePerson.set(a.personId, arr); }
+      arr.push(a);
+    }
+  }
+
+  // Legalität & Ergonomie über den realen Horizont (DST-sicher mit dauerAm & ruhezeitStunden; P5: ruhezeitAusgenommen)
+  const grenze = ruhezeitWirksam((m.einstellungen || {}).ruhezeit);
+  let ruhezeitVerletzungen = 0;
+  let tageUeberZehnStunden = 0;
+  let wochenStundenSum = 0;
+  let unpruefbar = 0;
+  let freieWe = 0;
+  for (let ti = 0; ti < tage.length; ti++) {
+    const d = tage[ti];
+    const code = modell.tage[ti % len];
+    if (istFrei(code)) continue;
+    const da = abbildung.zeiten[code];
+    if (!da || ohneZeiten(da)) { unpruefbar += 1; continue; }
+    if (ruhezeitAusgenommen(da)) continue;
+    const st = dauerAm(d, da);
+    wochenStundenSum += st;
+    if (st > TAG_STUNDEN_MAX) tageUeberZehnStunden += 1;
+    const nx = abbildung.zeiten[modell.tage[(ti + 1) % len]];
+    if (nx && !ohneZeiten(nx) && !ruhezeitAusgenommen(nx)) {
+      if (ruhezeitStunden(d, da, nx) < grenze) ruhezeitVerletzungen += 1;
+    }
+  }
+  const wochenstunden = runden((wochenStundenSum * 7) / Math.max(1, tage.length));
+  const standVon = betrieblicheGrenzeStand(m, "bereitschaftsdienst", "hoechstArbeitszeitStunden", von);
+  const standBis = betrieblicheGrenzeStand(m, "bereitschaftsdienst", "hoechstArbeitszeitStunden", bis);
+  const para7GrundlageVorhanden = Boolean(
+    standVon && standVon.zustand === "wirksam" && standVon.grundlage
+    && standBis && standBis.zustand === "wirksam" && standBis.grundlage,
+  );
+  const konti = kontiKennzahlen({ tage: modell.tage, gruppen: gruppenAnzahl, versatzTage: modell.versatzTage || 0, dienste: modell.dienste }, abbildung.zeiten);
+  const serieGrenze = Number((m.einstellungen || {}).maxFolge) || null;
+  for (let ti = 0; ti + 1 < tage.length; ti++) {
+    if (dow(tage[ti]) === 5 && istFrei(modell.tage[ti % len]) && istFrei(modell.tage[(ti + 1) % len])) freieWe += 1;
+  }
+  const freieWeProJahr = runden((freieWe / Math.max(1, tage.length)) * 365);
+
+  const deckung = bewerteDeckung(
+    m, modell, abbildung.zeiten, abbildung.mapping,
+    verteilung.gruppen, versatz, tage, abwJePerson, new Set(), mitAbw, kleingruppe,
+  );
+  const stresstest = ausfallSzenarioSeeded(
+    m, modell, abbildung.zeiten, abbildung.mapping,
+    verteilung.gruppen, versatz, tage, abwJePerson,
+    { seed, stufen: AUSFALL_STUFEN, modi: optionen.ausfallModi, subSeeds: optionen.subSeeds, mitAbwesenheiten: mitAbw, kleingruppe },
+  );
+  const kosten = kostenIndikation(m, modell, abbildung.zeiten, tage);
+  const sollRoh = Number((m.einstellungen || {}).sollWochenstunden);
+  const sollWoche = Number.isFinite(sollRoh) && sollRoh > 0 ? sollRoh : null;
+  const differenzSoll = sollWoche !== null ? runden(wochenstunden - sollWoche) : null;
+
+  return {
+    modellId: modell.id,
+    modellName: modell.name,
+    horizont,
+    von,
+    bis,
+    tage: anzahlTage,
+    seed,
+    kleingruppeHinweis: kleingruppe,
+    abbildung: { vollstaendig: abbildung.vollstaendig, fehlend: abbildung.fehlend },
+    zuordnung: {
+      gruppenAnzahl,
+      regulaerAnzahl: verteilung.regulaer.length,
+      reserveAnzahl: verteilung.reserve.length,
+      gesamtAktiv: verteilung.gesamt,
+      gruppenGroessen: verteilung.gruppen.map((g) => g.length),
+      versatz,
+    },
+    legalitaet: {
+      ruhezeitVerletzungen,
+      tageUeberZehnStunden,
+      wochenstunden,
+      wochenstundenUeberschritten: wochenstunden > WOCHE_STUNDEN_MAX ? 1 : 0,
+      serieGrenze,
+      serieUeberschritten: serieGrenze !== null && konti.maxSerie > serieGrenze ? 1 : 0,
+      nichtPruefbareDienste: unpruefbar,
+      para7GrundlageVorhanden,
+      rechtlicheVoraussetzungen: modell.rechtlicheVoraussetzungen || null,
+    },
+    besetzung: {
+      status: deckung.bedarfVorhanden ? "gemessen" : "nicht_bewertbar",
+      grund: deckung.bedarfVorhanden ? null : "Im Betrieb ist keine Mindestbesetzung für die Dienstarten dieses Modells hinterlegt.",
+      deckungsgradPct: deckung.deckungsgradPct,
+      slotsGesamt: deckung.slotsGesamt,
+      unterdeckteSchichten: deckung.unterdeckteSchichten,
+      leereSchichten: deckung.leereSchichten,
+      qualifikationsLuecken: deckung.qualifikationsLuecken,
+      dstTage: deckung.dstTage,
+      feiertageImHorizont: deckung.feiertageImHorizont,
+    },
+    ergonomie: {
+      maxSerie: konti.maxSerie,
+      maxNacht: konti.maxNacht,
+      rueckwaertswechsel: konti.rueckwaerts,
+      einzeldienste: konti.einzel,
+      freieWochenendenJahr: freieWeProJahr,
+    },
+    fairness: deckung.fairness,
+    sollzeit: {
+      status: sollWoche !== null ? "gemessen" : "nicht_bewertbar",
+      grund: sollWoche !== null ? null : "Im Betrieb ist keine Soll-Wochenarbeitszeit hinterlegt.",
+      modellWochenstunden: wochenstunden,
+      sollWochenstunden: sollWoche,
+      abweichungWochenstunden: differenzSoll,
+      freischichtenVorschlagJahr: differenzSoll !== null && differenzSoll > 0.2
+        ? Math.round((differenzSoll * 52) / 8)
+        : (sollWoche !== null ? 0 : null),
+    },
+    kosten,
+    stresstest,
+  };
+}

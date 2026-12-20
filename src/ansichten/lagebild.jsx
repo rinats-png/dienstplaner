@@ -24,6 +24,7 @@ import { StartBereich, bereichsAuswahl, bereichAusWahl, KeinBereich } from "../k
 import "../crystal15/crystal-formen.css";
 import { besetzungsVerlaufEinheit, pruefenEinheit, einheitVon } from "../../server/lib/engine/bereich.mjs";
 import { kontoGrenzen } from "../../server/lib/kontogrenzen.mjs";
+import { AusfallketteLeitstand } from "./automatisierung/AusfallketteLeitstand.jsx";
 
 /** Befunde eines Zeitraums für die Sitzung — mit Einheit (E-15) die Bereichsprüfung, sonst wie bisher; ohne gültigen
  *  eigenen Bereich (W14 L-3) keine. */
@@ -235,5 +236,6 @@ export function Lagebild({ sitz, oeffneTag, akt }) {
           ton: kontenHoch === null ? undefined : kontenHart ? "danger" : kontenHoch ? "warn" : "ok",
           sub: kontenHoch === null ? ISTDATEN_TEXT : `ab ${n1(m.einstellungen.ausgleichGrenze || 40)} h · Freizeitausgleich${kontenHart ? ` · ${kontenHart} über der harten Grenze (${n1(hartGrenze)} h)` : ""}`
             + (kontenOhneIst ? ` · ohne ${kontenOhneIst} ${kontenOhneIst === 1 ? "Konto" : "Konten"} (Ist-Daten nicht verfügbar)` : "") }]} />
+      <AusfallketteLeitstand sitz={sitz} akt={akt} />
     </div>);
 }

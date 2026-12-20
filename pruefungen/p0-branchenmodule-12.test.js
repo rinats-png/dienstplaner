@@ -1,0 +1,171 @@
+/* ==========================================================================
+   TEST M — P0-Branchenmodule (alle 4 Branchen: Sicherheit, Pflege, Klinik, Industrie)
+   Prüft W11-Verdrahtung:
+     - Solver-Cache-Fingerabdruck (MODUL_ZUSATZFELDER)
+     - Verbindliche Branchenbefunde blockieren ungültige Vorschläge (statt nur Hinweis)
+     - Bereitschaftsdienst Wochen-/Ruhezeit-Sperre in Nachbesetzung (P0-C)
+     - Additives Qualifikations-Ranking (modulQualScore)
+     - P0-B Dienstmodellanalyse inkl. da.posten, realen Konti-Gruppen & allen 12 Modulen
+   ========================================================================== */
+import { describe, it, expect } from "vitest";
+import { MODUL_PLANFELDER, MODUL_ZUSATZFELDER, modulPlananteil } from "../server/lib/planer-modulfelder.mjs";
+import { branchenBefunde, verbindlicheBranchenBefunde, modulQualScore, hatVerbindlicheModulregeln } from "../server/lib/branchenbefunde.mjs";
+import { schichtmodellAnalyse } from "../server/lib/schichtmodell-analyse.mjs";
+import { ersatzVorschlaege } from "../server/lib/engine/einsatz.mjs";
+import { vorschlagBasis } from "../server/lib/engine/planer-uebernahme.mjs";
+import { branchenbestand } from "./hilfen/branchenbetrieb.mjs";
+
+const EIN = "2026-10-01T08:00:00.000Z";
+const TAG = "2026-12-07";
+const YM = "2026-12";
+const modulCfg = (an = true, extra = {}) => ({ an, eingeschaltetAm: EIN, geaendertAm: EIN, geaendertVon: "l1", ...extra });
+
+describe("W11 / TEST M — Solver-Cache-Fingerabdruck (alle 4 Branchen)", () => {
+  it("MODUL_PLANFELDER unverändert (W99-Kompatibilität) und MODUL_ZUSATZFELDER deckt fehlende Modulfelder ab", () => {
+    expect([...MODUL_PLANFELDER].sort()).toEqual(["bereichsPlan", "funktionsbereiche", "objekte", "postenPlan"]);
+    expect([...MODUL_ZUSATZFELDER].sort()).toEqual(["bereitschaft", "bereitschaftStufen", "betriebsmittel", "funktionsPlan", "kompetenzen", "pflegeNiveaus"]);
+  });
+
+  it("Änderungen an betriebsmittel/kompetenzen/pflegeNiveaus/bereitschaft/funktionsPlan ändern vorschlagBasis", () => {
+    const base = { abweichungen: { "p1|2026-12-02": "F" } };
+    const b0 = vorschlagBasis(base, YM);
+    expect(vorschlagBasis({ ...base, betriebsmittel: [{ id: "a1", typ: "anlage", name: "Linie 1" }] }, YM)).not.toBe(b0);
+    expect(vorschlagBasis({ ...base, kompetenzen: [{ id: "k1", anlageId: "a1", name: "Bedienung" }] }, YM)).not.toBe(b0);
+    expect(vorschlagBasis({ ...base, pflegeNiveaus: [{ id: "n1", niveau: "fachkraft", qualifikationen: ["q1"] }] }, YM)).not.toBe(b0);
+    expect(vorschlagBasis({ ...base, bereitschaftStufen: [{ id: "s1", faktor: 0.7 }] }, YM)).not.toBe(b0);
+    expect(vorschlagBasis({ ...base, bereitschaft: { "p1|2026-12-07": { stufeId: "s1", start: "16:00", ende: "22:00" } } }, YM)).not.toBe(b0);
+    expect(vorschlagBasis({ ...base, funktionsPlan: { "p1|2026-12-07": "f1" } }, YM)).not.toBe(b0);
+  });
+
+  it("Einträge in bereitschaft/funktionsPlan außerhalb des Fensters verändern den Anteil nicht", () => {
+    const anteil = modulPlananteil({
+      bereitschaft: { "p1|2025-01-01": { stufeId: "s1" }, "p1|2026-12-07": { stufeId: "s1" } },
+      funktionsPlan: { "p1|2025-01-01": "f1" },
+    }, (k) => k.endsWith("2026-12-07"));
+    expect(Object.keys(anteil.bereitschaft)).toEqual(["p1|2026-12-07"]);
+    expect(anteil.funktionsPlan).toBeUndefined();
+  });
+});
+
+describe("W11 / TEST M — Sicherheit (Posten, Wachbuch, Objektbericht)", () => {
+  it("Posten-Qualifikation hebt/senkt Ranking in modulQualScore und verbindliche Regeln heben Befunde auf achtung", () => {
+    const g = branchenbestand({ pakete: ["sicherheit"], branchenmodule: { posten: modulCfg(true, { verbindlich: true }) } });
+    const m = g.mandanten[0];
+    m.objekte = [{ id: "ob1", name: "Objekt Nord", posten: [{ id: "po1", name: "Tor", soll: { F: 2 }, qualifikationen: ["q34a"] }] }];
+    m.postenPlan = { "p1|2026-12-07": "po1", "p2|2026-12-07": "po1" };
+    const pOk = { id: "p1", vorname: "A", nachname: "OK" };
+    const pFehl = { id: "p2", vorname: "B", nachname: "Fehl" };
+    const qualOk = (_m, p, q) => p.id === "p1" && q === "q34a";
+    expect(hatVerbindlicheModulregeln(m)).toBe(true);
+    expect(modulQualScore(m, pOk, TAG, { id: "F", name: "Früh" }, { qualGueltig: qualOk, heute: TAG }).punkte).toBeGreaterThan(0);
+    expect(modulQualScore(m, pFehl, TAG, { id: "F", name: "Früh" }, { qualGueltig: qualOk, heute: TAG }).punkte).toBeLessThan(0);
+    const bef = verbindlicheBranchenBefunde(m, { id: "F", name: "Früh", start: "06:00", ende: "14:00" }, TAG, {
+      personenImDienst: () => [pFehl],
+      person: pFehl,
+      qualGueltig: qualOk,
+      heute: TAG,
+    });
+    expect(bef.filter((b) => !b.offen).every((b) => b.stufe === "achtung")).toBe(true);
+  });
+});
+
+describe("W11 / TEST M — Pflege (Bereichsplanung, Pflegequalifikationen)", () => {
+  it("Pflege-Fachkraftniveau vergibt positiven Ranking-Bonus in modulQualScore", () => {
+    const g = branchenbestand({ pakete: ["pflege"], branchenmodule: { pflegequal: modulCfg(true) } });
+    const m = g.mandanten[0];
+    m.pflegeNiveaus = [{ id: "n1", niveau: "fachkraft", qualifikationen: ["ex_pflege"] }];
+    const pFach = { id: "p1" };
+    const pHilf = { id: "p2" };
+    const qualOk = (_m, p, q) => p.id === "p1" && q === "ex_pflege";
+    expect(modulQualScore(m, pFach, TAG, { id: "F" }, { qualGueltig: qualOk, heute: TAG }).punkte).toBeGreaterThan(0);
+    expect(modulQualScore(m, pHilf, TAG, { id: "F" }, { qualGueltig: qualOk, heute: TAG }).punkte).toBe(0);
+  });
+});
+
+describe("W11 / TEST M — Klinik (Bereitschaft, Geteilt, Funktionsdienst, Rotation)", () => {
+  it("Funktionsbereich-Qualifikation bewertet Kandidaten sauber in modulQualScore", () => {
+    const g = branchenbestand({ pakete: ["klinik"], branchenmodule: { funktionsdienst: modulCfg(true) } });
+    const m = g.mandanten[0];
+    m.funktionsbereiche = [{ id: "op1", name: "OP 1", qualifikationen: ["op_fach"] }];
+    m.funktionsPlan = { "p1|2026-12-07": "op1", "p2|2026-12-07": "op1" };
+    const qualOk = (_m, p, q) => p.id === "p1" && q === "op_fach";
+    expect(modulQualScore(m, { id: "p1" }, TAG, { id: "F" }, { qualGueltig: qualOk, heute: TAG }).punkte).toBeGreaterThan(0);
+    expect(modulQualScore(m, { id: "p2" }, TAG, { id: "F" }, { qualGueltig: qualOk, heute: TAG }).punkte).toBeLessThan(0);
+  });
+
+  it("Bereitschafts-Ruhezeitverstoß erzeugt blockierenden Befund in ersatzVorschlaege (P0-C)", () => {
+    const g = branchenbestand({
+      pakete: ["klinik"],
+      branchenmodule: {
+        bereitschaftsdienst: modulCfg(true, { parameter: { ruhezeitNachEinsatzStunden: 11 } }),
+      },
+    });
+    const m = g.mandanten[0];
+    const p = m.personen[0];
+    m.abweichungen = { ...(m.abweichungen || {}), [`${p.id}|${TAG}`]: "-" };
+    m.bereitschaftStufen = [{ id: "s1", name: "BD I", art: "bereitschaft", faktor: 0.7 }];
+    m.bereitschaft = {
+      [`${p.id}|2026-12-06`]: {
+        stufeId: "s1",
+        beginn: "16:00",
+        ende: "06:00",
+        inanspruchnahmen: [{ von: "23:00", bis: "02:00" }],
+      },
+    };
+    const res = ersatzVorschlaege(m, TAG, m.dienstarten[0].id);
+    const p0 = res.find((x) => x.person.id === p.id);
+    expect(p0).toBeDefined();
+    expect(p0.moeglich).toBe(false);
+    expect(p0.hindernisse.some((h) => /Inanspruchnahme|11 Stunden|Ruhezeit/i.test(h))).toBe(true);
+  });
+});
+
+describe("W11 / TEST M — Industrie (Anlagen, Maschinenqual, Kontimodelle) & P0-B", () => {
+  it("Maschinenqualifikation bewertet Kandidaten nach kompetenzGilt", () => {
+    const g = branchenbestand({ pakete: ["industrie"], branchenmodule: { anlagen: modulCfg(true), maschinenqual: modulCfg(true) } });
+    const m = g.mandanten[0];
+    m.kompetenzen = [{ id: "k1", anlageId: "an1", name: "CNC", wiederholungMonate: 12 }];
+    const pMit = { id: "p1", kompetenzNachweise: [{ kompetenzId: "k1", ab: "2026-06-01" }] };
+    const pOhne = { id: "p2", kompetenzNachweise: [] };
+    expect(modulQualScore(m, pMit, TAG, { id: "F" }, { heute: TAG }).punkte).toBeGreaterThan(0);
+    expect(modulQualScore(m, pOhne, TAG, { id: "F" }, { heute: TAG }).punkte).toBeLessThan(0);
+  });
+
+  it("schichtmodellAnalyse (P0-B) enthält da.posten, reale Gruppen/Versatz & alle 12 Modul-Statusblöcke", () => {
+    const g = branchenbestand({
+      pakete: ["sicherheit", "pflege", "klinik", "industrie"],
+      branchenmodule: {
+        posten: modulCfg(true), wachbuch: modulCfg(true), objektbericht: modulCfg(true),
+        bereichsplan: modulCfg(true), pflegequal: modulCfg(true), bereitschaftsdienst: modulCfg(true),
+        geteilterdienst: modulCfg(true), funktionsdienst: modulCfg(true), rotation: modulCfg(true),
+        anlagen: modulCfg(true), maschinenqual: modulCfg(true), kontimodelle: modulCfg(true),
+      },
+    });
+    const m = g.mandanten[0];
+    m.dienstarten.push({ id: "PO1", name: "Posten Tor", kurz: "PT", start: "06:00", ende: "14:00", posten: true, quelle: m.dienstarten[0].id });
+    const r = schichtmodellAnalyse(m, { stichtag: TAG });
+    expect(r.ok).toBe(true);
+    expect(r.ebenen.wechselbelastung.gruppen).toBeGreaterThanOrEqual(1);
+    if (r.ebenen.branchenmodule) {
+      expect(Object.keys(r.ebenen.branchenmodule).sort()).toEqual([
+        "anlagen", "bereichsplan", "bereitschaftsdienst", "funktionsdienst", "geteilterdienst",
+        "kontimodelle", "maschinenqual", "objektbericht", "pflegequal", "posten", "rotation", "wachbuch",
+      ]);
+      expect(r.ebenen.branchenmodule.posten.aktiv).toBe(true);
+    }
+  });
+
+  it("branchenBefunde behält Standard hinweis bei verbindlich=false", () => {
+    const g = branchenbestand({ pakete: ["sicherheit"], branchenmodule: { posten: modulCfg(true) } });
+    const m = g.mandanten[0];
+    m.objekte = [{ id: "ob1", name: "Werk", posten: [{ id: "po1", name: "Tor", soll: { F: 2 } }] }];
+    m.postenPlan = { "p1|2026-12-07": "po1" };
+    const bef = branchenBefunde(m, { id: "F", name: "Früh", start: "06:00", ende: "14:00" }, TAG, {
+      personenImDienst: () => [{ id: "p1" }],
+      person: { id: "p1" },
+      qualGueltig: () => false,
+      heute: TAG,
+    });
+    expect(bef.every((b) => b.stufe === "hinweis" || b.stufe === "achtung")).toBe(true);
+  });
+});

@@ -247,6 +247,8 @@ export function pausePflicht(arbeitsstunden, jugendlich = false) {
  * die Pause ist ja gerade das, was dazwischen liegt.
  */
 export function pauseGenuegt(d, jugendlich = false) {
+  if (!d || typeof d !== "object") return false;
+  if (d.pause !== undefined && d.pause !== null && (typeof d.pause !== "number" || !Number.isFinite(d.pause) || d.pause < 0)) return false;
   const anwesend = pausenAnwesenheit(d);
   const noetig = pausePflicht(anwesend - (d.pause || 0) / 60, jugendlich);
   return (d.pause || 0) + pausenLuecke(d) >= noetig;
@@ -341,6 +343,24 @@ export function ruhezeitLage(einstellung) {
 }
 /** Nur die wirksame Grenze in Stunden (ruhezeitLage). */
 export const ruhezeitWirksam = (einstellung) => ruhezeitLage(einstellung).stunden;
+
+/**
+ * Reifeprüfung für `einstellungen.ruhezeit` (streng fail-closed, keine still erfundene Vorgabe):
+ * Zulässig ist nur eine endliche Zahl (Typ `number`) zwischen `RUHEZEIT_GESETZ` (11 h) und `RUHEZEIT_EINSTELLUNG_MAX` (24 h).
+ * Fehlt der Wert oder ist er nicht-numerisch, `NaN`, `Infinity`, negativ, 0, unter 11 oder über 24, gilt er als blockierend unzulässig.
+ * @param {unknown} einstellung
+ * @returns {{ gueltig: boolean, wert: number | null, grund: null | "fehlt" | "ungueltig" | "unter", hinweis: string | null }}
+ */
+export function ruhezeitReifeLage(einstellung) {
+  const G = RUHEZEIT_GESETZ, MAX = RUHEZEIT_EINSTELLUNG_MAX;
+  if (einstellung === undefined || einstellung === null || (typeof einstellung === "string" && einstellung.trim() === ""))
+    return { gueltig: false, wert: null, grund: "fehlt", hinweis: `Die Einstellung „ruhezeit“ fehlt (erforderlich: Zahl ${G} bis ${MAX} h).` };
+  if (typeof einstellung !== "number" || !Number.isFinite(einstellung) || einstellung <= 0 || einstellung > MAX)
+    return { gueltig: false, wert: null, grund: "ungueltig", hinweis: `Die Einstellung „ruhezeit“ ist ungültig (erforderlich: Zahl ${G} bis ${MAX} h).` };
+  if (einstellung < G)
+    return { gueltig: false, wert: null, grund: "unter", hinweis: `Die Einstellung „ruhezeit“ (${ruheZahl(einstellung)} h) liegt unter den gesetzlichen ${G} h (§ 5 Abs. 1 ArbZG).` };
+  return { gueltig: true, wert: einstellung, grund: null, hinweis: null };
+}
 
 /* --------------------------------------------------------------------------
    SCHREIBEN DER EINSTELLUNG (Review B zu #631, Betreiberentscheidung 2026-11-29)
@@ -495,8 +515,17 @@ export function arbeitsEnde(datum, d) {
   return z ? between("2000-01-01", datum) * 1440 + z.bis : fenster(datum, d)[1];
 }
 
+const UHRZEIT_ZEIT = /^([01]\d|2[0-3]):[0-5]\d$/;
 export function ruhezeitStunden(datumDavor, dienstDavor, dienstDanach, tageSpaeter = 1) {
   if (ohneZeiten(dienstDavor) || ohneZeiten(dienstDanach)) return Infinity;   // ohne Uhrzeiten nicht bewertbar (Befund: Schutzprüfung)
+  /* Laufender Stempel (`src/lib/ruhe-ist.js`) hat nur `start`, noch kein `ende` (`null`/`undefined`).
+     Gesetzte, aber ungültige Endzeiten bleiben fail-closed `NaN`. */
+  const danachEndeOffen = dienstDanach && (dienstDanach.ende === null || dienstDanach.ende === undefined);
+  if (!dienstDavor || !dienstDanach
+    || !UHRZEIT_ZEIT.test(dienstDavor.start) || !UHRZEIT_ZEIT.test(dienstDavor.ende)
+    || !UHRZEIT_ZEIT.test(dienstDanach.start) || (!danachEndeOffen && !UHRZEIT_ZEIT.test(dienstDanach.ende))) {
+    return NaN; // ungültige Uhrzeit: nicht bewertbar (fail-closed über ruhezeitVerletzt / !(ruhe >= grenze))
+  }
   const ende = arbeitsEnde(datumDavor, dienstDavor);
   const [start] = fenster(addDays(datumDavor, tageSpaeter), dienstDanach);
   /* In der Nacht der Zeitumstellung ist die Ruhezeit eine Stunde kürzer
@@ -508,7 +537,8 @@ export function ruhezeitStunden(datumDavor, dienstDavor, dienstDanach, tageSpaet
 
 export function ruhezeitVerletzt(einstellungen, datumDavor, dienstDavor, dienstDanach, tageSpaeter = 1) {
   const noetig = ruhezeitWirksam(einstellungen && einstellungen.ruhezeit);
-  return ruhezeitStunden(datumDavor, dienstDavor, dienstDanach, tageSpaeter) < noetig;
+  /* Negierter >=-Vergleich: NaN gilt fail-closed als verletzt, Infinity (ohneZeiten, geprüfter Vertrag) bleibt unverletzt. */
+  return !(ruhezeitStunden(datumDavor, dienstDavor, dienstDanach, tageSpaeter) >= noetig);
 }
 
 /* --------------------------------------------------------------------------
@@ -553,16 +583,27 @@ export function werktage(von, bis) {
  *
  * @returns {{von: string, bis: string, werktage: number, stunden: number,
  *   zulaessig: number, durchschnitt: number, eingehalten: boolean,
- *   ueberhang: number}}
+ *   ueberhang: number, ungueltig?: boolean}}
  * }
  */
 export function ausgleichszeitraum(stundenAmTag, bis, opt = {}) {
-  const wochen = opt.wochen || AUSGLEICH_WOCHEN;
-  const grenze = opt.grenze || DURCHSCHNITT_TAG;
+  const wochen = opt && opt.wochen === undefined ? AUSGLEICH_WOCHEN : opt.wochen;
+  const grenze = opt && opt.grenze === undefined ? DURCHSCHNITT_TAG : opt.grenze;
+  if (typeof wochen !== "number" || !Number.isFinite(wochen) || wochen <= 0
+    || typeof grenze !== "number" || !Number.isFinite(grenze) || grenze <= 0) {
+    return { von: bis, bis, werktage: 0, stunden: 0, zulaessig: 0, durchschnitt: 0, eingehalten: false, ueberhang: 0, ungueltig: true };
+  }
   const von = addDays(bis, -(wochen * 7 - 1));
 
   let stunden = 0;
-  for (let d = von; d <= bis; d = addDays(d, 1)) stunden += Number(stundenAmTag(d)) || 0;
+  let ungueltig = false;
+  for (let d = von; d <= bis; d = addDays(d, 1)) {
+    const roh = stundenAmTag(d);
+    if (roh === undefined || roh === null) continue;
+    const v = Number(roh);
+    if (!Number.isFinite(v) || v < 0) { ungueltig = true; continue; }
+    stunden += v;
+  }
 
   const tage = werktage(von, bis);
   const zulaessig = tage * grenze;
@@ -573,7 +614,8 @@ export function ausgleichszeitraum(stundenAmTag, bis, opt = {}) {
     stunden: Math.round(stunden * 100) / 100,
     zulaessig: Math.round(zulaessig * 100) / 100,
     durchschnitt: Math.round(durchschnitt * 100) / 100,
-    eingehalten: stunden <= zulaessig,
+    eingehalten: !ungueltig && tage > 0 && stunden <= zulaessig,
+    ...(ungueltig ? { ungueltig: true } : {}),
     /* Wie viele Stunden müssen abgebaut werden, um wieder im Rahmen zu
        sein? Das ist die Zahl, die eine Planerin braucht — nicht der
        Durchschnitt auf zwei Nachkommastellen. */
@@ -586,7 +628,11 @@ export function ausgleichszeitraum(stundenAmTag, bis, opt = {}) {
  * Über zehn Stunden ist ohne Ausnahmegenehmigung nach § 15 unzulässig.
  */
 export function tagesgrenzeVerletzt(stunden, grenze = HOECHST_TAG) {
-  return Number(stunden) > grenze + 0.001;   // Rundungsschlupf
+  if (typeof grenze !== "number" || !Number.isFinite(grenze) || grenze <= 0) return true;
+  if (stunden === undefined || stunden === null || stunden === "") return true;
+  const s = typeof stunden === "number" ? stunden : Number(stunden);
+  if (!Number.isFinite(s) || s < 0) return true;
+  return s > grenze + 0.001;   // Rundungsschlupf
 }
 
 /* --------------------------------------------------------------------------
@@ -596,6 +642,31 @@ export function tagesgrenzeVerletzt(stunden, grenze = HOECHST_TAG) {
    aus Tarifverträgen und Betriebsvereinbarungen — und aus der Arbeitsmedizin.
    Die Grenze kommt deshalb aus den Einstellungen.
    -------------------------------------------------------------------------- */
+
+/** Höchster plausibler Wert für Dienste bzw. Nachtdienste in Folge (Tage; darüber liegt ein Eingabefehler nahe). */
+export const FOLGE_EINSTELLUNG_MAX = 366;
+
+/**
+ * Prüft eine ganzzahlige betriebliche Folgengrenze (`maxFolge`, `maxNachtFolge`, strikt fail-closed).
+ * Zulässig: Typ `number`, ganze Zahl (schließt `NaN`, `Infinity`, Kommazahlen, Zeichenketten, Booleans, Objekte aus),
+ * `1 <= wert <= max`. Fehlt der Wert oder ist er ungültig, liefert `gueltig: false` und `wert: null` (nie stille Defaults).
+ * @param {unknown} einstellung
+ * @param {string} bezeichnung Fachname für den Hinweis
+ * @param {number} [max]
+ * @returns {{ gueltig: boolean, wert: number | null, grund: null | "fehlt" | "ungueltig", hinweis: string | null }}
+ */
+export function ganzzahlFolgeLage(einstellung, bezeichnung, max = FOLGE_EINSTELLUNG_MAX) {
+  if (einstellung === undefined || einstellung === null || (typeof einstellung === "string" && einstellung.trim() === ""))
+    return { gueltig: false, wert: null, grund: "fehlt", hinweis: `Grenze für ${bezeichnung} fehlt (nicht bewertbar)` };
+  if (typeof einstellung !== "number" || !Number.isInteger(einstellung) || einstellung < 1 || einstellung > max)
+    return { gueltig: false, wert: null, grund: "ungueltig", hinweis: `Grenze für ${bezeichnung} ungültig (nicht bewertbar; erlaubt: ganze Zahl 1 bis ${max})` };
+  return { gueltig: true, wert: einstellung, grund: null, hinweis: null };
+}
+
+/** Lage der Einstellung `einstellungen.maxFolge` (fail-closed, keine stillen Defaults). */
+export const maxFolgeLage = (einstellung) => ganzzahlFolgeLage(einstellung, "Dienste in Folge");
+/** Lage der Einstellung `einstellungen.maxNachtFolge` (fail-closed, keine stillen Defaults). */
+export const maxNachtFolgeLage = (einstellung) => ganzzahlFolgeLage(einstellung, "Nachtdienste in Folge");
 
 /**
  * Längste ununterbrochene Dienstfolge im Zeitraum.
@@ -613,8 +684,10 @@ export function laengsteFolge(hatDienst, von, bis) {
   return { laenge: beste, ab: besterStart };
 }
 
-/** Alle Serien, die über der Grenze liegen. */
+/** Alle Serien, die über der Grenze liegen. Ungültige Grenze liefert fail-closed einen offenen Befund statt leerer Liste. */
 export function folgenUeberGrenze(hatDienst, von, bis, grenze) {
+  if (typeof grenze !== "number" || !Number.isInteger(grenze) || grenze < 1)
+    return [{ ab: von, bis, laenge: 0, offen: true }];
   const aus = [];
   let laenge = 0, start = null;
   const schliessen = (ende) => {
@@ -1020,9 +1093,15 @@ export function stundengrenzeHinweis(person, dienstart, datum, wochenStunden = 0
   const w = stundengrenzeFuer(person);
   if (!w || w.von > datum || w.bis < datum) return null;
   const std = typeof wochenStunden === "function" ? wochenStunden() : wochenStunden;
+  const label = w.neutral ? "Wochenstundengrenze" : "Wiedereingliederung";
+  if (typeof w.maxStundenWoche !== "number" || !Number.isFinite(w.maxStundenWoche) || w.maxStundenWoche < 0
+    || typeof std !== "number" || !Number.isFinite(std) || std < 0) {
+    return { text: `${label}: Grenzwert oder Wochenstunden ungültig (nicht bewertbar)`,
+      grenze: { maxStundenWoche: w.maxStundenWoche, neutral: w.neutral } };
+  }
   if (std + dauer(dienstart) <= w.maxStundenWoche) return null;
   const h = Number(w.maxStundenWoche).toLocaleString("de-DE", { minimumFractionDigits: 1, maximumFractionDigits: 1 });
-  return { text: `${w.neutral ? "Wochenstundengrenze" : "Wiedereingliederung"}: höchstens ${h} h je Woche`,
+  return { text: `${label}: höchstens ${h} h je Woche`,
     grenze: { maxStundenWoche: w.maxStundenWoche, neutral: w.neutral } };
 }
 
@@ -1259,7 +1338,12 @@ export const AUFGABEN_PFLBG = [
  *   offen?: boolean}}
  */
 export function aufgabeGedeckt(aufgabe, personenImDienst, hatQualifikation) {
-  const noetig = Math.max(1, Number(aufgabe && aufgabe.mindestens) || 1);
+  const rohMind = aufgabe ? aufgabe.mindestens : undefined;
+  if (rohMind !== undefined && rohMind !== null && (typeof rohMind !== "number" || !Number.isInteger(rohMind) || rohMind < 1)) {
+    return { gedeckt: false, ist: 0, noetig: 1, offen: true,
+      text: `${(aufgabe && aufgabe.name) || "Diese Aufgabe"} hat eine ungültige Mindestbesetzung (nicht bewertbar).` };
+  }
+  const noetig = rohMind === undefined || rohMind === null ? 1 : rohMind;
   const qid = aufgabe && aufgabe.qualifikationId;
   if (!qid)
     return { gedeckt: true, ist: 0, noetig, offen: true,

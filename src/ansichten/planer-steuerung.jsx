@@ -19,12 +19,15 @@ import { Card, CardHead, Pill, Btn, Schalter, Feldfehler } from "../ui/bausteine
 import { MON, heute } from "../lib/datum.js";
 import { reifeFuerMonat } from "./planungsreife.jsx";
 import { PLANER_TEXTE, MODUS_TEXT, MEHRARBEIT_TEXTE, planerRechte, planerZustand, planerMehrarbeitZustand, hatVerteilungsvorgabe, verteilungErgebnis, verteilungAnzeige, zahlDe } from "../lib/planer-oberflaeche.js";
+import { reifePunkteFuerAnzeige, sprungAusfuehren } from "../lib/planungsreife-konfig.js";
+import { darf } from "../lib/berechtigung.js";
 import { KI_PLANER_MODI } from "../../server/lib/ki-steuerung.mjs";
 import * as SP from "../speicher.js";
 import { KiGrundlagen } from "../komponenten/ki-grundlagen.jsx";
+import "../crystal15/automatisierung-ui.css";
 
 /** Nur die Darstellung (Eigenschaften statt Zustand, damit sie ohne Browser prüfbar ist). */
-export function PlanerSteuerungAnsicht({ z, mehr = null, steuern = false, demo = false, status = null, beschaeftigt = false, onSchalter = () => {}, onModus = () => {}, onMehrarbeit = () => {} }) {
+export function PlanerSteuerungAnsicht({ z, mehr = null, steuern = false, demo = false, status = null, beschaeftigt = false, konfigLuecken = [], gehZu = null, darfRecht = () => false, onSchalter = () => {}, onModus = () => {}, onMehrarbeit = () => {} }) {
   const T = PLANER_TEXTE, TM = MEHRARBEIT_TEXTE;
   const wirksam = MODUS_TEXT[z.wirksam] || MODUS_TEXT.aus;
   const wirksamer = z.wirksam !== "aus";   // nur dann gilt der Schalter nicht bloß als „vorgemerkt“
@@ -84,6 +87,38 @@ export function PlanerSteuerungAnsicht({ z, mehr = null, steuern = false, demo =
         </ul>
       </section>
 
+      {Array.isArray(konfigLuecken) && konfigLuecken.length > 0 && (
+        <section aria-label="Fehlende oder ungültige Planungskonfiguration" data-testid="planer-konfig-luecken">
+          <p><strong>Fehlende oder ungültige Angaben für den Planer</strong></p>
+          <p className="p0-hinweis">Es werden keine Standardwerte still vorausgesetzt. Jede offene Angabe lässt sich direkt öffnen.</p>
+          <ul className="p0-reife-liste">
+            {konfigLuecken.map((e) => {
+              const erlaubt = darfRecht(e.sprung.recht);
+              return (
+                <li key={e.id} className="p0-reife-zeile" data-prio={e.prioritaet}>
+                  <div className="p0-reife-text">
+                    <span className="p0-feldtag">Feld: {e.sprung.feldLabel}</span>
+                    <b>{e.text}</b>
+                    {e.detail && <small>{e.detail}</small>}
+                  </div>
+                  {gehZu && erlaubt ? (
+                    <Btn
+                      size="sm"
+                      kind={e.prioritaet === "kritisch" ? "primary" : "quiet"}
+                      aria-label={`${e.sprung.label}: ${e.sprung.feldLabel}`}
+                      onClick={() => sprungAusfuehren(gehZu, e.sprung)}
+                    >
+                      {e.sprung.label}
+                    </Btn>
+                  ) : !erlaubt ? (
+                    <span className="p0-zeile-rechtehinweis">Änderung durch die Leitung</span>
+                  ) : null}
+                </li>);
+            })}
+          </ul>
+        </section>
+      )}
+
       {!steuern && <p>{demo ? T.demoLesen : T.nurLesen}</p>}
       {beschaeftigt && <p role="status" aria-live="polite">{T.speichern}</p>}
       {status && (status.ok ? <p role="status">{status.text}</p> : <Feldfehler text={status.text} />)}
@@ -95,7 +130,7 @@ export function PlanerSteuerungAnsicht({ z, mehr = null, steuern = false, demo =
  * @param {{ sitz: any, akt: any, freigegeben?: boolean }} p
  * `akt.setzePlanerSteuerung(absicht)` kommt aus src/lib/planer-aktionen.js. `freigegeben`: nur für Prüfungen (Vorgabe: die globale Freigabe).
  */
-export function PlanerSteuerung({ sitz, akt, freigegeben }) {
+export function PlanerSteuerung({ sitz, akt, freigegeben, gehZu = null }) {
   const [status, setStatus] = useState(null);
   const [beschaeftigt, setBeschaeftigt] = useState(false);
   const m = sitz && sitz.mandant ? sitz.mandant : null;
@@ -106,6 +141,7 @@ export function PlanerSteuerung({ sitz, akt, freigegeben }) {
   if (!rechte.sehen) return null;
   const monatText = `${MON[Number(ym.slice(5, 7)) - 1]} ${ym.slice(0, 4)}`;
   const z = planerZustand(m.einstellungen, { freigegeben, reife, monatText });
+  const konfigLuecken = reifePunkteFuerAnzeige(reife, m, { max: 8 }).eintraege;
   const mehr = planerMehrarbeitZustand(m);
   const steuern = rechte.steuern && !!akt && typeof akt.setzePlanerSteuerung === "function";
   const aendern = async (absicht) => {
@@ -115,6 +151,7 @@ export function PlanerSteuerung({ sitz, akt, freigegeben }) {
   };
   /* Darunter die Voraussetzungen im Betrieb (Frage, Hauptschalter, Pause der Leitung, Protokoll): docs/acc45/KI-STEUERUNG-BEDIENWEG.md. */
   return <><PlanerSteuerungAnsicht z={z} mehr={mehr} steuern={steuern} demo={demo} status={status} beschaeftigt={beschaeftigt}
+    konfigLuecken={konfigLuecken} gehZu={gehZu} darfRecht={(r) => darf(sitz, r)}
     onSchalter={(an) => aendern({ planerSchalter: { an } })} onModus={(modus) => aendern({ planerModus: { modus } })}
     onMehrarbeit={(dienste) => aendern({ planerMehrarbeit: { dienste } })} />
     <KiGrundlagen sitz={sitz} akt={akt} demo={demo} /></>;

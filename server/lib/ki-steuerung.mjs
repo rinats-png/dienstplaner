@@ -63,7 +63,7 @@ export const KI_ROLLEN_AUSLOESEN = Object.freeze(["leitung", "planer", "mitarbei
 export const KI_GESPERRT = Object.freeze({ F7A: "serverseitige Maskierung der Tabelle vor der Leck-Prüfung fehlt" });
 
 export const KI_FELD = "kiSteuerung";
-const KI_TEILE = Object.freeze(["betrieb", "funktion", "frage", "pauseAufheben", "pauseSetzen", "leitungPause", "planerModus", "planerSchalter", "planerMehrarbeit", "systemSperre",
+const KI_TEILE = Object.freeze(["betrieb", "funktion", "frage", "pauseAufheben", "pauseSetzen", "leitungPause", "planerModus", "planerSchalter", "planerMehrarbeit", "planerGewichte", "systemSperre",
   "pauseVerlangen", "verlangenEntscheiden"]);
 /** A-6: Status des Verlangens `kiSteuerung.pauseVerlangen` ({ status, nr, am, vonRolle, vonPerson }). */
 export const KI_VERLANGEN_STATUS = Object.freeze(["offen", "pausiert", "abgelehnt"]);
@@ -92,11 +92,17 @@ export const KI_PLANER_SCHALTER = "planerSchalter";
     (nicht Demo); der Server nimmt nur ganze Zahlen von 0 bis zur Grenze des Betriebs an (mehrarbeitGrenzen). Fehlend oder unlesbar = Standard
     (bisheriges Verhalten, nie mehr). Der Wert lockert keine Regel: jede Einteilung besteht dieselbe Einsatzprüfung. */
 export const KI_PLANER_MEHRARBEIT = MEHRARBEIT_FELD;
+/** Weiche Optimierungsgewichte des Planers je Betrieb (P0-A, § 4.5): `kiSteuerung.planerGewichte` ({ besetzung, sollTreue, fairness, wunsch,
+    stabilitaet, mehrarbeitScheu, am, vonRolle, vonPerson }), ganze Zahlen 0..100 (besetzung: 1..100). Ändern darf nur die Leitung (nicht Demo).
+    Lockert niemals harte Ausschlussbedingungen (Gesetz/ArbZG, Qualifikation, Abwesenheit, Anheftung, veröffentlichte Monate, Muss-Vorgaben). */
+export const KI_PLANER_GEWICHTE = "planerGewichte";
+export const PLANER_GEWICHTE_SCHLUESSEL = Object.freeze(["besetzung", "sollTreue", "fairness", "wunsch", "stabilitaet", "mehrarbeitScheu"]);
+export const PLANER_GEWICHTE_STANDARD = Object.freeze({ besetzung: 100, sollTreue: 70, fairness: 60, wunsch: 40, stabilitaet: 50, mehrarbeitScheu: 60 });
 export const KI_PROTOKOLL_GRENZE = 200;
 export const KI_FRAGE_ANTWORTEN = Object.freeze(["ja", "nein"]);
 
 export const KI_RECHTE = Object.freeze({
-  leitung: Object.freeze(["betrieb", "funktion", "frage", "pauseAufheben", "leitungPause", "planerModus", "planerSchalter", "planerMehrarbeit", "systemSperre", "verlangenEntscheiden"]),
+  leitung: Object.freeze(["betrieb", "funktion", "frage", "pauseAufheben", "leitungPause", "planerModus", "planerSchalter", "planerMehrarbeit", "planerGewichte", "systemSperre", "verlangenEntscheiden"]),
   /* pauseSetzen nur hinter CENTRIC_KI_BR_PAUSE (kiPauseDurchBetriebsrat); pauseVerlangen ohne Schalter (A-6). */
   betriebsrat: Object.freeze(["pauseSetzen", "pauseVerlangen"]),
 });
@@ -117,13 +123,32 @@ const nrVon = (p) => (p && Number.isInteger(p.nr) ? p.nr : 0);
 const planerModusOk = (x) => istObjekt(x) && typeof x.modus === "string" && KI_PLANER_MODI.includes(x.modus) && stempelOk(x);
 const schalterOk = (x) => istObjekt(x) && typeof x.an === "boolean" && stempelOk(x);
 const mehrarbeitOk = (x) => istObjekt(x) && mehrarbeitWertOk(x.dienste) && stempelOk(x);
+const gewichtWertOk = (k, v) => Number.isInteger(v) && v >= (k === "besetzung" ? 1 : 0) && v <= 100;
+export function planerGewichteOk(x) {
+  if (!istObjekt(x) || !stempelOk(x)) return false;
+  let mindestEins = false;
+  for (const k of PLANER_GEWICHTE_SCHLUESSEL) {
+    if (!hat(x, k)) continue;
+    if (!gewichtWertOk(k, x[k])) return false;
+    mindestEins = true;
+  }
+  return mindestEins;
+}
+/** Normalisiert beliebige Teil-Gewichte auf die vollständige Positivliste (ungültige/fehlende Werte = Standard). */
+export function planerGewichteNormalisieren(x) {
+  const o = istObjekt(x) ? x : {};
+  /** @type {Record<string, number>} */
+  const aus = {};
+  for (const k of PLANER_GEWICHTE_SCHLUESSEL) aus[k] = gewichtWertOk(k, o[k]) ? o[k] : PLANER_GEWICHTE_STANDARD[k];
+  return Object.freeze(aus);
+}
 const verlangenOk = (x) => istObjekt(x) && KI_VERLANGEN_STATUS.includes(x.status) && stempelOk(x) && nrOk(x.nr);
 
 /**
  * Der gespeicherte Stand, streng gelesen. Alles Ungültige heißt „nicht vorhanden“
  * (also aus); ein einzelner kaputter Eintrag macht nur sich selbst zu „aus“.
  * @param {any} e einstellungen des Betriebs
- * @returns {null | { betrieb: any, funktionen: Record<string, any>, betriebsratFrage: any, pause: any, pauseUngueltig: boolean, leitungPause: any, leitungPauseUngueltig: boolean, planerMehrarbeit: any, planerModus: any, planerModusUngueltig: boolean, planerSchalter: any, planerSchalterUngueltig: boolean, systemSperre: any, systemSperreUngueltig: boolean, systemSperreNeu?: boolean, pauseVerlangen: any, protokoll: any[] }}
+ * @returns {null | { betrieb: any, funktionen: Record<string, any>, betriebsratFrage: any, pause: any, pauseUngueltig: boolean, leitungPause: any, leitungPauseUngueltig: boolean, planerMehrarbeit: any, planerGewichte: any, planerModus: any, planerModusUngueltig: boolean, planerSchalter: any, planerSchalterUngueltig: boolean, systemSperre: any, systemSperreUngueltig: boolean, systemSperreNeu?: boolean, pauseVerlangen: any, protokoll: any[] }}
  */
 export function kiSteuerungLesen(e) {
   if (!istObjekt(e) || !hat(e, KI_FELD) || !istObjekt(e[KI_FELD])) return null;
@@ -150,6 +175,8 @@ export function kiSteuerungLesen(e) {
     planerSchalterUngueltig: hat(s, "planerSchalter") && !schalterOk(s.planerSchalter),
     /* Mehrarbeit im Planvorschlag: ein unlesbarer Wert gilt als nicht vorhanden (Standard), er sperrt nichts. */
     planerMehrarbeit: mehrarbeitOk(s[KI_PLANER_MEHRARBEIT]) ? { ...s[KI_PLANER_MEHRARBEIT] } : null,
+    /* Weiche Optimierungsgewichte (P0-A, § 4.5): ein unlesbarer Wert gilt als nicht vorhanden (Standardprofil), er lockert nichts. */
+    planerGewichte: planerGewichteOk(s[KI_PLANER_GEWICHTE]) ? { ...s[KI_PLANER_GEWICHTE] } : null,
     systemSperre: pauseOk(s[KI_SYSTEM_SPERRE]) ? { ...s[KI_SYSTEM_SPERRE] } : null,
     systemSperreUngueltig: hat(s, KI_SYSTEM_SPERRE) && !pauseOk(s[KI_SYSTEM_SPERRE]),
     /* A-6: ein ungültiges Verlangen gilt als nicht vorhanden; es pausiert ohnehin nichts. */
@@ -280,11 +307,12 @@ export function kiSteuerungAnwenden(alt, absicht, sitzung, jetzt, o = {}) {
       /* Unlesbarer Schalter des Planers: beim nächsten Schreiben AUS (fail closed). */
       planerSchalter: alt.planerSchalterUngueltig ? { an: false, am: jetzt, vonRolle: "system", vonPerson: null } : alt.planerSchalter,
       planerMehrarbeit: alt.planerMehrarbeit || null,
+      planerGewichte: alt.planerGewichte || null,
       /* Sperre durch das System: neu (unlesbarer Stand wird ersetzt) oder selbst unlesbar ⇒ aktiv, Rolle system (fail closed). */
       systemSperre: alt.systemSperreNeu || alt.systemSperreUngueltig ? { aktiv: true, nr: 1, am: jetzt, vonRolle: "system", vonPerson: null } : (alt.systemSperre || null),
       pauseVerlangen: alt.pauseVerlangen || null,
       protokoll: [...alt.protokoll] }
-    : { betrieb: null, funktionen: {}, betriebsratFrage: null, pause: null, leitungPause: null, planerModus: null, planerSchalter: null, planerMehrarbeit: null, systemSperre: null,
+    : { betrieb: null, funktionen: {}, betriebsratFrage: null, pause: null, leitungPause: null, planerModus: null, planerSchalter: null, planerMehrarbeit: null, planerGewichte: null, systemSperre: null,
       pauseVerlangen: null, protokoll: [] };
   const ereignisse = [];
   if (absicht === undefined || absicht === null) return { stand, ereignisse };
@@ -406,6 +434,26 @@ export function kiSteuerungAnwenden(alt, absicht, sitzung, jetzt, o = {}) {
       ereignisse.push({ art: "planer-mehrarbeit", ziel: "planer", wert: w.dienste, ...stempel });
     }
   }
+  if (hat(absicht, KI_PLANER_GEWICHTE) && darfRecht("planerGewichte")) {
+    const w = absicht[KI_PLANER_GEWICHTE];
+    if (!istObjekt(w)) return { grund: "Intelligence-Steuerung: Die Optimierungsgewichte des Planers brauchen ein Objekt mit ganzen Zahlen von 0 bis 100." };
+    const neuG = {};
+    let geaendert = false;
+    for (const k of PLANER_GEWICHTE_SCHLUESSEL) {
+      if (!hat(w, k)) {
+        neuG[k] = stand.planerGewichte && gewichtWertOk(k, stand.planerGewichte[k]) ? stand.planerGewichte[k] : PLANER_GEWICHTE_STANDARD[k];
+        continue;
+      }
+      if (!gewichtWertOk(k, w[k]))
+        return { grund: `Intelligence-Steuerung: Gewicht „${k}“ muss eine ganze Zahl von ${k === "besetzung" ? 1 : 0} bis 100 sein.` };
+      neuG[k] = w[k];
+      if (!stand.planerGewichte || stand.planerGewichte[k] !== w[k]) geaendert = true;
+    }
+    if (geaendert) {
+      stand.planerGewichte = { ...neuG, ...stempel };
+      ereignisse.push({ art: "planer-gewichte", ziel: "planer", wert: "aktualisiert", ...stempel });
+    }
+  }
   if (hat(absicht, "funktionen") && darfRecht("funktion")) {
     const w = absicht.funktionen;
     if (!istObjekt(w)) return { grund: "Intelligence-Steuerung: Die Funktionen brauchen je Kennung den Wert „an“." };
@@ -465,6 +513,7 @@ function standFuerAblage(s) {
   if (s.planerModus) aus.planerModus = s.planerModus;
   if (s.planerSchalter) aus.planerSchalter = s.planerSchalter;
   if (s.planerMehrarbeit) aus[KI_PLANER_MEHRARBEIT] = s.planerMehrarbeit;
+  if (s.planerGewichte) aus[KI_PLANER_GEWICHTE] = s.planerGewichte;
   if (s.systemSperre) aus[KI_SYSTEM_SPERRE] = s.systemSperre;
   if (s.pauseVerlangen) aus.pauseVerlangen = s.pauseVerlangen;
   if (s.protokoll.length) aus.protokoll = s.protokoll;
@@ -520,7 +569,7 @@ function mitSystemSperreVermerk(stand, einstellungen, jetzt) {
     das System (fail closed); Protokoll leer. */
 function unlesbarerStand() {
   return { betrieb: null, funktionen: {}, betriebsratFrage: null, pause: null, pauseUngueltig: false, leitungPause: null, leitungPauseUngueltig: false,
-    planerModus: null, planerModusUngueltig: false, planerSchalter: null, planerSchalterUngueltig: false, planerMehrarbeit: null,
+    planerModus: null, planerModusUngueltig: false, planerSchalter: null, planerSchalterUngueltig: false, planerMehrarbeit: null, planerGewichte: null,
     systemSperre: null, systemSperreUngueltig: false, systemSperreNeu: true, pauseVerlangen: null, protokoll: [] };
 }
 
@@ -658,7 +707,7 @@ export function kiSteuerungSicht(e, rolle, o = {}) {
     betrieb: ohnePerson(s2.betrieb),
     funktionen: Object.fromEntries(Object.entries(s2.funktionen).map(([k, v]) => [k, ohnePerson(v)])),
     betriebsratFrage: ohnePerson(s2.betriebsratFrage), pause: ohnePerson(s2.pause), leitungPause: ohnePerson(s2.leitungPause),
-    planerModus: ohnePerson(s2.planerModus), planerSchalter: ohnePerson(s2.planerSchalter), planerMehrarbeit: ohnePerson(s2.planerMehrarbeit), systemSperre: ohnePerson(s2.systemSperre),
+    planerModus: ohnePerson(s2.planerModus), planerSchalter: ohnePerson(s2.planerSchalter), planerMehrarbeit: ohnePerson(s2.planerMehrarbeit), planerGewichte: ohnePerson(s2.planerGewichte), systemSperre: ohnePerson(s2.systemSperre),
     pauseVerlangen: ohnePerson(s2.pauseVerlangen), protokoll: s2.protokoll.map(ohnePerson) }) } };
 }
 

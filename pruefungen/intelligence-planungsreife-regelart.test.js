@@ -46,6 +46,7 @@ function betrieb(vorgaben) {
     dienstarten: [{ id: "F", start: "06:00", ende: "14:00", pause: 30, mindest, mindestQual: {} }],
     abwesenheiten: [],
     freigaben: {},
+    einstellungen: { ruhezeit: 11, maxFolge: 6, maxNachtFolge: 4 },
     vorgaben,
   };
 }
@@ -152,7 +153,7 @@ describe("Ende zu Ende: planerEinstieg mit Bestandsvorgaben", () => {
     const m = baueLeerenBetrieb({ name: "T", branche: "pflege", email: "x@example.org", land: "HE", raum: "r" }).mandanten[0];
     m.personen = [1, 2, 3, 4].map((i) => ({ id: `p${i}`, vorname: "Vorname", nachname: `Zuname${i}`, eintritt: "2020-01-01", zugehoerigkeit: [{ einheitId: m.einheiten[0].id, ab: "2020-01-01" }], wochenstunden: 40, status: "aktiv", qualifikationen: [] }));
     m.dienstarten = m.dienstarten.map((d) => (d.id === "F" ? { ...d, mindest: { mo_do: 1, fr: 1, sa: 1, so: 1 } } : d));
-    m.einstellungen = { ...m.einstellungen, kiSteuerung: structuredClone(FREI) };
+    m.einstellungen = { ...m.einstellungen, ruhezeit: 11, maxFolge: 6, maxNachtFolge: 4, kiSteuerung: structuredClone(FREI) };
     if (vorgaben !== undefined) m.vorgaben = vorgaben;
     return m;
   };

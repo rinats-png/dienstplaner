@@ -26,6 +26,7 @@ const GEPINNT = [
   "CENTRIC_KONTOWIEDERHERSTELLUNG",
   "CENTRIC_KORREKTUR_KLAERUNGSFRIST",       // § 6.6 (Entscheidung 19.12.2026): Vorgabe an, nur aus schaltet ab
   "CENTRIC_MAILBESTAETIGUNG",
+  "CENTRIC_PLANER_AUTO_SCHEDULER",          // P0-A: Hintergrund-Scheduler der autonomen Planung (Vorgabe an; nur aus schaltet ab)
   "CENTRIC_PROBECONTAINER",
   "CENTRIC_PRUEFLINK",
   "CENTRIC_PUSH_ANMELDUNG_SPERRE",   // PUSH-1 (11.12.2026): Notschalter, jede Angabe außer unbelegt/leer/false sperrt

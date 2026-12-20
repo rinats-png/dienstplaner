@@ -47,7 +47,7 @@ import { personTag, kontoPrognose, personenSpeicherUebernehmen } from "../../eng
 import { mitTagesdatum } from "../../engine/zeit.mjs";
 import { mitMerkmalen } from "../../engine/befunde.mjs";
 import { ersatzKandidaten, ruheIst, KANDIDATEN_MAX } from "../../engine/ersatzfakten.mjs";
-import { folgeVorwaerts, planbefundeNeu, nachtJahr } from "../../engine/einsatz.mjs";
+import { nachtJahr, folgeHinderung } from "../../engine/einsatz.mjs";
 import { neuesVorgabenBudget } from "../../vorgabenwirkung.mjs";
 import { funktionEintrag, rolleDarf } from "../positivliste.mjs";
 import { betriebIndexAusSitzung } from "../alias.mjs";
@@ -122,19 +122,9 @@ const dienstInfo = (da) => ({ id: String(da.id), kurz: typeof da.kurz === "strin
   ...(da.zweiterAbschnitt && da.zweiterAbschnitt.start && da.zweiterAbschnitt.ende ? { zweiter: { beginn: da.zweiterAbschnitt.start, ende: da.zweiterAbschnitt.ende } } : {}) });
 
 /**
- * Folgeprüfung (Kopf, Punkt 10): Regelkennung, wenn die Übernahme von `da` am Tag `d` an späteren Tagen der Person oder in der Bilanz
- * (Nachtfolge, freie Sonntage, Ersatzruhe) einen neuen Befund auslöst; sonst null. `stand`: der gedachte Stand OHNE die Übernahme.
- * Kein eigenes Regelwerk: dieselben zwei Prüfungen wie Planer und Planungsassistent. Ein Fehler der Prüfung gilt als Hindernis.
+ * Folgeprüfung (Kopf, Punkt 10): einzige Quelle in server/lib/engine/einsatz.mjs (re-exportiert für bestehende Aufrufer).
  */
-export function folgeHinderung(stand, p, d, da) {
-  try {
-    const f = folgeVorwaerts(stand, p, d, da, () => true);
-    if (f) return "folge";
-    /** @type {any} */
-    const z = planbefundeNeu(stand, p, d, da, () => true);
-    return z ? String(z.regel || "nichtPruefbar") : null;
-  } catch { return "nichtPruefbar"; }
-}
+export { folgeHinderung };
 
 /**
  * Tauschketten der Tiefe 2 für den ausgefallenen Dienst `da` am Tag `d` (nur im Speicher auf Kopien gerechnet):

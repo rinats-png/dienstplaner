@@ -14,6 +14,7 @@ import { neuesVorgabenBudget } from "../../server/lib/vorgabenwirkung.mjs";
 import { darf } from "../lib/berechtigung.js";
 import { OFFEN_STATUS, ausschreibungLage, bewerbbarOhneHinweis, darfSichBewerben, meldungsStand } from "../lib/offene-schichten.js";
 import "../crystal15/crystal-formen.css";
+import { EinsatzangeboteKarte } from "./automatisierung/EinsatzangeboteKarte.jsx";
 
 
 /* ==========================================================================
@@ -58,6 +59,9 @@ export function OffeneSchichten({ sitz, akt, gehZu }) {
         right={darfVergeben && luecken.length > 0 && (
           <Btn kind="primary" className="mit-plus" onClick={() => setNeu(luecken[0])}>Lücke ausschreiben</Btn>)}>
         Offene Schichten</H1>
+
+      {/* P0-C (§ 6.4–6.5): strikt anonymisierte Einsatzangebote für Beschäftigte */}
+      <EinsatzangeboteKarte sitz={sitz} akt={akt} />
 
       {/* --------------------- Nicht ausgeschriebene Lücken -------------- */}
       {darfVergeben && luecken.length > 0 && (

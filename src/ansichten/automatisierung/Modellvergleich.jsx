@@ -1,0 +1,291 @@
+/* Crystal 1.5 — Modellvergleich (P0-B § 5)
+   Eingebunden in planung -> folge über Seg („Aktive Modelle | Vergleichen“).
+   4 Kennzahlen je Modellkarte, 0/5/10/20/30-%-Belastbarkeitsstreifen, deutsche Erklärung,
+   Auswirkungsvorschau vor Übernahme (0 Entwicklertabellen). */
+import { useEffect, useMemo, useState } from "react";
+import { CrystalKarte, CrystalAussparung, CrystalHinweisKompakt } from "../../crystal15/CrystalFormen.jsx";
+import { Btn, Pill } from "../../ui/bausteine.jsx";
+import { n2 } from "../../lib/format.js";
+import { heute as heuteTag } from "../../lib/datum.js";
+import { darf } from "../../lib/berechtigung.js";
+import { sitzungsKopf, zugangsdaten } from "../../speicher.js";
+import "../../crystal15/automatisierung-ui.css";
+
+function naechsterTagIso(iso) {
+  const [y, m, d] = String(iso || "").split("-").map(Number);
+  const dt = new Date(Date.UTC(y, m - 1, d + 1));
+  return dt.toISOString().slice(0, 10);
+}
+
+const AUSFALL_STUFEN = [0, 5, 10, 20, 30];
+
+export function modellAusServerEintrag(k, m) {
+  const sim = k && k.simulation && typeof k.simulation === "object" ? k.simulation : {};
+  const leg = sim.legalitaet && typeof sim.legalitaet === "object" ? sim.legalitaet : {};
+  const bes = sim.besetzung && typeof sim.besetzung === "object" ? sim.besetzung : {};
+  const zuo = sim.zuordnung && typeof sim.zuordnung === "object" ? sim.zuordnung : {};
+  const soll = sim.sollzeit && typeof sim.sollzeit === "object" ? sim.sollzeit : {};
+  const stress = Array.isArray(sim.stresstest) ? sim.stresstest : [];
+  const kat = k && k.kategorien && typeof k.kategorien === "object" ? k.kategorien : {};
+  const blocker = Array.isArray(k && k.harteBlocker) ? k.harteBlocker : [];
+  const saetze = Array.isArray(k && k.erklaerSaetze) ? k.erklaerSaetze : [];
+
+  const deckung = bes.status === "gemessen" && typeof bes.deckungsgradPct === "number"
+    ? Math.round(bes.deckungsgradPct)
+    : null;
+  const wochenstunden = typeof leg.wochenstunden === "number"
+    ? leg.wochenstunden
+    : (typeof soll.modellWochenstunden === "number" ? soll.modellWochenstunden : null);
+  const sollWochenstunden = typeof soll.sollWochenstunden === "number" ? soll.sollWochenstunden : null;
+  const rechtScore = kat.rechtskonformitaet && kat.rechtskonformitaet.status === "gemessen" && typeof kat.rechtskonformitaet.score === "number"
+    ? Math.round(kat.rechtskonformitaet.score)
+    : null;
+  const gesamtScore = typeof k.gesamtScore === "number" ? Math.round(k.gesamtScore) : null;
+  const statusLabel = k.status === "empfohlen"
+    ? "empfohlen"
+    : k.status === "nicht_ohne_ausnahme_zulaessig"
+      ? "Blocker"
+      : "nicht bewertbar";
+  const qualLuecken = typeof bes.qualifikationsLuecken === "number" ? bes.qualifikationsLuecken : null;
+  const qualRisiko = bes.status !== "gemessen" || qualLuecken === null
+    ? (sim.kleingruppeHinweis ? "verdeckt" : "nicht bewertbar")
+    : qualLuecken === 0 ? "Gering" : qualLuecken <= 2 ? "Mittel" : "Hoch";
+
+  const stufen = AUSFALL_STUFEN.map((pct) => {
+    const anteil = pct / 100;
+    const eintrag = stress.find((x) => x && x.modus === "gleichmaessig" && Math.abs(Number(x.anteil) - anteil) < 0.001)
+      || stress.find((x) => x && Math.abs(Number(x.anteil) - anteil) < 0.001)
+      || null;
+    if (!eintrag || bes.status !== "gemessen") return { pct, ton: "neutral", label: "offen" };
+    if (eintrag.haltbar === true) return { pct, ton: "ok", label: "● stabil" };
+    if (Number(eintrag.leereSchichten) > 0) return { pct, ton: "danger", label: "▲ Lücke" };
+    return { pct, ton: "warn", label: "◆ eng" };
+  });
+
+  return {
+    id: k.modellId,
+    rang: Number.isInteger(k.rang) ? k.rang : null,
+    name: k.modellName || k.modellId,
+    status: k.status || "nicht_bewertbar",
+    statusLabel,
+    gesamtScore,
+    harteBlocker: blocker,
+    kategorien: kat,
+    erklaerung: saetze.length ? saetze[0] : (blocker.length ? blocker[0] : "Keine Bewertung verfügbar."),
+    erklaerSaetze: saetze,
+    gruppen: typeof zuo.gruppenAnzahl === "number" ? zuo.gruppenAnzahl : null,
+    einheiten: Math.max(0, ((m && m.einheiten) || []).filter((e) => e && !e.pool).length),
+    wochenstunden,
+    sollWochenstunden,
+    deckung,
+    rechtScore,
+    ruhezeitVerletzungen: typeof leg.ruhezeitVerletzungen === "number" ? leg.ruhezeitVerletzungen : null,
+    qualRisiko,
+    stufen,
+  };
+}
+
+export function Modellvergleich({ sitz, initialRangfolge = null }) {
+  const m = sitz && sitz.mandant;
+  const mId = m && m.id;
+  const z = zugangsdaten();
+  const istDemo = !!(sitz && sitz.demo === true) || !!(z && z.demo === true);
+  const istSicherung = !!(sitz && sitz.nurSicherung === true) || !!(z && z.nurSicherung === true);
+  const istSonder = !!(sitz && (sitz.intelligence === true || sitz.platzhalter === true))
+    || !!(z && (z.intelligence === true || z.platzhalter === true));
+  const serverRolle = (sitz && sitz.zugangRolle) || (z && z.rolle)
+    || (sitz && sitz.rolle === "betreiber" ? "betreiber" : null)
+    || (sitz && sitz.person && sitz.person.rolle) || null;
+  /* Exakter Abgleich mit server/funktionen/dienstmodell.mjs (VERGLEICH_ROLLEN / UEBERNAHME_ROLLEN / wirksameRolle). */
+  const personenRolle = sitz && sitz.person && sitz.person.rolle ? sitz.person.rolle : null;
+  const darfVergleichen = !!(sitz && !istDemo && !istSicherung && !istSonder
+    && ["leitung", "planer", "kunde", "betreiber"].includes(serverRolle)
+    && (serverRolle === "betreiber" || !personenRolle || ["leitung", "planer"].includes(personenRolle)));
+  const editierbar = !!(sitz && !istDemo && !istSicherung && !istSonder
+    && ["leitung", "kunde", "betreiber"].includes(serverRolle)
+    && (darf(sitz, "pattern.edit") || darf(sitz, "org.edit")));
+  const [vorschauId, setVorschauId] = useState(null);
+  const [serverVorschau, setServerVorschau] = useState(null);
+  const [checklisteOk, setChecklisteOk] = useState(false);
+  const [serverRangfolge, setServerRangfolge] = useState(Array.isArray(initialRangfolge) ? initialRangfolge : null);
+  const [ladeFehler, setLadeFehler] = useState("");
+  const [meldung, setMeldung] = useState("");
+  const abDatum = useMemo(() => naechsterTagIso(heuteTag()), []);
+
+  useEffect(() => {
+    if (Array.isArray(initialRangfolge)) return;
+    if (!mId || !darfVergleichen || typeof fetch !== "function") return;
+    let aktiv = true;
+    fetch("/api/dienstmodell/vergleichen", {
+      method: "POST",
+      credentials: "same-origin",
+      headers: sitzungsKopf(),
+      body: JSON.stringify({ mandantId: mId }),
+    })
+      .then((r) => (r.ok ? r.json() : null))
+      .then((d) => {
+        if (!aktiv) return;
+        if (d && d.ok === true && Array.isArray(d.rangfolge)) {
+          setServerRangfolge(d.rangfolge);
+          setLadeFehler("");
+        } else {
+          setLadeFehler("Serververgleich derzeit nicht verfügbar — keine Schätzwerte angezeigt.");
+        }
+      })
+      .catch(() => {
+        if (aktiv) setLadeFehler("Serververgleich derzeit nicht erreichbar — keine Schätzwerte angezeigt.");
+      });
+    return () => { aktiv = false; };
+  }, [mId, darfVergleichen, initialRangfolge]);
+
+  const modelle = useMemo(() => {
+    if (!m || !Array.isArray(serverRangfolge)) return [];
+    return serverRangfolge.slice(0, 6).map((k) => modellAusServerEintrag(k, m));
+  }, [m, serverRangfolge]);
+
+  if (!m) return null;
+  const gewaehlt = modelle.find((x) => x.id === vorschauId) || null;
+
+  const vorschauPruefen = async (id) => {
+    setVorschauId(id);
+    setServerVorschau(null);
+    setChecklisteOk(false);
+    setMeldung("");
+    if (typeof fetch !== "function") return;
+    try {
+      const r = await fetch("/api/dienstmodell/uebernehmen-vorschau", {
+        method: "POST",
+        credentials: "same-origin",
+        headers: sitzungsKopf(),
+        body: JSON.stringify({ mandantId: m.id, modellId: id, abDatum }),
+      });
+      const d = await r.json().catch(() => ({}));
+      if (r.ok && d.ok === true && d.vorschau) setServerVorschau(d.vorschau);
+      else setMeldung(d.fehler || d.code || "Vorschau derzeit nicht verfügbar.");
+    } catch {
+      setMeldung("Server derzeit nicht erreichbar.");
+    }
+  };
+
+  const uebernehmen = async () => {
+    if (!gewaehlt) return;
+    if (!checklisteOk) {
+      setMeldung("Bitte zuerst die rechtliche Checkliste bestätigen.");
+      return;
+    }
+    if (!serverVorschau || !serverVorschau.vorschauHash) {
+      setMeldung("Bitte zuerst die aktuelle Auswirkungsvorschau vom Server laden.");
+      return;
+    }
+    try {
+      const r = await fetch("/api/dienstmodell/uebernehmen", {
+        method: "POST",
+        credentials: "same-origin",
+        headers: sitzungsKopf(),
+        body: JSON.stringify({
+          mandantId: m.id,
+          modellId: gewaehlt.id,
+          abDatum,
+          checklisteBestaetigt: true,
+          vorschauHash: serverVorschau.vorschauHash,
+        }),
+      });
+      const d = await r.json().catch(() => ({}));
+      if (r.ok && d.ok === true) {
+        setMeldung(`${gewaehlt.name} ab ${abDatum} übernommen.`);
+      } else {
+        setMeldung(d.fehler || d.code || "Übernahme nicht möglich.");
+      }
+    } catch {
+      setMeldung("Server derzeit nicht erreichbar.");
+    }
+  };
+
+  return (
+    <section aria-label="Dienstmodelle vergleichen" style={{ display: "grid", gap: 14 }}>
+      <CrystalHinweisKompakt titel="Vergleichsbasis & reproduzierbarer Seed" detailsLabel="Hinweis">
+        Die Rangfolge bewertet Abdeckung, Wochenarbeitszeit, Rechtskonformität, Belastbarkeit und Qualifikationsträger-Risiko über den realen Bestand.
+        Fehlende Eingangsdaten werden ehrlich als „nicht bewertbar“ ausgewiesen. Eine Übernahme erfolgt erst nach bestätigter Auswirkungsvorschau.
+      </CrystalHinweisKompakt>
+
+      {!Array.isArray(serverRangfolge) && (
+        <p className="p0-hinweis" role="status">
+          {!darfVergleichen
+            ? "Der serverseitige Modellvergleich ist nur für Leitung, Planung und Betreiber außerhalb des Demo-Modus verfügbar."
+            : (ladeFehler || "Modellvergleich wird über den Server berechnet …")}
+        </p>
+      )}
+
+      <div className="p0-raster">
+        {modelle.map((item, idx) => (
+          <CrystalKarte key={item.id} className="p0-karte">
+            <div className="p0-kopf">
+              <div className="p0-titelgruppe">
+                <h3 className="p0-titel">{item.rang ?? idx + 1}. {item.name}</h3>
+                <p className="p0-unter">{item.erklaerung}</p>
+              </div>
+              <Pill tone={item.status === "empfohlen" ? "ok" : item.status === "nicht_ohne_ausnahme_zulaessig" ? "danger" : "warn"} size="sm">
+                <span aria-hidden="true">{item.status === "empfohlen" ? "● " : item.status === "nicht_ohne_ausnahme_zulaessig" ? "▲ " : "◆ "}</span>
+                {item.gesamtScore !== null ? `${item.gesamtScore} Pkt.` : item.statusLabel}
+              </Pill>
+            </div>
+
+            <div className="p0-kennzahlen">
+              <div className="p0-wert"><small>Abdeckung</small><b>{item.deckung !== null ? `${item.deckung} %` : "nicht bewertbar"}</b></div>
+              <div className="p0-wert"><small>Wochenstunden</small><b>{item.wochenstunden !== null ? `${n2(item.wochenstunden)} h` : "nicht bewertbar"}</b></div>
+              <div className="p0-wert"><small>Rechtskonformität</small><b>{item.rechtScore !== null ? `${item.rechtScore} %` : "nicht bewertbar"}</b></div>
+              <div className="p0-wert"><small>Quali-Risiko</small><b>{item.qualRisiko}</b></div>
+            </div>
+
+            {item.harteBlocker.length > 0 && (
+              <p className="p0-hinweis" role="alert">{item.harteBlocker.join(" · ")}</p>
+            )}
+
+            <div>
+              <p className="p0-hinweis" style={{ marginBottom: 6 }}>Belastbarkeit bei Ausfallquote</p>
+              <div className="p0-resilienz" role="list" aria-label={`Belastbarkeit ${item.name}`}>
+                {item.stufen.map((st) => (
+                  <div key={st.pct} className="p0-stufe" data-ton={st.ton} role="listitem">
+                    <small>{st.pct} %</small>
+                    <b>{st.label}</b>
+                  </div>
+                ))}
+              </div>
+            </div>
+
+            {editierbar && item.id !== "bestand" && (
+              <div className="p0-aktionen">
+                <Btn size="sm" kind={idx === 0 ? "primary" : "quiet"} onClick={() => vorschauPruefen(item.id)}>
+                  Auswirkung prüfen
+                </Btn>
+              </div>
+            )}
+          </CrystalKarte>
+        ))}
+      </div>
+
+      {gewaehlt && (
+        <CrystalAussparung
+          titel={`Auswirkungsvorschau: ${gewaehlt.name}`}
+          untertitel={`Benötigt ${gewaehlt.gruppen !== null ? gewaehlt.gruppen : "unbekannt"} Bereiche (aktuell ${gewaehlt.einheiten}) · ${gewaehlt.wochenstunden !== null ? `${n2(gewaehlt.wochenstunden)} h/Woche` : "Wochenstunden nicht bewertbar"}`}
+        >
+          <p className="p0-hinweis" style={{ marginBottom: 10 }}>
+            {gewaehlt.erklaerung} Veröffentlichte Tage bleiben bis zur nächsten Freigabe unverändert.
+            {serverVorschau && serverVorschau.vorschauHash ? ` (Vorschau-ID ${serverVorschau.vorschauHash}, ab ${serverVorschau.abDatum})` : ""}
+          </p>
+          <label className="p0-hinweis" style={{ display: "flex", gap: 8, alignItems: "center", marginBottom: 10 }}>
+            <input type="checkbox" checked={checklisteOk} onChange={(e) => setChecklisteOk(e.target.checked)} />
+            Rechtliche Voraussetzungen und Startdatum ({abDatum}) geprüft
+          </label>
+          <div className="p0-aktionen">
+            <Btn kind="primary" size="sm" disabled={!checklisteOk || !serverVorschau || !serverVorschau.vorschauHash} onClick={uebernehmen}>
+              Als Planungsgrundlage übernehmen
+            </Btn>
+            <Btn kind="quiet" size="sm" onClick={() => { setVorschauId(null); setServerVorschau(null); }}>Schließen</Btn>
+          </div>
+          {meldung && <p className="p0-hinweis" role="status" style={{ marginTop: 8 }}>{meldung}</p>}
+        </CrystalAussparung>
+      )}
+    </section>
+  );
+}

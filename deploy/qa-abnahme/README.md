@@ -6,27 +6,29 @@ Ausführliches Betriebs-Runbook: [RUNBOOK.md](RUNBOOK.md).
 > - **DNS fehlt noch:** Der DNS-A-Record für `qa.centric-dienstplanung.de` → `31.70.142.71` ist aktuell **noch nicht** angelegt. Vor Aktivierung in Caddy anlegen und mit `dig +short qa.centric-dienstplanung.de` prüfen.
 > - **`staging.centric-dienstplanung.de` NICHT überschreiben ohne ausdrückliche Betreiberfreigabe.**
 > - **Keine Produktionsberührung:** Weder `/opt/apps/centric-dienstplanung` noch Produktions-Secrets, SMTP, Push oder PSP verwenden.
+> - **Sicherungsfenster `01:30–04:00 CET`:** Keine Server-Deploys in diesem Zeitfenster.
 
-## Start-Checkliste
+## 7 zurücksetzbare Testbetriebe (Preisversion `2026-12-19`)
 
-1. **Verzeichnis & `.env` vorbereiten** (`/opt/apps/centric-qa/`):
-   - `cp env.qa.beispiel /opt/apps/centric-qa/.env && chmod 600 /opt/apps/centric-qa/.env`
-   - Alle `<...>`-Platzhalter durch eigene synthetische QA-Werte ersetzen (`IMAGE_DIGEST`, `QA_ERLAUBT`, `CENTRIC_ADMIN`, `CENTRIC_PFEFFER`).
-   - Sicherstellen, dass `CENTRIC_QA_MODUS=1` nur im isolierten QA-Container gesetzt ist (in `compose.yml` fest eingetragen; **niemals** in der Produktion).
-2. **Synthetischen QA-Bestand erzeugen** (`seed-qa.mjs`):
-   - `set -a && source /opt/apps/centric-qa/.env && set +a`
-   - `node werkzeug/qa-abnahme/seed-qa.mjs --ziel /opt/apps/centric-qa/data --zugaenge /opt/apps/centric-qa/qa-zugaenge.json --stichtag 2026-12-20`
-   - Beide QA-Mandanten nutzen opt-in `preisversion: "2026-12-19"` (`79 €` Basis / `379 €` Enterprise, `100`/`500` MA-Grenzen); `server/lib/preise.mjs` bleibt unverändert auf `AKTUELLE_PREISVERSION=2026-12-11`.
-3. **Container starten & Gesundheit prüfen**:
-   - `./qa-starten.sh` (prüft `.env`-Rechte `600`, vollständigen `sha256`-Digest, QA-Marke `.centric-qa-umgebung` und verweigert Produktions-URLs).
-   - `curl -fsS http://127.0.0.1:3099/gesund` liefert `200 {"status":"ok"}`.
-   - `caddy validate --config /etc/caddy/Caddyfile` (inkl. `X-Robots-Tag: noindex, nofollow, noarchive` und `QA_ERLAUBT`-Allowlist).
-4. **Vorab-Funktionsprobe (Rollen A / B / C)**:
-   - **Rolle A (`CENTRIC QA – Basisbetrieb`):** `79 €`, `1` Standort, `99` aktive MA, `2` Planer + `1` BL; `99→101 MA` Tarifwechsel-Vorschau zeigt Hochstufung auf `pro` (`ma_grenze`).
-   - **Rolle B (`CENTRIC QA – Enterprisebetrieb`):** `379 €`, `4` Standorte, `499` aktive MA, `6` Planer + `1` BL, `12/12` Branchenmodule aktiv; Ladezeit `< 6 s`; `499→501 MA` zeigt Großkunden-Hinweis (`istGrosskunde: true`).
-   - **Rolle C (`CENTRIC QA – Testbetreiber`):** TOTP-Einrichtung in `NODE_ENV=production` abschließen; strikt isoliert auf den Raum `qa-abnahme` (exakt diese `2` synthetischen Betriebe; kein Fremdraum im Datenverzeichnis).
-     - Hinweis: Im QA-Modus (`CENTRIC_QA_MODUS=1`) bindet `server/lib/qa-raum.mjs` raumgebundene Betreibersitzungen (`s.bestand`) fail-closed in `qa-testausgang.mjs`, `einrichtungszugriff.mjs`, `tarifwechsel.mjs`, `rabatte.mjs`, `zahlungsstatus.mjs` und `grosskunden.mjs` hart auf ihren eigenen Datenraum (`403`); ohne `CENTRIC_QA_MODUS=1` bleibt das reguläre Betreiberverhalten unverändert.
-   - **16-Schritte-Einrichtungszugriff & QA-Testausgang:** Alle Schritte inkl. Widerruf & Idempotenz (`409 BEREITS_UEBERNOMMEN`), 0 echte SMTP-/Push-/PSP-Aufrufe, 0 Geheimnis-Leaks.
-   - **Gegenprobe ohne `CENTRIC_QA_MODUS`:** Alle `/api/qa/testausgang*`-Endpunkte liefern strikt `404`.
-5. **Abschaltung nach Abnahmeende**:
-   - `./qa-abschalten.sh --loeschen`, Caddy-Route entfernen & neu laden, `qa-zugaenge.json` sicher löschen.
+| # | Mandanten-ID | Tarif / Preis (netto) | Umfang |
+|---:|---|---|---|
+| 1 | `qa-leer-2026` | `basis` (`79 €`) | 0 MA, vollständig leer (Setup/Import) |
+| 2 | `qa-sicherheit-99` | `basis` (`79 €`) | 99 aktive MA, Paket `sicherheit`, § 34a GewO |
+| 3 | `qa-pflege-199` | `pro` / Business (`199 €`) | 199 aktive MA, 2 Standorte (`100 + 99`), Paket `pflege`, Fachkraftquote ≥ 50 % |
+| 4 | `qa-klinik-499` | `enterprise` (`379 €`) | 499 aktive MA, 4 Standorte, Paket `klinik` inkl. `pflege` + 12/12 Branchenmodule |
+| 5 | `qa-industrie-1000` | Großkunde (`>= 501 MA`) | 1.000 aktive MA, 5 Werke, Paket `industrie`, 3-Schicht/Vollkonti |
+| 6 | `qa-referenz-75` | `basis` (`79 €`) | 5 Dienstgruppen × 14 MA = 70 + 5 Reserven = 75 aktive MA, 41 h/Woche, gültige §-34a-Nachweise (P0-A/B/C) |
+| 7 | `qa-referenz-75-negativ` | `basis` (`79 €`) | 5 Dienstgruppen × 14 MA = 70 + 5 Reserven = 75 aktive MA, fehlende/abgelaufene Nachweise (fail-closed) |
+
+## 10 getrennte temporäre Testidentitäten (`chmod 0600`, Laufzeit-`crypto.randomBytes`)
+
+1. Betreiber (strikt auf Raum `qa-abnahme` gebunden) · 2. Betriebsleitung (`qa-klinik-499`) · 3. Planer · 4. SUB-Planer · 5.–8. Mitarbeiter 1–4 · 9. Betriebsrat · 10. Benutzer zweites isoliertes Unternehmen (`qa-sicherheit-99`, Mandantentrennung).
+
+## Start-, Reset- und Abschaltbefehle
+
+1. **`.env` vorbereiten** (`/opt/apps/centric-qa/.env`, `chmod 600`, identischer Prod-`IMAGE_DIGEST` als `sha256`).
+2. **Synthetischen QA-Bestand erzeugen:**
+   `node werkzeug/qa-abnahme/seed-qa.mjs --ziel /opt/apps/centric-qa/data --zugaenge /opt/apps/centric-qa/qa-zugaenge.json --stichtag 2026-12-20`
+3. **Start & Gesundheit:** `./qa-starten.sh` (prüft `600`, `sha256`-Digest, `.centric-qa-umgebung`, verweigert Produktions-URLs).
+4. **Kontrollierter Reset:** `./qa-reset.sh --bestaetigt` (fail-closed gegen Produktions-/Stagingpfade; blockiert bei aktiver Sperrdatei `.qa-abnahme-laeuft`).
+5. **Abschaltung:** `./qa-abschalten.sh --loeschen`, Caddy-Route entfernen, `qa-zugaenge.json` sicher löschen.

@@ -106,11 +106,12 @@ const FADEN_CODES = new Set([C.rechenfehler, C.ungueltig, C.speicherUnwirksam]);
 /** Höchste Heap-Grenze eines Fadens in MB, die als wirksame Speichergrenze gilt (V8: Old Space + 1,5 × Young, dazu Spielraum). */
 export const speicherHoechstMb = (/** @type {{ speicherMb: number, jungMb: number }} */ g) => g.speicherMb + 1.5 * g.jungMb + 8;
 
-/** Erlaubte Optionen je Art (Werte nur boolean oder ganze Zahl; alles andere: ungültig). */
+/** Erlaubte Optionen je Art (Werte boolean, ganze Zahl oder für `gewichte` ein geprüftes Gewichtsobjekt; alles andere: ungültig). */
 export const RECHENARTEN = Object.freeze({
-  vorschlag: Object.freeze(["freigabe", "bericht", "berichtWunsch", "startwert", "zuege", "aufwand", "maxProPerson", "sollOrientiert", "vorgabenAufwand", "planbefundAufwand", "aggregate", "bloecke"]),
+  vorschlag: Object.freeze(["freigabe", "bericht", "berichtWunsch", "startwert", "zuege", "aufwand", "maxProPerson", "sollOrientiert", "vorgabenAufwand", "planbefundAufwand", "aggregate", "bloecke", "knopf", "teilplan", "alternativen", "gewichte"]),
   verbessern: Object.freeze(["startwert", "aufwand", "planbefundAufwand", "vorgabenAufwand"]),
 });
+const GEWICHT_KEYS = Object.freeze(["besetzung", "sollTreue", "fairness", "wunsch", "stabilitaet", "mehrarbeitScheu"]);
 
 /** Schalter, die die Engine-Importkette des Fadens liest und die der Faden je Auftrag erhält — sonst nichts (keine Geheimnisse; Drift-Prüfung). */
 export const UMGEBUNG_ERLAUBT = Object.freeze(["CENTRIC_KETTE_AUS", "CENTRIC_DATENSCHUTZLAUF", "CENTRIC_NOTRUF_JE_STUNDE"]);
@@ -232,6 +233,18 @@ function optionenPruefen(art, roh, arten) {
   const o = {};
   for (const [k, v] of Object.entries(roh)) {
     if (!erlaubt.includes(k)) return null;
+    if (k === "gewichte") {
+      if (!istObjekt(v)) return null;
+      /** @type {Record<string, number>} */
+      const gw = {};
+      for (const [gk, gv] of Object.entries(v)) {
+        if (!GEWICHT_KEYS.includes(gk)) return null;
+        if (!Number.isSafeInteger(gv) || gv < (gk === "besetzung" ? 1 : 0) || gv > 100) return null;
+        gw[gk] = gv;
+      }
+      o[k] = gw;
+      continue;
+    }
     if (typeof v !== "boolean" && !Number.isSafeInteger(v)) return null;
     o[k] = v;
   }
@@ -307,12 +320,14 @@ export function rechenpoolErzeugen(einst = {}) {
     return best;
   }
 
-  /** Nächster wartender Auftrag: Raum mit der ältesten letzten Bedienung, darin Betrieb mit der ältesten letzten Bedienung, dann Ankunft. */
+  /** Nächster wartender Auftrag: interaktive vor autonomen Hintergrund-Aufträgen, dann Raum/Betrieb mit ältester Bedienung, dann Ankunft. */
   function naechsterIndex(liste, nrRaum, nr) {
     if (!liste.length) return -1;
-    const raum = liste[aeltester(liste, (a) => a.raumKey, nrRaum)].raumKey;
-    const imRaum = [];
-    for (let i = 0; i < liste.length; i++) if (liste[i].raumKey === raum) imRaum.push(i);
+    const hatInteraktiv = liste.some((a) => a.prioritaet !== "auto");
+    const berechtigt = [];
+    for (let i = 0; i < liste.length; i++) if (!hatInteraktiv || liste[i].prioritaet !== "auto") berechtigt.push(i);
+    const raum = liste[berechtigt[aeltester(berechtigt.map((i) => liste[i]), (a) => a.raumKey, nrRaum)]].raumKey;
+    const imRaum = berechtigt.filter((i) => liste[i].raumKey === raum);
     return imRaum[aeltester(imRaum.map((i) => liste[i]), (a) => a.mandantKey, nr)];
   }
 
@@ -456,7 +471,7 @@ export function rechenpoolErzeugen(einst = {}) {
     /**
      * Auftrag einreihen. Rechte prüft der Aufrufer vorher. Der Bestand wird sofort kopiert (spätere Änderungen wirken nicht).
      * @param {{ art: string, besitz: { raum: string, mandantId: string, wer: string }, bestand: any, ym: string, heute: string, optionen?: Record<string, any>,
-     *   wirkung?: any }} e  wirkung: W71, Planwirkung als Daten (planwirkungForm); fehlt sie: AUS
+     *   wirkung?: any, prioritaet?: string }} e  wirkung: W71, Planwirkung als Daten (planwirkungForm); fehlt sie: AUS
      * @returns {{ ok: true, auftragId: string, basis: string, wiederverwendet: null | "laufend" | "fertig" } | { ok: false, code: string, grund?: string }}
      */
     einreihen(e) {
@@ -493,8 +508,9 @@ export function rechenpoolErzeugen(einst = {}) {
           : akt.filter((a) => a.besitzKey === bk).length >= G.jeBesitzer ? "besitzer"
             : bestandByte === Infinity || warteByte() + bestandByte > G.warteschlangeMb * 1048576 ? "speicher" : null;
       if (grund) { zaehler.abgelehnt++; if (grund === "speicher") zaehler.abgelehntSpeicher++; return { ok: false, code: C.ausgelastet, grund }; }
+      const prioritaet = e.prioritaet === "auto" ? "auto" : "interaktiv";
       const a = {
-        id: `pa-${randomBytes(16).toString("hex")}`, art: e.art, besitzKey: bk, mandantKey: mk, raumKey: rk, schluessel, ym: e.ym, heute: e.heute, optionen, umgebung: u, wirkung,
+        id: `pa-${randomBytes(16).toString("hex")}`, art: e.art, besitzKey: bk, mandantKey: mk, raumKey: rk, schluessel, ym: e.ym, heute: e.heute, optionen, umgebung: u, wirkung, prioritaet,
         basis, bestand: kopie, bestandByte, zustand: ZUSTAENDE.wartet, code: null, ergebnis: null, groesse: 0, fortschritt: null, startNr: null, endeMs: null, zeitgeber: null,
         /** @type {((x: any) => void)[]} */ wartende: [],
       };

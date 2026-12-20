@@ -13,7 +13,7 @@
    src/regelregister.js, nur im Client; WP-I12 Frage 6). Der Client setzt ihn
    beim Laden von fachlogik.js; ohne Haken (Server) gilt null.
    ========================================================================== */
-import { addDays, montag, toMin, dow, dauer, pad, stundengrenzeHinweis } from "../regelwerk.mjs";
+import { addDays, montag, toMin, dow, dauer, pad, stundengrenzeHinweis, maxFolgeLage, maxNachtFolgeLage } from "../regelwerk.mjs";
 import { ohneZeiten } from "../schutzpruefung.mjs";
 import { einteilungsBefunde, RUHE_GETEILT as RUHE_GETEILT_F, RUHE_GETEILT_BETRIEB, einheitAm, einheitDienst, imDienst, nachtAnteil, nachtschwelle, schichtmodellWirkungAm, schichtmodellLageTeilrolle,
   schichtmodellLageAm, schichtfolgeAm, landFuerEinheit } from "../fachpruefung.mjs";
@@ -25,6 +25,8 @@ import { vorgabenBefunde, neuesVorgabenBudget, vorgabenUeberGrenze } from "../vo
 import { sperrtBefund as sperrtArt } from "../bestaetigungen.mjs";
 import { memo, besetzung, personTag, abwesenheitAm, abwArt, kontoPrognose, istStunden, nachweisStand, qualGueltig } from "./plan.mjs";
 import { heute } from "./zeit.mjs";
+import { modulQualScore } from "../modul-qualscore.mjs";
+import { bereitschaftIndex, bereitschaftWochenBefunde, bereitschaftRuheBefunde } from "../modul-bereitschaftsdienst.mjs";
 import { n1, DOW } from "./textformat.mjs";
 import { anheftungenLesen, anheftungSperrt } from "./anheften.mjs";
 
@@ -148,6 +150,7 @@ export function hindernisBefunde(m, p, d, da, opt) {
       const l = ((besetzung(m, t) || {})[daId] || { personen: [] }).personen;
       return l.some((y) => y.id === p.id) ? l : [...l, p];
     },
+    verbindlich: !!(opt && opt.verbindlich),
     /* W94: Nachträge nach Art. 16 als Wert vom Rand (Schalter CENTRIC_BERICHTIGUNG_NACHTRAG dort gelesen); ohne: gespeicherter Wert. */
     ...(opt && typeof opt.nachtraege === "function" ? { nachtraege: opt.nachtraege } : {}) },
   });
@@ -175,19 +178,51 @@ export function hindernisBefunde(m, p, d, da, opt) {
     fachPush(b);
     Object.assign(g[g.length - 1], { tag: b.tag, entspricht: b.entspricht });
   }
-  /* Branchenmodule (WP-19): Hinweise mit eigener Regelkennung aus dem Register. */
+  /* Branchenmodule (WP-19): Hinweise mit eigener Regelkennung aus dem Register; bei verbindlich=true/Modul-Schalter als „achtung“ (blockiert Vorschlag). */
   for (const b of bis(["branche"])) push(b.stufe, b.text, b.quelle, b.art, b.regel, /** @type {any} */ (b).regelId || null);
+  /* Bereitschaftsdienst (W11/P0-C): Wochenhöchstzeit & Ruhezeit nach Inanspruchnahme blockieren ungültige Vorschläge direkt. */
+  if (m && m.bereitschaft && typeof m.bereitschaft === "object") {
+    const bdIdx = bereitschaftIndex(m);
+    const pid = String(p.id);
+    if (bdIdx.nachPerson.has(pid)) {
+      const daById = new Map((m.dienstarten || []).filter(Boolean).map((x) => [x.id, x]));
+      const regTag = (_pid, tag) => {
+        const sid = tag === d ? da.id : personTag(m, p, tag).dienstId;
+        if (!sid) return 0;
+        const xx = daById.get(sid);
+        if (!xx || xx.form === "ruf" || !xx.start || !xx.ende) return 0;
+        return Math.max(0, Math.round(dauer(xx) * 60));
+      };
+      const regWoche = (_pid, mo) => { let s = 0; for (let k = 0; k < 7; k++) s += regTag(_pid, addDays(mo, k)); return s; };
+      for (const w of bereitschaftWochenBefunde(m, { personId: pid, von: d, bis: d, regulaerMinuten: regWoche, regulaerTagMinuten: regTag, index: bdIdx })) {
+        if (w.zustand === "verletzt" && w.befund) {
+          push("achtung", w.befund.text, w.befund.quelle || "Bereitschaftsdienst", "branche", "bereitschaftWoche", w.befund.regelId || "BEREITSCHAFT-WOCHE-01");
+        }
+      }
+      if (typeof da.start === "string") {
+        for (const r of bereitschaftRuheBefunde(m, { personId: pid, von: d, bis: d, dienstStart: (tag) => (tag === d ? da.start : null), index: bdIdx })) {
+          push("achtung", r.text || `Ruhezeit nach Bereitschafts-Inanspruchnahme am ${r.tag} unterschritten`, "Bereitschaftsdienst", "branche", "bereitschaftRuhe", "BEREITSCHAFT-RUHE-01");
+        }
+      }
+    }
+  }
   /* Interne Vorgaben des Betriebs (WP-I5): Muss = Achtung mit Bestätigung, Soll = Hinweis, sperrt nie; Budget je Anfrage. */
   for (const b of vorgabenBefunde(m, p, d, da, { dienstAm: (x, t) => personTag(m, x, t).dienstId || null, einheitAm, abwesendAm: (x, t) => { const ab = abwesenheitAm(m, x.id, t); return ab ? ab.art : null; }, budget: opt && opt.vorgabenBudget, automatisch: !!(opt && opt.vorgabenAutomatisch) }))
     push(b.stufe, b.text, b.quelle, b.art, b.regel, b.regelId);
-  // Dienste in Folge (Einstellung des Betriebs; nur die Oberfläche)
-  let lauf = 0;
-  for (let i = 1; i <= m.einstellungen.maxFolge + 1; i++) {
-    if (personTag(m, p, addDays(d, -i)).dienstId) lauf++; else break;
+  // Dienste in Folge (Einstellung des Betriebs; fail-closed: ohne gültige Grenze nicht bewertbar)
+  const mfLage = maxFolgeLage(m && m.einstellungen ? m.einstellungen.maxFolge : undefined);
+  if (!mfLage.gueltig) {
+    push("achtung", mfLage.hinweis, "Einstellung Dienste in Folge (nicht bewertbar)", "regel", "folge");
+  } else {
+    const maxFolge = /** @type {number} */ (mfLage.wert);
+    let lauf = 0;
+    for (let i = 1; i <= maxFolge + 1; i++) {
+      if (personTag(m, p, addDays(d, -i)).dienstId) lauf++; else break;
+    }
+    if (lauf >= maxFolge)
+      push("achtung", `${lauf} Dienste in Folge davor`, `höchstens ${maxFolge} Dienste in Folge (Einstellung des Betriebs)`,
+        "regel", "folge");
   }
-  if (lauf >= m.einstellungen.maxFolge)
-    push("achtung", `${lauf} Dienste in Folge davor`, `höchstens ${m.einstellungen.maxFolge} Dienste in Folge (Einstellung des Betriebs)`,
-      "regel", "folge");
   return g;
 }
 
@@ -226,7 +261,9 @@ export function verdraengt(bestand, stand, d, eigene, liste) {
  * @returns {null | "aufwand" | { tag: string, regel: string, text: string }}
  */
 export function folgeVorwaerts(vorher, p, d, da, leisten, stand) {
-  const max = Number(vorher.einstellungen && vorher.einstellungen.maxFolge);
+  const mfLage = maxFolgeLage(vorher && vorher.einstellungen ? vorher.einstellungen.maxFolge : undefined);
+  if (!mfLage.gueltig) return { tag: d, regel: "folge", text: mfLage.hinweis };   // fail-closed
+  const max = /** @type {number} */ (mfLage.wert);
   const tage = [];
   for (let j = 1; j - 1 < max; j++) {
     const t = addDays(d, j);
@@ -285,7 +322,8 @@ const ersatzAufwandAnsicht = (m, f, l) => {
  * Monatsansichten zu je zwei Ständen mit der größten Zahl an Feiertagen in einem Fenster von 143 Tagen (Jahre jahr − 1 … jahr + 1).
  */
 export function planbefundAufwandHoechst(m, jahr) {
-  const max = m && m.einstellungen ? m.einstellungen.maxNachtFolge : 0;
+  const maxLage = maxNachtFolgeLage(m && m.einstellungen ? m.einstellungen.maxNachtFolge : undefined);
+  const max = maxLage.gueltig ? /** @type {number} */ (maxLage.wert) : 0;
   const n = 31 + 2 * ERSATZ_RAND;
   const tage = [];
   for (let y = jahr - 1; y <= jahr + 1; y++) for (const l of laenderDes(m)) tage.push(...Object.keys(feiertage(y, l)));
@@ -293,7 +331,7 @@ export function planbefundAufwandHoechst(m, jahr) {
   let h = 0;
   for (let i = 0; i < fei.length; i++) { const bis = addDays(fei[i], n - 1); let k = i; while (k < fei.length && fei[k] <= bis) k++; h = Math.max(h, k - i); }
   const ansicht = n + (Math.ceil(n / 7) + 1) * 2 * ERSATZ_WEITE_SONNTAG + h * 2 * ERSATZ_WEITE_FEIERTAG;
-  return 2 * ((Number.isInteger(max) && max >= 1 ? max : 0) + 1) + 2 * 366 + 2 * ERSATZ_WEITE_FEIERTAG + 9 * 2 * ansicht;
+  return 2 * (max + 1) + 2 * 366 + 2 * ERSATZ_WEITE_FEIERTAG + 9 * 2 * ansicht;
 }
 
 /**
@@ -309,8 +347,8 @@ export function planbefundAufwandHoechst(m, jahr) {
  * @param {any} m @param {string} ym Monat JJJJ-MM @returns {{ jeEinteilung: number, jePerson: number }}
  */
 export function planbefundAufwandMonat(m, ym) {
-  const max = m && m.einstellungen ? m.einstellungen.maxNachtFolge : 0;
-  const nacht = 2 * ((Number.isInteger(max) && max >= 1 ? max : 0) + 1);
+  const maxLage = maxNachtFolgeLage(m && m.einstellungen ? m.einstellungen.maxNachtFolge : undefined);
+  const nacht = 2 * ((maxLage.gueltig ? /** @type {number} */ (maxLage.wert) : 0) + 1);
   const jahr = ym.slice(0, 4);
   const kosten = new Map();
   let groesste = 0;
@@ -362,20 +400,37 @@ export function planbefundAufwandMonat(m, ym) {
  * @returns {null | "aufwand" | { tag: string, regel: string, text: string }}
  */
 export function planbefundeNeu(vorher, p, d, da, leisten, stand, merk) {
-  const neu = stand || { ...vorher, abweichungen: { ...vorher.abweichungen, [`${p.id}|${d}`]: da.id } };
-  const nachtAm = (st, t) => { const id = personTag(st, p, t).dienstId; return istNachtdienst(st, id ? st.dienstarten.find((y) => y.id === id) : null); };
+  const daById = memo(vorher, "pfDaById", () => new Map((Array.isArray(vorher.dienstarten) ? vorher.dienstarten : []).map((y) => [y.id, y])));
+  const hatPosten = memo(vorher, "pfHatPosten", () => Array.isArray(vorher.dienstarten) && vorher.dienstarten.some((y) => y && y.posten));
+  /* Ohne Posten und ohne explizites `stand` muss `vorher.abweichungen` NIEMALS kopiert werden:
+     sonntagsfreiBefund und ersatzruheBefunde lesen ausschließlich die übergebene Prädikatfunktion `aN`. */
+  const ohneKopie = !stand && !hatPosten;
+  const neu = ohneKopie ? vorher : (stand || { ...vorher, abweichungen: { ...vorher.abweichungen, [`${p.id}|${d}`]: da.id } });
+  const nachtAm = (st, t) => { const id = personTag(st, p, t).dienstId; return istNachtdienst(st, id ? daById.get(id) || null : null); };
+  const nachtAmVorher = (t) => nachtAm(vorher, t);
   const mNeu = merk && merk.neu ? merk.neu : null;
   /* Alle Tage außer d aus dem Stand davor (dessen Zwischenspeicher, z. B. die Postenbesetzung, gilt; sonst rechnete jeder Kandidat sie
      für jeden Tag neu). */
-  const aV = merk && merk.arbeitVorher ? merk.arbeitVorher : sonntagsArbeit(vorher, p), aNd = sonntagsArbeit(neu, p)(d);
+  const aV = merk && merk.arbeitVorher ? merk.arbeitVorher : sonntagsArbeit(vorher, p);
+  let aNd, nachtNeu;
+  if (ohneKopie) {
+    const tV = personTag(vorher, p, d);
+    const aktivD = tV.quelle !== "extern" && tV.quelle !== "entwurf" && !tV.abwesenheit;
+    aNd = aktivD && !!da && da.form !== "ruf";
+    nachtNeu = aktivD && istNachtdienst(vorher, da) && !nachtAmVorher(d);
+  } else {
+    const idNeu = personTag(neu, p, d).dienstId;
+    aNd = sonntagsArbeit(neu, p)(d);
+    nachtNeu = istNachtdienst(neu, idNeu ? daById.get(idNeu) || null : null) && !nachtAmVorher(d);
+  }
   const aN = (t) => (t === d ? aNd : aV(t));
-  const nachtNeu = nachtAm(neu, d) && !nachtAm(vorher, d);
   const arbeitNeu = aNd && !aV(d);
   const sonntag = arbeitNeu && dow(d) === 6;
-  /* Nicht bewertbar: nie bestanden. */
-  const max = vorher.einstellungen ? vorher.einstellungen.maxNachtFolge : undefined;
-  if (nachtNeu && !(Number.isInteger(max) && max >= 1))
+  /* Nicht bewertbar: nie bestanden (inkl. Obergrenze gegen DoS/Infinity). */
+  const maxLage = maxNachtFolgeLage(vorher && vorher.einstellungen ? vorher.einstellungen.maxNachtFolge : undefined);
+  if (nachtNeu && !maxLage.gueltig)
     return { tag: d, regel: "nachtfolge", text: "Grenze für Nachtdienste in Folge ungültig oder leer (nicht bewertbar)" };
+  const max = /** @type {number} */ (maxLage.wert);
   if (arbeitNeu && !LAENDER_KENNUNG.has(landFuerEinheit(vorher, einheitAm(p, d))))
     return { tag: d, regel: "ersatzruhe", text: "Bundesland unbekannt: Feiertage und Ersatzruhetage nicht bewertbar" };
   const jahr = d.slice(0, 4);
@@ -388,7 +443,7 @@ export function planbefundeNeu(vorher, p, d, da, leisten, stand, merk) {
     let lauf = 1, voll = false;
     for (const s of [-1, 1]) {
       let i = 1;
-      for (; i <= max + 1 && nachtAm(vorher, addDays(d, s * i)); i++) lauf++;
+      for (; i <= max + 1 && nachtAmVorher(addDays(d, s * i)); i++) lauf++;
       if (i > max + 1) voll = true;
     }
     if (lauf > max)
@@ -478,7 +533,9 @@ export function ersatzZaehlen(m, d, dienstId, opt) {
   const abwByPerson = idx ? idx.abwByPerson : null;
   const absByPerson = idx ? idx.absByPerson : null;
   const hatWirkung = schichtmodellWirkungAm(d, m);
-  const maxFolge = m.einstellungen.maxFolge;
+  const mfLage = maxFolgeLage(m && m.einstellungen ? m.einstellungen.maxFolge : undefined);
+  if (!mfLage.gueltig) return 0; // fail-closed: ohne gültige Folgengrenze keine zulässigen Ersatzpersonen
+  const maxFolge = /** @type {number} */ (mfLage.wert);
   const personenListe = m.personen;
   const vorTage = new Array(maxFolge + 1);
   for (let k = 0; k <= maxFolge; k += 1) vorTage[k] = addDays(d, -(k + 1));
@@ -607,6 +664,7 @@ export function ersatzVorschlaege(m, d, dienstId, ctx, opt) {
   const vorgabenBudget = (opt && opt.vorgabenBudget) || (ctx && ctx.vorgabenBudget) || neuesVorgabenBudget();
   const vorgabenAutomatisch = !!((opt && opt.vorgabenAutomatisch) || (ctx && ctx.vorgabenAutomatisch));
   const nachtraege = (opt && opt.nachtraege) || (ctx && ctx.nachtraege) || undefined;   // W94: wie hindernisBefunde
+  if (!m || !Array.isArray(m.dienstarten)) return [];
   const da = m.dienstarten.find((x) => x.id === dienstId);
   if (!da) return [];
   const ym = d.slice(0, 7);
@@ -650,9 +708,7 @@ export function ersatzVorschlaege(m, d, dienstId, ctx, opt) {
   }
 
   /* Einmal prüfen (WP-11): was ab „Achtung" wiegt, hindert; Hinweise (nicht bewertbar) stehen bei den Gründen.
-     Geprüft wird in stabiler Reihenfolge der Personenkennung, nicht der Eingabe: Ist das gemeinsame Budget (WP-I5) aufgebraucht,
-     trifft es immer dieselben Personen. */
-  const eingabe = new Map(m.personen.map((x, i) => [x, i]));   // gleichstarke Ergebnisse behalten die Reihenfolge der Eingabe
+     Geprüft und bei Gleichstand gereiht in stabiler Reihenfolge der Personenkennung (kein Array-Order-Bias, § 6.3). */
   /* Anheften (WP-I7 Teil 6): an einem angehefteten Tag (auch „frei“) schlägt die Suche die Person nicht vor — die Automatik (planeMonat,
      Planer) setzt dort nichts; unlesbare Karte: niemand (fail closed, anheften.mjs). Eine manuelle Änderung hebt die Anheftung auf (Server). */
   const anh = anheftungenLesen(m);
@@ -675,7 +731,7 @@ export function ersatzVorschlaege(m, d, dienstId, ctx, opt) {
     let punkte = 0;
     // Abgelaufene Nachweise senken die Eignung deutlich
     let abgelaufenCount = 0;
-    const pQuals = p.qualifikationen;
+    const pQuals = Array.isArray(p.qualifikationen) ? p.qualifikationen : [];
     for (let qi = 0; qi < pQuals.length; qi += 1) {
       if (nachweisStand(m, p, pQuals[qi]).stand === "abgelaufen") abgelaufenCount++;
     }
@@ -683,8 +739,11 @@ export function ersatzVorschlaege(m, d, dienstId, ctx, opt) {
       gruende.push(`${abgelaufenCount} Nachweis abgelaufen`); }
     if (passendeQuals.length) { punkte += 45 * passendeQuals.length;
       gruende.push(`bringt ${passendeQuals.map((q) => (qualById.get(q) || {}).kurz).join(", ")}`); }
+    /* W11/P0-C: Additives Ranking aus Branchenmodul-Qualifikationen (Pflege, Maschine, Posten, Funktionsbereich). */
+    const modQual = modulQualScore(m, p, d, da, { qualGueltig, heute: heute() });
+    if (modQual.punkte) { punkte += modQual.punkte; for (const mg of modQual.gruende) gruende.push(mg); }
     /* Ohne Ist-Daten (Rollenschutz) gibt es kein Konto — dann keine Aussage dazu. */
-    const relKto = kto === null ? null : kto - median;
+    const relKto = typeof kto === "number" && Number.isFinite(kto) && Number.isFinite(median) ? kto - median : null;
     if (relKto === null) gruende.push("Stundenkonto nicht verfügbar");
     else if (relKto < -3) { punkte += Math.min(30, -relKto * 2); gruende.push(`${n1(Math.abs(relKto))} h unter dem Mittel`); }
     else if (relKto > 3) { punkte -= Math.min(28, relKto * 2); gruende.push(`${n1(relKto)} h über dem Mittel`); }
@@ -722,8 +781,28 @@ export function ersatzVorschlaege(m, d, dienstId, ctx, opt) {
     if (grenze) gruende.push(`Hinweis: ${grenze.text}`);
     out.push({ person: p, punkte: Math.round(punkte), gruende, hindernisse: g, moeglich: g.length === 0, ...(ruheGeteilt ? { ruheGeteilt: true } : {}) });
   }
-  out.sort((a, b2) => (a.moeglich !== b2.moeglich) ? (a.moeglich ? -1 : 1) : (b2.punkte - a.punkte) || (eingabe.get(a.person) - eingabe.get(b2.person)));
+  out.sort((a, b2) => (a.moeglich !== b2.moeglich) ? (a.moeglich ? -1 : 1)
+    : (b2.punkte - a.punkte) || (String(a.person.id) < String(b2.person.id) ? -1 : String(a.person.id) > String(b2.person.id) ? 1 : 0));
   return out;
+}
+
+/**
+ * Nicht-Domino-Folgeprüfung (P0-C § 6.2 & F3): liefert die Regelkennung, wenn die Übernahme von `da` am Tag `d`
+ * an späteren Tagen der Person oder in der Bilanz (Dienste in Folge, Nachtfolge, freie Sonntage, Ersatzruhe § 11 ArbZG)
+ * einen neuen Befund auslöst; sonst null. `stand`: der gedachte Stand OHNE die Übernahme. Fehler gelten fail-closed als Hindernis.
+ * @param {any} stand @param {any} p @param {string} d @param {any} da
+ * @returns {string | null}
+ */
+export function folgeHinderung(stand, p, d, da) {
+  if (!stand || typeof stand !== "object") return "nichtPruefbar";
+  try {
+    const f = folgeVorwaerts(stand, p, d, da, () => true);
+    if (f === "aufwand") return "nichtPruefbar";
+    if (f) return f.regel === "unbekannt" || /nicht bewertbar/.test(String(f.text || "")) ? "nichtPruefbar" : "folge";
+    /** @type {any} */
+    const z = planbefundeNeu(stand, p, d, da, () => true);
+    return z ? String(z.regel || "nichtPruefbar") : null;
+  } catch { return "nichtPruefbar"; }
 }
 
 /**

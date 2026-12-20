@@ -31,6 +31,8 @@ import { uebergangLauf } from "./server/lib/b3-uebergang.mjs";
 import { mitSendefristSenden } from "./server/lib/sendefrist.mjs";
 import { altfehlerLauf } from "./server/lib/altfehler-hinweis.mjs";
 import { verfallLauf } from "./server/lib/lohnfreigabe-verfall.mjs";
+import { AUSFALLKETTE_AN } from "./server/lib/ausfallkette.mjs";
+import { ausfallNachfassen } from "./server/lib/ausfallkette-takt.mjs";
 import { createServer } from "node:http";
 import { createReadStream } from "node:fs";
 import { readdir, stat } from "node:fs/promises";
@@ -51,6 +53,7 @@ import { eingangFristLauf } from "./server/lib/kontakt-eingang.mjs";
 import { zustand, oeffentlich, detailErlaubt, detailInhalt, ueberwachungStarten } from "./server/lib/gesund.mjs";
 import { nachfassen, zustellungAufraeumen } from "./server/lib/versand.mjs";
 import { stapelLauf } from "./server/lib/einladung-stapel.mjs";
+import { planerAutoSchedulerStarten, planerAutoSchedulerStoppen } from "./server/lib/planer-auto.mjs";
 import { einladungStapelAn } from "./server/lib/schalter.mjs";
 import { pushBetriebBeobachten } from "./server/lib/push-betrieb.mjs";
 import { ereignis } from "./server/lib/gesund-zaehler.mjs";
@@ -1046,12 +1049,41 @@ if ((process.env.CENTRIC_ZUSTELL_TAKT || "an").trim().toLowerCase() !== "aus") {
   setInterval(stapelTakt, 10_000).unref();
 }
 
+/* ---------------------------------------------------------------------------
+   Autonome Dienstplanung (lib/planer-auto.mjs, P0-A): restart-fester
+   Hintergrund-Scheduler ohne offenen Browser. Pro Betrieb bleibt
+   `planerModus === "automatisch"` striktes Opt-in (Standard: `"knopfdruck"`).
+   --------------------------------------------------------------------------- */
+planerAutoSchedulerStarten(getStore({ name: "centric", consistency: "strong" }));
+
+/* ---------------------------------------------------------------------------
+   Ausfallkette-Takt (P0-C, lib/ausfallkette-takt.mjs): Holt fällige persistente
+   `ausfallwarte:*` ab und setzt nach einem Neustart exakt dort fort (keine
+   RAM-Timer für Fachfristen). Dunkel, solange AUSFALLKETTE_AN === false ist.
+   --------------------------------------------------------------------------- */
+{
+  let ausfallLaeuft = false;
+  const ausfallTakt = async () => {
+    if (ausfallLaeuft || /** @type {boolean} */ (AUSFALLKETTE_AN) !== true) return;
+    ausfallLaeuft = true;
+    try { await ausfallNachfassen(getStore({ name: "centric", consistency: "strong" }), { bis: Date.now() + 25_000, opt: { versandAktiv: true } }); }
+    catch (e) { console.error("Ausfallkette-Takt fehlgeschlagen:", e && e.message ? e.message : e); }
+    finally { ausfallLaeuft = false; }
+  };
+  const ausfallTaktMs = process.env.CENTRIC_QA_MODUS === "1"
+    ? Math.max(200, Math.min(30_000, Number(process.env.AUSFALLKETTE_TAKT_MS) || 500))
+    : 30_000;
+  if (process.env.CENTRIC_QA_MODUS === "1") setTimeout(ausfallTakt, ausfallTaktMs).unref();
+  setInterval(ausfallTakt, ausfallTaktMs).unref();
+}
+
 /* Sauber aufhören: keine neuen Verbindungen, laufende zu Ende, dann Schluss.
    Docker schickt SIGTERM und wartet zehn Sekunden — wir sind früher fertig. */
 let beendet = false;
 function beenden(signal) {
   if (beendet) return;
   beendet = true;
+  planerAutoSchedulerStoppen();
   console.log(`${signal}: Server wird beendet`);
   /* Wiederherstellungsschutz: Bindung noch einmal erneuern, damit eine Kopie aus diesem Lauf nach dem Zurückspielen
      erkannt wird. Bei SIGKILL oder Absturz fehlt dieser Schritt; dann bleibt der Minutentakt. */

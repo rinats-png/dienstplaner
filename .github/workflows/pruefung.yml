@@ -458,6 +458,10 @@ jobs:
         run: npm run pruefung:vollausgabe
       - name: Inventar der Sitzungszugriffe
         run: npm run pruefung:sitzungsinventar
+      - name: P0-A/B Automatisierung & 12 Branchenmodule
+        run: npm run pruefung:p0-automatisierung
+      - name: P0-C Ausfallkette & Härtung
+        run: npm run pruefung:p0-ausfallkette
       - name: P0-ABRECHNUNG-01/-02 Parität
         run: npm run pruefung:p0-abrechnung-paritaet
   vitest-7:

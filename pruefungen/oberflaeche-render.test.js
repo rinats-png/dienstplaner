@@ -272,8 +272,8 @@ describe("P1 — Altbestand ohne qualifikationen", () => {
     }
     return m;
   };
-  it("Gegenprobe ohne Angleichen: die Startseite stürzt ab (der bisherige Fehler)", () => {
-    expect(() => prio(kaputt(), "leitung", { angleichen: false })).toThrow();
+  it("Gegenprobe ohne Angleichen: die Beschäftigtenansicht stürzt weiter ab; die Startseite ist seit W11 (Array.isArray) zusätzlich geschützt", () => {
+    expect(() => prio(kaputt(), "leitung", { angleichen: false })).not.toThrow();
     expect(() => mHeuteRoh(kaputt())).toThrow();
   });
   it("Mit dem Angleichen beim Lesen: Startseiten aller Rollen und die Beschäftigtenansicht rendern", () => {

@@ -32,6 +32,7 @@ import { eigenerMandant } from "./rechte.mjs";
 import { planerLageAnmelden } from "./gesund.mjs";
 import { schichtmodellWirkungWirksam } from "./schalter.mjs";
 import { wirkungsbeginnServer, wirkungsRaum } from "./schichtmodell-sperre.mjs";
+import { BETRIEBSMITTEL_OHNE, ANLAGE_GRUNDLAGE_KENNUNG, betriebsmittelFuerPlaner } from "./planer-modulfelder.mjs";
 
 /** Standardwerte im Betrieb (vorläufig, FREIGABE OFFEN). Sie passen mit zwei Fäden in das Containerlimit 2048m (SPEICHER_BUDGET, Betreiberentscheidung 2026-11-30).
     Laufzeit: gemessen 31,5 s (Median, Maximum 35,4 s) bei 160 Personen und 28–40 s ab 250 Personen, wenn das Aufwandsbudget endet
@@ -185,10 +186,7 @@ function erfassungFuerFaden(e) {
 /** Schlüssel je Betriebsmittel, die nicht an den Faden gehen: `personId` (wer Schlüssel/Fahrzeug/Gerät trägt — die Sicht zeigt das nur
     der eigenen Person bzw. dem Bereich, sicht.mjs betriebsmittelEigen) und `kennung` (Schlüssel-/Kennzeichen-/Seriennummer). Kein Rechenweg
     liest sie (tiefe Proxy-Aufzeichnung mit wirksamer Geräteeinweisung: gelesen werden `id`, `name`; Abschnitt 7 der Projektionsprüfung). */
-export const BETRIEBSMITTEL_OHNE = Object.freeze(["personId", "kennung"]);
-/** `grundlage` einer Anlage (Freitext der Leitung, WP-19.10): Die Rechenkette liest nur, OB eine da ist (Quelle des Hinweises, anlagenBefunde);
-    der Text selbst geht nicht an den Faden, wie bei der Mitbestimmungsgrundlage. */
-export const ANLAGE_GRUNDLAGE_KENNUNG = "(hinterlegt)";
+export { BETRIEBSMITTEL_OHNE, ANLAGE_GRUNDLAGE_KENNUNG };
 /**
  * Formen der Faden-Felder mit Personen- oder Freitextanteil (Korrektur nach Review PR #687, B-3 — systemisch statt Einzelloch; drittes Leck
  * nach `nm` und `istEingefroren`). Je Feld bleibt genau, was die Rechenkette liest (tiefe Proxy-Aufzeichnung aller Faden-Einstiege auf einem
@@ -219,8 +217,7 @@ export const FADEN_FORMEN = Object.freeze({
   rotationen: rotationenFuerPlaner,
   einsatzbereiche: einsatzbereicheFuerPlaner,
   einstellungen: einstellungenFuerPlaner,
-  betriebsmittel: jeEintrag((e) => Object.fromEntries(Object.entries(e).filter(([f]) => !BETRIEBSMITTEL_OHNE.includes(f))
-    .map(([f, w]) => [f, f === "grundlage" && typeof w === "string" && w.trim() ? ANLAGE_GRUNDLAGE_KENNUNG : w]))),
+  betriebsmittel: betriebsmittelFuerPlaner,
   [IST_EINGEFROREN]: istEingefrorenFuerFaden,
   [ABSCHLUSS_FELD]: abschlussFuerFaden,
   erfassung: jeSchluessel(erfassungFuerFaden),
@@ -359,6 +356,7 @@ export async function bestandZuGrossFuerAuftrag(store, raum) {
  * Auftrag einreihen. Rechte, Freigabe, Besitz, Mandant, Abschluss und Sichtbarkeit hat der Aufrufer VORHER geprüft.
  * `abschluss(ergebnis)` baut nach dem Rechnen im Hauptfaden den Datensatz: { zustand: "fertig"|"fehlgeschlagen"|"veraltet", code?, status, daten }.
  * @param {{ art: "vorschlag" | "verbessern", besitz: any, m: any, ym: string, heute: string, basis: string, optionen?: Record<string, any>,
+ *   prioritaet?: "interaktiv" | "auto",
  *   abschluss: (ergebnis: any) => Promise<{ zustand: string, code?: string | null, status: number, daten: any }>,
  *   amEnde?: (ausgang: { zustand: string, code: string | null, daten: any }) => void }} e
  * @returns {{ ok: boolean, auftragId?: string, zustand?: string, code?: string, grund?: string }}
@@ -369,6 +367,7 @@ export function auftragStarten(e) {
   if (aktiv >= AUFTRAG_HOECHST.gesamt) return { ok: false, code: "planer-ausgelastet", grund: "gesamt" };
   const p = pool();
   const r = p.einreihen({ art: e.art, besitz: e.besitz, bestand: projektionFuerFaden(e.m), ym: e.ym, heute: e.heute, optionen: e.optionen,
+    prioritaet: e.prioritaet === "auto" ? "auto" : "interaktiv",
     wirkung: planwirkungFuerFaden(e.m, e.besitz && e.besitz.raum) });
   if (!r.ok) return { ok: false, code: r.code === C.ausgelastet ? "planer-ausgelastet" : r.code === C.geschlossen ? "planer-geschlossen" : "pruefung-fehlgeschlagen",
     ...(r.code === C.ausgelastet && r.grund ? { grund: r.grund } : {}) };

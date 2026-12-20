@@ -42,9 +42,10 @@ import { bestandLesenStreng, bestandSchreiben, unterRaumsperre } from "./bestand
 import { pruefeGestalt } from "./gestalt.mjs";
 import { betriebstag } from "./betriebszeit.mjs";
 import { randomBytes } from "node:crypto";
-import { hatAngebotsmarke, angeboteVerfallen } from "./einsatzangebot.mjs";
+import { hatAngebotsmarke, angeboteVerfallen, istSystemAngebot } from "./einsatzangebot.mjs";
 import { besetzung } from "./engine/plan.mjs";
 import { servermitteilung } from "./mitteilungen.mjs";
+import { AUSFALLKETTE_AN, istAusfallketteAktiv } from "./ausfallkette.mjs";
 
 /** Codes und ihr Status. */
 export const ZUSAGE_STATUS = Object.freeze({
@@ -69,10 +70,12 @@ export function sitzungKannZusagen(s) {
 }
 
 /** Das offene Angebot an genau diese Person, oder null (rein). */
-export function offenesAngebot(m, id, ich) {
+export function offenesAngebot(m, id, ich, { ausfallAn = AUSFALLKETTE_AN } = {}) {
   if (!istObjekt(m) || !ich || !Array.isArray(m.anfragen)) return null;
   const a = m.anfragen.find((x) => istObjekt(x) && x.id === id);
   if (!a || a.typ !== "einsatz" || a.status !== "offen" || String(a.personId) !== String(ich.id)) return null;
+  /* P0-C (C-03): System-Angebote sind bei inaktiver Ausfallkette (Master- oder Betriebsschalter aus) fail-closed. */
+  if ((a.angebotTyp === "system" || istSystemAngebot(a)) && !istAusfallketteAktiv(m, ausfallAn)) return null;
   /* Review W10 H-3: nur mit der Herkunftsmarke des Servers (angelegt von einer Sitzung mit plan.edit). */
   if (!hatAngebotsmarke(a)) return null;
   /* Review W10 Info 1: kein Angebot an sich selbst — vier Augen bei der Zusage. */
@@ -135,10 +138,10 @@ function planungMitteilen(m, a, ich, heute) {
  * Existenzorakel (angebot-unbekannt).
  * Wirkung: Status „abgelehnt“, Antwort und `abgesagtAm` als Vermerk für die Planung — kein Plan, keine Version. Gilt
  * unabhängig von Monat, Version und Aktivierung des Betriebs (der Plan bleibt unberührt).
- * @param {{ store: any, sitzung: any, rumpf: any, jetzt: Date }} a
+ * @param {{ store: any, sitzung: any, rumpf: any, jetzt: Date, ausfallAn?: boolean }} a
  * @returns {Promise<{ status: number, daten: any, ausgang: string, spur: string }>}
  */
-export async function absagenAktion({ store, sitzung, rumpf, jetzt }) {
+export async function absagenAktion({ store, sitzung, rumpf, jetzt, ausfallAn = AUSFALLKETTE_AN }) {
   const rolle = istObjekt(sitzung) && typeof sitzung.rolle === "string" ? sitzung.rolle : "?";
   const ab = (e) => ({ ...e, ausgang: "abgewiesen", spur: `Einsatz abgesagt · Rolle ${rolle} · ${e.daten.code}` });
   if (!sitzungKannZusagen(sitzung)) return ab(nein("keine-berechtigung"));
@@ -151,7 +154,7 @@ export async function absagenAktion({ store, sitzung, rumpf, jetzt }) {
     const mit = await bestandLesenStreng(store, sitzung.bestand);
     const m = eigenerBetrieb(mit, sitzung);
     if (!istObjekt(m)) return ab(nein("betrieb-unbekannt"));
-    const a = offenesAngebot(m, rumpf.anfrage, aktivePerson(m, sitzung.person, heute));
+    const a = offenesAngebot(m, rumpf.anfrage, aktivePerson(m, sitzung.person, heute), { ausfallAn });
     if (!a) return ab(nein("angebot-unbekannt"));
     const vermerkt = { ...m, anfragen: m.anfragen.map((x) => (x === a
       ? { ...x, status: "abgelehnt", antwort: "Von der angefragten Person abgesagt", abgesagtAm: am } : x)) };
@@ -162,6 +165,25 @@ export async function absagenAktion({ store, sitzung, rumpf, jetzt }) {
       if (!erg.ok) return ab(nein("konflikt"));
     } catch {
       return ab(nein("schreiben-unklar"));
+    }
+    if (istSystemAngebot(a) && istAusfallketteAktiv(m, ausfallAn) && store && typeof store.setJSON === "function") {
+      try {
+        const kKey = `ausfallkette:${raum}:${m.id}:${a.ketteId}`;
+        const kette = typeof store.get === "function"
+          ? await store.get(kKey, { type: "json" })
+          : (typeof store.getJSON === "function" ? await store.getJSON(kKey) : null);
+        if (kette && typeof kette === "object" && !["BESETZT", "UEBERNOMMEN", "GELOEST_EXTERN", "ABGEBROCHEN"].includes(kette.status)) {
+          await store.setJSON(`ausfallwarte:${raum}:${m.id}:${a.ketteId}`, {
+            raum,
+            mandantId: String(m.id),
+            ketteId: a.ketteId,
+            faelligAt: am,
+            erwarteteVersion: Number.isInteger(kette.version) ? kette.version : 0,
+            grund: "ablehnung",
+            anfrageId: a.id,
+          });
+        }
+      } catch { /* Weiterleitungsauftrag wird beim nächsten Fristablauf spätestens nachgeholt */ }
     }
     return { status: 200, ausgang: "erfolg", spur: `Einsatz abgesagt · Rolle ${rolle} · erfolg`, daten: { ok: true, geschrieben: true } };
   });
@@ -212,9 +234,9 @@ export async function zusagenAktion({ store, sitzung, rumpf, jetzt }, an = ENTWU
     const m = eigenerBetrieb(mit, sitzung);
     if (!istObjekt(m)) return ab(nein("betrieb-unbekannt"));
     const ich = aktivePerson(m, sitzung.person, heute);
-    /* Ohne aktive Person, fremdes, beantwortetes oder unbekanntes Angebot: dieselbe Antwort. */
+    /* Ohne aktive Person, fremdes, beantwortetes, unbekanntes oder System-Angebot: dieselbe Antwort (C-03). */
     const a = offenesAngebot(m, rumpf.anfrage, ich);
-    if (!a) return ab(nein("angebot-unbekannt"));
+    if (!a || a.angebotTyp === "system" || istSystemAngebot(a)) return ab(nein("angebot-unbekannt"));
     const ym = a.von.slice(0, 7);
     if (monatAbgeschlossen(m, ym)) return ab(nein("monat-abgeschlossen"));
     if (a.von < heute) return ab(nein("vergangen"));

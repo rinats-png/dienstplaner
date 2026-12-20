@@ -21,6 +21,7 @@ import { personTag, besetzung, offeneErfassung, useSchutzkonflikte, nachweisLage
 import { darf, nurPruefzugang } from "../lib/berechtigung.js";
 import { ppugvZeilen } from "../lib/planhilfen.js";
 import { StartGruss, StartAktionen, StartBento, StartBereich, bereichsAuswahl, bereichAusWahl, schnellwege } from "../komponenten/startkacheln.jsx";
+import { PlanungsreifeKarte } from "./automatisierung/PlanungsreifeKarte.jsx";
 import { CrystalKarte } from "../crystal15/CrystalFormen.jsx";
 
 
@@ -158,6 +159,7 @@ export function Prioritaeten({ sitz, akt, gehZu, oeffneTag }) {
       <StartBento sitz={sitz} oben={oben} d0={d0} gehZu={gehZu} oeffneTag={oeffneTag} einheit={bereich}
         ohneBereich={!!(auswahl && auswahl.ohneBereich)} belastbar={belastbarDaten} />
       <StartAktionen wege={schnellwege(sitz, akt, gehZu)} />
+      <PlanungsreifeKarte sitz={sitz} gehZu={gehZu} nurBeiLuecken />
 
       {/* Einrichtung und Untergrenzen: nur, wo es etwas zu zeigen gibt. */}
       {(() => {

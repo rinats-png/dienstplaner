@@ -11,6 +11,8 @@ import { pruefen } from "../lib/fachlogik.js";
 import { kleingruppeK, kleingruppeEingabe, KLEINGRUPPE_K, KLEINGRUPPE_K_MAX } from "../../server/lib/kleingruppe.mjs";
 import { kontoGrenzen, kontoGrenzeHartFehler, KONTOGRENZE } from "../../server/lib/kontogrenzen.mjs";
 import { feiertagsregelVon, FEIERTAGSREGEL_FELD } from "../../server/lib/monatssoll.mjs";
+import { regelFeldBestandHinweis } from "../lib/planungsreife-konfig.js";
+import "../crystal15/automatisierung-ui.css";
 
 
 export const REGELFELDER = [
@@ -41,7 +43,7 @@ export function RuhezeitFeld({ label, wert, setze }) {
   const fehler = beruehrt ? ruhezeitEingabeFehler(roh) : null;
   const hinweis = ruhezeitBestandHinweis(wert);
   return (
-    <div>
+    <div id="regel-ruhezeit" className="p0-anker">
       <Field label={label} hint={`Erlaubt sind ${RUHEZEIT_GESETZ} bis ${RUHEZEIT_EINSTELLUNG_MAX} Stunden.`}>
         <Inp type="number" step="0.5" min={RUHEZEIT_GESETZ} max={RUHEZEIT_EINSTELLUNG_MAX} value={roh}
           aria-invalid={fehler ? "true" : undefined}
@@ -69,13 +71,16 @@ export const regelEingabeWert = (k, roh) => (String(roh).trim() !== "" && Number
 /* Ein leeres Feld ist keine 0: Beim Überschreiben ging sonst sofort „0 Dienste in Folge“ in den Bestand, ebenso ein negativer Wert. */
 export function RegelZahlFeld({ k, label, wert, setze }) {
   const [roh, setRoh] = useState(null);   // null: kein eigener Entwurf, das Feld zeigt den gespeicherten Wert
-  const fehlerId = useId();
+  const fehlerId = useId(), hinweisId = useId();
   const fehler = roh !== null && regelEingabeWert(k, roh) === null;
+  const bestandHinweis = regelFeldBestandHinweis(k, wert);
+  const ankerId = k === "maxFolge" || k === "maxNachtFolge" ? `regel-${k}` : undefined;
   return (
-    <div>
+    <div id={ankerId} className={ankerId ? "p0-anker" : undefined}>
       <Field label={label}>
         <Inp type="number" step="0.5" min={REGEL_MIN[k]} value={roh ?? wert ?? ""}
-          aria-invalid={fehler ? "true" : undefined} aria-describedby={fehler ? fehlerId : undefined}
+          aria-invalid={fehler ? "true" : undefined}
+          aria-describedby={[fehler ? fehlerId : null, bestandHinweis ? hinweisId : null].filter(Boolean).join(" ") || undefined}
           onBlur={() => { if (!fehler) setRoh(null); }}
           onChange={(e) => {
             const r = e.target.value, v = regelEingabeWert(k, r);
@@ -84,6 +89,10 @@ export function RegelZahlFeld({ k, label, wert, setze }) {
           }} />
       </Field>
       {fehler && <div id={fehlerId}><Feldfehler text={`Bitte eine Zahl ab ${REGEL_MIN[k]} eingeben. Nicht übernommen.`} /></div>}
+      {bestandHinweis && (
+        <div id={hinweisId} role="status" className="p0-regel-hinweis">
+          <strong>Planungsgrenze unvollständig oder ungültig.</strong> {bestandHinweis}
+        </div>)}
     </div>);
 }
 
@@ -199,7 +208,7 @@ export function Regelwerk({ m, akt }) {
   }, null);
 
   return (
-    <Card>
+    <Card id="betrieb-regelwerk" className="p0-anker">
       <CardHead>Regelwerk</CardHead>
       <div style={{ padding: 22, display: "grid", gap: 14 }}>
         {REGELFELDER.map(([k, l]) => (k === "ruhezeit"
