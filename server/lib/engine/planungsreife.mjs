@@ -38,6 +38,7 @@
 import { addDays, iso, pISO, maxFolgeLage, maxNachtFolgeLage, ruhezeitReifeLage } from "../regelwerk.mjs";
 import { kontoGrenzeHartFehler } from "../kontogrenzen.mjs";
 import { REGELARTEN_ALLE } from "../regelbaukasten-erweitert.mjs";
+import { nachtFenster } from "../schutzpruefung.mjs";
 
 export const PLANUNGSREIFE_VERSION = "planungsreife-0.3";
 
@@ -313,9 +314,14 @@ export function planungsreife(daten, optionen = {}) {
   if (einst.maxUrlaubJeEinheit !== undefined && (!zahl(einst.maxUrlaubJeEinheit) || !Number.isInteger(einst.maxUrlaubJeEinheit) || einst.maxUrlaubJeEinheit < 0))
     luecke(p.regeln, "Die Einstellung „maxUrlaubJeEinheit“ ist ungültig.", ["maxUrlaubJeEinheit"], false, null,
       { prioritaet: "kritisch", ziel: { ansicht: "einstellungen", bereich: "maxUrlaubJeEinheit" } });
-  if ((einst.nachtVon !== undefined && einst.nachtVon !== null && !(typeof einst.nachtVon === "string" && ZEIT.test(einst.nachtVon)))
-    || (einst.nachtBis !== undefined && einst.nachtBis !== null && !(typeof einst.nachtBis === "string" && ZEIT.test(einst.nachtBis))))
-    luecke(p.regeln, "Die Einstellung des Nachtfensters (nachtVon/nachtBis) ist ungültig.", ["nachtFenster"], false, null,
+  const nvFormatOk = einst.nachtVon === undefined || einst.nachtVon === null || (typeof einst.nachtVon === "string" && ZEIT.test(einst.nachtVon));
+  const nbFormatOk = einst.nachtBis === undefined || einst.nachtBis === null || (typeof einst.nachtBis === "string" && ZEIT.test(einst.nachtBis));
+  const nf = nachtFenster(einst);
+  if (!nvFormatOk || !nbFormatOk || nf.von === nf.bis)
+    luecke(p.regeln, !nvFormatOk || !nbFormatOk
+      ? "Die Einstellung des Nachtfensters (nachtVon/nachtBis) ist ungültig."
+      : "Die Einstellung des Nachtfensters (nachtVon/nachtBis) ist ungültig: Beginn und Ende dürfen nicht gleich sein.",
+    ["nachtFenster"], false, null,
       { prioritaet: "kritisch", ziel: { ansicht: "einstellungen", bereich: "nachtFenster" } });
   if (einst.nachtschichtAbStunden !== undefined && einst.nachtschichtAbStunden !== null
     && (!zahl(einst.nachtschichtAbStunden) || einst.nachtschichtAbStunden <= 0 || einst.nachtschichtAbStunden > 24))

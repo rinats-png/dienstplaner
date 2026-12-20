@@ -37,6 +37,8 @@ import { monatsende } from "../server/lib/stundenkonto-beginn.mjs";
 import { geraeumtVor, jahresAnfang, regelAnwenden } from "../server/lib/stundenkonto-uebertrag.mjs";
 import { anrechnungsfaktor, gewertet } from "../server/lib/lohnrechnung.mjs";
 import { arbeitszeitAnteil } from "../server/lib/zuschlagsbasis.mjs";
+import { planungsreife } from "../server/lib/engine/planungsreife.mjs";
+import { nachtAnteil } from "../server/lib/schutzpruefung.mjs";
 
 const GRUNDLAGE_48 = { art: "tarifvertrag", bezeichnung: "TV-Test § 7 Abs. 8", fundstelle: "§ 7 Abs. 8 S. 1 ArbZG", gueltigVon: "2020-01-01" };
 const STUFE_B = { id: "st1", name: "Bereitschaft", art: "bereitschaft", faktor: 0.5, quelle: "TV-Test" };
@@ -357,6 +359,46 @@ describe("HL-05 / 4. Lohnabrechnung & Zuschläge (DST, Jahreswechsel, Grenzfäll
     // Standardfenster 23:00-06:00 unverändert
     expect(nachtAnteilAm("2026-10-24", { start: "22:00", ende: "06:00" }, {})).toBe(8);
     expect(nachtAnteilAm("2026-03-28", { start: "22:00", ende: "06:00" }, {})).toBe(6);
+  });
+
+  it("Regression: exakte Minuten-Überschneidung der doppelten/ausfallenden Stunde [02:00, 03:00) + nachtVon === nachtBis", () => {
+    const schicht = { start: "22:00", ende: "06:00" };
+    // Herbst-DST (2026-10-24/25): exakt anteilige Wiederholung ohne Doppelrundung
+    expect(nachtAnteilAm("2026-10-24", schicht, { nachtVon: "02:00", nachtBis: "02:30" })).toBe(1);
+    expect(nachtAnteilAm("2026-10-24", schicht, { nachtVon: "02:00", nachtBis: "02:01" })).toBe(0.03);
+    expect(nachtAnteilAm("2026-10-24", schicht, { nachtVon: "01:00", nachtBis: "02:30" })).toBe(2);
+    expect(nachtAnteilAm("2026-10-24", schicht, { nachtVon: "22:00", nachtBis: "06:00" })).toBe(9);
+    // Frühjahr-DST (2026-03-28/29): exakt anteiliger Wegfall
+    expect(nachtAnteilAm("2026-03-28", schicht, { nachtVon: "02:00", nachtBis: "02:30" })).toBe(0);
+    expect(nachtAnteilAm("2026-03-28", schicht, { nachtVon: "02:00", nachtBis: "02:01" })).toBe(0);
+    expect(nachtAnteilAm("2026-03-28", schicht, { nachtVon: "01:00", nachtBis: "02:30" })).toBe(1);
+    expect(nachtAnteilAm("2026-03-28", schicht, { nachtVon: "22:00", nachtBis: "06:00" })).toBe(7);
+
+    // Schichtende innerhalb von (02:00, 03:00)
+    expect(nachtAnteilAm("2026-10-24", { start: "22:00", ende: "02:15" }, { nachtVon: "02:30", nachtBis: "06:00" })).toBe(0.5);
+    expect(nachtAnteilAm("2026-10-24", { start: "22:00", ende: "02:30" }, { nachtVon: "02:00", nachtBis: "02:30" })).toBe(1);
+    expect(nachtAnteilAm("2026-03-28", { start: "22:00", ende: "02:30" }, { nachtVon: "01:00", nachtBis: "03:00" })).toBe(1);
+
+    // nachtVon === nachtBis: konsistent 0 h in der Rechnung und kritische Lücke in planungsreife
+    expect(nachtAnteil(schicht, { nachtVon: "22:00", nachtBis: "22:00" })).toBe(0);
+    expect(nachtAnteilAm("2026-10-24", schicht, { nachtVon: "22:00", nachtBis: "22:00" })).toBe(0);
+    expect(nachtAnteilAm("2026-03-28", schicht, { nachtVon: "22:00", nachtBis: "22:00" })).toBe(0);
+
+    const basisPlan = {
+      personen: [{ id: "p1", vorname: "A", nachname: "B", eintritt: "2020-01-01", wochenstunden: 40, zugehoerigkeit: [{ ab: "2020-01-01", einheitId: "e1" }] }],
+      einheiten: [{ id: "e1", bundesland: "NW" }],
+      dienstarten: [{ id: "T", name: "Tag", start: "06:00", ende: "14:00", pause: 30, mindest: { mo_do: 1, fr: 1, sa: 1, so: 1 } }],
+      abwesenheiten: [],
+      einstellungen: { ruhezeit: 11, maxFolge: 6, maxNachtFolge: 4, nachtVon: "22:00", nachtBis: "22:00" },
+    };
+    const reifeGleich = planungsreife(basisPlan, { von: "2026-12-01", bis: "2026-12-31" });
+    expect(reifeGleich.luecken.some((l) => l.text.includes("Nachtfenster") && l.text.includes("gleich"))).toBe(true);
+
+    const reifeDefaultKollision = planungsreife(
+      { ...basisPlan, einstellungen: { ...basisPlan.einstellungen, nachtVon: "06:00", nachtBis: undefined } },
+      { von: "2026-12-01", bis: "2026-12-31" },
+    );
+    expect(reifeDefaultKollision.luecken.some((l) => l.text.includes("Nachtfenster") && l.text.includes("gleich"))).toBe(true);
   });
 
   it("tagesanteile (24h-Dienste über DST, Silvester), zuschlagTagAddieren (geteilt über Herbst-DST) und istBeginnTag", () => {
