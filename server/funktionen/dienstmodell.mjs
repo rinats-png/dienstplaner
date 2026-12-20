@@ -25,6 +25,8 @@ import { sitzungsRaumTor } from "../lib/loeschbuch.mjs";
 import { wirksameRolle, sitzungsRolleBekannt, eigenerMandant } from "../lib/rechte.mjs";
 import { betreiberPflicht } from "../lib/betreiber-zweifaktor.mjs";
 import { herkunftErlaubt, kennungPerson, protokoll } from "../lib/schutz.mjs";
+import { rollenSitzungOhneFaktor } from "../lib/betreiber-zweifaktor.mjs";
+import { sitzungBeenden, merkmalAus } from "../lib/sitzungen.mjs";
 import { zuTief, zuTiefRumpf } from "../lib/rumpftiefe.mjs";
 import { addDays } from "../lib/regelwerk.mjs";
 import { betriebstag } from "../lib/betriebszeit.mjs";
@@ -257,6 +259,10 @@ export async function dienstmodellBehandeln(req, deps = {}) {
     const bestand = rohB && typeof rohB === "object" && "bestand" in rohB ? rohB.bestand : rohB;
     const stand = rohB && typeof rohB === "object" && "stand" in rohB ? rohB.stand : undefined;
     const rolle = wirksameRolle(s, bestand);
+    if (rollenSitzungOhneFaktor(s, rolle)) {
+      await sitzungBeenden(merkmalAus(req));
+      return antwort({ fehler: "Für diese Rolle ist ein zweiter Faktor Pflicht. Bitte neu anmelden.", zweifaktor: "neu-anmelden" }, 401);
+    }
     if (!(brauchtUebernahme ? UEBERNAHME_ROLLEN : VERGLEICH_ROLLEN).has(rolle)) {
       return antwort({ fehler: "Keine Berechtigung für diesen Vorgang." }, 403);
     }
@@ -328,6 +334,10 @@ export async function dienstmodellBehandeln(req, deps = {}) {
       const bG = rohG && typeof rohG === "object" && "bestand" in rohG ? rohG.bestand : rohG;
       const sG = rohG && typeof rohG === "object" && "stand" in rohG ? rohG.stand : undefined;
       const rolleG = wirksameRolle(s, bG);
+      if (rollenSitzungOhneFaktor(s, rolleG)) {
+        await sitzungBeenden(merkmalAus(req));
+        return antwort({ fehler: "Für diese Rolle ist ein zweiter Faktor Pflicht. Bitte neu anmelden.", zweifaktor: "neu-anmelden" }, 401);
+      }
       if (!UEBERNAHME_ROLLEN.has(rolleG)) {
         return antwort({ fehler: "Keine Berechtigung für diesen Vorgang." }, 403);
       }
