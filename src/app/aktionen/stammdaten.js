@@ -149,10 +149,14 @@ export function aktionenStammdaten(k) {
         if (n) { melde(`Der Einsatzort wird noch von ${n} Dienstart(en) verwendet.`); return m; }
         return { ...m, einsatzorte: (m.einsatzorte || []).filter((o) => o.id !== id) };
       }, "Einsatzort gelöscht"),
-      /* Planfreigabe als Pflicht (WP-23): nur org.edit; wann und von wem, setzt der Server. */
+      /* Planfreigabe als Pflicht (WP-23): nur org.edit und plan.publish (Leitung); wann und von wem, setzt der Server. */
       setzePlanFreigabePflicht: (an) => mUpd((m) => ({ ...m,
         einstellungen: { ...(m.einstellungen || {}), planFreigabePflicht: !!an } }),
         an ? "Planfreigabe aktiviert" : "Planfreigabe ausgeschaltet"),
+      /* Entwürfe vor dem Betriebsrat verbergen (WP-23 Option C, FB1-13): nur org.edit und plan.publish (Leitung); nur boolean. */
+      setzeBrEntwurfVerbergen: (an) => mUpd((m) => ({ ...m,
+        einstellungen: { ...(m.einstellungen || {}), brEntwurfVerbergen: !!an } }),
+        an ? "Entwurfsschutz für den Betriebsrat aktiviert" : "Entwurfsschutz für den Betriebsrat ausgeschaltet"),
       /* Jugendarbeitsschutz „mehrschichtig" (Nachprüfung WP-11, N-08 b): nur org.edit (Leitung);
          wann und von wem, setzt der Server. */
       setzeJugendMehrschichtig: (an) => mUpd((m) => ({ ...m,
