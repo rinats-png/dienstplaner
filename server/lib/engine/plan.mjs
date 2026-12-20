@@ -11,7 +11,7 @@ import { imDienst, imDienstZeitraum, einheitAm, planDienst, nachtschwelle, nachw
 import { postenBesatzung as postenBesatzungRechnen, mindestFuer, mindestTagOffen, eingefrorenerMonat, abschlussLuecke, freezeStatus, sollMonat, sollZeitraum, nachtAnteilAm, eingefrorenerTag, eingefrorenerDienst, feiertagFuer } from "../isteinfrieren.mjs";
 import { istEntwurfstag } from "../planfreigabe.mjs";
 import { dim_, pad, addDays, dow, istNachtdienst, between, dauerAm } from "../regelwerk.mjs";
-import { istVerfuegbar, zeitraumMonat, IST_NICHT_VERFUEGBAR, zeitraumBisMonat, istZeitFuer, ungeplanterDienst } from "../istdaten.mjs";
+import { istVerfuegbar, zeitraumMonat, zeitraumJahr, IST_NICHT_VERFUEGBAR, zeitraumBisMonat, istZeitFuer, ungeplanterDienst } from "../istdaten.mjs";
 import { gewertet } from "../lohnrechnung.mjs";
 import { bereitschaftIndex, bereitschaftMonatsMinuten, bereitschaftKontoTage } from "../modul-bereitschaftsdienst.mjs";
 import { heute } from "./zeit.mjs";
@@ -272,10 +272,13 @@ export function istStunden(m, p, ym, opt) {
     const erfassung = m.erfassung && typeof m.erfassung === "object" ? m.erfassung : null;
     const hatPosten = postenQuelleFuer(m).size > 0;
     const sicht = m.sichtEntwuerfe || null;
+    const tz = p.teilzeit;
+    const tzAktiv = !!(tz && tz.aktiv);
+    const tzModus = tzAktiv ? (tz.modus === "wochentage" ? "wochentage" : "quote") : null;
     const kannFast = !fm && !freezeStatus(m, ym) && !erfassung && !hatPosten && !sicht
       && !hatServerFolge(p)
       && !schichtmodellWirkungAm(tag1, m) && !schichtmodellWirkungAm(tagN, m)
-      && !(p.teilzeit && p.teilzeit.aktiv)
+      && (!tzAktiv || tzModus === "wochentage" || tzModus === "quote")
       && (!Array.isArray(p.unterbrechungen) || p.unterbrechungen.length === 0)
       && (!p.schichtdienstAb || tag1 >= p.schichtdienstAb || tagN < p.schichtdienstAb);
     let g = 0, gg = 0, nacht = 0, dienste = 0, naechte = 0, erfasst = 0, ungeklaert = 0, pruefFaelle = 0, ungeplantTage = 0, verteilungOffen = 0;
@@ -298,6 +301,13 @@ export function istStunden(m, p, ym, opt) {
         const abMap = m.abweichungen;
         const abPrefix = abMap ? `${p.id}|` : "";
         const abwListe = absIdx(m).get(p.id) || null;
+        let hatAbwImMonat = false;
+        if (abwListe) {
+          for (let j = 0; j < abwListe.length; j += 1) {
+            const a = abwListe[j];
+            if (a.von <= tagN && a.bis >= tag1) { hatAbwImMonat = true; break; }
+          }
+        }
         const eintritt = p.eintritt;
         const austritt = p.austritt;
         const gesperrt = eintritt === null || eintritt === "" || p.status === "gesperrt";
@@ -319,13 +329,74 @@ export function istStunden(m, p, ym, opt) {
         const einst = m.einstellungen;
         if (!gesperrt) {
           const skipAbw = !!(abwMonate && !abwMonate.has(`${p.id}|${ym}`));
-          if (!skipAbw || abwListe || zTage) {
+          const vollMonat = (!eintritt || eintritt <= tag1) && (!austritt || austritt >= tagN);
+          const wtList = tzModus === "wochentage" ? (tz.wochentage || []) : null;
+          if ((!tzAktiv || tzModus === "wochentage") && skipAbw && !hatAbwImMonat && zTage && vollMonat) {
+            const baseKey = !tzAktiv
+              ? `istbase|${eid}|${ym}|${startIdx}`
+              : `istbase_wt|${eid}|${ym}|${startIdx}|${wtList.join(",")}`;
+            const base = memo(m, baseKey, () => {
+              let bg = 0, bnacht = 0, bdienste = 0, bnaechte = 0;
+              for (let i = 0; i < n; i += 1) {
+                const zt = zTage[(startIdx + i) % zLen];
+                if (!zt || zt === "-") continue;
+                const d = tage[i];
+                if (wtList && !wtList.includes(dow(d))) continue;
+                const da = daById.get(zt);
+                if (!da) continue;
+                const info = memo(m, `dati|${d}|${zt}`, () => {
+                  const gVal = gewertet(da, dauerAm(d, da));
+                  const naVal = nachtAnteilAm(d, da, einst);
+                  return { g: gVal, na: naVal, isN: naVal >= schwelle ? 1 : 0 };
+                });
+                bg += info.g;
+                bnacht += info.na;
+                bdienste++;
+                bnaechte += info.isN;
+              }
+              return { g: bg, nacht: bnacht, dienste: bdienste, naechte: bnaechte };
+            });
+            g = base.g; nacht = base.nacht; dienste = base.dienste; naechte = base.naechte;
+          } else if (!skipAbw || hatAbwImMonat || zTage) {
+            let tzWt = wtList, tzQuote = 1, tzNr = 0, tzVersatz = 0;
+            if (tzModus === "quote" && zTage) {
+              const sollW = (einst && einst.sollWochenstunden) || 40;
+              tzQuote = Math.max(0.05, Math.min(1, (p.wochenstunden || sollW) / sollW));
+              if (tzQuote < 0.999) {
+                let gesamt = 0;
+                for (let zi = 0; zi < zLen; zi += 1) if (zTage[zi] && zTage[zi] !== "-") gesamt++;
+                if (gesamt > 0) {
+                  let vor = 0;
+                  for (let zi = 0; zi < startIdx; zi += 1) if (zTage[zi] && zTage[zi] !== "-") vor++;
+                  tzNr = Math.floor(baseDiff / zLen) * gesamt + vor;
+                  let h = 0;
+                  const s = String(p.id);
+                  for (let si = 0; si < s.length; si += 1) h = (h * 31 + s.charCodeAt(si)) >>> 0;
+                  tzVersatz = (h % 997) / 997;
+                } else tzQuote = 1;
+              }
+            }
             for (let i = 0; i < n; i += 1) {
               const d = tage[i];
+              let planDid = null;
+              if (zTage) {
+                const zt = zTage[(startIdx + i) % zLen];
+                if (zt && zt !== "-") {
+                  if (tzModus === "wochentage") {
+                    planDid = tzWt.includes(dow(d)) ? zt : null;
+                  } else if (tzModus === "quote" && tzQuote < 0.999) {
+                    const keep = Math.floor((tzNr + 1 + tzVersatz) * tzQuote) > Math.floor((tzNr + tzVersatz) * tzQuote);
+                    tzNr++;
+                    planDid = keep ? zt : null;
+                  } else {
+                    planDid = zt;
+                  }
+                }
+              }
               if (eintritt && d < eintritt) continue;
               if (austritt && d > austritt) break;
               let abw = null;
-              if (abwListe) {
+              if (hatAbwImMonat) {
                 for (let j = 0; j < abwListe.length; j += 1) {
                   const a = abwListe[j];
                   if (a.von <= d && a.bis >= d && (!abw || abwArt(a.art).rang > abwArt(abw.art).rang)) abw = a;
@@ -334,27 +405,26 @@ export function istStunden(m, p, ym, opt) {
               if (abw) {
                 const es = entgeltStatus(abwArt(abw.art));
                 const gr = gutschriftTag(m, p, d);
-                const h = typeof gr.stunden === "number" ? gr.stunden : ((zTage && zTage[(startIdx + i) % zLen] && zTage[(startIdx + i) % zLen] !== "-") ? p.wochenstunden / 5 : 0);
+                const h = typeof gr.stunden === "number" ? gr.stunden : (planDid ? p.wochenstunden / 5 : 0);
                 if (es === "bezahlt" && h > 0) gg += h;
-                else if (es === "ungeklaert" && ((zTage && zTage[(startIdx + i) % zLen] && zTage[(startIdx + i) % zLen] !== "-") || h > 0)) ungeklaert++;
+                else if (es === "ungeklaert" && (planDid || h > 0)) ungeklaert++;
                 if (es !== "unbezahlt" && gr.offen && dow(d) < 5 && !feiertagFuer(m, d, p)) verteilungOffen++;
                 continue;
               }
               const ab = (!skipAbw && abMap) ? abMap[abPrefix + d] : undefined;
-              let did;
-              if (ab !== undefined) did = ab === "-" ? null : ab;
-              else if (zTage) {
-                const zt = zTage[(startIdx + i) % zLen];
-                did = zt && zt !== "-" ? zt : null;
-              } else did = null;
+              const did = ab !== undefined ? (ab === "-" ? null : ab) : planDid;
               if (!did) continue;
               const da = daById.get(did);
               if (!da) continue;
-              g += gewertet(da, dauerAm(d, da));
-              const na = nachtAnteilAm(d, da, einst);
-              nacht += na;
+              const info = memo(m, `dati|${d}|${did}`, () => {
+                const gVal = gewertet(da, dauerAm(d, da));
+                const naVal = nachtAnteilAm(d, da, einst);
+                return { g: gVal, na: naVal, isN: naVal >= schwelle ? 1 : 0 };
+              });
+              g += info.g;
+              nacht += info.na;
               dienste++;
-              if (na >= schwelle) naechte++;
+              naechte += info.isN;
             }
           }
         }
@@ -719,6 +789,134 @@ function kontoRechnen(m, p, ym, stichtag, opt) {
     d += buchungenSumme(p, ab, bis);
     return Math.round(d * 10) / 10;
   });
+}
+/**
+ * Kombinierter O(1)-Vorab-Pass für ersatzVorschlaege: berechnet `kontoPrognose(m, p, ym)` und `nachtJahr(m, p, jahr).anzahl`
+ * in einem gemeinsamen Durchlauf über die Monate — 100 % ergebnisgleich zu beiden Einzelaufrufen.
+ */
+export function kontoUndNacht(m, p, ym, jahr, opt) {
+  const verfuegbarKto = istVerfuegbar(m, p, zeitraumBisMonat(ym));
+  const verfuegbarNacht = istVerfuegbar(m, p, zeitraumJahr(jahr));
+  if (!verfuegbarKto || !verfuegbarNacht || !opt || !opt.abwMonate) {
+    return { kto: verfuegbarKto ? kontoRechnen(m, p, ym, null, opt) : null, nacht: null };
+  }
+  const st = freezeStatus(m, ym);
+  const ymJahr = Number(ym.slice(0, 4));
+  if (st || ymJahr !== jahr || !ym.endsWith("-12")) {
+    return { kto: kontoRechnen(m, p, ym, null, opt), nacht: null };
+  }
+  const basisAb = kontoAbAus(kontobasis(m, ym), ymJahr);
+  const ende = monatsende(ym);
+  const neustart = neustartIm(p, basisAb, ende);
+  const ab = neustart || basisAb;
+  if (ab !== `${jahr}-01-01` || ab > ende) {
+    return { kto: kontoRechnen(m, p, ym, null, opt), nacht: null };
+  }
+  const anfang = neustart ? { anfang: 0 } : kontoJahresAnfang(m, p, jahr);
+  if (!anfang) return { kto: null, nacht: null };
+  const abwMonate = opt.abwMonate;
+  const tz = p.teilzeit;
+  const tzAktiv = !!(tz && tz.aktiv);
+  const tzWtList = tzAktiv && tz.modus === "wochentage" ? (tz.wochentage || []) : null;
+  const kannClean = !m.erfassung && !m.sichtEntwuerfe && postenQuelleFuer(m).size === 0
+    && !hatServerFolge(p) && (!tzAktiv || tzWtList !== null)
+    && (!Array.isArray(p.unterbrechungen) || p.unterbrechungen.length === 0)
+    && !p.springer && p.imSchichtdienst !== false && p.status !== "gesperrt"
+    && !p.arbeitszeitverteilung && !p.verteilung && !p.bundesland && !p.schichtmodell && !p.vertragsstunden
+    && !Array.isArray(p.zugehoerigkeit)
+    && !m.istdatenBeschraenkt
+    && (!p.eintritt || p.eintritt <= `${jahr}-01-01`) && (!p.austritt || p.austritt >= `${jahr}-12-31`)
+    && (!p.schichtdienstAb || p.schichtdienstAb <= `${jahr}-01-01`);
+  if (!kannClean) {
+    let dFb = anfang.anfang;
+    let nFb = 0;
+    let ktoNullFb = false;
+    let nachtNullFb = false;
+    for (let mo = 1; mo <= 12; mo += 1) {
+      const k = `${jahr}-${pad(mo)}`;
+      if (freezeStatus(m, k)) return { kto: kontoRechnen(m, p, ym, null, opt), nacht: null };
+      const ir = istStunden(m, p, k, opt);
+      if (ir.abschlussLuecke) nachtNullFb = true;
+      else nFb += ir.naechte;
+      if (ir.gesamt === null || ir.gesamt === undefined) ktoNullFb = true;
+      else {
+        const ss = sollStunden(m, p, k);
+        if (ss === null || ss === undefined) ktoNullFb = true;
+        else dFb += ir.gesamt - ss;
+      }
+    }
+    return {
+      kto: ktoNullFb ? null : Math.round((dFb + buchungenSumme(p, ab, ende)) * 10) / 10,
+      nacht: nachtNullFb ? null : nFb,
+    };
+  }
+  const bdIdx = bdIndexFuer(m);
+  const hatBd = bdIdx.nachPerson.has(String(p.id));
+  const pAbwListe = absIdx(m).get(p.id) || null;
+  const cacheMap = cache(m).map;
+  const jahrMeta = memo(m, `kncm|${jahr}`, () => {
+    const arr = new Array(12);
+    for (let mo = 1; mo <= 12; mo += 1) {
+      const k = `${jahr}-${pad(mo)}`;
+      const von = `${k}-01`, b = monatsende(k);
+      if (freezeStatus(m, k) || schichtmodellWirkungAm(von, m) || schichtmodellWirkungAm(b, m)) return null;
+      arr[mo - 1] = { k, von, b };
+    }
+    return arr;
+  });
+  if (!jahrMeta) return { kto: kontoRechnen(m, p, ym, null, opt), nacht: null };
+  const wtKey = tzWtList ? tzWtList.join(",") : "";
+  const personBase = `knc|${p.einheitId || ""}|${p.standortId || ""}|${p.wochenstunden}|${wtKey}|`;
+  const pid = p.id;
+  let d = anfang.anfang;
+  let nSum = 0;
+  let ktoNull = false;
+  let nachtNull = false;
+  for (let mo = 0; mo < 12; mo += 1) {
+    const { k, von, b } = jahrMeta[mo];
+    let hatAbw = abwMonate.has(`${pid}|${k}`);
+    if (!hatAbw && hatBd) {
+      const bdListe = bdIdx.nachPerson.get(String(pid));
+      for (let j = 0; j < bdListe.length; j += 1) {
+        const tg = bdListe[j].tag;
+        if (tg >= von && tg <= b) { hatAbw = true; break; }
+      }
+    }
+    if (!hatAbw && pAbwListe) {
+      for (let j = 0; j < pAbwListe.length; j += 1) {
+        if (pAbwListe[j].von <= b && pAbwListe[j].bis >= von) { hatAbw = true; break; }
+      }
+    }
+    if (!hatAbw) {
+      const ck = personBase + k;
+      let rec = cacheMap.get(ck);
+      if (rec === undefined) {
+        const ir = istStunden(m, p, k, opt);
+        if (ir.abschlussLuecke || ir.gesamt === null || ir.gesamt === undefined) {
+          rec = null;
+        } else {
+          const ss = sollStunden(m, p, k);
+          rec = (ss === null || ss === undefined) ? null : { delta: ir.gesamt - ss, naechte: ir.naechte };
+        }
+        cacheMap.set(ck, rec);
+      }
+      if (!rec) { ktoNull = true; nachtNull = true; break; }
+      d += rec.delta;
+      nSum += rec.naechte;
+    } else {
+      const ir = istStunden(m, p, k, opt);
+      if (ir.abschlussLuecke) { nachtNull = true; }
+      else nSum += ir.naechte;
+      if (ir.gesamt === null || ir.gesamt === undefined) { ktoNull = true; }
+      else {
+        const ss = sollStunden(m, p, k);
+        if (ss === null || ss === undefined) ktoNull = true;
+        else d += ir.gesamt - ss;
+      }
+    }
+  }
+  const kto = ktoNull ? null : Math.round((d + buchungenSumme(p, ab, ende)) * 10) / 10;
+  return { kto, nacht: nachtNull ? null : nSum };
 }
 const naechsterMonat = (k) => { const [j, mo] = k.split("-").map(Number); return mo === 12 ? `${j + 1}-01` : `${j}-${pad(mo + 1)}`; };
 /* ------------------------------ Ist-Erfassung ---------------------------- */

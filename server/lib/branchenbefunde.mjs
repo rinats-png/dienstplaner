@@ -24,13 +24,13 @@
 import { BRANCHENMODULE, modulAktiv, regelwertAnwenden } from "./branchenmodule.mjs";
 import { pruefeRegel } from "./regelbaukasten.mjs";
 import { kompetenzStand } from "./regelwerk.mjs";
-import { anlagenBefunde } from "./modul-anlagen.mjs";
-import { maschinenqualBefunde } from "./modul-maschinenqual.mjs";
+import { anlagenBefunde, anlagenBedarf, anlagenIndex } from "./modul-anlagen.mjs";
+import { maschinenqualBefunde, maschinenqualIndex } from "./modul-maschinenqual.mjs";
 import { geteilterdienstBefunde } from "./modul-geteilterdienst.mjs";
 import { postenBefunde } from "./modul-posten.mjs";
 import { bereichsplanBefunde } from "./modul-bereichsplan.mjs";
 import { funktionsBefunde } from "./modul-funktionsdienst.mjs";
-import { pflegequalBefunde } from "./modul-pflegequal.mjs";
+import { pflegequalBefunde, pflegequalIndex } from "./modul-pflegequal.mjs";
 import { rotationBefunde } from "./modul-rotation.mjs";
 import { bereitschaftIndex, bereitschaftWochenBefunde, bereitschaftRuheBefunde } from "./modul-bereitschaftsdienst.mjs";
 
@@ -48,9 +48,9 @@ export function hatVerbindlicheModulregeln(m, module = BRANCHENMODULE) {
  * @param {any} m0 Betrieb
  * @param {any} da Dienstart
  * @param {string} d Tag JJJJ-MM-TT
- * @param {{ personenImDienst: (d: string, daId: any) => any[], nachtraege?: (m: any) => any, person?: any, dienstAm?: (p: any, d: string) => any, qualGueltig?: (m: any, p: any, qid: string, heute: string) => boolean, einheitAm?: (p: any, d: string) => any, heute?: string, module?: readonly any[], verbindlich?: boolean }} o
+ * @param {{ personenImDienst: (d: string, daId: any) => any[], personenImDienstBasis?: (d: string, daId: any) => any[], nachtraege?: (m: any) => any, person?: any, dienstAm?: (p: any, d: string) => any, qualGueltig?: (m: any, p: any, qid: string, heute: string) => boolean, einheitAm?: (p: any, d: string) => any, heute?: string, module?: readonly any[], verbindlich?: boolean, vorab?: any }} o
  */
-export function branchenBefunde(m0, da, d, { personenImDienst, nachtraege, person, dienstAm, qualGueltig, einheitAm, heute, module = BRANCHENMODULE, verbindlich = false }) {
+export function branchenBefunde(m0, da, d, { personenImDienst, personenImDienstBasis, nachtraege, person, dienstAm, qualGueltig, einheitAm, heute, module = BRANCHENMODULE, verbindlich = false, vorab = null }) {
   if (!m0 || !da || typeof personenImDienst !== "function") return [];
   /* W86 (Opus-Befund 1): Die Befunde rechnen mit dem Wert, den die Anzeige zeigt — wirkende Nachträge nach Art. 16
      (modul-berichtigung.mjs), nur mit CENTRIC_BERICHTIGUNG_NACHTRAG (wie bestandFuerRolle). W93: Der Schalter wird am Rand
@@ -58,13 +58,82 @@ export function branchenBefunde(m0, da, d, { personenImDienst, nachtraege, perso
      weder schalter.mjs noch modul-berichtigung.mjs (Importzyklus, Umgebung des Fadens). Ohne `nachtraege` dasselbe Objekt;
      in der Sicht der Oberfläche sind sie schon angewandt. */
   const m = typeof nachtraege === "function" ? nachtraege(m0) : m0;
-  const personen = (personenImDienst(d, da.id) || []).filter((p) => p && typeof p === "object");
+  let aktiv;
+  if (vorab && vorab.aktivByM && module === BRANCHENMODULE) {
+    aktiv = vorab.aktivByM.get(m);
+    if (!aktiv) {
+      aktiv = {
+        anlagenAn: modulAktiv(m, "anlagen", module),
+        maschinenAn: modulAktiv(m, "maschinenqual", module),
+        bereichsAn: modulAktiv(m, "bereichsplan", module),
+        postenAn: modulAktiv(m, "posten", module),
+        funktionAn: modulAktiv(m, "funktionsdienst", module),
+        pflegeAn: modulAktiv(m, "pflegequal", module),
+        bdAn: modulAktiv(m, "bereitschaftsdienst", module),
+        hatVerbindlich: hatVerbindlicheModulregeln(m, module),
+      };
+      vorab.aktivByM.set(m, aktiv);
+    }
+  } else {
+    aktiv = {
+      anlagenAn: modulAktiv(m, "anlagen", module),
+      maschinenAn: modulAktiv(m, "maschinenqual", module),
+      bereichsAn: modulAktiv(m, "bereichsplan", module),
+      postenAn: modulAktiv(m, "posten", module),
+      funktionAn: modulAktiv(m, "funktionsdienst", module),
+      pflegeAn: modulAktiv(m, "pflegequal", module),
+      bdAn: modulAktiv(m, "bereitschaftsdienst", module),
+      hatVerbindlich: hatVerbindlicheModulregeln(m, module),
+    };
+  }
+  const { anlagenAn, maschinenAn, bereichsAn, postenAn, funktionAn, pflegeAn, bdAn } = aktiv;
+  let anlagenIdx = null;
+  let anlagenNoetig = false;
+  if (anlagenAn) {
+    if (vorab && vorab.anlagenIdxByM) {
+      anlagenIdx = vorab.anlagenIdxByM.get(m);
+      if (!anlagenIdx) { anlagenIdx = anlagenIndex(m); vorab.anlagenIdxByM.set(m, anlagenIdx); }
+    } else {
+      anlagenIdx = anlagenIndex(m);
+    }
+    if (vorab && vorab.anlagenBedarfByMD) {
+      let byD = vorab.anlagenBedarfByMD.get(m);
+      if (!byD) { byD = new Map(); vorab.anlagenBedarfByMD.set(m, byD); }
+      const bk = `${d}|${da.id}`;
+      let hit = byD.get(bk);
+      if (hit === undefined) { hit = anlagenBedarf(m, d, da.id, anlagenIdx).summe > 0; byD.set(bk, hit); }
+      anlagenNoetig = hit;
+    } else {
+      anlagenNoetig = anlagenBedarf(m, d, da.id, anlagenIdx).summe > 0;
+    }
+  }
+  let maschinenIdx = null;
+  let maschinenNoetig = false;
+  if (maschinenAn) {
+    if (vorab && vorab.maschinenIdxByM) {
+      maschinenIdx = vorab.maschinenIdxByM.get(m);
+      if (!maschinenIdx) { maschinenIdx = maschinenqualIndex(m); vorab.maschinenIdxByM.set(m, maschinenIdx); }
+    } else {
+      maschinenIdx = maschinenqualIndex(m);
+    }
+    maschinenNoetig = maschinenIdx.anlagen.length > 0;
+  }
+  const pflegeBrauchtVoll = typeof qualGueltig === "function" && pflegeAn && typeof personenImDienstBasis !== "function";
+  const brauchtBesetzung = anlagenNoetig || maschinenNoetig || (typeof einheitAm === "function" && bereichsAn)
+    || (typeof qualGueltig === "function" && (postenAn || funktionAn)) || pflegeBrauchtVoll;
+  const personen = brauchtBesetzung ? (personenImDienst(d, da.id) || []).filter((p) => p && typeof p === "object") : [];
   const auswerten = (r, kontext) => pruefeRegel(r, kontext);
   const tag = heute || d;
 
   const bereitschaft = [];
-  if (person && person.id !== undefined && modulAktiv(m, "bereitschaftsdienst", module)) {
-    const bIndex = bereitschaftIndex(m);
+  if (person && person.id !== undefined && bdAn) {
+    let bIndex = null;
+    if (vorab && vorab.bdIndexByM) {
+      bIndex = vorab.bdIndexByM.get(m);
+      if (!bIndex) { bIndex = bereitschaftIndex(m); vorab.bdIndexByM.set(m, bIndex); }
+    } else {
+      bIndex = bereitschaftIndex(m);
+    }
     const pid = String(person.id);
     if (bIndex.nachPerson.has(pid)) {
       for (const w of bereitschaftWochenBefunde(m, { personId: pid, von: d, bis: d, index: bIndex, module })) {
@@ -86,21 +155,36 @@ export function branchenBefunde(m0, da, d, { personenImDienst, nachtraege, perso
     }
   }
 
+  let pflegeIdx = null;
+  if (typeof qualGueltig === "function" && pflegeAn && vorab && vorab.pflegeIdxByM) {
+    pflegeIdx = vorab.pflegeIdxByM.get(m);
+    if (!pflegeIdx) { pflegeIdx = pflegequalIndex(m); vorab.pflegeIdxByM.set(m, pflegeIdx); }
+  }
+  let rotationList = null;
+  if (vorab && vorab.rotationByM && module === BRANCHENMODULE) {
+    rotationList = vorab.rotationByM.get(m);
+    if (!rotationList) { rotationList = rotationBefunde(m, { module }); vorab.rotationByM.set(m, rotationList); }
+  }
+
+  let pflegePersonen = personen;
+  if (typeof qualGueltig === "function" && pflegeAn && typeof personenImDienstBasis === "function") {
+    pflegePersonen = personenImDienstBasis(d, da.id) || [];
+  }
   const basisBefunde = [
-    ...anlagenBefunde(m, d, da.id, personen.map((p) => ({ id: p.id, merkmale: [] })), { auswerten, module }),
-    ...maschinenqualBefunde(m, d, da.id, personen, { auswerten, stand: kompetenzStand, module }),
+    ...(anlagenNoetig ? anlagenBefunde(m, d, da.id, personen.map((p) => ({ id: p.id, merkmale: [] })), { auswerten, module, index: anlagenIdx }) : []),
+    ...(maschinenNoetig ? maschinenqualBefunde(m, d, da.id, personen, { auswerten, stand: kompetenzStand, module, index: maschinenIdx }) : []),
     ...geteilterdienstBefunde(m, da, d, { person, dienstAm, auswerten, module }),
-    ...(typeof einheitAm === "function" ? bereichsplanBefunde(m, da, d, person, personen, { auswerten, einheitAm, module }) : []),
-    ...(typeof qualGueltig === "function" ? postenBefunde(m, da, d, person, personen, { auswerten, qualGueltig, heute: tag, module }) : []),
+    ...(typeof einheitAm === "function" && bereichsAn ? bereichsplanBefunde(m, da, d, person, personen, { auswerten, einheitAm, module }) : []),
+    ...(typeof qualGueltig === "function" && postenAn ? postenBefunde(m, da, d, person, personen, { auswerten, qualGueltig, heute: tag, module }) : []),
     /* WP-19.8 (F2 a): Besetzung und Qualifikation im Funktionsbereich der Person — Hinweis, sperrt nie; ohne Einteilung der Person nichts. */
-    ...(typeof qualGueltig === "function" ? funktionsBefunde(m, da, d, person, personen, { auswerten, qualGueltig, heute: tag, module }) : []),
+    ...(typeof qualGueltig === "function" && funktionAn ? funktionsBefunde(m, da, d, person, personen, { auswerten, qualGueltig, heute: tag, module }) : []),
     /* W21-P (Q3 b): Besetzung nach Qualifikationsniveau gegen die Mindestwerte des Betriebs — leer (0) = keine Prüfung, nur Hinweis. */
-    ...(typeof qualGueltig === "function" ? pflegequalBefunde(m, da, d, person, personen, { auswerten, qualGueltig, heute: tag, module }) : []),
+    ...(typeof qualGueltig === "function" && pflegeAn ? pflegequalBefunde(m, da, d, person, pflegePersonen, { auswerten, qualGueltig, heute: tag, module, index: pflegeIdx }) : []),
     ...bereitschaft,
-    ...rotationBefunde(m, { module }),
+    ...(rotationList || rotationBefunde(m, { module })),
   ];
 
-  const hart = verbindlich === true || hatVerbindlicheModulregeln(m, module);
+  const hart = verbindlich === true || aktiv.hatVerbindlich;
   /* Betriebliche Regelwerte (WP-19.0, G4) heben Hinweise auf „Achtung“. Bei verbindlichen Modulregeln
      (`verbindlich: true` oder `einstellungen.branchenmodule[id].verbindlich === true`) werden nachgewiesene
      Verletzungen (`!b.offen`) ebenfalls auf „achtung“ gehoben und blockieren ungültige Vorschläge. */
