@@ -134,6 +134,11 @@ export function TabletNavigation({
   const beschriftungenOffen = Boolean(geraet.shellZustand.beschriftungenOffen);
   const schubladeOffen = shellAktiv && geraet.layoutModus === "kompakt" && schubladeLokal;
 
+  // Schubladenzustand zurücksetzen, wenn die Shell inaktiv wird oder in den Rail-Modus wechselt.
+  useEffect(() => {
+    if (!shellAktiv || geraet.layoutModus === "rail") setSchubladeLokal(false);
+  }, [shellAktiv, geraet.layoutModus]);
+
   const stufe = GLAS_INTENSITAETEN.includes(glasIntensitaet) ? glasIntensitaet : "standard";
 
   const gruppen = useMemo(() => {
@@ -294,7 +299,7 @@ export function TabletNavigation({
       {shellAktiv ? (geraet.layoutModus === "rail" ? (
         <nav
           id={railId}
-          className="tc-nav-rail tc-glas seitenleiste offen"
+          className="tc-nav-rail tc-glas seitenleiste"
           aria-label={ariaLabel}
           data-offen={beschriftungenOffen ? "ja" : "nein"}
         >

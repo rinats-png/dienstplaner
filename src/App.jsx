@@ -762,7 +762,7 @@ html[data-v4-app] .sw-root .tc-shell .tc-kopf.kopfleiste{
   height:auto; min-height:var(--tc-kopf-hoehe); padding:8px 14px; gap:12px;
 }
 html[data-v4-app] .sw-root .tc-shell .tc-kopf.kopfleiste .tc-kopf-knopf.kopf-menue{
-  width:auto; height:auto; min-width:var(--tc-ziel); min-height:var(--tc-ziel); padding:0 10px;
+  width:auto; height:auto; min-width:var(--tc-ziel); min-height:var(--tc-ziel); padding:0 10px; border-radius:var(--tc-radius-klein);
 }
 @media (prefers-reduced-transparency: reduce), (prefers-contrast: more){
   html[data-v4-app] .sw-root .tc-shell .tc-nav-rail.seitenleiste,

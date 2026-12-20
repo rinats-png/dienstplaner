@@ -125,8 +125,10 @@ export function bestimmeGeraeteklasse(eingabe) {
    * - "rail": schwebende vertikale Glas-Seitenleiste im Querformat mit ausreichend Breite
    * - "kompakt": schmale/einblendbare Navigation im Hochformat, Split-Screen oder Telefon
    */
-  const layoutModus = (orientierung === "querformat" && containerBreite >= 840 && !splitScreen)
-    || (containerBreite >= TABLET_GRENZEN.desktopMin)
+  const layoutModus = klasse !== "telefon" && (
+    (orientierung === "querformat" && containerBreite >= 840 && !splitScreen)
+    || containerBreite >= TABLET_GRENZEN.desktopMin
+  )
     ? "rail"
     : "kompakt";
 
