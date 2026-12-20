@@ -4,6 +4,12 @@ Zweck: Vorbereitung, kontrollierter Start, Betrieb und sichere Abschaltung der i
 
 > **Wichtig:** Dieses Dokument beschreibt ausschließlich die **Vorbereitung**. Es wurde **kein** Deployment auf `srv-prod-01` ausgeführt, **kein** Produktionscontainer berührt und **keine** produktiven Daten oder Schlüssel verwendet.
 
+> **Update 6 Betriebe / 10 Rollen / Preisversion `2026-12-19`:**
+> - **6 zurücksetzbare Betriebe:** `qa-leer-2026` (0 MA), `qa-sicherheit-99` (99 MA, Basis `79 €`, § 34a), `qa-pflege-199` (199 MA, Business `199 €`, 2 Standorte `100+99`, Fachkraftquote ≥ 50 %), `qa-klinik-499` (499 MA, Enterprise `379 €`, 4 Standorte, 12/12 Module), `qa-industrie-1000` (1.000 MA, 5 Werke, Großkunde), `qa-referenz-75` (5×14 + 5 Reserven = 75 MA, 41 h/Woche).
+> - **10 getrennte temporäre Testidentitäten (`chmod 0600`):** (1) Betreiber (`qa-abnahme`), (2) Betriebsleitung, (3) Planer, (4) SUB-Planer, (5–8) Mitarbeiter 1–4, (9) Betriebsrat, (10) Benutzer eines zweiten isolierten Unternehmens (`qa-sicherheit-99`).
+> - **Kontrollierter Reset:** `./qa-reset.sh --bestaetigt` (fail-closed gegen Produktions-/Stagingpfade; blockiert bei aktiver Sperrdatei `.qa-abnahme-laeuft`).
+> - **Termius-Anleitung (`qa.centric-dienstplanung.de`):** SSH via Termius → `/opt/apps/centric-qa/.env` (`0600`, identischer Prod-`IMAGE_DIGEST`) → `Caddyfile.vorlage` mit BasicAuth/IP-Allowlist (`QA_ERLAUBT`) → `caddy validate` → erst außerhalb des Sicherungsfensters `01:30–04:00 CET` und nach Betreiberfreigabe starten.
+
 ## 1. Zeitplan (CET, 20.12.2026)
 
 | Uhrzeit | Schritt | Verantwortlich / Prüfung |

@@ -54,16 +54,31 @@ function parseCsvSemicolon(text) {
 }
 
 describe("W62 QA-Seed & isolierte Testumgebung", () => {
-  it("erzeugt deterministisch Basis (99 MA) und Enterprise (499 MA, 4 Standorte, alle 12 Module aktiv + valide)", () => {
+  it("erzeugt deterministisch alle 6 Testbetriebe (0, 99, 199, 499, 1000, 75 MA) inkl. 12 Module valide", () => {
     const b1 = baueQaBestand({ stichtag: "2026-12-20" });
     const b2 = baueQaBestand({ stichtag: "2026-12-20" });
     expect(JSON.stringify(b1)).toBe(JSON.stringify(b2));
-    expect(b1.mandanten).toHaveLength(2);
+    expect(b1.mandanten).toHaveLength(6);
 
-    const [basis, enterprise] = b1.mandanten;
+    const leer = b1.mandanten.find((m) => m.id === "qa-leer-2026");
+    const basis = b1.mandanten.find((m) => m.id === "qa-sicherheit-99");
+    const pflege = b1.mandanten.find((m) => m.id === "qa-pflege-199");
+    const enterprise = b1.mandanten.find((m) => m.id === "qa-klinik-499");
+    const industrie = b1.mandanten.find((m) => m.id === "qa-industrie-1000");
+    const referenz = b1.mandanten.find((m) => m.id === "qa-referenz-75");
 
-    /* Testbetrieb A — Basisbetrieb */
-    expect(basis.name).toBe("CENTRIC QA – Basisbetrieb");
+    expect(leer.personen).toHaveLength(0);
+    expect(pflege.personen).toHaveLength(199);
+    expect(pflege.tarif).toBe("pro");
+    expect(pflege.standorte).toHaveLength(2);
+    expect(industrie.personen).toHaveLength(1000);
+    expect(industrie.standorte).toHaveLength(5);
+    expect(referenz.personen).toHaveLength(75);
+    expect(referenz.einstellungen.sollWochenstunden).toBe(41);
+    expect(referenz.personen.filter((p) => p.springer)).toHaveLength(5);
+
+    /* Testbetrieb Sicherheit — Basisbetrieb (99 MA) */
+    expect(basis.name).toBe("CENTRIC QA – Sicherheit (99 MA)");
     expect(basis.tarif).toBe("basis");
     expect(basis.standorte).toHaveLength(1);
     expect(basis.personen).toHaveLength(99);
@@ -93,8 +108,8 @@ describe("W62 QA-Seed & isolierte Testumgebung", () => {
     expect(basis.qaHinweis.preisversionVorbereitet).toBe("2026-12-19");
     expect(basis.qaHinweis.nettoMonatVorbereitet).toBe(79);
 
-    /* Testbetrieb B — Enterprisebetrieb */
-    expect(enterprise.name).toBe("CENTRIC QA – Enterprisebetrieb");
+    /* Testbetrieb Klinik — Enterprisebetrieb (499 MA, alle 12 Module) */
+    expect(enterprise.name).toBe("CENTRIC QA – Klinikbetrieb (499 MA)");
     expect(enterprise.tarif).toBe("enterprise");
     expect(enterprise.preisversion).toBe("2026-12-19");
     expect(enterprise.standorte).toHaveLength(4);
@@ -180,7 +195,7 @@ describe("W62 QA-Seed & isolierte Testumgebung", () => {
     expect(pruefeKontiModell(konti)).toBeNull();
   });
 
-  it("schreibt server-ladbaren Bestand und isolierte Zugänge (chmod 600) mit genau 2 Betrieben für Testbetreiber", async () => {
+  it("schreibt server-ladbaren Bestand (6 Betriebe) und exakt 10 isolierte Zugänge (chmod 600)", async () => {
     const dir = neuerTempOrdner("w62-store-");
     const datenDir = path.join(dir, "data");
     const zugaengeDatei = path.join(dir, "qa-zugaenge.json");
@@ -192,16 +207,17 @@ describe("W62 QA-Seed & isolierte Testumgebung", () => {
     });
 
     expect(res.raum).toBe(QA_RAUM_STANDARD);
-    expect(res.betriebe).toHaveLength(2);
-    expect(res.betriebe[0].mitarbeiter).toBe(99);
-    expect(res.betriebe[1].mitarbeiter).toBe(499);
-    expect(res.betriebe[1].moduleAktiv).toBe(12);
+    expect(res.betriebe).toHaveLength(6);
+    expect(res.betriebe.map((b) => b.mitarbeiter)).toEqual([0, 99, 199, 499, 1000, 75]);
+    expect(res.betriebe.find((b) => b.id === "qa-klinik-499").moduleAktiv).toBe(12);
+    expect(res.kontenGesamt).toBe(10);
 
     const mode = statSync(zugaengeDatei).mode & 0o777;
     expect(mode).toBe(0o600);
     const z = JSON.parse(readFileSync(zugaengeDatei, "utf8"));
     const codes = z.zugaenge.map((e) => e.code);
-    expect(new Set(codes).size).toBe(codes.length);
+    expect(codes).toHaveLength(10);
+    expect(new Set(codes).size).toBe(10);
     expect(codes.every((c) => /^[A-Z2-9]{12}$/.test(c))).toBe(true);
 
     const vorherDaten = process.env.CENTRIC_DATEN;
@@ -212,15 +228,15 @@ describe("W62 QA-Seed & isolierte Testumgebung", () => {
       const store = getStore({ name: "centric", consistency: "strong" });
       const gelesen = await bestandLesen(store, QA_RAUM_STANDARD);
       const geladen = gelesen && gelesen.bestand;
-      expect(geladen.mandanten).toHaveLength(2);
-      expect(geladen.mandanten[0].personen).toHaveLength(99);
-      expect(geladen.mandanten[1].personen).toHaveLength(499);
+      expect(geladen.mandanten).toHaveLength(6);
+      expect(geladen.mandanten.map((m) => m.personen.length)).toEqual([0, 99, 199, 499, 1000, 75]);
 
       const konten = await alleKonten(store);
       const betreiber = Object.values(konten).filter((k) => k.rolle === "betreiber");
       expect(betreiber).toHaveLength(1);
       expect(betreiber[0].bestand).toBe(QA_RAUM_STANDARD);
       expect(betreiber[0].mandantId).toBeNull();
+      expect(Object.values(konten)).toHaveLength(10);
       expect(Object.values(konten).every((k) => k.bestand === QA_RAUM_STANDARD)).toBe(true);
     } finally {
       if (vorherDaten === undefined) delete process.env.CENTRIC_DATEN;
@@ -287,7 +303,7 @@ describe("W62 QA-Seed & isolierte Testumgebung", () => {
   });
 
   it("deploy/qa-abnahme enthält keine echten Secrets oder Produktions-URLs", () => {
-    const dateien = ["compose.yml", "Caddyfile.vorlage", "env.qa.beispiel", "qa-starten.sh", "qa-abschalten.sh", "RUNBOOK.md", "README.md"];
+    const dateien = ["compose.yml", "Caddyfile.vorlage", "env.qa.beispiel", "qa-starten.sh", "qa-reset.sh", "qa-abschalten.sh", "RUNBOOK.md", "README.md"];
     const secretMuster = [
       /sk_live_[A-Za-z0-9]+/,
       /ghp_[A-Za-z0-9]{20,}/,
