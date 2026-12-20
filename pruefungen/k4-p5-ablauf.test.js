@@ -277,7 +277,7 @@ describe("K4-P5: Synthetischer Lauf K0–K11 mit Attrappe und K4-P1-Wrapper", ()
     expect(r7.status).toBe(1);
     const list7 = readFileSync(trace7, "utf8").trim().split("\n");
     expect(list7).toContain("K7");
-    expect(list7).not.toContain("K8");
+    expect(list7).not.toContain("K8"); // kollision-ok: feste K4-Phasenkennung im Schritt-Trace-Array
 
     const dir10 = neu("stop-k10");
     const trace10 = path.join(dir10, "trace.log");
@@ -286,7 +286,7 @@ describe("K4-P5: Synthetischer Lauf K0–K11 mit Attrappe und K4-P1-Wrapper", ()
     const list10 = readFileSync(trace10, "utf8").trim().split("\n");
     expect(list10).toContain("K10c-2");
     expect(list10).not.toContain("K10c-3");
-    expect(list10).not.toContain("K11");
+    expect(list10).not.toContain("K11"); // kollision-ok: feste K4-Phasenkennung im Schritt-Trace-Array
   });
 
   it("K4-P1-Wrapper lehnt leere Ausgabe bzw. unbekannte WARNUNG fail-closed ab", () => {
