@@ -26,7 +26,7 @@ import { fileURLToPath } from "node:url";
 
 import { getStore } from "../server/lib/ablage.mjs";
 import { baueLeerenBetrieb } from "../server/lib/leerbetrieb.mjs";
-import { AKTUELLE_PREISVERSION, preisRechnen, preisversion } from "../server/lib/preise.mjs";
+import { AKTUELLE_PREISVERSION, PREISVERSION_1211, preisRechnen, preisversion } from "../server/lib/preise.mjs";
 import { PAKET_FREIGABEN, SELBSTSTART_BUCHT_PAKET, paketZustand, paketBuchbar } from "../server/lib/paketstand.mjs";
 import { FREIGEGEBENER_STAND } from "../server/lib/einwilligung.mjs";
 import { FREIGEGEBENE_UNTERLAGEN } from "../server/lib/vertragsannahme.mjs";
@@ -179,7 +179,8 @@ async function starteProduktionsServer(profilId) {
 
   try {
     const store = getStore({ name: "centric", consistency: "strong" });
-    const pv = preisversion(AKTUELLE_PREISVERSION);
+    /* Historischer 1-Inklusivpaket-Vertrag (PREISVERSION_1211): prüft den 1-Platz-Wechsel & Rechnung ohne Rückwirkung. */
+    const pv = preisversion(PREISVERSION_1211);
 
     const gEnt = baueLeerenBetrieb({
       name: "W39 Enterprise GmbH",
@@ -195,7 +196,7 @@ async function starteProduktionsServer(profilId) {
     mEnt.name = "W39 Enterprise GmbH";
     mEnt.branche = "sicherheit";
     mEnt.tarif = "enterprise";
-    mEnt.preisversion = AKTUELLE_PREISVERSION;
+    mEnt.preisversion = PREISVERSION_1211;
     mEnt.pakete = ["sicherheit", "industrie"];
     mEnt.paketZustimmungen = [
       {
@@ -543,7 +544,7 @@ for (const profil of PROFILE) {
       schritt(`Start auf Port ${env.port}`);
 
       // Produktions-Konstanten unverändert
-      expect(AKTUELLE_PREISVERSION).toBe("2026-12-11");
+      expect(AKTUELLE_PREISVERSION).toBe("2026-12-19");
       expect(SELBSTSTART_BUCHT_PAKET).toBe(false);
       expect(FREIGEGEBENER_STAND).toBeNull();
       expect(FREIGEGEBENE_UNTERLAGEN).toBeNull();
@@ -554,12 +555,23 @@ for (const profil of PROFILE) {
         expect(paketBuchbar(pid), `paketBuchbar(${pid})`).toBe(true);
       }
       const pv = preisversion(AKTUELLE_PREISVERSION);
+      expect(pv.tarife.find((t) => t.id === "basis")?.grund).toBe(79);
+      expect(pv.tarife.find((t) => t.id === "pro")?.grund).toBe(199);
+      expect(pv.tarife.find((t) => t.id === "enterprise")?.grund).toBe(379);
+      expect(pv.tarife.find((t) => t.id === "enterprise")?.paketeInklusive).toBe(2);
       expect(pv.pakete.sicherheit).toBe(79);
       expect(pv.pakete.industrie).toBe(59);
       expect(preisRechnen(AKTUELLE_PREISVERSION, {
         tarif: "enterprise", planer: 1, standortPersonen: [1], pakete: ["sicherheit", "industrie"], berechenbar: () => true,
-      }).gesamt).toBe(358);
+      }).gesamt).toBe(379);
       expect(preisRechnen(AKTUELLE_PREISVERSION, {
+        tarif: "enterprise", planer: 1, standortPersonen: [1], pakete: ["sicherheit", "industrie"], berechenbar: () => true, inklusivPaket: "industrie",
+      }).gesamt).toBe(379);
+      // Historischer 1-Inklusivpaket-Vertrag (PREISVERSION_1211) unverändert
+      expect(preisRechnen(PREISVERSION_1211, {
+        tarif: "enterprise", planer: 1, standortPersonen: [1], pakete: ["sicherheit", "industrie"], berechenbar: () => true,
+      }).gesamt).toBe(358);
+      expect(preisRechnen(PREISVERSION_1211, {
         tarif: "enterprise", planer: 1, standortPersonen: [1], pakete: ["sicherheit", "industrie"], berechenbar: () => true, inklusivPaket: "industrie",
       }).gesamt).toBe(378);
 
@@ -583,7 +595,7 @@ for (const profil of PROFILE) {
         await expect(btPage.getByRole("heading", { name: "Branchenpakete" })).toBeVisible({ timeout: 15_000 });
         await btPage.getByRole("button", { name: /W39 Enterprise GmbH/ }).click();
       };
-      const inklusivSelect = () => btPage.getByLabel("Inklusivpaket (Enterprise)");
+      const inklusivSelect = () => btPage.getByLabel("Inklusivpaket auswählen");
       const abrechnungKarte = () => btPage.locator(".karte").filter({ hasText: "Aktuelle Abrechnung" }).first();
 
       // ═══════════════════════════════════════════════════════════════════
@@ -597,6 +609,7 @@ for (const profil of PROFILE) {
 
       const mStart = await mandantLesen(btPage, "m-enterprise");
       expect(Object.hasOwn(mStart.preisgestaltung || {}, "inklusivPaket")).toBe(false);
+      expect(Object.hasOwn(mStart.preisgestaltung || {}, "inklusivPakete")).toBe(false);
 
       // In Preisgestaltung ist „Automatisch“ vorgewählt; Aktuelle Abrechnung = 358,00 €
       await oeffneDetail();
@@ -620,7 +633,7 @@ for (const profil of PROFILE) {
       await pruefeKeinUeberlauf(btPage, `${profil.label} BetreiberDetail industrie`);
 
       const mInd = await mandantLesen(btPage, "m-enterprise");
-      expect(mInd.preisgestaltung?.inklusivPaket).toBe("industrie");
+      expect(mInd.preisgestaltung?.inklusivPakete).toEqual(["industrie"]);
 
       await oeffnePakete();
       await expect(aufpreisKarte()).toContainText(euroGanzFlex(79));
@@ -703,6 +716,7 @@ for (const profil of PROFILE) {
       expect((mNachAus.paketZustimmungen || []).some((z) => z.paket === "industrie"), "Zustimmung industrie entzogen").toBe(false);
       expect((mNachAus.paketZustimmungen || []).some((z) => z.paket === "sicherheit"), "Zustimmung sicherheit bleibt").toBe(true);
       expect(Object.hasOwn(mNachAus.preisgestaltung || {}, "inklusivPaket"), "inklusivPaket bereinigt").toBe(false);
+      expect(Object.hasOwn(mNachAus.preisgestaltung || {}, "inklusivPakete"), "inklusivPakete bereinigt").toBe(false);
 
       await oeffnePakete();
       await expect(aufpreisKarte()).toContainText(euroGanzFlex(0));
