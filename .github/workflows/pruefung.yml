@@ -3,7 +3,7 @@
 # Aufbau (17 Jobs, Peak <= 18 <= 20 Standard-Runner, 0 EUR Zusatzkosten):
 #   - Fast-Fail Gruppe A: lint, typen, verdrahtung, ci-abdeckung, sammelpruefung,
 #     actions-pins, build (+ dist/-Artefakt)
-#   - 8 global balancierte Vitest-Shards (vitest-1..8, LPT auf Median-Laufzeiten)
+#   - 8 global balancierte Vitest-Shards (vitest-1..8, Worst-Case-LPT auf Basis PR #755 + Historie, Intelligence 3-Wege-Split)
 #   - 1 Container-Lane (pruefen-c-container, lädt dist/ aus gruppe-a-fastfail)
 #   - 8 Playwright-Shards (browser-shards, werkzeug/ci/playwright-shards.mjs, E2E_WORKERS=4, Chromium-Cache)
 #   - 1 WCAG-Matrix-Lane (wcag-matrix-lauf, Chromium-Cache)
@@ -68,80 +68,62 @@ jobs:
           node-version: "22"
           cache: npm
       - run: npm ci
-      - name: Telefon und Tablet, Bedienabläufe (WP-21 Teil 2)
-        run: npm run pruefung:geraete-ablaeufe
-      - name: Telefon, Schichtverantwortung Uebergabe und Krankmeldung (WP-21-SV)
-        run: npm run pruefung:geraete-sv-uebergabe
-      - name: Branchenmodule, modulAktiv nur Allowlist-Status (WP-19 B4)
-        run: npm run pruefung:modulaktiv
-      - name: Staging O2, Vorbereitung offline
-        run: npm run pruefung:staging-o2
-      - name: WP-33 Rest, axe-Flächen der Browserabnahme
-        run: npm run pruefung:e2e-flaechen
-      - name: Barrierefreiheit WP-40, Browser-Abnahme ohne Browser
-        run: npm run pruefung:wcag-wp40
-      - name: Preisparität 2026-12-19 (W72)
-        run: npm run pruefung:w72-preisparitaet
-      - name: Mehrere Schichtmodelle je Person (IMP-6 Teil 2)
-        run: npm run pruefung:imp6-mehrfachmodelle
-      - name: Monatsabschluss segmentweise (WP-48.7)
-        run: npm run pruefung:wp48-abschluss
-      - name: Browser-Abnahme V4, reine Bewertung
-        run: npm run pruefung:browser-abnahme-kern
-      - name: Design-Tokens V4
-        run: npm run pruefung:v4-tokens
-      - name: Pilot-Seeds
-        run: npm run pruefung:pilot-seeds
-      - name: Regelregister
-        run: npm run pruefung:register
-      - name: Laufzeit
-        run: npm run pruefung:laufzeit
-      - name: Kontrast
-        run: npm run pruefung:kontrast
-      - name: Lenkzeiten
-        run: npm run pruefung:fahrzeit
-      - name: Lohnvorbereitung
-        run: npm run pruefung:lohnvorbereitung
-      - name: Zugangscodes
-        run: npm run pruefung:codes
-      - name: Scherben
-        run: npm run pruefung:scherben
-      - name: Ablage
-        run: npm run pruefung:ablage
-      - name: Rechtetabellen vergleichen
-        run: npm run pruefung:matrix
-      - name: Intelligence-Faktenpaket (Positivliste, Alias, Leck-Prüfung)
-        run: npm run pruefung:intelligence
-      - name: Oberfläche gerendert
-        run: npm run pruefung:render
-      - name: Planfreigabe nur Leitung und Planung (RB-1)
-        run: npm run pruefung:rb1-plan-publish
-      - name: Preisanzeige nach Rolle
-        run: npm run pruefung:preisanzeige
-      - name: Erstbefüllung
-        run: npm run pruefung:erstbefuellung
-      - name: Session am Betrieb
-        run: npm run pruefung:mandanten-session
-      - name: Mailversand
-        run: npm run pruefung:post
+      - name: Sitzungen
+        run: npm run pruefung:sitzungen
+      - name: Smoke-Tageswechsel
+        run: npm run pruefung:smoke-tageswechsel
+      - name: Anmeldesperre (SI-P7)
+        run: npm run pruefung:anmeldesperre
+      - name: BE-1, Kontosperren und entzogene Mitgliedschaften nach Rücksprung wirksam
+        run: npm run pruefung:be1-konto-widerrufbuch
+      - name: G9-Nachträge, Verkauf, Preisgestaltung, Stufen
+        run: npm run pruefung:g9
+      - name: Sicherung und Wiederherstellung
+        run: npm run pruefung:sicherung-ablage
+      - name: Schichtmodell-Vorschau im Import, ohne Schreiben (IMP-6)
+        run: npm run pruefung:import-schichtmodell-vorschau
+      - name: Synthetische Testdateien und Testmatrix des Imports (IMP-8)
+        run: npm run pruefung:imp8-testmatrix
+      - name: Erkennung gestrandeter Betriebe, nur lesend, synthetische Sicherungen
+        run: npm run pruefung:erkennung
+      - name: Fachprüfungen Server
+        run: npm run pruefung:fachpruefung
+      - name: Selbststart
+        run: npm run pruefung:starten
       - name: Provisionierung
         run: npm run pruefung:provisionierung
-      - name: Schalter des Selbststarts
-        run: npm run pruefung:selbststart-schalter
+      - name: Sicherungen in der Oberfläche
+        run: npm run pruefung:wiederherstellen-ui
+      - name: Erstbefüllung
+        run: npm run pruefung:erstbefuellung
+      - name: Design-Tokens V4
+        run: npm run pruefung:v4-tokens
+      - name: Klärungsbedürftige Besetzung (RB-5)
+        run: npm run pruefung:rb5-klaerung
       - name: Schalter des Demozugangs
         run: npm run pruefung:demo-schalter
-      - name: Betreiber-Passwortfelder (SI-P4)
-        run: npm run pruefung:betreiber-passwortfelder
-      - name: Arbeitssitzungsbindung
-        run: npm run pruefung:arbeitssitzung
-      - name: Lebendigkeit der Sitzungen
-        run: npm run pruefung:lebendigkeit
-      - name: Inventar der Sitzungszugriffe
-        run: npm run pruefung:sitzungsinventar
-      - name: W69 Website SEO, A11y und Tarif-Helfer
-        run: npm run pruefung:website-w69
-      - name: CI-Phase-2 Parität, Sharding und Verhaltensprüfung
-        run: npm run pruefung:ci-phase2
+      - name: Verwaltungswege
+        run: npm run pruefung:verwaltungswege
+      - name: Preisparität 2026-12-19 (W72)
+        run: npm run pruefung:w72-preisparitaet
+      - name: W62 Einrichtungszugriff
+        run: npm run pruefung:w62-einrichtungszugriff
+      - name: W73 Kundenweg-Vollregression
+        run: npm run pruefung:w73-kundenweg
+      - name: Wiederherstellung schützt Verborgenes
+        run: npm run pruefung:wiederherstellung-schutz
+      - name: E-Mail-Adressen
+        run: npm run pruefung:adressen
+      - name: Lenkzeiten
+        run: npm run pruefung:fahrzeit
+      - name: Schichtmodelle und Schichtzyklen (IMP-6)
+        run: npm run pruefung:import-schichtmodelle
+      - name: W66 Pilot-Fixtures
+        run: npm run pruefung:w66-pilot-fixtures
+      - name: Scherben
+        run: npm run pruefung:scherben
+      - name: Zugangscodes
+        run: npm run pruefung:codes
   vitest-2:
     runs-on: ubuntu-latest
     timeout-minutes: 15
@@ -154,58 +136,60 @@ jobs:
           node-version: "22"
           cache: npm
       - run: npm ci
-      - name: Nachtdienst ohne Einstempeln, Dienstende stempeln
-        run: npm run pruefung:nachtdienst-ohne-einstempeln
-      - name: Intelligence-Oberfläche ohne Node-APIs (Browser)
-        run: npm run pruefung:intelligence-browser
-      - name: Durchsatz-Werkzeug und Prozess-Wächter
-        run: npm run pruefung:durchsatz
-      - name: BE-1, Kontosperren und entzogene Mitgliedschaften nach Rücksprung wirksam
-        run: npm run pruefung:be1-konto-widerrufbuch
-      - name: Personalimport (IMP-1)
-        run: npm run pruefung:import-bestand
-      - name: Objektbericht-Dienstzeit aus der bestätigten Ist-Zeit (WP-19.3, OB-2)
-        run: npm run pruefung:objektbericht-dienstzeit
       - name: Teilspeicherung je Segment mit Versionen (WP-48.3)
         run: npm run pruefung:wp48-teilweg
-      - name: MU2, Kern
-        run: npm run pruefung:mu2-kern
-      - name: Aufbewahrung
-        run: npm run pruefung:aufbewahrung
-      - name: Leserechte
-        run: npm run pruefung:leserechte
-      - name: Sicht der Beschäftigten
-        run: npm run pruefung:sicht
-      - name: Selbstservice der Beschäftigten
-        run: npm run pruefung:selbstservice
-      - name: Mandanten-Integrität
-        run: npm run pruefung:mandanten
-      - name: Integrationsabnahme Kette A + B
-        run: npm run pruefung:abnahme-ab
-      - name: Abnahme V4 Strang C (Sicherung, Fehlerzustände, Module, KI/Import aus)
-        run: npm run pruefung:abnahme-c
-      - name: Zeiterfassung
-        run: npm run pruefung:zeiterfassung
-      - name: ACC45-Werkzeuge
-        run: npm run pruefung:acc45-werkzeuge
+      - name: Mail und Push (WP-30)
+        run: npm run pruefung:mail-push-produktion && npm run pruefung:mail-push-anbieter && npm run pruefung:mail-push-handler
+      - name: Mehrere Schichtmodelle je Person (IMP-6 Teil 2)
+        run: npm run pruefung:imp6-mehrfachmodelle
+      - name: Bremsen im Echtbetrieb (WP-47)
+        run: npm run pruefung:bremse-wp47
+      - name: Selbsttest der Anwendung
+        run: npm run pruefung:selbst
+      - name: Account-Anmeldung
+        run: npm run pruefung:accountanmeldung
+      - name: Schichtverantwortung
+        run: npm run pruefung:schichtverantwortung
+      - name: Betriebsauswahl
+        run: npm run pruefung:betriebsauswahl
+      - name: Personalimport, Endpunkt
+        run: npm run pruefung:import-endpunkt
+      - name: Branchenprofile
+        run: npm run pruefung:branchen
+      - name: WP-16c Messung des Korrekturpfads (kleiner Maßstab)
+        run: npm run pruefung:wp16c-messung
       - name: E-15 Bereiche
         run: npm run pruefung:e15-bereiche
+      - name: Krankmeldung Benachrichtigung (RB-4)
+        run: npm run pruefung:rb4-krankmeldung-benachrichtigung
+      - name: Zustellung-Rechte
+        run: npm run pruefung:zustellung-rechte
+      - name: Kalenderfeed-Autorität
+        run: npm run pruefung:kalender-feed-autoritaet
+      - name: Prozesssperre der Ablage
+        run: npm run pruefung:prozesssperre
+      - name: Rollenvergabe
+        run: npm run pruefung:rollen
+      - name: Stempel- und Ist-Daten unter Rollenschutz
+        run: npm run pruefung:stempeldaten && npm run pruefung:istdaten
+      - name: Fehlerzustände der Oberfläche
+        run: npm run pruefung:fehlerzustaende-ui
+      - name: Personalimport (IMP-1)
+        run: npm run pruefung:import-bestand
       - name: Unbekannte Rollen
         run: npm run pruefung:rollen-failclosed
-      - name: Accounts und Mitgliedschaften
-        run: npm run pruefung:accounts
       - name: Account-Isolation
         run: npm run pruefung:account-isolation
-      - name: Selbststart
-        run: npm run pruefung:starten
-      - name: Schalter der öffentlichen Registrierung
-        run: npm run pruefung:registrierung-schalter
-      - name: Smoke-Tageswechsel
-        run: npm run pruefung:smoke-tageswechsel
-      - name: W70 Qualitäts-, Sicherheits- und Perf-Prüfungen
-        run: npm run pruefung:w70-gesamt
-      - name: Sicherung und Wiederherstellung
-        run: npm run pruefung:sicherung-ablage
+      - name: Barrierefreiheit WP-40, Browser-Abnahme ohne Browser
+        run: npm run pruefung:wcag-wp40
+      - name: Einmal-Token
+        run: npm run pruefung:token
+      - name: Leserechte
+        run: npm run pruefung:leserechte
+      - name: Schutzmerkmale Sicht
+        run: npm run pruefung:schutzmerkmale-sicht
+      - name: W67 Performance Bereitschaft
+        run: npm run pruefung:w67-perf-bereitschaft
   vitest-3:
     runs-on: ubuntu-latest
     timeout-minutes: 15
@@ -218,58 +202,60 @@ jobs:
           node-version: "22"
           cache: npm
       - run: npm ci
-      - name: Selbstauskunft und Einbindung
-        run: npm run pruefung:selbstauskunft-ui
-      - name: WP-16c Messung des Korrekturpfads (kleiner Maßstab)
-        run: npm run pruefung:wp16c-messung
       - name: Querschnittsprüfungen (bisher nicht verdrahtet)
         run: npm run pruefung:querschnitt
-      - name: Darstellung Telefon und Tablet (WP-35, WP-21)
-        run: npm run pruefung:darstellung && npm run pruefung:geraete
-      - name: QS-ZEIT, feste Zeitbasis und Grenzuhren
-        run: npm run pruefung:qs-zeitbasis && npm run pruefung:geo-uhren
-      - name: Import KI-Schnittstelle ohne Aktivierung (IMP-9)
-        run: npm run pruefung:import-ki
-      - name: Schichtmodell-Ergebnis je Vorgang zwischengespeichert (IMP-6)
-        run: npm run pruefung:import-analyse-cache
-      - name: Live-Prüfung Schichtfolge-Editor (WP-I2)
-        run: npm run pruefung:schichtfolge-live
-      - name: Fehlerzustände der Oberfläche
-        run: npm run pruefung:fehlerzustaende-ui
-      - name: Branchenprofile
-        run: npm run pruefung:branchen
       - name: Branchenmodule
         run: npm run pruefung:branchenmodule
-      - name: Psychiatrie-Personalvorgaben
-        run: npm run pruefung:ppprl
-      - name: Entwürfe nicht an Beschäftigte
-        run: npm run pruefung:entwuerfe
-      - name: Sicherungen in der Oberfläche
-        run: npm run pruefung:wiederherstellen-ui
-      - name: Sicherungsschlüssel und Code-Sitzung
-        run: npm run pruefung:sicherungsschluessel
-      - name: Wiederherstellung schützt Verborgenes
-        run: npm run pruefung:wiederherstellung-schutz
-      - name: Session-Kanal
-        run: npm run pruefung:session-kanal
-      - name: Einmal-Token
-        run: npm run pruefung:token
-      - name: Überwachung (/gesund, Alarm)
-        run: npm run pruefung:gesund
-      - name: Herkunft und X-Forwarded-For
-        run: npm run pruefung:herkunft
-      - name: Konto-Anmeldeweg mit zweitem Faktor
-        run: npm run pruefung:konto-anmeldeweg
-      - name: Kontowiederherstellung Oberfläche (WR-6)
-        run: npm run pruefung:verlustweg-oberflaeche
-      - name: Krankmeldung zweistufig (RB-2)
-        run: npm run pruefung:rb2-krankmeldung
-      - name: Tarifwerke
-        run: npm run pruefung:tarife
+      - name: Erstanmeldung der Leitung im leeren Betrieb (A-3, serverseitig)
+        run: npm run pruefung:erstleitung
+      - name: E-M6, widerrufene Zugangscodes nach Rücksprung ungültig
+        run: npm run pruefung:em6-rollback-codes
+      - name: Datenintegrität bei gleichzeitigem Schreiben
+        run: npm run pruefung:datenintegritaet
+      - name: Branchenmodule, Abnahmematrix im Prüfmodus (WP-19.13 Teil)
+        run: npm run pruefung:modulabnahme
+      - name: Selbstservice der Beschäftigten
+        run: npm run pruefung:selbstservice
+      - name: Personalimport, Oberfläche
+        run: npm run pruefung:import-oberflaeche
+      - name: Oberfläche Selbstservice
+        run: npm run pruefung:oberflaeche
       - name: W69 Qualitäts- und Sicherheitsprüfungen
         run: npm run pruefung:w69-gesamt
+      - name: Aufbewahrung
+        run: npm run pruefung:aufbewahrung
+      - name: Standortprüfung beim Stempeln
+        run: npm run pruefung:geo
+      - name: Erstes Passwort über HTTP
+        run: npm run pruefung:passwort-http
+      - name: Schichtmodell-Ergebnis je Vorgang zwischengespeichert (IMP-6)
+        run: npm run pruefung:import-analyse-cache
+      - name: Krankmeldung zweistufig (RB-2)
+        run: npm run pruefung:rb2-krankmeldung
+      - name: PERFORMANCE 2027 Phase 1-3 Prüfungen
+        run: npm run pruefung:p2027-gesamt
+      - name: Bremse im Prozess
+        run: npm run pruefung:bremse-lokal
+      - name: Kalender-Rechte
+        run: npm run pruefung:kalender-rechte
+      - name: Rechtstexte, Social-Vorschau, Art.-9-Katalog
+        run: npm run pruefung:rechtstexte
+      - name: W62 QA-Seed
+        run: npm run pruefung:w62-qa-seed
+      - name: Ablage
+        run: npm run pruefung:ablage
+      - name: Accounts und Mitgliedschaften
+        run: npm run pruefung:accounts
+      - name: Bereich Ausschreibungen
+        run: npm run pruefung:bereich-ausschreibungen
+      - name: Gestalt
+        run: npm run pruefung:gestalt
+      - name: Pilot-Tagesbericht
+        run: npm run pruefung:pilot-tagesbericht
       - name: Standorte
         run: npm run pruefung:standorte
+      - name: W71 Betreiber-, Abrechnungs- und Perf-Prüfungen
+        run: npm run pruefung:w71-gesamt
   vitest-4:
     runs-on: ubuntu-latest
     timeout-minutes: 15
@@ -282,60 +268,60 @@ jobs:
           node-version: "22"
           cache: npm
       - run: npm ci
-      - name: G9-Nachträge, Verkauf, Preisgestaltung, Stufen
-        run: npm run pruefung:g9
-      - name: Rechtstexte, Social-Vorschau, Art.-9-Katalog
-        run: npm run pruefung:rechtstexte
-      - name: Telefon und Tablet, Abläufe gerendert (WP-21 Teil 3)
-        run: npm run pruefung:geraete-ablaeufe-render
-      - name: Branchenmodule, Abnahmematrix im Prüfmodus (WP-19.13 Teil)
-        run: npm run pruefung:modulabnahme
-      - name: Erkennung gestrandeter Betriebe, nur lesend, synthetische Sicherungen
-        run: npm run pruefung:erkennung
-      - name: E-M6, widerrufene Zugangscodes nach Rücksprung ungültig
-        run: npm run pruefung:em6-rollback-codes
-      - name: Schichtmodelle und Schichtzyklen (IMP-6)
-        run: npm run pruefung:import-schichtmodelle
+      - name: BE-2 A1, Pflicht-Faktor und verbrauchte Wiederherstellungscodes nach Rücksprung
+        run: npm run pruefung:be2-a1-zweiter-faktor
+      - name: Intelligence Planer-Kern (planer-kern, testumgebung, rechenpool)
+        run: npm run pruefung:intelligence-planer-kern
+      - name: Monatsabschluss segmentweise (WP-48.7)
+        run: npm run pruefung:wp48-abschluss
+      - name: ACC45-Werkzeuge
+        run: npm run pruefung:acc45-werkzeuge
+      - name: Konto-Anmeldeweg mit zweitem Faktor
+        run: npm run pruefung:konto-anmeldeweg
+      - name: Öffnen des Plans schreibt nicht (WP-48-GB)
+        run: npm run pruefung:wp48-gb-oeffnen
+      - name: Rennen um die Verlängerung
+        run: npm run pruefung:sitzungsrennen
+      - name: Bereitstellungsskript
+        run: npm run pruefung:zugaenge
+      - name: Herkunft und X-Forwarded-For
+        run: npm run pruefung:herkunft
+      - name: Aufbau der Anwendung (WP-39)
+        run: npm run pruefung:app-aufbau
+      - name: Objektbericht-Dienstzeit aus der bestätigten Ist-Zeit (WP-19.3, OB-2)
+        run: npm run pruefung:objektbericht-dienstzeit
+      - name: ACC45-Status aus einer Quelle
+        run: npm run pruefung:acc45-status
       - name: Abnahme V4 Strang A, Geschäftsablauf über zwei Betriebe
         run: npm run pruefung:abnahme-a-ablauf
-      - name: Eintrittsdatum ohne stille Ersetzung
-        run: npm run pruefung:person-eintritt
-      - name: Konto-Wiederherstellung, Kern
-        run: npm run pruefung:konto-wiederherstellung
-      - name: Stempel- und Ist-Daten unter Rollenschutz
-        run: npm run pruefung:stempeldaten && npm run pruefung:istdaten
-      - name: Untergrenzen
-        run: npm run pruefung:ppugv
-      - name: Einladungen
-        run: npm run pruefung:einladungen
-      - name: Personendaten
-        run: npm run pruefung:personendaten
-      - name: Schichtverantwortung
-        run: npm run pruefung:schichtverantwortung
-      - name: Betreiberfelder
-        run: npm run pruefung:betreiberfelder
-      - name: Zustellung-Rechte
-        run: npm run pruefung:zustellung-rechte
-      - name: Mail und Push (WP-30)
-        run: npm run pruefung:mail-push-produktion && npm run pruefung:mail-push-anbieter && npm run pruefung:mail-push-handler
+      - name: Nachtdienst ohne Einstempeln, Dienstende stempeln
+        run: npm run pruefung:nachtdienst-ohne-einstempeln
+      - name: Schreibhalt unter Last
+        run: npm run pruefung:schreibhalt-last
+      - name: Session am Betrieb
+        run: npm run pruefung:mandanten-session
       - name: Mail aus Testräumen (SI-P3)
         run: npm run pruefung:testraum-mail
-      - name: Kalenderfeed live und gebunden
-        run: npm run pruefung:kalender-feed-live
-      - name: E-Mail-Adressen
-        run: npm run pruefung:adressen
-      - name: Dokumentation
-        run: npm run pruefung:doku
-      - name: Faktorpflicht je Konto (OPT-4)
-        run: npm run pruefung:konto-faktor-pflicht
-      - name: Kontowiederherstellung Verlustfall (WR-3)
-        run: npm run pruefung:kontowiederherstellung-verlust
-      - name: Klärungsbedürftige Besetzung (RB-5)
-        run: npm run pruefung:rb5-klaerung
+      - name: Beschäftigungsmodelle
+        run: npm run pruefung:beschaeftigung
       - name: Betreiberrechte
         run: npm run pruefung:betreiber
-      - name: W67 Performance Bereitschaft
-        run: npm run pruefung:w67-perf-bereitschaft
+      - name: Schalter der öffentlichen Registrierung
+        run: npm run pruefung:registrierung-schalter
+      - name: Sicht der Beschäftigten
+        run: npm run pruefung:sicht
+      - name: W62 Rabatte & Aktionen
+        run: npm run pruefung:w62-rabatte-aktionen
+      - name: Bereich Tagesnotizen
+        run: npm run pruefung:bereich-tagesnotizen
+      - name: Import KI-Schnittstelle ohne Aktivierung (IMP-9)
+        run: npm run pruefung:import-ki
+      - name: Preisanzeige nach Rolle
+        run: npm run pruefung:preisanzeige
+      - name: Tarifwerke
+        run: npm run pruefung:tarife
+      - name: W73-W09 Backend-Performance & Parität
+        run: npm run pruefung:w73-w09-backend-perf
   vitest-5:
     runs-on: ubuntu-latest
     timeout-minutes: 15
@@ -348,58 +334,62 @@ jobs:
           node-version: "22"
           cache: npm
       - run: npm ci
-      - name: Branch-Schutz (Prüfwerkzeug)
-        run: npm run pruefung:branchschutz
+      - name: Einladungen
+        run: npm run pruefung:einladungen
+      - name: Intelligence Sonstige (übrige intelligence-* + 6 Begleitdateien)
+        run: npm run pruefung:intelligence-sonstige
+      - name: Zeiterfassung
+        run: npm run pruefung:zeiterfassung
+      - name: Faktorpflicht je Konto (OPT-4)
+        run: npm run pruefung:konto-faktor-pflicht
+      - name: Zugangsanlage mit frischem Faktor und Kundenraumschutz
+        run: npm run pruefung:zugaenge-faktor
+      - name: Entwürfe nicht an Beschäftigte
+        run: npm run pruefung:entwuerfe
+      - name: Abnahme V4 Strang C (Sicherung, Fehlerzustände, Module, KI/Import aus)
+        run: npm run pruefung:abnahme-c
+      - name: Kalenderfeed live und gebunden
+        run: npm run pruefung:kalender-feed-live
+      - name: Konto-Wiederherstellung, Kern
+        run: npm run pruefung:konto-wiederherstellung
+      - name: Sitzungsbindung
+        run: npm run pruefung:sitzungsbindung
+      - name: B-3 Zugänge
+        run: npm run pruefung:b3-zugaenge
+      - name: Pilot-Seeds
+        run: npm run pruefung:pilot-seeds
       - name: Branchenmodule, Oberfläche ohne Schreibaktionen bei Status geplant (WP-19 B5)
         run: npm run pruefung:modul-altwege-oberflaeche
-      - name: BE-2 A1, Pflicht-Faktor und verbrauchte Wiederherstellungscodes nach Rücksprung
-        run: npm run pruefung:be2-a1-zweiter-faktor
-      - name: BE-3, Sicherung und Vereinigung der Widerrufbücher
-        run: npm run pruefung:be3-widerrufbuch-sicherung
-      - name: ZEIT-E, Zuschläge in den Umstellungsnächten
-        run: npm run pruefung:zeit-e
-      - name: WP-ZEIT, Berlin-Tagesformeln über die zentrale Zeitbasis
-        run: npm run pruefung:zeit-tagesformeln
-      - name: Personalimport Organisationseinheiten nur mit org.edit (IMP-5)
-        run: npm run pruefung:import-org
-      - name: Import Oberfläche, Parser und Vertrag stimmen überein (IMP-11)
-        run: npm run pruefung:import-abweichungen
-      - name: Öffnen des Plans schreibt nicht (WP-48-GB)
-        run: npm run pruefung:wp48-gb-oeffnen
-      - name: Aufbau der Anwendung (WP-39)
-        run: npm run pruefung:app-aufbau
-      - name: Sicherung, Alarm
-        run: npm run pruefung:sicherung-alarm
-      - name: Schutzdaten
-        run: npm run pruefung:schutzdaten
-      - name: Gestalt
-        run: npm run pruefung:gestalt
-      - name: DSGVO serverseitig
-        run: npm run pruefung:dsgvo-server
-      - name: Bereitstellungsskript
-        run: npm run pruefung:zugaenge
+      - name: Eintrittsdatum ohne stille Ersetzung
+        run: npm run pruefung:person-eintritt
+      - name: PWA (Verknüpfungen, Dienstarbeiter, Zwischenspeicher)
+        run: npm run pruefung:pwa
+      - name: Sicht der Schichtverantwortung
+        run: npm run pruefung:sicht-schicht
       - name: Sicherungen
         run: npm run pruefung:sicherungen
-      - name: Datenintegrität bei gleichzeitigem Schreiben
-        run: npm run pruefung:datenintegritaet
-      - name: Sicht von Planung und Leitung
-        run: npm run pruefung:sicht-pl
-      - name: Rechtematrix
-        run: npm run pruefung:rechtematrix
-      - name: Kalender-Rechte
-        run: npm run pruefung:kalender-rechte
+      - name: Passwörter
+        run: npm run pruefung:passwoerter
+      - name: Betreiberfelder
+        run: npm run pruefung:betreiberfelder
+      - name: CI-Phase-2 Parität, Sharding und Verhaltensprüfung
+        run: npm run pruefung:ci-phase2
+      - name: Schutzregeln Ersatzsuche
+        run: npm run pruefung:schutzregeln-ersatzsuche
+      - name: W63 Zahlungsstatus & Testrechnung
+        run: npm run pruefung:w63-zahlung-rechnung
+      - name: Import Oberfläche, Parser und Vertrag stimmen überein (IMP-11)
+        run: npm run pruefung:import-abweichungen
       - name: Betreibersicht
         run: npm run pruefung:betreiber-sicht
-      - name: Krankmeldung Benachrichtigung (RB-4)
-        run: npm run pruefung:rb4-krankmeldung-benachrichtigung
-      - name: Mitgliedschaftsgeneration
-        run: npm run pruefung:generation
-      - name: W62 Rabatte & Aktionen
-        run: npm run pruefung:w62-rabatte-aktionen
-      - name: W68 QA-Testausgang-Karte
-        run: npm run pruefung:w68-qa-testausgang-karte
-      - name: Selbsttest der Anwendung
-        run: npm run pruefung:selbst
+      - name: Konsistenz
+        run: npm run pruefung:konsistenz
+      - name: Psychiatrie-Personalvorgaben
+        run: npm run pruefung:ppprl
+      - name: Untergrenzen
+        run: npm run pruefung:ppugv
+      - name: Betreiber-Passwortfelder (SI-P4)
+        run: npm run pruefung:betreiber-passwortfelder
   vitest-6:
     runs-on: ubuntu-latest
     timeout-minutes: 15
@@ -412,50 +402,62 @@ jobs:
           node-version: "22"
           cache: npm
       - run: npm ci
-      - name: Branchenmodule, Schreibweg geschlossen bei „geplant“ (WP-19 B1)
-        run: npm run pruefung:modul-b1
-      - name: Synthetische Testdateien und Testmatrix des Imports (IMP-8)
-        run: npm run pruefung:imp8-testmatrix
-      - name: Hilfe-Assistent (WP-I23, Schalter aus, Rollen, Datenschutz)
-        run: npm run pruefung:hilfe-assistent
-      - name: Schreibhalt unter Last
-        run: npm run pruefung:schreibhalt-last
-      - name: Pilot-Tagesbericht
-        run: npm run pruefung:pilot-tagesbericht
-      - name: Konsistenz
-        run: npm run pruefung:konsistenz
+      - name: Intelligence Planer-Rest (übrige intelligence-planer-*)
+        run: npm run pruefung:intelligence-planer-rest
       - name: Auslieferung ohne Entwürfe
         run: npm run pruefung:auslieferung
-      - name: Server
-        run: npm run pruefung:server
-      - name: Oberfläche Selbstservice
-        run: npm run pruefung:oberflaeche
-      - name: Schreib-Halt und Sicherung unter Last
-        run: npm run pruefung:schreibhalt
-      - name: PWA (Verknüpfungen, Dienstarbeiter, Zwischenspeicher)
-        run: npm run pruefung:pwa
-      - name: Vollausgabe
-        run: npm run pruefung:vollausgabe
-      - name: Verwaltungswege
-        run: npm run pruefung:verwaltungswege
-      - name: Schutzregeln Ersatzsuche
-        run: npm run pruefung:schutzregeln-ersatzsuche
-      - name: Unbekannte Rollen an Eintrittspunkten
-        run: npm run pruefung:rollen-eintritt
-      - name: Zwei-Faktor für Betreibercodes
-        run: npm run pruefung:betreiber-zweifaktor
+      - name: WP-ZEIT, Berlin-Tagesformeln über die zentrale Zeitbasis
+        run: npm run pruefung:zeit-tagesformeln
+      - name: DSGVO serverseitig
+        run: npm run pruefung:dsgvo-server
+      - name: Lohnvorbereitung
+        run: npm run pruefung:lohnvorbereitung
+      - name: Betriebsrat-Auswertung
+        run: npm run pruefung:br-auswertung
+      - name: Account-Anmeldung über HTTP
+        run: npm run pruefung:anmeldung-http
+      - name: Schalter des Selbststarts
+        run: npm run pruefung:selbststart-schalter
+      - name: QS-ZEIT, feste Zeitbasis und Grenzuhren
+        run: npm run pruefung:qs-zeitbasis && npm run pruefung:geo-uhren
+      - name: Sicherung, Alarm
+        run: npm run pruefung:sicherung-alarm
+      - name: Arbeitssitzungsbindung
+        run: npm run pruefung:arbeitssitzung
+      - name: Telefon, Schichtverantwortung Uebergabe und Krankmeldung (WP-21-SV)
+        run: npm run pruefung:geraete-sv-uebergabe
+      - name: Dokumentation
+        run: npm run pruefung:doku
+      - name: ZEIT-E, Zuschläge in den Umstellungsnächten
+        run: npm run pruefung:zeit-e
+      - name: Regelregister
+        run: npm run pruefung:register
+      - name: Crystal 1.5 R8 Runde-1 Prüfungen
+        run: npm run pruefung:crystal15-r8-runde1
       - name: Kundenrolle ohne Freigabe und endgültige Krankmeldung (RB-3)
         run: npm run pruefung:rb3-kunde-ohne-publish
-      - name: Rennen um die Verlängerung
-        run: npm run pruefung:sitzungsrennen
-      - name: Kalender-Feed
-        run: npm run pruefung:kalender
-      - name: W62 Einrichtungszugriff
-        run: npm run pruefung:w62-einrichtungszugriff
+      - name: Staging-Abnahme 3, Proben
+        run: npm run pruefung:staging-abnahme-3
+      - name: Personalimport Organisationseinheiten nur mit org.edit (IMP-5)
+        run: npm run pruefung:import-org
+      - name: Darstellung Telefon und Tablet (WP-35, WP-21)
+        run: npm run pruefung:darstellung && npm run pruefung:geraete
+      - name: Session-Kanal
+        run: npm run pruefung:session-kanal
       - name: W67 Performance Enterprise Start
         run: npm run pruefung:w67-perf-enterprise-start
-      - name: W67 QA-Testausgang
-        run: npm run pruefung:w67-qa-testausgang
+      - name: Intelligence-Oberfläche ohne Node-APIs (Browser)
+        run: npm run pruefung:intelligence-browser
+      - name: Branch-Schutz (Prüfwerkzeug)
+        run: npm run pruefung:branchschutz
+      - name: Kontrast
+        run: npm run pruefung:kontrast
+      - name: Rechtetabellen vergleichen
+        run: npm run pruefung:matrix
+      - name: Vollausgabe
+        run: npm run pruefung:vollausgabe
+      - name: Inventar der Sitzungszugriffe
+        run: npm run pruefung:sitzungsinventar
   vitest-7:
     runs-on: ubuntu-latest
     timeout-minutes: 15
@@ -470,56 +472,60 @@ jobs:
       - run: npm ci
       - name: Modulprüfung (zwölf Branchenmodule, synthetische Prüfbetriebe, lokal)
         run: npm run pruefung:modulpruefung
-      - name: Schichtmodell-Vorschau im Import, ohne Schreiben (IMP-6)
-        run: npm run pruefung:import-schichtmodell-vorschau
-      - name: Personalimport, Oberfläche
-        run: npm run pruefung:import-oberflaeche
-      - name: Staging-Abnahme 3, Proben
-        run: npm run pruefung:staging-abnahme-3
-      - name: Regelwerk
-        run: npm run pruefung:regeln
-      - name: Beschäftigungsmodelle
-        run: npm run pruefung:beschaeftigung
-      - name: Eine Schutzprüfung
-        run: npm run pruefung:schutz-eine
-      - name: Fachprüfungen Server
-        run: npm run pruefung:fachpruefung
-      - name: Betriebsrat-Auswertung
-        run: npm run pruefung:br-auswertung
-      - name: Bremsen im Echtbetrieb (WP-47)
-        run: npm run pruefung:bremse-wp47
-      - name: Anmeldesperre (SI-P7)
-        run: npm run pruefung:anmeldesperre
-      - name: Zugangsanlage mit frischem Faktor und Kundenraumschutz
-        run: npm run pruefung:zugaenge-faktor
-      - name: Prozesssperre der Ablage
-        run: npm run pruefung:prozesssperre
-      - name: ACC45-Status aus einer Quelle
-        run: npm run pruefung:acc45-status
-      - name: Bereich Ausschreibungen
-        run: npm run pruefung:bereich-ausschreibungen
-      - name: Schutzmerkmale Sicht
-        run: npm run pruefung:schutzmerkmale-sicht
-      - name: Kalenderfeed-Autorität
-        run: npm run pruefung:kalender-feed-autoritaet
-      - name: Zwei-Faktor für Verwalterschlüssel
-        run: npm run pruefung:zweifaktor
-      - name: Registrierung über HTTP
-        run: npm run pruefung:registrierung-http
-      - name: Erstes Passwort über HTTP
-        run: npm run pruefung:passwort-http
+      - name: Kontowiederherstellung Verlustfall (WR-3)
+        run: npm run pruefung:kontowiederherstellung-verlust
+      - name: Sicherungsschlüssel und Code-Sitzung
+        run: npm run pruefung:sicherungsschluessel
       - name: Wiederherstellungscodes neu erzeugen (WR-2)
         run: npm run pruefung:wiederherstellung-neu
-      - name: Sitzungsbindung
-        run: npm run pruefung:sitzungsbindung
-      - name: W63 Zahlungsstatus & Testrechnung
-        run: npm run pruefung:w63-zahlung-rechnung
+      - name: Nachträge und Folgebefunde einzelner Pakete
+        run: npm run pruefung:wp-nachtraege
+      - name: Überwachung (/gesund, Alarm)
+        run: npm run pruefung:gesund
+      - name: Branchenmodule, modulAktiv nur Allowlist-Status (WP-19 B4)
+        run: npm run pruefung:modulaktiv
+      - name: Oberfläche gerendert
+        run: npm run pruefung:render
+      - name: Server
+        run: npm run pruefung:server
+      - name: Schreib-Halt und Sicherung unter Last
+        run: npm run pruefung:schreibhalt
+      - name: Personendaten
+        run: npm run pruefung:personendaten
+      - name: MU2, Kern
+        run: npm run pruefung:mu2-kern
+      - name: Rechtematrix
+        run: npm run pruefung:rechtematrix
+      - name: Registrierung
+        run: npm run pruefung:registrierung
+      - name: Aufräumen
+        run: npm run pruefung:aufraeumen
+      - name: Abnahme V4 Strang B, Wiederholung kritischer Vorgänge
+        run: npm run pruefung:abnahme-b
+      - name: Planfreigabe nur Leitung und Planung (RB-1)
+        run: npm run pruefung:rb1-plan-publish
+      - name: Unbekannte Rollen an Eintrittspunkten
+        run: npm run pruefung:rollen-eintritt
+      - name: Aufräumen von Sitzungen und Bremszählern
+        run: npm run pruefung:sitzungsaufraeumen
+      - name: W67 QA-Testausgang
+        run: npm run pruefung:w67-qa-testausgang
+      - name: Bereich Dienstbuch und Übergaben
+        run: npm run pruefung:bereich-dienstbuch-uebergaben
+      - name: Mitgliedschaftsgeneration
+        run: npm run pruefung:generation
+      - name: Warnstufen
+        run: npm run pruefung:warnen
+      - name: Browser-Abnahme V4, reine Bewertung
+        run: npm run pruefung:browser-abnahme-kern
+      - name: Laufzeit
+        run: npm run pruefung:laufzeit
+      - name: Regelbaukasten
+        run: npm run pruefung:baukasten
       - name: W63 QA-Dokumente
         run: npm run pruefung:w63-qa-doks
-      - name: W66 Pilot-Fixtures
-        run: npm run pruefung:w66-pilot-fixtures
-      - name: Rollenvergabe
-        run: npm run pruefung:rollen
+      - name: Mailversand
+        run: npm run pruefung:post
   vitest-8:
     runs-on: ubuntu-latest
     timeout-minutes: 15
@@ -532,64 +538,62 @@ jobs:
           node-version: "22"
           cache: npm
       - run: npm ci
-      - name: Nachträge und Folgebefunde einzelner Pakete
-        run: npm run pruefung:wp-nachtraege
-      - name: Abnahme V4 Strang B, Wiederholung kritischer Vorgänge
-        run: npm run pruefung:abnahme-b
-      - name: Personalimport Serverschalter aus (CENTRIC_IMPORT_AKTIV)
-        run: npm run pruefung:import-schalter
-      - name: Erstanmeldung der Leitung im leeren Betrieb (A-3, serverseitig)
-        run: npm run pruefung:erstleitung
+      - name: Mandanten-Integrität
+        run: npm run pruefung:mandanten
+      - name: Registrierung über HTTP
+        run: npm run pruefung:registrierung-http
+      - name: Staging O2, Vorbereitung offline
+        run: npm run pruefung:staging-o2
+      - name: BE-3, Sicherung und Vereinigung der Widerrufbücher
+        run: npm run pruefung:be3-widerrufbuch-sicherung
       - name: Personalimport, Parser
         run: npm run pruefung:import-parser
-      - name: Personalimport, Endpunkt
-        run: npm run pruefung:import-endpunkt
-      - name: Standortprüfung beim Stempeln
-        run: npm run pruefung:geo
-      - name: Warnstufen
-        run: npm run pruefung:warnen
-      - name: Regelbaukasten
-        run: npm run pruefung:baukasten
-      - name: Aufräumen
-        run: npm run pruefung:aufraeumen
-      - name: Bremse im Prozess
-        run: npm run pruefung:bremse-lokal
-      - name: B-3 Zugänge
-        run: npm run pruefung:b3-zugaenge
-      - name: Sicht der Schichtverantwortung
-        run: npm run pruefung:sicht-schicht
-      - name: Bereich Dienstbuch und Übergaben
-        run: npm run pruefung:bereich-dienstbuch-uebergaben
-      - name: Bereich Tagesnotizen
-        run: npm run pruefung:bereich-tagesnotizen
-      - name: Passwörter
-        run: npm run pruefung:passwoerter
-      - name: Sitzungen
-        run: npm run pruefung:sitzungen
-      - name: Registrierung
-        run: npm run pruefung:registrierung
-      - name: Account-Anmeldung
-        run: npm run pruefung:accountanmeldung
-      - name: Account-Anmeldung über HTTP
-        run: npm run pruefung:anmeldung-http
-      - name: Betriebsauswahl
-        run: npm run pruefung:betriebsauswahl
-      - name: Aufräumen von Sitzungen und Bremszählern
-        run: npm run pruefung:sitzungsaufraeumen
-      - name: W62 QA-Seed
-        run: npm run pruefung:w62-qa-seed
+      - name: Zwei-Faktor für Betreibercodes
+        run: npm run pruefung:betreiber-zweifaktor
+      - name: Branchenmodule, Schreibweg geschlossen bei „geplant“ (WP-19 B1)
+        run: npm run pruefung:modul-b1
+      - name: Selbstauskunft und Einbindung
+        run: npm run pruefung:selbstauskunft-ui
+      - name: Eine Schutzprüfung
+        run: npm run pruefung:schutz-eine
+      - name: Zwei-Faktor für Verwalterschlüssel
+        run: npm run pruefung:zweifaktor
+      - name: Hilfe-Assistent (WP-I23, Schalter aus, Rollen, Datenschutz)
+        run: npm run pruefung:hilfe-assistent
+      - name: WP-33 Rest, axe-Flächen der Browserabnahme
+        run: npm run pruefung:e2e-flaechen
+      - name: Kalender-Feed
+        run: npm run pruefung:kalender
+      - name: Live-Prüfung Schichtfolge-Editor (WP-I2)
+        run: npm run pruefung:schichtfolge-live
+      - name: W70 Qualitäts-, Sicherheits- und Perf-Prüfungen
+        run: npm run pruefung:w70-gesamt
+      - name: Integrationsabnahme Kette A + B
+        run: npm run pruefung:abnahme-ab
+      - name: Personalimport Serverschalter aus (CENTRIC_IMPORT_AKTIV)
+        run: npm run pruefung:import-schalter
+      - name: Telefon und Tablet, Abläufe gerendert (WP-21 Teil 3)
+        run: npm run pruefung:geraete-ablaeufe-render
+      - name: Schutzdaten
+        run: npm run pruefung:schutzdaten
+      - name: Kontowiederherstellung Oberfläche (WR-6)
+        run: npm run pruefung:verlustweg-oberflaeche
+      - name: Telefon und Tablet, Bedienabläufe (WP-21 Teil 2)
+        run: npm run pruefung:geraete-ablaeufe
+      - name: W69 Website SEO, A11y und Tarif-Helfer
+        run: npm run pruefung:website-w69
+      - name: Sicht von Planung und Leitung
+        run: npm run pruefung:sicht-pl
+      - name: Durchsatz-Werkzeug und Prozess-Wächter
+        run: npm run pruefung:durchsatz
+      - name: Lebendigkeit der Sitzungen
+        run: npm run pruefung:lebendigkeit
+      - name: Regelwerk
+        run: npm run pruefung:regeln
       - name: W66 Performance 499 MA
         run: npm run pruefung:w66-perf-499ma
-      - name: W71 Betreiber-, Abrechnungs- und Perf-Prüfungen
-        run: npm run pruefung:w71-gesamt
-      - name: PERFORMANCE 2027 Phase 1-3 Prüfungen
-        run: npm run pruefung:p2027-gesamt
-      - name: Crystal 1.5 R8 Runde-1 Prüfungen
-        run: npm run pruefung:crystal15-r8-runde1
-      - name: W73-W09 Backend-Performance & Parität
-        run: npm run pruefung:w73-w09-backend-perf
-      - name: W73 Kundenweg-Vollregression
-        run: npm run pruefung:w73-kundenweg
+      - name: W68 QA-Testausgang-Karte
+        run: npm run pruefung:w68-qa-testausgang-karte
   pruefen-c-container:
     needs:
       - gruppe-a-fastfail
@@ -914,6 +918,8 @@ jobs:
         with:
           path: ~/.cache/ms-playwright
           key: playwright-${{ runner.os }}-${{ hashFiles('package-lock.json') }}
+          restore-keys: |
+            playwright-${{ runner.os }}-
       - name: Chromium für Playwright installieren (mit System-Deps bei Cache-Hit)
         run: if [ "${{ steps.pw-cache.outputs.cache-hit }}" = "true" ]; then npx --no-install playwright install-deps chromium; else npx --no-install playwright install --with-deps chromium; fi
       - name: Browserabnahme Shard ${{ matrix.shard }}/8 (Playwright, axe, 8 Viewports)
@@ -956,6 +962,8 @@ jobs:
         with:
           path: ~/.cache/ms-playwright
           key: playwright-${{ runner.os }}-${{ hashFiles('package-lock.json') }}
+          restore-keys: |
+            playwright-${{ runner.os }}-
       - name: Chromium für Playwright installieren (mit System-Deps bei Cache-Hit)
         run: if [ "${{ steps.pw-cache.outputs.cache-hit }}" = "true" ]; then npx --no-install playwright install-deps chromium; else npx --no-install playwright install --with-deps chromium; fi
       - name: WCAG-Matrix (Rollen × Ansichten × Breiten × Thema)
