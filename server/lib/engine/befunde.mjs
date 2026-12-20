@@ -142,9 +142,6 @@ export function pruefen(m, von, bis) {
       if (q && q.harteSperre) harteSperren.push(q);
     }
     const maxFolgePlus1 = m.einstellungen.maxFolge + 1;
-    const maxNachtFolgePlus1 = m.einstellungen.maxNachtFolge + 1;
-    const nachtIds = new Set();
-    for (const [did, da] of daById) if (istNachtdienst(m, da)) nachtIds.add(did);
     const hatFolge = !!(m.zyklus && Array.isArray(m.zyklus.tage) && m.zyklus.tage.length && typeof m.anker === "string");
     const hatWirkung = schichtmodellWirkungAm(`${addDays(von, -60).slice(0, 4)}-01-01`, m) || schichtmodellWirkungAm(`${addDays(bis, 60).slice(0, 4)}-12-31`, m);
     const sichtEntwurf = m.sichtEntwuerfe || null;
@@ -230,24 +227,19 @@ export function pruefen(m, von, bis) {
               text: `${n1(ruhe)} h zwischen ${reihe[i - 1].da.kurz} am ${fKurz(reihe[i - 1].d)} und ${reihe[i].da.kurz}. Hinweis: Jugendliche brauchen nach der täglichen Arbeitszeit mindestens ${JUGEND_FREIZEIT_STUNDEN} Stunden ununterbrochene Freizeit.` });
         }
       }
-      /* Dienste & Nachtdienste in Folge in einem Durchlauf (gleiche Reihenfolge: nach „folge“ desselben Tags). */
-      let lauf = 0, nl = 0, ab = null;
+      /* Dienste in Folge; Nachtdienste in Folge über nachtfolgeBefunde (gemeinsame Quelle mit dem Planungsassistenten). */
+      let lauf = 0, ab = null;
       for (let ti = 0; ti < vorBis2Tage.length; ti += 1) {
         const d = vorBis2Tage[ti];
         const t = tagVon(d);
         if (t.dienstId) {
           if (!lauf) ab = d; lauf++;
-          nl = nachtIds.has(t.dienstId) ? nl + 1 : 0;
-          if (d >= von && d <= bis) {
-            if (lauf === maxFolgePlus1)
-              push({ art: "folge", schwere: "warn", datum: d, ref: p.id, personId: p.id,
-                titel: `${lauf} Dienste in Folge — ${p.nachname}`, text: `Serie ab ${fKurz(ab)}, Grenzwert ${m.einstellungen.maxFolge}` });
-            if (nl === maxNachtFolgePlus1)
-              push({ art: "nachtfolge", schwere: "warn", datum: d, ref: p.id, personId: p.id,
-                titel: `${nl} Nachtdienste in Folge — ${p.nachname}`, text: `Grenzwert ${m.einstellungen.maxNachtFolge}` });
-          }
-        } else { lauf = 0; nl = 0; }
+          if (lauf === maxFolgePlus1 && d >= von && d <= bis)
+            push({ art: "folge", schwere: "warn", datum: d, ref: p.id, personId: p.id,
+              titel: `${lauf} Dienste in Folge — ${p.nachname}`, text: `Serie ab ${fKurz(ab)}, Grenzwert ${m.einstellungen.maxFolge}` });
+        } else lauf = 0;
       }
+      for (const b of nachtfolgeBefunde(m, p, von, bis, vor, tagVon)) push(b);
       const pAbw = pAbsAlle;
       if (pAbw && abwVonP) {
         for (let ti = 0; ti < fensterTage.length; ti += 1) {
@@ -640,15 +632,23 @@ export const istNachtdienst = (m, da) => !!da && nachtAnteil(da, m.einstellungen
  */
 export function nachtfolgeBefunde(m, p, von, bis, vor = addDays(von, -10), tagVon = (d) => personTag(m, p, d)) {
   const out = [];
+  const daById = daByIdFuer(m);
+  const nachtCache = new Map();
+  const grenze = m.einstellungen.maxNachtFolge;
+  const bisPlus2 = addDays(bis, 2);
   let nl = 0;
-  for (let d = vor; d <= addDays(bis, 2); d = addDays(d, 1)) {
+  for (let d = vor; d <= bisPlus2; d = addDays(d, 1)) {
     const t = tagVon(d);
     if (t.dienstId) {
-      const da = m.dienstarten.find((x) => x.id === t.dienstId);
-      nl = istNachtdienst(m, da) ? nl + 1 : 0;
-      if (nl === m.einstellungen.maxNachtFolge + 1 && d >= von && d <= bis)
+      let istNacht = nachtCache.get(t.dienstId);
+      if (istNacht === undefined) {
+        istNacht = istNachtdienst(m, daById.get(t.dienstId));
+        nachtCache.set(t.dienstId, istNacht);
+      }
+      nl = istNacht ? nl + 1 : 0;
+      if (nl === grenze + 1 && d >= von && d <= bis)
         out.push({ art: "nachtfolge", schwere: "warn", datum: d, ref: p.id, personId: p.id,
-          titel: `${nl} Nachtdienste in Folge — ${p.nachname}`, text: `Grenzwert ${m.einstellungen.maxNachtFolge}` });
+          titel: `${nl} Nachtdienste in Folge — ${p.nachname}`, text: `Grenzwert ${grenze}` });
     } else nl = 0;
   }
   return out;
