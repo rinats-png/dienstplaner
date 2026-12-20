@@ -1,6 +1,6 @@
 # CENTRIC – Roadmap
 
-**Stand:** 11.10.2026 · **Grundlage:** [`IST-STAND.md`](IST-STAND.md) (geprüft gegen `main` @ `64d08a4`), Marktanalyse Phase 2–6, Deep-Research-Bericht und Gegenanalyse (beide nur, soweit belegt), Viability-Ladder.
+**Stand:** 11.10.2026 (historische Prosa; **Veraltungsvermerk 20.12.2026:** aktueller Produkt- und Preisstand ist App #36 / Website #22 @ `ec47db332` mit Preisversion `2026-12-19`, siehe [`IST-STAND.md`](IST-STAND.md) Abschnitt I) · **Grundlage:** [`IST-STAND.md`](IST-STAND.md) (geprüft gegen `main` @ `64d08a4`), Marktanalyse Phase 2–6, Deep-Research-Bericht und Gegenanalyse (beide nur, soweit belegt), Viability-Ladder.
 **Leitsatz:** CENTRIC hat mehr Produkt als Marktbeweis. Gebaut wird, was Kunden als Kaufbedingung nennen, nicht was Wettbewerber haben.
 
 **Entwicklungsstand (automatisch):**
@@ -18,7 +18,7 @@ Prognosen (optimistisch / realistisch / bei Problemen, Arbeitstage ab 2026-11-04
 
 | Annahme | Wert | Status |
 |---|---|---|
-| Preis je Betrieb | Stand 11.10.: Basis 89 €, Business 159 €, Enterprise 279 €; Branchenpaket +59 bis +129 €. Seit 03.12.2026 (P-1 … P-7): Basis 69 €, Business 159 €, Enterprise 299 €; Branchenpaket +39 bis +129 € | im Code (`server/lib/preise.mjs`, aktuelle Preisversion 2026-12-11 mit den Rabatten und der Tarifzuordnung vom 11.12.2026; 2026-12-03 historisch) |
+| Preis je Betrieb | Stand 11.10.: Basis 89 €, Business 159 €, Enterprise 279 €; Branchenpaket +59 bis +129 €. Seit 03.12.2026 (P-1 … P-7): Basis 69 €, Business 159 €, Enterprise 299 €; Branchenpaket +39 bis +129 €. Aktuell seit 19.12.2026 (`2026-12-19`): Basis 79 €, Business 199 €, Enterprise 379 € (10 % Jahresvorauszahlung, 20 % Pilot, `standortStaffel: []`, 2 Inklusivpakete bei Enterprise) | im Code (`server/lib/preise.mjs`, aktuelle Preisversion `2026-12-19`; `2026-12-11` und `2026-12-03` historisch; Online-Buchung deaktiviert) |
 | typischer Betrieb | Business + 1 Branchenpaket ≈ 240–290 € | Annahme |
 | Betriebe für 1.000–2.000 € MRR | 4–8 bei 250 €; 11–22, wenn nur Basis verkauft wird | Rechnung |
 | Gespräch → Test | 30 % | Annahme, in den ersten 10 Gesprächen messen |
@@ -27,7 +27,7 @@ Prognosen (optimistisch / realistisch / bei Problemen, Arbeitstage ab 2026-11-04
 | **Gespräche je zahlendem Betrieb** | ≈ 11 | Rechnung aus den Annahmen |
 | **Gespräche bis 2.000 € MRR** | ≈ 45–90 | Rechnung; nach 15 Gesprächen neu rechnen |
 
-**Abbruchkriterium:** Wenn nach 15 Gesprächen kein Segment eine Zahlungsbereitschaft von mindestens dem Basispreis (seit 03.12.2026 69 €, vorher 89 €) zeigt, ändern sich zuerst Segment oder Preis, nicht der Funktionsumfang.
+**Abbruchkriterium:** Wenn nach 15 Gesprächen kein Segment eine Zahlungsbereitschaft von mindestens dem Basispreis (seit 19.12.2026 79 €, zuvor 69 € ab 03.12.2026 bzw. 89 € am 11.10.2026) zeigt, ändern sich zuerst Segment oder Preis, nicht der Funktionsumfang.
 
 ## 2. Regel für neue Funktionen
 
@@ -52,7 +52,7 @@ Jede Zeile unten trägt eine **Evidenzklasse**: **R** = Repo (mit Fundstelle) ·
 | Überwachung mit Alarm | nur `/gesund` und Docker-Healthcheck | externe Überwachung: Erreichbarkeit, 5xx-Rate, Speicherplatz, Sicherungsfehler, Container-Neustarts | R |
 | Sicherung außer Haus | Werkzeug vorhanden, in Staging erprobt; kein Zeitplan | täglich verschlüsselt auf getrennten Speicher; Wiederherstellung aus dieser Kopie einmal belegen, dann quartalsweise | R |
 | Kontakt und Support | Produktion: `info@centric-dienstplanung.de`; Code-Vorgabe `example.org` | Code-Vorgabe ändern; Supportweg und Antwortzeit festlegen; Supportstunden je Kunde messen | R |
-| Repo-Sichtbarkeit | öffentlich, Entscheidung offen | entscheiden | R |
+| Repo-Sichtbarkeit | öffentlich (`rinats-png/dienstplaner` bleibt öffentlich, verbindlicher Stand) | erledigt | R |
 | Keine neuen Großfunktionen | – | – | – |
 
 ### Regelwerk-Registry (lokal vorbereitet, nicht ausgeliefert)
@@ -145,7 +145,7 @@ Strikte Projekttrennung: CENTRIC übernimmt nichts aus anderen Eigenprojekten (k
 ## 6. Offene Entscheidungen
 
 1. Segment (nach 10–15 Gesprächen)
-2. Preise: **entschieden am 03.12.2026** (P-1 … P-7: Basis 69 €, Business 159 €, Enterprise 299 €, bezahlt wird, wer plant); Spezifikation D-07 (99/199/399 €) und M8 (nach Mitarbeiterzahl) sind überholt.
+2. Preise: historisch entschieden am 03.12.2026 (P-1 … P-7: Basis 69 €, Business 159 €, Enterprise 299 €, bezahlt wird, wer plant) und fortgeschrieben am 11.12.2026 (`2026-12-11`); **aktuell seit 19.12.2026 gilt Preisversion `2026-12-19`** (Basis 79 €, Business 199 €, Enterprise 379 €, 10 % Jahresvorauszahlung, 20 % Pilot, `standortStaffel: []`, 2 Inklusivpakete bei Enterprise; Buchung deaktiviert). Spezifikation D-07 (99/199/399 €) und M8 (nach Mitarbeiterzahl) sind überholt.
 3. Intelligence-Kontingent: Spezifikation D-08/D-11/D-27 (sichtbares Kontingent, Warnungen, Zukauf durch die Leitung) gegen „Fair Use ohne Zahl“. Entscheidung erst in Phase 3.
-4. Repo öffentlich oder privat
+4. Repo-Sichtbarkeit: **entschieden** — `rinats-png/dienstplaner` bleibt öffentlich.
 5. Marketing-Material auf Branch `marketing/material`: dort lassen oder in ein eigenes Repo verschieben

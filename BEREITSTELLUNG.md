@@ -1221,10 +1221,10 @@ Auslieferung erledigen.
    vor allem Zeiterfassung und Standortprüfung beim Stempeln.
 4. **AV-Vertrag mit jedem Kunden schließen**, bevor dieser echte
    Beschäftigtendaten einspielt.
-5. **Entscheiden, ob der Vorrat öffentlich bleiben soll.**
-   `rinats-png/dienstplaner` steht auf `visibility: public`. Ein Geheimnis
-   liegt nicht darin — alle Werte kommen aus der Umgebung, und der
-   Secret-Scan läuft bei jedem Push. Öffentlich ist aber auch die
+5. **Sichtbarkeit des Vorrats (verbindlicher Stand: öffentlich).**
+   `rinats-png/dienstplaner` steht auf `visibility: public` und bleibt öffentlich.
+   Ein Geheimnis liegt nicht darin — alle Werte kommen aus der Umgebung, und der
+   Secret-Scan läuft bei jedem Push. Öffentlich ist damit auch die
    Sicherheitsarchitektur lesbar: Bremsschwellen, Sitzungsdauern,
-   Rechtetabellen. Das ist eine Entscheidung, keine Panne — sie sollte nur
-   bewusst getroffen sein.
+   Rechtetabellen. Das ist eine bewusste Entscheidung, keine Panne (Stand
+   App #36 / Website #22 @ `ec47db332`).
