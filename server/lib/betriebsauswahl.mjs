@@ -13,6 +13,8 @@ import { kontoFaktorAktiv } from "./kontofaktor.mjs";
 import { kontoZugangImBuch } from "./kontowiderrufbuch.mjs";
 import { stelleDerKennung } from "./erstbefuellung.mjs";
 import { bindungEntwertet } from "./betriebsfolge.mjs";
+import { aktivePerson } from "./personengueltig.mjs";
+import { heuteBerlin } from "./zeiterfassung.mjs";
 
 /* ==========================================================================
    VOM ACCOUNT IN EINEN BETRIEB
@@ -255,7 +257,9 @@ export async function betriebWaehlen(store,
   const person = (Array.isArray(mandant.personen) ? mandant.personen : [])
     .find((p) => p && String(p.id) === String(m.person));
   if (!person) return absage("person-fehlt");
-  if (person.zugangRuht) return absage("person-fort");
+  /* Dieselbe strenge Regel wie arbeitssitzungPruefen (sitzungPersonGilt → aktivePerson):
+     genau einmal im Betrieb, nicht anonymisiert, aktiv, nicht ausgetreten, Zugang ruht nicht. */
+  if (!aktivePerson(mandant, m.person, heuteBerlin(new Date(jetzt())))) return absage("person-fort");
 
   /* Die Felder der Arbeitssitzung. Gespeichert wird die Rolle der
      Mitgliedschaft; was gilt, entscheidet `wirksameRolle` bei jeder Anfrage
