@@ -265,7 +265,8 @@ describe("V4-3b Import: Farbe", () => {
     /* Version 4 (Crystal 1.5): neu festgeschrieben, der Vergleich „nicht schlechter als vorher“ oben gilt unverändert
        (dunkel: okLight dunkler gesetzt, damit der Haken 9,34 statt 8,82:1 erreicht). Version 3: hell 5,345/5,499/1,225/1,191,
        dunkel 8,829/9,263/1,119/1,067. */
-    expect(werte).toEqual({ hell: { vorher: 4.276, jetzt: 4.663, punktVorher: 1.218, punktJetzt: 1.117 },
+    /* R1 (CRYSTAL-R8 R2b, 20.12.2026): ok hell #397659 -> #2a644a (Kontrast steigt 4,663 -> 6,036). */
+    expect(werte).toEqual({ hell: { vorher: 5.536, jetzt: 6.036, punktVorher: 1.218, punktJetzt: 1.117 },
       dunkel: { vorher: 12.139, jetzt: 12.849, punktVorher: 1.112, punktJetzt: 1.051 } });   // Crystal 1.5, Stufe b (Betreiberwerte hell): jetzt >= vorher, beide Themes
   });
 

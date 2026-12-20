@@ -73,7 +73,7 @@ const sitzung = async (raum, rolle = "leitung", zweifaktor = true) => {
 };
 const haus = async (raum, aendern = {}, { vertrag = true } = {}) => {
   const m = A.leererMandant("Haus (erfunden)", "pflege");
-  Object.assign(m, { id: "m1", status: "aktiv", tarif: "basis", preisversion: "2026-12-11", preisversionZustimmungen: [], pakete: [],
+  Object.assign(m, { id: "m1", status: "aktiv", tarif: "basis", preisversion: "2026-12-19", preisversionZustimmungen: [], pakete: [],
     personen: [{ id: "l1", name: "Lena Leitung", rolle: "leitung", personalnummer: "L-1" }] }, aendern);
   if (!aendern.personen) m.personen.push(...Object.entries(ANDERE).map(([rolle, id]) => ({ id, name: id, rolle, personalnummer: id })));
   await B.bestandSchreiben(laden(), raum, { version: VERSION, mandanten: [m] }, { durch: "Pruefung" });
@@ -101,7 +101,7 @@ describe("Selbstbuchung", () => {
     process.env.CENTRIC_VERTRAGSDATEN = "true";
     process.env.CENTRIC_TARIFWECHSEL_ZUSTIMMUNG = "true";
     expect((await holen(t)).status).toBe(404);
-    expect((await senden(t, { bereich: "tarif", zu: "pro", gesamtpreis: 159, zugestimmt: true })).status).toBe(404);
+    expect((await senden(t, { bereich: "tarif", zu: "pro", gesamtpreis: 199, zugestimmt: true })).status).toBe(404);
     expect((await gespeichert("sb-a")).tarif).toBe("basis");
   });
   it("nur die Leitung mit zweitem Faktor, nur mit laufendem Vertrag", async () => {
@@ -115,13 +115,13 @@ describe("Selbstbuchung", () => {
     offen(); await haus("sb-c");
     const t = await sitzung("sb-c");
     const o = option(await holen(t), "tarif", "pro");
-    expect(o).toMatchObject({ ab: "2027-01", preisAlt: 69, preisNeu: 159 });
-    expect((await senden(t, { bereich: "tarif", zu: "pro", gesamtpreis: 159 })).code).toBe("ZUSTIMMUNG_FEHLT");
-    expect((await senden(t, { bereich: "tarif", zu: "pro", gesamtpreis: 69, zugestimmt: true })).code).toBe("PREIS_GEAENDERT");
+    expect(o).toMatchObject({ ab: "2027-01", preisAlt: 79, preisNeu: 199 });
+    expect((await senden(t, { bereich: "tarif", zu: "pro", gesamtpreis: 199 })).code).toBe("ZUSTIMMUNG_FEHLT");
+    expect((await senden(t, { bereich: "tarif", zu: "pro", gesamtpreis: 79, zugestimmt: true })).code).toBe("PREIS_GEAENDERT");
     expect((await gespeichert("sb-c")).tarif).toBe("basis");
     const r = await buchen(t, "tarif", "pro");
     expect(r.status, r.roh).toBe(200);
-    expect(r.historie).toMatchObject([{ art: "tarif", von: "basis", zu: "pro", ab: "2027-01", preisNeu: 159 }]);
+    expect(r.historie).toMatchObject([{ art: "tarif", von: "basis", zu: "pro", ab: "2027-01", preisNeu: 199 }]);
     const m = await gespeichert("sb-c");
     expect(m.tarif).toBe("pro");
     expect(m.tarifVerlauf).toMatchObject([{ von_tarif: "basis", zu_tarif: "pro", ab: "2027-01" }]);
@@ -131,15 +131,15 @@ describe("Selbstbuchung", () => {
     offen(); delete process.env.CENTRIC_TARIFWECHSEL_ZUSTIMMUNG; await haus("sb-d");
     const t = await sitzung("sb-d");
     expect((await holen(t)).optionen.some((o) => o.bereich === "tarif")).toBe(false);
-    expect((await senden(t, { bereich: "tarif", zu: "pro", gesamtpreis: 159, zugestimmt: true })).code).toBe("NICHT_FREIGEGEBEN");
+    expect((await senden(t, { bereich: "tarif", zu: "pro", gesamtpreis: 199, zugestimmt: true })).code).toBe("NICHT_FREIGEGEBEN");
   });
   it("Intelligence: buchen, Credits, wechseln, kündigen — nie rückwirkend", async () => {
     offen(); await haus("sb-e");
     const t = await sitzung("sb-e");
     let r = await buchen(t, "intelligence", "intelligence");
     expect(r.status, r.roh).toBe(200);
-    expect(r.historie[0]).toMatchObject({ preisAlt: 69, preisNeu: 88, ab: "2027-01" });
-    expect(IB.intelligenceImMonat("2026-12-11", await gespeichert("sb-e"), "2026-12")).toBe(null);
+    expect(r.historie[0]).toMatchObject({ preisAlt: 79, preisNeu: 98, ab: "2027-01" });
+    expect(IB.intelligenceImMonat("2026-12-19", await gespeichert("sb-e"), "2026-12")).toBe(null);
 
     vi.setSystemTime(new Date("2027-01-10T09:00:00Z"));
     const t2 = await sitzung("sb-e");
@@ -149,24 +149,24 @@ describe("Selbstbuchung", () => {
     r = await buchen(t2, "intelligence", "plus");
     expect(r.status, r.roh).toBe(200);
     let m = await gespeichert("sb-e");
-    expect(IB.intelligenceImMonat("2026-12-11", m, "2027-01")).toMatchObject({ tarif: "intelligence", creditsGesamt: 1500 });
-    expect(IB.intelligenceImMonat("2026-12-11", m, "2027-02")).toMatchObject({ tarif: "plus", creditsGesamt: 2500 });
-    expect(IB.intelligenceBuchungFehler(m.preisgestaltung.intelligence, "2026-12-11")).toBe(null);
+    expect(IB.intelligenceImMonat("2026-12-19", m, "2027-01")).toMatchObject({ tarif: "intelligence", creditsGesamt: 1500 });
+    expect(IB.intelligenceImMonat("2026-12-19", m, "2027-02")).toMatchObject({ tarif: "plus", creditsGesamt: 2500 });
+    expect(IB.intelligenceBuchungFehler(m.preisgestaltung.intelligence, "2026-12-19")).toBe(null);
 
     vi.setSystemTime(new Date("2027-02-03T09:00:00Z"));
     const t3 = await sitzung("sb-e");
     r = await buchen(t3, "intelligence", null);
     expect(r.status, r.roh).toBe(200);
     m = await gespeichert("sb-e");
-    expect(IB.intelligenceImMonat("2026-12-11", m, "2027-02")).toMatchObject({ tarif: "plus" });
-    expect(IB.intelligenceImMonat("2026-12-11", m, "2027-03")).toBe(null);
-    expect(IB.intelligenceImMonat("2026-12-11", m, "2027-01")).toMatchObject({ tarif: "intelligence", zusatzpakete: 1 });
+    expect(IB.intelligenceImMonat("2026-12-19", m, "2027-02")).toMatchObject({ tarif: "plus" });
+    expect(IB.intelligenceImMonat("2026-12-19", m, "2027-03")).toBe(null);
+    expect(IB.intelligenceImMonat("2026-12-19", m, "2027-01")).toMatchObject({ tarif: "intelligence", zusatzpakete: 1 });
   });
   it("Sonderfall: keine Buchung, nur eine Anfrage, die der Betreiber in der Historie sieht", async () => {
     offen(); await haus("sb-f", { preisgestaltung: { sonderpreis: { betrag: 10, bezeichnung: "vereinbart" } } });
     const t = await sitzung("sb-f");
     expect(option(await holen(t), "tarif", "pro")).toMatchObject({ code: "BETREIBERFREIGABE", sonderfall: true });
-    expect((await senden(t, { bereich: "tarif", zu: "pro", gesamtpreis: 159, zugestimmt: true })).code).toBe("BETREIBERFREIGABE");
+    expect((await senden(t, { bereich: "tarif", zu: "pro", gesamtpreis: 199, zugestimmt: true })).code).toBe("BETREIBERFREIGABE");
     const r = await senden(t, { bereich: "tarif", zu: "pro", anfrage: true });
     expect(r.status, r.roh).toBe(200);
     expect(r.historie).toMatchObject([{ art: "anfrage-tarif", zu: "pro", preisNeu: null }]);
@@ -174,7 +174,7 @@ describe("Selbstbuchung", () => {
     expect((await gespeichert("sb-f")).tarif).toBe("basis");
   });
   it("Herabstufung in der Jahresvorauszahlung geht an den Betreiber", () => {
-    const m = { tarif: "pro", preisversion: "2026-12-11", personen: [], preisgestaltung: { jahresvorauszahlung: { ab: "2026-12-01" } } };
+    const m = { tarif: "pro", preisversion: "2026-12-19", personen: [], preisgestaltung: { jahresvorauszahlung: { ab: "2026-12-01" } } };
     const k = { heute: "2026-12-12", von: "L", tarifwechsel: true };
     expect(SB.buchungRechnen(m, { bereich: "tarif", zu: "basis" }, k).code).toBe("BETREIBERFREIGABE");
     expect(SB.buchungRechnen(m, { bereich: "tarif", zu: "enterprise" }, k).ok).toBe(true);
@@ -187,7 +187,7 @@ describe("Selbstbuchung", () => {
     roh.eintraege[0].preisNeu = 1;
     await laden().setJSON("selbstbuchung:sb-g:m1", roh);
     expect((await holen(t)).status).toBe(503);
-    expect((await senden(t, { bereich: "tarif", zu: "pro", gesamtpreis: 159, zugestimmt: true })).status).toBe(503);
+    expect((await senden(t, { bereich: "tarif", zu: "pro", gesamtpreis: 199, zugestimmt: true })).status).toBe(503);
     expect((await gespeichert("sb-g")).tarif).toBe("basis");
   });
   it("Karte: Stand, Auswahl, Grund und Historie; aus: nichts", () => {
@@ -224,7 +224,7 @@ describe("Selbstbuchung", () => {
       const a = await datenMock(new Request(`http://${WIRT}/api/selbstbuchung`, {
         method: "POST",
         headers: { host: WIRT, origin: `http://${WIRT}`, "content-type": "application/json", authorization: `Bearer ${t}`, "x-forwarded-for": "10.216.99.1" },
-        body: JSON.stringify({ bereich: "intelligence", zu: "intelligence", gesamtpreis: 88, zugestimmt: true }),
+        body: JSON.stringify({ bereich: "intelligence", zu: "intelligence", gesamtpreis: 98, zugestimmt: true }),
       }), {});
       expect(a.status).toBe(409);
       const body = await a.json();

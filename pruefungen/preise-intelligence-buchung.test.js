@@ -85,8 +85,8 @@ describe("Preis: Eingaben für preisRechnen", () => {
     const ein = intelligenceRechnungsEingaben(V, b, "2027-03");
     expect(ein).toEqual({ intelligence: "plus", creditPakete: 2 });
     const r = preisRechnen(V, { tarif: "basis", planer: 1, standortPersonen: [10], zahlweise: "jahr", ...ein });
-    expect(r.zwischensumme).toBe(69 + 39 + 30);
-    expect(r.rabatt.basis).toBe(69);
+    expect(r.zwischensumme).toBe(79 + 39 + 30);
+    expect(r.rabatt.basis).toBe(79);
     expect(r.posten.find((p) => p.art === "creditZusatzpaket")).toMatchObject({ credits: 1000, betrag: 30 });
     expect(intelligenceRechnungsEingaben(V, { id: "x" }, "2027-03")).toEqual({});
   });

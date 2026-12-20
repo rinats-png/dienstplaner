@@ -58,7 +58,7 @@ export const INLINE_STIL_W107 = Object.freeze({
   "src/ansichten/betreibergrosskunden.jsx": 103,   // W69-TELEFON-BETREIBER-WP21 (19.12.2026): −8, Mobil-/Strukturregeln in src/crystal15/betreiber-mobil.css (vorher 111)
   "src/ansichten/betreibermeldungen.jsx": 13,   // Nr. 32/33 (13.12.2026): Ansicht „Meldungen“, nur vorhandene Bausteine und C.*
   "src/ansichten/betreiberrabatte.jsx": 0,   // W62-W65 Sammelintegration (19.12.2026): Styles in src/crystal15/rabatte.css
-  "src/ansichten/einrichtungszugriff.jsx": 91,   // W69-TELEFON-BETREIBER-WP21 (19.12.2026): −9, 4× Scrollbereich & src/crystal15/betreiber-mobil.css (vorher 100)
+  "src/ansichten/einrichtungszugriff.jsx": 94,   // W12 (20.12.2026): +3 (+<ol class="c15-einr-schritte"> & 2× maxWidth/fontSize Reflow-Schutz; vorher 91)
   "src/ansichten/arbeitszeitverteilung.jsx": 17,   // Arbeitszeitverteilung (12.12.2026), neue Karte der Personalakte; +2 Vorschlag Urlaubsanspruch; +1 Hinweis „Keine Gutschrift“
   "src/ansichten/import-schicht.jsx": 0,
   "src/ansichten/eigenzugang.jsx": 3,   // Eigensperre 12.12.: Kartenrumpf, Feldbeschriftung, Knopfzeile

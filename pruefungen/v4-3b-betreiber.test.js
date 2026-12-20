@@ -177,10 +177,23 @@ const NACHTRAG_S7 = {
    die Basis-Prüfsumme der Fixture bleibt unverändert und wird mitgeprüft. Jede weitere Änderung braucht einen neuen Nachtrag.
    Nachtrag W14 L-1: KOPIE_FELDER um paketeFrei ergänzt (eine Kommentarzeile, ein Feld) — neuer Stand neu gepinnt. */
 /* Nachtrag W69-KUNDENWEG-TARIF-AUDIT (19.12.2026): betreiber-tarife.jsx liest v.standortStaffel und zeigt opt-in 2026-12-19 (0 Farb-/Formliterale). */
+/* Nachtrag CRYSTAL-R8 R2a/R5 (20.12.2026): betreiber-tarife.jsx Preisversion 2026-12-19 Standardanzeige (0 Farb-/Formliterale). */
 const NACHTRAG_PREISQUELLE = {
   datei: "src/ansichten/betreiber-tarife.jsx",
   basis: "687503d0f43b3639706872606c85c3154a51ccc3605db7f0bed53654382199ac",
-  neu: "a090624eb95127affa1084cda3a1718df8a49911bba7fc71deced838b9c7cb16",
+  neu: "cf5c47fb2a6a9c0667a81454b362de478b3d498ecbea106c197dba7b330b23e6",
+};
+/* Nachtrag CRYSTAL-R8 R2a/R5 (20.12.2026): mandantenrechner.jsx Preisversion 2026-12-19 Texte (0 Farb-/Formliterale). */
+const NACHTRAG_RECHNER_1219 = {
+  datei: "src/ansichten/mandantenrechner.jsx",
+  basis: "350fd310a62aee0ed3bad1506ebb70fcff67444c70793dae93d91b958eaa8c83",
+  neu: "41d78b0f0285a3bb12b2c9855ae5f939fd1b9977d46883ee8880f82a29b45cd5",
+};
+/* Nachtrag CRYSTAL-R8 R2a/W12 (20.12.2026): selbststarts.jsx A11y & 320px-Reflow (0 Farb-/Formliterale). */
+const NACHTRAG_SELBSTSTARTS_W12 = {
+  datei: "src/ansichten/selbststarts.jsx",
+  basis: "baa402144d3db9f31ec6ff62458c0365cd9edaa015f07438fd44df01769b6e7f",
+  neu: "14741eb85a16e62160648bf6b95d8c7fb84ec3d9b514d27496dd82031386bf8a",
 };
 
 /* Nachtrag W69-KUNDENWEG-TARIF-AUDIT (19.12.2026): NaN-Schutz, role="status"/aria-live, Singular/Plural und Preisversionshinweis in mandantenrechner.jsx; doppeltes Umsatzdiagramm/ungenutztes pct in betreiberdetail.jsx; Leerzustand in pakete.jsx. Kein Radius, keine Farbe. */
@@ -771,6 +784,16 @@ describe("V4-3b Betreiberkonsole: Messung", () => {
       if (datei === NACHTRAG_PREISQUELLE.datei) {
         expect(fx.dateien[datei].sha256, `${datei}: Basis der Fixture`).toBe(NACHTRAG_PREISQUELLE.basis);
         expect(sha256(r.text), `${datei}: Stand des Nachtrags Preisquelle`).toBe(NACHTRAG_PREISQUELLE.neu);
+        continue;
+      }
+      if (datei === NACHTRAG_RECHNER_1219.datei) {
+        expect(fx.dateien[datei].sha256, `${datei}: Basis der Fixture`).toBe(NACHTRAG_RECHNER_1219.basis);
+        expect(sha256(r.text), `${datei}: Stand des Nachtrags Rechner 2026-12-19`).toBe(NACHTRAG_RECHNER_1219.neu);
+        continue;
+      }
+      if (datei === NACHTRAG_SELBSTSTARTS_W12.datei) {
+        expect(fx.dateien[datei].sha256, `${datei}: Basis der Fixture`).toBe(NACHTRAG_SELBSTSTARTS_W12.basis);
+        expect(sha256(r.text), `${datei}: Stand des Nachtrags Selbststarts W12`).toBe(NACHTRAG_SELBSTSTARTS_W12.neu);
         continue;
       }
       expect(sha256(ohneDemoRegistrierung(datei, ohneW24Z5Betreiberdetail(datei, ohneW25Betreibermandanten(datei, ohneW61Betreibermandanten(datei, r.text))))), `${datei}: zurückgerechnet = Basis`).toBe(fx.dateien[datei].sha256);
