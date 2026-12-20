@@ -139,11 +139,16 @@ export function personTag(m, p, d) {
   const ab = aktiv && !entwurf && abMap ? abMap[`${p.id}|${d}`] : undefined;
   let abw = null;
   if (aktiv) {
-    const l = absIdx(m).get(p.id);
+    const abs = c.abs || absIdx(m);
+    const l = abs.get(p.id);
     if (l) {
+      let abwRang = -1;
       for (let i = 0; i < l.length; i += 1) {
         const a = l[i];
-        if (a.von <= d && a.bis >= d && (!abw || abwArt(a.art).rang > abwArt(abw.art).rang)) abw = a;
+        if (a.von <= d && a.bis >= d) {
+          const r = abwArt(a.art).rang;
+          if (!abw || r > abwRang) { abw = a; abwRang = r; }
+        }
       }
     }
   }

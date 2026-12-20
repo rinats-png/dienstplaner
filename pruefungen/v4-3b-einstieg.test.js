@@ -233,7 +233,8 @@ const ATTRIBUTE_BASIS = {
 const NEUBASIS_SHA256 = {
   /* Pin-Neubasierung 2026-12-20 (PR755-FIX-FINAL): rechtstexte.jsx Schließen-Button wieder mit explizitem Inline-Stil inkl. borderRadius: var(--v4-r-klein) (Login-Seite hat keine App-.btn-Regeln -> 3 statt 2 Inline-Radien). */
   /* Pin-Neubasierung 2026-12-20 (EXT-W4-TEXTE-WIDERSPRUECHE): rechtstexte.jsx ergänzt oeffentlicherRechtstext() zum Entfernen interner Redaktions-Prüflisten/Dateiverweise vor der öffentlichen Anzeige; hatPlatzhalter() bleibt auf Rohdaten aktiv, keine Form-/Farbwerte, keine neuen Inline-Stile. */
-  "src/rechtstexte.jsx": "b7f0fa0e41c049c9d8d444bbb3a69dc345d5dc9af11f6cee9263de1378164d21",
+  /* Pin-Neubasierung 2026-12-20 (S24-13): oeffentlicherRechtstext() entfernt zusätzlich die zwei internen DATENFLUSSBERICHT.md-Verweise aus datenschutz.md; keine Form-/Farbwerte, keine neuen Inline-Stile. */
+  "src/rechtstexte.jsx": "0c928f734bdb5b51d18149b96586d9a89e91515c71b6f34358ce9f26e6a2b4be",
   "src/verlustweg.jsx": "ecd2a9f16d57deca5e25b86e0106a98b16a20e29dc2677d4a2b4bc4732017998",
   /* Pin-Neubasierung 2026-12-20 (CRYSTAL-R8 R2a, R5): main.jsx Preisansicht 2026-12-19 (Tarifgrenzen/Standortbeschreibung aus preise.mjs, keine neuen Inline-Stile/Form-Literale). */
   /* Pin-Neubasierung 2026-12-20 (PR #757, P0-ABRECHNUNG-01): src/main.jsx:377 übergibt a.stufe.paketeFrei an leistungenAnzeige(...)

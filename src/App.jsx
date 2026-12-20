@@ -331,8 +331,8 @@ function themaSetzen(dunkel) {
     wurzel.style.colorScheme = dunkel ? "dark" : "light";
     wurzel.setAttribute("data-thema", dunkel ? "dunkel" : "hell");
     wurzel.setAttribute("data-v4-app", "");
-    const meta = document.querySelector('meta[name="theme-color"]');
-    if (meta) meta.setAttribute("content", dunkel ? C_DUNKEL.bg : C_HELL.bg);
+    document.querySelectorAll('meta[name="theme-color"]')
+      .forEach((meta) => meta.setAttribute("content", dunkel ? C_DUNKEL.bg : C_HELL.bg));
     /* Der Einstieg setzt den Körper inline (v4/thema.js); nach der Anmeldung muss er dem
        gewählten Erscheinungsbild folgen, sonst bleibt hinter der Anwendung die Farbe des Einstiegs. */
     document.body.style.background = dunkel ? C_DUNKEL.bg : C_HELL.bg;

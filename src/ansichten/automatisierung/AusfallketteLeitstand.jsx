@@ -55,7 +55,7 @@ function phasenStand(phaseId, aktivPhase, eskaliert) {
   return "offen";
 }
 
-export function AusfallketteLeitstand({ sitz, akt }) {
+export function AusfallketteLeitstand({ sitz, akt, initialKetten = null }) {
   const m = sitz && sitz.mandant;
   const mId = m && m.id;
   const z = zugangsdaten();
@@ -74,7 +74,7 @@ export function AusfallketteLeitstand({ sitz, akt }) {
   /* Ohne Betriebs-Opt-in (ausfallkette.an === true) gibt es serverseitig keine aktiven Ketten; vermeidet unnötige 404. */
   const ausfallketteOptIn = !!(m && m.einstellungen && m.einstellungen.ausfallkette && m.einstellungen.ausfallkette.an === true);
   const [hinweis, setHinweis] = useState("");
-  const [serverKetten, setServerKetten] = useState(null);
+  const [serverKetten, setServerKetten] = useState(initialKetten);
 
   const ladeStatus = useCallback(async () => {
     if (!mId || !darfSteuern || !ausfallketteOptIn || typeof fetch !== "function") return;
@@ -115,9 +115,8 @@ export function AusfallketteLeitstand({ sitz, akt }) {
     }
   };
 
-  const ketten = serverKetten !== null
-    ? serverKetten
-    : (Array.isArray(m.nachbesetzungsketten) ? m.nachbesetzungsketten : []);
+  const ketten = Array.isArray(serverKetten) ? serverKetten : [];
+  const notfallParallelErlaubt = !!(m.einstellungen && m.einstellungen.ausfallkette && m.einstellungen.ausfallkette.notfallParallel === true);
   const offeneAusschreibungen = (m.ausschreibungen || []).filter((a) => a && a.status === "offen").length;
 
   return (
@@ -171,6 +170,9 @@ export function AusfallketteLeitstand({ sitz, akt }) {
                     <Btn size="sm" kind="quiet" onClick={() => steuern(k.id, "fortsetzen", "Kette fortgesetzt.")}>Fortsetzen</Btn>
                   ) : (
                     <Btn size="sm" kind="quiet" onClick={() => steuern(k.id, "pause", "Kette pausiert.")}>Pause</Btn>
+                  )}
+                  {notfallParallelErlaubt && phase !== "abgeschlossen" && k.modus !== "notfall_parallel" && (
+                    <Btn size="sm" kind="quiet" onClick={() => steuern(k.id, "notfall_oeffnen", "Notfall-Parallelausschreibung geöffnet.")}>Notfall parallel öffnen</Btn>
                   )}
                   <Btn size="sm" kind="primary" onClick={() => steuern(k.id, "uebernehmen", "Manuelle Übernahme erfasst.")}>Übernehmen</Btn>
                   <Btn size="sm" kind="danger" onClick={() => steuern(k.id, "abbrechen", "Kette abgebrochen.")}>Abbruch</Btn>

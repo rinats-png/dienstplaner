@@ -2431,8 +2431,9 @@ async function behandeln(req, context, ctx) {
 
     /* S-4 (server/lib/loeschbuch.mjs, Schalter CENTRIC_LOESCHBUCH): Ein Raum wird erst ausgeliefert, wenn alle
        dokumentierten Löschungen auf ihn angewandt sind. Buch fehlt, beschädigt, fremd, gekürzt oder Widerrufbücher nicht
-       prüfbar: 503, nie ein stilles Durchlassen. Aus: keine Wirkung. Abmelden bleibt immer möglich. */
-    if (!s.nurSicherung && s.bestand && loeschbuchAn() && !(pfad === "abmelden" && req.method === "POST")) {
+       prüfbar: 503, nie ein stilles Durchlassen. Gilt auch für Sicherungsschlüssel auf GET /api/vollausgabe (S24-09).
+       Aus: keine Wirkung. Abmelden bleibt immer möglich. */
+    if (s.bestand && loeschbuchAn() && !(pfad === "abmelden" && req.method === "POST")) {
       const fr = await raumFreigabe(store, s.bestand);
       if (!fr.frei) {
         await protokoll("loeschbuch", kennung(req, s), "abgewiesen", `Raum nicht freigegeben (${fr.grund})`, wer);
@@ -4833,8 +4834,13 @@ async function behandeln(req, context, ctx) {
             const danach = await bestandLesen(store, s.bestand);
             const mD = danach && danach.bestand ? eigenerMandant(danach.bestand, s) : null;
             if (mD) {
-              const spanne = Math.max(1, Math.min(14, Math.floor((Date.parse(`${x.fallK.bis}T00:00:00Z`) - Date.parse(`${x.fallK.von}T00:00:00Z`)) / 86_400_000) + 1));
-              const funde = erkenneUnterbesetzungen(mD, { heute: x.fallK.von, tage: spanne, ausloeser: "krankmeldung_endgueltig" });
+              const spanne = Math.max(1, Math.min(366, Math.floor((Date.parse(`${x.fallK.bis}T00:00:00Z`) - Date.parse(`${x.fallK.von}T00:00:00Z`)) / 86_400_000) + 1));
+              const funde = erkenneUnterbesetzungen(mD, {
+                heute: x.fallK.von,
+                tage: spanne,
+                ausloeser: "krankmeldung_endgueltig",
+                personId: x.fallK.personId,
+              });
               for (const fund of funde) {
                 await ketteStartenOderAktualisieren({
                   store,

@@ -61,9 +61,12 @@ const VORRAT_BEDARF = [
   ["leitung", 3],                                               // M1 Monatsscherben
   ["subplaner", "p1"],                                          // S4
   ["mitarbeiter", 0],                                           // S5
-  ["leitung", "p2"],                                            // S6
+  /* S24-25: /einrichten prüft Existenz, Aktivstatus und Rolle. p2 startet als „planer“ (unterhalb von „leitung“,
+     daher in M1 herabstufbar) und wird in M1 zu „mitarbeiter“ — so prüfen S6/S10/S11 weiterhin, dass wirksameRolle
+     einen vorab ausgestellten höheren Code auf „mitarbeiter“ begrenzt. */
+  ["planer", "p2"],                                             // S6 (vor Herabstufung in M1)
   ["mitarbeiter", 0],                                           // S8
-  ["mitarbeiter", "p2"],                                        // S10
+  ["planer", "p2"],                                             // S10/S11 (vor Herabstufung in M1)
   ["mitarbeiter", "p3"],                                        // S11
 ];
 const vorrat = new Map();
@@ -126,6 +129,10 @@ const start = {
       { id: 2, vorname: "Britta", nachname: "Rat", rolle: "betriebsrat", bereich: "e1",
         email: "britta@probe.de", wochenstunden: 20 },
       { id: 3, vorname: "Lena", nachname: "Leitung", rolle: "leitung", bereich: "ALLE", wochenstunden: 40 },
+      /* S24-25: personengebundene Vorrats-Codes brauchen aktive Personen mit passender Startrolle (p2 wird in M1 herabgestuft). */
+      { id: "p1", vorname: "Paula", nachname: "Kern", rolle: "subplaner", bereich: "e1", wochenstunden: 35 },
+      { id: "p2", vorname: "Vera", nachname: "Vogt", rolle: "planer", bereich: "ALLE", wochenstunden: 30 },
+      { id: "p3", vorname: "Pia", nachname: "Lenz", rolle: "mitarbeiter", bereich: "e1", wochenstunden: 30 },
     ],
     abwesenheiten: [
       { id: "a1", personId: 1, art: "krank", von: "2026-08-10", bis: "2026-08-14",
@@ -393,6 +400,8 @@ pruef("Betriebsrat stößt keinen Versand an", sendB.status === 403, `Status ${s
           zugehoerigkeit: [{ ab: "2020-01-01", einheitId: "e1" }] },
         { id: "p2", nachname: "Vogt", rolle: "mitarbeiter",
           zugehoerigkeit: [{ ab: "2020-01-01", einheitId: "e2" }] },
+        { id: "p3", nachname: "Lenz", rolle: "mitarbeiter",
+          zugehoerigkeit: [{ ab: "2020-01-01", einheitId: "e1" }] },
         /* Person 0 und 1 bleiben im Betrieb: Wer entfernt und wieder eingetragen wird, verliert seine Codes (S1),
            und S5 ff. melden sich mit den vorab angelegten Codes an. */
         { id: 0, nachname: "Kern", rolle: "mitarbeiter", zugehoerigkeit: [{ ab: "2020-01-01", einheitId: "e1" }] },
@@ -419,7 +428,7 @@ pruef("Betriebsrat stößt keinen Versand an", sendB.status === 403, `Status ${s
 
   const gelesen = await lies(tS1);
   pruef("Zerlegt geschrieben, vollständig gelesen",
-    gelesen.status === 200 && gelesen.bestand.mandanten[0].personen.length === 5);
+    gelesen.status === 200 && gelesen.bestand.mandanten[0].personen.length === 6);
   pruef("Der Stand ist eine fortlaufende Zahl",
     /^\d+$/.test(String(gelesen.etag)), `etag=${gelesen.etag}`);
 
@@ -502,8 +511,9 @@ let CODE_P1 = null;
      Antrag p3, einer Beschäftigten in e1; der eigene wird abgewiesen. */
   const rL4 = await lies(tL);
   const bL4 = JSON.parse(JSON.stringify(rL4.bestand));
-  bL4.mandanten[0].personen = [...bL4.mandanten[0].personen,
-    { id: "p3", nachname: "Lenz", rolle: "mitarbeiter", zugehoerigkeit: [{ ab: "2020-01-01", einheitId: "e1" }] }];
+  if (!bL4.mandanten[0].personen.some((p) => p.id === "p3"))
+    bL4.mandanten[0].personen = [...bL4.mandanten[0].personen,
+      { id: "p3", nachname: "Lenz", rolle: "mitarbeiter", zugehoerigkeit: [{ ab: "2020-01-01", einheitId: "e1" }] }];
   bL4.mandanten[0].anfragen = [...(bL4.mandanten[0].anfragen || []),
     { id: "s4-fremd", personId: "p2", art: "urlaub", von: "2026-11-20", bis: "2026-11-20", status: "offen" },
     { id: "s4-eigen", personId: "p3", art: "urlaub", von: "2026-11-21", bis: "2026-11-21", status: "offen" },
@@ -589,11 +599,12 @@ let CODE_P1 = null;
 
 /* --- S6: Die Person bestimmt die Rolle, nicht der Code --- */
 {
-  /* p2 ist im Betrieb „mitarbeiter" (Fixture aus S3). Ein Code „leitung"
-     für sie gibt trotzdem nur den Umfang einer Beschäftigten. */
-  const tX = await anmelden(await zugang("leitung", "p2"));
+  /* p2 ist im Betrieb „mitarbeiter" (herabgestuft in M1). Ein vorab ausgestellter
+     Code „planer" für sie gibt trotzdem nur den Umfang einer Beschäftigten;
+     ein neuer Code „leitung" für sie wird von /einrichten (S24-25) abgewiesen (409). */
+  const tX = await anmelden(await zugang("planer", "p2"));
   const rX = await lies(tX);
-  pruef(`Code „leitung" für eine beschäftigte Person: Rolle kommt aus dem Betrieb`,
+  pruef(`Code „planer" für eine beschäftigte Person: Rolle kommt aus dem Betrieb`,
     rX.rolle === "mitarbeiter" && rX.schreiben === "eigenes", `rolle=${rX.rolle} schreiben=${rX.schreiben}`);
   pruef("… und sieht keine privaten Felder anderer",
     !(rX.bestand.mandanten[0].personen.find((p) => p.id === "p1") || {}).anschrift);
@@ -604,6 +615,9 @@ let CODE_P1 = null;
   pruef("… und kann keine Dienstart anlegen", !nachX.some((d) => d.id === "S6"), `Status ${wX.status}`);
   const vX = await fetch(`${BASIS}/api/vollausgabe`, { headers: { authorization: `Bearer ${tX}` } });
   pruef("… und keine Vollausgabe ziehen", vX.status === 403, `Status ${vX.status}`);
+
+  /* Ein neuer Code „leitung“ für die beschäftigte Person p2 wird von /einrichten abgewiesen (409, s24-25-starten-einrichten.test.js;
+     kein zusätzlicher /einrichten-Aufruf hier, um die globale 20/10-min-Bremse in rechte.mjs nicht auszulösen). */
 
   /* Ein Code ohne Person bleibt bei der Rolle des Codes. */
   const rL = await lies(tL);
@@ -883,8 +897,8 @@ let CODE_P2 = null;
    die ganze Anwendung hängt. */
 {
   /* Der Grundbestand wurde von S3 ersetzt; dort ist p2 die beschäftigte
-     Person. Über sie läuft dieser Block. */
-  CODE_P2 = await zugang("mitarbeiter", "p2");
+     Person. Ihr vorab (vor Herabstufung in M1) ausgestellter Code gilt wirksam als „mitarbeiter“. */
+  CODE_P2 = await zugang("planer", "p2");
   const tM10 = await anmelden(CODE_P2);
   const r = await lies(tM10);
   const b = JSON.parse(JSON.stringify(r.bestand));

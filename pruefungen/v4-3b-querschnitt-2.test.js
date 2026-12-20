@@ -83,6 +83,7 @@ import { ohneCrystal15R8R1 } from "./crystal15-r8-r1-nachtrag.mjs";   // Crystal
 import { ohneCrystal15Marke } from "./crystal15-marke-nachtrag.mjs";   // CR15-B: Crystal-1.5-Marke (public/marke/*.svg)
 import { ohneTablet } from "./tablet-nachtrag.mjs";   // ag/tablet-gesamt-v1: TabletNavigation-Einhängung in src/App.jsx
 import { ohneP0aReifeNachtrag } from "./p0a-reife-nachtrag.mjs";   // P0-A: Anker + gehZu in App.jsx
+import { ohneP0BausteineDisabled } from "./p0-bausteine-disabled-nachtrag.mjs";   // P0-QA-HARDEN: disabled-Durchreichung in ui/bausteine.jsx
 import { ohneW209 } from "./w209-nachtrag.mjs";
 import { ohneW214 } from "./w214-nachtrag.mjs";
 import { ohneAbwesenheitEinteilungen } from "./abwesenheit-einteilungen-nachtrag.mjs";   // App.jsx Rückfrage vor Abwesenheit, +4 Zeilen, Kommentar dort
@@ -317,7 +318,7 @@ function ohneAppPin(datei, text) {
 
 /** Heutiger Quelltext einer Datei mit den alten Werten der Tabelle zurückgesetzt. Stufen aus Teil 1 (schon auf der
  *  Basis a9e524e5) bleiben stehen; gezählt werden nur die ersetzten Stellen. */
-function rueckgerechnet(datei, tabelle = QUERSCHNITT2_ZUORDNUNG, text = ohneCrystalSchale(datei, ohneP0aReifeNachtrag(datei, ohneCrystal15R8R1(datei, ohneCrystal15Marke(datei, ohneTablet(datei, lies(datei))))))) {
+function rueckgerechnet(datei, tabelle = QUERSCHNITT2_ZUORDNUNG, text = ohneCrystalSchale(datei, ohneP0BausteineDisabled(datei, ohneP0aReifeNachtrag(datei, ohneCrystal15R8R1(datei, ohneCrystal15Marke(datei, ohneTablet(datei, lies(datei)))))))) {
   text = ohneW42SheetA11y(datei, text);
   text = ohneTextabstand1213(datei, ohneLuecken1212(datei, ohneMeldung1213(datei, ohneKleinkram1213(datei, ohneTelefon1213(datei, ohneStempelhinweis(datei, ohneMeldungen1213(datei, ohneRueckmeldungen(datei, ohneIstZeiten1214(datei, ohneUngeprueftKennzeichnung(datei, text))))))))));
   const stellen = tabelle[datei] || [];
@@ -444,7 +445,7 @@ describe("V4-3b Querschnitt Teil 2: Messung", () => {
 
   it("Feld- und ARIA-Attribute in Reihenfolge wie auf der Basis (Teil 2)", () => {
     for (const [d, [n, summe]] of Object.entries(ATTRIBUTE_BASIS)) {
-      const a = attributeIn(ohneW11aNachtrag(d, ohneW196Nachtrag(d, ohneW70Nachtrag(d, lies(d)))));   // W196/W11-A/W70: dokumentierte Abweichungen; der Rest bleibt gleich der Basis
+      const a = attributeIn(ohneP0BausteineDisabled(d, ohneW11aNachtrag(d, ohneW196Nachtrag(d, ohneW70Nachtrag(d, lies(d))))));   // W196/W11-A/W70/P0-disabled: dokumentierte Abweichungen; der Rest bleibt gleich der Basis
       expect(a, d).toHaveLength(n);
       expect(sha256(JSON.stringify(a)), `${d}: Attribute gleich der Basis`).toBe(summe);
     }

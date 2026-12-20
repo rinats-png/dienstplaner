@@ -60,7 +60,7 @@ const DATEN = `centric-daten-${FASSUNG}`;
 const GERUEST = [
   "/",
   "/manifest.webmanifest",
-  "/icon-v4-192.png",
+  "/icon-c15-192.png",
   "/favicon-32.png",
 ];
 /* Crystal 1.5: Die fünf unveränderten Marken-SVGs werden für den Offlinebetrieb vorgehalten. */
@@ -72,6 +72,15 @@ const WORTMARKEN = [
   "/marke/amber-icon.svg",
   "/icon.svg",
 ];
+/* Unveränderliche PNG-App-Symbole mit Versionsnamen (CR13-01): Cache-zuerst. */
+const IMMUTABLE_ICONS = [
+  "/icon-c15-192.png",
+  "/icon-c15-512.png",
+  "/icon-c15-192-maskierbar.png",
+  "/icon-c15-512-maskierbar.png",
+];
+/* Veränderliche Gerüstdateien (Marken-SVGs, Manifest, Favicon): Netz zuerst + Cache aktualisieren (CR13-03). */
+const GERUEST_NETZ_ZUERST = [...new Set([...WORTMARKEN, "/manifest.webmanifest", "/favicon-32.png"])];
 GERUEST.push(...WORTMARKEN);
 
 /**
@@ -100,9 +109,12 @@ async function geruestSpeichern(c, antwort) {
 self.addEventListener("install", (e) => {
   e.waitUntil((async () => {
     const c = await caches.open(SCHALE);
-    /* Einzeln, nicht als addAll: Fehlt ein Bild, soll nicht die ganze
-       Einrichtung scheitern. */
-    await Promise.all(GERUEST.filter((u) => u !== "/").map((u) => c.add(u).catch(() => {})));
+    /* Einzeln und mit cache:"reload": Fehlt ein Bild, scheitert nicht die ganze
+       Einrichtung, und ein alter HTTP-Cache-Eintrag zieht nicht in die neue Schale (CR13-02). */
+    await Promise.all(GERUEST.filter((u) => u !== "/").map((u) =>
+      fetch(u, { cache: "reload" })
+        .then((r) => (r.ok ? c.put(u, r) : undefined))
+        .catch(() => {})));
     try {
       const a = await fetch("/", { cache: "reload" });
       if (!a.ok) throw new Error("Startseite nicht erreichbar");
@@ -120,15 +132,21 @@ self.addEventListener("install", (e) => {
 self.addEventListener("activate", (e) => {
   e.waitUntil((async () => {
     const namen = await caches.keys();
-    /* Der letzte Bestand zieht in die neue Fassung um (er bleibt an seine
+    /* Der jüngste Bestand zieht in die neue Fassung um (er bleibt an seine
        Sitzung gebunden). Sonst wäre nach jeder Auslieferung offline kein
-       Plan mehr lesbar. */
+       Plan mehr lesbar (CR13-10: jüngsten x-centric-geholt wählen). */
+    let juengster = null;
+    let juengsterZeit = -1;
     for (const name of namen) {
       if (!name.startsWith("centric-daten-") || name === DATEN) continue;
       const alt = await (await caches.open(name)).match("bestand");
       if (!alt) continue;
+      const t = Date.parse(alt.headers.get("x-centric-geholt") || "") || 0;
+      if (!juengster || t > juengsterZeit) { juengster = alt; juengsterZeit = t; }
+    }
+    if (juengster) {
       const neu = await caches.open(DATEN);
-      if (!(await neu.match("bestand"))) await neu.put("bestand", alt);
+      if (!(await neu.match("bestand"))) await neu.put("bestand", juengster);
     }
     for (const name of namen)
       if (name.startsWith("centric-") && name !== SCHALE && name !== DATEN)
@@ -201,16 +219,33 @@ self.addEventListener("fetch", (e) => {
     return;
   }
 
-  /* --- Wortmarke (V4-2): Netz zuerst, sonst die beim Einrichten geholte Datei.
-     Ohne diesen Zweig zeigte die Kopfzeile offline nur den Alternativtext. */
-  if (WORTMARKEN.includes(url.pathname)) {
+  /* --- Marken-SVGs, Manifest & Favicon (CR13-03): Netz zuerst, bei Erfolg
+     in SCHALE aktualisieren, offline die gespeicherte Datei ausliefern. */
+  if (GERUEST_NETZ_ZUERST.includes(url.pathname)) {
     e.respondWith((async () => {
-      try { return await fetch(req); }
-      catch (fehler) {
-        const da = await (await caches.open(SCHALE)).match(url.pathname);
+      const c = await caches.open(SCHALE);
+      try {
+        const netz = await fetch(req);
+        if (netz.ok && !netz.redirected) c.put(url.pathname, netz.clone()).catch(() => {});
+        return netz;
+      } catch (fehler) {
+        const da = await c.match(url.pathname);
         if (da) return da;
         throw fehler;
       }
+    })());
+    return;
+  }
+
+  /* --- Versionierte App-Symbole (CR13-01/03): Speicher zuerst. */
+  if (IMMUTABLE_ICONS.includes(url.pathname)) {
+    e.respondWith((async () => {
+      const c = await caches.open(SCHALE);
+      const da = await c.match(url.pathname);
+      if (da) return da;
+      const netz = await fetch(req);
+      if (netz.ok && !netz.redirected) c.put(url.pathname, netz.clone()).catch(() => {});
+      return netz;
     })());
     return;
   }
@@ -295,7 +330,7 @@ self.addEventListener("push", (e) => {
   if (!d || typeof d !== "object") d = {};
   e.waitUntil(self.registration.showNotification(kurz(d.titel, 120) || "CENTRIC", {
     body: kurz(d.text, 200),
-    icon: "/icon-v4-192.png",
+    icon: "/icon-c15-192.png",
     badge: "/favicon-32.png",
     tag: typeof d.ziel === "string" && STICHWORT.test(d.ziel) ? d.ziel : "centric",
     data: { ziel: klickziel(d.ziel) },

@@ -35,15 +35,21 @@ import { describe, it, expect, beforeAll, afterAll } from "vitest";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
+import { readFileSync } from "node:fs";
+import React from "react";
+import { renderToStaticMarkup } from "react-dom/server";
 import {
   AUSFALLKETTE_AN,
   AUSFALLKETTE_ZUSTAENDE as Z,
   baueNeutraleAnfrageMitteilung,
+  erkenneUnterbesetzungen,
   sichtbareKetteFuerApi,
 } from "../server/lib/ausfallkette.mjs";
 import {
   ketteSchluessel,
   warteSchluessel,
+  claimSchluessel,
+  bereinigeAusfallClaims,
   ladeBetriebsketten,
   ketteStartenOderAktualisieren,
   ketteWeiterleiten,
@@ -60,8 +66,9 @@ import {
 } from "../server/lib/einsatz-zusagen.mjs";
 import { systemAngebotsmarke } from "../server/lib/einsatzangebot.mjs";
 import { warteSchluessel as zustellWarteSchluessel, statusSchluessel as zustellStatusSchluessel } from "../server/lib/versand.mjs";
-import { eigeneEinheit, schichtBereich } from "../server/lib/rechte.mjs";
+import { ausfallketteZusammen, ausfallketteVerwerfen, eigeneEinheit, schichtBereich } from "../server/lib/rechte.mjs";
 import { aktivePerson } from "../server/lib/personengueltig.mjs";
+import { AusfallketteLeitstand } from "../src/ansichten/automatisierung/AusfallketteLeitstand.jsx";
 
 const DATUM = "2099-05-15";
 const JETZT = new Date("2099-05-10T08:00:00Z");
@@ -676,5 +683,138 @@ describe("P0-C Edge- & Sicherheits-Härtung (C-01..C-08, C-12)", () => {
     const mNach = (await B.bestandLesen(laden(), raum)).bestand.mandanten[0];
     const msg = mNach.nachrichten.find((n) => n.id === `n-einsatz-${oa.anfrageId}-p1`);
     expect(msg).toMatchObject({ personId: "p1", art: "einsatzZugesagt", ziel: "plan" });
+  });
+
+  it("C-09: rechte.mjs validiert/strippt einstellungen.ausfallkette & RECHTEMATRIX.md nennt Env-Default false", () => {
+    const altM = basisBetrieb({ akKonfig: null });
+    const neuOhneRef = { ...altM, einstellungen: { ...altM.einstellungen, ausfallkette: { an: true } } };
+    expect(ausfallketteZusammen(altM, neuOhneRef, { person: "lt1" }, "leitung").grund).toMatch(/freigabeRef/);
+
+    const neuFremd = { ...altM, einstellungen: { ...altM.einstellungen, ausfallkette: { an: false, extra: 1 } } };
+    expect(ausfallketteZusammen(altM, neuFremd, { person: "lt1" }, "leitung").grund).toMatch(/unbekannt/);
+
+    const neuMax = { ...altM, einstellungen: { ...altM.einstellungen, ausfallkette: { an: true, freigabeRef: "FG-1", notfallParallelMax: 1 } } };
+    expect(ausfallketteZusammen(altM, neuMax, { person: "lt1" }, "leitung").grund).toMatch(/notfallParallelMax/);
+
+    const neuOk = { ...altM, einstellungen: { ...altM.einstellungen, ausfallkette: { an: true, freigabeRef: "FG-1", notfallParallel: true, notfallParallelMax: 4, fristNormalMin: 120 } } };
+    // Nicht-org.edit (Planung) darf nicht aktivieren.
+    const vonPlaner = ausfallketteZusammen(altM, neuOk, { person: "p1" }, "planer");
+    expect(vonPlaner.mandant.einstellungen.ausfallkette).toBeUndefined();
+    // Leitung darf aktivieren; Server setzt geaendertAm / geaendertVon.
+    const vonLeitung = ausfallketteZusammen(altM, neuOk, { person: "lt1" }, "leitung");
+    expect(vonLeitung.grund).toBeUndefined();
+    expect(vonLeitung.mandant.einstellungen.ausfallkette).toMatchObject({
+      an: true, freigabeRef: "FG-1", notfallParallel: true, notfallParallelMax: 4, fristNormalMin: 120, geaendertVon: "lt1",
+    });
+    expect(typeof vonLeitung.mandant.einstellungen.ausfallkette.geaendertAm).toBe("string");
+
+    // Neuer Betrieb verwirft mitgeschicktes einstellungen.ausfallkette.
+    expect(ausfallketteVerwerfen(neuOk).einstellungen.ausfallkette).toBeUndefined();
+
+    // RECHTEMATRIX.md spiegelt process.env.AUSFALLKETTE_AN === "true" (Default false).
+    const rmText = readFileSync(path.resolve(process.cwd(), "RECHTEMATRIX.md"), "utf8");
+    expect(rmText).toContain('process.env.AUSFALLKETTE_AN === "true"');
+  });
+
+  it("C-10: erkenneUnterbesetzungen mit personId filtert fremde Lücken & unterstützt > 14 Tage", () => {
+    const m = basisBetrieb({
+      extra: {
+        dienstarten: [
+          { id: "F", name: "Früh", start: "06:00", ende: "14:00", mindest: { mo_do: 1, fr: 1, sa: 1, so: 1 } },
+          { id: "S", name: "Spät", start: "14:00", ende: "22:00", mindest: { mo_do: 1, fr: 1, sa: 1, so: 1 } },
+        ],
+        abweichungen: {
+          "x1|2099-05-15": "F",
+          "x1|2099-06-01": "F", // Tag 18 ab 2099-05-15 (> 14 Tage!)
+        },
+        abwesenheiten: [{ id: "ab1", personId: "x1", art: "krank", von: "2099-05-15", bis: "2099-06-03" }],
+      },
+    });
+    // Ohne personId werden auch vorbestehende fremde S-Lücken gemeldet.
+    const alle = erkenneUnterbesetzungen(m, { heute: "2099-05-15", tage: 20, ausloeser: "krankmeldung_endgueltig" });
+    expect(alle.some((f) => f.dienstId === "S")).toBe(true);
+    // Mit personId: "x1" werden ausschließlich die von x1 verlassenen F-Dienste (inkl. Tag 18) gemeldet.
+    const gezielt = erkenneUnterbesetzungen(m, { heute: "2099-05-15", tage: 20, ausloeser: "krankmeldung_endgueltig", personId: "x1" });
+    expect(gezielt.map((f) => `${f.datum}|${f.dienstId}`)).toEqual(["2099-05-15|F", "2099-06-01|F"]);
+  });
+
+  it("C-11: fail-closed ohne setJSONWennNeu, Erhalt von ausfallwarte bei schalterAus & Claim-Aufräumen", async () => {
+    const raum = await neuerRaum(basisBetrieb());
+    const start = await ketteStartenOderAktualisieren({
+      store: laden(), raum, mandantId: "m1", datum: DATUM, dienstId: "F",
+      ausloeser: "abwesenheit", ausfallPersonId: "x1", jetzt: JETZT, opt: { an: true },
+    });
+    const nachFrist = new Date(Date.parse(start.kette.fristBis) + 1000);
+    const basisStore = laden();
+
+    // 1. Store ohne setJSONWennNeu -> fail-closed (keine Ausführung, kein unsicherer Claim).
+    const ohneAtomar = {
+      get: (k, o) => basisStore.get(k, o),
+      setJSON: (k, v, o) => basisStore.setJSON(k, v, o),
+      delete: (k) => basisStore.delete(k),
+      list: (o) => basisStore.list(o),
+    };
+    const rFailClosed = await ausfallNachfassen(ohneAtomar, { jetzt: nachFrist, opt: { an: true } });
+    expect(rFailClosed.bearbeitet).toBe(0);
+    expect(rFailClosed.uebersprungen).toBeGreaterThanOrEqual(1);
+    expect(await lies(claimSchluessel(raum, "m1", start.kette.id, start.kette.version))).toBeNull();
+
+    // 2. Vorübergehend abgeschalteter Schalter (opt.an=false) -> ausfallwarte bleibt erhalten, Claim wird freigegeben.
+    await ausfallNachfassen(basisStore, { jetzt: nachFrist, opt: { an: false } });
+    expect(await lies(warteSchluessel(raum, "m1", start.kette.id))).not.toBeNull();
+    expect(await lies(claimSchluessel(raum, "m1", start.kette.id, start.kette.version))).toBeNull();
+
+    // 3. Überholte/beendete ausfallclaim:*-Schlüssel werden bereinigt.
+    const altClaimKey = claimSchluessel(raum, "m1", start.kette.id, 1);
+    await basisStore.setJSON(altClaimKey, { claimedAt: JETZT.toISOString(), grund: "frist" });
+    const geloescht = await bereinigeAusfallClaims(basisStore, { jetzt: nachFrist });
+    expect(geloescht).toBeGreaterThanOrEqual(1);
+    expect(await lies(altClaimKey)).toBeNull();
+  });
+
+  it("C-13: Crash nach bestandSchreiben (Angebot genehmigt) rekonstruiert BESETZT statt GELOEST_EXTERN", async () => {
+    const raum = await neuerRaum(basisBetrieb());
+    const start = await ketteStartenOderAktualisieren({
+      store: laden(), raum, mandantId: "m1", datum: DATUM, dienstId: "F",
+      ausloeser: "abwesenheit", ausfallPersonId: "x1", jetzt: JETZT, opt: { an: true },
+    });
+    const oa = start.kette.offeneAnfragen[0];
+    // Simuliere Zustand direkt nach bestandSchreiben() vor schreibJSON(BESETZT).
+    const mit = await B.bestandLesen(laden(), raum);
+    const m0 = mit.bestand.mandanten[0];
+    const mNachZusage = {
+      ...m0,
+      abweichungen: { ...m0.abweichungen, [`${oa.personId}|${DATUM}`]: "F" },
+      anfragen: m0.anfragen.map((a) => (a.id === oa.anfrageId ? { ...a, status: "genehmigt" } : a)),
+    };
+    await B.bestandSchreiben(laden(), raum, { ...mit.bestand, mandanten: [mNachZusage] }, { erwarteterStand: mit.stand, durch: "Pruefung" });
+
+    const rec = await ketteWeiterleiten({
+      store: laden(), raum, mandantId: "m1", ketteId: start.kette.id,
+      grund: "frist", jetzt: new Date(JETZT.getTime() + 5000), opt: { an: true },
+    });
+    expect(rec.kette.status).toBe(Z.BESETZT);
+    expect(rec.kette.besetztDurch).toBe(oa.personId);
+  });
+
+  it("C-14: AusfallketteLeitstand entfernt m.nachbesetzungsketten-Fallback & zeigt notfall_oeffnen nur bei Freigabe", () => {
+    const h = React.createElement;
+    const mOhneParallel = basisBetrieb({
+      akKonfig: { an: true, freigabeRef: "FG-1", notfallParallel: false },
+      extra: { nachbesetzungsketten: [{ id: "dead-1", datum: DATUM, dienstId: "F", status: "WARTET_ANTWORT" }] },
+    });
+    const sitzOhne = { mandant: mOhneParallel, rolle: "planer", person: { id: "p1", rolle: "planer", bereich: "ALLE" } };
+    const htmlLeer = renderToStaticMarkup(h(AusfallketteLeitstand, { sitz: sitzOhne }));
+    expect(htmlLeer).not.toContain("dead-1");
+    expect(htmlLeer).toContain("Keine automatische Kette aktiv");
+
+    const ketteOffen = { id: "ak-ui-1", datum: DATUM, dienstId: "F", status: "WARTET_ANTWORT", modus: "sequenziell", verlauf: [] };
+    const htmlOhneBtn = renderToStaticMarkup(h(AusfallketteLeitstand, { sitz: sitzOhne, initialKetten: [ketteOffen] }));
+    expect(htmlOhneBtn).not.toContain("Notfall parallel öffnen");
+
+    const mMitParallel = basisBetrieb({ akKonfig: { an: true, freigabeRef: "FG-1", notfallParallel: true } });
+    const sitzMit = { mandant: mMitParallel, rolle: "planer", person: { id: "p1", rolle: "planer", bereich: "ALLE" } };
+    const htmlMitBtn = renderToStaticMarkup(h(AusfallketteLeitstand, { sitz: sitzMit, initialKetten: [ketteOffen] }));
+    expect(htmlMitBtn).toContain("Notfall parallel öffnen");
   });
 });

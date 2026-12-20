@@ -19,6 +19,8 @@
 import { randomBytes } from "node:crypto";
 import { getStore } from "../lib/ablage.mjs";
 import { arbeitssitzungLesen } from "../lib/arbeitssitzung.mjs";
+import { betreiberPflicht } from "../lib/betreiber-zweifaktor.mjs";
+import { sitzungBeenden, merkmalAus } from "../lib/sitzungen.mjs";
 import { bestandLesenStreng, unterRaumsperre } from "../lib/bestand.mjs";
 import { sitzungsRaumTor } from "../lib/loeschbuch.mjs";
 import { eigenerMandant, darf, wirksameRolle } from "../lib/rechte.mjs";
@@ -119,6 +121,19 @@ async function sitzungPruefen(req, store) {
   const s = gelesen && gelesen.sitzung;
   if (!s) return { ok: false, antwort: fehlerAntwort(401, "NICHT_ANGEMELDET", "Bitte zuerst anmelden.") };
   if (s.rolle === "betreiber") {
+    if (s.demo === true || s.nurSicherung === true || s.intelligence === true || s.platzhalter === true) {
+      return { ok: false, antwort: fehlerAntwort(403, "KEIN_ZUGRIFF", "Der QA-Testausgang steht nur regulären Betreibern oder Leitung offen.") };
+    }
+    if (betreiberPflicht() && s.zweifaktor !== true) {
+      await sitzungBeenden(merkmalAus(req));
+      return {
+        ok: false,
+        antwort: jsonAntwort(
+          { ok: false, code: "ZWEIFAKTOR_PFLICHT", fehler: "Für diese Rolle ist ein zweiter Faktor Pflicht. Bitte neu anmelden.", zweifaktor: "neu-anmelden" },
+          401
+        ),
+      };
+    }
     return { ok: true, istBetreiber: true, raum: qaBetreiberRaum(s), mandantId: null };
   }
   const tor = await sitzungsRaumTor(store, s);
@@ -179,7 +194,7 @@ export default async function handler(req) {
     const gefiltert = alle.filter((e) => {
       if (artFilter && e.art !== artFilter) return false;
       if (auth.istBetreiber) return !raumFilter || e.raum === raumFilter;
-      return e.raum === auth.raum && (!e.mandantId || e.mandantId === auth.mandantId);
+      return e.raum === auth.raum && Boolean(e.mandantId) && e.mandantId === auth.mandantId;
     });
     return jsonAntwort({
       ok: true,
@@ -222,7 +237,7 @@ export default async function handler(req) {
       const alt = await ringLesen(store);
       const behalten = alt.filter((e) => {
         if (auth.istBetreiber) return zielRaum ? e.raum !== zielRaum : false;
-        return !(e.raum === auth.raum && (!e.mandantId || e.mandantId === auth.mandantId));
+        return !(e.raum === auth.raum && Boolean(e.mandantId) && e.mandantId === auth.mandantId);
       });
       await store.setJSON(RING_KEY, behalten);
       return { entfernt: alt.length - behalten.length, verbleibend: behalten.length };

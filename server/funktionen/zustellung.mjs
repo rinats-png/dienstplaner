@@ -213,12 +213,19 @@ export default async (req) => {
         return antwort({ fehler: "Dieser Zugang ist keiner Person zugeordnet." }, 400);
       const gelesen = await bestandLesen(store(), s.bestand);
       const bestand = gelesen && gelesen.bestand;
+      const rolleWirksam = wirksameRolle(s, bestand);
+      if (rollenSitzungOhneFaktor(s, rolleWirksam)) {
+        await sitzungBeenden(merkmalAus(req));
+        await protokoll("zweifaktor", kennung(req, s), "abgewiesen", "Pflicht: Sitzung ohne zweiten Faktor beendet (Mailbestätigung)");
+        return antwort({ fehler: "Für diese Rolle ist ein zweiter Faktor Pflicht. Bitte neu anmelden.",
+          zweifaktor: "neu-anmelden" }, 401);
+      }
       const m = bestand ? eigenerMandant(bestand, s) : null;
       const p = m && Array.isArray(m.personen) ? m.personen.find((x) => x && String(x.id) === String(s.person)) : null;
       if (!p) return antwort({ fehler: "Dieser Zugang ist keiner Person zugeordnet." }, 400);
       if (lesen) {
         /* Review-Auflage M3: Leitung und Planung sehen zusätzlich die Quote des Betriebs (nur Zähler). */
-        const quote = VOLL.includes(wirksameRolle(s, bestand)) ? { quote: await bestaetigungsQuote(store(), { raum: s.bestand, m }) } : {};
+        const quote = VOLL.includes(rolleWirksam) ? { quote: await bestaetigungsQuote(store(), { raum: s.bestand, m }) } : {};
         return antwort({ modus, ...(await bestaetigungStand(store(), { raum: s.bestand, m, p })), ...quote });
       }
       const kz = kennung(req, s);

@@ -33,6 +33,7 @@ import { vorlaeufigAufgaben } from "./plan-vorlaeufig.mjs";
 import { urlaubshinweiseSchuetzen, resturlaubEinstellungZusammen } from "./resturlaub-hinweise.mjs";
 import { urlaubskontenAusGespeichert } from "./urlaubskonto.mjs";
 import { urlaubskontenBereinigen } from "./urlaubsfristen.mjs";
+import { ANONYM_ENTFERNEN } from "./aufbewahrung.mjs";
 import { betriebstag as betriebstagHeute } from "./betriebszeit.mjs";
 import { mitteilungenVorfiltern, mitteilungenErzeugen, NOTRUF_ARTEN as NOTRUF_NAMEN, TITEL_MAX,
   TEXT_MAX as MITTEILUNG_TEXT_MAX } from "./mitteilungen.mjs";
@@ -2041,6 +2042,74 @@ export function jugendschutzVerwerfen(m) {
   return { ...m, einstellungen: rest };
 }
 
+/* Automatisierte Ausfallkette (P0-C, C-09): strenges Opt-in in `einstellungen.ausfallkette`.
+   Nur `org.edit` (Leitung / Kundenrolle) darf die Konfiguration ändern; unbekannte Felder,
+   ungültige Zahlenbereiche oder `an: true` ohne `freigabeRef` werden abgewiesen; Änderungen
+   anderer Rollen bleiben wirkungslos (wie `jugendschutzZusammen`). */
+const AUSFALLKETTE_FELDER = [
+  "an", "freigabeRef", "notfallParallel", "notfallParallelMax",
+  "fristNormalMin", "fristDringendMin", "fristKritischMin",
+];
+export function ausfallketteZusammen(altM, neuM, sitzung, rolle) {
+  if (!neuM || typeof neuM !== "object" || !neuM.einstellungen || typeof neuM.einstellungen !== "object") return { mandant: neuM };
+  const altE = altM && altM.einstellungen && typeof altM.einstellungen === "object" ? altM.einstellungen : {};
+  const e = { ...neuM.einstellungen };
+  const alt = altE.ausfallkette && typeof altE.ausfallkette === "object" ? altE.ausfallkette : null;
+  const neu = Object.prototype.hasOwnProperty.call(e, "ausfallkette") ? e.ausfallkette : alt;
+  const behalten = () => {
+    if (alt) e.ausfallkette = alt; else delete e.ausfallkette;
+    return { mandant: { ...neuM, einstellungen: e } };
+  };
+  if (neu === alt || gleich(neu, alt)) return behalten();
+  if (!darf(rolle, "org.edit")) return behalten();
+  if (neu === null || neu === undefined) { delete e.ausfallkette; return { mandant: { ...neuM, einstellungen: e } }; }
+  if (typeof neu !== "object" || Array.isArray(neu)) {
+    return { grund: "Ausfallkette: erwartet wird ein Einstellungsobjekt { an: true/false, freigabeRef?: … }." };
+  }
+  const fremd = Object.keys(neu).find((k) => !AUSFALLKETTE_FELDER.includes(k) && k !== "geaendertAm" && k !== "geaendertVon");
+  if (fremd) return { grund: `Ausfallkette: Feld „${String(fremd).slice(0, 40)}“ ist unbekannt.` };
+  if (typeof neu.an !== "boolean") return { grund: "Ausfallkette: „an“ muss true oder false sein." };
+  if (neu.freigabeRef !== undefined && neu.freigabeRef !== null
+    && (typeof neu.freigabeRef !== "string" || neu.freigabeRef.length > 200)) {
+    return { grund: "Ausfallkette: „freigabeRef“ muss ein Text (höchstens 200 Zeichen) sein." };
+  }
+  if (neu.an === true && (typeof neu.freigabeRef !== "string" || !neu.freigabeRef.trim())) {
+    return { grund: "Ausfallkette: Aktivierung erfordert eine nicht leere „freigabeRef“." };
+  }
+  if (neu.notfallParallel !== undefined && typeof neu.notfallParallel !== "boolean") {
+    return { grund: "Ausfallkette: „notfallParallel“ muss true oder false sein." };
+  }
+  if (neu.notfallParallelMax !== undefined
+    && (!Number.isInteger(neu.notfallParallelMax) || neu.notfallParallelMax < 2 || neu.notfallParallelMax > 10)) {
+    return { grund: "Ausfallkette: „notfallParallelMax“ muss eine ganze Zahl von 2 bis 10 sein." };
+  }
+  for (const fk of ["fristNormalMin", "fristDringendMin", "fristKritischMin"]) {
+    if (neu[fk] !== undefined && (typeof neu[fk] !== "number" || !Number.isFinite(neu[fk]) || neu[fk] < 5 || neu[fk] > 10080)) {
+      return { grund: `Ausfallkette: „${fk}“ muss eine Zahl von 5 bis 10080 Minuten sein.` };
+    }
+  }
+  const bereinigt = { an: neu.an };
+  if (typeof neu.freigabeRef === "string" && neu.freigabeRef.trim()) bereinigt.freigabeRef = neu.freigabeRef.trim();
+  if (neu.notfallParallel !== undefined) bereinigt.notfallParallel = neu.notfallParallel;
+  if (neu.notfallParallelMax !== undefined) bereinigt.notfallParallelMax = neu.notfallParallelMax;
+  for (const fk of ["fristNormalMin", "fristDringendMin", "fristKritischMin"]) {
+    if (neu[fk] !== undefined) bereinigt[fk] = neu[fk];
+  }
+  e.ausfallkette = {
+    ...bereinigt,
+    geaendertAm: new Date().toISOString(),
+    geaendertVon: sitzung && sitzung.person !== undefined ? sitzung.person : null,
+  };
+  return { mandant: { ...neuM, einstellungen: e } };
+}
+
+/** Ein neuer Betrieb bringt keine übermittelte Ausfallketten-Konfiguration mit (C-09). @param {any} m @returns {any} */
+export function ausfallketteVerwerfen(m) {
+  if (!m || typeof m !== "object" || !m.einstellungen || typeof m.einstellungen !== "object" || !("ausfallkette" in m.einstellungen)) return m;
+  const { ausfallkette: _ak, ...rest } = m.einstellungen; // eslint-disable-line no-unused-vars
+  return { ...m, einstellungen: rest };
+}
+
 /**
  * N-08 b (W209): Betriebsprotokoll-Zeilen für eine Änderung von `jugendschutz.mehrschichtig` — nur der Wert und die Richtung,
  * ohne Person (wer, steht im Protokollkopf und am Datensatz). Fehlend zählt als „aus“; eine unveränderte Einstellung ergibt nichts.
@@ -2111,15 +2180,18 @@ export function vertretungArtProtokollZeilen(altB, neuB) {
   return zeilen;
 }
 
-/* Planfreigabe als Pflicht (WP-23): `einstellungen.planFreigabePflicht`.
+/* Planfreigabe als Pflicht (WP-23): `einstellungen.planFreigabePflicht` und `einstellungen.brEntwurfVerbergen`
+   (WP-23 Option C, Betreiberentscheidung 2026-12-19, § 6.4 br-rechte=JA).
    Eingeschaltet (oder mit mindestens einer Freigabe) sehen Beschäftigte die
    Einteilungen eines nicht freigegebenen Monats nicht (planfreigabe.mjs,
-   sicht.mjs). Schalten darf, wer org.edit hat (Leitung, Kundenrolle); für alle
-   anderen — auch die Planung — bleibt der gespeicherte Wert. Erwartet wird
-   true oder false, alles andere weist der Server ab. Wann und von wem, setzt
-   der Server; mitgeschickte Werte dafür zählen nicht. Fehlt das Feld in der
-   Übermittlung, bleibt der gespeicherte Wert (ein Client, der `einstellungen`
-   ohne das Feld zurückschickt, schaltet nichts aus). */
+   sicht.mjs); mit `brEntwurfVerbergen: true` gilt das ebenso für den Betriebsrat.
+   Schalten darf, wer org.edit UND plan.publish hat (Leitung — nicht Planung,
+   nicht die Altrolle „kunde“); für alle anderen ohne org.edit bleibt der
+   gespeicherte Wert. Erwartet wird true oder false, alles andere weist der
+   Server ab. Wann und von wem (planFreigabePflicht), setzt der Server;
+   mitgeschickte Werte dafür zählen nicht. Fehlt ein Feld in der Übermittlung,
+   bleibt der gespeicherte Wert (ein Client, der `einstellungen` ohne das Feld
+   zurückschickt, schaltet nichts aus). */
 const PLANFREIGABE_ZEIT = ["planFreigabePflichtGeaendertAm", "planFreigabePflichtGeaendertVon"];
 function planFreigabeZusammen(altM, neuM, sitzung, rolle) {
   if (!neuM || typeof neuM !== "object") return { mandant: neuM };
@@ -2131,23 +2203,45 @@ function planFreigabeZusammen(altM, neuM, sitzung, rolle) {
     return { mandant: { ...neuM, einstellungen: { ...altE } } };
   }
   const e = { ...neuM.einstellungen };
-  const zurueck = () => {
+  const pflichtZurueck = () => {
     if ("planFreigabePflicht" in altE) e.planFreigabePflicht = altE.planFreigabePflicht; else delete e.planFreigabePflicht;
     for (const k of PLANFREIGABE_ZEIT) { if (k in altE) e[k] = altE[k]; else delete e[k]; }
-    return { mandant: { ...neuM, einstellungen: e } };
   };
+  const brZurueck = () => {
+    if ("brEntwurfVerbergen" in altE) e.brEntwurfVerbergen = altE.brEntwurfVerbergen; else delete e.brEntwurfVerbergen;
+  };
+  if (!darf(rolle, "org.edit")) {
+    pflichtZurueck();
+    brZurueck();
+    return { mandant: { ...neuM, einstellungen: e } };
+  }
   const geschickt = Object.prototype.hasOwnProperty.call(e, "planFreigabePflicht") ? e.planFreigabePflicht : altE.planFreigabePflicht;
-  if (!darf(rolle, "org.edit")) return zurueck();
-  if (geschickt === undefined || geschickt === null) return zurueck();
-  if (typeof geschickt !== "boolean") return { grund: "Planfreigabe: erwartet wird true oder false." };
-  if (geschickt === (altE.planFreigabePflicht === true)) return zurueck();
-  /* RB-3: Der Schalter entscheidet, ob Entwürfe vor Beschäftigten verborgen sind — also über den
-     Veröffentlichungsstand. Ihn umlegen darf nur, wer auch verbindlich freigeben darf (plan.publish); die
-     Altrolle „kunde" hat org.edit, aber nicht plan.publish. */
-  if (!darfPlanFreigeben(rolle)) return { grund: PLAN_FREIGEBEN_GRUND };
-  e.planFreigabePflicht = geschickt;
-  e.planFreigabePflichtGeaendertAm = new Date().toISOString();
-  e.planFreigabePflichtGeaendertVon = sitzung.person === undefined ? null : sitzung.person;
+  if (geschickt === undefined || geschickt === null) {
+    pflichtZurueck();
+  } else if (typeof geschickt !== "boolean") {
+    return { grund: "Planfreigabe: erwartet wird true oder false." };
+  } else if (geschickt === (altE.planFreigabePflicht === true)) {
+    pflichtZurueck();
+  } else {
+    /* RB-3: Der Schalter entscheidet, ob Entwürfe vor Beschäftigten verborgen sind — also über den
+       Veröffentlichungsstand. Ihn umlegen darf nur, wer auch verbindlich freigeben darf (plan.publish); die
+       Altrolle „kunde" hat org.edit, aber nicht plan.publish. */
+    if (!darfPlanFreigeben(rolle)) return { grund: PLAN_FREIGEBEN_GRUND };
+    e.planFreigabePflicht = geschickt;
+    e.planFreigabePflichtGeaendertAm = new Date().toISOString();
+    e.planFreigabePflichtGeaendertVon = sitzung.person === undefined ? null : sitzung.person;
+  }
+  const hatBr = Object.prototype.hasOwnProperty.call(e, "brEntwurfVerbergen");
+  if (!hatBr || e.brEntwurfVerbergen === undefined || e.brEntwurfVerbergen === null) {
+    brZurueck();
+  } else if (typeof e.brEntwurfVerbergen !== "boolean") {
+    return { grund: "Entwurfsfilter für den Betriebsrat: erwartet wird true oder false." };
+  } else if (e.brEntwurfVerbergen === (altE.brEntwurfVerbergen === true)) {
+    brZurueck();
+  } else {
+    /* Wie planFreigabePflicht: über den Entwurfsstand entscheidet nur org.edit UND plan.publish. */
+    if (!darfPlanFreigeben(rolle)) return { grund: PLAN_FREIGEBEN_GRUND };
+  }
   return { mandant: { ...neuM, einstellungen: e } };
 }
 
@@ -2776,6 +2870,27 @@ function zusammenfuehrenKern(gespeichert, uebermitteltRoh, sitzung, optionen = {
       /* H-1 (W10, 2026-12-03): Anonymisieren ist unumkehrbar und nur mit Datenschutzrecht (org.edit: Leitung, Kundenrolle). */
       const anonymFehler = anonymWechselFehler(ort.betrieb, geschickt, rolle);
       if (anonymFehler) return { verweigert: anonymFehler };
+      /* S24-09 (Art. 17 DSGVO): vollRueckfuellen holt für die Leitung unsichtbare Felder (iban, steuerId, mutterschutz,
+         schwerbehindert, kalenderGeheim, pushSchluessel, zustellung, …) aus dem gespeicherten Stand zurück — auch bei
+         gerade anonymisierten Personen. frueherePersonalnummern/anonymSeit bleiben den eigenen Serverwegen (W248b). */
+      if (Array.isArray(geschickt.personen) && Array.isArray(ort.betrieb.personen)) {
+        const vorherPersonen = new Map(ort.betrieb.personen.filter((p) => p && typeof p === "object").map((p) => [String(p.id), p]));
+        let bereinigt = false;
+        const neuPersonen = geschickt.personen.map((p) => {
+          if (!p || typeof p !== "object" || p.anonym !== true) return p;
+          const v = vorherPersonen.get(String(p.id));
+          if (!v || v.anonym === true) return p;
+          const kopie = { ...p };
+          let geaendert = false;
+          for (const f of ANONYM_ENTFERNEN) {
+            if (f === "frueherePersonalnummern" || f === "anonymSeit") continue;
+            if (f in kopie) { delete kopie[f]; geaendert = true; }
+          }
+          if (geaendert) { bereinigt = true; return kopie; }
+          return p;
+        });
+        if (bereinigt) geschickt = { ...geschickt, personen: neuPersonen };
+      }
       /* Monatsabschluss (WP-16): abgeschlossen und wiedergeöffnet wird nur über POST /api/monatsabschluss —
          mitgeschickt ist er wirkungslos (auch eine veraltete Kopie überschreibt ihn nicht). */
       geschickt = abschlussAusGespeichert(ort.betrieb, geschickt);
@@ -2818,6 +2933,10 @@ function zusammenfuehrenKern(gespeichert, uebermitteltRoh, sitzung, optionen = {
       const jugend = jugendschutzZusammen(ort.betrieb, geschickt, sitzung, rolle);
       if (jugend.grund) return { verweigert: jugend.grund };
       geschickt = jugend.mandant;
+      /* Automatisierte Ausfallkette (P0-C, C-09): nur org.edit, striktes Schema, Pflicht-freigabeRef bei Aktivierung. */
+      const ak = ausfallketteZusammen(ort.betrieb, geschickt, sitzung, rolle);
+      if (ak.grund) return { verweigert: ak.grund };
+      geschickt = ak.mandant;
       /* W214 (N-09): Art der Vertretung — nur mit CENTRIC_VERTRETUNG_ART und nur org.edit; sonst bleibt der gespeicherte Wert. */
       const vArt = vertretungArtZusammen(ort.betrieb, geschickt, sitzung, rolle);
       if (vArt.grund) return { verweigert: vArt.grund };
@@ -3098,7 +3217,7 @@ function zusammenfuehrenKern(gespeichert, uebermitteltRoh, sitzung, optionen = {
            Modulprotokoll entstehen nur über branchenmoduleZusammen (G2/G6, WP-19.0 Nachtrag). */
         if (!alt) {
           /* Interne Vorgaben (WP-I4) ebenso: nur über vorgabenZusammen (org.edit), nie mit dem neuen Betrieb. */
-          const neuerBetrieb = { ...kontobeginnVerwerfen(vertretungArtVerwerfen(jugendschutzVerwerfen(moduleinstellungenVerwerfen(geschickt)))) };   // W209 G2; ANW-T01-1 F6
+          const neuerBetrieb = { ...ausfallketteVerwerfen(kontobeginnVerwerfen(vertretungArtVerwerfen(jugendschutzVerwerfen(moduleinstellungenVerwerfen(geschickt))))) };   // W209 G2; ANW-T01-1 F6; C-09
           /* EXT-SEC-LOCK: Übernahme-Quittungen (Idempotenz) entstehen ausschließlich im Serverweg von einrichtungszugriff.mjs. */
           delete neuerBetrieb.einrichtungsUebernahmen;
           delete neuerBetrieb.vorgaben;

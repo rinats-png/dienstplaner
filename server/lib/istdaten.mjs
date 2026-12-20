@@ -50,13 +50,29 @@ export const ISTDATEN_TEXT = "Ist-Arbeitszeit für diese Rolle nicht personenbez
  * also nicht (WP-43, Nachtrag N1). Ohne Tag und ohne Zeitraum gilt eine
  * solche Person als nicht verfügbar (fail-closed).
  */
+const FROZEN_SICHT_CACHE = new WeakMap();
+function inSichtPersonen(liste, pid) {
+  if (liste.length === 0) return false;
+  /* Nur echt eingefrorene Arrays (Object.isFrozen) dürfen in den WeakMap-Set-Cache:
+     String-Elemente sind unveränderlich, Innenindex-Mutationen ausgeschlossen. */
+  if (liste.length >= 8 && Object.isFrozen(liste)) {
+    let set = FROZEN_SICHT_CACHE.get(liste);
+    if (!set) {
+      set = new Set(liste);
+      FROZEN_SICHT_CACHE.set(liste, set);
+    }
+    return set.has(pid);
+  }
+  return liste.includes(pid);
+}
+
 export function istVerfuegbar(m, p, d) {
   const s = m && m.sichtIstDaten;
   if (!s) return true;
   if (s.umfang === "eigene") return !!p && s.person !== null && s.person !== undefined
     && String(p.id) === String(s.person);
   if (s.umfang === "personen") {
-    if (!p || !Array.isArray(s.personen) || !s.personen.includes(String(p.id))) return false;
+    if (!p || !Array.isArray(s.personen) || !inSichtPersonen(s.personen, String(p.id))) return false;
     const z = s.zeitraeume && typeof s.zeitraeume === "object" ? s.zeitraeume[String(p.id)] : undefined;
     if (z === undefined) return true;
     if (!Array.isArray(z)) return false;
@@ -164,11 +180,30 @@ export function erfassungenZurPruefung(m, ym) {
   return erfassungenImMonat(m, ym, zurPruefung);
 }
 
-function erfassungenImMonat(m, ym, trifft) {
-  return Object.entries((m && m.erfassung) || {})
-    .filter(([k, e]) => String(k).split("|")[1] && String(k).split("|")[1].startsWith(ym) && trifft(e))
-    .map(([k, e]) => ({ personId: String(k).split("|")[0], datum: String(k).split("|")[1], erfassung: e }))
-    .sort((a, b) => a.datum.localeCompare(b.datum));
+const vergleichDatum = (a, b) => (a.datum === b.datum ? 0
+  : (TAG.test(a.datum) && TAG.test(b.datum) ? (a.datum < b.datum ? -1 : 1) : a.datum.localeCompare(b.datum)));
+
+function erfassungenImMonat(m, ym, trifft, personId) {
+  const erf = m && m.erfassung;
+  if (!erf || typeof erf !== "object") return [];
+  const ymStr = String(ym);
+  const ymLen = ymStr.length;
+  const filterPid = personId === undefined || personId === null ? null : String(personId);
+  const out = [];
+  for (const k in erf) {
+    if (!Object.prototype.hasOwnProperty.call(erf, k)) continue;
+    const sep = k.indexOf("|");
+    if (sep < 0) continue;
+    const sep2 = k.indexOf("|", sep + 1);
+    const ende = sep2 < 0 ? k.length : sep2;
+    const datumLen = ende - (sep + 1);
+    if (datumLen <= 0 || ymLen > datumLen || !k.startsWith(ymStr, sep + 1)) continue;
+    if (filterPid !== null && (sep !== filterPid.length || !k.startsWith(filterPid, 0))) continue;
+    const e = erf[k];
+    if (!trifft(e)) continue;
+    out.push({ personId: k.slice(0, sep), datum: k.slice(sep + 1, ende), erfassung: e });
+  }
+  return out.sort(vergleichDatum);
 }
 
 /** Kennzeichnung eines Tages, dessen Ist-Zeit noch geprüft werden muss (WP-17, W1). */
@@ -202,9 +237,24 @@ export const PAUSE_ANWESENHEIT_TEXT = "Pause so lang wie die Anwesenheit oder l�
 export const pruefFallText = (art, ohnePlan) => (art === "ungeplant" ? UNGEPLANT_PRUEFUNG_TEXT
   : ohnePlan ? PRUEFUNG_OHNE_PLAN_TEXT : ZUR_PRUEFUNG_TEXT);
 
+function bauePersonIndex(list) {
+  const map = new Map();
+  if (!Array.isArray(list)) return map;
+  for (let i = 0; i < list.length; i += 1) {
+    const x = list[i];
+    if (!x) continue;
+    const xk = String(x.id);
+    if (!map.has(xk)) map.set(xk, x);
+  }
+  return map;
+}
+
 /** Ist für die Person an diesem Tag kein Dienst geplant? Ohne die Person im Bestand keine Aussage (false). */
-export function ohnePlanTag(m, pid, datum) {
-  const p = ((m && m.personen) || []).find((x) => x && String(x.id) === String(pid));
+export function ohnePlanTag(m, pid, datum, personIndex = null) {
+  const key = String(pid);
+  const p = personIndex
+    ? personIndex.get(key)
+    : ((m && Array.isArray(m.personen)) ? m.personen.find((x) => x && String(x.id) === key) : undefined);
   return !!p && !geplanterDienst(m, p, datum);
 }
 
@@ -217,6 +267,11 @@ const ohnePlanDauerNull = (m, pid, datum, e) => !!e && typeof e.grund === "strin
 const MONATE = ["Januar", "Februar", "März", "April", "Mai", "Juni", "Juli", "August", "September",
   "Oktober", "November", "Dezember"];
 
+const monatLabel = (ym) => {
+  const [j, mo] = String(ym).split("-");
+  return `${MONATE[Number(mo) - 1] || mo} ${j}`;
+};
+
 /**
  * Der Hinweis für Lohnausgabe und Stundenkonto, solange im Monat Ist-Zeiten
  * zur Prüfung offen sind — dort zählt sonst still die Planzeit (WP-17, W1).
@@ -226,15 +281,15 @@ const MONATE = ["Januar", "Februar", "März", "April", "Mai", "Juni", "Juli", "A
  * @returns {null | {anzahl: number, monat: string, faelle: Array<{personId: string, datum: string, art: string, ohnePlan?: boolean}>, lang: number, ungeplant: number, text: string}}
  */
 export function pruefHinweis(m, ym, personId) {
-  const faelle = erfassungenImMonat(m, ym, (e) => zurPruefung(e) || istPrueffall(e))
-    .filter((f) => personId === undefined || personId === null || String(f.personId) === String(personId))
-    .map(({ personId: pid, datum, erfassung }) => {
-      const art = istUngeplant(erfassung) || ohnePlanDauerNull(m, pid, datum, erfassung) ? "ungeplant" : "lang";
-      return { personId: pid, datum, art, ...(art === "lang" && ohnePlanTag(m, pid, datum) ? { ohnePlan: true } : {}) };
-    });
-  if (!faelle.length) return null;
-  const [j, mo] = String(ym).split("-");
-  const monat = `${MONATE[Number(mo) - 1] || mo} ${j}`;
+  const roh = erfassungenImMonat(m, ym, (e) => zurPruefung(e) || istPrueffall(e), personId);
+  if (!roh.length) return null;
+  /* Pro-Aufruf-lokaler Personenindex (kein globaler Cache): vermeidet O(K×N) bei vielen Prüffällen ohne Stale-Read-Risiko. */
+  const personIndex = roh.length >= 2 ? bauePersonIndex(m && m.personen) : null;
+  const faelle = roh.map(({ personId: pid, datum, erfassung }) => {
+    const art = istUngeplant(erfassung) || ohnePlanDauerNull(m, pid, datum, erfassung) ? "ungeplant" : "lang";
+    return { personId: pid, datum, art, ...(art === "lang" && ohnePlanTag(m, pid, datum, personIndex) ? { ohnePlan: true } : {}) };
+  });
+  const monat = monatLabel(ym);
   const n = faelle.length;
   const lang = faelle.filter((f) => f.art === "lang").length, ungeplant = n - lang;
   const teile = [];
@@ -257,12 +312,46 @@ export function pruefHinweis(m, ym, personId) {
  */
 export function vormonateMitPruefung(m, ym, personId, monate = 12) {
   const [j, mo] = String(ym).split("-").map(Number);
-  const out = [];
+  const keys = [];
+  let alleSieben = true;
   for (let i = monate; i >= 1; i--) {
     const d = new Date(Date.UTC(j, mo - 1 - i, 1));
     const k = `${d.getUTCFullYear()}-${String(d.getUTCMonth() + 1).padStart(2, "0")}`;
-    const h = pruefHinweis(m, k, personId);
-    if (h) out.push({ ym: k, anzahl: h.anzahl, monat: h.monat });
+    keys.push(k);
+    if (k.length !== 7) alleSieben = false;
+  }
+  if (!keys.length) return [];
+  if (!alleSieben) {
+    const out = [];
+    for (const k of keys) {
+      const h = pruefHinweis(m, k, personId);
+      if (h) out.push({ ym: k, anzahl: h.anzahl, monat: h.monat });
+    }
+    return out;
+  }
+  const erf = m && m.erfassung;
+  if (!erf || typeof erf !== "object") return [];
+  const zaehler = new Map();
+  for (const k of keys) zaehler.set(k, 0);
+  const filterPid = personId === undefined || personId === null ? null : String(personId);
+  for (const key in erf) {
+    if (!Object.prototype.hasOwnProperty.call(erf, key)) continue;
+    const sep = key.indexOf("|");
+    if (sep < 0) continue;
+    const sep2 = key.indexOf("|", sep + 1);
+    const ende = sep2 < 0 ? key.length : sep2;
+    if (ende - (sep + 1) < 7) continue;
+    if (filterPid !== null && (sep !== filterPid.length || !key.startsWith(filterPid, 0))) continue;
+    const kYm = key.slice(sep + 1, sep + 8);
+    const c = zaehler.get(kYm);
+    if (c === undefined) continue;
+    const e = erf[key];
+    if (zurPruefung(e) || istPrueffall(e)) zaehler.set(kYm, c + 1);
+  }
+  const out = [];
+  for (const k of keys) {
+    const n = zaehler.get(k);
+    if (n > 0) out.push({ ym: k, anzahl: n, monat: monatLabel(k) });
   }
   return out;
 }
@@ -301,7 +390,7 @@ export function istZeitFuer(m, p, d, da) {
      still: Sie ist ein Prüffall (`zurPruefung`), Konto und Auswertung weisen darauf hin. Dieselbe Grenze (>=) wie
      beim Stempeln und bei der Korrektur (pauseZuLang, mit der wirklichen Anwesenheit am Tag) — M-14c-1: vorher nur
      bei negativem Ist, Pause = Anwesenheit zählte still 0 h. Nur Kennzeichnung: Stunden und Daten bleiben. */
-  const pauseErreicht = dauerAm(d, roh) <= 0 || pauseZuLang(roh.start, roh.ende, roh.pause, d, roh.zweiterAbschnitt);
+  const pauseErreicht = std <= 0 || pauseZuLang(roh.start, roh.ende, roh.pause, d, roh.zweiterAbschnitt);
   return { std, erfasst: true, abweichung: Math.round((std - dauerAm(d, da)) * 100) / 100,
     ...(pauseErreicht ? { zurPruefung: true, pauseUeberAnwesenheit: true } : {}) };
 }

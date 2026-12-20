@@ -731,7 +731,7 @@ export function vorschau(m, heuteIso, { module = BRANCHENMODULE, regeln = {}, ge
 /* Personenfelder, die beim Anonymisieren vollständig entfernt werden
    (Art.-9-/Schutzangaben, Kontakt-, Lohn-ID- und Geheimnisfelder sowie
    bereits bisher gelöschte Alt-/Schutzfelder). */
-const ANONYM_ENTFERNEN = [
+export const ANONYM_ENTFERNEN = [
   "mutterschutz", "mutterschutzEinwilligungen", "schwerbehindert", "nachtvorsorge",
   "mobil", "geburtsdatum", "emailVorher", "emailGeaendert", "notfallkontakt", "notfall", "notizen",
   "iban", "steuerId", "sozialversicherung",

@@ -693,6 +693,19 @@ export default async (req) => {
     bindungE = b2;
     mandantE = gelesenE.bestand.mandanten[b2.betrieb];
 
+    /* Personengebundene Codes prüfen analog `bindung` (abweichend): existiert, aktiv und passende Rolle im Zielbetrieb. */
+    if (person !== null && person !== undefined && person !== "") {
+      const p = aktivePerson(mandantE, person, heuteBerlin());
+      if (!p) {
+        await protokoll("einrichten", k, "abgewiesen", `${bestand}: Person im Betrieb nicht aktiv (${rolle})`);
+        return antwort({ fehler: "Die angegebene Person ist in diesem Betrieb nicht aktiv." }, 409);
+      }
+      if ((p.rolle ?? "mitarbeiter") !== rolle) {
+        await protokoll("einrichten", k, "abgewiesen", `${bestand}: Rolle der Person weicht ab (${rolle})`);
+        return antwort({ fehler: "Die Rolle der angegebenen Person weicht von der gewählten Rolle ab." }, 409);
+      }
+    }
+
     /* SI-P6, Betreiberentscheidung G.2: Auch hier legt niemand ohne nachweisbare Kundenzustimmung neue Zugänge für
        einen BESTEHENDEN Kundenraum an — für jede Rolle, Demozugang eingeschlossen, gleich ob eine Leitung fehlt.
        Der Verwalterschlüssel (mit zweitem Faktor) ersetzt keine Zustimmung. Erlaubt: die Ersteinrichtung eines neuen
@@ -734,9 +747,10 @@ export default async (req) => {
      angelegt werden. */
   if (demo) {
     const konten = await alleKonten(s0);
-    const gleicheRolle = rolle, gleicherBetrieb = betrieb ?? 0;
+    const gleicheRolle = rolle;
+    const gleicherBetrieb = Number.isInteger(Number(bindungE.betrieb)) ? Number(bindungE.betrieb) : (bindungE.betrieb ?? 0);
     const vorhanden = Object.values(konten).find((k) => k && k.demo && !k.gesperrt
-      && k.bestand === bestand && (k.betrieb ?? 0) === gleicherBetrieb
+      && k.bestand === bestand && Number(k.betrieb ?? 0) === gleicherBetrieb
       && k.rolle === gleicheRolle);
     if (vorhanden) {
       await protokoll("einrichten", k, "abgewiesen", `Demozugang doppelt · ${bestand}`);

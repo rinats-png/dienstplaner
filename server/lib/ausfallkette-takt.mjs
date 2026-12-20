@@ -51,12 +51,92 @@ import {
 } from "./ausfallkette.mjs";
 
 export const AUSFALL_CLAIM_FRIST_MS = 2 * 60 * 1000;
+export const AUSFALL_CLAIM_MAX_ALTER_MS = 24 * 3600 * 1000;
 
 export const ketteSchluessel = (raum, mandantId, ketteId) => `ausfallkette:${raum}:${mandantId}:${ketteId}`;
 export const kettePraefix = (raum, mandantId) => `ausfallkette:${raum}:${mandantId}:`;
 export const warteSchluessel = (raum, mandantId, ketteId) => `ausfallwarte:${raum}:${mandantId}:${ketteId}`;
 export const claimSchluessel = (raum, mandantId, ketteId, version) => `ausfallclaim:${raum}:${mandantId}:${ketteId}:${version}`;
+export const claimPraefix = (raum, mandantId, ketteId) => `ausfallclaim:${raum}:${mandantId}:${ketteId}:`;
 export const rotationSchluessel = (raum, mandantId) => `ausfallmeta:${raum}:${mandantId}:letzte-anfrage`;
+
+/** Bereinigt überholte oder zu einer beendeten Kette gehörende `ausfallclaim:*`-Schlüssel (C-11). */
+async function bereinigeKettenClaims(store, raum, mandantId, ketteId, aktuelleVersion, istEndzustand = false) {
+  const keys = await listeKeys(store, claimPraefix(raum, mandantId, ketteId));
+  let geloescht = 0;
+  for (const ck of keys) {
+    if (istEndzustand) {
+      await loeschSchluessel(store, ck);
+      geloescht++;
+      continue;
+    }
+    const ver = Number(ck.slice(ck.lastIndexOf(":") + 1));
+    if (Number.isInteger(ver) && Number.isInteger(aktuelleVersion) && ver < aktuelleVersion) {
+      await loeschSchluessel(store, ck);
+      geloescht++;
+    }
+  }
+  return geloescht;
+}
+
+/** Räumt verwaiste, überholte oder abgeschlossene `ausfallclaim:*`-Schlüssel speicherschonend auf (C-11). */
+export async function bereinigeAusfallClaims(store, { jetzt = new Date(), maxAlterMs = AUSFALL_CLAIM_MAX_ALTER_MS, maxPruefungen = 200 } = {}) {
+  const keys = await listeKeys(store, "ausfallclaim:");
+  const jetztMs = jetzt.getTime();
+  let geloescht = 0;
+  let geprueft = 0;
+  for (const ck of keys) {
+    if (geprueft >= maxPruefungen) break;
+    geprueft++;
+    const teile = ck.split(":");
+    if (teile.length !== 5) continue;
+    const [, raum, mandantId, ketteId, verStr] = teile;
+    const ver = Number(verStr);
+    const kette = await liesJSON(store, ketteSchluessel(raum, mandantId, ketteId));
+    if (kette) {
+      if (ENDZUSTAENDE.has(kette.status) || (Number.isInteger(ver) && Number.isInteger(kette.version) && ver < kette.version)) {
+        await loeschSchluessel(store, ck);
+        geloescht++;
+      }
+      continue;
+    }
+    const claim = await liesJSON(store, ck);
+    const cMs = claim && claim.claimedAt ? Date.parse(claim.claimedAt) : NaN;
+    if (!Number.isFinite(cMs) || jetztMs - cMs >= maxAlterMs) {
+      await loeschSchluessel(store, ck);
+      geloescht++;
+    }
+  }
+  return geloescht;
+}
+
+/** Schließt eine Kette bei bereits geschlossener Lücke: rekonstruiert `BESETZT`, falls ein System-Angebot bereits `genehmigt` wurde (C-13). */
+async function schliesseWennLueckeZu({ store, raum, mandantId, kette, mit, m, jetzt }) {
+  const genehmigt = (Array.isArray(m && m.anfragen) ? m.anfragen : [])
+    .find((a) => istSystemAngebot(a) && a.ketteId === kette.id && a.status === "genehmigt");
+  const neuM = angeboteDerKetteSchliessen(m, kette.id, "anderweitig besetzt");
+  if (neuM !== m) {
+    const neu = { ...mit.bestand, mandanten: mit.bestand.mandanten.map((x) => (x === m ? neuM : x)) };
+    await bestandSchreiben(store, raum, neu, { erwarteterStand: mit.stand, durch: SYSTEM_AKTEUR_VON });
+  }
+  let zielKette;
+  if (genehmigt && (kette.status === Z.ZUSAGE_NACHPRUEFUNG || (ERLAUBTE_UEBERGAENGE[kette.status] || []).includes(Z.ZUSAGE_NACHPRUEFUNG))) {
+    const pruef = kette.status === Z.ZUSAGE_NACHPRUEFUNG
+      ? kette
+      : zustandWechseln(kette, Z.ZUSAGE_NACHPRUEFUNG, { jetzt, grund: "zusage_rekonstruiert" });
+    zielKette = zustandWechseln(pruef, Z.BESETZT, {
+      jetzt,
+      grund: "zugesagt_rekonstruiert",
+      extra: { besetztDurch: String(genehmigt.personId), offeneAnfragen: [] },
+    });
+  } else {
+    zielKette = zustandWechseln(kette, Z.GELOEST_EXTERN, { jetzt, grund: "luecke_geschlossen", extra: { offeneAnfragen: [] } });
+  }
+  await schreibJSON(store, ketteSchluessel(raum, mandantId, kette.id), zielKette);
+  await loeschSchluessel(store, warteSchluessel(raum, mandantId, kette.id));
+  await bereinigeKettenClaims(store, raum, mandantId, kette.id, zielKette.version, true);
+  return zielKette;
+}
 
 const istObj = (x) => !!x && typeof x === "object" && !Array.isArray(x);
 const gleich = (a, b) => String(a) === String(b);
@@ -253,14 +333,7 @@ async function rundeAusfuehren({ store, raum, mandantId, kette, mit, m, konfig, 
     return { kette: zu, pushNachrichten: [] };
   }
   if (!lueckeOffen(m, kette.datum, kette.dienstId)) {
-    const neuM = angeboteDerKetteSchliessen(m, kette.id, "anderweitig besetzt");
-    if (neuM !== m) {
-      const neu = { ...mit.bestand, mandanten: mit.bestand.mandanten.map((x) => (x === m ? neuM : x)) };
-      await bestandSchreiben(store, raum, neu, { erwarteterStand: mit.stand, durch: SYSTEM_AKTEUR_VON });
-    }
-    const geschlossen = zustandWechseln(kette, Z.GELOEST_EXTERN, { jetzt, grund: "luecke_geschlossen", extra: { offeneAnfragen: [] } });
-    await schreibJSON(store, ketteSchluessel(raum, mandantId, kette.id), geschlossen);
-    await loeschSchluessel(store, warteSchluessel(raum, mandantId, kette.id));
+    const geschlossen = await schliesseWennLueckeZu({ store, raum, mandantId, kette, mit, m, jetzt });
     return { kette: geschlossen, pushNachrichten: [] };
   }
 
@@ -501,7 +574,7 @@ export async function ketteStartenOderAktualisieren({
  * Schließt offene Angebote der aktuellen Runde (falls alle abgelaufen/überholt) und prüft zuerst,
  * ob die Lücke inzwischen extern geschlossen bzw. die Abwesenheit zurückgenommen wurde (Test L).
  * @param {{ store: any, raum: string, mandantId: string, ketteId: string, grund: string, anfrageId?: string | null, anfrageIds?: string[] | null, erwarteteVersion?: number | null, jetzt?: Date, opt?: Record<string, any> }} args
- * @returns {Promise<{ kette: any, uebersprungen?: boolean, veraltet?: boolean, wartetAufRest?: boolean, pushNachrichten?: any[] }>}
+ * @returns {Promise<{ kette: any, uebersprungen?: boolean, veraltet?: boolean, schalterAus?: boolean, wartetAufRest?: boolean, pushNachrichten?: any[] }>}
  */
 export async function ketteWeiterleiten({ store, raum, mandantId, ketteId, grund, anfrageId = null, anfrageIds = null, erwarteteVersion = null, jetzt = new Date(), opt = {} }) {
   const masterAn = opt.an === undefined ? AUSFALLKETTE_AN : opt.an;
@@ -513,7 +586,7 @@ export async function ketteWeiterleiten({ store, raum, mandantId, ketteId, grund
     }
     const mit = await bestandLesenStreng(store, String(raum));
     const m = (mit.bestand.mandanten || []).find((x) => gleich(x.id, mandantId));
-    if (!m || !istAusfallketteAktiv(m, masterAn)) return { kette, uebersprungen: true };
+    if (!m || !istAusfallketteAktiv(m, masterAn)) return { kette, uebersprungen: true, schalterAus: true };
     const konfig = ausfallketteKonfig(m);
 
     // C-07: Nach Tages- oder Monatsgrenze keine Weiterleitung mehr für vergangene Tage / abgeschlossene Monate.
@@ -523,16 +596,9 @@ export async function ketteWeiterleiten({ store, raum, mandantId, ketteId, grund
       return { kette: zu };
     }
 
-    // Lücke geschlossen (z. B. Abwesenheit zurückgenommen, Test L) -> Kette sauber beenden.
+    // Lücke geschlossen (z. B. Abwesenheit zurückgenommen, Test L, oder C-13: Zusage vor Crash persistiert).
     if (!lueckeOffen(m, kette.datum, kette.dienstId)) {
-      const neuM = angeboteDerKetteSchliessen(m, kette.id, "anderweitig besetzt");
-      if (neuM !== m) {
-        const neu = { ...mit.bestand, mandanten: mit.bestand.mandanten.map((x) => (x === m ? neuM : x)) };
-        await bestandSchreiben(store, raum, neu, { erwarteterStand: mit.stand, durch: SYSTEM_AKTEUR_VON });
-      }
-      const zu = zustandWechseln(kette, Z.GELOEST_EXTERN, { jetzt, grund: "luecke_geschlossen", extra: { offeneAnfragen: [] } });
-      await schreibJSON(store, ketteSchluessel(raum, mandantId, kette.id), zu);
-      await loeschSchluessel(store, warteSchluessel(raum, mandantId, kette.id));
+      const zu = await schliesseWennLueckeZu({ store, raum, mandantId, kette, mit, m, jetzt });
       return { kette: zu };
     }
 
@@ -619,14 +685,9 @@ export async function angebotZusagenInKette({ store, sitzung, ketteId, anfrageId
     if (monatAbgeschlossen(m, a.von.slice(0, 7))) return { status: 409, daten: { ok: false, code: "monat-abgeschlossen" } };
     if (a.von < heute) return { status: 409, daten: { ok: false, code: "vergangen" } };
 
-    // Lücke zwischenzeitlich geschlossen (Test K / Test L) -> Angebot verwerfen, Kette GELOEST_EXTERN.
+    // Lücke zwischenzeitlich geschlossen (Test K / Test L / C-13: bereits genehmigtes Angebot rekonstruiert BESETZT).
     if (!lueckeOffen(m, a.von, a.dienstId)) {
-      const neuM = angeboteDerKetteSchliessen(m, ketteId, "anderweitig besetzt");
-      const neu = { ...mit.bestand, mandanten: mit.bestand.mandanten.map((x) => (x === m ? neuM : x)) };
-      await bestandSchreiben(store, raum, neu, { erwarteterStand: mit.stand, durch: SYSTEM_AKTEUR_VON });
-      const zu = zustandWechseln(kette, Z.GELOEST_EXTERN, { jetzt, grund: "luecke_geschlossen", extra: { offeneAnfragen: [] } });
-      await schreibJSON(store, ketteSchluessel(raum, m.id, ketteId), zu);
-      await loeschSchluessel(store, warteSchluessel(raum, m.id, ketteId));
+      const zu = await schliesseWennLueckeZu({ store, raum, mandantId: m.id, kette, mit, m, jetzt });
       return { status: 409, daten: { ok: false, code: "luecke-geschlossen" }, kette: zu };
     }
 
@@ -744,6 +805,7 @@ export async function angebotZusagenInKette({ store, sitzung, ketteId, anfrageId
     });
     await schreibJSON(store, ketteSchluessel(raum, m.id, ketteId), besetzt);
     await loeschSchluessel(store, warteSchluessel(raum, m.id, ketteId));
+    await bereinigeKettenClaims(store, raum, m.id, ketteId, besetzt.version, true);
     return {
       status: 200,
       daten: { ok: true, geschrieben: true, ketteId, status: Z.BESETZT, mitteilungen: mt.ids.length },
@@ -892,8 +954,9 @@ export async function ausfallNachfassen(store, { jetzt = new Date(), bis = Date.
         }
       }
     } else {
-      await schreibJSON(store, cKey, claimDaten);
-      claimed = true;
+      // C-11: fail-closed — ohne atomares setJSONWennNeu keinen unsicheren Claim schreiben.
+      uebersprungen++;
+      continue;
     }
     if (!claimed) continue;
 
@@ -909,10 +972,20 @@ export async function ausfallNachfassen(store, { jetzt = new Date(), bis = Date.
       jetzt,
       opt,
     });
+    if (erg && erg.schalterAus) {
+      // C-11: Bei vorübergehend abgeschaltetem Schalter Warteauftrag behalten und Claim freigeben.
+      await loeschSchluessel(store, cKey);
+      uebersprungen++;
+      continue;
+    }
     if (erg && erg.uebersprungen && !erg.veraltet) {
       await loeschSchluessel(store, key);
     }
+    if (erg && erg.kette && Number.isInteger(erg.kette.version)) {
+      await bereinigeKettenClaims(store, eintrag.raum, eintrag.mandantId, eintrag.ketteId, erg.kette.version, ENDZUSTAENDE.has(erg.kette.status));
+    }
     bearbeitet++;
   }
+  await bereinigeAusfallClaims(store, { jetzt });
   return { bearbeitet, uebersprungen };
 }
