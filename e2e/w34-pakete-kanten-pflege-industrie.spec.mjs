@@ -24,6 +24,7 @@
      npm run e2e:eigenserver -- e2e/w34-pakete-kanten-pflege-industrie.spec.mjs
    (Port automatisch frei über e2e/freie-ports.mjs, optional E2E_W34_APP_PORT). */
 import { test, expect } from "@playwright/test";
+import { dialogBestaetigen } from "./dialog-helfer.mjs";
 import { spawn } from "node:child_process";
 import { randomBytes } from "node:crypto";
 import { mkdtemp, readFile, rm } from "node:fs/promises";
@@ -731,7 +732,6 @@ for (const profil of PROFILE) {
       schritt("1a. Betreiber: pakete.jsx Kanten");
       const btCtx = await neuerKontext(browser);
       const btPage = await btCtx.newPage();
-      btPage.on("dialog", (d) => d.accept().catch(() => {}));
       const btPruefeFehler = fehlerUeberwachen(btPage, `${profil.label} Betreiber`);
       await anmelden(btPage, "bt");
       await pruefeKeinUeberlauf(btPage, `${profil.label} Betreiber Start`);
@@ -765,7 +765,14 @@ for (const profil of PROFILE) {
       await expect(kKanteSich.getByRole("button", { name: "Zum Monatsende kündigen", exact: true })).toBeVisible();
 
       // Kündigen #1
-      await warteSpeichern(btPage, () => kKanteSich.getByRole("button", { name: "Zum Monatsende kündigen", exact: true }).click());
+      await warteSpeichern(btPage, async () => {
+        await kKanteSich.getByRole("button", { name: "Zum Monatsende kündigen", exact: true }).click();
+        await dialogBestaetigen(btPage, {
+          titel: "Paket zum Monatsende kündigen?",
+          knopf: "Kündigung vormerken",
+          text: ["Sicherheitsdienst", "Unwirksam ab:"],
+        });
+      });
       await expect(kKanteSich).toContainText(`gekündigt zum ${env.folgemonat} (aktiv bis ${env.laufenderMonat})`);
       await neuLaden(btPage);
       await geheZu(btPage, "Pakete");
@@ -788,7 +795,14 @@ for (const profil of PROFILE) {
       expect(mKante2.preisgestaltung?.paketKuendigungen?.sicherheit, "Kündigung nach Rücknahme entfernt").toBeUndefined();
 
       // Kündigen #2 -> dann Paket abschalten (setzePaket(..., false)) -> paketKuendigungen bereinigt nach Reload
-      await warteSpeichern(btPage, () => paketKarte("Sicherheitsdienst").getByRole("button", { name: "Zum Monatsende kündigen", exact: true }).click());
+      await warteSpeichern(btPage, async () => {
+        await paketKarte("Sicherheitsdienst").getByRole("button", { name: "Zum Monatsende kündigen", exact: true }).click();
+        await dialogBestaetigen(btPage, {
+          titel: "Paket zum Monatsende kündigen?",
+          knopf: "Kündigung vormerken",
+          text: ["Sicherheitsdienst", "Unwirksam ab:"],
+        });
+      });
       await expect(paketKarte("Sicherheitsdienst")).toContainText(`gekündigt zum ${env.folgemonat}`);
       await warteSpeichern(btPage, () => paketKarte("Sicherheitsdienst").getByRole("switch", { name: "Paket Sicherheitsdienst" }).click());
       await neuLaden(btPage);
@@ -806,14 +820,28 @@ for (const profil of PROFILE) {
       await expect(kPflege).toContainText("+39");
       await warteSpeichern(btPage, () => kPflege.getByRole("switch", { name: "Paket Pflege und Rettungsdienst" }).click());
       await expect(kPflege).toContainText("Zustimmung erforderlich – nicht berechnet.");
-      await warteSpeichern(btPage, () => kPflege.getByRole("button", { name: "Zustimmung festhalten" }).click());
+      await warteSpeichern(btPage, async () => {
+        await kPflege.getByRole("button", { name: "Zustimmung festhalten" }).click();
+        await dialogBestaetigen(btPage, {
+          titel: "Zustimmung festhalten",
+          knopf: "Zustimmung festhalten",
+          text: ["Pflege und Rettungsdienst", "39 €"],
+        });
+      });
 
       await btPage.getByRole("button", { name: /W34 Industriewerk Ost GmbH/ }).click();
       const kInd = paketKarte("Industrie, Technik und Anlagen");
       await expect(kInd).toContainText("+59");
       await warteSpeichern(btPage, () => kInd.getByRole("switch", { name: "Paket Industrie, Technik und Anlagen" }).click());
       await expect(kInd).toContainText("Zustimmung erforderlich – nicht berechnet.");
-      await warteSpeichern(btPage, () => kInd.getByRole("button", { name: "Zustimmung festhalten" }).click());
+      await warteSpeichern(btPage, async () => {
+        await kInd.getByRole("button", { name: "Zustimmung festhalten" }).click();
+        await dialogBestaetigen(btPage, {
+          titel: "Zustimmung festhalten",
+          knopf: "Zustimmung festhalten",
+          text: ["Industrie, Technik und Anlagen", "59 €"],
+        });
+      });
 
       await neuLaden(btPage);
       const mPfNach = await mandantLesen(btPage, "m-pflege");

@@ -207,7 +207,9 @@ describe("B3-2 Oberfläche — Render", () => {
     /* E7-W Aktionen: + Inp für die frische Bestätigung. */
     expect(t).toMatch(/import \{ Btn, Card, CardHead, Inp, Lab, Pill, Sel \} from "\.\.\/ui\/bausteine\.jsx";/);
     expect(t).not.toMatch(/#[0-9a-fA-F]{3,8}\b|rgba?\(|borderRadius/);
-    expect(t).toMatch(/window\.confirm[\s\S]{0,300}api\.zugangSperren\(\{ kennung: c\.kennung \}\)/);
+    expect(t).not.toContain("window.confirm");
+    expect(t).toMatch(/<Fenster titel="Gemeinsamen Code sperren\?"[\s\S]{0,900}sperren\(c, knopf\)/);
+    expect(t).toMatch(/const sperren = async[\s\S]{0,400}api\.zugangSperren\(\{ kennung: c\.kennung \}\)/);
     expect(t).not.toMatch(/useEffect\([^)]*zugangSperren/);
   });
 

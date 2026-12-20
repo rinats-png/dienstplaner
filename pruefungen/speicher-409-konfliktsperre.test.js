@@ -404,7 +404,8 @@ describe("P P2-20 Restrisiko (belegt, Entscheidung offen)", { timeout: 120000 },
     const q = (await readFile(path.join(HIER, "..", "src", "ansichten", "speicherlage.jsx"), "utf8")).replace(/\r\n/g, "\n");
     expect(q).toContain(`const WEITERES_ERSETZT = "Auch weitere Änderungen anderer seit deinem letzten Laden, etwa in anderen Monaten "\n`
       + `  + "oder in den Stammdaten, können dabei ersetzt werden.";`);
-    expect(q).toMatch(/window\.confirm\(`Die Änderungen von \$\{wer\}`\n[^\n]*werden überschrieben\. `\n\s*\+ `\$\{WEITERES_ERSETZT\} `\n\s*\+ "Das lässt sich nicht rückgängig machen\."\)\) \{\n\s*const gelesen = SP\.gelesenerStand\(\);[^\n]*\n\s*onUebernehmen\(\(o\) => uebernahmeSenden\(/);
+    expect(q).not.toContain("window.confirm");
+    expect(q).toMatch(/<Fenster titel="Fremde Änderungen überschreiben\?"[\s\S]*Die Änderungen von \$\{wer\}[\s\S]*\$\{WEITERES_ERSETZT\} Das lässt sich nicht rückgängig machen\.[\s\S]*const gelesen = SP\.gelesenerStand\(\);[\s\S]*onUebernehmen\(\(o\) => uebernahmeSenden\(/);
   });
 });
 

@@ -28,6 +28,7 @@
      npm run e2e:eigenserver -- e2e/w32-kundenablauf-gesamt.spec.mjs
    (Ports automatisch frei über e2e/freie-ports.mjs, optional E2E_W32_APP_PORT / E2E_W32_SITE_PORT). */
 import { test, expect } from "@playwright/test";
+import { dialogBestaetigen } from "./dialog-helfer.mjs";
 import { spawn, execFileSync } from "node:child_process";
 import { randomBytes } from "node:crypto";
 import { mkdtemp, readFile, rm, stat } from "node:fs/promises";
@@ -764,7 +765,6 @@ for (const profil of PROFILE) {
       // ═══════════════════════════════════════════════════════════════════
       const btCtx = await neuerKontext(browser);
       const btPage = await btCtx.newPage();
-      btPage.on("dialog", (d) => d.accept().catch(() => {}));
       const btPruefeFehler = fehlerUeberwachen(btPage, `${profil.label} Betreiber`);
       await anmelden(btPage, "bt");
       await pruefeKeinUeberlauf(btPage, `${profil.label} Betreiber Start`);
@@ -896,7 +896,14 @@ for (const profil of PROFILE) {
 
       await warteSpeichern(btPage, () => kInd.getByRole("switch", { name: "Paket Industrie, Technik und Anlagen" }).click());
       await expect(kInd).toContainText("Zustimmung erforderlich – nicht berechnet.");
-      await warteSpeichern(btPage, () => kInd.getByRole("button", { name: "Zustimmung festhalten" }).click());
+      await warteSpeichern(btPage, async () => {
+        await kInd.getByRole("button", { name: "Zustimmung festhalten" }).click();
+        await dialogBestaetigen(btPage, {
+          titel: "Zustimmung festhalten",
+          knopf: "Zustimmung festhalten",
+          text: ["Industrie, Technik und Anlagen", "59 €"],
+        });
+      });
 
       await btPage.reload({ waitUntil: "load" });
       await btPage.waitForSelector(".kopfleiste, .m-tabs, .tc-kopf", { timeout: 30_000 });
@@ -1174,7 +1181,14 @@ for (const profil of PROFILE) {
       // Monatsende-Kündigung über den regulären Button in BetreiberDetail vormerken (kein API-Workaround!)
       const kBtn = btPage.getByRole("button", { name: "Zum Monatsende kündigen" }).first();
       await expect(kBtn, "Button Zum Monatsende kündigen sichtbar").toBeVisible({ timeout: 15_000 });
-      await warteSpeichern(btPage, () => kBtn.click());
+      await warteSpeichern(btPage, async () => {
+        await kBtn.click();
+        await dialogBestaetigen(btPage, {
+          titel: "Paket zum Monatsende kündigen?",
+          knopf: "Kündigung vormerken",
+          text: ["zum Monatsende kündigen?", "Unwirksam ab:"],
+        });
+      });
 
       const mNachK = (await mandantLesen(btPage, "m-rechnung")).m;
       expect(monatsRechnung(mNachK, env.laufenderMonat, env.heuteTag).gesamt).toBe(128);

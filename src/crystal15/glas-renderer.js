@@ -101,7 +101,7 @@ export const GLAS_PALETTEN = Object.freeze({
     tintRgb: Object.freeze([1.0, 0.976, 0.945]),
     sheenFaktor: 0.62,
     cssHintergrund: "var(--v4-flaeche, #fffbf5)",
-    cssKante: "var(--c15-licht, rgba(255, 250, 243, 0.80))",
+    cssKante: "var(--c15-licht, #fffdf5b3)", // CR12-073: abgeglichen mit V4_CRYSTAL.hell.licht
   }),
   dunkel: Object.freeze({
     name: "Midnight Amber",
@@ -115,7 +115,7 @@ export const GLAS_PALETTEN = Object.freeze({
     tintRgb: Object.freeze([0.05, 0.08, 0.14]),
     sheenFaktor: 1.0,
     cssHintergrund: "var(--v4-flaeche, #101b2c)",
-    cssKante: "var(--c15-licht, rgba(213, 230, 255, 0.20))",
+    cssKante: "var(--c15-licht, #d5e6ff24)", // CR12-073: abgeglichen mit V4_CRYSTAL.dunkel.licht
   }),
 });
 
@@ -872,7 +872,8 @@ function erstelleGpuKern(canvas) {
     }
     width = w;
     height = h;
-    dpr = Math.min(Math.max(1, endlicheZahl(geraeteDpr, 1)), GLAS_MAX_DPR);
+    const maxDpr = istSoftware ? 1 : GLAS_MAX_DPR;
+    dpr = Math.min(Math.max(1, endlicheZahl(geraeteDpr, 1)), maxDpr);
     canvas.width = Math.max(1, Math.round(width * dpr));
     canvas.height = Math.max(1, Math.round(height * dpr));
     fboZuordnen(sceneFbo, sceneTex, canvas.width, canvas.height);
@@ -937,7 +938,7 @@ function erstelleGpuKern(canvas) {
     gl.bindFramebuffer(gl.FRAMEBUFFER, null);
   }
 
-  function glasZeichnen(flaechen, licht, zeiger, optik = {}) {
+  function glasZeichnen(flaechen, licht, zeiger, optik = {}, pruefeFehler = true) {
     if (disposed || !resized || width <= 0 || height <= 0) return false;
     const anzahl = Math.min(maxPanes, flaechen.length);
     const snap = (v) => Math.round(v * dpr) / dpr;
@@ -1004,6 +1005,9 @@ function erstelleGpuKern(canvas) {
     gl.uniform1f(uGlass.u_margin, margin);
     gl.drawArrays(gl.TRIANGLES, 0, 3);
     gl.activeTexture(gl.TEXTURE0);
+    if (typeof gl.isContextLost === "function" && gl.isContextLost()) return false;
+    /* FB7-06: gl.getError() erzwingt sonst pro Frame einen GPU-CPU-Stall; nur gezielt prüfen. */
+    if (!pruefeFehler) return true;
     const err = typeof gl.getError === "function" ? gl.getError() : 0;
     return err === (gl.NO_ERROR ?? 0);
   }
@@ -1211,6 +1215,7 @@ function erstelleGemeinsamenHost({ canvas, wurzel, fenster, dokument }) {
   let rafId = 0;
   let frames = 0;
   let frameOk = false;
+  let fehlerPruefRest = 2;
   let letzterStatusKey = "";
   let intersectionObserver = null;
   let resizeObserver = null;
@@ -1270,7 +1275,7 @@ function erstelleGemeinsamenHost({ canvas, wurzel, fenster, dokument }) {
 
   function stoppeGeplantenFrame() {
     if (!rafId) return;
-    if (fenster && typeof fenster.cancelAnimationFrame === "function") {
+    if (rafId > 0 && fenster && typeof fenster.cancelAnimationFrame === "function") {
       fenster.cancelAnimationFrame(rafId);
     }
     rafId = 0;
@@ -1338,12 +1343,14 @@ function erstelleGemeinsamenHost({ canvas, wurzel, fenster, dokument }) {
 
     let drawOk = frameOk;
     if (glassDirty) {
+      const pruefeFehler = fehlerPruefRest > 0;
       drawOk = kern.glasZeichnen(liste, zustand.licht, zustand.zeiger, {
         tiltX: zustand.tiltX,
         tiltY: zustand.tiltY,
         camera: zustand.camera,
         sheen: zustand.sheen ?? param.sheen,
-      });
+      }, pruefeFehler);
+      if (pruefeFehler) fehlerPruefRest -= 1;
     }
     glassDirty = false;
     frames += 1;
@@ -1365,7 +1372,16 @@ function erstelleGemeinsamenHost({ canvas, wurzel, fenster, dokument }) {
       rafId = fenster.requestAnimationFrame(() => zeichneSofort());
       return true;
     }
-    return zeichneSofort();
+    /* FB7-06: Kein synchroner Render-Stall ohne rAF — einmalig per Microtask planen. */
+    if (typeof queueMicrotask === "function") {
+      rafId = -1;
+      queueMicrotask(() => {
+        if (rafId !== -1) return;
+        zeichneSofort();
+      });
+      return true;
+    }
+    return false;
   }
 
   function konfigurationAktualisieren(patch) {
@@ -1391,6 +1407,7 @@ function erstelleGemeinsamenHost({ canvas, wurzel, fenster, dokument }) {
         zustand.thema = naechstesThema;
         sceneDirty = true;
         glassDirty = true;
+        fehlerPruefRest = Math.max(fehlerPruefRest, kern && kern.istSoftware ? 1 : 2);
       }
     }
     if (patch.dim !== undefined) {
@@ -1429,6 +1446,7 @@ function erstelleGemeinsamenHost({ canvas, wurzel, fenster, dokument }) {
         }
         sceneDirty = true;
         glassDirty = true;
+        fehlerPruefRest = Math.max(fehlerPruefRest, kern && kern.istSoftware ? 1 : 2);
       }
     }
     benachrichtigeBeiStatusWechsel();
@@ -1512,6 +1530,7 @@ function erstelleGemeinsamenHost({ canvas, wurzel, fenster, dokument }) {
       webglVersucht = false;
       sceneDirty = true;
       glassDirty = true;
+      fehlerPruefRest = 2;
       benachrichtigeBeiStatusWechsel();
       beiBedarfPlanen();
     };
@@ -1583,7 +1602,8 @@ function erstelleGemeinsamenHost({ canvas, wurzel, fenster, dokument }) {
         const rect = eintrag && eintrag.contentRect;
         if (!rect || !(rect.width > 0 && rect.height > 0)) return;
         konfigurationAktualisieren({ width: rect.width, height: rect.height });
-        zeichneSofort();
+        /* FB7-06: Resize-Frames bündeln statt synchronem GPU-Flush im ResizeObserver. */
+        beiBedarfPlanen();
       });
       if (typeof resizeObserver.observe === "function") {
         resizeObserver.observe(zielCanvas);

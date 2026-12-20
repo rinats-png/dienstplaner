@@ -3,6 +3,7 @@
    und kundenseitige Einzeldatei-Datensicherung + Wiederherstellung.
    Aufruf: node e2e/w14-lauf.mjs (startet den Wegwerf-Server mit allen W14-Schaltern auf 127.0.0.1:3248). */
 import { test, expect } from "@playwright/test";
+import { dialogEingeben } from "./dialog-helfer.mjs";
 import { spawn, execFile } from "node:child_process";
 import { randomBytes } from "node:crypto";
 import { mkdtemp, readFile, rm } from "node:fs/promises";
@@ -508,10 +509,15 @@ test("8. bt-pakete: Pilotbetrieb + Sicherheitspaket zuweisen, nach Reload prüfe
   // Testmandant Pilot (m-b) auswählen.
   await page.getByRole("button", { name: "W14 Testmandant Pilot" }).click();
 
-  // Pilotbetrieb einschalten (Pflichtgrund im Prompt).
-  page.once("dialog", (d) => d.accept("Pilotnachweis W14 Sicherheit"));
+  // Pilotbetrieb einschalten (Pflichtgrund im Crystal-1.5-Eingabedialog).
   await warteSpeichern(page, async () => {
     await page.getByRole("switch", { name: "Pilotbetrieb" }).or(page.getByLabel("Pilotbetrieb")).first().click();
+    await dialogEingeben(page, {
+      titel: "Pilotbetrieb einschalten",
+      wert: "Pilotnachweis W14 Sicherheit",
+      knopf: "Pilotbetrieb setzen",
+      text: ["Grund für den Pilotbetrieb"],
+    });
   });
   await expect(page.getByText(/Aktiv seit/)).toBeVisible();
 

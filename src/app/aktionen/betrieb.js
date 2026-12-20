@@ -15,6 +15,7 @@ import { rotationVerweise } from "../../../server/lib/modul-rotation.mjs";
 import { MATRIX_STD, FESTE_RECHTE } from "../../lib/rollen.js";
 import { lohnSchalter } from "../../lib/lohn-schalter.js";
 import { qualLoeschFolgen, qualLoeschText, einheitLoeschHindernis } from "../../lib/struktur-loeschen.js";
+import { rueckfrageVerfuegbar, mitBestaetigung } from "../../ui/rueckfrage.jsx";
 
 export function aktionenBetrieb(k) {
   const { mUpd, melde, ref, sitz, serverstandNachladen } = k;
@@ -81,9 +82,14 @@ export function aktionenBetrieb(k) {
         const s0 = ref && ref.current;
         const m0 = s0 && Array.isArray(s0.mandanten) && s0.session ? s0.mandanten.find((x) => x.id === s0.session.mandantId) : null;
         const frage = m0 ? geteiltAbschaltRueckfrage(m0, v, heute(), (p, d) => dienstAm(m0, p, d)) : null;
-        if (frage && !window.confirm(frage)) return;
-        mUpd((m) => ({ ...m, einstellungen: { ...m.einstellungen, branchenmodule: v } }), null);
-        if (typeof serverstandNachladen === "function") nachSpeichernNachladen(serverstandNachladen).catch(() => {});
+        const ausfuehren = () => {
+          mUpd((m) => ({ ...m, einstellungen: { ...m.einstellungen, branchenmodule: v } }), null);
+          if (typeof serverstandNachladen === "function") nachSpeichernNachladen(serverstandNachladen).catch(() => {});
+        };
+        if (!frage) return ausfuehren();
+        return mitBestaetigung(frage,
+          { titel: "Branchenmodul abschalten?", jaText: "Trotzdem abschalten", neinText: "Abbrechen", gefahr: true },
+          ausfuehren);
       },
       /* WP-19.0: Ausnahmeweg Art. 16/17/18 — Änderung lokal, die Angabe einmalig beim Speichern (speicher.js). */
       moduldatenAusnahme: (angabe, aendern, erkennt) => { if (!sitz || !sitz.mandant) return; SP.ausnahmeMitschicken(sitz.mandant.id, angabe, erkennt); mUpd(aendern, null); },
@@ -107,25 +113,29 @@ export function aktionenBetrieb(k) {
         const m0 = s2.mandanten.find((x) => x.id === s2.session.mandantId);
         const vor = tarifAnwenden(m0, id, heute());
         if (!vor.geaendert.length) return melde("Es ändert sich nichts.");
-        if (!window.confirm(
-          `${vor.geaendert.length} Werte im Regelwerk werden gesetzt. `
+        const frage = `${vor.geaendert.length} Werte im Regelwerk werden gesetzt. `
           + "Personal, Dienstarten und Einheiten bleiben unberührt.\n\n"
           + "Bereits gerechnete Stunden ändern sich rückwirkend, weil Nachtfenster "
-          + "und Wochenarbeitszeit in jede Auswertung eingehen.")) return;
-        /* W71 S6: Mit CENTRIC_LOHNARTEN_EDITOR gehen die Zuschlagsregeln nur über den Serverweg (mit Verlauf); Quelle ist
-           die des Tarifwerks. Der allgemeine Schreibweg trägt dann nur das übrige Regelwerk. */
-        if (lohnSchalter("lohnartenEditor")) {
-          const t = tarifwerk(id) || {};
-          const regeln = tarifAnwenden(m0, id, heute()).mandant.zuschlaege.map((z) => ({ ...z,
-            quelle: [t.name, t.stand, t.quelle].filter(Boolean).join(", ").slice(0, 200) }));
-          mUpd((m) => ({ ...tarifAnwenden(m, id, heute()).mandant, zuschlaege: m.zuschlaege }),
-            `Tarifwerk angewendet: ${t.name || id}`);
-          void zuschlagsregelnSpeichern(regeln);
-          return;
-        }
-        mUpd((m) => tarifAnwenden(m, id, heute()).mandant,
-          `Tarifwerk angewendet: ${(tarifwerk(id) || {}).name || id}`);
-        melde(`${(tarifwerk(id) || {}).name || id} angewendet.`);
+          + "und Wochenarbeitszeit in jede Auswertung eingehen.";
+        const ausfuehren = () => {
+          /* W71 S6: Mit CENTRIC_LOHNARTEN_EDITOR gehen die Zuschlagsregeln nur über den Serverweg (mit Verlauf); Quelle ist
+             die des Tarifwerks. Der allgemeine Schreibweg trägt dann nur das übrige Regelwerk. */
+          if (lohnSchalter("lohnartenEditor")) {
+            const t = tarifwerk(id) || {};
+            const regeln = tarifAnwenden(m0, id, heute()).mandant.zuschlaege.map((z) => ({ ...z,
+              quelle: [t.name, t.stand, t.quelle].filter(Boolean).join(", ").slice(0, 200) }));
+            mUpd((m) => ({ ...tarifAnwenden(m, id, heute()).mandant, zuschlaege: m.zuschlaege }),
+              `Tarifwerk angewendet: ${t.name || id}`);
+            void zuschlagsregelnSpeichern(regeln);
+            return;
+          }
+          mUpd((m) => tarifAnwenden(m, id, heute()).mandant,
+            `Tarifwerk angewendet: ${(tarifwerk(id) || {}).name || id}`);
+          melde(`${(tarifwerk(id) || {}).name || id} angewendet.`);
+        };
+        return mitBestaetigung(frage,
+          { titel: "Tarifwerk anwenden?", jaText: "Tarifwerk anwenden", neinText: "Abbrechen" },
+          ausfuehren);
       },
       /* W9-Lohn 1: lohnunterlagenMonate über aufbewahrungSetzen — darf leer sein („nicht festgelegt“); die übrigen wie bisher. */
       setzeAufbewahrung: (k, v) => mUpd((m) => (k === "lohnunterlagenMonate" || k === "planhistorieMonate" ? aufbewahrungSetzen(m, k, v) : { ...m,
@@ -156,13 +166,20 @@ export function aktionenBetrieb(k) {
       /* Mit Rückfrage und den Folgen (Personen, Dienstarten, § 34a) — nie still. Ohne Browserfenster (Prüfung) entfällt die Frage. */
       loescheQual: (id) => {
         const folgen = qualLoeschFolgen(sitz && sitz.mandant, id);
-        if (folgen && typeof window !== "undefined" && typeof window.confirm === "function" && !window.confirm(qualLoeschText(folgen))) {
-          melde(`Die Qualifikation „${folgen.name}" wurde nicht entfernt.`); return;
+        const ausfuehren = () => {
+          mUpd((m) => ({ ...m, qualifikationen: m.qualifikationen.filter((q) => q.id !== id),
+            personen: m.personen.map((p) => ({ ...p, qualifikationen: p.qualifikationen.filter((x) => x !== id) })),
+            dienstarten: m.dienstarten.map((d) => { const mq = { ...d.mindestQual }; delete mq[id]; return { ...d, mindestQual: mq }; }) }), "Qualifikation gelöscht");
+          melde(folgen ? `Die Qualifikation „${folgen.name}" wurde entfernt${folgen.personen ? ` (bei ${folgen.personen} ${folgen.personen === 1 ? "Person" : "Personen"})` : ""}.` : "Die Qualifikation wurde entfernt.");
+        };
+        if (folgen && rueckfrageVerfuegbar()) {
+          return mitBestaetigung(qualLoeschText(folgen),
+            { titel: "Qualifikation entfernen?", jaText: "Entfernen", neinText: "Abbrechen", gefahr: true },
+            ausfuehren,
+            undefined,
+            () => melde(`Die Qualifikation „${folgen.name}" wurde nicht entfernt.`));
         }
-        mUpd((m) => ({ ...m, qualifikationen: m.qualifikationen.filter((q) => q.id !== id),
-        personen: m.personen.map((p) => ({ ...p, qualifikationen: p.qualifikationen.filter((x) => x !== id) })),
-        dienstarten: m.dienstarten.map((d) => { const mq = { ...d.mindestQual }; delete mq[id]; return { ...d, mindestQual: mq }; }) }), "Qualifikation gelöscht");
-        melde(folgen ? `Die Qualifikation „${folgen.name}" wurde entfernt${folgen.personen ? ` (bei ${folgen.personen} ${folgen.personen === 1 ? "Person" : "Personen"})` : ""}.` : "Die Qualifikation wurde entfernt.");
+        ausfuehren();
       },
       /* RB-1: feste Rechte (plan.publish) schaltet die betriebseigene Tabelle nicht um. */
       toggleRecht: (r, recht) => FESTE_RECHTE.includes(recht) ? undefined : mUpd((m) => {

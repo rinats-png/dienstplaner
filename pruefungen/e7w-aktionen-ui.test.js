@@ -38,6 +38,11 @@ function aufbau(api) {
     feld: () => { const f = finde(rendere(), (n) => n.props.onChange && n.props["aria-label"]);
       return f.find((n) => n.props["aria-label"] !== "Kennung des Rückrufwegs") || f[0]; },
     klick: async (name) => { knopf(name).props.onClick(); for (let i = 0; i < 4; i++) await nachlauf(); },
+    klickBestaetigen: async (name) => {
+      const btn = finde(rendere(), (n) => n.props && n.props.onClick && n.props.kind === "danger" && textVon(n.props.children) === name)[0];
+      btn.props.onClick();
+      for (let i = 0; i < 4; i++) await nachlauf();
+    },
   };
 }
 const nein = (text, extra) => Object.assign(new Error(text), extra);
@@ -60,6 +65,8 @@ describe("E7-W Aktionen", () => {
     expect(u.text()).toContain("CODE-SYNTH");
     expect(u.feld().props["aria-label"]).toBe("Kennung des Rückrufwegs");
     await u.klick("Widersprechen: B-1");
+    expect(u.text()).toContain("Der Benennung B-1 widersprechen?");
+    await u.klickBestaetigen("Widersprechen");
     expect(u.text()).not.toContain("CODE-SYNTH");
   });
 
@@ -79,8 +86,10 @@ describe("E7-W Aktionen", () => {
     const u = aufbau({ vertretungListe: async () => ({ benennungen: [eintrag(stand)] }), vertretungWidersprechen: widersprechen });
     u.rendere(); await nachlauf();
     await u.klick("Widersprechen: B-1");
+    await u.klickBestaetigen("Widersprechen");
     expect(u.knopf("Widersprechen: B-1")).toBeTruthy();
     await u.klick("Widersprechen: B-1");
+    await u.klickBestaetigen("Widersprechen");
     expect(widersprechen).toHaveBeenCalledTimes(2);
     expect(u.knopf("Widersprechen: B-1")).toBeUndefined();
   });

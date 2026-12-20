@@ -29,9 +29,10 @@ import { TabletNavigation } from "./tablet/TabletNavigation.jsx";
    im Testbetrieb der schlechteste denkbare Zustand.
    ========================================================================== */
 class Fehlerauffang extends Component {
-  constructor(p) { super(p); this.state = { fehler: null, stelle: null }; }
+  constructor(p) { super(p); this.state = { fehler: null, stelle: null, kopierText: null }; }
   static getDerivedStateFromError(fehler) { return { fehler }; }
   componentDidCatch(fehler, info) { this.setState({ stelle: info && info.componentStack }); }
+  zeigeKopierDialog(text) { this.setState({ kopierText: text }); }
   render() {
     if (!this.state.fehler) return this.props.children;
     const meldung = String(this.state.fehler && this.state.fehler.message || this.state.fehler);
@@ -55,18 +56,32 @@ class Fehlerauffang extends Component {
             overflowX: "auto", margin: "0 0 20px", whiteSpace: "pre-wrap" }}>{meldung}</pre>
           <div style={{ display: "flex", gap: 10, flexWrap: "wrap" }}>
             <button onClick={() => window.location.reload()} className="btn btn-primary">Neu laden</button>
-            <button onClick={() => this.setState({ fehler: null, stelle: null })} className="btn btn-plain">
+            <button onClick={() => this.setState({ fehler: null, stelle: null, kopierText: null })} className="btn btn-plain">
               Zurück versuchen</button>
             <button className="btn btn-quiet" onClick={() => {
               const t = `CENTRIC Fehlerbericht\n${new Date().toLocaleString("de-DE")}\n\n${meldung}\n\n${this.state.stelle || ""}`;
               try {
                 const p = navigator.clipboard && navigator.clipboard.writeText ? navigator.clipboard.writeText(t) : null;
-                if (p && typeof p.catch === "function") p.catch(() => window.prompt("Text kopieren:", t));
-                else if (!p) window.prompt("Text kopieren:", t);
-              } catch (e) { window.prompt("Text kopieren:", t); }
+                if (p && typeof p.catch === "function") p.catch(() => this.zeigeKopierDialog(t));
+                else if (!p) this.zeigeKopierDialog(t);
+              } catch (e) { this.zeigeKopierDialog(t); }
             }}>Bericht kopieren</button>
           </div>
         </div>
+        {this.state.kopierText !== null && (
+          <Fenster titel="Text kopieren" breit={560} onClose={() => this.setState({ kopierText: null })}>
+            <div style={{ padding: "14px 24px 24px", display: "grid", gap: 14 }}>
+              <p style={{ margin: 0, fontSize: 13.5, color: C.dim, lineHeight: 1.55 }}>
+                Die Zwischenablage ist nicht verfügbar. Markiere den Bericht und kopiere ihn manuell.</p>
+              <textarea className="inp" readOnly rows={8} value={this.state.kopierText} autoFocus
+                aria-label="Fehlerbericht zum Kopieren"
+                onFocus={(e) => e.currentTarget.select()}
+                style={{ width: "100%", fontFamily: "ui-monospace, monospace", fontSize: 12 }} />
+              <div style={{ display: "flex", justifyContent: "flex-end", gap: 10 }}>
+                <Btn kind="primary" onClick={() => this.setState({ kopierText: null })}>Schließen</Btn>
+              </div>
+            </div>
+          </Fenster>)}
       </div>);
   }
 }
@@ -276,6 +291,7 @@ import { StempelHinweis } from "./ansichten/stempelpuffer.jsx";
 import { BrGeltungHinweis } from "./komponenten/br-geltung-hinweis.jsx";
 import { Konfliktfenster, NichtGespeichert, Offlineleiste, verwerfenMitRueckfrage } from "./ansichten/speicherlage.jsx";
 import { Fenster } from "./ansichten/fenster.jsx";
+import { RueckfrageHost } from "./ui/rueckfrage.jsx";
 import { NACHTRAG_GRUND_MAX } from "./lib/plan-nachtrag.js";
 import { Teilkonfliktfenster, TeilwegLeiste, teilSichern } from "./ansichten/teilkonflikt.jsx";
 import { sitzungAusZugang } from "./app/zugangssitzung.js";
@@ -330,14 +346,15 @@ function themaSetzen(dunkel) {
   Object.assign(C, dunkel ? C_DUNKEL : C_HELL);
   if (typeof document !== "undefined") {
     const wurzel = document.documentElement;
+    const zielThema = dunkel ? "dunkel" : "hell";
     wurzel.style.colorScheme = dunkel ? "dark" : "light";
-    wurzel.setAttribute("data-thema", dunkel ? "dunkel" : "hell");
+    if (wurzel.getAttribute("data-thema") !== zielThema) wurzel.setAttribute("data-thema", zielThema);
     wurzel.setAttribute("data-v4-app", "");
     document.querySelectorAll('meta[name="theme-color"]')
       .forEach((meta) => meta.setAttribute("content", dunkel ? C_DUNKEL.bg : C_HELL.bg));
     /* Der Einstieg setzt den Körper inline (v4/thema.js); nach der Anmeldung muss er dem
        gewählten Erscheinungsbild folgen, sonst bleibt hinter der Anwendung die Farbe des Einstiegs. */
-    document.body.style.background = dunkel ? C_DUNKEL.bg : C_HELL.bg;
+    if (document.body) document.body.style.background = dunkel ? C_DUNKEL.bg : C_HELL.bg;
   }
 }
 
@@ -1551,6 +1568,25 @@ function AppInnen() {
     return v4SystemthemaBeobachten((e) => { themaSetzen(e.matches); setThemaZaehler((n) => n + 1); });
   }, [sitz && sitz.person && sitz.person.thema, sitz && !sitz.person ? betreiberThema : null]);
 
+  /* sys-theme-sync-webgl: Wird data-thema direkt am Wurzelelement geändert (etwa per Skript),
+     gleicht der Beobachter das mutable JS-Objekt C, istDunkel() und body.style.background sofort an. */
+  useEffect(() => {
+    if (typeof document === "undefined" || typeof MutationObserver === "undefined") return undefined;
+    const wurzel = document.documentElement;
+    const angleichen = () => {
+      const attr = wurzel.getAttribute("data-thema");
+      if (attr !== "dunkel" && attr !== "hell") return;
+      const sollDunkel = attr === "dunkel";
+      const zielBg = sollDunkel ? C_DUNKEL.bg : C_HELL.bg;
+      if (istDunkel() === sollDunkel && C.bg === zielBg) return;
+      themaSetzen(sollDunkel);
+      setThemaZaehler((n) => n + 1);
+    };
+    const observer = new MutationObserver(angleichen);
+    observer.observe(wurzel, { attributes: true, attributeFilter: ["data-thema"] });
+    return () => observer.disconnect();
+  }, []);
+
 
   const akt = useMemo(() => {
     /* Rückgängig-Tiefe an der Bestandsgröße ausrichten.
@@ -2409,6 +2445,8 @@ function AppInnen() {
           </div>
         </Fenster>)}
       {/* W196 Ende */}
+
+      <RueckfrageHost />
 
       {/* Die Live-Region steht immer im Dokument (wie in der Telefonschale): eine erst mit dem Text entstehende wird oft überhört. */}
       <div role="status" aria-live="polite">{hinweis && (

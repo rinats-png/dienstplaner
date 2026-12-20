@@ -13,6 +13,7 @@
    Aufruf:
      npm run e2e:eigenserver -- e2e/w52-e7w-notwege-mobil.spec.mjs */
 import { test, expect } from "@playwright/test";
+import { dialogBestaetigen } from "./dialog-helfer.mjs";
 import { spawn, execFile } from "node:child_process";
 import { promisify } from "node:util";
 import { randomBytes } from "node:crypto";
@@ -628,7 +629,6 @@ for (const profil of PROFILE) {
       /* === TEIL 3: Leitung prüft Persistenz des Rückrufvermerks & neuen Rückrufwegs, widerspricht & prüft Reload === */
       const lt2Ctx = await neuerKontext(browser);
       const lt2Page = await lt2Ctx.newPage();
-      lt2Page.on("dialog", (d) => d.accept().catch(() => {}));
       const pruefeLt2Fehler = fehlerUeberwachen(lt2Page, `Leitung-2 ${profil.id}`);
       try {
         await anmelden(lt2Page, "l2");
@@ -654,6 +654,11 @@ for (const profil of PROFILE) {
         await pruefeInnerhalbViewport(widBtn, `Widersprechen (${profil.id})`);
         const widP = lt2Page.waitForResponse((r) => r.url().includes("/api/vertretung/widersprechen") && r.request().method() === "POST", { timeout: 20_000 });
         await widBtn.click();
+        await dialogBestaetigen(lt2Page, {
+          titel: "Benennung widersprechen?",
+          knopf: "Widersprechen",
+          text: [`Der Benennung ${benennungId} widersprechen?`, "Zugangscode wird gesperrt"],
+        });
         const widRes = await widP;
         expect(widRes.status(), "POST /api/vertretung/widersprechen").toBe(200);
         await expect(zeile).toContainText("widersprochen", { timeout: 15_000 });

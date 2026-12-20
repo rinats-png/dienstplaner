@@ -19,6 +19,7 @@
    Aufruf:
      npm run e2e:eigenserver -- e2e/w53-tiefendialoge-mobil.spec.mjs */
 import { test, expect } from "@playwright/test";
+import { dialogBestaetigen } from "./dialog-helfer.mjs";
 import { spawn } from "node:child_process";
 import { randomBytes } from "node:crypto";
 import { mkdtemp, rm } from "node:fs/promises";
@@ -1075,6 +1076,11 @@ for (const profil of PROFILE) {
           if (await kndBtn.isVisible().catch(() => false)) {
             await kndBtn.scrollIntoViewIfNeeded();
             await kndBtn.click();
+            await dialogBestaetigen(btPage, {
+              titel: "Paket zum Monatsende kündigen?",
+              knopf: "Kündigung vormerken",
+              text: ["zum Monatsende kündigen?", "Unwirksam ab:"],
+            });
             await ruhe(btPage);
             const rueckBtn = btPage.getByRole("button", { name: /Kündigung zurücknehmen/i }).first();
             await expect(rueckBtn, `${tag} Kündigung zurücknehmen sichtbar`).toBeVisible({ timeout: 10_000 });

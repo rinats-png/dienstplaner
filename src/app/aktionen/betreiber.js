@@ -18,6 +18,7 @@ import {
 import { eur } from "../../lib/format.js";
 import { tagGueltig, paketKuendigung, paketGekuendigtZum, folgemonatsanfang } from "../../../server/lib/paketstand.mjs";
 import { lade } from "../../lib/download.js";
+import { eingabeDialog, mitBestaetigung, mitEingabe } from "../../ui/rueckfrage.jsx";
 
 /* Doppelklick: je Datenraum läuft höchstens eine Löschung, je Rechnung/Lauf höchstens eine Erstellung. */
 const loeschtGerade = new Set();
@@ -47,20 +48,29 @@ export function aktionenBetreiber(k) {
   const { bLog, db, melde, setAusgabe, setDetail, upd, ym } = k;
   return {
       /* --- Betreiber --- */
-      setzeStatus: (id, status) => upd((s) => {
-        let stichtag = null;
+      setzeStatus: (id, status) => {
+        const anwenden = (stichtag) => upd((s) => {
+          const m = s.mandanten.find((x) => x.id === id);
+          if (!m) return s;
+          melde(`${m.name}: ${stat(status).label}.`);
+          return bLog({ ...s, mandanten: s.mandanten.map((x) => x.id === id ? { ...x, status, stichtag } : x) },
+            `${m.name}: Status auf „${stat(status).label}" gesetzt`);
+        });
         if (status === "test" || status === "gekuendigt") {
-          const eingabe = window.prompt(status === "test" ? "Testphase endet am (JJJJ-MM-TT):" : "Kündigung wirksam zum (JJJJ-MM-TT):", heute());
-          if (eingabe === null) return s;   // „Abbrechen“ ändert nichts
-          stichtag = eingabe.trim() || null;
-          /* Nur ein echter Tag: Freitext stand sonst als „Stichtag morgen“ in der Mandantenliste. */
-          if (stichtag && !tagGueltig(stichtag)) { melde("Bitte das Datum als JJJJ-MM-TT angeben. Der Status bleibt unverändert."); return s; }
+          return mitEingabe(
+            status === "test" ? "Testphase endet am (JJJJ-MM-TT):" : "Kündigung wirksam zum (JJJJ-MM-TT):",
+            { titel: status === "test" ? "Testphase beenden" : "Kündigung vormerken", vorgabe: heute(), jaText: "Übernehmen", neinText: "Abbrechen", platzhalter: "JJJJ-MM-TT" },
+            (eingabe) => {
+              const stichtag = eingabe.trim() || null;
+              /* Nur ein echter Tag: Freitext stand sonst als „Stichtag morgen“ in der Mandantenliste. */
+              if (stichtag && !tagGueltig(stichtag)) { melde("Bitte das Datum als JJJJ-MM-TT angeben. Der Status bleibt unverändert."); return false; }
+              return anwenden(stichtag);
+            },
+            false,
+          );
         }
-        const m = s.mandanten.find((x) => x.id === id);
-        melde(`${m.name}: ${stat(status).label}.`);
-        return bLog({ ...s, mandanten: s.mandanten.map((x) => x.id === id ? { ...x, status, stichtag } : x) },
-          `${m.name}: Status auf „${stat(status).label}" gesetzt`);
-      }),
+        return anwenden(null);
+      },
       setzeTarif: (id, t) => upd((s) => bLog({ ...s, mandanten: s.mandanten.map((x) => x.id === id ? { ...x, tarif: t } : x) },
         `${s.mandanten.find((x) => x.id === id).name}: Tarifwechsel`)),
       /* W89 (F2, dunkel): Tarifwechsel mit Zustimmung über POST /api/tarifwechsel; danach den gespeicherten Stand samt ETag
@@ -171,13 +181,7 @@ export function aktionenBetreiber(k) {
       /* Pilot: gesonderte, protokollierte Betreiberentscheidung je Betrieb, mit Pflichtgrund.
          Kein Standard- und kein Migrationspfad setzt ihn. */
       setzePilot: (mid, an) => {
-        let grund = "";
-        if (an) {
-          const grundRoh = window.prompt("Grund für den Pilotbetrieb (Pflicht, wird protokolliert):");
-          if (grundRoh === null) return false;
-          grund = grundRoh;
-        }
-        return upd((s) => {
+        const anwenden = (grund) => upd((s) => {
           const m = s.mandanten.find((x) => x.id === mid);
           if (!m) return s;
           const alt = pilotSetzen(m, an, paketTag(), grund);
@@ -185,6 +189,13 @@ export function aktionenBetreiber(k) {
           return bLog({ ...s, mandanten: s.mandanten.map((x) => (x.id === mid ? { ...x, preisgestaltung: alt } : x)) },
             `Pilotbetrieb ${an ? "gesetzt" : "beendet"} bei ${m.name}${an ? ` (Grund: ${grund.trim()})` : ""}`);
         });
+        if (!an) return anwenden("");
+        return mitEingabe(
+          "Grund für den Pilotbetrieb (Pflicht, wird protokolliert):",
+          { titel: "Pilotbetrieb einschalten", jaText: "Pilotbetrieb setzen", neinText: "Abbrechen" },
+          (grundRoh) => anwenden(grundRoh),
+          false,
+        );
       },
       /* Abrechnungsgrund (a): ausdrückliche Zustimmung des Kunden, mit Paket, Preis und Intervall bestätigt. */
       erfasseZustimmung: (mid, paket) => {
@@ -192,24 +203,36 @@ export function aktionenBetreiber(k) {
         const r0 = m0 ? zustimmungErfassen(m0, paket, paketTag(), "Betreiber (Zustimmung des Kunden liegt vor)") : null;
         if (!r0 || !r0.ok) return melde(r0 ? r0.grund : "Betrieb nicht gefunden.");
         const e = r0.eintrag;
-        if (!window.confirm(`Zustimmung des Kunden festhalten?\n\nPaket: ${paketVon(paket).name}\nPreis: ${e.preis} € ${e.intervall} (wiederkehrend)\nBerechnet wird erst ab dem Folgemonat; das Datum setzt der Server.`)) return;
-        upd((s) => bLog({ ...s, mandanten: s.mandanten.map((x) => (x.id !== mid ? x
-          : { ...x, paketZustimmungen: [...(Array.isArray(x.paketZustimmungen) ? x.paketZustimmungen : []).filter((z) => z.paket !== paket), e] })) },
-          `Zustimmung zu Paket ${paketVon(paket).name} bei ${m0.name} festgehalten (${e.preis} € ${e.intervall})`));
+        return mitBestaetigung(
+          `Zustimmung des Kunden festhalten?\n\nPaket: ${paketVon(paket).name}\nPreis: ${e.preis} € ${e.intervall} (wiederkehrend)\nBerechnet wird erst ab dem Folgemonat; das Datum setzt der Server.`,
+          { titel: "Zustimmung festhalten", jaText: "Zustimmung festhalten", neinText: "Abbrechen" },
+          () => upd((s) => bLog({ ...s, mandanten: s.mandanten.map((x) => (x.id !== mid ? x
+            : { ...x, paketZustimmungen: [...(Array.isArray(x.paketZustimmungen) ? x.paketZustimmungen : []).filter((z) => z.paket !== paket), e] })) },
+          `Zustimmung zu Paket ${paketVon(paket).name} bei ${m0.name} festgehalten (${e.preis} € ${e.intervall})`)),
+        );
       },
       /* Abrechnungsgrund (b): vom Betreiber dokumentierte vertragliche Grundlage JE PAKET mit Preis
          (Review M2; Wirksamkeit prüft der Betreiber/Jurist). */
       setzeGrundlage: (mid, paket) => {
         const m0 = db.mandanten.find((x) => x.id === mid);
-        const notizRoh = window.prompt(`Vertragliche Grundlage für die Berechnung des Pakets ${paketVon(paket).name} (Verweis/Notiz, Pflicht):`);
-        if (notizRoh === null) return false;
-        const r0 = m0 ? grundlageErfassen(m0, paket, paketTag(), notizRoh, "Betreiber") : null;
-        if (!r0 || !r0.ok) return melde(r0 ? r0.grund : "Betrieb nicht gefunden.");
-        const e = r0.eintrag;
-        if (!window.confirm(`Vertragliche Grundlage festhalten?\n\nPaket: ${paketVon(paket).name}\nPreis: ${e.preis} € ${e.intervall} (wiederkehrend)\nVerweis: ${e.notiz}\nBerechnet wird erst ab dem Folgemonat; das Datum setzt der Server.`)) return;
-        upd((s) => bLog({ ...s, mandanten: s.mandanten.map((x) => (x.id !== mid ? x
-          : { ...x, paketGrundlage: [...(Array.isArray(x.paketGrundlage) ? x.paketGrundlage : []).filter((g) => g.paket !== paket), e] })) },
-          `Vertragliche Grundlage für Paket ${paketVon(paket).name} bei ${m0.name} festgehalten (${e.preis} € ${e.intervall})`));
+        return mitEingabe(
+          `Vertragliche Grundlage für die Berechnung des Pakets ${paketVon(paket).name} (Verweis/Notiz, Pflicht):`,
+          { titel: "Vertragliche Grundlage", jaText: "Weiter", neinText: "Abbrechen" },
+          (notizRoh) => {
+            const r0 = m0 ? grundlageErfassen(m0, paket, paketTag(), notizRoh, "Betreiber") : null;
+            if (!r0 || !r0.ok) return melde(r0 ? r0.grund : "Betrieb nicht gefunden.");
+            const e = r0.eintrag;
+            return mitBestaetigung(
+              `Vertragliche Grundlage festhalten?\n\nPaket: ${paketVon(paket).name}\nPreis: ${e.preis} € ${e.intervall} (wiederkehrend)\nVerweis: ${e.notiz}\nBerechnet wird erst ab dem Folgemonat; das Datum setzt der Server.`,
+              { titel: "Vertragliche Grundlage festhalten", jaText: "Festhalten", neinText: "Abbrechen" },
+              () => upd((s) => bLog({ ...s, mandanten: s.mandanten.map((x) => (x.id !== mid ? x
+                : { ...x, paketGrundlage: [...(Array.isArray(x.paketGrundlage) ? x.paketGrundlage : []).filter((g) => g.paket !== paket), e] })) },
+              `Vertragliche Grundlage für Paket ${paketVon(paket).name} bei ${m0.name} festgehalten (${e.preis} € ${e.intervall})`)),
+              false,
+            );
+          },
+          false,
+        );
       },
       /* G9: unter Zustand 5 lässt sich ein Paket nur im Pilot zubuchen (nicht berechnet);
          Abschalten geht immer und entzieht Zustimmung/Grundlage des Pakets (Review M1).
@@ -238,21 +261,29 @@ export function aktionenBetreiber(k) {
       }),
       /* W32-FULL-JOURNEY: Monatsende-Paketkündigung direkt in BetreiberDetail vormerken (kein sofortiges Abschalten;
          laufender Monat bleibt berechnet, ab Folgemonat 0 €). */
-      paketKuendigenZumMonatsende: (mid, paket) => upd((s) => {
-        const m = s.mandanten.find((x) => x.id === mid);
-        if (!m || !(Array.isArray(m.pakete) && m.pakete.includes(paket))) return s;
-        if (paketKuendigung(m, paket)) return s;
+      paketKuendigenZumMonatsende: (mid, paket) => {
+        const m0 = db.mandanten.find((x) => x.id === mid);
+        if (!m0 || !(Array.isArray(m0.pakete) && m0.pakete.includes(paket))) return undefined;
+        if (paketKuendigung(m0, paket)) return undefined;
         const tag = paketTag();
         const bis = tag.slice(0, 7);
         const zum = folgemonatsanfang(tag).slice(0, 7);
-        if (!window.confirm(`Paket ${paketVon(paket).name} bei ${m.name} zum Monatsende kündigen?\n\nAktiv bis: ${bis}\nUnwirksam ab: ${zum} (0,00 €)\n\nDer laufende Monat wird noch berechnet; danach kann die Kündigung vor dem ${zum}-01 zurückgenommen werden.`)) return s;
-        const pg = m.preisgestaltung && typeof m.preisgestaltung === "object" && !Array.isArray(m.preisgestaltung) ? m.preisgestaltung : {};
-        const altK = pg.paketKuendigungen && typeof pg.paketKuendigungen === "object" && !Array.isArray(pg.paketKuendigungen) ? pg.paketKuendigungen : {};
-        melde(`Kündigung für Paket ${paketVon(paket).name} bei ${m.name} zum ${zum} vorgemerkt.`);
-        return bLog({ ...s, mandanten: s.mandanten.map((x) => (x.id === mid
-          ? { ...x, preisgestaltung: { ...pg, paketKuendigungen: { ...altK, [paket]: { bis, zum, von: "Betreiber", datum: tag } } } } : x)) },
-        `Kündigung für Paket ${paketVon(paket).name} bei ${m.name} zum ${zum} vorgemerkt`);
-      }),
+        return mitBestaetigung(
+          `Paket ${paketVon(paket).name} bei ${m0.name} zum Monatsende kündigen?\n\nAktiv bis: ${bis}\nUnwirksam ab: ${zum} (0,00 €)\n\nDer laufende Monat wird noch berechnet; danach kann die Kündigung vor dem ${zum}-01 zurückgenommen werden.`,
+          { titel: "Paket zum Monatsende kündigen?", jaText: "Kündigung vormerken", neinText: "Abbrechen", gefahr: true },
+          () => upd((s) => {
+            const m = s.mandanten.find((x) => x.id === mid);
+            if (!m || !(Array.isArray(m.pakete) && m.pakete.includes(paket))) return s;
+            if (paketKuendigung(m, paket)) return s;
+            const pg = m.preisgestaltung && typeof m.preisgestaltung === "object" && !Array.isArray(m.preisgestaltung) ? m.preisgestaltung : {};
+            const altK = pg.paketKuendigungen && typeof pg.paketKuendigungen === "object" && !Array.isArray(pg.paketKuendigungen) ? pg.paketKuendigungen : {};
+            melde(`Kündigung für Paket ${paketVon(paket).name} bei ${m.name} zum ${zum} vorgemerkt.`);
+            return bLog({ ...s, mandanten: s.mandanten.map((x) => (x.id === mid
+              ? { ...x, preisgestaltung: { ...pg, paketKuendigungen: { ...altK, [paket]: { bis, zum, von: "Betreiber", datum: tag } } } } : x)) },
+            `Kündigung für Paket ${paketVon(paket).name} bei ${m.name} zum ${zum} vorgemerkt`);
+          }),
+        );
+      },
       /* W32-SELBST-FREIGABE: Vorgemerkte Paketkündigung vor Wirksamwerden zurücknehmen, ohne das Paket
          abzuschalten oder Zustimmung/Vertragsgrundlage zu verlieren. */
       paketKuendigungZuruecknehmen: (mid, paket) => upd((s) => {
@@ -269,15 +300,23 @@ export function aktionenBetreiber(k) {
           ? { ...x, preisgestaltung: paketKuendigungEntfernen(x, paket) } : x)) },
         `Kündigung für Paket ${paketVon(paket).name} bei ${m.name} zurückgenommen`);
       }),
-      loescheMandant: (id) => upd((s) => {
-        const m = s.mandanten.find((x) => x.id === id);
+      loescheMandant: (id) => {
+        const m = db.mandanten.find((x) => x.id === id);
+        if (!m) return undefined;
         /* MODINERT-L4: Rechnungen bleiben (Aufbewahrungspflicht; der Server nimmt keine Löschung an). */
         const entfernen = (st) => bLog({ ...st, mandanten: st.mandanten.filter((x) => x.id !== id) }, `Mandant „${m.name}" gelöscht`);
         const rechnungen = "Seine Rechnungen bleiben im Rechnungsausgang erhalten.";
         if (!m.raum) {
-          if (window.prompt(`Löscht Mandant, Einheiten, Personal und Pläne unwiderruflich. ${rechnungen}\nZur Bestätigung den Namen eingeben:\n\n${m.name}`) !== m.name) {
-            melde("Löschung abgebrochen."); return s; }
-          melde(`${m.name} gelöscht.`); setDetail(null); return entfernen(s);
+          return mitEingabe(
+            `Löscht Mandant, Einheiten, Personal und Pläne unwiderruflich. ${rechnungen}\nZur Bestätigung den Namen eingeben:\n\n${m.name}`,
+            { titel: "Mandant endgültig löschen?", jaText: "Unwiderruflich löschen", neinText: "Abbrechen", gefahr: true, platzhalter: m.name },
+            (eingabe) => {
+              if (eingabe !== m.name) { melde("Löschung abgebrochen."); return; }
+              melde(`${m.name} gelöscht.`); setDetail(null); upd(entfernen);
+            },
+            undefined,
+            () => melde("Löschung abgebrochen."),
+          );
         }
         /* Der Datenraum auf dem Server geht mit — Bestand, Monatsscherben,
            Sicherungen, Zugangscodes und offene Sitzungen. Vorher verschwand
@@ -289,12 +328,15 @@ export function aktionenBetreiber(k) {
            damit dieselbe Löschung erneut ausgeführt werden kann — ein halb
            gelöschter Raum ist bis dahin für neue Zugänge gesperrt.
            W14: Erst die Vorschau des Servers, dann die Eingabe, die sie verlangt. */
-        if (loeschtGerade.has(m.raum)) { melde(`${m.name} wird bereits gelöscht.`); return s; }
+        if (loeschtGerade.has(m.raum)) { melde(`${m.name} wird bereits gelöscht.`); return undefined; }
         loeschtGerade.add(m.raum);
         let gesendet = false;
         SP.raumLoeschVorschau(m.raum)
           .then(async (v) => {
-            const eingabe = window.prompt(loeschFrage(v, m.name, rechnungen));
+            const eingabe = await eingabeDialog(loeschFrage(v, m.name, rechnungen), {
+              titel: "Datenraum endgültig löschen?", jaText: "Unwiderruflich löschen", neinText: "Abbrechen",
+              gefahr: true, platzhalter: v.bestaetigung,
+            });
             if (eingabe === null || eingabe.trim() !== v.bestaetigung) { melde("Löschung abgebrochen."); return; }
             gesendet = true;
             const r = await SP.raumLoeschen(m.raum, v.bestaetigung, v.stand);
@@ -303,8 +345,8 @@ export function aktionenBetreiber(k) {
           /* Vor dem Senden und bei einer Absage (4xx) ist nichts gelöscht. */
           .catch((e) => melde(!gesendet || e.offen || e.status < 500 ? e.message : `Löschung unvollständig – erneut ausführen. ${e.message}`))
           .finally(() => loeschtGerade.delete(m.raum));
-        return s;
-      }),
+        return undefined;
+      },
       rechnungStellen: (id) => {
         if (!SP.angemeldet()) {
           return upd((s) => {

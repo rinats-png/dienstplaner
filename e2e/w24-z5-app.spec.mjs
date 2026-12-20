@@ -6,6 +6,7 @@
    Aufruf:
      E2E_W15_SPEC=w24-z5-app.spec.mjs E2E_W15_BETREIBER=1 CENTRIC_VERTRAGSDATEN=true node e2e/w15-lauf.mjs */
 import { test, expect } from "@playwright/test";
+import { dialogBestaetigen } from "./dialog-helfer.mjs";
 import { readFileSync } from "node:fs";
 import { hotp, base32Dekodieren, schrittZu } from "../server/lib/zweifaktor.mjs";
 
@@ -259,9 +260,13 @@ test("1. Desktop 1280x800: Alle 4 Pakete Z5 regulär zubuchbar (ohne Pilot), Zus
   await expect(aufpreisWert(page)).toContainText(/Monatlicher Aufpreis\s*0\s*€/);
 
   // Zustimmung heute festhalten (Server setzt Datum = heute -> nicht vor Stichtag -> laufender Monat 0 €!).
-  page.once("dialog", (d) => d.accept());
   await warteSpeichern(page, async () => {
     await kInd.getByRole("button", { name: "Zustimmung festhalten" }).click();
+    await dialogBestaetigen(page, {
+      titel: "Zustimmung festhalten",
+      knopf: "Zustimmung festhalten",
+      text: ["Industrie, Technik und Anlagen", "59 €"],
+    });
   });
   await expect(aufpreisWert(page)).toContainText(/Monatlicher Aufpreis\s*0\s*€/);
   const mBasisSrv = await serverMandant(page, "m-z5-basis");

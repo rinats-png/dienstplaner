@@ -32,6 +32,7 @@
      npm run e2e:eigenserver -- e2e/w33-sicherheit-klinik-z5-ablauf.spec.mjs
    (Port automatisch frei über e2e/freie-ports.mjs, optional E2E_W33_APP_PORT). */
 import { test, expect } from "@playwright/test";
+import { dialogBestaetigen } from "./dialog-helfer.mjs";
 import { spawn } from "node:child_process";
 import { randomBytes } from "node:crypto";
 import { mkdtemp, readFile, rm } from "node:fs/promises";
@@ -746,7 +747,6 @@ for (const profil of PROFILE) {
       schritt("1. Betreiber-Anmeldung & bt-pakete");
       const btCtx = await neuerKontext(browser);
       const btPage = await btCtx.newPage();
-      btPage.on("dialog", (d) => d.accept().catch(() => {}));
       const btPruefeFehler = fehlerUeberwachen(btPage, `${profil.label} Betreiber`);
       await anmelden(btPage, "bt");
       await pruefeKeinUeberlauf(btPage, `${profil.label} Betreiber Start`);
@@ -764,7 +764,14 @@ for (const profil of PROFILE) {
       await expect(kSich.getByRole("switch", { name: "Paket Sicherheitsdienst" })).toBeEnabled();
       await warteSpeichern(btPage, () => kSich.getByRole("switch", { name: "Paket Sicherheitsdienst" }).click());
       await expect(kSich).toContainText("Zustimmung erforderlich – nicht berechnet.");
-      await warteSpeichern(btPage, () => kSich.getByRole("button", { name: "Zustimmung festhalten" }).click());
+      await warteSpeichern(btPage, async () => {
+        await kSich.getByRole("button", { name: "Zustimmung festhalten" }).click();
+        await dialogBestaetigen(btPage, {
+          titel: "Zustimmung festhalten",
+          knopf: "Zustimmung festhalten",
+          text: ["Sicherheitsdienst", "79 €"],
+        });
+      });
 
       await neuLaden(btPage);
       const mSNachBuchung = await mandantLesen(btPage, "m-sicherheit");
@@ -800,11 +807,25 @@ for (const profil of PROFILE) {
       await expect(kPfl).toContainText("+39");
       await warteSpeichern(btPage, () => kKlin.getByRole("switch", { name: "Paket Klinik" }).click());
       await expect(kKlin).toContainText("Zustimmung erforderlich – nicht berechnet.");
-      await warteSpeichern(btPage, () => kKlin.getByRole("button", { name: "Zustimmung festhalten" }).click());
+      await warteSpeichern(btPage, async () => {
+        await kKlin.getByRole("button", { name: "Zustimmung festhalten" }).click();
+        await dialogBestaetigen(btPage, {
+          titel: "Zustimmung festhalten",
+          knopf: "Zustimmung festhalten",
+          text: ["Klinik", "129 €"],
+        });
+      });
 
       await warteSpeichern(btPage, () => kPfl.getByRole("switch", { name: "Paket Pflege und Rettungsdienst" }).click());
       await expect(kPfl).toContainText("Zustimmung erforderlich – nicht berechnet.");
-      await warteSpeichern(btPage, () => kPfl.getByRole("button", { name: "Zustimmung festhalten" }).click());
+      await warteSpeichern(btPage, async () => {
+        await kPfl.getByRole("button", { name: "Zustimmung festhalten" }).click();
+        await dialogBestaetigen(btPage, {
+          titel: "Zustimmung festhalten",
+          knopf: "Zustimmung festhalten",
+          text: ["Pflege und Rettungsdienst", "39 €"],
+        });
+      });
 
       // Monatlicher Aufpreis in bt-pakete nach Freiplatzabzug: frische Zustimmung zählt ab Folgemonat → 0 €.
       const aufpreisKarte = btPage.locator(".karte").filter({ hasText: "Monatlicher Aufpreis" }).first();
