@@ -124,3 +124,7 @@ Regeln tragen jetzt Kennung, Quelle, Fundstelle, Prüfstatus und Gültigkeit (`s
 | „Arbeitszeiterfassung als Verkaufsargument fehlt“ | Funktion vorhanden (Einstempeln mit Start, Ende, Ort); fehlt nur im Marketing |
 | Deep-Research: „Qualifikationen, Abwesenheiten, Tausch, Export, Audit bauen“ | alles vorhanden (siehe A–C) |
 | Deep-Research: „ISO 27001, HL7/FHIR, AKI-Module“ | nicht übernehmen (siehe frühere Bewertung) |
+
+## H. Nachtrag 2026-12-20 (Stand `33719f45a`, lokal / nicht deployed)
+
+Die historischen Abschnitte oben bleiben unverändert. Aktuelle Produktivbasis auf `srv-prod-01` ist Deploy #28 (`354a2f675`, Preisversion `2026-12-11`). Im lokalen Integrationsstand **`33719f45a`** ist die neue Preisversion **`2026-12-19`** umgesetzt (`Basis 79 €` / `Business 199 €` / `Enterprise 379 €`, `10 %` Jahresvorauszahlung, `20 %` Pilot, `standortStaffel: []`, `2` Inklusivpakete bei Enterprise, `11/11` §-8-Pflichtreferenzen grün in `pruefungen/w72-preisparitaet-2026-12-19.test.js`). Die kostenpflichtige Online-Buchung und Selbstregistrierung bleiben weiterhin deaktiviert (`buchungAktiv: false`, `SELBSTBUCHUNG_FREIGEGEBEN=false`, `FREIGEGEBENER_STAND=null`).
