@@ -15,6 +15,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 /** Verbindliche Viewport-Grenzen passend zur Matrix 600×960 … 1200×1800 (Hoch-/Querformat). */
 export const TABLET_GRENZEN = Object.freeze({
   telefonMax: 599,
+  querTelefonHoeheMax: 500,
   tabletKompaktMin: 600,
   tabletKompaktMax: 833,
   tabletMin: 834,
@@ -88,8 +89,12 @@ export function bestimmeGeraeteklasse(eingabe) {
     : breite;
   const orientierung = containerBreite > hoehe ? "querformat" : "hochformat";
 
+  const istQuerTelefon = orientierung === "querformat"
+    && hoehe <= TABLET_GRENZEN.querTelefonHoeheMax
+    && containerBreite <= TABLET_GRENZEN.tabletMax;
+
   let klasse = "desktop";
-  if (containerBreite <= TABLET_GRENZEN.telefonMax) klasse = "telefon";
+  if (containerBreite <= TABLET_GRENZEN.telefonMax || istQuerTelefon) klasse = "telefon";
   else if (containerBreite <= TABLET_GRENZEN.tabletKompaktMax) klasse = "tablet-kompakt";
   else if (containerBreite <= TABLET_GRENZEN.tabletMax) klasse = "tablet";
 
@@ -104,22 +109,26 @@ export function bestimmeGeraeteklasse(eingabe) {
   const screenBreite = Number.isFinite(eingabe.screenBreite) && eingabe.screenBreite > 0
     ? eingabe.screenBreite
     : breite;
-  const splitScreen = screenBreite >= TABLET_GRENZEN.tabletMin
+  const splitScreen = klasse !== "telefon"
+    && screenBreite >= TABLET_GRENZEN.tabletMin
     && containerBreite < screenBreite * TABLET_GRENZEN.splitAnteilSchwelle
     && containerBreite >= 320;
 
-  const istTablet =
+  const istTablet = klasse !== "telefon" && (
     klasse === "tablet-kompakt"
     || klasse === "tablet"
-    || (containerBreite <= TABLET_GRENZEN.querTabletBreiteMax && (eingabe.coarse || eingabe.anyCoarse || splitScreen));
+    || (containerBreite <= TABLET_GRENZEN.querTabletBreiteMax && (eingabe.coarse || eingabe.anyCoarse || splitScreen))
+  );
 
   /**
    * Layout-Modus für die gemeinsame Shell:
    * - "rail": schwebende vertikale Glas-Seitenleiste im Querformat mit ausreichend Breite
    * - "kompakt": schmale/einblendbare Navigation im Hochformat, Split-Screen oder Telefon
    */
-  const layoutModus = (orientierung === "querformat" && containerBreite >= 840 && !splitScreen)
-    || (containerBreite >= TABLET_GRENZEN.desktopMin)
+  const layoutModus = klasse !== "telefon" && (
+    (orientierung === "querformat" && containerBreite >= 840 && !splitScreen)
+    || containerBreite >= TABLET_GRENZEN.desktopMin
+  )
     ? "rail"
     : "kompakt";
 
