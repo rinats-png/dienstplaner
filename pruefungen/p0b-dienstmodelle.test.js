@@ -6,6 +6,8 @@
    ========================================================================== */
 import { describe, it, expect } from "vitest";
 import { createHash } from "node:crypto";
+import { createElement as h } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
 import {
   DIENSTMODELL_BIBLIOTHEK,
   bestandAlsModell,
@@ -23,6 +25,7 @@ import {
   vergleicheKandidaten,
 } from "../server/lib/engine/dienstmodell-bewertung.mjs";
 import { dienstmodellBehandeln } from "../server/funktionen/dienstmodell.mjs";
+import { Modellvergleich, modellAusServerEintrag } from "../src/ansichten/automatisierung/Modellvergleich.jsx";
 
 const sha = (x) => createHash("sha256").update(JSON.stringify(x)).digest("hex");
 
@@ -102,10 +105,44 @@ describe("P0-B Dienstmodellbibliothek (SSOT)", () => {
     expect(modellById("bereitschaft-rufbereitschaft").rufbereitschaft).toBe(true);
   });
 
-  it("modellAufBetriebAbbilden ordnet Vorlagen sauber zu", () => {
-    const res = modellAufBetriebAbbilden(modellById("fuenf-schicht"), testBMandant().dienstarten);
+  it("modellAufBetriebAbbilden ordnet Vorlagen sauber zu und trennt Bibliotheks-Fallback von echten Betriebsdienstarten", () => {
+    const m = testBMandant();
+    const res = modellAufBetriebAbbilden(modellById("fuenf-schicht"), m.dienstarten);
     expect(res.vollstaendig).toBe(true);
+    expect(res.aufBetriebAbbildbar).toBe(true);
+    expect(res.betriebsFehlend).toEqual([]);
     expect(res.mapping.F9).toBe("F9");
+
+    const unabbildbar = modellAufBetriebAbbilden(modellById("geteilter-dienst-flex"), m.dienstarten);
+    expect(unabbildbar.aufBetriebAbbildbar).toBe(false);
+    expect(unabbildbar.betriebsFehlend.length).toBeGreaterThan(0);
+  });
+
+  it("Modellvergleich deaktiviert Übernahmeweg bei nicht-abbildbaren Modellen mit Hinweis und erhält abbildbare Modelle", () => {
+    const m = testBMandant();
+    const sAbb = simuliereDienstmodell(m, modellById("fuenf-schicht"), { stichtag: "2026-12-21", horizont: "monat" });
+    const sUnabb = simuliereDienstmodell(m, modellById("geteilter-dienst-flex"), { stichtag: "2026-12-21", horizont: "monat" });
+    const rangfolge = vergleicheKandidaten([sUnabb, sAbb]);
+    const eUnabb = rangfolge.find((x) => x.modellId === "geteilter-dienst-flex");
+    const eAbb = rangfolge.find((x) => x.modellId === "fuenf-schicht");
+
+    expect(modellAusServerEintrag(eUnabb, m).abbildbar).toBe(false);
+    expect(modellAusServerEintrag(eUnabb, m).betriebsFehlend.length).toBeGreaterThan(0);
+    expect(modellAusServerEintrag(eAbb, m).abbildbar).toBe(true);
+    expect(modellAusServerEintrag(eAbb, m).betriebsFehlend).toEqual([]);
+
+    const sitz = {
+      mandant: m,
+      rolle: "leitung",
+      zugangRolle: "leitung",
+      person: { id: "p-leit", rolle: "leitung" },
+    };
+    const html = renderToStaticMarkup(h(Modellvergleich, { sitz, initialRangfolge: [eUnabb, eAbb] }));
+    expect(html).toContain("Übernahme derzeit nicht direkt möglich");
+    const knoepfe = [...html.matchAll(/<button\b([^>]*)>Auswirkung prüfen<\/button>/g)].map((x) => x[1]);
+    expect(knoepfe).toHaveLength(2);
+    expect(knoepfe[0]).toMatch(/\bdisabled=""/);
+    expect(knoepfe[1]).not.toMatch(/\bdisabled=/);
   });
 });
 

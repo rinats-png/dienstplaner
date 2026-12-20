@@ -69,7 +69,7 @@ export default defineConfig({
   projects: [
     ...VIEWPORTS.map((v) => ({
       name: v.id,
-      testIgnore: [ZONEN_SPEC, WEBSITE_SPEC, VISUELL_SPEC, EIGENSERVER_SPECS, HL07_SPEC, /s24-23-a11y-tastatur-fokus\.spec\.mjs$/],
+      testIgnore: [ZONEN_SPEC, WEBSITE_SPEC, VISUELL_SPEC, EIGENSERVER_SPECS, HL07_SPEC, /s24-23-a11y-tastatur-fokus\.spec\.mjs$/, /s24-22-p0ab-ui-e2e\.spec\.mjs$/],
       use: { browserName: "chromium", viewport: { width: v.w, height: v.h }, hasTouch: v.w < 1000 },
     })),
     ...ZONEN_PROJEKTE.map((z) => ({
