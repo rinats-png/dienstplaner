@@ -471,7 +471,7 @@ export function rechenpoolErzeugen(einst = {}) {
     /**
      * Auftrag einreihen. Rechte prüft der Aufrufer vorher. Der Bestand wird sofort kopiert (spätere Änderungen wirken nicht).
      * @param {{ art: string, besitz: { raum: string, mandantId: string, wer: string }, bestand: any, ym: string, heute: string, optionen?: Record<string, any>,
-     *   wirkung?: any }} e  wirkung: W71, Planwirkung als Daten (planwirkungForm); fehlt sie: AUS
+     *   wirkung?: any, prioritaet?: string }} e  wirkung: W71, Planwirkung als Daten (planwirkungForm); fehlt sie: AUS
      * @returns {{ ok: true, auftragId: string, basis: string, wiederverwendet: null | "laufend" | "fertig" } | { ok: false, code: string, grund?: string }}
      */
     einreihen(e) {

@@ -152,7 +152,12 @@ export function systemAkteurFuer(raum, mandantId, freigabeRef) {
   });
 }
 
-/** Führt einen Zustandsübergang fail-closed über ERLAUBTE_UEBERGAENGE aus. */
+/**
+ * Führt einen Zustandsübergang fail-closed über ERLAUBTE_UEBERGAENGE aus.
+ * @param {any} kette
+ * @param {string} ziel
+ * @param {{ jetzt?: Date | string | number, grund?: string | null, durch?: string, extra?: Record<string, any> }} [opt]
+ */
 export function zustandWechseln(kette, ziel, { jetzt, grund = null, durch = SYSTEM_AKTEUR_VON, extra = {} } = {}) {
   if (!kette || !Object.prototype.hasOwnProperty.call(ERLAUBTE_UEBERGAENGE, kette.status)) {
     throw new Error(`Unbekannter Ausgangszustand: ${kette && kette.status}`);
@@ -225,6 +230,8 @@ export function waehleRundenGroesse(kette, konfig) {
 /**
  * Erkennt alle aktuellen Unterbesetzungen im Plan (§ 6.1).
  * Ignoriert vergangene Tage, abgeschlossene Monate und unbestätigte/offene Krankmeldungen (RB-2/RB-5 fail-closed).
+ * @param {any} m
+ * @param {{ heute?: string, tage?: number, ausloeser?: string }} [opt]
  */
 export function erkenneUnterbesetzungen(m, { heute, tage = 14, ausloeser = "planaenderung" } = {}) {
   if (!istObj(m) || !heute) return [];
@@ -260,6 +267,10 @@ export function erkenneUnterbesetzungen(m, { heute, tage = 14, ausloeser = "plan
  * - Kein offener Krankmeldungsfall (offenePersonenAm, RB-5).
  * - Keine Abwertung wegen Krankheit, Abwesenheitsart oder früherer Ablehnungen!
  * - Deterministischer Tie-Break: FIFO (längste Zeit ohne Anfrage) -> personId aufsteigend.
+ * @param {any} m
+ * @param {string} datum
+ * @param {string} dienstId
+ * @param {{ heute?: string, ausfallPersonId?: any, geblocktePersonen?: Set<any>, letzteAnfrageJePerson?: Map<any, any>, vorgabenBudget?: any }} [opt]
  */
 export function berechneKandidatenRangliste(m, datum, dienstId, {
   heute,
@@ -388,7 +399,12 @@ export function ketteAnlegen({ id, raum, mandantId, datum, dienstId, einheitId =
   };
 }
 
-/** Wendet einen autorisierten Steuerbefehl (Planung/Leitung) rein auf die Kette an (§ 6.8). */
+/**
+ * Wendet einen autorisierten Steuerbefehl (Planung/Leitung) rein auf die Kette an (§ 6.8).
+ * @param {any} kette
+ * @param {string} aktion
+ * @param {{ durch?: any, jetzt?: Date | string | number, konfig?: any }} [opt]
+ */
 export function ketteSteuern(kette, aktion, { durch, jetzt, konfig } = {}) {
   if (!STEUER_AKTIONEN.includes(aktion)) {
     throw new Error(`Unbekannte Steueraktion: ${aktion}`);

@@ -252,3 +252,59 @@ describe("P0-A TEST C — Unlösbar / lokal blockiert: ehrlicher Teilplan + Defi
     expect(r.status).toBe("nicht_planungsreif");
   });
 });
+
+describe("P0-A HTTP-Sonde — /api/planer-auto-status und /api/planer-auto-ausloesen", () => {
+  it("weist unbefugte Rollen ab (403) und erlaubt Planung/Leitung Statusabruf & Anstoßen", async () => {
+    const { mkdtemp, rm } = await import("node:fs/promises");
+    const { tmpdir } = await import("node:os");
+    const path = await import("node:path");
+    const wurzel = await mkdtemp(path.join(tmpdir(), "centric-p0a-http-"));
+    const vorherDaten = process.env.CENTRIC_DATEN;
+    const vorherAblage = process.env.CENTRIC_ABLAGE;
+    const vorherPfeffer = process.env.CENTRIC_PFEFFER;
+    try {
+      process.env.CENTRIC_DATEN = wurzel;
+      process.env.CENTRIC_ABLAGE = "dateien";
+      process.env.CENTRIC_PFEFFER = "pfeffer-nur-zum-pruefen-0123456789";
+      const schutz = await import("../server/lib/schutz.mjs");
+      for (const art of Object.keys(schutz.GRENZEN)) schutz.GRENZEN[art] = { ...schutz.GRENZEN[art], versuche: 100000 };
+      const { getStore } = await import("../server/lib/ablage.mjs");
+      const { default: datenHandler } = await import("../server/funktionen/daten.mjs");
+      const { sitzungAnlegen } = await import("../server/lib/sitzungen.mjs");
+      const store = getStore({ name: "centric", consistency: "strong" });
+      await bestandSchreiben(store, "p0a-http-raum", { version: 9, mandanten: [basisBetrieb({ modus: "automatisch" })] }, { durch: "Pruefung" });
+
+      const maSitzung = await sitzungAnlegen({ bestand: "p0a-http-raum", name: "MA", rolle: "mitarbeiter", person: "p1", betrieb: 0, mandantId: "b1" }, 3600 * 1000);
+      const plSitzung = await sitzungAnlegen({ bestand: "p0a-http-raum", name: "PL", rolle: "planer", person: "p1", betrieb: 0, mandantId: "b1" }, 3600 * 1000);
+
+      const maHdr = { host: "localhost:3000", origin: "http://localhost:3000", authorization: `Bearer ${maSitzung.token}` };
+      const plHdr = { host: "localhost:3000", origin: "http://localhost:3000", authorization: `Bearer ${plSitzung.token}` };
+
+      const rMaStatus = await datenHandler(new Request("http://localhost:3000/api/planer-auto-status?ym=2027-02", { method: "GET", headers: maHdr }), {});
+      expect(rMaStatus.status).toBe(403);
+      const rMaAusloesen = await datenHandler(new Request("http://localhost:3000/api/planer-auto-ausloesen", {
+        method: "POST", headers: { ...maHdr, "content-type": "application/json" }, body: JSON.stringify({ ym: "2027-02" }),
+      }), {});
+      expect(rMaAusloesen.status).toBe(403);
+
+      const rPlStatus = await datenHandler(new Request("http://localhost:3000/api/planer-auto-status?ym=2027-02", { method: "GET", headers: plHdr }), {});
+      expect(rPlStatus.status).toBe(200);
+      const statusJson = await rPlStatus.json();
+      expect(statusJson.ok).toBe(true);
+      expect(statusJson.ym).toBe("2027-02");
+
+      const rPlAusloesen = await datenHandler(new Request("http://localhost:3000/api/planer-auto-ausloesen", {
+        method: "POST", headers: { ...plHdr, "content-type": "application/json" }, body: JSON.stringify({ ym: "2027-02" }),
+      }), {});
+      expect(rPlAusloesen.status).toBe(202);
+      const ausloesenJson = await rPlAusloesen.json();
+      expect(ausloesenJson.ok).toBe(true);
+      expect(ausloesenJson.zustand).toBe("wartet_debounce");
+    } finally {
+      if (vorherDaten === undefined) delete process.env.CENTRIC_DATEN; else process.env.CENTRIC_DATEN = vorherDaten;
+      if (vorherAblage === undefined) delete process.env.CENTRIC_ABLAGE; else process.env.CENTRIC_ABLAGE = vorherAblage;
+      if (vorherPfeffer === undefined) delete process.env.CENTRIC_PFEFFER; else process.env.CENTRIC_PFEFFER = vorherPfeffer;
+      await rm(wurzel, { recursive: true, force: true });
+    }
+  });
+});

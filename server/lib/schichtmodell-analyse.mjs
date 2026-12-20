@@ -158,7 +158,7 @@ function branchenmodulAnalyse(m, stichtag, tage, allSlots, personen) {
   };
 }
 
-/** @returns {{ verdeckt: boolean, machbarkeit?: any, robustheit?: any }} */
+/** @returns {{ verdeckt: boolean, branchenmodule?: any, machbarkeit?: any, robustheit?: any }} */
 function personalEbenen(m, stichtag, tage) {
   const einheiten = new Set(liste(m.einheiten).filter((e) => e && !e.pool).map((e) => e.id));
   const personen = liste(m.personen).filter((p) => p && p.imSchichtdienst !== false && imDienst(p, stichtag))

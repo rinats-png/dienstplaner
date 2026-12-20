@@ -1064,7 +1064,7 @@ planerAutoSchedulerStarten(getStore({ name: "centric", consistency: "strong" }))
 {
   let ausfallLaeuft = false;
   const ausfallTakt = async () => {
-    if (ausfallLaeuft || AUSFALLKETTE_AN !== true) return;
+    if (ausfallLaeuft || /** @type {boolean} */ (AUSFALLKETTE_AN) !== true) return;
     ausfallLaeuft = true;
     try { await ausfallNachfassen(getStore({ name: "centric", consistency: "strong" }), { bis: Date.now() + 25_000 }); }
     catch (e) { console.error("Ausfallkette-Takt fehlgeschlagen:", e && e.message ? e.message : e); }

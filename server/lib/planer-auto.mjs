@@ -447,6 +447,8 @@ async function aufgabeAusfuehren(store, state, key, aufgabe, { jetzt, direkt = f
 /**
  * Ein Durchgang des autonomen Schedulers: arbeitet alle fälligen Aufgaben ab.
  * Kein offener Browser oder Benutzersitzung erforderlich.
+ * @param {any} store
+ * @param {{ jetzt?: Date, direkt?: boolean, maxAufgaben?: number, teilplan?: boolean, alternativen?: boolean, aufwand?: number }} [opt]
  */
 export async function planerAutoLauf(store, { jetzt = new Date(), direkt = false, maxAufgaben = 5, teilplan = true, alternativen = true, aufwand } = {}) {
   const jetztMs = jetzt.getTime();

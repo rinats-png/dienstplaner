@@ -14,6 +14,11 @@ const istObjekt = (x) => !!x && typeof x === "object" && !Array.isArray(x);
  * bewertet Pflegequalifikationen (`pflegeNiveaus`), Maschinenqualifikationen (`kompetenzen`),
  * Posten (`postenPlan`/`objekte`) und Funktionsbereiche (`funktionsPlan`/`funktionsbereiche`).
  * Liefert `{ punkte: number, gruende: string[] }` ohne bestehende Sperrregeln zu verändern.
+ * @param {any} m
+ * @param {any} p
+ * @param {string} d
+ * @param {any} da
+ * @param {{ qualGueltig?: (m: any, p: any, qid: any, tag: string) => boolean, heute?: string, module?: readonly any[] }} [opt]
  */
 export function modulQualScore(m, p, d, da, { qualGueltig, heute, module = BRANCHENMODULE } = {}) {
   let punkte = 0;

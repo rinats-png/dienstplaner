@@ -152,6 +152,7 @@ async function warteSetzen(store, kette, faelligAtIso, grund) {
 /**
  * Erzeugt die nächste Anfragerunde einer Kette (sequenziell oder explizit freigegebenes notfall_parallel),
  * schreibt system-markierte Angebote + neutrale Mitteilungen unter `unterRaumsperre` mit `erwarteterStand`.
+ * @param {{ store: any, raum: string, mandantId: string, kette: any, mit: any, m: any, konfig: any, jetzt: Date, opt?: Record<string, any> }} args
  */
 async function rundeAusfuehren({ store, raum, mandantId, kette, mit, m, konfig, jetzt, opt = {} }) {
   const heute = betriebstag(jetzt);
@@ -272,6 +273,7 @@ async function rundeAusfuehren({ store, raum, mandantId, kette, mit, m, konfig, 
 /**
  * Startet eine neue Ausfallkette (oder aktualisiert eine bestehende nicht-terminale für dieselbe Lücke).
  * striktes Opt-in: Ohne `masterAn === true` und Betriebs-Opt-in mit `freigabeRef` passiert nichts (null).
+ * @param {{ store: any, raum: string, mandantId: string, datum: string, dienstId: string, einheitId?: string, ausloeser: string, ausfallPersonId?: any, jetzt?: Date, opt?: Record<string, any> }} args
  */
 export async function ketteStartenOderAktualisieren({
   store, raum, mandantId, datum, dienstId, einheitId = "ALLE", ausloeser, ausfallPersonId = null,
@@ -336,6 +338,8 @@ export async function ketteStartenOderAktualisieren({
  * Leitet eine offene Kette nach Ablehnung, Fristablauf, Zustellfehler oder hartem Konflikt weiter.
  * Schließt offene Angebote der aktuellen Runde (falls alle abgelaufen/überholt) und prüft zuerst,
  * ob die Lücke inzwischen extern geschlossen bzw. die Abwesenheit zurückgenommen wurde (Test L).
+ * @param {{ store: any, raum: string, mandantId: string, ketteId: string, grund: string, anfrageId?: string | null, jetzt?: Date, opt?: Record<string, any> }} args
+ * @returns {Promise<{ kette: any, uebersprungen?: boolean, wartetAufRest?: boolean, pushNachrichten?: any[] }>}
  */
 export async function ketteWeiterleiten({ store, raum, mandantId, ketteId, grund, anfrageId = null, jetzt = new Date(), opt = {} }) {
   const masterAn = opt.an === undefined ? AUSFALLKETTE_AN : opt.an;
@@ -388,6 +392,7 @@ export async function ketteWeiterleiten({ store, raum, mandantId, ketteId, grund
  * Atomare Annahme eines System-Angebots innerhalb einer Ausfallkette (Tests F, H, K!).
  * Unter `unterRaumsperre` + `erwarteterStand`: Live-Nachprüfung (Regeln, Ruhezeit, Nicht-Domino, Lücke offen).
  * Bei `notfall_parallel`: First-Commit-Wins — genau eine Zusage besetzt, alle anderen verfallen atomar!
+ * @param {{ store: any, sitzung: any, ketteId: string, anfrageId: string, jetzt?: Date, opt?: Record<string, any> }} args
  */
 export async function angebotZusagenInKette({ store, sitzung, ketteId, anfrageId, jetzt = new Date(), opt = {} }) {
   const masterAn = opt.an === undefined ? AUSFALLKETTE_AN : opt.an;
@@ -507,6 +512,7 @@ export async function angebotZusagenInKette({ store, sitzung, ketteId, anfrageId
 /**
  * Ablehnung eines System-Angebots: speichert Ablehnung UND schreibt persistenten Sofort-Weiterleitungsauftrag
  * (`ausfallwarte:*`), sodass auch ein Crash unmittelbar danach keine Kette hängen lässt (Test J!).
+ * @param {{ store: any, sitzung: any, ketteId: string, anfrageId: string, jetzt?: Date, opt?: Record<string, any> }} args
  */
 export async function angebotAbsagenInKette({ store, sitzung, ketteId, anfrageId, jetzt = new Date(), opt = {} }) {
   const raum = String(sitzung.bestand);

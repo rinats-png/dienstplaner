@@ -1,7 +1,7 @@
 /* Crystal 1.5 — AusfallketteLeitstand (P0-C § 6.1–6.8)
    Eingebunden in heute -> lage für plan.edit.unit / req.approve.unit.
    Verdichtet 13 Server-Zustände in 4 deutsche Hauptphasen + eingeklappte <details>-Historie. */
-import { useState } from "react";
+import { useEffect, useState, useCallback } from "react";
 import { CrystalKarte, CrystalHinweisKompakt } from "../../crystal15/CrystalFormen.jsx";
 import { Btn, Pill } from "../../ui/bausteine.jsx";
 import { darf } from "../../lib/berechtigung.js";
@@ -15,6 +15,20 @@ const PHASEN = [
 ];
 
 const ZUSTAND_ZU_PHASE = {
+  ERKANNT: "geprueft",
+  KANDIDATEN_GEPRUEFT: "geprueft",
+  PAUSIERT: "geprueft",
+  ANFRAGE_AUSSTEHEND: "angefragt",
+  WARTET_ANTWORT: "angefragt",
+  WEITERLEITUNG: "angefragt",
+  ZUSAGE_NACHPRUEFUNG: "angefragt",
+  ESKALIERT: "eskaliert",
+  KONFLIKT_MANUELL: "eskaliert",
+  BESETZT: "abgeschlossen",
+  UEBERNOMMEN: "abgeschlossen",
+  GELOEST_EXTERN: "abgeschlossen",
+  ABGEBROCHEN: "abgeschlossen",
+  // Abwärtskompatibel für ältere Demo-/Mock-Einträge
   erkannt: "geprueft",
   regelpruefung: "geprueft",
   wartet_freigabe: "geprueft",
@@ -44,9 +58,50 @@ export function AusfallketteLeitstand({ sitz, akt }) {
   const m = sitz && sitz.mandant;
   const darfSteuern = darf(sitz, "plan.edit.unit") || darf(sitz, "req.approve.unit");
   const [hinweis, setHinweis] = useState("");
+  const [serverKetten, setServerKetten] = useState(null);
+
+  const ladeStatus = useCallback(async () => {
+    if (!m || !darfSteuern || typeof fetch !== "function") return;
+    try {
+      const r = await fetch("/api/ausfallkette-status", { method: "GET", credentials: "same-origin" });
+      if (!r.ok) return;
+      const d = await r.json();
+      if (d && d.ok === true && Array.isArray(d.ketten)) setServerKetten(d.ketten);
+    } catch { /* dunkel / offline */ }
+  }, [m, darfSteuern]);
+
+  useEffect(() => { ladeStatus(); }, [ladeStatus]);
+
   if (!m || !darfSteuern) return null;
 
-  const ketten = Array.isArray(m.nachbesetzungsketten) ? m.nachbesetzungsketten : [];
+  const steuern = async (ketteId, aktion, meldungOk) => {
+    if (akt && typeof akt.ketteAktion === "function") {
+      akt.ketteAktion(ketteId, aktion);
+      setHinweis(meldungOk);
+      return;
+    }
+    try {
+      const r = await fetch("/api/ausfallkette-steuern", {
+        method: "POST",
+        credentials: "same-origin",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ ketteId, aktion }),
+      });
+      const d = await r.json().catch(() => ({}));
+      if (r.ok && d.ok !== false) {
+        setHinweis(meldungOk);
+        await ladeStatus();
+      } else {
+        setHinweis(d.fehler || d.code || "Steueraktion konnte nicht ausgeführt werden.");
+      }
+    } catch {
+      setHinweis("Server derzeit nicht erreichbar.");
+    }
+  };
+
+  const ketten = serverKetten !== null
+    ? serverKetten
+    : (Array.isArray(m.nachbesetzungsketten) ? m.nachbesetzungsketten : []);
   const offeneAusschreibungen = (m.ausschreibungen || []).filter((a) => a && a.status === "offen").length;
 
   return (
@@ -71,15 +126,16 @@ export function AusfallketteLeitstand({ sitz, akt }) {
       ) : (
         <div style={{ display: "grid", gap: 12 }}>
           {ketten.slice(0, 6).map((k) => {
-            const phase = ZUSTAND_ZU_PHASE[k.zustand] || "geprueft";
+            const zustandWert = k.status || k.zustand;
+            const phase = ZUSTAND_ZU_PHASE[zustandWert] || "geprueft";
             const eskaliert = phase === "eskaliert";
             const verlauf = Array.isArray(k.verlauf) ? k.verlauf : [];
             return (
               <div key={k.id} className="p0-einlass" style={{ display: "grid", gap: 10 }}>
                 <div className="p0-kopf">
                   <div className="p0-zeile-text">
-                    <b>{k.datum || "Schicht"} · {k.dienstName || k.dienstId || "Dienst"}</b>
-                    <small>{k.statusText || "Automatische Prüfung läuft"}{k.frist ? ` · Frist ${k.frist}` : ""}</small>
+                    <b>{k.datum || k.tag || "Schicht"} · {k.dienstName || k.dienstId || "Dienst"}</b>
+                    <small>{k.statusText || zustandWert || "Automatische Prüfung läuft"}{k.frist || k.fristBis ? ` · Frist ${k.frist || k.fristBis}` : ""}</small>
                   </div>
                   <Pill tone={eskaliert ? "danger" : phase === "abgeschlossen" ? "ok" : "accent"} size="sm">
                     {eskaliert ? "▲ Eskaliert" : phase === "abgeschlossen" ? "✓ Besetzt" : "◆ Läuft"}
@@ -95,18 +151,13 @@ export function AusfallketteLeitstand({ sitz, akt }) {
                 </div>
 
                 <div className="p0-aktionen">
-                  <Btn size="sm" kind="quiet" onClick={() => {
-                    if (akt && akt.ketteAktion) akt.ketteAktion(k.id, "pause");
-                    setHinweis("Pause-Anfrage vorgemerkt.");
-                  }}>Pause</Btn>
-                  <Btn size="sm" kind="primary" onClick={() => {
-                    if (akt && akt.ketteAktion) akt.ketteAktion(k.id, "uebernehmen");
-                    setHinweis("Manuelle Übernahme vorgemerkt.");
-                  }}>Übernehmen</Btn>
-                  <Btn size="sm" kind="danger" onClick={() => {
-                    if (akt && akt.ketteAktion) akt.ketteAktion(k.id, "abbruch");
-                    setHinweis("Abbruch vorgemerkt.");
-                  }}>Abbruch</Btn>
+                  {zustandWert === "PAUSIERT" ? (
+                    <Btn size="sm" kind="quiet" onClick={() => steuern(k.id, "fortsetzen", "Kette fortgesetzt.")}>Fortsetzen</Btn>
+                  ) : (
+                    <Btn size="sm" kind="quiet" onClick={() => steuern(k.id, "pause", "Kette pausiert.")}>Pause</Btn>
+                  )}
+                  <Btn size="sm" kind="primary" onClick={() => steuern(k.id, "uebernehmen", "Manuelle Übernahme erfasst.")}>Übernehmen</Btn>
+                  <Btn size="sm" kind="danger" onClick={() => steuern(k.id, "abbrechen", "Kette abgebrochen.")}>Abbruch</Btn>
                 </div>
 
                 {verlauf.length > 0 && (

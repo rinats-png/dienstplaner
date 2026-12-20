@@ -1,6 +1,6 @@
 /* Crystal 1.5 — PlanungsreifeKarte (P0-A § 4.1, § 4.7)
    Eingebunden in heute -> start und planung -> plan; kein neuer Navigationspunkt. */
-import { useMemo } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { CrystalKarte, CrystalHinweisKompakt } from "../../crystal15/CrystalFormen.jsx";
 import { Btn, Pill } from "../../ui/bausteine.jsx";
 import { darf } from "../../lib/berechtigung.js";
@@ -29,6 +29,33 @@ export function PlanungsreifeKarte({ sitz, ym, gehZu, nurBeiLuecken = false }) {
   const m = sitz && sitz.mandant;
   const darfSehen = darf(sitz, "plan.view.unit") || darf(sitz, "org.edit");
   const monat = ym || heuteTag().slice(0, 7);
+  const [autoStatus, setAutoStatus] = useState(null);
+  const [autoMeldung, setAutoMeldung] = useState("");
+
+  useEffect(() => {
+    if (!m || !darfSehen || typeof fetch !== "function") return;
+    let aktiv = true;
+    fetch(`/api/planer-auto-status?ym=${encodeURIComponent(monat)}`, { method: "GET", credentials: "same-origin" })
+      .then((r) => (r.ok ? r.json() : null))
+      .then((d) => { if (aktiv && d && d.ok === true) setAutoStatus(d); })
+      .catch(() => {});
+    return () => { aktiv = false; };
+  }, [m, monat, darfSehen]);
+
+  const ausloesen = async () => {
+    try {
+      const r = await fetch("/api/planer-auto-ausloesen", {
+        method: "POST",
+        credentials: "same-origin",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ ym: monat }),
+      });
+      const d = await r.json().catch(() => ({}));
+      setAutoMeldung(r.ok ? `Auto-Lauf vorgemerkt (${d.zustand || "wartet_debounce"}).` : (d.fehler || d.code || "Auslösung nicht möglich."));
+    } catch {
+      setAutoMeldung("Server derzeit nicht erreichbar.");
+    }
+  };
 
   const erg = useMemo(() => {
     if (!m || !darfSehen) return null;
@@ -41,7 +68,9 @@ export function PlanungsreifeKarte({ sitz, ym, gehZu, nurBeiLuecken = false }) {
   if (nurBeiLuecken && r.urteil === "bereit" && punkte.length === 0) return null;
 
   const st = TONE[r.urteil] || TONE.bereit_mit_hinweisen;
-  const modus = (m.einstellungen && m.einstellungen.automatisierung && m.einstellungen.automatisierung.modus) || "deaktiviert";
+  const modus = (autoStatus && autoStatus.modus)
+    || (m.einstellungen && m.einstellungen.automatisierung && m.einstellungen.automatisierung.modus)
+    || "deaktiviert";
 
   return (
     <CrystalKarte className="p0-karte" aria-label="Planungsbereitschaft">
@@ -84,6 +113,12 @@ export function PlanungsreifeKarte({ sitz, ym, gehZu, nurBeiLuecken = false }) {
           Neue Vorschläge entstehen als unveröffentlichter Entwurf — für Beschäftigte unsichtbar bis zur Freigabe.
         </CrystalHinweisKompakt>
       )}
+      {modus === "automatisch" && darf(sitz, "plan.edit.unit") && (
+        <div className="p0-aktionen">
+          <Btn size="sm" kind="quiet" onClick={ausloesen}>Auto-Entwurf anstoßen</Btn>
+        </div>
+      )}
+      {autoMeldung && <p className="p0-hinweis" role="status" aria-live="polite">{autoMeldung}</p>}
     </CrystalKarte>
   );
 }

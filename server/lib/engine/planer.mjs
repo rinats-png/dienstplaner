@@ -389,7 +389,7 @@ const tagesLuecke = (bes) => Object.values(bes).reduce((s, b) => s + Math.max(0,
  * Eigener Planer für einen Monat (erste Scheibe). Rein; wirft nur bei Programmfehlern der Prüfwege.
  * @param {any} m Betriebsstand
  * @param {string} ym Monat JJJJ-MM
- * @param {{ freigabe?: boolean, sollOrientiert?: boolean, mehrarbeit?: number, aggregate?: boolean, bloecke?: boolean, tauschen?: boolean, tauschRechnungen?: number, zuege?: number, startwert?: number, aufwand?: number, maxProPerson?: number, vorgabenAufwand?: number, planbefundAufwand?: number, fortschritt?: (s: { phase: string, erledigt: number, gesamt: number }) => void, diagnose?: (s: any) => void }} [opt]
+ * @param {{ freigabe?: boolean, sollOrientiert?: boolean, mehrarbeit?: number, aggregate?: boolean, bloecke?: boolean, tauschen?: boolean, tauschRechnungen?: number, zuege?: number, startwert?: number, aufwand?: number, maxProPerson?: number, vorgabenAufwand?: number, planbefundAufwand?: number, gewichte?: any, fortschritt?: (s: { phase: string, erledigt: number, gesamt: number }) => void, diagnose?: (s: any) => void }} [opt]
  *   `fortschritt` (B-4, nur Anzeige): erhält Phase und Aufwandsverbrauch (höchstens etwa hundert Meldungen je Lauf); wirkt nie auf das Ergebnis.
  *   `diagnose` (nur Prüfungen und Messung, Soll-Modus): erhält am Ende einmal `{ takt: { aufbau, ergebnis, abgelehnt }, gezielt: { ketten, tausche, versuche, uebernommen } }`; wirkt nie auf das Ergebnis.
  */
@@ -1695,6 +1695,7 @@ function alternativenErzeugen(m, ym, rest, basisErgebnis) {
   return aus;
 }
 
+/** @param {any} m @param {string} ym @param {Record<string, any>} [opt] */
 export function planerEinstieg(m, ym, opt = {}) {
   const o = opt && typeof opt === "object" ? opt : {};
   const startwert = o.startwert === undefined ? PLANER_STANDARD.startwert : o.startwert;
