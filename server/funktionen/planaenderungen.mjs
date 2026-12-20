@@ -1,7 +1,7 @@
 import { createHash } from "node:crypto";
 import { getStore } from "../lib/ablage.mjs";
 import { bremse, kennungPerson, herkunftErlaubt, zuVielAntwort, protokoll } from "../lib/schutz.mjs";
-import { bestandLesen, voruebergehend } from "../lib/bestand.mjs";
+import { bestandLesenStreng, unterRaumsperre, voruebergehend } from "../lib/bestand.mjs";
 import { arbeitssitzungLesen } from "../lib/arbeitssitzung.mjs";
 import { sitzungsRaumTor } from "../lib/loeschbuch.mjs";
 import { wirksameRolle, sitzungsRolleBekannt, eigenerMandant } from "../lib/rechte.mjs";
@@ -86,7 +86,7 @@ export async function planaenderungenBehandeln(req, an = AENDERUNGEN_AN) {
     /* Ohne Person gibt es keinen „eigenen“ Stand und keine Zuordnung zur Rolle im Betrieb. */
     if (typeof s.person !== "string" && typeof s.person !== "number") return antwort({ fehler: "Keine Berechtigung." }, 403);
 
-    const gelesen = await bestandLesen(store(), s.bestand);
+    const gelesen = await bestandLesenStreng(store(), s.bestand);
     const bestand = gelesen && gelesen.bestand;
     const rolleWirksam = wirksameRolle(s, bestand);
     if (rollenSitzungOhneFaktor(s, rolleWirksam)) {
@@ -121,12 +121,30 @@ export async function planaenderungenBehandeln(req, an = AENDERUNGEN_AN) {
     };
 
     if (istGesehen) {
-      const e = await aenderungsstandErzeugen(gemeinsam);
-      /* Nur ablegen, was die Person gesehen hat: hat sich der Plan seit der Liste geändert, nichts ablegen (409, neu laden). */
-      if (abdruck(e.zellen) !== rumpf.stand) return antwort({ fehler: "Der Plan hat sich geändert.", text: "Der Plan hat sich seit der Anzeige geändert. Bitte neu laden." }, 409);
-      const ok = await standSchreiben(store(), { raum: s.bestand, person: sitzung.person, betrieb: e.betrieb, art: e.art }, e.zellen);
-      if (!ok) return antwort({ fehler: "Nicht abgelegt.", text: "Der Stand ist zu groß, um ihn abzulegen." }, 422);
-      return antwort({ ok: true, art: PLANUNG.has(rolleWirksam) ? "planung" : "eigene" });
+      return await unterRaumsperre(s.bestand, async () => {
+        const frischGelesen = await bestandLesenStreng(store(), s.bestand);
+        const frischBestand = frischGelesen && frischGelesen.bestand;
+        const frischRolle = wirksameRolle(s, frischBestand);
+        if (rollenSitzungOhneFaktor(s, frischRolle)) {
+          await sitzungBeenden(merkmalAus(req));
+          return antwort({ fehler: "Für diese Rolle ist ein zweiter Faktor Pflicht. Bitte neu anmelden.", zweifaktor: "neu-anmelden" }, 401);
+        }
+        if (!ARTEN[frischRolle]) return antwort({ fehler: "Keine Berechtigung." }, 403);
+        const frischMandant = eigenerMandant(frischBestand, s);
+        const frischOk = !!frischMandant && kiBetriebsEntscheidung(frischMandant.einstellungen, "F15") === "OK" && !kiNotschalterGreift(s.bestand, frischMandant.id);
+        if (!frischOk) return antwort({ fehler: "Gibt es nicht." }, 404);
+        const e = await aenderungsstandErzeugen({
+          ...gemeinsam,
+          sitzung: { ...s, rolle: frischRolle, person: String(s.person) },
+          ladeBestand: async () => frischBestand,
+          schalter: { prozess: () => "an", laufzeit: () => (frischOk ? "an" : "aus") },
+        });
+        /* Nur ablegen, was die Person gesehen hat: hat sich der Plan seit der Liste geändert, nichts ablegen (409, neu laden). */
+        if (abdruck(e.zellen) !== rumpf.stand) return antwort({ fehler: "Der Plan hat sich geändert.", text: "Der Plan hat sich seit der Anzeige geändert. Bitte neu laden." }, 409);
+        const ok = await standSchreiben(store(), { raum: s.bestand, person: sitzung.person, betrieb: e.betrieb, art: e.art }, e.zellen);
+        if (!ok) return antwort({ fehler: "Nicht abgelegt.", text: "Der Stand ist zu groß, um ihn abzulegen." }, 422);
+        return antwort({ ok: true, art: PLANUNG.has(frischRolle) ? "planung" : "eigene" });
+      });
     }
 
     const ladeStand = (raum, sitz, k) => standLesen(store(), { raum, person: sitz.person, betrieb: k.betrieb, art: k.art });
