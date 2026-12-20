@@ -85,26 +85,50 @@ export function pruefen(m, von, bis) {
       }
     }
     /* Abwesenheiten, deren Entgeltstatus nicht geklärt ist: Das Stundenkonto
-       schreibt dafür nichts gut — und sagt es, statt still zu kürzen. */
-    const abwMap = m.abweichungen;
-    const abwByPerson = new Map();
-    const abwMonate = new Set();
-    if (abwMap && typeof abwMap === "object") {
-      for (const k in abwMap) {
-        if (!Object.prototype.hasOwnProperty.call(abwMap, k)) continue;
-        const sep = k.lastIndexOf("|");
-        if (sep <= 0) continue;
-        const pid = k.slice(0, sep);
-        const tag = k.slice(sep + 1);
-        let pm = abwByPerson.get(pid);
-        if (!pm) { pm = new Map(); abwByPerson.set(pid, pm); }
-        pm.set(tag, abwMap[k]);
-        abwMonate.add(`${pid}|${tag.slice(0, 7)}`);
+       schreibt dafür nichts gut — und sagt es, statt still zu kürzen.
+       Hebel 2 (P2027 Phase 4): abwByPerson und abwMonate einmal je Mandantenschnappschuss via memo() indizieren. */
+    const { abwByPerson, abwMonate } = memo(m, "prAbwIndex", () => {
+      const abwMap = m.abweichungen;
+      const byPerson = new Map();
+      const monateSet = new Set();
+      if (abwMap && typeof abwMap === "object") {
+        for (const k in abwMap) {
+          if (!Object.prototype.hasOwnProperty.call(abwMap, k)) continue;
+          const sep = k.lastIndexOf("|");
+          if (sep <= 0) continue;
+          const pid = k.slice(0, sep);
+          const tag = k.slice(sep + 1);
+          let pm = byPerson.get(pid);
+          if (!pm) { pm = new Map(); byPerson.set(pid, pm); }
+          pm.set(tag, abwMap[k]);
+          monateSet.add(`${pid}|${tag.slice(0, 7)}`);
+        }
       }
-    }
+      return { abwByPerson: byPerson, abwMonate: monateSet };
+    });
+    const absMap = absIdx(m);
     const istOpt = { abwMonate };
+    const monate = [];
+    const hatFreezeIn = new Map();
+    for (let ym = von.slice(0, 7); ym <= bis.slice(0, 7); ym = addMonate(ym + "-01", 1).slice(0, 7)) {
+      monate.push({ ym, start: `${ym}-01`, ende: `${ym}-31` });
+      if (!hatFreezeIn.has(ym)) hatFreezeIn.set(ym, !!freezeStatus(m, ym));
+    }
+    /* Hebel 1 (P2027 Phase 4): ungeklaert/verteilungOffen können in istStunden() nur bei einer Abwesenheit im Monat
+       auftreten (bzw. bei eingefrorenem Monat aus fz.a). Ohne beides entfällt der teure Monatsdurchlauf exakt verlustfrei. */
     for (const p of m.personen) {
-      for (let ym = von.slice(0, 7); ym <= bis.slice(0, 7); ym = addMonate(ym + "-01", 1).slice(0, 7)) {
+      const pAbs = absMap.get(p.id);
+      for (let mi = 0; mi < monate.length; mi++) {
+        const { ym, start, ende } = monate[mi];
+        if (!hatFreezeIn.get(ym)) {
+          if (!pAbs) continue;
+          let hatAbw = false;
+          for (let ai = 0; ai < pAbs.length; ai++) {
+            const a = pAbs[ai];
+            if (a.von <= ende && a.bis >= start) { hatAbw = true; break; }
+          }
+          if (!hatAbw) continue;
+        }
         const istRes = istStunden(m, p, ym, istOpt);
         const n = istRes.ungeklaert;
         if (n > 0)
@@ -136,7 +160,6 @@ export function pruefen(m, von, bis) {
     for (let d = von; d <= bis; d = addDays(d, 1)) fensterTage.push(d);
     const vorBis2Tage = [];
     for (let d = vor; d <= bisPlus2; d = addDays(d, 1)) vorBis2Tage.push(d);
-    const absMap = absIdx(m);
     const quals = Array.isArray(m.qualifikationen) ? m.qualifikationen : [];
     const qualById = new Map();
     const harteSperren = [];
@@ -151,7 +174,6 @@ export function pruefen(m, von, bis) {
     const sichtEntwurf = m.sichtEntwuerfe || null;
     let hatGeteilteDA = false;
     for (const da of daById.values()) if (da && da.zweiterAbschnitt) { hatGeteilteDA = true; break; }
-    const hatFreezeIn = new Map();
     for (let ti = 0; ti < vorBis2Tage.length; ti += 1) {
       const mon = vorBis2Tage[ti].slice(0, 7);
       if (!hatFreezeIn.has(mon)) hatFreezeIn.set(mon, !!freezeStatus(m, mon));
