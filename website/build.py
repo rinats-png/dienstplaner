@@ -968,7 +968,7 @@ def layout(slug, title, desc, body, hero_dark=False):
 <html lang="de">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>{title}</title>
 <meta name="description" content="{desc}">
 <meta name="color-scheme" content="light dark">
@@ -4182,7 +4182,7 @@ def einzeldatei():
 <html lang="de">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>CENTRIC — Dienstplanung für rotierende Schichtbetriebe</title>
 <meta name="description" content="{seiten['index.html']['desc']}">
 <meta name="color-scheme" content="light dark">
@@ -4683,7 +4683,8 @@ def main():
         he = html.find("</head>")
         if he > 0:
             html = html[:he].replace("\n", "") + html[he:]
-        html = re.sub(r"</(div|section|header|footer|nav|main|aside|ul|ol|li|h[1-6]|p|tr|td|th|table|thead|tbody|form|figure|figcaption|details|summary|address|article|dl|dt|dd|noscript|head|body|html|script|style)>\n<", r"</\1><", html)
+        html = re.sub(r"(</(?:div|section|header|footer|nav|main|aside|ul|ol|li|h[1-6]|p|tr|td|th|table|thead|tbody|form|figure|figcaption|details|summary|address|article|dl|dt|dd|noscript|head|body|html|script|style)>)\n(?=<)", r"\1", html)
+        html = re.sub(r"(<(?:div|section|header|footer|nav|main|aside|ul|ol|li|table|thead|tbody|form|figure|dl|noscript|body|html)(?: [^>]*)?>)\n(?=<)", r"\1", html)
         html = re.sub(r"(<meta[^>]*>|<link[^>]*>|<title>[^<]*</title>)\n", r"\1", html)
         schreibe(os.path.join(OUT, slug), html)
 
