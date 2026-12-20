@@ -119,6 +119,7 @@ function erstelleUmwelt({ webgl = true, medien = {}, hidden = false, dpr = 1, ma
   const rafWarteschlange = new Map();
   let rafSeq = 1;
   let ioCallback = null;
+  let roCallback = null;
   let ioDisconnected = false;
   let roDisconnected = false;
 
@@ -184,7 +185,8 @@ function erstelleUmwelt({ webgl = true, medien = {}, hidden = false, dpr = 1, ma
       this.observe = vi.fn();
       this.disconnect = vi.fn(() => { ioDisconnected = true; });
     }),
-    ResizeObserver: vi.fn(function ResizeObserverMock() {
+    ResizeObserver: vi.fn(function ResizeObserverMock(cb) {
+      roCallback = cb;
       this.observe = vi.fn();
       this.disconnect = vi.fn(() => { roDisconnected = true; });
     }),
@@ -217,6 +219,9 @@ function erstelleUmwelt({ webgl = true, medien = {}, hidden = false, dpr = 1, ma
     },
     emitIntersect(isIntersecting) {
       if (ioCallback) ioCallback([{ isIntersecting }]);
+    },
+    emitResize(width, height) {
+      if (roCallback) roCallback([{ contentRect: { width, height } }]);
     },
     get ioDisconnected() { return ioDisconnected; },
     get roDisconnected() { return roDisconnected; },
@@ -435,12 +440,13 @@ describe("Crystal 1.5 Glasrenderer — Bedarfsgerechtes Rendering & 0 Loop-Timer
     expect(env.rafWarteschlange.size).toBe(0);
     expect(env.fake.aufrufe.drawArrays).toBe(3); // Backdrop + Blur + Glass
     expect(glasRendererStatistik().frameOk).toBe(true);
+    // Standard-Renderpfad ruft gl.getError() nur einmalig beim Kontextaufbau auf, nie je Frame
+    expect(env.fake.gl.getError).toHaveBeenCalledTimes(1);
 
-    // Bei WebGL-Fehler bleibt frameOk false (kein schwarzer Canvas sichtbar)
-    env.fake.gl.getError.mockReturnValueOnce(0x0505);
     h.interaktionSetzen({ pointer: { x: 240, y: 150 } });
     env.flushRaf();
-    expect(glasRendererStatistik().frameOk).toBe(false);
+    expect(glasRendererStatistik().frameOk).toBe(true);
+    expect(env.fake.gl.getError).toHaveBeenCalledTimes(1);
 
     // Zweiter Aufruf ohne Änderung plant keinen Frame
     expect(h.zeichnenBeiBedarf()).toBe(false);
@@ -640,5 +646,176 @@ describe("Crystal 1.5 Glasrenderer — Dirty-Check & Software-WebGL-Erkennung", 
       renderer: "ANGLE (Google, Vulkan 1.3.0 (SwiftShader Device (Subzero)), SwiftShader driver)",
       software: true,
     });
+  });
+});
+
+describe("Crystal 1.5 Glasrenderer — FB7-06 Performance-Härtung", () => {
+  it("prüft gl.getError() im Standardmodus genau einmal beim Aufbau und nie im Render-Hotpath", () => {
+    const env = erstelleUmwelt();
+    const h = glasRendererErstellen({ canvas: env.canvas, umwelt: env.umwelt });
+    h.flaecheRegistrieren("hero", { x: 200, y: 120, halfWidth: 160, halfHeight: 80 });
+    expect(env.fake.gl.getError).toHaveBeenCalledTimes(1);
+
+    for (let i = 0; i < 5; i += 1) {
+      h.interaktionSetzen({ pointer: { x: 200 + i * 10, y: 120 + i * 5 } });
+      env.flushRaf();
+    }
+    h.konfigurationSetzen({ width: 1024, height: 768 });
+    env.flushRaf();
+
+    expect(env.fake.gl.getError).toHaveBeenCalledTimes(1);
+    expect(glasRendererStatistik().frameOk).toBe(true);
+  });
+
+  it("fällt bei WebGL-Setup-Fehler sauber auf css-glas zurück und räumt GPU-Objekte ab", () => {
+    const env = erstelleUmwelt();
+    env.fake.gl.getError.mockReturnValueOnce(0x0505);
+    const h = glasRendererErstellen({ canvas: env.canvas, umwelt: env.umwelt });
+
+    expect(h.status()).toEqual({ aktiv: false, modus: "css-glas", fallback: "css-glas", grund: "kein-webgl" });
+    expect(glasRendererStatistik().frameOk).toBe(false);
+    expect(env.fake.geloescht.shader).toBe(6);
+    expect(env.fake.geloescht.program).toBe(3);
+    expect(env.fake.geloescht.texture).toBe(3);
+    expect(env.fake.geloescht.framebuffer).toBe(2);
+    expect(env.fake.geloescht.buffer).toBe(1);
+  });
+
+  it("prüft gl.getError() je Frame nur bei explizitem debug-Flag", () => {
+    const env = erstelleUmwelt();
+    const h = glasRendererErstellen({ canvas: env.canvas, umwelt: env.umwelt, debug: true });
+    h.flaecheRegistrieren("hero", { x: 200, y: 120, halfWidth: 160, halfHeight: 80 });
+    env.flushRaf();
+    expect(env.fake.gl.getError).toHaveBeenCalledTimes(2);
+    expect(glasRendererStatistik().frameOk).toBe(true);
+
+    env.fake.gl.getError.mockReturnValueOnce(0x0505);
+    h.interaktionSetzen({ pointer: { x: 260, y: 180 } });
+    env.flushRaf();
+    expect(env.fake.gl.getError).toHaveBeenCalledTimes(3);
+    expect(glasRendererStatistik().frameOk).toBe(false);
+  });
+
+  it("erkennt verlorenen Kontext je Draw über isContextLost() ohne getError()-Stall", () => {
+    const env = erstelleUmwelt();
+    env.fake.gl.isContextLost = vi.fn(() => false);
+    const h = glasRendererErstellen({ canvas: env.canvas, umwelt: env.umwelt });
+    h.flaecheRegistrieren("hero", { x: 200, y: 120, halfWidth: 160, halfHeight: 80 });
+    env.flushRaf();
+    expect(glasRendererStatistik().frameOk).toBe(true);
+
+    env.fake.gl.isContextLost.mockReturnValue(true);
+    h.interaktionSetzen({ pointer: { x: 300, y: 200 } });
+    env.flushRaf();
+    expect(glasRendererStatistik().frameOk).toBe(false);
+    expect(env.fake.gl.getError).toHaveBeenCalledTimes(1);
+  });
+
+  it("koalesziert ResizeObserver-Stürme über genau ein rAF ohne synchrone Redraws oder FBO-Reallokationen", () => {
+    const env = erstelleUmwelt();
+    const h = glasRendererErstellen({ canvas: env.canvas, umwelt: env.umwelt });
+    h.flaecheRegistrieren("hero", { x: 200, y: 120, halfWidth: 160, halfHeight: 80 });
+    env.flushRaf();
+
+    const drawsVorher = env.fake.aufrufe.drawArrays;
+    const texVorher = env.fake.gl.texImage2D.mock.calls.length;
+
+    env.emitResize(900, 610);
+    env.emitResize(910, 615);
+    env.emitResize(920, 618);
+    env.emitResize(940, 620);
+
+    // Während des Resize-Sturms: 0 synchrone Draws, 0 synchrone FBO-Reallokationen, genau 1 geplantes rAF
+    expect(env.rafWarteschlange.size).toBe(1);
+    expect(env.fake.aufrufe.drawArrays).toBe(drawsVorher);
+    expect(env.fake.gl.texImage2D.mock.calls.length).toBe(texVorher);
+
+    env.flushRaf();
+    expect(env.rafWarteschlange.size).toBe(0);
+    expect(env.fake.gl.texImage2D.mock.calls.length).toBe(texVorher + 2);
+    expect(env.fake.aufrufe.drawArrays).toBe(drawsVorher + 3);
+    expect(env.canvas.width).toBe(940);
+    expect(env.canvas.height).toBe(620);
+
+    // Identische Größe löst kein rAF und keinen Redraw aus
+    env.emitResize(940, 620);
+    expect(env.rafWarteschlange.size).toBe(0);
+    expect(env.fake.aufrufe.drawArrays).toBe(drawsVorher + 3);
+  });
+
+  it("lässt explizite konfigurationSetzen-Maße Vorrang vor einem noch offenen ResizeObserver-Frame haben", () => {
+    const env = erstelleUmwelt();
+    const h = glasRendererErstellen({ canvas: env.canvas, umwelt: env.umwelt });
+    h.flaecheRegistrieren("hero", { x: 200, y: 120, halfWidth: 160, halfHeight: 80 });
+    env.flushRaf();
+
+    env.emitResize(910, 610);
+    h.konfigurationSetzen({ width: 1280, height: 720 });
+    env.flushRaf();
+
+    expect(env.canvas.width).toBe(1280);
+    expect(env.canvas.height).toBe(720);
+  });
+
+  it("bricht ein ausstehendes ResizeObserver-rAF beim dispose() per cancelAnimationFrame ab", () => {
+    const env = erstelleUmwelt();
+    const h = glasRendererErstellen({ canvas: env.canvas, umwelt: env.umwelt });
+    h.flaecheRegistrieren("hero", { x: 200, y: 120, halfWidth: 160, halfHeight: 80 });
+    env.flushRaf();
+
+    const drawsVorher = env.fake.aufrufe.drawArrays;
+    env.emitResize(1100, 700);
+    expect(env.rafWarteschlange.size).toBe(1);
+    const pendingId = [...env.rafWarteschlange.keys()][0];
+
+    h.dispose();
+    expect(env.umwelt.fenster.cancelAnimationFrame).toHaveBeenCalledWith(pendingId);
+    expect(env.rafWarteschlange.size).toBe(0);
+
+    // Verspäteter ResizeObserver-Callback nach dispose() plant keinen Frame mehr
+    env.emitResize(1200, 800);
+    expect(env.rafWarteschlange.size).toBe(0);
+    expect(env.fake.aufrufe.drawArrays).toBe(drawsVorher);
+  });
+
+  it("verhindert unter Software-WebGL (SwiftShader/llvmpipe) dauerhafte Dirty-Redraws im Leerlauf", () => {
+    const env = erstelleUmwelt();
+    const dbg = { UNMASKED_RENDERER_WEBGL: 0x9246 };
+    env.fake.gl.getExtension.mockImplementation((name) => {
+      if (name === "WEBGL_debug_renderer_info") return dbg;
+      if (name === "WEBGL_lose_context") return { loseContext: () => { env.fake.geloescht.loseContext += 1; } };
+      return null;
+    });
+    env.fake.gl.getParameter.mockImplementation((p) => {
+      if (p === 0x8dfd) return 128;
+      if (p === 0x9246) return "llvmpipe (LLVM 15.0.7, 256 bits)";
+      return 0;
+    });
+
+    const h = glasRendererErstellen({ canvas: env.canvas, umwelt: env.umwelt });
+    expect(h.rendererInfo().software).toBe(true);
+    const pane = { x: 200, y: 120, halfWidth: 160, halfHeight: 80, radius: 16, continuous: true };
+    h.flaecheRegistrieren("hero", pane);
+    h.interaktionSetzen({ pointer: { x: 100, y: 100 }, light: { x: 0, y: -60 } });
+    env.flushRaf();
+
+    const drawsNachStart = env.fake.aufrufe.drawArrays;
+    h.konfigurationSetzen({ width: 800, height: 600, stufe: "standard", thema: "hell" });
+    h.flaecheRegistrieren("hero", { ...pane });
+    h.interaktionSetzen({ pointer: { x: 100, y: 100 }, light: { x: 0, y: -60 } });
+    env.emitResize(800, 600);
+
+    expect(env.rafWarteschlange.size).toBe(0);
+    expect(h.zeichnenBeiBedarf()).toBe(false);
+    expect(env.fake.aufrufe.drawArrays).toBe(drawsNachStart);
+    expect(glasRendererStatistik().geplanterFrame).toBe(false);
+  });
+
+  it("koalesziert in GlasSchicht auch window-resize über planeMessung und bricht messFrame ab", () => {
+    const quelle = readFileSync(resolve(process.cwd(), "src/crystal15/GlasSchicht.jsx"), "utf8");
+    expect(quelle).toContain('window.addEventListener("resize", planeMessung, { passive: true })');
+    expect(quelle).toContain('window.removeEventListener("resize", planeMessung)');
+    expect(quelle).toContain("window.cancelAnimationFrame(messFrame)");
+    expect(quelle).not.toContain('window.addEventListener("resize", aktualisiereMasse');
   });
 });

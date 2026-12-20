@@ -742,7 +742,7 @@ function liesRendererName(gl) {
 const SOFTWARE_RENDERER_RE = /swiftshader|llvmpipe|software|microsoft basic render driver/i;
 
 /** Erstellt den Low-Level-WebGL-Kern für genau einen Kontext (mit sauberer Freigabe). */
-function erstelleGpuKern(canvas) {
+function erstelleGpuKern(canvas, { debug = false } = {}) {
   const gl = canvas.getContext("webgl", {
     alpha: true,
     antialias: false,
@@ -750,6 +750,7 @@ function erstelleGpuKern(canvas) {
     powerPreference: "low-power",
   });
   if (!gl) return null;
+  const noError = gl.NO_ERROR ?? 0;
   const rendererName = liesRendererName(gl);
   const istSoftware = SOFTWARE_RENDERER_RE.test(rendererName);
   if (typeof gl.clearColor === "function") gl.clearColor(0, 0, 0, 0);
@@ -828,6 +829,19 @@ function erstelleGpuKern(canvas) {
     "u_rect[0]", "u_look[0]", "u_tint[0]", "u_profile[0]", "u_lens[0]", "u_extra[0]",
     "u_light", "u_pointer", "u_rotation", "u_inverse", "u_camera", "u_margin", "u_sheen",
   ]);
+
+  if (typeof gl.getError === "function") {
+    const setupErr = gl.getError();
+    if (setupErr !== noError) {
+      shaders.forEach((s) => gl.deleteShader(s));
+      programs.forEach((p) => gl.deleteProgram(p));
+      textures.forEach((t) => gl.deleteTexture(t));
+      gl.deleteFramebuffer(sceneFbo);
+      gl.deleteFramebuffer(frostFbo);
+      gl.deleteBuffer(buffer);
+      throw new Error(`WebGL-Setup-Fehler: ${setupErr}`);
+    }
+  }
 
   const aRect = new Float32Array(maxPanes * 4);
   const aLook = new Float32Array(maxPanes * 4);
@@ -938,7 +952,7 @@ function erstelleGpuKern(canvas) {
     gl.bindFramebuffer(gl.FRAMEBUFFER, null);
   }
 
-  function glasZeichnen(flaechen, licht, zeiger, optik = {}, pruefeFehler = true) {
+  function glasZeichnen(flaechen, licht, zeiger, optik = {}) {
     if (disposed || !resized || width <= 0 || height <= 0) return false;
     const anzahl = Math.min(maxPanes, flaechen.length);
     const snap = (v) => Math.round(v * dpr) / dpr;
@@ -1005,11 +1019,13 @@ function erstelleGpuKern(canvas) {
     gl.uniform1f(uGlass.u_margin, margin);
     gl.drawArrays(gl.TRIANGLES, 0, 3);
     gl.activeTexture(gl.TEXTURE0);
-    if (typeof gl.isContextLost === "function" && gl.isContextLost()) return false;
-    /* FB7-06: gl.getError() erzwingt sonst pro Frame einen GPU-CPU-Stall; nur gezielt prüfen. */
-    if (!pruefeFehler) return true;
-    const err = typeof gl.getError === "function" ? gl.getError() : 0;
-    return err === (gl.NO_ERROR ?? 0);
+    if (typeof gl.isContextLost === "function" && gl.isContextLost()) {
+      return false;
+    }
+    if ((debug || optik.debug === true) && typeof gl.getError === "function") {
+      return gl.getError() === noError;
+    }
+    return true;
   }
 
   function zerstoeren() {
@@ -1084,12 +1100,47 @@ export function glasRendererZuruecksetzen() {
  *   - cssFallbackStil()        -> Stilobjekt für den CSS-Fallback
  *   - dispose()                -> gibt diesen Handle frei (GPU-Release beim letzten Handle)
  */
+function werteGleich(a, b) {
+  if (a === b) return true;
+  if (Array.isArray(a) && Array.isArray(b)) {
+    if (a.length !== b.length) return false;
+    for (let i = 0; i < a.length; i += 1) {
+      if (a[i] !== b[i]) return false;
+    }
+    return true;
+  }
+  if (a && b && typeof a === "object" && typeof b === "object") {
+    const ka = Object.keys(a);
+    const kb = Object.keys(b);
+    if (ka.length !== kb.length) return false;
+    for (let i = 0; i < ka.length; i += 1) {
+      const k = ka[i];
+      if (a[k] !== b[k]) return false;
+    }
+    return true;
+  }
+  return false;
+}
+
+function flaecheGleich(alt, neu) {
+  if (!alt || !neu) return false;
+  const ka = Object.keys(alt);
+  const kb = Object.keys(neu);
+  if (ka.length !== kb.length) return false;
+  for (let i = 0; i < ka.length; i += 1) {
+    const k = ka[i];
+    if (!werteGleich(alt[k], neu[k])) return false;
+  }
+  return true;
+}
+
 export function glasRendererErstellen({
   canvas = null,
   wurzel = null,
   stufe = "standard",
   thema = "hell",
   a11y = null,
+  debug = false,
   onModusWechsel = null,
   onFrameOk = null,
   umwelt = null,
@@ -1100,11 +1151,11 @@ export function glasRendererErstellen({
   let freigegeben = false;
 
   if (!gemeinsamerHost) {
-    gemeinsamerHost = erstelleGemeinsamenHost({ canvas, wurzel, fenster, dokument });
+    gemeinsamerHost = erstelleGemeinsamenHost({ canvas, wurzel, fenster, dokument, debug: debug === true });
   }
   const host = gemeinsamerHost;
   host.handles.add(handleId);
-  host.konfigurationAktualisieren({ stufe, thema, a11y, onModusWechsel, onFrameOk, handleId });
+  host.konfigurationAktualisieren({ stufe, thema, a11y, ...(debug ? { debug: true } : null), onModusWechsel, onFrameOk, handleId });
 
   function berechneHandleStatus() {
     if (freigegeben) {
@@ -1181,7 +1232,7 @@ export function glasRendererErstellen({
   return handle;
 }
 
-function erstelleGemeinsamenHost({ canvas, wurzel, fenster, dokument }) {
+function erstelleGemeinsamenHost({ canvas, wurzel, fenster, dokument, debug = false }) {
   const handles = new Set();
   const handleCallbacks = new Map();
   const handleFrameCallbacks = new Map();
@@ -1212,10 +1263,11 @@ function erstelleGemeinsamenHost({ canvas, wurzel, fenster, dokument }) {
   let sichtbar = true;
   let sceneDirty = true;
   let glassDirty = true;
+  let ausstehendeGroesse = null;
+  let debugGl = debug === true;
   let rafId = 0;
   let frames = 0;
   let frameOk = false;
-  let fehlerPruefRest = 2;
   let letzterStatusKey = "";
   let intersectionObserver = null;
   let resizeObserver = null;
@@ -1241,7 +1293,7 @@ function erstelleGemeinsamenHost({ canvas, wurzel, fenster, dokument }) {
     }
     webglVersucht = true;
     try {
-      kern = erstelleGpuKern(zielCanvas);
+      kern = erstelleGpuKern(zielCanvas, { debug: debugGl });
       if (kern) {
         kern.groesseSetzen(zustand.width, zustand.height, zustand.dpr);
         const param = berechneMaterialParameter({ stufe: zustand.stufe, thema: zustand.thema });
@@ -1295,6 +1347,11 @@ function erstelleGemeinsamenHost({ canvas, wurzel, fenster, dokument }) {
     benachrichtigeBeiStatusWechsel();
     if (!st.aktiv || !kern || kern.istZerstoert()) return false;
     if (!sichtbar || (dokument && dokument.hidden)) return false;
+    if (ausstehendeGroesse) {
+      const naechsteGroesse = ausstehendeGroesse;
+      ausstehendeGroesse = null;
+      konfigurationAktualisieren(naechsteGroesse);
+    }
     if (zustand.width <= 0 || zustand.height <= 0) return false;
     if (!sceneDirty && !glassDirty) return false;
 
@@ -1343,14 +1400,13 @@ function erstelleGemeinsamenHost({ canvas, wurzel, fenster, dokument }) {
 
     let drawOk = frameOk;
     if (glassDirty) {
-      const pruefeFehler = fehlerPruefRest > 0;
       drawOk = kern.glasZeichnen(liste, zustand.licht, zustand.zeiger, {
         tiltX: zustand.tiltX,
         tiltY: zustand.tiltY,
         camera: zustand.camera,
         sheen: zustand.sheen ?? param.sheen,
-      }, pruefeFehler);
-      if (pruefeFehler) fehlerPruefRest -= 1;
+        debug: debugGl,
+      });
     }
     glassDirty = false;
     frames += 1;
@@ -1359,6 +1415,7 @@ function erstelleGemeinsamenHost({ canvas, wurzel, fenster, dokument }) {
   }
 
   function beiBedarfPlanen() {
+    if (handles.size === 0) return false;
     if (!sichtbar || (dokument && dokument.hidden)) return false;
     const st = ermittleStatus();
     benachrichtigeBeiStatusWechsel();
@@ -1366,7 +1423,7 @@ function erstelleGemeinsamenHost({ canvas, wurzel, fenster, dokument }) {
       stoppeGeplantenFrame();
       return false;
     }
-    if (!sceneDirty && !glassDirty) return false;
+    if (!sceneDirty && !glassDirty && !ausstehendeGroesse) return false;
     if (rafId) return true;
     if (fenster && typeof fenster.requestAnimationFrame === "function") {
       rafId = fenster.requestAnimationFrame(() => zeichneSofort());
@@ -1407,7 +1464,6 @@ function erstelleGemeinsamenHost({ canvas, wurzel, fenster, dokument }) {
         zustand.thema = naechstesThema;
         sceneDirty = true;
         glassDirty = true;
-        fehlerPruefRest = Math.max(fehlerPruefRest, kern && kern.istSoftware ? 1 : 2);
       }
     }
     if (patch.dim !== undefined) {
@@ -1433,7 +1489,13 @@ function erstelleGemeinsamenHost({ canvas, wurzel, fenster, dokument }) {
         glassDirty = true;
       }
     }
+    if (patch.debug !== undefined) {
+      debugGl = patch.debug === true;
+    }
     if (patch.width !== undefined || patch.height !== undefined || patch.dpr !== undefined) {
+      if (patch.width !== undefined || patch.height !== undefined) {
+        ausstehendeGroesse = null;
+      }
       const naechsteBreite = Math.max(1, endlicheZahl(patch.width, zustand.width));
       const naechsteHoehe = Math.max(1, endlicheZahl(patch.height, zustand.height));
       const naechsteDpr = Math.max(1, endlicheZahl(patch.dpr, zustand.dpr));
@@ -1446,7 +1508,6 @@ function erstelleGemeinsamenHost({ canvas, wurzel, fenster, dokument }) {
         }
         sceneDirty = true;
         glassDirty = true;
-        fehlerPruefRest = Math.max(fehlerPruefRest, kern && kern.istSoftware ? 1 : 2);
       }
     }
     benachrichtigeBeiStatusWechsel();
@@ -1454,26 +1515,34 @@ function erstelleGemeinsamenHost({ canvas, wurzel, fenster, dokument }) {
 
   function interaktionAktualisieren(patch) {
     if (patch.pointer) {
-      zustand.zeiger = {
-        x: endlicheZahl(patch.pointer.x, zustand.zeiger.x),
-        y: endlicheZahl(patch.pointer.y, zustand.zeiger.y),
-      };
-      glassDirty = true;
+      const nx = endlicheZahl(patch.pointer.x, zustand.zeiger.x);
+      const ny = endlicheZahl(patch.pointer.y, zustand.zeiger.y);
+      if (nx !== zustand.zeiger.x || ny !== zustand.zeiger.y) {
+        zustand.zeiger = { x: nx, y: ny };
+        glassDirty = true;
+      }
     }
     if (patch.light) {
-      zustand.licht = {
-        x: endlicheZahl(patch.light.x, zustand.licht.x),
-        y: endlicheZahl(patch.light.y, zustand.licht.y),
-      };
-      glassDirty = true;
+      const nx = endlicheZahl(patch.light.x, zustand.licht.x);
+      const ny = endlicheZahl(patch.light.y, zustand.licht.y);
+      if (nx !== zustand.licht.x || ny !== zustand.licht.y) {
+        zustand.licht = { x: nx, y: ny };
+        glassDirty = true;
+      }
     }
     if (patch.tiltX !== undefined) {
-      zustand.tiltX = klammern(endlicheZahl(patch.tiltX, 0), -0.6, 0.6);
-      glassDirty = true;
+      const nextTiltX = klammern(endlicheZahl(patch.tiltX, 0), -0.6, 0.6);
+      if (nextTiltX !== zustand.tiltX) {
+        zustand.tiltX = nextTiltX;
+        glassDirty = true;
+      }
     }
     if (patch.tiltY !== undefined) {
-      zustand.tiltY = klammern(endlicheZahl(patch.tiltY, 0), -0.6, 0.6);
-      glassDirty = true;
+      const nextTiltY = klammern(endlicheZahl(patch.tiltY, 0), -0.6, 0.6);
+      if (nextTiltY !== zustand.tiltY) {
+        zustand.tiltY = nextTiltY;
+        glassDirty = true;
+      }
     }
   }
 
@@ -1488,7 +1557,11 @@ function erstelleGemeinsamenHost({ canvas, wurzel, fenster, dokument }) {
     if (!flaechen.has(id) && flaechen.size >= maxPanes) {
       return "css-glas";
     }
-    flaechen.set(id, { ...daten, handleId });
+    const eintrag = { ...daten, handleId };
+    if (flaechen.has(id) && flaecheGleich(flaechen.get(id), eintrag)) {
+      return "webgl";
+    }
+    flaechen.set(id, eintrag);
     glassDirty = true;
     beiBedarfPlanen();
     return "webgl";
@@ -1530,7 +1603,6 @@ function erstelleGemeinsamenHost({ canvas, wurzel, fenster, dokument }) {
       webglVersucht = false;
       sceneDirty = true;
       glassDirty = true;
-      fehlerPruefRest = 2;
       benachrichtigeBeiStatusWechsel();
       beiBedarfPlanen();
     };
@@ -1598,11 +1670,17 @@ function erstelleGemeinsamenHost({ canvas, wurzel, fenster, dokument }) {
   if (fenster && typeof fenster.ResizeObserver === "function" && zielCanvas) {
     try {
       resizeObserver = new fenster.ResizeObserver((eintraege) => {
+        if (handles.size === 0) return;
         const eintrag = Array.isArray(eintraege) ? eintraege[0] : null;
         const rect = eintrag && eintrag.contentRect;
-        if (!rect || !(rect.width > 0 && rect.height > 0)) return;
-        konfigurationAktualisieren({ width: rect.width, height: rect.height });
-        /* FB7-06: Resize-Frames bündeln statt synchronem GPU-Flush im ResizeObserver. */
+        if (!rect || !Number.isFinite(rect.width) || !Number.isFinite(rect.height) || !(rect.width > 0 && rect.height > 0)) return;
+        const naechsteBreite = Math.max(1, rect.width);
+        const naechsteHoehe = Math.max(1, rect.height);
+        if (naechsteBreite === zustand.width && naechsteHoehe === zustand.height) {
+          ausstehendeGroesse = null;
+          return;
+        }
+        ausstehendeGroesse = { width: naechsteBreite, height: naechsteHoehe };
         beiBedarfPlanen();
       });
       if (typeof resizeObserver.observe === "function") {
@@ -1614,6 +1692,7 @@ function erstelleGemeinsamenHost({ canvas, wurzel, fenster, dokument }) {
   }
 
   function alleFreigeben() {
+    ausstehendeGroesse = null;
     stoppeGeplantenFrame();
     if (intersectionObserver && typeof intersectionObserver.disconnect === "function") {
       intersectionObserver.disconnect();

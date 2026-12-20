@@ -510,7 +510,7 @@ export function GlasSchicht({ ansicht = "", feldmodus = false } = {}) {
     aktualisiereRef.current = planeMessung;
     aktualisiereMasse();
 
-    window.addEventListener("resize", aktualisiereMasse, { passive: true });
+    window.addEventListener("resize", planeMessung, { passive: true });
     window.addEventListener("scroll", onScroll, { passive: true, capture: true });
     window.addEventListener("pointermove", onZeiger, { passive: true });
 
@@ -551,7 +551,7 @@ export function GlasSchicht({ ansicht = "", feldmodus = false } = {}) {
         window.cancelAnimationFrame(messFrame);
         messFrame = 0;
       }
-      window.removeEventListener("resize", aktualisiereMasse);
+      window.removeEventListener("resize", planeMessung);
       window.removeEventListener("scroll", onScroll, { capture: true });
       window.removeEventListener("pointermove", onZeiger);
       if (mo) mo.disconnect();
