@@ -82,6 +82,29 @@ function aktuellesDatum() {
   return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
 }
 
+/**
+ * Parst und validiert den Umsatzsteuersatz (0–100 %, inkl. 0 % für Reverse-Charge / Kleinunternehmer).
+ * Verhindert stilles Zurückfallen von 0 % auf 19 % sowie leere, nicht-finite oder unzulässige Werte.
+ */
+export function steuersatzPruefen(roh) {
+  let wert;
+  if (typeof roh === "string") {
+    const sauber = roh.trim().replace(",", ".");
+    if (sauber === "") {
+      return { ok: false, fehler: "Bitte einen USt.-Satz zwischen 0 und 100 % angeben." };
+    }
+    wert = Number(sauber);
+  } else if (typeof roh === "number") {
+    wert = roh;
+  } else {
+    return { ok: false, fehler: "Bitte einen USt.-Satz zwischen 0 und 100 % angeben." };
+  }
+  if (!Number.isFinite(wert) || wert < 0 || wert > 100) {
+    return { ok: false, fehler: "USt.-Satz muss zwischen 0 und 100 % liegen." };
+  }
+  return { ok: true, wert };
+}
+
 export function ZahlungsstatusKarte({ modus = "kunde", mandanten = [], headers = null }) {
   const istBetreiber = modus === "betreiber";
   const [rechnungen, setRechnungen] = useState(null);
@@ -157,6 +180,11 @@ export function ZahlungsstatusKarte({ modus = "kunde", mandanten = [], headers =
   const testrechnungAnlegen = async (ev) => {
     ev.preventDefault();
     if (!neuForm.mandantId.trim()) return;
+    const steuerPruefung = steuersatzPruefen(neuForm.steuersatz);
+    if (!steuerPruefung.ok) {
+      setFehler(steuerPruefung.fehler);
+      return;
+    }
     setLaeuft(true);
     setFehler(null);
     try {
@@ -185,7 +213,7 @@ export function ZahlungsstatusKarte({ modus = "kunde", mandanten = [], headers =
           anbieter: neuForm.istTestrechnung ? "testausgang" : neuForm.anbieter,
           positionen,
           rabattBetragEuro: Math.max(0, Number(neuForm.rabattBetragEuro) || 0),
-          steuersatz: Math.max(0, Math.min(100, Number(neuForm.steuersatz) || 19)),
+          steuersatz: steuerPruefung.wert,
         }),
       });
       const data = await res.json();
