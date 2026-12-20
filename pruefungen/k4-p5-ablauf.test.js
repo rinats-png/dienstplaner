@@ -157,6 +157,10 @@ describe("K4-P5: Trockenlauf und K0-Schutzregeln", () => {
 
     expect(lauf(["--daten", daten, "--zuordnung", zuordnung, "--kandidat-bild", "ghcr.io/x/y:latest"]).status).toBe(3);
     expect(lauf(["--daten", daten, "--zuordnung", zuordnung, "--alt-bild", "ghcr.io/x/y:main"]).status).toBe(3);
+    expect(lauf(["--daten", daten, "--zuordnung", zuordnung, "--kandidat-bild", `-v/:/x@${DIGEST_A}`]).status).toBe(3);
+    expect(lauf(["--daten", daten, "--zuordnung", zuordnung, "--alt-bild", `-x@${DIGEST_B}`]).status).toBe(3);
+    expect(lauf(["--daten", daten, "--zuordnung", zuordnung, "--kandidat-bild", `GHCR.IO/x/y@${DIGEST_A}`]).status).toBe(3);
+    expect(lauf(["--daten", daten, "--zuordnung", zuordnung, "--kandidat-bild", `a b@${DIGEST_A}`]).status).toBe(3);
     expect(lauf(["--daten", daten, "--zuordnung", path.join(WURZEL, "k4-nie-anlegen.json")]).status).toBe(3);
     expect(lauf(["--daten", daten, "--zuordnung", zuordnung, "--ausfuehren"]).status).toBe(3);
     expect(lauf(["--daten", daten, "--zuordnung", zuordnung, "--trocken", "--runner", runner]).status).toBe(2);

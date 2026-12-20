@@ -234,7 +234,7 @@ ergebnis_schreiben() {
   local bericht_modus="$MODUS"
   if [[ "$MODUS" == "ausfuehren" ]]; then bericht_modus="lokal-docker"; fi
   local kandidat_digest=""
-  if [[ "$KANDIDAT_BILD" =~ @sha256:([0-9a-f]{64})$ ]]; then
+  if [[ "$KANDIDAT_BILD" =~ ^[a-z0-9][a-zA-Z0-9._:/-]*@sha256:([0-9a-f]{64})$ ]]; then
     kandidat_digest="sha256:${BASH_REMATCH[1]}"
   fi
   local datum_utc
@@ -371,7 +371,7 @@ ergebnis_schreiben() {
       process.exit(1);
     }
     writeFileSync(ziel, JSON.stringify(doc, null, 2) + "\n", { mode: 0o600 });
-  ' "$ERGEBNIS_DATEI" "${args[@]}"
+  ' -- "$ERGEBNIS_DATEI" "${args[@]}"
   BERICHT_SCHON_GESCHRIEBEN=1
 }
 
@@ -437,7 +437,7 @@ k0_pruefen() {
       namen.push(k);
     }
     process.stdout.write(String(namen.length));
-  ' "$ENV_DATEI")" || {
+  ' -- "$ENV_DATEI")" || {
     printf 'FEHLER K0: Umgebung oder env-datei abgewiesen (Schluesselklasse: %s)\n' "$verbotener_schluessel" >&2
     abbruch K0 3 ISOLATION_VERLETZT 3 0
   }
@@ -477,14 +477,14 @@ k0_pruefen() {
     abbruch K0 3 ISOLATION_VERLETZT 3 0
   fi
 
-  # 4. Bilder nur per Digest (falls gesetzt; in --ausfuehren Pflicht)
-  local digest_re='@sha256:[0-9a-f]{64}$'
+  # 4. Bilder nur per Digest (falls gesetzt; in --ausfuehren Pflicht), Anfang und Ende verankert
+  local digest_re='^[a-z0-9][a-zA-Z0-9._:/-]*@sha256:[0-9a-f]{64}$'
   if [[ -n "$ALT_BILD" && ! "$ALT_BILD" =~ $digest_re ]]; then
-    printf 'FEHLER K0: --alt-bild muss per @sha256:<64 hex> gepinnt sein\n' >&2
+    printf 'FEHLER K0: --alt-bild muss eine gueltige Referenz mit @sha256:<64 hex> sein\n' >&2
     abbruch K0 3 ISOLATION_VERLETZT 3 0
   fi
   if [[ -n "$KANDIDAT_BILD" && ! "$KANDIDAT_BILD" =~ $digest_re ]]; then
-    printf 'FEHLER K0: --kandidat-bild muss per @sha256:<64 hex> gepinnt sein\n' >&2
+    printf 'FEHLER K0: --kandidat-bild muss eine gueltige Referenz mit @sha256:<64 hex> sein\n' >&2
     abbruch K0 3 ISOLATION_VERLETZT 3 0
   fi
 
@@ -495,7 +495,7 @@ k0_pruefen() {
       import { pathToFileURL } from "node:url";
       const k4 = await import(pathToFileURL(path.join(process.argv[1], "werkzeug/k4-bericht.mjs")).href);
       try { k4.zuordnungPfad(process.argv[2]); } catch { process.exit(3); }
-    ' "$WURZEL" "$ERGEBNIS_DATEI"; then
+    ' -- "$WURZEL" "$ERGEBNIS_DATEI"; then
       printf 'FEHLER K0: --ergebnis muss ausserhalb jedes Repos liegen\n' >&2
       abbruch K0 3 ISOLATION_VERLETZT 3 0
     fi

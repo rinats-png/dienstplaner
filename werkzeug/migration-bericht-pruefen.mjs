@@ -81,6 +81,10 @@ const SICHERHEIT_KEYS = Object.freeze([
 ]);
 
 const VERBOTENE_SCHLUESSEL = new Set(["__proto__", "constructor", "prototype"]);
+const ERLAUBTE_SCHLUESSEL = new Set([
+  ...TOP_KEYS, ...WRAPPER_KEYS, ...SCHRITT_KEYS, ...SCHRITT_IDS,
+  ...START_IDS, ...K4_KEYS, ...ABGLEICH_KEYS, ...SICHERHEIT_KEYS,
+]);
 const RELEASE_ID_RE = /^[a-z0-9][a-z0-9._-]{1,40}$/;
 const SHA_RE = /^[0-9a-f]{7,40}$/;
 const DIGEST_RE = /^sha256:[0-9a-f]{64}$/;
@@ -254,7 +258,8 @@ function scanneWerte(v, pfad, fehler) {
     const o = /** @type {Record<string, unknown>} */ (v);
     for (const k of Object.keys(o)) {
       for (const b of pruefeKlartextFrei(k, { asciiNur: true })) fehler.push(`${pfad}.<key>: ${b}`);
-      scanneWerte(o[k], `${pfad}.${k}`, fehler);
+      const keyPfad = ERLAUBTE_SCHLUESSEL.has(k) ? k : "<key>";
+      scanneWerte(o[k], `${pfad}.${keyPfad}`, fehler);
     }
   }
 }

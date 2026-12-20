@@ -282,6 +282,20 @@ describe("K4-P6: JSON-Prüfer (positiv + strikt fail-closed)", () => {
       expect(cli.status, l).toBe(1);
       expect(cli.stdout + cli.stderr, l).not.toContain(l);
     }
+
+    // Unbekannter verschachtelter Schlüsselname darf nicht im Fehlerpfad/stderr landen
+    const bKey = /** @type {Record<string, unknown>} */ (musterKunden());
+    bKey.geheimSchluessel123 = { a: "max.mustermann@example.invalid" };
+    const fKey = path.join(T, "bad-key.json");
+    writeFileSync(fKey, JSON.stringify(bKey));
+    const rObj = P.pruefeBerichtJson(JSON.stringify(bKey));
+    expect(rObj.ok).toBe(false);
+    expect(rObj.fehler.join(" ")).not.toContain("geheimSchluessel123");
+    expect(rObj.fehler.join(" ")).not.toContain("max.mustermann@example.invalid");
+    const rCli = spawnSync(process.execPath, [CLI, "--json", fKey], { encoding: "utf8" });
+    expect(rCli.status).toBe(1);
+    expect(rCli.stdout + rCli.stderr).not.toContain("geheimSchluessel123");
+    expect(rCli.stdout + rCli.stderr).not.toContain("max.mustermann@example.invalid");
   });
 
   it("lehnt fachliche Widersprüche strikt fail-closed ab", () => {
