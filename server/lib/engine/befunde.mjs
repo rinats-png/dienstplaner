@@ -6,7 +6,7 @@
    Rechenkern nutzt sie als Vorgabe und lässt sie über einen Haken ersetzen (merkmalPruefungSetzen / mitMerkmalen).
    ========================================================================== */
 import { istAbs2Verkuerzung, abs2Lage, abs2Heute, abs2PersonAusgeschlossen, ABS2_ZUSTAENDE } from "../ruhezeit-ausnahme.mjs";
-import { addDays, aufgabeGedeckt, aufgabeSchwere, ersatzruhetage, alterAm, pauseGenuegt, pausenAnwesenheit, pausenLuecke, brutto, tagesgrenzeVerletzt, bruttoAm, pausePflicht, HOECHST_TAG, dow, freieSonntage, FREIE_SONNTAGE_MIN, vorsorgeFaellig, stundengrenzeAusRegeln, dauer, montag, schutzEinsatz, regelMaengel, ruhezeitLage, ruhezeitAusgenommen, RUHEZEIT_GESETZ, ruhezeitStunden, between, NACHT_TAGE_SCHWELLE, maxFolgeLage, maxNachtFolgeLage } from "../regelwerk.mjs";
+import { addDays, aufgabeGedeckt, aufgabeSchwere, ersatzruhetage, alterAm, pauseGenuegt, pausenAnwesenheit, pausenLuecke, brutto, tagesgrenzeVerletzt, bruttoAm, pausePflicht, HOECHST_TAG, dow, freieSonntage, FREIE_SONNTAGE_MIN, vorsorgeFaellig, stundengrenzeAusRegeln, dauer, dauerAm, montag, schutzEinsatz, regelMaengel, ruhezeitLage, ruhezeitAusgenommen, RUHEZEIT_GESETZ, ruhezeitStunden, between, NACHT_TAGE_SCHWELLE, maxFolgeLage, maxNachtFolgeLage } from "../regelwerk.mjs";
 import { kannMerkmal } from "../paketliste.mjs";
 import { geteiltInaktivZusammenfassung, geteiltSpanneBefund } from "../modul-geteilterdienst.mjs";
 import { regelwertAnwenden } from "../branchenmodule.mjs";
@@ -561,7 +561,7 @@ export function pruefen(m, von, bis) {
           const tt = tagVon(tag);
           if (!tt.dienstId) return 0;
           const xx = daById.get(tt.dienstId);
-          return xx && xx.form !== "ruf" ? Math.round(dauer(xx) * 60) : 0;
+          return xx && !ruhezeitAusgenommen(xx) ? Math.round(dauerAm(tag, xx) * 60) : 0;
         };
         const regulaer = (_pid, mo) => { let min = 0;
           for (let i = 0; i < 7; i++) min += regulaerTag(_pid, addDays(mo, i));

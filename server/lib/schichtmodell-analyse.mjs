@@ -8,7 +8,7 @@
    ohne Abweichungen und Abwesenheiten, je Einheit ihre Folge ab dem Stichtag. Springer (Pool) fahren keine Folge.
    Ein Altmodell aus Dokumenten wird hier nicht eingelesen. Rein: keine Ablage, kein Netz, die Eingabe bleibt unverändert.
    ========================================================================== */
-import { addDays, arbeitsEnde, fenster, ruhezeitWirksam } from "./regelwerk.mjs";
+import { addDays, arbeitsEnde, dauerAm, fenster, ruhezeitAusgenommen, ruhezeitWirksam } from "./regelwerk.mjs";
 import { dauer, ohneZeiten } from "./schutzpruefung.mjs";
 import { einheitAm, einheitDienst, imDienst, qualGueltig } from "./fachpruefung.mjs";
 import { mindestFuer } from "./isteinfrieren.mjs";
@@ -120,10 +120,22 @@ function branchenmodulAnalyse(m, stichtag, tage, allSlots, personen) {
   let bereitschaftKonflikte = 0;
   if (aktiv("bereitschaftsdienst") && m.bereitschaft && typeof m.bereitschaft === "object") {
     const bIdx = bereitschaftIndex(m);
+    const daById = new Map(liste(m.dienstarten).filter(Boolean).map((d) => [d.id, d]));
     for (const p of personen) {
       const pid = String(p.p.id);
       if (!bIdx.nachPerson.has(pid)) continue;
-      for (const w of bereitschaftWochenBefunde(m, { personId: pid, von: stichtag, bis, index: bIdx })) {
+      const regulaerTagMinuten = (_pid, tag) => {
+        const did = einheitDienst(m, p.einheit, tag);
+        if (!did || did === "-") return 0;
+        const da = daById.get(did);
+        return da && !ohneZeiten(da) && !ruhezeitAusgenommen(da) ? Math.round(dauerAm(tag, da) * 60) : 0;
+      };
+      const regulaerMinuten = (_pid, mo) => {
+        let min = 0;
+        for (let i = 0; i < 7; i++) min += regulaerTagMinuten(_pid, addDays(mo, i));
+        return min;
+      };
+      for (const w of bereitschaftWochenBefunde(m, { personId: pid, von: stichtag, bis, regulaerMinuten, regulaerTagMinuten, index: bIdx })) {
         if (w.zustand === "verletzt") bereitschaftKonflikte += 1;
       }
     }

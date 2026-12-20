@@ -36,6 +36,7 @@
 import { modulAktiv, modulParameter, betrieblicheGrenzeStand, grenzeText, grenzeNichtWirksamText } from "./branchenmodule.mjs";
 import { REGELN_BRANCHEN, alsEinteilungsBefund } from "./branchenkatalog.mjs";
 import { MONAT, monatAbgeschlossen, monatVon } from "./monatsabschluss-stand.mjs";
+import { between, uhrversatz } from "./regelwerk.mjs";
 const MONATSNAMEN = ["Januar", "Februar", "März", "April", "Mai", "Juni", "Juli", "August", "September", "Oktober", "November", "Dezember"];
 const monatText = (monat) => (MONAT.test(String(monat))
   ? `${MONATSNAMEN[Number(monat.slice(5, 7)) - 1]} ${monat.slice(0, 4)}` : String(monat));
@@ -506,10 +507,13 @@ function bereitschaftAbschnitte(e, stufe, modus) {
  * @returns {Map<string, number>} Tag → Minuten (ganze Minuten, je Tag gerundet)
  */
 export function bereitschaftTagesMinuten(tag, e, stufe, modus) {
+  const basis = echterTag(tag) ? between("2000-01-01", tag) * TAG_MIN : null;
   const roh = new Map();
   for (const [a, b, w] of bereitschaftAbschnitte(e, stufe, modus)) {
     for (let k = Math.floor(a / TAG_MIN); k * TAG_MIN < b; k++) {
-      const ueber = Math.min(b, (k + 1) * TAG_MIN) - Math.max(a, k * TAG_MIN);
+      const segStart = Math.max(a, k * TAG_MIN);
+      const segEnd = Math.min(b, (k + 1) * TAG_MIN);
+      const ueber = (segEnd - segStart) + (basis !== null ? uhrversatz(basis + segStart, basis + segEnd) : 0);
       if (ueber > 0) { const t = addTage(tag, k); roh.set(t, (roh.get(t) || 0) + ueber * w); }
     }
   }
