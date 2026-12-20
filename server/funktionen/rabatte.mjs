@@ -48,6 +48,7 @@ export const ARTEN = Object.freeze([
 ]);
 
 export const ANWENDUNGSBEREICHE = Object.freeze(["grundtarif", "gesamt", "paket"]);
+export const KOMBINATIONS_MODI = Object.freeze(["zusaetzlich", "ersetzen"]);
 export const PAKET_IDS = Object.freeze(["sicherheit", "pflege", "klinik", "industrie"]);
 export const ABLAUF_STUFEN = Object.freeze([14, 7, 1, 0]);
 export const AUDIT_MAX = 1000;
@@ -152,6 +153,33 @@ function istObjekt(x) {
   return !!x && typeof x === "object" && !Array.isArray(x);
 }
 
+function hatKombinationsModusWert(k) {
+  return istObjekt(k)
+    && k.kombinationsModus !== undefined
+    && k.kombinationsModus !== null
+    && String(k.kombinationsModus).trim() !== "";
+}
+
+function istEinzelvereinbarung(k) {
+  return istObjekt(k) && (k.individuell === true || hatKombinationsModusWert(k));
+}
+
+function einzelvereinbarungValidieren(k) {
+  if (!KOMBINATIONS_MODI.includes(k.kombinationsModus)) {
+    return `Einzelvereinbarung benötigt einen gültigen kombinationsModus (${KOMBINATIONS_MODI.join(", ")}).`;
+  }
+  if (!ANWENDUNGSBEREICHE.includes(k.anwendungsbereich)) {
+    return `Einzelvereinbarung benötigt einen gültigen anwendungsbereich (${ANWENDUNGSBEREICHE.join(", ")}).`;
+  }
+  if (!datumGueltig(k.gueltigAb)) {
+    return "Einzelvereinbarung benötigt ein gültiges gueltigAb-Datum (JJJJ-MM-TT).";
+  }
+  if (!k.gueltigBis || !datumGueltig(k.gueltigBis) || k.gueltigBis < k.gueltigAb) {
+    return "Einzelvereinbarung benötigt ein gültiges gueltigBis-Datum (>= gueltigAb).";
+  }
+  return null;
+}
+
 function leeresDepot() {
   return { version: RABATTE_VERSION, konditionen: [], benachrichtigungen: [], audit: [] };
 }
@@ -162,6 +190,15 @@ export function depotNormalisieren(roh) {
   const konditionen = Array.isArray(roh.konditionen)
     ? roh.konditionen.filter(istObjekt).map((k) => {
       const copy = { ...k };
+      if (copy.art === "prozentnachlass") {
+        const hatModus = hatKombinationsModusWert(copy);
+        if (copy.individuell === undefined && !hatModus) {
+          copy.individuell = false;
+          copy.kombinationsModus = null;
+        } else if (copy.individuell === undefined && hatModus && KOMBINATIONS_MODI.includes(copy.kombinationsModus)) {
+          copy.individuell = true;
+        }
+      }
       if (copy.art === "aktionspaket") copy["verdrängtInklusivplatz"] = false;
       if (copy.art === "kiGuthaben") {
         const kontingent = Number.isInteger(copy.kontingent) && copy.kontingent >= 0 ? copy.kontingent : 0;
@@ -191,10 +228,12 @@ export function depotNormalisieren(roh) {
 
 /* Serialisierte Read-Modify-Write-Kette (analog alarm-historie.mjs):
    Verhindert Rennbedingungen bei parallelem KI-Verbrauch und Konditionsänderungen. */
-const ketten = new WeakMap();
-function mutexFuer(store) {
-  let k = ketten.get(store);
-  if (!k) { k = { p: Promise.resolve() }; ketten.set(store, k); }
+const ketten = new Map();
+function mutexFuer() {
+  /* getStore() liefert je Aufruf ein neues Wrapper-Objekt; daher nach Ablage-Wurzel serialisieren. */
+  const schluessel = `centric::${process.env.CENTRIC_DATEN || "/data"}`;
+  let k = ketten.get(schluessel);
+  if (!k) { k = { p: Promise.resolve() }; ketten.set(schluessel, k); }
   return k;
 }
 
@@ -332,12 +371,36 @@ export function konditionValidieren(eingabe, { urheber = "betreiber", jetztIso =
     if (!ANWENDUNGSBEREICHE.includes(bereich)) {
       return { ok: false, fehler: `Anwendungsbereich muss einer von ${ANWENDUNGSBEREICHE.join(", ")} sein.` };
     }
+    if (eingabe.individuell !== undefined && typeof eingabe.individuell !== "boolean") {
+      return { ok: false, fehler: "individuell muss ein Wahrheitswert (true/false) sein." };
+    }
+    const hatModus = hatKombinationsModusWert(eingabe);
+    if (eingabe.individuell === false && hatModus) {
+      return { ok: false, fehler: "individuell: false widerspricht einem gesetzten kombinationsModus." };
+    }
+    const istIndividuell = eingabe.individuell === true || hatModus;
+    let kombinationsModus = null;
+    if (istIndividuell) {
+      kombinationsModus = typeof eingabe.kombinationsModus === "string" ? eingabe.kombinationsModus.trim() : "";
+      if (typeof eingabe.gueltigAb !== "string" || !datumGueltig(eingabe.gueltigAb.trim())) {
+        return { ok: false, fehler: "Einzelvereinbarung benötigt ein gültiges gueltigAb-Datum (JJJJ-MM-TT)." };
+      }
+      const evFehler = einzelvereinbarungValidieren({
+        kombinationsModus,
+        anwendungsbereich: bereich,
+        gueltigAb: eingabe.gueltigAb.trim(),
+        gueltigBis,
+      });
+      if (evFehler) return { ok: false, fehler: evFehler };
+    }
     return {
       ok: true,
       kondition: {
         ...base,
         prozent: Math.round(prozent * 100) / 100,
         anwendungsbereich: bereich,
+        individuell: istIndividuell,
+        kombinationsModus,
       },
     };
   }
@@ -467,6 +530,7 @@ export function rabatteAufPostenAnwenden(posten, aktiveKonditionen, abrechnungsM
       rabattBetragEuro: 0,
       endsummeEuro: centZuEuro(zwischensummeCent),
       angewendet: [],
+      ungueltigeKonditionen: [],
       aktionspaketeAktiv: [],
       kiGuthabenAktiv: [],
       erweiterungenAktiv: [],
@@ -474,6 +538,7 @@ export function rabatteAufPostenAnwenden(posten, aktiveKonditionen, abrechnungsM
   }
 
   const angewendet = [];
+  const ungueltigeKonditionen = [];
   const aktionspaketeAktiv = [];
   const kiGuthabenAktiv = [];
   const erweiterungenAktiv = [];
@@ -538,43 +603,136 @@ export function rabatteAufPostenAnwenden(posten, aktiveKonditionen, abrechnungsM
     }
   }
 
-  /* 3. Prozentnachlässe: je Anwendungsbereich gilt der höchste aktive Nachlass (nicht kumulativ, nie negativ). */
+  /* 3. Prozentnachlässe:
+        - Standardrabatte (ohne individuell: true / kombinationsModus): je Anwendungsbereich gilt der höchste (nicht kumulativ).
+        - Ausdrückliche Einzelvereinbarungen:
+            * "ersetzen": ersetzt Standardrabatt(e) im selben Anwendungsbereich (auch 0 % möglich).
+            * "zusaetzlich": wird nach dem effektiven Basisnachlass sequenziell auf den Restbetrag in Cent gerechnet.
+        - Läuft eine befristete Einzelvereinbarung ab, lebt ein noch aktiver Standardrabatt automatisch wieder auf. */
   const aktiveProzente = konditionen.filter((k) => k && k.art === "prozentnachlass"
-    && konditionAktivImMonat(k, abrechnungsMonat)
-    && typeof k.prozent === "number" && Number.isFinite(k.prozent) && k.prozent > 0 && k.prozent <= 100);
+    && konditionAktivImMonat(k, abrechnungsMonat));
 
-  const besteJeBereich = new Map();
+  const besteStandardJeBereich = new Map();
+  const besteErsetzenJeBereich = new Map();
+  const zusaetzlichJeBereich = new Map();
+
   for (const k of aktiveProzente) {
-    const alt = besteJeBereich.get(k.anwendungsbereich);
-    if (!alt || k.prozent > alt.prozent) besteJeBereich.set(k.anwendungsbereich, k);
+    if (typeof k.prozent !== "number" || !Number.isFinite(k.prozent) || k.prozent < 0 || k.prozent > 100) {
+      continue;
+    }
+    if (istEinzelvereinbarung(k)) {
+      const evFehler = einzelvereinbarungValidieren(k);
+      if (evFehler) {
+        ungueltigeKonditionen.push({ konditionId: k.id ?? null, grund: evFehler });
+        continue;
+      }
+      if (k.kombinationsModus === "ersetzen") {
+        const alt = besteErsetzenJeBereich.get(k.anwendungsbereich);
+        const zeitNeu = String(k.geaendertAm || k.erstelltAm || "");
+        const zeitAlt = alt ? String(alt.geaendertAm || alt.erstelltAm || "") : "";
+        const idNeu = String(k.id || "");
+        const idAlt = alt ? String(alt.id || "") : "";
+        if (
+          !alt
+          || zeitNeu > zeitAlt
+          || (zeitNeu === zeitAlt && k.prozent > alt.prozent)
+          || (zeitNeu === zeitAlt && k.prozent === alt.prozent && idNeu.localeCompare(idAlt) < 0)
+        ) {
+          besteErsetzenJeBereich.set(k.anwendungsbereich, k);
+        }
+      } else if (k.kombinationsModus === "zusaetzlich" && k.prozent > 0) {
+        const liste = zusaetzlichJeBereich.get(k.anwendungsbereich) || [];
+        liste.push(k);
+        zusaetzlichJeBereich.set(k.anwendungsbereich, liste);
+      }
+      continue;
+    }
+    if (k.prozent <= 0 || !ANWENDUNGSBEREICHE.includes(k.anwendungsbereich)) continue;
+    const alt = besteStandardJeBereich.get(k.anwendungsbereich);
+    if (
+      !alt
+      || k.prozent > alt.prozent
+      || (k.prozent === alt.prozent && String(k.id || "").localeCompare(String(alt.id || "")) < 0)
+    ) {
+      besteStandardJeBereich.set(k.anwendungsbereich, k);
+    }
   }
 
-  /* Reihenfolge: spezifische Bereiche zuerst (grundtarif, paket), danach gesamt — jede Zeile höchstens einmal bis 0 Cent. */
-  const reihenfolge = ["grundtarif", "paket", "gesamt"];
-  for (const bereich of reihenfolge) {
-    const k = besteJeBereich.get(bereich);
-    if (!k) continue;
+  /* Reihenfolge: spezifische Bereiche zuerst (grundtarif, paket), danach gesamt — Cent-genau, nie negativ. */
+  const zeilePasstBereich = (z, bereich) => {
+    if (z.abgeschlossen || z.inklusiv === true || z.restCent <= 0) return false;
+    if (bereich === "grundtarif") return z.art === "grundtarif";
+    if (bereich === "paket") return z.art === "paket";
+    if (bereich === "gesamt") return RABATTFAEHIGE_ARTEN.has(z.art);
+    return false;
+  };
+  const prozentAufBereichAnwenden = (bereich, k, hinweisText) => {
     let abzugGesamt = 0;
     for (const z of zeilen) {
-      if (z.abgeschlossen || z.inklusiv === true || z.restCent <= 0) continue;
-      if (bereich === "grundtarif" && z.art !== "grundtarif") continue;
-      if (bereich === "paket" && z.art !== "paket") continue;
-      if (bereich === "gesamt" && !RABATTFAEHIGE_ARTEN.has(z.art)) continue;
+      if (!zeilePasstBereich(z, bereich)) continue;
       const abzug = Math.min(z.restCent, Math.round((z.restCent * k.prozent) / 100));
       if (abzug <= 0) continue;
       z.rabattCent += abzug;
       z.restCent -= abzug;
       abzugGesamt += abzug;
-      z.hinweise.push(`${k.prozent} % Nachlass (${bereich})`);
+      z.hinweise.push(hinweisText);
     }
-    if (abzugGesamt > 0) {
-      angewendet.push({
-        konditionId: k.id,
-        art: "prozentnachlass",
-        anwendungsbereich: bereich,
-        prozent: k.prozent,
-        abzugEuro: centZuEuro(abzugGesamt),
-      });
+    return abzugGesamt;
+  };
+
+  const reihenfolge = ["grundtarif", "paket", "gesamt"];
+  for (const bereich of reihenfolge) {
+    const std = besteStandardJeBereich.get(bereich) || null;
+    const ers = besteErsetzenJeBereich.get(bereich) || null;
+    if (ers) {
+      const abzugGesamt = prozentAufBereichAnwenden(bereich, ers, `${ers.prozent} % Einzelvereinbarung (ersetzen, ${bereich})`);
+      if (abzugGesamt > 0 || std) {
+        angewendet.push({
+          konditionId: ers.id,
+          art: "prozentnachlass",
+          anwendungsbereich: bereich,
+          prozent: ers.prozent,
+          abzugEuro: centZuEuro(abzugGesamt),
+          individuell: true,
+          kombinationsModus: "ersetzen",
+          ersetztStandard: Boolean(std),
+          ...(std ? { ersetzteKonditionId: std.id ?? null, ersetzteProzent: std.prozent } : {}),
+        });
+      }
+    } else if (std) {
+      const abzugGesamt = prozentAufBereichAnwenden(bereich, std, `${std.prozent} % Nachlass (${bereich})`);
+      if (abzugGesamt > 0) {
+        angewendet.push({
+          konditionId: std.id,
+          art: "prozentnachlass",
+          anwendungsbereich: bereich,
+          prozent: std.prozent,
+          abzugEuro: centZuEuro(abzugGesamt),
+          individuell: false,
+          kombinationsModus: null,
+        });
+      }
+    }
+
+    const zusListe = (zusaetzlichJeBereich.get(bereich) || []).slice().sort((a, b) => {
+      const zeitA = String(a.erstelltAm || "");
+      const zeitB = String(b.erstelltAm || "");
+      if (zeitA !== zeitB) return zeitA.localeCompare(zeitB);
+      return String(a.id || "").localeCompare(String(b.id || ""));
+    });
+    for (const zK of zusListe) {
+      const abzugGesamt = prozentAufBereichAnwenden(bereich, zK, `${zK.prozent} % Einzelvereinbarung (zusaetzlich, ${bereich})`);
+      if (abzugGesamt > 0) {
+        angewendet.push({
+          konditionId: zK.id,
+          art: "prozentnachlass",
+          anwendungsbereich: bereich,
+          prozent: zK.prozent,
+          abzugEuro: centZuEuro(abzugGesamt),
+          individuell: true,
+          kombinationsModus: "zusaetzlich",
+        });
+      }
     }
   }
 
@@ -617,6 +775,7 @@ export function rabatteAufPostenAnwenden(posten, aktiveKonditionen, abrechnungsM
     rabattBetragEuro: centZuEuro(rabattCent),
     endsummeEuro: centZuEuro(endsummeCent),
     angewendet,
+    ungueltigeKonditionen,
     aktionspaketeAktiv,
     kiGuthabenAktiv,
     erweiterungenAktiv,
@@ -760,7 +919,15 @@ function kundenKonditionBereinigen(k) {
     gueltigAb: k.gueltigAb,
     gueltigBis: k.gueltigBis,
   };
-  if (k.art === "prozentnachlass") return { ...basis, prozent: k.prozent, anwendungsbereich: k.anwendungsbereich };
+  if (k.art === "prozentnachlass") {
+    return {
+      ...basis,
+      prozent: k.prozent,
+      anwendungsbereich: k.anwendungsbereich,
+      individuell: k.individuell === true || hatKombinationsModusWert(k),
+      kombinationsModus: k.kombinationsModus ?? null,
+    };
+  }
   if (k.art === "freimonate") return { ...basis, anzahlMonate: k.anzahlMonate, startMonat: k.startMonat, verbleibend: k.verbleibend };
   if (k.art === "aktionspaket") return { ...basis, paketId: k.paketId, verdrängtInklusivplatz: false };
   if (k.art === "kiGuthaben") return { ...basis, kontingent: k.kontingent, verbraucht: k.verbraucht, verbleibend: k.verbleibend };
@@ -970,50 +1137,127 @@ export async function rabatteBehandeln(req, optionen = {}) {
         }
         if (ziel.status !== "aktiv") return { ok: false, status: 409, fehler: "Beendete Konditionen können nicht geändert werden." };
         const aenderungen = {};
+        let neuBegruendung = ziel.begruendung;
+        let neuGueltigAb = ziel.gueltigAb;
+        let neuGueltigBis = ziel.gueltigBis;
+        let neuProzent = ziel.prozent;
+        let neuBereich = ziel.anwendungsbereich;
+        let neuIndividuell = ziel.individuell === true || hatKombinationsModusWert(ziel);
+        let neuKombinationsModus = ziel.kombinationsModus ?? null;
 
         if (r.daten.begruendung !== undefined) {
           const b = textSauber(r.daten.begruendung, BEGRUENDUNG_MAX);
           if (!b) return { ok: false, status: 422, fehler: "Begründung ist ungültig." };
-          ziel.begruendung = b;
+          neuBegruendung = b;
           aenderungen.begruendung = b;
+        }
+        if (r.daten.gueltigAb !== undefined) {
+          const ga = typeof r.daten.gueltigAb === "string" ? r.daten.gueltigAb.trim() : "";
+          if (!datumGueltig(ga)) {
+            return { ok: false, status: 422, fehler: "gueltigAb muss ein gültiges Datum (JJJJ-MM-TT) sein." };
+          }
+          neuGueltigAb = ga;
+          aenderungen.gueltigAb = ga;
         }
         if (r.daten.gueltigBis !== undefined) {
           if (r.daten.gueltigBis === null || r.daten.gueltigBis === "") {
             if (["aktionspaket", "kiGuthaben", "erweiterung"].includes(ziel.art)) {
               return { ok: false, status: 422, fehler: "Ablaufdatum darf bei dieser Art nicht entfernt werden." };
             }
-            ziel.gueltigBis = null;
+            neuGueltigBis = null;
             aenderungen.gueltigBis = null;
           } else {
             const g = String(r.daten.gueltigBis).trim();
-            if (!datumGueltig(g) || g < ziel.gueltigAb) {
-              return { ok: false, status: 422, fehler: "gueltigBis ist ungültig oder liegt vor gueltigAb." };
+            if (!datumGueltig(g)) {
+              return { ok: false, status: 422, fehler: "gueltigBis ist ungültig." };
             }
-            ziel.gueltigBis = g;
+            neuGueltigBis = g;
             aenderungen.gueltigBis = g;
           }
         }
-        if (ziel.art === "prozentnachlass" && r.daten.prozent !== undefined) {
-          if (typeof r.daten.prozent !== "number" || !Number.isFinite(r.daten.prozent) || r.daten.prozent < 0 || r.daten.prozent > 100) {
-            return { ok: false, status: 422, fehler: "Prozentnachlass muss zwischen 0 und 100 liegen." };
-          }
-          ziel.prozent = Math.round(r.daten.prozent * 100) / 100;
-          aenderungen.prozent = ziel.prozent;
+        if (neuGueltigBis !== null && neuGueltigBis < neuGueltigAb) {
+          return { ok: false, status: 422, fehler: "gueltigBis darf nicht vor gueltigAb liegen." };
         }
-        if (ziel.art === "aktionspaket") {
-          ziel["verdrängtInklusivplatz"] = false;
+        if (ziel.art === "prozentnachlass") {
+          if (r.daten.prozent !== undefined) {
+            if (typeof r.daten.prozent !== "number" || !Number.isFinite(r.daten.prozent) || r.daten.prozent < 0 || r.daten.prozent > 100) {
+              return { ok: false, status: 422, fehler: "Prozentnachlass muss zwischen 0 und 100 liegen." };
+            }
+            neuProzent = Math.round(r.daten.prozent * 100) / 100;
+            aenderungen.prozent = neuProzent;
+          }
+          if (r.daten.anwendungsbereich !== undefined) {
+            if (!ANWENDUNGSBEREICHE.includes(r.daten.anwendungsbereich)) {
+              return { ok: false, status: 422, fehler: `Anwendungsbereich muss einer von ${ANWENDUNGSBEREICHE.join(", ")} sein.` };
+            }
+            neuBereich = r.daten.anwendungsbereich;
+            aenderungen.anwendungsbereich = neuBereich;
+          }
+          if (r.daten.individuell !== undefined && typeof r.daten.individuell !== "boolean") {
+            return { ok: false, status: 422, fehler: "individuell muss ein Wahrheitswert (true/false) sein." };
+          }
+          if (r.daten.kombinationsModus !== undefined) {
+            if (r.daten.kombinationsModus === null || String(r.daten.kombinationsModus).trim() === "") {
+              neuKombinationsModus = null;
+              aenderungen.kombinationsModus = null;
+            } else {
+              const modus = typeof r.daten.kombinationsModus === "string" ? r.daten.kombinationsModus.trim() : "";
+              if (!KOMBINATIONS_MODI.includes(modus)) {
+                return { ok: false, status: 422, fehler: `kombinationsModus muss einer von ${KOMBINATIONS_MODI.join(", ")} sein.` };
+              }
+              neuKombinationsModus = modus;
+              aenderungen.kombinationsModus = modus;
+              if (r.daten.individuell === undefined) {
+                neuIndividuell = true;
+                aenderungen.individuell = true;
+              }
+            }
+          }
+          if (r.daten.individuell !== undefined) {
+            neuIndividuell = r.daten.individuell;
+            aenderungen.individuell = neuIndividuell;
+          }
+          if (neuIndividuell === false && neuKombinationsModus !== null) {
+            return { ok: false, status: 422, fehler: "individuell: false widerspricht einem gesetzten kombinationsModus." };
+          }
+          if (neuIndividuell) {
+            const evFehler = einzelvereinbarungValidieren({
+              kombinationsModus: neuKombinationsModus,
+              anwendungsbereich: neuBereich,
+              gueltigAb: neuGueltigAb,
+              gueltigBis: neuGueltigBis,
+            });
+            if (evFehler) return { ok: false, status: 422, fehler: evFehler };
+          }
         }
         let aktion = "aenderung";
+        let kiNachbuchen = 0;
         if (ziel.art === "kiGuthaben" && r.daten.nachbuchen !== undefined) {
           const n = r.daten.nachbuchen;
           if (!Number.isInteger(n) || n <= 0 || n > 1_000_000) {
             return { ok: false, status: 422, fehler: "Nachbuchung muss eine positive ganze Zahl sein." };
           }
-          ziel.kontingent = (ziel.kontingent || 0) + n;
-          ziel.verbleibend = Math.max(0, ziel.kontingent - (ziel.verbraucht || 0));
-          aenderungen.nachbuchen = n;
-          aenderungen.kontingent = ziel.kontingent;
+          kiNachbuchen = n;
           aktion = "ki_nachbuchung";
+        }
+
+        ziel.begruendung = neuBegruendung;
+        ziel.gueltigAb = neuGueltigAb;
+        ziel.gueltigBis = neuGueltigBis;
+        if (ziel.art === "prozentnachlass") {
+          ziel.prozent = neuProzent;
+          ziel.anwendungsbereich = neuBereich;
+          ziel.individuell = neuIndividuell;
+          ziel.kombinationsModus = neuKombinationsModus;
+        }
+        if (ziel.art === "aktionspaket") {
+          ziel["verdrängtInklusivplatz"] = false;
+        }
+        if (kiNachbuchen > 0) {
+          ziel.kontingent = (ziel.kontingent || 0) + kiNachbuchen;
+          ziel.verbleibend = Math.max(0, ziel.kontingent - (ziel.verbraucht || 0));
+          aenderungen.nachbuchen = kiNachbuchen;
+          aenderungen.kontingent = ziel.kontingent;
         }
 
         ziel.geaendertAm = jetztIso;
