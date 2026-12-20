@@ -177,7 +177,7 @@ async function einloggen(email, passwort = GUT, zweifaktor = undefined) {
   return r;
 }
 
-async function totpAktivieren(accountId, zeitMs = Date.now()) {
+async function totpAktivieren(accountId, zeitMs = Date.now()) { // zeit-ok: relative TOTP-/Sitzungsfristen gegen echte Serverlaufzeit
   const s = laden();
   const beg = await KF.kontoFaktorBeginnen(s, accountId);
   expect(beg.ok, beg.grund).toBe(true);

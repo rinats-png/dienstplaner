@@ -68,8 +68,8 @@ const betrieb = (id, extra = {}) => ({
   abwesenheiten: [],
   krankmeldungen: [],
   nachrichten: [
-    { id: `n-${id}-1`, personId: "ma", art: "aushang", erstellt: new Date().toISOString(), quelle: { von: "ma" } },
-    { id: `n-${id}-inj`, personId: "inj", art: "aushang", erstellt: new Date().toISOString(), quelle: { von: "lt" } },
+    { id: `n-${id}-1`, personId: "ma", art: "aushang", erstellt: new Date().toISOString(), quelle: { von: "ma" } }, // zeit-ok: relativer Erstellungszeitpunkt gegen echte Serverlaufzeit
+    { id: `n-${id}-inj`, personId: "inj", art: "aushang", erstellt: new Date().toISOString(), quelle: { von: "lt" } }, // zeit-ok: relativer Erstellungszeitpunkt gegen echte Serverlaufzeit
   ],
   notrufe: [],
   anfragen: [],
@@ -121,7 +121,7 @@ beforeAll(async () => {
   wurzel = await mkdtemp(path.join(tmpdir(), "centric-s24-18-"));
   process.env.CENTRIC_DATEN = wurzel;
   process.env.CENTRIC_ABLAGE = "dateien";
-  process.env.CENTRIC_PFEFFER = "pfeffer-nur-fuer-s24-18-pruefung-012345";
+  process.env.CENTRIC_PFEFFER = "pfeffer-nur-zum-pruefen-s24-18-synthetisch";
   delete process.env.RESEND_API_KEY;
   delete process.env.CENTRIC_MAIL_WEG;
   delete process.env.CENTRIC_HILFE_ASSISTENT;
@@ -159,7 +159,7 @@ beforeAll(async () => {
       P("ma-b", "mitarbeiter", { vorname: "FremdMitarb", nachname: "TenantB", email: "mab@example.org" }),
     ],
     nachrichten: [
-      { id: "n-m-b-secret", personId: "ma-b", art: "aushang", erstellt: new Date().toISOString(), quelle: { von: "lt" } },
+      { id: "n-m-b-secret", personId: "ma-b", art: "aushang", erstellt: new Date().toISOString(), quelle: { von: "lt" } }, // zeit-ok: Erstellungszeitpunkt gegen echte Serverlaufzeit
     ],
   });
   await B.bestandSchreiben(laden(), "s24r", { version: 9, mandanten: [bA, bB] }, { durch: "Pruefung" });
@@ -416,7 +416,7 @@ describe("S24-18: Kontakt (/api/kontakt/*)", () => {
   it("strenge Origin/CORS-Prüfung, Header-Injection-Abwehr, nosniff & Rate-Limit", async () => {
     const gesendet = [];
     const h = kontaktMod.kontaktHandler({ senden: async (an, betreff, text) => { gesendet.push({ an, betreff, text }); return { ok: true, id: "t1" }; } });
-    const marke = () => kontaktLib.markeAusstellen(Date.now() - 10_000);
+    const marke = () => kontaktLib.markeAusstellen(Date.now() - 10_000); // zeit-ok: echte Zeitmarke für Mindestausfüllzeit des Servers
     const basis = { anliegen: "kontakt", name: "Rina Probe", mail: "rina@example.org", nachricht: "Kurze Frage zur Dienstplanung.", einwilligung: true };
 
     // Ohne Origin auf POST (auch mit sec-fetch-site: same-origin): 403 ohne CORS

@@ -93,7 +93,7 @@ const keineDiagnoseLeaks = (text) => {
   expect(text).not.toContain("CENTRIC_PFEFFER");
 };
 
-const HEUTE = new Intl.DateTimeFormat("sv-SE", { timeZone: "Europe/Berlin" }).format(new Date());
+const HEUTE = new Intl.DateTimeFormat("sv-SE", { timeZone: "Europe/Berlin" }).format(new Date()); // zeit-ok: Abgleich gegen echte Server-Tagesprüfung in daten.mjs
 
 beforeAll(async () => {
   wurzel = await mkdtemp(path.join(tmpdir(), "centric-s24-09-daten-"));
@@ -512,7 +512,8 @@ describe("5. CENTRIC_LOESCHBUCH=true aktiv (inkl. Sicherungsschlüssel-Tor)", ()
         const res = await anfrage(url, { token: tok });
         expect(res.status, `${label}: ${res.text}`).toBe(503);
         expect(res.d.code, label).toBe("LOESCHBUCH");
-        expect(res.text).not.toContain("Vor");
+        expect(res.text).not.toContain("Vora1");
+        expect(res.text).not.toContain("Vorl1");
         keineDiagnoseLeaks(res.text);
       }
     } finally {

@@ -233,7 +233,7 @@ describe("S24-14 — CSV-Sicherheit (src/csvfeld.js)", () => {
     expect(datei.startsWith("\uFEFF")).toBe(true);
     expect(datei).toBe("\uFEFFKopf;Wert\r\nSüd;1,5");
     expect(datei.includes("\r\n")).toBe(true);
-    expect(datei.replace(/\r\n/g, "")).not.toContain("\n");
+    expect(datei.replace(/\r\n/g, "")).not.toContain("\n"); // kollision-ok: prüft reines CRLF ohne einzelne LF-Zeilenumbrüche
   });
 });
 
