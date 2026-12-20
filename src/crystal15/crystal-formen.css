@@ -107,6 +107,15 @@
   stroke: var(--c15-licht, var(--v4-line));
   stroke-width: var(--c15-kantenbreite, 1px);
 }
+/* Beweglicher Amber-Flare nur im dunklen Thema (Midnight Amber, v15.js:154 / midnight.css:55,123). */
+.c15f-stufen-flare {
+  display: none;
+  fill: none;
+  stroke-width: 2.6px;
+}
+:root[data-thema="dunkel"] .sw-root:not(.feldmodus) .c15f-stufen-flare {
+  display: block;
+}
 .c15f-stufe-oben,
 .c15f-stufe-koerper {
   position: relative;
@@ -208,6 +217,9 @@
 }
 .c15f-woche-mulde {
   padding: 12px;
+}
+.c15f-leer-mulde {
+  display: block;
 }
 .c15f-achtung-zeile {
   margin-bottom: 6px;

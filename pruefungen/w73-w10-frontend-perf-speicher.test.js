@@ -82,3 +82,62 @@ describe("W73-W10 werkzeug/crystal15-perf-matrix.mjs", () => {
     expect(bericht.stufen.every((s) => s.moduleAnzahl === 12 && s.lookupTreffer === s.maAnzahl && s.verwendetSumme === s.abweichungenAnzahl)).toBe(true);
   });
 });
+
+describe("W73-W10 Runde 1b — Memory-Leak-, Cache- & Timer-Cleanup-Audit", () => {
+  it("src/lib/abdunkeln.js & src/speicher.js: FIFO-Obergrenzen gegen unbegrenztes Cache-Wachstum", () => {
+    const abd = lies("src/lib/abdunkeln.js");
+    expect(abd).toContain("GEMERKT_MAX = 512");
+    expect(abd).toContain("gemerkt.delete(gemerkt.keys().next().value)");
+
+    const sp = lies("src/speicher.js");
+    expect(sp).toContain("SELBST_BESTAETIGT_MAX = 1000");
+    expect(sp).toContain("selbstBestaetigt.delete(selbstBestaetigt.values().next().value)");
+  });
+
+  it("einstellungen.jsx, betreiberrabatte.jsx, zahlungsstatus-karte.jsx & App.jsx: clearTimeout auf Repeat & Unmount", () => {
+    for (const [datei, ref] of [
+      ["src/ansichten/einstellungen.jsx", "meldeTimerRef"],
+      ["src/ansichten/betreiberrabatte.jsx", "meldungTimerRef"],
+      ["src/komponenten/zahlungsstatus-karte.jsx", "meldungTimerRef"],
+      ["src/App.jsx", "meldeTimerRef"],
+    ]) {
+      const src = lies(datei);
+      expect(src, datei).toContain(`${ref} = useRef(null)`);
+      expect(src, datei).toContain(`clearTimeout(${ref}.current)`);
+    }
+  });
+});
+
+describe("W73-W10 Runde 1c — Server-Memory- & Unbounded-Cache-Audit (10.000 Mandanten)", () => {
+  it("server/funktionen/daten.mjs: Obergrenzen für skFaktorBestaetigt, skZuletzt & wirkungBeobachtet", () => {
+    const src = lies("server/funktionen/daten.mjs");
+    expect(src).toContain("SK_FAKTOR_MAX = 5000");
+    expect(src).toContain("SK_ZULETZT_MAX = 5000");
+    expect(src).toContain("WIRKUNG_BEOBACHTET_MAX = 5000");
+    expect(src).toContain("skFaktorMerken(skFaktorSchl, Date.now())");
+  });
+
+  it("ablage.mjs, teilweg.mjs, feiertage.mjs, schutzpruefung.mjs, schemas.mjs & versand.mjs: Cache-Deckel", () => {
+    expect(lies("server/lib/ablage.mjs")).toContain("ANGELEGT_MAX = 5000");
+    expect(lies("server/lib/teilweg.mjs")).toContain("AUFGERAEUMT_MAX = 5000");
+    expect(lies("server/lib/feiertage.mjs")).toContain("FCACHE_MAX = 2000");
+    expect(lies("server/lib/schutzpruefung.mjs")).toContain("if (je.size > 2000) je.clear();");
+    expect(lies("server/lib/intelligence/schemas.mjs")).toContain("MUSTER_CACHE_MAX = 512");
+    const versand = lies("server/lib/versand.mjs");
+    expect((versand.match(/if \(platzGrenze\.size > 5000\) platzGrenze\.clear\(\);/g) || []).length).toBeGreaterThanOrEqual(2);
+  });
+
+  it("feiertage & addDays liefern bei >2000 Cache-Schlüsseln korrekte Werte ohne Fehler", async () => {
+    const { feiertage } = await import("../server/lib/feiertage.mjs");
+    const { addDays } = await import("../server/lib/schutzpruefung.mjs");
+    for (let y = 2000; y < 2150; y++) {
+      for (const l of ["BY", "BE", "BW", "NW", "SN", "TH", "SL", "HH", "NI", "HE", "RP", "ST", "SH", "BB", "MV", "HB"]) {
+        feiertage(y, l);
+      }
+    }
+    expect(feiertage(2026, "BY")["2026-01-06"]).toBe("Heilige Drei Könige");
+    expect(feiertage(2026, "SN")["2026-11-18"]).toBe("Buß- und Bettag");
+    for (let i = 0; i <= 2100; i++) addDays("2026-01-01", i);
+    expect(addDays("2026-01-01", 10)).toBe("2026-01-11");
+  });
+});

@@ -121,6 +121,7 @@ test.describe("E1: Bedienwege der Branchenmodule (Testserver mit Modulen „vorl
     await expect(bereich(page).getByRole("button", { name: "Einschalten", exact: true })).toHaveCount(12);
     await expect(bereich(page).getByText("Keine Moduloberfläche: Kein Branchenmodul wirkt in diesem Betrieb.")).toBeVisible();
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), "kein waagrechtes Scrollen").toBe(true);
+    await page.evaluate(() => new Promise((r) => { window.scrollTo(0, 0); requestAnimationFrame(() => requestAnimationFrame(r)); }));
     await axePruefen(page, testInfo, "module-verwaltung-aus");
   });
 

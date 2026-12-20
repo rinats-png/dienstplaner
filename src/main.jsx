@@ -152,7 +152,7 @@ function Preise({ onZurueck, onStarten }) {
      und eine zweite Preisliste ist am Ende ein Preisversprechen, das die
      Anwendung nicht einhält. */
   const alle = STUFEN.map((s) => preisFuer(s, planer, standorte, buchbareAuswahl(pakete)));
-  const passend = alle.find((a) => a.stufe.id === passendeStufe(planer).id) || alle[alle.length - 1];
+  const passend = alle.find((a) => a.stufe.id === passendeStufe(planer, standorte).id) || alle[alle.length - 1];
   const S = K.summeFuer([...passend.pakete.zahlend, ...passend.pakete.frei].map((p) => p.id));
 
   const aendereStandort = (i, wert) =>
@@ -191,9 +191,8 @@ function Preise({ onZurueck, onStarten }) {
         Was CENTRIC kostet</h1>
       <p style={{ fontSize: 15.5, color: C.dim, lineHeight: 1.6, margin: "0 0 8px",
         maxWidth: 560 }}>
-        Bezahlt wird, wer plant. <b style={{ color: C.text }}>Der Preis richtet sich nach
-        Planer-Zugängen und Standorten</b> — Beschäftigte, Sub-Planer, Betriebsrat und Standorte
-        innerhalb des Kontingents gehen nicht in diesen Preis ein.
+        Klare Standardtarife ohne zusätzliche Standortpauschalen. <b style={{ color: C.text }}>Der Tarif richtet sich nach
+        Standorten, aktiven Beschäftigten und Planer-Zugängen</b> — der erste Betriebsleiter ist zusätzlich inklusive.
       </p>
       <p style={{ fontSize: 14, color: C.dim, lineHeight: 1.6, margin: "0 0 32px",
         maxWidth: 560 }}>
@@ -347,9 +346,10 @@ function Preise({ onZurueck, onStarten }) {
             </div>)}
 
           <div style={{ marginTop: 14, fontSize: 13, color: C.dim, lineHeight: 1.5 }}>
-            {passend.stufe.name} enthält {passend.stufe.planerInklusive} Planer-Zug{passend.stufe.planerInklusive === 1 ? "ang" : "änge"} und {passend.stufe.standorteInklusive} Standort
-            {passend.stufe.standorteInklusive === 1 ? "" : "e"} beliebiger Größe. Beschäftigte, Sub-Planer und
-            Betriebsrat gehen nicht in diesen Preis ein — ihre Zahl ändert ihn nicht.
+            {passend.stufe.name} enthält {passend.stufe.planerInklusive} Planer-Zug{passend.stufe.planerInklusive === 1 ? "ang" : "änge"}
+            {" "}und {passend.stufe.standorteInklusive} Standort{passend.stufe.standorteInklusive === 1 ? "" : "e"}
+            {passend.stufe.maxMitarbeiter ? ` (bis ${passend.stufe.maxMitarbeiter} aktive Beschäftigte${passend.stufe.maxMitarbeiterProStandort ? `, bei 2 Standorten max. ${passend.stufe.maxMitarbeiterProStandort} je Standort` : ""})` : ""}.
+            {" "}Innerhalb der Standardtarife fallen keine zusätzlichen Standortpauschalen an.
           </div>
         </div>
       </div>
@@ -369,7 +369,9 @@ function Preise({ onZurueck, onStarten }) {
               <Zahl wert={a.stufe.grund + " €"} einheit="/ Monat" /><Kennz t={K.tarife} />
               <div style={{ fontSize: 13, color: C.dim, marginTop: 8, marginBottom: 18 }}>
                 {a.stufe.planerInklusive} Planer-Zug{a.stufe.planerInklusive === 1 ? "ang" : "änge"},
-                {" "}{a.stufe.standorteInklusive} Standort{a.stufe.standorteInklusive === 1 ? "" : "e"} inklusive
+                {" "}{a.stufe.standorteInklusive} Standort{a.stufe.standorteInklusive === 1 ? "" : "e"}
+                {a.stufe.maxMitarbeiter ? `, bis ${a.stufe.maxMitarbeiter} aktive MA` : ""}
+                {" "}inklusive
               </div>
               <ul style={{ margin: 0, padding: 0, listStyle: "none", display: "grid", gap: 9 }}>
                 {leistungenAnzeige(a.stufe.leistungen).map((w, i) => (
@@ -383,26 +385,36 @@ function Preise({ onZurueck, onStarten }) {
         })}
       </div>
 
-      {/* ------------------------- Der Zuschlag -------------------------- */}
+      {/* ------------------------- Standorte & Grenzen -------------------------- */}
       <div style={{ background: C.flaeche, border: `1px solid ${C.line}`, borderRadius: "var(--v4-r-mittel)",
         padding: 24, marginBottom: 36 }}>
-        <div style={{ fontSize: 16, fontWeight: 640, marginBottom: 8 }}>Standortzuschlag</div>
-        <div style={{ fontSize: 13.5, color: C.dim, lineHeight: 1.6, marginBottom: 18 }}>
-          Gilt nur für Standorte über dem Kontingent der Stufe — die größten zählen
-          automatisch dazu, unabhängig von ihrer Größe. Maßgeblich sind Zahl und
-          Größe der Standorte über dem Kontingent, nicht das Wachstum an einem Ort; erst ein
-          weiterer, eigenständiger Standort ab fünfzehn Personen macht einen Unterschied.
-        </div>
-        <div style={{ display: "flex", gap: 10, flexWrap: "wrap" }}>
-          {STANDORT_BAENDER.map((b, i) => (
-            <div key={i} style={{ flex: "1 1 130px", padding: "13px 15px", borderRadius: "var(--v4-r-mittel)",
-              border: `1px solid ${C.line}` }}>
-              <div style={{ fontSize: 12.5, color: C.dim }}>{b.label}</div>
-              <div style={{ fontSize: 19, fontWeight: 600, marginTop: 4,
-                fontVariantNumeric: "tabular-nums",
-                color: b.zuschlag ? C.accent : C.dim }}>{b.zuschlag ? `+${b.zuschlag} €` : "0 €"}<Kennz t={K.standortStaffel} /></div>
-            </div>))}
-        </div>
+        <div style={{ fontSize: 16, fontWeight: 640, marginBottom: 8 }}>Standorte &amp; Tarifgrenzen</div>
+        {STANDORT_BAENDER.length > 0 ? (
+          <>
+            <div style={{ fontSize: 13.5, color: C.dim, lineHeight: 1.6, marginBottom: 18 }}>
+              Gilt nur für Standorte über dem Kontingent der Stufe — die größten zählen
+              automatisch dazu, unabhängig von ihrer Größe. Maßgeblich sind Zahl und
+              Größe der Standorte über dem Kontingent, nicht das Wachstum an einem Ort; erst ein
+              weiterer, eigenständiger Standort ab fünfzehn Personen macht einen Unterschied.
+            </div>
+            <div style={{ display: "flex", gap: 10, flexWrap: "wrap" }}>
+              {STANDORT_BAENDER.map((b, i) => (
+                <div key={i} style={{ flex: "1 1 130px", padding: "13px 15px", borderRadius: "var(--v4-r-mittel)",
+                  border: `1px solid ${C.line}` }}>
+                  <div style={{ fontSize: 12.5, color: C.dim }}>{b.label}</div>
+                  <div style={{ fontSize: 19, fontWeight: 600, marginTop: 4,
+                    fontVariantNumeric: "tabular-nums",
+                    color: b.zuschlag ? C.accent : C.dim }}>{b.zuschlag ? `+${b.zuschlag} €` : "0 €"}<Kennz t={K.standortStaffel} /></div>
+                </div>))}
+            </div>
+          </>
+        ) : (
+          <div style={{ fontSize: 13.5, color: C.dim, lineHeight: 1.6 }}>
+            Innerhalb der Standardtarife fallen keine zusätzlichen Standortpauschalen an:
+            Basis bis 1 Standort / 100 aktive Beschäftigte, Business bis 2 Standorte (1 Standort: bis 200 MA; 2 Standorte: höchstens 100 MA je Standort),
+            Enterprise bis 4 Standorte / 500 aktive Beschäftigte gesamt. Ab 501 aktiven Beschäftigten, 5 Standorten oder 16 gezählten Planern erstellen wir ein individuelles Angebot.
+          </div>
+        )}
       </div>
 
       {/* ------------------------ Was dazukommt ------------------------ */}
@@ -410,7 +422,7 @@ function Preise({ onZurueck, onStarten }) {
         {[["Betriebsrat",
           "Ein lesender Zugang für die Mitbestimmung ist vorgesehen; er geht nicht in den Preis dieses Rechners ein."],
           ["Wer geplant wird",
-            "Beschäftigte und Sub-Planer gehen nicht in den Preis dieses Rechners ein — ob fünf oder fünfhundert."],
+            "Sub-Planer und Betriebsrat gehen nicht in den Preis ein. Aktive Beschäftigte bestimmen zusammen mit der Standortzahl den passenden Standardtarif (Basis bis 100 MA, Business bis 200 MA / max. 100 je Standort bei 2 Standorten, Enterprise bis 500 MA)."],
           ["Export in offenen Formaten",
             "Sieben Tabellen als CSV. Eine Dienstplanung ist betriebskritisch — die Frage, wie man wieder herauskommt, gehört an den Anfang."],
           ["Testbetrieb",

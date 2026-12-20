@@ -59,10 +59,10 @@ export function Nachrichten({ sitz, akt, onClose }) {
             <div key={n.id} className="karte" style={{ padding: 14, marginBottom: 9,
               borderLeft: `3px solid ${n.gelesen ? "transparent" : n.art === "warn" ? C.warn : C.accent}` }}>
               <div style={{ display: "flex", justifyContent: "space-between", gap: 10, alignItems: "flex-start", flexWrap: "wrap" }}>
-                <div style={{ fontSize: 14, fontWeight: n.gelesen ? 500 : 650 }}>{n.titel}</div>
+                <div style={{ fontSize: 14, fontWeight: n.gelesen ? 500 : 650, minWidth: 0, overflowWrap: "anywhere" }}>{n.titel}</div>
                 <span style={{ fontSize: 11.5, color: C.dimmer, whiteSpace: "nowrap", ...NUM }}>{n.zeit}</span>
               </div>
-              <div style={{ fontSize: 13, color: C.dim, marginTop: 5, lineHeight: 1.45 }}>{n.text}</div>
+              <div style={{ fontSize: 13, color: C.dim, marginTop: 5, lineHeight: 1.45, overflowWrap: "anywhere" }}>{n.text}</div>
               <ZustellStatus id={n.id} />
               {(() => {
                 const s = akt.mitteilungAnsehen && mitteilungsSprung(sitz, n);
@@ -83,10 +83,10 @@ export function Nachrichten({ sitz, akt, onClose }) {
                   </dl>);
               })()}
               {aufgabeOffen(n, m) && akt.planMitteilungEntscheiden && (
-                <div style={{ display: "flex", gap: 8, flexWrap: "wrap", marginTop: 10, alignItems: "center" }}>
+                <div style={{ display: "flex", gap: 8, flexWrap: "wrap", marginTop: 10, alignItems: "center" }} aria-busy={entscheideId === n.id ? "true" : undefined}>
                   <Btn size="sm" disabled={entscheideId !== null} onClick={() => entscheiden(n.id, () => akt.planMitteilungEntscheiden(n.id, "bestaetigen"))}>Bestätigen und verbindlich mitteilen</Btn>
                   <Btn size="sm" kind="quiet" disabled={entscheideId !== null} title={VERWERFEN_HINWEIS} onClick={() => entscheiden(n.id, () => akt.planMitteilungEntscheiden(n.id, "verwerfen"))}>Mitteilung verwerfen</Btn>
-                  <span style={{ fontSize: 12, color: C.dimmer }}>{VERWERFEN_HINWEIS}</span>
+                  <span style={{ fontSize: 12, color: C.dimmer, overflowWrap: "anywhere" }}>{VERWERFEN_HINWEIS}</span>
                 </div>)}
             </div>))}
         </>)}

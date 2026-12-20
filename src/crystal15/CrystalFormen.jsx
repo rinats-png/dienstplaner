@@ -16,9 +16,12 @@
      CrystalHinweisKompakt platzsparender aufklappbarer Hinweis (Details/Summary)
      syncSquircleFallback  Superellipsen-Fallback für Browser ohne corner-shape
    ========================================================================== */
-import { createElement, useEffect, useRef, useState } from "react";
+import { createElement, useEffect, useId, useRef, useState } from "react";
 import "./crystal-formen.css";
 import { Icon } from "../gestalt/icons.jsx";
+
+/** Original-Skalierungsfaktor für Kantenlicht-Sampling entlang geschwungener Konturen (v15.js:160-164). */
+export const RIM_SKALIERUNG = 1.11;
 
 const verbinden = (...teile) => teile.filter(Boolean).join(" ");
 
@@ -47,8 +50,8 @@ export function syncSquircleFallback(selektor = ".c15f-karte") {
     if (!r) return;
     const pts = [];
     for (const [x, y, a, b] of [[w - r, r, 1, -1], [w - r, h - r, 1, 1], [r, h - r, -1, 1], [r, r, -1, -1]]) {
-      for (let j = 0; j <= 16; j++) {
-        const t = ((a === b ? j : 16 - j) * Math.PI) / 32;
+      for (let j = 0; j <= 24; j++) {
+        const t = ((a === b ? j : 24 - j) * Math.PI) / 48;
         pts.push(`${(x + a * r * Math.sqrt(Math.cos(t))).toFixed(2)} ${(y + b * r * Math.sqrt(Math.sin(t))).toFixed(2)}`);
       }
     }
@@ -64,18 +67,40 @@ export function syncSquircleFallback(selektor = ".c15f-karte") {
   return () => ro.disconnect();
 }
 
-/** Gerichteter Haarlinien-Lichtreflex entlang einer gebogenen SVG-Kontur. */
-export function CrystalKonturReflex({ pfad, breite, hoehe, className }) {
+/** Gerichteter Haarlinien-Lichtreflex + beweglicher Midnight-Flare entlang einer gebogenen SVG-Kontur (v15.js:140-158). */
+export function CrystalKonturReflex({ pfad, breite, hoehe, lichtX = null, flare = false, className }) {
+  const uid = useId().replace(/[^a-zA-Z0-9_-]/g, "");
   if (!pfad) return null;
+  const pId = `rim-p-${uid}`;
+  const gId = `rim-g-${uid}`;
+  const fId = `rim-f-${uid}`;
+  const cx = typeof lichtX === "number" && Number.isFinite(lichtX) ? lichtX : breite * 0.25;
   return (
     <svg
       className={verbinden("c15f-stufen-rim", className)}
       viewBox={`0 0 ${Math.max(1, breite)} ${Math.max(1, hoehe)}`}
       preserveAspectRatio="none"
+      data-c15f-rim-skala={RIM_SKALIERUNG}
       aria-hidden="true"
       focusable="false"
     >
-      <path className="c15f-stufen-kante" d={pfad} vectorEffect="non-scaling-stroke" />
+      <defs>
+        <path id={pId} d={pfad} />
+        <linearGradient id={gId} x1="0" y1="0" x2="0.9" y2="1">
+          <stop offset="0%" style={{ stopColor: "var(--c15-licht)", stopOpacity: 1 }} />
+          <stop offset="28%" style={{ stopColor: "var(--c15-licht)", stopOpacity: 0.28 }} />
+          <stop offset="68%" style={{ stopColor: "var(--c15-licht)", stopOpacity: 0.14 }} />
+          <stop offset="100%" style={{ stopColor: "var(--c15-licht)", stopOpacity: 0.8 }} />
+        </linearGradient>
+        {flare && (
+          <radialGradient id={fId} gradientUnits="userSpaceOnUse" cx={cx} cy={10} r={95}>
+            <stop offset="0%" style={{ stopColor: "var(--c15-glanz)", stopOpacity: 1 }} />
+            <stop offset="32%" style={{ stopColor: "var(--c15-glanz)", stopOpacity: 0.65 }} />
+            <stop offset="100%" style={{ stopColor: "var(--c15-glanz)", stopOpacity: 0 }} />
+          </radialGradient>)}
+      </defs>
+      <use href={`#${pId}`} className="c15f-stufen-kante" style={{ stroke: `url(#${gId})` }} vectorEffect="non-scaling-stroke" />
+      {flare && <use href={`#${pId}`} className="c15f-stufen-flare" style={{ stroke: `url(#${fId})` }} vectorEffect="non-scaling-stroke" />}
     </svg>);
 }
 
@@ -116,11 +141,11 @@ export function CrystalPfeil({
     </button>);
 }
 
-/** Berechnet den SVG-Pfad der abgestuften oberen Kartenkontur (v15.js .shelf). */
+/** Berechnet den SVG-Pfad der abgestuften oberen Kartenkontur (v15.js .shelf: r=36, b=50, d). */
 export function stufenPfad(w, h, links, rechts, d) {
   if (!w || !h) return "";
-  const r = Math.min(30, w * 0.08, h * 0.25);
-  const b = Math.min(46, Math.max(0, (rechts - links) / 2));
+  const r = Math.min(36, w * 0.08, h * 0.25);
+  const b = Math.min(50, Math.max(0, (rechts - links) / 2));
   const x = (links + rechts) / 2;
   const stufe = d > 0 && b > 6
     ? `H${(x - b).toFixed(1)} C${(x + b * 0.24).toFixed(1)} 0 ${(x - b * 0.24).toFixed(1)} ${d.toFixed(1)} ${(x + b).toFixed(1)} ${d.toFixed(1)}`
@@ -131,6 +156,13 @@ export function stufenPfad(w, h, links, rechts, d) {
     + ` H${r.toFixed(1)} Q0 ${h.toFixed(1)} 0 ${(h - r).toFixed(1)} V${r.toFixed(1)} Q0 0 ${r.toFixed(1)} 0 Z`;
 }
 
+/** Berechnet die exakte X-Position des Schulter-Lichtpunkts (v15.js:119: x - b * 0.52). */
+export function stufenLichtX(links, rechts) {
+  const b = Math.min(50, Math.max(0, (rechts - links) / 2));
+  const x = (links + rechts) / 2;
+  return x - b * 0.52;
+}
+
 /**
  * Abgestufte obere Kartenkontur (v15.js .shelf): EINE zusammenhängende Glasfläche
  * mit S-Kurve zwischen oberer linker/rechter Kopfzone und Kartenkörper.
@@ -138,7 +170,7 @@ export function stufenPfad(w, h, links, rechts, d) {
 export function CrystalStufenKarte({ oben, children, className, ...rest }) {
   const ref = useRef(null);
   const obenRef = useRef(null);
-  const [form, setForm] = useState({ w: 0, h: 0, pfad: "", lichtX: "18%" });
+  const [form, setForm] = useState({ w: 0, h: 0, pfad: "", lichtX: "18%", lichtPx: null });
 
   useEffect(() => {
     const el = ref.current, kopf = obenRef.current;
@@ -147,16 +179,17 @@ export function CrystalStufenKarte({ oben, children, className, ...rest }) {
       const w = el.offsetWidth, h = el.offsetHeight;
       const kinder = [...kopf.children];
       if (!w || !h || kinder.length < 2) {
-        setForm({ w: 0, h: 0, pfad: "", lichtX: "18%" });
+        setForm({ w: 0, h: 0, pfad: "", lichtX: "18%", lichtPx: null });
         return;
       }
       const erst = kinder[0], letzt = kinder[kinder.length - 1];
       const eineZeile = Math.abs(letzt.offsetTop - erst.offsetTop) < 18;
-      const d = eineZeile ? Math.max(0, kopf.offsetHeight - 6) : 0;
+      const d = eineZeile ? Math.max(0, kopf.offsetHeight) : 0;
       const l = erst.offsetLeft + erst.offsetWidth;
       const r = letzt.offsetLeft;
       const pfad = d > 0 ? stufenPfad(w, h, l, r, d) : "";
-      setForm({ w, h, pfad, lichtX: pfad ? `${((l + r) / 2).toFixed(0)}px` : "18%" });
+      const lx = stufenLichtX(l, r);
+      setForm({ w, h, pfad, lichtX: pfad ? `${lx.toFixed(1)}px` : "18%", lichtPx: pfad ? lx : null });
     };
     const ro = new ResizeObserver(miss);
     ro.observe(el);
@@ -178,7 +211,7 @@ export function CrystalStufenKarte({ oben, children, className, ...rest }) {
         aria-hidden="true"
         style={form.pfad ? { clipPath: `path("${form.pfad}")` } : undefined}
       />
-      <CrystalKonturReflex pfad={form.pfad} breite={form.w} hoehe={form.h} />
+      <CrystalKonturReflex pfad={form.pfad} breite={form.w} hoehe={form.h} lichtX={form.lichtPx} flare />
       <div ref={obenRef} className="c15f-stufe-oben">{oben}</div>
       <div className="c15f-stufe-koerper">{children}</div>
     </section>);
@@ -291,7 +324,7 @@ export function CrystalAussparung({
         aria-hidden="true"
         style={aktiv && form.pfad ? { clipPath: `path("${form.pfad}")` } : undefined}
       />
-      {aktiv && <CrystalKonturReflex className="c15f-aussparung-rim" pfad={form.pfad} breite={form.w} hoehe={form.h} />}
+      {aktiv && <CrystalKonturReflex className="c15f-aussparung-rim" pfad={form.pfad} breite={form.w} hoehe={form.h} lichtX={form.w ? form.w - 32 : null} flare />}
       {aktiv && (
         <span className="c15f-zeiger" aria-hidden="true">
           <span className={verbinden("c15f-pfeil", zeigerVariante === "akzent" ? "c15f-pfeil--akzent" : "c15f-pfeil--ausgespart")}>

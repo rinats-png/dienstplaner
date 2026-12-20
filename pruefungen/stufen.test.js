@@ -25,9 +25,9 @@ import { BRANCHENMODULE } from "../server/lib/branchenmodule.mjs";
 describe("Die Zahlen selbst", () => {
   it("nennt drei Stufen mit den vereinbarten Grundgebühren", () => {
     expect(STUFEN.map((s) => [s.id, s.name, s.grund])).toEqual([
-      ["basis", "Basis", 69],
-      ["pro", "Business", 159],
-      ["enterprise", "Enterprise", 299],
+      ["basis", "Basis", 79],
+      ["pro", "Business", 199],
+      ["enterprise", "Enterprise", 379],
     ]);
     /* Version 2026-11-24 (Bestände ohne Versionsangabe) unverändert */
     expect(stufenFuer(ALTE_PREISVERSION).map((s) => [s.id, s.grund])).toEqual([["basis", 89], ["pro", 159], ["enterprise", 279]]);
@@ -35,7 +35,7 @@ describe("Die Zahlen selbst", () => {
 
   it("hält die Kontingente fest", () => {
     expect(STUFEN.map((s) => [s.planerInklusive, s.standorteInklusive, s.paketeFrei]))
-      .toEqual([[1, 1, 0], [3, 2, 0], [8, 4, 1]]);
+      .toEqual([[2, 1, 0], [3, 2, 0], [6, 4, 2]]);
     expect(stufenFuer(ALTE_PREISVERSION).map((s) => [s.planerInklusive, s.standorteInklusive, s.paketeFrei]))
       .toEqual([[1, 1, 0], [3, 2, 0], [8, 4, 2]]);
   });
@@ -43,7 +43,7 @@ describe("Die Zahlen selbst", () => {
   it("hält Pauschale und Kontaktschwellen fest", () => {
     expect(ZUSATZ_PLANER).toBe(25);
     expect(KONTAKT_AB_PLANER).toBe(16);
-    expect(KONTAKT_AB_ZUSCHLAGSSTANDORTE).toBe(9);
+    expect(KONTAKT_AB_ZUSCHLAGSSTANDORTE).toBeNull();
   });
 
   it("nennt vier zahlende Branchenpakete", () => {
@@ -59,30 +59,27 @@ describe("Die Zahlen selbst", () => {
 
 describe("Der Preis eines Betriebs", () => {
   it("ist im Kontingent die nackte Grundgebühr", () => {
-    expect(preisFuer(stufeVon("basis"), 1, [25]).gesamt).toBe(69);
-    expect(preisFuer(stufeVon("pro"), 3, [200, 40]).gesamt).toBe(159);
+    expect(preisFuer(stufeVon("basis"), 1, [25]).gesamt).toBe(79);
+    expect(preisFuer(stufeVon("pro"), 3, [100, 100]).gesamt).toBe(199);
   });
 
   it("zählt jeden Planer über dem Kontingent einzeln", () => {
     const p = preisFuer(stufeVon("basis"), 4, [10]);
-    expect(p.zusatzPlaner).toBe(3);
-    expect(p.summePlaner).toBe(75);
-    expect(p.gesamt).toBe(69 + 75);
+    expect(p.zusatzPlaner).toBe(2);
+    expect(p.summePlaner).toBe(50);
+    expect(p.gesamt).toBe(79 + 50);
   });
 
-  it("lässt die größten Standorte ins Kontingent, nicht die zuerst genannten", () => {
-    /* Basis trägt einen Standort. Der große muss der freie sein — sonst
-       bestraft die Reihenfolge der Eingabe. */
+  it("erhebt innerhalb der Standardtarife keine zusätzlichen Standortpauschalen", () => {
     const p = preisFuer(stufeVon("basis"), 1, [30, 200]);
-    expect(p.zuschlaege.posten.length).toBe(1);
-    expect(p.zuschlaege.summe).toBe(29);      // der 30er, Band 15–40
+    expect(p.zuschlaege.posten.length).toBe(0);
+    expect(p.zuschlaege.summe).toBe(0);
   });
 
-  it("stuft jeden Zuschlagsstandort nach seiner eigenen Größe ein", () => {
+  it("berechnet auch bei mehreren Standorten in 2026-12-19 keine Standortstaffel", () => {
     const p = preisFuer(stufeVon("basis"), 1, [500, 200, 60, 10]);
-    // 500 frei; 200 → 119, 60 → 49, 10 → 0
-    expect(p.zuschlaege.summe).toBe(168);
-    expect(p.gesamt).toBe(69 + 168);
+    expect(p.zuschlaege.summe).toBe(0);
+    expect(p.gesamt).toBe(79);
   });
 
   it("nimmt die Zahl der Beschäftigten nicht in die Rechnung auf", () => {
@@ -112,7 +109,7 @@ describe("Branchenpakete", () => {
   it("werden je Betrieb aufgeschlagen", () => {
     const p = preisFuer(stufeVon("basis"), 1, [10], ["sicherheit", "klinik"], LISTE, FREI);
     expect(p.summePakete).toBe(79 + 129);
-    expect(p.gesamt).toBe(69 + 79 + 129);
+    expect(p.gesamt).toBe(79 + 79 + 129);
   });
 
   it("Klinik enthält Pflege ohne Doppelberechnung (P-4)", () => {
@@ -121,10 +118,10 @@ describe("Branchenpakete", () => {
     expect(p.pakete.enthalten.map((x) => x.id)).toEqual(["pflege"]);
   });
 
-  it("sind in Enterprise einmal frei — das teuerste (P-2, P-4)", () => {
+  it("sind in Enterprise zweimal frei — ohne Kundenwahl die teuersten", () => {
     const k = paketkosten(["industrie", "sicherheit", "klinik"], stufeVon("enterprise").paketeFrei, LISTE, FREI);
-    expect(k.frei.map((p) => p.id)).toEqual(["klinik"]);
-    expect(k.summe).toBe(79 + 59);
+    expect(k.frei.map((p) => p.id)).toEqual(["klinik", "sicherheit"]);
+    expect(k.summe).toBe(59);
   });
 
   it("sind in Enterprise der Version 2026-11-24 zweimal frei — und zwar die teuersten", () => {
@@ -150,7 +147,7 @@ describe("Branchenpakete", () => {
 describe("Die vorgeschlagene Stufe", () => {
   it("ist die kleinste, die die Planer-Zugänge ohne Aufpreis trägt", () => {
     expect(passendeStufe(1).id).toBe("basis");
-    expect(passendeStufe(2).id).toBe("pro");
+    expect(passendeStufe(2).id).toBe("basis");
     expect(passendeStufe(3).id).toBe("pro");
     expect(passendeStufe(4).id).toBe("enterprise");
   });

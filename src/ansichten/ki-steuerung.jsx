@@ -92,7 +92,7 @@ export function KiSteuerung({ sitz, akt, prozess = KI_STEUERUNG_PROZESS }) {
     return (
       <Card style={{ marginBottom: 20 }}>
         <CardHead right={<Pill tone="warn">{T.nichtVerfuegbar}</Pill>}>{T.titel}</CardHead>
-        <div role="status" style={{ padding: 22, fontSize: 13.5, color: C.dim, lineHeight: 1.55, maxWidth: 760 }}>{T.nichtVerfuegbarText}</div>
+        <div role="status" aria-live="polite" style={{ padding: "20px var(--pad-x, 20px)", fontSize: 13.5, color: C.dim, lineHeight: 1.55, maxWidth: 760 }}>{T.nichtVerfuegbarText}</div>
       </Card>);
   }
   const leitung = rolle === "leitung";
@@ -109,7 +109,7 @@ export function KiSteuerung({ sitz, akt, prozess = KI_STEUERUNG_PROZESS }) {
   return (<Card style={{ marginBottom: 20 }}>
       <CardHead right={<Pill tone={t.betrieb.an && !pausiert ? "ok" : "warn"}>
         {pausiert ? T.pauseAktiv : t.betrieb.an ? T.an : T.aus}</Pill>}>{T.titel}</CardHead>
-      <div style={{ padding: 22, fontSize: 13.5, color: C.dim, lineHeight: 1.55, maxWidth: 760, overflowWrap: "anywhere" }}>
+      <div style={{ padding: "20px var(--pad-x, 20px)", fontSize: 13.5, color: C.dim, lineHeight: 1.55, maxWidth: 760, overflowWrap: "anywhere" }}>
         <section aria-label={T.haupt} style={{ marginBottom: 18 }}>
           <div style={{ display: "flex", alignItems: "center", gap: 12, flexWrap: "wrap" }}>
             <strong style={{ color: C.text }}>{T.haupt}: {t.betrieb.an ? T.an : T.aus}</strong>
@@ -122,7 +122,7 @@ export function KiSteuerung({ sitz, akt, prozess = KI_STEUERUNG_PROZESS }) {
         <section aria-label={T.frage} style={{ marginBottom: 18 }}>
           <div><strong style={{ color: C.text }}>{T.frage}</strong></div>
           <div>{T.frageHinweis}</div>
-          <div role="status" style={{ marginTop: 6 }}>{frage === "ja" ? T.ja : frage === "nein" ? T.nein : T.unbeantwortet}
+          <div role="status" aria-live="polite" style={{ marginTop: 6 }}>{frage === "ja" ? T.ja : frage === "nein" ? T.nein : T.unbeantwortet}
             {t.betriebsratFrage ? <span style={NUM}>{" · "}{wer(t.betriebsratFrage, m)}</span> : null}</div>
           {leitung && (
             <div style={{ marginTop: 8, display: "flex", gap: 8, flexWrap: "wrap" }}>
@@ -135,7 +135,7 @@ export function KiSteuerung({ sitz, akt, prozess = KI_STEUERUNG_PROZESS }) {
 
         <section aria-label={T.pause} style={{ marginBottom: 18 }}>
           <div><strong style={{ color: C.text }}>{T.pause}: {pausiert ? T.pauseAktiv : T.pauseAus}</strong></div>
-          <div style={NUM}>{wer(lp || t.pause, m)}</div>{gesperrt && <div role="status">{T.systemSperre}</div>}
+          <div style={NUM}>{wer(lp || t.pause, m)}</div>{gesperrt && <div role="status" aria-live="polite">{T.systemSperre}</div>}
           <div>{vertretungText(br ? (brPauseWirkt ? T.pauseHinweisBetriebsrat : T.verlangenNurLeitung) : leitung ? T.pauseHinweisLeitung : T.pauseHinweisAndere, m)}</div>
           {br && brPauseWirkt && !t.pause.aktiv && (
             <div style={{ marginTop: 8 }}>
@@ -146,7 +146,7 @@ export function KiSteuerung({ sitz, akt, prozess = KI_STEUERUNG_PROZESS }) {
               <Btn style={ZIEL} kind="primary" onClick={() => akt.setzeKiSteuerung(lp ? { leitungPause: { aktiv: false, am: lp.am, nr: lp.nr ?? 0 } } : { pause: { aktiv: false, am: t.pause.am, nr: t.pause.nr ?? 0 } })}>{T.pauseAufheben}</Btn>
             </div>)}
           {/* A-6: Verlangen der Vertretung — Status als Text; die Leitung entscheidet selbst, nichts pausiert von allein. */}
-          {pv && <div role="status" style={{ marginTop: 8 }}>{T[VERLANGEN_STATUS_TEXT[pv.status]]}<span style={NUM}>{" · "}{wer(pv, m)}</span></div>}
+          {pv && <div role="status" aria-live="polite" style={{ marginTop: 8 }}>{T[VERLANGEN_STATUS_TEXT[pv.status]]}<span style={NUM}>{" · "}{wer(pv, m)}</span></div>}
           {br && <div style={{ marginTop: 8 }}>{T.verlangenHinweis}</div>}
           {br && !pvOffen && !eigen && (
             <div style={{ marginTop: 8 }}>
@@ -177,7 +177,7 @@ export function KiSteuerung({ sitz, akt, prozess = KI_STEUERUNG_PROZESS }) {
                 <div>{f.zweck}</div>
                 <div style={NUM}>{wer(f, m)}</div>
                 <details style={{ marginTop: 4 }}>
-                  <summary style={{ cursor: "pointer", minHeight: 24 }}>{T.daten} ({f.personenbezug ? T.personen : T.keinePersonen})</summary>
+                  <summary style={{ cursor: "pointer", minHeight: 24, padding: "4px 0" }}>{T.daten} ({f.personenbezug ? T.personen : T.keinePersonen})</summary>
                   <ul style={{ margin: "6px 0 0", paddingLeft: 18 }}>
                     {f.datenkategorien.length === 0 ? <li>{T.keinePersonen}</li>
                       : f.datenkategorien.map((k) => <li key={k.kategorie}>{k.text}</li>)}

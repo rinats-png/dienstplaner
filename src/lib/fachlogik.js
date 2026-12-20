@@ -19,7 +19,7 @@ import { vergebbareRollen, RANG as ROLLEN_RANG } from "../../server/lib/rollenve
 import { orgSchluessel, orgAnzeigeName, orgNameMerken, orgAnlegen } from "../../server/lib/import/org.mjs";
 import { VERSION as BESTAND_VERSION } from "../migration.js";
 import { STUFEN, stufenFuer as tarifstufenFuer } from "../stufen.js";
-import { preisversionImMonat, tarifImMonat, preisRechnen, rabattEingaben, inklusivPaketVon } from "../../server/lib/preise.mjs";
+import { preisversionImMonat, tarifImMonat, preisRechnen, rabattEingaben, inklusivPaketVon, inklusivPaketeVon } from "../../server/lib/preise.mjs";
 import { intelligenceRechnungsEingaben } from "../../server/lib/intelligence-buchung.mjs";
 import { eingefrorenerMonat, eingefrorenerTag, abschlussLuecke, freezeStatus, feiertagFuer, zuschlagTagNachGrundlage, zuschlagHerkunftLeer, zuschlagStand, eingefrorenerBetrieb, eingefrorenFuerPerson, datevAusFreeze, datevHinweise, abschlussLuecken, abschlussLueckeText,
   ohneEintrittPrueffaelle, ohneEintrittFallText, OHNE_EINTRITT_TEXT, mindestWerte, mindestVorhanden, mindestLuecken, mindestUngueltig, mindestFeldStatus } from "../../server/lib/isteinfrieren.mjs";
@@ -1100,10 +1100,12 @@ export function preis(db, m, ym = null) {
   /* EINE Rechnung: Grundtarif, Planer, Standortstaffel, Pakete, Intelligence und die Rabatte (Jahres-, Pilot-, vereinbarter
      Nachlass; nie kombiniert, nur auf rabattfähige Posten) kommen aus preisRechnen der Version des Vertrags im Monat. */
   const inklusivPaket = inklusivPaketVon(m);
+  const inklusivPakete = inklusivPaketeVon(m);
   const rechnung = preisRechnen(versionId, {
     tarif: st.id, planer: planerGesamt, standortPersonen, pakete: pakete.map((p) => p.id),
     berechenbar: (id) => !nichtBerechnet.has(id),
     inklusivPaket,
+    ...(inklusivPakete ? { inklusivPakete } : {}),
     individuellerRabattProzent: Math.min(1, Math.max(0, Number(m.rabattGrund) || 0)) * 100,
     ...rabattEingaben(versionId, m, monat),
     ...intelligenceRechnungsEingaben(versionId, m, monat),
@@ -2943,6 +2945,17 @@ export function tagesaufgaben(sitz) {
   const out = [];
   const push = (o) => out.push(o);
 
+  const personById = new Map();
+  for (let i = 0; i < m.personen.length; i += 1) {
+    const x = m.personen[i];
+    if (x && !personById.has(x.id)) personById.set(x.id, x);
+  }
+  const daById = new Map();
+  for (let i = 0; i < m.dienstarten.length; i += 1) {
+    const x = m.dienstarten[i];
+    if (x && !daById.has(x.id)) daById.set(x.id, x);
+  }
+
   // --- Für alle im Schichtdienst ---
   if (p.imSchichtdienst !== false) {
     const t = personTag(m, p, d0);
@@ -2955,7 +2968,7 @@ export function tagesaufgaben(sitz) {
       text: vorgang.st ? "Noch nicht ausgestempelt" : "Das Dienstende lässt sich noch erfassen",
       aktion: vorgang.st ? "Ausstempeln" : "Dienstende stempeln" });
     else if (t.dienstId) {
-      const da = m.dienstarten.find((x) => x.id === t.dienstId);
+      const da = daById.get(t.dienstId);
       const st = stempelStand(m, p, d0);
       if (da && !st) push({ art: "stempel", dringend: true, ziel: "meine",
         titel: `Heute ${da.name}`, text: `${da.start}–${da.ende}${zweiterZeiten(da)} · noch nicht eingestempelt`, aktion: "Einstempeln" });
@@ -2986,14 +2999,15 @@ export function tagesaufgaben(sitz) {
 
   // --- Für Planung und Leitung ---
   if (darf(sitz, "req.approve.unit") || darf(sitz, "req.approve.all")) {
+    const alleAntraege = darf(sitz, "req.approve.all");
     const zu = m.anfragen.filter((a) => {
       if (a.status !== "offen" || a.typ === "einsatz") return false;
-      const ap = m.personen.find((x) => x.id === a.personId);
-      return ap && (darf(sitz, "req.approve.all") || darfEntscheiden(sitz, einheitAm(ap, d0)));
+      const ap = personById.get(a.personId);
+      return ap && (alleAntraege || darfEntscheiden(sitz, einheitAm(ap, d0)));
     });
     if (zu.length) push({ art: "antrag", dringend: zu.length > 4, ziel: "antraege",
       titel: `${zu.length} Antr${zu.length > 1 ? "äge" : "ag"} entscheiden`,
-      text: zu.slice(0, 2).map((a) => { const ap = m.personen.find((x) => x.id === a.personId);
+      text: zu.slice(0, 2).map((a) => { const ap = personById.get(a.personId);
         return `${ap ? ap.nachname : "?"} · ${a.typ === "tausch" ? "Tausch" : abwArt(a.art).label} ${fKurz(a.von)}`; }).join(" · "),
       anzahl: zu.length });
     const boerse = offeneGesuche(m.anfragen, d0).filter((a) => (a.interessenten || []).length);

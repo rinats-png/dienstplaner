@@ -510,6 +510,7 @@ export const TEILANFRAGE_PRAEFIX = "teilanfrage:";
 /** Veränderbar nur für Prüfungen (wie schutz.mjs GRENZEN). */
 export const TEILANFRAGE_GRENZEN = { frist: 24 * 60 * 60 * 1000, jeSitzung: 200, jeRaum: 5000, aufraeumenJeLauf: 500, aufraeumenAbstand: 10 * 60 * 1000 };
 const aufgeraeumt = new Map();
+const AUFGERAEUMT_MAX = 5000;
 
 const h = (s, n) => createHash("sha256").update(s).digest("hex").slice(0, n);
 const sitzungsPraefix = (raum, sitzungsKennung) => `${TEILANFRAGE_PRAEFIX}${raum}:${h(`s|${sitzungsKennung}`, 32)}:`;
@@ -563,6 +564,11 @@ export async function anfrageMerken(store, raum, sitzungsKennung, anfrage, abdru
 /** AUSSERHALB der Raumsperre: Abgelaufenes des Raums wegräumen, begrenzt je Lauf. Gibt die Zahl der entfernten zurück. */
 export async function anfragenAufraeumen(store, raum, jetzt = Date.now()) {
   if (jetzt - (aufgeraeumt.get(raum) || 0) < TEILANFRAGE_GRENZEN.aufraeumenAbstand) return 0;
+  aufgeraeumt.delete(raum);
+  if (aufgeraeumt.size >= AUFGERAEUMT_MAX) {
+    for (const [k, t] of aufgeraeumt) if (jetzt - t >= TEILANFRAGE_GRENZEN.aufraeumenAbstand) aufgeraeumt.delete(k);
+    while (aufgeraeumt.size >= AUFGERAEUMT_MAX) aufgeraeumt.delete(aufgeraeumt.keys().next().value);
+  }
   aufgeraeumt.set(raum, jetzt);
   let weg = 0;
   try {

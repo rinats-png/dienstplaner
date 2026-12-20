@@ -465,7 +465,7 @@ export function ersatzZaehlen(m, d, dienstId, opt) {
   const vorgabenBudget = (opt && opt.vorgabenBudget) || neuesVorgabenBudget();
   const vorgabenAutomatisch = !!(opt && opt.vorgabenAutomatisch);
   const nachtraege = (opt && opt.nachtraege) || undefined;
-  const idx = (opt && opt.idx) || null;
+  const idx = (opt && (opt.idx || opt.ersatzIndex)) || null;
   const da = idx ? idx.daById.get(dienstId) : m.dienstarten.find((x) => x.id === dienstId);
   if (!da) return 0;
   const anh = idx ? idx.anh : anheftungenLesen(m);
@@ -616,17 +616,37 @@ export function ersatzVorschlaege(m, d, dienstId, ctx, opt) {
   const einspruengeJe = {};
   for (const e of m.einspruenge || []) einspruengeJe[e.personId] = (einspruengeJe[e.personId] || 0) + 1;
   const mittel = m.personen.length ? (m.einspruenge || []).length / m.personen.length : 0;
+  const qualById = new Map();
+  if (Array.isArray(m.qualifikationen)) {
+    for (let i = 0; i < m.qualifikationen.length; i += 1) {
+      const q = m.qualifikationen[i];
+      if (q && !qualById.has(q.id)) qualById.set(q.id, q);
+    }
+  }
+  const istNachtDa = nachtAnteil(da, m.einstellungen) >= nachtschwelle(m.einstellungen);
+  const wirkungAn = schichtmodellWirkungAm(d, m);
   // Bewertet wird der Abstand zum Median, nicht der absolute Kontostand.
   // Sonst wirkt ein systematischer Überhang auf alle gleich und die Reihung wird beliebig.
-  let median, nachtMittel;
+  let median, nachtMittel, kontenMap = null, nachtMap = null;
   if (ctx) { median = ctx.median; nachtMittel = ctx.nachtMittel; }
   else {
-    const konten = m.personen.filter((x) => imDienst(x, d)).map((x) => kontoPrognose(m, x, ym))
-      .filter((k) => k !== null).sort((a, b2) => a - b2);
+    kontenMap = new Map();
+    nachtMap = new Map();
+    const konten = [];
+    let nachtSum = 0, nachtCount = 0;
+    for (let i = 0; i < m.personen.length; i += 1) {
+      const x = m.personen[i];
+      if (!imDienst(x, d)) continue;
+      const k = kontoPrognose(m, x, ym);
+      kontenMap.set(x.id, k);
+      if (k !== null) konten.push(k);
+      const nj = nachtJahr(m, x, jahr).anzahl;
+      nachtMap.set(x.id, nj);
+      if (nj !== null) { nachtSum += nj; nachtCount++; }
+    }
+    konten.sort((a, b2) => a - b2);
     median = konten.length ? konten[Math.floor(konten.length / 2)] : 0;
-    const naechteJe = m.personen.filter((x) => imDienst(x, d)).map((x) => nachtJahr(m, x, jahr).anzahl)
-      .filter((k) => k !== null);
-    nachtMittel = naechteJe.length ? naechteJe.reduce((a, b2) => a + b2, 0) / naechteJe.length : 0;
+    nachtMittel = nachtCount ? nachtSum / nachtCount : 0;
   }
 
   /* Einmal prüfen (WP-11): was ab „Achtung" wiegt, hindert; Hinweise (nicht bewertbar) stehen bei den Gründen.
@@ -648,17 +668,21 @@ export function ersatzVorschlaege(m, d, dienstId, ctx, opt) {
        vorgeschlagen — wie in offene-schichten, planhilfen, Mehrfachplanung. Damit setzen planeMonat, Planer und Verbessern ihn nicht;
        von Hand eintragen bleibt möglich. Ohne Angabe (Altbestand) gilt wie überall: im Schichtdienst. */
     if (p.imSchichtdienst === false) g.push("nicht im Schichtdienst");
-    const kto = ctx ? (ctx.konten.has(p.id) ? ctx.konten.get(p.id) : 0) : kontoPrognose(m, p, ym);
+    const kto = ctx ? (ctx.konten.has(p.id) ? ctx.konten.get(p.id) : 0) : (kontenMap && kontenMap.has(p.id) ? kontenMap.get(p.id) : kontoPrognose(m, p, ym));
     const eigene = ctx ? (ctx.einspruenge[p.id] || 0) : (einspruengeJe[p.id] || 0);
-    const passendeQuals = fehlendeQuals.filter((q) => qualGueltig(m, p, q));
+    const passendeQuals = fehlendeQuals.length ? fehlendeQuals.filter((q) => qualGueltig(m, p, q)) : [];
     const gruende = [];
     let punkte = 0;
     // Abgelaufene Nachweise senken die Eignung deutlich
-    const abgelaufen = p.qualifikationen.filter((q) => nachweisStand(m, p, q).stand === "abgelaufen");
-    if (abgelaufen.length) { punkte -= 25 * abgelaufen.length;
-      gruende.push(`${abgelaufen.length} Nachweis abgelaufen`); }
+    let abgelaufenCount = 0;
+    const pQuals = p.qualifikationen;
+    for (let qi = 0; qi < pQuals.length; qi += 1) {
+      if (nachweisStand(m, p, pQuals[qi]).stand === "abgelaufen") abgelaufenCount++;
+    }
+    if (abgelaufenCount) { punkte -= 25 * abgelaufenCount;
+      gruende.push(`${abgelaufenCount} Nachweis abgelaufen`); }
     if (passendeQuals.length) { punkte += 45 * passendeQuals.length;
-      gruende.push(`bringt ${passendeQuals.map((q) => (m.qualifikationen.find((x) => x.id === q) || {}).kurz).join(", ")}`); }
+      gruende.push(`bringt ${passendeQuals.map((q) => (qualById.get(q) || {}).kurz).join(", ")}`); }
     /* Ohne Ist-Daten (Rollenschutz) gibt es kein Konto — dann keine Aussage dazu. */
     const relKto = kto === null ? null : kto - median;
     if (relKto === null) gruende.push("Stundenkonto nicht verfügbar");
@@ -674,7 +698,7 @@ export function ersatzVorschlaege(m, d, dienstId, ctx, opt) {
          Review #429 Hinweis 3: An Tagen ohne eindeutiges Modell (Lücke nach Q5, Überschneidung, ungültige Zuordnung)
          gilt weder „hätte regulär frei“ noch „in der Dienstphase“ — beides wäre eine Aussage über eine Folge, die es an
          diesem Tag nicht gibt. Neutral: keine Punkte, der Grund wird genannt (die Planung entscheidet). */
-      const lage = schichtmodellWirkungAm(d, m) ? schichtmodellLageAm(m, p, d) : null;   // vor dem Stichtag (P2-27): wie AUS
+      const lage = wirkungAn ? schichtmodellLageAm(m, p, d) : null;   // vor dem Stichtag (P2-27): wie AUS
       /* W71 P6 (7), P2-30 B: Teilrollen rechnen nicht selbst; die Lage-Art kommt vom Server (schichtfolgeServer). Dieselben Regeln wie
          bei vollen Rollen: kein Modell und Klärung neutral; „offen“ (außerhalb des Fensters) ebenso — nie „in der Dienstphase“. */
       const teilLage = lage ? null : schichtmodellLageTeilrolle(p, d);
@@ -687,8 +711,8 @@ export function ersatzVorschlaege(m, d, dienstId, ctx, opt) {
       else { punkte += 8; gruende.push("in der Dienstphase"); }
       if (p.teilzeit && p.teilzeit.aktiv) { punkte -= 6; gruende.push("Teilzeit"); }
     }
-    const nj = ctx ? (ctx.nachtAnzahl.get(p.id) || 0) : nachtJahr(m, p, jahr).anzahl;
-    if (nachtAnteil(da, m.einstellungen) >= nachtschwelle(m.einstellungen) && nj > nachtMittel + 3) {
+    const nj = ctx ? (ctx.nachtAnzahl.get(p.id) || 0) : (nachtMap && nachtMap.has(p.id) ? nachtMap.get(p.id) : nachtJahr(m, p, jahr).anzahl);
+    if (istNachtDa && nj > nachtMittel + 3) {
       punkte -= 8; gruende.push(`${nj} Nachtdienste im Jahr`); }
     /* Weiche Schutzregeln sind seit WP-11 „Achtung" (oben in g, wie im
        Warndialog); hier nur, was nichts zu bestätigen hat: nicht Bewertbares

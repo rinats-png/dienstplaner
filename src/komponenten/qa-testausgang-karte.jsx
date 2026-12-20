@@ -175,7 +175,8 @@ export function QaTestausgangKarte({ fetchImpl = fetch, initialState = null }) {
           style={{
             padding: "10px 14px",
             borderRadius: "var(--v4-r-mittel)",
-            border: `1px solid ${C.warn}`,
+            border: "1px solid var(--c15-licht)",
+            borderLeft: "3px solid var(--v4-warn)",
             background: C.warnLight,
             fontSize: 13,
             fontWeight: 600,
@@ -190,7 +191,8 @@ export function QaTestausgangKarte({ fetchImpl = fetch, initialState = null }) {
             style={{
               padding: "10px 14px",
               borderRadius: "var(--v4-r-mittel)",
-              border: `1px solid ${C.danger}`,
+              border: "1px solid var(--c15-licht)",
+              borderLeft: "3px solid var(--v4-danger)",
               background: C.dangerLight,
               color: C.danger,
               fontSize: 13,
@@ -206,7 +208,8 @@ export function QaTestausgangKarte({ fetchImpl = fetch, initialState = null }) {
             style={{
               padding: "10px 14px",
               borderRadius: "var(--v4-r-mittel)",
-              border: `1px solid ${C.ok}`,
+              border: "1px solid var(--c15-licht)",
+              borderLeft: "3px solid var(--v4-ok)",
               background: C.okLight,
               color: C.ok,
               fontSize: 13,

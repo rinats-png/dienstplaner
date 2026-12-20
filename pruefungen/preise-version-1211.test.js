@@ -12,19 +12,20 @@ import fc from "fast-check";
 import { stufenFuer } from "../src/stufen.js";
 import { IN_VORBEREITUNG } from "../server/lib/leistungen.mjs";
 import {
-  PREISVERSIONEN, AKTUELLE_PREISVERSION, ALTE_PREISVERSION, PREISVERSION_1203, PREISVERSION_1219, preisversion, preisversionFuer, preisRechnen,
+  PREISVERSIONEN, AKTUELLE_PREISVERSION, ALTE_PREISVERSION, PREISVERSION_1203, PREISVERSION_1211, PREISVERSION_1219, preisversion, preisversionFuer, preisRechnen,
   rabattfaehig, tarifHatFunktion, funktionenDerVersion, versionWechseln, websitePreise, buchungPreisversionPruefen, PREISVERSION_CODE,
 } from "../server/lib/preise.mjs";
 
 const pruefsumme = (o) => createHash("sha256").update(JSON.stringify(o)).digest("hex");
-const V = preisversion(AKTUELLE_PREISVERSION);
-const rechne = (e, ver = AKTUELLE_PREISVERSION) => preisRechnen(ver, e);
+const V = preisversion(PREISVERSION_1211);
+const rechne = (e, ver = PREISVERSION_1211) => preisRechnen(ver, e);
 const BASIS = { tarif: "pro", planer: 5, standortPersonen: [200, 30, 10, 90], pakete: ["sicherheit", "industrie"] };
 const PILOT = { seit: "2027-01-15", nummer: 4 };
 
 describe("Preisversion 2026-12-11: Inhalt", () => {
-  it("ist die aktuelle Version; Grundpreise, Planer, Standorte, Staffel, Pakete, Intelligence, Einrichtung wie 2026-12-03", () => {
-    expect(AKTUELLE_PREISVERSION).toBe("2026-12-11");
+  it("ist als historische Version unverändert; Grundpreise, Planer, Standorte, Staffel, Pakete, Intelligence, Einrichtung wie 2026-12-03", () => {
+    expect(PREISVERSION_1211).toBe("2026-12-11");
+    expect(AKTUELLE_PREISVERSION).toBe("2026-12-19");
     const alt = preisversion(PREISVERSION_1203);
     for (const k of ["tarife", "pakete", "paketEnthaelt", "zusatzPlaner", "standortStaffel", "individuellAb", "intelligence", "einrichtung", "testbetrieb"])
       expect(V[k], k).toEqual(alt[k]);
@@ -45,7 +46,7 @@ describe("Preisversion 2026-12-11: Inhalt", () => {
   it("versioniert und eingefroren", () => {
     expect(Object.isFrozen(V)).toBe(true);
     expect(Object.isFrozen(V.rabatte.pilot)).toBe(true);
-    expect(Object.keys(PREISVERSIONEN)).toEqual([ALTE_PREISVERSION, PREISVERSION_1203, AKTUELLE_PREISVERSION, PREISVERSION_1219]);
+    expect(Object.keys(PREISVERSIONEN)).toEqual([ALTE_PREISVERSION, PREISVERSION_1203, PREISVERSION_1211, PREISVERSION_1219]);
   });
 });
 
@@ -59,7 +60,7 @@ describe("Bestandsschutz: die historischen Versionen bleiben unverändert", () =
     expect(preisversionFuer(m, "2027-01")).toBe(PREISVERSION_1203);
     const e = { ...BASIS, zahlweise: "jahr" };
     expect(rechne(e, preisversionFuer(m, "2027-01")).rabatt).toMatchObject({ art: "jahresvorauszahlung", prozent: 10 });
-    expect(rechne(e, preisversionFuer({ preisversion: AKTUELLE_PREISVERSION }, "2027-01")).rabatt).toMatchObject({ prozent: 15 });
+    expect(rechne(e, preisversionFuer({ preisversion: PREISVERSION_1211 }, "2027-01")).rabatt).toMatchObject({ prozent: 15 });
   });
   it("ohne Version (vor dem 03.12.2026): weiter die alte Fassung, nie rückwirkend die neue", () => {
     expect(preisversionFuer({}, "2027-01")).toBe(ALTE_PREISVERSION);
@@ -189,12 +190,12 @@ describe("Tarifzuordnung in den Leistungszeilen (App, Rechner, Website)", () => 
 });
 
 describe("Website-Ableitung: keine internen Größen", () => {
-  it("Zusatzpaket ohne API-Budget; Rabatte 15 % / 20 % für zwölf Monate", () => {
+  it("Zusatzpaket ohne API-Budget; Rabatte 10 % / 20 % für zwölf Monate (Preisversion 2026-12-19)", () => {
     const w = websitePreise({}, () => 3);
     expect(w.version).toBe(AKTUELLE_PREISVERSION);
     expect(w.creditZusatzpaket).toMatchObject({ credits: 500, preis: 15 });
     expect(JSON.stringify(w)).not.toMatch(/apiBudget/i);
-    expect(w.rabatte).toMatchObject({ jahresvorauszahlungProzent: 15, pilot: { prozent: 20, monate: 12 }, kumulierbar: false });
+    expect(w.rabatte).toMatchObject({ jahresvorauszahlungProzent: 10, pilot: { prozent: 20, monate: 12 }, kumulierbar: false });
     expect(JSON.stringify(w.rabatte)).not.toMatch(/kostenlose|hoechst/i);
   });
 });

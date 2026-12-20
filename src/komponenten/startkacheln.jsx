@@ -351,7 +351,7 @@ export function HeuteErledigen({ oben }) {
       <Kopf icon="haken" ton="rot" titel="Heute zu erledigen"
         sub={oben.length === 0 ? "nichts offen" : dringend ? `${dringend} dringend` : "nach Dringlichkeit"} />
       {oben.length === 0 ? (
-        <div>
+        <div className="c15f-einlass c15f-leer-mulde">
           <div className="st-mittel">Alles im Lauf</div>
           <p className="st-leise" style={{ margin: "8px 0 0" }}>Keine offenen Entscheidungen, keine Lücken, keine abgelaufenen Nachweise.</p>
         </div>

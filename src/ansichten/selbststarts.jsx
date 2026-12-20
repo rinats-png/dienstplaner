@@ -28,7 +28,7 @@ import { Identitaetsklaerung } from "./lohnfreigabe-freigaben.jsx";
 export function BetreibercodesHinweis({ lage }) {
   if (!lage || lage.stufe !== "warnung") return null;
   return (
-    <Card style={{ marginBottom: 20, padding: "18px var(--pad-x)", borderColor: C.warn }}>
+    <Card still style={{ marginBottom: 20, padding: "18px var(--pad-x, 20px)", borderLeft: `3px solid ${C.warn}` }}>
       <div style={{ display: "flex", alignItems: "center", gap: 9, flexWrap: "wrap", fontSize: 14 }}>
         <span>Mehr als ein Betreibercode aktiv</span>
         <Pill size="sm" tone="warn">{`${lage.aktiv} aktiv`}</Pill>
@@ -89,29 +89,29 @@ export function Selbststarts({ db, akt }) {
   const mitMail = liste.filter((s) => s.email);
 
   return (
-    <div>
+    <div style={{ minWidth: 0 }} aria-busy={laeuft ? "true" : undefined}>
       <H1 rubrik="Betreiber"
         sub="Wer sich selbst einen Testbetrieb angelegt hat. Die Liste, die man abends durchgeht — wer hat angefangen, bei wem lohnt ein Anruf."
         right={<div style={{ display: "flex", gap: 10, alignItems: "center", flexWrap: "wrap" }}>
           <Seg value={String(tage)} onChange={(v) => setTage(Number(v))}
             options={[{ id: "7", label: "7 Tage" }, { id: "30", label: "30 Tage" },
               { id: "90", label: "90 Tage" }]} />
-          <Btn size="sm" onClick={() => laden()}>Neu laden</Btn>
+          <Btn size="sm" disabled={laeuft} aria-busy={laeuft ? "true" : undefined} onClick={() => laden()}>{laeuft ? "Lädt …" : "Neu laden"}</Btn>
         </div>}>
         Selbststarts</H1>
 
       {fehler && (
-        <Card style={{ marginBottom: 20, padding: "18px var(--pad-x)",
-          borderColor: C.danger }}>
+        <Card role="alert" still style={{ marginBottom: 20, padding: "18px var(--pad-x, 20px)",
+          borderLeft: `3px solid ${C.danger}`, background: C.dangerLight }}>
           <div style={{ color: C.danger, fontSize: 14 }}>{fehler}</div>
         </Card>)}
       {hinweis && (
-        <Card style={{ marginBottom: 20, padding: "18px var(--pad-x)", borderColor: C.ok }}>
+        <Card role="status" aria-live="polite" still style={{ marginBottom: 20, padding: "18px var(--pad-x, 20px)", borderLeft: `3px solid ${C.ok}`, background: C.okLight }}>
           <div style={{ fontSize: 14 }}>{hinweis}</div>
         </Card>)}
       {/* W55 (Betreiberentscheidung 04.12. Nr. 5): Ablauf des Verwalterzugangs; Hinweis ab 21 Tagen vor Ablauf. */}
       {stand && stand.verwalterablauf && !stand.verwalterablauf.fehler && ((va) => (
-        <Card style={{ marginBottom: 20, padding: "18px var(--pad-x)", borderColor: va.stufe === "warnung" ? C.warn : C.lineSoft }}>
+        <Card still style={{ marginBottom: 20, padding: "18px var(--pad-x, 20px)", borderLeft: va.stufe === "warnung" ? `3px solid ${C.warn}` : undefined }}>
           <div style={{ display: "flex", alignItems: "center", gap: 9, flexWrap: "wrap", fontSize: 14 }}>
             <span>{!va.aktiv ? "Verwalterschlüssel: keiner aktiv"
               : va.laeuftAb ? `Verwalterschlüssel gültig bis ${va.laeuftAb.slice(0, 10)} (noch ${va.tageBisAblauf} Tage)`
@@ -130,10 +130,10 @@ export function Selbststarts({ db, akt }) {
       <RegelregisterKarte />
 
       {laeuft && !stand ? (
-        <Card><div style={{ padding: "40px var(--pad-x)", textAlign: "center",
+        <Card><div role="status" aria-live="polite" style={{ padding: "40px var(--pad-x, 20px)", textAlign: "center",
           color: C.dim, fontSize: 14 }}>Wird geladen …</div></Card>
       ) : (<>
-        <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit,minmax(180px,1fr))",
+        <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit,minmax(140px,1fr))",
           gap: 16, marginBottom: 26 }}>
           {[["Insgesamt", liste.length, `in ${tage} Tagen`, "text"],
             ["Neu", frisch.length, "letzte drei Tage", frisch.length ? "accent" : "text"],
@@ -166,7 +166,7 @@ export function Selbststarts({ db, akt }) {
                   background: neu ? C.accentLight : rest <= 0 ? C.flaecheStill : "transparent" }}>
                   <div style={{ display: "flex", alignItems: "flex-start", gap: 14,
                     flexWrap: "wrap" }}>
-                    <div style={{ flex: 1, minWidth: 200 }}>
+                    <div style={{ flex: "1 1 180px", minWidth: 0 }}>
                       <div style={{ display: "flex", alignItems: "center", gap: 9,
                         flexWrap: "wrap" }}>
                         <span style={{ fontSize: 15.5, fontWeight: 620, overflowWrap: "anywhere" }}>{s.name}</span>
@@ -188,13 +188,13 @@ export function Selbststarts({ db, akt }) {
                           fontStyle: "italic" }}>keine E-Mail angegeben</div>)}
                     </div>
                     <div style={{ textAlign: "right", fontSize: 12.5, color: C.dim,
-                      minWidth: 120 }}>
+                      minWidth: 0 }}>
                       <div style={{ ...NUM }}>{fKurz(s.angelegt.slice(0, 10))}</div>
                       <div style={{ marginTop: 4 }}>
                         {rest > 0 ? `Test bis ${fKurz(s.laeuftAb.slice(0, 10))}`
                           : `abgelaufen ${fKurz(s.laeuftAb.slice(0, 10))}`}</div>
                       <code style={{ display: "block", fontSize: 11, marginTop: 7,
-                        color: C.aus, ...NUM }}>{s.raum}</code>
+                        color: C.aus, overflowWrap: "anywhere", ...NUM }}>{s.raum}</code>
                       <Btn size="sm" kind="danger" style={{ marginTop: 10 }}
                         disabled={loescht !== null} onClick={() => raumLoeschen(s)}>
                         {loescht === s.raum ? "Wird gelöscht …" : "Datenraum löschen"}</Btn>

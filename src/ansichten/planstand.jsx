@@ -29,7 +29,7 @@ export function Planstand({ sitz, ym, akt }) {
 
   const kurz = v.zeilen.filter((z) => z.vorlauf < 14).length;
   return (
-    <div>
+    <div className="ps-kompakt">
       <Kennzahlen min={165} kacheln={[
         { label: "Änderungen seit Freigabe", wert: v.zeilen.length, ton: v.zeilen.length > 20 ? "warn" : "accent",
           sub: fg ? `Stand ${fg.stand} · ${v.zeit}` : "" },

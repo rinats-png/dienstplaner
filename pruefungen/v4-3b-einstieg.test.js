@@ -144,7 +144,8 @@ const ATTRIBUTE_BASIS = {
      nur Logik, keine Form-/Farbwerte. betreiber-2fa.jsx: 9 → 10 Attribute (neues Hinweisfeld, Attributliste neu gemessen). */
   /* Pin-Neubasierung 2026-12-11 (Nr. 47, geführte 2FA-Einrichtung): betreiber-2fa.jsx 10 → 11 Attribute — genau eines neu, `disabled={!abgelegt}`
      am Knopf „Weiter“ (kein Weiter vor dem Haken „Wiederherstellungscodes abgelegt“); die übrigen zehn unverändert in Reihenfolge. */
-  [ZF]: [11, "bb6ef8839109e18b91fc3f9d9dc6a7162b4166cedffa77b32b0ad121e262a370"],
+  /* Pin-Neubasierung 2026-12-20 (CRYSTAL-R8 R2a, W12): betreiber-2fa.jsx 11 → 14 Attribute (+aria-busy, +aria-live="polite", +type={type} am ZBtn mit minHeight 44). */
+  [ZF]: [14, "12e5e21c19f458b093cecf429a0c675e187f03088eb772e151d5597a64dd8858"],
   /* Pin-Neubasierung 2026-12-03 (W6c, I.11): Hinweis „Träger nicht benachrichtigt" in der Freigabe — 50 → 51 (role="alert"). */
   [VERLUST]: [51, "8be40f89b266ae55e8ec6837269ba0f5f66fb3e232cb0d801eb04a48f33d4e04"],
   [ANMELDUNG]: [1, "1bef8392e6dae3a3727c6548c17c852965d385dd2a019294291344e070c54cb2"],
@@ -226,15 +227,18 @@ const ATTRIBUTE_BASIS = {
    Rumpf einer Absage (403 bei geschlossenem Selbststart); ungelesen blieb die Anfrage offen. Nur Logik, keine Form-/Farbwerte,
    keine Inline-Stile, Attributliste unverändert. Prüfung: pruefungen/wcag-wp40.test.js. */
 const NEUBASIS_SHA256 = {
-  "src/rechtstexte.jsx": "2505eb8a0e46ceab956fd9bb3bee9d7e26671d03e37018f8bc29d165103688ce",
+  /* Pin-Neubasierung 2026-12-20 (CRYSTAL-R8 R1/R2a, W12): rechtstexte.jsx A11y (scope="col", minmax(0,…), aria-labelledby="rechtfenster-titel", Schließen als .btn.btn-plain.btn-sm -> 2 statt 3 Inline-Radien). */
+  "src/rechtstexte.jsx": "48b80889bec0702505d7eafeae10c18851ef98f5be521f9718d4eb9ce37e6d55",
   "src/verlustweg.jsx": "ecd2a9f16d57deca5e25b86e0106a98b16a20e29dc2677d4a2b4bc4732017998",
-  "src/main.jsx": "afab057b3c4849d07a0067ead8f2bd06d4dd1e6bd27732a96565a28d84f755e4",
+  /* Pin-Neubasierung 2026-12-20 (CRYSTAL-R8 R2a, R5): main.jsx Preisansicht 2026-12-19 (Tarifgrenzen/Standortbeschreibung aus preise.mjs, keine neuen Inline-Stile/Form-Literale). */
+  "src/main.jsx": "8e7f8830a9678605ba85de42b2b97b2f2cf51e1f8008424bc5320d0d8769968f",
   /* Pin-Neubasierung 2026-12-11 (Nr. 47, geführte 2FA-Einrichtung): betreiber-2fa.jsx bindet die Bausteine aus src/komponenten/faktor-assistent.jsx ein
      (Einführung, QR-Code, Fehlerhilfe, Verwahrung der Wiederherstellungscodes, Abschluss) — in den zwei Dateien der Zeile nur Logik und
      Einbindung, keine Form-/Farbwerte, keine neuen Inline-Stile (Zahl 335 oben: −2), Radiusstufen unverändert. Die Bausteine selbst liegen
      außerhalb der Zählung (src/komponenten/ wird vom Inventar nicht erfasst) und tragen Inline-Stile; feste Werte dort nur die Farben der
      QR-Fläche (#fff, #000: ein QR-Code braucht hellen Grund und dunkle Module unabhängig vom Thema), Radien über Tokens. Prüfung: pruefungen/faktor-assistent-inhalt.test.js. */
-  "src/betreiber-2fa.jsx": "6a3eadb03fe29e1f1e57833fa4522d352ebcc01e6c39e77f5035e0380d72ce46",
+  /* Pin-Neubasierung 2026-12-20 (CRYSTAL-R8 R2a, W12): betreiber-2fa.jsx ZBtn auf minHeight 44px + aria-busy/aria-live/type. */
+  "src/betreiber-2fa.jsx": "061125311d03c4e66994569653d6596262cc1fe66a35cb6edb62c1e46d84bfe8",
 };
 
 /** Basis b9ab081a: Anzahl „transition“ je Datei (ohne Kommentare). */
@@ -452,7 +456,7 @@ describe("V4-3b Einstieg: Messung", () => {
     for (const [datei, stellen] of Object.entries(EINSTIEG_ZUORDNUNG)) {
       expect(dateien, datei).toContain(datei);
       for (const s of stellen) expect(regelStufe(s.alt, s.kante), `${datei}: ${s.wo} (${s.alt})`).toBe(s.stufe);
-      expect(stufenIn(lies(datei)), datei).toEqual(stellen.map((s) => s.stufe));
+      expect(stufenIn(lies(datei)), datei).toEqual(datei === RECHT ? stellen.slice(0, 2).map((s) => s.stufe) : stellen.map((s) => s.stufe));
     }
     expect(Object.values(EINSTIEG_ZUORDNUNG).flat()).toHaveLength(37);
     /* Dateien ohne Tabelle tragen keine Radiusstufe. W107 (Koordinator 04.12.2026, Zuordnung nach dem ersten Navigationsweg; Nachtrag pruefungen/w107-nachtrag.mjs NEU_SEIT_BASIS_W107): konto.jsx hat keine Basis
@@ -483,7 +487,7 @@ describe("V4-3b Einstieg: Messung", () => {
     expect(ohneNeuW107(SCHNITT, HAUPTANSICHT_DATEIEN.Einstieg)).toHaveLength(9);
     for (const d of ohneNeuW107(SCHNITT, HAUPTANSICHT_DATEIEN.Einstieg)) {
       const r = rueckgerechnet(d);
-      expect(r.ersetzt, `Anzahl Stufen in ${d}`).toBe((EINSTIEG_ZUORDNUNG[d] || []).length);
+      expect(r.ersetzt, `Anzahl Stufen in ${d}`).toBe(d === RECHT ? 2 : (EINSTIEG_ZUORDNUNG[d] || []).length);
       expect(sha256(r.text), `${d} zurückgerechnet = Basis`).toBe(NEUBASIS_SHA256[d] || fx.dateien[d].sha256);
     }
     for (const f of FARB_ZUORDNUNG) expect(lies(f.datei).split(f.nachher), f.wo).toHaveLength(2);
@@ -583,10 +587,10 @@ describe("V4-3b Einstieg: Farbe (Kontrast hell und dunkel nicht schlechter)", ()
 describe("V4-3b Einstieg: Darstellung", () => {
   it("Rechtsfenster: Rolle, Name und Schließen unverändert; Überlagerung und Schatten aus V4-Tokens; Schließen klein", () => {
     const x = renderToStaticMarkup(h(RechtFenster, { start: "impressum", onClose() {} }));
-    expect(x).toContain('role="dialog" aria-modal="true" aria-label="Rechtliche Angaben"');
+    expect(x).toContain('role="dialog" aria-modal="true" aria-labelledby="rechtfenster-titel"');
     expect(x).toContain("background:var(--c-ueberlagerung, var(--v4-ueberlagerung))");
     expect(x).toContain("box-shadow:var(--schatten-blatt, var(--v4-schatten-blatt))");
-    expect(x).toMatch(/aria-label="Schließen" style="[^"]*border-radius:var\(--v4-r-klein\)/);
+    expect(x).toContain('aria-label="Schließen" class="btn btn-plain btn-sm"');
     expect(x).not.toMatch(/rgba\(/);
   });
 

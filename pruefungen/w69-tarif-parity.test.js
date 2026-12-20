@@ -11,7 +11,7 @@
    ========================================================================== */
 import { describe, it, expect } from "vitest";
 import {
-  AKTUELLE_PREISVERSION,
+  PREISVERSION_1211,
   PREISVERSION_1219,
   TODO_BETREIBERAUFTRAG_2026_12_19,
   preisversion,
@@ -85,8 +85,9 @@ describe("W69 Tarifparität 2026-12-19 (Basis, Enterprise, Grenzen, Planer)", ()
       kostenloseBetriebsleiter: 1,
       paketeInklusive: 2,
     });
-    expect(TODO_BETREIBERAUFTRAG_2026_12_19.jahresvorauszahlungProzent).toBe(0);
-    expect(TODO_BETREIBERAUFTRAG_2026_12_19.proMaxMitarbeiter).toBeNull();
+    expect(TODO_BETREIBERAUFTRAG_2026_12_19.jahresvorauszahlungProzent).toBe(10);
+    expect(TODO_BETREIBERAUFTRAG_2026_12_19.proMaxMitarbeiter).toBe(200);
+    expect(TODO_BETREIBERAUFTRAG_2026_12_19.proMaxMitarbeiterProStandort).toBe(100);
   });
 
   it("deckt alle Grenzübergänge 100→101 MA, 500→501 MA, 1→2 Standorte, 4→5 Standorte ab", () => {
@@ -226,8 +227,8 @@ describe("W69 Doppelberechnungsschutz & Rechnungs-Parität (preise / rechnungsau
 
 describe("W69 Regression: Bestandsschutz für 2026-12-11 (unveränderte Altverträge)", () => {
   it("tarifWechselVorschau löst auf 2026-12-11 keine falsche standort_grenze oder grosskundengrenze aus", () => {
-    const b11 = { tarif: "basis", preisversion: AKTUELLE_PREISVERSION };
-    const e11 = { tarif: "enterprise", preisversion: AKTUELLE_PREISVERSION };
+    const b11 = { tarif: "basis", preisversion: PREISVERSION_1211 };
+    const e11 = { tarif: "enterprise", preisversion: PREISVERSION_1211 };
 
     expect(tarifWechselVorschau(b11, { aktiveMitarbeiter: 101, standorte: 2 }, { stichtag: STICHTAG }))
       .toMatchObject({ version: "2026-12-11", zielTarif: "basis", wechselErforderlich: false, grund: null, istGrosskunde: false });
@@ -235,9 +236,9 @@ describe("W69 Regression: Bestandsschutz für 2026-12-11 (unveränderte Altvertr
       .toMatchObject({ version: "2026-12-11", zielTarif: "enterprise", wechselErforderlich: false, grund: null, istGrosskunde: false });
 
     /* Bestehende 2026-12-11-Preise bleiben exakt unverändert */
-    expect(preisRechnen(AKTUELLE_PREISVERSION, { tarif: "basis", planer: 1, standortPersonen: [10] }).gesamt).toBe(69);
-    expect(preisRechnen(AKTUELLE_PREISVERSION, { tarif: "basis", planer: 2, standortPersonen: [10] }).gesamt).toBe(94);
-    expect(preisRechnen(AKTUELLE_PREISVERSION, { tarif: "enterprise", planer: 7, standortPersonen: [125, 125, 125, 125] }).gesamt).toBe(299);
+    expect(preisRechnen(PREISVERSION_1211, { tarif: "basis", planer: 1, standortPersonen: [10] }).gesamt).toBe(69);
+    expect(preisRechnen(PREISVERSION_1211, { tarif: "basis", planer: 2, standortPersonen: [10] }).gesamt).toBe(94);
+    expect(preisRechnen(PREISVERSION_1211, { tarif: "enterprise", planer: 7, standortPersonen: [125, 125, 125, 125] }).gesamt).toBe(299);
   });
 
   it("tarifwechsel-Server behandelt 2026-12-11 mit 5 Standorten als im_rahmen, 2026-12-19 als grosskundengrenze_vorgemerkt", async () => {
@@ -251,7 +252,7 @@ describe("W69 Regression: Bestandsschutz für 2026-12-11 (unveränderte Altvertr
         mandantId: "m11",
         bestand: "raum-a",
         tarif: "enterprise",
-        preisversion: AKTUELLE_PREISVERSION,
+        preisversion: PREISVERSION_1211,
         kennzahlen: { aktiveMitarbeiter: 500, standorte: 5 },
         stichtag: STICHTAG,
       }),
@@ -283,7 +284,7 @@ describe("W69 Regression: Bestandsschutz für 2026-12-11 (unveränderte Altvertr
     const m11 = {
       id: "m11",
       tarif: "enterprise",
-      preisversion: AKTUELLE_PREISVERSION,
+      preisversion: PREISVERSION_1211,
       pakete: ["klinik", "pflege", "sicherheit"],
       paketZustimmungen: [
         { paket: "klinik", preis: 129, datum: "2026-11-15", von: "Leitung", intervall: "monatlich" },

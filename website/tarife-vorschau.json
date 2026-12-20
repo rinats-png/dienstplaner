@@ -1,8 +1,13 @@
 {
-  "_hinweis": "Vorbereitete neue Tarifstruktur (Vorschau, nur aktiv mit CENTRIC_TARIFVORSCHAU=1). Die aktive Preisquelle der Website bleibt website/preise.json (Ableitung aus server/lib/preise.mjs, Version 2026-12-11), bis das vollständige Tarifdokument vorliegt und server/lib/preise.mjs per neuer Preisversion aktualisiert wird.",
-  "status": "vorschau",
+  "_hinweis": "Geplantes Angebot zum Kundenstart auf Basis der verbindlichen Preisversion 2026-12-19 (server/lib/preise.mjs / website/preise.json). Kostenpflichtige Online-Buchung bleibt deaktiviert.",
+  "status": "geplant",
+  "preisversion": "2026-12-19",
   "buchungAktiv": false,
-  "buchungHinweis": "Kostenpflichtige Online-Buchung ist deaktiviert. Es erfolgt keine verbindliche Online-Bestellung; die Preisangaben dienen der Vorabinformation vor Vertragsschluss.",
+  "buchungHinweis": "Geplantes Angebot zum Kundenstart — kostenpflichtige Online-Buchung ist deaktiviert. Es erfolgt keine verbindliche Online-Bestellung; die Preisangaben dienen der Vorabinformation vor Vertragsschluss.",
+  "zusatzPlanerNetto": 25,
+  "standortStaffel": [],
+  "jahresvorauszahlungProzent": 10,
+  "jahresvorauszahlungHinweis": "10 % Nachlass bei Jahresvorauszahlung; 20 % für ausgewählte Pilotkunden. Rabatte werden nicht automatisch kombiniert.",
   "tarife": [
     {
       "id": "basis",
@@ -19,14 +24,15 @@
     {
       "id": "pro",
       "name": "Business",
-      "grund": 159,
-      "preisStatus": "offen",
-      "standorte": null,
-      "aktiveMaMax": null,
-      "planerInklusive": null,
-      "betriebsleiterInklusive": null,
+      "grund": 199,
+      "preisStatus": "bestaetigt",
+      "standorte": 2,
+      "aktiveMaMax": 200,
+      "aktiveMaProStandortMax": 100,
+      "planerInklusive": 3,
+      "betriebsleiterInklusive": 1,
       "paketeInklusive": 0,
-      "hinweis": "Bestandswert aus 2026-12-11; endgültiger Preis und Grenzen sind offen bis das vollständige Tarifdokument vorliegt."
+      "hinweis": "1 Standort: bis 200 aktive Mitarbeitende; 2 Standorte: höchstens 100 aktive Mitarbeitende je Standort."
     },
     {
       "id": "enterprise",
@@ -38,9 +44,8 @@
       "planerInklusive": 6,
       "betriebsleiterInklusive": 1,
       "paketeInklusive": 2,
-      "hinweis": ""
+      "hinweis": "2 Branchenpakete nach Kundenwahl inklusive (ohne Auswahl die 2 teuersten berechenbaren)."
     }
   ],
-  "jahresvorauszahlungHinweis": "Jahresvorauszahlung vorgesehen; konkreter Nachlass in Prozent ist noch offen bis das vollständige Tarifdokument vorliegt.",
-  "grosskundenHinweis": "Ab mehr als 500 aktiven Mitarbeitenden oder mehr als 4 Standorten: individuelles Angebot auf Anfrage."
+  "grosskundenHinweis": "Ab 501 aktiven Mitarbeitenden, 5 Standorten oder 16 gezählten Planern: individuelles Angebot auf Anfrage. Keine zusätzlichen Standortpauschalen innerhalb der Standardtarife."
 }

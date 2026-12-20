@@ -7,7 +7,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { spawnSync } from "node:child_process";
 import { baueReferenzfirma, baueGrossbestandSzenario, pruefeReferenzfirma } from "../werkzeug/crystal15-v3-abnahme/referenzfirma-fixture.mjs";
-import { istSchwarzerFrame, pruefeScreenshotGate } from "../werkzeug/crystal15-v3-abnahme/pre-screenshot-gate.mjs";
+import { istSchwarzerFrame, pruefeScreenshotGate, zaehleEchteTagesKoepfe } from "../werkzeug/crystal15-v3-abnahme/pre-screenshot-gate.mjs";
 import {
   baueTestPngBuffer,
   berechneArbeitsflaeche,
@@ -18,6 +18,7 @@ import {
 } from "../werkzeug/crystal15-v3-abnahme/vergleichsmessung.mjs";
 import { pngDekodieren } from "../werkzeug/crystal15-materialprobe.mjs";
 import { baueV3GalerieHtml, erstelleV3AbnahmePaket, PFLICHT_ORDNER_15, pruefeSicherheit } from "../werkzeug/crystal15-v3-abnahme/v3-zip-generator.mjs";
+import { lesePngDimensionen, pruefePngVerzeichnis } from "../werkzeug/crystal15-v3-abnahme/pruefe-duplikate-png.mjs";
 import {
   baueAufnahmeplan,
   BRANCHENMODULE_12,
@@ -62,6 +63,18 @@ describe("CRYSTAL-R7 V3-Prüfstand (ohne Chromium)", () => {
     expect(pruefeScreenshotGate({ ...basis, splashDetached: false, hauptinhaltSichtbar: true }, { typ: "start" }).ok).toBe(false);
     expect(pruefeScreenshotGate({ ...basis, hatCodeInput: true, hatSubmitButton: false }, { typ: "login" }).ok).toBe(false);
     expect(pruefeScreenshotGate({ ...basis, kalenderZellen: 90, tagesKoepfe: 28 }, { typ: "monatsplan", tagesKoepfe: 31 }).ok).toBe(false);
+    expect(pruefeScreenshotGate({ ...basis, kalenderZellen: 120, tagesKoepfe: 62 }, { typ: "monatsplan", tagesKoepfe: 31 }).ok).toBe(false);
+    const tage31 = [
+      { text: "Bereich", ariaLabel: "" },
+      ...Array.from({ length: 31 }, (_, i) => ({
+        text: `Di\u2009${String(i + 1).padStart(2, "0")}`,
+        ariaLabel: `${i + 1}. Dezember`,
+      })),
+      { text: "Std.", ariaLabel: "" },
+    ];
+    expect(zaehleEchteTagesKoepfe(tage31)).toBe(31);
+    expect(zaehleEchteTagesKoepfe([...tage31, ...tage31])).toBe(31);
+    expect(zaehleEchteTagesKoepfe([{ dataTag: "2026-12-01" }, { dataTag: "2026-12-01" }, { dataTag: "2026-12-02" }])).toBe(2);
     expect(pruefeScreenshotGate({ ...basis, unerwarteteDialoge: 1, hauptinhaltSichtbar: true }, { typ: "start" }).ok).toBe(false);
     expect(pruefeScreenshotGate({ ...basis, ueberlagerungen: 1, hauptinhaltSichtbar: true }, { typ: "start" }).ok).toBe(false);
     expect(pruefeScreenshotGate({ ...basis, schwarzerFrame: true, hauptinhaltSichtbar: true }, { typ: "start" }).ok).toBe(false);
@@ -310,6 +323,39 @@ describe("CRYSTAL-R7 V3-Prüfstand (ohne Chromium)", () => {
         manifest: { abweichungen: [{ komponente: "Leak", fundstelle: ["/home", "user"].join("/") }] },
         ausgabeOrdner: outDir,
       })).toThrow(/lokaler Pfad/);
+    } finally {
+      rmSync(tmp, { recursive: true, force: true });
+    }
+  });
+
+  it("PNG-Duplikatprüfer erkennt byte-identische Aufnahmen, schwarze Frames & Maßabweichungen (DPR-sicher)", () => {
+    const tmp = mkdtempSync(path.join(tmpdir(), "cr15-v3-dup-"));
+    try {
+      const a = baueTestPngBuffer(32, 32, (x, y) => ((x + y) % 2 === 0 ? [220, 180, 150, 255] : [80, 40, 20, 255]));
+      const b = baueTestPngBuffer(32, 32, () => [0, 0, 0, 255]);
+      const c = baueTestPngBuffer(64, 64, (x, y) => ((x + y) % 2 === 0 ? [240, 200, 170, 255] : [60, 30, 15, 255]));
+
+      expect(lesePngDimensionen(a)).toEqual({ breite: 32, hoehe: 32 });
+      writeFileSync(path.join(tmp, "start-dezent.png"), a);
+      writeFileSync(path.join(tmp, "start-intensiv.png"), a);
+      writeFileSync(path.join(tmp, "leer.png"), b);
+      writeFileSync(path.join(tmp, "view-32x32-dpr2.png"), c); // 64x64 = 2x DPR -> OK
+      writeFileSync(path.join(tmp, "view-100x100-klein.png"), a); // abgeschnitten -> FAIL
+
+      const res = pruefePngVerzeichnis(tmp);
+      expect(res.ok).toBe(false);
+      expect(res.anzahl).toBe(5);
+      expect(res.duplikate).toHaveLength(1);
+      expect(res.duplikate[0].anzahl).toBe(3); // start-dezent, start-intensiv, view-100x100-klein
+      expect(res.schwarz).toEqual(["leer.png"]);
+      expect(res.massAbweichungen).toHaveLength(1);
+      expect(res.massAbweichungen[0].datei).toBe("view-100x100-klein.png");
+
+      const okDir = path.join(tmp, "ok");
+      mkdirSync(okDir, { recursive: true });
+      writeFileSync(path.join(okDir, "ok-32x32.png"), a);
+      writeFileSync(path.join(okDir, "ok-32x32-dpr2.png"), c);
+      expect(pruefePngVerzeichnis(okDir).ok).toBe(true);
     } finally {
       rmSync(tmp, { recursive: true, force: true });
     }

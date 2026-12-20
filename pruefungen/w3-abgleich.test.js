@@ -380,7 +380,7 @@ describe("Design-Abgleich nach Kennzahl, 08 Monatsplan (Kopfzeile der Planfläch
     const css = lies("src/app/start-stil.js");
     expect(css).toContain(".mk-raster > .filterleiste .suchfeld{flex:0 1 280px;}");
     expect(css).toMatch(/\.mk-raster > \.filterleiste \.sel\{width:auto; flex:none; border-radius:var\(--v4-r-pille\)/);
-    expect(css).toMatch(/\.mk-raster > \.filterleiste \.suchfeld \.inp, \.mk-raster > \.filterleiste \.sel\{height:36px;/);
+    expect(css).toMatch(/\.mk-raster > \.filterleiste \.suchfeld \.inp, \.mk-raster > \.filterleiste \.sel\{min-height:36px; height:auto;/);
     // nur Stil: die Planfläche bleibt im Quelltext unverändert (Suche, Dienstart, „nur knappe Tage“, Zurücksetzen)
     const q = lies("src/ansichten/monatsplan.jsx");
     for (const t of ["alle Dienstarten", "nur knappe Tage", "Zurücksetzen", 'className="mk-raster"']) expect(q).toContain(t);

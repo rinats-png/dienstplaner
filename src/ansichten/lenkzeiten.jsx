@@ -75,7 +75,7 @@ export function Lenkzeiten({ sitz, akt }) {
   const setz = (d, feld, wert) => akt.setzeFahrzeit(person.id, d, feld, wert);
 
   return (
-    <div>
+    <div className="plan-kompakt lz-kompakt">
       <H1 rubrik="Auswertung"
         sub="Lenkzeit, Unterbrechung und Ruhezeit nach der Verordnung (EG) 561/2006 und der FPersV. Erfasst wird, was der Tachograf aufgezeichnet hat — aus dem Dienstplan lässt sich keine Lenkzeit ableiten."
         right={(<div style={{ display: "flex", gap: 9, flexWrap: "wrap" }} className="noprint">

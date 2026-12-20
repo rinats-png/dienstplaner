@@ -176,7 +176,7 @@ export function Prioritaeten({ sitz, akt, gehZu, oeffneTag }) {
         return (
           <div className="startpaar">
             {zeigEinr && (
-              <Seitenkarte titel="Einrichtung" sub="Diese Schritte fehlen noch für den vollständigen Betrieb.">
+              <Seitenkarte className="c15f-karte c15f-asym" titel="Einrichtung" sub="Diese Schritte fehlen noch für den vollständigen Betrieb.">
                 <div style={{ display: "flex", alignItems: "center", gap: 12, marginBottom: 10 }}>
                   <div style={{ flex: 1 }}><Fortschritt wert={es.anteil} hoehe={8} label="Einrichtung" /></div>
                   <b style={{ color: C.accent, fontSize: 13, ...NUM }}>{es.anteil} %</b>
@@ -185,7 +185,7 @@ export function Prioritaeten({ sitz, akt, gehZu, oeffneTag }) {
                   text: st.titel, erledigt: st.erledigt, onClick: st.erledigt ? undefined : () => gehZu(st.ziel) }))} />
               </Seitenkarte>)}
             {ug.length > 0 && (
-              <Seitenkarte titel="Untergrenzen im Monat" sub="Schichten je Bereich nach PpUGV, Stand dieses Monats.">
+              <Seitenkarte className="c15f-karte" titel="Untergrenzen im Monat" sub="Schichten je Bereich nach PpUGV, Stand dieses Monats.">
                 <Bogen segmente={[{ wert: gruen, ton: "ok", label: `${gruen} eingehalten` },
                   { wert: rot, ton: "danger", label: `${rot} unterschritten` },
                   { wert: grau, label: `${grau} nicht bewertbar` }]}
@@ -234,10 +234,10 @@ export function Prioritaeten({ sitz, akt, gehZu, oeffneTag }) {
             {alles ? "Weniger anzeigen" : `Alles Weitere anzeigen (${rest.length})`}
           </button>
           {alles && (
-            <Card style={{ marginTop: 14 }}>
+            <Card className="c15f-karte" style={{ marginTop: 14 }}>
               {rest.map((a, i) => (
                 <div key={i} {...klickbar(a.ziel ? () => gehZu(a.ziel) : null)}
-                  className="zeile-hover"
+                  className="zeile-hover c15f-einlass"
                   style={{ display: "flex", alignItems: "center", gap: 16, padding: "16px 22px",
                     cursor: a.ziel ? "pointer" : "default",
                     borderBottom: i < rest.length - 1 ? `1px solid ${C.lineSoft}` : "none" }}>

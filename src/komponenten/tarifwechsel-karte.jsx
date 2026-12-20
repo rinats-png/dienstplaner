@@ -22,7 +22,6 @@ import { Card, CardHead, Pill, Btn } from "../ui/bausteine.jsx";
 import { NUM } from "../ui/thema.js";
 import {
   PREISVERSION_1219,
-  TODO_BETREIBERAUFTRAG_2026_12_19,
   stufenFuer,
   inklusivPaketeAuswaehlen,
 } from "../stufen.js";
@@ -345,7 +344,7 @@ export function TarifwechselKarte({
     ? jahresvorauszahlungProzent
     : (v.rabatte && typeof v.rabatte.jahresvorauszahlungProzent === "number"
         ? v.rabatte.jahresvorauszahlungProzent
-        : TODO_BETREIBERAUFTRAG_2026_12_19.jahresvorauszahlungProzent);
+        : 0);
   const monatsNetto = aktuell.grund + (paketAuswahl ? paketAuswahl.summe : 0);
   const jahresrechnung = jahresVorauszahlungBerechnen(monatsNetto, effektiverRabattProzent);
 
@@ -478,7 +477,8 @@ export function TarifwechselKarte({
             padding: "16px",
             borderRadius: "var(--v4-r-mittel)",
             background: boxHintergrund,
-            border: `1px solid ${boxRahmen}`,
+            border: "1px solid var(--c15-licht)",
+            borderLeft: `3px solid ${boxRahmen}`,
             display: "flex",
             flexDirection: "column",
             gap: 12,
@@ -603,7 +603,8 @@ export function TarifwechselKarte({
                   padding: "8px 12px",
                   borderRadius: "var(--v4-r-klein)",
                   background: C.dangerLight,
-                  border: `1px solid ${C.danger}`,
+                  border: "1px solid var(--c15-licht)",
+                  borderLeft: "3px solid var(--v4-danger)",
                   color: C.danger,
                   fontSize: 12.5,
                   lineHeight: 1.45,
@@ -622,7 +623,8 @@ export function TarifwechselKarte({
                   padding: "8px 12px",
                   borderRadius: "var(--v4-r-klein)",
                   background: C.okLight,
-                  border: `1px solid ${C.ok}`,
+                  border: "1px solid var(--c15-licht)",
+                  borderLeft: "3px solid var(--v4-ok)",
                   color: C.ok,
                   fontSize: 12.5,
                   lineHeight: 1.45,

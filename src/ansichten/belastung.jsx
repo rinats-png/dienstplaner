@@ -29,7 +29,7 @@ export function Belastung({ sitz, akt, gehZu }) {
   };
 
   return (
-    <div>
+    <div className="plan-kompakt bl-kompakt">
       <H1 rubrik="Auswertung"
         sub="Die Ruhezeitprüfung sieht immer nur zwei Dienste. Hier steht, was sich über Wochen aufbaut — Nachtanteil, Serien, Rückwärtswechsel, Stundenkonto."
         right={<Seg value={String(tage)} onChange={(v) => setTage(Number(v))}

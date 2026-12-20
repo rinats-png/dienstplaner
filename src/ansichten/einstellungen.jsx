@@ -1,5 +1,5 @@
 /* WP-39: aus src/App.jsx herausgeloest (Text unveraendert). */
-import { useState, useEffect } from "react";
+import { useState, useEffect, useRef } from "react";
 import * as SP from "../speicher.js";
 import { C } from "../farben.js";
 import { Card, CardHead, Lab, Schalter, Btn, Inp, Sel, Seg, H1, Pill } from "../ui/bausteine.jsx";
@@ -55,7 +55,13 @@ export function Einstellungen({ sitz, akt, gehZu }) {
   const glasWert = istBetreiber ? betreiberGlas : v4GlasAufloesen(p.glasIntensitaet || v4GlasGemerkt());
   const [mail, setMail] = useState(p.email || "");
   useEffect(() => { setMail(p.email || ""); }, [p.id, p.email]);
-  const melde = (was) => { setGespeichert(was); setTimeout(() => setGespeichert(null), 2200); };
+  const meldeTimerRef = useRef(null);
+  useEffect(() => () => { if (meldeTimerRef.current) clearTimeout(meldeTimerRef.current); }, []);
+  const melde = (was) => {
+    setGespeichert(was);
+    if (meldeTimerRef.current) clearTimeout(meldeTimerRef.current);
+    meldeTimerRef.current = setTimeout(() => { meldeTimerRef.current = null; setGespeichert(null); }, 2200);
+  };
   /* Sicherungen (WP-25): Was die Rolle darf, sagt der Server über den
      Zugang (rolle aus dem Zugangscode), nicht die Rolle der Person im Plan. */
   const serverRolle = (SP.zugangsdaten() || {}).rolle || null;
@@ -156,11 +162,11 @@ export function Einstellungen({ sitz, akt, gehZu }) {
       </Card>
 
       {/* --------------------------- Zugang ---------------------------- */}
-      <Card>
+      <Card aria-busy={laeuftAktion ? "true" : undefined}>
         <CardHead>Zugang</CardHead>
         <Zeile titel="Anmeldeadresse"
           text="Unter dieser Adresse erreichen dich Mitteilungen. Eine Änderung wird dem Betreiber angezeigt.">
-          <div style={{ display: "flex", gap: 9, alignItems: "center", flexWrap: "wrap" }}>
+          <div style={{ display: "flex", gap: 9, alignItems: "center", flexWrap: "wrap", width: "100%", minWidth: 0 }}>
             <Inp type="email" value={mail} onChange={(e) => setMail(e.target.value)} id="ein-mail" aria-label="Anmeldeadresse"
               placeholder="name@betrieb.de" style={{ minWidth: 0, flex: "1 1 200px" }} />
             <Btn size="sm" disabled={laeuftAktion} onClick={() => aktionAusfuehren(async () => {
@@ -221,8 +227,8 @@ export function Einstellungen({ sitz, akt, gehZu }) {
               <div key={k.idx} style={{ display: "flex", gap: 12, alignItems: "center",
                 padding: "9px 12px", borderRadius: "var(--r)", border: `1px solid ${C.lineSoft}`,
                 flexWrap: "wrap" }}>
-                <span style={{ fontSize: 13.5, flex: 1, minWidth: 160, display: "inline-flex", gap: 7,
-                  alignItems: "center", color: k.fertig ? C.dim : C.text }}>
+                <span style={{ fontSize: 13.5, flex: 1, minWidth: "min(160px, 100%)", display: "inline-flex", gap: 7,
+                  alignItems: "center", color: k.fertig ? C.dim : C.text, overflowWrap: "anywhere" }}>
                   {k.fertig && <Icon n="haken" size={14} strokeWidth={2.3} />}{k.name}</span>
                 <span style={{ fontSize: 12, color: C.dimmer, ...NUM }}>
                   {k.gesehen} von {k.anzahl}</span>
@@ -243,7 +249,7 @@ export function Einstellungen({ sitz, akt, gehZu }) {
 
       {/* ------------------- Kalender und Weckzeiten ------------------- */}
       {sitz.mandant && sitz.person && sitz.person.imSchichtdienst !== false && (
-        <Card>
+        <Card aria-busy={laeuftAktion ? "true" : undefined}>
           <CardHead>Kalender und Weckzeiten</CardHead>
 
           <Zeile titel="Dienstplan im eigenen Kalender"
@@ -310,7 +316,7 @@ export function Einstellungen({ sitz, akt, gehZu }) {
                 <Zeile titel="Die nächsten Weckrufe"
                   text={k.length ? "" : "In den nächsten sieben Tagen hast du keinen Dienst."}>
                   {k.length > 0 && (
-                    <div style={{ display: "grid", gap: 5, fontSize: 13, textAlign: "right" }}>
+                    <div style={{ display: "grid", gap: 5, fontSize: 13, textAlign: "right", minWidth: 0, overflowWrap: "anywhere" }}>
                       {k.slice(0, 4).map((w, i) => (
                         <div key={i}>
                           <b style={{ ...NUM }}>{w.zeit}</b>
@@ -395,7 +401,7 @@ export function Einstellungen({ sitz, akt, gehZu }) {
 
       {/* Leitung: Karte wie der Server (SICHERUNG_ROLLEN), Verweise mit org.edit wie die Navigation */}
       {sitz.mandant && SP.angemeldet() && darfSicherungenSehen(serverRolle) && (
-        <Card>
+        <Card aria-busy={sichert ? "true" : undefined}>
           <CardHead>Für den Betrieb</CardHead>
           {darf(sitz, "org.edit") && <Zeile titel="Arbeitszeitregeln, Standorte, Dienstarten"
             text="Betriebliche Festlegungen stehen getrennt — sie gelten für alle, nicht nur für dich.">

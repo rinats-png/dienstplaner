@@ -4,6 +4,20 @@
    Keine Form- oder Farbliterale; jede Stelle wird wörtlich genau einmal zurückgenommen. */
 
 const ERSATZ = Object.freeze({
+  "src/App.jsx": Object.freeze([
+    [
+      `  const meldeTimerRef = useRef(null);
+  useEffect(() => () => { if (meldeTimerRef.current) clearTimeout(meldeTimerRef.current); }, []);
+  const melde = useCallback((t, schritt) => {
+    genannterSchritt.current = schritt;
+    setHinweis(t);
+    setMeldeNr((n) => n + 1);
+    if (meldeTimerRef.current) clearTimeout(meldeTimerRef.current);
+    meldeTimerRef.current = setTimeout(() => { meldeTimerRef.current = null; setHinweis(null); }, 3000);
+  }, []);`,
+      `  const melde = useCallback((t, schritt) => { genannterSchritt.current = schritt; setHinweis(t); setMeldeNr((n) => n + 1); setTimeout(() => setHinweis(null), 3000); }, []);`,
+    ],
+  ]),
   "src/ansichten/hilfe-frage.jsx": Object.freeze([
     [
       '          <div style={{ flex: "1 1 180px", minWidth: 0 }}>',

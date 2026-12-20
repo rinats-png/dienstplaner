@@ -179,7 +179,7 @@ export const zweitRumpf = (w) => (w.art === "konto"
     aktuellen Code aus ihrer App ein. Sichtbar erst, wenn der Server sie verlangt (403 mit `zweiteLeitung`). */
 export function ZweiteLeitung({ werte, onAendern, eigenerCodeNoetig = false, fuer = "" }) {
   return (
-    <fieldset className="zweite-leitung" data-zweite-leitung="">
+    <fieldset className="zweite-leitung" data-zweite-leitung="" style={{ display: "grid", gap: 10, minWidth: 0, maxWidth: "100%", boxSizing: "border-box" }}>
       <legend>Zustimmung einer weiteren Leitung</legend>
       <p>{fuer || "Diese Person"} hatte schon einen Zugang mit zweitem Faktor. Mit der Zustimmung entsteht eine neue
         Einladung, die ihn ersetzt. Eine weitere Leitung dieses Betriebs gibt hier selbst ihren Zugangscode oder ihre
@@ -345,14 +345,14 @@ export function Einladungen({ sitz, api = SP, personId = null }) {
   return (<>
     <Card style={{ marginTop: 16 }} data-einladung-person={einzeln ? String(personId) : undefined}>
       <CardHead>{einzeln ? "Zugang dieser Person" : "Zugang einladen"}</CardHead>
-      <div style={{ padding: "16px 24px 20px" }}>
+      <div style={{ padding: "16px var(--pad-x, 20px) 20px" }}>
       {einzeln && <ZugangDerPerson zugaenge={zugaenge} />}
       <p style={{ fontSize: 13.5, color: C.dim, lineHeight: 1.6, margin: "0 0 12px", maxWidth: "70ch" }}>
         Eine Person aus der Personalliste einladen. Sie löst die Einladung auf der Anmeldeseite ein (oder öffnet den
         Link) und bekommt dabei ihren persönlichen Zugangscode — mit der Rolle, die in der Personalliste steht.
         Die Einladung gilt sieben Tage und genau einmal. Wer sie hat, kann sie einlösen: nur der Person selbst geben.</p>
       <div style={{ display: "flex", gap: 9, flexWrap: "wrap", alignItems: "center" }}>
-        {!einzeln && <Sel value={wahl} onChange={(e) => { setWahl(e.target.value); setFaktorcode(null); setZweit(null); }} aria-label="Person für die Einladung">
+        {!einzeln && <Sel value={wahl} onChange={(e) => { setWahl(e.target.value); setFaktorcode(null); setZweit(null); }} aria-label="Person für die Einladung" style={{ maxWidth: "100%" }}>
           <option value="">Person wählen …</option>
           {personen.map((p) => (
             <option key={p.id} value={p.id}>{personName(p)} · {ROLLENBEZEICHNUNG[p.rolle] || p.rolle}</option>))}
@@ -499,7 +499,7 @@ export function Zugangsliste({ api = SP }) {
   return (
     <Card style={{ marginTop: 16 }}>
       <CardHead>Zugänge dieses Betriebs</CardHead>
-      <div style={{ padding: "16px 24px 22px" }}>
+      <div style={{ padding: "16px var(--pad-x, 20px) 22px" }} aria-busy={laeuft ? "true" : undefined}>
       <p style={{ fontSize: 13.5, color: C.dim, lineHeight: 1.6, margin: "0 0 8px", maxWidth: "70ch" }}>
         Alle Zugänge zu diesem Betrieb: aktive, gesperrte und ausstehende — mit Rolle und Person. Codes, Adressen und
         Anmeldedaten stehen hier nie.</p>
@@ -519,7 +519,7 @@ export function FaktorcodeErgebnis({ ergebnis, onVerbergen }) {
     <div role="status" data-faktorcode="" style={{ marginTop: 14 }}>
       <Lab>Code für den zweiten Faktor · {ergebnis.person && ergebnis.person.name} · {ROLLENBEZEICHNUNG[ergebnis.rolle] || ergebnis.rolle}</Lab>
       <div style={{ marginTop: 6, fontSize: 16, fontWeight: 600, fontFamily: "ui-monospace, SFMono-Regular, Menlo, monospace",
-        userSelect: "all" }}>{ergebnis.code}</div>
+        userSelect: "all", wordBreak: "break-all" }}>{ergebnis.code}</div>
       <div style={{ marginTop: 6, fontSize: 12.5, color: C.dim }}>
         Gültig bis {bisText(ergebnis.bis)}, nur zusammen mit Adresse und Passwort des Kontos. Nur an diese Person
         weitergeben — der Code erscheint hier nur jetzt. Ein neuer Code macht diesen ungültig; die Person bekommt eine
@@ -546,7 +546,8 @@ export function EinladungEinstieg({ api = SP, F = C, onAnmelden = null }) {
     <div style={{ marginTop: 18, maxWidth: 430 }}>
       <button type="button" onClick={umschalten} aria-expanded={offen}
         style={{ border: "none", background: "transparent", color: F.accent, fontFamily: "inherit",
-          fontSize: 13.5, fontWeight: 600, cursor: "pointer", padding: 0 }}>
+          fontSize: 13.5, fontWeight: 600, cursor: "pointer", padding: "2px 0", minHeight: 24,
+          display: "inline-flex", alignItems: "center" }}>
         {offen ? "Einladung schließen" : "Ich habe eine Einladung"}</button>
       {offen && <EinladungAnnehmen api={api} F={F} vorgabe={vorgabe || ""} onLage={(l) => { lage.current = l; }}
         onAnmelden={onAnmelden} />}
@@ -577,7 +578,7 @@ export function EinladungWaehrendAnmeldung({ F = C }) {
   if (!offen) return null;
   return (
     <Card style={{ position: "fixed", top: 12, left: 12, right: 12, zIndex: 2000, maxWidth: 520, margin: "0 auto",
-      padding: "14px 16px", border: `1px solid ${F.warn}` }}>
+      padding: "14px 16px", borderLeft: `3px solid ${F.warn}` }}>
       <div role="status" data-einladung-angemeldet="" style={{ color: F.text, fontSize: 13.5, lineHeight: 1.55 }}>
         <div style={{ marginBottom: 8 }}>Du hast einen Einladungslink geöffnet, auf diesem Gerät ist aber schon jemand
           angemeldet. Zum Einlösen zuerst abmelden und den Link danach noch einmal öffnen.</div>
@@ -643,6 +644,7 @@ export function EinladungAnnehmen({ api = SP, F = C, vorgabe = "", onLage = (_la
           border: `1px solid ${fehler ? F.danger : F.line}`, fontFamily: "inherit", background: F.bg, color: F.text }} />
       {fehler && <div id="einladung-fehler" role="alert" style={{ marginTop: 8, fontSize: 13, color: F.danger, lineHeight: 1.45 }}>{fehler}</div>}
       <button type="button" onClick={annehmen} disabled={!einladung.trim() || laeuft}
+        aria-busy={laeuft ? "true" : undefined}
         style={{ marginTop: 10, padding: "10px 16px", fontSize: 14, fontWeight: 600, borderRadius: "var(--v4-r-pille)", border: "none",
           fontFamily: "inherit", cursor: einladung.trim() && !laeuft ? "pointer" : "default",
           background: einladung.trim() && !laeuft ? F.accent : F.lineStark, color: F.aufAkzent }}>

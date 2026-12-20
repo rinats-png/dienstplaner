@@ -13,7 +13,7 @@ import {
 import { csvText } from "../src/csvfeld.js";
 import { kodiereWindows1252, lohnLayoutDatei } from "../src/lib/lohn-layouts.js";
 import { rechnungenPruefen, RECHNUNG_CODE } from "../server/lib/rechnungsausgang.mjs";
-import { AKTUELLE_PREISVERSION, PREISVERSION_1219, preisversion } from "../server/lib/preise.mjs";
+import { AKTUELLE_PREISVERSION, PREISVERSION_1211, PREISVERSION_1219, preisversion } from "../server/lib/preise.mjs";
 
 const betreiber = (extra = {}) => ({
   ...BETREIBER_LEER,
@@ -178,9 +178,9 @@ describe("W69-DATEV-UND-RECHNUNG-AUDIT: Parität 2026-12-11 vs. 2026-12-19 & Unv
     expect(pdfTexte(rechnungPDF(rE19)).raw).toContain("521,22");
 
     // Gegenprobe 2026-12-11: Enterprise 299 € + klinik frei + sicherheit 79 € + industrie 59 € = 437 € netto
-    const v11 = preisversion(AKTUELLE_PREISVERSION);
+    const v11 = preisversion(PREISVERSION_1211);
     const mE11 = mandantBasis({
-      tarif: "enterprise", preisversion: AKTUELLE_PREISVERSION,
+      tarif: "enterprise", preisversion: PREISVERSION_1211,
       pakete: ["klinik", "pflege", "sicherheit", "industrie"],
       paketZustimmungen: [
         zust("klinik", v11.pakete.klinik), zust("pflege", v11.pakete.pflege),

@@ -14,6 +14,7 @@ import {
   ALTE_PREISVERSION,
   PREISVERSION_1203,
   AKTUELLE_PREISVERSION,
+  PREISVERSION_1211,
   PREISVERSION_1219,
   TODO_BETREIBERAUFTRAG_2026_12_19,
   PRO_NEUPREIS_AUS_AUFTRAG,
@@ -56,26 +57,30 @@ const FREIGABE = Object.freeze(Object.fromEntries(
 ));
 
 const V19 = preisversion(PREISVERSION_1219);
-const V11 = preisversion(AKTUELLE_PREISVERSION);
+const V11 = preisversion(PREISVERSION_1211);
 
-describe("W62 Preisversion 2026-12-19 (opt-in) & Bestandsschutz", () => {
-  it("2026-12-11 bleibt AKTUELLE_PREISVERSION und historisch bytegenau unverändert", () => {
-    expect(AKTUELLE_PREISVERSION).toBe("2026-12-11");
+describe("W62 Preisversion 2026-12-19 & Bestandsschutz", () => {
+  it("2026-12-19 ist AKTUELLE_PREISVERSION; 2026-12-11, 2026-12-03 & 2026-11-24 bleiben historisch bytegenau unverändert", () => {
+    expect(AKTUELLE_PREISVERSION).toBe("2026-12-19");
+    expect(PREISVERSION_1211).toBe("2026-12-11");
     expect(PREISVERSION_1219).toBe("2026-12-19");
     expect(pruefsumme(PREISVERSIONEN[PREISVERSION_1203]))
       .toBe("293c3f93d5cd4838f73307746f2e1b68fab5a10cb14f46b0c8ee91b78fb00e45");
     expect(pruefsumme(PREISVERSIONEN[ALTE_PREISVERSION]))
       .toBe("5cfe8706e98aec680abfcdb5614077aba6acbb50daac1b9356389771a9ded60e");
+    expect(pruefsumme(PREISVERSIONEN[PREISVERSION_1211]))
+      .toBe("ba7126784333e61b81837fab2f8371b5fb606c2f4ab98a5caf34ad0d1b1230d5");
     expect(V11.tarife.map((t) => [t.id, t.grund, t.planerInklusive, t.standorteInklusive, t.paketeInklusive])).toEqual([
       ["basis", 69, 1, 1, 0],
       ["pro", 159, 3, 2, 0],
       ["enterprise", 299, 8, 4, 1],
     ]);
     expect(V11.rabatte.jahresvorauszahlungProzent).toBe(15);
-    expect(STUFEN.map((s) => s.grund)).toEqual([69, 159, 299]);
+    expect(STUFEN.map((s) => s.grund)).toEqual([79, 199, 379]);
+    expect(stufenFuer(PREISVERSION_1211).map((s) => s.grund)).toEqual([69, 159, 299]);
   });
 
-  it("bestätigte Eckwerte 2026-12-19 für Basis und Enterprise", () => {
+  it("verbindliche Eckwerte 2026-12-19 für Basis, Business und Enterprise", () => {
     expect(Object.isFrozen(V19)).toBe(true);
     expect(Object.isFrozen(TODO_BETREIBERAUFTRAG_2026_12_19)).toBe(true);
 
@@ -93,8 +98,9 @@ describe("W62 Preisversion 2026-12-19 (opt-in) & Bestandsschutz", () => {
 
     const pro = V19.tarife.find((t) => t.id === "pro");
     expect(pro.grund).toBe(PRO_NEUPREIS_AUS_AUFTRAG);
-    expect(pro.grund).toBe(TODO_BETREIBERAUFTRAG_2026_12_19.proNeupreisNetto);
-    expect(pro.maxMitarbeiter).toBeNull();
+    expect(pro.grund).toBe(199);
+    expect(pro.maxMitarbeiter).toBe(200);
+    expect(pro.maxMitarbeiterProStandort).toBe(100);
     expect(pro.kostenloseBetriebsleiter).toBe(1);
 
     const enterprise = V19.tarife.find((t) => t.id === "enterprise");
@@ -110,12 +116,13 @@ describe("W62 Preisversion 2026-12-19 (opt-in) & Bestandsschutz", () => {
     });
   });
 
-  it("TODO_BETREIBERAUFTRAG_2026_12_19 nutzt sichere 2026-12-11-Referenzen und erfindet keinen Jahresrabatt", () => {
-    expect(TODO_BETREIBERAUFTRAG_2026_12_19.proNeupreisNetto).toBe(159);
-    expect(TODO_BETREIBERAUFTRAG_2026_12_19.proMaxMitarbeiter).toBeNull();
+  it("TODO_BETREIBERAUFTRAG_2026_12_19 hält die verbindlichen § 11 Werte", () => {
+    expect(TODO_BETREIBERAUFTRAG_2026_12_19.proNeupreisNetto).toBe(199);
+    expect(TODO_BETREIBERAUFTRAG_2026_12_19.proMaxMitarbeiter).toBe(200);
+    expect(TODO_BETREIBERAUFTRAG_2026_12_19.proMaxMitarbeiterProStandort).toBe(100);
     expect(TODO_BETREIBERAUFTRAG_2026_12_19.zusatzPlanerNetto).toBe(25);
-    expect(TODO_BETREIBERAUFTRAG_2026_12_19.jahresvorauszahlungProzent).toBe(0);
-    expect(V19.rabatte.jahresvorauszahlungProzent).toBe(0);
+    expect(TODO_BETREIBERAUFTRAG_2026_12_19.jahresvorauszahlungProzent).toBe(10);
+    expect(V19.rabatte.jahresvorauszahlungProzent).toBe(10);
   });
 
   it("src/stufen.js und src/preisgestaltung.js teilen dieselben Exporte ohne Drift", () => {
@@ -241,7 +248,7 @@ describe("W62 Automatischer Tarifwechsel-Motor: Grenzwerte 99/100/101, 499/500/5
     const s2 = tarifWechselVorschau(basis, { aktiveMitarbeiter: 40, standorte: 2 }, { stichtag: STICHTAG });
     expect(s2).toMatchObject({
       aktuellerTarif: "basis", zielTarif: "pro", grund: "standort_grenze",
-      wechselErforderlich: true, wirksamAb: "2027-01-01", monatlichePreisdifferenz: 80, istGrosskunde: false,
+      wechselErforderlich: true, wirksamAb: "2027-01-01", monatlichePreisdifferenz: 120, istGrosskunde: false,
     });
 
     const s3 = tarifWechselVorschau(basis, { aktiveMitarbeiter: 40, standorte: 3 }, { stichtag: STICHTAG });
@@ -286,7 +293,7 @@ describe("W62 Automatischer Tarifwechsel-Motor: Grenzwerte 99/100/101, 499/500/5
     const r = tarifWechselVorschau(pro, { aktiveMitarbeiter: 251, standorte: 2 }, { stichtag: STICHTAG, proMaxMitarbeiter: 250 });
     expect(r).toMatchObject({
       aktuellerTarif: "pro", zielTarif: "enterprise", grund: "ma_grenze",
-      wechselErforderlich: true, monatlichePreisdifferenz: 220,
+      wechselErforderlich: true, monatlichePreisdifferenz: 180,
     });
   });
 
@@ -307,7 +314,7 @@ describe("W62 Automatischer Tarifwechsel-Motor: Grenzwerte 99/100/101, 499/500/5
     const r = rueckgangUnterGrenze(pro, { aktiveMitarbeiter: 80, standorte: 1 }, "2026-12-20");
     expect(r).toMatchObject({
       unterGrenze: true, aktuellerTarif: "pro", empfohlenerTarif: "basis",
-      wirksamAb: "2027-01-01", monatlichePreisdifferenz: -80,
+      wirksamAb: "2027-01-01", monatlichePreisdifferenz: -120,
     });
     expect(r.hinweis).toMatch(/Rückstufung auf Basis/);
 
@@ -315,16 +322,17 @@ describe("W62 Automatischer Tarifwechsel-Motor: Grenzwerte 99/100/101, 499/500/5
     const auto = automatischeHochstufungZumFolgemonat(pro, { aktiveMitarbeiter: 80, standorte: 1 }, "2026-12-20");
     expect(auto).toMatchObject({ hochstufung: false, automatischWirksam: false, zielTarif: "pro", grund: null });
 
-    /* Enterprise mit 200 MA und offenem proMaxMitarbeiter=null empfiehlt KEINE ungesicherte Rückstufung auf Pro */
+    /* Enterprise mit 200 MA, 2 Standorten (100+100) passt in Business (199 €) */
     const ent = { tarif: "enterprise", preisversion: PREISVERSION_1219 };
-    const unklar = rueckgangUnterGrenze(ent, { aktiveMitarbeiter: 200, standorte: 2 }, "2026-12-20");
-    expect(unklar.unterGrenze).toBe(false);
-    expect(unklar.empfohlenerTarif).toBe("enterprise");
+    const rueckPro = rueckgangUnterGrenze(ent, { aktiveMitarbeiter: 200, standorte: 2 }, "2026-12-20");
+    expect(rueckPro).toMatchObject({
+      unterGrenze: true, aktuellerTarif: "enterprise", empfohlenerTarif: "pro", monatlichePreisdifferenz: -180,
+    });
 
     /* Mit explizitem proMaxMitarbeiter=250 wird die Rückstufung auf Pro sauber erkannt */
     const klar = rueckgangUnterGrenze(ent, { aktiveMitarbeiter: 200, standorte: 2 }, "2026-12-20", { proMaxMitarbeiter: 250 });
     expect(klar).toMatchObject({
-      unterGrenze: true, aktuellerTarif: "enterprise", empfohlenerTarif: "pro", monatlichePreisdifferenz: -220,
+      unterGrenze: true, aktuellerTarif: "enterprise", empfohlenerTarif: "pro", monatlichePreisdifferenz: -180,
     });
 
     /* Enterprise mit 90 MA, 1 Standort passt sicher in Basis */
@@ -348,15 +356,15 @@ describe("W62 Automatischer Tarifwechsel-Motor: Grenzwerte 99/100/101, 499/500/5
 });
 
 describe("W62 Jahresvorauszahlung", () => {
-  it("Default-Rabatt ist 0 % (kein erfundener Prozentsatz aus dem fehlenden Drive-Dokument)", () => {
+  it("Default-Rabatt ist 10 % (verbindlicher Satz Preisversion 2026-12-19)", () => {
     expect(jahresVorauszahlungBerechnen(79)).toEqual({
       monatsNetto: 79,
       monate: 12,
-      rabattProzent: 0,
+      rabattProzent: 10,
       jahresNettoOhneRabatt: 948,
-      rabattBetrag: 0,
-      jahresNetto: 948,
-      effektiverMonatsNetto: 79,
+      rabattBetrag: 94.8,
+      jahresNetto: 853.2,
+      effektiverMonatsNetto: 71.1,
     });
   });
 

@@ -31,6 +31,7 @@ ${B}{background:var(--v4-flaeche); color:var(--v4-text); border:1px solid var(--
   border-radius:var(--v4-r-kachel); box-shadow:var(--v4-schatten); padding:var(--v4-abstand-5); box-sizing:border-box;
   overflow-wrap:anywhere; max-width:100%; min-width:0;}
 ${B} section, ${B} article, ${B} fieldset{min-width:0; max-width:100%; box-sizing:border-box;}
+${B} dl, ${B} dt, ${B} dd{min-width:0; max-width:100%; box-sizing:border-box; overflow-wrap:anywhere;}
 ${B} fieldset{border:1px solid var(--v4-line); border-radius:var(--v4-r-klein); box-shadow:none;}
 ${B} table{max-width:100%;}
 ${B} table{border-collapse:collapse;}

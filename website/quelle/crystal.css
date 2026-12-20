@@ -198,7 +198,7 @@ input:not([type=checkbox]):not([type=radio]),select,textarea{background:var(--we
 .g{display:inline-block; width:9px; height:9px; border-radius:50%; margin-right:8px; background:var(--text-schwach)}
 .g1{background:var(--fruh)} .g2{background:var(--nachtm)} .g3{background:var(--ok)} .g4{background:var(--spat)}
 .g5{background:var(--akzent)} .g6{background:var(--frei)}
-.chip{display:inline-grid; place-items:center; min-width:34px; height:28px; padding:0 6px; border-radius:11px; font-weight:640;
+.chip{display:inline-grid; place-items:center; min-width:34px; min-height:28px; height:auto; padding:0 6px; border-radius:11px; font-weight:640;
   font-size:.875rem; line-height:1}
 .chip.sF{background:var(--fruh-flaeche); color:var(--fruh-text)}
 .chip.sS{background:var(--spat-flaeche); color:var(--spat-text)}
@@ -207,7 +207,7 @@ input:not([type=checkbox]):not([type=radio]),select,textarea{background:var(--we
 .legende{list-style:none; display:flex; flex-wrap:wrap; gap:8px 20px; margin:12px 0 0; padding:12px 0 0; border-top:1px solid var(--haarlinie);
   font-size:.875rem; color:var(--text-dim)}
 .legende li{display:inline-flex; align-items:center; gap:8px}
-.legende .chip{min-width:26px; height:24px; border-radius:9px; font-size:.8125rem}
+.legende .chip{min-width:26px; min-height:24px; height:auto; border-radius:9px; font-size:.8125rem}
 .plan-hinweis{margin:12px 0 0; max-width:none}
 .plan-sprung{display:flex; flex-wrap:wrap; gap:8px; margin-top:14px}
 
@@ -321,7 +321,7 @@ html:not(.js) .antrag{cursor:default}
 @media (max-width:30rem){
   .plan-tab th,.plan-tab td{padding:5px 0}
   .plan-tab tbody th{white-space:normal; padding-right:4px; font-size:.8125rem; line-height:1.2; width:3.4rem}
-  .plan-tab .chip{min-width:26px; height:26px; font-size:.8125rem}
+  .plan-tab .chip{min-width:26px; min-height:26px; height:auto; font-size:.8125rem}
 }
 
 /* Beispielseite demo.html */

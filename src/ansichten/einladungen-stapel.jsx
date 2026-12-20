@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import * as SP from "../speicher.js";
 import { Btn, Card, CardHead, Inp, Lab } from "../ui/bausteine.jsx";
+import { Scrollbereich } from "../ui/scrollbereich.jsx";
 import { Fortschritt } from "../gestalt/bausteine.jsx";
 import { ROLLENBEZEICHNUNG } from "../lib/rollen.js";
 
@@ -78,6 +79,7 @@ export function StapelAnzeige({ stapel, laeuft = false, onSteuern = () => {}, on
         <Btn size="sm" disabled={laeuft} onClick={onLaden}>Aktualisieren</Btn>
       </div>
       {posten.length > 0 && (
+        <Scrollbereich label="Stapelübersicht, Tabelle">
         <table data-stapel-fehler="" className="raster-stapel">
           <caption>Übersicht je Person (ohne die, die ohne Besonderheit eingeladen wurden)</caption>
           <thead><tr><th scope="col">Person</th><th scope="col">Stand</th><th scope="col">Grund</th></tr></thead>
@@ -89,7 +91,8 @@ export function StapelAnzeige({ stapel, laeuft = false, onSteuern = () => {}, on
                 <td data-label="Grund">{(p && p.text) || ""}</td>
               </tr>))}
           </tbody>
-        </table>)}
+        </table>
+        </Scrollbereich>)}
     </div>);
 }
 
@@ -113,6 +116,7 @@ export function StapelAuswahl({ vorschau, gewaehlt, ersetzen, frage = null, antw
           <input type="checkbox" checked={ersetzen} onChange={(e) => onErsetzen(e.target.checked)} data-stapel-ersetzen="" />
           {" "}Auch Personen mit offener Einladung (ersetzt die offene)</label>
       </div>
+      <Scrollbereich label="Personenauswahl, Tabelle">
       <table className="raster-stapel" data-stapel-personen="">
         <caption>{n} von {waehlbar.length} wählbaren Personen ausgewählt</caption>
         <thead><tr><th scope="col">Wählen</th><th scope="col">Person</th><th scope="col">Rolle</th><th scope="col">Stand</th></tr></thead>
@@ -131,6 +135,7 @@ export function StapelAuswahl({ vorschau, gewaehlt, ersetzen, frage = null, antw
           })}
         </tbody>
       </table>
+      </Scrollbereich>
       {frage && BESTAETIGUNG[frage] && (<>
         <p className="leise">Zur Bestätigung bitte {BESTAETIGUNG[frage].label} eingeben.</p>
         <Inp type={BESTAETIGUNG[frage].typ} value={antwort} onChange={(e) => onAntwort(e.target.value)}

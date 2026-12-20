@@ -1412,7 +1412,15 @@ function AppInnen() {
      Nach einer abgewiesenen Eingabe entsteht kein Schritt, also kein Knopf — er nähme sonst eine frühere Änderung zurück. */
   const [angebot, setAngebot] = useState(null); const [meldeNr, setMeldeNr] = useState(0);
   const neuerSchritt = useRef(null); const genannterSchritt = useRef(undefined);   // melde(text, null): nie ein Knopf
-  const melde = useCallback((t, schritt) => { genannterSchritt.current = schritt; setHinweis(t); setMeldeNr((n) => n + 1); setTimeout(() => setHinweis(null), 3000); }, []);
+  const meldeTimerRef = useRef(null);
+  useEffect(() => () => { if (meldeTimerRef.current) clearTimeout(meldeTimerRef.current); }, []);
+  const melde = useCallback((t, schritt) => {
+    genannterSchritt.current = schritt;
+    setHinweis(t);
+    setMeldeNr((n) => n + 1);
+    if (meldeTimerRef.current) clearTimeout(meldeTimerRef.current);
+    meldeTimerRef.current = setTimeout(() => { meldeTimerRef.current = null; setHinweis(null); }, 3000);
+  }, []);
   useLayoutEffect(() => { setAngebot(genannterSchritt.current === undefined ? neuerSchritt.current : genannterSchritt.current); }, [meldeNr]);
   useLayoutEffect(() => { neuerSchritt.current = null; });
 

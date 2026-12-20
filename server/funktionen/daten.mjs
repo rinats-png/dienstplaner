@@ -237,9 +237,18 @@ const hash = (s) => createHash("sha256").update(String(s)).digest("hex");
 /* Nr. 46: Bestandene Bestätigungen mit dem zweiten Faktor für Schlüssel mit Personaldaten, je Sitzung und Zweck, höchstens
    SK_FAKTOR_WIEDER_MS lang (Prozessspeicher; der Server läuft als ein Prozess). */
 const skFaktorBestaetigt = new Map();
+const SK_FAKTOR_MAX = 5000;
 const skFaktorFrischGemerkt = (schl, jetzt = Date.now()) => {
   for (const [k, t] of skFaktorBestaetigt) if (jetzt - t >= SK_FAKTOR_WIEDER_MS) skFaktorBestaetigt.delete(k);
   return skFaktorBestaetigt.has(schl);
+};
+const skFaktorMerken = (schl, jetzt = Date.now()) => {
+  skFaktorBestaetigt.delete(schl);
+  if (skFaktorBestaetigt.size >= SK_FAKTOR_MAX) {
+    for (const [k, t] of skFaktorBestaetigt) if (jetzt - t >= SK_FAKTOR_WIEDER_MS) skFaktorBestaetigt.delete(k);
+    while (skFaktorBestaetigt.size >= SK_FAKTOR_MAX) skFaktorBestaetigt.delete(skFaktorBestaetigt.keys().next().value);
+  }
+  skFaktorBestaetigt.set(schl, jetzt);
 };
 const jsonKopf = (kopf) => ({ "content-type": "application/json; charset=utf-8",
   "cache-control": "no-store", "x-content-type-options": "nosniff", ...kopf });
@@ -634,6 +643,7 @@ const SK_IMMER_ABGLEICHEN = new Set(["bestand", "bestand/teile", "wiederherstell
 /** Laufende Wiederherstellungs-Prüfungen in diesem Prozess (Delta-Review #419; Obergrenze WIEDERHERSTELLEN_GRENZEN.gleichzeitig). */
 let wiederherstellenLaufend = 0;
 const skZuletzt = new Map();
+const SK_ZULETZT_MAX = 5000;
 
 /** WP-48.3: Teilweg nur mit Schalter, nur für schreibende Rollen des eigenen Betriebs — der Betreiber (mehrere
     Betriebe, Vertragsfelder) und Sicherungsschlüssel bleiben beim Voll-PUT (Entwurf 2.6). */
@@ -687,6 +697,11 @@ export default async (req, context) => {
        Vorschau, „nichts fällig" und „ohne Wirkung" schreiben nichts, auch keinen Abgleich. */
     if (pfad === "loeschlauf" && !ctx.loeschlaufAusgefuehrt) return a;
     if (SK_IMMER_ABGLEICHEN.has(pfad) || ctx.loeschlaufAusgefuehrt || jetzt - (skZuletzt.get(ctx.raum) || 0) >= SK_ABSTAND) {
+      skZuletzt.delete(ctx.raum);
+      if (skZuletzt.size >= SK_ZULETZT_MAX) {
+        for (const [k, t] of skZuletzt) if (jetzt - t >= SK_ABSTAND) skZuletzt.delete(k);
+        while (skZuletzt.size >= SK_ZULETZT_MAX) skZuletzt.delete(skZuletzt.keys().next().value);
+      }
       skZuletzt.set(ctx.raum, jetzt);
       await sicherungsschluesselAbgleichen(laden(), ctx.raum);
     }
@@ -700,6 +715,7 @@ export default async (req, context) => {
    Schreibweg fest). Scheitert das Festschreiben, bleibt der Betrieb gesperrt (keine Wirkung) und der nächste Abruf
    versucht es erneut. @returns {Promise<boolean>} ob geschrieben wurde */
 const wirkungBeobachtet = new Set();
+const WIRKUNG_BEOBACHTET_MAX = 5000;
 async function wirkungsbeginnBeobachtenEinmal(store, raum) {
   /* W71 P6 (1): gemerkt je Raum UND Freigabeliste — ein neu freigegebener Betrieb wird beim nächsten Abruf festgeschrieben
      (im Betrieb ändert sich die Liste nur mit neuem Container; die Abkürzung bleibt so auch ohne Neustart richtig). */
@@ -707,7 +723,10 @@ async function wirkungsbeginnBeobachtenEinmal(store, raum) {
   if (wirkungBeobachtet.has(schluessel)) return false;
   try {
     const r = await wirkungsbeginnBeobachten(store, raum);
-    if (!r.offen) wirkungBeobachtet.add(schluessel);
+    if (!r.offen) {
+      while (wirkungBeobachtet.size >= WIRKUNG_BEOBACHTET_MAX) wirkungBeobachtet.delete(wirkungBeobachtet.values().next().value);
+      wirkungBeobachtet.add(schluessel);
+    }
     return r.geschrieben === true;
   } catch { return false; }
 }
@@ -7203,7 +7222,7 @@ async function behandeln(req, context, ctx) {
               : fSk.fehler;
             return antwort({ fehler: fehlerSk, ...(fSk.zweifaktor ? { zweifaktor: fSk.zweifaktor } : {}) }, fSk.status);
           }
-          skFaktorBestaetigt.set(skFaktorSchl, Date.now());
+          skFaktorMerken(skFaktorSchl, Date.now());
         }
       }
       /* Seit Oktober 2026 an den Betrieb gebunden, nicht nur an den Raum. */

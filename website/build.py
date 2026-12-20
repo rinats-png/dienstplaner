@@ -165,27 +165,36 @@ def leistungszeile(z):
 STUFEN = [
     dict(id=t["id"], name=t["name"], grund=zahl(t.get("grund")),
          planer_inkl=t["planerInklusive"], standorte_inkl=t["standorteInklusive"],
-         pakete_frei=t.get("paketeInklusive", 0), claim=CLAIMS.get(t["id"], ""),
+         pakete_frei=t.get("paketeInklusive", 0),
+         max_ma=zahl(t.get("maxMitarbeiter")),
+         max_ma_pro_standort=zahl(t.get("maxMitarbeiterProStandort")),
+         bl_inkl=zahl(t.get("kostenloseBetriebsleiter")) or 0,
+         claim=CLAIMS.get(t["id"], ""),
          leistungen=[leistungszeile(z) for z in PREISQUELLE.get("leistungen", {}).get(t["id"], [])])
     for t in TARIFE.get("liste", [])
 ]
 
 # Zusätzliche Standorte, gestaffelt nach ihrer eigenen Größe: (bis, zuschlag, label);
-# bis=None heißt „und darüber".
+# bis=None heißt „und darüber". Leer in Preisversion 2026-12-19 (keine Standortpauschalen).
 STANDORT_BAENDER = [(z.get("bis"), zahl(z.get("zuschlag")), z["label"]) for z in STAFFEL.get("liste", [])]
 
 # Ein Planer-Zugang über dem Kontingent.
 ZUSATZ_PLANER = zahl(PLANER_BLOCK.get("preis"))
 
-# Ab hier individuelles Angebot (P-6), „ab" heißt ≥. Schwellen, keine Beträge.
+# Ab hier individuelles Angebot, „ab" heißt ≥. Schwellen, keine Beträge.
 KONTAKT_AB_PLANER = zahl(INDIVIDUELL.get("planer"))
+KONTAKT_AB_STANDORTE = zahl(INDIVIDUELL.get("standorte"))
+KONTAKT_AB_MITARBEITER = zahl(INDIVIDUELL.get("aktiveMitarbeiter"))
 KONTAKT_AB_ZUSCHLAGSSTANDORTE = zahl(INDIVIDUELL.get("zuschlagspflichtigeStandorte"))
 
 # Der Rechner braucht jede Zahl, mit der er rechnet; fehlt eine, steht dort nur der Hinweis.
+_HAT_GRENZEN = (KONTAKT_AB_STANDORTE is not None and KONTAKT_AB_MITARBEITER is not None)
+_HAT_STAFFEL = (bool(STANDORT_BAENDER) and all(z is not None for _, z, _l in STANDORT_BAENDER)
+                and KONTAKT_AB_ZUSCHLAGSSTANDORTE is not None)
 RECHNER_AN = (bool(STUFEN) and all(x["grund"] is not None for x in STUFEN)
-              and bool(STANDORT_BAENDER) and all(z is not None for _, z, _l in STANDORT_BAENDER)
+              and (_HAT_GRENZEN or _HAT_STAFFEL)
               and ZUSATZ_PLANER is not None
-              and KONTAKT_AB_PLANER is not None and KONTAKT_AB_ZUSCHLAGSSTANDORTE is not None)
+              and KONTAKT_AB_PLANER is not None)
 # Kennzeichnung des Rechners: die „schwächste“ Stufe der Blöcke, mit denen er rechnet.
 _RB = [TARIFE, STAFFEL, PLANER_BLOCK]
 RECHNER_BLOCK = min(_RB, key=lambda x: (STUFEN_NAMEN.index(stufe_von(x)), buchbar(x)))
@@ -283,7 +292,7 @@ def paket_im_testbetrieb(p):
 def paket_stand(p):
     """Der sachliche Stand eines Pakets in einem Satz (ohne Preis)."""
     if paket_buchbar(p):
-        return "Buchbar"
+        return "Buchbar" if buchbar(TARIFE) else "Geplantes Angebot (Online-Buchung deaktiviert)"
     return PAKET_TESTBETRIEB if paket_im_testbetrieb(p) else PAKET_VORB
 
 
@@ -401,7 +410,7 @@ def paket_status_kurz():
     if not frei:
         return "Die Branchenpakete sind noch nicht buchbar."
     if not offen:
-        return "Alle Branchenpakete sind buchbar."
+        return "Alle Branchenpakete sind buchbar." if buchbar(TARIFE) else "Geplantes Angebot zum Kundenstart (Online-Buchung noch deaktiviert)."
     fn = _namen_liste([p["name"] for p in frei])
     on = _namen_liste([p["name"] for p in offen])
     fv = "ist" if len(frei) == 1 else "sind"
@@ -415,7 +424,7 @@ def paket_status_meta():
     if not frei:
         return "Branchenpakete sind noch nicht buchbar."
     if not offen:
-        return "Alle Branchenpakete sind buchbar."
+        return "Alle Branchenpakete sind buchbar." if buchbar(TARIFE) else "Geplantes Angebot zum Kundenstart."
     return f"Pakete: {len(frei)} buchbar ({_namen_liste([p['name'] for p in frei])}), {len(offen)} noch nicht buchbar."
 
 
@@ -453,7 +462,10 @@ def paket_branchen_einleitung():
                 "Ein genannter Betrag ist der Preis der Anwendung mit seiner Stufe, kein Angebot; gebucht "
                 "werden kann ein Paket erst, wenn es freigegeben und buchbar ist.")
     if not offen:
-        return "Alle Branchenpakete sind buchbar."
+        if buchbar(TARIFE):
+            return "Alle Branchenpakete sind buchbar."
+        return ("Die vier Branchenpakete sind Teil des geplanten Angebots zum Kundenstart "
+                "(kostenpflichtige Online-Buchung ist derzeit deaktiviert). Klinik enthält Pflege ohne Doppelberechnung.")
     return (f"{paket_status_kurz()} Für noch nicht buchbare Pakete gilt: "
             "Ein genannter Betrag ist der Preis der Anwendung mit seiner Stufe, kein Angebot; gebucht "
             "werden kann ein Paket erst, wenn es freigegeben und buchbar ist.")
@@ -483,7 +495,9 @@ def paket_rechner_satz():
     if not frei:
         return "Branchenpakete sind noch nicht buchbar und nicht Teil der Rechnung."
     if not offen:
-        return "Buchbare Branchenpakete sind im Rechner wählbar und werden je Betrieb hinzugerechnet."
+        if buchbar(TARIFE):
+            return "Buchbare Branchenpakete sind im Rechner wählbar und werden je Betrieb hinzugerechnet."
+        return "Branchenpakete sind als geplantes Angebot im Rechner wählbar (Klinik enthält Pflege ohne Doppelberechnung)."
     return (f"Buchbar und im Rechner wählbar: {_namen_liste([p['name'] for p in frei])}. "
             f"Noch nicht buchbar und nicht Teil der Rechnung: {_namen_liste([p['name'] for p in offen])}.")
 
@@ -493,7 +507,7 @@ def paket_abrechnung_zusatz():
     if not frei:
         return "noch nicht buchbar"
     if not offen:
-        return "sofern gebucht"
+        return "sofern gebucht" if buchbar(TARIFE) else "geplantes Angebot zum Kundenstart"
     return (f"buchbar: {_namen_liste([p['name'] for p in frei])}; "
             f"noch nicht buchbar: {_namen_liste([p['name'] for p in offen])}")
 
@@ -503,7 +517,9 @@ def paket_zahlen_text():
     if not frei:
         return "Branchenpakete auf einem gemeinsamen Rechenkern, noch nicht buchbar"
     if not offen:
-        return "Branchenpakete auf einem gemeinsamen Rechenkern"
+        return ("Branchenpakete auf einem gemeinsamen Rechenkern"
+                if buchbar(TARIFE)
+                else "Branchenpakete auf einem gemeinsamen Rechenkern (geplantes Angebot zum Kundenstart)")
     return (f"Branchenpakete auf einem gemeinsamen Rechenkern "
             f"({len(frei)} buchbar, {len(offen)} noch nicht buchbar)")
 
@@ -828,8 +844,8 @@ FOOTER = [
 APP_EINSTIEG = APP + "/"
 
 # Sachlicher Hinweis vor der Markteinführung — auf jeder Seite unter dem Kopf.
-HINWEIS_VORABFASSUNG = ("<strong>Vor der Markteinführung:</strong> CENTRIC ist noch nicht "
-                        "allgemein buchbar. Preise und Leistungsumfang sind vorläufig.")
+HINWEIS_VORABFASSUNG = ("<strong>Geplantes Angebot zum Kundenstart:</strong> Kostenpflichtige Online-Buchung "
+                        "ist derzeit deaktiviert. Die Preisangaben dienen der Vorabinformation vor Vertragsschluss.")
 
 THEMA_KNOPF = ('<button class="thema-knopf" id="thema-knopf" type="button" hidden '
                'aria-label="Darstellung: wie System">'
@@ -1044,7 +1060,7 @@ def referenz_abschnitt(eintraege=None):
 
 
 def cta(titel="Sehen Sie Ihren eigenen Plan gerechnet",
-        text="CENTRIC ist vor der Markteinführung und noch nicht allgemein buchbar. "
+        text="Geplantes Angebot zum Kundenstart — kostenpflichtige Online-Buchung ist derzeit deaktiviert. "
              "Eine Vorführung oder einen Testzugang fragen Sie über das Kontaktformular an."):
     return f"""<section class="sect sect-cta dunkel">
   <div class="wrap">
@@ -1246,7 +1262,7 @@ seiten["index.html"] = dict(
           f'<li><h3><a href="branchen.html#{p["id"]}">{p["name"]}</a></h3><p>{p["kurz"]}</p>'
           + (f'<p class="pl-preis"><span class="pl-betrag">+ {euro(paket_preis(p))}</span>'
              f'<span class="pl-kennz">je Monat und Betrieb</span>'
-             f'<span class="pl-kennz pl-stufe">{paket_kennz(p) or "Buchbar"}</span></p>'
+             f'<span class="pl-kennz pl-stufe">{paket_kennz(p) or ("Buchbar" if buchbar(TARIFE) else "Geplantes Angebot")}</span></p>'
              if paket_preis(p) is not None else f'<p class="pl-preis"><span class="pl-kennz">{PAKET_VORB}</span></p>')
           + '</li>'
           for p in PAKETE) + "</ul>" + f'<p class="pl-stand">Stand der Pakete: {paket_stand_satz()}.</p>',
@@ -1254,14 +1270,13 @@ seiten["index.html"] = dict(
 
 {sect(f'''<div class="split split-preis">
   <div>
-    <h2>Bezahlt wird, wer plant.</h2>
-    <p class="lead">Zwei Entscheidungen bestimmen den Preis:
-      wie viele Personen zentral mitplanen, und wie viele eigenständige Standorte Sie
-      führen, nicht die Zahl der Beschäftigten. Nachlässe, Einrichtung und Testbetrieb
-      stehen auf der Preisseite.</p>
+    <h2>Klare Standardtarife ohne Standortpauschalen.</h2>
+    <p class="lead">Der Tarif richtet sich nach Standorten, aktiven Beschäftigten und
+      Planer-Zugängen — der erste Betriebsleiter ist zusätzlich inklusive. Nachlässe,
+      Einrichtung und Testbetrieb stehen auf der Preisseite.</p>
     <ul class="tick">
-      <li>Standorte im Kontingent sind im Grundpreis der Stufe enthalten, unabhängig von ihrer Größe</li>
-      <li>Vorläufige Preise: CENTRIC ist noch nicht allgemein buchbar</li>
+      <li>Keine zusätzlichen Standortpauschalen innerhalb der Standardtarife</li>
+      <li>Geplantes Angebot zum Kundenstart: kostenpflichtige Online-Buchung ist deaktiviert</li>
     </ul>
     <a class="link-pfeil" href="preise.html">Preise und Rechner</a>
   </div>
@@ -1272,7 +1287,8 @@ seiten["index.html"] = dict(
              f'</span><span class="pt-bis">'
              f'{mehrzahl(s["planer_inkl"], "Planer", "Planer")}, '
              f'{mehrzahl(s["standorte_inkl"], "Standort", "Standorte")}'
-             f'</span></div>' for s in STUFEN)}
+             + (f', bis {int(s["max_ma"])} MA' if s.get("max_ma") is not None else "")
+             + '</span></div>' for s in STUFEN)}
     <p class="klein">Je Monat und Betrieb, zuzüglich Umsatzsteuer. {hinweis(TARIFE)}</p>
   </div>
 </div>''')}
@@ -1501,7 +1517,11 @@ def tarif_tafel():
            if s["grund"] is not None else "")
         + (f'<p class="tf-hinweis"><strong>{kz}</strong></p>' if kz else "")
         + f'<p class="tf-umfang">{mehrzahl(s["planer_inkl"], "Planer-Zugang", "Planer-Zugänge")}'
-        f' und {mehrzahl(s["standorte_inkl"], "Standort", "Standorte")} beliebiger Größe inklusive</p>'
+        f' und {mehrzahl(s["standorte_inkl"], "Standort", "Standorte")}'
+        + (f', bis {int(s["max_ma"])} aktive MA' if s.get("max_ma") is not None else "")
+        + (f' (bei 2 St. max. {int(s["max_ma_pro_standort"])}/St.)' if s.get("max_ma_pro_standort") is not None else "")
+        + (f' · {int(s["bl_inkl"])} Betriebsleiter zusätzlich frei' if s.get("bl_inkl") else "")
+        + '</p>'
         f'<p class="tf-claim">{s["claim"]}</p>'
         f'<ul class="tick">{"".join(f"<li>{x}</li>" for x in s["leistungen"])}</ul>'
         f'<a class="btn {"btn-primary" if s["id"] == "pro" else ""} btn-voll" '
@@ -1520,8 +1540,8 @@ def rechner_abschnitt():
                     '<p><a class="btn btn-primary" href="kontakt.html?anliegen=angebot#demo">Angebot anfragen</a></p>',
                     "sect-hell", "rechner")
     return sect(f'''{kopfzeile("Rechner", "Was kostet CENTRIC für Ihren Betrieb?",
-      "Dieselbe Rechnung wie in der Anwendung: Grundgebühr der Stufe, Pauschale je "
-      "Planer-Zugang über dem Kontingent, Zuschlag je Standort über dem Kontingent. "
+      "Dieselbe Rechnung wie in der Anwendung: passender Standardtarif nach Standorten, "
+      "aktiven Beschäftigten und Planer-Zugängen — ohne zusätzliche Standortpauschalen. "
       + paket_rechner_satz())}
 <div class="rechner">
   <form class="rechner-ein" id="preisrechner">
@@ -1533,7 +1553,7 @@ def rechner_abschnitt():
     </fieldset>
   </form>
   <aside class="rechner-aus dunkel" aria-live="polite"><div class="ra-innen">
-    <p class="ra-lab">{"Monatsbetrag" if RECHNER_BUCHBAR else "Geplanter Monatsbetrag"}</p>
+    <p class="ra-lab">{"Monatsbetrag" if RECHNER_BUCHBAR else "Geplantes Angebot (Monatsnetto)"}</p>
     <p class="ra-stufe">Stufe <span id="stufe">Basis</span>, zuzüglich Umsatzsteuer</p>
     <p class="ra-summe"><span id="summe">—</span> <em>€</em></p>
     <dl class="ra-zeilen" id="zeilen"></dl>
@@ -1542,17 +1562,16 @@ def rechner_abschnitt():
     <a class="btn btn-primary btn-voll" href="kontakt.html?anliegen=angebot#demo">Angebot anfragen</a>
   </div></aside>
 </div>
-<p class="klein">Vorgeschlagen wird die kleinste Stufe, die Ihre Planer-Zugänge ohne
-Aufpreis trägt — die Stufen unterscheiden sich aber auch im Funktionsumfang, nicht nur
-im Kontingent. Der Rechner nimmt alle Standorte gleich groß an; in der Anwendung wird
-jeder einzeln erfasst und zuschlagspflichtige Standorte werden nach ihrer eigenen Größe
-eingestuft. Wenn für Ihren Betrieb eine andere Stufe günstiger ist, sagen wir Ihnen
-das — auch wenn es die kleinere ist.</p>''', "sect-hell", "rechner")
+<p class="klein">Vorgeschlagen wird der kleinste passende Standardtarif für Ihre Standorte,
+aktiven Beschäftigten und Planer-Zugänge (erster Betriebsleiter zusätzlich inklusive).
+Der Rechner nimmt alle Standorte gleich groß an; in der Anwendung wird jeder Standort einzeln
+geprüft (Business bei 2 Standorten: höchstens 100 aktive Beschäftigte je Standort). Ab 501
+aktiven Beschäftigten, 5 Standorten oder 16 gezählten Planern erstellen wir ein individuelles Angebot.</p>''', "sect-hell", "rechner")
 
 def tarif_vorschau_abschnitt():
-    """Vorbereitete neue Tarifstruktur aus tarife-vorschau.json (CENTRIC_TARIFVORSCHAU=1 oder --tarifvorschau).
+    """Geplantes Angebot zum Kundenstart aus tarife-vorschau.json (CENTRIC_TARIFVORSCHAU=1 oder --tarifvorschau).
 
-    Die aktive Preisquelle bleibt website/preise.json (gebunden an server/lib/preise.mjs, Version 2026-12-11).
+    Gebunden an Preisversion 2026-12-19 (server/lib/preise.mjs / website/preise.json); Buchung bleibt deaktiviert.
     """
     if os.environ.get("CENTRIC_TARIFVORSCHAU") != "1" and "--tarifvorschau" not in sys.argv:
         return ""
@@ -1627,52 +1646,113 @@ def tarif_vorschau_abschnitt():
     )
 
 
+def tarif_faq_satz():
+    kz = f" · {TARIF_KENNZ}" if TARIF_KENNZ else ""
+    def _t(st):
+        zusatz = []
+        if st.get("standorte_inkl"):
+            zusatz.append(f'bis {st["standorte_inkl"]} {"Standort" if st["standorte_inkl"] == 1 else "Standorte"}')
+        if st.get("max_ma") is not None:
+            ma_t = f'bis {int(st["max_ma"])} aktive MA'
+            if st.get("max_ma_pro_standort") is not None:
+                ma_t += f' (bei 2 St. max. {int(st["max_ma_pro_standort"])}/St.)'
+            zusatz.append(ma_t)
+        zusatz.append(f'{st["planer_inkl"]} Planer')
+        if st.get("pakete_frei"):
+            zusatz.append(f'{st["pakete_frei"]} Branchenpakete nach Kundenwahl inklusive')
+        return f'{st["name"]} ({euro(st["grund"])} netto/Monat{kz}, {", ".join(zusatz)})'
+    teile = [_t(st) for st in STUFEN if st.get("grund") is not None]
+    satz = (", ".join(teile[:-1]) + " und " + teile[-1]) if len(teile) > 1 else (teile[0] if teile else "")
+    pkz = kennzeichnung(PLANER_BLOCK)
+    pkz_t = f" · {pkz}" if pkz else ""
+    zp = f' Zusatzplaner kosten {euro(ZUSATZ_PLANER)} netto/Monat{pkz_t}; der erste Betriebsleiter ist zusätzlich inklusive.' if ZUSATZ_PLANER is not None else ""
+    return satz + "." + zp
+
+
+def pakete_faq_satz():
+    teile = []
+    for p in PAKETE:
+        pr = paket_preis(p)
+        if pr is not None:
+            extra = " (ohne Doppelberechnung von Pflege)" if p["id"] == "klinik" else ""
+            pk = paket_kennz(p)
+            pk_t = f" · {pk}" if pk else ""
+            teile.append(f'{p["name"]} {euro(pr)}{pk_t}{extra}')
+    return (", ".join(teile[:-1]) + " und " + teile[-1] + " netto/Monat.") if len(teile) > 1 else ""
+
+
+def rabatte_faq_satz():
+    r = block("rabatte")
+    jv = zahl(r.get("jahresvorauszahlungProzent"))
+    pi = r.get("pilot") if isinstance(r.get("pilot"), dict) else {}
+    pp = zahl(pi.get("prozent"))
+    teile = []
+    if jv is not None:
+        teile.append(f"Bei Jahresvorauszahlung gelten {jv:g} % Nachlass")
+    if pp is not None:
+        teile.append(f"für ausgewählte Pilotkunden {pp:g} %")
+    return (", ".join(teile) + " — Rabatte werden nicht automatisch kombiniert.") if teile else ""
+
+
 seiten["preise.html"] = dict(
     title="Preise — CENTRIC",
     desc=f"Bezahlt wird, wer plant: {TEASER_STUFEN}. "
          + "Nachlässe, Einrichtung und Testbetrieb nach der Konditionentabelle. "
          + paket_status_meta(),
     body=f"""
-{sect(kopfzeile("Preise", "Bezahlt wird, wer plant.",
-                "Die Zahl der Beschäftigten geht nicht in den Preis ein; Nachlässe, "
-                "Einrichtung und Testbetrieb stehen in der Konditionentabelle. Den Preis bestimmen zwei "
-                "Organisationsentscheidungen: wie viele Personen zentral mitplanen, und wie "
-                "viele eigenständige Standorte der Betrieb führt. Alle Preise zuzüglich "
-                "Umsatzsteuer.", tag="h1")
+{sect(kopfzeile("Preise", "Klare Standardtarife ohne Standortpauschalen.",
+                "Geplantes Angebot zum Kundenstart (Preisversion " + PREISQUELLE.get("version", "2026-12-19") + "): "
+                "Der Tarif richtet sich nach Standorten, aktiven Beschäftigten und Planer-Zugängen. "
+                "Erster Betriebsleiter zusätzlich inklusive; keine zusätzlichen Standortpauschalen innerhalb der Standardtarife. "
+                "Alle Preise zuzüglich Umsatzsteuer.", tag="h1")
       + hinweis_satz(TARIFE, STAFFEL, PLANER_BLOCK, RECHNER_BLOCK,
                      *[b for b, _w, _x in konditionen_zeilen()], *[paket_info(p["id"]) for p in PAKETE]),
       "sect-titel")}
 
 {sect(tarif_tafel() +
-      ('<p class="klein mitte"><strong>Vorläufige Preise.</strong> CENTRIC ist noch nicht '
-       'allgemein buchbar; abgerechnet wird erst nach Vertragsschluss.</p>')
+      ('<p class="klein mitte"><strong>Geplantes Angebot zum Kundenstart.</strong> Kostenpflichtige '
+       'Online-Buchung ist derzeit deaktiviert; abgerechnet wird erst nach Vertragsschluss.</p>')
       + 
-      '<p class="klein mitte">Innerhalb des Kontingents kostet ein Standort nichts, '
-      'unabhängig von seiner Größe. Wer an einem Ort wächst, zahlt dafür nie mehr — '
-      'erst ein <em>weiterer</em>, eigenständiger Standort macht einen Unterschied.</p>')}
+      '<p class="klein mitte">Alle Standardtarife enthalten sämtliche zugehörigen Standorte ohne '
+      'zusätzliche Standortpauschale. Zusatzplaner kosten '
+      + (f'{euro(ZUSATZ_PLANER)} netto/Monat ({kennzeichnung(PLANER_BLOCK)})' if ZUSATZ_PLANER is not None and kennzeichnung(PLANER_BLOCK)
+         else (f'{euro(ZUSATZ_PLANER)} netto/Monat' if ZUSATZ_PLANER is not None else "eine feste Pauschale"))
+      + '; der erste Betriebsleiter ist zusätzlich inklusive.</p>')}
 
 {tarif_vorschau_abschnitt()}
 
 {rechner_abschnitt()}
 
-{sect(f'''{kopfzeile("Standortzuschlag", "Nur was über dem Kontingent liegt — und nur nach eigener Größe",
-      "Die größten Standorte zählen automatisch ins Kontingent; ausgewählt werden muss "
-      "nichts. Was darüber hinausgeht, wird nach der Personenzahl dieses einen Standorts "
-      "eingestuft, nicht nach der des ganzen Betriebs.")}
-<div class="tabelle-w" tabindex="0" role="region" aria-label="Standortzuschlag, seitlich verschiebbar"><table class="tab">
-<thead><tr><th>Größe des zusätzlichen Standorts</th><th>Zuschlag je Monat</th><th>Stufe</th></tr></thead>
-<tbody>{"".join(
-    f"<tr><td>{lab}</td><td><strong>"
-    + ((f"+ {euro(zu)}" if zu else euro(0)) if zu is not None else "nicht angegeben")
-    + f"</strong></td><td>{kennzeichnung(STAFFEL) or 'buchbar'}</td></tr>"
-    for _, zu, lab in STANDORT_BAENDER)}</tbody>
-</table></div>
-<p class="klein">Unter fünfzehn Personen ist ein Ort eine Postanschrift und keine
-Einrichtung — eine Patientenadresse, eine kleine Außenstelle, ein Notfallquartier.
-{"Solche Orte kosten nichts, auch außerhalb des Kontingents." if STANDORT_BAENDER and STANDORT_BAENDER[0][1] == 0 else ""}
-{f"Ein zusätzlicher Planer-Zugang kostet {euro(ZUSATZ_PLANER)} im Monat, unabhängig von der Betriebsgröße."
- if ZUSATZ_PLANER is not None else
- "Ein zusätzlicher Planer-Zugang kostet eine feste Pauschale, unabhängig von der Betriebsgröße."}</p>
+{sect(f'''{kopfzeile("Standorte & Tarifgrenzen",
+      "Keine zusätzlichen Standortpauschalen innerhalb der Standardtarife" if not STANDORT_BAENDER else "Nur was über dem Kontingent liegt — und nur nach eigener Größe",
+      "Basis bis 1 Standort / 100 aktive Beschäftigte, Business bis 2 Standorte (1 Standort: bis 200 MA; 2 Standorte: höchstens 100 MA je Standort), Enterprise bis 4 Standorte / 500 aktive Beschäftigte gesamt." if not STANDORT_BAENDER else "Die größten Standorte zählen automatisch ins Kontingent; ausgewählt werden muss nichts.")}
+{('<div class="tabelle-w" tabindex="0" role="region" aria-label="Tarifgrenzen, seitlich verschiebbar"><table class="tab">'
+  '<thead><tr><th>Tarif</th><th>Standorte</th><th>Aktive Beschäftigte</th><th>Planer inkl.</th></tr></thead>'
+  '<tbody>'
+  + "".join(
+      f'<tr><td><strong>{s["name"]}</strong></td>'
+      f'<td>bis {s["standorte_inkl"]}</td>'
+      f'<td>bis {int(s["max_ma"]) if s.get("max_ma") is not None else "—"}'
+      + (f' (bei 2 St.: max. {int(s["max_ma_pro_standort"])}/St.)' if s.get("max_ma_pro_standort") is not None else "")
+      + f'</td><td>{s["planer_inkl"]} (+{int(s["bl_inkl"])} BL)</td></tr>'
+      for s in STUFEN
+  )
+  + f'<tr><td><strong>Individuelles Angebot</strong></td><td>ab {int(KONTAKT_AB_STANDORTE)}</td>'
+  + f'<td>ab {int(KONTAKT_AB_MITARBEITER)}</td><td>ab {int(KONTAKT_AB_PLANER)} gezählte</td></tr>'
+  '</tbody></table></div>')
+ if not STANDORT_BAENDER else
+ ('<div class="tabelle-w" tabindex="0" role="region" aria-label="Standortzuschlag, seitlich verschiebbar"><table class="tab">'
+  '<thead><tr><th>Größe des zusätzlichen Standorts</th><th>Zuschlag je Monat</th><th>Stufe</th></tr></thead>'
+  '<tbody>' + "".join(
+      f"<tr><td>{lab}</td><td><strong>"
+      + ((f"+ {euro(zu)}" if zu else euro(0)) if zu is not None else "nicht angegeben")
+      + f"</strong></td><td>{kennzeichnung(STAFFEL) or 'buchbar'}</td></tr>"
+      for _, zu, lab in STANDORT_BAENDER) + '</tbody></table></div>')}
+<p class="klein">{
+  f"Ein zusätzlicher Planer-Zugang kostet {euro(ZUSATZ_PLANER)} netto im Monat, unabhängig von der Betriebsgröße. Erster Betriebsleiter zusätzlich inklusive."
+  if ZUSATZ_PLANER is not None else
+  "Ein zusätzlicher Planer-Zugang kostet eine feste Pauschale, unabhängig von der Betriebsgröße."
+}</p>
 {kennz_html(PLANER_BLOCK)}''')}
 
 {sect(f'''{kopfzeile("Konditionen", "Nachlässe, Einrichtung und Testbetrieb")}
@@ -1709,39 +1789,28 @@ Einrichtung — eine Patientenadresse, eine kleine Außenstelle, ein Notfallquar
 
 {sect(kopfzeile("Fragen", "Was Betriebe zum Preis fragen") +
       faq_liste([
-          ("Warum zahlt nur, wer plant?",
-           "Weil Kopfpauschalen genau die Betriebe bestrafen, die viele Menschen "
-           "beschäftigen — und das sind in der Schichtarbeit alle. Der "
-           "Preis richtet sich deshalb nach Planer-Zugängen und Standorten; Nachlässe, "
-           "Einrichtung und Testbetrieb stehen in der Konditionentabelle."),
-          ("Was passiert, wenn ein Standort wächst?",
-           "Ein Standort im Kontingent ist im Grundpreis der Stufe enthalten, unabhängig "
-           "von seiner Größe — vier Personen wie vierhundert. Der Preis ändert sich erst, wenn ein "
-           "weiterer, eigenständiger Standort dazukommt und das Kontingent der Stufe "
-           "voll ist."),
-          ("Was kostet ein zusätzlicher Standort?",
-           "Das hängt an seiner eigenen Größe, nicht an der des Betriebs. "
-           + (f"Bis {STANDORT_BAENDER[0][0]} Personen nichts, darüber gestaffelt von "
-              f"{euro(min(z for _, z, _l in STANDORT_BAENDER if z))} bis "
-              f"{euro(max(z for _, z, _l in STANDORT_BAENDER if z))} im Monat"
-              + (f" ({kennzeichnung(STAFFEL)}). " if kennzeichnung(STAFFEL) else ". ")
-              if RECHNER_AN else "")
-           + "Die größten Standorte zählen dabei automatisch ins Kontingent — auswählen "
-           "müssen Sie nichts."),
+          ("Wie setzt sich der Preis zusammen?",
+           tarif_faq_satz()),
+          ("Gibt es zusätzliche Standortpauschalen?",
+           "Innerhalb der Standardtarife fallen keine zusätzlichen Standortpauschalen an. "
+           + (f"Ab {int(KONTAKT_AB_STANDORTE)} Standorten, {int(KONTAKT_AB_MITARBEITER)} aktiven Beschäftigten oder {int(KONTAKT_AB_PLANER)} gezählten Planern erstellen wir ein individuelles Angebot."
+              if KONTAKT_AB_STANDORTE is not None and KONTAKT_AB_MITARBEITER is not None and KONTAKT_AB_PLANER is not None else "")),
+          ("Was gilt für die Branchenpakete?",
+           pakete_faq_satz() + " " + paket_hinweis_enterprise() + " " + paket_status_kurz()),
+          ("Welche Rabatte gibt es?",
+           rabatte_faq_satz() + " Individuelle Großkunden- und Sonderrabatte vereinbaren wir direkt."),
           ("Gibt es eine Mindestlaufzeit?",
            "Laufzeit und Kündigung werden individuell vereinbart. " + testbetrieb_satz() + " "
-           "CENTRIC ist vor der Markteinführung und noch nicht allgemein buchbar; für die "
-           "Vorveröffentlichung gelten keine Zusagen."),
+           "Geplantes Angebot zum Kundenstart — kostenpflichtige Online-Buchung ist derzeit deaktiviert."),
           ("Wie wird abgerechnet?",
            "Monatlich per Rechnung an den Betrieb, mit getrennt ausgewiesenen Posten für "
-           f"Grundgebühr, zusätzliche Planer-Zugänge, Standortzuschläge und Branchenpakete ({paket_abrechnung_zusatz()}). "
+           f"Grundgebühr, zusätzliche Planer-Zugänge und Branchenpakete ({paket_abrechnung_zusatz()}). "
            "Abrechnungszeiträume werden individuell vereinbart."),
           ("Gibt es einen Zugang für den Betriebsrat?",
            "Ja, einen rein lesenden Prüfzugang auf Pläne und Modulprotokoll. Die Konditionen "
            "werden individuell vereinbart."),
           ("Was kostet die Einrichtung?",
-           einrichtung_satz() + " Der Umfang der Schulung wird individuell vereinbart. "
-           "Für die Vorveröffentlichung gelten keine Zusagen."),
+           einrichtung_satz() + " Der Umfang der Schulung wird individuell vereinbart."),
       ]), "sect-hell")}
 
 {cta("Rechnen Sie mit Ihren eigenen Zahlen",
@@ -2089,18 +2158,17 @@ seiten["faq.html"] = dict(
      "Lohnbuchhaltung — Stundensätze und Steuerfreibeträge gehören dorthin, nicht in die "
      "Planung."),
 ]) + '<h2>Preise und Vertrag</h2>' + faq_liste([
-    ("Warum zahlt nur, wer plant?",
-     "Weil Kopfpauschalen Betriebe mit vielen Beschäftigten strukturell bestrafen. Der "
-     "Preis richtet sich nach Planer-Zugängen und Standorten; Nachlässe, Einrichtung und "
-     "Testbetrieb stehen in der Konditionentabelle auf der Preisseite."),
-    ("Was bestimmt dann den Preis?",
-     "Zwei Entscheidungen, die der Betrieb selbst trifft: wie viele Personen zentral "
-     "mitplanen, und wie viele eigenständige Standorte er führt. Beides ist im "
-     "Kontingent der Stufe enthalten; nur was darüber liegt, kostet extra."),
-    ("Gibt es eine Mindestlaufzeit?",
-     "Laufzeit und Kündigung werden individuell vereinbart. " + testbetrieb_satz() + " "
-     "Noch ist CENTRIC nicht allgemein buchbar; für die Vorveröffentlichung gelten keine "
-     "Zusagen."),
+    ("Wie setzt sich der Preis zusammen?",
+     tarif_faq_satz()),
+    ("Gibt es zusätzliche Standortpauschalen?",
+     "Innerhalb der Standardtarife gibt es keine zusätzlichen Standortpauschalen. "
+     + (f"Ab {int(KONTAKT_AB_STANDORTE)} Standorten, {int(KONTAKT_AB_MITARBEITER)} aktiven Beschäftigten oder {int(KONTAKT_AB_PLANER)} gezählten Planern erstellen wir ein individuelles Angebot."
+        if KONTAKT_AB_STANDORTE is not None and KONTAKT_AB_MITARBEITER is not None and KONTAKT_AB_PLANER is not None else "")),
+    ("Welche Rabatte und Testbedingungen gelten?",
+     rabatte_faq_satz() + " " + testbetrieb_satz() + " " + einrichtung_satz()),
+    ("Ist CENTRIC schon online buchbar?",
+     "Die Preisübersicht zeigt das geplante Angebot zum Kundenstart (Preisversion 2026-12-19). "
+     "Kostenpflichtige Online-Buchung ist derzeit deaktiviert."),
     ("Gibt es einen Zugang für den Betriebsrat?",
      "Ja, einen rein lesenden Prüfzugang. Die Konditionen werden individuell vereinbart."),
     ("Kommen wir mit unseren Daten wieder heraus?",
@@ -3179,7 +3247,7 @@ CRYSTAL = {
         "knopf": "linear-gradient(154deg,#ab471f,#822f0f 61%,#60230f)", "knopf-text": "#fffaf6",
         "knopf-schatten": "inset 0 1px 1px #ffffff55,0 5px 14px #95462038",
         "himmel": "linear-gradient(168deg,#dfe4ee 0%,#f3e8e1 36%,#f8ece4 68%,#f0ece5 100%)",
-        "bild": "radial-gradient(ellipse 38% 46% at 24% 18%,#fff9efd9,transparent 70%),radial-gradient(ellipse 46% 52% at 80% 24%,#ffaa7666,transparent 68%),radial-gradient(ellipse 52% 48% at 94% 66%,#ee956452,transparent 70%),radial-gradient(ellipse 36% 44% at 8% 72%,#c9daf266,transparent 72%),radial-gradient(ellipse 140% 58% at 18% 114%,#fbe0cf75 0 60%,#ffffff94 60.4%,#ffffff00 63%),radial-gradient(ellipse 98% 60% at 96% 100%,#f5cfb652 0 58%,#ffffff7a 58.4%,#ffffff00 61%),linear-gradient(132deg,#dfe4ee 0%,#f8ece4 52%,#f9e6d6 100%)",
+        "bild": "radial-gradient(ellipse 38% 46% at 24% 18%,#fff9efd9,transparent 70%),radial-gradient(ellipse 46% 52% at 80% 24%,#ffaa7666,transparent 68%),radial-gradient(ellipse 52% 48% at 94% 66%,#ee956452,transparent 70%),radial-gradient(ellipse 36% 44% at 8% 72%,#c9daf266,transparent 72%),radial-gradient(ellipse 110% 56% at 18% 108%,#fbe0cf75,transparent 72%),radial-gradient(ellipse 88% 58% at 96% 98%,#f5cfb652,transparent 70%),linear-gradient(132deg,#dfe4ee 0%,#f8ece4 52%,#f9e6d6 100%)",
         "web-glas-karte": "linear-gradient(136deg,#fffefa69 0%,#fff9f047 48%,#ffefe366 100%)",
         "web-glas-stark": "linear-gradient(138deg,#fffefb99 0%,#fffaf275 48%,#fff1e594 100%)",
         "web-glas-kopf": "linear-gradient(180deg,#fff9f0b8,#fffcf459)",
@@ -3459,20 +3527,20 @@ __DEMO_JS__
   }
 
   /* ── Preisrechner ──
-     Dieselbe Rechnung wie in der Anwendung, Zeile für Zeile: Grundgebühr
-     der Stufe, Pauschale je Planer-Zugang über deren Kontingent, Zuschlag
-     je Standort über deren Kontingent — gestaffelt nach der Größe DIESES
-     Standorts, nicht nach der des Betriebs — und die Branchenpakete je
-     Betrieb. Die Zahlen stehen in stufen.js im Anwendungsrepo; eine
-     zweite, abweichende Rechnung an dieser Stelle wäre ein
-     Preisversprechen, das die Anwendung nicht einhält. */
+     Dieselbe Rechnung wie server/lib/preise.mjs (Preisversion 2026-12-19):
+     passender Standardtarif nach Standorten, aktiven Beschäftigten (inkl.
+     Business-Grenze 100 MA/Standort ab 2 Standorten) und Planer-Zugängen.
+     Keine zusätzlichen Standortpauschalen innerhalb der Standardtarife.
+     Klinik enthält Pflege ohne Doppelberechnung. */
   var STUFEN = __STUFEN__;
   var BAENDER = __BAENDER__;
   var ZUSATZ_PLANER = __ZUSATZ_PLANER__;
   var KONTAKT_AB_PLANER = __KONTAKT_AB_PLANER__;
   var KONTAKT_AB_STANDORTE = __KONTAKT_AB_STANDORTE__;
+  var KONTAKT_AB_MA = __KONTAKT_AB_MA__;
 
   function standortZuschlag(personen) {
+    if (!BAENDER.length) return 0;
     for (var i = 0; i < BAENDER.length; i++)
       if (BAENDER[i].bis === null || personen <= BAENDER[i].bis) return BAENDER[i].zuschlag;
     return BAENDER[BAENDER.length - 1].zuschlag;
@@ -3481,43 +3549,75 @@ __DEMO_JS__
     return n.toLocaleString("de-DE", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
   }
 
-  /* Was die gewählten Pakete kosten. Die in der Stufe enthaltenen sind
-     die teuersten der gewählten — alles andere wäre eine Falle: Wer
-     Pflege und Klinik hat und Industrie dazunimmt, dürfte sonst
-     schlechter dastehen als vorher. */
+  /* Was die gewählten Pakete kosten. Klinik enthält Pflege ohne Doppelberechnung.
+     Die in der Stufe enthaltenen sind ohne Kundenwahl die teuersten der berechenbaren. */
   function paketkosten(gewaehlt, frei) {
-    var sortiert = gewaehlt.slice().sort(function (a, b) { return b.preis - a.preis; });
+    var hatKlinik = false;
+    for (var k = 0; k < gewaehlt.length; k++) if (gewaehlt[k].id === "klinik") hatKlinik = true;
+    var zaehlend = [];
+    var enthalten = [];
+    for (var i = 0; i < gewaehlt.length; i++) {
+      if (hatKlinik && gewaehlt[i].id === "pflege") enthalten.push(gewaehlt[i]);
+      else zaehlend.push(gewaehlt[i]);
+    }
+    var sortiert = zaehlend.slice().sort(function (a, b) { return b.preis - a.preis; });
     var offen = sortiert.slice(Math.max(0, frei));
     var summe = 0;
-    for (var i = 0; i < offen.length; i++) summe += offen[i].preis;
-    return { frei: sortiert.slice(0, Math.max(0, frei)), zahlend: offen, summe: summe };
+    for (var j = 0; j < offen.length; j++) summe += offen[j].preis;
+    return { frei: sortiert.slice(0, Math.max(0, frei)), zahlend: offen, enthalten: enthalten, summe: summe };
   }
 
   function preisFuer(stufe, planer, standorte, pakete) {
     var zusatzPlaner = Math.max(0, planer - stufe.planerInkl);
     var summePlaner = zusatzPlaner * ZUSATZ_PLANER;
-    /* Die größten Standorte zählen ins Kontingent — ein Betrieb muss
-       nichts auswählen, um den günstigsten Fall zu bekommen. */
     var sortiert = standorte.slice().sort(function (a, b) { return b - a; });
-    var posten = sortiert.slice(stufe.standorteInkl).map(function (n) {
-      return { personen: n, zuschlag: standortZuschlag(n) };
-    });
+    var gesamtMA = 0;
+    for (var m = 0; m < sortiert.length; m++) gesamtMA += sortiert[m];
+    var posten = BAENDER.length
+      ? sortiert.slice(stufe.standorteInkl).map(function (n) {
+          return { personen: n, zuschlag: standortZuschlag(n) };
+        })
+      : [];
     var summeStandorte = 0;
     for (var i = 0; i < posten.length; i++) summeStandorte += posten[i].zuschlag;
     var pk = paketkosten(pakete, stufe.paketeFrei);
+    var ueberPlaner = planer >= KONTAKT_AB_PLANER;
+    var ueberStandorte = KONTAKT_AB_STANDORTE !== null
+      ? sortiert.length >= KONTAKT_AB_STANDORTE
+      : posten.length >= 9;
+    var ueberMA = KONTAKT_AB_MA !== null && gesamtMA >= KONTAKT_AB_MA;
     return {
       stufe: stufe, zusatzPlaner: zusatzPlaner, summePlaner: summePlaner,
       posten: posten, summeStandorte: summeStandorte, pakete: pk,
       gesamt: Math.round((stufe.grund + summePlaner + summeStandorte + pk.summe) * 100) / 100,
-      kontakt: planer > KONTAKT_AB_PLANER || posten.length > KONTAKT_AB_STANDORTE
+      kontakt: ueberPlaner || ueberStandorte || ueberMA
     };
   }
 
-  /* Die kleinste Stufe, die das gewählte Planer-Kontingent ohne Aufpreis
-     trägt — die ehrlichste Antwort auf „was brauche ich". */
-  function passendeStufe(planer) {
-    for (var i = 0; i < STUFEN.length; i++)
-      if (planer <= STUFEN[i].planerInkl) return STUFEN[i];
+  /* Kleinste passende Stufe für Planer, Standorte und aktive Beschäftigte. */
+  function passendeStufe(planer, standorte) {
+    var liste = Array.isArray(standorte) ? standorte : [];
+    var anzahlSt = liste.length;
+    var gesamtMA = 0;
+    var maxProSt = 0;
+    for (var m = 0; m < liste.length; m++) {
+      gesamtMA += liste[m];
+      if (liste[m] > maxProSt) maxProSt = liste[m];
+    }
+    var hatGrenzen = false;
+    for (var g = 0; g < STUFEN.length; g++) if (STUFEN[g].maxMA !== null) hatGrenzen = true;
+    if (!hatGrenzen) {
+      for (var i = 0; i < STUFEN.length; i++)
+        if (planer <= STUFEN[i].planerInkl) return STUFEN[i];
+      return STUFEN[STUFEN.length - 1];
+    }
+    for (var j = 0; j < STUFEN.length; j++) {
+      var s = STUFEN[j];
+      var maOk = s.maxMA === null || gesamtMA <= s.maxMA;
+      var stOk = anzahlSt <= s.standorteInkl;
+      var jeStOk = !(anzahlSt >= 2 && s.maxMAProStandort !== null) || maxProSt <= s.maxMAProStandort;
+      if (maOk && stOk && jeStOk) return s;
+    }
     return STUFEN[STUFEN.length - 1];
   }
 
@@ -3547,10 +3647,10 @@ __DEMO_JS__
           name: c.parentNode.querySelector("b").textContent.trim() });
       });
 
-      var stufe = passendeStufe(planer);
+      var stufe = passendeStufe(planer, standorte);
       var r = preisFuer(stufe, planer, standorte, pakete);
 
-      if (elStufe) elStufe.textContent = stufe.name;
+      if (elStufe) elStufe.textContent = r.kontakt ? "Individuelles Angebot" : stufe.name;
       elSumme.textContent = r.kontakt ? "\\u2014" : eur(r.gesamt);
 
       var zeilen = "";
@@ -3579,10 +3679,10 @@ __DEMO_JS__
       }
       var koepfe = n * p;
       elKopf.textContent = "Das sind " + eur(r.gesamt / koepfe) +
-        " \\u20ac je Person und Monat bei " + koepfe.toLocaleString("de-DE") +
-        " Personen \\u2014 und diese Zahl f\\u00e4llt weiter, wenn Sie morgen " +
-        "zehn weitere einstellen. Die Zahl der " +
-        "Besch\\u00e4ftigten geht nicht in den Preis ein.";
+        " \\u20ac netto je aktivem Besch\\u00e4ftigten und Monat bei " +
+        koepfe.toLocaleString("de-DE") + " Personen an " +
+        n + (n === 1 ? " Standort" : " Standorten") +
+        " (Tarif " + stufe.name + ", ohne zus\\u00e4tzliche Standortpauschale).";
     };
 
     form.addEventListener("input", rechne);
@@ -3649,9 +3749,12 @@ def js_daten():
         b = js.index("  /* \u2500\u2500 Kontaktformular: baut eine E-Mail")
         return kontakt_js((js[:a] + js[b:]).replace("__ZYKLUS__", zyklus))
     stufen = "[" + ",".join(
-        '{id:"%s",name:"%s",grund:%s,planerInkl:%d,standorteInkl:%d,paketeFrei:%d}'
+        '{id:"%s",name:"%s",grund:%s,planerInkl:%d,standorteInkl:%d,paketeFrei:%d,maxMA:%s,maxMAProStandort:%s,blInkl:%d}'
         % (s["id"], s["name"], f'{s["grund"]:g}', s["planer_inkl"],
-           s["standorte_inkl"], s["pakete_frei"])
+           s["standorte_inkl"], s["pakete_frei"],
+           "null" if s.get("max_ma") is None else str(int(s["max_ma"])),
+           "null" if s.get("max_ma_pro_standort") is None else str(int(s["max_ma_pro_standort"])),
+           int(s.get("bl_inkl") or 0))
         for s in STUFEN) + "]"
     baender = "[" + ",".join(
         '{bis:%s,zuschlag:%s}' % ("null" if bis is None else bis, f"{zu:g}")
@@ -3659,8 +3762,9 @@ def js_daten():
     return kontakt_js(js.replace("__STUFEN__", stufen)
               .replace("__BAENDER__", baender)
               .replace("__ZUSATZ_PLANER__", f"{ZUSATZ_PLANER:g}")
-              .replace("__KONTAKT_AB_PLANER__", str(KONTAKT_AB_PLANER))
-              .replace("__KONTAKT_AB_STANDORTE__", str(KONTAKT_AB_ZUSCHLAGSSTANDORTE))
+              .replace("__KONTAKT_AB_PLANER__", str(int(KONTAKT_AB_PLANER)))
+              .replace("__KONTAKT_AB_STANDORTE__", "null" if KONTAKT_AB_STANDORTE is None else str(int(KONTAKT_AB_STANDORTE)))
+              .replace("__KONTAKT_AB_MA__", "null" if KONTAKT_AB_MITARBEITER is None else str(int(KONTAKT_AB_MITARBEITER)))
               .replace("__ZYKLUS__", zyklus))
 
 

@@ -200,6 +200,7 @@ test.describe.serial("Abnahme Strang A: Betrieb → Personal → Plan → Freiga
     await page.getByRole("tab", { name: "Liste", exact: true }).click();
     await expect(page.getByText(DIENST).first()).toBeVisible({ timeout: 15000 });
     expect(await seitenText(page)).toMatch(/freigegeben · stand 1/i);
+    await page.evaluate(() => new Promise((r) => { window.scrollTo(0, 0); requestAnimationFrame(() => requestAnimationFrame(r)); }));
     await axePruefen(page, testInfo, "plan-mitarbeiter");
   });
 

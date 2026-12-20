@@ -271,14 +271,14 @@ describe("website-quelle W4: Preise nur aus der Preisquelle, mit Stufenkennzeich
       for (const id of ["basis", "pro", "enterprise"]) {
         expect(treffer(r.wurzel, String(SENT[id])), `Tarif ${id}`).toEqual(expect.arrayContaining(["index.html", "preise.html", "assets/site.js"]));
       }
-      for (const z of [SENT.planer, ...SENT.band.filter(Boolean), SENT.persoenlich, SENT.sicherheit, SENT.pflege, SENT.klinik, SENT.industrie]) {
+      for (const z of [SENT.planer, SENT.persoenlich, SENT.sicherheit, SENT.pflege, SENT.klinik, SENT.industrie]) {
         expect(preise, `Betrag ${z} auf preise.html`).toContain(String(z));
       }
-      for (const z of [SENT.basis, SENT.pro, SENT.enterprise, SENT.planer, ...SENT.band.filter(Boolean), SENT.persoenlich]) {
+      for (const z of [SENT.basis, SENT.pro, SENT.enterprise, SENT.planer, SENT.persoenlich]) {
         expect(ohneKennzeichnung(r.seiten, String(z)), `Betrag ${z} ohne Kennzeichnung`).toEqual([]);
       }
       expect(preise).toContain('id="preisrechner"');
-      expect(klartext(preise)).toContain("Geplanter Monatsbetrag");
+      expect(klartext(preise)).toContain("Geplantes Angebot (Monatsnetto)");
       for (const id of ["sicherheit", "pflege", "klinik", "industrie"]) {
         expect(paketSchalter(r.wurzel, id), id).toEqual(["preise.html"]);
         expect(preise).toContain(`value="${id}" data-preis="${SENT[id]}"`);
@@ -301,7 +301,7 @@ describe("website-quelle W4: Preise nur aus der Preisquelle, mit Stufenkennzeich
       for (const id of ["sicherheit", "pflege", "industrie"]) {
         expect(r.seiten["preise.html"]).toContain(`value="${id}" data-preis="${SENT[id]}"`);
       }
-      expect(t).toMatch(/Im Tarif Enterprise ist ein Branchenpaket nach Wahl enthalten\./);
+      expect(t).toMatch(/Im Tarif Enterprise sind 2 Branchenpakete nach Wahl enthalten\./);
       expect(paketSchalter(r.wurzel, "klinik"), "klinik").toEqual([]);
       expect(ohneKennzeichnung(r.seiten, String(SENT.klinik)), "Klinik bleibt gekennzeichnet").toEqual([]);
     } finally {
@@ -319,14 +319,14 @@ describe("website-quelle W4: Preise nur aus der Preisquelle, mit Stufenkennzeich
         expect(/Branchenpakete ab \d+ €/.test(html), `${f}: „Branchenpakete ab N €“`).toBe(false);
       }
       for (const f of ["index.html", "branchen.html", "preise.html"]) {
-        expect(klartext(seiten[f]), `${f}: Buchbar.`).toContain("Buchbar.");
+        expect(klartext(seiten[f]), `${f}: Geplantes Angebot`).toContain("Geplantes Angebot");
       }
       for (const f of ["index.html", "preise.html"]) {
         expect(klartext(seiten[f]), `${f}: Grundtarife noch nicht buchbar`).toMatch(/Technisch verfügbar – noch nicht buchbar/);
       }
-      expect(klartext(seiten["index.html"])).toContain("Alle Branchenpakete sind buchbar.");
-      expect(klartext(seiten["branchen.html"])).toContain("Alle Branchenpakete sind buchbar.");
-      expect(klartext(seiten["preise.html"])).toContain("Buchbare Branchenpakete sind im Rechner wählbar");
+      expect(klartext(seiten["index.html"])).toContain("Geplantes Angebot zum Kundenstart");
+      expect(klartext(seiten["branchen.html"])).toContain("Geplantes Angebot zum Kundenstart");
+      expect(klartext(seiten["preise.html"])).toContain("Branchenpakete sind als geplantes Angebot im Rechner wählbar");
       expect(klartext(seiten["preise.html"]), "Leistungszeilen in Vorbereitung gekennzeichnet").toMatch(/Kalender-Feed und Weckzeiten – in Vorbereitung/);
     } finally {
       rmSync(a, { recursive: true, force: true });
@@ -423,7 +423,7 @@ describe("website-quelle E6-4: Paketumfang aus der Registry", () => {
       for (const id of ["sicherheit", "pflege", "klinik", "industrie"]) {
         const t = abschnitt(br, id);
         expect(t, `${id}: Abschnitt`).not.toBe("");
-        expect(t, `${id}: Status`).toContain("Buchbar.");
+        expect(t, `${id}: Status`).toContain("Geplantes Angebot (Online-Buchung deaktiviert)");
         expect(t, `${id}: nicht Testbetrieb`).not.toContain(TESTBETRIEB);
         expect(t, `${id}: nicht „In Vorbereitung“`).not.toMatch(VORB);
         for (const m of BRANCHENMODULE.filter((x) => x.pakete.includes(id))) {
@@ -436,7 +436,7 @@ describe("website-quelle E6-4: Paketumfang aus der Registry", () => {
         for (const [f, html] of Object.entries(seiten)) expect(klartext(html), `${f}: ${falsch}`).not.toContain(falsch);
       }
       for (const f of ["index.html", "branchen.html", "preise.html"]) {
-        expect(klartext(seiten[f]), `${f}: Status`).toContain("Buchbar.");
+        expect(klartext(seiten[f]), `${f}: Status`).toContain("Geplantes Angebot");
         expect(klartext(seiten[f]), `${f}: keine Werbeaussage`).not.toMatch(/abgenommen|kompatib|zertifiziert|einsatzbereit/i);
         expect(klartext(seiten[f]), `${f}: Pakete nicht mehr „in Vorbereitung“`).not.toMatch(/Branchenpakete (sind )?in Vorbereitung|Fachwelten · in Vorbereitung|Branchenpakete: in Vorbereitung/i);
       }
@@ -557,7 +557,7 @@ describe("website-quelle W5: V4-Marke, Tokens und Schrift = Anwendung", () => {
         expect(/#(testen|anmelden)"/.test(html.replace(/id="anmelden"/g, "")), `${f}: toter Anker`).toBe(false);
         const knoepfe = [...html.matchAll(/<(a|button)\b[^>]*>([\s\S]*?)<\/\1>/g)].map((m) => klartext(m[2]));
         expect(knoepfe.filter((t) => /testen/i.test(t)), `${f}: Knopf mit „testen“`).toEqual([]);
-        expect(html, `${f}: Hinweis vor der Markteinführung`).toContain("Vor der Markteinführung:");
+        expect(html, `${f}: Hinweis vor der Markteinführung`).toContain("Geplantes Angebot zum Kundenstart:");
         expect(html, `${f}: Erscheinungsbild im Kopf`).toContain('<script src="assets/thema.js"></script>');
         expect(html, `${f}: Favicon = C-Bildmarke`).toContain('href="assets/marke/centric-bildmarke.svg"');
         expect(html, `${f}: keine Kundenstimmen`).not.toMatch(/<blockquote|class="stimmen"/);
@@ -643,12 +643,12 @@ describe("website-quelle CP-717-C2: keine unbelegten kommerziellen Zusagen", () 
          nur das Modulprotokoll (Positivkatalog) liefert, kein Betriebsprotokoll (docs/handbuch/betriebsrat.md). */
       ["Rein lesender Prüfzugang auf\n        Pläne und Modulprotokoll.", "Rein lesender Prüfzugang auf Pläne und Modulprotokoll. Kostenfrei, in jedem Tarif."],
       ["Exportierte Pläne liegen als Datei vor und bleiben ohne Verbindung lesbar.", "Der Kalender-Feed und exportierte Pläne funktionieren unabhängig von der Anwendung."],
-      ["Zwei Entscheidungen bestimmen den Preis:", "Beschäftigte, Sub-Planer und Betriebsrat sind unbegrenzt und kostenfrei. Den Preis bestimmen:"],
+      ["Der Tarif richtet sich nach Standorten, aktiven Beschäftigten und", "Beschäftigte, Sub-Planer und Betriebsrat sind unbegrenzt und kostenfrei. Den Preis bestimmen:"],
       ["Bezahlt wird, wer plant — es zählen Planer-Zugänge und Standorte. ", "Der vollständige Export ist Teil jedes Tarifs. "],
       /* Ohne Entwurfshinweis fallen die unveränderten AGB-Klauseln (§ 3, § 4, § 9) wieder auf. */
       ['<p class="muster" id="entwurf"><strong>Vertragsentwurf.</strong>', '<p class="muster" id="entwurf"><strong>Fassung.</strong>'],
       /* Review #729 B-1: der Satz im Preisrechner (assets/site.js) wird ebenso geprüft. */
-      ['"zehn weitere einstellen. Die Zahl der ', '"zehn weitere einstellen. Wer geplant wird, kostet nichts. Die Zahl der '],
+      ['" (Tarif " + stufe.name + ", ohne zus\\\\u00e4tzliche Standortpauschale)."', '" (Tarif " + stufe.name + "). Wer geplant wird, kostet nichts."'],
     ];
     for (const [alt, neu] of faelle) {
       const r = bauenMitQuelle((roh) => {
@@ -713,12 +713,9 @@ describe("website-quelle W14: fail-closed, Kennzeichnung am Betrag, FAQ Testbetr
       expect(teaser.length).toBe(3);
       for (const m of teaser) expect(m[3], `Teaser ${m[1]}`).toMatch(KENNZ);
       const pr = readFileSync(join(a, "preise.html"), "utf8");
-      const tab = pr.slice(pr.indexOf("<th>Größe des zusätzlichen Standorts</th>"));
-      const zeilen = [...tab.slice(0, tab.indexOf("</tbody>")).matchAll(/<tr><td>[^<]*<\/td><td><strong>([^<]*)<\/strong><\/td><td>([^<]*)<\/td><\/tr>/g)];
-      expect(zeilen.length).toBe(5);
-      for (const m of zeilen) expect(m[2], `Staffel ${m[1]}`).toMatch(KENNZ);
-      expect(zeilen[0][1]).toBe("0 €");
-      expect(klartext(tab.slice(0, tab.indexOf("</table>")))).not.toMatch(/kostenlos/i);
+      expect(pr).toContain("Keine zusätzlichen Standortpauschalen innerhalb der Standardtarife");
+      expect(pr).toContain("<th>Aktive Beschäftigte</th>");
+      expect(pr).toContain("ab 501");
     } finally {
       rmSync(a, { recursive: true, force: true });
     }

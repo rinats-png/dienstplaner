@@ -99,6 +99,7 @@ function schluesselAus(name) {
    --------------------------------------------------------------------------- */
 
 const angelegt = new Set();
+const ANGELEGT_MAX = 5000;
 /** Verzeichnisse, deren Anlegen gerade läuft — ein Promise je Verzeichnis. */
 const imGang = new Map();
 
@@ -137,7 +138,10 @@ function sicherstellen(verzeichnis) {
   let lauf = imGang.get(verzeichnis);
   if (!lauf) {
     lauf = anlegen(verzeichnis)
-      .then(() => { angelegt.add(verzeichnis); })
+      .then(() => {
+        while (angelegt.size >= ANGELEGT_MAX) angelegt.delete(angelegt.values().next().value);
+        angelegt.add(verzeichnis);
+      })
       .finally(() => { imGang.delete(verzeichnis); });
     imGang.set(verzeichnis, lauf);
   }

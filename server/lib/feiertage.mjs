@@ -17,11 +17,13 @@ export function ostern(y) {
   return iso(new Date(y, mo - 1, da));
 }
 function bubettag(y) { let d = `${y}-11-22`; while (dow(d) !== 2) d = addDays(d, -1); return d; }
-const fCache = {};
+const fCache = new Map();
+const FCACHE_MAX = 2000;
 /** Alle Feiertage eines Jahres in einem Land: { "JJJJ-MM-TT": Name }. */
 export function feiertage(y, land) {
   const k = `${y}|${land}`;
-  if (fCache[k]) return fCache[k];
+  const hit = fCache.get(k);
+  if (hit) return hit;
   const e = ostern(y);
   const h = { [`${y}-01-01`]: "Neujahr", [addDays(e, -2)]: "Karfreitag", [addDays(e, 1)]: "Ostermontag",
     [`${y}-05-01`]: "Tag der Arbeit", [addDays(e, 39)]: "Christi Himmelfahrt", [addDays(e, 50)]: "Pfingstmontag",
@@ -35,7 +37,8 @@ export function feiertage(y, land) {
   add(["BB","HB","HH","MV","NI","SN","ST","SH","TH"].includes(land), `${y}-10-31`, "Reformationstag");
   add(["BW","BY","NW","RP","SL"].includes(land), `${y}-11-01`, "Allerheiligen");
   add(land === "SN", bubettag(y), "Buß- und Bettag");
-  fCache[k] = h; return h;
+  while (fCache.size >= FCACHE_MAX) fCache.delete(fCache.keys().next().value);
+  fCache.set(k, h); return h;
 }
 /** Der Feiertag eines Tages in einem Land — oder null. */
 export const feiertag = (d, land) => feiertage(Number(d.slice(0, 4)), land)[d] || null;

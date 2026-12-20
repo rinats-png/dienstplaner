@@ -371,6 +371,17 @@ function konfigurationPruefen(eingabe, preislisteItems = []) {
     inklusivPaket = eingabe.inklusivPaket;
   }
 
+  /** @type {string[]} */
+  const inklusivPakete = [];
+  if (Array.isArray(eingabe.inklusivPakete)) {
+    for (const ip of eingabe.inklusivPakete) {
+      if (typeof ip !== "string" || !Object.hasOwn(v.pakete, ip)) {
+        return { ok: false, fehler: "Ungültiges Inklusivpaket in Auswahl." };
+      }
+      if (!inklusivPakete.includes(ip)) inklusivPakete.push(ip);
+    }
+  }
+
   let intelligence = null;
   if (eingabe.intelligence !== undefined && eingabe.intelligence !== null && eingabe.intelligence !== "") {
     if (typeof eingabe.intelligence !== "string" || !v.intelligence.some((x) => x.id === eingabe.intelligence)) {
@@ -446,6 +457,7 @@ function konfigurationPruefen(eingabe, preislisteItems = []) {
       standortPersonen,
       pakete,
       inklusivPaket,
+      ...(inklusivPakete.length ? { inklusivPakete } : {}),
       intelligence,
       creditPakete,
       zahlweise,
@@ -472,6 +484,7 @@ export function angebotRechnen(konfiguration, preislisteItems = []) {
     standortPersonen: k.standortPersonen,
     pakete: k.pakete,
     inklusivPaket: k.inklusivPaket || undefined,
+    ...(Array.isArray(k.inklusivPakete) && k.inklusivPakete.length ? { inklusivPakete: k.inklusivPakete } : {}),
     intelligence: k.intelligence,
     creditPakete: k.creditPakete,
     zahlweise: k.zahlweise,

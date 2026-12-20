@@ -92,7 +92,7 @@ export function Zeitachse({ sitz, oeffneTag, akt }) {
   }, [m, datum, modus, suche]);
 
   return (
-    <div>
+    <div className="plan-kompakt za-kompakt">
       <H1 rubrik="Belegung"
         sub={`${modus === "tag" ? fLang(datum) : `Woche ab ${fDatum(montag(datum))}`} · ${modus === "tag"
           ? "Wann gearbeitet wird, nicht nur ob. Die Stundenachse steht links, überlappende Dienste nebeneinander."

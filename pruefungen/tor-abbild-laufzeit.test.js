@@ -27,8 +27,10 @@ import path from "node:path";
 const REPO = process.cwd();
 const LINUX = process.platform === "linux";
 
+let bildDateienCache = null;
 /** Dateien der Laufzeitstufe aus den COPY-Zeilen (wie abbild-huelle.test.js): Pfad im Bild → Pfad im Repository. */
 function bildDateien() {
+  if (bildDateienCache) return bildDateienCache;
   const df = readFileSync(path.join(REPO, "tor/Dockerfile"), "utf8").replace(/\r\n/g, "\n");
   const bild = df.slice(df.lastIndexOf("\nFROM ")).replace(/\\\n/g, " ");
   const unter = (o) => readdirSync(path.join(REPO, o), { withFileTypes: true }).flatMap((e) => (e.isDirectory() ? unter(`${o}/${e.name}`) : [`${o}/${e.name}`]));
@@ -43,6 +45,7 @@ function bildDateien() {
       } else dateien.set(path.posix.join(ziel, ziel.endsWith("/") ? path.posix.basename(quelle) : ""), quelle);
     }
   }
+  bildDateienCache = dateien;
   return dateien;
 }
 
@@ -82,11 +85,18 @@ function abbildBauen(ziel, ohne = [], zusatz = {}) {
   }
 }
 
-const freierPort = () => new Promise((ok, nein) => {
-  const s = createServer();
-  s.once("error", nein);
-  s.listen(0, "127.0.0.1", () => { const { port } = s.address(); s.close(() => ok(port)); });
-});
+const genutztePorts = new Set();
+const freierPort = async () => {
+  for (let i = 0; i < 20; i++) {
+    const port = await new Promise((ok, nein) => {
+      const s = createServer();
+      s.once("error", nein);
+      s.listen(0, "127.0.0.1", () => { const p = s.address().port; s.close(() => ok(p)); });
+    });
+    if (!genutztePorts.has(port)) { genutztePorts.add(port); return port; }
+  }
+  throw new Error("Kein eindeutiger freier Port gefunden");
+};
 const warte = (ms) => new Promise((r) => setTimeout(r, ms));
 
 /** Server aus dem Abbildverzeichnis starten; Rückgabe { basis, beenden }. */
@@ -133,11 +143,11 @@ const fehlerzeilen = (aus) => aus.split("\n").filter((z) => z.startsWith("FEHLER
 
 describe.skipIf(!LINUX)("tor/pruefung/abbild.mjs gegen ein Abbild aus dem Verzeichnis", () => {
   let wurzel;
-  beforeAll(() => { wurzel = mkdtempSync(path.join(tmpdir(), "tor-abbild-")); });
-  afterAll(() => rmSync(wurzel, { recursive: true, force: true }));
+  /** @type {Map<string, any>} */
+  const ergebnisse = new Map();
 
   /** Ein Lauf: Abbild bauen (ohne …), Server starten, abbild.mjs ausführen, aufräumen. */
-  async function lauf(name, { ohne = [], ohneAdmin = false, zusatz = {} } = {}) {
+  async function laufEinzeln(name, { ohne = [], ohneAdmin = false, zusatz = {} } = {}) {
     const t = path.join(wurzel, name);
     const abbild = path.join(t, "app");
     mkdirSync(abbild, { recursive: true });
@@ -148,6 +158,40 @@ describe.skipIf(!LINUX)("tor/pruefung/abbild.mjs gegen ein Abbild aus dem Verzei
       return { ...r, serverProtokoll: s.protokoll() };
     } finally { await s.beenden(); }
   }
+
+  /* Die 14 isolierten Abbild-Proben sind überwiegend durch die 30-s-TOTP-Wartefenster in abbild.mjs gebunden
+     (eigenes Temp-Verzeichnis, eigener Port, eigene Wegwerf-Geheimnisse je Lauf). Begrenzt parallel (4) halbiert
+     bzw. viertelt die Wandzeit ohne jede Testabschwächung; br-gruen prüft exakt denselben voll-Lauf. */
+  beforeAll(async () => {
+    wurzel = mkdtempSync(path.join(tmpdir(), "tor-abbild-"));
+    const auftraege = [
+      ["voll", {}],
+      ["ohne-fachlogik", { ohne: ["src/lib/fachlogik.js"] }],
+      ["ohne-regelwerk", { ohne: ["src/regelwerk.js"] }],
+      ["ohne-werkzeug", { ohne: ["werkzeug/betreiber-faktor-vorlauf.mjs"] }],
+      ["ohne-admin", { ohneAdmin: true }],
+      ["ohne-a.css", { ohne: ["dist/assets/a.css"] }],
+      ["ohne-schrift-Abc12345.woff2", { ohne: ["dist/assets/schrift-Abc12345.woff2"] }],
+      ["ohne-lazy-AbCdEfGh.js", { ohne: ["dist/assets/lazy-AbCdEfGh.js"] }],
+      ["ohne-icon.svg", { ohne: ["dist/icon.svg"] }],
+      ["ohne-sw.js", { ohne: ["dist/sw.js"] }],
+      ["br-a.js.br", { zusatz: { "dist/assets/a.js.br": Buffer.alloc(0) } }],
+      ["br-a.css.br", { zusatz: { "dist/assets/a.css.br": Buffer.from("kein brotli") } }],
+      ["br-index.html.br", { zusatz: { "dist/index.html.br": brotliCompressSync(Buffer.from("<html>anderes</html>")) } }],
+      ["exit0", { zusatz: { "server/lib/zzz-exit0.mjs": "process.exit(0);\n" } }],
+    ];
+    let index = 0;
+    const arbeiter = async () => {
+      while (index < auftraege.length) {
+        const [name, opt] = auftraege[index++];
+        ergebnisse.set(name, await laufEinzeln(name, opt));
+      }
+    };
+    await Promise.all(Array.from({ length: 4 }, arbeiter));
+  }, 300_000);
+  afterAll(() => rmSync(wurzel, { recursive: true, force: true }));
+
+  const lauf = async (name, opt = {}) => ergebnisse.has(name) ? ergebnisse.get(name) : laufEinzeln(name, opt);
 
   it("die COPY-Zeilen bilden eine src/-Hülle, die geprüft werden kann", () => {
     const im = [...bildDateien().keys()];
@@ -215,9 +259,10 @@ describe.skipIf(!LINUX)("tor/pruefung/abbild.mjs gegen ein Abbild aus dem Verzei
     expect(fehlerzeilen(r.aus).filter((z) => !z.includes("referenzierten Dateien"))).toEqual([]);
   }, 300_000);
 
-  /* Brotli-Zwillinge: Die Abfrage ohne br bemerkt einen kaputten Zwilling nicht, ein Browser mit br bekommt aber genau ihn. */
+  /* Brotli-Zwillinge: Die Abfrage ohne br bemerkt einen kaputten Zwilling nicht, ein Browser mit br bekommt aber genau ihn.
+     Prüft dasselbe unveränderte vollständige Abbild wie „voll“ (kein doppelter Server-/TOTP-Lauf). */
   it("vollständiges Abbild: die Brotli-Zwillinge werden geprüft (Abschnitt 10b)", async () => {
-    const r = await lauf("br-gruen");
+    const r = await lauf("voll");
     expect(r.code).toBe(0);
     expect(r.aus).toMatch(/ok\s+alle Brotli-Zwillinge sind gültig .*\(6 Zwillinge\)/);
   }, 300_000);

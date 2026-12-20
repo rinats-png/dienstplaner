@@ -69,14 +69,43 @@ export function pruefeScreenshotGate(snap, erwartung = {}) {
   } else if (typ === "monatsplan") {
     const erwarteteTage = erwartung.tagesKoepfe || 31;
     if ((snap.kalenderZellen || 0) <= 0) fehler.push("Monatsplan-Gate: keine Kalenderzellen sichtbar");
-    if ((snap.tagesKoepfe || 0) < erwarteteTage) {
-      fehler.push(`Monatsplan-Gate: erwartet ${erwarteteTage} Tagesköpfe, gefunden ${snap.tagesKoepfe || 0}`);
+    if ((snap.tagesKoepfe || 0) !== erwarteteTage) {
+      fehler.push(`Monatsplan-Gate: erwartet exakt ${erwarteteTage} Tagesköpfe, gefunden ${snap.tagesKoepfe || 0}`);
     }
   } else if (!snap.hauptinhaltSichtbar) {
     fehler.push(`Hauptinhalt nicht sichtbar (typ="${typ}")`);
   }
 
   return { ok: fehler.length === 0, fehler };
+}
+
+/**
+ * Zählt eindeutige echte Kalendertage (1..31) aus den `<th>`-Zellen einer Tabellenkopfzeile.
+ * Verhindert Doppelzählung von Zusatzzeilen wie `Aufmerksamkeit` (2 × 31 = 62).
+ * @param {Array<{ text?: string, ariaLabel?: string, dataTag?: string | null, istMpTag?: boolean }>} koepfe
+ */
+export function zaehleEchteTagesKoepfe(koepfe = []) {
+  const eindeutig = new Set();
+  for (const k of koepfe) {
+    if (!k || typeof k !== "object") continue;
+    const rawTag = (k.dataTag || "").trim();
+    if (rawTag) {
+      const mIso = rawTag.match(/^\d{4}-\d{2}-(\d{2})$/);
+      const num = mIso ? Number(mIso[1]) : Number(rawTag);
+      if (Number.isInteger(num) && num >= 1 && num <= 31) {
+        eindeutig.add(num);
+        continue;
+      }
+    }
+    const text = String(k.text || "").replace(/\u00a0/g, " ").trim();
+    const label = String(k.ariaLabel || "").replace(/\u00a0/g, " ").trim();
+    // Typische Formatierungen: "Di 01", "So\u200901", "15", "Dienstag, 15. Dezember"
+    const mText = text.match(/(?:^|[\s\u2009\u200a])(0?[1-9]|[12]\d|3[01])(?:\.)?$/);
+    const mLabel = label.match(/\b(0?[1-9]|[12]\d|3[01])\./) || label.match(/(?:^|\s)(0?[1-9]|[12]\d|3[01])(?:\s|$)/);
+    const treffer = (k.istMpTag || label) ? (mText || mLabel) : mText;
+    if (treffer) eindeutig.add(Number(treffer[1]));
+  }
+  return eindeutig.size;
 }
 
 /** Misst den DOM-Snapshot in einer laufenden Playwright-Seite (für Runde 2). */
@@ -92,7 +121,16 @@ export async function gateInSeiteMessen(page, { typ = "standard", route = null, 
     const codeInput = document.querySelector('input[placeholder="XXXX-XXXX-XXXX"], input[type="text"], input[type="email"]');
     const submitBtn = [...document.querySelectorAll('button[type="submit"], button')].find((b) => /anmelden/i.test(b.textContent || ""));
     const kalenderZellen = document.querySelectorAll("td, [role='gridcell'], .plan-zelle, .mp-zelle").length;
-    const tagesKoepfe = document.querySelectorAll("thead th[data-tag], thead th.mp-tag, th[aria-label]").length;
+    // Nur die letzte Kopfzeile im thead auswerten (verhindert Doppelzählung der Aufmerksamkeit-Zeile)
+    const letzteKopfzeile = document.querySelector("table[role='grid'] thead tr:last-child, thead tr:last-child");
+    const kopfRoh = letzteKopfzeile
+      ? [...letzteKopfzeile.querySelectorAll("th")].map((th) => ({
+          text: (th.textContent || "").trim(),
+          ariaLabel: th.getAttribute("aria-label") || "",
+          dataTag: th.getAttribute("data-tag"),
+          istMpTag: th.classList.contains("mp-tag"),
+        }))
+      : [];
     const main = document.querySelector("main, .inhalt, .v4-karte, .sw-root");
     const h1 = (document.querySelector("h1")?.textContent || "").trim();
     return {
@@ -107,10 +145,12 @@ export async function gateInSeiteMessen(page, { typ = "standard", route = null, 
       hatCodeInput: Boolean(codeInput),
       hatSubmitButton: Boolean(submitBtn),
       kalenderZellen,
-      tagesKoepfe,
+      kopfRoh,
       hauptinhaltSichtbar: Boolean(main && main.getBoundingClientRect().height > 80 && h1.length > 0),
       h1,
     };
   });
-  return { ...dom, typ, route, rolle, firma };
+  const tagesKoepfe = zaehleEchteTagesKoepfe(dom.kopfRoh);
+  delete dom.kopfRoh;
+  return { ...dom, tagesKoepfe, typ, route, rolle, firma };
 }

@@ -1108,8 +1108,13 @@ let pufferKette = Promise.resolve();
 let pufferUhr = null;
 let quittungsAbnehmer = null;
 let fremdAbnehmer = null;
-/* Von diesem Reiter selbst quittiert: kommt über quittungsAbnehmer in den Bestand. */
+/* Von diesem Reiter selbst quittiert: kommt über quittungsAbnehmer in den Bestand (FIFO-Obergrenze). */
+const SELBST_BESTAETIGT_MAX = 1000;
 const selbstBestaetigt = new Set();
+const merkeSelbstBestaetigt = (id) => {
+  if (selbstBestaetigt.size >= SELBST_BESTAETIGT_MAX) selbstBestaetigt.delete(selbstBestaetigt.values().next().value);
+  selbstBestaetigt.add(id);
+};
 
 /** Der Inhaber der angemeldeten Sitzung — oder null (abgemeldet, ohne Person, alter Server). */
 export const stempelInhaber = () => (zugang && zugang.inhaber) || null;
@@ -1195,7 +1200,7 @@ export function stempelSenden({ sofort = false } = {}) {
         for (const e of await PUF.ereignisseVon(sp, inhaber))
           if (e.zustand === "wartet" && e.naechsterVersuchAm) await sp.setzen({ ...e, naechsterVersuchAm: 0 });
       return PUF.abarbeiten(sp, inhaber, ereignisSenden,
-        { beiQuittung: (ev, daten) => { selbstBestaetigt.add(ev.id); quittungen.push({ ev, daten }); } });
+        { beiQuittung: (ev, daten) => { merkeSelbstBestaetigt(ev.id); quittungen.push({ ev, daten }); } });
     };
     const locks = typeof navigator !== "undefined" && navigator.locks;
     const erg = locks && typeof locks.request === "function"

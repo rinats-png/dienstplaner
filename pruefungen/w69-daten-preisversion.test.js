@@ -72,15 +72,15 @@ describe("W69 preisversion & inklusivPaket — Bestandsschutz und Opt-in", () =>
     expect(preisgestaltungVertragFehler({ preisversion: AKTUELLE_PREISVERSION, preisgestaltung: { jahresvorauszahlung: { ab: "kaputt" } } }, null)).toMatch(/JJJJ-MM-TT/);
   });
 
-  it("buchungPreisversionPruefen blockiert neue Buchungen unter 2026-12-19 fail-closed (422 PREISVERSION_NICHT_AKTUELL)", () => {
-    const m19 = {
-      id: "m-19",
+  it("buchungPreisversionPruefen blockiert neue Buchungen unter historischer Version 2026-12-11 fail-closed (422 PREISVERSION_NICHT_AKTUELL)", () => {
+    const m11 = {
+      id: "m-11",
       tarif: "enterprise",
-      preisversion: PREISVERSION_1219,
+      preisversion: "2026-12-11",
       pakete: ["klinik"],
       paketZustimmungen: [{ paket: "klinik", preis: 129, datum: "2026-12-19", von: "Leitung", intervall: "monatlich" }],
     };
-    const pruef = buchungPreisversionPruefen(m19, { id: "m-19", tarif: "enterprise", preisversion: PREISVERSION_1219, pakete: [], paketZustimmungen: [] }, "2026-12-20");
+    const pruef = buchungPreisversionPruefen(m11, { id: "m-11", tarif: "enterprise", preisversion: "2026-12-11", pakete: [], paketZustimmungen: [] }, "2026-12-20");
     expect(pruef?.code).toBe(PREISVERSION_CODE);
   });
 

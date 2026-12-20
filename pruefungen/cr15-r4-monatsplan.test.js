@@ -12,7 +12,7 @@
 import { describe, it, expect, beforeAll, afterAll, vi } from "vitest";
 import { createElement as h } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
-import { planGlasStil } from "../src/crystal15/PlanGlas.jsx";
+import { planGlasStil, SchichtChip } from "../src/crystal15/PlanGlas.jsx";
 import { startStil } from "../src/app/start-stil.js";
 
 const HEUTE = "2026-12-10";
@@ -108,5 +108,79 @@ describe("Crystal 1.5 R4: Monatsplan & Nachbaransichten kompakt", () => {
     expect(r4).toContain(".ja-kompakt [data-jahresuebersicht] .raster thead th{position:sticky; top:0;");
     expect(r4).toContain(".sf-kompakt .raster thead th{position:sticky; top:0;");
     expect(r4).toMatch(/@media \(pointer: coarse\)\{[\s\S]*var\(--v4-ziel\)/);
+  });
+
+  it("V3 § 8 Zielauflösungen (1280×720 bis 3840×2160) & Runde 1b Arbeitsflächenklassen", () => {
+    const css = startStil();
+    const ab = css.indexOf("Crystal 1.5 R4:");
+    const r4 = css.slice(ab).replace(/\/\*[\s\S]*?\*\//g, " ");
+    expect(r4).toContain("@media (min-width: 1200px) and (max-width: 1519px){");
+    expect(r4).toContain(".mp-kompakt table[role=\"grid\"]{min-width:0 !important;}");
+    expect(r4).toContain("@media (min-width: 1025px) and (max-height: 780px){");
+    expect(r4).toContain("max-height:calc(100dvh - 200px)");
+    expect(r4).toContain("@media (min-width: 1800px){");
+    expect(r4).toContain("max-width:min(100%, 1920px)");
+    expect(r4).toContain("@media (min-width: 2200px){");
+    expect(r4).toContain("max-width:min(100%, 2480px)");
+    expect(r4).toContain(":is(.sp-kompakt, .ug-kompakt, .bb-kompakt, .nw-kompakt, .ps-kompakt) :is(table, .raster) thead{");
+  });
+
+  it("Runde 1b Ansichten: Selbstplanung, Bereitschaft, Untergrenzen, Belastung, Belastbarkeit, Planstand, Sondereinsätze, Nachweise", async () => {
+    const m = lindenhof();
+    const sitz = sitzVon(m);
+    const [SP, BR, UG, BL, BB, PS, SE, NW] = await Promise.all([
+      import("../src/ansichten/selbstplanung.jsx"),
+      import("../src/ansichten/bereitschaft.jsx"),
+      import("../src/ansichten/untergrenzen.jsx"),
+      import("../src/ansichten/belastung.jsx"),
+      import("../src/ansichten/belastbarkeit.jsx"),
+      import("../src/ansichten/planstand.jsx"),
+      import("../src/ansichten/sondereinsaetze.jsx"),
+      import("../src/ansichten/nachweise.jsx"),
+    ]);
+    expect(renderToStaticMarkup(h(SP.Selbstplanung, { sitz, akt, gehZu() {} }))).toContain("plan-kompakt sp-kompakt");
+    expect(renderToStaticMarkup(h(BR.Bereitschaft, { sitz, akt, oeffneTag() {} }))).toContain("plan-kompakt br-kompakt");
+    expect(renderToStaticMarkup(h(UG.Untergrenzen, { sitz, akt, ym }))).toContain("plan-kompakt ug-kompakt");
+    expect(renderToStaticMarkup(h(BL.Belastung, { sitz, akt, gehZu() {} }))).toContain("plan-kompakt bl-kompakt");
+    expect(renderToStaticMarkup(h(BB.Belastbarkeit, { sitz, akt, oeffneTag() {} }))).toContain("plan-kompakt bb-kompakt");
+    const mMitPlanstand = { ...m, planstaende: { ...(m.planstaende || {}), [ym]: { zeit: `${HEUTE}T10:00:00Z`, zellen: {} } } };
+    expect(renderToStaticMarkup(h(PS.Planstand, { sitz: sitzVon(mMitPlanstand), ym, akt }))).toContain("ps-kompakt");
+    expect(renderToStaticMarkup(h(SE.Sondereinsaetze, { sitz, akt }))).toContain("plan-kompakt se-kompakt");
+    expect(renderToStaticMarkup(h(NW.Nachweise, { sitz, akt }))).toContain("plan-kompakt nw-kompakt");
+  });
+
+  it("WCAG 1.4.12 & A11y (Worker-14-Zusatzbefund): keine festen input/select-Höhen, SchichtChip mit aria-label", () => {
+    const pg = planGlasStil();
+    expect(pg).toContain("min-height:36px; height:auto;");
+    const css = startStil();
+    expect(css).toContain(".mk-raster > .filterleiste .suchfeld .inp, .mk-raster > .filterleiste .sel{min-height:36px; height:auto;");
+    expect(css).toContain("min-height:32px; height:auto; padding:0 10px;");
+    const abwHtml = renderToStaticMarkup(h(SchichtChip, { abw: { art: "urlaub" }, size: 23 }));
+    expect(abwHtml).toMatch(/role="img" aria-label="[^"]+"/);
+    const daHtml = renderToStaticMarkup(h(SchichtChip, { da: { id: "f", name: "Frühdienst", kurz: "F", farbe: "#1D4ED8", start: "06:00", ende: "14:00" }, size: 23 }));
+    expect(daHtml).toMatch(/role="img" aria-label="Frühdienst 06:00/);
+  });
+
+  it("Runde 1c Ansichten: Zeitachse, Arbeitszeitverteilung, Kontoblatt, Lenkzeiten, Prüfung", async () => {
+    const m = lindenhof();
+    const sitz = sitzVon(m);
+    const p = m.personen[0];
+    const [ZA, AZV, KB, LZ, PR] = await Promise.all([
+      import("../src/ansichten/zeitachse.jsx"),
+      import("../src/ansichten/arbeitszeitverteilung.jsx"),
+      import("../src/ansichten/kontoblatt.jsx"),
+      import("../src/ansichten/lenkzeiten.jsx"),
+      import("../src/ansichten/pruefung.jsx"),
+    ]);
+    expect(renderToStaticMarkup(h(ZA.Zeitachse, { sitz, oeffneTag() {}, akt }))).toContain("plan-kompakt za-kompakt");
+    expect(renderToStaticMarkup(h(AZV.ArbeitszeitverteilungKarte, { m, p, akt, jahr: 2026 }))).toContain("azv-kompakt");
+    expect(renderToStaticMarkup(h(KB.Kontoblatt, { m, p, verlauf: [{ ym: "2026-11", kto: 2 }, { ym: "2026-12", kto: 5 }] }))).toContain("kb-kompakt");
+    expect(renderToStaticMarkup(h(LZ.Lenkzeiten, { sitz, akt }))).toContain("plan-kompakt lz-kompakt");
+    expect(renderToStaticMarkup(h(PR.Pruefung, { sitz, ym, setYm() {}, oeffneTag() {}, akt }))).toContain("plan-kompakt pr-kompakt");
+    const css = startStil();
+    const r4 = css.slice(css.indexOf("Crystal 1.5 R4:")).replace(/\/\*[\s\S]*?\*\//g, " ");
+    expect(r4).toContain(":is(.lz-kompakt, .pr-kompakt) :is(table, .raster) thead{");
+    expect(r4).toContain(":is(.lz-kompakt, .azv-kompakt, .pr-kompakt, .za-kompakt) :is(.inp, .sel){min-height:36px; height:auto;}");
+    expect(r4).toContain(".kb-kompakt{padding:18px 20px !important;}");
   });
 });

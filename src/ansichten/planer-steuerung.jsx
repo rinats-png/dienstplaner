@@ -29,10 +29,10 @@ export function PlanerSteuerungAnsicht({ z, mehr = null, steuern = false, demo =
   const wirksam = MODUS_TEXT[z.wirksam] || MODUS_TEXT.aus;
   const wirksamer = z.wirksam !== "aus";   // nur dann gilt der Schalter nicht bloß als „vorgemerkt“
   return (
-    <Card role="region" aria-label={T.titel} data-testid="planer-steuerung">
+    <Card role="region" aria-label={T.titel} aria-busy={beschaeftigt ? "true" : undefined} data-testid="planer-steuerung">
       <CardHead right={<Pill tone={z.wirksam === "aus" || z.reifeFehlt ? "warn" : "ok"}>{z.reifeFehlt ? T.eingeschraenkt : wirksam.name}</Pill>}>{T.titel}</CardHead>
       <section aria-label={T.wirksam}>
-        <p role="status"><strong>{T.wirksam}: {wirksam.name}{z.reifeFehlt ? ` (${T.eingeschraenkt})` : ""}</strong></p>
+        <p role="status" aria-live="polite"><strong>{T.wirksam}: {wirksam.name}{z.reifeFehlt ? ` (${T.eingeschraenkt})` : ""}</strong></p>
         <p>{!z.freigegeben ? T.globalAus : z.wirksam === "aus" ? T.wirksamAusGrund : z.reifeFehlt ? T.eingeschraenktHinweis : wirksam.hinweis}</p>
         {z.steuerungUnlesbar && <p role="alert">{T.steuerungUnlesbar}</p>}
       </section>
@@ -85,7 +85,7 @@ export function PlanerSteuerungAnsicht({ z, mehr = null, steuern = false, demo =
       </section>
 
       {!steuern && <p>{demo ? T.demoLesen : T.nurLesen}</p>}
-      {beschaeftigt && <p role="status">{T.speichern}</p>}
+      {beschaeftigt && <p role="status" aria-live="polite">{T.speichern}</p>}
       {status && (status.ok ? <p role="status">{status.text}</p> : <Feldfehler text={status.text} />)}
     </Card>
   );
@@ -150,7 +150,7 @@ export function PlanerVerteilungAnsicht({ m, ym, offen = false, onOffen = () => 
       {offen && <div id="planer-verteilung-inhalt">
         {(!ergebnis || !ergebnis.ok) && <p role="alert">{T.fehler}</p>}
         {a && <>
-          <p role="status">{monat}: {a.erfuellt} erfüllt · {a.nichtErfuellt} nicht erfüllt · {a.nichtBewertbar} nicht bewertbar{a.gesamtBewertet ? "" : " (insgesamt nicht bewertet)"}</p>
+          <p role="status" aria-live="polite">{monat}: {a.erfuellt} erfüllt · {a.nichtErfuellt} nicht erfüllt · {a.nichtBewertbar} nicht bewertbar{a.gesamtBewertet ? "" : " (insgesamt nicht bewertet)"}</p>
           <ul>
             {a.regeln.map((r) => <li key={r.vorgabeId}>
               <strong>{r.name}</strong>{r.staerke ? ` (${r.staerke})` : ""}: erlaubter Unterschied höchstens {zahlDe(r.maxAbweichung)}{" "}

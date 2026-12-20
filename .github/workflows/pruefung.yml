@@ -80,6 +80,8 @@ jobs:
         run: npm run pruefung:e2e-flaechen
       - name: Barrierefreiheit WP-40, Browser-Abnahme ohne Browser
         run: npm run pruefung:wcag-wp40
+      - name: Preisparität 2026-12-19 (W72)
+        run: npm run pruefung:w72-preisparitaet
       - name: Mehrere Schichtmodelle je Person (IMP-6 Teil 2)
         run: npm run pruefung:imp6-mehrfachmodelle
       - name: Monatsabschluss segmentweise (WP-48.7)
@@ -584,6 +586,8 @@ jobs:
         run: npm run pruefung:p2027-gesamt
       - name: Crystal 1.5 R8 Runde-1 Prüfungen
         run: npm run pruefung:crystal15-r8-runde1
+      - name: W73-W09 Backend-Performance & Parität
+        run: npm run pruefung:w73-w09-backend-perf
   pruefen-c-container:
     needs:
       - gruppe-a-fastfail

@@ -342,7 +342,7 @@ button.th-k{cursor:pointer;}
 /* Design-Abgleich 08 (W3): die Kopfzeile der Planfläche kompakt in einer Zeile wie die Referenz — Suche und Dienstart als
    Pillen in Kopfzeilenhöhe, die Dienstartwahl nur so breit wie ihr Text (vorher volle Breite, Schalter darunter). */
 .mk-raster > .filterleiste .suchfeld{flex:0 1 280px;}
-.mk-raster > .filterleiste .suchfeld .inp, .mk-raster > .filterleiste .sel{height:36px; min-height:36px; font-size:13px;}
+.mk-raster > .filterleiste .suchfeld .inp, .mk-raster > .filterleiste .sel{min-height:36px; height:auto; font-size:13px;}
 .mk-raster > .filterleiste .sel{width:auto; flex:none; border-radius:var(--v4-r-pille); padding-top:0; padding-bottom:0;}
 .mk-raster{margin:0 0 16px;}
 .mk-besetzung{font-weight:600;}
@@ -367,13 +367,13 @@ button.th-k{cursor:pointer;}
 .mp-kompakt > div:first-child > div:last-child,
 .plan-kompakt > div:first-child > div:last-child{gap:6px !important;}
 .mp-kompakt > div:first-child .btn,
-.plan-kompakt > div:first-child .btn{min-height:32px; height:32px; padding:0 10px; font-size:12.5px;}
+.plan-kompakt > div:first-child .btn{min-height:32px; height:auto; padding:0 10px; font-size:12.5px;}
 .mp-kompakt > div:first-child .sel,
-.plan-kompakt > div:first-child .sel{min-height:32px; height:32px; padding-top:0; padding-bottom:0; font-size:12.5px;}
+.plan-kompakt > div:first-child .sel{min-height:32px; height:auto; padding-top:0; padding-bottom:0; font-size:12.5px;}
 .mp-kompakt > div:first-child .seg button,
 .plan-kompakt > div:first-child .seg button{min-height:28px; padding:0 10px; font-size:12.5px;}
 .mp-kompakt > div:first-child .zeitwahl button,
-.plan-kompakt > div:first-child .zeitwahl button{min-height:30px; height:30px;}
+.plan-kompakt > div:first-child .zeitwahl button{min-height:30px; height:auto;}
 
 /* Monatsplan: sekundäre Kennzahlen, Freigabe-Details und Standortleiste platzsparend aufklappbar. */
 .mp-details{margin:0 0 8px;}
@@ -395,7 +395,7 @@ button.th-k{cursor:pointer;}
 .mp-kompakt .c15-plan{margin:0 0 10px;}
 .mp-kompakt .c15-stufe-inhalt .filterleiste{gap:6px 10px;}
 .mp-kompakt .c15-stufe-inhalt .filterleiste .suchfeld .inp,
-.mp-kompakt .c15-stufe-inhalt .filterleiste .sel{height:32px; min-height:32px; font-size:12.5px;}
+.mp-kompakt .c15-stufe-inhalt .filterleiste .sel{min-height:32px; height:auto; font-size:12.5px;}
 .mp-kompakt table[role="grid"] thead{position:sticky; top:0; z-index:3; background:var(--c15-plan-fix, var(--v4-flaeche));}
 .mp-kompakt table[role="grid"] thead th:first-child{position:sticky; left:0; z-index:4; background:var(--c15-plan-fix, var(--v4-flaeche));}
 .mp-kompakt table[role="grid"] thead tr:first-child th{padding-top:5px !important; padding-bottom:2px !important;}
@@ -403,6 +403,34 @@ button.th-k{cursor:pointer;}
 .mp-kompakt table[role="grid"] tbody td{padding-top:5px !important; padding-bottom:5px !important;}
 @media (min-width: 1025px){
   .mp-kompakt .c15-plan > .karte .scrollbereich{max-height:calc(100dvh - 220px); min-height:360px; overflow:auto;}
+}
+
+/* Zielauflösungen V3 § 8: 1280×720, 1366×768, 1440×900, 1536×864, 1920×1080, 2560×1440, 3840×2160. */
+/* 1280–1519 px Breite: alle 31 Tagesköpfe ohne Querscroll sichtbar (276 px Leiste links + kompakte Seitenränder). */
+@media (min-width: 1200px) and (max-width: 1519px){
+  html[data-v4-app] main.bereich:has(.mp-kompakt){padding-left:14px; padding-right:14px;}
+  .mp-kompakt table[role="grid"]{min-width:0 !important;}
+  .mp-kompakt table[role="grid"] thead th:first-child,
+  .mp-kompakt table[role="grid"] tbody td:first-child{min-width:124px !important; padding-left:10px !important; padding-right:8px !important;}
+  .mp-kompakt table[role="grid"] thead th:not(:first-child),
+  .mp-kompakt table[role="grid"] tbody td:not(:first-child){min-width:25px !important; padding-left:0 !important; padding-right:0 !important;}
+}
+/* 720–768 px Höhe (1280×720, 1366×768): Scrollbereich innerhalb des Viewports, kompaktere Zeilen. */
+@media (min-width: 1025px) and (max-height: 780px){
+  .mp-kompakt > div:first-child{margin-bottom:6px !important;}
+  .mp-details{margin-bottom:6px;}
+  .mp-kompakt .c15-plan > .karte .scrollbereich{max-height:calc(100dvh - 200px); min-height:280px;}
+  .mp-kompakt table[role="grid"] tbody td{padding-top:3px !important; padding-bottom:3px !important;}
+  .ep-kompakt .scrollbereich,
+  .ja-kompakt [data-jahresuebersicht] .scrollbereich,
+  :is(.sp-kompakt, .ug-kompakt, .bb-kompakt, .nw-kompakt, .ps-kompakt) .scrollbereich{max-height:calc(100dvh - 200px);}
+}
+/* Große Monitore (1920–3840 px): Planflächen nutzen den Platz kontrolliert statt schmaler Spalte. */
+@media (min-width: 1800px){
+  html[data-v4-app] main.bereich:has(:is(.mp-kompakt, .ep-kompakt, .ja-kompakt)){max-width:min(100%, 1920px);}
+}
+@media (min-width: 2200px){
+  html[data-v4-app] main.bereich:has(:is(.mp-kompakt, .ep-kompakt, .ja-kompakt)){max-width:min(100%, 2480px);}
 }
 
 /* Wochenplan: kompaktere Tagesköpfe und Schichtzeilen. */
@@ -428,6 +456,35 @@ button.th-k{cursor:pointer;}
 .sf-kompakt .sf-raster .karte > div:last-child{padding:14px 16px;}
 .sf-kompakt .raster thead th{position:sticky; top:0; z-index:2; background:var(--v4-flaeche); padding:7px 10px;}
 .sf-kompakt .raster tbody td{padding:6px 10px;}
+
+/* Weitere planungsnahe Arbeitsflächen (R4 Runde 1b): Selbstplanung, Bereitschaft, Untergrenzen,
+   Belastung, Belastbarkeit, Planstand, Sondereinsätze, Nachweise. */
+:is(.sp-kompakt, .ug-kompakt, .bb-kompakt, .nw-kompakt, .ps-kompakt) :is(table, .raster) thead{
+  position:sticky; top:0; z-index:2; background:var(--v4-flaeche);}
+:is(.sp-kompakt, .ug-kompakt, .bb-kompakt, .nw-kompakt, .ps-kompakt) :is(table, .raster) thead th{
+  padding:7px 10px; background:var(--v4-flaeche);}
+:is(.sp-kompakt, .ug-kompakt, .bb-kompakt, .nw-kompakt, .ps-kompakt) :is(table, .raster) tbody td{
+  padding:6px 10px;}
+:is(.br-kompakt, .bl-kompakt, .se-kompakt) .kartenraster{gap:12px;}
+:is(.br-kompakt, .bl-kompakt, .se-kompakt, .sp-kompakt, .ug-kompakt, .bb-kompakt, .nw-kompakt, .ps-kompakt) .karte{margin-bottom:12px;}
+@media (min-width: 1025px){
+  :is(.sp-kompakt, .ug-kompakt, .bb-kompakt, .nw-kompakt, .ps-kompakt, .lz-kompakt, .pr-kompakt) .scrollbereich{max-height:calc(100dvh - 220px); overflow:auto;}
+}
+
+/* Restliche Auswertungs-/Planungsflächen (R4 Runde 1c): Zeitachse, Arbeitszeitverteilung, Kontoblatt, Lenkzeiten, Prüfung. */
+:is(.lz-kompakt, .pr-kompakt) :is(table, .raster) thead{
+  position:sticky; top:0; z-index:2; background:var(--v4-flaeche);}
+:is(.lz-kompakt, .pr-kompakt) :is(table, .raster) thead th{
+  padding:7px 10px; background:var(--v4-flaeche);}
+:is(.lz-kompakt, .pr-kompakt) :is(table, .raster) tbody td{
+  padding:6px 10px;}
+:is(.lz-kompakt, .azv-kompakt, .pr-kompakt, .za-kompakt) :is(.inp, .sel){min-height:36px; height:auto;}
+:is(.za-kompakt, .lz-kompakt, .pr-kompakt) .karte{margin-bottom:12px;}
+.kb-kompakt{padding:18px 20px !important;}
+.azv-kompakt .hint{margin-top:6px;}
+@media (min-width: 1025px) and (max-height: 780px){
+  :is(.lz-kompakt, .pr-kompakt) .scrollbereich{max-height:calc(100dvh - 200px);}
+}
 
 /* Touch: bei grobem Zeiger bleiben alle Bedienelemente mindestens --v4-ziel (44 px) hoch. */
 @media (pointer: coarse){

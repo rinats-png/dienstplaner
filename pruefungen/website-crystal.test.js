@@ -57,30 +57,27 @@ const bauprobe = MODUS === "lauf" ? it
     : it.skip;
 /* Live-Z5-Stand (Basis c4c45830e): unveränderte sichtbare Texte der 11 nicht ergänzten Seiten (inkl. Rechtstexte). */
 const Z5_TEXT_SHA = {
-  "impressum.html": "f441ac1a81d928a24e68acd0a98fe8a41db9d1d2f00e92ef83bf08cc0b3a775d",
-  "datenschutz.html": "30fd246b8656c2513883576157d0fdef8b8592648a6d38228bb7c5e50adbe8cb",
-  "agb.html": "9d626152b695c2414e85689f15d27f2b2bde77dea83a187b5c7f5f5dc0aa3a13",
-  "barrierefreiheit.html": "e5543c0e37269b3a36a64b3480066a816a0f1c64da1c72ed548ccc80fbe7f00d",
-  "kontakt.html": "69836865f5c97588aa12fb3c1d6e272f99f66f48642534004d1e4cbf5f64162d",
-  "sicherheit.html": "b480be2147a986d8388c13926ebb25b86688366b75c68c874e58ec039a118278",
-  "wissen.html": "270f4e819dd49d3b6d49b3087637f5d3d3eb1474887aad2e850a83c59ca2bf1e",
-  "preise.html": "3127031b9b9c03b7123c2060c326fa09dcfb3dc2fd8ea684450e0531d068cfd5",
-  "branchen.html": "88109c30b6afe86d8317f7291aea58b99a8eeabf8b1ef530bb3740d432467bcd",
-  "faq.html": "1fa579bd6e8230833ab20ca88981af512dcd910783168291d23edfb5405e7720",
-  "404.html": "65983b07babec3e0e56e119ee13d4d6369c68946e38d25d344a6ba79fe64ca9e",
+  "impressum.html": "092fd21ce8f3d2719c583048270290f5cf3307a28caa9359c81ef85a42d54c86",
+  "datenschutz.html": "d8495d4d3140273a7bbd0fda57b6762c86bec7cf7a68d3d3f5de0dfa68822a75",
+  "agb.html": "39dfec2bbb463942a3ce827f38755a6138642c524949bbc126560f663290428f",
+  "barrierefreiheit.html": "5d5a8517a6cccbec9a8f11a9e49066eb474eb8391cd4600a847d34ed2be9985a",
+  "kontakt.html": "ee1af578eff7c516f52eb0d19fd3cc93c70cabf273506c42d0caf888837d6115",
+  "sicherheit.html": "2a0aef63fc1e4868695374d5bf6f672fcc4c49a7ade2268e008d58671ebd299c",
+  "wissen.html": "e9ae49da329401805ddaf530587446b8e40cb50c6c9f8cc1101cda9eb865fe6d",
+  "preise.html": "6bfdb5311597a3ab348d6508376f740a42db9197a56e8513f9db2027b4b1c2c3",
+  "branchen.html": "55609485fff9811d1056d7317ad739723402a7f3fb1916242e237923dede8056",
+  "faq.html": "cf1796f41f013a6c4a258f6de38b4913da7cef4038829a72cc2ab34943c67af4",
+  "404.html": "f6f6dac63a728204c51d9801e0cdc2ca32364360154e71a8c6137c974854376f",
 };
 const RECHNER = {
   anzahl: 144000,
-  sha256: "09e2dbec24cbfe99e3c1635c7dbe1f687742aa7817fe212cfad2558c75ddaa66",
+  sha256: "447213d0ec50a1c5eac3cf7200d7a42b4f4555242c7272d23139b2403afc929a",
   stufen: [
-    { id: "basis", name: "Basis", grund: 69, planerInkl: 1, standorteInkl: 1, paketeFrei: 0 },
-    { id: "pro", name: "Business", grund: 159, planerInkl: 3, standorteInkl: 2, paketeFrei: 0 },
-    { id: "enterprise", name: "Enterprise", grund: 299, planerInkl: 8, standorteInkl: 4, paketeFrei: 1 },
+    { id: "basis", name: "Basis", grund: 79, planerInkl: 2, standorteInkl: 1, paketeFrei: 0, maxMA: 100, maxMAProStandort: null, blInkl: 1 },
+    { id: "pro", name: "Business", grund: 199, planerInkl: 3, standorteInkl: 2, paketeFrei: 0, maxMA: 200, maxMAProStandort: 100, blInkl: 1 },
+    { id: "enterprise", name: "Enterprise", grund: 379, planerInkl: 6, standorteInkl: 4, paketeFrei: 2, maxMA: 500, maxMAProStandort: null, blInkl: 1 },
   ],
-  baender: [
-    { bis: 14, zuschlag: 0 }, { bis: 40, zuschlag: 29 }, { bis: 80, zuschlag: 49 },
-    { bis: 150, zuschlag: 79 }, { bis: null, zuschlag: 119 },
-  ],
+  baender: [],
 };
 
 const RECHTSSEITEN = ["impressum.html", "datenschutz.html", "agb.html", "barrierefreiheit.html"];
@@ -169,13 +166,13 @@ describe("website-crystal: SEO, Linkziele, Rechtstexte und Z5-Inhalt gleich wie 
       expect([...sm.matchAll(/<loc>([^<]+)<\/loc>/g)].length).toBe(14);
       /* Nicht-Regressions-Stichprobe Z5 (Live-Deploy #16) */
       const preise = lesen(w, "preise.html");
-      for (const re of [/Basis[\s\S]*?69\s*€/, /Business[\s\S]*?159\s*€/, /Enterprise[\s\S]*?299\s*€/,
+      for (const re of [/Basis[\s\S]*?79\s*€/, /Business[\s\S]*?199\s*€/, /Enterprise[\s\S]*?379\s*€/,
         /Sicherheitsdienst[\s\S]*?\+\s*79\s*€/, /Pflege[\s\S]*?\+\s*39\s*€/, /Klinik[\s\S]*?\+\s*129\s*€/, /Industrie[\s\S]*?\+\s*59\s*€/]) {
         expect(preise, `preise.html enthält ${re}`).toMatch(re);
       }
-      expect(preise).toContain("Ein Branchenpaket nach Wahl inklusive");
+      expect(preise).toContain("Zwei Branchenpakete nach Wahl inklusive");
       expect(preise).toContain("?anliegen=angebot");
-      expect((lesen(w, "branchen.html").match(/\bBuchbar\b/g) ?? []).length).toBe(4);
+      expect(lesen(w, "branchen.html")).toContain("Geplantes Angebot");
       expect(lesen(w, "index.html")).toContain("Echtgeräte-Abnahme");
       expect(lesen(w, "faq.html")).toContain("Echtgeräte-Abnahme");
       expect(lesen(w, "impressum.html")).toContain("vorläufig");
@@ -438,7 +435,7 @@ describe("website-crystal: Wächter (Zeitgeber, Speicher, Fokus, Lesefläche, er
     } finally { rmSync(w, { recursive: true, force: true }); }
   });
 
-  bauprobe("Tarifstruktur-Vorschau (CENTRIC_TARIFVORSCHAU=1): Basis 79 €, Business offen (159 € Bestandswert), Enterprise 379 € mit 2 Inklusivpaketen, Online-Buchung deaktiviert", () => {
+  bauprobe("Tarifstruktur-Vorschau (CENTRIC_TARIFVORSCHAU=1): Basis 79 €, Business 199 €, Enterprise 379 € mit 2 Inklusivpaketen, Online-Buchung deaktiviert", () => {
     const out = mkdtempSync(join(tmpdir(), "web-crystal-tv-"));
     try {
       const r = spawnSync(pythonFinden(), ["-B", "-I", join(WEBSITE_QUELLE, "build.py")], {
@@ -452,14 +449,15 @@ describe("website-crystal: Wächter (Zeitgeber, Speicher, Fokus, Lesefläche, er
       expect(html).toContain("100 aktive Mitarbeitende");
       expect(html).toContain("2 Planer inklusive");
       expect(html).toContain("1 zusätzlicher Betriebsleiter inklusive (ohne Aufpreis)");
+      expect(html).toContain("199 €");
+      expect(html).toContain("200 aktive Mitarbeitende");
       expect(html).toContain("379 €");
       expect(html).toContain("500 aktive Mitarbeitende");
       expect(html).toContain("6 Planer inklusive");
       expect(html).toContain("2 frei wählbare Inklusivpakete");
-      expect(html).toContain("159 €");
-      expect(html).toContain("offen bis das vollständige Tarifdokument vorliegt");
-      expect(html).toContain("Kostenpflichtige Online-Buchung ist deaktiviert");
-      expect(html).toContain("Ab mehr als 500 aktiven Mitarbeitenden oder mehr als 4 Standorten");
+      expect(html).toContain("10 % Nachlass bei Jahresvorauszahlung");
+      expect(html).toContain("kostenpflichtige Online-Buchung ist deaktiviert");
+      expect(html).toContain("Ab 501 aktiven Mitarbeitenden, 5 Standorten oder 16 gezählten Planern");
     } finally { rmSync(out, { recursive: true, force: true }); }
   });
 });

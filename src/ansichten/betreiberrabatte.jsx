@@ -1,9 +1,10 @@
 /* Crystal 1.5 Betreiberansicht: Individuelle Rabattverwaltung & Aktionen (W62-RABATTE-AKTIONEN).
    Keine Inline-Stile, keine Farb-Literale (alle Farben über src/crystal15/rabatte.css & --v4-* / --c15-*). */
-import { useState, useEffect, useCallback, useMemo } from "react";
+import { useState, useEffect, useCallback, useMemo, useRef } from "react";
 import * as SP from "../speicher.js";
 import { H1, Btn, Card, CardHead, Leer, Pill, Inp, Sel, Field } from "../ui/bausteine.jsx";
 import { eur } from "../lib/format.js";
+import { AKTUELLE_PREISVERSION, preisversion, tarifVon } from "../../server/lib/preise.mjs";
 import "../crystal15/rabatte.css";
 
 const ART_LABEL = {
@@ -59,16 +60,18 @@ function konditionKurzbeschreibung(k) {
 }
 
 function beispielPostenFuerMandant(mandant) {
+  const v = preisversion(AKTUELLE_PREISVERSION);
   const tarif = (mandant && mandant.tarif) || "pro";
-  const grund = tarif === "enterprise" ? 299 : tarif === "basis" ? 69 : 159;
+  const t = tarifVon(v, tarif) || tarifVon(v, "pro");
+  const grund = t.grund;
   const posten = [
-    { text: `Grundtarif (${tarif === "enterprise" ? "Enterprise" : tarif === "basis" ? "Basis" : "Business"})`, art: "grundtarif", betragEuro: grund },
+    { text: `Grundtarif (${t.name})`, art: "grundtarif", betragEuro: grund },
   ];
   if (tarif === "enterprise") {
     posten.push({ text: "Branchenpaket Pflege (Enterprise-Inklusivplatz)", art: "paket", paketId: "pflege", inklusiv: true, betragEuro: 0 });
   }
-  posten.push({ text: "Branchenpaket Sicherheit", art: "paket", paketId: "sicherheit", betragEuro: 79 });
-  posten.push({ text: "Zusatz-Planer (1×)", art: "planer", betragEuro: 25 });
+  posten.push({ text: "Branchenpaket Sicherheit", art: "paket", paketId: "sicherheit", betragEuro: v.pakete.sicherheit });
+  posten.push({ text: "Zusatz-Planer (1×)", art: "planer", betragEuro: v.zusatzPlaner });
   return posten;
 }
 
@@ -131,9 +134,12 @@ export function BetreiberRabatte({ db }) {
 
   const aktMandant = alleMandanten.find((m) => m.id === (filterMandant || form.mandantId)) || null;
 
+  const meldungTimerRef = useRef(null);
+  useEffect(() => () => { if (meldungTimerRef.current) clearTimeout(meldungTimerRef.current); }, []);
   const zeigeMeldung = (text) => {
     setMeldung(text);
-    setTimeout(() => setMeldung(null), 4000);
+    if (meldungTimerRef.current) clearTimeout(meldungTimerRef.current);
+    meldungTimerRef.current = setTimeout(() => { meldungTimerRef.current = null; setMeldung(null); }, 4000);
   };
 
   const anlegen = async (ev) => {

@@ -93,7 +93,7 @@ export const Personenzeilen = memo(function Personenzeilen({ m, e, personen, tag
               style={{ padding: "3px 1px", textAlign: "center", cursor: "pointer", borderBottom: `1px solid ${C.lineSoft}`,
                 background: d === d0 ? C.accentLight : ruhig ? C.flaecheStill : "transparent" }}>
               <div style={{ display: "flex", justifyContent: "center" }}>
-                {hier ? <SchichtChip da={da} abw={abw} size={23} /> : <span style={{ width: 23, height: 23 }} />}</div>
+                {hier ? <SchichtChip da={da} abw={abw} size={23} stumm /> : <span style={{ width: 23, height: 23 }} />}</div>
             </td>);
         })}
         {stunden && (

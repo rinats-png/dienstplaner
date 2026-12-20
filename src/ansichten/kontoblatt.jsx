@@ -44,7 +44,7 @@ export function Kontoblatt({ m, p, verlauf: roh }) {
   const richtung = Math.abs(trend) < 3 ? "gleichbleibend" : trend > 0 ? "aufbauend" : "abbauend";
 
   return (
-    <div style={{ background: C.flaeche, borderRadius: "var(--v4-r-gross)", padding: "30px 26px 26px",
+    <div className="kb-kompakt" style={{ background: C.flaeche, borderRadius: "var(--v4-r-gross)", padding: "30px 26px 26px",
       border: `1px solid ${C.line}`, marginBottom: 12 }}>
       {/* Die Zahl trägt alles */}
       <div style={{ display: "flex", alignItems: "flex-start", justifyContent: "space-between", gap: 16, flexWrap: "wrap" }}>

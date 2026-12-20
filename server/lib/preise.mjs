@@ -33,27 +33,27 @@ const STAFFEL = [
 export const ALTE_PREISVERSION = "2026-11-24";
 /** Preisversion vom 03.12.2026: historisch, bleibt unverändert bestehen (Bestandsregel 04.12.2026, keine Rückwirkung). */
 export const PREISVERSION_1203 = "2026-12-03";
-/** Die aktuell freigegebene Preisversion für neue Verträge und neue Buchungen (Betreiberbeschluss 11.12.2026, Teil L). */
-export const AKTUELLE_PREISVERSION = "2026-12-11";
-/** Neue opt-in Preisversion vom 19.12.2026 (W62): Basis 79 €/100 MA/2 Planer/1 Standort, Enterprise 379 €/500 MA/6 Planer/4 Standorte/2 Inklusivpakete.
- *  Offene Werte aus CENTRIC-Betreiberauftrag-2026-12-19.md (HTTP 302 -> ServiceLogin) bleiben als TODO_BETREIBERAUFTRAG_2026_12_19 markiert. */
+/** Preisversion vom 11.12.2026: historisch, bleibt bytegenau unverändert bestehen (Bestandsregel, keine Rückwirkung). */
+export const PREISVERSION_1211 = "2026-12-11";
+/** Verbindliche Preisversion vom 19.12.2026 (V3 § 11): Basis 79 €/100 MA/2 Planer/1 Standort, Business 199 €/200 MA (bei 2 Standorten max. 100 MA je Standort)/3 Planer/2 Standorte, Enterprise 379 €/500 MA/6 Planer/4 Standorte/2 Inklusivpakete. */
 export const PREISVERSION_1219 = "2026-12-19";
+/** Die aktuell gültige Preisversion für neue Verträge und neue Angebote (Betreiberbeschluss 2026-12-19, V3 § 11). */
+export const AKTUELLE_PREISVERSION = "2026-12-19";
 
 /**
- * Noch nicht lokal abgelesene Werte aus CENTRIC-Betreiberauftrag-2026-12-19.md (authentifizierungspflichtig, HTTP 302 -> ServiceLogin).
- * Keine erfundenen Preise oder Rabattsätze: wo eine sichere 2026-12-11-Referenz existiert, dient sie als Platzhalter-Default;
- * beim Jahresvorauszahlungs-Rabatt gilt konservativ 0 %, bis der Auftragswert bestätigt ist.
+ * Kompatibilitätskonstante für die abgeschlossene Preisversion 2026-12-19 (V3 § 11 — alle Werte verbindlich festgelegt).
  */
 export const TODO_BETREIBERAUFTRAG_2026_12_19 = tief({
-  proNeupreisNetto: 159,         // Referenz 2026-12-11 (Business/Pro)
-  proMaxMitarbeiter: null,       // offen bis Drive-Dokument vorliegt
-  proPlanerInklusive: 3,         // Referenz 2026-12-11
-  proStandorteInklusive: 2,      // Referenz 2026-12-11
-  zusatzPlanerNetto: 25,         // Referenz 2026-12-11
-  standortStaffel: STAFFEL,      // Referenz 2026-12-11
-  jahresvorauszahlungProzent: 0, // konservativer Default 0 % (kein erfundener Rabatt-%)
+  proNeupreisNetto: 199,
+  proMaxMitarbeiter: 200,
+  proMaxMitarbeiterProStandort: 100,
+  proPlanerInklusive: 3,
+  proStandorteInklusive: 2,
+  zusatzPlanerNetto: 25,
+  standortStaffel: [],
+  jahresvorauszahlungProzent: 10,
 });
-/** Platzhalter-Default für Business/Pro-Neupreis (siehe TODO_BETREIBERAUFTRAG_2026_12_19). */
+/** Verbindlicher Business/Pro-Monatspreis netto aus Preisversion 2026-12-19. */
 export const PRO_NEUPREIS_AUS_AUFTRAG = TODO_BETREIBERAUFTRAG_2026_12_19.proNeupreisNetto;
 
 /** Reihenfolge der Grundtarife (aufsteigend); `pro` ist Business. */
@@ -119,8 +119,8 @@ export const PREISVERSIONEN = tief({
      der zwischenzeitlich diskutierte 10-%-Pilotrabatt gilt nicht), keine Kombination (der höhere gilt), Rabattumfang
      (Grundtarif, Planer, Standorte, Branchenpakete; nicht Intelligence, Zusatzcredits, Einrichtung, Migration), Zusatzpaket
      mit 4 € API-Budget (bestätigt) und die Tarifzuordnung T6 (ab Business) sowie R7/R8 (in allen Tarifen). */
-  [AKTUELLE_PREISVERSION]: {
-    id: AKTUELLE_PREISVERSION, gueltigAb: "2026-12-11", quelle: "Betreiberbeschluss 11.12.2026, Teil L Nr. 51–60",
+  [PREISVERSION_1211]: {
+    id: PREISVERSION_1211, gueltigAb: "2026-12-11", quelle: "Betreiberbeschluss 11.12.2026, Teil L Nr. 51–60",
     tarife: [
       { id: "basis", name: "Basis", grund: 69, planerInklusive: 1, standorteInklusive: 1, paketeInklusive: 0 },
       { id: "pro", name: "Business", grund: 159, planerInklusive: 3, standorteInklusive: 2, paketeInklusive: 0 },
@@ -151,14 +151,14 @@ export const PREISVERSIONEN = tief({
     /* Tarifentscheidung (keine Aktivierung noch ungeprüfter Funktionen): Mindesttarif je Funktion. */
     funktionen: { T6: "pro", R7: "basis", R8: "basis" },
   },
-  /* Opt-in Preisversion 2026-12-19 (W62): historische Version 2026-12-11 bleibt bytegenau unverändert.
-     Verbindlich bestätigt: Basis 79 € (1 Standort, 100 aktive MA, 2 Planer, 1 kostenloser Betriebsleiter),
-     Enterprise 379 € (4 Standorte, 500 aktive MA, 6 Planer, 1 kostenloser Betriebsleiter, 2 frei wählbare Inklusivpakete).
-     Nicht lokal abgelesene Werte (Business/Pro-Neupreis, Pro-MA-Grenze, Zuschläge, Jahresrabatt-%): TODO_BETREIBERAUFTRAG_2026_12_19. */
+  /* Verbindliche Preisversion 2026-12-19 (V3 § 11): historische Versionen 2026-11-24, 2026-12-03 und 2026-12-11
+     bleiben bytegenau unverändert (keine Rückwirkung auf bestehende Verträge und Rechnungen).
+     Innerhalb der Standardtarife gibt es keine zusätzlichen Standortpauschalen; individuelles Angebot ab
+     501 aktiven Beschäftigten, 5 Standorten oder 16 gezählten Planern (erster Betriebsleiter zusätzlich inklusive). */
   [PREISVERSION_1219]: {
     id: PREISVERSION_1219,
     gueltigAb: "2026-12-19",
-    quelle: "Betreiberauftrag 2026-12-19 (Teilwerte bestätigt; offene Werte in TODO_BETREIBERAUFTRAG_2026_12_19)",
+    quelle: "Betreiberauftrag 2026-12-19 (V3 § 11 — verbindliches Tarifmodell)",
     tarife: [
       {
         id: "basis", name: "Basis", grund: 79,
@@ -166,12 +166,9 @@ export const PREISVERSIONEN = tief({
         maxMitarbeiter: 100, kostenloseBetriebsleiter: 1,
       },
       {
-        id: "pro", name: "Business", grund: TODO_BETREIBERAUFTRAG_2026_12_19.proNeupreisNetto,
-        planerInklusive: TODO_BETREIBERAUFTRAG_2026_12_19.proPlanerInklusive,
-        standorteInklusive: TODO_BETREIBERAUFTRAG_2026_12_19.proStandorteInklusive,
-        paketeInklusive: 0,
-        maxMitarbeiter: TODO_BETREIBERAUFTRAG_2026_12_19.proMaxMitarbeiter,
-        kostenloseBetriebsleiter: 1,
+        id: "pro", name: "Business", grund: 199,
+        planerInklusive: 3, standorteInklusive: 2, paketeInklusive: 0,
+        maxMitarbeiter: 200, maxMitarbeiterProStandort: 100, kostenloseBetriebsleiter: 1,
       },
       {
         id: "enterprise", name: "Enterprise", grund: 379,
@@ -181,9 +178,9 @@ export const PREISVERSIONEN = tief({
     ],
     pakete: { sicherheit: 79, pflege: 39, klinik: 129, industrie: 59 },
     paketEnthaelt: { klinik: ["pflege"] },
-    zusatzPlaner: TODO_BETREIBERAUFTRAG_2026_12_19.zusatzPlanerNetto,
-    standortStaffel: TODO_BETREIBERAUFTRAG_2026_12_19.standortStaffel,
-    individuellAb: { planer: 16, zuschlagspflichtigeStandorte: 9 },
+    zusatzPlaner: 25,
+    standortStaffel: [],
+    individuellAb: { planer: 16, standorte: 5, aktiveMitarbeiter: 501 },
     intelligence: [
       { id: "intelligence", name: "Intelligence", preis: 19, credits: 1000, apiBudget: 8 },
       { id: "plus", name: "Intelligence Plus", preis: 39, credits: 2500, apiBudget: 20 },
@@ -191,7 +188,7 @@ export const PREISVERSIONEN = tief({
     ],
     creditZusatzpaket: { credits: 500, preis: 15, apiBudgetErhoehung: 4 },
     rabatte: {
-      jahresvorauszahlungProzent: TODO_BETREIBERAUFTRAG_2026_12_19.jahresvorauszahlungProzent,
+      jahresvorauszahlungProzent: 10,
       jahresMonate: 12,
       pilot: { prozent: 20, monate: 12, hoechstKunden: 10, kostenloseTage: 60, monatsgenau: true },
       kumulierbar: false,
@@ -523,21 +520,54 @@ export function inklusivPaketVon(m) {
 }
 
 /**
+ * Die gewählten Inklusivpakete eines Betriebs (`preisgestaltung.inklusivPakete` vor Top-Level `inklusivPakete`),
+ * ergänzt um ein einzelnes `inklusivPaket`. Prototyp-Schlüssel und Fehlwerte werden verworfen.
+ * @param {any} m Betrieb
+ * @returns {string[]|null}
+ */
+export function inklusivPaketeVon(m) {
+  if (!m || typeof m !== "object" || Array.isArray(m)) return null;
+  const lesen = (obj) => {
+    if (!obj || typeof obj !== "object" || Array.isArray(obj)) return null;
+    if (!Object.hasOwn(obj, "inklusivPakete") || !Array.isArray(obj.inklusivPakete)) return null;
+    const arr = [];
+    for (const id of obj.inklusivPakete) {
+      if (typeof id === "string" && id !== "" && !PROTOTYP_SCHLUESSEL.has(id) && !arr.includes(id)) arr.push(id);
+    }
+    return arr.length ? arr : null;
+  };
+  const pg = Object.hasOwn(m, "preisgestaltung") ? m.preisgestaltung : null;
+  const liste = lesen(pg) ?? lesen(m);
+  if (liste) return liste;
+  const einzeln = inklusivPaketVon(m);
+  return einzeln ? [einzeln] : null;
+}
+
+/**
  * Die Posten der Branchenpakete eines Betriebs (EINE Rechnung für Rechner, Betreiberkonsole und Abrechnung).
  * In einem anderen gebuchten Paket enthalten → 0; ohne Abrechnungsgrund → nicht berechnet, belegt keinen Inklusivplatz;
- * sonst nach Preis absteigend, die ersten `inklusive` (Vorgabe: das teuerste, auf Wunsch ein anderes gebuchtes) frei.
+ * sonst nach Preis absteigend, die ersten `inklusive` (Vorgabe: die teuersten, auf Wunsch andere gebuchte) frei.
  * @param {any} v Preisversion @param {string[]} gebucht eindeutige Paketkennungen der Version
- * @param {{ inklusive?: number, inklPakete?: number, berechenbar?: (id: string) => boolean, inklusivPaket?: string|null }} [o]
+ * @param {{ inklusive?: number, inklPakete?: number, berechenbar?: (id: string) => boolean, inklusivPaket?: string|null, inklusivPakete?: string[]|null }} [o]
  */
-export function paketPosten(v, gebucht, { inklusive = 0, inklPakete, berechenbar = () => true, inklusivPaket = null } = {}) {
+export function paketPosten(v, gebucht, { inklusive = 0, inklPakete, berechenbar = () => true, inklusivPaket = null, inklusivPakete = null } = {}) {
   /** @type {any[]} */
   const posten = [];
   const anzahlInklusive = Math.max(0, Number(inklPakete ?? inklusive) || 0);
   /* W14 L-1: enthalten nur in einem Paket, das selbst berechnet wird. */
   const enthaltenIn = (id) => (berechenbar(id) ? gebucht.find((g) => g !== id && berechenbar(g) && (v.paketEnthaelt[g] || []).includes(id)) || null : null);
   const zaehlend = gebucht.filter((id) => !enthaltenIn(id) && berechenbar(id)).sort((a, b) => v.pakete[b] - v.pakete[a] || a.localeCompare(b));
-  const wunsch = inklusivPaket && zaehlend.includes(inklusivPaket) ? inklusivPaket : null;
-  const reihe = wunsch ? [wunsch, ...zaehlend.filter((x) => x !== wunsch)] : zaehlend;
+  /** @type {string[]} */
+  const wunschListe = [];
+  if (Array.isArray(inklusivPakete)) {
+    for (const id of inklusivPakete) {
+      if (typeof id === "string" && zaehlend.includes(id) && !wunschListe.includes(id)) wunschListe.push(id);
+    }
+  }
+  if (inklusivPaket && zaehlend.includes(inklusivPaket) && !wunschListe.includes(inklusivPaket)) {
+    wunschListe.unshift(inklusivPaket);
+  }
+  const reihe = wunschListe.length ? [...wunschListe, ...zaehlend.filter((x) => !wunschListe.includes(x))] : zaehlend;
   const frei = new Set(reihe.slice(0, anzahlInklusive));
   for (const id of zaehlend) posten.push({ art: "paket", id, preis: v.pakete[id], status: frei.has(id) ? "inklusive" : "berechnet", betrag: frei.has(id) ? 0 : v.pakete[id] });
   for (const id of gebucht.filter((x) => enthaltenIn(x))) posten.push({ art: "paket", id, preis: v.pakete[id], status: `in ${enthaltenIn(id) === "klinik" ? "Klinik" : enthaltenIn(id)} enthalten`, betrag: 0 });
@@ -547,14 +577,14 @@ export function paketPosten(v, gebucht, { inklusive = 0, inklPakete, berechenbar
 
 /**
  * Generische Inklusivplatz-Auswahl für `inklPakete` (0 / 1 / 2): delegiert vollständig an `paketPosten`
- * (keine zweite Arithmetik). Wählt stets die `N` teuersten berechenbaren Pakete ohne Doppelberechnung
+ * (keine zweite Arithmetik). Wählt ohne Kundenwahl die `N` teuersten berechenbaren Pakete ohne Doppelberechnung
  * (`klinik` enthält `pflege`); Pakete ohne Abrechnungsgrund verdrängen keinen Inklusivplatz.
  * @param {any} v Preisversion @param {string[]} gebucht eindeutige Paketkennungen der Version
- * @param {{ inklPakete?: number, berechenbar?: (id: string) => boolean, inklusivPaket?: string|null }} [o]
+ * @param {{ inklPakete?: number, berechenbar?: (id: string) => boolean, inklusivPaket?: string|null, inklusivPakete?: string[]|null }} [o]
  */
-export function inklusivPaketeAuswaehlen(v, gebucht, { inklPakete = 0, berechenbar = () => true, inklusivPaket = null } = {}) {
+export function inklusivPaketeAuswaehlen(v, gebucht, { inklPakete = 0, berechenbar = () => true, inklusivPaket = null, inklusivPakete = null } = {}) {
   const eindeutig = [...new Set(gebucht || [])];
-  const posten = paketPosten(v, eindeutig, { inklusive: Math.max(0, Number(inklPakete) || 0), berechenbar, inklusivPaket });
+  const posten = paketPosten(v, eindeutig, { inklusive: Math.max(0, Number(inklPakete) || 0), berechenbar, inklusivPaket, inklusivPakete });
   return {
     inklusive: posten.filter((p) => p.status === "inklusive").map((p) => p.id),
     berechnet: posten.filter((p) => p.status === "berechnet").map((p) => p.id),
@@ -630,7 +660,7 @@ function rabattKandidaten(v, e) {
  * (src/lib/fachlogik.js preis) und Website-Ableitung rufen diese Funktion; es gibt keine zweite Arithmetik.
  *
  * @param {string} versionId Preisversion (des Vertrags; für ein Angebot die aktuelle)
- * @param {{ tarif: string, planer: number, standortPersonen: number[], pakete?: string[], inklusivPaket?: string,
+ * @param {{ tarif: string, planer: number, betriebsleiter?: number, standortPersonen: number[], aktiveMitarbeiter?: number|null, pakete?: string[], inklusivPaket?: string, inklusivPakete?: string[],
  *   intelligence?: string|null, creditPakete?: number, zahlweise?: "monat"|"jahr", pilotrabatt?: { seit: string, nummer: number }|null,
  *   individuellerRabattProzent?: number, stichtag?: string, berechenbar?: (paketId: string) => boolean, testbetrieb?: boolean }} e
  *   berechenbar: ob für ein gebuchtes Paket ein Abrechnungsgrund vorliegt (Zustand 5, ausdrückliche Zustimmung, kein
@@ -655,14 +685,23 @@ export function preisRechnen(versionId, e) {
   /** @type {any[]} */
   const posten = [{ art: "grund", id: t.id, text: `Grundtarif ${t.name}`, betrag: t.grund }];
   const planer = Math.max(0, Math.round(Number(e.planer) || 0));
-  const zusatz = Math.max(0, planer - t.planerInklusive);
+  const betriebsleiter = Math.max(0, Math.round(Number(e.betriebsleiter) || 0));
+  const kostenloseBL = t.kostenloseBetriebsleiter || 0;
+  const gezaehltePlaner = planer + Math.max(0, betriebsleiter - kostenloseBL);
+  const zusatz = Math.max(0, gezaehltePlaner - t.planerInklusive);
   if (zusatz) posten.push({ art: "planer", text: "Zusätzliche Planer", menge: zusatz, einzel: v.zusatzPlaner, betrag: zusatz * v.zusatzPlaner });
 
   const sortiert = [...(e.standortPersonen || [])].map((n) => Math.max(0, Math.round(Number(n) || 0))).sort((a, b) => b - a);
-  const zusatzStandorte = sortiert.slice(t.standorteInklusive);
+  const hatStandortStaffel = Array.isArray(v.standortStaffel) && v.standortStaffel.length > 0;
+  const zusatzStandorte = hatStandortStaffel ? sortiert.slice(t.standorteInklusive) : [];
   for (const n of zusatzStandorte) posten.push({ art: "standort", text: `Zusätzlicher Standort (${n} Personen)`, personen: n, betrag: standortZuschlagFuer(v, n) });
 
-  posten.push(...paketPosten(v, gebucht, { inklusive: t.paketeInklusive, berechenbar, inklusivPaket: e.inklusivPaket }));
+  posten.push(...paketPosten(v, gebucht, {
+    inklusive: t.paketeInklusive,
+    berechenbar,
+    inklusivPaket: e.inklusivPaket,
+    inklusivPakete: e.inklusivPakete,
+  }));
 
   if (intel) posten.push({ art: "intelligence", id: intel.id, text: intel.name, credits: intel.credits, betrag: intel.preis });
   if (creditPakete) posten.push({ art: "creditZusatzpaket", text: "Zusatzcredits", menge: creditPakete, einzel: v.creditZusatzpaket.preis,
@@ -676,7 +715,14 @@ export function preisRechnen(versionId, e) {
   const rabatt = kandidaten.length ? { ...kandidaten[0], basis, betrag: runde(basis * kandidaten[0].prozent / 100) } : null;
 
   const zuschlagspflichtig = posten.filter((p) => p.art === "standort" && p.betrag > 0).length;
-  const individuellesAngebot = planer >= v.individuellAb.planer || zuschlagspflichtig >= v.individuellAb.zuschlagspflichtigeStandorte;
+  const gesamtMA = e.aktiveMitarbeiter !== undefined && e.aktiveMitarbeiter !== null
+    ? Math.max(0, Math.round(Number(e.aktiveMitarbeiter) || 0))
+    : sortiert.reduce((a, n) => a + n, 0);
+  const ueberStandorte = v.individuellAb.standorte !== undefined
+    ? sortiert.length >= v.individuellAb.standorte
+    : zuschlagspflichtig >= v.individuellAb.zuschlagspflichtigeStandorte;
+  const ueberMA = v.individuellAb.aktiveMitarbeiter !== undefined && gesamtMA >= v.individuellAb.aktiveMitarbeiter;
+  const individuellesAngebot = gezaehltePlaner >= v.individuellAb.planer || ueberStandorte || ueberMA;
   const gesamt = e.testbetrieb ? 0 : runde(zwischensumme - (rabatt ? rabatt.betrag : 0));
   /* Nicht rabattfähige Posten (Intelligence, Zusatzcredits): bleiben auch neben einem Sonderpreis bestehen (Beschluss Nr. 56/60). */
   const festbetrag = runde(posten.filter((p) => !rabattfaehig(v, p.art)).reduce((a, p) => a + p.betrag, 0));
@@ -843,6 +889,59 @@ const zahlNichtNegativGanz = (wert) => {
  *   hinweis: string|null,
  * }}
  */
+/**
+ * Ermittelt den kleinsten passenden Tarif einer Preisversion anhand von Planern (zzgl. gezählter Betriebsleiter),
+ * Standorten und aktiven Beschäftigten (inkl. standortbezogener Grenze `maxMitarbeiterProStandort` ab 2 Standorten).
+ * @param {string} [versionId]
+ * @param {{ planer?: number, betriebsleiter?: number, standorte?: number, standortPersonen?: number[], aktiveMitarbeiter?: number }} [eingabe]
+ */
+export function passenderTarif(versionId = AKTUELLE_PREISVERSION, eingabe = {}) {
+  const v = preisversion(versionId);
+  const standortListe = Array.isArray(eingabe.standortPersonen)
+    ? eingabe.standortPersonen.map((n) => Math.max(0, Math.round(Number(n) || 0)))
+    : null;
+  const anzahlStandorte = standortListe
+    ? standortListe.length
+    : Math.max(0, Math.round(Number(eingabe.standorte ?? 1) || 0));
+  const gesamtMA = eingabe.aktiveMitarbeiter !== undefined && eingabe.aktiveMitarbeiter !== null
+    ? Math.max(0, Math.round(Number(eingabe.aktiveMitarbeiter) || 0))
+    : (standortListe ? standortListe.reduce((a, n) => a + n, 0) : 0);
+  const maxEinzelStandort = standortListe && standortListe.length
+    ? Math.max(...standortListe)
+    : (anzahlStandorte > 0 ? Math.ceil(gesamtMA / anzahlStandorte) : 0);
+  const planer = Math.max(0, Math.round(Number(eingabe.planer) || 0));
+  const betriebsleiter = Math.max(0, Math.round(Number(eingabe.betriebsleiter) || 0));
+
+  const zaehlPlanerFuer = (t) => planer + Math.max(0, betriebsleiter - (t && t.kostenloseBetriebsleiter ? t.kostenloseBetriebsleiter : 0));
+  const hatTarifGrenzen = v.tarife.some((t) => typeof t.maxMitarbeiter === "number");
+
+  if (!hatTarifGrenzen) {
+    const t = v.tarife.find((x) => planer <= x.planerInklusive) || v.tarife[v.tarife.length - 1];
+    const zuschlagspflichtig = standortListe ? Math.max(0, standortListe.length - t.standorteInklusive) : 0;
+    const ind = planer >= v.individuellAb.planer || zuschlagspflichtig >= v.individuellAb.zuschlagspflichtigeStandorte;
+    return { tarif: ind ? "individuell" : t.id, individuellesAngebot: ind, gezaehltePlaner: planer, anzahlStandorte, aktiveMitarbeiter: gesamtMA };
+  }
+
+  const refPlaner = zaehlPlanerFuer(v.tarife[v.tarife.length - 1]);
+  const ueberPlaner = v.individuellAb.planer !== undefined && refPlaner >= v.individuellAb.planer;
+  const ueberStandorte = v.individuellAb.standorte !== undefined && anzahlStandorte >= v.individuellAb.standorte;
+  const ueberMA = v.individuellAb.aktiveMitarbeiter !== undefined && gesamtMA >= v.individuellAb.aktiveMitarbeiter;
+  if (ueberPlaner || ueberStandorte || ueberMA) {
+    return { tarif: "individuell", individuellesAngebot: true, gezaehltePlaner: refPlaner, anzahlStandorte, aktiveMitarbeiter: gesamtMA };
+  }
+
+  for (const t of v.tarife) {
+    const maOk = t.maxMitarbeiter === null || t.maxMitarbeiter === undefined || gesamtMA <= t.maxMitarbeiter;
+    const standorteOk = anzahlStandorte <= t.standorteInklusive;
+    const jeStandortOk = !(anzahlStandorte >= 2 && typeof t.maxMitarbeiterProStandort === "number")
+      || maxEinzelStandort <= t.maxMitarbeiterProStandort;
+    if (maOk && standorteOk && jeStandortOk) {
+      return { tarif: t.id, individuellesAngebot: false, gezaehltePlaner: zaehlPlanerFuer(t), anzahlStandorte, aktiveMitarbeiter: gesamtMA };
+    }
+  }
+  return { tarif: "individuell", individuellesAngebot: true, gezaehltePlaner: refPlaner, anzahlStandorte, aktiveMitarbeiter: gesamtMA };
+}
+
 export function tarifWechselVorschau(mandant, kennzahlen, options = {}) {
   if (!mandant || typeof mandant !== "object") throw new Error("Mandant fehlt.");
   const wirksamAb = folgemonatErster(options && options.stichtag);
@@ -853,8 +952,16 @@ export function tarifWechselVorschau(mandant, kennzahlen, options = {}) {
   const aktuell = tarifVon(v, mandant.tarif);
   if (!aktuell) throw new Error(`Unbekannter Tarif in Version ${v.id}: ${String(mandant.tarif)}`);
 
-  const aktiveMitarbeiter = zahlNichtNegativGanz(kennzahlen && kennzahlen.aktiveMitarbeiter);
-  const standorte = zahlNichtNegativGanz(kennzahlen && kennzahlen.standorte);
+  const standortListe = Array.isArray(kennzahlen && kennzahlen.standortPersonen)
+    ? kennzahlen.standortPersonen.map((n) => zahlNichtNegativGanz(n))
+    : null;
+  const aktiveMitarbeiter = standortListe && (kennzahlen.aktiveMitarbeiter === undefined || kennzahlen.aktiveMitarbeiter === null)
+    ? standortListe.reduce((a, n) => a + n, 0)
+    : zahlNichtNegativGanz(kennzahlen && kennzahlen.aktiveMitarbeiter);
+  const standorte = standortListe && (kennzahlen.standorte === undefined || kennzahlen.standorte === null)
+    ? standortListe.length
+    : zahlNichtNegativGanz(kennzahlen && kennzahlen.standorte);
+  const maxEinzelStandort = standortListe && standortListe.length ? Math.max(...standortListe) : null;
   const proTarif = tarifVon(v, "pro");
   const enterprise = tarifVon(v, "enterprise");
   const proMaxMA = options && options.proMaxMitarbeiter !== undefined
@@ -884,7 +991,9 @@ export function tarifWechselVorschau(mandant, kennzahlen, options = {}) {
     const maxMA = maxMAVon(t);
     const maOk = maxMA === null || maxMA === undefined || aktiveMitarbeiter <= maxMA;
     const standorteOk = standorte <= t.standorteInklusive;
-    return maOk && standorteOk;
+    const jeStandortOk = !(standorte >= 2 && typeof t.maxMitarbeiterProStandort === "number" && maxEinzelStandort !== null)
+      || maxEinzelStandort <= t.maxMitarbeiterProStandort;
+    return maOk && standorteOk && jeStandortOk;
   };
   const passtSicher = (t) => (t.id === "pro" && (proMaxMA === null || proMaxMA === undefined) ? false : passtIn(t));
 
@@ -921,7 +1030,9 @@ export function tarifWechselVorschau(mandant, kennzahlen, options = {}) {
     const maxMA = maxMAVon(aktuell);
     const maUeber = maxMA !== null && maxMA !== undefined && aktiveMitarbeiter > maxMA;
     const standorteUeber = standorte > aktuell.standorteInklusive;
-    const grund = standorteUeber && !maUeber ? "standort_grenze" : "ma_grenze";
+    const jeStandortUeber = standorte >= 2 && typeof aktuell.maxMitarbeiterProStandort === "number"
+      && maxEinzelStandort !== null && maxEinzelStandort > aktuell.maxMitarbeiterProStandort;
+    const grund = standorteUeber && !maUeber && !jeStandortUeber ? "standort_grenze" : "ma_grenze";
     const ziel = TARIF_RANG
       .slice(aktuellerRang + 1)
       .map((id) => tarifVon(v, id))
@@ -929,7 +1040,9 @@ export function tarifWechselVorschau(mandant, kennzahlen, options = {}) {
     const diff = runde(ziel.grund - aktuell.grund);
     const ursache = grund === "standort_grenze"
       ? `${standorte} Standorte überschreiten die Grenze von ${aktuell.standorteInklusive}`
-      : `${aktiveMitarbeiter} aktive Mitarbeitende überschreiten die Grenze von ${maxMA}`;
+      : jeStandortUeber && !maUeber
+        ? `${maxEinzelStandort} aktive Mitarbeitende an einem Standort überschreiten die Grenze von ${aktuell.maxMitarbeiterProStandort} je Standort`
+        : `${aktiveMitarbeiter} aktive Mitarbeitende überschreiten die Grenze von ${maxMA}`;
     return {
       ...basisAntwort,
       zielTarif: ziel.id,
@@ -1027,14 +1140,14 @@ export function rueckgangUnterGrenze(mandant, kennzahlen, stichtag, options = {}
 
 /**
  * Berechnet die Jahresvorauszahlung (12 Monate netto) mit explizit konfigurierbarem Rabattsatz.
- * Default ist TODO_BETREIBERAUFTRAG_2026_12_19.jahresvorauszahlungProzent (0 % — kein erfundener Rabatt-%!).
+ * Default ist der verbindliche Satz der Preisversion 2026-12-19 (10 %).
  *
  * @param {number} monatsNetto Monatlicher Nettobetrag (>= 0)
  * @param {number} [rabattProzent] Rabattsatz in Prozent (0..100)
  */
 export function jahresVorauszahlungBerechnen(
   monatsNetto,
-  rabattProzent = TODO_BETREIBERAUFTRAG_2026_12_19.jahresvorauszahlungProzent,
+  rabattProzent = PREISVERSIONEN[PREISVERSION_1219].rabatte.jahresvorauszahlungProzent,
 ) {
   const monats = Number(monatsNetto);
   if (!Number.isFinite(monats) || monats < 0) {

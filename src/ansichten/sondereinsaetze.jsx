@@ -48,7 +48,7 @@ export function Sondereinsaetze({ sitz, akt }) {
   const vor = vorlageFormular(neu && neu !== true ? neu : null, heute());
 
   return (
-    <div>
+    <div className="plan-kompakt se-kompakt">
       <H1 rubrik="Planung"
         sub="Einsätze außerhalb des Regelplans: Veranstaltungen, zusätzlicher Objektschutz, Begleitungen. Mit eigener Kostenstelle, weil sie gesondert berechnet werden."
         right={darfAendern && <Btn kind="primary" className="mit-plus" onClick={() => setNeu(true)}>

@@ -176,7 +176,7 @@ export function KiGrundlagenAnsicht({ z, m = null, steuern = false, sperreAufheb
   const sperreBedienen = bedienen && sperreAufheben && z.systemSperreAktiv;
   const kopf = z.unlesbar ? "nicht lesbar" : pausiert ? "pausiert" : z.betriebAn && z.frage ? "eingerichtet" : "nicht eingerichtet";
   return (
-    <Card role="region" aria-label={T.titel} data-testid="ki-grundlagen">
+    <Card role="region" aria-label={T.titel} aria-busy={beschaeftigt ? "true" : undefined} data-testid="ki-grundlagen">
       <CardHead right={<Pill tone={kopf === "eingerichtet" ? "ok" : "warn"}>{kopf}</Pill>}>{T.titel}</CardHead>
       <p>{T.einleitung}</p>
       {z.unlesbar && <p role="alert">{T.unlesbar}</p>}
@@ -252,7 +252,7 @@ export function KiGrundlagenAnsicht({ z, m = null, steuern = false, sperreAufheb
       </section>
 
       {!steuern && <p>{demo ? T.demoLesen : T.nurLesen}</p>}
-      <div role="status">{beschaeftigt ? T.speichern : status && status.ok ? status.text : ""}</div>
+      <div role="status" aria-live="polite">{beschaeftigt ? T.speichern : status && status.ok ? status.text : ""}</div>
       {status && !status.ok && <Feldfehler text={status.text} />}
     </Card>
   );

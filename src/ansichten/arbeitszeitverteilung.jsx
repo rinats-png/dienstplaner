@@ -70,7 +70,7 @@ export function ArbeitszeitverteilungKarte({ m, p, akt, jahr = Number(heute().sl
   };
 
   return (
-    <div data-azv="">
+    <div data-azv="" className="azv-kompakt">
       <Lab style={{ marginBottom: 8 }}>Arbeitszeitverteilung</Lab>
       {ohneFolge && !jetzt && (
         <Hinweisband ton="warn" titel="Arbeitszeitverteilung nicht hinterlegt" style={{ marginBottom: 10 }}>

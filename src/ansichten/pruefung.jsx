@@ -93,13 +93,13 @@ export function Pruefung({ sitz, ym, setYm, oeffneTag, akt }) {
 
   /* W14 L-3: ohne gültige eigene Einheit keine betriebsweiten Befunde (wie die Startseite, W14 L-1). */
   if (ohneBereich) return (
-    <div>
+    <div className="plan-kompakt pr-kompakt">
       <H1 sub="Geprüft wird der Plan deines Bereichs.">Prüfung · {MON[mo - 1]} {y}</H1>
       <KeinBereich was="Die Prüfung" />
     </div>);
 
   return (
-    <div>
+    <div className="plan-kompakt pr-kompakt">
       {/* Die Prüfung zeigte einen Monat, ließ ihn aber nicht wechseln — wer
           den nächsten sehen wollte, musste über den Monatsplan gehen. */}
       <H1 sub={`Geprüft werden Mindestbesetzung, Qualifikationen, Ruhezeit (${ruhezeitWirksam((m.einstellungen || {}).ruhezeit)} h), Dienst- und Nachtfolgen, Dienst trotz Abwesenheit, überlappende Abwesenheiten, gleichzeitige Urlaube und die Schutzvorschriften für Jugendliche, Schwangere und schwerbehinderte Menschen.`}

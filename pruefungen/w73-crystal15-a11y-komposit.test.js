@@ -23,6 +23,8 @@ import {
   pruefeFokusKontrast,
   pruefeReflowTextabstand,
   pruefeKomponentenA11yAudit,
+  pruefeWebsiteKontrast,
+  pruefeRestCssReflow,
   berichtAlsMarkdown,
 } from "../werkzeug/crystal15-kontrast-komposit.mjs";
 import { V4_FARBEN, V4_CRYSTAL } from "../src/v4/tokens.js";
@@ -119,7 +121,8 @@ describe("W73 Composited Contrast — Crystal 1.5 Matrix & Berichtsausgabe", () 
     const reflow = pruefeReflowTextabstand();
     expect(reflow.dateien).toBe(7);
     expect(reflow.gepruefteRegeln).toBeGreaterThan(500);
-    expect(reflow.befunde.some((b) => b.datei === "src/crystal15/PlanGlas.jsx" && b.wert === "36px")).toBe(true);
+    /* R4 (fd2f4bf50) hat die feste 36px-Höhe in PlanGlas.jsx behoben — Regressionsprüfung auf Abwesenheit. */
+    expect(reflow.befunde.some((b) => b.datei === "src/crystal15/PlanGlas.jsx" && b.wert === "36px")).toBe(false);
 
     const audit = pruefeKomponentenA11yAudit();
     expect(audit.glasSchicht.canvasAriaHidden).toBe(true);
@@ -133,5 +136,18 @@ describe("W73 Composited Contrast — Crystal 1.5 Matrix & Berichtsausgabe", () 
     expect(audit.planGlas.filterGruppeBenannt).toBe(true);
     expect(audit.planGlas.touchZielMindest44).toBe(true);
     expect(audit.hinweise.length).toBeLessThanOrEqual(2);
+  });
+
+  it("Website-Composited-Contrast & Rest-CSS-Reflow-Scan laufen vollständig und dokumentieren Schwachpunkte", () => {
+    const web = pruefeWebsiteKontrast();
+    expect(web.gesamt).toBeGreaterThan(1000);
+    /* Bekannter Stand (Basis 42fb1f31c): 16 eindeutige Paare (46 Kombinationen) unter AA. */
+    expect(web.eindeutigeSchwachpunkte).toBeLessThanOrEqual(16);
+    expect(web.verfehlt).toBeLessThanOrEqual(46);
+
+    const rest = pruefeRestCssReflow();
+    expect(rest.dateien).toBeGreaterThanOrEqual(50);
+    expect(rest.counts.overflowHiddenHeight).toBe(0);
+    expect(rest.befunde.length).toBeLessThanOrEqual(5);
   });
 });

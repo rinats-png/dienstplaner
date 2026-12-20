@@ -45,7 +45,7 @@ describe("Zahlen der Anwendung kommen aus der Preisquelle", () => {
   it("Zusatzplaner, Standortstaffel, Grenze individuelles Angebot", () => {
     expect(ZUSATZ_PLANER).toBe(V.zusatzPlaner);
     expect(STANDORT_BAENDER.map((b) => [b.bis === Infinity ? null : b.bis, b.zuschlag])).toEqual(V.standortStaffel.map((b) => [b.bis, b.zuschlag]));
-    expect([KONTAKT_AB_PLANER, KONTAKT_AB_ZUSCHLAGSSTANDORTE]).toEqual([16, 9]);
+    expect([KONTAKT_AB_PLANER, KONTAKT_AB_ZUSCHLAGSSTANDORTE]).toEqual([16, null]);
   });
   it("Angebotspreis der Pakete (PAKETE_ROH.aufpreis) aus der aktuellen Version", () => {
     for (const p of PAKETE_ROH.filter((x) => !x.pflicht)) expect(p.aufpreis, p.id).toBe(V.pakete[p.id]);
@@ -56,7 +56,8 @@ describe("Zahlen der Anwendung kommen aus der Preisquelle", () => {
     expect(basis.join(" | ")).toMatch(/Auftragsverarbeitungsvertrag/);
     expect(stufeVon("pro").leistungen).not.toContain("Arbeitszeitprüfung");
     const ent = stufeVon("enterprise").leistungen.join(" | ");
-    expect(ent).not.toMatch(/Zwei Branchenpakete|Auftragsverarbeitung/);
+    expect(ent).toMatch(/Zwei Branchenpakete nach Wahl/);
+    expect(ent).not.toMatch(/Auftragsverarbeitung/);
     expect(branchenpaketeZeile(BRANCHENMODULE, FREI)).toBe("Ein Branchenpaket nach Wahl inklusive");
     expect(branchenpaketeZeile()).toBe("Ein Branchenpaket nach Wahl inklusive");
     expect(branchenpaketeZeile(BRANCHENMODULE, {})).toBe("Ein Branchenpaket nach Wahl inklusive – sobald buchbar");
@@ -90,13 +91,13 @@ describe("Paketkosten aus der Preisquelle", () => {
     expect(paketkosten(["klinik"], 0, BRANCHENMODULE, FREI, true).summe).toBe(0);
     expect(paketkosten(["klinik"], 0).summe).toBe(V.pakete.klinik);
   });
-  it("Rechner: individuelles Angebot ab 16 Planern bzw. 9 zuschlagspflichtigen Zusatzstandorten, Summe trotzdem korrekt", () => {
+  it("Rechner: individuelles Angebot ab 16 Planern, 5 Standorten bzw. 501 aktiven MA (2026-12-19)", () => {
     const e = stufeVon("enterprise");
     expect(preisFuer(e, 15, [10]).kontaktEmpfohlen).toBe(false);
-    expect(preisFuer(e, 16, [10])).toMatchObject({ kontaktEmpfohlen: true, gesamt: 299 + 8 * 25 });
-    expect(preisFuer(e, 8, [100, 100, 100, 100, ...Array(9).fill(20)]).kontaktEmpfohlen).toBe(true);
-    expect(preisFuer(e, 8, [100, 100, 100, 100, ...Array(8).fill(20)]).kontaktEmpfohlen).toBe(false);
-    expect(preisFuer(e, 8, [100, 100, 100, 100, ...Array(12).fill(5)]).kontaktEmpfohlen).toBe(false);   // zuschlagsfrei zählt nicht
+    expect(preisFuer(e, 16, [10])).toMatchObject({ kontaktEmpfohlen: true, gesamt: 379 + 10 * 25 });
+    expect(preisFuer(e, 6, [100, 100, 100, 100, 10]).kontaktEmpfohlen).toBe(true);
+    expect(preisFuer(e, 6, [100, 100, 100, 100]).kontaktEmpfohlen).toBe(false);
+    expect(preisFuer(e, 6, [125, 125, 125, 126]).kontaktEmpfohlen).toBe(true);
   });
 });
 
@@ -111,8 +112,8 @@ describe("Monatspreis eines Betriebs (fachlogik.preis): Version des Vertrags im 
     const w = betrieb({ tarif: "enterprise", preisversion: AKTUELLE_PREISVERSION, preisversionZustimmungen: [Z("2026-12-03")] });
     expect(preis(db(w), w, "2026-12")).toMatchObject({ grund: 279, preisversion: ALTE_PREISVERSION });
     expect(preis(db(w), w, "2026-12").t.paketeFrei).toBe(2);
-    expect(preis(db(w), w, "2027-01")).toMatchObject({ grund: 299, preisversion: AKTUELLE_PREISVERSION });
-    expect(preis(db(w), w, "2027-01").t.paketeFrei).toBe(1);
+    expect(preis(db(w), w, "2027-01")).toMatchObject({ grund: 379, preisversion: AKTUELLE_PREISVERSION });
+    expect(preis(db(w), w, "2027-01").t.paketeFrei).toBe(2);
   });
   it("Paketpreis und Abrechnungsgrund folgen der Version des Monats", () => {
     const m = betrieb({ pakete: ["pflege"] });

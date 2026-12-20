@@ -37,7 +37,7 @@ export function Selbstplanung({ sitz, akt, gehZu }) {
   const lage = r ? selbstplanLage(m, r) : [];
 
   return (
-    <div>
+    <div className="plan-kompakt sp-kompakt">
       <H1 rubrik="Planung"
         sub="Die Belegschaft macht den Erstentwurf, du schließt die Lücken. Wer sich einträgt, bekommt den Dienst — geprüft wird beim Eintragen, nicht hinterher."
         right={darfFuehren && !laufend && <Btn kind="primary" onClick={() => setNeu(true)}>

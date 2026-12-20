@@ -1,7 +1,7 @@
 {
   "_hinweis": "Erzeugt mit node werkzeug/website-preise.mjs aus server/lib/preise.mjs (websitePreise, FREIGABE_STAND, Paketzustand, Leistungszeilen) und dem Paketumfang der Registry. Nicht von Hand ändern.",
-  "version": "2026-12-11",
-  "gueltigAb": "2026-12-11",
+  "version": "2026-12-19",
+  "gueltigAb": "2026-12-19",
   "tarife": {
     "stufe": "technisch verfügbar",
     "alsPreis": false,
@@ -10,26 +10,33 @@
       {
         "id": "basis",
         "name": "Basis",
-        "grund": 69,
-        "planerInklusive": 1,
+        "grund": 79,
+        "planerInklusive": 2,
         "standorteInklusive": 1,
-        "paketeInklusive": 0
+        "paketeInklusive": 0,
+        "maxMitarbeiter": 100,
+        "kostenloseBetriebsleiter": 1
       },
       {
         "id": "pro",
         "name": "Business",
-        "grund": 159,
+        "grund": 199,
         "planerInklusive": 3,
         "standorteInklusive": 2,
-        "paketeInklusive": 0
+        "paketeInklusive": 0,
+        "maxMitarbeiter": 200,
+        "maxMitarbeiterProStandort": 100,
+        "kostenloseBetriebsleiter": 1
       },
       {
         "id": "enterprise",
         "name": "Enterprise",
-        "grund": 299,
-        "planerInklusive": 8,
+        "grund": 379,
+        "planerInklusive": 6,
         "standorteInklusive": 4,
-        "paketeInklusive": 1
+        "paketeInklusive": 2,
+        "maxMitarbeiter": 500,
+        "kostenloseBetriebsleiter": 1
       }
     ]
   },
@@ -100,7 +107,7 @@
         "inVorbereitung": false
       },
       {
-        "text": "Ein Branchenpaket nach Wahl inklusive",
+        "text": "Zwei Branchenpakete nach Wahl inklusive",
         "inVorbereitung": false
       },
       {
@@ -261,46 +268,21 @@
     "stufe": "technisch verfügbar",
     "alsPreis": false,
     "hinweis": "Technisch verfügbar, Preis noch nicht freigegeben — nicht buchbar.",
-    "liste": [
-      {
-        "bis": 14,
-        "zuschlag": 0,
-        "label": "bis 14 Personen"
-      },
-      {
-        "bis": 40,
-        "zuschlag": 29,
-        "label": "15 – 40 Personen"
-      },
-      {
-        "bis": 80,
-        "zuschlag": 49,
-        "label": "41 – 80 Personen"
-      },
-      {
-        "bis": 150,
-        "zuschlag": 79,
-        "label": "81 – 150 Personen"
-      },
-      {
-        "bis": null,
-        "zuschlag": 119,
-        "label": "über 150 Personen"
-      }
-    ]
+    "liste": []
   },
   "individuellAb": {
     "stufe": "technisch verfügbar",
     "alsPreis": false,
     "hinweis": "Technisch verfügbar, Preis noch nicht freigegeben — nicht buchbar.",
     "planer": 16,
-    "zuschlagspflichtigeStandorte": 9
+    "standorte": 5,
+    "aktiveMitarbeiter": 501
   },
   "rabatte": {
     "stufe": "technisch verfügbar",
     "alsPreis": false,
     "hinweis": "Technisch verfügbar, Preis noch nicht freigegeben — nicht buchbar.",
-    "jahresvorauszahlungProzent": 15,
+    "jahresvorauszahlungProzent": 10,
     "pilot": {
       "prozent": 20,
       "monate": 12

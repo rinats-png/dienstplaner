@@ -32,7 +32,7 @@ export function Untergrenzen({ sitz, akt, ym }) {
   const bereich = einheit && einheit.ppugvBereich ? ppugvBereich(einheit.ppugvBereich) : null;
 
   return (
-    <div>
+    <div className="plan-kompakt ug-kompakt">
       <H1 rubrik="Auswertung"
         sub="Die Pflegepersonaluntergrenzen gelten je Schicht, nicht im Monatsmittel. Geprüft wird gegen die Ist-Belegung — ohne sie steht „nicht bewertbar“, nie „eingehalten“."
         right={<Seg value={reiter} onChange={setReiter}

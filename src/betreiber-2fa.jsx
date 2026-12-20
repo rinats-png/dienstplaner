@@ -129,14 +129,14 @@ function Abschnitt({ ui, titel, feld, feldHinweis, rufen, pflichtText, erneuern 
   return (
     <ui.Card>
       <ui.CardHead>{titel}</ui.CardHead>
-      <div style={{ padding: 22, display: "grid", gap: 13, maxWidth: 560 }}>
+      <div style={{ padding: "20px var(--pad-x, 20px)", display: "grid", gap: 13, maxWidth: 560, minWidth: 0 }}>
         {!(stand && stand.aktiv) && !einrichtung && !wiederherstellung && <FaktorEinfuehrung F={F} offen={!!stand} />}
         {schrittNr && <FaktorSchrittleiste F={F} schritt={schrittNr} />}
         <ui.Field label={feld} hint={feldHinweis}>
           <ui.Inp {...AUSWEISFELD} value={ausweis} onChange={(e) => setAusweis(e.target.value)} /></ui.Field>
         <ui.Field label="Code aus der App" hint="Sechs Ziffern — oder ein Wiederherstellungscode. Jeder Code gilt einmal.">
           <ui.Inp {...CODEFELD} value={code} onChange={(e) => setCode(e.target.value)} /></ui.Field>
-        <div style={{ display: "flex", gap: 10, flexWrap: "wrap" }}>
+        <div style={{ display: "flex", gap: 10, flexWrap: "wrap" }} aria-busy={laeuft ? "true" : undefined}>
           <ui.Btn onClick={pruefen} disabled={laeuft || !ausweis}>Stand abfragen</ui.Btn>
           {stand && !stand.aktiv && !einrichtung &&
             <ui.Btn kind="primary" onClick={beginnen} disabled={laeuft || !ausweis}>Einrichten</ui.Btn>}
@@ -147,7 +147,7 @@ function Abschnitt({ ui, titel, feld, feldHinweis, rufen, pflichtText, erneuern 
           {stand && stand.aktiv &&
             <ui.Btn onClick={abschalten} disabled={laeuft || !code}>Abschalten</ui.Btn>}
         </div>
-        {meldung && <div role="status">{meldung}</div>}
+        {meldung && <div role="status" aria-live="polite">{meldung}</div>}
         {stand && <div>
           Stand: {stand.aktiv ? "eingerichtet" : stand.ausstehend ? "begonnen, nicht bestätigt" : "nicht eingerichtet"}
           {stand.aktiv && typeof stand.wiederherstellungUebrig === "number" && ` · ${stand.wiederherstellungUebrig} Wiederherstellungscodes übrig`}
@@ -203,10 +203,10 @@ export default function BetreiberZweifaktor({ ui }) {
 const FarbenKontext = createContext(/** @type {any} */ ({}));
 function ZCard({ children }) {
   const F = useContext(FarbenKontext);
-  return <div style={{ marginTop: 18, border: `1px solid ${F.line}`, borderRadius: "var(--v4-r-mittel)", background: F.bg, color: F.text }}>{children}</div>;
+  return <div style={{ marginTop: 18, border: `1px solid var(--c15-kante, ${F.lineSoft})`, borderRadius: "var(--v4-r-mittel)", background: `var(--c15-glasfuellung, ${F.bg})`, color: `var(--v4-text, ${F.text})`, minWidth: 0, boxSizing: "border-box" }}>{children}</div>;
 }
 function ZCardHead({ children }) {
-  return <div style={{ padding: "16px 22px 0", fontSize: 15, fontWeight: 600 }}>{children}</div>;
+  return <div style={{ padding: "16px var(--pad-x, 20px) 0", fontSize: 15, fontWeight: 600 }}>{children}</div>;
 }
 function ZField({ label, hint, children }) {
   const F = useContext(FarbenKontext);
@@ -217,15 +217,15 @@ function ZField({ label, hint, children }) {
 }
 function ZInp(p) {
   const F = useContext(FarbenKontext);
-  return <input {...p} style={{ padding: "11px 13px", fontSize: 15, borderRadius: "var(--v4-r-mittel)", border: `1px solid ${F.line}`,
-    background: F.bg, color: F.text, fontFamily: "inherit", boxSizing: "border-box", width: "100%" }} />;
+  return <input {...p} style={{ padding: "11px 13px", fontSize: 15, borderRadius: "var(--v4-r-mittel)", border: `1px solid var(--v4-line, ${F.line})`,
+    background: `var(--v4-flaeche, ${F.bg})`, color: `var(--v4-text, ${F.text})`, fontFamily: "inherit", boxSizing: "border-box", width: "100%" }} />;
 }
-function ZBtn({ kind, children, ...p }) {
+function ZBtn({ kind, children, type = "button", ...p }) {
   const F = useContext(FarbenKontext);
   const primaer = kind === "primary";
-  return <button {...p} style={{ padding: "9px 16px", fontSize: 14, fontWeight: 600, borderRadius: "var(--v4-r-pille)", fontFamily: "inherit",
-    cursor: p.disabled ? "default" : "pointer", border: primaer ? "none" : `1px solid ${F.line}`,
-    background: primaer ? F.accent : "transparent", color: primaer ? F.aufAkzent : F.text, opacity: p.disabled ? 0.55 : 1 }}>{children}</button>;
+  return <button type={type} {...p} style={{ padding: "9px 16px", minHeight: 44, fontSize: 14, fontWeight: 600, borderRadius: "var(--v4-r-pille)", fontFamily: "inherit",
+    cursor: p.disabled ? "default" : "pointer", border: primaer ? "none" : `1px solid var(--c15-kante, ${F.line})`,
+    background: primaer ? `var(--v4-accent, ${F.accent})` : "var(--c15-knopf, transparent)", color: primaer ? `var(--v4-auf-akzent, ${F.aufAkzent})` : `var(--v4-text, ${F.text})`, opacity: p.disabled ? 0.55 : 1 }}>{children}</button>;
 }
 const ZUI = { Card: ZCard, CardHead: ZCardHead, Field: ZField, Inp: ZInp, Btn: ZBtn };
 
@@ -242,7 +242,7 @@ export function ZugangZweifaktor({ F, verlustStart = false, betreiber = false, o
         rufen={betreiberRufen} pflichtText=" · Pflicht für diesen Zugang" art={betreiber ? "betreiber" : "zugang"} F={F}
         onEingerichtet={onEingerichtet} />
       {!betreiber && <ZCard>
-        <div style={{ padding: 22, display: "grid", gap: 13, maxWidth: 560 }}>
+        <div style={{ padding: "20px var(--pad-x, 20px)", display: "grid", gap: 13, maxWidth: 560, minWidth: 0 }}>
           <VerlustWeg ui={ZUI} start={verlustStart ? "traeger" : null} />
         </div>
       </ZCard>}
@@ -263,8 +263,8 @@ export function ZweifaktorFeld({ wert, setWert, senden, F }) {
         onKeyDown={(e) => e.key === "Enter" && !e.nativeEvent.isComposing && e.keyCode !== 229 && senden()}
         placeholder="123456"
         style={{ width: "100%", padding: "13px 15px", fontSize: 17, borderRadius: "var(--v4-r-mittel)",
-          border: `1px solid ${F.line}`, fontFamily: "inherit", letterSpacing: ".06em",
-          fontVariantNumeric: "tabular-nums", boxSizing: "border-box", background: F.bg, color: F.text }} />
+          border: `1px solid var(--v4-line, ${F.line})`, fontFamily: "inherit", letterSpacing: ".06em",
+          fontVariantNumeric: "tabular-nums", boxSizing: "border-box", background: `var(--v4-flaeche, ${F.bg})`, color: `var(--v4-text, ${F.text})` }} />
     </div>
   );
 }

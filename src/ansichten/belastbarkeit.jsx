@@ -39,7 +39,7 @@ export function Belastbarkeit({ sitz, akt, oeffneTag }) {
   const band = reserveBand(bl);
 
   return (
-    <div>
+    <div className="plan-kompakt bb-kompakt">
       <H1 rubrik="Auswertung"
         sub="Eine Frage: Wie viele Krankmeldungen hält der Plan noch aus, bevor eine Schicht unterbesetzt ist? Gezählt wird nur, wer wirklich einspringen dürfte — ohne Ruhezeitverstoß und mit der geforderten Qualifikation."
         right={<Seg value={String(wochen)} onChange={(v) => setWochen(Number(v))}

@@ -25,7 +25,7 @@ export function Nachweise({ sitz, akt }) {
     .sort((a, b) => (a.tage === undefined ? 9e9 : a.tage) - (b.tage === undefined ? 9e9 : b.tage));
 
   return (
-    <div>
+    <div className="plan-kompakt nw-kompakt">
       <H1 rubrik="Personal"
         sub="Sachkunde, Erste Hilfe, Führungszeugnis und Fahrerlaubnis laufen ab. Ein abgelaufener Nachweis zählt für die Besetzung nicht mehr mit — die Prüfung schlägt an, bevor jemand ohne gültige Qualifikation im Dienst steht.">
         Nachweise</H1>

@@ -312,7 +312,11 @@ export async function platzBeanspruchen(store, praefix, limit) {
   if (limit <= 0) return null;
   let k = Math.max(1, platzGrenze.get(praefix) || 1);
   while (k <= limit) {
-    if (await store.setJSONWennNeu(`${praefix}${k}`, { k })) { platzGrenze.set(praefix, k + 1); return { schluessel: `${praefix}${k}`, praefix, k }; }
+    if (await store.setJSONWennNeu(`${praefix}${k}`, { k })) {
+      if (platzGrenze.size > 5000) platzGrenze.clear();
+      platzGrenze.set(praefix, k + 1);
+      return { schluessel: `${praefix}${k}`, praefix, k };
+    }
     k += 1;
   }
   platzGrenze.set(praefix, limit + 1);

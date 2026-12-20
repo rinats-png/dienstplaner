@@ -94,6 +94,7 @@ test.describe("E1: Bedienwege der übrigen Branchenmodule (Testserver mit Module
     await expect(oberflaeche(page, "Bereiche").getByRole("region", { name: "Änderungsprotokoll der Zuordnungen" }))
       .toContainText(`${ERSTE.name} am ${MODULE_TAG}: nicht zugeordnet → Station Ost`);
     await ohneQuerscrollen(page);
+    await page.evaluate(() => new Promise((r) => { window.scrollTo(0, 0); requestAnimationFrame(() => requestAnimationFrame(r)); }));
     await axePruefen(page, testInfo, "module-bereichsplan-an");
   });
 
@@ -111,6 +112,7 @@ test.describe("E1: Bedienwege der übrigen Branchenmodule (Testserver mit Module
     await karte.getByRole("button", { name: "Weiter zur Bestätigung", exact: true }).click();
     const bestaetigen = karte.getByRole("alertdialog", { name: "Ausnahmeweg bestätigen" });
     await expect(bestaetigen).toContainText("Endgültig löschen: 1 Datensatz · Löschung (Art. 17 DSGVO)");
+    await page.evaluate(() => new Promise((r) => { window.scrollTo(0, 0); requestAnimationFrame(() => requestAnimationFrame(r)); }));
     await axePruefen(page, testInfo, "module-bereichsplan-ausnahmeweg");
     await speichern(page, () => bestaetigen.getByRole("button", { name: "Löschen bestätigen", exact: true }).click());
     const m = await serverBetrieb(page);

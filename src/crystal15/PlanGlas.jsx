@@ -71,7 +71,7 @@ export const planGlasStil = () => `
   background:var(--c15-kopf, var(--v4-flaeche)); border:var(--c15-kantenbreite, 1px) solid var(--c15-licht, var(--v4-line)); color:var(--v4-text);}
 .c15-stufe-inhalt .filterleiste{margin:0; padding:0; flex-wrap:wrap; gap:10px 12px; align-items:center;}
 .c15-stufe-inhalt .filterleiste .suchfeld{flex:1 1 220px; max-width:320px; min-width:0;}
-.c15-stufe-inhalt .filterleiste .suchfeld .inp, .c15-stufe-inhalt .filterleiste .sel{height:36px; min-height:36px; font-size:13px;}
+.c15-stufe-inhalt .filterleiste .suchfeld .inp, .c15-stufe-inhalt .filterleiste .sel{min-height:36px; height:auto; font-size:13px;}
 .c15-stufe-inhalt .filterleiste .sel{width:auto; max-width:100%; flex:none; border-radius:var(--v4-r-pille); padding-top:0; padding-bottom:0;}
 .c15-stufe-inhalt .filterleiste > div{min-width:0; max-width:100%;}
 .c15-stufe > svg{display:none;}
@@ -179,18 +179,18 @@ export function WochenGlas({ children }) {
  * geprüft. Abwesenheit: gestrichelter Rand und Kürzel. Dieselbe Größe und Beschriftung wie Zelle (ui/leisten.jsx).
  * Signalfarben (Rot/Gelb/Grün) kommen hier nie vor.
  */
-export function SchichtChip({ da, abw, size = 28, blass }) {
+export function SchichtChip({ da, abw, size = 28, blass, stumm = false }) {
   const rund = Math.round(size * 0.3);
   const kl = size < 24 ? 10 : 12;
   if (abw) {
     const a = abwArt(abw.art);
-    return <div title={a.label} style={{ width: size, height: size, borderRadius: rund, display: "flex", alignItems: "center",
+    return <div {...(stumm ? { "aria-hidden": "true" } : { role: "img", "aria-label": a.label })} title={a.label} style={{ width: size, height: size, borderRadius: rund, display: "flex", alignItems: "center",
       justifyContent: "center", border: `1.5px dashed ${a.farbe}88`, color: lesbar(a.farbe), fontSize: kl, fontWeight: 700,
       fontVariantNumeric: "tabular-nums" }}>{a.kurz}</div>;
   }
   if (!da) return <div style={{ width: size, height: size, borderRadius: rund, background: "var(--v4-flaeche-still)",
     display: "flex", alignItems: "center", justifyContent: "center", color: "var(--v4-dim)", fontSize: 13 }}>·</div>;
-  return <div title={`${da.name} ${zeitText(da)}`} style={{ width: size, height: size, borderRadius: rund, display: "flex", alignItems: "center",
+  return <div {...(stumm ? { "aria-hidden": "true" } : { role: "img", "aria-label": `${da.name} ${zeitText(da)}` })} title={`${da.name} ${zeitText(da)}`} style={{ width: size, height: size, borderRadius: rund, display: "flex", alignItems: "center",
     justifyContent: "center", background: blass ? `${schichtFlaeche(da.farbe, "18")}` : schichtFlaeche(da.farbe, "22"),
     color: lesbar(da.farbe, 5.4), fontSize: kl, fontWeight: 700, fontVariantNumeric: "tabular-nums" }}>{da.kurz}</div>;
 }

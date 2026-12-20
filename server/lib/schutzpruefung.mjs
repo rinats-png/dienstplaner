@@ -38,7 +38,7 @@ export const addDays = (s, n) => {
   let je = TAGE_SPEICHER.get(s);
   if (!je) { if (TAGE_SPEICHER.size > 20000) TAGE_SPEICHER.clear(); je = new Map(); TAGE_SPEICHER.set(s, je); }
   let v = je.get(n);
-  if (v === undefined) { v = new Date(tagUTC(s) + n * 86400000).toISOString().slice(0, 10); je.set(n, v); }
+  if (v === undefined) { v = new Date(tagUTC(s) + n * 86400000).toISOString().slice(0, 10); if (je.size > 2000) je.clear(); je.set(n, v); }
   return v;
 };
 /** Montag ist 0 — im deutschen Arbeitsrecht beginnt die Woche dort. */

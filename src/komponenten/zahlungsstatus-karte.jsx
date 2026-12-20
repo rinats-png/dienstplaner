@@ -6,6 +6,7 @@ import { useState, useEffect, useCallback, useRef } from "react";
 import { Card, CardHead, Btn, Pill, Inp, Sel, Field, Leer } from "../ui/bausteine.jsx";
 import { euroFormat, testrechnungHtmlErzeugen } from "../lib/testrechnung-html.js";
 import { sitzungsKopf } from "../speicher.js";
+import { AKTUELLE_PREISVERSION, preisversion, tarifVon } from "../../server/lib/preise.mjs";
 import "../crystal15/zahlungsstatus.css";
 
 const STATUS_LABEL = {
@@ -145,9 +146,12 @@ export function ZahlungsstatusKarte({ modus = "kunde", mandanten = [], headers =
 
   useEffect(() => { laden(); }, [laden]);
 
+  const meldungTimerRef = useRef(null);
+  useEffect(() => () => { if (meldungTimerRef.current) clearTimeout(meldungTimerRef.current); }, []);
   const zeigeMeldung = (text) => {
     setMeldung(text);
-    setTimeout(() => setMeldung(null), 4000);
+    if (meldungTimerRef.current) clearTimeout(meldungTimerRef.current);
+    meldungTimerRef.current = setTimeout(() => { meldungTimerRef.current = null; setMeldung(null); }, 4000);
   };
 
   const testrechnungAnlegen = async (ev) => {
@@ -157,16 +161,17 @@ export function ZahlungsstatusKarte({ modus = "kunde", mandanten = [], headers =
     setFehler(null);
     try {
       const m = mandanten.find((x) => x.id === neuForm.mandantId);
-      const grund = neuForm.tarif === "enterprise" ? 299 : neuForm.tarif === "basis" ? 69 : 159;
+      const v = preisversion(AKTUELLE_PREISVERSION);
+      const t = tarifVon(v, neuForm.tarif) || tarifVon(v, "pro");
+      const grund = t.grund;
       const positionen = [
-        { text: `Grundtarif (${neuForm.tarif === "enterprise" ? "Enterprise" : neuForm.tarif === "basis" ? "Basis" : "Business"})`, art: "grundtarif", menge: "1", betragEuro: grund },
+        { text: `Grundtarif (${t.name})`, art: "grundtarif", menge: "1", betragEuro: grund },
       ];
       if (neuForm.paketId === "klinik") {
-        positionen.push({ text: "Branchenpaket Klinik", art: "paket", paketId: "klinik", menge: "1", betragEuro: 129 });
+        positionen.push({ text: "Branchenpaket Klinik", art: "paket", paketId: "klinik", menge: "1", betragEuro: v.pakete.klinik });
         positionen.push({ text: "Branchenpaket Pflege (enthalten in Klinik)", art: "paket", paketId: "pflege", menge: "1", inklusiv: true, betragEuro: 0 });
       } else if (neuForm.paketId && neuForm.paketId !== "ohne") {
-        const preise = { sicherheit: 79, pflege: 39, industrie: 59 };
-        positionen.push({ text: `Branchenpaket ${neuForm.paketId}`, art: "paket", paketId: neuForm.paketId, menge: "1", betragEuro: preise[neuForm.paketId] || 0 });
+        positionen.push({ text: `Branchenpaket ${neuForm.paketId}`, art: "paket", paketId: neuForm.paketId, menge: "1", betragEuro: v.pakete[neuForm.paketId] || 0 });
       }
       const res = await fetch("/api/zahlungsstatus", {
         method: "POST",
@@ -278,18 +283,18 @@ export function ZahlungsstatusKarte({ modus = "kunde", mandanten = [], headers =
             <Field label="Grundtarif">
               <Sel aria-label="Grundtarif" value={neuForm.tarif}
                 onChange={(e) => setNeuForm({ ...neuForm, tarif: e.target.value })}>
-                <option value="basis">Basis (69 €)</option>
-                <option value="pro">Business (159 €)</option>
-                <option value="enterprise">Enterprise (299 €)</option>
+                {preisversion(AKTUELLE_PREISVERSION).tarife.map((t) => (
+                  <option key={t.id} value={t.id}>{t.name} ({t.grund} €)</option>
+                ))}
               </Sel>
             </Field>
             <Field label="Branchenpaket">
               <Sel aria-label="Branchenpaket" value={neuForm.paketId}
                 onChange={(e) => setNeuForm({ ...neuForm, paketId: e.target.value })}>
-                <option value="klinik">Klinik (enthält Pflege — 0,00 €)</option>
-                <option value="sicherheit">Sicherheit (79 €)</option>
-                <option value="pflege">Pflege (39 €)</option>
-                <option value="industrie">Industrie (59 €)</option>
+                <option value="klinik">Klinik ({preisversion(AKTUELLE_PREISVERSION).pakete.klinik} €, enthält Pflege ohne Doppelberechnung)</option>
+                <option value="sicherheit">Sicherheit ({preisversion(AKTUELLE_PREISVERSION).pakete.sicherheit} €)</option>
+                <option value="pflege">Pflege ({preisversion(AKTUELLE_PREISVERSION).pakete.pflege} €)</option>
+                <option value="industrie">Industrie ({preisversion(AKTUELLE_PREISVERSION).pakete.industrie} €)</option>
                 <option value="ohne">Ohne Paket</option>
               </Sel>
             </Field>

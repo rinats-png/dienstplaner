@@ -19,7 +19,7 @@ export function Bereitschaft({ sitz, akt, oeffneTag }) {
   const plan = useMemo(() => bereitschaftsplan(m, ab, 21), [m, ab]);
   const darfEinteilen = darf(sitz, "plan.edit.all") || darf(sitz, "plan.edit.unit");
   if (!plan) return (
-    <div>
+    <div className="plan-kompakt br-kompakt">
       <H1 rubrik="Planung" sub="Wer ist erreichbar und wer ist Rückfallebene. Rufbereitschaft zählt anteilig auf die Arbeitszeit und unterbricht die Ruhezeit nicht.">
         Bereitschaft</H1>
       <Card>
@@ -29,7 +29,7 @@ export function Bereitschaft({ sitz, akt, oeffneTag }) {
     </div>);
 
   return (
-    <div>
+    <div className="plan-kompakt br-kompakt">
       <H1 rubrik="Planung" sub="Wer ist erreichbar und wer ist Rückfallebene. Rufbereitschaft zählt anteilig auf die Arbeitszeit und unterbricht die Ruhezeit nicht.">
         Bereitschaft</H1>
       <BereitschaftUebersicht m={m} plan={plan} ab={ab} darfEinteilen={darfEinteilen} oeffneTag={oeffneTag} />

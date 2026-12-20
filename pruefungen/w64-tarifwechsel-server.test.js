@@ -10,7 +10,7 @@ import {
   TARIFWECHSEL_ZUSTAND_KEY,
   config,
 } from "../server/funktionen/tarifwechsel.mjs";
-import { PREISVERSION_1219, AKTUELLE_PREISVERSION, preisRechnen } from "../server/lib/preise.mjs";
+import { PREISVERSION_1219, PREISVERSION_1211, preisRechnen } from "../server/lib/preise.mjs";
 
 /** Einfacher In-Memory-Store mit strong consistency (spiegelt ablage.mjs). */
 function speicherErstellen() {
@@ -116,7 +116,7 @@ describe("W64 Basis-Lebenszyklus: 99 → 100 → 101 → Folgemonat → Rückgan
       zielTarif: "pro",
       grund: "ma_grenze",
       wirksamAb: "2027-01-01",
-      monatlichePreisdifferenz: 80,
+      monatlichePreisdifferenz: 120,
       istGrosskunde: false,
       automatischWirksam: true,
     });
@@ -340,13 +340,13 @@ describe("W64 Rollen-, Mandanten-, Herkunftsschutz & Bestandsschutz 2026-12-11",
   });
 
   it("verändert bestehende 2026-12-11-Rechnungen nicht", async () => {
-    const altVorher = preisRechnen(AKTUELLE_PREISVERSION, { tarif: "basis", planer: 1, standortPersonen: [10] });
+    const altVorher = preisRechnen(PREISVERSION_1211, { tarif: "basis", planer: 1, standortPersonen: [10] });
     const { aufruf } = umgebung();
     await aufruf("POST", "/api/tarifwechsel/vormerken", {
       session: "leitungA",
       body: { kennzahlen: { aktiveMitarbeiter: 101, standorte: 1 }, stichtag: "2026-12-15" },
     });
-    const altNachher = preisRechnen(AKTUELLE_PREISVERSION, { tarif: "basis", planer: 1, standortPersonen: [10] });
+    const altNachher = preisRechnen(PREISVERSION_1211, { tarif: "basis", planer: 1, standortPersonen: [10] });
     expect(altNachher).toEqual(altVorher);
     expect(altNachher.gesamt).toBe(69);
   });

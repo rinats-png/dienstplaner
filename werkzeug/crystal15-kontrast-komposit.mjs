@@ -21,7 +21,7 @@
      node werkzeug/crystal15-kontrast-komposit.mjs --json
    ========================================================================== */
 
-import { readFileSync, writeFileSync, mkdirSync } from "node:fs";
+import { readFileSync, writeFileSync, mkdirSync, readdirSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import {
@@ -645,6 +645,8 @@ export function berichtAlsMarkdown(ergebnis, extra = {}) {
   const fokus = extra.fokus || pruefeFokusKontrast();
   const reflow = extra.reflow || pruefeReflowTextabstand();
   const audit = extra.audit || pruefeKomponentenA11yAudit();
+  const website = extra.website || pruefeWebsiteKontrast();
+  const restCss = extra.restCss || pruefeRestCssReflow();
   const zeilen = [
     "# Crystal 1.5 — Composited-Contrast-Befundbericht (W73 / Worker 14)",
     "",
@@ -740,8 +742,245 @@ export function berichtAlsMarkdown(ergebnis, extra = {}) {
       zeilen.push(`- **${h.datei}**: ${h.schwachpunkt}`);
     }
   }
+
+  zeilen.push(
+    "",
+    "## Website & Rest-CSS A11y-Audit (Runde 1c)",
+    "",
+    "### Website Composited-Contrast (`website/build.py` + `website/quelle/crystal.css`)",
+    "",
+    `- Geprüfte Kombinationen: **${website.gesamt}** | Bestanden: **${website.bestanden}** | Verfehlt: **${website.verfehlt}** (**${website.eindeutigeSchwachpunkte}** eindeutige Paare)`,
+    "",
+  );
+  if (website.schlimmste.length) {
+    zeilen.push(
+      "| Kontrast | Soll | Art | Theme | Fläche | Token | Vordergrund | Komposit-Hintergrund | Aurora-Punkt |",
+      "| ---: | ---: | --- | --- | --- | --- | --- | --- | --- |",
+    );
+    for (const s of website.schlimmste.slice(0, 30)) {
+      zeilen.push(
+        `| **${s.kontrast.toFixed(2)}:1** | ${s.min.toFixed(1)}:1 | ${s.art} | ${s.thema} | \`${s.flaeche}\` | \`${s.token}\` | \`${s.fgHex}\` | \`${s.bgHex}\` | \`${s.hintergrund}\` |`,
+      );
+    }
+    zeilen.push("");
+  }
+
+  zeilen.push(
+    "### WCAG 1.4.12 Reflow-/Fixed-Height-/Nowrap-Scan (`src/v4/`, `src/gestalt/`, `src/module/`, `website/quelle/`)",
+    "",
+    `- Geprüfte Dateien: **${restCss.dateien}** | Befunde gesamt: **${restCss.befunde.length}** (davon \`overflow-hidden+fixe-height\`: **${restCss.counts.overflowHiddenHeight}**, \`fixe-height-textkontrolle\`: **${restCss.counts.fixeHeight}**, \`white-space-nowrap\`: **${restCss.counts.nowrap}**)`,
+    "",
+  );
+  if (restCss.befunde.length) {
+    zeilen.push(
+      "| Risiko | Art | Wert | Datei | Selektor |",
+      "| --- | --- | --- | --- | --- |",
+    );
+    for (const b of restCss.befunde.slice(0, 40)) {
+      zeilen.push(`| ${b.risiko} | \`${b.art}\` | \`${b.wert}\` | \`${b.datei}\` | \`${b.selektor}\` |`);
+    }
+    if (restCss.befunde.length > 40) {
+      zeilen.push(`| … | *(+${restCss.befunde.length - 40} weitere in \`--json\`)* | | | |`);
+    }
+    zeilen.push("");
+  }
   zeilen.push("");
   return zeilen.join("\n");
+}
+
+/** Parst das `CRYSTAL = { "hell": { ... }, "dunkel": { ... } }`-Objekt direkt aus `website/build.py`. */
+export function ladeWebsiteTokens() {
+  const py = readFileSync(join(WURZEL, "website/build.py"), "utf8");
+  const start = py.indexOf("CRYSTAL = {");
+  if (start === -1) throw new Error("CRYSTAL-Block in website/build.py nicht gefunden.");
+  const ausschnitt = py.slice(start, py.indexOf("\n\ndef _token_werte", start));
+  const tokens = { hell: {}, dunkel: {} };
+  let aktThema = null;
+  for (const zeile of ausschnitt.split("\n")) {
+    const t = zeile.trim();
+    if (t.startsWith('"hell":')) { aktThema = "hell"; continue; }
+    if (t.startsWith('"dunkel":')) { aktThema = "dunkel"; continue; }
+    if (!aktThema || t.startsWith("#")) continue;
+    for (const m of t.matchAll(/"([a-z0-9-]+)"\s*:\s*"([^"]*)"/g)) {
+      tokens[aktThema][m[1]] = m[2];
+    }
+  }
+  return tokens;
+}
+
+/**
+ * Composited-Contrast-Prüfung der Website (Light & Midnight Amber) über allen
+ * Glasflächen (`web-glas-karte`, `web-glas-stark`, `web-glas-kopf`, `web-feld`, `web-hinweis`),
+ * CTAs (`knopf`), Nav-Badges (`akzent-flaeche`) und Aurora-Hotspots (`bild` + `himmel`).
+ */
+export function pruefeWebsiteKontrast() {
+  const webTokens = ladeWebsiteTokens();
+  const schwachpunkte = [];
+  let gesamt = 0;
+  let bestanden = 0;
+
+  const textPaare = [
+    { key: "text", min: 4.5, art: "fliesstext" },
+    { key: "text-dim", min: 4.5, art: "fliesstext" },
+    { key: "text-schwach", min: 4.5, art: "fliesstext" },
+    { key: "akzent", min: 4.5, art: "fliesstext" },
+    { key: "ok", min: 4.5, art: "fliesstext" },
+    { key: "warn", min: 4.5, art: "fliesstext" },
+    { key: "kritisch", min: 4.5, art: "fliesstext" },
+    { key: "fruh-text", min: 4.5, art: "fliesstext" },
+    { key: "spat-text", min: 4.5, art: "fliesstext" },
+    { key: "nacht-text", min: 4.5, art: "fliesstext" },
+    { key: "steuer", min: 3.0, art: "ui-grenze" },
+    { key: "fokus", min: 3.0, art: "ui-grenze" },
+  ];
+
+  for (const thema of ["hell", "dunkel"]) {
+    const wt = webTokens[thema];
+    const basisGrund = parseFarbe(wt.grund);
+    const himmelStops = farbenAusGradient(wt.himmel, null).map((s) => ({
+      label: `himmel:${s.roh}`,
+      farbe: s.farbe.a >= 0.999 ? s.farbe : porterDuffUeber(s.farbe, basisGrund),
+    }));
+    const stuetzen = [{ label: `grund:${wt.grund}`, farbe: basisGrund }, ...himmelStops];
+    const bildLayer = backgroundLayerTrennen(wt.bild);
+    const alleHg = [...stuetzen];
+    for (const l of bildLayer) {
+      for (const f of farbenAusGradient(l, null)) {
+        if (f.farbe.a >= 0.999) {
+          alleHg.push({ label: `bild:${f.roh}`, farbe: f.farbe });
+        } else {
+          for (const st of stuetzen) {
+            alleHg.push({ label: `bild:${f.roh}@${zuHex(st.farbe)}`, farbe: porterDuffUeber(f.farbe, st.farbe) });
+          }
+        }
+      }
+    }
+    alleHg.sort((a, b) => relativeLuminanz(a.farbe) - relativeLuminanz(b.farbe));
+    const hgPunkte = [
+      { label: `grund:${wt.grund}`, farbe: basisGrund },
+      { label: `aurora-min(${alleHg[0].label})`, farbe: alleHg[0].farbe },
+      { label: `aurora-max(${alleHg[alleHg.length - 1].label})`, farbe: alleHg[alleHg.length - 1].farbe },
+    ];
+
+    const bewerte = (flaeche, hgLabel, token, fgFarbe, bgFarbe, min, art) => {
+      const ratio = kontrastVerhaeltnis(fgFarbe, bgFarbe);
+      gesamt++;
+      if (ratio >= min) bestanden++;
+      else {
+        schwachpunkte.push({
+          thema, flaeche, hintergrund: hgLabel, token, art, min,
+          kontrast: Math.round(ratio * 100) / 100,
+          fgHex: zuHex(fgFarbe), bgHex: zuHex(bgFarbe),
+        });
+      }
+    };
+
+    const glasFlaechen = ["web-glas-karte", "web-glas-stark", "web-glas-kopf", "web-feld", "web-hinweis"];
+    for (const fl of glasFlaechen) {
+      const css = wt[fl];
+      if (!css) continue;
+      const extras = fl === "web-glas-karte"
+        ? [{ name: "glanz-licht", wert: wt["web-glanz-licht"] }, { name: "glanz-warm", wert: wt["web-glanz-warm"] }]
+        : [];
+      for (const hg of hgPunkte) {
+        const schichten = flaechenFarbenUeber(css, null, hg.farbe, extras);
+        for (const s of schichten) {
+          for (const tp of textPaare) {
+            const fg = parseFarbe(wt[tp.key]);
+            if (fg) bewerte(fl, hg.label, tp.key, fg, s.farbe, tp.min, tp.art);
+          }
+        }
+      }
+    }
+
+    /* CTA: knopf-text auf knopf */
+    const knopfFg = parseFarbe(wt["knopf-text"]);
+    if (knopfFg && wt.knopf) {
+      for (const s of flaechenFarbenUeber(wt.knopf, null, basisGrund)) {
+        bewerte("knopf", "basis", "knopf-text", knopfFg, s.farbe, 4.5, "fliesstext");
+      }
+    }
+
+    /* Aktive Navigationspille: akzent auf akzent-flaeche */
+    const akzentFg = parseFarbe(wt.akzent);
+    const akzentBg = parseFarbe(wt["akzent-flaeche"]);
+    if (akzentFg && akzentBg) bewerte("akzent-flaeche", "basis", "akzent", akzentFg, akzentBg, 4.5, "fliesstext");
+  }
+
+  const worst = new Map();
+  for (const sp of schwachpunkte) {
+    const k = `${sp.thema}|${sp.flaeche}|${sp.token}`;
+    if (!worst.has(k) || sp.kontrast < worst.get(k).kontrast) worst.set(k, sp);
+  }
+  const schlimmste = [...worst.values()].sort((a, b) => a.kontrast - b.kontrast);
+  return { gesamt, bestanden, verfehlt: gesamt - bestanden, eindeutigeSchwachpunkte: schlimmste.length, schlimmste };
+}
+
+function dateienRekursiv(relDir) {
+  const voll = join(WURZEL, relDir);
+  const out = [];
+  const gang = (d, rel) => {
+    let eintraege;
+    try { eintraege = readdirSync(d, { withFileTypes: true }); } catch { return; }
+    for (const e of eintraege) {
+      const r = `${rel}/${e.name}`;
+      if (e.isDirectory()) gang(join(d, e.name), r);
+      else if (/\.(css|js|jsx|mjs)$/.test(e.name)) out.push(r);
+    }
+  };
+  gang(voll, relDir);
+  return out;
+}
+
+/**
+ * WCAG 1.4.12 Reflow-/Fixed-Height-/Nowrap-Scan über `src/v4/`, `src/gestalt/`,
+ * `src/module/` und `website/quelle/`.
+ */
+export function pruefeRestCssReflow() {
+  const dateien = [
+    ...dateienRekursiv("src/v4"),
+    ...dateienRekursiv("src/gestalt"),
+    ...dateienRekursiv("src/module"),
+    "website/quelle/crystal.css",
+  ];
+  const befunde = [];
+  const counts = { overflowHiddenHeight: 0, fixeHeight: 0, nowrap: 0 };
+
+  for (const rel of dateien) {
+    let text;
+    try { text = readFileSync(join(WURZEL, rel), "utf8"); } catch { continue; }
+    const ohneKom = text.replace(/\/\*[\s\S]*?\*\//g, "");
+    for (const m of ohneKom.matchAll(/([^{};`]+)\{([^{}]+)\}/g)) {
+      const selektor = m[1].trim().replace(/\s+/g, " ");
+      const block = m[2];
+      if (/^[\s]*$/.test(selektor) || selektor.includes("=>") || /\bfunction\b|\bif\s*\(|\breturn\b|\bconst\b/.test(selektor)) continue;
+      const hatOverflowHidden = /overflow(?:-[xy])?\s*:\s*hidden\b/i.test(block);
+      const heightMatch = /(?:^|[;\s])height\s*:\s*([0-9]+(?:\.[0-9]+)?px)\b/i.exec(block);
+      const hatNowrap = /white-space\s*:\s*nowrap\b/i.test(block);
+      const istDeko = /\.sr\b|sr-only|nurLeser|clip|punkt|balken|strich|dot|indikator|trenner|linie|bname|burger\s+span/i.test(selektor);
+
+      if (heightMatch && !istDeko) {
+        const px = Number(heightMatch[1].replace("px", ""));
+        if (px > 6) {
+          if (hatOverflowHidden) {
+            counts.overflowHiddenHeight++;
+            befunde.push({ datei: rel, selektor: selektor.slice(0, 100), art: "overflow-hidden+fixe-height", wert: heightMatch[1], risiko: "hoch" });
+          } else if (/\.(?:inp|sel|btn|bpille|tab|kopf|pill|pille|chip|tag|link|titel|label|name)/i.test(selektor)) {
+            const minMatch = /min-height\s*:\s*([0-9]+(?:\.[0-9]+)?px)\b/i.exec(block);
+            if (!minMatch || Number(minMatch[1].replace("px", "")) >= px) {
+              counts.fixeHeight++;
+              befunde.push({ datei: rel, selektor: selektor.slice(0, 100), art: "fixe-height-textkontrolle", wert: heightMatch[1], risiko: "mittel" });
+            }
+          }
+        }
+      }
+      if (hatNowrap && !istDeko && /(?:^|\s|,)(?:h[1-6]|p|a|label|button|th|td)\b|\.(?:titel|name|label|btn|link|chip|pill|pille)/i.test(selektor)) {
+        counts.nowrap++;
+        befunde.push({ datei: rel, selektor: selektor.slice(0, 100), art: "white-space-nowrap", wert: "nowrap", risiko: "hinweis" });
+      }
+    }
+  }
+  return { dateien: dateien.length, counts, befunde };
 }
 
 /* CLI-Einstiegspunkt */
@@ -751,19 +990,22 @@ if (process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1]) {
   const fokus = pruefeFokusKontrast();
   const reflow = pruefeReflowTextabstand();
   const audit = pruefeKomponentenA11yAudit();
+  const website = pruefeWebsiteKontrast();
+  const restCss = pruefeRestCssReflow();
   const berichtIdx = args.indexOf("--bericht");
   if (berichtIdx !== -1 && args[berichtIdx + 1]) {
     const ziel = args[berichtIdx + 1];
     mkdirSync(dirname(ziel), { recursive: true });
-    writeFileSync(ziel, berichtAlsMarkdown(ergebnis, { fokus, reflow, audit }), "utf8");
+    writeFileSync(ziel, berichtAlsMarkdown(ergebnis, { fokus, reflow, audit, website, restCss }), "utf8");
   }
   if (args.includes("--json")) {
-    console.log(JSON.stringify({ ...ergebnis, fokus, reflow, audit }, null, 2));
+    console.log(JSON.stringify({ ...ergebnis, fokus, reflow, audit, website, restCss }, null, 2));
   } else {
     console.log(`Crystal 1.5 Composited Contrast: ${ergebnis.gesamt} geprüft, ${ergebnis.bestanden} bestanden, ${ergebnis.verfehlt} verfehlt (${ergebnis.eindeutigeSchwachpunkte} eindeutige Paare).`);
     console.log(`Fokus-Kontrast: ${fokus.gesamt} geprüft, Einfachring verfehlt=${fokus.einfachVerfehlt} (${fokus.einfachEindeutig} eindeutig), Doppelring verfehlt=${fokus.doppelVerfehlt}.`);
-    console.log(`Reflow/1.4.12-Statik: ${reflow.dateien} Dateien, ${reflow.gepruefteRegeln} Regeln, ${reflow.befunde.length} Befunde.`);
+    console.log(`Reflow/1.4.12-Statik (App): ${reflow.dateien} Dateien, ${reflow.gepruefteRegeln} Regeln, ${reflow.befunde.length} Befunde.`);
+    console.log(`Website Composited Contrast: ${website.gesamt} geprüft, ${website.bestanden} bestanden, ${website.verfehlt} verfehlt (${website.eindeutigeSchwachpunkte} eindeutige Paare).`);
+    console.log(`Rest-CSS/Website Reflow: ${restCss.dateien} Dateien, ${restCss.befunde.length} Befunde (overflow+h=${restCss.counts.overflowHiddenHeight}, h=${restCss.counts.fixeHeight}, nowrap=${restCss.counts.nowrap}).`);
     console.log(`Komponenten-A11y-Audit: ${audit.hinweise.length} Hinweise.`);
-    for (const h of audit.hinweise) console.log(`  - ${h.datei}: ${h.schwachpunkt}`);
   }
 }

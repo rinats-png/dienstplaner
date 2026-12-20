@@ -788,9 +788,13 @@ export function preisAuswirkungBerechnen(vorgang, mandant, ms = jetztMs()) {
     });
   }
   if (nachher.individuellesAngebot) {
+    const teile = [`Planer ≥ ${v.individuellAb.planer}`];
+    if (v.individuellAb.standorte !== undefined) teile.push(`Standorte ≥ ${v.individuellAb.standorte}`);
+    else if (v.individuellAb.zuschlagspflichtigeStandorte !== undefined) teile.push(`Zusatzstandorte ≥ ${v.individuellAb.zuschlagspflichtigeStandorte}`);
+    if (v.individuellAb.aktiveMitarbeiter !== undefined) teile.push(`aktive MA ≥ ${v.individuellAb.aktiveMitarbeiter}`);
     schwellenHinweise.push({
       schwelle: "individuell",
-      text: `Grenze für individuelles Angebot erreicht (Planer ≥ ${v.individuellAb.planer} oder Standorte ≥ ${v.individuellAb.zuschlagspflichtigeStandorte}).`,
+      text: `Grenze für individuelles Angebot erreicht (${teile.join(" oder ")}).`,
     });
   }
 
