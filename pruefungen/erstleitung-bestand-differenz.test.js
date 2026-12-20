@@ -14,10 +14,11 @@
      gleich  Statuscodes, Antwortrümpfe, angelegte/geänderte/entfernte
              Ablagedateien (Bestand, Zugänge, Sitzungen, Protokoll, Marken,
              Sicherungen) müssen der Basis entsprechen — bis auf die unten
-             einzeln benannten, dokumentierten Abweichungen (B-1, B-2, B-4, B-5, B-6, B-8, B-11;
+             einzeln benannten, dokumentierten Abweichungen (B-1, B-2, B-4, B-5, B-6, B-8, B-11, B-12;
              B-4 = Fachprüfungsbericht der Wiederherstellung, P2-21/PR #419;
              B-5 = Preisversion neuer Betriebe, Preisentscheidung 03.12.2026;
              B-11 = Höchststand des Widerrufstands als eigene Ablagedatei (P0, Rücksprungerkennung);
+             B-12 = Crystal-1.5 Standard-Einheitsfarbe `#1D4ED8` statt `#017070` (CR-12, leerbetrieb.mjs);
              B-6 = Serverstempel `angelegtAm` neuer Personen, W52 Nacharbeit 2
              Befund 2, Bericht 04.12. 09:00 Nr. 1 — fail-closed, ohne Schalter).
      kipp    die Vorgänge, die einen Betrieb auf das strenge Regime stellen,
@@ -286,6 +287,14 @@ function teilwegFaehigkeiten(szenario, x) {
   }
 }
 
+/** B-12 (CR-12, Crystal-1.5 Standard-Einheitsfarbe in server/lib/leerbetrieb.mjs): `baueLeerenBetrieb` setzt
+ *  `einheiten[id="e1"].farbe` auf `#1D4ED8` statt Alt-Petrol `#017070`. Genau dieser Wert wird vor verdichten()
+ *  auf `#017070` zurückgestellt; jeder andere Wert lässt die Prüfung scheitern. */
+function einheitFarbeCR12(szenario, x) {
+  for (const v of x.b12 || []) expect(v, `${szenario}: B-12 CR-12 Einheitsfarbe`).toBe("#1D4ED8");
+  delete x.b12;
+}
+
 function bereinigt(szenario, ist) {
   const x = kopie(ist);
   planhistorieAngebot(x);
@@ -293,6 +302,7 @@ function bereinigt(szenario, ist) {
   teilwegFaehigkeiten(szenario, x);
   personenstempel(szenario, x);
   preisfelder(szenario, x);
+  einheitFarbeCR12(szenario, x);
   ohneStrengAngabe(szenario, x);
   bindungBeimUmschluesseln(szenario, x);
   fachpruefungsbericht(szenario, x);
@@ -312,6 +322,7 @@ function ohneRegime(x) {
   const y = kopie(x);
   personenstempel("kipp", y);
   preisfelder("kipp", y);
+  einheitFarbeCR12("kipp", y);
   fachpruefungsbericht("kipp", y);                                          // B-4: in den Kipp-Szenarien ohne Wiederherstellung leer
   erstanmeldefrist("kipp", y);
   hoechststand("kipp", y);                                                  // B-11: Höchststand des Widerrufstands (P0)

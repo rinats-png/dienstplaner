@@ -288,6 +288,28 @@ export function personenstempelHerausnehmen(schritte, ablage) {
   return aus;
 }
 
+/* Crystal-1.5-Einheitsfarbe (CR-12, dokumentierte Abweichung B-12 in erstleitung-bestand-differenz.test.js):
+   server/lib/leerbetrieb.mjs setzt für die Standard-Einheit `e1` statt Alt-Petrol `#017070` die Crystal-1.5-Farbe
+   `#1D4ED8`. Vor maskieren()/verdichten() wird genau dieser Farbwert erfasst und auf die historische Basis-Farbe
+   `#017070` zurückgestellt; der Test prüft ausdrücklich, dass jeder erfasste Wert exakt `#1D4ED8` war. */
+export function einheitFarbeCR12Herausnehmen(schritte, ablage) {
+  const aus = [];
+  const geh = (y) => {
+    if (Array.isArray(y)) { for (const v of y) geh(v); return; }
+    if (!istObjekt(y)) return;
+    if (Array.isArray(y.einheiten))
+      for (const e of y.einheiten)
+        if (istObjekt(e) && e.id === "e1" && e.farbe === "#1D4ED8") {
+          aus.push(e.farbe);
+          e.farbe = "#017070";
+        }
+    for (const v of Object.values(y)) geh(v);
+  };
+  geh(ablage);
+  for (const st of schritte) geh(st.rumpf);
+  return aus;
+}
+
 export function maskieren(x, register, tage = tagesangaben(), anker = wochenanker()) {
   const geh = (y) => {
     if (typeof y === "string") return maskeText(y, register, tage);
@@ -529,11 +551,12 @@ export async function lauf({ wurzel, schalter, meldung = () => {} }) {
       const p21 = p21Herausnehmen(schritte, ablage);
       const b5 = preisfelderHerausnehmen(schritte, ablage);
       const b6 = personenstempelHerausnehmen(schritte, ablage);
+      const b12 = einheitFarbeCR12Herausnehmen(schritte, ablage);
       const m = maskieren({ schritte, ablage }, register);
       const uhr = m.ablage.filter(uhrgetrieben).length;
       if (uhr) meldung(`    ${uhr} Schreibvorgang/-vorgänge nach der Uhr herausgenommen (UHRGETRIEBEN)`);
       m.ablage = m.ablage.filter((e) => !uhrgetrieben(e)).map((e) => JSON.stringify(e)).sort().map((e) => JSON.parse(e));
-      ergebnis[name] = { klasse, ...m, p21, b5, b6 };
+      ergebnis[name] = { klasse, ...m, p21, b5, b6, b12 };
     }
 
     /* ---------------- Betreiber der Konsole (eigener Raum) ---------------- */
