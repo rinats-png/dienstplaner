@@ -50,12 +50,11 @@ const person = (id, nach, einheit, vor) => ({ id, vorname: vor, nachname: nach, 
 const reiter = (page, name) => page.getByRole("radio", { name }).or(page.getByRole("tab", { name }))
   .or(page.getByRole("button", { name, exact: true })).first();
 
-/** Abfragen nach Funktionen, die bewusst ausgeschaltet sind (Schalter aus oder Konstante false): Der Server antwortet 404 bzw. 403, die
- *  Oberfläche zeigt dann nichts. Das sind Zustandsabfragen, keine Fehler (die Registrierung und die Selbstanlage sind gesperrt). */
+/** Abfragen nach rechtlich/kommerziell gesperrten Funktionen (Schalter aus oder Freigabe-Konstante false): Der Server antwortet
+ *  bewusst 404 bzw. 403, die Oberfläche zeigt dann nichts. Aktivierte Statusrouten (nachrichtenwerkstatt, fragendaten, gutachten,
+ *  erklaerer, governance, kalender/umstellung) stehen hier nicht mehr, damit reale Statusabweichungen auffallen. */
 const AUS_ABFRAGEN = Object.freeze([["GET /api/registrierung/angebot", 404], ["GET /starten/modus", 403],
-  ["GET /api/nachrichtenwerkstatt/status", 404], ["GET /api/fragendaten/status", 404], ["GET /api/gutachten/status", 404],
-  ["GET /api/erklaerer/status", 404], ["GET /api/governance", 404],
-  ["GET /kalender/umstellung", 404], ["GET /api/vertragsunterlagen", 404], ["GET /api/selbstbuchung", 404]]);
+  ["GET /api/vertragsunterlagen", 404], ["GET /api/selbstbuchung", 404]]);
 
 /** Sammelt Fehler der Konsole, der Seite und des Netzes; `erlaubt` nennt Antworten, die der Test ausdrücklich auslöst. Die Konsolenzeile
  *  „Failed to load resource“ nennt keine Adresse: Maßgeblich ist die zugehörige Antwort, die hier mit Adresse und Status geprüft wird. */

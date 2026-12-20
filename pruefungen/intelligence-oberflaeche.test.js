@@ -266,6 +266,25 @@ describe("Quelltext der Oberfläche (statisch)", () => {
   it("App.jsx hängt die Oberfläche (noch) nicht ein", () => {
     expect(appQuelle()).not.toMatch(/ansichten\/intelligence/);
   });
+  it("FB4-15: das unverdrahtete WP-I17-Gerüst (ki-client, KiEntwurf, KiAntwort, anzeige) hat 0 Aufrufer außerhalb von src/ansichten/intelligence/", () => {
+    const srcWurzel = path.resolve(ORDNER, "..", "..");
+    const treffer = [];
+    const laufen = (dir) => {
+      for (const eintrag of readdirSync(dir, { withFileTypes: true })) {
+        const voll = path.join(dir, eintrag.name);
+        if (voll === ORDNER) continue;
+        if (eintrag.isDirectory()) laufen(voll);
+        else if (/\.(js|jsx|mjs)$/.test(eintrag.name)) {
+          const q = readFileSync(voll, "utf8");
+          if (/(?:from\s+|import\s*\(|import\s+)["'][^"']*(?:ki-client|KiEntwurf|KiAntwort|intelligence\/anzeige)(?:\.(?:js|jsx|mjs))?["']/.test(q)) {
+            treffer.push(path.relative(srcWurzel, voll));
+          }
+        }
+      }
+    };
+    laufen(srcWurzel);
+    expect(treffer).toEqual([]);
+  });
   it("keine Texte mit Preis, Token oder Modellbezug", () => {
     const alles = JSON.stringify([KI_TEXTE, KI_FEHLERTEXTE]);
     expect(alles).not.toMatch(/token|euro|€|\$|preis|modell|anbieter/i);

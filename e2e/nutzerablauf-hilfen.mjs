@@ -57,10 +57,10 @@ export async function schreiben(token, aendern, nachtrag) {
   if (a.status !== 200) throw new Error(`Speichern ${a.status}: ${a.text || a.fehler}${a.fachbefunde ? ` ${JSON.stringify(a.fachbefunde).slice(0, 400)}` : ""}`);
 }
 
-/** Antworten, die die Oberfläche beim Öffnen stellt und der Server bewusst mit 404 oder 403 beantwortet (Funktion aus) — Zustandsabfragen. */
+/** Antworten auf rechtlich/kommerziell gesperrte Funktionen (Schalter aus oder Freigabe-Konstante false), die der Server bewusst
+    mit 404 oder 403 beantwortet. Aktivierte Statusrouten dürfen nicht mehr als 404 durchrutschen. */
 const AUS_ABFRAGEN = Object.freeze([["GET /api/registrierung/angebot", 404], ["GET /starten/modus", 403],
-  ["GET /api/nachrichtenwerkstatt/status", 404], ["GET /api/gutachten/status", 404], ["GET /api/governance", 404],
-  ["GET /kalender/umstellung", 404], ["GET /api/vertragsunterlagen", 404], ["GET /api/selbstbuchung", 404]]);
+  ["GET /api/vertragsunterlagen", 404], ["GET /api/selbstbuchung", 404]]);
 
 /** Sammelt Fehler der Konsole, der Seite und des Netzes; `erlaubt` nennt Antworten, die der Test ausdrücklich auslöst. */
 export function fehlerSammler(page, erlaubt = []) {

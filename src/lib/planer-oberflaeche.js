@@ -8,7 +8,7 @@
    - Rechte: dieselben Tabellen wie der Server (KI_RECHTE, darfAnheften), nicht rohe Rollenstrings an der Oberfläche; die
      Rolle ist die des Zugangs (so entscheidet der Server), sonst die der Person. Entschieden wird allein am Server.
    - Ehrlich: Gezeigt wird der WIRKSAME Zustand (planerModusWirksam, dieselbe Funktion wie der Server). Solange der Planer global nicht
-     freigegeben ist (PLANER_AN, bleibt AUS), steht dort „AUS“ — nie ein Schalter als wirksam. Die Voraussetzungen des Betriebs
+     freigegeben ist (Notschalter PLANER_AN = false; seit 30.11.2026 true), steht dort „AUS“ — nie ein Schalter als wirksam. Die Voraussetzungen des Betriebs
      werden einzeln genannt (Pause, Hauptschalter, Frage nach der Vertretung, Schalter des Planers, Planungsreife).
    - Fail closed: unlesbarer Stand = AUS und Warnung; was nicht geprüft werden kann, gilt als nicht erfüllt.
    ========================================================================== */
