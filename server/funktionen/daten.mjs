@@ -49,7 +49,7 @@ import { einheitenBedarfAngleichen, einheitenBedarfFehler } from "../lib/einheit
 import { einsatzbereicheAngleichen } from "../lib/einsatzbereiche.mjs";
 import { bestandZuordnungenBereinigen } from "../lib/einsatz-waisen.mjs";
 import { ablageSchluessel, altHash, erstanmeldefrist, erstanmeldefristVersaeumt } from "../lib/codes.mjs";
-import { betreiberZweifaktor, betreiberFaktorFrisch, betreiberFaktorKennung, rollenFaktorKennung, betreiberZweifaktorId, rollenZweifaktor, zweifaktorRolle, merkenErlaubt,
+import { betreiberZweifaktor, betreiberFaktorFrisch, betreiberFaktorKennung, rollenFaktorKennung, betreiberZweifaktorId, betreiberPflicht, rollenZweifaktor, zweifaktorRolle, merkenErlaubt,
   rollenSitzungOhneFaktor } from "../lib/betreiber-zweifaktor.mjs";
 import { ersteinrichtungOffen, ersteinrichtungsZugang } from "../lib/zugangscode-ersteinrichtung.mjs";
 import { vertretungswegAn } from "../lib/kontowiederherstellung-zugang.mjs";
@@ -6627,7 +6627,16 @@ async function behandeln(req, context, ctx) {
     if (pfad === "lohnfreigabe-standard" && req.method === "POST") {
       if (lohnStichtagRoh() === null) return antwort({ fehler: "Nicht gefunden." }, 404);
       const kS = kennung(req, s);
-      if (s.rolle !== "betreiber" || s.demo === true || s0.zweifaktor !== true) {
+      if (s.rolle !== "betreiber" || s.demo === true || s.nurSicherung === true || s.intelligence === true || s.platzhalter === true) {
+        await protokoll("schreiben", kS, "abgewiesen", `Lohn-Standard einführen · Rolle ${s.rolle}`, wer);
+        return antwort({ fehler: "Den Lohn-Standard führt nur der Betreiber mit zweitem Faktor ein.", text: absageText(s.rolle) }, 403);
+      }
+      if (betreiberPflicht() && s0.zweifaktor !== true) {
+        await sitzungBeenden(merkmalAus(req));
+        await protokoll("zweifaktor", kS, "abgewiesen", "Lohn-Standard: Pflicht ohne zweiten Faktor", wer);
+        return antwort({ fehler: "Für Betreiber ist ein zweiter Faktor Pflicht. Bitte neu anmelden.", zweifaktor: "neu-anmelden" }, 401);
+      }
+      if (s0.zweifaktor !== true) {
         await protokoll("schreiben", kS, "abgewiesen", `Lohn-Standard einführen · Rolle ${s.rolle}`, wer);
         return antwort({ fehler: "Den Lohn-Standard führt nur der Betreiber mit zweitem Faktor ein.", text: absageText(s.rolle) }, 403);
       }
@@ -6677,20 +6686,26 @@ async function behandeln(req, context, ctx) {
        keine Zahlung. Spur ohne Namen. */
     if (pfad === "preisversion" && req.method === "POST") {
       const kP = kennung(req, s);
-      if (s.rolle !== "betreiber" || s.demo) {
+      if (s.rolle !== "betreiber" || s.demo || s.nurSicherung === true || s.intelligence === true || s.platzhalter === true) {
         await protokoll("schreiben", kP, "abgewiesen", `Preisversion wechseln · Rolle ${s.rolle}`, wer);
         return antwort({ fehler: "Die Preisversion eines Vertrags ändert nur der Betreiber.", text: absageText(s.rolle) }, 403);
+      }
+      if (betreiberPflicht() && s0.zweifaktor !== true) {
+        await sitzungBeenden(merkmalAus(req));
+        await protokoll("zweifaktor", kP, "abgewiesen", "Preisversion wechseln: Pflicht ohne zweiten Faktor", wer);
+        return antwort({ fehler: "Für Betreiber ist ein zweiter Faktor Pflicht. Bitte neu anmelden.", zweifaktor: "neu-anmelden" }, 401);
       }
       if (!frisch(s)) return neuAnmelden();
       const bP = await bremse("schreiben", kP);
       if (!bP.frei) return zuVielAntwort(bP.wartet);
+      const { mandantId: zielP, von: vonP } = rumpf && typeof rumpf === "object" && !Array.isArray(rumpf) ? rumpf : {};
       return await unterRaumsperre(s.bestand, async () => {
         const mitP = await bestandLesenStreng(store, s.bestand);
         if (!mitP) return antwort({ fehler: "Kein Bestand vorhanden." }, 404);
         const liste = Array.isArray(mitP.bestand.mandanten) ? mitP.bestand.mandanten : [];
-        const mP = liste.find((x) => x && typeof x === "object" && x.id === (rumpf && rumpf.mandantId));
+        const mP = typeof zielP === "string" ? liste.find((x) => x && typeof x === "object" && x.id === zielP) : null;
         if (!mP) return antwort({ fehler: "Kein Betrieb vorhanden." }, 404);
-        const w = versionWechseln(mP, rumpf && rumpf.von, paketTag());
+        const w = versionWechseln(mP, vonP, paketTag());
         if (!w.ok) {
           await protokoll("schreiben", kP, "abgewiesen", "Preisversion wechseln: ungültig", wer);
           return antwort({ fehler: w.grund }, 400);

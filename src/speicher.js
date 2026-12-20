@@ -3103,6 +3103,24 @@ export async function tarifwechsel(rumpf) {
       offen: "Ob der Tarifwechsel erfasst wurde, ist offen. Bitte die Seite neu laden und prüfen, bevor du erneut sendest." });
 }
 
+/* FB6-10: Preisversion eines Betriebs auf die aktuelle Version wechseln — { mandantId, von };
+   Datum setzt der Server, wirkt ab dem Folgemonat (keine rückwirkende Rechnungsänderung). */
+export async function preisversionWechseln(rumpf) {
+  return betreiberSenden("/api/preisversion", { method: "POST", body: JSON.stringify(rumpf) },
+    { gueltig: (d) => d.ok === true && typeof d.preisversion === "string" && Array.isArray(d.preisversionZustimmungen),
+      vorgabe: "Die Preisversion ließ sich nicht wechseln.",
+      offen: "Ob die Preisversion gewechselt wurde, ist offen. Bitte die Seite neu laden und prüfen, bevor du erneut sendest." });
+}
+
+/* FB6-10: Lohn-Standard (zweite Freigabe) je Betrieb einführen oder vor dem Wirkungsmonat zurücknehmen —
+   { mandantId, ab } oder { mandantId, zuruecknehmen: true }; dunkel hinter CENTRIC_LOHN_FREIGABE_STANDARD_AB. */
+export async function lohnfreigabeStandard(rumpf) {
+  return betreiberSenden("/api/lohnfreigabe-standard", { method: "POST", body: JSON.stringify(rumpf) },
+    { gueltig: (d) => d.ok === true && !!d.ereignis && typeof d.ereignis.aktion === "string" && typeof d.ereignis.ab === "string",
+      vorgabe: "Der Lohn-Standard ließ sich nicht aktualisieren.",
+      offen: "Ob die Änderung am Lohn-Standard gespeichert wurde, ist offen. Bitte die Seite neu laden und prüfen, bevor du erneut sendest." });
+}
+
 /** Betriebslage und Selbststarts — nur für den Betreiber. */
 export async function lage(tage) {
   const a = await fetch(`/lage?tage=${tage || 30}`, { headers: kopf() });

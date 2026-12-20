@@ -35,7 +35,7 @@ import { moduleinstellungenSicht } from "./branchenmodule.mjs";
 import { vorgabenBetriebsratSicht, VORGABEN_BETRIEBSRAT_LESEN } from "./vorgaben.mjs";
 import { kiSteuerungSicht, kiSteuerungSichtVoll } from "./ki-steuerung.mjs";
 /* A-6, Koordinator 03.12.: nur der Wahrheitswert „wirkt die Pause des Betriebsrats“ geht in dessen Sicht (kiSteuerungSicht). */
-import { kiBetriebsratPauseAn, tarifwechselAn, brGeltungServerAn, vertretungAggregiertAn, lohnfreigabePersonAn } from "./schalter.mjs";
+import { kiBetriebsratPauseAn, tarifwechselAn, brGeltungServerAn, vertretungAggregiertAn, lohnfreigabePersonAn, lohnStichtagRoh, LOHN_FREIGABE_STANDARD_FRUEHESTENS } from "./schalter.mjs";
 import { abschlussStatus } from "./monatsabschluss.mjs";
 import { urlaubskontoEigenes, urlaubskontenSichtVoll } from "./urlaubskonto.mjs";
 import { abschlussEintrag } from "./monatsabschluss-stand.mjs";
@@ -1645,6 +1645,15 @@ export function betreiberPersonSicht(p) {
   return aus;
 }
 
+const lohnMonatPlus = (ym, n) => {
+  const i = Number(ym.slice(0, 4)) * 12 + Number(ym.slice(5, 7)) - 1 + n;
+  return `${Math.floor(i / 12)}-${String((i % 12) + 1).padStart(2, "0")}`;
+};
+const fruehesterLohnStandardMonat = (heute, schalterAb) => {
+  const frist = Number(heute.slice(8, 10)) === 1 ? lohnMonatPlus(heute.slice(0, 7), 1) : lohnMonatPlus(heute.slice(0, 7), 2);
+  return [frist, schalterAb || LOHN_FREIGABE_STANDARD_FRUEHESTENS, LOHN_FREIGABE_STANDARD_FRUEHESTENS].sort().at(-1);
+};
+
 /** Ein Betrieb in der Sicht des Betreibers. */
 export function betriebSichtBetreiber(m) {
   if (!istObj(m)) return null;
@@ -1654,6 +1663,20 @@ export function betriebSichtBetreiber(m) {
   /* W89: mit Schalter immer eine Liste (auch leer) — daran erkennt die Konsole den eigenen Weg und zeigt das Formular statt der
      Tarifauswahl; ohne Schalter fehlt das Feld (Konsole wie bisher). */
   if (tarifwechselAn()) aus.tarifVerlauf = Array.isArray(m.tarifVerlauf) ? m.tarifVerlauf.filter(istObj).map((e) => ({ ...e })) : [];
+  /* FB6-10 (dunkel, CENTRIC_LOHN_FREIGABE_STANDARD_AB): Stand des Lohn-Standards, nur lesend (ohne Personenbezug).
+     Ohne Schalter fehlt das Feld (Konsole wie bisher). Schreiben nur über POST /api/lohnfreigabe-standard. */
+  const lohnStdSchalter = lohnStichtagRoh();
+  if (lohnStdSchalter !== null) {
+    const std = istObj(m.einstellungen) && istObj(m.einstellungen.lohnFreigabeStandard) ? m.einstellungen.lohnFreigabeStandard : null;
+    const aktiv = !!std && !istObj(std.zurueckgenommen);
+    aus.lohnFreigabeStandard = {
+      fruehesterMonat: fruehesterLohnStandardMonat(laufenderTag(), lohnStdSchalter),
+      aktiv,
+      ab: aktiv && typeof std.ab === "string" ? std.ab : null,
+      eingefuehrtAm: aktiv && typeof std.eingefuehrtAm === "string" ? std.eingefuehrtAm : null,
+      zurueckgenommenAm: !aktiv && std && istObj(std.zurueckgenommen) && typeof std.zurueckgenommen.am === "string" ? std.zurueckgenommen.am : null,
+    };
+  }
   if (Array.isArray(m.adressAenderungen))
     aus.adressAenderungen = m.adressAenderungen.filter(istObj).map((a) => nimm(a, BETREIBER_ADRESSAENDERUNG));
   aus.personen = liste(m.personen).filter(istObj).map(betreiberPersonSicht);
