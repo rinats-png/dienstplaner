@@ -35,6 +35,40 @@ function StandardIcon({ name }) {
       return <svg {...props}><path d="M9 6l6 6-6 6" /></svg>;
     case "collapse":
       return <svg {...props}><path d="M15 6l-6 6 6 6" /></svg>;
+    case "start":
+      return <svg {...props}><path d="M4 11l8-6 8 6v8a1 1 0 0 1-1 1h-4v-6H9v6H5a1 1 0 0 1-1-1z" /></svg>;
+    case "ablauf":
+    case "folge":
+      return <svg {...props}><circle cx="6" cy="7" r="2" /><circle cx="18" cy="7" r="2" /><circle cx="12" cy="17" r="2" /><path d="M8 7h8M7 9l4 6M17 9l-4 6" /></svg>;
+    case "handbuch":
+    case "buch":
+      return <svg {...props}><path d="M5 5h6a3 3 0 0 1 3 3v11a2 2 0 0 0-2-2H5z" /><path d="M19 5h-3a3 3 0 0 0-2 1v13a2 2 0 0 1 2-2h3z" /></svg>;
+    case "hilfe":
+      return <svg {...props}><circle cx="12" cy="12" r="8" /><path d="M9.8 9.5a2.4 2.4 0 0 1 4.6.8c0 1.4-2.4 1.8-2.4 3.2" /><circle cx="12" cy="16.5" r=".6" fill="currentColor" stroke="none" /></svg>;
+    case "plan":
+    case "jahr":
+    case "meine":
+      return <svg {...props}><rect x="4" y="6" width="16" height="14" rx="2" /><path d="M8 4v4M16 4v4M4 10h16" /></svg>;
+    case "lage":
+    case "zeitachse":
+      return <svg {...props}><circle cx="12" cy="12" r="8" /><path d="M12 8v4l3 2" /></svg>;
+    case "einsatz":
+    case "personal":
+    case "einarbeitung":
+      return <svg {...props}><circle cx="9.5" cy="9" r="3" /><path d="M4.5 18a5 5 0 0 1 10 0" /><circle cx="17" cy="10" r="2" /><path d="M15.5 18a4 4 0 0 1 4-3.5" /></svg>;
+    case "antraege":
+    case "nachweise":
+    case "abrechnung":
+    case "pruef":
+      return <svg {...props}><path d="M6 4h9l3 3v13H6z" /><path d="M9 12h6M9 16h4" /></svg>;
+    case "offene":
+    case "boerse":
+    case "wuensche":
+      return <svg {...props}><path d="M7 8h11l-3-3M17 16H6l3 3" /></svg>;
+    case "einstellungen":
+    case "betrieb":
+    case "module":
+      return <svg {...props}><circle cx="12" cy="12" r="3" /><path d="M12 4v2M12 18v2M4 12h2M18 12h2M6.3 6.3l1.4 1.4M16.3 16.3l1.4 1.4M17.7 6.3l-1.4 1.4M7.7 16.3l-1.4 1.4" /></svg>;
     default:
       return <svg {...props}><rect x="4" y="4" width="16" height="16" rx="4" /><circle cx="12" cy="12" r="2.2" /></svg>;
   }
@@ -192,11 +226,7 @@ export function TabletNavigation({
                     data-nav-id={eintrag.id}
                   >
                     <span className="tc-nav-icon" aria-hidden="true">
-                      {eintrag.icon || (
-                        eintrag.kuerzel
-                          ? <span>{eintrag.kuerzel}</span>
-                          : <StandardIcon name="dot" />
-                      )}
+                      {eintrag.icon || <StandardIcon name={eintrag.id} />}
                     </span>
                     {mitText ? (
                       <span className="tc-nav-text">{eintrag.label}</span>

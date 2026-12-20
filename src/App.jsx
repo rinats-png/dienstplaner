@@ -2140,7 +2140,7 @@ function AppInnen() {
               </button>
               {!istBetreiber && (
                 <button type="button" className="tc-kopf-knopf" onClick={() => setPostfach(true)}
-                  aria-label={ungelesen > 0 ? `Postfach (${ungelesen} ungelesen)` : "Postfach"} title="Postfach"
+                  aria-label={ungelesen > 0 ? `Postfach ${ungelesen} ungelesen` : "Postfach"} title="Postfach"
                   style={{ position: "relative" }}>
                   <Icon n="brief" size={18} />
                   {ungelesen > 0 && <span className="tc-nav-abzeichen" style={{ position: "absolute", top: 4, right: 4, minWidth: 16, height: 16, padding: "0 4px", fontSize: 10 }}>{ungelesen}</span>}

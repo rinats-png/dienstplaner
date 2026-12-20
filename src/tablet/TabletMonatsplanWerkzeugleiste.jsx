@@ -307,7 +307,7 @@ export function TabletMonatsplanWerkzeugleiste({
               title={opt.label}
               onClick={() => onDichteChange && onDichteChange(opt.id)}
             >
-              {opt.kurz}
+              {opt.label}
             </button>
           ))}
         </div>
