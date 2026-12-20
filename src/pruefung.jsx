@@ -1387,27 +1387,27 @@ function rechnungHTML(rg) {
     <td style="text-align:right">${escHtml(p.einzel || "")}</td><td style="text-align:right">${escHtml(p.betrag)}</td></tr>`;
   return `<html xmlns:o="urn:schemas-microsoft-com:office:office" xmlns:w="urn:schemas-microsoft-com:office:word">
 <head><meta charset="utf-8"><title>${escHtml(rg.nummer)}</title>
-<style>body{font-family:Calibri,Arial,sans-serif;font-size:11pt;color:#111}
+<style>body{font-family:Calibri,Arial,sans-serif;font-size:11pt;color:#302721}
 h1{font-size:20pt;margin:0 0 4pt}table{width:100%;border-collapse:collapse;margin-top:14pt}
-th{text-align:left;font-size:9pt;color:#555;border-bottom:1px solid #999;padding:4pt 0}
-td{padding:5pt 0;border-bottom:1px solid #eee}
+th{text-align:left;font-size:9pt;color:#625950;border-bottom:1px solid #8f412b;padding:4pt 0}
+td{padding:5pt 0;border-bottom:1px solid #e3dbd0}
 .s td{border:none;padding:3pt 0}.r{text-align:right}</style></head><body>
 <table style="margin:0"><tr><td><h1>${escHtml(rg.betreiber.firma)}</h1>
-<div style="font-size:9pt;color:#555">${escHtml(rg.betreiber.anschrift).replace(/\n/g, "<br>")}</div></td>
+<div style="font-size:9pt;color:#625950">${escHtml(rg.betreiber.anschrift).replace(/\n/g, "<br>")}</div></td>
 <td class="r" style="vertical-align:top"><h1>RECHNUNG</h1>
 <div style="font-size:10pt">Nummer ${escHtml(rg.nummer)}<br>Datum ${escHtml(fDatum(rg.datum))}<br>Zeitraum ${escHtml(rg.zeitraum)}<br>Fällig ${escHtml(fDatum(rg.faellig))}</div>
 </td></tr></table>
-<p style="margin-top:22pt;font-size:9pt;color:#555">Rechnungsempfänger</p>
-<p style="margin:0"><b>${escHtml(rg.mandant)}</b><br><span style="font-size:10pt;color:#333">${escHtml(rg.anschrift || "").replace(/\n/g, "<br>")}</span></p>
+<p style="margin-top:22pt;font-size:9pt;color:#625950">Rechnungsempfänger</p>
+<p style="margin:0"><b>${escHtml(rg.mandant)}</b><br><span style="font-size:10pt;color:#302721">${escHtml(rg.anschrift || "").replace(/\n/g, "<br>")}</span></p>
 <table><tr><th>Position</th><th class="r">Menge</th><th class="r">Einzel</th><th class="r">Betrag</th></tr>
 ${rg.positionen.map(z).join("")}</table>
 <table class="s" style="margin-top:12pt"><tr><td></td><td class="r" style="width:120pt">Zwischensumme</td><td class="r" style="width:90pt">${escHtml(eur(rg.netto))}</td></tr>
 ${rg.rabattBetrag > 0 ? `<tr><td></td><td class="r">Rabatt ${escHtml(rg.rabattText)}</td><td class="r">−${escHtml(eur(rg.rabattBetrag))}</td></tr>` : ""}
 <tr><td></td><td class="r">Umsatzsteuer ${escHtml(rg.steuersatz)} %</td><td class="r">${escHtml(eur(rg.steuer))}</td></tr>
 <tr><td></td><td class="r"><b>Gesamtbetrag</b></td><td class="r"><b>${escHtml(eur(rg.brutto))}</b></td></tr></table>
-<p style="margin-top:20pt;font-size:10pt;color:#333">Zahlbar ohne Abzug bis ${escHtml(fDatum(rg.faellig))}<br>
+<p style="margin-top:20pt;font-size:10pt;color:#302721">Zahlbar ohne Abzug bis ${escHtml(fDatum(rg.faellig))}<br>
 IBAN ${escHtml(rg.betreiber.iban)}<br>Verwendungszweck ${escHtml(rg.nummer)}</p>
-<p style="font-size:8.5pt;color:#666">Umsatzsteuer-Identifikationsnummer ${escHtml(rg.betreiber.ustId)}<br>
+<p style="font-size:8.5pt;color:#625950">Umsatzsteuer-Identifikationsnummer ${escHtml(rg.betreiber.ustId)}<br>
 Die Abrechnung erfolgt nach vergebenen Zugängen zum Stichtag der Rechnungsstellung.</p>
 </body></html>`;
 }
@@ -5921,31 +5921,31 @@ function handbuchDruck(m) {
 <title>CENTRIC — Handbuch · ${esc(m.name)}</title><style>
 @page{size:A4;margin:20mm 18mm}
 *{box-sizing:border-box}
-body{font-family:'Instrument Sans',-apple-system,'Segoe UI',Roboto,sans-serif;color:#1C1917;font-size:10.5pt;
+body{font-family:Geist,-apple-system,'Segoe UI',Roboto,sans-serif;color:#302721;font-size:10.5pt;
   line-height:1.6;margin:0}
 .deckel{page-break-after:always;padding-top:70mm}
 .deckel h1{font-size:44pt;font-weight:300;letter-spacing:-2px;margin:6px 0 4px}
-.deckel .unter{font-size:13pt;color:#57534E}
+.deckel .unter{font-size:13pt;color:#625950}
 .deckel .betrieb{font-size:15pt;font-weight:600;margin-top:34mm}
-.deckel .stand{font-size:9.5pt;color:#57534E;margin-top:4px}
-.rub{font-size:8pt;font-weight:700;letter-spacing:.16em;text-transform:uppercase;color:#0F766E}
+.deckel .stand{font-size:9.5pt;color:#625950;margin-top:4px}
+.rub{font-size:8pt;font-weight:700;letter-spacing:.16em;text-transform:uppercase;color:#8f412b}
 .inhalt{page-break-after:always}
 .inhalt ol{padding-left:18px}
 .inhalt li{padding:5px 0;font-size:11pt}
-.inhalt .d{color:#57534E;font-size:9pt}
+.inhalt .d{color:#625950;font-size:9pt}
 h2{font-size:19pt;font-weight:600;letter-spacing:-.5px;margin:6px 0 8px}
 section{page-break-before:always}
-.ein{color:#57534E;margin:0 0 16px;font-size:11pt}
-.ab{break-inside:avoid;margin-bottom:16px;padding-bottom:14px;border-bottom:1px solid #E5E7EB}
+.ein{color:#625950;margin:0 0 16px;font-size:11pt}
+.ab{break-inside:avoid;margin-bottom:16px;padding-bottom:14px;border-bottom:1px solid #d7cdc0}
 .ab:last-child{border-bottom:none}
 h3{font-size:12.5pt;font-weight:650;margin:0 0 6px}
 p{margin:0 0 10px}
 ol.s{padding-left:20px;margin:0 0 12px}
 ol.s li{padding:3px 0}
-.ok{background:#F0FDF4;border:1px solid #BBF7D0;border-radius:6px;padding:9px 12px;
+.ok{background:#e6f2e8;border:1px solid #2a644a;border-radius:6px;padding:9px 12px;
   margin:0 0 10px;font-size:9.5pt}
-.ok b{color:#15803D;font-size:8pt;letter-spacing:.1em;text-transform:uppercase}
-.merke{border-left:3px solid #0F766E;padding:6px 0 6px 12px;color:#57534E;font-size:10pt}
+.ok b{color:#2a644a;font-size:8pt;letter-spacing:.1em;text-transform:uppercase}
+.merke{border-left:3px solid #8f412b;padding:6px 0 6px 12px;color:#625950;font-size:10pt}
 </style></head><body>${teile.join("")}</body></html>`;
 }
 const ABLAUF = [

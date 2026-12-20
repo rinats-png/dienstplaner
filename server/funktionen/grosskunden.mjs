@@ -20,6 +20,7 @@ import {
   tarifVon,
 } from "../lib/preise.mjs";
 import { personAktivAm, planerEingabenFuerTarif } from "../lib/planer-zaehlung.mjs";
+import { CRYSTAL_DRUCK_CSP_STRENG, CRYSTAL_DRUCK_FONT, crystalLogoImg } from "../lib/crystal-druckmarke.mjs";
 
 /* ==========================================================================
    GROSSKUNDENVERWALTUNG, PREISLISTE, ANGEBOTSRECHNER, ANGEBOTE & WIEDERVORLAGEN
@@ -906,33 +907,36 @@ export function angebotHtmlRendern(angebot) {
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <meta http-equiv="Content-Security-Policy" content="${CRYSTAL_DRUCK_CSP_STRENG}" />
   <title>Angebot ${htmlEscape(angebot.nummer)} — ${htmlEscape(angebot.mandantName)}</title>
   <style>
     * { box-sizing: border-box; }
-    body { font-family: system-ui, -apple-system, sans-serif; margin: 0; padding: 32px; color: #16181d; background: #ffffff; line-height: 1.5; }
+    body { font-family: ${CRYSTAL_DRUCK_FONT}; margin: 0; padding: 32px; color: #302721; background: #fffbf5; line-height: 1.5; }
     .blatt { max-width: 820px; margin: 0 auto; }
-    header { display: flex; justify-content: space-between; align-items: flex-start; gap: 24px; border-bottom: 2px solid #16181d; padding-bottom: 18px; margin-bottom: 24px; }
-    h1 { font-size: 24px; margin: 0 0 4px; }
-    h2 { font-size: 14px; text-transform: uppercase; letter-spacing: .06em; color: #4b5563; margin: 24px 0 10px; }
-    .meta { font-size: 13px; color: #4b5563; text-align: right; }
-    .badge { display: inline-block; padding: 3px 10px; border: 1px solid #9ca3af; border-radius: 999px; font-size: 12px; font-weight: 600; margin-top: 6px; }
+    .marke { margin-bottom: 10px; }
+    header { display: flex; justify-content: space-between; align-items: flex-start; gap: 24px; border-bottom: 2px solid #8f412b; padding-bottom: 18px; margin-bottom: 24px; }
+    h1 { font-size: 24px; margin: 0 0 4px; color: #302721; }
+    h2 { font-size: 13px; text-transform: uppercase; letter-spacing: .06em; color: #8f412b; margin: 24px 0 10px; }
+    .meta { font-size: 13px; color: #625950; text-align: right; }
+    .badge { display: inline-block; padding: 3px 10px; border: 1px solid #8f412b; background: #f7dece; color: #8f412b; border-radius: 999px; font-size: 12px; font-weight: 600; margin-top: 6px; }
     table { width: 100%; border-collapse: collapse; margin-top: 8px; }
-    th, td { text-align: left; padding: 9px 10px; border-bottom: 1px solid #e5e7eb; font-size: 13.5px; }
-    th { font-size: 12px; text-transform: uppercase; letter-spacing: .04em; color: #4b5563; }
+    th, td { text-align: left; padding: 9px 10px; border-bottom: 1px solid #e3dbd0; font-size: 13.5px; }
+    th { font-size: 12px; text-transform: uppercase; letter-spacing: .04em; color: #625950; }
     .num { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
-    .summe td { font-weight: 700; font-size: 15px; border-top: 2px solid #16181d; border-bottom: none; }
-    .muted { color: #6b7280; font-size: 12px; }
-    .hinweis { font-size: 12.5px; color: #374151; background: #f3f4f6; padding: 10px 14px; border-radius: 6px; margin-top: 12px; }
-    .box { margin-top: 20px; padding: 14px 16px; border: 1px solid #e5e7eb; border-radius: 6px; }
-    ul { margin: 8px 0 0; padding-left: 18px; font-size: 12.5px; color: #4b5563; }
-    footer { margin-top: 32px; padding-top: 12px; border-top: 1px solid #e5e7eb; font-size: 12px; color: #6b7280; }
-    @media print { body { padding: 0; } .noprint { display: none; } }
+    .summe td { font-weight: 700; font-size: 15px; border-top: 2px solid #8f412b; border-bottom: none; color: #302721; }
+    .muted { color: #625950; font-size: 12px; }
+    .hinweis { font-size: 12.5px; color: #302721; background: #f5f1e9; border-left: 3px solid #8f412b; padding: 10px 14px; border-radius: 6px; margin-top: 12px; }
+    .box { margin-top: 20px; padding: 14px 16px; border: 1px solid #d7cdc0; background: #ffffff; border-radius: 8px; }
+    ul { margin: 8px 0 0; padding-left: 18px; font-size: 12.5px; color: #625950; }
+    footer { margin-top: 32px; padding-top: 12px; border-top: 1px solid #e3dbd0; font-size: 12px; color: #625950; }
+    @media print { body { background: #ffffff; padding: 0; } .noprint { display: none; } }
   </style>
 </head>
 <body>
   <div class="blatt">
     <header>
       <div>
+        <div class="marke">${crystalLogoImg(26)}</div>
         <h1>Individuelles Angebot</h1>
         <div><strong>${htmlEscape(angebot.titel)}</strong></div>
         <div class="muted">Mandant: ${htmlEscape(angebot.mandantName)}</div>
@@ -1694,7 +1698,7 @@ export default async function grosskundenBehandeln(req) {
           "content-type": "text/html; charset=utf-8",
           "cache-control": "no-store",
           "x-content-type-options": "nosniff",
-          "content-security-policy": "default-src 'none'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'",
+          "content-security-policy": CRYSTAL_DRUCK_CSP_STRENG,
         },
       });
     }

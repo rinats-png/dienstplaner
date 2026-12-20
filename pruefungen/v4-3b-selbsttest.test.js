@@ -118,9 +118,14 @@ const ABLAUF = "src/ansichten/testablauf.jsx";
  *  Achtzehnte bewusste Abweichung (P0-ABRECHNUNG-01, 20.12.2026, Pin-Neubasierung PR #757): src/pruefung.jsx:207 übergibt die
  *  kanonische Inklusivpaket-Zahl an branchenpaketeZeile(undefined, undefined, 2) (0 neue Farb-/Formliterale, 0 Attributänderungen).
  *  Zeilenzahl unverändert (7866), zeilenMehr 93 bleibt; Prüfsumme b26d52e8… → 39c9f28a….
+ *  Neunzehnte bewusste Abweichung (CR-10-FIX, 20.12.2026): Druckdokument-Kopien rechnungHTML (9 Hex-Literale unverändert)
+ *  und handbuchDruck (12 Hex-Literale unverändert, Geist statt Instrument Sans) in src/pruefung.jsx auf Crystal-1.5-Tokens
+ *  (#302721, #625950, #8f412b, #d7cdc0, #e3dbd0, #e6f2e8, #2a644a) angeglichen (Parität zu src/lib/fachlogik.js und
+ *  src/lib/handbuch.js, 0 neue Farb-/Formliterale, 0 Attributänderungen). Zeilenzahl unverändert (7866), zeilenMehr 93 bleibt;
+ *  Prüfsumme 39c9f28a… → dbb29358….
  *  Die Datei bleibt byte-genau festgelegt: Prüfsumme der Datei mit diesen Änderungen. Jede weitere
  *  Änderung an der Datei macht die Prüfung rot, wie zuvor gegen die Basis. */
-const NACHTRAG_QS2 = { [PRUEF]: { sha256: "39c9f28a3dd450002a4de36652b2ef17bc9231219b164c39a05bfddc4f54d666", zeilenMehr: 93 } };
+const NACHTRAG_QS2 = { [PRUEF]: { sha256: "dbb29358abf9c0aa973aa647e760c4ca2544b6cb37581c484c99296db95f72b8", zeilenMehr: 93 } };
 const erwartetSha = (fx, d) => (NACHTRAG_QS2[d] ? NACHTRAG_QS2[d].sha256 : fx.dateien[d].sha256);
 
 /** Feste Zuordnung je Stelle (Quelltextreihenfolge). alt = Radius vorher (px); keine feste Kante (Höhe aus Inhalt). */

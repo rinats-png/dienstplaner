@@ -8,13 +8,22 @@ import { landFuerEinheit, einheitDienst, abweichendVomBetriebsmodell } from "../
 import { schichtmodellHinweis } from "./schichtmodell-schalter.js";
 import { zweiterZeiten, ohneUhrzeit } from "./format.js";
 import { istEntwurfstag } from "../../server/lib/planfreigabe.mjs";
+import { CRYSTAL_DRUCK_CSP, CRYSTAL_DRUCK_FONT, crystalLogoImg } from "../../server/lib/crystal-druckmarke.mjs";
 
 /** Meta-CSP der Druckseite: nur eingebettete Styles, keine Skripte, keine Verbindungen. */
-export const DRUCK_CSP = "default-src 'none'; style-src 'unsafe-inline'; img-src data:";
+export const DRUCK_CSP = CRYSTAL_DRUCK_CSP;
 
 export const maskiere = (x) => String(x == null ? "" : x).replace(/&/g, "&amp;").replace(/</g, "&lt;")
   .replace(/>/g, "&gt;").replace(/"/g, "&quot;").replace(/'/g, "&#39;");
-export const farbeSicher = (x) => (/^#[0-9a-f]{3,8}$/i.test(String(x || "")) ? x : "inherit");
+export const farbeSicher = (x) => {
+  const s = String(x == null ? "" : x).trim();
+  return /^#(?:[0-9a-f]{3}|[0-9a-f]{4}|[0-9a-f]{6}|[0-9a-f]{8})$/i.test(s) ? s : "inherit";
+};
+const ALT_DIENSTFARBE_DRUCK = Object.freeze({
+  "#017070": "#1f4e99",
+  "#0f766e": "#126369",
+});
+const altPetrolDruck = (s) => (s === "inherit" ? s : (ALT_DIENSTFARBE_DRUCK[s.toLowerCase()] || s));
 
 /** daten: { m (Betrieb), e (Einheit oder undefined), ym2 ("JJJJ-MM"), einheitId, fg (Freigabestand oder null) } */
 export function aushangHtml({ m, e, ym2, einheitId, fg }) {
@@ -38,25 +47,26 @@ export function aushangHtml({ m, e, ym2, einheitId, fg }) {
 <meta http-equiv="Content-Security-Policy" content="${DRUCK_CSP}">
 <title>Dienstplan ${MON[mo - 1]} ${y}</title><style>
 @page{size:A4 landscape;margin:12mm}
-body{font-family:'Instrument Sans',-apple-system,'Segoe UI',Roboto,sans-serif;color:#111827;margin:0}
+body{font-family:${CRYSTAL_DRUCK_FONT};color:#302721;margin:0}
 h1{font-size:22pt;font-weight:300;letter-spacing:-.03em;margin:0}
 h1 b{font-weight:700}
-.kopf{display:flex;justify-content:space-between;align-items:flex-end;border-bottom:2.5px solid #2C4E5C;padding-bottom:9px;margin-bottom:14px}
-.rub{font-size:8pt;font-weight:700;letter-spacing:.16em;text-transform:uppercase;color:#3E6478}
+.kopf{display:flex;justify-content:space-between;align-items:flex-end;gap:16px;border-bottom:2.5px solid #8f412b;padding-bottom:9px;margin-bottom:14px}
+.marke-zeile{display:flex;align-items:center;gap:10px;margin-bottom:4px}
+.rub{font-size:8pt;font-weight:700;letter-spacing:.16em;text-transform:uppercase;color:#8f412b}
 table{width:100%;border-collapse:collapse;table-layout:fixed}
-th{font-size:8.5pt;font-weight:700;text-transform:uppercase;letter-spacing:.09em;color:#5A6670;padding:6px 4px;border-bottom:1.5px solid #2C4E5C}
-td{border:1px solid #E3E1DD;height:74px;vertical-align:top;padding:5px 6px;overflow-wrap:anywhere}
-.tag{font-size:8.5pt;color:#5A6670;font-weight:600}
-.we{background:#F5F4F2}.fei{background:#FEF2F2}
+th{font-size:8.5pt;font-weight:700;text-transform:uppercase;letter-spacing:.09em;color:#625950;padding:6px 4px;border-bottom:1.5px solid #321c16}
+td{border:1px solid #d7cdc0;height:74px;vertical-align:top;padding:5px 6px;overflow-wrap:anywhere}
+.tag{font-size:8.5pt;color:#625950;font-weight:600}
+.we{background:#f5f1e9}.fei{background:#ffeaec}
 .d{margin-top:5px;font-size:13pt;font-weight:700;letter-spacing:-.02em}
-.z{font-size:7.5pt;color:#5A6670;margin-top:1px}
-.fuss{margin-top:12px;font-size:8pt;color:#5A6670;display:flex;justify-content:space-between;border-top:1px solid #E3E1DD;padding-top:7px}
+.z{font-size:7.5pt;color:#625950;margin-top:1px}
+.fuss{margin-top:12px;font-size:8pt;color:#625950;display:flex;justify-content:space-between;border-top:1px solid #d7cdc0;padding-top:7px}
 </style></head><body>
-<div class="kopf"><div><div class="rub">${h(m.name)}</div>
+<div class="kopf"><div><div class="marke-zeile">${crystalLogoImg(22)}<div class="rub">${h(m.name)}</div></div>
 <h1>${e ? h(e.name) : ""} — <b>${MON[mo - 1]} ${y}</b></h1></div>
 <div style="text-align:right"><div class="rub">${fg ? `Freigegeben · Stand ${h(fg.stand)}` : "Entwurf"}</div>
-<div style="font-size:8pt;color:#5A6670;margin-top:3px">${fg ? h(fg.zeit) : `erstellt ${new Date().toLocaleString("de-DE", { timeZone: "Europe/Berlin" })}`}</div></div></div>
-${hinweis ? `<div class="hinweis" style="font-size:9pt;color:#5A6670;margin:-6px 0 10px">${h(hinweis)}</div>\n` : ""}<table><thead><tr>${DOW.map((d) => `<th>${d}</th>`).join("")}</tr></thead><tbody>
+<div style="font-size:8pt;color:#625950;margin-top:3px">${fg ? h(fg.zeit) : `erstellt ${new Date().toLocaleString("de-DE", { timeZone: "Europe/Berlin" })}`}</div></div></div>
+${hinweis ? `<div class="hinweis" style="font-size:9pt;color:#625950;margin:-6px 0 10px">${h(hinweis)}</div>\n` : ""}<table><thead><tr>${DOW.map((d) => `<th>${d}</th>`).join("")}</tr></thead><tbody>
 ${woch.map((w) => `<tr>${w.map((d) => {
   if (!d) return '<td style="border:none"></td>';
   const fei = feiertag(d, landFuerEinheit(m, einheitId));
@@ -65,7 +75,7 @@ ${woch.map((w) => `<tr>${w.map((d) => {
   const id = m.sichtEntwuerfe && istEntwurfstag(m, d, m.sichtEntwuerfe.heute) ? null : einheitDienst(m, einheitId, d);
   const da = id && map[id];
   return `<td class="${fei ? "fei" : we ? "we" : ""}"><div class="tag">${Number(d.slice(8))}${fei ? " · Feiertag" : ""}</div>
-${da ? `<div class="d" style="color:${farbeSicher(da.farbe)}">${h(da.kurz)}</div><div class="z">${ohneUhrzeit(da) ? "ohne Uhrzeit" : `${h(da.start)}–${h(da.ende)}${h(zweiterZeiten(da))}`}</div>` : ""}</td>`;
+${da ? `<div class="d" style="color:${altPetrolDruck(farbeSicher(da.farbe))}">${h(da.kurz)}</div><div class="z">${ohneUhrzeit(da) ? "ohne Uhrzeit" : `${h(da.start)}–${h(da.ende)}${h(zweiterZeiten(da))}`}</div>` : ""}</td>`;
 }).join("")}</tr>`).join("")}
 </tbody></table>
 <div class="fuss"><span>CENTRIC · ${h(m.name)}</span><span>Zum Aushang bestimmt. Änderungen werden gesondert bekanntgegeben.</span></div>

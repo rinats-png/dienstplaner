@@ -115,7 +115,11 @@ describe("W63 Zahlung & Testrechnung — Pure Logik, XSS & Klinik-Pflege", () =>
 
     expect(testHtml).toContain("TESTRECHNUNG — KEINE ZAHLUNGSFORDERUNG");
     expect(testHtml).not.toContain("<script>");
-    expect(testHtml).not.toContain("<img ");
+    expect(testHtml).not.toContain("<img src=x");
+    const imgs = testHtml.match(/<img\b[^>]*>/gi) || [];
+    expect(imgs).toHaveLength(1);
+    expect(imgs[0]).toContain('src="data:image/svg+xml;base64,');
+    expect(imgs[0]).toContain('alt="CENTRIC"');
     expect(testHtml).not.toContain("<svg ");
     expect(testHtml).not.toContain("<a href=");
     expect(testHtml).toContain("&lt;script&gt;alert(1)&lt;/script&gt;");
