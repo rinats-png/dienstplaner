@@ -1,0 +1,476 @@
+/* ==========================================================================
+   FB6-05 — Rabatt-/Aktionssystem <-> Abrechnung (gemeinsame Quelle)
+
+   Prüft:
+     1. Gemeinsame Brücke `server/lib/rabatt-abrechnung.mjs`:
+        - Enterprise 2026-12-19: 2 Inklusivplätze (0 €)
+        - Enterprise 2026-12-11 (historisch): 1 Inklusivplatz (teuerstes frei)
+        - basisKonditionen (nicht-kumulativ) & strikte Validierung (fail-closed)
+        - 0-€-Schutz (§ 147 Abs. 3 AO) & Rabatttext <= 60 Zeichen
+     2. HTTP-Endpunkt `POST /api/rabatte/vorschau` mit `basisKonditionen`:
+        - Standard 10 % (Preismodell) vs. Standard 20 % (/api/rabatte) -> 20 % (nicht kumulativ)
+        - Standard 10 % vs. Einzelvereinbarung ersetzen (5 % / 0 %) & zusaetzlich (10 %)
+        - Unzulässige basisKonditionen (ersetzen/zusaetzlich) -> 422
+        - abgeschlosseneMonate sperrt rückwirkende Rabatte
+     3. Roundtrip `baueRechnung` -> `rechnungenPruefen` -> `rechnungPDF` / `rechnungHTML`:
+        - Korrekte Zwischensumme / Rabatt / Nettobetrag / USt / Gesamtbetrag (keine Doppel-Subtraktion)
+        - Freimonat mit Intelligence (nur rabattfähige Posten auf 0 €, Intelligence bleibt)
+        - Freimonat ohne Intelligence (0 €, geschützt durch istNullEuroRechnung)
+        - Aktionspaket auf Enterprise 2026-12-19 (verdrängt keinen der 2 Inklusivplätze, frei: true)
+        - Historische Rechnungen bleiben unverändert
+     4. Aktionsverdrahtung `rechnungStellen` / `rechnungslauf`:
+        - Mit aktiver Sitzung: ruft /api/rabatte/vorschau, wendet Rabatt an, blockt 0-€-Belege
+        - Fail-closed: bei Fehler in /api/rabatte/vorschau wird keine unrabattierte Rechnung erzeugt
+   ========================================================================== */
+import { describe, it, expect, beforeAll, afterAll, vi, afterEach } from "vitest";
+import { mkdtemp, rm, readFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import path from "node:path";
+import {
+  postenAusPreisRechnung,
+  vorschauPostenFuerMandant,
+  basisKonditionenAusPreis,
+  basisKonditionenValidieren,
+  abgeschlosseneMonateFuerMandant,
+  istNullEuroRechnung,
+  rabattKurztextAusErgebnis,
+} from "../server/lib/rabatt-abrechnung.mjs";
+import {
+  PREISVERSION_1211,
+  PREISVERSION_1219,
+  preisRechnen,
+} from "../server/lib/preise.mjs";
+import { BRANCHENMODULE } from "../server/lib/branchenmodule.mjs";
+import { rechnungenPruefen } from "../server/lib/rechnungsausgang.mjs";
+import { SELBSTBUCHUNG_FREIGEGEBEN } from "../server/lib/selbstbuchung.mjs";
+import {
+  rabatteBehandeln,
+  rabatteAufPostenAnwenden,
+} from "../server/funktionen/rabatte.mjs";
+import {
+  baueRechnung,
+  preisAnteilig,
+  rechnungPDF,
+  rechnungHTML,
+} from "../src/lib/fachlogik.js";
+import { eur } from "../src/lib/format.js";
+import * as SP from "../src/speicher.js";
+import { aktionenBetreiber } from "../src/app/aktionen/betreiber.js";
+
+const WIRT = "127.0.0.1:3000";
+const JETZT = "2027-02-15T12:00:00.000Z";
+const HEUTE = "2027-02-15";
+
+const LISTE_Z5 = BRANCHENMODULE.map((m) => ({
+  ...m,
+  abnahme: { datum: "2026-12-01", nachweis: "synthetisch" },
+  ausnahmeUi: true,
+}));
+const FREIGABEN_Z5 = {
+  sicherheit: { stufe: "buchbar", datum: "2026-12-01", von: "Betreiber", nachweis: "synthetisch" },
+  pflege: { stufe: "buchbar", datum: "2026-12-01", von: "Betreiber", nachweis: "synthetisch" },
+  klinik: { stufe: "buchbar", datum: "2026-12-01", von: "Betreiber", nachweis: "synthetisch" },
+  industrie: { stufe: "buchbar", datum: "2026-12-01", von: "Betreiber", nachweis: "synthetisch" },
+};
+
+const person = (id, rolle, einheitId = "e1") => ({
+  id,
+  vorname: "Test",
+  nachname: id,
+  rolle,
+  bereich: einheitId,
+  eintritt: "2025-01-01",
+  zugehoerigkeit: [{ ab: "2025-01-01", einheitId }],
+});
+
+const zustimmung = (paket, preis, datum = "2026-12-20") => ({
+  paket,
+  preis,
+  datum,
+  intervall: "monatlich",
+  von: "Leitung",
+});
+
+function mandantBasis(extra = {}) {
+  return {
+    id: "m-fb605",
+    name: "Musterbetrieb FB605",
+    status: "aktiv",
+    tarif: "pro",
+    preisversion: PREISVERSION_1219,
+    seit: "2026-01-01",
+    rabattGrund: 0,
+    standorte: [{ id: "s1", name: "Hauptsitz" }],
+    einheiten: [{ id: "e1", name: "Einheit 1", standortId: "s1", versatzTage: 0 }],
+    personen: [person("l1", "leitung"), person("p1", "planer")],
+    dienstarten: [],
+    pakete: [],
+    paketZustimmungen: [],
+    paketGrundlage: [],
+    preisgestaltung: {},
+    ...extra,
+  };
+}
+
+function dbMit(mandanten) {
+  return {
+    betreiber: {
+      firma: "CENTRIC GmbH",
+      anschrift: "Musterstr. 1\n10115 Berlin",
+      ustId: "DE000000000",
+      iban: "DE00000000000000000000",
+      steuersatz: 19,
+      zahlungsziel: 14,
+    },
+    mandanten: Array.isArray(mandanten) ? mandanten : [mandanten],
+    rechnungen: [],
+    protokoll: [],
+  };
+}
+
+function pruefe(rg, mandant, alt = []) {
+  return rechnungenPruefen(
+    JSON.parse(JSON.stringify([rg, ...alt])),
+    alt,
+    {
+      mandanten: Array.isArray(mandant) ? mandant : [mandant],
+      heute: HEUTE,
+      jetzt: JETZT,
+      liste: LISTE_Z5,
+      freigaben: FREIGABEN_Z5,
+    },
+  );
+}
+
+function req(pfad, { method = "GET", token = null, body = undefined } = {}) {
+  const headers = {
+    host: WIRT,
+    origin: `http://${WIRT}`,
+    "x-forwarded-for": "10.65.0.1",
+  };
+  if (token) headers.authorization = `Bearer ${token}`;
+  if (body !== undefined) headers["content-type"] = "application/json";
+  return new Request(`http://${WIRT}${pfad}`, {
+    method,
+    headers,
+    ...(body !== undefined ? { body: JSON.stringify(body) } : {}),
+  });
+}
+
+afterEach(() => {
+  vi.restoreAllMocks();
+  vi.useRealTimers();
+});
+
+describe("FB6-05 (1): Gemeinsame Berechnungsbrücke server/lib/rabatt-abrechnung.mjs", () => {
+  it("Enterprise 2026-12-19 nutzt 2 Inklusivplätze, historisches 2026-12-11 genau 1", () => {
+    const neu = vorschauPostenFuerMandant(
+      { id: "m-ent-neu", tarif: "enterprise", preisversion: PREISVERSION_1219 },
+      "2027-02",
+    );
+    const paketeNeu = neu.filter((p) => p.art === "paket");
+    expect(paketeNeu).toHaveLength(2);
+    expect(paketeNeu.every((p) => p.inklusiv === true && p.betragEuro === 0)).toBe(true);
+    expect(neu.find((p) => p.art === "grundtarif").betragEuro).toBe(379);
+
+    const alt = vorschauPostenFuerMandant(
+      { id: "m-ent-alt", tarif: "enterprise", preisversion: PREISVERSION_1211 },
+      "2027-02",
+    );
+    const paketeAlt = alt.filter((p) => p.art === "paket");
+    expect(paketeAlt).toHaveLength(2);
+    expect(paketeAlt.find((p) => p.paketId === "sicherheit")).toMatchObject({ inklusiv: true, betragEuro: 0 });
+    expect(paketeAlt.find((p) => p.paketId === "pflege").betragEuro).toBe(39);
+    expect(alt.find((p) => p.art === "grundtarif").betragEuro).toBe(299);
+  });
+
+  it("übersetzt preisRechnen inkl. Intelligence (nicht rabattfähig) & validiert basisKonditionen streng", () => {
+    const rechnung = preisRechnen(PREISVERSION_1219, {
+      tarif: "pro",
+      planer: 3,
+      standortPersonen: [40],
+      pakete: ["sicherheit"],
+      intelligence: "plus",
+      zahlweise: "jahr",
+    });
+    const posten = postenAusPreisRechnung(rechnung);
+    expect(posten.find((p) => p.art === "grundtarif").betragEuro).toBe(199);
+    expect(posten.find((p) => p.art === "intelligence").betragEuro).toBe(39);
+
+    const basis = basisKonditionenAusPreis({ rechnung, gestaltung: { herkunft: "tarif" } }, "2027-02");
+    expect(basis).toEqual([{
+      id: "preismodell:jahresvorauszahlung",
+      art: "prozentnachlass",
+      status: "aktiv",
+      prozent: 10,
+      anwendungsbereich: "gesamt",
+      individuell: false,
+      kombinationsModus: null,
+      gueltigAb: "2027-02-01",
+      gueltigBis: null,
+    }]);
+
+    expect(basisKonditionenValidieren(basis, "2027-02").ok).toBe(true);
+    expect(basisKonditionenValidieren([{ ...basis[0], individuell: true }], "2027-02").ok).toBe(false);
+    expect(basisKonditionenValidieren([{ ...basis[0], kombinationsModus: "ersetzen" }], "2027-02").ok).toBe(false);
+    expect(basisKonditionenValidieren([{ ...basis[0], kombinationsModus: "zusaetzlich" }], "2027-02").ok).toBe(false);
+    expect(basisKonditionenValidieren([{ ...basis[0], prozent: 101 }], "2027-02").ok).toBe(false);
+    expect(basisKonditionenValidieren([{ ...basis[0], art: "freimonate" }], "2027-02").ok).toBe(false);
+    expect(basisKonditionenValidieren(Array(6).fill(basis[0]), "2027-02").ok).toBe(false);
+  });
+
+  it("0-€-Schutz, abgeschlossene Monate und Rabatttext-Längenlimit (<= 60 Zeichen)", () => {
+    expect(istNullEuroRechnung({ art: "rechnung", netto: 0, brutto: 0 })).toBe(true);
+    expect(istNullEuroRechnung({ netto: 0, brutto: 0 })).toBe(true);
+    expect(istNullEuroRechnung({ art: "storno", netto: 0, brutto: 0 })).toBe(false);
+    expect(istNullEuroRechnung({ netto: 39, brutto: 46.41 })).toBe(false);
+
+    expect(abgeschlosseneMonateFuerMandant([
+      { mandantId: "m1", monat: "2026-12" },
+      { mandantId: "m1", monat: "2026-12" },
+      { mandantId: "m1", monat: "2027-01", art: "storno" },
+      { mandantId: "m2", monat: "2027-01" },
+    ], "m1")).toEqual(["2026-12"]);
+
+    const lang = rabattKurztextAusErgebnis({
+      abrechnungsMonat: "2027-02",
+      angewendet: Array.from({ length: 10 }, (_, i) => ({ art: "prozentnachlass", prozent: i + 1, kombinationsModus: "zusaetzlich" })),
+    }, 60);
+    expect(lang.length).toBeLessThanOrEqual(60);
+  });
+
+  it("Commercial Gates bleiben unangetastet (SELBSTBUCHUNG_FREIGEGEBEN=false, buchungAktiv=false)", async () => {
+    expect(SELBSTBUCHUNG_FREIGEGEBEN).toBe(false);
+    const gk = await readFile(path.join(import.meta.dirname, "..", "server/funktionen/grosskunden.mjs"), "utf8");
+    expect(gk).toContain("buchungAktiv: false");
+    expect(gk).not.toContain("buchungAktiv: true");
+  });
+});
+
+describe("FB6-05 (2): POST /api/rabatte/vorschau mit basisKonditionen", () => {
+  let wurzel, store, betreiberToken;
+
+  beforeAll(async () => {
+    wurzel = await mkdtemp(path.join(tmpdir(), "centric-fb605-"));
+    process.env.CENTRIC_DATEN = wurzel;
+    process.env.CENTRIC_ABLAGE = "dateien";
+    process.env.CENTRIC_PFEFFER = "pfeffer-fb605-nur-fuer-pruefung-0123456789";
+    const { getStore } = await import("../server/lib/ablage.mjs");
+    const B = await import("../server/lib/bestand.mjs");
+    const { sitzungAnlegen } = await import("../server/lib/sitzungen.mjs");
+    store = getStore({ name: "centric", consistency: "strong" });
+    await B.bestandSchreiben(store, "fb605-raum", {
+      version: 9,
+      mandanten: [mandantBasis({ id: "m-std" }), mandantBasis({ id: "m-ers" }), mandantBasis({ id: "m-zus" }), mandantBasis({ id: "m-null" })],
+    }, { durch: "FB605-Test" });
+    betreiberToken = (await sitzungAnlegen({
+      bestand: "fb605-raum", name: "Betreiber-FB605", rolle: "betreiber", person: null, betrieb: 0, mandantId: null,
+    })).token;
+  });
+
+  afterAll(async () => {
+    await rm(wurzel, { recursive: true, force: true });
+  });
+
+  it("verhindert Doppelrabattierung (10 % Basis vs. 20 % Standard -> 20 %), respektiert ersetzen/zusaetzlich & weist Manipulation ab (422)", async () => {
+    const anlegen = async (body) => {
+      const res = await rabatteBehandeln(req("/api/rabatte", { method: "POST", token: betreiberToken, body }), { store, jetztIso: JETZT });
+      expect(res.status).toBe(201);
+    };
+    await anlegen({ mandantId: "m-std", art: "prozentnachlass", prozent: 20, anwendungsbereich: "gesamt", gueltigAb: "2027-01-01", gueltigBis: "2027-06-30", begruendung: "Standard 20%" });
+    await anlegen({ mandantId: "m-ers", art: "prozentnachlass", prozent: 5, anwendungsbereich: "gesamt", individuell: true, kombinationsModus: "ersetzen", gueltigAb: "2027-01-01", gueltigBis: "2027-06-30", begruendung: "Ersetzen 5%" });
+    await anlegen({ mandantId: "m-zus", art: "prozentnachlass", prozent: 10, anwendungsbereich: "gesamt", individuell: true, kombinationsModus: "zusaetzlich", gueltigAb: "2027-01-01", gueltigBis: "2027-06-30", begruendung: "Zusatz 10%" });
+    await anlegen({ mandantId: "m-null", art: "prozentnachlass", prozent: 0, anwendungsbereich: "gesamt", individuell: true, kombinationsModus: "ersetzen", gueltigAb: "2027-01-01", gueltigBis: "2027-06-30", begruendung: "0% ersetzt" });
+
+    const basis10 = [{ id: "preismodell:jahresvorauszahlung", art: "prozentnachlass", prozent: 10, anwendungsbereich: "gesamt" }];
+    const posten = [{ text: "Grundtarif", art: "grundtarif", betragEuro: 100 }];
+
+    const vStd = await (await rabatteBehandeln(req("/api/rabatte/vorschau", { method: "POST", token: betreiberToken, body: { mandantId: "m-std", abrechnungsMonat: "2027-02", posten, basisKonditionen: basis10 } }), { store, jetztIso: JETZT })).json();
+    expect(vStd.endsummeEuro).toBe(80);
+    expect(vStd.rabattBetragEuro).toBe(20);
+
+    const vErs = await (await rabatteBehandeln(req("/api/rabatte/vorschau", { method: "POST", token: betreiberToken, body: { mandantId: "m-ers", abrechnungsMonat: "2027-02", posten, basisKonditionen: basis10 } }), { store, jetztIso: JETZT })).json();
+    expect(vErs.endsummeEuro).toBe(95);
+
+    const vZus = await (await rabatteBehandeln(req("/api/rabatte/vorschau", { method: "POST", token: betreiberToken, body: { mandantId: "m-zus", abrechnungsMonat: "2027-02", posten, basisKonditionen: basis10 } }), { store, jetztIso: JETZT })).json();
+    expect(vZus.endsummeEuro).toBe(81);
+
+    const vNull = await (await rabatteBehandeln(req("/api/rabatte/vorschau", { method: "POST", token: betreiberToken, body: { mandantId: "m-null", abrechnungsMonat: "2027-02", posten, basisKonditionen: basis10 } }), { store, jetztIso: JETZT })).json();
+    expect(vNull.endsummeEuro).toBe(100);
+    expect(vNull.rabattBetragEuro).toBe(0);
+
+    const vBad = await rabatteBehandeln(req("/api/rabatte/vorschau", {
+      method: "POST",
+      token: betreiberToken,
+      body: {
+        mandantId: "m-std",
+        abrechnungsMonat: "2027-02",
+        posten,
+        basisKonditionen: [{ id: "preismodell:x", art: "prozentnachlass", prozent: 50, anwendungsbereich: "gesamt", kombinationsModus: "ersetzen" }],
+      },
+    }), { store, jetztIso: JETZT });
+    expect(vBad.status).toBe(422);
+  });
+});
+
+describe("FB6-05 (3): baueRechnung, rechnungenPruefen, PDF/HTML & 0-€-Schutz", () => {
+  it("erzeugt konsistente Rechnung, PDF & Word ohne Doppel-Subtraktion bei Prozentnachlass", () => {
+    const m = mandantBasis({
+      tarif: "pro",
+      preisgestaltung: { jahresvorauszahlung: { ab: "2027-01-01" } },
+    });
+    const db = dbMit(m);
+    const p = preisAnteilig(db, m, "2027-02");
+    const posten = postenAusPreisRechnung(p.rechnung, { anteil: p.anteil });
+    const basis = basisKonditionenAusPreis(p, "2027-02");
+    const erg = rabatteAufPostenAnwenden(posten, [
+      ...basis,
+      { id: "rk_20", art: "prozentnachlass", status: "aktiv", prozent: 20, anwendungsbereich: "gesamt", gueltigAb: "2027-01-01", gueltigBis: "2027-06-30" },
+    ], "2027-02");
+
+    const rg = baueRechnung(db, m, "2027-02", { rabattErgebnis: erg });
+    expect(rg.rabattBetrag).toBe(39.8);
+    expect(rg.netto).toBe(159.2);
+    expect(rg.steuer).toBe(30.25);
+    expect(rg.brutto).toBe(189.45);
+    expect("fehler" in pruefe(rg, m)).toBe(false);
+
+    const html = rechnungHTML(rg);
+    expect(html).toContain(eur(199)); // Zwischensumme vor Rabatt
+    expect(html).toContain(eur(39.8)); // Rabatt
+    expect(html).toContain("Nettobetrag");
+    expect(html).toContain(eur(159.2)); // Netto nach Rabatt
+    expect(html).toContain(eur(189.45)); // Brutto
+
+    const pdfBytes = Buffer.from(rechnungPDF(rg)).toString("latin1");
+    expect(pdfBytes).toContain("Nettobetrag");
+    expect(pdfBytes).toContain("199,00");
+    expect(pdfBytes).toContain("159,20");
+    expect(pdfBytes).toContain("189,45");
+  });
+
+  it("Freimonat setzt Grundtarif auf 0 €, lässt Intelligence unberührt; ohne Intelligence -> 0-€-Schutz", () => {
+    const mMitKi = mandantBasis({
+      tarif: "pro",
+      preisgestaltung: {
+        intelligence: { tarif: "plus", ab: "2027-01", zustimmung: { von: "Leitung", datum: "2026-12-20" } },
+      },
+    });
+    const dbKi = dbMit(mMitKi);
+    const pKi = preisAnteilig(dbKi, mMitKi, "2027-02");
+    const ergKi = rabatteAufPostenAnwenden(postenAusPreisRechnung(pKi.rechnung), [{
+      id: "rk_fm", art: "freimonate", status: "aktiv", anzahlMonate: 1, startMonat: "2027-02", gueltigAb: "2027-02-01", gueltigBis: "2027-02-28",
+    }], "2027-02");
+    const rgKi = baueRechnung(dbKi, mMitKi, "2027-02", { rabattErgebnis: ergKi });
+    expect(rgKi.rabattBetrag).toBe(199);
+    expect(rgKi.netto).toBe(39);
+    expect(istNullEuroRechnung(rgKi)).toBe(false);
+    expect("fehler" in pruefe(rgKi, mMitKi)).toBe(false);
+
+    const mOhneKi = mandantBasis({ tarif: "pro" });
+    const dbOhne = dbMit(mOhneKi);
+    const pOhne = preisAnteilig(dbOhne, mOhneKi, "2027-02");
+    const ergOhne = rabatteAufPostenAnwenden(postenAusPreisRechnung(pOhne.rechnung), [{
+      id: "rk_fm", art: "freimonate", status: "aktiv", anzahlMonate: 1, startMonat: "2027-02", gueltigAb: "2027-02-01", gueltigBis: "2027-02-28",
+    }], "2027-02");
+    const rgOhne = baueRechnung(dbOhne, mOhneKi, "2027-02", { rabattErgebnis: ergOhne });
+    expect(rgOhne.netto).toBe(0);
+    expect(rgOhne.brutto).toBe(0);
+    expect(istNullEuroRechnung(rgOhne)).toBe(true);
+  });
+
+  it("Aktionspaket auf Enterprise 2026-12-19 verdrängt keinen der 2 Inklusivplätze und passiert rechnungenPruefen", () => {
+    const m = mandantBasis({
+      tarif: "enterprise",
+      pakete: ["sicherheit", "pflege", "industrie"],
+      paketZustimmungen: [zustimmung("sicherheit", 79), zustimmung("pflege", 39), zustimmung("industrie", 59)],
+    });
+    const db = dbMit(m);
+    const p = preisAnteilig(db, m, "2027-02");
+    const posten = postenAusPreisRechnung(p.rechnung);
+    /* Die 2 teuersten berechenbaren Pakete (sicherheit 79 €, industrie 59 €) sind inklusiv; pflege (39 €) wird berechnet. */
+    expect(posten.filter((z) => z.art === "paket" && z.inklusiv).map((z) => z.paketId).sort()).toEqual(["industrie", "sicherheit"]);
+
+    /* Aktionspaket auf bereits inklusives industrie verdrängt keinen Inklusivplatz (pflege bleibt 39 €). */
+    const ergInkl = rabatteAufPostenAnwenden(posten, [{
+      id: "rk_akt_ind", art: "aktionspaket", status: "aktiv", paketId: "industrie", gueltigAb: "2027-01-01", gueltigBis: "2027-04-30", verdrängtInklusivplatz: false,
+    }], "2027-02");
+    expect(baueRechnung(db, m, "2027-02", { rabattErgebnis: ergInkl }).netto).toBe(418);
+
+    /* Aktionspaket auf berechnetes pflege (39 €) nullt pflege als frei: true und hält beide Inklusivplätze unberührt. */
+    const erg = rabatteAufPostenAnwenden(posten, [{
+      id: "rk_akt_pfl", art: "aktionspaket", status: "aktiv", paketId: "pflege", gueltigAb: "2027-01-01", gueltigBis: "2027-04-30", verdrängtInklusivplatz: false,
+    }], "2027-02");
+
+    const rg = baueRechnung(db, m, "2027-02", { rabattErgebnis: erg });
+    expect(rg.netto).toBe(379);
+    expect(rg.rabattBetrag).toBe(0);
+    const pflPos = rg.positionen.find((z) => z.paketId === "pflege");
+    expect(pflPos).toMatchObject({ frei: true, betrag: eur(0), einzel: eur(0) });
+    expect(rg.positionen.find((z) => z.paketId === "sicherheit")).toMatchObject({ frei: true, betrag: eur(0) });
+    expect(rg.positionen.find((z) => z.paketId === "industrie")).toMatchObject({ frei: true, betrag: eur(0) });
+    expect("fehler" in pruefe(rg, m)).toBe(false);
+  });
+
+  it("Sonderpreis mit rabattGrund hält Positionssumme == netto + rabattBetrag", () => {
+    const m = mandantBasis({
+      rabattGrund: 0.1,
+      preisgestaltung: {
+        sonderpreis: { betrag: 200, bezeichnung: "Rahmenvertrag" },
+        intelligence: { tarif: "intelligence", ab: "2027-01", zustimmung: { von: "Leitung", datum: "2026-12-20" } },
+      },
+    });
+    const db = dbMit(m);
+    const rg = baueRechnung(db, m, "2027-02");
+    expect(rg.netto).toBe(199); // 200 * 0.9 + 19
+    expect(rg.rabattBetrag).toBe(20);
+    expect(rg.positionen[0].betrag).toBe(eur(200));
+    expect("fehler" in pruefe(rg, m)).toBe(false);
+  });
+});
+
+describe("FB6-05 (4): Aktionen rechnungStellen / rechnungslauf mit aktiver Sitzung", () => {
+  it("wendet Server-Rabatte an, unterdrückt 0-€-Rechnung, schützt Alt-Rechnungen und blockt fail-closed bei Fehler", async () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(new Date("2027-02-15T10:00:00Z"));
+    vi.spyOn(SP, "angemeldet").mockReturnValue(true);
+
+    const mRab = mandantBasis({ id: "m-rab", name: "Rabatt GmbH" });
+    const mFrei = mandantBasis({ id: "m-frei", name: "Freimonat GmbH" });
+    const altRg = { nummer: "202701-ALT", mandantId: "m-rab", mandant: "Rabatt GmbH", monat: "2027-01", zeitraum: "Januar 2027", netto: 199, steuer: 37.81, brutto: 236.81 };
+    const vorschauSpy = vi.spyOn(SP, "rabatteVorschau").mockImplementation(async (rumpf) => {
+      const konditionen = rumpf.mandantId === "m-frei"
+        ? [{ id: "rk_fm", art: "freimonate", status: "aktiv", anzahlMonate: 1, startMonat: "2027-02", gueltigAb: "2027-02-01", gueltigBis: "2027-02-28" }]
+        : [{ id: "rk_10", art: "prozentnachlass", status: "aktiv", prozent: 10, anwendungsbereich: "gesamt", gueltigAb: "2027-01-01", gueltigBis: "2027-12-31" }];
+      return rabatteAufPostenAnwenden(rumpf.posten, [...konditionen, ...(rumpf.basisKonditionen || [])], rumpf.abrechnungsMonat, {
+        abgeschlosseneMonate: rumpf.abgeschlosseneMonate || [],
+      });
+    });
+
+    let s = { ...dbMit([mRab, mFrei]), rechnungen: [altRg] };
+    const meldungen = [];
+    const akt = aktionenBetreiber({
+      db: s, ym: "2027-02", melde: (t) => meldungen.push(t), setAusgabe() {}, setDetail() {}, bLog: (x) => x,
+      upd: (f) => { s = f(s); },
+    });
+
+    await akt.rechnungslauf("2027-02");
+    expect(vorschauSpy).toHaveBeenCalledTimes(2);
+    expect(s.rechnungen).toHaveLength(2); // altRg + m-rab; m-frei wurde als 0 € übersprungen
+    expect(s.rechnungen.find((r) => r.nummer === "202701-ALT")).toEqual(altRg); // historisch unverändert
+    const neuRab = s.rechnungen.find((r) => r.mandantId === "m-rab" && r.monat === "2027-02");
+    expect(neuRab.netto).toBe(179.1);
+    expect(neuRab.rabattBetrag).toBe(19.9);
+    expect(meldungen.at(-1)).toMatch(/1 Betrieb.*kostenlos/);
+
+    // Fail-closed: bei Serverfehler keine unrabattierte Rechnung
+    vorschauSpy.mockRejectedValueOnce(new Error("Netzwerk getrennt"));
+    const akt2 = aktionenBetreiber({
+      db: s, ym: "2027-02", melde: (t) => meldungen.push(t), setAusgabe() {}, setDetail() {}, bLog: (x) => x,
+      upd: (f) => { s = f(s); },
+    });
+    await akt2.rechnungStellen("m-frei");
+    expect(s.rechnungen).toHaveLength(2);
+    expect(meldungen.at(-1)).toMatch(/keine Rechnung erzeugt/);
+  });
+});

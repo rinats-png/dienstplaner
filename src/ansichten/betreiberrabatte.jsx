@@ -4,7 +4,14 @@ import { useState, useEffect, useCallback, useMemo, useRef } from "react";
 import * as SP from "../speicher.js";
 import { H1, Btn, Card, CardHead, Leer, Pill, Inp, Sel, Field } from "../ui/bausteine.jsx";
 import { eur } from "../lib/format.js";
-import { AKTUELLE_PREISVERSION, preisversion, tarifVon } from "../../server/lib/preise.mjs";
+import { preisAnteilig } from "../lib/fachlogik.js";
+import { gestaltung } from "../preisgestaltung.js";
+import { AKTUELLE_PREISVERSION } from "../../server/lib/preise.mjs";
+import {
+  vorschauPostenFuerMandant,
+  basisKonditionenAusPreis,
+  abgeschlosseneMonateFuerMandant,
+} from "../../server/lib/rabatt-abrechnung.mjs";
 import "../crystal15/rabatte.css";
 
 const ART_LABEL = {
@@ -59,26 +66,23 @@ function konditionKurzbeschreibung(k) {
   return k.art;
 }
 
-function beispielPostenFuerMandant(mandant) {
-  const v = preisversion(AKTUELLE_PREISVERSION);
-  const tarif = (mandant && mandant.tarif) || "pro";
-  const t = tarifVon(v, tarif) || tarifVon(v, "pro");
-  const grund = t.grund;
-  const posten = [
-    { text: `Grundtarif (${t.name})`, art: "grundtarif", betragEuro: grund },
-  ];
-  if (tarif === "enterprise") {
-    posten.push({ text: "Branchenpaket Pflege (Enterprise-Inklusivplatz)", art: "paket", paketId: "pflege", inklusiv: true, betragEuro: 0 });
-  }
-  posten.push({ text: "Branchenpaket Sicherheit", art: "paket", paketId: "sicherheit", betragEuro: v.pakete.sicherheit });
-  posten.push({ text: "Zusatz-Planer (1×)", art: "planer", betragEuro: v.zusatzPlaner });
-  return posten;
+function beispielPostenFuerMandant(db, mandant, monat) {
+  const vollstaendig = !!(mandant && Array.isArray(mandant.personen) && db);
+  const preisErgebnis = vollstaendig ? preisAnteilig(db, mandant, monat) : null;
+  const sonderpreis = vollstaendig && preisErgebnis && preisErgebnis.gestaltung && preisErgebnis.gestaltung.herkunft === "sonderpreis"
+    ? gestaltung(mandant).sonderpreis
+    : null;
+  return {
+    posten: vorschauPostenFuerMandant(mandant, monat, preisErgebnis, { sonderpreis }),
+    basisKonditionen: preisErgebnis ? basisKonditionenAusPreis(preisErgebnis, monat) : [],
+    abgeschlosseneMonate: abgeschlosseneMonateFuerMandant(db && db.rechnungen, mandant && mandant.id),
+  };
 }
 
 export function BetreiberRabatte({ db }) {
   const mandantenListe = useMemo(() => {
     const m = db && Array.isArray(db.mandanten) ? db.mandanten : [];
-    return m.filter((x) => x && x.id).map((x) => ({ id: x.id, name: x.name || x.id, tarif: x.tarif || "pro" }));
+    return m.filter((x) => x && x.id).map((x) => ({ ...x, name: x.name || x.id, tarif: x.tarif || "pro" }));
   }, [db]);
 
   const [daten, setDaten] = useState(null);
@@ -127,7 +131,7 @@ export function BetreiberRabatte({ db }) {
     const map = new Map();
     for (const m of mandantenListe) map.set(m.id, m);
     for (const k of (daten && daten.konditionen) || []) {
-      if (!map.has(k.mandantId)) map.set(k.mandantId, { id: k.mandantId, name: k.mandantName || k.mandantId, tarif: "pro" });
+      if (!map.has(k.mandantId)) map.set(k.mandantId, { id: k.mandantId, name: k.mandantName || k.mandantId, tarif: "pro", preisversion: AKTUELLE_PREISVERSION });
     }
     return [...map.values()];
   }, [mandantenListe, daten]);
@@ -218,10 +222,13 @@ export function BetreiberRabatte({ db }) {
     setLaeuft(true);
     try {
       const m = alleMandanten.find((x) => x.id === zielId);
+      const { posten, basisKonditionen, abgeschlosseneMonate } = beispielPostenFuerMandant(db, m, vorschauMonat);
       const res = await SP.rabatteVorschau({
         mandantId: zielId,
         abrechnungsMonat: vorschauMonat,
-        posten: beispielPostenFuerMandant(m),
+        posten,
+        ...(basisKonditionen.length ? { basisKonditionen } : {}),
+        ...(abgeschlosseneMonate.length ? { abgeschlosseneMonate } : {}),
       });
       setVorschau(res);
     } catch (e) {
