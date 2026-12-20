@@ -308,6 +308,7 @@ function freimonatGiltImMonat(k, abrechnungsMonat) {
   if (anzahl <= 0) return false;
   const diff = monatIndex(abrechnungsMonat) - monatIndex(k.startMonat);
   if (diff < 0 || diff >= anzahl) return false;
+  if (datumGueltig(k.gueltigAb) && k.gueltigAb > monatEndeTag(abrechnungsMonat)) return false;
   if (k.gueltigBis && datumGueltig(k.gueltigBis) && k.gueltigBis < `${abrechnungsMonat}-01`) return false;
   return true;
 }
@@ -412,6 +413,9 @@ export function konditionValidieren(eingabe, { urheber = "betreiber", jetztIso =
     }
     const startMonat = typeof eingabe.startMonat === "string" ? eingabe.startMonat.trim() : "";
     if (!monatGueltig(startMonat)) return { ok: false, fehler: "startMonat muss das Format JJJJ-MM haben." };
+    if (gueltigBis && gueltigBis < `${startMonat}-01`) {
+      return { ok: false, fehler: "gueltigBis darf nicht vor dem Startmonat liegen." };
+    }
     const endIdx = monatIndex(startMonat) + anzahl - 1;
     const endJahr = Math.floor(endIdx / 12);
     const endMonat = (endIdx % 12) + 1;
@@ -681,6 +685,10 @@ export function rabatteAufPostenAnwenden(posten, aktiveKonditionen, abrechnungsM
   };
 
   const reihenfolge = ["grundtarif", "paket", "gesamt"];
+  const stdRabattierteZeilen = new Set();
+  const aktivStdGesamt = besteErsetzenJeBereich.has("gesamt")
+    ? null
+    : (besteStandardJeBereich.get("gesamt") || null);
   for (const bereich of reihenfolge) {
     const std = besteStandardJeBereich.get(bereich) || null;
     const ers = besteErsetzenJeBereich.get(bereich) || null;
@@ -700,20 +708,37 @@ export function rabatteAufPostenAnwenden(posten, aktiveKonditionen, abrechnungsM
         });
       }
     } else if (std) {
-      const abzugGesamt = prozentAufBereichAnwenden(bereich, std, `${std.prozent} % Nachlass (${bereich})`);
-      if (abzugGesamt > 0) {
-        angewendet.push({
-          konditionId: std.id,
-          art: "prozentnachlass",
-          anwendungsbereich: bereich,
-          prozent: std.prozent,
-          abzugEuro: centZuEuro(abzugGesamt),
-          individuell: false,
-          kombinationsModus: null,
-        });
+      /* Standardrabatte sind nie kumulativ: bei Überlappung mit "gesamt" gilt der höhere Nachlass. */
+      const ueberschriebenVonGesamt = bereich !== "gesamt" && aktivStdGesamt && aktivStdGesamt.prozent >= std.prozent;
+      if (!ueberschriebenVonGesamt) {
+        let abzugGesamt = 0;
+        for (const z of zeilen) {
+          if (bereich === "gesamt" && stdRabattierteZeilen.has(z)) continue;
+          if (!zeilePasstBereich(z, bereich)) continue;
+          const abzug = Math.min(z.restCent, Math.round((z.restCent * std.prozent) / 100));
+          if (abzug <= 0) continue;
+          z.rabattCent += abzug;
+          z.restCent -= abzug;
+          stdRabattierteZeilen.add(z);
+          abzugGesamt += abzug;
+          z.hinweise.push(`${std.prozent} % Nachlass (${bereich})`);
+        }
+        if (abzugGesamt > 0) {
+          angewendet.push({
+            konditionId: std.id,
+            art: "prozentnachlass",
+            anwendungsbereich: bereich,
+            prozent: std.prozent,
+            abzugEuro: centZuEuro(abzugGesamt),
+            individuell: false,
+            kombinationsModus: null,
+          });
+        }
       }
     }
+  }
 
+  for (const bereich of reihenfolge) {
     const zusListe = (zusaetzlichJeBereich.get(bereich) || []).slice().sort((a, b) => {
       const zeitA = String(a.erstelltAm || "");
       const zeitB = String(b.erstelltAm || "");
@@ -872,9 +897,16 @@ export async function kiGuthabenVerbrauchen(store, { mandantId, konditionId = nu
     if (!kandidaten.length) {
       return { ok: false, status: 404, fehler: "Kein aktives KI-Guthaben für diesen Mandanten gefunden." };
     }
-    /* Frühestes Ablaufdatum zuerst (FIFO nach gueltigBis). */
+    /* Frühestes Ablaufdatum zuerst (FIFO nach gueltigBis); bei automatischer Wahl erschöpfte Kontingente überspringen. */
     kandidaten.sort((a, b) => String(a.gueltigBis || "9999-12-31").localeCompare(String(b.gueltigBis || "9999-12-31")));
-    const ziel = kandidaten[0];
+    const restVon = (k) => {
+      const kg = Number.isInteger(k.kontingent) ? k.kontingent : 0;
+      const vb = Number.isInteger(k.verbraucht) ? k.verbraucht : 0;
+      return Math.max(0, kg - vb);
+    };
+    const ziel = konditionId
+      ? kandidaten[0]
+      : (kandidaten.find((k) => restVon(k) >= einheiten) || kandidaten.find((k) => restVon(k) > 0) || kandidaten[0]);
     const kontingent = Number.isInteger(ziel.kontingent) ? ziel.kontingent : 0;
     const verbraucht = Number.isInteger(ziel.verbraucht) ? ziel.verbraucht : 0;
     const verbleibend = Math.max(0, kontingent - verbraucht);
