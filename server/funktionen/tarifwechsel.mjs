@@ -24,7 +24,7 @@
 import { randomBytes } from "node:crypto";
 import { getStore } from "../lib/ablage.mjs";
 import { arbeitssitzungLesen } from "../lib/arbeitssitzung.mjs";
-import { bestandLesen, voruebergehend } from "../lib/bestand.mjs";
+import { bestandLesen, bestandLesenStreng, voruebergehend } from "../lib/bestand.mjs";
 import { sitzungsRaumTor } from "../lib/loeschbuch.mjs";
 import { wirksameRolle, sitzungsRolleBekannt, eigenerMandant } from "../lib/rechte.mjs";
 import { rollenSitzungOhneFaktor } from "../lib/betreiber-zweifaktor.mjs";
@@ -32,10 +32,13 @@ import { sitzungBeenden, merkmalAus } from "../lib/sitzungen.mjs";
 import { bremse, herkunftErlaubt, kennungPerson, zuVielAntwort, protokoll } from "../lib/schutz.mjs";
 import { zuTief, zuTiefRumpf } from "../lib/rumpftiefe.mjs";
 import { qaBetreiberRaum, qaRaumMandanten } from "../lib/qa-raum.mjs";
+import { personAktivAm } from "../lib/planer-zaehlung.mjs";
 import {
   PREISVERSION_1219,
+  TARIF_RANG,
   datumGueltig,
   preisversion,
+  preisversionImMonat,
   tarifWechselVorschau,
   automatischeHochstufungZumFolgemonat,
   rueckgangUnterGrenze,
@@ -150,21 +153,132 @@ function stichtagPruefen(wert) {
 
 function kennzahlenPruefen(kz) {
   if (!kz || typeof kz !== "object" || Array.isArray(kz)) {
-    return { ok: false, fehler: "Kennzahlen fehlen (aktiveMitarbeiter, standorte)." };
+    return { ok: false, fehler: "Kennzahlen fehlen (aktiveMitarbeiter, standorte oder standortPersonen)." };
   }
-  const ma = Number(kz.aktiveMitarbeiter);
-  const st = Number(kz.standorte);
-  if (!Number.isFinite(ma) || ma < 0 || !Number.isFinite(st) || st < 0) {
-    return { ok: false, fehler: "Kennzahlen müssen nicht-negative Zahlen sein." };
+
+  let standortPersonen = null;
+  if (kz.standortPersonen !== undefined) {
+    if (!Array.isArray(kz.standortPersonen)) {
+      return { ok: false, fehler: "standortPersonen muss ein Array nicht-negativer Ganzzahlen sein." };
+    }
+    standortPersonen = [];
+    for (const wert of kz.standortPersonen) {
+      if (typeof wert !== "number" || !Number.isSafeInteger(wert) || wert < 0) {
+        return { ok: false, fehler: "standortPersonen darf nur nicht-negative Ganzzahlen enthalten." };
+      }
+      standortPersonen.push(wert);
+    }
   }
+
+  const hatMa = kz.aktiveMitarbeiter !== undefined && kz.aktiveMitarbeiter !== null;
+  const hatSt = kz.standorte !== undefined && kz.standorte !== null;
+  let maAngegeben = null;
+  let stAngegeben = null;
+  if (hatMa) {
+    const ma = Number(kz.aktiveMitarbeiter);
+    if (!Number.isFinite(ma) || ma < 0) {
+      return { ok: false, fehler: "Kennzahlen müssen nicht-negative Zahlen sein." };
+    }
+    maAngegeben = Math.round(ma);
+  }
+  if (hatSt) {
+    const st = Number(kz.standorte);
+    if (!Number.isFinite(st) || st < 0) {
+      return { ok: false, fehler: "Kennzahlen müssen nicht-negative Zahlen sein." };
+    }
+    stAngegeben = Math.round(st);
+  }
+
+  if (!standortPersonen && (maAngegeben === null || stAngegeben === null)) {
+    return { ok: false, fehler: "Kennzahlen fehlen (aktiveMitarbeiter, standorte oder standortPersonen)." };
+  }
+
+  const hinweise = [];
+  let aktiveMitarbeiter;
+  let standorte;
+  if (standortPersonen) {
+    const summeMA = standortPersonen.reduce((a, n) => a + n, 0);
+    const anzahlSt = standortPersonen.length;
+    if (maAngegeben !== null && maAngegeben !== summeMA) {
+      hinweise.push(`Summe standortPersonen (${summeMA}) weicht von aktiveMitarbeiter (${maAngegeben}) ab.`);
+    }
+    if (stAngegeben !== null && stAngegeben !== anzahlSt) {
+      hinweise.push(`Anzahl standortPersonen (${anzahlSt}) weicht von standorte (${stAngegeben}) ab.`);
+    }
+    aktiveMitarbeiter = maAngegeben === null ? summeMA : Math.max(summeMA, maAngegeben);
+    standorte = stAngegeben === null ? anzahlSt : Math.max(anzahlSt, stAngegeben);
+  } else {
+    aktiveMitarbeiter = maAngegeben;
+    standorte = stAngegeben;
+    if (standorte >= 2 && aktiveMitarbeiter > 100) {
+      hinweise.push("Standortverteilung (standortPersonen) fehlt bei mehreren Standorten; Pro-Standort-Grenze kann nicht eindeutig geprüft werden.");
+    }
+  }
+
+  const zuordnungsHinweis = hinweise.length ? hinweise.join(" ") : null;
+  const kennzahlen = {
+    aktiveMitarbeiter,
+    standorte,
+    ...(standortPersonen ? { standortPersonen } : {}),
+    ...(kz.planer !== undefined && Number.isFinite(Number(kz.planer)) ? { planer: Math.max(0, Math.round(Number(kz.planer))) } : {}),
+    ...(zuordnungsHinweis ? { zuordnungsHinweis } : {}),
+  };
+
   return {
     ok: true,
-    kennzahlen: {
-      aktiveMitarbeiter: Math.round(ma),
-      standorte: Math.round(st),
-      ...(kz.planer !== undefined && Number.isFinite(Number(kz.planer)) ? { planer: Math.max(0, Math.round(Number(kz.planer))) } : {}),
-    },
+    kennzahlen,
+    ...(zuordnungsHinweis ? { zuordnungsHinweis } : {}),
   };
+}
+
+function einheitAmTag(person, datum) {
+  const liste = (Array.isArray(person && person.zugehoerigkeit) ? person.zugehoerigkeit : [])
+    .filter((z) => z && (!z.ab || z.ab <= datum))
+    .sort((a, b) => String(a.ab || "").localeCompare(String(b.ab || "")));
+  return liste.length ? liste[liste.length - 1].einheitId : null;
+}
+
+function kennzahlenAusMandant(mandant, stichtag) {
+  const standorte = Array.isArray(mandant.standorte) && mandant.standorte.length
+    ? mandant.standorte.filter((st) => st && typeof st === "object")
+    : [{ id: "s1", name: mandant.name || "Standort" }];
+  const einheiten = Array.isArray(mandant.einheiten) ? mandant.einheiten.filter((e) => e && typeof e === "object") : [];
+  const personen = Array.isArray(mandant.personen) ? mandant.personen : [];
+  const aktiv = personen.filter((p) => personAktivAm(p, stichtag));
+  const standortIdByEinheit = new Map();
+  for (const e of einheiten) {
+    if (e.id) standortIdByEinheit.set(e.id, e.standortId || standorte[0].id);
+  }
+  const zaehler = new Map(standorte.map((st) => [st.id, 0]));
+  let nichtZugeordnet = 0;
+  for (const p of aktiv) {
+    const eid = einheitAmTag(p, stichtag);
+    const sid = eid ? standortIdByEinheit.get(eid) : null;
+    if (sid && zaehler.has(sid)) {
+      zaehler.set(sid, zaehler.get(sid) + 1);
+    } else {
+      nichtZugeordnet++;
+    }
+  }
+  const standortPersonen = standorte.length === 1 && nichtZugeordnet > 0
+    ? [aktiv.length]
+    : standorte.map((st) => zaehler.get(st.id) || 0);
+  const aus = {
+    aktiveMitarbeiter: aktiv.length,
+    standorte: standorte.length,
+    standortPersonen,
+  };
+  if (standorte.length >= 2 && nichtZugeordnet > 0) {
+    aus.zuordnungsHinweis = `${nichtZugeordnet} aktive Mitarbeitende ohne eindeutige Standortzuordnung.`;
+  }
+  return aus;
+}
+
+function historieEintragen(eintrag, satz) {
+  eintrag.historie.push(satz);
+  if (eintrag.historie.length > HISTORIE_MAX) {
+    eintrag.historie.splice(0, eintrag.historie.length - HISTORIE_MAX);
+  }
 }
 
 function eintragSicher(z, bestand, mandantId, defaultTarif = "basis", defaultVersion = PREISVERSION_1219) {
@@ -371,7 +485,14 @@ export async function tarifwechselBehandeln(req, deps = {}) {
       const vorschau = tarifWechselVorschau(mandant, kzPr.kennzahlen, opt);
       const hochstufung = automatischeHochstufungZumFolgemonat(mandant, kzPr.kennzahlen, stichtag, opt);
       const rueckgang = rueckgangUnterGrenze(mandant, kzPr.kennzahlen, stichtag, opt);
-      return antwort({ ok: true, stichtag, vorschau, hochstufung, rueckgang });
+      return antwort({
+        ok: true,
+        stichtag,
+        vorschau,
+        hochstufung,
+        rueckgang,
+        ...(kzPr.zuordnungsHinweis ? { zuordnungsHinweis: kzPr.zuordnungsHinweis } : {}),
+      });
     }
 
     /* POST /api/tarifwechsel/vormerken */
@@ -410,8 +531,37 @@ export async function tarifwechselBehandeln(req, deps = {}) {
         const hochstufung = automatischeHochstufungZumFolgemonat(mandant, kzPr.kennzahlen, stichtag, opt);
         const rueckgang = rueckgangUnterGrenze(mandant, kzPr.kennzahlen, stichtag, opt);
 
+        const verwerfeVorStichtag = () => {
+          if (!eintrag.vorgemerkt || stichtag >= eintrag.vorgemerkt.wirksamAb) return null;
+          const vorher = eintrag.vorgemerkt;
+          eintrag.vorgemerkt = null;
+          eintrag.klaerungOffen = false;
+          historieEintragen(eintrag, {
+            ereignis: "automatisch_verworfen",
+            vonTarif: vorher.vonTarif,
+            zielTarif: vorher.zielTarif,
+            wirksamAb: vorher.wirksamAb,
+            verworfenAm: stichtag,
+            grund: "unter_grenze_vor_stichtag",
+            rolle,
+          });
+          auditEintragen(z, {
+            zeit: stichtag,
+            ereignis: "automatisch_verworfen",
+            mandantId: ziel.mandantId,
+            bestand: schreibBestand,
+            vonTarif: vorher.vonTarif,
+            zuTarif: vorher.zielTarif,
+            wirksamAb: vorher.wirksamAb,
+            grund: "unter_grenze_vor_stichtag",
+            rolle,
+          });
+          return vorher;
+        };
+
         eintrag.kennzahlen = kzPr.kennzahlen;
         if (rueckgang.unterGrenze) {
+          const verworfen = verwerfeVorStichtag();
           eintrag.rueckgangHinweis = {
             aktuellerTarif: rueckgang.aktuellerTarif,
             empfohlenerTarif: rueckgang.empfohlenerTarif,
@@ -436,8 +586,10 @@ export async function tarifwechselBehandeln(req, deps = {}) {
             status: "rueckgang_hinweis",
             idempotent: false,
             vorgemerkt: eintrag.vorgemerkt,
+            ...(verworfen ? { verworfen } : {}),
             rueckgangHinweis: eintrag.rueckgangHinweis,
             hochstufung,
+            ...(kzPr.zuordnungsHinweis ? { zuordnungsHinweis: kzPr.zuordnungsHinweis } : {}),
             auditGrund: `rueckgang:${eintrag.tarif}->${rueckgang.empfohlenerTarif}`,
           };
         }
@@ -445,13 +597,18 @@ export async function tarifwechselBehandeln(req, deps = {}) {
         eintrag.rueckgangHinweis = null;
 
         if (!hochstufung.hochstufung) {
+          const verworfen = verwerfeVorStichtag();
           return {
             ok: true,
             status: "im_rahmen",
             idempotent: false,
             vorgemerkt: eintrag.vorgemerkt,
+            ...(verworfen ? { verworfen } : {}),
             hochstufung,
-            auditGrund: null,
+            ...(kzPr.zuordnungsHinweis ? { zuordnungsHinweis: kzPr.zuordnungsHinweis } : {}),
+            auditGrund: verworfen
+              ? `automatisch_verworfen:${verworfen.vonTarif}->${verworfen.zielTarif}:${verworfen.wirksamAb}`
+              : null,
           };
         }
 
@@ -468,6 +625,7 @@ export async function tarifwechselBehandeln(req, deps = {}) {
             idempotent: true,
             vorgemerkt: eintrag.vorgemerkt,
             hochstufung,
+            ...(kzPr.zuordnungsHinweis ? { zuordnungsHinweis: kzPr.zuordnungsHinweis } : {}),
             auditGrund: null,
           };
         }
@@ -505,6 +663,7 @@ export async function tarifwechselBehandeln(req, deps = {}) {
           idempotent: false,
           vorgemerkt: eintrag.vorgemerkt,
           hochstufung,
+          ...(kzPr.zuordnungsHinweis ? { zuordnungsHinweis: kzPr.zuordnungsHinweis } : {}),
           auditGrund: `${ereignis}:${eintrag.tarif}->${hochstufung.zielTarif}:${hochstufung.wirksamAb}`,
         };
       });
@@ -536,7 +695,7 @@ export async function tarifwechselBehandeln(req, deps = {}) {
         }
         const vorher = eintrag.vorgemerkt;
         eintrag.vorgemerkt = null;
-        eintrag.historie.push({
+        historieEintragen(eintrag, {
           ereignis: "zurueckgenommen",
           vonTarif: vorher.vonTarif,
           zielTarif: vorher.zielTarif,
@@ -545,9 +704,6 @@ export async function tarifwechselBehandeln(req, deps = {}) {
           grund: grundText,
           rolle,
         });
-        if (eintrag.historie.length > HISTORIE_MAX) {
-          eintrag.historie.splice(0, eintrag.historie.length - HISTORIE_MAX);
-        }
         auditEintragen(z, {
           zeit: stichtag,
           ereignis: "zurueckgenommen",
@@ -575,10 +731,13 @@ export async function tarifwechselBehandeln(req, deps = {}) {
 
     /* POST /api/tarifwechsel/stichtag-pruefen */
     if (pfad === "/api/tarifwechsel/stichtag-pruefen") {
-      const ergebnis = await zustandAendern(store, (z) => {
+      const strengBestandFn = typeof deps.bestandLesenFn === "function" ? deps.bestandLesenFn : bestandLesenStreng;
+      const ergebnis = await zustandAendern(store, async (z) => {
         const angewendet = [];
         const klaerungErforderlich = [];
+        const verworfen = [];
         const unveraendert = [];
+        const raumCache = new Map();
         const kandidaten = s.rolle === "betreiber" && !ziel.mandantId && !qaRaum
           ? Object.values(z.mandanten)
           : sichtbareEintraege(z, s, ziel);
@@ -589,7 +748,78 @@ export async function tarifwechselBehandeln(req, deps = {}) {
             unveraendert.push({ mandantId: eintrag.mandantId, bestand: eintrag.bestand, tarif: eintrag.tarif });
             continue;
           }
-          if (vm.istGrosskunde || !vm.automatischWirksam) {
+
+          /* Maßgeblichen aktuellen Mandanten & vereinbarte Preisversion unter Lock neu lesen. */
+          let mandantObj = null;
+          if (typeof eintrag.bestand === "string" && eintrag.bestand) {
+            if (!raumCache.has(eintrag.bestand)) {
+              const gelesen = await strengBestandFn(store, eintrag.bestand);
+              raumCache.set(eintrag.bestand, gelesen && gelesen.bestand ? gelesen.bestand : null);
+            }
+            const b = raumCache.get(eintrag.bestand);
+            if (b && Array.isArray(b.mandanten)) {
+              mandantObj = b.mandanten.find((m) => m && m.id === eintrag.mandantId) || null;
+            }
+          }
+
+          const versionId = mandantObj && typeof mandantObj.preisversion === "string"
+            ? preisversionImMonat(mandantObj, stichtag.slice(0, 7))
+            : (eintrag.preisversion || vm.version || PREISVERSION_1219);
+          let aktuelleKennzahlen = null;
+          if (mandantObj && Array.isArray(mandantObj.personen) && mandantObj.personen.length > 0) {
+            aktuelleKennzahlen = kennzahlenAusMandant(mandantObj, stichtag);
+          } else if (eintrag.kennzahlen && typeof eintrag.kennzahlen === "object") {
+            const pr = kennzahlenPruefen(eintrag.kennzahlen);
+            aktuelleKennzahlen = pr.ok ? pr.kennzahlen : null;
+          } else if (vm.kennzahlen && typeof vm.kennzahlen === "object") {
+            const pr = kennzahlenPruefen(vm.kennzahlen);
+            aktuelleKennzahlen = pr.ok ? pr.kennzahlen : null;
+          }
+
+          const aktuell = aktuelleKennzahlen
+            ? automatischeHochstufungZumFolgemonat(
+              { tarif: eintrag.tarif, preisversion: versionId },
+              aktuelleKennzahlen,
+              stichtag,
+              { versionId },
+            )
+            : null;
+          const aktuellerRang = TARIF_RANG.indexOf(eintrag.tarif);
+          const zielRang = aktuell && !aktuell.istGrosskunde ? TARIF_RANG.indexOf(aktuell.zielTarif) : -1;
+          const nochBegruendet = !!aktuell
+            && aktuell.hochstufung
+            && (aktuell.istGrosskunde || (aktuellerRang >= 0 && zielRang > aktuellerRang));
+
+          if (!nochBegruendet) {
+            eintrag.vorgemerkt = null;
+            eintrag.klaerungOffen = false;
+            const verwerfung = {
+              ereignis: "am_stichtag_verworfen",
+              vonTarif: eintrag.tarif,
+              zielTarif: vm.zielTarif,
+              wirksamAb: vm.wirksamAb,
+              verworfenAm: stichtag,
+              grund: "nicht_mehr_begruendet",
+              version: versionId,
+              ...(aktuelleKennzahlen ? { kennzahlen: aktuelleKennzahlen } : {}),
+            };
+            historieEintragen(eintrag, verwerfung);
+            auditEintragen(z, {
+              zeit: stichtag,
+              ereignis: "am_stichtag_verworfen",
+              mandantId: eintrag.mandantId,
+              bestand: eintrag.bestand,
+              vonTarif: eintrag.tarif,
+              zuTarif: vm.zielTarif,
+              wirksamAb: vm.wirksamAb,
+              grund: "nicht_mehr_begruendet",
+              rolle,
+            });
+            verworfen.push({ mandantId: eintrag.mandantId, bestand: eintrag.bestand, ...verwerfung });
+            continue;
+          }
+
+          if (aktuell.istGrosskunde || !aktuell.automatischWirksam) {
             if (!eintrag.klaerungOffen) {
               eintrag.klaerungOffen = true;
               auditEintragen(z, {
@@ -598,9 +828,9 @@ export async function tarifwechselBehandeln(req, deps = {}) {
                 mandantId: eintrag.mandantId,
                 bestand: eintrag.bestand,
                 vonTarif: eintrag.tarif,
-                zuTarif: vm.zielTarif,
+                zuTarif: aktuell.zielTarif,
                 wirksamAb: vm.wirksamAb,
-                grund: vm.grund,
+                grund: aktuell.grund,
                 rolle,
               });
             }
@@ -608,9 +838,9 @@ export async function tarifwechselBehandeln(req, deps = {}) {
               mandantId: eintrag.mandantId,
               bestand: eintrag.bestand,
               tarif: eintrag.tarif,
-              zielTarif: vm.zielTarif,
+              zielTarif: aktuell.zielTarif,
               wirksamAb: vm.wirksamAb,
-              grund: vm.grund,
+              grund: aktuell.grund,
             });
             continue;
           }
@@ -622,45 +852,43 @@ export async function tarifwechselBehandeln(req, deps = {}) {
           }
 
           const vonTarif = eintrag.tarif;
-          eintrag.tarif = vm.zielTarif;
+          eintrag.tarif = aktuell.zielTarif;
           eintrag.klaerungOffen = false;
           eintrag.vorgemerkt = null;
+          if (aktuelleKennzahlen) eintrag.kennzahlen = aktuelleKennzahlen;
           const abschluss = {
             ereignis: "angewendet",
             vonTarif,
-            zuTarif: vm.zielTarif,
+            zuTarif: aktuell.zielTarif,
             wirksamAb: vm.wirksamAb,
             angewendetAm: stichtag,
-            grund: vm.grund,
-            version: vm.version,
+            grund: aktuell.grund,
+            version: versionId,
           };
-          eintrag.historie.push(abschluss);
-          if (eintrag.historie.length > HISTORIE_MAX) {
-            eintrag.historie.splice(0, eintrag.historie.length - HISTORIE_MAX);
-          }
+          historieEintragen(eintrag, abschluss);
           auditEintragen(z, {
             zeit: stichtag,
             ereignis: "angewendet",
             mandantId: eintrag.mandantId,
             bestand: eintrag.bestand,
             vonTarif,
-            zuTarif: vm.zielTarif,
+            zuTarif: aktuell.zielTarif,
             wirksamAb: vm.wirksamAb,
-            grund: vm.grund,
+            grund: aktuell.grund,
             rolle,
           });
           angewendet.push({ mandantId: eintrag.mandantId, bestand: eintrag.bestand, ...abschluss });
         }
 
-        return { ok: true, stichtag, angewendet, klaerungErforderlich, unveraendert };
+        return { ok: true, stichtag, angewendet, klaerungErforderlich, verworfen, unveraendert };
       });
 
-      if (ergebnis.angewendet.length || ergebnis.klaerungErforderlich.length) {
+      if (ergebnis.angewendet.length || ergebnis.klaerungErforderlich.length || ergebnis.verworfen.length) {
         await auditFn(
           "schreiben",
           kennungPerson(s),
           "tarifwechsel-stichtag",
-          sauberText(`angewendet=${ergebnis.angewendet.length},klaerung=${ergebnis.klaerungErforderlich.length}`),
+          sauberText(`angewendet=${ergebnis.angewendet.length},klaerung=${ergebnis.klaerungErforderlich.length},verworfen=${ergebnis.verworfen.length}`),
         ).catch(() => {});
       }
       return antwort(ergebnis);

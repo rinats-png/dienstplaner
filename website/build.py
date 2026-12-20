@@ -1799,13 +1799,23 @@ seiten["preise.html"] = dict(
            pakete_faq_satz() + " " + paket_hinweis_enterprise() + " " + paket_status_kurz()),
           ("Welche Rabatte gibt es?",
            rabatte_faq_satz() + " Individuelle Großkunden- und Sonderrabatte vereinbaren wir direkt."),
+          ("Wie funktionieren Tarifwechsel und Rückstufung?",
+           "Ein Tarifwechsel greift frühestens zum Ersten des Folgemonats mit erneuter Stichtagsprüfung. "
+           "Eine stille automatische Rückstufung findet nicht statt; eine Rückstufung in einen niedrigeren Tarif "
+           "erfolgt nur auf ausdrückliche Anforderung zum Ersten des Folgemonats nach Stichtagsprüfung. "
+           "Maßgeblich sind die jeweils im Vertrag vereinbarten Bedingungen."),
+          ("Wie funktioniert die Jahresvorauszahlung?",
+           "Bei vereinbarter Jahresvorauszahlung werden zwölf Monate im Voraus abgerechnet; der Nachlass ergibt sich "
+           "aus der Konditionentabelle. Nach Ablauf der zwölf Monate läuft der Vertrag ohne erneute Jahresbindung "
+           "monatlich zum regulären Monatspreis weiter, sofern keine Kündigung oder neue Jahresvereinbarung erfolgt."),
           ("Gibt es eine Mindestlaufzeit?",
            "Laufzeit und Kündigung werden individuell vereinbart. " + testbetrieb_satz() + " "
            "Geplantes Angebot zum Kundenstart — kostenpflichtige Online-Buchung ist derzeit deaktiviert."),
           ("Wie wird abgerechnet?",
-           "Monatlich per Rechnung an den Betrieb, mit getrennt ausgewiesenen Posten für "
+           "Monatlich per Rechnung an den Betrieb (Überweisung), mit getrennt ausgewiesenen Posten für "
            f"Grundgebühr, zusätzliche Planer-Zugänge und Branchenpakete ({paket_abrechnung_zusatz()}). "
-           "Abrechnungszeiträume werden individuell vereinbart."),
+           "Ein SEPA-Lastschrifteinzug ist geplant, aber noch nicht aktiv. "
+           "Kostenpflichtige Online-Buchung ist derzeit deaktiviert; abgerechnet wird erst nach Vertragsschluss."),
           ("Gibt es einen Zugang für den Betriebsrat?",
            "Ja, einen rein lesenden Prüfzugang auf Pläne und Modulprotokoll. Die Konditionen "
            "werden individuell vereinbart."),
@@ -2166,9 +2176,19 @@ seiten["faq.html"] = dict(
         if KONTAKT_AB_STANDORTE is not None and KONTAKT_AB_MITARBEITER is not None and KONTAKT_AB_PLANER is not None else "")),
     ("Welche Rabatte und Testbedingungen gelten?",
      rabatte_faq_satz() + " " + testbetrieb_satz() + " " + einrichtung_satz()),
+    ("Wie funktionieren Tarifwechsel und Rückstufung?",
+     "Ein Tarifwechsel greift frühestens zum Ersten des Folgemonats mit erneuter Stichtagsprüfung. "
+     "Eine stille automatische Rückstufung findet nicht statt; eine Rückstufung in einen niedrigeren Tarif "
+     "erfolgt nur auf ausdrückliche Anforderung zum Ersten des Folgemonats nach Stichtagsprüfung. "
+     "Maßgeblich sind die jeweils im Vertrag vereinbarten Bedingungen."),
+    ("Wie funktioniert die Jahresvorauszahlung?",
+     "Bei vereinbarter Jahresvorauszahlung werden zwölf Monate im Voraus abgerechnet; der Nachlass ergibt sich "
+     "aus der Konditionentabelle. Nach Ablauf der zwölf Monate läuft der Vertrag ohne erneute Jahresbindung "
+     "monatlich zum regulären Monatspreis weiter, sofern keine Kündigung oder neue Jahresvereinbarung erfolgt."),
     ("Ist CENTRIC schon online buchbar?",
      "Die Preisübersicht zeigt das geplante Angebot zum Kundenstart (Preisversion 2026-12-19). "
-     "Kostenpflichtige Online-Buchung ist derzeit deaktiviert."),
+     "Kostenpflichtige Online-Buchung ist derzeit deaktiviert — es erfolgt keine Online-Buchung. "
+     "Nach Vertragsschluss erfolgt die Abrechnung per Rechnung (Überweisung); ein SEPA-Lastschrifteinzug ist geplant, aber noch nicht aktiv."),
     ("Gibt es einen Zugang für den Betriebsrat?",
      "Ja, einen rein lesenden Prüfzugang. Die Konditionen werden individuell vereinbart."),
     ("Kommen wir mit unseren Daten wieder heraus?",
@@ -2449,7 +2469,7 @@ rechtlich zu prüfen und an die tatsächlichen Verhältnisse anzupassen.</p>
 seiten["agb.html"] = dict(
     title="Allgemeine Geschäftsbedingungen — CENTRIC",
     desc="Vertragsbedingungen für die Überlassung der Software CENTRIC im Abonnement.",
-    body=sect('<div class="sect-kopf"><h1>Allgemeine Geschäftsbedingungen</h1></div>', "sect-titel") + sect('''<div class="recht">
+    body=sect('<div class="sect-kopf"><h1>Allgemeine Geschäftsbedingungen</h1></div>', "sect-titel") + sect(f'''<div class="recht">
 <p class="muster" id="entwurf"><strong>Vertragsentwurf.</strong> In der Vorveröffentlichung gelten keine Zusagen;
 Konditionen, Testphase, Laufzeit, Abrechnung und Datenmitnahme werden im Einzelvertrag vereinbart.</p>
 <h2>§ 1 Geltungsbereich</h2>
@@ -2468,18 +2488,36 @@ automatisch und geht nicht in ein kostenpflichtiges Abonnement über.</p>
 
 <h2>§ 4 Vergütung</h2>
 <p>Die Vergütung richtet sich nach der zum Zeitpunkt der Bestellung gültigen Preisliste
-und wird je Betrieb und Monat berechnet. Sie setzt sich zusammen aus der Grundgebühr der
-gebuchten Stufe, einer Pauschale je Planer-Zugang über dem Kontingent dieser Stufe, einem
-Zuschlag je Standort über dem Kontingent dieser Stufe — bemessen nach der Personenzahl des
-jeweiligen zusätzlichen Standorts — sowie den gebuchten Branchenpaketen. In das Kontingent
-zählen die jeweils größten Standorte. Zugänge für Beschäftigte, Schichtverantwortung,
-Betriebsrat und Organisationsleitung sind unentgeltlich und in der Zahl nicht begrenzt.
-Alle Preise verstehen sich zuzüglich der gesetzlichen Umsatzsteuer. Die Abrechnung erfolgt
-monatlich im Voraus.</p>
+(Preisversion {PREISQUELLE.get("version", "2026-12-19")}) und wird je Betrieb und Monat
+berechnet. Der passende Standardtarif bestimmt sich nach der Zahl der Standorte, der aktiven
+Beschäftigten und der gezählten Planer-Zugänge; innerhalb der Standardtarife fallen keine
+zusätzlichen Standortpauschalen an. Oberhalb der Standardgrenzen (ab
+{int(KONTAKT_AB_STANDORTE)} Standorten, {int(KONTAKT_AB_MITARBEITER)} aktiven Beschäftigten
+oder {int(KONTAKT_AB_PLANER)} gezählten Planern) gilt ein individuelles Angebot.</p>
+<p>Der erste aktive, planungsberechtigte Betriebsleiter ist zusätzlich inklusive (ohne Aufpreis
+und nicht gegen die Planer-Grenze gezählt). Jeder weitere aktive, planungsberechtigte
+Betriebsleiter, jeder aktive Planer und jeder aktive SUB-Planer mit eigenem Planungsrecht
+zählt als Planer-Zugang; über dem Kontingent der gebuchten Stufe fällt die jeweils gültige
+Pauschale je zusätzlichem Planer an ({euro(ZUSATZ_PLANER) + " netto/Monat" + (f" · {kennzeichnung(PLANER_BLOCK)}" if kennzeichnung(PLANER_BLOCK) else "") if ZUSATZ_PLANER is not None else "nach Preisliste"}).
+Beschäftigte und Betriebsrat ohne Planungsrecht werden nicht als Planer berechnet.
+Branchenpakete werden je Betrieb berechnet, soweit sie nicht im Tarif enthalten sind
+(Enterprise: zwei eigenständige Branchenpakete nach Wahl inklusive; Klinik enthält Pflege
+ohne Doppelberechnung).</p>
+<p>Ein Tarifwechsel wirkt frühestens zum Ersten des Folgemonats mit erneuter Stichtagsprüfung;
+eine stille automatische Rückstufung erfolgt nicht, eine Rückstufung wird nur auf
+ausdrückliche Anforderung zum Ersten des Folgemonats nach Stichtagsprüfung vorgenommen. Alle
+Preise verstehen sich zuzüglich der gesetzlichen Umsatzsteuer. Die Abrechnung erfolgt
+monatlich im Voraus per Rechnung (Überweisung); ein SEPA-Lastschrifteinzug ist geplant, aber
+noch nicht aktiv. Kostenpflichtige Online-Buchung ist derzeit deaktiviert; bei vereinbarter
+Jahresvorauszahlung werden zwölf Monate im Voraus mit dem Nachlass laut Konditionentabelle
+abgerechnet.</p>
 
 <h2>§ 5 Laufzeit und Kündigung</h2>
-<p>Der Vertrag läuft auf unbestimmte Zeit und kann von beiden Seiten mit einer Frist von
-einem Monat zum Monatsende gekündigt werden. Das Recht zur außerordentlichen Kündigung
+<p>Sofern nichts anderes vereinbart ist, läuft der Vertrag auf unbestimmte Zeit und kann von
+beiden Seiten in Textform mit einer Frist von einem Monat zum Monatsende gekündigt werden.
+Nach Ablauf einer vereinbarten Jahresvorauszahlung von zwölf Monaten läuft der Vertrag ohne
+erneute Jahresbindung monatlich zum regulären Monatspreis weiter, sofern keine Kündigung oder
+neue Jahresvereinbarung erfolgt. Das Recht zur außerordentlichen Kündigung aus wichtigem Grund
 bleibt unberührt.</p>
 
 <h2>§ 6 Pflichten des Kunden</h2>
@@ -2497,15 +2535,20 @@ Ohne eine solche Vereinbarung wird keine bestimmte Verfügbarkeit geschuldet.</p
 Parteien vor Beginn der Verarbeitung einen Vertrag nach Artikel 28 DSGVO.</p>
 
 <h2>§ 9 Datenmitnahme</h2>
-<p>Der Kunde kann seine Daten jederzeit vollständig in offenen Formaten exportieren. Nach
-Vertragsende löschen wir die Daten nach Ablauf einer vereinbarten Frist und bestätigen die
-Löschung.</p>
+<p>Der Kunde kann seine Daten während der Vertragslaufzeit in offenen Formaten (CSV/JSON)
+exportieren. Nach Vertragsende löschen wir die Daten nach Weisung und Ablauf einer im
+Einzelvertrag vereinbarten Frist und bestätigen die Löschung; Sicherungskopien unterliegen
+dem Sicherungsplan (bis zu zwölf monatliche Stände). Gesetzliche Aufbewahrungspflichten für
+Vertrags- und Rechnungsunterlagen bleiben unberührt.</p>
 
 <h2>§ 10 Haftung</h2>
-<p>Wir haften unbeschränkt bei Vorsatz und grober Fahrlässigkeit sowie bei Verletzung von
-Leben, Körper und Gesundheit. Bei leicht fahrlässiger Verletzung wesentlicher
-Vertragspflichten ist die Haftung auf den vertragstypischen, vorhersehbaren Schaden
-begrenzt. Im Übrigen ist die Haftung ausgeschlossen.</p>
+<p>Wir haften unbeschränkt bei Vorsatz und grober Fahrlässigkeit, bei Verletzung von Leben,
+Körper und Gesundheit sowie nach dem Produkthaftungsgesetz, bei übernommener Garantie und nach
+sonstigen zwingenden gesetzlichen Vorschriften (einschließlich des Datenschutzrechts). Bei
+leicht fahrlässiger Verletzung wesentlicher Vertragspflichten ist die Haftung auf den
+vertragstypischen, vorhersehbaren Schaden begrenzt; im Übrigen ist die Haftung ausgeschlossen.
+Die konkrete Ausgestaltung (einschließlich etwaiger Haftungsgrenzen) ist AGB-rechtlich vor
+Verwendung zu prüfen und wird bis dahin im Einzelvertrag vereinbart.</p>
 
 <h2>§ 11 Schlussbestimmungen</h2>
 <p>Es gilt deutsches Recht unter Ausschluss des UN-Kaufrechts. Gerichtsstand ist der Sitz
@@ -2524,8 +2567,9 @@ aufruft, muss ihn lesen können — mit müden Augen, auf einem kleinen Bildschi
 mit einem Screenreader.</p>
 
 <h2>Geltungsbereich</h2>
-<p>Diese Erklärung bezieht sich ausschließlich auf diese Website. Für die Anwendung CENTRIC
-liegt bisher keine eigene Erklärung vor.</p>
+<p>Diese Erklärung bezieht sich auf diese öffentliche Website. Für die Anwendung CENTRIC
+(Crystal 1.5) laufen automatisierte Barrierefreiheitsprüfungen (u. a. axe-core); eine
+eigenständige vollständige Barrierefreiheitserklärung für die Anwendung liegt noch nicht vor.</p>
 
 <h2>Anspruch</h2>
 <p>Wir richten diese Website an den Web Content Accessibility Guidelines in Fassung 2.2,
@@ -2545,13 +2589,15 @@ beschrifteten Formularfeldern</li>
 </ul>
 
 <h2>Bekannte Einschränkungen</h2>
-<p>Geprüft wird automatisiert (axe-core, WCAG 2.2 A und AA, hell und dunkel, 320 bis 1280
-Pixel Breite). Eine Prüfung mit Hilfsmitteln wie Screenreadern durch Betroffene steht noch aus.</p>
+<p>Website und Crystal-1.5-Oberfläche der Anwendung werden automatisiert geprüft (axe-core,
+WCAG 2.2 A und AA, hell und dunkel, 320 bis 1280 Pixel Breite). Eine Prüfung mit Hilfsmitteln
+wie Screenreadern durch Betroffene steht sowohl für die Website als auch für die Anwendung noch
+aus.</p>
 
 <h2>Rückmeldung</h2>
 <p>Sind Ihnen Barrieren aufgefallen, schreiben Sie an
 <a href="mailto:info@centric-dienstplanung.de">info@centric-dienstplanung.de</a>.</p>
-<p class="klein muster">Stand: August 2026. Diese Erklärung wird bei wesentlichen Änderungen
+<p class="klein muster">Stand: Dezember 2026. Diese Erklärung wird bei wesentlichen Änderungen
 überprüft.</p>
 </div>''', "sect-titel"))
 
