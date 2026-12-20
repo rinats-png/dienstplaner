@@ -37,3 +37,31 @@ Zeilenangaben beziehen sich auf den Stand dieses Branches.
   Inhaber (Mail/Push) ist nicht gebaut (I.11).
 - **E4 Faktorpflicht je Konto rückwirkend**: Für Konten, deren Ersteinrichtungscode vor diesem Branch ausgestellt
   wurde, steht `faktorPflicht` nicht. Nachtragen nur per Betreiberentscheidung (Testdaten: Neuanlage genügt).
+
+## Nachtrag 2026-12-20 (`W-FEAT-OPT4`: OPT-4 / Z22 / Z8)
+
+- **Server (`OPT-4`, Fail-Closed-Parität & Status):**
+  - `server/lib/accountanmeldung.mjs`: Alle fünf bislang fehlenden `"buch"`-Zweige (`wiederherstellung-neu`,
+    `wechsel-beginnen`, `wechsel-bestaetigen` Vorprüfung und Bestätigung, `bestaetigen`) geben jetzt fail-closed
+    `503 faktor-buch` statt `401 zweifaktor-falsch` zurück — analog zu `faktorDerAnmeldung` und `betreiber-zweifaktor.mjs`.
+  - `faktorTor` (`ka:`-Bremse) läuft in `wiederherstellung-neu` und `wechsel-*` jetzt vor der 6-Ziffern-Formprüfung
+    (Parität mit `betreiber-zweifaktor.mjs`).
+  - `server/lib/kontofaktor.mjs` (`kontoFaktorStand`) und `zweifaktorAktion: "stand"` liefern zusätzlich die
+    geheimnisfreien Statusfelder `wiederherstellungUebrig`, `wiederherstellungNeuNoetig` und
+    `pflicht` (`konto.faktorPflicht === true || rollenPflicht()`).
+  - `server/funktionen/anmeldung.mjs`: Audit-Protokollierung kürzt `zweifaktorAktion` erst bei 24 statt 12 Zeichen,
+    damit `wiederherstellung-neu`, `wechsel-beginnen` und `wechsel-bestaetigen` vollständig im Protokoll stehen
+    (ohne Passwort, Code oder Geheimnis). `zweifaktorAktion: "abschalten"` bleibt bewusst `400` (BE-2 A1).
+- **Oberfläche (`Z22`, Crystal 1.5):**
+  - `src/lib/konto-api.js` ergänzt `faktorStand(email, passwort)` (Ausweis nur im POST-Rumpf).
+  - `src/komponenten/konto-faktor-karte.jsx` + `src/crystal15/konto-faktor.css` ergänzen in `src/konto.jsx` die
+    Statuskarte „Zwei-Faktor-Schutz (TOTP)“ (0 Inline-Stile, reine `--v4-*`/`--c15-*`-Tokens, Geist, keine nativen
+    `alert`/`confirm`/`prompt`): Sitzungsstatus, Passwort-geschützte Abfrage von Status/Pflicht/übrigen
+    Wiederherstellungscodes inkl. Warnung bei `<= 2` oder Altformat sowie ein `<Fenster>`-Hinweis zum BE-2-A1-Abschaltschutz
+    (Verweis auf Gerätewechsel und Offline-Übergabe durch den Betreiber).
+- **Schalter (`Z8`):**
+  - `CENTRIC_ROLLEN_ZWEIFAKTOR_PFLICHT=1` (`server/lib/betreiber-zweifaktor.mjs`, `.env.example`,
+    `docs/acc45/RELEASE-SCHALTER.json`) bleibt im Code-Default aus (kompatibel zu Bestandstests und bestehenden
+    Zugängen). Nur genau `1` (getrimmt) aktiviert die Pflicht für `leitung`, `planer`, `subplaner` und `kunde`;
+    abweichende Werte lassen die Pflicht aus und warnen über `rollenPflichtUnerwartet()` in `/api/einrichten/umgebung`.
+  - Die Betreiber-2FA (`betreiberPflicht()`) bleibt unberührt.

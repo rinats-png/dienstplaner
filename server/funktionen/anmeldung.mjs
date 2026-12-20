@@ -481,7 +481,7 @@ const AKTION_STATUS = { "aktion-unbekannt": 400, "zweifaktor-erforderlich": 400,
 async function faktorAktion(k, b, tor, { email, passwort, zweifaktor, zweifaktorAktion, ersteinrichtungscode }) {
   const e = await kontoFaktorAktion(store(), { email, passwort, aktion: zweifaktorAktion, zweifaktor,
     ersteinrichtungscode, faktorTor: tor.pruefen });
-  const aktion = String(zweifaktorAktion).slice(0, 12);
+  const aktion = String(zweifaktorAktion).slice(0, 24);
   if (!e.ok) {
     const g = String(e.grund || "");
     await protokoll("anmelden-konto", k, "abgewiesen", `Konto-Faktor ${aktion} · ${g.slice(0, 30)}`);
