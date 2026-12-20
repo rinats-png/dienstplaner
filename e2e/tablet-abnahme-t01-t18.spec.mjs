@@ -390,7 +390,7 @@ test.describe("TEST T01–T18 Tablet-Abnahmegerüste", () => {
     await page.goto("/", { waitUntil: "load" });
     await zugangEintragen(page.locator("input").first(), betreiberCode, { timeout: 30000 });
     await page.getByRole("button", { name: /anmelden/i }).first().click();
-    await page.waitForSelector(".m-tabs, .kopfleiste", { timeout: 30000 });
+    await page.waitForSelector(".m-tabs, .kopfleiste, .tc-kopf", { timeout: 30000 });
     await warteNachResize(page);
     await expect(page.locator("main")).toBeVisible();
     const befunde = await pruefeViewportListe(page, TABLET_SMOKE_VIEWPORTS.slice(0, 2), testInfo, "T12 Betreiber");
@@ -457,13 +457,13 @@ test.describe("TEST T01–T18 Tablet-Abnahmegerüste", () => {
           await seiteA.goto("/", { waitUntil: "load" });
           await zugangEintragen(seiteA.locator("input").first(), code, { timeout: 30000 });
           await seiteA.getByRole("button", { name: /anmelden/i }).first().click();
-          await seiteA.waitForSelector(".m-tabs, .kopfleiste", { timeout: 30000 });
+          await seiteA.waitForSelector(".m-tabs, .kopfleiste, .tc-kopf", { timeout: 30000 });
         })(),
         (async () => {
           await seiteB.goto("/", { waitUntil: "load" });
           await zugangEintragen(seiteB.locator("input").first(), code, { timeout: 30000 });
           await seiteB.getByRole("button", { name: /anmelden/i }).first().click();
-          await seiteB.waitForSelector(".m-tabs, .kopfleiste", { timeout: 30000 });
+          await seiteB.waitForSelector(".m-tabs, .kopfleiste, .tc-kopf", { timeout: 30000 });
         })(),
       ]);
       const [massA, massB] = await Promise.all([ueberlaufMessen(seiteA), ueberlaufMessen(seiteB)]);
