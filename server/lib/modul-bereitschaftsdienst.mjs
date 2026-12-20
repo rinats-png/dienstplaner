@@ -96,7 +96,7 @@ function stufenMapBauen(stufen) {
 /**
  * Einmaliger O(E)-Index für einen unveränderten Betrieb `m` (vermeidet O(P × E)-Scans in Schleifen über alle Personen).
  * @param {any} m
- * @returns {{ stufenMap: Map<string, any>, nachPerson: Map<string, { tag: string, eintrag: any }[]> }}
+ * @returns {{ stufenMap: Map<string, any>, nachPerson: Map<string, { tag: string, eintrag: any }[]>, mandant: any, metaByModule: Map<any, { aktiv: boolean, params: any, kontoModus: string, grenzeCache: Map<string, any> }> }}
  */
 export function bereitschaftIndex(m) {
   const stufenMap = stufenMapBauen(m && m.bereitschaftStufen);
@@ -113,7 +113,30 @@ export function bereitschaftIndex(m) {
       liste.push({ tag, eintrag });
     }
   }
-  return { stufenMap, nachPerson };
+  return { stufenMap, nachPerson, mandant: m, metaByModule: new Map() };
+}
+
+/**
+ * Einmalige Auflösung von `modulAktiv`, `modulParameter`, `kontoModus` und `betrieblicheGrenzeStand`
+ * pro `(index, module)`-Paar (nur wenn `index` explizit übergeben und `index.mandant === m`).
+ */
+function modulMetaFuer(m, module, index) {
+  if (index && index.mandant === m && index.metaByModule) {
+    let meta = index.metaByModule.get(module);
+    if (!meta) {
+      const aktiv = !!(m && modulAktiv(m, "bereitschaftsdienst", module));
+      const params = aktiv ? modulParameter(m, "bereitschaftsdienst", module) : null;
+      const kontoModus = params && KONTO_MODI.includes(params.kontoModus) ? params.kontoModus : "aus";
+      meta = { aktiv, params, kontoModus, grenzeCache: new Map() };
+      if (index.metaByModule.size >= 16) index.metaByModule.clear();
+      index.metaByModule.set(module, meta);
+    }
+    return meta;
+  }
+  const aktiv = !!(m && modulAktiv(m, "bereitschaftsdienst", module));
+  const params = aktiv ? modulParameter(m, "bereitschaftsdienst", module) : null;
+  const kontoModus = params && KONTO_MODI.includes(params.kontoModus) ? params.kontoModus : "aus";
+  return { aktiv, params, kontoModus, grenzeCache: new Map() };
 }
 
 /**
@@ -270,8 +293,9 @@ const startMonatZurueck = (ym, anzahl) => {
  * @returns {{ personId: string, montag: string, monat?: string, vonTag?: string, bisTag?: string, tage?: number, zustand: "offen" | "verletzt", minuten: number, grenze: number | null, ausgleichsWochen?: number, ausgleichsKalendermonate?: number, ausgleichsOffen?: boolean, befund: any }[]}
  */
 export function bereitschaftWochenBefunde(m, { module, personId, von, bis, regulaerMinuten, regulaerTagMinuten, index } = {}) {
-  if (!modulAktiv(m, "bereitschaftsdienst", module)) return [];
-  const grenzeCache = new Map();
+  const meta = modulMetaFuer(m, module, index);
+  if (!meta.aktiv) return [];
+  const grenzeCache = meta.grenzeCache;
   const standFuer = (param, tag) => {
     const ck = `${param}|${tag}`;
     if (grenzeCache.has(ck)) return grenzeCache.get(ck);
@@ -281,7 +305,7 @@ export function bereitschaftWochenBefunde(m, { module, personId, von, bis, regul
   };
   const standAm = (tag) => standFuer("hoechstArbeitszeitStunden", tag);
   if (standAm("2000-01-03").zustand === "keine") return [];
-  const params = modulParameter(m, "bereitschaftsdienst", module);
+  const params = meta.params;
   const ausgleichStandAm = (tag) => standFuer("ausgleichsWochen", tag);
   const monateStandAm = (tag) => standFuer("ausgleichsKalendermonate", tag);
   const ausgleichRoh = Number(params.ausgleichsWochen);
@@ -530,7 +554,7 @@ export function bereitschaftTagesMinuten(tag, e, stufe, modus) {
  */
 export function bereitschaftMonatsMinuten(m, personId, ym, { module, index } = {}) {
   const leer = { minuten: 0, ungeklaert: 0, dienste: 0 };
-  if (!m || !modulAktiv(m, "bereitschaftsdienst", module) || !istObjekt(m.bereitschaft)) return leer;
+  if (!m || !modulMetaFuer(m, module, index).aktiv || !istObjekt(m.bereitschaft)) return leer;
   const sMap = index ? index.stufenMap : stufenMapBauen(m.bereitschaftStufen);
   const aus = { ...leer };
   const pidGesucht = String(personId);
@@ -560,12 +584,11 @@ export function bereitschaftMonatsMinuten(m, personId, ym, { module, index } = {
 /**
  * Der Konto-Modus des Betriebs (Vorgabe „aus“; ohne wirkendes Modul immer „aus“).
  * @param {any} m
- * @param {{ module?: readonly any[] }} [o]
+ * @param {{ module?: readonly any[], index?: any }} [o]
  */
-export function bereitschaftKontoModus(m, { module } = {}) {
-  if (!m || !modulAktiv(m, "bereitschaftsdienst", module)) return "aus";
-  const w = modulParameter(m, "bereitschaftsdienst", module).kontoModus;
-  return KONTO_MODI.includes(w) ? w : "aus";
+export function bereitschaftKontoModus(m, { module, index } = {}) {
+  if (!m) return "aus";
+  return modulMetaFuer(m, module, index).kontoModus;
 }
 
 /**
@@ -574,25 +597,26 @@ export function bereitschaftKontoModus(m, { module } = {}) {
  * Ohne explizit gesetztes `modus` prüft die Funktion je Kalendertag die E-3-Grundlage für `kontoModus`; Tage ohne
  * wirksame Grundlage werden nicht angerechnet und in `ohneGrundlage` gezählt.
  * @param {any} m @param {string} personId @param {string} von @param {string} bis
- * @param {{ module?: readonly any[], modus?: string, index?: { stufenMap: Map<string, any>, nachPerson: Map<string, { tag: string, eintrag: any }[]> } }} [o]
+ * @param {{ module?: readonly any[], modus?: string, index?: any }} [o]
  * @returns {{ modus: string, tage: Record<string, number>, ungeklaert: number, ohneGrundlage: number }}
  */
 export function bereitschaftKontoTage(m, personId, von, bis, { module, modus, index } = {}) {
-  const md = modus !== undefined ? (KONTO_MODI.includes(modus) ? modus : "aus") : bereitschaftKontoModus(m, { module });
+  const md = modus !== undefined ? (KONTO_MODI.includes(modus) ? modus : "aus") : bereitschaftKontoModus(m, { module, index });
   const pruefeGrundlage = modus === undefined;
   const aus = { modus: md, tage: /** @type {Record<string, number>} */ ({}), ungeklaert: 0, ohneGrundlage: 0 };
   if (!m || md === "aus" || !istObjekt(m.bereitschaft)) return aus;
   const pidGesucht = String(personId);
   const sMap = index ? index.stufenMap : stufenMapBauen(m.bereitschaftStufen);
   const ab = addTage(von, -1);
-  const grundlageCache = pruefeGrundlage ? new Map() : null;
+  const grundlageCache = pruefeGrundlage ? (index && index.mandant === m && index.metaByModule ? modulMetaFuer(m, module, index).grenzeCache : new Map()) : null;
   const grundlageWirksam = (t) => {
     if (!grundlageCache) return true;
-    const hit = grundlageCache.get(t);
-    if (hit !== undefined) return hit;
-    const ok = betrieblicheGrenzeStand(m, "bereitschaftsdienst", "kontoModus", t, module).zustand === "wirksam";
-    grundlageCache.set(t, ok);
-    return ok;
+    const ck = `kontoModus|${t}`;
+    const hit = grundlageCache.get(ck);
+    if (hit !== undefined) return hit.zustand === "wirksam";
+    const stand = betrieblicheGrenzeStand(m, "bereitschaftsdienst", "kontoModus", t, module);
+    grundlageCache.set(ck, stand);
+    return stand.zustand === "wirksam";
   };
   const verarbeite = (tag, e) => {
     if (tag < ab || tag > bis || !istObjekt(e) || !echterTag(tag)) return;
