@@ -2431,8 +2431,9 @@ async function behandeln(req, context, ctx) {
 
     /* S-4 (server/lib/loeschbuch.mjs, Schalter CENTRIC_LOESCHBUCH): Ein Raum wird erst ausgeliefert, wenn alle
        dokumentierten Löschungen auf ihn angewandt sind. Buch fehlt, beschädigt, fremd, gekürzt oder Widerrufbücher nicht
-       prüfbar: 503, nie ein stilles Durchlassen. Aus: keine Wirkung. Abmelden bleibt immer möglich. */
-    if (!s.nurSicherung && s.bestand && loeschbuchAn() && !(pfad === "abmelden" && req.method === "POST")) {
+       prüfbar: 503, nie ein stilles Durchlassen. Gilt auch für Sicherungsschlüssel auf GET /api/vollausgabe (S24-09).
+       Aus: keine Wirkung. Abmelden bleibt immer möglich. */
+    if (s.bestand && loeschbuchAn() && !(pfad === "abmelden" && req.method === "POST")) {
       const fr = await raumFreigabe(store, s.bestand);
       if (!fr.frei) {
         await protokoll("loeschbuch", kennung(req, s), "abgewiesen", `Raum nicht freigegeben (${fr.grund})`, wer);
