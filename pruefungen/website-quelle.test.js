@@ -655,7 +655,7 @@ describe("website-quelle CP-717-C2: keine unbelegten kommerziellen Zusagen", () 
       ["Rein lesender Prüfzugang auf\n        Pläne und Modulprotokoll.", "Rein lesender Prüfzugang auf Pläne und Modulprotokoll. Kostenfrei, in jedem Tarif."],
       ["Exportierte Pläne liegen als Datei vor und bleiben ohne Verbindung lesbar.", "Der Kalender-Feed und exportierte Pläne funktionieren unabhängig von der Anwendung."],
       ["Der Tarif richtet sich nach Standorten, aktiven Beschäftigten und", "Beschäftigte, Sub-Planer und Betriebsrat sind unbegrenzt und kostenfrei. Den Preis bestimmen:"],
-      ["Bezahlt wird, wer plant — es zählen Planer-Zugänge und Standorte. ", "Der vollständige Export ist Teil jedes Tarifs. "],
+      ['"Planer-Zugängen — ohne zusätzliche Standortpauschalen innerhalb der "', '"Der vollständige Export ist Teil jedes Tarifs. "'],
       /* Ohne Entwurfshinweis fallen die unveränderten AGB-Klauseln (§ 3, § 4, § 9) wieder auf. */
       ['<p class="muster" id="entwurf"><strong>Vertragsentwurf.</strong>', '<p class="muster" id="entwurf"><strong>Fassung.</strong>'],
       /* Review #729 B-1: der Satz im Preisrechner (assets/site.js) wird ebenso geprüft. */

@@ -14,6 +14,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { pythonFinden, bauModus, PYTHON_FEHLT_TEXT, websiteBauen, seitenDateien, WEBSITE_QUELLE } from "../e2e/website.mjs";
 import { V4_FARBEN, V4_CRYSTAL } from "../src/v4/tokens.js";
+import { passenderTarif } from "../server/lib/preise.mjs";
 
 const entitaeten = { "&amp;": "&", "&lt;": "<", "&gt;": ">", "&quot;": '"', "&#39;": "'", "&nbsp;": " ", "&#x27;": "'" };
 const ent = (s) => s.replace(/&(amp|lt|gt|quot|nbsp|#39|#x27);/g, (m) => entitaeten[m]);
@@ -69,12 +70,14 @@ const Z5_TEXT_SHA = {
   "wissen.html": "e9ae49da329401805ddaf530587446b8e40cb50c6c9f8cc1101cda9eb865fe6d",
   "preise.html": "0edb2b8e12207766e4033623c0bb74c098afeb765786a845c1b9e31cc3845c1e",
   "branchen.html": "55609485fff9811d1056d7317ad739723402a7f3fb1916242e237923dede8056",
-  "faq.html": "a3e966c6f50802ed976c8a948850cb6f2cb60614dddab924c8490a17822a6db3",
+  /* Pin-Neubasierung 2026-12-20 (FC-FIX-WEB-PREISRECHNER): faq.html nennt Zeiterfassung (R7)/Mobile Ansicht (D11) konsistent „in Vorbereitung“ (gemäß server/lib/leistungen.mjs). */
+  "faq.html": "25f86152a5273be0c51e1e36e46ea8e1388fe4965b406afae39c5d42ee9cdd05",
   "404.html": "f6f6dac63a728204c51d9801e0cdc2ca32364360154e71a8c6137c974854376f",
 };
 const RECHNER = {
   anzahl: 144000,
-  sha256: "447213d0ec50a1c5eac3cf7200d7a42b4f4555242c7272d23139b2403afc929a",
+  /* Pin-Neubasierung 2026-12-20 (FC-FIX-WEB-PREISRECHNER): passendeStufe() gibt ab >= 16 gezählten Planern nun Enterprise statt Basis zurück (Parität zu server/lib/preise.mjs:948-954). */
+  sha256: "fc27bce31be5edbc5980e0e4a42a2f6a20742a12cb6baf437c5245aa45d6c222",
   stufen: [
     { id: "basis", name: "Basis", grund: 79, planerInkl: 2, standorteInkl: 1, paketeFrei: 0, maxMA: 100, maxMAProStandort: null, blInkl: 1 },
     { id: "pro", name: "Business", grund: 199, planerInkl: 3, standorteInkl: 2, paketeFrei: 0, maxMA: 200, maxMAProStandort: 100, blInkl: 1 },
@@ -138,6 +141,46 @@ describe("website-crystal: Preisrechner und Preisquelle", () => {
       expect(r.sha256).toBe(RECHNER.sha256);
       expect(r.stufen).toEqual(RECHNER.stufen);
       expect(r.baender).toEqual(RECHNER.baender);
+    } finally { rmSync(w, { recursive: true, force: true }); }
+  });
+
+  bauprobe("FC-FIX-WEB-PREISRECHNER: Großkundengrenzen (>= 16 gezählte Planer, >= 501 MA, >= 5 Standorte) paritätisch zu server/lib/preise.mjs und ohne Einzelposten unter „— €“", { timeout: 60000 }, () => {
+    const w = websiteBauen(pythonFinden());
+    try {
+      const js = lesen(w, "assets/site.js");
+      const a = js.indexOf("  var STUFEN = ");
+      const b = js.indexOf('  var form = document.getElementById("preisrechner");');
+      const R = new Function(`${js.slice(a, b)}\nreturn {STUFEN, passendeStufe, preisFuer};`)();
+      const ref = R.STUFEN[R.STUFEN.length - 1];
+      const faelle = [
+        { name: "basis", planer: 2, betriebsleiter: 1, standortPersonen: [50] },
+        { name: "pro", planer: 3, betriebsleiter: 1, standortPersonen: [80, 80] },
+        { name: "enterprise", planer: 6, betriebsleiter: 1, standortPersonen: [100, 100, 100, 100] },
+        { name: "planer=15+bl=2 (gezaehlt=16)", planer: 15, betriebsleiter: 2, standortPersonen: [50] },
+        { name: "planer=16+bl=1 (gezaehlt=16)", planer: 16, betriebsleiter: 1, standortPersonen: [50] },
+        { name: "501 MA (1 Standort)", planer: 2, betriebsleiter: 1, standortPersonen: [501] },
+        { name: "501 MA (3 Standorte)", planer: 2, betriebsleiter: 1, standortPersonen: [167, 167, 167] },
+        { name: "5 Standorte (je 20 MA)", planer: 2, betriebsleiter: 1, standortPersonen: [20, 20, 20, 20, 20] },
+      ];
+      for (const f of faelle) {
+        const refPlaner = f.planer + Math.max(0, f.betriebsleiter - ref.blInkl);
+        const stufe = R.passendeStufe(refPlaner, f.standortPersonen);
+        const r = R.preisFuer(stufe, f.planer, f.standortPersonen, [], [], f.betriebsleiter);
+        const srv = passenderTarif("2026-12-19", f);
+        expect(r.kontakt, `${f.name}: kontakt`).toBe(srv.individuellesAngebot);
+        expect(stufe.id, `${f.name}: stufe`).toBe(srv.individuellesAngebot ? "enterprise" : srv.tarif);
+      }
+      // Beide Planer-Grenzfälle liefern Enterprise-Vergleichsrechnung 629 € (nicht Basis 429 €).
+      expect(R.preisFuer(R.passendeStufe(16, [50]), 15, [50], [], [], 2).gesamt).toBe(629);
+      expect(R.preisFuer(R.passendeStufe(16, [50]), 16, [50], [], [], 1).gesamt).toBe(629);
+      // Bei r.kontakt === true werden #zeilen geleert/versteckt und „Stufe “-Präfix entfällt.
+      expect(js).toMatch(/if \(r\.kontakt\) \{\s*elZeilen\.innerHTML = "";\s*elZeilen\.hidden = true;/);
+      expect(js).toContain('elStufePraefix.textContent = r.kontakt ? "" : "Stufe ";');
+      // 6 Rollen in der Rollenübersicht (inkl. Betreiber).
+      const funkt = lesen(w, "funktionen.html");
+      expect(funkt).toContain("Sechs Rollen, gestaffelte Tiefe");
+      expect(funkt).toContain("<td><strong>Betreiber</strong></td>");
+      expect(funkt.match(/<tr><td><strong>/g)?.length).toBe(6);
     } finally { rmSync(w, { recursive: true, force: true }); }
   });
 
