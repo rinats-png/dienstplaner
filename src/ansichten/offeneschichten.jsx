@@ -1,6 +1,5 @@
 /* WP-39: aus src/App.jsx herausgeloest (Text unveraendert). */
 import { useState, useMemo } from "react";
-import { imDienst } from "../../server/lib/fachpruefung.mjs";
 import { addDays, between } from "../regelwerk.js";
 import { C } from "../farben.js";
 import { Leer, Card, CardHead, Lab, Rubrik, Avatar, Btn, Inp, Field, H1, Pill } from "../ui/bausteine.jsx";
@@ -12,7 +11,7 @@ import { besetzung, hindernisse } from "../lib/fachlogik.js";
 import { lesbar } from "../ui/thema.js";
 import { neuesVorgabenBudget } from "../../server/lib/vorgabenwirkung.mjs";
 import { darf } from "../lib/berechtigung.js";
-import { OFFEN_STATUS, ausschreibungLage, bewerbbarOhneHinweis, darfSichBewerben, meldungsStand } from "../lib/offene-schichten.js";
+import { OFFEN_STATUS, ausschreibungKandidaten, ausschreibungLage, darfSichBewerben, meldungsStand } from "../lib/offene-schichten.js";
 import "../crystal15/crystal-formen.css";
 import { EinsatzangeboteKarte } from "./automatisierung/EinsatzangeboteKarte.jsx";
 import { TabletNachbesetzung } from "../tablet/TabletNachbesetzung.jsx";
@@ -179,8 +178,10 @@ export function OffeneSchichten({ sitz, akt, gehZu, istTablet = false }) {
                   <div>
                     <Leer titel="Noch niemand hat sich gemeldet"
                       text={lage.moeglich === 0
-                        ? "Niemand kann diese Schicht ohne Befund übernehmen — Ruhezeit, Qualifikation oder Abwesenheit stehen im Weg. Die Ersatzsuche zeigt, wer nur mit Abweichung infrage kommt."
-                        : `${zahl(lage.moeglich)} Personen wurden unterrichtet. Bei kurzem Vorlauf lohnt zusätzlich die gezielte Anfrage.`} />
+                        ? lage.mitWarnung > 0
+                          ? `Niemand kann diese Schicht ohne Warnung übernehmen — ${zahl(lage.mitWarnung)} ${lage.mitWarnung === 1 ? "Person könnte" : "Personen könnten"} sich mit Hinweis melden. Die Ersatzsuche zeigt Details.`
+                          : "Niemand kann diese Schicht ohne Befund übernehmen — Ruhezeit, Qualifikation oder Abwesenheit stehen im Weg. Die Ersatzsuche zeigt, wer nur mit Abweichung infrage kommt."
+                        : `${zahl(lage.moeglich)} ${lage.moeglich === 1 ? "Person wurde" : "Personen wurden"} unterrichtet${lage.mitPruefhinweis > 0 ? ` (davon ${zahl(lage.mitPruefhinweis)} mit offenem Prüfhinweis)` : ""}. Bei kurzem Vorlauf lohnt zusätzlich die gezielte Anfrage.`} />
                     {lage.moeglich > 0 && (
                       <div style={{ display: "flex", justifyContent: "center" }}>
                         <Btn onClick={() => gehZu("lage")}>Zur gezielten Ersatzsuche</Btn>
@@ -257,9 +258,8 @@ export function OffeneSchichten({ sitz, akt, gehZu, istTablet = false }) {
         <Sheet open onClose={() => setNeu(null)} titel="Schicht ausschreiben" width={520}>
           {(() => {
             const da = m.dienstarten.find((x) => x.id === neu.dienstId);
-            const moeglich = m.personen.filter((p) => imDienst(p, neu.datum)
-              && bewerbbarOhneHinweis(m, p.id, { datum: neu.datum, dienstId: neu.dienstId,
-                status: "offen", bewerbungen: [] })).length;
+            const kand = ausschreibungKandidaten(m, { datum: neu.datum, dienstId: neu.dienstId });
+            const moeglich = kand.moeglich;
             return (
               <div style={{ display: "grid", gap: 18 }}>
                 <div>
@@ -276,8 +276,10 @@ export function OffeneSchichten({ sitz, akt, gehZu, istTablet = false }) {
                   <div style={{ fontSize: 14, lineHeight: 1.55,
                     color: moeglich > 0 ? C.text : C.warn }}>
                     {moeglich > 0
-                      ? `${zahl(moeglich)} Personen dürfen diese Schicht übernehmen und werden unterrichtet.`
-                      : "Niemand darf diese Schicht übernehmen — Ruhezeit, Qualifikation oder Abwesenheit stehen im Weg. Eine Ausschreibung brächte nichts."}
+                      ? `${zahl(moeglich)} ${moeglich === 1 ? "Person darf" : "Personen dürfen"} diese Schicht übernehmen und ${moeglich === 1 ? "wird" : "werden"} unterrichtet${kand.mitPruefhinweis > 0 ? ` (davon ${zahl(kand.mitPruefhinweis)} mit offenem Prüfhinweis)` : ""}.`
+                      : kand.mitWarnung > 0
+                        ? `Niemand darf diese Schicht ohne Warnung übernehmen — ${zahl(kand.mitWarnung)} ${kand.mitWarnung === 1 ? "Person könnte" : "Personen könnten"} sich mit Hinweis melden. Die Ersatzsuche zeigt Details.`
+                        : "Niemand darf diese Schicht übernehmen — Ruhezeit, Qualifikation oder Abwesenheit stehen im Weg. Eine Ausschreibung brächte nichts."}
                   </div>
                 </div>
 

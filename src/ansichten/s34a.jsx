@@ -114,9 +114,10 @@ export function Bewachung34a({ sitz, akt }) {
         {(m.dienstarten || []).filter((d) => !d.archiviert).map((d) => {
           const e = s34aEinordnung(d);
           return (
-            <div key={d.id} style={{ display: "flex", gap: 10, alignItems: "center", flexWrap: "wrap", marginBottom: 6 }}>
-              <span style={{ fontSize: 13.5, minWidth: 140 }}>{d.name}</span>
-              <Sel value={d.s34a || ""} disabled={!pflege} aria-label={`Einordnung der Dienstart ${d.name}`} style={{ maxWidth: 360 }}
+            <div key={d.id} style={{ display: "flex", gap: "6px 12px", alignItems: "center", flexWrap: "wrap", marginBottom: 8 }}>
+              <span style={{ fontSize: 13.5, flex: "0 0 220px", maxWidth: "100%" }}>{d.name}</span>
+              <Sel value={d.s34a || ""} disabled={!pflege} aria-label={`Einordnung der Dienstart ${d.name}`}
+                style={{ flex: "1 1 320px", minWidth: 0, maxWidth: 480, width: "100%" }}
                 onChange={(ev) => akt.setzeS34aEinordnung(d.id, ev.target.value)}>
                 <option value="">{e.art === "keine" ? "nicht eingeordnet (Rufbereitschaft: keine Prüfung)" : "nicht eingeordnet (gilt als Bewachungsaufgabe)"}</option>
                 {Object.entries(S34A_ARTEN).map(([k, v]) => <option key={k} value={k}>{v}</option>)}

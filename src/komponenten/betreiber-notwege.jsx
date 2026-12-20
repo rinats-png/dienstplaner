@@ -108,21 +108,22 @@ export function VertretungBetreiberKarte({ api = SP, offenVorgabe = false, ausVo
     <Card data-vertretung-betreiber="">
       <CardHead right={<Lab>Betreiber · 2FA</Lab>}>Vertretung: Rückrufweg und Rückruf</CardHead>
       {aus ? (
-        <p role="status" className="leise" data-vertretung-aus="">
+        <p role="status" className="leise notweg-status" data-vertretung-aus="">
           Der Vertretungs-Rückrufweg ist derzeit nicht aktiviert.
         </p>
       ) : (
-        <details open={offen} onToggle={(e) => setOffen(e.currentTarget.open)}>
+        <details className="notweg-details" open={offen} onToggle={(e) => setOffen(e.currentTarget.open)}>
           <summary>Rückrufweg hinterlegen oder Rückruf vermerken</summary>
+          <div className="notweg-body">
           <p className="leise">
             Für den Verlustweg hinterlegt der Betreiber einen Telefon-Rückrufweg aus den Vertragsunterlagen
             (ohne Telefonnummer) und vermerkt später den verifizierten Rückruf. Beide Schritte brauchen den
             einzigen personengebundenen Betreiberzugang und je einen frischen Code aus der App.
           </p>
 
-          <section aria-label="Rückrufweg hinterlegen">
+          <section className="notweg-abschnitt" aria-label="Rückrufweg hinterlegen">
             <Lab>Rückrufweg aus Vertragsunterlagen hinterlegen</Lab>
-            <form onSubmit={hinterlegen} noValidate>
+            <form className="notweg-form" onSubmit={hinterlegen} noValidate>
               <Field label="Datenraum (Kennung)" hint="Buchstaben, Ziffern, Bindestrich oder Unterstrich (3 bis 80 Zeichen).">
                 <Inp value={bestand} maxLength={80} onChange={(e) => setBestand(e.target.value)} autoComplete="off" />
               </Field>
@@ -136,7 +137,9 @@ export function VertretungBetreiberKarte({ api = SP, offenVorgabe = false, ausVo
                 <Inp value={person} maxLength={64} onChange={(e) => setPerson(e.target.value)} autoComplete="off" />
               </Field>
               <Field label="Code aus der Authenticator-App (Rückrufweg hinterlegen)" hint="Frischer 6-stelliger Code aus der App; wird nach dem Absenden geleert.">
-                <Inp {...CODEFELD} value={wegCode} maxLength={16} onChange={(e) => setWegCode(e.target.value)} placeholder="6-stelliger Code" />
+                <div className="notweg-code">
+                  <Inp {...CODEFELD} value={wegCode} maxLength={16} onChange={(e) => setWegCode(e.target.value)} placeholder="6-stelliger Code" />
+                </div>
               </Field>
               <Btn kind="primary" type="submit" disabled={!wegBereit}>Rückrufweg hinterlegen</Btn>
             </form>
@@ -149,9 +152,9 @@ export function VertretungBetreiberKarte({ api = SP, offenVorgabe = false, ausVo
             )}
           </section>
 
-          <section aria-label="Verifizierten Rückruf vermerken">
+          <section className="notweg-abschnitt" aria-label="Verifizierten Rückruf vermerken">
             <Lab>Verifizierten Vier-Augen-Rückruf vermerken</Lab>
-            <form onSubmit={vermerken} noValidate>
+            <form className="notweg-form" onSubmit={vermerken} noValidate>
               <Field label="Kennung der Benennung" hint="Kennung der offenen Benennung (B-…).">
                 <Inp value={benennungId} maxLength={40} onChange={(e) => setBenennungId(e.target.value)} autoComplete="off" />
               </Field>
@@ -159,7 +162,9 @@ export function VertretungBetreiberKarte({ api = SP, offenVorgabe = false, ausVo
                 <Inp value={rueckrufwegId} maxLength={40} onChange={(e) => setRueckrufwegId(e.target.value)} autoComplete="off" />
               </Field>
               <Field label="Code aus der Authenticator-App (Rückruf vermerken)" hint="Frischer 6-stelliger Code aus der App; wird nach dem Absenden geleert.">
-                <Inp {...CODEFELD} value={rueckrufCode} maxLength={16} onChange={(e) => setRueckrufCode(e.target.value)} placeholder="6-stelliger Code" />
+                <div className="notweg-code">
+                  <Inp {...CODEFELD} value={rueckrufCode} maxLength={16} onChange={(e) => setRueckrufCode(e.target.value)} placeholder="6-stelliger Code" />
+                </div>
               </Field>
               <Btn kind="primary" type="submit" disabled={!vermerkBereit}>Rückruf vermerken</Btn>
             </form>
@@ -171,6 +176,7 @@ export function VertretungBetreiberKarte({ api = SP, offenVorgabe = false, ausVo
               </p>
             )}
           </section>
+          </div>
         </details>
       )}
     </Card>
@@ -233,18 +239,19 @@ export function DatenrettungNotwegKarte({ api = SP, offenVorgabe = false, ausVor
     <Card data-datenrettung-notweg="">
       <CardHead right={<Lab>Betreiber · 2FA</Lab>}>Klärungsfall: Notweg Datenrettung</CardHead>
       {aus ? (
-        <p role="status" className="leise" data-datenrettung-aus="">
+        <p role="status" className="leise notweg-status" data-datenrettung-aus="">
           Der Notweg Datenrettung ist derzeit nicht aktiviert.
         </p>
       ) : (
-        <details open={offen} onToggle={(e) => setOffen(e.currentTarget.open)}>
+        <details className="notweg-details" open={offen} onToggle={(e) => setOffen(e.currentTarget.open)}>
           <summary>Notweg Datenrettung vermerken</summary>
+          <div className="notweg-body">
           <p className="leise">
             Vermerkt an einem offenen Klärungsfall mit Leitungsauftrag oder Integritätsbefund den dokumentierten
             Notweg „datenrettung“. Dieser Weg genehmigt keinen Antrag — der Fall bleibt offen, Ist-Wert und
             beantragter Wert bleiben unverändert.
           </p>
-          <form onSubmit={senden} noValidate>
+          <form className="notweg-form" onSubmit={senden} noValidate>
             <Field label="Betrieb (Kennung)" hint="Kennung des betroffenen Betriebs.">
               <Inp value={mandantId} maxLength={120} onChange={(e) => setMandantId(e.target.value)} autoComplete="off" />
             </Field>
@@ -261,7 +268,9 @@ export function DatenrettungNotwegKarte({ api = SP, offenVorgabe = false, ausVor
               <Inp value={grund} maxLength={300} onChange={(e) => setGrund(e.target.value)} autoComplete="off" />
             </Field>
             <Field label="Code aus der Authenticator-App (Notweg Datenrettung)" hint="Frischer 6-stelliger Code aus der App; wird nach dem Absenden geleert.">
-              <Inp {...CODEFELD} value={code} maxLength={16} onChange={(e) => setCode(e.target.value)} placeholder="6-stelliger Code" />
+              <div className="notweg-code">
+                <Inp {...CODEFELD} value={code} maxLength={16} onChange={(e) => setCode(e.target.value)} placeholder="6-stelliger Code" />
+              </div>
             </Field>
             <Btn kind="primary" type="submit" disabled={!bereit}>Notweg Datenrettung vermerken</Btn>
           </form>
@@ -273,6 +282,7 @@ export function DatenrettungNotwegKarte({ api = SP, offenVorgabe = false, ausVor
               Keine Genehmigung — der Fall bleibt offen.
             </p>
           )}
+          </div>
         </details>
       )}
     </Card>

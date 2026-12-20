@@ -360,6 +360,10 @@ button.th-k{cursor:pointer;}
   .plan-kompakt > div:first-child h1.titel{display:inline;}
   .mp-kompakt > div:first-child p.untertitel,
   .plan-kompakt > div:first-child p.untertitel{display:inline; margin:0 0 0 10px;}
+  /* B3-F02: Langer Untertitel in Nachweise sauber unter h1 stapeln. */
+  .nw-kompakt > div:first-child h1.titel,
+  .nw-kompakt > div:first-child p.untertitel{display:block; margin-left:0;}
+  .nw-kompakt > div:first-child p.untertitel{margin-top:4px;}
 }
 .mp-kompakt > div:first-child > div:last-child,
 .plan-kompakt > div:first-child > div:last-child{gap:6px !important;}

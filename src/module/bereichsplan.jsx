@@ -34,7 +34,7 @@ export function BereichsUebersicht({ m, einheitId, datum, dienstId, personenImDi
             <li key={b.id} style={{ overflowWrap: "anywhere" }}>
               <strong>{b.name}</strong>{": "}
               {x
-                ? <>{x.ist.length} von {x.soll} besetzt{x.fehlt > 0 ? ` — es fehlt ${x.fehlt === 1 ? "eine Person" : `${x.fehlt} Personen`}` : ""}
+                ? <>{x.ist.length} von {x.soll} besetzt{x.fehlt > 0 ? ` — ${x.fehlt === 1 ? "es fehlt 1 Person" : `es fehlen ${x.fehlt} Personen`}` : ""}
                   {x.ist.length > 0 && <> ({x.ist.map(name).join(", ")})</>}</>
                 : "kein Soll in diesem Dienst"}
             </li>);

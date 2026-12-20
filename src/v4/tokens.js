@@ -240,8 +240,8 @@ export const V4_CRYSTAL = {
     glas: "radial-gradient(ellipse 42% 60% at 18% 0%, #fffcfbaa, transparent), linear-gradient(134deg, #ffffff6b 0%, #fffdf885 46%, #fffaf5a8 80%, #ffffffc7 100%)",
     glasLeicht: "linear-gradient(134deg, #ffffff5c 0%, #fffdf875 50%, #fffaf5a6 100%)",
     glasStark: "radial-gradient(ellipse 42% 60% at 18% 0%, #fffcfbaa, transparent), linear-gradient(134deg, #ffffff8f 0%, #fffdf8b3 46%, #fffaf5cf 80%, #ffffffe6 100%)",
-    licht: "#fffdf5b3", kopf: "#fffbf5b8",
-    kopfFlaeche: "linear-gradient(180deg, #fff9f0cc, #fffcf47a)",
+    licht: "#fffdf5b3", kopf: "#fffbf5e6",
+    kopfFlaeche: "linear-gradient(180deg, #fff9f0eb, #fffcf4cc)",
     /* Dunkle Espresso-Seitenleiste im hellen Modus (PRIORITAET.txt / app.css, >= 5,4:1 Kontrast auf jedem Stopp) */
     leiste: "linear-gradient(160deg, #281c19ef, #58311fe8 62%, #311910fa)",
     leisteKante: "inset -1px 0 0 #ffffff3d, 3px 0 18px #2c140e1a",
@@ -268,8 +268,8 @@ export const V4_CRYSTAL = {
     glas: "radial-gradient(ellipse 54% 46% at 1% 0%, #9ccdff1c, transparent), linear-gradient(142deg, #14243885, #080f1cbf 46%, #112036e0)",
     glasLeicht: "linear-gradient(142deg, #1424388a, #080f1c73 48%, #112036cf)",
     glasStark: "linear-gradient(142deg, #14243899, #080f1cd6 46%, #112036ed)",
-    licht: "#d5e6ff24", kopf: "#101b2ca3",
-    kopfFlaeche: "linear-gradient(180deg, #142237c9, #0e19296b)",
+    licht: "#d5e6ff24", kopf: "#101b2ce6",
+    kopfFlaeche: "linear-gradient(180deg, #142237eb, #0e1929cc)",
     /* Seitenleiste Midnight Amber: durchscheinendes Rauchglas nach midnight.css mit warmem Bodenschein */
     leiste: "radial-gradient(ellipse 140% 29% at 16% 95%, #a15e363d, transparent), linear-gradient(175deg, #05070ae0, #0e1929cc 65%, #161922db)",
     leisteKante: "inset -1px 0 0 #d5e6ff24, 5px 0 22px #0106133d",

@@ -122,7 +122,7 @@ button.uv-zelle{cursor:pointer;}
 .uv-legende span{display:inline-flex; align-items:center; gap:6px;}
 
 .uv-bloecke{display:flex; flex-direction:column-reverse; gap:6px; width:100%;}
-.uv-block{height:32px; border-radius:var(--v4-r-mittel); background:var(--st-akzent);}
+.uv-block{height:32px; border-radius:var(--v4-r-mittel); background:var(--uv-ok);}
 .uv-block.warn{background:var(--uv-warn);} .uv-block.rot{background:var(--uv-rot);}
 
 .uv-tag{display:flex; flex-direction:column; gap:12px; padding:18px;}

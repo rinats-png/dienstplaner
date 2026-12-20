@@ -54,7 +54,7 @@ export function ZweiterAbschnittPflege({ m, da, schreibe }) {
     setOffen(false);
     schreibe("dienstarten", r.dienstarten);
   };
-  return h("div", { style: { display: "grid", gap: 6 } },
+  return h("div", { style: { display: "grid", gap: 8 } },
     !z && !offen && h("p", { style: { margin: 0 } }, `${name} (${da.start || "?"}–${da.ende || "?"}): kein zweiter Abschnitt.`),
     !offen && h("div", { style: ZEILE },
       knopf(z ? `Zweiten Abschnitt von ${name} bearbeiten` : `Zweiten Abschnitt für ${name} anlegen`, () => { setF({ start: z ? z.start : "", ende: z ? z.ende : "" }); setMeldung(""); setOffen(true); }),
@@ -74,7 +74,7 @@ export function ZweiterAbschnittPflege({ m, da, schreibe }) {
 
 /** Die eine Oberfläche des Moduls am Ort „dienstart“: Anzeige (geteilterdienst.jsx) und Pflege (index.js). */
 export function GeteilterDienstErgaenzung({ k, register }) {
-  return h("div", { style: { display: "grid", gap: 6 } },
+  return h("div", { style: { display: "grid", gap: 10, padding: "12px 0 8px", borderTop: "1px solid var(--v4-line-soft, currentColor)" } },
     h(AbschnittsAnzeige, { da: k.da }),
     h(ZweiterAbschnittPflege, { m: k.m, da: k.da, schreibe: geteilterdienstSchreibeVon(k, register) }));
 }
