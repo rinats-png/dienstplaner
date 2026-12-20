@@ -2111,15 +2111,18 @@ export function vertretungArtProtokollZeilen(altB, neuB) {
   return zeilen;
 }
 
-/* Planfreigabe als Pflicht (WP-23): `einstellungen.planFreigabePflicht`.
+/* Planfreigabe als Pflicht (WP-23): `einstellungen.planFreigabePflicht` und `einstellungen.brEntwurfVerbergen`
+   (WP-23 Option C, Betreiberentscheidung 2026-12-19, § 6.4 br-rechte=JA).
    Eingeschaltet (oder mit mindestens einer Freigabe) sehen Beschäftigte die
    Einteilungen eines nicht freigegebenen Monats nicht (planfreigabe.mjs,
-   sicht.mjs). Schalten darf, wer org.edit hat (Leitung, Kundenrolle); für alle
-   anderen — auch die Planung — bleibt der gespeicherte Wert. Erwartet wird
-   true oder false, alles andere weist der Server ab. Wann und von wem, setzt
-   der Server; mitgeschickte Werte dafür zählen nicht. Fehlt das Feld in der
-   Übermittlung, bleibt der gespeicherte Wert (ein Client, der `einstellungen`
-   ohne das Feld zurückschickt, schaltet nichts aus). */
+   sicht.mjs); mit `brEntwurfVerbergen: true` gilt das ebenso für den Betriebsrat.
+   Schalten darf, wer org.edit UND plan.publish hat (Leitung — nicht Planung,
+   nicht die Altrolle „kunde“); für alle anderen ohne org.edit bleibt der
+   gespeicherte Wert. Erwartet wird true oder false, alles andere weist der
+   Server ab. Wann und von wem (planFreigabePflicht), setzt der Server;
+   mitgeschickte Werte dafür zählen nicht. Fehlt ein Feld in der Übermittlung,
+   bleibt der gespeicherte Wert (ein Client, der `einstellungen` ohne das Feld
+   zurückschickt, schaltet nichts aus). */
 const PLANFREIGABE_ZEIT = ["planFreigabePflichtGeaendertAm", "planFreigabePflichtGeaendertVon"];
 function planFreigabeZusammen(altM, neuM, sitzung, rolle) {
   if (!neuM || typeof neuM !== "object") return { mandant: neuM };
@@ -2131,23 +2134,45 @@ function planFreigabeZusammen(altM, neuM, sitzung, rolle) {
     return { mandant: { ...neuM, einstellungen: { ...altE } } };
   }
   const e = { ...neuM.einstellungen };
-  const zurueck = () => {
+  const pflichtZurueck = () => {
     if ("planFreigabePflicht" in altE) e.planFreigabePflicht = altE.planFreigabePflicht; else delete e.planFreigabePflicht;
     for (const k of PLANFREIGABE_ZEIT) { if (k in altE) e[k] = altE[k]; else delete e[k]; }
-    return { mandant: { ...neuM, einstellungen: e } };
   };
+  const brZurueck = () => {
+    if ("brEntwurfVerbergen" in altE) e.brEntwurfVerbergen = altE.brEntwurfVerbergen; else delete e.brEntwurfVerbergen;
+  };
+  if (!darf(rolle, "org.edit")) {
+    pflichtZurueck();
+    brZurueck();
+    return { mandant: { ...neuM, einstellungen: e } };
+  }
   const geschickt = Object.prototype.hasOwnProperty.call(e, "planFreigabePflicht") ? e.planFreigabePflicht : altE.planFreigabePflicht;
-  if (!darf(rolle, "org.edit")) return zurueck();
-  if (geschickt === undefined || geschickt === null) return zurueck();
-  if (typeof geschickt !== "boolean") return { grund: "Planfreigabe: erwartet wird true oder false." };
-  if (geschickt === (altE.planFreigabePflicht === true)) return zurueck();
-  /* RB-3: Der Schalter entscheidet, ob Entwürfe vor Beschäftigten verborgen sind — also über den
-     Veröffentlichungsstand. Ihn umlegen darf nur, wer auch verbindlich freigeben darf (plan.publish); die
-     Altrolle „kunde" hat org.edit, aber nicht plan.publish. */
-  if (!darfPlanFreigeben(rolle)) return { grund: PLAN_FREIGEBEN_GRUND };
-  e.planFreigabePflicht = geschickt;
-  e.planFreigabePflichtGeaendertAm = new Date().toISOString();
-  e.planFreigabePflichtGeaendertVon = sitzung.person === undefined ? null : sitzung.person;
+  if (geschickt === undefined || geschickt === null) {
+    pflichtZurueck();
+  } else if (typeof geschickt !== "boolean") {
+    return { grund: "Planfreigabe: erwartet wird true oder false." };
+  } else if (geschickt === (altE.planFreigabePflicht === true)) {
+    pflichtZurueck();
+  } else {
+    /* RB-3: Der Schalter entscheidet, ob Entwürfe vor Beschäftigten verborgen sind — also über den
+       Veröffentlichungsstand. Ihn umlegen darf nur, wer auch verbindlich freigeben darf (plan.publish); die
+       Altrolle „kunde" hat org.edit, aber nicht plan.publish. */
+    if (!darfPlanFreigeben(rolle)) return { grund: PLAN_FREIGEBEN_GRUND };
+    e.planFreigabePflicht = geschickt;
+    e.planFreigabePflichtGeaendertAm = new Date().toISOString();
+    e.planFreigabePflichtGeaendertVon = sitzung.person === undefined ? null : sitzung.person;
+  }
+  const hatBr = Object.prototype.hasOwnProperty.call(e, "brEntwurfVerbergen");
+  if (!hatBr || e.brEntwurfVerbergen === undefined || e.brEntwurfVerbergen === null) {
+    brZurueck();
+  } else if (typeof e.brEntwurfVerbergen !== "boolean") {
+    return { grund: "Entwurfsfilter für den Betriebsrat: erwartet wird true oder false." };
+  } else if (e.brEntwurfVerbergen === (altE.brEntwurfVerbergen === true)) {
+    brZurueck();
+  } else {
+    /* Wie planFreigabePflicht: über den Entwurfsstand entscheidet nur org.edit UND plan.publish. */
+    if (!darfPlanFreigeben(rolle)) return { grund: PLAN_FREIGEBEN_GRUND };
+  }
   return { mandant: { ...neuM, einstellungen: e } };
 }
 
