@@ -68,6 +68,12 @@ const ERSATZ = Object.freeze({
       '              <div style={{ display: "flex", justifyContent: "space-between", marginTop: 24 }}>',
     ],
   ]),
+  "src/ansichten/tourleiste.jsx": Object.freeze([
+    [
+      '  const jetzt = kapitel.find((k) => k && st.idx >= k.von && st.idx <= k.bis) || kapitel[0];',
+      '  const jetzt = kapitel.find((k) => st.idx >= k.von && st.idx <= k.bis) || kapitel[0];',
+    ],
+  ]),
   "src/gestalt/rahmen.jsx": Object.freeze([
     [
       'import { leistenKnopfText } from "../app/leistenzustand.js";\nimport "../crystal15/crystal-formen.css";',
