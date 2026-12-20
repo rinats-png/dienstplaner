@@ -892,4 +892,123 @@ describe("HL06-4: Tarifwechsel-Rücknahme (101→100), standortPersonen (101+50�
       { stichtag: "2026-12-15" },
     )).toMatchObject({ version: PREISVERSION_1211, zielTarif: "basis", wechselErforderlich: false, istGrosskunde: false });
   });
+
+  it("Regression: Prä-2026-12-03-Alt-Mandant ohne preisversion wird bei stichtag-pruefen nicht auf pro hochgestuft", async () => {
+    const store = memStore({
+      "bestand:raum-a": {
+        mandanten: [{
+          id: "mAlt",
+          tarif: "basis",
+          standorte: [{ id: "st1", name: "St1" }],
+          einheiten: [{ id: "e1", standortId: "st1" }],
+          personen: personenListe(101),
+        }],
+      },
+      "tarifwechsel:zustand": {
+        mandanten: {
+          "raum-a::mAlt": {
+            mandantId: "mAlt",
+            bestand: "raum-a",
+            tarif: "basis",
+            preisversion: PREISVERSION_1219,
+            vorgemerkt: {
+              id: "vm-legacy-2411",
+              vonTarif: "basis",
+              zielTarif: "pro",
+              grund: "ma_grenze",
+              wirksamAb: "2027-01-01",
+              monatlichePreisdifferenz: 120,
+              istGrosskunde: false,
+              automatischWirksam: true,
+              klaerungErforderlich: false,
+              vorgemerktAm: "2026-12-15",
+              version: PREISVERSION_1219,
+              kennzahlen: { aktiveMitarbeiter: 101, standorte: 1 },
+            },
+            rueckgangHinweis: null,
+            klaerungOffen: false,
+            historie: [],
+          },
+        },
+        audit: [],
+      },
+    });
+    const call = twClient(store, {
+      leitungA: { rolle: "leitung", bestand: "raum-a", mandantId: "mAlt", person: "lt-alt", zweifaktor: true },
+    });
+    const st = await call("POST", "/api/tarifwechsel/stichtag-pruefen", "betreiber", { stichtag: "2027-01-01" });
+    expect(st.status).toBe(200);
+    expect(st.daten.angewendet).toEqual([]);
+    expect(st.daten.verworfen).toHaveLength(1);
+    expect(st.daten.verworfen[0]).toMatchObject({
+      mandantId: "mAlt",
+      ereignis: "am_stichtag_verworfen",
+      version: ALTE_PREISVERSION,
+      vonTarif: "basis",
+      zielTarif: "pro",
+    });
+    const status = await call("GET", "/api/tarifwechsel/status?mandantId=mAlt&bestand=raum-a", "betreiber");
+    expect(status.daten.eintraege[0].tarif).toBe("basis");
+    expect(status.daten.eintraege[0].vorgemerkt).toBeNull();
+  });
+
+  it("Regression: fachlogik.preis nutzt personenStichtag statt heute für standortStaffel in Altversionen (vergangener & künftiger Monat)", () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(new Date(JETZT));
+    try {
+      const personen = [
+        // Standort 1: 50 Personen ganzjährig (größter Standort -> belegt immer das 1 Inklusiv-Kontingent in basis)
+        ...Array.from({ length: 50 }, (_, i) => ({
+          id: `s1_p${i + 1}`,
+          rolle: "mitarbeiter",
+          status: "aktiv",
+          eintritt: "2025-01-01",
+          zugehoerigkeit: [{ ab: "2025-01-01", einheitId: "e1" }],
+        })),
+        // Standort 2: 10 Personen ganzjährig
+        ...Array.from({ length: 10 }, (_, i) => ({
+          id: `s2_alt_${i + 1}`,
+          rolle: "mitarbeiter",
+          status: "aktiv",
+          eintritt: "2025-01-01",
+          zugehoerigkeit: [{ ab: "2025-01-01", einheitId: "e2" }],
+        })),
+        // Standort 2: 10 weitere Personen ab 2026-11-15 (am 2026-10-01 noch 10 -> 0 €, heute 2026-12-15 -> 20 -> +29 €)
+        ...Array.from({ length: 10 }, (_, i) => ({
+          id: `s2_nov_${i + 1}`,
+          rolle: "mitarbeiter",
+          status: "aktiv",
+          eintritt: "2026-11-15",
+          zugehoerigkeit: [{ ab: "2026-11-15", einheitId: "e2" }],
+        })),
+        // Standort 2: 25 weitere Personen ab 2027-01-01 (heute 20 -> +29 €, am 2027-01-01 dann 45 -> +49 €)
+        ...Array.from({ length: 25 }, (_, i) => ({
+          id: `s2_jan_${i + 1}`,
+          rolle: "mitarbeiter",
+          status: "aktiv",
+          eintritt: "2027-01-01",
+          zugehoerigkeit: [{ ab: "2027-01-01", einheitId: "e2" }],
+        })),
+      ];
+      const m = baueBetrieb({
+        id: "m-alt-staffel",
+        tarif: "basis",
+        version: PREISVERSION_1211,
+        standorteAnzahl: 2,
+        personen,
+      });
+      const db = dbMit(m);
+      // 2026-10-01: Standort 2 hat 10 MA -> 0 € Zuschlag -> 69 €
+      expect(flPreis(db, m, "2026-10").summeStandorte).toBe(0);
+      expect(flPreis(db, m, "2026-10").gesamt).toBe(69);
+      // 2026-12-15 (laufender Monat): Standort 2 hat 20 MA -> +29 € Zuschlag -> 98 €
+      expect(flPreis(db, m, "2026-12").summeStandorte).toBe(29);
+      expect(flPreis(db, m, "2026-12").gesamt).toBe(98);
+      // 2027-01-01 (künftiger Monat): Standort 2 hat 45 MA -> +49 € Zuschlag -> 118 €
+      expect(flPreis(db, m, "2027-01").summeStandorte).toBe(49);
+      expect(flPreis(db, m, "2027-01").gesamt).toBe(118);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
 });
