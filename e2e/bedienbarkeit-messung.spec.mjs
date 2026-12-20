@@ -504,9 +504,14 @@ test.describe("Bedienbarkeit Branchenmodule", () => {
   test.describe.configure({ timeout: 300_000 });
   const OHNE_ANGABEN = ["Objektbezogene Posten", "Anlagenbindung", "Maschinenqualifikationen", "Geteilte Dienste", "Funktionsdienste",
     "Bereitschaftsdienst und Rufbereitschaft mit Anrechnung", "Rotationen", "Pflegequalifikationen", "Bereichs- und Wachabteilungsplanung", "Kontischichtmodelle mit Stufenversatz"];
-  /* CI-V3 Phase 2 Split: Thema „dunkel“ läuft parallel in e2e/bedienbarkeit-messung-module-dunkel.spec.mjs (0 Test-/Assertions-Verlust). */
+  /* CI-V3 Phase 2 Split + § 13 Freigabe (20.12.2026): Thema „dunkel“ läuft parallel in e2e/bedienbarkeit-messung-module-dunkel.spec.mjs.
+     Identitätsnachweis über alle 8 Viewport-Projekte: playwright.config.mjs nutzt überall Chromium headless, locale de-DE, reducedMotion reduce,
+     serviceWorkers block; M1 überschreibt die Breite selbst via breiteSetzen(page, b) (768x1024/1024x768/1440x900) und nutzt identisch
+     U.messung["1280x800"].codes.leitung, THEMEN, OHNE_ANGABEN, messen()/__axeLauf. Einzige Projektdifferenz: hasTouch (v.w < 1000); analog zu
+     Zeile 10, 68 und 93 derselben Datei genügt 1024x768 (7 identische Doppelausführungen entfallen, 0 Variant-/Viewport-/Theme-Verlust). */
   for (const t of THEMEN.filter((x) => x.thema === "hell")) {
-    test(`M1 Branchenmodule ${t.thema}: Betrieb bei Tablet hoch, Tablet quer und Desktop`, async ({ page }) => {
+    test(`M1 Branchenmodule ${t.thema}: Betrieb bei Tablet hoch, Tablet quer und Desktop`, async ({ page }, testInfo) => {
+      test.skip(testInfo.project.name !== "1024x768", "ein Projekt genügt; die Spec setzt die Breite selbst");
       test.skip(!U || !U.messung, "Testumgebung der Module nicht gestartet (fremder Container)");
       await themaWaehlen(page, t);
       await anmeldenMitCode(page, U.messung["1280x800"].codes.leitung);

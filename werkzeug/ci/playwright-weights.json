@@ -3,7 +3,7 @@
   "source": {
     "runId": 50579777462,
     "headSha": "c54c8af5aecf30026485b2adef56c0a02cb62885",
-    "note": "Reale Playwright-Worker-Sekunden aus PR #755 (browser-abnahme-shard-1..8-von-8); Split-Specs anteilig aus den echten Einzeltest-Dauern in ergebnis.json."
+    "note": "Reale Playwright-Worker-Sekunden aus PR #755 (browser-abnahme-shard-1..8-von-8); Split-Specs anteilig aus echten Einzeltest-Dauern in ergebnis.json. Nach § 13-Freigabe (M1 Branchenmodule nur noch 1× im Projekt 1024x768) wurde für M1 hell (638,16 s / 8 = 79,77 s + 2,32 s Rest = 82,09 s) und M1 dunkel (612,27 s / 8 = 76,53 s) 1/8 der bisherigen 8×-Worker-Summe angesetzt bis zum nächsten Live-CI-Lauf (Einzelreferenz 1024x768 in PR #755: hell 82,35 s, dunkel 81,39 s)."
   },
   "weights": {
     "e2e/a11y-1-arbeitstag.spec.mjs": 14.39,
@@ -21,8 +21,8 @@
     "e2e/anw-t03-1-ablehnung.spec.mjs": 55.79,
     "e2e/barrierefreiheit-flaechen.spec.mjs": 150.28,
     "e2e/barrierefreiheit.spec.mjs": 233.61,
-    "e2e/bedienbarkeit-messung.spec.mjs": 640.48,
-    "e2e/bedienbarkeit-messung-module-dunkel.spec.mjs": 612.27,
+    "e2e/bedienbarkeit-messung.spec.mjs": 82.09,
+    "e2e/bedienbarkeit-messung-module-dunkel.spec.mjs": 76.53,
     "e2e/bp1-eigener-bereich.spec.mjs": 73.9,
     "e2e/branchenmodule-ablauf.spec.mjs": 181.62,
     "e2e/branchenmodule-fachablauf.spec.mjs": 0.24,

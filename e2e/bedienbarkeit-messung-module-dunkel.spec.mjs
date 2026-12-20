@@ -30,8 +30,10 @@ test.describe("Bedienbarkeit Branchenmodule (dunkel)", () => {
   test.describe.configure({ timeout: 300_000 });
   const OHNE_ANGABEN = ["Objektbezogene Posten", "Anlagenbindung", "Maschinenqualifikationen", "Geteilte Dienste", "Funktionsdienste",
     "Bereitschaftsdienst und Rufbereitschaft mit Anrechnung", "Rotationen", "Pflegequalifikationen", "Bereichs- und Wachabteilungsplanung", "Kontischichtmodelle mit Stufenversatz"];
+  /* § 13 Freigabe (20.12.2026): analog zu e2e/bedienbarkeit-messung.spec.mjs genügt Projekt 1024x768 (siehe Identitätsnachweis dort). */
   for (const t of THEMEN.filter((x) => x.thema === "dunkel")) {
-    test(`M1 Branchenmodule ${t.thema}: Betrieb bei Tablet hoch, Tablet quer und Desktop`, async ({ page }) => {
+    test(`M1 Branchenmodule ${t.thema}: Betrieb bei Tablet hoch, Tablet quer und Desktop`, async ({ page }, testInfo) => {
+      test.skip(testInfo.project.name !== "1024x768", "ein Projekt genügt; die Spec setzt die Breite selbst");
       test.skip(!U || !U.messung, "Testumgebung der Module nicht gestartet (fremder Container)");
       await themaWaehlen(page, t);
       await anmeldenMitCode(page, U.messung["1280x800"].codes.leitung);
