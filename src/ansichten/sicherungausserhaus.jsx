@@ -1,8 +1,9 @@
 /* WP-39: aus src/App.jsx herausgeloest (Text unveraendert). */
-import { useState, useCallback, useEffect } from "react";
+import { useState, useCallback, useEffect, useRef } from "react";
 import { darf } from "../lib/berechtigung.js";
 import * as SP from "../speicher.js";
 import { Card, CardHead, Lab, Btn, Field, Inp, Sel, Pill } from "../ui/bausteine.jsx";
+import { Fenster } from "./fenster.jsx";
 import { C } from "../farben.js";
 import { fDatum } from "../lib/datum.js";
 import { lade } from "../lib/download.js";
@@ -93,6 +94,9 @@ export function SicherungAusserHaus({ sitz, melde }) {
   const [anmerkung, setAnmerkung] = useState("");
   const [code, setCode] = useState("");
   const [fehler, setFehler] = useState(null);
+  const [widerrufZiel, setWiderrufZiel] = useState(null);
+  const [widerruft, setWiderruft] = useState(false);
+  const widerruftRef = useRef(false);
   const darfEs = darf(sitz, "org.edit");
 
   const laden = useCallback(() => {
@@ -262,15 +266,32 @@ export function SicherungAusserHaus({ sitz, melde }) {
                   {zweckText(k.zweck)}{k.anmerkung ? ` · ${k.anmerkung}` : ""}</span>
                 <Pill size="sm" tone={k.abgelaufen ? "danger" : "ok"}>
                   {k.abgelaufen ? "abgelaufen" : `bis ${fDatum(k.gueltigBis.slice(0, 10))}`}</Pill>
-                <Btn size="sm" kind="danger" onClick={async () => {
-                  if (!window.confirm("Der Schlüssel wird sofort ungültig. Ein Skript, "
-                    + "das ihn benutzt, sichert danach nichts mehr.")) return;
-                  try { await SP.schluesselWiderrufen(k.kennung); melde("Widerrufen."); laden(); }
-                  catch (e) { melde(String(e.message || e)); laden(); }
-                }}>Widerrufen</Btn>
+                <Btn size="sm" kind="danger" onClick={() => setWiderrufZiel(k)}>Widerrufen</Btn>
               </div>))}
           </div>)}
         </div>
       </div>
+      {widerrufZiel && (
+        <Fenster titel="Sicherungsschlüssel widerrufen?" breit={460}
+          onClose={() => { if (!widerruftRef.current) setWiderrufZiel(null); }}>
+          <div style={{ padding: "14px 24px 24px", display: "grid", gap: 16 }}>
+            <p style={{ margin: 0, fontSize: 13.5, color: C.dim, lineHeight: 1.6 }}>
+              Der Schlüssel <code>{widerrufZiel.kennung}…</code> wird sofort ungültig. Ein Skript,
+              das ihn benutzt, sichert danach nichts mehr.
+            </p>
+            <div style={{ display: "flex", justifyContent: "flex-end", gap: 10, flexWrap: "wrap" }}>
+              <Btn kind="quiet" disabled={widerruft} onClick={() => setWiderrufZiel(null)}>Abbrechen</Btn>
+              <Btn kind="danger" disabled={widerruft} aria-busy={widerruft ? "true" : undefined} onClick={async () => {
+                if (widerruftRef.current) return;
+                widerruftRef.current = true;
+                setWiderruft(true);
+                const kennung = widerrufZiel.kennung;
+                try { await SP.schluesselWiderrufen(kennung); melde("Widerrufen."); laden(); }
+                catch (e) { melde(String(e.message || e)); laden(); }
+                finally { widerruftRef.current = false; setWiderruft(false); setWiderrufZiel(null); }
+              }}>{widerruft ? "Wird widerrufen …" : "Schlüssel widerrufen"}</Btn>
+            </div>
+          </div>
+        </Fenster>)}
     </Card>);
 }

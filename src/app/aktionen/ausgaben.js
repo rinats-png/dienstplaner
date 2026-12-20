@@ -14,6 +14,7 @@ import { imDienst, einheitAm } from "../../../server/lib/fachpruefung.mjs";
 import { n1Ist } from "../../lib/format.js";
 import * as SP from "../../speicher.js";
 import { loeschlaufSperre } from "../../../server/lib/loeschlauf-sperre.mjs";
+import { LOESCHREGELN, gesperrteArten } from "../../../server/lib/loeschregeln.mjs";
 import { dim_, pad } from "../../regelwerk.js";
 import { kontoVerlaufZeilen, zeitkontenZeilen, grenzeVon, kontoVerlaufCSV, zeitkontenCSV, verlaufDateiname, uebersichtDateiname } from "../../lib/zeitkonten.js";
 import { zeitnachweisZeilen, zeitnachweisSichtbar, zeitnachweisCSV, nachweisDateiname } from "../../lib/zeitnachweis.js";
@@ -41,9 +42,21 @@ function nichtAusfuehrbar(zeige, melde, bericht, warnung) {
   melde("Löschlauf nicht ausführbar — es wurde nichts gelöscht. Den Grund zeigt das Fenster.");
   return { ergebnis: "gesperrt" };
 }
+/** Rückfall für Aufrufer ohne eigenen Dialog (z. B. Tests ohne Oberfläche); die Oberfläche übergibt `bestaetigen` (Fenster-Modal). */
+const rueckfrageRueckfall = (t) => typeof window !== "undefined" && typeof window.confirm === "function" && window.confirm(t);
+/** Führt `ausfuehren` erst nach Bestätigung aus; unterstützt synchrone Rückgabe und Promise (Fenster-Modal). */
+function nachBestaetigung(frage, opt, ausfuehren, bestaetigen = rueckfrageRueckfall, danach = null) {
+  const antwort = bestaetigen(frage, opt);
+  if (antwort && typeof antwort.then === "function") {
+    return antwort.then((ja) => (ja ? ausfuehren() : undefined)).finally(() => { if (danach) danach(); });
+  }
+  try { return antwort ? ausfuehren() : undefined; }
+  finally { if (danach) danach(); }
+}
+const ANONYM_TEXT = "Name und Kontaktdaten werden ersetzt; das lässt sich nicht rückgängig machen. Frühere Personalnummern können noch bis zu einem Löschlauf gespeichert bleiben, alte Angaben auch in abgeschlossenen Monaten und Sicherungen. Planungsdaten bleiben als Statistik erhalten.";
 /** F23: Namen der wählbaren Kategorien (Rückfrage, Meldungen); die Codes kennt der Server (loeschlauf.mjs, WAHL_KATEGORIEN). */
 const KATEGORIE_TEXT = { plan: "Plan-, Zeit- und Stempeldaten", stamm: "Anonymisierung ausgeschiedener Personen", grund: "Abwesenheitsgründe und Standort-Ergebnisse" };
-async function loeschlaufSchritte({ melde, serverstandNachladen, zeige, bestaetigen = (t) => window.confirm(t), kategorien = null }) {
+async function loeschlaufSchritte({ melde, serverstandNachladen, zeige, bestaetigen = rueckfrageRueckfall, kategorien = null }) {
   const wahl = kategorien ? { kategorien } : {};
   const nurText = kategorien ? ` Nur gewählt: ${kategorien.map((k) => KATEGORIE_TEXT[k] || k).join("; ")}.` : "";
   /* Erst alles Ausstehende speichern: Der Server rechnet auf dem gespeicherten Stand. */
@@ -65,8 +78,9 @@ async function loeschlaufSchritte({ melde, serverstandNachladen, zeige, bestaeti
   if (!v.daten.faellig) { melde(kategorien ? "In der gewählten Auswahl ist nichts fällig." : "Nichts fällig — alle Fristen eingehalten."); return { ergebnis: "nichts" }; }
   if (v.daten.zahlen && v.daten.zahlen.gesperrt > 0) return nichtAusfuehrbar(zeige, melde, v.daten.bericht, v.daten.warnung);
   const namen = faelligeText(v.daten.personen);
-  if (!bestaetigen(`Noch ist nichts gelöscht. Nach der Bestätigung: ${v.daten.bericht}${nurText}\n\n${namen ? `${namen}\n\n` : ""}${v.daten.warnung ? `${v.daten.warnung}\n\n` : ""}Das lässt sich nicht rückgängig machen. `
-    + "Bei Zweifel vorher eine Sicherung anlegen.")) return { ergebnis: "abgebrochen" };
+  const frage = `Noch ist nichts gelöscht. Nach der Bestätigung: ${v.daten.bericht}${nurText}\n\n${namen ? `${namen}\n\n` : ""}${v.daten.warnung ? `${v.daten.warnung}\n\n` : ""}Das lässt sich nicht rückgängig machen. `
+    + "Bei Zweifel vorher eine Sicherung anlegen.";
+  if (!(await bestaetigen(frage, { titel: "Löschlauf bestätigen", jaText: "Löschlauf ausführen", neinText: "Abbrechen", gefahr: true }))) return { ergebnis: "abgebrochen" };
   /* Review #350: Ab hier ist die Bestätigung hinausgegangen. Hat der Server gelöscht — oder ist das unklar (Netz,
      Zeitgrenze, 5xx) —, geht aus dieser Seite nichts mehr hinaus, bis sie neu geladen ist (SP.neuLadenPflichtSetzen):
      Jeder ausstehende, gescheiterte oder spätere Stand könnte Gelöschtes zurückbringen (Art. 17). */
@@ -98,51 +112,80 @@ export function aktionenAusgaben(k) {
   const { mUpd, melde, ref, setAusgabe, ym } = k;
   return {
       /* --- Datenschutz --- */
-      anonymisiere: (pid) => mUpd((m) => {
-        if (!window.confirm("Name und Kontaktdaten werden ersetzt; das lässt sich nicht rückgängig machen. Frühere Personalnummern können noch bis zu einem Löschlauf gespeichert bleiben, alte Angaben auch in abgeschlossenen Monaten und Sicherungen. Planungsdaten bleiben als Statistik erhalten.")) return m;
-        melde("Datensatz anonymisiert.");
-        return { ...m, personen: m.personen.map((p) => p.id === pid
-          ? { ...anonymPerson(p), anonymSeit: heute() } : p),
-          nachrichten: (m.nachrichten || []).filter((n) => n.personId !== pid) };
-      }, "Datensatz anonymisiert"),
+      anonymisiere: (pid, opt = {}) => {
+        const durchfuehren = () => mUpd((m) => {
+          melde("Datensatz anonymisiert.");
+          return { ...m, personen: m.personen.map((p) => p.id === pid
+            ? { ...anonymPerson(p), anonymSeit: heute() } : p),
+            nachrichten: (m.nachrichten || []).filter((n) => n.personId !== pid) };
+        }, "Datensatz anonymisiert");
+        if (opt && opt.bestaetigt === true) return durchfuehren();
+        return nachBestaetigung(ANONYM_TEXT,
+          { titel: "Person anonymisieren?", jaText: "Jetzt anonymisieren", neinText: "Abbrechen", gefahr: true },
+          durchfuehren,
+          opt && typeof opt.bestaetigen === "function" ? opt.bestaetigen : rueckfrageRueckfall);
+      },
 
       /* Der Löschlauf über alle drei Fristen. Bis hierher standen die
          Fristen im Bestand und taten nichts — Artikel 17 DSGVO verlangt
          die Löschung, nicht die Absicht dazu. */
-      loeschlauf: (kategorien) => {
+      loeschlauf: (kategorien, opt = {}) => {
+        const dlgBestaetigen = opt && typeof opt.bestaetigen === "function" ? opt.bestaetigen : undefined;
         /* F23: Eine Auswahl einzelner Kategorien (nur Array; der Klick reicht sonst ein Ereignis herein) gilt nur auf dem Weg über
            den Server. Auf dem alten Weg (Speichern) nie stillschweigend alles löschen. */
         const wahl = Array.isArray(kategorien) && kategorien.length && kategorien.length < 3 ? kategorien : null;
         /* WP-48.5 (3): Mit aktivem Teilweg löst die Leitung den Löschlauf über den eigenen Weg aus. Ohne Teilweg
            (Schalter aus) und für alle anderen Rollen (Kundenrolle) bleibt es beim heutigen Weg unten. */
         if (SP.teilwegAktiv() && (SP.zugangsdaten() || {}).rolle === "leitung")
-          return loeschlaufUeberServer({ melde, serverstandNachladen: k.serverstandNachladen, zeige: setAusgabe, ...(wahl ? { kategorien: wahl } : {}) });
+          return loeschlaufUeberServer({ melde, serverstandNachladen: k.serverstandNachladen, zeige: setAusgabe,
+            ...(dlgBestaetigen ? { bestaetigen: dlgBestaetigen } : {}), ...(wahl ? { kategorien: wahl } : {}) });
         if (wahl) { melde("Die Auswahl einzelner Kategorien ist hier nicht möglich. Es wurde nichts gelöscht."); return; }
+        if (loeschlaufLaeuft) { melde("Der Löschlauf läuft bereits."); return; }
+        const tagHeute = heute();
+        const regelSperren = gesperrteArten(LOESCHREGELN, tagHeute);
         const s2 = ref.current;
         const m0 = s2.mandanten.find((x) => x.id === s2.session.mandantId);
-        const vor = loeschVorschau(m0, heute());
+        const vor = loeschVorschau(m0, tagHeute, { gesperrt: regelSperren });
         if (vor.gesamt === 0) { melde("Nichts fällig — alle Fristen eingehalten."); return; }
         /* W151: Derselbe Grund wie auf dem Server (lib/loeschlauf-sperre.mjs) — die Schreibkette würde das Speichern
            abweisen; dann keine Rückfrage, nichts gelöscht. Prüft Stempel, abgeschlossene Monate und die eigene Ist-Zeit
            (eigene Person; Zweitidentität und „Sitzung zu neu“ prüft nur der Server, er weist dann ab). */
         const ich = s2.session && s2.session.personId;
-        const sp = loeschlaufSperre(m0, loeschlaufAusfuehren(m0, heute()).mandant, heute(), vor, loeschBericht(vor),
-          { roh: m0, eigen: (pid) => ich !== null && ich !== undefined && String(pid) === String(ich) });
+        const eigen = (pid) => ich !== null && ich !== undefined && String(pid) === String(ich);
+        const sp = loeschlaufSperre(m0, loeschlaufAusfuehren(m0, tagHeute, { gesperrt: regelSperren }).mandant, tagHeute, vor, loeschBericht(vor),
+          { roh: m0, eigen });
         if (sp) { nichtAusfuehrbar(setAusgabe, melde, sp.bericht, sp.warnung); return; }
         const namen = faelligeText(faelligePersonen(vor.personen));
-        if (!window.confirm(
-          `Noch ist nichts gelöscht. Nach der Bestätigung: ${loeschBericht(vor)}\n\n${namen ? `${namen}\n\n` : ""}Das lässt sich nicht rückgängig machen. `
-          + "Bei Zweifel vorher eine Sicherung anlegen.")) return;
-        let text = "";
-        /* WP-48.5 (3): Bei aktivem Teilweg (Kundenrolle) geht dieser Schreibvorgang als Voll-PUT — Stempel stehen nie im
-           Delta, ihr Löschen braucht den ganzen Bestand wie heute. Ohne Teilweg wirkungslos. */
-        if (SP.teilwegAktiv()) SP.naechstesSpeichernVoll({ loeschlauf: true });
-        mUpd((m) => {
-          const { mandant, bericht } = loeschlaufAusfuehren(m, heute());
-          text = loeschBericht(bericht);
-          return mandant;
-        }, `Löschlauf: ${loeschBericht(vor)}`);
-        melde(text || "Löschlauf ausgeführt.");
+        const frage = `Noch ist nichts gelöscht. Nach der Bestätigung: ${loeschBericht(vor)}\n\n${namen ? `${namen}\n\n` : ""}Das lässt sich nicht rückgängig machen. `
+          + "Bei Zweifel vorher eine Sicherung anlegen.";
+        const ausfuehren = () => {
+          const sAkt = ref.current;
+          const mAkt = sAkt.mandanten.find((x) => x.id === sAkt.session.mandantId);
+          const tagAkt = heute();
+          const sperrenAkt = gesperrteArten(LOESCHREGELN, tagAkt);
+          const vorAkt = loeschVorschau(mAkt, tagAkt, { gesperrt: sperrenAkt });
+          if (vorAkt.gesamt === 0) { melde("Nichts fällig — alle Fristen eingehalten."); return; }
+          const ichAkt = sAkt.session && sAkt.session.personId;
+          const spAkt = loeschlaufSperre(mAkt, loeschlaufAusfuehren(mAkt, tagAkt, { gesperrt: sperrenAkt }).mandant, tagAkt, vorAkt, loeschBericht(vorAkt),
+            { roh: mAkt, eigen: (pid) => ichAkt !== null && ichAkt !== undefined && String(pid) === String(ichAkt) });
+          if (spAkt) { nichtAusfuehrbar(setAusgabe, melde, spAkt.bericht, spAkt.warnung); return; }
+          let text = "";
+          /* WP-48.5 (3): Bei aktivem Teilweg (Kundenrolle) geht dieser Schreibvorgang als Voll-PUT — Stempel stehen nie im
+             Delta, ihr Löschen braucht den ganzen Bestand wie heute. Ohne Teilweg wirkungslos. */
+          if (SP.teilwegAktiv()) SP.naechstesSpeichernVoll({ loeschlauf: true });
+          mUpd((m) => {
+            const { mandant, bericht } = loeschlaufAusfuehren(m, tagAkt, { gesperrt: sperrenAkt });
+            text = loeschBericht(bericht);
+            return mandant;
+          }, `Löschlauf: ${loeschBericht(vorAkt)}`);
+          melde(text || "Löschlauf ausgeführt.");
+        };
+        loeschlaufLaeuft = true;
+        return nachBestaetigung(frage,
+          { titel: "Löschlauf bestätigen", jaText: "Löschlauf ausführen", neinText: "Abbrechen", gefahr: true },
+          ausfuehren,
+          dlgBestaetigen || rueckfrageRueckfall,
+          () => { loeschlaufLaeuft = false; });
       },
       /* W5 (Exportwege): Die Auskunft nach Art. 15 kommt vom Server (GET /api/auskunft?person=…, lib/auskunft.mjs) —
          vollständig (Stempel, Markierungen, eingefrorenes Ist) und protokolliert, damit die Person die Leitung als
