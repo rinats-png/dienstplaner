@@ -300,11 +300,13 @@ describe("Kontrast: Leiste und Marke in beiden Varianten (Midnight Amber = dunke
       expect(verh(hex(MARKE.punkt), hex(MARKE.grund))).toBeGreaterThanOrEqual(3);
     });
   }
-  it("die Marke trägt den Rand nur in der Seitenleiste (Logo hell), nicht in der Kopfzeile (dort hell auf dunkel durch E-12)", () => {
-    expect(lies("src/ui/logo.jsx")).toContain("kante={hell}");
-    expect(lies("src/App.jsx")).toContain("<Logo size={26} hell />");
-    expect(lies("src/gestalt/rahmen.jsx")).toContain("return <Marke size={size} />;");
-    expect(ohneKommentar(rahmenStil())).toContain(".marke-ring{fill:none; stroke:var(--marke-kante, transparent); stroke-width:4;}");
+  it("die Crystal-1.5-Marke nutzt unveränderte Original-SVGs ohne weißen Hilfsrand (marke-ring entfernt)", () => {
+    expect(lies("src/ui/logo.jsx")).toContain("dunkel={istDunkel}");
+    expect(lies("src/App.jsx")).toContain("<MarkenLockup dunkel={istDunkel()} dunkleFlaeche hoehe={28} />");
+    expect(lies("src/App.jsx")).toContain("<Logo size={28} hell dunkel={istDunkel()} />");
+    expect(lies("src/gestalt/rahmen.jsx")).toContain("<MarkenLockup dunkel={dunkelAktiv()} hoehe={24} />");
+    expect(ohneKommentar(rahmenStil())).not.toContain(".marke-ring");
+    expect(lies("src/marke.jsx")).not.toMatch(/#0B7C7C|#10222A/i);
   });
 });
 const ohneKommentar = (s) => s.replace(/\/\*[\s\S]*?\*\//g, " ");

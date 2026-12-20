@@ -334,7 +334,8 @@ export default function Startbild({ bereit, onAbgang, onFertig }) {
           const z = document.querySelector("[data-marke-ziel]");
           if (z) {
             const r = z.getBoundingClientRect();
-            if (r.width > 4 && r.height > 4) ziel = r;
+            const verhaeltnis = r.height > 0 ? r.width / r.height : 0;
+            if (r.width > 4 && r.height > 4 && Math.abs(verhaeltnis - 1) < 0.25) ziel = r;
           }
         } catch { /* ohne Ziel eben ausblenden */ }
       }
@@ -412,7 +413,7 @@ export default function Startbild({ bereit, onAbgang, onFertig }) {
       <div ref={buehne}
         style={{ position: "absolute", left: 0, top: 0, width: 132, textAlign: "center" }}>
         <div ref={markeRef} style={{ opacity: 0, willChange: "opacity" }}>
-          <Marke size={132} id="start" style={{ width: "100%", height: "auto" }} />
+          <Marke size={132} dunkel={paletteJetzt() === C_DUNKEL} style={{ width: "100%", height: "auto" }} />
         </div>
         <div ref={wortRef} aria-hidden="true"
           style={{ opacity: 0, marginTop: 11, fontSize: 19, fontWeight: 800,

@@ -190,16 +190,16 @@ html[data-v4-app] .st-k, html[data-v4-app] .st-aktion, html[data-v4-app] .mk-k{b
   @supports ((backdrop-filter:blur(1px)) or (-webkit-backdrop-filter:blur(1px))){
     html[data-v4-app] .sw-root:not(.feldmodus) :is(.st-k, .st-aktion, .mk-k){position:relative; isolation:isolate;
       background-color:transparent;
-      background-image:radial-gradient(ellipse 128px 70px at 88% 0%, var(--c15-glanz), transparent), var(--c15-glas-stark);
+      background-image:radial-gradient(ellipse 128px 70px at 88% 0%, var(--c15-glanz), transparent), var(--c15-glas);
       border-color:var(--c15-licht); box-shadow:var(--c15-kante), var(--c15-tiefe);
       -webkit-backdrop-filter:var(--c15-filter); backdrop-filter:var(--c15-filter);}
     html[data-v4-app] .sw-root:not(.feldmodus) .st-held{--st-hero:transparent;}
     html[data-v4-app] .sw-root:not(.feldmodus) .st-k:nth-child(3n+2){
       background-color:transparent;
-      background-image:radial-gradient(ellipse 93px 56px at 0% 98%, var(--c15-glanz), transparent), var(--c15-glas-stark);}
+      background-image:radial-gradient(ellipse 93px 56px at 0% 98%, var(--c15-glanz), transparent), var(--c15-glas);}
     html[data-v4-app] .sw-root:not(.feldmodus) .st-k:nth-child(4n+3){
       background-color:transparent;
-      background-image:radial-gradient(ellipse 110px 60px at 14% -2%, var(--c15-glanz-hell), transparent), var(--c15-glas-stark);}
+      background-image:radial-gradient(ellipse 110px 60px at 14% -2%, var(--c15-glanz-hell), transparent), var(--c15-glas);}
     html[data-v4-app] .sw-root:not(.feldmodus) :is(.st-k, .st-aktion, .mk-k)::before{content:""; position:absolute; inset:calc(-1 * var(--c15-kantenbreite, 1px));
       padding:var(--c15-kantenbreite, 1px); border-radius:var(--st-r); background:var(--c15-kantenverlauf); pointer-events:none; z-index:1;
       -webkit-mask:linear-gradient(currentColor 0 0) content-box, linear-gradient(currentColor 0 0); -webkit-mask-composite:xor;
@@ -267,13 +267,8 @@ html[data-v4-app] .m-blatt{overscroll-behavior:contain;}
 .qa-chip{width:36px; height:36px; border-radius:var(--v4-r-mittel); display:grid; place-items:center; flex:none;
   background:var(--st-still); color:var(--st-akzent);}
 @media (max-width: 900px){ .qa-raster{grid-template-columns:minmax(0, 1fr);} }
-/* E-12 (Betreiberentscheidung 2026-12-03): Im dunklen Seitenkopf trägt die Bildmarke ein helles Markenquadrat mit dunklem C;
-   der Akzentpunkt bleibt in der Markenfarbe. Wie die HTML-Referenz: Quadrat in der Schriftfarbe (--v4-text), C in der Kartenfläche
-   (--v4-flaeche), nur Tokens (startseite.test.js). Nur .kopf-marke: Favicon, App-Symbol, Anmeldung und die Startsequenz (Canvas, Ziel in main.jsx) bleiben.
-   Der Übergang glättet den Themenwechsel (nur Farbe, keine Größe, kein Neuaufbau). */
-:root[data-thema="dunkel"] .kopf-marke svg rect{fill:var(--v4-text);}
-:root[data-thema="dunkel"] .kopf-marke svg path{stroke:var(--v4-flaeche);}
-@media (prefers-reduced-motion: no-preference){ .kopf-marke svg rect, .kopf-marke svg path{transition:fill .2s ease, stroke .2s ease;} }
+/* Crystal 1.5: Keine CSS-Umfärbung der Marke mehr (früherer E-12-Override ließ den Kreis-Punkt alt-petrol).
+   Die passenden unveränderten Original-SVGs kommen direkt aus public/marke/ via src/marke.jsx. */
 /* W3-Abgleich 14: Zyklusraster breiter als „Vorlagen und Versatz“, schmal untereinander. */
 .sf-raster{display:grid; grid-template-columns:minmax(0, 1.6fr) minmax(0, 1fr); gap:16px; align-items:start;}
 .sf-raster > *{min-width:0;}
@@ -418,13 +413,15 @@ button.th-k{cursor:pointer;}
 .mp-kompakt .c15-stufe-inhalt .filterleiste{gap:6px 10px;}
 .mp-kompakt .c15-stufe-inhalt .filterleiste .suchfeld .inp,
 .mp-kompakt .c15-stufe-inhalt .filterleiste .sel{min-height:32px; height:auto; font-size:12.5px;}
-.mp-kompakt table[role="grid"] thead{position:sticky; top:0; z-index:3; background:var(--c15-plan-fix, var(--v4-flaeche));}
-.mp-kompakt table[role="grid"] thead th:first-child{position:sticky; left:0; z-index:4; background:var(--c15-plan-fix, var(--v4-flaeche));}
+.mp-kompakt table[role="grid"]{font-variant-numeric:tabular-nums;}
+.mp-kompakt table[role="grid"] thead{position:sticky; top:0; z-index:3; background:var(--c15-plan-kopf, var(--c15-plan-fix, var(--v4-flaeche)));}
+.mp-kompakt table[role="grid"] thead th{background-color:var(--c15-plan-kopf, var(--c15-plan-fix, var(--v4-flaeche)));}
+.mp-kompakt table[role="grid"] thead th:first-child{position:sticky; left:0; z-index:4; background:var(--c15-plan-kopf, var(--c15-plan-fix, var(--v4-flaeche)));}
 .mp-kompakt table[role="grid"] thead tr:first-child th{padding-top:5px !important; padding-bottom:2px !important;}
 .mp-kompakt table[role="grid"] thead tr:last-child th{padding-top:4px !important; padding-bottom:4px !important;}
 .mp-kompakt table[role="grid"] tbody td{padding-top:5px !important; padding-bottom:5px !important;}
 @media (min-width: 1025px){
-  .mp-kompakt .c15-plan > .karte .scrollbereich{max-height:calc(100dvh - 220px); min-height:360px; overflow:auto;}
+  .mp-kompakt .c15-plan > .karte .scrollbereich{max-height:calc(100dvh - 220px); min-height:360px; overflow:auto; overscroll-behavior-x:contain;}
 }
 
 /* Zielauflösungen V3 § 8: 1280×720, 1366×768, 1440×900, 1536×864, 1920×1080, 2560×1440, 3840×2160. */

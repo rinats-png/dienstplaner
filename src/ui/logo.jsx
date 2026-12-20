@@ -1,13 +1,15 @@
-/* WP-39: aus src/App.jsx herausgeloest (Text unveraendert). */
+/* WP-39: aus src/App.jsx herausgeloest. Crystal 1.5: unveränderte SVG-Bildmarke aus marke.jsx. */
 import { Marke } from "../marke.jsx";
-
+import { dunkelAktiv } from "../farben.js";
 
 /* ==========================================================================
-   MARKE — CENTRIC
-   Das C-Zeichen kommt aus marke.jsx; hier bleibt nur der alte Name Logo()
-   für die Aufrufer. Die Markenfarben sind fest; `hell` (dunkler Grund) fügt nur den feinen Rand hinzu.
+   MARKE — CENTRIC (Crystal 1.5)
+   Die Bildmarke kommt als unverändertes <img> aus marke.jsx (kein CSS-Filter,
+   kein künstlicher Rahmen nötig). `dunkel` schaltet zwischen centric15-icon
+   (Crystal Light) und amber-icon (Midnight Amber).
    ========================================================================== */
-export function Logo({ size = 40, hell = false }) {
-  /* hell = auf dunklem Grund (Seitenleiste): die Marke bekommt ihren feinen Rand (marke.jsx, kante). */
-  return <Marke size={size} kante={hell} aria-hidden={undefined} role="img" aria-label="CENTRIC" />;
+export function Logo({ size = 40, hell = false, dunkel }) {
+  void hell;
+  const istDunkel = dunkel !== undefined ? dunkel : dunkelAktiv();
+  return <Marke size={size} dunkel={istDunkel} role="img" alt="CENTRIC" aria-label="CENTRIC" />;
 }

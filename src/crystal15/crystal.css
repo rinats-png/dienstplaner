@@ -250,12 +250,16 @@ html[data-v4-aktiv] body {
 }
 :root[data-v4-app] table,
 :root[data-v4-app] .plan-tabelle {
-  background-color: var(--v4-flaeche);
+  background-color: var(--c15-plan-flaeche, var(--v4-flaeche));
+  font-variant-numeric: tabular-nums;
   -webkit-backdrop-filter: none;
   backdrop-filter: none;
 }
+:root[data-v4-app] .scrollbereich {
+  overscroll-behavior-x: contain;
+}
 :root[data-v4-app] th {
-  background-color: var(--v4-flaeche-still);
+  background-color: var(--c15-plan-kopf, var(--v4-flaeche-still));
 }
 
 /* Kontinuierliche Rundung: border-radius bleibt der Rückfall (und die Maske des Kantenrings erbt ihn). */

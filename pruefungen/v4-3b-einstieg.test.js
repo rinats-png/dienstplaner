@@ -129,8 +129,8 @@ const AUSNAHMEN = [
   { datei: RECHT, art: "form", stelle: 'background: C.flaecheStill, padding: "1px 5px", borderRadius: 4 }}',
     grund: "Code-Auszeichnung im Fließtext, Höhe aus der Schrift (Browser: 17 px): klein (8) läge bei 94 % der halben "
       + "Höhe, die Marke würde fast zur Kapsel (wie die Normmarke in pruefung.jsx, Schnitt 4)" },
-  { datei: MARKE, art: "farbe", stelle: 'const MARKENFARBE = { grund: "#10222A", c: "#FFFFFF", punkt: "#0B7C7C" };',
-    grund: "Bildmarke mit festen Markenfarben, folgt nicht dem Farbschema; zugleich Canvas-Quelle der Startsequenz" },
+  { datei: MARKE, art: "farbe", stelle: "const CANVAS_PALETTE = Object.freeze({",
+    grund: "Crystal-1.5-Bildmarke (Copper Light / Midnight Amber): feste SVG-Farbstopps als synchrone Canvas-Quelle der Startsequenz (kein Alt-Petrol #10222A/#0B7C7C)" },
   { datei: STARTBILD, art: "farbe", stelle: "ctx.fillStyle = `rgb(${p.r},${p.g},${p.b})`;",
     grund: "kein Farbliteral: zur Laufzeit abgetastete Pixelfarbe der Bildmarke (Canvas)" },
 ];
@@ -239,12 +239,17 @@ const NEUBASIS_SHA256 = {
   /* Pin-Neubasierung 2026-12-20 (PR #757, P0-ABRECHNUNG-01): src/main.jsx:377 übergibt a.stufe.paketeFrei an leistungenAnzeige(...)
      (8e7f8830… → 551264e2…). */
   /* Pin-Neubasierung 2026-12-20 (EXT-W4-TEXTE-WIDERSPRUECHE): enthält die 1-Zeilen-Q2-Änderung aus 3da1726f4 (`leistungenAnzeige(..., a.stufe.paketeFrei)`) sowie die korrigierten Preishinweise (Beschäftigte/Standortgrenzen, SUB-Planer mit Planungsrecht) und die explizite 2-Slot-Inklusivpaketwahl in Enterprise; keine neuen Inline-Stile (335), Form- (2) oder Farbliterale (4). */
-  "src/main.jsx": "ad0ea3381417657ab3dc666bc3a4f445d97a8e094e97d79dae44b87658623027",
+  /* Pin-Neubasierung 2026-12-20 (CENTRIC-CR15-GLAS-MARKE-01): Markenzeile nutzt ein einzelnes <MarkenLockup> aus public/marke/*.svg statt Marke+Wortmarke (kein doppeltes C/Schriftzug); keine Form-/Farbliterale, Attribute unverändert (41). */
+  "src/main.jsx": "b743f64cb4fde6b244fde25d672a6694997b46d1705cf9500055e79ad8b613b7",
   /* Pin-Neubasierung 2026-12-11 (Nr. 47, geführte 2FA-Einrichtung): betreiber-2fa.jsx bindet die Bausteine aus src/komponenten/faktor-assistent.jsx ein
      (Einführung, QR-Code, Fehlerhilfe, Verwahrung der Wiederherstellungscodes, Abschluss) — in den zwei Dateien der Zeile nur Logik und
      Einbindung, keine Form-/Farbwerte, keine neuen Inline-Stile (Zahl 335 oben: −2), Radiusstufen unverändert. Die Bausteine selbst liegen
      außerhalb der Zählung (src/komponenten/ wird vom Inventar nicht erfasst) und tragen Inline-Stile; feste Werte dort nur die Farben der
      QR-Fläche (#fff, #000: ein QR-Code braucht hellen Grund und dunkle Module unabhängig vom Thema), Radien über Tokens. Prüfung: pruefungen/faktor-assistent-inhalt.test.js. */
+  /* Pin-Neubasierung 2026-12-20 (CENTRIC-CR15-GLAS-MARKE-01): startbild.jsx wählt die Crystal-1.5-Marke passend zum Thema und fliegt nur auf quadratische [data-marke-ziel] (kein Strecken auf 4.1:1 Lockup). */
+  "src/startbild.jsx": "158b9a75b5dd1441ecdaf7567f28b99964ddf4671055fe5fcdb443422227fe6e",
+  /* Pin-Neubasierung 2026-12-20 (CENTRIC-CR15-GLAS-MARKE-01): marke.jsx bindet die fünf unveränderten SVGs aus public/marke/ als <img> ein; CANVAS_PALETTE spiegelt die Crystal-1.5-Verläufe ohne Alt-Petrol (#10222A/#0B7C7C). */
+  "src/marke.jsx": "2d043fc0b1ab5b50956abdf0f2bb70447a05d87c71b93b17983a3b7c316cc4de",
   /* Pin-Neubasierung 2026-12-20 (CRYSTAL-R8 R2a, W12): betreiber-2fa.jsx ZBtn auf minHeight 44px + aria-busy/aria-live/type. */
   "src/betreiber-2fa.jsx": "061125311d03c4e66994569653d6596262cc1fe66a35cb6edb62c1e46d84bfe8",
 };
@@ -389,6 +394,7 @@ const RE_STUFE = /borderTopRightRadius: "var\(--v4-r-([a-z]+)\)", borderBottomRi
 function rueckgerechnet(datei, tabelle = EINSTIEG_ZUORDNUNG, farben = FARB_ZUORDNUNG) {
   const stellen = tabelle[datei] || [];
   let i = 0;
+  if (datei === MARKE) return { text: lies(datei), ersetzt: 0 };
   let text = ohneSchriftNachtrag(ohneImeNachtrag(datei, ohneAnwNachtrag(datei, ohneC3Landmarke(datei, ohneBlaetterbar(datei, ohneZugangstoer(datei, ohneLuecken1212(datei, ohneKleinkram1213(datei, ohneDemoHinweis1213(datei, ohneAnmeldefokus1218(datei, ohneW4bUxTeilweg(datei, ohneW7bVerlustweg(datei, ohneW12cRechtStart(datei, ohneW29MainZ5(datei, ohneCrystalSchale(datei, ohneW70Nachtrag(datei, ohneP2027W1Start(datei, ohneW73Nachtrag(datei, lies(datei))))))))))))))))))).replace(RE_STUFE, (m, oben, unten, inhalt) => {
     if (oben) {
       const a = stellen[i++], b = stellen[i++];
@@ -428,7 +434,8 @@ describe("V4-3b Einstieg: Messung", () => {
     expect(e.dateien).toBe(10);
     expect(e.sichtbar).toBe(10);
     expect(e.formLiterale).toBe(2);
-    expect(e.farbLiterale).toBe(4);
+    /* CR15-B (CENTRIC-CR15-GLAS-MARKE-01): 29 feste Crystal-1.5-Gradient-Stopps in CANVAS_PALETTE (src/marke.jsx) + 1 rgb() in src/startbild.jsx = 30; Alt-Petrol #10222A/#0B7C7C komplett entfernt. */
+    expect(e.farbLiterale).toBe(30);
     expect(e.formErreicht).toBe(8);
     expect(e.ohneForm).toEqual([MARKE, STARTBILD]);
     expect(e.farbrein).toBe(8);
@@ -442,7 +449,8 @@ describe("V4-3b Einstieg: Messung", () => {
        Schlüssel und Wiederherstellungscodes steht jetzt im Baustein src/komponenten/faktor-assistent.jsx (nicht in der Zeile). */
     /* W52 (19.12.2026, Konto-2FA-UX): 336 → 334, −2 in src/konto.jsx (43 statt 45): WiederherstellungNeu nutzt FaktorCodesVerwahren. */
     /* PR755-FIX-FINAL (20.12.2026): 334 → 335, +1 in src/rechtstexte.jsx (Schließen-Button wieder mit Inline-Stil für Login-Seite). */
-    expect(e.inlineStil).toBe(335);
+    /* CR15-B (20.12.2026): 335 → 334, −1 in src/main.jsx (ein einzelnes <MarkenLockup> statt Marke + Wortmarke mit margin). */
+    expect(e.inlineStil).toBe(334);
     /* SELBSTSTART-1 (Option B): 5 → 7, je ein Rechtsfenster zum Lesen der Pflichttexte im Registrierungsformular (src/konto.jsx) und in der Selbststart-Maske (src/main.jsx);
        sonst unverändert (die Stile der Zustimmung stehen als Hilfsfunktionen, keine neuen Inline-Stile, keine neue Datei). */
     expect(e.dialog).toBe(7);
@@ -454,7 +462,8 @@ describe("V4-3b Einstieg: Messung", () => {
     expect(je[RECHT].formLiterale).toBe(1);
     expect(je[RECHT].rgb + je[RECHT].hex).toBe(0);
     expect(je[ANMELDUNG].rgb + je[ANMELDUNG].hex + je[ANMELDUNG].formLiterale).toBe(0);
-    expect(je[MARKE].hex).toBe(3);
+    expect(je[MARKE].hex).toBe(29);
+    expect(lies(MARKE)).not.toMatch(/#10222A|#0B7C7C/i);
     expect(je[STARTBILD].rgb).toBe(1);
     for (const d of [ZF, VERLUST]) expect(je[d].formLiterale, d).toBe(0);
   }, 60000);
@@ -545,7 +554,8 @@ describe("V4-3b Einstieg: Messung", () => {
     expect(AUSNAHMEN.filter((a) => a.art === "form")).toHaveLength(2);
     const farbe = AUSNAHMEN.filter((a) => a.art === "farbe")
       .reduce((n, a) => n + (a.stelle.match(/rgba?\(|#[0-9a-fA-F]{3,8}\b/g) || []).length, 0);
-    expect(farbe).toBe(4);
+    expect(farbe).toBe(1);
+    expect(lies(MARKE)).not.toMatch(/#10222A|#0B7C7C/i);
   });
 
   it("kein neuer Übergang (V4-2d): Anzahl „transition“ je Datei wie auf der Basis", () => {

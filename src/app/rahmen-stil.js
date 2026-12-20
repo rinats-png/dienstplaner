@@ -127,12 +127,15 @@ html:has(.m-kopf){scroll-padding-top:76px;}
   .seitenleiste{background-image:none;}
 }
 
-/* Die Marke (C mit Punkt, marke.jsx): In der Seitenleiste (dunkel in beiden Varianten) trägt sie einen feinen Rand (kante),
-   damit sich das dunkle Quadrat abhebt (ohne Rand 1,2:1 gegen die Leiste). In der Kopfzeile braucht es ihn nicht: hell steht
-   das dunkle Quadrat auf hellem Grund, dunkel zeigt der Seitenkopf das helle Quadrat mit dunklem C (start-stil.js, E-12).
-   Die Markenfarben und die Form bleiben fest; der Rand folgt der Form im SVG. */
-.marke-ring{fill:none; stroke:var(--marke-kante, transparent); stroke-width:4;}
-.seitenleiste{--marke-kante:var(--sl-schrift-leise);}
+/* Crystal 1.5 Marke: unveränderte Original-SVGs aus public/marke/ (ohne weißen Hilfsrand).
+   Kopfzeile (Mobil/Tablet): ab 420 px die Kombimarke, schmaler nur das quadratische Symbol. */
+.kopf-marke-lockup{display:flex; align-items:center;}
+.kopf-marke-icon{display:none; align-items:center;}
+@media (max-width: 419px){
+  .kopf-marke-lockup{display:none;}
+  .kopf-marke-icon{display:flex;}
+}
+.seitenleiste .marke{align-items:flex-start;}
 
 /* Tastaturfokus der Schale: eigenständig erkennbar, nicht nur über die Akzentfarbe. Doppelring: außen der Fokusring (Breite
    und Abstand aus V4_FOKUS, Farbe --v4-focus bzw. --v4-akzent-auf-dunkel), im Abstand ein innerer Ring in Schrift- bzw.

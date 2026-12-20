@@ -18,7 +18,7 @@ import { v4ThemaMerken, v4ThemaGemerkt, v4SystemthemaBeobachten } from "./v4/the
 import { v4AppStil } from "./v4/app-stil.js";
 import { v4AppVariablen, v4RadienVariablen } from "./v4/stil.js";
 import { V4_SCHATTEN, V4_SEITENLEISTE } from "./v4/tokens.js";
-import { Wortmarke } from "./marke.jsx";
+import { MarkenLockup } from "./marke.jsx";
 import { GlasSchicht } from "./crystal15/GlasSchicht.jsx";
 
 /* ==========================================================================
@@ -1974,13 +1974,16 @@ function AppInnen() {
         <aside id={SEITENLEISTE_ID} className={`seitenleiste${seiteOffen ? " offen" : ""}`}
           aria-label="Hauptnavigation">
           <div className="marke">
-            <Logo size={26} hell />
-            <div className="marke-text" style={{ minWidth: 0 }}>
-              <Wortmarke hell hoehe={13} alt="" />
-              <div style={{ fontSize: 11.5, color: "var(--sl-schrift-fuss)", marginTop: 2,
-                whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>
-                {istBetreiber ? "Betreiberkonsole" : sitz.mandant.name}</div>
-            </div>
+            {breit && leisteZu ? (
+              <Logo size={28} hell dunkel={istDunkel()} />
+            ) : (
+              <div className="marke-text" style={{ minWidth: 0, display: "flex", flexDirection: "column", gap: 4 }}>
+                <MarkenLockup dunkel={istDunkel()} dunkleFlaeche hoehe={28} />
+                <div style={{ fontSize: 11.5, color: "var(--sl-schrift-fuss)",
+                  whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>
+                  {istBetreiber ? "Betreiberkonsole" : sitz.mandant.name}</div>
+              </div>
+            )}
           </div>
 
           {breit ? (

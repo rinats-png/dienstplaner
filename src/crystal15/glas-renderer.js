@@ -91,15 +91,15 @@ const STUFEN_PROFILE = Object.freeze({
 export const GLAS_PALETTEN = Object.freeze({
   hell: Object.freeze({
     name: "Crystal 1.5 Light",
-    base: Object.freeze([0.92, 0.89, 0.86]),
+    base: Object.freeze([0.973, 0.918, 0.882]), // Soft Apricot Mitte (#f8eae1)
     colors: Object.freeze([
-      Object.freeze([0.99, 0.96, 0.92]), // warmes Porzellanlicht oben links
-      Object.freeze([0.99, 0.76, 0.59]), // Apricot-Streifen rechts
-      Object.freeze([0.93, 0.62, 0.44]), // sanftes Terrakotta unten rechts
-      Object.freeze([0.82, 0.85, 0.90]), // kühler Morgennebel unten links
+      Object.freeze([1.0, 0.976, 0.937]),   // warmes Licht oben links (#fff9ef)
+      Object.freeze([0.937, 0.698, 0.561]), // Apricot-Streifen rechts (#efb28f)
+      Object.freeze([0.859, 0.596, 0.463]), // warmes Terrakotta unten rechts (#db9876)
+      Object.freeze([0.784, 0.839, 0.898]), // kühler Morgennebel links (#c8d6e5)
     ]),
-    tintRgb: Object.freeze([1.0, 0.94, 0.87]),
-    sheenFaktor: 0.65,
+    tintRgb: Object.freeze([1.0, 0.976, 0.945]),
+    sheenFaktor: 0.62,
     cssHintergrund: "var(--v4-flaeche, #fffbf5)",
     cssKante: "var(--c15-licht, rgba(255, 250, 243, 0.80))",
   }),
@@ -159,8 +159,57 @@ float fbm(vec2 p) {
   return value;
 }
 
+vec3 sunrise15(vec2 uv) {
+  // Exact diagonal Soft Apricot gradient from referenz/app/sunrise15.js:
+  // (0, 0.84) -> (1, 0.2): #c8d6e5 -> #f3e7e2 -> #f8eae1 -> #f3dacd -> #ffe3cc
+  vec2 d = vec2(1.0, -0.64);
+  float s = clamp(dot(uv - vec2(0.0, 0.84), d) / dot(d, d), 0.0, 1.0);
+  vec3 g0 = vec3(0.7843, 0.8392, 0.8980); // #c8d6e5
+  vec3 g1 = vec3(0.9529, 0.9059, 0.8863); // #f3e7e2
+  vec3 g2 = vec3(0.9725, 0.9176, 0.8824); // #f8eae1
+  vec3 g3 = vec3(0.9529, 0.8549, 0.8039); // #f3dacd
+  vec3 g4 = vec3(1.0000, 0.8902, 0.8000); // #ffe3cc
+  vec3 color = s < 0.25 ? mix(g0, g1, s * 4.0)
+    : s < 0.50 ? mix(g1, g2, (s - 0.25) * 4.0)
+    : s < 0.75 ? mix(g2, g3, (s - 0.50) * 4.0)
+    : mix(g3, g4, (s - 0.75) * 4.0);
+  // Four warm radial fields (#fff9ef, #efb28f, #db9876, #fff6ea)
+  float r0 = clamp(1.0 - length(uv - vec2(0.28, 0.19)) / 0.35, 0.0, 1.0);
+  float r1 = clamp(1.0 - length(uv - vec2(0.76, 0.29)) / 0.26, 0.0, 1.0);
+  float r2 = clamp(1.0 - length(uv - vec2(0.90, 0.80)) / 0.42, 0.0, 1.0);
+  float r3 = clamp(1.0 - length(uv - vec2(0.20, 0.83)) / 0.31, 0.0, 1.0);
+  color = mix(color, vec3(1.0000, 0.9765, 0.9373), r0 * 0.77);
+  color = mix(color, vec3(0.9373, 0.6980, 0.5608), r1 * 0.77);
+  color = mix(color, vec3(0.8588, 0.5961, 0.4627), r2 * 0.77);
+  color = mix(color, vec3(1.0000, 0.9647, 0.9176), r3 * 0.77);
+  // Three calm wave ribbons with delicate white hairline
+  vec3 wTop = vec3(0.9294, 0.6863, 0.5333);
+  vec3 wMid = vec3(1.0000, 0.9216, 0.8549);
+  vec3 wLow = vec3(1.0000, 0.9725, 0.9373);
+  float offsets[3];
+  offsets[0] = 0.0; offsets[1] = 0.16; offsets[2] = 0.68;
+  for (int i = 0; i < 3; i++) {
+    float yo = offsets[i];
+    float waveY = 0.34 + yo + 0.14 * sin((uv.x + 0.08) * 3.14159 * 1.15) - 0.16 * uv.x;
+    float fill = smoothstep(waveY - 0.002, waveY + 0.004, uv.y);
+    float wt = clamp((uv.y - waveY) / 0.38, 0.0, 1.0);
+    vec3 wCol = wt < 0.5 ? mix(wTop, wMid, wt * 2.0) : mix(wMid, wLow, (wt - 0.5) * 2.0);
+    float wAlpha = mix(0.32, 0.12, wt);
+    color = mix(color, wCol, fill * wAlpha);
+    float rim = exp(-pow((uv.y - waveY) / 0.0028, 2.0));
+    float rimA = smoothstep(0.25, 1.0, uv.x) * 0.58;
+    color = mix(color, vec3(1.0), rim * rimA);
+  }
+  return color;
+}
+
 vec3 aurora(vec2 pixel) {
   vec2 uv = pixel / max(u_size, vec2(1.0));
+  if (dot(u_base, vec3(0.2126, 0.7152, 0.0722)) > 0.5) {
+    vec3 soft = sunrise15(uv);
+    soft += (hash(pixel) - 0.5) * 0.004;
+    return soft;
+  }
   vec2 q = pixel / max(u_size.x, u_size.y) * 2.4;
   float t = u_time * 0.035;
   vec2 warp = vec2(fbm(q * 0.8 + vec2(t, -t * 0.6)), fbm(q * 0.8 + vec2(-t * 0.5, t) + 4.2));
