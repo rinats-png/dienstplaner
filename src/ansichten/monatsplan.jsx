@@ -517,6 +517,7 @@ export function Monatsplan({ sitz, ym, setYm, oeffneTag, akt, schmal,
           unveroeffentlichteAnzahl={unveroeffentlichteAnzahl}
           onPlanFreigeben={() => { if (akt && typeof akt.freigeben === "function") akt.freigeben(ym); }}
           freigabeErlaubt={darf(sitz, "plan.publish") && !entwurfAktiv(m)}
+          zeigeFreigabeKnopf={false}
           kannUndo={touch.kannUndo}
           kannRedo={touch.kannRedo}
           undoTitel={touch.undoTitel}

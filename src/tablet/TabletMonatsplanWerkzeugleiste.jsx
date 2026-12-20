@@ -86,6 +86,7 @@ export function TabletMonatsplanWerkzeugleiste({
   onPlanFreigeben,
   freigabeLaufend = false,
   freigabeErlaubt = true,
+  zeigeFreigabeKnopf = true,
   kannUndo = false,
   kannRedo = false,
   undoTitel = "",
@@ -377,25 +378,29 @@ export function TabletMonatsplanWerkzeugleiste({
           </>
         )}
 
-        <span className="tmp-trenner" aria-hidden="true" />
+        {zeigeFreigabeKnopf && (
+          <>
+            <span className="tmp-trenner" aria-hidden="true" />
 
-        {/* Plan freigeben */}
-        <button
-          type="button"
-          className="tmp-knopf tmp-knopf--primaer"
-          onClick={onPlanFreigeben}
-          disabled={!freigabeErlaubt || freigabeLaufend || unveroeffentlichteAnzahl === 0}
-          aria-label={
-            unveroeffentlichteAnzahl > 0
-              ? `Plan freigeben (${unveroeffentlichteAnzahl} unveröffentlichte Änderungen)`
-              : "Plan freigeben"
-          }
-        >
-          <span>{freigabeLaufend ? "Freigabe…" : "Plan freigeben"}</span>
-          {unveroeffentlichteAnzahl > 0 && (
-            <span className="tmp-badge">{unveroeffentlichteAnzahl}</span>
-          )}
-        </button>
+            {/* Plan freigeben */}
+            <button
+              type="button"
+              className="tmp-knopf tmp-knopf--primaer"
+              onClick={onPlanFreigeben}
+              disabled={!freigabeErlaubt || freigabeLaufend || unveroeffentlichteAnzahl === 0}
+              aria-label={
+                unveroeffentlichteAnzahl > 0
+                  ? `Plan freigeben (${unveroeffentlichteAnzahl} unveröffentlichte Änderungen)`
+                  : "Plan freigeben"
+              }
+            >
+              <span>{freigabeLaufend ? "Freigabe…" : "Plan freigeben"}</span>
+              {unveroeffentlichteAnzahl > 0 && (
+                <span className="tmp-badge">{unveroeffentlichteAnzahl}</span>
+              )}
+            </button>
+          </>
+        )}
       </div>
     </div>
   );
