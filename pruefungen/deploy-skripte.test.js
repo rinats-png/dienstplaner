@@ -899,6 +899,33 @@ describe.skipIf(process.platform !== "linux")("freigabe-lib.sh: Symlink- und Fai
 });
 
 describe.skipIf(!FLOCK)("REL-2: gemeinsame Sperre .deploy.lock in ruecksprung.sh und abschalten.sh", { timeout: 60_000 }, () => {
+  const sperrHalterStarten = async (sperre) => {
+    const halter = spawn(BASH, ["-c", `exec 9>>"${p(sperre)}"; flock 9; echo bereit; exec sleep 30`]);
+    await new Promise((resolve, reject) => {
+      const frist = setTimeout(() => { halter.kill(); reject(new Error("Sperrhalter meldete sich nicht rechtzeitig")); }, 5000);
+      const aufraeumen = () => {
+        clearTimeout(frist);
+        halter.off("error", beiFehler);
+        halter.off("exit", beiAbbruch);
+        halter.stdout.off("data", beiBereit);
+      };
+      const beiBereit = () => { aufraeumen(); resolve(); };
+      const beiFehler = (e) => { aufraeumen(); reject(e); };
+      const beiAbbruch = (code, sig) => { aufraeumen(); reject(new Error(`Sperrhalter vorzeitig beendet (${code}, ${sig})`)); };
+      halter.once("error", beiFehler);
+      halter.once("exit", beiAbbruch);
+      halter.stdout.once("data", beiBereit);
+    });
+    return halter;
+  };
+  const sperrHalterBeenden = async (halter) => {
+    if (halter.exitCode !== null || halter.signalCode !== null) return;
+    await new Promise((resolve) => {
+      halter.once("exit", resolve);
+      halter.kill();
+    });
+  };
+
   it("gehaltene Sperre blockiert ruecksprung.sh (4) und abschalten.sh (1), nicht aber --trocken", async () => {
     container({ image: ID_A });
     writeFileSync(path.join(verz, "FREIGEGEBENE-IMAGES.md"), liste([[A, COMMIT_A, "aktiv"], [B, COMMIT_B, "vorherig"]]));
@@ -908,8 +935,7 @@ describe.skipIf(!FLOCK)("REL-2: gemeinsame Sperre .deploy.lock in ruecksprung.sh
     writeFileSync(path.join(verz, "data", "centric", "raum%3Aprobe%3A2026-08.json"), "{}");
     bild(A, ID_A, COMMIT_A);
     bild(B, ID_B, COMMIT_B);
-    const halter = spawn(BASH, ["-c", `exec 9>"${p(path.join(verz, ".deploy.lock"))}"; flock 9; echo bereit; sleep 30`]);
-    await new Promise((fertig) => halter.stdout.once("data", fertig));
+    const halter = await sperrHalterStarten(path.join(verz, ".deploy.lock"));
     try {
       const rR = lauf("ruecksprung.sh");
       expect(rR.code, rR.alles).toBe(4);
@@ -920,17 +946,26 @@ describe.skipIf(!FLOCK)("REL-2: gemeinsame Sperre .deploy.lock in ruecksprung.sh
       expect(aufrufe()).toBe("");
       expect(lauf("ruecksprung.sh", ["--trocken"]).code).toBe(0);
       expect(lauf("abschalten.sh", ["--trocken"]).code).toBe(0);
-    } finally { halter.kill(); }
+    } finally { await sperrHalterBeenden(halter); }
   });
 
   it("vorgeschobenes CENTRIC_DEPLOY_SPERRE_GEHALTEN=1 ohne aktive fd-9-Sperre wird abgewiesen", () => {
     container({ image: ID_B });
-    const rR = lauf("ruecksprung.sh", [], { env: { CENTRIC_DEPLOY_SPERRE_GEHALTEN: "1" } });
-    expect(rR.code, rR.alles).toBe(4);
-    expect(rR.alles).toContain("ohne aktive Sperre");
-    const rA = lauf("abschalten.sh", [], { env: { CENTRIC_DEPLOY_SPERRE_GEHALTEN: "1" } });
-    expect(rA.code, rA.alles).toBe(1);
-    expect(rA.alles).toContain("ohne aktive Sperre");
+    const envOhneFd = {
+      ...process.env,
+      PATH: bin + path.delimiter + process.env.PATH,
+      STUB_DIR: p(stubDir),
+      CENTRIC_VERZ: p(verz),
+      CENTRIC_FREIGABEN: p(path.join(verz, "FREIGEGEBENE-IMAGES.md")),
+      CENTRIC_NACHBEOBACHTUNG: "0",
+      CENTRIC_DEPLOY_SPERRE_GEHALTEN: "1",
+    };
+    const rR = spawnSync(BASH, ["-c", `exec 9>&-; exec bash "${p(path.join(DEPLOY, "ruecksprung.sh"))}"`], { encoding: "utf8", env: envOhneFd });
+    expect(rR.status, rR.stdout + rR.stderr).toBe(4);
+    expect(rR.stderr).toContain("ohne aktive Sperre");
+    const rA = spawnSync(BASH, ["-c", `exec 9>&-; exec bash "${p(path.join(DEPLOY, "abschalten.sh"))}"`], { encoding: "utf8", env: envOhneFd });
+    expect(rA.status, rA.stdout + rA.stderr).toBe(1);
+    expect(rA.stderr).toContain("ohne aktive Sperre");
     expect(aufrufe()).toBe("");
   });
 
@@ -948,8 +983,7 @@ describe.skipIf(!FLOCK)("REL-2: gemeinsame Sperre .deploy.lock in ruecksprung.sh
       CENTRIC_NACHBEOBACHTUNG: "0",
       CENTRIC_DEPLOY_SPERRE_GEHALTEN: "1",
     };
-    const halter = spawn(BASH, ["-c", `exec 9>>"${p(sperre)}"; flock 9; echo bereit; sleep 30`]);
-    await new Promise((fertig) => halter.stdout.once("data", fertig));
+    const halter = await sperrHalterStarten(sperre);
     try {
       for (const [datei, erwartetMuster] of [[sperre, /läuft bereits/], [andere, /ohne aktive Sperre/]]) {
         const rR = spawnSync(BASH, ["-c", `exec 9>>"${p(datei)}"; exec bash "${p(path.join(DEPLOY, "ruecksprung.sh"))}"`], { encoding: "utf8", env: envBase });
@@ -960,7 +994,7 @@ describe.skipIf(!FLOCK)("REL-2: gemeinsame Sperre .deploy.lock in ruecksprung.sh
         expect(rA.stderr).toMatch(erwartetMuster);
       }
       expect(aufrufe()).toBe("");
-    } finally { halter.kill(); }
+    } finally { await sperrHalterBeenden(halter); }
     // Auch ohne fremden Halter: fd 9 auf einer anderen Datei wird bei GEHALTEN=1 abgelehnt.
     const rOhne = spawnSync(BASH, ["-c", `exec 9>>"${p(andere)}"; exec bash "${p(path.join(DEPLOY, "abschalten.sh"))}"`], { encoding: "utf8", env: envBase });
     expect(rOhne.status, rOhne.stdout + rOhne.stderr).toBe(1);

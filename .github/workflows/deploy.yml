@@ -145,10 +145,12 @@ jobs:
             VITE_KONTAKT_MAIL=${{ env.VITE_KONTAKT_MAIL }}
           cache-from: type=gha
 
-      # steps.push.outputs.digest ist der OCI-Index-Digest (mit provenance/sbom):
-      # identisch zu docker buildx imagetools inspect (manifest.digest), FREIGEGEBENE-IMAGES.md
-      # und docker pull @digest. digest-pruefen.sh/deploy.sh vergleichen nach dem Pull die
-      # lokale Bild-ID (docker image inspect '{{.Id}}') gegen das gezogene Index-Abbild.
+      # steps.push.outputs.digest ist der OCI-Index-Digest (mit provenance/sbom;
+      # identisch zu docker buildx imagetools inspect manifest.digest,
+      # FREIGEGEBENE-IMAGES.md und docker pull @digest), nicht die Plattform-Image-ID:
+      # .Id aus docker image inspect ist der Config-Digest des Plattform-Images.
+      # digest-pruefen.sh/deploy.sh prüfen Index-Digest und Plattform-Config-ID (.Id)
+      # getrennt gegen die Sperrliste und vergleichen das laufende Bild gegen .Id.
       - name: Bild-Digest in Zusammenfassung
         env:
           DIGEST: ${{ steps.push.outputs.digest }}

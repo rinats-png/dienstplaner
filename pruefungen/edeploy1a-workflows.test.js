@@ -278,6 +278,7 @@ describe("Workflows des Tors: Form", () => {
     expect(schrittSmoke.run).toContain("::stop-commands::");
     expect(schrittSmoke.run).toContain("##\\[");
     expect(schrittSmoke.run).toContain("tr -d '\\r'");
+    expect(schrittSmoke.run).toContain("head -c 65536");
     expect(schrittSmoke.run).toContain("sed 's/^/    /'");
     expect(schrittSmoke.run).not.toMatch(/ruecksprung|rollback|tor /i);
   });
