@@ -13,6 +13,7 @@ import { lesbar } from "../ui/thema.js";
 import { neuesVorgabenBudget } from "../../server/lib/vorgabenwirkung.mjs";
 import { darf } from "../lib/berechtigung.js";
 import { OFFEN_STATUS, ausschreibungLage, bewerbbarOhneHinweis, darfSichBewerben, meldungsStand } from "../lib/offene-schichten.js";
+import "../crystal15/crystal-formen.css";
 
 
 /* ==========================================================================
@@ -60,7 +61,7 @@ export function OffeneSchichten({ sitz, akt, gehZu }) {
 
       {/* --------------------- Nicht ausgeschriebene Lücken -------------- */}
       {darfVergeben && luecken.length > 0 && (
-        <Card style={{ marginBottom: 24 }}>
+        <Card className="c15f-karte" style={{ marginBottom: 24 }}>
           <CardHead right={<Lab>{zahl(luecken.length)} in vierzehn Tagen</Lab>}>
             Lücken ohne Ausschreibung</CardHead>
           <div style={{ padding: "4px 0" }}>
@@ -68,7 +69,7 @@ export function OffeneSchichten({ sitz, akt, gehZu }) {
               const da = m.dienstarten.find((x) => x.id === l.dienstId);
               const tage = between(heute(), l.datum);
               return (
-                <div key={i} style={{ display: "flex", alignItems: "center", gap: 14, flexWrap: "wrap",
+                <div key={i} className="c15f-einlass c15f-luecke-zeile" style={{ display: "flex", alignItems: "center", gap: 14, flexWrap: "wrap",
                   padding: "13px var(--pad-x)",
                   borderBottom: i < Math.min(5, luecken.length - 1) ? `1px solid ${C.lineSoft}` : "none" }}>
                   <span style={{ width: 4, alignSelf: "stretch", borderRadius: "var(--v4-r-pille)",
@@ -103,7 +104,7 @@ export function OffeneSchichten({ sitz, akt, gehZu }) {
               const an = a && x.id === a.id;
               return (
                 <button key={x.id} type="button" onClick={() => setGewaehlt(x.id)} aria-pressed={!!an}
-                  className={`karte kachel-karte auswahlkarte${an ? " an" : ""}`}>
+                  className={`karte kachel-karte c15f-karte auswahlkarte${an ? " an" : ""}`}>
                   <span style={{ display: "flex", alignItems: "center", gap: 10, flexWrap: "wrap" }}>
                     <span aria-hidden="true" style={{ width: 4, alignSelf: "stretch", minHeight: 34, borderRadius: "var(--v4-r-pille)",
                       background: da ? lesbar(da.farbe) : C.line, flexShrink: 0 }} />
@@ -125,7 +126,7 @@ export function OffeneSchichten({ sitz, akt, gehZu }) {
           {a && lage && (() => {
             const da = m.dienstarten.find((x) => x.id === a.dienstId);
             return (
-              <Card style={{ padding: 22, display: "grid", gap: 18 }}>
+              <Card className="c15f-karte c15f-asym" style={{ padding: 22, display: "grid", gap: 18 }}>
                 <div className="kachel-karte-kopf" style={{ alignItems: "flex-start" }}>
                   <span className="symbolfeld a3" aria-hidden="true"><Icon n={da && /nacht/i.test(da.name) ? "mond" : "sonne"} size={18} /></span>
                   <div style={{ flex: 1, minWidth: 0 }}>

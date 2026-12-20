@@ -64,6 +64,7 @@ async function anmeldenBrowser(page, code) {
   await page.locator("input").first().fill(code, { timeout: 30000 });
   await page.getByRole("button", { name: /anmelden/i }).first().click();
   await page.waitForSelector(".m-tabs, .kopfleiste", { timeout: 30000 });
+  await page.locator('[aria-label="CENTRIC wird gestartet"]').waitFor({ state: "detached", timeout: 10000 }).catch(() => {});
   await page.waitForLoadState("networkidle", { timeout: 15000 }).catch(() => {});
   for (const zu of ['[aria-label="Tour schließen"]', 'button:has-text("Später")', 'button:has-text("Tour überspringen")']) {
     const t = page.locator(zu).first();
@@ -176,6 +177,7 @@ async function imSichtfeld(page, blatt, wo) {
 }
 /** axe im aktuellen Zustand, hell und dunkel (die Anwendung folgt der Farbvorgabe des Browsers); danach wieder hell. */
 async function axeHellDunkel(page, testInfo, flaeche) {
+  await page.evaluate(() => new Promise((r) => { window.scrollTo(0, 0); requestAnimationFrame(() => requestAnimationFrame(r)); }));
   for (const thema of ["hell", "dunkel"]) {
     await page.emulateMedia({ colorScheme: thema === "dunkel" ? "dark" : "light" });
     await axePruefen(page, testInfo, `${flaeche}-${thema}`);
@@ -213,6 +215,7 @@ test.describe.serial("Dateiimport im Browser: Breite der IMP-8-Fälle (1024x768)
     await expect(page.locator("main").getByRole("button", { name: /^Einzeln anlegen Name, Einheit/ })).toBeVisible();
     await axePruefen(page, testInfo, "personal-erster-schritt");
     await page.setViewportSize({ width: 390, height: 844 });
+    await page.evaluate(() => new Promise((r) => { window.scrollTo(0, 0); requestAnimationFrame(() => requestAnimationFrame(r)); }));
     await expect(page.getByText("Erster Schritt", { exact: true })).toBeVisible();
     await axePruefen(page, testInfo, "personal-erster-schritt-390x844");
     await seiteZu(page, v);

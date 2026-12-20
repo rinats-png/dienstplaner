@@ -19,7 +19,7 @@ export function Datenmitnahme({ sitz, akt }) {
   };
 
   return (
-    <div>
+    <div style={{ minWidth: 0 }}>
       <H1 rubrik="Verwaltung"
         sub="Die wichtigsten Daten dieses Betriebs jederzeit als CSV in offenem Format. Nicht jedes gespeicherte Feld ist darin; mehr enthält die Vollausgabe unter „Sicherung außer Haus“. Keine Sperre, keine Gebühr, kein Antrag — das gehört zum Vertrauen, das eine Dienstplanung braucht.">
         Datenmitnahme</H1>
@@ -41,7 +41,7 @@ export function Datenmitnahme({ sitz, akt }) {
           "Personalnummern bleiben erhalten, damit die Zuordnung zur Lohnabrechnung nicht verloren geht.",
           "Die Ausgabe ist jederzeit möglich, ohne Ankündigung und ohne zusätzliche Kosten.",
         ]} />
-        <Erklaerkasten style={{ marginTop: 14, maxWidth: 740 }}>
+        <Erklaerkasten style={{ marginTop: 14, maxWidth: 740, width: "100%", boxSizing: "border-box" }}>
           Eine Dienstplanung ist betriebskritisch. Die Frage, wie man wieder herauskommt, gehört
           deshalb an den Anfang eines Vertragsgesprächs und nicht an dessen Ende. Wer sie nicht
           beantworten kann, sollte kein betriebskritisches System verkaufen.

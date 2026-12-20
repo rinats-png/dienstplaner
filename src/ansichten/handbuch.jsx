@@ -74,12 +74,12 @@ export function Handbuch({ sitz, akt, gehZu }) {
     const schluessel = `${kapId}:${a.titel}`;
     const ok = gelesen.includes(schluessel);
     return (
-      <Card style={{ padding: 26, marginBottom: 16 }}>
+      <Card style={{ padding: "var(--pad-y, 20px) var(--pad-x, 20px)", marginBottom: 16 }}>
         <div style={{ display: "flex", alignItems: "flex-start", gap: 14, marginBottom: 14 }}>
           <button type="button" onClick={() => akt.handbuchHaken(schluessel)}
             aria-label={`${ok ? "Als ungelesen markieren" : "Als erledigt markieren"}: ${a.titel}`} aria-pressed={ok}
             style={{ width: 26, height: 26, borderRadius: "var(--v4-r-klein)", flexShrink: 0, cursor: "pointer",
-              marginTop: 2, border: `1.5px solid ${ok ? C.ok : C.steuer}`,
+              marginTop: 2, border: `1.5px solid ${ok ? C.ok : C.steuer}`, boxSizing: "border-box",
               background: ok ? C.ok : "transparent", color: C.aufAkzent, padding: 0,
               display: "flex", alignItems: "center", justifyContent: "center", fontFamily: "inherit" }}>
             {ok ? <Icon n="haken" size={15} strokeWidth={2.4} /> : null}</button>
@@ -144,7 +144,8 @@ export function Handbuch({ sitz, akt, gehZu }) {
 
       {treffer ? (
         treffer.length === 0
-          ? <Leer titel="Nichts gefunden" text="Versuch einen anderen Begriff — etwa „Ruhezeit“, „Urlaub“ oder „Zuschlag“." />
+          ? <Leer titel="Nichts gefunden" text="Versuch einen anderen Begriff — etwa „Ruhezeit“, „Urlaub“ oder „Zuschlag“."
+              aktion={<Btn size="sm" onClick={() => setSuche("")}>Suche zurücksetzen</Btn>} />
           : treffer.map((a) => <Abschnitt key={`${a.kapitelId}:${a.titel}`} a={a} kapId={a.kapitelId} kapZiel={a.ziel} />)
       ) : (
         <div className={`handbuchraster${form === "kacheln" ? " uv-hbraster" : ""}`}>
@@ -179,7 +180,7 @@ export function Handbuch({ sitz, akt, gehZu }) {
           </Card>)}
 
           {/* ----------------------- Kapitel ------------------------ */}
-          <div>
+          <div style={{ minWidth: 0 }}>
             {k && (<>
               <div style={{ marginBottom: 22 }}>
                 <div className="uv-hb-kopf"><Rubrik>{`Kapitel ${kapitel.indexOf(k) + 1} · ${k.dauer}`}</Rubrik>{form === "kacheln" && <span className="uv-hb-stand">{`${k.abschnitte.filter((a) => gelesen.includes(`${k.id}:${a.titel}`)).length} von ${k.abschnitte.length} erledigt`}</span>}</div>
@@ -190,7 +191,7 @@ export function Handbuch({ sitz, akt, gehZu }) {
               </div>
               {k.abschnitte.map((a, i) => <Abschnitt key={i} a={a} kapId={k.id} kapZiel={k.ziel} />)}
 
-              <div style={{ display: "flex", justifyContent: "space-between", marginTop: 24 }}>
+              <div style={{ display: "flex", justifyContent: "space-between", flexWrap: "wrap", gap: 10, marginTop: 24 }}>
                 <Btn kind="quiet" disabled={kapitel.indexOf(k) === 0}
                   onClick={() => setOffen(kapitel[kapitel.indexOf(k) - 1].id)}>Vorheriges Kapitel</Btn>
                 <Btn kind="primary" disabled={kapitel.indexOf(k) === kapitel.length - 1}

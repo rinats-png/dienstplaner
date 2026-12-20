@@ -91,7 +91,7 @@ export function Einsatzplan({ sitz, ym, setYm, akt, oeffnePerson }) {
   };
 
   return (
-    <div>
+    <div className="plan-kompakt ep-kompakt">
       <H1 sub="Klick auf ein Feld: Abweichung setzen, dann frei, dann zurück auf den Sollplan."
         right={<div style={{ display: "flex", gap: 10, alignItems: "center", flexWrap: "wrap" }} className="noprint">
           <Seg value={eid} onChange={setEid} options={m.einheiten.filter((e) => geltung ? geltung.einheit === "ALLE" || e.id === geltung.einheit : darf(sitz, "plan.view.all") || e.id === bereich || bereich === "ALLE")

@@ -57,13 +57,13 @@ export function HilfeFrageAnsicht({ modus, modell = false, frage, setFrage, zust
         <label htmlFor={feldId} style={{ display: "block", fontSize: 12.5, fontWeight: 600, color: C.dim, marginBottom: 6 }}>
           {HILFE_TEXTE.label}</label>
         <div style={{ display: "flex", gap: 8, flexWrap: "wrap", alignItems: "flex-start" }}>
-          <div style={{ flex: 1, minWidth: 220 }}>
+          <div style={{ flex: "1 1 180px", minWidth: 0 }}>
             <Inp id={feldId} type="text" value={frage} maxLength={HILFE_FRAGE_MAX} autoComplete="off" spellCheck="true"
               onChange={(e) => setFrage(e.target.value)}
               aria-describedby={fehler ? `${hinweisId} ${fehlerId}` : hinweisId} aria-invalid={fehler ? "true" : undefined}
               style={{ width: "100%" }} />
           </div>
-          <Btn kind="primary" type="submit" disabled={zustand === "laedt"}>{HILFE_TEXTE.knopf}</Btn>
+          <Btn kind="primary" type="submit" disabled={zustand === "laedt"} aria-busy={zustand === "laedt" ? "true" : undefined}>{HILFE_TEXTE.knopf}</Btn>
         </div>
         <span id={hinweisId} style={{ display: "block", fontSize: 12, color: C.dim, marginTop: 5, lineHeight: 1.45 }}>
           {HILFE_TEXTE.hinweis}</span><HilfeArt modell={modell} />

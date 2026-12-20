@@ -242,3 +242,54 @@
     grid-template-columns: 1fr;
   }
 }
+
+/* Crystal-1.5-Flächenhärtung (R6): keine harten Doppelkanten oder doppelte Glas-Ebenen
+   in verschachtelten Betreiber-, Einrichtungs- und Tarifwechsel-Karten (0 Farb-Literale). */
+.c15-gk-seite .karte .karte,
+.c15-einr-seite .karte .karte,
+.c15-tw-karte .karte,
+.c15-qa-karte .karte,
+.c15-gk-seite .karte-still,
+.c15-einr-seite .karte-still {
+  background-image: none;
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
+  box-shadow: none;
+  border-color: var(--v4-line-soft);
+}
+
+.c15-gk-seite [role="alert"],
+.c15-gk-seite [role="status"],
+.c15-einr-seite [role="alert"],
+.c15-einr-seite [role="status"],
+.c15-tw-karte [role="alert"],
+.c15-tw-karte [role="status"] {
+  border-left-width: 3px;
+}
+
+.c15-gk-modal-body {
+  background-color: var(--v4-bg);
+  background-image: var(--c15-glas-stark);
+}
+
+@media (prefers-reduced-transparency: reduce) {
+  .c15-gk-modal-body {
+    background-image: none;
+    background-color: var(--v4-glas-grund);
+  }
+}
+
+@media (prefers-contrast: more) {
+  .c15-gk-seite .karte .karte,
+  .c15-einr-seite .karte .karte,
+  .c15-tw-karte .karte,
+  .c15-qa-karte .karte,
+  .c15-gk-seite .karte-still,
+  .c15-einr-seite .karte-still {
+    border-color: var(--v4-line-stark);
+  }
+  .c15-gk-modal-body {
+    background-image: none;
+    background-color: var(--v4-flaeche);
+  }
+}

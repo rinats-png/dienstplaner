@@ -18,6 +18,7 @@
 import { useState, useEffect } from "react";
 import { Icon } from "../gestalt/icons.jsx";
 import { PlanGlas } from "../crystal15/PlanGlas.jsx";
+import { CrystalAussparung } from "../crystal15/CrystalFormen.jsx";
 import { Btn } from "../ui/bausteine.jsx";
 import { addDays, dow } from "../regelwerk.js";
 import { DOW, fLang, fKurz } from "../lib/datum.js";
@@ -144,20 +145,20 @@ export function bereichAusWahl(auswahl, wunsch) {
   return auswahl.alle ? null : auswahl.einheiten[0].id;
 }
 
-/** Schnellwege: die ersten vier, die diese Sitzung gehen darf. */
+/** Schnellwege: nach operativer Relevanz geordnet (höchstens vier, die diese Sitzung gehen darf). */
 export function schnellwege(sitz, akt, gehZu) {
   const p = sitz.person;
   const l = [];
   if (p.imSchichtdienst !== false && darfKrankMelden(sitz) && akt && akt.oeffneKrankmeldung)
     l.push({ id: "krank", titel: "Krank melden", sub: "Krankmeldung erfassen", icon: "krank", ton: "rot", weg: () => akt.oeffneKrankmeldung(p.id) });
-  if (ansichtErlaubt(sitz, "req.create"))
-    l.push({ id: "tausch", titel: "Dienst tauschen", sub: "Anfrage stellen", icon: "tausch", ton: "blau", weg: () => gehZu("boerse") });
   if (ansichtErlaubt(sitz, "req.approve.unit"))
     l.push({ id: "antraege", titel: "Anträge entscheiden", sub: "Urlaub, Tausch, Krank", icon: "haken", ton: "orange", weg: () => gehZu("antraege") });
-  if (darf(sitz, "staff.edit") && akt && akt.oeffneImport)
-    l.push({ id: "import", titel: "Daten importieren", sub: "Personal aus einer Datei", icon: "export", ton: "gruen", weg: () => akt.oeffneImport() });
   if (darf(sitz, "plan.publish") && ansichtErlaubt(sitz, "plan.view.all"))
     l.push({ id: "freigeben", titel: "Plan freigeben", sub: "Im Monatsplan an das Team", icon: "kalender", ton: "gruen", weg: () => gehZu("plan") });
+  if (ansichtErlaubt(sitz, "req.create"))
+    l.push({ id: "tausch", titel: "Dienst tauschen", sub: "Anfrage stellen", icon: "tausch", ton: "blau", weg: () => gehZu("boerse") });
+  if (darf(sitz, "staff.edit") && akt && akt.oeffneImport)
+    l.push({ id: "import", titel: "Daten importieren", sub: "Personal aus einer Datei", icon: "export", ton: "gruen", weg: () => akt.oeffneImport() });
   if (ansichtErlaubt(sitz, "SCHICHT_WUNSCH"))
     l.push({ id: "wuensche", titel: "Wunschdienste", sub: "Gern oder lieber nicht", icon: "stern", ton: "orange", weg: () => gehZu("wuensche") });
   l.push({ id: "aushang", titel: "Schwarzes Brett", sub: "Aushänge im Betrieb", icon: "nadel", ton: "blau", weg: () => gehZu("aushang") });
@@ -179,14 +180,17 @@ export function StartGruss({ anrede, text, rechts = null }) {
 export function StartAktionen({ wege }) {
   if (!wege.length) return null;
   return (
-    <nav className="st-aktionen" aria-label="Schnellwege">
-      {wege.map((w) => (
-        <button key={w.id} type="button" className="st-aktion" onClick={w.weg}>
-          <span className={`st-chip ${w.ton}`} aria-hidden="true"><Icon n={w.icon} size={20} /></span>
-          <span style={{ minWidth: 0 }}><b>{w.titel}</b><small>{w.sub}</small></span>
-          <span className="st-pfeil" aria-hidden="true"><Icon n="pfeil-rechts" size={17} /></span>
-        </button>))}
-    </nav>);
+    <section aria-label="Schnellwege">
+      <div className="c15f-schnellwege-kopf">Schnellwege</div>
+      <nav className="st-aktionen c15f-schnellwege" aria-label="Schnellwege">
+        {wege.map((w) => (
+          <button key={w.id} type="button" className="st-aktion" onClick={w.weg}>
+            <span className={`st-chip ${w.ton}`} aria-hidden="true"><Icon n={w.icon} size={18} /></span>
+            <span style={{ minWidth: 0 }}><b>{w.titel}</b><small>{w.sub}</small></span>
+            <span className="st-pfeil c15f-pfeil--ausgespart" aria-hidden="true"><Icon n="pfeil-rechts" size={16} /></span>
+          </button>))}
+      </nav>
+    </section>);
 }
 
 const Kopf = ({ icon, ton, titel, sub, weg, wegName }) => (
@@ -237,11 +241,27 @@ export function naechsteTageText(lage) {
   return n ? `${basis} · ${n} ${n === 1 ? "Tag" : "Tage"} ohne Bedarf` : basis;
 }
 
-export function HeuteImDienst({ sitz, lage, d0, oeffneTag }) {
+/** Ermittelt die nächste Übergabezeit aus den echten Dienstzeiten des Tages (ohne erfundene Zeitangabe). */
+export function naechsteUebergabe(zeilen = []) {
+  const jetzt = wanduhr(new Date()).slice(0, 5);
+  const enden = zeilen
+    .map((b) => b && b.da && b.da.ende)
+    .filter((t) => typeof t === "string" && /^\d{2}:\d{2}$/.test(t))
+    .sort();
+  if (!enden.length) return null;
+  return enden.find((t) => t > jetzt) || enden[0];
+}
+
+export function HeuteImDienst({ sitz, lage, d0, oeffneTag, gehZu = null, einheit = null }) {
   const m = sitz.mandant;
   const { soll, ist, luecken, offen, zeilen } = lage;
   /* E-15: Einheit ohne Bedarf — nichts erfinden, keine Besetzungsanzeige. */
   const ohneB = lage.ohneBedarf || 0;
+  const uebergabe = naechsteUebergabe(zeilen);
+  const standorte = !einheit && ansichtErlaubt(sitz, "plan.view.all")
+    ? bereichsEinheiten(m)
+    : [];
+  const zeigeStandorte = standorte.length > 1;
   const status = soll === null ? "Für diesen Bereich ist kein Bedarf hinterlegt."
     : soll === 0 ? (ohneB ? "Bedarf nicht festgelegt." : "Heute ist kein Bedarf festgelegt.")
     : offen === 0 ? (ohneB ? `Besetzt, soweit Bedarf festgelegt ist; ${ohneB === 1 ? "ein Dienst" : `${ohneB} Dienste`} ohne festgelegten Bedarf.` : "Alle Dienste sind besetzt.")
@@ -253,16 +273,22 @@ export function HeuteImDienst({ sitz, lage, d0, oeffneTag }) {
     <section className="st-k st-held" aria-label="Heute im Dienst">
       <Kopf icon="haus" titel="Heute im Dienst" sub={`${fLang(d0)} · ${(lage.einheit && lage.einheit.name) || m.name || ""}`.replace(/ · $/, "")}
         weg={() => oeffneTag(d0)} wegName="Tagesplan öffnen" />
-      {soll > 0 ? (
-        <div className="st-status">
-          <small>Status</small><b>{status}</b>
-          <p className="leise" style={{ margin: "8px 0 0" }}>{unter}</p>
-        </div>)
-        : <div className="st-status"><small>Status</small><b>{status}</b></div>}
+      <div className="st-status">
+        <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 10, flexWrap: "wrap" }}>
+          <small>Status</small>
+          {uebergabe && (
+            <span className="c15f-uebergabe">
+              <Icon n="uhr" size={13} aria-hidden="true" />
+              Übergabe {uebergabe}
+            </span>)}
+        </div>
+        <b>{status}</b>
+        {soll > 0 && <p className="leise" style={{ margin: "8px 0 0" }}>{unter}</p>}
+      </div>
       {zeilen.length > 0 && (
         <div className="st-zeilen">
-          {zeilen.slice(0, 4).map((b) => (
-            <div key={b.da.id} className="st-zeile">
+          {zeilen.slice(0, 6).map((b) => (
+            <div key={b.da.id} className="st-zeile c15f-einlass">
               <span className="st-punkt" style={{ background: b.da.farbe }} aria-hidden="true" />
               <span className="name">{b.da.name}</span>
               {b.da.start && <span className="zeit">{b.da.start}–{b.da.ende}{zweiterZeiten(b.da)}</span>}
@@ -281,6 +307,28 @@ export function HeuteImDienst({ sitz, lage, d0, oeffneTag }) {
         <div className="st-wert"><small>Abwesend</small><b>{lage.abwesend}</b></div>
         <div className="st-wert"><small>Nächste 7 Tage</small><b>{naechsteTageText(lage)}</b></div>
       </div>
+      {zeigeStandorte && (
+        <div className="c15f-standortlage" aria-label="Standortlage">
+          <div className="c15f-standortlage-kopf">
+            <h3>Standortlage</h3>
+            {gehZu && <button type="button" className="st-pfeil c15f-pfeil--ausgespart" onClick={() => gehZu("lage")} aria-label="Lagebild öffnen"><Icon n="pfeil-rechts" size={15} /></button>}
+          </div>
+          <div className="c15f-standort-liste">
+            {standorte.slice(0, 4).map((e) => {
+              const el = bereichsLageTag(m, e.id, d0);
+              const hatBedarf = el.soll !== null && el.soll > 0;
+              const st = hatBedarf ? besetzungStatus({ ist: el.ist, soll: el.soll, offen: el.offen }) : null;
+              return (
+                <div key={e.id} className="c15f-standort-zeile c15f-einlass">
+                  <span className="c15f-standort-name">{e.name || e.id}</span>
+                  <span className="c15f-standort-zahl">{hatBedarf ? `${el.ist}/${el.soll}` : `${el.eingeteilt.length}/–`}</span>
+                  {st
+                    ? <span className={`st-pill ${st.klasse}`}>{st.icon ? <Icon n={st.icon} size={11} strokeWidth={2.6} aria-hidden="true" /> : null}{st.wort}</span>
+                    : <span className="st-anz leise">kein Bedarf</span>}
+                </div>);
+            })}
+          </div>
+        </div>)}
       <div className="st-knoepfe st-unten">
         {offen > 0 && darf(sitz, "plan.edit.unit") && <Btn kind="primary" onClick={() => oeffneTag(d0)}>Lücken schließen</Btn>}
         <Btn className="st-glas" onClick={() => oeffneTag(d0)}>Tagesplan öffnen</Btn>
@@ -312,13 +360,15 @@ export function HeuteErledigen({ oben }) {
           <span className="st-gross">{oben.length}</span>
           <span className="st-leise">{oben.length === 1 ? "Sache steht an" : "Sachen stehen an"}</span>
         </div>
-        <div className="st-liste">
-          {oben.map((x) => (
-            <button key={x.id} type="button" className="st-eintrag" onClick={x.weg}>
-              <span style={{ minWidth: 0 }}><b>{x.titel}</b><small>{x.zahl} {x.einheit} · {x.knopf}</small></span>
-              <span className={`st-pill ${(TON_PILL[x.ton] || TON_PILL.accent)[0]}`}>{(TON_PILL[x.ton] || TON_PILL.accent)[1]}</span>
-            </button>))}
-        </div>
+        <CrystalAussparung aktiv={oben.length > 0} zeigerIcon="pfeil-rechts" zeigerVariante="akzent">
+          <div className="c15f-aussparung-liste">
+            {oben.map((x) => (
+              <button key={x.id} type="button" className="st-eintrag c15f-einlass" data-c15f-zeile="" onClick={x.weg}>
+                <span style={{ minWidth: 0 }}><b>{x.titel}</b><small>{x.zahl} {x.einheit} · {x.knopf}</small></span>
+                <span className={`st-pill ${(TON_PILL[x.ton] || TON_PILL.accent)[0]}`}>{(TON_PILL[x.ton] || TON_PILL.accent)[1]}</span>
+              </button>))}
+          </div>
+        </CrystalAussparung>
       </>)}
     </section>);
 }
@@ -344,7 +394,7 @@ export function DieseWoche({ sitz, d0, gehZu, einheit = null, belastbar = undefi
       <Kopf icon="kalender" ton="blau" titel="Diese Woche" sub={`${fKurz(tage[0])} – ${fKurz(tage[6])}`}
         weg={() => gehZu(ziel)} wegName={ziel === "plan" ? "Monatsplan öffnen" : "Personaleinsatz öffnen"} />
       {dienste.length === 0 ? <p className="st-leise" style={{ margin: 0 }}>{leerText}</p> : (
-        <div className="st-wgrid" role="table" aria-label={`Besetzung je Dienst, ${offen} offen`}>
+        <div className="st-wgrid c15f-einlass c15f-woche-mulde" role="table" aria-label={`Besetzung je Dienst, ${offen} offen`}>
           <div role="row" style={{ display: "contents" }}>
             {tage.map((d, i) => <span key={d} role="columnheader" className="kopf">{DOW[i]}</span>)}
           </div>
@@ -627,7 +677,7 @@ export function StartBento({ sitz, oben, d0, gehZu, oeffneTag, einheit = null, o
   const intelligence = lageRecht && intelligenceSichtbar(sitz);
   return (
     <div className={`st-bento${lageRecht ? "" : " ohne-held"}${intelligence ? " mit-intelligence" : ""}`}>
-      {lageRecht && <HeuteImDienst sitz={sitz} lage={lage} d0={d0} oeffneTag={oeffneTag} />}
+      {lageRecht && <HeuteImDienst sitz={sitz} lage={lage} d0={d0} oeffneTag={oeffneTag} gehZu={gehZu} einheit={einheit} />}
       <HeuteErledigen oben={oben} />
       {lageRecht && <DieseWoche sitz={sitz} d0={d0} gehZu={gehZu} einheit={einheit} belastbar={belastbar} />}
       {intelligence && <IntelligenceKachel sitz={sitz} d0={d0} oeffneTag={oeffneTag} gehZu={gehZu} bereich={einheit} />}

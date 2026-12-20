@@ -21,6 +21,7 @@ import { personTag, besetzung, offeneErfassung, useSchutzkonflikte, nachweisLage
 import { darf, nurPruefzugang } from "../lib/berechtigung.js";
 import { ppugvZeilen } from "../lib/planhilfen.js";
 import { StartGruss, StartAktionen, StartBento, StartBereich, bereichsAuswahl, bereichAusWahl, schnellwege } from "../komponenten/startkacheln.jsx";
+import { CrystalKarte } from "../crystal15/CrystalFormen.jsx";
 
 
 /* ==========================================================================
@@ -154,9 +155,9 @@ export function Prioritaeten({ sitz, akt, gehZu, oeffneTag }) {
         ? "Nichts braucht heute deine Aufmerksamkeit. Der Plan trägt."
         : oben.length === 1 ? "Eine Sache steht heute an." : `${oben.length} Dinge stehen heute an — das erste zuerst.`}`}
         rechts={<StartBereich auswahl={auswahl} wert={bereich} setWert={setBereich} />} />
-      <StartAktionen wege={schnellwege(sitz, akt, gehZu)} />
       <StartBento sitz={sitz} oben={oben} d0={d0} gehZu={gehZu} oeffneTag={oeffneTag} einheit={bereich}
         ohneBereich={!!(auswahl && auswahl.ohneBereich)} belastbar={belastbarDaten} />
+      <StartAktionen wege={schnellwege(sitz, akt, gehZu)} />
 
       {/* Einrichtung und Untergrenzen: nur, wo es etwas zu zeigen gibt. */}
       {(() => {
@@ -262,7 +263,7 @@ export function Prioritaeten({ sitz, akt, gehZu, oeffneTag }) {
           <div className="abschnitt">
             <Abschnittskopf titel="Dienstbuch" sub="Die letzten Einträge."
               rechts={<Btn size="sm" onClick={() => gehZu("buch")}>Dienstbuch öffnen</Btn>} />
-            <Card>
+            <CrystalKarte als="div" asymmetrisch className="c15f-dienstbuch">
               {letzte.map((e) => (
                 <div key={e.id} className="listenzeile" style={{ alignItems: "flex-start" }}>
                   <Pill size="sm" tone={(arten[e.art] || [])[1]}>{(arten[e.art] || [e.art])[0]}</Pill>
@@ -270,7 +271,7 @@ export function Prioritaeten({ sitz, akt, gehZu, oeffneTag }) {
                     overflowWrap: "anywhere" }}>{e.text}</div>
                   <span style={{ fontSize: 12, color: C.dim, whiteSpace: "nowrap", ...NUM }}>{fKurz(e.datum)}</span>
                 </div>))}
-            </Card>
+            </CrystalKarte>
           </div>);
       })()}
     </div>);

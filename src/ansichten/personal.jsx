@@ -45,6 +45,7 @@ export function Personal({ sitz, ym, akt, oeffnePerson, standortId = ALLE_STANDO
   useEffect(() => { const t = setTimeout(() => setSuch(q), 200); return () => clearTimeout(t); }, [q]);
   const jahr = Number(ym.slice(0, 4)), d0 = heute();
   const zeigt = darf(sitz, "account.view.all");
+  const darfStaffEdit = darf(sitz, "staff.edit");
   const [f, setF, leeren] = useEntwurf(() => neuePersonFormular(m));
 
   /* Die Einheiten des gewählten Standorts. Sie tragen zweierlei: die
@@ -68,8 +69,8 @@ export function Personal({ sitz, ym, akt, oeffnePerson, standortId = ALLE_STANDO
   const einheitMap = useMemo(() => new Map((m.einheiten || []).map((x) => [x.id, x])), [m.einheiten]);
   const qualiMap = useMemo(() => new Map((m.qualifikationen || []).map((x) => [x.id, x])), [m.qualifikationen]);
   const meineVergebbaren = useMemo(
-    () => (darf(sitz, "staff.edit") ? vergebbareRollen(krankRolle(sitz) === "kunde" ? "leitung" : krankRolle(sitz)) : []),
-    [sitz]
+    () => (darfStaffEdit ? vergebbareRollen(krankRolle(sitz) === "kunde" ? "leitung" : krankRolle(sitz)) : []),
+    [darfStaffEdit, sitz]
   );
 
   /* Bestandskennzahlen einmalig memoisieren (statt mehrfachem Filter auf 500–5000 MA je Render). */
@@ -99,6 +100,7 @@ export function Personal({ sitz, ym, akt, oeffnePerson, standortId = ALLE_STANDO
     const mitKonto = zeigt ? bestand.filter((p) => kontoSichtbar(sitz, p)) : [];
     const soll = mitKonto.reduce((s, p) => s + (sollStunden(m, p, ym) || 0), 0);
     const plus = mitKonto.map((p) => stundenkonto(m, p, ym)).filter((k) => typeof k === "number" && k > 0);
+    const plusSumme = plus.reduce((s, k) => s + k, 0);
     const abw = bestand.map((p) => abwesenheitAm(m, p.id, d0)).filter(Boolean);
     const arten = {};
     for (const a of abw) { const l = abwArt(a.art).label; arten[l] = (arten[l] || 0) + 1; }
@@ -142,7 +144,7 @@ export function Personal({ sitz, ym, akt, oeffnePerson, standortId = ALLE_STANDO
           sub: kennzahlen.ab ? `${kennzahlen.ab} abgelaufen` : "in den nächsten Wochen" },
         { label: "Abwesend heute", wert: kennzahlen.abw,
           sub: Object.entries(kennzahlen.arten).map(([l, n]) => `${n} ${l}`).join(" · ") || "alle verfügbar" },
-        kennzahlen.mitKonto > 0 && { label: "Mehrarbeit", wert: `+${n1Ist(kennzahlen.plus.reduce((s, k) => s + k, 0))}`, einheit: "h",
+        kennzahlen.mitKonto > 0 && { label: "Mehrarbeit", wert: `+${n1Ist(kennzahlen.plusSumme)}`, einheit: "h",
           sub: `auf ${kennzahlen.plus.length} Personen` },
       ]} />
       {kennzahlen.mitKonto > 0 && <KontobeginnHinweis sitz={sitz} akt={akt} ym={ym} />}
@@ -284,7 +286,7 @@ export function Personal({ sitz, ym, akt, oeffnePerson, standortId = ALLE_STANDO
         <ListenFensterLeiste fenster={fenster} gesamt={gefiltert.length} einheit="Personen" />
       </Card>)}
 
-      {darf(sitz, "staff.edit") && (
+      {darfStaffEdit && (
         <Fussleiste>
           <span style={{ fontSize: 13.5, color: C.dim, flex: 1, minWidth: 130 }}>
             {zeilen.length} von {gelistetePersonen.length} angezeigt</span>

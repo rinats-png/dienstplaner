@@ -16,6 +16,20 @@ export function Urlaubsrunde({ sitz, akt }) {
   /* Die laufende Runde bestimmt das Jahr — nach dem Jahreswechsel ist es nicht mehr „nächstes Jahr“. */
   const jahr = r ? r.jahr : new Date().getFullYear() + 1;
   const konflikte = useMemo(() => urlaubskonflikte(m), [m]);
+  const { personMap, einheitMap, strittigIds, meine, sortiert } = useMemo(() => {
+    const pMap = new Map((m.personen || []).map((p) => [p.id, p]));
+    const eMap = new Map((m.einheiten || []).map((e) => [e.id, e]));
+    const sIds = new Set();
+    for (const k of konflikte) for (const y of k.wuensche || []) sIds.add(y.id);
+    if (!r) return { personMap: pMap, einheitMap: eMap, strittigIds: sIds, meine: [], sortiert: [] };
+    const own = r.wuensche.filter((x) => x.personId === sitz.person.id);
+    const ranked = r.wuensche.map((x) => ({ x, rang: urlaubsRang(m, x) }));
+    ranked.sort((a, b) => {
+      for (let i = 0; i < a.rang.length; i++) if (a.rang[i] !== b.rang[i]) return a.rang[i] < b.rang[i] ? -1 : 1;
+      return 0;
+    });
+    return { personMap: pMap, einheitMap: eMap, strittigIds: sIds, meine: own, sortiert: ranked.map((item) => item.x) };
+  }, [m, r, konflikte, sitz.person.id]);
   const darfLeiten = darf(sitz, "req.approve.all") || darf(sitz, "org.edit");
   const [w, setW] = useState({ von: `${jahr}-07-01`, bis: `${jahr}-07-14`, prio: 1 });
   const [fehler, setFehler] = useState(null);
@@ -33,13 +47,6 @@ export function Urlaubsrunde({ sitz, akt }) {
       {darfLeiten && <div style={{ padding: "0 24px 28px", textAlign: "center" }}>
         <Btn kind="primary" onClick={() => akt.eroeffneRunde(jahr)}>Runde für {jahr} eröffnen</Btn></div>}
     </Card>);
-
-  const meine = r.wuensche.filter((x) => x.personId === sitz.person.id);
-  const sortiert = [...r.wuensche].sort((a, b) => {
-    const ra = urlaubsRang(m, a), rb = urlaubsRang(m, b);
-    for (let i = 0; i < ra.length; i++) if (ra[i] !== rb[i]) return ra[i] < rb[i] ? -1 : 1;
-    return 0;
-  });
 
   return (
     <div>
@@ -83,13 +90,13 @@ export function Urlaubsrunde({ sitz, akt }) {
           <CardHead right={<Pill tone="warn">{konflikte.length} Tage</Pill>}>Überschneidungen</CardHead>
           <div style={{ maxHeight: 240, overflowY: "auto" }}>
             {konflikte.slice(0, 30).map((k, i) => {
-              const e = m.einheiten.find((x) => x.id === k.einheitId);
+              const e = einheitMap.get(k.einheitId);
               return (<div key={i} style={{ display: "flex", gap: 14, flexWrap: "wrap", padding: "10px 22px", borderBottom: `1px solid ${C.lineSoft}` }}>
                 <span style={{ fontSize: 13, color: C.dim, minWidth: 90, ...NUM }}>{fDatum(k.datum)}</span>
                 <span style={{ fontSize: 13, color: e ? lesbar(e.farbe) : C.dim, minWidth: 130 }}>{e ? e.name : k.einheitId}</span>
                 <span style={{ fontSize: 13, color: C.danger, ...NUM }}>{k.anzahl} Wünsche bei {k.grenze} Plätzen</span>
                 <span style={{ fontSize: 12.5, color: C.dimmer, flex: 1 }}>
-                  {[...new Set(k.wuensche.map((x) => x.personId))].map((id) => (m.personen.find((p) => p.id === id) || {}).nachname).join(", ")}</span>
+                  {[...new Set(k.wuensche.map((x) => x.personId))].map((id) => (personMap.get(id) || {}).nachname).join(", ")}</span>
               </div>); })}
           </div>
         </Card>)}
@@ -102,9 +109,9 @@ export function Urlaubsrunde({ sitz, akt }) {
           </div>
           <div style={{ maxHeight: 420, overflowY: "auto", marginTop: 12 }}>
             {sortiert.map((x) => {
-              const p = m.personen.find((y) => y.id === x.personId);
-              const e = p ? m.einheiten.find((y) => y.id === einheitAm(p, x.von)) : null;
-              const strittig = konflikte.some((k) => k.wuensche.some((y) => y.id === x.id));
+              const p = personMap.get(x.personId);
+              const e = p ? einheitMap.get(einheitAm(p, x.von)) : null;
+              const strittig = strittigIds.has(x.id);
               const zurueck = ((r.vorjahrZurueck) || []).includes(x.personId);
               return (
                 <div key={x.id} className="row" style={{ display: "flex", alignItems: "center", gap: 12,

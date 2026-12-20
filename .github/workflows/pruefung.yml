@@ -582,6 +582,8 @@ jobs:
         run: npm run pruefung:w71-gesamt
       - name: PERFORMANCE 2027 Phase 1-3 Prüfungen
         run: npm run pruefung:p2027-gesamt
+      - name: Crystal 1.5 R8 Runde-1 Prüfungen
+        run: npm run pruefung:crystal15-r8-runde1
   pruefen-c-container:
     needs:
       - gruppe-a-fastfail

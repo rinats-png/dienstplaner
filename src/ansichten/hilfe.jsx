@@ -29,14 +29,13 @@ export function Hilfe({ sitz, gehZu }) {
   const Weg = ({ titel, text, knopf, aufKlick, href, symbol }) => (
     <div className="wegzeile">
       {symbol && <span className="wegsymbol" aria-hidden="true"><Icon n={symbol} size={20} /></span>}
-      <div style={{ flex: 1, minWidth: 220 }}>
+      <div style={{ flex: "1 1 200px", minWidth: 0 }}>
         <div style={{ fontSize: 14.5, fontWeight: 600, marginBottom: 4 }}>{titel}</div>
         <div style={{ fontSize: 13, color: C.dim, lineHeight: 1.55 }}>{text}</div>
       </div>
       {href
-        ? <a href={href} style={{ textDecoration: "none" }}>
-            <Btn size="sm" kind="primary">{knopf}</Btn></a>
-        : <Btn size="sm" onClick={aufKlick}>{knopf}</Btn>}
+        ? <a href={href} className="btn btn-primary btn-sm" style={{ textDecoration: "none", display: "inline-flex", alignItems: "center" }}>{knopf}</a>
+        : <Btn type="button" size="sm" onClick={aufKlick}>{knopf}</Btn>}
     </div>);
 
   return (
@@ -83,9 +82,9 @@ export function Hilfe({ sitz, gehZu }) {
 
               <div style={{ marginTop: 6, padding: "14px var(--pad-x) 2px", borderTop: `1px solid ${C.lineSoft}`,
                 fontSize: 13, color: C.dim, lineHeight: 1.6 }}>
-                E-Mail: <a href={`mailto:${HILFE_MAIL}`} style={{ color: C.accent }}>{HILFE_MAIL}</a>
+                E-Mail: <a href={`mailto:${HILFE_MAIL}`} style={{ color: C.accent, overflowWrap: "anywhere" }}>{HILFE_MAIL}</a>
                 {HILFE_TELEFON && <> · Telefon: <a href={`tel:${HILFE_TELEFON.replace(/[^+0-9]/g, "")}`}
-                  style={{ color: C.accent }}>{HILFE_TELEFON}</a></>}
+                  style={{ color: C.accent, overflowWrap: "anywhere" }}>{HILFE_TELEFON}</a></>}
               </div>
             </div>
           </Card>

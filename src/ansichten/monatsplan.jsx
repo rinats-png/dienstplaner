@@ -24,7 +24,7 @@ import { Personenzeilen, personenSichtbar, stundenSichtbar } from "./monatsplan-
 import { useListenFenster, ListenFensterLeiste } from "../lib/listenfenster.js";
 import { PLANER_AN } from "../../server/lib/engine/planer.mjs";
 import { Standortwahl, Standortleiste } from "../ui/leisten.jsx"; import { PlanGlas, SchichtChip } from "../crystal15/PlanGlas.jsx";
-import { aktiveImZeitraum, besetzung, teamAuslastung, ALLE_STANDORTE, einheitenAmStandort, sollAnzeige, besetztText, BEDARF_OFFEN_TEXT } from "../lib/fachlogik.js";
+import { aktiveImZeitraum, besetzung, teamAuslastung, freigabeStand, ALLE_STANDORTE, einheitenAmStandort, sollAnzeige, besetztText, BEDARF_OFFEN_TEXT } from "../lib/fachlogik.js";
 import { darf } from "../lib/berechtigung.js";
 import { anzahlWort } from "../lib/rollen.js";
 import { zelleBedienbar } from "../ui/raster.js";
@@ -146,9 +146,10 @@ export function Monatsplan({ sitz, ym, setYm, oeffneTag, akt, schmal,
       || da.kurz.toLowerCase().includes(suchbegriff))), [dienstarten, filterDienst, suchbegriff]);
   const stName = standortId === ALLE_STANDORTE ? null
     : ((m.standorte || []).find((s) => s.id === standortId) || {}).name;
+  const freigabe = freigabeStand(m, ym);
 
   return (
-    <div>
+    <div className="mp-kompakt">
       <H1 sub={`${stName || m.name} · ${anzahlWort(einheiten.length, m.einheitLabel)}`}
         right={<div style={{ display: "flex", gap: 9, alignItems: "center", flexWrap: "wrap" }} className="noprint">
           <Standortwahl m={m} wert={standortId} setWert={setStandortId} breit={180} />
@@ -162,10 +163,20 @@ export function Monatsplan({ sitz, ym, setYm, oeffneTag, akt, schmal,
           {darf(sitz, "plan.edit.all") && <Btn onClick={akt.oeffneAssistent}>Planungsassistent</Btn>}
           <Zeitwahl onZurueck={() => shift(-1)} onHeute={() => setYm(d0.slice(0, 7))} onWeiter={() => shift(1)} />{!entwurfAktiv(m) && <FreigabeKnopf sitz={sitz} ym={ym} akt={akt} />}</div>}>{MON[mo - 1]} {y}</H1>
       <RegelsperreHinweis m={m} oeffneTag={oeffneTag} />
-      <Monatskennzahlen sitz={sitz} ym={ym} tage={tage} bes={bes} ta={ta} />
-      <Freigabeleiste sitz={sitz} ym={ym} akt={akt} ohneKnopf />{entwurf}
-      {standortId === ALLE_STANDORTE && (
-        <Standortleiste m={m} wert={standortId} setWert={setStandortId} />)}
+      <details className="mp-details" open={entwurfAktiv(m)}>
+        <summary className="mp-details-kopf noprint">
+          <span className="mp-details-titel">Kennzahlen, Freigabe &amp; Standorte</span>
+          <span className="mp-details-meta">
+            {freigabe ? `Freigegeben · Stand ${freigabe.stand}` : "Entwurf"}{stName ? ` · ${stName}` : ""}
+          </span>
+        </summary>
+        <div className="mp-details-inhalt">
+          <Monatskennzahlen sitz={sitz} ym={ym} tage={tage} bes={bes} ta={ta} />
+          <Freigabeleiste sitz={sitz} ym={ym} akt={akt} ohneKnopf />{entwurf}
+          {standortId === ALLE_STANDORTE && (
+            <Standortleiste m={m} wert={standortId} setWert={setStandortId} />)}
+        </div>
+      </details>
       {/* Referenz 08: das Planraster steht direkt unter Kennzahlen und Freigabestand, über der Falz; Tagesfazit und die
           Planer-Flächen (W4) folgen darunter. Auf dem Telefon tritt die Liste an die Stelle des Rasters — eine eigene Form,
           am Rechner wählbar über „Woche“. Team-Auslastung steht als Kachel oben (monatskopf.jsx). */}

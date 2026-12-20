@@ -6,6 +6,11 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { e2eAusgabePfade, e2eAxeDir } from "../e2e/umgebung.mjs";
 import {
+  parseWorkflowShards,
+  bewerteBalance,
+  pruefeShardBalance,
+} from "../werkzeug/ci/shard-balance-pruefen.mjs";
+import {
   inventarisiereSpecs,
   planeShards,
   waehleShard,
@@ -338,6 +343,100 @@ describe("CI-2: Playwright-Sharding-Parität & Vollständigkeitsprüfer", () => 
       expect(src).not.toContain('"centric-bedienbarkeit-zustand.json"');
       expect(src).toContain("process.env.E2E_LAUF_ID");
       expect(src).toContain("process.ppid");
+    });
+  });
+
+  describe("W73 Shard-Balance-Prüfer (werkzeug/ci/shard-balance-pruefen.mjs)", () => {
+    const BALANCE_CLI = path.join(WURZEL, "werkzeug", "ci", "shard-balance-pruefen.mjs");
+
+    it("parst reale CI-v2-Workflow-Struktur (8 Vitest- & 8 Playwright-Shards)", () => {
+      const yml = readFileSync(path.join(WURZEL, ".github", "workflows", "pruefung.yml"), "utf8");
+      const parsed = parseWorkflowShards(yml);
+      expect(parsed.vitestJobs.map((j) => j.name)).toEqual([
+        "vitest-1", "vitest-2", "vitest-3", "vitest-4",
+        "vitest-5", "vitest-6", "vitest-7", "vitest-8",
+      ]);
+      expect(parsed.playwrightShardCount).toBe(8);
+    });
+
+    it("meldet OK bei <= 20 % Ungleichgewicht und warnt bei > 20 %", () => {
+      const ausgeglichen = bewerteBalance([
+        { id: "vitest-1", wert: 460 },
+        { id: "vitest-2", wert: 470 },
+        { id: "vitest-3", wert: 455 },
+      ], 20, "vitest-median-s");
+      expect(ausgeglichen.warnung).toBe(false);
+      expect(ausgeglichen.imbalancePct).toBeLessThanOrEqual(20);
+
+      const schief = bewerteBalance([
+        { id: "vitest-1", wert: 200 },
+        { id: "vitest-2", wert: 200 },
+        { id: "vitest-3", wert: 500 },
+      ], 20, "vitest-median-s");
+      expect(schief.warnung).toBe(true);
+      expect(schief.imbalancePct).toBeGreaterThan(20);
+    });
+
+    it("erkennt > 20 % Shard-Ungleichgewicht aus Run-Dumps und liefert Exit != 0 bei --strict", async () => {
+      const tmp = mkdtempSync(path.join(tmpdir(), "ci-balance-test-"));
+      try {
+        const ymlPfad = path.join(tmp, "pruefung.yml");
+        writeFileSync(ymlPfad, [
+          "jobs:",
+          "  vitest-1:",
+          "    runs-on: ubuntu-latest",
+          "    steps:",
+          "      - name: Schritt A",
+          "        run: echo a",
+          "  vitest-2:",
+          "    runs-on: ubuntu-latest",
+          "    steps:",
+          "      - name: Schritt B",
+          "        run: echo b",
+          "",
+        ].join("\n"));
+        const runPfad = path.join(tmp, "gh-run-1-jobs.json");
+        writeFileSync(runPfad, JSON.stringify({
+          jobs: [
+            {
+              name: "pruefen-a",
+              steps: [
+                { name: "Schritt A", conclusion: "success", started_at: "2026-12-19T10:00:00Z", completed_at: "2026-12-19T10:01:40Z" },
+                { name: "Schritt B", conclusion: "success", started_at: "2026-12-19T10:02:00Z", completed_at: "2026-12-19T10:05:20Z" },
+              ],
+            },
+          ],
+        }));
+
+        const res = await pruefeShardBalance({
+          wurzel: WURZEL,
+          workflowPfad: ymlPfad,
+          runDateien: [runPfad],
+          schwellwertProzent: 20,
+        });
+        expect(res.ok).toBe(false);
+        expect(res.warnungen.some((w) => w.code === "VITEST_MEDIAN_UNGLEICHGEWICHT")).toBe(true);
+
+        expect(() =>
+          execFileSync(process.execPath, [BALANCE_CLI, "--workflow", ymlPfad, "--runs", runPfad, "--strict"], {
+            cwd: WURZEL,
+            stdio: "pipe",
+          })
+        ).toThrow();
+      } finally {
+        rmSync(tmp, { recursive: true, force: true });
+      }
+    });
+
+    it("Dry-Run-CLI läuft ohne lokale Dumps und ohne lokale Pfade im Quellcode", () => {
+      const out = execFileSync(process.execPath, [BALANCE_CLI, "--json"], {
+        cwd: WURZEL,
+        encoding: "utf8",
+      });
+      const json = JSON.parse(out);
+      expect(json.vitest.median.shardCount).toBe(8);
+      expect(json.playwright.shardCount).toBe(8);
+      expect(json.playwright.warnung).toBe(false);
     });
   });
 });

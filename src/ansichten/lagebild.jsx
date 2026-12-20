@@ -21,6 +21,7 @@ import { LeitstandHinweise } from "../komponenten/leitstand-hinweise.jsx";
 import { AltplanVorschau } from "../komponenten/altplan-vorschau.jsx";
 import { SchichtRing } from "../komponenten/uebersichten-2.jsx";
 import { StartBereich, bereichsAuswahl, bereichAusWahl, KeinBereich } from "../komponenten/startkacheln.jsx";
+import "../crystal15/crystal-formen.css";
 import { besetzungsVerlaufEinheit, pruefenEinheit, einheitVon } from "../../server/lib/engine/bereich.mjs";
 import { kontoGrenzen } from "../../server/lib/kontogrenzen.mjs";
 
@@ -130,7 +131,7 @@ export function Lagebild({ sitz, oeffneTag, akt }) {
           const e = m.einheiten.find((x) => einheitDienst(m, x.id, d0) === (d.posten ? d.quelle : d.id));
           const luecke = b.diff < 0 || b.qualFehlt;
           return (
-            <div key={d.id} className={`karte schichtkarte${luecke ? " luecke" : ""}`}
+            <div key={d.id} className={`karte c15f-karte c15f-asym schichtkarte${luecke ? " luecke" : ""}`}
               {...klickbar(() => (luecke) && darfBesetzen
                 ? akt.oeffneSchnellbesetzung(d0, d.id) : oeffneTag(d0))}>
               <div className="kopf">
@@ -182,7 +183,7 @@ export function Lagebild({ sitz, oeffneTag, akt }) {
               </div>
             </Seitenkarte>)}
 
-          <Card>
+          <Card className="c15f-karte">
             <CardHead>Schichtfolge der kommenden zwei Wochen</CardHead>
             <Scrollbereich label="Schichtfolge der kommenden zwei Wochen" style={{ padding: 22 }}>
               <table style={{ borderCollapse: "collapse" }}>
@@ -212,7 +213,7 @@ export function Lagebild({ sitz, oeffneTag, akt }) {
               {kommend.length === 0 && <div style={{ padding: "4px 0 8px", fontSize: 13.5, color: C.ok }}>
                 Keine Befunde. Besetzung, Qualifikationen, Ruhezeiten und Urlaubsgrenzen sind eingehalten.</div>}
               {kommend.slice(0, 40).map((b, i) => (
-                <div key={b.id + i} className="achtungszeile"
+                <div key={b.id + i} className="achtungszeile c15f-einlass c15f-achtung-zeile"
                   {...klickbar(() => (b.art === "besetzung" || b.art === "qualifikation") && b.ref && darfEinheit(sitz, sitz.person.bereich)
                     ? akt.oeffneSchnellbesetzung(b.datum, String(b.ref).split("|")[0]) : oeffneTag(b.datum))}>
                   {/* WP-40 (WCAG 2.5.3): kein eigener Name; die Zeile heißt, was sichtbar in ihr steht (Titel, Datum). */}

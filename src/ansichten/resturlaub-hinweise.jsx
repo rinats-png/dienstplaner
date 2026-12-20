@@ -7,6 +7,7 @@ import { NUM } from "../ui/thema.js";
 import { fDatum } from "../lib/datum.js";
 import { resturlaubModus, RESTURLAUB_AUS_HINWEIS } from "../lib/zustellung.js";
 import { einstellungVon } from "../../server/lib/urlaubsfristen.mjs";
+import "../crystal15/crystal-formen.css";
 
 /** Bei Resturlaub und Fristen sieht die Planung die Urlaubskonten nicht; fällige Hinweise entstehen dann nur bei der Leitung. */
 export const NUR_BEI_LEITUNG = "Der Betrieb führt Resturlaub und Fristen: Fällige Hinweise für andere Beschäftigte entstehen nur, wenn sich die Leitung anmeldet. Die Planung sieht deren Urlaubskonten nicht.";
@@ -15,10 +16,13 @@ export const NUR_BEI_LEITUNG = "Der Betrieb führt Resturlaub und Fristen: Fäll
 export function ResturlaubBand({ anzahl, onVerschicken }) {
   if (!anzahl) return null;
   return (
-    <Card style={{ padding: 16, marginBottom: 20, background: C.accentLight, display: "flex", gap: 14, alignItems: "center", flexWrap: "wrap" }}>
-      <div style={{ flex: 1, minWidth: 240, fontSize: 13.5, lineHeight: 1.5 }}>
-        <strong>{anzahl} {anzahl === 1 ? "Hinweis" : "Hinweise"} zum Resturlaub fällig.</strong>{" "}
-        Beschäftigte mit offenem Urlaub müssen rechtzeitig auf einen möglichen Verfall hingewiesen werden. CENTRIC lässt keinen Urlaub automatisch verfallen.
+    <Card className="c15f-hinweis-kompakt" style={{ padding: 12, marginBottom: 16, background: C.accentLight, display: "flex", gap: 12, alignItems: "center", flexWrap: "wrap" }}>
+      <div style={{ flex: 1, minWidth: 220, fontSize: 13.5, lineHeight: 1.45 }}>
+        <strong>{anzahl} {anzahl === 1 ? "Hinweis" : "Hinweise"} zum Resturlaub fällig.</strong>
+        <details className="c15f-hinweis-details">
+          <summary>Details</summary>
+          <p className="c15f-hinweis-text">Beschäftigte mit offenem Urlaub müssen rechtzeitig auf einen möglichen Verfall hingewiesen werden. CENTRIC lässt keinen Urlaub automatisch verfallen.</p>
+        </details>
       </div>
       <Btn kind="primary" size="sm" onClick={onVerschicken}>Jetzt verschicken</Btn>
     </Card>);

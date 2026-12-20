@@ -43,7 +43,7 @@ function LohnFrist({ wert, zurueck, akt }) {
       padding: "12px 14px", borderRadius: "var(--r)" }}>
       <div style={{ display: "flex", alignItems: "center", gap: 10, flexWrap: "wrap" }}>
         <b style={{ fontSize: 14 }}>Lohnunterlagen</b>
-        <span style={{ fontSize: 13, color: C.dim, flex: 1, ...NUM }}>
+        <span style={{ fontSize: 13, color: C.dim, flex: "1 1 180px", minWidth: 0, ...NUM }}>
           Frist des Betriebs: {wert ? `${wert} Monate` : "nicht festgelegt"}</span>
         <Pill size="sm" tone="warn">{LOHNUNTERLAGEN_RECHTSSTATUS}</Pill>
         <Btn size="sm" kind="quiet" aria-expanded={offen} onClick={() => setOffen(!offen)}>
@@ -81,7 +81,7 @@ export function Datenschutz({ sitz, akt }) {
       borderBottom: `1px solid ${C.lineSoft}` }}>
       <span style={{ fontSize: 15, fontWeight: 640, minWidth: 44, textAlign: "right",
         color: zahl ? C.text : C.dim, ...NUM }}>{zahl}</span>
-      <span style={{ fontSize: 13.5, flex: 1 }}>{was}</span>
+      <span style={{ fontSize: 13.5, flex: "1 1 160px", minWidth: 0, overflowWrap: "anywhere" }}>{was}</span>
       <span style={{ fontSize: 12, color: C.dimmer, ...NUM }}>vor {fDatum(ab)}</span>
     </div>);
 
@@ -113,7 +113,7 @@ export function Datenschutz({ sitz, akt }) {
           <LoeschlaufNachweise sitz={sitz} stand={m} />
           <div>
             {v.gesamt === 0
-              ? <div style={{ fontSize: 13, color: C.dim }}>
+              ? <div role="status" style={{ fontSize: 13, color: C.dim }}>
                   Nichts über der Frist. Alle Aufbewahrungsfristen sind eingehalten.</div>
               : (<div>
                 {v.personen.length > 0 && <Posten zahl={v.personen.length} ab={v.stichtage.stamm}
@@ -128,14 +128,14 @@ export function Datenschutz({ sitz, akt }) {
                 <div style={{ display: "flex", gap: 10, flexWrap: "wrap", marginTop: 14 }}>
                   <Btn kind="danger" disabled={kategorien && wahl.length === 0}
                     onClick={() => akt.loeschlauf(kategorien ? wahl : undefined)}>Löschlauf ausführen</Btn>
-                  <Btn kind="quiet" disabled={sichert} onClick={async () => {
+                  <Btn kind="quiet" disabled={sichert} aria-busy={sichert ? "true" : undefined} onClick={async () => {
                     if (sichertRef.current) return;
                     sichertRef.current = true;
                     setSichert(true);
                     try { await akt.sicherungAnlegen(); }
                     catch { /* Fehler meldet akt.sicherungAnlegen über Toast/Banner */ }
                     finally { sichertRef.current = false; setSichert(false); }
-                  }}>Vorher sichern</Btn>
+                  }}>{sichert ? "Wird gesichert …" : "Vorher sichern"}</Btn>
                 </div>
               </div>)}
           </div>
@@ -146,7 +146,7 @@ export function Datenschutz({ sitz, akt }) {
               {v.personen.map((p) => (
                 <div key={p.id} className="karte-still" style={{ display: "flex", alignItems: "center", gap: 12, flexWrap: "wrap",
                   padding: "10px 13px", marginBottom: 7, borderRadius: "var(--r)" }}>
-                  <span style={{ fontSize: 13.5, flex: 1 }}>{p.nachname}, {p.vorname}</span>
+                  <span style={{ fontSize: 13.5, flex: "1 1 160px", minWidth: 0, overflowWrap: "anywhere" }}>{p.nachname}, {p.vorname}</span>
                   <span style={{ fontSize: 12, color: C.dim, ...NUM }}>ausgetreten {fDatum(p.austritt)}</span>
                   <Btn size="sm" kind="danger" onClick={() => akt.anonymisiere(p.id)}>Anonymisieren</Btn>
                 </div>))}
@@ -159,11 +159,11 @@ export function Datenschutz({ sitz, akt }) {
           <span>Datenauskunft nach Artikel 15<small>vollständige Aufstellung als Datei</small></span></span></CardHead>
         <div style={{ padding: "var(--pad-y) var(--pad-x) calc(var(--pad-y) + 8px)", display: "grid", gap: 12 }}>
           <Field label="Person">
-            <Sel value={pid} onChange={(e) => setPid(e.target.value)} aria-label="Person für die Datenauskunft">
+            <Sel value={pid} onChange={(e) => setPid(e.target.value)} aria-label="Person für die Datenauskunft" style={{ width: "100%", maxWidth: "100%" }}>
               <option value="">— Person wählen —</option>
               {m.personen.map((p) => <option key={p.id} value={p.id}>{p.nachname}, {p.vorname}</option>)}</Sel>
           </Field>
-          <Btn kind="primary" disabled={!pid} onClick={() => akt.datenauskunft(pid)}><Icon n="export" size={16} />Auskunft erzeugen</Btn>
+          <Btn type="button" kind="primary" disabled={!pid} onClick={() => akt.datenauskunft(pid)}><Icon n="export" size={16} />Auskunft erzeugen</Btn>
           <div style={{ fontSize: 12.5, color: C.dim, lineHeight: 1.5 }}>
             Vollständige Aufstellung aller zu einer Person gespeicherten Daten, als Datei zur Aushändigung.</div>
         </div>

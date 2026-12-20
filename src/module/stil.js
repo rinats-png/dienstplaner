@@ -31,10 +31,13 @@ ${B}{background:var(--v4-flaeche); color:var(--v4-text); border:1px solid var(--
   border-radius:var(--v4-r-kachel); box-shadow:var(--v4-schatten); padding:var(--v4-abstand-5); box-sizing:border-box;
   overflow-wrap:anywhere; max-width:100%; min-width:0;}
 ${B} section, ${B} article, ${B} fieldset{min-width:0; max-width:100%; box-sizing:border-box;}
+${B} fieldset{border:1px solid var(--v4-line); border-radius:var(--v4-r-klein); box-shadow:none;}
 ${B} table{max-width:100%;}
-/* Rahmen der Modulzeilen und Oberflächen: Linie und eingelassene Fläche statt Textfarbe */
-${RAHMEN}{border-color:var(--v4-line) !important; background:var(--v4-flaeche-still);}
-${RAHMEN} ${RAHMEN.slice(B.length + 1)}{background:var(--v4-flaeche);}
+${B} table{border-collapse:collapse;}
+${B} th, ${B} td{border-bottom:1px solid var(--v4-line); box-shadow:none;}
+/* Rahmen der Modulzeilen und Oberflächen: weiche Linie ohne verschachtelte Doppelkanten oder Schatten */
+${RAHMEN}{border-color:var(--v4-line) !important; background:var(--v4-flaeche-still); box-shadow:none;}
+${RAHMEN} ${RAHMEN.slice(B.length + 1)}{background:var(--v4-flaeche); border-color:var(--v4-line-soft) !important; box-shadow:none;}
 /* Knöpfe: Pille, sekundär (Steuerrand), Mindestziel */
 ${KNOPF}{display:inline-flex; align-items:center; justify-content:center; gap:var(--v4-abstand-2);
   min-height:var(--v4-ziel); padding:0 var(--v4-abstand-4); border-radius:var(--v4-r-pille);

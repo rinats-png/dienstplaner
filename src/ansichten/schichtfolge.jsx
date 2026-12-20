@@ -31,7 +31,7 @@ export function Schichtfolge({ sitz, akt }) {
   const abw = sim.wochenstunden - soll;
 
   return (
-    <div>
+    <div className="plan-kompakt sf-kompakt">
       <H1 sub={`Ein Zyklus über ${m.zyklus.tage.length} Tage, ${anzahlWort(m.einheiten.filter((e) => !e.pool).length, m.einheitLabel)} mit eigenem Startpunkt. Der Plan wird daraus für jeden Tag berechnet — nichts wird ausgerollt, es gibt keine Jahresgrenze.`}
         /* W3-Abgleich (Referenz 14): Zykluslänge als Umschalter im Kopf vor „Neu einrichten“. */
         right={editierbar && <div style={{ display: "flex", gap: 10, flexWrap: "wrap", alignItems: "center" }}>

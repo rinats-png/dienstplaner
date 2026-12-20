@@ -229,9 +229,11 @@ test.describe("P18-13: Entwurfsmodell Ende zu Ende (Testserver mit ENTWURFSMODEL
     await page.setViewportSize({ width: 390, height: 844 });
     await page.reload({ waitUntil: "load" });
     await page.waitForSelector(".m-tabs, .kopfleiste", { timeout: 30000 });
+    await page.locator('[aria-label="CENTRIC wird gestartet"]').waitFor({ state: "detached", timeout: 10000 }).catch(() => {});
     await meinPlanListe(page);
     await expect(page.getByText(STAND_2).first()).toBeVisible();
     await expect(fruehdienste(page)).toHaveCount(1);
+    await page.evaluate(() => new Promise((r) => { window.scrollTo(0, 0); requestAnimationFrame(() => requestAnimationFrame(r)); }));
     await axePruefen(page, testInfo, "entwurf-mein-plan-telefon");
   });
 

@@ -115,7 +115,9 @@
 .c15-zahl-warnung {
   padding: 8px 12px;
   border-radius: var(--c15-radius-klein, var(--v4-r-mittel));
-  border: 1px solid var(--v4-danger);
+  border: var(--c15-kantenbreite) solid var(--c15-licht);
+  border-left: 3px solid var(--v4-danger);
+  box-shadow: var(--c15-kante);
   background: var(--v4-danger-light);
   color: var(--v4-danger);
   font-size: 12.5px;
@@ -127,7 +129,9 @@
   padding: 10px 14px;
   margin: 12px var(--pad-x, 20px) 0;
   border-radius: var(--c15-radius-klein, var(--v4-r-mittel));
-  border: 1px solid var(--v4-ok);
+  border: var(--c15-kantenbreite) solid var(--c15-licht);
+  border-left: 3px solid var(--v4-ok);
+  box-shadow: var(--c15-kante);
   background: var(--v4-ok-light);
   color: var(--v4-ok);
   font-size: 13.5px;
@@ -138,7 +142,9 @@
   padding: 10px 14px;
   margin: 12px var(--pad-x, 20px) 0;
   border-radius: var(--c15-radius-klein, var(--v4-r-mittel));
-  border: 1px solid var(--v4-danger);
+  border: var(--c15-kantenbreite) solid var(--c15-licht);
+  border-left: 3px solid var(--v4-danger);
+  box-shadow: var(--c15-kante);
   background: var(--v4-danger-light);
   color: var(--v4-danger);
   font-size: 13.5px;
@@ -157,11 +163,11 @@
   gap: 10px;
   padding: 12px;
   margin-top: 8px;
-  border: 1px solid var(--v4-line-stark);
+  border: var(--c15-kantenbreite) solid var(--c15-licht);
   border-radius: var(--c15-radius-klein, var(--v4-r-mittel));
   background: var(--v4-flaeche-still);
+  box-shadow: var(--c15-kante);
   width: 100%;
-  box-sizing: border-box;
   min-width: 0;
 }
 

@@ -138,6 +138,7 @@ export async function tourZu(page) {
 
 /** Bis das Netz ruht (Laden, automatische Läufe nach der Anmeldung) und zwei Bilder gezeichnet sind. */
 async function ruhe(page) {
+  await page.locator('[aria-label="CENTRIC wird gestartet"]').waitFor({ state: "detached", timeout: 10000 }).catch(() => {});
   await page.waitForLoadState("networkidle", { timeout: 15000 }).catch(() => {});
   await page.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))));
   await page.waitForTimeout(300);
@@ -164,6 +165,7 @@ export async function geheZu(page, name) {
   /* Die Zweige unten prüfen einmalig, was da ist. Ohne gerenderte Schale (nach einem Neuladen unter Last) fiele die Wahl
      auf den Seitenleisten-Zweig ohne Menütaste — der Eintrag existiert dann, bleibt aber unsichtbar. */
   await page.waitForSelector(".m-tabs, .kopfleiste", { timeout: 30000 });
+  await page.locator('[aria-label="CENTRIC wird gestartet"]').waitFor({ state: "detached", timeout: 10000 }).catch(() => {});
   if (await page.locator(".m-tabs button:visible").count()) {
     /* Nach dem zugänglichen Namen, nicht nach dem Text: „Mein Plan“ steht als aria-label am Reiter (sichtbar „Plan“, d70f2496),
        am Reiter „Mehr“ kann die Zahl ungelesener Mitteilungen folgen („Mehr 2 ungelesen“). Verankert: genau dieser Name,

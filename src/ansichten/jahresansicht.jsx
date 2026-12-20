@@ -46,7 +46,7 @@ export function Jahresansicht({ sitz, ym, oeffnePerson }) {
   const sichtbareLeute = useMemo(() => leute.slice(0, fenster.zeigen), [leute, fenster.zeigen]);
 
   return (
-    <div>
+    <div className="plan-kompakt ja-kompakt">
       <H1 sub="Zwölf Monate auf einen Blick — für Urlaubsgespräche, Belastungsvergleiche und die Jahresplanung."
         right={<div style={{ display: "flex", gap: 10, alignItems: "center", flexWrap: "wrap" }}>
           <Seg value={eid} onChange={setEid}

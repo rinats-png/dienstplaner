@@ -112,7 +112,9 @@
 .c15-rab-fehler {
   padding: 10px 14px;
   border-radius: var(--c15-radius-klein, var(--v4-r-mittel));
-  border: 1px solid var(--v4-danger);
+  border: var(--c15-kantenbreite) solid var(--c15-licht);
+  border-left: 3px solid var(--v4-danger);
+  box-shadow: var(--c15-kante);
   color: var(--v4-danger);
   background: var(--v4-danger-light);
   font-size: 13.5px;
@@ -122,7 +124,9 @@
 .c15-rab-erfolg {
   padding: 10px 14px;
   border-radius: var(--c15-radius-klein, var(--v4-r-mittel));
-  border: 1px solid var(--v4-ok);
+  border: var(--c15-kantenbreite) solid var(--c15-licht);
+  border-left: 3px solid var(--v4-ok);
+  box-shadow: var(--c15-kante);
   color: var(--v4-ok);
   background: var(--v4-ok-light);
   font-size: 13.5px;

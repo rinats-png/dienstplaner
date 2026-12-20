@@ -171,7 +171,7 @@ export function markdown(quelle) {
             {!ohneKopf && (
               <thead>
                 <tr>{kopf.map((k, n) => (
-                  <th key={n} style={{ textAlign: "left", padding: "10px 14px", fontWeight: 620,
+                  <th scope="col" key={n} style={{ textAlign: "left", padding: "10px 14px", fontWeight: 620,
                     background: C.flaecheStill, borderBottom: `1px solid ${C.line}`,
                     whiteSpace: "nowrap" }}>{inline(k, `th${n}`)}</th>))}</tr>
               </thead>)}
@@ -237,7 +237,7 @@ export function Rechtstext({ id }) {
     <div style={{ maxWidth: 760 }}>
       {hatPlatzhalter(eintrag.text) && (
         <div role="note" style={{ padding: "12px 16px", borderRadius: "var(--r, 12px)", marginBottom: 24,
-          background: C.warnLight, border: `1px solid ${C.warn}44`, borderLeft: `3px solid ${C.warn}`,
+          background: C.warnLight, border: `1px solid ${C.lineSoft}`, borderLeft: `3px solid ${C.warn}`,
           fontSize: 13.5, lineHeight: 1.6, color: C.text }}>
           <strong style={{ fontWeight: 640 }}>Entwurf — öffentlich einsehbar, nicht rechtlich geprüft.</strong>{" "}
           Offene Betreiberangaben (Firma, Anschrift, Register, Verträge, Fristen u. a.)
@@ -287,7 +287,7 @@ export function Rechtliches({ start = "impressum", eingebettet = false, flaeche 
     </div>);
 
   return (
-    <div style={{ display: "grid", gridTemplateColumns: eingebettet ? "1fr" : "230px 1fr",
+    <div style={{ display: "grid", gridTemplateColumns: eingebettet ? "1fr" : "minmax(0, 230px) minmax(0, 1fr)",
       gap: eingebettet ? 18 : 30, alignItems: "start" }}
       className={eingebettet ? undefined : "rechtsraster"}>
       <nav aria-label="Rechtstexte" style={{ display: "flex",
@@ -297,7 +297,7 @@ export function Rechtliches({ start = "impressum", eingebettet = false, flaeche 
           <button key={t.id} type="button" onClick={() => setOffen(t.id)}
             aria-current={offen === t.id ? "page" : undefined}
             style={{ textAlign: "left", padding: eingebettet ? "7px 12px" : "10px 14px",
-              borderRadius: "var(--r, 12px)", border: `1px solid ${offen === t.id ? C.accent + "55" : "transparent"}`,
+              borderRadius: "var(--r, 12px)", border: `1px solid ${offen === t.id ? C.accent : "transparent"}`,
               background: offen === t.id ? C.accentLight : "transparent",
               color: offen === t.id ? C.accentDeep : C.dim, cursor: "pointer",
               fontSize: 13.5, fontWeight: offen === t.id ? 620 : 500, fontFamily: "inherit",
@@ -310,8 +310,8 @@ export function Rechtliches({ start = "impressum", eingebettet = false, flaeche 
         <ZurueckgehaltenHinweis />
       </nav>
       <div ref={inhalt}
-        style={{ minWidth: 0, ...(flaeche ? { padding: "28px 32px 34px", background: C.flaeche,
-          border: `1px solid ${C.line}`, borderRadius: "var(--r-gross, 18px)" } : {}) }}>
+        className={flaeche ? "karte" : undefined}
+        style={{ minWidth: 0, ...(flaeche ? { padding: "var(--pad-y, 24px) var(--pad-x, 24px)" } : {}) }}>
         <Rechtstext id={offen} />
       </div>
     </div>);
@@ -325,7 +325,22 @@ export function RechtFenster({ start, onClose }) {
   const rahmen = useRef(null);
 
   useEffect(() => {
-    const f = (e) => { if (e.key === "Escape") onClose(); };
+    const f = (e) => {
+      if (e.key === "Escape") { onClose(); return; }
+      if (e.key === "Tab" && rahmen.current) {
+        const fokus = [...rahmen.current.querySelectorAll('button:not([disabled]), a[href], input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])')];
+        if (!fokus.length) return;
+        const erstes = fokus[0];
+        const letztes = fokus[fokus.length - 1];
+        if (e.shiftKey && (document.activeElement === erstes || document.activeElement === rahmen.current)) {
+          e.preventDefault();
+          letztes.focus();
+        } else if (!e.shiftKey && document.activeElement === letztes) {
+          e.preventDefault();
+          erstes.focus();
+        }
+      }
+    };
     window.addEventListener("keydown", f);
     const vorher = document.activeElement;
     if (rahmen.current) rahmen.current.focus();
@@ -333,23 +348,19 @@ export function RechtFenster({ start, onClose }) {
   }, [onClose]);
 
   return (
-    <div role="dialog" aria-modal="true" aria-label="Rechtliche Angaben"
+    <div role="dialog" aria-modal="true" aria-labelledby="rechtfenster-titel"
       onMouseDown={(e) => { if (e.target === e.currentTarget) onClose(); }}
       style={{ position: "fixed", inset: 0, zIndex: 400, background: "var(--c-ueberlagerung, var(--v4-ueberlagerung))",
         display: "flex", alignItems: "flex-start", justifyContent: "center",
         padding: "4vh 16px", overflowY: "auto" }}>
-      <div ref={rahmen} tabIndex={-1}
+      <div ref={rahmen} tabIndex={-1} className="karte"
         style={{ background: C.flaeche, borderRadius: "var(--r-gross, 18px)", maxWidth: 880, width: "100%",
-          padding: "26px 30px 34px", boxShadow: "var(--schatten-blatt, var(--v4-schatten-blatt))",
-          border: `1px solid ${C.line}`,
+          padding: "24px var(--pad-x, 26px) 32px", boxShadow: "var(--schatten-blatt, var(--v4-schatten-blatt))",
           outline: "none" }}>
         <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center",
-          marginBottom: 20, gap: 16 }}>
-          <div style={{ fontSize: 18, fontWeight: 650 }}>Rechtliche Angaben</div>
-          <button type="button" onClick={onClose} aria-label="Schließen"
-            style={{ border: `1px solid ${C.line}`, background: "transparent", cursor: "pointer",
-              borderRadius: "var(--v4-r-klein)", padding: "6px 12px", fontSize: 13.5, color: C.dim,
-              fontFamily: "inherit" }}>Schließen</button>
+          marginBottom: 20, gap: 16, flexWrap: "wrap" }}>
+          <h2 id="rechtfenster-titel" style={{ fontSize: 18, fontWeight: 650, margin: 0 }}>Rechtliche Angaben</h2>
+          <button type="button" onClick={onClose} aria-label="Schließen" className="btn btn-plain btn-sm">Schließen</button>
         </div>
         <Rechtliches start={start} />
       </div>
@@ -362,16 +373,17 @@ export function RechtFenster({ start, onClose }) {
  */
 export function RechtLeiste({ onOeffnen, style }) {
   return (
-    <div style={{ display: "flex", gap: 4, flexWrap: "wrap", justifyContent: "center",
+    <nav aria-label="Rechtliche Hinweise" style={{ display: "flex", gap: 4, flexWrap: "wrap", justifyContent: "center",
       fontSize: 12.5, color: C.dimmer, ...style }}>
       {RECHTSTEXTE.map((t, i) => (
         <React.Fragment key={t.id}>
           {i > 0 && <span aria-hidden="true" style={{ opacity: .5 }}>·</span>}
           <button type="button" onClick={() => onOeffnen(t.id)}
             /* minHeight: WCAG 2.5.8 (24 px); beim Umbruch der Zeile (430 px) lagen die Ziele sonst zu dicht (axe, WP-33 Teil 3). */
-            style={{ background: "none", border: 0, padding: "2px 4px", minHeight: 24, cursor: "pointer",
+            style={{ background: "none", border: 0, padding: "2px 4px", minHeight: 24, minWidth: 24, cursor: "pointer",
+              display: "inline-flex", alignItems: "center",
               color: C.dim, fontSize: 12.5, fontFamily: "inherit", textDecoration: "underline",
               textUnderlineOffset: 3 }}>{t.titel}</button>
         </React.Fragment>))}
-    </div>);
+    </nav>);
 }

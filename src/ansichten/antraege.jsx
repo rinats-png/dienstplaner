@@ -1,5 +1,5 @@
 /* WP-39: aus src/App.jsx herausgeloest (Text unveraendert). */
-import { useState } from "react";
+import { useMemo, useState } from "react";
 import { darf } from "../lib/berechtigung.js";
 import { darfEntscheiden, abwArt } from "../lib/fachlogik.js";
 import { einheitAm } from "../../server/lib/fachpruefung.mjs";
@@ -24,19 +24,31 @@ export const einsatzanfrageStand = (a, wer) => (a.status === "offen" ? `wartet a
 /* ================================ ANTRÄGE ================================ */
 export function Antraege({ sitz, akt }) {
   const m = sitz.mandant;
-  const vorgabenBudget = neuesVorgabenBudget();   // ein Vorgaben-Budget je Renderdurchlauf, nicht je Antrag
   const [reiter, setReiter] = useState("einzeln");
   const [f, setF] = useState("offen");
-  const dienstarten = Array.isArray(m.dienstarten) ? m.dienstarten : [];
-  const personen = Array.isArray(m.personen) ? m.personen : [];
-  const einheiten = Array.isArray(m.einheiten) ? m.einheiten : [];
-  const anfragen = Array.isArray(m.anfragen) ? m.anfragen : [];
-  const map = Object.fromEntries(dienstarten.map((d) => [d.id, d]));
-  const alle = anfragen.filter((a) => {
-    const p = a && personen.find((x) => x.id === a.personId);
-    return p && (darf(sitz, "req.approve.all") || darfEntscheiden(sitz, einheitAm(p, heute())));
-  });
-  const gezeigt = alle.filter((a) => f === "alle" || a.status === f).sort((a, b) => ((a.erstellt || "") < (b.erstellt || "") ? 1 : -1));
+  const { dienstarten, map, personMap, einheitMap, alle, offenAnzahl } = useMemo(() => {
+    const da = Array.isArray(m.dienstarten) ? m.dienstarten : [];
+    const pe = Array.isArray(m.personen) ? m.personen : [];
+    const eh = Array.isArray(m.einheiten) ? m.einheiten : [];
+    const an = Array.isArray(m.anfragen) ? m.anfragen : [];
+    const dMap = Object.fromEntries(da.map((d) => [d.id, d]));
+    const pMap = new Map(pe.map((p) => [p.id, p]));
+    const eMap = new Map(eh.map((e) => [e.id, e]));
+    const d0 = heute();
+    const darfAlle = darf(sitz, "req.approve.all");
+    const gefiltert = an.filter((a) => {
+      const p = a && pMap.get(a.personId);
+      return p && (darfAlle || darfEntscheiden(sitz, einheitAm(p, d0)));
+    });
+    let offen = 0;
+    for (const a of gefiltert) if (a.status === "offen") offen += 1;
+    return { dienstarten: da, map: dMap, personMap: pMap, einheitMap: eMap, alle: gefiltert, offenAnzahl: offen };
+  }, [m, sitz]);
+  const gezeigt = useMemo(
+    () => alle.filter((a) => f === "alle" || a.status === f).sort((a, b) => ((a.erstellt || "") < (b.erstellt || "") ? 1 : -1)),
+    [alle, f],
+  );
+  const vorgabenBudget = useMemo(() => neuesVorgabenBudget(), [m, gezeigt]); // eslint-disable-line react-hooks/exhaustive-deps
 
   return (
     <div>
@@ -49,7 +61,7 @@ export function Antraege({ sitz, akt }) {
       {dienstarten.length > 0 && <Kapazitaetsvorschau sitz={sitz} />}
       <div style={{ display: "flex", justifyContent: "flex-end", marginBottom: 16 }}>
         <Seg value={f} onChange={setF} options={[
-          { id: "offen", label: `Offen · ${alle.filter((a) => a.status === "offen").length}` },
+          { id: "offen", label: `Offen · ${offenAnzahl}` },
           { id: "genehmigt", label: "Genehmigt" }, { id: "abgelehnt", label: "Abgelehnt" }, { id: "alle", label: "Alle" }]} />
       </div>
 
@@ -57,9 +69,9 @@ export function Antraege({ sitz, akt }) {
         {gezeigt.length === 0
           ? <Leer titel="Nichts zu entscheiden" text="In dieser Ansicht liegen derzeit keine Vorgänge." />
           : gezeigt.map((a, i) => {
-            const p = personen.find((x) => x.id === a.personId);
-            const partner = a.partnerId ? personen.find((x) => x.id === a.partnerId) : null;
-            const eh = einheiten.find((x) => x.id === einheitAm(p, heute()));
+            const p = personMap.get(a.personId);
+            const partner = a.partnerId ? personMap.get(a.partnerId) || null : null;
+            const eh = einheitMap.get(einheitAm(p, heute()));
             const t = a.typ === "tausch" ? personTag(m, p, a.von) : null;
             const einsatz = a.typ === "einsatz";
             /* Vor der Entscheidung: was der Tausch für beide bedeutet (nur ein offener Antrag, dem die Gegenseite zugestimmt hat). */

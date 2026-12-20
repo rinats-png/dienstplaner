@@ -36,9 +36,9 @@ const absatzBreit = (name, min) => `@container ${name} (min-width: ${min}px){
     border:var(--c15-kantenbreite, 1px) solid var(--c15-licht, var(--v4-line)); border-right:0; border-bottom:0;
     border-radius:var(--c15-radius, var(--v4-r-gross)) 0 0 0; background-color:var(--c15-kopf, var(--v4-flaeche));
     -webkit-mask:${MASKE}; mask:${MASKE};}
-  .c15-stufe > .c15-stufe-inhalt{display:flex; flex-direction:column; justify-content:center; min-height:76px; margin-right:90px; box-sizing:border-box;
+  .c15-stufe > .c15-stufe-inhalt{display:flex; flex-direction:column; justify-content:center; min-height:46px; margin-right:90px; box-sizing:border-box;
     background:none; border:0; border-radius:0;
-    padding:calc(var(--pad-y, 12px) + 4px) 16px calc(var(--pad-y, 12px) + 4px) calc(var(--pad-x, 16px) + 2px);}
+    padding:6px 14px 6px calc(var(--pad-x, 16px) + 2px);}
   .c15-stufe > svg{display:block; position:absolute; top:calc(var(--c15-kantenbreite, 1px) / -2); right:0; width:90px;
     height:100%; overflow:visible; pointer-events:none;}
   .c15-stufe + .karte, .c15-stufe + .karte-still, .c15-stufe + .c15-wochen > .karte:first-of-type, .c15-stufe + .st-k{border-top-left-radius:0;}
@@ -84,18 +84,23 @@ export const planGlasStil = () => `
 ${absatzBreit("c15plan", 970)}
 ${absatzBreit("c15kompakt", 420)}
 
-/* Plankarte als Glas (viel Text und Zahlen: starke Stufe). Basis ist die opake Karte; Glas nur mit backdrop-filter. */
+/* Plankarte als Glas (viel Text und Zahlen: ruhige, stark deckende Fläche ohne weiße Glanzschlieren über den Kalenderdaten). */
 @media screen and (forced-colors:none){
   @supports ((backdrop-filter:blur(1px)) or (-webkit-backdrop-filter:blur(1px))){
     html[data-v4-app] .sw-root:not(.feldmodus) .c15-plan > .karte, html[data-v4-app] .sw-root:not(.feldmodus) .c15-wochen > .karte{
-      background-color:transparent;
+      background-color:var(--v4-flaeche);
       border-color:var(--c15-licht);
-      background-image:radial-gradient(ellipse 128px 70px at 88% 0%, var(--c15-glanz), transparent), var(--c15-glas-stark);
+      background-image:var(--c15-glas-stark);
       box-shadow:var(--c15-kante), var(--c15-tiefe); -webkit-backdrop-filter:var(--c15-filter); backdrop-filter:var(--c15-filter);}
     html[data-v4-app] .sw-root:not(.feldmodus) .c15-wochen > .karte:nth-child(even){
-      background-color:transparent;
-      background-image:radial-gradient(ellipse 93px 56px at 0% 98%, var(--c15-glanz), transparent), var(--c15-glas-stark);}
-    html[data-v4-app] .sw-root:not(.feldmodus) .c15-plan > .karte:not(.c15-ohne-glas) .scrollbereich{background:transparent;}
+      background-color:var(--v4-flaeche);
+      background-image:var(--c15-glas-stark);}
+    html[data-v4-app] .sw-root:not(.feldmodus) .c15-plan > .karte:not(.c15-ohne-glas) .scrollbereich{background:var(--v4-flaeche);}
+    /* Hell-Modus: weiße, wasserähnliche Hintergrundlinien des WebGL-Shaders dürfen nicht durch Kalender- und Filterflächen scheinen. */
+    html[data-v4-app][data-thema="hell"] .sw-root:not(.feldmodus) .c15-stufe{
+      background-color:var(--v4-flaeche); background-image:none;}
+    html[data-v4-app][data-thema="hell"] .sw-root:not(.feldmodus) :is(.c15-plan > .karte, .c15-wochen > .karte){
+      background-color:var(--v4-flaeche); background-image:none; border-color:var(--v4-line);}
     @supports (corner-shape:squircle){
       html[data-v4-app] .sw-root:not(.feldmodus) :is(.c15-plan > .karte, .c15-wochen > .karte, .c15-stufe, .c15-stufe-inhalt){corner-shape:squircle;} }
   }

@@ -1,5 +1,5 @@
 /* WP-39: aus src/App.jsx herausgeloest (Text unveraendert). */
-import { useState } from "react";
+import { useMemo, useState } from "react";
 import { nachtFenster, nachtAnteil } from "../../server/lib/fachpruefung.mjs";
 import { dauer, brutto, rufmerkerOhneForm } from "../regelwerk.js";
 import { C } from "../farben.js";
@@ -201,6 +201,20 @@ export function Dienstarten({ sitz, akt }) {
   const kennzeichnen = darf(sitz, "org.edit");
   const [fachWahl, setFachWahl] = useState([]);
   const fachkraefte = m.qualifikationen.filter((q) => q.fachkraft === true);
+  const qualMap = useMemo(() => new Map((m.qualifikationen || []).map((q) => [q.id, q])), [m.qualifikationen]);
+  const verwendetMap = useMemo(() => {
+    const counts = new Map();
+    const tage = (m.zyklus && Array.isArray(m.zyklus.tage)) ? m.zyklus.tage : [];
+    for (const id of tage) counts.set(id, (counts.get(id) || 0) + 1);
+    const abw = m.abweichungen || {};
+    for (const k in abw) {
+      if (Object.prototype.hasOwnProperty.call(abw, k)) {
+        const id = abw[k];
+        counts.set(id, (counts.get(id) || 0) + 1);
+      }
+    }
+    return counts;
+  }, [m.zyklus, m.abweichungen]);
   const oeffnen = (d) => {
     setBearbeitet(d ? d.id : "neu"); setVersucht(false);
     setQuoteText(d ? quoteProzent(d.fachkraftQuote) : ""); setQuoteFehler("");
@@ -234,8 +248,7 @@ export function Dienstarten({ sitz, akt }) {
           einer Karte nicht umbrechen. */}
       <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit,minmax(min(100%,380px),1fr))", gap: 16 }}>
         {m.dienstarten.map((d) => {
-          const verwendet = m.zyklus.tage.filter((t) => t === d.id).length
-            + Object.values(m.abweichungen).filter((v) => v === d.id).length;
+          const verwendet = verwendetMap.get(d.id) || 0;
           return (
             <Card key={d.id} hover style={{ padding: 22 }}>
               <div style={{ display: "flex", alignItems: "flex-start", gap: 14 }}>
@@ -271,7 +284,7 @@ export function Dienstarten({ sitz, akt }) {
               {Object.entries(d.mindestQual || {}).filter(([, n]) => n > 0).length > 0 && (
                 <div style={{ display: "flex", gap: 7, flexWrap: "wrap", marginTop: 9 }}>
                   {Object.entries(d.mindestQual).filter(([, n]) => n > 0).map(([qid, n]) => {
-                    const q = m.qualifikationen.find((x) => x.id === qid);
+                    const q = qualMap.get(qid);
                     return <Pill key={qid} size="sm" tone="accent">davon {n} × {q ? q.kurz : qid}</Pill>; })}</div>)}
               <div style={{ display: "flex", gap: 9, marginTop: 18, alignItems: "center", flexWrap: "wrap" }}>
                 <span style={{ fontSize: 11.5, color: C.dimmer, ...NUM }}>

@@ -36,6 +36,7 @@ async function themaSetzen(page, thema) {
 async function axeUeberall(page, testInfo, flaeche, befunde) {
   for (const b of BREITEN) {
     await page.setViewportSize(b);
+    await page.evaluate(() => new Promise((r) => { window.scrollTo(0, 0); requestAnimationFrame(() => requestAnimationFrame(r)); }));
     for (const thema of ["hell", "dunkel"]) {
       await themaSetzen(page, thema);
       try { await axePruefen(page, testInfo, `w153-${flaeche}-${b.width}-${thema}`); }
@@ -102,6 +103,7 @@ async function anmeldenKunde(page, code) {
   await page.getByRole("button", { name: /anmelden/i }).first().click();
   await page.getByRole("button", { name: /Als Organisationsleitung anmelden/ }).click();
   await page.waitForSelector(".m-tabs, .kopfleiste", { timeout: 30000 });
+  await page.locator('[aria-label="CENTRIC wird gestartet"]').waitFor({ state: "detached", timeout: 10000 }).catch(() => {});
   await page.waitForLoadState("networkidle", { timeout: 15000 }).catch(() => {});
   for (const zu of ['[aria-label="Tour schließen"]', 'button:has-text("Später")', 'button:has-text("Tour überspringen")']) {
     const z = page.locator(zu).first();

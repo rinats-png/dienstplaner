@@ -2,5 +2,6 @@
    nutzt, importiert diese Datei einmal (main.jsx: `import "./crystal15/index.js";`); die Bausteine (Glas.jsx) laden
    crystal.css selbst. */
 import "./crystal.css";
+import "./arbeitsflaechen.css";
 export { reflexNr } from "./reflex.js";
 export { Glas, Hintergrund, Kopf, Knopf, Titel, Zahl } from "./Glas.jsx";

@@ -336,7 +336,7 @@ test.describe("W56 Crystal 1.5 Gesamt-Spec (Phase 1+2)", () => {
         await axePruefen(page, testInfo, `w56-einstieg-${thema}-desktop`);
         for (const [mName, vp] of MOBIL_ANSICHTEN) {
           await page.setViewportSize(vp);
-          await page.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))));
+          await page.evaluate(() => new Promise((r) => { window.scrollTo(0, 0); requestAnimationFrame(() => requestAnimationFrame(r)); }));
           await pruefeKeinUeberlauf(page, `${thema} Einstieg ${mName}`);
         }
         await axePruefen(page, testInfo, `w56-einstieg-${thema}-mobil`);
@@ -451,7 +451,7 @@ test.describe("W56 Crystal 1.5 Gesamt-Spec (Phase 1+2)", () => {
         // 2. Mobil-Prüfung auf „intensiv“ (hoch, quer, schmal): 0 px Überlauf + axe.
         for (const [mName, vp] of MOBIL_ANSICHTEN) {
           await page.setViewportSize(vp);
-          await page.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))));
+          await page.evaluate(() => new Promise((r) => { window.scrollTo(0, 0); requestAnimationFrame(() => requestAnimationFrame(r)); }));
           const mMobil = await leseGlasMetriken(page);
           expect(mMobil.glasAttr, `${thema}/${mName}: data-c15-glas bleibt intensiv`).toBe("intensiv");
           await pruefeKeinUeberlauf(page, `${thema}/intensiv Einstellungen ${mName}`);

@@ -5,6 +5,7 @@ import { Menue } from "./bausteine.jsx";
 import { Marke, Wortmarke } from "../marke.jsx";
 import { SEITENLEISTE_ID } from "../ui/geraete.js";
 import { leistenKnopfText } from "../app/leistenzustand.js";
+import "../crystal15/crystal-formen.css";
 
 /* ==========================================================================
    RAHMEN — Kopfzeile, Bereichsnavigation, Unterleiste, Menüs
@@ -78,14 +79,14 @@ export function Bereichsleiste({ bereiche, aktiveView, zaehler, zaehlerWarn, onA
     onAnsicht(ziel[0]);
   };
   return (
-    <nav className="bereiche" aria-label="Bereiche">
+    <nav className="bereiche c15f-nav-leiste" aria-label="Bereiche">
       {bereiche.map((b) => {
         const aktiv = b.id === aktId;
         const n = summe(b);
         /* Eingeklappt ist das Abzeichen klein: ab 100 steht „99+“ (nur zum Sehen), der volle Zähler bleibt im Namen und im Tooltip. */
         const kompakt = zu && n > 99;
         return (
-          <button key={b.id} type="button" className={`bpille${aktiv ? " on" : ""}`}
+          <button key={b.id} type="button" className={`c15f-nav-eintrag bpille${aktiv ? " on" : ""}`}
             aria-current={aktiv ? "page" : undefined} title={zu ? (n > 0 ? `${b.label} (${n})` : b.label) : undefined}
             onClick={() => zuBereich(b)}>
             <Icon n={BEREICH_ICON[b.id] || "raster"} size={18} />

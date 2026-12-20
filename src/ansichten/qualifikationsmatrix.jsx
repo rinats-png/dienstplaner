@@ -14,7 +14,8 @@ import { AnteilBalken, BalkenDiagramm } from "../ui/diagramme.jsx";
 export function Qualifikationsmatrix({ sitz, akt }) {
   const m = sitz.mandant;
   const qm = useMemo(() => qualMatrix(m), [m]);
-  const einheiten = m.einheiten.filter((e) => !e.pool);
+  const einheiten = useMemo(() => m.einheiten.filter((e) => !e.pool), [m.einheiten]);
+  const verlauf = useMemo(() => nachweisVerlauf(m, 12), [m]);
 
   return (
     <div>
@@ -73,7 +74,7 @@ export function Qualifikationsmatrix({ sitz, akt }) {
       <Card style={{ marginTop: 16 }}>
         <CardHead>Wann laufen Nachweise ab</CardHead>
         <div style={{ padding: "22px 24px 18px" }}>
-          <BalkenDiagramm daten={nachweisVerlauf(m, 12)} wert="anzahl" label="label" hoehe={130}
+          <BalkenDiagramm daten={verlauf} wert="anzahl" label="label" hoehe={130}
             farbeVon={(d) => d.anzahl > 6 ? C.danger : d.anzahl > 2 ? C.warn : C.accent} />
           <div style={{ fontSize: 12.5, color: C.dimmer, marginTop: 14, lineHeight: 1.5 }}>
             Hohe Balken kündigen eine Welle an: In diesem Monat müssen mehrere Nachweise gleichzeitig

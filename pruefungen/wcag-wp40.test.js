@@ -176,7 +176,7 @@ describe("WP-40 P2-11: sichtbarer Text im zugänglichen Namen (WCAG 2.5.3), kein
   });
 
   it("Lagebild: Achtungszeile ohne eigenen Namen (Titel und Datum sind der Name)", () => {
-    const stelle = lage.slice(lage.indexOf('className="achtungszeile"'), lage.indexOf('<span className="t">'));
+    const stelle = lage.slice(lage.indexOf('className="achtungszeile'), lage.indexOf('<span className="t">'));
     expect(stelle).toContain("klickbar(");
     expect(stelle).not.toContain("`${fKurz(b.datum)}: ${b.titel}`");
   });

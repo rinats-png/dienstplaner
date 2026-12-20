@@ -117,5 +117,5 @@ export function Wochenliste({ sitz, ym, oeffneTag, bes, lage, stufe = false }) {
             </Card>);
         })}
       </WochenGlas>);
-  return stufe ? <PlanGlas filter={wechsel} label="Woche wählen">{glas}</PlanGlas> : <div>{wechsel}{glas}</div>;
+  return <div className="wl-kompakt">{stufe ? <PlanGlas filter={wechsel} label="Woche wählen">{glas}</PlanGlas> : <>{wechsel}{glas}</>}</div>;
 }

@@ -204,7 +204,7 @@ html[data-v4-app] .st-k, html[data-v4-app] .st-aktion, html[data-v4-app] .mk-k{b
       padding:var(--c15-kantenbreite, 1px); border-radius:var(--st-r); background:var(--c15-kantenverlauf); pointer-events:none; z-index:1;
       -webkit-mask:linear-gradient(currentColor 0 0) content-box, linear-gradient(currentColor 0 0); -webkit-mask-composite:xor;
       mask:linear-gradient(currentColor 0 0) content-box, linear-gradient(currentColor 0 0); mask-composite:exclude;}
-    @supports (corner-shape:squircle){ html[data-v4-app] .sw-root:not(.feldmodus) :is(.st-k, .st-aktion, .mk-k), html[data-v4-app] .sw-root:not(.feldmodus) :is(.st-k, .st-aktion, .mk-k)::before{corner-shape:squircle;} }
+    @supports (corner-shape:squircle){ html[data-v4-app] .sw-root:not(.feldmodus) :is(.st-k, .st-aktion, .mk-k), html[data-v4-app] .sw-root:not(.feldmodus) :is(.st-k, .st-aktion, .mk-k)::before, html[data-v4-app] .sw-root:not(.feldmodus) :is(.st-zeile, .st-wert, .st-eintrag){corner-shape:squircle;} }
   }
 }
 html[data-v4-app] .feldmodus :is(.st-k, .st-aktion, .mk-k){background:var(--v4-flaeche); border-color:var(--v4-line-stark); box-shadow:none;}
@@ -346,6 +346,104 @@ button.th-k{cursor:pointer;}
 .mk-raster > .filterleiste .sel{width:auto; flex:none; border-radius:var(--v4-r-pille); padding-top:0; padding-bottom:0;}
 .mk-raster{margin:0 0 16px;}
 .mk-besetzung{font-weight:600;}
+
+/* ------------ Crystal 1.5 R4: Kompakte Plan-Arbeitsflächen -------------- */
+/* Gemeinsamer kompakter Seitenkopf für Monatsplan, Wochenplan, Jahresansicht, Personaleinsatz und Schichtfolge.
+   Nur Tokens (--v4-…), keine Farbliterale, keine Inline-Übergänge; Touch-Ziele bleiben bei grobem Zeiger >= --v4-ziel. */
+.mp-kompakt > div:first-child,
+.plan-kompakt > div:first-child{margin-bottom:10px !important; gap:8px 14px !important; align-items:center !important;}
+.mp-kompakt > div:first-child > div:first-child,
+.plan-kompakt > div:first-child > div:first-child{flex:1 1 220px !important;}
+.mp-kompakt > div:first-child h1.titel,
+.plan-kompakt > div:first-child h1.titel{font-size:22px; line-height:1.15; margin:0;}
+.mp-kompakt > div:first-child p.untertitel,
+.plan-kompakt > div:first-child p.untertitel{font-size:12.5px; line-height:1.3; margin:2px 0 0;}
+@media (min-width: 1025px){
+  .mp-kompakt > div:first-child h1.titel,
+  .plan-kompakt > div:first-child h1.titel{display:inline;}
+  .mp-kompakt > div:first-child p.untertitel,
+  .plan-kompakt > div:first-child p.untertitel{display:inline; margin:0 0 0 10px;}
+}
+.mp-kompakt > div:first-child > div:last-child,
+.plan-kompakt > div:first-child > div:last-child{gap:6px !important;}
+.mp-kompakt > div:first-child .btn,
+.plan-kompakt > div:first-child .btn{min-height:32px; height:32px; padding:0 10px; font-size:12.5px;}
+.mp-kompakt > div:first-child .sel,
+.plan-kompakt > div:first-child .sel{min-height:32px; height:32px; padding-top:0; padding-bottom:0; font-size:12.5px;}
+.mp-kompakt > div:first-child .seg button,
+.plan-kompakt > div:first-child .seg button{min-height:28px; padding:0 10px; font-size:12.5px;}
+.mp-kompakt > div:first-child .zeitwahl button,
+.plan-kompakt > div:first-child .zeitwahl button{min-height:30px; height:30px;}
+
+/* Monatsplan: sekundäre Kennzahlen, Freigabe-Details und Standortleiste platzsparend aufklappbar. */
+.mp-details{margin:0 0 8px;}
+.mp-details-kopf{display:flex; align-items:center; justify-content:space-between; gap:10px; flex-wrap:wrap;
+  min-height:30px; padding:4px 12px; list-style:none; cursor:pointer; font-size:12.5px; line-height:1.25;
+  background:var(--v4-flaeche); border:1px solid var(--v4-line-soft); border-radius:var(--v4-r-mittel); color:var(--v4-dim);}
+.mp-details-kopf::-webkit-details-marker{display:none;}
+.mp-details-kopf:hover{background:var(--v4-flaeche-still); color:var(--v4-text);}
+.mp-details-titel{display:inline-flex; align-items:center; gap:6px; font-weight:600; color:var(--v4-text);}
+.mp-details-titel::before{content:"▸"; font-size:11px; color:var(--v4-dim);}
+.mp-details[open] .mp-details-titel::before{content:"▾";}
+.mp-details-meta{font-variant-numeric:tabular-nums; color:var(--v4-dim);}
+.mp-details-inhalt{margin-top:8px;}
+.mp-details-inhalt .mk-kacheln{gap:10px; margin:0 0 10px;}
+.mp-details-inhalt .mk-k{padding:10px 14px; gap:3px;}
+.mp-details-inhalt .mk-w{font-size:24px;}
+
+/* Monatsplan: kompaktes Raster, klebende 31 Tagesköpfe, >= 9 Schichtzeilen Ziel bei 1440×900. */
+.mp-kompakt .c15-plan{margin:0 0 10px;}
+.mp-kompakt .c15-stufe-inhalt .filterleiste{gap:6px 10px;}
+.mp-kompakt .c15-stufe-inhalt .filterleiste .suchfeld .inp,
+.mp-kompakt .c15-stufe-inhalt .filterleiste .sel{height:32px; min-height:32px; font-size:12.5px;}
+.mp-kompakt table[role="grid"] thead{position:sticky; top:0; z-index:3; background:var(--c15-plan-fix, var(--v4-flaeche));}
+.mp-kompakt table[role="grid"] thead th:first-child{position:sticky; left:0; z-index:4; background:var(--c15-plan-fix, var(--v4-flaeche));}
+.mp-kompakt table[role="grid"] thead tr:first-child th{padding-top:5px !important; padding-bottom:2px !important;}
+.mp-kompakt table[role="grid"] thead tr:last-child th{padding-top:4px !important; padding-bottom:4px !important;}
+.mp-kompakt table[role="grid"] tbody td{padding-top:5px !important; padding-bottom:5px !important;}
+@media (min-width: 1025px){
+  .mp-kompakt .c15-plan > .karte .scrollbereich{max-height:calc(100dvh - 220px); min-height:360px; overflow:auto;}
+}
+
+/* Wochenplan: kompaktere Tagesköpfe und Schichtzeilen. */
+.wl-kompakt .c15-wtag-kopf{padding:7px 12px 6px !important;}
+.wl-kompakt .c15-wochen > .karte > div:last-child > div{padding:6px 12px !important; min-height:38px !important;}
+
+/* Personaleinsatz & Jahresansicht (Tabelle): klebende Kopfzeilen und kompakte Zellen. */
+.ep-kompakt > div:nth-child(2){margin-bottom:8px !important;}
+.ep-kompakt .einsatz-stapel thead{position:sticky; top:0; z-index:3; background:var(--v4-flaeche);}
+.ep-kompakt .einsatz-stapel thead th{padding-top:5px !important; padding-bottom:5px !important;}
+.ep-kompakt .einsatz-stapel thead th:first-child{position:sticky; left:0; z-index:4; background:var(--v4-flaeche);}
+.ep-kompakt .einsatz-stapel tbody td{padding-top:4px !important; padding-bottom:4px !important;}
+.ja-kompakt [data-jahresuebersicht] .raster thead th{position:sticky; top:0; z-index:2; background:var(--v4-flaeche); padding:7px 10px;}
+.ja-kompakt [data-jahresuebersicht] .raster tbody td{padding:6px 10px;}
+.ja-kompakt [data-jahresuebersicht] .karte{margin-top:10px !important;}
+@media (min-width: 1025px){
+  .ep-kompakt .scrollbereich,
+  .ja-kompakt [data-jahresuebersicht] .scrollbereich{max-height:calc(100dvh - 220px); overflow:auto;}
+}
+
+/* Schichtfolge & Schichtmodelle: kompaktere Kartenköpfe und Tabellenführung. */
+.sf-kompakt .sf-raster{gap:12px;}
+.sf-kompakt .sf-raster .karte > div:last-child{padding:14px 16px;}
+.sf-kompakt .raster thead th{position:sticky; top:0; z-index:2; background:var(--v4-flaeche); padding:7px 10px;}
+.sf-kompakt .raster tbody td{padding:6px 10px;}
+
+/* Touch: bei grobem Zeiger bleiben alle Bedienelemente mindestens --v4-ziel (44 px) hoch. */
+@media (pointer: coarse){
+  .mp-kompakt > div:first-child .btn,
+  .plan-kompakt > div:first-child .btn,
+  .mp-kompakt > div:first-child .sel,
+  .plan-kompakt > div:first-child .sel,
+  .mp-kompakt > div:first-child .seg button,
+  .plan-kompakt > div:first-child .seg button,
+  .mp-kompakt > div:first-child .zeitwahl button,
+  .plan-kompakt > div:first-child .zeitwahl button,
+  .mp-details-kopf,
+  .mp-kompakt .c15-stufe-inhalt .filterleiste .suchfeld .inp,
+  .mp-kompakt .c15-stufe-inhalt .filterleiste .sel{min-height:var(--v4-ziel); height:auto;}
+  .wl-kompakt .c15-wochen > .karte > div:last-child > div{min-height:var(--v4-ziel) !important;}
+}
 
 /* Telefon: Zahl ungelesener Mitteilungen am Reiter „Mehr“ (statt Postknopf in einer Kopfleiste, Referenz 43–46). */
 .m-tabs button{position:relative;}

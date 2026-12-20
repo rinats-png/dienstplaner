@@ -12,7 +12,7 @@
 
 import { useCallback, useEffect, useState } from "react";
 import { C } from "../farben.js";
-import { H1, Card, CardHead, Pill, Btn, Inp, Sel, Field, Leer, Kpi, KpiRow } from "../ui/bausteine.jsx";
+import { H1, Card, CardHead, Pill, Btn, Inp, Sel, Field, Leer, Laden, Kpi, KpiRow } from "../ui/bausteine.jsx";
 import { eur } from "../lib/format.js";
 import { NUM } from "../ui/thema.js";
 import { Scrollbereich } from "../ui/scrollbereich.jsx";
@@ -115,6 +115,7 @@ export function Einrichtungszugriff({ modus = "kunde", sitz, db }) {
   const [liste, setListe] = useState([]);
   const [auswahlId, setAuswahlId] = useState("");
   const [detail, setDetail] = useState(null);
+  const [initialLaedt, setInitialLaedt] = useState(true);
   const [laedt, setLaedt] = useState(false);
   const [meldung, setMeldung] = useState(null);
   const [fehler, setFehler] = useState(null);
@@ -161,6 +162,7 @@ export function Einrichtungszugriff({ modus = "kunde", sitz, db }) {
       setFehler(e.message || "Daten konnten nicht geladen werden.");
     } finally {
       setLaedt(false);
+      setInitialLaedt(false);
     }
   }, [auswahlId]);
 
@@ -232,7 +234,7 @@ export function Einrichtungszugriff({ modus = "kunde", sitz, db }) {
   const fehlerAnzahl = konflikte.filter((k) => k.schwere === "fehler").length;
 
   return (
-    <div className="c15-einr-seite">
+    <div className="c15-einr-seite" aria-busy={laedt ? "true" : undefined}>
       <H1
         rubrik={istBetreiber ? "Betreiber" : "Verwaltung"}
         sub={
@@ -248,29 +250,30 @@ export function Einrichtungszugriff({ modus = "kunde", sitz, db }) {
       </H1>
 
       {fehler && (
-        <Card role="alert" style={{ padding: "14px 20px", borderColor: C.danger, background: C.dangerLight }}>
+        <Card role="alert" still style={{ padding: "14px var(--pad-x, 20px)", borderLeft: `3px solid ${C.danger}`, background: C.dangerLight }}>
           <div style={{ fontSize: 13.5, color: C.danger, fontWeight: 600 }}>{fehler}</div>
         </Card>
       )}
       {meldung && (
-        <Card role="status" aria-live="polite" style={{ padding: "14px 20px", borderColor: C.ok, background: C.okLight }}>
+        <Card role="status" aria-live="polite" still style={{ padding: "14px var(--pad-x, 20px)", borderLeft: `3px solid ${C.ok}`, background: C.okLight }}>
           <div style={{ fontSize: 13.5, color: C.ok, fontWeight: 600 }}>{meldung}</div>
         </Card>
       )}
 
       {/* Schrittanzeige 1–16 */}
-      <Card style={{ padding: "14px 20px" }}>
+      <Card style={{ padding: "14px var(--pad-x, 20px)" }}>
         <div style={{ fontSize: 12, fontWeight: 600, color: C.dim, marginBottom: 10 }}>
           Ablauf (Schritte 1–16)
         </div>
-        <div className="c15-einr-schritte">
+        <ol className="c15-einr-schritte" aria-label="Ablaufschritte 1 bis 16" style={{ listStyle: "none", margin: 0, padding: 0 }}>
           {SCHRITTE.map((name, idx) => {
             const nr = idx + 1;
             const erledigt = detail && nr < aktiverSchritt;
             const aktuell = detail && nr === aktiverSchritt;
             return (
-              <span
+              <li
                 key={name}
+                aria-current={aktuell ? "step" : undefined}
                 style={{
                   fontSize: 11.5,
                   padding: "4px 9px",
@@ -282,10 +285,10 @@ export function Einrichtungszugriff({ modus = "kunde", sitz, db }) {
                 }}
               >
                 {nr}. {name}
-              </span>
+              </li>
             );
           })}
-        </div>
+        </ol>
       </Card>
 
       {/* Schritt 1: Betreiber beantragt Einrichtung */}
@@ -365,7 +368,9 @@ export function Einrichtungszugriff({ modus = "kunde", sitz, db }) {
         <CardHead right={<Pill size="sm">{liste.length} Vorgang/Vorgänge</Pill>}>
           {istBetreiber ? "Einrichtungsanfragen" : "Anfragen für Ihren Betrieb"}
         </CardHead>
-        {liste.length === 0 ? (
+        {initialLaedt && liste.length === 0 ? (
+          <Laden zeilen={3} text="Einrichtungsanfragen werden geladen …" />
+        ) : liste.length === 0 ? (
           <Leer
             titel="Keine Einrichtungsanfragen vorhanden"
             text={
@@ -408,7 +413,7 @@ export function Einrichtungszugriff({ modus = "kunde", sitz, db }) {
                         {item.zugriffAktiv ? restzeitText(item.restMs) : BEENDET_LABEL[item.beendetGrund] || item.beendetGrund || "—"}
                       </td>
                       <td style={{ padding: "12px 20px", textAlign: "right" }}>
-                        <Btn size="sm" onClick={() => oeffneVorgang(item.id)}>
+                        <Btn size="sm" aria-pressed={aktiv} disabled={laedt} onClick={() => oeffneVorgang(item.id)}>
                           {aktiv ? "Geöffnet" : "Öffnen"}
                         </Btn>
                       </td>
@@ -433,7 +438,7 @@ export function Einrichtungszugriff({ modus = "kunde", sitz, db }) {
 
           {/* Kunde: Zustimmen / Ablehnen (Schritt 3) */}
           {!istBetreiber && detail.status === "beantragt" && (
-            <Card style={{ borderColor: C.warn }}>
+            <Card style={{ borderLeft: `3px solid ${C.warn}` }}>
               <CardHead>3. Anfrage prüfen & entscheiden</CardHead>
               <div style={{ padding: "18px 24px", display: "grid", gap: 14 }}>
                 <div style={{ fontSize: 14, lineHeight: 1.55 }}>
@@ -526,27 +531,32 @@ export function Einrichtungszugriff({ modus = "kunde", sitz, db }) {
               <Card>
                 <CardHead right={<Pill size="sm">CSV / JSON</Pill>}>6. Personaldatei hochladen</CardHead>
                 <div style={{ padding: "16px 24px", display: "grid", gap: 12 }}>
-                  <input
-                    type="file"
-                    accept=".csv,.json,.txt"
-                    aria-label="Personaldatei auswählen"
-                    onChange={(e) => dateiEinlesen(e, "personal")}
-                  />
+                  <Field label="Personaldatei (CSV oder JSON)" hint={`Ausgewählt: ${personalDateiname} · max. 2 MB`}>
+                    <input
+                      type="file"
+                      accept=".csv,.json,.txt"
+                      aria-label="Personaldatei auswählen"
+                      style={{ maxWidth: "100%", fontSize: 13 }}
+                      onChange={(e) => dateiEinlesen(e, "personal")}
+                    />
+                  </Field>
                   <Field label="Format">
                     <Sel aria-label="Personalformat" value={personalFormat} onChange={(e) => setPersonalFormat(e.target.value)}>
                       <option value="csv">CSV</option>
                       <option value="json">JSON</option>
                     </Sel>
                   </Field>
-                  <textarea
-                    className="inp"
-                    rows={5}
-                    aria-label="Personaldaten Inhalt"
-                    style={{ width: "100%", boxSizing: "border-box", minHeight: 112, resize: "vertical" }}
-                    value={personalText}
-                    onChange={(e) => setPersonalText(e.target.value)}
-                    placeholder="personalnummer;vorname;nachname;email;einheit;rolle;schichtmodell"
-                  />
+                  <Field label="Dateiinhalt" hint="CSV mit Semikolon/Komma oder JSON-Array (Formelschutz aktiv)">
+                    <textarea
+                      className="inp"
+                      rows={5}
+                      aria-label="Personaldaten Inhalt"
+                      style={{ width: "100%", boxSizing: "border-box", minHeight: 112, resize: "vertical" }}
+                      value={personalText}
+                      onChange={(e) => setPersonalText(e.target.value)}
+                      placeholder="personalnummer;vorname;nachname;email;einheit;rolle;schichtmodell"
+                    />
+                  </Field>
                   <Btn
                     kind="primary"
                     disabled={laedt || !personalText.trim()}
@@ -571,27 +581,32 @@ export function Einrichtungszugriff({ modus = "kunde", sitz, db }) {
               <Card>
                 <CardHead right={<Pill size="sm">CSV / JSON</Pill>}>7. Schichtplandatei hochladen</CardHead>
                 <div style={{ padding: "16px 24px", display: "grid", gap: 12 }}>
-                  <input
-                    type="file"
-                    accept=".csv,.json,.txt"
-                    aria-label="Schichtplandatei auswählen"
-                    onChange={(e) => dateiEinlesen(e, "schichtplan")}
-                  />
+                  <Field label="Schichtplandatei (CSV oder JSON)" hint={`Ausgewählt: ${schichtDateiname} · max. 2 MB`}>
+                    <input
+                      type="file"
+                      accept=".csv,.json,.txt"
+                      aria-label="Schichtplandatei auswählen"
+                      style={{ maxWidth: "100%", fontSize: 13 }}
+                      onChange={(e) => dateiEinlesen(e, "schichtplan")}
+                    />
+                  </Field>
                   <Field label="Format">
                     <Sel aria-label="Schichtplanformat" value={schichtFormat} onChange={(e) => setSchichtFormat(e.target.value)}>
                       <option value="csv">CSV</option>
                       <option value="json">JSON</option>
                     </Sel>
                   </Field>
-                  <textarea
-                    className="inp"
-                    rows={5}
-                    aria-label="Schichtplandaten Inhalt"
-                    style={{ width: "100%", boxSizing: "border-box", minHeight: 112, resize: "vertical" }}
-                    value={schichtText}
-                    onChange={(e) => setSchichtText(e.target.value)}
-                    placeholder="personalnummer;datum;dienst;schichtmodell"
-                  />
+                  <Field label="Dateiinhalt" hint="CSV mit Semikolon/Komma oder JSON-Array (Formelschutz aktiv)">
+                    <textarea
+                      className="inp"
+                      rows={5}
+                      aria-label="Schichtplandaten Inhalt"
+                      style={{ width: "100%", boxSizing: "border-box", minHeight: 112, resize: "vertical" }}
+                      value={schichtText}
+                      onChange={(e) => setSchichtText(e.target.value)}
+                      placeholder="personalnummer;datum;dienst;schichtmodell"
+                    />
+                  </Field>
                   <Btn
                     kind="primary"
                     disabled={laedt || !schichtText.trim()}
@@ -838,11 +853,11 @@ export function Einrichtungszugriff({ modus = "kunde", sitz, db }) {
 
           {/* Übernahme abgeschlossen (Schritt 14 Ergebnis) */}
           {detail.status === "uebernommen" && detail.uebernahmeErgebnis && (
-            <Card style={{ borderColor: C.ok, background: C.okLight }}>
+            <Card still style={{ borderLeft: `3px solid ${C.ok}`, background: C.okLight }}>
               <CardHead right={<Pill size="sm" tone="ok">Abgeschlossen</Pill>}>
                 14. Übernahme abgeschlossen
               </CardHead>
-              <div style={{ padding: "16px 24px", fontSize: 13.5, lineHeight: 1.55 }}>
+              <div style={{ padding: "16px var(--pad-x, 20px)", fontSize: 13.5, lineHeight: 1.55 }}>
                 <strong>{detail.uebernahmeErgebnis.personenAngelegt}</strong> Person(en),{" "}
                 <strong>{detail.uebernahmeErgebnis.schichtplaeneAngelegt}</strong> Schicht(en) und{" "}
                 <strong>{detail.uebernahmeErgebnis.einheitenAngelegt}</strong> Einheit(en) wurden atomar und idempotent übernommen
@@ -855,10 +870,10 @@ export function Einrichtungszugriff({ modus = "kunde", sitz, db }) {
 
           {/* Kunde: Atomare Übernahme (Schritt 14) */}
           {!istBetreiber && ["uebergeben", "aktiv", "widerrufen", "abgelaufen"].includes(detail.status) && (
-            <Card style={{ borderColor: fehlerAnzahl > 0 ? C.warn : C.ok }}>
+            <Card style={{ borderLeft: `3px solid ${fehlerAnzahl > 0 ? C.warn : C.ok}` }}>
               <CardHead>14. Entwurf bestätigen & übernehmen</CardHead>
-              <div style={{ padding: "16px 24px", display: "flex", justifyContent: "space-between", alignItems: "center", gap: 12, flexWrap: "wrap" }}>
-                <div style={{ fontSize: 13.5, color: C.dim, maxWidth: 620 }}>
+              <div style={{ padding: "16px var(--pad-x, 20px)", display: "flex", justifyContent: "space-between", alignItems: "center", gap: 12, flexWrap: "wrap" }}>
+                <div style={{ fontSize: 13.5, color: C.dim, maxWidth: 620, minWidth: 0, flex: "1 1 200px" }}>
                   {fehlerAnzahl > 0
                     ? `Es sind noch ${fehlerAnzahl} offene Fehler vorhanden. Bitte zuerst korrigieren oder ausschließen.`
                     : "Die Übernahme erfolgt atomar und idempotent in Ihren Mandantenbestand. Eine doppelte Übernahme ist ausgeschlossen."}
@@ -866,6 +881,7 @@ export function Einrichtungszugriff({ modus = "kunde", sitz, db }) {
                 <Btn
                   kind="primary"
                   disabled={laedt || fehlerAnzahl > 0}
+                  title={fehlerAnzahl > 0 ? `Zuerst ${fehlerAnzahl} offene Fehler beheben` : undefined}
                   onClick={() =>
                     ausfuehren(
                       () => einrichtungszugriffUebernehmen(detail.id),
