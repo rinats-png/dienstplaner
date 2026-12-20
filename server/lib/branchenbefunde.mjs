@@ -97,7 +97,7 @@ export function branchenBefunde(m0, da, d, { personenImDienst, nachtraege, perso
     /* W21-P (Q3 b): Besetzung nach Qualifikationsniveau gegen die Mindestwerte des Betriebs — leer (0) = keine Prüfung, nur Hinweis. */
     ...(typeof qualGueltig === "function" ? pflegequalBefunde(m, da, d, person, personen, { auswerten, qualGueltig, heute: tag, module }) : []),
     ...bereitschaft,
-    ...rotationBefunde(m, { module }),
+    ...(person && person.id !== undefined && typeof d === "string" && d ? rotationBefunde(m, { module, personId: person.id, tag: d }) : []),
   ];
 
   const hart = verbindlich === true || hatVerbindlicheModulregeln(m, module);

@@ -292,19 +292,24 @@ export function einsatzSegmente(m, { module = BRANCHENMODULE } = {}) {
 }
 
 /**
- * Überschneidungen: je Person zwei Einsätze, die sich an einem Tag überlappen.
- * Gruppiert nach Person und sortiert nach Beginn: O(E log k) statt O(E²).
+ * Interne Berechnung der Überschneidungen, optional auf `personId` und `tag` eingegrenzt.
  * @param {any} w
+ * @param {{ personId?: string | number | null, tag?: string | null }} [o]
  * @returns {{ personId: string, datum: string, einheiten: string[] }[]}
  */
-export function rotationUeberschneidungen(w) {
+function rotationUeberschneidungenIntern(w, { personId, tag } = {}) {
   if (!istObjekt(w)) return [];
+  if (personId === null) return [];
+  if (tag !== undefined && typeof tag !== "string") return [];
+  const pidFilter = personId !== undefined ? String(personId) : undefined;
   /** @type {Map<any, any[]>} */
   const jePerson = new Map();
   const werte = Object.values(w);
   for (let i = 0; i < werte.length; i += 1) {
     const e = werte[i];
     if (!istObjekt(e) || e.art !== "einsatz") continue;
+    if (pidFilter !== undefined && (e.personId === undefined || e.personId === null || String(e.personId) !== pidFilter)) continue;
+    if (tag !== undefined && ((typeof e.von === "string" && e.von > tag) || (typeof e.bis === "string" && e.bis < tag))) continue;
     let l = jePerson.get(e.personId);
     if (!l) {
       l = [];
@@ -323,7 +328,7 @@ export function rotationUeberschneidungen(w) {
         if (typeof a.bis === "string" && typeof b.von === "string" && b.von > a.bis) break;
         const von = a.von > b.von ? a.von : b.von;
         const bis = a.bis < b.bis ? a.bis : b.bis;
-        if (von <= bis) {
+        if (von <= bis && (tag === undefined || (von <= tag && tag <= bis))) {
           const e0 = a.einheitId;
           const e1 = b.einheitId;
           aus.push({ personId: a.personId, datum: von, einheiten: e0 <= e1 ? [e0, e1] : [e1, e0] });
@@ -337,20 +342,34 @@ export function rotationUeberschneidungen(w) {
 }
 
 /**
+ * Überschneidungen: je Person zwei Einsätze, die sich an einem Tag überlappen.
+ * Gruppiert nach Person und sortiert nach Beginn: O(E log k) statt O(E²).
+ * @param {any} w
+ * @returns {{ personId: string, datum: string, einheiten: string[] }[]}
+ */
+export function rotationUeberschneidungen(w) {
+  return rotationUeberschneidungenIntern(w);
+}
+
+/**
  * Hinweise zu Überschneidungen (Regel ROTATION-UEBERSCHNEIDUNG-01). Inaktives Modul → keine.
- * Der Text nennt keine Person, nur Tag und Sachverhalt.
+ * Mit `personId`/`tag` nur Überschneidungen dieser Person bzw. an diesem Tag; ohne beide Filter
+ * alle Überschneidungen des Betriebs. Der Text nennt keine Person, nur Tag und Sachverhalt.
  * @param {any} m
- * @param {{ module?: readonly any[] }} [o]
+ * @param {{ module?: readonly any[], personId?: string | number | null, tag?: string | null }} [o]
  * @returns {any[]}
  */
-export function rotationBefunde(m, { module = BRANCHENMODULE } = {}) {
+export function rotationBefunde(m, { module = BRANCHENMODULE, personId, tag } = {}) {
   if (!modulAktiv(m, "rotation", module)) return [];
   const regel = rotationBasisRegel();
-  return rotationUeberschneidungen(m.rotationen)
-    .map((u) => alsEinteilungsBefund(regel, { zustand: "verletzt",
-      text: u.einheiten[0] === u.einheiten[1]
-        ? `Eine Person hat am ${u.datum} zwei sich überschneidende Einsätze in derselben Einheit`
-        : `Eine Person ist am ${u.datum} in zwei Einheiten eingesetzt` }))
+  return rotationUeberschneidungenIntern(m.rotationen, { personId, tag })
+    .map((u) => {
+      const datum = typeof tag === "string" ? tag : u.datum;
+      return alsEinteilungsBefund(regel, { zustand: "verletzt",
+        text: u.einheiten[0] === u.einheiten[1]
+          ? `Eine Person hat am ${datum} zwei sich überschneidende Einsätze in derselben Einheit`
+          : `Eine Person ist am ${datum} in zwei Einheiten eingesetzt` });
+    })
     .filter(Boolean);
 }
 
