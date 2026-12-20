@@ -26,6 +26,7 @@ import { KiSteuerung } from "./ki-steuerung.jsx";
 import { EntwurfsmodellSteuerung } from "./entwurfsmodell-steuerung.jsx";
 import { Governance } from "./intelligence/Governance.jsx";
 import { PlanerSteuerung } from "./planer-steuerung.jsx";
+import { AutomatikEinstellungen } from "./automatisierung/AutomatikEinstellungen.jsx";
 import { UebersichtStil } from "../komponenten/uebersichten.jsx";
 import { KalenderUmstellung } from "../komponenten/kalender-umstellung.jsx";
 import { KundenKonditionenKarte } from "../komponenten/kundenkonditionen-karte.jsx";
@@ -431,6 +432,7 @@ export function Einstellungen({ sitz, akt, gehZu }) {
       {sitz.mandant && sitz.rolle !== "betreiber" && <EntwurfsmodellSteuerung sitz={sitz} akt={akt} />}
       {sitz.mandant && sitz.rolle !== "betreiber" && SP.angemeldet() && <Governance sitz={sitz} />}
       {sitz.mandant && sitz.rolle !== "betreiber" && <PlanerSteuerung sitz={sitz} akt={akt} />}
+      {sitz.mandant && sitz.rolle !== "betreiber" && <AutomatikEinstellungen sitz={sitz} akt={akt} />}
       {sitz.mandant && sitz.rolle !== "betreiber" && <KundenKonditionenKarte sitz={sitz} />}
       {sitz.mandant && serverRolle === "leitung" && SP.angemeldet() && (
         <TarifwechselKarte

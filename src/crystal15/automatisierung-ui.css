@@ -1,0 +1,295 @@
+/* Crystal 1.5 — P0-A / P0-B / P0-C Automatisierungsoberflächen (W09, § 8)
+   Ausschließlich Tokens (--v4-*, --c15-*), 0 Farb- oder Schriftliterale.
+   Unterstützt Crystal Light & Midnight Amber, alle 3 Glasintensitäten,
+   Desktop / Tablet / Mobil (>= 320 px), WCAG 2.2 AA sowie 100 % opake Rückfälle. */
+
+.p0-karte {
+  display: grid;
+  gap: var(--v4-abstand-3, 12px);
+  padding: var(--v4-abstand-4, 16px);
+  margin: 0 0 var(--v4-abstand-4, 16px);
+  min-width: 0;
+  box-sizing: border-box;
+  color: var(--v4-text);
+  border-radius: var(--v4-r-kachel);
+}
+
+.p0-kopf {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 10px 14px;
+  flex-wrap: wrap;
+}
+
+.p0-titelgruppe {
+  min-width: 0;
+  flex: 1 1 200px;
+}
+
+.p0-titel {
+  margin: 0;
+  font-size: 16px;
+  font-weight: 650;
+  line-height: 1.25;
+  letter-spacing: -0.015em;
+  color: var(--v4-text);
+}
+
+.p0-unter {
+  margin: 3px 0 0;
+  font-size: 13px;
+  line-height: 1.4;
+  color: var(--v4-dim);
+}
+
+.p0-raster {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 260px), 1fr));
+  gap: 12px;
+  min-width: 0;
+}
+
+.p0-einlass {
+  padding: 12px 14px;
+  border-radius: var(--v4-r-gross);
+  border: var(--c15-kantenbreite, 1px) solid var(--v4-line-soft);
+  background: var(--v4-flaeche-still);
+  min-width: 0;
+  box-sizing: border-box;
+}
+
+.p0-kennzahlen {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+}
+
+.p0-wert {
+  padding: 8px 10px;
+  border-radius: var(--v4-r-mittel);
+  background: var(--v4-flaeche);
+  border: 1px solid var(--v4-line-soft);
+  min-width: 0;
+}
+
+.p0-wert small {
+  display: block;
+  font-size: 11.5px;
+  color: var(--v4-dim);
+  line-height: 1.25;
+}
+
+.p0-wert b {
+  display: block;
+  font-size: 16px;
+  font-weight: 650;
+  margin-top: 2px;
+  color: var(--v4-text);
+  font-variant-numeric: tabular-nums;
+}
+
+/* Belastbarkeits-Streifen 0 / 5 / 10 / 20 / 30 % (P0-B) */
+.p0-resilienz {
+  display: grid;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  gap: 6px;
+}
+
+.p0-stufe {
+  padding: 7px 4px;
+  border-radius: var(--v4-r-mittel);
+  border: 1px solid var(--v4-line-soft);
+  background: var(--v4-flaeche);
+  text-align: center;
+  min-width: 0;
+}
+
+.p0-stufe small {
+  display: block;
+  font-size: 11px;
+  color: var(--v4-dim);
+  font-variant-numeric: tabular-nums;
+}
+
+.p0-stufe b {
+  display: block;
+  font-size: 12.5px;
+  font-weight: 650;
+  margin-top: 2px;
+  color: var(--v4-text);
+}
+
+.p0-stufe[data-ton="ok"] { border-color: var(--v4-ok); }
+.p0-stufe[data-ton="warn"] { border-color: var(--v4-warn); }
+.p0-stufe[data-ton="danger"] { border-color: var(--v4-danger); }
+
+/* 4-Phasen-Fortschritt (P0-C, 13 Server-Zustände verdichtet) */
+.p0-phasen {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 6px;
+}
+
+.p0-phase {
+  padding: 8px 6px;
+  border-radius: var(--v4-r-mittel);
+  border: 1px solid var(--v4-line-soft);
+  background: var(--v4-flaeche);
+  font-size: 12px;
+  font-weight: 550;
+  color: var(--v4-dim);
+  text-align: center;
+  line-height: 1.25;
+}
+
+.p0-phase[data-stand="aktiv"] {
+  border-color: var(--v4-accent);
+  background: var(--v4-accent-light);
+  color: var(--v4-text);
+  font-weight: 650;
+}
+
+.p0-phase[data-stand="fertig"] {
+  border-color: var(--v4-ok);
+  color: var(--v4-text);
+}
+
+.p0-phase[data-stand="eskaliert"] {
+  border-color: var(--v4-danger);
+  background: var(--v4-danger-light);
+  color: var(--v4-danger);
+  font-weight: 650;
+}
+
+.p0-liste {
+  display: grid;
+  gap: 8px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.p0-zeile {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px 14px;
+  flex-wrap: wrap;
+  padding: 10px 12px;
+  border-radius: var(--v4-r-mittel);
+  border: 1px solid var(--v4-line-soft);
+  background: var(--v4-flaeche-still);
+  min-width: 0;
+}
+
+.p0-zeile-text {
+  flex: 1 1 180px;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.p0-zeile-text b {
+  display: block;
+  font-size: 14px;
+  font-weight: 620;
+  color: var(--v4-text);
+}
+
+.p0-zeile-text small {
+  display: block;
+  font-size: 12.5px;
+  color: var(--v4-dim);
+  margin-top: 2px;
+  line-height: 1.35;
+}
+
+.p0-aktionen {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  align-items: center;
+}
+
+.p0-aktionen .btn,
+.p0-karte summary {
+  min-height: 44px;
+}
+
+.p0-details {
+  border-top: 1px solid var(--v4-line-soft);
+  padding-top: 8px;
+}
+
+.p0-details summary {
+  cursor: pointer;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--v4-text);
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.p0-hinweis {
+  font-size: 12.5px;
+  line-height: 1.45;
+  color: var(--v4-dim);
+  margin: 0;
+}
+
+/* Mobil >= 320 px: 0 px horizontaler Überlauf, daumenfreundliche Stapel */
+@media (max-width: 640px) {
+  .p0-karte { padding: 14px; gap: 10px; }
+  .p0-phasen { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .p0-resilienz { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  .p0-aktionen { width: 100%; }
+  .p0-aktionen .btn { flex: 1 1 120px; }
+}
+
+@media (max-width: 359px) {
+  .p0-karte { padding: 12px; }
+  .p0-kennzahlen { grid-template-columns: minmax(0, 1fr); }
+}
+
+/* Crystal 1.5 Glas-Rückfälle: 100 % opak in Barrierefreiheits- und Druckmodi */
+.feldmodus .p0-einlass,
+.feldmodus .p0-wert,
+.feldmodus .p0-stufe,
+.feldmodus .p0-phase,
+.feldmodus .p0-zeile {
+  background: var(--v4-flaeche);
+  border-color: var(--v4-line-stark);
+  box-shadow: none;
+}
+
+@media (prefers-reduced-transparency: reduce), (prefers-contrast: more) {
+  .p0-karte,
+  .p0-einlass,
+  .p0-wert,
+  .p0-stufe,
+  .p0-phase,
+  .p0-zeile {
+    background-image: none;
+    background-color: var(--v4-flaeche);
+    border-color: var(--v4-line-stark);
+    box-shadow: none;
+    -webkit-backdrop-filter: none;
+    backdrop-filter: none;
+  }
+}
+
+@media (forced-colors: active), print {
+  .p0-karte,
+  .p0-einlass,
+  .p0-wert,
+  .p0-stufe,
+  .p0-phase,
+  .p0-zeile {
+    background: Canvas;
+    color: CanvasText;
+    border-color: CanvasText;
+    box-shadow: none;
+    backdrop-filter: none;
+  }
+}

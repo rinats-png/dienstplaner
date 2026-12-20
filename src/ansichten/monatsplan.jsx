@@ -29,6 +29,7 @@ import { darf } from "../lib/berechtigung.js";
 import { anzahlWort } from "../lib/rollen.js";
 import { zelleBedienbar } from "../ui/raster.js";
 import { monatsLage } from "../lib/planhilfen.js";
+import { PlanungsreifeKarte } from "./automatisierung/PlanungsreifeKarte.jsx";
 
 /* WP-40 (WCAG 2.5.3 Label in Name): Der zugängliche Name einer Plan-Zelle beginnt mit dem, was sichtbar in ihr steht
    (Kopf: „So“ bzw. „Fei“ und „01“; Einheit: Kürzel und „2 ab“; Besetzung: „3/4“), danach folgt die Erklärung.
@@ -332,6 +333,7 @@ export function Monatsplan({ sitz, ym, setYm, oeffneTag, akt, schmal,
       <PlanerVerteilung m={m} ym={ym} sitz={sitz} />
       {/* V4.0-Schnitt (2026-11-29): ohne Freigabe des Planers (PLANER_AN) keine Planvorschlag-Fläche. Anheftungen und Verteilung
           bleiben: Anheftungen wirken auf die Ersatzsuche (einsatz.mjs), die Verteilung zeigt nur eine aktive Vorgabe (WP-I5). */}
+      <PlanungsreifeKarte sitz={sitz} ym={ym} nurBeiLuecken />
       {PLANER_AN && <PlanerVorschlag m={m} ym={ym} sitz={sitz} akt={akt} />}
       {PLANER_AN && <PlanerVerbessern m={m} ym={ym} sitz={sitz} akt={akt} />}<PlanGutachten ym={ym} sitz={sitz} oeffneTag={oeffneTag} />
     </div>);
