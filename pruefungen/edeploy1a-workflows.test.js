@@ -275,6 +275,10 @@ describe("Workflows des Tors: Form", () => {
     expect(schrittSmoke.run).toContain("node deploy/deploy-smoke.mjs");
     expect(schrittSmoke.run).toContain("kein automatischer Rückweg");
     expect(schrittSmoke.run).toContain("GITHUB_STEP_SUMMARY");
+    expect(schrittSmoke.run).toContain("::stop-commands::");
+    expect(schrittSmoke.run).toContain("##\\[");
+    expect(schrittSmoke.run).toContain("tr -d '\\r'");
+    expect(schrittSmoke.run).toContain("sed 's/^/    /'");
     expect(schrittSmoke.run).not.toMatch(/ruecksprung|rollback|tor /i);
   });
 });

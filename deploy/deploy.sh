@@ -331,7 +331,7 @@ name=""
 marke=""
 
 r0() { # Dienst anhalten; Exit 1, oder 8 wenn auch das nicht sicher gelingt
-  if CENTRIC_DEPLOY_SPERRE_GEHALTEN=1 "$FREIGABE_SKRIPT_VERZ/abschalten.sh"; then
+  if "$FREIGABE_SKRIPT_VERZ/abschalten.sh"; then
     protokoll "$1, R0 erreicht"
     exit 1
   fi
@@ -376,7 +376,7 @@ fehlschlag() {
       protokoll "ruecksprung verweigert: neues Bild hat geschrieben"
     elif [[ -n "$ziel" && "$ziel" != "$digest" ]] && ! gesperrt_grund "$ziel" >/dev/null; then
       hinweis "Rücksprung auf vorherig $ziel (--bei-fehler=ruecksprung)"
-      if CENTRIC_DEPLOY_SPERRE_GEHALTEN=1 "$FREIGABE_SKRIPT_VERZ/ruecksprung.sh" "${pruef_args[@]}"; then
+      if "$FREIGABE_SKRIPT_VERZ/ruecksprung.sh" "${pruef_args[@]}"; then
         protokoll "fehlgeschlagen, ruecksprung erfolgreich nach=$ziel"
         exit 1
       fi

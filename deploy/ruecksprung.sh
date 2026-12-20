@@ -50,7 +50,7 @@
 #      schutz     0 nur, wenn das lokal vorhandene Abbild den P0-Schutz trägt und nicht eingebaut gesperrt ist
 #
 #  Gemeinsame Sperre gegen parallele Auslieferungen: flock auf $CENTRIC_VERZ/.deploy.lock
-#  (nicht im Trockenlauf oder bei --pruefen=*; bei Aufruf aus deploy.sh mit aktiver Sperre übernommen).
+#  (nicht im Trockenlauf oder bei --pruefen=*; geerbter gesperrter fd 9 aus deploy.sh wird übernommen).
 #
 #  Rückgabe: 0 erfolgreich (oder Trockenlauf in Ordnung) · 1 Rücksprung
 #  fehlgeschlagen (nach einer Härtungsabweichung: R0 erreicht) · 2 Aufruf ·
@@ -512,7 +512,7 @@ if ! "$FREIGABE_SKRIPT_VERZ/haertung-pruefen.sh" container; then
   grund="Härtung des gestarteten Containers weicht ab (F14e)"
   fehler "Rücksprung FEHLGESCHLAGEN: $grund — R0 wird ausgelöst (abschalten.sh)."
   fehler "Vorige .env liegt in $sicherung."
-  if CENTRIC_DEPLOY_SPERRE_GEHALTEN=1 "$FREIGABE_SKRIPT_VERZ/abschalten.sh"; then
+  if "$FREIGABE_SKRIPT_VERZ/abschalten.sh"; then
     protokoll "fehlgeschlagen: $grund, R0 erreicht"
     exit 1
   fi

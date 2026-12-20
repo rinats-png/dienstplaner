@@ -350,6 +350,27 @@ describe.skipIf(!LINUX)("vps-deploy.sh: Abbruch vor dem Wechsel", () => {
     expect(aufrufe()).toBe("");
   });
 
+  it("Symlink als .deploy.lock wird in vps-deploy.sh abgelehnt (Exit 4)", () => {
+    const ziel = path.join(t, "echt.lock");
+    schreibe(ziel, "");
+    symlinkSync(ziel, path.join(verz, ".deploy.lock"));
+    const r = lauf();
+    expect(r.code, r.aus).toBe(4);
+    expect(r.aus).toContain("Verweis");
+    expect(aufrufe()).toBe("");
+  });
+
+  it("r0_anhalten führt abschalten.sh unter der gehaltenen fd-9-Sperre von vps-deploy.sh wirklich aus", () => {
+    fehlerfall("unhealthy_neu");
+    const r = lauf();
+    expect(r.code, r.aus).toBe(7);
+    const logs = readdirSync(path.join(heim, "deploy-logs")).filter((f) => f.startsWith("deploy-"));
+    expect(logs).toHaveLength(1);
+    const logInhalt = lies(path.join(heim, "deploy-logs", logs[0]));
+    expect(logInhalt).toContain("R0 erreicht: centric-dp-web ist angehalten und bleibt es.");
+    expect(logInhalt).not.toMatch(/ohne aktive Sperre|läuft bereits/);
+  });
+
   it.each([["compose stop scheitert", "stop_fehler"], ["Härtung der neuen Konfiguration", "haertung_config_neu"]])(
     "nach dem Anhalten (%s): alter Stand läuft wieder, kein up", (_n, fall) => {
       fehlerfall(fall);
@@ -773,6 +794,7 @@ describe("deploy.yml liefert nicht aus (E-DEPLOY-1a, H2)", () => {
     expect(zusammen.env.DIGEST).toBe("${{ steps.push.outputs.digest }}");
     expect(zusammen.run).toContain("^sha256:[0-9a-f]{64}$");
     expect(zusammen.run).toContain("GITHUB_STEP_SUMMARY");
+    expect(text()).toContain("OCI-Index-Digest");
   });
 });
 

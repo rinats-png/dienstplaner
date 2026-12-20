@@ -23,7 +23,7 @@
 #  --trocken   zeigt den aktuellen Zustand und was geschähe; hält nichts an.
 #
 #  Gemeinsame Sperre gegen parallele Auslieferungen: flock auf $CENTRIC_VERZ/.deploy.lock
-#  (nicht im Trockenlauf; bei Aufruf aus deploy.sh/ruecksprung.sh/vps-deploy.sh mit aktiver Sperre übernommen).
+#  (nicht im Trockenlauf; geerbter gesperrter fd 9 aus deploy.sh/ruecksprung.sh/vps-deploy.sh wird übernommen).
 #
 #  Rückgabe: 0 angehalten (oder Trockenlauf) · 1 nicht sicher angehalten
 #  · 2 Aufruf

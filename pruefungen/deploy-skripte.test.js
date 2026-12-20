@@ -934,6 +934,57 @@ describe.skipIf(!FLOCK)("REL-2: gemeinsame Sperre .deploy.lock in ruecksprung.sh
     expect(aufrufe()).toBe("");
   });
 
+  it("fremd gehaltene Sperre: eigener ungesperrter fd 9 oder fd 9 auf anderer Datei mit GEHALTEN=1 wird abgewiesen", async () => {
+    container({ image: ID_B });
+    const sperre = path.join(verz, ".deploy.lock");
+    const andere = path.join(tmp, "andere.lock");
+    writeFileSync(andere, "");
+    const envBase = {
+      ...process.env,
+      PATH: bin + path.delimiter + process.env.PATH,
+      STUB_DIR: p(stubDir),
+      CENTRIC_VERZ: p(verz),
+      CENTRIC_FREIGABEN: p(path.join(verz, "FREIGEGEBENE-IMAGES.md")),
+      CENTRIC_NACHBEOBACHTUNG: "0",
+      CENTRIC_DEPLOY_SPERRE_GEHALTEN: "1",
+    };
+    const halter = spawn(BASH, ["-c", `exec 9>>"${p(sperre)}"; flock 9; echo bereit; sleep 30`]);
+    await new Promise((fertig) => halter.stdout.once("data", fertig));
+    try {
+      for (const [datei, erwartetMuster] of [[sperre, /läuft bereits/], [andere, /ohne aktive Sperre/]]) {
+        const rR = spawnSync(BASH, ["-c", `exec 9>>"${p(datei)}"; exec bash "${p(path.join(DEPLOY, "ruecksprung.sh"))}"`], { encoding: "utf8", env: envBase });
+        expect(rR.status, rR.stdout + rR.stderr).toBe(4);
+        expect(rR.stderr).toMatch(erwartetMuster);
+        const rA = spawnSync(BASH, ["-c", `exec 9>>"${p(datei)}"; exec bash "${p(path.join(DEPLOY, "abschalten.sh"))}"`], { encoding: "utf8", env: envBase });
+        expect(rA.status, rA.stdout + rA.stderr).toBe(1);
+        expect(rA.stderr).toMatch(erwartetMuster);
+      }
+      expect(aufrufe()).toBe("");
+    } finally { halter.kill(); }
+    // Auch ohne fremden Halter: fd 9 auf einer anderen Datei wird bei GEHALTEN=1 abgelehnt.
+    const rOhne = spawnSync(BASH, ["-c", `exec 9>>"${p(andere)}"; exec bash "${p(path.join(DEPLOY, "abschalten.sh"))}"`], { encoding: "utf8", env: envBase });
+    expect(rOhne.status, rOhne.stdout + rOhne.stderr).toBe(1);
+    expect(rOhne.stderr).toContain("ohne aktive Sperre");
+    expect(aufrufe()).toBe("");
+  });
+
+  it("geerbter, aktiv gesperrter fd 9 auf .deploy.lock wird ohne Env-Flag übernommen", () => {
+    container({ image: ID_B });
+    const sperre = path.join(verz, ".deploy.lock");
+    const envBase = {
+      ...process.env,
+      PATH: bin + path.delimiter + process.env.PATH,
+      STUB_DIR: p(stubDir),
+      CENTRIC_VERZ: p(verz),
+      CENTRIC_FREIGABEN: p(path.join(verz, "FREIGEGEBENE-IMAGES.md")),
+      CENTRIC_NACHBEOBACHTUNG: "0",
+    };
+    delete envBase.CENTRIC_DEPLOY_SPERRE_GEHALTEN;
+    const r = spawnSync(BASH, ["-c", `exec 9>>"${p(sperre)}"; flock -n 9; exec bash "${p(path.join(DEPLOY, "abschalten.sh"))}"`], { encoding: "utf8", env: envBase });
+    expect(r.status, r.stdout + r.stderr).toBe(0);
+    expect(r.stdout).toContain("R0 erreicht");
+  });
+
   it("Symlink als .deploy.lock wird in ruecksprung.sh und abschalten.sh abgewiesen", () => {
     const ziel = path.join(tmp, "echt.lock");
     writeFileSync(ziel, "");

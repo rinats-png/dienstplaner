@@ -274,7 +274,7 @@ ende() { [[ -z "$ARBEIT" ]] || rm -rf -- "$ARBEIT"; exit "$1"; }
 
 # R0: Dienst anhalten und prüfen, dass er steht; Bildzeile, Sicherungskonfiguration und Daten bleiben unverändert. Rückgabe 0 nur, wenn er aus ist.
 r0_anhalten() {
-  CENTRIC_DEPLOY_SPERRE_GEHALTEN=1 "$ABSCHALTEN" >>"$LAUFLOG" 2>&1 || true
+  "$ABSCHALTEN" >>"$LAUFLOG" 2>&1 || true
   [[ "$(dienst_wert '{{.State.Running}}')" == false ]]
 }
 # Rückwegsätze, die nach dem Start eines neuen Bildes nicht mehr zurückgespielt werden (Endmeldung).
@@ -484,8 +484,7 @@ if [[ "$MODUS" == --trocken ]]; then
   exit 0
 fi
 
-exec 9>"$CENTRIC_VERZ/.deploy.lock" || { fehler "Sperrdatei nicht anlegbar"; exit 4; }
-flock -n 9 || { fehler "Eine andere Auslieferung läuft — nichts verändert."; exit 4; }
+deploy_sperre_nehmen 4 nein || exit $?
 exec 7>&1 8>&2
 trap '' HUP PIPE
 trap 'exit 143' INT TERM

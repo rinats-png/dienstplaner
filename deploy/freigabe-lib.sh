@@ -55,10 +55,9 @@ digest_format_ok() {
 }
 
 # Gemeinsame Auslieferungssperre ($CENTRIC_VERZ/.deploy.lock) für deploy.sh,
-# ruecksprung.sh und abschalten.sh (REL-2). $1 = Rückgabecode (Standard 4).
-# $2 = "ja" nur für Hilfsskripte, die aus einem Sperrhalter (deploy.sh,
-# ruecksprung.sh, vps-deploy.sh) mit CENTRIC_DEPLOY_SPERRE_GEHALTEN=1 und
-# offenem fd 9 auf exakt dieser Sperrdatei aufgerufen werden.
+# ruecksprung.sh, abschalten.sh und vps-deploy.sh (REL-2). $1 = Rückgabecode (Standard 4).
+# $2 = "ja" nur für Hilfsskripte, die aus einem Sperrhalter mit geerbtem, aktiv
+# gesperrtem fd 9 auf exakt dieser Sperrdatei aufgerufen werden (kein Env-Bypass).
 deploy_sperre_nehmen() {
   local code="${1:-4}" erlaubt_uebernommen="${2:-nein}" sperre="$CENTRIC_VERZ/.deploy.lock"
   if [[ -L "$sperre" ]]; then
@@ -66,10 +65,14 @@ deploy_sperre_nehmen() {
     return "$code"
   fi
   if command -v flock >/dev/null 2>&1; then
-    if [[ "$erlaubt_uebernommen" == "ja" && "${CENTRIC_DEPLOY_SPERRE_GEHALTEN:-}" == "1" ]]; then
-      if [[ -e /proc/self/fd/9 && /proc/self/fd/9 -ef "$sperre" ]] && ! flock -n "$sperre" true 2>/dev/null; then
+    if [[ "$erlaubt_uebernommen" == "ja" && -e /proc/self/fd/9 && /proc/self/fd/9 -ef "$sperre" ]]; then
+      if flock -n 9; then
         return 0
       fi
+      fehler "Eine andere Auslieferung läuft bereits ($sperre) — abgebrochen, nichts verändert."
+      return "$code"
+    fi
+    if [[ "$erlaubt_uebernommen" == "ja" && "${CENTRIC_DEPLOY_SPERRE_GEHALTEN:-}" == "1" ]]; then
       fehler "CENTRIC_DEPLOY_SPERRE_GEHALTEN=1 ohne aktive Sperre auf $sperre — abgebrochen."
       return "$code"
     fi

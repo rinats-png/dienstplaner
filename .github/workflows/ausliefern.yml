@@ -181,8 +181,12 @@ jobs:
             { echo "::error::CENTRIC_SMOKE_BASIS ungültig"; exit 1; }
           rc=0
           aus="$(node deploy/deploy-smoke.mjs 2>&1)" || rc=$?
-          printf '%s\n' "$aus" | sed 's/^::/\\::/'
-          printf '### Außen-Smoke\n\n~~~~\n%s\n~~~~\n' "$aus" >>"$GITHUB_STEP_SUMMARY"
+          sperrmarke="$(head -c 16 /dev/urandom | od -An -tx1 | tr -d '[:space:]')"
+          printf '::stop-commands::%s\n' "$sperrmarke"
+          printf '%s\n' "$aus" | tr -d '\r' | sed -E 's/^([[:space:]]*)(::|##\[)/\1\\\2/' || true
+          printf '::%s::\n' "$sperrmarke"
+          aus_md="$(printf '%s\n' "$aus" | tr -d '\r' | sed 's/^/    /')"
+          printf '### Außen-Smoke\n\n%s\n' "$aus_md" >>"$GITHUB_STEP_SUMMARY"
           if ((rc != 0)); then
             echo "::error::Außen-Smoke fehlgeschlagen (Exit $rc) — kein automatischer Rückweg aus dem Workflow; Entscheidungsbaum in docs/acc45/PRODUKTIONSWEG-VORBEREITUNG-2026-11-20.md §3.6 prüfen."
             exit "$rc"
