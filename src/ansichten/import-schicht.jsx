@@ -160,7 +160,7 @@ function HistorieWahl({ z, a }) {
   return (
     <section aria-label="Datei wählen">
       <p>Excel- oder CSV/TSV-Datei mit den Spalten Personalnummer, Datum und Dienst (eine Zeile je Person und Tag; „-“ für frei).
-        Ausgewertet werden nur vergangene Tage. {auswertungAn("planhistorieArchiv")
+        Ausgewertet werden nur vergangene Tage. {auswertungAn("planhistorieArchiv") && auswertungAn("planmusterImport")
           ? "Gespeichert wird nur, wenn du es ausdrücklich wählst; kein vorhandener Plan wird verändert."
           : "Nichts wird gespeichert und kein vorhandener Plan verändert."}</p>
       <Field label="Datei mit alten Dienstplänen">
@@ -308,7 +308,14 @@ export function PlanhistorieArchiv({ personen, auftrag, dienst = planhistorie })
       if (aktiv.current) setMeldung({ text: erfolg(d) });
       await laden();
     } catch (e) {
-      if (aktiv.current) setMeldung({ fehler: true, text: (e && e.message) || "Die historischen Pläne sind gerade nicht verfügbar." });
+      const speicherAus = rumpf && rumpf.aktion === "speichern" && e && e.status === 404
+        && e.code === "NICHT_GEFUNDEN" && /Gibt es nicht/i.test(String(e.message || ""));
+      if (aktiv.current) setMeldung({
+        fehler: true,
+        text: speicherAus
+          ? "Das Speichern historischer Pläne ist derzeit nicht freigeschaltet (Dateiimport und Musteranalyse erforderlich). Lesen und Löschen bleiben möglich."
+          : ((e && e.message) || "Die historischen Pläne sind gerade nicht verfügbar."),
+      });
     } finally {
       if (aktiv.current) setLaeuft(false);
     }
@@ -320,9 +327,11 @@ export function PlanhistorieArchiv({ personen, auftrag, dienst = planhistorie })
         {` ${monate}`} Monaten ist vorläufig; es wird nichts automatisch gelöscht.</p>
       {meldung && <p role={meldung.fehler ? "alert" : "status"}>{meldung.text}</p>}
       {eintraege === null && !meldung && <p role="status">Wird geladen …</p>}
-      {auftrag && <p><Btn disabled={laeuft} onClick={() => senden({ aktion: "speichern", ...auftrag },
-        (d) => `Gespeichert: ${d.zaehler.tage} Tage von ${d.zaehler.personen} Personen. Nicht gespeichert, weil nicht eindeutig zugeordnet: ${d.zaehler.ohneZuordnung}.`)}>
-        {datum(auftrag.von)} bis {datum(auftrag.bis)} getrennt speichern</Btn></p>}
+      {auftrag && (auswertungAn("planmusterImport")
+        ? <p><Btn disabled={laeuft} onClick={() => senden({ aktion: "speichern", ...auftrag },
+          (d) => `Gespeichert: ${d.zaehler.tage} Tage von ${d.zaehler.personen} Personen. Nicht gespeichert, weil nicht eindeutig zugeordnet: ${d.zaehler.ohneZuordnung}.`)}>
+          {datum(auftrag.von)} bis {datum(auftrag.bis)} getrennt speichern</Btn></p>
+        : <p role="status">Das Speichern historischer Pläne ist derzeit nicht freigeschaltet (Dateiimport und Musteranalyse erforderlich). Lesen und Löschen bleiben möglich.</p>)}
       {eintraege && <PlanhistorieListe eintraege={eintraege} personen={personen} laeuft={laeuft}
         onLoeschen={(was) => senden({ aktion: "loeschen", ...was }, (d) => `Gelöscht: ${d.entfernt} Tage.`)} />}
     </Card>);

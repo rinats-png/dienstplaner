@@ -1,6 +1,7 @@
 {
   "schema": 1,
   "hinweis": "Klassen ALLER CENTRIC_*-Namen im Server-Code (REL-1, Gate G3). werkzeug/release-pruefung.mjs sucht jeden Namen CENTRIC_… in server/ und server.mjs des Kandidaten; ein Name ohne Eintrag hier ist NO-GO, bis er klassifiziert ist (fail-closed). Klassen: schalter-aus = Funktion mit Vorgabe AUS, in keiner Release-Vorlage aktiv (erlaubt sind nur Aus-Werte und sicherWerte); standard-an = läuft ohne Eintrag, nur sicherWerte zulässig (Abschalten ist Wartung, nicht Auslieferung); sicher-aktiv = schärft Sicherheit, darf an sein; freigabepflichtig = darf nur an sein, wenn die Freigabedatei ihn in freigegebeneSchalter mit Grund nennt; konfiguration = Wert, Grenze oder Geheimnis, kein Schalter. Werte werden wie im Server getrimmt und klein geschrieben verglichen. Feld werteform: nur bei Schaltern, die NICHT genau true lesen (Ausnahmen; Liste NICHT_BOOLESCHE_SCHALTER in server/lib/schalter.mjs, gepinnt in pruefungen/w71-schalter-ausnahmen.test.js).",
+  "produktionsStandHinweis": "Optionales Abgleichfeld gegen docs/CENTRIC-STAND.md (ändert keine Gate-G3-Klasse; schalter-aus bleibt als Vorlagen-Guard erhalten): aktiv-env = laut docs/CENTRIC-STAND.md in der Produktions-.env aktiv und gemäß Produktiv-Schalter-Prüfung (17.12.2026) technisch freigegeben; aktiv-env-mit-vorbehalt = laut docs/CENTRIC-STAND.md (gemessen 18.12.2026) in der aktuellen Demo-/Test-Prod-.env gesetzt, aber als globaler Code-Default bewusst AUS wegen offener fachlicher/betrieblicher Vorbedingungen (Inventur, Stichtag ab 2027-02, Zielsystem-Messung oder Einzelprüfung). Rechtliche/kommerzielle Code-Sperren (buchungAktiv=false, SELBSTBUCHUNG_FREIGEGEBEN=false, FREIGEGEBENER_STAND=null, LOESCHWIRKUNG_FREIGEGEBEN=false, ART17_VORZEITIG_FREIGEGEBEN=false, AUSFALLKETTE_AN=false, REGELREGISTER_WIRKSAM=false) bleiben unverändert gesperrt.",
   "variablen": {
     "CENTRIC_DEMO": {
       "klasse": "schalter-aus",
@@ -36,7 +37,9 @@
     },
     "CENTRIC_TEILSPEICHERUNG": {
       "klasse": "schalter-aus",
-      "quelle": "server/lib/schalter.mjs"
+      "quelle": "server/lib/schalter.mjs",
+      "produktionsStand": "aktiv-env",
+      "produktionsHinweis": "Laut docs/CENTRIC-STAND.md in der Produktions-.env aktiv; Code-Default/Vorlagen-Guard bleibt schalter-aus (G3/G8-Blocker WP-48 in RELEASE-UNFERTIG.json teilspeicherung)."
     },
     "CENTRIC_TEILPUT_INKREMENTELL": {
       "klasse": "schalter-aus",
@@ -44,15 +47,21 @@
     },
     "CENTRIC_ABSCHLUSS_SEGMENTWEISE": {
       "klasse": "schalter-aus",
-      "quelle": "server/lib/schalter.mjs"
+      "quelle": "server/lib/schalter.mjs",
+      "produktionsStand": "aktiv-env",
+      "produktionsHinweis": "Laut docs/CENTRIC-STAND.md in der Produktions-.env aktiv; Code-Default/Vorlagen-Guard bleibt schalter-aus (G3/G8-Blocker WP-48 in RELEASE-UNFERTIG.json abschluss-segmentweise)."
     },
     "CENTRIC_ABSCHLUSS_OHNE_SPERRE": {
       "klasse": "schalter-aus",
-      "quelle": "server/lib/schalter.mjs"
+      "quelle": "server/lib/schalter.mjs",
+      "produktionsStand": "aktiv-env",
+      "produktionsHinweis": "Laut docs/CENTRIC-STAND.md in der Produktions-.env aktiv (nur zusammen mit CENTRIC_ABSCHLUSS_SEGMENTWEISE); Code-Default/Vorlagen-Guard bleibt schalter-aus (RELEASE-UNFERTIG.json abschluss-segmentweise)."
     },
     "CENTRIC_STEMPEL_SEGMENTWEISE": {
       "klasse": "schalter-aus",
-      "quelle": "server/lib/schalter.mjs"
+      "quelle": "server/lib/schalter.mjs",
+      "produktionsStand": "aktiv-env-mit-vorbehalt",
+      "produktionsHinweis": "Laut docs/CENTRIC-STAND.md (gemessen 18.12.2026) in der Prod-.env aktiv; laut PRODUKTIV-SCHALTER-1217.md bleibt der Code-Default AUS bis Messung auf dem Zielsystem vorliegt."
     },
     "CENTRIC_LOESCHWEG_KONTROLLIERT": {
       "klasse": "schalter-aus",
@@ -60,7 +69,9 @@
     },
     "CENTRIC_REGELREGISTER_SCHREIBEN": {
       "klasse": "schalter-aus",
-      "quelle": "server/lib/regelregister.mjs, server/lib/schalter.mjs (W210, N-07 a: geschütztes Regelregister der Aufbewahrungsregeln, GET /api/regelregister und POST /api/regelregister-aendern; wirkt nicht auf den Löschlauf; nur genau true)"
+      "quelle": "server/lib/regelregister.mjs, server/lib/schalter.mjs (W210, N-07 a: geschütztes Regelregister der Aufbewahrungsregeln, GET /api/regelregister und POST /api/regelregister-aendern; wirkt nicht auf den Löschlauf; nur genau true)",
+      "produktionsStand": "aktiv-env",
+      "produktionsHinweis": "Laut docs/CENTRIC-STAND.md in der Produktions-.env aktiv (FB4-16); Code-Default/Vorlagen-Guard bleibt schalter-aus. REGELREGISTER_WIRKSAM und LOESCHWIRKUNG_FREIGEGEBEN bleiben false."
     },
     "CENTRIC_KLAERUNGSBERICHT": {
       "klasse": "standard-an",
@@ -76,7 +87,9 @@
     },
     "CENTRIC_JARBSCHG13_HINWEIS": {
       "klasse": "schalter-aus",
-      "quelle": "server/lib/jarbschg13.mjs (W205, A-7: Hinweis „Freizeit unter 12 h“ für Jugendliche, § 13 JArbSchG; hart oder Hinweis nicht entschieden)"
+      "quelle": "server/lib/jarbschg13.mjs (W205, A-7: Hinweis „Freizeit unter 12 h“ für Jugendliche, § 13 JArbSchG; hart oder Hinweis nicht entschieden)",
+      "produktionsStand": "aktiv-env",
+      "produktionsHinweis": "Laut docs/CENTRIC-STAND.md in der Produktions-.env aktiv (FB1-19); Code-Default/Vorlagen-Guard bleibt schalter-aus (rechtliche Einordnung hart vs. Hinweis offen, gepinnt in w205-jarbschg13.test.js)."
     },
     "CENTRIC_KORREKTUR_KLAERUNGSFRIST": {
       "klasse": "standard-an",
@@ -88,7 +101,9 @@
     },
     "CENTRIC_BR_GELTUNG_SERVER": {
       "klasse": "schalter-aus",
-      "quelle": "server/lib/schalter.mjs (F32, W186: Geltungsbereich des Betriebsrats ohne Person serverseitig, docs/acc45/F32-BR-GELTUNG.md)"
+      "quelle": "server/lib/schalter.mjs (F32, W186: Geltungsbereich des Betriebsrats ohne Person serverseitig, docs/acc45/F32-BR-GELTUNG.md)",
+      "produktionsStand": "aktiv-env-mit-vorbehalt",
+      "produktionsHinweis": "Laut docs/CENTRIC-STAND.md (gemessen 18.12.2026) in der Prod-.env aktiv (FB4-16); Code-Default bleibt bewusst AUS (sonst verlieren bestehende BR-Codes ohne Inventur sofort Einzelpersonendaten; Vorbedingungen docs/acc45/F32-BR-GELTUNG.md, gepinnt in w186-br-geltung-korrektur.test.js)."
     },
     "CENTRIC_VERTRETUNG_AGGREGIERT": {
       "klasse": "schalter-aus",
@@ -104,7 +119,9 @@
     },
     "CENTRIC_PLAN_NACHTRAG": {
       "klasse": "schalter-aus",
-      "quelle": "server/lib/schalter.mjs (F31 b, W189: Plan-Nachtrag für vergangene Abweichungen, server/lib/plan-nachtrag.mjs)"
+      "quelle": "server/lib/schalter.mjs (F31 b, W189: Plan-Nachtrag für vergangene Abweichungen, server/lib/plan-nachtrag.mjs)",
+      "produktionsStand": "aktiv-env",
+      "produktionsHinweis": "Laut docs/CENTRIC-STAND.md in der Produktions-.env aktiv (FB1-19); Code-Default/Vorlagen-Guard bleibt schalter-aus (gepinnt in w189-plan-nachtrag.test.js)."
     },
     "CENTRIC_BESTAND_STROM": {
       "klasse": "schalter-aus",
@@ -128,11 +145,15 @@
     },
     "CENTRIC_IMPORT_AKTIV": {
       "klasse": "schalter-aus",
-      "quelle": "server/lib/schalter.mjs"
+      "quelle": "server/lib/schalter.mjs",
+      "produktionsStand": "aktiv-env",
+      "produktionsHinweis": "Laut docs/CENTRIC-STAND.md in der Produktions-.env aktiv (FB1-11, FB1-19); Code-Default/Vorlagen-Guard bleibt schalter-aus (gepinnt in import-schalter.test.js und abnahme-c-schalter.test.js). UI (IMPORT_DATEI_AKTIV=true) degradiert auf allen 5 /api/import/*-Wegen bei 404 ohne Code auf IMPORT_AUS."
     },
     "CENTRIC_IMPORT_PLANMUSTER": {
       "klasse": "schalter-aus",
-      "quelle": "server/lib/schalter.mjs (IMP-7: Analyse historischer Dienstpläne, nur lesend; nur zusammen mit CENTRIC_IMPORT_AKTIV; nur genau true)"
+      "quelle": "server/lib/schalter.mjs (IMP-7: Analyse historischer Dienstpläne, nur lesend; nur zusammen mit CENTRIC_IMPORT_AKTIV; nur genau true)",
+      "produktionsStand": "aktiv-env",
+      "produktionsHinweis": "Laut docs/CENTRIC-STAND.md in der Produktions-.env aktiv (FB1-19); Code-Default/Vorlagen-Guard bleibt schalter-aus. POST /api/planhistorie { aktion: \"speichern\" } bleibt zusätzlich an CENTRIC_IMPORT_AKTIV && CENTRIC_IMPORT_PLANMUSTER gekoppelt (planhistorie.mjs:107; Lesen/Löschen über planhistorieArchiv immer)."
     },
     "CENTRIC_HILFE_ASSISTENT": {
       "klasse": "standard-an",
@@ -156,31 +177,45 @@
     },
     "CENTRIC_LOHNARTEN_EDITOR": {
       "klasse": "schalter-aus",
-      "quelle": "server/lib/schalter.mjs (W9-Lohn 2: Lohnarten je Betrieb mit Quelle, Gültigkeit, Verlauf; POST /api/lohnarten; W71 S6: Zuschlagsregeln mit Verlauf über POST /api/zuschlagsregeln; nur genau true)"
+      "quelle": "server/lib/schalter.mjs (W9-Lohn 2: Lohnarten je Betrieb mit Quelle, Gültigkeit, Verlauf; POST /api/lohnarten; W71 S6: Zuschlagsregeln mit Verlauf über POST /api/zuschlagsregeln; nur genau true)",
+      "produktionsStand": "aktiv-env",
+      "produktionsHinweis": "FB2-13 Gruppe A (freigegeben, PRODUKTIV-SCHALTER-LOHN-1217.md): laut docs/CENTRIC-STAND.md in der Produktions-.env aktiv; Code-Default/Vorlagen-Guard bleibt schalter-aus (gepinnt in lohnarten-editor-w9.test.js)."
     },
     "CENTRIC_LOHN_KLAERUNG": {
       "klasse": "schalter-aus",
-      "quelle": "server/lib/schalter.mjs (W9-Lohn 8: Klärungsvorgang für nicht reproduzierbare Zeilen, Aktionen klaerung-*; nur genau true)"
+      "quelle": "server/lib/schalter.mjs (W9-Lohn 8: Klärungsvorgang für nicht reproduzierbare Zeilen, Aktionen klaerung-*; nur genau true)",
+      "produktionsStand": "aktiv-env",
+      "produktionsHinweis": "FB2-13 Gruppe A (freigegeben, PRODUKTIV-SCHALTER-LOHN-1217.md): laut docs/CENTRIC-STAND.md in der Produktions-.env aktiv; Code-Default/Vorlagen-Guard bleibt schalter-aus (gepinnt in lohnvorbereitung-http-w9.test.js)."
     },
     "CENTRIC_LOHN_MEHRARBEIT_WAHL": {
       "klasse": "schalter-aus",
-      "quelle": "server/lib/schalter.mjs (W9-Lohn 3: Lohnart 1200 wahlweise als Monatszuwachs statt Kontostand; nur genau true)"
+      "quelle": "server/lib/schalter.mjs (W9-Lohn 3: Lohnart 1200 wahlweise als Monatszuwachs statt Kontostand; nur genau true)",
+      "produktionsStand": "aktiv-env",
+      "produktionsHinweis": "FB2-13 Gruppe A (freigegeben, PRODUKTIV-SCHALTER-LOHN-1217.md): laut docs/CENTRIC-STAND.md in der Produktions-.env aktiv; Code-Default/Vorlagen-Guard bleibt schalter-aus (gepinnt in lohn-mehrarbeit-w9.test.js)."
     },
     "CENTRIC_LOHN_ZUSCHLAGSBASIS": {
       "klasse": "schalter-aus",
-      "quelle": "server/lib/schalter.mjs (W9-Lohn 4: Zuschlagsbasis je Zuschlagsart, POST /api/zuschlagsbasis; nur genau true)"
+      "quelle": "server/lib/schalter.mjs (W9-Lohn 4: Zuschlagsbasis je Zuschlagsart, POST /api/zuschlagsbasis; nur genau true)",
+      "produktionsStand": "aktiv-env",
+      "produktionsHinweis": "FB2-13 Gruppe A (freigegeben, PRODUKTIV-SCHALTER-LOHN-1217.md): laut docs/CENTRIC-STAND.md in der Produktions-.env aktiv; Code-Default/Vorlagen-Guard bleibt schalter-aus (gepinnt in zuschlagsbasis-w9.test.js)."
     },
     "CENTRIC_LOHN_FOLGEMONATE": {
       "klasse": "schalter-aus",
-      "quelle": "server/lib/schalter.mjs (W9-Lohn 7: Folgemonate mit veraltetem Kontostand nach einer Korrektur kennzeichnen; nur genau true)"
+      "quelle": "server/lib/schalter.mjs (W9-Lohn 7: Folgemonate mit veraltetem Kontostand nach einer Korrektur kennzeichnen; nur genau true)",
+      "produktionsStand": "aktiv-env-mit-vorbehalt",
+      "produktionsHinweis": "FB2-13 Gruppe B (bewusst nicht als globaler Default freigegeben, PRODUKTIV-SCHALTER-LOHN-1217.md: Standardbündel ab 2027-02 je Betrieb, keine Rückwirkung); laut docs/CENTRIC-STAND.md (gemessen 18.12.2026) in der Prod-.env aktiv. Code-Default bleibt schalter-aus."
     },
     "CENTRIC_LOHN_STORNO": {
       "klasse": "schalter-aus",
-      "quelle": "server/lib/schalter.mjs (W9-Lohn 6: Korrekturexport als Storno und Neubuchung, exportform bei korrektur-beginnen; nur genau true)"
+      "quelle": "server/lib/schalter.mjs (W9-Lohn 6: Korrekturexport als Storno und Neubuchung, exportform bei korrektur-beginnen; nur genau true)",
+      "produktionsStand": "aktiv-env-mit-vorbehalt",
+      "produktionsHinweis": "FB2-13 Gruppe B (bewusst nicht als globaler Default freigegeben, PRODUKTIV-SCHALTER-LOHN-1217.md: Standardbündel ab 2027-02 je Betrieb); laut docs/CENTRIC-STAND.md (gemessen 18.12.2026) in der Prod-.env aktiv. Code-Default bleibt schalter-aus."
     },
     "CENTRIC_LOHN_ZWEITE_FREIGABE": {
       "klasse": "schalter-aus",
-      "quelle": "server/lib/schalter.mjs (W9-Lohn 5: zweite Freigabe beim ersten Lohnexport, Aktion lohnexport-freigeben; nur genau true)"
+      "quelle": "server/lib/schalter.mjs (W9-Lohn 5: zweite Freigabe beim ersten Lohnexport, Aktion lohnexport-freigeben; nur genau true)",
+      "produktionsStand": "aktiv-env-mit-vorbehalt",
+      "produktionsHinweis": "FB2-13 Gruppe B (bewusst nicht als globaler Default freigegeben, PRODUKTIV-SCHALTER-LOHN-1217.md: Standardbündel ab 2027-02 je Betrieb, Ein-Leitungs-Betriebe sonst gesperrt); laut docs/CENTRIC-STAND.md (gemessen 18.12.2026) in der Prod-.env aktiv. Code-Default bleibt schalter-aus."
     },
     "CENTRIC_LOHN_FREIGABE_STANDARD_AB": {
       "klasse": "konfiguration",
@@ -188,15 +223,21 @@
     },
     "CENTRIC_LOHN_FREIGABE_PERSON": {
       "klasse": "schalter-aus",
-      "quelle": "server/lib/schalter.mjs (S7, W52 Entscheidung 04.12.2026 09:00 Nr. 1: Einzelrecht Lohnfreigabe — die Leitung gibt es einzeln einer Person der Planung (POST /api/lohnfreigabe-recht), die dann mit zweitem Faktor die zweite Freigabe geben darf und zu den Freigabeberechtigten zählt; lib/lohnfreigabe-person.mjs; nur genau true); W59 Entscheidung 04.12.2026 11:00 Nr. 1: bei genau einer Leitung erst nach Betreiberfreigabe mit frischem Code und vermerktem Identitätsnachweis (POST /api/lohnfreigabe-betreiberfreigabe)"
+      "quelle": "server/lib/schalter.mjs (S7, W52 Entscheidung 04.12.2026 09:00 Nr. 1: Einzelrecht Lohnfreigabe — die Leitung gibt es einzeln einer Person der Planung (POST /api/lohnfreigabe-recht), die dann mit zweitem Faktor die zweite Freigabe geben darf und zu den Freigabeberechtigten zählt; lib/lohnfreigabe-person.mjs; nur genau true); W59 Entscheidung 04.12.2026 11:00 Nr. 1: bei genau einer Leitung erst nach Betreiberfreigabe mit frischem Code und vermerktem Identitätsnachweis (POST /api/lohnfreigabe-betreiberfreigabe)",
+      "produktionsStand": "aktiv-env-mit-vorbehalt",
+      "produktionsHinweis": "FB2-13 Gruppe B (bewusst nicht als globaler Default freigegeben, PRODUKTIV-SCHALTER-LOHN-1217.md: setzt zweite Freigabe und Identitätsprüfung voraus); laut docs/CENTRIC-STAND.md (gemessen 18.12.2026) in der Prod-.env aktiv. Code-Default bleibt schalter-aus."
     },
     "CENTRIC_TARIFWECHSEL_ZUSTIMMUNG": {
       "klasse": "schalter-aus",
-      "quelle": "server/lib/schalter.mjs (W85 F2, Betreiberentscheidung: ausdrückliche Zustimmung, keine Rückwirkung: Tarifwechsel nur über POST /api/tarifwechsel — Betreiber mit zweitem Faktor und frischem Code, Bezug auf die Zustimmung des Kunden, wirksam frühestens ab dem Folgemonat, Verlauf tarifVerlauf (lib/preise.mjs); Betreiber-PUT ändert den Tarif dann nicht mehr (422); nur genau true)"
+      "quelle": "server/lib/schalter.mjs (W85 F2, Betreiberentscheidung: ausdrückliche Zustimmung, keine Rückwirkung: Tarifwechsel nur über POST /api/tarifwechsel — Betreiber mit zweitem Faktor und frischem Code, Bezug auf die Zustimmung des Kunden, wirksam frühestens ab dem Folgemonat, Verlauf tarifVerlauf (lib/preise.mjs); Betreiber-PUT ändert den Tarif dann nicht mehr (422); nur genau true)",
+      "produktionsStand": "aktiv-env",
+      "produktionsHinweis": "FB2-13 Gruppe A (freigegeben, PRODUKTIV-SCHALTER-LOHN-1217.md): laut docs/CENTRIC-STAND.md in der Produktions-.env aktiv; Code-Default/Vorlagen-Guard bleibt schalter-aus (gepinnt in w113-auslieferung.test.js)."
     },
     "CENTRIC_LOHN_AUSNAHME_GESETZLICH": {
       "klasse": "schalter-aus",
-      "quelle": "server/lib/schalter.mjs (S7 Nr. 8: Ausnahmeweg bei genau einer freigabeberechtigten Person nur für Korrekturen mit Anlass gesetzlich, Pflichtbegründung, Protokoll; vor Aktivierung gesonderte Prüfung; nur genau true)"
+      "quelle": "server/lib/schalter.mjs (S7 Nr. 8: Ausnahmeweg bei genau einer freigabeberechtigten Person nur für Korrekturen mit Anlass gesetzlich, Pflichtbegründung, Protokoll; vor Aktivierung gesonderte Prüfung; nur genau true)",
+      "produktionsStand": "aktiv-env-mit-vorbehalt",
+      "produktionsHinweis": "FB2-13 Gruppe B (bewusst nicht als globaler Default freigegeben, PRODUKTIV-SCHALTER-LOHN-1217.md: setzt zweite Freigabe und gesonderte Sicherheits-/Fachprüfung voraus); laut docs/CENTRIC-STAND.md (gemessen 18.12.2026) in der Prod-.env aktiv. Code-Default bleibt schalter-aus."
     },
     "CENTRIC_SCHICHTMODELL_WIRKUNG_AB": {
       "klasse": "konfiguration",
@@ -212,7 +253,9 @@
     },
     "CENTRIC_VORGABEN_PROBELAUF": {
       "klasse": "schalter-aus",
-      "quelle": "server/lib/schalter.mjs (WP-I4, Betreiberentscheidung 25.11. 1.5 C: Plan-Probelauf einer internen Vorgabe, POST /api/vorgaben-probelauf; nur lesen, nur org.edit; nur genau true)"
+      "quelle": "server/lib/schalter.mjs (WP-I4, Betreiberentscheidung 25.11. 1.5 C: Plan-Probelauf einer internen Vorgabe, POST /api/vorgaben-probelauf; nur lesen, nur org.edit; nur genau true)",
+      "produktionsStand": "aktiv-env",
+      "produktionsHinweis": "Laut docs/CENTRIC-STAND.md in der Produktions-.env aktiv (FB1-19, FB4-16); Code-Default/Vorlagen-Guard bleibt schalter-aus."
     },
     "CENTRIC_ALARM_ANMELDEBREMSE": {
       "klasse": "schalter-aus",
@@ -220,15 +263,21 @@
     },
     "CENTRIC_ALTPLAN_VORSCHAU": {
       "klasse": "schalter-aus",
-      "quelle": "server/lib/schalter.mjs (WP-I19 Teil 3: Vorschau einer Altplan-Tabelle, POST /api/altplan-vorschau; nur lesen, nur Leitung, keine Übernahme, kein Modell; nur genau true)"
+      "quelle": "server/lib/schalter.mjs (WP-I19 Teil 3: Vorschau einer Altplan-Tabelle, POST /api/altplan-vorschau; nur lesen, nur Leitung, keine Übernahme, kein Modell; nur genau true)",
+      "produktionsStand": "aktiv-env",
+      "produktionsHinweis": "Laut docs/CENTRIC-STAND.md in der Produktions-.env aktiv (FB1-19, FB4-16); Code-Default/Vorlagen-Guard bleibt schalter-aus."
     },
     "CENTRIC_BERICHT_WUNSCH": {
       "klasse": "schalter-aus",
-      "quelle": "server/lib/schalter.mjs (WP-I7 Rest: Wunschtage, Tausche und Vorgaben ohne Wirkung im Plan im Erfüllungsbericht des Planvorschlags; nur Zählwerte mit Mindestgruppe; nur genau true)"
+      "quelle": "server/lib/schalter.mjs (WP-I7 Rest: Wunschtage, Tausche und Vorgaben ohne Wirkung im Plan im Erfüllungsbericht des Planvorschlags; nur Zählwerte mit Mindestgruppe; nur genau true)",
+      "produktionsStand": "aktiv-env",
+      "produktionsHinweis": "Laut docs/CENTRIC-STAND.md in der Produktions-.env aktiv (FB1-19, FB4-16); Code-Default/Vorlagen-Guard bleibt schalter-aus."
     },
     "CENTRIC_LEITSTAND_HINWEISE": {
       "klasse": "schalter-aus",
-      "quelle": "server/lib/schalter.mjs (WP-I29: F11 Frühwarnungen, F12 Abschluss-Prüfliste, F4 Wochenbriefing ohne KI, POST /api/leitstand-hinweise; nur lesen, Leitung/Planung; nur genau true)"
+      "quelle": "server/lib/schalter.mjs (WP-I29: F11 Frühwarnungen, F12 Abschluss-Prüfliste, F4 Wochenbriefing ohne KI, POST /api/leitstand-hinweise; nur lesen, Leitung/Planung; nur genau true)",
+      "produktionsStand": "aktiv-env",
+      "produktionsHinweis": "Laut docs/CENTRIC-STAND.md in der Produktions-.env aktiv (FB1-19, FB4-16); Code-Default/Vorlagen-Guard bleibt schalter-aus."
     },
     "CENTRIC_ZEIT_PLAUSIBILITAET": {
       "klasse": "schalter-aus",

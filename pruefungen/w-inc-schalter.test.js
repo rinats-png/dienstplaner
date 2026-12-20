@@ -1,0 +1,199 @@
+/* ==========================================================================
+   W-INC-SCHALTER: Regressionstests für FB1-11, FB1-19, FB2-13, FB4-16, FB2-17
+   und UNFERTIG:teilspeicherung (Drift-Abgleich Register ↔ CENTRIC-STAND.md,
+   UI-Degradation bei ausgeschalteten Schaltern, planhistorie-Kopplung und
+   unveränderte Rechts-/Kommerzsperren).
+   ========================================================================== */
+import { describe, it, expect, afterEach } from "vitest";
+import { readFileSync } from "node:fs";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
+import { createElement as h } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
+import { erzeugeImportSchnittstelle, IMPORT_DATEI_AKTIV, IMPORT_PFADE } from "../src/lib/import-schnittstelle.js";
+import { ImportPlanhistorieAnsicht, PlanhistorieArchiv } from "../src/ansichten/import-schicht.jsx";
+import { auswertungSchalterSetzen } from "../src/lib/auswertung-schalter.js";
+import { importAn, planmusterAn } from "../server/lib/schalter.mjs";
+import { FREIGEGEBENER_STAND } from "../server/lib/einwilligung.mjs";
+import { SELBSTBUCHUNG_FREIGEGEBEN } from "../server/lib/selbstbuchung.mjs";
+import { LOESCHWIRKUNG_FREIGEGEBEN, REGELREGISTER_WIRKSAM } from "../server/lib/regelregister.mjs";
+import { AUSFALLKETTE_AN } from "../server/lib/ausfallkette.mjs";
+import { ART17_VORZEITIG_FREIGEGEBEN } from "../src/ansichten/datenschutz.jsx";
+
+const WURZEL = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
+const lies = (rel) => readFileSync(path.join(WURZEL, rel), "utf8");
+
+const SCHALTER_REG = JSON.parse(lies("docs/acc45/RELEASE-SCHALTER.json"));
+const UNFERTIG_REG = JSON.parse(lies("docs/acc45/RELEASE-UNFERTIG.json"));
+const CENTRIC_STAND = lies("docs/CENTRIC-STAND.md");
+
+const fetchBare404 = async () => new Response(JSON.stringify({ fehler: "Gibt es nicht." }), {
+  status: 404,
+  headers: { "content-type": "application/json" },
+});
+const fetchCoded404 = async () => new Response(JSON.stringify({ code: "NICHT_GEFUNDEN", fehler: "Importvorgang nicht gefunden." }), {
+  status: 404,
+  headers: { "content-type": "application/json" },
+});
+
+afterEach(() => {
+  auswertungSchalterSetzen({});
+  delete process.env.CENTRIC_IMPORT_AKTIV;
+  delete process.env.CENTRIC_IMPORT_PLANMUSTER;
+});
+
+describe("FB1-11: Import-Schnittstelle degradiert auf allen 5 Wegen bei 404 ohne Code", () => {
+  it("IMPORT_DATEI_AKTIV bleibt true, Serverschalter importAn bleibt im Default aus", () => {
+    expect(IMPORT_DATEI_AKTIV).toBe(true);
+    expect(importAn()).toBe(false);
+    expect(planmusterAn()).toBe(false);
+  });
+
+  it("mappt 404 ohne Code auf IMPORT_AUS für upload, analyse, vorschau, uebernahme und verwerfen", async () => {
+    const s = erzeugeImportSchnittstelle({ fetchFn: fetchBare404 });
+    const ergebnisse = await Promise.all([
+      s.upload({ name: "p.csv", size: 12 }, "personal"),
+      s.analyse({ vorgang: "v1", blatt: 0, zuordnung: {} }),
+      s.vorschau({ vorgang: "v1", entscheidungen: {}, bestaetigungen: {} }),
+      s.schichtVorschau({ vorgang: "v1", von: "2026-01-01", bis: "2026-01-31", modelle: {}, entscheidungen: {} }),
+      s.zeitraumVorschau({ vorgang: "v1", von: "2026-01-01", bis: "2026-01-31" }),
+      s.uebernahme({ vorgang: "v1", bestaetigung: "b1" }),
+      s.verwerfen({ vorgang: "v1" }),
+    ]);
+    expect(Object.keys(IMPORT_PFADE)).toHaveLength(5);
+    for (const r of ergebnisse) {
+      expect(r).toMatchObject({ ok: false, status: 404, code: "IMPORT_AUS" });
+      expect(r.fehler).toMatch(/noch nicht freigeschaltet/);
+    }
+  });
+
+  it("lässt 404 mit explizitem Code NICHT_GEFUNDEN auf allen Wegen unverändert", async () => {
+    const s = erzeugeImportSchnittstelle({ fetchFn: fetchCoded404 });
+    for (const r of [
+      await s.upload({ name: "p.csv", size: 12 }, "personal"),
+      await s.analyse({ vorgang: "v1", blatt: 0, zuordnung: {} }),
+      await s.vorschau({ vorgang: "v1", entscheidungen: {}, bestaetigungen: {} }),
+      await s.uebernahme({ vorgang: "v1", bestaetigung: "b1" }),
+      await s.verwerfen({ vorgang: "v1" }),
+    ]) {
+      expect(r).toMatchObject({ ok: false, status: 404, code: "NICHT_GEFUNDEN" });
+    }
+  });
+});
+
+describe("FB1-19: Planhistorie-Speicherangebot folgt planhistorieArchiv && planmusterImport", () => {
+  const leerAblauf = {
+    hochladen() {}, verwerfen() {}, zuordnen() {}, zeitraumSetzen() {}, zeitraumAuswerten() {},
+  };
+
+  it("ohne planmusterImport: HistorieWahl verspricht kein Speichern und PlanhistorieArchiv zeigt keinen Speicher-Knopf", () => {
+    auswertungSchalterSetzen({ planhistorieArchiv: true, planmusterImport: false });
+    const wahlHtml = renderToStaticMarkup(h(ImportPlanhistorieAnsicht, {
+      z: { schritt: "wahl", laeuft: false, fehler: null },
+      a: leerAblauf,
+      personen: [],
+    }));
+    expect(wahlHtml).toContain("Nichts wird gespeichert und kein vorhandener Plan verändert.");
+    expect(wahlHtml).not.toContain("wenn du es ausdrücklich wählst");
+
+    const archivHtml = renderToStaticMarkup(h(PlanhistorieArchiv, {
+      personen: [],
+      auftrag: { vorgang: "v1", von: "2025-03-01", bis: "2025-03-31" },
+      dienst: async () => ({ eintraege: [], aufbewahrung: { monate: 24 } }),
+    }));
+    expect(archivHtml).not.toContain("getrennt speichern");
+    expect(archivHtml).toContain("Das Speichern historischer Pläne ist derzeit nicht freigeschaltet");
+  });
+
+  it("mit planhistorieArchiv und planmusterImport: Speicherhinweis und Speicher-Knopf sind sichtbar", () => {
+    auswertungSchalterSetzen({ planhistorieArchiv: true, planmusterImport: true });
+    const wahlHtml = renderToStaticMarkup(h(ImportPlanhistorieAnsicht, {
+      z: { schritt: "wahl", laeuft: false, fehler: null },
+      a: leerAblauf,
+      personen: [],
+    }));
+    expect(wahlHtml).toContain("Gespeichert wird nur, wenn du es ausdrücklich wählst");
+
+    const archivHtml = renderToStaticMarkup(h(PlanhistorieArchiv, {
+      personen: [],
+      auftrag: { vorgang: "v1", von: "2025-03-01", bis: "2025-03-31" },
+      dienst: async () => ({ eintraege: [], aufbewahrung: { monate: 24 } }),
+    }));
+    expect(archivHtml).toContain("01.03.2025 bis 31.03.2025 getrennt speichern");
+  });
+
+  it("PlanhistorieArchiv fängt 404 „Gibt es nicht.“ beim Speichern verständlich ab", () => {
+    const src = lies("src/ansichten/import-schicht.jsx");
+    expect(src).toContain('rumpf && rumpf.aktion === "speichern" && e && e.status === 404');
+    expect(src).toContain("Lesen und Löschen bleiben möglich.");
+  });
+});
+
+describe("Registerabgleich gegen CENTRIC-STAND.md (FB1-11, FB1-19, FB2-13, FB4-16, FB2-17, UNFERTIG:teilspeicherung)", () => {
+  const V = SCHALTER_REG.variablen;
+  const AKTIV_ENV = [
+    "CENTRIC_IMPORT_AKTIV",
+    "CENTRIC_IMPORT_PLANMUSTER",
+    "CENTRIC_ALTPLAN_VORSCHAU",
+    "CENTRIC_VORGABEN_PROBELAUF",
+    "CENTRIC_BERICHT_WUNSCH",
+    "CENTRIC_LEITSTAND_HINWEISE",
+    "CENTRIC_PLAN_NACHTRAG",
+    "CENTRIC_JARBSCHG13_HINWEIS",
+    "CENTRIC_REGELREGISTER_SCHREIBEN",
+    "CENTRIC_LOHNARTEN_EDITOR",
+    "CENTRIC_LOHN_MEHRARBEIT_WAHL",
+    "CENTRIC_LOHN_ZUSCHLAGSBASIS",
+    "CENTRIC_LOHN_KLAERUNG",
+    "CENTRIC_TARIFWECHSEL_ZUSTIMMUNG",
+    "CENTRIC_TEILSPEICHERUNG",
+    "CENTRIC_ABSCHLUSS_SEGMENTWEISE",
+    "CENTRIC_ABSCHLUSS_OHNE_SPERRE",
+  ];
+  const AKTIV_ENV_VORBEHALT = [
+    "CENTRIC_BR_GELTUNG_SERVER",
+    "CENTRIC_LOHN_ZWEITE_FREIGABE",
+    "CENTRIC_LOHN_STORNO",
+    "CENTRIC_LOHN_FOLGEMONATE",
+    "CENTRIC_LOHN_FREIGABE_PERSON",
+    "CENTRIC_LOHN_AUSNAHME_GESETZLICH",
+    "CENTRIC_STEMPEL_SEGMENTWEISE",
+  ];
+
+  it("alle abgeglichenen Schalter behalten klasse schalter-aus und passen zu docs/CENTRIC-STAND.md", () => {
+    expect(SCHALTER_REG.produktionsStandHinweis).toMatch(/schalter-aus bleibt als Vorlagen-Guard/);
+    for (const name of AKTIV_ENV) {
+      expect(CENTRIC_STAND, name).toContain(`\`${name}\``);
+      expect(V[name], name).toMatchObject({ klasse: "schalter-aus", produktionsStand: "aktiv-env" });
+      expect(V[name].produktionsHinweis, name).toBeTruthy();
+    }
+    for (const name of AKTIV_ENV_VORBEHALT) {
+      expect(CENTRIC_STAND, name).toContain(`\`${name}\``);
+      expect(V[name], name).toMatchObject({ klasse: "schalter-aus", produktionsStand: "aktiv-env-mit-vorbehalt" });
+      expect(V[name].produktionsHinweis, name).toBeTruthy();
+    }
+  });
+
+  it("FB2-17 & UNFERTIG:teilspeicherung kennzeichnen Vorlagen-Guard und Produktionsstand konsistent", () => {
+    const teil = UNFERTIG_REG.funktionen.find((f) => f.id === "teilspeicherung");
+    const abschl = UNFERTIG_REG.funktionen.find((f) => f.id === "abschluss-segmentweise");
+    expect(teil).toMatchObject({ produktionsStand: "aktiv-env", ssotPakete: ["WP-48"] });
+    expect(teil.stand).toMatch(/Vorlagen-Guard/);
+    expect(teil.stand).toMatch(/CENTRIC_TEILSPEICHERUNG=true/);
+    expect(abschl).toMatchObject({ produktionsStand: "aktiv-env", ssotPakete: ["WP-48"] });
+    expect(abschl.stand).toMatch(/Vorlagen-Guard/);
+    expect(abschl.stand).toMatch(/CENTRIC_ABSCHLUSS_SEGMENTWEISE=true/);
+  });
+
+  it("rechtliche und kommerzielle Sperren bleiben unangetastet geschlossen", () => {
+    expect(FREIGEGEBENER_STAND).toBeNull();
+    expect(SELBSTBUCHUNG_FREIGEGEBEN).toBe(false);
+    expect(LOESCHWIRKUNG_FREIGEGEBEN).toBe(false);
+    expect(REGELREGISTER_WIRKSAM).toBe(false);
+    expect(AUSFALLKETTE_AN).toBe(false);
+    expect(ART17_VORZEITIG_FREIGEGEBEN).toBe(false);
+    const gk = lies("server/funktionen/grosskunden.mjs");
+    expect(gk).toContain("buchungAktiv: false");
+    expect(gk).not.toContain("buchungAktiv: true");
+  });
+});

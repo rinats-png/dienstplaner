@@ -9,7 +9,7 @@ import { Sheet } from "../ui/leisten.jsx";
 import { importParsen, importZuordnen, importPruefen, IMPORT_BEISPIEL } from "../lib/fachlogik.js";
 import { rolle } from "../lib/rollen.js";
 import { darf } from "../lib/berechtigung.js";
-/* IMP-4: Dateiimport über den Import-Endpunkt (IMP-3). IMPORT_DATEI_AKTIV bleibt false, bis der Import freigegeben ist. */
+/* IMP-4: Dateiimport über den Import-Endpunkt (IMP-3). IMPORT_DATEI_AKTIV ist seit 2026-11-29 true; maßgeblich bleibt CENTRIC_IMPORT_AKTIV. */
 import { IMPORT_DATEI_AKTIV, erzeugeImportSchnittstelle } from "../lib/import-schnittstelle.js";
 import { ImportDatei } from "./import-datei.jsx";
 import { ImportSchicht } from "./import-schicht.jsx";
