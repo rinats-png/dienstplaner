@@ -258,6 +258,8 @@ html:has(.tourleiste[aria-label$="eingeklappt"]:not([style*="display: none"])){s
   .tabbar button.on{background:var(--rahmen-an-grund); color:var(--rahmen-an-schrift); font-weight:650;}
   .sw-root .bereich{padding-bottom:calc(88px + env(safe-area-inset-bottom));}
   html:has(.tabbar){scroll-padding-bottom:calc(96px + env(safe-area-inset-bottom));}
+  html:has(.tabbar):has(.tourleiste:not([style*="display: none"])){scroll-padding-bottom:calc(380px + 84px + env(safe-area-inset-bottom));}
+  .sw-root:has(.tabbar):has(.tourleiste:not([style*="display: none"])) .bereich{padding-bottom:calc(380px + 84px + env(safe-area-inset-bottom));}
   html:has(.tabbar):has(.tourleiste[aria-label$="eingeklappt"]:not([style*="display: none"])){scroll-padding-bottom:calc(176px + env(safe-area-inset-bottom));}
   .sw-root:has(.tabbar):has(.tourleiste[aria-label$="eingeklappt"]:not([style*="display: none"])) .bereich{padding-bottom:calc(176px + env(safe-area-inset-bottom));}
   .tourleiste{bottom:calc(84px + env(safe-area-inset-bottom)) !important;}

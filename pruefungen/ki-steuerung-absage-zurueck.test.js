@@ -105,25 +105,120 @@ describe("KI-Steuerung: setzeKiPause mit Rollback und Rückleseprüfung (FB4-12)
     expect(zweiter.meldungen[0][1]).toBeNull();
     expect(zweiter.ref.current.mandanten[0].einstellungen.kiSteuerung).toEqual(alt);
   });
-  it("überlappende Klicks: ältere Rücklesung überschreibt neuere Absicht nicht", async () => {
-    const callbacks = [];
-    SPM.schreib = (_b, opt) => callbacks.push(opt);
+  it("überlappende Klicks: zweiter Klick wird abgewiesen und schmuggelt keine abgelehnte Absicht in den Serverstand", async () => {
+    const schreibAufrufe = [];
+    SPM.schreib = (bestand, opt) => schreibAufrufe.push({ bestand, opt });
     const leser = [];
     SPM.liesZumVergleich = () => new Promise((resolve) => leser.push(resolve));
     const { ref, meldungen, akt } = aufbau(null);
-    akt.setzeKiSteuerung({ betriebsratFrage: { antwort: "ja" } });
+
     akt.setzeKiSteuerung({ betrieb: { an: true } });
-    callbacks[0].onGespeichert();
-    callbacks[1].onGespeichert();
-    const stand1 = { betriebsratFrage: { antwort: "ja", am: "2026-12-20T12:00:00.000Z", vonRolle: "leitung" } };
-    const stand2 = { ...stand1, betrieb: { an: true, am: "2026-12-20T12:00:01.000Z", vonRolle: "leitung" } };
-    leser[0]({ mandanten: [{ id: "m1", einstellungen: { kiSteuerung: stand1 } }] });
-    await Promise.resolve();
-    await Promise.resolve();
-    // Neuere Absicht darf durch ältere Rücklesung nicht verloren gehen.
-    expect(ref.current.mandanten[0].einstellungen.kiSteuerung.betrieb).toEqual({ an: true });
+    // Solange die erste Änderung noch unterwegs ist, müssen alle drei Aktionen abgewiesen werden.
+    akt.setzeKiSteuerung({ betriebsratFrage: { antwort: "nein" } });
+    akt.setzeKiPause(true);
+    akt.verlangeKiPause(0);
+
+    expect(schreibAufrufe).toHaveLength(1);
+    expect(ref.current.mandanten[0].einstellungen.kiSteuerung).toEqual({ betrieb: { an: true } });
+    expect(meldungen).toHaveLength(3);
+    for (const [text, schritt] of meldungen) {
+      expect(text).toBe("Eine andere Änderung der Steuerung wird noch gespeichert. Bitte warten, bis sie bestätigt ist, und dann erneut versuchen.");
+      expect(schritt).toBeNull();
+    }
+
+    // Der Server lehnt die erste Änderung ab: sauber zurücknehmen und Sperre erst nach Rücklesung freigeben.
+    schreibAufrufe[0].opt.onGespeichert();
+    akt.setzeKiSteuerung({ betriebsratFrage: { antwort: "nein" } });
+    expect(schreibAufrufe).toHaveLength(1);
+    expect(meldungen).toHaveLength(4);
+    expect(meldungen[3][0]).toBe("Eine andere Änderung der Steuerung wird noch gespeichert. Bitte warten, bis sie bestätigt ist, und dann erneut versuchen.");
+    leser[0]({ mandanten: [{ id: "m1", einstellungen: {} }] });
+    await vi.waitFor(() => expect(meldungen).toHaveLength(5));
+    expect(meldungen[4][0]).toMatch(/nicht übernommen/);
+    expect(meldungen[4][1]).toBeNull();
+    expect(ref.current.mandanten[0].einstellungen.kiSteuerung).toEqual({});
+
+    // Erst nach der Rücknahme ist der Weg wieder frei — die neue Absicht enthält das abgelehnte Einschalten nicht.
+    akt.setzeKiSteuerung({ betriebsratFrage: { antwort: "nein" } });
+    expect(schreibAufrufe).toHaveLength(2);
+    expect(schreibAufrufe[1].bestand.mandanten[0].einstellungen.kiSteuerung).toEqual({ betriebsratFrage: { antwort: "nein" } });
+    schreibAufrufe[1].opt.onGespeichert();
+    const stand2 = { betriebsratFrage: { antwort: "nein", am: "2026-12-20T12:00:01.000Z", vonRolle: "leitung" } };
     leser[1]({ mandanten: [{ id: "m1", einstellungen: { kiSteuerung: stand2 } }] });
-    await vi.waitFor(() => expect(meldungen).toHaveLength(1));
+    await vi.waitFor(() => expect(meldungen).toHaveLength(6));
     expect(ref.current.mandanten[0].einstellungen.kiSteuerung).toEqual(stand2);
+  });
+
+  it("setzeKiSteuerung: !gelesen (Lesefehler oder unlesbar) nimmt vorläufige Absicht zurück und gibt Sperre frei", async () => {
+    const altSteuerung = { betrieb: { an: false, am: "2026-11-01T00:00:00.000Z", vonRolle: "leitung" } };
+    SPM.schreib = (_b, opt) => opt.onGespeichert();
+    SPM.liesZumVergleich = async () => { throw new Error("offline"); };
+    const erster = aufbau(altSteuerung);
+    erster.akt.setzeKiSteuerung({ betrieb: { an: true } });
+    await vi.waitFor(() => expect(erster.meldungen).toHaveLength(1));
+    expect(erster.meldungen[0][0]).toMatch(/nicht bestätigen/);
+    expect(erster.meldungen[0][1]).toBeNull();
+    expect(erster.ref.current.mandanten[0].einstellungen.kiSteuerung).toEqual(altSteuerung);
+
+    SPM.liesZumVergleich = async () => null;
+    const zweiter = aufbau(altSteuerung);
+    zweiter.akt.setzeKiSteuerung({ betrieb: { an: true } });
+    await vi.waitFor(() => expect(zweiter.meldungen).toHaveLength(1));
+    expect(zweiter.meldungen[0][0]).toMatch(/nicht bestätigen/);
+    expect(zweiter.meldungen[0][1]).toBeNull();
+    expect(zweiter.ref.current.mandanten[0].einstellungen.kiSteuerung).toEqual(altSteuerung);
+  });
+
+  it("Sperre wird bei synchronem Throw, gesperrtem Speicherweg, Fehler, Konflikt und verlangeKiPause wieder freigegeben", async () => {
+    // Synchroner Throw in SP.schreib
+    SPM.schreib = () => { throw new Error("kaputt"); };
+    const s1 = aufbau(alt);
+    s1.akt.setzeKiSteuerung({ betrieb: { an: false } });
+    expect(s1.meldungen).toHaveLength(1);
+    expect(s1.meldungen[0][0]).toMatch(/konnte nicht gespeichert werden/);
+    expect(s1.meldungen[0][1]).toBeNull();
+    expect(s1.ref.current.mandanten[0].einstellungen.kiSteuerung).toEqual(alt);
+
+    // Gesperrter Speicherweg ({ ok: false, gesperrt: true }) ohne Callback
+    SPM.schreib = () => Promise.resolve({ ok: false, gesperrt: true });
+    const s2 = aufbau(alt);
+    s2.akt.setzeKiPause(true);
+    await vi.waitFor(() => expect(s2.meldungen).toHaveLength(1));
+    expect(s2.meldungen[0][0]).toMatch(/konnte nicht gespeichert werden/);
+    expect(s2.meldungen[0][1]).toBeNull();
+    expect(s2.ref.current.mandanten[0].einstellungen.kiSteuerung).toEqual(alt);
+
+    // verlangeKiPause blockiert während laufendem Speichern und gibt nach Erfolg/Fehler/Konflikt wieder frei
+    const verlangen = [];
+    SPM.schreib = (_b, opt) => verlangen.push(opt);
+    const s3 = aufbau(alt);
+    s3.akt.verlangeKiPause(1);
+    s3.akt.setzeKiSteuerung({ betrieb: { an: false } });
+    expect(verlangen).toHaveLength(1);
+    expect(s3.meldungen[0][0]).toMatch(/wird noch gespeichert/);
+    verlangen[0].onKonflikt();
+    expect(s3.ref.current.mandanten[0].einstellungen.kiSteuerung).toEqual(alt);
+
+    s3.akt.verlangeKiPause(1);
+    expect(verlangen).toHaveLength(2);
+    verlangen[1].onGespeichert();
+    expect(s3.meldungen.at(-1)[0]).toMatch(/Leitung ist benachrichtigt/);
+
+    // Danach wieder frei für Fehler-Ausgang (vorheriges gespeichertes Verlangen bleibt erhalten)
+    s3.akt.verlangeKiPause(2);
+    expect(verlangen).toHaveLength(3);
+    verlangen[2].onFehler();
+    expect(s3.meldungen.at(-1)[1]).toBeNull();
+    expect(s3.ref.current.mandanten[0].einstellungen.kiSteuerung).toEqual({ ...alt, pauseVerlangen: { status: "offen", nr: 1 } });
+
+    // Synchroner Throw in upd() gibt die Sperre ebenfalls wieder frei
+    const refThrow = { current: { session: { mandantId: "m1" }, mandanten: [{ id: "m1", einstellungen: { kiSteuerung: alt } }] } };
+    const aktThrow = kiSteuerungAktionen({ ref: refThrow, melde: () => {}, upd: () => { throw new Error("upd-fehler"); } });
+    expect(() => aktThrow.setzeKiSteuerung({ betrieb: { an: false } })).toThrow("upd-fehler");
+    SPM.schreib = (_b, opt) => opt.onFehler();
+    const s4 = aufbau(alt);
+    s4.akt.setzeKiSteuerung({ betrieb: { an: false } });
+    expect(s4.meldungen).toHaveLength(1);
+    expect(s4.meldungen[0][0]).toMatch(/konnte nicht gespeichert werden/);
   });
 });
