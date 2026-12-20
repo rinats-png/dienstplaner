@@ -204,9 +204,19 @@ describe("src/regelbaukasten.js — Randwerte, Div-0, NaN und Determinismus", ()
     expect(() => zeitraum({ art: "rollierend", einheit: "tage", laenge: 7 }, "2026-02-30")).toThrow();
   });
 
-  it("grenzregel akzeptiert NaN nicht als erfüllte Grenze und meldet NaN/Infinity-Werte als offen", () => {
-    const rNan = R({ typ: "grenzregel", parameter: { groesse: "Std", hoechstens: NaN } });
-    expect(() => grenzregel(rNan, { wert: 10 })).toThrow();
+  it("grenzregel akzeptiert NaN/Leerstring/Boolean/Array nicht als Grenze und meldet NaN/Infinity-Werte als offen", () => {
+    for (const bad of [NaN, Infinity, -Infinity, "", "   ", false, true, [], "abc"]) {
+      const rBad = R({ typ: "grenzregel", parameter: { groesse: "Std", hoechstens: bad } });
+      expect(() => grenzregel(rBad, { wert: 10 }), `hoechstens=${String(bad)}`).toThrow();
+      const rBadMin = R({ typ: "grenzregel", parameter: { groesse: "Std", mindestens: bad } });
+      expect(() => grenzregel(rBadMin, { wert: 10 }), `mindestens=${String(bad)}`).toThrow();
+      const rAus = R({ typ: "grenzregel", parameter: { groesse: "Std", hoechstens: bad, grenzeAus: "betrieb" } });
+      expect(grenzregel(rAus, { wert: 10 }).status, `grenzeAus=${String(bad)}`).toBe("offen");
+    }
+
+    const rStr = R({ typ: "grenzregel", parameter: { groesse: "Std", hoechstens: "10" } });
+    expect(grenzregel(rStr, { wert: 10 }).status).toBe("erfuellt");
+    expect(grenzregel(rStr, { wert: 11 }).status).toBe("verletzt");
 
     const r = R({ typ: "grenzregel", parameter: { groesse: "Std", hoechstens: 0.3 } });
     expect(grenzregel(r, { wert: 0.1 + 0.2 }).status).toBe("erfuellt");
