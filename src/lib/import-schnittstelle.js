@@ -56,8 +56,11 @@ export function erzeugeImportSchnittstelle({ fetchFn } = {}) {
   const f = fetchFn || (typeof fetch === "function" ? importAnfrage : null);
   const senden = async (pfad, init) => {
     if (!f) return NETZFEHLER;
-    try { return await antwortLesen(await f(pfad, { credentials: "same-origin", method: "POST", ...init })); }
-    catch { return NETZFEHLER; }
+    try {
+      const r = await antwortLesen(await f(pfad, { credentials: "same-origin", method: "POST", ...init }));
+      /* Serverschalter aus: 404 ohne Code (server/funktionen/import.mjs AUS); ein Vorgang „nicht gefunden“ trägt den Code NICHT_GEFUNDEN. */
+      return !r.ok && r.status === 404 && r.code === "FEHLER" ? IMPORT_AUS : r;
+    } catch { return NETZFEHLER; }
   };
   const json = (pfad, rumpf) => senden(pfad, { headers: { "content-type": "application/json" }, body: JSON.stringify(rumpf) });
   return {
@@ -68,10 +71,8 @@ export function erzeugeImportSchnittstelle({ fetchFn } = {}) {
       const r = await senden(`${IMPORT_PFADE.upload}?art=${encodeURIComponent(art)}`, {
       headers: { "content-type": "application/octet-stream", "x-dateiname": encodeURIComponent(String((datei && datei.name) || "")) },
       body: datei });
-      /* Serverschalter aus: 404 ohne Code (server/funktionen/import.mjs AUS); ein Vorgang „nicht gefunden“ trägt den Code NICHT_GEFUNDEN. */
       /* W5 I-1: Die Rumpfgrenze in server.mjs antwortet 413 ohne Code, noch vor dem Importweg. */
-      if (!r.ok && r.status === 413 && r.code === "FEHLER") return ZU_GROSS;
-      return !r.ok && r.status === 404 && r.code === "FEHLER" ? IMPORT_AUS : r; },
+      return !r.ok && r.status === 413 && r.code === "FEHLER" ? ZU_GROSS : r; },
     analyse: ({ vorgang, blatt, zuordnung }) => json(IMPORT_PFADE.analyse, { vorgang, blatt, zuordnung }),
     vorschau: ({ vorgang, entscheidungen, bestaetigungen, einheitenAnlegen }) =>
       json(IMPORT_PFADE.vorschau, { vorgang, entscheidungen, bestaetigungen, einheitenAnlegen }),

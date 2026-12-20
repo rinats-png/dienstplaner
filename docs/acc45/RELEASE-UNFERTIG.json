@@ -68,7 +68,9 @@
       "variablen": [
         "CENTRIC_TEILSPEICHERUNG"
       ],
-      "stand": "aus bis Oberfläche WP-48.5 und Betreiberfreigabe",
+      "stand": "Bewusster Vorlagen-Guard (Code-Default AUS, G3/G8-Blocker für WP-48 in Release-Vorlagen bis WP-48.9-Abschluss/Voll-PUT-Abschaltung). Die Oberfläche WP-48.5 ist gebaut und angebunden (src/speicher.js, teilwegUebernehmen); laut docs/CENTRIC-STAND.md ist CENTRIC_TEILSPEICHERUNG=true in der Produktions-.env aktiv.",
+      "produktionsStand": "aktiv-env",
+      "produktionsHinweis": "In docs/CENTRIC-STAND.md als live aktiv geführt; bleibt hier und in RELEASE-SCHALTER.json (schalter-aus) bewusst als Vorlagen-Guard stehen, damit Release-Vorlagen den Schalter nicht ungeprüft aktivieren.",
       "quelle": "server/lib/schalter.mjs; docs/acc45/WP48-TEILSPEICHERUNG.md",
       "ssotPakete": [
         "WP-48"
@@ -87,7 +89,9 @@
         "CENTRIC_ABSCHLUSS_SEGMENTWEISE",
         "CENTRIC_ABSCHLUSS_OHNE_SPERRE"
       ],
-      "stand": "aus bis Messung auf Staging (WP-48.9) und Betreiberfreigabe",
+      "stand": "Bewusster Vorlagen-Guard (Code-Default AUS, G3/G8-Blocker für WP-48 in Release-Vorlagen bis Messung/Abnahme WP-48.9 auf Zielgröße). Laut docs/CENTRIC-STAND.md sind CENTRIC_ABSCHLUSS_SEGMENTWEISE=true und CENTRIC_ABSCHLUSS_OHNE_SPERRE=true in der Produktions-.env aktiv (FB2-17).",
+      "produktionsStand": "aktiv-env",
+      "produktionsHinweis": "In docs/CENTRIC-STAND.md als live aktiv geführt; bleibt hier und in RELEASE-SCHALTER.json (schalter-aus) bewusst als Vorlagen-Guard stehen. Hinweis: CENTRIC_STEMPEL_SEGMENTWEISE (server/lib/schalter.mjs:217, daten.mjs:3980) ist laut CENTRIC-STAND.md (18.12.2026) ebenfalls in der Prod-.env aktiv, als Code-Default aber bis Zielsystem-Messung AUS (aktiv-env-mit-vorbehalt in RELEASE-SCHALTER.json).",
       "quelle": "server/lib/schalter.mjs",
       "ssotPakete": [
         "WP-48"

@@ -2579,7 +2579,8 @@ async function behandeln(req, context, ctx) {
         /* IMP-7: Angebot der Musteranalyse im Importdialog; die Rechte prüft /api/import selbst. */
         ...((s.rolle === "leitung" || s.rolle === "planer") && s.demo !== true && s.person !== null && s.person !== undefined && importAn() && planmusterAn()
           ? { planmusterImport: true } : {}),
-        /* 1B: Ablage und Ansicht historischer Pläne (nur Leitung; Vorgabe aus, lib/planhistorie.mjs). */
+        /* 1B: Ablage historischer Pläne (seit 18.12.2026 PLANHISTORIE_FREIGEGEBEN=true; Lesen/Export/Löschen nur Leitung;
+           Speichern in server/funktionen/planhistorie.mjs zusätzlich an importAn() && planmusterAn(), d. h. planmusterImport, gekoppelt). */
         ...(s.rolle === "leitung" && s.demo !== true && s.person !== null && s.person !== undefined && PLANHISTORIE_FREIGEGEBEN
           ? { planhistorieArchiv: true } : {}),
         /* F23: Löschlauf je Kategorie (nur mit CENTRIC_LOESCHWEG_KONTROLLIERT UND CENTRIC_TEILSPEICHERUNG, da POST /api/loeschlauf
