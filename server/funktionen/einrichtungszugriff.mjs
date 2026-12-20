@@ -38,8 +38,10 @@ import { bestandLesenStreng, bestandSchreiben, unterRaumsperre } from "../lib/be
 import { sitzungsRaumTor } from "../lib/loeschbuch.mjs";
 import { erstleitungMarkeLesen } from "../lib/erstleitung.mjs";
 import { LOESCHWIRKUNG_FREIGEGEBEN } from "../lib/regelregister.mjs";
-import { eigenerMandant, darf, wirksameRolle } from "../lib/rechte.mjs";
-import { herkunftErlaubt } from "../lib/schutz.mjs";
+import { eigenerMandant, darf, wirksameRolle, sitzungsRolleBekannt } from "../lib/rechte.mjs";
+import { herkunftErlaubt, bremse, kennungPerson, zuVielAntwort } from "../lib/schutz.mjs";
+import { betreiberPflicht, rollenSitzungOhneFaktor } from "../lib/betreiber-zweifaktor.mjs";
+import { merkmalAus, sitzungBeenden } from "../lib/sitzungen.mjs";
 import { zuTief, zuTiefRumpf } from "../lib/rumpftiefe.mjs";
 import { qaBetreiberRaum } from "../lib/qa-raum.mjs";
 import {
@@ -991,20 +993,28 @@ async function auditLesen(store, id) {
 async function ablaufPruefen(store, vorgang) {
   if (!vorgang || !vorgang.zugriffAktiv) return vorgang;
   const jetzt = jetztMs();
-  if (typeof vorgang.gueltigBis === "number" && jetzt >= vorgang.gueltigBis) {
-    vorgang.zugriffAktiv = false;
-    vorgang.status = "abgelaufen";
-    vorgang.beendetAm = jetztIso(jetzt);
-    vorgang.beendetGrund = "abgelaufen";
-    await vorgangSpeichern(store, vorgang);
-    await auditAnhaengen(store, vorgang.id, {
-      wer: { art: "kunde", name: "System", rolle: "automatisch" },
-      aktion: "zugriff_abgelaufen",
-      anzahl: 0,
-      hinweis: "Maximale Zugriffsdauer von 4 Stunden erreicht — Betreiberzugriff beendet.",
-    });
-  }
-  return vorgang;
+  if (typeof vorgang.gueltigBis !== "number" || jetzt < vorgang.gueltigBis) return vorgang;
+  return unterRaumsperre(LOCK_KEY(vorgang.id), async () => {
+    const aktuell = await vorgangLesen(store, vorgang.id);
+    if (!aktuell || !aktuell.zugriffAktiv) return aktuell || vorgang;
+    const jetztImLock = jetztMs();
+    if (typeof aktuell.gueltigBis !== "number" || jetztImLock < aktuell.gueltigBis) return aktuell;
+    aktuell.zugriffAktiv = false;
+    aktuell.status = "abgelaufen";
+    aktuell.beendetAm = jetztIso(jetztImLock);
+    aktuell.beendetGrund = "abgelaufen";
+    await vorgangSpeichern(store, aktuell);
+    const audit = await auditLesen(store, aktuell.id);
+    if (!audit.some((e) => e && e.aktion === "zugriff_abgelaufen")) {
+      await auditAnhaengen(store, aktuell.id, {
+        wer: { art: "kunde", name: "System", rolle: "automatisch" },
+        aktion: "zugriff_abgelaufen",
+        anzahl: 0,
+        hinweis: "Maximale Zugriffsdauer von 4 Stunden erreicht — Betreiberzugriff beendet.",
+      });
+    }
+    return aktuell;
+  });
 }
 
 /** Mandant aus dem Bestand eines Raums holen. */
@@ -1050,6 +1060,34 @@ function hashGleich(a, b) {
 }
 
 /**
+ * Entfernt sämtliche personenbezogenen Entwurfsdaten (Personal, Schichtplan, Rollenentwurf,
+ * Konfliktmeldungen, Dateiquellen, Freitext-Ablehnungsgrund, Preisvorschau, Akteurnamen)
+ * aus einem abgelaufenen/beendeten Vorgang; das unveränderliche Audit-Protokoll bleibt erhalten.
+ */
+async function vorgangPiiBereinigen(store, vorgang, ms, fristTage) {
+  const personalEntfernt = Array.isArray(vorgang.personal) ? vorgang.personal.length : 0;
+  const schichtplanEntfernt = Array.isArray(vorgang.schichtplan) ? vorgang.schichtplan.length : 0;
+  vorgang.personal = [];
+  vorgang.schichtplan = [];
+  vorgang.rollenEntwurf = {};
+  vorgang.konflikte = [];
+  vorgang.personalQuelle = null;
+  vorgang.schichtplanQuelle = null;
+  vorgang.ablehnungGrund = null;
+  vorgang.preisVorschau = null;
+  vorgang.beantragtVon = null;
+  vorgang.entschiedenVon = null;
+  vorgang.piiBereinigtAm = jetztIso(ms);
+  await vorgangSpeichern(store, vorgang);
+  await auditAnhaengen(store, vorgang.id, {
+    wer: { art: "kunde", name: "System", rolle: "automatisch" },
+    aktion: "aufbewahrung_bereinigt",
+    anzahl: personalEntfernt + schichtplanEntfernt,
+    hinweis: `Aufbewahrungsfrist (${fristTage} Tage) erreicht — Entwurfsdaten unwiderruflich bereinigt.`,
+  });
+}
+
+/**
  * 30-Tage-Aufbewahrungsprüfung für beendete Einrichtungsvorgänge.
  * Solange LOESCHWIRKUNG_FREIGEGEBEN false ist, arbeitet die Funktion ausschließlich
  * im Vorschaumodus und löscht keinen einzigen Datensatz.
@@ -1059,13 +1097,29 @@ export async function einrichtungsAufbewahrungPruefen(store, { ms = jetztMs(), f
   const fristMs = tage * 86400_000;
   const ids = await indexLesen(store);
   const kandidaten = [];
+  let geloescht = 0;
   for (const id of ids) {
     const v = await vorgangLesen(store, id);
-    if (!v || v.zugriffAktiv) continue;
+    if (!v || v.zugriffAktiv || v.piiBereinigtAm) continue;
     if (!["abgelehnt", "widerrufen", "abgelaufen", "uebernommen"].includes(v.status)) continue;
     const zeit = Date.parse(v.beendetAm || v.uebernommenAm || v.aktualisiertAm || "");
-    if (Number.isFinite(zeit) && ms - zeit > fristMs) {
+    if (!Number.isFinite(zeit) || ms - zeit <= fristMs) continue;
+    if (!LOESCHWIRKUNG_FREIGEGEBEN) {
       kandidaten.push(v.id);
+      continue;
+    }
+    const bereinigt = await unterRaumsperre(LOCK_KEY(id), async () => {
+      const aktuell = await vorgangLesen(store, id);
+      if (!aktuell || aktuell.zugriffAktiv || aktuell.piiBereinigtAm) return false;
+      if (!["abgelehnt", "widerrufen", "abgelaufen", "uebernommen"].includes(aktuell.status)) return false;
+      const zeitAktuell = Date.parse(aktuell.beendetAm || aktuell.uebernommenAm || aktuell.aktualisiertAm || "");
+      if (!Number.isFinite(zeitAktuell) || ms - zeitAktuell <= fristMs) return false;
+      await vorgangPiiBereinigen(store, aktuell, ms, tage);
+      return true;
+    });
+    if (bereinigt) {
+      kandidaten.push(id);
+      geloescht++;
     }
   }
   return {
@@ -1074,7 +1128,7 @@ export async function einrichtungsAufbewahrungPruefen(store, { ms = jetztMs(), f
     fristTage: tage,
     geprueft: ids.length,
     kandidaten,
-    geloescht: 0,
+    geloescht,
   };
 }
 
@@ -1112,6 +1166,7 @@ function vorgangZusammenfassung(v) {
     anzahlKonflikteWarnung: warnungen,
     personalQuelle: v.personalQuelle,
     schichtplanQuelle: v.schichtplanQuelle,
+    piiBereinigtAm: v.piiBereinigtAm || null,
     aktualisiertAm: v.aktualisiertAm,
   };
 }
@@ -1199,7 +1254,17 @@ async function sitzungPruefen(req, store) {
   const gelesen = await arbeitssitzungLesen(req, { store });
   const s = gelesen && gelesen.sitzung;
   if (!s) return { ok: false, antwort: fehlerAntwort(401, "NICHT_ANGEMELDET", "Bitte zuerst anmelden.") };
+  if (s.demo === true || s.nurSicherung === true || s.intelligence === true || s.platzhalter === true) {
+    return { ok: false, antwort: fehlerAntwort(403, "KEIN_ZUGRIFF", "Keine Berechtigung für den Einrichtungszugriff.") };
+  }
   if (s.rolle === "betreiber") {
+    if (betreiberPflicht() && s.zweifaktor !== true) {
+      await sitzungBeenden(merkmalAus(req));
+      return {
+        ok: false,
+        antwort: fehlerAntwort(401, "ZWEITER_FAKTOR", "Für Betreiber ist ein zweiter Faktor Pflicht. Bitte neu anmelden.", { zweifaktor: "neu-anmelden" }),
+      };
+    }
     return {
       ok: true,
       sitzung: s,
@@ -1208,13 +1273,23 @@ async function sitzungPruefen(req, store) {
       wer: { art: "betreiber", name: textBereinigen(s.name || "Betreiber", 80), rolle: "betreiber" },
     };
   }
+  if (!sitzungsRolleBekannt(s.rolle)) {
+    return { ok: false, antwort: fehlerAntwort(403, "KEIN_ZUGRIFF", "Keine Berechtigung für den Einrichtungszugriff.") };
+  }
   const tor = await sitzungsRaumTor(store, s);
   if (tor) return { ok: false, antwort: tor };
   const g = await bestandLesenStreng(store, s.bestand);
   const m = g && g.bestand ? eigenerMandant(g.bestand, s) : null;
   if (!m) return { ok: false, antwort: fehlerAntwort(403, "KEIN_MANDANT", "Kein gültiger Mandant in dieser Sitzung.") };
-  const rolle = wirksameRolle(s, g.bestand) || s.rolle;
-  const hatRecht = rolle === "leitung" || darf(rolle, "org.edit");
+  const rolle = wirksameRolle(s, g.bestand);
+  if (rollenSitzungOhneFaktor(s, rolle)) {
+    await sitzungBeenden(merkmalAus(req));
+    return {
+      ok: false,
+      antwort: fehlerAntwort(401, "ZWEITER_FAKTOR", "Für diese Rolle ist ein zweiter Faktor Pflicht. Bitte neu anmelden.", { zweifaktor: "neu-anmelden" }),
+    };
+  }
+  const hatRecht = sitzungsRolleBekannt(rolle) && (rolle === "leitung" || darf(rolle, "org.edit"));
   if (!hatRecht) {
     return {
       ok: false,
@@ -1381,7 +1456,7 @@ export default async function handler(req) {
       if (!v || !darfVorgangSehen(auth, v)) return fehlerAntwort(404, "NICHT_GEFUNDEN", "Einrichtungsvorgang nicht gefunden.");
       v = await ablaufPruefen(store, v);
       const { mandant } = await mandantAusRaum(store, v.raum, v.mandantId);
-      if (mandant && v.status !== "uebernommen") {
+      if (mandant && v.status !== "uebernommen" && !v.piiBereinigtAm) {
         v.konflikte = konflikteErkennen(v, mandant);
         v.preisVorschau = preisAuswirkungBerechnen(v, mandant);
       }
@@ -1404,9 +1479,11 @@ export default async function handler(req) {
       }
       const { mandant } = await mandantAusRaum(store, v.raum, v.mandantId);
       if (!mandant) return fehlerAntwort(404, "MANDANT_NICHT_GEFUNDEN", "Mandant nicht gefunden.");
-      const preisVorschau = v.status === "uebernommen" && v.preisVorschau
-        ? v.preisVorschau
-        : preisAuswirkungBerechnen(v, mandant);
+      const preisVorschau = v.piiBereinigtAm
+        ? null
+        : v.status === "uebernommen" && v.preisVorschau
+          ? v.preisVorschau
+          : preisAuswirkungBerechnen(v, mandant);
       return jsonAntwort({
         ok: true,
         preisVorschau,
@@ -1489,6 +1566,9 @@ export default async function handler(req) {
   if (pfad === "/api/einrichtungszugriff/personal") {
     if (req.method !== "POST") return fehlerAntwort(405, "METHODE", "Nur POST erlaubt.");
     if (!auth.istBetreiber) return fehlerAntwort(403, "NUR_BETREIBER", "Nur der Betreiber darf die Personaldatei hochladen.");
+    const bu = await bremse("einrichtungszugriff-upload", kennungPerson(auth.sitzung));
+    if (bu.fehler) return fehlerAntwort(503, "BREMSE_NICHT_VERFUEGBAR", "Die Anfrageprüfung ist gerade nicht verfügbar. Bitte später erneut versuchen.");
+    if (!bu.frei) return zuVielAntwort(bu.wartet);
     const parsed = await jsonLesen(req, MAX_UPLOAD_BYTES + 64 * 1024);
     if (parsed.fehler) return parsed.fehler;
     const id = textBereinigen(parsed.daten.id, 40);
@@ -1541,6 +1621,9 @@ export default async function handler(req) {
   if (pfad === "/api/einrichtungszugriff/schichtplan") {
     if (req.method !== "POST") return fehlerAntwort(405, "METHODE", "Nur POST erlaubt.");
     if (!auth.istBetreiber) return fehlerAntwort(403, "NUR_BETREIBER", "Nur der Betreiber darf den Schichtplan hochladen.");
+    const bu = await bremse("einrichtungszugriff-upload", kennungPerson(auth.sitzung));
+    if (bu.fehler) return fehlerAntwort(503, "BREMSE_NICHT_VERFUEGBAR", "Die Anfrageprüfung ist gerade nicht verfügbar. Bitte später erneut versuchen.");
+    if (!bu.frei) return zuVielAntwort(bu.wartet);
     const parsed = await jsonLesen(req, MAX_UPLOAD_BYTES + 64 * 1024);
     if (parsed.fehler) return parsed.fehler;
     const id = textBereinigen(parsed.daten.id, 40);
@@ -1683,6 +1766,9 @@ export default async function handler(req) {
       if (v.status === "uebernommen") {
         return fehlerAntwort(409, "BEREITS_UEBERNOMMEN", "Dieser Entwurf wurde bereits übernommen.");
       }
+      if (v.piiBereinigtAm) {
+        return fehlerAntwort(409, "ENTWURF_BEREINIGT", "Die Entwurfsdaten wurden nach Ablauf der Aufbewahrungsfrist bereits bereinigt.");
+      }
       if (!["uebergeben", "aktiv", "widerrufen", "abgelaufen"].includes(v.status)) {
         return fehlerAntwort(409, "STATUS_UNGUELTIG", `Entwurf kann im Status „${v.status}“ nicht bearbeitet werden.`);
       }
@@ -1775,6 +1861,9 @@ export default async function handler(req) {
             bereitsUebernommen: true,
             uebernahmeErgebnis: v.uebernahmeErgebnis,
           });
+        }
+        if (v.piiBereinigtAm) {
+          return fehlerAntwort(409, "ENTWURF_BEREINIGT", "Die Entwurfsdaten wurden nach Ablauf der Aufbewahrungsfrist bereits bereinigt.");
         }
         if (v.status === "beantragt" || v.status === "abgelehnt") {
           return fehlerAntwort(409, "STATUS_UNGUELTIG", `Übernahme im Status „${v.status}“ nicht möglich.`);
