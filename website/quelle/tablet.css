@@ -1,0 +1,73 @@
+/* TABLET-14 — Crystal 1.5 Website Tablet-Schicht (600–1200 px)
+   Nur Variablen aus CRYSTAL (build.py), 0 Farb-Literale, 0 see-*.webp,
+   0 outline:none/0, keine Preis-/Rechts-/Buchungsänderung.
+   Viewport-Matrix § 14: 600×960..1200×1800 (Hoch- & Querformat). */
+
+@media (min-width:600px) and (max-width:1200px){
+  /* Überlauf-Schutz & Touch-Ziele ≥ 44 px */
+  html,body,main,.sect,.sect-hell,.sect-cta,.wrap{max-width:100%;overflow-x:clip}
+  .btn,.btn-klein,.nav a,.burger,.thema-knopf,.rund,.check-feld,.rr-tasten button,.antrag,.fuss-spalten a,
+  input:not([type=checkbox]):not([type=radio]),select,textarea{min-height:44px}
+  .burger,.thema-knopf,.rund,.rr-tasten button{min-width:44px}
+  .check{min-height:44px;align-items:center}
+
+  /* Navigation: ruhig, überlauffrei, Fokus nicht abgeschnitten */
+  .kopf-in{gap:10px}
+  .nav a{display:inline-flex;align-items:center;padding:0 10px;white-space:nowrap}
+
+  /* Kartenraster: ausgewogene Spalten ohne Überlauf */
+  .tarif-tafel{grid-template-columns:repeat(auto-fit,minmax(min(100%,17rem),1fr));gap:24px var(--spalt)}
+  .vorschau-grid,.feld-3,.grid-2,.grid-3,.grid-4{grid-template-columns:repeat(auto-fit,minmax(min(100%,16rem),1fr));gap:20px}
+  .tf-sp,.vorschau-karte,.karte,.zelle,.k-form,.rechner-aus,.besetzung,.antr-liste{min-width:0;max-width:100%}
+
+  /* Lange Tarif- & Paketnamen sauber umbrechen (nie neben Preis überlappen) */
+  h2.tf-name,.pt-name,.vorschau-karte h3,.check-feld b,.pakete-liste h3,.tab td,.tab th{overflow-wrap:anywhere;hyphens:auto;min-width:0}
+  .pt-zeile{grid-template-columns:minmax(0,1fr) auto;gap:4px 16px}
+  .tf-preis{gap:4px 10px;align-items:baseline}
+  .check-feld{flex-wrap:wrap;gap:6px 12px}
+  .check-feld em{margin-left:auto;white-space:nowrap}
+
+  /* Tabellen: lokal scrollbar statt Seitenüberlauf */
+  .tabelle-w,.plan-tab,.besetzung .tabelle-w{max-width:100%;overflow-x:auto;-webkit-overflow-scrolling:touch;overscroll-behavior-x:contain}
+
+  /* Formulare (Kontakt, Rückfrage, Demo) */
+  .k-form,.k-seite{min-width:0;max-width:100%}
+  .k-form input:not([type=checkbox]):not([type=radio]),.k-form select,.k-form textarea{width:100%;font-size:1rem}
+
+  /* Preisrechner: gemeinsame Tablet-Basis */
+  .rechner,.rechner-ein,.rechner-aus,.ringfeld,.checks{min-width:0;max-width:100%}
+  .ringfeld .ring{grid-template-columns:44px minmax(0,160px) 44px}
+  .checks{grid-template-columns:repeat(auto-fit,minmax(min(100%,15rem),1fr));gap:10px}
+  .ra-zeilen dt{overflow-wrap:anywhere;min-width:0}
+  .ra-zeilen dd{white-space:nowrap}
+}
+
+/* Hochformat & schmales Tablet (600–900 px): Menü scrollbar, Rechner einspaltig */
+@media (min-width:600px) and (max-width:900px){
+  .nav{max-height:calc(100dvh - 88px);overflow-y:auto;-webkit-overflow-scrolling:touch;overscroll-behavior-y:contain}
+  .nav a{justify-content:flex-start;padding:10px 14px;white-space:normal}
+  .rechner{grid-template-columns:minmax(0,1fr)}
+  .rechner-ein{grid-template-columns:repeat(auto-fit,minmax(min(100%,14rem),1fr));gap:24px 20px;padding:16px 0}
+  .rechner-aus{position:static;margin-top:0}
+  .streifen{grid-template-columns:repeat(auto-fit,minmax(min(100%,15rem),1fr))}
+  .k-wahl{flex-wrap:wrap;gap:8px}
+}
+
+/* Querformat (901–1200 px): Rechner 2-spaltig mit klebriger Ergebnisbox */
+@media (min-width:901px) and (max-width:1200px){
+  .rechner{grid-template-columns:minmax(0,1.15fr) minmax(0,.85fr);gap:24px var(--spalt)}
+  .rechner-aus{position:sticky;top:88px;max-height:calc(100dvh - 104px);overflow-y:auto;-webkit-overflow-scrolling:touch}
+  .nav a{font-size:.875rem;padding:0 9px}
+  .tarif-tafel{grid-template-columns:repeat(3,minmax(0,1fr));gap:20px}
+}
+
+/* Barrierefreie Rückfälle (Crystal Light & Midnight Amber) */
+@media (min-width:600px) and (max-width:1200px) and (prefers-reduced-transparency:reduce){
+  .nav,.rechner-aus,.tarif-tafel .tf-sp,.vorschau-karte,.k-form{background:var(--flaeche);-webkit-backdrop-filter:none;backdrop-filter:none}
+}
+@media (min-width:600px) and (max-width:1200px) and (prefers-contrast:more){
+  .nav,.rechner-aus,.tarif-tafel .tf-sp,.vorschau-karte,.k-form{background:var(--flaeche);border-color:var(--steuer);-webkit-backdrop-filter:none;backdrop-filter:none}
+}
+@media (min-width:600px) and (max-width:1200px) and (forced-colors:active){
+  .nav,.rechner-aus,.tarif-tafel .tf-sp,.vorschau-karte,.k-form{background:Canvas;color:CanvasText;border:1px solid CanvasText;-webkit-backdrop-filter:none;backdrop-filter:none;box-shadow:none}
+}
