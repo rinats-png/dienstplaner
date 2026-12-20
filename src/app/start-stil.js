@@ -374,6 +374,26 @@ button.th-k{cursor:pointer;}
 .plan-kompakt > div:first-child .seg button{min-height:28px; padding:0 10px; font-size:12.5px;}
 .mp-kompakt > div:first-child .zeitwahl button,
 .plan-kompakt > div:first-child .zeitwahl button{min-height:30px; height:auto;}
+/* Befund #3 (R4): Monatsplan-Aktionsleiste inkl. „Plan freigeben“ sitzt bei 1280–1799 px auf EINER Zeile (kein Umbruch). */
+@media (min-width: 1200px){
+  .mp-kompakt .mp-werkzeugleiste{gap:5px !important; align-items:center;}
+  .mp-kompakt .mp-werkzeugleiste > *{flex-shrink:0;}
+  .mp-kompakt .mp-werkzeugleiste .btn{padding:0 8px; font-size:12px; white-space:nowrap;}
+  .mp-kompakt .mp-werkzeugleiste .btn-primary{padding:0 11px;}
+  .mp-kompakt .mp-werkzeugleiste .sel{width:auto !important; max-width:150px; padding:0 24px 0 8px; font-size:12px;}
+  .mp-kompakt .mp-werkzeugleiste .seg button{padding:0 8px; font-size:12px; white-space:nowrap;}
+  .mp-kompakt .mp-werkzeugleiste .zeitwahl button{padding:0 8px; font-size:12px; white-space:nowrap;}
+}
+@media (min-width: 1200px) and (max-width: 1799px){
+  .mp-kompakt > div:first-child{gap:6px 12px !important;}
+  .mp-kompakt > div:first-child > div:first-child{flex:1 1 100% !important;}
+  .mp-kompakt > div:first-child > div:last-child{flex:1 1 100% !important; max-width:100%;}
+  .mp-kompakt .mp-werkzeugleiste{width:100%; justify-content:flex-start;}
+  .mp-kompakt .mp-werkzeugleiste > .btn-primary{margin-left:auto;}
+}
+@media (min-width: 1200px) and (max-width: 1439px){
+  .mp-kompakt .mp-werkzeugleiste .sel{max-width:136px;}
+}
 
 /* Monatsplan: sekundäre Kennzahlen, Freigabe-Details und Standortleiste platzsparend aufklappbar. */
 .mp-details{margin:0 0 8px;}

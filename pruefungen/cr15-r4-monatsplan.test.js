@@ -183,4 +183,15 @@ describe("Crystal 1.5 R4: Monatsplan & Nachbaransichten kompakt", () => {
     expect(r4).toContain(":is(.lz-kompakt, .azv-kompakt, .pr-kompakt, .za-kompakt) :is(.inp, .sel){min-height:36px; height:auto;}");
     expect(r4).toContain(".kb-kompakt{padding:18px 20px !important;}");
   });
+
+  it("Befund #3: Monatsplan-Aktionsleiste (.mp-werkzeugleiste) einzeilig bei 1280–1799 px", () => {
+    const html = renderToStaticMarkup(h(MP.Monatsplan, {
+      sitz: sitzVon(lindenhof()), ym, setYm() {}, oeffneTag() {}, akt, schmal: false,
+    }));
+    expect(html).toContain("noprint mp-werkzeugleiste");
+    const css = startStil();
+    expect(css).toContain(".mp-kompakt .mp-werkzeugleiste{gap:5px !important; align-items:center;}");
+    expect(css).toContain(".mp-kompakt .mp-werkzeugleiste > .btn-primary{margin-left:auto;}");
+    expect(css).toContain(".mp-kompakt .mp-werkzeugleiste .sel{max-width:136px;}");
+  });
 });
