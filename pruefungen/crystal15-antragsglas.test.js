@@ -296,6 +296,32 @@ describe("kerbeAnbinden: Steuerung mit nachgebildetem DOM", () => {
     expect(t.wurzel.attrs.size).toBe(0);
     expect(t.wurzel.props.size).toBe(0);
   });
+
+  it("Dirty-Check: unveränderte Geometrie mutiert weder --c15-y noch Attribute erneut", () => {
+    const t = aufbau();
+    let setAttr = 0, setProp = 0, remAttr = 0, remProp = 0;
+    const origSetAttr = t.wurzel.setAttribute;
+    const origRemAttr = t.wurzel.removeAttribute;
+    const origSetProp = t.wurzel.style.setProperty;
+    const origRemProp = t.wurzel.style.removeProperty;
+    t.wurzel.setAttribute = (k, v) => { setAttr += 1; origSetAttr(k, v); };
+    t.wurzel.removeAttribute = (k) => { remAttr += 1; origRemAttr(k); };
+    t.wurzel.style.setProperty = (k, v) => { setProp += 1; origSetProp(k, v); };
+    t.wurzel.style.removeProperty = (k) => { remProp += 1; origRemProp(k); };
+
+    const s = t.anbinden();
+    s.messen();
+    expect(setProp).toBe(1);
+    expect(setAttr).toBe(2);
+    setAttr = 0; setProp = 0; remAttr = 0; remProp = 0;
+
+    s.messen();
+    s.messen();
+    expect(setAttr).toBe(0);
+    expect(setProp).toBe(0);
+    expect(remAttr).toBe(0);
+    expect(remProp).toBe(0);
+  });
 });
 
 /* ------------------------------------------------------------------------------------------------------------------ */

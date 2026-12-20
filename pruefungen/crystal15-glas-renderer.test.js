@@ -17,7 +17,12 @@ import {
   glasRendererStatistik,
   glasRendererZuruecksetzen,
 } from "../src/crystal15/glas-renderer.js";
-import { GL_FLAECHE_ATTRIBUT, liesEckenRadius } from "../src/crystal15/GlasSchicht.jsx";
+import {
+  GL_FLAECHE_ATTRIBUT,
+  berechneMasseSignatur,
+  istSoftwareRendererName,
+  liesEckenRadius,
+} from "../src/crystal15/GlasSchicht.jsx";
 
 function erstelleFakeWebGL({ maxUniformVectors = 128, compileOk = true, linkOk = true, fboOk = true } = {}) {
   let idCounter = 1;
@@ -561,5 +566,79 @@ describe("Crystal 1.5 Glasrenderer — Shader-Syntax & Hygiene", () => {
     expect(quelle).not.toMatch(/AudioContext/);
     expect(quelle).not.toMatch(/setInterval\s*\(/);
     expect(quelle).not.toMatch(/setTimeout\s*\(/);
+  });
+});
+
+describe("Crystal 1.5 Glasrenderer — Dirty-Check & Software-WebGL-Erkennung", () => {
+  it("erkennt bekannte Software-WebGL-Renderer anhand des Namens", () => {
+    expect(istSoftwareRendererName("ANGLE (Google, Vulkan 1.3.0 (SwiftShader Device (Subzero)), SwiftShader driver)")).toBe(true);
+    expect(istSoftwareRendererName("llvmpipe (LLVM 15.0.7, 256 bits)")).toBe(true);
+    expect(istSoftwareRendererName("Microsoft Basic Render Driver")).toBe(true);
+    expect(istSoftwareRendererName("Software Rasterizer")).toBe(true);
+    expect(istSoftwareRendererName("Apple M3 Max")).toBe(false);
+    expect(istSoftwareRendererName("NVIDIA GeForce RTX 4080")).toBe(false);
+    expect(istSoftwareRendererName("")).toBe(false);
+  });
+
+  it("liefert deterministische Masse-Signaturen für den Geometrie-Dirty-Check", () => {
+    const basis = {
+      vw: 1440,
+      vh: 900,
+      dpr: 1,
+      konf: { thema: "hell", stufe: "standard", feldmodus: false },
+      flaechen: [{ id: ".kopfblock#0", x: 720.1, y: 36.2, halfWidth: 700, halfHeight: 32, radius: 16, continuous: false }],
+    };
+    const identisch = {
+      ...basis,
+      flaechen: [{ ...basis.flaechen[0], x: 720.2, y: 36.1 }],
+    };
+    const verschoben = {
+      ...basis,
+      flaechen: [{ ...basis.flaechen[0], y: 37.0 }],
+    };
+    const anderesThema = { ...basis, konf: { ...basis.konf, thema: "dunkel" } };
+    expect(berechneMasseSignatur(basis)).toBe(berechneMasseSignatur(identisch));
+    expect(berechneMasseSignatur(basis)).not.toBe(berechneMasseSignatur(verschoben));
+    expect(berechneMasseSignatur(basis)).not.toBe(berechneMasseSignatur(anderesThema));
+  });
+
+  it("konfigurationSetzen mit identischen Werten plant keinen Frame und allokiert keine FBO-Texturen neu", () => {
+    const env = erstelleUmwelt();
+    const h = glasRendererErstellen({ canvas: env.canvas, umwelt: env.umwelt, stufe: "standard", thema: "hell" });
+    h.konfigurationSetzen({ width: 1440, height: 900, dpr: 1, stufe: "standard", thema: "hell" });
+    env.flushRaf();
+    const texVorher = env.fake.gl.texImage2D.mock.calls.length;
+    const drawsVorher = env.fake.aufrufe.drawArrays;
+
+    h.konfigurationSetzen({ width: 1440, height: 900, dpr: 1, stufe: "standard", thema: "hell" });
+    expect(env.rafWarteschlange.size).toBe(0);
+    expect(env.fake.gl.texImage2D.mock.calls.length).toBe(texVorher);
+    expect(env.fake.aufrufe.drawArrays).toBe(drawsVorher);
+
+    h.konfigurationSetzen({ width: 1280, height: 800, dpr: 1, stufe: "standard", thema: "hell" });
+    expect(env.rafWarteschlange.size).toBe(1);
+    env.flushRaf();
+    expect(env.fake.aufrufe.drawArrays).toBeGreaterThan(drawsVorher);
+  });
+
+  it("erkennt SwiftShader über WEBGL_debug_renderer_info in rendererInfo()", () => {
+    const env = erstelleUmwelt();
+    const dbg = { UNMASKED_RENDERER_WEBGL: 0x9246 };
+    env.fake.gl.getExtension.mockImplementation((name) => {
+      if (name === "WEBGL_debug_renderer_info") return dbg;
+      if (name === "WEBGL_lose_context") return { loseContext: () => { env.fake.geloescht.loseContext += 1; } };
+      return null;
+    });
+    env.fake.gl.getParameter.mockImplementation((p) => {
+      if (p === 0x8dfd) return 128;
+      if (p === 0x9246) return "ANGLE (Google, Vulkan 1.3.0 (SwiftShader Device (Subzero)), SwiftShader driver)";
+      return 0;
+    });
+    const h = glasRendererErstellen({ canvas: env.canvas, umwelt: env.umwelt });
+    expect(h.status().modus).toBe("webgl");
+    expect(h.rendererInfo()).toEqual({
+      renderer: "ANGLE (Google, Vulkan 1.3.0 (SwiftShader Device (Subzero)), SwiftShader driver)",
+      software: true,
+    });
   });
 });
