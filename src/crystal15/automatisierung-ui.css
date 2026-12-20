@@ -12,6 +12,13 @@
   box-sizing: border-box;
   color: var(--v4-text);
   border-radius: var(--v4-r-kachel);
+  scroll-margin-top: 76px;
+  scroll-margin-bottom: calc(92px + env(safe-area-inset-bottom));
+}
+
+.p0-kopf,
+.p0-karte [id] {
+  scroll-margin-top: 76px;
 }
 
 .p0-kopf {
@@ -245,6 +252,21 @@
   .p0-resilienz { grid-template-columns: repeat(3, minmax(0, 1fr)); }
   .p0-aktionen { width: 100%; }
   .p0-aktionen .btn { flex: 1 1 120px; }
+}
+
+@media (max-width: 420px) {
+  .p0-karte .seg,
+  .p0-einlass .seg {
+    border-radius: var(--v4-r-gross);
+    flex-wrap: wrap;
+    max-width: 100%;
+    box-sizing: border-box;
+  }
+  .p0-karte .seg button,
+  .p0-einlass .seg button {
+    border-radius: var(--v4-r-mittel);
+    white-space: normal;
+  }
 }
 
 @media (max-width: 359px) {
