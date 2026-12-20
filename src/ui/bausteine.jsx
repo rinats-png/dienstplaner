@@ -94,9 +94,9 @@ export const CardHead = ({ children, right }) => (
   </div>);
 export const Lab = ({ children, style }) => (<div style={{ fontSize: 12, fontWeight: 500, color: C.dim, ...style }}>{children}</div>);
 export const Rubrik = ({ children, style }) => (<div className="rubrik" style={style}>{children}</div>);
-export const Schalter = ({ an, onChange, label }) => (
-  <button type="button" className={`schalter${an ? " on" : ""}`} onClick={() => onChange(!an)}
-    role="switch" aria-checked={!!an} aria-label={label}><i /></button>);
+export const Schalter = ({ an, onChange, label, disabled = false }) => (
+  <button type="button" className={`schalter${an ? " on" : ""}`} onClick={() => { if (!disabled) onChange(!an); }}
+    disabled={disabled} role="switch" aria-checked={!!an} aria-label={label}><i /></button>);
 export const Haken = ({ punkte }) => (
   <ul className="hakenliste">{punkte.map((p, i) => <li key={i}>{p}</li>)}</ul>);
 export const Fussleiste = ({ children }) => <div className="fussleiste noprint">{children}</div>;
@@ -216,11 +216,11 @@ export const Field = ({ label, hint, children, style }) => {
     </div>);
 };
 
-export const Seg = ({ value, onChange, options }) => (
+export const Seg = ({ value, onChange, options, disabled = false }) => (
   <div className="seg" role="tablist">
     {options.map((o) => (
-      <button key={o.id} type="button" role="tab" aria-selected={value === o.id}
-        className={value === o.id ? "on" : ""} onClick={() => onChange(o.id)}>{o.label}</button>))}
+      <button key={o.id} type="button" role="tab" aria-selected={value === o.id} disabled={disabled}
+        className={value === o.id ? "on" : ""} onClick={() => { if (!disabled) onChange(o.id); }}>{o.label}</button>))}
   </div>);
 
 export const H1 = ({ children, rubrik, sub, right, style }) => (

@@ -4,8 +4,9 @@
    Speichert Planer-Modus ausschließlich über kiSteuerung (Default konservativ: knopfdruck / deaktiviert). */
 import { useState, useEffect, useMemo } from "react";
 import { CrystalKarte, CrystalHinweisKompakt } from "../../crystal15/CrystalFormen.jsx";
-import { Seg, Schalter, Pill, Btn } from "../../ui/bausteine.jsx";
+import { Seg, Schalter, Pill, Btn, Field, Inp } from "../../ui/bausteine.jsx";
 import { darf } from "../../lib/berechtigung.js";
+import { zugangsdaten } from "../../speicher.js";
 import { heute as heuteTag } from "../../lib/datum.js";
 import { reifeFuerMonat } from "../planungsreife.jsx";
 import { reifePunkteFuerAnzeige, sprungAusfuehren } from "../../lib/planungsreife-konfig.js";
@@ -33,16 +34,58 @@ function leseGespeichert(m) {
   const schalterAn = !!(ki && ki.planerSchalter && ki.planerSchalter.an === true);
   const rohModus = ki && ki.planerModus && !ki.planerModusUngueltig ? ki.planerModus.modus : null;
   const modus = !schalterAn || rohModus === "aus" ? "deaktiviert" : rohModus === "automatisch" ? "automatisch" : "knopfdruck";
-  return { modus, notfallParallel: ak.notfallParallel === true, ausfallketteAn: ak.an === true, unlesbar };
+  const sperrGruende = [];
+  if (unlesbar) {
+    sperrGruende.push("Die Intelligence-Steuerung ist nicht lesbar (fail-closed gesperrt).");
+  } else {
+    const pauseAktiv = !!(
+      ki && (
+        ki.pauseUngueltig || (ki.pause && ki.pause.aktiv === true)
+        || ki.leitungPauseUngueltig || (ki.leitungPause && ki.leitungPause.aktiv === true)
+        || ki.systemSperreUngueltig || (ki.systemSperre && ki.systemSperre.aktiv === true)
+      )
+    );
+    if (pauseAktiv) {
+      sperrGruende.push("Eine Pause oder Systemsperre ist in der Intelligence-Steuerung aktiv.");
+    }
+    if (!ki || !ki.betrieb || ki.betrieb.an !== true) {
+      sperrGruende.push("Der Hauptschalter der Intelligence-Steuerung ist aus.");
+    }
+    if (!ki || !ki.betriebsratFrage) {
+      sperrGruende.push("Die Frage nach Betriebsrat, Personalrat oder Mitarbeitervertretung ist noch offen.");
+    } else if (
+      ki.betriebsratFrage.antwort === "ja"
+      && !((ki.leitungPause && ki.leitungPause.aktiv === false) || (ki.pause && ki.pause.aktiv === false))
+    ) {
+      sperrGruende.push("Bei bejahter Vertretung bleibt der Planer gesperrt, bis die Leitung die Pause ausdrücklich aufhebt.");
+    }
+  }
+  const freigabeRef = typeof ak.freigabeRef === "string" ? ak.freigabeRef.trim() : "";
+  const ausfallketteGespeichertAn = ak.an === true;
+  const ausfallketteAn = ausfallketteGespeichertAn && freigabeRef.length > 0;
+  return {
+    modus,
+    notfallParallel: ak.notfallParallel === true,
+    ausfallketteAn,
+    ausfallketteGespeichertAn,
+    freigabeRef,
+    unlesbar,
+    sperrGruende,
+  };
 }
 
 export function AutomatikEinstellungen({ sitz, akt, gehZu = null }) {
   const m = sitz && sitz.mandant;
-  const darfBearbeiten = darf(sitz, "org.edit") && !(sitz && sitz.demo);
-  const darfLesen = darfBearbeiten || (sitz && sitz.person && sitz.person.rolle === "planer");
+  const istDemo = !!(sitz && sitz.demo === true) || (typeof zugangsdaten === "function" && zugangsdaten()?.demo === true);
+  const darfBearbeiten = darf(sitz, "org.edit") && !istDemo;
+  const darfLesen = darfBearbeiten
+    || (istDemo && darf(sitz, "org.edit"))
+    || (sitz && sitz.person && sitz.person.rolle === "planer");
   const stand = leseGespeichert(m);
   const [modus, setModus] = useState(stand.modus);
   const [notfallParallel, setNotfallParallel] = useState(stand.notfallParallel);
+  const [ausfallketteAn, setAusfallketteAn] = useState(stand.ausfallketteAn);
+  const [freigabeRef, setFreigabeRef] = useState(stand.freigabeRef);
   const [hinweis, setHinweis] = useState("");
   const [laeuft, setLaeuft] = useState(false);
 
@@ -57,13 +100,15 @@ export function AutomatikEinstellungen({ sitz, akt, gehZu = null }) {
   useEffect(() => {
     setModus(stand.modus);
     setNotfallParallel(stand.notfallParallel);
-  }, [stand.modus, stand.notfallParallel]);
+    setAusfallketteAn(stand.ausfallketteAn);
+    setFreigabeRef(stand.freigabeRef);
+  }, [stand.modus, stand.notfallParallel, stand.ausfallketteAn, stand.freigabeRef]);
 
   if (!m || !darfLesen) return null;
 
-  const speichern = async (teil, rollback) => {
+  const speichern = async (teil, rollback, okText = null) => {
     if (!darfBearbeiten || laeuft) return;
-    if (stand.unlesbar) {
+    if (stand.unlesbar && (teil.modus !== undefined || teil.planerGewichte !== undefined)) {
       if (rollback) rollback();
       setHinweis("Die Intelligence-Steuerung ist nicht lesbar. Es wird nichts geändert.");
       return;
@@ -79,6 +124,13 @@ export function AutomatikEinstellungen({ sitz, akt, gehZu = null }) {
       if (res && res.ok === false) {
         if (rollback) rollback();
         setHinweis(res.text || "Die Änderung wurde vom Server nicht übernommen.");
+      } else if (okText) {
+        setHinweis(okText);
+      } else if ((teil.modus === "automatisch" || teil.modus === "knopfdruck") && stand.sperrGruende.length > 0) {
+        const pflichtZusatz = teil.modus === "automatisch" && luecken.gesamt > 0
+          ? " Zudem sind offene Pflichtangaben noch unvollständig."
+          : "";
+        setHinweis(`Vorgemerkt, aber noch gesperrt (Wirksam jetzt: AUS): ${stand.sperrGruende.join(" ")}${pflichtZusatz}`);
       } else if (teil.modus === "automatisch" && luecken.gesamt > 0) {
         setHinweis("Änderung an den Server übergeben. Automatische Entwürfe entstehen erst, wenn alle offenen Pflichtangaben vollständig festgelegt sind.");
       } else {
@@ -92,6 +144,10 @@ export function AutomatikEinstellungen({ sitz, akt, gehZu = null }) {
     }
   };
 
+  const kontrollenGesperrt = !darfBearbeiten || laeuft;
+  const planerGesperrt = stand.sperrGruende.length > 0;
+  const refSauber = freigabeRef.trim();
+
   return (
     <CrystalKarte className="p0-karte" aria-label="Automatisierungseinstellungen">
       <div className="p0-kopf">
@@ -101,25 +157,130 @@ export function AutomatikEinstellungen({ sitz, akt, gehZu = null }) {
             Steuert autonome Dienstplanung und Ausfall-Nachbesetzung. Bestehende Betriebe bleiben bis zur ausdrücklichen Freigabe deaktiviert.
           </p>
         </div>
-        <Pill tone={modus === "automatisch" ? "accent" : modus === "knopfdruck" ? "warn" : "neutral"} size="sm">
-          {modus === "automatisch" ? "Automatisch" : modus === "knopfdruck" ? "Knopfdruck" : "Deaktiviert"}
+        <Pill tone={planerGesperrt && modus !== "deaktiviert" ? "warn" : modus === "automatisch" ? "accent" : modus === "knopfdruck" ? "warn" : "neutral"} size="sm">
+          {planerGesperrt && modus !== "deaktiviert"
+            ? "Vorgemerkt (AUS)"
+            : modus === "automatisch" ? "Automatisch" : modus === "knopfdruck" ? "Knopfdruck" : "Deaktiviert"}
         </Pill>
       </div>
+
+      {istDemo && (
+        <div className="p0-einlass" role="note" data-testid="automatik-demo-hinweis">
+          <Pill tone="warn" size="sm">● Nur Lesen (Demo)</Pill>
+          <p className="p0-hinweis" style={{ marginTop: 6 }}>
+            Im Demo-Modus sind alle Automatisierungseinstellungen gesperrt und können nicht geändert werden.
+          </p>
+        </div>
+      )}
 
       <div className="p0-einlass">
         <div style={{ fontSize: 13.5, fontWeight: 600, marginBottom: 8 }}>Planungsmodus</div>
         <Seg
           value={modus}
           options={MODI}
+          disabled={kontrollenGesperrt}
           onChange={(v) => {
-            if (!darfBearbeiten || laeuft) return;
+            if (kontrollenGesperrt) return;
             const vorher = modus;
             setModus(v);
             speichern({ modus: v }, () => setModus(vorher));
           }}
         />
-        {!darfBearbeiten && (
+        {!darfBearbeiten && !istDemo && (
           <p className="p0-hinweis" style={{ marginTop: 8 }}>Nur die Leitung darf diesen Modus ändern.</p>
+        )}
+      </div>
+
+      {planerGesperrt && (
+        <div className="p0-einlass" role="status" aria-live="polite" data-testid="automatik-ki-blocker">
+          <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap", marginBottom: 6 }}>
+            <Pill tone="warn" size="sm"><span aria-hidden="true">◆ </span>Wirksam jetzt: AUS</Pill>
+            <b style={{ fontSize: 13.5 }}>Planer durch Intelligence-Steuerung gesperrt</b>
+          </div>
+          <ul className="p0-hinweis" style={{ margin: 0, paddingLeft: 18 }}>
+            {stand.sperrGruende.map((grund, i) => (
+              <li key={i}>{grund}</li>
+            ))}
+          </ul>
+          <p className="p0-hinweis" style={{ marginTop: 6 }}>
+            Der Planungsmodus wird gespeichert, wirkt aber erst, sobald Hauptschalter, Vertretungsfrage und eventuelle Pausen in der Intelligence-Steuerung freigegeben sind.
+          </p>
+        </div>
+      )}
+
+      <div className="p0-einlass" role="region" aria-label="Automatische Ausfallkette (Betriebs-Opt-in)" data-testid="automatik-ausfallkette">
+        <div className="p0-kopf" style={{ marginBottom: 8 }}>
+          <div className="p0-zeile-text">
+            <b>Automatische Ausfallkette (Betriebs-Opt-in)</b>
+            <small>
+              Betriebs-Opt-in: {stand.ausfallketteAn ? "aktiv" : stand.ausfallketteGespeichertAn ? "aus (Freigabereferenz fehlt)" : "aus"}.
+              {" "}Der Server-Master-Schalter <code>AUSFALLKETTE_AN</code> bleibt zusätzlich durch den Betreiber gesteuert.
+            </small>
+          </div>
+          <Schalter
+            an={ausfallketteAn}
+            disabled={kontrollenGesperrt}
+            label="Automatische Ausfallkette für diesen Betrieb aktivieren"
+            onChange={() => {
+              if (kontrollenGesperrt) return;
+              const vorher = ausfallketteAn;
+              const naechst = !ausfallketteAn;
+              if (naechst) {
+                if (!refSauber) {
+                  setHinweis("Aktivierung abgelehnt: Bitte zuerst eine nicht-leere Freigabereferenz (freigabeRef) eintragen.");
+                  return;
+                }
+                setAusfallketteAn(true);
+                speichern(
+                  { ausfallketteAn: true, freigabeRef: refSauber },
+                  () => setAusfallketteAn(vorher),
+                  "Ausfallkette-Opt-in gespeichert. Wirksam nur, wenn auch der Server-Master-Schalter AUSFALLKETTE_AN durch den Betreiber aktiviert ist.",
+                );
+              } else {
+                setAusfallketteAn(false);
+                speichern(
+                  { ausfallketteAn: false },
+                  () => setAusfallketteAn(vorher),
+                  "Ausfallkette-Opt-in deaktiviert.",
+                );
+              }
+            }}
+          />
+        </div>
+        <Field
+          label="Freigabereferenz (Pflicht zum Aktivieren)"
+          hint="Eindeutiger Verweis auf die interne Freigabe (z. B. Protokoll- oder Beschlussnummer). Einschalten nur mit nicht-leerer Referenz; Ausschalten ist jederzeit sofort möglich."
+        >
+          <Inp
+            id="ausfallkette-freigabe-ref"
+            type="text"
+            value={freigabeRef}
+            disabled={kontrollenGesperrt}
+            placeholder="z. B. BR-2026-042"
+            onChange={(e) => setFreigabeRef(e.target.value)}
+          />
+        </Field>
+        {darfBearbeiten && ausfallketteAn && refSauber !== stand.freigabeRef && (
+          <div style={{ marginTop: 8 }}>
+            <Btn
+              size="sm"
+              kind="quiet"
+              disabled={kontrollenGesperrt}
+              onClick={() => {
+                if (!refSauber) {
+                  setHinweis("Die Freigabereferenz darf im aktiven Zustand nicht leer sein. Bitte zuerst die Ausfallkette deaktivieren.");
+                  return;
+                }
+                speichern(
+                  { ausfallketteAn: true, freigabeRef: refSauber },
+                  null,
+                  "Freigabereferenz aktualisiert.",
+                );
+              }}
+            >
+              Referenz aktualisieren
+            </Btn>
+          </div>
         )}
       </div>
 
@@ -132,9 +293,10 @@ export function AutomatikEinstellungen({ sitz, akt, gehZu = null }) {
         </div>
         <Schalter
           an={notfallParallel}
+          disabled={kontrollenGesperrt}
           label="Notfall-Parallelausschreibung erlauben"
           onChange={() => {
-            if (!darfBearbeiten || laeuft) return;
+            if (kontrollenGesperrt) return;
             const vorher = notfallParallel;
             const naechst = !notfallParallel;
             setNotfallParallel(naechst);

@@ -23,11 +23,22 @@ for arg in "$@"; do
 done
 
 case "${QA_DIR}" in
-  *centric-dienstplanung*|/|/opt|/opt/apps)
-    echo "ABBRUCH: Verbotenes QA-Verzeichnis: ${QA_DIR}" >&2
+  *centric-dienstplanung*|*centric-staging*|/|/opt|/opt/apps|/etc*|/var*|/usr*|/root*)
+    echo "ABBRUCH: Verbotenes QA-Verzeichnis (fail-closed): ${QA_DIR}" >&2
     exit 3
     ;;
 esac
+
+if [ -f "${QA_DIR}/.env" ]; then
+  if grep -qE '^CENTRIC_BASIS=https?://(www\.|app\.|staging\.)?centric-dienstplanung\.de(/|$)' "${QA_DIR}/.env"; then
+    echo "ABBRUCH: CENTRIC_BASIS in ${QA_DIR}/.env zeigt auf eine Produktions- oder Staging-Domain." >&2
+    exit 3
+  fi
+  if grep -qE '^QA_HOST=(www\.|app\.|staging\.)?centric-dienstplanung\.de$' "${QA_DIR}/.env"; then
+    echo "ABBRUCH: QA_HOST in ${QA_DIR}/.env zeigt auf eine Produktions- oder Staging-Domain." >&2
+    exit 3
+  fi
+fi
 
 if [ -f "${COMPOSE_FILE}" ]; then
   echo "Stoppe ausschließlich Projekt centric-qa ..."

@@ -16,6 +16,8 @@ set -euo pipefail
 QA_DIR="${QA_DIR:-/opt/apps/centric-qa}"
 DATA_DIR="${QA_DIR}/data"
 ZUGAENGE="${ZUGAENGE:-${QA_DIR}/qa-zugaenge.json}"
+ENV_FILE="${QA_DIR}/.env"
+EXPLIZITES_REPO_DIR="${REPO_DIR:-}"
 REPO_DIR="${REPO_DIR:-$(cd "$(dirname "$0")/../.." && pwd)}"
 STICHTAG="${STICHTAG:-2026-12-20}"
 MARKE="${DATA_DIR}/.centric-qa-umgebung"
@@ -52,6 +54,22 @@ fi
 if [ ! -f "${MARKE}" ]; then
   echo "ABBRUCH: QA-Marke fehlt (${MARKE}). Kein Reset ohne bestehende QA-Kennung." >&2
   exit 3
+fi
+
+if [ -f "${ENV_FILE}" ]; then
+  echo "Lade QA-Umgebung aus ${ENV_FILE} (verhindert Rückfall auf sha256-alt) ..."
+  set -a
+  # shellcheck source=/dev/null
+  source "${ENV_FILE}"
+  set +a
+  if [ -n "${EXPLIZITES_REPO_DIR}" ]; then
+    REPO_DIR="${EXPLIZITES_REPO_DIR}"
+  fi
+fi
+
+if [ ! -f "${REPO_DIR}/werkzeug/qa-abnahme/seed-qa.mjs" ]; then
+  echo "ABBRUCH: seed-qa.mjs nicht gefunden unter ${REPO_DIR}/werkzeug/qa-abnahme/seed-qa.mjs (REPO_DIR prüfen)." >&2
+  exit 2
 fi
 
 echo "Setze isolierte QA-Daten zurück (${DATA_DIR}) ..."
