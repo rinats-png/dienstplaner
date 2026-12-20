@@ -8,6 +8,7 @@
 import { describe, it, expect } from "vitest";
 import { hindernisBefunde, ersatzVorschlaege } from "../server/lib/engine/einsatz.mjs";
 import { bereitschaftRuheBefunde } from "../server/lib/modul-bereitschaftsdienst.mjs";
+import { pruefeModulEinstellung } from "../server/lib/branchenmodule.mjs";
 import { branchenbestand } from "./hilfen/branchenbetrieb.mjs";
 
 const EIN = "2026-01-01T00:00:00.000Z";
@@ -126,11 +127,24 @@ describe("FB3-02: Keine Duplikate und G4/G5-Konformität (regelwerte & verbindli
     expect(ersatzVorschlaege(mGeprueft, "2026-12-07", "F").find((x) => x.person.id === pG.id)?.moeglich).toBe(false);
   });
 
-  it("verbindlich an einem anderen Modul (posten) eskaliert bereitschaftsdienst nicht; erst bereitschaftsdienst.verbindlich hebt auf achtung mit sperrt=false", () => {
+  it("fremder Regelwert (posten) und nicht speicherbares verbindlich-Flag eskalieren bereitschaftsdienst nicht; erst geprüfter Regelwert BEREITSCHAFT-RUHE-01 hebt auf achtung mit sperrt=false", () => {
+    expect(pruefeModulEinstellung("bereitschaftsdienst", { an: true, verbindlich: true })).toBeTruthy();
+
     const mFremd = klinikBetrieb({
       hoechst: 0,
       ruhezeit: 11,
-      extraModule: { posten: { an: true, verbindlich: true, eingeschaltetAm: EIN } },
+      extraModule: { posten: { an: true, eingeschaltetAm: EIN } },
+      regelwerte: {
+        "POSTEN-QUAL-01": {
+          pruefstatus: "geprueft",
+          stufe: "achtung",
+          quelle: "Dienstanweisung Tor",
+          fundstelle: "Abschnitt 1",
+          version: "2026.1",
+          gueltigAb: "2026-01-01",
+          geprueftAm: EIN,
+        },
+      },
     });
     const pF = mFremd.personen[0];
     mFremd.bereitschaft = {
@@ -141,7 +155,31 @@ describe("FB3-02: Keine Duplikate und G4/G5-Konformität (regelwerte & verbindli
     expect(bF).toHaveLength(1);
     expect(bF[0]).toMatchObject({ regel: "branche", stufe: "hinweis", sperrt: false });
 
-    const mEigen = klinikBetrieb({ hoechst: 0, ruhezeit: 11, verbindlich: true });
+    const mPhantom = klinikBetrieb({ hoechst: 0, ruhezeit: 11, verbindlich: true });
+    const pP = mPhantom.personen[0];
+    mPhantom.bereitschaft = {
+      [`${pP.id}|2026-12-06`]: { stufe: "bd", beginn: "16:00", ende: "06:00", inanspruchnahmen: [{ von: "23:00", bis: "02:00" }] },
+    };
+    mPhantom.abweichungen = { [`${pP.id}|2026-12-07`]: "-" };
+    const bP = hindernisBefunde(mPhantom, pP, "2026-12-07", mPhantom.dienstarten[0]).filter((x) => x.regelId === "BEREITSCHAFT-RUHE-01");
+    expect(bP).toHaveLength(1);
+    expect(bP[0]).toMatchObject({ regel: "branche", stufe: "hinweis", sperrt: false });
+
+    const mEigen = klinikBetrieb({
+      hoechst: 0,
+      ruhezeit: 11,
+      regelwerte: {
+        "BEREITSCHAFT-RUHE-01": {
+          pruefstatus: "geprueft",
+          stufe: "achtung",
+          quelle: "BV Bereitschaft",
+          fundstelle: "§ 3 Abs. 2",
+          version: "2026.1",
+          gueltigAb: "2026-01-01",
+          geprueftAm: EIN,
+        },
+      },
+    });
     const pE = mEigen.personen[0];
     mEigen.bereitschaft = {
       [`${pE.id}|2026-12-06`]: { stufe: "bd", beginn: "16:00", ende: "06:00", inanspruchnahmen: [{ von: "23:00", bis: "02:00" }] },

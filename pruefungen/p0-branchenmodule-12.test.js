@@ -13,12 +13,23 @@ import { branchenBefunde, verbindlicheBranchenBefunde, modulQualScore, hatVerbin
 import { schichtmodellAnalyse } from "../server/lib/schichtmodell-analyse.mjs";
 import { ersatzVorschlaege } from "../server/lib/engine/einsatz.mjs";
 import { vorschlagBasis } from "../server/lib/engine/planer-uebernahme.mjs";
+import { branchenmoduleZusammen, pruefeModulEinstellung, pruefeRegelwert } from "../server/lib/branchenmodule.mjs";
 import { branchenbestand } from "./hilfen/branchenbetrieb.mjs";
 
 const EIN = "2026-10-01T08:00:00.000Z";
 const TAG = "2026-12-07";
 const YM = "2026-12";
 const modulCfg = (an = true, extra = {}) => ({ an, eingeschaltetAm: EIN, geaendertAm: EIN, geaendertVon: "l1", ...extra });
+const geprueftesRegelwert = (quelle, fundstelle) => ({
+  pruefstatus: "geprueft",
+  stufe: "achtung",
+  quelle,
+  fundstelle,
+  version: "2026.1",
+  gueltigAb: "2026-01-01",
+  geprueftAm: EIN,
+  geprueftVon: "l1",
+});
 
 describe("W11 / TEST M — Solver-Cache-Fingerabdruck (alle 4 Branchen)", () => {
   it("MODUL_PLANFELDER unverändert (W99-Kompatibilität) und MODUL_ZUSATZFELDER deckt fehlende Modulfelder ab", () => {
@@ -48,17 +59,41 @@ describe("W11 / TEST M — Solver-Cache-Fingerabdruck (alle 4 Branchen)", () => 
 });
 
 describe("W11 / TEST M — Sicherheit (Posten, Wachbuch, Objektbericht)", () => {
-  it("Posten-Qualifikation hebt/senkt Ranking in modulQualScore und verbindliche Regeln heben Befunde auf achtung", () => {
-    const g = branchenbestand({ pakete: ["sicherheit"], branchenmodule: { posten: modulCfg(true, { verbindlich: true }) } });
+  it("Posten-Qualifikation hebt/senkt Ranking in modulQualScore und geprüfte Regelwerte machen Module verbindlich (FB3-03)", () => {
+    const rw = geprueftesRegelwert("Dienstanweisung Tor", "Abschnitt 2");
+    const g = branchenbestand({ pakete: ["sicherheit"], branchenmodule: { posten: modulCfg(true) } });
     const m = g.mandanten[0];
+    m.qualifikationen = [{ id: "q34a", name: "Sachkunde § 34a", kurz: "34a" }];
     m.objekte = [{ id: "ob1", name: "Objekt Nord", posten: [{ id: "po1", name: "Tor", soll: { F: 2 }, qualifikationen: ["q34a"] }] }];
     m.postenPlan = { "p1|2026-12-07": "po1", "p2|2026-12-07": "po1" };
     const pOk = { id: "p1", vorname: "A", nachname: "OK" };
     const pFehl = { id: "p2", vorname: "B", nachname: "Fehl" };
     const qualOk = (_m, p, q) => p.id === "p1" && q === "q34a";
+
+    // Nicht speicherbares Flag `verbindlich` zählt weder in pruefeModulEinstellung noch in hatVerbindlicheModulregeln.
+    expect(pruefeModulEinstellung("posten", { an: true, verbindlich: true })).toBeTruthy();
+    const mPhantom = { ...m, einstellungen: { ...m.einstellungen, branchenmodule: { posten: modulCfg(true, { verbindlich: true }) } } };
+    expect(hatVerbindlicheModulregeln(mPhantom)).toBe(false);
+
+    // Speicherbarer, geprüfter Regelwert (G4/G5) macht das aktive Modul verbindlich.
+    m.einstellungen.regelwerte = { "POSTEN-QUAL-01": rw };
+    expect(pruefeRegelwert("POSTEN-QUAL-01", rw)).toBeNull();
     expect(hatVerbindlicheModulregeln(m)).toBe(true);
+    expect(hatVerbindlicheModulregeln(m, undefined, TAG)).toBe(true);
+    expect(hatVerbindlicheModulregeln(m, undefined, "2025-12-31")).toBe(false);
+    expect(hatVerbindlicheModulregeln({ ...m, einstellungen: { ...m.einstellungen, branchenmodule: { posten: modulCfg(false) } } })).toBe(false);
+    expect(hatVerbindlicheModulregeln({ ...m, einstellungen: { ...m.einstellungen, regelwerte: { "POSTEN-QUAL-01": { ...rw, pruefstatus: "vorlaeufig", stufe: "hinweis" } } } })).toBe(false);
+
     expect(modulQualScore(m, pOk, TAG, { id: "F", name: "Früh" }, { qualGueltig: qualOk, heute: TAG }).punkte).toBeGreaterThan(0);
     expect(modulQualScore(m, pFehl, TAG, { id: "F", name: "Früh" }, { qualGueltig: qualOk, heute: TAG }).punkte).toBeLessThan(0);
+    const befEinzel = branchenBefunde(m, { id: "F", name: "Früh", start: "06:00", ende: "14:00" }, TAG, {
+      personenImDienst: () => [pFehl],
+      person: pFehl,
+      qualGueltig: qualOk,
+      heute: TAG,
+    });
+    expect(befEinzel.find((b) => b.regelId === "POSTEN-QUAL-01")?.stufe).toBe("achtung");
+    expect(befEinzel.find((b) => b.regelId === "POSTEN-BESETZUNG-01")?.stufe).toBe("hinweis");
     const bef = verbindlicheBranchenBefunde(m, { id: "F", name: "Früh", start: "06:00", ende: "14:00" }, TAG, {
       personenImDienst: () => [pFehl],
       person: pFehl,
@@ -93,7 +128,7 @@ describe("W11 / TEST M — Klinik (Bereitschaft, Geteilt, Funktionsdienst, Rotat
     expect(modulQualScore(m, { id: "p2" }, TAG, { id: "F" }, { qualGueltig: qualOk, heute: TAG }).punkte).toBeLessThan(0);
   });
 
-  it("Bereitschafts-Ruhezeitverstoß erzeugt bei verbindlich=true einen blockierenden Vorschlag-Befund (sonst nur Hinweis nach G4/G5)", () => {
+  it("Bereitschafts-Ruhezeitverstoß erzeugt bei geprüftem Regelwert BEREITSCHAFT-RUHE-01 einen blockierenden Vorschlag-Befund (sonst nur Hinweis nach G4/G5)", () => {
     const g = branchenbestand({
       pakete: ["klinik"],
       branchenmodule: {
@@ -117,7 +152,8 @@ describe("W11 / TEST M — Klinik (Bereitschaft, Geteilt, Funktionsdienst, Rotat
     expect(pHinweis).toBeDefined();
     expect(pHinweis.moeglich).toBe(true);
 
-    const mVerbindlich = {
+    // Nicht speicherbares Flag `verbindlich` eskaliert nicht.
+    const mPhantom = {
       ...m,
       einstellungen: {
         ...m.einstellungen,
@@ -126,7 +162,13 @@ describe("W11 / TEST M — Klinik (Bereitschaft, Geteilt, Funktionsdienst, Rotat
         },
       },
     };
-    const res = ersatzVorschlaege(mVerbindlich, TAG, mVerbindlich.dienstarten[0].id);
+    expect(ersatzVorschlaege(mPhantom, TAG, mPhantom.dienstarten[0].id).find((x) => x.person.id === p.id)?.moeglich).toBe(true);
+
+    // Speicherbarer, geprüfter Regelwert BEREITSCHAFT-RUHE-01 durchläuft branchenmoduleZusammen sauber.
+    const rwRuhe = geprueftesRegelwert("BV Bereitschaft", "§ 3 Abs. 2");
+    const gespeichert = branchenmoduleZusammen(m, { ...m, einstellungen: { ...m.einstellungen, regelwerte: { "BEREITSCHAFT-RUHE-01": rwRuhe } } }, { person: "l1" }, true);
+    expect(gespeichert.grund).toBeUndefined();
+    const res = ersatzVorschlaege(gespeichert.mandant, TAG, gespeichert.mandant.dienstarten[0].id);
     const p0 = res.find((x) => x.person.id === p.id);
     expect(p0).toBeDefined();
     expect(p0.moeglich).toBe(false);

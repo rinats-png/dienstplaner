@@ -136,6 +136,11 @@ export const REGELN_BRANCHEN = Object.freeze([
     scope: { branche: ["klinik", "pflege", "rettung"] },
     parameter: { groesse: "Arbeitszeit je Woche in Stunden", grenzeAus: "modulParameter.hoechstArbeitszeitStunden" },
     pruefhinweis: "Die Höchstarbeitszeit (ArbZG § 3, Ausgleichszeitraum) ist an der Primärquelle zu prüfen; der Betrieb trägt die Grenze ein, ohne Eintrag keine Prüfung. Bereitschaft wird als Arbeitszeit gezählt (R2 c), Rufbereitschaft nur mit Inanspruchnahme." }),
+  branchenregel({ id: "BEREITSCHAFT-RUHE-01", modul: "bereitschaftsdienst", typ: "grenzregel",
+    bezeichnung: "Ruhezeit nach Inanspruchnahme einer Bereitschaft", ebene: "betrieb",
+    scope: { branche: ["klinik", "pflege", "rettung"] },
+    parameter: { groesse: "Ruhezeit nach Inanspruchnahme in Stunden", grenzeAus: "modulParameter.ruhezeitNachEinsatzStunden" },
+    pruefhinweis: "Der Betrieb trägt die erforderliche Ruhezeit selbst ein (0 = keine Prüfung); im Code steht kein fester Tarif- oder Rechtswert. Gesetzliche Vorgaben und Abweichungen sind an der Primärquelle zu prüfen. Höchstens Hinweis, Aufwertung auf „achtung“ nur über geprüften betrieblichen Regelwert (G4/G5)." }),
   /* Sicherheit — posten (Matrix P3 a). Die Instanzen tragen Soll und Qualifikation des Postens (modul-posten.mjs). */
   branchenregel({ id: "POSTEN-BESETZUNG-01", modul: "posten", typ: "besetzungsregel",
     bezeichnung: "Sollbesetzung eines Postens", ebene: "betrieb", scope: { branche: ["sicherheit", "reinigung"] },

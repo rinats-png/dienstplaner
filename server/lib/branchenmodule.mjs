@@ -230,7 +230,7 @@ export const BRANCHENMODULE = Object.freeze([
        Verfasser- und Zeitbezug; Berichtigung gibt es nicht, nur Löschung). Keine Opt-out-Daten (R3 offen). */
     datenfelder: ["bereitschaftStufen", "bereitschaft"], sachfelder: ["bereitschaftStufen"], personenfelder: ["bereitschaft"],
     ausnahmeUi: true, berichtigungsWerte: Object.freeze({ bereitschaft: () => false }),
-    regelIds: ["BEREIT-HOECHST-01"],
+    regelIds: ["BEREIT-HOECHST-01", "BEREITSCHAFT-RUHE-01"],
     parameter: {
       hoechstArbeitszeitStunden: { typ: "zahl", standard: 0, min: 0, max: 168, ganzzahl: false, vorlaeufig: true,
         text: "Höchstarbeitszeit je Woche einschließlich Bereitschaft, wird als Hinweis geprüft; 0 = keine Grenze (Vorgabe des Betriebs, R4 offen).",

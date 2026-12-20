@@ -378,7 +378,7 @@ describe("T-13: Fundstelle und Belegfelder", () => {
       .toEqual([]);
   });
 
-  /* Die 24 Regeln, die (Stand 2026-12-19, inkl. PFLEGEQUAL-BESETZUNG-01 aus W21-P) keine Fundstelle tragen. Keine davon gilt auf Bundes-,
+  /* Die 25 Regeln, die (Stand 2026-12-20, inkl. PFLEGEQUAL-BESETZUNG-01 aus W21-P und BEREITSCHAFT-RUHE-01 aus FB3-03) keine Fundstelle tragen. Keine davon gilt auf Bundes-,
      Landes- oder Tarifebene als geprüft: betriebliche Festlegungen behaupten keine Rechtsquelle,
      alles andere ist provisional. Eine neue Regel ohne Fundstelle fällt hier auf. */
   const OHNE_FUNDSTELLE = {
@@ -392,7 +392,8 @@ describe("T-13: Fundstelle und Belegfelder", () => {
     "ANLAGEN-BESETZUNG-01": "provisional, betrieblich", "MASCHQUAL-BESETZUNG-01": "provisional, betrieblich",
     "GETEILT-SPANNE-01": "provisional, betrieblich", "FUNKTION-BESETZUNG-01": "provisional, betrieblich",
     "FUNKTION-QUAL-01": "provisional, betrieblich", "ROTATION-UEBERSCHNEIDUNG-01": "provisional, betrieblich",
-    "BEREIT-HOECHST-01": "provisional, betrieblich", "POSTEN-BESETZUNG-01": "provisional, betrieblich",
+    "BEREIT-HOECHST-01": "provisional, betrieblich", "BEREITSCHAFT-RUHE-01": "provisional, betrieblich",
+    "POSTEN-BESETZUNG-01": "provisional, betrieblich",
     "POSTEN-QUAL-01": "provisional, betrieblich", "BEREICH-BESETZUNG-01": "provisional, betrieblich",
     "PFLEGEQUAL-BESETZUNG-01": "provisional, betrieblich",
   };

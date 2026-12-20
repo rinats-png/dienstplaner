@@ -577,10 +577,10 @@ function* pruefen(altM, neuM, heute, zaehler, opt, ausgabe = { konflikte: [] }) 
     return out;
   };
   const kA = { dienstAm: rA.am, alleinOhnePartner: rA.alleinOhnePartner, heute,
-    ...(hatVerbAlt ? { branchen: { personenImDienst: personenImDienstVon(rA, personenAlt), verbindlich: true } } : {}) };
+    ...(hatVerbAlt ? { branchen: { personenImDienst: personenImDienstVon(rA, personenAlt) } } : {}) };
   /* § 5 Abs. 2 ArbZG: Ob eine Einteilung einen Ausgleich nimmt, zeigt nur der Vergleich mit dem bisherigen Plan. */
   const kN = { dienstAm: rN.am, alleinOhnePartner: rN.alleinOhnePartner, heute,
-    ...(hatVerbNeu ? { branchen: { personenImDienst: personenImDienstVon(rN, personenNeu), verbindlich: true } } : {}),
+    ...(hatVerbNeu ? { branchen: { personenImDienst: personenImDienstVon(rN, personenNeu) } } : {}),
     vorher: { dienstAm: (p, d) => { const pA = altNach.get(String(p.id)); return pA ? rA.am(pA, d) : null; }, art: (id) => daAlt.get(String(id)) } };
 
   /* Welche Einteilungen sind zu prüfen? */

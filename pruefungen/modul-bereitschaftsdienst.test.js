@@ -13,7 +13,7 @@ import {
   BEREITSCHAFT_ARTEN, pruefeBereitschaftStufe, pruefeBereitschaftEintrag, bereitschaftAnrechnung, bereitschaftHoechstBefunde,
   bereitschaftZusammen, wochenSchluessel, fensterMinuten, BEREITSCHAFT_GRENZEN,
 } from "../server/lib/modul-bereitschaftsdienst.mjs";
-import { BRANCHENMODULE, modulVon, pruefeModulRegistry, pruefeModulStatus } from "../server/lib/branchenmodule.mjs";
+import { BRANCHENMODULE, branchenmoduleZusammen, modulVon, pruefeModulRegistry, pruefeModulStatus, pruefeRegelwert } from "../server/lib/branchenmodule.mjs";
 import { REGELN_BRANCHEN, pruefeBranchenkatalog } from "../server/lib/branchenkatalog.mjs";
 import { BETRIEB } from "../server/lib/sicht.mjs";
 import { pruefeRegister } from "../src/regelregister.js";
@@ -37,7 +37,7 @@ describe("Registry, Katalog und Felder", () => {
   it("Modul „vorlaeufig“ (Live-Aktivierung 2026-12-02) mit Klinik, Sach- und Personenfeld, Regel und Vorgabe 0 (aus)", () => {
     expect(modulVon("bereitschaftsdienst")).toMatchObject({ pakete: ["klinik"], status: "vorlaeufig", abnahme: { datum: "2026-12-02" },
       datenfelder: ["bereitschaftStufen", "bereitschaft"], sachfelder: ["bereitschaftStufen"], personenfelder: ["bereitschaft"],
-      regelIds: ["BEREIT-HOECHST-01"] });
+      regelIds: ["BEREIT-HOECHST-01", "BEREITSCHAFT-RUHE-01"] });
     expect(modulVon("bereitschaftsdienst").parameter.hoechstArbeitszeitStunden).toMatchObject({ standard: 0, min: 0 });
     expect(pruefeModulRegistry()).toEqual([]);
     expect(pruefeBranchenkatalog()).toEqual([]);
@@ -58,6 +58,18 @@ describe("Registry, Katalog und Felder", () => {
     expect(r).toMatchObject({ modul: "bereitschaftsdienst", pruefstatus: "provisional", hoechsteStufe: "hinweis" });
     expect(r.parameter.hoechstens).toBeUndefined();
     expect(r.parameter.grenzeAus).toBe("modulParameter.hoechstArbeitszeitStunden");
+  });
+  it("BEREITSCHAFT-RUHE-01 steht ohne Zahl/Rechtswert im Katalog und ist als betrieblicher Regelwert speicherbar (FB3-03)", () => {
+    const r = REGELN_BRANCHEN.find((x) => x.id === "BEREITSCHAFT-RUHE-01");
+    expect(r).toMatchObject({ modul: "bereitschaftsdienst", ebene: "betrieb", pruefstatus: "provisional", hoechsteStufe: "hinweis", quelle: null, fundstelle: null });
+    expect(r.parameter.mindestens).toBeUndefined();
+    expect(r.parameter.grenzeAus).toBe("modulParameter.ruhezeitNachEinsatzStunden");
+    const rw = { pruefstatus: "geprueft", stufe: "achtung", quelle: "BV Bereitschaft", fundstelle: "§ 3 Abs. 2", version: "2026.1", gueltigAb: "2026-01-01" };
+    expect(pruefeRegelwert("BEREITSCHAFT-RUHE-01", rw)).toBeNull();
+    const alt = betrieb({ an: true, grenze: 0 });
+    const res = branchenmoduleZusammen(alt, { ...alt, einstellungen: { ...alt.einstellungen, regelwerte: { "BEREITSCHAFT-RUHE-01": rw } } }, { person: "l1" }, true);
+    expect(res.grund).toBeUndefined();
+    expect(res.mandant.einstellungen.regelwerte["BEREITSCHAFT-RUHE-01"]).toMatchObject({ pruefstatus: "geprueft", stufe: "achtung" });
   });
 });
 

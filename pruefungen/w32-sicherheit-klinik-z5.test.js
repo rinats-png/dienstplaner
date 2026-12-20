@@ -410,7 +410,7 @@ describe("3. Alle 4 Branchenpakete auf Zustand 5 + Preis- & Gegenproben", () => 
 });
 
 describe("4. Harte Schutzgrenzen bleiben geschlossen", () => {
-  it("alle harten Sperrkonstanten und alle 12 Branchenregeln bleiben unangetastet", () => {
+  it("alle harten Sperrkonstanten und alle 13 Branchenregeln bleiben unangetastet", () => {
     expect(SELBSTSTART_BUCHT_PAKET).toBe(false);
     expect(SELBSTBUCHUNG_FREIGEGEBEN).toBe(false);
     expect(FREIGEGEBENER_STAND).toBeNull();
@@ -418,7 +418,7 @@ describe("4. Harte Schutzgrenzen bleiben geschlossen", () => {
     expect(LOESCHWIRKUNG_FREIGEGEBEN).toBe(false);
     expect(BEWACHV_FRISTTYPEN_BERECHENBAR).toEqual([]);
     expect(REGELREGISTER_WIRKSAM).toBe(false);
-    expect(REGELN_BRANCHEN).toHaveLength(12);
+    expect(REGELN_BRANCHEN).toHaveLength(13);
     for (const r of REGELN_BRANCHEN) {
       expect(r.pruefstatus, r.id).toBe("provisional");
       expect(r.hoechsteStufe, r.id).toBe("hinweis");

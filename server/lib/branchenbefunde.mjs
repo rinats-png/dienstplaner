@@ -21,7 +21,10 @@
 
    Rein: keine Ablage, keine Uhr.
    ========================================================================== */
-import { BRANCHENMODULE, modulAktiv, regelwertAnwenden } from "./branchenmodule.mjs";
+import {
+  BRANCHENMODULE, modulAktiv, pruefeRegelwert, regelwertAnwenden, regelwertFuer, regelwertMigrieren,
+} from "./branchenmodule.mjs";
+import { regelGeprueft } from "./regelstatus.mjs";
 import { pruefeRegel } from "./regelbaukasten.mjs";
 import { addDays, dauerAm, kompetenzStand, ruhezeitAusgenommen } from "./regelwerk.mjs";
 import { ohneZeiten } from "./schutzpruefung.mjs";
@@ -37,17 +40,38 @@ import { bereitschaftIndex, bereitschaftWochenBefunde, bereitschaftRuheBefunde }
 
 const istObjekt = (x) => !!x && typeof x === "object" && !Array.isArray(x);
 
-/** Prüft, ob genau dieses Branchenmodul im Betrieb aktiv und verbindlich geschaltet ist. */
-const modulVerbindlich = (m, id, module = BRANCHENMODULE) => {
-  const bm = m && m.einstellungen && m.einstellungen.branchenmodule;
-  return istObjekt(bm) && istObjekt(bm[id]) && bm[id].verbindlich === true && modulAktiv(m, id, module);
-};
-
-/** Prüft, ob im Betrieb mindestens ein aktives Branchenmodul verbindlich geschaltet ist. */
-export function hatVerbindlicheModulregeln(m, module = BRANCHENMODULE) {
-  const bm = m && m.einstellungen && m.einstellungen.branchenmodule;
-  if (!istObjekt(bm)) return false;
-  return Object.entries(bm).some(([id, cfg]) => istObjekt(cfg) && cfg.verbindlich === true && modulAktiv(m, id, module));
+/**
+ * Prüft, ob im Betrieb mindestens eine Regel eines aktiven Branchenmoduls über einen
+ * speicherbaren, geprüften Regelwert (`einstellungen.regelwerte`) auf „achtung“ gesetzt ist (G4/G5).
+ * @param {any} m Betrieb
+ * @param {readonly any[]} [module]
+ * @param {string} [tag] Optionaler Stichtag JJJJ-MM-TT für die Gültigkeitsprüfung
+ * @returns {boolean}
+ */
+export function hatVerbindlicheModulregeln(m, module = BRANCHENMODULE, tag = undefined) {
+  const rw = m && istObjekt(m.einstellungen) && istObjekt(m.einstellungen.regelwerte) ? m.einstellungen.regelwerte : null;
+  if (!rw) return false;
+  const aktiveRegeln = new Set();
+  for (const mod of Array.isArray(module) ? module : BRANCHENMODULE) {
+    if (mod && typeof mod.id === "string" && Array.isArray(mod.regelIds) && modulAktiv(m, mod.id, module)) {
+      for (const rid of mod.regelIds) aktiveRegeln.add(rid);
+    }
+  }
+  if (!aktiveRegeln.size) return false;
+  for (const [regelId, roh] of Object.entries(rw)) {
+    if (!aktiveRegeln.has(regelId)) continue;
+    const wert = regelwertMigrieren(roh);
+    if (!istObjekt(wert) || wert.stufe !== "achtung") continue;
+    if (tag !== undefined) {
+      const aktiv = regelwertFuer(m, regelId, tag);
+      if (aktiv && aktiv.stufe === "achtung" && regelGeprueft({ ...aktiv, fassung: aktiv.version }, { heute: tag })) {
+        return true;
+      }
+    } else if (!pruefeRegelwert(regelId, wert) && regelGeprueft({ ...wert, fassung: wert.version })) {
+      return true;
+    }
+  }
+  return false;
 }
 
 /**
@@ -77,7 +101,6 @@ export function branchenBefunde(m0, da, d, { personenImDienst, personenImDienstB
         funktionAn: modulAktiv(m, "funktionsdienst", module),
         pflegeAn: modulAktiv(m, "pflegequal", module),
         bdAn: modulAktiv(m, "bereitschaftsdienst", module),
-        hatVerbindlich: hatVerbindlicheModulregeln(m, module),
       };
       vorab.aktivByM.set(m, aktiv);
     }
@@ -90,7 +113,6 @@ export function branchenBefunde(m0, da, d, { personenImDienst, personenImDienstB
       funktionAn: modulAktiv(m, "funktionsdienst", module),
       pflegeAn: modulAktiv(m, "pflegequal", module),
       bdAn: modulAktiv(m, "bereitschaftsdienst", module),
-      hatVerbindlich: hatVerbindlicheModulregeln(m, module),
     };
   }
   const { anlagenAn, maschinenAn, bereichsAn, postenAn, funktionAn, pflegeAn, bdAn } = aktiv;
@@ -211,13 +233,12 @@ export function branchenBefunde(m0, da, d, { personenImDienst, personenImDienstB
     ...(rotationList || []),
   ];
 
-  /* Betriebliche Regelwerte (WP-19.0, G4) heben Hinweise auf „Achtung“. Bei verbindlichen Modulregeln
-     (`verbindlich: true` oder `einstellungen.branchenmodule[modul].verbindlich === true`) werden nachgewiesene
-     Verletzungen (`!b.offen`) ebenfalls auf „achtung“ gehoben (nie „recht“, nie Sperre — G5). */
+  /* Betriebliche Regelwerte (WP-19.0, G4) heben Hinweise auf „Achtung“ — nur geprüft, gültig und je Regel
+     über `einstellungen.regelwerte[regelId]`. Die Aufrufer-Option `verbindlich: true` hebt nachgewiesene
+     Verletzungen (`!b.offen`) ebenfalls auf „achtung“ (nie „recht“, nie Sperre — G5). */
   return basisBefunde.map((b) => {
     const mitRegelwert = regelwertAnwenden(m, b, d);
-    const modulHart = verbindlich === true || (!!mitRegelwert && typeof mitRegelwert.modul === "string" && modulVerbindlich(m, mitRegelwert.modul, module));
-    if (modulHart && mitRegelwert && !mitRegelwert.offen && mitRegelwert.art === "branche" && mitRegelwert.stufe === "hinweis") {
+    if (verbindlich === true && mitRegelwert && !mitRegelwert.offen && mitRegelwert.art === "branche" && mitRegelwert.stufe === "hinweis") {
       return { ...mitRegelwert, stufe: "achtung" };
     }
     return mitRegelwert;
