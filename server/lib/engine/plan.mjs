@@ -186,15 +186,22 @@ export function personTag(m, p, d) {
 export function besetzung(m, d) {
   return memo(m, `bes|${d}`, () => {
     const out = {};
-    for (const da of m.dienstarten) out[da.id] = { da, personen: [], soll: mindestFuer(m, da, d) };
+    for (const da of (Array.isArray(m && m.dienstarten) ? m.dienstarten : [])) out[da.id] = { da, personen: [], soll: mindestFuer(m, da, d) };
     for (const p of aktive(m, d)) { const t = personTag(m, p, d); if (t.dienstId && out[t.dienstId]) out[t.dienstId].personen.push(p); }
     for (const k of Object.keys(out)) {
       const e = out[k];
       e.anzahl = e.personen.length; e.diff = e.anzahl - e.soll;
-      e.qual = Object.entries(e.da.mindestQual || {}).filter(([, n]) => n > 0).map(([qid, n]) => {
-        const ist = e.personen.filter((p) => qualGueltig(m, p, qid)).length;
-        return { qid, noetig: n, ist, ok: ist >= n };
-      });
+      const mq = e.da.mindestQual;
+      if (mq !== undefined && mq !== null && (typeof mq !== "object" || Array.isArray(mq))) {
+        e.qual = [{ qid: "mindestQual", noetig: 1, ist: 0, ok: false, offen: true }];
+      } else {
+        e.qual = Object.entries(mq || {}).flatMap(([qid, n]) => {
+          if (n === undefined || n === null || n === 0) return [];
+          if (typeof n !== "number" || !Number.isInteger(n) || n < 0) return /** @type {{ qid: string, noetig: any, ist: number, ok: boolean, offen?: boolean }[]} */ ([{ qid, noetig: n, ist: 0, ok: false, offen: true }]);
+          const ist = e.personen.filter((p) => qualGueltig(m, p, qid)).length;
+          return /** @type {{ qid: string, noetig: any, ist: number, ok: boolean, offen?: boolean }[]} */ ([{ qid, noetig: n, ist, ok: ist >= n }]);
+        });
+      }
       e.qualFehlt = e.qual.some((q) => !q.ok);
       e.status = e.diff < -1 ? "danger" : e.diff < 0 || e.qualFehlt ? "warn" : "ok";
       /* A-4 (ABN-A4): Bedarf an diesem Tag nicht festgelegt — Altdienstart ohne mindest oder mit einem Tageswert,
@@ -769,8 +776,8 @@ function kontoRechnen(m, p, ym, stichtag, opt) {
       let ist, soll;
       if (von === `${k}-01` && b === monatsende(k)) {
         ist = istStunden(m, p, k, opt).gesamt;
-        /* Ein abgeschlossener Monat ohne Freeze (N3): Konto unbekannt, nicht geschätzt. */
-        if (ist === null || ist === undefined) return null;
+        /* Ein abgeschlossener Monat ohne Freeze (N3) oder nicht-endlicher Wert: Konto unbekannt, nicht geschätzt. */
+        if (typeof ist !== "number" || !Number.isFinite(ist)) return null;
         soll = sollStunden(m, p, k);
       } else if (freezeStatus(m, k)) {
         /* Teilmonat in einem abgeschlossenen Monat: nur der Anteil ab dem Kontobeginn, wie der Abschluss ihn festhielt. */
@@ -779,10 +786,10 @@ function kontoRechnen(m, p, ym, stichtag, opt) {
         ist = fm.ka.ig; soll = fm.ka.s;
       } else {
         ist = istZeitraum(m, p, von, b);
-        if (ist === null) return null;
+        if (typeof ist !== "number" || !Number.isFinite(ist)) return null;
         soll = sollZeitraum(m, p, von, b);
       }
-      if (soll === null || soll === undefined) return null;
+      if (typeof soll !== "number" || !Number.isFinite(soll)) return null;
       d += ist - soll;
     }
     /* Buchungen von Hand (Nr. 97, stundenkonto-buchungen.mjs): Korrektur und Auszahlung ab ihrem Tag. */

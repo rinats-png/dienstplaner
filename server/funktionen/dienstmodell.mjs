@@ -20,7 +20,7 @@
 import { createHash } from "node:crypto";
 import { getStore } from "../lib/ablage.mjs";
 import { arbeitssitzungLesen } from "../lib/arbeitssitzung.mjs";
-import { bestandLesen, bestandSchreiben, voruebergehend } from "../lib/bestand.mjs";
+import { bestandLesen, bestandSchreiben, unterRaumsperre, voruebergehend } from "../lib/bestand.mjs";
 import { sitzungsRaumTor } from "../lib/loeschbuch.mjs";
 import { wirksameRolle, sitzungsRolleBekannt, eigenerMandant } from "../lib/rechte.mjs";
 import { herkunftErlaubt, kennungPerson, protokoll } from "../lib/schutz.mjs";
@@ -28,9 +28,11 @@ import { zuTief, zuTiefRumpf } from "../lib/rumpftiefe.mjs";
 import { addDays } from "../lib/regelwerk.mjs";
 import { betriebstag } from "../lib/betriebszeit.mjs";
 import { monatAbgeschlossen } from "../lib/monatsabschluss-stand.mjs";
-import { DIENSTMODELL_BIBLIOTHEK, bestandAlsModell, modellById } from "../lib/engine/dienstmodell-bibliothek.mjs";
-import { STANDARD_SEED, simuliereDienstmodell } from "../lib/engine/dienstmodell-simulator.mjs";
+import { DIENSTMODELL_BIBLIOTHEK, bestandAlsModell, modellAufBetriebAbbilden, modellById } from "../lib/engine/dienstmodell-bibliothek.mjs";
+import { STANDARD_SEED, parseSeed, simuliereDienstmodell } from "../lib/engine/dienstmodell-simulator.mjs";
 import { vergleicheKandidaten } from "../lib/engine/dienstmodell-bewertung.mjs";
+import { gueltigesDatum } from "../lib/schichtmodell-kern.mjs";
+import { SCHICHTMODELL_GRENZEN, pruefeModelle } from "../lib/schichtzuordnung.mjs";
 
 const RUMPF_MAX = 65536;
 const PFADE = new Set([
@@ -40,8 +42,21 @@ const PFADE = new Set([
 ]);
 const VERGLEICH_ROLLEN = new Set(["leitung", "planer", "kunde", "betreiber"]);
 const UEBERNAHME_ROLLEN = new Set(["leitung", "kunde", "betreiber"]);
-const ISO_DATUM = /^\d{4}-\d{2}-\d{2}$/;
 const VERBOTENE_SCHLUESSEL = new Set(["__proto__", "constructor", "prototype"]);
+
+function monateImZeitraum(von, bis) {
+  const out = [];
+  let ym = von.slice(0, 7);
+  const ende = bis.slice(0, 7);
+  while (ym <= ende) {
+    out.push(ym);
+    const [j, mo] = ym.split("-").map(Number);
+    const nMo = mo === 12 ? 1 : mo + 1;
+    const nJ = mo === 12 ? j + 1 : j;
+    ym = `${String(nJ).padStart(4, "0")}-${String(nMo).padStart(2, "0")}`;
+  }
+  return out;
+}
 
 const antwort = (d, status = 200) => new Response(JSON.stringify(d), {
   status,
@@ -93,13 +108,29 @@ function baueVorschau(m, body, heute) {
   if (!modell || modell.id === "bestand") {
     return { fehler: "Unbekanntes oder nicht übernehmbares Zielmodell.", code: "MODELL_UNGUELTIG", status: 400 };
   }
-  const abDatum = typeof body.abDatum === "string" && ISO_DATUM.test(body.abDatum) ? body.abDatum : "";
+  const abDatumRoh = typeof body.abDatum === "string" ? body.abDatum : "";
+  if (!abDatumRoh || !gueltigesDatum(abDatumRoh)) {
+    return {
+      fehler: "Bitte ein gültiges Kalenderdatum (JJJJ-MM-TT) als Startdatum angeben.",
+      code: "DATUM_UNGUELTIG",
+      status: 422,
+    };
+  }
+  const abDatum = abDatumRoh;
   const fruehestens = addDays(heute, 1);
-  if (!abDatum || abDatum < fruehestens) {
+  if (abDatum < fruehestens) {
     return {
       fehler: `Übernahme darf nicht rückwirkend erfolgen. Frühestens zulässiges Startdatum ist ${fruehestens}.`,
       code: "RUECKWIRKEND_VERBOTEN",
       fruehestens,
+      status: 422,
+    };
+  }
+  const vortag = addDays(abDatum, -1);
+  if (monatAbgeschlossen(m, vortag)) {
+    return {
+      fehler: `Der Vortagsmonat ${vortag.slice(0, 7)} ist bereits abgeschlossen und kann nicht geändert werden.`,
+      code: "MONAT_ABGESCHLOSSEN",
       status: 422,
     };
   }
@@ -110,9 +141,20 @@ function baueVorschau(m, body, heute) {
       status: 422,
     };
   }
+  for (const alt of Array.isArray(m.schichtmodelle) ? m.schichtmodelle : []) {
+    if (alt && alt.aktiv !== false && (!alt.gueltigBis || alt.gueltigBis >= abDatum)) {
+      if (typeof alt.gueltigAb === "string" && alt.gueltigAb > vortag) {
+        return {
+          fehler: `Bestehendes Modell ${alt.id || ""} beginnt erst am ${alt.gueltigAb} (nach dem Vortag ${vortag}).`,
+          code: "INTERVALL_INVERTIERT",
+          status: 422,
+        };
+      }
+    }
+  }
 
   const horizont = typeof body.horizont === "string" ? body.horizont : "monat";
-  const seed = Number.isFinite(Number(body.seed)) ? Number(body.seed) : STANDARD_SEED;
+  const seed = parseSeed(body.seed, STANDARD_SEED);
   const vorher = simuliereDienstmodell(m, bestandAlsModell(m), { stichtag: abDatum, horizont, seed });
   const nachher = simuliereDienstmodell(m, modell, {
     stichtag: abDatum,
@@ -122,6 +164,15 @@ function baueVorschau(m, body, heute) {
     verteilungsModus: body.verteilungsModus || "balanciert",
     manuelleZuordnung: body.manuelleZuordnung || null,
   });
+  for (const ym of monateImZeitraum(nachher.von, nachher.bis)) {
+    if (monatAbgeschlossen(m, ym)) {
+      return {
+        fehler: `Der Monat ${ym} im Vorschauzeitraum ist bereits abgeschlossen und kann nicht geändert werden.`,
+        code: "MONAT_ABGESCHLOSSEN",
+        status: 422,
+      };
+    }
+  }
 
   const bestehendeAbweichungenImZeitraum = Object.keys(m.abweichungen || {})
     .filter((k) => {
@@ -178,7 +229,7 @@ export async function dienstmodellBehandeln(req, deps = {}) {
     const lesenFn = typeof deps.bestandLesenFn === "function" ? deps.bestandLesenFn : bestandLesen;
     const schreibenFn = typeof deps.bestandSchreibenFn === "function" ? deps.bestandSchreibenFn : bestandSchreiben;
     const auditFn = typeof deps.protokollFn === "function" ? deps.protokollFn : protokoll;
-    const heute = typeof deps.heute === "string" && ISO_DATUM.test(deps.heute) ? deps.heute : betriebstag(new Date());
+    const heute = gueltigesDatum(deps.heute) ? deps.heute : betriebstag(new Date());
 
     const rohS = await sitzungFn(req, { store });
     const s = rohS && typeof rohS === "object" && "sitzung" in rohS ? rohS.sitzung : rohS;
@@ -218,9 +269,16 @@ export async function dienstmodellBehandeln(req, deps = {}) {
     // 1. POST /api/dienstmodell/vergleichen
     if (url.pathname === "/api/dienstmodell/vergleichen") {
       const t0 = Date.now();
-      const seed = Number.isFinite(Number(body.seed)) ? Number(body.seed) : STANDARD_SEED;
+      const seed = parseSeed(body.seed, STANDARD_SEED);
       const horizont = typeof body.horizont === "string" ? body.horizont : "vollzyklus";
-      const stichtag = typeof body.stichtag === "string" && ISO_DATUM.test(body.stichtag) ? body.stichtag : addDays(heute, 1);
+      let stichtag;
+      if (body.stichtag === undefined || body.stichtag === null || body.stichtag === "") {
+        stichtag = addDays(heute, 1);
+      } else if (gueltigesDatum(body.stichtag)) {
+        stichtag = body.stichtag;
+      } else {
+        return antwort({ fehler: "Bitte ein gültiges Kalenderdatum (JJJJ-MM-TT) als Stichtag angeben.", code: "DATUM_UNGUELTIG" }, 422);
+      }
       const wunschIds = Array.isArray(body.kandidatIds) && body.kandidatIds.length
         ? [...new Set(body.kandidatIds.filter((x) => typeof x === "string"))]
         : ["bestand", ...DIENSTMODELL_BIBLIOTHEK.filter((x) => !body.branche || x.branchen.includes(body.branche)).map((x) => x.id)];
@@ -258,66 +316,124 @@ export async function dienstmodellBehandeln(req, deps = {}) {
       return antwort({ ok: true, vorschau: res.vorschau });
     }
 
-    // 3. POST /api/dienstmodell/uebernehmen
-    const res = baueVorschau(m, body, heute);
-    if (res.status !== 200) return antwort({ fehler: res.fehler, code: res.code, fruehestens: res.fruehestens }, res.status);
-    if (body.checklisteBestaetigt !== true) {
-      return antwort({ fehler: "Bitte die rechtliche Checkliste vor der Übernahme ausdrücklich bestätigen.", code: "CHECKLISTE_OFFEN" }, 422);
-    }
-
-    const { vorschau, modell } = res;
-    const neuId = `dm-${modell.id}-${vorschau.abDatum.replace(/-/g, "")}`;
-    const vortag = addDays(vorschau.abDatum, -1);
-    const neueBestand = structuredClone(bestand);
-    const zm = neueBestand.mandanten.find((x) => x && x.id === m.id);
-    if (!Array.isArray(zm.schichtmodelle)) zm.schichtmodelle = [];
-
-    const vorherigeIds = [];
-    for (const alt of zm.schichtmodelle) {
-      if (alt && alt.aktiv !== false && (!alt.gueltigBis || alt.gueltigBis >= vorschau.abDatum)) {
-        vorherigeIds.push({ id: alt.id, gueltigBisAlt: alt.gueltigBis || null });
-        alt.gueltigBis = vortag;
+    // 3. POST /api/dienstmodell/uebernehmen (serialisiert unter Raumsperre)
+    const sperrSchluessel = raum || `mandant:${m.id}`;
+    return await unterRaumsperre(sperrSchluessel, async () => {
+      const rohG = await lesenFn(store, raum);
+      const bG = rohG && typeof rohG === "object" && "bestand" in rohG ? rohG.bestand : rohG;
+      const sG = rohG && typeof rohG === "object" && "stand" in rohG ? rohG.stand : undefined;
+      const rolleG = wirksameRolle(s, bG);
+      if (!UEBERNAHME_ROLLEN.has(rolleG)) {
+        return antwort({ fehler: "Keine Berechtigung für diesen Vorgang." }, 403);
       }
-    }
+      if (!bG || !Array.isArray(bG.mandanten)) return antwort({ fehler: "Bestand nicht gefunden." }, 404);
+      const eigenerG = rolleG === "betreiber" ? null : eigenerMandant(bG, s);
+      const mG = bG.mandanten.find((x) => x && x.id === m.id);
+      if (!mG) return antwort({ fehler: "Betrieb nicht gefunden." }, 404);
+      if (rolleG !== "betreiber" && (!eigenerG || eigenerG.id !== mG.id)) {
+        return antwort({ fehler: "Zugriff auf fremden Betrieb verweigert." }, 403);
+      }
 
-    const eintrag = {
-      id: neuId,
-      name: typeof body.name === "string" && body.name.trim() ? body.name.trim().slice(0, 120) : modell.name,
-      vorlageId: modell.id,
-      tage: [...modell.tage],
-      gruppen: modell.gruppen,
-      versatzTage: modell.versatzTage || 0,
-      gueltigAb: vorschau.abDatum,
-      gueltigBis: null,
-      aktiv: true,
-      vorschauHash: vorschau.vorschauHash,
-      uebernommenAm: new Date().toISOString(),
-      uebernommenVon: kennungPerson(s),
-    };
-    zm.schichtmodelle.push(eintrag);
-    const schreibErg = await schreibenFn(store, raum, neueBestand, stand ? { erwarteterStand: stand } : {});
-    if (schreibErg && schreibErg.ok === false) {
-      return antwort({ fehler: "Gleichzeitige Änderung erkannt. Bitte neu laden.", code: schreibErg.grund || "konflikt" }, 409);
-    }
+      const res = baueVorschau(mG, body, heute);
+      if (res.status !== 200) return antwort({ fehler: res.fehler, code: res.code, fruehestens: res.fruehestens }, res.status);
+      if (body.checklisteBestaetigt !== true) {
+        return antwort({ fehler: "Bitte die rechtliche Checkliste vor der Übernahme ausdrücklich bestätigen.", code: "CHECKLISTE_OFFEN" }, 422);
+      }
+      const { vorschau, modell } = res;
+      if (typeof body.vorschauHash !== "string" || !body.vorschauHash || body.vorschauHash !== vorschau.vorschauHash) {
+        return antwort({
+          fehler: "Die Vorschau ist nicht aktuell oder fehlt. Bitte die Auswirkungsvorschau erneut prüfen und bestätigen.",
+          code: "VORSCHAU_VERALTET",
+        }, 422);
+      }
 
-    const rueckweg = {
-      modellId: neuId,
-      beendenAb: vorschau.abDatum,
-      vorherigeModelle: vorherigeIds,
-    };
-    await auditFn(
-      "schreiben",
-      kennungPerson(s),
-      "dienstmodell-uebernehmen",
-      `modell=${modell.id},ab=${vorschau.abDatum},hash=${vorschau.vorschauHash}`,
-    ).catch(() => {});
+      const vortag = addDays(vorschau.abDatum, -1);
+      const neueBestand = structuredClone(bG);
+      const zm = neueBestand.mandanten.find((x) => x && x.id === mG.id);
+      if (!Array.isArray(zm.schichtmodelle)) zm.schichtmodelle = [];
 
-    return antwort({
-      ok: true,
-      uebernommen: eintrag,
-      vorschau,
-      rueckweg,
-      entwurfHinweis: "Änderung wirkt frühestens ab dem gewählten Startdatum; bestehende Abweichungen, Abwesenheiten und vergangene Monate bleiben unberührt.",
+      const datumKompakt = vorschau.abDatum.replace(/-/g, "");
+      const safeModellId = String(modell.id).replace(/[^A-Za-z0-9_-]/g, "").slice(0, 24);
+      const basisId = `dm-${safeModellId}-${datumKompakt}`;
+      const vorhandeneIds = new Set(zm.schichtmodelle.map((x) => x && x.id).filter(Boolean));
+      let neuId = basisId;
+      let suffix = 2;
+      while (vorhandeneIds.has(neuId)) {
+        neuId = `${basisId}-${suffix}`;
+        suffix += 1;
+      }
+
+      const abbildung = modellAufBetriebAbbilden(modell, zm.dienstarten, body.dienstMapping || null);
+      const abgebildeteTage = modell.tage.map((t) => (!t || t === "-" ? "-" : abbildung.mapping[t] || t));
+      const rohName = typeof body.name === "string" && body.name.trim() ? body.name.trim() : modell.name;
+      const modellName = String(rohName).slice(0, SCHICHTMODELL_GRENZEN.nameLaenge);
+      const jetztIso = new Date().toISOString();
+      const wer = kennungPerson(s);
+
+      // Schema-sauberer Eintrag gemäß MODELL_FELDER_ERLAUBT in schichtzuordnung.mjs
+      const speicherEintrag = {
+        id: neuId,
+        name: modellName,
+        tage: abgebildeteTage,
+        geaendertAm: jetztIso,
+        geaendertVon: wer,
+        version: 1,
+      };
+      const schemaFehler = pruefeModelle([...zm.schichtmodelle, speicherEintrag], zm.dienstarten);
+      if (schemaFehler) {
+        return antwort({
+          fehler: schemaFehler.text,
+          code: `MODELL_${schemaFehler.code}`,
+        }, 422);
+      }
+
+      const vorherigeIds = [];
+      for (const alt of zm.schichtmodelle) {
+        const hatIntervall = alt && ("gueltigAb" in alt || "gueltigBis" in alt || "aktiv" in alt);
+        if (hatIntervall && alt.aktiv !== false && (!alt.gueltigBis || alt.gueltigBis >= vorschau.abDatum)) {
+          vorherigeIds.push({ id: alt.id, gueltigBisAlt: alt.gueltigBis || null });
+          alt.gueltigBis = vortag;
+        }
+      }
+
+      zm.schichtmodelle.push(speicherEintrag);
+      const schreibOpt = sG !== undefined && sG !== null && sG !== "" ? { erwarteterStand: sG } : {};
+      const schreibErg = await schreibenFn(store, raum, neueBestand, schreibOpt);
+      if (schreibErg && schreibErg.ok === false) {
+        return antwort({ fehler: "Gleichzeitige Änderung erkannt. Bitte neu laden.", code: schreibErg.grund || "konflikt" }, 409);
+      }
+
+      const uebernommenAntwort = {
+        ...speicherEintrag,
+        vorlageId: modell.id,
+        gruppen: modell.gruppen,
+        versatzTage: modell.versatzTage || 0,
+        gueltigAb: vorschau.abDatum,
+        gueltigBis: null,
+        aktiv: true,
+        vorschauHash: vorschau.vorschauHash,
+        uebernommenAm: jetztIso,
+        uebernommenVon: wer,
+      };
+      const rueckweg = {
+        modellId: neuId,
+        beendenAb: vorschau.abDatum,
+        vorherigeModelle: vorherigeIds,
+      };
+      await auditFn(
+        "schreiben",
+        wer,
+        "dienstmodell-uebernehmen",
+        `modell=${modell.id},id=${neuId},ab=${vorschau.abDatum},hash=${vorschau.vorschauHash}`,
+      ).catch(() => {});
+
+      return antwort({
+        ok: true,
+        uebernommen: uebernommenAntwort,
+        vorschau,
+        rueckweg,
+        entwurfHinweis: "Änderung wirkt frühestens ab dem gewählten Startdatum; bestehende Abweichungen, Abwesenheiten und vergangene Monate bleiben unberührt.",
+      });
     });
   } catch (e) {
     if (voruebergehend(e)) {

@@ -12,7 +12,7 @@ import { Planungsreife } from "./planungsreife.jsx";
 import { heute } from "../lib/datum.js";
 
 /* ========================== PLANUNGSASSISTENT ============================ */
-export function Assistent({ sitz, ym, akt, onClose }) {
+export function Assistent({ sitz, ym, akt, onClose, gehZu = null }) {
   const m = sitz.mandant;
   const [max, setMax] = useState(3);
   const [ergebnis, setErgebnis] = useState(null);
@@ -34,7 +34,7 @@ export function Assistent({ sitz, ym, akt, onClose }) {
             Belastungsausgleich. Ruhezeiten und Einsatzeinschränkungen werden eingehalten.
             <b> Nichts wird ohne deine Freigabe übernommen.</b>
           </div>
-          <Planungsreife m={m} ym={ym} heute={heute()} />
+          <Planungsreife m={m} ym={ym} heute={heute()} sitz={sitz} gehZu={gehZu ? (z) => { onClose(); gehZu(z); } : undefined} />
           <Field label="Höchstzahl zusätzlicher Dienste je Person"
             hint="Verhindert, dass der Assistent die Last auf wenige Schultern legt.">
             <Inp type="number" min={1} max={10} value={max} onChange={(e) => setMax(Number(e.target.value))} /></Field>

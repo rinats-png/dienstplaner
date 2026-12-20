@@ -456,6 +456,12 @@ jobs:
         run: npm run pruefung:w67-perf-enterprise-start
       - name: W67 QA-Testausgang
         run: npm run pruefung:w67-qa-testausgang
+      - name: P0-A/B Automatisierung & 12 Branchenmodule
+        run: npm run pruefung:p0-automatisierung
+      - name: P0-C Ausfallkette & Härtung
+        run: npm run pruefung:p0-ausfallkette
+      - name: Tablet Crystal 1.5 (Kernansichten, Monatsplan, A11y)
+        run: npm run pruefung:tablet-gesamt
   vitest-7:
     runs-on: ubuntu-latest
     timeout-minutes: 15

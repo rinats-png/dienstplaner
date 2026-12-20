@@ -60,6 +60,7 @@ function basisBetrieb({ modus = "automatisch", mitLueckePerson = false, bedarfPr
       vorname: `Vor${i}`,
       nachname: `Nach${i}`,
       bereich: "e1",
+      zugehoerigkeit: [{ ab: "2025-01-01", einheitId: "e1" }],
       eintritt: "2025-01-01",
       wochenstunden: mitLueckePerson && i === personenAnzahl ? 0 : 40,
       qualifikationen: [],
@@ -89,6 +90,9 @@ function basisBetrieb({ modus = "automatisch", mitLueckePerson = false, bedarfPr
     wuensche: [],
     einstellungen: {
       planFreigabe: true,
+      ruhezeit: 11,
+      maxFolge: 6,
+      maxNachtFolge: 4,
       kiSteuerung: {
         betrieb: { an: true, ...stempel },
         betriebsratFrage: { antwort: "nein", ...stempel },

@@ -54,6 +54,7 @@ export const AUTO_STANDARD = Object.freeze({
   debounceMs: 30_000,
   maxWaitMs: 180_000,
   taktMs: 15_000,
+  sweepTaktMs: 60_000,
   horizontMonate: 2,
   maxAufgaben: 500,
   maxVersuche: 3,
@@ -72,6 +73,39 @@ export function planerAutoSchedulerAn(env = process.env) {
 function debounceAusEnv(env = process.env) {
   const n = Number(env && env.CENTRIC_PLANER_AUTO_DEBOUNCE_MS);
   return Number.isInteger(n) && n >= 0 && n <= 600_000 ? n : AUTO_STANDARD.debounceMs;
+}
+
+function taktAusEnv(env = process.env) {
+  const n = Number(env && env.CENTRIC_PLANER_AUTO_TAKT_MS);
+  return Number.isInteger(n) && n >= 200 && n <= 300_000 ? n : AUTO_STANDARD.taktMs;
+}
+
+function sweepTaktAusEnv(env = process.env) {
+  const n = Number(env && env.CENTRIC_PLANER_AUTO_SWEEP_MS);
+  return Number.isInteger(n) && n >= 200 && n <= 3_600_000 ? n : AUTO_STANDARD.sweepTaktMs;
+}
+
+let STATE_SPERRE = Promise.resolve();
+/** Serialisiert Lese-Änderungs-Schreibzugriffe auf `planer-auto/aufgaben.json` innerhalb des Prozesses.
+ * @template T
+ * @param {() => Promise<T>} fn
+ * @returns {Promise<T>}
+ */
+function mitStateSperre(fn) {
+  const lauf = STATE_SPERRE.then(fn, fn);
+  STATE_SPERRE = lauf.then(() => undefined, () => undefined);
+  return lauf;
+}
+
+/** Listet vorhandene Kundenräume über `kern:`-Einträge (wie `lohnfreigabe-verfall.mjs`). */
+async function raeumeAuflisten(store) {
+  try {
+    const res = await store.list({ prefix: "kern:" });
+    const blobs = res && Array.isArray(res.blobs) ? res.blobs : [];
+    return [...new Set(blobs.map((b) => String(b.key || "").slice("kern:".length)).filter(Boolean))];
+  } catch {
+    return [];
+  }
 }
 
 const sha256Hex = (s) => createHash("sha256").update(String(s)).digest("hex");
@@ -93,7 +127,10 @@ function tageDesMonats(ym) {
   return aus;
 }
 
-/** Nächste `anzahl` Kalendermonate ab `startYm` (einschließlich). */
+/** Nächste `anzahl` Kalendermonate ab `startYm` (einschließlich).
+ * @param {string} startYm
+ * @param {number} [anzahl]
+ */
 export function autoHorizontMonate(startYm, anzahl = AUTO_STANDARD.horizontMonate) {
   if (!MONAT.test(startYm)) return [];
   let [j, mo] = startYm.split("-").map(Number);
@@ -177,32 +214,80 @@ function standFuerAutoPruefen(roh, ym, heute) {
 export async function planerAutoVormerken(store, { raum, mandantId, monate, ausloeser = "aenderung", jetztMs = Date.now(), debounceMs = debounceAusEnv() }) {
   if (!store || !raum || !mandantId || !Array.isArray(monate) || !monate.length) return { ok: false, vorgemerkt: 0 };
   const art = AUTO_AUSLOESER.has(ausloeser) ? ausloeser : "aenderung";
-  const state = await stateLesen(store);
-  let vorgemerkt = 0;
-  for (const ym of monate) {
-    if (typeof ym !== "string" || !MONAT.test(ym)) continue;
+  return mitStateSperre(async () => {
+    const state = await stateLesen(store);
+    let vorgemerkt = 0;
+    for (const ym of monate) {
+      if (typeof ym !== "string" || !MONAT.test(ym)) continue;
+      const key = aufgabenSchluessel(raum, mandantId, ym);
+      const alt = istObjekt(state.aufgaben[key]) ? state.aufgaben[key] : null;
+      const erstMs = alt && alt.zustand === "wartet_debounce" && Number.isFinite(alt.erstMs) ? alt.erstMs : jetztMs;
+      const zielMs = Math.min(jetztMs + Math.max(0, debounceMs), erstMs + AUTO_STANDARD.maxWaitMs);
+      state.aufgaben[key] = {
+        ...(alt || {}),
+        raum: String(raum),
+        mandantId: String(mandantId),
+        ym,
+        ausloeser: art,
+        zustand: "wartet_debounce",
+        erstMs,
+        faelligAb: art === "manuell" ? jetztMs : zielMs,
+        versuche: 0,
+        letzterFehler: null,
+        aktualisiertMs: jetztMs,
+        aktualisiertAm: new Date(jetztMs).toISOString(),
+      };
+      vorgemerkt++;
+    }
+    if (vorgemerkt > 0) await stateSchreiben(store, state);
+    return { ok: true, vorgemerkt };
+  });
+}
+
+/**
+ * Reiht eine Aufgabe nur dann ein, wenn sie nicht bereits aktiv/wartend ist, für genau diese
+ * `(basis, entwurfHash)` noch kein fertiges Ergebnis vorliegt und keine Fehler-Sperre greift.
+ */
+async function aufgabeEinreihenWennNoetig(store, { raum, mandantId, ym, basis, entwurfHash, ausloeser, jetztMs, debounceMs, debounceErneuern = false }) {
+  if (!store || !raum || !mandantId || !MONAT.test(String(ym || ""))) return false;
+  const art = AUTO_AUSLOESER.has(ausloeser) ? ausloeser : "zeitplan";
+  return mitStateSperre(async () => {
+    const state = await stateLesen(store);
     const key = aufgabenSchluessel(raum, mandantId, ym);
     const alt = istObjekt(state.aufgaben[key]) ? state.aufgaben[key] : null;
+    if (alt) {
+      if (alt.zustand === "eingereiht" || alt.zustand === "laeuft") return false;
+      if (alt.zustand === "wartet_debounce" && !debounceErneuern) return false;
+      if (alt.letzteFertigeBasis === basis && alt.letzterEntwurfHash === entwurfHash
+        && (alt.ergebnisRef || alt.letzterZustand === "nicht_bereit")) return false;
+      if (alt.zustand === "fehler" && alt.basis === basis && alt.entwurfHash === entwurfHash) {
+        if ((Number(alt.versuche) || 0) >= AUTO_STANDARD.maxVersuche) return false;
+        if ((Number(alt.faelligAb) || 0) > jetztMs) return false;
+      }
+    }
     const erstMs = alt && alt.zustand === "wartet_debounce" && Number.isFinite(alt.erstMs) ? alt.erstMs : jetztMs;
     const zielMs = Math.min(jetztMs + Math.max(0, debounceMs), erstMs + AUTO_STANDARD.maxWaitMs);
+    const versuche = alt && alt.zustand === "fehler" && alt.basis === basis && alt.entwurfHash === entwurfHash
+      ? (Number(alt.versuche) || 0) : 0;
     state.aufgaben[key] = {
       ...(alt || {}),
       raum: String(raum),
       mandantId: String(mandantId),
       ym,
+      basis,
+      entwurfHash,
       ausloeser: art,
       zustand: "wartet_debounce",
       erstMs,
       faelligAb: art === "manuell" ? jetztMs : zielMs,
-      versuche: 0,
+      versuche,
       letzterFehler: null,
       aktualisiertMs: jetztMs,
       aktualisiertAm: new Date(jetztMs).toISOString(),
     };
-    vorgemerkt++;
-  }
-  if (vorgemerkt > 0) await stateSchreiben(store, state);
-  return { ok: true, vorgemerkt };
+    await stateSchreiben(store, state);
+    return true;
+  });
 }
 
 /**
@@ -210,20 +295,22 @@ export async function planerAutoVormerken(store, { raum, mandantId, monate, ausl
  * auf `wartet_debounce` (sofort fällig) zurücksetzen — kein Trigger geht verloren.
  */
 export async function planerAutoErholen(store, jetztMs = Date.now()) {
-  const state = await stateLesen(store);
-  let erholt = 0;
-  for (const [k, a] of Object.entries(state.aufgaben)) {
-    if (!istObjekt(a)) { delete state.aufgaben[k]; continue; }
-    if (a.zustand === "eingereiht" || a.zustand === "laeuft") {
-      a.zustand = "wartet_debounce";
-      a.faelligAb = jetztMs;
-      a.aktualisiertMs = jetztMs;
-      a.aktualisiertAm = new Date(jetztMs).toISOString();
-      erholt++;
+  return mitStateSperre(async () => {
+    const state = await stateLesen(store);
+    let erholt = 0;
+    for (const [k, a] of Object.entries(state.aufgaben)) {
+      if (!istObjekt(a)) { delete state.aufgaben[k]; continue; }
+      if (a.zustand === "eingereiht" || a.zustand === "laeuft") {
+        a.zustand = "wartet_debounce";
+        a.faelligAb = jetztMs;
+        a.aktualisiertMs = jetztMs;
+        a.aktualisiertAm = new Date(jetztMs).toISOString();
+        erholt++;
+      }
     }
-  }
-  if (erholt > 0) await stateSchreiben(store, state);
-  return { erholt };
+    if (erholt > 0) await stateSchreiben(store, state);
+    return { erholt };
+  });
 }
 
 /** Findet einen Mandanten innerhalb eines geladenen Raumbestands. */
@@ -275,16 +362,27 @@ async function entwurfSpeichern(store, { raum, mandantId, ym, aufgabeId, basis, 
  * Führt eine einzelne fällige Auto-Aufgabe aus — wahlweise direkt synchron/headless (`direkt: true`, für Tests & CLI)
  * oder über den Worker-Thread-Rechenpool (`auftragStarten`, Standard in Produktion).
  */
-async function aufgabeAusfuehren(store, state, key, aufgabe, { jetzt, direkt = false, teilplan = true, alternativen = true, aufwand }) {
+async function aufgabeAusfuehren(store, key, aufgabe, { jetzt, direkt = false, teilplan = true, alternativen = true, aufwand }) {
   const jetztMs = jetzt.getTime();
   const heute = betriebstag(jetzt);
   const { raum, mandantId, ym } = aufgabe;
 
+  const setzeZustand = (mutieren) => mitStateSperre(async () => {
+    const s2 = await stateLesen(store);
+    const a2 = istObjekt(s2.aufgaben[key]) ? s2.aufgaben[key] : { ...aufgabe };
+    mutieren(a2);
+    s2.aufgaben[key] = a2;
+    await stateSchreiben(store, s2);
+    return a2;
+  });
+
   if (!direkt && await bestandZuGrossFuerAuftrag(store, raum)) {
-    aufgabe.zustand = "fehler";
-    aufgabe.letzterFehler = "planer-bestand-zu-gross";
-    aufgabe.aktualisiertMs = jetztMs;
-    aufgabe.aktualisiertAm = jetzt.toISOString();
+    await setzeZustand((a2) => {
+      a2.zustand = "fehler";
+      a2.letzterFehler = "planer-bestand-zu-gross";
+      a2.aktualisiertMs = jetztMs;
+      a2.aktualisiertAm = jetzt.toISOString();
+    });
     return { status: "fehler", code: "planer-bestand-zu-gross" };
   }
 
@@ -292,35 +390,58 @@ async function aufgabeAusfuehren(store, state, key, aufgabe, { jetzt, direkt = f
   try { mit = await bestandLesenStreng(store, raum); } catch { mit = null; }
   const roh = mit && mit.bestand ? mandantImBestand(mit.bestand, mandantId) : null;
   if (!roh) {
-    aufgabe.zustand = "fehler";
-    aufgabe.letzterFehler = "betrieb-unbekannt";
-    aufgabe.aktualisiertMs = jetztMs;
-    aufgabe.aktualisiertAm = jetzt.toISOString();
+    await setzeZustand((a2) => {
+      a2.zustand = "fehler";
+      a2.letzterFehler = "betrieb-unbekannt";
+      a2.aktualisiertMs = jetztMs;
+      a2.aktualisiertAm = jetzt.toISOString();
+    });
     return { status: "fehler", code: "betrieb-unbekannt" };
   }
 
   const pruef = standFuerAutoPruefen(roh, ym, heute);
   if (!pruef.ok) {
-    aufgabe.zustand = pruef.zustand;
-    aufgabe.letzterFehler = pruef.code;
-    aufgabe.aktualisiertMs = jetztMs;
-    aufgabe.aktualisiertAm = jetzt.toISOString();
+    await setzeZustand((a2) => {
+      a2.zustand = pruef.zustand;
+      a2.letzterFehler = pruef.code;
+      a2.aktualisiertMs = jetztMs;
+      a2.aktualisiertAm = jetzt.toISOString();
+    });
     return { status: pruef.zustand, code: pruef.code };
   }
 
   const id = autoAufgabeId(raum, mandantId, ym, pruef.basis);
-  aufgabe.aufgabeId = id;
-  aufgabe.basis = pruef.basis;
-  aufgabe.entwurfHash = pruef.entwurfHash;
 
   /* Idempotenz & Loop-Schutz: identischer Stand wurde bereits erfolgreich geplant → nichts neu rechnen. */
   if (aufgabe.letzteFertigeBasis === pruef.basis && aufgabe.letzterEntwurfHash === pruef.entwurfHash
     && (aufgabe.ergebnisRef || aufgabe.letzterZustand === "nicht_bereit") && aufgabe.ausloeser !== "manuell") {
-    aufgabe.zustand = aufgabe.letzterZustand || "entwurf_bereit";
-    aufgabe.aktualisiertMs = jetztMs;
-    aufgabe.aktualisiertAm = jetzt.toISOString();
+    await setzeZustand((a2) => {
+      a2.aufgabeId = id;
+      a2.basis = pruef.basis;
+      a2.entwurfHash = pruef.entwurfHash;
+      a2.zustand = a2.letzterZustand || "entwurf_bereit";
+      a2.aktualisiertMs = jetztMs;
+      a2.aktualisiertAm = jetzt.toISOString();
+    });
     return { status: "uebersprungen", aufgabeId: id, grund: "basis-unveraendert" };
   }
+
+  /* Atomarer Übergang auf `laeuft` unter Sperre — verhindert Doppelstarts durch parallele Ticks. */
+  const beansprucht = await mitStateSperre(async () => {
+    const s2 = await stateLesen(store);
+    const a2 = istObjekt(s2.aufgaben[key]) ? s2.aufgaben[key] : null;
+    if (!a2 || a2.zustand !== "wartet_debounce") return false;
+    a2.aufgabeId = id;
+    a2.basis = pruef.basis;
+    a2.entwurfHash = pruef.entwurfHash;
+    a2.zustand = "laeuft";
+    a2.aktualisiertMs = jetztMs;
+    a2.aktualisiertAm = jetzt.toISOString();
+    s2.aufgaben[key] = a2;
+    await stateSchreiben(store, s2);
+    return true;
+  });
+  if (!beansprucht) return { status: "uebersprungen", aufgabeId: id, grund: "laeuft-bereits" };
 
   const planerOpt = {
     freigabe: true,
@@ -342,37 +463,36 @@ async function aufgabeAusfuehren(store, state, key, aufgabe, { jetzt, direkt = f
 
     /* Zweite Versionsprüfung: Wurde der Plan während der Berechnung geändert → Ergebnis verwerfen (`veraltet`). */
     if (!pruefNach || !pruefNach.ok || pruefNach.basis !== pruef.basis || pruefNach.entwurfHash !== pruef.entwurfHash) {
-      const s2 = await stateLesen(store);
-      const a2 = s2.aufgaben[key] || aufgabe;
-      a2.zustand = "veraltet";
-      a2.letzterFehler = "seit-vorschlag-geaendert";
-      a2.aktualisiertMs = abschlussMs;
-      a2.aktualisiertAm = abschlussZeit.toISOString();
-      if (pruefNach && pruefNach.ok && pruefNach.basis !== pruef.basis) {
-        a2.zustand = "wartet_debounce";
-        a2.faelligAb = abschlussMs;
-      }
-      s2.aufgaben[key] = a2;
-      await stateSchreiben(store, s2);
+      await setzeZustand((a2) => {
+        a2.zustand = "veraltet";
+        a2.letzterFehler = "seit-vorschlag-geaendert";
+        a2.aktualisiertMs = abschlussMs;
+        a2.aktualisiertAm = abschlussZeit.toISOString();
+        if (pruefNach && pruefNach.ok && pruefNach.basis !== pruef.basis) {
+          a2.zustand = "wartet_debounce";
+          a2.faelligAb = abschlussMs;
+        }
+      });
       return { zustand: "veraltet", code: "seit-vorschlag-geaendert", status: 409, daten: null };
     }
 
     const r = istObjekt(erg) ? erg.planer : null;
     if (!r || (r.status !== "ok" && r.status !== "teilplan")) {
-      const s2 = await stateLesen(store);
-      const a2 = s2.aufgaben[key] || aufgabe;
       const st = r && r.status === "nicht_planungsreif" ? "nicht_bereit" : r && r.status === "pausiert" ? "pausiert" : "fehler";
-      a2.zustand = st;
-      a2.letzterZustand = st;
-      a2.letzteFertigeBasis = st === "nicht_bereit" ? pruef.basis : a2.letzteFertigeBasis;
-      a2.letzterEntwurfHash = st === "nicht_bereit" ? pruef.entwurfHash : a2.letzterEntwurfHash;
-      a2.letzterFehler = r && r.grund ? String(r.grund) : "vorschlag-ungueltig";
-      a2.voraussetzungen = r && Array.isArray(r.voraussetzungen) ? r.voraussetzungen : [];
-      a2.aktualisiertMs = abschlussMs;
-      a2.aktualisiertAm = abschlussZeit.toISOString();
-      s2.aufgaben[key] = a2;
-      await stateSchreiben(store, s2);
-      return { zustand: st === "nicht_bereit" ? "fertig" : "fehlgeschlagen", code: a2.letzterFehler, status: 422, daten: null };
+      const code = r && r.grund ? String(r.grund) : "vorschlag-ungueltig";
+      await setzeZustand((a2) => {
+        a2.zustand = st;
+        a2.letzterZustand = st;
+        if (st === "nicht_bereit") {
+          a2.letzteFertigeBasis = pruef.basis;
+          a2.letzterEntwurfHash = pruef.entwurfHash;
+        }
+        a2.letzterFehler = code;
+        a2.voraussetzungen = r && Array.isArray(r.voraussetzungen) ? r.voraussetzungen : [];
+        a2.aktualisiertMs = abschlussMs;
+        a2.aktualisiertAm = abschlussZeit.toISOString();
+      });
+      return { zustand: st === "nicht_bereit" ? "fertig" : "fehlgeschlagen", code, status: 422, daten: null };
     }
 
     let bericht = erg && erg.bericht ? erg.bericht : null;
@@ -384,28 +504,23 @@ async function aufgabeAusfuehren(store, state, key, aufgabe, { jetzt, direkt = f
       ausloeser: aufgabe.ausloeser, ergebnis: r, bericht, reife: pruefNach.reife, jetztMs: abschlussMs,
     });
     const endZustand = r.status === "teilplan" ? "teilplan_bereit" : "entwurf_bereit";
-    const s2 = await stateLesen(store);
-    const a2 = s2.aufgaben[key] || aufgabe;
-    a2.zustand = endZustand;
-    a2.letzterZustand = endZustand;
-    a2.letzteFertigeBasis = pruef.basis;
-    a2.letzterEntwurfHash = pruef.entwurfHash;
-    a2.ergebnisRef = refKey;
-    a2.letzterFehler = null;
-    a2.gesetztAnzahl = satz.gesetzt.length;
-    a2.offenAnzahl = satz.offen.length;
-    a2.aktualisiertMs = abschlussMs;
-    a2.aktualisiertAm = abschlussZeit.toISOString();
-    s2.aufgaben[key] = a2;
-    await stateSchreiben(store, s2);
+    await setzeZustand((a2) => {
+      a2.zustand = endZustand;
+      a2.letzterZustand = endZustand;
+      a2.letzteFertigeBasis = pruef.basis;
+      a2.letzterEntwurfHash = pruef.entwurfHash;
+      a2.ergebnisRef = refKey;
+      a2.letzterFehler = null;
+      a2.versuche = 0;
+      a2.gesetztAnzahl = satz.gesetzt.length;
+      a2.offenAnzahl = satz.offen.length;
+      a2.aktualisiertMs = abschlussMs;
+      a2.aktualisiertAm = abschlussZeit.toISOString();
+    });
     return { zustand: "fertig", code: null, status: 200, daten: { ok: true, aufgabeId: id, zustand: endZustand, ym } };
   };
 
   if (direkt) {
-    aufgabe.zustand = "laeuft";
-    aufgabe.aktualisiertMs = jetztMs;
-    aufgabe.aktualisiertAm = jetzt.toISOString();
-    await stateSchreiben(store, state);
     const r = mitTagesdatum(heute, () => planerEinstieg(pruef.m, ym, { ...planerOpt, heute }));
     let bericht = null;
     let berichtFehler = false;
@@ -429,18 +544,35 @@ async function aufgabeAusfuehren(store, state, key, aufgabe, { jetzt, direkt = f
     abschluss: abschliessen,
   });
   if (!st.ok) {
-    aufgabe.versuche = (Number(aufgabe.versuche) || 0) + 1;
-    aufgabe.letzterFehler = st.code || "planer-ausgelastet";
-    aufgabe.zustand = aufgabe.versuche >= AUTO_STANDARD.maxVersuche ? "fehler" : "wartet_debounce";
-    aufgabe.faelligAb = jetztMs + AUTO_STANDARD.fehlerPauseMs;
-    aufgabe.aktualisiertMs = jetztMs;
-    aufgabe.aktualisiertAm = jetzt.toISOString();
-    return { status: aufgabe.zustand, code: aufgabe.letzterFehler, aufgabeId: id };
+    let endZustand = "wartet_debounce";
+    await mitStateSperre(async () => {
+      const s2 = await stateLesen(store);
+      const a2 = istObjekt(s2.aufgaben[key]) ? s2.aufgaben[key] : null;
+      if (!a2 || a2.zustand !== "laeuft" || a2.aufgabeId !== id) return;
+      a2.versuche = (Number(a2.versuche) || 0) + 1;
+      a2.letzterFehler = st.code || "planer-ausgelastet";
+      a2.zustand = a2.versuche >= AUTO_STANDARD.maxVersuche ? "fehler" : "wartet_debounce";
+      a2.faelligAb = jetztMs + AUTO_STANDARD.fehlerPauseMs;
+      a2.aktualisiertMs = jetztMs;
+      a2.aktualisiertAm = jetzt.toISOString();
+      endZustand = a2.zustand;
+      s2.aufgaben[key] = a2;
+      await stateSchreiben(store, s2);
+    });
+    return { status: endZustand, code: st.code || "planer-ausgelastet", aufgabeId: id };
   }
-  aufgabe.zustand = "eingereiht";
-  aufgabe.poolAuftragId = st.auftragId;
-  aufgabe.aktualisiertMs = jetztMs;
-  aufgabe.aktualisiertAm = jetzt.toISOString();
+  /* Nur auf `eingereiht` setzen, falls der schnelle Worker nicht bereits fertig abgeschlossen hat. */
+  await mitStateSperre(async () => {
+    const s2 = await stateLesen(store);
+    const a2 = istObjekt(s2.aufgaben[key]) ? s2.aufgaben[key] : null;
+    if (!a2 || a2.zustand !== "laeuft" || a2.aufgabeId !== id) return;
+    a2.zustand = "eingereiht";
+    a2.poolAuftragId = st.auftragId;
+    a2.aktualisiertMs = jetztMs;
+    a2.aktualisiertAm = jetzt.toISOString();
+    s2.aufgaben[key] = a2;
+    await stateSchreiben(store, s2);
+  });
   return { status: "eingereiht", aufgabeId: id, poolAuftragId: st.auftragId };
 }
 
@@ -452,7 +584,7 @@ async function aufgabeAusfuehren(store, state, key, aufgabe, { jetzt, direkt = f
  */
 export async function planerAutoLauf(store, { jetzt = new Date(), direkt = false, maxAufgaben = 5, teilplan = true, alternativen = true, aufwand } = {}) {
   const jetztMs = jetzt.getTime();
-  const state = await stateLesen(store);
+  const state = await mitStateSperre(() => stateLesen(store));
   const faellig = Object.entries(state.aufgaben)
     .filter(([, a]) => istObjekt(a) && a.zustand === "wartet_debounce" && (Number(a.faelligAb) || 0) <= jetztMs)
     .sort((a, b) => (Number(a[1].faelligAb) || 0) - (Number(b[1].faelligAb) || 0))
@@ -460,19 +592,21 @@ export async function planerAutoLauf(store, { jetzt = new Date(), direkt = false
 
   const ergebnisse = [];
   for (const [key, aufgabe] of faellig) {
-    const r = await aufgabeAusfuehren(store, state, key, aufgabe, { jetzt, direkt, teilplan, alternativen, aufwand });
+    const r = await aufgabeAusfuehren(store, key, aufgabe, { jetzt, direkt, teilplan, alternativen, aufwand });
     ergebnisse.push({ key, ...r });
   }
-  if (faellig.length > 0 && !direkt) await stateSchreiben(store, state);
   return { verarbeitet: ergebnisse.length, ergebnisse };
 }
 
 /**
  * Zeitplan-Sweep über alle Räume/Betriebe mit explizitem Opt-in `planerModus === "automatisch"`.
  * Betriebe im Standardmodus (`"knopfdruck"`) oder `"aus"` werden nie vorgemerkt.
+ * Bereits laufende, wartende oder für dieselbe `(basis, entwurfHash)` abgeschlossene Aufgaben bleiben unberührt.
  */
 export async function planerAutoSweep(store, { raeume = [], jetzt = new Date(), horizontMonate = AUTO_STANDARD.horizontMonate } = {}) {
+  if ((/** @type {boolean} */ (PLANER_AN)) !== true) return { vorgemerkt: 0, monate: [] };
   const heute = betriebstag(jetzt);
+  const jetztMs = jetzt.getTime();
   const monate = autoHorizontMonate(heute.slice(0, 7), horizontMonate);
   let vorgemerkt = 0;
   for (const raum of raeume) {
@@ -481,15 +615,80 @@ export async function planerAutoSweep(store, { raeume = [], jetzt = new Date(), 
     const mandanten = mit && mit.bestand && Array.isArray(mit.bestand.mandanten) ? mit.bestand.mandanten : [];
     for (const m of mandanten) {
       if (!istObjekt(m) || m.id === undefined || m.id === null) continue;
-      if (planerModusWirksam(m.einstellungen, (/** @type {boolean} */ (PLANER_AN)) === true) !== "automatisch") continue;
+      if (planerModusWirksam(m.einstellungen, true) !== "automatisch") continue;
       for (const ym of monate) {
-        if (monatAbgeschlossen(m, ym)) continue;
-        const r = await planerAutoVormerken(store, { raum, mandantId: m.id, monate: [ym], ausloeser: "zeitplan", jetztMs: jetzt.getTime(), debounceMs: 0 });
-        vorgemerkt += r.vorgemerkt;
+        const pruef = standFuerAutoPruefen(m, ym, heute);
+        if (!pruef.ok) continue;
+        const neu = await aufgabeEinreihenWennNoetig(store, {
+          raum,
+          mandantId: m.id,
+          ym,
+          basis: pruef.basis,
+          entwurfHash: pruef.entwurfHash,
+          ausloeser: pruef.reife && pruef.reife.bereit ? "reife_erreicht" : "zeitplan",
+          jetztMs,
+          debounceMs: 0,
+          debounceErneuern: false,
+        });
+        if (neu) vorgemerkt++;
       }
     }
   }
   return { vorgemerkt, monate };
+}
+
+/**
+ * Nach erfolgreichem Speichern eines Bestands (`PUT /api/bestand`): merkt geänderte oder neu
+ * freigeschaltete Horizonte persistent vor — ausschließlich bei explizitem Opt-in `automatisch`.
+ * @param {any} store
+ * @param {{ raum?: string, vorherBestand?: any, nachherBestand?: any, mandantId?: string | number | null, jetzt?: Date, horizontMonate?: number, env?: NodeJS.ProcessEnv }} [opt]
+ */
+export async function planerAutoNachSpeichern(store, {
+  raum,
+  vorherBestand = null,
+  nachherBestand = null,
+  mandantId = null,
+  jetzt = new Date(),
+  horizontMonate = AUTO_STANDARD.horizontMonate,
+  env = process.env,
+} = {}) {
+  if (!store || !raum || !planerAutoSchedulerAn(env) || (/** @type {boolean} */ (PLANER_AN)) !== true) {
+    return { vorgemerkt: 0 };
+  }
+  const nachListe = nachherBestand && Array.isArray(nachherBestand.mandanten) ? nachherBestand.mandanten : [];
+  if (!nachListe.length) return { vorgemerkt: 0 };
+  const heute = betriebstag(jetzt);
+  const jetztMs = jetzt.getTime();
+  const monate = autoHorizontMonate(heute.slice(0, 7), horizontMonate);
+  const debounceMs = debounceAusEnv(env);
+  let vorgemerkt = 0;
+
+  for (const mNeu of nachListe) {
+    if (!istObjekt(mNeu) || mNeu.id === undefined || mNeu.id === null) continue;
+    if (mandantId !== null && mandantId !== undefined && String(mNeu.id) !== String(mandantId)) continue;
+    if (planerModusWirksam(mNeu.einstellungen, true) !== "automatisch") continue;
+    const mAlt = vorherBestand ? mandantImBestand(vorherBestand, mNeu.id) : null;
+    for (const ym of monate) {
+      const pruefNeu = standFuerAutoPruefen(mNeu, ym, heute);
+      if (!pruefNeu.ok) continue;
+      const pruefAlt = mAlt ? standFuerAutoPruefen(mAlt, ym, heute) : null;
+      if (pruefAlt && pruefAlt.ok && pruefAlt.basis === pruefNeu.basis && pruefAlt.entwurfHash === pruefNeu.entwurfHash) continue;
+      const ausloeser = (!pruefAlt || !pruefAlt.ok) && pruefNeu.reife && pruefNeu.reife.bereit ? "reife_erreicht" : "aenderung";
+      const neu = await aufgabeEinreihenWennNoetig(store, {
+        raum,
+        mandantId: mNeu.id,
+        ym,
+        basis: pruefNeu.basis,
+        entwurfHash: pruefNeu.entwurfHash,
+        ausloeser,
+        jetztMs,
+        debounceMs,
+        debounceErneuern: true,
+      });
+      if (neu) vorgemerkt++;
+    }
+  }
+  return { vorgemerkt };
 }
 
 /** Status und gespeicherter Auto-Entwurf für die Oberfläche (`GET /api/planer-auto-status`). */
@@ -551,23 +750,55 @@ export async function planerAutoAusloesen({ store, sitzung, rumpf, jetzt = new D
 }
 
 let SCHEDULER_TIMER = null;
+let SCHEDULER_START_TIMER = null;
 let SCHEDULER_LAEUFT = false;
+let SCHEDULER_GESTOPPT = false;
 
-/** Startet den restart-festen Hintergrund-Scheduler (ein `setInterval(...).unref()`). */
-export function planerAutoSchedulerStarten(store, { taktMs = AUTO_STANDARD.taktMs, env = process.env } = {}) {
-  if (SCHEDULER_TIMER || !planerAutoSchedulerAn(env)) return false;
-  planerAutoErholen(store).catch(() => {});
-  SCHEDULER_TIMER = setInterval(async () => {
-    if (SCHEDULER_LAEUFT || !planerAutoSchedulerAn(env)) return;
+/** Startet den restart-festen Hintergrund-Scheduler (Erholung + Raum-Sweep + Ausführungstakt).
+ * @param {any} store
+ * @param {{ taktMs?: number, sweepTaktMs?: number, env?: NodeJS.ProcessEnv }} [opt]
+ */
+export function planerAutoSchedulerStarten(store, { taktMs, sweepTaktMs, env = process.env } = {}) {
+  if (SCHEDULER_TIMER || SCHEDULER_START_TIMER || !planerAutoSchedulerAn(env)) return false;
+  const wirksamTaktMs = Number.isInteger(taktMs) && taktMs >= 200 ? taktMs : taktAusEnv(env);
+  const wirksamSweepMs = Number.isInteger(sweepTaktMs) && sweepTaktMs >= 200 ? sweepTaktMs : sweepTaktAusEnv(env);
+  SCHEDULER_GESTOPPT = false;
+  let erholtFertig = false;
+  let letzterSweepMs = 0;
+
+  const tick = async () => {
+    if (SCHEDULER_LAEUFT || SCHEDULER_GESTOPPT || !planerAutoSchedulerAn(env)) return;
     SCHEDULER_LAEUFT = true;
-    try { await planerAutoLauf(store, { direkt: false }); }
-    catch (e) { console.error("Autonome Dienstplanung fehlgeschlagen:", e && e.message ? e.message : e); }
-    finally { SCHEDULER_LAEUFT = false; }
-  }, taktMs);
+    try {
+      if (!erholtFertig) {
+        await planerAutoErholen(store);
+        erholtFertig = true;
+      }
+      if (Date.now() - letzterSweepMs >= wirksamSweepMs) {
+        letzterSweepMs = Date.now();
+        const raeume = await raeumeAuflisten(store);
+        if (raeume.length) await planerAutoSweep(store, { raeume, jetzt: new Date() });
+      }
+      await planerAutoLauf(store, { direkt: false });
+    } catch (e) {
+      console.error("Autonome Dienstplanung fehlgeschlagen:", e && e.message ? e.message : e);
+    } finally {
+      SCHEDULER_LAEUFT = false;
+    }
+  };
+
+  SCHEDULER_START_TIMER = setTimeout(() => {
+    SCHEDULER_START_TIMER = null;
+    tick();
+  }, Math.min(500, wirksamTaktMs));
+  SCHEDULER_START_TIMER.unref();
+  SCHEDULER_TIMER = setInterval(tick, wirksamTaktMs);
   SCHEDULER_TIMER.unref();
   return true;
 }
 
 export function planerAutoSchedulerStoppen() {
+  SCHEDULER_GESTOPPT = true;
+  if (SCHEDULER_START_TIMER) { clearTimeout(SCHEDULER_START_TIMER); SCHEDULER_START_TIMER = null; }
   if (SCHEDULER_TIMER) { clearInterval(SCHEDULER_TIMER); SCHEDULER_TIMER = null; }
 }

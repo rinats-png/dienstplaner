@@ -13,7 +13,7 @@
    src/regelregister.js, nur im Client; WP-I12 Frage 6). Der Client setzt ihn
    beim Laden von fachlogik.js; ohne Haken (Server) gilt null.
    ========================================================================== */
-import { addDays, montag, toMin, dow, dauer, pad, stundengrenzeHinweis } from "../regelwerk.mjs";
+import { addDays, montag, toMin, dow, dauer, pad, stundengrenzeHinweis, maxFolgeLage, maxNachtFolgeLage } from "../regelwerk.mjs";
 import { ohneZeiten } from "../schutzpruefung.mjs";
 import { einteilungsBefunde, RUHE_GETEILT as RUHE_GETEILT_F, RUHE_GETEILT_BETRIEB, einheitAm, einheitDienst, imDienst, nachtAnteil, nachtschwelle, schichtmodellWirkungAm, schichtmodellLageTeilrolle,
   schichtmodellLageAm, schichtfolgeAm, landFuerEinheit } from "../fachpruefung.mjs";
@@ -225,14 +225,20 @@ export function hindernisBefunde(m, p, d, da, opt) {
   /* Interne Vorgaben des Betriebs (WP-I5): Muss = Achtung mit Bestätigung, Soll = Hinweis, sperrt nie; Budget je Anfrage. */
   for (const b of vorgabenBefunde(m, p, d, da, { dienstAm: (x, t) => personTag(m, x, t).dienstId || null, einheitAm, abwesendAm: (x, t) => { const ab = abwesenheitAm(m, x.id, t); return ab ? ab.art : null; }, budget: opt && opt.vorgabenBudget, automatisch: !!(opt && opt.vorgabenAutomatisch) }))
     push(b.stufe, b.text, b.quelle, b.art, b.regel, b.regelId);
-  // Dienste in Folge (Einstellung des Betriebs; nur die Oberfläche)
-  let lauf = 0;
-  for (let i = 1; i <= m.einstellungen.maxFolge + 1; i++) {
-    if (personTag(m, p, addDays(d, -i)).dienstId) lauf++; else break;
+  // Dienste in Folge (Einstellung des Betriebs; fail-closed: ohne gültige Grenze nicht bewertbar)
+  const mfLage = maxFolgeLage(m && m.einstellungen ? m.einstellungen.maxFolge : undefined);
+  if (!mfLage.gueltig) {
+    push("achtung", mfLage.hinweis, "Einstellung Dienste in Folge (nicht bewertbar)", "regel", "folge");
+  } else {
+    const maxFolge = /** @type {number} */ (mfLage.wert);
+    let lauf = 0;
+    for (let i = 1; i <= maxFolge + 1; i++) {
+      if (personTag(m, p, addDays(d, -i)).dienstId) lauf++; else break;
+    }
+    if (lauf >= maxFolge)
+      push("achtung", `${lauf} Dienste in Folge davor`, `höchstens ${maxFolge} Dienste in Folge (Einstellung des Betriebs)`,
+        "regel", "folge");
   }
-  if (lauf >= m.einstellungen.maxFolge)
-    push("achtung", `${lauf} Dienste in Folge davor`, `höchstens ${m.einstellungen.maxFolge} Dienste in Folge (Einstellung des Betriebs)`,
-      "regel", "folge");
   return g;
 }
 
@@ -271,7 +277,9 @@ export function verdraengt(bestand, stand, d, eigene, liste) {
  * @returns {null | "aufwand" | { tag: string, regel: string, text: string }}
  */
 export function folgeVorwaerts(vorher, p, d, da, leisten, stand) {
-  const max = Number(vorher.einstellungen && vorher.einstellungen.maxFolge);
+  const mfLage = maxFolgeLage(vorher && vorher.einstellungen ? vorher.einstellungen.maxFolge : undefined);
+  if (!mfLage.gueltig) return { tag: d, regel: "folge", text: mfLage.hinweis };   // fail-closed
+  const max = /** @type {number} */ (mfLage.wert);
   const tage = [];
   for (let j = 1; j - 1 < max; j++) {
     const t = addDays(d, j);
@@ -330,7 +338,8 @@ const ersatzAufwandAnsicht = (m, f, l) => {
  * Monatsansichten zu je zwei Ständen mit der größten Zahl an Feiertagen in einem Fenster von 143 Tagen (Jahre jahr − 1 … jahr + 1).
  */
 export function planbefundAufwandHoechst(m, jahr) {
-  const max = m && m.einstellungen ? m.einstellungen.maxNachtFolge : 0;
+  const maxLage = maxNachtFolgeLage(m && m.einstellungen ? m.einstellungen.maxNachtFolge : undefined);
+  const max = maxLage.gueltig ? /** @type {number} */ (maxLage.wert) : 0;
   const n = 31 + 2 * ERSATZ_RAND;
   const tage = [];
   for (let y = jahr - 1; y <= jahr + 1; y++) for (const l of laenderDes(m)) tage.push(...Object.keys(feiertage(y, l)));
@@ -338,7 +347,7 @@ export function planbefundAufwandHoechst(m, jahr) {
   let h = 0;
   for (let i = 0; i < fei.length; i++) { const bis = addDays(fei[i], n - 1); let k = i; while (k < fei.length && fei[k] <= bis) k++; h = Math.max(h, k - i); }
   const ansicht = n + (Math.ceil(n / 7) + 1) * 2 * ERSATZ_WEITE_SONNTAG + h * 2 * ERSATZ_WEITE_FEIERTAG;
-  return 2 * ((Number.isInteger(max) && max >= 1 ? max : 0) + 1) + 2 * 366 + 2 * ERSATZ_WEITE_FEIERTAG + 9 * 2 * ansicht;
+  return 2 * (max + 1) + 2 * 366 + 2 * ERSATZ_WEITE_FEIERTAG + 9 * 2 * ansicht;
 }
 
 /**
@@ -354,8 +363,8 @@ export function planbefundAufwandHoechst(m, jahr) {
  * @param {any} m @param {string} ym Monat JJJJ-MM @returns {{ jeEinteilung: number, jePerson: number }}
  */
 export function planbefundAufwandMonat(m, ym) {
-  const max = m && m.einstellungen ? m.einstellungen.maxNachtFolge : 0;
-  const nacht = 2 * ((Number.isInteger(max) && max >= 1 ? max : 0) + 1);
+  const maxLage = maxNachtFolgeLage(m && m.einstellungen ? m.einstellungen.maxNachtFolge : undefined);
+  const nacht = 2 * ((maxLage.gueltig ? /** @type {number} */ (maxLage.wert) : 0) + 1);
   const jahr = ym.slice(0, 4);
   const kosten = new Map();
   let groesste = 0;
@@ -433,10 +442,11 @@ export function planbefundeNeu(vorher, p, d, da, leisten, stand, merk) {
   const aN = (t) => (t === d ? aNd : aV(t));
   const arbeitNeu = aNd && !aV(d);
   const sonntag = arbeitNeu && dow(d) === 6;
-  /* Nicht bewertbar: nie bestanden. */
-  const max = vorher.einstellungen ? vorher.einstellungen.maxNachtFolge : undefined;
-  if (nachtNeu && !(Number.isInteger(max) && max >= 1))
+  /* Nicht bewertbar: nie bestanden (inkl. Obergrenze gegen DoS/Infinity). */
+  const maxLage = maxNachtFolgeLage(vorher && vorher.einstellungen ? vorher.einstellungen.maxNachtFolge : undefined);
+  if (nachtNeu && !maxLage.gueltig)
     return { tag: d, regel: "nachtfolge", text: "Grenze für Nachtdienste in Folge ungültig oder leer (nicht bewertbar)" };
+  const max = /** @type {number} */ (maxLage.wert);
   if (arbeitNeu && !LAENDER_KENNUNG.has(landFuerEinheit(vorher, einheitAm(p, d))))
     return { tag: d, regel: "ersatzruhe", text: "Bundesland unbekannt: Feiertage und Ersatzruhetage nicht bewertbar" };
   const jahr = d.slice(0, 4);
@@ -539,7 +549,9 @@ export function ersatzZaehlen(m, d, dienstId, opt) {
   const abwByPerson = idx ? idx.abwByPerson : null;
   const absByPerson = idx ? idx.absByPerson : null;
   const hatWirkung = schichtmodellWirkungAm(d, m);
-  const maxFolge = m.einstellungen.maxFolge;
+  const mfLage = maxFolgeLage(m && m.einstellungen ? m.einstellungen.maxFolge : undefined);
+  if (!mfLage.gueltig) return 0; // fail-closed: ohne gültige Folgengrenze keine zulässigen Ersatzpersonen
+  const maxFolge = /** @type {number} */ (mfLage.wert);
   const personenListe = m.personen;
   const vorTage = new Array(maxFolge + 1);
   for (let k = 0; k <= maxFolge; k += 1) vorTage[k] = addDays(d, -(k + 1));
@@ -668,6 +680,7 @@ export function ersatzVorschlaege(m, d, dienstId, ctx, opt) {
   const vorgabenBudget = (opt && opt.vorgabenBudget) || (ctx && ctx.vorgabenBudget) || neuesVorgabenBudget();
   const vorgabenAutomatisch = !!((opt && opt.vorgabenAutomatisch) || (ctx && ctx.vorgabenAutomatisch));
   const nachtraege = (opt && opt.nachtraege) || (ctx && ctx.nachtraege) || undefined;   // W94: wie hindernisBefunde
+  if (!m || !Array.isArray(m.dienstarten)) return [];
   const da = m.dienstarten.find((x) => x.id === dienstId);
   if (!da) return [];
   const ym = d.slice(0, 7);
@@ -770,7 +783,7 @@ export function ersatzVorschlaege(m, d, dienstId, ctx, opt) {
     const modQual = modulQualScore(m, p, d, da, { qualGueltig, heute: heute() });
     if (modQual.punkte) { punkte += modQual.punkte; for (const mg of modQual.gruende) gruende.push(mg); }
     /* Ohne Ist-Daten (Rollenschutz) gibt es kein Konto — dann keine Aussage dazu. */
-    const relKto = kto === null ? null : kto - median;
+    const relKto = typeof kto === "number" && Number.isFinite(kto) && Number.isFinite(median) ? kto - median : null;
     if (relKto === null) gruende.push("Stundenkonto nicht verfügbar");
     else if (relKto < -3) { punkte += Math.min(30, -relKto * 2); gruende.push(`${n1(Math.abs(relKto))} h unter dem Mittel`); }
     else if (relKto > 3) { punkte -= Math.min(28, relKto * 2); gruende.push(`${n1(relKto)} h über dem Mittel`); }

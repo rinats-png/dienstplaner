@@ -46,7 +46,7 @@ function kopfName(d, fei, eng) {
 }
 
 export function Monatsplan({ sitz, ym, setYm, oeffneTag, akt, schmal,
-  standortId = ALLE_STANDORTE, setStandortId = () => {}, entwurf = null, istTablet = false }) {
+  standortId = ALLE_STANDORTE, setStandortId = () => {}, entwurf = null, istTablet = false, gehZu = null }) {
   const [suche, setSuche] = useState("");
   const [filterDienst, setFilterDienst] = useState("");
   const [filterQual, setFilterQual] = useState("");
@@ -472,7 +472,7 @@ export function Monatsplan({ sitz, ym, setYm, oeffneTag, akt, schmal,
       <PlanerVerteilung m={m} ym={ym} sitz={sitz} />
       {/* V4.0-Schnitt (2026-11-29): ohne Freigabe des Planers (PLANER_AN) keine Planvorschlag-Fläche. Anheftungen und Verteilung
           bleiben: Anheftungen wirken auf die Ersatzsuche (einsatz.mjs), die Verteilung zeigt nur eine aktive Vorgabe (WP-I5). */}
-      <PlanungsreifeKarte sitz={sitz} ym={ym} nurBeiLuecken />
+      <PlanungsreifeKarte sitz={sitz} ym={ym} gehZu={gehZu} nurBeiLuecken />
       {PLANER_AN && <PlanerVorschlag m={m} ym={ym} sitz={sitz} akt={akt} />}
       {PLANER_AN && <PlanerVerbessern m={m} ym={ym} sitz={sitz} akt={akt} />}<PlanGutachten ym={ym} sitz={sitz} oeffneTag={oeffneTag} />
       {istTablet && (

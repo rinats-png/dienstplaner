@@ -30,10 +30,10 @@ import { servermitteilung } from "./mitteilungen.mjs";
 import { hinweis } from "./zustellregeln.mjs";
 import { addDays } from "./regelwerk.mjs";
 import { nachtraegeAmRand } from "./berichtigung-rand.mjs";
-import { zeitpunktAusWanduhr } from "./betriebszeit.mjs";
+import { betriebstag, wanduhr, zeitpunktAusWanduhr } from "./betriebszeit.mjs";
 
-/** Master-Schalter (dunkel bis zur Betreiberfreigabe; in Prüfungen per Parameter `an` steuerbar). */
-export const AUSFALLKETTE_AN = false;
+/** Master-Schalter (dunkel bis zur Betreiberfreigabe; per Env `AUSFALLKETTE_AN=true` oder Prüfungs-Parameter `an` steuerbar). */
+export const AUSFALLKETTE_AN = process.env.AUSFALLKETTE_AN === "true";
 
 /** Fester Dienstbezeichner des eng begrenzten System-Akteurs (§ 6.9). */
 export const SYSTEM_AKTEUR_DIENST = "ausfallkette";
@@ -74,7 +74,7 @@ export const ERLAUBTE_UEBERGAENGE = Object.freeze({
     Z.ZUSAGE_NACHPRUEFUNG, Z.WEITERLEITUNG, Z.GELOEST_EXTERN, Z.PAUSIERT, Z.UEBERNOMMEN, Z.ABGEBROCHEN, Z.ESKALIERT, Z.KONFLIKT_MANUELL,
   ]),
   [Z.WEITERLEITUNG]: Object.freeze([Z.ANFRAGE_AUSSTEHEND, Z.ESKALIERT, Z.GELOEST_EXTERN, Z.PAUSIERT, Z.ABGEBROCHEN]),
-  [Z.ZUSAGE_NACHPRUEFUNG]: Object.freeze([Z.BESETZT, Z.KONFLIKT_MANUELL, Z.WEITERLEITUNG, Z.ESKALIERT, Z.GELOEST_EXTERN]),
+  [Z.ZUSAGE_NACHPRUEFUNG]: Object.freeze([Z.WARTET_ANTWORT, Z.BESETZT, Z.KONFLIKT_MANUELL, Z.WEITERLEITUNG, Z.ESKALIERT, Z.GELOEST_EXTERN]),
   [Z.KONFLIKT_MANUELL]: Object.freeze([Z.UEBERNOMMEN, Z.WEITERLEITUNG, Z.ESKALIERT, Z.GELOEST_EXTERN, Z.ABGEBROCHEN]),
   [Z.ESKALIERT]: Object.freeze([Z.ANFRAGE_AUSSTEHEND, Z.UEBERNOMMEN, Z.GELOEST_EXTERN, Z.ABGEBROCHEN, Z.PAUSIERT]),
   [Z.PAUSIERT]: Object.freeze([Z.KANDIDATEN_GEPRUEFT, Z.WARTET_ANTWORT, Z.UEBERNOMMEN, Z.ABGEBROCHEN, Z.GELOEST_EXTERN]),
@@ -332,7 +332,16 @@ export function baueNeutraleAnfrageMitteilung({ kette, personId, da, fristBis, a
   const dienstName = da && typeof da.name === "string" ? da.name : kette.dienstId;
   const zeit = da && da.start && da.ende ? ` (${da.start}–${da.ende})` : "";
   const datumDe = `${kette.datum.slice(8, 10)}.${kette.datum.slice(5, 7)}.${kette.datum.slice(0, 4)}`;
-  const fristKurz = fristBis ? ` · Antwort bitte bis ${fristBis.slice(11, 16)} UTC` : "";
+  let fristKurz = "";
+  if (fristBis) {
+    try {
+      const uhr = wanduhr(fristBis);
+      const fTag = betriebstag(fristBis);
+      fristKurz = ` · Antwort bitte bis ${fTag.slice(8, 10)}.${fTag.slice(5, 7)}. ${uhr} Uhr`;
+    } catch {
+      fristKurz = "";
+    }
+  }
   const id = `n-ausfall-${anfrageId}`;
   const nachricht = servermitteilung({
     id,
@@ -370,6 +379,7 @@ export function berechneEskalationsAlternativen(m, datum, dienstId, opt = {}) {
 /** Legt eine neue Ausfallkette im Zustand ERKANNT an. */
 export function ketteAnlegen({ id, raum, mandantId, datum, dienstId, einheitId = "ALLE", soll, fehlt, ausloeser, dringlichkeit, freigabeRef, jetzt, ausfallPersonId = null }) {
   const zeit = (jetzt instanceof Date ? jetzt : new Date(jetzt || Date.now())).toISOString();
+  const ausloeserNorm = AUSLOESER_ARTEN.includes(ausloeser) ? ausloeser : "planaenderung";
   return {
     id: String(id),
     raum: String(raum),
@@ -380,7 +390,7 @@ export function ketteAnlegen({ id, raum, mandantId, datum, dienstId, einheitId =
     einheitId: String(einheitId || "ALLE"),
     soll: Number(soll) || 0,
     fehlt: Math.max(1, Number(fehlt) || 1),
-    ausloeser: AUSLOESER_ARTEN.includes(ausloeser) ? ausloeser : "planaenderung",
+    ausloeser: ausloeserNorm,
     // Interner Ausschlussvermerk; wird niemals an Beschäftigte/Push/E-Mail ausgegeben.
     ausfallPersonId: ausfallPersonId ? String(ausfallPersonId) : null,
     dringlichkeit: DRINGLICHKEIT_VORGABEN[dringlichkeit] ? dringlichkeit : "normal",
@@ -395,8 +405,69 @@ export function ketteAnlegen({ id, raum, mandantId, datum, dienstId, einheitId =
     freigabeRef: String(freigabeRef),
     erstelltAm: zeit,
     aktualisiertAm: zeit,
-    verlauf: [{ von: null, nach: Z.ERKANNT, zeit, durch: SYSTEM_AKTEUR_VON, grund: ausloeser }],
+    verlauf: [{ von: null, nach: Z.ERKANNT, zeit, durch: SYSTEM_AKTEUR_VON, grund: ausloeserNorm }],
   };
+}
+
+/** Neutralisiert Krankheitsbegriffe in API-Ausgaben (z. B. `krankmeldung_endgueltig` → `abwesenheit`). */
+const neutralisiereApiGrund = (wert) => (typeof wert === "string" && wert.toLowerCase().includes("krank") ? "abwesenheit" : wert);
+
+/**
+ * Prüft, ob eine Ausfallkette im Zuständigkeitsbereich einer `plan.edit.unit`-Sitzung liegt.
+ * Bei fehlender Einheitenzuordnung fail-closed (`false`).
+ */
+export function ketteImBereich(k, { eigene, imBereich }) {
+  if (!istObj(k) || !eigene) return false;
+  if (k.einheitId && k.einheitId !== "ALLE") return String(k.einheitId) === String(eigene);
+  return typeof imBereich === "function" && !!k.ausfallPersonId && imBereich(k.ausfallPersonId, k.datum);
+}
+
+/**
+ * Projiziert eine persistierte Ausfallkette datenschutzsicher für `GET /api/ausfallkette-status`:
+ * - entfernt `ausfallPersonId` immer
+ * - neutralisiert `ausloeser`, `verlauf[*].grund` und `eskalation.grund` (kein `"krank"`/`"krankmeldung_endgueltig"`)
+ * - erzwingt Unit-Scoping bei `voll === false` (fremde Ketten → `null`, Personenlisten bereichsgefiltert)
+ */
+export function sichtbareKetteFuerApi(k, { voll = true, eigene = null, imBereich = null } = {}) {
+  if (!istObj(k)) return null;
+  if (!voll && !ketteImBereich(k, { eigene, imBereich })) return null;
+  const sichtbar = { ...k };
+  delete sichtbar.ausfallPersonId;
+  sichtbar.ausloeser = neutralisiereApiGrund(sichtbar.ausloeser);
+  if (Array.isArray(sichtbar.verlauf)) {
+    sichtbar.verlauf = sichtbar.verlauf.map((e) => (istObj(e) && typeof e.grund === "string"
+      ? { ...e, grund: neutralisiereApiGrund(e.grund) }
+      : e));
+  }
+  if (!voll && typeof imBereich === "function") {
+    const erlaubt = (pid) => pid !== null && pid !== undefined && imBereich(pid, sichtbar.datum);
+    if (Array.isArray(sichtbar.rangliste)) {
+      sichtbar.rangliste = sichtbar.rangliste.filter((r) => istObj(r) && erlaubt(r.personId));
+    }
+    if (Array.isArray(sichtbar.offeneAnfragen)) {
+      sichtbar.offeneAnfragen = sichtbar.offeneAnfragen.filter((oa) => istObj(oa) && erlaubt(oa.personId));
+    }
+    if (Array.isArray(sichtbar.runden)) {
+      sichtbar.runden = sichtbar.runden.map((r) => (istObj(r) && Array.isArray(r.anfragen)
+        ? { ...r, anfragen: r.anfragen.filter((oa) => istObj(oa) && erlaubt(oa.personId)) }
+        : r));
+    }
+    if (sichtbar.besetztDurch && !erlaubt(sichtbar.besetztDurch)) {
+      delete sichtbar.besetztDurch;
+    }
+  }
+  if (istObj(sichtbar.eskalation)) {
+    const esk = { ...sichtbar.eskalation };
+    if (typeof esk.grund === "string") esk.grund = neutralisiereApiGrund(esk.grund);
+    if (!voll && typeof imBereich === "function" && istObj(esk.alternativen) && Array.isArray(esk.alternativen.nearMiss)) {
+      esk.alternativen = {
+        ...esk.alternativen,
+        nearMiss: esk.alternativen.nearMiss.filter((n) => istObj(n) && n.personId !== null && n.personId !== undefined && imBereich(n.personId, sichtbar.datum)),
+      };
+    }
+    sichtbar.eskalation = esk;
+  }
+  return sichtbar;
 }
 
 /**

@@ -1066,11 +1066,15 @@ planerAutoSchedulerStarten(getStore({ name: "centric", consistency: "strong" }))
   const ausfallTakt = async () => {
     if (ausfallLaeuft || /** @type {boolean} */ (AUSFALLKETTE_AN) !== true) return;
     ausfallLaeuft = true;
-    try { await ausfallNachfassen(getStore({ name: "centric", consistency: "strong" }), { bis: Date.now() + 25_000 }); }
+    try { await ausfallNachfassen(getStore({ name: "centric", consistency: "strong" }), { bis: Date.now() + 25_000, opt: { versandAktiv: true } }); }
     catch (e) { console.error("Ausfallkette-Takt fehlgeschlagen:", e && e.message ? e.message : e); }
     finally { ausfallLaeuft = false; }
   };
-  setInterval(ausfallTakt, 30_000).unref();
+  const ausfallTaktMs = process.env.CENTRIC_QA_MODUS === "1"
+    ? Math.max(200, Math.min(30_000, Number(process.env.AUSFALLKETTE_TAKT_MS) || 500))
+    : 30_000;
+  if (process.env.CENTRIC_QA_MODUS === "1") setTimeout(ausfallTakt, ausfallTaktMs).unref();
+  setInterval(ausfallTakt, ausfallTaktMs).unref();
 }
 
 /* Sauber aufhören: keine neuen Verbindungen, laufende zu Ende, dann Schluss.

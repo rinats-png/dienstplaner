@@ -6,7 +6,7 @@
    Rechenkern nutzt sie als Vorgabe und lässt sie über einen Haken ersetzen (merkmalPruefungSetzen / mitMerkmalen).
    ========================================================================== */
 import { istAbs2Verkuerzung, abs2Lage, abs2Heute, abs2PersonAusgeschlossen, ABS2_ZUSTAENDE } from "../ruhezeit-ausnahme.mjs";
-import { addDays, aufgabeGedeckt, aufgabeSchwere, ersatzruhetage, alterAm, pauseGenuegt, pausenAnwesenheit, pausenLuecke, brutto, tagesgrenzeVerletzt, bruttoAm, pausePflicht, HOECHST_TAG, dow, freieSonntage, FREIE_SONNTAGE_MIN, vorsorgeFaellig, stundengrenzeAusRegeln, dauer, montag, schutzEinsatz, regelMaengel, ruhezeitLage, ruhezeitAusgenommen, RUHEZEIT_GESETZ, ruhezeitStunden, between, NACHT_TAGE_SCHWELLE } from "../regelwerk.mjs";
+import { addDays, aufgabeGedeckt, aufgabeSchwere, ersatzruhetage, alterAm, pauseGenuegt, pausenAnwesenheit, pausenLuecke, brutto, tagesgrenzeVerletzt, bruttoAm, pausePflicht, HOECHST_TAG, dow, freieSonntage, FREIE_SONNTAGE_MIN, vorsorgeFaellig, stundengrenzeAusRegeln, dauer, dauerAm, montag, schutzEinsatz, regelMaengel, ruhezeitLage, ruhezeitAusgenommen, RUHEZEIT_GESETZ, ruhezeitStunden, between, NACHT_TAGE_SCHWELLE, maxFolgeLage, maxNachtFolgeLage } from "../regelwerk.mjs";
 import { kannMerkmal } from "../paketliste.mjs";
 import { geteiltInaktivZusammenfassung, geteiltSpanneBefund } from "../modul-geteilterdienst.mjs";
 import { regelwertAnwenden } from "../branchenmodule.mjs";
@@ -168,7 +168,17 @@ export function pruefen(m, von, bis) {
       if (q && !qualById.has(q.id)) qualById.set(q.id, q);
       if (q && q.harteSperre) harteSperren.push(q);
     }
-    const maxFolgePlus1 = m.einstellungen.maxFolge + 1;
+    const mfLage = maxFolgeLage(m && m.einstellungen ? m.einstellungen.maxFolge : undefined);
+    if (!mfLage.gueltig) {
+      push({ art: "folge", schwere: "warn", datum: von, ref: "einstellungen|maxFolge",
+        titel: "Dienste in Folge nicht bewertbar", text: mfLage.hinweis });
+    }
+    const maxFolgePlus1 = mfLage.gueltig ? /** @type {number} */ (mfLage.wert) + 1 : null;
+    const mnfLage = maxNachtFolgeLage(m && m.einstellungen ? m.einstellungen.maxNachtFolge : undefined);
+    if (!mnfLage.gueltig) {
+      push({ art: "nachtfolge", schwere: "warn", datum: von, ref: "einstellungen|maxNachtFolge",
+        titel: "Nachtdienste in Folge nicht bewertbar", text: mnfLage.hinweis });
+    }
     const hatFolge = !!(m.zyklus && Array.isArray(m.zyklus.tage) && m.zyklus.tage.length && typeof m.anker === "string");
     const hatWirkung = schichtmodellWirkungAm(`${addDays(von, -60).slice(0, 4)}-01-01`, m) || schichtmodellWirkungAm(`${addDays(bis, 60).slice(0, 4)}-12-31`, m);
     const sichtEntwurf = m.sichtEntwuerfe || null;
@@ -237,7 +247,8 @@ export function pruefen(m, von, bis) {
            den die Prüfung nicht sah. */
         const davor = hatEingefroren(p, reihe[i].d) === undefined ? reihe[i - 1].da : { ...reihe[i - 1].da, zweiterAbschnitt: null };
         const ruhe = ruhezeitStunden(reihe[i - 1].d, davor, reihe[i].da, between(reihe[i - 1].d, reihe[i].d));
-        if (ruhe < ruheLage.stunden && reihe[i].d >= von && reihe[i].d <= bis)
+        /* Negierter >=-Vergleich: NaN gilt fail-closed als unterschritten, Infinity (ohneZeiten) bleibt ausgenommen. */
+        if (!(ruhe >= ruheLage.stunden) && reihe[i].d >= von && reihe[i].d <= bis)
           /* Schwere = Rechtsstufe der Einsatzprüfung (ruhezeitStufe): unter 11 h gesetzlich → „danger" (die Einteilung sperrt,
              ruhezeitGesetz); ab 11 h unter einer strengeren Betriebsgrenze → „warn" (ruhezeitBetrieb, sperrt nicht). Bis
              2026-11-29 war erst unter 8 h „danger" — 8 bis unter 11 h erschienen als Warnung, obwohl sie sperrten. */
@@ -263,18 +274,20 @@ export function pruefen(m, von, bis) {
         }
       }
       /* Dienste in Folge; Nachtdienste in Folge über nachtfolgeBefunde (gemeinsame Quelle mit dem Planungsassistenten). */
-      let lauf = 0, ab = null;
-      for (let ti = 0; ti < vorBis2Tage.length; ti += 1) {
-        const d = vorBis2Tage[ti];
-        const t = tagVon(d);
-        if (t.dienstId) {
-          if (!lauf) ab = d; lauf++;
-          if (lauf === maxFolgePlus1 && d >= von && d <= bis)
-            push({ art: "folge", schwere: "warn", datum: d, ref: p.id, personId: p.id,
-              titel: `${lauf} Dienste in Folge — ${p.nachname}`, text: `Serie ab ${fKurz(ab)}, Grenzwert ${m.einstellungen.maxFolge}` });
-        } else lauf = 0;
+      if (maxFolgePlus1 !== null) {
+        let lauf = 0, ab = null;
+        for (let ti = 0; ti < vorBis2Tage.length; ti += 1) {
+          const d = vorBis2Tage[ti];
+          const t = tagVon(d);
+          if (t.dienstId) {
+            if (!lauf) ab = d; lauf++;
+            if (lauf === maxFolgePlus1 && d >= von && d <= bis)
+              push({ art: "folge", schwere: "warn", datum: d, ref: p.id, personId: p.id,
+                titel: `${lauf} Dienste in Folge — ${p.nachname}`, text: `Serie ab ${fKurz(ab)}, Grenzwert ${mfLage.wert}` });
+          } else lauf = 0;
+        }
       }
-      for (const b of nachtfolgeBefunde(m, p, von, bis, vor, tagVon)) push(b);
+      if (mnfLage.gueltig) for (const b of nachtfolgeBefunde(m, p, von, bis, vor, tagVon)) push(b);
       const pAbw = pAbsAlle;
       if (pAbw && abwVonP) {
         for (let ti = 0; ti < fensterTage.length; ti += 1) {
@@ -419,26 +432,36 @@ export function pruefen(m, von, bis) {
             let std = 0;
             for (let i = 0; i < 7; i++) { const tt = tagVon(addDays(d, i));
               if (!tt.dienstId) continue; const xx = daById.get(tt.dienstId); if (xx) std += dauer(xx); }
-            if (std > w.maxStundenWoche)
+            if (!(typeof w.maxStundenWoche === "number" && Number.isFinite(w.maxStundenWoche) && w.maxStundenWoche >= 0
+              && Number.isFinite(std) && std <= w.maxStundenWoche))
               push({ art: "einschraenkung", schwere: "warn", datum: d, ref: p.id, personId: p.id, neutral: !!wNeutral,
                 titel: wNeutral ? `Wochenstundengrenze überschritten — ${p.nachname}` : `Wiedereingliederung überschritten — ${p.nachname}`,
-                text: `${n1(std)} h geplant, zulässig sind ${n1(w.maxStundenWoche)} h je Woche` });
+                text: typeof w.maxStundenWoche === "number" && Number.isFinite(w.maxStundenWoche) && w.maxStundenWoche >= 0
+                  ? `${n1(std)} h geplant, zulässig sind ${n1(w.maxStundenWoche)} h je Woche`
+                  : "Grenzwert der Wochenstundengrenze ungültig (nicht bewertbar)" });
           }
         }
       }
-      if (ein.maxDiensteWoche) {
-        for (let d = montag(von); d <= bis; d = addDays(d, 7)) {
-          let n = 0;
-          for (let i = 0; i < 7; i++) if (tagVon(addDays(d, i)).dienstId) n++;
-          const betrieblich = ein.maxDiensteWocheBetrieblich === true;
-          if (n > ein.maxDiensteWoche)
-            push({ art: "einschraenkung", schwere: betrieblich ? "warn" : EINSCHRAENKUNG_BEWERTUNG.maxDiensteWoche.schwere, datum: d < von ? von : d, ref: `${p.id}|w`, personId: p.id,
-              titel: `${n} Dienste in der Woche — ${p.nachname}`,
-              text: betrieblich ? `betriebliche Höchstzahl ${ein.maxDiensteWoche} überschritten` : `vereinbart sind höchstens ${ein.maxDiensteWoche}` });
+      if (ein.maxDiensteWoche !== undefined && ein.maxDiensteWoche !== null) {
+        const betrieblich = ein.maxDiensteWocheBetrieblich === true;
+        const schw = betrieblich ? "warn" : EINSCHRAENKUNG_BEWERTUNG.maxDiensteWoche.schwere;
+        if (typeof ein.maxDiensteWoche !== "number" || !Number.isInteger(ein.maxDiensteWoche) || ein.maxDiensteWoche < 1 || ein.maxDiensteWoche > 7) {
+          push({ art: "einschraenkung", schwere: schw, datum: von, ref: `${p.id}|w`, personId: p.id,
+            titel: `Höchstzahl Dienste je Woche nicht bewertbar — ${p.nachname}`,
+            text: "Grenzwert für Dienste je Woche ungültig (nicht bewertbar; erlaubt: ganze Zahl 1 bis 7)" });
+        } else {
+          for (let d = montag(von); d <= bis; d = addDays(d, 7)) {
+            let n = 0;
+            for (let i = 0; i < 7; i++) if (tagVon(addDays(d, i)).dienstId) n++;
+            if (n > ein.maxDiensteWoche)
+              push({ art: "einschraenkung", schwere: schw, datum: d < von ? von : d, ref: `${p.id}|w`, personId: p.id,
+                titel: `${n} Dienste in der Woche — ${p.nachname}`,
+                text: betrieblich ? `betriebliche Höchstzahl ${ein.maxDiensteWoche} überschritten` : `vereinbart sind höchstens ${ein.maxDiensteWoche}` });
+          }
         }
       }
       // Dienst mit abgelaufenem Pflichtnachweis
-      for (const qid of p.qualifikationen) {
+      for (const qid of (Array.isArray(p.qualifikationen) ? p.qualifikationen : [])) {
         const q = qualById.get(qid);
         if (!q || !q.nachweisPflicht) continue;
         const st = nachweisStand(m, p, qid);
@@ -538,7 +561,7 @@ export function pruefen(m, von, bis) {
           const tt = tagVon(tag);
           if (!tt.dienstId) return 0;
           const xx = daById.get(tt.dienstId);
-          return xx && xx.form !== "ruf" ? Math.round(dauer(xx) * 60) : 0;
+          return xx && !ruhezeitAusgenommen(xx) ? Math.round(dauerAm(tag, xx) * 60) : 0;
         };
         const regulaer = (_pid, mo) => { let min = 0;
           for (let i = 0; i < 7; i++) min += regulaerTag(_pid, addDays(mo, i));
@@ -631,24 +654,31 @@ export function pruefen(m, von, bis) {
       }
     }
 
-    const personenMitAbw = m.personen.filter((p) => absMap.has(p.id));
-    for (let ti = 0; ti < fensterTage.length; ti += 1) {
-      const d = fensterTage[ti];
-      const urlaubJeEinheit = new Map();
-      for (let pi = 0; pi < personenMitAbw.length; pi += 1) {
-        const p = personenMitAbw[pi];
-        if (!imDienst(p, d)) continue;
-        const abw = abwesenheitAm(m, p.id, d);
-        if (abw && abw.art === "urlaub") {
-          const eid = einheitAm(p, d);
-          urlaubJeEinheit.set(eid, (urlaubJeEinheit.get(eid) || 0) + 1);
+    const maxUrlaub = m && m.einstellungen ? m.einstellungen.maxUrlaubJeEinheit : undefined;
+    if (maxUrlaub !== undefined && (typeof maxUrlaub !== "number" || !Number.isInteger(maxUrlaub) || maxUrlaub < 0)) {
+      push({ art: "urlaub", schwere: "warn", datum: von, ref: "einstellungen|maxUrlaubJeEinheit",
+        titel: "Urlaubsobergrenze nicht bewertbar",
+        text: "Die Einstellung „maxUrlaubJeEinheit“ ist ungültig (erlaubt: ganze Zahl ab 0)." });
+    } else if (maxUrlaub !== undefined) {
+      const personenMitAbw = m.personen.filter((p) => absMap.has(p.id));
+      for (let ti = 0; ti < fensterTage.length; ti += 1) {
+        const d = fensterTage[ti];
+        const urlaubJeEinheit = new Map();
+        for (let pi = 0; pi < personenMitAbw.length; pi += 1) {
+          const p = personenMitAbw[pi];
+          if (!imDienst(p, d)) continue;
+          const abw = abwesenheitAm(m, p.id, d);
+          if (abw && abw.art === "urlaub") {
+            const eid = einheitAm(p, d);
+            urlaubJeEinheit.set(eid, (urlaubJeEinheit.get(eid) || 0) + 1);
+          }
         }
-      }
-      for (const e of m.einheiten) {
-        const n = urlaubJeEinheit.get(e.id) || 0;
-        if (n > m.einstellungen.maxUrlaubJeEinheit)
-          push({ art: "urlaub", schwere: "warn", datum: d, ref: e.id, titel: `${e.name}: ${n} gleichzeitig im Urlaub`,
-            text: `Obergrenze ${m.einstellungen.maxUrlaubJeEinheit}` });
+        for (const e of m.einheiten) {
+          const n = urlaubJeEinheit.get(e.id) || 0;
+          if (n > maxUrlaub)
+            push({ art: "urlaub", schwere: "warn", datum: d, ref: e.id, titel: `${e.name}: ${n} gleichzeitig im Urlaub`,
+              text: `Obergrenze ${maxUrlaub}` });
+        }
       }
     }
     out.sort((a, b) => a.datum === b.datum ? (a.schwere === b.schwere ? 0 : a.schwere === "danger" ? -1 : 1) : (a.datum < b.datum ? -1 : 1));
@@ -670,9 +700,14 @@ export const istNachtdienst = (m, da) => !!da && nachtAnteil(da, m.einstellungen
  */
 export function nachtfolgeBefunde(m, p, von, bis, vor = addDays(von, -10), tagVon = (d) => personTag(m, p, d)) {
   const out = [];
+  const mnfLage = maxNachtFolgeLage(m && m.einstellungen ? m.einstellungen.maxNachtFolge : undefined);
+  if (!mnfLage.gueltig) {
+    return [{ art: "nachtfolge", schwere: "warn", datum: von, ref: `${p.id}|nachtfolge`, personId: p.id,
+      titel: `Nachtdienste in Folge nicht bewertbar — ${p.nachname}`, text: mnfLage.hinweis }];
+  }
   const daById = daByIdFuer(m);
   const nachtCache = new Map();
-  const grenze = m.einstellungen.maxNachtFolge;
+  const grenze = /** @type {number} */ (mnfLage.wert);
   const bisPlus2 = addDays(bis, 2);
   let nl = 0;
   for (let d = vor; d <= bisPlus2; d = addDays(d, 1)) {
@@ -784,7 +819,12 @@ export const EINSCHRAENKUNG_BEWERTUNG = Object.fromEntries(["keineNacht", "keinA
 export function fachkraftLage(m, datum, dienstId) {
   if (!kann(m, "fachkraftquote")) return null;
   const da = m.dienstarten.find((x) => x.id === dienstId);
-  if (!da || !da.fachkraftQuote) return null;
+  if (!da || da.fachkraftQuote === undefined || da.fachkraftQuote === null || da.fachkraftQuote === 0) return null;
+  if (typeof da.fachkraftQuote !== "number" || !Number.isFinite(da.fachkraftQuote) || da.fachkraftQuote < 0 || da.fachkraftQuote > 1) {
+    const b0 = besetzung(m, datum)[dienstId];
+    const gesamt = b0 ? b0.anzahl : 0;
+    return { fk: 0, gesamt, ist: 0, soll: 0, noetig: 0, fehlt: 0, erfuellt: false, ungueltig: true };
+  }
   const b = besetzung(m, datum)[dienstId];
   const fkQuals = m.qualifikationen.filter((q) => q.fachkraft).map((q) => q.id);
   if (!fkQuals.length) return null;
