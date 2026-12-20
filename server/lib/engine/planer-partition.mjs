@@ -78,6 +78,44 @@ export function verteileGanzzahlig(gesamt, gewichte) {
   return aus;
 }
 
+/** Größter-Rest-Verfahren mit harten Obergrenzen je Teil (summenerhaltend, deterministisch). Gibt null zurück, falls Summe(caps) < gesamt. */
+export function verteileMitObergrenze(gesamt, gewichte, caps) {
+  const n = gewichte.length;
+  const aus = new Array(n).fill(0);
+  const ziel = Math.floor(gesamt);
+  if (!n || !(typeof gesamt === "number") || !Number.isFinite(gesamt) || ziel <= 0) return aus;
+  const capSum = caps.reduce((a, b) => a + (b > 0 ? b : 0), 0);
+  if (capSum < ziel) return null;
+  const aktiv = new Array(n).fill(true);
+  let rest = ziel;
+  for (let runde = 0; runde < n && rest > 0; runde++) {
+    const idx = [];
+    const gw = [];
+    for (let i = 0; i < n; i++) {
+      if (aktiv[i] && caps[i] > 0) { idx.push(i); gw.push(gewichte[i] > 0 ? gewichte[i] : 0); }
+    }
+    if (!idx.length) return null;
+    const gwSum = gw.reduce((a, b) => a + b, 0);
+    const teil = verteileGanzzahlig(rest, gwSum > 0 ? gw : gw.map(() => 1));
+    let gekappt = false;
+    for (let j = 0; j < idx.length; j++) {
+      const i = idx[j];
+      if (teil[j] > caps[i]) {
+        aus[i] = caps[i];
+        rest -= caps[i];
+        aktiv[i] = false;
+        gekappt = true;
+      }
+    }
+    if (!gekappt) {
+      for (let j = 0; j < idx.length; j++) aus[idx[j]] = teil[j];
+      rest = 0;
+      break;
+    }
+  }
+  return rest === 0 ? aus : null;
+}
+
 /** Indexiert ein Array nach `personId` (O(N) statt O(K·N)). */
 function indexiereListeNachPerson(liste, feld = "personId") {
   const map = new Map();
@@ -243,6 +281,15 @@ export function einheitenPartitionPruefen(m, ym, tage, opt, angeboten, standardG
     /** @type {any[]} */
     const qualJeTeil = teile.map(() => null);
     if (istObjekt(da.mindestQual)) {
+      const maxMindestJeTeil = teile.map((_, i) => {
+        let mMin = Infinity;
+        for (const f of FELDER) {
+          const w = mindestJeTeil[i][f];
+          if (typeof w === "number" && Number.isInteger(w) && w >= 0) mMin = Math.min(mMin, w);
+        }
+        return Number.isFinite(mMin) ? mMin : Infinity;
+      });
+      const gesMaxMindest = maxMindestJeTeil.reduce((a, b) => a + b, 0);
       for (let i = 0; i < teile.length; i++) qualJeTeil[i] = {};
       for (const qid of Object.keys(da.mindestQual)) {
         const need = Number(da.mindestQual[qid]) || 0;
@@ -253,7 +300,18 @@ export function einheitenPartitionPruefen(m, ym, tage, opt, angeboten, standardG
           return c;
         });
         const qSum = qGewichte.reduce((a, b) => a + b, 0);
-        const anteile = verteileGanzzahlig(need, qSum > 0 ? qGewichte : aktivGewichte);
+        const basisGew = qSum > 0 ? qGewichte : aktivGewichte;
+        let anteile = verteileGanzzahlig(need, basisGew);
+        const ueberKopf = anteile.some((a, i) => a > maxMindestJeTeil[i]);
+        if (ueberKopf && gesMaxMindest >= need) {
+          const caps = teile.map((_, i) => Math.min(qSum > 0 ? qGewichte[i] : maxMindestJeTeil[i], maxMindestJeTeil[i]));
+          const neu = verteileMitObergrenze(need, basisGew, caps);
+          if (!neu) return null; // Entkoppelte Aufteilung ohne Überbesetzung unmöglich → monolithisch
+          anteile = neu;
+        }
+        /* Falls eine Teilplanung ohne Ablösung auf 100 % ihrer Qualifikationsträger angewiesen wäre,
+           obwohl betriebsweit Reserve existiert, fail-closed monolithisch planen. */
+        if (qSum > need && anteile.some((a, i) => a > 0 && a >= qGewichte[i])) return null;
         for (let i = 0; i < teile.length; i++) if (anteile[i] > 0) qualJeTeil[i][qid] = anteile[i];
       }
     }
