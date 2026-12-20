@@ -585,13 +585,13 @@ for (const profil of PROFILE) {
       } else {
         expect(r1.status(), `Anmeldung (${key})`).toBe(200);
       }
-      await page.waitForSelector(".kopfleiste, .m-tabs");
+      await page.waitForSelector(".kopfleiste, .m-tabs, .tc-kopf");
       await schliesseTour(page);
     };
 
     const neuLaden = async (page) => {
       await page.reload({ waitUntil: "load" });
-      await page.waitForSelector(".kopfleiste, .m-tabs");
+      await page.waitForSelector(".kopfleiste, .m-tabs, .tc-kopf");
       await schliesseTour(page);
     };
 
@@ -622,7 +622,7 @@ for (const profil of PROFILE) {
     };
 
     const geheZu = async (page, bereichLabel, ansichtLabel) => {
-      await page.waitForSelector(".m-tabs, .kopfleiste");
+      await page.waitForSelector(".m-tabs, .kopfleiste, .tc-kopf");
       await schliesseTour(page);
       const re = new RegExp(`^\\s*${ansichtLabel.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}(?:\\s*\\d+(?:\\s+ungelesen)?)?\\s*$`);
       const kopf = page.getByRole("navigation", { name: "Bereiche" });
