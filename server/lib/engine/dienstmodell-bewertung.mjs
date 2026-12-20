@@ -1,0 +1,164 @@
+/* ==========================================================================
+   P0-B — Bewertung & Rangfolge von Dienstmodellen (§ 5.4)
+
+   7 Kategorien mit transparenter Standardgewichtung (nutzerjustierbar).
+   Fehlende Eingangsdaten (z. B. Kosten oder Mindestbesetzung) werden als
+   "nicht_bewertbar" markiert und ihre Gewichte proportional auf die übrigen
+   bewertbaren Kategorien renormiert (niemals 0 € oder 100 Punkte vortäuschen!).
+   Harte Rechtsblocker verhindern die Einstufung als "empfohlen".
+   Erklärsätze sind 100 % deterministisch aus den berechneten Kennzahlen.
+   ========================================================================== */
+
+export const STANDARD_GEWICHTE = Object.freeze({
+  rechtskonformitaet: 25,
+  besetzung: 20,
+  belastbarkeit: 15,
+  ergonomie: 15,
+  fairness: 10,
+  sollzeitpassung: 10,
+  kostenindikation: 5,
+});
+
+const clamp100 = (x) => Math.max(0, Math.min(100, Math.round(x * 10) / 10));
+const comma = (x) => String(x).replace(".", ",");
+
+function normiereGewichte(wunsch) {
+  const basis = {};
+  for (const k of Object.keys(STANDARD_GEWICHTE)) {
+    const v = wunsch && Number.isFinite(Number(wunsch[k])) ? Math.max(0, Number(wunsch[k])) : STANDARD_GEWICHTE[k];
+    basis[k] = v;
+  }
+  return basis;
+}
+
+/** Deterministische deutsche Erklärsätze (100 % ohne KI / Halluzination). */
+export function erklaerSaetze(sim, kategorien, referenz = null) {
+  const saetze = [];
+  if (sim.besetzung.status === "gemessen") {
+    const refText = referenz && referenz.besetzung && referenz.besetzung.deckungsgradPct !== null
+      ? ` (${sim.besetzung.deckungsgradPct - referenz.besetzung.deckungsgradPct >= 0 ? "+" : ""}${comma(Math.round((sim.besetzung.deckungsgradPct - referenz.besetzung.deckungsgradPct) * 10) / 10)} Prozentpunkte gegenüber Ist-Modell)`
+      : "";
+    saetze.push(`Deckungsgrad ${comma(sim.besetzung.deckungsgradPct)} %${refText}; ${sim.besetzung.unterdeckteSchichten} unterdeckte Schichten.`);
+  } else {
+    saetze.push(`Besetzung nicht bewertbar — ${sim.besetzung.grund}`);
+  }
+  const refRuhe = referenz && referenz.legalitaet ? ` (Ist: ${referenz.legalitaet.ruhezeitVerletzungen})` : "";
+  saetze.push(`${sim.legalitaet.ruhezeitVerletzungen} Wechsel unter 11 h Ruhezeit${refRuhe}; längste Serie ${sim.ergonomie.maxSerie} Tage, max. ${sim.ergonomie.maxNacht} Nächte am Stück.`);
+  if (sim.sollzeit.freischichtenVorschlagJahr > 0) {
+    saetze.push(`Wochenarbeitszeit ${comma(sim.sollzeit.modellWochenstunden)} h (Soll ${comma(sim.sollzeit.sollWochenstunden)} h); Vorschlag: ca. ${sim.sollzeit.freischichtenVorschlagJahr} Ausgleichstage/Jahr.`);
+  }
+  const rv = sim.legalitaet.rechtlicheVoraussetzungen;
+  if (rv && rv.schichtlaengeUeber10h) {
+    saetze.push("Dienste über 10 h erfordern eine Regelung nach § 7 ArbZG.");
+  } else if (rv && rv.schichtlaengeUeber8h) {
+    saetze.push("Dienste über 8 h erfordern einen Ausgleichszeitraum nach § 3 ArbZG.");
+  }
+  if (kategorien.kostenindikation.status === "nicht_bewertbar") {
+    saetze.push(`Kostenindikation nicht bewertbar — ${kategorien.kostenindikation.grund}`);
+  }
+  return saetze;
+}
+
+/** Bewertet ein einzelnes Simulationsergebnis über genau 7 Kategorien. */
+export function bewerteKandidat(sim, gewichteWunsch = null, referenz = null) {
+  const wunsch = normiereGewichte(gewichteWunsch);
+  const leg = sim.legalitaet;
+  const harteBlocker = [];
+  if (leg.ruhezeitVerletzungen > 0) harteBlocker.push(`${leg.ruhezeitVerletzungen} Ruhezeitverletzung(en) unter Grenzwert (§ 5 ArbZG)`);
+  if (leg.wochenstundenUeberschritten > 0) harteBlocker.push(`Wochenarbeitszeit ${comma(leg.wochenstunden)} h über 48 h`);
+  if (leg.tageUeberZehnStunden > 0 && !(leg.rechtlicheVoraussetzungen && leg.rechtlicheVoraussetzungen.bereitschaftAnteilErforderlich)) {
+    harteBlocker.push(`${leg.tageUeberZehnStunden} Dienst(e) über 10 h ohne Bereitschaftsanteil (§ 3/§ 7 ArbZG)`);
+  }
+
+  // 1. Rechtskonformität & Schutz
+  const rechtScore = clamp100(100 - leg.ruhezeitVerletzungen * 35 - leg.wochenstundenUeberschritten * 40 - leg.tageUeberZehnStunden * 15 - leg.serieUeberschritten * 10);
+  // 2. Besetzung & Deckungsgrad
+  const besetzBew = sim.besetzung.status === "gemessen"
+    ? {
+        status: "gemessen",
+        score: clamp100(sim.besetzung.deckungsgradPct - sim.besetzung.leereSchichten * 3 - ((sim.besetzung.qualifikationsLuecken || 0) * 1.5)),
+        grund: null,
+      }
+    : { status: "nicht_bewertbar", score: null, grund: sim.besetzung.grund };
+
+  // 3. Belastbarkeit & Ausfallreserve
+  const stressRelevant = sim.stresstest.filter((x) => x.modus === "gleichmaessig" || x.modus === "kritische_quals");
+  const haltbarAnteil = stressRelevant.length ? (stressRelevant.filter((x) => x.haltbar).length / stressRelevant.length) * 100 : null;
+  const belastBew = sim.besetzung.status === "gemessen" && haltbarAnteil !== null
+    ? { status: "gemessen", score: clamp100(haltbarAnteil), grund: null }
+    : { status: "nicht_bewertbar", score: null, grund: sim.besetzung.grund || "Keine Stresstest-Basis." };
+
+  // 4. Ergonomie & Belastung
+  const ergoAbzug = Math.max(0, sim.ergonomie.maxSerie - 4) * 7
+    + Math.max(0, sim.ergonomie.maxNacht - 3) * 10
+    + sim.ergonomie.rueckwaertswechsel * 12
+    + sim.ergonomie.einzeldienste * 6;
+  const ergoScore = clamp100(100 - ergoAbzug);
+
+  // 5. Fairness & Verteilung
+  const fairAbzug = sim.fairness.stundenSpanne * 0.4 + sim.fairness.weNachtSpanne * 3 + sim.fairness.feiertagsSpanne * 2;
+  const fairScore = clamp100(100 - fairAbzug);
+
+  // 6. Vertrags-/Sollzeitpassung
+  const diffAbs = Math.abs(sim.sollzeit.abweichungWochenstunden);
+  const sollScore = clamp100(100 - diffAbs * 8);
+
+  // 7. Zuschlag-/Kostenindikation (strikt nicht_bewertbar ohne Kostendaten!)
+  const kostenBew = sim.kosten.status === "gemessen"
+    ? { status: "gemessen", score: clamp100(100 - (sim.kosten.nachtStunden * 0.05 + sim.kosten.feiertagsStunden * 0.1)), grund: null, details: sim.kosten }
+    : { status: "nicht_bewertbar", score: null, grund: sim.kosten.grund };
+
+  const kategorien = {
+    rechtskonformitaet: { status: "gemessen", score: rechtScore, grund: null, gewichtBasis: wunsch.rechtskonformitaet, gewichtWirksam: 0 },
+    besetzung: { ...besetzBew, gewichtBasis: wunsch.besetzung, gewichtWirksam: 0 },
+    belastbarkeit: { ...belastBew, gewichtBasis: wunsch.belastbarkeit, gewichtWirksam: 0 },
+    ergonomie: { status: "gemessen", score: ergoScore, grund: null, gewichtBasis: wunsch.ergonomie, gewichtWirksam: 0 },
+    fairness: { status: "gemessen", score: fairScore, grund: null, gewichtBasis: wunsch.fairness, gewichtWirksam: 0 },
+    sollzeitpassung: { status: "gemessen", score: sollScore, grund: null, gewichtBasis: wunsch.sollzeitpassung, gewichtWirksam: 0 },
+    kostenindikation: { ...kostenBew, gewichtBasis: wunsch.kostenindikation, gewichtWirksam: 0 },
+  };
+
+  // Proportionale Renormierung über alle bewertbaren Kategorien auf genau 100 %
+  const summeBewertbar = Object.values(kategorien)
+    .filter((k) => k.status === "gemessen")
+    .reduce((s, k) => s + k.gewichtBasis, 0);
+
+  let gesamtScore = null;
+  if (summeBewertbar > 0) {
+    let gewichteteSumme = 0;
+    for (const k of Object.values(kategorien)) {
+      if (k.status === "gemessen") {
+        k.gewichtWirksam = Math.round((k.gewichtBasis / summeBewertbar) * 1000) / 10;
+        gewichteteSumme += (k.score * k.gewichtBasis) / summeBewertbar;
+      } else {
+        k.gewichtWirksam = 0;
+      }
+    }
+    gesamtScore = clamp100(gewichteteSumme);
+  }
+
+  const status = harteBlocker.length > 0 ? "nicht_ohne_ausnahme_zulaessig" : "empfohlen";
+  return {
+    modellId: sim.modellId,
+    modellName: sim.modellName,
+    gesamtScore,
+    status,
+    harteBlocker,
+    kategorien,
+    erklaerSaetze: erklaerSaetze(sim, kategorien, referenz),
+    simulation: sim,
+  };
+}
+
+/** Vergleicht mehrere Simulationsergebnisse und liefert eine deterministische Rangfolge. */
+export function vergleicheKandidaten(simulationen, gewichteWunsch = null) {
+  const referenz = simulationen.find((s) => s.modellId === "bestand") || null;
+  const bewertet = simulationen.map((s) => bewerteKandidat(s, gewichteWunsch, referenz));
+  bewertet.sort((a, b) => {
+    const aZu = a.status === "empfohlen" ? 0 : 1;
+    const bZu = b.status === "empfohlen" ? 0 : 1;
+    if (aZu !== bZu) return aZu - bZu;
+    return (b.gesamtScore || 0) - (a.gesamtScore || 0) || a.modellId.localeCompare(b.modellId);
+  });
+  return bewertet.map((k, idx) => ({ rang: idx + 1, ...k }));
+}
