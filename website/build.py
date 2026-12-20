@@ -2959,6 +2959,7 @@ input:focus-visible,select:focus-visible,textarea:focus-visible{outline:3px soli
   color:var(--text); cursor:pointer}
 .check input{margin-top:-1px; accent-color:var(--akzent); width:24px; height:24px; flex-shrink:0}
 
+#rechner{scroll-margin-top:88px}
 .rechner-aus{background:var(--grund); color:var(--text); padding:28px 24px; margin-top:28px; align-self:start}
 .ra-lab{font-size:.9375rem; font-weight:600; color:var(--text); margin:0}
 .ra-stufe{font-size:.875rem; color:var(--text-dim); margin:4px 0 16px}

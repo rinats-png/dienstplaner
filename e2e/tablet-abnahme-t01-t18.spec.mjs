@@ -127,6 +127,11 @@ async function warteNachResize(page) {
 }
 
 async function navigationSichtbar(page, breite) {
+  if (await page.locator(".tc-shell:visible").count()) {
+    const rail = page.locator(".tc-nav-rail:visible").first();
+    const knopf = page.locator(".tc-kopf-knopf[aria-controls]:visible").first();
+    return (await rail.count()) > 0 || (await knopf.count()) > 0;
+  }
   if (breite > UMBRUCH.seitenleiste) {
     const kopf = page.getByRole("navigation", { name: "Bereiche" });
     return await kopf.isVisible().catch(() => false);

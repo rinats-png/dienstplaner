@@ -1,5 +1,5 @@
 /* WP-39: aus src/App.jsx herausgeloest (Text unveraendert). */
-import { useState, useMemo, Fragment } from "react";
+import { useState, useMemo, useRef, Fragment } from "react";
 import { einheitAm, einheitenImZeitraum, einheitDienst, abweichendVomBetriebsmodell, imDienst, schichtmodellWirkungAm } from "../../server/lib/fachpruefung.mjs";
 import { schichtmodellHinweis } from "../lib/schichtmodell-schalter.js";
 import { pad, pISO, dow, dim_, dauer } from "../regelwerk.js";
@@ -24,12 +24,17 @@ import { Personenzeilen, personenSichtbar, stundenSichtbar } from "./monatsplan-
 import { useListenFenster, ListenFensterLeiste } from "../lib/listenfenster.js";
 import { PLANER_AN } from "../../server/lib/engine/planer.mjs";
 import { Standortwahl, Standortleiste } from "../ui/leisten.jsx"; import { PlanGlas, SchichtChip } from "../crystal15/PlanGlas.jsx";
-import { aktiveImZeitraum, besetzung, teamAuslastung, freigabeStand, ALLE_STANDORTE, einheitenAmStandort, sollAnzeige, besetztText, BEDARF_OFFEN_TEXT } from "../lib/fachlogik.js";
+import { aktive, aktiveImZeitraum, befundeFuerEinteilung, besetzung, teamAuslastung, freigabeStand, ALLE_STANDORTE, einheitenAmStandort, sollAnzeige, besetztText, BEDARF_OFFEN_TEXT } from "../lib/fachlogik.js";
 import { darf } from "../lib/berechtigung.js";
 import { anzahlWort } from "../lib/rollen.js";
 import { zelleBedienbar } from "../ui/raster.js";
 import { monatsLage } from "../lib/planhilfen.js";
 import { PlanungsreifeKarte } from "./automatisierung/PlanungsreifeKarte.jsx";
+import { useTouchPlanung } from "../tablet/useTouchPlanung.js";
+import { TabletMonatsplanWerkzeugleiste } from "../tablet/TabletMonatsplanWerkzeugleiste.jsx";
+import { TabletDienstPanel } from "../tablet/TabletDienstPanel.jsx";
+import { stufeRang } from "../warnstufen.js";
+import { serverSetztDurch } from "../../server/lib/bestaetigungen.mjs";
 
 /* WP-40 (WCAG 2.5.3 Label in Name): Der zugängliche Name einer Plan-Zelle beginnt mit dem, was sichtbar in ihr steht
    (Kopf: „So“ bzw. „Fei“ und „01“; Einheit: Kürzel und „2 ab“; Besetzung: „3/4“), danach folgt die Erklärung.
@@ -41,14 +46,52 @@ function kopfName(d, fei, eng) {
 }
 
 export function Monatsplan({ sitz, ym, setYm, oeffneTag, akt, schmal,
-  standortId = ALLE_STANDORTE, setStandortId = () => {}, entwurf = null }) {
+  standortId = ALLE_STANDORTE, setStandortId = () => {}, entwurf = null, istTablet = false }) {
   const [suche, setSuche] = useState("");
   const [filterDienst, setFilterDienst] = useState("");
+  const [filterQual, setFilterQual] = useState("");
+  const [filterTeam, setFilterTeam] = useState("");
   const [nurKnapp, setNurKnapp] = useState(false);
   const [woche, setWoche] = useState(false);   // Referenz 08: Woche (Wochenliste) oder Monat (Raster)
+  const [tabletDichte, setTabletDichte] = useState("kompakt");
+  const [tabletPanel, setTabletPanel] = useState(null);
+  const planBuchRef = useRef(null);
   /* Design-Abgleich 08 (W3): Personenzeilen unter den Gruppenzeilen, ab 1440 px an (monatsplan-personen.jsx). */
   const [personen, setPersonen] = useState(() => typeof window !== "undefined" && !!window.matchMedia && window.matchMedia("(min-width: 1440px)").matches);
   const m = sitz.mandant;
+  const touch = useTouchPlanung({
+    onAblegen: ({ quelle, ziel }) => {
+      if (!quelle || !ziel || !akt || typeof akt.setzeAbweichung !== "function") return;
+      if (!darf(sitz, "plan.edit.unit")) return;
+      const pid = quelle.mitarbeiterId || quelle.personId;
+      const zielPid = ziel.mitarbeiterId || pid;
+      const dienstId = quelle.dienstart || quelle.dienstId;
+      if (!pid || !ziel.datum || !dienstId) return;
+      const altZiel = (m.abweichungen || {})[`${zielPid}|${ziel.datum}`] || "-";
+      akt.setzeAbweichung(zielPid, ziel.datum, dienstId);
+      if (quelle.datum && (quelle.datum !== ziel.datum || pid !== zielPid)) {
+        akt.setzeAbweichung(pid, quelle.datum, "-");
+      }
+      if (typeof planBuchRef.current === "function") {
+        planBuchRef.current({
+          beschreibung: `Verschoben nach ${ziel.datum}`,
+          rueckgaengig: () => {
+            akt.setzeAbweichung(zielPid, ziel.datum, altZiel);
+            if (quelle.datum && (quelle.datum !== ziel.datum || pid !== zielPid)) {
+              akt.setzeAbweichung(pid, quelle.datum, dienstId);
+            }
+          },
+          wiederholen: () => {
+            akt.setzeAbweichung(zielPid, ziel.datum, dienstId);
+            if (quelle.datum && (quelle.datum !== ziel.datum || pid !== zielPid)) {
+              akt.setzeAbweichung(pid, quelle.datum, "-");
+            }
+          },
+        });
+      }
+    },
+  });
+  planBuchRef.current = touch.planAenderungBuchen;
   const dienstarten = useMemo(() => (Array.isArray(m.dienstarten) ? m.dienstarten : []), [m.dienstarten]);
   const [y, mo] = ym.split("-").map(Number);
   const n = dim_(y, mo - 1);
@@ -115,16 +158,22 @@ export function Monatsplan({ sitz, ym, setYm, oeffneTag, akt, schmal,
     return { personenJeEinheit: pje, leuteJeEinheit: lje, abwesendJeTagEinheit: ate };
   }, [m, sitz, tage]);
   const suchbegriff = suche.trim().toLowerCase();
-  const sichtbareEinheiten = useMemo(() => einheiten.map((e) => ({ e, gruppeTrifft: e.name.toLowerCase().includes(suchbegriff) }))
+  const sichtbareEinheiten = useMemo(() => einheiten
+    .filter((e) => !filterTeam || e.id === filterTeam)
+    .map((e) => ({ e, gruppeTrifft: e.name.toLowerCase().includes(suchbegriff) }))
     .map(({ e, gruppeTrifft }) => {
       if (!personen) return { e, gruppeTrifft, leute: [] };
-      const basis = leuteJeEinheit.get(e.id) || [];
+      const basis = (leuteJeEinheit.get(e.id) || []).filter((p) => {
+        if (!filterQual) return true;
+        const q = Array.isArray(p.qualifikationen) ? p.qualifikationen : [];
+        return q.includes(filterQual);
+      });
       if (!suchbegriff || gruppeTrifft) return { e, gruppeTrifft, leute: basis };
       const leute = basis.filter((p) => `${p.vorname} ${p.nachname} ${p.funktion || ""}`.toLowerCase().includes(suchbegriff));
       return { e, gruppeTrifft, leute };
     })
     .filter(({ gruppeTrifft, leute }) => !suchbegriff || gruppeTrifft || leute.length),
-  [einheiten, suchbegriff, personen, leuteJeEinheit]);
+  [einheiten, filterTeam, filterQual, suchbegriff, personen, leuteJeEinheit]);
   const gesamtPersonenzeilen = useMemo(() => (personen ? sichtbareEinheiten.reduce((s, x) => s + x.leute.length, 0) : 0), [personen, sichtbareEinheiten]);
   const zeilenFenster = useListenFenster(gesamtPersonenzeilen, 60, `${ym}|${standortId}|${suche}|${personen}`);
   const gerenderteEinheiten = useMemo(() => {
@@ -148,9 +197,73 @@ export function Monatsplan({ sitz, ym, setYm, oeffneTag, akt, schmal,
   const stName = standortId === ALLE_STANDORTE ? null
     : ((m.standorte || []).find((s) => s.id === standortId) || {}).name;
   const freigabe = freigabeStand(m, ym);
+  const aenderungenImMonat = Array.isArray(m.aenderungen)
+    ? m.aenderungen.filter((a) => a && typeof a.datum === "string" && a.datum.startsWith(`${ym}-`)).length
+    : 0;
+  const unveroeffentlichteAnzahl = freigabe ? 0 : Math.max(1, aenderungenImMonat);
+  const panelDatum = (tabletPanel && tabletPanel.eintrag && tabletPanel.eintrag.datum) || d0;
+  const panelPersonen = useMemo(
+    () => (istTablet && tabletPanel && tabletPanel.offen
+      ? aktive(m, panelDatum).map((p) => ({ id: p.id, name: `${p.vorname} ${p.nachname}` }))
+      : []),
+    [istTablet, tabletPanel, m, panelDatum],
+  );
+  const panelDienstarten = useMemo(
+    () => (istTablet
+      ? dienstarten.map((d) => ({ id: d.id, name: d.name, beginn: d.start, ende: d.ende, pauseMin: d.pause || 0 }))
+      : []),
+    [istTablet, dienstarten],
+  );
+  const panelKonflikte = useMemo(() => {
+    if (!istTablet || !tabletPanel || !tabletPanel.offen) return [];
+    const e = tabletPanel.eintrag;
+    if (!e || !e.mitarbeiterId || !e.datum || !e.dienstart) return [];
+    return befundeFuerEinteilung(m, e.mitarbeiterId, e.datum, e.dienstart).befunde.map((b, i) => ({
+      id: `${b.regel || "k"}-${i}`,
+      schwere: stufeRang(b.stufe) >= 2 ? "fehler" : "warnung",
+      regel: b.regel || "",
+      meldung: b.text || b.titel || String(b.regel || ""),
+    }));
+  }, [istTablet, tabletPanel, m]);
+
+  const speichereTabletPanel = (entwurfDaten) => {
+    if (!akt || typeof akt.setzeAbweichung !== "function") return;
+    const pid = entwurfDaten.mitarbeiterId;
+    const datum = entwurfDaten.datum;
+    const dienstId = entwurfDaten.dienstart || "-";
+    const vorher = (m.abweichungen || {})[`${pid}|${datum}`] || "-";
+    const anwenden = (best) => {
+      akt.setzeAbweichung(pid, datum, dienstId, best);
+      touch.planAenderungBuchen({
+        beschreibung: `${datum}: ${dienstId === "-" ? "Frei" : dienstId}`,
+        rueckgaengig: () => akt.setzeAbweichung(pid, datum, vorher),
+        wiederholen: () => akt.setzeAbweichung(pid, datum, dienstId, best),
+      });
+      setTabletPanel(null);
+    };
+    if (dienstId === "-") {
+      anwenden();
+      return;
+    }
+    const befunde = befundeFuerEinteilung(m, pid, datum, dienstId).befunde;
+    if (befunde.some((b) => stufeRang(b.stufe) >= 2 && serverSetztDurch(b.regel)) && typeof akt.mitWarnung === "function") {
+      akt.mitWarnung(m, {
+        titel: "Einteilung prüfen",
+        knopf: "Einteilen",
+        eintraege: [{ personId: pid, datum, dienstId }],
+        ausfuehren: (best) => anwenden(best),
+      });
+      return;
+    }
+    anwenden();
+  };
 
   return (
-    <div className="mp-kompakt">
+    <div
+      className={istTablet ? "mp-kompakt tmp-wurzel" : "mp-kompakt"}
+      data-dichte={istTablet ? tabletDichte : undefined}
+      style={istTablet ? { "--tmp-zoom": String(touch.zoom), paddingBottom: 96, backgroundColor: "transparent" } : undefined}
+    >
       <H1 sub={`${stName || m.name} · ${anzahlWort(einheiten.length, m.einheitLabel)}`}
         right={<div style={{ display: "flex", gap: 9, alignItems: "center", flexWrap: "wrap" }} className="noprint mp-werkzeugleiste">
           <Standortwahl m={m} wert={standortId} setWert={setStandortId} breit={180} />
@@ -264,8 +377,34 @@ export function Monatsplan({ sitz, ym, setYm, oeffneTag, akt, schmal,
                   const da = map[einheitDienst(m, e.id, d)];
                   const fehlt = abwesendJeTagEinheit.get(`${e.id}|${d}`) || 0;
                   return (<td key={d}
-                    {...zelleBedienbar(() => oeffneTag(d),
+                    {...zelleBedienbar(() => {
+                      if (istTablet) {
+                        if (touch.tippQuelle) {
+                          touch.tippZielAnwenden({ mitarbeiterId: touch.tippQuelle.mitarbeiterId, datum: d, einsatzbereich: e.id });
+                          return;
+                        }
+                        const erstePerson = (leuteJeEinheit.get(e.id) || [])[0] || aktive(m, d)[0] || null;
+                        setTabletPanel({
+                          offen: true,
+                          modus: da ? "bearbeiten" : "neu",
+                          eintrag: {
+                            id: `${e.id}|${d}`,
+                            mitarbeiterId: erstePerson ? erstePerson.id : "",
+                            datum: d,
+                            beginn: da ? da.start : "",
+                            ende: da ? da.ende : "",
+                            pauseMin: da ? (da.pause || 0) : 0,
+                            dienstart: da ? da.id : "",
+                            standort: standortId !== ALLE_STANDORTE ? standortId : (e.standortId || ""),
+                            einsatzbereich: e.id,
+                          },
+                        });
+                        return;
+                      }
+                      oeffneTag(d);
+                    },
                       `${da ? `${da.kurz}${fehlt > 0 ? ` ${fehlt} ab` : ""} · ` : ""}${fLang(d)} · ${e.name}${da ? ` · ${da.name}` : " · frei"}${fehlt > 0 ? ` · ${fehlt} abwesend` : ""}`)}
+                    {...(istTablet ? touch.erzeugeZeigerProps(`${e.id}|${d}`, { datum: d, einsatzbereich: e.id, dienstart: da ? da.id : "" }) : {})}
                     style={{ padding: "6px 2px", textAlign: "center",
                     borderBottom: `1px solid ${C.lineSoft}`, cursor: "pointer",
                     background: d === d0 ? C.accentLight
@@ -336,5 +475,84 @@ export function Monatsplan({ sitz, ym, setYm, oeffneTag, akt, schmal,
       <PlanungsreifeKarte sitz={sitz} ym={ym} nurBeiLuecken />
       {PLANER_AN && <PlanerVorschlag m={m} ym={ym} sitz={sitz} akt={akt} />}
       {PLANER_AN && <PlanerVerbessern m={m} ym={ym} sitz={sitz} akt={akt} />}<PlanGutachten ym={ym} sitz={sitz} oeffneTag={oeffneTag} />
+      {istTablet && (
+        <TabletMonatsplanWerkzeugleiste
+          monatLabel={`${MON[mo - 1]} ${y}`}
+          onVorherigerMonat={() => shift(-1)}
+          onNaechsterMonat={() => shift(1)}
+          onHeute={() => setYm(d0.slice(0, 7))}
+          zoom={touch.zoom}
+          zoomMin={touch.zoomMin}
+          zoomMax={touch.zoomMax}
+          onZoomVerkleinern={touch.zoomVerkleinern}
+          onZoomVergroessern={touch.zoomVergroessern}
+          onZoomZuruecksetzen={touch.zoomZuruecksetzen}
+          dichte={tabletDichte}
+          onDichteChange={setTabletDichte}
+          suche={suche}
+          onSucheChange={setSuche}
+          filter={{
+            standort: standortId === ALLE_STANDORTE ? "" : standortId,
+            qualifikation: filterQual,
+            team: filterTeam,
+            nurLuecken: nurKnapp,
+          }}
+          onFilterChange={(f) => {
+            setStandortId(f.standort || ALLE_STANDORTE);
+            setFilterQual(f.qualifikation || "");
+            setFilterTeam(f.team || "");
+            setNurKnapp(Boolean(f.nurLuecken));
+          }}
+          onFilterZuruecksetzen={() => {
+            setSuche("");
+            setStandortId(ALLE_STANDORTE);
+            setFilterQual("");
+            setFilterTeam("");
+            setNurKnapp(false);
+            setFilterDienst("");
+          }}
+          standorte={m.standorte || []}
+          qualifikationen={m.qualifikationen || []}
+          teams={einheiten}
+          unveroeffentlichteAnzahl={unveroeffentlichteAnzahl}
+          onPlanFreigeben={() => { if (akt && typeof akt.freigeben === "function") akt.freigeben(ym); }}
+          freigabeErlaubt={darf(sitz, "plan.publish") && !entwurfAktiv(m)}
+          kannUndo={touch.kannUndo}
+          kannRedo={touch.kannRedo}
+          undoTitel={touch.undoTitel}
+          redoTitel={touch.redoTitel}
+          onUndo={touch.undo}
+          onRedo={touch.redo}
+          auswahlAnzahl={touch.auswahlAnzahl}
+          onAuswahlLeeren={touch.auswahlLeeren}
+        />
+      )}
+      {istTablet && tabletPanel && tabletPanel.offen && (
+        <TabletDienstPanel
+          offen
+          modus={tabletPanel.modus}
+          eintrag={tabletPanel.eintrag}
+          mitarbeiter={panelPersonen}
+          dienstarten={panelDienstarten}
+          standorte={m.standorte || []}
+          einsatzbereiche={einheiten}
+          qualifikationen={m.qualifikationen || []}
+          konflikte={panelKonflikte}
+          onSpeichern={speichereTabletPanel}
+          onAbbrechen={() => setTabletPanel(null)}
+          onVerschiebenStarten={(entwurfDaten) => {
+            touch.tippVerschiebenStarten({
+              mitarbeiterId: entwurfDaten.mitarbeiterId,
+              datum: entwurfDaten.datum,
+              dienstart: entwurfDaten.dienstart,
+            });
+            setTabletPanel(null);
+            if (akt && typeof akt.melde === "function") {
+              akt.melde("Zielzelle antippen, um den Dienst zu verschieben.");
+            }
+          }}
+          schreibgeschuetzt={!darf(sitz, "plan.edit.unit")}
+        />
+      )}
     </div>);
 }

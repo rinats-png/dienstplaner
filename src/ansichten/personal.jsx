@@ -24,6 +24,7 @@ import { Icon } from "../gestalt/icons.jsx";
 import { DOW } from "../lib/datum.js";
 import { urlaubsReferenz, anspruchNachArbeitstagen } from "../../server/lib/arbeitszeitverteilung.mjs";
 import { UrlaubsfristenUebersicht } from "./urlaubsfristen.jsx";
+import { TabletPersonalSplit } from "../tablet/TabletPersonalSplit.jsx";
 
 /* Datenreview PR #130 (4): Vorgabe der Einzelanlage. Kein Eintritt „heute“ und keine Funktion „Fachkraft“
    als stille Vorbelegung (leer; das Datum wird beim Speichern zu null). Wochenstunden und Urlaub sind
@@ -34,7 +35,7 @@ export const neuePersonFormular = (m) => ({ vorname: "", nachname: "", funktion:
   arbeitstage: [], anspruchGeaendert: false });
 
 /* ================================ PERSONAL =============================== */
-export function Personal({ sitz, ym, akt, oeffnePerson, standortId = ALLE_STANDORTE, setStandortId = () => {} }) {
+export function Personal({ sitz, ym, akt, oeffnePerson, standortId = ALLE_STANDORTE, setStandortId = () => {}, istTablet = false }) {
   const m = sitz.mandant;
   const [q, setQ] = useState(""), [such, setSuch] = useState(""), [filter, setFilter] = useState("alle"), [neu, setNeu] = useState(false);
   /* Fehlermeldung des Dialogs „Person hinzufügen“: nie stumm abweisen. */
@@ -185,6 +186,9 @@ export function Personal({ sitz, ym, akt, oeffnePerson, standortId = ALLE_STANDO
           </div>
         </Card>)}
 
+      {istTablet ? (
+        <TabletPersonalSplit sitz={sitz} ym={ym} oeffnePerson={oeffnePerson} initialStandortId={standortId} />
+      ) : (<>
       <Filterleiste suche={q} setSuche={setQ} platzhalter="Name suchen">
         <div className="seg-umbruch"><Seg value={filter} onChange={setFilter} options={[{ id: "alle", label: "Alle" },
           ...einheiten.map((e) => ({ id: e.id, label: e.name.replace(m.einheitLabel, "").trim() || e.name })),
@@ -285,6 +289,7 @@ export function Personal({ sitz, ym, akt, oeffnePerson, standortId = ALLE_STANDO
         </Scrollbereich>
         <ListenFensterLeiste fenster={fenster} gesamt={gefiltert.length} einheit="Personen" />
       </Card>)}
+      </>)}
 
       {darfStaffEdit && (
         <Fussleiste>

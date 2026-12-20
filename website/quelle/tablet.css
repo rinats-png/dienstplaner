@@ -34,7 +34,8 @@
   .k-form,.k-seite{min-width:0;max-width:100%}
   .k-form input:not([type=checkbox]):not([type=radio]),.k-form select,.k-form textarea{width:100%;font-size:1rem}
 
-  /* Preisrechner: gemeinsame Tablet-Basis */
+  /* Preisrechner: gemeinsame Tablet-Basis + Anker-Abstand für klebrige Topbar */
+  #rechner{scroll-margin-top:88px}
   .rechner,.rechner-ein,.rechner-aus,.ringfeld,.checks{min-width:0;max-width:100%}
   .ringfeld .ring{grid-template-columns:44px minmax(0,160px) 44px}
   .checks{grid-template-columns:repeat(auto-fit,minmax(min(100%,15rem),1fr));gap:10px}
@@ -45,6 +46,7 @@
 /* Hochformat & schmales Tablet (600–900 px): Menü scrollbar, Rechner einspaltig */
 @media (min-width:600px) and (max-width:900px){
   .nav{max-height:calc(100dvh - 88px);overflow-y:auto;-webkit-overflow-scrolling:touch;overscroll-behavior-y:contain}
+  .nav.offen{background:var(--flaeche);-webkit-backdrop-filter:none;backdrop-filter:none}
   .nav a{justify-content:flex-start;padding:10px 14px;white-space:normal}
   .rechner{grid-template-columns:minmax(0,1fr)}
   .rechner-ein{grid-template-columns:repeat(auto-fit,minmax(min(100%,14rem),1fr));gap:24px 20px;padding:16px 0}

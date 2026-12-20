@@ -133,6 +133,8 @@ body:not(.start) .horizont::after{background:var(--web-scrim-unter)}
   .nav{background:var(--web-glas-stark); -webkit-backdrop-filter:var(--blur); backdrop-filter:var(--blur);
     border:var(--kantenbreite) solid var(--web-kante); border-radius:var(--r-karte); margin:8px var(--pad) 0; top:100%;
     box-shadow:var(--web-tiefe)}
+  /* W15: .kopf spannt einen Backdrop-Root auf; der geöffnete Drawer darf nicht transparent darüber liegen. */
+  .nav.offen{background:var(--flaeche); -webkit-backdrop-filter:none; backdrop-filter:none}
   .nav a{border-bottom-color:var(--haarlinie); border-radius:var(--r-mittel)}
   .nav a[aria-current]{box-shadow:none}
 }

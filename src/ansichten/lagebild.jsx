@@ -25,6 +25,7 @@ import "../crystal15/crystal-formen.css";
 import { besetzungsVerlaufEinheit, pruefenEinheit, einheitVon } from "../../server/lib/engine/bereich.mjs";
 import { kontoGrenzen } from "../../server/lib/kontogrenzen.mjs";
 import { AusfallketteLeitstand } from "./automatisierung/AusfallketteLeitstand.jsx";
+import { TabletNachbesetzung } from "../tablet/TabletNachbesetzung.jsx";
 
 /** Befunde eines Zeitraums für die Sitzung — mit Einheit (E-15) die Bereichsprüfung, sonst wie bisher; ohne gültigen
  *  eigenen Bereich (W14 L-3) keine. */
@@ -55,7 +56,7 @@ export function BereichsVerlauf({ m, einheit, d0, tage = 14 }) {
 }
 
 /* ============================== LAGEBILD ================================= */
-export function Lagebild({ sitz, oeffneTag, akt }) {
+export function Lagebild({ sitz, oeffneTag, akt, istTablet = false }) {
   const m = sitz.mandant;
   const d0 = heute();
   const bes = useMemo(() => besetzung(m, d0), [m]);
@@ -236,6 +237,14 @@ export function Lagebild({ sitz, oeffneTag, akt }) {
           ton: kontenHoch === null ? undefined : kontenHart ? "danger" : kontenHoch ? "warn" : "ok",
           sub: kontenHoch === null ? ISTDATEN_TEXT : `ab ${n1(m.einstellungen.ausgleichGrenze || 40)} h · Freizeitausgleich${kontenHart ? ` · ${kontenHart} über der harten Grenze (${n1(hartGrenze)} h)` : ""}`
             + (kontenOhneIst ? ` · ohne ${kontenOhneIst} ${kontenOhneIst === 1 ? "Konto" : "Konten"} (Ist-Daten nicht verfügbar)` : "") }]} />
-      <AusfallketteLeitstand sitz={sitz} akt={akt} />
+      {istTablet ? (
+        <TabletNachbesetzung
+          sitz={sitz}
+          akt={akt}
+          onManuellBesetzen={(k) => k && k.datum && k.dienstId && akt.oeffneSchnellbesetzung && akt.oeffneSchnellbesetzung(k.datum, k.dienstId)}
+        />
+      ) : (
+        <AusfallketteLeitstand sitz={sitz} akt={akt} />
+      )}
     </div>);
 }
