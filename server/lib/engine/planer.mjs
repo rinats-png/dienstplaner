@@ -196,6 +196,7 @@ import { mehrarbeitWirksam, MEHRARBEIT } from "../planer-mehrarbeit.mjs";
 import { vertragsstundenMonat } from "../monatssoll.mjs";
 import { kontoGrenzen, diensteBisHart } from "../kontogrenzen.mjs";
 import { einheitenRechner, EINHEIT_PASST, springerZuordnen } from "./planer-einheit.mjs";
+import { einheitenPartitionPruefen, planeVorschlagPartitioniert } from "./planer-partition.mjs";
 
 /** Schalter des eigenen Planers: AN seit dem Betreiberauftrag 29./30.11.2026 (erster IONOS-Testrelease, synthetische Testbetriebe), eine
     bewusste Codeänderung dieser Konstante. Er öffnet nur die globale Sperre; je Betrieb gelten weiter Rolle (plan.edit.all), Pause,
@@ -293,6 +294,7 @@ function eingabeFehler(m, ym, opt) {
   if (opt.sollOrientiert !== undefined && typeof opt.sollOrientiert !== "boolean") return "Angabe zur Höchstzahl ungültig";
   if (opt.teilplan !== undefined && typeof opt.teilplan !== "boolean") return "Angabe zum Teilplan ungültig";
   if (opt.alternativen !== undefined && typeof opt.alternativen !== "boolean") return "Angabe zu Alternativen ungültig";
+  if (opt.einheitenPartition !== undefined && typeof opt.einheitenPartition !== "boolean") return "Angabe zur Einheiten-Partitionierung ungültig";
   if (opt.gewichte !== undefined && (!opt.gewichte || typeof opt.gewichte !== "object" || Array.isArray(opt.gewichte))) return "Optimierungsgewichte ungültig";
   if (opt.mehrarbeit !== undefined && !ganz(opt.mehrarbeit, 0, MEHRARBEIT.hoechst)) return "Mehrarbeit ungültig";
   return null;
@@ -426,6 +428,13 @@ export function planeVorschlag(m, ym, opt = {}) {
      Stelle (sonst scheiterte der Vorschlag erst bei der Übernahme an der Schutzdurchsetzung, 409 DIENSTART_ARCHIVIERT).
      Nachschlagen (bestehende Einteilungen) bleibt über m.dienstarten. */
   const angeboten = m.dienstarten.filter((x) => !(x && x.archiviert === true));
+  /* P0-A (500–5.000 MA): Deterministische, personendisjunkte Einheiten-Teilplanung (planer-partition.mjs).
+     Löst das feste 1M-Budget bei großen, entkoppelten Mehr-Einheiten-Betrieben ohne Abschwächung irgendeiner Regel. */
+  const part = einheitenPartitionPruefen(m, ym, tage, o, angeboten, PLANER_STANDARD.aufwand);
+  if (part) {
+    const melderPart = typeof o.fortschritt === "function" ? o.fortschritt : null;
+    return planeVorschlagPartitioniert(m, ym, o, part, angeboten, startwert, grenze, melderPart, (mTeil, optTeil) => planeVorschlag(mTeil, ym, optTeil));
+  }
   /* Fachkraftquote (Kopf): Dienstarten mit wirkender Quote; leer ⇒ alle Hilfen unten ändern nichts. */
   const qInfo = fachkraftQuoteDienste(m);
   const quoteAn = qInfo.size > 0;
