@@ -1,3 +1,4 @@
+// zeit-ok: Echter server.mjs-Prozess mit realem Polling-Timeout (warteAuf) und aktuellem Betriebstag
 /* ==========================================================================
    P0-A Punkt 10 — Echtserver-E2E: Autostart ohne Knopfdruck & ohne Browser
 

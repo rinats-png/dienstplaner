@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # =====================================================================
-#  Kontrolliertes Zurücksetzen der isolierten QA-Umgebung (6 Betriebe,
+#  Kontrolliertes Zurücksetzen der isolierten QA-Umgebung (7 Betriebe,
 #  10 temporäre Rollen, Preisversion 2026-12-19).
 #
 #  Schutzgrenzen (fail-closed):
@@ -57,7 +57,7 @@ fi
 echo "Setze isolierte QA-Daten zurück (${DATA_DIR}) ..."
 find "${DATA_DIR}" -mindepth 1 -maxdepth 1 ! -name ".centric-qa-umgebung" -exec rm -rf {} +
 
-echo "Erzeuge 6 synthetische Testbetriebe und 10 temporäre Rollen (0600) ..."
+echo "Erzeuge 7 synthetische Testbetriebe und 10 temporäre Rollen (0600) ..."
 node "${REPO_DIR}/werkzeug/qa-abnahme/seed-qa.mjs" \
   --ziel "${DATA_DIR}" \
   --zugaenge "${ZUGAENGE}" \
@@ -65,4 +65,4 @@ node "${REPO_DIR}/werkzeug/qa-abnahme/seed-qa.mjs" \
   --ueberschreiben
 
 chmod 600 "${ZUGAENGE}"
-echo "OK: QA-Umgebung sauber auf 6 Testbetriebe & 10 Rollen zurückgesetzt (Preisversion 2026-12-19)."
+echo "OK: QA-Umgebung sauber auf 7 Testbetriebe & 10 Rollen zurückgesetzt (Preisversion 2026-12-19)."

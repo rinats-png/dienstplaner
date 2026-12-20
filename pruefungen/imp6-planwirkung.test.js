@@ -693,7 +693,7 @@ describe("S. Schalter CENTRIC_SCHICHTMODELL_WIRKUNG (Vorgabe AN § 7.3; nur aus 
       "server/lib/fachpruefung.mjs": 4,                 // Definition, planDienst AUS-Zweig, schichtmodellLageAm (Betriebsmodell); W201 P2-29 B: abweichendVomBetriebsmodell der Teilrollen vergleicht den Dienst des Servers mit der Folge der Einheit (nur eine Zahl je Einheit)
       "server/lib/engine/einsatz.mjs": 1,               // Ersatzvorschlag: alter Ausdruck in schichtfolgeAm
       "server/lib/isteinfrieren.mjs": 1,                // AUS-Zweig Postenbesetzung
-      "server/lib/schichtmodell-analyse.mjs": 1,        // F8: bewertet das Betriebsmodell der Einheit, nur Summen; keine Route (13.12.)
+      "server/lib/schichtmodell-analyse.mjs": 2,        // F8: bewertet das Betriebsmodell der Einheit (slots + branchenmodulAnalyse/Bereitschaft), nur Summen; keine Route (13.12.)
       "server/lib/schutzdurchsetzung.mjs": 1,           // AUS-Zweig folgeAm (Zwischenspeicher je Einheit)
       "server/lib/schichtzuordnung.mjs": 2,             // modellDienstAm (Betriebsmodell), wirkungsVorpruefung (bisherige Folge)
       "server/lib/schichtfolge-teilrollen.mjs": 2,      // Schreibweg der Teilrollen: Plan, den ein Client ohne Server-Dienst sah (nur bei AN, nur Tage mit eigenem Modell); W201 P2-29 B: GET-Angabe an Tagen mit Betriebsmodell bzw. vor dem Stichtag (derselbe Ausdruck wie die Oberfläche, nur bei AN)

@@ -31,6 +31,7 @@ gleichgesetzt**: Betriebsrat (Betriebsverfassungsgesetz), Personalrat (Personalv
 | `server/lib/modul-pflegequal.mjs` | § 43b BetrVG | Kommentar (Zitat auf Richtigkeit zu prüfen) | nein |
 | `server/lib/engine/abwesenheitsarten.mjs` | § 37 BetrVG | Abwesenheitsart Betriebsratstätigkeit | nein |
 | `server/lib/urlaubsfristen.mjs` | § 87 Abs. 1 Nr. 5 BetrVG | Hinweis zur offenen Mitbestimmungsfrage bei halben Urlaubstagen | nein |
+| `server/lib/engine/dienstmodell-bibliothek.mjs` | § 87 Abs. 1 Nr. 2 BetrVG | Quellen- und Prüflistenhinweis zur Mitbestimmung bei Beginn, Ende und Verteilung der Arbeitszeit | nein, je Art eigene Norm zu prüfen |
 
 ## Nächste Schritte (Betreiber / Rechtsprüfung)
 - Rechtsprüfung je Art (Betriebsrat, Personalrat, Mitarbeitervertretung) mit den passenden Normen; erst danach Wortlaute in der Oberfläche umstellen.

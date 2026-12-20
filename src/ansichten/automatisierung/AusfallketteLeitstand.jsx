@@ -5,6 +5,7 @@ import { useEffect, useState, useCallback } from "react";
 import { CrystalKarte, CrystalHinweisKompakt } from "../../crystal15/CrystalFormen.jsx";
 import { Btn, Pill } from "../../ui/bausteine.jsx";
 import { darf } from "../../lib/berechtigung.js";
+import { sitzungsKopf, zugangsdaten } from "../../speicher.js";
 import "../../crystal15/automatisierung-ui.css";
 
 const PHASEN = [
@@ -56,19 +57,34 @@ function phasenStand(phaseId, aktivPhase, eskaliert) {
 
 export function AusfallketteLeitstand({ sitz, akt, initialKetten = null }) {
   const m = sitz && sitz.mandant;
-  const darfSteuern = darf(sitz, "plan.edit.unit") || darf(sitz, "req.approve.unit");
+  const mId = m && m.id;
+  const z = zugangsdaten();
+  const istDemo = !!(sitz && sitz.demo === true) || !!(z && z.demo === true);
+  const istSicherung = !!(sitz && sitz.nurSicherung === true) || !!(z && z.nurSicherung === true);
+  const istSonder = !!(sitz && (sitz.intelligence === true || sitz.platzhalter === true))
+    || !!(z && (z.intelligence === true || z.platzhalter === true));
+  const serverRolle = (sitz && sitz.zugangRolle) || (z && z.rolle)
+    || (sitz && sitz.rolle === "betreiber" ? "betreiber" : null)
+    || (sitz && sitz.person && sitz.person.rolle) || null;
+  /* Exakter Abgleich mit server/funktionen/daten.mjs (/api/ausfallkette-status):
+     nur plan.edit.all/plan.edit.unit, nie demo/nurSicherung/intelligence/platzhalter/mitarbeiter/betriebsrat. */
+  const darfSteuern = !!(sitz && !istDemo && !istSicherung && !istSonder
+    && serverRolle !== "mitarbeiter" && serverRolle !== "betriebsrat"
+    && (darf(sitz, "plan.edit.all") || darf(sitz, "plan.edit.unit")));
+  /* Ohne Betriebs-Opt-in (ausfallkette.an === true) gibt es serverseitig keine aktiven Ketten; vermeidet unnötige 404. */
+  const ausfallketteOptIn = !!(m && m.einstellungen && m.einstellungen.ausfallkette && m.einstellungen.ausfallkette.an === true);
   const [hinweis, setHinweis] = useState("");
   const [serverKetten, setServerKetten] = useState(initialKetten);
 
   const ladeStatus = useCallback(async () => {
-    if (!m || !darfSteuern || typeof fetch !== "function") return;
+    if (!mId || !darfSteuern || !ausfallketteOptIn || typeof fetch !== "function") return;
     try {
-      const r = await fetch("/api/ausfallkette-status", { method: "GET", credentials: "same-origin" });
+      const r = await fetch("/api/ausfallkette-status", { method: "GET", credentials: "same-origin", headers: sitzungsKopf() });
       if (!r.ok) return;
       const d = await r.json();
       if (d && d.ok === true && Array.isArray(d.ketten)) setServerKetten(d.ketten);
     } catch { /* dunkel / offline */ }
-  }, [m, darfSteuern]);
+  }, [mId, darfSteuern, ausfallketteOptIn]);
 
   useEffect(() => { ladeStatus(); }, [ladeStatus]);
 
@@ -84,7 +100,7 @@ export function AusfallketteLeitstand({ sitz, akt, initialKetten = null }) {
       const r = await fetch("/api/ausfallkette-steuern", {
         method: "POST",
         credentials: "same-origin",
-        headers: { "content-type": "application/json" },
+        headers: sitzungsKopf(),
         body: JSON.stringify({ ketteId, aktion }),
       });
       const d = await r.json().catch(() => ({}));
@@ -113,7 +129,7 @@ export function AusfallketteLeitstand({ sitz, akt, initialKetten = null }) {
           </p>
         </div>
         <Pill tone={ketten.length > 0 ? "warn" : "ok"} size="sm">
-          {ketten.length > 0 ? `◆ ${ketten.length} aktiv` : offeneAusschreibungen > 0 ? `◆ ${offeneAusschreibungen} offen` : "✓ Ruhig"}
+          {ketten.length > 0 ? `◆ ${ketten.length} aktiv` : offeneAusschreibungen > 0 ? `◆ ${offeneAusschreibungen} offen` : "● Ruhig"}
         </Pill>
       </div>
 
@@ -137,7 +153,7 @@ export function AusfallketteLeitstand({ sitz, akt, initialKetten = null }) {
                     <small>{k.statusText || zustandWert || "Automatische Prüfung läuft"}{k.frist || k.fristBis ? ` · Frist ${k.frist || k.fristBis}` : ""}</small>
                   </div>
                   <Pill tone={eskaliert ? "danger" : phase === "abgeschlossen" ? "ok" : "accent"} size="sm">
-                    {eskaliert ? "▲ Eskaliert" : phase === "abgeschlossen" ? "✓ Besetzt" : "◆ Läuft"}
+                    {eskaliert ? "▲ Eskaliert" : phase === "abgeschlossen" ? "● Besetzt" : "◆ Läuft"}
                   </Pill>
                 </div>
 

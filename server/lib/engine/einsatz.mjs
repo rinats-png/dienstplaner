@@ -794,9 +794,11 @@ export function ersatzVorschlaege(m, d, dienstId, ctx, opt) {
  * @returns {string | null}
  */
 export function folgeHinderung(stand, p, d, da) {
+  if (!stand || typeof stand !== "object") return "nichtPruefbar";
   try {
     const f = folgeVorwaerts(stand, p, d, da, () => true);
-    if (f) return "folge";
+    if (f === "aufwand") return "nichtPruefbar";
+    if (f) return f.regel === "unbekannt" || /nicht bewertbar/.test(String(f.text || "")) ? "nichtPruefbar" : "folge";
     /** @type {any} */
     const z = planbefundeNeu(stand, p, d, da, () => true);
     return z ? String(z.regel || "nichtPruefbar") : null;

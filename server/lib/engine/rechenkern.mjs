@@ -130,8 +130,13 @@ export function rechnen(sicht, optionen) {
   const nichtBerechenbar = [];
   const ergebnis = mitTagesdatum(o.heute, () => mitMerkmalen((_m, merkmal) => o.merkmale.has(merkmal), () => {
     const aus = { befunde: null, kennzahlen: null, ersatz: [], ruhe: [] };
-    try { aus.befunde = pruefen(m, o.von, o.bis); } catch { nichtBerechenbar.push({ berechnung: "pruefen", grund: "Eingabe unvollständig" }); }
-    try { aus.kennzahlen = planKennzahlen(m, o.von, o.bis); } catch { nichtBerechenbar.push({ berechnung: "planKennzahlen", grund: "Eingabe unvollständig" }); }
+    if (!istObj(sicht.einstellungen)) {
+      nichtBerechenbar.push({ berechnung: "pruefen", grund: "Eingabe unvollständig" });
+      nichtBerechenbar.push({ berechnung: "planKennzahlen", grund: "Eingabe unvollständig" });
+    } else {
+      try { aus.befunde = pruefen(m, o.von, o.bis); } catch { nichtBerechenbar.push({ berechnung: "pruefen", grund: "Eingabe unvollständig" }); }
+      try { aus.kennzahlen = planKennzahlen(m, o.von, o.bis); } catch { nichtBerechenbar.push({ berechnung: "planKennzahlen", grund: "Eingabe unvollständig" }); }
+    }
     if (aus.befunde) {
       try {
         for (const b of aus.befunde) {

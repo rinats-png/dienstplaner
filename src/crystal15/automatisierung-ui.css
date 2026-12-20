@@ -223,8 +223,18 @@
   flex-shrink: 0;
 }
 
+html[data-v4-app] .p0-zeile-aktion .btn,
 .p0-zeile-aktion .btn {
   min-height: 44px;
+  min-width: 44px;
+}
+
+.p0-regel-hinweis {
+  font-size: 13px;
+  color: var(--v4-warn);
+  line-height: 1.5;
+  margin-top: 8px;
+  max-width: 560px;
 }
 
 .p0-zeile-rechtehinweis {

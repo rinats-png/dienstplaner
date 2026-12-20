@@ -131,9 +131,12 @@ describe("W66 Performance & Ergebnisparität (499 MA, 12 Module)", () => {
 
   it("hält Laufzeitbudget für 499 MA × 1 Tag (< 500 ms) und prüft geteilterdienst-/maschinenqual-Ergebnisse", () => {
     const b = baueQaBestand({ stichtag: "2026-12-20" });
-    const m = b.mandanten[1];
+    const m = b.mandanten.find((x) => x.id === "qa-klinik-499");
+    expect(m).toBeTruthy();
+    expect(m.personen).toHaveLength(499);
     const da = m.dienstarten[0];
     const gd = m.dienstarten.find((x) => x.id === "GD");
+    expect(gd).toBeTruthy();
     const d = "2026-12-20";
     const qualGueltig = (_m, p, qid) => (p.qualifikationen || []).includes(qid);
 

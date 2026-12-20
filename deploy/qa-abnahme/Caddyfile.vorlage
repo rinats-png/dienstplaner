@@ -1,6 +1,6 @@
 # =====================================================================
 #  Caddy-Vorlage für die isolierte QA-Abnahme (20.12.2026)
-#  Stand: 6 Testbetriebe, 10 Rollen, Preisversion 2026-12-19.
+#  Stand: 7 Testbetriebe, 10 Rollen, Preisversion 2026-12-19.
 #
 #  DNS-HINWEIS:
 #  - Der DNS-A-Record für qa.centric-dienstplanung.de -> 31.70.142.71

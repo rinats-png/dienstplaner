@@ -224,6 +224,9 @@ describe("P2027-W3: Module posten & funktionsdienst (Index-Parität & Custom-Hoo
 
   it("Enterprise-Kombi (alle 12 Branchenmodule aktiv @ 500 MA) läuft stabil", () => {
     const m = baueTestBetrieb(500);
+    /* Betreiberauftrag #49: fehlende Folgengrenzen lösen fail-closed Warnbefunde aus; gültige Kombi setzt beide explizit. */
+    m.einstellungen.maxFolge = 6;
+    m.einstellungen.maxNachtFolge = 4;
     m.pakete = ["sicherheit", "pflege", "klinik", "produktion"];
     m.einstellungen.branchenmodule = {
       posten: { an: true },

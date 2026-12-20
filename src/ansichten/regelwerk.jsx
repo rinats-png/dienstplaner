@@ -12,6 +12,7 @@ import { kleingruppeK, kleingruppeEingabe, KLEINGRUPPE_K, KLEINGRUPPE_K_MAX } fr
 import { kontoGrenzen, kontoGrenzeHartFehler, KONTOGRENZE } from "../../server/lib/kontogrenzen.mjs";
 import { feiertagsregelVon, FEIERTAGSREGEL_FELD } from "../../server/lib/monatssoll.mjs";
 import { regelFeldBestandHinweis } from "../lib/planungsreife-konfig.js";
+import "../crystal15/automatisierung-ui.css";
 
 
 export const REGELFELDER = [
@@ -89,7 +90,7 @@ export function RegelZahlFeld({ k, label, wert, setze }) {
       </Field>
       {fehler && <div id={fehlerId}><Feldfehler text={`Bitte eine Zahl ab ${REGEL_MIN[k]} eingeben. Nicht übernommen.`} /></div>}
       {bestandHinweis && (
-        <div id={hinweisId} role="status" style={{ fontSize: 13, color: C.warn, lineHeight: 1.5, marginTop: 8, maxWidth: 560 }}>
+        <div id={hinweisId} role="status" className="p0-regel-hinweis">
           <strong>Planungsgrenze unvollständig oder ungültig.</strong> {bestandHinweis}
         </div>)}
     </div>);

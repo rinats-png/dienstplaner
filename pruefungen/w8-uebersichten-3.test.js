@@ -140,7 +140,7 @@ describe("39 Einstellungen", () => {
     expect(b).toBeGreaterThan(a);
     expect(c).toBeGreaterThan(b);
     for (const s of ["<CardHead>Zugang</CardHead>", "Geführte Tour", "<CardHead>Für den Betrieb</CardHead>",
-      "{sitz.mandant && <InterneVorgaben sitz={sitz} akt={akt} />}", "<PlanerSteuerung sitz={sitz} akt={akt} />", "<SicherungenVerwalten"])
+      '<div id="einstellungen-vorgaben" className="p0-anker"><InterneVorgaben sitz={sitz} akt={akt} /></div>', "<PlanerSteuerung sitz={sitz} akt={akt} gehZu={gehZu} />", "<SicherungenVerwalten"])
       expect(q).toContain(s);
   });
 
