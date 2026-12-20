@@ -184,11 +184,12 @@ const NACHTRAG_PREISQUELLE = {
   neu: "cf5c47fb2a6a9c0667a81454b362de478b3d498ecbea106c197dba7b330b23e6",
 };
 /* Nachtrag CRYSTAL-R8 R2a/R5 (20.12.2026): mandantenrechner.jsx Preisversion 2026-12-19 Texte (0 Farb-/Formliterale).
-   Nachtrag P0-ABRECHNUNG-01/-02 (20.12.2026): a.stufe.paketeFrei an leistungenAnzeige + korrigierter Sub-Planer-/BL-Hinweistext. */
+   Nachtrag P0-ABRECHNUNG-01/-02 (20.12.2026): a.stufe.paketeFrei an leistungenAnzeige + korrigierter Sub-Planer-/BL-Hinweistext.
+   Nachtrag S24-28 (20.12.2026): „beliebiger Größe“ entfernt, stimmig zu :79 & Preisversion 2026-12-19 (0 Farb-/Formliterale). */
 const NACHTRAG_RECHNER_1219 = {
   datei: "src/ansichten/mandantenrechner.jsx",
   basis: "350fd310a62aee0ed3bad1506ebb70fcff67444c70793dae93d91b958eaa8c83",
-  neu: "742d861ba3297f9c1c6773df82e8dd90f6a229a33786e9f845d59e85b828890d",
+  neu: "2387fe3c95e57f7538f5929776cffd4e70239745736ac729619c2deb07b25f6c",
 };
 /* Nachtrag CRYSTAL-R8 R2a/W12 (20.12.2026): selbststarts.jsx A11y & 320px-Reflow (0 Farb-/Formliterale). */
 const NACHTRAG_SELBSTSTARTS_W12 = {
@@ -584,6 +585,20 @@ const NACHTRAG_W37_PAKETE = {
    sowie eindeutiger Kundentext (statt „unter Zustand 5“) + Enterprise-Inklusivpaket-Hinweis in pakete.jsx.
    Nur Text, kein Stil, kein Radius, keine Farbe, kein Übergang. Rückwärts angewandt ergibt sich byte-gleich
    der Vorzustand vor den übrigen Nachträgen. Prüfung: pruefungen/w36-kunden-ux-fix.test.js. */
+/* S24-28 (20.12.2026): Alttext in mandantanlegen.jsx auf Preisversion 2026-12-19 korrigiert
+   (100/200/500 MA, 1/2/4 St., 1. BL kostenlos, Sub-Planer mit Planungsrecht zählen). Nur Text, 0 Farb-/Formliterale. */
+const NACHTRAG_S24_28_ANLEGEN = {
+  datei: "src/ansichten/mandantanlegen.jsx",
+  stellen: [[
+    '                {" "}{zahl(tarif.standorteInklusive)} Standort{tarif.standorteInklusive === 1 ? "" : "e"} nach Preisversion 2026-12-19\n'
+    + '                (Basis bis 100 MA / 1 St., Business bis 200 MA / max. 100 je St. bei 2 St., Enterprise bis 500 MA / 4 St.).\n'
+    + '                Der erste Betriebsleiter ist kostenlos; weitere Betriebsleiter und Sub-Planer mit Planungsrecht zählen als Planer-Zugang,\n'
+    + '                Sub-Planer ohne Planungsrecht und Betriebsrat zählen nicht mit (0 €).',
+    '                {" "}{zahl(tarif.standorteInklusive)} Standort{tarif.standorteInklusive === 1 ? "" : "e"} beliebiger Größe.\n'
+    + '                Mitarbeiter, Sub-Planer, Betriebsrat und Organisationsleitung sind unbegrenzt und kostenfrei —\n'
+    + '                die Zahl der Beschäftigten ändert diesen Preis nicht.',
+  ]],
+};
 const NACHTRAG_W36_ANLEGEN = {
   datei: "src/ansichten/mandantanlegen.jsx",
   stellen: [[
@@ -960,7 +975,7 @@ function rueckgerechnet(datei) {
     for (const [neu, alt] of NACHTRAG_W33_PAKETE.stellen) if (t.split(neu).length === 2) t = t.replace(neu, () => alt);
   if (datei === NACHTRAG_PILOT.datei)
     for (const [neu, alt] of NACHTRAG_PILOT.stellen) if (t.split(neu).length === 2) t = t.replace(neu, () => alt);
-  for (const n of [...NACHTRAG_P0_ABRECHNUNG, ...NACHTRAG_W69_AUDIT, ...NACHTRAG_W40_WCAG, NACHTRAG_W36_ANLEGEN, NACHTRAG_W66_MANDANTENRECHNER, NACHTRAG_W36_RECHNER, NACHTRAG_W14, ...NACHTRAG_KONSOLE_1213, NACHTRAG_LISTE, NACHTRAG_S34A, NACHTRAG_EINMAL, ...NACHTRAG_STOER, NACHTRAG_TARIFTEXT, NACHTRAG_W38_INKLUSIV, NACHTRAG_ROLLENNAMEN, NACHTRAG_W89, NACHTRAG_S7, NACHTRAG_ANLEGEN, NACHTRAG_W65_RECHNUNGEN, NACHTRAG_RECHNER, NACHTRAG_DETAIL, NACHTRAG_MANDANTEN, NACHTRAG_W52_LAGE, NACHTRAG_W55, NACHTRAG_W71, NACHTRAG_W72, NACHTRAG_RECHNUNGSKNOPF, NACHTRAG_W44_PERSONEN, NACHTRAG_W45_DETAIL_PERSONEN, NACHTRAG_RETTUNG]) if (datei === n.datei)
+  for (const n of [NACHTRAG_S24_28_ANLEGEN, ...NACHTRAG_P0_ABRECHNUNG, ...NACHTRAG_W69_AUDIT, ...NACHTRAG_W40_WCAG, NACHTRAG_W36_ANLEGEN, NACHTRAG_W66_MANDANTENRECHNER, NACHTRAG_W36_RECHNER, NACHTRAG_W14, ...NACHTRAG_KONSOLE_1213, NACHTRAG_LISTE, NACHTRAG_S34A, NACHTRAG_EINMAL, ...NACHTRAG_STOER, NACHTRAG_TARIFTEXT, NACHTRAG_W38_INKLUSIV, NACHTRAG_ROLLENNAMEN, NACHTRAG_W89, NACHTRAG_S7, NACHTRAG_ANLEGEN, NACHTRAG_W65_RECHNUNGEN, NACHTRAG_RECHNER, NACHTRAG_DETAIL, NACHTRAG_MANDANTEN, NACHTRAG_W52_LAGE, NACHTRAG_W55, NACHTRAG_W71, NACHTRAG_W72, NACHTRAG_RECHNUNGSKNOPF, NACHTRAG_W44_PERSONEN, NACHTRAG_W45_DETAIL_PERSONEN, NACHTRAG_RETTUNG]) if (datei === n.datei)
     for (const [neu, alt] of n.stellen) if (t.split(neu).length === 2) t = t.replace(neu, () => alt);
   t = ohneW215(datei, t);   // W215: zuerst zurück, danach greifen die älteren Nachträge wie bisher
   return { text: t, ersetzt: i };
