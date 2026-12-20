@@ -32,8 +32,8 @@ import { addDays } from "./regelwerk.mjs";
 import { nachtraegeAmRand } from "./berichtigung-rand.mjs";
 import { zeitpunktAusWanduhr } from "./betriebszeit.mjs";
 
-/** Master-Schalter (dunkel bis zur Betreiberfreigabe; in Prüfungen per Parameter `an` steuerbar). */
-export const AUSFALLKETTE_AN = false;
+/** Master-Schalter (dunkel bis zur Betreiberfreigabe; per Env `AUSFALLKETTE_AN=true` oder Prüfungs-Parameter `an` steuerbar). */
+export const AUSFALLKETTE_AN = process.env.AUSFALLKETTE_AN === "true";
 
 /** Fester Dienstbezeichner des eng begrenzten System-Akteurs (§ 6.9). */
 export const SYSTEM_AKTEUR_DIENST = "ausfallkette";

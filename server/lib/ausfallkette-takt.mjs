@@ -25,6 +25,7 @@ import { folgeHinderung } from "./engine/einsatz.mjs";
 import { fachlich, eigenerBetrieb } from "./plan-veroeffentlichen.mjs";
 import { systemAngebotsmarke, istSystemAngebot } from "./einsatzangebot.mjs";
 import { darf } from "./rechte.mjs";
+import { qaModusAktiv } from "./qa-raum.mjs";
 import {
   AUSFALLKETTE_AN,
   AUSFALLKETTE_ZUSTAENDE as Z,
@@ -265,6 +266,20 @@ async function rundeAusfuehren({ store, raum, mandantId, kette, mit, m, konfig, 
       if (z && z.ok === false && z.endgueltig === true) {
         await warteSetzen(store, wartend, jetzt.toISOString(), "zustellung");
       }
+    }
+  } else if (qaModusAktiv()) {
+    const { qaTestausgangVermerken } = await import("../funktionen/qa-testausgang.mjs");
+    for (const p of pushNachrichten) {
+      await qaTestausgangVermerken("benachrichtigung", {
+        betreff: p.titel,
+        empfaenger: String(p.personId),
+        text: p.text,
+        ziel: p.ziel,
+        topic: p.topic,
+        dringend: p.dringend,
+        anfrageId: p.anfrageId,
+        ketteId: kette.id,
+      }, { store, raum, mandantId });
     }
   }
   return { kette: wartend, pushNachrichten };

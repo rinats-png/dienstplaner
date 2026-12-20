@@ -184,8 +184,9 @@ import { serverfelderBeiAnlage } from "../lib/anlage-felder.mjs";
 import { sofortAktion } from "../lib/plan-sofort.mjs";
 import { aufgabeEntscheidenAktion } from "../lib/plan-vorlaeufig-aktion.mjs";
 import { zusagenAktion, absagenAktion } from "../lib/einsatz-zusagen.mjs";
-import { AUSFALLKETTE_AN } from "../lib/ausfallkette.mjs";
-import { ladeBetriebsketten, ketteSteuernAktion } from "../lib/ausfallkette-takt.mjs";
+import { AUSFALLKETTE_AN, erkenneUnterbesetzungen } from "../lib/ausfallkette.mjs";
+import { ladeBetriebsketten, ketteSteuernAktion, ketteStartenOderAktualisieren, angebotZusagenInKette } from "../lib/ausfallkette-takt.mjs";
+import { istSystemAngebot } from "../lib/einsatzangebot.mjs";
 import { nachweisAktion, aktivierungAktion } from "../lib/entwurfsmodell-aktivierung.mjs";
 import { migrationAktion, migrationRueckwegAktion } from "../lib/entwurfsmodell-migration.mjs";
 import { verbessernAktion, VERBESSERN_WEGE } from "../lib/planer-verbessern-aktion.mjs";
@@ -4796,7 +4797,7 @@ async function behandeln(req, context, ctx) {
           `Krankmeldung ${r.fall.id}: ${r.fall.status} · Rolle ${s.rolle}${s.rolle === "subplaner" ? " (Schichtverantwortung)" : ""}`, wer);
         for (const z of krankBenachrichtigungZeilen(mK, mNeuK)) await protokoll("schreiben", kK, "krankmeldung", z, wer);
         return { antwortK: antwort({ ok: true, fall: { id: r.fall.id, status: r.fall.status }, etag: ergK.stand || null }),
-          zustellenK: neueServermitteilungen(mK, mNeuK) };
+          zustellenK: neueServermitteilungen(mK, mNeuK), fallK: r.fall };
       }).then(async (x) => {
         if (x instanceof Response) return x;
         /* Zustellung nach dem Speichern, aus dem gespeicherten Stand (wie beim Speichern, Commit 4). Ein
@@ -4808,6 +4809,32 @@ async function behandeln(req, context, ctx) {
             if (mD) await zustellen(store, { raum: s.bestand, bestand: danach.bestand, m: mD, ids: x.zustellenK });
           } catch (e) {
             await protokoll("fehler", kK, "zustellung", String(e && e.message || e).slice(0, 200)).catch(() => {});
+          }
+        }
+        /* P0-C: Bei endgültig bestätigter Krankmeldung Unterbesetzungen erkennen und Ausfallkette starten (nur wenn aktiv). */
+        if (AUSFALLKETTE_AN === true && aktionK === "endgueltig" && x.fallK) {
+          try {
+            const danach = await bestandLesen(store, s.bestand);
+            const mD = danach && danach.bestand ? eigenerMandant(danach.bestand, s) : null;
+            if (mD) {
+              const spanne = Math.max(1, Math.min(14, Math.floor((Date.parse(`${x.fallK.bis}T00:00:00Z`) - Date.parse(`${x.fallK.von}T00:00:00Z`)) / 86_400_000) + 1));
+              const funde = erkenneUnterbesetzungen(mD, { heute: x.fallK.von, tage: spanne, ausloeser: "krankmeldung_endgueltig" });
+              for (const fund of funde) {
+                await ketteStartenOderAktualisieren({
+                  store,
+                  raum: s.bestand,
+                  mandantId: mD.id,
+                  datum: fund.datum,
+                  dienstId: fund.dienstId,
+                  ausloeser: "krankmeldung_endgueltig",
+                  ausfallPersonId: x.fallK.personId,
+                  jetzt: new Date(),
+                  opt: { notfallParallel: rumpf && rumpf.notfallParallel === true },
+                });
+              }
+            }
+          } catch (e) {
+            await protokoll("fehler", kK, "ausfallkette", String(e && e.message || e).slice(0, 200)).catch(() => {});
           }
         }
         return x.antwortK;
@@ -6858,7 +6885,23 @@ async function behandeln(req, context, ctx) {
       const kZ = kennung(req, s);
       const bZ = await bremse("schreiben", kZ);
       if (!bZ.frei) return zuVielAntwort(bZ.wartet);
-      const eZ = await zusagenAktion({ store, sitzung: s, rumpf, jetzt: new Date() });
+      let eZ = null;
+      if (AUSFALLKETTE_AN === true && rumpf && typeof rumpf.anfrage === "string") {
+        const vor = await bestandLesenStreng(store, s.bestand);
+        const mVor = vor && vor.bestand ? eigenerMandant(vor.bestand, s) : null;
+        const anfVor = mVor && Array.isArray(mVor.anfragen)
+          ? mVor.anfragen.find((x) => x && x.id === rumpf.anfrage)
+          : null;
+        if (anfVor && istSystemAngebot(anfVor) && anfVor.ketteId) {
+          const eAK = await angebotZusagenInKette({ store, sitzung: s, ketteId: anfVor.ketteId, anfrageId: anfVor.id, jetzt: new Date() });
+          eZ = {
+            ...eAK,
+            ausgang: eAK.status === 200 ? "erfolg" : "abgewiesen",
+            spur: `Einsatz zugesagt (Ausfallkette) · Rolle ${s.rolle} · ${eAK.status}`,
+          };
+        }
+      }
+      if (!eZ) eZ = await zusagenAktion({ store, sitzung: s, rumpf, jetzt: new Date() });
       await protokoll("schreiben", kZ, eZ.ausgang, eZ.spur, wer);
       if (Array.isArray(eZ.zustellen) && eZ.zustellen.length) {
         try {
