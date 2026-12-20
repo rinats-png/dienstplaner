@@ -146,7 +146,7 @@ describe("1. Gezieltes Umbesetzen: Personen mit freier Höchstzahl übernehmen, 
     expect(quelle).toMatch(/if \(sollModus && zuege > 0 && aufgebaut\.eigene\.size && nochOffen\(bk\)\) \{\s+melden\("verbessern"\);\s+const g = umbesetzenGezielt\(aufgebaut\);/);
     expect(quelle).toMatch(/const nochOffen = \(bw\) => bw\.offen\.length > 0 \|\| \(!!bw\.einheiten && /);
     /* Übernommen nur nach bestandener Nachprüfung und mit besserem Rang. */
-    expect(quelle).toMatch(/const bg = bewerten\(g\);\s+if \(bg\.durch && rangVergleich\(bg\.rang, bk\.rang\) < 0\)/);
+    expect(quelle).toMatch(/const bg = bewerten\(g\);\s+if \(bg\.durch && rangVergleich\(bg\.rang, bk\.rang, gewichteAktiv\) < 0\)/);
   });
 });
 

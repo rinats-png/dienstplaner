@@ -4,13 +4,15 @@ import { planeVorschlag, planerEinstieg, PLANER_STANDARD } from "../server/lib/e
 import { verteileGanzzahlig, einheitenPartitionPruefen, PLANER_PARTITION_SCHWELLE } from "../server/lib/engine/planer-partition.mjs";
 import { hindernisBefunde, stufeRang } from "../server/lib/engine/einsatz.mjs";
 import { personTag } from "../server/lib/engine/plan.mjs";
+import { einsatzEinheitAm } from "../server/lib/engine/bereich.mjs";
+import { einheitAm } from "../server/lib/fachpruefung.mjs";
 import { neuesVorgabenBudget } from "../server/lib/vorgabenwirkung.mjs";
 import { mitTagesdatum } from "../server/lib/engine/zeit.mjs";
 
 const HEUTE = "2026-12-20";
 const YM = "2027-02";
 
-function synthetischerBetrieb(n, { bedarfJeEinheit = false, teilweiserBedarf = false, mitPool = false, mitPosten = false, mitEinsatzbereich = false, mitRotation = false, mitVorgabe = false, mitWechsel = false, mitAngeheftet = false } = {}) {
+function synthetischerBetrieb(n, { bedarfJeEinheit = false, teilweiserBedarf = false, mitPool = false, mitPosten = false, mitEinsatzbereich = false, mitRotation = false, mitVorgabe = false, mitWechsel = false, mitAngeheftet = false, mitZyklus = false } = {}) {
   const gruppen = Math.max(2, Math.ceil(n / 25));
   const einheiten = [];
   for (let g = 1; g <= gruppen; g++) {
@@ -29,11 +31,13 @@ function synthetischerBetrieb(n, { bedarfJeEinheit = false, teilweiserBedarf = f
   const personen = [];
   for (let i = 1; i <= n; i++) {
     const g = ((i - 1) % gruppen) + 1;
+    const einheitId = mitPool && i === n ? "pool" : `e${g}`;
     const p = {
       id: `p${i}`,
       vorname: `V${i}`,
       nachname: `N${i}`,
-      bereich: mitPool && i === n ? "pool" : `e${g}`,
+      bereich: einheitId,
+      zugehoerigkeit: [{ ab: "2024-01-01", einheitId }],
       eintritt: "2024-01-01",
       wochenstunden: i % 5 === 0 ? 30 : 40,
       qualifikationen: i % 3 === 0 ? ["fk"] : [],
@@ -57,7 +61,7 @@ function synthetischerBetrieb(n, { bedarfJeEinheit = false, teilweiserBedarf = f
     name: "Synth-Partition",
     bundesland: "NW",
     anker: "2026-01-05",
-    zyklus: { wochen: 1, tage: ["F", "F", "F", "F", "F", "-", "-"] },
+    zyklus: { wochen: 1, tage: mitZyklus ? ["F", "F", "F", "F", "F", "-", "-"] : ["-", "-", "-", "-", "-", "-", "-"] },
     personen,
     einheiten,
     dienstarten: [
@@ -140,6 +144,21 @@ describe("P0-A — Einheiten-Teilplanung (Determinismus, Regeln & Rückfall)", (
     }
   });
 
+  it("greift mit bereich + zugehoerigkeit korrekt bei Zyklus und Einsatzprüfung (kein Null-Rückfall)", () => {
+    const m = synthetischerBetrieb(50, { mitZyklus: true });
+    expect(einheitAm(m.personen[0], "2027-02-01")).toBe("e1");
+    expect(einsatzEinheitAm(m, m.personen[0], "2027-02-01")).toBe("e1");
+    expect(personTag(m, m.personen[0], "2027-02-01").dienstId).toBe("F");
+    expect(personTag(m, m.personen[0], "2027-02-06").dienstId).toBeFalsy();
+    const r = mitTagesdatum(HEUTE, () => planeVorschlag(m, YM, { freigabe: true, sollOrientiert: true, einheitenPartition: true }));
+    expect(r.status).toBe("ok");
+    expect(r.rang.gesetz).toBe(0);
+    expect(r.rang.muss).toBe(0);
+    for (const g of r.gesetzt) {
+      expect(personTag(m, m.personen.find((p) => p.id === g.personId), g.datum).dienstId).toBeFalsy();
+    }
+  });
+
   it("nutzt bei vollständigem einheiten[].bedarf exakt den Einheitenbedarf und liefert Einheitenkonto", () => {
     const m = synthetischerBetrieb(50, { bedarfJeEinheit: true });
     const r = mitTagesdatum(HEUTE, () => planeVorschlag(m, YM, { freigabe: true, sollOrientiert: true, einheitenPartition: true }));
@@ -192,5 +211,5 @@ describe("P0-A — Großbetrieb 500 MA: kein 1M-Budgetabbruch mehr", () => {
     const fuell = r.gesetzt.length / sollGes;
     expect(fuell).toBeGreaterThanOrEqual(0.8);
     expect(new Set(r.gesetzt.map((g) => `${g.personId}|${g.datum}`)).size).toBe(r.gesetzt.length);
-  });
+  }, 30000);
 });

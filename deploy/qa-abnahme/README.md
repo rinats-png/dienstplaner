@@ -8,7 +8,7 @@ Ausführliches Betriebs-Runbook: [RUNBOOK.md](RUNBOOK.md).
 > - **Keine Produktionsberührung:** Weder `/opt/apps/centric-dienstplanung` noch Produktions-Secrets, SMTP, Push oder PSP verwenden.
 > - **Sicherungsfenster `01:30–04:00 CET`:** Keine Server-Deploys in diesem Zeitfenster.
 
-## 6 zurücksetzbare Testbetriebe (Preisversion `2026-12-19`)
+## 7 zurücksetzbare Testbetriebe (Preisversion `2026-12-19`)
 
 | # | Mandanten-ID | Tarif / Preis (netto) | Umfang |
 |---:|---|---|---|
@@ -17,7 +17,8 @@ Ausführliches Betriebs-Runbook: [RUNBOOK.md](RUNBOOK.md).
 | 3 | `qa-pflege-199` | `pro` / Business (`199 €`) | 199 aktive MA, 2 Standorte (`100 + 99`), Paket `pflege`, Fachkraftquote ≥ 50 % |
 | 4 | `qa-klinik-499` | `enterprise` (`379 €`) | 499 aktive MA, 4 Standorte, Paket `klinik` inkl. `pflege` + 12/12 Branchenmodule |
 | 5 | `qa-industrie-1000` | Großkunde (`>= 501 MA`) | 1.000 aktive MA, 5 Werke, Paket `industrie`, 3-Schicht/Vollkonti |
-| 6 | `qa-referenz-75` | `basis` (`79 €`) | 5 Dienstgruppen × 14 MA = 70 + 5 Reserven = 75 aktive MA, 41 h/Woche (P0-A/B/C) |
+| 6 | `qa-referenz-75` | `basis` (`79 €`) | 5 Dienstgruppen × 14 MA = 70 + 5 Reserven = 75 aktive MA, 41 h/Woche, gültige §-34a-Nachweise (P0-A/B/C) |
+| 7 | `qa-referenz-75-negativ` | `basis` (`79 €`) | 5 Dienstgruppen × 14 MA = 70 + 5 Reserven = 75 aktive MA, fehlende/abgelaufene Nachweise (fail-closed) |
 
 ## 10 getrennte temporäre Testidentitäten (`chmod 0600`, Laufzeit-`crypto.randomBytes`)
 

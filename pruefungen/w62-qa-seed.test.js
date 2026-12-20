@@ -26,6 +26,10 @@ import { pruefeKontiModell } from "../server/lib/modul-kontimodelle.mjs";
 import { getStore } from "../server/lib/ablage.mjs";
 import { bestandLesen } from "../server/lib/bestand.mjs";
 import { alleKonten } from "../server/lib/konten.mjs";
+import { s34aAktiv, s34aFehlt } from "../server/lib/s34a.mjs";
+import { nachweisStand, qualGueltig } from "../server/lib/fachpruefung.mjs";
+import { planeVorschlag } from "../server/lib/engine/planer.mjs";
+import { mitTagesdatum } from "../server/lib/engine/zeit.mjs";
 
 const WURZEL = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const TESTDATEN = path.join(WURZEL, "werkzeug", "qa-abnahme", "testdaten");
@@ -54,11 +58,11 @@ function parseCsvSemicolon(text) {
 }
 
 describe("W62 QA-Seed & isolierte Testumgebung", () => {
-  it("erzeugt deterministisch alle 6 Testbetriebe (0, 99, 199, 499, 1000, 75 MA) inkl. 12 Module valide", () => {
+  it("erzeugt deterministisch alle 7 Testbetriebe (0, 99, 199, 499, 1000, 75, 75 negativ) inkl. 12 Module valide", () => {
     const b1 = baueQaBestand({ stichtag: "2026-12-20" });
     const b2 = baueQaBestand({ stichtag: "2026-12-20" });
     expect(JSON.stringify(b1)).toBe(JSON.stringify(b2));
-    expect(b1.mandanten).toHaveLength(6);
+    expect(b1.mandanten).toHaveLength(7);
 
     const leer = b1.mandanten.find((m) => m.id === "qa-leer-2026");
     const basis = b1.mandanten.find((m) => m.id === "qa-sicherheit-99");
@@ -66,6 +70,7 @@ describe("W62 QA-Seed & isolierte Testumgebung", () => {
     const enterprise = b1.mandanten.find((m) => m.id === "qa-klinik-499");
     const industrie = b1.mandanten.find((m) => m.id === "qa-industrie-1000");
     const referenz = b1.mandanten.find((m) => m.id === "qa-referenz-75");
+    const referenzNegativ = b1.mandanten.find((m) => m.id === "qa-referenz-75-negativ");
 
     expect(leer.personen).toHaveLength(0);
     expect(pflege.personen).toHaveLength(199);
@@ -76,6 +81,10 @@ describe("W62 QA-Seed & isolierte Testumgebung", () => {
     expect(referenz.personen).toHaveLength(75);
     expect(referenz.einstellungen.sollWochenstunden).toBe(41);
     expect(referenz.personen.filter((p) => p.springer)).toHaveLength(5);
+    expect(referenzNegativ).toBeTruthy();
+    expect(referenzNegativ.personen).toHaveLength(75);
+    expect(referenzNegativ.einstellungen.sollWochenstunden).toBe(41);
+    expect(referenzNegativ.personen.filter((p) => p.springer)).toHaveLength(5);
 
     /* Testbetrieb Sicherheit — Basisbetrieb (99 MA) */
     expect(basis.name).toBe("CENTRIC QA – Sicherheit (99 MA)");
@@ -195,7 +204,52 @@ describe("W62 QA-Seed & isolierte Testumgebung", () => {
     expect(pruefeKontiModell(konti)).toBeNull();
   });
 
-  it("schreibt server-ladbaren Bestand (6 Betriebe) und exakt 10 isolierte Zugänge (chmod 600)", async () => {
+  it("qa-referenz-75 plant real mit gültigen §-34a-Nachweisen; qa-referenz-75-negativ blockt fail-closed", () => {
+    const b = baueQaBestand({ stichtag: "2026-12-20" });
+    const referenz = b.mandanten.find((m) => m.id === "qa-referenz-75");
+    const referenzNegativ = b.mandanten.find((m) => m.id === "qa-referenz-75-negativ");
+
+    expect(s34aAktiv(referenz)).toBe(true);
+    for (const p of referenz.personen) {
+      expect(p.email.endsWith("@example.invalid")).toBe(true);
+      for (const da of referenz.dienstarten) {
+        expect(s34aFehlt(referenz, p, da, (qid) => qualGueltig(referenz, p, qid, "2026-12-20")), `${p.id}/${da.id}`).toBeNull();
+      }
+      for (const qid of p.qualifikationen) {
+        expect(nachweisStand(referenz, p, qid, "2026-12-20").stand, `${p.id}/${qid}`).toBe("gueltig");
+      }
+    }
+    const refPlan = mitTagesdatum("2026-12-20", () => planeVorschlag(referenz, "2027-01", { freigabe: true, sollOrientiert: true }));
+    expect(refPlan.status).toBe("ok");
+    expect(refPlan.gesetzt.length).toBeGreaterThan(0);
+    expect(refPlan.rang.gesetz).toBe(0);
+    expect(refPlan.rang.muss).toBe(0);
+
+    expect(s34aAktiv(referenzNegativ)).toBe(true);
+    let hatFehlend = false;
+    let hatAbgelaufen = false;
+    for (const p of referenzNegativ.personen) {
+      expect(p.email.endsWith("@example.invalid")).toBe(true);
+      for (const da of referenzNegativ.dienstarten) {
+        expect(s34aFehlt(referenzNegativ, p, da, (qid) => qualGueltig(referenzNegativ, p, qid, "2026-12-20")), `${p.id}/${da.id}`).not.toBeNull();
+      }
+      for (const q of referenzNegativ.qualifikationen) {
+        if (!p.qualifikationen.includes(q.id)) continue;
+        const st = nachweisStand(referenzNegativ, p, q.id, "2026-12-20").stand;
+        if (st === "fehlt") hatFehlend = true;
+        if (st === "abgelaufen") hatAbgelaufen = true;
+      }
+    }
+    expect(hatFehlend).toBe(true);
+    expect(hatAbgelaufen).toBe(true);
+    const negPlan = mitTagesdatum("2026-12-20", () => planeVorschlag(referenzNegativ, "2027-01", { freigabe: true, sollOrientiert: true }));
+    expect(negPlan.status).toBe("ok");
+    expect(negPlan.gesetzt).toHaveLength(0);
+    expect(negPlan.offen.length).toBeGreaterThan(0);
+    expect(negPlan.rang.gesetz).toBe(0);
+  }, 30000);
+
+  it("schreibt server-ladbaren Bestand (7 Betriebe) und exakt 10 isolierte Zugänge (chmod 600)", async () => {
     const dir = neuerTempOrdner("w62-store-");
     const datenDir = path.join(dir, "data");
     const zugaengeDatei = path.join(dir, "qa-zugaenge.json");
@@ -207,8 +261,8 @@ describe("W62 QA-Seed & isolierte Testumgebung", () => {
     });
 
     expect(res.raum).toBe(QA_RAUM_STANDARD);
-    expect(res.betriebe).toHaveLength(6);
-    expect(res.betriebe.map((b) => b.mitarbeiter)).toEqual([0, 99, 199, 499, 1000, 75]);
+    expect(res.betriebe).toHaveLength(7);
+    expect(res.betriebe.map((b) => b.mitarbeiter)).toEqual([0, 99, 199, 499, 1000, 75, 75]);
     expect(res.betriebe.find((b) => b.id === "qa-klinik-499").moduleAktiv).toBe(12);
     expect(res.kontenGesamt).toBe(10);
 
@@ -228,8 +282,8 @@ describe("W62 QA-Seed & isolierte Testumgebung", () => {
       const store = getStore({ name: "centric", consistency: "strong" });
       const gelesen = await bestandLesen(store, QA_RAUM_STANDARD);
       const geladen = gelesen && gelesen.bestand;
-      expect(geladen.mandanten).toHaveLength(6);
-      expect(geladen.mandanten.map((m) => m.personen.length)).toEqual([0, 99, 199, 499, 1000, 75]);
+      expect(geladen.mandanten).toHaveLength(7);
+      expect(geladen.mandanten.map((m) => m.personen.length)).toEqual([0, 99, 199, 499, 1000, 75, 75]);
 
       const konten = await alleKonten(store);
       const betreiber = Object.values(konten).filter((k) => k.rolle === "betreiber");
