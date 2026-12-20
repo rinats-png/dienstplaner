@@ -13,6 +13,7 @@
        nach unten schließbar
    ========================================================================== */
 import { useEffect, useId, useRef, useState } from "react";
+import { Icon } from "../gestalt/icons.jsx";
 import "./tablet-monatsplan.css";
 
 const ZEIT_MUSTER = /^([01]\d|2[0-3]):([0-5]\d)$/;
@@ -83,7 +84,7 @@ function konfliktKlasse(schwere) {
 }
 
 function konfliktSymbol(schwere) {
-  if (schwere === "fehler") return "✕ Fehler";
+  if (schwere === "fehler") return <span style={{ display: "inline-flex", alignItems: "center", gap: 4 }}><Icon n="x" size={14} /> Fehler</span>;
   if (schwere === "warnung") return "! Warnung";
   return "i Hinweis";
 }
@@ -256,14 +257,14 @@ export function TabletDienstPanel({
             onClick={onAbbrechen}
             aria-label="Panel schließen"
           >
-            ✕
+            <Icon n="x" size={16} />
           </button>
         </div>
 
         <form className="tmp-panel-inhalt" onSubmit={absenden} noValidate>
           {fehlerText && (
             <div className="tmp-info-kachel tmp-info-kachel--gefahr" role="alert">
-              <strong>✕ {fehlerText}</strong>
+              <strong style={{ display: "inline-flex", alignItems: "center", gap: 6 }}><Icon n="x" size={14} /> {fehlerText}</strong>
             </div>
           )}
 
@@ -411,8 +412,10 @@ export function TabletDienstPanel({
               aria-label="Ruhezeitprüfung"
             >
               <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 8 }}>
-                <strong>
-                  {ruhezeit.ok === false ? "✕ Ruhezeit unterschritten" : "✓ Ruhezeit eingehalten"}
+                <strong style={{ display: "inline-flex", alignItems: "center", gap: 6 }}>
+                  {ruhezeit.ok === false
+                    ? <><Icon n="x" size={14} /> Ruhezeit unterschritten</>
+                    : <><Icon n="haken" size={14} /> Ruhezeit eingehalten</>}
                 </strong>
                 <span style={{ fontWeight: 700, fontVariantNumeric: "tabular-nums" }}>
                   {stundenFormatieren(ruhezeit.stunden)}
@@ -461,8 +464,10 @@ export function TabletDienstPanel({
                         {alt.qualifikation ? ` · ${alt.qualifikation}` : ""}
                         {alt.grund ? ` (${alt.grund})` : ""}
                       </span>
-                      <span style={{ fontVariantNumeric: "tabular-nums", whiteSpace: "nowrap" }}>
-                        {alt.ruhezeitOk === false ? "✕ Ruhezeit" : "✓ Frei"}
+                      <span style={{ display: "inline-flex", alignItems: "center", gap: 4, fontVariantNumeric: "tabular-nums", whiteSpace: "nowrap" }}>
+                        {alt.ruhezeitOk === false
+                          ? <><Icon n="x" size={14} /> Ruhezeit</>
+                          : <><Icon n="haken" size={14} /> Frei</>}
                         {alt.stundenSaldo != null ? ` · ${stundenFormatieren(alt.stundenSaldo, { mitVorzeichen: true })}` : ""}
                       </span>
                     </button>

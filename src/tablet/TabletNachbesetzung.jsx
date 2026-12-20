@@ -7,6 +7,7 @@
    ========================================================================== */
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { CrystalKarte, CrystalHinweisKompakt } from "../crystal15/CrystalFormen.jsx";
+import { Icon } from "../gestalt/icons.jsx";
 import { Btn, Pill } from "../ui/bausteine.jsx";
 import { darf } from "../lib/berechtigung.js";
 import { fLang, zeitpunktText } from "../lib/datum.js";
@@ -58,8 +59,8 @@ const SCHRITT_SYMBOL = Object.freeze({
   kontaktiert: "•",
   abgelehnt: "×",
   aktiv: "◆",
-  naechster: "›",
-  besetzt: "✓",
+  naechster: <Icon n="chevron-rechts" size={14} />,
+  besetzt: <Icon n="haken" size={14} />,
 });
 
 /** Liest die maßgebliche Server-Frist (ISO-String) einer Kette oder eines Angebots. */
