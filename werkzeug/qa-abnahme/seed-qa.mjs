@@ -3,14 +3,16 @@
    W62 QA-ABNAHME — Deterministischer Seeder für die isolierte QA-Testumgebung
 
    Erzeugt eine vollständig isolierte, server-ladbare QA-Datenablage mit genau
-   einem QA-Raum (`qa-abnahme`) und zwei synthetischen Betrieben:
-     - Testzugang A: CENTRIC QA – Basisbetrieb (Tarif basis, 1 Standort,
-       exakt 99 aktive Mitarbeiter, 2 Planer + 1 Betriebsleiter)
-     - Testzugang B: CENTRIC QA – Enterprisebetrieb (Tarif enterprise,
-       4 Standorte, exakt 499 aktive Mitarbeiter, 6 Planer + 1 Betriebsleiter,
-       alle 12 Branchenmodule aktiv und mit realistischen Beispieldaten)
-     - Testzugang C: CENTRIC QA – Testbetreiber (ausschließlich dieser Raum,
-       d. h. exakt diese 2 synthetischen Betriebe; 0 Produktionsrechte)
+   einem QA-Raum (`qa-abnahme`) und sieben synthetischen Betrieben:
+     - qa-leer-2026 (0 MA, vollständig leer, Tarif basis)
+     - qa-sicherheit-99 (99 aktive MA, Sicherheit, Tarif basis, §-34a gültig)
+     - qa-pflege-199 (199 aktive MA = 100 + 99, Pflege, Tarif pro / Business 199 €)
+     - qa-klinik-499 (499 aktive MA, Klinik, Tarif enterprise, 12/12 Module)
+     - qa-industrie-1000 (1.000 aktive MA, Industrie, 5 Werke, individuelles Angebot)
+     - qa-referenz-75 (75 aktive MA = 5×14+5 Reserve, 41 h/Woche, §-34a gültig)
+     - qa-referenz-75-negativ (75 aktive MA, §-34a fehlend/abgelaufen, fail-closed)
+   sowie exakt 10 getrennten temporären Rollen (inkl. isoliertem QA-Testbetreiber;
+   0 Produktionsrechte).
 
    Sicherheit (fail-closed):
    - Zielpfad Pflicht (`--ziel <pfad>`).
@@ -23,7 +25,8 @@
      geschrieben. Die Klartext-Ausgabe erfolgt nur in eine Datei mit
      Dateirechten 0600 (`--zugaenge <pfad>`, außerhalb des Repos).
    - Ausschließlich synthetische Daten (Adressen `@example.invalid`,
-     Personalnummern `QAB-*` / `QAE-*`, keine Echtdaten).
+     Personalnummern `QAL-*`/`QAS-*`/`QAP-*`/`QAK-*`/`QAI-*`/`QAR-*`/`QARN-*`,
+     keine Echtdaten).
 
    Aufruf:
      node werkzeug/qa-abnahme/seed-qa.mjs --ziel /opt/apps/centric-qa/data \
@@ -978,7 +981,7 @@ export function baueEnterpriseMandant({ stichtag = QA_STICHTAG_STANDARD, rnd = m
   return roh;
 }
 
-/* ------------------------- 4 weitere QA-Testbetriebe (6 Gesamt) ------------------------- */
+/* ------------------------- 5 weitere QA-Testbetriebe (7 Gesamt) ------------------------- */
 
 export function baueLeerMandant({ stichtag = QA_STICHTAG_STANDARD } = {}) {
   const cfg = QA_BETRIEBE.leer;
@@ -1045,19 +1048,61 @@ export function baueSicherheit99Mandant({ stichtag = QA_STICHTAG_STANDARD, rnd =
       },
     },
   };
-  const s34aId = "q-s34a";
-  if (!m.qualifikationen.some((q) => q.id === s34aId)) {
-    m.qualifikationen.push({ id: s34aId, name: "§ 34a GewO Sachkunde", kurz: "34a", fachkraft: true, nachweisPflicht: true });
-  }
+  /* §-34a-Nachweisarten aus dem Sicherheitskatalog wiederverwenden (keine unmarkierte Dublette q-s34a). */
+  const zuvId = m.qualifikationen.find((q) => q.s34a === "zuverlaessigkeit")?.id;
+  const skId = m.qualifikationen.find((q) => q.s34a === "sachkunde")?.id;
+  const gueltigBis = addDays(stichtag, 730);
+  m.dienstarten = m.dienstarten.map((d) => ({
+    ...d,
+    s34a: d.id === "T" ? "keine" : "bewachung",
+  }));
+
+  const idMap = new Map();
   m.personen.forEach((p, idx) => {
-    p.id = `s-p${pad(idx + 1, 3)}`;
+    const neuId = `s-p${pad(idx + 1, 3)}`;
+    idMap.set(p.id, neuId);
+    p.id = neuId;
     p.email = `qa-sicherheit-${pad(idx + 1, 3)}@example.invalid`;
-    p.qualifikationen = idx % 2 === 0 ? [s34aId] : p.qualifikationen;
+    const neueQuals = new Set(Array.isArray(p.qualifikationen) ? p.qualifikationen : []);
+    if (zuvId) neueQuals.add(zuvId);
+    if (skId) neueQuals.add(skId);
+    p.qualifikationen = [...neueQuals];
+    const restNachweise = (Array.isArray(p.qualNachweise) ? p.qualNachweise : [])
+      .filter((n) => n && n.qualId !== zuvId && n.qualId !== skId);
+    if (zuvId) restNachweise.push({ qualId: zuvId, vorhanden: true, ablauf: gueltigBis });
+    if (skId) restNachweise.push({ qualId: skId, vorhanden: true, ablauf: gueltigBis });
+    p.qualNachweise = restNachweise;
+  });
+  const mapPerson = (id) => (id && idMap.has(id) ? idMap.get(id) : id);
+  const neueAbw = {};
+  for (const [key, val] of Object.entries(m.abweichungen || {})) {
+    const sep = key.indexOf("|");
+    if (sep > 0) {
+      const pid = key.slice(0, sep);
+      neueAbw[`${mapPerson(pid)}${key.slice(sep)}`] = val;
+    } else {
+      neueAbw[key] = val;
+    }
+  }
+  m.abweichungen = neueAbw;
+  m.abwesenheiten = (m.abwesenheiten || []).map((a) => ({ ...a, personId: mapPerson(a.personId) }));
+  m.anfragen = (m.anfragen || []).map((a) => ({
+    ...a,
+    personId: mapPerson(a.personId),
+    ...(a.partnerId ? { partnerId: mapPerson(a.partnerId) } : {}),
+  }));
+  m.nachrichten = (m.nachrichten || []).map((n) => ({ ...n, von: mapPerson(n.von) }));
+  m.personen.forEach((p) => {
+    if (Array.isArray(p.kontobuchungen)) {
+      p.kontobuchungen = p.kontobuchungen.map((kb) => (kb.von ? { ...kb, von: mapPerson(kb.von) } : kb));
+    }
   });
   m.qaHinweis = {
+    tarif: "basis",
     preisversionVorbereitet: PREISVERSION_1219,
     nettoMonatVorbereitet: QA_PREISVORBEREITUNG.basisNettoMonat,
     paket: "sicherheit",
+    s34a: "vollstaendig-gueltig",
   };
   return m;
 }
@@ -1105,7 +1150,7 @@ export function bauePflege199Mandant({ stichtag = QA_STICHTAG_STANDARD, rnd = mu
     sollWochenstunden: 38.5,
     quote: 0.5,
     pakete: ["pflege"],
-    branchenmodule: { ...(roh.einstellungen.branchenmodule || {}), pflegequal: { an: true } },
+    branchenmodule: { ...(roh.einstellungen.branchenmodule || {}), bereichsplan: { an: true }, pflegequal: { an: true } },
   };
   const rollen = [
     "leitung",
@@ -1141,8 +1186,12 @@ export function bauePflege199Mandant({ stichtag = QA_STICHTAG_STANDARD, rnd = mu
   };
   roh.anfragen = [];
   roh.qaHinweis = {
+    tarif: "pro",
+    tarifName: "Business",
     preisversionVorbereitet: PREISVERSION_1219,
     nettoMonatVorbereitet: QA_PREISVORBEREITUNG.proNettoMonat,
+    mitarbeiterMax: 200,
+    mitarbeiterMaxProStandort: 100,
     standortVerteilung: [100, 99],
     fachkraftQuoteProzent: 55,
   };

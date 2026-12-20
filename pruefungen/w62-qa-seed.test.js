@@ -75,7 +75,15 @@ describe("W62 QA-Seed & isolierte Testumgebung", () => {
     expect(leer.personen).toHaveLength(0);
     expect(pflege.personen).toHaveLength(199);
     expect(pflege.tarif).toBe("pro");
+    expect(pflege.preisversion).toBe("2026-12-19");
     expect(pflege.standorte).toHaveLength(2);
+    expect(pflege.qaHinweis.tarif).toBe("pro");
+    expect(pflege.qaHinweis.nettoMonatVorbereitet).toBe(199);
+    expect(pflege.qaHinweis.mitarbeiterMax).toBe(200);
+    expect(pflege.qaHinweis.mitarbeiterMaxProStandort).toBe(100);
+    expect(pflege.qaHinweis.standortVerteilung).toEqual([100, 99]);
+    expect(modulAktiv(pflege, "pflegequal")).toBe(true);
+    expect(modulAktiv(pflege, "bereichsplan")).toBe(true);
     expect(industrie.personen).toHaveLength(1000);
     expect(industrie.standorte).toHaveLength(5);
     expect(referenz.personen).toHaveLength(75);
@@ -116,6 +124,18 @@ describe("W62 QA-Seed & isolierte Testumgebung", () => {
     expect(basis.preisversion).toBe("2026-12-19");
     expect(basis.qaHinweis.preisversionVorbereitet).toBe("2026-12-19");
     expect(basis.qaHinweis.nettoMonatVorbereitet).toBe(79);
+    expect(s34aAktiv(basis)).toBe(true);
+    for (const p of basis.personen) {
+      for (const da of basis.dienstarten) {
+        expect(s34aFehlt(basis, p, da, (qid) => qualGueltig(basis, p, qid, "2026-12-20")), `${p.id}/${da.id}`).toBeNull();
+      }
+    }
+    const basisPersonIds = new Set(basis.personen.map((p) => p.id));
+    expect(Object.keys(basis.abweichungen).every((k) => basisPersonIds.has(k.split("|")[0]))).toBe(true);
+    expect(basis.abwesenheiten.every((a) => basisPersonIds.has(a.personId))).toBe(true);
+    expect(basis.anfragen.every((a) => basisPersonIds.has(a.personId) && (!a.partnerId || basisPersonIds.has(a.partnerId)))).toBe(true);
+    expect(basis.nachrichten.every((n) => basisPersonIds.has(n.von))).toBe(true);
+    expect(basis.personen.every((p) => (p.kontobuchungen || []).every((kb) => !kb.von || basisPersonIds.has(kb.von)))).toBe(true);
 
     /* Testbetrieb Klinik — Enterprisebetrieb (499 MA, alle 12 Module) */
     expect(enterprise.name).toBe("CENTRIC QA – Klinikbetrieb (499 MA)");
@@ -131,6 +151,9 @@ describe("W62 QA-Seed & isolierte Testumgebung", () => {
     expect(enterprise.monatsabschluss["2026-11"].abgeschlossen).toBe(true);
     expect(b1.rechnungen.length).toBeGreaterThanOrEqual(3);
     expect(b1.tarife.find((t) => t.id === "basis").grund).toBe(79);
+    expect(b1.tarife.find((t) => t.id === "pro").grund).toBe(199);
+    expect(b1.tarife.find((t) => t.id === "pro").mitarbeiterMax).toBe(200);
+    expect(b1.tarife.find((t) => t.id === "pro").mitarbeiterMaxProStandort).toBe(100);
     expect(b1.tarife.find((t) => t.id === "enterprise").grund).toBe(379);
 
     /* Alle 12 Branchenmodule aktiv */
