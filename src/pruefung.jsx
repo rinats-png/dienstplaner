@@ -204,7 +204,7 @@ const TARIFE_STD = [
   { id: "enterprise", name: "Enterprise", jeStandort: 239, bisPersonen: null,
     grenzen: { einheiten: 200, personen: 100000 },
     paketeFrei: 2,
-    leistungen: ["Alles aus Professional", branchenpaketeZeile(),
+    leistungen: ["Alles aus Professional", branchenpaketeZeile(undefined, undefined, 2),
       "Beliebig viele Personen je Standort", "Leistungsnachweis für Auftraggeber",
       "Auftragsverarbeitung nach Artikel 28", "Bevorzugter Rückruf"] },
 ];

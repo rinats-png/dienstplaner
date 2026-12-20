@@ -17,7 +17,7 @@
    ========================================================================== */
 import { PAKETE, paketkosten } from "./stufen.js";
 import { BRANCHENMODULE } from "../server/lib/branchenmodule.mjs";
-import { preisversion, preisversionImMonat, inklusivPaketVon } from "../server/lib/preise.mjs";
+import { preisversion, preisversionImMonat, inklusivPaketeVon } from "../server/lib/preise.mjs";
 import { kannMerkmal } from "../server/lib/paketliste.mjs";
 import { PAKET_FREIGABEN, ZUSTIMMUNG_INTERVALL, TEXT_GRENZE, paketBekannt, merkmalNutzbar, paketBuchbar, pilotAktiv, pilotImZeitraum,
   paketZubuchenErlaubt, abrechnungsGrund, paketGekuendigtZum, paketTag, folgemonatsanfang } from "../server/lib/paketstand.mjs";
@@ -50,9 +50,9 @@ export function mandantPaketkosten(m, paketeFrei = 0, liste = BRANCHENMODULE, fr
   const pilot = pilotImZeitraum(m, stichtag);
   const versionId = preisversionImMonat(m, String(stichtag).slice(0, 7));
   const aktivImMonat = gebucht(m).filter((id) => !paketGekuendigtZum(m, id, stichtag));
-  const inklusivPaket = inklusivPaketVon(m);
+  const inklusivPakete = inklusivPaketeVon(m);
   const k = paketkosten(aktivImMonat, paketeFrei || 0, liste, freigaben, pilot,
-    (id) => abrechnungsGrund(m, id, stichtag, aufpreisVon(m, id, stichtag)) !== null, versionId, inklusivPaket);
+    (id) => abrechnungsGrund(m, id, stichtag, aufpreisVon(m, id, stichtag)) !== null, versionId, inklusivPakete);
   const ohneGrund = pilot ? [] : k.nichtBerechnet.filter((p) => paketBuchbar(p.id, liste, freigaben));
   return { ...k, ohneGrund, pilot };
 }
@@ -121,8 +121,8 @@ export function paketKuendigungEntfernen(m, paketId) {
 }
 
 /**
- * Entfernt `preisgestaltung.inklusivPaket`, wenn es dem angegebenen Paket entspricht
- * (ohne andere Felder der Preisgestaltung anzufassen).
+ * Entfernt `paketId` aus `preisgestaltung.inklusivPaket` (falls gleich) und aus `preisgestaltung.inklusivPakete`
+ * (ohne andere Felder der Preisgestaltung anzufassen; löscht das Array, wenn es leer wird).
  * Null-Prototyp- und Prototyp-Schlüssel-sicher.
  */
 export function inklusivPaketEntfernen(m, paketId) {
@@ -132,8 +132,14 @@ export function inklusivPaketEntfernen(m, paketId) {
   const proto = Object.getPrototypeOf(pg0);
   if (proto !== Object.prototype && proto !== null) return pg;
   if (typeof paketId !== "string" || paketId === "") return pg;
-  if (!Object.hasOwn(pg0, "inklusivPaket") || pg0.inklusivPaket !== paketId) return pg;
-  delete pg.inklusivPaket;
+  if (Object.hasOwn(pg0, "inklusivPaket") && pg0.inklusivPaket === paketId) delete pg.inklusivPaket;
+  if (Object.hasOwn(pg0, "inklusivPakete") && Array.isArray(pg0.inklusivPakete)) {
+    const rest = pg0.inklusivPakete.filter((id) => id !== paketId);
+    if (rest.length !== pg0.inklusivPakete.length) {
+      if (rest.length) pg.inklusivPakete = rest;
+      else delete pg.inklusivPakete;
+    }
+  }
   return pg;
 }
 

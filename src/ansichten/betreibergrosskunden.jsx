@@ -20,7 +20,7 @@ import { C } from "../farben.js";
 import { eur, eur0, zahl } from "../lib/format.js";
 import { fDatum, heute } from "../lib/datum.js";
 import { NUM } from "../ui/thema.js";
-import { AKTUELLE_PREISVERSION, preisversion } from "../../server/lib/preise.mjs";
+import { AKTUELLE_PREISVERSION, preisversion, inklusivPaketeVon } from "../../server/lib/preise.mjs";
 import "../crystal15/betreiber-mobil.css";
 
 /* ==========================================================================
@@ -91,9 +91,11 @@ const leereKonfiguration = () => ({
   preisversion: AKTUELLE_PREISVERSION,
   tarif: "enterprise",
   planer: 8,
+  betriebsleiter: 0,
   standortPersonen: [100, 100, 100, 100, 80],
   pakete: [],
   inklusivPaket: "",
+  inklusivPakete: [],
   intelligence: "",
   creditPakete: 0,
   zahlweise: "monat",
@@ -727,12 +729,16 @@ function AngeboteTab({
       setMandantName(m.name);
       setMandantRaum(m.raum || "");
       setTitel(`Großkundenangebot ${m.name}`);
+      const gewaehltePakete = Array.isArray(m.pakete) ? m.pakete.filter((p) => Object.hasOwn(pv.pakete, p)) : [];
+      const ausMandant = inklusivPaketeVon(m);
       setKonfig({
         ...leereKonfiguration(),
         tarif: pv.tarife.some((t) => t.id === m.tarif) ? m.tarif : "enterprise",
         planer: Math.max(1, m.planer || 1),
+        betriebsleiter: Math.max(0, m.betriebsleiter || 0),
         standortPersonen: Array.isArray(m.standortPersonen) && m.standortPersonen.length ? m.standortPersonen : [25],
-        pakete: Array.isArray(m.pakete) ? m.pakete.filter((p) => Object.hasOwn(pv.pakete, p)) : [],
+        pakete: gewaehltePakete,
+        inklusivPakete: Array.isArray(ausMandant) ? ausMandant.filter((p) => gewaehltePakete.includes(p)) : [],
       });
     } else if (vorlage.art === "preisliste" && vorlage.item) {
       const it = vorlage.item;
@@ -790,7 +796,9 @@ function AngeboteTab({
   const paketUmschalten = (paketId) => {
     setKonfig((k) => {
       const vorhanden = k.pakete.includes(paketId);
-      return { ...k, pakete: vorhanden ? k.pakete.filter((x) => x !== paketId) : [...k.pakete, paketId] };
+      const neuPakete = vorhanden ? k.pakete.filter((x) => x !== paketId) : [...k.pakete, paketId];
+      const neuInkl = Array.isArray(k.inklusivPakete) ? k.inklusivPakete.filter((x) => neuPakete.includes(x)) : [];
+      return { ...k, pakete: neuPakete, inklusivPakete: neuInkl };
     });
   };
 
@@ -988,6 +996,15 @@ function AngeboteTab({
                   onChange={(e) => setKonfig((k) => ({ ...k, planer: Math.max(0, Math.round(Number(e.target.value) || 0)) }))}
                 />
               </Field>
+              <Field label="Betriebsleiter (1. kostenlos)">
+                <Inp
+                  type="number"
+                  min={0}
+                  max={10000}
+                  value={konfig.betriebsleiter ?? 0}
+                  onChange={(e) => setKonfig((k) => ({ ...k, betriebsleiter: Math.max(0, Math.round(Number(e.target.value) || 0)) }))}
+                />
+              </Field>
               <Field label="Zahlweise">
                 <Sel value={konfig.zahlweise} onChange={(e) => setKonfig((k) => ({ ...k, zahlweise: e.target.value }))}>
                   <option value="monat">Monatlich (0 % Standardrabatt)</option>
@@ -1063,6 +1080,40 @@ function AngeboteTab({
                   </label>
                 ))}
               </div>
+              {(() => {
+                const tarifCfg = pv.tarife.find((t) => t.id === konfig.tarif);
+                const inklMax = tarifCfg ? tarifCfg.paketeInklusive || 0 : 0;
+                const eigenstaendig = konfig.pakete.filter((pid) => !(konfig.pakete.includes("klinik") && pid === "pflege"));
+                if (inklMax <= 0 || eigenstaendig.length === 0) return null;
+                const gewaehlt = Array.isArray(konfig.inklusivPakete) ? konfig.inklusivPakete : [];
+                return (
+                  <div className="c15-gk-inkl-grid">
+                    {Array.from({ length: inklMax }, (_, idx) => (
+                      <Field key={`gk-inkl-${idx}`} label={inklMax === 1 ? "Inklusivpaket" : `${idx + 1}. Inklusivpaket`}>
+                        <Sel
+                          value={gewaehlt[idx] || ""}
+                          onChange={(e) => {
+                            const val = e.target.value;
+                            setKonfig((k) => {
+                              const slots = Array.from({ length: inklMax }, (_, j) => (Array.isArray(k.inklusivPakete) ? k.inklusivPakete[j] || "" : ""));
+                              slots[idx] = val;
+                              const neu = [...new Set(slots.filter((x) => x && k.pakete.includes(x)))];
+                              return { ...k, inklusivPaket: "", inklusivPakete: neu };
+                            });
+                          }}
+                        >
+                          <option value="">Automatisch (teuerstes berechenbares Paket)</option>
+                          {eigenstaendig.map((pid) => (
+                            <option key={pid} value={pid} disabled={gewaehlt.some((g, j) => j !== idx && g === pid)}>
+                              {PAKET_LABELS[pid] || pid} ({eur(pv.pakete[pid])})
+                            </option>
+                          ))}
+                        </Sel>
+                      </Field>
+                    ))}
+                  </div>
+                );
+              })()}
             </div>
 
             <div>

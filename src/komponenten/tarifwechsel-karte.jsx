@@ -24,6 +24,7 @@ import {
   PREISVERSION_1219,
   stufenFuer,
   inklusivPaketeAuswaehlen,
+  inklusivPaketeVon,
 } from "../stufen.js";
 import {
   tarifWechselVorschau,
@@ -148,6 +149,7 @@ const EREIGNIS_LABEL = Object.freeze({
  *   pakete?: string[],
  *   berechenbar?: (id: string) => boolean,
  *   inklusivPaket?: string|null,
+ *   inklusivPakete?: string[]|null,
  *   jahresvorauszahlungProzent?: number,
  *   proMaxMitarbeiter?: number|null,
  *   onWechselVorschlag?: (vorschau: object) => void,
@@ -164,6 +166,7 @@ export function TarifwechselKarte({
   pakete = [],
   berechenbar = undefined,
   inklusivPaket = null,
+  inklusivPakete = undefined,
   jahresvorauszahlungProzent = undefined,
   proMaxMitarbeiter = undefined,
   onWechselVorschlag = undefined,
@@ -332,11 +335,15 @@ export function TarifwechselKarte({
     Object.hasOwn(v.pakete, id),
   );
   const zeigePakete = inklAnzahl > 0 || gebuchtePakete.length > 0;
+  const inklListe = inklusivPaketeVon({
+    ...(inklusivPaket ? { inklusivPaket } : {}),
+    ...(inklusivPakete !== undefined ? { preisgestaltung: { inklusivPakete } } : {}),
+  });
   const paketAuswahl = zeigePakete
     ? inklusivPaketeAuswaehlen(v, gebuchtePakete, {
         inklPakete: inklAnzahl,
         berechenbar: typeof berechenbar === "function" ? berechenbar : () => true,
-        inklusivPaket,
+        ...(inklListe !== null ? { inklusivPakete: inklListe } : {}),
       })
     : null;
 

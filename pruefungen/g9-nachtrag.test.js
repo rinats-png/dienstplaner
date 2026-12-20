@@ -377,27 +377,32 @@ describe("F2: Werbung folgt dem Zustand — kein „enthalten“ unter Zustand 5
     for (const id of PAKET_IDS) expect(paketZustand(id), id).toBe(5);
     const ent = STUFEN.find((s) => s.id === "enterprise");
     expect(ent.leistungen).toContain("Zwei Branchenpakete nach Wahl inklusive");
-    expect(branchenpaketeZeile()).toBe("Ein Branchenpaket nach Wahl inklusive");
+    expect(branchenpaketeZeile()).toBe("Zwei Branchenpakete nach Wahl inklusive");
+    expect(branchenpaketeZeile(BRANCHENMODULE, PAKET_FREIGABEN, 1)).toBe("Ein Branchenpaket nach Wahl inklusive");
     expect(branchenpaketeHinweis()).toMatch(/In Enterprise sind 2 Pakete nach Kundenwahl enthalten/);
     /* Isolierte Gegenprobe ohne Freigaben ({}): */
-    expect(branchenpaketeZeile(BRANCHENMODULE, {})).toBe("Ein Branchenpaket nach Wahl inklusive – sobald buchbar");
+    expect(branchenpaketeZeile(BRANCHENMODULE, {})).toBe("Zwei Branchenpakete nach Wahl inklusive – sobald buchbar");
+    expect(branchenpaketeZeile(BRANCHENMODULE, {}, 1)).toBe("Ein Branchenpaket nach Wahl inklusive – sobald buchbar");
     expect(branchenpaketeHinweis(BRANCHENMODULE, {})).not.toMatch(/enthalten/);
     expect(branchenpaketeHinweis(BRANCHENMODULE, {})).toMatch(/in Vorbereitung/);
   });
 
   it("ein älterer gespeicherter Tariftext wird bei der Anzeige angeglichen", () => {
     const alt = ["Alles aus Business", "Zwei Branchenpakete enthalten", "Bevorzugter Rückruf"];
-    expect(leistungenAnzeige(alt)).toEqual(["Alles aus Business", "Ein Branchenpaket nach Wahl inklusive", "Bevorzugter Rückruf"]);
-    expect(leistungenAnzeige(alt, BRANCHENMODULE, {})).toEqual(["Alles aus Business", "Ein Branchenpaket nach Wahl inklusive – sobald buchbar", "Bevorzugter Rückruf"]);
+    expect(leistungenAnzeige(alt)).toEqual(["Alles aus Business", "Zwei Branchenpakete nach Wahl inklusive", "Bevorzugter Rückruf"]);
+    expect(leistungenAnzeige(alt, BRANCHENMODULE, {})).toEqual(["Alles aus Business", "Zwei Branchenpakete nach Wahl inklusive – sobald buchbar", "Bevorzugter Rückruf"]);
+    expect(leistungenAnzeige(alt, BRANCHENMODULE, PAKET_FREIGABEN, 1)).toEqual(["Alles aus Business", "Ein Branchenpaket nach Wahl inklusive", "Bevorzugter Rückruf"]);
     expect(leistungenAnzeige(undefined)).toEqual([]);
   });
 
   it("sobald ein Paket Zustand 5 hat, steht es wie bisher da", () => {
     const { liste, freigaben } = z5("pflege");
-    expect(branchenpaketeZeile(liste, freigaben)).toBe("Ein Branchenpaket nach Wahl inklusive");
+    expect(branchenpaketeZeile(liste, freigaben)).toBe("Zwei Branchenpakete nach Wahl inklusive");
     expect(branchenpaketeHinweis(liste, freigaben)).toMatch(/In Enterprise sind 2 Pakete nach Kundenwahl enthalten/);
-    expect(leistungenAnzeige(["Zwei Branchenpakete – sobald verfügbar"], liste, freigaben)).toEqual(["Ein Branchenpaket nach Wahl inklusive"]);
-    /* Version 2026-11-24 (zwei Inklusivpakete): Zeile mit zwei */
+    expect(leistungenAnzeige(["Zwei Branchenpakete – sobald verfügbar"], liste, freigaben)).toEqual(["Zwei Branchenpakete nach Wahl inklusive"]);
+    /* Version 2026-12-11 (ein Inklusivpaket): explizit n = 1 */
+    expect(branchenpaketeZeile(liste, freigaben, 1)).toBe("Ein Branchenpaket nach Wahl inklusive");
+    /* Version 2026-11-24 / 2026-12-19 (zwei Inklusivpakete): Zeile mit zwei */
     expect(branchenpaketeZeile(liste, freigaben, 2)).toBe("Zwei Branchenpakete nach Wahl inklusive");
   });
 
@@ -406,10 +411,10 @@ describe("F2: Werbung folgt dem Zustand — kein „enthalten“ unter Zustand 5
     const app = appQuelle();
     expect(main).not.toMatch(/In Enterprise sind zwei/);
     expect(main).toMatch(/branchenpaketeHinweis\(\)/);
-    expect(main).toMatch(/leistungenAnzeige\(a\.stufe\.leistungen\)/);
-    expect(app).toMatch(/leistungenAnzeige\(a\.stufe\.leistungen\)/);
-    expect(app).toMatch(/leistungenAnzeige\(p\.t\.leistungen\)/);
-    expect(app).toMatch(/leistungenAnzeige\(t\.leistungen(?:,\s*undefined,\s*undefined,\s*t\.paketeFrei)?\)/);
+    expect(main).toMatch(/leistungenAnzeige\(a\.stufe\.leistungen,\s*undefined,\s*undefined,\s*a\.stufe\.paketeFrei\)/);
+    expect(app).toMatch(/leistungenAnzeige\(a\.stufe\.leistungen,\s*undefined,\s*undefined,\s*a\.stufe\.paketeFrei\)/);
+    expect(app).toMatch(/leistungenAnzeige\(p\.t\.leistungen,\s*undefined,\s*undefined,\s*p\.t\.paketeFrei\)/);
+    expect(app).toMatch(/leistungenAnzeige\(t\.leistungen,\s*undefined,\s*undefined,\s*t\.paketeFrei\)/);
     expect(main + app).not.toMatch(/Zwei Branchenpakete enthalten/);
     expect(quelle("../src/pruefung.jsx")).not.toMatch(/"Zwei Branchenpakete enthalten"/);
   });

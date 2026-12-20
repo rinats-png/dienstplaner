@@ -19,7 +19,7 @@
    Der Seed belegt keine erledigte Tour vor: das Schließen der Tour kreuzt sich mit dem ersten Entwurfsweg (Befund F-1, behoben).
    Gate wie die übrige Suite (e2e/hilfen.mjs axePruefen: WCAG 2.2 AA, serious/critical rot, keine Ausnahmen).
    Gegen einen fremden Container (Staging-Gate, E2E_EXTERN_ADMIN) gibt es die Testumgebung nicht: dann übersprungen. */
-import { test, expect, anmeldenMitCode, geheZu, axePruefen } from "./hilfen.mjs";
+import { test, expect, anmeldenMitCode, geheZu, axePruefen, startbildAbwarten } from "./hilfen.mjs";
 import { entwurfUmgebung, ENTWURF_PROJEKTE } from "./entwurf-testumgebung.mjs";
 import { ENTWURF_YM, TAG_ENTWURF, TAG_DANACH, ZWEITER_BETRIEB } from "./entwurf-seed.mjs";
 
@@ -229,7 +229,7 @@ test.describe("P18-13: Entwurfsmodell Ende zu Ende (Testserver mit ENTWURFSMODEL
     await page.setViewportSize({ width: 390, height: 844 });
     await page.reload({ waitUntil: "load" });
     await page.waitForSelector(".m-tabs, .kopfleiste", { timeout: 30000 });
-    await page.locator('[aria-label="CENTRIC wird gestartet"]').waitFor({ state: "detached", timeout: 10000 }).catch(() => {});
+    await startbildAbwarten(page);
     await meinPlanListe(page);
     await expect(page.getByText(STAND_2).first()).toBeVisible();
     await expect(fruehdienste(page)).toHaveCount(1);

@@ -300,8 +300,8 @@ html[data-v4-aktiv] body {
   :root .v4-dialog,
   :root[data-v4-app] .toast { background-color: var(--v4-glas-grund); background-image: none; }
   :root[data-v4-app] .sw-root:not(.feldmodus) .karte:not(.c15-glas) { background-color: var(--v4-glas-grund); background-image: none; }
-  :root[data-v4-app] .sw-root:not(.feldmodus) .karte:not(.c15-glas)[style*="background"] { background-image: none !important; }
-  :root[data-v4-app] .sw-root:not(.feldmodus) [role="status"][style*="background"] { background-image: none !important; }
+  :root[data-v4-app] .sw-root:not(.feldmodus) .karte:not(.c15-glas)[style*="background"] { background-color: var(--v4-glas-grund) !important; background-image: none !important; }
+  :root[data-v4-app] .sw-root:not(.feldmodus) [role="status"][style*="background"] { background-color: var(--v4-glas-grund) !important; background-image: none !important; }
   :root[data-v4-app] .sw-root:not(.feldmodus) .tourleiste { background-color: var(--v4-glas-grund) !important; background-image: none !important; }
 }
 
@@ -319,8 +319,8 @@ html[data-v4-aktiv] body {
   :root[data-v4-app] .toast,
   :root[data-v4-app] .tourleiste { -webkit-backdrop-filter: none; backdrop-filter: none; background-color: var(--v4-glas-grund); background-image: none; }
   :root[data-v4-app] .sw-root:not(.feldmodus) .karte:not(.c15-glas) { -webkit-backdrop-filter: none; backdrop-filter: none; background-color: var(--v4-glas-grund); background-image: none; }
-  :root[data-v4-app] .sw-root:not(.feldmodus) .karte:not(.c15-glas)[style*="background"] { -webkit-backdrop-filter: none; backdrop-filter: none; background-image: none !important; }
-  :root[data-v4-app] .sw-root:not(.feldmodus) [role="status"][style*="background"] { -webkit-backdrop-filter: none; backdrop-filter: none; background-image: none !important; }
+  :root[data-v4-app] .sw-root:not(.feldmodus) .karte:not(.c15-glas)[style*="background"] { -webkit-backdrop-filter: none; backdrop-filter: none; background-color: var(--v4-glas-grund) !important; background-image: none !important; }
+  :root[data-v4-app] .sw-root:not(.feldmodus) [role="status"][style*="background"] { -webkit-backdrop-filter: none; backdrop-filter: none; background-color: var(--v4-glas-grund) !important; background-image: none !important; }
   :root[data-v4-app] .sw-root:not(.feldmodus) .tourleiste { -webkit-backdrop-filter: none; backdrop-filter: none; background-color: var(--v4-glas-grund) !important; background-image: none !important; }
   .c15-knopf,
   :root[data-v4-app] .btn-primary,
@@ -340,8 +340,8 @@ html[data-v4-aktiv] body {
   :root[data-v4-app] .toast,
   :root[data-v4-app] .tourleiste { -webkit-backdrop-filter: none; backdrop-filter: none; background-color: var(--v4-flaeche); background-image: none; border-color: var(--v4-line-stark); box-shadow: none; }
   :root[data-v4-app] .sw-root:not(.feldmodus) .karte:not(.c15-glas) { -webkit-backdrop-filter: none; backdrop-filter: none; background-color: var(--v4-flaeche); background-image: none; border-color: var(--v4-line-stark); box-shadow: none; }
-  :root[data-v4-app] .sw-root:not(.feldmodus) .karte:not(.c15-glas)[style*="background"] { -webkit-backdrop-filter: none; backdrop-filter: none; background-image: none !important; border-color: var(--v4-line-stark); box-shadow: none; }
-  :root[data-v4-app] .sw-root:not(.feldmodus) [role="status"][style*="background"] { -webkit-backdrop-filter: none; backdrop-filter: none; background-image: none !important; border-color: var(--v4-line-stark); box-shadow: none; }
+  :root[data-v4-app] .sw-root:not(.feldmodus) .karte:not(.c15-glas)[style*="background"] { -webkit-backdrop-filter: none; backdrop-filter: none; background-color: var(--v4-flaeche) !important; background-image: none !important; border-color: var(--v4-line-stark); box-shadow: none; }
+  :root[data-v4-app] .sw-root:not(.feldmodus) [role="status"][style*="background"] { -webkit-backdrop-filter: none; backdrop-filter: none; background-color: var(--v4-flaeche) !important; background-image: none !important; border-color: var(--v4-line-stark); box-shadow: none; }
   :root[data-v4-app] .sw-root:not(.feldmodus) .tourleiste { -webkit-backdrop-filter: none; backdrop-filter: none; background-color: var(--v4-flaeche) !important; background-image: none !important; border-color: var(--v4-line-stark) !important; box-shadow: none !important; }
   .c15-knopf,
   :root[data-v4-app] .btn-primary,

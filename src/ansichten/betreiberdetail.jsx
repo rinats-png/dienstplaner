@@ -113,7 +113,9 @@ export function BetreiberDetail({ db, akt, mandantId, zurueck, ym = null }) {
                     && <span style={{ color: C.dimmer }}> · {paketAnzeige(pk.id, { pilot: p.pilot,
                       zustimmungFehlt: (p.paketeOhneGrund || []).some((x) => x.id === pk.id) })} Nicht berechnet. Keine Zahlungsaufforderung.</span>}
                   {frei && <span style={{ color: C.dimmer }}> · in der Stufe enthalten</span>}
-                  {enthalten && <span style={{ color: C.dimmer }}> · in anderem Paket enthalten</span>}
+                  {enthalten && <span style={{ color: C.dimmer }}> · {pk.id === "pflege" && p.pakete.some((x) => x.id === "klinik" && !(p.paketeNichtBerechnet || []).some((y) => y.id === "klinik"))
+                    ? "in Klinik enthalten (kein 2. Inklusivplatz)"
+                    : "in anderem Paket enthalten"}</span>}
                   {kuendigung && ` · gekündigt zum ${kuendigung.zum} (aktiv bis ${kuendigung.bis})`}</span>
                 {kuendigungRuecknehmbar ? (
                   <Btn size="sm" kind="quiet" onClick={() => akt.paketKuendigungZuruecknehmen(m.id, pk.id)}>Kündigung zurücknehmen</Btn>
@@ -171,6 +173,10 @@ export function BetreiberDetail({ db, akt, mandantId, zurueck, ym = null }) {
                     <span style={{ color: zusatz > 0 ? C.warn : C.ok, fontWeight: 600, ...NUM }}>
                       {zahl(ist)} / {zahl(inkl)} inkl.{zusatz > 0 ? ` · ${zahl(zusatz)} zusätzlich` : ""}</span></div>
                   <Balken ist={Math.min(ist, inkl)} soll={inkl} tone={zusatz > 0 ? "warn" : "ok"} />
+                  {l === "Planer-Zugänge" && p.planerZaehlung && p.planerZaehlung.kostenloseBetriebsleiter > 0 && (
+                    <div style={{ fontSize: 12, color: C.dimmer, marginTop: 6 }}>
+                      {zahl(p.planerZaehlung.betriebsleiter)} Betriebsleiter ({zahl(Math.min(p.planerZaehlung.betriebsleiter, p.planerZaehlung.kostenloseBetriebsleiter))} kostenlos, nicht gegen die 15/16-Grenze) · {zahl(p.planerZaehlung.planer)} Planer · {zahl(p.planerZaehlung.subplaner)} Sub-Planer mit Planungsrecht
+                    </div>)}
                 </div>);
               })}
               <div style={{ marginTop: 20, paddingTop: 16, borderTop: `1px solid ${C.lineSoft}` }}>
@@ -178,7 +184,7 @@ export function BetreiberDetail({ db, akt, mandantId, zurueck, ym = null }) {
                 <div style={{ fontSize: 13.5, color: C.dim, marginBottom: 14, ...NUM }}>Preisversion {p.preisversion}
                   {preisversionFuer(m) !== p.preisversion ? ` · vereinbart ${preisversionFuer(m)}, gilt ab dem Folgemonat` : ""}</div>
                 <Lab style={{ marginBottom: 10 }}>Im Tarif enthalten</Lab>
-                {leistungenAnzeige(p.t.leistungen).map((f) => <div key={f} style={{ fontSize: 13.5, color: C.dim, marginBottom: 7 }}>
+                {leistungenAnzeige(p.t.leistungen, undefined, undefined, p.t.paketeFrei).map((f) => <div key={f} style={{ fontSize: 13.5, color: C.dim, marginBottom: 7 }}>
                   <span style={{ color: C.ok, marginRight: 9, display: "inline-flex", verticalAlign: "-2px" }}><Icon n="haken" size={14} strokeWidth={2.2} /></span>{f}</div>)}
               </div>
             </div>

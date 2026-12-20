@@ -113,12 +113,12 @@ export function schreibende(page) {
 }
 
 /** Gemeinsamer Testkörper „Aussparung folgt der Auswahl“ für hell/dunkel (0 Prüfabschwächung). */
-export async function pruefeAussparungFolgt(page, testInfo, thema) {
+export async function pruefeAussparungFolgt(page, testInfo, thema, breiten = ["1440", "1280", "1024"]) {
   await page.emulateMedia({ reducedMotion: "no-preference" });
   const schreiben = schreibende(page);
 
   await themaSetzen(page, thema);
-  for (const breite of ["1440", "1280", "1024"]) {
+  for (const breite of breiten) {
     const wo = `${thema} ${breite}`;
     await ansichtOeffnen(page, breite);
     await themaSetzen(page, thema);

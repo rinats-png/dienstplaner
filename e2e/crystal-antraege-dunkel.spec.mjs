@@ -1,5 +1,6 @@
 /* Crystal 1.5, Paket „Anträge“ (Teil Dunkel, Scroll, Rückfälle, axe & Zoom 200 %): mitwandernde Aussparung mit Pfeil.
-   CI-V3 Phase 2 Split aus e2e/crystal-antraege.spec.mjs (Hell-Lauf bleibt dort), 0 Test-/Assertions-/Timeout-/Axe-Verlust. */
+   CI-V3 Phase 2 Split aus e2e/crystal-antraege.spec.mjs (Hell-Lauf bleibt dort), 0 Test-/Assertions-/Timeout-/Axe-Verlust.
+   PR #757: Breiten (1440/1280-Zoom/1024) in Einzeltests aufgeteilt (~41–52 s je Test statt ~230 s, Timeout unverändert 240 s). */
 import { test, expect, anmelden, geheZu, axePruefen } from "./hilfen.mjs";
 import path from "node:path";
 import {
@@ -9,11 +10,13 @@ import {
 test.describe("Crystal 1.5: Antragsverwaltung mit mitwandernder Aussparung (dunkel, Rückfälle, axe)", () => {
   test.setTimeout(240_000);
 
-  test("Aussparung folgt der Auswahl; Zeiger, Hover und Tab entscheiden nichts (dunkel, 1440/1280-Zoom/1024)", async ({ page }, testInfo) => {
-    test.skip(testInfo.project.name !== PROJEKT, "Breiten und Themes stellt die Spec selbst ein");
-    await anmelden(page, "leitung");
-    await pruefeAussparungFolgt(page, testInfo, "dunkel");
-  });
+  for (const breite of ["1440", "1280", "1024"]) {
+    test(`Aussparung folgt der Auswahl; Zeiger, Hover und Tab entscheiden nichts (dunkel, ${breite === "1280" ? "1280-Zoom" : breite})`, async ({ page }, testInfo) => {
+      test.skip(testInfo.project.name !== PROJEKT, "Breiten und Themes stellt die Spec selbst ein");
+      await anmelden(page, "leitung");
+      await pruefeAussparungFolgt(page, testInfo, "dunkel", [breite]);
+    });
+  }
 
   test("Scroll der Liste, niedriges Fenster: Aussparung bleibt in der sichtbaren Liste und kehrt zur Zeile zurück", async ({ page }, testInfo) => {
     test.skip(testInfo.project.name !== PROJEKT, "Breiten stellt die Spec selbst ein");
