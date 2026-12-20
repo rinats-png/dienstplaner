@@ -75,4 +75,7 @@ function jahrAusIso(d) {
   return Number(d.slice(0, 4));
 }
 /** Der Feiertag eines Tages in einem Land — oder null. */
-export const feiertag = (d, land) => feiertage(jahrAusIso(d), land)[d] || null;
+export const feiertag = (d, land) => {
+  if (typeof d !== "string" || !/^\d{4}-\d{2}-\d{2}$/.test(d)) return null;
+  return feiertage(jahrAusIso(d), land)[d] || null;
+};
