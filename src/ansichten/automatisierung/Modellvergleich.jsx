@@ -62,6 +62,14 @@ export function modellAusServerEintrag(k, m) {
     return { pct, ton: "warn", label: "◆ eng" };
   });
 
+  const abb = sim.abbildung && typeof sim.abbildung === "object" ? sim.abbildung : null;
+  const betriebsFehlend = abb && Array.isArray(abb.betriebsFehlend)
+    ? abb.betriebsFehlend.filter((x) => typeof x === "string" && x)
+    : [];
+  const abbildbar = abb && typeof abb.aufBetriebAbbildbar === "boolean"
+    ? abb.aufBetriebAbbildbar && betriebsFehlend.length === 0
+    : !(abb && abb.vollstaendig === false);
+
   return {
     id: k.modellId,
     rang: Number.isInteger(k.rang) ? k.rang : null,
@@ -82,6 +90,8 @@ export function modellAusServerEintrag(k, m) {
     ruhezeitVerletzungen: typeof leg.ruhezeitVerletzungen === "number" ? leg.ruhezeitVerletzungen : null,
     qualRisiko,
     stufen,
+    abbildbar,
+    betriebsFehlend,
   };
 }
 
@@ -168,7 +178,7 @@ export function Modellvergleich({ sitz, initialRangfolge = null }) {
   };
 
   const uebernehmen = async () => {
-    if (!gewaehlt) return;
+    if (!gewaehlt || !gewaehlt.abbildbar) return;
     if (!checklisteOk) {
       setMeldung("Bitte zuerst die rechtliche Checkliste bestätigen.");
       return;
@@ -254,11 +264,26 @@ export function Modellvergleich({ sitz, initialRangfolge = null }) {
             </div>
 
             {editierbar && item.id !== "bestand" && (
-              <div className="p0-aktionen">
-                <Btn size="sm" kind={idx === 0 ? "primary" : "quiet"} onClick={() => vorschauPruefen(item.id)}>
-                  Auswirkung prüfen
-                </Btn>
-              </div>
+              !item.abbildbar ? (
+                <div className="p0-aktionen" style={{ display: "grid", gap: 6 }}>
+                  <p className="p0-hinweis" role="note">
+                    Übernahme derzeit nicht direkt möglich: Im Betrieb fehlen passende Dienstarten
+                    {item.betriebsFehlend.length > 0 ? ` (${item.betriebsFehlend.join(", ")})` : ""}.
+                    Bitte zuerst die fehlenden Dienstarten unter „Dienste“ anlegen.
+                  </p>
+                  <div>
+                    <Btn size="sm" kind="quiet" disabled>
+                      Auswirkung prüfen
+                    </Btn>
+                  </div>
+                </div>
+              ) : (
+                <div className="p0-aktionen">
+                  <Btn size="sm" kind={idx === 0 ? "primary" : "quiet"} onClick={() => vorschauPruefen(item.id)}>
+                    Auswirkung prüfen
+                  </Btn>
+                </div>
+              )
             )}
           </CrystalKarte>
         ))}
@@ -286,7 +311,7 @@ export function Modellvergleich({ sitz, initialRangfolge = null }) {
             Rechtliche Voraussetzungen und Startdatum ({abDatum}) geprüft
           </label>
           <div className="p0-aktionen">
-            <Btn kind="primary" size="sm" disabled={!checklisteOk || !serverVorschau || !serverVorschau.vorschauHash} onClick={uebernehmen}>
+            <Btn kind="primary" size="sm" disabled={!gewaehlt.abbildbar || !checklisteOk || !serverVorschau || !serverVorschau.vorschauHash} onClick={uebernehmen}>
               Als Planungsgrundlage übernehmen
             </Btn>
             <Btn kind="quiet" size="sm" onClick={() => { setVorschauId(null); setServerVorschau(null); }}>Schließen</Btn>

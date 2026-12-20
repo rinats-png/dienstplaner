@@ -490,7 +490,12 @@ export function simuliereDienstmodell(m, modell, optionen = {}) {
     tage: anzahlTage,
     seed,
     kleingruppeHinweis: kleingruppe,
-    abbildung: { vollstaendig: abbildung.vollstaendig, fehlend: abbildung.fehlend },
+    abbildung: {
+      vollstaendig: abbildung.vollstaendig,
+      fehlend: abbildung.fehlend,
+      aufBetriebAbbildbar: abbildung.aufBetriebAbbildbar,
+      betriebsFehlend: abbildung.betriebsFehlend,
+    },
     zuordnung: {
       gruppenAnzahl,
       regulaerAnzahl: verteilung.regulaer.length,

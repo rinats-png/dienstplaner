@@ -382,5 +382,21 @@ export function modellAufBetriebAbbilden(modell, betriebDienstarten = [], manuel
     mapping[key] = gefunden.id || key;
     zeiten[key] = { ...gefunden, id: gefunden.id || key };
   }
-  return { mapping, zeiten, fehlend, vollstaendig: fehlend.length === 0 };
+  const bekanntIds = new Set(arten.filter((d) => d && d.id !== undefined && d.id !== null).map((d) => String(d.id)));
+  const tageKeys = Array.isArray(modell && modell.tage)
+    ? modell.tage.filter((t) => typeof t === "string" && t !== "-")
+    : [];
+  const pruefKeys = [...new Set([...dienste, ...tageKeys])];
+  const betriebsFehlend = pruefKeys.filter((key) => {
+    const ziel = mapping[key] || key;
+    return !bekanntIds.has(String(ziel));
+  });
+  return {
+    mapping,
+    zeiten,
+    fehlend,
+    vollstaendig: fehlend.length === 0,
+    betriebsFehlend,
+    aufBetriebAbbildbar: betriebsFehlend.length === 0,
+  };
 }
