@@ -100,13 +100,19 @@ html:has(.m-kopf){scroll-padding-top:76px;}
 .kopfblock.c15-kopf, .m-tabs, .tabbar, .m-kopf{-webkit-backdrop-filter:var(--c15-filter); backdrop-filter:var(--c15-filter);}
 @media screen and (forced-colors: none){
   @supports ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))){
-    .sw-root:not(.feldmodus) .kopfblock.c15-kopf{background-color:color-mix(in srgb, var(--v4-bg) 82%, transparent); background-image:var(--c15-kopf-flaeche);}
+    /* Deckende Rückfälle ohne color-mix() (z. B. Safari < 16.2): verhindern transparente Kopf-/Signalflächen. */
+    .sw-root:not(.feldmodus) .kopfblock.c15-kopf{background-color:var(--v4-glas-grund); background-image:var(--c15-kopf-flaeche);}
     .sw-root:not(.feldmodus) .seitenleiste{background-color:var(--v4-sidebar); background-image:var(--c15-leiste);
       border-color:var(--c15-licht); box-shadow:var(--c15-leiste-kante);
       -webkit-backdrop-filter:var(--c15-filter); backdrop-filter:var(--c15-filter);}
-    :root[data-v4-app] .sw-root:not(.feldmodus) [role="status"][style*="background"]{background-color:transparent !important;
-      background-image:linear-gradient(135deg, color-mix(in srgb, var(--v4-warn) 18%, transparent), color-mix(in srgb, var(--v4-warn-light) 34%, transparent)), var(--c15-glas-stark);
-      border-color:color-mix(in srgb, var(--v4-warn) 55%, var(--c15-licht));}
+    :root[data-v4-app] .sw-root:not(.feldmodus) [role="status"][style*="background"]{background-color:var(--v4-warn-light) !important;
+      background-image:var(--c15-glas-stark); border-color:var(--v4-warn);}
+    @supports (color: color-mix(in srgb, red 50%, blue)){
+      .sw-root:not(.feldmodus) .kopfblock.c15-kopf{background-color:color-mix(in srgb, var(--v4-bg) 82%, transparent); background-image:var(--c15-kopf-flaeche);}
+      :root[data-v4-app] .sw-root:not(.feldmodus) [role="status"][style*="background"]{background-color:transparent !important;
+        background-image:linear-gradient(135deg, color-mix(in srgb, var(--v4-warn) 18%, transparent), color-mix(in srgb, var(--v4-warn-light) 34%, transparent)), var(--c15-glas-stark);
+        border-color:color-mix(in srgb, var(--v4-warn) 55%, var(--c15-licht));}
+    }
   }
 }
 /* Opake Rückfälle: Erhöhter Kontrast (feldmodus), reduzierte Transparenz, mehr Kontrast, Windows-Kontrastfarben, kein backdrop-filter. */
@@ -251,13 +257,19 @@ html:has(.m-tabs){scroll-padding-bottom:calc(96px + env(safe-area-inset-bottom))
 
 @media screen and (forced-colors: none){
   @supports ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))){
+    /* Deckender Rückfall ohne color-mix() (z. B. Safari < 16.2): verhindert transparente Mobil-Tableiste. */
     .sw-root:not(.feldmodus) .m-tabs,
-    .sw-root:not(.feldmodus) .tabbar{background-color:transparent;
-      background-image:linear-gradient(180deg, color-mix(in srgb, var(--v4-flaeche) 78%, transparent), color-mix(in srgb, var(--v4-flaeche) 88%, transparent)), var(--c15-kopf-flaeche);
+    .sw-root:not(.feldmodus) .tabbar{background-color:var(--v4-glas-grund);
+      background-image:var(--c15-kopf-flaeche);
       border-color:var(--c15-licht); box-shadow:var(--c15-kante), var(--c15-tiefe);
       -webkit-backdrop-filter:blur(22px) saturate(145%); backdrop-filter:blur(22px) saturate(145%);
       -webkit-mask-image:linear-gradient(to right, var(--v4-text) 0%, var(--v4-text) 96%, transparent 100%);
       mask-image:linear-gradient(to right, var(--v4-text) 0%, var(--v4-text) 96%, transparent 100%);}
+    @supports (color: color-mix(in srgb, red 50%, blue)){
+      .sw-root:not(.feldmodus) .m-tabs,
+      .sw-root:not(.feldmodus) .tabbar{background-color:transparent;
+        background-image:linear-gradient(180deg, color-mix(in srgb, var(--v4-flaeche) 78%, transparent), color-mix(in srgb, var(--v4-flaeche) 88%, transparent)), var(--c15-kopf-flaeche);}
+    }
     .sw-root:not(.feldmodus) .m-tabs button.on,
     .sw-root:not(.feldmodus) .tabbar button.on{background-color:transparent; background-image:var(--c15-akzent-flaeche);
       color:var(--c15-knopf); border-color:var(--c15-licht); box-shadow:var(--c15-kante), var(--c15-tiefe);}
