@@ -422,7 +422,7 @@ export function Einstellungen({ sitz, akt, gehZu }) {
         </Card>)}
 
       {/* WP-I4: interne Vorgaben — verwalten nur org.edit (Leitung, Kundenrolle), lesen die Planung; die Komponente und der Server entscheiden ebenso. */}
-      {sitz.mandant && <InterneVorgaben sitz={sitz} akt={akt} />}
+      {sitz.mandant && <div id="einstellungen-vorgaben" className="p0-anker"><InterneVorgaben sitz={sitz} akt={akt} /></div>}
       {sitz.mandant && <RuhezeitAbs2Karte sitz={sitz} akt={akt} />}
       {/* WP-I16 Teil 1: Steuerung und Transparenz; ohne Prozessschalter nur „nicht verfügbar“, für Beschäftigte nichts. */}
       </div>
@@ -431,8 +431,8 @@ export function Einstellungen({ sitz, akt, gehZu }) {
       {/* WP-23 Option C (P18, A-4): Freigabemodell mit Entwurf je Betrieb — Nachweis, Einschalten, Migration; nur Leitung (schaltet) und Planung (sieht). */}
       {sitz.mandant && sitz.rolle !== "betreiber" && <EntwurfsmodellSteuerung sitz={sitz} akt={akt} />}
       {sitz.mandant && sitz.rolle !== "betreiber" && SP.angemeldet() && <Governance sitz={sitz} />}
-      {sitz.mandant && sitz.rolle !== "betreiber" && <PlanerSteuerung sitz={sitz} akt={akt} />}
-      {sitz.mandant && sitz.rolle !== "betreiber" && <AutomatikEinstellungen sitz={sitz} akt={akt} />}
+      {sitz.mandant && sitz.rolle !== "betreiber" && <PlanerSteuerung sitz={sitz} akt={akt} gehZu={gehZu} />}
+      {sitz.mandant && sitz.rolle !== "betreiber" && <AutomatikEinstellungen sitz={sitz} akt={akt} gehZu={gehZu} />}
       {sitz.mandant && sitz.rolle !== "betreiber" && <KundenKonditionenKarte sitz={sitz} />}
       {sitz.mandant && serverRolle === "leitung" && SP.angemeldet() && (
         <TarifwechselKarte
