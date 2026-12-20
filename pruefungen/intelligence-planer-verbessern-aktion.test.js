@@ -82,6 +82,7 @@ afterEach(() => {
   S.A._pruefhaken.nachlesen = null;
   S.V._pruefhaken.hoechst = null;
   S.V._pruefhaken.dauerMs = null;
+  S.V._pruefhaken.vorLesen = null;
   globalThis.__verbErsatz = undefined;
   vi.setSystemTime(new Date(T0));
   frei(false);
@@ -899,8 +900,17 @@ describe("9. Rechnungen im Hauptprozess: nie mehrfach zugleich, nie unbegrenzt w
     frei(true);
     const v = await liste(r);
     const n0 = nachLaeufe();
-    globalThis.__verbDauer = 40;
-    const [a, b] = await Promise.all([pruefe(v.vorschlag, [0], r.t.LT), pruefe(v.vorschlag, [1], r.t.LT)]).finally(() => { globalThis.__verbDauer = 0; });
+    let weiter, drin;
+    const halt = new Promise((f) => { weiter = f; });
+    const angekommen = new Promise((f) => { drin = f; });
+    S.V._pruefhaken.vorLesen = async () => { S.V._pruefhaken.vorLesen = null; drin(); await halt; };
+    const aP = pruefe(v.vorschlag, [0], r.t.LT);
+    let b;
+    try {
+      await angekommen;
+      b = await pruefe(v.vorschlag, [1], r.t.LT);
+    } finally { weiter(); }
+    const a = await aP;
     expect([a.status, b.status].sort()).toEqual([200, 429]);
     expect((a.status === 429 ? a : b).code).toBe("pruefung-kurz-warten");
     expect(nachLaeufe()).toBe(n0 + 1);
@@ -960,7 +970,17 @@ describe("9. Rechnungen im Hauptprozess: nie mehrfach zugleich, nie unbegrenzt w
     const v = await liste(r);
     const u = await uebernehmen(v.vorschlag, [0, 1], r.t.LT);
     const zurueck = (bestaetigt) => post("rueckgaengig", { uebernahme: u.uebernahme, ...(bestaetigt ? { bestaetigt: true } : {}) }, r.t.LT);
-    const [a, b] = await Promise.all([zurueck(false), zurueck(false)]);
+    let weiter, drin;
+    const halt = new Promise((f) => { weiter = f; });
+    const angekommen = new Promise((f) => { drin = f; });
+    S.V._pruefhaken.vorLesen = async () => { S.V._pruefhaken.vorLesen = null; drin(); await halt; };
+    const aP = zurueck(false);
+    let b;
+    try {
+      await angekommen;
+      b = await zurueck(false);
+    } finally { weiter(); }
+    const a = await aP;
     expect([a.status, b.status].sort()).toEqual([200, 429]);
     S.V._pruefhaken.dauerMs = 60000;
     expect((await zurueck(false)).status).toBe(200);
@@ -976,7 +996,17 @@ describe("10. Abweisung durch Laufmarke oder Pause: die Meldung nennt die kurze 
     frei(true);
     const v = await liste(r);
     const pruefe = (auswahl) => uebernehmen(v.vorschlag, auswahl, r.t.LT, false);
-    const marke = (await Promise.all([pruefe([0]), pruefe([1])])).find((x) => x.status === 429);
+    let weiter, drin;
+    const halt = new Promise((f) => { weiter = f; });
+    const angekommen = new Promise((f) => { drin = f; });
+    S.V._pruefhaken.vorLesen = async () => { S.V._pruefhaken.vorLesen = null; drin(); await halt; };
+    const aP = pruefe([0]);
+    let b;
+    try {
+      await angekommen;
+      b = await pruefe([1]);
+    } finally { weiter(); }
+    const marke = [await aP, b].find((x) => x.status === 429);
     const u = await uebernehmen(v.vorschlag, [0], r.t.LT);
     const zurueck = () => post("rueckgaengig", { uebernahme: u.uebernahme }, r.t.LT);
     S.V._pruefhaken.dauerMs = 60000;

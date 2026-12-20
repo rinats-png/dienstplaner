@@ -73,9 +73,9 @@ export const VERBESSERN_PAUSE = Object.freeze({ abMs: 250, faktor: 4 });
 /** Räume mit anstehender reiner Prüfung; Ende der Pause je Raum (performance.now). */
 const PRUEFT = new Set(), PAUSE = new Map();
 
-/** Nur für Prüfungen: Grenzen ersetzen, Dauer einer Rechnung vorgeben (wirkt nur unter vitest). */
-export const _pruefhaken = Object.seal({ hoechst: null, dauerMs: null });
-const haken = () => (typeof process !== "undefined" && process.env && process.env.VITEST ? _pruefhaken : { hoechst: null, dauerMs: null });
+/** Nur für Prüfungen: Grenzen ersetzen, Dauer einer Rechnung vorgeben, vor dem Lesen anhalten (wirkt nur unter vitest). */
+export const _pruefhaken = Object.seal({ hoechst: null, dauerMs: null, vorLesen: null });
+const haken = () => (typeof process !== "undefined" && process.env && process.env.VITEST ? _pruefhaken : { hoechst: null, dauerMs: null, vorLesen: null });
 
 const pausiert = (raum) => {
   if ((PAUSE.get(raum) || 0) > performance.now()) return true;
@@ -448,6 +448,7 @@ export async function verbessernUebernahme({ store, sitzung, rumpf, jetzt }) {
   else PRUEFT.add(raum);
   try {
     return await unterRaumsperre(raum, async () => {
+      if (!bestaetigt && haken().vorLesen) await haken().vorLesen();
       const mit = await bestandLesenStreng(store, sitzung.bestand);
       const m = planerBetrieb(mit, sitzung);
       if (!m || String(m.id) !== v.besitz.mandantId) return nein("vorschlag-unbekannt");
@@ -558,6 +559,7 @@ export async function verbessernRueckgaengig({ store, sitzung, rumpf, jetzt }) {
     PRUEFT.add(raum);
   }
   const rechnen = async () => unterRaumsperre(raum, async () => {
+    if (!bestaetigt && haken().vorLesen) await haken().vorLesen();
     const mit = await bestandLesenStreng(store, sitzung.bestand);
     const m = planerBetrieb(mit, sitzung);
     if (!m) return nein("betrieb-unbekannt");
