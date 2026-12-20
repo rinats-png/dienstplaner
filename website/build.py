@@ -4528,6 +4528,34 @@ def _kompaktiere_js(text):
     return "\n".join(z for z in zeilen if z.strip()) + "\n"
 
 
+def _kuerze_js_einrueckung(text):
+    """Entfernt führende Einrückung außerhalb des Preisrechner-Ankerblocks (AST-identisch)."""
+    start_anker = "  var STUFEN = "
+    ende_anker = '  var form = document.getElementById("preisrechner");'
+    a = text.find(start_anker)
+    b = text.find(ende_anker)
+    if a >= 0 and b > a:
+        ende = b + len(ende_anker)
+        teile = (text[:a], text[a:ende], text[ende:].lstrip("\n"))
+    else:
+        teile = (text, "", "")
+
+    def ohne_einzug(abschnitt):
+        return "\n".join(z.lstrip() for z in abschnitt.splitlines())
+
+    return "\n".join(
+        t for t in (ohne_einzug(teile[0]), teile[1].rstrip("\n"), ohne_einzug(teile[2])) if t
+    ) + "\n"
+
+
+def _kompaktiere_style_css(text):
+    """Entfernt unnötige Zeilenumbrüche in style.css; `\\n}` bleibt für `:root`-Prüfanker erhalten."""
+    css = re.sub(r";\n(?!\})", ";", text)
+    css = re.sub(r"\{\n", "{", css)
+    css = re.sub(r"\}\n", "}", css)
+    return re.sub(r",\n", ",", css)
+
+
 def main():
     """Ohne Argument die Website — und nichts weiter.
 
@@ -4548,11 +4576,11 @@ def main():
                         os.path.join(ASSETS, ordner), dirs_exist_ok=True)
 
     schreibe(os.path.join(ASSETS, "style.css"),
-             schrift_css(False) + "\n" + _kompaktiere_css(css_bauen()) + "\n")
+             _kompaktiere_style_css(schrift_css(False) + "\n" + _kompaktiere_css(css_bauen())) + "\n")
     optik_css = _kompaktiere_css(open(os.path.join(QUELLE, "quelle", "optik.css"), encoding="utf-8").read())
     optik_css = re.sub(r"; ", ";", re.sub(r"\n+", "", optik_css))
     schreibe(os.path.join(ASSETS, "optik.css"), optik_css + "\n")
-    schreibe(os.path.join(ASSETS, "site.js"), _kompaktiere_js(js_daten()))
+    schreibe(os.path.join(ASSETS, "site.js"), _kuerze_js_einrueckung(_kompaktiere_js(js_daten())))
     optik_js = _kompaktiere_js(open(os.path.join(QUELLE, "quelle", "optik.js"), encoding="utf-8").read())
     optik_teile = re.split(r'("(?:\\.|[^"\\])*")', optik_js)
     for idx in range(0, len(optik_teile), 2):
@@ -4562,7 +4590,7 @@ def main():
         t = re.sub(r" ([{}=])", r"\1", t)
         optik_teile[idx] = t
     schreibe(os.path.join(ASSETS, "optik.js"), "".join(optik_teile) + "\n")
-    schreibe(os.path.join(ASSETS, "thema.js"), _kompaktiere_js(THEMA_JS))
+    schreibe(os.path.join(ASSETS, "thema.js"), _kuerze_js_einrueckung(_kompaktiere_js(THEMA_JS)))
 
     for slug, s in seiten.items():
         html = re.sub(r"\n{2,}", "\n", re.sub(r"\n[ \t]+", "\n", layout(slug, s["title"], s["desc"], s["body"])))
