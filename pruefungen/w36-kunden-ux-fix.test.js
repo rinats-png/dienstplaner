@@ -104,7 +104,7 @@ describe("W36-KUNDEN-UX-FIX: handbuchDruck und aushangHtml", () => {
 
   it("handbuchDruck nutzt break-after/section+section break-before, esc(fLang(heute())) und font-weight:600", () => {
     const html = handbuchDruck({ name: "Test" }, []);
-    expect(html).toContain(".deckel{break-after:page;padding-top:70mm}");
+    expect(html).toContain(".deckel{break-after:page;padding-top:66mm}");
     expect(html).toContain(".inhalt{break-after:page}");
     expect(html).toContain("section + section{break-before:page}");
     expect(html).not.toContain("page-break-after");

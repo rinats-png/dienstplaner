@@ -61,6 +61,7 @@ vi.mock("../server/lib/arbeitssitzung.mjs", () => ({
 }));
 vi.mock("../server/lib/betreiber-zweifaktor.mjs", () => ({
   rollenSitzungOhneFaktor: () => false,
+  betreiberPflicht: () => false,
 }));
 vi.mock("../server/lib/schutz.mjs", async (importOriginal) => {
   const orig = await importOriginal();
@@ -268,8 +269,14 @@ describe("W69 P3-Rechen-Parität: Großkunden, Mutex & XSS", () => {
       berechnung: res.berechnung,
       verlauf: [],
     });
+    // Genau ein statisches Crystal-1.5-Markenlogo (data:image/svg+xml;base64,…); im Rest keine <img>-Tags
+    const logoMatches = html.match(/<img class="marke-logo" src="data:image\/svg\+xml;base64,[A-Za-z0-9+/=]+" alt="CENTRIC"[^>]*>/g) || [];
+    expect(logoMatches).toHaveLength(1);
+    const htmlOhneLogo = html.replace(logoMatches[0], "");
+
     expect(html).not.toContain("<script>");
-    expect(html).not.toContain("<img ");
+    expect(htmlOhneLogo).not.toMatch(/<img/i);
+    expect(html).not.toMatch(/<[a-z][^>]*\bon[a-z]+\s*=/i);
     expect(html).not.toContain("<svg ");
     expect(html).not.toContain("<b>test</b>");
   });
