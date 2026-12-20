@@ -19,7 +19,8 @@ import { vergebbareRollen, RANG as ROLLEN_RANG } from "../../server/lib/rollenve
 import { orgSchluessel, orgAnzeigeName, orgNameMerken, orgAnlegen } from "../../server/lib/import/org.mjs";
 import { VERSION as BESTAND_VERSION } from "../migration.js";
 import { STUFEN, stufenFuer as tarifstufenFuer } from "../stufen.js";
-import { preisversionImMonat, tarifImMonat, preisRechnen, rabattEingaben, inklusivPaketVon, inklusivPaketeVon } from "../../server/lib/preise.mjs";
+import { preisversion, preisversionImMonat, tarifImMonat, tarifVon, preisRechnen, rabattEingaben, inklusivPaketeVon } from "../../server/lib/preise.mjs";
+import { abrechnungsStichtag, planerEingabenFuerTarif, planerZugaengeZaehlen } from "../../server/lib/planer-zaehlung.mjs";
 import { intelligenceRechnungsEingaben } from "../../server/lib/intelligence-buchung.mjs";
 import { eingefrorenerMonat, eingefrorenerTag, abschlussLuecke, freezeStatus, feiertagFuer, zuschlagTagNachGrundlage, zuschlagHerkunftLeer, zuschlagStand, eingefrorenerBetrieb, eingefrorenFuerPerson, datevAusFreeze, datevHinweise, abschlussLuecken, abschlussLueckeText,
   ohneEintrittPrueffaelle, ohneEintrittFallText, OHNE_EINTRITT_TEXT, mindestWerte, mindestVorhanden, mindestLuecken, mindestUngueltig, mindestFeldStatus } from "../../server/lib/isteinfrieren.mjs";
@@ -1054,12 +1055,21 @@ export function zugaenge(m) {
   return z;
 }
 /**
- * Zahl der Planer-Zugänge im laufenden Personalbestand. Die Leitung zählt
- * nicht mit — sie ist in jeder Stufe kostenfrei enthalten, wie der
- * Betriebsrat.
+ * Gezählte Planer-Zugänge am Stichtag (kanonische Regel über server/lib/planer-zaehlung.mjs):
+ * Ab Preisversion 2026-12-19 ist der 1. aktive planungsberechtigte Betriebsleiter kostenlos und
+ * zählt nicht; jeder weitere Betriebsleiter, jeder reguläre Planer und jeder SUB-Planer mit eigenen
+ * Planungsrechten zählt +1 (dedupliziert je natürlicher Person). Historische Versionen ohne
+ * `kostenloseBetriebsleiter` bleiben ohne Rückwirkung bei regulären Planern.
  */
-export function planerZugaenge(m) {
-  return aktive(m, heute()).filter((p) => p.rolle === "planer").length;
+export function planerZugaenge(m, stichtag = heute()) {
+  const monat = typeof stichtag === "string" && stichtag.length >= 7 ? stichtag.slice(0, 7) : heute().slice(0, 7);
+  try {
+    const versionId = preisversionImMonat(m, monat);
+    const tarifObj = tarifVon(preisversion(versionId), tarifImMonat(m, monat));
+    return planerEingabenFuerTarif(m, tarifObj, stichtag).gezaehltePlaner;
+  } catch {
+    return planerZugaengeZaehlen(m, stichtag, { kostenloseBetriebsleiter: 1 }).gezaehltePlaner;
+  }
 }
 
 /**
@@ -1077,13 +1087,18 @@ export function preis(db, m, ym = null) {
      (nur lesbar, Migrationshinweis in der Betreiberkonsole). */
   const heuteD = heute();
   const monat = ym || heuteD.slice(0, 7);
+  const personenStichtag = abrechnungsStichtag(monat, heuteD);
   const versionId = preisversionImMonat(m, monat);
+  const v = preisversion(versionId);
   const stufen = tarifstufenFuer(versionId);
   /* W85 F2: die Stufe des berechneten Monats aus dem Tarifverlauf (ohne Verlauf der vereinbarte Tarif, wie bisher). */
-  const st = stufen.find((s) => s.id === tarifImMonat(m, monat)) || stufen[0];
+  const tarifId = tarifImMonat(m, monat);
+  const st = stufen.find((s) => s.id === tarifId) || stufen[0];
   const gewaehlt = st;
+  const tarifObj = tarifVon(v, st.id);
 
-  const planerGesamt = planerZugaenge(m);
+  const planerEingabe = planerEingabenFuerTarif(m, tarifObj, personenStichtag);
+  const planerGesamt = planerEingabe.gezaehltePlaner;
 
   const standorte = (m.standorte || []).length ? m.standorte : [{ id: "s1", name: m.name }];
   const standortPersonen = aufstellungJeStandort(m, heuteD).map((z) => z.personen);
@@ -1099,13 +1114,15 @@ export function preis(db, m, ym = null) {
 
   /* EINE Rechnung: Grundtarif, Planer, Standortstaffel, Pakete, Intelligence und die Rabatte (Jahres-, Pilot-, vereinbarter
      Nachlass; nie kombiniert, nur auf rabattfähige Posten) kommen aus preisRechnen der Version des Vertrags im Monat. */
-  const inklusivPaket = inklusivPaketVon(m);
   const inklusivPakete = inklusivPaketeVon(m);
   const rechnung = preisRechnen(versionId, {
-    tarif: st.id, planer: planerGesamt, standortPersonen, pakete: pakete.map((p) => p.id),
+    tarif: st.id,
+    planer: planerEingabe.planer,
+    betriebsleiter: planerEingabe.betriebsleiter,
+    standortPersonen,
+    pakete: pakete.map((p) => p.id),
     berechenbar: (id) => !nichtBerechnet.has(id),
-    inklusivPaket,
-    ...(inklusivPakete ? { inklusivPakete } : {}),
+    ...(inklusivPakete !== null ? { inklusivPakete } : {}),
     individuellerRabattProzent: Math.min(1, Math.max(0, Number(m.rabattGrund) || 0)) * 100,
     ...rabattEingaben(versionId, m, monat),
     ...intelligenceRechnungsEingaben(versionId, m, monat),
@@ -1133,7 +1150,7 @@ export function preis(db, m, ym = null) {
   /* Jenseits dieser Größe rechnet die Formel zwar weiter, aber die
      Oberfläche zeigt statt einer Zahl „Sprich uns an" — siehe STUFEN. */
   const kontaktEmpfohlen = rechnung.individuellesAngebot;
-  return { t: gewaehlt, stufe: st, preisversion: versionId, zusatzPlanerPreis, planerGesamt, zusatzPlaner, summePlaner,
+  return { t: gewaehlt, stufe: st, preisversion: versionId, zusatzPlanerPreis, planerGesamt, planerZaehlung: planerEingabe.zaehlung, zusatzPlaner, summePlaner,
     standorte: standorte.length, standortzuschlaege: zuschlaege, summeStandorte,
     pakete, paketeFrei: paketkosten_.frei, paketeZahlend: paketkosten_.zahlend,
     /* G9: gebucht, aber ohne nutzbare Funktion — nicht berechnet. */

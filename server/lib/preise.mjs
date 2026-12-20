@@ -520,16 +520,23 @@ export function inklusivPaketVon(m) {
 }
 
 /**
- * Die gewählten Inklusivpakete eines Betriebs (`preisgestaltung.inklusivPakete` vor Top-Level `inklusivPakete`),
- * ergänzt um ein einzelnes `inklusivPaket`. Prototyp-Schlüssel und Fehlwerte werden verworfen.
+ * Die gewählten Inklusivpakete eines Betriebs — verbindliche, rückwärtskompatible Vorrangfolge:
+ *   1. `preisgestaltung.inklusivPakete` (Array; leeres `[]` = ausdrücklich automatisch, verdeckt historische Einzelwahl)
+ *   2. `preisgestaltung.inklusivPaket` (historische Einzelwahl)
+ *   3. Top-Level `m.inklusivPakete` (Array; gleiche Regel wie 1.)
+ *   4. Top-Level `m.inklusivPaket` (historische Einzelwahl)
+ *   5. `null` (automatisch: die teuersten berechenbaren, eigenständigen Pakete)
+ * Prototyp-Schlüssel (`__proto__`, `constructor`, `prototype`), Fehlwerte und Duplikate werden verworfen.
+ * Enthält ein Array ausschließlich ungültige Werte, gilt es als ignoriert und die nächste Ebene wird geprüft.
  * @param {any} m Betrieb
  * @returns {string[]|null}
  */
 export function inklusivPaketeVon(m) {
   if (!m || typeof m !== "object" || Array.isArray(m)) return null;
-  const lesen = (obj) => {
+  const leseListe = (obj) => {
     if (!obj || typeof obj !== "object" || Array.isArray(obj)) return null;
     if (!Object.hasOwn(obj, "inklusivPakete") || !Array.isArray(obj.inklusivPakete)) return null;
+    if (obj.inklusivPakete.length === 0) return [];
     const arr = [];
     for (const id of obj.inklusivPakete) {
       if (typeof id === "string" && id !== "" && !PROTOTYP_SCHLUESSEL.has(id) && !arr.includes(id)) arr.push(id);
@@ -537,41 +544,48 @@ export function inklusivPaketeVon(m) {
     return arr.length ? arr : null;
   };
   const pg = Object.hasOwn(m, "preisgestaltung") ? m.preisgestaltung : null;
-  const liste = lesen(pg) ?? lesen(m);
-  if (liste) return liste;
-  const einzeln = inklusivPaketVon(m);
-  return einzeln ? [einzeln] : null;
+  const ausPgListe = leseListe(pg);
+  if (ausPgListe !== null) return ausPgListe;
+  const ausPgEinzeln = inklusivWert(pg);
+  if (ausPgEinzeln) return [ausPgEinzeln];
+  const ausTopListe = leseListe(m);
+  if (ausTopListe !== null) return ausTopListe;
+  const ausTopEinzeln = inklusivWert(m);
+  if (ausTopEinzeln) return [ausTopEinzeln];
+  return null;
 }
 
 /**
  * Die Posten der Branchenpakete eines Betriebs (EINE Rechnung für Rechner, Betreiberkonsole und Abrechnung).
  * In einem anderen gebuchten Paket enthalten → 0; ohne Abrechnungsgrund → nicht berechnet, belegt keinen Inklusivplatz;
  * sonst nach Preis absteigend, die ersten `inklusive` (Vorgabe: die teuersten, auf Wunsch andere gebuchte) frei.
+ * Ist `inklusivPakete` als Array übergeben (auch `[]` für „ausdrücklich automatisch“), hat es Vorrang vor dem
+ * historischen Einzelfeld `inklusivPaket` — eine veraltete Einzelwahl verdrängt keine Mehrfachauswahl.
  * @param {any} v Preisversion @param {string[]} gebucht eindeutige Paketkennungen der Version
  * @param {{ inklusive?: number, inklPakete?: number, berechenbar?: (id: string) => boolean, inklusivPaket?: string|null, inklusivPakete?: string[]|null }} [o]
  */
 export function paketPosten(v, gebucht, { inklusive = 0, inklPakete, berechenbar = () => true, inklusivPaket = null, inklusivPakete = null } = {}) {
   /** @type {any[]} */
   const posten = [];
+  const eindeutig = [...new Set(gebucht || [])].filter((id) => typeof id === "string" && Object.hasOwn(v.pakete, id));
   const anzahlInklusive = Math.max(0, Number(inklPakete ?? inklusive) || 0);
   /* W14 L-1: enthalten nur in einem Paket, das selbst berechnet wird. */
-  const enthaltenIn = (id) => (berechenbar(id) ? gebucht.find((g) => g !== id && berechenbar(g) && (v.paketEnthaelt[g] || []).includes(id)) || null : null);
-  const zaehlend = gebucht.filter((id) => !enthaltenIn(id) && berechenbar(id)).sort((a, b) => v.pakete[b] - v.pakete[a] || a.localeCompare(b));
+  const enthaltenIn = (id) => (berechenbar(id) ? eindeutig.find((g) => g !== id && berechenbar(g) && (v.paketEnthaelt[g] || []).includes(id)) || null : null);
+  const zaehlend = eindeutig.filter((id) => !enthaltenIn(id) && berechenbar(id)).sort((a, b) => v.pakete[b] - v.pakete[a] || a.localeCompare(b));
   /** @type {string[]} */
   const wunschListe = [];
   if (Array.isArray(inklusivPakete)) {
     for (const id of inklusivPakete) {
       if (typeof id === "string" && zaehlend.includes(id) && !wunschListe.includes(id)) wunschListe.push(id);
     }
-  }
-  if (inklusivPaket && zaehlend.includes(inklusivPaket) && !wunschListe.includes(inklusivPaket)) {
-    wunschListe.unshift(inklusivPaket);
+  } else if (typeof inklusivPaket === "string" && zaehlend.includes(inklusivPaket)) {
+    wunschListe.push(inklusivPaket);
   }
   const reihe = wunschListe.length ? [...wunschListe, ...zaehlend.filter((x) => !wunschListe.includes(x))] : zaehlend;
   const frei = new Set(reihe.slice(0, anzahlInklusive));
   for (const id of zaehlend) posten.push({ art: "paket", id, preis: v.pakete[id], status: frei.has(id) ? "inklusive" : "berechnet", betrag: frei.has(id) ? 0 : v.pakete[id] });
-  for (const id of gebucht.filter((x) => enthaltenIn(x))) posten.push({ art: "paket", id, preis: v.pakete[id], status: `in ${enthaltenIn(id) === "klinik" ? "Klinik" : enthaltenIn(id)} enthalten`, betrag: 0 });
-  for (const id of gebucht.filter((x) => !enthaltenIn(x) && !berechenbar(x))) posten.push({ art: "paket", id, preis: v.pakete[id], status: "nicht berechnet", betrag: 0 });
+  for (const id of eindeutig.filter((x) => enthaltenIn(x))) posten.push({ art: "paket", id, preis: v.pakete[id], status: `in ${enthaltenIn(id) === "klinik" ? "Klinik" : enthaltenIn(id)} enthalten`, betrag: 0 });
+  for (const id of eindeutig.filter((x) => !enthaltenIn(x) && !berechenbar(x))) posten.push({ art: "paket", id, preis: v.pakete[id], status: "nicht berechnet", betrag: 0 });
   return posten;
 }
 
@@ -584,9 +598,18 @@ export function paketPosten(v, gebucht, { inklusive = 0, inklPakete, berechenbar
  */
 export function inklusivPaketeAuswaehlen(v, gebucht, { inklPakete = 0, berechenbar = () => true, inklusivPaket = null, inklusivPakete = null } = {}) {
   const eindeutig = [...new Set(gebucht || [])];
-  const posten = paketPosten(v, eindeutig, { inklusive: Math.max(0, Number(inklPakete) || 0), berechenbar, inklusivPaket, inklusivPakete });
+  const maxFrei = Math.max(0, Number(inklPakete) || 0);
+  const posten = paketPosten(v, eindeutig, { inklusive: maxFrei, berechenbar, inklusivPaket, inklusivPakete });
+  const inklusive = posten.filter((p) => p.status === "inklusive").map((p) => p.id);
+  const quelleWunsch = Array.isArray(inklusivPakete)
+    ? [...new Set(inklusivPakete.filter((id) => typeof id === "string" && id !== ""))]
+    : (typeof inklusivPaket === "string" && inklusivPaket !== "" ? [inklusivPaket] : []);
+  const gewuenscht = inklusive.filter((id) => quelleWunsch.includes(id));
+  const automatisch = inklusive.filter((id) => !gewuenscht.includes(id));
   return {
-    inklusive: posten.filter((p) => p.status === "inklusive").map((p) => p.id),
+    inklusive,
+    gewuenscht,
+    automatisch,
     berechnet: posten.filter((p) => p.status === "berechnet").map((p) => p.id),
     enthalten: posten.filter((p) => p.status.startsWith("in ")).map((p) => p.id),
     nichtBerechnet: posten.filter((p) => p.status === "nicht berechnet").map((p) => p.id),
@@ -597,17 +620,17 @@ export function inklusivPaketeAuswaehlen(v, gebucht, { inklPakete = 0, berechenb
 
 /**
  * Die Pakete eines Betriebs im Monat für den Doppelberechnungsschutz (P-4 / L1).
- * Nutzt `paketPosten` als einzige Quelle für berechenbare Pakete (inkl. gültigem `inklusivPaket`) und ergänzt
+ * Nutzt `paketPosten` als einzige Quelle für berechenbare Pakete (inkl. gültigem `inklusivPakete`/`inklusivPaket`) und ergänzt
  * gebuchte, nicht berechenbare enthaltende Pakete `g` genau dann, wenn die Vergabe eines freien Inklusivplatzes
  * an `g` kein berechenbares eigenständiges Paket verdrängt.
  * @param {any} v Preisversion @param {string[]} gebucht eindeutige Paketkennungen der Version
- * @param {{ inklusive?: number, berechenbar?: (id: string) => boolean, inklusivPaket?: string|null }} [o]
+ * @param {{ inklusive?: number, berechenbar?: (id: string) => boolean, inklusivPaket?: string|null, inklusivPakete?: string[]|null }} [o]
  * @returns {string[]}
  */
-export function enthaltendePaketeImMonat(v, gebucht, { inklusive = 0, berechenbar = () => true, inklusivPaket = null } = {}) {
+export function enthaltendePaketeImMonat(v, gebucht, { inklusive = 0, berechenbar = () => true, inklusivPaket = null, inklusivPakete = null } = {}) {
   const eindeutig = [...new Set(gebucht || [])];
   const maxFrei = Math.max(0, inklusive);
-  const posten = paketPosten(v, eindeutig, { inklusive: maxFrei, berechenbar, inklusivPaket });
+  const posten = paketPosten(v, eindeutig, { inklusive: maxFrei, berechenbar, inklusivPaket, inklusivPakete });
   const zaehlend = posten.filter((p) => p.status === "inklusive" || p.status === "berechnet").map((p) => p.id);
   const ergebnis = [...zaehlend];
   if (maxFrei <= 0) return ergebnis;

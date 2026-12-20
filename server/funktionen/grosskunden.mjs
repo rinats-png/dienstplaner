@@ -15,7 +15,11 @@ import {
   datumGueltig,
   preisRechnen,
   preisversion,
+  preisversionImMonat,
+  tarifImMonat,
+  tarifVon,
 } from "../lib/preise.mjs";
+import { personAktivAm, planerEingabenFuerTarif } from "../lib/planer-zaehlung.mjs";
 
 /* ==========================================================================
    GROSSKUNDENVERWALTUNG, PREISLISTE, ANGEBOTSRECHNER, ANGEBOTE & WIEDERVORLAGEN
@@ -52,6 +56,7 @@ import {
 
 export const GROSSKUNDE_MA_SCHWELLE = 500;
 export const GROSSKUNDE_STANDORT_SCHWELLE = 4;
+export const GROSSKUNDE_PLANER_SCHWELLE = 15;
 
 export const GROSSKUNDE_STATUS = Object.freeze([
   "neu",
@@ -176,16 +181,12 @@ export function htmlEscape(wert) {
     .replaceAll("'", "&#39;");
 }
 
-/** Zählt aktive Personen analog zu personengueltig.mjs (ohne Namen zu lesen). */
+/** Zählt aktive Personen kanonisch zum Stichtag (ohne Namen zu lesen). */
 export function aktivePersonenAnzahl(mandant, heute) {
   if (!mandant || !Array.isArray(mandant.personen)) return 0;
   let anzahl = 0;
   for (const p of mandant.personen) {
-    if (!p || typeof p !== "object") continue;
-    if (p.anonym) continue;
-    if (p.status !== undefined && p.status !== null && p.status !== "aktiv") continue;
-    if (p.austritt && String(p.austritt) < heute) continue;
-    anzahl++;
+    if (personAktivAm(p, heute)) anzahl++;
   }
   return anzahl;
 }
@@ -196,29 +197,34 @@ export function standorteAnzahl(mandant) {
   return mandant.standorte.filter((x) => x && typeof x === "object").length;
 }
 
-/** Zählt aktive Planer-Zugänge eines Mandanten. */
+/** Zählt gezählte Planer-Zugänge eines Mandanten kanonisch (inkl. 1. BL frei, 2.+ BL, SUB mit Planungsrecht). */
 function aktivePlanerAnzahl(mandant, heute) {
   if (!mandant || !Array.isArray(mandant.personen)) return 0;
-  let anzahl = 0;
-  for (const p of mandant.personen) {
-    if (!p || typeof p !== "object") continue;
-    if (p.anonym) continue;
-    if (p.status !== undefined && p.status !== null && p.status !== "aktiv") continue;
-    if (p.austritt && String(p.austritt) < heute) continue;
-    if (p.rolle === "planer") anzahl++;
+  const monat = typeof heute === "string" && heute.length >= 7 ? heute.slice(0, 7) : "";
+  let tarifObj = null;
+  try {
+    const versionId = monat ? preisversionImMonat(mandant, monat) : AKTUELLE_PREISVERSION;
+    const v = preisversion(versionId);
+    const tarifId = monat ? tarifImMonat(mandant, monat) : mandant.tarif;
+    tarifObj = tarifVon(v, tarifId) || tarifVon(v, "enterprise");
+  } catch {
+    tarifObj = tarifVon(preisversion(AKTUELLE_PREISVERSION), "enterprise");
   }
-  return anzahl;
+  return planerEingabenFuerTarif(mandant, tarifObj, heute).gezaehltePlaner;
 }
 
 /**
  * Prüft Schwellenwerte für einen Mandanten (streng größer als):
- * > GROSSKUNDE_MA_SCHWELLE (500) aktive MA ODER > GROSSKUNDE_STANDORT_SCHWELLE (4) Standorte.
+ * > GROSSKUNDE_MA_SCHWELLE (500) aktive MA ODER > GROSSKUNDE_STANDORT_SCHWELLE (4) Standorte
+ * ODER > GROSSKUNDE_PLANER_SCHWELLE (15) gezählte Planer.
  */
 export function mandantGrenzpruefung(mandant, heute) {
   const aktiveMa = aktivePersonenAnzahl(mandant, heute);
   const standorte = standorteAnzahl(mandant);
+  const planer = aktivePlanerAnzahl(mandant, heute);
   const maUeberschritten = aktiveMa > GROSSKUNDE_MA_SCHWELLE;
   const standorteUeberschritten = standorte > GROSSKUNDE_STANDORT_SCHWELLE;
+  const planerUeberschritten = planer > GROSSKUNDE_PLANER_SCHWELLE;
   /** @type {string[]} */
   const gruende = [];
   if (maUeberschritten) {
@@ -231,13 +237,19 @@ export function mandantGrenzpruefung(mandant, heute) {
       `Mehr als ${GROSSKUNDE_STANDORT_SCHWELLE} Standorte (${standorte})`
     );
   }
+  if (planerUeberschritten) {
+    gruende.push(
+      `Mehr als ${GROSSKUNDE_PLANER_SCHWELLE} gezählte Planer (${planer})`
+    );
+  }
   return {
     aktiveMa,
     standorte,
-    planer: aktivePlanerAnzahl(mandant, heute),
+    planer,
     maUeberschritten,
     standorteUeberschritten,
-    schwellenUeberschritten: maUeberschritten || standorteUeberschritten,
+    planerUeberschritten,
+    schwellenUeberschritten: maUeberschritten || standorteUeberschritten || planerUeberschritten,
     gruende,
   };
 }
@@ -338,6 +350,10 @@ function konfigurationPruefen(eingabe, preislisteItems = []) {
   const planer = zahlPruefen(eingabe.planer ?? 1, { min: 0, max: MAX_PLANER, ganzzahl: true });
   if (planer === null) {
     return { ok: false, fehler: `Planer-Anzahl muss eine ganze Zahl zwischen 0 und ${MAX_PLANER} sein.` };
+  }
+  const betriebsleiter = zahlPruefen(eingabe.betriebsleiter ?? 0, { min: 0, max: MAX_PLANER, ganzzahl: true });
+  if (betriebsleiter === null) {
+    return { ok: false, fehler: `Betriebsleiter-Anzahl muss eine ganze Zahl zwischen 0 und ${MAX_PLANER} sein.` };
   }
   const standorteRoh = Array.isArray(eingabe.standortPersonen) ? eingabe.standortPersonen : [];
   if (standorteRoh.length > MAX_STANDORTE) {
@@ -454,6 +470,7 @@ function konfigurationPruefen(eingabe, preislisteItems = []) {
       preisversion: versionId,
       tarif,
       planer,
+      betriebsleiter,
       standortPersonen,
       pakete,
       inklusivPaket,
@@ -481,10 +498,12 @@ export function angebotRechnen(konfiguration, preislisteItems = []) {
   const standard = preisRechnen(k.preisversion, {
     tarif: k.tarif,
     planer: k.planer,
+    betriebsleiter: k.betriebsleiter,
     standortPersonen: k.standortPersonen,
     pakete: k.pakete,
-    inklusivPaket: k.inklusivPaket || undefined,
-    ...(Array.isArray(k.inklusivPakete) && k.inklusivPakete.length ? { inklusivPakete: k.inklusivPakete } : {}),
+    ...(Array.isArray(k.inklusivPakete) && k.inklusivPakete.length
+      ? { inklusivPakete: k.inklusivPakete }
+      : (k.inklusivPaket ? { inklusivPaket: k.inklusivPaket } : {})),
     intelligence: k.intelligence,
     creditPakete: k.creditPakete,
     zahlweise: k.zahlweise,

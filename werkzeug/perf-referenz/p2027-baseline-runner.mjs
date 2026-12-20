@@ -84,7 +84,10 @@ function messeGroesse(ma) {
     let count = 0;
     for (const _p of personenStream(ma, { seed: STANDARD_SEED })) count += 1;
     const genMs = runde(performance.now() - tGen0, 3);
-    const preisSt = messeFunktion(20, 1, () => preisRechnen(AKTUELLE_PREISVERSION, { tarif: "enterprise", personen: ma, standorte: ma >= 25_000 ? 100 : 50, planer: Math.ceil(ma / 100), betriebsleiter: Math.ceil(ma / 250) }));
+    const stZahlGross = ma >= 25_000 ? 100 : 50;
+    const spGross = Array.from({ length: stZahlGross }, (_, i) =>
+      Math.floor(ma / stZahlGross) + (i < (ma % stZahlGross) ? 1 : 0));
+    const preisSt = messeFunktion(20, 1, () => preisRechnen(AKTUELLE_PREISVERSION, { tarif: "enterprise", standortPersonen: spGross, aktiveMitarbeiter: ma, planer: Math.ceil(ma / 100), betriebsleiter: Math.ceil(ma / 250) }));
     const mKompakt = erzeugeBetrieb(ma, { seed: STANDARD_SEED, historie: "1m", kompakt: true });
     const ptSample = Math.min(ma, 1000);
     const ptSt = messeFunktion(5, ptSample, () => {
@@ -135,10 +138,12 @@ function messeGroesse(ma) {
       }
     }
   });
+  const standortPersonen = Array.from({ length: m.standorte.length }, (_, i) =>
+    Math.floor(ma / m.standorte.length) + (i < (ma % m.standorte.length) ? 1 : 0));
   const preisSt = messeFunktion(10, 1, () => preisRechnen(AKTUELLE_PREISVERSION, {
     tarif: ma <= 50 ? "basis" : ma <= 500 ? "pro" : "enterprise",
-    personen: ma,
-    standorte: m.standorte.length,
+    standortPersonen,
+    aktiveMitarbeiter: ma,
     planer: Math.max(1, Math.ceil(ma / 100)),
     betriebsleiter: Math.max(1, Math.ceil(ma / 250)),
   }));

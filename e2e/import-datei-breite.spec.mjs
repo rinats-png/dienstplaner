@@ -33,7 +33,7 @@
 
    zeit-ok: Datumswerte relativ zu „heute“ (Uhr des Testprozesses; der Import prüft den Eintritt nicht gegen den Tag), keine festen
    Kalendertage; Laufkennung nur als eindeutiger Raumname. */
-import { test, expect, geheZu, schreibvorgaengeVerfolgen, axePruefen } from "./hilfen.mjs";
+import { test, expect, geheZu, schreibvorgaengeVerfolgen, axePruefen, startbildAbwarten } from "./hilfen.mjs";
 import { BASIS, BETREIBER_IMPORT_VAR } from "./umgebung.mjs";
 import { mappe, zip } from "../pruefungen/import-parser-hilfen.mjs";
 import { csvUtf16OhneBom, xlsm, ods, verschluesselt, xlsb, xlsxFormelzellen, csvZeilen, csvSpalten, csvZelle,
@@ -64,7 +64,7 @@ async function anmeldenBrowser(page, code) {
   await page.locator("input").first().fill(code, { timeout: 30000 });
   await page.getByRole("button", { name: /anmelden/i }).first().click();
   await page.waitForSelector(".m-tabs, .kopfleiste", { timeout: 30000 });
-  await page.locator('[aria-label="CENTRIC wird gestartet"]').waitFor({ state: "detached", timeout: 10000 }).catch(() => {});
+  await startbildAbwarten(page);
   await page.waitForLoadState("networkidle", { timeout: 15000 }).catch(() => {});
   for (const zu of ['[aria-label="Tour schließen"]', 'button:has-text("Später")', 'button:has-text("Tour überspringen")']) {
     const t = page.locator(zu).first();

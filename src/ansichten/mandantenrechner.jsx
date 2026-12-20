@@ -67,7 +67,7 @@ export function Mandantenrechner({ db }) {
           <Ringregler
             beschriftung="Planer-Zugänge" einheit="Zugänge" groesse={190}
             min={0} max={20} schritt={1} wert={planer} onChange={setPlaner}
-            hinweis="Wer zentral mitplant, nicht wer geplant wird. Sub-Planer, Mitarbeiter und Betriebsrat zählen hier nicht mit — sie sind unbegrenzt kostenfrei." />
+            hinweis="Jeder aktive Planer und jeder Sub-Planer mit eigenen Planungsrechten zählt als Planer-Zugang; der erste Betriebsleiter ist kostenlos (weitere zählen mit). Beschäftigte ohne Planungsrecht und Betriebsrat zählen nicht mit." />
           <Ringregler
             beschriftung="Standorte" einheit="Standorte" groesse={190}
             min={1} max={30} schritt={1} wert={standorte.length} onChange={setzeAnzahl}
@@ -141,7 +141,7 @@ export function Mandantenrechner({ db }) {
                   <span style={NUM}>{eur(a.zuschlaege.summe)}</span></div>
               </div>
               <div style={{ fontSize: 12, color: C.dimmer, marginTop: 12, lineHeight: 1.5 }}>
-                {leistungenAnzeige(a.stufe.leistungen).slice(0, 3).join(" · ")}
+                {leistungenAnzeige(a.stufe.leistungen, undefined, undefined, a.stufe.paketeFrei).slice(0, 3).join(" · ")}
               </div>
             </Card>);
         })}

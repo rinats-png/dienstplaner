@@ -374,7 +374,7 @@ function Preise({ onZurueck, onStarten }) {
                 {" "}inklusive
               </div>
               <ul style={{ margin: 0, padding: 0, listStyle: "none", display: "grid", gap: 9 }}>
-                {leistungenAnzeige(a.stufe.leistungen).map((w, i) => (
+                {leistungenAnzeige(a.stufe.leistungen, undefined, undefined, a.stufe.paketeFrei).map((w, i) => (
                   <li key={i} style={{ display: "flex", gap: 9, fontSize: 13.5,
                     lineHeight: 1.5 }}>
                     <span style={{ color: C.accent, flexShrink: 0, display: "flex", marginTop: 2 }}><Icon n="haken" size={16} /></span>

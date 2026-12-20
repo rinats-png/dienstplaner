@@ -22,9 +22,11 @@
      zusammen mit der Begründung, warum ein Standort unter fünfzehn
      Personen nichts kostet.
 
-   Was nicht kostet: Beschäftigte, Sub-Planer, Betriebsrat und
-   Organisationsleitung — in jeder Stufe unbegrenzt. Wer geplant wird,
-   zahlt nicht.
+   Was nicht kostet: Beschäftigte ohne Planungsrecht, Betriebsrat und
+   der erste aktive Betriebsleiter (in jeder Stufe kostenlos und nicht
+   gegen die 15/16-Grenze gezählt). Jeder weitere Betriebsleiter und
+   jeder Sub-Planer mit eigenen Planungsrechten zählt als Planer-Zugang.
+   Wer geplant wird, zahlt nicht.
 
    Die Zahlen selbst stehen seit dem 03.12.2026 nur noch in der versionierten
    Preisquelle server/lib/preise.mjs (Betreiberentscheidung P-1 … P-7). Hier
@@ -40,7 +42,7 @@ import { PAKET_MERKMALE, PAKET_FREIGABEN, PAKET_ZUSTAENDE, merkmalNutzbar, merkm
 
 import { PAKETE_ROH, PAKETE, paketVon, mitModulstand, inVorbereitungModule } from "../server/lib/paketliste.mjs";
 import { preisversion, AKTUELLE_PREISVERSION, PREISVERSION_1211, PREISVERSION_1219, TODO_BETREIBERAUFTRAG_2026_12_19,
-  PRO_NEUPREIS_AUS_AUFTRAG, websitePreise, FREIGABE_STAND, preisRechnen, paketPosten, inklusivPaketeAuswaehlen,
+  PRO_NEUPREIS_AUS_AUFTRAG, websitePreise, FREIGABE_STAND, preisRechnen, paketPosten, inklusivPaketeAuswaehlen, inklusivPaketeVon,
   tarifVon, passenderTarif, tarifWechselVorschau, automatischeHochstufungZumFolgemonat, rueckgangUnterGrenze,
   jahresVorauszahlungBerechnen } from "../server/lib/preise.mjs";
 import { paketZeilen, tarifLeistungen, leistungsZeile } from "../server/lib/leistungen.mjs";
@@ -55,7 +57,7 @@ export { paketNutzbar, merkmalNutzbar, merkmaleInVorbereitung, paketZustand, pak
   paketAnzeige, pilotAktiv, PAKET_ZUSTAENDE, merkmalName, paketZustandText };
 
 /* Tarifwechsel-Motor und aktuelle Preisversion 2026-12-19 — einzige Quelle: server/lib/preise.mjs. */
-export { PREISVERSION_1211, PREISVERSION_1219, TODO_BETREIBERAUFTRAG_2026_12_19, PRO_NEUPREIS_AUS_AUFTRAG, inklusivPaketeAuswaehlen,
+export { PREISVERSION_1211, PREISVERSION_1219, TODO_BETREIBERAUFTRAG_2026_12_19, PRO_NEUPREIS_AUS_AUFTRAG, inklusivPaketeAuswaehlen, inklusivPaketeVon,
   passenderTarif, tarifWechselVorschau, automatischeHochstufungZumFolgemonat, rueckgangUnterGrenze, jahresVorauszahlungBerechnen };
 
 /* Werbung folgt dem Zustand (G9, Review F2): „inklusive" nur, solange mindestens ein
@@ -68,8 +70,10 @@ const einPaketBuchbar = (liste, freigaben) => Object.keys(PAKET_MERKMALE)
   .some((id) => id !== "kern" && paketBuchbar(id, liste, freigaben));
 const istPaketzeile = (z) => typeof z === "string" && (ALTE_PAKETZEILEN.includes(z) || / Branchenpakete? nach Wahl inklusive/.test(z));
 
+const AKTUELLE_INKLUSIV_PAKETE = (tarifVon(preisversion(AKTUELLE_PREISVERSION), "enterprise") || {}).paketeInklusive || 0;
+
 /** Leistungszeile zu den in Enterprise enthaltenen Branchenpaketen, passend zum Paketstand (n: Zahl der Inklusivpakete). */
-export const branchenpaketeZeile = (liste = BRANCHENMODULE, freigaben = PAKET_FREIGABEN, n = 1) =>
+export const branchenpaketeZeile = (liste = BRANCHENMODULE, freigaben = PAKET_FREIGABEN, n = AKTUELLE_INKLUSIV_PAKETE) =>
   einPaketBuchbar(liste, freigaben) ? paketZeilen(n).enthalten : paketZeilen(n).bald;
 
 /** Hinweis unter der Paketauswahl des Rechners, passend zum Paketstand. */
@@ -86,7 +90,7 @@ export const branchenpaketeHinweis = (liste = BRANCHENMODULE, freigaben = PAKET_
 
 /** Leistungsliste für die Anzeige: auch ein gespeicherter älterer Tariftext folgt dem Paketstand, und eine nicht
  *  werbefähige Leistung trägt „– in Vorbereitung“ (server/lib/leistungen.mjs). */
-export const leistungenAnzeige = (leistungen, liste = BRANCHENMODULE, freigaben = PAKET_FREIGABEN, n = 1) =>
+export const leistungenAnzeige = (leistungen, liste = BRANCHENMODULE, freigaben = PAKET_FREIGABEN, n = AKTUELLE_INKLUSIV_PAKETE) =>
   (leistungen || []).map((z) => (istPaketzeile(z) ? branchenpaketeZeile(liste, freigaben, n) : leistungsZeile(z)));
 
 /** Die Stufen einer Preisversion (Zahlen nur aus server/lib/preise.mjs). */
@@ -224,7 +228,8 @@ export function paketkosten(ids, paketeFrei = 0, liste = BRANCHENMODULE, freigab
   /* Die Rechnung der Pakete steht nur in server/lib/preise.mjs (paketPosten); hier wird sie in die Gruppen der Anzeige sortiert.
      P-4: ein Paket, das ein anderes BERECHNETES Paket enthält (Klinik → Pflege), kostet nichts und belegt keinen
      Inklusivplatz (W14 L-1: das enthaltende Paket muss selbst zählen). */
-  const posten = paketPosten(v, alle.map((p) => p.id), { inklusive: Math.max(0, paketeFrei), berechenbar: zaehlt, inklusivPaket });
+  const inklOpt = Array.isArray(inklusivPaket) ? { inklusivPakete: inklusivPaket } : { inklusivPaket };
+  const posten = paketPosten(v, alle.map((p) => p.id), { inklusive: Math.max(0, paketeFrei), berechenbar: zaehlt, ...inklOpt });
   const wahl = (f) => posten.filter(f).map((x) => alle.find((p) => p.id === x.id));
   const frei = wahl((x) => x.status === "inklusive");
   const zahlend = wahl((x) => x.status === "berechnet");
@@ -249,14 +254,16 @@ export function paketkosten(ids, paketeFrei = 0, liste = BRANCHENMODULE, freigab
  * @param pilot            kostenloser Pilotbetrieb: keine Paketpreise
  */
 export function preisFuer(stufe, planerGesamt, standortPersonen, paketIds = [], liste = BRANCHENMODULE,
-  freigaben = PAKET_FREIGABEN, pilot = false, inklusivPakete = null) {
+  freigaben = PAKET_FREIGABEN, pilot = false, inklusivPakete = null, betriebsleiter = 0) {
   const versionId = stufe.preisversion || AKTUELLE_PREISVERSION;
   const tarif = tarifVon(preisversion(versionId), stufe.id);
-  const pakete = paketkosten(paketIds, tarif ? tarif.paketeInklusive : (stufe.paketeFrei || 0), liste, freigaben, pilot, undefined, versionId,
-    Array.isArray(inklusivPakete) && inklusivPakete.length ? inklusivPakete[0] : (typeof inklusivPakete === "string" ? inklusivPakete : null));
-  const rechnung = preisRechnen(versionId, { tarif: stufe.id, planer: planerGesamt, standortPersonen,
+  const inklListe = Array.isArray(inklusivPakete)
+    ? inklusivPakete
+    : (typeof inklusivPakete === "string" && inklusivPakete !== "" ? [inklusivPakete] : null);
+  const pakete = paketkosten(paketIds, tarif ? tarif.paketeInklusive : (stufe.paketeFrei || 0), liste, freigaben, pilot, undefined, versionId, inklListe);
+  const rechnung = preisRechnen(versionId, { tarif: stufe.id, planer: planerGesamt, betriebsleiter, standortPersonen,
     pakete: pakete.gewaehlt.map((p) => p.id),
-    ...(Array.isArray(inklusivPakete) ? { inklusivPakete } : {}),
+    ...(inklListe !== null ? { inklusivPakete: inklListe } : {}),
     berechenbar: (id) => !pilot && paketBuchbar(id, liste, freigaben) });
   const planerPosten = rechnung.posten.find((x) => x.art === "planer");
   const zuschlagPosten = rechnung.posten.filter((x) => x.art === "standort").map((x) => ({ personen: x.personen, zuschlag: x.betrag }));

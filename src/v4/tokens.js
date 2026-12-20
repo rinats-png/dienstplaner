@@ -61,7 +61,7 @@ export const V4_FARBEN = {
     akzentAufDunkel: "#ffcdab",                /* Akzent auf der dunklen Seitenleiste (sidebar), >= 3:1 dort */
     line: "#d7cdc0", lineSoft: "#e3dbd0", lineStark: "#a38976",
     steuer: "#886f5c",                       /* Rand von Bedienelementen, >= 3:1 auch über Aurora-Stützpunkten */
-    accent: "#90432d", accentHi: "#823b2a", accentDeep: "#5c2a1d",
+    accent: "#8f412b", accentHi: "#823b2a", accentDeep: "#5c2a1d",
     accentLight: "#f7dece", aufAkzent: "#fffcf8",
     marke: "#a74d31",
     /* Signal (Rot = kritisch/Unterbesetzung, Gelb = Prüfbedarf, Grün = erfüllt, Info neutral): eigene Töne, im Farbton vom
