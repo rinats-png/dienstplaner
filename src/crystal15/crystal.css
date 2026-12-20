@@ -412,6 +412,25 @@ html[data-v4-aktiv] body {
   :root[data-v4-app] .btn-ok,
   :root .v4-knopf-primaer { background-image: none; color: var(--v4-auf-akzent); box-shadow: none; }
   .c15-hintergrund, html[data-v4-aktiv] body { background: none; }
+  .tourleiste { display: none !important; }
+  :root, html, body, .c15-hintergrund, html[data-v4-aktiv] body,
+  html[data-v4-app] .sw-root,
+  html[data-v4-app] .sw-root.c15-hintergrund {
+    color-scheme: light !important;
+    background: Canvas !important;
+    background-image: none !important;
+    color: CanvasText !important;
+  }
+  :root[data-thema="dunkel"] body,
+  :root[data-thema="dunkel"] .sw-root :is(h1, h2, h3, h4, p, li, div, span, td, th, dt, dd, strong, b, em, small, label, a, summary) {
+    color: CanvasText !important;
+  }
+  :root[data-thema="dunkel"] .sw-root :is(.karte, .karte-still, .seitenkarte, .hinweisband, .erklaerkasten, .kapitelliste button, .uv-hb-stand) {
+    background: Canvas !important;
+    background-image: none !important;
+    border-color: CanvasText !important;
+    box-shadow: none !important;
+  }
 }
 
 .c15-stack-18 { display: grid; gap: 18px; }

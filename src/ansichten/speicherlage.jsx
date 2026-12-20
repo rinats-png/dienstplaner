@@ -653,7 +653,7 @@ export function Offlineleiste({ lage, m, ym }) {
   return (
     <div role="status" style={{ padding: "12px 18px", borderRadius: "var(--v4-r-mittel)", marginBottom: 20,
       background: C.warnLight, border: `1px solid ${C.warn}33`,
-      display: "flex", gap: 14, alignItems: "baseline", flexWrap: "wrap" }}>
+      display: "flex", gap: 14, alignItems: "baseline", flexWrap: "wrap" }} className="noprint">
       <span style={{ fontSize: 14, fontWeight: 640 }}>Keine Verbindung</span>
       {/* min(): auch in der Telefonschale bei 320 px kein waagrechtes Scrollen (B-P2). */}
       <span style={{ fontSize: 13.5, color: C.dim, lineHeight: 1.55, flex: 1, minWidth: "min(260px, 100%)" }}>

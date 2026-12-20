@@ -113,7 +113,7 @@ export function TourLeiste({ sitz, akt, gehZu }) {
      weitergeht — alles Übrige ist einen Klick entfernt. */
   if (eingeklappt) {
     return (
-      <div role="dialog" aria-label="Geführte Tour, eingeklappt" className="tourleiste" style={rahmen}>
+      <div role="dialog" aria-label="Geführte Tour, eingeklappt" className="tourleiste noprint" style={rahmen}>
         <div style={{ height: 3, background: C.bg }}>
           <div style={{ width: `${((st.idx + 1) / st.gesamt) * 100}%`, height: "100%",
             background: C.accent, transition: "width .25s" }} /></div>
@@ -140,7 +140,7 @@ export function TourLeiste({ sitz, akt, gehZu }) {
   }
 
   return (
-    <div role="dialog" aria-label="Geführte Tour" className="tourleiste" style={rahmen}>
+    <div role="dialog" aria-label="Geführte Tour" className="tourleiste noprint" style={rahmen}>
 
       {/* Fortschritt als dünner Balken ganz oben */}
       <div style={{ height: 3, background: C.bg }}>

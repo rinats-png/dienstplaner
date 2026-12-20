@@ -1,6 +1,7 @@
 /* WP-39: aus src/App.jsx herausgeloest (Text unveraendert). */
 
 import { useState, useEffect } from "react";
+import { createPortal } from "react-dom";
 import { darfZurueckspielen, ergebnisMeldung, eintragText, fehlerNachSenden } from "../sicherungen-ui.js";
 import { Card, CardHead, Laden, Btn } from "../ui/bausteine.jsx";
 import { C } from "../farben.js";
@@ -36,7 +37,32 @@ export function SicherungenVerwalten({ rolle, laden, zurueckspielen, vorgabe = n
     setErgebnis(ergebnisMeldung(a));
   };
 
-  return (
+  const sheet = (
+    <Sheet open={!!auswahl} onClose={() => { if (!laeuft) { setAuswahl(null); setErgebnis(null); } }}
+      titel={ergebnis ? ergebnis.titel : "Sicherung zurückspielen?"} width={560}>
+      {auswahl && !ergebnis && (
+        <div style={{ display: "grid", gap: 10 }}>
+          <div style={{ fontWeight: 600 }}>Stand vom {eintragText(auswahl).titel}</div>
+          <BestaetigungsText />
+          <div style={{ display: "flex", gap: 8, justifyContent: "flex-end" }}>
+            <Btn onClick={() => setAuswahl(null)} disabled={laeuft}>Abbrechen</Btn>
+            <Btn kind="danger" onClick={bestaetigt} disabled={laeuft}>
+              {laeuft ? "Wird zurückgespielt …" : "Ja, zurückspielen"}</Btn>
+          </div>
+        </div>)}
+      {ergebnis && (
+        <div role={ergebnis.ok ? "status" : "alert"} style={{ display: "grid", gap: 10, fontSize: 13.5 }}>
+          <div>{ergebnis.text}</div>
+          {ergebnis.fristen && <div style={{ color: C.dim }}>{ergebnis.fristen}</div>}
+          <div style={{ display: "flex", gap: 8, justifyContent: "flex-end" }}>
+            {ergebnis.neuLaden
+              ? <Btn kind="primary" onClick={() => window.location.reload()}>Neu laden</Btn>
+              : <Btn onClick={() => { setAuswahl(null); setErgebnis(null); }}>Schließen</Btn>}
+          </div>
+        </div>)}
+    </Sheet>);
+
+  return (<>
     <Card>
       <CardHead>Sicherungen</CardHead>
       <div style={{ padding: "var(--pad-y) var(--pad-x)", display: "grid", gap: 10 }}>
@@ -63,30 +89,9 @@ export function SicherungenVerwalten({ rolle, laden, zurueckspielen, vorgabe = n
             </div>);
         })}
       </div>
-      <Sheet open={!!auswahl} onClose={() => { if (!laeuft) { setAuswahl(null); setErgebnis(null); } }}
-        titel={ergebnis ? ergebnis.titel : "Sicherung zurückspielen?"} width={560}>
-        {auswahl && !ergebnis && (
-          <div style={{ display: "grid", gap: 10 }}>
-            <div style={{ fontWeight: 600 }}>Stand vom {eintragText(auswahl).titel}</div>
-            <BestaetigungsText />
-            <div style={{ display: "flex", gap: 8, justifyContent: "flex-end" }}>
-              <Btn onClick={() => setAuswahl(null)} disabled={laeuft}>Abbrechen</Btn>
-              <Btn kind="danger" onClick={bestaetigt} disabled={laeuft}>
-                {laeuft ? "Wird zurückgespielt …" : "Ja, zurückspielen"}</Btn>
-            </div>
-          </div>)}
-        {ergebnis && (
-          <div role={ergebnis.ok ? "status" : "alert"} style={{ display: "grid", gap: 10, fontSize: 13.5 }}>
-            <div>{ergebnis.text}</div>
-            {ergebnis.fristen && <div style={{ color: C.dim }}>{ergebnis.fristen}</div>}
-            <div style={{ display: "flex", gap: 8, justifyContent: "flex-end" }}>
-              {ergebnis.neuLaden
-                ? <Btn kind="primary" onClick={() => window.location.reload()}>Neu laden</Btn>
-                : <Btn onClick={() => { setAuswahl(null); setErgebnis(null); }}>Schließen</Btn>}
-            </div>
-          </div>)}
-      </Sheet>
-    </Card>);
+    </Card>
+    {typeof document !== "undefined" ? createPortal(sheet, document.body) : sheet}
+  </>);
 }
 
 /* ==========================================================================

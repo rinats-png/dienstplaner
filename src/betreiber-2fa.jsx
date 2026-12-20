@@ -227,7 +227,7 @@ export default function BetreiberZweifaktor({ ui }) {
 const FarbenKontext = createContext(/** @type {any} */ ({}));
 function ZCard({ children }) {
   const F = useContext(FarbenKontext);
-  return <div style={{ marginTop: 18, border: `1px solid var(--c15-kante, ${F.lineSoft})`, borderRadius: "var(--v4-r-mittel)", background: `var(--c15-glasfuellung, ${F.bg})`, color: `var(--v4-text, ${F.text})`, minWidth: 0, boxSizing: "border-box" }}>{children}</div>;
+  return <div style={{ marginTop: 18, border: `1px solid var(--v4-line-soft, ${F.lineSoft})`, borderRadius: "var(--v4-r-mittel)", background: `var(--v4-flaeche-still, ${F.flaecheStill || F.bg})`, color: `var(--v4-text, ${F.text})`, minWidth: 0, boxSizing: "border-box" }}>{children}</div>;
 }
 function ZCardHead({ children }) {
   return <div style={{ padding: "16px var(--pad-x, 20px) 0", fontSize: 15, fontWeight: 600 }}>{children}</div>;
@@ -248,8 +248,8 @@ function ZBtn({ kind, children, type = "button", ...p }) {
   const F = useContext(FarbenKontext);
   const primaer = kind === "primary";
   return <button type={type} {...p} style={{ padding: "9px 16px", minHeight: 44, fontSize: 14, fontWeight: 600, borderRadius: "var(--v4-r-pille)", fontFamily: "inherit",
-    cursor: p.disabled ? "default" : "pointer", border: primaer ? "none" : `1px solid var(--c15-kante, ${F.line})`,
-    background: primaer ? `var(--v4-accent, ${F.accent})` : "var(--c15-knopf, transparent)", color: primaer ? `var(--v4-auf-akzent, ${F.aufAkzent})` : `var(--v4-text, ${F.text})`, opacity: p.disabled ? 0.55 : 1 }}>{children}</button>;
+    cursor: p.disabled ? "default" : "pointer", border: primaer ? "none" : `1px solid var(--v4-steuer, ${F.line})`,
+    background: primaer ? `var(--v4-accent, ${F.accent})` : `var(--v4-flaeche-still, transparent)`, color: primaer ? `var(--v4-auf-akzent, ${F.aufAkzent})` : `var(--v4-text, ${F.text})`, opacity: p.disabled ? 0.55 : 1 }}>{children}</button>;
 }
 const ZUI = { Card: ZCard, CardHead: ZCardHead, Field: ZField, Inp: ZInp, Btn: ZBtn };
 
