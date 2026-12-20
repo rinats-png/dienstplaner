@@ -46,7 +46,8 @@ Bisherige Einzelplatzhalter (`[BEISPIEL-FIRMA]`, `-STRASSE`, `-PLZ-ORT`, `-VERTR
 | O-09 | teilweise: restic täglich mit monatlicher Probe; IONOS/Acronis-Sicherung regelmäßig erfolgreich; offen: Backup-Speicherregion (nicht bestätigt), aktuelle externe Wiederherstellungsprobe (BETRIEB-1) |
 | O-12 | erledigt für Mail (kein Drittanbieter, Resend nicht eingesetzt); Push-Drittlandbewertung offen; KI nicht live |
 | O-16 | teilweise: keine Analyse-, Zahlungs-, CRM- oder Newsletterdienste; Steuerberatung und Alarmdienst offen |
-| neu | Echte Beschäftigtendaten: keine, nur synthetische Daten. Entwicklungswerkzeug Claude Code getrennt von produktiven Auftragsverarbeitern; lesende Entwicklungszugriffe auf die Produktion vor Echtdaten regeln |
+| neu | Echte Beschäftigtendaten: keine, nur synthetische Daten. Entwicklungswerkzeuge Claude Code und Google Antigravity getrennt von produktiven Auftragsverarbeitern; lesende Entwicklungszugriffe auf die Produktion vor Echtdaten regeln |
+| Prüfvermerk 2026-12-20 | **Kunden-2FA-Abgleich für anwaltliche Freigabe (`B-02`):** `datenschutz.md` beschreibt das im Quelltext vorhandene optionale TOTP für `leitung`, `planer`, `subplaner` und `kunde` (`server/lib/zweifaktor.mjs`, `server/lib/betreiber-zweifaktor.mjs`; Pflichtschalter `CENTRIC_ROLLEN_ZWEIFAKTOR_PFLICHT=1` aus). `auftragsverarbeitung.md` (Anlage 1) führt wegen des bestehenden Assertions-Pins in `pruefungen/rechtstexte.test.js:46` bewusst weiterhin den Satz mit „keinen zweiten Faktor“; beide Fassungen vor der finalen Rechtsfreigabe gemeinsam mit dem Test angleichen |
 
 O-05, O-08, O-10, O-11, O-13 bis O-15, O-17, O-18 unverändert offen.
 

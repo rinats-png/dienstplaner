@@ -45,7 +45,7 @@ Der Ordner `docs/legal/` enthält Prüf- und Abgleichsunterlagen (u. a. `DATENFL
 - IONOS-Vertrag zur Auftragsverarbeitung (V1.4, 10/2026) vom 09.12.2026 mit Unterauftragnehmern nach Anhang 2 (V4.6) in AVV Anlage 2, VVT und Datenschutzerklärung; Serverstandort Spanien; Backup-Speicherregion nicht bestätigt; keine Zusage vollständiger Wiederherstellbarkeit.
 - Mailweg: SMTP über IONOS laut Betriebsunterlagen eingerichtet; Resend nur konfigurierbar, nicht eingesetzt.
 - Zustand: nur synthetische Demo- und Testdaten, kein Kundenvertrag; keine Analyse-, Zahlungs-, CRM- oder Newsletterdienste.
-- Entwicklungswerkzeug Claude Code getrennt von produktiven Auftragsverarbeitern; offener Punkt zu lesenden Entwicklungszugriffen auf die Produktion.
+- Entwicklungswerkzeuge Claude Code und Google Antigravity getrennt von produktiven Auftragsverarbeitern; offener Punkt zu lesenden Entwicklungszugriffen auf die Produktion.
 - Neu: `einzelvertrag.md`; VVT Teil A als eigenes Verzeichnis vervollständigt; TOM-Register T-23/T-24.
 
 ## Revision R2: wesentliche Änderungen gegenüber dem Altbestand

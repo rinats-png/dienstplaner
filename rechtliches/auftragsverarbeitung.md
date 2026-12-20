@@ -211,7 +211,7 @@ Optionale Dienste — nur genehmigt, wenn belegt aktiv:
 | Externes Speicherziel des restic-Repositorys der Ablagesicherung | verschlüsselte Sicherungen | nicht eingerichtet (das Repository liegt auf dem Produktionsserver, geprüft 10.12.2026); vor einer Einrichtung Anlage 2 ergänzen — bis dahin nicht genehmigt |
 | Überwachung und Alarm (Webhook, Totmannschalter) | Betriebsmeldungen ohne Beschäftigtendaten | im Quelltext Vorgabe aus [ZU_KLAEREN: B-09 Ist ein Dienst eingerichtet (Anbieter, Datenumfang)?] |
 
-Kein Unterauftragsverarbeiter: Das Entwicklungswerkzeug Claude Code (Anthropic) wird zur Entwicklung der Software eingesetzt, nicht zur Verarbeitung von Kundendaten; nach Betreiberangabe werden damit nur synthetische Daten bearbeitet. [ZU_KLAEREN: B-10 Wer hat Zugriff auf den Produktionsserver? Wartungs- und Entwicklungszugriffe werden vor der Verarbeitung echter Beschäftigtendaten geregelt.]
+Kein Unterauftragsverarbeiter: Die Entwicklungswerkzeuge Claude Code (Anthropic) und Google Antigravity (Google) werden zur Entwicklung der Software eingesetzt, nicht zur Verarbeitung von Kundendaten; nach Betreiberangabe werden damit nur synthetische Daten bearbeitet. [ZU_KLAEREN: B-10 Wer hat Zugriff auf den Produktionsserver? Wartungs- und Entwicklungszugriffe werden vor der Verarbeitung echter Beschäftigtendaten geregelt.]
 
 ---
 

@@ -834,7 +834,7 @@ FOOTER = [
                  ("preise.html", "Preise"), ("preise.html#rechner", "Preisrechner"),
                  ("sicherheit.html", "Sicherheit")]),
     ("Unternehmen", [("ueber-uns.html", "Über uns"), ("wissen.html", "Wissen"),
-                     ("kontakt.html", "Kontakt"), ("kontakt.html#demo", "Vorführung buchen"),
+                     ("kontakt.html", "Kontakt"), ("kontakt.html#demo", "Vorführung anfragen"),
                      ("ueber-uns.html#arbeiten", "Arbeiten bei uns")]),
     ("Hilfe", [("faq.html", "Häufige Fragen"), ("funktionen.html#einrichtung", "Einrichtung"),
                ("kontakt.html#support", "Support"), ("sicherheit.html#av", "AV-Vertrag"),
@@ -1167,9 +1167,8 @@ seiten = {}
 # ── Startseite ──────────────────────────────────────────────────────────────
 seiten["index.html"] = dict(
     title="CENTRIC — Dienstplanung für rotierende Schichtbetriebe",
-    desc="CENTRIC speichert nicht den Plan, sondern die Regel: Zyklus und Startpunkt "
-         "jeder Gruppe. Jeder Tag wird gerechnet — vorwärts wie rückwärts, ohne Jahresgrenze. "
-         "Für Sicherheitsdienste, Pflege, Klinik und Industrie.",
+    desc="CENTRIC speichert Zyklus und Startpunkt jeder Gruppe statt fester Jahrespläne und "
+         "rechnet jeden Tag. Für Sicherheitsdienste, Pflege, Klinik und Industrie.",
     body=f"""
 <section class="hero">
   <div class="wrap">
@@ -1478,7 +1477,9 @@ branchen_body = [sect(kopfzeile(
     "Branchen", "Ein Rechenkern, vier Fachpakete",
     "Der Kern ist für alle Betriebe derselbe: Schichtplanung, Anträge, Zeiten, "
     "Stundenkonten, Qualifikationen, Auswertungen. Was darüber hinaus fachlich nötig ist, "
-    "kommt als Paket. " + paket_branchen_einleitung(), tag="h1")
+    "kommt als Paket. " + paket_branchen_einleitung()
+    + (" Modulstatus: vorläufig — fachliche Abnahme offen."
+       if any(m.get("status") == "vorlaeufig" for p in PAKETE for m in paket_module(p)) else ""), tag="h1")
     + hinweis_satz(*[paket_info(p["id"]) for p in PAKETE], vorne=paket_branchen_preise_vorne()), "sect-titel")]
 
 
@@ -1496,7 +1497,9 @@ def paket_abschnitt(i, p):
     mods = paket_module(p)
     umfang = ("".join(
         f'<div><dt>{m.get("name", "")}</dt><dd>{m.get("beschreibung", "")}'
-        + (f' {MODUL_ZUSATZ[m["id"]]}' if m.get("id") in MODUL_ZUSATZ else "") + '</dd></div>'
+        + (f' {MODUL_ZUSATZ[m["id"]]}' if m.get("id") in MODUL_ZUSATZ else "")
+        + (' (vorläufig)' if m.get("status") == "vorlaeufig" else "")
+        + '</dd></div>'
         for m in mods))
     v = paket_verfuegbar(p)
     stand = paket_stand(p)
@@ -1885,8 +1888,8 @@ seiten["sicherheit.html"] = dict(
            "Abwesenheiten der Beschäftigten. Sie zeigt Vertrags- und Abrechnungsangaben des "
            "Betriebs mit Ansprechperson und geänderte Anmeldeadressen, um Kontoübernahmen zu erkennen, "
            "je Person ohne Namen Rolle, Status sowie Ein- und Austrittsdatum für die Abrechnung und "
-           "die Liste selbst angelegter Testbetriebe. Später eingeschaltete Funktionen (etwa die Lohnfreigabe "
-           "durch einzeln benannte Personen) können weitere Angaben bis hin zu Namen sichtbar machen."),
+           "die Liste selbst angelegter Testbetriebe. Die in der Produktion aktive Lohnfreigabe durch "
+           "einzeln benannte Personen und weitere optionale Funktionen können weitere Angaben bis zu Namen zeigen."),
     dict(icon="konto", h="Änderungen nachvollziehen",
          t="Planänderungen werden mit Zeitpunkt festgehalten. Ab der Freigabe eines Monats "
            "hält CENTRIC den damaligen Stand fest — Abweichungen davon bleiben sichtbar."),
@@ -1894,9 +1897,9 @@ seiten["sicherheit.html"] = dict(
          t="Für eine einzelne Person auf Knopfdruck als Datei: die Daten, die der Betrieb in "
            "der Anwendung zu ihr führt."),
     dict(icon="export", h="Aufbewahrungsfristen",
-         t="Je Betrieb einstellbar; voreingestellt sind 6 Monate für Stammdaten nach Austritt "
-           "und 24 Monate für Plan- und Zeitdaten. Den Löschlauf mit Anonymisierung löst die "
-           "Leitung aus."),
+         t="Je Betrieb einstellbar; Vorgabe: 6 Monate Stammdaten nach Austritt, "
+           "24 Monate Plan-/Zeitdaten, 3 Monate Abwesenheitsgründe. Automatische Löschung derzeit aus; "
+           "den Löschlauf löst die Leitung aus."),
 ], tag="h2"))}
 
 {sect(f'''<div class="split split-eng">
@@ -2153,7 +2156,7 @@ geschieht.</p>
     <p>Nennen Sie uns Zykluslänge, Gruppenzahl und Versatz. In der Vorführung sehen Sie
        Ihren eigenen Plan — für jedes Datum, das Sie nennen.</p></div>
   <div class="cta-akt"><a class="btn btn-primary btn-gross" href="kontakt.html#demo">
-    Vorführung buchen</a></div>
+    Vorführung anfragen</a></div>
 </div>''', "sect-cta")}
 """)
 
@@ -2283,7 +2286,7 @@ seiten["kontakt.html"] = dict(
       <input id="k-standorte" name="standorte" type="number" min="1" value="1"></div>
     <div class="feld feld-voll"><label for="k-anliegen">Anliegen</label>
       <select id="k-anliegen" name="anliegen">
-        <option>Vorführung buchen</option><option>Testzugang anfordern</option>
+        <option>Vorführung anfragen</option><option>Testzugang anfordern</option>
         <option data-anliegen="angebot">Angebot anfordern</option><option>AV-Unterlagen anfordern</option>
         <option>Support</option></select></div>
     <div class="feld feld-voll"><label for="k-text">Ihr Modell in zwei Sätzen</label>
@@ -2444,10 +2447,9 @@ Anmeldeadressen (alte und neue Adresse), um Kontoübernahmen zu erkennen; je Per
 Namen die Rolle, den Status sowie das Ein- und Austrittsdatum als Grundlage der
 Abrechnung; die Liste der selbst angelegten Testbetriebe mit Betriebsname, Branche,
 gegebenenfalls E-Mail-Adresse und der Prüfsumme der IP-Adresse (Abschnitt 5); sowie
-Auszüge aus dem Sicherheitsprotokoll ohne Personenkennung. Diese Aufzählung gilt für die
-derzeit eingeschalteten Funktionen; einzelne, derzeit ausgeschaltete Funktionen (etwa die
-Lohnfreigabe durch einzeln benannte Personen) machen beim Einschalten weitere Angaben bis
-hin zu Namen und Kontaktwegen sichtbar.</p>
+Auszüge aus dem Sicherheitsprotokoll ohne Personenkennung. Die in der Produktion aktive
+Lohnfreigabe durch einzeln benannte Personen (<code>CENTRIC_LOHN_FREIGABE_PERSON=true</code>)
+und weitere optionale Funktionen können zusätzliche Angaben bis zu Namen und Kontaktwegen zeigen.</p>
 <p>Für den E-Mail-Versand aus der Anwendung ist der E-Mail-Dienst der IONOS SE eingerichtet
 (SMTP). Darüber können versendet werden: Mitteilungen zum Konto — etwa zum Zurücksetzen des Passworts und Hinweise zur
 Kontosicherheit, soweit die jeweilige Funktion eingeschaltet ist — sowie Benachrichtigungen über neue
@@ -2691,7 +2693,7 @@ CSS = """/* Hallmark · v2.0.0 · theme: custom · posture: restrained · copy: 
 /* Hallmark · waive 49b · Titel der Leitfäden · die Titel der Leitfäden sind Überschriften und brechen auf schmalen Telefonen um wie jede Überschrift */
 /* Hallmark · waive 78 · Leitfäden und Artikel · Überschriften der Leitfäden sind Einträge einer Liste und keine Abschnittsköpfe */
 /* ══════════════════════════════════════════════════════════════════════════
-   CENTRIC — Website, Gestaltung V5 (Hallmark-Überarbeitung 2026-12-03)
+   CENTRIC — Website, Gestaltung Crystal 1.5 (Grundlage Hallmark-Überarbeitung 2026-12-03)
 
    Idee: der Plan als Bogen. Ein ruhiges Raster aus Linien
    und Weißraum über Crystal-1.5-Oberflächen. Kupfer/Amber ist
@@ -4284,9 +4286,17 @@ KONTAKT_FORM_SERVER = f'''  <form class="k-form" id="kform" novalidate method="d
     <fieldset class="feld feld-voll"><legend>Worum geht es? *</legend>
       <div class="k-wahl">
         <label class="check"><input type="radio" name="anliegen" value="vorfuehrung" id="k-art-vorfuehrung">
-          <span>Produktvorführung anfragen</span></label>
+          <span>Vorführung anfragen</span></label>
+        <label class="check"><input type="radio" name="anliegen" value="testzugang" id="k-art-testzugang">
+          <span>Testzugang anfordern</span></label>
+        <label class="check"><input type="radio" name="anliegen" value="angebot" id="k-art-angebot">
+          <span>Angebot anfordern</span></label>
+        <label class="check"><input type="radio" name="anliegen" value="av" id="k-art-av">
+          <span>AV-Unterlagen anfordern</span></label>
+        <label class="check"><input type="radio" name="anliegen" value="support" id="k-art-support">
+          <span>Support</span></label>
         <label class="check"><input type="radio" name="anliegen" value="kontakt" id="k-art-kontakt" checked>
-          <span>Kontaktanfrage</span></label>
+          <span>Allgemeine Kontaktanfrage</span></label>
       </div></fieldset>
     <div class="feld"><label for="k-name">Name *</label>
       <input id="k-name" name="name" type="text" required maxlength="100" autocomplete="name"
@@ -4415,9 +4425,9 @@ KONTAKT_JS_SERVER = r"""  /* ── Kontaktformular (E-10): prüft hier und am S
       for (var i = 0; i < teile.length; i++) teile[i].hidden = teile[i].getAttribute("data-nur") !== a;
     }
     if (location.hash === "#demo") document.getElementById("k-art-vorfuehrung").checked = true;
-    /* „Angebot anfragen“ (Preisseite) führt mit ?anliegen=angebot hierher: als Kontaktanfrage mit Textvorschlag. */
+    /* „Angebot anfragen“ (Preisseite) führt mit ?anliegen=angebot hierher: passendes Anliegen mit Textvorschlag. */
     if (/[?&]anliegen=angebot(&|$)/.test(location.search)) {
-      document.getElementById("k-art-kontakt").checked = true;
+      document.getElementById("k-art-angebot").checked = true;
       var tf = document.getElementById("k-text");
       if (tf && !tf.value) tf.value = "Bitte senden Sie mir ein Angebot. ";
     }
@@ -4447,7 +4457,7 @@ KONTAKT_JS_SERVER = r"""  /* ── Kontaktformular (E-10): prüft hier und am S
     /* Dieselben Regeln wie server/lib/kontakt.mjs (pruefen); der Server entscheidet. */
     function pruefen(w) {
       var e = {};
-      if (w.anliegen !== "kontakt" && w.anliegen !== "vorfuehrung") e.anliegen = TEXTE.anliegen;
+      if (!/^(kontakt|vorfuehrung|testzugang|angebot|av|support)$/.test(w.anliegen)) e.anliegen = TEXTE.anliegen;
       if (w.name.length < 2 || w.name.length > 100) e.name = TEXTE.name;
       if (w.betrieb.length > 120) e.betrieb = TEXTE.betrieb;
       if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(w.mail) || /\.$/.test(w.mail)) e.mail = TEXTE.mail;

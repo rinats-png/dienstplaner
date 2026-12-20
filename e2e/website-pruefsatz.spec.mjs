@@ -576,7 +576,7 @@ test.describe("Formular und Rechner: Vorgabebau", () => {
     await expect(page.locator("#k-hinweis")).toHaveText(/info@centric-dienstplanung\.de/);
     await expect.poll(() => ziele.length).toBe(1);
     const u = new URL(ziele[0]);
-    expect(u.searchParams.get("subject")).toBe("CENTRIC — Vorführung buchen — Rina Probe");
+    expect(u.searchParams.get("subject")).toBe("CENTRIC — Vorführung anfragen — Rina Probe");
     expect(u.searchParams.get("body")).toContain("eins\r\nzwei");
   });
 

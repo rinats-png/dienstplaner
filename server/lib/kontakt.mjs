@@ -20,7 +20,14 @@
 import { createHmac, timingSafeEqual, createHash, randomBytes } from "node:crypto";
 import { mailBrauchbar } from "./adressen.mjs";
 
-export const ANLIEGEN = Object.freeze({ kontakt: "Kontaktanfrage", vorfuehrung: "Produktvorführung" });
+export const ANLIEGEN = Object.freeze({
+  kontakt: "Kontaktanfrage",
+  vorfuehrung: "Produktvorführung",
+  testzugang: "Testzugang anfordern",
+  angebot: "Angebot anfordern",
+  av: "AV-Unterlagen anfordern",
+  support: "Support",
+});
 export const BRANCHEN = Object.freeze(["Sicherheitsdienst", "Pflege", "Klinik", "Industrie und Anlagen", "Andere"]);
 export const GRENZEN = Object.freeze({ name: 100, betrieb: 120, mail: 200, tel: 40, termin: 200, nachricht: 4000 });
 export const NACHRICHT_MIN = 10;
@@ -114,7 +121,7 @@ export function pruefen(roh) {
 /** Betreff und Text der Mail an das Postfach. Nur aus geprüften Daten (pruefen), daher ohne Steuerzeichen. */
 export function nachrichtBauen(d) {
   const vorf = d.anliegen === "vorfuehrung";
-  const betreff = vorf ? `Website: Produktvorführung für ${d.betrieb || d.name}` : `Website: Kontaktanfrage von ${d.name}`;
+  const betreff = vorf ? `Website: Produktvorführung für ${d.betrieb || d.name}` : `Website: ${ANLIEGEN[d.anliegen]} von ${d.name}`;
   const zeilen = [
     `Anliegen: ${ANLIEGEN[d.anliegen]}`,
     `Name: ${d.name}`,

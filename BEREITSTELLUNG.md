@@ -1209,12 +1209,14 @@ ausgibt — Letzterer hat seit `CENTRIC_SELBSTSTART` einen eigenen Schalter (Vor
 Das ist keine technische Liste, und sie lässt sich nicht durch eine
 Auslieferung erledigen.
 
-1. **Rechtstexte nachführen.** Der Bestand liegt auf dem eigenen VPS bei
-   IONOS; AV-Vertrag, Verarbeitungsverzeichnis und Datenschutzhinweise in
-   `rechtliches/` beschreiben noch den früheren Hoster und müssen Hoster,
-   Standort des Rechenzentrums und Unterauftragsverarbeiter (Resend, falls
-   E-Mail-Versand aktiv) nennen. Sie beschreiben den Zustand, nicht das
-   Vorhaben — also am Tag der Änderung, mit Beleg.
+1. **Rechtstexte gegen den Produktivstand prüfen und freigeben.** Der Bestand
+   liegt auf dem eigenen VPS bei IONOS (Spanien/EU); AV-Vertrag,
+   Verarbeitungsverzeichnis und Datenschutzhinweise in `rechtliches/` nennen
+   IONOS SE samt Unterauftragsverarbeitern nach Anhang 2 (Arsys, Acronis,
+   1&1 Mail & Media, Open-Xchange) sowie den eingerichteten SMTP-Mailweg über
+   IONOS (Resend als „nicht eingesetzt“ markiert). Sie beschreiben den Zustand,
+   nicht das Vorhaben — vor Echtdaten sind die Angaben gegen die aktuelle
+   Produktivkonfiguration mit Beleg abzugleichen (u. a. `B-02`).
 2. **Rechtstexte anwaltlich prüfen lassen** und die `[BEISPIEL-…]`-Angaben
    ersetzen — siehe `rechtliches/PLATZHALTER.md`.
 3. **Betriebsrat beteiligen** nach § 87 Abs. 1 Nr. 6 BetrVG. Das betrifft

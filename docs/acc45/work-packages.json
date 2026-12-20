@@ -3,10 +3,10 @@
   "hinweis": "Einzige maßgebliche Quelle für Pakete, Status, Statusstufen, Aufwand und Abhängigkeiten. Ändern nur hier, danach node werkzeug/acc45-backlog.mjs status-schreiben. Kopfzahlen (anzahl … kritischerPfad) werden erzeugt.",
   "anzahl": 336,
   "statusZaehlung": {
-    "BLOCKED": 105,
+    "BLOCKED": 104,
     "READY": 37,
     "IN_PROGRESS": 33,
-    "REVIEW": 14,
+    "REVIEW": 15,
     "INTEGRATED": 139,
     "DONE": 8
   },
@@ -1071,10 +1071,10 @@
       "prio": "P2",
       "aufwandPT": {"min":1,"max":1.5},
       "abhaengigkeiten": ["WP-09"],
-      "status": "BLOCKED",
+      "status": "REVIEW",
       "stufen": {
-        "implementiert": {"wert":false,"beleg":null},
-        "lokalGetestet": {"wert":false,"beleg":null},
+        "implementiert": {"wert":"teilweise","beleg":"docs/acc45/WP-34-KONSOLIDIERUNG.md"},
+        "lokalGetestet": {"wert":true,"beleg":"Inventur git for-each-ref @ ec47db332 (2026-12-20)"},
         "reviewt": {"wert":false,"beleg":null},
         "integriert": {"wert":false,"beleg":null},
         "stagingGeprueft": {"wert":false,"beleg":null},
@@ -1086,11 +1086,11 @@
       "modell": "sonnet",
       "konfliktzonen": [],
       "pr": [],
-      "nachweis": null,
+      "nachweis": "docs/acc45/WP-34-KONSOLIDIERUNG.md",
       "akzeptanz": "Geo-Spec und Migrationsbericht in docs; Altbranches archiviert",
       "tests": "–",
       "dateien": "docs/",
-      "notiz": null
+      "notiz": "Nachtrag 2026-12-20 (W-PREWORK-B23): Spezifikationskonsolidierung (Geo, Migration, Hoster-Abgleich) und reine Branch-Inventur gegen ec47db332 (535 lokal: 302 gemergt / 233 nicht gemergt; 91 remote ohne symbolischen Ref origin -> origin/HEAD: 40 gemergt / 51 nicht gemergt) in docs/acc45/WP-34-KONSOLIDIERUNG.md abgeschlossen. Keine Branches gelöscht und keine Historie umgeschrieben; physisches Archivieren/Löschen erst nach WP-09 (Merge nach main) und gesonderter Betreiberfreigabe."
     },
     {
       "id": "WP-35",
