@@ -49,6 +49,9 @@
 #      neustart   nur die Rücksprungsperre (Spuren, Zustand), ohne Namenssperre: Neustart des bisherigen Stands vor dem Wechsel
 #      schutz     0 nur, wenn das lokal vorhandene Abbild den P0-Schutz trägt und nicht eingebaut gesperrt ist
 #
+#  Gemeinsame Sperre gegen parallele Auslieferungen: flock auf $CENTRIC_VERZ/.deploy.lock
+#  (nicht im Trockenlauf oder bei --pruefen=*; bei Aufruf aus deploy.sh mit aktiver Sperre übernommen).
+#
 #  Rückgabe: 0 erfolgreich (oder Trockenlauf in Ordnung) · 1 Rücksprung
 #  fehlgeschlagen (nach einer Härtungsabweichung: R0 erreicht) · 2 Aufruf ·
 #  3 verweigert (auch durch die Rücksprungsperre) · 4 Konfiguration · 8 Härtung
@@ -94,6 +97,11 @@ elif [[ -n "$pruef_digest" ]]; then
 fi
 AKTION="Rücksprung"
 [[ -z "$pruefart" ]] || AKTION="Auslieferung"
+
+# REL-2: Dieselbe Auslieferungssperre wie deploy.sh (außer Trockenlauf/--pruefen).
+if ((!trocken)); then
+  deploy_sperre_nehmen 4 ja || exit $?
+fi
 
 verweigern() {
   fehler "$AKTION VERWEIGERT: $*"
@@ -504,7 +512,7 @@ if ! "$FREIGABE_SKRIPT_VERZ/haertung-pruefen.sh" container; then
   grund="Härtung des gestarteten Containers weicht ab (F14e)"
   fehler "Rücksprung FEHLGESCHLAGEN: $grund — R0 wird ausgelöst (abschalten.sh)."
   fehler "Vorige .env liegt in $sicherung."
-  if "$FREIGABE_SKRIPT_VERZ/abschalten.sh"; then
+  if CENTRIC_DEPLOY_SPERRE_GEHALTEN=1 "$FREIGABE_SKRIPT_VERZ/abschalten.sh"; then
     protokoll "fehlgeschlagen: $grund, R0 erreicht"
     exit 1
   fi

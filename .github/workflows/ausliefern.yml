@@ -6,6 +6,7 @@
 # Job pruefen (ohne Geheimnisse): Eingaben, Linie von main, CI-Status.
 # Job ausliefern (Umgebung produktion, Geheimnis TOR_K2): kein Checkout, keine Fremd-Actions; Eingaben nur über env:.
 #   Prüft vor dem Laden des Schlüssels, dass der Betreiber (FREIGEBER) diesen Lauf genehmigt und nicht selbst gestartet hat.
+# Job smoke (REL-2, ohne Geheimnisse): Außen-Smoke über die Domain (deploy/deploy-smoke.mjs), kein automatischer Rückweg.
 # Weitere Geheimnisse der Umgebung: TOR_ZIEL, TOR_KNOWN_HOSTS (wie freigabe.yml).
 name: "Tor: Ausliefern"
 run-name: "ausliefern ${{ inputs.commit }} ${{ inputs.bild }} rueckweg=${{ inputs.rueckweg }}"
@@ -156,3 +157,33 @@ jobs:
             { echo "::error::ausliefern nicht erfolgreich"; exit 1; }
           printf '### Ausgeliefert\n\ncommit=%s\n\nbild=%s\n\nrueckweg=%s\n\nergebnis=%s\n' "$COMMIT" "$BILD" "$RUECKWEG" \
             "${BASH_REMATCH[1]}" >>"$GITHUB_STEP_SUMMARY"
+
+  smoke:
+    needs: ausliefern
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: "22"
+      - name: Außen-Smoke nach Auslieferung (kein automatischer Rückweg)
+        env:
+          CENTRIC_SMOKE_BASIS: ${{ vars.VITE_ANWENDUNG_URL || 'https://app.centric-dienstplanung.de' }}
+        run: |
+          set -euo pipefail
+          [[ "$CENTRIC_SMOKE_BASIS" =~ ^https://[A-Za-z0-9.-]+(:[0-9]{1,5})?$ ]] ||
+            { echo "::error::CENTRIC_SMOKE_BASIS ungültig"; exit 1; }
+          rc=0
+          aus="$(node deploy/deploy-smoke.mjs 2>&1)" || rc=$?
+          printf '%s\n' "$aus" | sed 's/^::/\\::/'
+          printf '### Außen-Smoke\n\n~~~~\n%s\n~~~~\n' "$aus" >>"$GITHUB_STEP_SUMMARY"
+          if ((rc != 0)); then
+            echo "::error::Außen-Smoke fehlgeschlagen (Exit $rc) — kein automatischer Rückweg aus dem Workflow; Entscheidungsbaum in docs/acc45/PRODUKTIONSWEG-VORBEREITUNG-2026-11-20.md §3.6 prüfen."
+            exit "$rc"
+          fi

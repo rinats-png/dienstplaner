@@ -412,17 +412,21 @@ pruefe "Dienst unberührt" laeuft "$ALTID"
 fall_ende ed7-kandidat-m3
 
 echo "== Fall ed7-ohne-erklaerung (Inhalt weicht von der Erklärung ab; Fehlschlag nach dem Wechsel ⇒ R0, Dienst angehalten, Betreiber entscheidet)"
-SATZ_VORHER="$(sudo bash -c 'ls -1d "$1"/.vor-* 2>/dev/null | wc -l' _ "$V")"
+SATZ_VORHER="$(sudo bash -c 'shopt -s nullglob; a=("$1"/.vor-*); printf "%s\n" "${#a[@]}"' _ "$V")"
+VERBRAUCHT_VORHER="$(sudo bash -c 'shopt -s nullglob; a=("$1"/.vor-*.verbraucht); printf "%s\n" "${#a[@]}"' _ "$V")"
+PROTOKOLL_VORHER="$(sudo bash -c 'if [[ -f "$1" ]]; then wc -l <"$1"; else echo 0; fi' _ "$V/betrieb-protokoll.log")"
+protokoll_neu_hat() { sudo bash -c '[[ -f "$1" ]] && tail -n +"$(($2 + 1))" "$1" | grep -qF -- "$3"' _ "$V/betrieb-protokoll.log" "$PROTOKOLL_VORHER" "$1"; }
 tor k2 ausliefern "$M3" "$NEU3" rueckweg=erlaubt
 pruefe "Rückgabe 8" test "$RC" = 8
 pruefe "dienst-gestoert" test "$AUS" = "TOR ausliefern FEHLER dienst-gestoert bild=$NEU3"
 pruefe "Dienst angehalten (R0)" test "$(sudo docker inspect -f '{{.State.Running}}' centric-dp-web)" = false
 pruefe "override=neu" sudo grep -qx "    image: centric-dp:${M3:0:8}" "$V/compose.override.yml"
 pruefe "Sicherungskonfig=neu" sudo grep -qx "CENTRIC_PROD_IMAGE=$NEU3" "$HEIM/.config/centric-sicherung/env"
-pruefe "Protokoll: Automatik nein" protokoll_hat "rueckweg-automatik=nein (inhalt-abweichend)"
-pruefe "Protokoll: R0 nach Start" protokoll_hat "R0 (kein rueckweg nach dem start des neuen bildes)"
-pruefe "neuer Rückwegsatz verbraucht" test "$(sudo bash -c 'ls -1d "$1"/.vor-*.verbraucht 2>/dev/null | wc -l' _ "$V")" -ge 1
-pruefe "neuer Rückwegsatz liegt vollständig bereit" test "$(sudo bash -c 'ls -1d "$1"/.vor-* 2>/dev/null | wc -l' _ "$V")" -gt "$SATZ_VORHER"
+pruefe "Protokoll gewachsen" test "$(sudo bash -c 'if [[ -f "$1" ]]; then wc -l <"$1"; else echo 0; fi' _ "$V/betrieb-protokoll.log")" -gt "$PROTOKOLL_VORHER"
+pruefe "Protokoll: Automatik nein" protokoll_neu_hat "rueckweg-automatik=nein (inhalt-abweichend)"
+pruefe "Protokoll: R0 nach Start" protokoll_neu_hat "R0 (kein rueckweg nach dem start des neuen bildes)"
+pruefe "neuer Rückwegsatz verbraucht" test "$(sudo bash -c 'shopt -s nullglob; a=("$1"/.vor-*.verbraucht); printf "%s\n" "${#a[@]}"' _ "$V")" -gt "$VERBRAUCHT_VORHER"
+pruefe "neuer Rückwegsatz liegt vollständig bereit" test "$(sudo bash -c 'shopt -s nullglob; a=("$1"/.vor-*); printf "%s\n" "${#a[@]}"' _ "$V")" -gt "$SATZ_VORHER"
 pruefe "Fachdaten wie im Rückwegsatz (nichts zurückgespielt, nichts gelöscht)" satz_gleich ed7-ohne-erklaerung
 sleep 20
 pruefe "auch nach 20 s kein Rückweg" test "$(sudo docker inspect -f '{{.State.Running}}' centric-dp-web)" = false

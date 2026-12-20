@@ -13,7 +13,7 @@
    ========================================================================== */
 
 import { describe, it, expect, beforeEach, afterEach, beforeAll, afterAll } from "vitest";
-import { spawnSync, execFileSync } from "node:child_process";
+import { spawn, spawnSync, execFileSync } from "node:child_process";
 import { existsSync, mkdtempSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync, chmodSync, symlinkSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
@@ -30,6 +30,7 @@ function bashFinden() {
   return existsSync(git) ? git : null;
 }
 const BASH = bashFinden();
+const FLOCK = BASH ? spawnSync(BASH, ["-c", "command -v flock"], { encoding: "utf8" }).status === 0 : false;
 const p = (x) => x.replace(/\\/g, "/");
 
 /* Digests: echt aus der Liste und erfundene für die Probelisten. */
@@ -894,5 +895,51 @@ describe.skipIf(process.platform !== "linux")("freigabe-lib.sh: Symlink- und Fai
     writeFileSync(envZiel, "FOO=geheim\n");
     symlinkSync(envZiel, envLink);
     expect(fuehre(`env_wert "${envLink}" FOO`).stdout).toBe("");
+  });
+});
+
+describe.skipIf(!FLOCK)("REL-2: gemeinsame Sperre .deploy.lock in ruecksprung.sh und abschalten.sh", { timeout: 60_000 }, () => {
+  it("gehaltene Sperre blockiert ruecksprung.sh (4) und abschalten.sh (1), nicht aber --trocken", async () => {
+    container({ image: ID_A });
+    writeFileSync(path.join(verz, "FREIGEGEBENE-IMAGES.md"), liste([[A, COMMIT_A, "aktiv"], [B, COMMIT_B, "vorherig"]]));
+    writeFileSync(path.join(verz, ".env"), `IMAGE_DIGEST=${A}\n`);
+    mkdirSync(path.join(verz, "data", "centric"), { recursive: true });
+    mkdirSync(path.join(verz, "zustand"), { recursive: true });
+    writeFileSync(path.join(verz, "data", "centric", "raum%3Aprobe%3A2026-08.json"), "{}");
+    bild(A, ID_A, COMMIT_A);
+    bild(B, ID_B, COMMIT_B);
+    const halter = spawn(BASH, ["-c", `exec 9>"${p(path.join(verz, ".deploy.lock"))}"; flock 9; echo bereit; sleep 30`]);
+    await new Promise((fertig) => halter.stdout.once("data", fertig));
+    try {
+      const rR = lauf("ruecksprung.sh");
+      expect(rR.code, rR.alles).toBe(4);
+      expect(rR.alles).toMatch(/läuft bereits/);
+      const rA = lauf("abschalten.sh");
+      expect(rA.code, rA.alles).toBe(1);
+      expect(rA.alles).toMatch(/läuft bereits/);
+      expect(aufrufe()).toBe("");
+      expect(lauf("ruecksprung.sh", ["--trocken"]).code).toBe(0);
+      expect(lauf("abschalten.sh", ["--trocken"]).code).toBe(0);
+    } finally { halter.kill(); }
+  });
+
+  it("vorgeschobenes CENTRIC_DEPLOY_SPERRE_GEHALTEN=1 ohne aktive fd-9-Sperre wird abgewiesen", () => {
+    container({ image: ID_B });
+    const rR = lauf("ruecksprung.sh", [], { env: { CENTRIC_DEPLOY_SPERRE_GEHALTEN: "1" } });
+    expect(rR.code, rR.alles).toBe(4);
+    expect(rR.alles).toContain("ohne aktive Sperre");
+    const rA = lauf("abschalten.sh", [], { env: { CENTRIC_DEPLOY_SPERRE_GEHALTEN: "1" } });
+    expect(rA.code, rA.alles).toBe(1);
+    expect(rA.alles).toContain("ohne aktive Sperre");
+    expect(aufrufe()).toBe("");
+  });
+
+  it("Symlink als .deploy.lock wird in ruecksprung.sh und abschalten.sh abgewiesen", () => {
+    const ziel = path.join(tmp, "echt.lock");
+    writeFileSync(ziel, "");
+    symlinkSync(ziel, path.join(verz, ".deploy.lock"));
+    expect(lauf("ruecksprung.sh").code).toBe(4);
+    expect(lauf("abschalten.sh").code).toBe(1);
+    expect(aufrufe()).toBe("");
   });
 });

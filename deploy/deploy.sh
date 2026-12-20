@@ -12,7 +12,8 @@
 #                           [--trocken] [--bei-fehler=r0|ruecksprung]“
 #
 #  Ablauf — bricht beim ersten Fehler ab:
-#    1. Liste, Sperre, Status (aktiv/vorherig) — ohne Docker, ohne Pull; dazu die eingebaute Sperre für
+#    1. Liste, Sperre, Status (aktiv/vorherig), Endprüfungs-Digest (endpruefung.digest,
+#       GATE-DEPLOY-DIGEST, fail-closed) — ohne Docker, ohne Pull; dazu die eingebaute Sperre für
 #       Rücksprungziele (ruecksprung.sh --pruefen=vorab)
 #    2. docker pull NUR dieses Digests (fehlt es lokal), dann
 #       digest-pruefen.sh (Liste, Sperre, Bild-ID, Revision-Label)
@@ -62,7 +63,7 @@
 #
 #  Umgebung (Vorgaben für den VPS):
 #    CENTRIC_VERZ, CENTRIC_FREIGABEN, CENTRIC_BILD_REPO, CENTRIC_DIENST,
-#    CENTRIC_PROTOKOLL     wie freigabe-lib.sh
+#    CENTRIC_PROTOKOLL, CENTRIC_ENDPRUEFUNG_DIGEST   wie freigabe-lib.sh
 #    CENTRIC_DATEN_PFAD    ($CENTRIC_VERZ/data)
 #    CENTRIC_DEPLOY_SICHERUNGEN  ($CENTRIC_VERZ/deploy-sicherungen)
 #    CENTRIC_ZUSTAND_PFAD  ($CENTRIC_VERZ/zustand) Schlüsselepoche, nie sichern
@@ -157,22 +158,20 @@ abbruch() { # vor jedem Wechsel: nichts angefasst
 # und braucht sie nicht. Ohne flock wird nicht ausgeliefert — außer in den
 # Prüfungen unter Windows (CENTRIC_OHNE_FLOCK=1).
 if ((!trocken)); then
-  if command -v flock >/dev/null 2>&1; then
-    exec 9>"$CENTRIC_VERZ/.deploy.lock"
-    flock -n 9 || { fehler "Eine andere Auslieferung läuft bereits ($CENTRIC_VERZ/.deploy.lock) — abgebrochen, nichts verändert."; exit 4; }
-  elif [[ "${CENTRIC_OHNE_FLOCK:-}" != "1" ]]; then
-    fehler "flock fehlt — ohne Sperre gegen eine zweite gleichzeitige Auslieferung wird nicht ausgeliefert."
-    exit 4
-  fi
+  deploy_sperre_nehmen 4 nein || exit $?
 fi
 
-# --- 1. Liste, Sperre, Status -------------------------------------------
+# --- 1. Liste, Sperre, Status, Endprüfungs-Digest -----------------------
 freigaben_pruefen || abbruch 4 "Freigabeliste $CENTRIC_FREIGABEN ist fehlerhaft"
 if grund="$(gesperrt_grund "$digest")"; then abbruch 3 "Digest ist GESPERRT: $grund"; fi
 eintrag="$(eintrag_zu_digest "$digest")" || abbruch 4 "Digest steht nicht in $CENTRIC_FREIGABEN"
 IFS=$'\t' read -r _ commit _ _ status _ <<<"$eintrag"
 [[ "$status" == "aktiv" || "$status" == "vorherig" ]] ||
   abbruch 4 "Digest hat Status '$status' — ausgeliefert werden nur aktiv oder vorherig"
+# GATE-DEPLOY-DIGEST: ausgeliefert wird nur der exakt in endpruefung.digest gebundene Digest (fail-closed).
+end_rc=0
+endpruefung_digest_pruefen "$digest" || end_rc=$?
+((end_rc == 0)) || abbruch "$end_rc" "Digest ist nicht durch den Endprüfungs-Digest (${CENTRIC_ENDPRUEFUNG_DIGEST:-<leer>}) gebunden"
 [[ -f "$envdatei" ]] || abbruch 4 "$envdatei fehlt"
 if grep -Eq '^[[:space:]]*(export[[:space:]]+)?IMAGE_TAG=' "$envdatei"; then
   abbruch 4 "$envdatei enthält noch IMAGE_TAG (Migration: BEREITSTELLUNG.md 3.3)"
@@ -332,7 +331,7 @@ name=""
 marke=""
 
 r0() { # Dienst anhalten; Exit 1, oder 8 wenn auch das nicht sicher gelingt
-  if "$FREIGABE_SKRIPT_VERZ/abschalten.sh"; then
+  if CENTRIC_DEPLOY_SPERRE_GEHALTEN=1 "$FREIGABE_SKRIPT_VERZ/abschalten.sh"; then
     protokoll "$1, R0 erreicht"
     exit 1
   fi
@@ -377,7 +376,7 @@ fehlschlag() {
       protokoll "ruecksprung verweigert: neues Bild hat geschrieben"
     elif [[ -n "$ziel" && "$ziel" != "$digest" ]] && ! gesperrt_grund "$ziel" >/dev/null; then
       hinweis "Rücksprung auf vorherig $ziel (--bei-fehler=ruecksprung)"
-      if "$FREIGABE_SKRIPT_VERZ/ruecksprung.sh" "${pruef_args[@]}"; then
+      if CENTRIC_DEPLOY_SPERRE_GEHALTEN=1 "$FREIGABE_SKRIPT_VERZ/ruecksprung.sh" "${pruef_args[@]}"; then
         protokoll "fehlgeschlagen, ruecksprung erfolgreich nach=$ziel"
         exit 1
       fi

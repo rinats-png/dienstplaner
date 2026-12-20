@@ -22,6 +22,9 @@
 #
 #  --trocken   zeigt den aktuellen Zustand und was geschähe; hält nichts an.
 #
+#  Gemeinsame Sperre gegen parallele Auslieferungen: flock auf $CENTRIC_VERZ/.deploy.lock
+#  (nicht im Trockenlauf; bei Aufruf aus deploy.sh/ruecksprung.sh/vps-deploy.sh mit aktiver Sperre übernommen).
+#
 #  Rückgabe: 0 angehalten (oder Trockenlauf) · 1 nicht sicher angehalten
 #  · 2 Aufruf
 # =====================================================================
@@ -40,6 +43,11 @@ for arg in "$@"; do
     *) fehler "unbekannter Aufruf: $arg"; exit 2 ;;
   esac
 done
+
+# REL-2: Dieselbe Auslieferungssperre wie deploy.sh (außer Trockenlauf).
+if ((!trocken)); then
+  deploy_sperre_nehmen 1 ja || exit $?
+fi
 
 # Gibt "<status> <neustarts> <bild-id>" aus. Nur ein ausdrücklich nicht
 # vorhandener Container gilt als "fehlt 0 -"; jeder andere Fehler von

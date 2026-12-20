@@ -192,7 +192,7 @@ function abbild() {
       const f = path.join(d, e.name);
       const rel = path.relative(verz, f);
       if (e.isDirectory()) { m.set(rel + "/", statSync(f).mode); geh(f); continue; }
-      if (rel === "betrieb-protokoll.log") continue;
+      if (rel === "betrieb-protokoll.log" || rel === ".deploy.lock") continue;
       if (e.isSymbolicLink()) { m.set(rel, `link->${readlinkSync(f)}`); continue; }   // auch hängende Links: nicht auflösen
       const s = statSync(f);
       m.set(rel, `${createHash("sha256").update(readFileSync(f)).digest("hex")}|${s.size}|${s.mtimeMs}|${s.mode}`);

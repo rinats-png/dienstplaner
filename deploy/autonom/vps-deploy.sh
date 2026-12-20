@@ -122,7 +122,7 @@ COMMIT="$1" SUMME="$2" MODUS="${3:---trocken}"
 [[ "$PROBE_WARTEZEIT" =~ ^[0-9]+$ ]] && ((PROBE_WARTEZEIT >= 90)) || { fehler "CENTRIC_PROBE_WARTEZEIT mindestens 90 s"; exit 2; }
 [[ "$PROBE_RUHE" =~ ^[0-9]+(\.[0-9]+)?$ ]] || { fehler "CENTRIC_PROBE_RUHE ungültig"; exit 2; }
 [[ "$TAKT" =~ ^[0-9]+(\.[0-9]+)?$ ]] || { fehler "CENTRIC_TAKT ungültig"; exit 2; }
-[[ -z "${CENTRIC_MINDEST_FREI:-}" || "$CENTRIC_MINDEST_FREI" =~ ^[0-9]+$ ]] || { fehler "CENTRIC_MINDEST_FREI ungültig"; exit 2; }
+[[ -z "${CENTRIC_MINDEST_FREI:-}" || "$CENTRIC_MINDEST_FREI" =~ ^[0-9]{1,12}$ ]] || { fehler "CENTRIC_MINDEST_FREI ungültig"; exit 2; }
 [[ "$OEFFENTLICH" =~ ^https?://[A-Za-z0-9._:-]+$ ]] || { fehler "CENTRIC_OEFFENTLICH ungültig"; exit 2; }
 [[ -z "$SICH_BENUTZER" || "$SICH_BENUTZER" =~ ^[a-z_][a-z0-9_-]{0,31}$ ]] || { fehler "CENTRIC_SICHERUNG_BENUTZER ungültig"; exit 2; }
 [[ "$FRIST_TAGE" =~ ^[1-9][0-9]{0,2}$ ]] || { fehler "CENTRIC_RUECKWEG_FRIST_TAGE 1 bis 999"; exit 2; }
@@ -274,7 +274,7 @@ ende() { [[ -z "$ARBEIT" ]] || rm -rf -- "$ARBEIT"; exit "$1"; }
 
 # R0: Dienst anhalten und prüfen, dass er steht; Bildzeile, Sicherungskonfiguration und Daten bleiben unverändert. Rückgabe 0 nur, wenn er aus ist.
 r0_anhalten() {
-  "$ABSCHALTEN" >>"$LAUFLOG" 2>&1 || true
+  CENTRIC_DEPLOY_SPERRE_GEHALTEN=1 "$ABSCHALTEN" >>"$LAUFLOG" 2>&1 || true
   [[ "$(dienst_wert '{{.State.Running}}')" == false ]]
 }
 # Rückwegsätze, die nach dem Start eines neuen Bildes nicht mehr zurückgespielt werden (Endmeldung).
@@ -402,7 +402,7 @@ vorpruefung() {
     [[ "$brauch" =~ ^[0-9]+$ && "$frei" =~ ^[0-9]+$ ]] || abbruch "Platz nicht ermittelbar"
     # 3 x Daten und mindestens 2 GiB (Bau, Probekopie, Rückwegsatz)
     n=$((3 * brauch + 2147483648))
-    ((frei >= ${CENTRIC_MINDEST_FREI:-$n})) || abbruch "zu wenig Platz unter $f"
+    ((frei >= 10#${CENTRIC_MINDEST_FREI:-$n})) || abbruch "zu wenig Platz unter $f"
   done
 }
 
