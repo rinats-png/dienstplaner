@@ -256,6 +256,11 @@ const startMonatZurueck = (ym, anzahl) => {
   const nm = (gesamt % 12) + 1;
   return `${nj}-${String(nm).padStart(2, "0")}`;
 };
+const naechsterMonatYm = (ym) => {
+  const [j, m] = ym.split("-").map(Number);
+  const gesamt = j * 12 + (m - 1) + 1;
+  return `${Math.floor(gesamt / 12)}-${String((gesamt % 12) + 1).padStart(2, "0")}`;
+};
 
 /**
  * Wie bereitschaftHoechstBefunde, aber je Person und Woche (bzw. vollem Kalendermonat bei ausgleichsKalendermonate > 0) und mit Bezug (Prüfansicht, Planprüfung). Der Wert ist die
@@ -339,6 +344,18 @@ export function bereitschaftWochenBefunde(m, { module, personId, von, bis, regul
 
   /* Volle Kalendermonate (§ 7 Abs. 8 S. 1/2 ArbZG) — exakt über UTC-Kalendertage ohne Wochenüberlauf oder Rundungsfehler. */
   if (monateAktiv && !doppelKonflikt) {
+    // B-14 (2): Auch Monate ohne Bereitschaftseintrag berücksichtigen, wenn reguläre Tagesminuten geprüft werden.
+    if (typeof regulaerTagMinuten === "function" && von !== undefined && bis !== undefined && echterTag(von) && echterTag(bis) && von <= bis) {
+      const zielPersonen = pidGesucht !== undefined
+        ? [pidGesucht]
+        : (index ? [...index.nachPerson.keys()] : [...new Set([...monateMitEintrag].map((x) => x.slice(0, x.lastIndexOf("|"))))]);
+      let ymCur = von.slice(0, 7);
+      const ymBis = bis.slice(0, 7);
+      while (ymCur <= ymBis) {
+        for (const pid of zielPersonen) monateMitEintrag.add(`${pid}|${ymCur}`);
+        ymCur = naechsterMonatYm(ymCur);
+      }
+    }
     for (const eintrag of [...monateMitEintrag].sort()) {
       const cut = eintrag.lastIndexOf("|");
       const [pid, ym] = [eintrag.slice(0, cut), eintrag.slice(cut + 1)];
@@ -374,6 +391,31 @@ export function bereitschaftWochenBefunde(m, { module, personId, von, bis, regul
       const startYm = startMonatZurueck(ym, M);
       const vonTag = `${startYm}-01`;
       const bisTag = monatEnde;
+      // B-14 (1): Grundlage muss das gesamte M-Monatsfenster (vonTag bis bisTag) abdecken, nicht nur monatEnde.
+      const standStart = standAm(vonTag);
+      if (standStart.zustand !== "wirksam") {
+        const text = grenzeNichtWirksamText(standStart, vonTag);
+        if (text && !offenGemeldet.has(ym)) {
+          offenGemeldet.add(ym);
+          const b = alsEinteilungsBefund(regel, { zustand: "offen", text: `Kalendermonat ${ym} (Fenster ${vonTag} bis ${bisTag}): ${text}` });
+          if (b) aus.push({ personId: pid, montag: monatStart, monat: ym, vonTag, bisTag, zustand: "offen", minuten: 0, grenze: null, befund: b });
+        }
+        continue;
+      }
+      const monateStandStart = monateStandAm(vonTag);
+      if (monateStandStart.zustand !== "wirksam") {
+        const text = grenzeNichtWirksamText(monateStandStart, vonTag);
+        if (text && !ausgleichOffenGemeldet.has(ym)) {
+          ausgleichOffenGemeldet.add(ym);
+          const meldung = text
+            .replace(/es gilt keine betriebliche Grenze, nicht geprüft\.$/, "Ausgleichszeitraum nicht angewendet, Einzelwoche wird geprüft.")
+            .replace(/— nicht geprüft\.$/, "— Ausgleichszeitraum nicht angewendet, Einzelwoche wird geprüft.");
+          const b = alsEinteilungsBefund(regel, { zustand: "offen", text: `Kalendermonat ${ym} (Fenster ${vonTag} bis ${bisTag}): ${meldung}` });
+          if (b) aus.push({ personId: pid, montag: monatStart, monat: ym, vonTag, bisTag, zustand: "offen", minuten: 0, grenze: null, ausgleichsOffen: true, befund: b });
+        }
+        rueckfallWochen.add(`${pid}|${ym}`);
+        continue;
+      }
       const tage = diffTageUTC(vonTag, bisTag) + 1;
       let fensterMin = 0;
       let regGesamt = 0;

@@ -1963,6 +1963,74 @@ export function jugendschutzVerwerfen(m) {
   return { ...m, einstellungen: rest };
 }
 
+/* Automatisierte Ausfallkette (P0-C, C-09): strenges Opt-in in `einstellungen.ausfallkette`.
+   Nur `org.edit` (Leitung / Kundenrolle) darf die Konfiguration ändern; unbekannte Felder,
+   ungültige Zahlenbereiche oder `an: true` ohne `freigabeRef` werden abgewiesen; Änderungen
+   anderer Rollen bleiben wirkungslos (wie `jugendschutzZusammen`). */
+const AUSFALLKETTE_FELDER = [
+  "an", "freigabeRef", "notfallParallel", "notfallParallelMax",
+  "fristNormalMin", "fristDringendMin", "fristKritischMin",
+];
+export function ausfallketteZusammen(altM, neuM, sitzung, rolle) {
+  if (!neuM || typeof neuM !== "object" || !neuM.einstellungen || typeof neuM.einstellungen !== "object") return { mandant: neuM };
+  const altE = altM && altM.einstellungen && typeof altM.einstellungen === "object" ? altM.einstellungen : {};
+  const e = { ...neuM.einstellungen };
+  const alt = altE.ausfallkette && typeof altE.ausfallkette === "object" ? altE.ausfallkette : null;
+  const neu = Object.prototype.hasOwnProperty.call(e, "ausfallkette") ? e.ausfallkette : alt;
+  const behalten = () => {
+    if (alt) e.ausfallkette = alt; else delete e.ausfallkette;
+    return { mandant: { ...neuM, einstellungen: e } };
+  };
+  if (neu === alt || gleich(neu, alt)) return behalten();
+  if (!darf(rolle, "org.edit")) return behalten();
+  if (neu === null || neu === undefined) { delete e.ausfallkette; return { mandant: { ...neuM, einstellungen: e } }; }
+  if (typeof neu !== "object" || Array.isArray(neu)) {
+    return { grund: "Ausfallkette: erwartet wird ein Einstellungsobjekt { an: true/false, freigabeRef?: … }." };
+  }
+  const fremd = Object.keys(neu).find((k) => !AUSFALLKETTE_FELDER.includes(k) && k !== "geaendertAm" && k !== "geaendertVon");
+  if (fremd) return { grund: `Ausfallkette: Feld „${String(fremd).slice(0, 40)}“ ist unbekannt.` };
+  if (typeof neu.an !== "boolean") return { grund: "Ausfallkette: „an“ muss true oder false sein." };
+  if (neu.freigabeRef !== undefined && neu.freigabeRef !== null
+    && (typeof neu.freigabeRef !== "string" || neu.freigabeRef.length > 200)) {
+    return { grund: "Ausfallkette: „freigabeRef“ muss ein Text (höchstens 200 Zeichen) sein." };
+  }
+  if (neu.an === true && (typeof neu.freigabeRef !== "string" || !neu.freigabeRef.trim())) {
+    return { grund: "Ausfallkette: Aktivierung erfordert eine nicht leere „freigabeRef“." };
+  }
+  if (neu.notfallParallel !== undefined && typeof neu.notfallParallel !== "boolean") {
+    return { grund: "Ausfallkette: „notfallParallel“ muss true oder false sein." };
+  }
+  if (neu.notfallParallelMax !== undefined
+    && (!Number.isInteger(neu.notfallParallelMax) || neu.notfallParallelMax < 2 || neu.notfallParallelMax > 10)) {
+    return { grund: "Ausfallkette: „notfallParallelMax“ muss eine ganze Zahl von 2 bis 10 sein." };
+  }
+  for (const fk of ["fristNormalMin", "fristDringendMin", "fristKritischMin"]) {
+    if (neu[fk] !== undefined && (typeof neu[fk] !== "number" || !Number.isFinite(neu[fk]) || neu[fk] < 5 || neu[fk] > 10080)) {
+      return { grund: `Ausfallkette: „${fk}“ muss eine Zahl von 5 bis 10080 Minuten sein.` };
+    }
+  }
+  const bereinigt = { an: neu.an };
+  if (typeof neu.freigabeRef === "string" && neu.freigabeRef.trim()) bereinigt.freigabeRef = neu.freigabeRef.trim();
+  if (neu.notfallParallel !== undefined) bereinigt.notfallParallel = neu.notfallParallel;
+  if (neu.notfallParallelMax !== undefined) bereinigt.notfallParallelMax = neu.notfallParallelMax;
+  for (const fk of ["fristNormalMin", "fristDringendMin", "fristKritischMin"]) {
+    if (neu[fk] !== undefined) bereinigt[fk] = neu[fk];
+  }
+  e.ausfallkette = {
+    ...bereinigt,
+    geaendertAm: new Date().toISOString(),
+    geaendertVon: sitzung && sitzung.person !== undefined ? sitzung.person : null,
+  };
+  return { mandant: { ...neuM, einstellungen: e } };
+}
+
+/** Ein neuer Betrieb bringt keine übermittelte Ausfallketten-Konfiguration mit (C-09). @param {any} m @returns {any} */
+export function ausfallketteVerwerfen(m) {
+  if (!m || typeof m !== "object" || !m.einstellungen || typeof m.einstellungen !== "object" || !("ausfallkette" in m.einstellungen)) return m;
+  const { ausfallkette: _ak, ...rest } = m.einstellungen; // eslint-disable-line no-unused-vars
+  return { ...m, einstellungen: rest };
+}
+
 /**
  * N-08 b (W209): Betriebsprotokoll-Zeilen für eine Änderung von `jugendschutz.mehrschichtig` — nur der Wert und die Richtung,
  * ohne Person (wer, steht im Protokollkopf und am Datensatz). Fehlend zählt als „aus“; eine unveränderte Einstellung ergibt nichts.
@@ -2736,6 +2804,10 @@ function zusammenfuehrenKern(gespeichert, uebermitteltRoh, sitzung, optionen = {
       const jugend = jugendschutzZusammen(ort.betrieb, geschickt, sitzung, rolle);
       if (jugend.grund) return { verweigert: jugend.grund };
       geschickt = jugend.mandant;
+      /* Automatisierte Ausfallkette (P0-C, C-09): nur org.edit, striktes Schema, Pflicht-freigabeRef bei Aktivierung. */
+      const ak = ausfallketteZusammen(ort.betrieb, geschickt, sitzung, rolle);
+      if (ak.grund) return { verweigert: ak.grund };
+      geschickt = ak.mandant;
       /* W214 (N-09): Art der Vertretung — nur mit CENTRIC_VERTRETUNG_ART und nur org.edit; sonst bleibt der gespeicherte Wert. */
       const vArt = vertretungArtZusammen(ort.betrieb, geschickt, sitzung, rolle);
       if (vArt.grund) return { verweigert: vArt.grund };
@@ -3016,7 +3088,7 @@ function zusammenfuehrenKern(gespeichert, uebermitteltRoh, sitzung, optionen = {
            Modulprotokoll entstehen nur über branchenmoduleZusammen (G2/G6, WP-19.0 Nachtrag). */
         if (!alt) {
           /* Interne Vorgaben (WP-I4) ebenso: nur über vorgabenZusammen (org.edit), nie mit dem neuen Betrieb. */
-          const neuerBetrieb = { ...kontobeginnVerwerfen(vertretungArtVerwerfen(jugendschutzVerwerfen(moduleinstellungenVerwerfen(geschickt)))) };   // W209 G2; ANW-T01-1 F6
+          const neuerBetrieb = { ...ausfallketteVerwerfen(kontobeginnVerwerfen(vertretungArtVerwerfen(jugendschutzVerwerfen(moduleinstellungenVerwerfen(geschickt))))) };   // W209 G2; ANW-T01-1 F6; C-09
           delete neuerBetrieb.vorgaben;
           /* § 5 Abs. 2 ArbZG ebenso: nur über ruhezeitAusnahmeZusammen, das Wer und Wann selbst setzt. */
           if (neuerBetrieb.einstellungen && typeof neuerBetrieb.einstellungen === "object" && ABS2_FELD in neuerBetrieb.einstellungen) {

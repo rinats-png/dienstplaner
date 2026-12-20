@@ -83,7 +83,7 @@ export const PARAMETER_TYPEN = Object.freeze(["boolean", "zahl", "text", "auswah
  *   maxLaenge?: number,
  *   vorlaeufig?: boolean,
  *   text?: string,
- *   grundlage?: { gesetzMax?: number, gesetzText?: string, bezeichnung: string, einheit?: string, nichtGeprueft?: boolean },
+ *   grundlage?: { gesetzMax?: number, gesetzText?: string, bezeichnung: string, einheit?: string, nichtGeprueft?: boolean, rechtsgrundlagen?: readonly string[] },
  * }} ParameterSchema
  */
 
@@ -250,6 +250,7 @@ export const BRANCHENMODULE = Object.freeze([
           gesetzText: "höchstens 12 Kalendermonate (§ 7 Abs. 8 S. 1 ArbZG; bei Zulassung nach § 7 Abs. 5 ArbZG höchstens 6 Kalendermonate oder 24 Wochen)",
           bezeichnung: "Ausgleichszeitraum in Kalendermonaten",
           einheit: "Kalendermonate",
+          rechtsgrundlagen: ["abs5", "abs1", "abs2", "abs3", "abs8"],
         },
       },
       kontoModus: { typ: "auswahl", standard: "aus", werte: ["aus", "arbeitszeit", "faktor"], vorlaeufig: true,
@@ -434,19 +435,35 @@ export const GRUNDLAGE_MAX = 1000;
    Gültigkeitszeitraum ihrer Grundlage. Dargestellt wird sie als „betriebliche Grenze nach <Grundlage>“, nie als gesetzlich.
    Die gesetzlichen Prüfungen (Ruhezeit, Höchstarbeitszeit) bleiben davon unberührt.
    -------------------------------------------------------------------------- */
-/** @typedef {{ art: "tarifvertrag" | "betriebsvereinbarung", bezeichnung: string, fundstelle: string, gueltigVon: string, gueltigBis?: string | null }} GrenzGrundlage */
+/** @typedef {{ art: "tarifvertrag" | "betriebsvereinbarung", bezeichnung: string, fundstelle: string, gueltigVon: string, gueltigBis?: string | null, rechtsgrundlage?: "abs5" | "abs1" | "abs2" | "abs3" | "abs8" }} GrenzGrundlage */
 export const GRENZE_UNGUELTIG_CODE = "GRENZE_UNGUELTIG";
 export const GRENZE_GRUNDLAGE_ARTEN = Object.freeze({ tarifvertrag: "Tarifvertrag", betriebsvereinbarung: "Betriebsvereinbarung" });
+export const AUSGLEICHS_RECHTSGRUNDLAGEN = Object.freeze(["abs5", "abs1", "abs2", "abs3", "abs8"]);
 const GRENZ_GRUNDLAGE_FELDER = ["art", "bezeichnung", "fundstelle", "gueltigVon", "gueltigBis"];
 export const GRENZ_TEXT_MAX = 200;
 const tagKurzDe = (t) => `${t.slice(8, 10)}.${t.slice(5, 7)}.${t.slice(0, 4)}`;
 const tagFormOk = (t) => typeof t === "string" && /^\d{4}-\d{2}-\d{2}$/.test(t) && !Number.isNaN(Date.parse(`${t}T00:00:00Z`))
   && new Date(`${t}T00:00:00Z`).toISOString().slice(0, 10) === t;
 
-/** Prüft die Grundlage einer betrieblichen Grenze. Liefert den Grund, sonst null. @param {any} g */
-export function pruefeGrenzGrundlage(g) {
+/** Ermittelt die wirksame gesetzliche Obergrenze unter Berücksichtigung von § 7 Abs. 5 (max. 6) vs. Abs. 1/2/3/8 (max. 12). */
+function gesetzMaxFuerGrundlage(gs, grundlage) {
+  const basisMax = gs && typeof gs.gesetzMax === "number" ? gs.gesetzMax : undefined;
+  if (gs && Array.isArray(gs.rechtsgrundlagen) && grundlage && typeof grundlage === "object") {
+    const rg = grundlage.rechtsgrundlage;
+    const istAbs5 = rg === "abs5"
+      || (!rg && typeof grundlage.fundstelle === "string"
+        && /§\s*7\s*Abs\.?\s*5\b/i.test(grundlage.fundstelle)
+        && !/Abs\.?\s*(?:[1238])\b/i.test(grundlage.fundstelle));
+    if (istAbs5) return basisMax === undefined ? 6 : Math.min(basisMax, 6);
+  }
+  return basisMax;
+}
+
+/** Prüft die Grundlage einer betrieblichen Grenze. Liefert den Grund, sonst null. @param {any} g @param {any} [schemaGrundlage] */
+export function pruefeGrenzGrundlage(g, schemaGrundlage = null) {
   if (!istObjekt(g)) return "Grundlage fehlt (Art, Bezeichnung, Fundstelle, gültig ab).";
-  const fremd = Object.keys(g).find((k) => !GRENZ_GRUNDLAGE_FELDER.includes(k));
+  const mitRechtsbasis = !!(schemaGrundlage && Array.isArray(schemaGrundlage.rechtsgrundlagen));
+  const fremd = Object.keys(g).find((k) => !GRENZ_GRUNDLAGE_FELDER.includes(k) && !(mitRechtsbasis && k === "rechtsgrundlage"));
   if (fremd) return `Grundlage: Feld „${String(fremd).slice(0, 40)}“ ist unbekannt.`;
   if (!hat(GRENZE_GRUNDLAGE_ARTEN, g.art)) return "Grundlage: Art fehlt — Tarifvertrag oder Betriebsvereinbarung.";
   for (const [k, name] of [["bezeichnung", "Bezeichnung"], ["fundstelle", "Fundstelle"]]) {
@@ -457,6 +474,11 @@ export function pruefeGrenzGrundlage(g) {
   if (!(g.gueltigBis === undefined || g.gueltigBis === null || g.gueltigBis === "")) {
     if (!tagFormOk(g.gueltigBis)) return "Grundlage: „Gültig bis“ ist kein gültiger Tag (JJJJ-MM-TT).";
     if (g.gueltigBis < g.gueltigVon) return "Grundlage: „Gültig bis“ liegt vor „Gültig ab“.";
+  }
+  if (mitRechtsbasis && g.rechtsgrundlage !== undefined && g.rechtsgrundlage !== null) {
+    if (typeof g.rechtsgrundlage !== "string" || !schemaGrundlage.rechtsgrundlagen.includes(g.rechtsgrundlage)) {
+      return `Grundlage: Rechtsgrundlage ungültig (erlaubt: ${schemaGrundlage.rechtsgrundlagen.join(", ")}).`;
+    }
   }
   return null;
 }
@@ -477,16 +499,21 @@ export function grundlageGueltigText(g) {
  * @param {BranchenModul} mod @param {ParameterSchema} schema @param {any} wert @param {any} grundlage
  */
 function grenzeFehler(mod, schema, wert, grundlage) {
-  const gs = /** @type {{ gesetzMax: number, gesetzText: string, bezeichnung: string }} */ (schema.grundlage);
+  const gs = /** @type {{ gesetzMax: number, gesetzText: string, bezeichnung: string, rechtsgrundlagen?: readonly string[] }} */ (schema.grundlage);
   const wo = `Branchenmodul ${mod.name}, ${gs.bezeichnung}`;
   /* Review W13 (Low): Eine mitgeschickte Grundlage wird immer geprüft, auch beim Vorgabewert — sonst ließe sich
      beliebiger Inhalt speichern. (Ein unveränderter Stand kommt hier nicht an.) */
-  if (grundlage !== undefined) { const fg = pruefeGrenzGrundlage(grundlage); if (fg) return `${wo}: ${fg}`; }
+  if (grundlage !== undefined) { const fg = pruefeGrenzGrundlage(grundlage, gs); if (fg) return `${wo}: ${fg}`; }
   if (wert === undefined || Object.is(wert, schema.standard)) return null;
-  if (typeof gs.gesetzMax === "number" && typeof wert === "number" && wert > gs.gesetzMax)
+  const effMax = gesetzMaxFuerGrundlage(gs, grundlage);
+  if (typeof effMax === "number" && typeof wert === "number" && wert > effMax) {
+    if (effMax === 6 && gs.gesetzMax === 12) {
+      return `${wo}: Das gesetzliche Schutzniveau darf nicht unterschritten werden — bei Zulassung nach § 7 Abs. 5 ArbZG höchstens 6 Kalendermonate.`;
+    }
     return `${wo}: Das gesetzliche Schutzniveau darf nicht unterschritten werden — ${gs.gesetzText}.`;
+  }
   if (grundlage === undefined) return `${wo}: Ohne Grundlage (Tarifvertrag oder Betriebsvereinbarung mit Fundstelle und Gültigkeit) keine Abweichung von der Vorgabe.`;
-  const f = pruefeGrenzGrundlage(grundlage);
+  const f = pruefeGrenzGrundlage(grundlage, gs);
   return f ? `${wo}: ${f}` : null;
 }
 
@@ -510,9 +537,10 @@ export function betrieblicheGrenzeStand(m, id, k, tag, liste = BRANCHENMODULE) {
   const g = e && istObjekt(e.grundlagen) && hat(e.grundlagen, k) ? e.grundlagen[k] : undefined;
   if (typeof wert === "number") {
     if (!(wert > 0)) return { zustand: "keine" };
-    if (typeof schema.grundlage.gesetzMax === "number" && wert > schema.grundlage.gesetzMax) return { zustand: "ueberGesetz", wert, schema };
+    const effMax = gesetzMaxFuerGrundlage(schema.grundlage, g);
+    if (typeof effMax === "number" && wert > effMax) return { zustand: "ueberGesetz", wert, ...(g ? { grundlage: g } : {}), schema };
   }
-  if (pruefeGrenzGrundlage(g)) return { zustand: "ohneGrundlage", wert, schema };
+  if (pruefeGrenzGrundlage(g, schema.grundlage)) return { zustand: "ohneGrundlage", wert, schema };
   if (!tagFormOk(tag) || tag < g.gueltigVon || (g.gueltigBis && tag > g.gueltigBis)) return { zustand: "ausserhalb", wert, grundlage: g, schema };
   return { zustand: "wirksam", wert, grundlage: g, schema };
 }
@@ -645,9 +673,14 @@ export function pruefeModulEinstellung(id, wert, liste = BRANCHENMODULE, vorher 
     if (f) return f;
   }
   if (id === "bereitschaftsdienst" && istObjekt(wert.parameter)) {
-    const km = Number(wert.parameter.ausgleichsKalendermonate);
-    const aw = Number(wert.parameter.ausgleichsWochen);
-    if (Number.isFinite(km) && km > 0 && Number.isFinite(aw) && aw > 1) {
+    const pAlt = istObjekt(vorher) && istObjekt(vorher.parameter) ? vorher.parameter : {};
+    const kmRaw = hat(wert.parameter, "ausgleichsKalendermonate") ? wert.parameter.ausgleichsKalendermonate : pAlt.ausgleichsKalendermonate;
+    const awRaw = hat(wert.parameter, "ausgleichsWochen") ? wert.parameter.ausgleichsWochen : pAlt.ausgleichsWochen;
+    const gleichAusgleich = JSON.stringify(kmRaw) === JSON.stringify(pAlt.ausgleichsKalendermonate)
+      && JSON.stringify(awRaw) === JSON.stringify(pAlt.ausgleichsWochen);
+    const km = Number(kmRaw);
+    const aw = Number(awRaw);
+    if (!(istObjekt(vorher) && gleichAusgleich) && Number.isFinite(km) && km > 0 && Number.isFinite(aw) && aw > 1) {
       return "Ausgleichszeitraum bitte entweder in Wochen oder in Kalendermonaten festlegen, nicht in beiden gleichzeitig.";
     }
   }

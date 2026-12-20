@@ -230,18 +230,33 @@ export function waehleRundenGroesse(kette, konfig) {
 /**
  * Erkennt alle aktuellen Unterbesetzungen im Plan (§ 6.1).
  * Ignoriert vergangene Tage, abgeschlossene Monate und unbestätigte/offene Krankmeldungen (RB-2/RB-5 fail-closed).
+ * Mit optionalem `personId` werden ausschließlich die von dieser Person am jeweiligen Tag verlassenen Dienste
+ * geprüft (C-10: verhindert Falsch-Stempelung fremder vorbestehender Lücken).
  * @param {any} m
- * @param {{ heute?: string, tage?: number, ausloeser?: string }} [opt]
+ * @param {{ heute?: string, tage?: number, ausloeser?: string, personId?: string | null }} [opt]
  */
-export function erkenneUnterbesetzungen(m, { heute, tage = 14, ausloeser = "planaenderung" } = {}) {
+export function erkenneUnterbesetzungen(m, { heute, tage = 14, ausloeser = "planaenderung", personId = null } = {}) {
   if (!istObj(m) || !heute) return [];
+  const dauerTage = Math.max(1, Math.min(366, Number.isInteger(tage) ? tage : 14));
+  const zielPerson = personId !== null && personId !== undefined
+    ? (Array.isArray(m.personen) ? m.personen : []).find((p) => p && gleich(p.id, personId)) || null
+    : null;
+  if (personId !== null && personId !== undefined && !zielPerson) return [];
   const funde = [];
-  for (let i = 0; i < tage; i++) {
+  for (let i = 0; i < dauerTage; i++) {
     const d = addDays(heute, i);
     const ym = d.slice(0, 7);
     if (monatAbgeschlossen(m, ym)) continue;
+    let verlassenerDienst = null;
+    if (zielPerson) {
+      const pt = personTag(m, zielPerson, d);
+      if (pt.abweichung && pt.abweichung !== "-") verlassenerDienst = String(pt.abweichung);
+      else if (pt.abweichung === null && pt.plan && pt.plan !== "-") verlassenerDienst = String(pt.plan);
+      if (!verlassenerDienst) continue;
+    }
     const bes = besetzung(m, d);
     for (const [dienstId, b] of Object.entries(bes)) {
+      if (verlassenerDienst && !gleich(dienstId, verlassenerDienst)) continue;
       if (b && !b.bedarfOffen && Number.isFinite(b.soll) && b.soll > 0 && b.diff < 0) {
         funde.push({
           datum: d,
