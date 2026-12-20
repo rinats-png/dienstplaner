@@ -123,7 +123,42 @@ export function mindestTagOffen(m, da, d) {
 /* Abwesenheiten je Person, einmal je Zwischenspeicher (merk) — sonst liefe jeder Tag jeder Person über die ganze Liste. */
 const ABW_INDEX = Symbol("abwesenheiten je Person");
 const LEERE_ABW = Object.freeze([]);
+const LEERE_ARTEN = Object.freeze([]);
 const POSTEN_QUELLE_INDEX = Symbol("posten je quelle");
+const ABW_KEY_INDEX = Symbol("abweichungen je Person");
+function abweichungFuer(m, pid, d, merk) {
+  const ab = m.abweichungen;
+  if (!objekt(ab)) return undefined;
+  let entry = merk.get(ABW_KEY_INDEX);
+  if (!entry || entry.quelle !== ab) {
+    const keys = Object.keys(ab);
+    if (keys.length === 0) {
+      entry = { quelle: ab, leer: true, byPerson: null };
+    } else if (keys.length <= 20000) {
+      const byPerson = new Map();
+      for (let i = 0; i < keys.length; i += 1) {
+        const k = keys[i];
+        const sep = k.lastIndexOf("|");
+        if (sep < 1) continue;
+        const pKey = k.slice(0, sep);
+        const tag = k.slice(sep + 1);
+        let jeTag = byPerson.get(pKey);
+        if (!jeTag) { jeTag = new Map(); byPerson.set(pKey, jeTag); }
+        jeTag.set(tag, ab[k]);
+      }
+      entry = { quelle: ab, leer: false, byPerson };
+    } else {
+      entry = { quelle: ab, leer: false, byPerson: null };
+    }
+    merk.set(ABW_KEY_INDEX, entry);
+  }
+  if (entry.leer) return undefined;
+  if (entry.byPerson) {
+    const jeTag = entry.byPerson.get(typeof pid === "string" ? pid : String(pid));
+    return jeTag ? jeTag.get(d) : undefined;
+  }
+  return ab[`${pid}|${d}`];
+}
 function abwesenheitenVon(m, pid, merk) {
   let idx = merk.get(ABW_INDEX);
   if (!idx) {
@@ -205,18 +240,21 @@ export function planTag(m, p, d, merk = new Map()) {
   const eid = einheitAm(p, d);
   /* Schichtfolge mit Teilzeit (IMP-6: bei eingeschalteter Planwirkung das zugeordnete Modell; aus: wörtlich wie bisher). */
   const plan = planDienst(m, p, d, eid);
-  const ab = objekt(m.abweichungen) ? m.abweichungen[`${p.id}|${d}`] : undefined;
+  const ab = abweichungFuer(m, p.id, d, merk);
   let basis = ab !== undefined ? (ab === "-" ? null : ab) : plan;
   if (ab === undefined && plan) {
     const po = postenFuerQuelle(m, plan, merk);
     if (po && postenBesatzung(m, eid, d, po.id, merk).has(p.id)) basis = po.id;
   }
   const abws = abwesenheitenVon(m, p.id, merk);
-  let arten = [];
+  let arten = LEERE_ARTEN;
   if (abws.length) {
     for (let i = 0; i < abws.length; i += 1) {
       const a = abws[i];
-      if (a.von <= d && a.bis >= d) arten.push(String(a.art));
+      if (a.von <= d && a.bis >= d) {
+        if (arten === LEERE_ARTEN) arten = [String(a.art)];
+        else arten.push(String(a.art));
+      }
     }
   }
   return { dienstId: arten.length ? null : basis, plan, arten };
@@ -612,6 +650,7 @@ export function* istEinfrierenSchritte(m, monat) {
   const jahr = Number(monat.slice(0, 4));
   let uebertragen = false;
   const bIndex = bereitschaftIndex(m);
+  ctx.bIndex = bIndex;
   for (const p of liste(m.personen)) {
     const k = `${p.id}|${monat}`;
     if (!aus[k]) continue;
@@ -637,7 +676,7 @@ export function* istEinfrierenSchritte(m, monat) {
     const neustart = neustartIm(p, basisAb, monatsende(monat)), ab = neustart || basisAb;
     const vorBeginn = ab.slice(0, 7) > monat;
     const ka = ab.slice(0, 7) === monat && ab !== `${monat}-01`
-      ? { ab, ig: r2(summeAusTagen(w, monat, p.id, ab).ig + bereitschaftKontoStd(m, p.id, ab, monatsende(monat))), s: sollZeitraum(m, p, ab, monatsende(monat)) } : null;
+      ? { ab, ig: r2(summeAusTagen(w, monat, p.id, ab).ig + bereitschaftKontoStd(m, p.id, ab, monatsende(monat), bIndex)), s: sollZeitraum(m, p, ab, monatsende(monat)) } : null;
     const dieser = ka ? { ig: ka.ig, s: ka.s } : { ig: t.ig, s: aus[k].s };
     /* Anfang des Jahres (E-KONTO-3 A, stundenkonto-uebertrag.mjs): bis 2026 und im ersten Kontojahr der Stundenübertrag,
        danach der Endsaldo des Vorjahres nach der Regel des Betriebs — abgeleitet, festgehalten in ue und uj. null: Der
@@ -796,8 +835,8 @@ function summeAusTagen(w, monat, pid, ab = null) {
   return { g: r2(g), gg: r2(gg), ig: r2(g + gg), br: [r2(ber), r2(ruf)] };
 }
 
-function bereitschaftKontoStd(m, pid, von, bis) {
-  const bk = bereitschaftKontoTage(m, pid, von, bis);
+function bereitschaftKontoStd(m, pid, von, bis, index = undefined) {
+  const bk = bereitschaftKontoTage(m, pid, von, bis, index ? { index } : undefined);
   if (bk.modus === "aus") return 0;
   return Object.values(bk.tage).reduce((a, x) => a + x, 0) / 60;
 }
@@ -843,7 +882,7 @@ function monatFuerKonto(m, p, mon, merk, ctx, ab = null) {
   }
   /* Offen: wie heute gerechnet — dieselbe Tagesrechnung wie beim Einfrieren, ohne Zuschläge/Freeze-Kopie. */
   const s = ab ? sollZeitraum(m, p, ab, monatsende(mon)) : sollMonat(m, p, mon);
-  const bk = bereitschaftKontoStd(m, p.id, ab || `${mon}-01`, monatsende(mon));
+  const bk = bereitschaftKontoStd(m, p.id, ab || `${mon}-01`, monatsende(mon), ctx.bIndex);
   const basisIg = istGesamtOffen(m, p, mon, merk, ctx, ab);
   return { ig: r2(basisIg + bk), s };
 }
