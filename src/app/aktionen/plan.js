@@ -8,6 +8,7 @@ import { uid, zweiterZeiten } from "../../lib/format.js";
 import { REGELSTAND, addDays } from "../../regelwerk.js";
 import { baueMitteilung } from "../../lib/zustellung.js";
 import { fKurz, heute, MON } from "../../lib/datum.js";
+import { bestaetigeDialog, rueckfrageVerfuegbar, mitBestaetigung } from "../../ui/rueckfrage.jsx";
 import * as SP from "../../speicher.js";
 import { sofortOderKlassisch } from "../../lib/sofortweg.js";
 import { genehmigungVeraltet, abwesenheitHinweis, eintragHinweis, bewusstBestaetigt } from "../../lib/veraltet.js";
@@ -323,7 +324,9 @@ export function aktionenPlan(k) {
             + (erg && Array.isArray(erg.hinweise) && erg.hinweise.length ? ` Hinweis: ${erg.hinweise.join(" · ")}` : ""));
           return true;
         } catch (e) {
-          if (e && e.code === "ABSCHLUSS_PRUEFFAELLE" && typeof window !== "undefined" && window.confirm(e.message)) {
+          if (e && e.code === "ABSCHLUSS_PRUEFFAELLE"
+            && rueckfrageVerfuegbar()
+            && await bestaetigeDialog(e.message, { titel: "Trotz Prüffällen abschließen?", jaText: "Trotzdem abschließen", neinText: "Abbrechen", gefahr: true })) {
             try {
               const erg = await SP.monatsabschluss("abschliessen", monat, { trotzPrueffaellen: true, ...zusatz }); await uebernehmen(erg);
               melde(`Monat abgeschlossen${ausnahmeText} — die offenen Prüffälle stehen im Verlauf.`
@@ -363,12 +366,13 @@ export function aktionenPlan(k) {
         /* W193 (F12 C): ungeklärte Anträge in eigener Sache — nur solche mit Frist (der Server setzt sie nur mit Schalter). */
         const klaerungK = klaerungenImMonat(sitz.mandant, monat, { nurMitFrist: true });
         const ug = ungepruefteIstZeiten(sitz.mandant, monat);   // Entscheidung 14.12.2026 Nr. 6
-        if (!window.confirm(`Lohnexport für ${monatText(monat)} bestätigen (Revision ${exportStand.revision}, Prüfsumme ${String(exportStand.abdruck).slice(0, 12)})?`
+        if (!(await bestaetigeDialog(`Lohnexport für ${monatText(monat)} bestätigen (Revision ${exportStand.revision}, Prüfsumme ${String(exportStand.abdruck).slice(0, 12)})?`
           + (ug ? `\n\n${ug.text}` : "")
           + (klaerungK.offen ? `\n\n${KLAERUNGSFRIST_HINWEIS_LOHN(klaerungK)}` : "")
           + (rf.vormonate ? `\n\n${rf.text}\nBegründung: ${trotzVormonat.grund}` : "")
           + (ohneZweiteFreigabe ? `\n\nOhne zweite Freigabe (einzige freigabeberechtigte Person). Begründung: ${ohneZweiteFreigabe.grund}` : "")
-          + "\n\nDanach lässt sich der Monat nicht mehr einfach wiederöffnen — Änderungen brauchen den Korrekturprozess.")) return false;
+          + "\n\nDanach lässt sich der Monat nicht mehr einfach wiederöffnen — Änderungen brauchen den Korrekturprozess.",
+        { titel: "Lohnexport bestätigen", jaText: "Lohnexport bestätigen", neinText: "Abbrechen", gefahr: true }))) return false;
         try {
           const erg = await SP.monatsabschluss("lohnexport", monat, { exportStand, trotzVormonat, ohneZweiteFreigabe });
           EXPORT_STAND.delete(schluessel);
@@ -389,9 +393,10 @@ export function aktionenPlan(k) {
         if (!exportStand) { melde(`Bitte zuerst die Lohnausgabe für ${monatText(monat)} erzeugen — freigegeben wird genau die ausgegebene Datei.`); return false; }
         const klaerungF = klaerungenImMonat(sitz.mandant, monat, { nurMitFrist: true });   // W193 (F12 C), wie beim Bestätigen
         const ug = ungepruefteIstZeiten(sitz.mandant, monat);
-        if (!window.confirm(`Lohnexport für ${monatText(monat)} freigeben (Prüfsumme ${String(exportStand.abdruck).slice(0, 12)})?\n\nBestätigen muss danach eine andere Person.`
+        if (!(await bestaetigeDialog(`Lohnexport für ${monatText(monat)} freigeben (Prüfsumme ${String(exportStand.abdruck).slice(0, 12)})?\n\nBestätigen muss danach eine andere Person.`
           + (ug ? `\n\n${ug.text}` : "")
-          + (klaerungF.offen ? `\n\n${KLAERUNGSFRIST_HINWEIS_LOHN(klaerungF)}` : ""))) return false;
+          + (klaerungF.offen ? `\n\n${KLAERUNGSFRIST_HINWEIS_LOHN(klaerungF)}` : ""),
+        { titel: "Lohnexport freigeben", jaText: "Lohnexport freigeben", neinText: "Abbrechen" }))) return false;
         try {
           const erg = await SP.monatsabschluss("lohnexport-freigeben", monat, { exportStand });
           await serverstandNachladen((s2) => ({ ...s2, mandanten: s2.mandanten.map((m) => m.id !== (s2.session || {}).mandantId ? m
@@ -661,16 +666,7 @@ export function aktionenPlan(k) {
         const vorher = sitz && sitz.mandant && Array.isArray(sitz.mandant.personen) ? sitz.mandant.personen.find((x) => x.id === pid) : null;
         const rv = vorher ? eintrittUebernehmen(vorher, roh) : null;
         const plan = rv && rv.ok ? eintrittVerlegung(vorher, rv.wert, sitz.mandant.freigaben) : null;
-        let freigabeBestaetigt = false;
-        if (plan && plan.freigegeben.length) {
-          const monate = plan.freigegeben.map((ym) => monatText(ym)).join(", ");
-          const ja = typeof window !== "undefined" && typeof window.confirm === "function" && window.confirm(
-            `Der Eintritt verlegt die erste Zugehörigkeit von ${fKurz(plan.von)} auf ${fKurz(plan.auf)}. Davon ist der freigegebene Plan `
-            + `für ${monate} betroffen: Dienste ab ${fKurz(plan.auf)} werden neu berechnet. Trotzdem ändern?`);
-          if (!ja) { melde("Eintritt nicht geändert: Die Verlegung reicht in einen freigegebenen Monat."); return; }
-          freigabeBestaetigt = true;
-        }
-        mUpd((m) => {
+        const ausfuehren = (freigabeBestaetigt) => mUpd((m) => {
           const p = m.personen.find((x) => x.id === pid); if (!p) return m;
           const r = eintrittUebernehmen(p, roh);
           if (!r.ok) { melde(r.fehler); return m; }
@@ -689,6 +685,17 @@ export function aktionenPlan(k) {
             + `${fKurz(v.von)} auf ${fKurz(v.auf)} verlegt, Dienste ab ${fKurz(v.auf)} neu berechnet.`);
           return { ...m, personen: m.personen.map((x) => (x.id === pid ? { ...x, eintritt: r.wert, ...(zug ? { zugehoerigkeit } : {}) } : x)) };
         }, "Eintritt geändert");
+        if (plan && plan.freigegeben.length) {
+          const monate = plan.freigegeben.map((ym) => monatText(ym)).join(", ");
+          const frage = `Der Eintritt verlegt die erste Zugehörigkeit von ${fKurz(plan.von)} auf ${fKurz(plan.auf)}. Davon ist der freigegebene Plan `
+            + `für ${monate} betroffen: Dienste ab ${fKurz(plan.auf)} werden neu berechnet. Trotzdem ändern?`;
+          return mitBestaetigung(frage,
+            { titel: "Eintritt ändern?", jaText: "Trotzdem ändern", neinText: "Abbrechen", gefahr: true },
+            () => ausfuehren(true),
+            undefined,
+            () => melde("Eintritt nicht geändert: Die Verlegung reicht in einen freigegebenen Monat."));
+        }
+        ausfuehren(false);
       },
       setzeRolle: (pid, r) => mUpd((m) => {
         const p = (m.personen || []).find((x) => x.id === pid);
@@ -710,6 +717,13 @@ export function aktionenPlan(k) {
         const d = roh ? String(roh).trim() || null : null;
         const vorher = ref.current.mandanten.find((x) => x.id === ref.current.session.mandantId)?.personen.find((x) => x.id === pid);
         if (typeof roh === "string" && !d && (!vorher || !vorher.austritt)) return;
+        const ausfuehren = () => {
+          /* S1: War der Austritt schon wirksam, hebt seine Rücknahme oder Verschiebung die Sperre des Zugangs nicht auf. */
+          if (vorher && vorher.austritt && vorher.austritt < heute() && (!d || d >= heute()))
+            melde(`Ein früherer Zugang bleibt gesperrt. ${neuVergebenText(vorher.rolle)}`);
+          mUpd((m) => ({ ...m, personen: m.personen.map((p) => p.id === pid ? { ...p, austritt: d } : p) }),
+            d ? "Austritt eingetragen" : "Austritt zurückgenommen");
+        };
         if (d) {
           const p = vorher;
           const fehler = austrittWertFehler(d, p && aktuellerBeginn(p));
@@ -724,16 +738,17 @@ export function aktionenPlan(k) {
           const endet = p && p.rolle === "leitung" && d < heute() && !(p.austritt && p.austritt < heute());
           const weit = austrittWeitZurueck(d, heute());
           const tagText = d.split("-").reverse().join(".");
-          if ((weit || endet) && !window.confirm([weit ? `Der Austritt ${tagText} liegt mehr als 12 Monate zurück.` : `Austritt zum ${tagText} eintragen?`,
-            "Der Zugang endet damit sofort und bleibt auch nach einer Rücknahme gesperrt.",
-            p && p.rolle === "leitung" ? NEU_VERGEBEN_LEITUNG : "",
-            weit ? "Der nächste Löschlauf kann die Person unwiderruflich anonymisieren. Trotzdem eintragen?" : ""].filter(Boolean).join(" "))) return;
+          if (weit || endet) {
+            const frage = [weit ? `Der Austritt ${tagText} liegt mehr als 12 Monate zurück.` : `Austritt zum ${tagText} eintragen?`,
+              "Der Zugang endet damit sofort und bleibt auch nach einer Rücknahme gesperrt.",
+              p && p.rolle === "leitung" ? NEU_VERGEBEN_LEITUNG : "",
+              weit ? "Der nächste Löschlauf kann die Person unwiderruflich anonymisieren. Trotzdem eintragen?" : ""].filter(Boolean).join(" ");
+            return mitBestaetigung(frage,
+              { titel: "Austritt eintragen?", jaText: "Austritt eintragen", neinText: "Abbrechen", gefahr: true },
+              ausfuehren);
+          }
         }
-        /* S1: War der Austritt schon wirksam, hebt seine Rücknahme oder Verschiebung die Sperre des Zugangs nicht auf. */
-        if (vorher && vorher.austritt && vorher.austritt < heute() && (!d || d >= heute()))
-          melde(`Ein früherer Zugang bleibt gesperrt. ${neuVergebenText(vorher.rolle)}`);
-        mUpd((m) => ({ ...m, personen: m.personen.map((p) => p.id === pid ? { ...p, austritt: d } : p) }),
-          d ? "Austritt eingetragen" : "Austritt zurückgenommen");
+        ausfuehren();
       },
       toggleQual: (pid, qid) => mUpd((m) => ({ ...m, personen: m.personen.map((p) => p.id === pid
         ? { ...p, qualifikationen: p.qualifikationen.includes(qid) ? p.qualifikationen.filter((x) => x !== qid) : [...p.qualifikationen, qid] } : p) }), null),

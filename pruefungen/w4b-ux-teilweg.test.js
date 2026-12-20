@@ -168,10 +168,11 @@ describe("3a. Sitzungswechsel mit anderem Zugangscode: erst Rückfrage, dann ver
     expect(aufrufe.filter((a) => a.opt.method === "PUT")).toHaveLength(1);
   });
 
-  it("speicherlage.jsx nutzt codeSitzungUebernehmen mit Bestätigungs-Rückfrage", () => {
+  it("speicherlage.jsx nutzt codeSitzungUebernehmen mit Crystal-1.5-Bestätigungsdialog", () => {
     const q = lies("../src/ansichten/speicherlage.jsx");
     expect(q).toContain("SP.codeSitzungUebernehmen(");
-    expect(q).toContain("window.confirm(");
+    expect(q).toContain("bestaetigeDialog(");
+    expect(q).not.toContain("window.confirm");
     expect(q).toContain('ergAn === "abgebrochen"');
     expect(q).not.toContain("SP.anmelden(");
   });
