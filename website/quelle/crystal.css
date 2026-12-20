@@ -66,7 +66,8 @@ body:not(.start) .horizont::after{background:var(--web-scrim-unter)}
 .rechner{border-top:0; gap:24px var(--spalt)}
 .rechner-ein{padding:24px 0}
 .rechner-aus{padding:28px 26px; margin-top:24px; background:var(--web-glas-stark)}
-.k-form{padding:28px 26px}
+.k-form{padding:28px 26px; align-self:start; align-content:start}
+.k-hinweis:empty{display:none}
 .k-seite{gap:12px}
 .k-seite .karte{border-top:var(--kantenbreite) solid var(--web-kante)}
 .ra-zeilen{border-top-color:var(--haarlinie)}
@@ -140,6 +141,12 @@ body:not(.start) .horizont::after{background:var(--web-scrim-unter)}
 
 /* ── Formulare ── */
 input:not([type=checkbox]):not([type=radio]),select,textarea{background:var(--web-feld); border-radius:var(--r-mittel)}
+select{appearance:none; -webkit-appearance:none; padding-right:38px;
+  background-image:linear-gradient(45deg,transparent 50%,var(--text-dim) 50%),linear-gradient(135deg,var(--text-dim) 50%,transparent 50%);
+  background-position:calc(100% - 20px) 50%,calc(100% - 14px) 50%; background-size:6px 6px,6px 6px; background-repeat:no-repeat}
+#rechner-betriebsleiter{max-width:10rem; justify-self:start}
+.ra-summe.ist-text{font-size:clamp(1.85rem,1.45rem + 1.5vw,2.5rem); letter-spacing:-.025em; line-height:1.15}
+.ra-summe.ist-text em{display:none}
 .check-feld{border-radius:var(--r-mittel); background:var(--web-feld)}
 .rr-tasten button{background:var(--web-feld)}
 :focus-visible{outline-offset:3px}
@@ -237,7 +244,7 @@ input:not([type=checkbox]):not([type=radio]),select,textarea{background:var(--we
 .art-bild{margin:40px 0; text-align:left}
 
 /* ── Beispielansichten: Besetzung und Anträge ── */
-.beispiele{display:grid; grid-template-columns:repeat(auto-fit,minmax(min(100%,24rem),1fr)); gap:28px var(--spalt); align-items:start}
+.beispiele{display:grid; grid-template-columns:minmax(0,1fr); gap:28px var(--spalt); align-items:start}
 .besetzung{padding:24px 26px}
 .besetzung h3,.antraege h3{margin:0 0 4px; font-size:1.375rem}
 .besetzung .tabelle-w{margin:12px 0; padding:4px 10px; background:transparent; border:0; box-shadow:none; backdrop-filter:none; -webkit-backdrop-filter:none}
@@ -318,6 +325,7 @@ html:not(.js) .antrag{cursor:default}
     border:1px solid CanvasText; background:Canvas; forced-color-adjust:auto; -webkit-backdrop-filter:none; backdrop-filter:none; box-shadow:none}
   .antrag[aria-pressed="true"]{outline:2px solid Highlight}
   .chip{border:1px solid CanvasText}
+  select{appearance:auto; background-image:none; padding-right:12px}
 }
 @media (prefers-reduced-motion:reduce){ .btn:hover,.btn:active{transform:none} }
 @media print{ .horizont{display:none} .kopf{position:static} }

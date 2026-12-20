@@ -87,12 +87,12 @@ describe("website-quelle: Dateien", () => {
     for (const f of alle) expect(statSync(join(WEB, f)).size, f).toBeLessThan(5 * 1024 * 1024);
   });
 
-  it("DIST-SHA256 ist gueltig: 30 Dateien (Crystal 1.5 CR15-A: 5 Marken-SVGs, optik.css, optik.js, Geist, 16 Seiten), sortiert, LF, keine Pfade nach draussen", () => {
+  it("DIST-SHA256 ist gueltig: 36 Dateien (Crystal 1.5 CR-03-WEB-FIX: 5 Marken-SVGs, horizont.svg, 4 PNG-Icons/OG, manifest, optik.css, optik.js, Geist, 16 Seiten), sortiert, LF, keine Pfade nach draussen", () => {
     const roh = readFileSync(LISTE, "utf8");
     expect(roh.includes("\r")).toBe(false);
     const m = liste();
     const namen = Object.keys(m);
-    expect(namen.length).toBe(30);
+    expect(namen.length).toBe(36);
     expect(namen).toEqual([...namen].sort((a, b) => (a < b ? -1 : a > b ? 1 : 0)));
     for (const n of namen) expect(n.startsWith("/") || n.includes("..")).toBe(false);
   });

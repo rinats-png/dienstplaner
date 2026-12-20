@@ -21,7 +21,7 @@
   .tf-sp,.vorschau-karte,.karte,.zelle,.k-form,.rechner-aus,.besetzung,.antr-liste{min-width:0;max-width:100%}
 
   /* Lange Tarif- & Paketnamen sauber umbrechen (nie neben Preis überlappen) */
-  h2.tf-name,.pt-name,.vorschau-karte h3,.check-feld b,.pakete-liste h3,.tab td,.tab th{overflow-wrap:anywhere;hyphens:auto;min-width:0}
+  h2.tf-name,.pt-name,.vorschau-karte h3,.check-feld b,.pakete-liste h3,.tab td,.tab th{overflow-wrap:break-word;hyphens:manual;min-width:0}
   .pt-zeile{grid-template-columns:minmax(0,1fr) auto;gap:4px 16px}
   .tf-preis{gap:4px 10px;align-items:baseline}
   .check-feld{flex-wrap:wrap;gap:6px 12px}
@@ -47,10 +47,13 @@
 @media (min-width:600px) and (max-width:900px){
   .nav{max-height:calc(100dvh - 88px);overflow-y:auto;overscroll-behavior-y:contain}
   .nav a{justify-content:flex-start;padding:10px 14px;white-space:normal}
+  .tarif-tafel>.tf-sp:last-child:nth-child(3){grid-column:1/-1}
   .rechner{grid-template-columns:minmax(0,1fr)}
   .rechner-ein{grid-template-columns:repeat(auto-fit,minmax(min(100%,14rem),1fr));gap:24px 20px;padding:16px 0}
   .rechner-aus{position:static;margin-top:0}
+  .checks{grid-template-columns:repeat(2,minmax(0,1fr))}
   .streifen{grid-template-columns:repeat(auto-fit,minmax(min(100%,15rem),1fr))}
+  .fuss-spalten{grid-template-columns:repeat(2,minmax(0,1fr))}
   .k-wahl{flex-wrap:wrap;gap:8px}
 }
 
@@ -60,4 +63,5 @@
   .rechner-aus{position:sticky;top:88px;max-height:calc(100dvh - 104px);overflow-y:auto}
   .nav a{font-size:.875rem;padding:0 9px}
   .tarif-tafel{grid-template-columns:repeat(3,minmax(0,1fr));gap:20px}
+  .grid-4{grid-template-columns:repeat(2,minmax(0,1fr))}
 }
