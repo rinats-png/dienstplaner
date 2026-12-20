@@ -76,7 +76,14 @@ export function BetreiberRechnungen({ db, akt }) {
       </Card>
 
       <div style={{ marginTop: 18, display: "grid", gap: 18 }}>
-        <ZahlungsstatusKarte modus="betreiber" mandanten={betreiberMandantenAuswahl(db)} />
+        <ZahlungsstatusKarte
+          modus="betreiber"
+          mandanten={betreiberMandantenAuswahl(db)}
+          standardSteuersatz={betreiber.steuersatz}
+          standardMonat={monat}
+          rechnungsausgang={db.rechnungen || []}
+          betreiberFirma={betreiber.firma}
+        />
         {auswertungAn("qaTestausgang") && <QaTestausgangKarte aktiv />}
       </div>
     </div>);

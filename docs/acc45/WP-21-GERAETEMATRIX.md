@@ -303,7 +303,7 @@ Die Zielregel des Repositorys ist `ZIEL_MINDEST` = 24 px (WCAG 2.5.8); 44 px gil
 Keine neue Ansicht wird zurückgenommen: Der Hinweis fällt nur nach einer bestandenen Browsermessung an allen acht Viewports (Abschnitt 9.6), und die erneute Messung liegt nicht vor. Die gerenderte Prüfung allein genügt dafür nicht. Ein Test hält die Liste in `TELEFON_ANSICHTEN` und diesen Beleg gleich:
 
 <!-- TELEFON_ANSICHTEN: meine, plan, antraege, lage, hilfe, rechtliches, boerse, pruef, uebergabe, zeitachse, einsatz, jahr, bereitschaft, notrufe, offene, aushang, wuensche, selbstplan, sonder, planstand, untergrenzen, belastung, mittel, buch, einstellungen, quals, nachweise, personal, kompetenzen, einarbeitung, verteilung, abrechnung, dienste, datenschutz, mitnahme, nachweis, belastbarkeit, start, ablauf, handbuch, folge, lenkzeiten, brauswertung, betrieb, module, modulplan, brmodule, einrichtung -->
-<!-- TELEFON_ANSICHTEN_BETREIBER: mandanten, neu, rechnungen, zweifaktor, selbststarts, demos, adressen, tarife, rechner, grosskunden, rabatte, einrichtungszugriff, pakete, meldungen, rueckmeldungen, dienstmodelle -->
+<!-- TELEFON_ANSICHTEN_BETREIBER: mandanten, neu, rechnungen, zweifaktor, selbststarts, demos, adressen, tarife, rechner, grosskunden, rabatte, einrichtungszugriff, pakete, meldungen, sicherungen, datenschutzbetreiber, loeschbuch, rueckmeldungen, dienstmodelle -->
 
 Ansichten ohne Hinweis: `meine`, `plan`, `antraege`, `lage`, `hilfe`, `rechtliches`, `boerse`, `pruef` (Belege Abschnitt 9.6). Betreiberkonsole: keine.
 
@@ -454,6 +454,9 @@ Gemessen mit `pruefungen/browser/geraete-wp21-ablaeufe.mjs` (Aufgaben `tel-b2-�
 | `einrichtungszugriff` | Einrichtungszugriff | Betreiber-Seite 16-Schritte-Einrichtungszugriff (`tel-b2-einrichtungszugriff`; W69: 19.12.2026 in echtem Chromium über alle 11 Breiten, 0 Überlauf, 0 Ziele <24 px, 0 Innenscroll, <=430 px >=44 px) | 11 von 11 |
 | `einrichtung` | Einrichtung | Kundenseite 16-Schritte-Einrichtungszugriff (`tel-einrichtung`, Rolle Leitung; W69: 19.12.2026 in echtem Chromium über alle 11 Breiten, 0 Überlauf, 0 Ziele <24 px, 0 Innenscroll, <=430 px >=44 px) | 11 von 11 |
 | `dienstmodelle` | Dienstmodelle | Betreiber-Dienstmodellanalyse und kontrollierte Übernahme je Mandant (P0-B, FB6-08; nutzt Crystal-1.5-`.p0-*`-Layout mit Mobil-Regeln ab 320 px) | integriert (11er-Lauf offen) |
+| `sicherungen` | Sicherungen | Server-Sicherungsstand und Sicherungsprotokoll (FB6-14; 2FA-/Rollen-Guard, CSS ohne Farb-/Formliterale) | integriert (11er-Lauf offen) |
+| `datenschutzbetreiber` | Datenschutz | Datenschutzvorfälle (Art. 33 DSGVO), Identitätsklärung, Freigaben, Vertragsdaten und Aufbewahrungsregister (FB6-14; 2FA-/Rollen-Guard) | integriert (11er-Lauf offen) |
+| `loeschbuch` | Löschbuch | Löschbuch-/Löschlauf-Prüfstand, Aufbewahrungsregister und Löschbuch-Protokoll (FB6-14; 2FA-/Rollen-Guard, Löschwirkung bleibt gesperrt) | integriert (11er-Lauf offen) |
 
 | Nr | Befund | Behandlung |
 |---|---|---|

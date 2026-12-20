@@ -41,6 +41,7 @@ export const NEU_SEIT_BASIS_W107 = Object.freeze({
   /* W215 (06.12.2026): +eine Radiusstelle (Fehlerkasten der Karten Vertragsdaten und Aufbewahrungsregister, wie die der Betreiberfreigabe). */
   /* Variante A (12.12.2026 19:00 Nr. 6): +1 „mittel“ (Fehlerhinweis der Karte Identitätsklärung, wie die Lohnfreigabe-Karte). */
   Betreiberkonsole: Object.freeze({
+    "src/ansichten/betreiber-governance.jsx": Object.freeze([]),   // FB6-14 (20.12.2026)
     "src/ansichten/betreiberdienstmodelle.jsx": Object.freeze([]),   // FB6-08 (20.12.2026)
     "src/ansichten/betreibergrosskunden.jsx": Object.freeze(["klein", "klein", "klein"]),   // W62-W65 Sammelintegration (19.12.2026)
     "src/ansichten/betreibermeldungen.jsx": Object.freeze([]),
@@ -56,6 +57,7 @@ export const NEU_SEIT_BASIS_W107 = Object.freeze({
  *  Summe der zehn ohne konto.jsx ist 120. Ein Abbau senkt den Wert hier mit Begründung, ein Zuwachs ist rot. */
 export const INLINE_STIL_W107 = Object.freeze({
   "src/ansichten/anheftungen.jsx": 0,
+  "src/ansichten/betreiber-governance.jsx": 0,   // FB6-14 (20.12.2026): CSS in src/crystal15/betreiber-governance.css, 0 Inline-Stile
   "src/ansichten/betreiberdienstmodelle.jsx": 5,   // FB6-08 (20.12.2026): Layout-Abstände und Status-Betonung über automatisierung-ui.css und Tokens var(--v4-*)
   "src/ansichten/betreibergrosskunden.jsx": 103,   // W69-TELEFON-BETREIBER-WP21 (19.12.2026): −8, Mobil-/Strukturregeln in src/crystal15/betreiber-mobil.css (vorher 111)
   "src/ansichten/betreibermeldungen.jsx": 13,   // Nr. 32/33 (13.12.2026): Ansicht „Meldungen“, nur vorhandene Bausteine und C.*
