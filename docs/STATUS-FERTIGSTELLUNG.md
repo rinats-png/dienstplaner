@@ -1,6 +1,9 @@
-# CENTRIC Fertigstellung: fortlaufender Status
+# CENTRIC Fertigstellung: eingefrorener Zwischenstand (2026-11-06 bis 2026-11-08)
 
-Einziger Arbeits- und Statusstand. Stand 2026-11-06. Bestehende Nachweise bleiben gültig und werden nicht wiederholt.
+> **Eingefrorener Zwischenstand (2026-11-06/08, nicht mehr fortgeführt).** Dieses Dokument hält den historischen Arbeitsstand aus dem Zeitraum 06.–08.11.2026 fest (u. a. RC `rc-2026-11-05` und früher Integrationsstand `integration/release-v4`). Alle Tabellen, Zahlen und Blocker unten sind historisch und bleiben unverändert erhalten.
+> **Aktueller Stand (2026-12-20):** **App #36 / Website #22 @ `ec47db332`** — siehe [`IST-STAND.md`](IST-STAND.md) Abschnitt I, [`ROADMAP.md`](ROADMAP.md) und [`acc45/work-packages.json`](acc45/work-packages.json).
+
+Historischer Dokumenttext (Stand 2026-11-06/08). Bestehende Nachweise bleiben als Zeitdokument erhalten.
 
 ## Erledigt und belegt
 | Bereich | Nachweis |

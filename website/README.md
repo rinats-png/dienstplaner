@@ -1,10 +1,10 @@
 # website/ - Quelle der oeffentlichen CENTRIC-Website
 
-Stand: 2026-12-01 (Paket W5, V4-Gestaltung). Dies ist die Quelle der Seite
+Stand: 2026-12-20 (Website #22 / App #36 @ `ec47db332`, Crystal 1.5, Preisversion `2026-12-19`).
+Historischer Ursprungsstand: 2026-12-01 (Paket W5, V4-Gestaltung). Dies ist die Quelle der Seite
 `https://centric-dienstplanung.de`. Uebernommen in W1 aus dem bisherigen lokalen Ordner
 `centric-website` (Commit bd7d155 vom 2026-09-24, ohne Remote, V3-Gestaltung); seit W5
-in V4-Gestaltung (siehe unten). Live ist weiterhin der Stand vom 2026-11-04 (V3), bis
-eine neue Auslieferung freigegeben ist. Die Anwendung unter `https://app.centric-dienstplanung.de` ist
+in V4-Gestaltung und inzwischen in Crystal 1.5 (siehe unten). Die Anwendung unter `https://app.centric-dienstplanung.de` ist
 getrennt und liegt in `src/` und `server/`.
 
 Dieser Ordner aendert die Live-Seite nicht. Es gibt hier keine Auslieferung.
@@ -16,9 +16,9 @@ Dieser Ordner aendert die Live-Seite nicht. Es gibt hier keine Auslieferung.
 | `build.py` | Generator: Seiten, Preise, V4-Tokens, CSS, JS in einer Datei (nur Python-Standardbibliothek) |
 | `assets/fonts/` | Geist (variabel, woff2, Lateinisch; OFL 1.1, Lizenztext `Geist-OFL.txt`), byte-gleich zu `src/crystal15/Geist.woff2` der Anwendung |
 | `quelle/crystal.css`, `quelle/demo.js` | Crystal-1.5-Schicht (Glas, Lichtkanten, reiner CSS-Verlauf, Formen; keine Farbwerte, nur Variablen) und die Beispielansichten (Wochenplan, Besetzung, Antraege; kleines eigenes Skript, ohne Skript bleibt der statische Inhalt) |
-| `tarife-vorschau.json` | Vorbereitete Tarifstruktur (Basis 79 €, Business 199 €, Enterprise 379 € mit 2 Inklusivpaketen, 10 % Jahresrabatt; Buchung deaktiviert), nur sichtbar mit `CENTRIC_TARIFVORSCHAU=1`; aktive Quelle bleibt `preise.json` (gebunden an `server/lib/preise.mjs`, Version 2026-12-19) |
+| `tarife-vorschau.json` | Vorbereitete Tarifstruktur auf Basis der Preisversion `2026-12-19` (Basis 79 €, Business 199 €, Enterprise 379 € mit 2 Inklusivpaketen, `standortStaffel: []`, 10 % Jahresvorauszahlung, 20 % Pilot; `buchungAktiv: false`), nur sichtbar mit `CENTRIC_TARIFVORSCHAU=1`; aktive Quelle bleibt `preise.json` (ebenfalls Preisversion `2026-12-19`, abgeleitet aus `server/lib/preise.mjs`) |
 | `assets/marke/` | C-Bildmarke und Wortmarke (hell/dunkel), byte-gleich zu `public/*.svg` der Anwendung |
-| `DIST-SHA256` | SHA-256 jeder erzeugten Datei (36 Dateien, Crystal 1.5, Pfade relativ zu `dist/`) |
+| `DIST-SHA256` | SHA-256 jeder erzeugten Datei (36 Dateien, Pfade relativ zu `dist/`) |
 | `README-QUELLE.md` | Original-README der Quelle (V3-Gestaltung, historisch), nur LF-Zeilenenden angepasst |
 
 Das Bauergebnis (`dist/`) ist ein Artefakt und liegt nicht im Repo. Die
@@ -48,9 +48,16 @@ Nachtrag (V4-Tokens Version 3): nur `assets/style.css` neu — Früh/Spät/Nacht
 wie im Monatsplan der Anwendung, aktiver Navigationseintrag als dunkle (hell) bzw. helle (dunkel) Pille wie die
 Pillen-Navigation der Anwendung. Inhalte unveraendert.
 
-Stand 2026-12-20 (Crystal 1.5, Preisversion `2026-12-19`): 36 Dateien in `DIST-SHA256` (16 HTML-Seiten inkl. `demo.html`, `sitemap.xml`, `robots.txt`, `manifest.webmanifest`, CSS/JS, `Geist.woff2`/`Geist-OFL.txt`, 5 Marken-SVGs, `horizont.svg`, 4 PNG-Icons/Vorschaubild).
+Stand 2026-12-20 (Website #22 / App #36 @ `ec47db332`, Crystal 1.5 / CR-03-WEB-FIX): 36 Dateien in
+`DIST-SHA256` (16 HTML-Seiten inkl. `wissen-rotation.html` und `demo.html`, `sitemap.xml`, `robots.txt`,
+`manifest.webmanifest`, `assets/style.css`, `assets/optik.css`, `assets/optik.js`, `assets/site.js`,
+`assets/thema.js`, `assets/horizont.svg`, 4 PNG-Icons/OG-Vorschau, `assets/fonts/Geist.woff2`,
+`assets/fonts/Geist-OFL.txt` sowie 5 Marken-SVGs unter `assets/marke/`). Preisquelle: `preise.json` und
+`tarife-vorschau.json` stehen beide auf Version `2026-12-19` (`buchungAktiv: false`, `FREIGABE_STAND.grundtarife = "technisch verfügbar"`).
 
-Stand 2026-12-03 (historisch, Designreferenz des Betreibers, V4-Tokens Version 2): damals 26 Dateien; die drei Inter-Dateien waren durch Instrument Sans ersetzt (`assets/fonts/instrument-sans-*.woff2`, `assets/fonts/InstrumentSans-OFL.txt`).
+Stand 2026-12-03 (Designreferenz des Betreibers, V4-Tokens Version 2, historisch): 26 Dateien, alle mit neuen
+Bytes; die drei Inter-Dateien sind durch Instrument Sans ersetzt (`assets/fonts/instrument-sans-*.woff2`,
+`assets/fonts/InstrumentSans-OFL.txt`). Inhalte und Funktionen unveraendert.
 
 Stand 2026-12-07 (technische Auffindbarkeit, `docs/acc45/SEO-TECHNIK-2026-12-07.md`): die 15 Seiten und `sitemap.xml`
 mit neuen Bytes (canonical, `og:url`, `og:site_name`, `noindex` auf `404.html`, Schema.org `WebSite` auf der Startseite,
@@ -164,6 +171,8 @@ verloren geht:
 
 ## Branchenpakete: "In Vorbereitung" (Paket W4)
 
+*(Nachtrag zum Soll/Ist-Stand `ec47db332`: `build.py` fuehrt inzwischen keine eigene `PAKET_ZUSTAND`-Tabelle mehr, sondern liest `website/preise.json`, erzeugt mit `node werkzeug/website-preise.mjs` aus `server/lib/preise.mjs` und `server/lib/paketstand.mjs`; geprueft durch `pruefungen/website-quelle.test.js`.)*
+
 Betreiberentscheidung 2026-11-24 (P2-39, Option A): Nicht verfuegbare oder nicht
 buchbare Module und Tarife sind als "In Vorbereitung" gekennzeichnet. In `build.py`
 steht die Tabelle `PAKET_ZUSTAND` (Paket -> Zustand 1 bis 5, wie `paketZustand` in
@@ -199,9 +208,8 @@ Marke, deutlich weniger Glas als die App). Umgesetzt:
   Sitzung zeigt `src/main.jsx` die Anmeldung mit Zugangscode; nur `?ansicht=` aus
   `src/verknuepfung.js` wird gelesen). Alle Verweise gehen daher auf
   `CENTRIC_APP` + `/` ("Anmelden"). Einen Knopf "Testen" gibt es nicht, solange
-  Selbststart geschlossen ist (`CENTRIC_SELBSTSTART=false` / `FREIGEGEBENER_STAND=null`;
-  der öffentliche Demozugang `CENTRIC_DEMO` ist in der Produktion zwar aktiv, wird hier aber
-  bewusst nicht als „Testen“-Knopf verlinkt); "Vorführung anfragen" und "Angebot anfragen" gehen
+  Selbststart und Demozugang der Anwendung aus sind (`CENTRIC_SELBSTSTART`,
+  `CENTRIC_DEMO` nicht gesetzt); "Vorfuehrung anfragen" und "Angebot anfragen" gehen
   auf das Kontaktformular.
 - Inhalte: sachlicher Hinweis "Vor der Markteinfuehrung" auf jeder Seite, Preise als
   vorlaeufig gekennzeichnet; entfernt bzw. korrigiert sind die erfundenen
@@ -231,5 +239,5 @@ Gestaltung Crystal Light und Midnight Amber nach dem Website-Designpaket und der
 - Hintergrund: reiner Crystal-1.5-CSS-Verlauf (`radial-gradient` + `linear-gradient`) ohne Rasterbilder (`see-*.webp` entfernt) plus Lesefaeche fuer Kontrast ≥ 4,5:1.
 - Schrift Geist (`assets/fonts/Geist.woff2`, OFL 1.1), Glas mit Rueckfaellen (ohne `backdrop-filter`,
   `prefers-reduced-transparency`, `prefers-contrast: more`, `forced-colors`), keine selbstlaufende Animation.
-- Preise: aktive Quelle bleibt `preise.json` (Version 2026-12-19, `server/lib/preise.mjs`). Mit `CENTRIC_TARIFVORSCHAU=1` wird auf `preise.html` zusaetzlich die vorbereitete Tarifstruktur aus `tarife-vorschau.json` angezeigt (kostenpflichtige Online-Buchung deaktiviert).
+- Preise: aktive Quelle bleibt `preise.json` (Version `2026-12-19`, `server/lib/preise.mjs`, erzeugt via `node werkzeug/website-preise.mjs`). Mit `CENTRIC_TARIFVORSCHAU=1` wird auf `preise.html` zusaetzlich die vorbereitete Tarifstruktur aus `tarife-vorschau.json` (ebenfalls Version `2026-12-19`, `buchungAktiv: false`) angezeigt (kostenpflichtige Online-Buchung deaktiviert).
 - `demo.html`: eigenstaendige Beispielansicht mit erfundenen Daten, `noindex`, nicht in `sitemap.xml`, Verweis nur von `funktionen.html`.
