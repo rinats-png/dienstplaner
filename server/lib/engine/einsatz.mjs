@@ -25,7 +25,7 @@ import { vorgabenBefunde, neuesVorgabenBudget, vorgabenUeberGrenze } from "../vo
 import { sperrtBefund as sperrtArt } from "../bestaetigungen.mjs";
 import { memo, besetzung, personTag, abwesenheitAm, abwArt, kontoPrognose, istStunden, nachweisStand, qualGueltig } from "./plan.mjs";
 import { heute } from "./zeit.mjs";
-import { modulQualScore, hatVerbindlicheModulregeln } from "../branchenbefunde.mjs";
+import { modulQualScore } from "../modul-qualscore.mjs";
 import { bereitschaftIndex, bereitschaftWochenBefunde, bereitschaftRuheBefunde } from "../modul-bereitschaftsdienst.mjs";
 import { n1, DOW } from "./textformat.mjs";
 import { anheftungenLesen, anheftungSperrt } from "./anheften.mjs";
@@ -150,7 +150,7 @@ export function hindernisBefunde(m, p, d, da, opt) {
       const l = ((besetzung(m, t) || {})[daId] || { personen: [] }).personen;
       return l.some((y) => y.id === p.id) ? l : [...l, p];
     },
-    verbindlich: !!(opt && opt.verbindlich) || hatVerbindlicheModulregeln(m),
+    verbindlich: !!(opt && opt.verbindlich),
     /* W94: Nachträge nach Art. 16 als Wert vom Rand (Schalter CENTRIC_BERICHTIGUNG_NACHTRAG dort gelesen); ohne: gespeicherter Wert. */
     ...(opt && typeof opt.nachtraege === "function" ? { nachtraege: opt.nachtraege } : {}) },
   });
@@ -618,7 +618,7 @@ export function ersatzZaehlen(m, d, dienstId, opt) {
       if (!blockiert) anzahl += 1;
       continue;
     }
-    const bef = hindernisBefunde(m, p, d, da, { vorgabenBudget, vorgabenAutomatisch, nachtraege, verbindlich: !!(opt && opt.verbindlich) });
+    const bef = hindernisBefunde(m, p, d, da, { vorgabenBudget, vorgabenAutomatisch, nachtraege });
     if (bef.some(hindertVorschlag)) continue;
     if (anheftungSperrt(anh, p.id, d)) continue;
     if (p.imSchichtdienst === false) continue;
@@ -687,7 +687,7 @@ export function ersatzVorschlaege(m, d, dienstId, ctx, opt) {
   for (const p of [...m.personen].sort((a, b2) => (String(a.id) < String(b2.id) ? -1 : String(a.id) > String(b2.id) ? 1 : 0))) {
     const t = personTag(m, p, d);
     if (t.dienstId) continue;                      // hat bereits Dienst
-    const bef = hindernisBefunde(m, p, d, da, { vorgabenBudget, vorgabenAutomatisch, nachtraege, verbindlich: !!(opt && opt.verbindlich) });
+    const bef = hindernisBefunde(m, p, d, da, { vorgabenBudget, vorgabenAutomatisch, nachtraege });
     const g = bef.filter(hindertVorschlag).map((b) => b.text);
     const ruheGeteilt = bef.some(istRuheGeteilt);
     if (anheftungSperrt(anh, p.id, d)) g.push(anh.ok ? "Einteilung an diesem Tag angeheftet" : "Anheftungen nicht lesbar");
@@ -702,7 +702,7 @@ export function ersatzVorschlaege(m, d, dienstId, ctx, opt) {
     let punkte = 0;
     // Abgelaufene Nachweise senken die Eignung deutlich
     let abgelaufenCount = 0;
-    const pQuals = p.qualifikationen;
+    const pQuals = Array.isArray(p.qualifikationen) ? p.qualifikationen : [];
     for (let qi = 0; qi < pQuals.length; qi += 1) {
       if (nachweisStand(m, p, pQuals[qi]).stand === "abgelaufen") abgelaufenCount++;
     }

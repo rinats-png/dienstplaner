@@ -97,28 +97,32 @@ describe("W11 / TEST M — Klinik (Bereitschaft, Geteilt, Funktionsdienst, Rotat
     const g = branchenbestand({
       pakete: ["klinik"],
       branchenmodule: {
-        bereitschaftsdienst: modulCfg(true, { ruhezeitNachEinsatzStunden: 11 }),
+        bereitschaftsdienst: modulCfg(true, { parameter: { ruhezeitNachEinsatzStunden: 11 } }),
       },
     });
     const m = g.mandanten[0];
+    const p = m.personen[0];
+    m.abweichungen = { ...(m.abweichungen || {}), [`${p.id}|${TAG}`]: "-" };
+    m.bereitschaftStufen = [{ id: "s1", name: "BD I", art: "bereitschaft", faktor: 0.7 }];
     m.bereitschaft = {
-      [m.personen[0].id + "|2026-12-06"]: {
+      [`${p.id}|2026-12-06`]: {
         stufeId: "s1",
-        start: "16:00",
+        beginn: "16:00",
         ende: "06:00",
-        inanspruchnahme: [{ von: "23:00", bis: "02:00" }],
+        inanspruchnahmen: [{ von: "23:00", bis: "02:00" }],
       },
     };
     const res = ersatzVorschlaege(m, TAG, m.dienstarten[0].id);
-    const p0 = res.find((x) => x.person.id === m.personen[0].id);
+    const p0 = res.find((x) => x.person.id === p.id);
     expect(p0).toBeDefined();
-    expect(Array.isArray(p0.hindernisse)).toBe(true);
+    expect(p0.moeglich).toBe(false);
+    expect(p0.hindernisse.some((h) => /Inanspruchnahme|11 Stunden|Ruhezeit/i.test(h))).toBe(true);
   });
 });
 
 describe("W11 / TEST M — Industrie (Anlagen, Maschinenqual, Kontimodelle) & P0-B", () => {
   it("Maschinenqualifikation bewertet Kandidaten nach kompetenzGilt", () => {
-    const g = branchenbestand({ pakete: ["industrie"], branchenmodule: { maschinenqual: modulCfg(true) } });
+    const g = branchenbestand({ pakete: ["industrie"], branchenmodule: { anlagen: modulCfg(true), maschinenqual: modulCfg(true) } });
     const m = g.mandanten[0];
     m.kompetenzen = [{ id: "k1", anlageId: "an1", name: "CNC", wiederholungMonate: 12 }];
     const pMit = { id: "p1", kompetenzNachweise: [{ kompetenzId: "k1", ab: "2026-06-01" }] };
