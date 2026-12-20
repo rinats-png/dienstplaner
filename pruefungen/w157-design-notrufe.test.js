@@ -27,7 +27,8 @@ const mandant = {
     { id: "n3", art: "hilfe", personId: "p2", zeit: vor(3000), bestaetigt: vor(2996), durch: "C. Probe" },
   ],
 };
-const zeige = () => renderToStaticMarkup(h(Notrufe, { sitz: { mandant }, akt: {} }));
+const zeige = (sitz = { mandant, person: { rolle: "leitung" } }) =>
+  renderToStaticMarkup(h(Notrufe, { sitz, akt: {} }));
 
 describe("W157 Notrufe: Kartenköpfe mit Symbolfeld, Spalten bis zum selben Rand", () => {
   it("Nicht bestätigt und Bestätigt: Symbolfeld vor dem Titel, Zählung als Unterzeile statt Pille", () => {
@@ -52,5 +53,25 @@ describe("W157 Notrufe: Kartenköpfe mit Symbolfeld, Spalten bis zum selben Rand
     expect(x).toContain("Hilfe angefordert");
     expect(quelle).toContain("<Balkenzeile key={x.id}");
     expect(x).not.toMatch(/>Mo<|>Di<|>Mi</);
+  });
+});
+
+describe("FB3-14 Notrufe: Übernehme ich nur mit plan.edit.unit", () => {
+  it.each(["leitung", "planer", "subplaner"])("Rolle %s sieht den Knopf je offene Meldung", (rolle) => {
+    const x = zeige({ mandant, person: { rolle } });
+    expect((x.match(/>Übernehme ich<\/button>/g) || []).length).toBe(2);
+  });
+
+  it.each([
+    ["mitarbeiter", { mandant, person: { rolle: "mitarbeiter" } }],
+    ["betriebsrat", { mandant, person: { rolle: "betriebsrat" } }],
+    ["betreiber", { mandant, rolle: "betreiber", person: { rolle: "leitung" } }],
+    ["ohne person", { mandant }],
+    ["ohne plan.edit.unit in matrix", { mandant: { ...mandant, matrix: { subplaner: ["plan.view.unit"] } }, person: { rolle: "subplaner" } }],
+  ])("%s sieht die offenen Meldungen ohne Übernehme-ich-Knopf", (_, sitz) => {
+    const x = zeige(sitz);
+    expect(x).toContain("Nicht bestätigt");
+    expect(x).toContain("Hilfe angefordert");
+    expect(x).not.toContain("Übernehme ich");
   });
 });
