@@ -379,7 +379,15 @@ export async function dienstmodellBehandeln(req, deps = {}) {
         geaendertVon: wer,
         version: 1,
       };
-      const schemaFehler = pruefeModelle([...zm.schichtmodelle, speicherEintrag], zm.dienstarten);
+      if (zm.schichtmodelle.length + 1 > SCHICHTMODELL_GRENZEN.modelle) {
+        return antwort({
+          fehler: `Höchstens ${SCHICHTMODELL_GRENZEN.modelle} Schichtmodelle je Betrieb.`,
+          code: "MODELL_ZU_VIELE",
+        }, 422);
+      }
+      // Nur den neu anzulegenden Eintrag gegen das strenge Schema prüfen; ID-Eindeutigkeit ist oben gesichert,
+      // bestehende Legacy-/Konti-Einträge (z. B. mit `wochen`, `gruppen`, `vollkonti`) dürfen die Übernahme nicht blockieren.
+      const schemaFehler = pruefeModelle([speicherEintrag], zm.dienstarten);
       if (schemaFehler) {
         return antwort({
           fehler: schemaFehler.text,

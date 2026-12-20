@@ -4833,8 +4833,13 @@ async function behandeln(req, context, ctx) {
             const danach = await bestandLesen(store, s.bestand);
             const mD = danach && danach.bestand ? eigenerMandant(danach.bestand, s) : null;
             if (mD) {
-              const spanne = Math.max(1, Math.min(14, Math.floor((Date.parse(`${x.fallK.bis}T00:00:00Z`) - Date.parse(`${x.fallK.von}T00:00:00Z`)) / 86_400_000) + 1));
-              const funde = erkenneUnterbesetzungen(mD, { heute: x.fallK.von, tage: spanne, ausloeser: "krankmeldung_endgueltig" });
+              const spanne = Math.max(1, Math.min(366, Math.floor((Date.parse(`${x.fallK.bis}T00:00:00Z`) - Date.parse(`${x.fallK.von}T00:00:00Z`)) / 86_400_000) + 1));
+              const funde = erkenneUnterbesetzungen(mD, {
+                heute: x.fallK.von,
+                tage: spanne,
+                ausloeser: "krankmeldung_endgueltig",
+                personId: x.fallK.personId,
+              });
               for (const fund of funde) {
                 await ketteStartenOderAktualisieren({
                   store,
