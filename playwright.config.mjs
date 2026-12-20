@@ -70,7 +70,7 @@ export default defineConfig({
     ...VIEWPORTS.map((v) => ({
       name: v.id,
       /* S24-21: Selbststartende Echtserver-Spec läuft ausschließlich über playwright.s24-21.config.mjs. */
-      testIgnore: [ZONEN_SPEC, WEBSITE_SPEC, VISUELL_SPEC, EIGENSERVER_SPECS, HL07_SPEC, /s24-23-a11y-tastatur-fokus\.spec\.mjs$/, /s24-22-p0ab-ui-e2e\.spec\.mjs$/, /s24-20-mobil-kernablaeufe\.spec\.mjs$/, "**/s24-21-betreiberkonsole-e2e.spec.mjs"],
+      testIgnore: [ZONEN_SPEC, WEBSITE_SPEC, VISUELL_SPEC, EIGENSERVER_SPECS, HL07_SPEC, /s24-23-a11y-tastatur-fokus\.spec\.mjs$/, /s24-22-p0ab-ui-e2e\.spec\.mjs$/, /s24-20-mobil-kernablaeufe\.spec\.mjs$/, "**/s24-21-betreiberkonsole-e2e.spec.mjs", /p0c-ausfallkette-e2e\.spec\.mjs$/, /intelligence-karten-e2e\.spec\.mjs$/],
       use: { browserName: "chromium", viewport: { width: v.w, height: v.h }, hasTouch: v.w < 1000 },
     })),
     ...ZONEN_PROJEKTE.map((z) => ({
