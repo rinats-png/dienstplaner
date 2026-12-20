@@ -26,7 +26,7 @@ import {
   sprungAusfuehren,
 } from "../src/lib/planungsreife-konfig.js";
 import { Planungsreife, reifeFuerMonat } from "../src/ansichten/planungsreife.jsx";
-import { PlanungsreifeKarte, AutoEntwurfBereich } from "../src/ansichten/automatisierung/PlanungsreifeKarte.jsx";
+import { PlanungsreifeKarte, AutoEntwurfBereich, lesePlanerModus } from "../src/ansichten/automatisierung/PlanungsreifeKarte.jsx";
 import { AutomatikEinstellungen } from "../src/ansichten/automatisierung/AutomatikEinstellungen.jsx";
 import { PlanerSteuerungAnsicht } from "../src/ansichten/planer-steuerung.jsx";
 import { Regelwerk, RegelZahlFeld } from "../src/ansichten/regelwerk.jsx";
@@ -413,5 +413,97 @@ describe("FB1-10 — AutoEntwurfBereich zeigt Status, Zeitraum, Besetzung, Konfl
     expect(uebernommenHtml).toContain("(2 Einteilungen)");
     expect(uebernommenHtml).toContain("Ansicht neu laden");
     expect(uebernommenHtml).not.toContain("Auto-Entwurf prüfen");
+  });
+});
+
+describe("FB1-15 — PlanungsreifeKarte liest Modus aus kiSteuerung statt automatisierung.modus (fail-closed)", () => {
+  const AM = "2026-12-20T08:00:00.000Z";
+  const kiFrei = (extra = {}) => ({
+    betrieb: { an: true, am: AM },
+    betriebsratFrage: { antwort: "nein", am: AM },
+    planerSchalter: { an: true, am: AM },
+    ...extra,
+  });
+  const renderKarte = (einstellungen, rolle = "leitung") => {
+    const m = vollBetrieb({ einstellungen });
+    return renderToStaticMarkup(h(PlanungsreifeKarte, {
+      sitz: sitzFuer(m, rolle),
+      ym: "2027-01",
+      gehZu: () => {},
+    }));
+  };
+
+  it("ignoriert totes Feld einstellungen.automatisierung.modus ohne kiSteuerung", () => {
+    const html = renderKarte({
+      ruhezeit: 11,
+      maxFolge: 6,
+      maxNachtFolge: 4,
+      automatisierung: { modus: "automatisch" },
+    });
+    expect(html).toContain("Automatische Planung: <b>Deaktiviert</b>");
+    expect(html).not.toContain("Auto-Entwurf anstoßen");
+  });
+
+  it("zeigt gültigen kiSteuerung-Modus (automatisch / knopfdruck) auch bei widersprechendem automatisierung.modus", () => {
+    const autoHtml = renderKarte({
+      ruhezeit: 11,
+      maxFolge: 6,
+      maxNachtFolge: 4,
+      automatisierung: { modus: "deaktiviert" },
+      kiSteuerung: kiFrei({ planerModus: { modus: "automatisch", am: AM } }),
+    });
+    expect(autoHtml).toContain("Automatische Planung: <b>Aktiv (Entwurf)</b>");
+    expect(autoHtml).toContain("Auto-Entwurf anstoßen");
+
+    const knopfHtml = renderKarte({
+      ruhezeit: 11,
+      maxFolge: 6,
+      maxNachtFolge: 4,
+      automatisierung: { modus: "automatisch" },
+      kiSteuerung: kiFrei(),
+    });
+    expect(knopfHtml).toContain("Automatische Planung: <b>Auf Knopfdruck</b>");
+    expect(knopfHtml).not.toContain("Auto-Entwurf anstoßen");
+  });
+
+  it("fällt bei fehlendem, gesperrtem oder unlesbarem kiSteuerung-Stand fail-closed auf Deaktiviert zurück", () => {
+    const faelle = [
+      ["kiSteuerung String", "kaputt"],
+      ["kiSteuerung null", null],
+      ["kiSteuerung Array", []],
+      ["Hauptschalter aus", kiFrei({ betrieb: { an: false, am: AM }, planerModus: { modus: "automatisch", am: AM } })],
+      ["Pause aktiv", kiFrei({ pause: { aktiv: true, am: AM }, planerModus: { modus: "automatisch", am: AM } })],
+      ["Betriebsrat ja ohne Aufhebung", kiFrei({ betriebsratFrage: { antwort: "ja", am: AM }, planerModus: { modus: "automatisch", am: AM } })],
+      ["planerModus ohne Zeitstempel", kiFrei({ planerModus: { modus: "automatisch" } })],
+      ["planerModus unbekannt", kiFrei({ planerModus: { modus: "ungueltig", am: AM } })],
+      ["planerSchalter aus", kiFrei({ planerSchalter: { an: false, am: AM }, planerModus: { modus: "automatisch", am: AM } })],
+    ];
+    for (const [name, kiSteuerung] of faelle) {
+      const html = renderKarte({ ruhezeit: 11, maxFolge: 6, maxNachtFolge: 4, kiSteuerung });
+      expect(html, name).toContain("Automatische Planung: <b>Deaktiviert</b>");
+      expect(html, name).not.toContain("Auto-Entwurf anstoßen");
+    }
+  });
+
+  it("lesePlanerModus prüft Server-Antwort strikt und schützt vor kaputten/werfenden Einstellungen", () => {
+    const aktivM = vollBetrieb({
+      einstellungen: {
+        ruhezeit: 11,
+        maxFolge: 6,
+        maxNachtFolge: 4,
+        automatisierung: { modus: "automatisch" },
+        kiSteuerung: kiFrei({ planerModus: { modus: "automatisch", am: AM } }),
+      },
+    });
+    expect(lesePlanerModus({ ok: true, modus: "aus" }, aktivM)).toBe("aus");
+    expect(lesePlanerModus({ ok: true, modus: "knopfdruck" }, aktivM)).toBe("knopfdruck");
+    expect(lesePlanerModus({ ok: true, modus: "automatisch" }, vollBetrieb())).toBe("automatisch");
+    expect(lesePlanerModus({ ok: true }, aktivM)).toBe("aus");
+    expect(lesePlanerModus({ ok: true, modus: "kaputt" }, aktivM)).toBe("aus");
+    expect(lesePlanerModus(null, { einstellungen: "kaputt" })).toBe("aus");
+    expect(lesePlanerModus(null, null)).toBe("aus");
+    const werfend = {};
+    Object.defineProperty(werfend, "einstellungen", { get() { throw new Error("defekt"); } });
+    expect(lesePlanerModus(null, werfend)).toBe("aus");
   });
 });

@@ -9,6 +9,7 @@ import { heute as heuteTag } from "../../lib/datum.js";
 import { reifeFuerMonat } from "../planungsreife.jsx";
 import { reifePunkteFuerAnzeige, reifeUrteilMitKonfig, sprungAusfuehren } from "../../lib/planungsreife-konfig.js";
 import { planerWegFehler, VORSCHLAG_NEU_LADEN } from "../../lib/planer-oberflaeche.js";
+import { PLANER_AN, planerModusWirksam } from "../../../server/lib/engine/planer.mjs";
 import "../../crystal15/automatisierung-ui.css";
 
 const TONE = {
@@ -32,6 +33,19 @@ const MAX_NAMEN = 6;
 const MAX_ZEILEN = 8;
 const MAX_ENTWURF_ZEILEN = 20;
 const MAX_HINWEISE_OFFEN = 5;
+const GUELTIGE_PLANER_MODI = new Set(["aus", "knopfdruck", "automatisch"]);
+
+export function lesePlanerModus(autoStatus, m) {
+  if (autoStatus && typeof autoStatus === "object") {
+    return GUELTIGE_PLANER_MODI.has(autoStatus.modus) ? autoStatus.modus : "aus";
+  }
+  try {
+    const wirksam = planerModusWirksam(m && m.einstellungen, PLANER_AN);
+    return GUELTIGE_PLANER_MODI.has(wirksam) ? wirksam : "aus";
+  } catch {
+    return "aus";
+  }
+}
 
 function modusText(modus) {
   if (modus === "automatisch") return "Aktiv (Entwurf)";
@@ -516,9 +530,7 @@ export function PlanungsreifeKarte({ sitz, ym, gehZu, nurBeiLuecken = false }) {
   };
 
   const st = TONE[urteil] || TONE.nicht_bereit;
-  const modus = (autoStatus && autoStatus.modus)
-    || (m.einstellungen && m.einstellungen.automatisierung && m.einstellungen.automatisierung.modus)
-    || "deaktiviert";
+  const modus = lesePlanerModus(autoStatus, m);
   const ansichtNeuLaden = typeof window !== "undefined" && window.location && typeof window.location.reload === "function"
     ? () => window.location.reload()
     : null;
