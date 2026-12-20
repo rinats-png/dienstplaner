@@ -2,7 +2,7 @@
 
 **Stand:** 11.10.2026 · **Maßgebliche Fachspezifikation:** [`CENTRIC-Intelligence-Spezifikation-1-0.docx`](CENTRIC-Intelligence-Spezifikation-1-0.docx) (Stand 01.10.2026). Dieses Dokument hält fest, was seitdem entschieden wurde, und hat bei Widerspruch Vorrang.
 **Status:** Planung. Es gibt keinen Intelligence-Code. Umsetzung erst ab dem Zeitpunkt in Abschnitt 6.
-**Gesamtdokument:** [`CENTRIC-INTELLIGENCE.md`](CENTRIC-INTELLIGENCE.md) (Fassung 6, 15.10.2026) fasst alles zusammen und hat Vorrang. Dort u. a.: Stufenkette Haiku 5.5 → Sonnet 5.5 → Opus 5.5 (E-6), Kostenschutz in fünf Ebenen mit getrennten Business- und Security-Limits (E-7, E-14), Leitregel „Qualität vor Tokenersparnis“ (E-8), Decision Fingerprint, degradierter Modus und Architecture Freeze (E-11 bis E-18). Die EU-KI-Verordnung ist intern vorgeprüft; die externe Bestätigung steht vor dem Produktivbetrieb aus (E-17).
+**Gesamtdokument:** [`CENTRIC-INTELLIGENCE.md`](CENTRIC-INTELLIGENCE.md) (Fassung 7, 16.10.2026 — erweitert Fassung 6 um Entscheidungen E-19 bis E-21: interne Vorgaben, Planvorschlag F13, Regel-Übersetzer F16, Regel-Konflikte F17, Plan-Gutachten F18) fasst alles zusammen und hat Vorrang. Dort u. a.: Stufenkette Haiku 5.5 → Sonnet 5.5 → Opus 5.5 (E-6), Kostenschutz in fünf Ebenen mit getrennten Business- und Security-Limits (E-7, E-14), Leitregel „Qualität vor Tokenersparnis“ (E-8), Decision Fingerprint, degradierter Modus und Architecture Freeze (E-11 bis E-18). Die EU-KI-Verordnung ist intern vorgeprüft; die externe Bestätigung steht vor dem Produktivbetrieb aus (E-17).
 
 ---
 
@@ -111,7 +111,7 @@ Maßgeblich ist die Liste der Spezifikation 1.0 (F1–F15). Nach A und B in der 
 - F11 Frühwarnungen
 - F12 Abschluss-Assistent
 
-F13 (Optimierer) bleibt ein eigenes spätes Projekt mit gesonderter Prüfung nach der KI-Verordnung (E-3).
+**Nachtrag Fassung 7 (E-19 / E-20, D-24 geändert):** **F13 (Planvorschlag)**, **F16 (Regel-Übersetzer)**, **F17 (Regel-Konflikte erklären)** und **F18 (Plan-Gutachten)** gehören seit Fassung 7 zum Katalog. Die Einteilung rechnet deterministisch der Planer-Kern, nie das Sprachmodell; die Freigabe erfolgt ausschließlich durch einen Menschen. Produktivbetrieb erst nach externer Einordnung nach der KI-Verordnung (Abschnitt 8.3 des Gesamtdokuments).
 
 **Hinweis zu abweichenden Zusammenfassungen:** Eine spätere Kurzfassung nummerierte F1–F15 anders und zählte Gateway und Datenschutz als Funktionen. Maßgeblich bleibt die Spezifikation. Gateway, Pseudonymisierung, Schema-Antworten und Evidence Snapshot sind Architektur (Teil B der Spezifikation).
 

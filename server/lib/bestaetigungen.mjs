@@ -29,6 +29,30 @@ import { betriebstag } from "./betriebszeit.mjs";
 export const ABWEICHUNG_GRUENDE = ["notfall", "bewilligung", "tarif", "sonstiges"];
 
 /**
+ * W5 (E-19 „warnen statt sperren“ vs. gesetzliche Schutzverbote):
+ * Liefert eine transparente, reine Übersicht aller Befundkennungen in
+ * `BEFUND_KATALOG`, getrennt nach gesetzlich/vertraglich zwingend sperrenden
+ * Regeln (`sperrt: true`, unverändert fail-closed) und warnenden Regeln mit
+ * bewusster Bestätigung (`sperrt: false`).
+ */
+export function w5SperrKlassifikation() {
+  const gesetzlichSperrend = [];
+  const warnendMitBestaetigung = [];
+  for (const [id, eintrag] of Object.entries(BEFUND_KATALOG)) {
+    const kurz = { id, stufe: eintrag.stufe, quelle: eintrag.quelle, schutz: eintrag.schutz === true };
+    if (eintrag.sperrt === true) gesetzlichSperrend.push(kurz);
+    else warnendMitBestaetigung.push(kurz);
+  }
+  return Object.freeze({
+    anzahlSperrend: gesetzlichSperrend.length,
+    anzahlWarnend: warnendMitBestaetigung.length,
+    gesetzlichSperrend: Object.freeze(gesetzlichSperrend),
+    warnendMitBestaetigung: Object.freeze(warnendMitBestaetigung),
+    hinweis: "Betriebliche/planerische Regeln warnen mit Bestätigung (E-19); gesetzliche Schutzverbote (sperrt: true) bleiben fail-closed bis zu einer expliziten Fach-/Rechtsentscheidung.",
+  });
+}
+
+/**
  * DER BEFUNDKATALOG (Review WP-10, M1 und H1). Ein bestätigter Befund wird
  * nur als Kennung aus diesem Katalog und Stufe gespeichert — nie als Text
  * des Clients: Ein Freitext wie „Frau X ist schwanger" ginge sonst ins

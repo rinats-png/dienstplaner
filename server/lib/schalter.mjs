@@ -112,6 +112,27 @@ export const berichtWunschAn = () => process.env.CENTRIC_BERICHT_WUNSCH === "tru
    lib/leitstand-hinweise.mjs), nur genau `true` (Vorgabe AUS: den Weg gibt es nicht). Nur lesen, nur Leitung/Planung. */
 export const leitstandHinweiseAn = () => process.env.CENTRIC_LEITSTAND_HINWEISE === "true";
 
+/**
+ * Reiner Bereitschaftsstatus der konservativen Opt-in-Schalter (F4/F11/F12,
+ * Vorgaben-Probelauf, Wunschbericht, Altplan-Vorschau). Alle stehen per
+ * Vorgabe auf AUS; extern blockierte Rechts-/UG-Schalter werden hier bewusst
+ * nur als gesperrt dokumentiert und niemals aktiviert.
+ */
+export function optInBereitschaft() {
+  return Object.freeze({
+    altplanVorschau: altplanVorschauAn(),
+    vorgabenProbelauf: vorgabenProbelaufAn(),
+    berichtWunsch: berichtWunschAn(),
+    leitstandHinweise: leitstandHinweiseAn(),
+    externBlockiert: Object.freeze([
+      "F7B_DSFA",
+      "buchungAktiv",
+      "SELBSTBUCHUNG_FREIGEGEBEN",
+      "LOESCHWIRKUNG_FREIGEGEBEN",
+    ]),
+  });
+}
+
 /* --------------------------------------------------------------------------
    EINLADUNG: NACHWEISVERSUCHE OHNE INSTALLATIONSWEITE GESAMTGRENZE (ABN-A2-Folge, Rest R-A2-1R) — Vorgabe AUS
 
