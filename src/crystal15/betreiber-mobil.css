@@ -312,3 +312,33 @@
   line-height: 1.5;
   min-width: 0;
 }
+
+/* Betreiber-Mandanten & kompakte 15-Punkt-Unterleiste (CR-05-VIS-FIX, 0 Farb-Literale) */
+.c15-bm-seite,
+.c15-bm-kpis {
+  min-width: 0;
+  max-width: 100%;
+}
+
+.c15-bm-kpis > .karte > div {
+  min-width: 0;
+  overflow-wrap: break-word;
+  hyphens: auto;
+}
+
+.unterleiste nav[aria-label="Ansichten in Betreiberkonsole"] {
+  gap: 2px 3px;
+  row-gap: 3px;
+}
+
+.unterleiste nav[aria-label="Ansichten in Betreiberkonsole"] .utab {
+  height: 32px;
+  padding: 0 10px;
+  font-size: 12.5px;
+}
+
+@media (max-width: 1024px) {
+  .c15-bm-seite {
+    padding-bottom: calc(92px + env(safe-area-inset-bottom));
+  }
+}

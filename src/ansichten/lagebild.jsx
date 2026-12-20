@@ -135,15 +135,15 @@ export function Lagebild({ sitz, oeffneTag, akt }) {
             <div key={d.id} className={`karte c15f-karte c15f-asym schichtkarte${luecke ? " luecke" : ""}`}
               {...klickbar(() => (luecke) && darfBesetzen
                 ? akt.oeffneSchnellbesetzung(d0, d.id) : oeffneTag(d0))}>
-              <div className="kopf">
+              <div className="kopf" style={{ flexWrap: "wrap", alignItems: "flex-start", gap: "8px 10px" }}>
                 <Zelle da={d} size={24} />
-                <div style={{ minWidth: 0, flex: 1 }}>
-                  <div className="name">{d.name}</div>
+                <div style={{ minWidth: 0, flex: "1 1 130px" }}>
+                  <div className="name" style={{ overflowWrap: "break-word" }}>{d.name}</div>
                   <div className="zeit" style={NUM}>{d.start}–{d.ende}{zweiterZeiten(d)}</div>
                 </div>
                 {b.soll > 0 && (b.diff < 0
-                  ? <Pill size="sm" tone={b.status === "danger" ? "danger" : "warn"}>{Math.abs(b.diff)} offen</Pill>
-                  : <Pill size="sm" tone="ok">vollständig</Pill>)}
+                  ? <Pill size="sm" tone={b.status === "danger" ? "danger" : "warn"} style={{ flexShrink: 0, marginLeft: "auto" }}>{Math.abs(b.diff)} offen</Pill>
+                  : <Pill size="sm" tone="ok" style={{ flexShrink: 0, marginLeft: "auto" }}>vollständig</Pill>)}
               </div>
               <SchichtRing b={b} sollText={sollAnzeige(b)} name={d.name} />
               {b.bedarfOffen && <div style={{ fontSize: 12, color: C.dim, marginTop: 4 }}>{BEDARF_OFFEN_TEXT}</div>}
@@ -208,7 +208,7 @@ export function Lagebild({ sitz, oeffneTag, akt }) {
         </>}
         seite={
           <Seitenkarte titel="Nächste 14 Tage"
-            rechts={<Pill size="sm" tone={kritisch ? "danger" : kommend.length ? "warn" : "ok"}>{kommend.length} Befunde</Pill>}
+            rechts={<Pill size="sm" tone={kritisch ? "danger" : kommend.length ? "warn" : "ok"}>{kommend.length} {kommend.length === 1 ? "Befund" : "Befunde"}</Pill>}
             className="achtung">
             <div style={{ maxHeight: 420, overflowY: "auto" }}>
               {kommend.length === 0 && <div style={{ padding: "4px 0 8px", fontSize: 13.5, color: C.ok }}>
@@ -220,7 +220,7 @@ export function Lagebild({ sitz, oeffneTag, akt }) {
                   {/* WP-40 (WCAG 2.5.3): kein eigener Name; die Zeile heißt, was sichtbar in ihr steht (Titel, Datum). */}
                   <Punkt ton={b.schwere === "danger" ? "danger" : "warn"} />
                   <span className="t">{b.titel}</span>
-                  <span className="d" style={NUM}>{fKurz(b.datum)}</span>
+                  <span className="d" style={{ ...NUM, flexShrink: 0 }}>{fKurz(b.datum)}</span>
                 </div>))}
             </div>
           </Seitenkarte>} />

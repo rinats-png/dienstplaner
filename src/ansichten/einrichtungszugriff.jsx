@@ -365,7 +365,7 @@ export function Einrichtungszugriff({ modus = "kunde", sitz, db }) {
 
       {/* Liste der Vorgänge */}
       <Card>
-        <CardHead right={<Pill size="sm">{liste.length} Vorgang/Vorgänge</Pill>}>
+        <CardHead right={<Pill size="sm">{liste.length} {liste.length === 1 ? "Vorgang" : "Vorgänge"}</Pill>}>
           {istBetreiber ? "Einrichtungsanfragen" : "Anfragen für Ihren Betrieb"}
         </CardHead>
         {initialLaedt && liste.length === 0 ? (

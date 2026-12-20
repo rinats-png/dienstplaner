@@ -67,7 +67,7 @@ export function BetreiberDetail({ db, akt, mandantId, zurueck, ym = null }) {
             </div>
           </Card>); })()}
 
-      <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit,minmax(min(100%,340px),1fr))", gap: 18 }}>
+      <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit,minmax(min(100%,420px),1fr))", gap: 18 }}>
         <Card>
           <CardHead>Aktuelle Abrechnung</CardHead>
           <div style={{ padding: 22 }}>
@@ -104,26 +104,34 @@ export function BetreiberDetail({ db, akt, mandantId, zurueck, ym = null }) {
               const kuendigung = paketKuendigung(m, pk.id);
               const kuendigungRuecknehmbar = !!kuendigung && !pk.abgelaufen && !paketGekuendigtZum(m, pk.id, monat);
               return (
-              <div key={pk.id} style={{ display: "flex", alignItems: "center", gap: 10, flexWrap: "wrap", marginBottom: 9 }}>
+              <div key={pk.id} style={{ display: "grid", gridTemplateColumns: "24px minmax(0, 1fr)", gap: "4px 10px", alignItems: "start", marginBottom: 11 }}>
                 <span style={{ width: 24, height: 24, borderRadius: "var(--v4-r-klein)", background: C.bg,
                   color: C.dim, display: "flex", alignItems: "center", justifyContent: "center",
                   fontSize: 11, fontWeight: 700 }}>{pk.abgelaufen ? "−" : "+"}</span>
-                <span style={{ fontSize: 13.5, color: C.dim, flex: 1 }}>Paket {pk.name}
-                  {nichtBerechnet
-                    && <span style={{ color: C.dimmer }}> · {paketAnzeige(pk.id, { pilot: p.pilot,
-                      zustimmungFehlt: (p.paketeOhneGrund || []).some((x) => x.id === pk.id) })} Nicht berechnet. Keine Zahlungsaufforderung.</span>}
-                  {frei && <span style={{ color: C.dimmer }}> · in der Stufe enthalten</span>}
-                  {enthalten && <span style={{ color: C.dimmer }}> · {pk.id === "pflege" && p.pakete.some((x) => x.id === "klinik" && !(p.paketeNichtBerechnet || []).some((y) => y.id === "klinik"))
-                    ? "in Klinik enthalten (kein 2. Inklusivplatz)"
-                    : "in anderem Paket enthalten"}</span>}
-                  {kuendigung && ` · gekündigt zum ${kuendigung.zum} (aktiv bis ${kuendigung.bis})`}</span>
-                {kuendigungRuecknehmbar ? (
-                  <Btn size="sm" kind="quiet" onClick={() => akt.paketKuendigungZuruecknehmen(m.id, pk.id)}>Kündigung zurücknehmen</Btn>
-                ) : !kuendigung && !pk.abgelaufen && Array.isArray(m.pakete) && m.pakete.includes(pk.id) ? (
-                  <Btn size="sm" kind="quiet" onClick={() => akt.paketKuendigenZumMonatsende(m.id, pk.id)}>Zum Monatsende kündigen</Btn>
-                ) : null}
-                <span style={{ fontSize: 13.5, width: 88, textAlign: "right", ...NUM }}>
-                  {nichtBerechnet || frei || enthalten ? eur(0) : eur(pk.aufpreis)}</span>
+                <div style={{ minWidth: 0, display: "grid", gap: 6 }}>
+                  <div style={{ display: "flex", alignItems: "baseline", justifyContent: "space-between", gap: 12 }}>
+                    <span style={{ fontSize: 13.5, color: C.dim, flex: 1, minWidth: 0, lineHeight: 1.4, overflowWrap: "anywhere" }}>Paket {pk.name}
+                      {nichtBerechnet
+                        && <span style={{ color: C.dimmer }}> · {paketAnzeige(pk.id, { pilot: p.pilot,
+                          zustimmungFehlt: (p.paketeOhneGrund || []).some((x) => x.id === pk.id) })} Nicht berechnet. Keine Zahlungsaufforderung.</span>}
+                      {frei && <span style={{ color: C.dimmer }}> · in der Stufe enthalten</span>}
+                      {enthalten && <span style={{ color: C.dimmer }}> · {pk.id === "pflege" && p.pakete.some((x) => x.id === "klinik" && !(p.paketeNichtBerechnet || []).some((y) => y.id === "klinik"))
+                        ? "in Klinik enthalten (kein 2. Inklusivplatz)"
+                        : "in anderem Paket enthalten"}</span>}
+                      {kuendigung && ` · gekündigt zum ${kuendigung.zum} (aktiv bis ${kuendigung.bis})`}</span>
+                    <span style={{ fontSize: 13.5, minWidth: 76, flexShrink: 0, whiteSpace: "nowrap", textAlign: "right", ...NUM }}>
+                      {nichtBerechnet || frei || enthalten ? eur(0) : eur(pk.aufpreis)}</span>
+                  </div>
+                  {(kuendigungRuecknehmbar || (!kuendigung && !pk.abgelaufen && Array.isArray(m.pakete) && m.pakete.includes(pk.id))) && (
+                    <div style={{ display: "flex", justifyContent: "flex-start" }}>
+                      {kuendigungRuecknehmbar ? (
+                        <Btn size="sm" kind="quiet" onClick={() => akt.paketKuendigungZuruecknehmen(m.id, pk.id)}>Kündigung zurücknehmen</Btn>
+                      ) : (
+                        <Btn size="sm" kind="quiet" onClick={() => akt.paketKuendigenZumMonatsende(m.id, pk.id)}>Zum Monatsende kündigen</Btn>
+                      )}
+                    </div>
+                  )}
+                </div>
               </div>);
             })}
             <div style={{ marginTop: 16, paddingTop: 15, borderTop: `1px solid ${C.lineSoft}` }}>

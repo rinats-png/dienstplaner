@@ -221,9 +221,12 @@
 .c15f-leer-mulde {
   display: block;
 }
-.c15f-achtung-zeile {
+.c15f-einlass.c15f-achtung-zeile {
   margin-bottom: 6px;
-  padding: 8px 12px;
+  padding: 8px 14px;
+}
+.c15f-einlass.c15f-achtung-zeile .d {
+  flex-shrink: 0;
 }
 .c15f-zeiger {
   position: absolute;

@@ -15,6 +15,7 @@ import { betriebstag } from "../../server/lib/betriebszeit.mjs";
 import { CODEFELD } from "../lib/eingabefelder.js";
 import { RaumZugaenge } from "../komponenten/raum-zugaenge.jsx";
 import { paketKuendigung, paketGekuendigtZum, paketTag } from "../../server/lib/paketstand.mjs";
+import "../crystal15/betreiber-mobil.css";
 
 /* ==========================================================================
    BETREIBERANSICHT
@@ -112,17 +113,19 @@ export function BetreiberMandanten({ db, akt, oeffne }) {
   const zuschlagsstandorte = sichten.reduce((a, s) => a + (s.preis.standortzuschlaege.posten.length || 0), 0);
 
   return (
-    <div>
+    <div className="c15-bm-seite">
       <H1 sub="Je Kunde ein Mandant und eine Stufe. Was den Preis bewegt, entscheidet der Kunde selbst — ein zusätzlicher Planer-Zugang oder ein Standort über dem Kontingent. Identitätsklärung der Leitungen: unter „Selbststarts“."
         right={<Btn kind="primary" onClick={() => setNeu(true)}>Mandant anlegen</Btn>}>Mandanten</H1>
 
-      <KpiRow>
+      <div className="c15-bm-kpis">
+      <KpiRow min={150}>
         <Kpi label="Wiederkehrender Umsatz" value={eur0(mrr)} unit="/ Monat" tone="accent"
           sub={`${sichten.filter((s) => s.preis.zahlt).length} von ${sichten.length} zahlend`} />
         <Kpi label="Zusatz-Planer" value={zahl(zusatzPlaner)} sub="über alle Mandanten hinweg" />
         <Kpi label="Zuschlagspflichtige Standorte" value={zahl(zuschlagsstandorte)} sub="über dem jeweiligen Kontingent" />
         <Kpi label="Jahreswert" value={eur0(mrr * 12)} sub="bei unverändertem Bestand" />
       </KpiRow>
+      </div>
 
       <div style={{ display: "grid", gap: 16, marginTop: 20 }}>
         {sichten.map((s) => {
@@ -152,7 +155,8 @@ export function BetreiberMandanten({ db, akt, oeffne }) {
                 </div>
               </div>
 
-              <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit,minmax(min(100%, 154px),1fr))", gap: 14, marginTop: 20 }}>
+              <div style={{ display: "grid", gap: 12, marginTop: 20 }}>
+                <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit,minmax(min(100%, 154px),1fr))", gap: 12 }}>
                 {ROLLEN.filter((r) => !r.extern).map((r) => {
                   const z = s.zugaenge[r.id] || 0;
                   const planerZeile = r.id === "planer";
@@ -172,6 +176,8 @@ export function BetreiberMandanten({ db, akt, oeffne }) {
                       </div>
                     </div>);
                 })}
+                </div>
+                <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit,minmax(min(100%, 220px),1fr))", gap: 12 }}>
                 <div className="karte" style={{ padding: "12px 14px" }}>
                   <div style={{ fontSize: 11.5, color: C.dim, marginBottom: 7 }}>Standorte</div>
                   <div style={{ fontSize: 22, fontWeight: 650,
@@ -188,6 +194,7 @@ export function BetreiberMandanten({ db, akt, oeffne }) {
                     {s.preis.summeStandorte > 0 ? ` + ${eur(s.preis.summeStandorte)} Standort` : ""}
                     {s.preis.summePakete > 0 ? ` + ${eur(s.preis.summePakete)} Paket` : ""}
                     {hatPaketKuendigung(s) ? " · Kündigung vorgemerkt" : ""}</div>
+                </div>
                 </div>
               </div>
             </Card>);

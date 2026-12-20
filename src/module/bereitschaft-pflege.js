@@ -200,8 +200,9 @@ export function BereitschaftStufenPflege({ m, heute, schreibe }) {
     h("p", { style: { margin: 0 } }, "Stufen mit Art und Anrechnungsfaktor (0 bis 1) nach Tarif. Ohne Faktor bleibt die Vergütungsbewertung „ungeklärt“. Die Arbeitszeit wird nie mit dem Faktor gekürzt."),
     entwurf.map((s) => {
       const titel = s.name || "Neue Stufe";
+      const stufeLabel = /^Stufe\b/i.test(titel) ? titel : `Stufe ${titel}`;
       const fest = gebunden.has(String(s.id)) && gespeichert.some((x) => x.id === s.id);
-      return h("article", { key: s.id, "aria-label": `Stufe ${titel}`, style: { ...RAHMEN, display: "grid", gap: 8 } },
+      return h("article", { key: s.id, "aria-label": stufeLabel, style: { ...RAHMEN, display: "grid", gap: 8 } },
         h("label", { style: FELD }, "Name der Stufe",
           h("input", { value: s.name || "", maxLength: BEREITSCHAFT_GRENZEN.nameMax, style: EINGABE, onChange: (e) => setze(s.id, { name: e.target.value }) })),
         h("label", { style: FELD }, `Art von ${titel}`,
@@ -214,7 +215,7 @@ export function BereitschaftStufenPflege({ m, heute, schreibe }) {
         h("label", { style: FELD }, `Quelle von ${titel} (Tarif, Fassung)`,
           h("input", { value: s.quelle || "", maxLength: BEREITSCHAFT_GRENZEN.quelleMax, style: EINGABE, onChange: (e) => setze(s.id, { quelle: e.target.value || undefined }) })),
         fest && h("p", { style: { margin: 0 } }, "Art und Faktor gelten für vergangene oder abgeschlossene Dienste und sind gesperrt. Für eine neue Tariffassung eine neue Stufe anlegen."),
-        h("div", null, knopf(`Stufe ${titel} entfernen`, () => {
+        h("div", null, knopf(`${stufeLabel} entfernen`, () => {
           if (benutzt.has(String(s.id))) { setMeldung(`${titel}: Es sind noch Dienste mit dieser Stufe eingetragen.`); return; }
           setMeldung(""); setEntwurf(entwurf.filter((x) => x.id !== s.id));
         })));
