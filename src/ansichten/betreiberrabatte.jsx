@@ -12,6 +12,7 @@ import {
   basisKonditionenAusPreis,
   abgeschlosseneMonateFuerMandant,
 } from "../../server/lib/rabatt-abrechnung.mjs";
+import { betreiberMandantenAuswahl } from "../lib/eigene-datenraeume.js";
 import "../crystal15/rabatte.css";
 
 const ART_LABEL = {
@@ -80,10 +81,7 @@ function beispielPostenFuerMandant(db, mandant, monat) {
 }
 
 export function BetreiberRabatte({ db }) {
-  const mandantenListe = useMemo(() => {
-    const m = db && Array.isArray(db.mandanten) ? db.mandanten : [];
-    return m.filter((x) => x && x.id).map((x) => ({ ...x, name: x.name || x.id, tarif: x.tarif || "pro" }));
-  }, [db]);
+  const mandantenListe = useMemo(() => betreiberMandantenAuswahl(db), [db]);
 
   const [daten, setDaten] = useState(null);
   const [fehler, setFehler] = useState(null);
@@ -255,7 +253,11 @@ export function BetreiberRabatte({ db }) {
           <Field label="Mandant filtern">
             <Sel aria-label="Mandant filtern" value={filterMandant} onChange={(e) => setFilterMandant(e.target.value)}>
               <option value="">Alle Mandanten</option>
-              {alleMandanten.map((m) => <option key={m.id} value={m.id}>{m.name}</option>)}
+              {alleMandanten.map((m) => (
+                <option key={m.id} value={m.id}>
+                  {m.eigenerDatenraum ? `${m.name} (eigener Datenraum)` : m.name}
+                </option>
+              ))}
             </Sel>
           </Field>
           <Btn size="sm" disabled={laeuft} onClick={ablaufPruefen}>Jetzt prüfen</Btn>
@@ -274,7 +276,11 @@ export function BetreiberRabatte({ db }) {
               <Field label="Mandant">
                 {alleMandanten.length > 0 ? (
                   <Sel aria-label="Mandant" value={form.mandantId} onChange={(e) => setForm({ ...form, mandantId: e.target.value })}>
-                    {alleMandanten.map((m) => <option key={m.id} value={m.id}>{m.name}</option>)}
+                    {alleMandanten.map((m) => (
+                <option key={m.id} value={m.id}>
+                  {m.eigenerDatenraum ? `${m.name} (eigener Datenraum)` : m.name}
+                </option>
+              ))}
                   </Sel>
                 ) : (
                   <Inp aria-label="Mandant-ID" placeholder="z. B. m-beispiel" value={form.mandantId}

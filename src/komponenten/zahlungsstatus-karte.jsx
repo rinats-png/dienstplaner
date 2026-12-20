@@ -301,7 +301,11 @@ export function ZahlungsstatusKarte({ modus = "kunde", mandanten = [], headers =
               {mandanten.length > 0 ? (
                 <Sel aria-label="Mandant für Testrechnung" value={neuForm.mandantId}
                   onChange={(e) => setNeuForm({ ...neuForm, mandantId: e.target.value })}>
-                  {mandanten.map((m) => <option key={m.id} value={m.id}>{m.name || m.id}</option>)}
+                  {mandanten.map((m) => (
+                    <option key={m.id} value={m.id}>
+                      {m.eigenerDatenraum ? `${m.name || m.id} (eigener Datenraum)` : (m.name || m.id)}
+                    </option>
+                  ))}
                 </Sel>
               ) : (
                 <Inp aria-label="Mandant-ID für Testrechnung" placeholder="z. B. m-beispiel" value={neuForm.mandantId}

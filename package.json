@@ -145,7 +145,7 @@
     "pruefung:dsgvo-server": "vitest run pruefungen/dsgvo-server.test.js pruefungen/sicherung-vorlauf.test.js pruefungen/sicherung-kopien-verschluesseln.test.js pruefungen/sicherung-lokal-verschluesselt.test.js pruefungen/rueckweg-sichern.test.js pruefungen/sicherung-rueckweg-loeschvorschau.test.js pruefungen/s6-betreiberblatt.test.js pruefungen/w63-widerrufbuch-sicherung.test.js pruefungen/sicherung-befuellte-probe.test.js pruefungen/sicherung-restic-aufbewahrung.test.js pruefungen/loeschregeln-s8.test.js pruefungen/spur-datensparsam.test.js pruefungen/s4-loeschbuch.test.js pruefungen/s5-loeschungen-nach-restore.test.js pruefungen/s24-09-datenschutz-export.test.js",
     "pruefung:tarife": "vitest run pruefungen/tarifwerke.test.js",
     "pruefung:demo": "node --import ./werkzeug/betreiber-faktor-vorlauf.mjs pruefungen/demozugang.mjs",
-    "pruefung:betreiber": "vitest run pruefungen/rechte-betreiber.test.js pruefungen/raum-zugaenge-konsole.test.js pruefungen/w9b-interaktions-korrekturen.test.js pruefungen/w62-grosskunden-angebot.test.js pruefungen/s24-12-grosskunden-angebot.test.js",
+    "pruefung:betreiber": "vitest run pruefungen/rechte-betreiber.test.js pruefungen/raum-zugaenge-konsole.test.js pruefungen/fb609-eigene-datenraeume.test.js pruefungen/w9b-interaktions-korrekturen.test.js pruefungen/w62-grosskunden-angebot.test.js pruefungen/s24-12-grosskunden-angebot.test.js",
     "pruefung:rollen": "vitest run pruefungen/rollenvergabe.test.js pruefungen/rang-austritt-leitung.test.js pruefungen/rollen-ui-sitz.test.js",
     "pruefung:standorte": "vitest run pruefungen/standorte.test.js",
     "pruefung:adressen": "vitest run pruefungen/adressen.test.js",
