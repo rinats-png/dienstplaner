@@ -22,7 +22,7 @@
                    Planung, nur die Felder objekte und postenPlan.
    ========================================================================== */
 import { createElement as h, useState, Fragment } from "react";
-import { statusZeile, useSpeicherStatus, useEntwurf, VERALTET } from "./modul-pflege.js";
+import { statusZeile, useSpeicherStatus, useEntwurf, VERALTET, konfliktAktiv, konfliktZeile, KONFLIKT_OFFEN } from "./modul-pflege.js";
 import {
   postenLage, pruefeObjekte, einteilungSetzen, objektHinzufuegen, postenHinzufuegen, postenAendern, sollSetzen,
   objektEntfernen, postenEntfernen, objekteAusDienstarten, postenIndex, postenAbschnitte, POSTEN_GRENZEN,
@@ -79,14 +79,18 @@ export function PostenHinweise({ m, datum, dienstId, personenImDienst }) {
 /** @param {{ m: any, datum: string, personenImDienst: any[], schreibe: ((feld: string, wert: any) => void) | null }} props */
 export function PostenEinteilung({ m, datum, personenImDienst, schreibe }) {
   const [fehler, setFehler] = useState("");
+  const [status, setStatus, warte] = useSpeicherStatus();
+  const konflikt = konfliktAktiv();
   const personen = Array.isArray(personenImDienst) ? personenImDienst : [];
   if (!schreibe || !personen.length || !postenIndex(m).size) return null;
   const alle = [...postenIndex(m).values()];
   const plan = m && m.postenPlan && typeof m.postenPlan === "object" ? m.postenPlan : {};
   const waehle = (person, wert) => {
+    if (konflikt) { setFehler(KONFLIKT_OFFEN); setStatus(""); return; }
     const r = einteilungSetzen(m, person.id, datum, wert);
-    if ("grund" in r) { setFehler(r.grund); return; }
+    if ("grund" in r) { setFehler(r.grund); setStatus(""); return; }
     setFehler("");
+    warte("Einteilung übernommen — wird gespeichert.", m, "postenPlan", r.plan);
     schreibe("postenPlan", r.plan);
   };
   return h("div", { style: { ...RAHMEN, display: "grid", gap: 8 } },
@@ -97,13 +101,15 @@ export function PostenEinteilung({ m, datum, personenImDienst, schreibe }) {
       const aktuell = Array.isArray(roh) ? (postenAbschnitte(roh) || [{ posten: "(nicht lesbar)" }])[0].posten : roh;
       const bekannt = alle.some((e) => e.posten.id === aktuell);
       return h("label", { key: p.id, style: FELD }, personName(p),
-        h("select", { "aria-label": `Posten für ${personName(p)} am ${datum}`, style: EINGABE,
+        h("select", { "aria-label": `Posten für ${personName(p)} am ${datum}`, style: EINGABE, disabled: konflikt,
           value: aktuell === undefined ? "" : aktuell, onChange: (e) => waehle(p, e.target.value) },
         h("option", { value: "" }, "— kein Posten —"),
         aktuell !== undefined && !bekannt && h("option", { value: aktuell }, "unbekannter Posten"),
         alle.map((e) => h("option", { key: e.posten.id, value: e.posten.id }, `${e.objekt.name}: ${e.posten.name}`))));
     }),
-    fehler && h("p", { role: "alert", style: { margin: 0 } }, fehler));
+    konfliktZeile(konflikt),
+    fehler && h("p", { role: "alert", style: { margin: 0 } }, fehler),
+    statusZeile(status));
 }
 
 function PostenFeld({ objekt, posten, dienstarten, qualifikationen, einheiten, setze, ersetze, entferne }) {
@@ -140,6 +146,7 @@ export function PostenPflege({ m, schreibe }) {
   const [meldung, setMeldung] = useState("");
   const [status, setStatus, warte] = useSpeicherStatus();
   if (!schreibe) return h("p", null, "Objekte und Posten pflegt die Leitung oder die Planung.");
+  const konflikt = konfliktAktiv();
   const dienstarten = (Array.isArray(m.dienstarten) ? m.dienstarten : []).filter((d) => d && d.id && !d.posten);
   const qualifikationen = (Array.isArray(m.qualifikationen) ? m.qualifikationen : []).filter((q) => q && q.id);
   const einheiten = (Array.isArray(m.einheiten) ? m.einheiten : []).filter((e) => e && e.id);
@@ -172,9 +179,10 @@ export function PostenPflege({ m, schreibe }) {
       })),
     (veraltet || fehler) ? h("p", { role: "alert", style: { margin: 0 } }, veraltet ? VERALTET : fehler)
       : meldung ? h("p", { role: "status", "aria-live": "polite", style: { margin: 0 } }, meldung) : null,
+    konfliktZeile(konflikt),
     statusZeile(geaendert ? "" : status),
     h("div", { style: ZEILE },
-      knopf("Änderungen übernehmen", () => { schreibe("objekte", entwurf); setMeldung(""); warte("Übernommen — wird gespeichert.", m, "objekte", entwurf); }, { disabled: !geaendert || !!fehler || veraltet }),
+      knopf("Änderungen übernehmen", () => { if (veraltet || konflikt) { setMeldung(konflikt ? KONFLIKT_OFFEN : VERALTET); return; } schreibe("objekte", entwurf); setMeldung(""); warte("Übernommen — wird gespeichert.", m, "objekte", entwurf); }, { disabled: !geaendert || !!fehler || veraltet || konflikt }),
       knopf("Verwerfen", () => { verwerfen(); setMeldung(""); setStatus(""); }, { disabled: !geaendert })));
 }
 

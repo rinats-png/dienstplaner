@@ -84,7 +84,10 @@ function besetzungAm(modell, i) {
   return z;
 }
 
-import { addDays, dauerAm, ruhezeitStunden } from "./regelwerk.mjs";
+import { addDays, between, dauer, dauerAm, dow, ruhezeitStunden, uhrversatz } from "./regelwerk.mjs";
+
+/** Höchste zulässige Spanne für einen expliziten Ausgleichszeitraum (4 Jahre inkl. Schaltjahr). */
+export const KONTI_AUSGLEICH_TAGE_MAX = 1461;
 
 const ISO_DATUM_RE = /^\d{4}-\d{2}-\d{2}$/;
 const echtesIsoDatum = (s) => {
@@ -96,11 +99,128 @@ const echtesIsoDatum = (s) => {
   return dt.getUTCFullYear() === j && dt.getUTCMonth() === m - 1 && dt.getUTCDate() === t;
 };
 const istSchaltjahr = (j) => (j % 4 === 0 && j % 100 !== 0) || j % 400 === 0;
+const MONATSTAGE = [0, 31, 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31];
+const tageImMonat = (j, m) => (m === 2 && istSchaltjahr(j) ? 29 : MONATSTAGE[m]);
+const monateAddieren = (datumIso, monate) => {
+  const j0 = Number(datumIso.slice(0, 4));
+  const m0 = Number(datumIso.slice(5, 7));
+  const t0 = Number(datumIso.slice(8, 10));
+  const gesamt = (m0 - 1) + monate;
+  const j = j0 + Math.floor(gesamt / 12);
+  const m = mod(gesamt, 12) + 1;
+  const t = Math.min(t0, tageImMonat(j, m));
+  return `${String(j).padStart(4, "0")}-${String(m).padStart(2, "0")}-${String(t).padStart(2, "0")}`;
+};
+
+/** Stunden eines Dienstes im Nachtfenster 23–6 Uhr am realen Kalendertag (inkl. DST-Sprung). */
+const nachtHAm = (datum, d) => {
+  const s = toMin(d.start); let e = toMin(d.ende); if (e <= s) e += 1440;
+  const basis = between("2000-01-01", datum) * 1440;
+  let sum = 0;
+  for (const [a, b] of [[0, 360], [1380, 1800]]) {
+    const ov0 = Math.max(s, a);
+    const ov1 = Math.min(e, b);
+    if (ov1 > ov0) sum += Math.max(0, ov1 - ov0 + uhrversatz(basis + ov0, basis + ov1));
+  }
+  return sum / 60;
+};
+
+/**
+ * Löst einen echten Ausgleichszeitraum auf (`von`, `bis`, `tage`) unter Beachtung
+ * von Schaltjahren, Monatsgrenzen und Jahreswechsel. Ohne Optionen: `null`
+ * (bisherige 52-Wochen-Darstellung). Ungültige explizite Angaben liefern `{ fehler }`.
+ * @param {{ von?: string, bis?: string, stichtag?: string, monate?: number, jahr?: number, tageImJahr?: number }} [opt]
+ * @returns {null | { fehler: string } | { von: string | null, bis: string | null, tage: number }}
+ */
+export function ausgleichsZeitraum(opt) {
+  if (!opt || typeof opt !== "object") return null;
+  const { von, bis, stichtag, monate, jahr, tageImJahr } = opt;
+  if (von === undefined && bis === undefined && stichtag === undefined
+    && monate === undefined && jahr === undefined && tageImJahr === undefined) return null;
+  if (von !== undefined || bis !== undefined) {
+    if (!echtesIsoDatum(von) || !echtesIsoDatum(bis) || bis < von)
+      return { fehler: "Ausgleichszeitraum: gültige Kalendertage von und bis (JJJJ-MM-TT, von ≤ bis) erforderlich." };
+    const tage = between(von, bis) + 1;
+    if (tage > KONTI_AUSGLEICH_TAGE_MAX)
+      return { fehler: `Ausgleichszeitraum: höchstens ${KONTI_AUSGLEICH_TAGE_MAX} Tage.` };
+    return { von, bis, tage };
+  }
+  if (stichtag !== undefined) {
+    if (!echtesIsoDatum(stichtag))
+      return { fehler: "Ausgleichszeitraum: Stichtag ist kein gültiges Kalenderdatum (JJJJ-MM-TT)." };
+    if (tageImJahr !== undefined) {
+      if (!Number.isInteger(tageImJahr) || tageImJahr < 1 || tageImJahr > KONTI_AUSGLEICH_TAGE_MAX)
+        return { fehler: `Ausgleichszeitraum: Tage zwischen 1 und ${KONTI_AUSGLEICH_TAGE_MAX}.` };
+      return { von: stichtag, bis: addDays(stichtag, tageImJahr - 1), tage: tageImJahr };
+    }
+    const mAnz = monate === undefined ? 12 : monate;
+    if (!Number.isInteger(mAnz) || mAnz < 1 || mAnz > 48)
+      return { fehler: "Ausgleichszeitraum: Kalendermonate zwischen 1 und 48." };
+    const ende = addDays(monateAddieren(stichtag, mAnz), -1);
+    const tage = between(stichtag, ende) + 1;
+    if (tage > KONTI_AUSGLEICH_TAGE_MAX)
+      return { fehler: `Ausgleichszeitraum: höchstens ${KONTI_AUSGLEICH_TAGE_MAX} Tage.` };
+    return { von: stichtag, bis: ende, tage };
+  }
+  if (jahr !== undefined) {
+    if (!Number.isInteger(jahr) || jahr < 1970 || jahr > 2999)
+      return { fehler: "Ausgleichszeitraum: Jahr zwischen 1970 und 2999 erwartet." };
+    return { von: `${jahr}-01-01`, bis: `${jahr}-12-31`, tage: istSchaltjahr(jahr) ? 366 : 365 };
+  }
+  if (tageImJahr !== undefined) {
+    if (!Number.isInteger(tageImJahr) || tageImJahr < 1 || tageImJahr > KONTI_AUSGLEICH_TAGE_MAX)
+      return { fehler: `Ausgleichszeitraum: Tage zwischen 1 und ${KONTI_AUSGLEICH_TAGE_MAX}.` };
+    return { von: null, bis: null, tage: tageImJahr };
+  }
+  return { fehler: "Ausgleichszeitraum in Monaten erfordert einen Stichtag (JJJJ-MM-TT)." };
+}
+
+/**
+ * Summiert die realen DST-bereinigten Arbeitsstunden eines Modells über einen
+ * echten Kalenderzeitraum `[von, bis]` (inklusive). Berücksichtigt Schaltjahre,
+ * Monatsgrenzen, Jahreswechsel sowie Sommer-/Winterzeitumstellungen exakt einmal
+ * je tatsächlichem Übergang.
+ * @param {KontiModell} modell
+ * @param {Dienstzeiten} dienstzeiten
+ * @param {{ von: string, bis: string }} zeitraum
+ */
+export function kontiZeitraumStunden(modell, dienstzeiten, { von, bis }) {
+  const zr = ausgleichsZeitraum({ von, bis });
+  if (!zr || "fehler" in zr) return zr || { fehler: "Ausgleichszeitraum fehlt." };
+  const len = modell.tage.length;
+  const da = (k) => (dienstzeiten && Object.prototype.hasOwnProperty.call(dienstzeiten, k) ? dienstzeiten[k] : null);
+  let istStunden = 0;
+  let ohneDstStunden = 0;
+  let ruheUnter11 = 0;
+  for (let i = 0; i < zr.tage; i++) {
+    const tag = addDays(zr.von, i);
+    const c = modell.tage[mod(i, len)];
+    const x = !FREI(c) ? da(c) : null;
+    if (x) {
+      istStunden += dauerAm(tag, x);
+      ohneDstStunden += dauer(x);
+    }
+    if (i + 1 < zr.tage) {
+      const nx = modell.tage[mod(i + 1, len)];
+      const y = !FREI(nx) ? da(nx) : null;
+      if (x && y && ruhezeitStunden(tag, x, y) < 11) ruheUnter11++;
+    }
+  }
+  return {
+    von: zr.von,
+    bis: zr.bis,
+    tage: zr.tage,
+    istStunden: r2(istStunden),
+    dstVersatzStunden: r2(istStunden - ohneDstStunden),
+    ruheUnter11,
+  };
+}
 
 /**
  * Kennzahlen eines Modells.
- * Optionales `{ stichtag: "JJJJ-MM-TT" }` aktiviert DST-genaue Dauer (`dauerAm`)
- * und Ruhezeit (`ruhezeitStunden`) über die realen Kalendertage des Zyklus.
+ * Optionales `{ stichtag: "JJJJ-MM-TT" }` aktiviert DST-genaue Dauer (`dauerAm`),
+ * Nachtstunden (`nachtHAm`), Ruhezeit (`ruhezeitStunden`) und reale Wochentage
+ * (`sonntagsarbeit`) über die Kalendertage des Zyklus.
  * @param {KontiModell} modell
  * @param {Dienstzeiten} dienstzeiten
  * @param {{ stichtag?: string }} [opt]
@@ -141,7 +261,8 @@ export function kontiKennzahlen(modell, dienstzeiten, opt = {}) {
     const c = modell.tage[i], nx = modell.tage[(i + 1) % len], pv = modell.tage[mod(i - 1, len)];
     if (FREI(c)) { serie = 0; nserie = 0; continue; }
     serie++; maxSerie = Math.max(maxSerie, serie);
-    if (da(c) && nachtH(da(c)) >= 2) { nserie++; maxNacht = Math.max(maxNacht, nserie); } else nserie = 0;
+    const nStd = da(c) ? (stichtag ? nachtHAm(addDays(stichtag, i), da(c)) : nachtH(da(c))) : 0;
+    if (da(c) && nStd >= 2) { nserie++; maxNacht = Math.max(maxNacht, nserie); } else nserie = 0;
     if (FREI(pv) && FREI(nx)) einzel++;
     if (!FREI(nx) && da(c) && da(nx)) {
       if (stichtag) {
@@ -161,9 +282,27 @@ export function kontiKennzahlen(modell, dienstzeiten, opt = {}) {
     mindestJeDienst[d] = werte.length ? Math.min(...werte) : 0;
   }
 
-  /* Sonntagsarbeit: über sieben Zyklen, damit jeder Wochentag jede Stelle trifft. */
+  /* Sonntagsarbeit: mit Stichtag über reale Wochentage (inkl. Nachtdienste Sa → So);
+     ohne Stichtag über sieben Zyklen, damit jeder Wochentag jede Stelle trifft. */
   let sonntagsarbeit = false;
-  for (let i = 6; i < 7 * len && !sonntagsarbeit; i += 7) sonntagsarbeit = Object.keys(besetzungAm(modell, i)).length > 0;
+  if (stichtag) {
+    for (let i = 0; i < 7 * len && !sonntagsarbeit; i++) {
+      const wt = dow(addDays(stichtag, i));
+      const diensteAmTag = Object.keys(besetzungAm(modell, i));
+      if (!diensteAmTag.length) continue;
+      if (wt === 6) sonntagsarbeit = true;
+      else if (wt === 5 && diensteAmTag.some((k) => {
+        const x = da(k);
+        if (!x) return false;
+        const s = toMin(x.start);
+        let e = toMin(x.ende);
+        if (e <= s) e += 1440;
+        return e > 1440;
+      })) sonntagsarbeit = true;
+    }
+  } else {
+    for (let i = 6; i < 7 * len && !sonntagsarbeit; i += 7) sonntagsarbeit = Object.keys(besetzungAm(modell, i)).length > 0;
+  }
 
   return { zyklus: len, wochenstunden: r2(stunden / (len / 7)), dienste: anzahl,
     luecken: Object.values(luecken).reduce((a, b) => a + b, 0),
@@ -217,26 +356,44 @@ export function kontiSchichtfolge(modell, anzahlTage) {
 /**
  * Wochenarbeitszeit des Modells gegen die Sollzeit (K2 c). Freischichten
  * werden nur vorgeschlagen (abgerundet), nie eingetragen.
- * Optionales `{ jahr, tageImJahr }` rechnet mit der echten Kalenderjahreslänge
- * (365/366 Tage statt starrer 52 Wochen = 364 Tage); ohne Option bleibt 52 Wochen.
+ * Optionales `{ von, bis }`, `{ stichtag, monate }`, `{ jahr }` oder `{ tageImJahr }`
+ * rechnet über den echten Ausgleichszeitraum (Schaltjahre, Monatsgrenzen,
+ * Jahreswechsel statt starrer 52 Wochen = 364 Tage). Mit `{ modell, dienstzeiten }`
+ * und konkreten Kalenderdaten erfolgt die DST-genaue Tag-für-Tag-Summierung.
+ * Ohne Option bleibt die bisherige 52-Wochen-Darstellung.
  * @param {{ wochenstunden: number }} kennzahlen
  * @param {number|null} sollWochenstunden
  * @param {number} stundenJeFreischicht
- * @param {{ jahr?: number, tageImJahr?: number }} [opt]
+ * @param {{ von?: string, bis?: string, stichtag?: string, monate?: number, jahr?: number, tageImJahr?: number, modell?: KontiModell, dienstzeiten?: Dienstzeiten }} [opt]
  */
 export function jahresabgleich(kennzahlen, sollWochenstunden, stundenJeFreischicht, opt = {}) {
   if (!Number.isFinite(sollWochenstunden) || !(sollWochenstunden > 0))
     return { offen: true, text: "Sollzeit nicht hinterlegt — ohne sie lässt sich die Jahresarbeitszeit nicht abgleichen.", eingetragen: false };
-  const tage = Number.isInteger(opt && opt.tageImJahr) && opt.tageImJahr > 0
-    ? opt.tageImJahr
-    : (Number.isInteger(opt && opt.jahr) && opt.jahr >= 1970 && opt.jahr <= 2999
-      ? (istSchaltjahr(opt.jahr) ? 366 : 365)
-      : null);
-  const wochenFaktor = tage !== null ? tage / 7 : 52;
-  const differenzJahr = r2((kennzahlen.wochenstunden - sollWochenstunden) * wochenFaktor);
+  const zr = ausgleichsZeitraum(opt);
+  if (zr && "fehler" in zr)
+    return { offen: true, text: zr.fehler, eingetragen: false };
+  const wochenFaktor = zr ? zr.tage / 7 : 52;
+  let differenzJahr;
+  let dstVersatzStunden;
+  if (zr && zr.von && zr.bis && opt && opt.modell && Array.isArray(opt.modell.tage) && opt.modell.tage.length && opt.dienstzeiten) {
+    const exakt = kontiZeitraumStunden(opt.modell, opt.dienstzeiten, { von: zr.von, bis: zr.bis });
+    if ("fehler" in exakt) return { offen: true, text: exakt.fehler, eingetragen: false };
+    differenzJahr = r2(exakt.istStunden - sollWochenstunden * wochenFaktor);
+    dstVersatzStunden = exakt.dstVersatzStunden;
+  } else {
+    differenzJahr = r2((kennzahlen.wochenstunden - sollWochenstunden) * wochenFaktor);
+  }
   const freischichtenVorschlag = differenzJahr > 0 && stundenJeFreischicht > 0
     ? Math.floor(differenzJahr / stundenJeFreischicht + 1e-9) : 0;
-  return { offen: false, differenzJahr, freischichtenVorschlag, eingetragen: false, ...(tage !== null ? { tageImJahr: tage } : {}) };
+  return {
+    offen: false,
+    differenzJahr,
+    freischichtenVorschlag,
+    eingetragen: false,
+    ...(zr ? { tageImJahr: zr.tage } : {}),
+    ...(zr && zr.von && zr.bis ? { von: zr.von, bis: zr.bis } : {}),
+    ...(dstVersatzStunden !== undefined ? { dstVersatzStunden } : {}),
+  };
 }
 
 /**

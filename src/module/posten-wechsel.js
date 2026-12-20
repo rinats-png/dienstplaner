@@ -16,6 +16,7 @@
    ========================================================================== */
 import { createElement as h, useState } from "react";
 import { postenAbschnitte, postenZeitraeume, dienstFenster, postenIndex, wechselSetzen, wechselEntfernen } from "../../server/lib/modul-posten.mjs";
+import { statusZeile, useSpeicherStatus, konfliktAktiv, konfliktZeile, KONFLIKT_OFFEN } from "./modul-pflege.js";
 
 const RAHMEN = { border: "1px solid currentColor", borderRadius: "var(--v4-r-klein)", padding: 12, overflowWrap: "anywhere" };
 const ZEILE = { display: "flex", gap: 8, flexWrap: "wrap", alignItems: "center" };
@@ -41,6 +42,8 @@ export function wechselZeilen(wert, dienst, ix) {
 export function PostenWechsel({ m, datum, dienstId, personenImDienst, schreibe }) {
   const [eingabe, setEingabe] = useState(/** @type {Record<string, { ab: string, posten: string }>} */ ({}));
   const [fehler, setFehler] = useState("");
+  const [status, setStatus, warte] = useSpeicherStatus();
+  const konflikt = konfliktAktiv();
   const personen = Array.isArray(personenImDienst) ? personenImDienst : [];
   const ix = postenIndex(m);
   const plan = m && m.postenPlan && typeof m.postenPlan === "object" ? m.postenPlan : {};
@@ -50,9 +53,13 @@ export function PostenWechsel({ m, datum, dienstId, personenImDienst, schreibe }
   if (!ix.size || (!mitWechsel.length && !(schreibe && eingeteilt.length))) return null;
   const alle = [...ix.values()];
   const ergebnis = (r) => {
-    if ("grund" in r) { setFehler(r.grund); return; }
+    if (konflikt) { setFehler(KONFLIKT_OFFEN); setStatus(""); return; }
+    if ("grund" in r) { setFehler(r.grund); setStatus(""); return; }
     setFehler("");
-    if (schreibe) schreibe("postenPlan", r.plan);
+    if (schreibe) {
+      warte("Postenwechsel übernommen — wird gespeichert.", m, "postenPlan", r.plan);
+      schreibe("postenPlan", r.plan);
+    }
   };
   return h("section", { "aria-label": `Postenwechsel am ${datum}`, style: { ...RAHMEN, display: "grid", gap: 8 } },
     h("h3", { style: { margin: 0, fontSize: 15 } }, `Postenwechsel am ${datum}`),
@@ -68,7 +75,7 @@ export function PostenWechsel({ m, datum, dienstId, personenImDienst, schreibe }
           `Postenwechsel von ${personName(p)} passt nicht zu den Zeiten des Dienstes — nicht bewertbar, zählt auf keinem Posten.`),
         zeilen && h("ul", { style: { margin: 0, paddingLeft: 18 } }, zeilen.map((z) => h("li", { key: z }, z))),
         schreibe && abschnitte && abschnitte.slice(1).map((a) => h("div", { key: `w${a.ab}` },
-          h("button", { type: "button", onClick: () => ergebnis(wechselEntfernen(m, p.id, datum, /** @type {string} */ (a.ab))) },
+          h("button", { type: "button", disabled: konflikt, onClick: () => ergebnis(wechselEntfernen(m, p.id, datum, /** @type {string} */ (a.ab))) },
             `Wechsel ab ${a.ab} Uhr entfernen (${personName(p)})`))),
         schreibe && abschnitte && h("div", { style: ZEILE },
           h("label", { style: ZEILE }, "Wechsel ab",
@@ -78,8 +85,10 @@ export function PostenWechsel({ m, datum, dienstId, personenImDienst, schreibe }
             h("select", { value: e.posten, style: EINGABE, "aria-label": `Neuer Posten für ${personName(p)}`, onChange: (ev) => setze({ posten: ev.target.value }) },
               h("option", { value: "" }, "— Posten wählen —"),
               alle.map((x) => h("option", { key: x.posten.id, value: x.posten.id }, `${x.objekt.name}: ${x.posten.name}`)))),
-          h("button", { type: "button", disabled: !e.ab || !e.posten,
+          h("button", { type: "button", disabled: konflikt || !e.ab || !e.posten,
             onClick: () => ergebnis(wechselSetzen(m, p.id, datum, e.ab, e.posten, dienst)) }, "Wechsel hinzufügen")));
     }),
-    fehler && h("p", { role: "alert", style: { margin: 0 } }, fehler));
+    konfliktZeile(konflikt),
+    fehler && h("p", { role: "alert", style: { margin: 0 } }, fehler),
+    statusZeile(status));
 }

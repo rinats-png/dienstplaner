@@ -13,8 +13,11 @@
        Abhängigkeit Posten) — nach dem Abschalten keine Ausgabe,
      - nur der eigene Betrieb (k.m) mit der Dienstzeit aus modulKontext
        (dienstzeit.js: bestätigte Ist-Zeit, nur eigener Betrieb).
-   Erzeugt wird im Browser aus den Daten, die die Rolle ohnehin hat; es gibt
-   keinen Serverweg und nichts wird gespeichert.
+   Erzeugt wird vorrangig über den bestehenden Server-Endpunkt
+   GET /api/objektbericht (objektberichtLesen in src/speicher.js); nur im
+   Offline- oder Demo-Fall greift ein sauber gekennzeichneter lokaler
+   Rückfall auf objektberichtDaten/objektberichtCsv. HTTP-Absagen (401/403/
+   400/404/422/429/5xx) werden nie durch lokale Daten umgangen.
 
    Vorschau (17.12.2026): Die Vorschau darüber zeigt nur den heutigen Tag. Vor dem Herunterladen lässt sich hier der gewählte
    Zeitraum für das gewählte Objekt ansehen: je Posten Soll, Ist, Fehlbestand und ungeklärte Zeilen (objektberichtVerdichtung),
@@ -26,6 +29,7 @@ import { objektberichtDaten, objektberichtCsv, objektberichtVerdichtung, OBJEKTB
 import { WACHBUCH_ARTEN } from "../../server/lib/modul-wachbuch.mjs";
 import { modulAktiv } from "../../server/lib/branchenmodule.mjs";
 import { lade } from "../lib/download.js";
+import { objektberichtLesen, sitzungsToken, zugangsdaten } from "../speicher.js";
 import { RAHMEN, FELD, EINGABE, ZEILE, UEBERSCHRIFT, knopf, liste, meldungZeile, statusZeile } from "./modul-pflege.js";
 
 export const AUSGABE_TEXTE = Object.freeze({
@@ -33,6 +37,13 @@ export const AUSGABE_TEXTE = Object.freeze({
   keinZugriff: "Die Ausgabe des Objektberichts ist nur für Planung und Leitung.",
   modulAus: "Der Objektbericht wirkt in diesem Betrieb nicht.",
   gespeichert: "Objektbericht als CSV gespeichert.",
+  gespeichertServer: "Objektbericht vom Server als CSV gespeichert.",
+  gespeichertLokal: "Offline oder Demo — Objektbericht als CSV aus dem lokalen Stand gespeichert.",
+  vorschauLokalOffline: "Hinweis: Server nicht erreichbar — Vorschau wurde aus dem lokalen Stand berechnet.",
+  vorschauLokalDemo: "Hinweis: Demo-Modus — Vorschau wurde aus dem lokalen Stand berechnet.",
+  nichtAngemeldet: "Keine gültige Sitzung vorhanden — bitte erneut anmelden.",
+  serverUnvollstaendig: "Die Serverantwort zum Objektbericht war unvollständig.",
+  serverFehler: "Der Objektbericht konnte nicht vom Server geladen werden.",
   fehlgeschlagen: "Die Datei konnte nicht erstellt werden.",
   vorschauKnopf: "Vorschau für diesen Zeitraum",
   vorschauLeer: "Keine Soll-Werte in diesem Zeitraum: Für dieses Objekt ist kein Soll eingetragen.",
@@ -76,12 +87,101 @@ export function objektberichtVorschauFuer(k, { objektId, von, bis }) {
   return { objekt: b.objekt, von: b.von, bis: b.bis, zeilen: v.zeilen, ungeklaert: v.ungeklaert, posten: v.posten, ereignisse, hinweise: v.hinweise };
 }
 
+const istDemo = (k) => (!!k && k.demo === true) || !!(zugangsdaten() && zugangsdaten().demo === true);
+const istOfflineFehler = (e) => !!e && (
+  e.offline === true
+  || e.status === 0
+  || e.name === "AbortError"
+  || (e.name === "TypeError" && /fetch|network|load failed/i.test(String(e.message || "")))
+);
+const istBrowserOffline = () => typeof navigator !== "undefined" && navigator.onLine === false;
+
+function ereignisseAus(bericht) {
+  const rohe = Array.isArray(bericht && bericht.ereignisse) ? bericht.ereignisse : [];
+  return WACHBUCH_ARTEN.map((art) => ({ art, anzahl: rohe.filter((e) => e && e.art === art).length })).filter((e) => e.anzahl > 0);
+}
+
+/**
+ * Vorschau über GET /api/objektbericht mit sauberem Rückfall auf die lokale
+ * Rechnung im Offline- oder Demo-Fall. Server-Absagen (401/403/400/404/422/429/5xx)
+ * werden nie lokal umgangen.
+ * @param {any} k
+ * @param {{ objektId: string, von: string, bis: string }} wahl
+ * @param {{ lesen?: (a: { objektId: string, von: string, bis: string, format?: string }) => Promise<any> }} [opt]
+ */
+export async function objektberichtVorschauServer(k, wahl, { lesen = objektberichtLesen } = {}) {
+  if (!k || k.berichtZugriff !== "voll") return { grund: T.keinZugriff };
+  if (!modulAktiv(k.m, "objektbericht")) return { grund: T.modulAus };
+  const lokal = (hinweis) => {
+    const v = objektberichtVorschauFuer(k, wahl);
+    return "grund" in v ? v : { ...v, quelle: "lokal", quelleHinweis: hinweis };
+  };
+  if (istDemo(k)) return lokal(T.vorschauLokalDemo);
+  if (istBrowserOffline()) return lokal(T.vorschauLokalOffline);
+  if (lesen === objektberichtLesen && !sitzungsToken()) return { grund: T.nichtAngemeldet };
+  try {
+    const d = await lesen({ objektId: wahl.objektId, von: wahl.von, bis: wahl.bis, format: "json" });
+    if (!d || typeof d !== "object" || !d.bericht || typeof d.bericht !== "object"
+      || !d.verdichtung || typeof d.verdichtung !== "object" || !Array.isArray(d.verdichtung.posten)) {
+      return { grund: T.serverUnvollstaendig };
+    }
+    const b = d.bericht;
+    const v = d.verdichtung;
+    return {
+      objekt: b.objekt,
+      von: b.von,
+      bis: b.bis,
+      zeilen: v.zeilen,
+      ungeklaert: v.ungeklaert,
+      posten: v.posten,
+      ereignisse: ereignisseAus(b),
+      hinweise: Array.isArray(v.hinweise) ? v.hinweise : [],
+      quelle: "server",
+    };
+  } catch (e) {
+    if (istOfflineFehler(e)) return lokal(T.vorschauLokalOffline);
+    return { grund: (e && e.message) || T.serverFehler };
+  }
+}
+
+/**
+ * CSV-Download über GET /api/objektbericht?format=csv mit sauberem Rückfall im
+ * Offline- oder Demo-Fall. Server-Absagen werden nie lokal umgangen.
+ * @param {any} k
+ * @param {{ objektId: string, von: string, bis: string }} wahl
+ * @param {{ lesen?: (a: { objektId: string, von: string, bis: string, format?: string }) => Promise<any>, laden?: (name: string, inhalt: string, typ: string) => boolean }} [opt]
+ */
+export async function objektberichtAusgabeServer(k, wahl, { lesen = objektberichtLesen, laden = lade } = {}) {
+  if (!k || k.berichtZugriff !== "voll") return { fehler: T.keinZugriff };
+  if (!modulAktiv(k.m, "objektbericht")) return { fehler: T.modulAus };
+  const lokal = () => {
+    const r = ausgabeAusloesen(k, wahl, laden);
+    return "fehler" in r ? r : { status: T.gespeichertLokal, quelle: "lokal" };
+  };
+  if (istDemo(k) || istBrowserOffline()) return lokal();
+  if (lesen === objektberichtLesen && !sitzungsToken()) return { fehler: T.nichtAngemeldet };
+  try {
+    const d = await lesen({ objektId: wahl.objektId, von: wahl.von, bis: wahl.bis, format: "csv" });
+    const csv = d && d.csv;
+    if (!csv || typeof csv.name !== "string" || typeof csv.inhalt !== "string" || typeof csv.typ !== "string") {
+      return { fehler: T.serverUnvollstaendig };
+    }
+    return laden(csv.name, csv.inhalt, csv.typ)
+      ? { status: T.gespeichertServer, quelle: "server", hinweise: Array.isArray(d.hinweise) ? d.hinweise : [] }
+      : { fehler: T.fehlgeschlagen };
+  } catch (e) {
+    if (istOfflineFehler(e)) return lokal();
+    return { fehler: (e && e.message) || T.serverFehler };
+  }
+}
+
 /** Die Vorschau als Abschnitt (nur Zahlen, ohne Namen von Personen). @param {{ v: any }} p */
 export function ObjektberichtZeitraumVorschau({ v }) {
   if (!v) return null;
   if ("grund" in v) return meldungZeile(v.grund);
   return h("section", { "aria-label": `Vorschau ${v.objekt} ${datumKurz(v.von)} bis ${datumKurz(v.bis)}`, style: { ...RAHMEN, display: "grid", gap: 6, maxWidth: "100%" } },
     h("h4", { style: UEBERSCHRIFT }, `${v.objekt}: ${datumKurz(v.von)} bis ${datumKurz(v.bis)}`),
+    v.quelleHinweis ? h("p", { role: "note", style: { margin: 0, fontSize: 13 } }, v.quelleHinweis) : null,
     !v.posten.length ? h("p", { style: { margin: 0 } }, T.vorschauLeer)
       : h("ul", { style: { margin: 0, paddingLeft: 18 } }, v.posten.map((p) => h("li", { key: p.posten },
         `${p.name}: Soll ${p.sollBewertet}, Ist ${p.ist}, ${p.fehlt > 0 ? `es fehlen ${p.fehlt}` : "kein Fehlbestand"}`
@@ -112,10 +212,35 @@ export function ObjektberichtAusgabe({ k }) {
   const [bis, setBis] = useState(heute);
   const [ergebnis, setErgebnis] = useState(/** @type {any} */ (null));
   const [vorschau, setVorschau] = useState(/** @type {any} */ (null));
+  const [laeuft, setLaeuft] = useState(false);
+  const [lauf] = useState(() => ({ n: 0 }));
   if (!k || k.berichtZugriff !== "voll" || !modulAktiv(k.m, "objektbericht") || !objekte.length) return null;
   const gewaehlt = objekte.some((o) => o.id === objektId) ? objektId : objekte[0].id;
-  /* Eine andere Auswahl macht die gezeigte Vorschau und die Meldung zur Datei ungültig. */
-  const aendere = (setze) => (e) => { setze(e.target.value); setVorschau(null); setErgebnis(null); };
+  /* Eine andere Auswahl macht die gezeigte Vorschau, laufende Antworten und die Meldung zur Datei ungültig. */
+  const aendere = (setze) => (e) => { lauf.n += 1; setLaeuft(false); setze(e.target.value); setVorschau(null); setErgebnis(null); };
+  const ladeVorschau = async () => {
+    if (laeuft) return;
+    const n = ++lauf.n;
+    setLaeuft(true);
+    setErgebnis(null);
+    try {
+      const v = await objektberichtVorschauServer(k, { objektId: gewaehlt, von, bis });
+      if (lauf.n === n) setVorschau(v);
+    } finally {
+      if (lauf.n === n) setLaeuft(false);
+    }
+  };
+  const ladeDatei = async () => {
+    if (laeuft) return;
+    const n = ++lauf.n;
+    setLaeuft(true);
+    try {
+      const r = await objektberichtAusgabeServer(k, { objektId: gewaehlt, von, bis });
+      if (lauf.n === n) setErgebnis(r);
+    } finally {
+      if (lauf.n === n) setLaeuft(false);
+    }
+  };
   return h("div", { style: { display: "grid", gap: 8, marginTop: 8 } },
     h("div", { style: ZEILE },
       h("label", { style: FELD }, "Objekt",
@@ -126,8 +251,8 @@ export function ObjektberichtAusgabe({ k }) {
     h("p", { style: { margin: 0, fontSize: 13 } },
       `Höchstens ${OBJEKTBERICHT_GRENZEN.spanneTage} Tage. Die Datei enthält nur Soll, Ist und Fehlbestand je Posten sowie die Ereignisse ohne Text, keine Namen.`),
     h("div", { style: ZEILE },
-      knopf(T.vorschauKnopf, () => { setErgebnis(null); setVorschau(objektberichtVorschauFuer(k, { objektId: gewaehlt, von, bis })); }),
-      knopf(T.knopf, () => setErgebnis(ausgabeAusloesen(k, { objektId: gewaehlt, von, bis })))),
+      knopf(T.vorschauKnopf, ladeVorschau, { disabled: laeuft }),
+      knopf(T.knopf, ladeDatei, { disabled: laeuft })),
     h(ObjektberichtZeitraumVorschau, { v: vorschau }),
     ergebnis && ergebnis.fehler ? meldungZeile(ergebnis.fehler) : null,
     ergebnis && ergebnis.status ? statusZeile(ergebnis.status) : null);

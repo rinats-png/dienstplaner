@@ -43,22 +43,37 @@ export const meldungZeile = (text) => (text ? h("p", { role: "alert", style: { m
 export const statusZeile = (text) => (text ? h("p", { role: "status", "aria-live": "polite", style: { margin: 0 } }, text) : null);
 
 export const NICHT_GESPEICHERT = "Noch nicht gespeichert — siehe die Anzeige „Nicht gespeichert“.";
+export const KONFLIKT_OFFEN = "Konflikt (409): Der gespeicherte Stand wurde inzwischen geändert. Bitte zuerst den Konflikt klären oder neu laden.";
+
+/** Besteht in der Speicherschicht ein offener Versionskonflikt (409 / vollGesperrt)? */
+export function konfliktAktiv() {
+  const lage = typeof SP.ausstehend === "function" ? SP.ausstehend() : null;
+  return !!(typeof SP.konfliktLage === "function" && SP.konfliktLage())
+    || !!(lage && (lage.status === 409 || lage.art === "konfliktOffen" || lage.art === "vollGesperrt"));
+}
+
+/** Sichtbare Warnzeile bei offenem Versionskonflikt (role=alert), sonst null. */
+export const konfliktZeile = (aktiv = konfliktAktiv()) => (aktiv ? meldungZeile(KONFLIKT_OFFEN) : null);
 
 /**
  * Statuszeile einer Maske nach dem Schreiben eines Betriebsfelds: erst `text` (wird gespeichert), „Gespeichert.“ nur, wenn der
- * Server einen Stand mit dem Wert angenommen hat, sonst „Noch nicht gespeichert“. Nur die jüngste Bedienung meldet.
- * @returns {[string, (text: string) => void, (text: string, m: any, feld: string, wert: any) => void]}
+ * Server einen Stand mit dem Wert angenommen hat, sonst „Noch nicht gespeichert“ (bei 409 mit Konflikthinweis). Nur die jüngste Bedienung meldet.
+ * @returns {[string, (text: string) => void, (text: string, m: any, feld: string, wert: any, erkennt?: (m: any) => boolean) => void]}
  */
 export function useSpeicherStatus() {
   const [status, setStatus] = useState("");
   const [lauf] = useState(() => ({ n: 0 }));
   const setze = (text) => { lauf.n += 1; setStatus(text); };
-  const warte = (text, m, feld, wert) => {
+  const warte = (text, m, feld, wert, erkennt) => {
     setze(text);
     const n = lauf.n, soll = JSON.stringify(wert);
     const melde = (t) => { if (lauf.n === n) setStatus(t); };
-    SP.bestaetigungErwarten((b) => liste(b && b.mandanten).some((x) => x.id === m.id && JSON.stringify(x[feld]) === soll),
-      () => melde("Gespeichert."), () => melde(NICHT_GESPEICHERT));
+    const pruefe = typeof erkennt === "function"
+      ? (x) => x.id === m.id && erkennt(x)
+      : (x) => x.id === m.id && JSON.stringify(x[feld]) === soll;
+    SP.bestaetigungErwarten((b) => liste(b && b.mandanten).some(pruefe),
+      () => melde("Gespeichert."),
+      () => melde(konfliktAktiv() ? `Konflikt (409): Der Stand wurde inzwischen geändert. ${NICHT_GESPEICHERT}` : NICHT_GESPEICHERT));
   };
   return [status, setze, warte];
 }

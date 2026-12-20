@@ -3557,3 +3557,44 @@ export const einrichtungszugriffUebergeben = (id) => ezAnfrage("uebergeben", { m
 export const einrichtungszugriffBearbeiten = (rumpf) => ezAnfrage("bearbeiten", { method: "POST", body: JSON.stringify(rumpf) });
 export const einrichtungszugriffUebernehmen = (id, hashes = {}) => ezAnfrage("uebernehmen", { method: "POST", body: JSON.stringify({ id, ...(hashes && typeof hashes === "object" ? hashes : {}) }) });
 export const einrichtungszugriffWiderrufen = (id, grund) => ezAnfrage("widerrufen", { method: "POST", body: JSON.stringify({ id, grund }) });
+
+/* FB3-11: Serverseitiger Objektbericht (GET /api/objektbericht, M-OB1).
+   Nur lesend; bei Offline/Netzabbruch oder Service-Worker-Cache-Antwort (`x-centric-offline: ja`)
+   wird `offline: true, status: 0` geworfen, damit der Aufrufer kontrolliert lokal zurückfallen kann.
+   HTTP-Absagen (401/403/400/404/422/429/5xx) tragen keinen `offline`-Merker und werden nie umgangen. */
+export async function objektberichtLesen({ objektId, von, bis, format = "json" }) {
+  const gesendet = token;
+  const q = new URLSearchParams({ objekt: String(objektId ?? ""), von: String(von ?? ""), bis: String(bis ?? "") });
+  if (format === "csv") q.set("format", "csv");
+  const abbruch = new AbortController();
+  const zeitgeber = setTimeout(() => abbruch.abort(), SCHREIBEN_ZEITGRENZE);
+  let a;
+  try {
+    a = await fetch(`/api/objektbericht?${q.toString()}`, { method: "GET", headers: kopf(), signal: abbruch.signal });
+  } catch {
+    throw Object.assign(new Error(KEIN_NETZ), { status: 0, offline: true });
+  } finally {
+    clearTimeout(zeitgeber);
+  }
+  kontaktMerken(a);
+  if (a.status === 401) {
+    sitzungEndet(gesendet);
+    throw Object.assign(new Error("Deine Sitzung ist abgelaufen. Bitte melde dich erneut an."), { status: 401 });
+  }
+  const ausSpeicher = a.headers && typeof a.headers.get === "function" && a.headers.get("x-centric-offline") === "ja";
+  if (ausSpeicher) {
+    await rumpfVerwerfen(a);
+    throw Object.assign(new Error(KEIN_NETZ), { status: 0, offline: true });
+  }
+  const d = await a.json().catch(() => null);
+  if (!a.ok) {
+    throw Object.assign(
+      new Error(satzBei503(a.status, d) || (d && (d.text || d.fehler)) || "Der Objektbericht konnte nicht geladen werden."),
+      { status: a.status, ...(d && d.code ? { code: d.code } : {}) },
+    );
+  }
+  if (!d || typeof d !== "object") {
+    throw Object.assign(new Error("Unvollständige Serverantwort für den Objektbericht."), { status: a.status });
+  }
+  return d;
+}

@@ -21,7 +21,7 @@
                       Modulprotokoll, nur lesend) — nur Leitung und Planung.
    ========================================================================== */
 import { createElement as h, useState, Fragment } from "react";
-import { statusZeile, useSpeicherStatus, useEntwurf, VERALTET } from "./modul-pflege.js";
+import { statusZeile, useSpeicherStatus, useEntwurf, VERALTET, konfliktAktiv, konfliktZeile, KONFLIKT_OFFEN } from "./modul-pflege.js";
 import {
   pruefeBereiche, zuordnungSetzen, bereichHinzufuegen, bereichAendern, bereichSollSetzen, bereichEntfernen, BEREICH_GRENZEN, BEREICH_PROTOKOLL_ART,
   bereichsprotokollLueckeOffen, bereichsprotokollLueckeHoechstzahl,
@@ -76,15 +76,19 @@ export function darfZuordnen(k, einheitId) {
 /** @param {{ m: any, einheitId: any, datum: string, personenImDienst: any[], schreibe: ((feld: string, wert: any) => void) | null }} props */
 export function BereichsZuordnung({ m, einheitId, datum, personenImDienst, schreibe }) {
   const [fehler, setFehler] = useState("");
+  const [status, setStatus, warte] = useSpeicherStatus();
+  const konflikt = konfliktAktiv();
   const personen = Array.isArray(personenImDienst) ? personenImDienst : [];
   const einheit = einheitVon(m, einheitId);
   const bereiche = einheit && Array.isArray(einheit.bereiche) ? einheit.bereiche.filter((b) => b && b.id) : [];
   if (!schreibe || !personen.length || !bereiche.length) return null;
   const plan = m && m.bereichsPlan && typeof m.bereichsPlan === "object" ? m.bereichsPlan : {};
   const waehle = (person, wert) => {
+    if (konflikt) { setFehler(KONFLIKT_OFFEN); setStatus(""); return; }
     const r = zuordnungSetzen(m, person.id, datum, wert, einheitId);
-    if ("grund" in r) { setFehler(r.grund); return; }
+    if ("grund" in r) { setFehler(r.grund); setStatus(""); return; }
     setFehler("");
+    warte("Zuordnung übernommen — wird gespeichert.", m, "bereichsPlan", r.plan);
     schreibe("bereichsPlan", r.plan);
   };
   return h("div", { style: { ...RAHMEN, display: "grid", gap: 8 } },
@@ -93,13 +97,15 @@ export function BereichsZuordnung({ m, einheitId, datum, personenImDienst, schre
       const aktuell = plan[`${p.id}|${datum}`];
       const bekannt = bereiche.some((b) => b.id === aktuell);
       return h("label", { key: p.id, style: FELD }, personName(p),
-        h("select", { "aria-label": `Bereich für ${personName(p)} am ${datum}`, style: EINGABE,
+        h("select", { "aria-label": `Bereich für ${personName(p)} am ${datum}`, style: EINGABE, disabled: konflikt,
           value: aktuell === undefined ? "" : aktuell, onChange: (e) => waehle(p, e.target.value) },
         h("option", { value: "" }, "— nicht zugeordnet —"),
         aktuell !== undefined && !bekannt && h("option", { value: aktuell }, "anderer Bereich"),
         bereiche.map((b) => h("option", { key: b.id, value: b.id }, b.name))));
     }),
-    fehler && h("p", { role: "alert", style: { margin: 0 } }, fehler));
+    konfliktZeile(konflikt),
+    fehler && h("p", { role: "alert", style: { margin: 0 } }, fehler),
+    statusZeile(status));
 }
 
 /** @param {{ m: any, einheitId: any, schreibe: ((feld: string, wert: any) => void) | null }} props */
@@ -111,6 +117,7 @@ export function BereichsPflege({ m, einheitId, schreibe }) {
   if (!schreibe) return h("p", null, "Die Bereiche einer Einheit pflegt die Leitung oder die Planung.");
   const einheit = einheitVon({ einheiten: entwurf }, einheitId);
   if (!einheit) return null;
+  const konflikt = konfliktAktiv();
   const dienstarten = (Array.isArray(m.dienstarten) ? m.dienstarten : []).filter((d) => d && d.id);
   const bereiche = Array.isArray(einheit.bereiche) ? einheit.bereiche : [];
   const fehler = pruefeBereiche(entwurf);
@@ -135,9 +142,10 @@ export function BereichsPflege({ m, einheitId, schreibe }) {
     h("div", { style: ZEILE }, knopf("Bereich hinzufügen", () => setEntwurf(bereichHinzufuegen(entwurf, einheitId, "", m.bereichsPlan)))),
     (veraltet || fehler) ? h("p", { role: "alert", style: { margin: 0 } }, veraltet ? VERALTET : fehler)
       : meldung ? h("p", { role: "status", "aria-live": "polite", style: { margin: 0 } }, meldung) : null,
+    konfliktZeile(konflikt),
     statusZeile(geaendert ? "" : status),
     h("div", { style: ZEILE },
-      knopf("Änderungen übernehmen", () => { schreibe("einheiten", entwurf); setMeldung(""); warte("Übernommen — wird gespeichert.", m, "einheiten", entwurf); }, { disabled: !geaendert || !!fehler || veraltet }),
+      knopf("Änderungen übernehmen", () => { if (veraltet || konflikt) { setMeldung(konflikt ? KONFLIKT_OFFEN : VERALTET); return; } schreibe("einheiten", entwurf); setMeldung(""); warte("Übernommen — wird gespeichert.", m, "einheiten", entwurf); }, { disabled: !geaendert || !!fehler || veraltet || konflikt }),
       knopf("Verwerfen", () => { verwerfen(); setMeldung(""); setStatus(""); }, { disabled: !geaendert })));
 }
 

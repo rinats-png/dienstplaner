@@ -16,7 +16,7 @@
    ========================================================================== */
 import { createElement as h, useState } from "react";
 import { BRANCHENMODULE, modulVon, modulAktiv, modulParameter, pruefeModulEinstellung } from "../../server/lib/branchenmodule.mjs";
-import { RAHMEN, FELD, EINGABE, ZEILE, UEBERSCHRIFT, istObjekt, knopf, meldungZeile, statusZeile, useEntwurf } from "./modul-pflege.js";
+import { RAHMEN, FELD, EINGABE, ZEILE, UEBERSCHRIFT, istObjekt, knopf, meldungZeile, statusZeile, useEntwurf, useSpeicherStatus, VERALTET, konfliktAktiv, KONFLIKT_OFFEN } from "./modul-pflege.js";
 
 /** Module mit Parametermaske (Freigabe des Koordinators 03.12.2026: zuerst nur Kontimodelle; W56 04.12.2026: das
     Kontrollintervall des Wachbuchs, W5-b — ganze Minuten, Vorgabe 0 = aus; W21-P: die Mindestbesetzung
@@ -111,11 +111,14 @@ const anzeige = (w) => String(w).replace(".", ",");
 export function ModulParameterPflege({ k, modul, liste = BRANCHENMODULE }) {
   const felder = parameterFelder(modul, liste);
   const wirksam = modulParameter(k && k.m, modul, liste);
-  const [eingaben, setEingaben] = useEntwurf(Object.fromEntries(felder.map((f) => [f.schluessel, String(wirksam[f.schluessel])])));
+  const basis = Object.fromEntries(felder.map((f) => [f.schluessel, String(wirksam[f.schluessel])]));
+  const [eingaben, setEingaben, veraltet, verwerfen] = useEntwurf(basis);
   const [fehler, setFehler] = useState("");
-  const [status, setStatus] = useState("");
+  const [status, setStatus, warte] = useSpeicherStatus();
   if (!felder.length) return null;
   const kann = darfParameter(k, modul, liste);
+  const konflikt = konfliktAktiv();
+  const geaendert = JSON.stringify(eingaben) !== JSON.stringify(basis);
   const kopf = h("h4", { style: UEBERSCHRIFT }, "Moduleinstellungen");
   if (!kann) {
     return h("div", { style: RAHMEN, role: "group", "aria-label": "Moduleinstellungen (nur lesen)" },
@@ -126,12 +129,19 @@ export function ModulParameterPflege({ k, modul, liste = BRANCHENMODULE }) {
       h("p", { style: { margin: "4px 0 0" } }, "Ändern kann nur die Organisationsleitung (Recht „Betrieb verwalten“), solange das Modul wirkt."));
   }
   const speichern = () => {
+    if (konflikt) { setFehler(KONFLIKT_OFFEN); setStatus(""); return; }
+    if (veraltet) { setFehler(VERALTET); setStatus(""); return; }
     const r = parameterEntwurf(k.m, modul, eingaben, liste);
     if (r.fehler !== undefined) { setFehler(r.fehler); setStatus(""); return; }
     setFehler("");
+    const soll = JSON.stringify(r.branchenmodule);
+    const gespeichertWerte = Object.fromEntries(felder.map((f) => [f.schluessel, String(r.branchenmodule[modul].parameter[f.schluessel])]));
+    setEingaben(gespeichertWerte);
+    /* Keine Erfolgsmeldung vor der Serverantwort (wie kontimodelle-uebernehmen.js, Review #726);
+       Bestätigung/409-Konflikt meldet useSpeicherStatus über SP.bestaetigungErwarten. */
+    warte("Einstellungen werden gespeichert. Ob der Server sie übernommen hat, zeigt die Speicheranzeige.",
+      k.m, "einstellungen", null, (x) => JSON.stringify(x.einstellungen && x.einstellungen.branchenmodule) === soll);
     k.akt.branchenmoduleSetzen(r.branchenmodule);
-    /* Keine Erfolgsmeldung vor der Serverantwort (wie kontimodelle-uebernehmen.js, Review #726). */
-    setStatus("Einstellungen werden gespeichert. Ob der Server sie übernommen hat, zeigt die Speicheranzeige.");
   };
   return h("div", { style: RAHMEN, role: "group", "aria-label": "Moduleinstellungen" },
     kopf,
@@ -142,7 +152,9 @@ export function ModulParameterPflege({ k, modul, liste = BRANCHENMODULE }) {
           min: f.schema.min, max: f.schema.max, step: f.schema.ganzzahl === false ? "any" : 1, style: EINGABE,
           onChange: (e) => { const v = e.target.value; setEingaben((x) => ({ ...x, [f.schluessel]: v })); setFehler(""); setStatus(""); } }),
         f.schema.text ? h("small", null, `${f.schema.text} Vorgabe ${anzeige(f.schema.standard)}, erlaubt ${anzeige(f.schema.min)} bis ${anzeige(f.schema.max)}.`) : null)),
-      h("div", { style: ZEILE }, knopf("Einstellungen speichern", speichern)),
-      meldungZeile(fehler),
+      h("div", { style: ZEILE },
+        knopf("Einstellungen speichern", speichern, { disabled: !geaendert || veraltet || konflikt }),
+        knopf("Verwerfen", () => { verwerfen(); setFehler(""); setStatus(""); }, { disabled: !geaendert && !veraltet })),
+      meldungZeile(konflikt ? KONFLIKT_OFFEN : veraltet ? VERALTET : fehler),
       statusZeile(status)));
 }
