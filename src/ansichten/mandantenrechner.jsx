@@ -67,7 +67,7 @@ export function Mandantenrechner({ db }) {
           <Ringregler
             beschriftung="Planer-Zugänge" einheit="Zugänge" groesse={190}
             min={0} max={20} schritt={1} wert={planer} onChange={setPlaner}
-            hinweis="Jeder aktive Planer und jeder Sub-Planer mit eigenen Planungsrechten zählt als Planer-Zugang; der erste Betriebsleiter ist kostenlos (weitere zählen mit). Beschäftigte ohne Planungsrecht und Betriebsrat zählen nicht mit." />
+            hinweis="Der erste Betriebsleiter ist kostenlos und zählt nicht zur Großkundenschwelle; weitere Betriebsleiter, aktive Planer und Sub-Planer mit eigenen Planungsrechten zählen als Planer-Zugang (jede natürliche Person nur einmal). Sub-Planer ohne eigene Planungsrechte, Beschäftigte ohne Planungsrecht und Betriebsrat bleiben kostenlos." />
           <Ringregler
             beschriftung="Standorte" einheit="Standorte" groesse={190}
             min={1} max={30} schritt={1} wert={standorte.length} onChange={setzeAnzahl}
@@ -108,7 +108,7 @@ export function Mandantenrechner({ db }) {
             Sprich uns an</div>
           <div style={{ fontSize: 14, color: C.dim, lineHeight: 1.6, maxWidth: 720 }}>
             Mit {zahl(p.planerGesamt)} Planer-Zugängen und {zahl(standorte.length)} Standorten ({zahl(standorte.reduce((a, n) => a + n, 0))} aktive Beschäftigte)
-            liegt dieser Betrieb über der Standardtarif-Grenze (500 aktive MA, 4 Standorte oder 15 gezählte Planer).
+            liegt dieser Betrieb über der Standardtarif-Grenze (500 aktive MA, 4 Standorte oder 15 gezählte Planer + erster Betriebsleiter; ab 16 gezählten Planern individuelles Angebot).
             Ein Betrieb dieser Größe bekommt ein individuelles Angebot.
           </div>
           </div>
@@ -153,7 +153,7 @@ export function Mandantenrechner({ db }) {
           "Basis (79 €): 1 Standort, bis 100 aktive Beschäftigte, 2 Planer.",
           "Business (199 €): bis 2 Standorte (1 Standort: bis 200 MA; 2 Standorte: max. 100 MA je Standort), 3 Planer.",
           "Enterprise (379 €): bis 4 Standorte, bis 500 aktive Beschäftigte gesamt, 6 Planer, 2 Branchenpakete nach Kundenwahl inklusive.",
-          "Zusatzplaner 25 € netto/Monat; erster Betriebsleiter zusätzlich inklusive. Keine zusätzlichen Standortpauschalen innerhalb der Standardtarife.",
+          "Zusatzplaner 25 € netto/Monat. Erster Betriebsleiter kostenlos (nicht gegen die Großkundenschwelle); weitere Betriebsleiter und Sub-Planer mit eigenen Planungsrechten zählen als Planer (Sub-Planer ohne eigene Planungsrechte bleiben kostenlos; jede natürliche Person zählt nur einmal). 15 gezählte Planer + erster Betriebsleiter = Standardangebot; ab 16 gezählten Planern = individuelles Angebot. Keine zusätzlichen Standortpauschalen innerhalb der Standardtarife.",
         ]} />
         <div style={{ fontSize: 12.5, color: C.dimmer, marginTop: 14, lineHeight: 1.55 }}>
           Zuzüglich Umsatzsteuer. Berechnung auf Basis der aktuellen Preisversion {AKTUELLE_PREISVERSION}

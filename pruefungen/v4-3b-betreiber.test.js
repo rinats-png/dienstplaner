@@ -188,11 +188,14 @@ const NACHTRAG_PREISQUELLE = {
 };
 /* Nachtrag CRYSTAL-R8 R2a/R5 (20.12.2026): mandantenrechner.jsx Preisversion 2026-12-19 Texte (0 Farb-/Formliterale).
    Nachtrag P0-ABRECHNUNG-01/-02 (20.12.2026): a.stufe.paketeFrei an leistungenAnzeige + korrigierter Sub-Planer-/BL-Hinweistext.
-   Nachtrag S24-28 (20.12.2026): „beliebiger Größe“ entfernt, stimmig zu :79 & Preisversion 2026-12-19 (0 Farb-/Formliterale). */
+   Nachtrag S24-28 (20.12.2026): „beliebiger Größe“ entfernt, stimmig zu :79 & Preisversion 2026-12-19 (0 Farb-/Formliterale).
+   Nachtrag FC-P2-FB211 (20.12.2026): Betreiberentscheid 20.12.2026 (1. BL kostenlos & nicht gegen Großkundenschwelle,
+   15+1. BL = Standard / ab 16 = individuell, weitere BL & Sub-Planer mit Recht zählen, Sub-Planer ohne Recht kostenlos,
+   jede natürliche Person 1×) in mandantenrechner.jsx (0 Farb-/Formliterale). */
 const NACHTRAG_RECHNER_1219 = {
   datei: "src/ansichten/mandantenrechner.jsx",
   basis: "350fd310a62aee0ed3bad1506ebb70fcff67444c70793dae93d91b958eaa8c83",
-  neu: "2387fe3c95e57f7538f5929776cffd4e70239745736ac729619c2deb07b25f6c",
+  neu: "6b228546354cbbb1e621bdeb31a43e70ab649896c4caea3ba1e2e264d58a5b16",
 };
 /* Nachtrag CRYSTAL-R8 R2a/W12 (20.12.2026): selbststarts.jsx A11y & 320px-Reflow (0 Farb-/Formliterale). */
 const NACHTRAG_SELBSTSTARTS_W12 = {
@@ -599,6 +602,72 @@ const NACHTRAG_W37_PAKETE = {
    der Vorzustand vor den übrigen Nachträgen. Prüfung: pruefungen/w36-kunden-ux-fix.test.js. */
 /* S24-28 (20.12.2026): Alttext in mandantanlegen.jsx auf Preisversion 2026-12-19 korrigiert
    (100/200/500 MA, 1/2/4 St., 1. BL kostenlos, Sub-Planer mit Planungsrecht zählen). Nur Text, 0 Farb-/Formliterale. */
+const NACHTRAG_FC_P2_FB211 = [
+  {
+    datei: "src/ansichten/mandantanlegen.jsx",
+    stellen: [[
+      '                Der erste Betriebsleiter ist kostenlos und zählt nicht zur Großkundenschwelle; weitere Betriebsleiter und\n'
+      + '                Sub-Planer mit eigenen Planungsrechten zählen als Planer-Zugang (jede natürliche Person nur einmal).\n'
+      + '                Sub-Planer ohne eigene Planungsrechte, Beschäftigte ohne Planungsrecht und Betriebsrat bleiben kostenlos (0 €).\n'
+      + '                15 gezählte Planer + erster Betriebsleiter = Standardangebot; ab 16 gezählten Planern = individuelles Angebot.',
+      '                Der erste Betriebsleiter ist kostenlos; weitere Betriebsleiter und Sub-Planer mit Planungsrecht zählen als Planer-Zugang,\n'
+      + '                Sub-Planer ohne Planungsrecht und Betriebsrat zählen nicht mit (0 €).',
+    ]],
+  },
+  {
+    datei: "src/ansichten/betreibermandanten.jsx",
+    stellen: [
+      [
+        '/* Preis-Kurzhinweis je Rollenkarte nach der tatsächlichen Preisversion des Mandanten\n'
+        + '   (ab 2026-12-19: 1. BL kostenlos und nicht gegen die 15/16-Großkundenschwelle,\n'
+        + '   weitere BL und Sub-Planer mit eigenen Planungsrechten zählen als Planer; Altversionen bleiben „kostenfrei“). */\n'
+        + 'export function rollenPreisHinweis(rolleId, s) {\n'
+        + '  const preis = (s && s.preis) || {};\n'
+        + '  const pz = preis.planerZaehlung;\n'
+        + '  const freiBL = pz ? pz.kostenloseBetriebsleiter : (Number(preis.stufe && preis.stufe.kostenloseBetriebsleiter) || 0);\n'
+        + '  if (rolleId === "planer") {\n'
+        + '    return preis.zusatzPlaner > 0 ? `${preis.zusatzPlaner} zusätzlich` : "im Kontingent";\n'
+        + '  }\n'
+        + '  if (freiBL <= 0) return "kostenfrei";\n'
+        + '  if (rolleId === "leitung") {\n'
+        + '    const bl = pz ? pz.betriebsleiter : ((s && s.zugaenge && s.zugaenge.leitung) || 0);\n'
+        + '    const blZaehlt = Math.max(0, bl - freiBL);\n'
+        + '    return blZaehlt > 0 ? `${freiBL} frei, ${blZaehlt} als Planer` : "1. kostenlos, ab 2. Planer";\n'
+        + '  }\n'
+        + '  if (rolleId === "subplaner") {\n'
+        + '    const mitRecht = pz ? pz.subplaner : 0;\n'
+        + '    const ohneRecht = pz ? pz.subplanerOhneRecht : 0;\n'
+        + '    if (mitRecht > 0 && ohneRecht > 0) return `${mitRecht} als Planer, ${ohneRecht} frei`;\n'
+        + '    if (mitRecht > 0) return "als Planer gezählt";\n'
+        + '    if (ohneRecht > 0) return "ohne Planungsrecht frei";\n'
+        + '    return "mit Planungsrecht gezählt";\n'
+        + '  }\n'
+        + '  if (rolleId === "mitarbeiter") return "zählt zur Tarifstufe";\n'
+        + '  return "kostenfrei";\n'
+        + '}\n\n'
+        + 'export function BetreiberMandanten({ db, akt, oeffne }) {',
+        'export function BetreiberMandanten({ db, akt, oeffne }) {',
+      ],
+      [
+        '                {ROLLEN.filter((r) => !r.extern).map((r) => {\n'
+        + '                  const z = s.zugaenge[r.id] || 0;\n'
+        + '                  return (',
+        '                {ROLLEN.filter((r) => !r.extern).map((r) => {\n'
+        + '                  const z = s.zugaenge[r.id] || 0;\n'
+        + '                  const planerZeile = r.id === "planer";\n'
+        + '                  return (',
+      ],
+      [
+        '                        <span style={{ fontSize: 11, color: C.dimmer, ...NUM }}>\n'
+        + '                          {rollenPreisHinweis(r.id, s)}</span>',
+        '                        <span style={{ fontSize: 11, color: C.dimmer, ...NUM }}>\n'
+        + '                          {planerZeile\n'
+        + '                            ? (s.preis.zusatzPlaner > 0 ? `${s.preis.zusatzPlaner} zusätzlich` : "im Kontingent")\n'
+        + '                            : "kostenfrei"}</span>',
+      ],
+    ],
+  },
+];
 const NACHTRAG_S24_28_ANLEGEN = {
   datei: "src/ansichten/mandantanlegen.jsx",
   stellen: [[
@@ -987,7 +1056,7 @@ function rueckgerechnet(datei) {
     for (const [neu, alt] of NACHTRAG_W33_PAKETE.stellen) if (t.split(neu).length === 2) t = t.replace(neu, () => alt);
   if (datei === NACHTRAG_PILOT.datei)
     for (const [neu, alt] of NACHTRAG_PILOT.stellen) if (t.split(neu).length === 2) t = t.replace(neu, () => alt);
-  for (const n of [NACHTRAG_S24_28_ANLEGEN, ...NACHTRAG_P0_ABRECHNUNG, ...NACHTRAG_W69_AUDIT, ...NACHTRAG_W40_WCAG, NACHTRAG_W36_ANLEGEN, NACHTRAG_W66_MANDANTENRECHNER, NACHTRAG_W36_RECHNER, NACHTRAG_W14, ...NACHTRAG_KONSOLE_1213, NACHTRAG_LISTE, NACHTRAG_S34A, NACHTRAG_EINMAL, ...NACHTRAG_STOER, NACHTRAG_TARIFTEXT, NACHTRAG_W38_INKLUSIV, NACHTRAG_ROLLENNAMEN, NACHTRAG_W89, NACHTRAG_S7, NACHTRAG_ANLEGEN, NACHTRAG_FB615_RECHNUNGEN, NACHTRAG_W65_RECHNUNGEN, NACHTRAG_RECHNER, NACHTRAG_DETAIL, NACHTRAG_MANDANTEN, NACHTRAG_W52_LAGE, NACHTRAG_W55, NACHTRAG_W71, NACHTRAG_W72, NACHTRAG_RECHNUNGSKNOPF, NACHTRAG_W44_PERSONEN, NACHTRAG_W45_DETAIL_PERSONEN, NACHTRAG_RETTUNG]) if (datei === n.datei)
+  for (const n of [...NACHTRAG_FC_P2_FB211, NACHTRAG_S24_28_ANLEGEN, ...NACHTRAG_P0_ABRECHNUNG, ...NACHTRAG_W69_AUDIT, ...NACHTRAG_W40_WCAG, NACHTRAG_W36_ANLEGEN, NACHTRAG_W66_MANDANTENRECHNER, NACHTRAG_W36_RECHNER, NACHTRAG_W14, ...NACHTRAG_KONSOLE_1213, NACHTRAG_LISTE, NACHTRAG_S34A, NACHTRAG_EINMAL, ...NACHTRAG_STOER, NACHTRAG_TARIFTEXT, NACHTRAG_W38_INKLUSIV, NACHTRAG_ROLLENNAMEN, NACHTRAG_W89, NACHTRAG_S7, NACHTRAG_ANLEGEN, NACHTRAG_FB615_RECHNUNGEN, NACHTRAG_W65_RECHNUNGEN, NACHTRAG_RECHNER, NACHTRAG_DETAIL, NACHTRAG_MANDANTEN, NACHTRAG_W52_LAGE, NACHTRAG_W55, NACHTRAG_W71, NACHTRAG_W72, NACHTRAG_RECHNUNGSKNOPF, NACHTRAG_W44_PERSONEN, NACHTRAG_W45_DETAIL_PERSONEN, NACHTRAG_RETTUNG]) if (datei === n.datei)
     for (const [neu, alt] of n.stellen) if (t.split(neu).length === 2) t = t.replace(neu, () => alt);
   t = ohneW215(datei, t);   // W215: zuerst zurück, danach greifen die älteren Nachträge wie bisher
   return { text: t, ersetzt: i };

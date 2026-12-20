@@ -31,6 +31,8 @@ import { UebersichtStil } from "../komponenten/uebersichten.jsx";
 import { KalenderUmstellung } from "../komponenten/kalender-umstellung.jsx";
 import { KundenKonditionenKarte } from "../komponenten/kundenkonditionen-karte.jsx";
 import { TarifwechselKarte } from "../komponenten/tarifwechsel-karte.jsx";
+import { personAktivAm, planerEingabenFuerTarif } from "../../server/lib/planer-zaehlung.mjs";
+import { preisversion, preisversionImMonat, tarifImMonat, tarifVon, PREISVERSION_1219 } from "../../server/lib/preise.mjs";
 import { ZahlungsstatusKarte } from "../komponenten/zahlungsstatus-karte.jsx";
 import { VertragsunterlagenKarte, SelbstbuchungKarte } from "./lohnfreigabe-freigaben.jsx";
 import { v4GlasGemerkt, v4GlasMerken, v4GlasAufloesen, v4GlasAnwenden } from "../v4/thema.js";
@@ -437,11 +439,7 @@ export function Einstellungen({ sitz, akt, gehZu }) {
       {sitz.mandant && serverRolle === "leitung" && SP.angemeldet() && (
         <TarifwechselKarte
           mandant={sitz.mandant}
-          kennzahlen={{
-            aktiveMitarbeiter: (sitz.mandant.personen || []).filter((x) => x && !x.anonym && x.status !== "inaktiv" && x.status !== "gesperrt" && (!x.austritt || String(x.austritt) >= heute())).length,
-            standorte: Math.max(1, (sitz.mandant.standorte || []).length),
-            planer: Math.max(0, (sitz.mandant.personen || []).filter((x) => x && !x.anonym && x.rolle === "planer" && x.status !== "inaktiv" && x.status !== "gesperrt" && (!x.austritt || String(x.austritt) >= heute())).length),
-          }}
+          kennzahlen={tarifwechselKennzahlen(sitz.mandant, heute())}
           stichtag={heute()}
           pakete={Array.isArray(sitz.mandant.pakete) ? sitz.mandant.pakete : []}
           mitServer={true}
@@ -457,4 +455,35 @@ export function Einstellungen({ sitz, akt, gehZu }) {
       </div>
       </div>
     </div>);
+}
+
+/** Kanonische Kennzahlen für die Tarifwechsel-Karte (FB2-11 / P0-ABRECHNUNG-02):
+ *  aktive Beschäftigte via `personAktivAm`, gezählte Planer via `planerEingabenFuerTarif`
+ *  (ab 2026-12-19: 1. BL kostenlos & nicht gegen die 15/16-Schwelle, weitere BL & SUB-Planer
+ *  mit eigenen Planungsrechten +1, jede natürliche Person nur 1×; Altversionen ohne Rückwirkung). */
+export function tarifwechselKennzahlen(mandant, stichtag = heute()) {
+  const personen = Array.isArray(mandant && mandant.personen) ? mandant.personen : [];
+  const aktiveMitarbeiter = personen.filter((x) => personAktivAm(x, stichtag)).length;
+  const standorte = Math.max(
+    1,
+    (Array.isArray(mandant && mandant.standorte) ? mandant.standorte : []).filter((x) => x && typeof x === "object").length,
+  );
+  const monat = typeof stichtag === "string" && /^\d{4}-(0[1-9]|1[0-2])/.test(stichtag) ? stichtag.slice(0, 7) : "";
+  let versionId = PREISVERSION_1219;
+  let tarifId = mandant && mandant.tarif;
+  try {
+    if (mandant && mandant.preisversion) {
+      versionId = monat ? preisversionImMonat(mandant, monat) : mandant.preisversion;
+    }
+    if (mandant && monat) {
+      tarifId = tarifImMonat(mandant, monat);
+    }
+  } catch {
+    versionId = mandant && mandant.preisversion ? mandant.preisversion : PREISVERSION_1219;
+    tarifId = mandant && mandant.tarif;
+  }
+  const v = preisversion(versionId);
+  const tarifObj = tarifVon(v, tarifId) || v.tarife[0];
+  const planer = planerEingabenFuerTarif(mandant, tarifObj, stichtag).gezaehltePlaner;
+  return { aktiveMitarbeiter, standorte, planer };
 }

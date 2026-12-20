@@ -99,6 +99,34 @@ function EigeneDatenraeume({ protokoll }) {
     </Card>);
 }
 
+/* Preis-Kurzhinweis je Rollenkarte nach der tatsächlichen Preisversion des Mandanten
+   (ab 2026-12-19: 1. BL kostenlos und nicht gegen die 15/16-Großkundenschwelle,
+   weitere BL und Sub-Planer mit eigenen Planungsrechten zählen als Planer; Altversionen bleiben „kostenfrei“). */
+export function rollenPreisHinweis(rolleId, s) {
+  const preis = (s && s.preis) || {};
+  const pz = preis.planerZaehlung;
+  const freiBL = pz ? pz.kostenloseBetriebsleiter : (Number(preis.stufe && preis.stufe.kostenloseBetriebsleiter) || 0);
+  if (rolleId === "planer") {
+    return preis.zusatzPlaner > 0 ? `${preis.zusatzPlaner} zusätzlich` : "im Kontingent";
+  }
+  if (freiBL <= 0) return "kostenfrei";
+  if (rolleId === "leitung") {
+    const bl = pz ? pz.betriebsleiter : ((s && s.zugaenge && s.zugaenge.leitung) || 0);
+    const blZaehlt = Math.max(0, bl - freiBL);
+    return blZaehlt > 0 ? `${freiBL} frei, ${blZaehlt} als Planer` : "1. kostenlos, ab 2. Planer";
+  }
+  if (rolleId === "subplaner") {
+    const mitRecht = pz ? pz.subplaner : 0;
+    const ohneRecht = pz ? pz.subplanerOhneRecht : 0;
+    if (mitRecht > 0 && ohneRecht > 0) return `${mitRecht} als Planer, ${ohneRecht} frei`;
+    if (mitRecht > 0) return "als Planer gezählt";
+    if (ohneRecht > 0) return "ohne Planungsrecht frei";
+    return "mit Planungsrecht gezählt";
+  }
+  if (rolleId === "mitarbeiter") return "zählt zur Tarifstufe";
+  return "kostenfrei";
+}
+
 export function BetreiberMandanten({ db, akt, oeffne }) {
   const [neu, setNeu] = useState(false);
   const [form, setForm] = useState({ name: "", branche: "sicherheit", tarif: "pro", kontakt: "", anschrift: "" });
@@ -160,7 +188,6 @@ export function BetreiberMandanten({ db, akt, oeffne }) {
                 <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit,minmax(min(100%, 154px),1fr))", gap: 12 }}>
                 {ROLLEN.filter((r) => !r.extern).map((r) => {
                   const z = s.zugaenge[r.id] || 0;
-                  const planerZeile = r.id === "planer";
                   return (
                     <div key={r.id} className="karte" style={{ padding: "12px 11px" }}>
                       <div style={{ display: "flex", alignItems: "center", gap: 6, marginBottom: 7 }}>
@@ -171,9 +198,7 @@ export function BetreiberMandanten({ db, akt, oeffne }) {
                       <div style={{ display: "flex", alignItems: "baseline", gap: 5 }}>
                         <span style={{ fontSize: 22, fontWeight: 650, ...NUM }}>{z}</span>
                         <span style={{ fontSize: 11, color: C.dimmer, ...NUM }}>
-                          {planerZeile
-                            ? (s.preis.zusatzPlaner > 0 ? `${s.preis.zusatzPlaner} zusätzlich` : "im Kontingent")
-                            : "kostenfrei"}</span>
+                          {rollenPreisHinweis(r.id, s)}</span>
                       </div>
                     </div>);
                 })}
