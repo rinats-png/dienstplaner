@@ -963,7 +963,6 @@ def layout(slug, title, desc, body, hero_dark=False):
 <link rel="icon" href="assets/marke/centric-bildmarke.svg" type="image/svg+xml">
 <link rel="preload" href="assets/fonts/Geist.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="stylesheet" href="assets/style.css">
-<link rel="stylesheet" href="assets/tablet.css">
 <script src="assets/thema.js"></script>
 </head>
 <body{' class="start"' if slug == "index.html" else ""}>
@@ -4467,12 +4466,14 @@ def main():
         shutil.copytree(os.path.join(ASSETS_QUELLE, ordner),
                         os.path.join(ASSETS, ordner), dirs_exist_ok=True)
 
-    schreibe(os.path.join(ASSETS, "style.css"),
-             schrift_css(False) + "\n" + _kompaktiere_css(css_bauen()) + "\n")
+    style_css = schrift_css(False) + "\n" + _kompaktiere_css(css_bauen()) + "\n"
     tablet_css_pfad = os.path.join(QUELLE, "quelle", "tablet.css")
     if os.path.isfile(tablet_css_pfad):
         tablet_css_roh = re.sub(r"/\*.*?\*/", "", open(tablet_css_pfad, encoding="utf-8").read(), flags=re.S)
-        schreibe(os.path.join(ASSETS, "tablet.css"), _kompaktiere_css(tablet_css_roh) + "\n")
+        tablet_css = _kompaktiere_css(tablet_css_roh)
+        if tablet_css:
+            style_css += tablet_css + "\n"
+    schreibe(os.path.join(ASSETS, "style.css"), style_css)
     schreibe(os.path.join(ASSETS, "site.js"), _kompaktiere_js(js_daten()))
     schreibe(os.path.join(ASSETS, "thema.js"), _kompaktiere_js(THEMA_JS))
 
