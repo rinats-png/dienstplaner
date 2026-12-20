@@ -148,7 +148,7 @@ describe("Katalogzwang", () => {
        verstecken kann, darf keiner davon in einem Betriebsbauplan stehen
        (Prüfung unten). */
     const keineBetriebsfelder = new Set(["qualId", "ablauf", "datei", "vorhanden",
-      "pause", "posten", "quelle", "ruhezeitNeutral", "rufbereitschaft", "mindestQual"]);
+      "pause", "posten", "quelle", "ruhezeitNeutral", "rufbereitschaft", "mindestQual", "eigenerDatenraum"]);
     const bauplaene = new Set([...rueckgabe(APP, "baueMandant"), ...rueckgabe(APP, "leererMandant"),
       ...nachAnker(APP, "const m = {", APP.indexOf("function baueAusAnlage("))]);
     for (const f of keineBetriebsfelder) expect(bauplaene.has(f), `${f} steht in einem Betriebsbauplan`).toBe(false);

@@ -244,7 +244,7 @@ export async function rabatteLesen(store = storeStandard()) {
 }
 
 export function rabatteAendern(store, fn) {
-  const k = mutexFuer(store);
+  const k = mutexFuer();
   const lauf = k.p.then(async () => {
     const depot = await rabatteLesen(store);
     const vorher = JSON.stringify(depot);

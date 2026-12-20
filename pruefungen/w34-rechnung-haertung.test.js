@@ -153,9 +153,16 @@ describe("W34-RECHNUNG-FIX 1: rechnungHTML HTML-Escaping (XSS-Schutz)", () => {
 
     const html = rechnungHTML(rg);
 
+    // Genau ein statisches Crystal-1.5-Markenlogo (data:image/svg+xml;base64,…); im Rest keine <img>-Tags
+    const logoMatches = html.match(/<img\s+src="data:image\/svg\+xml;base64,[A-Za-z0-9+/=]+" alt="CENTRIC"[^>]*>/g) || [];
+    expect(logoMatches).toHaveLength(1);
+    const htmlOhneLogo = html.replace(logoMatches[0], "");
+
     // Keine ausführbaren injizierten Tags/Attribute
     expect(html).not.toMatch(/<script/i);
-    expect(html).not.toMatch(/<img/i);
+    expect(htmlOhneLogo).not.toMatch(/<img/i);
+    expect(html).not.toMatch(/<img[^>]*\bon(?:error|load|mouseover)=/i);
+    expect(html).not.toMatch(/<[a-z][^>]*\bon[a-z]+\s*=/i);
     expect(html).not.toMatch(/<svg/i);
     expect(html).not.toMatch(/<[a-z][^>]*\bon(?:error|load|mouseover)=/i);
     expect(html).not.toContain(`<b>2027</b>`);

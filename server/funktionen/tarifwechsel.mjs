@@ -153,6 +153,7 @@ function stichtagPruefen(wert) {
   return { ok: true, stichtag: wert };
 }
 
+/** @param {any} kz @returns {{ ok: false, fehler: string } | { ok: true, kennzahlen: { aktiveMitarbeiter: number, standorte: number, standortPersonen?: number[], planer?: number, zuordnungsHinweis?: string }, zuordnungsHinweis?: string }} */
 function kennzahlenPruefen(kz) {
   if (!kz || typeof kz !== "object" || Array.isArray(kz)) {
     return { ok: false, fehler: "Kennzahlen fehlen (aktiveMitarbeiter, standorte oder standortPersonen)." };
@@ -316,6 +317,7 @@ function auditEintragen(z, eintrag) {
   if (z.audit.length > AUDIT_MAX) z.audit.splice(0, z.audit.length - AUDIT_MAX);
 }
 
+/** @returns {Promise<{ ok: false, status: number, fehler: string } | { ok: true, bestand: string|null, mandantId: string|null, mandant: any }>} */
 async function zielMandantAufloesen(s, bestandDaten, requestedMandantId, requestedBestand, qaRaum = null, qaMandanten = null) {
   if (requestedMandantId !== undefined && requestedMandantId !== null && requestedMandantId !== "") {
     if (typeof requestedMandantId !== "string" || !NUR_KENNUNG.test(requestedMandantId)) {
@@ -719,7 +721,7 @@ export async function tarifwechselBehandeln(req, deps = {}) {
       const qMandant = url.searchParams.get("mandantId") || undefined;
       const qBestand = url.searchParams.get("bestand") || undefined;
       const ziel = await zielMandantAufloesen(s, bestandDaten, qMandant, qBestand, qaRaum, qaMandanten);
-      if (!ziel.ok) return antwort({ fehler: ziel.fehler }, ziel.status);
+      if ("fehler" in ziel) return antwort({ fehler: ziel.fehler }, ziel.status);
 
       const z = await zustandLesen(store);
       const eintraege = s.rolle === "betreiber" && !qMandant && !qBestand && !qaRaum
@@ -750,7 +752,7 @@ export async function tarifwechselBehandeln(req, deps = {}) {
     const body = parsed.daten;
 
     const ziel = await zielMandantAufloesen(s, bestandDaten, body.mandantId, body.bestand, qaRaum, qaMandanten);
-    if (!ziel.ok) return antwort({ fehler: ziel.fehler }, ziel.status);
+    if ("fehler" in ziel) return antwort({ fehler: ziel.fehler }, ziel.status);
 
     const stPr = stichtagPruefen(body.stichtag);
     if (!stPr.ok) return antwort({ fehler: stPr.fehler }, 422);
@@ -762,7 +764,7 @@ export async function tarifwechselBehandeln(req, deps = {}) {
         return antwort({ fehler: "mandantId oder tarif fehlt." }, 422);
       }
       const kzPr = kennzahlenPruefen(body.kennzahlen);
-      if (!kzPr.ok) return antwort({ fehler: kzPr.fehler }, 422);
+      if ("fehler" in kzPr) return antwort({ fehler: kzPr.fehler }, 422);
 
       const z = await zustandLesen(store);
       const schreibBestand = ziel.bestand || "default";
@@ -801,7 +803,7 @@ export async function tarifwechselBehandeln(req, deps = {}) {
       if (tarifwechselAn()) return eigenerWegAntwort();
       if (!ziel.mandantId) return antwort({ fehler: "mandantId fehlt." }, 422);
       const kzPr = kennzahlenPruefen(body.kennzahlen);
-      if (!kzPr.ok) return antwort({ fehler: kzPr.fehler }, 422);
+      if ("fehler" in kzPr) return antwort({ fehler: kzPr.fehler }, 422);
 
       const ergebnis = await zustandAendern(store, (z) => {
         const defaultVersion = typeof body.preisversion === "string"

@@ -11,7 +11,6 @@
    ========================================================================== */
 
 import { transparenz, TRANSPARENZ_ROLLEN } from "./transparenz.mjs";
-import { planerGewichteNormalisieren, planerGewichteOk } from "../ki-steuerung.mjs";
 
 export const GOVERNANCE_STAND = "Sachangaben aus dem Programm. Rechtlich nicht geprüft; keine Betriebsvereinbarung und kein Rechtstext.";
 
@@ -31,6 +30,33 @@ export const STUFEN_TEXT = Object.freeze({
   wunsch: "Wünsche",
   stabilitaet: "Stabilität des Plans",
 });
+
+/* Spiegel von PLANER_GEWICHTE_* / planerGewichte* aus server/lib/ki-steuerung.mjs (dieses Verzeichnis bindet ../ki-steuerung.mjs nicht ein). */
+const PLANER_GEWICHTE_SCHLUESSEL = Object.freeze(["besetzung", "sollTreue", "fairness", "wunsch", "stabilitaet", "mehrarbeitScheu"]);
+const PLANER_GEWICHTE_STANDARD = Object.freeze({ besetzung: 100, sollTreue: 70, fairness: 60, wunsch: 40, stabilitaet: 50, mehrarbeitScheu: 60 });
+const istObjekt = (x) => !!x && typeof x === "object" && !Array.isArray(x);
+const hat = (o, k) => Object.prototype.hasOwnProperty.call(o, k);
+const stempelOk = (s) => istObjekt(s) && typeof s.am === "string" && s.am.length <= 40
+  && (s.vonRolle === undefined || typeof s.vonRolle === "string")
+  && (s.vonPerson === undefined || s.vonPerson === null || typeof s.vonPerson === "string" || typeof s.vonPerson === "number");
+const gewichtWertOk = (k, v) => Number.isInteger(v) && v >= (k === "besetzung" ? 1 : 0) && v <= 100;
+function planerGewichteOk(x) {
+  if (!istObjekt(x) || !stempelOk(x)) return false;
+  let mindestEins = false;
+  for (const k of PLANER_GEWICHTE_SCHLUESSEL) {
+    if (!hat(x, k)) continue;
+    if (!gewichtWertOk(k, x[k])) return false;
+    mindestEins = true;
+  }
+  return mindestEins;
+}
+function planerGewichteNormalisieren(x) {
+  const o = istObjekt(x) ? x : {};
+  /** @type {Record<string, number>} */
+  const aus = {};
+  for (const k of PLANER_GEWICHTE_SCHLUESSEL) aus[k] = gewichtWertOk(k, o[k]) ? o[k] : PLANER_GEWICHTE_STANDARD[k];
+  return Object.freeze(aus);
+}
 
 /* Spiegel von WEICHE_STUFEN in server/lib/engine/planer.mjs (per Test gegen rangVergleich abgeglichen; dieses Verzeichnis bindet den Planer nicht ein). */
 const WEICHE_GEWICHT_STUFEN = Object.freeze([

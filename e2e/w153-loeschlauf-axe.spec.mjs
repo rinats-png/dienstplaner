@@ -70,25 +70,34 @@ for (const server of ["an", "aus"]) test.describe(`Server ${server}`, () => {
       await page.evaluate(() => { window.__rueckfragen = []; window.confirm = (t) => { window.__rueckfragen.push(String(t)); return false; }; });
       const vorschauen = [];
       page.on("response", (a) => { if (new URL(a.url()).pathname === "/api/loeschlauf") vorschauen.push(a.status()); });
-      await page.getByRole("button", { name: "Löschlauf ausführen" }).click();
+      const knopf = page.getByRole("button", { name: "Löschlauf ausführen" });
       const fenster = page.getByRole("dialog", { name: "Löschlauf nicht ausführbar" });
       if (r.gesperrt) {
-        await expect(fenster).toBeVisible();
-        await expect(fenster).toContainText("Nicht ausführbar:");
-        await expect(fenster).toContainText("Stempel-Unveränderlichkeit");
-        await expect(fenster).not.toContainText("rückgängig");
-        await expect(fenster.locator("textarea")).toHaveCount(0);                     // Lesetext, kein Kopierfeld
-        await expect(fenster.getByRole("button", { name: /bestätig|ausführen|löschen/i })).toHaveCount(0);
-        expect(await page.evaluate(() => window.__rueckfragen)).toEqual([]);
-        await axeUeberall(page, testInfo, `${w.name}-gesperrt-fenster`, befunde);
-      } else {
-        await expect.poll(() => page.evaluate(() => window.__rueckfragen.length)).toBe(1);
-        expect((await page.evaluate(() => window.__rueckfragen))[0]).toContain("lässt sich nicht rückgängig machen");
+        /* FB5-19: Bei gesperrter Vorschau zeigt der Hinweis direkt in Datenschutz „Nicht ausführbar:“ und der Knopf ist gesperrt. */
+        await expect(knopf).toBeDisabled();
+        const inhalt = page.locator("main");
+        await expect(inhalt).toContainText("Nicht ausführbar:");
+        await expect(inhalt).toContainText("Stempel-Unveränderlichkeit");
+        await expect(inhalt).not.toContainText("lässt sich nicht rückgängig machen");
         await expect(fenster).toHaveCount(0);
+        expect(await page.evaluate(() => window.__rueckfragen)).toEqual([]);
+        expect(vorschauen).toEqual([]);
+      } else {
+        await expect(knopf).toBeEnabled();
+        await knopf.click();
+        /* FB5-19: Barrierefreies <Fenster> „Löschlauf bestätigen“ statt nativem window.confirm. */
+        const bestaetigung = page.getByRole("dialog", { name: "Löschlauf bestätigen" });
+        await expect(bestaetigung).toBeVisible();
+        await expect(bestaetigung).toContainText("lässt sich nicht rückgängig machen");
+        await expect(fenster).toHaveCount(0);
+        expect(await page.evaluate(() => window.__rueckfragen)).toEqual([]);
+        await axeUeberall(page, testInfo, `${w.name}-frei-dialog`, befunde);
+        await bestaetigung.getByRole("button", { name: "Abbrechen" }).click();
+        await expect(bestaetigung).toHaveCount(0);
         await axeUeberall(page, testInfo, `${w.name}-frei-abgebrochen`, befunde);
+        /* Weg 1 fragt den Server (eine Vorschau), die Wege 2 und 3 rechnen im Browser und fragen ihn nicht. */
+        expect(vorschauen).toEqual(w.name === "leitung-teilweg" ? [200] : []);
       }
-      /* Weg 1 fragt den Server (eine Vorschau), die Wege 2 und 3 rechnen im Browser und fragen ihn nicht. */
-      expect(vorschauen).toEqual(w.name === "leitung-teilweg" ? [200] : []);
       expect(schreibt, "kein Schreibvorgang der Seite").toEqual([]);
       expect(befunde, "axe WCAG 2.2 AA (serious/critical)").toEqual([]);
     });

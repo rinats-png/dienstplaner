@@ -42,8 +42,8 @@ test("Telefon 390 px: die Messung erkennt eingebaute Fehler", async ({ page }) =
   await page.goto("/", { waitUntil: "load" });
   const m = await page.evaluate(() => {
     const w = document.createElement("main");
-    w.innerHTML = '<button style="position:fixed;bottom:2px;right:2px;width:16px;height:16px;min-height:0;padding:0;box-sizing:border-box">x</button>'
-      + '<button style="position:fixed;bottom:2px;right:20px;width:16px;height:16px;min-height:0;padding:0;box-sizing:border-box">y</button>'
+    w.innerHTML = '<button style="position:fixed;bottom:2px;right:2px;width:16px;height:16px;min-height:0 !important;padding:0;box-sizing:border-box">x</button>'
+      + '<button style="position:fixed;bottom:2px;right:20px;width:16px;height:16px;min-height:0 !important;padding:0;box-sizing:border-box">y</button>'
       + '<button style="position:absolute;top:100px;left:300px;width:200px;height:40px">weit draußen</button>'
       + '<span style="display:block;width:50px;overflow:hidden;white-space:nowrap">ein sehr langer abgeschnittener Text</span>'
       + '<span style="display:block;width:50px;overflow:hidden;white-space:nowrap;text-overflow:ellipsis">ein sehr langer gekürzter Text</span>'

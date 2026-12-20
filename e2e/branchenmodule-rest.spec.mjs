@@ -78,9 +78,12 @@ test.describe("E1: Bedienwege der übrigen Branchenmodule (Testserver mit Module
     await pflege.getByLabel("Name des Bereichs").fill("Station Ost");
     await pflege.getByLabel("Soll im Dienst Frühdienst").fill("1");
     await speichern(page, () => pflege.getByRole("button", { name: "Änderungen übernehmen", exact: true }).click());
+    await expect.poll(
+      async () => ((await serverBetrieb(page)).einheiten[0].bereiche || []).map((b) => b.name),
+      { message: "Server: Bereich angelegt", timeout: 15000 },
+    ).toEqual(["Station Ost"]);
     let m = await serverBetrieb(page);
     const bereiche = m.einheiten[0].bereiche || [];
-    expect(bereiche.map((b) => b.name), "Server: Bereich angelegt").toEqual(["Station Ost"]);
 
     const auswahl = ober.getByRole("combobox", { name: `Bereich für ${ERSTE.name} am ${MODULE_TAG}` });
     await speichern(page, () => auswahl.selectOption({ label: "Station Ost" }));
