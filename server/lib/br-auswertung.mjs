@@ -129,7 +129,7 @@ export function* auswertungSchritte(m, heute, brVerbergen = undefined) {
   const bis = addDays(`${monatPlus(bisMonat, 1)}-01`, -1);
   const einst = (m && m.einstellungen) || {};
   const mindest = kleingruppeK(m);                                           // zentrale Mindestgruppe, je Betrieb nur erhöhbar
-  const ausglWochen = typeof einst.ausgleichWochen === "number" && Number.isFinite(einst.ausgleichWochen) && einst.ausgleichWochen > 0
+  const ausglWochen = Number.isInteger(einst.ausgleichWochen) && einst.ausgleichWochen >= 1 && einst.ausgleichWochen <= AUSGLEICH_WOCHEN
     ? einst.ausgleichWochen : AUSGLEICH_WOCHEN;
   const da = new Map(liste(m && m.dienstarten).map((x) => [String(x.id), x]));
   const erfassung = m && m.erfassung && typeof m.erfassung === "object" ? m.erfassung : {};
@@ -391,7 +391,7 @@ export function* auswertungSchritte(m, heute, brVerbergen = undefined) {
     if (z.personenSet.size < mindest) { monatGesperrt.add(z.monat); stGesperrt.add(sk); }
     if (z.istSet.size > 0 && z.istSet.size < mindest) { monatIstGesperrt.add(z.monat); stIstGesperrt.add(sk); }
     if (z.mehrarbeitSet.size > 0 && z.mehrarbeitSet.size < mindest) { monatMehrGesperrt.add(z.monat); stMehrGesperrt.add(sk); }
-    if (z.ausgleichSet.size > 0 && z.ausgleichSet.size < mindest) { monatAusglGesperrt.add(z.monat); stAusglGesperrt.add(sk); }
+    if ((z.ausgleichSet.size > 0 || z.ausgleichNichtBewertbar > 0) && z.ausgleichSet.size < mindest) { monatAusglGesperrt.add(z.monat); stAusglGesperrt.add(sk); }
   }
   const befuellen = (z, basis, { planGesperrt, istZweitGesperrt, mehrZweitGesperrt, ausglZweitGesperrt }) => {
     const nPers = z.personenSet.size;

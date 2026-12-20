@@ -1170,6 +1170,65 @@ describe("Issue #13: Überschreitungen, Mehrarbeit, Ausgleich und Standorte (k >
     expect(eZeile(betriebsratAuswertung(basis(p, erf4, { einheiten: [{ id: "E1", versatzTage: 0, standortId: "nord" }], abweichungen: abw }), SPAET), "E1").ausgleichUeberschreitungen).toBeNull();
   });
 
+  it("Ausgleich-Zweitsperre bei ausgleichSet = 0 und ausgleichNichtBewertbar = 1 (5 bestätigt in E2, 4 Wechsel zu E3, 1 Abschlusslücke)", () => {
+    const p1 = gruppe("a", 5, "E1");
+    const wechsel = Array.from({ length: 4 }, (_, i) => person(`b${i + 1}`, "mitarbeiter", "E2", {
+      zugehoerigkeit: [{ ab: "2020-01-01", einheitId: "E2" }, { ab: "2026-08-12", einheitId: "E3" }],
+    }));
+    const p2 = [person("b0", "mitarbeiter", "E2"), ...wechsel];
+    const p3 = gruppe("c", 5, "E3");
+    const erf = bestaetigtAm([...p1, ...p2, ...p3].map((x) => x.id), TAG1, { start: "06:00", ende: "14:00", pause: 30, bestaetigt: true });
+    /* Alle außer b0 haben einen gültigen Freeze-Eintrag in 2026-06; nur b0 erzeugt eine Abschlusslücke in E2. */
+    const istEingefroren = { "*|2026-06": { v: 3, da: { 0: F_DIENST } } };
+    for (const x of [...p1, ...wechsel, ...p3]) istEingefroren[`${x.id}|2026-06`] = {};
+    const m = basis([...p1, ...p2, ...p3], erf, {
+      monatsabschluss: { "2026-06": { abgeschlossen: true, schema: 3 } },
+      istEingefroren,
+    });
+    const w = betriebsratAuswertung(m, SPAET);
+    expect(eZeile(w, "E1")).toMatchObject({ gesperrt: false, istErfasst: 5, ausgleichBewertet: 5, ausgleichNichtBewertbar: 0, ausgleichUeberschreitungen: 0 });
+    expect(eZeile(w, "E3")).toMatchObject({ gesperrt: false, istErfasst: 5, ausgleichBewertet: 9, ausgleichNichtBewertbar: 0, ausgleichUeberschreitungen: 0 });
+    expect(stZeile(w, "sued")).toMatchObject({ gesperrt: false, istErfasst: 5, ausgleichBewertet: 9, ausgleichNichtBewertbar: 0, ausgleichUeberschreitungen: 0 });
+    /* E2 hat 5 im Ist, aber ausgleichSet = 0 und nb = 1 → Zweitsperre auch für nord und Gesamtzeile (*): kein Rückschluss nord − E1 = 1. */
+    for (const [r, erwartetErfasst] of [[eZeile(w, "E2"), 5], [stZeile(w, "nord"), 10], [eZeile(w, null), 15]]) {
+      expect(r.gesperrt).toBe(false);
+      expect(r.istErfasst).toBe(erwartetErfasst);
+      expect(r.ausgleichUeberschreitungen).toBeNull();
+      expect(r.ausgleichUeberhangStunden).toBeNull();
+      expect(r.ausgleichBewertet).toBeNull();
+      expect(r.ausgleichNichtBewertbar).toBeNull();
+    }
+  });
+
+  it("einstellungen.ausgleichWochen: nur ganze Zahlen von 1 bis AUSGLEICH_WOCHEN (24), sonst Rückfall auf 24", () => {
+    const p = gruppe("a", 5, "E1");
+    /* 6 × 9,5 h = 57 h/Woche über die 24 Wochen 2026-03-17..2026-08-31; davor nur Normalzyklus (37,5 h/Woche).
+       So unterscheidet sich ausgleichUeberhangStunden bei 2, 2.5, 24 und 25 Wochen eindeutig. */
+    const abw = {};
+    for (let d = "2026-03-17"; d <= "2026-08-31"; d = new Date(Date.parse(`${d}T00:00:00Z`) + 86400000).toISOString().slice(0, 10)) {
+      const wt = new Date(Date.parse(`${d}T00:00:00Z`)).getUTCDay();
+      if (wt !== 0) abw[`a0|${d}`] = "L";
+    }
+    const erf = bestaetigtAm(p.map((x) => x.id), TAG1, { start: "06:00", ende: "14:00", pause: 30, bestaetigt: true });
+    const rechnen = (ausgleichWochen) => eZeile(betriebsratAuswertung(basis(p, erf, {
+      einheiten: [{ id: "E1", versatzTage: 0, standortId: "nord" }],
+      abweichungen: abw,
+      einstellungen: { ruhezeit: 11, ausgleichWochen },
+    }), SPAET), "E1");
+    const ref24 = rechnen(24);
+    expect(ref24.ausgleichUeberschreitungen).toBe(1);
+    expect(ref24.ausgleichUeberhangStunden).toBeGreaterThan(100);
+    const w2 = rechnen(2);
+    expect(w2.ausgleichUeberschreitungen).toBe(1);
+    expect(w2.ausgleichUeberhangStunden).toBeLessThan(30);
+    for (const ungueltig of [0, -2, 2.5, 25, 1e7, "2", NaN, Infinity]) {
+      const z = rechnen(ungueltig);
+      expect(z.ausgleichBewertet, String(ungueltig)).toBe(5);
+      expect(z.ausgleichUeberschreitungen, String(ungueltig)).toBe(ref24.ausgleichUeberschreitungen);
+      expect(z.ausgleichUeberhangStunden, String(ungueltig)).toBe(ref24.ausgleichUeberhangStunden);
+    }
+  });
+
   it("Standort-Ebene: E1+E2 (ohne standortId → nord) und E3 (sued); Summe = Betrieb gesamt; Zweitsperre je Standort", () => {
     const p1 = gruppe("a", 5, "E1", { wochenstunden: 30 });
     const p2 = gruppe("b", 6, "E2", { wochenstunden: 30 });
