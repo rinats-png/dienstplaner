@@ -23,7 +23,8 @@ export const EIGENSERVER_DATEIEN = Object.freeze([
   "w52-e7w-notwege-mobil.spec.mjs",
   "w53-tiefendialoge-mobil.spec.mjs",
   "w69-p3-betreiber-vollweg.spec.mjs",
+  "hl08-branchenmodule-12-rollen.spec.mjs",
 ]);
 
 /** Muster für testIgnore der globalSetup-gebundenen VIEWPORTS-Projekte in playwright.config.mjs. */
-export const EIGENSERVER_SPECS = /(?:w32-kundenablauf-gesamt|w33-sicherheit-klinik-z5-ablauf|w34-pakete-kanten-pflege-industrie|w39-enterprise-inklusiv-ui|w40-betreiber-wcag|w47-neuaktiviert-mobil|w49-self-service-vollweg|w49-schicht-kalender-mobil|w50-z22-konto-2fa-mobil|w50-wcag-1412-zoom|w52-e7w-notwege-mobil|w53-tiefendialoge-mobil|w69-p3-betreiber-vollweg)\.spec\.mjs$/;
+export const EIGENSERVER_SPECS = /(?:w32-kundenablauf-gesamt|w33-sicherheit-klinik-z5-ablauf|w34-pakete-kanten-pflege-industrie|w39-enterprise-inklusiv-ui|w40-betreiber-wcag|w47-neuaktiviert-mobil|w49-self-service-vollweg|w49-schicht-kalender-mobil|w50-z22-konto-2fa-mobil|w50-wcag-1412-zoom|w52-e7w-notwege-mobil|w53-tiefendialoge-mobil|w69-p3-betreiber-vollweg|hl08-branchenmodule-12-rollen)\.spec\.mjs$/;
