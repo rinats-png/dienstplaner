@@ -28,7 +28,9 @@ describe("website-leistung: Gewicht und Kopfangaben im Bau", () => {
       }
       const gross = (rel, grenze) => { const n = statSync(join(wurzel, rel)).size; gesamt += n; expect(n, `${rel} ${n} Byte`).toBeLessThan(grenze); };
       gross("assets/style.css", GRENZE.stil);
+      gross("assets/optik.css", 12 * KB);
       gross("assets/site.js", GRENZE.skript);
+      gross("assets/optik.js", 12 * KB);
       gross("assets/thema.js", 4 * KB);
       gross("assets/fonts/Geist.woff2", GRENZE.schrift);
       expect(gesamt, `gesamt ${gesamt} Byte`).toBeLessThan(GRENZE.gesamt);

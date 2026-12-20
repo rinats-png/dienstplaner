@@ -1,0 +1,108 @@
+/* ══════════════════════════════════════════════════════════════════════════
+   CRYSTAL 1.5 — Soft Apricot, geschwungene Lichtfelder, Glas-Lichtbrechung
+   und deckendes Mobilmenü (Track CR15-A).
+   Zusammengeführt aus referenz/website/warm.css und ref.css ohne Verdopplung.
+   Midnight Amber bleibt unverändert (Ausnahme: deckendes Mobilmenü).
+   ══════════════════════════════════════════════════════════════════════════ */
+
+/* ── Mobiles Menü (§ 6): optisch deckend, moduspassend, ohne light-dark()-Abhängigkeit ── */
+@media (max-width:900px){
+.kopf-in{position:relative;z-index:3}
+.kopf:has(.nav.offen)::after{content:"";position:fixed;inset:0;height:100dvh;background:#1420394d;z-index:1;pointer-events:auto}
+.nav.offen{z-index:2;border-radius:24px;padding:8px max(18px,env(safe-area-inset-right)) max(8px,env(safe-area-inset-bottom)) max(18px,env(safe-area-inset-left));max-height:calc(100dvh - 84px - env(safe-area-inset-top) - env(safe-area-inset-bottom));overflow-y:auto;overscroll-behavior:contain;background:linear-gradient(145deg,#fffefa,#f8f6f1) #fffefa;border:1px solid #d7cdc0;box-shadow:0 14px 40px #08182c42,inset 0 1px 0 #ffffffcc;-webkit-backdrop-filter:none;backdrop-filter:none}
+:root[data-thema="dunkel"] .nav.offen{background:linear-gradient(145deg,#19283b,#0e1929) #132032;border-color:#5b7598;box-shadow:0 14px 44px #0106138c,inset 0 1px 0 #cde7ff35}
+.nav.offen a{border-radius:0;min-height:48px;display:flex;align-items:center;justify-content:space-between;font-size:16px}
+.nav.offen a:last-child{border-bottom:0}
+.nav.offen a::after{content:"";width:7px;height:7px;flex:none;border-top:1.6px solid currentColor;border-right:1.6px solid currentColor;transform:rotate(45deg);opacity:.65}
+}
+@media (max-width:900px) and (prefers-color-scheme:dark){
+:root:not([data-thema="hell"]) .nav.offen{background:linear-gradient(145deg,#19283b,#0e1929) #132032;border-color:#5b7598;box-shadow:0 14px 44px #0106138c,inset 0 1px 0 #cde7ff35}
+}
+@media (max-width:900px) and (forced-colors:active){
+.kopf:has(.nav.offen)::after{background:transparent}
+.nav.offen{background:Canvas;border:1px solid CanvasText;box-shadow:none}
+}
+
+/* ── Crystal 1.5 Marke: Original-SVGs ohne Filter/Kanten-Box, kompaktes Icon bei <= 360px ── */
+.wortmarke .marke-voll{height:28px; width:auto; display:block}
+.fuss-marke .wortmarke .marke-voll{height:32px; width:auto}
+.wortmarke .wm-hell{display:var(--wm-dunkel)}
+.wortmarke .wm-dunkel{display:var(--wm-hell)}
+.kopf .wortmarke .marke-kompakt{display:none}
+@media (max-width:430px){
+  .kopf-in{gap:8px}
+  .kopf .wortmarke .marke-voll{height:24px}
+  .kopf-akt{gap:4px}
+  .btn-kopf{padding:0 12px; font-size:.875rem}
+  .burger{padding:0 11px}
+}
+@media (max-width:420px){
+.kopf:has(.nav.offen) .wortmarke .marke-voll{display:none}
+.kopf:has(.nav.offen) .wortmarke .marke-kompakt.wm-hell{display:var(--wm-dunkel);width:28px;height:28px}
+.kopf:has(.nav.offen) .wortmarke .marke-kompakt.wm-dunkel{display:var(--wm-hell);width:28px;height:28px}
+}
+@media (max-width:360px){
+  .kopf .wortmarke .marke-voll{display:none}
+  .kopf .wortmarke .marke-kompakt.wm-hell{display:var(--wm-dunkel); width:28px; height:28px}
+  .kopf .wortmarke .marke-kompakt.wm-dunkel{display:var(--wm-hell); width:28px; height:28px}
+  .kopf .btn-kopf{padding:0 10px; font-size:.8125rem}
+  .kopf .burger{padding:0 10px}
+}
+
+/* ── Soft Apricot, ruhige geschwungene Lichtfelder & Lichtbrechung (nur Hellmodus mit Transparenz) ── */
+html:not(.optik) .linse,html:not(.optik) .glaslicht{display:none}
+@media screen and (forced-colors:none) and (prefers-contrast:no-preference) and (prefers-reduced-transparency:no-preference){
+  html.optik{
+    --h-bild:radial-gradient(ellipse 38% 46% at 24% 18%,#fff9efd9,transparent 70%),radial-gradient(ellipse 46% 52% at 80% 24%,#eaa0795a,transparent 68%),radial-gradient(ellipse 52% 48% at 94% 66%,#dc906848,transparent 70%),radial-gradient(ellipse 36% 44% at 8% 72%,#adc8de80,transparent 72%),radial-gradient(ellipse 110% 56% at 18% 108%,#fbe0cf75,transparent 72%),radial-gradient(ellipse 88% 58% at 96% 98%,#f5cfb652,transparent 70%),linear-gradient(132deg,#dfe4ee 0%,#f8ece4 52%,#f5e3d6 100%);
+    --h-web-glas-karte:linear-gradient(133deg,#fffefa88,#fffdf637 45%,#fff5ed56 86%,#ffffff9e);
+    --h-web-glas-stark:radial-gradient(ellipse at 2% 1%,#ffffff8c,transparent 52%),linear-gradient(125deg,#ffffff4d 3%,#ffffff24 52%,#fff6ee68 87%,#ffffffa6);
+    --h-web-glas-kopf:linear-gradient(175deg,#fffdf5b5,#fffafe59);
+    --h-web-kante:#ffffffc9;
+    --h-web-kante-innen:inset 1px 1.5px 1px #ffffffed,inset 0 -1px 2px #a46b4830,inset -2px -2px 6px #ffffffb3;
+    --h-web-tiefe:0 2px 4px #56301310,0 16px 32px -12px #643c253b;
+    --h-rand-1:#fff; --h-rand-2:#ffffffef; --h-rand-3:#ffffff4a; --h-rand-4:#fff;
+    --h-web-scrim-mobil:#f0ece540;
+  }
+  html.optik body .horizont{height:clamp(950px,74vw,1260px); background-size:100% 100%}
+  html.optik body:not(.start) .horizont{height:clamp(560px,50vw,760px)}
+  html.optik body .horizont::before{content:""; position:absolute; inset:0;
+    background:url(data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHdpZHRoPSIxNDQwIiBoZWlnaHQ9IjEwNjAiIHZpZXdCb3g9IjAgMCAxNDQwIDEwNjAiIHByZXNlcnZlQXNwZWN0UmF0aW89Im5vbmUiPgo8ZGVmcz4KPGxpbmVhckdyYWRpZW50IGlkPSJhIiB4MT0iLjQyIiB5MT0iLjA3IiB4Mj0iLjQ5IiB5Mj0iLjc5Ij48c3RvcCBzdG9wLWNvbG9yPSIjZmZmYWY0IiBzdG9wLW9wYWNpdHk9Ii44NSIvPjxzdG9wIG9mZnNldD0iLjM1IiBzdG9wLWNvbG9yPSIjZmZkNmJjIiBzdG9wLW9wYWNpdHk9Ii4xNCIvPjxzdG9wIG9mZnNldD0iLjgiIHN0b3AtY29sb3I9IiNlYjk4NjgiIHN0b3Atb3BhY2l0eT0iLjIyIi8+PHN0b3Agb2Zmc2V0PSIxIiBzdG9wLWNvbG9yPSIjZmZmYWY1IiBzdG9wLW9wYWNpdHk9IjAiLz48L2xpbmVhckdyYWRpZW50Pgo8bGluZWFyR3JhZGllbnQgaWQ9ImIiIHgxPSIuNjIiIHkxPSIuMTUiIHgyPSIuNDQiIHkyPSIuOTQiPjxzdG9wIHN0b3AtY29sb3I9IiNmZmYiIHN0b3Atb3BhY2l0eT0iLjYzIi8+PHN0b3Agb2Zmc2V0PSIuMjIiIHN0b3AtY29sb3I9IiNmZmVmZTAiIHN0b3Atb3BhY2l0eT0iLjMiLz48c3RvcCBvZmZzZXQ9Ii41MiIgc3RvcC1jb2xvcj0iI2I2Y2VlNiIgc3RvcC1vcGFjaXR5PSIuNDUiLz48c3RvcCBvZmZzZXQ9IjEiIHN0b3AtY29sb3I9IiNkNmUwZTkiIHN0b3Atb3BhY2l0eT0iMCIvPjwvbGluZWFyR3JhZGllbnQ+CjxsaW5lYXJHcmFkaWVudCBpZD0iYyI+PHN0b3Agc3RvcC1jb2xvcj0iI2ZmZiIgc3RvcC1vcGFjaXR5PSIwIi8+PHN0b3Agb2Zmc2V0PSIuNzIiIHN0b3AtY29sb3I9IiNmZmYiIHN0b3Atb3BhY2l0eT0iLjkzIi8+PHN0b3Agb2Zmc2V0PSIxIiBzdG9wLWNvbG9yPSIjZmZmIiBzdG9wLW9wYWNpdHk9Ii4yNiIvPjwvbGluZWFyR3JhZGllbnQ+CjwvZGVmcz4KPHBhdGggZD0iTS01MCAyNjAgQzQ2MCA3NDAgODEwIDEwMCAxMTcwIDI3NSBRMTQxMCAzODUgMTUwMCAxMTAgTDE1MDAgMTEwMCBILTUwWiIgZmlsbD0idXJsKCNhKSIgc3Ryb2tlPSJ1cmwoI2MpIiBzdHJva2Utd2lkdGg9IjEuMyIvPgo8cGF0aCBkPSJNLTUwIDU1MCBDNTYwIDk2NSA4ODAgMzk1IDExMzAgNDQwIFExNDAwIDQ5MCAxNDkwIDMxMCBMMTQ5MCAxMTAwIEgtNTBaIiBmaWxsPSJ1cmwoI2EpIiBzdHJva2U9InVybCgjYykiIHN0cm9rZS13aWR0aD0iMS43Ii8+CjxwYXRoIGQ9Ik0tNTAgNjkwIEMzOTAgMzU1IDExMjAgMTAwMCAxNDkwIDQ5MCBMMTQ5MCAxMTAwIEgtNTBaIiBmaWxsPSJ1cmwoI2IpIiBzdHJva2U9InVybCgjYykiIHN0cm9rZS13aWR0aD0iMS42Ii8+CjxwYXRoIGQ9Ik0tNTAgNzIwIEM0NTAgNDQwIDExODAgOTkwIDE0OTAgNTM1IEwxNDkwIDExMDAgSC01MFoiIGZpbGw9InVybCgjYikiIG9wYWNpdHk9Ii41NSIgc3Ryb2tlPSJ1cmwoI2MpIiBzdHJva2Utd2lkdGg9IjEuMyIvPgo8L3N2Zz4=) center/100% 100% no-repeat}
+
+  html.optik :is(.tf-sp,.hero-branchen,.karte,.zelle,.rechner-aus,.k-form,.zahlen>*,.zyklus,.cta,.faq){
+    background:linear-gradient(138deg,#ffffff67,#fffaf533 53%,#fffcf84a);
+    border:1px solid #ffffff85;
+    box-shadow:inset 0 1px 0 #fffd,inset 0 -1px 0 #77492621,0 3px 6px #7548300a,0 17px 34px -15px #70462d45;
+    -webkit-backdrop-filter:blur(16px) saturate(112%); backdrop-filter:blur(16px) saturate(112%)}
+  html.optik :is(.hero-branchen,.tf-sp,.zelle,.karte)::after{content:""; position:absolute; inset:-1px; padding:1.5px;
+    border-radius:inherit; pointer-events:none;
+    background:linear-gradient(135deg,#fff,#fff9 26%,#fff0 55%,#fff 90%);
+    -webkit-mask:linear-gradient(#000 0 0) content-box,linear-gradient(#000 0 0);
+    mask:linear-gradient(#000 0 0) content-box,linear-gradient(#000 0 0);
+    -webkit-mask-composite:xor; mask-composite:exclude; opacity:1}
+  html.optik .tf-sp.tf-sp-mitte{outline:1.5px solid var(--akzent); outline-offset:-2px}
+  html.optik .tf-sp :is(p,li){text-wrap:pretty}
+  html.optik .hero-branchen{position:relative}
+
+  html.optik .formkarte{filter:none; isolation:auto; z-index:0}
+  html.optik .formkarte::before{content:""; position:absolute; inset:13% 1.5% 0; z-index:-2;
+    border-radius:var(--r-karte); pointer-events:none;
+    box-shadow:0 12px 20px -7px #55362340,0 22px 46px -14px #59362529}
+  html.optik .formkarte>.platte{
+    background:radial-gradient(ellipse 66% 55% at var(--licht,24%) 0%,#ffffff72,transparent 90%),linear-gradient(121deg,#fff5,#fff1 53%,#fffcf84a);
+    border-color:#ffffff92;
+    box-shadow:inset 1px 2px 2px #ffffffed,inset -1px -1px 2px #fff9,inset 0 -5px 12px #fff5,0 1px 1px #76533a24,0 8px 14px -7px #6240292b,0 19px 36px -13px #5f42352b;
+    -webkit-backdrop-filter:blur(22px); backdrop-filter:blur(22px)}
+  html.optik .formkarte>.platte:has(svg){box-shadow:none}
+  html.optik :is(.plan .btn,.rund,.medaille,.thema-knopf,.burger){
+    border:1px solid #ffffffc9;
+    background:linear-gradient(142deg,#ffffff94,#ffffff38 53%,#fff6);
+    box-shadow:inset 0 1px 1px #fff,inset 0 -1px 2px #fffa,0 1px 1px #603e2b30,0 5px 10px -3px #71462635}
+  html.optik .plan .btn:hover{background:#fffc}
+  html.optik .linse{position:absolute; inset:0; pointer-events:none; width:100%; height:100%; z-index:1}
+  html.optik .glaslicht{position:absolute; inset:0; border-radius:inherit; pointer-events:none; z-index:2;
+    background:radial-gradient(ellipse 110px 65px at var(--licht,18%) 0%,#ffffffa8,transparent 80%),radial-gradient(ellipse 90px 35px at calc(100% - var(--licht,18%)) 100%,#ffffff73,transparent)}
+}
+@supports not ((backdrop-filter:blur(1px)) or (-webkit-backdrop-filter:blur(1px))){
+  html.optik :is(.tf-sp,.hero-branchen,.karte,.zelle,.rechner-aus,.k-form,.zahlen>*,.zyklus,.cta,.faq,.formkarte>.platte){
+    background:#fffcf4ee}
+}

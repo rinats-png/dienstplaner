@@ -174,10 +174,15 @@
         " V" + R + " C1 " + r + " " + r + " 1 " + R + " 1 Z";
       var id = "rand-" + (istPlan ? "plan" : "antrag");
       platte.style.clipPath = 'path("' + d + '")';
-      platte.innerHTML = '<svg width="' + w + '" height="' + h + '" aria-hidden="true" focusable="false"><defs>' +
+      var altSvg = platte.querySelector(":scope > svg");
+      var neuSvg = document.createRange().createContextualFragment(
+        '<svg width="' + w + '" height="' + h + '" aria-hidden="true" focusable="false"><defs>' +
         '<linearGradient id="' + id + '" x1="0" x2="1" y1="0" y2=".6"><stop class="r1"/><stop offset=".25" class="r2"/>' +
         '<stop offset=".54" class="r3"/><stop offset=".72" class="r2"/><stop offset="1" class="r4"/></linearGradient></defs>' +
-        '<path d="' + d + '" fill="none" stroke="url(#' + id + ')" stroke-width="3"/></svg>';
+        '<path d="' + d + '" fill="none" stroke="url(#' + id + ')" stroke-width="3"/></svg>'
+      ).firstChild;
+      if (altSvg) platte.replaceChild(neuSvg, altSvg);
+      else platte.insertBefore(neuSvg, platte.firstChild);
     });
   }
   formen();

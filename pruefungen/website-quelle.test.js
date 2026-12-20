@@ -73,9 +73,10 @@ function tmp(pre) {
 
 describe("website-quelle: Dateien", () => {
   it("website/ ist da und enthaelt Generator, Schrift, Marke und Pruefsummenliste", () => {
-    /* Seit 2026-12-03 (V4-Tokens Version 2, Designreferenz): Instrument Sans statt Inter. */
+    /* Crystal 1.5 (CR15-A): Geist (OFL 1.1) und alle 5 kanonischen Original-SVGs unter assets/marke/. */
     for (const f of ["build.py", "README.md", "README-QUELLE.md", "DIST-SHA256", "assets/fonts/Geist.woff2",
-      "assets/fonts/Geist-OFL.txt", "assets/marke/centric-bildmarke.svg"]) {
+      "assets/fonts/Geist-OFL.txt", "assets/marke/centric15-logo.svg", "assets/marke/centric15-icon.svg",
+      "assets/marke/centric15-inverse.svg", "assets/marke/amber-inverse.svg", "assets/marke/amber-icon.svg"]) {
       expect(existsSync(join(WEB, f)), f).toBe(true);
     }
   });
@@ -86,12 +87,12 @@ describe("website-quelle: Dateien", () => {
     for (const f of alle) expect(statSync(join(WEB, f)).size, f).toBeLessThan(5 * 1024 * 1024);
   });
 
-  it("DIST-SHA256 ist gueltig: 26 Dateien (Crystal 1.5: Geist statt Instrument Sans, reiner CSS-Verlauf ohne Hintergrundbilder, Beispielseite demo.html), sortiert, LF, keine Pfade nach draussen", () => {
+  it("DIST-SHA256 ist gueltig: 30 Dateien (Crystal 1.5 CR15-A: 5 Marken-SVGs, optik.css, optik.js, Geist, 16 Seiten), sortiert, LF, keine Pfade nach draussen", () => {
     const roh = readFileSync(LISTE, "utf8");
     expect(roh.includes("\r")).toBe(false);
     const m = liste();
     const namen = Object.keys(m);
-    expect(namen.length).toBe(26);
+    expect(namen.length).toBe(30);
     expect(namen).toEqual([...namen].sort((a, b) => (a < b ? -1 : a > b ? 1 : 0)));
     for (const n of namen) expect(n.startsWith("/") || n.includes("..")).toBe(false);
   });
@@ -521,11 +522,18 @@ describe("website-quelle W5: V4-Marke, Tokens und Schrift = Anwendung", () => {
     }
   });
 
-  it("Marke: assets/marke/* byte-gleich zu public/* (C-Bildmarke, Wortmarke hell/dunkel); kein Dreiband-Logo im Generator", () => {
-    for (const f of ["centric-bildmarke.svg", "centric-wortmarke.svg", "centric-wortmarke-hell.svg"]) {
-      expect(sha(join(WEB, "assets", "marke", f)), f).toBe(sha(join(WURZEL, "public", f)));
+  it("Marke: 5 Crystal-1.5-Original-SVGs in website/assets/marke/, keine alten V4-SVGs/#0B7C7C/#10222A (Hinweis: public/ folgt in App-Track CR15-B)", () => {
+    /* Website-only Deploy #20 (Track CR15-A): public/ wird in diesem Worktree bewusst nicht geändert;
+       App-Parität erfolgt im nachgelagerten App-Track CR15-B. Hier prüfen wir die 5 Original-SVGs direkt. */
+    const soll = ["centric15-logo.svg", "centric15-icon.svg", "centric15-inverse.svg", "amber-inverse.svg", "amber-icon.svg"];
+    const ist = readdirSync(join(WEB, "assets", "marke")).filter((f) => f.endsWith(".svg")).sort();
+    expect(ist).toEqual([...soll].sort());
+    for (const f of soll) {
+      const inh = readFileSync(join(WEB, "assets", "marke", f), "utf8");
+      expect(inh, `${f}: keine Alt-Markenfarben`).not.toMatch(/#0B7C7C|#10222A/i);
+      expect(inh, `${f}: SVG-Wurzel`).toContain("<svg ");
     }
-    expect(q()).not.toMatch(/class="logo"|class="lb"|wortmarke-text/);
+    expect(q()).not.toMatch(/centric-(bildmarke|wortmarke)|class="logo"|class="lb"|wortmarke-text/);
   });
 
   /* Crystal 1.5: Geist als einzige Schrift der Website, selbst gehostet, byte-gleich zu src/crystal15/Geist.woff2. */
@@ -559,7 +567,8 @@ describe("website-quelle W5: V4-Marke, Tokens und Schrift = Anwendung", () => {
         expect(knoepfe.filter((t) => /testen/i.test(t)), `${f}: Knopf mit „testen“`).toEqual([]);
         expect(html, `${f}: Hinweis vor der Markteinführung`).toContain("Geplantes Angebot zum Kundenstart:");
         expect(html, `${f}: Erscheinungsbild im Kopf`).toContain('<script src="assets/thema.js"></script>');
-        expect(html, `${f}: Favicon = C-Bildmarke`).toContain('href="assets/marke/centric-bildmarke.svg"');
+        expect(html, `${f}: Favicon hell = centric15-icon`).toContain('href="assets/marke/centric15-icon.svg"');
+        expect(html, `${f}: Favicon dunkel = amber-icon`).toContain('href="assets/marke/amber-icon.svg"');
         expect(html, `${f}: keine Kundenstimmen`).not.toMatch(/<blockquote|class="stimmen"/);
         expect(html, `${f}: keine Halle`).not.toMatch(/halle|three\.min/);
       }
