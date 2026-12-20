@@ -37,6 +37,7 @@ export const NICHT_BOOLESCHE_SCHALTER = Object.freeze({
   CENTRIC_SCHICHTMODELL_WIRKUNG_BETRIEBE: "Liste <raum>/<betrieb>=JJJJ-MM-01, getrennt durch Komma oder Leerraum; leer, unbelegt oder ungültig = kein Betrieb",
   CENTRIC_KALENDER_UMSTELLUNG_BETRIEBE: "Liste <raum>/<betrieb>=JJJJ-MM-TT (frühestens 2027-02-01), getrennt durch Komma oder Leerraum; leer, unbelegt oder ungültig = kein Stichtag",
   CENTRIC_MAILBESTAETIGUNG: "aus | angebot | pflicht (Vorgabe aus)",
+  CENTRIC_PLANER_AUTO_SCHEDULER: "an | aus (Vorgabe an; nur aus schaltet ab)",
   CENTRIC_DATENSCHUTZLAUF: "aus | vorschau | an (Vorgabe vorschau)",
   CENTRIC_PRUEFLINK: "genau ja (sonst aus)",
   CENTRIC_QA_MODUS: "genau 1 (isoliertes QA-Opt-In; Vorgabe aus, niemals in Produktion)",

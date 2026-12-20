@@ -354,9 +354,10 @@ async function apiPruefen(basis, codeMap) {
     const ms = (b.data && b.data.bestand && b.data.bestand.mandanten) || [];
     const ids = ms.map((x) => x.id).sort();
     betreiberSummary = { mandanten: ms.length, ids, rechnungen: ((b.data && b.data.bestand && b.data.bestand.rechnungen) || []).length };
-    if (!b.ok || ms.length !== 2) {
-      befunde.push(`C Testbetreiber sieht ${ms.length} Betriebe, erwartet exakt 2`);
-    } else if (ids.join(",") !== "qa-basis-2026,qa-enterprise-2026") {
+    const erwarteteIds = "qa-industrie-1000,qa-klinik-499,qa-leer-2026,qa-pflege-199,qa-referenz-75,qa-referenz-75-negativ,qa-sicherheit-99";
+    if (!b.ok || ms.length !== 7) {
+      befunde.push(`C Testbetreiber sieht ${ms.length} Betriebe, erwartet exakt 7`);
+    } else if (ids.join(",") !== erwarteteIds) {
       befunde.push(`C Testbetreiber sieht unerwartete Mandanten: ${ids.join(", ")}`);
     }
   }

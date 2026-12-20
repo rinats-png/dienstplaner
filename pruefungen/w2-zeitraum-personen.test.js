@@ -209,7 +209,7 @@ describe("setzeEintritt: Hinweis und Rückfrage bei freigegebenem Monat (W14 L-1
    serverseitig nicht still verlegt (Freigaben verlangten eine Rückfrage), sondern in der Planungsreife als Hinweis genannt. */
 describe("Planungsreife: Eintritt vor der ersten Zugehörigkeit (W14 L-2)", () => {
   const daten = (p) => ({ personen: [p], dienstarten: [{ id: "F", start: "06:00", ende: "14:00", mindest: { mo_do: 1, fr: 1, sa: 1, so: 1 } }],
-    abwesenheiten: [], vorgaben: [], qualifikationen: [] });
+    einstellungen: { ruhezeit: 11, maxFolge: 6, maxNachtFolge: 4 }, abwesenheiten: [], vorgaben: [], qualifikationen: [] });
   const P = (eintritt, ab) => ({ id: "w2-l2", eintritt, wochenstunden: 38.5, qualifikationen: [], zugehoerigkeit: [{ ab, einheitId: "E1" }] });
   const luecke = (r) => r.luecken.find((l) => /erste Zugehörigkeit erst nach dem Eintritt/.test(l.text));
   it("Lücke im Zeitraum: Hinweis mit Behebung, keine Blockade", () => {

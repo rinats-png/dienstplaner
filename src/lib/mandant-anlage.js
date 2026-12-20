@@ -39,7 +39,7 @@ export function leererMandant(name, branche, anschrift, kontakt) {
        nicht auf null, denn null heißt „keine Prüfung", und das merkt
        niemand, bevor es zu spät ist. */
     einstellungen: {
-      wochenstunden: 40, ruhezeit: 11, maxFolge: 6, ausgleichsgrenze: 40,
+      wochenstunden: 40, ruhezeit: 11, maxFolge: 6, maxNachtFolge: 4, ausgleichsgrenze: 40,
       urlaubsanspruch: 30, pausenregel: "gesetzlich",
       planungsvorlauf: 28, aenderungsvorlauf: 4,
       /* Planfreigabe (WP-23): Beschäftigte sehen Entwürfe nicht. */

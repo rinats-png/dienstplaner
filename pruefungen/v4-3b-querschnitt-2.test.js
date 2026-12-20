@@ -80,6 +80,7 @@ import { ohneW196Nachtrag } from "./w196-nachtrag.mjs";
 import { ohneW70Nachtrag } from "./w70-nachtrag.mjs";   // W70: App.jsx Clipboard-Rejection, aria-current, nachtragSenden-Catch (+8 Zeilen)
 import { ohneP2027W1Start } from "./p2027-w1-start-nachtrag.mjs";   // P2027-Phase-3: App.jsx verzögerter Prüfzähler >250 MA (+18 Zeilen)
 import { ohneCrystal15R8R1 } from "./crystal15-r8-r1-nachtrag.mjs";   // Crystal-R8 R1: W12/R2 A11y-/320px-/Formen-Änderungen
+import { ohneP0aReifeNachtrag } from "./p0a-reife-nachtrag.mjs";   // P0-A: Anker + gehZu in App.jsx
 import { ohneW209 } from "./w209-nachtrag.mjs";
 import { ohneW214 } from "./w214-nachtrag.mjs";
 import { ohneAbwesenheitEinteilungen } from "./abwesenheit-einteilungen-nachtrag.mjs";   // App.jsx Rückfrage vor Abwesenheit, +4 Zeilen, Kommentar dort
@@ -314,7 +315,7 @@ function ohneAppPin(datei, text) {
 
 /** Heutiger Quelltext einer Datei mit den alten Werten der Tabelle zurückgesetzt. Stufen aus Teil 1 (schon auf der
  *  Basis a9e524e5) bleiben stehen; gezählt werden nur die ersetzten Stellen. */
-function rueckgerechnet(datei, tabelle = QUERSCHNITT2_ZUORDNUNG, text = ohneCrystalSchale(datei, ohneCrystal15R8R1(datei, lies(datei)))) {
+function rueckgerechnet(datei, tabelle = QUERSCHNITT2_ZUORDNUNG, text = ohneCrystalSchale(datei, ohneP0aReifeNachtrag(datei, ohneCrystal15R8R1(datei, lies(datei))))) {
   text = ohneW42SheetA11y(datei, text);
   text = ohneTextabstand1213(datei, ohneLuecken1212(datei, ohneMeldung1213(datei, ohneKleinkram1213(datei, ohneTelefon1213(datei, ohneStempelhinweis(datei, ohneMeldungen1213(datei, ohneRueckmeldungen(datei, ohneIstZeiten1214(datei, ohneUngeprueftKennzeichnung(datei, text))))))))));
   const stellen = tabelle[datei] || [];
@@ -370,7 +371,7 @@ describe("V4-3b Querschnitt Teil 2: Messung", () => {
        123 → 127 (von 159). Seit Schnitt 14 (Selbsttest) trägt v4-3b-selbsttest.test.js die Gesamtsummen (18/13/146/128/159);
        hier bleibt der Anteil der Zeile Querschnitt/Bausteine: Form erreicht und Nenner wie nach Teil 2. */
     const z = zusammenfassung(inv).ohneV4;
-    expect([z.formErreicht, z.sichtbar]).toEqual([176, 189]); /* W62-W65 Sammelintegration (19.12.2026): +betreiberrabatte.jsx, +betreibergrosskunden.jsx, +einrichtungszugriff.jsx (+3/+3; vorher 173, 186). */
+    expect([z.formErreicht, z.sichtbar]).toEqual([181, 194]); /* PR #756 (20.12.2026): +5 src/ansichten/automatisierung/*.jsx (0 Form-/Farbliterale, V4-Overlay über CrystalKarte, zugeordnet lage/einstellung/standort/plan; vorher 176, 189). */ /* W62-W65 Sammelintegration (19.12.2026): +betreiberrabatte.jsx, +betreibergrosskunden.jsx, +einrichtungszugriff.jsx (+3/+3; vorher 173, 186). */
   }, 60000);
 
   it("feste Tabelle: jede Stelle trägt genau die Stufe der Zuordnungsregel; 15 Stellen", async () => {

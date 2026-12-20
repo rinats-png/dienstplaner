@@ -54,7 +54,7 @@ Import-Testdaten (`werkzeug/qa-abnahme/testdaten/` / `CENTRIC-QA-TESTDATEN-2026-
 | Docker-Image & Laufzeit | Identisches Release-Image per `sha256`-Digest, `NODE_ENV=production`, `read_only: true`, `cap_drop: ALL`, `no-new-privileges`, `user: 1000:1000` | Eigenes Compose-Projekt `centric-qa`, eigenes Netz `172.31.0.0/24`, eigenes Datenverzeichnis `/opt/apps/centric-qa/data`, Ressourcenlimit `1g / 1.5 CPU` |
 | Geheimnisse & Pfeffer | Kein Code-Bypass, HMAC-SHA256-Hashing aktiv | Eigener synthetischer QA-`CENTRIC_PFEFFER` & QA-`CENTRIC_ADMIN` (nie Produktionswerte) |
 | Externe Kanäle | Keine Produktivkonten | Isolierter Testausgang: `CENTRIC_QA_MODUS=1`, `SMTP_HOST`, `VAPID_*`, `STRIPE_*` leer, `CENTRIC_TESTRAUM_MAIL=nein` (ohne `CENTRIC_QA_MODUS=1` liefern alle `/api/qa/testausgang`-Endpunkte 404) |
-| Preisversion | `server/lib/preise.mjs` unverändert (`AKTUELLE_PREISVERSION=2026-12-11`) | `seed-qa.mjs` setzt auf beiden synthetischen QA-Mandanten opt-in `preisversion: "2026-12-19"` (`79 €` / `379 €`, 100/500 MA-Grenzen) |
+| Preisversion | `server/lib/preise.mjs` (`AKTUELLE_PREISVERSION=2026-12-19`) | `seed-qa.mjs` setzt auf allen 7 synthetischen QA-Mandanten `preisversion: "2026-12-19"` (`79 €` / `199 €` / `379 €`, 100/200/500 MA-Grenzen) |
 | Import-Schalter | Standardmäßig aus, nur per Betreiber-Env | `CENTRIC_IMPORT_AKTIV=true` und `CENTRIC_IMPORT_PLANMUSTER=true` für Abnahmetests |
 | 2FA (TOTP) | Pflicht in `NODE_ENV=production` unverändert | Einrichtung im Vorbereitungsfenster `06:00–06:45 CET`, keinerlei Abschaltung im Code |
 | Demo / Selbststart | AUS (wie Produktion) | AUS (synthetischer Bestand kommt deterministisch aus `seed-qa.mjs`) |

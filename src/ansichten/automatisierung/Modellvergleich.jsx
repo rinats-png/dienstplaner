@@ -8,6 +8,7 @@ import { Btn, Pill } from "../../ui/bausteine.jsx";
 import { n2 } from "../../lib/format.js";
 import { heute as heuteTag } from "../../lib/datum.js";
 import { darf } from "../../lib/berechtigung.js";
+import { sitzungsKopf, zugangsdaten } from "../../speicher.js";
 import "../../crystal15/automatisierung-ui.css";
 
 function naechsterTagIso(iso) {
@@ -56,7 +57,7 @@ export function modellAusServerEintrag(k, m) {
       || stress.find((x) => x && Math.abs(Number(x.anteil) - anteil) < 0.001)
       || null;
     if (!eintrag || bes.status !== "gemessen") return { pct, ton: "neutral", label: "offen" };
-    if (eintrag.haltbar === true) return { pct, ton: "ok", label: "✓ stabil" };
+    if (eintrag.haltbar === true) return { pct, ton: "ok", label: "● stabil" };
     if (Number(eintrag.leereSchichten) > 0) return { pct, ton: "danger", label: "▲ Lücke" };
     return { pct, ton: "warn", label: "◆ eng" };
   });
@@ -86,7 +87,23 @@ export function modellAusServerEintrag(k, m) {
 
 export function Modellvergleich({ sitz, initialRangfolge = null }) {
   const m = sitz && sitz.mandant;
-  const editierbar = darf(sitz, "pattern.edit") || darf(sitz, "org.edit");
+  const mId = m && m.id;
+  const z = zugangsdaten();
+  const istDemo = !!(sitz && sitz.demo === true) || !!(z && z.demo === true);
+  const istSicherung = !!(sitz && sitz.nurSicherung === true) || !!(z && z.nurSicherung === true);
+  const istSonder = !!(sitz && (sitz.intelligence === true || sitz.platzhalter === true))
+    || !!(z && (z.intelligence === true || z.platzhalter === true));
+  const serverRolle = (sitz && sitz.zugangRolle) || (z && z.rolle)
+    || (sitz && sitz.rolle === "betreiber" ? "betreiber" : null)
+    || (sitz && sitz.person && sitz.person.rolle) || null;
+  /* Exakter Abgleich mit server/funktionen/dienstmodell.mjs (VERGLEICH_ROLLEN / UEBERNAHME_ROLLEN / wirksameRolle). */
+  const personenRolle = sitz && sitz.person && sitz.person.rolle ? sitz.person.rolle : null;
+  const darfVergleichen = !!(sitz && !istDemo && !istSicherung && !istSonder
+    && ["leitung", "planer", "kunde", "betreiber"].includes(serverRolle)
+    && (serverRolle === "betreiber" || !personenRolle || ["leitung", "planer"].includes(personenRolle)));
+  const editierbar = !!(sitz && !istDemo && !istSicherung && !istSonder
+    && ["leitung", "kunde", "betreiber"].includes(serverRolle)
+    && (darf(sitz, "pattern.edit") || darf(sitz, "org.edit")));
   const [vorschauId, setVorschauId] = useState(null);
   const [serverVorschau, setServerVorschau] = useState(null);
   const [checklisteOk, setChecklisteOk] = useState(false);
@@ -97,13 +114,13 @@ export function Modellvergleich({ sitz, initialRangfolge = null }) {
 
   useEffect(() => {
     if (Array.isArray(initialRangfolge)) return;
-    if (!m || !m.id || typeof fetch !== "function") return;
+    if (!mId || !darfVergleichen || typeof fetch !== "function") return;
     let aktiv = true;
     fetch("/api/dienstmodell/vergleichen", {
       method: "POST",
       credentials: "same-origin",
-      headers: { "content-type": "application/json" },
-      body: JSON.stringify({ mandantId: m.id }),
+      headers: sitzungsKopf(),
+      body: JSON.stringify({ mandantId: mId }),
     })
       .then((r) => (r.ok ? r.json() : null))
       .then((d) => {
@@ -119,7 +136,7 @@ export function Modellvergleich({ sitz, initialRangfolge = null }) {
         if (aktiv) setLadeFehler("Serververgleich derzeit nicht erreichbar — keine Schätzwerte angezeigt.");
       });
     return () => { aktiv = false; };
-  }, [m, initialRangfolge]);
+  }, [mId, darfVergleichen, initialRangfolge]);
 
   const modelle = useMemo(() => {
     if (!m || !Array.isArray(serverRangfolge)) return [];
@@ -139,7 +156,7 @@ export function Modellvergleich({ sitz, initialRangfolge = null }) {
       const r = await fetch("/api/dienstmodell/uebernehmen-vorschau", {
         method: "POST",
         credentials: "same-origin",
-        headers: { "content-type": "application/json" },
+        headers: sitzungsKopf(),
         body: JSON.stringify({ mandantId: m.id, modellId: id, abDatum }),
       });
       const d = await r.json().catch(() => ({}));
@@ -164,7 +181,7 @@ export function Modellvergleich({ sitz, initialRangfolge = null }) {
       const r = await fetch("/api/dienstmodell/uebernehmen", {
         method: "POST",
         credentials: "same-origin",
-        headers: { "content-type": "application/json" },
+        headers: sitzungsKopf(),
         body: JSON.stringify({
           mandantId: m.id,
           modellId: gewaehlt.id,
@@ -193,7 +210,9 @@ export function Modellvergleich({ sitz, initialRangfolge = null }) {
 
       {!Array.isArray(serverRangfolge) && (
         <p className="p0-hinweis" role="status">
-          {ladeFehler || "Modellvergleich wird über den Server berechnet …"}
+          {!darfVergleichen
+            ? "Der serverseitige Modellvergleich ist nur für Leitung, Planung und Betreiber außerhalb des Demo-Modus verfügbar."
+            : (ladeFehler || "Modellvergleich wird über den Server berechnet …")}
         </p>
       )}
 
@@ -206,7 +225,7 @@ export function Modellvergleich({ sitz, initialRangfolge = null }) {
                 <p className="p0-unter">{item.erklaerung}</p>
               </div>
               <Pill tone={item.status === "empfohlen" ? "ok" : item.status === "nicht_ohne_ausnahme_zulaessig" ? "danger" : "warn"} size="sm">
-                <span aria-hidden="true">{item.status === "empfohlen" ? "✓ " : item.status === "nicht_ohne_ausnahme_zulaessig" ? "▲ " : "◆ "}</span>
+                <span aria-hidden="true">{item.status === "empfohlen" ? "● " : item.status === "nicht_ohne_ausnahme_zulaessig" ? "▲ " : "◆ "}</span>
                 {item.gesamtScore !== null ? `${item.gesamtScore} Pkt.` : item.statusLabel}
               </Pill>
             </div>

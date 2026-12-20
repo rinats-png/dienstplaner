@@ -4,13 +4,14 @@ import { useEffect, useMemo, useState } from "react";
 import { CrystalKarte, CrystalHinweisKompakt } from "../../crystal15/CrystalFormen.jsx";
 import { Btn, Pill } from "../../ui/bausteine.jsx";
 import { darf } from "../../lib/berechtigung.js";
+import { sitzungsKopf, zugangsdaten } from "../../speicher.js";
 import { heute as heuteTag } from "../../lib/datum.js";
 import { reifeFuerMonat } from "../planungsreife.jsx";
 import { reifePunkteFuerAnzeige, reifeUrteilMitKonfig, sprungAusfuehren } from "../../lib/planungsreife-konfig.js";
 import "../../crystal15/automatisierung-ui.css";
 
 const TONE = {
-  bereit: { tone: "ok", zeichen: "✓", text: "Planungsbereit" },
+  bereit: { tone: "ok", zeichen: "●", text: "Planungsbereit" },
   bereit_mit_hinweisen: { tone: "warn", zeichen: "◆", text: "Bereit mit Hinweisen" },
   nicht_bereit: { tone: "danger", zeichen: "▲", text: "Noch nicht bereit" },
 };
@@ -32,27 +33,38 @@ function modusText(modus) {
 
 export function PlanungsreifeKarte({ sitz, ym, gehZu, nurBeiLuecken = false }) {
   const m = sitz && sitz.mandant;
+  const mId = m && m.id;
+  const z = zugangsdaten();
+  const istDemo = !!(sitz && sitz.demo === true) || !!(z && z.demo === true);
+  const istSicherung = !!(sitz && sitz.nurSicherung === true) || !!(z && z.nurSicherung === true);
+  const serverRolle = (sitz && sitz.zugangRolle) || (z && z.rolle)
+    || (sitz && sitz.rolle === "betreiber" ? "betreiber" : null)
+    || (sitz && sitz.person && sitz.person.rolle) || null;
   const darfSehen = darf(sitz, "plan.view.unit") || darf(sitz, "org.edit");
+  /* Exakter Abgleich mit server/lib/planer-aktion.mjs (planerAktionErlaubt):
+     nur leitung/planer mit plan.edit.all, nie demo oder Sicherungsschlüssel. */
+  const darfAutoStatus = !!(sitz && !istDemo && !istSicherung
+    && ["leitung", "planer"].includes(serverRolle) && darf(sitz, "plan.edit.all"));
   const monat = ym || heuteTag().slice(0, 7);
   const [autoStatus, setAutoStatus] = useState(null);
   const [autoMeldung, setAutoMeldung] = useState("");
 
   useEffect(() => {
-    if (!m || !darfSehen || typeof fetch !== "function") return;
+    if (!mId || !darfAutoStatus || typeof fetch !== "function") return;
     let aktiv = true;
-    fetch(`/api/planer-auto-status?ym=${encodeURIComponent(monat)}`, { method: "GET", credentials: "same-origin" })
+    fetch(`/api/planer-auto-status?ym=${encodeURIComponent(monat)}`, { method: "GET", credentials: "same-origin", headers: sitzungsKopf() })
       .then((r) => (r.ok ? r.json() : null))
       .then((d) => { if (aktiv && d && d.ok === true) setAutoStatus(d); })
       .catch(() => {});
     return () => { aktiv = false; };
-  }, [m, monat, darfSehen]);
+  }, [mId, monat, darfAutoStatus]);
 
   const ausloesen = async () => {
     try {
       const r = await fetch("/api/planer-auto-ausloesen", {
         method: "POST",
         credentials: "same-origin",
-        headers: { "content-type": "application/json" },
+        headers: sitzungsKopf(),
         body: JSON.stringify({ ym: monat }),
       });
       const d = await r.json().catch(() => ({}));
@@ -150,7 +162,7 @@ export function PlanungsreifeKarte({ sitz, ym, gehZu, nurBeiLuecken = false }) {
           Neue Vorschläge entstehen als unveröffentlichter Entwurf — für Beschäftigte unsichtbar bis zur Freigabe.
         </CrystalHinweisKompakt>
       )}
-      {modus === "automatisch" && urteil !== "nicht_bereit" && darf(sitz, "plan.edit.unit") && (
+      {modus === "automatisch" && urteil !== "nicht_bereit" && darfAutoStatus && (
         <div className="p0-aktionen">
           <Btn size="sm" kind="quiet" onClick={ausloesen}>Auto-Entwurf anstoßen</Btn>
         </div>

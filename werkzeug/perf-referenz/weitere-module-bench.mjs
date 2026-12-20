@@ -393,9 +393,9 @@ export function baueRotationBestand(anzahlMA, anzahlTage = 31) {
 export function bauePruefenBestand(anzahlMA, anzahlTage = 31) {
   const rand = prng(20261279 + anzahlMA * 23 + anzahlTage);
   const dienstarten = [
-    { id: "F", kurz: "F", name: "Frühdienst", start: "06:00", ende: "14:30", pause: 30, soll: Math.max(1, Math.floor(anzahlMA * 0.25)), mindestQual: { "q-fk": Math.max(1, Math.floor(anzahlMA * 0.08)) }, fachkraftQuote: 50 },
-    { id: "S", kurz: "S", name: "Spätdienst", start: "14:00", ende: "22:30", pause: 30, soll: Math.max(1, Math.floor(anzahlMA * 0.22)), mindestQual: { "q-fk": Math.max(1, Math.floor(anzahlMA * 0.06)) }, fachkraftQuote: 50 },
-    { id: "N", kurz: "N", name: "Nachtdienst", start: "22:00", ende: "06:30", pause: 30, soll: Math.max(1, Math.floor(anzahlMA * 0.12)), mindestQual: { "q-fk": Math.max(1, Math.floor(anzahlMA * 0.04)) }, fachkraftQuote: 50 },
+    { id: "F", kurz: "F", name: "Frühdienst", start: "06:00", ende: "14:30", pause: 30, soll: Math.max(1, Math.floor(anzahlMA * 0.25)), mindestQual: { "q-fk": Math.max(1, Math.floor(anzahlMA * 0.08)) }, fachkraftQuote: 0.5 },
+    { id: "S", kurz: "S", name: "Spätdienst", start: "14:00", ende: "22:30", pause: 30, soll: Math.max(1, Math.floor(anzahlMA * 0.22)), mindestQual: { "q-fk": Math.max(1, Math.floor(anzahlMA * 0.06)) }, fachkraftQuote: 0.5 },
+    { id: "N", kurz: "N", name: "Nachtdienst", start: "22:00", ende: "06:30", pause: 30, soll: Math.max(1, Math.floor(anzahlMA * 0.12)), mindestQual: { "q-fk": Math.max(1, Math.floor(anzahlMA * 0.04)) }, fachkraftQuote: 0.5 },
   ];
   const qualifikationen = [
     { id: "q-fk", name: "Fachkraft", fachkraft: true, nachweisPflicht: true },

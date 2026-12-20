@@ -249,6 +249,7 @@ describe("Auflage 1 (PR #130): Eintritt null ergibt keine rückwirkende Beschäf
       personen: [person("p1", "2024-01-01"), person("p2", "2024-01-01"), person("p3", null)],
       qualifikationen: [], abwesenheiten: [], freigaben: {}, vorgaben: [],
       dienstarten: [{ id: "F", start: "06:00", ende: "14:00", mindest: { mo_do: 1, fr: 1, sa: 1, so: 1 }, mindestQual: {} }],
+      einstellungen: { ruhezeit: 11, maxFolge: 6, maxNachtFolge: 4 },
     };
     const e = planungsreife(daten, { von: "2026-12-01", bis: "2026-12-31", heute: "2026-11-09" });
     expect(e.bereit).toBe(true);
