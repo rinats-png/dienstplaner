@@ -33,6 +33,7 @@ import { kontrastVon } from "../src/gestalt/lesbar.js";
 import { v4AlsAltePalette, V4_UEBERLAGERUNG, V4_SCHATTEN } from "../src/v4/tokens.js";
 import { regelStufe, stufenIn, ladeBasisFixture, abgleichMitFixture, gitGegenprobe, sha256 } from "./v4-radiusstufen.mjs";
 import { ohneZugangstoer } from "./zugangstoer-nachtrag.mjs";
+import { ohneS2423A11y } from "./s24-23-a11y-nachtrag.mjs";
 import { ohneLuecken1212 } from "./luecken-1212-nachtrag.mjs";   // 12.12.: kleine Lücken aus den Browserdurchgängen, Kommentar dort
 import { ohneKleinkram1213 } from "./kleinkram-1213-nachtrag.mjs";   // 13.12.: kleine Befunde, Kommentar dort
 import { ohneAnmeldefokus1218 } from "./anmeldefokus-1218-nachtrag.mjs";   // 18.12.: Fokus nach abgewiesener Anmeldung, Kommentar dort
@@ -389,7 +390,7 @@ const RE_STUFE = /borderTopRightRadius: "var\(--v4-r-([a-z]+)\)", borderBottomRi
 function rueckgerechnet(datei, tabelle = EINSTIEG_ZUORDNUNG, farben = FARB_ZUORDNUNG) {
   const stellen = tabelle[datei] || [];
   let i = 0;
-  let text = ohneSchriftNachtrag(ohneImeNachtrag(datei, ohneAnwNachtrag(datei, ohneC3Landmarke(datei, ohneBlaetterbar(datei, ohneZugangstoer(datei, ohneLuecken1212(datei, ohneKleinkram1213(datei, ohneDemoHinweis1213(datei, ohneAnmeldefokus1218(datei, ohneW4bUxTeilweg(datei, ohneW7bVerlustweg(datei, ohneW12cRechtStart(datei, ohneW29MainZ5(datei, ohneCrystalSchale(datei, ohneW70Nachtrag(datei, ohneP2027W1Start(datei, ohneW73Nachtrag(datei, lies(datei))))))))))))))))))).replace(RE_STUFE, (m, oben, unten, inhalt) => {
+  let text = ohneSchriftNachtrag(ohneImeNachtrag(datei, ohneAnwNachtrag(datei, ohneC3Landmarke(datei, ohneBlaetterbar(datei, ohneZugangstoer(datei, ohneLuecken1212(datei, ohneKleinkram1213(datei, ohneDemoHinweis1213(datei, ohneAnmeldefokus1218(datei, ohneW4bUxTeilweg(datei, ohneW7bVerlustweg(datei, ohneW12cRechtStart(datei, ohneW29MainZ5(datei, ohneCrystalSchale(datei, ohneW70Nachtrag(datei, ohneP2027W1Start(datei, ohneW73Nachtrag(datei, ohneS2423A11y(datei, lies(datei)))))))))))))))))))).replace(RE_STUFE, (m, oben, unten, inhalt) => {
     if (oben) {
       const a = stellen[i++], b = stellen[i++];
       return a && b && a.stufe === oben && b.stufe === unten ? `borderRadius: "0 ${a.alt}px ${b.alt}px 0"` : m;
