@@ -66,7 +66,7 @@ import { demoAn, teilwegAn, teilputInkrementellAn, abschlussSegmentweiseAn, absc
   lohnartenEditorAn, lohnSchalterFuer, mehrarbeitWahlAn, zuschlagsbasisAn, klaerungAn,
   zweiteFreigabeAn, zweiteFreigabeFuer, stornoFuer, folgemonateFuer, lohnStichtagRoh, ausnahmeGesetzlichAn, lohnfreigabePersonAn,
   modulBerichtigungAn, tarifwechselAn, loeschwegKontrolliertAn, planNachtragAn, klaerungsfristAn, brGeltungServerAn, brZustaendigkeitVorbereitungAn, regelregisterSchreibenAn, klaerungsberichtAn, vertragsdatenAn, zeitmodellZwei, zeitPlausibilitaetAn, einsatzAuswertungAn, vorgabenProbelaufAn, leitstandHinweiseAn, altplanVorschauAn, importAn, planmusterAn } from "../lib/schalter.mjs";
-import { antragPruefen, auswirkungsvorschau, aenderungAnwenden, registerAnsicht, registerAnkerLesen, KARENZ_TAGE, LOESCHWIRKUNG_FREIGEGEBEN } from "../lib/regelregister.mjs";
+import { antragPruefen, auswirkungsvorschau, aenderungAnwenden, registerAnsicht, KARENZ_TAGE, LOESCHWIRKUNG_FREIGEGEBEN } from "../lib/regelregister.mjs";
 import { registerLesen, registerSchreiben } from "../lib/regelregister-ablage.mjs";
 import { vertragAnlegen, statusWechseln, folge as vertragFolge } from "../lib/vertragsstatus.mjs";
 import { vertragSchluessel, vertragLesen, vertragSchreiben, vertraegeAuflisten } from "../lib/vertragsstatus-ablage.mjs";
@@ -5727,11 +5727,10 @@ async function behandeln(req, context, ctx) {
       const bR = await bremse(pfad === "regelregister" ? "bestandlesen" : "schreiben", kR);
       if (!bR.frei) return zuVielAntwort(bR.wartet);
       const heuteR = heuteBerlin();
-      const registerAnkerOpt = async () => {
-        try { return (await registerAnkerLesen()) ? { mitAnker: true } : {}; }
-        catch { return { mitAnker: true }; }
-      };
-      const ankerOptR = await registerAnkerOpt();
+      /* FB4-04: Bei gesetztem CENTRIC_ZUSTAND immer mit externem Hash-Anker lesen und schreiben (ohne CENTRIC_ZUSTAND
+         bleibt registerAnkerPfad null und damit rückwärtskompatibel). Erstschreibungen legen den Anker sofort an; ein
+         gelöschter Anker bei nicht-leerem Register führt fail-closed zu 503. */
+      const ankerOptR = { mitAnker: true };
       const registerR = await registerLesen(store, ankerOptR);
       if (!registerR.ok) {
         await protokoll("schreiben", kR, "fehler", `Regelregister: nicht lesbar oder beschädigt (${registerR.grund})`, wer);
@@ -5780,8 +5779,7 @@ async function behandeln(req, context, ctx) {
         return antwort({ fehler: "Die Auswirkungen haben sich seit der Vorschau geändert. Bitte neu ansehen.", code: "VORSCHAU_ABWEICHEND" }, 409);
       }
       return await unterRaumsperre("betreiber:regelregister", async () => {
-        const ankerOptSchreibR = await registerAnkerOpt();
-        const nochR = await registerLesen(store, ankerOptSchreibR);
+        const nochR = await registerLesen(store, ankerOptR);
         if (!nochR.ok) return antwort({ fehler: "Das Regelregister ist nicht unversehrt. Nichts geändert.", code: "REGISTER_UNGUELTIG" }, 503);
         const ergR = aenderungAnwenden(nochR.register, pruefR.antrag, vorschauR,
           { regeln: LOESCHREGELN, heute: heuteR, durch: `betreiber-${betreiberZweifaktorId(String(s0.konto || "")).slice(0, 12)}` });
@@ -5789,7 +5787,7 @@ async function behandeln(req, context, ctx) {
           await protokoll("schreiben", kR, "abgewiesen", `Regelregister aendern: ${ergR.code}`, wer);
           return antwort({ fehler: ergR.grund, code: ergR.code }, ergR.status);
         }
-        try { await registerSchreiben(store, ergR.register, ankerOptSchreibR); } catch {
+        try { await registerSchreiben(store, ergR.register, ankerOptR); } catch {
           await protokoll("schreiben", kR, "fehler", "Regelregister aendern: nicht schreibbar", wer);
           return antwort({ fehler: "Das Register ließ sich nicht schreiben. Nichts geändert." }, 503);
         }

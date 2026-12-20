@@ -8,10 +8,11 @@
       alt.pause / planDa2.pause überschreiben; explizite 0 bleibt 0.
    3. pauseZuLang: zweiter Abschnitt komplett nach Mitternacht einer
       Zeitumstellungsnacht rechnet bruttoAm auf dem Folgetag statt auf datum.
-   4. Optionaler externer Regelregister-Anker in /api/regelregister:
-      ohne Ankerdatei 100 % abwärtskompatibel (keine Ankerdatei erzeugt);
-      mit initialisierter Ankerdatei strikt fail-closed (Rücksprung, fehlendes
-      Register, korrupter Anker, Hash-Abweichung -> 503) und monoton fortschreibend.
+   4. Externer Regelregister-Anker in /api/regelregister (inkl. FB4-04):
+      ohne CENTRIC_ZUSTAND abwärtskompatibel (keine Ankerdatei erzeugt);
+      mit CENTRIC_ZUSTAND legt schon die Erstschreibung den externen Anker an
+      und prüft danach strikt fail-closed (Rücksprung, fehlendes Register,
+      gelöschter/korrupter Anker, Hash-Abweichung -> 503) und monoton fortschreibend.
    ========================================================================== */
 // zeit-ok: Uhr fest (fake timers, nur Date) bzw. Stichtage fest übergeben.
 import { describe, it, expect, beforeAll, afterAll, afterEach, vi } from "vitest";
@@ -275,18 +276,71 @@ describe("W29 Nr. 4: optionaler externer Regelregister-Anker in /api/regelregist
     expect(RR.REGELREGISTER_WIRKSAM).toBe(false);
   });
 
-  it("ohne initialisierte Ankerdatei: abwärtskompatibel, schreibt keine Ankerdatei", async () => {
+  it("FB4-04: ohne CENTRIC_ZUSTAND abwärtskompatibel; keine Ankerdatei erzeugt", async () => {
+    const { registerLesen, registerSchreiben } = await import("../server/lib/regelregister-ablage.mjs");
+    const mem = new Map();
+    const memStore = {
+      async get(k) { return mem.has(k) ? structuredClone(mem.get(k)) : null; },
+      async setJSON(k, v) { mem.set(k, structuredClone(v)); },
+      async delete(k) { mem.delete(k); },
+    };
+    const antrag = RR.antragPruefen(ANTRAG1, { register: RR.registerLeer(), regeln: L.LOESCHREGELN, heute: "2026-12-06" }).antrag;
+    const vorschau = RR.auswirkungsvorschau([], antrag, { regeln: L.LOESCHREGELN, heute: "2026-12-06" });
+    const reg = RR.aenderungAnwenden(RR.registerLeer(), antrag, vorschau, { regeln: L.LOESCHREGELN, heute: "2026-12-06", durch: "betreiber-ab12" }).register;
+    delete process.env.CENTRIC_ZUSTAND;
+    try {
+      expect(await RR.registerAnkerPfad()).toBeNull();
+      await registerSchreiben(memStore, reg, { mitAnker: true });
+      const gelesen = await registerLesen(memStore, { mitAnker: true });
+      expect(gelesen).toMatchObject({ ok: true, leer: false, verankert: false });
+      expect(await readdir(zustand)).not.toContain(RR.REGISTER_ANKER_DATEI);
+    } finally {
+      process.env.CENTRIC_ZUSTAND = zustand;
+    }
+  });
+
+  it("FB4-04: Erstschreibung mit CENTRIC_ZUSTAND legt regelregister-anker.json sofort an; gelöschter Anker/Rollback/Manipulation -> 503", async () => {
     process.env.CENTRIC_REGELREGISTER_SCHREIBEN = "true";
     zeitAuf(HEUTE_REG);
-    await raumMitUebergaben("w29-rr-ohne");
-    const { t, code } = await betreiber("w29-rr-ohne");
+    await raumMitUebergaben("w29-rr-erstanker");
+    const { t, code } = await betreiber("w29-rr-erstanker");
 
-    expect((await anfrage("/api/regelregister", { methode: "GET", token: t })).status).toBe(200);
-    const v = await anfrage("/api/regelregister-aendern", { token: t, rumpf: { aktion: "vorschau", antrag: ANTRAG1, zweifaktor: code() } });
-    expect(v.status, v.roh).toBe(200);
-    const ae = await anfrage("/api/regelregister-aendern", { token: t, rumpf: { aktion: "aendern", antrag: ANTRAG1, vorschauHash: v.vorschau.hash, zweifaktor: code() } });
-    expect(ae.status, ae.roh).toBe(200);
+    // Vor der Erstschreibung: weder Register noch Anker vorhanden -> GET 200 (leeres Register)
     expect(await readdir(zustand)).not.toContain(RR.REGISTER_ANKER_DATEI);
+    expect((await anfrage("/api/regelregister", { methode: "GET", token: t })).status).toBe(200);
+
+    // Erstschreibung über API legt den externen Hash-Anker sofort an (anzahl: 1)
+    const v1 = await anfrage("/api/regelregister-aendern", { token: t, rumpf: { aktion: "vorschau", antrag: ANTRAG1, zweifaktor: code() } });
+    expect(v1.status, v1.roh).toBe(200);
+    const ae1 = await anfrage("/api/regelregister-aendern", { token: t, rumpf: { aktion: "aendern", antrag: ANTRAG1, vorschauHash: v1.vorschau.hash, zweifaktor: code() } });
+    expect(ae1.status, ae1.roh).toBe(200);
+    expect(await readdir(zustand)).toContain(RR.REGISTER_ANKER_DATEI);
+    const reg1 = await laden().get("regelregister:stand", { type: "json" });
+    const anker1 = await RR.registerAnkerLesen({ zustandVerz: zustand, pfeffer: PFEFFER });
+    expect(anker1.anzahl).toBe(1);
+    expect(anker1.kopfHash).toBe(reg1.historie[0].hash);
+
+    // Zweite Fassung schreibt denselben Anker monoton auf anzahl: 2 fort
+    const v2 = await anfrage("/api/regelregister-aendern", { token: t, rumpf: { aktion: "vorschau", antrag: ANTRAG2, zweifaktor: code() } });
+    expect(v2.status, v2.roh).toBe(200);
+    const ae2 = await anfrage("/api/regelregister-aendern", { token: t, rumpf: { aktion: "aendern", antrag: ANTRAG2, vorschauHash: v2.vorschau.hash, zweifaktor: code() } });
+    expect(ae2.status, ae2.roh).toBe(200);
+    const anker2 = await RR.registerAnkerLesen({ zustandVerz: zustand, pfeffer: PFEFFER });
+    expect(anker2.anzahl).toBe(2);
+    expect(anker2.id).toBe(anker1.id);
+
+    // Rollback auf reg1 -> 503 fail-closed
+    await laden().setJSON("regelregister:stand", reg1);
+    const rb = await anfrage("/api/regelregister", { methode: "GET", token: t });
+    expect(rb.status).toBe(503);
+    expect(rb.code).toBe("REGISTER_UNGUELTIG");
+
+    // Gelöschte Ankerdatei bei vorhandenem, nicht-leerem Register -> 503 fail-closed
+    await rm(path.join(zustand, RR.REGISTER_ANKER_DATEI), { force: true });
+    const ohneAnker = await anfrage("/api/regelregister", { methode: "GET", token: t });
+    expect(ohneAnker.status).toBe(503);
+    expect(ohneAnker.code).toBe("REGISTER_UNGUELTIG");
+    expect((await anfrage("/api/regelregister-aendern", { token: t, rumpf: { aktion: "vorschau", antrag: ANTRAG2, zweifaktor: code() } })).status).toBe(503);
   });
 
   it("mit initialisierter Ankerdatei: schreibt Anker monoton fort und weist Rücksprung/Löschung/Manipulation fail-closed mit 503 ab", async () => {
@@ -295,7 +349,7 @@ describe("W29 Nr. 4: optionaler externer Regelregister-Anker in /api/regelregist
     await raumMitUebergaben("w29-rr-anker");
     const { t, code } = await betreiber("w29-rr-anker");
 
-    // Fassung 1 über API anlegen (noch ohne Ankerdatei)
+    // Fassung 1 über API anlegen (FB4-04: legt Ankerdatei bereits an)
     const v1 = await anfrage("/api/regelregister-aendern", { token: t, rumpf: { aktion: "vorschau", antrag: ANTRAG1, zweifaktor: code() } });
     expect(v1.status, v1.roh).toBe(200);
     expect((await anfrage("/api/regelregister-aendern", { token: t, rumpf: { aktion: "aendern", antrag: ANTRAG1, vorschauHash: v1.vorschau.hash, zweifaktor: code() } })).status).toBe(200);

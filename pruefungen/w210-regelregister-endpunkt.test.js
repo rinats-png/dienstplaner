@@ -51,7 +51,12 @@ afterAll(async () => {
   if (wurzel) await rm(wurzel, { recursive: true, force: true });
   if (zustand) await rm(zustand, { recursive: true, force: true });
 });
-afterEach(async () => { delete process.env.CENTRIC_REGELREGISTER_SCHREIBEN; vi.setSystemTime(new Date(JETZT)); await laden().delete("regelregister:stand"); });
+afterEach(async () => {
+  delete process.env.CENTRIC_REGELREGISTER_SCHREIBEN;
+  vi.setSystemTime(new Date(JETZT));
+  await laden().delete("regelregister:stand");
+  await rm(path.join(zustand, RR.REGISTER_ANKER_DATEI), { force: true });
+});
 void protokollGelesen;
 
 let nr = 0;

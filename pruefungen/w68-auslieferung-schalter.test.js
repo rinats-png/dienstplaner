@@ -48,6 +48,15 @@ describe("W68 Schalter der Auslieferung", () => {
     expect(fehlend).toEqual([]);
   });
 
+  it("FB1-03: AUSFALLKETTE_AN (schalter-aus, Default false) und AUSFALLKETTE_TAKT_MS (konfiguration) sind klassifiziert", async () => {
+    expect(REGISTER.AUSFALLKETTE_AN?.klasse).toBe("schalter-aus");
+    expect(REGISTER.AUSFALLKETTE_TAKT_MS?.klasse).toBe("konfiguration");
+    expect(REGISTER.AUSFALLKETTE_AN?.quelle).toContain("CENTRIC_AUSFALLKETTE_AN");
+    expect(REGISTER.AUSFALLKETTE_TAKT_MS?.quelle).toContain("CENTRIC_AUSFALLKETTE_TAKT_MS");
+    const { AUSFALLKETTE_AN } = await import("../server/lib/ausfallkette.mjs");
+    expect(AUSFALLKETTE_AN).toBe(false);
+  });
+
   it("die seit live neuen Namen stehen im Code und sind schalter-aus", () => {
     for (const n of NEU_SEIT_LIVE) {
       expect(NAMEN_IM_CODE.has(n), n).toBe(true);

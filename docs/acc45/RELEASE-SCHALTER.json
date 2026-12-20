@@ -1,6 +1,6 @@
 {
   "schema": 1,
-  "hinweis": "Klassen ALLER CENTRIC_*-Namen im Server-Code (REL-1, Gate G3). werkzeug/release-pruefung.mjs sucht jeden Namen CENTRIC_… in server/ und server.mjs des Kandidaten; ein Name ohne Eintrag hier ist NO-GO, bis er klassifiziert ist (fail-closed). Klassen: schalter-aus = Funktion mit Vorgabe AUS, in keiner Release-Vorlage aktiv (erlaubt sind nur Aus-Werte und sicherWerte); standard-an = läuft ohne Eintrag, nur sicherWerte zulässig (Abschalten ist Wartung, nicht Auslieferung); sicher-aktiv = schärft Sicherheit, darf an sein; freigabepflichtig = darf nur an sein, wenn die Freigabedatei ihn in freigegebeneSchalter mit Grund nennt; konfiguration = Wert, Grenze oder Geheimnis, kein Schalter. Werte werden wie im Server getrimmt und klein geschrieben verglichen. Feld werteform: nur bei Schaltern, die NICHT genau true lesen (Ausnahmen; Liste NICHT_BOOLESCHE_SCHALTER in server/lib/schalter.mjs, gepinnt in pruefungen/w71-schalter-ausnahmen.test.js).",
+  "hinweis": "Klassen ALLER CENTRIC_*-Namen sowie explizit erfasster Nicht-CENTRIC_-Altlasten (AUSFALLKETTE_*) im Server-Code (REL-1, Gate G3). werkzeug/release-pruefung.mjs sucht jeden Namen CENTRIC_… in server/ und server.mjs des Kandidaten; ein Name ohne Eintrag hier ist NO-GO, bis er klassifiziert ist (fail-closed). FB1-03: AUSFALLKETTE_AN und AUSFALLKETTE_TAKT_MS sind hier klassifiziert; Migrationsvorschlag ohne stille Laufzeit-Umbenennung (Kompatibilität bestehender Deploy-Configs): CENTRIC_AUSFALLKETTE_AN bzw. CENTRIC_AUSFALLKETTE_TAKT_MS. Klassen: schalter-aus = Funktion mit Vorgabe AUS, in keiner Release-Vorlage aktiv (erlaubt sind nur Aus-Werte und sicherWerte); standard-an = läuft ohne Eintrag, nur sicherWerte zulässig (Abschalten ist Wartung, nicht Auslieferung); sicher-aktiv = schärft Sicherheit, darf an sein; freigabepflichtig = darf nur an sein, wenn die Freigabedatei ihn in freigegebeneSchalter mit Grund nennt; konfiguration = Wert, Grenze oder Geheimnis, kein Schalter. Werte werden wie im Server getrimmt und klein geschrieben verglichen. Feld werteform: nur bei Schaltern, die NICHT genau true lesen (Ausnahmen; Liste NICHT_BOOLESCHE_SCHALTER in server/lib/schalter.mjs, gepinnt in pruefungen/w71-schalter-ausnahmen.test.js).",
   "variablen": {
     "CENTRIC_DEMO": {
       "klasse": "schalter-aus",
@@ -624,6 +624,14 @@
     "CENTRIC_PLANER_AUTO_SWEEP_MS": {
       "klasse": "konfiguration",
       "quelle": "server/lib/planer-auto.mjs (P0-A: Raum-Sweep-Takt des Planer-Auto-Schedulers in ms, 200..3600000, Vorgabe 60000)"
+    },
+    "AUSFALLKETTE_AN": {
+      "klasse": "schalter-aus",
+      "quelle": "server/lib/ausfallkette.mjs (P0-C, FB1-03: Master-Schalter der automatischen Ausfall- und Nachbesetzungskette; Vorgabe false, nur genau true schaltet ein; zusätzlich Betriebs-Opt-in mit freigabeRef; Migrationsvorschlag ohne stille Umbenennung: CENTRIC_AUSFALLKETTE_AN)"
+    },
+    "AUSFALLKETTE_TAKT_MS": {
+      "klasse": "konfiguration",
+      "quelle": "server.mjs (P0-C, FB1-03: Prüftakt des Ausfallkette-Workers in ms, Vorgabe 30000; nur im QA-Modus CENTRIC_QA_MODUS=1 wirksam und auf 200..30000 ms geklemmt, QA-Vorgabe 500; Migrationsvorschlag ohne stille Umbenennung: CENTRIC_AUSFALLKETTE_TAKT_MS)"
     }
   }
 }
