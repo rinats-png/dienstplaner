@@ -12,12 +12,9 @@
 # Alle fremden Actions sind per 40-stelligem Commit-SHA gepinnt (SI-P8).
 # Keine continue-on-error-Unterdrückung.
 name: Prüfung
-"on":
+on:
   push:
-    branches:
-      - main
-      - integration/**
-      - acc45/**
+    branches: ["main", "integration/**", "acc45/**"]
   pull_request:
   workflow_call:
 concurrency:

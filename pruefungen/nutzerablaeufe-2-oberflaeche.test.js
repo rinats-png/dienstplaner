@@ -21,7 +21,12 @@ vi.mock("react", async (original) => {
     const s = RT.slots[i];
     return [s.w, (x) => { s.w = typeof x === "function" ? x(s.w) : x; }];
   };
-  return { ...R, useState };
+  const useRef = (init) => {
+    const i = RT.i++;
+    if (!(i in RT.slots)) RT.slots[i] = { current: init };
+    return RT.slots[i];
+  };
+  return { ...R, useState, useRef };
 });
 
 import { createElement as h } from "react";

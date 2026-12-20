@@ -105,7 +105,7 @@ describe("W69-DATEV-UND-RECHNUNG-AUDIT: CSV & Zeichenkodierung", () => {
 
   it("pdfText bildet Umlaute, ß, € (0x80) und Unicode-Minus − (U+2212 -> 0x2d) ohne ? ab", () => {
     const p = pdfText("äöüÄÖÜß € −15 %");
-    expect(p).not.toContain("?");
+    expect(p).not.toContain("?"); // kollision-ok: prueft Abwesenheit von ANSI-Ersatz-Fragezeichen bei Umlauten/Scharf-S
     expect(p.charCodeAt(p.indexOf("€") >= 0 ? 0 : 8)).toBe(0x80);
     expect(p.includes(String.fromCharCode(0x80))).toBe(true);
     expect(p.includes("-15 %")).toBe(true);

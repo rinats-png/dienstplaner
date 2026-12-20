@@ -25,7 +25,9 @@ const ERGEBNISSE = path.resolve(HIER, "..", e2eAxeDir(process.env));
 function seitenBeobachter(tags) {
   window.__axeKette = Promise.resolve();
   window.__axeLauf = (ziel) => (window.__axeKette = window.__axeKette.catch(() => {}).then(() =>
-    window.axe.run(ziel, { runOnly: { type: "tag", values: tags }, resultTypes: ["violations"] })));
+    (ziel.isConnected
+      ? window.axe.run(ziel, { runOnly: { type: "tag", values: tags }, resultTypes: ["violations"] })
+      : null)));
   window.__meldungen = [];
   window.__meldungenOffen = 0;
   const gesehen = new WeakSet();
@@ -38,9 +40,12 @@ function seitenBeobachter(tags) {
       setTimeout(() => {
         const text = (t.innerText || t.textContent || "").replace(/\s+/g, " ").trim().slice(0, 80);
         if (!t.isConnected) { window.__meldungen.push({ text, verpasst: true }); window.__meldungenOffen--; return; }
-        window.__axeLauf(t).then((r) => window.__meldungen.push({ text, verstoesse: r.violations.map((v) => ({ regel: v.id, schwere: v.impact,
-          hilfe: v.help, ziele: v.nodes.slice(0, 10).map((n) => n.target.join(" ")), anzahl: v.nodes.length,
-          knoten: v.nodes.slice(0, 5).map((n) => ({ html: String(n.html || "").slice(0, 240), warum: String(n.failureSummary || "").slice(0, 400) })) })) }))
+        window.__axeLauf(t).then((r) => {
+          if (r === null) { window.__meldungen.push({ text, verpasst: true }); return; }
+          window.__meldungen.push({ text, verstoesse: r.violations.map((v) => ({ regel: v.id, schwere: v.impact,
+            hilfe: v.help, ziele: v.nodes.slice(0, 10).map((n) => n.target.join(" ")), anzahl: v.nodes.length,
+            knoten: v.nodes.slice(0, 5).map((n) => ({ html: String(n.html || "").slice(0, 240), warum: String(n.failureSummary || "").slice(0, 400) })) })) });
+        })
           .catch((e) => window.__meldungen.push({ text, fehler: String(e && e.message || e) }))
           .finally(() => { window.__meldungenOffen--; });
       }, 250);

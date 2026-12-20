@@ -158,7 +158,7 @@ describe("F7: Antrag überholt", { timeout: 120000 }, () => {
   it("die Oberfläche sperrt Genehmigen und zeigt die aktuelle Ist-Zeit", async () => {
     const q = await readFile("src/ansichten/korrekturantraege.jsx", "utf8");
     expect(q).toContain("antragUeberholt(a, aktuell)");
-    expect(q).toContain("disabled={ueberholt}");
+    expect(q).toContain("disabled={ueberholt || entscheidet}");
     expect(q).toContain("(ueberholt ? aktuell : a.ist)");
   });
 });

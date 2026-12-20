@@ -21,7 +21,7 @@ describe("Zwischenabnahme: Nachbesserung", () => {
   });
 
   it("C-3: leere Spaltenköpfe tragen einen nur für Bildschirmleser lesbaren Namen", () => {
-    expect(lies("src/ansichten/lagebild.jsx")).toContain('<th><span className="nurLeser">Einheit</span></th>');
+    expect(lies("src/ansichten/lagebild.jsx")).toContain('<th scope="col"><span className="nurLeser">Einheit</span></th>');
     expect(lies("src/ansichten/nachweise.jsx")).toContain('{h || <span className="nurLeser">Aktionen</span>}');
     expect(lies("src/ansichten/personal.jsx")).toContain('{h || <span className="nurLeser">Aktionen</span>}');
     expect(lies("src/App.jsx")).toMatch(/\.nurLeser\{position:absolute;/);
