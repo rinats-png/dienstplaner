@@ -53,9 +53,9 @@ export const QA_SEED = 20261220;
 
 export const QA_PREISVORBEREITUNG = Object.freeze({
   version: PREISVERSION_1219,
-  hinweis: "QA-Mandanten nutzen opt-in Preisversion 2026-12-19; server/lib/preise.mjs bleibt unverändert auf AKTUELLE_PREISVERSION=" + AKTUELLE_PREISVERSION,
+  hinweis: "QA-Mandanten nutzen verbindliche Preisversion 2026-12-19 (AKTUELLE_PREISVERSION=" + AKTUELLE_PREISVERSION + ").",
   basisNettoMonat: 79,
-  proNettoMonat: 179,
+  proNettoMonat: 199,
   enterpriseNettoMonat: 379,
   steuersatz: 19,
 });
@@ -930,7 +930,7 @@ export function baueQaBestand({ stichtag = QA_STICHTAG_STANDARD } = {}) {
     betreiber: betreiberInfo,
     tarife: [
       { id: "basis", name: "Basis (QA Zielpreis 2026-12-19)", grund: QA_PREISVORBEREITUNG.basisNettoMonat, planerInklusive: 2, betriebsleiterInklusive: 1, standorteInklusive: 1, mitarbeiterMax: 100 },
-      { id: "pro", name: "Business (QA Zielpreis 2026-12-19)", grund: QA_PREISVORBEREITUNG.proNettoMonat, planerInklusive: 3, betriebsleiterInklusive: 1, standorteInklusive: 2, mitarbeiterMax: 250 },
+      { id: "pro", name: "Business (QA Zielpreis 2026-12-19)", grund: QA_PREISVORBEREITUNG.proNettoMonat, planerInklusive: 3, betriebsleiterInklusive: 1, standorteInklusive: 2, mitarbeiterMax: 200, mitarbeiterMaxProStandort: 100 },
       { id: "enterprise", name: "Enterprise (QA Zielpreis 2026-12-19)", grund: QA_PREISVORBEREITUNG.enterpriseNettoMonat, planerInklusive: 6, betriebsleiterInklusive: 1, standorteInklusive: 4, mitarbeiterMax: 500 },
     ],
     rechnungen: [
