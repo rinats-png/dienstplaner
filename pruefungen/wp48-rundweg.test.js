@@ -118,7 +118,7 @@ function reicherBestand() {
       person("b1", "mitarbeiter", "e2"), person("r1", "betriebsrat", "ALLE"), person("s1", "subplaner", "e1"),
       person("p1", "planer", "ALLE"), person("l1", "leitung", "ALLE"), vollePerson("x1", "e1"), vollePerson("y1", "e2")],
     abweichungen: plan, monatsabschluss, istEingefroren, planstaende: {}, freigaben: {}, unterschreitungen: [], belegung: {}, therapie: {}, aushang: [],
-    standorte: [], einsatzorte: [], einsatzorteGeaendertAm: null, einsatzorteGeaendertVon: null, abwesenheiten: [
+    standorte: [], einsatzorte: [], einsatzorteGeaendertAm: null, einsatzorteGeaendertVon: null, einsatzortAm: {}, abwesenheiten: [
       { id: "abw4", personId: "x1", art: "krank", von: p(1), bis: p(3), notiz: "Befund" },
       { id: "abw1", personId: "a1", art: "krank", von: p(5), bis: p(6), notiz: "Grippe" },
       { id: "abw2", personId: "m0", art: "urlaub", von: p(10), bis: p(12), notiz: "" },
