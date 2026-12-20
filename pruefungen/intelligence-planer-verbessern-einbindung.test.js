@@ -38,8 +38,9 @@ describe("Einbindung im Quelltext", () => {
   /* W19-A (6cf1c8d04): +9 Zeilen — memoisiertes Filtern, Leer-Zustand und Schutz vor fehlendem bes[d]. */
   /* P2027/Crystal 1.5: 250 → 338 Zeilen (Glasschichten, Aktionsleiste, kompakte Darstellung). */
   /* P0-A (e723794b8, e8052e1ea): +2 Zeilen — Import und Einhängung PlanungsreifeKarte (mit gehZu). */
-  it("Pins: monatsplan.jsx 340 (vorher 338; davor 250; davor 241; davor 239; davor 237; davor 227, davor 225, vom Betreiber genehmigt), planer-vorschlag.jsx 419 unverändert", () => {
-    expect(zeilen("src/ansichten/monatsplan.jsx")).toBe(340);
+  /* TAB / TAB-FIX-2: 340 → 463 Zeilen — Tablet-MonatsplanWerkzeugleiste + useTouchPlanung + abgeleitete Filter (Unit-Klick öffnet weiter Tagesdetail). */
+  it("Pins: monatsplan.jsx 463 (vorher 340; davor 338; davor 250; davor 241; davor 239; davor 237; davor 227, davor 225, vom Betreiber genehmigt), planer-vorschlag.jsx 419 unverändert", () => {
+    expect(zeilen("src/ansichten/monatsplan.jsx")).toBe(463);
     expect(zeilen("src/ansichten/planer-vorschlag.jsx")).toBe(419);
   });
   it("die Komponente liegt weiter unter src/komponenten/ und hat keine Inline-Stile und keine Farbwerte", () => {

@@ -716,6 +716,86 @@ ${v4AppVariablen()}
 ${v4AppStil()}
 ${geraeteStil()}
 ${rahmenStil()}
+html[data-v4-app] .sw-root .tc-shell .tc-nav-rail.seitenleiste{
+  position:sticky; top:max(var(--tc-safe-top), var(--tc-abstand)); left:auto; bottom:auto;
+  display:flex; flex-direction:column; align-self:start;
+  width:var(--tc-rail-schmal); max-height:calc(100dvh - max(var(--tc-safe-top), var(--tc-abstand)) - max(var(--tc-safe-bottom), var(--tc-abstand)));
+  padding:12px 10px; overflow-y:auto; overflow-x:hidden;
+  transform:none; visibility:visible; z-index:35;
+  background-color:var(--tc-glas-bg); background-image:none;
+  color:var(--tc-text); border:1px solid var(--tc-glas-rand); border-radius:var(--tc-radius);
+  box-shadow:var(--tc-glas-kante), var(--tc-glas-schatten);
+  -webkit-backdrop-filter:blur(var(--tc-blur)) saturate(var(--tc-saturate));
+  backdrop-filter:blur(var(--tc-blur)) saturate(var(--tc-saturate));
+  transition:width var(--tc-dauer) var(--tc-kurve);
+}
+html[data-v4-app] .sw-root .tc-shell .tc-nav-rail.seitenleiste[data-offen="ja"]{width:var(--tc-rail-breit);}
+html[data-v4-app] .sw-root .tc-shell .tc-nav-schublade.seitenleiste{
+  position:fixed; top:max(var(--tc-safe-top), 10px); bottom:max(var(--tc-safe-bottom), 10px); left:max(var(--tc-safe-left), 10px);
+  width:min(300px, calc(100vw - 44px)); display:flex; flex-direction:column;
+  padding:14px 12px; overflow-y:auto; overflow-x:hidden;
+  transform:none; visibility:visible; z-index:61;
+  background-color:var(--tc-glas-bg); background-image:none;
+  color:var(--tc-text); border:1px solid var(--tc-glas-rand); border-radius:var(--tc-radius);
+  box-shadow:var(--tc-glas-kante), var(--tc-glas-schatten);
+  -webkit-backdrop-filter:blur(var(--tc-blur)) saturate(var(--tc-saturate));
+  backdrop-filter:blur(var(--tc-blur)) saturate(var(--tc-saturate));
+}
+html[data-v4-app] .sw-root .tc-shell .seitenleiste .tc-nav-eintrag.slink{
+  width:100%; min-width:var(--tc-ziel); min-height:var(--tc-ziel);
+  margin-bottom:0; padding:0 12px; gap:12px; display:inline-flex; align-items:center; justify-content:flex-start;
+  border:1px solid transparent; border-radius:var(--tc-radius-klein);
+  background:transparent; color:var(--tc-text); font-weight:400;
+}
+html[data-v4-app] .sw-root .tc-shell .tc-nav-rail.seitenleiste[data-offen="nein"] .tc-nav-eintrag.slink{
+  justify-content:center; padding:0;
+}
+html[data-v4-app] .sw-root .tc-shell .seitenleiste .tc-nav-eintrag.slink:hover{
+  background:var(--tc-nav-hover-bg); color:var(--tc-text);
+}
+html[data-v4-app] .sw-root .tc-shell .seitenleiste .tc-nav-eintrag.slink[aria-current="page"]{
+  background:var(--tc-nav-aktiv-bg); color:var(--tc-nav-aktiv-text); border-color:transparent; font-weight:600;
+}
+html[data-v4-app] .sw-root .tc-shell .seitenleiste .tc-nav-eintrag.slink.on::before{content:none;}
+html[data-v4-app] .sw-root .tc-shell .seitenleiste :focus-visible{
+  outline:3px solid var(--tc-focus); outline-offset:2px; box-shadow:0 0 0 2px var(--tc-focus-innen);
+}
+html[data-v4-app] .sw-root .tc-shell .tc-kopf.kopfleiste{
+  height:auto; min-height:var(--tc-kopf-hoehe); padding:8px 14px; gap:12px;
+}
+html[data-v4-app] .sw-root .tc-shell .tc-kopf.kopfleiste .tc-kopf-knopf.kopf-menue{
+  width:auto; height:auto; min-width:var(--tc-ziel); min-height:var(--tc-ziel); padding:0 10px; border-radius:var(--tc-radius-klein);
+}
+@media (prefers-reduced-transparency: reduce), (prefers-contrast: more){
+  html[data-v4-app] .sw-root .tc-shell .tc-nav-rail.seitenleiste,
+  html[data-v4-app] .sw-root .tc-shell .tc-nav-schublade.seitenleiste{
+    -webkit-backdrop-filter:none; backdrop-filter:none; background-color:var(--tc-surface);
+  }
+}
+@media (prefers-contrast: more){
+  html[data-v4-app] .sw-root .tc-shell .tc-nav-rail.seitenleiste,
+  html[data-v4-app] .sw-root .tc-shell .tc-nav-schublade.seitenleiste{
+    border-width:2px; border-color:var(--tc-line-stark); box-shadow:none;
+  }
+}
+@media (forced-colors: active){
+  html[data-v4-app] .sw-root .tc-shell .tc-nav-rail.seitenleiste,
+  html[data-v4-app] .sw-root .tc-shell .tc-nav-schublade.seitenleiste{
+    -webkit-backdrop-filter:none; backdrop-filter:none;
+    background:Canvas; color:CanvasText; border:1px solid CanvasText; box-shadow:none;
+  }
+  html[data-v4-app] .sw-root .tc-shell .seitenleiste .tc-nav-eintrag.slink[aria-current="page"]{
+    background:Highlight; color:HighlightText; border-color:HighlightText;
+  }
+  html[data-v4-app] .sw-root .tc-shell .seitenleiste :focus-visible{
+    box-shadow:none; outline:3px solid Highlight;
+  }
+}
+@media print{
+  html[data-v4-app] .sw-root .tc-shell .tc-nav-rail.seitenleiste,
+  html[data-v4-app] .sw-root .tc-shell .tc-nav-schublade.seitenleiste,
+  html[data-v4-app] .sw-root .tc-shell .tc-kopf.kopfleiste{display:none !important;}
+}
 `;
 
 function Betrieb({ sitz, akt }) {
@@ -2116,9 +2196,108 @@ function AppInnen() {
     else akt.setzeMeineEinstellung("thema", neu);
   };
   const tourBlock = sitz.person && ((sitz.person.tour || {}).offen
-    || tourStartet(sitz.person, sitz.person.rolle || "mitarbeiter")) ? (
+    || tourStartet(sitz.person, sitz.person.rolle || "mitarbeiter")) && (
       <TourLeiste sitz={sitz} akt={akt} gehZu={setView} />
-    ) : null;
+    );
+
+  const desktopSeitenleiste = (<>
+    {seiteOffen && <button type="button" tabIndex={-1} className="seiten-abdunkelung nur-schmal"
+      aria-label={SEITENLEISTE_SCHLIESSEN} onClick={() => setSeiteOffen(false)} />}
+    <aside id={SEITENLEISTE_ID} className={`seitenleiste${seiteOffen ? " offen" : ""}`}
+      aria-label="Hauptnavigation">
+      <div className="marke">
+        {breit && leisteZu ? (
+          <Logo size={28} hell dunkel={istDunkel()} />
+        ) : (
+          <div className="marke-text" style={{ minWidth: 0, display: "flex", flexDirection: "column", gap: 4 }}>
+            <MarkenLockup dunkel={istDunkel()} dunkleFlaeche hoehe={28} />
+            <div style={{ fontSize: 11.5, color: "var(--sl-schrift-fuss)",
+              whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>
+              {istBetreiber ? "Betreiberkonsole" : sitz.mandant.name}</div>
+          </div>
+        )}
+      </div>
+
+      {breit ? (
+        /* Ab 1025 px: die Bereiche, einmal (die Ansichten des Bereichs stehen in der Unterleiste der Kopfzeile). */
+        <div className="snav">
+          <Bereichsleiste zu={leisteZu} bereiche={istBetreiber ? [{ id: "betreiber", label: "Betreiberkonsole", views: nav }] : bereiche}
+            aktiveView={aktiveView} zaehler={zaehler} zaehlerWarn={zaehlerWarn}
+            onAnsicht={(id) => { setView(id); setDetail(null); }} />
+        </div>
+      ) : (
+      <nav className="snav">
+        {istBetreiber
+          ? nav.map(([id, label]) => (
+            <button key={id} className={`slink${aktiveView === id ? " on" : ""}`}
+              aria-current={aktiveView === id ? "page" : undefined}
+              onClick={() => { setView(id); setDetail(null); setSeiteOffen(false); }}>{label}</button>))
+          : bereiche.map((b) => (
+            <div key={b.id}>
+              <div className="sgruppe">{b.label}</div>
+              {b.views.map(([id, label]) => {
+                const z = zaehler[id];
+                return (
+                  <button key={id} className={`slink${aktiveView === id ? " on" : ""}`}
+                    aria-current={aktiveView === id ? "page" : undefined}
+                    onClick={() => { setView(id); setDetail(null); setSeiteOffen(false); }}>
+                    {label}
+                    {z > 0 && <span className={`zahl${zaehlerWarn[id] ? " warn" : ""}`}>{z}</span>}
+                  </button>);
+              })}
+            </div>))}
+      </nav>
+      )}
+
+      <div className="sfuss">
+        <div className="sfuss-zeile" style={{ display: "flex", alignItems: "center", gap: 10 }}>
+          <span style={{ width: 30, height: 30, borderRadius: "var(--v4-r-klein)", flexShrink: 0, display: "flex",
+            alignItems: "center", justifyContent: "center", fontSize: 11, fontWeight: 700,
+            background: "var(--sl-kuerzel)", color: "var(--sl-schrift)" }}>{r.kurz}</span>
+          <div className="sfuss-name" style={{ flex: 1, minWidth: 0 }}>
+            <div style={{ fontSize: 12.5, color: "var(--sl-schrift)", whiteSpace: "nowrap",
+              overflow: "hidden", textOverflow: "ellipsis" }}>
+              {istBetreiber ? "Betreiber" : `${sitz.person.vorname} ${sitz.person.nachname}`}</div>
+            <div style={{ fontSize: 11, color: "var(--sl-schrift-klein)" }}>{r.label}</div>
+          </div>
+          <button onClick={akt.abmelden} title="Abmelden" aria-label="Abmelden"
+            style={{ border: "none", background: "transparent", color: "var(--sl-schrift-fuss)",
+              cursor: "pointer", padding: 11, margin: -7, display: "flex" }}><Icon n="abmelden" size={18} /></button>
+        </div>
+      </div>
+    </aside>
+  </>);
+
+  const desktopKopf = (<>
+    <Kopfblock istBetreiber={istBetreiber}
+      betrieb={istBetreiber ? "Betreiberkonsole" : sitz.mandant.name}
+      bereiche={istBetreiber ? [{ id: "betreiber", label: "Betreiberkonsole", views: nav }] : bereiche}
+      aktiveView={aktiveView} zaehler={zaehler} zaehlerWarn={zaehlerWarn}
+      konto={{
+        name: istBetreiber ? "Betreiber" : `${sitz.person.vorname} ${sitz.person.nachname}`,
+        kurz: istBetreiber ? "BE" : (((sitz.person.vorname || " ")[0] + (sitz.person.nachname || " ")[0]).toUpperCase().trim() || r.kurz),
+        rolle: r.label }}
+      ungelesen={ungelesen}
+      breit={breit} leisteZu={leisteZu}
+      dicht={dicht} fokus={fokus} onFokus={setFokus}
+      onDicht={(an) => { setDicht(an); if (!istBetreiber) akt.setzeMeineEinstellung("dichte", an ? "kompakt" : "komfortabel"); }}
+      feldmodus={!istBetreiber && !!sitz.person.kontrastmodus}
+      onFeldmodus={istBetreiber ? undefined : (an) => akt.setzeKontrastmodus(an)}
+      thema={istBetreiber ? betreiberThema : sitz.person.thema}
+      onThema={istBetreiber ? setBetreiberThema : (v) => akt.setzeMeineEinstellung("thema", v)}
+      onAnsicht={(id) => { setView(id); setDetail(null); setSeiteOffen(false); }}
+      onSuche={() => setKmd(true)} onZurueck={akt.zurueck} onPostfach={() => setPostfach(true)}
+      onDrawer={breit ? leisteUmschalten : () => setSeiteOffen(!seiteOffen)} drawerOffen={breit ? !leisteZu : seiteOffen}
+      onAbmelden={akt.abmelden}
+      telefonansicht={nurMitarbeiter && rechnerAnsicht ? () => setRechnerAnsicht(false) : null} />
+
+    {fokus && (
+      <div style={{ padding: "10px 24px", background: C.accentLight,
+        borderBottom: `1px solid ${C.line}`, display: "flex", alignItems: "center", gap: 14 }}>
+        <span style={{ fontSize: 13, color: C.accent }}>Fokusmodus — Navigation ausgeblendet</span>
+        <Btn size="sm" onClick={() => setFokus(false)}>Fokus beenden</Btn>
+      </div>)}
+  </>);
 
   return (<BlattHinweis.Provider value={blattHinweis}>
     <div className={`sw-root c15-hintergrund${dicht ? " dicht" : ""}${fokus ? " fokus" : ""}${breit && leisteZu ? " leiste-zu" : ""}${!istBetreiber && sitz.person.kontrastmodus ? " feldmodus" : ""}`}
@@ -2126,162 +2305,56 @@ function AppInnen() {
       {!istTablet && <GlasSchicht ansicht={aktiveView} feldmodus={!istBetreiber && !!sitz.person.kontrastmodus} />}
       <style>{bauStyles()}</style>
       <a href="#inhalt" className="sprung">Zum Inhalt springen</a>
-      {istTablet ? (
-        <TabletNavigation
-          eintraege={tabletNavEintraege}
-          aktivId={aktiveView}
-          onAuswahl={(id) => { setView(id); setDetail(null); setSeiteOffen(false); }}
-          titel={aktNavLabel}
-          marke={istBetreiber ? "Betreiberkonsole" : sitz.mandant.name}
-          ariaLabel="Hauptnavigation"
-          glasIntensitaet={tabletGlas}
-          onGlasIntensitaetChange={setTabletGlas}
-          kopfAktionen={(
-            <>
-              <button type="button" className="tc-kopf-knopf" onClick={() => setKmd(true)} aria-label="Suchen" title="Suchen (Strg+K)">
-                <Icon n="suche" size={18} />
+      <TabletNavigation
+        shellAktiv={istTablet}
+        desktopStart={desktopSeitenleiste}
+        desktopKopf={desktopKopf}
+        mainId="inhalt"
+        mainDataAnsicht={aktiveView}
+        mainAriaLabel={`Ansicht ${aktNavLabel}`}
+        nachMain={tourBlock}
+        eintraege={tabletNavEintraege}
+        aktivId={aktiveView}
+        onAuswahl={(id) => { setView(id); setDetail(null); setSeiteOffen(false); }}
+        titel={aktNavLabel}
+        marke={istBetreiber ? "Betreiberkonsole" : sitz.mandant.name}
+        ariaLabel="Hauptnavigation"
+        glasIntensitaet={tabletGlas}
+        onGlasIntensitaetChange={setTabletGlas}
+        kopfAktionen={(
+          <>
+            <button type="button" className="tc-kopf-knopf" onClick={() => setKmd(true)} aria-label="Suchen" title="Suchen (Strg+K)">
+              <Icon n="suche" size={18} />
+            </button>
+            {!istBetreiber && (
+              <button type="button" className="tc-kopf-knopf" onClick={() => setPostfach(true)}
+                aria-label={`Mitteilungen${ungelesen > 0 ? `, ${ungelesen} ungelesen` : ""}`} title="Mitteilungen"
+                style={{ position: "relative" }}>
+                <Icon n="brief" size={18} />
+                {ungelesen > 0 && <span className="tc-nav-abzeichen" aria-hidden="true" style={{ position: "absolute", top: 4, right: 4, minWidth: 16, height: 16, padding: "0 4px", fontSize: 10 }}>{ungelesen}</span>}
               </button>
-              {!istBetreiber && (
-                <button type="button" className="tc-kopf-knopf" onClick={() => setPostfach(true)}
-                  aria-label={ungelesen > 0 ? `Postfach ${ungelesen} ungelesen` : "Postfach"} title="Postfach"
-                  style={{ position: "relative" }}>
-                  <Icon n="brief" size={18} />
-                  {ungelesen > 0 && <span className="tc-nav-abzeichen" style={{ position: "absolute", top: 4, right: 4, minWidth: 16, height: 16, padding: "0 4px", fontSize: 10 }}>{ungelesen}</span>}
-                </button>
-              )}
-              <button type="button" className="tc-kopf-knopf" onClick={wechselThema}
-                aria-label={aktThema === "dunkel" || istDunkel() ? "Helles Thema" : "Dunkles Thema"}
-                title={aktThema === "dunkel" || istDunkel() ? "Helles Thema" : "Dunkles Thema"}>
-                <Icon n={istDunkel() ? "sonne" : "mond"} size={18} />
-              </button>
-              <button type="button" className="tc-kopf-knopf" onClick={akt.abmelden} aria-label="Abmelden" title="Abmelden">
-                <Icon n="abmelden" size={18} />
-              </button>
-            </>
-          )}
-          fuss={(
-            <div style={{ fontSize: 12, color: "var(--tc-dim)", display: "flex", alignItems: "center", justifyContent: "space-between", gap: 8 }}>
-              <span style={{ overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
-                {istBetreiber ? "Betreiber" : `${sitz.person.vorname} ${sitz.person.nachname}`}
-              </span>
-              <span style={{ fontWeight: 600 }}>{r.kurz}</span>
-            </div>
-          )}
-        >
-          <div className="bereich" id="inhalt" tabIndex={-1} data-ansicht={aktiveView} aria-label={`Ansicht ${aktNavLabel}`}>
-            {hauptInhalt}
-          </div>
-          {tourBlock}
-        </TabletNavigation>
-      ) : (
-      <div className="huelle">
-
-        {/* ----------------------- Seitenleiste ----------------------- */}
-        {seiteOffen && <button type="button" tabIndex={-1} className="seiten-abdunkelung nur-schmal"
-          aria-label={SEITENLEISTE_SCHLIESSEN} onClick={() => setSeiteOffen(false)} />}
-        <aside id={SEITENLEISTE_ID} className={`seitenleiste${seiteOffen ? " offen" : ""}`}
-          aria-label="Hauptnavigation">
-          <div className="marke">
-            {breit && leisteZu ? (
-              <Logo size={28} hell dunkel={istDunkel()} />
-            ) : (
-              <div className="marke-text" style={{ minWidth: 0, display: "flex", flexDirection: "column", gap: 4 }}>
-                <MarkenLockup dunkel={istDunkel()} dunkleFlaeche hoehe={28} />
-                <div style={{ fontSize: 11.5, color: "var(--sl-schrift-fuss)",
-                  whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>
-                  {istBetreiber ? "Betreiberkonsole" : sitz.mandant.name}</div>
-              </div>
             )}
+            <button type="button" className="tc-kopf-knopf" onClick={wechselThema}
+              aria-label={aktThema === "dunkel" || istDunkel() ? "Helles Thema" : "Dunkles Thema"}
+              title={aktThema === "dunkel" || istDunkel() ? "Helles Thema" : "Dunkles Thema"}>
+              <Icon n={istDunkel() ? "sonne" : "mond"} size={18} />
+            </button>
+            <button type="button" className="tc-kopf-knopf" onClick={akt.abmelden} aria-label="Abmelden" title="Abmelden">
+              <Icon n="abmelden" size={18} />
+            </button>
+          </>
+        )}
+        fuss={(
+          <div style={{ fontSize: 12, color: "var(--tc-dim)", display: "flex", alignItems: "center", justifyContent: "space-between", gap: 8 }}>
+            <span style={{ overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
+              {istBetreiber ? "Betreiber" : `${sitz.person.vorname} ${sitz.person.nachname}`}
+            </span>
+            <span style={{ fontWeight: 600 }}>{r.kurz}</span>
           </div>
-
-          {breit ? (
-            /* Ab 1025 px: die Bereiche, einmal (die Ansichten des Bereichs stehen in der Unterleiste der Kopfzeile). */
-            <div className="snav">
-              <Bereichsleiste zu={leisteZu} bereiche={istBetreiber ? [{ id: "betreiber", label: "Betreiberkonsole", views: nav }] : bereiche}
-                aktiveView={aktiveView} zaehler={zaehler} zaehlerWarn={zaehlerWarn}
-                onAnsicht={(id) => { setView(id); setDetail(null); }} />
-            </div>
-          ) : (
-          <nav className="snav">
-            {istBetreiber
-              ? nav.map(([id, label]) => (
-                <button key={id} className={`slink${aktiveView === id ? " on" : ""}`}
-                  aria-current={aktiveView === id ? "page" : undefined}
-                  onClick={() => { setView(id); setDetail(null); setSeiteOffen(false); }}>{label}</button>))
-              : bereiche.map((b) => (
-                <div key={b.id}>
-                  <div className="sgruppe">{b.label}</div>
-                  {b.views.map(([id, label]) => {
-                    const z = zaehler[id];
-                    return (
-                      <button key={id} className={`slink${aktiveView === id ? " on" : ""}`}
-                        aria-current={aktiveView === id ? "page" : undefined}
-                        onClick={() => { setView(id); setDetail(null); setSeiteOffen(false); }}>
-                        {label}
-                        {z > 0 && <span className={`zahl${zaehlerWarn[id] ? " warn" : ""}`}>{z}</span>}
-                      </button>);
-                  })}
-                </div>))}
-          </nav>
-          )}
-
-          <div className="sfuss">
-            <div className="sfuss-zeile" style={{ display: "flex", alignItems: "center", gap: 10 }}>
-              <span style={{ width: 30, height: 30, borderRadius: "var(--v4-r-klein)", flexShrink: 0, display: "flex",
-                alignItems: "center", justifyContent: "center", fontSize: 11, fontWeight: 700,
-                background: "var(--sl-kuerzel)", color: "var(--sl-schrift)" }}>{r.kurz}</span>
-              <div className="sfuss-name" style={{ flex: 1, minWidth: 0 }}>
-                <div style={{ fontSize: 12.5, color: "var(--sl-schrift)", whiteSpace: "nowrap",
-                  overflow: "hidden", textOverflow: "ellipsis" }}>
-                  {istBetreiber ? "Betreiber" : `${sitz.person.vorname} ${sitz.person.nachname}`}</div>
-                <div style={{ fontSize: 11, color: "var(--sl-schrift-klein)" }}>{r.label}</div>
-              </div>
-              <button onClick={akt.abmelden} title="Abmelden" aria-label="Abmelden"
-                style={{ border: "none", background: "transparent", color: "var(--sl-schrift-fuss)",
-                  cursor: "pointer", padding: 11, margin: -7, display: "flex" }}><Icon n="abmelden" size={18} /></button>
-            </div>
-          </div>
-        </aside>
-
-        {/* ------------------------- Inhalt --------------------------- */}
-        <div className="inhalt">
-          <Kopfblock istBetreiber={istBetreiber}
-            betrieb={istBetreiber ? "Betreiberkonsole" : sitz.mandant.name}
-            bereiche={istBetreiber ? [{ id: "betreiber", label: "Betreiberkonsole", views: nav }] : bereiche}
-            aktiveView={aktiveView} zaehler={zaehler} zaehlerWarn={zaehlerWarn}
-            konto={{
-              name: istBetreiber ? "Betreiber" : `${sitz.person.vorname} ${sitz.person.nachname}`,
-              kurz: istBetreiber ? "BE" : (((sitz.person.vorname || " ")[0] + (sitz.person.nachname || " ")[0]).toUpperCase().trim() || r.kurz),
-              rolle: r.label }}
-            ungelesen={ungelesen}
-            breit={breit} leisteZu={leisteZu}
-            dicht={dicht} fokus={fokus} onFokus={setFokus}
-            onDicht={(an) => { setDicht(an); if (!istBetreiber) akt.setzeMeineEinstellung("dichte", an ? "kompakt" : "komfortabel"); }}
-            feldmodus={!istBetreiber && !!sitz.person.kontrastmodus}
-            onFeldmodus={istBetreiber ? undefined : (an) => akt.setzeKontrastmodus(an)}
-            thema={istBetreiber ? betreiberThema : sitz.person.thema}
-            onThema={istBetreiber ? setBetreiberThema : (v) => akt.setzeMeineEinstellung("thema", v)}
-            onAnsicht={(id) => { setView(id); setDetail(null); setSeiteOffen(false); }}
-            onSuche={() => setKmd(true)} onZurueck={akt.zurueck} onPostfach={() => setPostfach(true)}
-            onDrawer={breit ? leisteUmschalten : () => setSeiteOffen(!seiteOffen)} drawerOffen={breit ? !leisteZu : seiteOffen}
-            onAbmelden={akt.abmelden}
-            telefonansicht={nurMitarbeiter && rechnerAnsicht ? () => setRechnerAnsicht(false) : null} />
-
-          {fokus && (
-            <div style={{ padding: "10px 24px", background: C.accentLight,
-              borderBottom: `1px solid ${C.line}`, display: "flex", alignItems: "center", gap: 14 }}>
-              <span style={{ fontSize: 13, color: C.accent }}>Fokusmodus — Navigation ausgeblendet</span>
-              <Btn size="sm" onClick={() => setFokus(false)}>Fokus beenden</Btn>
-            </div>)}
-
-          <main className="bereich" id="inhalt" tabIndex={-1}
-            data-ansicht={aktiveView} aria-label={`Ansicht ${aktNavLabel}`}>
-          {hauptInhalt}
-          </main>
-            {tourBlock}
-        </div>
-      </div>
-      )}
+        )}
+      >
+        {hauptInhalt}
+      </TabletNavigation>
 
       {tag && !istBetreiber && <Tagesdetail sitz={sitz} datum={tag} onClose={() => setTag(null)} akt={akt} />}
       {imp && !istBetreiber && <Import sitz={sitz} akt={akt} onClose={() => setImp(false)} />}

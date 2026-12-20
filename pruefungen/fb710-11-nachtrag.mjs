@@ -3,15 +3,16 @@
    - src/App.jsx:
      1) Issue #13: veralteter Kommentar „Unter drei Personen“ an KLEINGRUPPE_K (k=5)
         bzw. höherem a.mindestgruppe angeglichen (gleiche Zeilenzahl).
-     2) FB7-11: <main> (und innerer Container in TabletNavigation) nutzen den
-        lesbaren deutschen Ansichtstitel (aktNavLabel) im aria-label statt der
-        internen View-ID (aktiveView); data-ansicht={aktiveView} bewahrt die
-        CSS-Selektoren in src/tablet/tablet-module-betreiber.css.
+     2) FB7-11: <TabletNavigation> gibt über mainDataAnsicht={aktiveView} und
+        mainAriaLabel={`Ansicht ${aktNavLabel}`} den lesbaren deutschen
+        Ansichtstitel auf <main> aus statt der internen View-ID (aktiveView);
+        data-ansicht={aktiveView} bewahrt die CSS-Selektoren in
+        src/tablet/tablet-module-betreiber.css (nach TAB-FIX-3 einheitlicher Baum).
      3) FB7-10: <nav className="tabbar"> erhält aria-label="Schnellnavigation",
         aria-current={aktiveView === id ? "page" : undefined} am aktiven Tab,
         .nurLeser-Badge-Text („ ungelesen, “) und Crystal-Token
         var(--v4-auf-akzent, var(--c-auf-akzent)) statt festem #fff.
-   Netto +1 Zeile in src/App.jsx, -1 Farbliteral (#fff entfällt), 0 Formliterale,
+   Netto +2 Zeilen in src/App.jsx (mainDataAnsicht + aria-current), -1 Farbliteral (#fff entfällt), 0 Formliterale,
    0 neue Inline-Stile. Jede Stelle muss exakt einmal vorkommen, sonst Fehler.
    Verhalten: pruefungen/fb710-11-a11y.test.js.
    ========================================================================== */
@@ -22,12 +23,8 @@ export const NACHTRAG_FB710_11 = Object.freeze({
       " * Unter drei Personen stehen keine Zahlen. Mit export.data als CSV — nur diese",
     ],
     [
-      '          <div className="bereich" id="inhalt" tabIndex={-1} data-ansicht={aktiveView} aria-label={`Ansicht ${aktNavLabel}`}>',
-      '          <div className="bereich" id="inhalt" tabIndex={-1} aria-label={`Ansicht ${aktiveView}`}>',
-    ],
-    [
-      '          <main className="bereich" id="inhalt" tabIndex={-1}\n            data-ansicht={aktiveView} aria-label={`Ansicht ${aktNavLabel}`}>',
-      '          <main className="bereich" id="inhalt" tabIndex={-1}\n            aria-label={`Ansicht ${aktiveView}`}>',
+      '        mainId="inhalt"\n        mainDataAnsicht={aktiveView}\n        mainAriaLabel={`Ansicht ${aktNavLabel}`}',
+      '        mainId="inhalt"\n        mainAriaLabel={`Ansicht ${aktiveView}`}',
     ],
     [
       '        <nav className="tabbar" aria-label="Schnellnavigation">\n'

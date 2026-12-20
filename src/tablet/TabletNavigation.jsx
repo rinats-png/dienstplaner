@@ -108,6 +108,16 @@ export function TabletNavigation({
   zustandSchluessel = "centric.tablet.nav",
   children = null,
   className = "",
+  shellAktiv = true,
+  desktopStart = null,
+  desktopKopf = null,
+  desktopKlassen = "huelle",
+  inhaltKlassen = "inhalt",
+  mainKlassen = "bereich",
+  mainId = undefined,
+  mainDataAnsicht = undefined,
+  mainAriaLabel = undefined,
+  nachMain = null,
 }) {
   const shellRef = useRef(null);
   const triggerRef = useRef(null);
@@ -123,7 +133,12 @@ export function TabletNavigation({
 
   const [schubladeLokal, setSchubladeLokal] = useState(false);
   const beschriftungenOffen = Boolean(geraet.shellZustand.beschriftungenOffen);
-  const schubladeOffen = geraet.layoutModus === "kompakt" && schubladeLokal;
+  const schubladeOffen = shellAktiv && geraet.layoutModus === "kompakt" && schubladeLokal;
+
+  // Schubladenzustand zurücksetzen, wenn die Shell inaktiv wird oder in den Rail-Modus wechselt.
+  useEffect(() => {
+    if (!shellAktiv || geraet.layoutModus === "rail") setSchubladeLokal(false);
+  }, [shellAktiv, geraet.layoutModus]);
 
   const stufe = GLAS_INTENSITAETEN.includes(glasIntensitaet) ? glasIntensitaet : "standard";
 
@@ -217,9 +232,8 @@ export function TabletNavigation({
                 <li key={eintrag.id}>
                   <button
                     type="button"
-                    className="tc-nav-eintrag"
+                    className={`tc-nav-eintrag slink${aktiv ? " on" : ""}`}
                     aria-current={aktiv ? "page" : undefined}
-                    aria-label={mitText ? undefined : eintrag.label}
                     title={mitText ? undefined : eintrag.label}
                     disabled={Boolean(eintrag.disabled)}
                     onClick={() => waehle(eintrag.id)}
@@ -277,14 +291,16 @@ export function TabletNavigation({
   return (
     <div
       ref={shellRef}
-      className={`tc-shell${komfortZiele ? " tc-komfort" : ""}${className ? ` ${className}` : ""}`}
-      data-glas-intensitaet={stufe}
-      {...geraet.dataAttribute}
+      className={shellAktiv
+        ? `tc-shell${komfortZiele ? " tc-komfort" : ""}${className ? ` ${className}` : ""}`
+        : desktopKlassen}
+      data-glas-intensitaet={shellAktiv ? stufe : undefined}
+      {...(shellAktiv ? geraet.dataAttribute : {})}
     >
-      {geraet.layoutModus === "rail" ? (
+      {shellAktiv ? (geraet.layoutModus === "rail" ? (
         <nav
           id={railId}
-          className="tc-nav-rail tc-glas"
+          className="tc-nav-rail tc-glas seitenleiste"
           aria-label={ariaLabel}
           data-offen={beschriftungenOffen ? "ja" : "nein"}
         >
@@ -310,32 +326,41 @@ export function TabletNavigation({
             </div>
           ) : null}
         </nav>
-      ) : null}
+      ) : null) : desktopStart}
 
-      <div className="tc-haupt">
-        <header className="tc-kopf" role="banner">
-          <div className="tc-kopf-links">
-            {geraet.layoutModus === "kompakt" ? (
-              <button
-                ref={triggerRef}
-                type="button"
-                className="tc-kopf-knopf"
-                aria-expanded={schubladeOffen}
-                aria-controls={schubladeId}
-                aria-label={schubladeOffen ? "Navigation schließen" : "Navigation öffnen"}
-                onClick={() => setSchubladeLokal((v) => !v)}
-              >
-                <StandardIcon name={schubladeOffen ? "close" : "menu"} />
-              </button>
-            ) : null}
-            {titel ? <h1 className="tc-kopf-titel">{titel}</h1> : <span className="tc-kopf-titel">{marke}</span>}
-          </div>
-          {kopfAktionen ? <div className="tc-kopf-rechts">{kopfAktionen}</div> : null}
-        </header>
+      <div className={shellAktiv ? "tc-haupt" : inhaltKlassen}>
+        {shellAktiv ? (
+          <header className="tc-kopf kopfleiste" role="banner">
+            <div className="tc-kopf-links">
+              {geraet.layoutModus === "kompakt" ? (
+                <button
+                  ref={triggerRef}
+                  type="button"
+                  className="tc-kopf-knopf kopf-menue"
+                  aria-expanded={schubladeOffen}
+                  aria-controls={schubladeId}
+                  aria-label={schubladeOffen ? "Navigation schließen" : "Navigation öffnen"}
+                  onClick={() => setSchubladeLokal((v) => !v)}
+                >
+                  <StandardIcon name={schubladeOffen ? "close" : "menu"} />
+                </button>
+              ) : null}
+              <span className="tc-kopf-titel">{titel || marke}</span>
+            </div>
+            {kopfAktionen ? <div className="tc-kopf-rechts">{kopfAktionen}</div> : null}
+          </header>
+        ) : desktopKopf}
 
-        <main className="tc-inhalt" tabIndex={-1}>
+        <main
+          className={shellAktiv ? "tc-inhalt bereich" : mainKlassen}
+          id={mainId}
+          tabIndex={-1}
+          data-ansicht={mainDataAnsicht}
+          aria-label={mainAriaLabel}
+        >
           {children}
         </main>
+        {nachMain}
       </div>
 
       {schubladeOffen ? (
@@ -348,7 +373,7 @@ export function TabletNavigation({
           />
           <nav
             id={schubladeId}
-            className="tc-nav-schublade tc-glas"
+            className="tc-nav-schublade tc-glas seitenleiste offen"
             aria-label={ariaLabel}
           >
             <div className="tc-nav-kopf">

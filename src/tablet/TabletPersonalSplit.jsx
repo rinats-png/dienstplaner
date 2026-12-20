@@ -6,7 +6,7 @@
    ========================================================================== */
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { CrystalKarte } from "../crystal15/CrystalFormen.jsx";
-import { Btn, Inp, Pill, Sel } from "../ui/bausteine.jsx";
+import { Btn, Inp, Pill, Seg, Sel, klickbar } from "../ui/bausteine.jsx";
 import {
   ALLE_STANDORTE,
   abwArt,
@@ -159,6 +159,10 @@ export function TabletPersonalSplit({ sitz, ym, oeffnePerson, initialStandortId 
   const scrollPosRef = useRef(0);
 
   useEffect(() => {
+    setStandortId(initialStandortId);
+  }, [initialStandortId]);
+
+  useEffect(() => {
     const t = setTimeout(() => setSuche(sucheRoh), 150);
     return () => clearTimeout(t);
   }, [sucheRoh]);
@@ -235,7 +239,17 @@ export function TabletPersonalSplit({ sitz, ym, oeffnePerson, initialStandortId 
     }
   }, []);
 
-  const waehlePerson = useCallback((personId) => {
+  const oeffneZeile = useCallback((personId) => {
+    merkeScroll();
+    setAuswahlId(personId);
+    if (typeof oeffnePerson === "function") {
+      oeffnePerson(personId);
+    } else {
+      setMobileAnsicht("detail");
+    }
+  }, [merkeScroll, oeffnePerson]);
+
+  const zeigeDetailMobil = useCallback((personId) => {
     merkeScroll();
     setAuswahlId(personId);
     setMobileAnsicht("detail");
@@ -514,77 +528,113 @@ export function TabletPersonalSplit({ sitz, ym, oeffnePerson, initialStandortId 
                 ))}
               </Sel>
 
-              <Sel
-                aria-label="Status filtern"
-                value={statusFilter}
-                onChange={(e) => setStatusFilter(e.target.value)}
-              >
-                <option value="alle">Alle Status</option>
-                <option value="aktiv">Aktiv</option>
-                <option value="abwesend">Heute abwesend</option>
-                <option value="aus">Ausgetreten</option>
-              </Sel>
+              {zeigeStandorte && (
+                <Sel
+                  aria-label="Standort filtern"
+                  value={standortId}
+                  onChange={(e) => setStandortId(e.target.value)}
+                >
+                  <option value={ALLE_STANDORTE}>Alle Standorte</option>
+                  {(m.standorte || []).map((s) => (
+                    <option key={s.id} value={s.id}>{s.name}</option>
+                  ))}
+                </Sel>
+              )}
             </div>
 
-            {zeigeStandorte && (
-              <Sel
-                aria-label="Standort filtern"
-                value={standortId}
-                onChange={(e) => setStandortId(e.target.value)}
-              >
-                <option value={ALLE_STANDORTE}>Alle Standorte</option>
-                {(m.standorte || []).map((s) => (
-                  <option key={s.id} value={s.id}>{s.name}</option>
-                ))}
-              </Sel>
-            )}
+            <div className="seg-umbruch tps-status-seg">
+              <Seg
+                value={statusFilter}
+                onChange={setStatusFilter}
+                options={[
+                  { id: "alle", label: "Alle" },
+                  { id: "aktiv", label: "Aktiv" },
+                  { id: "abwesend", label: "Abwesend" },
+                  { id: "aus", label: "Ausgetreten" },
+                ]}
+              />
+            </div>
           </div>
 
           <div
             ref={listeScrollRef}
             className="tps-liste-scroll"
-            role="listbox"
-            aria-label="Personen"
             onScroll={merkeScroll}
           >
             {sichtbare.length === 0 ? (
               <p className="tk-leer">Keine Treffer.</p>
             ) : (
-              sichtbare.map((p) => {
-                const istAktiv = aktivPerson && String(aktivPerson.id) === String(p.id);
-                const kuenftig = !eintrittFehlt(p) && Boolean(kuenftigerBeginn(p, d0)) && !p.austritt && p.status !== "gesperrt";
-                const eh = einheitMap.get(String(einheitAm(p, kuenftig ? kuenftigerBeginn(p, d0) : d0)));
-                return (
-                  <button
-                    key={p.id}
-                    type="button"
-                    role="option"
-                    aria-selected={istAktiv ? "true" : "false"}
-                    className={`tps-person${istAktiv ? " tps-person--aktiv" : ""}${p.austritt ? " tps-person--aus" : ""}`}
-                    onClick={() => waehlePerson(p.id)}
-                  >
-                    <span className="tps-avatar" data-ton={avatarTonIndex(p)} aria-hidden="true">
-                      {avatarInitialen(p)}
-                    </span>
-                    <span className="tps-person-text">
-                      <b>{p.nachname}, {p.vorname}</b>
-                      <small>{eh ? eh.name : (p.funktion || rollenName(m, p.rolle))}</small>
-                    </span>
-                    {p.austritt ? (
-                      <Pill tone="danger" size="sm">Aus</Pill>
-                    ) : (
-                      <Pill size="sm">{rollenName(m, p.rolle).slice(0, 10)}</Pill>
-                    )}
-                  </button>
-                );
-              })
-            )}
-            {gefiltert.length > sichtbare.length && (
-              <Btn kind="quiet" size="sm" onClick={fenster.mehr}>
-                Weitere anzeigen ({gefiltert.length - sichtbare.length} verbleibend)
-              </Btn>
+              <table className="tps-tabelle" aria-label="Personen">
+                <thead className="nurLeser">
+                  <tr>
+                    <th scope="col">Person</th>
+                    <th scope="col" className="tps-details-spalte">Vorschau</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {sichtbare.map((p) => {
+                    const istAktiv = aktivPerson && String(aktivPerson.id) === String(p.id);
+                    const kuenftig = !eintrittFehlt(p) && Boolean(kuenftigerBeginn(p, d0)) && !p.austritt && p.status !== "gesperrt";
+                    const eh = einheitMap.get(String(einheitAm(p, kuenftig ? kuenftigerBeginn(p, d0) : d0)));
+                    const austrittText = p.austritt
+                      ? (p.austritt < d0 ? "ausgetreten" : `Austritt ${fDatum(p.austritt)}`)
+                      : "";
+                    return (
+                      <tr
+                        key={p.id}
+                        className={`row tps-row${istAktiv ? " tps-person--aktiv" : ""}${p.austritt ? " tps-person--aus" : ""}`}
+                      >
+                        <td
+                          {...klickbar(() => oeffneZeile(p.id))}
+                          className="tps-person"
+                          onFocus={() => setAuswahlId(p.id)}
+                          onMouseEnter={() => setAuswahlId(p.id)}
+                        >
+                          <span className="tps-person-inhalt">
+                            <span className="tps-avatar" data-ton={avatarTonIndex(p)} aria-hidden="true">
+                              {avatarInitialen(p)}
+                            </span>
+                            <span className="tps-person-text">
+                              <b>{p.nachname}, {p.vorname}</b>
+                              <small>
+                                {eh ? eh.name : (p.funktion || rollenName(m, p.rolle))}
+                                {austrittText ? ` · ${austrittText}` : ""}
+                              </small>
+                            </span>
+                            {p.austritt ? (
+                              <Pill tone="danger" size="sm">Aus</Pill>
+                            ) : (
+                              <Pill size="sm">{rollenName(m, p.rolle).slice(0, 10)}</Pill>
+                            )}
+                          </span>
+                        </td>
+                        <td className="tps-details-spalte">
+                          <button
+                            type="button"
+                            className="btn btn-quiet btn-sm tps-details-knopf"
+                            aria-label={`Vorschau ${p.vorname} ${p.nachname}`}
+                            onClick={() => zeigeDetailMobil(p.id)}
+                          >
+                            Vorschau
+                          </button>
+                        </td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
             )}
           </div>
+          {gefiltert.length > sichtbare.length && (
+            <div className="tps-liste-fuss" role="status" aria-live="polite">
+              <span className="tk-hinweis">
+                {sichtbare.length} von {gefiltert.length} Personen angezeigt
+              </span>
+              <Btn kind="quiet" size="sm" onClick={fenster.mehrZeigen}>
+                Weitere anzeigen ({gefiltert.length - sichtbare.length} verbleibend)
+              </Btn>
+            </div>
+          )}
         </CrystalKarte>
 
         <CrystalKarte className="tps-detail" aria-label="Mitarbeiterdetails">

@@ -611,3 +611,11 @@
     top: max(var(--tc-safe-top), var(--tc-abstand));
   }
 }
+
+/* WCAG 2.4.11 (Fokus nicht verdeckt): Abstand oben für die feststehende Kopfzeile .tc-kopf */
+html:has(.tc-kopf) {
+  scroll-padding-top: calc(var(--tc-kopf-hoehe, 60px) + max(var(--tc-safe-top, 0px), 24px) + 12px);
+}
+html:has(.tc-kopf) .tc-inhalt :is(a[href], button, input, select, textarea, summary, [tabindex]:not([tabindex="-1"])) {
+  scroll-margin-top: calc(var(--tc-kopf-hoehe, 60px) + max(var(--tc-safe-top, 0px), 24px) + 12px);
+}

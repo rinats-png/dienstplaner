@@ -3048,6 +3048,7 @@ input:focus-visible,select:focus-visible,textarea:focus-visible{outline:3px soli
 .ra-summe em{font-style:normal; font-size:.4em; font-weight:400; color:var(--text-dim)}
 .ra-zeilen{margin:0 0 16px; padding-top:16px; border-top:1px solid var(--linie); display:grid;
   grid-template-columns:minmax(0,1fr) auto; gap:8px 16px; font-size:.9375rem}
+.ra-zeilen[hidden]{display:none}
 .ra-zeilen dt{color:var(--text-dim)}
 .ra-zeilen dd{margin:0; text-align:right; color:var(--text); font-weight:600; white-space:nowrap}
 .ra-kopf{font-size:.875rem; line-height:1.55; color:var(--text-dim); margin:0 0 20px}
