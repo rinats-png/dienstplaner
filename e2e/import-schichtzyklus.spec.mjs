@@ -53,10 +53,12 @@ async function anmeldenBrowser(page, code) {
   await page.getByRole("button", { name: /anmelden/i }).first().click();
   await page.waitForSelector(".m-tabs, .kopfleiste", { timeout: 30000 });
   await page.waitForLoadState("networkidle", { timeout: 15000 }).catch(() => {});
+  let tourGeklickt = false;
   for (const zu of ['[aria-label="Tour schließen"]', 'button:has-text("Später")', 'button:has-text("Tour überspringen")']) {
     const t = page.locator(zu).first();
-    if (await t.count()) await t.click().catch(() => {});
+    if (await t.count()) { await t.click().catch(() => {}); tourGeklickt = true; }
   }
+  if (tourGeklickt) await page.waitForLoadState("networkidle", { timeout: 15000 }).catch(() => {});
 }
 const upload = (token, datei) => api("/api/import/upload?art=schichtzyklus", { methode: "POST", token, typ: "application/octet-stream", roh: datei });
 const GEHEIM = [MODELL, "SZ-4711", `Probe-${MK}`];
@@ -178,8 +180,11 @@ test.describe.serial("Import Schichtzyklus (A2): echter Server, Faden, Übernahm
 
   test("Z4 Browser: alte Dienstpläne auswerten, Zeitraum wählen, Muster als Schichtmodelle prüfen (nichts übernommen)", async ({ page }, testInfo) => {
     test.skip(!C.modellId, "Z1 hat nichts übernommen (Importweg aus)");
-    const vorher = JSON.stringify(await mandant(C.lT));
     const blatt = await schichtDialog(page);
+    /* Snapshot erst nach Öffnen des Dialogs und abgeschlossener Tour-Schließung, damit ein asynchrones
+       tour.zurueckgestellt-Speichern aus anmeldenBrowser nicht als Importänderung zählt (volle Prüfung auf mandant bleibt). */
+    await page.waitForLoadState("networkidle", { timeout: 15000 }).catch(() => {});
+    const vorher = JSON.stringify(await mandant(C.lT));
     await blatt.getByRole("button", { name: "Alte Dienstpläne auf Muster auswerten" }).click();
     const alt = page.getByRole("dialog", { name: "Alte Dienstpläne auswerten" });
     const beginn = montagAb(plusTage(abnahmeHeute(), -70));
@@ -294,10 +299,12 @@ async function dialogOeffnen(page, _code, token = C.lT) {
   await page.goto("/", { waitUntil: "load" });
   await page.waitForSelector(".m-tabs, .kopfleiste", { timeout: 30000 });
   await page.waitForLoadState("networkidle", { timeout: 15000 }).catch(() => {});
+  let tourGeklickt = false;
   for (const zu of ['[aria-label="Tour schließen"]', 'button:has-text("Später")', 'button:has-text("Tour überspringen")']) {
     const t = page.locator(zu).first();
-    if (await t.count()) await t.click().catch(() => {});
+    if (await t.count()) { await t.click().catch(() => {}); tourGeklickt = true; }
   }
+  if (tourGeklickt) await page.waitForLoadState("networkidle", { timeout: 15000 }).catch(() => {});
   await geheZu(page, "Personal");
   await page.locator("main").getByRole("button", { name: "Importieren", exact: true }).first().click();
   await expect(page.getByRole("dialog", { name: "Personal importieren" })).toBeVisible();
