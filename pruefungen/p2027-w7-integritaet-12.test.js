@@ -23,7 +23,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 
 const WIRT = "127.0.0.1:3000";
-const HEUTE = new Intl.DateTimeFormat("sv-SE", { timeZone: "Europe/Berlin" }).format(new Date());
+const HEUTE = new Intl.DateTimeFormat("sv-SE", { timeZone: "Europe/Berlin" }).format(new Date()); // zeit-ok: echte Kalendertage nur für parallele API-Schreibkonflikte (ETag/Stempel/Freigabe), Preis- & Rabattprüfungen nutzen feste Stichtage
 const MONAT = HEUTE.slice(0, 7);
 
 let wurzel;
@@ -257,7 +257,7 @@ describe("P2027 W7 — 12 konkurrierende Konflikt- & Integritätsszenarien (§ 1
     const t = await raumMitToken("int-s6");
     const { gewinner } = await zweiPutKonflikt(
       t.leitung,
-      (m) => { m.freigaben[MONAT] = { stand: "veroeffentlicht", am: new Date().toISOString() }; },
+      (m) => { m.freigaben[MONAT] = { stand: "veroeffentlicht", am: new Date().toISOString() }; }, // zeit-ok: Zeitstempel nur als Datenwert im PUT-Nutzlastobjekt
       (m) => { m.entwurfHinweis = "Entwurf B"; },
     );
     const m = (await B.bestandLesenStreng(store, "int-s6")).bestand.mandanten[0];
@@ -347,7 +347,7 @@ describe("P2027 W7 — 12 konkurrierende Konflikt- & Integritätsszenarien (§ 1
     const [arch, plan] = await Promise.all([
       PH.planhistorieAendern(store, "int-s10", "m1", (vorher) => [
         ...vorher,
-        { id: "arch-1", von: "2026-11-01", bis: "2026-11-30", angelegtAm: new Date().toISOString(), dienste: [["F", "Früh"]], personen: [{ personId: "p1", tage: [["2026-11-01", "F"]] }] },
+        { id: "arch-1", von: "2026-11-01", bis: "2026-11-30", angelegtAm: new Date().toISOString(), dienste: [["F", "Früh"]], personen: [{ personId: "p1", tage: [["2026-11-01", "F"]] }] }, // zeit-ok: Zeitstempel nur als Datenwert im Archiveintrag
       ]),
       call(datenHandler, "/api/stempeln", { method: "POST", token: t.p1, body: { datum: HEUTE, art: "start" } }),
     ]);

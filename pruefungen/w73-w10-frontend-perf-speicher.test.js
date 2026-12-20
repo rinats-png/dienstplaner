@@ -114,7 +114,7 @@ describe("W73-W10 Runde 1c — Server-Memory- & Unbounded-Cache-Audit (10.000 Ma
     expect(src).toContain("SK_FAKTOR_MAX = 5000");
     expect(src).toContain("SK_ZULETZT_MAX = 5000");
     expect(src).toContain("WIRKUNG_BEOBACHTET_MAX = 5000");
-    expect(src).toContain("skFaktorMerken(skFaktorSchl, Date.now())");
+    expect(src).toContain("skFaktorMerken(skFaktorSchl, Date.now())"); // zeit-ok: Quelltext-String-Prüfung, kein echter Zeitaufruf
   });
 
   it("ablage.mjs, teilweg.mjs, feiertage.mjs, schutzpruefung.mjs, schemas.mjs & versand.mjs: Cache-Deckel", () => {
