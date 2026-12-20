@@ -1083,7 +1083,7 @@ export function aufbewahrungAusGespeichert(altM, neuM) {
  * @param {string | null | undefined} [erstleitungPersonId]
  */
 function istVerifizierterInhaber(altM, sitzung, erstleitungPersonId = null) {
-  if (!sitzung || !sitzungsRolleBekannt(sitzung.rolle)) return false;
+  if (!sitzung || typeof sitzung.rolle !== "string") return false;
   if (sitzung.rolle === "betreiber") return true;
   if (sitzung.rolle !== "leitung" || !istObjekt(altM)) return false;
   const personId = sitzung.person !== null && sitzung.person !== undefined && sitzung.person !== ""

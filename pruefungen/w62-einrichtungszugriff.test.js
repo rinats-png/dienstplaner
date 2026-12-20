@@ -1298,7 +1298,9 @@ describe("EXT-SEC-LOCK — Schutz von inhaberId, einrichtungsUebernahmen & einri
     expect(getFremd.status).toBe(200);
     expect(getFremd.daten.bestand.mandanten).toHaveLength(1);
     expect(getFremd.daten.bestand.mandanten[0].id).toBe("m-lock");
-    expect(getFremd.roh).not.toContain("m-b");
+    expect(getFremd.daten.bestand.mandanten.some((x) => x.id === "m-b")).toBe(false);
+    expect(getFremd.roh).not.toContain("Südwacht Beta GmbH");
+    expect(getFremd.roh).not.toContain("bernd.chef@beta.example");
 
     // Nicht-Inhaber-Leitung versucht per PUT /api/bestand inhaberId, einrichtungsUebernahmen und einrichtungsvollmacht zu fälschen
     const forged = JSON.parse(JSON.stringify(getFremd.daten.bestand));
