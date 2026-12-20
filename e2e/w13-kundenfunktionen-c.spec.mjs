@@ -1,6 +1,7 @@
 /* W13-A: Echte Chromium-Playwright Browser-E2E für die 11 aktiven C-Kundenfunktionen.
    Aufruf: node e2e/w13-lauf.mjs (startet den Wegwerf-Server mit allen W13-Schaltern auf 127.0.0.1:3247). */
 import { test, expect } from "@playwright/test";
+import { dialogBestaetigen } from "./dialog-helfer.mjs";
 import { readFileSync } from "node:fs";
 import http from "node:http";
 import { hotp, base32Dekodieren, schrittZu } from "../server/lib/zweifaktor.mjs";
@@ -330,7 +331,6 @@ test("5. einsatz-auswertung & einsatz-nachweis: Auswerten + Erfassen (l1) + Best
 test("6. br-geltung-server & vertretung-aggregiert: Einheit festlegen, Hinweis & sichtStandard", async ({ browser }) => {
   const cxL = await browser.newContext({ viewport: { width: 1280, height: 900 } });
   const pgL = await cxL.newPage();
-  pgL.on("dialog", (d) => d.accept().catch(() => {}));
   await anmelden(pgL, "l6");
   await geheZu(pgL, "Team", "Personal");
   const karte = pgL.locator("[data-br-geltung]");
@@ -339,6 +339,11 @@ test("6. br-geltung-server & vertretung-aggregiert: Einheit festlegen, Hinweis &
   await expect(sel).toBeVisible();
   const respP = pgL.waitForResponse((r) => r.url().includes("/api/zugang-br-einheit") && r.status() === 200, { timeout: 15_000 });
   await sel.selectOption({ label: "Station Nord" });
+  await dialogBestaetigen(pgL, {
+    titel: "Geltungsbereich festlegen?",
+    knopf: "Festlegen",
+    text: ["Geltungsbereich des Betriebsratszugangs", "wird abgemeldet"],
+  });
   await respP;
   await expect(karte).toContainText("Station Nord", { timeout: 15_000 });
   await cxL.close();

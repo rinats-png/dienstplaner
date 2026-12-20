@@ -1,6 +1,7 @@
 /* W9-C: Echte Chromium-Playwright Browser-E2E-Prüfungen für Welle-8-UIs & mobilen Dunkelmodus.
    Aufruf: node e2e/w9-lauf.mjs (startet den Wegwerf-Server mit allen W9-Schaltern auf 127.0.0.1:3245). */
 import { test, expect } from "@playwright/test";
+import { dialogBestaetigen } from "./dialog-helfer.mjs";
 import { readFileSync } from "node:fs";
 import { hotp, base32Dekodieren, schrittZu } from "../server/lib/zweifaktor.mjs";
 
@@ -177,7 +178,7 @@ test("Szenario 1: lohn-zweite-freigabe & bt-selbststarts im Browser durchgängig
   // (1c) Aktiver Planer (p2, nach 14-Tage-Karenz) ruft Klärungsbericht ab, erzeugt die Lohnausgabe und gibt frei
   const ctxP = await browser.newContext({ viewport: { width: 1280, height: 850 }, acceptDownloads: true });
   const pgP = await ctxP.newPage();
-  pgP.on("dialog", (d) => d.accept().catch(() => {}));
+  pgP.on("dialog", (d) => d.accept().catch(() => {})); // exportDATEV (stammdaten.js:295) ist noch nativ
   await anmelden(pgP, "p2");
   await geheZu(pgP, "Abrechnungsdaten");
   await monatZu(pgP, META.monat);
@@ -193,13 +194,18 @@ test("Szenario 1: lohn-zweite-freigabe & bt-selbststarts im Browser durchgängig
   await expect(pgP.getByRole("button", { name: "Lohnexport freigeben" })).toBeVisible();
   await expect(pgP.getByRole("button", { name: "Lohnexport bestätigen" })).toHaveCount(0);
   await pgP.getByRole("button", { name: "Lohnexport freigeben" }).click();
+  await dialogBestaetigen(pgP, {
+    titel: "Lohnexport freigeben",
+    knopf: "Lohnexport freigeben",
+    text: ["Bestätigen muss danach eine andere Person"],
+  });
   await expect(pgP.getByText(/freigegeben am .* — bestätigen muss eine andere Person/)).toBeVisible({ timeout: 20_000 });
   await ctxP.close();
 
   // (1d) Leitung bestätigt „Lohnexport bestätigen“ — nach Neuladen dauerhaft sichtbar
   const ctxL2 = await browser.newContext({ viewport: { width: 1280, height: 850 }, acceptDownloads: true });
   const pgL2 = await ctxL2.newPage();
-  pgL2.on("dialog", (d) => d.accept().catch(() => {}));
+  pgL2.on("dialog", (d) => d.accept().catch(() => {})); // exportDATEV (stammdaten.js:295) ist noch nativ
   await anmelden(pgL2, "l1");
   await geheZu(pgL2, "Abrechnungsdaten");
   await monatZu(pgL2, META.monat);
@@ -215,6 +221,11 @@ test("Szenario 1: lohn-zweite-freigabe & bt-selbststarts im Browser durchgängig
     await pgL2.getByLabel("Begründung für den Lohnexport trotz Vormonat").fill("Vormonate liegen vor dem Start des Testbetriebs (W9)");
     await trotz.click();
   }
+  await dialogBestaetigen(pgL2, {
+    titel: "Lohnexport bestätigen",
+    knopf: "Lohnexport bestätigen",
+    text: ["Lohnexport für", "Korrekturprozess"],
+  });
   await expect(pgL2.getByText(/Lohnexport bestätigt am /)).toBeVisible({ timeout: 20_000 });
   await pgL2.reload({ waitUntil: "load" });
   await pgL2.waitForSelector(".kopfleiste, .m-tabs, .tc-kopf", { timeout: 30_000 });

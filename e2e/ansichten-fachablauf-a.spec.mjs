@@ -4,6 +4,7 @@
 
      werkzeug/isoliert.sh --zeit 600 --env E2E_PORT -- node e2e/produktiv-lauf.mjs e2e/ansichten-fachablauf-a.spec.mjs --project=1024x768 --project=390x844 --workers=1 --trace off */
 import { test, expect, geheZu } from "./hilfen.mjs";
+import { dialogBestaetigen } from "./dialog-helfer.mjs";
 import { produktivAn } from "./produktiv-schalter.mjs";
 import { versatzMs } from "./zeitbasis.mjs";
 import { anmeldenApi, api, mandant, testbetriebAnlegen, fehlerSammler, warteAufServer, sitzungOeffnen, schreiben, ohneQuerscrollen } from "./nutzerablauf-hilfen.mjs";
@@ -354,6 +355,11 @@ test.describe.serial("Ansichten-Fachabläufe A", () => {
     await geheZu(l.s, "Betrieb");
     const zeile = l.s.locator("div", { has: l.s.getByLabel("Name der Qualifikation") }).filter({ has: l.s.locator('input[value="Strahlenschutz Test"]') }).last();
     await zeile.getByRole("button", { name: "Entfernen" }).click();
+    await dialogBestaetigen(l.s, {
+      titel: "Qualifikation entfernen?",
+      knopf: "Entfernen",
+      text: ["Strahlenschutz Test"],
+    });
     await warteAufServer(C.leitungT, (m) => m.qualifikationen.some((q) => q.id === qid), false);
     await warteAufServer(C.leitungT, (m) => [person(m, "km-p05").qualifikationen.includes(qid), Object.keys(dienst(m, "OP").mindestQual || {}).includes(qid)], [false, false]);
     expect(fehler, "keine Konsolen-, Seiten- oder Netzfehler").toEqual([]);

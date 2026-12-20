@@ -24,6 +24,7 @@
    Laufkennung nur als eindeutiger Raumname. */
 import { readFile } from "node:fs/promises";
 import { test, expect, geheZu, schreibvorgaengeVerfolgen } from "./hilfen.mjs";
+import { dialogAbbrechen, dialogBestaetigen } from "./dialog-helfer.mjs";
 import { BASIS, BETREIBER_VAR } from "./umgebung.mjs";
 import { abnahmeHeute, versatzMs } from "./zeitbasis.mjs";
 
@@ -77,15 +78,6 @@ async function seiteZu(page, verfolgung) {
 const person = (id, nach, einheit, vor) => ({ id, vorname: vor, nachname: nach, rolle: "mitarbeiter", bereich: einheit,
   status: "aktiv", geburtstag: "1988-03-03", qualifikationen: [], eintritt: "2020-01-01", urlaubsanspruch: 30, wochenstunden: 39,
   zugehoerigkeit: [{ ab: "2020-01-01", einheitId: einheit }] });
-/** Rückfragen (window.confirm) selbst beantworten; das Fixture nimmt sonst jede an. */
-function rueckfragenSteuern(page) {
-  const gesehen = [];
-  let abbrechen = false;
-  page.removeAllListeners("dialog");
-  page.on("dialog", (d) => { gesehen.push({ typ: d.type(), text: d.message() });
-    if (abbrechen) d.dismiss().catch(() => {}); else d.accept().catch(() => {}); });
-  return { gesehen, abbrechen: (j) => { abbrechen = j; } };
-}
 const reiter = (page, name) => page.getByRole("radio", { name }).or(page.getByRole("tab", { name }))
   .or(page.getByRole("button", { name, exact: true })).first();
 
@@ -209,25 +201,28 @@ test.describe.serial("Lokale E2E-Abnahme Hauptfunktionen 2: Stempeln mit Pause, 
     const v = await schreibvorgaengeVerfolgen(page);
     await anmeldenBrowser(page, C.l);
     await geheZu(page, "Abrechnungsdaten");
-    const rf = rueckfragenSteuern(page);
     let downloads = 0;
     page.on("download", () => { downloads += 1; });
     /* abbrechen → keine Datei */
-    rf.abbrechen(true);
     await page.getByRole("button", { name: "Export", exact: true }).click();
-    await expect.poll(() => rf.gesehen.length).toBe(1);
-    expect(rf.gesehen[0].typ).toBe("confirm");
-    expect(rf.gesehen[0].text).toContain("zur Prüfung");
-    expect(rf.gesehen[0].text).toContain(`Betroffen: ${heute}`);
-    expect(rf.gesehen[0].text).toContain("Trotzdem jetzt ausgeben?");
+    await dialogAbbrechen(page, {
+      titel: "Zuschläge trotzdem exportieren?",
+      text: ["zur Prüfung", `Betroffen: ${heute}`, "Trotzdem jetzt ausgeben?"],
+    });
     await page.waitForLoadState("networkidle", { timeout: 15000 }).catch(() => {});
     expect(downloads, "abgebrochen: kein Download").toBe(0);
     /* bestätigen → CSV */
-    rf.abbrechen(false);
     /* Mit ungeprüften Ist-Zeiten zuerst die Begleitdatei (Entscheidung 14.12.2026 Nr. 6), dann die CSV. */
     const ladungen = (endung) => page.waitForEvent("download", (d) => d.suggestedFilename().endsWith(endung));
-    const [begleit, datei] = await Promise.all([ladungen("_ungeprueft.txt"), ladungen(".csv"),
-      page.getByRole("button", { name: "Export", exact: true }).click()]);
+    const begleitP = ladungen("_ungeprueft.txt");
+    const dateiP = ladungen(".csv");
+    await page.getByRole("button", { name: "Export", exact: true }).click();
+    await dialogBestaetigen(page, {
+      titel: "Zuschläge trotzdem exportieren?",
+      knopf: "Trotzdem ausgeben",
+      text: ["zur Prüfung", `Betroffen: ${heute}`, "Trotzdem jetzt ausgeben?"],
+    });
+    const [begleit, datei] = await Promise.all([begleitP, dateiP]);
     expect(datei.suggestedFilename()).toBe(`zuschlaege_VORLAEUFIG_mit_Planzeit_${YM}.csv`);
     expect(begleit.suggestedFilename()).toBe(`zuschlaege_VORLAEUFIG_mit_Planzeit_${YM}_ungeprueft.txt`);
     const liste = await readFile(await begleit.path(), "utf8");

@@ -8,6 +8,7 @@
 
    Aufruf: node e2e/w15-lauf.mjs */
 import { test, expect } from "@playwright/test";
+import { dialogBestaetigen } from "./dialog-helfer.mjs";
 import { readFileSync } from "node:fs";
 import { hotp, base32Dekodieren, schrittZu } from "../server/lib/zweifaktor.mjs";
 import { pruefen } from "../src/lib/fachlogik.js";
@@ -151,14 +152,21 @@ async function warteSpeichern(page, aktion) {
   return res;
 }
 
-async function warteAbschlussApi(page, aktion, erwartet = 200) {
-  const resP = page.waitForResponse(
-    (r) => new URL(r.url()).pathname === "/api/monatsabschluss" && r.request().method() === "POST",
-    { timeout: 25_000 },
-  );
+async function warteAbschlussApi(page, aktion, erwartet = 200, { trotzPrueffaellen = false } = {}) {
+  const istAbschluss = (r) => new URL(r.url()).pathname === "/api/monatsabschluss" && r.request().method() === "POST";
+  const resP = page.waitForResponse(istAbschluss, { timeout: 25_000 });
   await aktion();
-  const res = await resP;
-  const body = await res.json().catch(() => ({}));
+  let res = await resP;
+  let body = await res.json().catch(() => ({}));
+  if (trotzPrueffaellen && res.status() !== erwartet && body && body.code === "ABSCHLUSS_PRUEFFAELLE") {
+    const resP2 = page.waitForResponse(istAbschluss, { timeout: 25_000 });
+    await dialogBestaetigen(page, {
+      titel: "Trotz Prüffällen abschließen?",
+      knopf: "Trotzdem abschließen",
+    });
+    res = await resP2;
+    body = await res.json().catch(() => ({}));
+  }
   expect(res.status(), `POST /api/monatsabschluss: ${JSON.stringify(body).slice(0, 300)}`).toBe(erwartet);
   await page.waitForLoadState("networkidle", { timeout: 10_000 }).catch(() => {});
   return body;
@@ -234,7 +242,7 @@ function fehlerSammler(page) {
    ========================================================================== */
 test("1. AusnahmeGesetzlichAbschluss: gesetzliche Korrekturrevision mit einer Leitung abschließen + Protokoll nach Reload", async ({ page }) => {
   const fehler = fehlerSammler(page);
-  page.on("dialog", (d) => d.accept());
+  page.on("dialog", (d) => d.accept().catch(() => {})); // exportDATEV (stammdaten.js:295) ist noch nativ
   await anmelden(page, "l1");
   const initData = await serverBestand(page);
   expect(initData.lohn?.ausnahmeGesetzlich, "Server meldet ausnahmeGesetzlich").toBe(true);
@@ -245,7 +253,7 @@ test("1. AusnahmeGesetzlichAbschluss: gesetzliche Korrekturrevision mit einer Le
   await tabKlick(page, "Stempelbefunde");
 
   // 1) Vormonat abschließen (Prüffall-Dialog ggf. bestätigen), Lohnausgabe erzeugen (EXPORT_STAND) + Lohnexport Revision 1 bestätigen.
-  await warteAbschlussApi(page, () => page.getByRole("button", { name: "Monat abschließen" }).click());
+  await warteAbschlussApi(page, () => page.getByRole("button", { name: "Monat abschließen" }).click(), 200, { trotzPrueffaellen: true });
   await tabKlick(page, "Lohnausgabe");
   const csvBtn = page.getByRole("button", { name: /^(Als CSV ausgeben|Zwischenstand als CSV)$/ });
   await expect(csvBtn).toBeVisible({ timeout: 15_000 });
@@ -261,8 +269,20 @@ test("1. AusnahmeGesetzlichAbschluss: gesetzliche Korrekturrevision mit einer Le
     const optVal = await kat.locator("option").nth(1).getAttribute("value");
     await kat.selectOption(optVal || "vor-inbetriebnahme");
     await page.getByLabel("Begründung für den Lohnexport trotz Vormonat").fill("W15 Vormonate lagen vor der Inbetriebnahme.");
-    await warteAbschlussApi(page, () => trotzBtn.click());
+    await warteAbschlussApi(page, async () => {
+      await trotzBtn.click();
+      await dialogBestaetigen(page, {
+        titel: "Lohnexport bestätigen",
+        knopf: "Lohnexport bestätigen",
+        text: ["Lohnexport für", "Korrekturprozess"],
+      });
+    });
   } else {
+    await dialogBestaetigen(page, {
+      titel: "Lohnexport bestätigen",
+      knopf: "Lohnexport bestätigen",
+      text: ["Lohnexport für", "Korrekturprozess"],
+    });
     // Ohne Vormonat-Rückfrage wurde bereits POST /api/monatsabschluss ausgelöst.
     await expect(page.getByRole("button", { name: "Korrektur beginnen" })).toBeVisible({ timeout: 20_000 });
   }
@@ -303,7 +323,7 @@ test("1. AusnahmeGesetzlichAbschluss: gesetzliche Korrekturrevision mit einer Le
   const begruendung = "Gesetzliche Nachberechnung gemaess Pruefbescheid W15-2026-01.";
   await eingabe.fill(begruendung);
   await expect(abschliessen).toBeEnabled();
-  await warteAbschlussApi(page, () => abschliessen.click());
+  await warteAbschlussApi(page, () => abschliessen.click(), 200, { trotzPrueffaellen: true });
 
   // 5) Reload + Protokoll & Serverstand prüfen.
   await neuLaden(page);
