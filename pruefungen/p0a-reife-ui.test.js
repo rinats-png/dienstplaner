@@ -26,7 +26,7 @@ import {
   sprungAusfuehren,
 } from "../src/lib/planungsreife-konfig.js";
 import { Planungsreife, reifeFuerMonat } from "../src/ansichten/planungsreife.jsx";
-import { PlanungsreifeKarte } from "../src/ansichten/automatisierung/PlanungsreifeKarte.jsx";
+import { PlanungsreifeKarte, AutoEntwurfBereich } from "../src/ansichten/automatisierung/PlanungsreifeKarte.jsx";
 import { AutomatikEinstellungen } from "../src/ansichten/automatisierung/AutomatikEinstellungen.jsx";
 import { PlanerSteuerungAnsicht } from "../src/ansichten/planer-steuerung.jsx";
 import { Regelwerk, RegelZahlFeld } from "../src/ansichten/regelwerk.jsx";
@@ -302,5 +302,116 @@ describe("P0-A H2 — Verdrahtung, Crystal-1.5-Tokens (0 harte Farbliterale) & W
     expect(lies("src/ansichten/einstellungen.jsx")).toContain('id="einstellungen-vorgaben"');
     expect(lies("src/ansichten/einstellungen.jsx")).toContain("<PlanerSteuerung sitz={sitz} akt={akt} gehZu={gehZu} />");
     expect(lies("src/ansichten/einstellungen.jsx")).toContain("<AutomatikEinstellungen sitz={sitz} akt={akt} gehZu={gehZu} />");
+  });
+});
+
+describe("FB1-10 — AutoEntwurfBereich zeigt Status, Zeitraum, Besetzung, Konflikte & zweistufige Übernahme", () => {
+  const musterEntwurf = (extra = {}) => ({
+    aufgabeId: "auto-0123456789abcdef01234567",
+    ym: "2027-02",
+    basis: `sha256:${"a".repeat(64)}`,
+    entwurfHash: null,
+    status: "ok",
+    teilplan: false,
+    aktuell: true,
+    uebernommen: false,
+    veroeffentlicht: false,
+    erzeugtAm: "2026-12-20T10:00:00.000Z",
+    gesetzt: [
+      { personId: "p1", datum: "2027-02-01", dienstId: "F", art: "aufbau" },
+      { personId: "p2", datum: "2027-02-02", dienstId: "F", art: "aufbau" },
+    ],
+    tageszuordnungen: [],
+    offen: [],
+    ursachenUnvollstaendig: 0,
+    angeheftet: 1,
+    ausgeschlosseneIds: null,
+    voraussetzungen: [],
+    rang: { gesetz: 0, muss: 0 },
+    nichtBewertet: [],
+    bericht: { ok: true, zusammenfassung: { stellen: { gesamt: 2, voll: 2, offen: 0, bedarfOffen: 0 } } },
+    ...extra,
+  });
+
+  it("rendert bereiten Auto-Entwurf mit Besetzungsdaten, Zeitraum, Nicht-veröffentlicht-Status und Prüf-Knopf", () => {
+    const m = vollBetrieb();
+    const html = renderToStaticMarkup(h(AutoEntwurfBereich, {
+      m,
+      entwurf: musterEntwurf(),
+      entwurfZiel: "entwurf",
+      darfUebernehmen: true,
+    }));
+    expect(html).toContain('data-testid="auto-entwurf-bereich"');
+    expect(html).toContain("Auto-Entwurf · 2027-02");
+    expect(html).toContain("01.02.2027 – 02.02.2027");
+    expect(html).toContain("Entwurf bereit");
+    expect(html).toContain("Nicht veröffentlicht");
+    expect(html).toContain("Unveröffentlichter Monatsentwurf");
+    expect(html).toContain("Anna Leitung");
+    expect(html).toContain("Früh");
+    expect(html).toContain("2 / 2");
+    expect(html).toContain("Auto-Entwurf prüfen");
+    expect(html).not.toContain("Übernahme bestätigen");
+  });
+
+  it("zeigt Bestätigungsschritt erst nach bestandener Prüfung für exakt dieselbe Revision", () => {
+    const m = vollBetrieb();
+    const entwurf = musterEntwurf();
+    const html = renderToStaticMarkup(h(AutoEntwurfBereich, {
+      m,
+      entwurf,
+      entwurfZiel: "plan",
+      darfUebernehmen: true,
+      pruefStand: { aufgabeId: entwurf.aufgabeId, basis: entwurf.basis, entwurfHash: null, anzahl: 2, ziel: "plan" },
+    }));
+    expect(html).toContain("Prüfung bestanden:");
+    expect(html).toContain("Es wurde noch nichts geschrieben.");
+    expect(html).toContain("Übernahme bestätigen (2)");
+    expect(html).toContain("Abbrechen");
+  });
+
+  it("rendert Teilplan-, Konflikt- und Veraltet-Hinweise und sperrt Übernahme bei veraltet / übernommen / ohne Recht", () => {
+    const m = vollBetrieb();
+    const teilplanHtml = renderToStaticMarkup(h(AutoEntwurfBereich, {
+      m,
+      entwurf: musterEntwurf({
+        status: "teilplan",
+        teilplan: true,
+        ausgeschlosseneIds: { personen: ["p2"] },
+        voraussetzungen: [{ punkt: "vertragsstunden", text: "Vertragsstunden fehlen" }],
+        offen: [{ datum: "2027-02-03", dienstId: "F", grund: "ruhezeit" }],
+        ursachenUnvollstaendig: 1,
+        nichtBewertet: ["wunsch"],
+      }),
+      darfUebernehmen: false,
+    }));
+    expect(teilplanHtml).toContain("Teilplan bereit");
+    expect(teilplanHtml).toContain("1 Person vorerst ausgeklammert");
+    expect(teilplanHtml).toContain("Vertragsstunden fehlen");
+    expect(teilplanHtml).toContain("1 offene Stelle unbesetzt");
+    expect(teilplanHtml).toContain("03.02.2027 Früh (ruhezeit)");
+    expect(teilplanHtml).toContain("Ursachenanalyse für 1 Stelle unvollständig");
+    expect(teilplanHtml).toContain("wunsch");
+    expect(teilplanHtml).not.toContain("Auto-Entwurf prüfen");
+
+    const veraltetHtml = renderToStaticMarkup(h(AutoEntwurfBereich, {
+      m,
+      entwurf: musterEntwurf({ aktuell: false }),
+      darfUebernehmen: true,
+    }));
+    expect(veraltetHtml).toContain("Veraltet");
+    expect(veraltetHtml).toContain("Plan oder Regeln wurden nach der Erstellung geändert");
+    expect(veraltetHtml).not.toContain("Auto-Entwurf prüfen");
+
+    const uebernommenHtml = renderToStaticMarkup(h(AutoEntwurfBereich, {
+      m,
+      entwurf: musterEntwurf({ uebernommen: true, uebernommenAm: "2026-12-20T10:15:00.000Z", uebernommenAnzahl: 2 }),
+      darfUebernehmen: true,
+      onNeuLaden: () => {},
+    }));
+    expect(uebernommenHtml).toContain("Übernommen");
+    expect(uebernommenHtml).toContain("(2 Einteilungen)");
+    expect(uebernommenHtml).toContain("Ansicht neu laden");
+    expect(uebernommenHtml).not.toContain("Auto-Entwurf prüfen");
   });
 });

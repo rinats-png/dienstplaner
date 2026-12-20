@@ -1,13 +1,14 @@
 /* Crystal 1.5 — PlanungsreifeKarte (P0-A § 4.1, § 4.7)
    Eingebunden in heute -> start und planung -> plan; kein neuer Navigationspunkt. */
 import { useEffect, useMemo, useState } from "react";
-import { CrystalKarte, CrystalHinweisKompakt } from "../../crystal15/CrystalFormen.jsx";
+import { CrystalKarte, CrystalEinlass, CrystalHinweisKompakt } from "../../crystal15/CrystalFormen.jsx";
 import { Btn, Pill } from "../../ui/bausteine.jsx";
 import { darf } from "../../lib/berechtigung.js";
 import { sitzungsKopf, zugangsdaten } from "../../speicher.js";
 import { heute as heuteTag } from "../../lib/datum.js";
 import { reifeFuerMonat } from "../planungsreife.jsx";
 import { reifePunkteFuerAnzeige, reifeUrteilMitKonfig, sprungAusfuehren } from "../../lib/planungsreife-konfig.js";
+import { planerWegFehler, VORSCHLAG_NEU_LADEN } from "../../lib/planer-oberflaeche.js";
 import "../../crystal15/automatisierung-ui.css";
 
 const TONE = {
@@ -22,13 +23,328 @@ const PRIO_PILL = {
   hinweis: { tone: "neutral", zeichen: "●", label: "Hinweis" },
 };
 
+const AUTO_FEHLER_TEXT = {
+  "entwurf-unbekannt": "Für diesen Monat liegt kein gespeicherter Auto-Entwurf vor. Es wurde nichts verändert.",
+  "nicht-automatisch": "Die automatische Planung ist für diesen Betrieb nicht aktiviert. Es wurde nichts übernommen.",
+};
+
 const MAX_NAMEN = 6;
 const MAX_ZEILEN = 8;
+const MAX_ENTWURF_ZEILEN = 20;
+const MAX_HINWEISE_OFFEN = 5;
 
 function modusText(modus) {
   if (modus === "automatisch") return "Aktiv (Entwurf)";
   if (modus === "knopfdruck" || modus === "manuell") return "Auf Knopfdruck";
   return "Deaktiviert";
+}
+
+function formatDatumKurz(iso) {
+  if (typeof iso !== "string" || !/^\d{4}-\d{2}-\d{2}$/.test(iso)) return iso || "";
+  return `${iso.slice(8, 10)}.${iso.slice(5, 7)}.${iso.slice(0, 4)}`;
+}
+
+function formatZeitpunkt(iso) {
+  if (typeof iso !== "string" || !iso) return "";
+  try {
+    const t = new Date(iso);
+    if (!Number.isFinite(t.getTime())) return iso.slice(0, 16);
+    return t.toLocaleString("de-DE", { timeZone: "Europe/Berlin", dateStyle: "short", timeStyle: "short" });
+  } catch {
+    return iso.slice(0, 16);
+  }
+}
+
+function autoWegFehler(status, daten, schreibend = false) {
+  const code = daten && typeof daten.code === "string" ? daten.code : null;
+  if (code && Object.prototype.hasOwnProperty.call(AUTO_FEHLER_TEXT, code)) {
+    return { code, text: AUTO_FEHLER_TEXT[code], neuLaden: code === "entwurf-unbekannt" };
+  }
+  return planerWegFehler(status, daten, { schreibend });
+}
+
+function entwurfStatusMeta(entwurf) {
+  if (entwurf.uebernommen === true) return { tone: "ok", zeichen: "●", text: "Übernommen" };
+  if (entwurf.aktuell === false) return { tone: "danger", zeichen: "▲", text: "Veraltet" };
+  if (entwurf.status === "teilplan" || entwurf.teilplan === true) return { tone: "warn", zeichen: "◆", text: "Teilplan bereit" };
+  return { tone: "accent", zeichen: "●", text: "Entwurf bereit" };
+}
+
+function entwurfWarnungen(entwurf, diensteMap) {
+  const warnungen = [];
+  if (entwurf.aktuell === false && entwurf.uebernommen !== true) {
+    warnungen.push({
+      id: "veraltet",
+      prioritaet: "kritisch",
+      titel: "Plan oder Regeln wurden nach der Erstellung geändert",
+      detail: "Dieser Auto-Entwurf ist veraltet und kann nicht übernommen werden. Bitte einen neuen Auto-Entwurf anstoßen.",
+    });
+  }
+  if (entwurf.rang && ((Number(entwurf.rang.gesetz) || 0) > 0 || (Number(entwurf.rang.muss) || 0) > 0)) {
+    warnungen.push({
+      id: "regelkonflikt",
+      prioritaet: "kritisch",
+      titel: "Regelverstoß im Entwurf gemeldet",
+      detail: `Gesetz: ${Number(entwurf.rang.gesetz) || 0}, Pflichtvorgaben: ${Number(entwurf.rang.muss) || 0}. Bitte vor einer Übernahme prüfen.`,
+    });
+  }
+  const ausgeschl = entwurf.ausgeschlosseneIds && Array.isArray(entwurf.ausgeschlosseneIds.personen)
+    ? entwurf.ausgeschlosseneIds.personen.length : 0;
+  const voraussetzungen = Array.isArray(entwurf.voraussetzungen) ? entwurf.voraussetzungen : [];
+  if (entwurf.status === "teilplan" || entwurf.teilplan === true || ausgeschl > 0) {
+    const gruende = voraussetzungen.map((v) => (v && v.text ? String(v.text) : "")).filter(Boolean).slice(0, 3);
+    warnungen.push({
+      id: "teilplan",
+      prioritaet: "hoch",
+      titel: ausgeschl > 0 ? `Teilplan: ${ausgeschl} Person${ausgeschl === 1 ? "" : "en"} vorerst ausgeklammert` : "Teilplan mit offenen Voraussetzungen",
+      detail: gruende.length ? gruende.join(" · ") : "Einige Voraussetzungen fehlten bei der Berechnung.",
+    });
+  }
+  const offen = Array.isArray(entwurf.offen) ? entwurf.offen : [];
+  if (offen.length > 0) {
+    const beispiele = offen.slice(0, MAX_HINWEISE_OFFEN).map((o) => {
+      if (!o || typeof o !== "object") return "";
+      const tag = formatDatumKurz(o.datum);
+      const dienst = diensteMap.get(String(o.dienstId)) || String(o.dienstId || "Dienst");
+      const grund = o.grund ? ` (${o.grund})` : "";
+      return [tag, dienst].filter(Boolean).join(" ") + grund;
+    }).filter(Boolean);
+    const rest = offen.length - beispiele.length;
+    warnungen.push({
+      id: "offen",
+      prioritaet: "hoch",
+      titel: `${offen.length} offene Stelle${offen.length === 1 ? "" : "n"} unbesetzt`,
+      detail: beispiele.length
+        ? `${beispiele.join(" · ")}${rest > 0 ? ` · und ${rest} weitere` : ""}`
+        : "Die offenen Stellen wurden ohne Regelverstoß belassen.",
+    });
+  }
+  if ((Number(entwurf.ursachenUnvollstaendig) || 0) > 0) {
+    warnungen.push({
+      id: "ursachen",
+      prioritaet: "hinweis",
+      titel: `Ursachenanalyse für ${Number(entwurf.ursachenUnvollstaendig)} Stelle${Number(entwurf.ursachenUnvollstaendig) === 1 ? "" : "n"} unvollständig`,
+      detail: "Die Detailprüfung erreichte ihre Rechengrenze.",
+    });
+  }
+  if (entwurf.bericht && entwurf.bericht.zusammenfassung && entwurf.bericht.zusammenfassung.konflikte
+    && entwurf.bericht.zusammenfassung.konflikte.abgeschnitten === true) {
+    warnungen.push({
+      id: "abgeschnitten",
+      prioritaet: "hinweis",
+      titel: "Konfliktliste im Bericht gekürzt",
+      detail: "Es liegen mehr Konflikte vor, als einzeln aufgeführt werden.",
+    });
+  }
+  const nichtBewertet = Array.isArray(entwurf.nichtBewertet) ? entwurf.nichtBewertet.filter(Boolean) : [];
+  if (nichtBewertet.length > 0) {
+    warnungen.push({
+      id: "nicht-bewertet",
+      prioritaet: "hinweis",
+      titel: "Nicht vollständig bewertete Kriterien",
+      detail: nichtBewertet.slice(0, 4).join(", "),
+    });
+  }
+  return warnungen;
+}
+
+export function AutoEntwurfBereich({
+  m,
+  entwurf,
+  entwurfZiel = "plan",
+  darfUebernehmen = false,
+  pruefStand = null,
+  laeuft = false,
+  meldung = "",
+  onPruefen = null,
+  onBestaetigen = null,
+  onAbbrechen = null,
+  onNeuLaden = null,
+}) {
+  if (!entwurf || typeof entwurf !== "object") return null;
+
+  const gesetzt = Array.isArray(entwurf.gesetzt) ? entwurf.gesetzt : [];
+  const offen = Array.isArray(entwurf.offen) ? entwurf.offen : [];
+  const zuordnungen = new Map(
+    (Array.isArray(entwurf.tageszuordnungen) ? entwurf.tageszuordnungen : [])
+      .filter((z) => z && typeof z === "object")
+      .map((z) => [`${z.personId}|${z.datum}`, String(z.einheitId || "")]),
+  );
+  const personenMap = new Map(
+    (m && Array.isArray(m.personen) ? m.personen : [])
+      .map((p) => [String(p.id), `${p.vorname || ""} ${p.nachname || ""}`.trim() || String(p.id)]),
+  );
+  const diensteMap = new Map(
+    (m && Array.isArray(m.dienstarten) ? m.dienstarten : [])
+      .map((d) => [String(d.id), d.name || String(d.id)]),
+  );
+  const einheitenMap = new Map(
+    (m && Array.isArray(m.einheiten) ? m.einheiten : [])
+      .map((e) => [String(e.id), e.name || String(e.id)]),
+  );
+
+  const daten = gesetzt.map((g) => (g && typeof g.datum === "string" ? g.datum : "")).filter(Boolean).sort();
+  const zeitraumText = daten.length
+    ? `${formatDatumKurz(daten[0])} – ${formatDatumKurz(daten[daten.length - 1])}`
+    : String(entwurf.ym || "");
+  const erzeugtText = formatZeitpunkt(entwurf.erzeugtAm);
+  const uebernommenText = formatZeitpunkt(entwurf.uebernommenAm);
+  const meta = entwurfStatusMeta(entwurf);
+  const warnungen = entwurfWarnungen(entwurf, diensteMap);
+  const stellen = entwurf.bericht && entwurf.bericht.zusammenfassung ? entwurf.bericht.zusammenfassung.stellen : null;
+  const zielText = entwurfZiel === "entwurf"
+    ? "Unveröffentlichter Monatsentwurf"
+    : "Monatsplan (geschützt bis zur Freigabe)";
+
+  const pruefPassend = !!(
+    pruefStand
+    && pruefStand.aufgabeId === entwurf.aufgabeId
+    && pruefStand.basis === entwurf.basis
+    && (pruefStand.entwurfHash ?? null) === (entwurf.entwurfHash ?? null)
+  );
+  const kannPruefen = !!(darfUebernehmen && entwurf.uebernommen !== true && entwurf.aktuell !== false
+    && gesetzt.length > 0 && entwurf.aufgabeId && entwurf.basis);
+
+  const vorschauEintraege = gesetzt.slice(0, MAX_ENTWURF_ZEILEN);
+  const weitereEintraege = Math.max(0, gesetzt.length - vorschauEintraege.length);
+
+  return (
+    <CrystalEinlass
+      className="p0-auto-entwurf"
+      role="region"
+      aria-label={`Gespeicherter Auto-Entwurf ${entwurf.ym || ""}`.trim()}
+      data-testid="auto-entwurf-bereich"
+    >
+      <div className="p0-auto-kopf">
+        <div className="p0-titelgruppe">
+          <h3 className="p0-auto-titel">Auto-Entwurf · {entwurf.ym}</h3>
+          <p className="p0-unter">
+            Zeitraum: <b>{zeitraumText}</b>
+            {erzeugtText ? ` · Erstellt: ${erzeugtText}` : ""}
+            {` · Ziel: ${zielText}`}
+          </p>
+        </div>
+        <div className="p0-auto-pills">
+          <Pill tone={meta.tone} size="sm">
+            <span aria-hidden="true">{meta.zeichen} </span>{meta.text}
+          </Pill>
+          <Pill tone={entwurf.veroeffentlicht === true ? "warn" : "neutral"} size="sm">
+            <span aria-hidden="true">{entwurf.veroeffentlicht === true ? "◆ " : "● "}</span>
+            {entwurf.veroeffentlicht === true ? "Veröffentlicht" : "Nicht veröffentlicht"}
+          </Pill>
+        </div>
+      </div>
+
+      <div className="p0-kennzahlen" aria-label="Besetzungsdaten des Auto-Entwurfs">
+        <div className="p0-wert">
+          <small>Eingeplant</small>
+          <b>{gesetzt.length}</b>
+        </div>
+        <div className="p0-wert">
+          <small>Offene Stellen</small>
+          <b>{offen.length}</b>
+        </div>
+        <div className="p0-wert">
+          <small>Fixiert (geschützt)</small>
+          <b>{Number(entwurf.angeheftet) || 0}</b>
+        </div>
+        <div className="p0-wert">
+          <small>Besetzte Stellen</small>
+          <b>{stellen ? `${Number(stellen.voll) || 0} / ${Number(stellen.gesamt) || 0}` : "—"}</b>
+        </div>
+      </div>
+
+      {warnungen.length > 0 && (
+        <ul className="p0-liste" aria-label="Konflikt- und Warnhinweise zum Auto-Entwurf">
+          {warnungen.map((w) => {
+            const prio = PRIO_PILL[w.prioritaet] || PRIO_PILL.hinweis;
+            return (
+              <li key={w.id} className="p0-zeile" data-prio={w.prioritaet}>
+                <div className="p0-zeile-text">
+                  <div className="p0-zeile-meta">
+                    <Pill tone={prio.tone} size="sm">
+                      <span aria-hidden="true">{prio.zeichen} </span>{prio.label}
+                    </Pill>
+                  </div>
+                  <b>{w.titel}</b>
+                  {w.detail && <small>{w.detail}</small>}
+                </div>
+              </li>
+            );
+          })}
+        </ul>
+      )}
+
+      {vorschauEintraege.length > 0 && (
+        <details className="p0-details">
+          <summary>Geplante Einteilungen anzeigen ({gesetzt.length})</summary>
+          <ul className="p0-auto-eintraege" aria-label="Vorgeschlagene Einteilungen">
+            {vorschauEintraege.map((g, idx) => {
+              const pName = personenMap.get(String(g.personId)) || "Beschäftigte Person";
+              const dName = diensteMap.get(String(g.dienstId)) || String(g.dienstId || "");
+              const eId = zuordnungen.get(`${g.personId}|${g.datum}`);
+              const eName = eId ? (einheitenMap.get(eId) || eId) : "";
+              return (
+                <li key={`${g.personId}|${g.datum}|${g.dienstId}|${idx}`} className="p0-auto-eintrag">
+                  <span><b>{formatDatumKurz(g.datum)}</b> · {pName}</span>
+                  <span>{dName}{eName ? ` · ${eName}` : ""}</span>
+                </li>
+              );
+            })}
+          </ul>
+          {weitereEintraege > 0 && (
+            <p className="p0-hinweis" style={{ marginTop: 6 }}>
+              Und {weitereEintraege} weitere Einteilung{weitereEintraege === 1 ? "" : "en"} in diesem Entwurf.
+            </p>
+          )}
+        </details>
+      )}
+
+      {entwurf.uebernommen === true && (
+        <p className="p0-hinweis" role="status">
+          Dieser Auto-Entwurf wurde{uebernommenText ? ` am ${uebernommenText}` : ""} übernommen
+          {Number.isInteger(entwurf.uebernommenAnzahl) ? ` (${entwurf.uebernommenAnzahl} Einteilungen)` : ""}.
+          Für Beschäftigte bleibt er bis zur Freigabe unsichtbar.
+        </p>
+      )}
+
+      {entwurf.uebernommen === true && onNeuLaden && (
+        <div className="p0-aktionen">
+          <Btn size="sm" kind="quiet" onClick={onNeuLaden}>Ansicht neu laden</Btn>
+        </div>
+      )}
+
+      {kannPruefen && !pruefPassend && (
+        <div className="p0-aktionen">
+          <Btn size="sm" kind="primary" disabled={laeuft} onClick={onPruefen}>
+            {laeuft ? "Wird geprüft …" : "Auto-Entwurf prüfen"}
+          </Btn>
+        </div>
+      )}
+
+      {kannPruefen && pruefPassend && (
+        <div className="p0-auto-bestaetigung" role="region" aria-label="Übernahme bestätigen">
+          <p className="p0-hinweis">
+            <b>Prüfung bestanden:</b> {pruefStand.anzahl} Einteilung{pruefStand.anzahl === 1 ? "" : "en"} können
+            in <b>{pruefStand.ziel === "entwurf" ? "den unveröffentlichten Monatsentwurf" : "den Monatsplan (geschützt bis zur Freigabe)"}</b> übernommen werden.
+            Es wurde noch nichts geschrieben.
+          </p>
+          <div className="p0-aktionen">
+            <Btn size="sm" kind="primary" disabled={laeuft} onClick={onBestaetigen}>
+              {laeuft ? "Wird übernommen …" : `Übernahme bestätigen (${pruefStand.anzahl})`}
+            </Btn>
+            <Btn size="sm" kind="quiet" disabled={laeuft} onClick={onAbbrechen}>
+              Abbrechen
+            </Btn>
+          </div>
+        </div>
+      )}
+
+      {meldung && (
+        <p className="p0-hinweis" role="status" aria-live="polite">{meldung}</p>
+      )}
+    </CrystalEinlass>
+  );
 }
 
 export function PlanungsreifeKarte({ sitz, ym, gehZu, nurBeiLuecken = false }) {
@@ -48,6 +364,17 @@ export function PlanungsreifeKarte({ sitz, ym, gehZu, nurBeiLuecken = false }) {
   const monat = ym || heuteTag().slice(0, 7);
   const [autoStatus, setAutoStatus] = useState(null);
   const [autoMeldung, setAutoMeldung] = useState("");
+  const [entwurfMeldung, setEntwurfMeldung] = useState("");
+  const [pruefStand, setPruefStand] = useState(null);
+  const [autoLaeuft, setAutoLaeuft] = useState(false);
+  const [ladeZaehler, setLadeZaehler] = useState(0);
+
+  useEffect(() => {
+    setAutoStatus(null);
+    setAutoMeldung("");
+    setEntwurfMeldung("");
+    setPruefStand(null);
+  }, [mId, monat, darfAutoStatus]);
 
   useEffect(() => {
     if (!mId || !darfAutoStatus || typeof fetch !== "function") return;
@@ -57,7 +384,9 @@ export function PlanungsreifeKarte({ sitz, ym, gehZu, nurBeiLuecken = false }) {
       .then((d) => { if (aktiv && d && d.ok === true) setAutoStatus(d); })
       .catch(() => {});
     return () => { aktiv = false; };
-  }, [mId, monat, darfAutoStatus]);
+  }, [mId, monat, darfAutoStatus, ladeZaehler]);
+
+  const statusNeuLaden = () => setLadeZaehler((n) => n + 1);
 
   const ausloesen = async () => {
     try {
@@ -68,9 +397,102 @@ export function PlanungsreifeKarte({ sitz, ym, gehZu, nurBeiLuecken = false }) {
         body: JSON.stringify({ ym: monat }),
       });
       const d = await r.json().catch(() => ({}));
-      setAutoMeldung(r.ok ? `Auto-Lauf vorgemerkt (${d.zustand || "wartet_debounce"}).` : (d.fehler || d.code || "Auslösung nicht möglich."));
+      setAutoMeldung(r.ok ? `Auto-Lauf vorgemerkt (${d.zustand || "wartet_debounce"}).` : autoWegFehler(r.status, d).text);
+      if (r.ok) statusNeuLaden();
     } catch {
       setAutoMeldung("Server derzeit nicht erreichbar.");
+    }
+  };
+
+  const entwurfPruefen = async () => {
+    const entwurf = autoStatus && autoStatus.entwurf;
+    if (!entwurf || autoLaeuft) return;
+    setAutoLaeuft(true);
+    setEntwurfMeldung("");
+    try {
+      const r = await fetch("/api/planer-auto-uebernehmen", {
+        method: "POST",
+        credentials: "same-origin",
+        headers: sitzungsKopf(),
+        body: JSON.stringify({
+          ym: monat,
+          aufgabeId: entwurf.aufgabeId,
+          basis: entwurf.basis,
+          entwurfHash: entwurf.entwurfHash ?? null,
+          bestaetigt: false,
+        }),
+      });
+      const d = await r.json().catch(() => ({}));
+      if (!r.ok || d.ok !== true) {
+        const f = autoWegFehler(r.status, d, false);
+        setPruefStand(null);
+        setEntwurfMeldung(f.text);
+        if (f.neuLaden || (f.code && VORSCHLAG_NEU_LADEN.includes(f.code))) statusNeuLaden();
+        return;
+      }
+      setPruefStand({
+        aufgabeId: d.aufgabeId,
+        basis: d.basis,
+        entwurfHash: d.entwurfHash ?? null,
+        anzahl: d.anzahl,
+        ziel: d.ziel || (autoStatus && autoStatus.entwurfZiel) || "plan",
+      });
+    } catch {
+      setPruefStand(null);
+      setEntwurfMeldung("Server derzeit nicht erreichbar. Es wurde nichts verändert.");
+    } finally {
+      setAutoLaeuft(false);
+    }
+  };
+
+  const entwurfUebernehmen = async () => {
+    const entwurf = autoStatus && autoStatus.entwurf;
+    if (!entwurf || !pruefStand || autoLaeuft) return;
+    if (pruefStand.aufgabeId !== entwurf.aufgabeId || pruefStand.basis !== entwurf.basis) {
+      setPruefStand(null);
+      setEntwurfMeldung("Der Entwurf hat sich geändert. Bitte erneut prüfen.");
+      return;
+    }
+    setAutoLaeuft(true);
+    setEntwurfMeldung("");
+    try {
+      const r = await fetch("/api/planer-auto-uebernehmen", {
+        method: "POST",
+        credentials: "same-origin",
+        headers: sitzungsKopf(),
+        body: JSON.stringify({
+          ym: monat,
+          aufgabeId: pruefStand.aufgabeId,
+          basis: pruefStand.basis,
+          entwurfHash: pruefStand.entwurfHash ?? null,
+          bestaetigt: true,
+        }),
+      });
+      const d = await r.json().catch(() => ({}));
+      if (!r.ok || d.ok !== true) {
+        const f = autoWegFehler(r.status, d, true);
+        setPruefStand(null);
+        setEntwurfMeldung(f.text);
+        if (f.neuLaden || (f.code && VORSCHLAG_NEU_LADEN.includes(f.code))) statusNeuLaden();
+        return;
+      }
+      setPruefStand(null);
+      setAutoStatus((alt) => (alt && alt.entwurf ? {
+        ...alt,
+        entwurf: {
+          ...alt.entwurf,
+          uebernommen: true,
+          uebernommenAnzahl: d.anzahl,
+          uebernahmeId: d.uebernahme,
+        },
+      } : alt));
+      setEntwurfMeldung(`${d.anzahl} Einteilung${d.anzahl === 1 ? "" : "en"} wurden übernommen. Bitte die Ansicht neu laden, um den aktualisierten Plan zu sehen.`);
+      statusNeuLaden();
+    } catch {
+      setPruefStand(null);
+      setEntwurfMeldung(autoWegFehler(0, null, true).text);
+    } finally {
+      setAutoLaeuft(false);
     }
   };
 
@@ -83,7 +505,8 @@ export function PlanungsreifeKarte({ sitz, ym, gehZu, nurBeiLuecken = false }) {
   const r = erg.reife;
   const anzeige = reifePunkteFuerAnzeige(r, m, { max: MAX_ZEILEN });
   const urteil = reifeUrteilMitKonfig(r, m);
-  if (nurBeiLuecken && urteil === "bereit" && anzeige.gesamt === 0) return null;
+  const entwurf = darfAutoStatus && autoStatus && autoStatus.entwurf ? autoStatus.entwurf : null;
+  if (nurBeiLuecken && urteil === "bereit" && anzeige.gesamt === 0 && !entwurf) return null;
 
   const personenMap = new Map((m && Array.isArray(m.personen) ? m.personen : []).map((p) => [p.id, `${p.vorname || ""} ${p.nachname || ""}`.trim()]));
   const namen = (ids) => {
@@ -96,6 +519,9 @@ export function PlanungsreifeKarte({ sitz, ym, gehZu, nurBeiLuecken = false }) {
   const modus = (autoStatus && autoStatus.modus)
     || (m.einstellungen && m.einstellungen.automatisierung && m.einstellungen.automatisierung.modus)
     || "deaktiviert";
+  const ansichtNeuLaden = typeof window !== "undefined" && window.location && typeof window.location.reload === "function"
+    ? () => window.location.reload()
+    : null;
 
   return (
     <CrystalKarte className="p0-karte" aria-label="Planungsbereitschaft">
@@ -162,6 +588,23 @@ export function PlanungsreifeKarte({ sitz, ym, gehZu, nurBeiLuecken = false }) {
           Neue Vorschläge entstehen als unveröffentlichter Entwurf — für Beschäftigte unsichtbar bis zur Freigabe.
         </CrystalHinweisKompakt>
       )}
+
+      {entwurf && (
+        <AutoEntwurfBereich
+          m={m}
+          entwurf={entwurf}
+          entwurfZiel={autoStatus.entwurfZiel || "plan"}
+          darfUebernehmen={darfAutoStatus}
+          pruefStand={pruefStand}
+          laeuft={autoLaeuft}
+          meldung={entwurfMeldung}
+          onPruefen={entwurfPruefen}
+          onBestaetigen={entwurfUebernehmen}
+          onAbbrechen={() => { setPruefStand(null); setEntwurfMeldung(""); }}
+          onNeuLaden={ansichtNeuLaden}
+        />
+      )}
+
       {modus === "automatisch" && urteil !== "nicht_bereit" && darfAutoStatus && (
         <div className="p0-aktionen">
           <Btn size="sm" kind="quiet" onClick={ausloesen}>Auto-Entwurf anstoßen</Btn>
