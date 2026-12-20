@@ -580,10 +580,26 @@ test.describe("Formular und Rechner: Vorgabebau", () => {
     expect(u.searchParams.get("body")).toContain("eins\r\nzwei");
   });
 
-  test("Rechner: Mehrzahl der zusätzlichen Planer-Zugänge", async ({ page }) => {
+  test("Rechner: Mehrzahl der zusätzlichen Planer-Zugänge und Schwelle individuelles Angebot (>= 16 Planer)", async ({ page }) => {
     await page.goto(`${server.url}/preise.html`, { waitUntil: "load" });
-    await page.locator("#ring-planer [role=slider]").press("End");
-    await expect(page.locator("#zeilen")).toContainText("Planer-Zugänge über dem Kontingent");
+    const planer = page.locator("#ring-planer [role=slider]");
+    // Innerhalb des Standardangebots über dem Inklusivkontingent (Enterprise: 6 inkl., 10 < 16).
+    await planer.press("Home");
+    for (let i = 0; i < 9; i++) await planer.press("ArrowRight");
+    await expect(planer).toHaveAttribute("aria-valuenow", "10");
+    await expect(page.locator("#zeilen")).toBeVisible();
+    await expect(page.locator("#zeilen")).toContainText("4 Planer-Zugänge über dem Kontingent");
+    await expect(page.locator("#stufe-praefix")).toHaveText("Stufe");
+    await expect(page.locator("#stufe")).toHaveText("Enterprise");
+    // Ab >= 16 gezählten Planern (End = 20): individuelles Angebot ohne Einzelzeilen.
+    await planer.press("End");
+    await expect(planer).toHaveAttribute("aria-valuenow", "20");
+    await expect(page.locator("#stufe-praefix")).toBeEmpty();
+    await expect(page.locator("#stufe")).toHaveText("Individuelles Angebot");
+    await expect(page.locator("#summe")).toHaveText("Auf Anfrage");
+    await expect(page.locator("#zeilen")).toBeHidden();
+    await expect(page.locator("#zeilen")).toBeEmpty();
+    await expect(page.locator("#jekopf")).toContainText("eigenes Angebot");
   });
 
   test("Z5: index, branchen und preise zeigen alle 4 Branchenpakete (+79 €, +39 €, +129 €, +59 €) als geplantes Angebot mit deaktivierter Buchung, Grundtarife gekennzeichnet (Desktop & Mobil)", async ({ page }) => {
