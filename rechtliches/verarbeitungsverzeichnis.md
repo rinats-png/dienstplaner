@@ -109,7 +109,7 @@ Zuständig für jeden Eintrag ist der Anbieter selbst (natürliche Person); dies
 |---|---|
 | **Zweck** | Entwicklung, Prüfung und Wartung der Software |
 | **Daten** | Quelltext, Dokumentation, synthetische Test- und Demodaten; im öffentlichen Repository nur die bereits veröffentlichten Anbieterangaben |
-| **Werkzeug** | Claude Code (Anthropic) als Entwicklungswerkzeug; kein produktiver Auftragsverarbeiter der Anwendung |
+| **Werkzeug** | Claude Code (Anthropic) und Google Antigravity (Google) als Entwicklungswerkzeuge; keine produktiven Auftragsverarbeiter der Anwendung |
 | **Abgrenzung** | Nach Betreiberangabe werden nur synthetische Daten bearbeitet. [ZU_KLAEREN: B-10 Wer hat Zugriff auf den Produktionsserver? Wartungs- und Entwicklungszugriffe werden vor der Verarbeitung echter Beschäftigtendaten geregelt; der Drittlandbezug des Entwicklungswerkzeugs ist nicht bewertet (siehe `tom-register.md` T-24)] |
 
 ---

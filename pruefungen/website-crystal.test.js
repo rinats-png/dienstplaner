@@ -57,22 +57,23 @@ const bauprobe = MODUS === "lauf" ? it
   : MODUS === "fehler" ? (name) => it(name, () => { throw new Error(PYTHON_FEHLT_TEXT); })
     : it.skip;
 /* Live-Z5-Stand (Basis c4c45830e): unveränderte sichtbare Texte der 11 nicht ergänzten Seiten (inkl. Rechtstexte).
-   Pin-Neubasierung 2026-12-20 (EXT-W4-TEXTE-WIDERSPRUECHE): nur die bewusst überarbeiteten 4 Seiten aktualisiert
-   (agb.html §§ 4/5/9/10, barrierefreiheit.html Stand Dezember 2026 + Umfang, faq.html & preise.html FAQ zu Tarifwechsel/Jahresvorauszahlung/Zahlungsarten);
-   alle übrigen 7 Seiten bleiben byte-exact zum Live-Z5-Stand. */
+   Pin-Neubasierung 2026-12-20 (EXT-W4-TEXTE-WIDERSPRUECHE): agb.html §§ 4/5/9/10, barrierefreiheit.html, faq.html, preise.html.
+   Pin-Neubasierung 2026-12-20 (FC-FIX-WEB-PREISRECHNER): faq.html (Zeiterfassung/Mobile Ansicht „in Vorbereitung“).
+   Pin-Neubasierung 2026-12-20 (W-PREWORK-B23): seitenweiter Footer „Vorführung buchen“ -> „Vorführung anfragen“ (FC-WEB-11),
+   kontakt.html Anliegen-Option (FC-WEB-11), branchen.html Modulstatus „vorläufig“ (FC-WEB-02), datenschutz.html & sicherheit.html
+   CENTRIC_LOHN_FREIGABE_PERSON=true sowie sicherheit.html 3 Monate Abwesenheitsgründe / automatische Löschung aus (FC-WEB-04). */
 const Z5_TEXT_SHA = {
-  "impressum.html": "092fd21ce8f3d2719c583048270290f5cf3307a28caa9359c81ef85a42d54c86",
-  "datenschutz.html": "d8495d4d3140273a7bbd0fda57b6762c86bec7cf7a68d3d3f5de0dfa68822a75",
-  "agb.html": "24ee5d89453de53436e0bb0ba0ab96edef9e315d7ad59a75304aa87c546b818c",
-  "barrierefreiheit.html": "33219422661374dff9f399e0b9e0afbed235079394d5ecb70edca55de5741fb3",
-  "kontakt.html": "ee1af578eff7c516f52eb0d19fd3cc93c70cabf273506c42d0caf888837d6115",
-  "sicherheit.html": "2a0aef63fc1e4868695374d5bf6f672fcc4c49a7ade2268e008d58671ebd299c",
-  "wissen.html": "e9ae49da329401805ddaf530587446b8e40cb50c6c9f8cc1101cda9eb865fe6d",
-  "preise.html": "0edb2b8e12207766e4033623c0bb74c098afeb765786a845c1b9e31cc3845c1e",
-  "branchen.html": "55609485fff9811d1056d7317ad739723402a7f3fb1916242e237923dede8056",
-  /* Pin-Neubasierung 2026-12-20 (FC-FIX-WEB-PREISRECHNER): faq.html nennt Zeiterfassung (R7)/Mobile Ansicht (D11) konsistent „in Vorbereitung“ (gemäß server/lib/leistungen.mjs). */
-  "faq.html": "25f86152a5273be0c51e1e36e46ea8e1388fe4965b406afae39c5d42ee9cdd05",
-  "404.html": "f6f6dac63a728204c51d9801e0cdc2ca32364360154e71a8c6137c974854376f",
+  "impressum.html": "17215ba765144131b44cddc900b50cbbfe4aa8171f59a2b97105c4b2066b5296",
+  "datenschutz.html": "e0ee13d8345e5dcd7911747f0603e3d380a1b3e910d7a77df32fbb98ed202176",
+  "agb.html": "f6a83b514f2d6824603b5c71aaa7a83a6b9051d2a8b159c55cab648f1f83f99b",
+  "barrierefreiheit.html": "bd59c584a6e2b64cddc550b5f3ac738c4abc537bbbdd106a542e036dde6a6c76",
+  "kontakt.html": "7c81e335956077ca3c90a62b524638eed841ce62f2d2fb27261bb8bc84864d8f",
+  "sicherheit.html": "fc1df5b3e46b1ad060037f2185d3b41a9ebd55736423f1f7ced950360906fe3e",
+  "wissen.html": "5780608a0abcc53d605af1a415ea234fbfde48bf982bf1728cbe34779da9ba15",
+  "preise.html": "bd800d5ebc7accd023c9e1e9c1632d99fe8bdb57bab36269498b9f086f225814",
+  "branchen.html": "e482b6c1c3edb8c1eb65047cf6169eff25afa04856a3b6345e07531af1c70fa3",
+  "faq.html": "f39263dad63cd2b15ea781502bba2b73c8070d8ed6d17eabd066f525a59c3f5e",
+  "404.html": "90429db0b49fbb0923a4eb0e3d64a0d0f097b0d2223186a6eee91dbc9e57759e",
 };
 const RECHNER = {
   anzahl: 144000,
@@ -88,13 +89,14 @@ const RECHNER = {
 
 const RECHTSSEITEN = ["impressum.html", "datenschutz.html", "agb.html", "barrierefreiheit.html"];
 /* Q3 D-02: SHA-256 des reinen Rechtstextkörpers (Basis e70b56474) ohne das seitenweite <aside class="hinweis-band">.
-   Pin-Neubasierung 2026-12-20 (EXT-W4-TEXTE-WIDERSPRUECHE): nur agb.html und barrierefreiheit.html aktualisiert;
-   impressum.html und datenschutz.html bleiben byte-identisch zur historischen Fassung. */
+   Pin-Neubasierung 2026-12-20 (EXT-W4-TEXTE-WIDERSPRUECHE): agb.html und barrierefreiheit.html.
+   Pin-Neubasierung 2026-12-20 (W-PREWORK-B23): Footer „Vorführung buchen“ -> „Vorführung anfragen“ (FC-WEB-11) auf allen 4 Seiten
+   sowie datenschutz.html CENTRIC_LOHN_FREIGABE_PERSON=true (FC-WEB-04). */
 const RECHTS_TEXT_SHA_OHNE_BANNER = {
-  "impressum.html": "6c3a33e0de16f596960927601ecc9d72f7a10051707c24720ed4576049765627",
-  "datenschutz.html": "6c42166a9afe0d5ccebd762b1a72584bc201f55c0e34634f5eb4bc0b2f09af77",
-  "agb.html": "1e1abf64eb9f29074497d71a41690de1f692d30d4295b825050a5306f4c8f54b",
-  "barrierefreiheit.html": "8f6a5519946bbcf27f9548084082c87326262a58fc67253e5c3cd04cfe6231a4",
+  "impressum.html": "e651c3b045069cd5c7e56eefb716de8066c569e45f3dadfdeb73f1a2cf6c02b7",
+  "datenschutz.html": "abc277d8d6d33b7d068df98dfa23a80bd6a4c9d29ec17a13fd602a10edac50e2",
+  "agb.html": "fe6e5d6d60dadb981c0b21d63c9debe5f33c9071c2963530c222cf7760d3d030",
+  "barrierefreiheit.html": "b06c7d01e6f36f937c976beec5374326e3528aed5056e6df1a36d14f3b21f318",
 };
 const ohneHinweisBand = (html) => html.replace(/<aside\b[^>]*class="hinweis-band"[^>]*>[\s\S]*?<\/aside>/gi, "");
 /* Diese Seiten sind umgestaltet UND inhaltlich ergänzt (Beispielansichten, Wochenplan, Zyklusleiste); alle anderen behalten
@@ -231,6 +233,9 @@ describe("website-crystal: SEO, Linkziele, Rechtstexte und Z5-Inhalt gleich wie 
       expect(preise).toContain("Zwei Branchenpakete nach Wahl inklusive");
       expect(preise).toContain("?anliegen=angebot");
       expect(lesen(w, "branchen.html")).toContain("Geplantes Angebot");
+      expect(lesen(w, "branchen.html")).toContain("Modulstatus: vorläufig — fachliche Abnahme offen");
+      expect(seitenInventar(lesen(w, "index.html")).description[0].length).toBeLessThanOrEqual(160);
+      for (const f of alle) expect(lesen(w, f), `${f}: kein Vorführung buchen`).not.toContain("Vorführung buchen");
       expect(lesen(w, "index.html")).toContain("Echtgeräte-Abnahme");
       expect(lesen(w, "faq.html")).toContain("Echtgeräte-Abnahme");
       expect(lesen(w, "impressum.html")).toContain("vorläufig");

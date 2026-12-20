@@ -33,7 +33,7 @@ Stand 17.12.2026 (Produktion; Nachweis `docs/acc45/PRODUKTIV-SCHALTER-1217.md`).
 
 | Funktion | Menüpfad | Was sie tut |
 |---|---|---|
-| Wer kann einspringen? | Heute > Start, Karte „Wer kann einspringen?“ | Person und Tag nennen: die Karte zeigt gerechnet, wer den Dienst übernehmen könnte, mit Hindernis und Lösungswegen. Ein Vorschlag, keine Änderung; nichts wird eingeteilt. Erscheint nur, wenn der Betrieb die Funktion in der Intelligence-Steuerung freigegeben hat |
+| Wer kann einspringen? | Heute > Start, Karte „Wer kann einspringen?“ | Person und Tag nennen: die Karte zeigt gerechnet, wer den Dienst übernehmen könnte, mit Hindernis und Lösungswegen. Ein Vorschlag, keine Änderung; nichts wird eingeteilt. Erscheint nur, wenn der Betrieb die Funktion unter „Intelligence: Steuerung und Transparenz“ freigegeben hat (deterministisch, ohne LLM) |
 | Änderungen im Plan | Heute > Start, Karte „Änderungen im Plan“ | Übersicht, was sich im gewählten Zeitraum am Plan geändert hat; „Gesehen“ merkt den gezeigten Stand. Ebenfalls je Betrieb freigegeben |
 | Plan-Nachtrag | Planen > Monatsplan | Wer eine Einteilung vor gestern ändert, nennt im Dialog „Plan-Nachtrag“ je Zelle einen Grund; die Änderung steht im Nachtragsprotokoll des Betriebs. In abgeschlossenen Monaten geht es nur über die Korrekturrevision |
 | Erfüllungsbericht mit Wünschen | Planen > Monatsplan > Planvorschlag | Der Bericht zeigt zusätzlich Wunschtage, Tausche und Vorgaben ohne Wirkung (nur Zählwerte; unter der Mindestgruppe keine Zahlen) |

@@ -181,6 +181,23 @@ describe("E-10 Kontakt: Prüfung der Eingaben", () => {
     expect(gesendet).toHaveLength(0);
   });
 
+  it("FC-WEB-08: alle 5 mailto-Anliegen (vorfuehrung, testzugang, angebot, av, support) werden akzeptiert", async () => {
+    for (const [id, label, erwarteterBetreff] of [
+      ["vorfuehrung", "Produktvorführung", "Website: Produktvorführung für Rina Probe"],
+      ["testzugang", "Testzugang anfordern", "Website: Testzugang anfordern von Rina Probe"],
+      ["angebot", "Angebot anfordern", "Website: Angebot anfordern von Rina Probe"],
+      ["av", "AV-Unterlagen anfordern", "Website: AV-Unterlagen anfordern von Rina Probe"],
+      ["support", "Support", "Website: Support von Rina Probe"],
+    ]) {
+      gesendet.length = 0;
+      const r = await senden({ ...KONTAKT, anliegen: id });
+      expect(r.status, id).toBe(200);
+      expect(gesendet).toHaveLength(1);
+      expect(gesendet[0].betreff, id).toBe(erwarteterBetreff);
+      expect(gesendet[0].text, id).toContain(`Anliegen: ${label}`);
+    }
+  });
+
   it("Zeilenumbrüche und Steuerzeichen im Betreff sind unmöglich; Längen gedeckelt", async () => {
     expect(K.pruefen({ ...KONTAKT, name: "Rina\r\nBcc: x@example.org" }).felder.name).toBeTruthy();
     expect(K.pruefen({ ...KONTAKT, nachricht: "x".repeat(K.GRENZEN.nachricht + 1) }).felder.nachricht).toBeTruthy();

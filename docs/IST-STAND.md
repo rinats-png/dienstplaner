@@ -71,7 +71,7 @@ Querschnitt: Krankmeldung mit Lücke und Ersatzvorschlag ✅ · Planungsassisten
 | Pentest | 🟡 | Bericht `PENTEST.md` und Skript kommen erst mit PR #5 auf `main`; auf `main` heute nur Secret-Scan, Audit und Muster-Prüfung |
 | Repo-Sichtbarkeit | ❓ | öffentlich; bewusste Entscheidung offen (`BEREITSTELLUNG.md`, Schritt 6) |
 
-Hinweis: `BEREITSTELLUNG.md` sagt, die Rechtstexte beschrieben „noch den früheren Hoster“. Die Texte auf `main` nennen IONOS bereits. **Doku und Rechtstexte stimmen hier nicht überein** – vor Kundenkontakt angleichen.
+Hinweis (abgeglichen 2026-12-20): `BEREITSTELLUNG.md` (Schritt 6 Nr. 1) und die Rechtstexte in `rechtliches/` nennen nun einheitlich **IONOS SE** (Spanien/EU) und SMTP über IONOS (Resend als „nicht eingesetzt“). Offen bleibt die externe Rechtsfreigabe (`B-02`).
 
 ## E. Betrieb
 
