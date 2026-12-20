@@ -312,7 +312,7 @@
     "pruefung:w7a-lohn-zeit-klaerung": "vitest run pruefungen/w7a-lohn-zeit-klaerung.test.js",
     "pruefung:fachablaeufe-b2": "vitest run pruefungen/fachablaeufe-b2.test.js pruefungen/w12a-loesch-abloese-vertrag-c.test.js pruefungen/w14b-planung-kern.test.js",
     "pruefung:w8b-betreiber-notwege": "vitest run pruefungen/w8b-betreiber-notwege.test.js",
-    "pruefung:w62-rabatte-aktionen": "vitest run pruefungen/w62-rabatte-aktionen.test.js pruefungen/s24-11-rabatte-laufzeit.test.js",
+    "pruefung:w62-rabatte-aktionen": "vitest run pruefungen/w62-rabatte-aktionen.test.js pruefungen/s24-11-rabatte-laufzeit.test.js pruefungen/fb605-rabatte-abrechnung.test.js",
     "pruefung:w63-zahlung-rechnung": "vitest run pruefungen/w63-zahlung-rechnung.test.js pruefungen/s24-10-zahlungsstatus-kanten.test.js",
     "pruefung:w62-einrichtungszugriff": "vitest run pruefungen/w62-einrichtungszugriff.test.js",
     "pruefung:w67-qa-testausgang": "vitest run pruefungen/w67-qa-testausgang.test.js pruefungen/s24-26-qa-reg-sicherheit.test.js",

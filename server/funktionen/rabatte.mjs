@@ -35,6 +35,7 @@ import { sitzungBeenden, merkmalAus } from "../lib/sitzungen.mjs";
 import { bremse, kennungPerson, herkunftErlaubt, zuVielAntwort, protokoll } from "../lib/schutz.mjs";
 import { zuTief, zuTiefRumpf } from "../lib/rumpftiefe.mjs";
 import { qaBetreiberRaum, qaRaumMandanten } from "../lib/qa-raum.mjs";
+import { basisKonditionenValidieren } from "../lib/rabatt-abrechnung.mjs";
 
 export const RABATTE_SCHLUESSEL = "rabatte:zustand";
 export const RABATTE_VERSION = 1;
@@ -1398,8 +1399,10 @@ export async function rabatteBehandeln(req, optionen = {}) {
       }
       const depot = await rabatteLesen(store);
       const aktive = depot.konditionen.filter((k) => k.mandantId === mandantId && k.status === "aktiv");
+      const basisRes = basisKonditionenValidieren(r.daten.basisKonditionen, monat);
+      if (!basisRes.ok) return antwort({ fehler: basisRes.fehler }, 422);
       const posten = Array.isArray(r.daten.posten) ? r.daten.posten : [];
-      const ergebnis = rabatteAufPostenAnwenden(posten, aktive, monat, {
+      const ergebnis = rabatteAufPostenAnwenden(posten, [...aktive, ...basisRes.konditionen], monat, {
         abgeschlosseneMonate: Array.isArray(r.daten.abgeschlosseneMonate) ? r.daten.abgeschlosseneMonate : [],
         rechnungAbgeschlossen: r.daten.rechnungAbgeschlossen === true,
       });

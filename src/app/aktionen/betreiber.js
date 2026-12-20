@@ -1,20 +1,40 @@
 /* WP-39: Aktionen aus dem Aktionsobjekt `akt` in src/App.jsx (AppInnen), Text unveraendert.
    Der Kontext k kommt aus AppInnen (useMemo von akt) und traegt dieselben Werte wie vorher der Abschluss. */
 import { heute } from "../../lib/datum.js";
-import { stat, baueRechnung, rechnungPDF, rechnungHTML } from "../../lib/fachlogik.js";
+import { stat, baueRechnung, preisAnteilig, rechnungPDF, rechnungHTML } from "../../lib/fachlogik.js";
 import { baueAusAnlage, anlageRuhezeitFehler } from "../../lib/mandant-anlage.js";
 import { mehrzahl } from "../../lib/rollen.js";
 import { pilotSetzen, paketTag, zustimmungErfassen, grundlageErfassen, paketSchalten, grundEntziehen, paketKuendigungEntfernen, inklusivPaketEntfernen } from "../../paketlogik.js";
 import { paketVon } from "../../stufen.js";
 import * as SP from "../../speicher.js";
 import { loeschFrage } from "../../lib/raumloeschfrage.js";
-import { rechnungFaellig } from "../../preisgestaltung.js";
+import { gestaltung, rechnungFaellig } from "../../preisgestaltung.js";
+import {
+  postenAusPreisRechnung,
+  basisKonditionenAusPreis,
+  abgeschlosseneMonateFuerMandant,
+  istNullEuroRechnung,
+} from "../../../server/lib/rabatt-abrechnung.mjs";
 import { eur } from "../../lib/format.js";
 import { tagGueltig, paketKuendigung, paketGekuendigtZum, folgemonatsanfang } from "../../../server/lib/paketstand.mjs";
 import { lade } from "../../lib/download.js";
 
-/* Doppelklick: je Datenraum läuft höchstens eine Löschung. */
+/* Doppelklick: je Datenraum läuft höchstens eine Löschung, je Rechnung/Lauf höchstens eine Erstellung. */
 const loeschtGerade = new Set();
+const rechnungLaeuft = new Set();
+
+function vorschauRumpfFuer(s, m, monat) {
+  const p = preisAnteilig(s, m, monat);
+  const g = p.gestaltung || {};
+  const sonderpreis = g.herkunft === "sonderpreis" ? gestaltung(m).sonderpreis : null;
+  return {
+    mandantId: m.id,
+    abrechnungsMonat: monat,
+    posten: postenAusPreisRechnung(p.rechnung, { anteil: p.anteil, sonderpreis }),
+    basisKonditionen: basisKonditionenAusPreis(p, monat),
+    abgeschlosseneMonate: abgeschlosseneMonateFuerMandant(s.rechnungen, m.id),
+  };
+}
 
 /* Bestandsrechnungen (altes Format YYYYMM-XXXX, ggf. ohne Feld monat) werden ebenso erkannt wie neue Hash-Nummern. */
 const rechnungVorhanden = (liste, rg) => liste.some((r) => r && (
@@ -255,69 +275,181 @@ export function aktionenBetreiber(k) {
           .finally(() => loeschtGerade.delete(m.raum));
         return s;
       }),
-      rechnungStellen: (id) => upd((s) => {
-        const m = s.mandanten.find((x) => x.id === id);
-        /* Wie der Rechnungslauf: Testphase und Sperre werden nicht berechnet — eine Rechnung ließe sich nicht mehr löschen. */
-        if (!stat(m.status).zahlt) { melde(`Status „${stat(m.status).label}“ wird nicht berechnet — keine Rechnung.`); return s; }
-        /* Eine Rechnung über null Euro ist keine Freundlichkeit, sondern ein
-           Beleg, den jemand ablegen, prüfen und acht Jahre aufbewahren muss
-           (Buchungsbeleg, § 147 Abs. 3 AO). */
-        const f = rechnungFaellig(m, ym);
-        if (!f.faellig) {
-          melde(f.grund === "ausgesetzt"
+      rechnungStellen: (id) => {
+        if (!SP.angemeldet()) {
+          return upd((s) => {
+            const m = s.mandanten.find((x) => x.id === id);
+            if (!m) return s;
+            /* Wie der Rechnungslauf: Testphase und Sperre werden nicht berechnet — eine Rechnung ließe sich nicht mehr löschen. */
+            if (!stat(m.status).zahlt) { melde(`Status „${stat(m.status).label}“ wird nicht berechnet — keine Rechnung.`); return s; }
+            /* Eine Rechnung über null Euro ist keine Freundlichkeit, sondern ein
+               Beleg, den jemand ablegen, prüfen und acht Jahre aufbewahren muss
+               (Buchungsbeleg, § 147 Abs. 3 AO). */
+            const f = rechnungFaellig(m, ym);
+            if (!f.faellig) {
+              melde(f.grund === "ausgesetzt"
+                ? "Für diesen Monat ist die Zahlung ausgesetzt — keine Rechnung."
+                : "Dieser Monat ist kostenlos vereinbart — keine Rechnung.");
+              return s;
+            }
+            const rg = baueRechnung(s, m, ym);
+            if (rechnungVorhanden(s.rechnungen, rg)) { melde("Für diesen Zeitraum liegt bereits eine Rechnung vor."); return s; }
+            if (istNullEuroRechnung(rg)) { melde("Rechnungsbetrag ist 0,00 € — keine 0-€-Rechnung erzeugt."); return s; }
+            melde(`Rechnung ${rg.nummer} erzeugt.`);
+            return bLog({ ...s, rechnungen: [rg, ...s.rechnungen] }, `Rechnung ${rg.nummer} für ${m.name} über ${eur(rg.brutto)}`);
+          });
+        }
+        const mStart = db.mandanten.find((x) => x.id === id);
+        if (!mStart) return undefined;
+        if (!stat(mStart.status).zahlt) { melde(`Status „${stat(mStart.status).label}“ wird nicht berechnet — keine Rechnung.`); return undefined; }
+        const fStart = rechnungFaellig(mStart, ym);
+        if (!fStart.faellig) {
+          melde(fStart.grund === "ausgesetzt"
             ? "Für diesen Monat ist die Zahlung ausgesetzt — keine Rechnung."
             : "Dieser Monat ist kostenlos vereinbart — keine Rechnung.");
-          return s;
+          return undefined;
         }
-        const rg = baueRechnung(s, m, ym);
-        if (rechnungVorhanden(s.rechnungen, rg)) { melde("Für diesen Zeitraum liegt bereits eine Rechnung vor."); return s; }
-        melde(`Rechnung ${rg.nummer} erzeugt.`);
-        return bLog({ ...s, rechnungen: [rg, ...s.rechnungen] }, `Rechnung ${rg.nummer} für ${m.name} über ${eur(rg.brutto)}`);
-      }),
-      rechnungslauf: (monat) => upd((s) => {
+        const vorabRg = baueRechnung(db, mStart, ym);
+        if (rechnungVorhanden(db.rechnungen, vorabRg)) { melde("Für diesen Zeitraum liegt bereits eine Rechnung vor."); return undefined; }
+        const sperrKey = `einzeln:${id}:${ym}`;
+        if (rechnungLaeuft.has(sperrKey)) return undefined;
+        rechnungLaeuft.add(sperrKey);
+        return SP.rabatteVorschau(vorschauRumpfFuer(db, mStart, ym))
+          .then((rabattErgebnis) => {
+            upd((s) => {
+              const m = s.mandanten.find((x) => x.id === id);
+              if (!m || !stat(m.status).zahlt) return s;
+              const f = rechnungFaellig(m, ym);
+              if (!f.faellig) return s;
+              const rg = baueRechnung(s, m, ym, { rabattErgebnis });
+              if (rechnungVorhanden(s.rechnungen, rg)) { melde("Für diesen Zeitraum liegt bereits eine Rechnung vor."); return s; }
+              if (istNullEuroRechnung(rg)) {
+                melde("Dieser Monat ist durch Rabatt/Freimonat gedeckt (0,00 €) — keine 0-€-Rechnung erzeugt.");
+                return s;
+              }
+              melde(`Rechnung ${rg.nummer} erzeugt.`);
+              return bLog({ ...s, rechnungen: [rg, ...s.rechnungen] }, `Rechnung ${rg.nummer} für ${m.name} über ${eur(rg.brutto)}`);
+            });
+          })
+          .catch((e) => {
+            /* Fail-closed: ohne bestätigte Rabattprüfung keine unrabattierte Rechnung erzeugen. */
+            melde(`Rabatte konnten nicht geprüft werden — keine Rechnung erzeugt. ${e && e.message ? e.message : ""}`.trim());
+          })
+          .finally(() => rechnungLaeuft.delete(sperrKey));
+      },
+      rechnungslauf: (monat) => {
         /* Der Server nimmt nur Monate bis heute (rechnungsausgang.mjs). Ein leeres oder künftiges Feld erzeugte vorher
            Rechnungen, die jedes weitere Speichern blockierten. */
         if (!tagGueltig(`${monat}-01`) || monat > heute().slice(0, 7)) {
           melde("Bitte den laufenden oder einen vergangenen Monat wählen — keine Rechnung erzeugt.");
-          return s;
+          return undefined;
         }
-        const neu = [];
-        let uebersprungen = 0;
-        const vorhandenNummern = new Set();
-        const vorhandenSchluessel = new Set();
-        for (const r of s.rechnungen) {
+        if (!SP.angemeldet()) {
+          return upd((s) => {
+            const neu = [];
+            let uebersprungen = 0;
+            const vorhandenNummern = new Set();
+            const vorhandenSchluessel = new Set();
+            for (const r of s.rechnungen) {
+              if (!r) continue;
+              if (r.nummer !== undefined) vorhandenNummern.add(r.nummer);
+              if (r.art !== "storno") {
+                const k = r.monat ? `m:${r.mandantId}|${r.monat}` : `z:${r.mandantId}|${r.zeitraum}`;
+                vorhandenSchluessel.add(k);
+              }
+            }
+            for (const m of s.mandanten) {
+              if (!stat(m.status).zahlt) continue;
+              const f = rechnungFaellig(m, monat);
+              if (!f.faellig) { uebersprungen++; continue; }
+              const rg = baueRechnung(s, m, monat);
+              const km = `m:${rg.mandantId}|${rg.monat}`;
+              const kz = `z:${rg.mandantId}|${rg.zeitraum}`;
+              if (vorhandenNummern.has(rg.nummer) || vorhandenSchluessel.has(km) || vorhandenSchluessel.has(kz)) continue;
+              if (istNullEuroRechnung(rg)) { uebersprungen++; continue; }
+              vorhandenNummern.add(rg.nummer);
+              vorhandenSchluessel.add(km);
+              vorhandenSchluessel.add(kz);
+              neu.push(rg);
+            }
+            /* Übersprungene werden genannt, nicht verschwiegen. Ein Lauf, der
+               still weniger Rechnungen erzeugt als erwartet, ist der Anfang
+               eines langen Suchtages. */
+            const nachsatz = uebersprungen
+              ? ` · ${uebersprungen} ${uebersprungen === 1 ? "Betrieb" : "Betriebe"} ausgesetzt oder kostenlos`
+              : "";
+            melde(neu.length
+              ? `${neu.length} Rechnungen erzeugt.${nachsatz}`
+              : `Keine neuen Rechnungen.${nachsatz}`);
+            return bLog({ ...s, rechnungen: [...neu, ...s.rechnungen] },
+              `Rechnungslauf ${monat}: ${neu.length} Rechnungen${nachsatz}`);
+          });
+        }
+        const sperrKey = `lauf:${monat}`;
+        if (rechnungLaeuft.has(sperrKey)) return undefined;
+        rechnungLaeuft.add(sperrKey);
+        const startVorhanden = new Set();
+        for (const r of db.rechnungen || []) {
           if (!r) continue;
-          if (r.nummer !== undefined) vorhandenNummern.add(r.nummer);
           if (r.art !== "storno") {
-            const k = r.monat ? `m:${r.mandantId}|${r.monat}` : `z:${r.mandantId}|${r.zeitraum}`;
-            vorhandenSchluessel.add(k);
+            startVorhanden.add(r.monat ? `m:${r.mandantId}|${r.monat}` : `z:${r.mandantId}|${r.zeitraum}`);
           }
         }
-        for (const m of s.mandanten) {
-          if (!stat(m.status).zahlt) continue;
-          const f = rechnungFaellig(m, monat);
-          if (!f.faellig) { uebersprungen++; continue; }
-          const rg = baueRechnung(s, m, monat);
-          const km = `m:${rg.mandantId}|${rg.monat}`;
-          const kz = `z:${rg.mandantId}|${rg.zeitraum}`;
-          if (vorhandenNummern.has(rg.nummer) || vorhandenSchluessel.has(km) || vorhandenSchluessel.has(kz)) continue;
-          vorhandenNummern.add(rg.nummer);
-          vorhandenSchluessel.add(km);
-          vorhandenSchluessel.add(kz);
-          neu.push(rg);
-        }
-        /* Übersprungene werden genannt, nicht verschwiegen. Ein Lauf, der
-           still weniger Rechnungen erzeugt als erwartet, ist der Anfang
-           eines langen Suchtages. */
-        const nachsatz = uebersprungen
-          ? ` · ${uebersprungen} ${uebersprungen === 1 ? "Betrieb" : "Betriebe"} ausgesetzt oder kostenlos`
-          : "";
-        melde(neu.length
-          ? `${neu.length} Rechnungen erzeugt.${nachsatz}`
-          : `Keine neuen Rechnungen.${nachsatz}`);
-        return bLog({ ...s, rechnungen: [...neu, ...s.rechnungen] },
-          `Rechnungslauf ${monat}: ${neu.length} Rechnungen${nachsatz}`);
-      }),
+        const kandidaten = (db.mandanten || []).filter((m) => {
+          if (!stat(m.status).zahlt) return false;
+          if (!rechnungFaellig(m, monat).faellig) return false;
+          const rgProbe = baueRechnung(db, m, monat);
+          return !startVorhanden.has(`m:${rgProbe.mandantId}|${rgProbe.monat}`)
+            && !startVorhanden.has(`z:${rgProbe.mandantId}|${rgProbe.zeitraum}`);
+        });
+        return Promise.all(kandidaten.map(async (m) => [m.id, await SP.rabatteVorschau(vorschauRumpfFuer(db, m, monat))]))
+          .then((paare) => {
+            const rabattMap = new Map(paare);
+            upd((s) => {
+              const neu = [];
+              let uebersprungen = 0;
+              const vorhandenNummern = new Set();
+              const vorhandenSchluessel = new Set();
+              for (const r of s.rechnungen) {
+                if (!r) continue;
+                if (r.nummer !== undefined) vorhandenNummern.add(r.nummer);
+                if (r.art !== "storno") {
+                  const k = r.monat ? `m:${r.mandantId}|${r.monat}` : `z:${r.mandantId}|${r.zeitraum}`;
+                  vorhandenSchluessel.add(k);
+                }
+              }
+              for (const m of s.mandanten) {
+                if (!stat(m.status).zahlt) continue;
+                const f = rechnungFaellig(m, monat);
+                if (!f.faellig) { uebersprungen++; continue; }
+                const rabattErgebnis = rabattMap.get(m.id);
+                const rg = baueRechnung(s, m, monat, rabattErgebnis ? { rabattErgebnis } : undefined);
+                const km = `m:${rg.mandantId}|${rg.monat}`;
+                const kz = `z:${rg.mandantId}|${rg.zeitraum}`;
+                if (vorhandenNummern.has(rg.nummer) || vorhandenSchluessel.has(km) || vorhandenSchluessel.has(kz)) continue;
+                if (!rabattErgebnis) { uebersprungen++; continue; }
+                if (istNullEuroRechnung(rg)) { uebersprungen++; continue; }
+                vorhandenNummern.add(rg.nummer);
+                vorhandenSchluessel.add(km);
+                vorhandenSchluessel.add(kz);
+                neu.push(rg);
+              }
+              const nachsatz = uebersprungen
+                ? ` · ${uebersprungen} ${uebersprungen === 1 ? "Betrieb" : "Betriebe"} ausgesetzt oder kostenlos`
+                : "";
+              melde(neu.length
+                ? `${neu.length} Rechnungen erzeugt.${nachsatz}`
+                : `Keine neuen Rechnungen.${nachsatz}`);
+              return bLog({ ...s, rechnungen: [...neu, ...s.rechnungen] },
+                `Rechnungslauf ${monat}: ${neu.length} Rechnungen${nachsatz}`);
+            });
+          })
+          .catch((e) => {
+            /* Fail-closed: kein Teillauf mit unrabattierten Rechnungen bei Fehler in /api/rabatte/vorschau. */
+            melde(`Rabatte konnten nicht geprüft werden — Rechnungslauf abgebrochen. ${e && e.message ? e.message : ""}`.trim());
+          })
+          .finally(() => rechnungLaeuft.delete(sperrKey));
+      },
       rechnungPDF: (rg) => {
         const bytes = rechnungPDF(rg);
         if (lade(`${rg.nummer}.pdf`, bytes, "application/pdf")) melde("PDF erstellt.");
