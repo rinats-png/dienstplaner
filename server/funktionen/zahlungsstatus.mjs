@@ -30,6 +30,7 @@ import { sitzungBeenden, merkmalAus } from "../lib/sitzungen.mjs";
 import { bremse, kennungPerson, herkunftErlaubt, zuVielAntwort, protokoll } from "../lib/schutz.mjs";
 import { zuTief, zuTiefRumpf } from "../lib/rumpftiefe.mjs";
 import { testrechnungSummenBerechnen, testrechnungHtmlErzeugen } from "../lib/testrechnung-html.mjs";
+import { PREISVERSIONEN } from "../lib/preise.mjs";
 import { CRYSTAL_DRUCK_CSP_STRENG } from "../lib/crystal-druckmarke.mjs";
 import { qaBetreiberRaum, qaRaumMandanten } from "../lib/qa-raum.mjs";
 
@@ -221,6 +222,7 @@ function kundenRechnungBereinigen(r) {
     steuersatz: r.steuersatz,
     steuerEuro: r.steuerEuro,
     bruttoEuro: r.bruttoEuro,
+    ...(typeof r.preisversion === "string" && r.preisversion ? { preisversion: r.preisversion } : {}),
   };
 }
 
@@ -283,6 +285,14 @@ export function rechnungValidieren(eingabe, { urheber = "betreiber", jetztIso = 
   const rabattText = eingabe.rabattText ? textSauber(String(eingabe.rabattText), 160, true) : null;
   const mandantAnschrift = eingabe.mandantAnschrift ? textSauber(String(eingabe.mandantAnschrift), 500, true) : null;
   const zahlungsreferenz = eingabe.zahlungsreferenz ? textSauber(String(eingabe.zahlungsreferenz), 120, true) : null;
+  let preisversionId = null;
+  if (eingabe.preisversion !== undefined && eingabe.preisversion !== null && String(eingabe.preisversion).trim() !== "") {
+    const pv = textSauber(String(eingabe.preisversion), 40);
+    if (!pv || !Object.hasOwn(PREISVERSIONEN, pv)) {
+      return { ok: false, fehler: "Unbekannte Preisversion." };
+    }
+    preisversionId = pv;
+  }
 
   const summen = testrechnungSummenBerechnen({ positionen, rabattBetragEuro, steuersatz: rohSteuer });
 
@@ -312,6 +322,7 @@ export function rechnungValidieren(eingabe, { urheber = "betreiber", jetztIso = 
       steuersatz: summen.steuersatz,
       steuerEuro: summen.steuerEuro,
       bruttoEuro: summen.bruttoEuro,
+      ...(preisversionId ? { preisversion: preisversionId } : {}),
       verlauf: [{ status: startStatus, zeit: jetztIso, urheber }],
       erstelltAm: jetztIso,
       geaendertAm: jetztIso,

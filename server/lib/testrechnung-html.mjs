@@ -125,7 +125,16 @@ export function testrechnungSummenBerechnen(rechnung) {
   const zwischensummeCent = positionen.reduce((s, p) => s + euroZuCent(p.betragEuro), 0);
   const rabattCent = Math.min(zwischensummeCent, euroZuCent(Number(r.rabattBetragEuro || 0)));
   const nettoCent = Math.max(0, zwischensummeCent - rabattCent);
-  const rohSteuer = typeof r.steuersatz === "number" && Number.isFinite(r.steuersatz) ? r.steuersatz : 19;
+  let rohSteuer = 19;
+  if (r.steuersatz !== undefined) {
+    if (typeof r.steuersatz === "number" && Number.isFinite(r.steuersatz)) {
+      rohSteuer = r.steuersatz;
+    } else if (typeof r.steuersatz === "string") {
+      const sauber = r.steuersatz.trim().replace(",", ".");
+      const geparst = sauber === "" ? Number.NaN : Number(sauber);
+      rohSteuer = Number.isFinite(geparst) ? geparst : 19;
+    }
+  }
   const steuersatz = Math.max(0, Math.min(100, Math.round(rohSteuer * 100) / 100));
   const steuerCent = Math.round((nettoCent * steuersatz) / 100);
   const bruttoCent = nettoCent + steuerCent;

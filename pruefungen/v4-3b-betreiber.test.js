@@ -44,6 +44,7 @@ import { regelStufe, stufenIn, ladeBasisFixture, abgleichMitFixture, gitGegenpro
 import { neuW107, ohneNeuW107, befundeNeuW107 } from "./w107-nachtrag.mjs";   // W107: Zuordnung nach dem ersten Navigationsweg
 import { ohneRaumZugaenge } from "./raum-zugaenge-nachtrag.mjs";   // 17.12.: Karte „Zugänge anzeigen“ in Selbststarts und Mandanten (Kommentar dort)
 import { ohneFb609 } from "./fb609-nachtrag.mjs";   // 20.12. (FB6-09): gemeinsamer Selektor src/lib/eigene-datenraeume.js (Kommentar dort)
+import { ohneFb606 } from "./fb606-nachtrag.mjs";   // 20.12. (FB6-06): Steuersatz-/Monats-/Rechnungsausgang-Sync an ZahlungsstatusKarte
 import { ohneFb610Betreiberdetail } from "./fb610-betreiberdetail-nachtrag.mjs";   // 20.12. (FB6-10): UI für POST /api/preisversion & POST /api/lohnfreigabe-standard
 import { ohneFb316Pakete } from "./fb316-pakete-nachtrag.mjs";   // 20.12. (FB3-16): Paketpreis-Anzeige nach Vertragsversion in pakete.jsx
 import { ohneNutzerablaeufe2 } from "./nutzerablaeufe-2-nachtrag.mjs";   // 17.12.: Abbrechen im Tarifwechsel verwirft die Eingaben (Kommentar dort)
@@ -1050,7 +1051,7 @@ function ohneFcP2Fb211(datei, text) {
 function rueckgerechnet(datei) {
   const stellen = BETREIBER_ZUORDNUNG[datei];
   let i = 0;
-  let t = ohneRaumZugaenge(datei, ohneFb316Pakete(datei, ohneFb610Betreiberdetail(datei, ohneFb609(datei, ohneNutzerablaeufe2(datei, ohneTelefonTeil7(datei, ohneW71Nachtrag(datei, ohneCr05VisNachtrag(datei, ohneFcP2Fb211(datei, lies(datei)))))))))).replace(/borderRadius: "var\(--v4-r-([a-z]+)\)"/g, (m, stufe) => {
+  let t = ohneRaumZugaenge(datei, ohneFb316Pakete(datei, ohneFb610Betreiberdetail(datei, ohneFb609(datei, ohneFb606(datei, ohneNutzerablaeufe2(datei, ohneTelefonTeil7(datei, ohneW71Nachtrag(datei, ohneCr05VisNachtrag(datei, ohneFcP2Fb211(datei, lies(datei))))))))))).replace(/borderRadius: "var\(--v4-r-([a-z]+)\)"/g, (m, stufe) => {
     const s = stellen[i++];
     if (!s || s.stufe !== stufe) return m;          // fällt unten über die Prüfsumme auf
     return `borderRadius: ${s.alt}`;
@@ -1074,7 +1075,7 @@ describe("V4-3b Betreiberkonsole: Messung", () => {
   it("keine Form- und keine Farbliterale, alle 14 Dateien mit V4-Form und „voll V4“", async () => {
     const inv = await inventar();
     const e = jeHauptansicht(inv)[SCHNITT];
-    expect(e.sichtbar).toBe(18); /* FB6-08 (20.12.2026): +betreiberdienstmodelle.jsx (0 Form-/Farbliterale). Vorher 17. */ /* W65 Sammelintegration (19.12.2026): +betreibergrosskunden.jsx, +betreiberrabatte.jsx, +einrichtungszugriff.jsx (0 Form-/Farbliterale). Vorher 14. */
+    expect(e.sichtbar).toBe(19); /* FB6-14 (20.12.2026): +betreiber-governance.jsx (0 Form-/Farbliterale, 0 Inline-Stile). Vorher 18. */ /* FB6-08 (20.12.2026): +betreiberdienstmodelle.jsx (0 Form-/Farbliterale). Vorher 17. */ /* W65 Sammelintegration (19.12.2026): +betreibergrosskunden.jsx, +betreiberrabatte.jsx, +einrichtungszugriff.jsx (0 Form-/Farbliterale). Vorher 14. */
     expect(e.ohneForm).toEqual([]);
     expect(e.farbLiterale).toBe(0);
     expect(e.farbrein).toBe(e.sichtbar);
@@ -1088,7 +1089,7 @@ describe("V4-3b Betreiberkonsole: Messung", () => {
     const inv = await inventar();
     const dateien = ohneNeuW107(SCHNITT, inv.eintraege.filter((x) => hauptansicht(x) === SCHNITT).map((x) => x.datei).sort());
     /* W107 (Koordinator 04.12.2026, Zuordnung nach dem ersten Navigationsweg; Nachtrag pruefungen/w107-nachtrag.mjs NEU_SEIT_BASIS_W107): lohnfreigabe-freigaben.jsx hat keine Basis (kein alter Wert); streng geprüft in befundeNeuW107. */
-    expect(neuW107(SCHNITT)).toEqual(["src/ansichten/betreiberdienstmodelle.jsx", "src/ansichten/betreibergrosskunden.jsx", "src/ansichten/betreibermeldungen.jsx", "src/ansichten/betreiberrabatte.jsx", "src/ansichten/einrichtungszugriff.jsx", "src/ansichten/lohnfreigabe-freigaben.jsx"]);
+    expect(neuW107(SCHNITT)).toEqual(["src/ansichten/betreiber-governance.jsx", "src/ansichten/betreiberdienstmodelle.jsx", "src/ansichten/betreibergrosskunden.jsx", "src/ansichten/betreibermeldungen.jsx", "src/ansichten/betreiberrabatte.jsx", "src/ansichten/einrichtungszugriff.jsx", "src/ansichten/lohnfreigabe-freigaben.jsx"]);
     expect(befundeNeuW107(SCHNITT, inv, ladeBasisFixture(WURZEL), lies)).toEqual([]);
     expect(Object.keys(BETREIBER_ZUORDNUNG).sort()).toEqual(dateien);
     for (const [datei, stellen] of Object.entries(BETREIBER_ZUORDNUNG)) {

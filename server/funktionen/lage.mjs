@@ -3,6 +3,8 @@ import { spurLesen, spurFuerBetreiber, GRENZEN, herkunftErlaubt, bremse, kennung
 import { zuTief, zuTiefRumpf } from "../lib/rumpftiefe.mjs";
 import { spurGelegentlichAufraeumen } from "../lib/spurfrist.mjs";
 import { arbeitssitzungLesen } from "../lib/arbeitssitzung.mjs";
+import { betreiberPflicht } from "../lib/betreiber-zweifaktor.mjs";
+import { sitzungBeenden, merkmalAus } from "../lib/sitzungen.mjs";
 import { registrierungLage } from "../lib/registrierung-lage.mjs";
 import { alleKontenStreng } from "../lib/konten.mjs";
 import { zugangsInventur } from "../lib/zugangsinventur.mjs";
@@ -90,6 +92,10 @@ export default async (req) => {
   if (s.rolle !== "betreiber") return antwort({ fehler: "Nur für den Betreiber." }, 403);
   if (s.demo === true || s.nurSicherung === true || s.intelligence === true || s.platzhalter === true)
     return antwort({ fehler: "Keine Berechtigung." }, 403);
+  if (betreiberPflicht() && s.zweifaktor !== true) {
+    await sitzungBeenden(merkmalAus(req));
+    return antwort({ fehler: "Für Betreiber ist ein zweiter Faktor Pflicht. Bitte neu anmelden.", zweifaktor: "neu-anmelden" }, 401);
+  }
 
   if (req.method === "POST") {
     if (s.demo === true) return antwort({ fehler: "In der Demo nicht möglich." }, 403);

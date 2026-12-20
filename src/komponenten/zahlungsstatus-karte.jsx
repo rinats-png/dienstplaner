@@ -6,9 +6,18 @@ import { useState, useEffect, useCallback, useRef } from "react";
 import { Card, CardHead, Btn, Pill, Inp, Sel, Field, Leer } from "../ui/bausteine.jsx";
 import { euroFormat, testrechnungHtmlErzeugen } from "../lib/testrechnung-html.js";
 import { sitzungsKopf } from "../speicher.js";
-import { AKTUELLE_PREISVERSION, preisversion, tarifVon } from "../../server/lib/preise.mjs";
+import { tarifVon } from "../../server/lib/preise.mjs";
 import { betriebstag } from "../../server/lib/betriebszeit.mjs";
+import {
+  steuersatzPruefen,
+  steuersatzEingabeWert,
+  preisQuelleFuerMandant,
+  rechnungsausgangAbgleichen,
+  rechnungsausgangPositionenFuerZahlung,
+} from "../lib/rechnungs-abgleich.js";
 import "../crystal15/zahlungsstatus.css";
+
+export { steuersatzPruefen };
 
 const STATUS_LABEL = {
   entwurf: "Entwurf",
@@ -82,30 +91,31 @@ export function aktuellesDatum(jetzt) {
   return betriebstag(jetzt);
 }
 
-/**
- * Parst und validiert den Umsatzsteuersatz (0–100 %, inkl. 0 % für Reverse-Charge / Kleinunternehmer).
- * Verhindert stilles Zurückfallen von 0 % auf 19 % sowie leere, nicht-finite oder unzulässige Werte.
- */
-export function steuersatzPruefen(roh) {
-  let wert;
-  if (typeof roh === "string") {
-    const sauber = roh.trim().replace(",", ".");
-    if (sauber === "") {
-      return { ok: false, fehler: "Bitte einen USt.-Satz zwischen 0 und 100 % angeben." };
-    }
-    wert = Number(sauber);
-  } else if (typeof roh === "number") {
-    wert = roh;
-  } else {
-    return { ok: false, fehler: "Bitte einen USt.-Satz zwischen 0 und 100 % angeben." };
-  }
-  if (!Number.isFinite(wert) || wert < 0 || wert > 100) {
-    return { ok: false, fehler: "USt.-Satz muss zwischen 0 und 100 % liegen." };
-  }
-  return { ok: true, wert };
-}
+const ABGLEICH_LABEL = {
+  abgeglichen: "Abgeglichen",
+  abweichung: "Abweichung",
+  mandantenkonflikt: "Mandantenkonflikt",
+  offen_nicht_verknuepft: "Nicht verknüpft",
+  storno: "Storno",
+};
 
-export function ZahlungsstatusKarte({ modus = "kunde", mandanten = [], headers = null }) {
+const ABGLEICH_TON = {
+  abgeglichen: "ok",
+  abweichung: "warn",
+  mandantenkonflikt: "danger",
+  offen_nicht_verknuepft: "neutral",
+  storno: "neutral",
+};
+
+export function ZahlungsstatusKarte({
+  modus = "kunde",
+  mandanten = [],
+  headers = null,
+  standardSteuersatz = undefined,
+  standardMonat = undefined,
+  rechnungsausgang = [],
+  betreiberFirma = "",
+}) {
   const istBetreiber = modus === "betreiber";
   const [rechnungen, setRechnungen] = useState(null);
   const [filterStatus, setFilterStatus] = useState("");
@@ -138,15 +148,31 @@ export function ZahlungsstatusKarte({ modus = "kunde", mandanten = [], headers =
     hinweis: "",
   });
 
-  const [neuForm, setNeuForm] = useState({
-    mandantId: mandanten[0] ? mandanten[0].id : "",
-    istTestrechnung: true,
-    anbieter: "testausgang",
-    tarif: "pro",
-    paketId: "klinik",
-    rabattBetragEuro: "0",
-    steuersatz: "19",
+  const [neuForm, setNeuForm] = useState(() => {
+    const startMandant = mandanten[0] || null;
+    const startQuelle = preisQuelleFuerMandant(startMandant, standardMonat);
+    return {
+      mandantId: startMandant ? startMandant.id : "",
+      istTestrechnung: true,
+      anbieter: "testausgang",
+      tarif: startQuelle.tarif ? startQuelle.tarif.id : "pro",
+      paketId: "klinik",
+      rabattBetragEuro: "0",
+      steuersatz: steuersatzEingabeWert(standardSteuersatz),
+    };
   });
+
+  useEffect(() => {
+    if (standardSteuersatz === undefined) return;
+    setNeuForm((f) => {
+      const naechster = steuersatzEingabeWert(standardSteuersatz);
+      return f.steuersatz === naechster ? f : { ...f, steuersatz: naechster };
+    });
+  }, [standardSteuersatz]);
+
+  const ausgewaehlterMandant = mandanten.find((x) => x.id === neuForm.mandantId) || null;
+  const preisQuelle = preisQuelleFuerMandant(ausgewaehlterMandant, standardMonat);
+  const abgleich = rechnungsausgangAbgleichen(rechnungsausgang, rechnungen || []);
 
   const laden = useCallback(async () => {
     setFehler(null);
@@ -188,9 +214,9 @@ export function ZahlungsstatusKarte({ modus = "kunde", mandanten = [], headers =
     setLaeuft(true);
     setFehler(null);
     try {
-      const m = mandanten.find((x) => x.id === neuForm.mandantId);
-      const v = preisversion(AKTUELLE_PREISVERSION);
-      const t = tarifVon(v, neuForm.tarif) || tarifVon(v, "pro");
+      const m = ausgewaehlterMandant;
+      const v = preisQuelle.version;
+      const t = tarifVon(v, neuForm.tarif) || preisQuelle.tarif || tarifVon(v, "pro") || v.tarife[0];
       const grund = t.grund;
       const positionen = [
         { text: `Grundtarif (${t.name})`, art: "grundtarif", menge: "1", betragEuro: grund },
@@ -209,6 +235,9 @@ export function ZahlungsstatusKarte({ modus = "kunde", mandanten = [], headers =
           aktion: "anlegen",
           mandantId: neuForm.mandantId.trim(),
           mandantName: m ? (m.name || m.id) : neuForm.mandantId.trim(),
+          ...(standardMonat ? { abrechnungsMonat: standardMonat } : {}),
+          ...(betreiberFirma ? { betreiberFirma } : {}),
+          preisversion: preisQuelle.versionId,
           istTestrechnung: neuForm.istTestrechnung,
           anbieter: neuForm.istTestrechnung ? "testausgang" : neuForm.anbieter,
           positionen,
@@ -222,6 +251,33 @@ export function ZahlungsstatusKarte({ modus = "kunde", mandanten = [], headers =
       await laden();
     } catch (e) {
       setFehler(e.message || "Fehler beim Anlegen.");
+    } finally {
+      setLaeuft(false);
+    }
+  };
+
+  const uebernehmenAusAusgang = async (rg) => {
+    const m = mandanten.find((x) => x.id === rg.mandantId) || null;
+    const gebaut = rechnungsausgangPositionenFuerZahlung(rg, m, betreiberFirma, rechnungsausgang);
+    if (!gebaut.ok) {
+      setFehler(gebaut.fehler);
+      return;
+    }
+    setLaeuft(true);
+    setFehler(null);
+    try {
+      const res = await fetch("/api/zahlungsstatus", {
+        method: "POST",
+        headers: standardKopf(headers),
+        credentials: "same-origin",
+        body: JSON.stringify(gebaut.payload),
+      });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.fehler || "Rechnung konnte nicht übernommen werden.");
+      zeigeMeldung(`Rechnung ${data.rechnung.rechnungsNummer} unverändert in Zahlungsstatus übernommen.`);
+      await laden();
+    } catch (e) {
+      setFehler(e.message || "Übernahme fehlgeschlagen.");
     } finally {
       setLaeuft(false);
     }
@@ -300,7 +356,12 @@ export function ZahlungsstatusKarte({ modus = "kunde", mandanten = [], headers =
             <Field label="Mandant">
               {mandanten.length > 0 ? (
                 <Sel aria-label="Mandant für Testrechnung" value={neuForm.mandantId}
-                  onChange={(e) => setNeuForm({ ...neuForm, mandantId: e.target.value })}>
+                  onChange={(e) => {
+                    const id = e.target.value;
+                    const ziel = mandanten.find((x) => x.id === id) || null;
+                    const q = preisQuelleFuerMandant(ziel, standardMonat);
+                    setNeuForm((f) => ({ ...f, mandantId: id, tarif: q.tarif ? q.tarif.id : f.tarif }));
+                  }}>
                   {mandanten.map((m) => (
                     <option key={m.id} value={m.id}>
                       {m.eigenerDatenraum ? `${m.name || m.id} (eigener Datenraum)` : (m.name || m.id)}
@@ -312,10 +373,10 @@ export function ZahlungsstatusKarte({ modus = "kunde", mandanten = [], headers =
                   onChange={(e) => setNeuForm({ ...neuForm, mandantId: e.target.value })} required />
               )}
             </Field>
-            <Field label="Grundtarif">
+            <Field label={`Grundtarif (${preisQuelle.versionId})`}>
               <Sel aria-label="Grundtarif" value={neuForm.tarif}
                 onChange={(e) => setNeuForm({ ...neuForm, tarif: e.target.value })}>
-                {preisversion(AKTUELLE_PREISVERSION).tarife.map((t) => (
+                {preisQuelle.version.tarife.map((t) => (
                   <option key={t.id} value={t.id}>{t.name} ({t.grund} €)</option>
                 ))}
               </Sel>
@@ -323,10 +384,10 @@ export function ZahlungsstatusKarte({ modus = "kunde", mandanten = [], headers =
             <Field label="Branchenpaket">
               <Sel aria-label="Branchenpaket" value={neuForm.paketId}
                 onChange={(e) => setNeuForm({ ...neuForm, paketId: e.target.value })}>
-                <option value="klinik">Klinik ({preisversion(AKTUELLE_PREISVERSION).pakete.klinik} €, enthält Pflege ohne Doppelberechnung)</option>
-                <option value="sicherheit">Sicherheit ({preisversion(AKTUELLE_PREISVERSION).pakete.sicherheit} €)</option>
-                <option value="pflege">Pflege ({preisversion(AKTUELLE_PREISVERSION).pakete.pflege} €)</option>
-                <option value="industrie">Industrie ({preisversion(AKTUELLE_PREISVERSION).pakete.industrie} €)</option>
+                <option value="klinik">Klinik ({preisQuelle.version.pakete.klinik} €, enthält Pflege ohne Doppelberechnung)</option>
+                <option value="sicherheit">Sicherheit ({preisQuelle.version.pakete.sicherheit} €)</option>
+                <option value="pflege">Pflege ({preisQuelle.version.pakete.pflege} €)</option>
+                <option value="industrie">Industrie ({preisQuelle.version.pakete.industrie} €)</option>
                 <option value="ohne">Ohne Paket</option>
               </Sel>
             </Field>
@@ -349,6 +410,9 @@ export function ZahlungsstatusKarte({ modus = "kunde", mandanten = [], headers =
               </Sel>
             </Field>
           </div>
+          <span className="c15-zahl-hinweis">
+            Neue Entwürfe nutzen Preisversion {preisQuelle.versionId} und den aktuellen USt.-Satz (0 % bleibt 0 %). Bestehende Rechnungen bleiben unverändert.
+          </span>
           <div className="c15-zahl-aktionen">
             <label className="c15-zahl-check">
               <input type="checkbox" checked={neuForm.istTestrechnung}
@@ -360,6 +424,42 @@ export function ZahlungsstatusKarte({ modus = "kunde", mandanten = [], headers =
             </Btn>
           </div>
         </form>
+      )}
+
+      {istBetreiber && abgleich.eintraege.length > 0 && (
+        <section aria-label="Abgleich mit Rechnungsausgang" className="c15-zahl-abgleich">
+          <div className="c15-zahl-abgleich-kopf">
+            <span>Abgleich mit Rechnungsausgang</span>
+            <Pill size="sm" tone={abgleich.zaehler.mandantenkonflikt > 0 ? "danger" : abgleich.zaehler.abweichung > 0 ? "warn" : abgleich.zaehler.nichtVerknuepft === 0 ? "ok" : "neutral"}>
+              {abgleich.zaehler.abgeglichen} abgeglichen · {abgleich.zaehler.nichtVerknuepft} offen
+              {abgleich.zaehler.abweichung > 0 ? ` · ${abgleich.zaehler.abweichung} Abweichung` : ""}
+              {abgleich.zaehler.mandantenkonflikt > 0 ? ` · ${abgleich.zaehler.mandantenkonflikt} Konflikt` : ""}
+            </Pill>
+          </div>
+          {abgleich.eintraege.map((e) => (
+            <div key={e.schluessel} className="c15-zahl-zeile">
+              <div className="c15-zahl-info">
+                <div className="c15-zahl-zeile-kopf">
+                  <Pill size="sm" tone={ABGLEICH_TON[e.zustand] || "neutral"}>{ABGLEICH_LABEL[e.zustand] || e.zustand}</Pill>
+                  <span className="c15-zahl-titel">{e.rechnung.nummer} · {e.rechnung.mandant || e.rechnung.mandantId}</span>
+                </div>
+                <span className="c15-zahl-meta">
+                  Mandant {e.rechnung.mandantId} · USt. {e.rechnung.steuersatz} % · Brutto {euroFormat(Number(e.rechnung.brutto))}
+                  {e.storniertDurch ? ` · Storniert durch ${e.storniertDurch}` : ""}
+                  {e.zahlung ? ` · Zahlungsstatus: ${STATUS_LABEL[e.zahlung.status] || e.zahlung.status} (${e.zahlung.id})` : ""}
+                  {e.differenzen.length ? ` · Differenz: ${e.differenzen.join(", ")}` : ""}
+                </span>
+              </div>
+              {e.zustand === "offen_nicht_verknuepft" && (
+                <div className="c15-zahl-steuern">
+                  <Btn size="sm" disabled={laeuft} onClick={() => uebernehmenAusAusgang(e.rechnung)}>
+                    In Zahlungsstatus übernehmen
+                  </Btn>
+                </div>
+              )}
+            </div>
+          ))}
+        </section>
       )}
 
       {!rechnungen && !fehler ? (
@@ -377,10 +477,15 @@ export function ZahlungsstatusKarte({ modus = "kunde", mandanten = [], headers =
                   <div className="c15-zahl-zeile-kopf">
                     <Pill size="sm" tone={STATUS_TON[r.status] || "neutral"}>{STATUS_LABEL[r.status] || r.status}</Pill>
                     {r.istTestrechnung && <Pill size="sm" tone="warn">Testrechnung</Pill>}
+                    {istBetreiber && abgleich.nachZahlungId.has(r.id) && (() => {
+                      const ab = abgleich.nachZahlungId.get(r.id);
+                      return <Pill size="sm" tone={ABGLEICH_TON[ab.zustand] || "neutral"}>{ABGLEICH_LABEL[ab.zustand] || ab.zustand}</Pill>;
+                    })()}
                     <span className="c15-zahl-titel">{r.rechnungsNummer} · {r.mandantName || r.mandantId}</span>
                   </div>
                   <span className="c15-zahl-meta">
-                    Monat {r.abrechnungsMonat} · Datum {r.datum} · Fällig {r.faelligAm} · Weg: {r.anbieter}
+                    Monat {r.abrechnungsMonat} · Datum {r.datum} · Fällig {r.faelligAm} · USt. {r.steuersatz} % · Weg: {r.anbieter}
+                    {r.preisversion ? ` · PV ${r.preisversion}` : ""}
                   </span>
                   {rl && (
                     <div role="alert" className="c15-zahl-warnung">

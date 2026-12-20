@@ -225,6 +225,7 @@ import { BetreiberDetail } from "./ansichten/betreiberdetail.jsx";
 
 import { BetreiberMandanten } from "./ansichten/betreibermandanten.jsx";
 import { BetreiberDienstmodelle } from "./ansichten/betreiberdienstmodelle.jsx";
+import { BetreiberSicherungen, BetreiberDatenschutz, BetreiberLoeschbuch } from "./ansichten/betreiber-governance.jsx";
 import { BetreiberMeldungen } from "./ansichten/betreibermeldungen.jsx";
 
 
@@ -2018,6 +2019,9 @@ function AppInnen() {
             {aktiveView === "pakete" && <Pakete db={db} akt={akt} />}
             {aktiveView === "tarife" && <BetreiberTarife db={db} akt={akt} />}
             {aktiveView === "meldungen" && <BetreiberMeldungen />}
+            {aktiveView === "sicherungen" && <BetreiberSicherungen sitz={sitz} />}
+            {aktiveView === "datenschutzbetreiber" && <BetreiberDatenschutz sitz={sitz} />}
+            {aktiveView === "loeschbuch" && <BetreiberLoeschbuch sitz={sitz} />}
             {aktiveView === "rueckmeldungen" && <BetreiberRueckmeldungen />}
             {aktiveView === "dienstmodelle" && <BetreiberDienstmodelle db={db} sitz={sitz} />}
             {aktiveView === "zweifaktor" && <BetreiberZweifaktor ui={{ H1, Card, CardHead, Btn, Inp, Field }} />}
