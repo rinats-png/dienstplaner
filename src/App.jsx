@@ -991,7 +991,7 @@ function Betrieb({ sitz, akt }) {
 /**
  * Auswertung für den Betriebsrat (WP-27): Summen je Monat und Einheit aus dem
  * vollständigen Bestand, vom Server gerechnet (server/lib/br-auswertung.mjs).
- * Unter drei Personen stehen keine Zahlen. Mit export.data als CSV — nur diese
+ * Unter fünf Personen (k=5, bzw. höherem a.mindestgruppe) stehen keine Zahlen. Mit export.data als CSV — nur diese
  * Aggregate, nie Personen.
  */
 function BetriebsratAuswertung({ sitz, melde }) {
@@ -2168,7 +2168,7 @@ function AppInnen() {
             </div>
           )}
         >
-          <div className="bereich" id="inhalt" tabIndex={-1} aria-label={`Ansicht ${aktiveView}`}>
+          <div className="bereich" id="inhalt" tabIndex={-1} data-ansicht={aktiveView} aria-label={`Ansicht ${aktNavLabel}`}>
             {hauptInhalt}
           </div>
           {tourBlock}
@@ -2275,7 +2275,7 @@ function AppInnen() {
             </div>)}
 
           <main className="bereich" id="inhalt" tabIndex={-1}
-            aria-label={`Ansicht ${aktiveView}`}>
+            data-ansicht={aktiveView} aria-label={`Ansicht ${aktNavLabel}`}>
           {hauptInhalt}
           </main>
             {tourBlock}
@@ -2326,15 +2326,16 @@ function AppInnen() {
       </Sheet>
 
       {!istTablet && tabs.length > 0 && (
-        <nav className="tabbar">
+        <nav className="tabbar" aria-label="Schnellnavigation">
           {tabs.map(([id, label, glyph]) => (
-            <button key={id} className={aktiveView === id ? "on" : ""} onClick={() => { setView(id); setDetail(null); }}>
+            <button key={id} className={aktiveView === id ? "on" : ""}
+              aria-current={aktiveView === id ? "page" : undefined} onClick={() => { setView(id); setDetail(null); }}>
               <Icon n={glyph} size={20} />{label}</button>))}
           {!istBetreiber && <button onClick={() => setPostfach(true)}>
             <span className="glyph" style={{ position: "relative", display: "flex" }}><Icon n="brief" size={20} />
               {ungelesen > 0 && <span style={{ position: "absolute", top: -4, right: -8, minWidth: 15, height: 15,
-                borderRadius: "var(--v4-r-pille)", background: C.danger, color: istDunkel() ? C.bg : "#fff", fontSize: 9.5, fontWeight: 700,
-                display: "flex", alignItems: "center", justifyContent: "center", padding: "0 3px" }}>{ungelesen}</span>}
+                borderRadius: "var(--v4-r-pille)", background: C.danger, color: "var(--v4-auf-akzent, var(--c-auf-akzent))", fontSize: 9.5, fontWeight: 700,
+                display: "flex", alignItems: "center", justifyContent: "center", padding: "0 3px" }}>{ungelesen}<span className="nurLeser"> ungelesen, </span></span>}
             </span>Post</button>}
           {!istBetreiber && sitz.person.rolle !== "betriebsrat" && <button onClick={() => akt.oeffneKrankmeldung(sitz.person.id)}>
             <span className="glyph" style={{ color: C.danger, display: "flex" }}><Icon n="krank" size={20} /></span>Krank</button>}

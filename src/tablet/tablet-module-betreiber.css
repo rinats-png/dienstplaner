@@ -316,7 +316,7 @@
   }
 
   /* Segmented Controls in Großkunden, Einrichtung & Betreiberansichten: überlauffrei */
-  html[data-v4-app] :is(.c15-gk-seite, .c15-einr-seite, main[aria-label="Ansicht pakete"], main[aria-label="Ansicht mandanten"], main[aria-label="Ansicht rechnungen"]) .seg {
+  html[data-v4-app] :is(.c15-gk-seite, .c15-einr-seite, main[data-ansicht="pakete"], main[data-ansicht="mandanten"], main[data-ansicht="rechnungen"]) .seg {
     max-width: 100%;
     overflow-x: auto;
     -webkit-overflow-scrolling: touch;
@@ -331,30 +331,30 @@
 
   /* Alle Betreiber-Tabellen: intern scrollbar ohne Seitenüberlauf */
   html[data-v4-app] :is(
-    main[aria-label="Ansicht mandanten"],
-    main[aria-label="Ansicht rechnungen"],
-    main[aria-label="Ansicht selbststarts"],
-    main[aria-label="Ansicht demos"],
-    main[aria-label="Ansicht adressen"],
-    main[aria-label="Ansicht rabatte"],
-    main[aria-label="Ansicht tarife"],
-    main[aria-label="Ansicht rechner"],
-    main[aria-label="Ansicht grosskunden"],
-    main[aria-label="Ansicht pakete"],
-    main[aria-label="Ansicht einrichtungszugriff"],
-    main[aria-label="Ansicht meldungen"],
-    main[aria-label="Ansicht rueckmeldungen"],
-    main[aria-label="Ansicht zweifaktor"]
+    main[data-ansicht="mandanten"],
+    main[data-ansicht="rechnungen"],
+    main[data-ansicht="selbststarts"],
+    main[data-ansicht="demos"],
+    main[data-ansicht="adressen"],
+    main[data-ansicht="rabatte"],
+    main[data-ansicht="tarife"],
+    main[data-ansicht="rechner"],
+    main[data-ansicht="grosskunden"],
+    main[data-ansicht="pakete"],
+    main[data-ansicht="einrichtungszugriff"],
+    main[data-ansicht="meldungen"],
+    main[data-ansicht="rueckmeldungen"],
+    main[data-ansicht="zweifaktor"]
   ) {
     min-width: 0;
     max-width: 100%;
   }
 
-  html[data-v4-app] main[aria-label="Ansicht rechnungen"] .karte:has(table),
-  html[data-v4-app] main[aria-label="Ansicht mandanten"] .karte:has(table),
-  html[data-v4-app] main[aria-label="Ansicht selbststarts"] .karte:has(table),
-  html[data-v4-app] main[aria-label="Ansicht demos"] .karte:has(table),
-  html[data-v4-app] main[aria-label="Ansicht adressen"] .karte:has(table),
+  html[data-v4-app] main[data-ansicht="rechnungen"] .karte:has(table),
+  html[data-v4-app] main[data-ansicht="mandanten"] .karte:has(table),
+  html[data-v4-app] main[data-ansicht="selbststarts"] .karte:has(table),
+  html[data-v4-app] main[data-ansicht="demos"] .karte:has(table),
+  html[data-v4-app] main[data-ansicht="adressen"] .karte:has(table),
   html[data-v4-app] .c15-einr-tabelle {
     max-width: 100%;
     overflow-x: auto;
@@ -363,12 +363,12 @@
   }
 
   /* Rechnungen: feste minWidth: 860 auf Tablet-Hochformat sauber als scroll-/stapelbare Karte */
-  html[data-v4-app] main[aria-label="Ansicht rechnungen"] table.raster-stapel {
+  html[data-v4-app] main[data-ansicht="rechnungen"] table.raster-stapel {
     min-width: min(100%, 720px);
   }
 
   /* Tarife: Karten ohne starres min-width-Überlaufen */
-  html[data-v4-app] main[aria-label="Ansicht tarife"] .karte {
+  html[data-v4-app] main[data-ansicht="tarife"] .karte {
     min-width: 0;
     max-width: 100%;
     overflow-wrap: anywhere;
@@ -414,11 +414,11 @@
 
 /* Betreiber Hochformat (600–899 px): Zweispaltiges (z. B. Pakete) & breite Rechnungstabelle stapeln */
 @media (min-width: 600px) and (max-width: 899px) {
-  html[data-v4-app] main[aria-label="Ansicht pakete"] .zweispaltig {
+  html[data-v4-app] main[data-ansicht="pakete"] .zweispaltig {
     grid-template-columns: minmax(0, 1fr) !important;
   }
 
-  html[data-v4-app] main[aria-label="Ansicht rechnungen"] table.raster-stapel {
+  html[data-v4-app] main[data-ansicht="rechnungen"] table.raster-stapel {
     min-width: 0 !important;
   }
 
@@ -440,13 +440,13 @@
 @media (min-width: 600px) and (max-width: 1200px) {
   /* Einheitliche Touch-Ziele ≥ 44 px in Zeit, Abschluss, DATEV, Anträgen & Börse */
   html[data-v4-app] :is(
-    main[aria-label="Ansicht meine"],
-    main[aria-label="Ansicht abrechnung"],
-    main[aria-label="Ansicht antraege"],
-    main[aria-label="Ansicht boerse"],
-    main[aria-label="Ansicht wuensche"],
-    main[aria-label="Ansicht offene"],
-    main[aria-label="Ansicht nachweis"],
+    main[data-ansicht="meine"],
+    main[data-ansicht="abrechnung"],
+    main[data-ansicht="antraege"],
+    main[data-ansicht="boerse"],
+    main[data-ansicht="wuensche"],
+    main[data-ansicht="offene"],
+    main[data-ansicht="nachweis"],
     [data-zeitkonten],
     [data-konto-verlauf],
     [data-zeitnachweis],
@@ -536,14 +536,14 @@
   }
 
   /* Abwesenheiten / Anträge (Master-Detail) */
-  html[data-v4-app] main[aria-label="Ansicht antraege"] .seg-umbruch {
+  html[data-v4-app] main[data-ansicht="antraege"] .seg-umbruch {
     max-width: 100%;
     min-width: 0;
     flex-wrap: wrap;
     gap: 8px;
   }
 
-  html[data-v4-app] main[aria-label="Ansicht antraege"] .seg-umbruch .seg {
+  html[data-v4-app] main[data-ansicht="antraege"] .seg-umbruch .seg {
     flex-wrap: wrap;
     max-width: 100%;
   }
@@ -566,32 +566,32 @@
   }
 
   /* Tauschbörse: Kartenraster, Warnfelder, Aktionsknöpfe & Zeilenkacheln */
-  html[data-v4-app] main[aria-label="Ansicht boerse"] .kartenraster {
+  html[data-v4-app] main[data-ansicht="boerse"] .kartenraster {
     display: grid;
     grid-template-columns: repeat(auto-fit, minmax(min(100%, 280px), 1fr));
     gap: 14px;
     min-width: 0;
   }
 
-  html[data-v4-app] main[aria-label="Ansicht boerse"] .kachel-karte {
+  html[data-v4-app] main[data-ansicht="boerse"] .kachel-karte {
     min-width: 0;
     max-width: 100%;
     overflow-wrap: anywhere;
   }
 
-  html[data-v4-app] main[aria-label="Ansicht boerse"] .th-aktion {
+  html[data-v4-app] main[data-ansicht="boerse"] .th-aktion {
     min-height: 44px;
     padding-inline: 16px;
   }
 
-  html[data-v4-app] main[aria-label="Ansicht boerse"] .th-frage {
+  html[data-v4-app] main[data-ansicht="boerse"] .th-frage {
     min-width: 0;
     max-width: 100%;
     overflow-wrap: anywhere;
     line-height: 1.5;
   }
 
-  html[data-v4-app] main[aria-label="Ansicht boerse"] .zeilenkachel {
+  html[data-v4-app] main[data-ansicht="boerse"] .zeilenkachel {
     min-height: 48px;
     flex-wrap: wrap;
     gap: 10px;
@@ -607,17 +607,17 @@
 
 /* Anträge & Korrekturen Hochformat (600–860 px): einspaltiges Layout */
 @media (min-width: 600px) and (max-width: 860px) {
-  html[data-v4-app] main[aria-label="Ansicht antraege"] .zweispaltig {
+  html[data-v4-app] main[data-ansicht="antraege"] .zweispaltig {
     grid-template-columns: minmax(0, 1fr) !important;
   }
 
-  html[data-v4-app] main[aria-label="Ansicht antraege"] [data-c15-liste] {
+  html[data-v4-app] main[data-ansicht="antraege"] [data-c15-liste] {
     max-height: 48dvh !important;
   }
 
   /* Breite Stempeluhr-/Korrekturtabelle im Hochformat intern scrollbar halten */
-  html[data-v4-app] main[aria-label="Ansicht meine"] table.raster.raster-stapel,
-  html[data-v4-app] main[aria-label="Ansicht abrechnung"] table.raster.raster-stapel {
+  html[data-v4-app] main[data-ansicht="meine"] table.raster.raster-stapel,
+  html[data-v4-app] main[data-ansicht="abrechnung"] table.raster.raster-stapel {
     display: block;
     overflow-x: auto;
     -webkit-overflow-scrolling: touch;
@@ -626,7 +626,7 @@
 
 /* Querformat mit geringer Höhe (z. B. 960×600, 1024×600, 1133×744) */
 @media (min-width: 600px) and (max-width: 1200px) and (orientation: landscape) and (max-height: 760px) {
-  html[data-v4-app] main[aria-label="Ansicht antraege"] [data-c15-liste] {
+  html[data-v4-app] main[data-ansicht="antraege"] [data-c15-liste] {
     max-height: calc(100dvh - 200px) !important;
   }
 
