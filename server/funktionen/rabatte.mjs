@@ -685,16 +685,31 @@ export function rabatteAufPostenAnwenden(posten, aktiveKonditionen, abrechnungsM
   };
 
   const reihenfolge = ["grundtarif", "paket", "gesamt"];
-  const stdRabattierteZeilen = new Set();
-  const aktivStdGesamt = besteErsetzenJeBereich.has("gesamt")
-    ? null
-    : (besteStandardJeBereich.get("gesamt") || null);
+  const basisRabattierteZeilen = new Set();
+  const aktivGesamtErs = besteErsetzenJeBereich.get("gesamt") || null;
+  const aktivStdGesamt = aktivGesamtErs ? null : (besteStandardJeBereich.get("gesamt") || null);
   for (const bereich of reihenfolge) {
     const std = besteStandardJeBereich.get(bereich) || null;
     const ers = besteErsetzenJeBereich.get(bereich) || null;
     if (ers) {
-      const abzugGesamt = prozentAufBereichAnwenden(bereich, ers, `${ers.prozent} % Einzelvereinbarung (ersetzen, ${bereich})`);
-      if (abzugGesamt > 0 || std) {
+      /* Ein "ersetzen"-Nachlass verdrängt Standardrabatte im selben Scope und cross-scope mit "gesamt"
+         (nicht jedoch eine spezifischere "ersetzen"-Einzelvereinbarung in grundtarif/paket). */
+      let abzugGesamt = 0;
+      for (const z of zeilen) {
+        if (basisRabattierteZeilen.has(z)) continue;
+        if (!zeilePasstBereich(z, bereich)) continue;
+        basisRabattierteZeilen.add(z);
+        const abzug = Math.min(z.restCent, Math.round((z.restCent * ers.prozent) / 100));
+        if (abzug <= 0) continue;
+        z.rabattCent += abzug;
+        z.restCent -= abzug;
+        abzugGesamt += abzug;
+        z.hinweise.push(`${ers.prozent} % Einzelvereinbarung (ersetzen, ${bereich})`);
+      }
+      const verdrängtTeilStd = bereich === "gesamt"
+        && (besteStandardJeBereich.has("grundtarif") || besteStandardJeBereich.has("paket"));
+      const ersetztStandard = Boolean(std || verdrängtTeilStd || (bereich !== "gesamt" && aktivStdGesamt));
+      if (abzugGesamt > 0 || ersetztStandard) {
         angewendet.push({
           konditionId: ers.id,
           art: "prozentnachlass",
@@ -703,23 +718,24 @@ export function rabatteAufPostenAnwenden(posten, aktiveKonditionen, abrechnungsM
           abzugEuro: centZuEuro(abzugGesamt),
           individuell: true,
           kombinationsModus: "ersetzen",
-          ersetztStandard: Boolean(std),
+          ersetztStandard,
           ...(std ? { ersetzteKonditionId: std.id ?? null, ersetzteProzent: std.prozent } : {}),
         });
       }
     } else if (std) {
-      /* Standardrabatte sind nie kumulativ: bei Überlappung mit "gesamt" gilt der höhere Nachlass. */
-      const ueberschriebenVonGesamt = bereich !== "gesamt" && aktivStdGesamt && aktivStdGesamt.prozent >= std.prozent;
+      /* "ersetzen" auf "gesamt" verdrängt Standardrabatte in Teilbereichen; Standardrabatte kumulieren nie. */
+      const ueberschriebenVonGesamt = bereich !== "gesamt"
+        && (Boolean(aktivGesamtErs) || (Boolean(aktivStdGesamt) && aktivStdGesamt.prozent >= std.prozent));
       if (!ueberschriebenVonGesamt) {
         let abzugGesamt = 0;
         for (const z of zeilen) {
-          if (bereich === "gesamt" && stdRabattierteZeilen.has(z)) continue;
+          if (basisRabattierteZeilen.has(z)) continue;
           if (!zeilePasstBereich(z, bereich)) continue;
+          basisRabattierteZeilen.add(z);
           const abzug = Math.min(z.restCent, Math.round((z.restCent * std.prozent) / 100));
           if (abzug <= 0) continue;
           z.rabattCent += abzug;
           z.restCent -= abzug;
-          stdRabattierteZeilen.add(z);
           abzugGesamt += abzug;
           z.hinweise.push(`${std.prozent} % Nachlass (${bereich})`);
         }
