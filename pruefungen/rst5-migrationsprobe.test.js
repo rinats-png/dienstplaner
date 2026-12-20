@@ -353,9 +353,16 @@ describe("(D) Workflow-Patch rst-5 (Vorschlag; .github/workflows bleibt unverän
   });
   it("die echte Workflow-Datei ist unverändert (Patch nur als Vorschlag) oder nach der Übernahme genau die RST-5-Vollfassung", () => {
     const ist = lesen(WF_REL);
-    // Nach der Übernahme durch den Betreiber (G5 Weg 2) steht migrationsprobe in der Datei; dann muss sie der Vollfassung gleichen.
+    // Nach der Übernahme durch den Betreiber (G5 Weg 2) steht migrationsprobe in der Datei; dann muss sie der Vollfassung gleichen
+    // (Ausnahme: die 3 per Dependabot-PR #400 auf Node-24-Pins gehobenen Actions).
+    const pinsPR400 = [
+      ["actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0", "actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1"],
+      ["actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0", "actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0"],
+      ["actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2", "actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2"],
+    ];
+    const mitPinsPR400 = pinsPR400.reduce((t, [alt, neu]) => t.replaceAll(alt, neu), voll);
     const ende = (/** @type {string} */ x) => x.replace(/\s+$/, "") + "\n";
-    if (/migrationsprobe/.test(ist)) expect(ende(ist)).toBe(ende(voll));
+    if (/migrationsprobe/.test(ist)) expect(ende(ist)).toBe(ende(mitPinsPR400));
   });
 });
 
