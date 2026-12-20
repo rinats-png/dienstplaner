@@ -24,6 +24,7 @@ import { C } from "../farben.js";
 import { CODEFELD } from "../lib/eingabefelder.js";
 import { lade } from "../lib/download.js";
 import { VertretungBetreiberKarte, DatenrettungNotwegKarte } from "../komponenten/betreiber-notwege.jsx";
+import { betriebstag } from "../../server/lib/betriebszeit.mjs";
 
 const SPERRE = { leitung: "gesperrt: Adresse der Leitung", vertrag: "gesperrt: Vertragsadresse", jung: "gesperrt: jünger als 30 Tage" };
 const kurz = (k) => `${String(k).slice(0, 9)}…`;
@@ -158,7 +159,7 @@ const FOLGE = { testbetrieb: ["aktiv", "abwicklung"], aktiv: ["gekuendigt"], gek
 const STATUS_TEXT = { testbetrieb: "Testbetrieb", aktiv: "Aktiv", gekuendigt: "Gekündigt", vertragsende: "Vertragsende", abwicklung: "Abwicklung",
   pruefung: "Prüfung", abgeschlossen: "Abgeschlossen" };
 const S9 = "Das Vertragsende löst keine Löschung aus. Welche Frist danach gilt (S-9), ist eine rechtliche Prüfung und wird hier nicht festgelegt.";
-const heute = () => new Date().toISOString().slice(0, 10);   // zeit-ok: Vorbelegung eines Datumsfelds, der Server prüft
+const heute = () => betriebstag();
 
 const Fehler = ({ text, aussen }) => (text ? <div role="alert" style={{ padding: "13px 16px", borderRadius: "var(--v4-r-mittel)", background: C.dangerLight,
   color: C.danger, fontSize: 13.5, lineHeight: 1.5, ...(aussen ? { margin: "0 var(--pad-x) 18px" } : null) }}>{text}</div> : null);

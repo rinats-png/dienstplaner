@@ -7,6 +7,7 @@ import { eur } from "../lib/format.js";
 import { preisAnteilig } from "../lib/fachlogik.js";
 import { gestaltung } from "../preisgestaltung.js";
 import { AKTUELLE_PREISVERSION } from "../../server/lib/preise.mjs";
+import { betriebstag } from "../../server/lib/betriebszeit.mjs";
 import {
   vorschauPostenFuerMandant,
   basisKonditionenAusPreis,
@@ -39,9 +40,8 @@ const PAKET_LABEL = {
 const STUFE_TON = (stufe) => (stufe <= 0 ? "danger" : stufe <= 1 ? "danger" : stufe <= 7 ? "warn" : "accent");
 const STUFE_TEXT = (stufe) => (stufe <= 0 ? "abgelaufen" : `noch ${stufe} Tag${stufe === 1 ? "" : "e"}`);
 
-function aktuellerMonat() {
-  const d = new Date(); // zeit-ok: Standard-Auswahlmonat im Browser
-  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}`;
+export function aktuellerMonat(jetzt) {
+  return betriebstag(jetzt).slice(0, 7);
 }
 
 function konditionKurzbeschreibung(k) {

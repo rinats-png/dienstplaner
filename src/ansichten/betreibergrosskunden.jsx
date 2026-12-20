@@ -235,7 +235,7 @@ export function DruckModal({ titel, html, onSchliessen }) {
 }
 
 /* =========================== TAB 1: ÜBERSICHT =========================== */
-function UebersichtTab({ uebersicht, onStatusGespeichert, onAngebotStarten, setFehler, setMeldung }) {
+export function UebersichtTab({ uebersicht, onStatusGespeichert, onAngebotStarten, setFehler, setMeldung }) {
   const [notizen, setNotizen] = useState({});
   const [statusWahl, setStatusWahl] = useState({});
   const [speichertKey, setSpeichertKey] = useState(null);
@@ -259,14 +259,18 @@ function UebersichtTab({ uebersicht, onStatusGespeichert, onAngebotStarten, setF
 
   const hinweise = uebersicht.hinweise || [];
   const uebrige = (uebersicht.alleMandanten || []).filter((m) => !m.schwellenUeberschritten);
+  const planerSchwelle = uebersicht.schwellen.planer ?? (preisversion(AKTUELLE_PREISVERSION).individuellAb.planer - 1);
+  const planerAb = planerSchwelle + 1;
 
   return (
     <div style={{ display: "grid", gap: 18 }}>
       <Card style={{ padding: "16px var(--pad-x)", background: C.bg }}>
         <div style={{ fontSize: 13.5, color: C.dim, lineHeight: 1.55 }}>
           Automatische Grenzüberschreitungshinweise greifen ab{" "}
-          <strong style={{ color: C.text }}>&gt; {zahl(uebersicht.schwellen.ma)} aktiven Mitarbeitenden</strong> oder{" "}
-          <strong style={{ color: C.text }}>&gt; {zahl(uebersicht.schwellen.standorte)} Standorten</strong>.
+          <strong style={{ color: C.text }}>&gt; {zahl(uebersicht.schwellen.ma)} aktiven Mitarbeitenden</strong>,{" "}
+          <strong style={{ color: C.text }}>&gt; {zahl(uebersicht.schwellen.standorte)} Standorten</strong> oder{" "}
+          <strong className="c15-gk-schwelle">{zahl(planerAb)}+ gezählten Planern (&gt; {zahl(planerSchwelle)})</strong>{" "}
+          (in aktuellen Tarifen: 1. Betriebsleiter kostenlos und nicht mitgezählt; weitere Betriebsleiter sowie Sub-Planer mit Planungsrecht zählen mit — siehe <code>server/lib/planer-zaehlung.mjs</code>).
           Es werden ausschließlich aggregierte Kennzahlen gezeigt — keine Personennamen oder E-Mail-Adressen.
         </div>
       </Card>
@@ -286,7 +290,7 @@ function UebersichtTab({ uebersicht, onStatusGespeichert, onAngebotStarten, setF
         {hinweise.length === 0 ? (
           <Leer
             titel="Aktuell keine Grenzüberschreitung"
-            text={`Kein Mandant überschreitet derzeit ${zahl(uebersicht.schwellen.ma)} aktive Mitarbeitende oder ${zahl(uebersicht.schwellen.standorte)} Standorte.`}
+            text={`Kein Mandant überschreitet derzeit ${zahl(uebersicht.schwellen.ma)} aktive Mitarbeitende, ${zahl(uebersicht.schwellen.standorte)} Standorte oder ${zahl(planerSchwelle)} gezählte Planer (${zahl(planerAb)}+).`}
           />
         ) : (
           hinweise.map((m) => {
@@ -302,7 +306,7 @@ function UebersichtTab({ uebersicht, onStatusGespeichert, onAngebotStarten, setF
                       {m.fremd && <Pill size="sm" tone="dim">Eigener Raum</Pill>}
                     </div>
                     <div style={{ fontSize: 12.5, color: C.dim, marginTop: 5, ...NUM }}>
-                      {zahl(m.aktiveMa)} aktive MA · {zahl(m.standorte)} Standorte · {zahl(m.planer)} Planer · Tarif: {m.tarif}
+                      {zahl(m.aktiveMa)} aktive MA · {zahl(m.standorte)} Standorte · {zahl(m.planer)} gezählte Planer · Tarif: {m.tarif}
                     </div>
                     <div style={{ display: "flex", gap: 6, flexWrap: "wrap", marginTop: 8 }}>
                       {(m.gruende || []).map((g) => (
@@ -372,7 +376,7 @@ function UebersichtTab({ uebersicht, onStatusGespeichert, onAngebotStarten, setF
               <div style={{ minWidth: 0, flex: "1 1 220px" }}>
                 <div style={{ fontWeight: 600, fontSize: 14.5, overflowWrap: "anywhere" }}>{m.name}</div>
                 <div style={{ fontSize: 12.5, color: C.dim, marginTop: 3, ...NUM }}>
-                  {zahl(m.aktiveMa)} aktive MA · {zahl(m.standorte)} Standorte · {zahl(m.planer)} Planer
+                  {zahl(m.aktiveMa)} aktive MA · {zahl(m.standorte)} Standorte · {zahl(m.planer)} gezählte Planer
                 </div>
               </div>
               <Btn size="sm" onClick={() => onAngebotStarten(m)}>
@@ -1703,12 +1707,16 @@ export function BetreiberGrosskunden() {
     ueberfaelligeWiedervorlagen: 0,
   };
   const heuteTag = uebersicht?.heute || heute();
+  const pvAktuell = preisversion(AKTUELLE_PREISVERSION);
+  const schwMa = uebersicht?.schwellen?.ma ?? (pvAktuell.individuellAb.aktiveMitarbeiter - 1);
+  const schwSt = uebersicht?.schwellen?.standorte ?? (pvAktuell.individuellAb.standorte - 1);
+  const schwPl = uebersicht?.schwellen?.planer ?? (pvAktuell.individuellAb.planer - 1);
 
   return (
     <div className="c15-gk-seite">
       <H1
         rubrik="Betreiber"
-        sub="Grenzüberschreitungshinweise (> 500 aktive MA oder > 4 Standorte), individuelle Großkundenpreisliste, Angebotsrechner mit Druckvorschau und Wiedervorlagen."
+        sub={`Grenzüberschreitungshinweise (> ${zahl(schwMa)} aktive MA, > ${zahl(schwSt)} Standorte oder ${zahl(schwPl + 1)}+ gezählte Planer inkl. 1. BL kostenlos), individuelle Großkundenpreisliste, Angebotsrechner mit Druckvorschau und Wiedervorlagen.`}
         right={<Btn size="sm" onClick={laden} disabled={laedt}>Aktualisieren</Btn>}
       >
         Großkunden &amp; Angebote

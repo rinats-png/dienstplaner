@@ -337,6 +337,10 @@
   font-size: 12.5px;
 }
 
+.c15-gk-schwelle {
+  color: var(--v4-text);
+}
+
 @media (max-width: 1024px) {
   .c15-bm-seite {
     padding-bottom: calc(92px + env(safe-area-inset-bottom));

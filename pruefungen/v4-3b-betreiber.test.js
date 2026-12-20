@@ -45,6 +45,7 @@ import { neuW107, ohneNeuW107, befundeNeuW107 } from "./w107-nachtrag.mjs";   //
 import { ohneRaumZugaenge } from "./raum-zugaenge-nachtrag.mjs";   // 17.12.: Karte „Zugänge anzeigen“ in Selbststarts und Mandanten (Kommentar dort)
 import { ohneFb609 } from "./fb609-nachtrag.mjs";   // 20.12. (FB6-09): gemeinsamer Selektor src/lib/eigene-datenraeume.js (Kommentar dort)
 import { ohneFb610Betreiberdetail } from "./fb610-betreiberdetail-nachtrag.mjs";   // 20.12. (FB6-10): UI für POST /api/preisversion & POST /api/lohnfreigabe-standard
+import { ohneFb316Pakete } from "./fb316-pakete-nachtrag.mjs";   // 20.12. (FB3-16): Paketpreis-Anzeige nach Vertragsversion in pakete.jsx
 import { ohneNutzerablaeufe2 } from "./nutzerablaeufe-2-nachtrag.mjs";   // 17.12.: Abbrechen im Tarifwechsel verwirft die Eingaben (Kommentar dort)
 import { ohneTelefonTeil7 } from "./telefon-teil7-nachtrag.mjs";   // 17.12. (WP-21 Teil 7): Rechnungstabelle als Scrollbereich, Zugangscodes brechen um (Kommentar dort)
 import { ohneW215 } from "./w215-nachtrag.mjs";
@@ -1049,7 +1050,7 @@ function ohneFcP2Fb211(datei, text) {
 function rueckgerechnet(datei) {
   const stellen = BETREIBER_ZUORDNUNG[datei];
   let i = 0;
-  let t = ohneRaumZugaenge(datei, ohneFb610Betreiberdetail(datei, ohneFb609(datei, ohneNutzerablaeufe2(datei, ohneTelefonTeil7(datei, ohneW71Nachtrag(datei, ohneCr05VisNachtrag(datei, ohneFcP2Fb211(datei, lies(datei))))))))).replace(/borderRadius: "var\(--v4-r-([a-z]+)\)"/g, (m, stufe) => {
+  let t = ohneRaumZugaenge(datei, ohneFb316Pakete(datei, ohneFb610Betreiberdetail(datei, ohneFb609(datei, ohneNutzerablaeufe2(datei, ohneTelefonTeil7(datei, ohneW71Nachtrag(datei, ohneCr05VisNachtrag(datei, ohneFcP2Fb211(datei, lies(datei)))))))))).replace(/borderRadius: "var\(--v4-r-([a-z]+)\)"/g, (m, stufe) => {
     const s = stellen[i++];
     if (!s || s.stufe !== stufe) return m;          // fällt unten über die Prüfsumme auf
     return `borderRadius: ${s.alt}`;
