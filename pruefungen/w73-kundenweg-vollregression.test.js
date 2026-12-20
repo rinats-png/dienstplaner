@@ -435,8 +435,19 @@ describe("W73 Teil A: Alle 12 Kundenweg-Schritte", () => {
       mandanten: [m], heute: HEUTE, jetzt: uhr(HEUTE, "11:10").toISOString(),
     })).toBe(false);
 
-    const stornoFalsch = { ...stornoOk, nummer: "S-2026-0002", brutto: -94.00 };
-    expect(rechnungenPruefen([...ok1.rechnungen, stornoFalsch], ok1.rechnungen, {
+    const stornoSummeFalsch = { ...stornoOk, nummer: "S-2026-0002", brutto: -94.00 };
+    expect(rechnungenPruefen([...ok1.rechnungen, stornoSummeFalsch], ok1.rechnungen, {
+      mandanten: [m], heute: HEUTE, jetzt: uhr(HEUTE, "11:10").toISOString(),
+    }).fehler?.code).toBe(RECHNUNG_CODE.FORM);
+
+    const stornoBetragFalsch = {
+      ...stornoOk,
+      nummer: "S-2026-0003",
+      netto: -78,
+      steuer: -14.82,
+      brutto: -92.82,
+    };
+    expect(rechnungenPruefen([...ok1.rechnungen, stornoBetragFalsch], ok1.rechnungen, {
       mandanten: [m], heute: HEUTE, jetzt: uhr(HEUTE, "11:10").toISOString(),
     }).fehler?.code).toBe(RECHNUNG_CODE.STORNO);
   });

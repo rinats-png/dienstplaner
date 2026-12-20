@@ -3551,24 +3551,66 @@ __DEMO_JS__
 
   /* Was die gewählten Pakete kosten. Klinik enthält Pflege ohne Doppelberechnung.
      Die in der Stufe enthaltenen sind ohne Kundenwahl die teuersten der berechenbaren. */
-  function paketkosten(gewaehlt, frei) {
+  function paketkosten(gewaehlt, frei, inklusivPakete) {
+    var eindeutig = [];
+    var gesehen = {};
+    for (var u = 0; u < gewaehlt.length; u++) {
+      if (!gewaehlt[u] || gesehen[gewaehlt[u].id]) continue;
+      gesehen[gewaehlt[u].id] = true;
+      eindeutig.push(gewaehlt[u]);
+    }
     var hatKlinik = false;
-    for (var k = 0; k < gewaehlt.length; k++) if (gewaehlt[k].id === "klinik") hatKlinik = true;
+    for (var k = 0; k < eindeutig.length; k++) if (eindeutig[k].id === "klinik") hatKlinik = true;
     var zaehlend = [];
     var enthalten = [];
-    for (var i = 0; i < gewaehlt.length; i++) {
-      if (hatKlinik && gewaehlt[i].id === "pflege") enthalten.push(gewaehlt[i]);
-      else zaehlend.push(gewaehlt[i]);
+    for (var i = 0; i < eindeutig.length; i++) {
+      if (hatKlinik && eindeutig[i].id === "pflege") enthalten.push(eindeutig[i]);
+      else zaehlend.push(eindeutig[i]);
     }
-    var sortiert = zaehlend.slice().sort(function (a, b) { return b.preis - a.preis; });
-    var offen = sortiert.slice(Math.max(0, frei));
+    var sortiert = zaehlend.slice().sort(function (a, b) {
+      return (b.preis - a.preis) || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0);
+    });
+    var wunsch = [];
+    var inklListe = Array.isArray(inklusivPakete)
+      ? inklusivPakete
+      : (typeof inklusivPakete === "string" && inklusivPakete !== "" ? [inklusivPakete] : []);
+    for (var w = 0; w < inklListe.length; w++) {
+      var wid = inklListe[w];
+      var vorhanden = false;
+      for (var z = 0; z < sortiert.length; z++) if (sortiert[z].id === wid) vorhanden = true;
+      if (vorhanden && wunsch.indexOf(wid) < 0) wunsch.push(wid);
+    }
+    var reihe = [];
+    if (wunsch.length > 0) {
+      for (var r1 = 0; r1 < wunsch.length; r1++) {
+        for (var z1 = 0; z1 < sortiert.length; z1++) if (sortiert[z1].id === wunsch[r1]) reihe.push(sortiert[z1]);
+      }
+      for (var z2 = 0; z2 < sortiert.length; z2++) {
+        if (wunsch.indexOf(sortiert[z2].id) < 0) reihe.push(sortiert[z2]);
+      }
+    } else {
+      reihe = sortiert;
+    }
+    var anzahlFrei = Math.max(0, frei);
+    var freiSet = {};
+    var freiListe = reihe.slice(0, anzahlFrei);
+    for (var f = 0; f < freiListe.length; f++) freiSet[freiListe[f].id] = true;
+    var offen = [];
     var summe = 0;
-    for (var j = 0; j < offen.length; j++) summe += offen[j].preis;
-    return { frei: sortiert.slice(0, Math.max(0, frei)), zahlend: offen, enthalten: enthalten, summe: summe };
+    for (var j = 0; j < sortiert.length; j++) {
+      if (!freiSet[sortiert[j].id]) {
+        offen.push(sortiert[j]);
+        summe += sortiert[j].preis;
+      }
+    }
+    return { frei: freiListe, zahlend: offen, enthalten: enthalten, summe: summe };
   }
 
-  function preisFuer(stufe, planer, standorte, pakete) {
-    var zusatzPlaner = Math.max(0, planer - stufe.planerInkl);
+  function preisFuer(stufe, planer, standorte, pakete, inklusivPakete, betriebsleiter) {
+    var bl = Math.max(0, Math.round(Number(betriebsleiter) || 0));
+    var blInkl = Math.max(0, Math.round(Number(stufe.blInkl) || 0));
+    var gezaehltePlaner = Math.max(0, Math.round(Number(planer) || 0)) + Math.max(0, bl - blInkl);
+    var zusatzPlaner = Math.max(0, gezaehltePlaner - stufe.planerInkl);
     var summePlaner = zusatzPlaner * ZUSATZ_PLANER;
     var sortiert = standorte.slice().sort(function (a, b) { return b - a; });
     var gesamtMA = 0;
@@ -3580,8 +3622,8 @@ __DEMO_JS__
       : [];
     var summeStandorte = 0;
     for (var i = 0; i < posten.length; i++) summeStandorte += posten[i].zuschlag;
-    var pk = paketkosten(pakete, stufe.paketeFrei);
-    var ueberPlaner = planer >= KONTAKT_AB_PLANER;
+    var pk = paketkosten(pakete, stufe.paketeFrei, inklusivPakete);
+    var ueberPlaner = gezaehltePlaner >= KONTAKT_AB_PLANER;
     var ueberStandorte = KONTAKT_AB_STANDORTE !== null
       ? sortiert.length >= KONTAKT_AB_STANDORTE
       : posten.length >= 9;

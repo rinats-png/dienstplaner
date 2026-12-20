@@ -141,7 +141,7 @@ export function Mandantenrechner({ db }) {
                   <span style={NUM}>{eur(a.zuschlaege.summe)}</span></div>
               </div>
               <div style={{ fontSize: 12, color: C.dimmer, marginTop: 12, lineHeight: 1.5 }}>
-                {leistungenAnzeige(a.stufe.leistungen).slice(0, 3).join(" · ")}
+                {leistungenAnzeige(a.stufe.leistungen, undefined, undefined, a.stufe.paketeFrei).slice(0, 3).join(" · ")}
               </div>
             </Card>);
         })}

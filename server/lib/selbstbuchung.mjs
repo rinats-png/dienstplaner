@@ -15,8 +15,9 @@
    ========================================================================== */
 import { createHash } from "node:crypto";
 import { vertragSchluessel } from "./vertragsstatus-ablage.mjs";
-import { preisRechnen, preisversion, preisversionImMonat, tarifImMonat, tarifWechseln, rabattEingaben, inklusivPaketVon, AKTUELLE_PREISVERSION,
+import { preisRechnen, preisversion, preisversionImMonat, tarifImMonat, tarifVon, tarifWechseln, rabattEingaben, inklusivPaketeVon, AKTUELLE_PREISVERSION,
   PREISVERSION_CODE, TARIFWECHSEL_CODE } from "./preise.mjs";
+import { abrechnungsStichtag, personAktivAm, planerEingabenFuerTarif } from "./planer-zaehlung.mjs";
 import { intelligenceBuchung, intelligenceImMonat, intelligenceRechnungsEingaben, intelligenceBuchungFehler } from "./intelligence-buchung.mjs";
 import { PAKET_FREIGABEN, ZUSTIMMUNG_INTERVALL, paketBekannt, paketBuchbar, pilotImZeitraum, abrechnungsGrund,
   zustimmungenBereinigen, grundlageBereinigen, paketKuendigung, paketGekuendigtZum } from "./paketstand.mjs";
@@ -53,21 +54,29 @@ export function monatsRechnung(m, monat, heute, { freigaben = PAKET_FREIGABEN, r
   const versionId = preisversionImMonat(m, monat);
   const v = preisversion(versionId);
   const stichtag = `${monat}-01`;
+  const personenStichtag = abrechnungsStichtag(monat, heute);
+  const tarifId = tarifImMonat(m, monat);
+  const tarifObj = tarifVon(v, tarifId);
   const pilot = pilotImZeitraum(m, stichtag);
   const pakete = Array.isArray(m.pakete)
     ? m.pakete.filter((id) => typeof id === "string" && id !== "kern" && Object.hasOwn(v.pakete, id) && !paketGekuendigtZum(m, id, stichtag))
     : [];
-  const aktiv = liste(m.personen).filter((p) => p.status !== "inaktiv" && (!p.austritt || p.austritt > heute) && (!p.eintritt || p.eintritt <= heute));
+  const aktiv = liste(m.personen).filter((p) => personAktivAm(p, personenStichtag));
   const standorte = liste(m.standorte).length ? liste(m.standorte) : [{ id: "s1" }];
   const einheiten = liste(m.einheiten);
   const standortPersonen = standorte.map((st) => {
     const ids = new Set(einheiten.filter((e) => (e.standortId || standorte[0].id) === st.id).map((e) => e.id));
-    return aktiv.filter((p) => ids.has(einheitAm(p, heute))).length;
+    return aktiv.filter((p) => ids.has(einheitAm(p, personenStichtag))).length;
   });
-  const inklusivPaket = inklusivPaketVon(m);
+  const planerEingabe = planerEingabenFuerTarif(m, tarifObj, personenStichtag);
+  const inklusivPakete = inklusivPaketeVon(m);
   return preisRechnen(versionId, {
-    tarif: tarifImMonat(m, monat), planer: aktiv.filter((p) => p.rolle === "planer").length, standortPersonen,
-    pakete, ...(inklusivPaket ? { inklusivPaket } : {}),
+    tarif: tarifId,
+    planer: planerEingabe.planer,
+    betriebsleiter: planerEingabe.betriebsleiter,
+    standortPersonen,
+    pakete,
+    ...(inklusivPakete !== null ? { inklusivPakete } : {}),
     berechenbar: (id) => !pilot && paketBuchbar(id, registry, freigaben) && abrechnungsGrund(m, id, stichtag, v.pakete[id]) !== null,
     ...rabattEingaben(versionId, m, monat), ...intelligenceRechnungsEingaben(versionId, m, monat),
   });
@@ -234,8 +243,13 @@ export function buchungRechnen(m, auftrag, { heute, von, tarifwechsel, freigaben
   /* Vergleich im Wirkungsmonat: ohne und mit der Buchung */
   const alt = monatsRechnung(m, ab, heute, { freigaben, registry });
   const neu = monatsRechnung({ ...m, ...felder }, ab, heute, { freigaben, registry });
-  if ((bereich === "tarif" || bereich === "paket") && (alt.individuellesAngebot || neu.individuellesAngebot))
-    return sonderNein("Ab 16 Planern oder neun zuschlagspflichtigen Standorten bearbeitet der Betreiber den Vertrag.");
+  if ((bereich === "tarif" || bereich === "paket") && (alt.individuellesAngebot || neu.individuellesAngebot)) {
+    const stGrenze = v.individuellAb.standorte !== undefined
+      ? `ab ${v.individuellAb.standorte} Standorten`
+      : `ab ${v.individuellAb.zuschlagspflichtigeStandorte} zuschlagspflichtigen Standorten`;
+    const maGrenze = v.individuellAb.aktiveMitarbeiter !== undefined ? `, ${v.individuellAb.aktiveMitarbeiter} aktiven Mitarbeitenden` : "";
+    return sonderNein(`Ab ${v.individuellAb.planer} gezählten Planern${maGrenze} oder ${stGrenze} bearbeitet der Betreiber den Vertrag.`);
+  }
   return { ok: true, felder, ab, von: vorher, zu: bereich === "credits" ? vorher : zielWert, preisAlt: alt.gesamt, preisNeu: neu.gesamt };
 }
 

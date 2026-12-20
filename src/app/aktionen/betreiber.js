@@ -67,9 +67,20 @@ export function aktionenBetreiber(k) {
       setzeGestaltung: (id, k, v) => upd((s) => {
         const m = s.mandanten.find((x) => x.id === id);
         if (!m) return s;
-        const alt = m.preisgestaltung || {};
+        const alt = { ...(m.preisgestaltung || {}) };
+        if (k === "inklusivPakete") {
+          delete alt.inklusivPaket;
+          if (v === null || v === undefined || (Array.isArray(v) && v.length === 0)) delete alt.inklusivPakete;
+          else alt.inklusivPakete = v;
+        } else if (k === "inklusivPaket") {
+          delete alt.inklusivPakete;
+          if (v === null || v === undefined || v === "") delete alt.inklusivPaket;
+          else alt.inklusivPaket = v;
+        } else {
+          alt[k] = v;
+        }
         return bLog({ ...s, mandanten: s.mandanten.map((x) => (x.id === id
-          ? { ...x, preisgestaltung: { ...alt, [k]: v } } : x)) },
+          ? { ...x, preisgestaltung: alt } : x)) },
         `Preisgestaltung ${m.name}: ${k} gesetzt`);
       }),
       aussetzungHinzu: (id, von, bis, grund) => upd((s) => {
@@ -166,7 +177,8 @@ export function aktionenBetreiber(k) {
           const hatK = pgObj
             && pg.paketKuendigungen && typeof pg.paketKuendigungen === "object" && !Array.isArray(pg.paketKuendigungen)
             && Object.hasOwn(pg.paketKuendigungen, paket);
-          const hatI = pgObj && Object.hasOwn(pg, "inklusivPaket") && pg.inklusivPaket === paket;
+          const hatI = pgObj && ((Object.hasOwn(pg, "inklusivPaket") && pg.inklusivPaket === paket)
+            || (Object.hasOwn(pg, "inklusivPakete") && Array.isArray(pg.inklusivPakete) && pg.inklusivPakete.includes(paket)));
           let neuPg = pg;
           if (hatK) neuPg = paketKuendigungEntfernen({ ...x, preisgestaltung: neuPg }, paket);
           if (hatI) neuPg = inklusivPaketEntfernen({ ...x, preisgestaltung: neuPg }, paket);
