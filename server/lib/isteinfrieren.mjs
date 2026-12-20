@@ -123,6 +123,7 @@ export function mindestTagOffen(m, da, d) {
 /* Abwesenheiten je Person, einmal je Zwischenspeicher (merk) — sonst liefe jeder Tag jeder Person über die ganze Liste. */
 const ABW_INDEX = Symbol("abwesenheiten je Person");
 const LEERE_ABW = Object.freeze([]);
+/** @type {readonly string[]} */
 const LEERE_ARTEN = Object.freeze([]);
 const POSTEN_QUELLE_INDEX = Symbol("posten je quelle");
 const ABW_KEY_INDEX = Symbol("abweichungen je Person");
@@ -233,7 +234,7 @@ export function postenBesatzung(m, eid, d, pid, merk = new Map()) {
  * Der Tag einer Person nach Plan, wie ihn die Oberfläche (personTag) rechnet:
  * Schichtfolge mit Teilzeit, Abweichung, Posten, Abwesenheit. Außerhalb des
  * Beschäftigungsverhältnisses null.
- * @returns {null | {dienstId: any, plan: any, arten: string[]}}
+ * @returns {null | {dienstId: any, plan: any, arten: readonly string[]}}
  */
 export function planTag(m, p, d, merk = new Map()) {
   if (!imDienst(p, d)) return null;
@@ -247,17 +248,19 @@ export function planTag(m, p, d, merk = new Map()) {
     if (po && postenBesatzung(m, eid, d, po.id, merk).has(p.id)) basis = po.id;
   }
   const abws = abwesenheitenVon(m, p.id, merk);
-  let arten = LEERE_ARTEN;
+  /** @type {string[] | null} */
+  let arten = null;
   if (abws.length) {
     for (let i = 0; i < abws.length; i += 1) {
       const a = abws[i];
       if (a.von <= d && a.bis >= d) {
-        if (arten === LEERE_ARTEN) arten = [String(a.art)];
+        if (arten === null) arten = [String(a.art)];
         else arten.push(String(a.art));
       }
     }
   }
-  return { dienstId: arten.length ? null : basis, plan, arten };
+  const ausArten = arten === null ? LEERE_ARTEN : arten;
+  return { dienstId: ausArten.length ? null : basis, plan, arten: ausArten };
 }
 
 /** Die Dienstart, wie sie an dem Tag galt — ohne Besetzungsvorgaben (nur, was das Ist braucht). */

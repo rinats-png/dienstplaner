@@ -96,39 +96,48 @@ describe("P0-B Echtserver-E2E (§ 11): Dienstmodellanalyse auf qa-referenz-75", 
   const codes = {};
 
   const startServer = async () => {
-    const port = await freierPort();
-    const url = `http://127.0.0.1:${port}`;
-    const env = {
-      ...process.env,
-      NODE_ENV: "development",
-      CENTRIC_LAUSCHADRESSE: "127.0.0.1",
-      PORT: String(port),
-      CENTRIC_STATIK: statikDir,
-      CENTRIC_DATEN: datenDir,
-      CENTRIC_ZUSTAND: zustandDir,
-      CENTRIC_ABLAGE: "dateien",
-      CENTRIC_ADMIN: admin,
-      CENTRIC_PFEFFER: pfeffer,
-      CENTRIC_BASIS: url,
-      CENTRIC_VERTRAUTE_PROXYS: "127.0.0.1,::1",
-      CENTRIC_TESTRAUM_MAIL: "nein",
-    };
-    delete env.AUSFALLKETTE_AN;
+    for (let versuch = 1; versuch <= 5; versuch++) {
+      const port = await freierPort();
+      const url = `http://127.0.0.1:${port}`;
+      const env = {
+        ...process.env,
+        NODE_ENV: "development",
+        CENTRIC_LAUSCHADRESSE: "127.0.0.1",
+        PORT: String(port),
+        CENTRIC_STATIK: statikDir,
+        CENTRIC_DATEN: datenDir,
+        CENTRIC_ZUSTAND: zustandDir,
+        CENTRIC_ABLAGE: "dateien",
+        CENTRIC_ADMIN: admin,
+        CENTRIC_PFEFFER: pfeffer,
+        CENTRIC_BASIS: url,
+        CENTRIC_VERTRAUTE_PROXYS: "127.0.0.1,::1",
+        CENTRIC_TESTRAUM_MAIL: "nein",
+      };
+      delete env.AUSFALLKETTE_AN;
 
-    logs = [];
-    proc = spawn(process.execPath, ["server.mjs"], { cwd: WURZEL, env, stdio: ["ignore", "pipe", "pipe"] });
-    proc.stdout.on("data", (d) => logs.push(String(d)));
-    proc.stderr.on("data", (d) => logs.push(String(d)));
+      logs = [];
+      const child = spawn(process.execPath, ["server.mjs"], { cwd: WURZEL, env, stdio: ["ignore", "pipe", "pipe"] });
+      proc = child;
+      child.stdout.on("data", (d) => logs.push(String(d)));
+      child.stderr.on("data", (d) => logs.push(String(d)));
 
-    let gesund = false;
-    for (let i = 0; i < 100 && !gesund; i++) {
-      try { gesund = (await fetch(`${url}/gesund`)).ok; } catch { /* warten */ }
-      if (!gesund) await warte(150);
+      let gesund = false;
+      for (let i = 0; i < 100 && !gesund; i++) {
+        if (child.exitCode !== null) break;
+        try { gesund = (await fetch(`${url}/gesund`)).ok; } catch { /* warten */ }
+        if (!gesund) await warte(150);
+      }
+      if (gesund) return url;
+      const logText = logs.join("");
+      await stopServer();
+      if (versuch < 5 && logText.includes("EADDRINUSE")) {
+        await warte(100);
+        continue;
+      }
+      throw new Error(`server.mjs startet nicht auf ${url}. Logs:\n${logText.slice(-1500)}`);
     }
-    if (!gesund) {
-      throw new Error(`server.mjs startet nicht auf ${url}. Logs:\n${logs.join("").slice(-1500)}`);
-    }
-    return url;
+    throw new Error("server.mjs konnte auch nach 5 Versuchen keinen freien Port binden.");
   };
 
   const stopServer = async () => {
