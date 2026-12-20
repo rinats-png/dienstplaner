@@ -66,6 +66,7 @@ describe("MU2: herkunftErlaubt", () => {
   it("Origin: eigener Wirt ja; fremder, unlesbarer und doppelter Origin nein; ohne Origin und lesend frei", () => {
     expect(S.herkunftErlaubt(req("POST", { origin: "https://app.example" }))).toBe(true);
     expect(S.herkunftErlaubt(req("POST", { origin: "https://fremd.example" }))).toBe(false);
+    expect(S.herkunftErlaubt(req("POST", { host: "intern:3000", "x-forwarded-host": "boese.example", origin: "https://boese.example" })), "ungeprüfter x-forwarded-host").toBe(false);
     expect(S.herkunftErlaubt(req("POST", { origin: "kein ursprung" })), "unlesbar").toBe(false);
     expect(S.herkunftErlaubt(req("POST", { origin: "https://app.example, https://fremd.example" })), "zwei Köpfe").toBe(false);
     expect(S.herkunftErlaubt(req("POST", {})), "Skript ohne Browserblatt").toBe(true);

@@ -846,6 +846,16 @@ function vertraut(v, adresse) {
 }
 
 /**
+ * Stammt die unmittelbare Gegenstelle aus der Vertrauensliste (CENTRIC_VERTRAUTE_PROXYS)?
+ * @param {string|undefined} gegenstelle  req.socket.remoteAddress
+ * @param {{liste: BlockList, anzahl: number}} v  aus vertrauteListe()
+ * @returns {boolean}
+ */
+export function istVertrauterProxy(gegenstelle, v) {
+  return vertraut(v, gegenstelle);
+}
+
+/**
  * Wer ist der Client? Reine Funktion — server.mjs ruft sie für jede Anfrage.
  *
  * @param {string|undefined} gegenstelle  req.socket.remoteAddress
@@ -904,10 +914,11 @@ export function herkunftErlaubt(req) {
   try { fremd = new URL(roh).host; } catch { return false; }
   const eigen = new Set();
   try { eigen.add(new URL(req.url).host); } catch { /* ohne */ }
-  for (const kopf of ["host", "x-forwarded-host"]) {
-    const w = req.headers.get(kopf);
-    if (w) eigen.add(String(w).split(",")[0].trim());
-  }
+  /* Kein ungeprüfter x-forwarded-host: server.mjs übernimmt diesen Kopf
+     nur von vertrauten Proxys (CENTRIC_VERTRAUTE_PROXYS) in req.url und
+     entfernt ihn sonst. */
+  const host = req.headers.get("host");
+  if (host) eigen.add(String(host).split(",")[0].trim());
   return eigen.has(fremd);
 }
 
