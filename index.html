@@ -8,11 +8,11 @@
 
     <!-- Symbole. Ohne diese Angaben setzt das Betriebssystem beim Ablegen auf
          dem Startbildschirm das Symbol des Browsers ein. -->
-    <link rel="icon" href="/favicon-32.png" sizes="32x32" />
-    <link rel="icon" href="/favicon-16.png" sizes="16x16" />
+    <link rel="icon" href="/favicon-32.png?v=c15" sizes="32x32" />
+    <link rel="icon" href="/favicon-16.png?v=c15" sizes="16x16" />
     <link rel="icon" href="/icon.svg" type="image/svg+xml" />
     <link rel="icon" href="/marke/amber-icon.svg" media="(prefers-color-scheme: dark)" type="image/svg+xml" />
-    <link rel="apple-touch-icon" href="/apple-touch-icon.png" />
+    <link rel="apple-touch-icon" href="/apple-touch-icon.png?v=c15" />
     <!-- use-credentials: Ohne das Attribut holt der Browser das Manifest
          ohne Cookies, auch vom eigenen Ursprung. Hinter der Zugangsbeschränkung
          der Live-QA (docs/CADDY-UND-XFF.md Abschnitt 8) bekäme er sonst 403. -->
@@ -21,7 +21,8 @@
     <!-- Startwert: die V4-Grundfarbe hell (src/v4/tokens.js, bg). Einstieg und
          Anwendung setzen diese Angabe beim ersten Bild auf das gültige Thema
          (v4/thema.js, themaSetzen in App.jsx). -->
-    <meta name="theme-color" content="#f0ece5" />
+    <meta name="theme-color" content="#f0ece5" media="(prefers-color-scheme: light)" />
+    <meta name="theme-color" content="#060b13" media="(prefers-color-scheme: dark)" />
     <!-- Beide Themen zulassen: Sonst bleiben Datumsauswahl, Auswahlfelder
          und Bildlaufleisten im Dunkelmodus hell. Welches Thema gilt,
          entscheidet die Anwendung über data-thema am Wurzelelement. -->
@@ -36,7 +37,7 @@
     <!-- Vorschau beim Teilen eines Verweises -->
     <meta property="og:title" content="CENTRIC — Dienstplanung" />
     <meta property="og:description" content="Dienstplanung für rotierende Schichtbetriebe." />
-    <meta property="og:image" content="https://app.centric-dienstplanung.de/vorschau.png" />
+    <meta property="og:image" content="https://app.centric-dienstplanung.de/vorschau.png?v=c15" />
     <meta property="og:image:width" content="1200" />
     <meta property="og:image:height" content="630" />
     <meta property="og:image:alt" content="CENTRIC — Dienstplanung für rotierende Schichtbetriebe" />
@@ -44,7 +45,7 @@
     <meta property="og:site_name" content="CENTRIC" />
     <meta property="og:type" content="website" />
     <meta name="twitter:card" content="summary_large_image" />
-    <meta name="twitter:image" content="https://app.centric-dienstplanung.de/vorschau.png" />
+    <meta name="twitter:image" content="https://app.centric-dienstplanung.de/vorschau.png?v=c15" />
   </head>
   <body>
     <div id="root"></div>

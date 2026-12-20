@@ -12,7 +12,7 @@
    alte, feste Fassung wäre genau der Fehler, den diese Datei beseitigt.
    ========================================================================== */
 import { createHash } from "node:crypto";
-import { readdir, readFile, writeFile, stat } from "node:fs/promises";
+import { readdir, readFile, writeFile } from "node:fs/promises";
 import path from "node:path";
 
 export const PLATZHALTER = "__CENTRIC_BUILD__";
@@ -37,8 +37,9 @@ export async function swStempeln(dist) {
   h.update(quelle);
   for (const rel of await dateien(dist)) {
     if (rel === "sw.js") continue;
-    h.update(`\n${rel}:${(await stat(path.join(dist, rel))).size}`);
-    if (/^(index\.html|manifest\.webmanifest)$/.test(rel)) h.update(await readFile(path.join(dist, rel)));
+    const inhalt = await readFile(path.join(dist, rel));
+    h.update(`\n${rel}:${inhalt.length}:`);
+    h.update(inhalt);
   }
   const fassung = h.digest("hex").slice(0, 12);
   await writeFile(swPfad, quelle.split(`"${PLATZHALTER}"`).join(`"${fassung}"`));

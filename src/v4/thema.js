@@ -110,8 +110,8 @@ export function v4EinstiegAnwenden() {
     document.body.style.backgroundColor = V4_FARBEN[thema].bg;
     document.body.style.backgroundImage = "";
     document.body.style.margin = "0";
-    const meta = document.querySelector('meta[name="theme-color"]');
-    if (meta) meta.setAttribute("content", V4_FARBEN[thema].bg);
+    document.querySelectorAll('meta[name="theme-color"]')
+      .forEach((meta) => meta.setAttribute("content", V4_FARBEN[thema].bg));
   } catch { /* ohne DOM: nur die Palette */ }
   return thema;
 }
