@@ -357,7 +357,7 @@ describe("TABLET-08 — TabletNachbesetzung (Ref 03)", () => {
     expect(html).not.toContain("Bergmann");
     expect(html).not.toContain("Anna");
     expect(html).not.toContain("Grippe");
-    expect(html).not.toContain("p-1");
+    expect(html).not.toContain("p-1"); // kollision-ok: feste Personen-ID aus testMandant(), kein Zufallswert/Hash in der SSR-Ausgabe
   });
 
   it("rendert Leitungsansicht mit Mehrfachketten, Dienstkopf und Steueraktionen", () => {
