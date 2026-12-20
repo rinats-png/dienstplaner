@@ -408,10 +408,9 @@ function nimmtBr(kopf) {
 
 /** @param {string} rel  Pfad relativ zu dist/, beginnt mit "/" */
 function zwischenspeicher(rel) {
-  if (rel === "/index.html" || rel === "/sw.js") return "no-cache";
+  if (rel === "/index.html" || rel === "/sw.js" || rel === "/manifest.webmanifest") return "no-cache";
   if (rel.startsWith("/assets/")) return "public, max-age=31536000, immutable";
   if (/^\/icon-[^/]*\.png$/.test(rel)) return "public, max-age=31536000, immutable";   // Symbole ändern sich nie
-  if (rel === "/manifest.webmanifest") return "public, max-age=3600";                   // Manifest selten
   return "public, max-age=0, must-revalidate";
 }
 

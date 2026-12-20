@@ -190,7 +190,7 @@ describe("Stil: Container-Query, Touch, Modi, 320 px, nur Variablen", () => {
     expect(stil).not.toMatch(/(^|[;{ ])(min-)?width:\d{3,}px/);
   });
   it("Klebende Planspalte und Kopfzeilen deckend (QS-Opus B5): Variable = Flächenfarbe, alle klebenden Zellen nutzen sie", () => {
-    expect(stil).toMatch(/\.c15-plan table, \.c15-wochen\{--c15-plan-fix:var\(--v4-flaeche\);\}/);
+    expect(stil).toMatch(/\.c15-plan table, \.c15-wochen\{--c15-plan-fix:var\(--c15-plan-kopf, var\(--v4-flaeche\)\);/);
     expect(stil).not.toMatch(/--c15-plan-fix:\s*(transparent|none|inherit)/);
     for (const d of ["src/ansichten/monatsplan.jsx", "src/ansichten/monatsplan-personen.jsx"]) {
       const q = lies(d);

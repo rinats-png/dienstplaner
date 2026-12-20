@@ -114,7 +114,7 @@ describe("Ausliefern", () => {
     const cc = async (p) => (await fetch(`${B}${p}`)).headers.get("cache-control");
     expect(await cc("/assets/app-abc123.js")).toBe("public, max-age=31536000, immutable");
     expect(await cc("/icon-192.png")).toBe("public, max-age=31536000, immutable");
-    expect(await cc("/manifest.webmanifest")).toBe("public, max-age=3600");
+    expect(await cc("/manifest.webmanifest")).toBe("no-cache");
     expect(await cc("/sw.js")).toBe("no-cache");
     expect(await cc("/index.html")).toBe("no-cache");
     expect((await fetch(`${B}/manifest.webmanifest`)).headers.get("content-type"))

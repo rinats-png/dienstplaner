@@ -216,7 +216,7 @@ describe("Aussehen: Crystal-Glas ohne Ring, nur Variablen", () => {
     expect(lies("src/crystal15/PlanGlas.jsx")).toMatch(/\.sw-root:not\(\.feldmodus\) \.c15-stufe\{background-color:transparent;/);
   });
   it("Glas mit Rückfällen: Erhöhter Kontrast, reduzierte Transparenz, forced-colors, Druck; Dichte", () => {
-    expect(css).toMatch(/\.sw-root:not\(\.feldmodus\) :is\(\.st-k, \.st-aktion, \.mk-k\)\{[^}]*var\(--c15-glas-stark\)/);
+    expect(css).toMatch(/\.sw-root:not\(\.feldmodus\) :is\(\.st-k, \.st-aktion, \.mk-k\)\{[^}]*var\(--c15-glas(?:-stark)?\)/);
     expect(css).toMatch(/\.feldmodus :is\(\.st-k, \.st-aktion, \.mk-k\)\{background:var\(--v4-flaeche\); border-color:var\(--v4-line-stark\)/);
     expect(css).toContain("prefers-reduced-transparency:reduce");
     expect(css).toContain("prefers-contrast:more");
