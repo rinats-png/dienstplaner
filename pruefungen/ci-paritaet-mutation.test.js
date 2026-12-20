@@ -13,7 +13,7 @@
    ========================================================================== */
 import { describe, it, expect } from "vitest";
 import { spawnSync } from "node:child_process";
-import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
@@ -110,6 +110,40 @@ describe("CI-Paritätsprüfer: Basis & Live-Repository", () => {
     expect(live.unterdrueckteExitCodes).toEqual([]);
     expect(live.fehlendeTimeouts).toEqual([]);
     expect(pruefeParitaet(live, structuredClone(live)).ok).toBe(true);
+  });
+
+  it("FB5-20: sicherheit.yml maskiert npm audit nicht mehr und || true schlägt fehl", async () => {
+    const yml = readFileSync(path.join(WURZEL, ".github", "workflows", "sicherheit.yml"), "utf8");
+    expect(yml).toContain("run: npm audit --audit-level=high");
+    expect(yml).not.toMatch(/npm audit[^\n]*\|\|\s*true/);
+
+    const dir = mkdtempSync(path.join(tmpdir(), "ci-audit-mask-"));
+    try {
+      mkdirSync(path.join(dir, ".github", "workflows"), { recursive: true });
+      writeFileSync(path.join(dir, "package.json"), JSON.stringify({ name: "tmp", scripts: {} }));
+      writeFileSync(
+        path.join(dir, ".github", "workflows", "sicherheit.yml"),
+        [
+          "name: Sicherheit",
+          "on: push",
+          "jobs:",
+          "  abhaengigkeiten:",
+          "    runs-on: ubuntu-latest",
+          "    timeout-minutes: 10",
+          "    steps:",
+          "      - name: Audit",
+          "        run: npm audit --audit-level=high || true",
+          "",
+        ].join("\n"),
+      );
+      const inv = await extrahiereInventarAusRepo(dir);
+      expect(inv.unterdrueckteExitCodes.some((x) => x.includes("exit-maskierung"))).toBe(true);
+      const res = pruefeParitaet(referenzInventar(), inv);
+      expect(res.ok).toBe(false);
+      expect(res.zusammenfassung.codes).toContain("UNTERDRUECKTER_EXIT_CODE");
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
   });
 });
 

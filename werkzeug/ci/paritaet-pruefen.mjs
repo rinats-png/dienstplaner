@@ -58,8 +58,6 @@ const SICHERHEITS_MUSTER = {
 };
 
 const EXIT_MASK_RE = /(?:^|\n|\|\||&&|;)\s*(?:set\s+\+e\b|(?:[^#\n]*\b(?:npm|npx|node|vitest|playwright|bash|sh|docker\s+(?:exec|run))\b[^#\n]*(?:\|\|\s*(?:true|exit\s+0)\b|;\s*exit\s+0\b)))/m;
-// Bekannte, bewusst als reiner Hinweis markierte Entwicklungsaudit-Zeile in sicherheit.yml
-const ERLAUBTE_HINWEIS_MUSTER = [/npm audit --audit-level=high \|\| true/];
 
 function normListe(werte) {
   return [...new Set(Array.isArray(werte) ? werte.map(String) : [])].sort();
@@ -76,8 +74,7 @@ function hatExitMaskierung(runText) {
     .split("\n")
     .filter((zeile) => {
       const z = zeile.trim();
-      if (!z || z.startsWith("#")) return false;
-      return !ERLAUBTE_HINWEIS_MUSTER.some((re) => re.test(z));
+      return !!z && !z.startsWith("#");
     })
     .join("\n");
   return EXIT_MASK_RE.test(gefiltert);

@@ -194,3 +194,32 @@ describe("Mutationsprüfung mu1: Frist des Widerrufsvermerks", () => {
     expect(a.m.has(`sk:${"b".repeat(64)}`), "nichts beendet").toBe(true);
   });
 });
+
+describe("FB5-20: frische Anmeldung für GET /api/vollausgabe", () => {
+  it("Leitungssitzung frisch -> 200; älter als 20 Minuten -> 403 neuAnmelden; Sicherungsschlüssel -> 200", async () => {
+    const b = await Z.arbeitsbereich("va-frisch");
+    const sk = await anlegen(b.token, 30);
+    expect(sk.status, JSON.stringify(sk.daten)).toBe(200);
+    const roh = sk.daten.schluessel;
+
+    const frischAntwort = await vollausgabe(b.token);
+    expect(frischAntwort.status, JSON.stringify(frischAntwort.daten)).toBe(200);
+
+    const sitzKey = `t:${hash(b.token)}`;
+    const aktivKey = `ta:${hash(b.token)}`;
+    const sitzAlt = await Z.ablageArbeit().get(sitzKey, { type: "json" });
+    expect(sitzAlt, "Sitzung in centric-sitzungen vorhanden").toBeTruthy();
+    const jetzt = Date.now();
+    await Z.ablageArbeit().setJSON(sitzKey, { ...sitzAlt, seit: jetzt - 21 * 60 * 1000, zuletzt: jetzt });
+    await Z.ablageArbeit().setJSON(aktivKey, { zuletzt: jetzt });
+
+    const altAntwort = await vollausgabe(b.token);
+    expect(altAntwort.status).toBe(403);
+    expect(altAntwort.daten).toMatchObject({ neuAnmelden: true, fehler: "Bitte neu anmelden." });
+
+    const skSatz = await satz(roh);
+    await Z.ablageArbeit().setJSON(`sk:${hash(roh)}`, { ...skSatz, seit: jetzt - 21 * 60 * 1000 });
+    const skAntwort = await vollausgabe(roh);
+    expect(skAntwort.status, "Sicherungsschlüssel bleibt von frisch(s) ausgenommen").toBe(200);
+  }, LIMIT);
+});

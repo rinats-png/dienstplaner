@@ -7339,6 +7339,9 @@ async function behandeln(req, context, ctx) {
       if ((s.rolle !== "leitung" && !s.nurSicherung) || s.demo)
         return antwort({ fehler: "Nur die Organisationsleitung darf den ganzen Bestand ausgeben.",
           text: absageText(s.rolle) }, 403);
+      /* FB5-20: Interaktive Leitungssitzungen brauchen eine frische Anmeldung (< 20 min);
+         Sicherungsschlüssel (nurSicherung) bleiben für automatisierte Sicherungen ausgenommen. */
+      if (s.rolle === "leitung" && !s.nurSicherung && !frisch(s)) return neuAnmelden();
       const bv = await bremse("vollausgabe", kennung(req, s));
       if (!bv.frei) return zuVielAntwort(bv.wartet);
       const mit = await bestandJetzt();
