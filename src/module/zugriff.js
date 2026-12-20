@@ -162,6 +162,7 @@ export function modulKontext({ sitz, kontext } = {}) {
     wachbuchZugriff: wachbuchZugriffFuer(rolle),
     wachbuchEintragen: wachbuchEintragenFuer(rolle, { demo: !!(sitz && sitz.demo === true) }),
     berichtZugriff,
+    demo: !!(sitz && sitz.demo === true),
     postenSchreiben: postenSchreibenFuer(rolle),
     /* Postenwechsel (WP-19.1, W3): wie der Server nur Leitung und Planung und nie in einer Demo-Sitzung (Server 403 bleibt). */
     postenWechsel: postenSchreibenFuer(rolle) && !(sitz && sitz.demo === true),

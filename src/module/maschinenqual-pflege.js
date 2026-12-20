@@ -24,8 +24,14 @@ import { RAHMEN, ZEILE, UEBERSCHRIFT, knopf, liste, neueKennung, meldungZeile, s
 /** Der Schreibweg: Leitung und Planung, nur Feld kompetenzen, nur bei wirkendem Modul. @param {any} k @param {readonly any[]} [register] */
 export const maschinenqualSchreibeVon = (k, register) => modulSchreibeVon(k, ["kompetenzen"], { modul: "maschinenqual", stufe: "planung", liste: register });
 
+const idSchluessel = (id) => (typeof id === "string" ? (id ? id : null) : typeof id === "number" && Number.isFinite(id) ? String(id) : null);
+
 /** Die Kompetenzen einer Anlage (Art „geraet“ mit Bezug auf die Anlage). @param {any} m @param {any} anlageId */
-export const kompetenzenDerAnlage = (m, anlageId) => liste(m && m.kompetenzen).filter((k) => k.art === "geraet" && String(k.betriebsmittelId) === String(anlageId));
+export const kompetenzenDerAnlage = (m, anlageId) => {
+  const ziel = idSchluessel(anlageId);
+  if (ziel === null) return [];
+  return liste(m && m.kompetenzen).filter((k) => k.art === "geraet" && idSchluessel(k.betriebsmittelId) === ziel);
+};
 
 /**
  * Die Kompetenzen nach dem Anlegen einer Vorlage für die Anlage — oder ein Grund.

@@ -43,6 +43,7 @@ const basisRegel = () => {
 /** @typedef {(kompetenz: any, nachweis: any, datum: string) => { stand: string, bis?: string|null }} StandFn */
 
 const liste = (w) => (Array.isArray(w) ? w.filter((x) => x && typeof x === "object") : []);
+const idSchluessel = (id) => (typeof id === "string" ? (id ? id : null) : typeof id === "number" && Number.isFinite(id) ? String(id) : null);
 
 /**
  * Vorlage einer Kompetenz für eine Anlage.
@@ -75,20 +76,22 @@ export function pruefeMaschinenKompetenz(k) {
 /** Bedienungskompetenzen je Anlage (ohne befähigte Person). */
 function kompetenzenJeAnlage(m) {
   const anlagen = [];
-  /** @type {Map<any, any[]>} */
+  /** @type {Map<string, any[]>} */
   const je = new Map();
   const bm = Array.isArray(m && m.betriebsmittel) ? m.betriebsmittel : [];
   for (let i = 0; i < bm.length; i += 1) {
     const a = bm[i];
     if (!istAnlage(a)) continue;
     anlagen.push(a);
-    je.set(a.id, []);
+    const key = idSchluessel(a.id);
+    if (key !== null && !je.has(key)) je.set(key, []);
   }
   const komps = Array.isArray(m && m.kompetenzen) ? m.kompetenzen : [];
   for (let i = 0; i < komps.length; i += 1) {
     const k = komps[i];
     if (!k || typeof k !== "object" || k.art !== "geraet" || k.befaehigtePerson === true) continue;
-    const arr = je.get(k.betriebsmittelId);
+    const key = idSchluessel(k.betriebsmittelId);
+    const arr = key !== null ? je.get(key) : undefined;
     if (arr) arr.push(k);
   }
   return { anlagen, je };
@@ -101,19 +104,23 @@ function kompetenzenJeAnlage(m) {
  */
 export function maschinenqualIndex(m) {
   const { anlagen, je } = kompetenzenJeAnlage(m);
-  /** @type {Map<any, any[]>} */
+  /** @type {Map<string, any[]>} */
   const kompZuAnlage = new Map();
   for (let i = 0; i < anlagen.length; i += 1) {
     const a = anlagen[i];
-    const ks = je.get(a.id);
+    const anlageKey = idSchluessel(a.id);
+    if (anlageKey === null) continue;
+    const ks = je.get(anlageKey) || [];
     for (let j = 0; j < ks.length; j += 1) {
       const k = ks[j];
-      let arr = kompZuAnlage.get(k.id);
+      const kKey = idSchluessel(k.id);
+      if (kKey === null) continue;
+      let arr = kompZuAnlage.get(kKey);
       if (!arr) {
         arr = [];
-        kompZuAnlage.set(k.id, arr);
+        kompZuAnlage.set(kKey, arr);
       }
-      arr.push({ k, anlageId: a.id });
+      arr.push({ k, anlageId: a.id, anlageKey });
     }
   }
   return {
@@ -176,10 +183,11 @@ function besterStand(p, kompetenzen, datum, stand, leerCache = null) {
     return best;
   }
   for (const k of kompetenzen) {
+    const kKey = idSchluessel(k.id);
     let treffer = 0;
     for (let i = 0; i < nachweise.length; i += 1) {
       const n = nachweise[i];
-      if (!n || typeof n !== "object" || n.kompetenzId !== k.id) continue;
+      if (!n || typeof n !== "object" || kKey === null || idSchluessel(n.kompetenzId) !== kKey) continue;
       treffer += 1;
       const s = stand(k, n, datum);
       if (!best || (RANG[s.stand] || 0) > (RANG[best.stand] || 0)) best = { stand: s.stand, bis: s.bis || null, kompetenzId: k.id };
@@ -209,7 +217,11 @@ export function qualifikationsMatrix(m, datum, stand) {
   return {
     anlagen: anlagen.map((a) => ({ id: a.id, name: a.name })),
     zeilen: personen.map((p) => ({ personId: p.id, name: `${p.vorname || ""} ${p.nachname || ""}`.trim(),
-      zellen: Object.fromEntries(anlagen.map((a) => [a.id, je.get(a.id).length ? besterStand(p, je.get(a.id), datum, stand, leerCache) : null])) })),
+      zellen: Object.fromEntries(anlagen.map((a) => {
+        const key = idSchluessel(a.id);
+        const ks = key !== null ? (je.get(key) || []) : [];
+        return [a.id, ks.length ? besterStand(p, ks, datum, stand, leerCache) : null];
+      })) })),
   };
 }
 
@@ -222,11 +234,13 @@ function anlagenMerkmaleEinmal(anlagen, je, kompZuAnlage, p, datum, stand, leerC
     const aus = [];
     for (let i = 0; i < anlagen.length; i += 1) {
       const a = anlagen[i];
-      if (immerGueltig ? immerGueltig.has(a.id) : false) {
+      const aKey = idSchluessel(a.id);
+      if (aKey === null) continue;
+      if (immerGueltig ? immerGueltig.has(aKey) : false) {
         aus.push(`anlage:${a.id}`);
         continue;
       }
-      const ks = je.get(a.id);
+      const ks = je.get(aKey);
       if (!ks || !ks.length) continue;
       for (let j = 0; j < ks.length; j += 1) {
         const k = ks[j];
@@ -247,20 +261,23 @@ function anlagenMerkmaleEinmal(anlagen, je, kompZuAnlage, p, datum, stand, leerC
   for (let i = 0; i < nachweise.length; i += 1) {
     const n = nachweise[i];
     if (!n || typeof n !== "object") continue;
-    const eintraege = kompZuAnlage.get(n.kompetenzId);
+    const nKey = idSchluessel(n.kompetenzId);
+    if (nKey === null) continue;
+    const eintraege = kompZuAnlage.get(nKey);
     if (!eintraege) continue;
     for (let j = 0; j < eintraege.length; j += 1) {
-      const { k, anlageId } = eintraege[j];
-      if (treffer.has(anlageId)) continue;
+      const { k, anlageKey } = eintraege[j];
+      if (treffer.has(anlageKey)) continue;
       const s = stand(k, n, datum);
-      if (s && (s.stand === "gueltig" || s.stand === "laeuft_ab")) treffer.add(anlageId);
+      if (s && (s.stand === "gueltig" || s.stand === "laeuft_ab")) treffer.add(anlageKey);
     }
   }
   if (!immerGueltig) {
     for (let i = 0; i < anlagen.length; i += 1) {
       const a = anlagen[i];
-      if (treffer.has(a.id)) continue;
-      const ks = je.get(a.id);
+      const aKey = idSchluessel(a.id);
+      if (aKey === null || treffer.has(aKey)) continue;
+      const ks = je.get(aKey);
       if (!ks || !ks.length) continue;
       for (let j = 0; j < ks.length; j += 1) {
         const k = ks[j];
@@ -270,7 +287,7 @@ function anlagenMerkmaleEinmal(anlagen, je, kompZuAnlage, p, datum, stand, leerC
           if (leerCache) leerCache.set(k, s);
         }
         if (s && (s.stand === "gueltig" || s.stand === "laeuft_ab")) {
-          treffer.add(a.id);
+          treffer.add(aKey);
           break;
         }
       }
@@ -280,7 +297,8 @@ function anlagenMerkmaleEinmal(anlagen, je, kompZuAnlage, p, datum, stand, leerC
   const aus = [];
   for (let i = 0; i < anlagen.length; i += 1) {
     const a = anlagen[i];
-    if (treffer.has(a.id)) aus.push(`anlage:${a.id}`);
+    const aKey = idSchluessel(a.id);
+    if (aKey !== null && treffer.has(aKey)) aus.push(`anlage:${a.id}`);
   }
   return aus;
 }
@@ -290,7 +308,9 @@ function anlagenMerkmaleAusIndex(anlagen, je, p, datum, stand, leerCache = null)
   if (!nachweiseBekannt(p)) return null;
   const aus = [];
   for (const a of anlagen) {
-    const s = besterStand(p, je.get(a.id), datum, stand, leerCache);
+    const aKey = idSchluessel(a.id);
+    if (aKey === null) continue;
+    const s = besterStand(p, je.get(aKey) || [], datum, stand, leerCache);
     if (s && (s.stand === "gueltig" || s.stand === "laeuft_ab")) aus.push(`anlage:${a.id}`);
   }
   return aus;
@@ -339,16 +359,20 @@ export function maschinenqualBefunde(m, datum, dienstId, personen, { auswerten, 
   const je = index ? index.je : null;
   const idxDaten = index || (() => {
     const kja = kompetenzenJeAnlage(m);
-    /** @type {Map<any, any[]>} */
+    /** @type {Map<string, any[]>} */
     const kza = new Map();
     for (let i = 0; i < kja.anlagen.length; i += 1) {
       const a = kja.anlagen[i];
-      const ks = kja.je.get(a.id);
+      const anlageKey = idSchluessel(a.id);
+      if (anlageKey === null) continue;
+      const ks = kja.je.get(anlageKey) || [];
       for (let j = 0; j < ks.length; j += 1) {
         const k = ks[j];
-        let arr = kza.get(k.id);
-        if (!arr) { arr = []; kza.set(k.id, arr); }
-        arr.push({ k, anlageId: a.id });
+        const kKey = idSchluessel(k.id);
+        if (kKey === null) continue;
+        let arr = kza.get(kKey);
+        if (!arr) { arr = []; kza.set(kKey, arr); }
+        arr.push({ k, anlageId: a.id, anlageKey });
       }
     }
     return { anlagen: kja.anlagen, je: kja.je, kompZuAnlage: kza, anlagenIdx: null };
@@ -360,7 +384,8 @@ export function maschinenqualBefunde(m, datum, dienstId, personen, { auswerten, 
 
   let hatBewertbare = false;
   for (let i = 0; i < bedarfAnlagen.length; i += 1) {
-    if ((jeMap.get(bedarfAnlagen[i].id) || []).length) { hatBewertbare = true; break; }
+    const aKey = idSchluessel(bedarfAnlagen[i].id);
+    if (aKey !== null && (jeMap.get(aKey) || []).length) { hatBewertbare = true; break; }
   }
 
   let imDienst = [];
@@ -369,14 +394,16 @@ export function maschinenqualBefunde(m, datum, dienstId, personen, { auswerten, 
     const immerGueltig = new Set();
     for (let i = 0; i < anlListe.length; i += 1) {
       const a = anlListe[i];
-      const ks = jeMap.get(a.id);
+      const aKey = idSchluessel(a.id);
+      if (aKey === null) continue;
+      const ks = jeMap.get(aKey);
       if (!ks || !ks.length) continue;
       for (let j = 0; j < ks.length; j += 1) {
         const k = ks[j];
         const s = stand(k, null, datum);
         leerCache.set(k, s);
         if (s && (s.stand === "gueltig" || s.stand === "laeuft_ab")) {
-          immerGueltig.add(a.id);
+          immerGueltig.add(aKey);
           break;
         }
       }
@@ -394,10 +421,11 @@ export function maschinenqualBefunde(m, datum, dienstId, personen, { auswerten, 
   const aus = [];
   for (let i = 0; i < bedarfAnlagen.length; i += 1) {
     const a = bedarfAnlagen[i];
+    const aKey = idSchluessel(a.id);
     const r = { ...basis, bezeichnung: `Qualifizierte Besetzung ${a.name}`,
       parameter: { anforderungen: [{ art: "anzahlMit", merkmal: `anlage:${a.id}`, min: a.soll }] } };
     let b;
-    if (!(jeMap.get(a.id) || []).length)
+    if (aKey === null || !(jeMap.get(aKey) || []).length)
       b = alsEinteilungsBefund(r, { zustand: "offen", text: `${a.name}: keine Qualifikation hinterlegt — nicht bewertbar` });
     else {
       const erg = auswerten(r, { personen: imDienst, datum });
@@ -423,11 +451,22 @@ export function maschinenqualBefunde(m, datum, dienstId, personen, { auswerten, 
  * @returns {{ grund?: string }}
  */
 export function maschinenqualZusammen(neuM, altM) {
-  const anlagen = new Set(liste(neuM && neuM.betriebsmittel).filter(istAnlage).map((a) => a.id));
-  const vorher = new Map(liste(altM && altM.kompetenzen).map((x) => [String(x.id), JSON.stringify(x)]));
+  const anlagen = new Set();
+  for (const a of liste(neuM && neuM.betriebsmittel)) {
+    if (!istAnlage(a)) continue;
+    const key = idSchluessel(a.id);
+    if (key !== null) anlagen.add(key);
+  }
+  const vorher = new Map();
+  for (const x of liste(altM && altM.kompetenzen)) {
+    const key = idSchluessel(x.id);
+    if (key !== null) vorher.set(key, JSON.stringify(x));
+  }
   for (const k of liste(neuM && neuM.kompetenzen)) {
-    if (vorher.get(String(k.id)) === JSON.stringify(k)) continue;
-    if (k.befaehigtePerson === undefined && !anlagen.has(k.betriebsmittelId)) continue;
+    const kKey = idSchluessel(k.id);
+    if (kKey !== null && vorher.get(kKey) === JSON.stringify(k)) continue;
+    const bmKey = idSchluessel(k.betriebsmittelId);
+    if (k.befaehigtePerson === undefined && (bmKey === null || !anlagen.has(bmKey))) continue;
     const f = pruefeMaschinenKompetenz(k);
     if (f) return { grund: f };
   }

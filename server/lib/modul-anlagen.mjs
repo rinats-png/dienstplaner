@@ -45,6 +45,12 @@ const basisRegel = () => {
 
 const istObjekt = (x) => !!x && typeof x === "object" && !Array.isArray(x);
 const TAG = /^\d{4}-\d{2}-\d{2}$/;
+const echterTag = (s) => {
+  if (typeof s !== "string" || !TAG.test(s)) return false;
+  const t = new Date(`${s}T12:00:00Z`);
+  return !Number.isNaN(t.getTime()) && t.toISOString().slice(0, 10) === s;
+};
+const idSchluessel = (id) => (typeof id === "string" ? (id ? id : null) : typeof id === "number" && Number.isFinite(id) ? String(id) : null);
 
 /** @param {any} bm */
 export const istAnlage = (bm) => istObjekt(bm) && bm.art === ANLAGE_ART;
@@ -79,7 +85,7 @@ export function pruefeAnlage(bm) {
     if (l.ausnahmen !== undefined) {
       if (!Array.isArray(l.ausnahmen) || l.ausnahmen.length > ANLAGEN_GRENZEN.ausnahmenMax) return form;
       for (const a of l.ausnahmen)
-        if (!istObjekt(a) || typeof a.datum !== "string" || !TAG.test(a.datum) || typeof a.laeuft !== "boolean"
+        if (!istObjekt(a) || !echterTag(a.datum) || typeof a.laeuft !== "boolean"
           || Object.keys(a).some((k) => k !== "datum" && k !== "laeuft")) return form;
     }
   }
@@ -115,7 +121,7 @@ export function anlagenIndex(m) {
       ausnahmenMap = new Map();
       for (let j = 0; j < l.ausnahmen.length; j += 1) {
         const x = l.ausnahmen[j];
-        if (x && !ausnahmenMap.has(x.datum)) ausnahmenMap.set(x.datum, x.laeuft === true);
+        if (x && echterTag(x.datum) && !ausnahmenMap.has(x.datum)) ausnahmenMap.set(x.datum, x.laeuft === true);
       }
     }
     anlagen.push({
@@ -138,6 +144,7 @@ export function anlagenIndex(m) {
  * @returns {{ laeuft: boolean | null, offen: boolean }}
  */
 export function anlageLaeuft(anlage, datum) {
+  if (!echterTag(datum)) return { laeuft: null, offen: true };
   const l = anlage && anlage.laufzeit;
   if (!istObjekt(l) || !Array.isArray(l.wochentage) || l.wochentage.length !== 7) return { laeuft: null, offen: true };
   if (Array.isArray(l.ausnahmen)) {
@@ -165,7 +172,8 @@ export function anlagenBedarf(m, datum, dienstId, index = null) {
     if (hit) return hit;
     const anlagen = [];
     let summe = 0, offen = false;
-    const wt = wochentag(datum);
+    const datumOk = echterTag(datum);
+    const wt = datumOk ? wochentag(datum) : -1;
     const listeA = index.anlagen;
     for (let i = 0; i < listeA.length; i += 1) {
       const a = listeA[i];
@@ -173,7 +181,7 @@ export function anlagenBedarf(m, datum, dienstId, index = null) {
       if (soll <= 0) continue;
       let laeuft;
       let aOffen;
-      if (!a.hatLaufzeit) {
+      if (!datumOk || !a.hatLaufzeit) {
         laeuft = null;
         aOffen = true;
       } else if (a.ausnahmenMap && a.ausnahmenMap.has(datum)) {
@@ -370,7 +378,9 @@ export function anlagenWaisenschutz(neuM, altM) {
  * @returns {string[]}
  */
 export function anlageVerweise(m, anlageId) {
+  const ziel = idSchluessel(anlageId);
+  if (ziel === null) return [];
   return (Array.isArray(m && m.kompetenzen) ? m.kompetenzen : [])
-    .filter((k) => istObjekt(k) && k.betriebsmittelId !== undefined && k.betriebsmittelId !== null && String(k.betriebsmittelId) === String(anlageId))
+    .filter((k) => istObjekt(k) && idSchluessel(k.betriebsmittelId) === ziel)
     .map((k) => String(k.name || k.id || "Kompetenz").slice(0, 60));
 }

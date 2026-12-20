@@ -29,6 +29,7 @@
 import { createElement as h, useState } from "react";
 import { KontiAssistent } from "./kontimodelle.jsx";
 import { BRANCHENMODULE, modulAktiv, modulParameter } from "../../server/lib/branchenmodule.mjs";
+import { jahresabgleich } from "../../server/lib/modul-kontimodelle.mjs";
 import { schichtmodellPflegeAn } from "../lib/schichtmodell-schalter.js";
 import { SCHICHTMODELL_GRENZEN, BETRIEB_MODELL, neueKennung, entwurfPruefen, mitModellen, mitZuordnungen, modelleVon, plusTage,
   alleZuordnungsKennungen, zuordnungenDerPerson, personName } from "../lib/schichtmodelle-pflege.js";
@@ -138,6 +139,27 @@ export function vorlaeufigeVorgaben(m, p) {
 }
 
 /**
+ * FB3-09: Echter 12-Monats-Ausgleichszeitraum ab `stichtag` (Schaltjahr, Monatsgrenzen,
+ * Jahreswechsel, Sommer-/Winterzeit exakt je Übergang; ohne Tarifwerte zu erfinden).
+ * @param {{ tage: string[], gruppen: number, versatzTage: number, vollkonti?: boolean, dienste?: string[] } | null} modell
+ * @param {Record<string, { start: string, ende: string }>} dienstarten
+ * @param {{ sollWochenstunden?: number, stundenJeFreischicht?: number }} p
+ * @param {string | undefined} stichtag
+ * @returns {string | null}
+ */
+export function kontiAusgleichsHinweis(modell, dienstarten, p, stichtag) {
+  if (!modell || !Array.isArray(modell.tage) || !modell.tage.length || typeof stichtag !== "string" || !stichtag) return null;
+  const r = jahresabgleich({ wochenstunden: 0 }, p && p.sollWochenstunden, p && p.stundenJeFreischicht,
+    { stichtag, monate: 12, modell, dienstzeiten: dienstarten });
+  if (r.offen) return r.text;
+  const fmt = (x) => String(x).replace(".", ",");
+  const vz = (x) => (x > 0 ? `+${fmt(x)}` : fmt(x));
+  return `Ausgleichszeitraum ${r.von} bis ${r.bis} (${r.tageImJahr} Tage inkl. Zeitumstellung, DST-Versatz ${vz(r.dstVersatzStunden || 0)} h) `
+    + `gegenüber ${fmt(p.sollWochenstunden)} Wochenstunden: ${vz(r.differenzJahr)} Stunden. `
+    + `Freischichten zum Ausgleich (Vorschlag, nicht eingetragen): ${r.freischichtenVorschlag}.`;
+}
+
+/**
  * Die Oberfläche am Ort „betrieb“: Assistent, bei Recht und wirkendem Modul mit „Übernehmen“.
  * @param {{ k: any, dienstarten: Record<string, { start: string, ende: string }>, pflegeAn?: boolean, liste?: readonly any[] }} props
  *   liste: die Registry (nur Prüfungen übergeben eine Kopie im Prüfmodus)
@@ -153,6 +175,7 @@ export function KontiErgaenzung({ k, dienstarten, pflegeAn = schichtmodellPflege
   const vorbehalt = vorlaeufigeVorgaben(k.m, p);
   const rechner = h(KontiAssistent, { dienstarten, sollWochenstunden: p.sollWochenstunden, stundenJeFreischicht: p.stundenJeFreischicht,
     onUebernehmen: kann ? (x) => { setVorlage(x); setName(kontiName(x)); setMeldung(null); } : undefined });
+  const ausgleichHinweis = vorlage ? kontiAusgleichsHinweis(vorlage, dienstarten, p, k && k.heute) : null;
   const assistent = vorbehalt ? h("div", { style: { display: "grid", gap: 8 } },
     h("p", { role: "note", style: { margin: 0, fontWeight: 600 } }, vorbehalt), rechner) : rechner;
   if (!kann) return assistent;
@@ -171,6 +194,7 @@ export function KontiErgaenzung({ k, dienstarten, pflegeAn = schichtmodellPflege
     assistent,
     vorlage && h("div", { style: RAHMEN, "data-testid": "konti-uebernehmen" },
       h("p", { style: { margin: 0 } }, "Neues Schichtmodell aus der Folge einer Gruppe. Bestehende Modelle, Zuordnungen und Pläne bleiben unverändert."),
+      ausgleichHinweis && h("p", { role: "note", style: { margin: 0 } }, ausgleichHinweis),
       h("label", { style: { display: "grid", gap: 4 } }, "Name des Schichtmodells",
         h("input", { value: name, maxLength: SCHICHTMODELL_GRENZEN.nameLaenge, onChange: (e) => { setName(e.target.value); setMeldung(null); },
           style: { width: "100%", boxSizing: "border-box" } })),
