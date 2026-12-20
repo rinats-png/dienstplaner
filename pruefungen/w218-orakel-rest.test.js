@@ -301,10 +301,10 @@ describe("N14-REST: Größengrenzen schreiben nichts", () => {
       expect(await platte(r.raum)).toBe(vorher);
     }
   }, LIMIT);
-  it("Teilweg Verschachtelungstiefe: 400/422, schreibt nichts", async () => {
+  it("Teilweg Verschachtelungstiefe: 400 (zuTiefRumpf), schreibt nichts", async () => {
     const r = await frisch(), g = await hole(r.LT), vorher = await platte(r.raum);
     const a = await api("bestand/teile", r.LT, teile(g, { kern: { einstellungen: { basis: g.teile.versionen["kern:einstellungen"], wert: tief(G.tiefe + 1) } } }));
-    expect([400, 422]).toContain(a.status);
+    expect([a.status, a.d.fehler, a.d.text, a.d.code]).toEqual([400, "Der Rumpf ist zu tief verschachtelt.", "Höchstens 64 Ebenen sind vorgesehen.", undefined]);
     expect(await platte(r.raum)).toBe(vorher);
   }, LIMIT);
 });
@@ -354,14 +354,18 @@ describe("N14-REST: abgebrochene Schreibvorgänge", () => {
     await (await import("../server/lib/konten.mjs")).kontoSchreiben(laden(), maKey, { name: "V", bestand: r.raum, rolle: "mitarbeiter",
       person: "a1", betrieb: 0, mandantId: "m1", einheit: "e1", demo: false, gruppe: null, hinweis: null, angelegt: new Date().toISOString() });
     const maKonto = await r.als("a1", "mitarbeiter", { konto: maKey });
+    const feedPraefix = `feedperson:${r.raum}:`;
     expect((await send(kalender, "/kalender/einrichten", maKonto, abgerissen())).status).toBe(400);
-    expect((await laden().list({ prefix: "feed:" })).blobs).toHaveLength(0);
+    expect((await laden().list({ prefix: feedPraefix })).blobs).toHaveLength(0);
     const ein = await send(kalender, "/kalender/einrichten", maKonto, "{}");
     expect(ein.status).toBe(200);
     const geheim = (await ein.json()).geheim;
+    const feedVor = await laden().get(`${feedPraefix}m1:a1`, { type: "json" });
+    expect(feedVor?.hash).toBeTruthy();
     expect((await send(kalender, "/kalender/loeschen", maKonto, abgerissen())).status).toBe(400);
     expect((await send(kalender, "/kalender/daten", maKonto, JSON.stringify({ geheim, termine: ["ä".repeat(600 * 1024)] }))).status).toBe(413);
-    expect((await laden().list({ prefix: "feed:" })).blobs.length).toBeGreaterThan(0);
+    expect(await laden().get(`${feedPraefix}m1:a1`, { type: "json" })).toEqual(feedVor);
+    expect(await laden().get(`feed:${feedVor.hash}`, { type: "json" })).toBeTruthy();
 
     process.env.CENTRIC_KONTOWIEDERHERSTELLUNG = "1";
     process.env.CENTRIC_ABLOESEBUCH = "true";
