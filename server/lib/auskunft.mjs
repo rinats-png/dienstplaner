@@ -174,6 +174,18 @@ const felder = (o, liste) => Object.fromEntries(liste.filter((f) => f in o).map(
      deren Rolle (`geaendertVonRolle`, aus dem Personendatensatz; unbekannt: weggelassen) — wie bei den Bestätigungen
      (N-2). Die Auskunft durch die Leitung bleibt beim gespeicherten Datensatz (die Leitung sieht ihn ohnehin). */
 const ZUORDNUNGEN = "schichtmodellZuordnungen";
+const PERSON_GEHEIMNISSE = Object.freeze(["kalenderGeheim", "kalenderVerweis", "kalenderStand", "pushSchluessel", "zustellung"]);
+function personOhneGeheimnisse(p) {
+  if (!eintrag(p)) return p;
+  let neu = null;
+  for (const f of PERSON_GEHEIMNISSE) {
+    if (f in p) {
+      if (!neu) neu = { ...p };
+      delete neu[f];
+    }
+  }
+  return neu || p;
+}
 const eintrag = (x) => !!x && typeof x === "object" && !Array.isArray(x);
 function schichtmodelleDerPerson(m, p) {
   const ids = new Set(liste(p && p[ZUORDNUNGEN]).filter(eintrag).map((z) => z.modellId)
@@ -368,7 +380,7 @@ export function auskunftBauen(m, person, { raum, erstellt, umfang, protokoll = [
       abwesenheitsgruendeMonate: f.gruendeMonate, letzterLoeschlauf: f.zuletztGeraeumt,
       protokollTage: PROTOKOLL_TAGE,
     },
-    person: selbst ? zuordnungenOhneKennungDritter(m, person) : person,
+    person: personOhneGeheimnisse(selbst ? zuordnungenOhneKennungDritter(m, person) : person),
     ...(schichtmodelleDerPerson(m, person).length ? { schichtmodelle: schichtmodelleDerPerson(m, person) } : {}),
     ...(fassungenDerPerson(m, person) ? { schichtmodellFassungen: fassungenDerPerson(m, person) } : {}),
     stempel: stempelOhneDritte(nachTag(m.einstempeln, pid), pid),

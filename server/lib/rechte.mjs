@@ -33,6 +33,7 @@ import { vorlaeufigAufgaben } from "./plan-vorlaeufig.mjs";
 import { urlaubshinweiseSchuetzen, resturlaubEinstellungZusammen } from "./resturlaub-hinweise.mjs";
 import { urlaubskontenAusGespeichert } from "./urlaubskonto.mjs";
 import { urlaubskontenBereinigen } from "./urlaubsfristen.mjs";
+import { ANONYM_ENTFERNEN } from "./aufbewahrung.mjs";
 import { betriebstag as betriebstagHeute } from "./betriebszeit.mjs";
 import { mitteilungenVorfiltern, mitteilungenErzeugen, NOTRUF_ARTEN as NOTRUF_NAMEN, TITEL_MAX,
   TEXT_MAX as MITTEILUNG_TEXT_MAX } from "./mitteilungen.mjs";
@@ -2776,6 +2777,27 @@ function zusammenfuehrenKern(gespeichert, uebermitteltRoh, sitzung, optionen = {
       /* H-1 (W10, 2026-12-03): Anonymisieren ist unumkehrbar und nur mit Datenschutzrecht (org.edit: Leitung, Kundenrolle). */
       const anonymFehler = anonymWechselFehler(ort.betrieb, geschickt, rolle);
       if (anonymFehler) return { verweigert: anonymFehler };
+      /* S24-09 (Art. 17 DSGVO): vollRueckfuellen holt für die Leitung unsichtbare Felder (iban, steuerId, mutterschutz,
+         schwerbehindert, kalenderGeheim, pushSchluessel, zustellung, …) aus dem gespeicherten Stand zurück — auch bei
+         gerade anonymisierten Personen. frueherePersonalnummern/anonymSeit bleiben den eigenen Serverwegen (W248b). */
+      if (Array.isArray(geschickt.personen) && Array.isArray(ort.betrieb.personen)) {
+        const vorherPersonen = new Map(ort.betrieb.personen.filter((p) => p && typeof p === "object").map((p) => [String(p.id), p]));
+        let bereinigt = false;
+        const neuPersonen = geschickt.personen.map((p) => {
+          if (!p || typeof p !== "object" || p.anonym !== true) return p;
+          const v = vorherPersonen.get(String(p.id));
+          if (!v || v.anonym === true) return p;
+          const kopie = { ...p };
+          let geaendert = false;
+          for (const f of ANONYM_ENTFERNEN) {
+            if (f === "frueherePersonalnummern" || f === "anonymSeit") continue;
+            if (f in kopie) { delete kopie[f]; geaendert = true; }
+          }
+          if (geaendert) { bereinigt = true; return kopie; }
+          return p;
+        });
+        if (bereinigt) geschickt = { ...geschickt, personen: neuPersonen };
+      }
       /* Monatsabschluss (WP-16): abgeschlossen und wiedergeöffnet wird nur über POST /api/monatsabschluss —
          mitgeschickt ist er wirkungslos (auch eine veraltete Kopie überschreibt ihn nicht). */
       geschickt = abschlussAusGespeichert(ort.betrieb, geschickt);
