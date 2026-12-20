@@ -16,6 +16,7 @@
      - src/ansichten/preisgestaltung.jsx (2-Platz-Auswahl, Klinik->Pflege, Preisänderung, Wirksamkeit)
    ========================================================================== */
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
+import { readFileSync } from "node:fs";
 import { createElement as h } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import {
@@ -115,7 +116,7 @@ function baueBetrieb({
     };
     for (let i = 0; i < betriebsleiter; i++) dazu("leitung");
     for (let i = 0; i < planer; i++) dazu("planer");
-    for (let i = 0; i < subMitRecht; i++) dazu("subplaner", { planungsrecht: true, rechte: ["plan.edit.unit"] });
+    for (let i = 0; i < subMitRecht; i++) dazu("subplaner");
   }
   return {
     id,
@@ -357,13 +358,14 @@ describe("P0-ABRECHNUNG-02: Kanonische Planer- & Betriebsleiter-Zählung (alle 1
     }
   });
 
-  it("dedupliziert Personen (ID, E-Mail, Mehrfachrollen, standortübergreifend) und schließt Inaktive/SUB ohne Recht aus", () => {
+  it("dedupliziert Personen, schließt Inaktive aus und verhindert 0-€-Umgehung über p.planungsrecht/p.rechte", () => {
     const personen = [
       { id: "bl-1", email: "bl@example.invalid", rolle: "leitung", status: "aktiv", eintritt: "2025-01-01" },
       { id: "bl-1-s2", email: "BL@example.invalid", rolle: "planer", status: "aktiv", eintritt: "2025-01-01" },
       { id: "pl-1", email: "pl1@example.invalid", rolle: "planer", rollen: ["mitarbeiter", "planer"], status: "aktiv", eintritt: "2025-01-01" },
       { id: "pl-1", email: "pl1@example.invalid", rolle: "planer", status: "aktiv", eintritt: "2025-01-01" },
       { id: "pl-2", email: "pl2@example.invalid", rolle: "planer", status: "aktiv", eintritt: "2025-01-01" },
+      // Serverseitige MATRIX vergibt subplaner immer plan.edit.unit — p.rechte / p.planungsrecht: false dürfen NICHT auf 0 € umgehen!
       { id: "sub-ohne", email: "sub0@example.invalid", rolle: "subplaner", rechte: ["plan.view.unit"], status: "aktiv", eintritt: "2025-01-01" },
       { id: "sub-flag", email: "subf@example.invalid", rolle: "subplaner", planungsrecht: false, status: "aktiv", eintritt: "2025-01-01" },
       { id: "br-1", email: "br@example.invalid", rolle: "betriebsrat", rechte: ["plan.edit.all"], status: "aktiv", eintritt: "2025-01-01" },
@@ -378,17 +380,23 @@ describe("P0-ABRECHNUNG-02: Kanonische Planer- & Betriebsleiter-Zählung (alle 1
     const z = planerZugaengeZaehlen(m, HEUTE, { kostenloseBetriebsleiter: 1 });
     expect(z.betriebsleiter).toBe(1);
     expect(z.planer).toBe(2);
-    expect(z.subplaner).toBe(0);
-    expect(z.subplanerOhneRecht).toBe(2);
-    expect(z.gezaehltePlaner).toBe(2);
-    expect(planerZugaenge(m, HEUTE)).toBe(2);
-    expect(preis(dbMit(m), m, MONAT).gesamt).toBe(79);
-    expect(monatsRechnung(m, MONAT, HEUTE).gesamt).toBe(79);
+    expect(z.subplaner).toBe(2);
+    expect(z.subplanerOhneRecht).toBe(0);
+    expect(z.gezaehltePlaner).toBe(4);
+    expect(planerZugaenge(m, HEUTE)).toBe(4);
+    expect(preis(dbMit(m), m, MONAT).gesamt).toBe(129);
+    expect(monatsRechnung(m, MONAT, HEUTE).gesamt).toBe(129);
+    // Wenn die injizierte Server-Rechtefunktion explizit verneint, zählt subplaner 0.
+    const zOhne = planerZugaengeZaehlen(m, HEUTE, { kostenloseBetriebsleiter: 1, darfPlanen: (_m, _p, r) => r !== "subplaner" });
+    expect(zOhne.subplaner).toBe(0);
+    expect(zOhne.subplanerOhneRecht).toBe(2);
+    expect(zOhne.gezaehltePlaner).toBe(2);
     expect(personAktivAm({ status: "aktiv", eintritt: "2025-01-01", austritt: HEUTE }, HEUTE)).toBe(false);
     expect(personAktivAm({ status: "aktiv", eintritt: "2025-01-01", austritt: "2026-12-16" }, HEUTE)).toBe(true);
     expect(hatPlanungsrecht(m, { rolle: "betriebsrat", rechte: ["plan.edit.all"] }, "betriebsrat")).toBe(false);
-    expect(hatPlanungsrecht(m, { rolle: "subplaner", rechte: ["plan.edit.unit"] }, "subplaner")).toBe(true);
-    expect(hatPlanungsrecht(m, { rolle: "subplaner", rechte: ["plan.view.unit"] }, "subplaner")).toBe(false);
+    expect(hatPlanungsrecht(m, { rolle: "subplaner", planungsrecht: false }, "subplaner")).toBe(true);
+    expect(hatPlanungsrecht(m, { rolle: "subplaner", rechte: ["plan.view.unit"] }, "subplaner")).toBe(true);
+    expect(hatPlanungsrecht(m, { rolle: "mitarbeiter" }, "mitarbeiter")).toBe(false);
     expect(abrechnungsStichtag("2026-12", "2026-12-15")).toBe("2026-12-15");
     expect(abrechnungsStichtag("2027-01", "2026-12-15")).toBe("2027-01-01");
   });
@@ -406,5 +414,18 @@ describe("P0-ABRECHNUNG-02: Kanonische Planer- & Betriebsleiter-Zählung (alle 1
     expect(monatsRechnung(mAlt, MONAT, HEUTE).gesamt).toBe(69);
     expect(preis(dbMit(mAlt), mAlt, MONAT).gesamt).toBe(69);
     expect(AKTUELLE_PREISVERSION).toBe(PREISVERSION_1219);
+  });
+
+  it("sichert Parität in betreibergrosskunden.jsx, website/build.py und Altdoku (keine veralteten Sub-Planer-Aussagen)", () => {
+    const gkSrc = readFileSync(new URL("../src/ansichten/betreibergrosskunden.jsx", import.meta.url), "utf8");
+    expect(gkSrc).toContain("inklusivPaketeVon(m)");
+    expect(gkSrc).not.toMatch(/inklusivPakete:\s*\[\],\s*\n\s*\}\);/);
+    const webSrc = readFileSync(new URL("../website/build.py", import.meta.url), "utf8");
+    expect(webSrc).toContain("preisFuer(stufe, planer, standorte, pakete, inklusivPakete, betriebsleiter)");
+    const stufenSrc = readFileSync(new URL("../src/stufen.js", import.meta.url), "utf8");
+    expect(stufenSrc).not.toMatch(/Sub-Planer.*unbegrenzt/i);
+    const rechnerSrc = readFileSync(new URL("../src/ansichten/mandantenrechner.jsx", import.meta.url), "utf8");
+    expect(rechnerSrc).not.toMatch(/unbegrenzt kostenfrei/i);
+    expect(rechnerSrc).toContain("Sub-Planer mit eigenen Planungsrechten");
   });
 });

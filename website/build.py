@@ -3675,8 +3675,113 @@ __DEMO_JS__
       regler[el.id.replace("ring-", "")] = ringregler(el, function () { rechne(); });
     });
 
+    var blInput = form.querySelector("#rechner-betriebsleiter");
+    if (!blInput) {
+      var blWrap = document.createElement("div");
+      blWrap.className = "feld feld-voll";
+      var blLab = document.createElement("label");
+      blLab.htmlFor = "rechner-betriebsleiter";
+      blLab.textContent = "Aktive Betriebsleiter (1. kostenlos)";
+      blInput = document.createElement("input");
+      blInput.type = "number";
+      blInput.id = "rechner-betriebsleiter";
+      blInput.min = "0";
+      blInput.max = "20";
+      blInput.step = "1";
+      blInput.value = "1";
+      blInput.setAttribute("aria-describedby", "rechner-bl-hinweis");
+      var blHint = document.createElement("span");
+      blHint.id = "rechner-bl-hinweis";
+      blHint.className = "klein";
+      blHint.textContent = "1. aktiver Betriebsleiter kostenlos und nicht gegen die 15/16-Grenze gez\u00e4hlt; jeder weitere z\u00e4hlt wie ein Planer-Zugang.";
+      blWrap.appendChild(blLab);
+      blWrap.appendChild(blInput);
+      blWrap.appendChild(blHint);
+      form.appendChild(blWrap);
+    }
+
+    var inklWrap = form.querySelector("#rechner-inklusiv");
+    if (!inklWrap) {
+      inklWrap = document.createElement("fieldset");
+      inklWrap.id = "rechner-inklusiv";
+      inklWrap.className = "feld feld-voll";
+      inklWrap.hidden = true;
+      var inklLeg = document.createElement("legend");
+      inklLeg.textContent = "Inklusivpakete (nach Wahl)";
+      inklWrap.appendChild(inklLeg);
+      var inklGrid = document.createElement("div");
+      inklGrid.className = "checks";
+      inklWrap.appendChild(inklGrid);
+      form.appendChild(inklWrap);
+    }
+    var inklGridEl = inklWrap.querySelector(".checks");
+    var inklusivAuswahl = [];
+    var inklusivSignatur = "";
+
+    var aktualisiereInklusivAuswahl = function (stufe, pakete) {
+      var freiZahl = stufe && stufe.paketeFrei > 0 ? stufe.paketeFrei : 0;
+      var hatKlinik = pakete.some(function (x) { return x.id === "klinik"; });
+      var eigenstaendig = pakete.filter(function (x) { return !(hatKlinik && x.id === "pflege"); });
+      var gueltigeIds = eigenstaendig.map(function (x) { return x.id; });
+      inklusivAuswahl = inklusivAuswahl.filter(function (id, idx) {
+        return id && gueltigeIds.indexOf(id) >= 0 && inklusivAuswahl.indexOf(id) === idx;
+      }).slice(0, freiZahl);
+      if (freiZahl <= 0 || eigenstaendig.length === 0) {
+        inklWrap.hidden = true;
+        return [];
+      }
+      inklWrap.hidden = false;
+      var sig = freiZahl + "|" + hatKlinik + "|" + eigenstaendig.map(function (x) { return x.id + ":" + x.preis; }).join(",") + "|" + inklusivAuswahl.join(",");
+      if (sig !== inklusivSignatur) {
+        inklusivSignatur = sig;
+        inklGridEl.innerHTML = "";
+        for (var idx = 0; idx < freiZahl; idx++) {
+          (function (slotIdx) {
+            var fw = document.createElement("div");
+            fw.className = "feld";
+            var lab = document.createElement("label");
+            lab.htmlFor = "rechner-inkl-" + slotIdx;
+            lab.textContent = freiZahl === 1 ? "Inklusivpaket" : (slotIdx + 1) + ". Inklusivpaket";
+            var sel = document.createElement("select");
+            sel.id = "rechner-inkl-" + slotIdx;
+            sel.name = "inklusivPaket";
+            var autoOpt = document.createElement("option");
+            autoOpt.value = "";
+            autoOpt.textContent = "Automatisch (teuerstes Paket)";
+            sel.appendChild(autoOpt);
+            for (var pIdx = 0; pIdx < eigenstaendig.length; pIdx++) {
+              var pk = eigenstaendig[pIdx];
+              var opt = document.createElement("option");
+              opt.value = pk.id;
+              opt.textContent = pk.name + " (" + eur(pk.preis) + " \u20ac)";
+              opt.disabled = inklusivAuswahl.some(function (g, j) { return j !== slotIdx && g === pk.id; });
+              sel.appendChild(opt);
+            }
+            sel.value = inklusivAuswahl[slotIdx] || "";
+            sel.addEventListener("change", function () {
+              var next = [];
+              var selects = inklGridEl.querySelectorAll("select[name=inklusivPaket]");
+              for (var sIdx = 0; sIdx < selects.length; sIdx++) {
+                var v = selects[sIdx].value;
+                if (v && next.indexOf(v) < 0) next.push(v);
+              }
+              inklusivAuswahl = next;
+              rechne();
+            });
+            fw.appendChild(lab);
+            fw.appendChild(sel);
+            inklGridEl.appendChild(fw);
+          })(idx);
+        }
+      }
+      return inklusivAuswahl.slice();
+    };
+
     var rechne = function () {
       var planer = regler.planer.wert();
+      var betriebsleiter = blInput && blInput.value !== ""
+        ? Math.max(0, Math.round(Number(blInput.value) || 0))
+        : 1;
       var n = regler.standorte.wert();
       var p = regler.personen.wert();
 
@@ -3689,8 +3794,12 @@ __DEMO_JS__
           name: c.parentNode.querySelector("b").textContent.trim() });
       });
 
-      var stufe = passendeStufe(planer, standorte);
-      var r = preisFuer(stufe, planer, standorte, pakete);
+      var basisStufe = passendeStufe(planer, standorte);
+      var blInkl = Math.max(0, Math.round(Number(basisStufe.blInkl) || 0));
+      var gezaehltePlaner = planer + Math.max(0, betriebsleiter - blInkl);
+      var stufe = passendeStufe(gezaehltePlaner, standorte);
+      var inklusivPakete = aktualisiereInklusivAuswahl(stufe, pakete);
+      var r = preisFuer(stufe, planer, standorte, pakete, inklusivPakete, betriebsleiter);
 
       if (elStufe) elStufe.textContent = r.kontakt ? "Individuelles Angebot" : stufe.name;
       elSumme.textContent = r.kontakt ? "\\u2014" : eur(r.gesamt);
@@ -3712,6 +3821,9 @@ __DEMO_JS__
       for (var k = 0; k < r.pakete.frei.length; k++)
         zeilen += "<dt>Paket " + r.pakete.frei[k].name +
                   " \\u2014 in " + stufe.name + " enthalten</dt><dd>0,00 \\u20ac</dd>";
+      for (var eIdx = 0; eIdx < (r.pakete.enthalten || []).length; eIdx++)
+        zeilen += "<dt>Paket " + r.pakete.enthalten[eIdx].name +
+                  " \\u2014 in Klinik enthalten (kein 2. Platz)</dt><dd>0,00 \\u20ac</dd>";
       elZeilen.innerHTML = zeilen;
 
       if (r.kontakt) {

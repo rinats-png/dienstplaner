@@ -184,11 +184,11 @@ const NACHTRAG_PREISQUELLE = {
   neu: "cf5c47fb2a6a9c0667a81454b362de478b3d498ecbea106c197dba7b330b23e6",
 };
 /* Nachtrag CRYSTAL-R8 R2a/R5 (20.12.2026): mandantenrechner.jsx Preisversion 2026-12-19 Texte (0 Farb-/Formliterale).
-   Nachtrag P0-ABRECHNUNG-01 (20.12.2026): übergibt a.stufe.paketeFrei an leistungenAnzeige (2 Inklusivpakete statt hartem n=1). */
+   Nachtrag P0-ABRECHNUNG-01/-02 (20.12.2026): a.stufe.paketeFrei an leistungenAnzeige + korrigierter Sub-Planer-/BL-Hinweistext. */
 const NACHTRAG_RECHNER_1219 = {
   datei: "src/ansichten/mandantenrechner.jsx",
   basis: "350fd310a62aee0ed3bad1506ebb70fcff67444c70793dae93d91b958eaa8c83",
-  neu: "a4582f07ff398139f37a38d0d113a65dafa625b297433bf25f6a2e59b9d27bd1",
+  neu: "742d861ba3297f9c1c6773df82e8dd90f6a229a33786e9f845d59e85b828890d",
 };
 /* Nachtrag CRYSTAL-R8 R2a/W12 (20.12.2026): selbststarts.jsx A11y & 320px-Reflow (0 Farb-/Formliterale). */
 const NACHTRAG_SELBSTSTARTS_W12 = {

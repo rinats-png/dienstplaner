@@ -162,12 +162,14 @@ const listeHatPlanungsrecht = (rechte) =>
   Array.isArray(rechte) && rechte.some((r) => typeof r === "string" && PLANUNGSRECHTE.includes(r));
 
 /**
- * Prüft anhand des realen Rollen-/Berechtigungsmodells, ob ein Personeneintrag unter `rolleId`
- * eigene Planungsrechte besitzt (`plan.edit.unit` oder `plan.edit.all`).
+ * Prüft ausschließlich anhand tatsächlich serverseitig wirksamer Rollenrechte (`MATRIX` aus
+ * `server/lib/rechte.mjs`), ob `rolleId` eigene Planungsrechte besitzt (`plan.edit.unit` oder
+ * `plan.edit.all`).
  *
- * Hinweis zur Sicherheit (server/lib/rechte.mjs): `m.matrix` wird serverseitig beim Autorisieren
- * NICHT ausgewertet — daher ist `matrixBeachten` standardmäßig `false`, damit niemand sich über
- * eine manipulierte Client-Matrix der Abrechnung entziehen kann.
+ * Sicherheit (P0-ABRECHNUNG-02): Frei gesetzte Personenfelder wie `p.planungsrecht === false`
+ * oder `p.rechte` werden von `server/lib/rechte.mjs` beim Autorisieren NICHT ausgewertet und
+ * dürfen daher auch die Abrechnung niemals auf 0 € umgehen. `m.matrix` wird ebenfalls nur bei
+ * explizitem `opts.matrixBeachten === true` berücksichtigt (Standard `false`).
  *
  * @param {any} m Mandant
  * @param {any} p Personeneintrag
@@ -179,11 +181,7 @@ export function hatPlanungsrecht(m, p, rolleId, opts = {}) {
   if (!rolleId || typeof rolleId !== "string") return false;
   /* Betriebsrat ist ein reiner Prüfzugang und darf niemals planen (server/lib/rechte.mjs, berechtigung.js). */
   if (rolleId === "betriebsrat") return false;
-  if (istObjekt(p) && p.planungsrecht === false) return false;
   if (typeof opts.darfPlanen === "function") return !!opts.darfPlanen(m, p, rolleId);
-  if (istObjekt(p) && Array.isArray(p.rechte)) {
-    return listeHatPlanungsrecht(p.rechte);
-  }
   if (opts.matrixBeachten === true && istObjekt(m) && istObjekt(m.matrix) && Object.hasOwn(m.matrix, rolleId)) {
     return listeHatPlanungsrecht(m.matrix[rolleId]);
   }

@@ -20,7 +20,7 @@ import { C } from "../farben.js";
 import { eur, eur0, zahl } from "../lib/format.js";
 import { fDatum, heute } from "../lib/datum.js";
 import { NUM } from "../ui/thema.js";
-import { AKTUELLE_PREISVERSION, preisversion } from "../../server/lib/preise.mjs";
+import { AKTUELLE_PREISVERSION, preisversion, inklusivPaketeVon } from "../../server/lib/preise.mjs";
 import "../crystal15/betreiber-mobil.css";
 
 /* ==========================================================================
@@ -729,14 +729,16 @@ function AngeboteTab({
       setMandantName(m.name);
       setMandantRaum(m.raum || "");
       setTitel(`Großkundenangebot ${m.name}`);
+      const gewaehltePakete = Array.isArray(m.pakete) ? m.pakete.filter((p) => Object.hasOwn(pv.pakete, p)) : [];
+      const ausMandant = inklusivPaketeVon(m);
       setKonfig({
         ...leereKonfiguration(),
         tarif: pv.tarife.some((t) => t.id === m.tarif) ? m.tarif : "enterprise",
         planer: Math.max(1, m.planer || 1),
         betriebsleiter: Math.max(0, m.betriebsleiter || 0),
         standortPersonen: Array.isArray(m.standortPersonen) && m.standortPersonen.length ? m.standortPersonen : [25],
-        pakete: Array.isArray(m.pakete) ? m.pakete.filter((p) => Object.hasOwn(pv.pakete, p)) : [],
-        inklusivPakete: [],
+        pakete: gewaehltePakete,
+        inklusivPakete: Array.isArray(ausMandant) ? ausMandant.filter((p) => gewaehltePakete.includes(p)) : [],
       });
     } else if (vorlage.art === "preisliste" && vorlage.item) {
       const it = vorlage.item;

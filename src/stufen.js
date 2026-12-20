@@ -22,9 +22,11 @@
      zusammen mit der Begründung, warum ein Standort unter fünfzehn
      Personen nichts kostet.
 
-   Was nicht kostet: Beschäftigte, Sub-Planer, Betriebsrat und
-   Organisationsleitung — in jeder Stufe unbegrenzt. Wer geplant wird,
-   zahlt nicht.
+   Was nicht kostet: Beschäftigte ohne Planungsrecht, Betriebsrat und
+   der erste aktive Betriebsleiter (in jeder Stufe kostenlos und nicht
+   gegen die 15/16-Grenze gezählt). Jeder weitere Betriebsleiter und
+   jeder Sub-Planer mit eigenen Planungsrechten zählt als Planer-Zugang.
+   Wer geplant wird, zahlt nicht.
 
    Die Zahlen selbst stehen seit dem 03.12.2026 nur noch in der versionierten
    Preisquelle server/lib/preise.mjs (Betreiberentscheidung P-1 … P-7). Hier
