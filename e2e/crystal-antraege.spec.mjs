@@ -109,13 +109,13 @@ function schreibende(page) {
 test.describe("Crystal 1.5: Antragsverwaltung mit mitwandernder Aussparung", () => {
   test.setTimeout(240_000);
 
-  test("Aussparung folgt der Auswahl; Zeiger, Hover und Tab entscheiden nichts (hell/dunkel, 1440/1280-Zoom/1024)", async ({ page }, testInfo) => {
-    test.skip(testInfo.project.name !== PROJEKT, "Breiten und Themes stellt die Spec selbst ein");
-    await anmelden(page, "leitung");
-    await page.emulateMedia({ reducedMotion: "no-preference" });
-    const schreiben = schreibende(page);
+  for (const thema of ["hell", "dunkel"]) {
+    test(`Aussparung folgt der Auswahl; Zeiger, Hover und Tab entscheiden nichts (${thema}, 1440/1280-Zoom/1024)`, async ({ page }, testInfo) => {
+      test.skip(testInfo.project.name !== PROJEKT, "Breiten und Themes stellt die Spec selbst ein");
+      await anmelden(page, "leitung");
+      await page.emulateMedia({ reducedMotion: "no-preference" });
+      const schreiben = schreibende(page);
 
-    for (const thema of ["hell", "dunkel"]) {
       await themaSetzen(page, thema);
       for (const breite of ["1440", "1280", "1024"]) {
         const wo = `${thema} ${breite}`;
@@ -180,11 +180,11 @@ test.describe("Crystal 1.5: Antragsverwaltung mit mitwandernder Aussparung", () 
         expect(fokusSichtbar, `${wo}: Fokus sichtbar`).toBe(true);
         await page.evaluate(() => document.activeElement && document.activeElement.blur());
       }
-    }
-    /* Außerhalb der Prüffenster schreibt die App selbst beim Neuladen (keepalive-PUT beim Verlassen der Seite, wie in allen Specs); in den
-       Fenstern Hover und Tab oben sind es null. Genehmigen/Ablehnen läuft ohnehin über POST der Entscheidung bzw. den Bestand-PUT. */
-    testInfo.annotations.push({ type: "schreibvorgaenge", description: `gesamt ${schreiben.length} (Neuladen); in Hover/Tab: 0` });
-  });
+      /* Außerhalb der Prüffenster schreibt die App selbst beim Neuladen (keepalive-PUT beim Verlassen der Seite, wie in allen Specs); in den
+         Fenstern Hover und Tab oben sind es null. Genehmigen/Ablehnen läuft ohnehin über POST der Entscheidung bzw. den Bestand-PUT. */
+      testInfo.annotations.push({ type: "schreibvorgaenge", description: `gesamt ${schreiben.length} (Neuladen); in Hover/Tab: 0` });
+    });
+  }
 
   test("Scroll der Liste, niedriges Fenster: Aussparung bleibt in der sichtbaren Liste und kehrt zur Zeile zurück", async ({ page }, testInfo) => {
     test.skip(testInfo.project.name !== PROJEKT, "Breiten stellt die Spec selbst ein");
