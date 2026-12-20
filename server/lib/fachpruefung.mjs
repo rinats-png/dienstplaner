@@ -310,8 +310,9 @@ export function schichtmodellGesperrt(m) {
 export function schichtmodellWirkungAm(d, m) {
   if (!schichtmodellWirkungAktiv()) return false;
   if (schichtmodellGesperrt(m)) return false;
+  if (!stichtagGueltig(d)) return false;
   const ab = schichtmodellStichtag(m);
-  return ab === null || (typeof d === "string" && d >= ab);
+  return ab === null || d >= ab;
 }
 
 /* ------------------------------------------------------------------------
