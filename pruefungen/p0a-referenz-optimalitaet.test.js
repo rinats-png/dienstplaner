@@ -187,8 +187,8 @@ function exakterSolver({ days, nFk, nNf, dem, qFk, maxFolge, maxNachtFolge, maxS
 
 function baueKlein14({ id, fkN, nfN, dF, dS, dN, qF, qS, qN, fkPat, nfPat, maxFolge = 6, maxNachtFolge = 4 }) {
   const personen = [
-    ...Array.from({ length: fkN }, (_, i) => ({ id: `fk${i + 1}`, vorname: "FK", nachname: `${i + 1}`, bereich: "e1", eintritt: "2024-01-01", wochenstunden: 40, qualifikationen: ["fk"], imSchichtdienst: true, rolle: "mitarbeiter" })),
-    ...Array.from({ length: nfN }, (_, i) => ({ id: `nf${i + 1}`, vorname: "NF", nachname: `${i + 1}`, bereich: "e1", eintritt: "2024-01-01", wochenstunden: 40, qualifikationen: [], imSchichtdienst: true, rolle: "mitarbeiter" })),
+    ...Array.from({ length: fkN }, (_, i) => ({ id: `fk${i + 1}`, vorname: "FK", nachname: `${i + 1}`, bereich: "e1", zugehoerigkeit: [{ ab: "2024-01-01", einheitId: "e1" }], eintritt: "2024-01-01", wochenstunden: 40, qualifikationen: ["fk"], imSchichtdienst: true, rolle: "mitarbeiter" })),
+    ...Array.from({ length: nfN }, (_, i) => ({ id: `nf${i + 1}`, vorname: "NF", nachname: `${i + 1}`, bereich: "e1", zugehoerigkeit: [{ ab: "2024-01-01", einheitId: "e1" }], eintritt: "2024-01-01", wochenstunden: 40, qualifikationen: [], imSchichtdienst: true, rolle: "mitarbeiter" })),
   ];
   const muster = {};
   for (let d = 0; d < N_TAGE; d++) {
@@ -219,18 +219,18 @@ function baueMittel75() {
   for (let g = 1; g <= 5; g++) {
     for (let i = 0; i < 5; i++) {
       const id = `g${g}-fk${i + 1}`;
-      personen.push({ id, vorname: "FK", nachname: id, bereich: `g${g}`, eintritt: "2024-01-01", wochenstunden: 41, qualifikationen: ["fk"], imSchichtdienst: true, rolle: "mitarbeiter" });
+      personen.push({ id, vorname: "FK", nachname: id, bereich: `g${g}`, zugehoerigkeit: [{ ab: "2024-01-01", einheitId: `g${g}` }], eintritt: "2024-01-01", wochenstunden: 41, qualifikationen: ["fk"], imSchichtdienst: true, rolle: "mitarbeiter" });
       for (let d = 0; d < N_TAGE; d++) { const sh = fkPat[(d + i) % 5]; if (sh !== "-") muster[`${id}|${TAGE[d]}`] = sh; }
     }
     for (let i = 0; i < 9; i++) {
       const id = `g${g}-nf${i + 1}`;
-      personen.push({ id, vorname: "NF", nachname: id, bereich: `g${g}`, eintritt: "2024-01-01", wochenstunden: 41, qualifikationen: [], imSchichtdienst: true, rolle: "mitarbeiter" });
+      personen.push({ id, vorname: "NF", nachname: id, bereich: `g${g}`, zugehoerigkeit: [{ ab: "2024-01-01", einheitId: `g${g}` }], eintritt: "2024-01-01", wochenstunden: 41, qualifikationen: [], imSchichtdienst: true, rolle: "mitarbeiter" });
       for (let d = 0; d < N_TAGE; d++) { const sh = nfPat[(d + i) % 9]; if (sh !== "-") muster[`${id}|${TAGE[d]}`] = sh; }
     }
   }
   for (let i = 0; i < 5; i++) {
     const id = `res-fk${i + 1}`;
-    personen.push({ id, vorname: "RES", nachname: id, bereich: "pool", springer: true, eintritt: "2024-01-01", wochenstunden: 41, qualifikationen: ["fk"], imSchichtdienst: true, rolle: "mitarbeiter" });
+    personen.push({ id, vorname: "RES", nachname: id, bereich: "pool", zugehoerigkeit: [{ ab: "2024-01-01", einheitId: "pool" }], springer: true, eintritt: "2024-01-01", wochenstunden: 41, qualifikationen: ["fk"], imSchichtdienst: true, rolle: "mitarbeiter" });
     for (let d = 0; d < N_TAGE; d++) { const sh = fkPat[(d + i) % 5]; if (sh !== "-") muster[`${id}|${TAGE[d]}`] = sh; }
   }
   const m = {
@@ -256,7 +256,7 @@ function baueGross500() {
   for (let g = 1; g <= gruppen; g++) {
     for (let i = 0; i < 25; i++) {
       const id = `e${g}-p${pad(i + 1, 2)}`;
-      personen.push({ id, vorname: "V", nachname: id, bereich: `e${g}`, eintritt: "2024-01-01", wochenstunden: 40, qualifikationen: i < 10 ? ["fk"] : [], imSchichtdienst: true, rolle: "mitarbeiter" });
+      personen.push({ id, vorname: "V", nachname: id, bereich: `e${g}`, zugehoerigkeit: [{ ab: "2024-01-01", einheitId: `e${g}` }], eintritt: "2024-01-01", wochenstunden: 40, qualifikationen: i < 10 ? ["fk"] : [], imSchichtdienst: true, rolle: "mitarbeiter" });
       for (let d = 0; d < N_TAGE; d++) { const sh = pat[(d + i) % 5]; if (sh !== "-") muster[`${id}|${TAGE[d]}`] = sh; }
     }
   }
@@ -373,8 +373,8 @@ describe("P0-A — Partitionierungs-Schranke für mindestQual (kein Überbesetze
 
   it("fällt bei knapper Qualifikationsverteilung auf monolithisch zurück und erreicht exakt 56/56", () => {
     const personen = [
-      ...Array.from({ length: 25 }, (_, i) => ({ id: `a${i + 1}`, bereich: "e1", eintritt: "2024-01-01", wochenstunden: 40, qualifikationen: i === 0 ? ["fk"] : [], imSchichtdienst: true, rolle: "mitarbeiter" })),
-      ...Array.from({ length: 25 }, (_, i) => ({ id: `b${i + 1}`, bereich: "e2", eintritt: "2024-01-01", wochenstunden: 40, qualifikationen: i < 5 ? ["fk"] : [], imSchichtdienst: true, rolle: "mitarbeiter" })),
+      ...Array.from({ length: 25 }, (_, i) => ({ id: `a${i + 1}`, bereich: "e1", zugehoerigkeit: [{ ab: "2024-01-01", einheitId: "e1" }], eintritt: "2024-01-01", wochenstunden: 40, qualifikationen: i === 0 ? ["fk"] : [], imSchichtdienst: true, rolle: "mitarbeiter" })),
+      ...Array.from({ length: 25 }, (_, i) => ({ id: `b${i + 1}`, bereich: "e2", zugehoerigkeit: [{ ab: "2024-01-01", einheitId: "e2" }], eintritt: "2024-01-01", wochenstunden: 40, qualifikationen: i < 5 ? ["fk"] : [], imSchichtdienst: true, rolle: "mitarbeiter" })),
     ];
     const m = {
       id: "part-qual-cap", name: "Part Qual Cap", bundesland: "NW", personen,
@@ -412,8 +412,8 @@ describe("P0-A — Unabhängiger exakter Optimierer (Branch-and-Bound, 0 Optimie
       else expect(ex.minFkShortfall).toBe(c.erwQualFehl);
 
       const personen = [
-        ...Array.from({ length: c.nFk }, (_, i) => ({ id: `fk${i + 1}`, bereich: "e1", eintritt: "2024-01-01", wochenstunden: 40, qualifikationen: ["fk"], imSchichtdienst: true, rolle: "mitarbeiter" })),
-        ...Array.from({ length: c.nNf }, (_, i) => ({ id: `nf${i + 1}`, bereich: "e1", eintritt: "2024-01-01", wochenstunden: 40, qualifikationen: [], imSchichtdienst: true, rolle: "mitarbeiter" })),
+        ...Array.from({ length: c.nFk }, (_, i) => ({ id: `fk${i + 1}`, bereich: "e1", zugehoerigkeit: [{ ab: "2024-01-01", einheitId: "e1" }], eintritt: "2024-01-01", wochenstunden: 40, qualifikationen: ["fk"], imSchichtdienst: true, rolle: "mitarbeiter" })),
+        ...Array.from({ length: c.nNf }, (_, i) => ({ id: `nf${i + 1}`, bereich: "e1", zugehoerigkeit: [{ ab: "2024-01-01", einheitId: "e1" }], eintritt: "2024-01-01", wochenstunden: 40, qualifikationen: [], imSchichtdienst: true, rolle: "mitarbeiter" })),
       ];
       const abw = c.erwQualFehl > 0 && c.days < 28 ? personen.map((p) => ({ id: `f-${p.id}`, personId: p.id, art: "frei", von: `${YM}-${pad(c.days + 1)}`, bis: `${YM}-28` })) : [];
       const m = {

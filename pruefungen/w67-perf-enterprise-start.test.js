@@ -42,7 +42,7 @@ describe("W67 Performance & Ergebnisparität Enterprise-Start (499 MA, 12 Module
 
   it("personTag-Memoisierung ist deterministisch und hält Enterprise-Budgets (499 MA, 12/12 Module)", () => {
     const b = baueQaBestand({ stichtag: "2026-12-20" });
-    const m = b.mandanten[1];
+    const m = b.mandanten.find((x) => x.id === "qa-klinik-499");
     const p = m.personen[10];
     const d = "2026-12-20";
     const t1 = personTag(m, p, d);

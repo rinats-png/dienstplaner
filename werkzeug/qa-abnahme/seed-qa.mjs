@@ -145,6 +145,20 @@ export const QA_BETRIEBE = Object.freeze({
     personalPraefix: "QAR",
     kontakt: "qa-referenz@example.invalid",
   }),
+  referenzNegativ: Object.freeze({
+    id: "qa-referenz-75-negativ",
+    name: "CENTRIC QA – Referenzbetrieb Negativ (75 MA)",
+    tarif: "basis",
+    branche: "sicherheit",
+    standorte: 1,
+    mitarbeiter: 75,
+    planer: 2,
+    betriebsleiter: 1,
+    subplaner: 1,
+    betriebsrat: 1,
+    personalPraefix: "QARN",
+    kontakt: "qa-referenz-negativ@example.invalid",
+  }),
   /* Rückwärtskompatible Aliase für bestehende Direktaufrufer */
   basis: Object.freeze({
     id: "qa-sicherheit-99",
@@ -1258,11 +1272,15 @@ export function baueReferenz75Mandant({ stichtag = QA_STICHTAG_STANDARD, rnd = m
     { id: "pool", name: "Reservepool (5 MA)", farbe: "#475569", versatz: 0, pool: true, standortId: "st1" },
   ];
   roh.dienstarten = [
-    { id: "F9", name: "Frühdienst 9,75h", kurz: "F", start: "06:00", ende: "15:45", pause: 0, farbe: "#1D4ED8", faktor: 1, posten: false, quelle: null, ruhezeitNeutral: false, rufbereitschaft: false, mindest: { mo_do: 10, fr: 10, sa: 10, so: 10 }, mindestQual: { fk: 2 } },
-    { id: "S9", name: "Spätdienst 9,75h", kurz: "S", start: "13:45", ende: "23:30", pause: 0, farbe: "#B03A0A", faktor: 1, posten: false, quelle: null, ruhezeitNeutral: false, rufbereitschaft: false, mindest: { mo_do: 10, fr: 10, sa: 10, so: 10 }, mindestQual: { fk: 2 } },
-    { id: "N9", name: "Nachtdienst 9,75h", kurz: "N", start: "21:30", ende: "07:15", pause: 0, farbe: "#7C3AED", faktor: 1, posten: false, quelle: null, ruhezeitNeutral: false, rufbereitschaft: false, mindest: { mo_do: 8, fr: 8, sa: 8, so: 8 }, mindestQual: { fk: 2 } },
+    { id: "F9", name: "Frühdienst 9,75h", kurz: "F", start: "06:00", ende: "15:45", pause: 0, farbe: "#1D4ED8", faktor: 1, posten: false, quelle: null, ruhezeitNeutral: false, rufbereitschaft: false, s34a: "sachkunde", mindest: { mo_do: 10, fr: 10, sa: 10, so: 10 }, mindestQual: { fk: 2 } },
+    { id: "S9", name: "Spätdienst 9,75h", kurz: "S", start: "13:45", ende: "23:30", pause: 0, farbe: "#B03A0A", faktor: 1, posten: false, quelle: null, ruhezeitNeutral: false, rufbereitschaft: false, s34a: "sachkunde", mindest: { mo_do: 10, fr: 10, sa: 10, so: 10 }, mindestQual: { fk: 2 } },
+    { id: "N9", name: "Nachtdienst 9,75h", kurz: "N", start: "21:30", ende: "07:15", pause: 0, farbe: "#7C3AED", faktor: 1, posten: false, quelle: null, ruhezeitNeutral: false, rufbereitschaft: false, s34a: "sachkunde", mindest: { mo_do: 8, fr: 8, sa: 8, so: 8 }, mindestQual: { fk: 2 } },
   ];
-  roh.qualifikationen = [{ id: "fk", name: "Fachkraft / § 34a", kurz: "FK", fachkraft: true, nachweisPflicht: true }];
+  roh.qualifikationen = [
+    { id: "fk", name: "Fachkraft / § 34a", kurz: "FK", fachkraft: true, nachweisPflicht: true },
+    { id: "zuv", name: "Zuverlässigkeit geprüft — Status", kurz: "ZUV", s34a: "zuverlaessigkeit", ebene: "bund", bezug: "person", gueltigMonate: 60, nachweisPflicht: true, fachkraft: false, nurStatus: true, grundlage: "§ 34a Abs. 1 Satz 3 GewO, § 8 BewachV (synthetisch)" },
+    { id: "sk", name: "Sachkundeprüfung § 34a GewO", kurz: "SK", s34a: "sachkunde", ebene: "bund", bezug: "taetigkeit", gueltigMonate: null, nachweisPflicht: true, fachkraft: false, grundlage: "§ 34a Abs. 1a Satz 2 GewO (synthetisch)" },
+  ];
   roh.pakete = ["sicherheit"];
   roh.einstellungen = {
     ...roh.einstellungen,
@@ -1271,29 +1289,35 @@ export function baueReferenz75Mandant({ stichtag = QA_STICHTAG_STANDARD, rnd = m
     sollWochenstunden: 41,
     maxFolge: 5,
     pakete: ["sicherheit"],
+    s34a: { aktiv: true, seit: "2026-01-01", von: "anlage" },
   };
+  const gueltigBis = addDays(stichtag, 730);
   const gruppenPers = [];
   for (let i = 0; i < 70; i++) {
     const rolle = i === 0 ? "leitung" : i <= 2 ? "planer" : i === 3 ? "subplaner" : i === 4 ? "betriebsrat" : "mitarbeiter";
     const gid = `g-${(i % 5) + 1}`;
+    const hatFk = i % 3 === 0;
+    const qualIds = hatFk ? ["fk", "zuv", "sk"] : ["zuv", "sk"];
     const gp = personErstellen({
       id: `r-p${pad(i + 1, 3)}`,
       nr: i + 1,
       praefix: cfg.personalPraefix,
       index: 2500 + i,
       rolle,
-      funktion: i % 3 === 0 ? "Fachkraft" : "Sicherheitskraft",
+      funktion: hatFk ? "Fachkraft" : "Sicherheitskraft",
       einheitId: gid,
       wochenstunden: 41,
       urlaubsanspruch: 30,
-      qualIds: i % 3 === 0 ? ["fk"] : [],
+      qualIds,
       stichtag,
       rnd,
     });
     gp.springer = false;
+    gp.qualNachweise = qualIds.map((qualId) => ({ qualId, vorhanden: true, ablauf: gueltigBis }));
     gruppenPers.push(gp);
   }
   for (let r = 1; r <= 5; r++) {
+    const qualIds = ["fk", "zuv", "sk"];
     const rp = personErstellen({
       id: `r-res${r}`,
       nr: 70 + r,
@@ -1304,11 +1328,12 @@ export function baueReferenz75Mandant({ stichtag = QA_STICHTAG_STANDARD, rnd = m
       einheitId: "pool",
       wochenstunden: 41,
       urlaubsanspruch: 30,
-      qualIds: ["fk"],
+      qualIds,
       stichtag,
       rnd,
     });
     rp.springer = true;
+    rp.qualNachweise = qualIds.map((qualId) => ({ qualId, vorhanden: true, ablauf: gueltigBis }));
     gruppenPers.push(rp);
   }
   roh.personen = gruppenPers;
@@ -1327,11 +1352,72 @@ export function baueReferenz75Mandant({ stichtag = QA_STICHTAG_STANDARD, rnd = m
     preisversionVorbereitet: PREISVERSION_1219,
     nettoMonatVorbereitet: QA_PREISVORBEREITUNG.basisNettoMonat,
     aufbau: "5x14+5 Reserve=75 MA, 41h/Woche",
+    s34a: "vollstaendig-gueltig",
   };
   return roh;
 }
 
-/* ------------------------- Gesamtbestand (6 zurücksetzbare Betriebe) ------------------------- */
+/** Negativer Referenzbetrieb (fail-closed): fehlende und abgelaufene §-34a-/Fachkraft-Nachweise bei allen 75 MA. */
+export function baueReferenz75NegativMandant({ stichtag = QA_STICHTAG_STANDARD, rnd = mulberry32(QA_SEED + 350) } = {}) {
+  const cfg = QA_BETRIEBE.referenzNegativ;
+  const roh = baueReferenz75Mandant({ stichtag, rnd });
+  roh.id = cfg.id;
+  roh.name = cfg.name;
+  roh.kontakt = cfg.kontakt;
+  roh.kontaktName = "QA Leitung Referenzbetrieb Negativ";
+  roh.qualifikationen = roh.qualifikationen.map((q) => (q.id === "fk" ? { ...q, gueltigMonate: 24 } : q));
+  const gueltigBis = addDays(stichtag, 730);
+  const abgelaufenAm = addDays(stichtag, -30);
+  roh.personen = roh.personen.map((p, idx) => {
+    const nr = idx + 1;
+    const istReserve = idx >= 70;
+    const id = istReserve ? `rn-res${idx - 69}` : `rn-p${pad(nr, 3)}`;
+    const fall = idx % 3; // 0: fehlende Zuverlässigkeit · 1: fehlende Sachkunde · 2: abgelaufene FK + fehlende §-34a-Nachweise
+    let qualifikationen;
+    let qualNachweise;
+    if (fall === 0) {
+      qualifikationen = p.qualifikationen.includes("fk") ? ["fk", "zuv", "sk"] : ["zuv", "sk"];
+      qualNachweise = [
+        ...(qualifikationen.includes("fk") ? [{ qualId: "fk", vorhanden: true, ablauf: gueltigBis }] : []),
+        { qualId: "zuv", vorhanden: false, ablauf: gueltigBis },
+        { qualId: "sk", vorhanden: true, ablauf: gueltigBis },
+      ];
+    } else if (fall === 1) {
+      qualifikationen = p.qualifikationen.includes("fk") ? ["fk", "zuv"] : ["zuv"];
+      qualNachweise = [
+        ...(qualifikationen.includes("fk") ? [{ qualId: "fk", vorhanden: true, ablauf: gueltigBis }] : []),
+        { qualId: "zuv", vorhanden: true, ablauf: gueltigBis },
+      ];
+    } else {
+      qualifikationen = ["fk", "zuv"];
+      qualNachweise = [
+        { qualId: "fk", vorhanden: true, ablauf: abgelaufenAm },
+        { qualId: "zuv", vorhanden: false, ablauf: abgelaufenAm },
+      ];
+    }
+    return {
+      ...p,
+      id,
+      email: `${cfg.personalPraefix.toLowerCase()}-${pad(nr, 4)}@example.invalid`,
+      personalnummer: `${cfg.personalPraefix}-${pad(nr, 4)}`,
+      qualifikationen,
+      qualNachweise,
+    };
+  });
+  roh.abwesenheiten = basisAbwesenheiten(roh.personen, stichtag, 8);
+  roh.freigaben = {
+    "2026-12": { stand: 1, zeit: `${stichtag}T06:00:00.000Z`, durch: "QA Leitung Referenzbetrieb Negativ" },
+  };
+  roh.qaHinweis = {
+    preisversionVorbereitet: PREISVERSION_1219,
+    nettoMonatVorbereitet: QA_PREISVORBEREITUNG.basisNettoMonat,
+    aufbau: "5x14+5 Reserve=75 MA, 41h/Woche",
+    s34a: "negativ-fehlend-und-abgelaufen",
+  };
+  return roh;
+}
+
+/* ------------------------- Gesamtbestand (7 zurücksetzbare Betriebe) ------------------------- */
 
 export function baueQaBestand({ stichtag = QA_STICHTAG_STANDARD } = {}) {
   const leer = baueLeerMandant({ stichtag });
@@ -1340,6 +1426,7 @@ export function baueQaBestand({ stichtag = QA_STICHTAG_STANDARD } = {}) {
   const klinik = baueKlinik499Mandant({ stichtag, rnd: mulberry32(QA_SEED + 100) });
   const industrie = baueIndustrie1000Mandant({ stichtag, rnd: mulberry32(QA_SEED + 200) });
   const referenz = baueReferenz75Mandant({ stichtag, rnd: mulberry32(QA_SEED + 300) });
+  const referenzNegativ = baueReferenz75NegativMandant({ stichtag, rnd: mulberry32(QA_SEED + 350) });
 
   const betreiberInfo = {
     firma: "CENTRIC QA Testbetreiber GmbH (synthetisch)",
@@ -1396,9 +1483,9 @@ export function baueQaBestand({ stichtag = QA_STICHTAG_STANDARD } = {}) {
       rechnungBauen(1, "QA-2026-0001", "2026-12", sicherheit, QA_PREISVORBEREITUNG.basisNettoMonat, "Basis-Tarif (synthetische QA-Rechnung)"),
     ],
     protokoll: [
-      { am: `${stichtag}T06:00:00.000Z`, aktion: "qa-seed", durch: "seed-qa.mjs", hinweis: "Synthetischer QA-Bestand erzeugt (6 Betriebe, 10 Rollen, 0 Echtdaten)." },
+      { am: `${stichtag}T06:00:00.000Z`, aktion: "qa-seed", durch: "seed-qa.mjs", hinweis: "Synthetischer QA-Bestand erzeugt (7 Betriebe, 10 Rollen, 0 Echtdaten)." },
     ],
-    mandanten: [leer, sicherheit, pflege, klinik, industrie, referenz],
+    mandanten: [leer, sicherheit, pflege, klinik, industrie, referenz, referenzNegativ],
     session: null,
   };
 }

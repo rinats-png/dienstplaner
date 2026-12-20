@@ -131,21 +131,21 @@ function baueReferenz75FuerE2E() {
 
   // Altdaten-Abwesenheiten/Nachweise bereinigen, damit D1..D4 deterministisch testbar sind.
   // Echte § 34a-Nachweise (Zuverlässigkeit + Sachkunde) bleiben scharf aktiv (fail-closed!).
-  m.qualifikationen = [
-    ...m.qualifikationen,
-    { id: "zuv", name: "Zuverlässigkeit geprüft", kurz: "ZUV", s34a: "zuverlaessigkeit", nachweisPflicht: true },
-    { id: "sk", name: "Sachkundeprüfung § 34a GewO", kurz: "SK", s34a: "sachkunde", nachweisPflicht: true },
-  ];
+  const qualById = new Map((m.qualifikationen || []).map((q) => [q.id, q]));
+  if (!qualById.has("zuv")) qualById.set("zuv", { id: "zuv", name: "Zuverlässigkeit geprüft", kurz: "ZUV", s34a: "zuverlaessigkeit", nachweisPflicht: true });
+  if (!qualById.has("sk")) qualById.set("sk", { id: "sk", name: "Sachkundeprüfung § 34a GewO", kurz: "SK", s34a: "sachkunde", nachweisPflicht: true });
+  m.qualifikationen = [...qualById.values()];
   m.abwesenheiten = (m.abwesenheiten || []).filter((a) => a.bis < D1);
-  m.personen = m.personen.map((p) => ({
-    ...p,
-    qualifikationen: [...new Set([...(p.qualifikationen || []), "zuv", "sk"])],
-    qualNachweise: [
-      ...(p.qualNachweise || []).map((q) => ({ ...q, ablauf: "2028-12-31" })),
-      { qualId: "zuv", vorhanden: true, ablauf: "2028-12-31" },
-      { qualId: "sk", vorhanden: true, ablauf: "2028-12-31" },
-    ],
-  }));
+  m.personen = m.personen.map((p) => {
+    const nachweise = new Map((p.qualNachweise || []).map((q) => [q.qualId, { ...q, ablauf: "2028-12-31" }]));
+    nachweise.set("zuv", { qualId: "zuv", vorhanden: true, ablauf: "2028-12-31" });
+    nachweise.set("sk", { qualId: "sk", vorhanden: true, ablauf: "2028-12-31" });
+    return {
+      ...p,
+      qualifikationen: [...new Set([...(p.qualifikationen || []), "zuv", "sk"])],
+      qualNachweise: [...nachweise.values()],
+    };
+  });
 
   // 10 aktive Dienstleistende pro Zieltag (D1..D4), davon mind. 3 Fachkräfte (fk).
   // Ausfall jeweils:
