@@ -57,8 +57,12 @@ const istObj = (x) => !!x && typeof x === "object" && !Array.isArray(x);
 const gleich = (a, b) => String(a) === String(b);
 
 async function liesJSON(store, key) {
-  if (!store || typeof store.getJSON !== "function") return null;
-  try { return await store.getJSON(key); } catch { return null; }
+  if (!store) return null;
+  try {
+    if (typeof store.get === "function") return await store.get(key, { type: "json" });
+    if (typeof store.getJSON === "function") return await store.getJSON(key);
+    return null;
+  } catch { return null; }
 }
 async function schreibJSON(store, key, wert) {
   if (!store || typeof store.setJSON !== "function") throw new Error("Ablage unterstützt setJSON nicht.");

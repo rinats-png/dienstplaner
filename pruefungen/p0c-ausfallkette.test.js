@@ -57,6 +57,7 @@ const person = (id, rolle = "mitarbeiter", extra = {}) => ({
   nachname: `Nach${id}`,
   rolle,
   bereich: "e1",
+  qualifikationen: [],
   eintritt: "2020-01-01",
   zugehoerigkeit: [{ ab: "2020-01-01", einheitId: "e1" }],
   ...extra,
@@ -73,6 +74,7 @@ function basisBetrieb({ extra = {}, akKonfig = { an: true, freigabeRef: "FG-2099
   return {
     id: "m1",
     name: "Musterbetrieb",
+    bundesland: "NW",
     einheiten: [{ id: "e1", name: "Einheit 1" }],
     dienstarten: [
       { id: "F", name: "Früh", start: "06:00", ende: "14:00", mindest: { mo_do: 1, fr: 1, sa: 1, so: 1 } },
@@ -92,7 +94,7 @@ function basisBetrieb({ extra = {}, akKonfig = { an: true, freigabeRef: "FG-2099
     einspruenge: [],
     anfragen: [],
     freigaben: {},
-    einstellungen: akKonfig ? { ausfallkette: akKonfig } : {},
+    einstellungen: akKonfig ? { maxNachtFolge: 4, ausfallkette: akKonfig } : { maxNachtFolge: 4 },
     ...extra,
   };
 }
@@ -103,6 +105,7 @@ async function neuerRaum(mandant) {
   return raum;
 }
 
+const lies = (key) => laden().get(key, { type: "json" });
 const MA = (raum, id) => ({ rolle: "mitarbeiter", person: id, bestand: raum, betrieb: 0, mandantId: "m1" });
 const PL = (raum, id = "p1", extra = {}) => ({ rolle: "planer", person: id, bestand: raum, betrieb: 0, mandantId: "m1", ...extra });
 
@@ -222,17 +225,17 @@ describe("P0-C — Ausfall- & Nachbesetzungskette (Tests D–L)", () => {
       ausloeser: "abwesenheit", ausfallPersonId: "x1", jetzt: JETZT,
       opt: { an: true, sendePush: async () => ({ ok: false, endgueltig: true, fehler: "410" }) },
     });
-    const warte = await laden().getJSON(warteSchluessel(raum, "m1", start.kette.id));
+    const warte = await lies(warteSchluessel(raum, "m1", start.kette.id));
     expect(warte.grund).toBe("zustellung");
     await ausfallNachfassen(laden(), { jetzt: new Date(JETZT.getTime() + 1000), opt: { an: true } });
-    const kNach = await laden().getJSON(ketteSchluessel(raum, "m1", start.kette.id));
+    const kNach = await lies(ketteSchluessel(raum, "m1", start.kette.id));
     expect(kNach.runden).toHaveLength(2);
     expect(kNach.offeneAnfragen[0].personId).not.toBe(start.kette.offeneAnfragen[0].personId);
   });
 
   it("TEST G: Weiterleitung bei Ablehnung (`absagenAktion`) & Fristablauf bis Eskalation", async () => {
     const raum = await neuerRaum(basisBetrieb({
-      personen: [person("x1"), person("k1"), person("k2"), person("p1", "planer")],
+      personen: [person("x1"), person("k1"), person("k2"), person("p1", "planer", { imSchichtdienst: false })],
       extra: { abwesenheiten: [{ id: "ab1", personId: "x1", art: "krank", von: DATUM, bis: DATUM }] },
     }));
     const start = await ketteStartenOderAktualisieren({
@@ -245,13 +248,13 @@ describe("P0-C — Ausfall- & Nachbesetzungskette (Tests D–L)", () => {
     expect(abs.status).toBe(200);
     await ausfallNachfassen(laden(), { jetzt: new Date(JETZT.getTime() + 1000), opt: { an: true } });
 
-    const k2 = await laden().getJSON(ketteSchluessel(raum, "m1", start.kette.id));
+    const k2 = await lies(ketteSchluessel(raum, "m1", start.kette.id));
     expect(k2.runden).toHaveLength(2);
     expect(k2.offeneAnfragen[0].personId).not.toBe(erst.personId);
 
     // Fristablauf des letzten Kandidaten -> ESKALIERT mit Alternativen.
     await ausfallNachfassen(laden(), { jetzt: new Date(Date.parse(k2.fristBis) + 1000), opt: { an: true } });
-    const esk = await laden().getJSON(ketteSchluessel(raum, "m1", start.kette.id));
+    const esk = await lies(ketteSchluessel(raum, "m1", start.kette.id));
     expect(esk.status).toBe(Z.ESKALIERT);
     expect(esk.eskalation.alternativen.optionen).toContain("offene_schicht_ausschreiben");
   });
@@ -329,13 +332,13 @@ describe("P0-C — Ausfall- & Nachbesetzungskette (Tests D–L)", () => {
     await laden().setJSON(cKey, { claimedAt: new Date(faellig.getTime() - 10_000).toISOString(), grund: "frist" });
     const skip = await ausfallNachfassen(laden(), { jetzt: faellig, opt: { an: true } });
     expect(skip.uebersprungen).toBeGreaterThanOrEqual(1);
-    expect((await laden().getJSON(ketteSchluessel(raum, "m1", start.kette.id))).runden).toHaveLength(1);
+    expect((await lies(ketteSchluessel(raum, "m1", start.kette.id))).runden).toHaveLength(1);
 
     // Abgestürzter Claim älter als AUSFALL_CLAIM_FRIST_MS -> nach Neustart genau einmal weitergeleitet.
     await laden().setJSON(cKey, { claimedAt: new Date(faellig.getTime() - AUSFALL_CLAIM_FRIST_MS - 5000).toISOString(), grund: "frist" });
     const erg = await ausfallNachfassen(laden(), { jetzt: faellig, opt: { an: true } });
     expect(erg.bearbeitet).toBeGreaterThanOrEqual(1);
-    const nach = await laden().getJSON(ketteSchluessel(raum, "m1", start.kette.id));
+    const nach = await lies(ketteSchluessel(raum, "m1", start.kette.id));
     expect(nach.runden).toHaveLength(2);
     expect(nach.offeneAnfragen).toHaveLength(1);
   });
@@ -356,7 +359,7 @@ describe("P0-C — Ausfall- & Nachbesetzungskette (Tests D–L)", () => {
     ]);
     const statusListe = [r1.status, r2.status].sort();
     expect(statusListe).toEqual([200, 409]);
-    const kNach = await laden().getJSON(ketteSchluessel(raum, "m1", start.kette.id));
+    const kNach = await lies(ketteSchluessel(raum, "m1", start.kette.id));
     expect(kNach.status).toBe(Z.BESETZT);
     const mNach = (await B.bestandLesen(laden(), raum)).bestand.mandanten[0];
     const genehmigt = mNach.anfragen.filter((a) => a.ketteId === start.kette.id && a.status === "genehmigt");
@@ -390,6 +393,24 @@ describe("P0-C — Ausfall- & Nachbesetzungskette (Tests D–L)", () => {
     expect(erg.status).toBe(409);
     expect(erg.daten.code).toBe("luecke-geschlossen");
     expect(erg.kette.status).toBe(Z.GELOEST_EXTERN);
-    expect(await laden().getJSON(warteSchluessel(raum, "m1", start.kette.id))).toBeNull();
+    expect(await lies(warteSchluessel(raum, "m1", start.kette.id))).toBeNull();
+  });
+
+  it("Dunkel-Schalter HTTP-Sonde: /api/ausfallkette-status und /api/ausfallkette-steuern liefern 404 solange AUSFALLKETTE_AN false ist", async () => {
+    const { default: datenHandler } = await import("../server/funktionen/daten.mjs");
+    const { sitzungAnlegen } = await import("../server/lib/sitzungen.mjs");
+    const raum = await neuerRaum(basisBetrieb());
+    const { token } = await sitzungAnlegen({
+      bestand: raum, name: "V Np1", rolle: "planer", person: "p1", betrieb: 0, mandantId: "m1",
+    }, 3600 * 1000);
+    const hdr = { host: "localhost:3000", origin: "http://localhost:3000", authorization: `Bearer ${token}` };
+    const rStatus = await datenHandler(new Request("http://localhost:3000/api/ausfallkette-status", { method: "GET", headers: hdr }), {});
+    expect(rStatus.status).toBe(404);
+    const rSteuern = await datenHandler(new Request("http://localhost:3000/api/ausfallkette-steuern", {
+      method: "POST",
+      headers: { ...hdr, "content-type": "application/json" },
+      body: JSON.stringify({ ketteId: "ak-1", aktion: "pause" }),
+    }), {});
+    expect(rSteuern.status).toBe(404);
   });
 });

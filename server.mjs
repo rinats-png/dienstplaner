@@ -31,6 +31,8 @@ import { uebergangLauf } from "./server/lib/b3-uebergang.mjs";
 import { mitSendefristSenden } from "./server/lib/sendefrist.mjs";
 import { altfehlerLauf } from "./server/lib/altfehler-hinweis.mjs";
 import { verfallLauf } from "./server/lib/lohnfreigabe-verfall.mjs";
+import { AUSFALLKETTE_AN } from "./server/lib/ausfallkette.mjs";
+import { ausfallNachfassen } from "./server/lib/ausfallkette-takt.mjs";
 import { createServer } from "node:http";
 import { createReadStream } from "node:fs";
 import { readdir, stat } from "node:fs/promises";
@@ -1053,6 +1055,23 @@ if ((process.env.CENTRIC_ZUSTELL_TAKT || "an").trim().toLowerCase() !== "aus") {
    `planerModus === "automatisch"` striktes Opt-in (Standard: `"knopfdruck"`).
    --------------------------------------------------------------------------- */
 planerAutoSchedulerStarten(getStore({ name: "centric", consistency: "strong" }));
+
+/* ---------------------------------------------------------------------------
+   Ausfallkette-Takt (P0-C, lib/ausfallkette-takt.mjs): Holt fällige persistente
+   `ausfallwarte:*` ab und setzt nach einem Neustart exakt dort fort (keine
+   RAM-Timer für Fachfristen). Dunkel, solange AUSFALLKETTE_AN === false ist.
+   --------------------------------------------------------------------------- */
+{
+  let ausfallLaeuft = false;
+  const ausfallTakt = async () => {
+    if (ausfallLaeuft || AUSFALLKETTE_AN !== true) return;
+    ausfallLaeuft = true;
+    try { await ausfallNachfassen(getStore({ name: "centric", consistency: "strong" }), { bis: Date.now() + 25_000 }); }
+    catch (e) { console.error("Ausfallkette-Takt fehlgeschlagen:", e && e.message ? e.message : e); }
+    finally { ausfallLaeuft = false; }
+  };
+  setInterval(ausfallTakt, 30_000).unref();
+}
 
 /* Sauber aufhören: keine neuen Verbindungen, laufende zu Ende, dann Schluss.
    Docker schickt SIGTERM und wartet zehn Sekunden — wir sind früher fertig. */

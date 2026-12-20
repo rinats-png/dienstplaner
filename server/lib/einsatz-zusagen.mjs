@@ -166,7 +166,9 @@ export async function absagenAktion({ store, sitzung, rumpf, jetzt }) {
     if (istSystemAngebot(a) && store && typeof store.setJSON === "function") {
       try {
         const kKey = `ausfallkette:${raum}:${m.id}:${a.ketteId}`;
-        const kette = typeof store.getJSON === "function" ? await store.getJSON(kKey) : null;
+        const kette = typeof store.get === "function"
+          ? await store.get(kKey, { type: "json" })
+          : (typeof store.getJSON === "function" ? await store.getJSON(kKey) : null);
         if (kette && typeof kette === "object" && !["BESETZT", "UEBERNOMMEN", "GELOEST_EXTERN", "ABGEBROCHEN"].includes(kette.status)) {
           await store.setJSON(`ausfallwarte:${raum}:${m.id}:${a.ketteId}`, {
             raum,

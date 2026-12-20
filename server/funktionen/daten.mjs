@@ -184,6 +184,8 @@ import { serverfelderBeiAnlage } from "../lib/anlage-felder.mjs";
 import { sofortAktion } from "../lib/plan-sofort.mjs";
 import { aufgabeEntscheidenAktion } from "../lib/plan-vorlaeufig-aktion.mjs";
 import { zusagenAktion, absagenAktion } from "../lib/einsatz-zusagen.mjs";
+import { AUSFALLKETTE_AN } from "../lib/ausfallkette.mjs";
+import { ladeBetriebsketten, ketteSteuernAktion } from "../lib/ausfallkette-takt.mjs";
 import { nachweisAktion, aktivierungAktion } from "../lib/entwurfsmodell-aktivierung.mjs";
 import { migrationAktion, migrationRueckwegAktion } from "../lib/entwurfsmodell-migration.mjs";
 import { verbessernAktion, VERBESSERN_WEGE } from "../lib/planer-verbessern-aktion.mjs";
@@ -6881,6 +6883,40 @@ async function behandeln(req, context, ctx) {
       const eA = await absagenAktion({ store, sitzung: s, rumpf, jetzt: new Date() });
       await protokoll("schreiben", kA, eA.ausgang, eA.spur, wer);
       return antwort(eA.daten, eA.status);
+    }
+
+    /* ------ Ausfallkette Status & Steuerung (P0-C, §§ 6.8–6.9) ------
+       Dunkel bis zur Betreiberfreigabe (AUSFALLKETTE_AN === false → 404). Nur Planung/Leitung (plan.edit.*),
+       kein Demo/Sicherung/Intelligence/Platzhalter; Status liefert keine ausgefallene Person (`ausfallPersonId`). */
+    if (AUSFALLKETTE_AN === true && pfad === "ausfallkette-status" && req.method === "GET") {
+      if (s.demo === true || s.nurSicherung === true || s.intelligence === true || s.platzhalter === true
+        || !(darf(s.rolle, "plan.edit.all") || darf(s.rolle, "plan.edit.unit"))) {
+        return antwort({ ok: false, code: "keine-berechtigung" }, 403);
+      }
+      const kAK = kennung(req, s);
+      const bAK = await bremse("lesen", kAK);
+      if (!bAK.frei) return zuVielAntwort(bAK.wartet);
+      const standAK = await bestandLesen(store, s.bestand);
+      const mAK = standAK && standAK.bestand ? eigenerMandant(standAK.bestand, s) : null;
+      if (!mAK) return antwort({ ok: false, code: "betrieb-unbekannt" }, 404);
+      const ketten = (await ladeBetriebsketten(store, s.bestand, mAK.id)).map((k) => {
+        const sichtbar = { ...k };
+        delete sichtbar.ausfallPersonId;
+        return sichtbar;
+      });
+      return antwort({ ok: true, ketten }, 200);
+    }
+    if (AUSFALLKETTE_AN === true && pfad === "ausfallkette-steuern" && req.method === "POST") {
+      if (!frisch(s)) return neuAnmelden();
+      const kAK = kennung(req, s);
+      const bAK = await bremse("schreiben", kAK);
+      if (!bAK.frei) return zuVielAntwort(bAK.wartet);
+      const ketteId = rumpf && typeof rumpf.ketteId === "string" ? rumpf.ketteId : "";
+      const aktion = rumpf && typeof rumpf.aktion === "string" ? rumpf.aktion : "";
+      const eAK = await ketteSteuernAktion({ store, sitzung: s, ketteId, aktion, jetzt: new Date() });
+      await protokoll("schreiben", kAK, eAK.status === 200 ? "erfolg" : "abgewiesen",
+        `Ausfallkette steuern · ${aktion || "?"} · Rolle ${s.rolle} · ${eAK.status}`, wer);
+      return antwort(eAK.daten, eAK.status);
     }
 
     /* ------ Mitbestimmungsnachweis und Aktivierung des Entwurfsmodells je Betrieb (A-4) ------
