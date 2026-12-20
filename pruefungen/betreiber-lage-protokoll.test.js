@@ -111,6 +111,29 @@ describe("GET /lage: Sicherungsstatus und Protokoll-Einsicht", { timeout: 120000
     expect((await ruf(tokens.betreiber, "tage=1&art=..%2F..%2Fx")).protokoll.treffer).toBeGreaterThanOrEqual(3);   // ungültiger Filter = kein Filter
     expect((await ruf(tokens.betreiber, "tage=1&zeilen=1")).protokoll.zeilen).toHaveLength(1);
   });
+
+  it("FB5-02: zeigt die ergänzten produktiven Audit-Ereignisarten ohne Personenbezug; lesen/auskunft bleiben ausgeschlossen", async () => {
+    const { protokoll } = await import("../server/lib/schutz.mjs");
+    const sichtbar = ["zweifaktor", "loeschlauf", "loeschbuch", "loeschen", "sicherungsschluessel",
+      "passwort-zuruecksetzen", "passwort-vergessen", "passwort-setzen", "vollausgabe", "anmelden-konto",
+      "konto-sitzung", "betrieb-waehlen", "einladung", "vertretung", "verwalter", "zugang",
+      "import", "moduldaten", "planhistorie", "rueckmeldung", "widerrufstand"];
+    for (const art of sichtbar) {
+      await protokoll(art, "1234567890abcdef", "erfolg", `FB5-02 ${art}`, { rolle: "leitung", person: "p-geheim", tag: "2025-07-14" });
+    }
+    await protokoll("lesen", "1234567890abcdef", "abgewiesen", "FB5-02 lesen", { rolle: "leitung", person: "p-geheim" });
+    await protokoll("auskunft", "1234567890abcdef", "erfolg", "FB5-02 auskunft", { rolle: "mitarbeiter", person: "p-geheim" });
+    const g = await ruf(tokens.betreiber, "tage=1&zeilen=200");
+    expect(g.status).toBe(200);
+    for (const art of sichtbar) expect(g.zaehl[`${art}:erfolg`], `Art fehlt in /lage: ${art}`).toBeGreaterThanOrEqual(1);
+    expect(g.zaehl["lesen:abgewiesen"]).toBeUndefined();
+    expect(g.zaehl["auskunft:erfolg"]).toBeUndefined();
+    const text = JSON.stringify(g.protokoll);
+    expect(text).not.toMatch(/"person"|p-geheim/);
+    expect(text).not.toMatch(/"tag"|2025-07-14/);
+    expect(text).not.toContain("FB5-02 lesen");
+    expect(text).not.toContain("FB5-02 auskunft");
+  });
 });
 
 describe("Anzeige", () => {
