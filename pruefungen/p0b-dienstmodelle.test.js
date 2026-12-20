@@ -213,4 +213,83 @@ describe("P0-B TEST B & API-Endpunkte (5×14 + 5 Reserve = 75 MA, 41 h/Woche)", 
     });
     expect(r403.status).toBe(403);
   });
+
+  it("ungemockter Integrationstest: echte Sitzung, echtes bestandLesen/bestandSchreiben, Rollenschutz & Mandantengrenze", async () => {
+    const { mkdtemp, rm } = await import("node:fs/promises");
+    const { tmpdir } = await import("node:os");
+    const path = await import("node:path");
+    const wurzel = await mkdtemp(path.join(tmpdir(), "centric-p0b-int-"));
+    const altDaten = process.env.CENTRIC_DATEN;
+    const altAblage = process.env.CENTRIC_ABLAGE;
+    const altPfeffer = process.env.CENTRIC_PFEFFER;
+    try {
+      process.env.CENTRIC_DATEN = wurzel;
+      process.env.CENTRIC_ABLAGE = "dateien";
+      process.env.CENTRIC_PFEFFER = "pfeffer-nur-zum-pruefen-0123456789";
+      const { getStore } = await import("../server/lib/ablage.mjs");
+      const { bestandSchreiben, bestandLesen } = await import("../server/lib/bestand.mjs");
+      const { sitzungAnlegen } = await import("../server/lib/sitzungen.mjs");
+      const store = getStore({ name: "centric", consistency: "strong" });
+      const mEigen = testBMandant();
+      mEigen.personen.push({
+        id: "l-001", vorname: "Leitung", nachname: "Test", einheit: "g-1", rolle: "leitung",
+        wochenstunden: 40, imSchichtdienst: false, springer: false, quals: [], eintritt: "2024-01-01",
+      });
+      const mFremd = { ...testBMandant(), id: "m-fremd", name: "Fremder Betrieb" };
+      await bestandSchreiben(store, "p0b-int-raum", { version: 9, mandanten: [mEigen, mFremd] }, { durch: "Pruefung" });
+
+      const leitungS = await sitzungAnlegen({
+        bestand: "p0b-int-raum", name: "Leitung", rolle: "leitung", person: "l-001", betrieb: 0, mandantId: "m-test-b", faktor: true,
+      }, 3600 * 1000);
+      const maS = await sitzungAnlegen({
+        bestand: "p0b-int-raum", name: "Mitarbeiter", rolle: "mitarbeiter", person: "p-002", betrieb: 0, mandantId: "m-test-b",
+      }, 3600 * 1000);
+
+      const req = (pfad, token, body) => new Request(`http://localhost:3000${pfad}`, {
+        method: "POST",
+        headers: {
+          host: "localhost:3000",
+          origin: "http://localhost:3000",
+          "content-type": "application/json",
+          authorization: `Bearer ${token}`,
+        },
+        body: JSON.stringify(body),
+      });
+
+      const vOk = await dienstmodellBehandeln(req("/api/dienstmodell/vergleichen", leitungS.token, {
+        kandidatIds: ["bestand", "fuenf-schicht"],
+        horizont: "monat",
+        seed: 20261220,
+      }), { store, heute: "2026-12-20" });
+      expect(vOk.status).toBe(200);
+      const vJson = await vOk.json();
+      expect(Array.isArray(vJson.rangfolge)).toBe(true);
+      expect(vJson.rangfolge).toHaveLength(2);
+
+      const vMa = await dienstmodellBehandeln(req("/api/dienstmodell/vergleichen", maS.token, {}), { store, heute: "2026-12-20" });
+      expect(vMa.status).toBe(403);
+
+      const vFremd = await dienstmodellBehandeln(req("/api/dienstmodell/vergleichen", leitungS.token, {
+        mandantId: "m-fremd",
+      }), { store, heute: "2026-12-20" });
+      expect(vFremd.status).toBe(403);
+
+      const uOk = await dienstmodellBehandeln(req("/api/dienstmodell/uebernehmen", leitungS.token, {
+        modellId: "fuenf-schicht",
+        abDatum: "2026-12-21",
+        horizont: "monat",
+        checklisteBestaetigt: true,
+      }), { store, heute: "2026-12-20" });
+      expect(uOk.status).toBe(200);
+      const uJson = await uOk.json();
+      const nach = await bestandLesen(store, "p0b-int-raum");
+      const mNach = nach.bestand.mandanten.find((x) => x.id === "m-test-b");
+      expect(mNach.schichtmodelle.some((x) => x.id === uJson.uebernommen.id)).toBe(true);
+    } finally {
+      if (altDaten === undefined) delete process.env.CENTRIC_DATEN; else process.env.CENTRIC_DATEN = altDaten;
+      if (altAblage === undefined) delete process.env.CENTRIC_ABLAGE; else process.env.CENTRIC_ABLAGE = altAblage;
+      if (altPfeffer === undefined) delete process.env.CENTRIC_PFEFFER; else process.env.CENTRIC_PFEFFER = altPfeffer;
+      await rm(wurzel, { recursive: true, force: true });
+    }
+  });
 });

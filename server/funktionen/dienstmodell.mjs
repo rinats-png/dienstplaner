@@ -180,22 +180,26 @@ export async function dienstmodellBehandeln(req, deps = {}) {
     const auditFn = typeof deps.protokollFn === "function" ? deps.protokollFn : protokoll;
     const heute = typeof deps.heute === "string" && ISO_DATUM.test(deps.heute) ? deps.heute : betriebstag(new Date());
 
-    const s = await sitzungFn(req, store);
+    const rohS = await sitzungFn(req, { store });
+    const s = rohS && typeof rohS === "object" && "sitzung" in rohS ? rohS.sitzung : rohS;
     if (!s) return antwort({ fehler: "Nicht angemeldet." }, 401);
-    if (s.demo || s.nurSicherung || !sitzungsRolleBekannt(s.rolle)) {
+    if (s.demo === true || s.nurSicherung === true || s.intelligence === true || s.platzhalter === true || !sitzungsRolleBekannt(s.rolle)) {
       return antwort({ fehler: "Keine Berechtigung für die Dienstmodellanalyse." }, 403);
     }
     const brauchtUebernahme = url.pathname !== "/api/dienstmodell/vergleichen";
-    if (s.raum) {
+    const raum = s.bestand || s.raum;
+    if (s.rolle !== "betreiber" && raum) {
       const tor = await sitzungsRaumTor(store, s);
-      if (tor && tor.gesperrt) return antwort({ fehler: tor.text || "Raum gesperrt." }, tor.status || 423);
+      if (tor) return tor;
     }
 
     const eingabe = await leseJson(req);
     if (eingabe.status !== 200) return antwort(eingabe.koerper, eingabe.status);
     const body = eingabe.daten;
 
-    const bestand = await lesenFn(store, s.raum);
+    const rohB = await lesenFn(store, raum);
+    const bestand = rohB && typeof rohB === "object" && "bestand" in rohB ? rohB.bestand : rohB;
+    const stand = rohB && typeof rohB === "object" && "stand" in rohB ? rohB.stand : undefined;
     const rolle = wirksameRolle(s, bestand);
     if (!(brauchtUebernahme ? UEBERNAHME_ROLLEN : VERGLEICH_ROLLEN).has(rolle)) {
       return antwort({ fehler: "Keine Berechtigung für diesen Vorgang." }, 403);
@@ -291,7 +295,10 @@ export async function dienstmodellBehandeln(req, deps = {}) {
       uebernommenVon: kennungPerson(s),
     };
     zm.schichtmodelle.push(eintrag);
-    await schreibenFn(store, s.raum, neueBestand);
+    const schreibErg = await schreibenFn(store, raum, neueBestand, stand ? { erwarteterStand: stand } : {});
+    if (schreibErg && schreibErg.ok === false) {
+      return antwort({ fehler: "Gleichzeitige Änderung erkannt. Bitte neu laden.", code: schreibErg.grund || "konflikt" }, 409);
+    }
 
     const rueckweg = {
       modellId: neuId,
