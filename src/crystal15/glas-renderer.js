@@ -670,6 +670,28 @@ function liesA11yFlags(fenster, dokument, wurzel, optionen = {}) {
   };
 }
 
+function liesRendererName(gl) {
+  let name = "";
+  try {
+    if (gl && typeof gl.getExtension === "function") {
+      const dbg = gl.getExtension("WEBGL_debug_renderer_info");
+      if (dbg && typeof gl.getParameter === "function") {
+        name = String(gl.getParameter(dbg.UNMASKED_RENDERER_WEBGL) || "");
+      }
+    }
+  } catch { /* ignore */ }
+  if (!name) {
+    try {
+      if (gl && typeof gl.getParameter === "function") {
+        name = String(gl.getParameter(gl.RENDERER ?? 0x1f01) || "");
+      }
+    } catch { /* ignore */ }
+  }
+  return name;
+}
+
+const SOFTWARE_RENDERER_RE = /swiftshader|llvmpipe|software|microsoft basic render driver/i;
+
 /** Erstellt den Low-Level-WebGL-Kern für genau einen Kontext (mit sauberer Freigabe). */
 function erstelleGpuKern(canvas) {
   const gl = canvas.getContext("webgl", {
@@ -679,6 +701,8 @@ function erstelleGpuKern(canvas) {
     powerPreference: "low-power",
   });
   if (!gl) return null;
+  const rendererName = liesRendererName(gl);
+  const istSoftware = SOFTWARE_RENDERER_RE.test(rendererName);
   if (typeof gl.clearColor === "function") gl.clearColor(0, 0, 0, 0);
   if (typeof gl.clear === "function") gl.clear(gl.COLOR_BUFFER_BIT ?? 0x4000);
 
@@ -951,6 +975,8 @@ function erstelleGpuKern(canvas) {
   return {
     gl,
     maxPanes,
+    rendererName,
+    istSoftware,
     groesseSetzen,
     auroraSetzen,
     quelleSetzen,
@@ -1044,6 +1070,10 @@ export function glasRendererErstellen({
     status: berechneHandleStatus,
     istAktiv: () => berechneHandleStatus().aktiv,
     maxPanes: () => (host.kern ? host.kern.maxPanes : 0),
+    rendererInfo: () => ({
+      renderer: host.kern ? host.kern.rendererName || "" : "",
+      software: !!(host.kern && host.kern.istSoftware),
+    }),
     statistik: berechneInterneStatistik,
     cssFallbackStil(overrideStufe, overrideThema) {
       const st = berechneHandleStatus();
@@ -1300,37 +1330,57 @@ function erstelleGemeinsamenHost({ canvas, wurzel, fenster, dokument }) {
       handleA11yOverrides.set(patch.handleId, patch.a11y);
     }
     if (patch.stufe !== undefined) {
-      zustand.stufe = normalisiereStufe(patch.stufe);
-      glassDirty = true;
+      const naechsteStufe = normalisiereStufe(patch.stufe);
+      if (naechsteStufe !== zustand.stufe) {
+        zustand.stufe = naechsteStufe;
+        glassDirty = true;
+      }
     }
     if (patch.thema !== undefined) {
-      zustand.thema = normalisiereThema(patch.thema);
-      sceneDirty = true;
-      glassDirty = true;
+      const naechstesThema = normalisiereThema(patch.thema);
+      if (naechstesThema !== zustand.thema) {
+        zustand.thema = naechstesThema;
+        sceneDirty = true;
+        glassDirty = true;
+      }
     }
     if (patch.dim !== undefined) {
-      zustand.dim = klammern(endlicheZahl(patch.dim, 0), 0, 0.9);
-      sceneDirty = true;
-      glassDirty = true;
+      const naechstesDim = klammern(endlicheZahl(patch.dim, 0), 0, 0.9);
+      if (naechstesDim !== zustand.dim) {
+        zustand.dim = naechstesDim;
+        sceneDirty = true;
+        glassDirty = true;
+      }
     }
     if (patch.sheen !== undefined) {
-      zustand.sheen = patch.sheen === null ? null : klammern(endlicheZahl(patch.sheen, 0.4), 0, 1);
-      glassDirty = true;
+      const naechsterSheen = patch.sheen === null ? null : klammern(endlicheZahl(patch.sheen, 0.4), 0, 1);
+      if (naechsterSheen !== zustand.sheen) {
+        zustand.sheen = naechsterSheen;
+        glassDirty = true;
+      }
     }
     if (patch.zeit !== undefined) {
-      zustand.zeit = endlicheZahl(patch.zeit, 0);
-      sceneDirty = true;
-      glassDirty = true;
+      const naechsteZeit = endlicheZahl(patch.zeit, 0);
+      if (naechsteZeit !== zustand.zeit) {
+        zustand.zeit = naechsteZeit;
+        sceneDirty = true;
+        glassDirty = true;
+      }
     }
     if (patch.width !== undefined || patch.height !== undefined || patch.dpr !== undefined) {
-      zustand.width = Math.max(1, endlicheZahl(patch.width, zustand.width));
-      zustand.height = Math.max(1, endlicheZahl(patch.height, zustand.height));
-      zustand.dpr = Math.max(1, endlicheZahl(patch.dpr, zustand.dpr));
-      if (kern && !kern.istZerstoert()) {
-        kern.groesseSetzen(zustand.width, zustand.height, zustand.dpr);
+      const naechsteBreite = Math.max(1, endlicheZahl(patch.width, zustand.width));
+      const naechsteHoehe = Math.max(1, endlicheZahl(patch.height, zustand.height));
+      const naechsteDpr = Math.max(1, endlicheZahl(patch.dpr, zustand.dpr));
+      if (naechsteBreite !== zustand.width || naechsteHoehe !== zustand.height || naechsteDpr !== zustand.dpr) {
+        zustand.width = naechsteBreite;
+        zustand.height = naechsteHoehe;
+        zustand.dpr = naechsteDpr;
+        if (kern && !kern.istZerstoert()) {
+          kern.groesseSetzen(zustand.width, zustand.height, zustand.dpr);
+        }
+        sceneDirty = true;
+        glassDirty = true;
       }
-      sceneDirty = true;
-      glassDirty = true;
     }
     benachrichtigeBeiStatusWechsel();
   }

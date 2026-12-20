@@ -34,6 +34,29 @@ export const PROMINENTE_SELEKTOREN = Object.freeze([
 
 export const RENDERER_ATTRIBUT = "data-c15-renderer";
 export const GL_FLAECHE_ATTRIBUT = "data-c15-gl";
+export const ZEIGER_BUDGET_MS = 80;
+const SOFTWARE_RENDERER_MUSTER = /swiftshader|llvmpipe|software|microsoft basic render driver/i;
+
+/** Erkennt bekannte Software-WebGL-Renderer anhand des Renderer-Namens (rein). */
+export function istSoftwareRendererName(name) {
+  return typeof name === "string" && SOFTWARE_RENDERER_MUSTER.test(name);
+}
+
+const rundeHalb = (v) => (typeof v === "number" && Number.isFinite(v) ? Math.round(v * 2) / 2 : 0);
+
+/** Deterministische Geometrie-/Konfigurationssignatur für den Dirty-Check in aktualisiereMasse(). */
+export function berechneMasseSignatur({ vw = 0, vh = 0, dpr = 1, konf = null, flaechen = [] } = {}) {
+  const k = konf || {};
+  const kopf = `${Math.round(vw)}x${Math.round(vh)}@${Math.round((dpr || 1) * 100) / 100}|${k.thema || "hell"}|${k.stufe || "standard"}|${k.feldmodus ? 1 : 0}`;
+  if (!Array.isArray(flaechen) || flaechen.length === 0) return kopf;
+  const teile = [kopf];
+  for (let i = 0; i < flaechen.length; i += 1) {
+    const f = flaechen[i];
+    if (!f) continue;
+    teile.push(`${f.id}:${rundeHalb(f.x)},${rundeHalb(f.y)},${rundeHalb(f.halfWidth)},${rundeHalb(f.halfHeight)},${rundeHalb(f.radius)},${f.continuous ? 1 : 0}`);
+  }
+  return teile.join(";");
+}
 
 /** Liest einen CSS-border-radius-Wert in Pixeln (inkl. %), begrenzt auf die halbe kleinere Kante. */
 export function liesEckenRadius(el, breite, hoehe, fenster) {
@@ -188,8 +211,16 @@ export function GlasSchicht({ ansicht = "", feldmodus = false } = {}) {
 
     let getrennt = false;
     let messFrame = 0;
+    let scrollTimer = 0;
+    let letzteKonfSignatur = "";
+    let letzteMasseSignatur = "";
+    let softwareGeprueft = false;
+    let istSoftwareGl = false;
+    let emaFrameMs = 0;
+    let letzterStatus = null;
     const registrierteIds = new Set();
     const markierteElemente = new Map();
+    const letzteFlaechenDaten = new Map();
     let elObserver = null;
 
     const markierungenLeeren = () => {
@@ -198,24 +229,45 @@ export function GlasSchicht({ ansicht = "", feldmodus = false } = {}) {
         if (elObserver && typeof elObserver.unobserve === "function") elObserver.unobserve(el);
       }
       markierteElemente.clear();
+      letzteFlaechenDaten.clear();
     };
 
     const setzeRendererAttr = (st) => {
       if (getrennt || !wurzel || !st) return;
       const wert = st.modus || "css-glas";
-      wurzel.setAttribute(RENDERER_ATTRIBUT, wert);
-      if (wert !== "webgl") markierungenLeeren();
+      if (wurzel.getAttribute(RENDERER_ATTRIBUT) !== wert) {
+        wurzel.setAttribute(RENDERER_ATTRIBUT, wert);
+      }
+      if (wert !== "webgl") {
+        markierungenLeeren();
+        softwareGeprueft = false;
+        istSoftwareGl = false;
+      }
       setAktiv(wert === "webgl");
     };
 
+    let renderer = null;
+    const aktualisiereSoftwareFlag = () => {
+      if (softwareGeprueft || !renderer || !renderer.istAktiv()) return;
+      softwareGeprueft = true;
+      const info = typeof renderer.rendererInfo === "function" ? renderer.rendererInfo() : null;
+      if (info && (info.software || istSoftwareRendererName(info.renderer))) {
+        istSoftwareGl = true;
+      }
+    };
+
     const konfStart = leseDomKonfiguration(document, wurzel, feldmodusRef.current);
-    const renderer = glasRendererErstellen({
+    renderer = glasRendererErstellen({
       canvas,
       wurzel,
       stufe: konfStart.stufe,
       thema: konfStart.thema,
       a11y: { feldmodus: konfStart.feldmodus },
-      onModusWechsel: setzeRendererAttr,
+      onModusWechsel: (st) => {
+        letzterStatus = st;
+        setzeRendererAttr(st);
+        aktualisiereSoftwareFlag();
+      },
       onFrameOk: (ok) => { if (!getrennt) setFrameOk(!!ok); },
     });
 
@@ -224,43 +276,93 @@ export function GlasSchicht({ ansicht = "", feldmodus = false } = {}) {
       const vw = window.innerWidth || 0;
       const vh = window.innerHeight || 0;
       if (vw <= 0 || vh <= 0) return;
+      const dpr = window.devicePixelRatio || 1;
       const konf = leseDomKonfiguration(document, wurzel, feldmodusRef.current);
-      const st = renderer.konfigurationSetzen({
-        stufe: konf.stufe,
-        thema: konf.thema,
-        a11y: { feldmodus: konf.feldmodus },
-        width: vw,
-        height: vh,
-        dpr: window.devicePixelRatio || 1,
-      });
-      setzeRendererAttr(st);
+      const konfSignatur = berechneMasseSignatur({ vw, vh, dpr, konf });
+      const konfGeaendert = konfSignatur !== letzteKonfSignatur;
+
+      let st = letzterStatus;
+      if (konfGeaendert || !st) {
+        letzteKonfSignatur = konfSignatur;
+        st = renderer.konfigurationSetzen({
+          stufe: konf.stufe,
+          thema: konf.thema,
+          a11y: { feldmodus: konf.feldmodus },
+          width: vw,
+          height: vh,
+          dpr,
+        });
+        letzterStatus = st;
+        setzeRendererAttr(st);
+        aktualisiereSoftwareFlag();
+      } else {
+        st = renderer.status();
+        if (st.modus !== (letzterStatus && letzterStatus.modus)) {
+          letzterStatus = st;
+          setzeRendererAttr(st);
+          aktualisiereSoftwareFlag();
+        }
+      }
+
+      if (!st.aktiv) {
+        if (registrierteIds.size > 0) {
+          for (const alteId of registrierteIds) renderer.flaecheEntfernen(alteId);
+          registrierteIds.clear();
+        }
+        markierungenLeeren();
+        letzteMasseSignatur = konfSignatur;
+        return;
+      }
+
+      const flaechen = messeProminenteFlaechen(
+        wurzel,
+        PROMINENTE_SELEKTOREN,
+        renderer.maxPanes() || GLAS_MAX_FLAECHEN,
+        vw,
+        vh,
+        window
+      );
+      const masseSignatur = berechneMasseSignatur({ vw, vh, dpr, konf, flaechen });
+      let elementGeaendert = flaechen.length !== markierteElemente.size;
+      if (!elementGeaendert) {
+        for (let i = 0; i < flaechen.length; i += 1) {
+          const f = flaechen[i];
+          if (markierteElemente.get(f.id) !== f.element) {
+            elementGeaendert = true;
+            break;
+          }
+        }
+      }
+
+      /* Geometrie-Dirty-Check: z. B. inneres Scrollen in [data-c15-liste] bewegt keine äußere Glasfläche -> 0 WebGL-Draws. */
+      if (!konfGeaendert && !elementGeaendert && masseSignatur === letzteMasseSignatur) {
+        return;
+      }
 
       const neueIds = new Set();
       const neueElemente = new Map();
-      if (st.aktiv) {
-        const flaechen = messeProminenteFlaechen(
-          wurzel,
-          PROMINENTE_SELEKTOREN,
-          renderer.maxPanes() || GLAS_MAX_FLAECHEN,
-          window.innerWidth || 0,
-          window.innerHeight || 0,
-          window
-        );
-        for (const f of flaechen) {
-          const { element, ...glDaten } = f;
-          const glModus = renderer.flaecheRegistrieren(f.id, glDaten);
-          if (glModus === "webgl") {
-            neueIds.add(f.id);
-            if (element && typeof element.setAttribute === "function") {
+      const neueDatenSig = new Map();
+      let etwasGeaendert = konfGeaendert;
+      for (const f of flaechen) {
+        const { element, ...glDaten } = f;
+        const einzelSig = `${rundeHalb(f.x)},${rundeHalb(f.y)},${rundeHalb(f.halfWidth)},${rundeHalb(f.halfHeight)},${rundeHalb(f.radius)},${f.continuous ? 1 : 0}`;
+        const schonRegistriert = registrierteIds.has(f.id) && letzteFlaechenDaten.get(f.id) === einzelSig;
+        const glModus = schonRegistriert ? "webgl" : renderer.flaecheRegistrieren(f.id, glDaten);
+        if (!schonRegistriert) etwasGeaendert = true;
+        if (glModus === "webgl") {
+          neueIds.add(f.id);
+          neueDatenSig.set(f.id, einzelSig);
+          if (element && typeof element.setAttribute === "function") {
+            if (element.getAttribute(GL_FLAECHE_ATTRIBUT) !== "1") {
               element.setAttribute(GL_FLAECHE_ATTRIBUT, "1");
-              neueElemente.set(f.id, element);
-              if (elObserver && typeof elObserver.observe === "function") {
-                elObserver.observe(element);
-              }
             }
-          } else if (element && typeof element.removeAttribute === "function") {
-            element.removeAttribute(GL_FLAECHE_ATTRIBUT);
+            neueElemente.set(f.id, element);
+            if (elObserver && typeof elObserver.observe === "function" && markierteElemente.get(f.id) !== element) {
+              elObserver.observe(element);
+            }
           }
+        } else if (element && typeof element.removeAttribute === "function") {
+          element.removeAttribute(GL_FLAECHE_ATTRIBUT);
         }
       }
       for (const [alteId, altEl] of markierteElemente.entries()) {
@@ -275,12 +377,20 @@ export function GlasSchicht({ ansicht = "", feldmodus = false } = {}) {
       }
       markierteElemente.clear();
       for (const [id, el] of neueElemente.entries()) markierteElemente.set(id, el);
+      letzteFlaechenDaten.clear();
+      for (const [id, sig] of neueDatenSig.entries()) letzteFlaechenDaten.set(id, sig);
       for (const alteId of registrierteIds) {
-        if (!neueIds.has(alteId)) renderer.flaecheEntfernen(alteId);
+        if (!neueIds.has(alteId)) {
+          renderer.flaecheEntfernen(alteId);
+          etwasGeaendert = true;
+        }
       }
       registrierteIds.clear();
       for (const id of neueIds) registrierteIds.add(id);
-      renderer.zeichnenBeiBedarf();
+      letzteMasseSignatur = masseSignatur;
+      if (etwasGeaendert) {
+        renderer.zeichnenBeiBedarf();
+      }
     };
 
     const planeMessung = () => {
@@ -295,6 +405,20 @@ export function GlasSchicht({ ansicht = "", feldmodus = false } = {}) {
       }
     };
 
+    const onScroll = () => {
+      if (getrennt) return;
+      if (emaFrameMs > ZEIGER_BUDGET_MS && typeof window.setTimeout === "function") {
+        if (scrollTimer) return;
+        const warte = Math.min(250, Math.ceil(emaFrameMs));
+        scrollTimer = window.setTimeout(() => {
+          scrollTimer = 0;
+          planeMessung();
+        }, warte);
+        return;
+      }
+      planeMessung();
+    };
+
     const ZEIGER_MIN_ABSTAND_MS = 32;
     const ZEIGER_MAX_ABSTAND_MS = 250;
     const ZEIGER_LANGSAM_MS = 24;
@@ -303,7 +427,6 @@ export function GlasSchicht({ ansicht = "", feldmodus = false } = {}) {
     let zeigerTimer = 0;
     let zeigerOffen = null;
     let zeigerLetzterTs = 0;
-    let emaFrameMs = 0;
 
     const jetztMs = () => (typeof performance !== "undefined" && typeof performance.now === "function" ? performance.now() : Date.now());
     const zeigerAbstandMs = () => Math.max(ZEIGER_MIN_ABSTAND_MS, Math.min(ZEIGER_MAX_ABSTAND_MS, Math.ceil(emaFrameMs * 3)));
@@ -316,7 +439,7 @@ export function GlasSchicht({ ansicht = "", feldmodus = false } = {}) {
 
     const zeigerAnwenden = () => {
       zeigerFrame = 0;
-      if (getrennt || !zeigerOffen || !renderer.istAktiv()) {
+      if (getrennt || !zeigerOffen || !renderer.istAktiv() || istSoftwareGl || emaFrameMs > ZEIGER_BUDGET_MS) {
         zeigerOffen = null;
         return;
       }
@@ -367,6 +490,8 @@ export function GlasSchicht({ ansicht = "", feldmodus = false } = {}) {
 
     const onZeiger = (ev) => {
       if (getrennt || !renderer.istAktiv()) return;
+      /* Auf Software-WebGL (SwiftShader/llvmpipe) oder anhaltend langsamen Frames rein dekorative Pointer-Redraws überspringen. */
+      if (istSoftwareGl || emaFrameMs > ZEIGER_BUDGET_MS) return;
       zeigerOffen = { x: ev.clientX, y: ev.clientY };
       zeigerPlanen();
     };
@@ -383,7 +508,7 @@ export function GlasSchicht({ ansicht = "", feldmodus = false } = {}) {
     aktualisiereMasse();
 
     window.addEventListener("resize", aktualisiereMasse, { passive: true });
-    window.addEventListener("scroll", planeMessung, { passive: true, capture: true });
+    window.addEventListener("scroll", onScroll, { passive: true, capture: true });
     window.addEventListener("pointermove", onZeiger, { passive: true });
 
     let mo = null;
@@ -403,6 +528,10 @@ export function GlasSchicht({ ansicht = "", feldmodus = false } = {}) {
       getrennt = true;
       aktualisiereRef.current = null;
       zeigerOffen = null;
+      if (scrollTimer && typeof window.clearTimeout === "function") {
+        window.clearTimeout(scrollTimer);
+        scrollTimer = 0;
+      }
       if (zeigerTimer && typeof window.clearTimeout === "function") {
         window.clearTimeout(zeigerTimer);
         zeigerTimer = 0;
@@ -420,7 +549,7 @@ export function GlasSchicht({ ansicht = "", feldmodus = false } = {}) {
         messFrame = 0;
       }
       window.removeEventListener("resize", aktualisiereMasse);
-      window.removeEventListener("scroll", planeMessung, { capture: true });
+      window.removeEventListener("scroll", onScroll, { capture: true });
       window.removeEventListener("pointermove", onZeiger);
       if (mo) mo.disconnect();
       if (elObserver && typeof elObserver.disconnect === "function") elObserver.disconnect();

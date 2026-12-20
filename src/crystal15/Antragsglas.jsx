@@ -121,9 +121,26 @@ export function kerbeAnbinden({ wurzel, liste, umwelt } = {}) {
     kontrastmodus: !!(wurzel.closest && wurzel.closest(".feldmodus")),
   });
 
-  const aus = () => {
-    wurzel.removeAttribute(ATTR_FLAECHE); wurzel.removeAttribute(ATTR_KERBE); wurzel.removeAttribute(ATTR_GLEITET);
+  let letztesY = null;
+  const setzeAttrWennNeu = (name, wert) => {
+    if (wurzel.getAttribute(name) !== wert) wurzel.setAttribute(name, wert);
+  };
+  const loescheAttrWennDa = (name) => {
+    if (wurzel.hasAttribute(name)) wurzel.removeAttribute(name);
+  };
+  const setzeYWennNeu = (wert) => {
+    if (letztesY === wert && (!wurzel.style.getPropertyValue || wurzel.style.getPropertyValue(VAR_Y) === wert)) return;
+    letztesY = wert;
+    wurzel.style.setProperty(VAR_Y, wert);
+  };
+  const loescheYWennDa = () => {
+    if (letztesY === null && (!wurzel.style.getPropertyValue || !wurzel.style.getPropertyValue(VAR_Y))) return;
+    letztesY = null;
     wurzel.style.removeProperty(VAR_Y);
+  };
+  const aus = () => {
+    loescheAttrWennDa(ATTR_FLAECHE); loescheAttrWennDa(ATTR_KERBE); loescheAttrWennDa(ATTR_GLEITET);
+    loescheYWennDa();
   };
   const rechteck = (e) => { const r = e.getBoundingClientRect(); return { oben: r.top, unten: r.bottom, links: r.left, rechts: r.right, breite: r.width }; };
 
@@ -142,15 +159,15 @@ export function kerbeAnbinden({ wurzel, liste, umwelt } = {}) {
     const lage = kerbenLage({ zeile: rechteck(zeile), sicht: rechteck(liste), breite: w.breite,
       nebeneinander: !!nachbar && nachbar.links >= w.rechts - 1 });
     if (!lage.flaeche) return aus();
-    wurzel.setAttribute(ATTR_FLAECHE, "");
-    if (!lage.sichtbar) { wurzel.removeAttribute(ATTR_KERBE); wurzel.removeAttribute(ATTR_GLEITET); wurzel.style.removeProperty(VAR_Y); return; }
+    setzeAttrWennNeu(ATTR_FLAECHE, "");
+    if (!lage.sichtbar) { loescheAttrWennDa(ATTR_KERBE); loescheAttrWennDa(ATTR_GLEITET); loescheYWennDa(); return; }
     if (gleiten && wurzel.hasAttribute(ATTR_KERBE)) {
-      wurzel.setAttribute(ATTR_GLEITET, "");
+      setzeAttrWennNeu(ATTR_GLEITET, "");
       if (timer) fenster.clearTimeout(timer);
-      timer = fenster.setTimeout(() => { timer = 0; wurzel.removeAttribute(ATTR_GLEITET); }, KERBE.gleitenMs + 60);
+      timer = fenster.setTimeout(() => { timer = 0; loescheAttrWennDa(ATTR_GLEITET); }, KERBE.gleitenMs + 60);
     }
-    wurzel.style.setProperty(VAR_Y, `${Math.round((lage.y - w.oben) * 100) / 100}px`);
-    wurzel.setAttribute(ATTR_KERBE, "");
+    setzeYWennNeu(`${Math.round((lage.y - w.oben) * 100) / 100}px`);
+    setzeAttrWennNeu(ATTR_KERBE, "");
   }
 
   /** Höchstens eine Messung je Bild (Scroll, Größenänderung, Medienwechsel). */
