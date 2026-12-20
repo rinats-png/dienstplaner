@@ -201,7 +201,7 @@ export function Tauschboerse({ sitz, akt }) {
             return (
               <div key={a.id} role="listitem" className="karte kachel-karte">
                 <div className="kachel-karte-kopf">
-                  <Zelle da={da} size={40} />
+                  {da ? <Zelle da={da} size={40} /> : <span className="tausch-platzhalter gross" aria-hidden="true"><Icon n="tausch" size={18} /></span>}
                   <div style={{ flex: 1, minWidth: 0 }}>
                     <div style={{ fontSize: 15, fontWeight: 640 }}>
                       {fLang(a.von)}{da ? ` · ${da.name}` : ""}</div>

@@ -571,7 +571,7 @@ export function MAnliegen({ sitz, akt, oeffnen, zumKonto, kontoGezeigt }) {
           return (
             <MKarte key={a.id}>
               <div style={{ display: "flex", gap: 13, alignItems: "center" }}>
-                <Zelle da={da} size={36} />
+                {da ? <Zelle da={da} size={36} /> : <span className="tausch-platzhalter klein" aria-hidden="true"><Icon n="tausch" size={16} /></span>}
                 <div style={{ flex: 1, minWidth: 0 }}>
                   <div style={{ fontSize: 15.5, fontWeight: 600 }}>{fKurz(a.von)}{da ? ` · ${da.name}` : ""}</div>
                   <div style={{ fontSize: 13, color: C.dim, marginTop: 3 }}>

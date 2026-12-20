@@ -108,7 +108,7 @@ export function Personal({ sitz, ym, akt, oeffnePerson, standortId = ALLE_STANDO
     const nl = nachweisLage(m);
     const bald = nl.bald.filter((x) => ids.has(x.person.id)).length;
     const ab = nl.abgelaufen.filter((x) => ids.has(x.person.id)).length;
-    return { mitKonto: mitKonto.length, soll, plus, abw: abw.length, arten, bald, ab };
+    return { mitKonto: mitKonto.length, soll, plus, plusSumme, abw: abw.length, arten, bald, ab };
   }, [m, ym, standortId, zeigt, sitz, d0]);
 
   /* Zugangsarten wirken nicht auf den Preis: bezahlt wird, wer plant, nicht je
