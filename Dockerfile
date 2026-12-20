@@ -22,8 +22,8 @@
 #  der Inhalt selbst; das Tag davor steht nur zur Lesbarkeit und wird beim
 #  Ziehen ignoriert.
 #
-#    Stand      2026-11-02 ermittelt (Bild vom 2026-10-21, Node 22 auf
-#               Alpine 3.24), Multi-Arch-Index, nicht ein einzelnes Bild
+#    Stand      2026-12-14 (Dependabot-PR #746, Digest 2dcba0c1…),
+#               Multi-Arch-Index, nicht ein einzelnes Bild
 #    Ermittelt  docker buildx imagetools inspect node:22-alpine
 #               (oder ohne Docker: Registry-API von Docker Hub, Kopf
 #               docker-content-digest der Manifestliste)
@@ -35,7 +35,7 @@
 # =====================================================================
 
 # ---------------------------------------------------------------------
-FROM node:22-alpine@sha256:1314fb30ec37592d5845e5a160d522c0e680972aa534549940b8d73bde88481a AS bauen
+FROM node:22-alpine@sha256:2dcba0c1231f6aeb65339ab6c76a46f4c1e5f697de5a48243abdcbf50edbc498 AS bauen
 WORKDIR /app
 ENV CI=true
 COPY package.json package-lock.json ./
@@ -52,20 +52,20 @@ ENV VITE_ANWENDUNG_URL=$VITE_ANWENDUNG_URL \
 RUN npm run build
 
 # ---------------------------------------------------------------------
-FROM node:22-alpine@sha256:1314fb30ec37592d5845e5a160d522c0e680972aa534549940b8d73bde88481a AS laufzeit
+FROM node:22-alpine@sha256:2dcba0c1231f6aeb65339ab6c76a46f4c1e5f697de5a48243abdcbf50edbc498 AS laufzeit
 WORKDIR /app
 COPY package.json package-lock.json ./
 RUN npm ci --omit=dev --no-audit --no-fund && npm cache clean --force
 
 # ---------------------------------------------------------------------
-FROM node:22-alpine@sha256:1314fb30ec37592d5845e5a160d522c0e680972aa534549940b8d73bde88481a AS bild
+FROM node:22-alpine@sha256:2dcba0c1231f6aeb65339ab6c76a46f4c1e5f697de5a48243abdcbf50edbc498 AS bild
 ENV NODE_ENV=production \
     PORT=3000 \
     CENTRIC_DATEN=/data \
     CENTRIC_ABLAGE=dateien
-# Bild-Scan 2026-12-02: Das Basisbild (node:22-alpine, Digest oben, Stand 2026-11-12) hinkt den Alpine-Fixes hinterher
-# (libcrypto3/libssl3 HIGH CVE-2026-107494, busybox HIGH CVE-2026-140044; weitere folgen laufend). Alle Alpine-Pakete auf den
-# Stand der Paketquelle heben, statt je Befund einzelne Pakete zu nennen. Entfaellt, sobald das Basisbild neu gebaut ist.
+# Bild-Scan 2026-12-02 (Basisbild inzwischen per PR #746 auf Digest 2dcba0c1… gehoben, Stand 2026-12-14): Alpine-Pakete
+# werden sicherheitshalber weiter auf den Stand der Paketquelle gehoben (frühere Befunde: libcrypto3/libssl3 HIGH
+# CVE-2026-107494, busybox HIGH CVE-2026-140044; weitere folgen laufend), statt je Befund einzelne Pakete zu nennen.
 # Reproduzierbar bleibt der Digest des fertigen Bildes (Freigabeliste), nicht der Bauzeitpunkt.
 RUN apk upgrade --no-cache
 WORKDIR /app
