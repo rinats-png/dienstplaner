@@ -23,6 +23,7 @@ import { arbeitssitzungLesen } from "../lib/arbeitssitzung.mjs";
 import { bestandLesen, bestandSchreiben, unterRaumsperre, voruebergehend } from "../lib/bestand.mjs";
 import { sitzungsRaumTor } from "../lib/loeschbuch.mjs";
 import { wirksameRolle, sitzungsRolleBekannt, eigenerMandant } from "../lib/rechte.mjs";
+import { betreiberPflicht } from "../lib/betreiber-zweifaktor.mjs";
 import { herkunftErlaubt, kennungPerson, protokoll } from "../lib/schutz.mjs";
 import { zuTief, zuTiefRumpf } from "../lib/rumpftiefe.mjs";
 import { addDays } from "../lib/regelwerk.mjs";
@@ -183,6 +184,7 @@ function baueVorschau(m, body, heute) {
     .filter((a) => a && a.von && a.bis && a.bis >= abDatum && a.von <= nachher.bis).length;
 
   const vorschauKern = {
+    mandantId: m.id,
     modellId: modell.id,
     modellName: modell.name,
     abDatum,
@@ -236,6 +238,9 @@ export async function dienstmodellBehandeln(req, deps = {}) {
     if (!s) return antwort({ fehler: "Nicht angemeldet." }, 401);
     if (s.demo === true || s.nurSicherung === true || s.intelligence === true || s.platzhalter === true || !sitzungsRolleBekannt(s.rolle)) {
       return antwort({ fehler: "Keine Berechtigung für die Dienstmodellanalyse." }, 403);
+    }
+    if (s.rolle === "betreiber" && betreiberPflicht() && s.zweifaktor !== true) {
+      return antwort({ fehler: "Für Betreibersitzungen ist ein zweiter Faktor Pflicht. Bitte neu anmelden.", zweifaktor: "neu-anmelden" }, 401);
     }
     const brauchtUebernahme = url.pathname !== "/api/dienstmodell/vergleichen";
     const raum = s.bestand || s.raum;
