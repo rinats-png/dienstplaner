@@ -78,13 +78,15 @@ describe("W71 Performance & Parität: pruefen() & nachtTageImJahr()", () => {
   });
 
   it("pruefen() liefert auf Beständen mit Zyklus & ohne Zyklus stabile SHA-256-Ergebnisse", () => {
+    /* P0-A H1 (693dd7c86): fachkraftQuote ist ein Anteil 0..1; bauePruefenBestand hatte 50 (ungültig → fail-closed),
+       auf 0.5 korrigiert (280 → 277 Befunde, stabiler SHA-256). */
     const { mandant: m1 } = bauePruefenBestand(100, 31);
     const out1 = pruefen(m1, "2026-12-01", "2026-12-31");
-    expect(out1.length).toBe(280);
+    expect(out1.length).toBe(277);
     const kompakt = out1.map((b) => ({
       id: b.id, art: b.art, schwere: b.schwere, datum: b.datum, ref: b.ref || null, titel: b.titel || "",
     })).sort((a, b) => a.id.localeCompare(b.id) || a.titel.localeCompare(b.titel));
-    expect(sha256(kanonischJson(kompakt)).slice(0, 12)).toBe("1bd13089fab7");
+    expect(sha256(kanonischJson(kompakt)).slice(0, 12)).toBe("6f054c8550e8");
 
     const m2 = {
       ...bauePruefenBestand(40, 31).mandant,

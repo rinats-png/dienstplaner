@@ -26,7 +26,7 @@ const arten = [{ id: "F", name: "Frueh", kurz: "F", farbe: "#336699", pause: 30,
 const betrieb = ({ anfragen = [], abwesenheiten = [], ruheKonflikt = true } = {}) => {
   const abw = { [`p1|${TAG}`]: "F", [`p2|${TAG}`]: "S", ...(ruheKonflikt ? { [`p2|${VORTAG}`]: "S" } : {}) };
   return { id: "b1", name: "Probehaus", bundesland: "BY", personen: [person("p1", "Ahorn"), person("p2", "Birke"), person("p3", "Cedern")],
-    dienstarten: arten, abweichungen: abw, einstellungen: {}, erfassung: {}, abwesenheiten,
+    dienstarten: arten, abweichungen: abw, einstellungen: { ruhezeit: 11, maxFolge: 6, maxNachtFolge: 4 }, erfassung: {}, abwesenheiten,
     zyklus: { tage: [] }, anker: TAG, qualifikationen: [], einheiten: [{ id: "e1", name: "E" }], nachrichten: [], selbstplanung: [], notrufe: [],
     wuensche: [], ausschreibungen: [], freigaben: { [TAG.slice(0, 7)]: { stand: 1, abweichungen: abw } }, anfragen };
 };

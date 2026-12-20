@@ -108,7 +108,7 @@ describe("Einhängung in die Einstellungen", () => {
   it("die Einstellungen binden den Abschnitt hinter org.edit ein; die Betriebsverwaltung nicht", () => {
     const q = lies("../src/ansichten/einstellungen.jsx");
     expect(q).toContain('import { InterneVorgaben } from "./vorgaben.jsx";');
-    expect(q).toContain('{sitz.mandant && <InterneVorgaben sitz={sitz} akt={akt} />}');
+    expect(q).toContain('{sitz.mandant && <div id="einstellungen-vorgaben" className="p0-anker"><InterneVorgaben sitz={sitz} akt={akt} /></div>}');
     expect(lies("../src/App.jsx")).not.toContain("InterneVorgaben");
   });
   it("Aktionen stehen in der Einstellungs-Fabrik (keine 13. Fabrik) und gehen über mUpd (der Server prüft)", () => {

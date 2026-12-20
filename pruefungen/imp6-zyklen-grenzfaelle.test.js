@@ -297,7 +297,11 @@ describe("D2. Wächter: nur bekannte Module lesen Zuordnungen und Modelldefiniti
        server/lib/monatssoll.mjs liest über schichtmodell-kern.mjs (modellTageAm, modellVerzeichnisGemerkt) die Tagesfolge des
        wirksamen Modells, um die Arbeitstage je Woche zu zählen — nur lesend, nur für das Soll, es rechnet keinen Plan und liest die
        Zuordnungen selbst nicht (die Lage kommt aus fachpruefung.mjs). Damit 13 Einträge hier. */
-    "server/lib/monatssoll.mjs"];
+    "server/lib/monatssoll.mjs",
+    /* P0-B (Dienstmodell-Bibliothek/-Simulator): dienstmodell.mjs prüft und speichert Modelldefinitionen über pruefeModelle und
+       gueltigesDatum; dienstmodell-simulator.mjs nutzt nur gueltigesDatum aus schichtmodell-kern.mjs. */
+    "server/funktionen/dienstmodell.mjs",
+    "server/lib/engine/dienstmodell-simulator.mjs"];
   const wurzel = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
   const dateien = (rel) => readdirSync(path.join(wurzel, rel)).flatMap((n) => {
     const r = `${rel}/${n}`;
@@ -318,7 +322,9 @@ describe("D2. Wächter: nur bekannte Module lesen Zuordnungen und Modelldefiniti
     const MODELL_ERLAUBT = [...ERLAUBT.filter((r) => r !== "server/funktionen/daten.mjs" && r !== "server/lib/fachpruefung.mjs"
       && r !== "server/lib/engine/planer-uebernahme.mjs" && r !== "server/lib/schichtmodell-sperre.mjs"
       /* monatssoll.mjs liest die Tagesfolge nur über den Kern (wie fachpruefung.mjs), nennt das Feld also nicht. */
-      && r !== "server/lib/monatssoll.mjs"), "src/app/feldbezeichnungen.js"];
+      && r !== "server/lib/monatssoll.mjs"
+      /* dienstmodell-simulator.mjs importiert nur gueltigesDatum aus schichtmodell-kern.mjs, nennt schichtmodelle nicht. */
+      && r !== "server/lib/engine/dienstmodell-simulator.mjs"), "src/app/feldbezeichnungen.js"];
     const treffer = [...dateien("server"), ...dateien("src")]
       .filter((r) => /\.schichtmodelle\b|["'`]schichtmodelle["'`]|\bschichtmodelle\s*:|\bMODELLE_FELD\b/.test(readFileSync(path.join(wurzel, r), "utf8")));
     expect(treffer.sort()).toEqual([...MODELL_ERLAUBT].sort());

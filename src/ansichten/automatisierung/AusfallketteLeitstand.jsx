@@ -5,7 +5,7 @@ import { useEffect, useState, useCallback } from "react";
 import { CrystalKarte, CrystalHinweisKompakt } from "../../crystal15/CrystalFormen.jsx";
 import { Btn, Pill } from "../../ui/bausteine.jsx";
 import { darf } from "../../lib/berechtigung.js";
-import { sitzungsKopf } from "../../speicher.js";
+import { sitzungsKopf, zugangsdaten } from "../../speicher.js";
 import "../../crystal15/automatisierung-ui.css";
 
 const PHASEN = [
@@ -58,19 +58,33 @@ function phasenStand(phaseId, aktivPhase, eskaliert) {
 export function AusfallketteLeitstand({ sitz, akt }) {
   const m = sitz && sitz.mandant;
   const mId = m && m.id;
-  const darfSteuern = darf(sitz, "plan.edit.unit") || darf(sitz, "req.approve.unit");
+  const z = zugangsdaten();
+  const istDemo = !!(sitz && sitz.demo === true) || !!(z && z.demo === true);
+  const istSicherung = !!(sitz && sitz.nurSicherung === true) || !!(z && z.nurSicherung === true);
+  const istSonder = !!(sitz && (sitz.intelligence === true || sitz.platzhalter === true))
+    || !!(z && (z.intelligence === true || z.platzhalter === true));
+  const serverRolle = (sitz && sitz.zugangRolle) || (z && z.rolle)
+    || (sitz && sitz.rolle && sitz.rolle !== "kunde" ? sitz.rolle : null)
+    || (sitz && sitz.person && sitz.person.rolle) || null;
+  /* Exakter Abgleich mit server/funktionen/daten.mjs (/api/ausfallkette-status):
+     nur plan.edit.all/plan.edit.unit, nie demo/nurSicherung/intelligence/platzhalter/mitarbeiter/betriebsrat. */
+  const darfSteuern = !!(sitz && !istDemo && !istSicherung && !istSonder
+    && serverRolle !== "mitarbeiter" && serverRolle !== "betriebsrat"
+    && (darf(sitz, "plan.edit.all") || darf(sitz, "plan.edit.unit")));
+  /* Ohne Betriebs-Opt-in (ausfallkette.an === true) gibt es serverseitig keine aktiven Ketten; vermeidet unnötige 404. */
+  const ausfallketteOptIn = !!(m && m.einstellungen && m.einstellungen.ausfallkette && m.einstellungen.ausfallkette.an === true);
   const [hinweis, setHinweis] = useState("");
   const [serverKetten, setServerKetten] = useState(null);
 
   const ladeStatus = useCallback(async () => {
-    if (!mId || !darfSteuern || typeof fetch !== "function") return;
+    if (!mId || !darfSteuern || !ausfallketteOptIn || typeof fetch !== "function") return;
     try {
       const r = await fetch("/api/ausfallkette-status", { method: "GET", credentials: "same-origin", headers: sitzungsKopf() });
       if (!r.ok) return;
       const d = await r.json();
       if (d && d.ok === true && Array.isArray(d.ketten)) setServerKetten(d.ketten);
     } catch { /* dunkel / offline */ }
-  }, [mId, darfSteuern]);
+  }, [mId, darfSteuern, ausfallketteOptIn]);
 
   useEffect(() => { ladeStatus(); }, [ladeStatus]);
 

@@ -28,7 +28,7 @@ const betrieb = ({ spaetVortag = false, ...mehr } = {}) => ({ id: "m1", einheite
   dienstarten: [{ id: "F", name: "Früh", start: "06:00", ende: "14:00", pause: 30 }, { id: "S", name: "Spät", start: "14:00", ende: "22:00", pause: 30 }],
   zyklus: { tage: ["-"] }, anker: "2099-05-01", qualifikationen: [], personen: [person("a"), person("b"), person("l", { rolle: "leitung", bereich: "ALLE" })],
   abweichungen: { [`a|${TAG}`]: "F", [`b|${TAG}`]: "S", ...(spaetVortag ? { [`b|${VORTAG}`]: "S" } : {}) }, abwesenheiten: [], erfassung: {}, einstempeln: {},
-  aenderungen: [], nachrichten: [], bestaetigungen: [], freigaben: {}, einstellungen: {}, anfragen: [antrag()], ...mehr });
+  aenderungen: [], nachrichten: [], bestaetigungen: [], freigaben: {}, einstellungen: { ruhezeit: 11, maxFolge: 6, maxNachtFolge: 4 }, anfragen: [antrag()], ...mehr });
 const sitz = (m, id = "l") => ({ mandant: m, person: m.personen.find((p) => p.id === id), rolle: "leitung" });
 
 describe("tauschKonflikte", () => {
