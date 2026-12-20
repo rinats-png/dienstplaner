@@ -295,12 +295,55 @@ export function GlasSchicht({ ansicht = "", feldmodus = false } = {}) {
       }
     };
 
+    const ZEIGER_MIN_ABSTAND_MS = 32;
+    let zeigerFrame = 0;
+    let zeigerTimer = 0;
+    let zeigerOffen = null;
+    let zeigerLetzterTs = 0;
+
+    const jetztMs = () => (typeof performance !== "undefined" && typeof performance.now === "function" ? performance.now() : Date.now());
+
+    const zeigerAnwenden = () => {
+      zeigerFrame = 0;
+      if (getrennt || !zeigerOffen || !renderer.istAktiv()) {
+        zeigerOffen = null;
+        return;
+      }
+      const { x, y } = zeigerOffen;
+      zeigerOffen = null;
+      zeigerLetzterTs = jetztMs();
+      renderer.interaktionSetzen({
+        pointer: { x, y },
+        light: { x: x - 100, y: y - 160 },
+      });
+    };
+
+    const zeigerPlanen = () => {
+      if (zeigerFrame || zeigerTimer || getrennt) return;
+      const rest = ZEIGER_MIN_ABSTAND_MS - (jetztMs() - zeigerLetzterTs);
+      if (rest > 0 && typeof window.setTimeout === "function") {
+        zeigerTimer = window.setTimeout(() => {
+          zeigerTimer = 0;
+          if (getrennt || !zeigerOffen) return;
+          if (typeof window.requestAnimationFrame === "function") {
+            zeigerFrame = window.requestAnimationFrame(zeigerAnwenden);
+          } else {
+            zeigerAnwenden();
+          }
+        }, rest);
+        return;
+      }
+      if (typeof window.requestAnimationFrame === "function") {
+        zeigerFrame = window.requestAnimationFrame(zeigerAnwenden);
+      } else if (typeof window.setTimeout === "function") {
+        zeigerTimer = window.setTimeout(zeigerAnwenden, 0);
+      }
+    };
+
     const onZeiger = (ev) => {
       if (getrennt || !renderer.istAktiv()) return;
-      renderer.interaktionSetzen({
-        pointer: { x: ev.clientX, y: ev.clientY },
-        light: { x: ev.clientX - 100, y: ev.clientY - 160 },
-      });
+      zeigerOffen = { x: ev.clientX, y: ev.clientY };
+      zeigerPlanen();
     };
 
     if (typeof window.ResizeObserver === "function") {
@@ -334,6 +377,15 @@ export function GlasSchicht({ ansicht = "", feldmodus = false } = {}) {
     return () => {
       getrennt = true;
       aktualisiereRef.current = null;
+      zeigerOffen = null;
+      if (zeigerTimer && typeof window.clearTimeout === "function") {
+        window.clearTimeout(zeigerTimer);
+        zeigerTimer = 0;
+      }
+      if (zeigerFrame && typeof window.cancelAnimationFrame === "function") {
+        window.cancelAnimationFrame(zeigerFrame);
+        zeigerFrame = 0;
+      }
       if (messFrame && typeof window.cancelAnimationFrame === "function") {
         window.cancelAnimationFrame(messFrame);
         messFrame = 0;
