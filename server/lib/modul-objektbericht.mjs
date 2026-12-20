@@ -47,7 +47,7 @@ function tageVon(von, bis) {
  * Der Bericht für ein Objekt und einen Zeitraum.
  * @param {any} m Betrieb (objekte, postenPlan, dienstarten, wachbuch)
  * @param {{ objektId: string, von: string, bis: string, zugriff: string,
- *   dienstzeit: (datum: string, dienstId: string) => string[] | null }} o
+ *   dienstzeit: (datum: string, dienstId: string, objektId?: string) => string[] | null }} o
  *   dienstzeit: Personenkennungen im Dienst an diesem Tag, null wenn unbekannt
  * @returns {{ grund: string, code?: "zugriff" | "zeitraum" | "objekt" | "ereignisse" } | { objekt: string, von: string, bis: string, tage: any[], ereignisse: any[] }}
  */
@@ -67,7 +67,7 @@ export function objektberichtDaten(m, { objektId, von, bis, zugriff, dienstzeit 
     for (const dienstId of dienste) {
       /* Rechenaufwand begrenzen: die Dienstzeit je Tag und Dienst nur einmal erfragen, nicht je Posten. */
       let imErfragt = false, imWert = null;
-      const imDienst = () => { if (!imErfragt) { imWert = dienstzeit(datum, dienstId); imErfragt = true; } return imWert; };
+      const imDienst = () => { if (!imErfragt) { imWert = dienstzeit(datum, dienstId, objektId); imErfragt = true; } return imWert; };
       /* Postenwechsel (WP-19.1, W5/W6): zeitanteilig zum knappsten Zeitpunkt; ein nicht bewertbarer Wechsel macht die Zeile „ungeklärt“. */
       let bes = null;
       for (const p of posten) {
