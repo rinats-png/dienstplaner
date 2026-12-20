@@ -9,6 +9,7 @@ import gzip
 import io
 import os
 import re
+import stat
 import sys
 import tarfile
 
@@ -47,8 +48,15 @@ def pruefen(tar):
 
 
 def main(archiv, ziel):
-    with gzip.open(archiv, "rb") as f:
-        roh = f.read(MAX_TAR + 1)
+    if os.path.islink(ziel) or not os.path.isdir(ziel):
+        raise ValueError("Ziel")
+    flags = os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK | getattr(os, "O_CLOEXEC", 0)
+    afd = os.open(archiv, flags)
+    with os.fdopen(afd, "rb") as af:
+        if not stat.S_ISREG(os.fstat(af.fileno()).st_mode):
+            raise ValueError("Archiv")
+        with gzip.GzipFile(fileobj=af, mode="rb") as f:
+            roh = f.read(MAX_TAR + 1)
     if len(roh) > MAX_TAR:
         raise ValueError("zu groß")
     with tarfile.open(fileobj=io.BytesIO(roh), mode="r:") as tar:

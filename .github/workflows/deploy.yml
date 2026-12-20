@@ -18,6 +18,11 @@ on:
 permissions:
   contents: read
 
+# Keine parallelen Bau-Läufe auf demselben Ref (REL-2, Anhang A.1).
+concurrency:
+  group: auslieferung-${{ github.ref }}
+  cancel-in-progress: false
+
 env:
   BILD: ghcr.io/${{ github.repository }}
   VITE_ANWENDUNG_URL: ${{ vars.VITE_ANWENDUNG_URL || 'https://app.centric-dienstplanung.de' }}
@@ -50,17 +55,18 @@ jobs:
       tag: ${{ steps.meta.outputs.version }}
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
 
       - uses: docker/setup-buildx-action@8d2750c68a42422c14e847fe6c8ac0403b4cbd6f # v3.12.0
 
-      - name: Kennzeichen (git-SHA und latest)
+      - name: Kennzeichen (git-SHA)
         id: meta
         uses: docker/metadata-action@c299e40c65443455700f0fdfc63efafe5b349051 # v5.10.0
         with:
           images: ${{ env.BILD }}
           tags: |
             type=sha,format=long,prefix=
-            type=raw,value=latest,enable={{is_default_branch}}
 
       - name: Bild bauen (lokal, für die Prüfung)
         uses: docker/build-push-action@10e90e3645eae34f1e60eeb005ba3a3d33f178e8 # v6.19.2
@@ -123,10 +129,13 @@ jobs:
           password: ${{ secrets.GITHUB_TOKEN }}
 
       - name: Bild nach GHCR laden
+        id: push
         uses: docker/build-push-action@10e90e3645eae34f1e60eeb005ba3a3d33f178e8 # v6.19.2
         with:
           context: .
           push: true
+          provenance: mode=max
+          sbom: true
           tags: ${{ steps.meta.outputs.tags }}
           # Labels aus metadata-action, u. a. org.opencontainers.image.revision
           # (= Commit). digest-pruefen.sh gleicht es mit FREIGEGEBENE-IMAGES.md ab.
@@ -135,3 +144,19 @@ jobs:
             VITE_ANWENDUNG_URL=${{ env.VITE_ANWENDUNG_URL }}
             VITE_KONTAKT_MAIL=${{ env.VITE_KONTAKT_MAIL }}
           cache-from: type=gha
+
+      # steps.push.outputs.digest ist der OCI-Index-Digest (mit provenance/sbom;
+      # identisch zu docker buildx imagetools inspect manifest.digest,
+      # FREIGEGEBENE-IMAGES.md und docker pull @digest), nicht die Plattform-Image-ID:
+      # .Id aus docker image inspect ist der Config-Digest des Plattform-Images.
+      # digest-pruefen.sh/deploy.sh prüfen Index-Digest und Plattform-Config-ID (.Id)
+      # getrennt gegen die Sperrliste und vergleichen das laufende Bild gegen .Id.
+      - name: Bild-Digest in Zusammenfassung
+        env:
+          DIGEST: ${{ steps.push.outputs.digest }}
+          BILD_REF: ${{ env.BILD }}
+          TAG: ${{ steps.meta.outputs.version }}
+        run: |
+          set -euo pipefail
+          [[ "$DIGEST" =~ ^sha256:[0-9a-f]{64}$ ]] || { echo "::error::Bild-Digest fehlt oder ist ungültig"; exit 1; }
+          printf '### Release-Bild gebaut\n\n- Bild: `%s:%s`\n- Digest: `%s`\n- Provenance: `mode=max`\n- SBOM: `true`\n' "$BILD_REF" "$TAG" "$DIGEST" >>"$GITHUB_STEP_SUMMARY"

@@ -1287,4 +1287,37 @@ with tarfile.open(sys.argv[1], "w:gz") as t:
     const r = spawnSync(TOR_SSH(), ["k3"], { input: bytes, encoding: "utf8", timeout: 60_000, env: { SSH_ORIGINAL_COMMAND: `website ${sha(bytes)}` } });
     expect(r.stdout).toBe(`TOR website OK website website=${sha(bytes)}\n`);
   });
+  it("ersetzt eine liegen gebliebene, nicht aktive Fassung gleichen Namens atomar ohne Rückstand", () => {
+    const bytes = archiv(seite("ersatz"));
+    const summe = sha(bytes);
+    schreibe(path.join(web(), `releases/${summe}/index.html`), "liegen-geblieben\n");
+    const r = sende(bytes, summe);
+    expect(r.code, r.aus).toBe(0);
+    expect(r.aus).toBe(`TOR website OK website website=${summe}\n`);
+    expect(lies(path.join(web(), "aktuell/index.html"))).toBe("start ersatz\n");
+    expect(fassungen().filter((n) => n.startsWith("."))).toEqual([]);
+  });
+  it("weist verlinktes Archiv in website-tar.py ab und auf-main.sh weist .. in <ref> ab", () => {
+    const bytes = archiv(seite("sym"));
+    const tarDatei = path.join(t, "echt.tgz");
+    const tarLink = path.join(t, "link.tgz");
+    const ziel = path.join(t, "entp");
+    writeFileSync(tarDatei, bytes);
+    symlinkSync(tarDatei, tarLink);
+    mkdirSync(ziel);
+    expect(spawnSync("python3", ["-I", "-S", path.join(REPO, "tor/lib/website-tar.py"), tarLink, ziel], { encoding: "utf8" }).status).toBe(1);
+    expect(spawnSync("bash", [path.join(REPO, "tor/lib/auf-main.sh"), ursprung, START_REV, "refs/heads/../heads/main"], { encoding: "utf8" }).status).toBe(2);
+  });
+});
+
+describe.skipIf(!LINUX)("tor.sh: Konfiguration weist .. in URL und Mail ab", () => {
+  it.each([
+    ["ANWENDUNG_URL", "https://app..example.test"],
+    ["KONTAKT_MAIL", "info@example..test"],
+  ])("lehnt %s=%s fail-closed ab", (schluesselName, wert) => {
+    konfig({ [schluesselName]: wert });
+    const r = spawnSync(path.join(tor, "tor.sh"), ["status"], { encoding: "utf8", timeout: 30_000 });
+    expect(r.status).toBe(4);
+    expect(r.stdout + r.stderr).toBe("TOR status FEHLER konfiguration\n");
+  });
 });
