@@ -8,7 +8,7 @@ import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { betriebZustand, protokollAuswahl, filterWert, protokollMenge, PROTOKOLL_HOECHST } from "../server/lib/betrieb-lage.mjs";
-import { BetriebszustandKarte, ProtokollInhalt, filterOptionen, pruefDetail, artName, pruefName } from "../src/komponenten/betreiber-lage.jsx";
+import { BetriebszustandKarte, ProtokollInhalt, RegistrierungKarte, ZugangsinventurKarte, BetreiberLageInhalt, filterOptionen, pruefDetail, artName, pruefName } from "../src/komponenten/betreiber-lage.jsx";
 import { MeldungenInhalt } from "../src/ansichten/betreibermeldungen.jsx";
 
 const WIRT = "pruef.invalid";
@@ -134,6 +134,23 @@ describe("GET /lage: Sicherungsstatus und Protokoll-Einsicht", { timeout: 120000
     expect(text).not.toContain("FB5-02 lesen");
     expect(text).not.toContain("FB5-02 auskunft");
   });
+
+  it("liefert registrierung (2 UTC-Tage) und zugangsinventur ohne Geheimnisse oder Personenbezug", async () => {
+    const g = await ruf(tokens.betreiber, "tage=1");
+    expect(Array.isArray(g.registrierung)).toBe(true);
+    expect(g.registrierung).toHaveLength(2);
+    for (const e of g.registrierung) {
+      expect(e.tag).toMatch(/^\d{4}-\d{2}-\d{2}$/);
+      expect(e.fehler).toBeUndefined();
+      expect(typeof e.gedeckelt).toBe("boolean");
+      expect(Array.isArray(e.warnungen)).toBe(true);
+    }
+    expect(g.zugangsinventur && g.zugangsinventur.fehler).toBeUndefined();
+    expect(g.zugangsinventur.summe).toEqual({ ohnePerson: 0, mitPerson: 0, mitPlatzhalter: 0, erstanmeldung: 0 });
+    expect(Array.isArray(g.zugangsinventur.betriebe)).toBe(true);
+    expect(JSON.stringify(g.registrierung)).not.toMatch(/pfeffer-nur-zum-pruefen|"person"|"herkunft"|abcdef0123456789/);
+    expect(JSON.stringify(g.zugangsinventur)).not.toMatch(/pfeffer-nur-zum-pruefen|"person"|"code"|"hash"/);
+  });
 });
 
 describe("Anzeige", () => {
@@ -179,5 +196,176 @@ describe("Anzeige", () => {
       handeln: () => {}, pushAn: () => {}, laeuft: false }));
     expect(mit).toContain("Letzte erfolgreiche Sicherung vor 2 Stunden");
     expect(renderToStaticMarkup(React.createElement(MeldungenInhalt, { m, handeln: () => {}, pushAn: () => {}, laeuft: false }))).not.toContain("Betriebszustand");
+  });
+
+  it("Öffentliche Registrierung: Tageszahlen, Warnungen, Deckel; fail-closed bei fehlenden oder kaputten Feldern und ohne Leckage", () => {
+    const voll = [
+      {
+        tag: "2026-12-20",
+        registrierung: { erfolg: 3, gebremst: 25, fehler: 1 },
+        verifizieren: { erfolg: 2, gebremst: 0, abgewiesen: 1 },
+        testbetriebe: { angelegt: 4, grenze: 5, tagesgrenzeAbgewiesen: 2 },
+        gedeckelt: true,
+        warnungen: ["testbetriebe-nahe-grenze", "registrierung-viele-gebremst", "unbekannt-secret-abc"],
+        email: "geheim@example.invalid",
+        code: "CODE-GEHEIM-1",
+      },
+      {
+        tag: "2026-12-19",
+        registrierung: { erfolg: 1, gebremst: 0, fehler: 0 },
+        verifizieren: { erfolg: 1, gebremst: 0, abgewiesen: 0 },
+        testbetriebe: { angelegt: 1, grenze: 5, tagesgrenzeAbgewiesen: 0 },
+        gedeckelt: false,
+        warnungen: [],
+      },
+    ];
+    const html = renderToStaticMarkup(React.createElement(RegistrierungKarte, { eintraege: voll }));
+    expect(html).toContain("Öffentliche Registrierung");
+    expect(html).toContain("2026-12-20");
+    expect(html).toContain("Registrierungen: 3 ok, 25 gebremst (429), 1 Fehler");
+    expect(html).toContain("Bestätigungen: 2 ok, 0 gebremst, 1 abgewiesen");
+    expect(html).toContain("Konto-Testbetriebe: 4/5, 2 an der Grenze abgewiesen");
+    expect(html).toContain("gezählt bis zum Deckel");
+    expect(html).toContain("Konto-Testbetriebe nahe Tagesgrenze");
+    expect(html).toContain("Viele gebremste Registrierungen (429)");
+    expect(html).toContain("Weitere Warnung");
+    expect(html).toContain(">ok<");
+    expect(html).not.toMatch(/geheim@example\.invalid|CODE-GEHEIM-1|unbekannt-secret-abc/);
+
+    for (const leer of [undefined, null, [], "kaputt"]) {
+      const h = renderToStaticMarkup(React.createElement(RegistrierungKarte, { eintraege: leer }));
+      expect(h).toContain("nicht lesbar");
+      expect(h).toContain("Registrierungsdaten nicht verfügbar.");
+      expect(h).not.toContain("Registrierungen: 0");
+    }
+    const fehlerTag = renderToStaticMarkup(React.createElement(RegistrierungKarte, { eintraege: [{ tag: "2026-12-20", fehler: "nicht lesbar" }] }));
+    expect(fehlerTag).toContain("2026-12-20");
+    expect(fehlerTag).toContain("Tageswerte konnten nicht gelesen werden.");
+    expect(fehlerTag).not.toContain("Registrierungen: 0");
+
+    const unvollstaendig = renderToStaticMarkup(React.createElement(RegistrierungKarte, {
+      eintraege: [{ tag: "2026-12-20", registrierung: { erfolg: 1, gebremst: 0 } }],
+    }));
+    expect(unvollstaendig).toContain("unvollständig");
+    expect(unvollstaendig).not.toContain("Registrierungen:");
+
+    const fehlendeWarnungen = renderToStaticMarkup(React.createElement(RegistrierungKarte, {
+      eintraege: [{
+        tag: "2026-12-20",
+        registrierung: { erfolg: 1, gebremst: 0, fehler: 0 },
+        verifizieren: { erfolg: 1, gebremst: 0, abgewiesen: 0 },
+        testbetriebe: { angelegt: 0, grenze: 5, tagesgrenzeAbgewiesen: 0 },
+        gedeckelt: false,
+      }],
+    }));
+    expect(fehlendeWarnungen).toContain("unvollständig");
+    expect(fehlendeWarnungen).not.toContain(">ok<");
+  });
+
+  it("Zugangsinventur: Summen, Ausgenommen, Betriebe, Rollen, Übergang; fail-closed und ohne Geheimnis-/PII-Lecks", () => {
+    const inv = {
+      stand: "2026-12-20T10:00:00.000Z",
+      summe: { ohnePerson: 2, mitPerson: 1, mitPlatzhalter: 1, erstanmeldung: 1, uebergangFaellig: 1 },
+      ausgenommen: { demo: 1, gesperrt: 2, abgelaufen: 0, betreiber: 1, sicherung: 1, unlesbar: 0 },
+      betriebe: [
+        {
+          raum: "raum-a",
+          betrieb: "m-a",
+          ohnePerson: 2,
+          mitPerson: 1,
+          mitPlatzhalter: 1,
+          erstanmeldung: 0,
+          rollen: {
+            planer: { ohnePerson: 2, mitPerson: 0, mitPlatzhalter: 1 },
+            mitarbeiter: { ohnePerson: 0, mitPerson: 1, mitPlatzhalter: 0 },
+            sonderrolle: { ohnePerson: 0, mitPerson: 0, mitPlatzhalter: 0 },
+          },
+          uebergang: { tag: 65, faellig: true },
+          code: "PRUEF-CODE-LEAK",
+          hash: "HASH-LEAK-9999",
+          name: "Max Mustermann",
+          person: "p_geheim",
+        },
+        {
+          raum: "raum-b",
+          betrieb: "#1",
+          ohnePerson: 0,
+          mitPerson: 0,
+          mitPlatzhalter: 0,
+          erstanmeldung: 1,
+          rollen: {},
+        },
+        {
+          raum: "leak@example.invalid",
+          betrieb: "m-x",
+          ohnePerson: 1,
+          mitPerson: 0,
+          mitPlatzhalter: 0,
+          erstanmeldung: 0,
+          rollen: {},
+        },
+      ],
+    };
+    const html = renderToStaticMarkup(React.createElement(ZugangsinventurKarte, { inventur: inv }));
+    expect(html).toContain("Zugangsinventur");
+    expect(html).toContain("1 Übergang fällig");
+    expect(html).toContain("Ohne Person: 2, Platzhalter: 1, mit Person: 1, Erstanmeldung offen: 1");
+    expect(html).toContain("Ausgenommen: Demo 1, gesperrt 2, abgelaufen 0, Betreiber 1, Sicherung 1, unlesbar 0");
+    expect(html).toContain("raum-a / m-a");
+    expect(html).toContain("Übergang Tag 65 (fällig)");
+    expect(html).toContain("Planung: 2 ohne, 1 Platzhalter");
+    expect(html).toContain("Beschäftigte: 1 mit");
+    expect(html).toContain("raum-b / #1");
+    expect(html).toContain("Betriebseintrag unvollständig oder nicht lesbar.");
+    expect(html).not.toMatch(/PRUEF-CODE-LEAK|HASH-LEAK-9999|Max Mustermann|p_geheim|leak@example\.invalid/);
+
+    for (const bad of [undefined, null, { fehler: "nicht lesbar" }]) {
+      const h = renderToStaticMarkup(React.createElement(ZugangsinventurKarte, { inventur: bad }));
+      expect(h).toContain("nicht lesbar");
+      expect(h).toContain("Zugangsinventur nicht verfügbar.");
+      expect(h).not.toContain("Ohne Person: 0");
+    }
+    const unvollst = renderToStaticMarkup(React.createElement(ZugangsinventurKarte, {
+      inventur: { stand: "2026-12-20T10:00:00.000Z", summe: { ohnePerson: 0 }, ausgenommen: {}, betriebe: [] },
+    }));
+    expect(unvollst).toContain("unvollständig");
+    expect(unvollst).not.toContain("Ohne Person: 0");
+
+    const fehlerUebergang = renderToStaticMarkup(React.createElement(ZugangsinventurKarte, {
+      inventur: {
+        ...inv,
+        summe: { ohnePerson: 1, mitPerson: 0, mitPlatzhalter: 0, erstanmeldung: 0 },
+        betriebe: [{ raum: "raum-c", betrieb: "m-c", ohnePerson: 1, mitPerson: 0, mitPlatzhalter: 0, erstanmeldung: 0, rollen: {}, uebergang: { tag: -1 } }],
+      },
+    }));
+    expect(fehlerUebergang).toContain("Übergang unvollständig");
+
+    const sauber = renderToStaticMarkup(React.createElement(ZugangsinventurKarte, {
+      inventur: {
+        stand: "2026-12-20T10:00:00.000Z",
+        summe: { ohnePerson: 0, mitPerson: 2, mitPlatzhalter: 0, erstanmeldung: 0 },
+        ausgenommen: { demo: 0, gesperrt: 0, abgelaufen: 0, betreiber: 1, sicherung: 0, unlesbar: 0 },
+        betriebe: [],
+      },
+    }));
+    expect(sauber).toContain(">ok<");
+    expect(sauber).toContain("Keine aktiven Betriebszugänge gezählt.");
+  });
+
+  it("BetreiberLageInhalt bindet Registrierung, Zugangsinventur und Protokoll zusammen (fail-closed bei fehlenden Feldern)", () => {
+    const html = renderToStaticMarkup(React.createElement(BetreiberLageInhalt, {
+      d: { zaehl: {}, protokoll: { treffer: 0, zeilen: [] } },
+      tage: 7,
+      art: "",
+      ausgang: "",
+      setze: () => {},
+      laeuft: false,
+    }));
+    expect(html).toContain("Öffentliche Registrierung");
+    expect(html).toContain("Registrierungsdaten nicht verfügbar.");
+    expect(html).toContain("Zugangsinventur");
+    expect(html).toContain("Zugangsinventur nicht verfügbar.");
+    expect(html).toContain("Protokoll-Einsicht");
+    expect(html).toContain("Keine Zeilen im gewählten Zeitraum.");
   });
 });
