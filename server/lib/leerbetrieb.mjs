@@ -66,7 +66,7 @@ export function baueLeerenBetrieb({ name, branche, email, land, raum, laeuftAb, 
   const einheiten = [{
     id: "e1",
     name: `${label} 1`,
-    farbe: "#017070",
+    farbe: "#1D4ED8",
     versatz: 0,
     pool: false,
     standortId: "st1",

@@ -9,7 +9,6 @@ import { Icon } from "../gestalt/icons.jsx";
 import { Zelle, Sheet } from "../ui/leisten.jsx";
 import { besetzung, ersatzVorschlaege, sollAnzeige, BEDARF_OFFEN_TEXT } from "../lib/fachlogik.js";
 import { anfrageText, folgenPruefen } from "../lib/planhilfen.js";
-import { FONT } from "../ui/schriftart.js";
 
 
 export function Schnellbesetzung({ sitz, datum, dienstId, akt, onClose }) {
@@ -113,7 +112,7 @@ export function Schnellbesetzung({ sitz, datum, dienstId, akt, onClose }) {
       <div style={{ paddingTop: 18, borderTop: `1px solid ${C.lineSoft}` }}>
         <Lab style={{ marginBottom: 10 }}>Oder Anfrage versenden</Lab>
         <pre className="karte" style={{ padding: 14, fontSize: 12.5, whiteSpace: "pre-wrap",
-          fontFamily: FONT, color: C.dim, margin: "0 0 14px", lineHeight: 1.5 }}>{nachricht}</pre>
+          fontFamily: "inherit", color: C.dim, margin: "0 0 14px", lineHeight: 1.5 }}>{nachricht}</pre>
         <div style={{ display: "flex", gap: 10, flexWrap: "wrap" }}>
           <Btn kind="primary" onClick={() => versenden("whatsapp")}>Über WhatsApp</Btn>
           <Btn onClick={() => versenden("sms")}>Als SMS</Btn>

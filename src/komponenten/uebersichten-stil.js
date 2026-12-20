@@ -145,7 +145,7 @@ button.uv-zelle{cursor:pointer;}
 .uv-text{margin:0; font-size:14px; line-height:1.55;}
 .uv-k .titel{display:block; font-size:16px; font-weight:600; letter-spacing:-.01em;}
 .uv-k small.uv-leise{display:block; font-size:12.5px; margin-top:3px;}
-.uv-chip.violett{background:var(--v4-violet-light, var(--st-still)); color:var(--v4-violet, var(--st-akzent));}
+.uv-chip.violett{background:var(--v4-nacht-flaeche, var(--st-still)); color:var(--v4-nacht, var(--st-akzent));}
 .uv-schritt{gap:10px; padding:18px;}
 .uv-schritt.jetzt{outline:2px solid var(--st-akzent); outline-offset:-2px;}
 /* .uv-schritt.fremd: keine Abdunklung mehr (opacity .72 unterschritt 4,5:1, WCAG 1.4.3); die zuständige Rolle steht als Text im Schritt. */

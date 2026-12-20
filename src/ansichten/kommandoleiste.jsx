@@ -5,7 +5,6 @@ import { NUM } from "../ui/thema.js";
 import { heute } from "../lib/datum.js";
 import { Icon } from "../gestalt/icons.jsx";
 import { kommandoSuche } from "../lib/fachlogik.js";
-import { FONT } from "../ui/schriftart.js";
 
 
 /* ==========================================================================
@@ -86,7 +85,7 @@ export function Kommandoleiste({ sitz, nav, akt, offen, onClose, gehZu, oeffneTa
             }}
             placeholder="Ansicht, Person, Datum oder Aktion …"
             style={{ flex: 1, border: "none", outline: "none", background: "transparent",
-              fontFamily: FONT, fontSize: 17, color: C.text }} />
+              fontFamily: "inherit", fontSize: 17, color: C.text }} />
           <kbd style={{ fontSize: 11, color: C.dimmer, background: C.lineSoft,
             padding: "3px 7px", borderRadius: "var(--v4-r-klein)", ...NUM }}>Esc</kbd>
         </div>
@@ -100,7 +99,7 @@ export function Kommandoleiste({ sitz, nav, akt, offen, onClose, gehZu, oeffneTa
               <div key={k} id={`suchtreffer-${k}`} role="option" aria-selected={i === k}
                 onMouseEnter={() => setI(k)} onClick={() => waehlen(t)}
                 style={{ display: "flex", alignItems: "center", gap: 14, padding: "12px 22px", cursor: "pointer",
-                  background: i === k ? "rgba(43,44,37,.07)" : "transparent" }}>
+                  background: i === k ? C.flaecheStill : "transparent" }}>
                 <span style={{ width: 27, height: 27, borderRadius: "var(--v4-r-klein)", flexShrink: 0, fontSize: 13,
                   display: "flex", alignItems: "center", justifyContent: "center",
                   background: C.bg, color: C.dim }}><Icon n={SYM[t.art] || "info"} size={15} /></span>

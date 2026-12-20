@@ -61,6 +61,7 @@ import { ohneZeitnachweis } from "./zeitnachweis-nachtrag.mjs";   // 17.12.: mob
 import { ohneMeineDaten } from "./meine-daten-nachtrag.mjs";   // 17.12.: mobil.jsx „Meine Daten“ (Auskunft) im Telefon-Mehr, 3 Stellen, Kommentar dort
 import { ohneAntragAntwort } from "./antrag-antwort-nachtrag.mjs";   // 17.12.: mobil.jsx Antwort der Planung bei mehrtägigen Anträgen, 1 Stelle, Kommentar dort
 import { ohneTelefonMessung } from "./telefon-messung-nachtrag.mjs";   // 17.12.: mobil.jsx Namen der Tageskacheln beginnen mit dem sichtbaren Text, 5 Stellen, Kommentar dort
+import { ohneCr12LegacyCss } from "./cr12-legacy-css-nachtrag.mjs";   // CR-12-APP-FIX: gestalt/stil.js (.m-wort entfernt, --v4-Tokens)
 
 const WURZEL = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const lies = (d) => readFileSync(path.join(WURZEL, d), "utf8").replace(/\r\n/g, "\n");
@@ -572,7 +573,7 @@ function rueckgerechnetMobil() {
 
 /** Heutiger stil.js-Quelltext mit den alten Werten zurückgesetzt. */
 function rueckgerechnetStil(tabelle = STIL_ZUORDNUNG) {
-  let t = ohneW110Kopfband(STIL, ohnePerf1212(STIL, lies(STIL)));   // W110 Kopfband: Nachtrag pruefungen/w110-nachtrag.mjs, danach wie bisher
+  let t = ohneW110Kopfband(STIL, ohnePerf1212(STIL, ohneCr12LegacyCss(STIL, lies(STIL))));   // W110 Kopfband + CR-12-APP-FIX, danach wie bisher
   for (const s of tabelle) t = t.split(s.nachher).join(s.vorher);
   return t;
 }

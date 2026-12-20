@@ -39,6 +39,7 @@ import { ohneImportVorlage } from "./import-vorlage-nachtrag.mjs";   // 17.12.: 
 import { ohneW19aImport } from "./w19a-import-nachtrag.mjs";   // W19-A: aria-label und Leerzeilen-Hinweis im Textimport (Kommentar dort)
 import { ohneFrage1212 } from "./frage-1212-nachtrag.mjs";   // Rückfrage nach abgeschlossenem Import (Kommentar dort)
 import { neuW107, ohneNeuW107, befundeNeuW107 } from "./w107-nachtrag.mjs";   // W107: Zuordnung nach dem ersten Navigationsweg
+import { ohneCr12LegacyCss } from "./cr12-legacy-css-nachtrag.mjs";   // CR-12-APP-FIX: C.dangerLight statt rgba(179,38,30,…)
 
 const WURZEL = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const lies = (d) => readFileSync(path.join(WURZEL, d), "utf8").replace(/\r\n/g, "\n");
@@ -129,10 +130,11 @@ const FUSS_1212 = { datei: "src/ansichten/import-datei.jsx", zeilen: [], ersetzt
     '      {z.schritt !== "fertig" && <div style={{ display: "flex", justifyContent: "flex-start", marginTop: 16 }}>\n        <Btn kind="quiet" onClick={schliessen}>Abbrechen</Btn></div>}']] };
 const ABWEICHUNGEN = [EINHAENGUNG, DATEI_HINWEISE, LANDEPUNKT_W5, FRIST_W188, VORSCHAU_ANW, ANREDE_1112, FUSS_1212];
 
-/** Begründete Ausnahmen (V4-3d): rote Tönungen ohne Token, das Kontrast UND Fehlertönung hält. */
-const AUSNAHMEN = [
-  { datei: "src/ansichten/import.jsx", wo: "Prüfpunkt „nein“", literal: "rgba(179,38,30,.12)", rgb: [179, 38, 30], a: 0.12 },
-  { datei: "src/ansichten/import-datei.jsx", wo: "Fehlermeldung (role=alert)", literal: "rgba(179,38,30,.10)", rgb: [179, 38, 30], a: 0.10 },
+/** Begründete Ausnahmen (V4-3d): CR-12-APP-FIX hat beide roten rgba-Literale auf C.dangerLight umgestellt (0 Restliterale). */
+const AUSNAHMEN = [];
+const ERSETZTE_ROT_TOENUNGEN = [
+  { datei: "src/ansichten/import.jsx", wo: "Prüfpunkt „nein“", rgb: [179, 38, 30], a: 0.12 },
+  { datei: "src/ansichten/import-datei.jsx", wo: "Fehlermeldung (role=alert)", rgb: [179, 38, 30], a: 0.10 },
 ];
 
 /** Deckende Mischung von rgba(r,g,b,a) auf `grund` (Hex), wie vorher dargestellt. */
@@ -146,7 +148,7 @@ const r3 = (x) => Math.round(x * 1000) / 1000;
 function rueckgerechnet(datei) {
   const stellen = IMPORT_ZUORDNUNG[datei];
   let i = 0;
-  let t = ohneW19aImport(datei, ohneFrage1212(datei, ohneImportVorlage(datei, lies(datei)))).replace(/borderRadius: "var\(--v4-r-([a-z]+)\)"/g, (m, stufe) => {
+  let t = ohneW19aImport(datei, ohneFrage1212(datei, ohneImportVorlage(datei, ohneCr12LegacyCss(datei, lies(datei))))).replace(/borderRadius: "var\(--v4-r-([a-z]+)\)"/g, (m, stufe) => {
     const s = stellen[i++];
     if (!s || s.stufe !== stufe) return m;          // fällt unten über die Prüfsumme auf
     return `borderRadius: ${s.alt}`;
@@ -178,8 +180,8 @@ describe("V4-3b Import: Messung", () => {
     expect(mitLiteral).toEqual([]);
     expect(e.farbLiterale).toBe(AUSNAHMEN.length);
     /* „voll V4“ = Form und Farbe ohne Literale; beide Dateien tragen je eine Ausnahme, also 0/2 (Inline-Stile zählen nicht). */
-    expect(e.farbrein).toBe(1);   // W107: nur import-schicht.jsx
-    expect(e.voll).toBe(1);       // W107: nur import-schicht.jsx; die zwei Dateien mit Ausnahme bleiben 0/2
+    expect(e.farbrein).toBe(3);   // CR-12-APP-FIX: alle drei Import-Dateien frei von Farbliteralen (C.dangerLight)
+    expect(e.voll).toBe(3);       // CR-12-APP-FIX: alle drei Import-Dateien voll V4/Crystal
   }, 60000);
 
   it("feste Tabelle: jede Stelle trägt genau die Stufe der Zuordnungsregel", async () => {
@@ -240,13 +242,14 @@ describe("V4-3b Import: Messung", () => {
 });
 
 describe("V4-3b Import: Farbe", () => {
-  it("Prüfpunkt „ja“: C.okLight statt rgba-Literal; die Ausnahmen stehen unverändert und sind die einzigen Literale", () => {
+  it("Prüfpunkte „ja“/„nein“ und Fehlermeldung: C.okLight / C.dangerLight statt rgba-Literalen", () => {
     const q = ohneKommentare(lies(FARBE.datei));
-    expect(q.split(FARBE.nachher)).toHaveLength(2);
+    expect(q.split("background: z.ok ? C.okLight : C.dangerLight,")).toHaveLength(2);
     expect(q).not.toContain("rgba(46,107,79");
+    expect(q).not.toContain("rgba(179,38,30");
     const rest = Object.keys(IMPORT_ZUORDNUNG).flatMap((d) => (ohneKommentare(lies(d)).match(/rgba?\([^)]*\)|#[0-9a-fA-F]{3,8}\b/g) || [])
       .map((l) => `${d}: ${l}`));
-    expect(rest.sort()).toEqual(AUSNAHMEN.map((x) => `${x.datei}: ${x.literal}`).sort());
+    expect(rest).toEqual([]);
   });
 
   it("Prüfpunkt „ja“: Haken (C.ok) auf C.okLight hell und dunkel nicht schlechter als vorher (1.4.3/1.4.11)", () => {
@@ -270,21 +273,11 @@ describe("V4-3b Import: Farbe", () => {
       dunkel: { vorher: 12.139, jetzt: 12.849, punktVorher: 1.112, punktJetzt: 1.051 } });   // Crystal 1.5, Stufe b (Betreiberwerte hell): jetzt >= vorher, beide Themes
   });
 
-  it("Ausnahmen: kein Token mit Fehlertönung hält den Kontrast; zulässig wären nur neutrale Flächen", () => {
+  it("CR-12: C.danger auf C.dangerLight hält WCAG AA (≥ 4,5:1) hell und dunkel", () => {
     const H = v4AlsAltePalette("hell"), D = v4AlsAltePalette("dunkel");
-    const deckend = Object.keys(H).filter((k) => /^#[0-9a-f]{6}$/i.test(H[k]) && /^#[0-9a-f]{6}$/i.test(D[k]));
-    for (const x of AUSNAHMEN) {
-      const zulaessig = deckend.filter((k) => [H, D].every((p) =>
-        kontrastVon(p.danger, p[k]) >= kontrastVon(p.danger, altMisch(x.rgb, x.a, p.flaeche))));
-      /* V4-Tokens Version 2 (Designreferenz 2026-12-03): Mit den Referenztönen hält C.dangerLight (der naheliegende
-         Token) beim Prüfpunkt „nein“ den Kontrast jetzt in beiden Themes; bg (Referenzgrund, kräftiger) nicht mehr. Die Ausnahme in der Datei
-         bleibt unverändert (keine Umgestaltung festgeschriebener Ansichten in dieser Änderung); ihr Ersatz durch
-         C.dangerLight ist ab Version 2 zulässig (Folgepunkt). Version 1: ["bg", "flaeche", "aufAkzent"]. */
-      /* Version 4 (Crystal 1.5): Der dunkle Grund (#060b13) ist dunkler als jede Fehlertönung; vor hellem Fehlertext hält er den
-         Kontrast jetzt auch dunkel, dangerLight (kräftiges Rot-Rosa statt Referenz-Tönung) dafür nicht mehr in beiden Themes.
-         Strenger als zuvor: zulässig sind ausschließlich neutrale Flächen (kein Token mit Fehlertönung). */
-      expect(zulaessig.filter((k) => !["bg", "flaeche", "aufAkzent"].includes(k)), `${x.wo}: nur neutrale Flächen`).toEqual([]);
-      expect(zulaessig, x.wo).toEqual(["bg", "flaeche", "aufAkzent"]);
+    for (const x of ERSETZTE_ROT_TOENUNGEN) {
+      expect(kontrastVon(H.danger, H.dangerLight), `hell ${x.wo}`).toBeGreaterThanOrEqual(4.5);
+      expect(kontrastVon(D.danger, D.dangerLight), `dunkel ${x.wo}`).toBeGreaterThanOrEqual(4.5);
     }
   });
 });
@@ -323,7 +316,8 @@ describe("V4-3b Import: Darstellung", () => {
     const z = a.zustand();
     expect(z.fehler).toMatch(/10 MB/);
     const x = renderToStaticMarkup(h(ImportDateiAnsicht, { z, a, onClose() {} }));
-    expect(x).toMatch(/<div role="alert" style="padding:10px 14px;border-radius:var\(--v4-r-klein\);margin-bottom:14px;font-size:13.5px;background:rgba\(179,38,30,.10\)/);
+    expect(x).toMatch(/<div role="alert" style="padding:10px 14px;border-radius:var\(--v4-r-klein\);margin-bottom:14px;font-size:13.5px;background:#ffeaec;color:#a6204b"/);
+    expect(x).not.toContain("rgba(179,38,30");
     expect(x).not.toMatch(/border-radius:8px/);
     expect(x).toContain('aria-label="Datei für den Personalimport"');
   });

@@ -220,8 +220,8 @@ button.kachel{cursor:pointer; display:block; width:100%;}
 .kachel-wert .einheit{font-size:13.5px; font-weight:500; color:${C.dim};}
 .kachel-sub{font-size:12.5px; color:${C.dim}; margin-top:6px; line-height:1.45;}
 .kachel-bild{margin-top:14px;}
-.kachel.hervor-warn{border-color:color-mix(in srgb, var(--c-warn) 42%, var(--c-line));}
-.kachel.hervor-danger{border-color:color-mix(in srgb, var(--c-danger) 42%, var(--c-line));}
+.kachel.hervor-warn{border-color:color-mix(in srgb, var(--v4-warn) 42%, var(--v4-line));}
+.kachel.hervor-danger{border-color:color-mix(in srgb, var(--v4-danger) 42%, var(--v4-line));}
 
 .leitraster{display:grid; grid-template-columns:minmax(0,1fr) var(--seite,360px); gap:16px; align-items:start;}
 .leitraster > .haupt, .leitraster > .seite{min-width:0; display:flex; flex-direction:column; gap:16px;}
@@ -292,7 +292,7 @@ button.kachel{cursor:pointer; display:block; width:100%;}
 .schichtkarte{padding:calc(var(--pad-y) + 6px) calc(var(--pad-x) + 2px); cursor:pointer; min-width:0;
   transition:box-shadow .16s, border-color .16s;}
 .schichtkarte:hover{box-shadow:var(--schatten-hoch); border-color:${C.lineStark};}
-.schichtkarte.luecke{border-color:color-mix(in srgb, var(--c-danger) 40%, var(--c-line));}
+.schichtkarte.luecke{border-color:color-mix(in srgb, var(--v4-danger) 40%, var(--v4-line));}
 .schichtkarte .kopf{display:flex; align-items:center; gap:10px;}
 .schichtkarte .name{font-size:14.5px; font-weight:620;}
 .schichtkarte .zeit{font-size:12px; color:${C.dim};}
@@ -400,7 +400,6 @@ button.kachel{cursor:pointer; display:block; width:100%;}
 .m-kopf{position:sticky; top:0; z-index:40; padding:10px 18px; display:flex; align-items:center; gap:12px;
   background:var(--c-kopf-grund); backdrop-filter:saturate(160%) blur(12px);
   -webkit-backdrop-filter:saturate(160%) blur(12px); border-bottom:1px solid ${C.line};}
-.m-wort{flex:1; display:flex; align-items:center; font-size:15.5px; font-weight:700; letter-spacing:.14em; color:${C.text};}
 .m-postknopf{position:relative; width:46px; height:46px; border:1px solid ${C.line}; border-radius:50%;
   background:${C.flaeche}; color:${C.dim}; cursor:pointer; display:flex; align-items:center; justify-content:center;}
 .m-zahl{position:absolute; top:-4px; right:-4px; min-width:19px; height:19px; padding:0 4px; border-radius:var(--v4-r-pille);

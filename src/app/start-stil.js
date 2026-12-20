@@ -153,7 +153,7 @@ export const startStil = () => `
 .bt-einheit b{display:block; font-weight:600;} .bt-einheit small{display:block; color:var(--st-dim); font-size:13px; margin-top:1px;}
 .bt-rechts{min-width:0;}
 .st-chip.gruen{background:var(--v4-ok-light, var(--c-ok-light)); color:var(--v4-ok, var(--c-ok));}
-.st-chip.violett{background:var(--v4-violet-light, var(--st-still)); color:var(--v4-violet, var(--c-violet));}
+.st-chip.violett{background:var(--v4-nacht-flaeche, var(--st-still)); color:var(--v4-nacht, var(--c-violet));}
 /* Monatsknopf im Seitenkopf (Referenz 34, src/komponenten/monatsknopf.jsx) */
 .mk-monat{display:inline-flex; align-items:center; gap:4px;}
 .mk-monat button{display:inline-flex; align-items:center; gap:8px; height:40px; border:0; cursor:pointer; font:inherit;

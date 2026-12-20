@@ -14,6 +14,17 @@
    und Vietnamesisch mitzuliefern kostet Ladezeit ohne Gegenwert.
    ========================================================================== */
 
+/* Crystal 1.5 (O6 A, 16.12.2026): Geist als lokale Primärschrift (SIL OFL 1.1,
+   Lizenztext in src/crystal15/Geist-OFL.txt), damit auch Ansichten außerhalb
+   :root[data-v4-app] (Einstieg, Fehlerseiten, native Dialoge) Geist laden. */
+@font-face {
+  font-family: "Geist";
+  font-style: normal;
+  font-display: swap;
+  font-weight: 100 900;
+  src: url("./crystal15/Geist.woff2") format("woff2");
+}
+
 /* Instrument Sans (Designreferenz 2026-12-03, V4-Tokens Version 2; vorher Inter).
    Variable Schrift (Achse wght 400–700), Dateien byte-gleich aus den woff2 der
    Designreferenz (design/referenz, Lateinisch und Lateinisch erweitert, dort
@@ -48,6 +59,6 @@
    dort, wo etwas außerhalb der gestalteten Behälter steht — Fehlerseiten,
    das Feld für den Zugangscode vor dem ersten Rendern, native Dialoge. */
 html, body {
-  font-family: "Instrument Sans", -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto,
+  font-family: "Geist", "Instrument Sans", -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto,
     system-ui, sans-serif;
 }

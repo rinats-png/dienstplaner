@@ -47,21 +47,21 @@ export function leererMandant(name, branche, anschrift, kontakt) {
     },
 
     einheiten: [{ id: einheitId, name: "Schichtgruppe A", standortId,
-      pool: false, farbe: "#017070" }],
+      pool: false, farbe: "#1D4ED8" }],
 
     /* Drei übliche Dienstarten. Wer anders fährt, ändert sie — aber
        niemand startet vor einer leeren Liste. */
     dienstarten: [
       { id: "F", name: "Frühdienst", kurz: "F", start: "06:00", ende: "14:00",
-        pause: 30, farbe: "#017070", ort: "", posten: false, quelle: null,
+        pause: 30, farbe: "#1D4ED8", ort: "", posten: false, quelle: null,
         faktor: 1, form: "regel", fachkraftQuote: null, zweiterAbschnitt: null,
         mindest: { mo_do: 2, fr: 2, sa: 1, so: 1 }, mindestQual: {} },
       { id: "S", name: "Spätdienst", kurz: "S", start: "14:00", ende: "22:00",
-        pause: 30, farbe: "#955410", ort: "", posten: false, quelle: null,
+        pause: 30, farbe: "#B03A0A", ort: "", posten: false, quelle: null,
         faktor: 1, form: "regel", fachkraftQuote: null, zweiterAbschnitt: null,
         mindest: { mo_do: 2, fr: 2, sa: 1, so: 1 }, mindestQual: {} },
       { id: "N", name: "Nachtdienst", kurz: "N", start: "22:00", ende: "06:00",
-        pause: 30, farbe: "#316C81", ort: "", posten: false, quelle: null,
+        pause: 30, farbe: "#7C3AED", ort: "", posten: false, quelle: null,
         faktor: 1, form: "regel", fachkraftQuote: null, zweiterAbschnitt: null,
         mindest: { mo_do: 1, fr: 1, sa: 1, so: 1 }, mindestQual: {} },
     ],

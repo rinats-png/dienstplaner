@@ -95,7 +95,7 @@ export function Zelle({ da, abw, size = 28, blass }) {
       display: "flex", alignItems: "center", justifyContent: "center", border: `1.5px dashed ${m.farbe}88`,
       color: lesbar(m.farbe), fontSize: size < 24 ? 10 : 12, fontWeight: 700, ...NUM }}>{m.kurz}</div>; }
   if (!da) return <div style={{ width: size, height: size, borderRadius: Math.round(size * .3),
-    background: "rgba(20,20,25,.045)", display: "flex", alignItems: "center", justifyContent: "center",
+    background: "var(--v4-flaeche-still)", display: "flex", alignItems: "center", justifyContent: "center",
     color: C.dimmer, fontSize: 13 }}>·</div>;
   return <div title={`${da.name} ${zeitText(da)}`} 
     style={{ width: size, height: size, borderRadius: Math.round(size * .3), display: "flex", alignItems: "center",
@@ -105,7 +105,7 @@ export function Zelle({ da, abw, size = 28, blass }) {
 export function Balken({ ist, soll, tone }) {
   const pct = Math.min(100, (ist / Math.max(1, soll)) * 100);
   const col = tone === "danger" ? C.danger : tone === "warn" ? C.warn : C.ok;
-  return <div style={{ height: 5, background: "rgba(20,20,25,.08)", borderRadius: "var(--v4-r-pille)", overflow: "hidden" }}>
+  return <div style={{ height: 5, background: "var(--v4-line-soft)", borderRadius: "var(--v4-r-pille)", overflow: "hidden" }}>
     <div style={{ width: `${pct}%`, height: "100%", background: col, borderRadius: "var(--v4-r-pille)", transition: "width .4s cubic-bezier(.4,0,.2,1)" }} /></div>;
 }
 /* Welche Blätter gerade offen sind, in der Reihenfolge des Öffnens.

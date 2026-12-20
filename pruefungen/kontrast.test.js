@@ -342,11 +342,14 @@ const ueberFlaeche = (farbe, grund, a) => "#" + [1, 3, 5].map((i) => Math.round(
 
 describe("V4-3d-B1 Planzelle: Schrift auf der Tönung ≥ 4,5:1 (alle Dienstfarben, hell und dunkel)", () => {
   /* Alle Dienstfarben aus dem Quelltext: jede `farbe: "#…"` in fachlogik.js und mandant-anlage.js, außer den bekannten
-     Nicht-Dienstfarben (Einheit/Standort #0369A1, Wunschart #2E6B4F und #8A5A00). Eine neue Farbe wird so mitgeprüft. */
+     Nicht-Dienstfarben (Einheit/Standort #0369A1, Wunschart #2E6B4F und #8A5A00), zuzüglich der drei historischen
+     Mandantenvorlagen-Töne (CR-12: in mandant-anlage.js durch Crystal-Standard #1D4ED8/#B03A0A/#7C3AED abgelöst, für
+     Altbestände weiter auf ≥ 4,5:1 mitgeprüft). */
   const NICHT_DIENST = new Set(["#0369A1", "#2E6B4F", "#8A5A00"]);
+  const ALTBESTAND_DIENSTFARBEN = ["#017070", "#955410", "#316C81"];
   const aus = (d) => (readFileSync(new URL(`../src/lib/${d}`, import.meta.url), "utf8").match(/farbe: *"(#[0-9A-Fa-f]{6})"/g) || [])
     .map((s) => s.match(/#[0-9A-Fa-f]{6}/)[0].toUpperCase());
-  const DIENSTFARBEN = [...new Set([...aus("fachlogik.js"), ...aus("mandant-anlage.js")])].filter((f) => !NICHT_DIENST.has(f)).sort();
+  const DIENSTFARBEN = [...new Set([...aus("fachlogik.js"), ...aus("mandant-anlage.js"), ...ALTBESTAND_DIENSTFARBEN])].filter((f) => !NICHT_DIENST.has(f)).sort();
   const FLAECHEN = (pal) => ({ Karte: pal.flaeche, Grund: pal.bg, "Wochenende/Feiertag": pal.flaecheStill, Heute: pal.accentLight });
   const DECKKRAFT = 0x1C / 255;
 

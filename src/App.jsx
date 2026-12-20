@@ -34,7 +34,7 @@ class Fehlerauffang extends Component {
     if (!this.state.fehler) return this.props.children;
     const meldung = String(this.state.fehler && this.state.fehler.message || this.state.fehler);
     return (
-      <div style={{ minHeight: "100vh", background: C.bg, color: C.text, fontFamily: FONT,
+      <div style={{ minHeight: "100vh", background: C.bg, color: C.text, fontFamily: "var(--v4-schrift)",
         display: "flex", alignItems: "center", justifyContent: "center", padding: 24 }}>
         {/* Die Fehlerseite ersetzt die ganze Anwendung, auch deren Stilblock — ohne ihn wären die Knöpfe unformatiert. */}
         <style>{bauStyles()}</style>
@@ -375,7 +375,8 @@ const bauStyles = () => `
 
 *{box-sizing:border-box; -webkit-tap-highlight-color:transparent;}
 /* Sichtbarer Fokusring für Tastaturbedienung — überall, nicht nur bei Knöpfen */
-:focus-visible{outline:2px solid ${C.accent}; outline-offset:2px; border-radius:4px;}
+:focus-visible{outline:var(--v4-fokus-breite, 3px) solid var(--v4-focus); outline-offset:var(--v4-fokus-abstand, 2px);
+  box-shadow:0 0 0 var(--v4-fokus-abstand, 2px) var(--v4-focus-innen); border-radius:4px;}
 /* Nur für Bildschirmleser */
 .nurLeser{position:absolute; width:1px; height:1px; padding:0; margin:-1px; overflow:hidden;
   clip:rect(0,0,0,0); white-space:nowrap; border:0;}
@@ -497,12 +498,12 @@ h1.titel b{font-weight:680;}
   transition:border-color .14s, box-shadow .14s;
 }
 .inp:hover,.sel:hover{border-color:${C.steuer};}
-.inp:focus,.sel:focus,textarea.inp:focus{outline:none; border-color:${C.accent};
-  box-shadow:0 0 0 3px ${C.accentLight};}
+.inp:focus,.sel:focus,textarea.inp:focus{outline:var(--v4-fokus-breite, 3px) solid var(--v4-focus); outline-offset:var(--v4-fokus-abstand, 2px);
+  border-color:var(--v4-steuer);}
 .inp::placeholder{color:${C.dim}; opacity:.72;}
 .sel{appearance:none; padding-right:32px;
-  background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='11' height='7' viewBox='0 0 11 7'%3E%3Cpath d='M1 1l4.5 4.5L10 1' stroke='%236B7280' stroke-width='1.6' fill='none' stroke-linecap='round'/%3E%3C/svg%3E");
-  background-repeat:no-repeat; background-position:right 12px center;}
+  background-image:linear-gradient(45deg, transparent 50%, var(--v4-dim) 50%), linear-gradient(135deg, var(--v4-dim) 50%, transparent 50%);
+  background-repeat:no-repeat; background-position:right 18px center, right 13px center; background-size:5px 5px, 5px 5px;}
 
 .pille{display:inline-flex; align-items:center; gap:5px; padding:4px 11px; border-radius:var(--v4-r-pille);
   font-size:12.5px; font-weight:600; background:${C.flaecheStill}; color:${C.dim};
