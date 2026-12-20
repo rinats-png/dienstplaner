@@ -369,9 +369,11 @@ export function nachpruefen(m, stand, eigene, vorgabenBudget, o = {}) {
     return { arbeitVorher: (t) => (t === d ? amTag : arbeit(t)), neu: x.neu };
   };
   const ohneAb = stand && stand.abweichungen ? { ...stand.abweichungen } : {};
+  const pById = new Map(m.personen.map((x) => [x.id, x]));
+  const daById = new Map(m.dienstarten.map((x) => [x.id, x]));
   for (const e of eigene) {
-    const p = m.personen.find((x) => x.id === e.personId);
-    const da = m.dienstarten.find((x) => x.id === e.dienstId);
+    const p = pById.get(e.personId);
+    const da = daById.get(e.dienstId);
     const k = `${e.personId}|${e.datum}`;
     /* Befund 8: wer nicht im Schichtdienst ist, wird nicht automatisch eingeteilt (wie ersatzVorschlaege). */
     if (!p || !da || !stand || !stand.abweichungen || stand.abweichungen[k] !== e.dienstId || anheftungSperrt(anh, e.personId, e.datum)
@@ -772,7 +774,13 @@ export function planeVorschlag(m, ym, opt = {}) {
   const tagMerkErben = (alt, neu, d) => {
     const a = ALT_MERK.get(alt);
     /* Vor dem Erben der Tageskarten: der Wert am geänderten Tag auf dem alten Stand (liegt meist vor). */
-    const vorher = a && a.size ? [...a.keys()].map((id) => [id, pVon.has(id) ? arbeitAuf(alt, pVon.get(id))(d) : null]) : [];
+    const vorher = [];
+    if (a && a.size) {
+      for (const id of a.keys()) {
+        const px = pVon.get(id);
+        vorher.push([id, px ? arbeitAuf(alt, px)(d) : null]);
+      }
+    }
     const t = TAG_MERK.get(alt);
     if (t) { const n = new Map(t); n.delete(d); TAG_MERK.set(neu, n); }
     const von = planSpeicher(alt).map, nach = planSpeicher(neu).map;
