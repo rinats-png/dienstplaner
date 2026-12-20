@@ -53,6 +53,10 @@ export async function sendeMail(an, betreff, text, opt = {}) {
   const smtp = smtpKonfig();
   if (smtp.zustand === "fehler") return { ok: false, fehler: smtp.fehler, klasse: "konfiguration" };
   if (smtp.zustand === "smtp") return sendeSmtp(an, betreff, text, opt, { konfig: smtp, frist: MAIL_FRIST_MS });
+  if (typeof an !== "string" || /[\r\n\0]/.test(an))
+    return { ok: false, fehler: "Empfängeradresse enthält unzulässige Steuerzeichen.", klasse: "dauerhaft", ursache: "empfaenger" };
+  if (typeof betreff !== "string" || /[\r\n\0]/.test(betreff))
+    return { ok: false, fehler: "Betreff enthält unzulässige Zeilenumbrüche.", klasse: "dauerhaft" };
   const schluessel = process.env.RESEND_API_KEY;
   const absender = process.env.CENTRIC_ABSENDER || "CENTRIC <kein-absender@example.invalid>";
   if (!schluessel) {

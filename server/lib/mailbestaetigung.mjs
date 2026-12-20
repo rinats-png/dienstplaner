@@ -106,7 +106,7 @@ export function mailbestaetigungWarnung() {
 /** Die Adresse der Person nach derselben Regel wie der Versand (versand.mjs, mailAdresse). */
 export function personAdresse(p) {
   const a = istObjekt(p) && typeof p.email === "string" ? p.email.trim() : "";
-  return a.includes("@") && a.length <= 254 ? a : null;
+  return a.includes("@") && a.length <= 254 && !/[\r\n\0]/.test(a) ? a : null;
 }
 
 /** HMAC der Adresse (siehe Kopf). @returns {string|null} */

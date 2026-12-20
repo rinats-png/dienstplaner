@@ -257,7 +257,7 @@ export function gewuenscht(person, art) {
 
 const mailAdresse = (p) => {
   const a = typeof p.email === "string" ? p.email.trim() : "";
-  return a.includes("@") && a.length <= 254 ? a : null;
+  return a.includes("@") && a.length <= 254 && !/[\r\n\0]/.test(a) ? a : null;
 };
 
 /** Der Adresswert einer Sperre: HMAC mit dem Server-Schlüssel (CENTRIC_PFEFFER,
