@@ -3497,5 +3497,5 @@ export const einrichtungszugriffSchichtplanUpload = (rumpf) => ezAnfrage("schich
 export const einrichtungszugriffRollen = (rumpf) => ezAnfrage("rollen", { method: "POST", body: JSON.stringify(rumpf) });
 export const einrichtungszugriffUebergeben = (id) => ezAnfrage("uebergeben", { method: "POST", body: JSON.stringify({ id }) });
 export const einrichtungszugriffBearbeiten = (rumpf) => ezAnfrage("bearbeiten", { method: "POST", body: JSON.stringify(rumpf) });
-export const einrichtungszugriffUebernehmen = (id) => ezAnfrage("uebernehmen", { method: "POST", body: JSON.stringify({ id }) });
+export const einrichtungszugriffUebernehmen = (id, hashes = {}) => ezAnfrage("uebernehmen", { method: "POST", body: JSON.stringify({ id, ...(hashes && typeof hashes === "object" ? hashes : {}) }) });
 export const einrichtungszugriffWiderrufen = (id, grund) => ezAnfrage("widerrufen", { method: "POST", body: JSON.stringify({ id, grund }) });
