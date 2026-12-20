@@ -222,21 +222,24 @@ ${startStil()}
    oder unerlaubten Radiusliterale (rahmen-navigation.test.js). */
 
 /* --- Schwebende Glas-Navigation: .m-tabs (Mitarbeiter) & .tabbar (≤ 1024 px) --- */
-.m-tabs{left:10px; right:10px; bottom:calc(10px + env(safe-area-inset-bottom)); height:auto; padding:5px; gap:2px;
+.m-tabs{left:10px; right:10px; bottom:calc(10px + env(safe-area-inset-bottom)); height:auto; padding:5px; gap:3px;
+  overflow-x:auto; scrollbar-width:none; -webkit-overflow-scrolling:touch; overscroll-behavior-x:contain;
   border:var(--c15-kantenbreite) solid var(--c15-licht); border-radius:var(--v4-r-pille);
   box-shadow:var(--c15-kante), var(--c15-tiefe);}
-.m-tabs button{min-height:48px; padding:4px 2px; gap:2px; border-radius:var(--v4-r-pille);
-  border:var(--c15-kantenbreite) solid transparent; font-size:11px; font-weight:520; white-space:nowrap;}
+.m-tabs::-webkit-scrollbar, .tabbar::-webkit-scrollbar{display:none;}
+.m-tabs button{flex:1 0 auto; min-width:56px; min-height:48px; padding:5px 8px; gap:3px; border-radius:var(--v4-r-pille);
+  border:var(--c15-kantenbreite) solid transparent; font-size:11px; line-height:1.15; font-weight:520; white-space:nowrap;}
 .m-tabs button.on{background:var(--rahmen-an-grund); color:var(--rahmen-an-schrift); box-shadow:none; font-weight:650;}
 .m-schale{padding-bottom:calc(88px + env(safe-area-inset-bottom));}
 html:has(.m-tabs){scroll-padding-bottom:calc(96px + env(safe-area-inset-bottom));}
 
 @media (max-width: 1024px){
-  .tabbar{left:10px; right:10px; bottom:calc(10px + env(safe-area-inset-bottom)); padding:5px; gap:2px;
+  .tabbar{left:10px; right:10px; bottom:calc(10px + env(safe-area-inset-bottom)); padding:5px; gap:3px;
+    overflow-x:auto; scrollbar-width:none; -webkit-overflow-scrolling:touch; overscroll-behavior-x:contain;
     border:var(--c15-kantenbreite) solid var(--c15-licht); border-radius:var(--v4-r-pille);
     box-shadow:var(--c15-kante), var(--c15-tiefe);}
-  .tabbar button{min-height:48px; padding:4px 2px; gap:2px; border-radius:var(--v4-r-pille);
-    border:var(--c15-kantenbreite) solid transparent; font-size:10.5px; font-weight:520; white-space:nowrap;}
+  .tabbar button{flex:1 0 auto; min-width:54px; min-height:48px; padding:5px 7px; gap:3px; border-radius:var(--v4-r-pille);
+    border:var(--c15-kantenbreite) solid transparent; font-size:10.5px; line-height:1.15; font-weight:520; white-space:nowrap;}
   .tabbar button.on{background:var(--rahmen-an-grund); color:var(--rahmen-an-schrift); font-weight:650;}
   .sw-root .bereich{padding-bottom:calc(88px + env(safe-area-inset-bottom));}
   html:has(.tabbar){scroll-padding-bottom:calc(96px + env(safe-area-inset-bottom));}
@@ -334,13 +337,12 @@ html:has(.m-tabs){scroll-padding-bottom:calc(96px + env(safe-area-inset-bottom))
   .st-bento{gap:10px; margin-bottom:14px;}
   .st-held-wrap .c15-stufe{max-width:100%; box-sizing:border-box;}
   .st-held-wrap .c15-stufe-inhalt{padding:9px 12px; min-height:52px; max-width:100%; box-sizing:border-box;}
-  .st-held-wrap .c15-stufe-inhalt .st-bes{grid-template-columns:auto minmax(0, 1fr);
-    grid-template-areas:"zahl balken" "zahl pille"; gap:4px 12px; align-items:center; min-width:0; max-width:100%;}
-  .st-held-wrap .st-bes-zahl{gap:5px; align-items:baseline;}
+  .st-held-wrap .c15-stufe-inhalt .st-bes{display:flex; flex-wrap:wrap; gap:6px 12px; align-items:center; min-width:0; max-width:100%;}
+  .st-held-wrap .st-bes-zahl{gap:5px; align-items:baseline; flex:0 0 auto;}
   .st-held-wrap .st-bes-zahl b{font-size:28px;}
   .st-held-wrap .st-bes-zahl span{font-size:11.5px;}
-  .st-held-wrap .st-bes-balken{height:8px; min-width:0;}
-  .st-held-wrap .st-bes-pille{font-size:11.5px; padding:2px 8px; min-width:0; max-width:100%; white-space:normal; overflow-wrap:anywhere;}
+  .st-held-wrap .st-bes-balken{height:8px; min-width:80px; flex:1 1 120px;}
+  .st-held-wrap .st-bes-pille{font-size:11.5px; padding:2px 8px; min-width:0; max-width:100%; flex:0 1 auto; white-space:normal; overflow-wrap:anywhere;}
   .st-k{padding:14px; gap:10px;}
   .st-kk{gap:10px;}
   .st-kk .st-chip{width:34px; height:34px; border-radius:var(--v4-r-mittel);}
@@ -351,7 +353,9 @@ html:has(.m-tabs){scroll-padding-bottom:calc(96px + env(safe-area-inset-bottom))
   .st-status p{margin-top:3px !important; font-size:12.5px; line-height:1.35;}
   .st-zeilen{gap:6px;}
   .st-zeile{padding:8px 10px; gap:8px; border-radius:var(--v4-r-mittel); font-size:13px;}
-  .st-ava{width:24px; height:24px; font-size:10px;}
+  .st-leute{padding-left:0; gap:2px; flex-shrink:0;}
+  .st-ava{width:26px; height:26px; font-size:9.5px; line-height:1; letter-spacing:-.02em; margin-left:0; flex-shrink:0;
+    box-shadow:0 0 0 1px var(--st-hero);}
   .st-werte{gap:6px;}
   .st-wert{padding:8px 10px; border-radius:var(--v4-r-mittel);}
   .st-wert small{font-size:11px;}
@@ -410,8 +414,8 @@ html:has(.m-tabs){scroll-padding-bottom:calc(96px + env(safe-area-inset-bottom))
   .st-aktion b{font-size:11.5px;}
   .st-aktion small{display:none;}
   .st-held-wrap .c15-stufe-inhalt .st-bes{grid-template-columns:minmax(0, 1fr); grid-template-areas:"zahl" "balken" "pille"; gap:6px;}
-  .tabbar button{font-size:10px; padding:4px 1px; gap:2px; min-height:46px;}
-  .m-tabs button{font-size:10.5px; min-height:46px;}
+  .tabbar button{font-size:10px; padding:5px 4px; gap:3px; min-width:52px; min-height:46px;}
+  .m-tabs button{font-size:10.5px; padding:5px 6px; gap:3px; min-width:56px; min-height:46px;}
 }
 
 /* Querformat-Telefone (z. B. 740×360, 844×390, 932×430): maximale Nutzhöhe */
