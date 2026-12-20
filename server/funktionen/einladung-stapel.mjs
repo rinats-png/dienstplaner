@@ -33,8 +33,10 @@ const antwort = (d, status = 200) => new Response(JSON.stringify(d), {
 async function rumpfLesen(req) {
   if (Number(req.headers.get("content-length") || 0) > RUMPF_MAX) return { antwort: antwort({ fehler: "Anfrage zu groß." }, 413) };
   let text;
-  try { text = await req.text(); } catch { text = ""; }
-  if (text.length > RUMPF_MAX) return { antwort: antwort({ fehler: "Anfrage zu groß." }, 413) };
+  try { text = await req.text(); } catch {
+    return { antwort: antwort({ fehler: "Die Anfrage konnte nicht vollständig gelesen werden." }, 400) };
+  }
+  if (Buffer.byteLength(text, "utf8") > RUMPF_MAX) return { antwort: antwort({ fehler: "Anfrage zu groß." }, 413) };
   try {
     const daten = JSON.parse(text || "{}");
     if (!daten || typeof daten !== "object" || Array.isArray(daten)) return { antwort: antwort({ fehler: "Der Rumpf muss ein JSON-Objekt sein." }, 400) };

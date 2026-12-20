@@ -167,8 +167,10 @@ async function rumpfLesen(req) {
   if (laenge > RUMPF_MAX)
     return { ok: false, antwort: antwort({ ok: false, fehler: "zu-gross" }, 413) };
   let text;
-  try { text = await req.text(); } catch { text = ""; }
-  if (text.length > RUMPF_MAX)
+  try { text = await req.text(); } catch {
+    return { ok: false, antwort: antwort({ ok: false, fehler: "unvollstaendige-anfrage" }, 400) };
+  }
+  if (Buffer.byteLength(text, "utf8") > RUMPF_MAX)
     return { ok: false, antwort: antwort({ ok: false, fehler: "zu-gross" }, 413) };
   if (!text.trim()) return { ok: true, daten: {} };
   try {

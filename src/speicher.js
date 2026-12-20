@@ -431,7 +431,7 @@ export async function kontoSitzungUebernehmen(merkmal) {
     if (a.status === 200 && a.headers.get("x-centric-offline") !== "ja") daten = await a.json();
     else await rumpfVerwerfen(a);
   } catch { /* unten */ }
-  if (!vor || vorSitzungsende !== vor || !daten) { await beenden(); return "unklar"; }
+  if (!vor || vorSitzungsende !== vor || !daten || typeof daten.inhaber !== "string" || !daten.inhaber) { await beenden(); return "unklar"; }
   if (daten.inhaber !== vor.inhaber) { await beenden(); return "fremd"; }
   await offlineCacheLeeren();
   token = merkmal; name = daten.name;
@@ -1794,7 +1794,7 @@ async function teilwegSchreiben(auftrag, beimSchliessen, vollGewuenscht, abbruch
   /* W196: Plan-Nachtrag fehlt (409 ABWEICHUNG_VERGANGEN) — wie beim Voll-PUT: kein Konflikt, Auftrag bleibt ausstehend. */
   if (istNachtragAbsage(a.status, d)) { nachtragAbgewiesen(auftrag, d); return { weiter: false, status: 409 }; }
   const satz503 = satzBei503(a.status, d);
-  const f = new Error(String((d.code === "PERSONALNUMMER_DOPPELT" ? d.text : null) || satz503 || d.fehler || r.meldung
+  const f = new Error(String((d.code === "PERSONALNUMMER_DOPPELT" || d.code === "STARTSALDO_ABGEWIESEN" ? d.text : null) || satz503 || d.fehler || r.meldung
     || "Speichern fehlgeschlagen."));
   if (satz503) /** @type {any} */ (f).erklaert503 = true;
   if (typeof d.code === "string") /** @type {any} */ (f).code = d.code;
@@ -2089,6 +2089,8 @@ async function schreibenAusfuehren(beimSchliessen) {
          verständliche Grund des Servers steht als „Begründung“ darunter (nie der Code). Eigene Leiste: offener Punkt. */
       : art === "abgewiesen"
         ? { art, text: String(e.text || e.message), status, zeit: new Date().toISOString() }
+      : art === "zuViel"
+        ? { art, text: String((status === 429 && e.text) || e.message), status, zeit: new Date().toISOString() }
       /* Stabilisierung 15.12.: Der Satz des Servers (Grund und Hinweis) steht als Begründung in der Leiste; die Kennung klein daneben. */
       : art === "sperre"
         ? { art, text: String(e.code || e.message), grund: String(e.message).slice(0, 500), status, zeit: new Date().toISOString() }
