@@ -43,7 +43,7 @@ import { getStore, ablageWurzel } from "./server/lib/ablage.mjs";
 import { sitzungBekannt, sitzungsRaum } from "./server/lib/sitzungen.mjs";
 import { rumpfPlatz, RUMPFGRENZE } from "./server/lib/rumpfgrenze.mjs";
 import { leseAnteil, LESEN_BELEGT } from "./server/lib/lesegrenze.mjs";
-import { oeffentlicheRegistrierungOffen } from "./server/funktionen/registrierung.mjs";
+import { oeffentlicheRegistrierungOffen } from "./server/lib/registrierung-schalter.mjs";
 import { ablageBelegen, VERLUST_WARTEN_MS } from "./server/lib/prozesssperre.mjs";
 import { betreiberSitzungenOhneFaktorBeenden } from "./server/lib/betreiber-zweifaktor.mjs";
 import { schreibstopp, alleFrei } from "./server/lib/raumsperre.mjs";

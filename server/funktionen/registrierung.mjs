@@ -8,6 +8,8 @@ import {
   HINWEIS_GENERISCH, HINWEISE_PROFIL, versandNachAntwort, START_MINDESTDAUER_MS,
 } from "../lib/registrierung.mjs";
 import { einwilligungPruefen, rechtstextStand, einwilligungHinweis, pflichtTexte, demoStandAktiv } from "../lib/einwilligung.mjs";
+import { oeffentlicheRegistrierungAn, oeffentlicheRegistrierungOffen } from "../lib/registrierung-schalter.mjs";
+export { oeffentlicheRegistrierungAn, oeffentlicheRegistrierungOffen };
 import { markeAusstellen, markePruefen, markeEinloesen, markeFreigeben } from "../lib/kontakt.mjs";
 import { DEMO_MARKE_ZWECK, demoMailwegBereit, demoTagesplatz, demoTagesplatzZurueck } from "../lib/demo-registrierung.mjs";
 
@@ -60,30 +62,9 @@ import { DEMO_MARKE_ZWECK, demoMailwegBereit, demoTagesplatz, demoTagesplatzZuru
 
 const store = () => getStore({ name: "centric", consistency: "strong" });
 
-/* --------------------------------------------------------------------------
-   SCHALTER: ÖFFENTLICHE SELBSTREGISTRIERUNG — Vorgabe AUS
-
-   Die Oberfläche nutzt diese Pfade noch nicht, und ohne Mailversand lässt
-   sich eine Registrierung nicht abschließen: Sie hinterließe Konten und
-   Token, die niemand einlösen kann. Bis das Onboarding steht, antworten alle
-   drei Pfade deshalb mit derselben Absage — vor der Herkunftsprüfung, vor
-   dem Rumpf, vor der Bremse, vor dem Protokoll. Kein Zählerstand, keine
-   Datei, kein Token, keine Mail.
-
-   An ist der Schalter nur bei genau `CENTRIC_PUBLIC_REGISTRATION=true`.
-   „1", „yes", „TRUE" und alles andere bleiben aus: Ein Schalter, der eine
-   öffentliche Fläche öffnet, soll nicht aus Versehen umfallen.
-
-   Gelesen wird bei jeder Anfrage, nicht beim Laden — so gilt, was gerade in
-   der Umgebung steht, und die Prüfungen können beide Zustände anfahren.
-   -------------------------------------------------------------------------- */
-export const oeffentlicheRegistrierungAn = () =>
-  process.env.CENTRIC_PUBLIC_REGISTRATION === "true";
-
-/* SELBSTSTART-1 (Option B): Offen ist die öffentliche Registrierung nur, wenn der Schalter an ist UND ein Rechtstextstand
-   freigegeben ist (FREIGEGEBENER_STAND in lib/einwilligung.mjs). Ohne Stand antworten alle Wege wie bei „aus“ —
-   auch Bestätigen und Passwort setzen: Wer die Texte zurückzieht, schließt die ganze Anlage. Gelesen wird bei jeder Anfrage. */
-export const oeffentlicheRegistrierungOffen = () => oeffentlicheRegistrierungAn() && rechtstextStand() !== null;
+/* SELBSTSTART-1 (Option B): oeffentlicheRegistrierungAn / oeffentlicheRegistrierungOffen kommen aus
+   ../lib/registrierung-schalter.mjs und werden oben unverändert re-exportiert (Vorgabe AUS, nur mit
+   CENTRIC_PUBLIC_REGISTRATION=true und freigegebenem Rechtstextstand offen). */
 
 const ABGESCHALTET = { ok: false, fehler: "nicht-verfuegbar",
   hinweis: "Die Registrierung ist derzeit nicht verfügbar." };

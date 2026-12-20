@@ -83,10 +83,10 @@ const KETTE = Object.freeze({
   teilwegAuswahl: "A", bestandLesenAuswahlStreng: "A", teilwegTeile: "A", teileSchreiben: "A",
   /* K */
   archivAngleichen: "K", archivFehler: "K", archivGeaendert: "K", aufgabenOhnePlatzhalter: "K", austrittFehler: "K",
-  austrittProtokollZeilen: "K", letzteLeitungFehler: "K", bestandDienstartOrtFehler: "K", bestandFachkraftquoteFehler: "K", bestandKontoregelnFehler: "K", bestandGrenzenFehler: "K", bestandKleingruppeFehler: "K",
+  austrittProtokollZeilen: "K", letzteLeitungFehler: "K", bestandDienstartOrtFehler: "K", bestandEinsatzortAmFehler: "K", bestandFachkraftquoteFehler: "K", bestandKontoregelnFehler: "K", bestandGrenzenFehler: "K", bestandKleingruppeFehler: "K",
   bestandRufmerkerFehler: "K", bestandRuhezeitFehler: "K", bestandStandorteFehler: "K", bestandTarifbindungFehler: "K",
   betriebslisteAendernPruefen: "K", betriebsratKontenZeilen: "K", dienstartenAngleichen: "K", dienstartenFehler: "K",
-  eigenerMandant: "K", einheitenBedarfAngleichen: "K", einheitenBedarfFehler: "K", einsatzbereicheAngleichen: "K",
+  eigenerMandant: "K", einheitenBedarfAngleichen: "K", einheitenBedarfFehler: "K", einsatzbereicheAngleichen: "K", einsatzortAmAngleichen: "K",
   einwilligungsAenderungen: "K", freigabeRuecknahmen: "K", gleicheIdentitaet: "K", jugendschutzProtokollZeilen: "K",
   kiSteuerungProtokollZeilen: "K", kontobeginnProtokollZeilen: "K", kontobuchungProtokollZeilen: "K", krankBenachrichtigungZeilen: "K",
   krankProtokollZeilen: "K", modellKuerzungFehlerBestand: "K", modelleMitDienstartBetrieb: "K", modulProtokollZeilen: "K",

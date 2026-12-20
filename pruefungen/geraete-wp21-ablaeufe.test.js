@@ -52,7 +52,7 @@ describe("WP-21 Teil 2: Abwesenheitsantrag prueft vor dem Absenden (Telefon und 
 
 describe("WP-21 Teil 2: Meldungen und Zielgroesse", () => {
   it("die Meldung der Telefonansicht liegt in einer Live-Region, die immer im Dokument steht", () => {
-    expect(app).toMatch(/<div role="status" aria-live="polite">\n\s+\{hinweis && <div style=\{\{ position: "fixed", bottom: 104/);
+    expect(app).toMatch(/<div role="status" aria-live="polite">\n\s+\{hinweis && <div className="toast-hinweis" style=\{\{ position: "fixed", bottom: "calc\(104px \+ env\(safe-area-inset-bottom\)\)"/);
   });
   it("Schaltflaechen im Meldungsstreifen (Rueckgaengig) sind mindestens 24 px, auf Telefon und Tablet 36 px", () => {
     expect(css).toMatch(/\.toast button\{min-height:24px; min-width:24px; padding:4px 8px;\}/);

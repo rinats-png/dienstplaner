@@ -61,14 +61,16 @@ const bauprobe = MODUS === "lauf" ? it
    Pin-Neubasierung 2026-12-20 (FC-FIX-WEB-PREISRECHNER): faq.html (Zeiterfassung/Mobile Ansicht „in Vorbereitung“).
    Pin-Neubasierung 2026-12-20 (W-PREWORK-B23): seitenweiter Footer „Vorführung buchen“ -> „Vorführung anfragen“ (FC-WEB-11),
    kontakt.html Anliegen-Option (FC-WEB-11), branchen.html Modulstatus „vorläufig“ (FC-WEB-02), datenschutz.html & sicherheit.html
-   CENTRIC_LOHN_FREIGABE_PERSON=true sowie sicherheit.html 3 Monate Abwesenheitsgründe / automatische Löschung aus (FC-WEB-04). */
+   CENTRIC_LOHN_FREIGABE_PERSON=true sowie sicherheit.html 3 Monate Abwesenheitsgründe / automatische Löschung aus (FC-WEB-04).
+   Pin-Nachzug 2026-12-20 (PR #767): sicherheit.html Wortlaut „voreingestellt sind 6 Monate für Stammdaten nach Austritt,
+   24 Monate für Plan- und Zeitdaten und 3 Monate für Abwesenheitsgründe“ (erfüllt website-fristen.test.js:70). */
 const Z5_TEXT_SHA = {
   "impressum.html": "17215ba765144131b44cddc900b50cbbfe4aa8171f59a2b97105c4b2066b5296",
   "datenschutz.html": "e0ee13d8345e5dcd7911747f0603e3d380a1b3e910d7a77df32fbb98ed202176",
   "agb.html": "f6a83b514f2d6824603b5c71aaa7a83a6b9051d2a8b159c55cab648f1f83f99b",
   "barrierefreiheit.html": "bd59c584a6e2b64cddc550b5f3ac738c4abc537bbbdd106a542e036dde6a6c76",
   "kontakt.html": "7c81e335956077ca3c90a62b524638eed841ce62f2d2fb27261bb8bc84864d8f",
-  "sicherheit.html": "fc1df5b3e46b1ad060037f2185d3b41a9ebd55736423f1f7ced950360906fe3e",
+  "sicherheit.html": "615491c9264314bbf00e9d9e4ead893b4ebeb84d50a737c269716c8ce38ab1b7",
   "wissen.html": "5780608a0abcc53d605af1a415ea234fbfde48bf982bf1728cbe34779da9ba15",
   "preise.html": "bd800d5ebc7accd023c9e1e9c1632d99fe8bdb57bab36269498b9f086f225814",
   "branchen.html": "e482b6c1c3edb8c1eb65047cf6169eff25afa04856a3b6345e07531af1c70fa3",

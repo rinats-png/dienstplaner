@@ -221,7 +221,9 @@ for (const breite of BEDIEN_BREITEN) {
           await uebernehmen.click();
           await speichern(page, funde, "Schichtmodell anlegen", () => knopf(konti, "Schichtmodell anlegen").click());
         } else funde.push("Kontimodelle: kein Übernehmen");
-        await knopf(konti, "Einstellungen speichern").click();
+        /* FB3-18: „Einstellungen speichern“ ist bewusst gesperrt, bis ein Parameter geändert wird (Vorgabe 40 h). */
+        await konti.getByLabel("Vertragliche Wochenarbeitszeit (Stunden)").fill("38.5");
+        await speichern(page, funde, "Kontimodelle Einstellungen", () => knopf(konti, "Einstellungen speichern").click());
         await pruefen(page, funde, "Kontimodelle");
       });
 

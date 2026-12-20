@@ -62,7 +62,7 @@ export function objektberichtAbfrage(params) {
   if (new Set(schluessel).size !== schluessel.length) return nein("Jede Angabe nur einmal.");
   const objekt = params.get("objekt"), von = params.get("von"), bis = params.get("bis"), format = params.get("format") ?? "json";
   if (typeof objekt !== "string" || !objekt || objekt.length > KENNUNG_MAX) return nein("Angabe objekt (Kennung des Objekts) fehlt oder ist ungültig.");
-  if (typeof von !== "string" || typeof bis !== "string" || !von || !bis) return nein("Angaben von und bis (JJJJ-MM-TT) fehlen.");
+  if (typeof von !== "string" || typeof bis !== "string" || !von || !bis) return nein("Zeitraum: Angaben von und bis (JJJJ-MM-TT) fehlen.");
   if (format !== "json" && format !== "csv") return nein("Angabe format: json oder csv.");
   return { objekt, von, bis, format };
 }

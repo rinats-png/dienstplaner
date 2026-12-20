@@ -14,7 +14,9 @@
    öffnen). Bremsen-Bilanz: 1 Anmeldung als Leitung je Lauf (nur Projekt 390x844; Breitenwechsel ohne neue Anmeldung).
    Code und Herkunft je Test aus dem Zugangspool (hilfen.mjs anmelden, e2e/herkunft.mjs). Zeitgrenze 150 s. */
 import { test, expect, anmelden, geheZu } from "./hilfen.mjs";
-import { V4_RADIEN } from "../src/v4/tokens.js";
+import { V4_RADIEN, V4_RADIUS_MIKRO } from "../src/v4/tokens.js";
+
+const ERLAUBTE_STUFEN = { ...V4_RADIEN, mikro: V4_RADIUS_MIKRO };
 
 const PROJEKT = "390x844";
 const BREITEN = [{ width: 390, height: 844 }, { width: 1024, height: 768 }];
@@ -33,8 +35,8 @@ async function pruefeStufen(page, wurzel, min, wo) {
   const alle = await tokenRadien(page, wurzel);
   for (const r of alle) {
     if (!r.stufe) continue; /* Element mit --v4-r- in anderer Eigenschaft */
-    expect(Object.keys(V4_RADIEN), `${wo}: Stufe ${r.stufe}`).toContain(r.stufe);
-    expect(r.oben, `${wo}: --v4-r-${r.stufe}`).toBe(V4_RADIEN[r.stufe]);
+    expect(Object.keys(ERLAUBTE_STUFEN), `${wo}: Stufe ${r.stufe}`).toContain(r.stufe);
+    expect(r.oben, `${wo}: --v4-r-${r.stufe}`).toBe(ERLAUBTE_STUFEN[r.stufe]);
   }
   return alle;
 }
@@ -81,7 +83,7 @@ test.describe("V4-3b: Lage/Dashboard mit Radiusstufen aus den Tokens", () => {
       testInfo.annotations.push({ type: `Legendenquadrate ${breite.width} px`,
         description: `${legende.length}, ${legende[0].b}×${legende[0].hh} px` });
       for (const l of legende) {
-        expect(l.r, "Legendenquadrat bleibt 5 px (Ausnahme)").toBe("5px");
+        expect(l.r, "Legendenquadrat über --v4-r-mikro (4 px, W-CRYSTAL-B)").toBe(V4_RADIUS_MIKRO);
         expect(parseFloat(V4_RADIEN.klein), `Kreis-Effekt: klein > halbe Kante ${Math.min(l.b, l.hh)}`)
           .toBeGreaterThan(Math.min(l.b, l.hh) / 2);
       }

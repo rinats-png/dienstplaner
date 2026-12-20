@@ -1897,8 +1897,8 @@ seiten["sicherheit.html"] = dict(
          t="Für eine einzelne Person auf Knopfdruck als Datei: die Daten, die der Betrieb in "
            "der Anwendung zu ihr führt."),
     dict(icon="export", h="Aufbewahrungsfristen",
-         t="Je Betrieb einstellbar; Vorgabe: 6 Monate Stammdaten nach Austritt, "
-           "24 Monate Plan-/Zeitdaten, 3 Monate Abwesenheitsgründe. Automatische Löschung derzeit aus; "
+         t="Je Betrieb einstellbar; voreingestellt sind 6 Monate für Stammdaten nach Austritt, "
+           "24 Monate für Plan- und Zeitdaten und 3 Monate für Abwesenheitsgründe. Automatische Löschung derzeit aus; "
            "den Löschlauf löst die Leitung aus."),
 ], tag="h2"))}
 
@@ -2758,6 +2758,7 @@ h1{font-size:clamp(2.25rem,1.5rem + 3.2vw,4rem); letter-spacing:-.03em; line-hei
 h2{font-size:clamp(1.625rem,1.3rem + 1.4vw,2.5rem)}
 h3,.artikel-eintrag h2,h2.tf-name{font-size:1.1875rem; line-height:1.3; letter-spacing:-.01em; margin-bottom:.4em}
 .recht-kopf h1,.sect-titel h1{overflow-wrap:anywhere}
+code{overflow-wrap:anywhere}
 
 a{color:var(--akzent); text-decoration:none}
 a:hover{text-decoration:underline; text-underline-offset:.2em; text-decoration-thickness:1px}

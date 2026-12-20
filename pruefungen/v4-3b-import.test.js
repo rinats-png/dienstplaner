@@ -128,7 +128,11 @@ const FUSS_1212 = { datei: "src/ansichten/import-datei.jsx", zeilen: [], ersetzt
     "const schliessen = () => { a.verwerfen(); onClose(); };"],
   ["      <ImportFuss z={z} onSchliessen={schliessen} />",
     '      {z.schritt !== "fertig" && <div style={{ display: "flex", justifyContent: "flex-start", marginTop: 16 }}>\n        <Btn kind="quiet" onClick={schliessen}>Abbrechen</Btn></div>}']] };
-const ABWEICHUNGEN = [EINHAENGUNG, DATEI_HINWEISE, LANDEPUNKT_W5, FRIST_W188, VORSCHAU_ANW, ANREDE_1112, FUSS_1212];
+/* W-INC-SCHALTER: Ein Kommentar in import.jsx stellt klar, dass IMPORT_DATEI_AKTIV seit 2026-11-29 true ist. */
+const W_INC_SCHALTER_IMPORT = { datei: "src/ansichten/import.jsx", zeilen: [], ersetzt: [[
+  "/* IMP-4: Dateiimport über den Import-Endpunkt (IMP-3). IMPORT_DATEI_AKTIV ist seit 2026-11-29 true; maßgeblich bleibt CENTRIC_IMPORT_AKTIV. */",
+  "/* IMP-4: Dateiimport über den Import-Endpunkt (IMP-3). IMPORT_DATEI_AKTIV bleibt false, bis der Import freigegeben ist. */"]] };
+const ABWEICHUNGEN = [EINHAENGUNG, DATEI_HINWEISE, LANDEPUNKT_W5, FRIST_W188, VORSCHAU_ANW, ANREDE_1112, FUSS_1212, W_INC_SCHALTER_IMPORT];
 
 /** Begründete Ausnahmen (V4-3d): CR-12-APP-FIX hat beide roten rgba-Literale auf C.dangerLight umgestellt (0 Restliterale). */
 const AUSNAHMEN = [];

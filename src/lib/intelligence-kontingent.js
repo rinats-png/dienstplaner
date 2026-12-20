@@ -3,7 +3,7 @@
 
    Grundlage: die eine versionierte Preisquelle server/lib/preise.mjs (Standard
    PREISVERSION_1219 = „2026-12-19“, bei Bestandsverträgen deren eigene Version
-   ohne Rückwirkung), server/lib/intelligence-buchung.mjs und gateway/credits.mjs.
+   ohne Rückwirkung), server/lib/intelligence-buchung.mjs und intelligence/credits-vorgaben.mjs.
 
    Streng rein & browserfähig (keine node:-Importe, kein Netz, kein Speicher,
    keine Buchungs- oder Schreibfunktion). Der Zukauf bleibt hinter allen Sperren
@@ -28,7 +28,7 @@ import {
   BESTAETIGUNG_AB_CREDITS,
   warnstufe,
   vorabanzeige,
-} from "../../server/lib/intelligence/gateway/credits.mjs";
+} from "../../server/lib/intelligence/credits-vorgaben.mjs";
 
 const MONAT = /^\d{4}-(0[1-9]|1[0-2])$/;
 const istObjekt = (x) => !!x && typeof x === "object" && !Array.isArray(x);

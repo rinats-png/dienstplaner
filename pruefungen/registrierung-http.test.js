@@ -550,6 +550,8 @@ describe("Routing und Protokoll", () => {
       "HINWEISE_PROFIL aus ../lib/registrierung.mjs",
       "einwilligungPruefen aus ../lib/einwilligung.mjs",
       "rechtstextStand aus ../lib/einwilligung.mjs",
+      "oeffentlicheRegistrierungAn aus ../lib/registrierung-schalter.mjs",
+      "oeffentlicheRegistrierungOffen aus ../lib/registrierung-schalter.mjs",
       /* B1 (18.12.2026, Demo-Registrierung): Hinweistext und Pflichttexte je Stand (einwilligung.mjs, vorher die Konstanten
          EINWILLIGUNG_HINWEISE und RECHTSTEXTE_PFLICHT), Zeitmarke (lib/kontakt.mjs) und die Grenzen der Demo-Registrierung
          (lib/demo-registrierung.mjs: Mailweg, Tagesgrenze) — alles Logik in lib/, keine Registrierungslogik im Handler. */

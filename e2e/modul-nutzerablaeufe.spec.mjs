@@ -275,7 +275,12 @@ test.describe("Nutzerabläufe der Branchenmodule je Rolle (Testserver mit Module
     const csv = (await import("node:fs")).readFileSync(pfad, "utf8");
     expect(csv, "CSV: Posten").toContain("Pforte");
     for (const verboten of [LERCHE.name, "Lerche", "Tür zum Lager", "Schloss", "p1"]) expect(csv, `CSV ohne ${verboten}`).not.toContain(verboten);
-    await expect(bericht.getByRole("status")).toContainText("Objektbericht als CSV gespeichert.");
+    const istOnline = await page.evaluate(() => navigator.onLine);
+    await expect(bericht.getByRole("status")).toContainText(
+      istOnline
+        ? "Objektbericht vom Server als CSV gespeichert."
+        : "Offline oder Demo — Objektbericht als CSV aus dem lokalen Stand gespeichert.",
+    );
     await layout(page, "Leitung: Objektbericht");
     await l.cx.close();
     expect(funde).toEqual([]);

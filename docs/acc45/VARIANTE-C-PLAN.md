@@ -374,11 +374,11 @@ selbst aufrufen, wird nicht verfolgt; dafür steht die Klasse der aufrufenden Fu
   (auf die Auswahl beschränkt), `istNachfolger`, `schreibvorgangMerken` (Vermerk im Arbeitsspeicher, `put-vermerk.mjs`);
   seit C2 `teilwegAuswahl`, `bestandLesenAuswahlStreng`, `teilwegTeile` und `teileSchreiben` (mit Parität).
 - **K, nur Kern** (bleibt ganz): `archivAngleichen`, `archivFehler`, `archivGeaendert`, `aufgabenOhnePlatzhalter`,
-  `austrittFehler`, `letzteLeitungFehler`, `austrittProtokollZeilen`, `bestandDienstartOrtFehler`, `bestandFachkraftquoteFehler` (seit 17.12.2026: Mindestanteil Fachkräfte je Dienstart, 0 bis 100 %, `fachkraftquote.mjs`), `bestandKontoregelnFehler` (seit 17.12.2026: Kontogrenzen warn/hart, `kontogrenzen.mjs`), `bestandGrenzenFehler`,
+  `austrittFehler`, `letzteLeitungFehler`, `austrittProtokollZeilen`, `bestandDienstartOrtFehler`, `bestandEinsatzortAmFehler` (ISSUE:12: prüft tages-/dienstbezogene Einsatzorte `einsatzortAm` auf dem Mandantenkern), `bestandFachkraftquoteFehler` (seit 17.12.2026: Mindestanteil Fachkräfte je Dienstart, 0 bis 100 %, `fachkraftquote.mjs`), `bestandKontoregelnFehler` (seit 17.12.2026: Kontogrenzen warn/hart, `kontogrenzen.mjs`), `bestandGrenzenFehler`,
   `bestandKleingruppeFehler`, `bestandRufmerkerFehler`, `bestandRuhezeitFehler`, `bestandStandorteFehler`,
   `bestandTarifbindungFehler`, `betriebslisteAendernPruefen`, `betriebsratKontenZeilen`, `dienstartenAngleichen`,
   `dienstartenFehler`, `eigenerMandant`, `einheitenBedarfAngleichen`, `einheitenBedarfFehler`,
-  `einsatzbereicheAngleichen`, `einwilligungsAenderungen`, `freigabeRuecknahmen`, `gleicheIdentitaet`,
+  `einsatzbereicheAngleichen`, `einsatzortAmAngleichen` (ISSUE:12: bereinigt/gleicht `einsatzortAm` gegen Personen/Dienstarten/Einsatzorte an), `einwilligungsAenderungen`, `freigabeRuecknahmen`, `gleicheIdentitaet`,
   `jugendschutzProtokollZeilen`, `kiSteuerungProtokollZeilen`, `kontobeginnProtokollZeilen`,
   `krankBenachrichtigungZeilen`, `krankProtokollZeilen`, `modellKuerzungFehlerBestand`, `modelleMitDienstartBetrieb`,
   `modulProtokollZeilen`, `neueBetriebsKennungen`, `personalnummerFristNeu`, `personalnummerKonflikt`,

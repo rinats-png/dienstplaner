@@ -170,7 +170,10 @@ for (const breite of [null, { width: 1440, height: 900 }]) {
     await page.keyboard.type("Yılmaz");
     await expect(page.locator("#prueffeld")).toHaveValue("Ömer Yılmaz");
     await expect(page.locator("#prueffeld")).toBeFocused();
-    await page.keyboard.press("Tab");
+    /* W-FEAT-GEO12 ergänzt ein <select> (Einsatzort) in derselben .karte; Tab würde dort landen, und
+       speicherlage.jsx:331 hält den Fokus bei Eingabefeldern/SELECT absichtlich zurück. Shift+Tab verlässt
+       #prueffeld auf den vorangehenden Knopf im Tagesdetail (kein Eingabefeld), sodass die Leiste fokussiert wird. */
+    await page.keyboard.press("Shift+Tab");
     await expect(leisteImBlatt).toBeInViewport();
     await expect(leisteImBlatt).toContainText("Ruhezeit unter 11 Stunden");
     await expect.poll(() => page.evaluate(() => !!document.activeElement && !!document.activeElement.closest(".blatt [role=alert]")),
