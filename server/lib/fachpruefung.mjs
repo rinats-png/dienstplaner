@@ -710,6 +710,46 @@ export function einheitenImZeitraum(p, von, bis) {
  * oder außerhalb des Beschäftigungsverhältnisses keiner. Posten (Dienstarten,
  * die aus einem Gruppendienst besetzt werden) rechnet nur die Oberfläche.
  */
+const ABW_PERSON_CACHE = new WeakMap();
+function hatAbwesenheitAm(list, pid, d) {
+  if (!Array.isArray(list)) return false;
+  const len = list.length;
+  if (len === 0) return false;
+  if (len < 8) {
+    for (let i = 0; i < len; i += 1) {
+      const a = list[i];
+      if (a && typeof a === "object" && String(a.personId) === pid && a.von <= d && a.bis >= d) return true;
+    }
+    return false;
+  }
+  const first = list[0], mid = list[len >> 1], last = list[len - 1];
+  let cached = ABW_PERSON_CACHE.get(list);
+  if (!cached || cached.len !== len || cached.first !== first || cached.mid !== mid || cached.last !== last) {
+    const map = new Map();
+    for (let i = 0; i < len; i += 1) {
+      const a = list[i];
+      if (!a || typeof a !== "object") continue;
+      const key = String(a.personId);
+      let arr = map.get(key);
+      if (!arr) { arr = []; map.set(key, arr); }
+      arr.push(a);
+    }
+    cached = { len, first, mid, last, map };
+    ABW_PERSON_CACHE.set(list, cached);
+  }
+  const arr = cached.map.get(pid);
+  if (!arr) return false;
+  for (let i = 0; i < arr.length; i += 1) {
+    const a = arr[i];
+    if (String(a.personId) !== pid) {
+      ABW_PERSON_CACHE.delete(list);
+      return liste(list).some((x) => String(x.personId) === pid && x.von <= d && x.bis >= d);
+    }
+    if (a.von <= d && a.bis >= d) return true;
+  }
+  return false;
+}
+
 export function dienstAm(m, p, d) {
   if (!imDienst(p, d)) return null;
   const ab = m.abweichungen && typeof m.abweichungen === "object" ? m.abweichungen[`${p.id}|${d}`] : undefined;
@@ -717,7 +757,7 @@ export function dienstAm(m, p, d) {
   if (ab !== undefined) basis = ab === "-" || ab === "" || ab === null ? null : ab;
   else basis = planDienst(m, p, d);                       // Schichtfolge (IMP-6: bei Planwirkung das zugeordnete Modell)
   if (!basis) return null;
-  if (liste(m.abwesenheiten).some((a) => String(a.personId) === String(p.id) && a.von <= d && a.bis >= d)) return null;
+  if (hatAbwesenheitAm(m.abwesenheiten, String(p.id), d)) return null;
   return basis;
 }
 
@@ -959,6 +999,13 @@ export function* schutzkonflikteSchritte(m, k) {
     abw.get(pid).push(key.slice(i + 1));
   }
   const daNach = new Map(liste(m.dienstarten).map((x) => [String(x.id), x]));
+  const schwelle = nachtschwelle(einst);
+  const nachtCache = new Map();
+  const istNachtDa = (da) => {
+    let v = nachtCache.get(da);
+    if (v === undefined) { v = nachtAnteil(da, einst) >= schwelle; nachtCache.set(da, v); }
+    return v;
+  };
   const pruefe = (p, d) => {
     if (!imDienst(p, d) || (k.abwesend && k.abwesend(p, d))) return;
     const id = k.dienstAm(p, d);
@@ -966,7 +1013,7 @@ export function* schutzkonflikteSchritte(m, k) {
     const da = daNach.get(String(id));
     if (!da || !da.start || !da.ende) return;
     if (schutzEinsatz(p, da, d, einst).some((b) => b.sperrt)
-      || (keineNacht(p) && nachtAnteil(da, einst) >= nachtschwelle(einst)))
+      || (keineNacht(p) && istNachtDa(da)))
       aus.set(`${p.id}|${d}`, { person: p, datum: d, da });
   };
   for (const p of relevant) {
