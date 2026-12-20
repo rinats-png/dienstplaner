@@ -1,12 +1,13 @@
 /* ==========================================================================
-   INTELLIGENCE-OBERFLÄCHE — CLIENT (WP-I17)
+   INTELLIGENCE-OBERFLÄCHE — CLIENT (WP-I17) — UNVERDRAHTETES LEGACY-GERÜST (FB4-15)
 
    Spricht ausschließlich mit dem eigenen Server unter /ki (CSP connect-src 'self'
    bleibt unverändert). Es gibt im Browser KEINE Anbieteradresse, keinen
    Schlüssel, keinen Modellnamen. Der Server-Weg (/ki, 202 + Auftragskennung +
-   Abfrage, Plan I13) existiert noch nicht: dieses Modul ist eine Schnittstelle
-   gegen eine injizierte `fetchFn` und wird getestet, aber nirgends eingehängt.
-   Die Pfade sind ein Entwurf (wpI-offene-fragen.md).
+   Abfrage, Plan I13) existiert nicht und wird nicht eingerichtet; dieses Modul
+   hat 0 Aufrufer im Produktcode und bleibt allein für WP-I17-/V4-Tests erhalten
+   (abgesichert in pruefungen/intelligence-oberflaeche.test.js).
+   Die Pfade sind ein historischer Entwurf (wpI-offene-fragen.md).
 
    INVARIANTEN
    C1  Jede Anfrage geht an einen Pfad unter /ki — nie an eine absolute Adresse.

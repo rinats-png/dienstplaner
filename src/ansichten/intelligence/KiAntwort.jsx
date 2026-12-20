@@ -1,10 +1,11 @@
 /* ==========================================================================
-   INTELLIGENCE-OBERFLÄCHE — „KiAntwort“ (WP-I17)
+   INTELLIGENCE-OBERFLÄCHE — „KiAntwort“ (WP-I17) — UNVERDRAHTETES LEGACY-GERÜST (FB4-15)
 
    Zeigt eine Gateway-Antwort direkt an: der Zustand wird aus der Antwort
    abgeleitet (anzeige.js), nicht vom Aufrufer gewählt. Rollensicht, Kennzeichnung,
-   Rückfall-Hinweis und Textmaskierung kommen aus KiEntwurf. Nicht eingehängt.
-   Keine Konsolenausgabe, kein Netz.
+   Rückfall-Hinweis und Textmaskierung kommen aus KiEntwurf. 0 Aufrufer im
+   Produktcode; bleibt nur für WP-I17-/Browser-Abnahmetests und
+   werkzeug/v4-inventar.mjs erhalten. Keine Konsolenausgabe, kein Netz.
    ========================================================================== */
 import { KiEntwurf } from "./KiEntwurf.jsx";
 import { anzeigeAus } from "./anzeige.js";

@@ -45,17 +45,14 @@ const SCHALTER = ["CENTRIC_TEILSPEICHERUNG", "CENTRIC_ABSCHLUSS_SEGMENTWEISE", "
   "CENTRIC_VERTRETUNG_ART", "CENTRIC_JARBSCHG13_HINWEIS", "CENTRIC_PLAN_NACHTRAG", "CENTRIC_VERTRETUNG_AGGREGIERT",
   "CENTRIC_BR_ZUSTAENDIGKEIT_VORBEREITUNG"];
 
-/** Antworten >= 400, die die Oberfläche beim Öffnen auslöst und der Server bewusst so beantwortet (Funktion aus oder Rolle ohne Recht):
-    reine Zustandsabfragen, keine Fehler. Alles andere zählt als Befund. */
+/** Antworten >= 400, die der Server bewusst für rechtlich/kommerziell gesperrte Funktionen liefert (Schalter aus oder Konstante false).
+    Aktivierte Statusrouten (nachrichtenwerkstatt, gutachten, governance, kalender/umstellung) sind entfernt, damit reale Statusabweichungen
+    als Befund gemeldet werden. */
 const AUS_ANTWORTEN = Object.freeze([
   ["GET /starten/modus", 403],                    // Selbststart ist gesperrt (Selbstregistrierung aus)
-  ["GET /api/nachrichtenwerkstatt/status", 404],  // Funktion aus
-  ["GET /api/gutachten/status", 404],             // Funktion aus
-  ["GET /api/governance", 404],                   // Funktion aus
   ["GET /api/registrierung/angebot", 404],        // Selbstregistrierung aus
-  ["GET /api/vertragsunterlagen", 404],           // Funktion aus
+  ["GET /api/vertragsunterlagen", 404],           // Unterlagen im Code nicht freigegeben
   ["GET /api/selbstbuchung", 404],                // Buchungen gesperrt
-  ["GET /kalender/umstellung", 404],              // Funktion aus
 ]);
 
 /** Meldungen der Konsole, die kein Fehler der Anwendung sind: bisher keine. */
