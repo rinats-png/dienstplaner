@@ -150,4 +150,29 @@ describe("#716-C4: Die Karte zeigt die Sperre durch das System", () => {
     expect(beide).toContain(T.systemSperre);
     expect(beide).toContain(T.pauseAufheben);
   });
+  it("FB4-13: bei aktiver oder unlesbarer System-Sperre ist der BR-Verlangen-Knopf deaktiviert und geschützt (mit Hinweis)", () => {
+    for (const systemSperre of [sperre, "kaputt"]) {
+      const e = { kiSteuerung: { ...grund, systemSperre } };
+      const html = rendere("betriebsrat", e);
+      expect(html).toContain(T.verlangenGesperrtHinweis);
+      expect(html).toMatch(/<button[^>]*disabled=""[^>]*aria-describedby="ki-verlangen-sperre"[^>]*>Pausierung bei der Leitung verlangen<\/button>/);
+      const aufrufe = [];
+      const knopf = finde(KiSteuerung({ sitz: sitz("betriebsrat", e), akt: { ...AKT, verlangeKiPause: (nr) => aufrufe.push(nr) }, prozess: "an" }), T.verlangen);
+      expect(knopf.props.disabled).toBe(true);
+      knopf.props.onClick();
+      expect(aufrufe).toEqual([]);
+    }
+    // Ohne aktive System-Sperre (fehlend oder aufgehoben) bleibt der Knopf bedienbar ohne Sperr-Hinweis
+    for (const systemSperre of [undefined, { ...sperre, aktiv: false, nr: 2 }]) {
+      const e = { kiSteuerung: { ...grund, ...(systemSperre ? { systemSperre } : {}) } };
+      const html = rendere("betriebsrat", e);
+      expect(html).not.toContain(T.verlangenGesperrtHinweis);
+      expect(html).not.toContain('aria-describedby="ki-verlangen-sperre"');
+      const aufrufe = [];
+      const knopf = finde(KiSteuerung({ sitz: sitz("betriebsrat", e), akt: { ...AKT, verlangeKiPause: (nr) => aufrufe.push(nr) }, prozess: "an" }), T.verlangen);
+      expect(knopf.props.disabled).toBe(false);
+      knopf.props.onClick();
+      expect(aufrufe).toEqual([0]);
+    }
+  });
 });

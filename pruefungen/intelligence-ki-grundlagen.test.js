@@ -279,6 +279,29 @@ describe("2. Anzeige: Reihenfolge der Schritte, Pausen, Protokoll", () => {
     expect(protokollText({ art: "funktion-an", ziel: "F3<script>" })).toBe("Funktion F3 eingeschaltet");
     expect(protokollText(null)).toBe("Änderung der Steuerung");
   });
+  it("FB4-14: alle 4 bisher fehlenden Protokoll-Ereignisse (und sämtliche Server-Ereignisarten) sind übersetzt", () => {
+    expect(protokollText({ art: "planer-gewichte", ziel: "planer", wert: "aktualisiert" })).toBe("Optimierungsgewichte des Planers geändert");
+    expect(protokollText({ art: "pause-verlangt", ziel: "betrieb", wert: "offen" })).toBe("Pausierung verlangt");
+    expect(protokollText({ art: "pause-verlangen-pausiert", ziel: "betrieb", wert: "pausiert" })).toBe("Verlangte Pausierung umgesetzt");
+    expect(protokollText({ art: "pause-verlangen-abgelehnt", ziel: "betrieb", wert: "abgelehnt" })).toBe("Verlangte Pausierung abgelehnt");
+    const serverQuelle = readFileSync(new URL("../server/lib/ki-steuerung.mjs", import.meta.url), "utf8");
+    const arten = new Set();
+    for (const m of serverQuelle.matchAll(/\{\s*art:\s*([^,}]+)/g)) {
+      for (const s of m[1].matchAll(/"([a-z-]+)"/g)) arten.add(s[1]);
+    }
+    arten.add("pause-verlangen-pausiert");
+    arten.add("pause-verlangen-abgelehnt");
+    expect([...arten].sort()).toEqual([
+      "betrieb-an", "betrieb-aus", "frage", "funktion-an", "funktion-aus",
+      "leitungspause-aufgehoben", "leitungspause-gesetzt",
+      "pause-aufgehoben", "pause-gesetzt", "pause-verlangen-abgelehnt", "pause-verlangen-pausiert", "pause-verlangt",
+      "planer-an", "planer-aus", "planer-gewichte", "planer-mehrarbeit", "planermodus",
+      "system-sperre", "system-sperre-aufgehoben",
+    ]);
+    for (const art of arten) {
+      expect(protokollText({ art, ziel: "F3", wert: "nein" }), art).not.toBe("Änderung der Steuerung");
+    }
+  });
 });
 
 /* ------------------------------------------------------------------ 3. Ende zu Ende */

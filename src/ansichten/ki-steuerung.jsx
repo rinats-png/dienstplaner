@@ -63,6 +63,7 @@ export const KI_STEUERUNG_TEXTE = Object.freeze({
   /* A-6 (Betreiberentscheidung 03.12.2026): Pausierung bei der Leitung verlangen. */
   verlangen: "Pausierung bei der Leitung verlangen",
   verlangenHinweis: "Die Vertretung kann verlangen, dass die Leitung die Intelligence-Funktionen pausiert. Die Leitung bekommt eine Mitteilung und entscheidet; bis dahin läuft alles unverändert.",
+  verlangenGesperrtHinweis: "Intelligence ist wegen der Sperre durch das System bereits pausiert; ein Pausierungsverlangen ist derzeit nicht nötig.",
   verlangenOffen: "Verlangen der Vertretung: liegt der Leitung vor",
   verlangenPausiert: "Verlangen der Vertretung: Die Leitung hat pausiert",
   verlangenAbgelehnt: "Verlangen der Vertretung: Die Leitung hat abgelehnt",
@@ -161,7 +162,9 @@ export function KiSteuerung({ sitz, akt, prozess = KI_STEUERUNG_PROZESS }) {
           {br && <div style={{ marginTop: 8 }}>{T.verlangenHinweis}</div>}
           {br && !pvOffen && !eigen && (
             <div style={{ marginTop: 8 }}>
-              <Btn style={ZIEL} onClick={() => akt.verlangeKiPause(pv ? pv.nr ?? 0 : 0)}>{T.verlangen}</Btn>
+              <Btn style={ZIEL} disabled={gesperrt} aria-describedby={gesperrt ? "ki-verlangen-sperre" : undefined}
+                onClick={() => { if (gesperrt) return; akt.verlangeKiPause(pv ? pv.nr ?? 0 : 0); }}>{T.verlangen}</Btn>
+              {gesperrt && <div id="ki-verlangen-sperre">{T.verlangenGesperrtHinweis}</div>}
             </div>)}
           {leitung && pvOffen && (
             <div style={{ marginTop: 8 }}>
