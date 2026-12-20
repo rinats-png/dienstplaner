@@ -92,7 +92,7 @@ html[data-v4-aktiv] body {
 
 /* Kopf- und Tableiste: eigene Fläche mit gerichtetem vertikalem Verlauf, Kante nur oben/unten durch den Aufrufer. */
 .c15-kopf {
-  background-color: transparent;
+  background-color: var(--c15-kopf);
   background-image: var(--c15-kopf-flaeche);
   color: var(--v4-text);
   -webkit-backdrop-filter: var(--c15-filter);

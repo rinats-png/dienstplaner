@@ -96,9 +96,12 @@ const SCHICHT_STIL = `
 /** Liest Thema, Materialstufe und Feldmodus rein aus dem DOM. */
 export function leseDomKonfiguration(dokument, wurzel, feldmodusProp) {
   const rootEl = dokument && dokument.documentElement;
+  const imApp = !!(rootEl && typeof rootEl.hasAttribute === "function" && rootEl.hasAttribute("data-v4-app"));
   const themaAttr =
     (rootEl && typeof rootEl.getAttribute === "function" &&
-      (rootEl.getAttribute("data-v4-thema") || rootEl.getAttribute("data-thema"))) ||
+      (imApp
+        ? rootEl.getAttribute("data-thema") || rootEl.getAttribute("data-v4-thema")
+        : rootEl.getAttribute("data-v4-thema") || rootEl.getAttribute("data-thema"))) ||
     "hell";
   const thema = themaAttr === "dunkel" ? "dunkel" : "hell";
   const stufeAttr =
@@ -516,7 +519,7 @@ export function GlasSchicht({ ansicht = "", feldmodus = false } = {}) {
       mo = new MutationObserver(planeMessung);
       mo.observe(document.documentElement, {
         attributes: true,
-        attributeFilter: ["data-thema", "data-v4-thema", "data-c15-glas", "class"],
+        attributeFilter: ["data-thema", "data-v4-thema", "data-v4-app", "data-c15-glas", "class"],
       });
       mo.observe(wurzel, {
         attributes: true,

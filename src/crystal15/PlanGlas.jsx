@@ -69,8 +69,8 @@ export const planGlasStil = () => `
 .c15-stufe{display:block; margin:0 0 12px;}
 .c15-stufe-inhalt{min-width:0; padding:calc(var(--pad-y, 12px) + 4px) var(--pad-x, 16px); border-radius:var(--v4-r-gross);
   background:var(--c15-kopf, var(--v4-flaeche)); border:var(--c15-kantenbreite, 1px) solid var(--c15-licht, var(--v4-line)); color:var(--v4-text);}
-.c15-stufe-inhalt .filterleiste{margin:0; padding:0; flex-wrap:wrap; gap:10px 12px; align-items:center;}
-.c15-stufe-inhalt .filterleiste .suchfeld{flex:1 1 220px; max-width:320px; min-width:0;}
+.c15-stufe-inhalt .filterleiste{margin:0; padding:0; flex-wrap:wrap; gap:8px 10px; align-items:center;}
+.c15-stufe-inhalt .filterleiste .suchfeld{flex:1 1 160px; max-width:240px; min-width:0;}
 .c15-stufe-inhalt .filterleiste .suchfeld .inp, .c15-stufe-inhalt .filterleiste .sel{min-height:36px; height:auto; font-size:13px;}
 .c15-stufe-inhalt .filterleiste .sel{width:auto; max-width:100%; flex:none; border-radius:var(--v4-r-pille); padding-top:0; padding-bottom:0;}
 .c15-stufe-inhalt .filterleiste > div{min-width:0; max-width:100%;}

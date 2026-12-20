@@ -141,7 +141,7 @@ export const Planzelle = ({ da, unten, aktiv, ausfall, onClick, title }) => {
      Vorlesesoftware nur „Schaltfläche" und lässt offen, wofür. */
   if (!da) return (
     <div {...klickbar(onClick, title || "Freie Zelle besetzen")} title={title} className="planzelle"
-      style={{ background: C.bg, cursor: onClick ? "pointer" : "default", minHeight: 34 }} />);
+      style={{ background: C.flaecheStill, cursor: onClick ? "pointer" : "default", minHeight: 34 }} />);
   return (
     <div {...klickbar(onClick, title || `${da.name}${unten ? ` · ${unten}` : ""}`)}
       title={title || `${da.name}${unten ? ` · ${unten}` : ""}`} className="planzelle"

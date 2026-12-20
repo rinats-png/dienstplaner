@@ -118,7 +118,7 @@ export function TourLeiste({ sitz, akt, gehZu }) {
           <div style={{ width: `${((st.idx + 1) / st.gesamt) * 100}%`, height: "100%",
             background: C.accent, transition: "width .25s" }} /></div>
         <div style={{ display: "flex", alignItems: "center", gap: 12, padding: "10px 12px 10px 16px" }}>
-          <span style={{ minWidth: 0, flex: 1 }}>
+          <span className="tour-titel" style={{ minWidth: 0, flex: 1 }}>
             <span style={{ display: "block", fontSize: 11, fontWeight: 700, letterSpacing: ".1em",
               textTransform: "uppercase", color: C.accent, whiteSpace: "nowrap",
               overflow: "hidden", textOverflow: "ellipsis" }}>{punkt.kapitel}</span>

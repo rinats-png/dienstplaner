@@ -62,6 +62,7 @@ import { ohneMeineDaten } from "./meine-daten-nachtrag.mjs";   // 17.12.: mobil.
 import { ohneAntragAntwort } from "./antrag-antwort-nachtrag.mjs";   // 17.12.: mobil.jsx Antwort der Planung bei mehrtägigen Anträgen, 1 Stelle, Kommentar dort
 import { ohneTelefonMessung } from "./telefon-messung-nachtrag.mjs";   // 17.12.: mobil.jsx Namen der Tageskacheln beginnen mit dem sichtbaren Text, 5 Stellen, Kommentar dort
 import { ohneCr12LegacyCss } from "./cr12-legacy-css-nachtrag.mjs";   // CR-12-APP-FIX: gestalt/stil.js (.m-wort entfernt, --v4-Tokens)
+import { ohneCr04Vis } from "./cr04-vis-nachtrag.mjs";   // 20.12.: CR-04-VIS Tauschbörse-Platzhalter ohne Dienst, 1 Stelle, Kommentar dort
 
 const WURZEL = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const lies = (d) => readFileSync(path.join(WURZEL, d), "utf8").replace(/\r\n/g, "\n");
@@ -498,7 +499,7 @@ function rueckgerechnetMobil() {
     if (rohAktuell.split(neu).length !== 2) throw new Error("Nachtrag Mobil-A11y nicht genau einmal: " + neu.slice(0, 60));
     rohAktuell = rohAktuell.replace(neu, () => alt);
   }
-  let heutig = ohneAbschnitt2(MOBIL, ohneStoerungAntrag(MOBIL, ohneZeittext(MOBIL, ohneVerwerfen1212(MOBIL, ohneAbweichend(MOBIL, ohneTausch1212(MOBIL, ohneHoechst1212(MOBIL, ohneEinzahlZeit(MOBIL, ohneAblauf1213(MOBIL, ohneKleinkram1213(MOBIL, ohneBeschaeftigung1213(ohneUrlaubsfristen(ohneStempelhinweis(MOBIL, ohneTelefonMessung(MOBIL, ohneZeitkonten(MOBIL, ohneAntragsvorschau(MOBIL, ohneTauschGegenseite(MOBIL, ohneZeitnachweis(MOBIL, ohneMeineDaten(MOBIL, ohneEigenerEinsatz(MOBIL, ohnePostfachStatus(MOBIL, ohneAntragAntwort(MOBIL, ohneTauschTelefon(MOBIL, ohneTauschUebernahme(MOBIL, rohAktuell))))))))))))))))))))))));   // jüngste Änderung: vor allen älteren Nachträgen
+  let heutig = ohneAbschnitt2(MOBIL, ohneStoerungAntrag(MOBIL, ohneZeittext(MOBIL, ohneVerwerfen1212(MOBIL, ohneAbweichend(MOBIL, ohneTausch1212(MOBIL, ohneHoechst1212(MOBIL, ohneEinzahlZeit(MOBIL, ohneAblauf1213(MOBIL, ohneKleinkram1213(MOBIL, ohneBeschaeftigung1213(ohneUrlaubsfristen(ohneStempelhinweis(MOBIL, ohneTelefonMessung(MOBIL, ohneZeitkonten(MOBIL, ohneAntragsvorschau(MOBIL, ohneTauschGegenseite(MOBIL, ohneZeitnachweis(MOBIL, ohneMeineDaten(MOBIL, ohneEigenerEinsatz(MOBIL, ohnePostfachStatus(MOBIL, ohneAntragAntwort(MOBIL, ohneTauschTelefon(MOBIL, ohneTauschUebernahme(MOBIL, ohneCr04Vis(MOBIL, rohAktuell)))))))))))))))))))))))));   // jüngste Änderung: vor allen älteren Nachträgen
   heutig = ohneEinsatzNachweis(heutig);
   for (const [neu, alt] of NACHTRAG_TELEFON_1218) {
     if (heutig.split(neu).length !== 2) throw new Error("Nachtrag Telefon 18.12. nicht genau einmal: " + neu.slice(0, 60));

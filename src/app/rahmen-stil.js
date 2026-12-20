@@ -100,7 +100,7 @@ html:has(.m-kopf){scroll-padding-top:76px;}
 .kopfblock.c15-kopf, .m-tabs, .tabbar, .m-kopf{-webkit-backdrop-filter:var(--c15-filter); backdrop-filter:var(--c15-filter);}
 @media screen and (forced-colors: none){
   @supports ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))){
-    .sw-root:not(.feldmodus) .kopfblock.c15-kopf{background-color:transparent; background-image:var(--c15-kopf-flaeche);}
+    .sw-root:not(.feldmodus) .kopfblock.c15-kopf{background-color:color-mix(in srgb, var(--v4-bg) 82%, transparent); background-image:var(--c15-kopf-flaeche);}
     .sw-root:not(.feldmodus) .seitenleiste{background-color:var(--v4-sidebar); background-image:var(--c15-leiste);
       border-color:var(--c15-licht); box-shadow:var(--c15-leiste-kante);
       -webkit-backdrop-filter:var(--c15-filter); backdrop-filter:var(--c15-filter);}
@@ -435,5 +435,17 @@ html:has(.m-tabs){scroll-padding-bottom:calc(96px + env(safe-area-inset-bottom))
   .m-schale{padding-bottom:calc(68px + env(safe-area-inset-bottom));}
   .sw-root .bereich{padding-bottom:calc(68px + env(safe-area-inset-bottom));}
   html:has(.m-tabs), html:has(.tabbar){scroll-padding-bottom:calc(76px + env(safe-area-inset-bottom));}
+}
+
+/* Tauschbörse: Token-gestützter Platzhalter wenn kein Dienst zugeordnet ist (CR-04-VIS) */
+.tausch-platzhalter{display:inline-flex; align-items:center; justify-content:center; flex-shrink:0;
+  border-radius:var(--v4-r-mittel); background:var(--v4-flaeche-still);
+  border:1px solid var(--v4-line-soft); color:var(--v4-dim);}
+.tausch-platzhalter.gross{width:40px; height:40px;}
+.tausch-platzhalter.klein{width:36px; height:36px;}
+
+/* Eingeklappte Tourleiste: auf sehr schmalen Bildschirmen abgeschnittenen Titel ausblenden (CR-04-VIS) */
+@media (max-width: 420px){
+  .tourleiste .tour-titel{display:none;}
 }
 `;
