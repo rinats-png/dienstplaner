@@ -1,0 +1,984 @@
+/* ==========================================================================
+   TABLET-MONATSPLAN — Crystal 1.5 (TABLET-05 + 06)
+
+   Basisfarben (Crystal 1.5 Light & Midnight Amber; Referenz-PNGs ausstehend):
+     - Light:    #f0ece5 (Grund), #fffbf5 (Fläche), #97462f (Akzent)
+     - Midnight: #060b13 (Grund), #101b2c (Fläche), #ffd88c (Akzent)
+
+   Enthält:
+     - Dual-Axis Sticky (fixierte Mitarbeiterspalte + fixierte Datumszeile)
+     - 3 Informationsdichten: komfortabel, kompakt, uebersicht
+     - Wochenenden, Feiertage, Heute, unveröffentlichte Änderungen, Konflikte
+     - Schichtfarben Früh (Mint), Spät (Apricot), Nacht (Lavendel), Frei (transparent)
+       jeweils mit Nicht-Farb-Kennzeichnungen (Rahmenstil + Symbol/Kürzel)
+     - Schwebende untere Glas-Werkzeugleiste (.tmp-werkzeugleiste)
+     - Kontextbezogenes Seitenpanel im Querformat / Bottom-Sheet im Hochformat (.tmp-panel)
+     - Pinch-Zoom kompatibel (touch-action: pan-x pan-y pinch-zoom — kein Blockieren)
+     - Barrierefreiheits-Rückfälle (Kontrast, reduzierte Transparenz, forced-colors, Druck)
+   ========================================================================== */
+
+/* --- Tokens: Crystal 1.5 Light (Standard) -------------------------------- */
+.tmp-wurzel {
+  --tmp-bg: var(--v4-bg, #f0ece5);
+  --tmp-flaeche: var(--v4-flaeche, #fffbf5);
+  --tmp-flaeche-still: var(--v4-flaeche-still, #f5f1e9);
+  --tmp-text: var(--v4-text, #302721);
+  --tmp-dim: var(--v4-dim, #625950);
+  --tmp-linie: var(--v4-line, #d7cdc0);
+  --tmp-linie-sanft: var(--v4-line-soft, #e3dbd0);
+  --tmp-linie-stark: var(--v4-line-stark, #a38976);
+  --tmp-akzent: #97462f;
+  --tmp-akzent-flaeche: var(--v4-accent-light, #f7dece);
+  --tmp-auf-akzent: var(--v4-auf-akzent, #fffcf8);
+  --tmp-fokus: var(--v4-focus, #006d91);
+  --tmp-fokus-innen: var(--v4-focus-innen, #fffbf5);
+  --tmp-ok: var(--v4-ok, #2a644a);
+  --tmp-ok-bg: var(--v4-ok-light, #e6f2e8);
+  --tmp-warn: var(--v4-warn, #69580d);
+  --tmp-warn-bg: var(--v4-warn-light, #fff1cd);
+  --tmp-gefahr: var(--v4-danger, #a6204b);
+  --tmp-gefahr-bg: var(--v4-danger-light, #ffeaec);
+
+  /* Glas-Oberflächen */
+  --tmp-glas: var(--c15-glas-stark, linear-gradient(138deg, #f1f6ffd6, #fffcf8e6 46%, #fff0e4f0));
+  --tmp-glas-kante: var(--c15-licht, rgba(255, 253, 245, 0.78));
+  --tmp-glas-filter: var(--c15-filter, blur(19px) saturate(150%));
+  --tmp-glas-schatten: var(--c15-tiefe, 0 8px 28px rgba(49, 26, 22, 0.14));
+  --tmp-kante-innen: var(--c15-kante, inset 0 1px 0 rgba(255, 255, 255, 0.85));
+
+  /* Schichtfarben: Früh Mint / Spät Apricot / Nacht Lavendel / Frei transparent */
+  --tmp-frueh-bg: #ddf3ea;
+  --tmp-frueh-rand: #2a785d;
+  --tmp-frueh-text: #124836;
+  --tmp-spaet-bg: #fdebd8;
+  --tmp-spaet-rand: #b55a24;
+  --tmp-spaet-text: #6a2b08;
+  --tmp-nacht-bg: #ebe5f8;
+  --tmp-nacht-rand: #644ea0;
+  --tmp-nacht-text: #38266d;
+
+  /* Tagessonderflächen */
+  --tmp-wochenende-bg: rgba(151, 70, 47, 0.055);
+  --tmp-feiertag-bg: rgba(166, 32, 75, 0.07);
+  --tmp-heute-bg: rgba(151, 70, 47, 0.10);
+  --tmp-entwurf-rand: #97462f;
+
+  /* Dichte & Zoom (Standard: komfortabel) */
+  --tmp-zoom: 1;
+  --tmp-ziel: var(--v4-ziel, 44px);
+  --tmp-zeile-h: calc(64px * var(--tmp-zoom));
+  --tmp-tag-b: calc(88px * var(--tmp-zoom));
+  --tmp-ma-b: calc(220px * var(--tmp-zoom));
+  --tmp-kopf-h: calc(56px * var(--tmp-zoom));
+  --tmp-zell-pad: 6px;
+  --tmp-schrift: var(--v4-schrift, Geist, "Instrument Sans", system-ui, sans-serif);
+
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+  color: var(--tmp-text);
+  background-color: var(--tmp-bg);
+  font-family: var(--tmp-schrift);
+}
+
+/* --- Tokens: Midnight Amber (Dunkel) ------------------------------------- */
+:root[data-thema="dunkel"] .tmp-wurzel,
+:root[data-v4-thema="dunkel"] .tmp-wurzel,
+.tmp-wurzel[data-thema="dunkel"] {
+  --tmp-bg: var(--v4-bg, #060b13);
+  --tmp-flaeche: var(--v4-flaeche, #101b2c);
+  --tmp-flaeche-still: var(--v4-flaeche-still, #18263c);
+  --tmp-text: var(--v4-text, #f7f9ff);
+  --tmp-dim: var(--v4-dim, #c2cede);
+  --tmp-linie: var(--v4-line, #34455d);
+  --tmp-linie-sanft: var(--v4-line-soft, #24344a);
+  --tmp-linie-stark: var(--v4-line-stark, #5b7598);
+  --tmp-akzent: #ffd88c;
+  --tmp-akzent-flaeche: var(--v4-accent-light, #33241a);
+  --tmp-auf-akzent: var(--v4-auf-akzent, #101520);
+  --tmp-fokus: var(--v4-focus, #75caf2);
+  --tmp-fokus-innen: var(--v4-focus-innen, #060b13);
+  --tmp-ok: var(--v4-ok, #9df6c3);
+  --tmp-ok-bg: var(--v4-ok-light, #082419);
+  --tmp-warn: var(--v4-warn, #ecee55);
+  --tmp-warn-bg: var(--v4-warn-light, #3b3611);
+  --tmp-gefahr: var(--v4-danger, #ffbab8);
+  --tmp-gefahr-bg: var(--v4-danger-light, #521f29);
+
+  --tmp-glas: var(--c15-glas-stark, linear-gradient(142deg, #142438d6, #080f1ceb 46%, #112036f5));
+  --tmp-glas-kante: var(--c15-licht, rgba(213, 230, 255, 0.22));
+  --tmp-glas-schatten: var(--c15-tiefe, 0 12px 34px rgba(0, 6, 18, 0.56));
+  --tmp-kante-innen: var(--c15-kante, inset 0 1px 0 rgba(220, 235, 255, 0.28));
+
+  --tmp-frueh-bg: #12332a;
+  --tmp-frueh-rand: #5fd1aa;
+  --tmp-frueh-text: #c2f5e2;
+  --tmp-spaet-bg: #3b2414;
+  --tmp-spaet-rand: #f29d60;
+  --tmp-spaet-text: #ffe0c4;
+  --tmp-nacht-bg: #251e3f;
+  --tmp-nacht-rand: #b7a3f5;
+  --tmp-nacht-text: #e3dbff;
+
+  --tmp-wochenende-bg: rgba(255, 216, 140, 0.055);
+  --tmp-feiertag-bg: rgba(255, 186, 184, 0.085);
+  --tmp-heute-bg: rgba(255, 216, 140, 0.13);
+  --tmp-entwurf-rand: #ffd88c;
+}
+
+/* --- 3 Informationsdichten ----------------------------------------------- */
+.tmp-wurzel[data-dichte="komfortabel"] {
+  --tmp-zeile-h: calc(64px * var(--tmp-zoom));
+  --tmp-tag-b: calc(88px * var(--tmp-zoom));
+  --tmp-ma-b: calc(220px * var(--tmp-zoom));
+  --tmp-kopf-h: calc(56px * var(--tmp-zoom));
+  --tmp-zell-pad: 6px;
+}
+
+.tmp-wurzel[data-dichte="kompakt"] {
+  --tmp-zeile-h: calc(48px * var(--tmp-zoom));
+  --tmp-tag-b: calc(64px * var(--tmp-zoom));
+  --tmp-ma-b: calc(184px * var(--tmp-zoom));
+  --tmp-kopf-h: calc(46px * var(--tmp-zoom));
+  --tmp-zell-pad: 4px;
+}
+
+.tmp-wurzel[data-dichte="uebersicht"] {
+  --tmp-zeile-h: calc(36px * var(--tmp-zoom));
+  --tmp-tag-b: calc(42px * var(--tmp-zoom));
+  --tmp-ma-b: calc(152px * var(--tmp-zoom));
+  --tmp-kopf-h: calc(40px * var(--tmp-zoom));
+  --tmp-zell-pad: 2px;
+}
+
+/* --- Dual-Axis Sticky Raster --------------------------------------------- */
+.tmp-raster-scroll {
+  position: relative;
+  flex: 1 1 auto;
+  overflow: auto;
+  -webkit-overflow-scrolling: touch;
+  overscroll-behavior: contain;
+  /* Browser-Zoom ausdrücklich erlaubt (pinch-zoom nicht blockieren) */
+  touch-action: pan-x pan-y pinch-zoom;
+  background-color: var(--tmp-flaeche);
+  border: 1px solid var(--tmp-linie);
+  border-radius: var(--v4-r-gross, 18px);
+  padding-bottom: calc(84px + env(safe-area-inset-bottom, 0px));
+}
+
+table.tmp-raster {
+  border-collapse: separate;
+  border-spacing: 0;
+  table-layout: fixed;
+  width: max-content;
+  min-width: 100%;
+  background-color: var(--tmp-flaeche);
+  color: var(--tmp-text);
+  font-variant-numeric: tabular-nums;
+}
+
+/* Fixierte Datumszeile (vertikal sticky) */
+.tmp-raster thead .tmp-kopf-tag {
+  position: sticky;
+  top: 0;
+  z-index: 20;
+  width: var(--tmp-tag-b);
+  min-width: var(--tmp-tag-b);
+  height: var(--tmp-kopf-h);
+  padding: 4px;
+  box-sizing: border-box;
+  background-color: var(--tmp-flaeche-still);
+  border-right: 1px solid var(--tmp-linie-sanft);
+  border-bottom: 2px solid var(--tmp-linie);
+  text-align: center;
+  vertical-align: middle;
+  font-size: 12px;
+  font-weight: 600;
+  line-height: 1.2;
+}
+
+/* Fixierte Mitarbeiterspalte (horizontal sticky) */
+.tmp-raster tbody .tmp-ma-spalte {
+  position: sticky;
+  left: 0;
+  z-index: 15;
+  width: var(--tmp-ma-b);
+  min-width: var(--tmp-ma-b);
+  max-width: var(--tmp-ma-b);
+  height: var(--tmp-zeile-h);
+  padding: 4px 10px;
+  box-sizing: border-box;
+  background-color: var(--tmp-flaeche);
+  border-right: 2px solid var(--tmp-linie);
+  border-bottom: 1px solid var(--tmp-linie-sanft);
+  text-align: left;
+  vertical-align: middle;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* Fixierte Ecke oben links (beide Achsen sticky, höchste Ebene) */
+.tmp-raster thead .tmp-ecke {
+  position: sticky;
+  top: 0;
+  left: 0;
+  z-index: 30;
+  width: var(--tmp-ma-b);
+  min-width: var(--tmp-ma-b);
+  height: var(--tmp-kopf-h);
+  padding: 6px 10px;
+  box-sizing: border-box;
+  background-color: var(--tmp-flaeche-still);
+  border-right: 2px solid var(--tmp-linie);
+  border-bottom: 2px solid var(--tmp-linie);
+  text-align: left;
+  font-size: 12.5px;
+  font-weight: 700;
+}
+
+.tmp-zelle {
+  position: relative;
+  width: var(--tmp-tag-b);
+  min-width: var(--tmp-tag-b);
+  height: var(--tmp-zeile-h);
+  padding: var(--tmp-zell-pad);
+  box-sizing: border-box;
+  border-right: 1px solid var(--tmp-linie-sanft);
+  border-bottom: 1px solid var(--tmp-linie-sanft);
+  vertical-align: stretch;
+  background-color: transparent;
+}
+
+/* --- Tagessonderflächen: Wochenende, Feiertag, Heute --------------------- */
+.tmp-wochenende {
+  background-color: var(--tmp-wochenende-bg);
+}
+
+.tmp-feiertag {
+  background-color: var(--tmp-feiertag-bg);
+  background-image: repeating-linear-gradient(
+    -45deg,
+    transparent,
+    transparent 6px,
+    rgba(166, 32, 75, 0.06) 6px,
+    rgba(166, 32, 75, 0.06) 8px
+  );
+}
+
+.tmp-raster thead .tmp-feiertag {
+  border-top: 3px solid var(--tmp-gefahr);
+}
+
+.tmp-heute {
+  background-color: var(--tmp-heute-bg);
+}
+
+.tmp-raster thead .tmp-heute {
+  border-bottom: 3px solid var(--tmp-akzent);
+  color: var(--tmp-akzent);
+}
+
+/* Nicht-Farb-Tagesmarker (WE / FT / Heute-Punkt) */
+.tmp-tag-marke {
+  display: inline-block;
+  margin-left: 3px;
+  padding: 0 4px;
+  border: 1px solid currentColor;
+  border-radius: 4px;
+  font-size: 10px;
+  font-weight: 700;
+  line-height: 1.3;
+}
+
+/* --- Unveröffentlichte Änderungen, Konflikt, Auswahl & Ziehen ------------ */
+.tmp-unveroeffentlicht,
+.tmp-zelle[data-unveroeffentlicht="true"] {
+  outline: 2px dashed var(--tmp-entwurf-rand);
+  outline-offset: -3px;
+}
+
+.tmp-unveroeffentlicht::after,
+.tmp-zelle[data-unveroeffentlicht="true"]::after {
+  content: "●";
+  position: absolute;
+  top: 2px;
+  right: 4px;
+  font-size: 9px;
+  line-height: 1;
+  color: var(--tmp-entwurf-rand);
+  pointer-events: none;
+}
+
+.tmp-konflikt {
+  box-shadow: inset 0 0 0 2px var(--tmp-gefahr);
+}
+
+.tmp-ausgewaehlt {
+  box-shadow: inset 0 0 0 2px var(--tmp-fokus);
+  background-color: var(--tmp-akzent-flaeche);
+}
+
+.tmp-zieh-quelle {
+  opacity: 0.45;
+  outline: 2px dashed var(--tmp-akzent);
+  outline-offset: -2px;
+}
+
+.tmp-zieh-ziel {
+  box-shadow: inset 0 0 0 2px var(--tmp-ok);
+  background-color: var(--tmp-ok-bg);
+}
+
+/* --- Dienstkarten: Früh Mint / Spät Apricot / Nacht Lavendel / Frei ------ */
+.tmp-dienst {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  gap: 2px;
+  width: 100%;
+  height: 100%;
+  min-height: 28px;
+  padding: 3px 6px 3px 9px;
+  box-sizing: border-box;
+  border: 1px solid var(--tmp-linie);
+  border-left-width: 4px;
+  border-radius: var(--v4-r-klein, 8px);
+  color: var(--tmp-text);
+  font-size: 12px;
+  line-height: 1.2;
+  overflow: hidden;
+  user-select: none;
+  cursor: pointer;
+}
+
+.tmp-dienst:focus-visible {
+  outline: var(--v4-fokus-breite, 3px) solid var(--tmp-fokus);
+  outline-offset: 1px;
+  box-shadow: 0 0 0 2px var(--tmp-fokus-innen);
+}
+
+/* Früh: Mint + durchgezogene linke Leiste + Kreis-Symbol */
+.tmp-dienst--frueh {
+  background-color: var(--tmp-frueh-bg);
+  border-color: var(--tmp-frueh-rand);
+  border-left-style: solid;
+  color: var(--tmp-frueh-text);
+}
+
+/* Spät: Apricot + doppelte linke Leiste + Raute-Symbol */
+.tmp-dienst--spaet {
+  background-color: var(--tmp-spaet-bg);
+  border-color: var(--tmp-spaet-rand);
+  border-left-width: 5px;
+  border-left-style: double;
+  color: var(--tmp-spaet-text);
+}
+
+/* Nacht: Lavendel + gestreifte Innenkante + Halbmond-Symbol */
+.tmp-dienst--nacht {
+  background-color: var(--tmp-nacht-bg);
+  border-color: var(--tmp-nacht-rand);
+  border-left-style: solid;
+  background-image: repeating-linear-gradient(
+    -45deg,
+    transparent,
+    transparent 8px,
+    rgba(100, 78, 160, 0.08) 8px,
+    rgba(100, 78, 160, 0.08) 10px
+  );
+  color: var(--tmp-nacht-text);
+}
+
+/* Frei: transparent + dezente gestrichelte Linie */
+.tmp-dienst--frei {
+  background-color: transparent;
+  background-image: none;
+  border: 1px dashed var(--tmp-linie);
+  border-left-width: 1px;
+  color: var(--tmp-dim);
+}
+
+.tmp-dienst-kopf {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  font-weight: 700;
+}
+
+.tmp-dienst-symbol {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 11px;
+  line-height: 1;
+  flex-shrink: 0;
+}
+
+.tmp-dienst-zeit,
+.tmp-dienst-ort {
+  font-size: 11px;
+  font-weight: 500;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+/* Dichte-abhängige Sichtbarkeit */
+.tmp-wurzel[data-dichte="kompakt"] .tmp-dienst-ort {
+  display: none;
+}
+
+.tmp-wurzel[data-dichte="uebersicht"] .tmp-dienst {
+  padding: 2px 4px;
+  align-items: center;
+  border-left-width: 3px;
+}
+
+.tmp-wurzel[data-dichte="uebersicht"] .tmp-dienst-zeit,
+.tmp-wurzel[data-dichte="uebersicht"] .tmp-dienst-ort {
+  display: none;
+}
+
+/* --- Schwebende untere Glas-Werkzeugleiste ------------------------------- */
+.tmp-werkzeugleiste {
+  position: fixed;
+  left: 50%;
+  bottom: calc(12px + env(safe-area-inset-bottom, 0px));
+  z-index: 40;
+  transform: translateX(-50%);
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 8px;
+  max-width: calc(100vw - 24px);
+  box-sizing: border-box;
+}
+
+.tmp-werkzeug-dock {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 12px;
+  overflow-x: auto;
+  scrollbar-width: thin;
+  color: var(--tmp-text);
+  background-color: transparent;
+  background-image: var(--tmp-glas);
+  border: 1px solid var(--tmp-glas-kante);
+  border-radius: var(--v4-r-pille, 999px);
+  box-shadow: var(--tmp-kante-innen), var(--tmp-glas-schatten);
+  -webkit-backdrop-filter: var(--tmp-glas-filter);
+  backdrop-filter: var(--tmp-glas-filter);
+}
+
+.tmp-werkzeug-gruppe {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  flex: 0 0 auto;
+}
+
+.tmp-trenner {
+  width: 1px;
+  height: 26px;
+  background-color: var(--tmp-linie);
+  flex: 0 0 auto;
+}
+
+.tmp-knopf {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  min-width: var(--tmp-ziel);
+  min-height: var(--tmp-ziel);
+  padding: 0 12px;
+  box-sizing: border-box;
+  border: 1px solid var(--tmp-linie);
+  border-radius: var(--v4-r-pille, 999px);
+  background-color: var(--tmp-flaeche);
+  color: var(--tmp-text);
+  font-family: inherit;
+  font-size: 13px;
+  font-weight: 600;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.tmp-knopf:hover:not(:disabled) {
+  border-color: var(--tmp-linie-stark);
+  background-color: var(--tmp-flaeche-still);
+}
+
+.tmp-knopf:focus-visible {
+  outline: var(--v4-fokus-breite, 3px) solid var(--tmp-fokus);
+  outline-offset: 2px;
+  box-shadow: 0 0 0 2px var(--tmp-fokus-innen);
+}
+
+.tmp-knopf:disabled {
+  opacity: 0.48;
+  cursor: not-allowed;
+}
+
+.tmp-knopf[aria-pressed="true"],
+.tmp-knopf--aktiv {
+  background-color: var(--tmp-akzent-flaeche);
+  border-color: var(--tmp-akzent);
+  color: var(--tmp-text);
+}
+
+.tmp-knopf--primaer {
+  background-color: var(--tmp-akzent);
+  border-color: var(--tmp-akzent);
+  color: var(--tmp-auf-akzent);
+}
+
+.tmp-knopf--primaer:hover:not(:disabled) {
+  filter: brightness(1.06);
+  background-color: var(--tmp-akzent);
+}
+
+.tmp-monat-label {
+  min-width: 118px;
+  text-align: center;
+  font-size: 13.5px;
+  font-weight: 700;
+  white-space: nowrap;
+}
+
+.tmp-zoom-wert {
+  min-width: 46px;
+  text-align: center;
+  font-size: 12.5px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+
+.tmp-badge {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 20px;
+  height: 20px;
+  padding: 0 6px;
+  border-radius: var(--v4-r-pille, 999px);
+  background-color: var(--tmp-akzent);
+  color: var(--tmp-auf-akzent);
+  font-size: 11px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+
+.tmp-segment {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px;
+  border: 1px solid var(--tmp-linie);
+  border-radius: var(--v4-r-pille, 999px);
+  background-color: var(--tmp-flaeche-still);
+}
+
+.tmp-segment .tmp-knopf {
+  min-width: 38px;
+  min-height: 38px;
+  padding: 0 10px;
+  border: 0;
+  background-color: transparent;
+}
+
+.tmp-segment .tmp-knopf[aria-pressed="true"] {
+  background-color: var(--tmp-flaeche);
+  color: var(--tmp-akzent);
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.12);
+}
+
+.tmp-ablage-glas {
+  padding: 12px 14px;
+  color: var(--tmp-text);
+  background-color: transparent;
+  background-image: var(--tmp-glas);
+  border: 1px solid var(--tmp-glas-kante);
+  border-radius: var(--v4-r-gross, 18px);
+  box-shadow: var(--tmp-kante-innen), var(--tmp-glas-schatten);
+  -webkit-backdrop-filter: var(--tmp-glas-filter);
+  backdrop-filter: var(--tmp-glas-filter);
+}
+
+.tmp-filter-zeile {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 10px;
+}
+
+.tmp-eingabe,
+.tmp-auswahl {
+  min-height: var(--tmp-ziel);
+  padding: 0 12px;
+  border: 1px solid var(--tmp-linie);
+  border-radius: var(--v4-r-mittel, 12px);
+  background-color: var(--tmp-flaeche);
+  color: var(--tmp-text);
+  font-family: inherit;
+  font-size: 13.5px;
+  box-sizing: border-box;
+}
+
+.tmp-eingabe:focus-visible,
+.tmp-auswahl:focus-visible {
+  outline: var(--v4-fokus-breite, 3px) solid var(--tmp-fokus);
+  outline-offset: 1px;
+}
+
+.tmp-legende-liste {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 14px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  font-size: 12.5px;
+}
+
+.tmp-legende-eintrag {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.tmp-legende-muster {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 24px;
+  height: 20px;
+  border-radius: 5px;
+  font-size: 11px;
+  font-weight: 700;
+}
+
+/* --- Kontextbezogenes Dienstpanel (Querformat: Seite / Hochformat: Sheet) */
+.tmp-panel-ueberlagerung {
+  position: fixed;
+  inset: 0;
+  z-index: 60;
+  pointer-events: none;
+}
+
+.tmp-panel-hintergrund {
+  position: absolute;
+  inset: 0;
+  background-color: var(--v4-ueberlagerung, rgba(49, 26, 22, 0.35));
+  pointer-events: auto;
+}
+
+.tmp-panel {
+  position: fixed;
+  z-index: 61;
+  display: flex;
+  flex-direction: column;
+  box-sizing: border-box;
+  pointer-events: auto;
+  color: var(--tmp-text);
+  background-color: transparent;
+  background-image: var(--tmp-glas);
+  border: 1px solid var(--tmp-glas-kante);
+  box-shadow: var(--tmp-kante-innen), var(--tmp-glas-schatten);
+  -webkit-backdrop-filter: var(--tmp-glas-filter);
+  backdrop-filter: var(--tmp-glas-filter);
+  overflow: hidden;
+}
+
+/* Querformat (Standard Desktop/Tablet-Landscape): seitliches Glaspanel */
+@media (orientation: landscape) and (min-width: 768px) {
+  .tmp-panel,
+  .tmp-panel[data-ausrichtung="auto"],
+  .tmp-panel[data-ausrichtung="seite"] {
+    top: 12px;
+    right: 12px;
+    bottom: 12px;
+    width: min(410px, 42vw);
+    max-height: calc(100dvh - 24px);
+    border-radius: var(--v4-r-kachel, 24px);
+  }
+
+  .tmp-panel[data-ausrichtung="auto"] .tmp-panel-griff,
+  .tmp-panel[data-ausrichtung="seite"] .tmp-panel-griff {
+    display: none;
+  }
+}
+
+/* Hochformat / schmal: ausziehbares Bottom-Sheet */
+@media (orientation: portrait), (max-width: 767px) {
+  .tmp-panel,
+  .tmp-panel[data-ausrichtung="auto"],
+  .tmp-panel[data-ausrichtung="unten"] {
+    left: 0;
+    right: 0;
+    bottom: 0;
+    width: 100%;
+    max-height: 62dvh;
+    border-bottom: 0;
+    border-radius: 24px 24px 0 0;
+    padding-bottom: env(safe-area-inset-bottom, 0px);
+  }
+
+  .tmp-panel[data-sheet-zustand="voll"] {
+    max-height: 90dvh;
+  }
+
+  .tmp-panel-griff {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    padding: 10px 0 6px;
+    cursor: grab;
+    touch-action: none;
+    background: transparent;
+    border: 0;
+    width: 100%;
+  }
+
+  .tmp-panel-griff-balken {
+    width: 44px;
+    height: 5px;
+    border-radius: 999px;
+    background-color: var(--tmp-linie-stark);
+  }
+}
+
+/* Erzwingbare Ausrichtung unabhängig vom Viewport */
+.tmp-panel[data-ausrichtung="seite"] {
+  top: 12px;
+  right: 12px;
+  bottom: 12px;
+  left: auto;
+  width: min(410px, 92vw);
+  max-height: calc(100dvh - 24px);
+  border-radius: var(--v4-r-kachel, 24px);
+}
+
+.tmp-panel[data-ausrichtung="unten"] {
+  top: auto;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  width: 100%;
+  max-height: 62dvh;
+  border-radius: 24px 24px 0 0;
+}
+
+.tmp-panel-kopf {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 14px 18px 12px;
+  border-bottom: 1px solid var(--tmp-linie-sanft);
+}
+
+.tmp-panel-titel {
+  margin: 0;
+  font-size: 17px;
+  font-weight: 700;
+  letter-spacing: -0.02em;
+}
+
+.tmp-panel-inhalt {
+  flex: 1 1 auto;
+  overflow-y: auto;
+  padding: 14px 18px;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.tmp-panel-feldgruppe {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+}
+
+.tmp-feld {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+}
+
+.tmp-feld--voll {
+  grid-column: 1 / -1;
+}
+
+.tmp-feld-label {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--tmp-dim);
+}
+
+.tmp-info-kachel {
+  padding: 10px 12px;
+  border: 1px solid var(--tmp-linie);
+  border-radius: var(--v4-r-mittel, 12px);
+  background-color: var(--tmp-flaeche);
+  font-size: 13px;
+}
+
+.tmp-info-kachel--ok {
+  border-color: var(--tmp-ok);
+  background-color: var(--tmp-ok-bg);
+}
+
+.tmp-info-kachel--warn {
+  border-color: var(--tmp-warn);
+  background-color: var(--tmp-warn-bg);
+}
+
+.tmp-info-kachel--gefahr {
+  border-color: var(--tmp-gefahr);
+  background-color: var(--tmp-gefahr-bg);
+}
+
+.tmp-konflikt-liste,
+.tmp-alternativen-liste {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.tmp-alternative-knopf {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  width: 100%;
+  min-height: var(--tmp-ziel);
+  padding: 8px 12px;
+  border: 1px solid var(--tmp-linie);
+  border-radius: var(--v4-r-mittel, 12px);
+  background-color: var(--tmp-flaeche);
+  color: var(--tmp-text);
+  font-family: inherit;
+  font-size: 13px;
+  text-align: left;
+  cursor: pointer;
+}
+
+.tmp-alternative-knopf:hover:not(:disabled) {
+  border-color: var(--tmp-akzent);
+  background-color: var(--tmp-akzent-flaeche);
+}
+
+.tmp-panel-fuss {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 12px 18px;
+  border-top: 1px solid var(--tmp-linie-sanft);
+  background-color: var(--tmp-flaeche-still);
+}
+
+.tmp-panel-aktionen {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  margin-left: auto;
+}
+
+/* --- Barrierefreiheits- & Druck-Rückfälle -------------------------------- */
+:root[data-v4-app] .sw-root.feldmodus .tmp-werkzeug-dock,
+:root[data-v4-app] .sw-root.feldmodus .tmp-ablage-glas,
+:root[data-v4-app] .sw-root.feldmodus .tmp-panel {
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
+  background-image: none;
+  background-color: var(--tmp-flaeche);
+  border-color: var(--tmp-linie-stark);
+  box-shadow: none;
+}
+
+@media (prefers-reduced-transparency: reduce) {
+  .tmp-werkzeug-dock,
+  .tmp-ablage-glas,
+  .tmp-panel {
+    -webkit-backdrop-filter: none;
+    backdrop-filter: none;
+    background-image: none;
+    background-color: var(--tmp-flaeche);
+  }
+}
+
+@media (prefers-contrast: more) {
+  .tmp-werkzeug-dock,
+  .tmp-ablage-glas,
+  .tmp-panel {
+    -webkit-backdrop-filter: none;
+    backdrop-filter: none;
+    background-image: none;
+    background-color: var(--tmp-flaeche);
+    border-width: 2px;
+    border-color: var(--tmp-linie-stark);
+    box-shadow: none;
+  }
+
+  .tmp-dienst {
+    border-width: 2px;
+    border-left-width: 5px;
+  }
+}
+
+@media (forced-colors: active) {
+  .tmp-werkzeug-dock,
+  .tmp-ablage-glas,
+  .tmp-panel,
+  .tmp-raster,
+  .tmp-raster-scroll {
+    -webkit-backdrop-filter: none;
+    backdrop-filter: none;
+    background-image: none;
+    background-color: Canvas;
+    color: CanvasText;
+    border-color: CanvasText;
+    box-shadow: none;
+    forced-color-adjust: auto;
+  }
+
+  .tmp-dienst {
+    background-image: none;
+    background-color: Canvas;
+    color: CanvasText;
+    border-color: CanvasText;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .tmp-wurzel *,
+  .tmp-panel,
+  .tmp-werkzeugleiste {
+    transition: none !important;
+    animation: none !important;
+  }
+}
+
+@media print {
+  .tmp-werkzeugleiste,
+  .tmp-panel-ueberlagerung,
+  .tmp-panel {
+    display: none !important;
+  }
+
+  .tmp-raster-scroll {
+    overflow: visible;
+    border: 0;
+    padding-bottom: 0;
+  }
+}
