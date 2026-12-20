@@ -407,6 +407,11 @@ export async function tarifwechselBehandeln(req, deps = {}) {
       return antwort({ fehler: "Keine Berechtigung." }, 403);
     }
 
+    if (s.rolle === "betreiber" && betreiberPflicht() && s.zweifaktor !== true) {
+      await sitzungBeenden(merkmalAus(req));
+      return antwort({ fehler: "Für Betreiber ist ein zweiter Faktor Pflicht. Bitte neu anmelden.", zweifaktor: "neu-anmelden" }, 401);
+    }
+
     let bestandDaten = null;
     let rolle = s.rolle;
     const qaRaum = qaBetreiberRaum(s);

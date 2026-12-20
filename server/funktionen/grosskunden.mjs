@@ -2,7 +2,7 @@ import { randomBytes } from "node:crypto";
 import { getStore } from "../lib/ablage.mjs";
 import { arbeitssitzungLesen } from "../lib/arbeitssitzung.mjs";
 import { bestandLesenStreng, bestandKernLesenStreng } from "../lib/bestand.mjs";
-import { rollenSitzungOhneFaktor } from "../lib/betreiber-zweifaktor.mjs";
+import { betreiberPflicht } from "../lib/betreiber-zweifaktor.mjs";
 import { sitzungBeenden, merkmalAus } from "../lib/sitzungen.mjs";
 import { fremdeKlaerraeume, KLAERRAEUME_MAX } from "../lib/klaerraeume.mjs";
 import { qaBetreiberRaum, qaRaumMandanten } from "../lib/qa-raum.mjs";
@@ -1131,10 +1131,10 @@ export default async function grosskundenBehandeln(req) {
       sitzung.platzhalter !== true;
     if (!istBetreiber) return fehler(403, "KEINE_BERECHTIGUNG", "Nur für den Betreiber.");
 
-    if (rollenSitzungOhneFaktor(sitzung, "betreiber")) {
+    if (betreiberPflicht() && sitzung.zweifaktor !== true) {
       await sitzungBeenden(merkmalAus(req));
       return antwort(
-        { fehler: "Für diese Rolle ist ein zweiter Faktor Pflicht. Bitte neu anmelden.", zweifaktor: "neu-anmelden" },
+        { fehler: "Für Betreiber ist ein zweiter Faktor Pflicht. Bitte neu anmelden.", code: "ZWEITER_FAKTOR", zweifaktor: "neu-anmelden" },
         401
       );
     }

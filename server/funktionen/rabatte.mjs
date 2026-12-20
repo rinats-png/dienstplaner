@@ -30,7 +30,7 @@ import { arbeitssitzungLesen } from "../lib/arbeitssitzung.mjs";
 import { bestandLesen, voruebergehend } from "../lib/bestand.mjs";
 import { sitzungsRaumTor } from "../lib/loeschbuch.mjs";
 import { wirksameRolle, sitzungsRolleBekannt } from "../lib/rechte.mjs";
-import { rollenSitzungOhneFaktor } from "../lib/betreiber-zweifaktor.mjs";
+import { betreiberPflicht, rollenSitzungOhneFaktor } from "../lib/betreiber-zweifaktor.mjs";
 import { sitzungBeenden, merkmalAus } from "../lib/sitzungen.mjs";
 import { bremse, kennungPerson, herkunftErlaubt, zuVielAntwort, protokoll } from "../lib/schutz.mjs";
 import { zuTief, zuTiefRumpf } from "../lib/rumpftiefe.mjs";
@@ -1007,6 +1007,10 @@ async function sitzungAufloesen(req, store) {
   if (s.rolle === "betreiber") {
     if (s.demo === true || s.nurSicherung === true || s.intelligence === true || s.platzhalter === true) {
       return { fehler: antwort({ fehler: "Keine Berechtigung." }, 403) };
+    }
+    if (betreiberPflicht() && s.zweifaktor !== true) {
+      await sitzungBeenden(merkmalAus(req));
+      return { fehler: antwort({ fehler: "Für Betreiber ist ein zweiter Faktor Pflicht. Bitte neu anmelden.", zweifaktor: "neu-anmelden" }, 401) };
     }
     const qaRaum = qaBetreiberRaum(s);
     const qaMandanten = qaRaum ? await qaRaumMandanten(store, qaRaum) : null;
