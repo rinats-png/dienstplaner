@@ -432,16 +432,22 @@ async function lauf() {
     const posten = [{ text: "Grundtarif", art: "grundtarif", betragEuro: 100 }];
     const kZus = [
       { id: "std", art: "prozentnachlass", status: "aktiv", prozent: 20, anwendungsbereich: "grundtarif", gueltigAb: "2026-01-01", gueltigBis: null },
-      { id: "ind", art: "prozentnachlass", status: "aktiv", prozent: 10, anwendungsbereich: "grundtarif", gueltigAb: "2026-01-01", gueltigBis: null, einzelvereinbarung: true, kombinationsModus: "zusaetzlich" },
+      { id: "ind", art: "prozentnachlass", status: "aktiv", prozent: 10, anwendungsbereich: "grundtarif", gueltigAb: "2026-01-01", gueltigBis: "2026-12-31", individuell: true, kombinationsModus: "zusaetzlich" },
     ];
     const kErs = [
       { id: "std", art: "prozentnachlass", status: "aktiv", prozent: 20, anwendungsbereich: "grundtarif", gueltigAb: "2026-01-01", gueltigBis: null },
-      { id: "ind", art: "prozentnachlass", status: "aktiv", prozent: 10, anwendungsbereich: "grundtarif", gueltigAb: "2026-01-01", gueltigBis: null, einzelvereinbarung: true, kombinationsModus: "ersetzen" },
+      { id: "ind", art: "prozentnachlass", status: "aktiv", prozent: 10, anwendungsbereich: "grundtarif", gueltigAb: "2026-01-01", gueltigBis: "2026-12-31", individuell: true, kombinationsModus: "ersetzen" },
+    ];
+    const kOhneEnde = [
+      { id: "std", art: "prozentnachlass", status: "aktiv", prozent: 20, anwendungsbereich: "grundtarif", gueltigAb: "2026-01-01", gueltigBis: null },
+      { id: "ind", art: "prozentnachlass", status: "aktiv", prozent: 10, anwendungsbereich: "grundtarif", gueltigAb: "2026-01-01", gueltigBis: null, individuell: true, kombinationsModus: "zusaetzlich" },
     ];
     const rZus = euroZuCent(rabatteAufPostenAnwenden(posten, kZus, MONAT).endsummeEuro);
     const rErs = euroZuCent(rabatteAufPostenAnwenden(posten, kErs, MONAT).endsummeEuro);
-    const ok = rZus === 7200 && rErs === 9000;
-    const abw = ok ? "" : `zusaetzlich=${rZus}ct (soll 7200), ersetzen=${rErs}ct (soll 9000) (EXT-P0-05)`;
+    const resOhneEnde = rabatteAufPostenAnwenden(posten, kOhneEnde, MONAT);
+    const failClosedOk = euroZuCent(resOhneEnde.endsummeEuro) === 8000 && Array.isArray(resOhneEnde.ungueltigeKonditionen) && resOhneEnde.ungueltigeKonditionen.length === 1;
+    const ok = rZus === 7200 && rErs === 9000 && failClosedOk;
+    const abw = ok ? "" : `zusaetzlich=${rZus}ct (soll 7200), ersetzen=${rErs}ct (soll 9000), failClosedOk=${failClosedOk}`;
     eintrag("12-rabatte-kombinationsmodus", 7200, rZus, PREISVERSION_1219, abw, ok);
   }
 
