@@ -1214,9 +1214,15 @@ export default async function grosskundenBehandeln(req) {
         })
         .sort((a, b) => b.aktiveMa - a.aktiveMa || b.standorte - a.standorte);
 
-      const offeneAngebote = angebote.items.filter((a) => a.status === "entwurf" || a.status === "gesendet").length;
-      const offeneWiedervorlagen = wiedervorlagen.items.filter((w) => !w.erledigt).length;
-      const ueberfaelligeWiedervorlagen = wiedervorlagen.items.filter((w) => !w.erledigt && w.faelligAm < heute).length;
+      const sichtbareAngebote = qaRaum
+        ? angebote.items.filter((a) => (!a.mandantRaum || a.mandantRaum === qaRaum) && mandantErlaubt(a.mandantId))
+        : angebote.items;
+      const sichtbareWiedervorlagen = qaRaum
+        ? wiedervorlagen.items.filter((w) => mandantErlaubt(w.mandantId))
+        : wiedervorlagen.items;
+      const offeneAngebote = sichtbareAngebote.filter((a) => a.status === "entwurf" || a.status === "gesendet").length;
+      const offeneWiedervorlagen = sichtbareWiedervorlagen.filter((w) => !w.erledigt).length;
+      const ueberfaelligeWiedervorlagen = sichtbareWiedervorlagen.filter((w) => !w.erledigt && Boolean(w.faelligAm) && w.faelligAm < heute).length;
 
       return antwort({
         heute,
@@ -1232,7 +1238,7 @@ export default async function grosskundenBehandeln(req) {
           neueHinweise: hinweise.filter((h) => h.grosskundeStatus === "neu").length,
           preislistePositionen: preisliste.items.filter((p) => p.aktiv !== false).length,
           offeneAngebote,
-          angenommeneAngebote: angebote.items.filter((a) => a.status === "angenommen").length,
+          angenommeneAngebote: sichtbareAngebote.filter((a) => a.status === "angenommen").length,
           offeneWiedervorlagen,
           ueberfaelligeWiedervorlagen,
         },
@@ -1701,7 +1707,6 @@ export default async function grosskundenBehandeln(req) {
 
     /* ---------- 7. Wiedervorlagen (CRUD + Überfällig-Erkennung) ---------- */
     if (pfad === "/api/grosskunden/wiedervorlagen") {
-      const wvDaten = wiedervorlagenDatenNormalisieren(await jsonLesen(s, SCHLUESSEL_WIEDERVORLAGEN, {}));
       const mitUeberfaellig = (items) =>
         items
           .map((w) => ({ ...w, ueberfaellig: !w.erledigt && Boolean(w.faelligAm) && w.faelligAm < heute }))
@@ -1714,6 +1719,7 @@ export default async function grosskundenBehandeln(req) {
           });
 
       if (methode === "GET") {
+        const wvDaten = wiedervorlagenDatenNormalisieren(await jsonLesen(s, SCHLUESSEL_WIEDERVORLAGEN, {}));
         const items = mitUeberfaellig(qaRaum ? wvDaten.items.filter((w) => mandantErlaubt(w.mandantId)) : wvDaten.items);
         return antwort({
           heute,
@@ -1728,112 +1734,119 @@ export default async function grosskundenBehandeln(req) {
         const rumpf = await req.json().catch(() => ({}));
         const id = await idAusAnfrage(req, rumpf);
         if (!id) return fehler(400, "ID_FEHLT", "ID der Wiedervorlage fehlt.");
-        const alt = wvDaten.items.find((x) => x.id === id);
-        if (!alt) return fehler(404, "NICHT_GEFUNDEN", "Wiedervorlage wurde nicht gefunden.");
-        if (qaRaum && !mandantErlaubt(alt.mandantId)) {
-          return fehler(403, "RAUM_GESPERRT", "Kein Zugriff auf einen fremden Mandanten.");
-        }
-        const items = wvDaten.items.filter((x) => x.id !== id);
-        await s.setJSON(SCHLUESSEL_WIEDERVORLAGEN, { items });
-        await audit(sitzung, pfad, "ok", "wiedervorlage-loeschen", alt.mandantId || null, alt.id);
-        return antwort({ ok: true, geloescht: alt.id, items: mitUeberfaellig(items) });
+        return serialisiert(s, async () => {
+          const wvDaten = wiedervorlagenDatenNormalisieren(await jsonLesen(s, SCHLUESSEL_WIEDERVORLAGEN, {}));
+          const alt = wvDaten.items.find((x) => x.id === id);
+          if (!alt) return fehler(404, "NICHT_GEFUNDEN", "Wiedervorlage wurde nicht gefunden.");
+          if (qaRaum && !mandantErlaubt(alt.mandantId)) {
+            return fehler(403, "RAUM_GESPERRT", "Kein Zugriff auf einen fremden Mandanten.");
+          }
+          const items = wvDaten.items.filter((x) => x.id !== id);
+          await s.setJSON(SCHLUESSEL_WIEDERVORLAGEN, { items });
+          await audit(sitzung, pfad, "ok", "wiedervorlage-loeschen", alt.mandantId || null, alt.id);
+          return antwort({ ok: true, geloescht: alt.id, items: mitUeberfaellig(items) });
+        });
       }
 
       const { daten, fehlerAntwort } = await rumpfLesen(req);
       if (fehlerAntwort) return fehlerAntwort;
       const jetzt = zeitstempel();
 
-      if (methode === "POST") {
-        if (wvDaten.items.length >= MAX_LISTEN_LAENGE) {
-          return fehler(409, "LIMIT_ERREICHT", "Maximale Anzahl von Wiedervorlagen erreicht.");
+      return serialisiert(s, async () => {
+        const wvDaten = wiedervorlagenDatenNormalisieren(await jsonLesen(s, SCHLUESSEL_WIEDERVORLAGEN, {}));
+
+        if (methode === "POST") {
+          if (wvDaten.items.length >= MAX_LISTEN_LAENGE) {
+            return fehler(409, "LIMIT_ERREICHT", "Maximale Anzahl von Wiedervorlagen erreicht.");
+          }
+          const titel = saubererText(daten.titel, 160, { erlaubtLeer: false });
+          if (!titel) return fehler(422, "TITEL_FEHLT", "Titel der Wiedervorlage ist erforderlich.");
+          const beschreibung = saubererText(daten.beschreibung ?? "", 1000, { erlaubtLeer: true });
+          if (beschreibung === null) return fehler(422, "TEXT_ZU_LANG", "Beschreibung ist zu lang.");
+          const faelligAm = typeof daten.faelligAm === "string" ? daten.faelligAm.trim() : "";
+          if (!datumGueltig(faelligAm)) {
+            return fehler(422, "DATUM_UNGUELTIG", "Fälligkeitsdatum fehlt oder ist ungültig (JJJJ-MM-TT).");
+          }
+          const prioritaet = WIEDERVORLAGE_PRIORITAETEN.includes(daten.prioritaet) ? daten.prioritaet : "normal";
+          const mandantId = saubererText(daten.mandantId ?? "", 120, { erlaubtLeer: true }) || null;
+          if (qaRaum && mandantId && qaMandanten && !qaMandanten.has(mandantId)) {
+            return fehler(403, "RAUM_GESPERRT", "Kein Zugriff auf einen fremden Mandanten.");
+          }
+          const mandantName = saubererText(daten.mandantName ?? "", 160, { erlaubtLeer: true }) || null;
+          const angebotId = saubererText(daten.angebotId ?? "", 120, { erlaubtLeer: true }) || null;
+          const angebotNummer = saubererText(daten.angebotNummer ?? "", 60, { erlaubtLeer: true }) || null;
+
+          const eintrag = {
+            id: neueId("wv"),
+            titel,
+            beschreibung,
+            faelligAm,
+            prioritaet,
+            mandantId,
+            mandantName,
+            angebotId,
+            angebotNummer,
+            erledigt: false,
+            erledigtAm: null,
+            erstelltAm: jetzt,
+            aktualisiertAm: jetzt,
+          };
+          const items = [eintrag, ...wvDaten.items];
+          await s.setJSON(SCHLUESSEL_WIEDERVORLAGEN, { items });
+          await audit(sitzung, pfad, "ok", "wiedervorlage-erstellen", mandantId, eintrag.id);
+          return antwort(
+            {
+              ok: true,
+              eintrag: { ...eintrag, ueberfaellig: !eintrag.erledigt && eintrag.faelligAm < heute },
+              items: mitUeberfaellig(items),
+            },
+            201
+          );
         }
-        const titel = saubererText(daten.titel, 160, { erlaubtLeer: false });
-        if (!titel) return fehler(422, "TITEL_FEHLT", "Titel der Wiedervorlage ist erforderlich.");
-        const beschreibung = saubererText(daten.beschreibung ?? "", 1000, { erlaubtLeer: true });
-        if (beschreibung === null) return fehler(422, "TEXT_ZU_LANG", "Beschreibung ist zu lang.");
-        const faelligAm = typeof daten.faelligAm === "string" ? daten.faelligAm.trim() : "";
-        if (!datumGueltig(faelligAm)) {
-          return fehler(422, "DATUM_UNGUELTIG", "Fälligkeitsdatum fehlt oder ist ungültig (JJJJ-MM-TT).");
-        }
-        const prioritaet = WIEDERVORLAGE_PRIORITAETEN.includes(daten.prioritaet) ? daten.prioritaet : "normal";
-        const mandantId = saubererText(daten.mandantId ?? "", 120, { erlaubtLeer: true }) || null;
-        if (qaRaum && mandantId && qaMandanten && !qaMandanten.has(mandantId)) {
+
+        /* PUT */
+        const id = saubererText(daten.id, 120, { erlaubtLeer: false });
+        if (!id) return fehler(400, "ID_FEHLT", "ID der Wiedervorlage fehlt.");
+        const idx = wvDaten.items.findIndex((x) => x.id === id);
+        if (idx === -1) return fehler(404, "NICHT_GEFUNDEN", "Wiedervorlage wurde nicht gefunden.");
+        const alt = wvDaten.items[idx];
+        if (qaRaum && !mandantErlaubt(alt.mandantId)) {
           return fehler(403, "RAUM_GESPERRT", "Kein Zugriff auf einen fremden Mandanten.");
         }
-        const mandantName = saubererText(daten.mandantName ?? "", 160, { erlaubtLeer: true }) || null;
-        const angebotId = saubererText(daten.angebotId ?? "", 120, { erlaubtLeer: true }) || null;
-        const angebotNummer = saubererText(daten.angebotNummer ?? "", 60, { erlaubtLeer: true }) || null;
+
+        const titel = daten.titel !== undefined ? saubererText(daten.titel, 160, { erlaubtLeer: false }) : alt.titel;
+        if (!titel) return fehler(422, "TITEL_FEHLT", "Titel der Wiedervorlage ist ungültig.");
+        const beschreibung = daten.beschreibung !== undefined
+          ? saubererText(daten.beschreibung, 1000, { erlaubtLeer: true })
+          : alt.beschreibung;
+        if (beschreibung === null) return fehler(422, "TEXT_ZU_LANG", "Beschreibung ist zu lang.");
+        const faelligAm = daten.faelligAm !== undefined ? String(daten.faelligAm).trim() : alt.faelligAm;
+        if (!datumGueltig(faelligAm)) return fehler(422, "DATUM_UNGUELTIG", "Fälligkeitsdatum ist ungültig.");
+        const prioritaet = daten.prioritaet !== undefined
+          ? (WIEDERVORLAGE_PRIORITAETEN.includes(daten.prioritaet) ? daten.prioritaet : null)
+          : alt.prioritaet;
+        if (!prioritaet) return fehler(422, "PRIORITAET_UNGUELTIG", "Priorität ist ungültig.");
+        const erledigt = daten.erledigt !== undefined ? Boolean(daten.erledigt) : Boolean(alt.erledigt);
 
         const eintrag = {
-          id: neueId("wv"),
+          ...alt,
           titel,
           beschreibung,
           faelligAm,
           prioritaet,
-          mandantId,
-          mandantName,
-          angebotId,
-          angebotNummer,
-          erledigt: false,
-          erledigtAm: null,
-          erstelltAm: jetzt,
+          erledigt,
+          erledigtAm: erledigt ? (alt.erledigtAm || jetzt) : null,
           aktualisiertAm: jetzt,
         };
-        const items = [eintrag, ...wvDaten.items];
+        const items = [...wvDaten.items];
+        items[idx] = eintrag;
         await s.setJSON(SCHLUESSEL_WIEDERVORLAGEN, { items });
-        await audit(sitzung, pfad, "ok", "wiedervorlage-erstellen", mandantId, eintrag.id);
-        return antwort(
-          {
-            ok: true,
-            eintrag: { ...eintrag, ueberfaellig: !eintrag.erledigt && eintrag.faelligAm < heute },
-            items: mitUeberfaellig(items),
-          },
-          201
-        );
-      }
-
-      /* PUT */
-      const id = saubererText(daten.id, 120, { erlaubtLeer: false });
-      if (!id) return fehler(400, "ID_FEHLT", "ID der Wiedervorlage fehlt.");
-      const idx = wvDaten.items.findIndex((x) => x.id === id);
-      if (idx === -1) return fehler(404, "NICHT_GEFUNDEN", "Wiedervorlage wurde nicht gefunden.");
-      const alt = wvDaten.items[idx];
-      if (qaRaum && !mandantErlaubt(alt.mandantId)) {
-        return fehler(403, "RAUM_GESPERRT", "Kein Zugriff auf einen fremden Mandanten.");
-      }
-
-      const titel = daten.titel !== undefined ? saubererText(daten.titel, 160, { erlaubtLeer: false }) : alt.titel;
-      if (!titel) return fehler(422, "TITEL_FEHLT", "Titel der Wiedervorlage ist ungültig.");
-      const beschreibung = daten.beschreibung !== undefined
-        ? saubererText(daten.beschreibung, 1000, { erlaubtLeer: true })
-        : alt.beschreibung;
-      if (beschreibung === null) return fehler(422, "TEXT_ZU_LANG", "Beschreibung ist zu lang.");
-      const faelligAm = daten.faelligAm !== undefined ? String(daten.faelligAm).trim() : alt.faelligAm;
-      if (!datumGueltig(faelligAm)) return fehler(422, "DATUM_UNGUELTIG", "Fälligkeitsdatum ist ungültig.");
-      const prioritaet = daten.prioritaet !== undefined
-        ? (WIEDERVORLAGE_PRIORITAETEN.includes(daten.prioritaet) ? daten.prioritaet : null)
-        : alt.prioritaet;
-      if (!prioritaet) return fehler(422, "PRIORITAET_UNGUELTIG", "Priorität ist ungültig.");
-      const erledigt = daten.erledigt !== undefined ? Boolean(daten.erledigt) : Boolean(alt.erledigt);
-
-      const eintrag = {
-        ...alt,
-        titel,
-        beschreibung,
-        faelligAm,
-        prioritaet,
-        erledigt,
-        erledigtAm: erledigt ? (alt.erledigtAm || jetzt) : null,
-        aktualisiertAm: jetzt,
-      };
-      const items = [...wvDaten.items];
-      items[idx] = eintrag;
-      await s.setJSON(SCHLUESSEL_WIEDERVORLAGEN, { items });
-      await audit(sitzung, pfad, "ok", erledigt ? "wiedervorlage-erledigt" : "wiedervorlage-aktualisieren", alt.mandantId, eintrag.id);
-      return antwort({
-        ok: true,
-        eintrag: { ...eintrag, ueberfaellig: !eintrag.erledigt && eintrag.faelligAm < heute },
-        items: mitUeberfaellig(items),
+        await audit(sitzung, pfad, "ok", erledigt ? "wiedervorlage-erledigt" : "wiedervorlage-aktualisieren", alt.mandantId, eintrag.id);
+        return antwort({
+          ok: true,
+          eintrag: { ...eintrag, ueberfaellig: !eintrag.erledigt && eintrag.faelligAm < heute },
+          items: mitUeberfaellig(items),
+        });
       });
     }
 
