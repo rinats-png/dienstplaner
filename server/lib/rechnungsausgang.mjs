@@ -44,7 +44,7 @@
 import { addDays } from "./schutzpruefung.mjs";
 import { tagGueltig, paketBekannt, paketBuchbar, abrechnungsGrund, pilotImZeitraum, paketGekuendigtZum, PAKET_FREIGABEN } from "./paketstand.mjs";
 import { BRANCHENMODULE } from "./branchenmodule.mjs";
-import { preisversion, preisversionImMonat, tarifImMonat, enthaltendePaketeImMonat, inklusivPaketVon } from "./preise.mjs";
+import { preisversion, preisversionImMonat, tarifImMonat, enthaltendePaketeImMonat, inklusivPaketeVon } from "./preise.mjs";
 
 export const RECHNUNG_CODE = Object.freeze({
   FORM: "RECHNUNG_FORM",
@@ -110,7 +110,7 @@ function tageZwischen(a, b) {
 /** Ist das ein Betrag in Euro mit höchstens zwei Nachkommastellen (Rundungsrest erlaubt)? */
 const betrag = (x) => zahl(x) && Math.abs(x) <= RECHNUNG_GRENZEN.betrag && Math.abs(Math.round(x * 100) - x * 100) < 1e-6;
 const ganz = (x, max) => Number.isInteger(x) && x >= 0 && x <= max;
-const fast = (a, b) => Math.abs(a - b) < 0.011;
+const fast = (a, b) => Math.round(a * 100) === Math.round(b * 100);
 /** Positionsangabe ohne Betrag: fehlt, leer oder eine Null („0,00 €“, auch mit geschütztem Leerzeichen). */
 const ohneBetrag = (x) => x === undefined || /^(0([.,]0{1,2})?\s?€?)?$/.test(x);
 
@@ -199,7 +199,7 @@ function schemaFehler(r, feld, heute) {
 
 /**
  * Die Pakete eines Betriebs im Monat (Review L1, für P-4): nutzt `enthaltendePaketeImMonat` aus `preise.mjs`
- * (inkl. `tarif.paketeInklusive`, `abrechnungsGrund`, `inklusivPaket` und verdrängungsfreier L1-Inklusion).
+ * (inkl. `tarif.paketeInklusive`, `abrechnungsGrund`, `inklusivPakete` und verdrängungsfreier L1-Inklusion).
  */
 function paketeImMonat(mandant, monat, o) {
   const v = preisversion(preisversionImMonat(mandant, monat));
@@ -209,11 +209,11 @@ function paketeImMonat(mandant, monat, o) {
       && paketBuchbar(id, o.liste, o.freigaben) && !paketGekuendigtZum(mandant, id, stichtag)))];
   /* W85 F2: der Tarif des Rechnungsmonats aus dem Tarifverlauf (ohne Verlauf der vereinbarte, wie bisher). */
   const tarif = v.tarife.find((t) => t.id === tarifImMonat(mandant, monat));
-  const inklusivPaket = inklusivPaketVon(mandant);
+  const inklusivPakete = inklusivPaketeVon(mandant);
   return enthaltendePaketeImMonat(v, gebucht, {
     inklusive: tarif ? Math.max(0, tarif.paketeInklusive || 0) : 0,
     berechenbar: (id) => abrechnungsGrund(mandant, id, stichtag, v.pakete[id]) !== null,
-    inklusivPaket,
+    inklusivPakete,
   });
 }
 

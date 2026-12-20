@@ -125,7 +125,8 @@ export function integriereExterneDateien({ plan, arbeitsOrdner, isolationDir = n
 
 /** Wartet auf entfernten Splashscreen + 2 Animationsframes und schließt ein aktives Tour-Overlay. */
 async function bereiteSeiteVor(page, shot) {
-  await page.waitForSelector('[aria-label="CENTRIC wird gestartet"]', { state: "detached", timeout: 20000 }).catch(() => {});
+  const start = page.locator('[aria-label="CENTRIC wird gestartet"]');
+  await start.waitFor({ state: "detached", timeout: 20000 });
   const tourSchliessen = page.locator('[aria-label="Tour schließen"]');
   if (await tourSchliessen.count()) {
     await tourSchliessen.first().click({ timeout: 2000 }).catch(() => {});

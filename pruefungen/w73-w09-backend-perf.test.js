@@ -1,4 +1,4 @@
-import { describe, it, expect } from "vitest";
+import { describe, it, expect, vi } from "vitest";
 import { pruefen, sonntagsfreiBefund, nachtfolgeBefunde } from "../server/lib/engine/befunde.mjs";
 import { verteilung, planKennzahlen } from "../server/lib/engine/kennzahlen.mjs";
 import { ersatzVorschlaege, ersatzZaehlen, erstelleErsatzIndex } from "../server/lib/engine/einsatz.mjs";
@@ -103,19 +103,17 @@ describe("W09 Backend-Performance & Parität", () => {
     expect(bef.some((b) => b.art === "einschraenkung" && b.datum === "2026-12-08" && b.personId === "p2")).toBe(true);
     // Unterschreitung am 02.12. als dokumentiert erkannt
     const u = bef.find((b) => b.art === "besetzung" && b.datum === "2026-12-02" && b.ref === "F");
-    if (u) expect(u.titel).toContain("dokumentiert");
+    expect(u, "dokumentierte Unterschreitung am 02.12. für F vorhanden").toBeDefined();
+    expect(u.titel).toContain("dokumentiert");
+    expect(u.text).toContain("Dokumentierter Ausfall");
   });
 
   it("pruefen Schnellpfad stimmt für volle Zyklus-, Teilzeit- und Wechsler-Personen exakt mit personTag überein", () => {
     const m = beispielMandant();
-    for (const p of m.personen) {
-      for (const d of ["2026-12-01", "2026-12-03", "2026-12-10", "2026-12-14", "2026-12-15", "2026-12-20"]) {
-        const ref = personTag(m, p, d);
-        const nf = nachtfolgeBefunde(m, p, "2026-12-01", "2026-12-31");
-        expect(Array.isArray(nf)).toBe(true);
-        expect(typeof ref).toBe("object");
-      }
-    }
+    expect(personTag(m, m.personen[0], "2026-12-10")).toMatchObject({ dienstId: "N", plan: "S", abweichung: "N", quelle: "abweichung" });
+    expect(personTag(m, m.personen[1], "2026-12-03")).toMatchObject({ dienstId: null, plan: "N", abweichung: null, abwesenheit: { id: "a3", art: "krank" } });
+    expect(personTag(m, m.personen[4], "2026-12-15")).toMatchObject({ dienstId: "N", plan: "N", abweichung: null, quelle: "plan" });
+    expect(nachtfolgeBefunde(m, m.personen[0], "2026-12-01", "2026-12-31")).toEqual([]);
     const sf = sonntagsfreiBefund(m, m.personen[0], "2026-12-01", "2026-12-31");
     expect(sf.letzterSo).toBe("2026-12-27");
   });
@@ -156,7 +154,14 @@ describe("W09 Backend-Performance & Parität", () => {
     expect(bl2).toBe(bl1);
     expect(bl1.length).toBe(2);
     const sitz = { mandant: m, person: m.personen[0], rolle: "leitung", einheit: null, betrieb: 0 };
-    const ta = tagesaufgaben(sitz);
-    expect(Array.isArray(ta)).toBe(true);
+    vi.useFakeTimers();
+    try {
+      vi.setSystemTime(new Date("2026-12-19T10:00:00.000Z"));
+      const ta = tagesaufgaben(sitz);
+      expect(ta.some((x) => x.art === "stempel" && x.titel === "Heute Früh")).toBe(true);
+      expect(ta.some((x) => x.art === "zeiten" && x.anzahl === 9)).toBe(true);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });

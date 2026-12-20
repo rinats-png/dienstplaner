@@ -137,7 +137,7 @@ describe("website-tarif-aktualisieren: CLI, Dry-Run und build.py --tarifvorschau
     expect(daten.vorschauAktivImHtml).toBe(true);
     expect(daten.buchungAktiv).toBe(false);
     expect(daten.funde).toEqual([]);
-    expect(daten.offeneFelder).toEqual(["standortStaffel"]);
+    expect(daten.offeneFelder).toEqual([]);
   });
 
   it("--dry-run prüft Übergabe ohne Dateien zu ändern; --anwenden aktualisiert Kopie + DIST-SHA256 atomar", () => {

@@ -183,11 +183,12 @@ const NACHTRAG_PREISQUELLE = {
   basis: "687503d0f43b3639706872606c85c3154a51ccc3605db7f0bed53654382199ac",
   neu: "cf5c47fb2a6a9c0667a81454b362de478b3d498ecbea106c197dba7b330b23e6",
 };
-/* Nachtrag CRYSTAL-R8 R2a/R5 (20.12.2026): mandantenrechner.jsx Preisversion 2026-12-19 Texte (0 Farb-/Formliterale). */
+/* Nachtrag CRYSTAL-R8 R2a/R5 (20.12.2026): mandantenrechner.jsx Preisversion 2026-12-19 Texte (0 Farb-/Formliterale).
+   Nachtrag P0-ABRECHNUNG-01/-02 (20.12.2026): a.stufe.paketeFrei an leistungenAnzeige + korrigierter Sub-Planer-/BL-Hinweistext. */
 const NACHTRAG_RECHNER_1219 = {
   datei: "src/ansichten/mandantenrechner.jsx",
   basis: "350fd310a62aee0ed3bad1506ebb70fcff67444c70793dae93d91b958eaa8c83",
-  neu: "41d78b0f0285a3bb12b2c9855ae5f939fd1b9977d46883ee8880f82a29b45cd5",
+  neu: "742d861ba3297f9c1c6773df82e8dd90f6a229a33786e9f845d59e85b828890d",
 };
 /* Nachtrag CRYSTAL-R8 R2a/W12 (20.12.2026): selbststarts.jsx A11y & 320px-Reflow (0 Farb-/Formliterale). */
 const NACHTRAG_SELBSTSTARTS_W12 = {
@@ -713,6 +714,235 @@ const NACHTRAG_W45_DETAIL_PERSONEN = { datei: "src/ansichten/betreiberdetail.jsx
   ["· {zahl(r.personen)} Zugänge</div>", "· {zahl(r.zugaenge)} Zugänge</div>"],
 ] };
 
+/* Nachtrag P0-ABRECHNUNG-01/-02 (20.12.2026): betreiberdetail.jsx (Klinik->Pflege-Hinweis, Planer/BL-Aufschlüsselung, paketeFrei)
+   und preisgestaltung.jsx (2-Platz-Inklusivpaket-Auswahl mit Crystal-1.5-Zusammenfassungsklasse .c15-pg-zusammenfassung).
+   0 Farb-/Formliterale, 1 Radiusstufe in preisgestaltung.jsx wie vorher; rückwärts auf den Stand vor diesem Schnitt angewandt. */
+const NACHTRAG_P0_ABRECHNUNG = [
+  {
+    datei: "src/ansichten/betreiberdetail.jsx",
+    stellen: [
+      [
+        `                  {enthalten && <span style={{ color: C.dimmer }}> · {pk.id === "pflege" && p.pakete.some((x) => x.id === "klinik" && !(p.paketeNichtBerechnet || []).some((y) => y.id === "klinik"))\n` +
+        `                    ? "in Klinik enthalten (kein 2. Inklusivplatz)"\n` +
+        `                    : "in anderem Paket enthalten"}</span>}`,
+        `                  {enthalten && <span style={{ color: C.dimmer }}> · in anderem Paket enthalten</span>}`,
+      ],
+      [
+        `                  {l === "Planer-Zugänge" && p.planerZaehlung && p.planerZaehlung.kostenloseBetriebsleiter > 0 && (\n` +
+        `                    <div style={{ fontSize: 12, color: C.dimmer, marginTop: 6 }}>\n` +
+        `                      {zahl(p.planerZaehlung.betriebsleiter)} Betriebsleiter ({zahl(Math.min(p.planerZaehlung.betriebsleiter, p.planerZaehlung.kostenloseBetriebsleiter))} kostenlos, nicht gegen die 15/16-Grenze) · {zahl(p.planerZaehlung.planer)} Planer · {zahl(p.planerZaehlung.subplaner)} Sub-Planer mit Planungsrecht\n` +
+        `                    </div>)}\n`,
+        ``,
+      ],
+      [
+        `{leistungenAnzeige(p.t.leistungen, undefined, undefined, p.t.paketeFrei).map(`,
+        `{leistungenAnzeige(p.t.leistungen).map(`,
+      ],
+    ],
+  },
+  {
+    datei: "src/ansichten/preisgestaltung.jsx",
+    stellen: [
+      [
+        `import { fDatum, heute } from "../lib/datum.js";\n`,
+        `import { heute } from "../lib/datum.js";\n`,
+      ],
+      [
+        `import {\n  preisversion,\n  preisversionFuer,\n  tarifVon,\n  inklusivPaketeVon,\n  inklusivPaketeAuswaehlen,\n} from "../../server/lib/preise.mjs";\n`,
+        `import { preisversion, preisversionFuer, tarifVon, inklusivPaketVon } from "../../server/lib/preise.mjs";\n`,
+      ],
+      [
+        `import {\n  PAKET_FREIGABEN,\n  abrechnungsGrund,\n  folgemonatsanfang,\n  paketBuchbar,\n  paketGekuendigtZum,\n  pilotImZeitraum,\n} from "../../server/lib/paketstand.mjs";\nimport { BRANCHENMODULE } from "../../server/lib/branchenmodule.mjs";\nimport "../crystal15/betreiber-mobil.css";\n`,
+        ``,
+      ],
+      [
+        `  const heuteTag = heute();\n` +
+        `  const wirksamAb = folgemonatsanfang(heuteTag);\n` +
+        `  const wirkungsMonat = wirksamAb.slice(0, 7);\n` +
+        `  const pv = preisversion(preisversionFuer(m, wirkungsMonat));\n` +
+        `  const tarifInfo = tarifVon(pv, m && m.tarif);\n` +
+        `  const maxInkl = tarifInfo && tarifInfo.paketeInklusive > 0 ? tarifInfo.paketeInklusive : 0;\n` +
+        `  const hatInklusiv = maxInkl > 0;\n` +
+        `  const gebuchtePakete = Array.isArray(m && m.pakete)\n` +
+        `    ? [...new Set(m.pakete.filter((id) => typeof id === "string" && id !== "" && id !== "kern" && Object.hasOwn(pv.pakete, id) && !paketGekuendigtZum(m, id, wirksamAb)))]\n` +
+        `    : [];\n` +
+        `  const hatAbrechnungsgruende = !!(\n` +
+        `    (Array.isArray(m && m.paketZustimmungen) && m.paketZustimmungen.length > 0)\n` +
+        `    || (Array.isArray(m && m.paketGrundlage) && m.paketGrundlage.length > 0)\n` +
+        `    || pilotImZeitraum(m, wirksamAb)\n` +
+        `  );\n` +
+        `  const berechenbar = (id) => {\n` +
+        `    if (pilotImZeitraum(m, wirksamAb)) return false;\n` +
+        `    if (!paketBuchbar(id, BRANCHENMODULE, PAKET_FREIGABEN)) return false;\n` +
+        `    if (!hatAbrechnungsgruende) return true;\n` +
+        `    return abrechnungsGrund(m, id, wirksamAb, pv.pakete[id]) !== null;\n` +
+        `  };\n` +
+        `  const gespeicherteAuswahl = inklusivPaketeVon(m);\n` +
+        `  const wahlAktiv = Array.isArray(gespeicherteAuswahl) ? gespeicherteAuswahl.slice(0, maxInkl) : [];\n` +
+        `  const auswahlAuto = hatInklusiv\n` +
+        `    ? inklusivPaketeAuswaehlen(pv, gebuchtePakete, { inklPakete: maxInkl, berechenbar })\n` +
+        `    : null;\n` +
+        `  const auswahlIst = hatInklusiv\n` +
+        `    ? inklusivPaketeAuswaehlen(pv, gebuchtePakete, { inklPakete: maxInkl, berechenbar, inklusivPakete: wahlAktiv.length ? wahlAktiv : null })\n` +
+        `    : null;\n` +
+        `  const paketName = (id) => (paketVon(id)?.name || id);\n` +
+        `  const istEnthalten = (id) => !!(auswahlIst && auswahlIst.enthalten.includes(id));\n` +
+        `  const enthaeltQuelle = (id) => (pv.paketEnthaelt && Object.keys(pv.paketEnthaelt).find((x) => gebuchtePakete.includes(x) && berechenbar(x) && (pv.paketEnthaelt[x] || []).includes(id))) || "klinik";\n` +
+        `  const slotWerte = Array.from({ length: maxInkl }, (_, idx) => wahlAktiv[idx] || "");\n` +
+        `  const setzeInklusivSlot = (idx, wert) => {\n` +
+        `    const neuSlots = [...slotWerte];\n` +
+        `    neuSlots[idx] = wert;\n` +
+        `    const bereinigt = [];\n` +
+        `    for (const id of neuSlots) {\n` +
+        `      if (id && !bereinigt.includes(id) && gebuchtePakete.includes(id) && !istEnthalten(id)) bereinigt.push(id);\n` +
+        `    }\n` +
+        `    akt.setzeGestaltung(m.id, "inklusivPakete", bereinigt.length ? bereinigt : null);\n` +
+        `  };\n` +
+        `  const differenzVsAuto = auswahlIst && auswahlAuto ? Math.round((auswahlIst.summe - auswahlAuto.summe) * 100) / 100 : 0;\n` +
+        `  const modusText = !auswahlIst\n` +
+        `    ? ""\n` +
+        `    : auswahlIst.gewuenscht.length === 0\n` +
+        `      ? "Automatisch (teuerste berechenbare Pakete)"\n` +
+        `      : auswahlIst.automatisch.length > 0\n` +
+        `        ? "Teilweise manuell gewählt (freier Platz automatisch)"\n` +
+        `        : "Manuell gewählt";\n` +
+        `  const basisOhnePakete = p && p.rechnung && Array.isArray(p.rechnung.posten)\n` +
+        `    ? Math.round(p.rechnung.posten.filter((x) => x.art !== "paket").reduce((a, x) => a + x.betrag, 0) * 100) / 100\n` +
+        `    : null;\n` +
+        `  const gesamtWirkung = basisOhnePakete !== null && auswahlIst\n` +
+        `    ? Math.round((basisOhnePakete + auswahlIst.summe) * 100) / 100\n` +
+        `    : null;\n`,
+        `  const pv = preisversion(preisversionFuer(m));\n` +
+        `  const tarifInfo = tarifVon(pv, m && m.tarif);\n` +
+        `  const hatInklusiv = !!(tarifInfo && tarifInfo.paketeInklusive > 0);\n` +
+        `  const buchbarePakete = Array.isArray(m && m.pakete)\n` +
+        `    ? [...new Set(m.pakete.filter((id) => typeof id === "string" && id !== "" && id !== "kern"))]\n` +
+        `    : [];\n`,
+      ],
+      [
+        `\n          {/* ------------------------- Inklusivpakete ------------------- */}\n` +
+        `          {hatInklusiv && (\n` +
+        `            <div style={{ paddingTop: 16, borderTop: \`1px solid \${C.lineSoft}\`, display: "grid", gap: 12, minWidth: 0 }}>\n` +
+        `              <div>\n` +
+        `                <Lab style={{ marginBottom: 4 }}>\n` +
+        `                  {maxInkl === 1 ? "Inklusivpaket (Enterprise)" : \`Inklusivpakete (Enterprise · \${maxInkl} Plätze)\`}\n` +
+        `                </Lab>\n` +
+        `                <div style={{ fontSize: 12.5, color: C.dimmer, lineHeight: 1.5 }}>\n` +
+        `                  {gebuchtePakete.length > 0\n` +
+        `                    ? \`Enthält \${maxInkl} \${maxInkl === 1 ? "eigenständiges Branchenpaket" : "eigenständige Branchenpakete"} nach Wahl. Ohne Auswahl gelten automatisch die teuersten berechenbaren Pakete.\`\n` +
+        `                    : "Derzeit sind keine zusätzlichen Branchenpakete gebucht."}\n` +
+        `                </div>\n` +
+        `              </div>\n\n` +
+        `              <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit,minmax(min(100%,210px),1fr))", gap: 12 }}>\n` +
+        `                {slotWerte.map((wert, idx) => (\n` +
+        `                  <Field\n` +
+        `                    key={\`inkl-slot-\${idx}\`}\n` +
+        `                    label={maxInkl === 1 ? "Inklusivpaket" : \`\${idx + 1}. Inklusivpaket\`}\n` +
+        `                    hint={idx === 0 && maxInkl > 1 ? "Vorrangiger Inklusivplatz" : (maxInkl > 1 ? "Zweiter unabhängiger Platz" : undefined)}>\n` +
+        `                    <Sel\n` +
+        `                      value={wert}\n` +
+        `                      aria-label={maxInkl === 1 ? "Inklusivpaket auswählen" : \`\${idx + 1}. Inklusivpaket auswählen\`}\n` +
+        `                      onChange={(e) => setzeInklusivSlot(idx, e.target.value || "")}>\n` +
+        `                      <option value="">Automatisch (teuerstes berechenbares Paket)</option>\n` +
+        `                      {gebuchtePakete.map((id) => {\n` +
+        `                        const enthalten = istEnthalten(id);\n` +
+        `                        const anderswo = slotWerte.some((s, j) => j !== idx && s === id);\n` +
+        `                        const nichtBerech = !!(auswahlIst && auswahlIst.nichtBerechnet.includes(id));\n` +
+        `                        const hinweis = enthalten\n` +
+        `                          ? \` — in \${paketName(enthaeltQuelle(id))} enthalten (kein 2. Platz)\`\n` +
+        `                          : anderswo\n` +
+        `                            ? " — bereits im anderen Platz gewählt"\n` +
+        `                            : nichtBerech\n` +
+        `                              ? " — derzeit nicht berechenbar"\n` +
+        `                              : \` (\${eur(pv.pakete[id])})\`;\n` +
+        `                        return (\n` +
+        `                          <option key={id} value={id} disabled={enthalten || anderswo}>\n` +
+        `                            {\`\${paketName(id)}\${hinweis}\`}\n` +
+        `                          </option>);\n` +
+        `                      })}\n` +
+        `                    </Sel>\n` +
+        `                  </Field>\n` +
+        `                ))}\n` +
+        `              </div>\n\n` +
+        `              {auswahlIst && (\n` +
+        `                <div className="c15-pg-zusammenfassung">\n` +
+        `                  <div style={{ display: "flex", justifyContent: "space-between", gap: 10, flexWrap: "wrap" }}>\n` +
+        `                    <span style={{ color: C.dimmer }}>Auswahlmodus</span>\n` +
+        `                    <span style={{ color: C.dim, fontWeight: 550 }}>{modusText}</span>\n` +
+        `                  </div>\n` +
+        `                  <div style={{ display: "flex", justifyContent: "space-between", gap: 10, flexWrap: "wrap" }}>\n` +
+        `                    <span style={{ color: C.dimmer }}>Inklusive (0,00 €)</span>\n` +
+        `                    <span style={{ color: C.ok, fontWeight: 550 }}>\n` +
+        `                      {auswahlIst.inklusive.length > 0\n` +
+        `                        ? auswahlIst.inklusive.map((id) => \`\${paketName(id)} (\${auswahlIst.gewuenscht.includes(id) ? "manuell" : "automatisch"})\`).join(", ")\n` +
+        `                        : "—"}\n` +
+        `                    </span>\n` +
+        `                  </div>\n` +
+        `                  <div style={{ display: "flex", justifyContent: "space-between", gap: 10, flexWrap: "wrap" }}>\n` +
+        `                    <span style={{ color: C.dimmer }}>Berechnet</span>\n` +
+        `                    <span style={{ color: C.dim, ...NUM }}>\n` +
+        `                      {auswahlIst.berechnet.length > 0\n` +
+        `                        ? auswahlIst.berechnet.map((id) => \`\${paketName(id)} (\${eur(pv.pakete[id])})\`).join(", ")\n` +
+        `                        : "0,00 € (keine weiteren Pakete)"}\n` +
+        `                    </span>\n` +
+        `                  </div>\n` +
+        `                  {auswahlIst.enthalten.length > 0 && (\n` +
+        `                    <div style={{ color: C.dim, paddingTop: 6, borderTop: \`1px solid \${C.lineSoft}\` }}>\n` +
+        `                      {auswahlIst.enthalten.map((id) => (\n` +
+        `                        <div key={id}>\n` +
+        `                          {paketName(id)} ist in {paketName(enthaeltQuelle(id))} enthalten — kein 2. Inklusivplatz erforderlich, keine Doppelberechnung (0,00 €).\n` +
+        `                        </div>\n` +
+        `                      ))}\n` +
+        `                    </div>\n` +
+        `                  )}\n` +
+        `                  {auswahlIst.nichtBerechnet.length > 0 && (\n` +
+        `                    <div style={{ color: C.dimmer }}>\n` +
+        `                      Nicht berechnet (belegt keinen Inklusivplatz): {auswahlIst.nichtBerechnet.map((id) => paketName(id)).join(", ")}\n` +
+        `                      {pilotImZeitraum(m, wirksamAb) ? " (Pilotbetrieb)." : " (Zustimmung/Grundlage fehlt oder nicht buchbar)."}\n` +
+        `                    </div>\n` +
+        `                  )}\n` +
+        `                  <div style={{ display: "flex", justifyContent: "space-between", gap: 10, flexWrap: "wrap",\n` +
+        `                    paddingTop: 6, borderTop: \`1px solid \${C.lineSoft}\` }}>\n` +
+        `                    <span style={{ color: C.dimmer }}>Preisänderung ggü. Automatik</span>\n` +
+        `                    <span style={{ color: differenzVsAuto > 0 ? C.warn : C.ok, fontWeight: 600, ...NUM }}>\n` +
+        `                      {differenzVsAuto > 0 ? \`+\${eur(differenzVsAuto)}\` : eur(differenzVsAuto)} / Monat\n` +
+        `                    </span>\n` +
+        `                  </div>\n` +
+        `                  <div style={{ display: "flex", justifyContent: "space-between", gap: 10, flexWrap: "wrap" }}>\n` +
+        `                    <span style={{ color: C.dimmer }}>Paketkosten netto / Monat</span>\n` +
+        `                    <span style={{ color: C.dim, fontWeight: 600, ...NUM }}>{eur(auswahlIst.summe)}</span>\n` +
+        `                  </div>\n` +
+        `                  {gesamtWirkung !== null && (\n` +
+        `                    <div style={{ display: "flex", justifyContent: "space-between", gap: 10, flexWrap: "wrap" }}>\n` +
+        `                      <span style={{ color: C.dimmer }}>Gesamtrechnungswirkung (Tarif + Pakete, vor Rabatt)</span>\n` +
+        `                      <span style={{ color: C.dim, fontWeight: 650, ...NUM }}>{eur(gesamtWirkung)} netto / Monat</span>\n` +
+        `                    </div>\n` +
+        `                  )}\n` +
+        `                  <div style={{ color: C.dimmer }}>\n` +
+        `                    Wirksam ab {fDatum(wirksamAb)} (keine Rückwirkung auf abgeschlossene Monate).\n` +
+        `                  </div>\n` +
+        `                </div>\n` +
+        `              )}\n` +
+        `            </div>)}\n`,
+        `\n          {/* ------------------------- Inklusivpaket -------------------- */}\n` +
+        `          {hatInklusiv && (\n` +
+        `            <div style={{ paddingTop: 16, borderTop: \`1px solid \${C.lineSoft}\` }}>\n` +
+        `              <Field label="Inklusivpaket (Enterprise)"\n` +
+        `                hint={buchbarePakete.length > 0\n` +
+        `                  ? \`Enthält \${tarifInfo.paketeInklusive} \${tarifInfo.paketeInklusive === 1 ? "Branchenpaket" : "Branchenpakete"} nach Wahl.\`\n` +
+        `                  : "Derzeit sind keine zusätzlichen Branchenpakete gebucht."}>\n` +
+        `                <Sel value={inklusivPaketVon(m) || ""}\n` +
+        `                  onChange={(e) => akt.setzeGestaltung(m.id, "inklusivPaket", e.target.value || null)}>\n` +
+        `                  <option value="">Automatisch (teuerstes berechenbares Paket)</option>\n` +
+        `                  {buchbarePakete.map((id) => (\n` +
+        `                    <option key={id} value={id}>{paketVon(id)?.name || id}</option>))}\n` +
+        `                </Sel></Field>\n` +
+        `            </div>)}\n`,
+      ],
+    ],
+  },
+];
+
 function rueckgerechnet(datei) {
   const stellen = BETREIBER_ZUORDNUNG[datei];
   let i = 0;
@@ -730,7 +960,7 @@ function rueckgerechnet(datei) {
     for (const [neu, alt] of NACHTRAG_W33_PAKETE.stellen) if (t.split(neu).length === 2) t = t.replace(neu, () => alt);
   if (datei === NACHTRAG_PILOT.datei)
     for (const [neu, alt] of NACHTRAG_PILOT.stellen) if (t.split(neu).length === 2) t = t.replace(neu, () => alt);
-  for (const n of [...NACHTRAG_W69_AUDIT, ...NACHTRAG_W40_WCAG, NACHTRAG_W36_ANLEGEN, NACHTRAG_W66_MANDANTENRECHNER, NACHTRAG_W36_RECHNER, NACHTRAG_W14, ...NACHTRAG_KONSOLE_1213, NACHTRAG_LISTE, NACHTRAG_S34A, NACHTRAG_EINMAL, ...NACHTRAG_STOER, NACHTRAG_TARIFTEXT, NACHTRAG_W38_INKLUSIV, NACHTRAG_ROLLENNAMEN, NACHTRAG_W89, NACHTRAG_S7, NACHTRAG_ANLEGEN, NACHTRAG_W65_RECHNUNGEN, NACHTRAG_RECHNER, NACHTRAG_DETAIL, NACHTRAG_MANDANTEN, NACHTRAG_W52_LAGE, NACHTRAG_W55, NACHTRAG_W71, NACHTRAG_W72, NACHTRAG_RECHNUNGSKNOPF, NACHTRAG_W44_PERSONEN, NACHTRAG_W45_DETAIL_PERSONEN, NACHTRAG_RETTUNG]) if (datei === n.datei)
+  for (const n of [...NACHTRAG_P0_ABRECHNUNG, ...NACHTRAG_W69_AUDIT, ...NACHTRAG_W40_WCAG, NACHTRAG_W36_ANLEGEN, NACHTRAG_W66_MANDANTENRECHNER, NACHTRAG_W36_RECHNER, NACHTRAG_W14, ...NACHTRAG_KONSOLE_1213, NACHTRAG_LISTE, NACHTRAG_S34A, NACHTRAG_EINMAL, ...NACHTRAG_STOER, NACHTRAG_TARIFTEXT, NACHTRAG_W38_INKLUSIV, NACHTRAG_ROLLENNAMEN, NACHTRAG_W89, NACHTRAG_S7, NACHTRAG_ANLEGEN, NACHTRAG_W65_RECHNUNGEN, NACHTRAG_RECHNER, NACHTRAG_DETAIL, NACHTRAG_MANDANTEN, NACHTRAG_W52_LAGE, NACHTRAG_W55, NACHTRAG_W71, NACHTRAG_W72, NACHTRAG_RECHNUNGSKNOPF, NACHTRAG_W44_PERSONEN, NACHTRAG_W45_DETAIL_PERSONEN, NACHTRAG_RETTUNG]) if (datei === n.datei)
     for (const [neu, alt] of n.stellen) if (t.split(neu).length === 2) t = t.replace(neu, () => alt);
   t = ohneW215(datei, t);   // W215: zuerst zurück, danach greifen die älteren Nachträge wie bisher
   return { text: t, ersetzt: i };

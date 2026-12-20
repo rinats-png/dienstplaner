@@ -84,11 +84,13 @@ export function schnellerMesslauf(seed = STANDARD_SEED) {
         istStunden(m, m.personen[i], "2026-12");
       }
     });
+    const standortPersonen = Array.from({ length: m.standorte.length }, (_, i) =>
+      Math.floor(ma / m.standorte.length) + (i < (ma % m.standorte.length) ? 1 : 0));
     const preise = messeKurz(9, () => {
       preisRechnen(AKTUELLE_PREISVERSION, {
         tarif: ma <= 100 ? "pro" : "enterprise",
-        personen: ma,
-        standorte: m.standorte.length,
+        standortPersonen,
+        aktiveMitarbeiter: ma,
         planer: Math.ceil(ma / 100),
         betriebsleiter: Math.ceil(ma / 250),
       });

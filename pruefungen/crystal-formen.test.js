@@ -17,6 +17,7 @@ import {
 import { naechsteUebergabe, HeuteErledigen } from "../src/komponenten/startkacheln.jsx";
 import { ResturlaubBand, BestandGroesseHinweis } from "../src/ansichten/resturlaub-hinweise.jsx";
 import { Offlineleiste } from "../src/ansichten/speicherlage.jsx";
+import { einrichtungsstand } from "../src/lib/fachlogik.js";
 
 const lies = (d) => readFileSync(new URL(`../${d}`, import.meta.url), "utf8");
 
@@ -264,13 +265,18 @@ describe("V3 § 6 — Alle 9 Pflichtzustände der Desktop-Startseite", () => {
   });
 
   it("9. Abgeschlossene Einführung: keine unnötige Einrichtungskarte mehr", () => {
-    const { m } = grundBetrieb({ soll: 1, besetzt: 1, mitEinrichtung: false });
+    const { m, e } = grundBetrieb({ soll: 1, besetzt: 1, mitEinrichtung: false });
+    m.qualifikationen = m.qualifikationen?.length ? m.qualifikationen : [{ id: "q-fk", kurz: "FK", name: "Fachkraft" }];
+    m.personen = [
+      ...m.personen,
+      { ...A.zugangsPerson("planer", e, 99), id: "planer-1", vorname: "Petra", nachname: "Planung", qualifikationen: [m.qualifikationen[0].id] },
+      { ...A.zugangsPerson("mitarbeiter", e, 100), id: "ma-2", vorname: "Max", nachname: "Muster", qualifikationen: [m.qualifikationen[0].id] },
+    ];
+    m.dienstarten = m.dienstarten.map((d, i) => (i === 0 ? { ...d, mindest: S2(1) } : d));
+    m.einstellungen = { ...(m.einstellungen || {}), kontobeginn: "2026-01-01", betriebsregelnGeprueft: true };
+    expect(einrichtungsstand(m).fertig, "Einrichtungsstand muss vollständig abgeschlossen sein").toBe(true);
     const html = renderStart(m);
-    if (html.includes("Diese Schritte fehlen noch für den vollständigen Betrieb.")) {
-      /* Wenn ein einzelner optionaler Einrichtungsschritt in leererMandant offen bleibt, muss er klar als Checkliste stehen. */
-      expect(html).toContain("c15f-karte c15f-asym");
-    } else {
-      expect(html).not.toContain("Diese Schritte fehlen noch für den vollständigen Betrieb.");
-    }
+    expect(html).not.toContain("Diese Schritte fehlen noch für den vollständigen Betrieb.");
+    expect(html).not.toContain("c15f-karte c15f-asym");
   });
 });

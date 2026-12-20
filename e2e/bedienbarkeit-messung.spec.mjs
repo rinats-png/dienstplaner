@@ -502,6 +502,11 @@ const U = moduleUmgebung();
 test.describe("Bedienbarkeit Branchenmodule", () => {
   test.use({ baseURL: U ? U.basis : undefined });
   test.describe.configure({ timeout: 300_000 });
+  test.beforeEach(async ({}, testInfo) => {
+    /* Wie oben (Zeile 93): die Spec setzt BREITEN selbst. Ohne Projektfilter liefen alle acht Viewports parallel gegen denselben
+       Raum U.messung["1280x800"] und schalteten dieselben Module gleichzeitig ein (HTTP 409 / „Gleichzeitig bearbeitet“). */
+    test.skip(testInfo.project.name !== "1024x768", "ein Projekt genügt; die Spec setzt die Breite selbst");
+  });
   const OHNE_ANGABEN = ["Objektbezogene Posten", "Anlagenbindung", "Maschinenqualifikationen", "Geteilte Dienste", "Funktionsdienste",
     "Bereitschaftsdienst und Rufbereitschaft mit Anrechnung", "Rotationen", "Pflegequalifikationen", "Bereichs- und Wachabteilungsplanung", "Kontischichtmodelle mit Stufenversatz"];
   for (const t of THEMEN) {

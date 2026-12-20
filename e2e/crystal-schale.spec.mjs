@@ -9,7 +9,7 @@
    Läuft einmal je Suite im Projekt 1024x768 und stellt die Breiten selbst ein (setViewportSize; die Matrix-Projekte der
    Gerätematrix enden bei 1024 px). Bremsen-Bilanz: je Thema eine Anmeldung als Leitung. Keine Bildschirmfotos. */
 import { test, expect, anmelden, axePruefen } from "./hilfen.mjs";
-import { V4_FARBEN } from "../src/v4/tokens.js";
+import { V4_FARBEN, V4_CRYSTAL } from "../src/v4/tokens.js";
 
 const PROJEKT = "1024x768";
 const THEMEN = [["hell", "light"], ["dunkel", "dark"]];
@@ -146,25 +146,53 @@ test.describe("Crystal 1.5 Schale: Seitenleiste ein- und ausklappbar, Navigation
       await page.addInitScript((w) => { try { localStorage.setItem("centric.thema", w); localStorage.removeItem("centric.seitenleiste"); } catch { /* ohne Speicher */ } }, thema);
       await anmelden(page, "leitung");
       const messung = () => page.evaluate(() => {
-        const wEl = document.querySelector(".sw-root"), kopfEl = document.querySelector(".kopfblock");
+        const wEl = document.querySelector(".sw-root"), kopfEl = document.querySelector(".kopfblock"),
+          leisteEl = document.querySelector(".seitenleiste"), canvas = document.querySelector(".c15-webgl-ebene");
         const w = getComputedStyle(wEl), kopf = getComputedStyle(kopfEl),
-          leiste = getComputedStyle(document.querySelector(".seitenleiste")), inhalt = getComputedStyle(document.querySelector(".inhalt")),
-          pille = document.querySelector(".seitenleiste .bpille");
-        return { grundBild: w.backgroundImage, grundFarbe: w.backgroundColor, kopfFilter: kopf.backdropFilter,
+          leiste = getComputedStyle(leisteEl), inhalt = getComputedStyle(document.querySelector(".inhalt")),
+          pille = document.querySelector(".seitenleiste .bpille"),
+          cr = canvas ? canvas.getBoundingClientRect() : null;
+        return { grundBild: w.backgroundImage, grundFarbe: w.backgroundColor,
+          kopfFilter: kopf.backdropFilter || kopf.webkitBackdropFilter || "none",
+          kopfBg: kopf.backgroundColor, kopfBild: kopf.backgroundImage,
           kopfGl: kopfEl.getAttribute("data-c15-gl"), renderer: wEl.getAttribute("data-c15-renderer"),
           kopfGrund: kopf.getPropertyValue("--c-kopf-grund").trim(), c15Kopf: getComputedStyle(document.documentElement).getPropertyValue("--c15-kopf").trim(),
-          leisteFarbe: leiste.backgroundColor, uebergang: inhalt.transitionDuration, pilleHoehe: Math.round(pille.getBoundingClientRect().height),
+          leisteFarbe: leiste.backgroundColor, leisteBild: leiste.backgroundImage,
+          leisteFilter: leiste.backdropFilter || leiste.webkitBackdropFilter || "none",
+          leisteGl: leisteEl.getAttribute("data-c15-gl"),
+          canvasAktiv: canvas ? canvas.getAttribute("data-aktiv") : null,
+          canvasFrameOk: canvas ? canvas.getAttribute("data-frame-ok") : null,
+          canvasOpacity: canvas ? getComputedStyle(canvas).opacity : null,
+          canvasBreite: cr ? Math.round(cr.width) : 0, canvasHoehe: cr ? Math.round(cr.height) : 0,
+          uebergang: inhalt.transitionDuration, pilleHoehe: Math.round(pille.getBoundingClientRect().height),
           wurzel: wEl.className, schrift: getComputedStyle(pille).fontSize };
       });
+      const hatAlphaVerlauf = (css) => /gradient\(/.test(String(css || ""))
+        && [...String(css || "").matchAll(/rgba\(\s*[\d.]+\s*,\s*[\d.]+\s*,\s*[\d.]+\s*,\s*([\d.]+)\s*\)/g)]
+          .some((m) => { const a = parseFloat(m[1]); return a > 0 && a < 0.99; });
       const normal = await messung();
-      expect(normal.grundBild, "Crystal-Grund hinter dem Glas").toMatch(/gradient/);
+      expect(normal.grundBild, "Crystal-Grund: Aurora-Schichten").toContain("radial-gradient(");
+      expect(normal.grundBild, "Crystal-Grund: Aurora-Basisverlauf").toContain("linear-gradient(");
+      expect(normal.kopfBg, "Kopf: transparenter Grund für Glasverlauf").toBe("rgba(0, 0, 0, 0)");
+      expect(hatAlphaVerlauf(normal.kopfBild), `Kopf: durchscheinender Crystal-Verlauf (${normal.kopfBild})`).toBe(true);
+      expect(hatAlphaVerlauf(normal.leisteBild), `Seitenleiste: durchscheinender Crystal-Verlauf (${normal.leisteBild})`).toBe(true);
       if (normal.renderer === "webgl" && normal.kopfGl === "1") {
         expect(normal.kopfFilter, "Kopf (WebGL-Hybrid): kein doppelter CSS-Weichzeichner").toBe("none");
+        expect(normal.canvasAktiv, "WebGL-Canvas aktiv").toBe("true");
+        expect(normal.canvasFrameOk, "WebGL-Frame erfolgreich gerendert").toBe("true");
+        expect(normal.canvasOpacity, "WebGL-Canvas sichtbar").toBe("1");
+        expect(normal.canvasBreite, "WebGL-Canvas Breite > 0").toBeGreaterThan(0);
+        expect(normal.canvasHoehe, "WebGL-Canvas Höhe > 0").toBeGreaterThan(0);
       } else {
-        expect(normal.kopfFilter, "Kopf: Crystal-Weichzeichner").toMatch(/blur/);
+        expect(normal.kopfFilter, "Kopf: Crystal-Weichzeichner").toMatch(/blur\(\s*[1-9]\d*(?:\.\d+)?px\s*\)/);
+      }
+      if (normal.renderer === "webgl" && normal.leisteGl === "1") {
+        expect(normal.leisteFilter, "Seitenleiste (WebGL-Hybrid): kein doppelter CSS-Weichzeichner").toBe("none");
+      } else {
+        expect(normal.leisteFilter, "Seitenleiste: Crystal-Weichzeichner").toMatch(/blur\(\s*[1-9]\d*(?:\.\d+)?px\s*\)/);
       }
       expect(normal.kopfGrund, "Kopf-Glas aus --c15-kopf").toBe(normal.c15Kopf);
-      expect(normal.c15Kopf).toMatch(/^#/);
+      expect(normal.c15Kopf, `--c15-kopf Token (${thema})`).toBe(V4_CRYSTAL[thema].kopf);
       expect(normal.uebergang, "Bewegung erlaubt: die Leiste gleitet").not.toBe("0s");
 
       /* Dichte kompakt (Konto-Menü, Ansicht). */
@@ -183,8 +211,13 @@ test.describe("Crystal 1.5 Schale: Seitenleiste ein- und ausklappbar, Navigation
         await feldmodusSchalter.click();
         await expect.poll(async () => (await messung()).wurzel).toContain("feldmodus");
         const kontrast = await messung();
+        expect(kontrast.renderer, "Erhöhter Kontrast: WebGL abgeschaltet").not.toBe("webgl");
+        expect(kontrast.canvasAktiv, "Erhöhter Kontrast: WebGL-Canvas inaktiv").not.toBe("true");
         expect(kontrast.grundBild, "Erhöhter Kontrast: kein Hintergrundbild").toBe("none");
         expect(kontrast.kopfFilter, "Erhöhter Kontrast: Kopf opak, ohne Weichzeichner").toBe("none");
+        expect(kontrast.kopfBild, "Erhöhter Kontrast: Kopf ohne Verlauf").toBe("none");
+        expect(kontrast.leisteBild, "Erhöhter Kontrast: Leiste ohne Verlauf").toBe("none");
+        expect(kontrast.leisteFilter, "Erhöhter Kontrast: Leiste ohne Weichzeichner").toBe("none");
         expect(parseFloat(kontrast.schrift)).toBeGreaterThanOrEqual(15.5);
         const t = V4_FARBEN[thema];
         expect(kontrast.leisteFarbe, "Leiste bleibt opak in der Tokenfarbe").toBe(`rgb(${[0, 2, 4].map((i) => parseInt(t.sidebar.slice(1 + i, 3 + i), 16)).join(", ")})`);

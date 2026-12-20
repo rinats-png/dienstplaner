@@ -110,14 +110,14 @@ test.describe("Crystal 1.5: Antragsverwaltung mit mitwandernder Aussparung", () 
   test.setTimeout(240_000);
 
   for (const thema of ["hell", "dunkel"]) {
-    test(`Aussparung folgt der Auswahl; Zeiger, Hover und Tab entscheiden nichts (${thema}, 1440/1280-Zoom/1024)`, async ({ page }, testInfo) => {
-      test.skip(testInfo.project.name !== PROJEKT, "Breiten und Themes stellt die Spec selbst ein");
-      await anmelden(page, "leitung");
-      await page.emulateMedia({ reducedMotion: "no-preference" });
-      const schreiben = schreibende(page);
+    for (const breite of ["1440", "1280", "1024"]) {
+      test(`Aussparung folgt der Auswahl; Zeiger, Hover und Tab entscheiden nichts (${thema}, ${breite === "1280" ? "1280-Zoom" : breite})`, async ({ page }, testInfo) => {
+        test.skip(testInfo.project.name !== PROJEKT, "Breiten und Themes stellt die Spec selbst ein");
+        await anmelden(page, "leitung");
+        await page.emulateMedia({ reducedMotion: "no-preference" });
+        const schreiben = schreibende(page);
 
-      await themaSetzen(page, thema);
-      for (const breite of ["1440", "1280", "1024"]) {
+        await themaSetzen(page, thema);
         const wo = `${thema} ${breite}`;
         await ansichtOeffnen(page, breite);
         await themaSetzen(page, thema);
@@ -179,11 +179,11 @@ test.describe("Crystal 1.5: Antragsverwaltung mit mitwandernder Aussparung", () 
         const fokusSichtbar = await page.evaluate(() => { const a = document.activeElement; return !!a && a !== document.body && getComputedStyle(a).outlineStyle !== "none"; });
         expect(fokusSichtbar, `${wo}: Fokus sichtbar`).toBe(true);
         await page.evaluate(() => document.activeElement && document.activeElement.blur());
-      }
-      /* Außerhalb der Prüffenster schreibt die App selbst beim Neuladen (keepalive-PUT beim Verlassen der Seite, wie in allen Specs); in den
-         Fenstern Hover und Tab oben sind es null. Genehmigen/Ablehnen läuft ohnehin über POST der Entscheidung bzw. den Bestand-PUT. */
-      testInfo.annotations.push({ type: "schreibvorgaenge", description: `gesamt ${schreiben.length} (Neuladen); in Hover/Tab: 0` });
-    });
+        /* Außerhalb der Prüffenster schreibt die App selbst beim Neuladen (keepalive-PUT beim Verlassen der Seite, wie in allen Specs); in den
+           Fenstern Hover und Tab oben sind es null. Genehmigen/Ablehnen läuft ohnehin über POST der Entscheidung bzw. den Bestand-PUT. */
+        testInfo.annotations.push({ type: "schreibvorgaenge", description: `gesamt ${schreiben.length} (Neuladen); in Hover/Tab: 0` });
+      });
+    }
   }
 
   test("Scroll der Liste, niedriges Fenster: Aussparung bleibt in der sichtbaren Liste und kehrt zur Zeile zurück", async ({ page }, testInfo) => {

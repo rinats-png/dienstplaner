@@ -40,9 +40,9 @@ describe("P2027-W1: App-Start, Splash & Code-Splitting", () => {
     expect(rumpf).not.toContain("ueberHart.includes(");
   });
 
-  it("gebaute dist/assets enthält getrenntes App-Chunk und Brotli-Zwillinge", () => {
+  it("gebaute dist/assets enthält getrenntes App-Chunk und Brotli-Zwillinge", (ctx) => {
     const assetsDir = path.join(WURZEL, "dist", "assets");
-    if (!existsSync(assetsDir)) return;
+    if (!existsSync(assetsDir)) return ctx.skip("dist/assets fehlt (Build nicht gelaufen)");
     const dateien = readdirSync(assetsDir);
     const indexJs = dateien.find((d) => /^index-[^.]+\.js$/.test(d));
     const appJs = dateien.find((d) => /^App-[^.]+\.js$/.test(d));
