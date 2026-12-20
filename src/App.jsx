@@ -809,7 +809,7 @@ function Betrieb({ sitz, akt }) {
           </div>
         </Card>
 
-        <Card>
+        <Card id="betrieb-qualifikationen" className="p0-anker">
           <CardHead right={<Btn size="sm" onClick={akt.neueQual}>Hinzufügen</Btn>}>Qualifikationen</CardHead>
           <div style={{ padding: 22 }}>
             {m.qualifikationen.map((q) => (
@@ -2119,7 +2119,7 @@ function AppInnen() {
           ) : (<>
             {aktiveView === "meine" && <MeineSchichten sitz={sitz} akt={akt} ym={ym} />}
             {aktiveView === "lage" && <Lagebild sitz={sitz} oeffneTag={setTag} akt={akt} />}
-            {aktiveView === "plan" && <Monatsplan sitz={sitz} ym={ym} setYm={setYm} oeffneTag={setTag} akt={akt} schmal={schmal}
+            {aktiveView === "plan" && <Monatsplan sitz={sitz} ym={ym} setYm={setYm} oeffneTag={setTag} akt={akt} schmal={schmal} gehZu={setView}
               standortId={standortId} setStandortId={setStandortId} entwurf={<EntwurfAnsicht sitz={sitz} ym={ym} kontext={akt.entwurfKontext()} />} />}
             {aktiveView === "einsatz" && <Einsatzplan sitz={sitz} ym={ym} setYm={setYm} akt={akt} oeffnePerson={setPerson} />}
             {aktiveView === "folge" && <Schichtfolge sitz={sitz} akt={akt} />}
@@ -2211,7 +2211,7 @@ function AppInnen() {
 
       {tag && !istBetreiber && <Tagesdetail sitz={sitz} datum={tag} onClose={() => setTag(null)} akt={akt} />}
       {imp && !istBetreiber && <Import sitz={sitz} akt={akt} onClose={() => setImp(false)} />}
-      {assist && !istBetreiber && <Assistent sitz={sitz} ym={ym} akt={akt} onClose={() => setAssist(false)} />}
+      {assist && !istBetreiber && <Assistent sitz={sitz} ym={ym} akt={akt} gehZu={setView} onClose={() => setAssist(false)} />}
       {!istBetreiber && <Kommandoleiste sitz={sitz} nav={nav} akt={akt} offen={kmd}
         onClose={() => setKmd(false)} gehZu={(v) => { setView(v); setDetail(null); }}
         oeffneTag={setTag} oeffnePerson={setPerson} />}

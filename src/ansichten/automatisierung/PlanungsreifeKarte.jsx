@@ -6,6 +6,7 @@ import { Btn, Pill } from "../../ui/bausteine.jsx";
 import { darf } from "../../lib/berechtigung.js";
 import { heute as heuteTag } from "../../lib/datum.js";
 import { reifeFuerMonat } from "../planungsreife.jsx";
+import { reifePunkteFuerAnzeige, reifeUrteilMitKonfig, sprungAusfuehren } from "../../lib/planungsreife-konfig.js";
 import "../../crystal15/automatisierung-ui.css";
 
 const TONE = {
@@ -14,15 +15,19 @@ const TONE = {
   nicht_bereit: { tone: "danger", zeichen: "▲", text: "Noch nicht bereit" },
 };
 
-const SPRUNG_ZIEL = [
-  { match: /dienstart|bedarf|schicht/i, label: "Dienste prüfen", ziel: "dienste", recht: "org.edit" },
-  { match: /personal|person|qualifikation/i, label: "Personal prüfen", ziel: "personal", recht: "staff.view" },
-  { match: /zyklus|folge|modell/i, label: "Schichtfolge prüfen", ziel: "folge", recht: "pattern.edit" },
-];
+const PRIO_PILL = {
+  kritisch: { tone: "danger", zeichen: "▲", label: "Kritisch" },
+  hoch: { tone: "warn", zeichen: "◆", label: "Wichtig" },
+  hinweis: { tone: "neutral", zeichen: "●", label: "Hinweis" },
+};
 
-function zielFuerLuecke(text) {
-  const s = String(text || "");
-  return SPRUNG_ZIEL.find((z) => z.match.test(s)) || { label: "Betrieb öffnen", ziel: "betrieb", recht: "org.edit" };
+const MAX_NAMEN = 6;
+const MAX_ZEILEN = 8;
+
+function modusText(modus) {
+  if (modus === "automatisch") return "Aktiv (Entwurf)";
+  if (modus === "knopfdruck" || modus === "manuell") return "Auf Knopfdruck";
+  return "Deaktiviert";
 }
 
 export function PlanungsreifeKarte({ sitz, ym, gehZu, nurBeiLuecken = false }) {
@@ -64,10 +69,18 @@ export function PlanungsreifeKarte({ sitz, ym, gehZu, nurBeiLuecken = false }) {
 
   if (!erg || !erg.reife) return null;
   const r = erg.reife;
-  const punkte = [...(r.blocker || []), ...(r.hinweise || [])].slice(0, 4);
-  if (nurBeiLuecken && r.urteil === "bereit" && punkte.length === 0) return null;
+  const anzeige = reifePunkteFuerAnzeige(r, m, { max: MAX_ZEILEN });
+  const urteil = reifeUrteilMitKonfig(r, m);
+  if (nurBeiLuecken && urteil === "bereit" && anzeige.gesamt === 0) return null;
 
-  const st = TONE[r.urteil] || TONE.bereit_mit_hinweisen;
+  const personenMap = new Map((m && Array.isArray(m.personen) ? m.personen : []).map((p) => [p.id, `${p.vorname || ""} ${p.nachname || ""}`.trim()]));
+  const namen = (ids) => {
+    const n = (ids || []).map((id) => personenMap.get(id)).filter(Boolean);
+    if (!n.length) return "";
+    return n.slice(0, MAX_NAMEN).join(", ") + (n.length > MAX_NAMEN ? ` und ${n.length - MAX_NAMEN} weitere` : "");
+  };
+
+  const st = TONE[urteil] || TONE.nicht_bereit;
   const modus = (autoStatus && autoStatus.modus)
     || (m.einstellungen && m.einstellungen.automatisierung && m.einstellungen.automatisierung.modus)
     || "deaktiviert";
@@ -78,7 +91,7 @@ export function PlanungsreifeKarte({ sitz, ym, gehZu, nurBeiLuecken = false }) {
         <div className="p0-titelgruppe">
           <h2 className="p0-titel">Planungsbereitschaft · {monat}</h2>
           <p className="p0-unter">
-            Automatische Planung: <b>{modus === "automatisch" ? "Aktiv (Entwurf)" : modus === "manuell" ? "Auf Knopfdruck" : "Deaktiviert"}</b>
+            Automatische Planung: <b>{modusText(modus)}</b>
             {" · "}Veröffentlichte Pläne und manuelle Fixierungen bleiben geschützt.
           </p>
         </div>
@@ -87,33 +100,57 @@ export function PlanungsreifeKarte({ sitz, ym, gehZu, nurBeiLuecken = false }) {
         </Pill>
       </div>
 
-      {punkte.length > 0 && (
+      {anzeige.eintraege.length > 0 && (
         <ul className="p0-liste" aria-label="Offene Punkte vor der Planung">
-          {punkte.map((p, idx) => {
-            const titel = typeof p === "string" ? p : (p.titel || p.text || p.code || "Voraussetzung prüfen");
-            const sprung = zielFuerLuecke(titel);
+          {anzeige.eintraege.map((eintrag) => {
+            const prio = PRIO_PILL[eintrag.prioritaet] || PRIO_PILL.kritisch;
+            const sprung = eintrag.sprung;
             const erlaubt = darf(sitz, sprung.recht);
+            const n = namen(eintrag.ids);
             return (
-              <li key={idx} className="p0-zeile">
+              <li key={eintrag.id} className="p0-zeile" data-prio={eintrag.prioritaet}>
                 <div className="p0-zeile-text">
-                  <b>{titel}</b>
-                  {typeof p === "object" && p.detail && <small>{p.detail}</small>}
+                  <div className="p0-zeile-meta">
+                    <Pill tone={prio.tone} size="sm">
+                      <span aria-hidden="true">{prio.zeichen} </span>{prio.label}
+                    </Pill>
+                    <span className="p0-feldtag">Feld: {sprung.feldLabel}</span>
+                  </div>
+                  <b>{eintrag.text}{n ? ` (${n})` : ""}</b>
+                  {eintrag.detail && <small>{eintrag.detail}</small>}
                 </div>
-                {gehZu && erlaubt && (
-                  <Btn size="sm" kind="quiet" onClick={() => gehZu(sprung.ziel)}>{sprung.label}</Btn>
-                )}
+                <div className="p0-zeile-aktion">
+                  {gehZu && erlaubt ? (
+                    <Btn
+                      size="sm"
+                      kind={eintrag.prioritaet === "kritisch" ? "primary" : "quiet"}
+                      aria-label={`${sprung.label}: ${sprung.feldLabel}`}
+                      onClick={() => sprungAusfuehren(gehZu, sprung)}
+                    >
+                      {sprung.label}
+                    </Btn>
+                  ) : !erlaubt ? (
+                    <span className="p0-zeile-rechtehinweis">Änderung durch die Leitung</span>
+                  ) : null}
+                </div>
               </li>
             );
           })}
         </ul>
       )}
 
-      {r.urteil === "bereit" && (
+      {anzeige.weitere > 0 && (
+        <p className="p0-hinweis" role="status">
+          Und {anzeige.weitere} weitere{anzeige.weitere === 1 ? "r Punkt" : " Punkte"} vor der vollständigen Planung.
+        </p>
+      )}
+
+      {urteil === "bereit" && (
         <CrystalHinweisKompakt titel="Alle Pflichtvoraussetzungen erfüllt" detailsLabel="Schutzregeln">
           Neue Vorschläge entstehen als unveröffentlichter Entwurf — für Beschäftigte unsichtbar bis zur Freigabe.
         </CrystalHinweisKompakt>
       )}
-      {modus === "automatisch" && darf(sitz, "plan.edit.unit") && (
+      {modus === "automatisch" && urteil !== "nicht_bereit" && darf(sitz, "plan.edit.unit") && (
         <div className="p0-aktionen">
           <Btn size="sm" kind="quiet" onClick={ausloesen}>Auto-Entwurf anstoßen</Btn>
         </div>
