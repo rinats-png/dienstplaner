@@ -267,6 +267,11 @@ const ohnePlanDauerNull = (m, pid, datum, e) => !!e && typeof e.grund === "strin
 const MONATE = ["Januar", "Februar", "März", "April", "Mai", "Juni", "Juli", "August", "September",
   "Oktober", "November", "Dezember"];
 
+const monatLabel = (ym) => {
+  const [j, mo] = String(ym).split("-");
+  return `${MONATE[Number(mo) - 1] || mo} ${j}`;
+};
+
 /**
  * Der Hinweis für Lohnausgabe und Stundenkonto, solange im Monat Ist-Zeiten
  * zur Prüfung offen sind — dort zählt sonst still die Planzeit (WP-17, W1).
@@ -275,11 +280,6 @@ const MONATE = ["Januar", "Februar", "März", "April", "Mai", "Juni", "Juli", "A
  * Mit `personId` nur die Fälle dieser Person. Ohne offene Fälle null.
  * @returns {null | {anzahl: number, monat: string, faelle: Array<{personId: string, datum: string, art: string, ohnePlan?: boolean}>, lang: number, ungeplant: number, text: string}}
  */
-const monatLabel = (ym) => {
-  const [j, mo] = String(ym).split("-");
-  return `${MONATE[Number(mo) - 1] || mo} ${j}`;
-};
-
 export function pruefHinweis(m, ym, personId) {
   const roh = erfassungenImMonat(m, ym, (e) => zurPruefung(e) || istPrueffall(e), personId);
   if (!roh.length) return null;
