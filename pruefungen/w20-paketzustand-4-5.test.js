@@ -137,7 +137,7 @@ function codeRech(id, o, { grund = true, pakete } = {}) {
 
 describe("Selbstbuchung: Sperre wegen Branchenpaketen nur für berechnete Pakete", () => {
   const HEUTE = "2026-12-12";
-  const vertrag = (pakete) => ({ tarif: "basis", preisversion: "2026-12-11", personen: [], pakete });
+  const vertrag = (pakete) => ({ tarif: "basis", preisversion: AKTUELLE_PREISVERSION, personen: [], pakete });
   const k = (extra = {}) => ({ heute: HEUTE, von: "L", tarifwechsel: true, ...extra });
 
   it("heute (keine Freigabe): Verträge mit Branchenpaketen werden wie bisher nicht gesperrt", () => {

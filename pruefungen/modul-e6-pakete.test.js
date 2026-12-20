@@ -91,7 +91,8 @@ describe("E-6 Freischaltung getrennt von der Buchung", () => {
     for (const p of PAKETE) expect(paketFuerNeubuchung(p), p).toBeNull();
     const ent = STUFEN.find((s) => s.id === "enterprise");
     expect(preisFuer(ent, 1, [10], PAKETE, undefined, undefined, true).summePakete).toBe(0);
-    expect(preisFuer(ent, 1, [10], ["sicherheit", "klinik"]).summePakete).toBe(79);
+    expect(preisFuer(ent, 1, [10], ["sicherheit", "klinik"]).summePakete).toBe(0);
+    expect(preisFuer(ent, 1, [10], ["sicherheit", "klinik", "industrie"]).summePakete).toBe(59);
     expect(preisFuer(ent, 1, [10], PAKETE, BRANCHENMODULE, {}).summePakete).toBe(0);
   });
 });

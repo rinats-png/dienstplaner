@@ -15,7 +15,7 @@ import { BRANCHENMODULE } from "../server/lib/branchenmodule.mjs";
 import { mandantPaketkosten, paketPositionen, grundEntziehen } from "../src/paketlogik.js";
 import { paketkosten } from "../src/stufen.js";
 
-const V = AKTUELLE_PREISVERSION;
+const V = "2026-12-11";
 const FREIGABE = Object.freeze(Object.fromEntries(["sicherheit", "pflege", "klinik", "industrie"].map((id) =>
   [id, { stufe: "buchbar", datum: "2026-12-19", von: "Testfreigabe (nur diese Datei)", nachweis: "synthetisch, keine echte Freigabe" }])));
 const IDS = ["sicherheit", "pflege", "klinik", "industrie"];
