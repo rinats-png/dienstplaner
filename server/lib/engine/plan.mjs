@@ -836,7 +836,7 @@ export function kontoUndNacht(m, p, ym, jahr, opt) {
     && !p.springer && p.imSchichtdienst !== false && p.status !== "gesperrt"
     && !p.arbeitszeitverteilung && !p.verteilung && !p.bundesland && !p.schichtmodell && !p.vertragsstunden
     && !Array.isArray(p.zugehoerigkeit)
-    && !m.istdatenBeschraenkt
+    && !m.istdatenBeschraenkt && !m.sichtIstDaten
     && (!p.eintritt || p.eintritt <= `${jahr}-01-01`) && (!p.austritt || p.austritt >= `${jahr}-12-31`)
     && (!p.schichtdienstAb || p.schichtdienstAb <= `${jahr}-01-01`);
   if (!kannClean) {
@@ -877,7 +877,7 @@ export function kontoUndNacht(m, p, ym, jahr, opt) {
     return arr;
   });
   if (!jahrMeta) return { kto: kontoRechnen(m, p, ym, null, opt), nacht: null };
-  const wtKey = tzWtList ? tzWtList.join(",") : "";
+  const wtKey = tzWtList ? `w:${tzWtList.join(",")}` : "0";
   const personBase = `knc|${p.einheitId || ""}|${p.standortId || ""}|${p.wochenstunden}|${wtKey}|`;
   const pid = p.id;
   let d = anfang.anfang;

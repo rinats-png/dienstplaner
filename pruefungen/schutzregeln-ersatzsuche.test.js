@@ -212,3 +212,55 @@ describe("hindernisse() in der Oberfläche fragt einsatzSchutz", () => {
     expect(e).not.toContain("einsatzSchutz(");
   });
 });
+
+describe("kontoUndNacht: Parität zu kontoPrognose & nachtJahr (PERF-1-FIX)", () => {
+  it("keine Cache-Key-Kollision zwischen tzAktiv=false und tzAktiv=true mit wochentage=[] sowie exakte Parität", async () => {
+    const { kontoUndNacht, kontoPrognose } = await import("../server/lib/engine/plan.mjs");
+    const { nachtJahr } = await import("../server/lib/engine/einsatz.mjs");
+    const m = {
+      id: "m-tab-perf",
+      name: "Paritätstest",
+      bundesland: "BE",
+      anker: "2026-01-05",
+      zyklus: { tage: ["F", "F", "S", "S", "N", "-", "-"] },
+      einheiten: [{ id: "e1", name: "E1", versatzTage: 0 }],
+      dienstarten: [
+        { id: "F", name: "Früh", start: "06:00", ende: "14:00", pause: 30 },
+        { id: "S", name: "Spät", start: "14:00", ende: "22:00", pause: 30 },
+        { id: "N", name: "Nacht", start: "22:00", ende: "06:00", pause: 30 },
+      ],
+      einstellungen: { sollWochenstunden: 40 },
+      abwesenheiten: [],
+      abweichungen: { "p-abw|2026-12-03": "N", "p-abw|2026-12-04": "N" },
+      personen: [
+        // Bewusst gleiche wochenstunden & ohne zugehoerigkeit → trifft exakt den knc-Cache-Pfad
+        { id: "p-tz-leer", wochenstunden: 40, imSchichtdienst: true, teilzeit: { aktiv: true, modus: "wochentage", wochentage: [] } },
+        { id: "p-voll", wochenstunden: 40, imSchichtdienst: true, teilzeit: { aktiv: false, modus: "wochentage", wochentage: [] } },
+        { id: "p-tz-wt", wochenstunden: 40, imSchichtdienst: true, teilzeit: { aktiv: true, modus: "wochentage", wochentage: [0, 1, 2] } },
+        { id: "p-tz-q", wochenstunden: 20, imSchichtdienst: true, teilzeit: { aktiv: true, modus: "quote" } },
+        { id: "p-abw", wochenstunden: 40, imSchichtdienst: true },
+      ],
+    };
+    const abwMonate = new Set(["p-abw|2026-12"]);
+    for (const p of m.personen) {
+      const refKto = kontoPrognose(m, p, "2026-12");
+      const refNacht = nachtJahr(m, p, 2026).anzahl;
+      const kn = kontoUndNacht(m, p, "2026-12", 2026, { abwMonate });
+      expect(kn.kto, p.id).toBe(refKto);
+      expect(kn.nacht, p.id).toBe(refNacht);
+    }
+    // Umgekehrte Aufrufreihenfolge (voll zuerst, danach tzAktiv=true mit wochentage=[]) auf frischem Mandanten
+    const m2 = structuredClone(m);
+    const voll = kontoUndNacht(m2, m2.personen[1], "2026-12", 2026, { abwMonate });
+    const tzLeer = kontoUndNacht(m2, m2.personen[0], "2026-12", 2026, { abwMonate });
+    expect(voll.kto).toBe(kontoPrognose(m2, m2.personen[1], "2026-12"));
+    expect(tzLeer.kto).toBe(kontoPrognose(m2, m2.personen[0], "2026-12"));
+    expect(tzLeer.nacht).toBe(nachtJahr(m2, m2.personen[0], 2026).anzahl);
+
+    // sichtIstDaten: darf niemals fremde Daten liefern (fail-closed)
+    const mSicht = { ...structuredClone(m), sichtIstDaten: { umfang: "eigene", person: "p-voll" } };
+    expect(kontoUndNacht(mSicht, mSicht.personen[0], "2026-12", 2026, { abwMonate })).toEqual({ kto: null, nacht: null });
+    expect(kontoUndNacht(mSicht, mSicht.personen[1], "2026-12", 2026, { abwMonate }).kto)
+      .toBe(kontoPrognose(mSicht, mSicht.personen[1], "2026-12"));
+  });
+});
