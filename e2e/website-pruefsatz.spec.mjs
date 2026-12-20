@@ -272,15 +272,15 @@ test("Hell/Dunkel V4: System bestimmt, feste Wahl hat Vorrang und bleibt gemerkt
   /* Crystal 1.5: Die Seitenfarbe liegt auf html (body ist durchsichtig, damit der gezeichnete Hintergrund dahinter liegt). */
   const grund = () => page.evaluate(() => getComputedStyle(document.documentElement).backgroundColor);
   await page.emulateMedia({ colorScheme: "light" });
-  /* Genau eine Wortmarke im Kopf sichtbar: die dunkle auf hellem Grund, die helle auf dunklem. */
-  const wortmarke = () => page.evaluate(() => [...document.querySelectorAll(".kopf .wm")]
+  /* Genau eine Crystal-1.5-Marke im Kopf sichtbar: centric15-logo auf hellem Grund, amber-inverse auf dunklem. */
+  const wortmarke = () => page.evaluate(() => [...document.querySelectorAll(".kopf .marke img")]
     .filter((e) => getComputedStyle(e).display !== "none").map((e) => e.getAttribute("src")));
   await page.goto(`${server.url}/index.html`, { waitUntil: "load" });
   expect(await grund(), "System hell").toBe(HELL);
-  expect(await wortmarke(), "Wortmarke hell").toEqual(["assets/marke/centric-wortmarke.svg"]);
+  expect(await wortmarke(), "Marke hell").toEqual(["assets/marke/centric15-logo.svg"]);
   await page.emulateMedia({ colorScheme: "dark" });
   expect(await grund(), "System dunkel").toBe(DUNKEL);
-  expect(await wortmarke(), "Wortmarke dunkel").toEqual(["assets/marke/centric-wortmarke-hell.svg"]);
+  expect(await wortmarke(), "Marke dunkel").toEqual(["assets/marke/amber-inverse.svg"]);
   const knopf = page.locator("#thema-knopf");
   await expect(knopf).toBeVisible();
   await expect(knopf).toHaveAttribute("aria-label", /wie System \(dunkel\)/);
@@ -316,6 +316,82 @@ test("Telefon-Navigation: Menü öffnet, Escape schließt und fokussiert den Kno
   await expect(burger).toHaveAttribute("aria-label", "Navigation öffnen");
   await expect(ersterLink).toBeHidden();
   await expect(burger).toBeFocused();
+});
+
+/* CR15-A (§§ 4, 5, 6): gezielte Regressionstests für Marke (inkl. 320 px), Mobilmenü-Deckkraft/Bedienung und Glas-Fallback. */
+test("CR15-A Marke: kompaktes Icon bei 320 px, Themenwechsel ohne Reload, zugänglicher Name, Favicon", async ({ page }) => {
+  const sichtbare = () => page.evaluate(() => [...document.querySelectorAll(".kopf .marke img")]
+    .filter((e) => getComputedStyle(e).display !== "none").map((e) => e.getAttribute("src")));
+  await page.emulateMedia({ colorScheme: "light" });
+  await page.setViewportSize({ width: 320, height: 740 });
+  await page.goto(`${server.url}/index.html`, { waitUntil: "load" });
+  expect(await sichtbare(), "320 px hell").toEqual(["assets/marke/centric15-icon.svg"]);
+  await expect(page.locator(".kopf .marke")).toHaveAttribute("aria-label", "CENTRIC — Startseite");
+  await expect(page.locator('link[rel="icon"]').first()).toHaveAttribute("href", "assets/marke/centric15-icon.svg");
+  await page.locator("#thema-knopf").click(); // system -> hell
+  await page.locator("#thema-knopf").click(); // hell -> dunkel
+  expect(await sichtbare(), "320 px dunkel nach Toggle").toEqual(["assets/marke/amber-icon.svg"]);
+  await expect(page.locator('link[rel="icon"]').first()).toHaveAttribute("href", "assets/marke/amber-icon.svg");
+  await page.reload({ waitUntil: "load" });
+  expect(await sichtbare(), "320 px dunkel nach Reload").toEqual(["assets/marke/amber-icon.svg"]);
+  expect(await page.evaluate(() => document.querySelector(".kopf .marke").getBoundingClientRect().right <= document.querySelector(".kopf-akt").getBoundingClientRect().left + 0.5)).toBe(true);
+});
+
+test("CR15-A Mobilmenü: deckend oben & gescrollt (Hell & Midnight), >= 44 px, Außenklick, Querformat-Reset", async ({ page }) => {
+  for (const scheme of ["light", "dark"]) {
+    await page.emulateMedia({ colorScheme: scheme });
+    await page.setViewportSize({ width: 412, height: 915 });
+    await page.goto(`${server.url}/index.html`, { waitUntil: "load" });
+    const burger = page.locator("#burger");
+    const nav = page.locator("#nav");
+    await burger.click();
+    const pruefen = async (wo) => {
+      const m = await page.evaluate(() => {
+        const cs = getComputedStyle(document.querySelector("#nav"));
+        const links = [...document.querySelectorAll("#nav a")].map((a) => a.getBoundingClientRect().height);
+        return { bg: cs.backgroundColor, bgImg: cs.backgroundImage, z: Number(cs.zIndex), minH: Math.min(...links), exp: document.querySelector("#burger").getAttribute("aria-expanded") };
+      });
+      expect(m.exp, `${scheme} ${wo}`).toBe("true");
+      expect(m.bg, `${scheme} ${wo}: deckende Grundfarbe`).toMatch(/^rgb\(\d+, \d+, \d+\)$/);
+      expect(m.bgImg, `${scheme} ${wo}: Modus-Verlauf`).toContain("linear-gradient(");
+      expect(m.z, `${scheme} ${wo}: z-index`).toBeGreaterThanOrEqual(2);
+      expect(m.minH, `${scheme} ${wo}: Linkziel >= 44px`).toBeGreaterThanOrEqual(44);
+    };
+    await pruefen("oben");
+    await page.keyboard.press("Escape");
+    await expect(burger).toBeFocused();
+    await page.evaluate(() => window.scrollTo({ top: 420, behavior: "instant" }));
+    await page.evaluate(() => document.querySelector("#burger").click());
+    await pruefen("gescrollt");
+    // Querformat-Reset: > 900 px schließt das Menü zuverlässig
+    await page.setViewportSize({ width: 915, height: 412 });
+    await expect.poll(() => nav.evaluate((e) => e.classList.contains("offen"))).toBe(false);
+    await expect(burger).toHaveAttribute("aria-expanded", "false");
+    // Zurück schmal -> wieder öffnen -> Außenklick schließt ohne Durchklicken
+    await page.setViewportSize({ width: 412, height: 915 });
+    await page.evaluate(() => document.querySelector("#burger").click());
+    await expect(nav).toHaveClass(/offen/);
+    await page.mouse.click(200, 700);
+    await expect(nav).not.toHaveClass(/offen/);
+  }
+});
+
+test("CR15-A Glas-Fallback: prefers-reduced-transparency und forced-colors bleiben lesbar ohne Linse", async ({ browser }) => {
+  for (const [label, feat] of [["reduced-transparency", { name: "prefers-reduced-transparency", value: "reduce" }], ["forced-colors", { name: "forced-colors", value: "active" }]]) {
+    const ctx = await browser.newContext({ viewport: { width: 1280, height: 800 }, colorScheme: "light" });
+    const page = await ctx.newPage();
+    const cdp = await ctx.newCDPSession(page);
+    await cdp.send("Emulation.setEmulatedMedia", { features: [feat] });
+    await page.goto(`${server.url}/index.html`, { waitUntil: "load" });
+    const info = await page.evaluate(() => {
+      const btn = getComputedStyle(document.querySelector(".btn-primary"));
+      return { optik: document.documentElement.classList.contains("optik"), linsen: document.querySelectorAll(".linse").length, btnBg: btn.backgroundColor, btnCol: btn.color };
+    });
+    expect(info.optik, `${label}: optik aus`).toBe(false);
+    expect(info.linsen, `${label}: keine Linse`).toBe(0);
+    expect(info.btnBg, `${label}: Primärknopf hebt sich ab`).not.toBe(info.btnCol);
+    await ctx.close();
+  }
 });
 
 /* ---------- E-10: Kontaktformular im Serverweg (CENTRIC_WEBSITE_KONTAKT=server) ----------

@@ -93,9 +93,8 @@ body:not(.start) .horizont::after{background:var(--web-scrim-unter)}
 .nav a{border-radius:var(--r-pille); color:var(--text-dim); font-weight:520}
 .nav a:hover{background:var(--akzent-flaeche); color:var(--text)}
 .nav a[aria-current]{box-shadow:none; background:var(--akzent-flaeche); color:var(--akzent); font-weight:640; border-radius:var(--r-pille)}
-.wortmarke .bildmarke{border-radius:23%; box-shadow:0 0 0 1px var(--marke-kante)}
-/* Bildmarke auf dunklem Grund: wie in der Anwendung (marke.jsx, kante) ein feiner Rand um das dunkle Quadrat; die Datei bleibt byte-gleich
-   zur Anwendung, der Rand kommt aus der Fläche (hell: unsichtbar). Farbe = text-schwach der Fläche (Anwendung: sl-schrift-leise). */
+.wortmarke .bildmarke{border-radius:23%}
+/* Crystal 1.5 Original-SVGs tragen ihre eigene Glaskante; kein Zusatzrahmen und kein CSS-Filter. */
 
 /* Pfeil an Verweisen: gezeichnet statt als Zeichen, weil Geist den Pfeil (U+2192) nicht enthält und die Systemschrift ihn je nach Gerät
    in anderer Breite und Stärke liefert. Die Form ist eine Maske, die Farbe die Akzentfarbe (erzwungene Farben: Schriftfarbe). */
@@ -130,7 +129,7 @@ body:not(.start) .horizont::after{background:var(--web-scrim-unter)}
 .burger{flex-wrap:wrap}
 .burger span{display:none}
 @media (max-width:900px){
-  .nav{background:var(--web-glas-stark); -webkit-backdrop-filter:var(--blur); backdrop-filter:var(--blur);
+  .nav{background:var(--flaeche);
     border:var(--kantenbreite) solid var(--web-kante); border-radius:var(--r-karte); margin:8px var(--pad) 0; top:100%;
     box-shadow:var(--web-tiefe)}
   .nav a{border-bottom-color:var(--haarlinie); border-radius:var(--r-mittel)}
@@ -286,24 +285,27 @@ html:not(.js) .antrag{cursor:default}
 
 /* ── Rückfälle: opak, wo Transparenz nicht trägt ── */
 @supports not ((backdrop-filter:blur(1px)) or (-webkit-backdrop-filter:blur(1px))){
-  .zelle,.karte,.artikel-eintrag,.tf-sp,.rechner-aus,.k-form,.karte-bild,.formkarte>.platte,.kopf,.fuss,.cta,.btn,.rund,
+  .zelle,.karte,.artikel-eintrag,.tf-sp,.rechner-aus,.k-form,.karte-bild,.formkarte>.platte,.kopf,.fuss,.cta,.btn:not(.btn-primary):not(.btn-voll-akzent),.rund,
   .nav,.hero-branchen,.faq,.tabelle-w,.zyklus,.streifen,.vorschau-band,.vorschau-karte,input:not([type=checkbox]):not([type=radio]),select,textarea{background:var(--flaeche)}
+  .btn-primary,.btn-voll-akzent{background:var(--akzent); color:var(--auf-akzent); border-color:var(--akzent)}
   .hinweis-band{background:var(--warn-flaeche)}
 }
 @media (prefers-reduced-transparency:reduce){
   *,*::before,*::after{-webkit-backdrop-filter:none!important; backdrop-filter:none!important}
-  .zelle,.karte,.artikel-eintrag,.tf-sp,.rechner-aus,.k-form,.karte-bild,.formkarte>.platte,.kopf,.fuss,.cta,.btn,.rund,
+  .zelle,.karte,.artikel-eintrag,.tf-sp,.rechner-aus,.k-form,.karte-bild,.formkarte>.platte,.kopf,.fuss,.cta,.btn:not(.btn-primary):not(.btn-voll-akzent),.rund,
   .nav,.hero-branchen,.faq,.tabelle-w,.zyklus,.streifen,.pakete-liste li,.preis-teaser,.module>div,.feld-3>*,.grid-3>*,.grid-4>*,.grid-2>*,
   .artikel-liste>*,.zahlen>*,.schritte li,.k-seite .karte,.pruef-liste>div,.paket-bild,.besetzung,.antr-liste,.vorschau-band,.vorschau-karte,
   input:not([type=checkbox]):not([type=radio]),select,textarea{background:var(--flaeche)}
+  .btn-primary,.btn-voll-akzent{background:var(--akzent); color:var(--auf-akzent); border-color:var(--akzent)}
   .hinweis-band{background:var(--warn-flaeche)}
   .horizont::after{background:var(--grund)}
 }
 @media (prefers-contrast:more){
   :root{--kante:var(--steuer); --web-kante:var(--steuer); --haarlinie:var(--steuer)}
-  .zelle,.karte,.artikel-eintrag,.tf-sp,.rechner-aus,.k-form,.formkarte>.platte,.kopf,.fuss,.cta,.btn,.rund,.nav,.faq,.tabelle-w,.zyklus,.streifen,.vorschau-band,.vorschau-karte,
+  .zelle,.karte,.artikel-eintrag,.tf-sp,.rechner-aus,.k-form,.formkarte>.platte,.kopf,.fuss,.cta,.btn:not(.btn-primary):not(.btn-voll-akzent),.rund,.nav,.faq,.tabelle-w,.zyklus,.streifen,.vorschau-band,.vorschau-karte,
   input:not([type=checkbox]):not([type=radio]),select,textarea{
     background:var(--flaeche); -webkit-backdrop-filter:none; backdrop-filter:none}
+  .btn-primary,.btn-voll-akzent{background:var(--akzent); color:var(--auf-akzent); border-color:var(--akzent)}
   .hinweis-band{background:var(--warn-flaeche); -webkit-backdrop-filter:none; backdrop-filter:none}
   .horizont{display:none}
 }

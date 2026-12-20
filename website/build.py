@@ -759,30 +759,42 @@ def plan_strip(days=28, w=520, dark=False):
     return "".join(o)
 
 
-# ── Marke (V4) ─────────────────────────────────────────────────────────────
-# Die C-Bildmarke und die Wortmarke sind die kanonischen SVG-Dateien der
-# Anwendung (public/centric-bildmarke.svg, centric-wortmarke.svg,
-# centric-wortmarke-hell.svg), byte-gleich nach assets/marke/ kopiert
-# (pruefungen/website-quelle.test.js gleicht sie ab). DESIGNSYSTEM: Wortmarke
-# immer als bereitgestelltes SVG, nicht als HTML-Text nachgebaut. Auf hellen
-# Flächen steht die dunkle Wortmarke, auf dunklen die helle; welche sichtbar
-# ist, entscheiden die Variablen --wm-dunkel und --wm-hell der Fläche.
-MARKE_DATEIEN = ["centric-bildmarke.svg", "centric-wortmarke.svg", "centric-wortmarke-hell.svg"]
-WORTMARKE_B, WORTMARKE_H = 268.8, 43
+# ── Marke (Crystal 1.5) ────────────────────────────────────────────────────
+# Alle fünf kanonischen Original-SVGs der Marke Crystal 1.5 aus referenz/marke/
+# liegen unverändert unter assets/marke/ (keine Nachzeichnung, kein CSS-Filter).
+# Helle Fläche im hellen Modus: centric15-logo.svg (kompakt <= 360px: centric15-icon.svg);
+# dunkle Fläche im hellen Modus: centric15-inverse.svg;
+# Midnight Amber: amber-inverse.svg (kompakt <= 360px: amber-icon.svg).
+MARKE_DATEIEN = [
+    "centric15-logo.svg",
+    "centric15-icon.svg",
+    "centric15-inverse.svg",
+    "amber-inverse.svg",
+    "amber-icon.svg",
+]
+MARKE_B, MARKE_H = 410, 100
 
 
-def marke(size=26, alt="CENTRIC"):
-    """Bildmarke plus Wortmarke. `alt=""`, wenn der umgebende Verweis den Namen
-    schon trägt (aria-label) — sonst hört man „CENTRIC“ zweimal."""
-    h = 13 if size < 28 else 15
-    b = round(h * WORTMARKE_B / WORTMARKE_H, 1)
-    return (f'<span class="wortmarke">'
-            f'<img class="bildmarke" src="assets/marke/centric-bildmarke.svg" alt="" '
-            f'width="{size}" height="{size}">'
-            f'<img class="wm wm-dunkel" src="assets/marke/centric-wortmarke.svg" alt="{alt}" '
-            f'width="{b}" height="{h}">'
-            f'<img class="wm wm-hell" src="assets/marke/centric-wortmarke-hell.svg" alt="{alt}" '
-            f'width="{b}" height="{h}"></span>')
+def marke(size=28, alt="CENTRIC", kompakt_mobil=False):
+    """Crystal-1.5-Marke (Icon + Wortmarke in einer SVG-Datei, kein doppeltes C).
+    `alt=""`, wenn der umgebende Verweis den Namen schon trägt (aria-label)."""
+    b = round(size * MARKE_B / MARKE_H, 1)
+    teile = [
+        f'<span class="wortmarke">',
+        f'<img class="marke-voll wm-hell" src="assets/marke/centric15-logo.svg" alt="{alt}" '
+        f'width="{b}" height="{size}">',
+        f'<img class="marke-voll wm-dunkel" src="assets/marke/amber-inverse.svg" alt="{alt}" '
+        f'width="{b}" height="{size}">',
+    ]
+    if kompakt_mobil:
+        teile.extend([
+            f'<img class="marke-kompakt wm-hell" src="assets/marke/centric15-icon.svg" alt="" '
+            f'width="{size}" height="{size}">',
+            f'<img class="marke-kompakt wm-dunkel" src="assets/marke/amber-icon.svg" alt="" '
+            f'width="{size}" height="{size}">',
+        ])
+    teile.append('</span>')
+    return "".join(teile)
 
 
 # ── Schrift (Crystal 1.5) ──────────────────────────────────────────────────
@@ -866,7 +878,7 @@ THEMA_KNOPF = ('<button class="thema-knopf" id="thema-knopf" type="button" hidde
 def kopf_markup(nav):
     return f"""<header class="kopf">
   <div class="wrap kopf-in">
-    <a class="marke" href="index.html" aria-label="CENTRIC — Startseite">{marke(28, alt="")}</a>
+    <a class="marke" href="index.html" aria-label="CENTRIC — Startseite">{marke(28, alt="", kompakt_mobil=True)}</a>
     <nav class="nav" id="nav" aria-label="Hauptnavigation">{nav}</nav>
     <div class="kopf-akt">
       {THEMA_KNOPF}
@@ -960,9 +972,11 @@ def layout(slug, title, desc, body, hero_dark=False):
 <meta name="twitter:title" content="{title}">
 <meta name="twitter:description" content="{desc}">
 {kopf_adressen(slug)}
-<link rel="icon" href="assets/marke/centric-bildmarke.svg" type="image/svg+xml">
+<link rel="icon" href="assets/marke/centric15-icon.svg" type="image/svg+xml">
+<link rel="icon" href="assets/marke/amber-icon.svg" type="image/svg+xml" media="(prefers-color-scheme: dark)">
 <link rel="preload" href="assets/fonts/Geist.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="stylesheet" href="assets/style.css">
+<link rel="stylesheet" href="assets/optik.css">
 <script src="assets/thema.js"></script>
 </head>
 <body{' class="start"' if slug == "index.html" else ""}>
@@ -978,6 +992,7 @@ def layout(slug, title, desc, body, hero_dark=False):
 {fuss_markup(fuss_spalten())}
 
 <script src="assets/site.js" defer></script>
+<script src="assets/optik.js" defer></script>
 </body>
 </html>
 """
@@ -3993,20 +4008,37 @@ THEMA_JS = """/* CENTRIC — Erscheinungsbild (V4: System, Hell, Dunkel).
       else window.localStorage.setItem(SCHLUESSEL, w);
     } catch (e) { /* ohne Speicher gilt die Wahl nur für diese Seite */ }
   }
+  function istDunkel(w) {
+    return w === "dunkel" || (w === "system" && window.matchMedia &&
+      window.matchMedia("(prefers-color-scheme: dark)").matches);
+  }
+  function optikSync(w) {
+    var dunkel = istDunkel(w);
+    var aus = window.matchMedia && (
+      window.matchMedia("(forced-colors: active)").matches ||
+      window.matchMedia("(prefers-contrast: more)").matches ||
+      window.matchMedia("(prefers-reduced-transparency: reduce)").matches);
+    wurzel.classList.toggle("optik", !dunkel && !aus);
+    var ziel = dunkel ? "assets/marke/amber-icon.svg" : "assets/marke/centric15-icon.svg";
+    document.querySelectorAll('link[rel="icon"]').forEach(function (ic) {
+      ic.setAttribute("href", ziel);
+    });
+  }
   function anwenden(w) {
     if (w === "system") wurzel.removeAttribute("data-thema");
     else wurzel.setAttribute("data-thema", w);
+    optikSync(w);
   }
   var wahl = gemerkt();
   anwenden(wahl);
   function knopfBeschriften(k) {
-    var dunkel = wahl === "dunkel" || (wahl === "system" && window.matchMedia &&
-      window.matchMedia("(prefers-color-scheme: dark)").matches);
+    var dunkel = istDunkel(wahl);
     k.setAttribute("aria-label", "Darstellung: " + NAME[wahl] +
       (wahl === "system" ? " (" + (dunkel ? "dunkel" : "hell") + ")" : "") + ". Wechseln");
     k.title = "Darstellung: " + NAME[wahl];
   }
   document.addEventListener("DOMContentLoaded", function () {
+    optikSync(wahl);
     var k = document.getElementById("thema-knopf");
     if (!k) return;
     k.hidden = false;
@@ -4019,7 +4051,7 @@ THEMA_JS = """/* CENTRIC — Erscheinungsbild (V4: System, Hell, Dunkel).
     });
     if (window.matchMedia) {
       var mq = window.matchMedia("(prefers-color-scheme: dark)");
-      var neu = function () { knopfBeschriften(k); };
+      var neu = function () { optikSync(wahl); knopfBeschriften(k); };
       if (mq.addEventListener) mq.addEventListener("change", neu);
       else if (mq.addListener) mq.addListener(neu);
     }
@@ -4112,11 +4144,14 @@ def einzeldatei():
 <title>CENTRIC — Dienstplanung für rotierende Schichtbetriebe</title>
 <meta name="description" content="{seiten['index.html']['desc']}">
 <meta name="color-scheme" content="light dark">
-<link rel="icon" href="assets/marke/centric-bildmarke.svg" type="image/svg+xml">
+<link rel="icon" href="assets/marke/centric15-icon.svg" type="image/svg+xml">
+<link rel="icon" href="assets/marke/amber-icon.svg" type="image/svg+xml" media="(prefers-color-scheme: dark)">
 <style>
 {schrift_css(True)}
 
 {css_bauen().strip()}
+
+{open(os.path.join(QUELLE, "quelle", "optik.css"), encoding="utf-8").read().strip()}
 
 /* Einzeldatei: Seiten liegen übereinander, der Router blendet um. */
 .seite[hidden]{{display:none}}
@@ -4137,6 +4172,7 @@ def einzeldatei():
 
 <script>
 {js_daten()}
+{open(os.path.join(QUELLE, "quelle", "optik.js"), encoding="utf-8").read()}
 {router}
 </script>
 </body>
@@ -4513,11 +4549,29 @@ def main():
 
     schreibe(os.path.join(ASSETS, "style.css"),
              schrift_css(False) + "\n" + _kompaktiere_css(css_bauen()) + "\n")
+    optik_css = _kompaktiere_css(open(os.path.join(QUELLE, "quelle", "optik.css"), encoding="utf-8").read())
+    optik_css = re.sub(r"; ", ";", re.sub(r"\n+", "", optik_css))
+    schreibe(os.path.join(ASSETS, "optik.css"), optik_css + "\n")
     schreibe(os.path.join(ASSETS, "site.js"), _kompaktiere_js(js_daten()))
+    optik_js = _kompaktiere_js(open(os.path.join(QUELLE, "quelle", "optik.js"), encoding="utf-8").read())
+    optik_teile = re.split(r'("(?:\\.|[^"\\])*")', optik_js)
+    for idx in range(0, len(optik_teile), 2):
+        t = re.sub(r"\s*\n\s*", "", optik_teile[idx])
+        t = re.sub(r" ([=+\-*/<>!&|?:,;{}()]) ", r"\1", t)
+        t = re.sub(r"([,;{}()]) ", r"\1", t)
+        t = re.sub(r" ([{}=])", r"\1", t)
+        optik_teile[idx] = t
+    schreibe(os.path.join(ASSETS, "optik.js"), "".join(optik_teile) + "\n")
     schreibe(os.path.join(ASSETS, "thema.js"), _kompaktiere_js(THEMA_JS))
 
     for slug, s in seiten.items():
-        html = layout(slug, s["title"], s["desc"], s["body"])
+        html = re.sub(r"\n{2,}", "\n", re.sub(r"\n[ \t]+", "\n", layout(slug, s["title"], s["desc"], s["body"])))
+        html = re.sub(r"[ \t]{2,}", " ", html)
+        he = html.find("</head>")
+        if he > 0:
+            html = html[:he].replace("\n", "") + html[he:]
+        html = re.sub(r"</(div|section|header|footer|nav|main|aside|ul|ol|li|h[1-6]|p|tr|td|th|table|thead|tbody|form|figure|figcaption|details|summary|address|article|dl|dt|dd|noscript|head|body|html|script|style)>\n<", r"</\1><", html)
+        html = re.sub(r"(<meta[^>]*>|<link[^>]*>|<title>[^<]*</title>)\n", r"\1", html)
         schreibe(os.path.join(OUT, slug), html)
 
     # Sitemap und robots
