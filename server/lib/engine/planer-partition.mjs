@@ -58,13 +58,14 @@ export function verteileGanzzahlig(gesamt, gewichte) {
   const n = gewichte.length;
   const aus = new Array(n).fill(0);
   if (!n || !(typeof gesamt === "number") || !Number.isFinite(gesamt) || gesamt <= 0) return aus;
-  const summe = gewichte.reduce((a, b) => a + (b > 0 ? b : 0), 0);
+  const summe = gewichte.reduce((a, b) => a + (typeof b === "number" && Number.isFinite(b) && b > 0 ? b : 0), 0);
   if (summe <= 0) return aus;
   const ziel = Math.floor(gesamt);
   const reste = [];
   let vergeben = 0;
   for (let i = 0; i < n; i++) {
-    const exakt = (ziel * (gewichte[i] > 0 ? gewichte[i] : 0)) / summe;
+    const g = typeof gewichte[i] === "number" && Number.isFinite(gewichte[i]) && gewichte[i] > 0 ? gewichte[i] : 0;
+    const exakt = (ziel * g) / summe;
     const basis = Math.floor(exakt);
     aus[i] = basis;
     vergeben += basis;
@@ -198,6 +199,7 @@ export function einheitenPartitionPruefen(m, ym, tage, opt, angeboten, standardG
     if (opt.aufwand !== undefined && opt.aufwand < standardGrenze) return null;
   }
   if (!Array.isArray(angeboten) || !angeboten.length) return null;
+  if (!m || !istObjekt(m.einstellungen)) return null; // fail-closed: fehlende/ungültige Einstellungen → monolithisch
   if (angeboten.some((da) => da && da.posten)) return null;
   if (rotationAktiv(m)) return null;
   if (hatTageszuordnungenImMonat(m, ym)) return null;
@@ -227,7 +229,8 @@ export function einheitenPartitionPruefen(m, ym, tage, opt, angeboten, standardG
     let eid = null;
     if (Array.isArray(p.zugehoerigkeit) && p.zugehoerigkeit.length > 0) {
       for (const z of p.zugehoerigkeit) {
-        if (z && typeof z === "object" && typeof z.ab === "string" && z.ab > startTag && z.ab <= endTag) {
+        if (!istObjekt(z)) return null; // fehlerhafte Zugehörigkeit → monolithisch (fail-closed)
+        if (typeof z.ab === "string" && z.ab > startTag && z.ab <= endTag) {
           return null; // Einheitenwechsel mitten im Planungsmonat → monolithisch
         }
       }
@@ -267,19 +270,18 @@ export function einheitenPartitionPruefen(m, ym, tage, opt, angeboten, standardG
     const mitEigenemBedarf = alleEinheitenBedarf && teile.every((t) => istObjekt(t.einheit.bedarf && t.einheit.bedarf[da.id]));
     /** @type {any[]} */
     const mindestJeTeil = teile.map((t) => (mitEigenemBedarf ? { ...t.einheit.bedarf[da.id] } : {}));
-    if (!mitEigenemBedarf && istObjekt(da.mindest)) {
+    if (!mitEigenemBedarf) {
+      if (!istObjekt(da.mindest)) return null; // fehlender/ungültiger Bedarf → monolithisch (fail-closed)
       for (const f of FELDER) {
         const w = da.mindest[f];
-        if (typeof w === "number" && Number.isInteger(w) && w >= 0) {
-          const anteile = verteileGanzzahlig(w, aktivGewichte);
-          for (let i = 0; i < teile.length; i++) mindestJeTeil[i][f] = anteile[i];
-        } else if (w !== undefined) {
-          for (let i = 0; i < teile.length; i++) mindestJeTeil[i][f] = w;
-        }
+        if (typeof w !== "number" || !Number.isInteger(w) || w < 0) return null; // ungültiger Bedarf → monolithisch (fail-closed)
+        const anteile = verteileGanzzahlig(w, aktivGewichte);
+        for (let i = 0; i < teile.length; i++) mindestJeTeil[i][f] = anteile[i];
       }
     }
     /** @type {any[]} */
     const qualJeTeil = teile.map(() => null);
+    if (da.mindestQual !== undefined && da.mindestQual !== null && !istObjekt(da.mindestQual)) return null;
     if (istObjekt(da.mindestQual)) {
       const maxMindestJeTeil = teile.map((_, i) => {
         let mMin = Infinity;
@@ -292,8 +294,10 @@ export function einheitenPartitionPruefen(m, ym, tage, opt, angeboten, standardG
       const gesMaxMindest = maxMindestJeTeil.reduce((a, b) => a + b, 0);
       for (let i = 0; i < teile.length; i++) qualJeTeil[i] = {};
       for (const qid of Object.keys(da.mindestQual)) {
-        const need = Number(da.mindestQual[qid]) || 0;
-        if (need <= 0) continue;
+        const rawNeed = da.mindestQual[qid];
+        if (rawNeed === undefined || rawNeed === null || rawNeed === 0) continue;
+        if (typeof rawNeed !== "number" || !Number.isInteger(rawNeed) || rawNeed < 0) return null; // fail-closed: ungültige Qualifikationsvorgabe → monolithisch
+        const need = rawNeed;
         const qGewichte = teile.map((t) => {
           let c = 0;
           for (const p of t.personen) if (p.imSchichtdienst !== false && qualGueltig(m, p, qid)) c++;
@@ -416,8 +420,11 @@ export function planeVorschlagPartitioniert(m, ym, opt, part, angeboten, startwe
       : undefined;
     const r = runTeil(mTeil, { ...opt, _ohnePartition: true, einheitenPartition: false, aufwand: grenze, ...(teilMelder ? { fortschritt: teilMelder } : {}) });
     if (!r || r.status !== "ok") {
+      const basisErgebnis = r && typeof r === "object"
+        ? r
+        : { status: "ungueltig", grund: "Teilplanung ohne Ergebnis", ym, startwert, gesetzt: [], offen: [], abweichungen: m.abweichungen || {}, rang: null, nichtBewertet: ["verteilung", "wunsch"], verteilung: null, aufwand: null, verbessert: 0 };
       return {
-        ...r,
+        ...basisErgebnis,
         aufwand: r && r.aufwand
           ? {
               grenze: gesamtGrenze,
@@ -507,19 +514,42 @@ export function planeVorschlagPartitioniert(m, ym, opt, part, angeboten, startwe
       ...(e.vorgabenUnvollstaendig ? { vorgabenUnvollstaendig: true } : {}),
     }));
 
-  /* Rangvektor aggregieren (Gesetz, Besetzung, Quote, Muss, Soll, Verteilung, Wunsch, Stabilität). */
+  /* Rangvektor aggregieren (Gesetz, Besetzung, Quote, Muss, Soll, Verteilung, Wunsch, Stabilität). Fail-closed bei NaN/Infinity. */
   let gesetzSum = 0, mussSum = 0, sollSum = 0, sollNull = false;
   let quoteSum = 0, quoteVorhanden = false;
   let wunschSum = 0, wunschAlle = true, wunschVorhanden = false;
   let vertAlle = true, vertVorhanden = false, vertSum = 0;
   for (const r of ergebnisse) {
-    const rg = r.rang || {};
-    gesetzSum += Number(rg.gesetz) || 0;
-    mussSum += Number(rg.muss) || 0;
-    if (rg.soll === null || rg.soll === undefined) sollNull = true; else sollSum += Number(rg.soll) || 0;
-    if (typeof rg.quote === "number") { quoteVorhanden = true; quoteSum += rg.quote; }
-    if (typeof rg.wunsch === "number") { wunschVorhanden = true; wunschSum += rg.wunsch; } else wunschAlle = false;
-    if (typeof rg.verteilung === "number") { vertVorhanden = true; vertSum += rg.verteilung; } else vertAlle = false;
+    const rg = r.rang;
+    if (!istObjekt(rg) || typeof rg.gesetz !== "number" || !Number.isFinite(rg.gesetz) || typeof rg.muss !== "number" || !Number.isFinite(rg.muss)) {
+      return {
+        status: "ungueltig",
+        grund: "Rangvektor einer Teilplanung ungültig",
+        ym,
+        startwert,
+        gesetzt: [],
+        offen: [],
+        abweichungen: m.abweichungen || {},
+        rang: null,
+        nichtBewertet: ["verteilung", "wunsch"],
+        verteilung: null,
+        partition: { art: "einheiten", teile: n, personen: m.personen.length },
+        aufwand: {
+          grenze: gesamtGrenze,
+          jeEinheit: grenze,
+          verbraucht: verbrauchtGes,
+          ausgeschoepft: ausgeschoepftIrg || pbAusgeschoepftIrg,
+          planbefund: { grenze: pbGrenzeGes, verbraucht: pbVerbrauchtGes, ausgeschoepft: pbAusgeschoepftIrg },
+        },
+        verbessert: 0,
+      };
+    }
+    gesetzSum += rg.gesetz;
+    mussSum += rg.muss;
+    if (rg.soll === null || rg.soll === undefined || typeof rg.soll !== "number" || !Number.isFinite(rg.soll)) sollNull = true; else sollSum += rg.soll;
+    if (typeof rg.quote === "number" && Number.isFinite(rg.quote)) { quoteVorhanden = true; quoteSum += rg.quote; }
+    if (typeof rg.wunsch === "number" && Number.isFinite(rg.wunsch)) { wunschVorhanden = true; wunschSum += rg.wunsch; } else wunschAlle = false;
+    if (typeof rg.verteilung === "number" && Number.isFinite(rg.verteilung)) { vertVorhanden = true; vertSum += rg.verteilung; } else vertAlle = false;
   }
   const besetzungLuecke = offen.reduce((s, o) => s + o.fehlt + (o.qualFehlt ? 1 : 0), 0);
   const rang = {
