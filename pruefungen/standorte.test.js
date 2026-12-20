@@ -17,15 +17,16 @@ describe("Der Zuschlag für einen einzelnen Standort", () => {
     expect(standortZuschlag(14)).toBe(0);
   });
 
-  it("greift ab fünfzehn Personen", () => {
-    expect(standortZuschlag(15)).toBeGreaterThan(0);
-    expect(standortZuschlag(40)).toBe(standortZuschlag(15));
+  it("greift ab fünfzehn Personen (historische Staffel 2026-12-11; 2026-12-19 = 0 €)", () => {
+    expect(standortZuschlag(15, "2026-12-11")).toBeGreaterThan(0);
+    expect(standortZuschlag(40, "2026-12-11")).toBe(standortZuschlag(15, "2026-12-11"));
+    expect(standortZuschlag(500, "2026-12-19")).toBe(0);
   });
 
-  it("steigt mit der Größe, in Stufen", () => {
-    expect(standortZuschlag(80)).toBeGreaterThan(standortZuschlag(40));
-    expect(standortZuschlag(150)).toBeGreaterThan(standortZuschlag(80));
-    expect(standortZuschlag(500)).toBeGreaterThan(standortZuschlag(150));
+  it("steigt mit der Größe, in Stufen (historische Staffel 2026-12-11)", () => {
+    expect(standortZuschlag(80, "2026-12-11")).toBeGreaterThan(standortZuschlag(40, "2026-12-11"));
+    expect(standortZuschlag(150, "2026-12-11")).toBeGreaterThan(standortZuschlag(80, "2026-12-11"));
+    expect(standortZuschlag(500, "2026-12-11")).toBeGreaterThan(standortZuschlag(150, "2026-12-11"));
   });
 
   it("negative oder unsinnige Werte gelten als null Personen", () => {
@@ -67,12 +68,13 @@ describe("Zuschläge über mehrere Standorte", () => {
       expect(standortzuschlaege([n], 1).summe).toBe(0);
   });
 
-  it("ein zweiter, großer Standort löst einen Zuschlag aus", () => {
-    const einer = standortzuschlaege([60], 1).summe;
-    const zwei = standortzuschlaege([60, 45], 1).summe;
+  it("ein zweiter, großer Standort löst in 2026-12-11 einen Zuschlag aus (2026-12-19 = 0 €)", () => {
+    const einer = standortzuschlaege([60], 1, "2026-12-11").summe;
+    const zwei = standortzuschlaege([60, 45], 1, "2026-12-11").summe;
     expect(einer).toBe(0);
     expect(zwei).toBeGreaterThan(0);
-    expect(zwei).toBe(standortZuschlag(45));
+    expect(zwei).toBe(standortZuschlag(45, "2026-12-11"));
+    expect(standortzuschlaege([60, 45], 1, "2026-12-19").summe).toBe(0);
   });
 
   it("ein zweiter, kleiner Standort bleibt trotzdem kostenlos", () => {

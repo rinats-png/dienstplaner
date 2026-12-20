@@ -484,6 +484,9 @@ button.c15f-einlass {
 .c15f-hinweis-details[open] {
   flex: 1 0 100%;
 }
+.c15f-hinweis-details:not([open]) > .c15f-hinweis-text {
+  display: none;
+}
 .c15f-hinweis-text {
   margin: 6px 0 2px;
   font-size: 12.5px;

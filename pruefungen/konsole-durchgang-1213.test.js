@@ -94,6 +94,6 @@ describe("Sätze und Breite", () => {
     expect(lies("src/ansichten/mandantanlegen.jsx")).not.toMatch(/"2fr 90px 130px auto auto auto"|"1fr 190px 190px"|"2fr 1fr 1fr auto"/);
   });
   it("lange Namen und Adressen in „Selbststarts“ brechen um", () => {
-    expect(lies("src/ansichten/selbststarts.jsx").match(/overflowWrap: "anywhere"/g)).toHaveLength(2);
+    expect(lies("src/ansichten/selbststarts.jsx").match(/overflowWrap: "anywhere"/g)).toHaveLength(3);
   });
 });

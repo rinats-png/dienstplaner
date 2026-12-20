@@ -330,9 +330,9 @@ export function sollMonat(m, p, ym) {
     && (!Array.isArray(p.unterbrechungen) || p.unterbrechungen.length === 0)
     && (!Array.isArray(p[AZV_FELD]) || p[AZV_FELD].length === 0)
     && !schichtmodellWirkungAm(tag1, m) && !schichtmodellWirkungAm(tagN, m)) {
-    if (p.eintritt === null || p.eintritt === "" || p.status === "gesperrt") return 0;
-    if (p.eintritt && p.eintritt > tagN) return 0;
-    if (p.austritt && p.austritt < tag1) return 0;
+    if (p.eintritt === null || p.eintritt === "" || p.status === "gesperrt") return Math.round((p.wochenstunden / 5 * 0) * 100) / 100;
+    if (p.eintritt && p.eintritt > tagN) return Math.round((p.wochenstunden / 5 * 0) * 100) / 100;
+    if (p.austritt && p.austritt < tag1) return Math.round((p.wochenstunden / 5 * 0) * 100) / 100;
     const ke = konstanteEinheit(p, tag1, tagN);
     if (ke.ok && (!p.eintritt || tag1 >= p.eintritt) && (!p.austritt || tagN <= p.austritt)
       && (!p.schichtdienstAb || tag1 >= p.schichtdienstAb || tagN < p.schichtdienstAb)) {

@@ -32,7 +32,7 @@ import {
 import { eur } from "../src/lib/format.js";
 import { aktionenBetreiber } from "../src/app/aktionen/betreiber.js";
 import { paketPositionen } from "../src/paketlogik.js";
-import { AKTUELLE_PREISVERSION } from "../server/lib/preise.mjs";
+import { AKTUELLE_PREISVERSION, PREISVERSION_1211 } from "../server/lib/preise.mjs";
 import { paketZustand } from "../server/lib/paketstand.mjs";
 
 const betreiber = {
@@ -198,8 +198,9 @@ describe("W34-RECHNUNG-FIX 2: WINANSI Unicode-Minus (kein ?15 % / ?20 % im PDF)"
     expect(pdfText("−10,00 €")).toBe(`-10,00 ${String.fromCharCode(0x80)}`);
   });
 
-  it("erzeugt PDF-Bytes ohne ?15 % bei 15 % Jahresrabatt", () => {
+  it("erzeugt PDF-Bytes ohne ?15 % bei 15 % Jahresrabatt (Preisversion 2026-12-11)", () => {
     const m = mandantBasis({
+      preisversion: PREISVERSION_1211,
       preisgestaltung: { jahresvorauszahlung: { ab: "2027-01-01" } },
     });
     const rg = baueRechnung(dbMit(m), m, "2027-02");
@@ -230,15 +231,15 @@ describe("W34-RECHNUNG-FIX 2: WINANSI Unicode-Minus (kein ?15 % / ?20 % im PDF)"
 });
 
 describe("W34-RECHNUNG-FIX 3: Planer-Zugang Singular / Plural", () => {
-  it("0 zusätzliche Planer: keine Zusatzzeile", () => {
-    const m = mandantBasis({ personen: [person("p1", "leitung"), person("pl1", "planer")] });
+  it("0 zusätzliche Planer: keine Zusatzzeile (Basis inkl. 2 Planer)", () => {
+    const m = mandantBasis({ personen: [person("p1", "leitung"), person("pl1", "planer"), person("pl2", "planer")] });
     const rg = baueRechnung(dbMit(m), m, "2027-02");
     expect(rg.positionen.some((p) => p.text.includes("Planer-Zug"))).toBe(false);
   });
 
   it("1 zusätzlicher Planer: „1 zusätzlicher Planer-Zugang“", () => {
     const m = mandantBasis({
-      personen: [person("p1", "leitung"), person("pl1", "planer"), person("pl2", "planer")],
+      personen: [person("p1", "leitung"), person("pl1", "planer"), person("pl2", "planer"), person("pl3", "planer")],
     });
     const rg = baueRechnung(dbMit(m), m, "2027-02");
     const pos = rg.positionen.find((p) => p.text.includes("Planer-Zug"));
@@ -249,7 +250,7 @@ describe("W34-RECHNUNG-FIX 3: Planer-Zugang Singular / Plural", () => {
 
   it("2 zusätzliche Planer: „2 zusätzliche Planer-Zugänge“ (nie „Planer-Zugangänge“)", () => {
     const m = mandantBasis({
-      personen: [person("p1", "leitung"), person("pl1", "planer"), person("pl2", "planer"), person("pl3", "planer")],
+      personen: [person("p1", "leitung"), person("pl1", "planer"), person("pl2", "planer"), person("pl3", "planer"), person("pl4", "planer")],
     });
     const rg = baueRechnung(dbMit(m), m, "2027-02");
     const pos = rg.positionen.find((p) => p.text.includes("Planer-Zug"));
@@ -282,7 +283,7 @@ describe("W34-PARITÄT: 4 Z5-Branchenpakete, Enterprise, Kündigung, Rabatte", (
     const pos = rg.positionen.find((x) => x.paketId === id);
 
     expect(p.summePakete).toBe(aufpreis);
-    expect(rg.netto).toBe(69 + aufpreis);
+    expect(rg.netto).toBe(79 + aufpreis);
     expect(rg.netto).toBe(p.gesamt);
     expect(pos).toEqual({
       text: `Branchenpaket ${name}`,
@@ -306,24 +307,24 @@ describe("W34-PARITÄT: 4 Z5-Branchenpakete, Enterprise, Kündigung, Rabatte", (
     const rg = baueRechnung(dbMit(m), m, "2027-02");
 
     expect(p.summePakete).toBe(129);
-    expect(rg.netto).toBe(69 + 129);
+    expect(rg.netto).toBe(79 + 129);
     expect(rg.positionen.filter((x) => x.paketId === "klinik")).toHaveLength(1);
     expect(rg.positionen.filter((x) => x.paketId === "pflege")).toHaveLength(0);
   });
 
-  it("Enterprise-Inklusivpaket: teuerstes geeignetes Paket ist frei (0 €)", () => {
-    // 1) industrie (59) + pflege (39) → industrie frei, pflege 39 €
+  it("Enterprise-Inklusivpakete (2026-12-19: 2 frei): teuerste geeignete Pakete sind frei (0 €)", () => {
+    // 1) industrie (59) + pflege (39) → beide frei (0 €)
     const m1 = mandantBasis({
       tarif: "enterprise",
       pakete: ["industrie", "pflege"],
       paketZustimmungen: [zustimmung("industrie", 59), zustimmung("pflege", 39)],
     });
     const rg1 = baueRechnung(dbMit(m1), m1, "2027-02");
-    expect(rg1.netto).toBe(299 + 39);
+    expect(rg1.netto).toBe(379);
     expect(rg1.positionen.find((x) => x.paketId === "industrie")).toMatchObject({ frei: true, betrag: eur(0) });
-    expect(rg1.positionen.find((x) => x.paketId === "pflege")).toMatchObject({ betrag: eur(39) });
+    expect(rg1.positionen.find((x) => x.paketId === "pflege")).toMatchObject({ frei: true, betrag: eur(0) });
 
-    // 2) sicherheit (79) + industrie (59) + pflege (39) → sicherheit frei, industrie + pflege bezahlt
+    // 2) sicherheit (79) + industrie (59) + pflege (39) → sicherheit + industrie frei, pflege 39 €
     const m2 = mandantBasis({
       tarif: "enterprise",
       pakete: ["sicherheit", "industrie", "pflege"],
@@ -334,12 +335,12 @@ describe("W34-PARITÄT: 4 Z5-Branchenpakete, Enterprise, Kündigung, Rabatte", (
       ],
     });
     const rg2 = baueRechnung(dbMit(m2), m2, "2027-02");
-    expect(rg2.netto).toBe(299 + 59 + 39);
+    expect(rg2.netto).toBe(379 + 39);
     expect(rg2.positionen.find((x) => x.paketId === "sicherheit")).toMatchObject({ frei: true, betrag: eur(0) });
-    expect(rg2.positionen.find((x) => x.paketId === "industrie")).toMatchObject({ betrag: eur(59) });
+    expect(rg2.positionen.find((x) => x.paketId === "industrie")).toMatchObject({ frei: true, betrag: eur(0) });
     expect(rg2.positionen.find((x) => x.paketId === "pflege")).toMatchObject({ betrag: eur(39) });
 
-    // 3) klinik (129) + sicherheit (79) + pflege (39) → klinik frei, pflege enthalten (keine Position), sicherheit 79 €
+    // 3) klinik (129) + sicherheit (79) + pflege (39) → klinik + sicherheit frei, pflege enthalten (keine Position)
     const m3 = mandantBasis({
       tarif: "enterprise",
       pakete: ["klinik", "sicherheit", "pflege"],
@@ -350,10 +351,10 @@ describe("W34-PARITÄT: 4 Z5-Branchenpakete, Enterprise, Kündigung, Rabatte", (
       ],
     });
     const rg3 = baueRechnung(dbMit(m3), m3, "2027-02");
-    expect(rg3.netto).toBe(299 + 79);
+    expect(rg3.netto).toBe(379);
     expect(rg3.positionen.find((x) => x.paketId === "klinik")).toMatchObject({ frei: true, betrag: eur(0) });
     expect(rg3.positionen.find((x) => x.paketId === "pflege")).toBeUndefined();
-    expect(rg3.positionen.find((x) => x.paketId === "sicherheit")).toMatchObject({ betrag: eur(79) });
+    expect(rg3.positionen.find((x) => x.paketId === "sicherheit")).toMatchObject({ frei: true, betrag: eur(0) });
   });
 
   it("paketKuendigungen: im Monat <= bis berechnet, ab Monat >= zum nicht berechnet", () => {
@@ -369,9 +370,9 @@ describe("W34-PARITÄT: 4 Z5-Branchenpakete, Enterprise, Kündigung, Rabatte", (
     const rgFeb = baueRechnung(dbMit(m), m, "2027-02");
     const rgMrz = baueRechnung(dbMit(m), m, "2027-03");
 
-    expect(rgFeb.netto).toBe(69 + 79);
+    expect(rgFeb.netto).toBe(79 + 79);
     expect(rgFeb.positionen.find((x) => x.paketId === "sicherheit")).toBeDefined();
-    expect(rgMrz.netto).toBe(69);
+    expect(rgMrz.netto).toBe(79);
     expect(rgMrz.positionen.find((x) => x.paketId === "sicherheit")).toBeUndefined();
   });
 
@@ -391,11 +392,11 @@ describe("W34-PARITÄT: 4 Z5-Branchenpakete, Enterprise, Kündigung, Rabatte", (
     const rgFeb = baueRechnung(dbMit(m), m, "2027-02");
     const rgMrz = baueRechnung(dbMit(m), m, "2027-03");
 
-    expect(rgFeb.netto).toBe(69 + 129);
+    expect(rgFeb.netto).toBe(79 + 129);
     expect(rgFeb.positionen.find((x) => x.paketId === "klinik")).toBeDefined();
     expect(rgFeb.positionen.find((x) => x.paketId === "pflege")).toBeUndefined();
 
-    expect(rgMrz.netto).toBe(69 + 39);
+    expect(rgMrz.netto).toBe(79 + 39);
     expect(rgMrz.positionen.find((x) => x.paketId === "klinik")).toBeUndefined();
     expect(rgMrz.positionen.find((x) => x.paketId === "pflege")).toMatchObject({ betrag: eur(39) });
   });
@@ -403,10 +404,11 @@ describe("W34-PARITÄT: 4 Z5-Branchenpakete, Enterprise, Kündigung, Rabatte", (
   it("paketKuendigungen bei Enterprise: gekündigtes Inklusivpaket gibt den Platz für das nächste frei", () => {
     const m = mandantBasis({
       tarif: "enterprise",
-      pakete: ["sicherheit", "industrie"],
+      pakete: ["sicherheit", "industrie", "pflege"],
       paketZustimmungen: [
         zustimmung("sicherheit", 79, "2027-01-15"),
         zustimmung("industrie", 59, "2027-01-15"),
+        zustimmung("pflege", 39, "2027-01-15"),
       ],
       preisgestaltung: {
         paketKuendigungen: {
@@ -417,18 +419,21 @@ describe("W34-PARITÄT: 4 Z5-Branchenpakete, Enterprise, Kündigung, Rabatte", (
     const rgFeb = baueRechnung(dbMit(m), m, "2027-02");
     const rgMrz = baueRechnung(dbMit(m), m, "2027-03");
 
-    expect(rgFeb.netto).toBe(299 + 59);
+    expect(rgFeb.netto).toBe(379 + 39);
     expect(rgFeb.positionen.find((x) => x.paketId === "sicherheit")).toMatchObject({ frei: true, betrag: eur(0) });
-    expect(rgFeb.positionen.find((x) => x.paketId === "industrie")).toMatchObject({ betrag: eur(59) });
+    expect(rgFeb.positionen.find((x) => x.paketId === "industrie")).toMatchObject({ frei: true, betrag: eur(0) });
+    expect(rgFeb.positionen.find((x) => x.paketId === "pflege")).toMatchObject({ betrag: eur(39) });
 
-    expect(rgMrz.netto).toBe(299);
+    expect(rgMrz.netto).toBe(379);
     expect(rgMrz.positionen.find((x) => x.paketId === "sicherheit")).toBeUndefined();
     expect(rgMrz.positionen.find((x) => x.paketId === "industrie")).toMatchObject({ frei: true, betrag: eur(0) });
+    expect(rgMrz.positionen.find((x) => x.paketId === "pflege")).toMatchObject({ frei: true, betrag: eur(0) });
   });
 
-  it("15 % Jahresrabatt vs. 20 % Pilotrabatt: höherer gewinnt, kein Doppelrabatt", () => {
+  it("15 % Jahresrabatt vs. 20 % Pilotrabatt (historisch 2026-12-11): höherer gewinnt, kein Doppelrabatt", () => {
     // 1) Nur Jahresvorauszahlung (15 %)
     const mJahr = mandantBasis({
+      preisversion: PREISVERSION_1211,
       pakete: ["sicherheit"],
       paketZustimmungen: [zustimmung("sicherheit", 79, "2027-01-15")],
       preisgestaltung: { jahresvorauszahlung: { ab: "2027-01-01" } },
@@ -441,6 +446,7 @@ describe("W34-PARITÄT: 4 Z5-Branchenpakete, Enterprise, Kündigung, Rabatte", (
 
     // 2) Nur Pilotrabatt (20 %)
     const mPilot = mandantBasis({
+      preisversion: PREISVERSION_1211,
       pakete: ["sicherheit"],
       paketZustimmungen: [zustimmung("sicherheit", 79, "2027-01-15")],
       preisgestaltung: { pilotrabatt: { nummer: 1, seit: "2027-01-01" } },
@@ -453,6 +459,7 @@ describe("W34-PARITÄT: 4 Z5-Branchenpakete, Enterprise, Kündigung, Rabatte", (
 
     // 3) Beide aktiv: 20 % Pilotrabatt gewinnt, kein Doppelrabatt
     const mBeide = mandantBasis({
+      preisversion: PREISVERSION_1211,
       pakete: ["sicherheit"],
       paketZustimmungen: [zustimmung("sicherheit", 79, "2027-01-15")],
       preisgestaltung: {
@@ -470,6 +477,7 @@ describe("W34-PARITÄT: 4 Z5-Branchenpakete, Enterprise, Kündigung, Rabatte", (
 
     // 4) Pilotnummer > 10 zählt nicht → 15 % Jahresrabatt gewinnt
     const mNr11 = mandantBasis({
+      preisversion: PREISVERSION_1211,
       pakete: ["sicherheit"],
       paketZustimmungen: [zustimmung("sicherheit", 79, "2027-01-15")],
       preisgestaltung: {
@@ -484,8 +492,9 @@ describe("W34-PARITÄT: 4 Z5-Branchenpakete, Enterprise, Kündigung, Rabatte", (
     ]);
   });
 
-  it("Nach Pilotablauf (Monat 13) greift 15 % Jahresrabatt, wenn noch im Jahresfenster", () => {
+  it("Nach Pilotablauf (Monat 13) greift 15 % Jahresrabatt (historisch 2026-12-11), wenn noch im Jahresfenster", () => {
     const m = mandantBasis({
+      preisversion: PREISVERSION_1211,
       preisgestaltung: {
         pilotrabatt: { nummer: 1, seit: "2026-01-01" },
         jahresvorauszahlung: { ab: "2026-06-01" },

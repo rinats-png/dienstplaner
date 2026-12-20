@@ -228,8 +228,8 @@ const ATTRIBUTE_BASIS = {
    Rumpf einer Absage (403 bei geschlossenem Selbststart); ungelesen blieb die Anfrage offen. Nur Logik, keine Form-/Farbwerte,
    keine Inline-Stile, Attributliste unverändert. Prüfung: pruefungen/wcag-wp40.test.js. */
 const NEUBASIS_SHA256 = {
-  /* Pin-Neubasierung 2026-12-20 (CRYSTAL-R8 R1/R2a, W12): rechtstexte.jsx A11y (scope="col", minmax(0,…), aria-labelledby="rechtfenster-titel", Schließen als .btn.btn-plain.btn-sm -> 2 statt 3 Inline-Radien). */
-  "src/rechtstexte.jsx": "48b80889bec0702505d7eafeae10c18851ef98f5be521f9718d4eb9ce37e6d55",
+  /* Pin-Neubasierung 2026-12-20 (PR755-FIX-FINAL): rechtstexte.jsx Schließen-Button wieder mit explizitem Inline-Stil inkl. borderRadius: var(--v4-r-klein) (Login-Seite hat keine App-.btn-Regeln -> 3 statt 2 Inline-Radien). */
+  "src/rechtstexte.jsx": "b3d998ea54fa17b968fc5bd3de5def23c0a65a92a41459db60d237af0cad5780",
   "src/verlustweg.jsx": "ecd2a9f16d57deca5e25b86e0106a98b16a20e29dc2677d4a2b4bc4732017998",
   /* Pin-Neubasierung 2026-12-20 (CRYSTAL-R8 R2a, R5): main.jsx Preisansicht 2026-12-19 (Tarifgrenzen/Standortbeschreibung aus preise.mjs, keine neuen Inline-Stile/Form-Literale). */
   "src/main.jsx": "8e7f8830a9678605ba85de42b2b97b2f2cf51e1f8008424bc5320d0d8769968f",
@@ -434,7 +434,8 @@ describe("V4-3b Einstieg: Messung", () => {
     /* Nr. 47 (11.12.2026, geführte 2FA-Einrichtung): 349 → 335 (ohne D-01: +1 → zusammen 336), −12 in src/konto.jsx (45 statt 57) und −2 in src/betreiber-2fa.jsx: die Anzeige von
        Schlüssel und Wiederherstellungscodes steht jetzt im Baustein src/komponenten/faktor-assistent.jsx (nicht in der Zeile). */
     /* W52 (19.12.2026, Konto-2FA-UX): 336 → 334, −2 in src/konto.jsx (43 statt 45): WiederherstellungNeu nutzt FaktorCodesVerwahren. */
-    expect(e.inlineStil).toBe(334);
+    /* PR755-FIX-FINAL (20.12.2026): 334 → 335, +1 in src/rechtstexte.jsx (Schließen-Button wieder mit Inline-Stil für Login-Seite). */
+    expect(e.inlineStil).toBe(335);
     /* SELBSTSTART-1 (Option B): 5 → 7, je ein Rechtsfenster zum Lesen der Pflichttexte im Registrierungsformular (src/konto.jsx) und in der Selbststart-Maske (src/main.jsx);
        sonst unverändert (die Stile der Zustimmung stehen als Hilfsfunktionen, keine neuen Inline-Stile, keine neue Datei). */
     expect(e.dialog).toBe(7);
@@ -457,7 +458,7 @@ describe("V4-3b Einstieg: Messung", () => {
     for (const [datei, stellen] of Object.entries(EINSTIEG_ZUORDNUNG)) {
       expect(dateien, datei).toContain(datei);
       for (const s of stellen) expect(regelStufe(s.alt, s.kante), `${datei}: ${s.wo} (${s.alt})`).toBe(s.stufe);
-      expect(stufenIn(lies(datei)), datei).toEqual(datei === RECHT ? stellen.slice(0, 2).map((s) => s.stufe) : stellen.map((s) => s.stufe));
+      expect(stufenIn(lies(datei)), datei).toEqual(stellen.map((s) => s.stufe));
     }
     expect(Object.values(EINSTIEG_ZUORDNUNG).flat()).toHaveLength(37);
     /* Dateien ohne Tabelle tragen keine Radiusstufe. W107 (Koordinator 04.12.2026, Zuordnung nach dem ersten Navigationsweg; Nachtrag pruefungen/w107-nachtrag.mjs NEU_SEIT_BASIS_W107): konto.jsx hat keine Basis
@@ -488,7 +489,7 @@ describe("V4-3b Einstieg: Messung", () => {
     expect(ohneNeuW107(SCHNITT, HAUPTANSICHT_DATEIEN.Einstieg)).toHaveLength(9);
     for (const d of ohneNeuW107(SCHNITT, HAUPTANSICHT_DATEIEN.Einstieg)) {
       const r = rueckgerechnet(d);
-      expect(r.ersetzt, `Anzahl Stufen in ${d}`).toBe(d === RECHT ? 2 : (EINSTIEG_ZUORDNUNG[d] || []).length);
+      expect(r.ersetzt, `Anzahl Stufen in ${d}`).toBe((EINSTIEG_ZUORDNUNG[d] || []).length);
       expect(sha256(r.text), `${d} zurückgerechnet = Basis`).toBe(NEUBASIS_SHA256[d] || fx.dateien[d].sha256);
     }
     for (const f of FARB_ZUORDNUNG) expect(lies(f.datei).split(f.nachher), f.wo).toHaveLength(2);
@@ -591,7 +592,8 @@ describe("V4-3b Einstieg: Darstellung", () => {
     expect(x).toContain('role="dialog" aria-modal="true" aria-labelledby="rechtfenster-titel"');
     expect(x).toContain("background:var(--c-ueberlagerung, var(--v4-ueberlagerung))");
     expect(x).toContain("box-shadow:var(--schatten-blatt, var(--v4-schatten-blatt))");
-    expect(x).toContain('aria-label="Schließen" class="btn btn-plain btn-sm"');
+    expect(x).toContain('aria-label="Schließen"');
+    expect(x).toContain("border-radius:var(--v4-r-klein)");
     expect(x).not.toMatch(/rgba\(/);
   });
 

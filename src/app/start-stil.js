@@ -173,7 +173,7 @@ export const startStil = () => `
 
 .st-wgrid{display:grid; grid-template-columns:repeat(7, minmax(0, 1fr)); gap:6px; text-align:center; font-size:12.5px;}
 .st-wgrid .kopf{color:var(--st-dim);} .st-wgrid .tag{font-weight:600; font-variant-numeric:tabular-nums;}
-.st-wgrid .tag.heute{color:var(--st-akzent); display:inline-flex; align-items:center; justify-content:center; gap:3px; text-decoration:underline; text-underline-offset:3px;}
+.st-wgrid .tag.heute{color:var(--st-akzent); display:inline-flex; flex-wrap:wrap; min-width:0; align-items:center; justify-content:center; gap:1px 2px; text-decoration:underline; text-underline-offset:3px;}
 .st-wgrid .tag.heute .st-heute-zeichen{flex:none;}
 .st-wz{height:22px; border-radius:var(--v4-r-klein); background:var(--st-still);}
 .st-wz.offen{background:var(--v4-danger, var(--c-danger));}
@@ -287,8 +287,8 @@ html[data-v4-app] .m-blatt{overscroll-behavior:contain;}
 /* Dunkle Karte als Knopf (Nächster Dienst): ohne eigene Fläche, Aussehen wie die Karte. */
 .th-heldknopf{display:block; width:100%; padding:0; border:0; background:none; color:inherit; font-family:inherit; text-align:left; cursor:pointer;}
 .th-heldknopf > span{display:block;}
-/* Fokus auf der dunklen Karte: wie in der Seitenleiste; --v4-focus erreicht dort im hellen Thema nur 2,93:1 (WCAG 1.4.11). */
-html[data-v4-app] .th-heldknopf:focus-visible{outline-color:var(--v4-akzent-auf-dunkel);}
+/* Fokus auf .th-heldknopf muss gegen das helle Glas (<= 640 px, --v4-bg) und gegen das dunkle --st-hero (>= 641 px, --v4-sidebar) >= 3:1 tragen: --v4-steuer erreicht hell 3,99:1 / 3,41:1, dunkel 8,14:1 / 6,93:1. */
+html[data-v4-app] .th-heldknopf:focus-visible{outline-color:var(--v4-steuer); box-shadow:0 0 0 var(--v4-fokus-abstand) var(--v4-focus-innen);}
 /* Ebenso „Einstempeln“ allein in .th-stempel: ohne Kachelfläche liegt der Knopf direkt auf --st-hero. */
 html[data-v4-app] .th-stempel:has(> .btn-primary:only-child) > .btn:focus-visible{outline-color:var(--v4-akzent-auf-dunkel);}
 /* Die Heute-Karte (.st-held) ist seit Crystal 1.5 Glas wie die übrigen Kacheln: Fokus im Fokuston des Themas (kein Akzent auf Dunkel mehr);
@@ -408,6 +408,7 @@ button.th-k{cursor:pointer;}
 .mp-details[open] .mp-details-titel::before{content:"▾";}
 .mp-details-meta{font-variant-numeric:tabular-nums; color:var(--v4-dim);}
 .mp-details-inhalt{margin-top:8px;}
+.mp-details:not([open]) > .mp-details-inhalt{display:none;}
 .mp-details-inhalt .mk-kacheln{gap:10px; margin:0 0 10px;}
 .mp-details-inhalt .mk-k{padding:10px 14px; gap:3px;}
 .mp-details-inhalt .mk-w{font-size:24px;}

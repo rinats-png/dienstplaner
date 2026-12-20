@@ -57,29 +57,36 @@ describe("monatsRechnung — Preisparität mit mandantPaketkosten / preis()", ()
   it("Zustand 5 mit Zustimmung berechnet exakt; ohne Zustimmung oder Zustand 4 bleibt 0", () => {
     const mit = vertrag({ pakete: ["sicherheit"], paketZustimmungen: [zust("sicherheit")] });
     const r = monatsRechnung(mit, "2027-01", HEUTE, { freigaben: Z5, registry: LISTE });
-    expect(r.gesamt).toBe(69 + PREIS("sicherheit"));
+    expect(r.gesamt).toBe(79 + PREIS("sicherheit"));
     expect(mandantPaketkosten(mit, 0, LISTE, Z5, "2027-01-01").summe).toBe(PREIS("sicherheit"));
 
     const ohneZust = vertrag({ pakete: ["sicherheit"] });
-    expect(monatsRechnung(ohneZust, "2027-01", HEUTE, { freigaben: Z5, registry: LISTE }).gesamt).toBe(69);
-    expect(monatsRechnung(mit, "2027-01", HEUTE, { freigaben: Z4, registry: LISTE }).gesamt).toBe(69);
+    expect(monatsRechnung(ohneZust, "2027-01", HEUTE, { freigaben: Z5, registry: LISTE }).gesamt).toBe(79);
+    expect(monatsRechnung(mit, "2027-01", HEUTE, { freigaben: Z4, registry: LISTE }).gesamt).toBe(79);
   });
 
   it("klinik enthält pflege ohne Doppelberechnung", () => {
     const m = vertrag({ pakete: ["klinik", "pflege"], paketZustimmungen: [zust("klinik"), zust("pflege")] });
     const r = monatsRechnung(m, "2027-01", HEUTE, { freigaben: Z5, registry: LISTE });
-    expect(r.gesamt).toBe(69 + PREIS("klinik"));
+    expect(r.gesamt).toBe(79 + PREIS("klinik"));
     expect(r.posten.find((p) => p.art === "paket" && p.id === "pflege")).toMatchObject({ status: "in Klinik enthalten", betrag: 0 });
   });
 
-  it("enterprise enthält 1 Paket inklusive (teuerstes zuerst oder inklusivPaket)", () => {
-    const m = vertrag({ tarif: "enterprise", pakete: ["sicherheit", "industrie"], paketZustimmungen: [zust("sicherheit"), zust("industrie")] });
-    const r = monatsRechnung(m, "2027-01", HEUTE, { freigaben: Z5, registry: LISTE });
-    expect(r.gesamt).toBe(299 + PREIS("industrie"));   // sicherheit (79) frei, industrie (59) berechnet
-    expect(r.posten.find((p) => p.art === "paket" && p.id === "sicherheit")).toMatchObject({ status: "inklusive", betrag: 0 });
+  it("enterprise enthält 2 Pakete inklusive (teuerste zuerst oder inklusivPaket; 3. Paket berechnet)", () => {
+    const m2 = vertrag({ tarif: "enterprise", pakete: ["sicherheit", "industrie"], paketZustimmungen: [zust("sicherheit"), zust("industrie")] });
+    const r2 = monatsRechnung(m2, "2027-01", HEUTE, { freigaben: Z5, registry: LISTE });
+    expect(r2.gesamt).toBe(379);   // sicherheit (79) + industrie (59) beide inklusive
+    expect(r2.posten.find((p) => p.art === "paket" && p.id === "sicherheit")).toMatchObject({ status: "inklusive", betrag: 0 });
+    expect(r2.posten.find((p) => p.art === "paket" && p.id === "industrie")).toMatchObject({ status: "inklusive", betrag: 0 });
 
-    const mWahl = vertrag({ tarif: "enterprise", inklusivPaket: "industrie", pakete: ["sicherheit", "industrie"], paketZustimmungen: [zust("sicherheit"), zust("industrie")] });
-    expect(monatsRechnung(mWahl, "2027-01", HEUTE, { freigaben: Z5, registry: LISTE }).gesamt).toBe(299 + PREIS("sicherheit"));
+    const m3 = vertrag({ tarif: "enterprise", pakete: ["klinik", "sicherheit", "industrie"], paketZustimmungen: [zust("klinik"), zust("sicherheit"), zust("industrie")] });
+    const r3 = monatsRechnung(m3, "2027-01", HEUTE, { freigaben: Z5, registry: LISTE });
+    expect(r3.gesamt).toBe(379 + PREIS("industrie"));   // klinik (129) + sicherheit (79) inkl., industrie (59) berechnet
+    expect(r3.posten.find((p) => p.art === "paket" && p.id === "klinik")).toMatchObject({ status: "inklusive", betrag: 0 });
+    expect(r3.posten.find((p) => p.art === "paket" && p.id === "sicherheit")).toMatchObject({ status: "inklusive", betrag: 0 });
+
+    const mWahl = vertrag({ tarif: "enterprise", inklusivPaket: "industrie", pakete: ["klinik", "sicherheit", "industrie"], paketZustimmungen: [zust("klinik"), zust("sicherheit"), zust("industrie")] });
+    expect(monatsRechnung(mWahl, "2027-01", HEUTE, { freigaben: Z5, registry: LISTE }).gesamt).toBe(379 + PREIS("sicherheit"));
   });
 
   it("Pilotzeitraum (pilotHistorie) berechnet nie Pakete", () => {
@@ -87,8 +94,8 @@ describe("monatsRechnung — Preisparität mit mandantPaketkosten / preis()", ()
       pakete: ["klinik"], paketZustimmungen: [zust("klinik")],
       preisgestaltung: { pilotHistorie: [{ seit: "2026-12-01", bis: "2027-01-15", von: "Betreiber", grund: "Pilot" }] },
     });
-    expect(monatsRechnung(m, "2027-01", HEUTE, { freigaben: Z5, registry: LISTE }).gesamt).toBe(69);
-    expect(monatsRechnung(m, "2027-02", HEUTE, { freigaben: Z5, registry: LISTE }).gesamt).toBe(69 + PREIS("klinik"));
+    expect(monatsRechnung(m, "2027-01", HEUTE, { freigaben: Z5, registry: LISTE }).gesamt).toBe(79);
+    expect(monatsRechnung(m, "2027-02", HEUTE, { freigaben: Z5, registry: LISTE }).gesamt).toBe(79 + PREIS("klinik"));
   });
 
   it("historische Preisversionen behalten ihre Paketpreise", () => {
@@ -121,7 +128,7 @@ describe("buchungRechnen & buchungsAngebot — Bereich „paket“", () => {
   it("zubuchen ab Folgemonat mit gültigem paketZustimmungen-Eintrag; Zustand 4 abgewiesen", () => {
     const r = buchungRechnen(vertrag(), { bereich: "paket", zu: "klinik" }, k());
     expect(r.ok).toBe(true);
-    expect(r).toMatchObject({ ab: "2027-01", von: null, zu: "klinik", preisAlt: 69, preisNeu: 69 + PREIS("klinik") });
+    expect(r).toMatchObject({ ab: "2027-01", von: null, zu: "klinik", preisAlt: 79, preisNeu: 79 + PREIS("klinik") });
     expect(r.felder.pakete).toEqual(["klinik"]);
     expect(r.felder.paketZustimmungen).toEqual([{
       paket: "klinik", datum: HEUTE, preis: PREIS("klinik"), intervall: "monatlich", von: "Lena Leitung",
@@ -141,15 +148,15 @@ describe("buchungRechnen & buchungsAngebot — Bereich „paket“", () => {
     });
     const r = buchungRechnen(m, { bereich: "paket", zu: "klinik", aktion: "abbestellen" }, k());
     expect(r.ok).toBe(true);
-    expect(r).toMatchObject({ ab: "2027-01", von: "klinik", zu: null, preisAlt: 69 + PREIS("klinik") + PREIS("sicherheit"), preisNeu: 69 + PREIS("sicherheit") });
+    expect(r).toMatchObject({ ab: "2027-01", von: "klinik", zu: null, preisAlt: 79 + PREIS("klinik") + PREIS("sicherheit"), preisNeu: 79 + PREIS("sicherheit") });
     expect(r.felder.pakete).toBeUndefined();
     expect(r.felder.paketZustimmungen).toBeUndefined();
     expect(r.felder.paketGrundlage).toBeUndefined();
     expect(r.felder.preisgestaltung.paketKuendigungen).toEqual({
       klinik: { bis: "2026-12", zum: "2027-01", von: "Lena Leitung", datum: HEUTE },
     });
-    expect(monatsRechnung({ ...m, ...r.felder }, "2026-12", HEUTE, { freigaben: Z5, registry: LISTE }).gesamt).toBe(69 + PREIS("klinik") + PREIS("sicherheit"));
-    expect(monatsRechnung({ ...m, ...r.felder }, "2027-01", HEUTE, { freigaben: Z5, registry: LISTE }).gesamt).toBe(69 + PREIS("sicherheit"));
+    expect(monatsRechnung({ ...m, ...r.felder }, "2026-12", HEUTE, { freigaben: Z5, registry: LISTE }).gesamt).toBe(79 + PREIS("klinik") + PREIS("sicherheit"));
+    expect(monatsRechnung({ ...m, ...r.felder }, "2027-01", HEUTE, { freigaben: Z5, registry: LISTE }).gesamt).toBe(79 + PREIS("sicherheit"));
 
     // Doppelte Kündigungsvormerkung desselben Pakets wird abgewiesen
     const mVorgemerkt = { ...m, preisgestaltung: r.felder.preisgestaltung };
@@ -232,7 +239,7 @@ describe("Server-Endpunkt /api/selbstbuchung akzeptiert Bereich „paket“", ()
     await VA.vertragSchreiben(laden(), v);
     const token = (await sitzungAnlegen({ bestand: "sbp-1", name: "Lena Leitung", rolle: "leitung", person: "l1", betrieb: 0, mandantId: "m1", einheit: null, konto: "k-sbp-1", zweifaktor: true }, 3600000)).token;
 
-    expect((await senden(token, { bereich: "paket", zu: "klinik", aktion: "buchen", gesamtpreis: 198, zugestimmt: true })).status).toBe(200);
+    expect((await senden(token, { bereich: "paket", zu: "klinik", aktion: "buchen", gesamtpreis: 208, zugestimmt: true })).status).toBe(200);
     expect((await senden(token, { bereich: "paket", zu: "klinik", aktion: "falsch" })).status).toBe(400);
   });
 });

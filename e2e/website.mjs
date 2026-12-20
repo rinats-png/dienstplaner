@@ -133,7 +133,7 @@ export function websitePreise(wurzel) {
   const pakete = Object.fromEntries([["sicherheit", "Sicherheitsdienst"], ["pflege", "Pflege"], ["klinik", "Klinik"], ["industrie", "Industrie und Anlagen"]]
     .map(([id, name]) => [id, new RegExp(`${name} \\+ ?(\\d+) €`).exec(text)])
     .filter(([, m]) => m).map(([id, m]) => [id, Number(m[1])]));
-  const zusatzPlaner = zahl(/Planer-Zugang kostet (\d+) € im Monat/);
+  const zusatzPlaner = zahl(/Planer-Zugang kostet (\d+) €(?: netto)? im Monat/);
   const rechnerStufen = /var STUFEN = (\[[^\n]*\]);/.exec(js);
   const rechnerBaender = /var BAENDER = (\[[^\n]*\]);/.exec(js);
   const rechnerZusatz = /var ZUSATZ_PLANER = (\d+);/.exec(js);

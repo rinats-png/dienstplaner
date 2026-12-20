@@ -19,7 +19,7 @@ describe("W12 Einstellungen, Standorte (.bis) & minimaler/synthetischer Mandant"
     };
     const html = renderToStaticMarkup(h(Standorte, { sitz: { rolle: "leitung", mandant: m, person: m.personen[0] }, akt }));
     expect(html).toContain("Standorte");
-    expect(html).not.toContain("NaN");
+    expect(html).not.toContain("NaN"); // kollision-ok: fester Fehlerwert aus fehlerhafter Zahlenformatierung
   });
 
   it("rendert Einstellungen crashfrei mit minimalem Mandanten ohne Listen", () => {

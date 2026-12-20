@@ -408,12 +408,12 @@ describe("W62 Angebotsrechner & Doppelberechnungsschutz", () => {
       token: betreiberToken,
       rumpf: {
         tarif: "enterprise",
-        planer: 10, // 8 inkl. -> 2 * 25 = 50
-        standortPersonen: [120, 100, 90, 80, 60], // 4 inkl. -> 5. Standort (60 P.) = 49
-        pakete: ["klinik", "pflege"], // klinik=129 (1 inkl. in enterprise -> 0), pflege in klinik enthalten -> 0!
+        planer: 10, // 2026-12-19: 6 inkl. -> 4 * 25 = 100
+        standortPersonen: [120, 100, 90, 80, 60], // 2026-12-19: keine Standortzuschlaege -> 0
+        pakete: ["klinik", "pflege"], // klinik=129 (inkl. in enterprise -> 0), pflege in klinik enthalten -> 0!
         intelligence: "intelligence", // 19 (nicht rabattfähig!)
-        zahlweise: "jahr", // 15%
-        individuellerRabattProzent: 10, // niedriger -> 15% gilt!
+        zahlweise: "jahr", // 10%
+        individuellerRabattProzent: 5, // niedriger -> 10% gilt!
       },
     });
     expect(r.status).toBe(200);
@@ -426,14 +426,14 @@ describe("W62 Angebotsrechner & Doppelberechnungsschutz", () => {
     expect(pflegePosten.betrag).toBe(0);
     expect(pflegePosten.status).toContain("Klinik");
 
-    // Grund (299) + 2 Planer (50) + 1 Standort 60P (49) + klinik inkl (0) + pflege enthalten (0) = 398 rabattfähig
-    // + Intelligence (19, nicht rabattfähig) = 417 Zwischensumme
-    expect(b.zwischensumme).toBe(417);
+    // 2026-12-19: Grund (379) + 4 Planer (100) + Standort (0) + klinik inkl (0) + pflege enthalten (0) = 479 rabattfähig
+    // + Intelligence (19, nicht rabattfähig) = 498 Zwischensumme
+    expect(b.zwischensumme).toBe(498);
     expect(b.rabatt.art).toBe("jahresvorauszahlung");
-    expect(b.rabatt.prozent).toBe(15);
-    expect(b.rabatt.basis).toBe(398);
-    expect(b.rabatt.betrag).toBe(59.7);
-    expect(b.gesamtNetto).toBe(357.3);
+    expect(b.rabatt.prozent).toBe(10);
+    expect(b.rabatt.basis).toBe(479);
+    expect(b.rabatt.betrag).toBe(47.9);
+    expect(b.gesamtNetto).toBe(450.1);
   });
 
   it("berücksichtigt höhere individuelle Nachlässe & Sonderpositionen", async () => {
@@ -441,11 +441,11 @@ describe("W62 Angebotsrechner & Doppelberechnungsschutz", () => {
       methode: "POST",
       token: betreiberToken,
       rumpf: {
-        tarif: "pro", // 159
+        tarif: "pro", // 2026-12-19: 199
         planer: 3, // inkl
         standortPersonen: [50], // inkl
         pakete: [],
-        zahlweise: "jahr", // 15%
+        zahlweise: "jahr", // 10%
         individuellerRabattProzent: 25, // höher -> 25% gilt
         positionen: [
           { bezeichnung: "SLA Gold", einheit: "Monat", menge: 2, einzelpreis: 100, rabattfaehig: true },
@@ -455,12 +455,12 @@ describe("W62 Angebotsrechner & Doppelberechnungsschutz", () => {
     });
     expect(r.status).toBe(200);
     const b = r.json.berechnung;
-    // rabattfähig: 159 + 200 = 359 -> 25% = 89.75
-    // zwischensumme: 159 + 200 + 500 = 859
+    // rabattfähig: 199 + 200 = 399 -> 25% = 99.75
+    // zwischensumme: 199 + 200 + 500 = 899
     expect(b.rabatt.prozent).toBe(25);
-    expect(b.rabatt.basis).toBe(359);
-    expect(b.rabatt.betrag).toBe(89.75);
-    expect(b.gesamtNetto).toBe(769.25);
+    expect(b.rabatt.basis).toBe(399);
+    expect(b.rabatt.betrag).toBe(99.75);
+    expect(b.gesamtNetto).toBe(799.25);
   });
 });
 

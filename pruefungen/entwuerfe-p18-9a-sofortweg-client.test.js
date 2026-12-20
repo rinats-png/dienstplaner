@@ -460,6 +460,7 @@ describe("P18-9a Quelltext", () => {
       "src/app/aktionen/planung.js",        // Schreiber — P18-9b
       "src/app/lesefenster.js",             // Lesen (WP-48.8: nennt das Monatsfeld nur in MONATSFELDER, setzt die Sicht zusammen; schreibt nicht)
       "src/app/teilkonflikt.js",            // Teilweg (Konfliktauflösung)
+      "src/komponenten/startkacheln.jsx",   // Lesen (P2027-Anzeige, schreibt nicht)
       "src/lib/abwesenheit-einteilungen.js", // Abwesenheit: Einteilung freigeben — bisheriger Weg; im Entwurfsmodell über zellenSetzen (P18-9b-3)
       "src/lib/dienstart-archiv.js",        // Lesen (W189 F31 a: nur vergangene Verwendung einer Dienstart)
       "src/lib/entwurfsweg.js",             // P18-9b-3: Spiegel der Sofortweg-Zellen (mehrfachDienst)

@@ -104,8 +104,8 @@ describe("W25-COMM: End-to-End-Abrechnung unter echtem Zustand 5", () => {
     }
   });
 
-  it("1. Reguläre Rechnungen: Basis+Industrie (128 €), Basis+Pflege (108 €), Enterprise+Industrie+Pflege (338 €)", () => {
-    // Basis + Industrie = 69 + 59 = 128 €
+  it("1. Reguläre Rechnungen: Basis+Industrie (138 €), Basis+Pflege (118 €), Enterprise+Industrie+Pflege (379 €)", () => {
+    // Basis + Industrie = 79 + 59 = 138 €
     const mInd = mandantBasis({
       id: "m-ind",
       tarif: "basis",
@@ -113,15 +113,15 @@ describe("W25-COMM: End-to-End-Abrechnung unter echtem Zustand 5", () => {
       paketZustimmungen: [zustimmung("industrie", 59)],
     });
     const rgInd = baueRechnung(dbMit(mInd), mInd, MONAT);
-    expect(rgInd.netto).toBe(128);
-    expect(rgInd.steuer).toBe(24.32);
-    expect(rgInd.brutto).toBe(152.32);
+    expect(rgInd.netto).toBe(138);
+    expect(rgInd.steuer).toBe(26.22);
+    expect(rgInd.brutto).toBe(164.22);
     expect(rgInd.positionen.find((p) => p.paketId === "industrie")?.betrag).toMatch(/59,00\s€/);
     const ergInd = pruefe(rgInd, mInd);
     expect("fehler" in ergInd ? ergInd.fehler : "ok").toBe("ok");
     expect(ergInd.rechnungen[0]).toMatchObject({ lfd: 1, datum: HEUTE, faellig: "2027-03-24", erstellt: JETZT });
 
-    // Basis + Pflege = 69 + 39 = 108 €
+    // Basis + Pflege = 79 + 39 = 118 €
     const mPfl = mandantBasis({
       id: "m-pfl",
       branche: "pflege",
@@ -130,14 +130,14 @@ describe("W25-COMM: End-to-End-Abrechnung unter echtem Zustand 5", () => {
       paketZustimmungen: [zustimmung("pflege", 39)],
     });
     const rgPfl = baueRechnung(dbMit(mPfl), mPfl, MONAT);
-    expect(rgPfl.netto).toBe(108);
-    expect(rgPfl.steuer).toBe(20.52);
-    expect(rgPfl.brutto).toBe(128.52);
+    expect(rgPfl.netto).toBe(118);
+    expect(rgPfl.steuer).toBe(22.42);
+    expect(rgPfl.brutto).toBe(140.42);
     expect(rgPfl.positionen.find((p) => p.paketId === "pflege")?.betrag).toMatch(/39,00\s€/);
     const ergPfl = pruefe(rgPfl, mPfl);
     expect("fehler" in ergPfl ? ergPfl.fehler : "ok").toBe("ok");
 
-    // Enterprise + Industrie + Pflege = 299 + 0 (Industrie teurer -> inkl.) + 39 (Pflege) = 338 €
+    // Enterprise + Industrie + Pflege = 379 + 0 (Industrie inkl.) + 0 (Pflege 2. Inklusivpaket) = 379 €
     const mEnt = mandantBasis({
       id: "m-ent",
       tarif: "enterprise",
@@ -145,15 +145,15 @@ describe("W25-COMM: End-to-End-Abrechnung unter echtem Zustand 5", () => {
       paketZustimmungen: [zustimmung("industrie", 59), zustimmung("pflege", 39)],
     });
     const rgEnt = baueRechnung(dbMit(mEnt), mEnt, MONAT);
-    expect(rgEnt.netto).toBe(338);
-    expect(rgEnt.steuer).toBe(64.22);
-    expect(rgEnt.brutto).toBe(402.22);
+    expect(rgEnt.netto).toBe(379);
+    expect(rgEnt.steuer).toBe(72.01);
+    expect(rgEnt.brutto).toBe(451.01);
     const posInd = rgEnt.positionen.find((p) => p.paketId === "industrie");
     const posPfl = rgEnt.positionen.find((p) => p.paketId === "pflege");
     expect(posInd?.frei).toBe(true);
     expect(posInd?.betrag).toMatch(/0,00\s€/);
-    expect(posPfl?.frei).toBeUndefined();
-    expect(posPfl?.betrag).toMatch(/39,00\s€/);
+    expect(posPfl?.frei).toBe(true);
+    expect(posPfl?.betrag).toMatch(/0,00\s€/);
     const ergEnt = pruefe(rgEnt, mEnt);
     expect("fehler" in ergEnt ? ergEnt.fehler : "ok").toBe("ok");
   });
@@ -181,11 +181,11 @@ describe("W25-COMM: End-to-End-Abrechnung unter echtem Zustand 5", () => {
     expect(htmlOhne).not.toMatch(/\+\s*59,00\s*€\s*Paket/);
   });
 
-  it("2. Jahresrabatt 15 % vs. Pilotrabatt 20 % (nicht kumulierbar, nicht auf Intelligence/Zusatzcredits)", () => {
-    // 20 Personen am 2. Standort -> 29 € Zuschlag; 2 Planer in Basis -> +25 €; Industrie -> +59 €.
-    // Rabattfähig: 69 + 25 + 29 + 59 = 182 €.
+  it("2. Jahresrabatt 10 % vs. Pilotrabatt 20 % (nicht kumulierbar, nicht auf Intelligence/Zusatzcredits)", () => {
+    // 2026-12-19: 2. Standort -> 0 € Zuschlag; 3 Planer in Basis (2 inkl.) -> +25 €; Industrie -> +59 €.
+    // Rabattfähig: 79 + 25 + 59 = 163 €.
     // Nicht rabattfähig: Intelligence (19 €) + 1 Credit-Zusatzpaket (15 €) = 34 €.
-    // Zwischensumme: 216 €.
+    // Zwischensumme: 197 €.
     const standorte = [{ id: "s1", name: "S1" }, { id: "s2", name: "S2" }];
     const einheiten = [
       { id: "e1", name: "E1", standortId: "s1", versatzTage: 0 },
@@ -195,6 +195,7 @@ describe("W25-COMM: End-to-End-Abrechnung unter echtem Zustand 5", () => {
       person("l1", "leitung", "e1"),
       person("pl1", "planer", "e1"),
       person("pl2", "planer", "e1"),
+      person("pl3", "planer", "e1"),
       ...Array.from({ length: 22 }, (_, i) => person(`s1p${i}`, "mitarbeiter", "e1")),
       ...Array.from({ length: 20 }, (_, i) => person(`s2p${i}`, "mitarbeiter", "e2")),
     ];
@@ -213,31 +214,31 @@ describe("W25-COMM: End-to-End-Abrechnung unter echtem Zustand 5", () => {
       paketZustimmungen: [zustimmung("industrie", 59)],
     };
 
-    // Nur Jahresvorauszahlung 15 %: 182 * 0.15 = 27.30 -> 216 - 27.30 = 188.70 €
+    // Nur Jahresvorauszahlung 10 %: 163 * 0.10 = 16.30 -> 197 - 16.30 = 180.70 €
     const mJahr = mandantBasis({
       ...grundlage,
       preisgestaltung: { intelligence: intel, jahresvorauszahlung: { ab: "2027-01-01" } },
     });
     const rgJahr = baueRechnung(dbMit(mJahr), mJahr, "2027-02");
     expect(preis(dbMit(mJahr), mJahr, "2027-02").rechnung.rabatt).toMatchObject({
-      art: "jahresvorauszahlung", prozent: 15, basis: 182, betrag: 27.3,
+      art: "jahresvorauszahlung", prozent: 10, basis: 163, betrag: 16.3,
     });
-    expect(rgJahr.netto).toBe(188.7);
+    expect(rgJahr.netto).toBe(180.7);
     expect("fehler" in pruefe(rgJahr, mJahr)).toBe(false);
 
-    // Nur Pilotrabatt 20 %: 182 * 0.20 = 36.40 -> 216 - 36.40 = 179.60 €
+    // Nur Pilotrabatt 20 %: 163 * 0.20 = 32.60 -> 197 - 32.60 = 164.40 €
     const mPilot = mandantBasis({
       ...grundlage,
       preisgestaltung: { intelligence: intel, pilotrabatt: { nummer: 1, seit: "2027-01-10" } },
     });
     const rgPilot = baueRechnung(dbMit(mPilot), mPilot, "2027-02");
     expect(preis(dbMit(mPilot), mPilot, "2027-02").rechnung.rabatt).toMatchObject({
-      art: "pilot", prozent: 20, basis: 182, betrag: 36.4,
+      art: "pilot", prozent: 20, basis: 163, betrag: 32.6,
     });
-    expect(rgPilot.netto).toBe(179.6);
+    expect(rgPilot.netto).toBe(164.4);
     expect("fehler" in pruefe(rgPilot, mPilot)).toBe(false);
 
-    // Beide zusammen -> NICHT kumulierbar (35 % wäre 63.70 €), nur 20 % Pilotrabatt (36.40 €)
+    // Beide zusammen -> NICHT kumulierbar (30 % wäre 48.90 €), nur 20 % Pilotrabatt (32.60 €)
     const mBeide = mandantBasis({
       ...grundlage,
       preisgestaltung: {
@@ -247,12 +248,12 @@ describe("W25-COMM: End-to-End-Abrechnung unter echtem Zustand 5", () => {
       },
     });
     const pBeide = preis(dbMit(mBeide), mBeide, "2027-02");
-    expect(pBeide.rechnung.rabatt).toMatchObject({ art: "pilot", prozent: 20, basis: 182, betrag: 36.4 });
-    expect(pBeide.gesamt).toBe(179.6);
-    expect(pBeide.gesamt).not.toBe(152.3); // nicht 15 % + 20 %
+    expect(pBeide.rechnung.rabatt).toMatchObject({ art: "pilot", prozent: 20, basis: 163, betrag: 32.6 });
+    expect(pBeide.gesamt).toBe(164.4);
+    expect(pBeide.gesamt).not.toBe(148.1); // nicht 10 % + 20 %
     expect("fehler" in pruefe(baueRechnung(dbMit(mBeide), mBeide, "2027-02"), mBeide)).toBe(false);
 
-    // Pilotplatz > 10 (nicht zulässig) -> fällt auf Jahresrabatt 15 % zurück
+    // Pilotplatz > 10 (nicht zulässig) -> fällt auf Jahresrabatt 10 % zurück
     const mPlatz11 = mandantBasis({
       ...grundlage,
       preisgestaltung: {
@@ -262,13 +263,13 @@ describe("W25-COMM: End-to-End-Abrechnung unter echtem Zustand 5", () => {
       },
     });
     expect(preis(dbMit(mPlatz11), mPlatz11, "2027-02").rechnung.rabatt).toMatchObject({
-      art: "jahresvorauszahlung", prozent: 15, basis: 182, betrag: 27.3,
+      art: "jahresvorauszahlung", prozent: 10, basis: 163, betrag: 16.3,
     });
 
     // Nach Ablauf von 12 Monaten kein Jahres- und kein Pilotrabatt mehr
     const pNach = preis(dbMit(mBeide), mBeide, "2028-01");
     expect(pNach.rechnung.rabatt).toBeNull();
-    expect(pNach.gesamt).toBe(201); // 216 - 15 (Zusatzpaket nur in 2027-02)
+    expect(pNach.gesamt).toBe(182); // 197 - 15 (Zusatzpaket nur in 2027-02)
   });
 
   it("3. Pilotbetrieb (pilotImZeitraum): 0 € Paketkosten; keine rückwirkende Berechnung ohne abrechnungsGrund vor Stichtag", () => {
@@ -284,7 +285,7 @@ describe("W25-COMM: End-to-End-Abrechnung unter echtem Zustand 5", () => {
     expect(pk.pilot).toBe(true);
     expect(pk.summe).toBe(0);
     const rgPilot = baueRechnung(dbMit(mLaufend), mLaufend, "2027-02");
-    expect(rgPilot.netto).toBe(69);
+    expect(rgPilot.netto).toBe(79);
     expect(rgPilot.positionen.some((p) => p.paketId === "industrie")).toBe(false);
     expect("fehler" in pruefe(rgPilot, mLaufend)).toBe(false);
 
@@ -292,7 +293,7 @@ describe("W25-COMM: End-to-End-Abrechnung unter echtem Zustand 5", () => {
     const rgSchmuggel = {
       ...rgPilot,
       positionen: [...rgPilot.positionen, { text: "Branchenpaket Industrie", menge: "", einzel: "59,00 €", betrag: "59,00 €", paketId: "industrie" }],
-      netto: 128, steuer: 24.32, brutto: 152.32,
+      netto: 138, steuer: 26.22, brutto: 164.22,
     };
     expect(pruefe(rgSchmuggel, mLaufend).fehler?.code).toBe(RECHNUNG_CODE.PAKET);
 
@@ -311,9 +312,9 @@ describe("W25-COMM: End-to-End-Abrechnung unter echtem Zustand 5", () => {
     expect(mandantPaketkosten(mBeendet, 0, undefined, undefined, "2027-03-01").ohneGrund.map((p) => p.id)).toEqual(["industrie"]);
     const rgOhneGrund = {
       ...baueRechnung(dbMit(mBeendet), mBeendet, "2027-03"),
-      positionen: [{ text: "Grundgebühr Basis", menge: "", einzel: "69,00 €", betrag: "69,00 €" },
+      positionen: [{ text: "Grundgebühr Basis", menge: "", einzel: "79,00 €", betrag: "79,00 €" },
         { text: "Branchenpaket Industrie", menge: "", einzel: "59,00 €", betrag: "59,00 €", paketId: "industrie" }],
-      netto: 128, steuer: 24.32, brutto: 152.32,
+      netto: 138, steuer: 26.22, brutto: 164.22,
     };
     expect(pruefe(rgOhneGrund, mBeendet).fehler?.code).toBe(RECHNUNG_CODE.PAKET);
 
@@ -397,10 +398,10 @@ describe("W25-COMM: End-to-End-Abrechnung unter echtem Zustand 5", () => {
       { art: "paket", id: "klinik", preis: 129, status: "berechnet", betrag: 129 },
       { art: "paket", id: "sicherheit", preis: 79, status: "berechnet", betrag: 79 },
     ]);
-    expect(r.gesamt).toBe(69 + 129 + 79);
+    expect(r.gesamt).toBe(79 + 129 + 79);
 
     const rg = baueRechnung(dbMit(mZ5), mZ5, MONAT);
-    expect(rg.netto).toBe(69 + 129 + 79);
+    expect(rg.netto).toBe(79 + 129 + 79);
     expect("fehler" in pruefe(rg, mZ5)).toBe(false);
 
     /* Gegenprobe ohne Freigaben ({}): nichts berechnet und geschmuggelte Positionen abgewiesen. */
@@ -413,16 +414,16 @@ describe("W25-COMM: End-to-End-Abrechnung unter echtem Zustand 5", () => {
       { art: "paket", id: "sicherheit", preis: 79, status: "nicht berechnet", betrag: 0 },
       { art: "paket", id: "klinik", preis: 129, status: "nicht berechnet", betrag: 0 },
     ]);
-    expect(rLeer.gesamt).toBe(69);
+    expect(rLeer.gesamt).toBe(79);
 
     for (const id of ["sicherheit", "klinik"]) {
       const schmuggel = {
         ...rg,
         positionen: [
-          { text: "Grundgebühr Basis", menge: "", einzel: "69,00 €", betrag: "69,00 €" },
+          { text: "Grundgebühr Basis", menge: "", einzel: "79,00 €", betrag: "79,00 €" },
           { text: `Branchenpaket ${id}`, menge: "", einzel: "0,00 €", betrag: "0,00 €", paketId: id, frei: true },
         ],
-        netto: 69, steuer: 13.11, brutto: 82.11,
+        netto: 79, steuer: 15.01, brutto: 94.01,
       };
       expect(pruefe(schmuggel, mZ5, { freigaben: {} }).fehler?.code, id).toBe(RECHNUNG_CODE.PAKET);
     }
@@ -442,8 +443,8 @@ describe("W25-COMM: End-to-End-Abrechnung unter echtem Zustand 5", () => {
     const mTw = { ...m, ...tw.felder };
     expect(tarifImMonat(mTw, "2027-01")).toBe("basis");
     expect(tarifImMonat(mTw, "2027-02")).toBe("enterprise");
-    expect(preis(dbMit(mTw), mTw, "2027-01").gesamt).toBe(128); // 69 + 59
-    expect(preis(dbMit(mTw), mTw, "2027-02").gesamt).toBe(299); // Enterprise inkl. Industrie
+    expect(preis(dbMit(mTw), mTw, "2027-01").gesamt).toBe(138); // 79 + 59
+    expect(preis(dbMit(mTw), mTw, "2027-02").gesamt).toBe(379); // Enterprise inkl. Industrie
 
     const rgJan = baueRechnung(dbMit(mTw), mTw, "2027-01");
     const rgFeb = baueRechnung(dbMit(mTw), mTw, "2027-02");
@@ -456,8 +457,8 @@ describe("W25-COMM: End-to-End-Abrechnung unter echtem Zustand 5", () => {
     expect(z.ok).toBe(true);
     if (!z.ok) return;
     const mMitZ = { ...mNeu, paketZustimmungen: [z.eintrag] };
-    expect(preis(dbMit(mMitZ), mMitZ, "2027-01").gesamt).toBe(69);
-    expect(preis(dbMit(mMitZ), mMitZ, "2027-02").gesamt).toBe(108);
+    expect(preis(dbMit(mMitZ), mMitZ, "2027-01").gesamt).toBe(79);
+    expect(preis(dbMit(mMitZ), mMitZ, "2027-02").gesamt).toBe(118);
 
     // Gespeicherte Januar-Rechnung bleibt nach Paket-Abschaltung im Februar unverändert
     const gespeicherteJan = [{ ...rgJan, lfd: 1, erstellt: "2027-01-31T23:00:00.000Z" }];
@@ -465,11 +466,11 @@ describe("W25-COMM: End-to-End-Abrechnung unter echtem Zustand 5", () => {
     expect(ab.ok).toBe(true);
     if (!ab.ok) return;
     const mGekuendigt = { ...m, pakete: ab.pakete, ...grundEntziehen(m, "industrie") };
-    expect(preis(dbMit(mGekuendigt), mGekuendigt, "2027-02").gesamt).toBe(69);
+    expect(preis(dbMit(mGekuendigt), mGekuendigt, "2027-02").gesamt).toBe(79);
     const rgFebOhne = baueRechnung(dbMit(mGekuendigt), mGekuendigt, "2027-02");
     const gespeichertErg = rechnungenPruefen([rgFebOhne, ...gespeicherteJan], gespeicherteJan, { mandanten: [mGekuendigt], heute: HEUTE, jetzt: JETZT });
     expect("fehler" in gespeichertErg ? gespeichertErg.fehler : "ok").toBe("ok");
-    expect(gespeichertErg.rechnungen[1].netto).toBe(128);
+    expect(gespeichertErg.rechnungen[1].netto).toBe(138);
     expect(pruefe(rgJan, mGekuendigt).fehler?.code).toBe(RECHNUNG_CODE.PAKET);
 
     // Selbstbuchung-Kündigung dokumentiert Wirkungsmonat Folgemonat, aber Achtung:
@@ -478,8 +479,8 @@ describe("W25-COMM: End-to-End-Abrechnung unter echtem Zustand 5", () => {
       { heute: "2027-01-15", von: "Leitung", tarifwechsel: true });
     expect(sb.ok).toBe(true);
     expect(sb.ab).toBe("2027-02");
-    expect(sb.preisAlt).toBe(128);
-    expect(sb.preisNeu).toBe(69);
-    expect(monatsRechnung({ ...m, ...sb.felder }, "2027-02", "2027-01-15").gesamt).toBe(69);
+    expect(sb.preisAlt).toBe(138);
+    expect(sb.preisNeu).toBe(79);
+    expect(monatsRechnung({ ...m, ...sb.felder }, "2027-02", "2027-01-15").gesamt).toBe(79);
   });
 });

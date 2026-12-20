@@ -31,7 +31,7 @@ vi.mock("react", async (echt) => {
 });
 
 import { TarifwechselKarte } from "../src/komponenten/tarifwechsel-karte.jsx";
-import { PREISVERSION_1219, AKTUELLE_PREISVERSION } from "../server/lib/preise.mjs";
+import { PREISVERSION_1211, PREISVERSION_1219 } from "../server/lib/preise.mjs";
 import { Btn } from "../src/ui/bausteine.jsx";
 
 function findeAlle(knoten, bed, out = []) {
@@ -90,7 +90,7 @@ describe("W63 TarifwechselKarte: Basis 2026-12-19 (99 / 100 / 101 MA)", () => {
     }
   });
 
-  it("101 MA zeigt Hochstufung zum 1. des Folgemonats (+80,00 € netto/Monat)", () => {
+  it("101 MA zeigt Hochstufung zum 1. des Folgemonats (+120,00 € netto/Monat)", () => {
     const html = render({
       mandant: { tarif: "basis", preisversion: PREISVERSION_1219 },
       kennzahlen: { aktiveMitarbeiter: 101, standorte: 1, planer: 2 },
@@ -100,7 +100,7 @@ describe("W63 TarifwechselKarte: Basis 2026-12-19 (99 / 100 / 101 MA)", () => {
     expect(html).toContain("Business");
     expect(html).toContain("Mitarbeitergrenze");
     expect(html).toContain("01.01.2027");
-    expect(html).toContain("+80,00 € netto/Monat");
+    expect(html).toContain("+120,00 € netto/Monat");
   });
 
   it("interaktive Simulation (+1 MA, +2 MA, +1 Standort, Zurücksetzen) schaltet 99→100→101→Standortgrenze", () => {
@@ -128,7 +128,7 @@ describe("W63 TarifwechselKarte: Basis 2026-12-19 (99 / 100 / 101 MA)", () => {
     html = renderToStaticMarkup(tree);
     expect(html).toContain("101 / 100");
     expect(html).toContain("Hochstufung zum Folgemonat");
-    expect(html).toContain("+80,00 € netto/Monat");
+    expect(html).toContain("+120,00 € netto/Monat");
 
     /* Zurücksetzen */
     knopf(tree, "Zurücksetzen").props.onClick();
@@ -217,15 +217,17 @@ describe("W63 TarifwechselKarte: Enterprise 2026-12-19 (499 / 500 / 501 MA & 4 /
 });
 
 describe("W63 Jahresvorauszahlung, Rückgang unter Grenze & historisch 2026-12-11", () => {
-  it("2026-12-19 Jahresvorauszahlung zeigt ehrlichen 0 %-Hinweis (kein erfundener Rabatt)", () => {
+  it("2026-12-19 Jahresvorauszahlung zeigt 10 % Rabatt, Ersparnis und effektiven Monatsbetrag", () => {
     const html = render({
       mandant: { tarif: "basis", preisversion: PREISVERSION_1219 },
       kennzahlen: { aktiveMitarbeiter: 50, standorte: 1, planer: 1 },
       stichtag: STICHTAG,
     });
-    expect(html).toContain("0 % Rabatt");
+    expect(html).toContain("10 % Rabatt");
     expect(html).toContain("948,00 €");
-    expect(html).toContain("kein geschätzter Rabattsatz");
+    expect(html).toContain("94,80 €");
+    expect(html).toContain("853,20 €");
+    expect(html).toContain("71,10 €");
   });
 
   it("konfigurierter Rabatt (15 %) zeigt Ersparnis und effektiven Monatsbetrag", () => {
@@ -251,12 +253,12 @@ describe("W63 Jahresvorauszahlung, Rückgang unter Grenze & historisch 2026-12-1
     expect(html).toContain("Rückgang unter Grenze");
     expect(html).toContain("Keine automatische Rückstufung ohne Bestätigung");
     expect(html).toContain("Basis");
-    expect(html).toContain("−80,00 € netto/Monat");
+    expect(html).toContain("−120,00 € netto/Monat");
   });
 
   it("historische Preisversion 2026-12-11 zeigt Bestandsschutz-Hinweis und 15 % Jahresrabatt", () => {
     const html = render({
-      mandant: { tarif: "enterprise", preisversion: AKTUELLE_PREISVERSION },
+      mandant: { tarif: "enterprise", preisversion: PREISVERSION_1211 },
       kennzahlen: { aktiveMitarbeiter: 120, standorte: 2, planer: 5 },
       stichtag: STICHTAG,
     });

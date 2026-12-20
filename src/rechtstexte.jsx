@@ -360,7 +360,10 @@ export function RechtFenster({ start, onClose }) {
         <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center",
           marginBottom: 20, gap: 16, flexWrap: "wrap" }}>
           <h2 id="rechtfenster-titel" style={{ fontSize: 18, fontWeight: 650, margin: 0 }}>Rechtliche Angaben</h2>
-          <button type="button" onClick={onClose} aria-label="Schließen" className="btn btn-plain btn-sm">Schließen</button>
+          <button type="button" onClick={onClose} aria-label="Schließen"
+            style={{ border: `1px solid ${C.line}`, background: "transparent", cursor: "pointer",
+              borderRadius: "var(--v4-r-klein)", padding: "6px 12px", minHeight: 34, fontSize: 13.5,
+              color: C.dim, fontFamily: "inherit" }}>Schließen</button>
         </div>
         <Rechtliches start={start} />
       </div>

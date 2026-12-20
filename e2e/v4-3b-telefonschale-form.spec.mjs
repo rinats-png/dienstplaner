@@ -53,7 +53,8 @@ test.describe("V4-3b: Telefonschale mit Radiusstufen", () => {
       }
       expect(mitStufe, `${wo}: Stellen mit Radiusstufe in den Reitern`).toBeGreaterThan(0);
       const tab = await radius(page, ".m-tabs button");
-      expect(tab.oben, `${wo}: Reiterknopf gross`).toBe(V4_RADIEN.gross);
+      /* Crystal 1.5: schwebende Glas-Tableiste mit Pillen-Reitern (src/app/rahmen-stil.js:230, var(--v4-r-pille)). */
+      expect(tab.oben, `${wo}: Reiterknopf pille`).toBe(V4_RADIEN.pille);
 
       /* Seit dem Rahmen-Auftrag (Referenz 43–46) ohne Kopfleiste: Mitteilungen öffnen über „Mehr“ → „Mitteilungen“
          (die Schleife oben endet im Reiter „Mehr“). */
