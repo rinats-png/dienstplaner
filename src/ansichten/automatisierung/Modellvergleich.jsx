@@ -8,6 +8,7 @@ import { Btn, Pill } from "../../ui/bausteine.jsx";
 import { n2 } from "../../lib/format.js";
 import { heute as heuteTag } from "../../lib/datum.js";
 import { darf } from "../../lib/berechtigung.js";
+import { sitzungsKopf } from "../../speicher.js";
 import "../../crystal15/automatisierung-ui.css";
 
 function naechsterTagIso(iso) {
@@ -102,7 +103,7 @@ export function Modellvergleich({ sitz, initialRangfolge = null }) {
     fetch("/api/dienstmodell/vergleichen", {
       method: "POST",
       credentials: "same-origin",
-      headers: { "content-type": "application/json" },
+      headers: sitzungsKopf(),
       body: JSON.stringify({ mandantId: m.id }),
     })
       .then((r) => (r.ok ? r.json() : null))
@@ -139,7 +140,7 @@ export function Modellvergleich({ sitz, initialRangfolge = null }) {
       const r = await fetch("/api/dienstmodell/uebernehmen-vorschau", {
         method: "POST",
         credentials: "same-origin",
-        headers: { "content-type": "application/json" },
+        headers: sitzungsKopf(),
         body: JSON.stringify({ mandantId: m.id, modellId: id, abDatum }),
       });
       const d = await r.json().catch(() => ({}));
@@ -164,7 +165,7 @@ export function Modellvergleich({ sitz, initialRangfolge = null }) {
       const r = await fetch("/api/dienstmodell/uebernehmen", {
         method: "POST",
         credentials: "same-origin",
-        headers: { "content-type": "application/json" },
+        headers: sitzungsKopf(),
         body: JSON.stringify({
           mandantId: m.id,
           modellId: gewaehlt.id,

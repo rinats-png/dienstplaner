@@ -4,6 +4,7 @@ import { useEffect, useMemo, useState } from "react";
 import { CrystalKarte, CrystalHinweisKompakt } from "../../crystal15/CrystalFormen.jsx";
 import { Btn, Pill } from "../../ui/bausteine.jsx";
 import { darf } from "../../lib/berechtigung.js";
+import { sitzungsKopf } from "../../speicher.js";
 import { heute as heuteTag } from "../../lib/datum.js";
 import { reifeFuerMonat } from "../planungsreife.jsx";
 import { reifePunkteFuerAnzeige, reifeUrteilMitKonfig, sprungAusfuehren } from "../../lib/planungsreife-konfig.js";
@@ -40,7 +41,7 @@ export function PlanungsreifeKarte({ sitz, ym, gehZu, nurBeiLuecken = false }) {
   useEffect(() => {
     if (!m || !darfSehen || typeof fetch !== "function") return;
     let aktiv = true;
-    fetch(`/api/planer-auto-status?ym=${encodeURIComponent(monat)}`, { method: "GET", credentials: "same-origin" })
+    fetch(`/api/planer-auto-status?ym=${encodeURIComponent(monat)}`, { method: "GET", credentials: "same-origin", headers: sitzungsKopf() })
       .then((r) => (r.ok ? r.json() : null))
       .then((d) => { if (aktiv && d && d.ok === true) setAutoStatus(d); })
       .catch(() => {});
@@ -52,7 +53,7 @@ export function PlanungsreifeKarte({ sitz, ym, gehZu, nurBeiLuecken = false }) {
       const r = await fetch("/api/planer-auto-ausloesen", {
         method: "POST",
         credentials: "same-origin",
-        headers: { "content-type": "application/json" },
+        headers: sitzungsKopf(),
         body: JSON.stringify({ ym: monat }),
       });
       const d = await r.json().catch(() => ({}));

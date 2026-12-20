@@ -5,6 +5,7 @@ import { useEffect, useState, useCallback } from "react";
 import { CrystalKarte, CrystalHinweisKompakt } from "../../crystal15/CrystalFormen.jsx";
 import { Btn, Pill } from "../../ui/bausteine.jsx";
 import { darf } from "../../lib/berechtigung.js";
+import { sitzungsKopf } from "../../speicher.js";
 import "../../crystal15/automatisierung-ui.css";
 
 const PHASEN = [
@@ -63,7 +64,7 @@ export function AusfallketteLeitstand({ sitz, akt }) {
   const ladeStatus = useCallback(async () => {
     if (!m || !darfSteuern || typeof fetch !== "function") return;
     try {
-      const r = await fetch("/api/ausfallkette-status", { method: "GET", credentials: "same-origin" });
+      const r = await fetch("/api/ausfallkette-status", { method: "GET", credentials: "same-origin", headers: sitzungsKopf() });
       if (!r.ok) return;
       const d = await r.json();
       if (d && d.ok === true && Array.isArray(d.ketten)) setServerKetten(d.ketten);
@@ -84,7 +85,7 @@ export function AusfallketteLeitstand({ sitz, akt }) {
       const r = await fetch("/api/ausfallkette-steuern", {
         method: "POST",
         credentials: "same-origin",
-        headers: { "content-type": "application/json" },
+        headers: sitzungsKopf(),
         body: JSON.stringify({ ketteId, aktion }),
       });
       const d = await r.json().catch(() => ({}));
