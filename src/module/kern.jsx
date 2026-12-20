@@ -181,12 +181,17 @@ const zahlText = (n) => String(n).replace(".", ",");
 export function GrenzeEinstellung({ m, mod, k, schema, e, liste, darfAendern, setze }) {
   const gespeichert = e && e.grundlagen && typeof e.grundlagen === "object" ? e.grundlagen[k] : undefined;
   const wertGespeichert = e && e.parameter && typeof e.parameter === "object" ? e.parameter[k] : undefined;
-  const [f, setF] = useState(() => ({
+  const start = {
     wert: typeof wertGespeichert === "number" && wertGespeichert !== schema.standard ? String(wertGespeichert).replace(".", ",") : "",
     art: (gespeichert && gespeichert.art) || "tarifvertrag", bezeichnung: (gespeichert && gespeichert.bezeichnung) || "",
     fundstelle: (gespeichert && gespeichert.fundstelle) || "", gueltigVon: (gespeichert && gespeichert.gueltigVon) || "",
-    gueltigBis: (gespeichert && gespeichert.gueltigBis) || "" }));
-  const feld = (x) => (ev) => setF((y) => ({ ...y, [x]: ev.target.value }));
+    gueltigBis: (gespeichert && gespeichert.gueltigBis) || "" };
+  const quelle = JSON.stringify([mod.id, k, wertGespeichert === undefined ? null : [wertGespeichert],
+    gespeichert ? [gespeichert.art || "", gespeichert.bezeichnung || "", gespeichert.fundstelle || "", gespeichert.gueltigVon || "", gespeichert.gueltigBis || ""] : null]);
+  const [fStand, setF] = useState(() => ({ ...start, _quelle: quelle }));
+  const f = fStand._quelle === quelle ? fStand : { ...start, _quelle: quelle };
+  if (fStand._quelle !== quelle) setF(f);
+  const feld = (x) => (ev) => setF((y) => ({ ...(y._quelle === quelle ? y : { ...start, _quelle: quelle }), [x]: ev.target.value }));
   const stand = betrieblicheGrenzeStand(m, mod.id, k, heuteTag(), liste);
   const gs = schema.grundlage;
   const einheit = gs.einheit || "h";
@@ -203,7 +208,9 @@ export function GrenzeEinstellung({ m, mod, k, schema, e, liste, darfAendern, se
     const { [k]: _w, ...parameter } = basis.parameter || {}; void _w;
     const { [k]: _g, ...grundlagen } = basis.grundlagen || {}; void _g;
     const { parameter: _p, grundlagen: _gg, ...rest } = basis; void _p; void _gg;
-    setze(mod.id, { ...rest, ...(Object.keys(parameter).length ? { parameter } : {}), ...(Object.keys(grundlagen).length ? { grundlagen } : {}) });
+    setze(mod.id, { ...rest,
+      ...(Object.keys(parameter).length || wertGespeichert !== undefined ? { parameter } : {}),
+      ...(Object.keys(grundlagen).length || gespeichert !== undefined ? { grundlagen } : {}) });
   };
   const id = `grenze-${mod.id}-${k}`;
   return (
@@ -250,12 +257,17 @@ export function AuswahlGrenzeEinstellung({ m, mod, k, schema, e, liste, darfAend
   const wertGespeichert = e && e.parameter && typeof e.parameter === "object" ? e.parameter[k] : undefined;
   const standard = schema.standard;
   const werte = Array.isArray(schema.werte) ? schema.werte : [];
-  const [f, setF] = useState(() => ({
+  const start = {
     wert: typeof wertGespeichert === "string" && werte.includes(wertGespeichert) ? wertGespeichert : standard,
     art: (gespeichert && gespeichert.art) || "tarifvertrag", bezeichnung: (gespeichert && gespeichert.bezeichnung) || "",
     fundstelle: (gespeichert && gespeichert.fundstelle) || "", gueltigVon: (gespeichert && gespeichert.gueltigVon) || "",
-    gueltigBis: (gespeichert && gespeichert.gueltigBis) || "" }));
-  const feld = (x) => (ev) => setF((y) => ({ ...y, [x]: ev.target.value }));
+    gueltigBis: (gespeichert && gespeichert.gueltigBis) || "" };
+  const quelle = JSON.stringify([mod.id, k, wertGespeichert === undefined ? null : [wertGespeichert],
+    gespeichert ? [gespeichert.art || "", gespeichert.bezeichnung || "", gespeichert.fundstelle || "", gespeichert.gueltigVon || "", gespeichert.gueltigBis || ""] : null]);
+  const [fStand, setF] = useState(() => ({ ...start, _quelle: quelle }));
+  const f = fStand._quelle === quelle ? fStand : { ...start, _quelle: quelle };
+  if (fStand._quelle !== quelle) setF(f);
+  const feld = (x) => (ev) => setF((y) => ({ ...(y._quelle === quelle ? y : { ...start, _quelle: quelle }), [x]: ev.target.value }));
   const stand = betrieblicheGrenzeStand(m, mod.id, k, heuteTag(), liste);
   const gs = schema.grundlage;
   const weichtAb = f.wert !== standard;

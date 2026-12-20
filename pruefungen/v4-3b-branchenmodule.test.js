@@ -34,6 +34,7 @@ import { V4_RADIEN } from "../src/v4/tokens.js";
 import { ohneW2E3Nachtrag, W2_E3_KERN_STUECKE, W2_E3_KERN_ZEILEN } from "./w2-e3-nachtrag.mjs";
 import { ohneW20aNachtrag, W20A_KERN_ZEILEN, W20A_KERN_INLINE } from "./w20a-kern-nachtrag.mjs";
 import { ohneW7bW17aNachtrag, W7B_W17A_KERN_ZEILEN, W7B_W17A_KERN_INLINE } from "./w7b-w17a-nachtrag.mjs";
+import { ohneFb312Nachtrag, FB312_KERN_ZEILEN, FB312_KERN_INLINE } from "./fb312-kern-nachtrag.mjs";
 import { ohneW205 } from "./w205-nachtrag.mjs";
 import { ohneModul1213 } from "./modul1213-nachtrag.mjs";
 import { ROLLEN, PRUEF_LISTE, betriebMitDaten, sitzungFuerOberflaeche, darfRolle } from "./hilfen/modulabnahme.mjs";
@@ -45,7 +46,8 @@ const WURZEL = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
    wird vor jedem Vergleich mit der Basis exakt zurückgerechnet — nur sie; fehlt sie oder steht sie anders da, wirft der Nachtrag. */
 /* W205 (P2-34 HI-1, w205-nachtrag.mjs): eindeutiger Key in pflegequal.jsx, vor dem Vergleich zurückgerechnet. */
 /* W7-B (6d9c7a2aa) und W17-A (w7b-w17a-nachtrag.mjs): Art.-16-Nachtrag-Hinweis und dienstId/einheitId-Rückfall in kern.jsx. */
-const lies = (d) => ohneW2E3Nachtrag(d, ohneW20aNachtrag(d, ohneW205(d, ohneModul1213(d, ohneW7bW17aNachtrag(d, readFileSync(path.join(WURZEL, d), "utf8").replace(/\r\n/g, "\n"))))));
+/* FB3-12 (fb312-kern-nachtrag.mjs): stale Formularstand und Entfernen der letzten Grenze in kern.jsx, vor dem Vergleich zurückgerechnet. */
+const lies = (d) => ohneW2E3Nachtrag(d, ohneW20aNachtrag(d, ohneW205(d, ohneModul1213(d, ohneW7bW17aNachtrag(d, ohneFb312Nachtrag(d, readFileSync(path.join(WURZEL, d), "utf8").replace(/\r\n/g, "\n")))))));
 /** Inline-Stile der E-3-Maske (für den Zähler des Inventars, das die Dateien selbst liest). */
 const E3_INLINE = W2_E3_KERN_STUECKE.reduce((n, [neu, alt]) => n + (neu.match(/style=\{\{/g) || []).length - (alt.match(/style=\{\{/g) || []).length, 0);
 
@@ -197,7 +199,7 @@ describe("V4-3b Branchenmodule: Messung", () => {
     const e = jeHauptansicht(inv)[SCHNITT];
     expect(e.dateien).toBe(13);
     expect(e.sichtbar).toBe(13);
-    expect(e.zeilen).toBe(876 + W2_E3_KERN_ZEILEN + W7B_W17A_KERN_ZEILEN + W20A_KERN_ZEILEN);   // E-3: +70, W7-B: +7, W17-A: +2, W23-UI: kontoModus-Auswahlmaske
+    expect(e.zeilen).toBe(876 + W2_E3_KERN_ZEILEN + W7B_W17A_KERN_ZEILEN + W20A_KERN_ZEILEN + FB312_KERN_ZEILEN);   // E-3: +70, W7-B: +7, W17-A: +2, W23-UI: kontoModus-Auswahlmaske, FB3-12: +12
     expect(e.formLiterale).toBe(0);
     expect(e.farbLiterale).toBe(0);
     expect(e.farbrein).toBe(13);
@@ -207,7 +209,7 @@ describe("V4-3b Branchenmodule: Messung", () => {
     expect(e.ohneForm).toEqual(OHNE_FORM);
     /* „voll V4“ = Form und Farbe ohne Literale; Inline-Stile zählen nicht (separat: 115, V4-3d). */
     expect(e.voll).toBe(8);
-    expect(e.inlineStil).toBe(115 + E3_INLINE + W7B_W17A_KERN_INLINE + W20A_KERN_INLINE);   // E-3 + W7-B (margin: 0 im Nachtrag-Hinweis) + W23-UI (0)
+    expect(e.inlineStil).toBe(115 + E3_INLINE + W7B_W17A_KERN_INLINE + W20A_KERN_INLINE + FB312_KERN_INLINE);   // E-3 + W7-B (margin: 0 im Nachtrag-Hinweis) + W23-UI (0) + FB3-12 (0)
     expect(e.dialog).toBe(1);
     expect(inv.eintraege.filter((x) => hauptansicht(x) === SCHNITT).map((x) => x.datei).sort()).toEqual(DATEIEN);
   }, 60000);

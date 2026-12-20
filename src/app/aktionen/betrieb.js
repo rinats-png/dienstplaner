@@ -67,7 +67,11 @@ export function aktionenBetrieb(k) {
       setzeFeld: (k, v) => mUpd((m) => ({ ...m, [k]: v }), null),
       setzeBranche: (b) => mUpd((m) => ({ ...m, branche: b, einheitLabel: brancheEinheit(b) }),
         "Branche gewechselt"),
-      setzeEinstellung: (k, v) => mUpd((m) => ({ ...m, einstellungen: { ...m.einstellungen, [k]: v } }), null),
+      /* FB3-12: Bei „regelwerte“ nach dem Speichern den Serverstand übernehmen (geprueftAm/-Von, geaendertAm/-Von setzt nur der Server). */
+      setzeEinstellung: (k, v) => {
+        mUpd((m) => ({ ...m, einstellungen: { ...m.einstellungen, [k]: v } }), null);
+        if (k === "regelwerte" && typeof serverstandNachladen === "function") nachSpeichernNachladen(serverstandNachladen).catch(() => {});
+      },
       /* M-UI-1 (Pin kern.jsx, Betreiberentscheidung 2026-11-30): Schalter der Branchenmodule wie setzeEinstellung, danach den Serverstand
          übernehmen — Zeitpunkte setzt nur der Server (bestaetigtAm der Mitbestimmung, eingeschaltetAm, geaendertAm). Ohne das stand bis
          zum Neuladen „ohne Bestätigung der Mitbestimmung — wirkt nicht“, obwohl der Server das Modul wirken ließ. */
