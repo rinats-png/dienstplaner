@@ -229,9 +229,9 @@ export function Sheet({ open, onClose, titel, children, width = 700, erledigt = 
       if (e.key === "Escape") { e.stopPropagation(); schliessen.current(); return; }
       if (e.key !== "Tab") return;
       const liste = fokussierbar();
-      if (!liste.length) return;
+      if (!liste.length) { e.preventDefault(); return; }
       const ersteE = liste[0], letzteE = liste[liste.length - 1];
-      if (e.shiftKey && (document.activeElement === ersteE || (nurKnopf && document.activeElement === knoten))) { e.preventDefault(); letzteE.focus(); }
+      if (e.shiftKey && (document.activeElement === ersteE || document.activeElement === knoten)) { e.preventDefault(); letzteE.focus(); }
       else if (!e.shiftKey && document.activeElement === letzteE) { e.preventDefault(); ersteE.focus(); }
     };
     knoten.addEventListener("keydown", taste);

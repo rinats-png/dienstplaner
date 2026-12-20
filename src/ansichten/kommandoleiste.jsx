@@ -16,13 +16,23 @@ export function Kommandoleiste({ sitz, nav, akt, offen, onClose, gehZu, oeffneTa
   const [q, setQ] = useState("");
   const [i, setI] = useState(0);
   const feld = useRef(null);
+  const schliessen = useRef(onClose);
+  schliessen.current = onClose;
   const treffer = useMemo(() => kommandoSuche(sitz, nav, q), [sitz.mandant, q, nav]);
 
   useEffect(() => {
     if (!offen || !feld.current) return undefined;
     const vorher = document.activeElement;
     feld.current.focus(); setQ(""); setI(0);
-    return () => { if (vorher && vorher.focus && document.contains(vorher)) vorher.focus(); };
+    const taste = (e) => {
+      if (e.key === "Escape") { e.stopPropagation(); schliessen.current(); }
+      else if (e.key === "Tab") { e.preventDefault(); if (feld.current) feld.current.focus(); }
+    };
+    document.addEventListener("keydown", taste);
+    return () => {
+      document.removeEventListener("keydown", taste);
+      if (vorher && vorher.focus && document.contains(vorher)) vorher.focus();
+    };
   }, [offen]);
   useEffect(() => { setI(0); }, [q]);
 

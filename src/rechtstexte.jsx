@@ -325,7 +325,7 @@ export function Rechtliches({ start = "impressum", eingebettet = false, flaeche 
               lineHeight: 1.4 }}>
             {t.titel}
             {!eingebettet && (
-              <span style={{ display: "block", fontSize: 11.5, color: C.dimmer,
+              <span style={{ display: "block", fontSize: 11.5, color: offen === t.id ? C.accentDeep : C.dimmer,
                 fontWeight: 400, marginTop: 2 }}>{t.kurz}</span>)}
           </button>))}
         <ZurueckgehaltenHinweis />
