@@ -4,7 +4,7 @@ Erzeugt von `werkzeug/acc45-backlog.mjs` aus `docs/acc45/work-packages.json` (ni
 
 **Kritischer Pfad gemeinsam** (offener Entwicklungsaufwand, ohne extern): WP-I4 → WP-I7 → WP-I8 → WP-I9 → WP-I34 → WP-I37 = **39–69 PT**
 **Ohne Intelligence:** WP-23 = **21–36 PT**
-**Offener Entwicklungsaufwand:** 369,73–644,55 PT in 156 Paketen (zuzüglich 32 externe Abnahmen/Entscheidungen)
+**Offener Entwicklungsaufwand:** 363,93–634,35 PT in 156 Paketen (zuzüglich 32 externe Abnahmen/Entscheidungen)
 
 WP-09 ist nur Livegang-Reihenfolge und zählt im Pfad nicht als Abhängigkeit. Der Graph zeigt nur offene Pakete.
 
@@ -52,7 +52,7 @@ flowchart LR
     WEBSITE_W3b["WEBSITE-W3b<br/>READY"]
     WEBSITE_W5["WEBSITE-W5<br/>BLOCKED"]
     WEBSITE_W6["WEBSITE-W6<br/>BLOCKED"]
-    ABN_A2_Folge["ABN-A2-Folge<br/>BLOCKED"]
+    ABN_A2_Folge["ABN-A2-Folge<br/>REVIEW"]
     ABN_S2_b["ABN-S2-b<br/>BLOCKED"]
     ABN_S2_de["ABN-S2-de<br/>READY"]
     ABN_S2_H["ABN-S2-H<br/>READY"]
@@ -61,8 +61,8 @@ flowchart LR
     SSOT_UK2["SSOT-UK2<br/>BLOCKED"]
     RC_WECHSEL["RC-WECHSEL<br/>BLOCKED"]
     K4_P2["K4-P2<br/>REVIEW"]
-    K4_P5["K4-P5<br/>BLOCKED"]
-    K4_P6["K4-P6<br/>BLOCKED"]
+    K4_P5["K4-P5<br/>REVIEW"]
+    K4_P6["K4-P6<br/>REVIEW"]
     K4_P8["K4-P8<br/>READY"]
     WEBSITE_W7["WEBSITE-W7<br/>BLOCKED"]
     WEBSITE_W8["WEBSITE-W8<br/>BLOCKED"]
@@ -77,7 +77,7 @@ flowchart LR
     WP48_9_MATRIX["WP48-9-MATRIX<br/>BLOCKED"]
     N04_UI["N04-UI<br/>READY"]
     E7W_LISTE["E7W-LISTE<br/>REVIEW"]
-    N14_REST["N14-REST<br/>BLOCKED"]
+    N14_REST["N14-REST<br/>REVIEW"]
     WP40_TEXTABSTAND["WP40-TEXTABSTAND<br/>READY"]
     N13_ENTLASTUNG["N13-ENTLASTUNG<br/>BLOCKED"]
     AKTIVIERUNGEN["AKTIVIERUNGEN<br/>BLOCKED"]
@@ -153,21 +153,21 @@ flowchart LR
     DEP_2["DEP-2<br/>REVIEW"]
     DEP_3["DEP-3<br/>READY"]
     DEP_4["DEP-4<br/>READY"]
-    REL_2["REL-2<br/>READY"]
+    REL_2["REL-2<br/>REVIEW"]
     REL_3["REL-3<br/>BLOCKED"]
     REL_4["REL-4<br/>BLOCKED"]
     RST_1["RST-1<br/>REVIEW"]
     RST_2["RST-2<br/>REVIEW"]
     RST_3["RST-3<br/>READY"]
-    RST_4["RST-4<br/>BLOCKED"]
+    RST_4["RST-4<br/>REVIEW"]
     RST_5["RST-5<br/>REVIEW"]
     RST_6["RST-6<br/>BLOCKED"]
     RST_8["RST-8<br/>BLOCKED"]
-    RST_9["RST-9<br/>READY"]
+    RST_9["RST-9<br/>REVIEW"]
     FREIGABE_S2["FREIGABE-S2<br/>READY"]
     GATE_EW3["GATE-EW3<br/>READY"]
     GATE_EW6["GATE-EW6<br/>BLOCKED"]
-    GATE_DEPLOY_DIGEST["GATE-DEPLOY-DIGEST<br/>BLOCKED"]
+    GATE_DEPLOY_DIGEST["GATE-DEPLOY-DIGEST<br/>REVIEW"]
     GATE_RUECKHALT_AU6["GATE-RUECKHALT-AU6<br/>BLOCKED"]
     GATE_VPS_SIGNATUR["GATE-VPS-SIGNATUR<br/>BLOCKED"]
     K4_P1["K4-P1<br/>READY"]
@@ -637,19 +637,19 @@ flowchart LR
 | REL-0 | acc45 | P1 | 0,5–1 | 0 | – | package.json | opus | INTEGRATED |
 | REL-0c | acc45 | P2 | 0,5–1 | 0,5–1 | REL-0 | – | opus | BLOCKED |
 | REL-1 | folge | P1 | 1–1,5 | 0 | – | – | opus | INTEGRATED |
-| REL-2 | folge | P1 | 1–2 | 1–2 | REL-1 | – | opus | READY |
+| REL-2 | folge | P1 | 1–2 | 0,2–0,4 | REL-1 | – | opus | REVIEW |
 | REL-3 | folge | P1 | 1–2 | 1–2 | REL-1, WP-09 | – | opus | BLOCKED |
 | REL-4 | folge | P1 | 1–1,5 | 1–1,5 | REL-3, E-7, E-8 | – | sonnet | BLOCKED |
 | DRIFT-D1-D3 | acc45 | P3 | 0,5–1 | 0 | – | – | sonnet | INTEGRATED |
 | RST-1 | folge | P2 | 0,5–1 | 0,1–0,2 | – | – | sonnet (Text) + opus (Gegenlesen) | REVIEW |
 | RST-2 | folge | P2 | 2–3 | 0,4–0,6 | – | – | opus | REVIEW |
 | RST-3 | folge | P1 | 1–2 | 1–2 | – | – | sonnet | READY |
-| RST-4 | folge | P3 | 1 | 1 | RST-2 | – | sonnet | BLOCKED |
+| RST-4 | folge | P3 | 1 | 0,2 | RST-2 | – | sonnet | REVIEW |
 | RST-5 | folge | P1 | 2,5–4 | 0,5–0,8 | – | – | opus | REVIEW |
 | RST-6 | folge | P2 | 2 | 2 | RST-5, REL-2 | – | opus | BLOCKED |
 | RST-7 | folge | P1 | 2–3 | 0 | – | – | sonnet + opus | INTEGRATED |
 | RST-8 | folge | P3 | 1,5 | 1,5 | – | – | opus | BLOCKED |
-| RST-9 | folge | P3 | 1–1,5 | 1–1,5 | – | – | sonnet | READY |
+| RST-9 | folge | P3 | 1–1,5 | 0,2–0,3 | – | – | sonnet | REVIEW |
 | FREIGABE-S2 | folge | P2 | 0,5–1 | 0,5–1 | – | – | sonnet | READY |
 | WEBSITE-W4 | acc45 | P1 | 0,5–1 | 0,5–1 | WEBSITE-W3b | – | sonnet | BLOCKED |
 | WEBSITE-W3b | acc45 | P1 | 0,5 | 0,5 | – | – | sonnet | READY |
@@ -662,13 +662,13 @@ flowchart LR
 | GATE-EW4 | folge | P1 | 0,5–1 | 0 | GATE-EW1 | – | opus | INTEGRATED |
 | GATE-EW5 | folge | P1 | 0,5–1 | 0 | GATE-EW1, GATE-EW2, GATE-EW4 | – | sonnet | INTEGRATED |
 | GATE-EW6 | folge | P2 | 0,25–0,5 | 0,25–0,5 | GATE-EW3 | – | sonnet | BLOCKED |
-| ABN-A2-Folge | acc45 | P2 | 2–4 | 2–4 | ABN-A2 | – | opus | BLOCKED |
+| ABN-A2-Folge | acc45 | P2 | 2–4 | 0,4–0,8 | ABN-A2 | – | opus | REVIEW |
 | ABN-S2-b | acc45 | P1 | 1–2 | 1–2 | ABN-S2 | – | opus | BLOCKED |
 | ABN-S2-de | acc45 | P1 | 0,25–0,5 | 0,25–0,5 | – | – | haiku | READY |
 | ABN-S2-H | acc45 | P2 | 0,25–0,5 | 0,25–0,5 | – | – | haiku | READY |
 | MODINERT-L4 | acc45 | P2 | 0,5–1 | 0 | – | – | opus | INTEGRATED |
 | MODINERT-L3 | acc45 | P2 | 0,25–0,5 | 0,25–0,5 | – | – | sonnet | READY |
-| GATE-DEPLOY-DIGEST | folge | P2 | 0,5–1 | 0,5–1 | GATE-EW1 | – | opus | BLOCKED |
+| GATE-DEPLOY-DIGEST | folge | P2 | 0,5–1 | 0,1–0,2 | GATE-EW1 | – | opus | REVIEW |
 | GATE-RUECKHALT-AU6 | folge | P2 | 0,25–0,5 | 0,25–0,5 | GATE-EW2 | – | opus | BLOCKED |
 | GATE-VPS-SIGNATUR | folge | P2 | 1–2 | 1–2 | GATE-EW1 | – | opus | BLOCKED |
 | SSOT-UK1 | acc45 | P2 | 0,5–1 | 0,5–1 | – | – | sonnet | BLOCKED |
@@ -678,8 +678,8 @@ flowchart LR
 | K4-P2 | acc45 | P2 | 0,5 | 0,1 | – | – | sonnet | REVIEW |
 | K4-P3 | folge | P1 | 1–1,5 | 0 | – | – | sonnet | INTEGRATED |
 | K4-P4 | folge | P1 | 1,5–2 | 0 | K4-P3 | – | opus | INTEGRATED |
-| K4-P5 | acc45 | P2 | 1 | 1 | K4-P1 | – | sonnet | BLOCKED |
-| K4-P6 | acc45 | P2 | 0,25 | 0,25 | K4-P1 | – | haiku | BLOCKED |
+| K4-P5 | acc45 | P2 | 1 | 0,2 | K4-P1 | – | sonnet | REVIEW |
+| K4-P6 | acc45 | P2 | 0,25 | 0,05 | K4-P1 | – | haiku | REVIEW |
 | K4-P7 | folge | P1 | 0,25 | 0 | – | – | haiku | INTEGRATED |
 | K4-P8 | acc45 | P2 | 0,25 | 0,25 | – | – | opus | READY |
 | WEBSITE-W7 | acc45 | P2 | 0,5–1 | 0,5–1 | WEBSITE-W4 | – | sonnet | BLOCKED |
@@ -709,7 +709,7 @@ flowchart LR
 | WP48-9-MATRIX | acc45 | P2 | 0,25–0,5 | 0,25–0,5 | W218, W219 | – | sonnet | BLOCKED |
 | N04-UI | acc45 | P2 | 0,5–2 | 0,5–2 | – | – | sonnet | READY |
 | E7W-LISTE | acc45 | P2 | 0,25–1 | 0,05–0,2 | – | – | sonnet | REVIEW |
-| N14-REST | acc45 | P3 | 0,5–2 | 0,5–2 | W228 | – | sonnet | BLOCKED |
+| N14-REST | acc45 | P3 | 0,5–2 | 0,1–0,4 | W228 | – | sonnet | REVIEW |
 | WP40-TEXTABSTAND | acc45 | P3 | 0,25–0,5 | 0,25–0,5 | – | – | sonnet | READY |
 | DOKU-NACHZUG | acc45 | P3 | 0,1–0,25 | 0 | – | – | sonnet | INTEGRATED |
 | N13-ENTLASTUNG | acc45 | P3 | 0,25–1 | 0,25–1 | – | – | sonnet | BLOCKED |

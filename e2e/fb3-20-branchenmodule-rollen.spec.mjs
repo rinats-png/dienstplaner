@@ -403,7 +403,7 @@ for (const profil of PROFILE) {
 
     const ERLAUBTE_404 = new Set([
       "/api/registrierung/angebot", "/api/einladung/stapel", "/api/klaerungsbericht",
-      "/kalender/umstellung", "/api/vertragsunterlagen", "/api/selbstbuchung",
+      "/api/vertragsunterlagen", "/api/selbstbuchung",
       "/api/lohnfreigabe-wartend", "/api/regelregister", "/api/vertraege",
       "/api/zuschlagsbasis", "/api/zuschlagsregeln", "/api/lohnarten-verlauf",
       "/api/tarifwechsel",
