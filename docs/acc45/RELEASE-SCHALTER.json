@@ -479,6 +479,10 @@
     "CENTRIC_GESUND_5XX_WARNUNG": {
       "klasse": "konfiguration"
     },
+    "CENTRIC_INDIVIDUAL_STAFFELN_DATEI": {
+      "klasse": "konfiguration",
+      "quelle": "server/lib/individual-staffeln.mjs (P27-1: optionaler geschützter Server-Dateipfad für interne Individual-Staffeln, Default [] fail-closed)"
+    },
     "CENTRIC_GESUND_CACHE_MS": {
       "klasse": "konfiguration"
     },

@@ -75,7 +75,7 @@ describe("Oberfläche", () => {
     expect(m).not.toContain("Wirkt im Plan noch nicht");
   });
   it("Stufengrenzen aus stufen.js entsprechen dem Server", () => {
-    expect(VORGABEN_STUFENGRENZE).toEqual({ basis: 5, pro: 25, enterprise: 50 });   // Nachtrag W192 (F8): vorher Infinity
+    expect(VORGABEN_STUFENGRENZE).toEqual({ basis: 5, pro: 25, enterprise: 50, corporate: 50, individual: 50 });   // Nachtrag W192 (F8) + P27-1 (corporate/individual): vorher Infinity
     expect(vorgabenGrenze("pro")).toBe(25);
   });
 });

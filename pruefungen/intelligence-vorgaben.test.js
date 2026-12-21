@@ -157,7 +157,7 @@ describe("Stufengrenzen (E-21)", () => {
      bis 50 (VORGABEN_WIRKUNG_GRENZE.aktive). Jetzt ist die Aktivierungsgrenze gleich der Wirkgrenze: 50. Keine Erhöhung auf 200.
      Der Pin wird strenger, nicht schwächer: 51 aktive werden abgewiesen, ein Bestand über 50 bleibt (nichts gelöscht). */
   it("Basis 5, Business 25, Enterprise 50 (F8); unbekannte Stufe wie die kleinste", () => {
-    expect(VORGABEN_STUFENGRENZE).toEqual({ basis: 5, pro: 25, enterprise: 50 });
+    expect(VORGABEN_STUFENGRENZE).toEqual({ basis: 5, pro: 25, enterprise: 50, corporate: 50, individual: 50 });
     expect(vorgabenGrenze("basis")).toBe(5);
     expect(vorgabenGrenze("pro")).toBe(25);
     expect(vorgabenGrenze("enterprise")).toBe(50);

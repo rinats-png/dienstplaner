@@ -1824,6 +1824,7 @@ versioniert, nur für den Betreiber lesbar); sie gehören nicht in Tests, Beispi
 | `CENTRIC_VM_BASIS` | Messordner auf dem Server (Name beginnt mit `centric-vm`); auf dem Server ohne Angabe der Ordner oberhalb von `kit/` des übertragenen Pakets | `/opt/apps/centric-vm-beispiel` |
 | `CENTRIC_VM_ABLAGE` | Ablage auf dem Lenovo für Freigabevorlage und Ergebnisse (mit `~/` beginnend, nicht im Repository) | `~/vertraulich` |
 | `CENTRIC_VM_VORLAGE` | Ort der Freigabevorlage auf dem Lenovo (mit `~/` beginnend, endet auf `.md`, nicht im Repository) | `~/vertraulich/vps-messung-vorlage.md` |
+| `CENTRIC_INDIVIDUAL_STAFFELN_DATEI` | Optionaler absoluter Pfad zu einer geschützten Server-JSON-Datei mit internen Individual-Staffeln (kein Symlink, in Produktion ohne Gruppen-/Welt-Leserechte, `<= 16 KiB`; Vorgabe `[]` fail-closed: ab 1.299 €/Mon., Preis auf Anfrage) | leer (`[]`) |
 | `ALARM_REPO` (`alarm.env` des Sicherungsalarms auf dem Server) | Pfad des Sicherungsarchivs; Pflicht, sobald `ALARM_LAGEBERICHT_VEROEFFENTLICHEN=ja` | `$HOME/sicherungsarchiv` (Platzhalter) |
 
 Die Freigabevorlage der VPS-Messung wird mit den echten Werten aus einer Mustervorlage erzeugt und mit denselben Werten geprüft

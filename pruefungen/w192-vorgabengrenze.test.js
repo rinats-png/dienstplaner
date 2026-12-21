@@ -36,7 +36,7 @@ describe("W192 F8: Text und Grenze", () => {
   });
   it("Enterprise: 50 wie die Wirkgrenze (keine Erhöhung auf 200); Basis 5 und Business 25 unverändert", () => {
     expect(VORGABEN_WIRKUNG_GRENZE.aktive).toBe(50);
-    expect(VORGABEN_STUFENGRENZE).toEqual({ basis: 5, pro: 25, enterprise: 50 });
+    expect(VORGABEN_STUFENGRENZE).toEqual({ basis: 5, pro: 25, enterprise: 50, corporate: 50, individual: 50 });
     expect(vorgabenGrenze("enterprise")).toBe(VORGABEN_WIRKUNG_GRENZE.aktive);
   });
   it("die 51. aktive Vorgabe wird in Enterprise abgewiesen; gespeicherte 55 bleiben (nichts gelöscht), Deaktivieren geht", () => {
