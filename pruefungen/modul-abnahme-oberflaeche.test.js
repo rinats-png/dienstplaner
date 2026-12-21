@@ -73,7 +73,7 @@ const rendere = (g, r) => {
     kontext: { personenImDienst: () => (sitz.mandant ? sitz.mandant.personen.filter((p) => p.rolle === "mitarbeiter") : []) } }));
 };
 const knoepfe = (s) => [...s.matchAll(/<button\b([^>]*)>([\s\S]*?)<\/button>/g)].map((m) => ({ attr: m[1], text: m[2].replace(/<[^>]+>/g, "").replace(/\s+/g, " ").trim() }));
-const festeBreiten = (s) => [...s.matchAll(/(?:min-)?width:(\d+(?:\.\d+)?)px/g)].map((m) => +m[1]);
+const festeBreiten = (s) => [...s.matchAll(/(?<![a-z-])(?:min-)?width:(\d+(?:\.\d+)?)px/g)].map((m) => +m[1]);
 const entityOff = (t) => t.replace(/&quot;/g, '"').replace(/&amp;/g, "&").replace(/&#x27;/g, "'");
 /** Artikel (Modulzeilen) je Modulname. */
 const artikel = (s) => Object.fromEntries([...s.matchAll(/<article[^>]*aria-label="([^"]*)"[^>]*>([\s\S]*?)<\/article>/g)].map((m) => [entityOff(m[1]), m[2]]));
