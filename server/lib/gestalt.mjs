@@ -679,7 +679,7 @@ function pfadVon(node, schluessel, istArray) {
   const segs = [];
   if (schluessel !== null) segs.push([schluessel, istArray]);
   let cur = node;
-  while (cur && cur.parent !== undefined) {
+  while (cur && cur.key !== null) {
     segs.push([cur.key, cur.isArr]);
     cur = cur.parent;
   }
@@ -727,7 +727,7 @@ function* laengeGeprueftSchritte(wurzel) {
     const schon = GEPRUEFT_TIEFE.get(wert);
     if (schon !== undefined && schon <= tiefe) continue;
     const wertFest = Object.isFrozen(wert);
-    const kindNode = { obj: wert, tiefe, key, isArr, parent: node || { parent: undefined, fest: true }, fest: wertFest };
+    const kindNode = { obj: wert, tiefe, key, isArr, parent: node || { parent: undefined, key: null, fest: true }, fest: wertFest };
     if (!wertFest) {
       let cur = kindNode.parent;
       while (cur && cur.fest) { cur.fest = false; cur = cur.parent; }

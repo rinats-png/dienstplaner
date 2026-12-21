@@ -219,7 +219,7 @@ function scherbenIdsMerken(erg, kern, liste) {
     .filter((m) => m && typeof m === "object").map((m) => m.id));
   const ids = new Set();
   for (const s of liste) {
-    if (!s || !mIds.has(s.mandantId)) continue;
+    if (!s || !s.mandantId || !mIds.has(s.mandantId)) continue;
     const eigen = scherbeKennungenVon(s);
     if (!eigen) return;
     for (const id of eigen) ids.add(id);
@@ -1835,22 +1835,23 @@ async function auswahlLesen(store, raum, waehle) {
       const r = await streng(`Scherbe ${b.key}`, () => store.getWithMetadata(b.key, GETEILT_LESEN));
       const s = r ? r.data : null;
       if (s === undefined || s === null) throw unlesbar(raum, `Scherbe ${b.key}`, "verschwunden oder leer");
-      return { s, etag: typeof r.etag === "string" && r.etag ? r.etag : null };
+      return { s, etag: typeof r.etag === "string" && r.etag ? r.etag : null,
+        inhalt: typeof r.inhalt === "string" && r.inhalt ? r.inhalt : null };
     }
     const s = await streng(`Scherbe ${b.key}`, () => store.get(b.key, { type: "json" }));
     if (s === undefined || s === null) throw unlesbar(raum, `Scherbe ${b.key}`, "verschwunden oder leer");
-    return { s, etag: null };
+    return { s, etag: null, inhalt: null };
   });
   const liste = [];
   let info = null;
   if (mitEtag) {
     info = new Map();
     const weiter = haeppchenUhr();
-    for (const { s, etag } of rohListe) {
+    for (const { s, etag, inhalt } of rohListe) {
       await weiter();
       liste.push(s);
-      if (!etag || !s || typeof s !== "object" || typeof s.monat !== "string") continue;
-      const h = await abdruckZumEtag(etag, s);
+      if ((!inhalt && !etag) || !s || typeof s !== "object" || typeof s.monat !== "string") continue;
+      const h = await abdruckZumEtag(inhalt || etag, s);
       tiefEinfrieren(s);
       info.set(`${s.mandantId}::${s.monat}`, { s, h });
     }

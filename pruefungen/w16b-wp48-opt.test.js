@@ -159,6 +159,7 @@ describe("W16B-1/3: gestalt.mjs Parität & Negativtests", () => {
     expect(pruefe({ a: Array.from({ length: 1001 }, (_, i) => (i === 999 ? lang : "k")) })?.feld).toBe("a[999]");
     expect(pruefe(JSON.parse(`{"__proto__":{"q":"${lang}"}}`))?.feld).toBe("__proto__.q");
     expect(pruefe(lang)?.feld).toBe("text");
+    expect(pruefe([lang])?.feld).toBe("[0]");
     expect(pruefe("kurz")).toBeNull();
 
     /* Tiefe 12 (Befund) vs. Tiefe 13 (ignoriert) */
@@ -259,6 +260,18 @@ describe("W16B-2/3: Cache-/Invalidierungs-Safety in auswahlLesen, teileSchreiben
     await writeFile(pfad, nachher);
     const zwei = await R.unterRaumsperre(raum, () => B.bestandLesenAuswahlStreng(store, raum, () => ["m1::2026-10"]));
     expect(zwei.bestand.mandanten[0].abweichungen["p1|2026-10-05"]).toBe("S");
+    /* Auch bei unverändertem Umschlag-etag zählt der SHA-256-Hash der tatsächlichen Dateibytes (r.inhalt),
+       sodass teileSchreiben({ gelesen: zwei }) keinen alten Abdruck aus ABDRUCK_JE_ETAG übernimmt. */
+    const mZwei = zwei.bestand.mandanten[0];
+    const tNeu = await B.teileSchreiben(store, raum, {
+      scherben: [{ mandantId: "m1", monat: "2026-10", felder: {
+        abweichungen: mZwei.abweichungen,
+        erfassung: mZwei.erfassung,
+        einstempeln: mZwei.einstempeln,
+      } }],
+    }, { erwarteterStand: zwei.stand, erwarteteEpoche: zwei.epoche, durch: "Test", gelesen: zwei });
+    expect(tNeu.ok).toBe(true);
+    expect(tNeu.geschrieben).toBe(1);
   });
 
   it("Referenzwechsel einer Zelle sowie veraltetes gelesen in teileSchreiben werden korrekt behandelt", async () => {
