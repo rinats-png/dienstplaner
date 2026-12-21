@@ -9,12 +9,12 @@
    (C) deploy/sicherung/ci/migrationsprobe-staging.sh: Syntax, Herkunft des Codes (274bfa0-Bild schreibt, Digest-Bild
        prüft/startet), ohne Netz, Einhängungen aus dem Checkout nur lesend, kein CENTRIC_BASIS, keine Abschaltung von
        Lösch-/Datenschutzlauf, Schleifen begrenzt, Nachweis im Gate-Modus.
-   (D) Workflow-Patch docs/acc45/workflow-patches/rst-5/ (auf die GATE-EW3-Vollfassung): passt, = Vollfassung, nur
-       Zusätze, Rechte/Auslöser/Aktivierung unverändert; der Nachweisschritt bindet migrationsprobe an DIGEST.
+   (D) Workflow .github/workflows/staging-gate.yml (GATE-EW3 und RST-5 übernommen, Patch-Ordner unter GATE-EW6 entfernt):
+       Auslöser, Rechte, Aktivierung, Secrets, SHA-Pins, Schrittreihenfolge, Nachweisschritt bindet migrationsprobe an DIGEST.
    (E) Release-Gate (Betreiberentscheidung 2026-11-27): werkzeug/release-pruefung.mjs verlangt migrationsprobe als
-       notwendigen Nachweis (E6, G5); Konstanten gespiegelt und gebunden; Runner-Nachweis der Vollfassung besteht E6/E7,
+       notwendigen Nachweis (E6, G5); Konstanten gespiegelt und gebunden; Runner-Nachweis der realen Workflow-Datei besteht E6/E7,
        lokal, Replay, fehlend oder rot nicht.
-   Docker läuft hier nicht; der Docker-Teil läuft erst im Runner nach Übernahme beider Patches (siehe README).
+   Docker läuft hier nicht; der Docker-Teil läuft erst im Runner (staging-gate.yml).
    Lokaler Lauf mit Server: pruefungen/rst5-migrationsprobe-lauf.test.js.
    ========================================================================== */
 import { describe, it, expect, afterAll } from "vitest";
@@ -35,9 +35,6 @@ const lf = (/** @type {string} */ s) => s.replace(/\r\n/g, "\n");
 const lesen = (/** @type {string} */ rel) => lf(readFileSync(path.join(WURZEL, rel), "utf8"));
 const SKRIPT_REL = "deploy/sicherung/ci/migrationsprobe-staging.sh";
 const HILFE_REL = "deploy/sicherung/ci/migrationsprobe-staging.mjs";
-const EW3_VOLL = "docs/acc45/workflow-patches/gate-ew3/staging-gate.gepatcht.yml.txt";
-const PATCH_REL = "docs/acc45/workflow-patches/rst-5/staging-gate.patch";
-const VOLL_REL = "docs/acc45/workflow-patches/rst-5/staging-gate.gepatcht.yml.txt";
 const WF_REL = ".github/workflows/staging-gate.yml";
 const D = `sha256:${"d".repeat(64)}`, ALT = "sha256:0b1929273a79d6c010c9a0303b0d624a8e61e3555df77c08773bd573dd3e452f";
 
@@ -284,47 +281,40 @@ describe("(C) Gate-Skript migrationsprobe-staging.sh", () => {
   });
 });
 
-describe("(D) Workflow-Patch rst-5 (Vorschlag; .github/workflows bleibt unverändert)", () => {
-  const git = (/** @type {string} */ cwd, /** @type {string[]} */ a) => spawnSync("git", ["-c", "core.autocrlf=false", ...a], { cwd, encoding: "utf8" });
-  const basis = lesen(EW3_VOLL), voll = lesen(VOLL_REL), patch = lesen(PATCH_REL);
-  it("passt auf die GATE-EW3-Vollfassung (git apply in Wegwerf-Repository) und ergibt genau die Vollfassung", () => {
-    const d = tmp();
-    expect(git(d, ["init", "-q"]).status).toBe(0);
-    mkdirSync(path.join(d, ".github", "workflows"), { recursive: true });
-    writeFileSync(path.join(d, WF_REL), basis); writeFileSync(path.join(d, "p.patch"), patch);
-    const c = git(d, ["apply", "--check", "p.patch"]); expect(c.status, c.stderr).toBe(0);
-    expect(git(d, ["apply", "p.patch"]).status).toBe(0);
-    expect(lf(readFileSync(path.join(d, WF_REL), "utf8"))).toBe(voll);
-  });
-  it("nur Zusätze; Rechte, Auslöser, Aktivierung, Secrets und uses: unverändert", () => {
-    const koerper = patch.split("\n").filter((z) => !/^(---|\+\+\+) /.test(z));
-    expect(koerper.filter((z) => z.startsWith("-"))).toEqual([]);
-    const a = yaml.load(basis), b = yaml.load(voll);
-    expect(b.on).toEqual(a.on);
-    expect(b.permissions).toEqual(a.permissions);
-    expect(b.jobs.gate.permissions).toEqual(a.jobs.gate.permissions);
-    expect(b.jobs.gate.if).toBe(a.jobs.gate.if);
-    expect(b.jobs.gate.timeout_minutes ?? b.jobs.gate["timeout-minutes"]).toBe(a.jobs.gate["timeout-minutes"]);
-    expect(Object.keys(b.jobs)).toEqual(Object.keys(a.jobs));
-    const muster = (/** @type {string} */ t, /** @type {RegExp} */ re) => (t.match(re) || []).sort();
-    expect(muster(voll, /secrets\.\w+/g)).toEqual(muster(basis, /secrets\.\w+/g));
-    expect(muster(voll, /uses: \S+/g)).toEqual(muster(basis, /uses: \S+/g));
-    expect(voll).not.toMatch(/STAGING_GATE_AKTIV\s*[:=]\s*["']?true/);
+describe("(D) Workflow .github/workflows/staging-gate.yml (GATE-EW3 und RST-5 übernommen)", () => {
+  const wf = lesen(WF_REL);
+  const SHA_PIN = /^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.\/-]+@[0-9a-f]{40}$/;
+  it("Auslöser, Rechte, Aktivierung, Secrets und 40-Zeichen-SHA-Pins sind minimal und unverändert", () => {
+    const dok = yaml.load(wf);
+    expect(Object.keys(dok.on)).toEqual(["workflow_dispatch"]);
+    expect(Object.keys(dok.on.workflow_dispatch.inputs)).toEqual(["digest"]);
+    expect(dok.permissions).toEqual({ contents: "read" });
+    expect(Object.keys(dok.jobs)).toEqual(["gate"]);
+    expect(dok.jobs.gate.permissions).toEqual({ contents: "read", packages: "read" });
+    expect(dok.jobs.gate.if).toBe("${{ vars.STAGING_GATE_AKTIV == 'true' }}");
+    expect(dok.jobs.gate["timeout-minutes"]).toBe(90);
+    const code = wf.split("\n").filter((z) => !/^\s*#/.test(z)).join("\n");
+    const secrets = [...new Set([...code.matchAll(/secrets\.([A-Za-z_][A-Za-z0-9_]*)/g)].map((m) => m[1]))];
+    expect(secrets).toEqual(["GITHUB_TOKEN"]);
+    for (const s of dok.jobs.gate.steps) {
+      if (typeof s.uses === "string") expect(s.uses.trim(), s.uses).toMatch(SHA_PIN);
+    }
+    expect(wf).not.toMatch(/STAGING_GATE_AKTIV\s*[:=]\s*["']?true/);
   });
   it("Schritt Migrationsprobe: nach S1–S3, vor dem Nachweis, mit Frist, ruft nur das Gate-Skript", () => {
-    const schritte = yaml.load(voll).jobs.gate.steps.map((/** @type {any} */ s) => s.name || s.uses || "");
+    const schritte = yaml.load(wf).jobs.gate.steps.map((/** @type {any} */ s) => s.name || s.uses || "");
     const i = schritte.findIndex((/** @type {string} */ n) => /^Migrationsprobe W-1…W-9/.test(n));
     expect(i).toBeGreaterThan(schritte.findIndex((/** @type {string} */ n) => /^Widerrufbuch S1–S3/.test(n)));
     expect(i).toBeLessThan(schritte.findIndex((/** @type {string} */ n) => /^Nachweis zusammenstellen/.test(n)));
-    const s = yaml.load(voll).jobs.gate.steps[i];
+    const s = yaml.load(wf).jobs.gate.steps[i];
     expect(s["timeout-minutes"]).toBeGreaterThan(0);
     expect(s.run).toMatch(/MP_NACHWEIS="\$RUNNER_TEMP\/migrationsprobe\.json" bash deploy\/sicherung\/ci\/migrationsprobe-staging\.sh/);
     expect(s.if).toBeUndefined();   // läuft nicht bei vorherigem Fehler weiter, wird nie übersprungen
   });
 
-  /** Nachweisschritt der Vollfassung ausführen (wie im Runner). */
+  /** Nachweisschritt der realen Workflow-Datei ausführen (wie im Runner). */
   const nachweis = (/** @type {any} */ mp, /** @type {string} */ digest = D) => {
-    const schritt = yaml.load(voll).jobs.gate.steps.find((/** @type {any} */ s) => /^Nachweis zusammenstellen/.test(s.name || ""));
+    const schritt = yaml.load(wf).jobs.gate.steps.find((/** @type {any} */ s) => /^Nachweis zusammenstellen/.test(s.name || ""));
     const d = tmp(); mkdirSync(path.join(d, "arbeit", "deploy", "sicherung", "ci"), { recursive: true }); mkdirSync(path.join(d, "runner"));
     writeFileSync(path.join(d, "arbeit", "deploy", "sicherung", "ci", "widerrufbuch-ende-zu-ende.sh"), "#!/bin/sh\n");
     if (mp !== undefined) writeFileSync(path.join(d, "runner", "migrationsprobe.json"), typeof mp === "string" ? mp : JSON.stringify(mp));
@@ -351,18 +341,9 @@ describe("(D) Workflow-Patch rst-5 (Vorschlag; .github/workflows bleibt unverän
     const n = nachweis(mp, digest);
     expect(n.migrationsprobe).toMatchObject({ ergebnis: "nicht bewertbar", digest: null });
   });
-  it("die echte Workflow-Datei ist unverändert (Patch nur als Vorschlag) oder nach der Übernahme genau die RST-5-Vollfassung", () => {
-    const ist = lesen(WF_REL);
-    // Nach der Übernahme durch den Betreiber (G5 Weg 2) steht migrationsprobe in der Datei; dann muss sie der Vollfassung gleichen
-    // (Ausnahme: die 3 per Dependabot-PR #400 auf Node-24-Pins gehobenen Actions).
-    const pinsPR400 = [
-      ["actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0", "actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1"],
-      ["actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0", "actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0"],
-      ["actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2", "actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2"],
-    ];
-    const mitPinsPR400 = pinsPR400.reduce((t, [alt, neu]) => t.replaceAll(alt, neu), voll);
-    const ende = (/** @type {string} */ x) => x.replace(/\s+$/, "") + "\n";
-    if (/migrationsprobe/.test(ist)) expect(ende(ist)).toBe(ende(mitPinsPR400));
+  it("die historischen Patch-Verzeichnisse gate-ew3 und rst-5 sind entfernt (GATE-EW6)", () => {
+    expect(existsSync(path.join(WURZEL, "docs/acc45/workflow-patches/gate-ew3"))).toBe(false);
+    expect(existsSync(path.join(WURZEL, "docs/acc45/workflow-patches/rst-5"))).toBe(false);
   });
 });
 
@@ -380,7 +361,7 @@ describe("(E) Release-Gate: Migrationsnachweis ist notwendig und an den exakten 
     expect([...C.zusatz]).toEqual([...MP.ZUSATZ_IDS]);
     expect(C.fixtureBaum).toBe(MP.FIXTURE_BAUM);
     expect(C.altDigest).toBe(ALT);
-    expect(lesen(VOLL_REL)).toContain(`ALT_DIGEST: "${C.altDigest}"`);
+    expect(lesen(WF_REL)).toContain(`ALT_DIGEST: "${C.altDigest}"`);
   });
   it("nachweisBauen im Gate-Modus am Kandidaten-Digest besteht; jede andere Form nicht", () => {
     expect(RP.migrationsnachweisPruefen(gate(), D)).toEqual([]);
@@ -395,9 +376,9 @@ describe("(E) Release-Gate: Migrationsnachweis ist notwendig und an den exakten 
     expect(rot(MP.nachweisBauen({ modus: "gate", digest: D, altDigest: ALT, ...ohne }))).toMatch(/ergebnis 'nicht bewertbar'/);
   });
 
-  /** Nachweisschritt der RST-5-Vollfassung wie im Runner ausführen und E6/E7 des Werkzeugs darauf anwenden. */
+  /** Nachweisschritt der realen Workflow-Datei wie im Runner ausführen und E6/E7 des Werkzeugs darauf anwenden. */
   const e6e7 = (/** @type {any} */ mp) => {
-    const schritt = yaml.load(lesen(VOLL_REL)).jobs.gate.steps.find((/** @type {any} */ s) => /^Nachweis zusammenstellen/.test(s.name || ""));
+    const schritt = yaml.load(lesen(WF_REL)).jobs.gate.steps.find((/** @type {any} */ s) => /^Nachweis zusammenstellen/.test(s.name || ""));
     const d = tmp(); const arbeit = path.join(d, "arbeit"), runner = path.join(d, "runner");
     const skriptRel = "deploy/sicherung/ci/widerrufbuch-ende-zu-ende.sh";
     mkdirSync(path.join(arbeit, path.dirname(skriptRel)), { recursive: true }); mkdirSync(path.join(runner, "wb-proben"), { recursive: true });
@@ -421,7 +402,7 @@ describe("(E) Release-Gate: Migrationsnachweis ist notwendig und an den exakten 
         stagingArtefakt: [roh], stagingLauf: { id: 4242, run_attempt: 1, path: WF_REL, event: "workflow_dispatch", status: "completed", conclusion: "success", head_sha: S } } };
     return RP.erstwechselPruefen(k, RP.KONFIG_STANDARD).gruende.filter((/** @type {string} */ g) => /^E[67]:/.test(g));
   };
-  it("Runner-Nachweis der RST-5-Vollfassung besteht E6 und E7; ohne Probe, lokal, Replay oder rot ⇒ E6", () => {
+  it("Runner-Nachweis der realen Workflow-Datei besteht E6 und E7; ohne Probe, lokal, Replay oder rot ⇒ E6", () => {
     expect(e6e7(gate())).toEqual([]);
     for (const [mp, muster] of /** @type {Array<[any, RegExp]>} */ ([
       [undefined, /digest '<fehlt>'/],                                                     // Workflow setzt „nicht bewertbar“, digest null

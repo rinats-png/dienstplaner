@@ -1,16 +1,16 @@
 /* ==========================================================================
-   GATE-EW3 — Workflow-Patch Staging-Gate (S1–S6, Bindung B-3) als PATCH-DATEI
+   GATE-EW3 / GATE-EW6 — Staging-Gate (S1–S6, Bindung B-3) in .github/workflows/staging-gate.yml
 
-   Betreiberentscheidung N-1 (W-1 + W-3): Claude ändert keine Datei unter .github/workflows/. Die Änderung liegt als
-   Patch unter docs/acc45/workflow-patches/gate-ew3/ und wird vom Betreiber übernommen. Diese Prüfung hält den Patch
-   anwendbar und sicher, solange er nicht übernommen ist — und prüft nach der Übernahme die Workflow-Datei selbst:
+   Nach der Übernahme von GATE-EW3 (f3f4d5991) und RST-5 (b7c28db13) sowie den Node-24-Pins (#400, 95b90ea6f) wurden
+   die Patch-Dateien unter docs/acc45/workflow-patches/gate-ew3/ und rst-5/ entfernt (GATE-EW6). Diese Prüfung sichert
+   die reale Workflow-Datei direkt ohne Abschwächung:
 
-     (a) Patch auf eine KOPIE der Workflow-Datei anwenden (git apply --check, dann git apply; nie im Arbeitsbaum)
-     (b) Ergebnis als YAML parsen; Vollfassung staging-gate.gepatcht.yml.txt = Ergebnis (Web-Editor-Weg)
+     (a)/(b) .github/workflows/staging-gate.yml ist gültiges YAML mit genau workflow_dispatch (Eingabe digest)
      (c) Rechte minimal, uses: nur per 40-Zeichen-SHA, keine Secrets außer GITHUB_TOKEN (nur docker login), kein
          pull_request_target, nur workflow_dispatch mit genau der Eingabe digest, keine Auslieferung, Bindung B-3,
          Proben S1–S6, Nachweisformat für werkzeug/release-pruefung.mjs (GATE-EW1 #535, E6/E7)
-     (d) der Patch liegt nicht unter .github/ und wird von keinem Workflow ausgeführt
+     (d) keine Patch-Reste unter docs/acc45/workflow-patches/gate-ew3/ oder rst-5/, keine Nicht-YAML-Dateien oder
+         Patch-Verweise unter .github/workflows/
    Mutationsproben: jede Verletzung aus (c) wird von befundeEW3 erkannt (eigene Tests unten).
 
    Abhängigkeit von #535 (GATE-EW1, Branch acc45/gate/erstwechsel-nachhol, Kopf 630c287e): Die verlangten Nachweis-
@@ -37,10 +37,8 @@ const lesen = (/** @type {string} */ rel) => lf(readFileSync(path.join(WURZEL, r
 const sha256 = (/** @type {Buffer|string} */ b) => createHash("sha256").update(b).digest("hex");
 
 const WF_REL = ".github/workflows/staging-gate.yml";
-const ORDNER_REL = "docs/acc45/workflow-patches/gate-ew3";
-const PATCH_REL = `${ORDNER_REL}/staging-gate.patch`;
-const VOLL_REL = `${ORDNER_REL}/staging-gate.gepatcht.yml.txt`;
-const RST5_VOLL_REL = "docs/acc45/workflow-patches/rst-5/staging-gate.gepatcht.yml.txt";
+const PATCH_ORDNER_EW3_REL = "docs/acc45/workflow-patches/gate-ew3";
+const PATCH_ORDNER_RST5_REL = "docs/acc45/workflow-patches/rst-5";
 const SKRIPT_REL = "deploy/sicherung/ci/widerrufbuch-ende-zu-ende.sh";
 const STAGING_REL = "deploy/sicherung/ci/widerrufbuch-staging.sh";
 const C274 = "274bfa0baca5681f383eea334aab69875f31d5c1";
@@ -60,25 +58,9 @@ const FELDER_535 = Object.freeze({
 const tmpOrdner = [];
 afterAll(() => { for (const d of tmpOrdner) rmSync(d, { recursive: true, force: true }); });
 function tmp() {
-  const d = mkdtempSync(path.join(os.tmpdir(), "ew3-patch-"));
+  const d = mkdtempSync(path.join(os.tmpdir(), "ew3-wf-"));
   tmpOrdner.push(d);
   return d;
-}
-const git = (/** @type {string} */ cwd, /** @type {string[]} */ args) =>
-  spawnSync("git", ["-c", "core.autocrlf=false", ...args], { cwd, encoding: "utf8" });
-
-/** (a) Patch auf eine Kopie anwenden — in einem frischen Wegwerf-Repository, nie im Arbeitsbaum. */
-function patchAnwenden(/** @type {string} */ patchText, /** @type {string} */ wfText) {
-  const d = tmp();
-  if (git(d, ["init", "-q"]).status !== 0) return { ok: false, fehler: "git init gescheitert" };
-  mkdirSync(path.join(d, ".github", "workflows"), { recursive: true });
-  writeFileSync(path.join(d, WF_REL), lf(wfText));
-  writeFileSync(path.join(d, "p.patch"), lf(patchText));
-  const check = git(d, ["apply", "--check", "p.patch"]);
-  if (check.status !== 0) return { ok: false, fehler: `git apply --check: ${check.stderr.trim()}` };
-  const an = git(d, ["apply", "p.patch"]);
-  if (an.status !== 0) return { ok: false, fehler: `git apply: ${an.stderr.trim()}` };
-  return { ok: true, text: lf(readFileSync(path.join(d, WF_REL), "utf8")) };
 }
 
 /** Führt den Schritt „Nachweis zusammenstellen“ in einem Wegwerf-Ordner aus (wie auf dem Runner) und liefert das JSON. */
@@ -215,70 +197,50 @@ function befundeEW3(/** @type {string} */ text) {
   return b;
 }
 
-/** Dependabot-PR #400 (Node-24-Actions-Pins): diese 3 Pins weichen bewusst von den historischen Patch-Vollfassungen unter docs/acc45/workflow-patches/ ab. */
-const ACTIONS_PINS_PR400 = [
-  ["actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0", "actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1"],
-  ["actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0", "actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0"],
-  ["actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2", "actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2"],
-];
-const mitPinsPR400 = (/** @type {string} */ s) =>
-  ACTIONS_PINS_PR400.reduce((t, [alt, neu]) => t.replaceAll(alt, neu), s);
-
-const patchText = lesen(PATCH_REL);
-const vollText = lesen(VOLL_REL);
 const wfIst = lesen(WF_REL);
-/** Nach der Übernahme durch den Betreiber ist die Workflow-Datei die Vollfassung; dann wird sie selbst geprüft. */
-const ende = (/** @type {string} */ s) => s.replace(/\s+$/, "") + "\n"; // der Web-Editor setzt den letzten Zeilenumbruch selbst
-const ew3Uebernommen = ende(wfIst) === ende(mitPinsPR400(vollText));
-/** Nach dem zweiten Patch (RST-5, setzt auf die EW3-Vollfassung auf) ist die Workflow-Datei die RST-5-Vollfassung (nur Zusätze); sie gilt ebenfalls als übernommen und wird selbst geprüft. */
-const rst5Text = existsSync(path.join(WURZEL, RST5_VOLL_REL)) ? lesen(RST5_VOLL_REL) : null;
-const rst5Erwartet = rst5Text !== null ? mitPinsPR400(rst5Text) : null;
-const rst5Uebernommen = rst5Erwartet !== null && ende(wfIst) === ende(rst5Erwartet);
-const uebernommen = ew3Uebernommen || rst5Uebernommen;
-const angewandt = uebernommen ? { ok: true, text: wfIst } : patchAnwenden(patchText, wfIst);
-const gepatcht = angewandt.ok ? angewandt.text : "";
 
-describe("GATE-EW3 (a)/(b): Patch passt zur Workflow-Datei der Integration", () => {
-  it("git apply --check und git apply auf einer Kopie gelingen (oder der Patch ist schon übernommen)", () => {
-    expect(angewandt.fehler ?? null).toBeNull();
-    expect(angewandt.ok).toBe(true);
-    if (ew3Uebernommen) expect(git(WURZEL, ["apply", "--reverse", "--check", "--cached", PATCH_REL]).status).toBe(0);
+describe("GATE-EW3 (a)/(b): übernommene Workflow-Datei .github/workflows/staging-gate.yml", () => {
+  it("die Workflow-Datei existiert, ist gültiges YAML und enthält GATE-EW3 sowie RST-5", () => {
+    expect(existsSync(path.join(WURZEL, WF_REL))).toBe(true);
+    const wf = yaml.load(wfIst);
+    expect(wf).toBeTruthy();
+    expect(Object.keys(wf.jobs)).toEqual(["gate"]);
+    expect(wfIst).toContain("Bindung B-3 (GATE-EW3)");
+    expect(wfIst).toContain("RST-5: Migrationsprobe W-1…W-9");
   });
 
-  it("der Patch ändert genau eine Datei: .github/workflows/staging-gate.yml", () => {
-    const dateien = [...patchText.matchAll(/^diff --git a\/(\S+) b\/(\S+)$/gm)].map((m) => [m[1], m[2]]);
-    expect(dateien).toEqual([[WF_REL, WF_REL]]);
-    expect(patchText).toMatch(/^--- a\/\.github\/workflows\/staging-gate\.yml$/m);
-    expect(patchText).toMatch(/^\+\+\+ b\/\.github\/workflows\/staging-gate\.yml$/m);
-  });
-
-  it("Ergebnis ist gültiges YAML und gleich der Vollfassung für den Web-Editor", () => {
-    expect(() => yaml.load(gepatcht)).not.toThrow();
-    expect(gepatcht).toBe(rst5Uebernommen ? rst5Erwartet : vollText);
+  it("die historischen Patch-Ordner gate-ew3 und rst-5 sind entfernt (GATE-EW6)", () => {
+    expect(existsSync(path.join(WURZEL, PATCH_ORDNER_EW3_REL))).toBe(false);
+    expect(existsSync(path.join(WURZEL, PATCH_ORDNER_RST5_REL))).toBe(false);
   });
 });
 
-describe("GATE-EW3 (c): Sicherheit und Nachweisformat der gepatchten Datei", () => {
+describe("GATE-EW3 (c): Sicherheit und Nachweisformat der realen Workflow-Datei", () => {
   it("keine Befunde: Rechte, Pins, Secrets, Auslöser, Bindung B-3, S1–S6, Artefakt, Nachweis", () => {
-    expect(befundeEW3(gepatcht)).toEqual([]);
+    expect(befundeEW3(wfIst)).toEqual([]);
   });
 
-  it.skipIf(uebernommen)("Gegenprobe: die Workflow-Datei OHNE Patch erfüllt EW3 nicht (B-3, S1–S6, Nachweisfelder fehlen)", () => {
-    const b = befundeEW3(wfIst).join("\n");
+  it("Gegenprobe: eine ohne B-3, S1–S3 und Nachweisfelder gestrippte Kopie besteht befundeEW3 nicht", () => {
+    const gestrippt = wfIst
+      .replace("          fetch-depth: 0\n", "")
+      .replace('&& [ "$(git rev-parse "$rev^2")" = "$GITHUB_SHA" ] \\\n', "")
+      .replace("WB_PROBEN=\"$RUNNER_TEMP/wb-proben\" bash deploy/sicherung/ci/widerrufbuch-staging.sh", "true")
+      .replace("baum: process.env.BAUM || null, ", "");
+    const b = befundeEW3(gestrippt).join("\n");
     expect(b).toMatch(/fetch-depth/);
     expect(b).toMatch(/zweiter Elter/);
     expect(b).toMatch(/S1–S3/);
-    expect(b).toMatch(/Feld laufCommit fehlt|Feld baum fehlt/);
+    expect(b).toMatch(/Feld baum fehlt/);
   });
 
   it("Rechte genau contents: read; der Job zusätzlich nur packages: read", () => {
-    const wf = yaml.load(gepatcht);
+    const wf = yaml.load(wfIst);
     expect(wf.permissions).toEqual({ contents: "read" });
     expect(wf.jobs.gate.permissions).toEqual({ contents: "read", packages: "read" });
   });
 
   it("Nachweis hat alle von #535 verlangten Felder mit den Werten des Laufs", () => {
-    const erg = nachweisErzeugen(yaml.load(gepatcht));
+    const erg = nachweisErzeugen(yaml.load(wfIst));
     expect(erg.fehler ?? null).toBeNull();
     const nw = erg.nachweis;
     expect(nw).toMatchObject({ digest: `sha256:${"d".repeat(64)}`, commit: "a".repeat(40), laufCommit: "3".repeat(40), baum: "6".repeat(40),
@@ -290,20 +252,20 @@ describe("GATE-EW3 (c): Sicherheit und Nachweisformat der gepatchten Datei", () 
   });
 
   it("fehlt eine Probe-Marke (S5), steht im Nachweis „fehler“ — #535 lehnt ihn dann ab", () => {
-    const erg = nachweisErzeugen(yaml.load(gepatcht), { proben: ["S1", "S2", "S3", "S4", "S6"] });
+    const erg = nachweisErzeugen(yaml.load(wfIst), { proben: ["S1", "S2", "S3", "S4", "S6"] });
     expect(erg.nachweis.widerrufbuch.proben.S5).toBe("fehler");
     expect(Object.values(erg.nachweis.widerrufbuch.proben).filter((x) => x === "ok")).toHaveLength(5);
   });
 
   it("Nachweis ohne Geheimnisse: nur die festen Felder, keine Umgebungswerte außer den gebundenen", () => {
     const merkwert = ["MERKWERT", "lauf", "7".repeat(8)].join("-"); // Wert zur Laufzeit gebaut (kein Literal im Quelltext)
-    const erg = nachweisErzeugen(yaml.load(gepatcht), { umgebung: { CENTRIC_ADMIN: merkwert, GHCR_TOKEN: merkwert } });
+    const erg = nachweisErzeugen(yaml.load(wfIst), { umgebung: { CENTRIC_ADMIN: merkwert, GHCR_TOKEN: merkwert } });
     const roh = erg.roh.toString("utf8");
     expect(roh).not.toContain(merkwert);
-    // Nach der RST-5-Übernahme kommt genau ein festes Feld hinzu: migrationsprobe (aus der Probe-Datei, nie aus der Umgebung).
+    // Mit RST-5 trägt der Nachweis genau das zusätzliche feste Feld migrationsprobe (aus der Probe-Datei, nie aus der Umgebung).
     expect(Object.keys(erg.nachweis).sort()).toEqual([
       "baum", "bindung", "browserabnahme", "commit", "digest", "ergebnis", "erstellt", "lauf", "laufCommit",
-      ...(rst5Uebernommen ? ["migrationsprobe"] : []), "widerrufbuch"]);
+      "migrationsprobe", "widerrufbuch"]);
   });
 
   it("die aufgerufenen Skripte liegen im Repository; S1–S3 nur mit Bildern per Digest und ohne Netz für die Einmal-Container", () => {
@@ -318,8 +280,8 @@ describe("GATE-EW3 (c): Sicherheit und Nachweisformat der gepatchten Datei", () 
 
 describe("GATE-EW3 Mutationsproben: jede Verletzung macht die Prüfung rot", () => {
   const mutiert = (/** @type {string} */ von, /** @type {string} */ nach) => {
-    expect(gepatcht.includes(von), `Mutationsstelle fehlt: ${von}`).toBe(true);
-    return befundeEW3(gepatcht.replace(von, nach));
+    expect(wfIst.includes(von), `Mutationsstelle fehlt: ${von}`).toBe(true);
+    return befundeEW3(wfIst.replace(von, nach));
   };
   it("M-USES: uses: ohne SHA (Tag)", () => {
     expect(mutiert("actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1", "actions/checkout@v7 # v7.0.1").join("\n"))
@@ -391,16 +353,16 @@ describe("GATE-EW3 Mutationsproben: jede Verletzung macht die Prüfung rot", () 
   });
 });
 
-describe("GATE-EW3 (d): der Patch ist kein Workflow", () => {
-  it("liegt nicht unter .github/ und kein Workflow verweist auf ihn", () => {
-    expect(PATCH_REL.startsWith(".github/")).toBe(false);
+describe("GATE-EW3 (d): keine Patch-Reste im Repository", () => {
+  it("kein Workflow verweist auf workflow-patches, und unter .github/workflows/ liegen nur YAML-Dateien", () => {
     const wfOrdner = path.join(WURZEL, ".github", "workflows");
     const dateien = readdirSync(wfOrdner);
     expect(dateien.filter((f) => !/\.ya?ml$/.test(f))).toEqual([]);
     for (const f of dateien) expect(lesen(`.github/workflows/${f}`), f).not.toContain("workflow-patches");
   });
-  it("die Vollfassung trägt keine Workflow-Endung (.yml.txt), der Ordner enthält nur Patch, Vollfassung und Doku", () => {
-    expect(readdirSync(path.join(WURZEL, ORDNER_REL)).sort()).toEqual(["README.md", "RUECKBAU.md", "TESTPLAN.md", "staging-gate.gepatcht.yml.txt", "staging-gate.patch"]);
+  it("die übernommenen Patch-Verzeichnisse gate-ew3 und rst-5 sind entfernt", () => {
+    expect(existsSync(path.join(WURZEL, PATCH_ORDNER_EW3_REL))).toBe(false);
+    expect(existsSync(path.join(WURZEL, PATCH_ORDNER_RST5_REL))).toBe(false);
   });
 });
 
@@ -433,7 +395,7 @@ describe("GATE-EW3 × GATE-EW1 (#535)", () => {
   it.skipIf(!existsSync(path.join(WURZEL, FIXTURE_REL)))("Fixture erstwechsel-gueltig.json: Lauf-Angaben passen zum Workflow", () => {
     const fx = JSON.parse(lesen(FIXTURE_REL));
     expect(fx.erstwechsel.stagingLauf.path).toBe(WF_REL);
-    expect(fx.erstwechsel.stagingLauf.event).toBe(Object.keys(yaml.load(gepatcht).on)[0]);
+    expect(fx.erstwechsel.stagingLauf.event).toBe(Object.keys(yaml.load(wfIst).on)[0]);
     expect(fx.stagingLauf).toMatch(FELDER_535.lauf);
   });
 
@@ -454,12 +416,9 @@ describe("GATE-EW3 × GATE-EW1 (#535)", () => {
           stagingLauf: { id: 4242, run_attempt: 1, path: WF_REL, event: "workflow_dispatch", status: "completed", conclusion: "success", head_sha: S } } };
       return /** @type {any} */ (RP).erstwechselPruefen(k, RP.KONFIG_STANDARD).gruende.filter((/** @type {string} */ g) => /^E[67]:/.test(g));
     };
-    // RST-5 (Betreiberentscheidung 2026-11-27): E6 verlangt zusätzlich das Feld migrationsprobe. Die EW3-Fassung allein
-    // trägt es nicht ⇒ genau dieser eine Grund; mit dem RST-5-Patch besteht der Nachweis (pruefungen/rst5-migrationsprobe.test.js, E).
-    // Nach der RST-5-Übernahme trägt der Nachweis das Feld migrationsprobe (hier ohne Probe-Datei: nicht bewertbar); die Prüfung am echten Nachweis liegt in rst5-migrationsprobe.test.js (E).
-    if (!rst5Uebernommen) {
-      expect(pruefen(gepatcht)).toEqual([expect.stringMatching(/^E6: Migrationsnachweis: migrationsprobe fehlt — Runner-Lauf am Kandidaten-Digest ist Pflicht/)]);
-    }
-    expect(pruefen(gepatcht.replace("baum: process.env.BAUM || null, ", "")).join("\n")).toMatch(/^E6: .*baum/);
+    // RST-5 (Betreiberentscheidung 2026-11-27): E6 verlangt zusätzlich das Feld migrationsprobe. Ohne Probe-Datei setzt
+    // die reale Workflow-Datei es auf „nicht bewertbar“ (digest null); die Prüfung am echten Nachweis liegt in rst5-migrationsprobe.test.js (E).
+    expect(pruefen(wfIst).join("\n")).toMatch(/^E6: Migrationsnachweis: /);
+    expect(pruefen(wfIst.replace("baum: process.env.BAUM || null, ", "")).join("\n")).toMatch(/^E6: .*baum/);
   });
 });
