@@ -60,7 +60,7 @@ export const SCHUTZ_QUELLE_EINSCHRAENKUNG = "Schutzvorschrift oder Einsatzeinsch
 export const einschr = (p) => p.einschraenkungen || {};
 
 export function nachtJahr(m, p, jahr, opt) {
-  if (!istVerfuegbar(m, p, zeitraumJahr(jahr))) return { stunden: null, anzahl: null, nichtVerfuegbar: true };
+  if (m && m.sichtIstDaten && !istVerfuegbar(m, p, zeitraumJahr(jahr))) return { stunden: null, anzahl: null, nichtVerfuegbar: true };
   return memo(m, `nacht|${p.id}|${jahr}`, () => {
     let h = 0, n = 0;
     for (let x = 1; x <= 12; x++) {
@@ -771,7 +771,16 @@ export function ersatzVorschlaege(m, d, dienstId, ctx, opt) {
         if (sep > 0) abwMonate.add(k.slice(0, sep + 8));
       }
     }
-    kontoOpt = { abwMonate };
+    const erfMonate = new Set();
+    const erfMap = m && m.erfassung;
+    if (erfMap && typeof erfMap === "object") {
+      for (const k in erfMap) {
+        if (!Object.prototype.hasOwnProperty.call(erfMap, k)) continue;
+        const sep = k.lastIndexOf("|");
+        if (sep > 0) erfMonate.add(k.slice(0, sep + 8));
+      }
+    }
+    kontoOpt = { abwMonate, erfMonate };
     kontenMap = new Map();
     nachtMap = new Map();
     const konten = [];
